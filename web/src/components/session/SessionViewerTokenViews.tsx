@@ -64,7 +64,8 @@ export function ContextWindowBadge({
         fontSize: "10px",
         lineHeight: "16px",
         minHeight: "16px",
-        padding: "0 6px",
+        // 行骨架已有 4px gap；这里只补 2px，文字间可见空隙 6px，不再像 6px 内边距时撑到 10px。
+        padding: "0 2px",
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}

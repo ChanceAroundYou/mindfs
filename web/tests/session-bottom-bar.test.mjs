@@ -135,6 +135,12 @@ test("尾行所有左右间距至少 4px、同字号、不换行", () => {
   assert.match(row, /gap: "4px"/, "左右槽之间最小 4px");
   assert.match(row, /overflow: "hidden"/, "左右槽都不允许画到对方区域造成遮挡");
   assert.match(row, /flexShrink: 1/, "右槽可收缩，宽模型名不挤占左侧控件");
+  assert.match(
+    row,
+    /flex: "0 0 auto"/,
+    "左槽不收缩：窄屏下先省略右侧状态，不能裁掉复制/fork/时间控件",
+  );
+  assert.match(row, /flexShrink: 0/, "左槽显式不收缩");
 
   const actions = read("src/components/session/SessionViewerTurnActions.tsx");
   assert.equal(
@@ -194,7 +200,9 @@ test("尾行每段文本共用 16px 行框，绿色上下文左右留白", () =>
     );
   }
   const badge = read("src/components/session/SessionViewerTokenViews.tsx");
-  assert.match(badge, /padding: "0 6px"/, "绿色上下文两侧要留白，不能贴着相邻文本");
+  // 行骨架 gap 4px 已生效，但徽标 6px 内边距把文字间可见留白撑到 10px；
+  // 2px 内边距保留徽标两侧留白，同时把可见间隔压回 6px。
+  assert.match(badge, /padding: "0 2px"/, "绿色上下文两侧留白压到 2px");
 });
 
 test("底部关联文件面板彻底移除，只剩左侧栏入口", () => {
