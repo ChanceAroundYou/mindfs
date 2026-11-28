@@ -344,3 +344,9 @@ Team 不作为与现有 Workflow 并列的独立编排系统。它表现为 Rout
 - 定时任务复用已保存的 Workflow。
 - 动态 Workflow 生成只在手动任务中启用。
 - 无人值守运行使用稳定、可审阅的 Workflow，不在每次触发时重新生成执行图。
+
+### 13.15 动态 Workflow 触发条件
+
+- Router 判断任务存在可并行工作、不同 Agent 能力需求或明确依赖时，自动生成动态 Workflow。
+- 简单任务继续使用单 Agent Run。
+- 用户不需要在创建任务时选择 Team 或动态 Workflow 模式。
