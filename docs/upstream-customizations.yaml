@@ -17704,7 +17704,7 @@ groups:
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
       - 'web/src/components/session/SessionViewerBottomBar.tsx:data-testid="session-bottom-bar"'
-      - 'web/src/components/session/SessionViewerBottomBar.tsx:marginTop: "4px"'
+      - 'web/src/components/session/SessionViewerBottomBar.tsx:marginTop: "0"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:alignSelf: "flex-start"'

@@ -81,8 +81,9 @@ test("SessionViewer 尾行：左侧等待/最新控件互斥，右侧状态条",
   assert.match(bar, /data-testid="session-bottom-left"/);
   assert.match(bar, /data-testid="session-bottom-right"/);
   assert.match(bar, /flexWrap: "nowrap"/, "控件与状态栏必须同一行");
-  assert.match(bar, /marginTop: "4px"/, "尾行只留紧贴正文的小间距，不保留旧关联文件行的纵向占位");
-  assert.doesNotMatch(bar, /marginTop: "16px"/, "旧的等待提示/关联文件上边距不能残留");
+  assert.match(bar, /marginTop: "0"/, "尾行不再额外加纵向间距");
+  assert.match(bar, /padding: "0 2px"/, "尾行不再额外加上下 padding");
+  assert.doesNotMatch(bar, /marginTop: "16px"|padding: "0 2px 4px"/, "旧等待提示/关联文件行的纵向占位不能残留");
   assert.doesNotMatch(bar, /position: "sticky"|position: "fixed"/, "尾行随消息流滚动，不悬浮");
   const status = read("src/components/session/SessionViewerStatusBar.tsx");
   assert.match(status, /justifyContent: "flex-end"/, "状态栏居右");
