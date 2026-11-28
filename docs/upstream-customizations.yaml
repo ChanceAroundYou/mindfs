@@ -17647,6 +17647,9 @@ groups:
       重复画 agent 图标；关联文件面板压在底部，与左侧栏入口重复且随每轮增长。
       第三轮回归：控件行误设 `alignSelf: center` 让已完成轮控件居中；尾行沿用旧等待
       提示的 16px 上边距，关联文件行删掉后仍留下纵向空档。
+      第四轮回归：尾行另起一套 `SessionViewerBottomBar` 包装（独立 gap/minHeight/padding、
+      上边距恒为 0），与历史轮控件行视觉不一致；运行时又保留了最新轮的时间线控件，
+      于是「子代理运行中」与复制/fork 控件上下同屏。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17658,15 +17661,17 @@ groups:
       ③ 状态与控件分离并同行：控件行只含复制/fork/完成时间（agent 图标归状态条）；
          模型/上下文/缓存由 SessionViewerStatusBar 承担，每个字段各取最近一次有值
          的 exchange，缺失沿用上一轮的值、无上报则隐藏。
-      ④ 每条已完成消息各自拥有控件行（复制/fork/时间），不聚合。最新一轮在**空闲时**
-         由「消息流最后一行」接管：左侧控件、右侧状态条同一行；运行中/子代理运行时
-         尾行左侧换成等待提示，所有已完成轮（含最新）仍保留各自的时间线控件行。
-         尾行随消息流滚动、不悬浮；历史轮控件行右侧没有状态。关联文件面板彻底移出
-         底部，唯一入口是左侧栏文件树的 related 页签。
+      ④ 每条已完成消息各自拥有控件行（复制/fork/时间），不聚合。最新一轮的控件行
+         恒定从时间线跳过，空闲时由消息流最后一行接管、运行时整条让位给等待提示，
+         两者绝不共现。所有控件行共用 `SessionViewerActionRow` 左右骨架：左侧控件、
+         右侧槽位只在最后一轮传入状态条；上边距统一由 `turnFooterMarginTop` 按上一行
+         类型决定，不设尾行专属的 minHeight/padding。尾行随消息流滚动、不悬浮；
+         历史轮控件行右侧没有状态。关联文件面板彻底移出底部，唯一入口是左侧栏
+         文件树的 related 页签。
     files:
       - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerActionRow.tsx
       - web/src/components/session/SessionViewerTimeline.tsx
-      - web/src/components/session/SessionViewerBottomBar.tsx
       - web/src/components/session/SessionViewerTurnActions.tsx
       - web/src/components/session/SessionViewerTurnActionsSlot.tsx
       - web/src/components/session/SessionViewerWaitingIndicator.tsx
@@ -17702,12 +17707,14 @@ groups:
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
       - 'web/src/components/session/SessionViewerTimeline.tsx:idx !== skipActionsAtIndex'
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
+      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop={turnFooterMarginTop(item)}'
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
-      - 'web/src/components/session/SessionViewerBottomBar.tsx:data-testid="session-bottom-bar"'
-      - 'web/src/components/session/SessionViewerBottomBar.tsx:marginTop: "0"'
+      - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
-      - 'web/src/components/session/SessionViewerTurnActions.tsx:alignSelf: "flex-start"'
+      - 'web/src/components/session/SessionViewerTurnActions.tsx:right?: ReactNode'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'

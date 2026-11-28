@@ -1,17 +1,23 @@
 import React, { useMemo } from "react";
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
 import type { TimelineItem } from "../../hooks/useSessionStream";
 import type { MessageKey, Locale } from "../../i18n/index";
 import { formatSessionDuration } from "../../shared/sessionDuration";
 import { SessionViewerTurnActions } from "./SessionViewerTurnActions";
 import { useTurnCopyAction } from "./useTurnCopyAction";
-import { findLatestCompletedTurnIndex, formatTime } from "./sessionViewerFormat";
+import {
+  findLatestCompletedTurnIndex,
+  formatTime,
+  turnFooterMarginTop,
+} from "./sessionViewerFormat";
 
 /**
  * 底部尾行的左侧内容：最新一个**已完整结束**轮次的复制 / fork / 完成时间。
  *
- * 历史轮次的控件行仍在时间线各自的收尾位置；最新轮统一提到尾行，与右侧状态条同排，
- * 运行中/子代理运行时让位给等待提示（互斥优先级见 SessionViewer）。
+ * 历史轮次的控件行仍在时间线各自的收尾位置；最新轮统一提到尾行，与右侧状态条同排。
+ * 行骨架与历史轮完全同一份（`SessionViewerTurnActions` → `SessionViewerActionRow`），
+ * 上下外边距也走同一个 `turnFooterMarginTop`，不再由尾行另定间距。
+ * 运行中/子代理运行时本组件整条不渲染，让位给等待提示（见 SessionViewer）。
  */
 export type SessionViewerTurnActionsSlotProps = {
   timeline: TimelineItem[];
@@ -23,6 +29,8 @@ export type SessionViewerTurnActionsSlotProps = {
   t: (key: MessageKey) => string;
   themeColor: string;
   userMetaButtonStyle: React.CSSProperties;
+  /** 仅最后一行传状态条；与历史轮共用行骨架，右侧只在尾行渲染。 */
+  right?: ReactNode;
   onForkAgentMessage?: (seq: number) => void | Promise<void>;
 };
 
@@ -36,6 +44,7 @@ export function SessionViewerTurnActionsSlot({
   t,
   themeColor,
   userMetaButtonStyle,
+  right,
   onForkAgentMessage,
 }: SessionViewerTurnActionsSlotProps) {
   const turnCopy = useTurnCopyAction({
@@ -72,7 +81,8 @@ export function SessionViewerTurnActionsSlot({
       t={t}
       themeColor={themeColor}
       userMetaButtonStyle={userMetaButtonStyle}
-      marginTop="0"
+      marginTop={turnFooterMarginTop(item)}
+      right={right}
       onCopy={onCopy}
       onFork={onFork}
     />

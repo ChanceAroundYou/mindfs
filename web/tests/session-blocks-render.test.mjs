@@ -271,7 +271,8 @@ test("零宽 text 块不产出条目，工具卡间距保持 6px", () => {
 // 模型、用量、`78%-used(782K/4M)`）被压进压缩块底部，卡片下边框从页脚中间穿过。
 // 页脚上外边距原本恒为 -10px，是按「上一行是正文段落」调的；工具卡/组卡/待办/计划/
 // 压缩块都是自带边框与 10px 内边距的卡片，负外边距必然把页脚拽进卡片里。
-// 最新一轮在消息流尾行，由尾行统一控制间距，不经过 turnFooterMarginTop。
+// 最新一轮的控件行同样走消息流尾行，但上边距仍由同一个 turnFooterMarginTop 算出，
+// 避免尾行相对历史轮多一段纵向空隙。
 test("卡片收尾时历史轮控件行不压进卡片（真机：压缩块吞掉页脚）", async () => {
   const { turnFooterMarginTop } = await import(
     "../src/components/session/sessionViewerFormat.ts"

@@ -31,6 +31,7 @@ import {
   normalizeUserMessageSummary,
   stripImageAttachmentTokens,
   stripUploadAttachmentTokens,
+  turnFooterMarginTop,
 } from "./sessionViewerFormat";
 import type { ExchangeArray, SessionItem, SessionViewerProps } from "./sessionViewerTypes";
 import { useSessionWindowing } from "./useSessionWindowing";
@@ -39,7 +40,7 @@ import { SessionViewerHeader } from "./SessionViewerHeader";
 import { SessionViewerLoadingState } from "./SessionViewerLoadingState";
 import { SessionViewerWaitingIndicator, hasSessionWaitingIndicator } from "./SessionViewerWaitingIndicator";
 import { SessionViewerStatusBar } from "./SessionViewerStatusBar";
-import { SessionViewerBottomBar } from "./SessionViewerBottomBar";
+import { SessionViewerActionRow } from "./SessionViewerActionRow";
 import { SessionViewerTurnActionsSlot } from "./SessionViewerTurnActionsSlot";
 import { SessionViewerFloatingControls } from "./SessionViewerFloatingControls";
 import { buildUserMetaButtonStyle, sessionViewerAnimationStyles } from "./sessionViewerStyles";
@@ -359,16 +360,22 @@ function SessionViewerInner({
   };
   const isDelegating = !isAwaiting && presence === "delegating";
   const isAwaitingAnswer = !isAwaiting && presence === "awaiting";
-  // 底部尾行左侧：运行中 > 子代理 > 最新完成轮控件，三态互斥。
+  // 尾行左侧：运行中 > 子代理 > 最新完成轮控件，三态互斥。最新完成轮的时间线控件行
+  // 一律跳过（skipActionsAtIndex），空闲时由尾行接管、运行时由等待提示接管，两者不会同屏。
   const showWaiting = hasSessionWaitingIndicator({
     isAwaiting,
     isStreaming,
     isDelegating,
     isAwaitingAnswer,
   });
-  // 空闲时最新完成轮的控件行由尾行接管（与状态条同行）；运行中尾行是等待提示，
-// 所有已完成轮（含最新一轮）都保留各自的时间线控件行。历史轮永远右侧无状态。
   const latestCompletedIndex = findLatestCompletedTurnIndex(timeline);
+  // 尾行与历史轮控件行共用同一行骨架和同一个上边距算法，只有右侧状态条是尾行独有。
+  const tailItem = showWaiting
+    ? timeline[timeline.length - 1] ?? null
+    : latestCompletedIndex >= 0
+      ? timeline[latestCompletedIndex]
+      : null;
+  const tailMarginTop = turnFooterMarginTop(tailItem);
 
   return (
     <div
@@ -403,7 +410,7 @@ function SessionViewerInner({
             {/* 方案 B：顶部哨兵，进入视口触发历史段加载（IntersectionObserver） */}
             <div ref={topSentinelRef} style={{ height: 1 }} aria-hidden="true" />
             <SessionViewerLoadingState loadingMore={loadingMore} loading={loading} hasVisibleTimeline={hasVisibleTimeline} />
-            <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={showWaiting ? -1 : latestCompletedIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
+            <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={latestCompletedIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
             {SessionViewerSlashCommandResult({
               slashCommandResult,
               hasVisibleTimeline,
@@ -414,26 +421,31 @@ function SessionViewerInner({
               rootId,
               themeColor,
             })}
-            <SessionViewerBottomBar
-              left={
-                showWaiting ? (
+            {showWaiting ? (
+              <SessionViewerActionRow
+                testId="session-bottom-bar"
+                marginTop={tailMarginTop}
+                left={
                   <SessionViewerWaitingIndicator
                     isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
                     streamStatusText={streamStatusText} rootColor={rootColor} t={t}
                   />
-                ) : (
-                  <SessionViewerTurnActionsSlot
-                    timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale}
-                    copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef}
-                    setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor}
-                    userMetaButtonStyle={userMetaButtonStyle} onForkAgentMessage={onForkAgentMessage}
-                  />
-                )
-              }
-              right={
-                <SessionViewerStatusBar exchanges={composedExchanges} session={session} agents={agents} themeColor={themeColor} />
-              }
-            />
+                }
+                right={
+                  <SessionViewerStatusBar exchanges={composedExchanges} session={session} agents={agents} themeColor={themeColor} />
+                }
+              />
+            ) : (
+              <SessionViewerTurnActionsSlot
+                timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale}
+                copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef}
+                setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor}
+                userMetaButtonStyle={userMetaButtonStyle} onForkAgentMessage={onForkAgentMessage}
+                right={
+                  <SessionViewerStatusBar exchanges={composedExchanges} session={session} agents={agents} themeColor={themeColor} />
+                }
+              />
+            )}
             <div ref={scrollEndRef} style={{ height: "1px" }} />
           </div>
           </div>

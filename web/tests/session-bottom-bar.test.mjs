@@ -7,7 +7,8 @@ import { test } from "vitest";
 //   1. 控件只留复制 / fork / 时间，agent 图标移除；
 //   2. 每条已完成消息各自保留控件行，不聚合；
 //   3. 消息流最后一行：左侧 运行中 > 子代理 > 最新轮控件（互斥），右侧状态栏；随流滚动；
-//   4. 底部关联文件面板彻底移除，只留左侧栏入口。
+//   4. 底部关联文件面板彻底移除，只留左侧栏入口；
+//   5. 最后一行与历史控件行共用同一个行骨架，上边距也走同一算法，只有右槽不同。
 const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
@@ -59,49 +60,71 @@ test("等待提示三档共用同一判据，运行中优先于子代理", () =>
   );
 });
 
-test("SessionViewer 尾行：左侧等待/最新控件互斥，右侧状态条", () => {
+test("尾行与历史控件行共用行骨架；等待与控件互斥，状态条只在尾行", () => {
   const viewer = read("src/components/session/SessionViewer.tsx");
-  assert.match(viewer, /<SessionViewerBottomBar/);
-  assert.match(viewer, /left=\{\s*showWaiting \?/, "尾行左侧由 showWaiting 决定");
-  assert.match(viewer, /<SessionViewerWaitingIndicator/, "运行中分支渲染等待提示");
+  assert.match(
+    viewer,
+    /\{showWaiting \? \(\s*<SessionViewerActionRow/,
+    "运行中/子代理走等待提示行",
+  );
+  assert.match(
+    viewer,
+    /\) : \(\s*<SessionViewerTurnActionsSlot/,
+    "只有空闲分支才渲染最新轮控件",
+  );
+  assert.match(viewer, /<SessionViewerWaitingIndicator/, "等待分支渲染等待提示");
   assert.match(viewer, /<SessionViewerTurnActionsSlot/, "空闲分支渲染最新轮控件");
-  assert.match(viewer, /right=\{\s*<SessionViewerStatusBar/, "状态栏固定在尾行右侧");
+  assert.match(viewer, /right=\{\s*<SessionViewerStatusBar/, "状态条在尾行右侧");
   assert.match(
     viewer,
-    /showWaiting = hasSessionWaitingIndicator\(\{/,
-    "尾行判据必须与指示器共用，避免两套条件漂移",
+    /skipActionsAtIndex=\{latestCompletedIndex\}/,
+    "最新一轮的时间线控件恒定跳过：空闲由尾行接管，运行由等待提示接管",
   );
-  assert.match(
+  assert.doesNotMatch(
     viewer,
-    /skipActionsAtIndex=\{showWaiting \? -1 : latestCompletedIndex\}/,
-    "空闲时最新轮控件由尾行接管；运行中所有已完成轮保留时间线控件",
+    /skipActionsAtIndex=\{showWaiting \? -1/,
+    "运行中也不能保留最新轮控件，否则与等待提示同屏",
   );
-  const bar = read("src/components/session/SessionViewerBottomBar.tsx");
-  assert.match(bar, /data-testid="session-bottom-bar"/);
-  assert.match(bar, /data-testid="session-bottom-left"/);
-  assert.match(bar, /data-testid="session-bottom-right"/);
-  assert.match(bar, /flexWrap: "nowrap"/, "控件与状态栏必须同一行");
-  assert.match(bar, /marginTop: "0"/, "尾行不再额外加纵向间距");
-  assert.match(bar, /padding: "0 2px"/, "尾行不再额外加上下 padding");
-  assert.doesNotMatch(bar, /marginTop: "16px"|padding: "0 2px 4px"/, "旧等待提示/关联文件行的纵向占位不能残留");
-  assert.doesNotMatch(bar, /position: "sticky"|position: "fixed"/, "尾行随消息流滚动，不悬浮");
+  assert.match(viewer, /tailMarginTop = turnFooterMarginTop\(tailItem\)/);
+
+  const row = read("src/components/session/SessionViewerActionRow.tsx");
+  assert.match(row, /data-testid=\{testId\}/);
+  assert.match(row, /marginBottom: "4px"/, "上下间距由统一骨架控制");
+  assert.match(row, /marginLeft: "auto"/, "右槽靠右");
+  assert.doesNotMatch(
+    row,
+    /minHeight|padding|position: "sticky"|position: "fixed"/,
+    "不再有尾行专属的高度、内边距或悬浮定位",
+  );
+  assert.equal(
+    fs.existsSync(path.join(root, "src/components/session/SessionViewerBottomBar.tsx")),
+    false,
+    "尾行专属包装已删除，不保留第二套样式",
+  );
+
+  const slot = read("src/components/session/SessionViewerTurnActionsSlot.tsx");
+  assert.match(slot, /marginTop=\{turnFooterMarginTop\(item\)\}/, "尾行上边距与历史轮同一算法");
+  assert.match(slot, /right=\{right\}/, "右槽只在最后一轮传入");
   const status = read("src/components/session/SessionViewerStatusBar.tsx");
   assert.match(status, /justifyContent: "flex-end"/, "状态栏居右");
   assert.match(status, /flexWrap: "nowrap"/, "状态栏自身不换行、不挤到下一行");
+  assert.match(status, /minHeight: "16px"/, "状态条与轮次控件行等高");
   assert.doesNotMatch(status, /position: "sticky"|position: "fixed"/, "状态栏不固定");
 });
 
-test("每条已完成轮自有控件行；只留复制 / fork / 时间", () => {
+test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽只给最后一行", () => {
   const actions = read("src/components/session/SessionViewerTurnActions.tsx");
   assert.doesNotMatch(actions, /AgentIcon/, "agent 图标已移除");
   assert.match(actions, /session\.copyMarkdown/);
   assert.match(actions, /session\.forkFromMessage/);
   assert.match(actions, /data-testid="turn-meta-time"/);
-  assert.match(actions, /alignSelf: "flex-start"/, "已完成轮控件靠左，不能居中");
+  assert.match(actions, /<SessionViewerActionRow/, "控件行统一走左右骨架");
+  assert.doesNotMatch(actions, /alignSelf/, "不再靠 alignSelf 单独调位置");
   const timeline = read("src/components/session/SessionViewerTimeline.tsx");
   assert.match(timeline, /lastIndexByTurn\.get\(turnMeta\.turnKey\) === idx/, "每轮在收尾位置画控件");
-  assert.match(timeline, /idx !== skipActionsAtIndex/, "空闲时只跳过最新一轮（由尾行接管）");
+  assert.match(timeline, /idx !== skipActionsAtIndex/, "最新一轮交给尾行");
   assert.match(timeline, /<SessionViewerTurnActions/, "时间线内保留历史轮控件");
+  assert.doesNotMatch(timeline, /<SessionViewerStatusBar/, "历史轮右侧没有状态条");
   const slot = read("src/components/session/SessionViewerTurnActionsSlot.tsx");
   assert.match(slot, /findLatestCompletedTurnIndex/, "尾行只取最新完成轮");
 });

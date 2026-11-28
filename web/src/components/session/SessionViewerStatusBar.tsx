@@ -16,12 +16,15 @@ export type SessionViewerStatusBarProps = {
 /**
  * 消息流最后一行右侧的状态：正在用的模型、上下文占用、缓存命中。
  *
- * 它不是固定悬浮条，随消息流滚动；只在最后一行出现：
- * - 位置由 `SessionViewerBottomBar` 的右槽决定（居右、不换行）；
+ * 它不是固定悬浮条，随消息流滚动；只在消息流最后一行出现：
+ * - 位置由 `SessionViewerActionRow` 的右槽决定（居右、不换行）；
  * - 历史轮次的控件行右侧没有状态，只有各自的复制/fork/时间；
  * - 左侧尾部在「运行中 / 子代理运行中 / 最新完成轮控件」之间互斥切换，状态条不参与切换；
  * - 数据取最新一条 agent 行（流式期是瞬时行，收尾后由持久行接替），缺字段就隐藏该项；
  *   容器本身常驻，避免「有数据才出现」造成的闪现。
+ *
+ * 最小高度与轮次控件里的时间标签对齐（16px），这样最后一行不会因为右槽比历史轮
+ * 控件行高出一截而显得上下间距不一致。
  */
 export function SessionViewerStatusBar({
   exchanges,
@@ -40,7 +43,7 @@ export function SessionViewerStatusBar({
         alignItems: "center",
         justifyContent: "flex-end",
         gap: "10px",
-        minHeight: "18px",
+        minHeight: "16px",
         minWidth: 0,
         fontSize: "10px",
         color: "var(--text-secondary)",

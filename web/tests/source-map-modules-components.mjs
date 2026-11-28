@@ -96,7 +96,7 @@ export const COMPONENT_MODULES = {
     "src/components/session/SessionViewerLoadingState.tsx",
     "src/components/session/SessionViewerWaitingIndicator.tsx",
     "src/components/session/SessionViewerFloatingControls.tsx",
-    "src/components/session/SessionViewerBottomBar.tsx",
+    "src/components/session/SessionViewerActionRow.tsx",
     "src/components/session/SessionViewerTimeline.tsx",
     "src/components/session/SessionViewerTurnActions.tsx",
     "src/components/session/SessionViewerTurnActionsSlot.tsx",
