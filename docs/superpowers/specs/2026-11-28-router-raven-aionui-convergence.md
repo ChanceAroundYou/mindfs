@@ -158,3 +158,56 @@ DAG 复用阶段 B 的 Run / Step，技能和记忆复用设计文档中的 Rout
 ## 7. 暂定收敛意见
 
 在上述决策完成前，当前批准计划维持 Task 0–4 的原范围。只在计划中增加“保留后续轨迹关联键、不得丢失现有事件上下文”的验收约束。Raven/AionUi 的其余吸收项继续保留在调研文档和本收敛稿中，等 Run / Step 讨论结束后再分别立项。
+
+## 8. 已讨论决定
+
+以下决定由讨论确认，作为后续 Run / Step、Team Mode 和 DAG 设计的约束。
+
+### 8.1 事件账本和投影
+
+- 先扩展 `router_events`，再投影为 Run / Step。
+- 采用两层轨迹结构。Run 下先有 Agent Turn，Agent Turn 下展开工具、文件、审批和回复事件。
+- 使用显式三层标识：`run_id`、`turn_id`、`event_id`。子事件可以通过 `parent_event_id` 保留局部父子关系。
+- 事件采用分层保存。结构化元数据和短摘要始终保留，详细内容使用受限摘要或外部引用，原始内容继续由 session、文件和工具记录承载。
+- `router_events` 是唯一事件账本。Run / Agent Turn 保存索引和聚合状态，异常时可以从事件重新投影。
+- 节点本地写入事件，事件带 `node_id`。查询层按 `run_id` 和节点事件增量合并。
+- 跨节点任务使用一个全局逻辑 Run，每个节点产生自己的 execution segment，segment 下挂 Agent Turn 和子事件。
+
+### 8.2 单 Run 多 Agent 轨迹
+
+- Claude、Codex、Gemini 以及 subagent 都作为独立 Agent Turn。
+- subagent 通过 `parent_turn_id` 关联发起它的 Agent Turn。
+- 第一阶段先解决完整执行关系、耗时、失败和产物的可追踪性，再增加 Team 角色和生命周期。
+
+### 8.3 Run 结算
+
+- 所有未取消的 Agent Turn 结束后，Run 才进入统一结算。
+- 主 Agent 提前结束不会自动结束 Run。
+- Router 汇总活动、证据和失败结果，统一决定完成、失败、继续或询问用户。
+
+### 8.4 Team 权限
+
+- 第一版由 Leader 负责拆解、派发、重试、汇总和最终结算。
+- Teammate 负责执行和汇报，可以使用自己的 Agent、工具和 worktree。
+- Teammate 不创建新的 teammate，也不修改 Team 计划。
+- 递归子 Agent 派发另立能力，不进入第一版 Team。
+
+### 8.5 DAG 生效规则
+
+- 普通任务由 Router 生成 DAG 并执行。
+- 命中 B2、高成本、跨项目或不可逆动作时，先请求用户确认。
+- 用户可以查看和修改尚未执行的节点。
+- DAG 开始执行后，已启动节点冻结。后续修改生成新版本。
+
+## 9. 仍待讨论的主要问题
+
+这些问题属于下一轮设计细化，不影响上面的方向决定：
+
+1. `router_events` 的具体事件类型和版本化方式。
+2. 全局 Run、execution segment、Agent Turn 的状态转移和幂等规则。
+3. 全局 `run_id`、节点事件 ID 和跨节点合并的生成方式。
+4. Agent Turn 结束但子 Agent 仍在运行时，父 Turn 的状态表达。
+5. Leader 汇总所读取的证据范围和失败传播规则。
+6. DAG 节点输入、输出、产物引用和副作用声明。
+7. Team 共享目录与 worktree 的选择条件。
+8. Run / Step 轨迹在前端任务卡中的首版展示范围。
