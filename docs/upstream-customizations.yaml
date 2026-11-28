@@ -17659,6 +17659,10 @@ groups:
       ⑨ 2026-11-28 复查：行骨架 gap 已是 4px，但绿色上下文徽标自带 6px 内边距，
          模型文字与徽标文字之间实际留白 10px；同时左槽 `flex: 0 1 auto` 在窄屏
          会收缩并裁掉复制/fork/时间控件，用户仍看到「控件被遮挡」。
+      ⑩ 同日晚间手机端（360px）复查：尾行仍沿用 -10px 上边距，而 user_text 没有
+         正文段落的下外边距、消息层又是绝对定位；实测上一块 bottom 699、尾行 top 689，
+         左侧等待提示被用户消息层盖住。右侧宽度不足时也只会从模型端裁切，没有按
+         「先上下文明细、再缓存百分比」的顺序降级。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17700,6 +17704,14 @@ groups:
          重试中，harness 传来的 `streamStatusText` 也走 `shortenWaitingText` 截断，
          不能让长事件消息重新撑开尾行。e2e 的等待信号判据同步换成新文案，否则会
          误判成「已结束」。
+      ⑩ 上边距不能再假定「上一行是正文段落」：user_text 气泡没有段落下边距，且消息层
+         是绝对定位，-10px 会把尾行拉进上一块下面并被盖住。turnFooterMarginTop 对
+         user_text 返回 4px；ActionRow 再加 `position:relative; z-index:1`，任何
+         前置绝对定位层都不能盖住复制/fork/时间控件。
+      ⑪ 右侧状态条必须有宽度检测与降级顺序：用 ResizeObserver 量「行宽 - 左槽宽 - gap」
+         作为可用宽度，按 chooseStatusTier 依次选档：① 全量 → ② 上下文明细压成百分比 →
+         ③ 缓存压成 ♻ → ④ 隐藏上下文 → ⑤ 只留模型。降级由实际文本测量决定，不靠
+         固定断点；模型自身最后才 overflow 省略。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17744,6 +17756,7 @@ groups:
       - 'web/src/components/session/sessionViewerFormat.ts:export function collectCompletedTurnEndIndices'
       - 'web/src/components/session/sessionViewerFormat.ts:export function findLatestCompletedTurnIndex'
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
+      - 'web/src/components/session/sessionViewerFormat.ts:case "user_text":'
       - 'web/src/components/session/SessionViewerTimeline.tsx:idx !== skipActionsAtIndex'
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop={turnFooterMarginTop(item)}'
@@ -17755,6 +17768,8 @@ groups:
       - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "4px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:overflow: "hidden"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:position: "relative"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:zIndex: 1'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:gap: "4px", fontSize: "10px"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:lineHeight: "16px"'
@@ -17769,6 +17784,15 @@ groups:
       - 'web/src/components/session/SessionViewerTokenViews.tsx:.replace(/K$/, "")'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:padding: "0 2px"'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:lineHeight: "16px"'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:export function formatContextWindowLabel'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:showDetail?: boolean'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:export function formatCacheHitLabel'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:showPercent?: boolean'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:export function chooseStatusTier'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:new ResizeObserver(measure)'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:data-tier={tier}'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:showDetail={tier < 1}'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:showPercent={tier < 2}'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:gap: "4px",'

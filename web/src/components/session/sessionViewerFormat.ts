@@ -265,6 +265,11 @@ export function findLatestCompletedTurnIndex(
  */
 export function turnFooterMarginTop(item: TimelineItem | null): string {
   switch (item?.type) {
+    // 用户消息气泡没有正文段落的下外边距；再给 -10px 会把等待行/控件行拽进
+    // 用户消息的绝对定位层下面（2026-11-28 手机端实测：上一块 bottom 699，
+    // 尾行 top 689，左侧等待提示被盖住）。用户消息收尾时改成正常的 4px。
+    case "user_text":
+      return "4px";
     case "thought":
     case "tool":
     case "tool_group":

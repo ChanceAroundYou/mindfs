@@ -1,10 +1,56 @@
-import React from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import type { AgentStatus } from "../../shared/agentTypes";
 import type { SessionStatusExchange, SessionStatusSession } from "../../shared/sessionStatus";
 import { selectSessionStatus } from "../../shared/sessionStatus";
 import { AgentIcon } from "../agent/AgentIcon";
 import { formatModelMeta } from "./sessionViewerFormat";
-import { CacheHitBadge, ContextWindowBadge } from "./SessionViewerTokenViews";
+import {
+  cacheHitPercent,
+  CacheHitBadge,
+  ContextWindowBadge,
+  formatCacheHitLabel,
+  formatContextWindowLabel,
+} from "./SessionViewerTokenViews";
+
+/** 状态条在窄宽度下的降级档位：0 全量，4 只剩模型。 */
+export type StatusTier = 0 | 1 | 2 | 3 | 4;
+
+export type StatusWidths = {
+  model: number;
+  contextFull: number;
+  contextPercent: number;
+  cacheFull: number;
+  cacheIcon: number;
+};
+
+const STATUS_GAP = 4;
+
+/**
+ * 按实际可用宽度选最低成本档位。
+ *
+ * 降级顺序是用户明确要求的优先级：先压缩上下文的明细（保留百分比），
+ * 再压缩缓存命中率（只留 ♻），然后才隐藏上下文、最后隐藏缓存。
+ * 所有档位都保留模型，模型自身再由 `overflow:hidden` 省略。
+ */
+export function chooseStatusTier(available: number, widths: StatusWidths): StatusTier {
+  const join = (parts: number[]) => {
+    const shown = parts.filter((part) => part > 0);
+    return shown.reduce((sum, part) => sum + part, 0) + Math.max(0, shown.length - 1) * STATUS_GAP;
+  };
+  const costs = [
+    join([widths.model, widths.contextFull, widths.cacheFull]),
+    join([widths.model, widths.contextPercent, widths.cacheFull]),
+    join([widths.model, widths.contextPercent, widths.cacheIcon]),
+    join([widths.model, widths.cacheIcon]),
+    join([widths.model]),
+  ];
+  for (let tier = 0; tier < costs.length; tier += 1) {
+    if (costs[tier] <= available) {
+      return tier as StatusTier;
+    }
+  }
+  return 4;
+}
 
 export type SessionViewerStatusBarProps = {
   exchanges: readonly SessionStatusExchange[];
@@ -34,9 +80,82 @@ export function SessionViewerStatusBar({
 }: SessionViewerStatusBarProps) {
   const status = selectSessionStatus(exchanges, session);
   const modelLabel = formatModelMeta(status.model, agents) || status.agent || "";
+  const statusRef = useRef<HTMLDivElement>(null);
+  const [tier, setTier] = useState<StatusTier>(0);
+
+  useLayoutEffect(() => {
+    const element = statusRef.current;
+    if (!element || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const row = element.closest<HTMLElement>(
+      '[data-testid="turn-actions-row"],[data-testid="session-bottom-bar"]',
+    );
+    const left = row?.querySelector<HTMLElement>('[data-testid$="-left"]') || null;
+    const computed = getComputedStyle(element);
+    const measureText = (text: string, horizontalPadding = 0) => {
+      const probe = document.createElement("span");
+      probe.textContent = text;
+      probe.style.cssText = [
+        "position:absolute",
+        "left:-10000px",
+        "top:0",
+        "visibility:hidden",
+        "white-space:nowrap",
+        "pointer-events:none",
+        `font-family:${computed.fontFamily}`,
+        `font-size:${computed.fontSize}`,
+        `font-style:${computed.fontStyle}`,
+        `font-weight:${computed.fontWeight}`,
+        `letter-spacing:${computed.letterSpacing}`,
+        `padding:0 ${horizontalPadding}px`,
+        `font-variant-numeric:${computed.fontVariantNumeric}`,
+      ].join(";");
+      element.appendChild(probe);
+      const width = probe.getBoundingClientRect().width;
+      probe.remove();
+      return width;
+    };
+    const measure = () => {
+      const rowWidth = row?.clientWidth || element.clientWidth;
+      const leftWidth = left?.getBoundingClientRect().width || 0;
+      const available = Math.max(0, rowWidth - leftWidth - STATUS_GAP);
+      const model = 12 + (modelLabel ? STATUS_GAP + measureText(modelLabel) : 0);
+      const contextFull = status.contextWindow
+        ? measureText(formatContextWindowLabel(status.contextWindow, true) || "", 4)
+        : 0;
+      const contextPercent = status.contextWindow
+        ? measureText(formatContextWindowLabel(status.contextWindow, false) || "", 4)
+        : 0;
+      const cacheFull = status.tokenUsage
+        ? measureText(formatCacheHitLabel(status.tokenUsage, true) || "")
+        : 0;
+      const cacheIcon = status.tokenUsage
+        ? measureText(formatCacheHitLabel(status.tokenUsage, false) || "")
+        : 0;
+      const next = chooseStatusTier(available, {
+        model,
+        contextFull,
+        contextPercent,
+        cacheFull,
+        cacheIcon,
+      });
+      setTier((previous) => (previous === next ? previous : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (row) observer.observe(row);
+    return () => observer.disconnect();
+  }, [modelLabel, status.contextWindow, status.tokenUsage]);
+
+  const showContext = !!status.contextWindow && tier < 3;
+  const showCache = cacheHitPercent(status.tokenUsage) !== null && tier < 4;
   return (
     <div
+      ref={statusRef}
       data-testid="session-status-bar"
+      data-tier={tier}
       style={{
         display: "flex",
         flexWrap: "nowrap",
@@ -82,12 +201,12 @@ export function SessionViewerStatusBar({
           </span>
         ) : null}
       </span>
-      {status.contextWindow ? (
+      {showContext ? (
         <span data-testid="status-context" style={{ display: "inline-flex", minWidth: 0 }}>
-          <ContextWindowBadge contextWindow={status.contextWindow} />
+          <ContextWindowBadge contextWindow={status.contextWindow} showDetail={tier < 1} />
         </span>
       ) : null}
-      <CacheHitBadge usage={status.tokenUsage} />
+      {showCache ? <CacheHitBadge usage={status.tokenUsage} showPercent={tier < 2} /> : null}
     </div>
   );
 }

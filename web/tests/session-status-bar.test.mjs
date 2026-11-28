@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 const { selectSessionStatus } = await import("../src/shared/sessionStatus.ts");
+const { chooseStatusTier } = await import(
+  "../src/components/session/SessionViewerStatusBar.tsx"
+);
 
 // 会话底部常驻状态条：模型 / 上下文 / 缓存命中。
 //
@@ -95,6 +98,55 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
   assert.doesNotMatch(html, /(&middot;|·)used/, "·used 已去掉");
   assert.doesNotMatch(html, /93K/, "93K/200K 不能再出现");
   assert.match(html, /♻ 96%/);
+});
+
+test("状态条按可用宽度逐级降级：先压上下文明细，再压缓存", async () => {
+  const widths = {
+    model: 100,
+    contextFull: 120,
+    contextPercent: 50,
+    cacheFull: 40,
+    cacheIcon: 12,
+  };
+  assert.equal(chooseStatusTier(300, widths), 0);
+  assert.equal(chooseStatusTier(250, widths), 1, "先去掉上下文明细，保留百分比");
+  assert.equal(chooseStatusTier(175, widths), 2, "还不够就把缓存压成 ♻");
+  assert.equal(chooseStatusTier(130, widths), 3, "再不够才隐藏上下文");
+  assert.equal(chooseStatusTier(100, widths), 4, "最后只留模型");
+  assert.equal(chooseStatusTier(60, widths), 4, "模型自己再靠 overflow 省略");
+
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { ContextWindowBadge, CacheHitBadge } = await import(
+    "../src/components/session/SessionViewerTokenViews.tsx"
+  );
+  const visible = (html) => html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
+  const context = renderToString(
+    React.createElement(ContextWindowBadge, {
+      contextWindow: { totalTokens: 100_000, modelContextWindow: 200_000 },
+    }),
+  );
+  assert.match(visible(context), /50%\(100\/200K\)/);
+  const contextCompact = renderToString(
+    React.createElement(ContextWindowBadge, {
+      contextWindow: { totalTokens: 100_000, modelContextWindow: 200_000 },
+      showDetail: false,
+    }),
+  );
+  assert.equal(visible(contextCompact), "50%");
+  const cache = renderToString(
+    React.createElement(CacheHitBadge, {
+      usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 80 },
+    }),
+  );
+  assert.equal(visible(cache), "♻ 80%");
+  const cacheCompact = renderToString(
+    React.createElement(CacheHitBadge, {
+      usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 80 },
+      showPercent: false,
+    }),
+  );
+  assert.equal(visible(cacheCompact), "♻");
 });
 
 test("状态条容器常驻，字段按 harness 上报情况逐项显示", async () => {

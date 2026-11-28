@@ -8,7 +8,7 @@ import { formatCompactTokenCount, formatContextWindowPercent } from "./sessionVi
  * 只显示 harness **确实上报** 的缓存读字段；没有 `cacheReadTokens` 时返回 null，
  * 由状态条隐藏该项 —— 不能把「未上报」画成 0%。
  */
-export function CacheHitBadge({ usage }: { usage?: TokenUsage }) {
+export function cacheHitPercent(usage?: TokenUsage): number | null {
   if (!usage || !Number.isFinite(usage.cacheReadTokens)) {
     return null;
   }
@@ -17,7 +17,28 @@ export function CacheHitBadge({ usage }: { usage?: TokenUsage }) {
     return null;
   }
   const cacheReadTokens = Math.max(0, Number(usage.cacheReadTokens || 0));
-  const percent = Math.round(Math.min(1, cacheReadTokens / inputTokens) * 100);
+  return Math.round(Math.min(1, cacheReadTokens / inputTokens) * 100);
+}
+
+/** 状态条展示的缓存文案；showPercent=false 时只留图标，供窄宽度降级使用。 */
+export function formatCacheHitLabel(usage?: TokenUsage, showPercent = true): string | null {
+  const percent = cacheHitPercent(usage);
+  return percent === null ? null : showPercent ? `♻ ${percent}%` : "♻";
+}
+
+export function CacheHitBadge({
+  usage,
+  showPercent = true,
+}: {
+  usage?: TokenUsage;
+  showPercent?: boolean;
+}) {
+  const label = formatCacheHitLabel(usage, showPercent);
+  if (label === null || !usage) {
+    return null;
+  }
+  const inputTokens = Math.max(0, Number(usage.inputTokens || 0));
+  const cacheReadTokens = Math.max(0, Number(usage.cacheReadTokens || 0));
   return (
     <span
       data-testid="status-cache"
@@ -31,18 +52,38 @@ export function CacheHitBadge({ usage }: { usage?: TokenUsage }) {
         fontVariantNumeric: "tabular-nums",
       }}
     >
-      {`♻ ${percent}%`}
+      {label}
     </span>
   );
 }
 
-export function ContextWindowBadge({
-  contextWindow,
-}: {
-  contextWindow?: { totalTokens: number; modelContextWindow: number };
-}) {
+/** 上下文文案；showDetail=false 时只留百分比，供窄宽度时先压缩明细。 */
+export function formatContextWindowLabel(
+  contextWindow?: { totalTokens: number; modelContextWindow: number },
+  showDetail = true,
+): string | null {
   const metrics = formatContextWindowPercent(contextWindow);
   if (!metrics) {
+    return null;
+  }
+  if (!showDetail) {
+    return `${metrics.percent}%`;
+  }
+  return `${metrics.percent}%(${formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "")}/${formatCompactTokenCount(
+    contextWindow?.modelContextWindow || 0,
+  )})`;
+}
+
+export function ContextWindowBadge({
+  contextWindow,
+  showDetail = true,
+}: {
+  contextWindow?: { totalTokens: number; modelContextWindow: number };
+  showDetail?: boolean;
+}) {
+  const metrics = formatContextWindowPercent(contextWindow);
+  const label = formatContextWindowLabel(contextWindow, showDetail);
+  if (!metrics || label === null) {
     return null;
   }
   const hue =
@@ -70,14 +111,7 @@ export function ContextWindowBadge({
         whiteSpace: "nowrap",
       }}
     >
-      <span style={{ display: "inline-flex", alignItems: "center", minHeight: "16px", lineHeight: "16px" }}>
-        {metrics.percent}%
-      </span>
-      <span style={{ display: "inline-flex", alignItems: "center", minHeight: "16px", lineHeight: "16px" }}>
-        {`(${formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "")}/${formatCompactTokenCount(
-          contextWindow?.modelContextWindow || 0,
-        )})`}
-      </span>
+      {label}
     </span>
   );
 }

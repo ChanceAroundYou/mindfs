@@ -301,6 +301,11 @@ test("卡片收尾时历史轮控件行不压进卡片（真机：压缩块吞�
   );
   assert.equal(typeof turnFooterMarginTop, "function");
   assert.equal(turnFooterMarginTop({ type: "assistant_text" }), "-10px");
+  assert.equal(
+    turnFooterMarginTop({ type: "user_text" }),
+    "4px",
+    "用户消息没有段落下边距，负外边距会把尾行拽进绝对定位的消息层",
+  );
   for (const type of ["thought", "tool", "tool_group", "todo", "plan", "compact"]) {
     assert.equal(
       turnFooterMarginTop({ type }),

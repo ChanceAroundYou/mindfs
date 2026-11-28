@@ -169,6 +169,9 @@ test("尾行所有左右间距至少 4px、同字号、不换行", () => {
     /gap: "(2|3|8|10|12)px"|fontSize: "12px"/,
     "尾行不得残留更小或旧的大间距、大字号",
   );
+  assert.match(status, /chooseStatusTier/, "按实际可用宽度选择降级档位");
+  assert.match(status, /ResizeObserver/, "宽度变化时要重新量，不能只在首次渲染决定");
+  assert.match(status, /data-tier=\{tier\}/, "档位要挂到 DOM 上便于验证");
 
   const badge = read("src/components/session/SessionViewerTokenViews.tsx");
   assert.match(badge, /flexWrap: "nowrap"/, "上下文徽标不得折行");
