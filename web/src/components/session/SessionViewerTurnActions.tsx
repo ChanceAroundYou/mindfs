@@ -40,7 +40,7 @@ export function SessionViewerTurnActions({
     <span
       data-testid="turn-actions"
       style={{
-        alignSelf: "center",
+        alignSelf: "flex-start",
         display: "inline-flex",
         flexWrap: "nowrap",
         alignItems: "center",

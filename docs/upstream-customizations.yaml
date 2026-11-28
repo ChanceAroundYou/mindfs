@@ -17645,6 +17645,8 @@ groups:
       同日第二轮（用户指定布局）：控件行还逐轮挂在正文末尾，与底部「正在思考 /
       子代理运行中」上下堆叠 —— 运行中两者同时出现，把状态条挤到第三行；控件侧又
       重复画 agent 图标；关联文件面板压在底部，与左侧栏入口重复且随每轮增长。
+      第三轮回归：控件行误设 `alignSelf: center` 让已完成轮控件居中；尾行沿用旧等待
+      提示的 16px 上边距，关联文件行删掉后仍留下纵向空档。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17702,8 +17704,10 @@ groups:
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
       - 'web/src/components/session/SessionViewerBottomBar.tsx:data-testid="session-bottom-bar"'
+      - 'web/src/components/session/SessionViewerBottomBar.tsx:marginTop: "4px"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
+      - 'web/src/components/session/SessionViewerTurnActions.tsx:alignSelf: "flex-start"'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'

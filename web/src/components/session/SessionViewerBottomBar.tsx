@@ -25,7 +25,7 @@ export function SessionViewerBottomBar({ left, right }: SessionViewerBottomBarPr
         width: "100%",
         minWidth: 0,
         minHeight: "20px",
-        marginTop: "16px",
+        marginTop: "4px",
         padding: "0 2px 4px",
         boxSizing: "border-box",
       }}

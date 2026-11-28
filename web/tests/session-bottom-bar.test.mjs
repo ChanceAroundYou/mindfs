@@ -81,6 +81,8 @@ test("SessionViewer 尾行：左侧等待/最新控件互斥，右侧状态条",
   assert.match(bar, /data-testid="session-bottom-left"/);
   assert.match(bar, /data-testid="session-bottom-right"/);
   assert.match(bar, /flexWrap: "nowrap"/, "控件与状态栏必须同一行");
+  assert.match(bar, /marginTop: "4px"/, "尾行只留紧贴正文的小间距，不保留旧关联文件行的纵向占位");
+  assert.doesNotMatch(bar, /marginTop: "16px"/, "旧的等待提示/关联文件上边距不能残留");
   assert.doesNotMatch(bar, /position: "sticky"|position: "fixed"/, "尾行随消息流滚动，不悬浮");
   const status = read("src/components/session/SessionViewerStatusBar.tsx");
   assert.match(status, /justifyContent: "flex-end"/, "状态栏居右");
@@ -94,6 +96,7 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间", () => {
   assert.match(actions, /session\.copyMarkdown/);
   assert.match(actions, /session\.forkFromMessage/);
   assert.match(actions, /data-testid="turn-meta-time"/);
+  assert.match(actions, /alignSelf: "flex-start"/, "已完成轮控件靠左，不能居中");
   const timeline = read("src/components/session/SessionViewerTimeline.tsx");
   assert.match(timeline, /lastIndexByTurn\.get\(turnMeta\.turnKey\) === idx/, "每轮在收尾位置画控件");
   assert.match(timeline, /idx !== skipActionsAtIndex/, "空闲时只跳过最新一轮（由尾行接管）");
