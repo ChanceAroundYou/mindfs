@@ -100,16 +100,16 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
   assert.match(html, /♻ 96%/);
 });
 
-test("状态条按可用宽度逐级降级：先压上下文明细，再压缓存", async () => {
+test("状态条按可用宽度逐级降级：先隐藏上下文百分比，再压缓存", async () => {
   const widths = {
     model: 100,
     contextFull: 120,
-    contextPercent: 50,
+    contextCounts: 50,
     cacheFull: 40,
     cacheIcon: 12,
   };
   assert.equal(chooseStatusTier(300, widths), 0);
-  assert.equal(chooseStatusTier(250, widths), 1, "先去掉上下文明细，保留百分比");
+  assert.equal(chooseStatusTier(250, widths), 1, "先隐藏百分比，保留 100/200K 用量");
   assert.equal(chooseStatusTier(175, widths), 2, "还不够就把缓存压成 ♻");
   assert.equal(chooseStatusTier(130, widths), 3, "再不够才隐藏上下文");
   assert.equal(chooseStatusTier(100, widths), 4, "最后只留模型");
@@ -133,7 +133,8 @@ test("状态条按可用宽度逐级降级：先压上下文明细，再压缓�
       showDetail: false,
     }),
   );
-  assert.equal(visible(contextCompact), "50%");
+  assert.equal(visible(contextCompact), "100/200K", "窄屏先隐藏百分比，保留用量计数");
+  assert.doesNotMatch(visible(contextCompact), /%|\(|\)/, "压缩态不带百分比，也不留括号");
   const cache = renderToString(
     React.createElement(CacheHitBadge, {
       usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 80 },

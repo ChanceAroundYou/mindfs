@@ -57,7 +57,7 @@ export function CacheHitBadge({
   );
 }
 
-/** 上下文文案；showDetail=false 时只留百分比，供窄宽度时先压缩明细。 */
+/** 上下文文案；showDetail=false 时隐藏百分比、只留 `161/200K` 用量（无括号），供窄宽度降级。 */
 export function formatContextWindowLabel(
   contextWindow?: { totalTokens: number; modelContextWindow: number },
   showDetail = true,
@@ -66,12 +66,14 @@ export function formatContextWindowLabel(
   if (!metrics) {
     return null;
   }
+  const used = formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "");
+  const total = formatCompactTokenCount(contextWindow?.modelContextWindow || 0);
+  // 窄屏先隐藏百分比、保留用量计数（且去掉括号）：用户看的是「用了多少 / 上限」，
+  // 百分比是它的派生值。反过来的顺序（先丢明细只留 46%）会被要求改正。
   if (!showDetail) {
-    return `${metrics.percent}%`;
+    return `${used}/${total}`;
   }
-  return `${metrics.percent}%(${formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "")}/${formatCompactTokenCount(
-    contextWindow?.modelContextWindow || 0,
-  )})`;
+  return `${metrics.percent}%(${used}/${total})`;
 }
 
 export function ContextWindowBadge({

@@ -18,7 +18,7 @@ export type StatusTier = 0 | 1 | 2 | 3 | 4;
 export type StatusWidths = {
   model: number;
   contextFull: number;
-  contextPercent: number;
+  contextCounts: number;
   cacheFull: number;
   cacheIcon: number;
 };
@@ -28,8 +28,8 @@ const STATUS_GAP = 4;
 /**
  * 按实际可用宽度选最低成本档位。
  *
- * 降级顺序是用户明确要求的优先级：先压缩上下文的明细（保留百分比），
- * 再压缩缓存命中率（只留 ♻），然后才隐藏上下文、最后隐藏缓存。
+ * 降级顺序是用户明确要求的优先级：先隐藏上下文的百分比（保留 `161/200K` 用量计数，
+ * 去掉括号），再压缩缓存命中率（只留 ♻），然后才隐藏上下文、最后隐藏缓存。
  * 所有档位都保留模型，模型自身再由 `overflow:hidden` 省略。
  */
 export function chooseStatusTier(available: number, widths: StatusWidths): StatusTier {
@@ -39,8 +39,8 @@ export function chooseStatusTier(available: number, widths: StatusWidths): Statu
   };
   const costs = [
     join([widths.model, widths.contextFull, widths.cacheFull]),
-    join([widths.model, widths.contextPercent, widths.cacheFull]),
-    join([widths.model, widths.contextPercent, widths.cacheIcon]),
+    join([widths.model, widths.contextCounts, widths.cacheFull]),
+    join([widths.model, widths.contextCounts, widths.cacheIcon]),
     join([widths.model, widths.cacheIcon]),
     join([widths.model]),
   ];
@@ -124,7 +124,7 @@ export function SessionViewerStatusBar({
       const contextFull = status.contextWindow
         ? measureText(formatContextWindowLabel(status.contextWindow, true) || "", 4)
         : 0;
-      const contextPercent = status.contextWindow
+      const contextCounts = status.contextWindow
         ? measureText(formatContextWindowLabel(status.contextWindow, false) || "", 4)
         : 0;
       const cacheFull = status.tokenUsage
@@ -136,7 +136,7 @@ export function SessionViewerStatusBar({
       const next = chooseStatusTier(available, {
         model,
         contextFull,
-        contextPercent,
+        contextCounts,
         cacheFull,
         cacheIcon,
       });
