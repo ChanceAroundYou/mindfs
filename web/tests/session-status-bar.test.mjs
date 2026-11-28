@@ -55,6 +55,48 @@ test("上下文窗口只有一半数据时不渲染（不伪造）", () => {
   assert.equal(status.contextWindow, undefined);
 });
 
+test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子不重复 K", async () => {
+  const { formatModelMeta } = await import(
+    "../src/components/session/sessionViewerFormat.ts"
+  );
+  assert.equal(formatModelMeta({ modelDisplayName: "ok", effort: "max" }), "ok·max");
+  assert.equal(
+    formatModelMeta({ modelDisplayName: "ok", effort: "max", fastService: "on" }),
+    "ok·max·fast",
+    "fast 与 effort 同样不加空格",
+  );
+
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { SessionViewerStatusBar } = await import(
+    "../src/components/session/SessionViewerStatusBar.tsx"
+  );
+  const html = renderToString(
+    React.createElement(SessionViewerStatusBar, {
+      exchanges: [
+        {
+          role: "agent",
+          agent: "claude",
+          model: "ok",
+          model_display_name: "ok",
+          effort: "max",
+          context_window: { totalTokens: 92_500, modelContextWindow: 200_000 },
+          token_usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 96 },
+        },
+      ],
+      agents: [],
+      themeColor: "#000",
+    }),
+  );
+  assert.match(html, /ok·max/);
+  // 去掉 SSR 的注释分隔符和标签，断言用户真正看到的连续文案。
+  const visible = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
+  assert.match(visible, /46%\(93\/200K\)/, "分子不重复 K，分母保留 K");
+  assert.doesNotMatch(html, /(&middot;|·)used/, "·used 已去掉");
+  assert.doesNotMatch(html, /93K/, "93K/200K 不能再出现");
+  assert.match(html, /♻ 96%/);
+});
+
 test("状态条容器常驻，字段按 harness 上报情况逐项显示", async () => {
   const React = (await import("react")).default;
   const { renderToString } = await import("react-dom/server");

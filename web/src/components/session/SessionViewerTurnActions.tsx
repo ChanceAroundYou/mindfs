@@ -54,7 +54,7 @@ export function SessionViewerTurnActions({
             display: "inline-flex",
             flexWrap: "nowrap",
             alignItems: "center",
-            gap: "8px",
+            gap: "2px",
             maxWidth: "100%",
             minWidth: 0,
             fontSize: "10px",
@@ -128,8 +128,10 @@ export function SessionViewerTurnActions({
               minHeight: "16px",
               minWidth: 0,
               maxWidth: "100%",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
               fontVariantNumeric: "tabular-nums",
-              overflowWrap: "anywhere",
             }}
           >
             {time}

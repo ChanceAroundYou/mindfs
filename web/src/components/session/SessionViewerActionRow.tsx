@@ -30,7 +30,7 @@ export function SessionViewerActionRow({
         display: "flex",
         flexWrap: "nowrap",
         alignItems: "center",
-        gap: "12px",
+        gap: "2px",
         width: "100%",
         minWidth: 0,
         boxSizing: "border-box",

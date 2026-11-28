@@ -51,21 +51,17 @@ export function ContextWindowBadge({
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        flexWrap: "wrap",
+        flexWrap: "nowrap",
         minWidth: 0,
         color: hue,
-        lineHeight: 1.1,
         fontSize: "10px",
-        fontWeight: 700,
-        letterSpacing: "0.01em",
         fontVariantNumeric: "tabular-nums",
-        overflowWrap: "anywhere",
+        whiteSpace: "nowrap",
       }}
     >
       <span>{metrics.percent}%</span>
-      <span>&middot;used</span>
       <span>
-        {`(${formatCompactTokenCount(metrics.usedTokens)}/${formatCompactTokenCount(
+        {`(${formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "")}/${formatCompactTokenCount(
           contextWindow?.modelContextWindow || 0,
         )})`}
       </span>

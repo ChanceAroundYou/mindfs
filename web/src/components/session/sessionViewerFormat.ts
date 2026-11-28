@@ -133,7 +133,7 @@ export function formatModelMeta(
   if (`${meta.fastService || ""}`.trim().toLowerCase() === "on") {
     parts.push("fast");
   }
-  return parts.join(" · ");
+  return parts.join("·");
 }
 
 export const formatTime = (isoString: string | undefined, locale: Locale) => {

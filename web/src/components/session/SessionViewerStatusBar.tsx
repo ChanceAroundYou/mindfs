@@ -42,7 +42,7 @@ export function SessionViewerStatusBar({
         flexWrap: "nowrap",
         alignItems: "center",
         justifyContent: "flex-end",
-        gap: "10px",
+        gap: "2px",
         minHeight: "16px",
         minWidth: 0,
         fontSize: "10px",
@@ -55,7 +55,7 @@ export function SessionViewerStatusBar({
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: "4px",
+          gap: "2px",
           flexShrink: 0,
         }}
       >
@@ -66,7 +66,12 @@ export function SessionViewerStatusBar({
         {modelLabel ? (
           <span
             data-testid="status-model"
-            style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+            style={{
+              minWidth: 0,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
           >
             {modelLabel}
           </span>

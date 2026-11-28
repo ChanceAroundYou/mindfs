@@ -17650,6 +17650,9 @@ groups:
       第四轮回归：尾行另起一套 `SessionViewerBottomBar` 包装（独立 gap/minHeight/padding、
       上边距恒为 0），与历史轮控件行视觉不一致；运行时又保留了最新轮的时间线控件，
       于是「子代理运行中」与复制/fork 控件上下同屏。
+      第五轮回归：尾行整行间距偏大且字号不齐（等待提示 12px、徽标加粗 + 1.1 行高），
+      模型与 effort 写成 `ok · max`、上下文写成 `46%·used(93K/200K)`，一眼看去像三档
+      字号并且比历史控件行松。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17668,6 +17671,11 @@ groups:
          类型决定，不设尾行专属的 minHeight/padding。尾行随消息流滚动、不悬浮；
          历史轮控件行右侧没有状态。关联文件面板彻底移出底部，唯一入口是左侧栏
          文件树的 related 页签。
+      ⑤ 尾行视觉必须是**一行**：左右槽与内部控件统一小间距（2px）、统一 10px
+         字号、统一 nowrap；模型与 effort 连写为 `ok·max`，上下文为
+         `46%(93/200K)`（分子去掉 K，分母保留），缓存命中为 `♻ 96%`。徽标不得
+         自带加粗/独立行高，否则与同一行的其它文字看起来不是同一字号。上游没有
+         这套紧凑排版，合上游后会被默认 12px 等待提示和 `·used` 文案覆盖。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17711,13 +17719,19 @@ groups:
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
       - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "2px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
+      - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:gap: "2px", fontSize: "10px"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:right?: ReactNode'
+      - 'web/src/components/session/SessionViewerTurnActions.tsx:whiteSpace: "nowrap"'
+      - 'web/src/components/session/sessionViewerFormat.ts:return parts.join("·");'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:.replace(/K$/, "")'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:fontSize: "10px"'
       - 'web/src/components/session/SessionViewer.tsx:<SessionViewerStatusBar'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────

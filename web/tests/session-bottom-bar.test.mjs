@@ -129,6 +129,42 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽�
   assert.match(slot, /findLatestCompletedTurnIndex/, "尾行只取最新完成轮");
 });
 
+test("尾行整行统一紧凑排版：小间距、同字号、不换行", () => {
+  const row = read("src/components/session/SessionViewerActionRow.tsx");
+  assert.match(row, /flexWrap: "nowrap"/);
+  assert.match(row, /gap: "2px"/, "左右槽之间不留 12px 空隙");
+
+  const actions = read("src/components/session/SessionViewerTurnActions.tsx");
+  assert.match(actions, /gap: "2px"/, "控件与时间之间不留 8px 空隙");
+  assert.match(actions, /fontSize: "10px"/);
+  assert.match(actions, /whiteSpace: "nowrap"/, "时间标签不得换行");
+  assert.doesNotMatch(actions, /overflowWrap/);
+
+  const waiting = read("src/components/session/SessionViewerWaitingIndicator.tsx");
+  assert.match(waiting, /gap: "2px"/);
+  assert.match(waiting, /fontSize: "10px"/, "等待提示与控件同字号");
+
+  const status = read("src/components/session/SessionViewerStatusBar.tsx");
+  assert.match(status, /gap: "2px"/, "状态项之间不留 10px 空隙");
+  assert.match(status, /fontSize: "10px"/, "状态条与控件同字号");
+  assert.match(status, /flexWrap: "nowrap"/);
+  assert.doesNotMatch(
+    status,
+    /gap: "(8|10|12)px"|fontSize: "12px"/,
+    "尾行不得残留旧的大间距或大字号",
+  );
+
+  const badge = read("src/components/session/SessionViewerTokenViews.tsx");
+  assert.match(badge, /flexWrap: "nowrap"/, "上下文徽标不得折行");
+  assert.doesNotMatch(
+    badge,
+    /fontWeight:|lineHeight:|letterSpacing:/,
+    "徽标不得靠加粗或不同行高显示成另一种字号",
+  );
+  assert.doesNotMatch(badge, /&middot;used/, "·used 已去掉");
+  assert.match(badge, /replace\(\/K\$\/, ""\)/, "用量分子只去掉 K，分母不变");
+});
+
 test("底部关联文件面板彻底移除，只剩左侧栏入口", () => {
   const viewer = read("src/components/session/SessionViewer.tsx");
   assert.doesNotMatch(viewer, /SessionViewerRelatedFiles/);
