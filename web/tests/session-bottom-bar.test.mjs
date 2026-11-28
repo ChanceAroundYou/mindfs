@@ -158,11 +158,33 @@ test("尾行整行统一紧凑排版：小间距、同字号、不换行", () =>
   assert.match(badge, /flexWrap: "nowrap"/, "上下文徽标不得折行");
   assert.doesNotMatch(
     badge,
-    /fontWeight:|lineHeight:|letterSpacing:/,
-    "徽标不得靠加粗或不同行高显示成另一种字号",
+    /fontWeight:|letterSpacing:/,
+    "徽标不得靠加粗或字距显示成另一种字号",
   );
   assert.doesNotMatch(badge, /&middot;used/, "·used 已去掉");
   assert.match(badge, /replace\(\/K\$\/, ""\)/, "用量分子只去掉 K，分母不变");
+});
+
+test("尾行每段文本共用 16px 行框，绿色上下文左右留白", () => {
+  // 之前只有左侧时间有 minHeight:16px；右侧三段文字是 line-height:normal 的
+  // 11px 行框，靠父级居中才勉强落在同一行。括号、回收图标的字形上下伸不一，
+  // 视觉上就参差不齐。统一行框高度后再让父级 align-items:center 对齐。
+  const files = [
+    "src/components/session/SessionViewerActionRow.tsx",
+    "src/components/session/SessionViewerTurnActions.tsx",
+    "src/components/session/SessionViewerWaitingIndicator.tsx",
+    "src/components/session/SessionViewerStatusBar.tsx",
+    "src/components/session/SessionViewerTokenViews.tsx",
+  ];
+  for (const file of files) {
+    assert.match(
+      read(file),
+      /lineHeight: "16px"/,
+      `${file} 里的文字必须用同一个 16px 行框`,
+    );
+  }
+  const badge = read("src/components/session/SessionViewerTokenViews.tsx");
+  assert.match(badge, /padding: "0 6px"/, "绿色上下文两侧要留白，不能贴着相邻文本");
 });
 
 test("底部关联文件面板彻底移除，只剩左侧栏入口", () => {

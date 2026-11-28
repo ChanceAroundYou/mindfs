@@ -22,7 +22,14 @@ export function CacheHitBadge({ usage }: { usage?: TokenUsage }) {
     <span
       data-testid="status-cache"
       title={`♻ ${formatCompactTokenCount(cacheReadTokens)}/${formatCompactTokenCount(inputTokens)} cached`}
-      style={{ fontVariantNumeric: "tabular-nums" }}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        minHeight: "16px",
+        lineHeight: "16px",
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+      }}
     >
       {`♻ ${percent}%`}
     </span>
@@ -55,12 +62,17 @@ export function ContextWindowBadge({
         minWidth: 0,
         color: hue,
         fontSize: "10px",
+        lineHeight: "16px",
+        minHeight: "16px",
+        padding: "0 6px",
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}
     >
-      <span>{metrics.percent}%</span>
-      <span>
+      <span style={{ display: "inline-flex", alignItems: "center", minHeight: "16px", lineHeight: "16px" }}>
+        {metrics.percent}%
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", minHeight: "16px", lineHeight: "16px" }}>
         {`(${formatCompactTokenCount(metrics.usedTokens).replace(/K$/, "")}/${formatCompactTokenCount(
           contextWindow?.modelContextWindow || 0,
         )})`}

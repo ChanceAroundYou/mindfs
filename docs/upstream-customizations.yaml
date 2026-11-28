@@ -17653,6 +17653,9 @@ groups:
       第五轮回归：尾行整行间距偏大且字号不齐（等待提示 12px、徽标加粗 + 1.1 行高），
       模型与 effort 写成 `ok · max`、上下文写成 `46%·used(93K/200K)`，一眼看去像三档
       字号并且比历史控件行松。
+      第六轮回归：把间距压到 2px 后绿色上下文紧贴两侧文本；右侧三段文字用
+      `line-height:normal` 的 11px 行框，左侧时间却有 16px 行框，括号与回收图标
+      的字形上下伸不一，视觉上像不在同一水平线上。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17676,6 +17679,10 @@ groups:
          `46%(93/200K)`（分子去掉 K，分母保留），缓存命中为 `♻ 96%`。徽标不得
          自带加粗/独立行高，否则与同一行的其它文字看起来不是同一字号。上游没有
          这套紧凑排版，合上游后会被默认 12px 等待提示和 `·used` 文案覆盖。
+      ⑥ 紧凑不等于贴死：绿色上下文徽标左右各留 6px 内边距，连同行骨架的 2px gap
+         形成两侧各 8px 的可读间隔。行高必须以 16px 为唯一基准：左侧时间、等待提示、
+         模型、上下文和缓存全部 `lineHeight: "16px"`，由父级 `align-items:center`
+         对齐；不能再让右侧文字退回 `line-height:normal` 的 11px 行框。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17719,19 +17726,24 @@ groups:
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
       - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "2px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:gap: "2px", fontSize: "10px"'
+      - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:right?: ReactNode'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:whiteSpace: "nowrap"'
       - 'web/src/components/session/sessionViewerFormat.ts:return parts.join("·");'
       - 'web/src/shared/sessionStatus.ts:export function selectSessionStatus'
       - 'web/src/components/session/SessionViewerTokenViews.tsx:.replace(/K$/, "")'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:padding: "0 6px"'
+      - 'web/src/components/session/SessionViewerTokenViews.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:fontSize: "10px"'
+      - 'web/src/components/session/SessionViewerStatusBar.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewer.tsx:<SessionViewerStatusBar'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────

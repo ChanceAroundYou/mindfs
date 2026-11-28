@@ -46,6 +46,7 @@ export function SessionViewerStatusBar({
         minHeight: "16px",
         minWidth: 0,
         fontSize: "10px",
+        lineHeight: "16px",
         color: "var(--text-secondary)",
         opacity: 0.7,
         fontVariantNumeric: "tabular-nums",
@@ -68,6 +69,10 @@ export function SessionViewerStatusBar({
             data-testid="status-model"
             style={{
               minWidth: 0,
+              display: "inline-flex",
+              alignItems: "center",
+              minHeight: "16px",
+              lineHeight: "16px",
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
