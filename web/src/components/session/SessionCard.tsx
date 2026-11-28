@@ -13,6 +13,7 @@ import { useSessionCard } from "./useSessionCard";
 import { taskSessionMemberLabel } from "./sessionTaskGroups";
 import { SessionCardIcon } from "./SessionCardIcon";
 import { SessionCardOverflowMenu } from "./SessionCardOverflowMenu";
+import { ChildTreeChevronIcon } from "./sessionListShared";
 import {
   SessionCardTopBadges,
   TOP_BADGE_LIFT_PX,
@@ -36,6 +37,8 @@ function SessionCard({
   onRename,
   onDelete,
   onArchive,
+  childToggle,
+  onToggleChildTree,
 }: {
   session: SessionItem;
   sessionByKey: Map<string, SessionItem>;
@@ -57,6 +60,10 @@ function SessionCard({
   onRename?: (session: SessionItem, nextName: string) => Promise<boolean> | boolean;
   onDelete?: (session: SessionItem) => void;
   onArchive?: (session: SessionItem, archived: boolean) => Promise<boolean> | boolean;
+  // childToggle：仅当这条会话被选中且带子会话时由 buildRows 给出，
+  // 卡片在三点菜单左侧渲染收展图标；未选中时字段缺席，按钮整个不渲染。
+  childToggle?: { expanded: boolean; loading: boolean };
+  onToggleChildTree?: () => void;
 }) {
   const card = useSessionCard({ session, sessionByKey, selected, nodeColor, parentHighlighted, syncing, onRename });
   const {
@@ -422,6 +429,37 @@ function SessionCard({
             </span>
           )}
         </div>
+      ) : null}
+
+      {childToggle && onToggleChildTree ? (
+        <button
+          type="button"
+          aria-label={childToggle.expanded ? t("common.collapse") : t("sessionList.expandChildren")}
+          title={childToggle.expanded ? t("common.collapse") : t("sessionList.expandChildren")}
+          disabled={childToggle.loading}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleChildTree();
+          }}
+          style={{
+            flexShrink: 0,
+            width: "20px",
+            height: "24px",
+            marginLeft: "2px",
+            border: "none",
+            borderRadius: "6px",
+            padding: 0,
+            background: "transparent",
+            color: "var(--text-secondary)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: childToggle.loading ? "default" : "pointer",
+            opacity: childToggle.loading ? 0.45 : 0.85,
+          }}
+        >
+          <ChildTreeChevronIcon expanded={childToggle.expanded} />
+        </button>
       ) : null}
 
       <SessionCardOverflowMenu

@@ -68,7 +68,6 @@ export function MultiProjectSessionList({
     handleChildToggle,
     collapseChild,
     loadingChildren,
-    childrenHasMore,
     childStateKey,
     topLevelSessionsForGroup,
     topLevelRowCount,
@@ -222,33 +221,22 @@ export function MultiProjectSessionList({
                       if (row.type === "child-toggle") {
                         const stateKey = childStateKey(row.parent, group.rootId, groupNodeId);
                         const loadingChild = !!loadingChildren[stateKey];
-                        const hasMoreChildren = !!childrenHasMore[stateKey];
-                        const label = loadingChild
-                          ? t("sessionList.loading")
-                          : row.expanded
-                            ? hasMoreChildren
-                              ? t("sessionList.loadMoreChildren")
-                              : t("common.collapse")
-                            : row.hiddenCount > 0
-                              ? t("sessionList.remainingChildren", { count: row.hiddenCount })
-                              : t("sessionList.expandChildren");
                         return (
                           <ToggleRowButton
                             key={`children-toggle-${groupNodeId}::${group.rootId}-${row.parent.key}`}
                             loading={loadingChild}
-                            label={label}
-                            showExpandIcon={!loadingChild && !row.expanded}
-                            showCollapseIcon={!loadingChild && row.expanded}
+                            label={loadingChild ? t("sessionList.loading") : t("sessionList.loadMoreChildren")}
+                            showExpandIcon={!loadingChild}
                             marginLeft={SUB_SESSION_ICON_OFFSET}
                             marginBottom="2px"
                             onClick={() => void handleChildToggle(row, group.sessions, group.rootId, groupNodeId)}
-                            onCollapse={() => collapseChild(row.parent, group.rootId, groupNodeId)}
                           />
                         );
                       }
                       const session = row.session;
                       const sessionRoot = session.root_id || group.rootId;
                       const groupColor = String((group as any)._nodeColor || "").trim();
+                      const childToggle = row.childToggle;
                       return (
                         <SessionCardMemo
                           key={`${String((group as any)._nodeId || "")}::${sessionRoot}:${session.key}`}
@@ -261,6 +249,23 @@ export function MultiProjectSessionList({
                           parentHighlighted={false}
                           highlightQuery=""
                           syncing={isSessionSyncing({ ...session, root_id: sessionRoot }, syncingSessionKeys)}
+                          childToggle={childToggle}
+                          onToggleChildTree={
+                            childToggle
+                              ? () => {
+                                  if (childToggle.expanded) {
+                                    collapseChild(session, group.rootId, groupNodeId);
+                                    return;
+                                  }
+                                  void handleChildToggle(
+                                    { type: "child-toggle", parent: session, expanded: false },
+                                    group.sessions,
+                                    group.rootId,
+                                    groupNodeId,
+                                  );
+                                }
+                              : undefined
+                          }
                           onSelect={onSelect}
                           onSync={onSync}
                           onPin={onPin}

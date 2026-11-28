@@ -65,7 +65,7 @@ export function SessionList({
     stateKey: (session) => session.key,
     onLoadChildren,
   });
-  const { expandedChildren, loadingChildren, childrenHasMore } = childTree;
+  const { loadingChildren } = childTree;
   const visibleSessions = searchResultsMode
     ? sessions.map((session): VisibleSessionRow => ({ type: "session", session }))
     : childTree.buildRows(sessions);
@@ -97,6 +97,16 @@ export function SessionList({
 
   const handleChildToggle = (row: Extract<VisibleSessionRow, { type: "child-toggle" }>) =>
     childTree.toggleChild(row, sessions);
+
+  // 卡片上的收展图标：展开 → 直接收起；收起 → 走 toggleChild 带上首批子会话。
+  // 不能复用 toggleChild 处理展开态（它展开且还有下一批时会去「加载更多」）。
+  const handleChildTreeToggle = (session: SessionItem, expanded: boolean) => {
+    if (expanded) {
+      childTree.collapseChild(session);
+      return;
+    }
+    void childTree.toggleChild({ type: "child-toggle", parent: session, expanded: false }, sessions);
+  };
 
   return (
     <div
@@ -313,31 +323,20 @@ export function SessionList({
               }
               if (row.type === "child-toggle") {
                 const loading = !!loadingChildren[row.parent.key];
-                const hasMoreChildren = !!childrenHasMore[row.parent.key];
-                const label = loading
-                  ? t("sessionList.loading")
-                  : row.expanded
-                    ? hasMoreChildren
-                      ? t("sessionList.loadMoreChildren")
-                      : t("common.collapse")
-                    : row.hiddenCount > 0
-                      ? t("sessionList.remainingChildren", { count: row.hiddenCount })
-                      : t("sessionList.expandChildren");
                 return (
                   <ToggleRowButton
                     key={`children-toggle-${row.parent.key}`}
                     loading={loading}
-                    label={label}
-                    showExpandIcon={!loading && !row.expanded}
-                    showCollapseIcon={!loading && row.expanded}
+                    label={loading ? t("sessionList.loading") : t("sessionList.loadMoreChildren")}
+                    showExpandIcon={!loading}
                     marginLeft={SUB_SESSION_ICON_OFFSET}
                     marginBottom="2px"
                     onClick={() => void handleChildToggle(row)}
-                    onCollapse={() => childTree.collapseChild(row.parent)}
                   />
                 );
               }
               const session = row.session;
+              const childToggle = row.childToggle;
               return (
                 <SessionCardMemo
                   key={`${String((session as any)._nodeId || "")}::${session.key}`}
@@ -349,6 +348,10 @@ export function SessionList({
                   parentHighlighted={!!selectedParentKey && session.key === selectedParentKey}
                   highlightQuery={searchResultsMode ? searchQuery : ""}
                   syncing={isSessionSyncing(session, syncingSessionKeys)}
+                  childToggle={childToggle}
+                  onToggleChildTree={
+                    childToggle ? () => handleChildTreeToggle(session, childToggle.expanded) : undefined
+                  }
                   onSelect={onSelect}
                   onSync={onSync}
                   onPin={onPin}

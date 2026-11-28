@@ -7,18 +7,20 @@ const read = (relative) => fs.readFileSync(path.resolve(import.meta.dirname, "..
 const hook = read("components/session/useSessionChildTree.ts");
 
 test("shared child-tree hook owns the common tree state machine", () => {
-  for (const state of ["expandedChildren", "loadingChildren", "childrenHasMore", "collapsedBaseCount"]) {
+  for (const state of ["expandedChildren", "loadingChildren", "childrenHasMore"]) {
     assert.match(hook, new RegExp(`const \\[${state}, set`), `${state} must be owned by the shared hook`);
   }
   assert.match(hook, /parseForkSessionSource\(item\.source\)/, "fork sessions remain top-level");
-  assert.match(hook, /children\.slice\(0, COLLAPSED_CHILD_SESSION_LIMIT\)/, "collapsed trees retain the three-child limit");
-  assert.match(hook, /const collapsedBase = collapsedBaseCount\[key\] \?\? children\.length;/, "collapsed count uses the expansion baseline");
-  assert.match(hook, /const toggleChild = async/, "pagination and collapse transition stay together");
+  assert.match(
+    hook,
+    /useState<Record<string, boolean>>\(\{\}\)/,
+    "child expansion starts empty — sub-sessions default collapsed (2026-11-28)",
+  );
+  assert.doesNotMatch(hook, /slice\(0, COLLAPSED_CHILD_SESSION_LIMIT\)/, "no default three-child preview");
+  assert.match(hook, /const toggleChild = async/, "pagination and expansion transition stay together");
 });
 
-test("running child sessions and their ancestors stay visible when collapsed", () => {
-  // 在跑的子会话不能被「选中链路 + 前 3 条」埋掉：80 条子会话里活着的那条
-  // 往往排在第 4 名之外，父会话没被选中时更是整段不渲染。
+test("collapsed sub-sessions keep only the selected/running chain", () => {
   assert.match(hook, /function isRunningSession/, "running predicate must exist");
   assert.match(hook, /item\.pending === true/);
   assert.match(hook, /item\.presence === "running"/);
@@ -28,13 +30,33 @@ test("running child sessions and their ancestors stay visible when collapsed", (
     /for \(const item of items\) \{\s*if \(!isRunningSession\(item\)\) continue;\s*activeParents\.add\(item\.key\)/,
     "running sessions and their ancestor chain must join activeParents",
   );
-  assert.match(hook, /collapsedChildSessions\(children\)/, "collapsed view goes through the running-aware helper");
-  assert.match(hook, /running = children\.filter/, "running children beyond the first N are appended");
   assert.match(
     hook,
-    /Math\.max\(collapsedBase, children\.length\) - visible\.length/,
-    "hidden count must not under-report children that arrived while collapsed",
+    /visible = active \? \(expanded \? children : collapsedChildSessions\(children, activeParents\)\) : \[\]/,
+    "collapsed view only shows the selected/running chain",
   );
+  assert.match(
+    hook,
+    /function collapsedChildSessions[\s\S]*children\.filter\(\(child\) => activeParents\.has\(child\.key\)\)/,
+    "collapsed helper filters by the active chain instead of taking the first N",
+  );
+  assert.match(
+    hook,
+    /children\.length > 0 && !!selectedKey && scopeMatches && item\.key === selectedKey/,
+    "the toggle only attaches to the selected parent session",
+  );
+});
+
+test("child expansion resets when the selected session changes", () => {
+  assert.match(
+    hook,
+    /if \(selectionRef\.current !== selectionId\)[\s\S]*setExpandedChildren\(\{\}\)/,
+    "switching the selected session clears expansion state",
+  );
+  const multi = read("components/session/useMultiProjectSessionList.ts");
+  assert.doesNotMatch(multi, /initialExpandedChildren/, "multi-project no longer seeds expansion from storage");
+  assert.doesNotMatch(multi, /EXPANDED_CHILDREN_STORAGE_KEY/, "child expansion is not persisted");
+  assert.doesNotMatch(multi, /sessionPanelExpandedChildren/, "no localStorage key for child expansion");
 });
 
 test("both sidebar paths delegate child trees to the shared hook", () => {
@@ -43,5 +65,4 @@ test("both sidebar paths delegate child trees to the shared hook", () => {
   assert.match(single, /useSessionChildTree\(/);
   assert.match(multi, /useSessionChildTree\(/);
   assert.match(multi, /selectedScope: \{ rootId: selectedRootId, nodeId: selectedNodeId \}/, "multi-project selection remains node-scoped");
-  assert.match(multi, /initialExpandedChildren: expandedChildren/, "multi-project persisted expansion state is preserved");
 });

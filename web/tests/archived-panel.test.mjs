@@ -290,41 +290,39 @@ test("面板文案两种语言都有", () => {
 });
 
 // 这条守的是「子会话能展开、却收不回来」那个 bug 的根因，不只是现象。
-test("展开的子会话能收回去：ToggleRowButton 不再套嵌套 button", () => {
-  const list = read("src/components/SessionList.tsx");
-  const fn = list.slice(list.indexOf("function ToggleRowButton({"));
+test("子会话收展图标在三点菜单左侧，且只挂在被选中的父会话卡上", () => {
+  // 2026-11-28 用户决策：文本收展按钮换成图标，位置在「三点」（更多操作）左侧；
+  // 父级会话没被选中时按钮整个隐藏。
+  const card = read("src/components/session/SessionCard.tsx");
+  const toggleAt = card.indexOf("{childToggle && onToggleChildTree ?");
+  const menuAt = card.indexOf("<SessionCardOverflowMenu");
+  assert.ok(toggleAt > 0, "卡片必须渲染收展图标按钮");
+  assert.ok(menuAt > toggleAt, "收展图标必须在三点菜单左侧");
+  assert.match(card, /<ChildTreeChevronIcon expanded=\{childToggle\.expanded\}/, "复用系统原有的双箭头图标");
+  assert.match(card, /aria-label=\{childToggle\.expanded \? t\("common\.collapse"\) : t\("sessionList\.expandChildren"\)\}/);
+});
+
+test("ToggleRowButton 只剩「加载更多」，不再承担收展", () => {
+  // 文本收展按钮已删除；这一行只在展开后还有下一批时出现，是纯加载入口。
+  // 行内不再套可点子元素：嵌套 button 是非法 HTML，浏览器会把子元素拆出来，
+  // 事件到不了父级（「只能展开、收不回去」的根因）。
+  const shared = read("src/components/session/sessionListShared.tsx");
+  const fn = shared.slice(shared.indexOf("export function ToggleRowButton({"));
   const body = fn.slice(0, fn.indexOf("\n}\n"));
   const code = body.replace(/^\s*\/\/.*$/gm, "");
-
-  // 收起图标之前是个 button 里套 button（role="button" 的 span + stopPropagation）。
-  // 嵌套 button 是非法 HTML，浏览器把子元素从父 button 里拆出来，事件到不了父级，
-  // 那个图标就永远按不动 —— 表现正是「只能继续展开」。
   assert.doesNotMatch(code, /<button[\s\S]*<button/, "按钮里不能再套按钮");
   assert.doesNotMatch(code, /stopPropagation/, "不再需要靠阻止冒泡来隔离子按钮");
   assert.doesNotMatch(code, /role="button"/, "行内不再有第二个可点元素");
-
-  // 收起 = 整行换 onCollapse，所以整行点得动
-  assert.match(code, /onClick=\{collapsed \? onCollapse : onClick\}/);
-  // 收起图标无条件跟着展开态走；「还有下一批」不再决定它出不出现
-  assert.match(code, /\{showCollapseIcon \? icon\(true\) : null\}/);
+  assert.doesNotMatch(code, /onCollapse/, "文本行不再有收起分支");
+  assert.doesNotMatch(code, /showCollapseIcon/, "文本行不再渲染收起图标");
+  assert.equal((code.match(/onClick=/g) || []).length, 1, "整行只有一个点击入口");
 });
 
-test("图标只看展开态：还有下一批时不再把收起图标换成展开图标", () => {
-  // `(!expanded || hasMore)` 会让「行文字写着收起、图标却是 ▾、点下去是加载更多」，
-  // 三者互相矛盾，用户既看不到也点不到收回去。
-  const list = read("src/components/SessionList.tsx");
-  const code = list.replace(/^\s*\/\/.*$/gm, "");
-  assert.doesNotMatch(code, /showExpandIcon=\{[^}]*\|\|[^}]*\}/, "展开图标不该被 hasMore 掺和");
-  assert.doesNotMatch(code, /showCollapseIcon=\{[^}]*\|\|[^}]*\}/, "收起图标不该被 hasMore 掺和");
-  assert.match(list, /showExpandIcon=\{!loading && !row\.expanded\}/);
-  assert.match(list, /showExpandIcon=\{!loadingChild && !row\.expanded\}/);
-});
-
-test("只有行内收起，没有顶部「全部收起」兜底行", () => {
+test("只有卡片上的收展图标，没有「全部收起」兜底行", () => {
   // 2026-09-28 用户明确要求删掉「全部收起」：它收的是**项目分组**的展开态，
-  // 收不了子会话 —— 名字骗人，做的事又不是子会话。子会话靠行内那一行的收起图标。
-  // （前一版我把它加回来也是错的，被同一轮反馈推翻了。）
-  const list = read("src/components/SessionList.tsx");
+  // 收不了子会话 —— 名字骗人，做的事又不是子会话。
+  const list = read("src/components/session/SessionList.tsx");
+  const multiList = read("src/components/session/MultiProjectSessionList.tsx");
   const code = list.replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(code, /function CollapseAllRow/, "兜底行组件要删掉");
   assert.doesNotMatch(code, /data-collapse-all/, "不得再有 data-collapse-all 标记");
@@ -337,70 +335,35 @@ test("只有行内收起，没有顶部「全部收起」兜底行", () => {
       "i18n 里的兜底文案应一并删掉",
     );
   }
-  // 行内收起现在只有：两处子会话行；项目分组已移除底部收起入口
-  const wired = code.match(/onCollapse=/g) || [];
-  assert.equal(wired.length, 2, "子会话行两处");
-  assert.doesNotMatch(code, /onCollapse=\{\(\) => handleProjectCollapse\(group\)\}/);
+  // 两个列表都只经 same-path handler 调 collapseChild，没有散落的 onCollapse。
+  assert.doesNotMatch(code, /onCollapse=/, "列表里不再有 onCollapse 接线");
+  assert.doesNotMatch(multiList.replace(/^\s*\/\/.*$/gm, ""), /onCollapse=/, "多项目列表不再有 onCollapse 接线");
+  assert.match(code, /childTree\.collapseChild\(session\)/, "单项目图标收起走共享 hook");
+  assert.match(multiList, /collapseChild\(session, group\.rootId, groupNodeId\)/, "多项目图标收起带 rootId 和 nodeId");
 });
 
-test("收起后的「还有 N 个」按展开**那一刻**的已加载数算，不含展开时新拉回的批次", () => {
-  // 用户报的 bug：折叠时是「还有 2 个子会话」，展开后点收起变成「还有 81 个」，
-  // 也就是 b > a。根因是 hiddenCount 按 children.length 算，而展开会再拉一批
-  // （每批最多 50 条）合并进 children，总数只增不减 —— 收起后的数字必然大于展开前。
-  // 修法：基数在**展开前**钉进 collapsedBaseCount。反过来（收起时钉）会把 bug
-  // 固化 —— 收起那一刻 sessions 里已经含新拉回的批次，钉进去的正是那个虚高的数。
-  const list = read("src/components/SessionList.tsx");
-  const multiList = read("src/components/session/MultiProjectSessionList.tsx");
+test("文本行只在展开后还有下一批时出现，只做加载更多", () => {
   const childTree = read("src/components/session/useSessionChildTree.ts");
-  // 折叠基数 state 仅由共享 hook 保存
-  const states = childTree.match(/const \[collapsedBaseCount, setCollapsedBaseCount\]/g) || [];
-  assert.equal(states.length, 1, "共享 hook 只有一份 collapsedBaseCount state");
-  // 折叠计数必须读这份 state，不能直接用 children.length
-  const reads = childTree.match(/const collapsedBase = collapsedBaseCount\[key\] \?\? children\.length;/g) || [];
-  assert.equal(reads.length, 1, "共享 buildRows 要按折叠基数算 hiddenCount");
-  const code = list.replace(/^\s*\/\/.*$/gm, "");
-  const hookCode = childTree.replace(/^\s*\/\/.*$/gm, "");
-  assert.doesNotMatch(
-    hookCode,
-    /const hiddenCount = Math\.max\(0, children\.length - COLLAPSED_CHILD_SESSION_LIMIT\)/,
-    "这就是 b > a 的那行：按总数算",
+  assert.match(
+    childTree,
+    /if \(active && expanded && childrenHasMore\[key\]\) \{\s*rows\.push\(\{ type: "child-toggle", parent: item, expanded \}\);/,
+    "加载更多行只在展开且 hasMore 时出现",
   );
-  // 钉基数只发生在共享 hook 的展开分支，收起路径一处都不许有
-  const pins = childTree.match(/setCollapsedBaseCount\(/g) || [];
-  assert.equal(pins.length, 1, `共享 hook 只在展开分支钉一次基数，实得 ${pins.length}`);
-  const allFns = [...childTree.matchAll(/const toggleChild = async \([\s\S]*?\n  \};/g)].map((m) => m[0]);
-  for (const fn of allFns) {
-    const expandAt = fn.indexOf("!row.expanded");
-    const pinAt = fn.indexOf("setCollapsedBaseCount(");
-    assert.ok(pinAt > expandAt, "钉基数必须在展开分支（!row.expanded）里");
-    const tail = fn.slice(fn.indexOf("else {", expandAt));
-    assert.doesNotMatch(tail, /setCollapsedBaseCount\(/, "收起分支不得再钉基数");
-  }
-  // onCollapse（整行点 = 收起）只翻展开态，不碰基数。
-  // 先剥掉行注释再匹配；剥完会留下空行，所以别指望原来的缩进 —— 直接从
-  // onCollapse 切到下一个 `}` 就拿到函数体了。
-  const multiCode = multiList.replace(/^\s*\/\/.*$/gm, "");
-  const stripped = code.replace(/^\s*\/\/.*$/gm, "");
-  const onCollapse = [...stripped.matchAll(/onCollapse=\{\(\) =>/g)]
-    .filter((m) => !stripped.slice(m.index, m.index + 60).includes("handleProjectCollapse"))
-    .map((m) => stripped.slice(m.index, stripped.indexOf("}", m.index)))
-    .concat([...multiCode.matchAll(/onCollapse=\{\(\) =>/g)]
-      .filter((m) => !multiCode.slice(m.index, m.index + 60).includes("handleProjectCollapse"))
-      .map((m) => multiCode.slice(m.index, multiCode.indexOf("}", m.index))));
-  assert.equal(onCollapse.length, 3, "两处子会话行都有 onCollapse");
-  for (const body of onCollapse) {
-    assert.match(body, /collapseChild\(/, "onCollapse 必须委托共享 hook 收起");
-    assert.doesNotMatch(body, /setCollapsedBaseCount\(/, "收起时不得钉基数");
+  const list = read("src/components/session/SessionList.tsx");
+  const multiList = read("src/components/session/MultiProjectSessionList.tsx");
+  for (const source of [list, multiList]) {
+    const code = source.replace(/^\s*\/\/.*$/gm, "");
+    assert.match(code, /t\("sessionList\.loadMoreChildren"\)/, "文本行保留加载更多文案");
+    assert.doesNotMatch(code, /sessionList\.remainingChildren/, "不再显示「还有 N 个」文本收展行");
+    assert.doesNotMatch(code, /sessionList\.expandChildren/, "列表不再渲染文本展开按钮");
   }
 });
 
 test("buildRows 的读键与写键用同一个 childStateKey 调用形状（含 nodeId）", () => {
   // 算错键的表现极具迷惑性：行照样显示「已展开」（那个只看 React 局部 state 的
-  // row.expanded），点下去却毫无反应 —— 因为 onCollapse 写的是另一个键。
-  // 读键（render 里）必须带上 nodeId，与 handleChildToggle / onCollapse 的三参数
-  // 版本一致。buildRows 里那处是第三个读键，同样要带 —— 它决定「哪些子会话被
-  // 铺出来」，键算错就等于展开态写进去却读不出来。
-  const list = read("src/components/SessionList.tsx");
+  // row.expanded），点下去却毫无反应 —— 因为写入写的是另一个键。
+  // 读键（render 里）必须带上 nodeId，与 handleChildToggle 的三参数版本一致。
+  // buildRows 里那处是第三个读键，同样要带 —— 它决定「哪些子会话被铺出来」。
   const multiList = read("src/components/session/MultiProjectSessionList.tsx");
   const childTree = read("src/components/session/useSessionChildTree.ts");
   assert.match(
@@ -415,7 +378,7 @@ test("buildRows 的读键与写键用同一个 childStateKey 调用形状（含 
   );
   assert.match(
     multiList,
-    /collapseChild\(row\.parent, group\.rootId, groupNodeId\)/,
+    /collapseChild\(session, group\.rootId, groupNodeId\)/,
     "多项目收起必须传 rootId 和 nodeId",
   );
 });

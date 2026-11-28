@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pruneChildState } from "../../shared/sessionTree";
-import { COLLAPSED_CHILD_SESSION_LIMIT, parseForkSessionSource } from "./sessionListShared";
+import { parseForkSessionSource } from "./sessionListShared";
 import { orderTaskGroupedRows, rememberTaskSessions, taskGroupShowsMembers, taskSessionSeenCount } from "./sessionTaskGroups";
 import type { SessionItem, VisibleSessionRow } from "./sessionListTypes";
 
@@ -23,19 +23,14 @@ function isRunningSession(item: SessionItem): boolean {
 }
 
 /**
- * 折叠态要显示的 children：常规是前 N 条，另外把在跑的子会话一并纳入。
+ * 折叠态要显示的 children：只留在跑的子会话，以及通往选中/在跑会话的那条链。
  *
- * 负责只取前 N 条时，一条 80 个子会话的父会话会把真正在跑的那条埋在第 4 名之外；
- * 用户点开父会话只能看到「展开 N 条」，看不到哪一个子代理还活着。
+ * 2026-11-28 用户决策：子会话默认全部收起，不再默认铺出前 3 条。但「在跑的子代理
+ * 必须看得见」和「选中的会话不能从列表里消失」这两条仍然成立，所以折叠态按
+ * activeParents（选中链路 + 在跑链路）过滤，而不是完全清空。
  */
-function collapsedChildSessions(children: SessionItem[]): SessionItem[] {
-  const head = children.slice(0, COLLAPSED_CHILD_SESSION_LIMIT);
-  if (head.length === children.length) {
-    return head;
-  }
-  const shown = new Set(head.map((child) => child.key));
-  const running = children.filter((child) => !shown.has(child.key) && isRunningSession(child));
-  return running.length ? [...head, ...running] : head;
+function collapsedChildSessions(children: SessionItem[], activeParents: Set<string>): SessionItem[] {
+  return children.filter((child) => activeParents.has(child.key));
 }
 
 export function useSessionChildTree({
@@ -44,8 +39,6 @@ export function useSessionChildTree({
   selectedScope,
   stateKey,
   liveKeys,
-  initialExpandedChildren = {},
-  onExpandedChildrenChange,
   onLoadChildren,
 }: {
   sessions: SessionItem[];
@@ -53,18 +46,25 @@ export function useSessionChildTree({
   selectedScope?: Scope;
   stateKey: (session: SessionItem, scope: Scope) => string;
   liveKeys?: () => Set<string>;
-  initialExpandedChildren?: Record<string, boolean>;
-  onExpandedChildrenChange?: (value: Record<string, boolean>) => void;
   onLoadChildren?: LoadChildren;
 }) {
-  const [expandedChildren, setExpandedChildren] = useState<Record<string, boolean>>(() => initialExpandedChildren);
+  const [expandedChildren, setExpandedChildren] = useState<Record<string, boolean>>({});
   // 任务分组默认折叠（2026-11-20 用户决策：和子会话的展开一个逻辑）。
   // 用「显式展开集合」而不是「显式收起集合」：默认态就是没有键，列表重排、
   // 新任务出现都不会把用户的意图带偏。
   const [expandedTaskGroups, setExpandedTaskGroups] = useState<Record<string, boolean>>({});
   const [loadingChildren, setLoadingChildren] = useState<Record<string, boolean>>({});
   const [childrenHasMore, setChildrenHasMore] = useState<Record<string, boolean>>({});
-  const [collapsedBaseCount, setCollapsedBaseCount] = useState<Record<string, number>>({});
+
+  // 展开态不持久化，随选中会话切换复位（2026-11-28 用户决策：不点击就默认不打开，
+  // 切到别的父级会话后下次也不会自动展开）。在渲染期调整状态而不是用 effect，
+  // 避免切换那一帧还按旧展开态画出一屏子会话。
+  const selectionId = `${selectedScope?.nodeId || ""}\u0000${selectedScope?.rootId || ""}\u0000${selectedKey}`;
+  const selectionRef = useRef(selectionId);
+  if (selectionRef.current !== selectionId) {
+    selectionRef.current = selectionId;
+    if (Object.keys(expandedChildren).length) setExpandedChildren({});
+  }
 
   useEffect(() => {
     const live = liveKeys?.() || new Set(sessions.map((item) => item.key).filter(Boolean));
@@ -72,10 +72,6 @@ export function useSessionChildTree({
     setLoadingChildren((prev) => pruneChildState(prev, live));
     setChildrenHasMore((prev) => pruneChildState(prev, live));
   }, [sessions, stateKey, liveKeys]);
-
-  useEffect(() => {
-    onExpandedChildrenChange?.(expandedChildren);
-  }, [expandedChildren, onExpandedChildrenChange]);
 
   const buildRows = (items: SessionItem[], scope: Scope = {}): VisibleSessionRow[] => {
     if (!items.length) return [];
@@ -122,22 +118,25 @@ export function useSessionChildTree({
     }
     const rows: VisibleSessionRow[] = [];
     const append = (item: SessionItem, nested = false, stripNamePrefix?: string) => {
-      rows.push({ type: "session", session: item, nested, stripNamePrefix });
       const children = childrenByParent.get(item.key) || [];
       const key = stateKey(item, scope);
       const expanded = !!expandedChildren[key];
       const active = activeParents.has(item.key);
-      const visible = active ? (expanded ? children : collapsedChildSessions(children)) : [];
+      // 默认全部收起，只留选中/在跑那条链；展开后才铺出全部子会话。
+      const visible = active ? (expanded ? children : collapsedChildSessions(children, activeParents)) : [];
+      // 收展按钮只挂在「被选中的父会话」卡上（2026-11-28 用户决策：
+      // 父级会话未被选中时连按钮都隐藏），位置在卡片三点菜单左侧。
+      const childToggle =
+        children.length > 0 && !!selectedKey && scopeMatches && item.key === selectedKey
+          ? { expanded, loading: !!loadingChildren[key] }
+          : undefined;
+      rows.push({ type: "session", session: item, nested, stripNamePrefix, childToggle });
       // 真正的子会话不带任务前缀：它们以自己的名字挂在父会话下面。
       visible.forEach((child) => append(child, nested));
-      const collapsedBase = collapsedBaseCount[key] ?? children.length;
-      // 展开基线只用于「加载更多」的计数；隐藏数必须按实际条数兜底 ——
-      // 折叠期间轮询补进来的新子会话不能因为基线没变就被少报。
-      const hiddenCount = expanded
-        ? 0
-        : Math.max(0, Math.max(collapsedBase, children.length) - visible.length);
-      if (active && (hiddenCount > 0 || expanded || childrenHasMore[key])) {
-        rows.push({ type: "child-toggle", parent: item, loadedChildCount: collapsedBase, hiddenCount, expanded });
+      // 文本行只在展开后还有下一批时保留，负责「加载更多子会话」；
+      // 收起/展开本身由卡片上的图标负责，不再用文本按钮。
+      if (active && expanded && childrenHasMore[key]) {
+        rows.push({ type: "child-toggle", parent: item, expanded });
       }
     };
     // 任务分组（2026-11-20 用户决策）：同一 task_id 下的顶层会话先出分组头，
@@ -192,7 +191,6 @@ export function useSessionChildTree({
   const toggleChild = async (row: Extract<VisibleSessionRow, { type: "child-toggle" }>, items: SessionItem[], scope: Scope = {}) => {
     const key = stateKey(row.parent, scope);
     if (!row.expanded) {
-      setCollapsedBaseCount((prev) => ({ ...prev, [key]: items.filter((item) => item.parent_session_key === row.parent.key).length }));
       setExpandedChildren((prev) => ({ ...prev, [key]: true }));
       await loadChildren(row.parent, scope);
       return;

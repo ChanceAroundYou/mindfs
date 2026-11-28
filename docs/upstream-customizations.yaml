@@ -6303,16 +6303,19 @@ groups:
       - 'web/src/components/session/useMultiProjectSessionList.ts:groupDefaultExpanded'
 
   - id: G-JI
-    title: Shared child-session tree state machine
+    title: Shared child-session tree state machine（默认收起 + 选中卡图标收展）
     kind: arch
-    symptom: "Single-project and multi-project sidebars could diverge: one child-session expansion, pagination, or collapse fix had to be duplicated and could be missed on the other path."
-    why: "Both views must apply the same selected-ancestor visibility, three-child limit, pagination cursor, collapse baseline, and scoped state semantics."
-    boundary: "useSessionChildTree owns only child-tree state and row derivation; project-group expansion, search, archive, import, and node/root state-key construction remain in their existing owners."
+    symptom: "Single-project and multi-project sidebars could diverge: one child-session expansion, pagination, or collapse fix had to be duplicated and could be missed on the other path. 选中一个带子会话的父会话时，侧栏默认铺开前 3 条子会话，列表被大量展开；用户要的是不点不开。"
+    why: "Both views must apply the same default-collapsed visibility, selected/running-chain visibility, pagination cursor, and scoped state semantics. 2026-11-28 用户决策：① 子会话默认全部收起（不再默认铺前 3 条）；② 收起/展开只由被选中父会话卡片上、三点菜单左侧的图标切换，复用系统原有的双箭头；③ 展开态不持久化，切换选中会话即复位；④ 父级会话未选中时按钮整个隐藏。折叠态仍需保住「在跑的子代理可见」和「选中的子会话不消失」，所以按 selected/running ancestor chain 过滤，而不是清空。"
+    boundary: "useSessionChildTree owns child-tree state and row derivation (expansion, selected/running visibility, pagination cursor, childToggle payload); SessionCard renders the icon-only toggle left of the overflow menu; the text ToggleRowButton remains only as the load-more row. Project-group expansion, search, archive, import, and node/root state-key construction remain in their existing owners. 子会话展开态不进 localStorage；项目分组展开态的持久化（EXPANDED_PROJECTS_STORAGE_KEY）不动。"
     files:
       - web/src/components/session/useSessionChildTree.ts
       - web/src/components/session/SessionList.tsx
       - web/src/components/session/useMultiProjectSessionList.ts
       - web/src/components/session/MultiProjectSessionList.tsx
+      - web/src/components/session/SessionCard.tsx
+      - web/src/components/session/sessionListShared.tsx
+      - web/src/components/session/sessionListTypes.ts
       - web/tests/archived-panel.test.mjs
       - web/tests/session-child-tree.test.mjs
       - docs/plans/session-child-tree-consolidation.md
@@ -6323,8 +6326,10 @@ groups:
     anchors:
       - 'web/src/components/session/useSessionChildTree.ts:export function useSessionChildTree'
       - 'web/src/components/session/useSessionChildTree.ts:const toggleChild = async'
+      - 'web/src/components/session/useSessionChildTree.ts:selectionRef.current !== selectionId'
       - 'web/src/components/session/SessionList.tsx:const childTree = useSessionChildTree'
       - 'web/src/components/session/useMultiProjectSessionList.ts:const childTree = useSessionChildTree'
+      - 'web/src/components/session/SessionCard.tsx:{childToggle && onToggleChildTree ?'
 
   - id: G-WIN
     title: Windows 后台运行：GUI 子系统不分配控制台 + 不跳探针 + 托盘入口（图标用网页那份）
@@ -17588,7 +17593,7 @@ groups:
       - server/internal/api/usecase/session_subagent_reattach_test.go
     anchors:
       - 'web/src/components/session/useSessionChildTree.ts:function isRunningSession'
-      - 'web/src/components/session/useSessionChildTree.ts:collapsedChildSessions(children)'
+      - 'web/src/components/session/useSessionChildTree.ts:collapsedChildSessions(children, activeParents)'
       - 'server/internal/api/usecase/session_subagent_stream.go:OnSubAgentAttached(child, turnID)'
       - 'server/internal/api/usecase/session_subagent_synthetic.go:func subagentTurnID('
       - 'server/internal/api/usecase/session_subagents.go:r.bySession[existing.SessionKey]'
