@@ -78,20 +78,24 @@ export type VisibleSessionRow =
   // nested：这一行被收进了任务分组（见 sessionTaskGroups.ts）。只影响缩进，
   // 不改 isSubagent —— 分组里的会话仍然是普通会话，顶部徽标照常显示。
   // stripNamePrefix：成员名里与分组头重复的共享前缀，渲染时剥掉。
-  | { type: "session"; session: SessionItem; nested?: boolean; stripNamePrefix?: string }
+  // childToggle：这条会话被选中且带子会话时，卡片上（三点菜单左侧）显示的
+  // 收展图标状态。未选中不渲染按钮，所以这里不出现。
+  | {
+      type: "session";
+      session: SessionItem;
+      nested?: boolean;
+      stripNamePrefix?: string;
+      childToggle?: { expanded: boolean; loading: boolean };
+    }
   // task-group：按 task_id 分组的容器行，成员紧随其后。默认折叠
   // （2026-11-20 用户决策：和子会话的展开一个逻辑），点这一行切换；
   // expanded 由 useSessionChildTree 决定 —— 选中的会话在组内时自动展开。
   // members：组内顶层会话，分组头的指示灯/时间/三点菜单按它们聚合，
   // 归档与删除也按它们递归整棵子树。
   | { type: "task-group"; taskId: string; label: string; number: string; expanded: boolean; members: SessionItem[] }
-  | {
-      type: "child-toggle";
-      parent: SessionItem;
-      loadedChildCount: number;
-      hiddenCount: number;
-      expanded: boolean;
-    };
+  // child-toggle：子会话展开后仍有下一批时出现的「加载更多」行。
+  // 收起/展开本身走卡片上的图标（见 childToggle），不再有文本收展按钮。
+  | { type: "child-toggle"; parent: SessionItem; expanded: boolean };
 
 export type ProjectSessionGroup = {
   rootId: string;

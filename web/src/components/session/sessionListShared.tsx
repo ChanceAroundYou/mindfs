@@ -2,32 +2,16 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { ForkSessionSource, SessionItem } from "./sessionListTypes";
 
-export const COLLAPSED_CHILD_SESSION_LIMIT = 3;
 export const MULTI_PROJECT_VISIBLE_LIMIT = 6;
 export const MAIN_SESSION_ICON_OFFSET = "2px";
 export const SUB_SESSION_ICON_OFFSET = "0px";
 
-export function ToggleRowButton({
-  label,
-  loading,
-  marginLeft,
-  marginBottom = "0",
-  showExpandIcon = false,
-  showCollapseIcon = false,
-  onClick,
-  onCollapse,
-}: {
-  label: string;
-  loading?: boolean;
-  marginLeft: string;
-  marginBottom?: string;
-  showExpandIcon?: boolean;
-  showCollapseIcon?: boolean;
-  onClick: () => void;
-  onCollapse?: () => void;
-}) {
-  const { t } = useI18n();
-  const icon = (rotate = false) => (
+/**
+ * 子会话收展图标：系统里原有的双箭头。收起时指下（点一下展开），展开时指上
+ * （点一下收起）。卡片上的图标按钮与「加载更多」文本行共用这一个图形。
+ */
+export function ChildTreeChevronIcon({ expanded = false }: { expanded?: boolean }) {
+  return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       width="1em"
@@ -38,26 +22,41 @@ export function ToggleRowButton({
         width: "13px",
         height: "13px",
         flexShrink: 0,
-        transform: rotate ? "rotate(180deg)" : "none",
+        transform: expanded ? "rotate(180deg)" : "none",
       }}
     >
       <path d="M0 0h16v16H0z" fill="none" />
       <path fill="currentColor" d="M12.146 7.146a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 11.293zm0-4a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 7.293z" />
     </svg>
   );
+}
 
-  // 展开态这一行有两个动作：拉下一批子会话 / 全部收起。所以收起图标是**整行
-  // 可点**的 —— 它就长在「展开 N 条」这一行里，点这一行任何位置都该能收回去。
-  // 行内不再套一个可点的子元素：嵌套 button 是非法 HTML，浏览器会把子 button
-  // 从父 button 里拆出来，事件到不了父级，再叠上 stopPropagation，那个收起图标
-  // 就永远按不动（只能继续展开）。所以收起 = 整行换 onCollapse，不是第二个按钮。
-  const collapsed = showCollapseIcon && !!onCollapse;
+/**
+ * 「加载更多」文本行。子会话的收起/展开已改为卡片三点菜单左侧的图标按钮
+ * （2026-11-28 用户决策），这一行只在展开后还有下一批时出现，是纯加载入口。
+ * 行内不再套可点子元素：嵌套 button 是非法 HTML，浏览器会把子 button 拆到父
+ * button 外，事件到不了父级。
+ */
+export function ToggleRowButton({
+  label,
+  loading,
+  marginLeft,
+  marginBottom = "0",
+  showExpandIcon = false,
+  onClick,
+}: {
+  label: string;
+  loading?: boolean;
+  marginLeft: string;
+  marginBottom?: string;
+  showExpandIcon?: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       disabled={loading}
-      onClick={collapsed ? onCollapse : onClick}
-      title={collapsed ? t("common.collapse") : undefined}
+      onClick={onClick}
       style={{
         marginLeft,
         marginTop: "-2px",
@@ -82,8 +81,7 @@ export function ToggleRowButton({
     >
       <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px", minWidth: 0, flexShrink: 1 }}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
-        {showExpandIcon ? icon(false) : null}
-        {showCollapseIcon ? icon(true) : null}
+        {showExpandIcon ? <ChildTreeChevronIcon /> : null}
       </span>
     </button>
   );

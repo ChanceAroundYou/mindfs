@@ -36,7 +36,6 @@ type UseMultiProjectSessionListOptions = {
 };
 
 const EXPANDED_PROJECTS_STORAGE_KEY = "mindfs:sessionPanelExpandedProjects:v1";
-const EXPANDED_CHILDREN_STORAGE_KEY = "mindfs:sessionPanelExpandedChildren:v1";
 
 function loadExpandedMap(key: string): Record<string, boolean> {
   if (typeof window === "undefined") return {};
@@ -73,18 +72,11 @@ export function useMultiProjectSessionList({
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(
     () => loadExpandedMap(EXPANDED_PROJECTS_STORAGE_KEY),
   );
-  const [expandedChildren, setExpandedChildren] = useState<Record<string, boolean>>(
-    () => loadExpandedMap(EXPANDED_CHILDREN_STORAGE_KEY),
-  );
   const [loadingProjects, setLoadingProjects] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     persistExpandedMap(EXPANDED_PROJECTS_STORAGE_KEY, expandedProjects);
   }, [expandedProjects]);
-
-  useEffect(() => {
-    persistExpandedMap(EXPANDED_CHILDREN_STORAGE_KEY, expandedChildren);
-  }, [expandedChildren]);
 
 
   useEffect(() => {
@@ -166,8 +158,6 @@ export function useMultiProjectSessionList({
     selectedKey,
     selectedScope: { rootId: selectedRootId, nodeId: selectedNodeId },
     stateKey: (session, scope) => childStateKey(session, scope.rootId, scope.nodeId),
-    initialExpandedChildren: expandedChildren,
-    onExpandedChildrenChange: setExpandedChildren,
     onLoadChildren,
   });
   const { loadingChildren, childrenHasMore } = childTree;
@@ -288,7 +278,6 @@ export function useMultiProjectSessionList({
     buildRows,
     toggleTaskGroup,
     handleChildToggle,
-    expandedChildren,
     collapseChild,
     loadingChildren,
     childrenHasMore,
