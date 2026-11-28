@@ -350,3 +350,9 @@ Team 不作为与现有 Workflow 并列的独立编排系统。它表现为 Rout
 - Router 判断任务存在可并行工作、不同 Agent 能力需求或明确依赖时，自动生成动态 Workflow。
 - 简单任务继续使用单 Agent Run。
 - 用户不需要在创建任务时选择 Team 或动态 Workflow 模式。
+
+### 13.16 动态 Workflow 保存条件
+
+- 只有成功完成的动态 Workflow Run 才进入保存确认。
+- 失败、取消或未完成的 Run 保留在 Run / Step 轨迹中，用于诊断和失败续跑。
+- 失败运行中的节点结构和修改建议不自动进入可复用 Workflow。
