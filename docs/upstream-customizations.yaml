@@ -11470,8 +11470,8 @@ groups:
       也跟着跳会破坏时间线稳定性。③ 结算补偿只补「Run 成功结算 + 可重试原因 + 窗口内」的
       failed 事件，`turn_id` 加 `c:` 前缀既是新幂等键（否则命中旧回合的 decision 行、模型不会
       再被调用）也是「只补一次」的闸；列表侧与 UPDATE 侧各判一次（前者避免它每拍占名额，
-      后者防竞态）。④ 助手文本块之间按工具/思考事件补空行，复用 `usecase.AppendResponseChunk`
-      的同一套前缀规则，不另立第二种拼接口径。
+      后者防竞态）。④ （2026-11-28 起由 G-SM 取代）正文一律按字节累积，分隔空行只在渲染层
+      产生；原先「按工具/思考事件补空行」的 AppendResponseChunk 已删除，不得恢复第二种拼接口径。
     boundary: |
       只覆盖 Router 自己拥有的 Run（`routerEventOriginForRun` 判定不变）：直连纯对话回合不写
       任务结果摘要，也不产生 `run_settled`。结算补偿不改 `router_events` 的状态机语义，只是把
@@ -11496,8 +11496,6 @@ groups:
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/service_activities_summary.go
       - server/internal/api/appcontext_workflow.go
-      - server/internal/api/turn_text_blocks.go
-      - server/internal/api/turn_text_blocks_test.go
       - server/internal/api/usecase/session_prompt_test.go
       - server/internal/api/usecase/session_send.go
       - server/internal/api/usecase/session_stream_events.go
@@ -11507,7 +11505,6 @@ groups:
     tests:
       - server/internal/kanban/router_settle_summary_test.go
       - server/internal/kanban/activity_store_test.go
-      - server/internal/api/turn_text_blocks_test.go
     anchors:
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "summary" {'
@@ -11520,8 +11517,6 @@ groups:
       - 'server/internal/kanban/router_settle_compensation.go:func (rs *RouterService) requeueFailedSettleEvents(ctx context.Context, now time.Time) {'
       - 'server/internal/kanban/router_prompt.md:18. **结算总结（`brief.trigger.kind=run_settled` 或 `turn_settled`）**'
       - 'server/internal/kanban/service_activities_summary.go:const runSummaryCompressTimeout = 90 * time.Second'
-      - 'server/internal/api/turn_text_blocks.go:func appendTurnTextBlock(text, lastType string, updateType types.EventType, chunk string) (string, string) {'
-      - 'server/internal/api/usecase/session_subagent_stream.go:responseText = AppendResponseChunk(responseText, lastResponseUpdateType, chunk.Content)'
 
   - id: G-NW
     title: 飞书通道 M1：任务卡片出站 + 点击回执 + 回答写回
