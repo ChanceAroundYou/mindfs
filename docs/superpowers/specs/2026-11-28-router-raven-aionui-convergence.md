@@ -298,3 +298,10 @@ Team 不作为与现有 Workflow 并列的独立编排系统。它表现为 Rout
 - 当前阶段不做远程任务轨迹展示。
 - 当前阶段不做远程通知操作按钮。
 - 查看、批准、继续和停止集中在现有 Web 任务卡与 Run / Step 轨迹界面。
+
+### 13.8 Agent Connector 范围
+
+- Agent capability matrix 只作为 Router 内部选择依据。
+- 不新增 Agent 能力管理界面。
+- Router 可根据任务契约和节点需求判断取消、流式输出、MCP、会话恢复、附件和无人值守等能力。
+- 用户继续使用现有 Agent 配置和选择入口。
