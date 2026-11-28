@@ -61,12 +61,12 @@ export function useAppSessionSnapshots(params: UseAppSessionSnapshotsParams) {
       for (const item of group.sessions || []) {
         tree.push({
           ...item,
-          pending:
-            typeof (item as any)?.pending === "boolean"
-              ? (item as any).pending
-              : !!multiProjectPendingByKey[
-                  rootSessionKey(item.root_id || group.rootId, item.key || item.session_key || "")
-                ],
+          // pending 只认 multiProjectPendingByKey（WS 事件 + 5 秒真值表合成的那一份）。
+          // 列表项自带的 pending 是「拉列表那一刻」的快照，与真值表并读会让同一个
+          // 会话在「运行 / 委托 / 完成」之间来回跳（2026-11-28 底部尾行实测）。
+          pending: !!multiProjectPendingByKey[
+            rootSessionKey(item.root_id || group.rootId, item.key || item.session_key || "")
+          ],
         } as SessionItem);
       }
     }

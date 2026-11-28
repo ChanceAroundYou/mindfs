@@ -197,5 +197,23 @@ const pendingReaders = app + realtime + pendingHook + keyStateHook + relatedFile
   );
 }
 
+// ── 8. 选中会话 presence 树的 pending 也只能来自唯一真相（2026-11-28） ─────────
+// 原实现优先用列表项自带的 pending 快照，只有缺失时才读真值表。于是同一个会话
+// 「列表说在跑、真值表说停了」时，尾行在「子代理运行中 / 正在生成 / 已完成」之间
+// 来回切。presence 的输入必须和其余读点同源。
+{
+  const snapshots = read("src/app/useAppSessionSnapshots.ts");
+  assert.equal(
+    /typeof \(item as any\)\?\.pending === "boolean"/.test(snapshots),
+    false,
+    "presence 树里不能再让列表快照的 pending 覆盖 multiProjectPendingByKey",
+  );
+  assert.match(
+    snapshots,
+    /pending: !!multiProjectPendingByKey\[/,
+    "presence 树的 pending 必须从 multiProjectPendingByKey 派生",
+  );
+}
+
 console.log("pending-single-source.test.mjs: OK");
 });

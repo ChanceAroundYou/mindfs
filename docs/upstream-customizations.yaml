@@ -17867,3 +17867,24 @@ groups:
       - 'web/src/hooks/sessionBlocks.ts:let pendingSeparator = "";'
       - 'web/src/hooks/sessionTimeline.ts:export function dropPersistedTurnTails('
       - 'web/src/hooks/useSessionStream.ts:dropPersistedTurnTails(transientExchanges, persistedExchanges, blocks)'
+  - id: G-SN
+    title: "会话 presence：pending 只认 multiProjectPendingByKey 单一真相"
+    kind: fix
+    symptom: |
+      2026-11-28：选中会话的 presence 并读两份 pending —— 多项目分组列表项自带的
+      「拉列表那一刻」快照优先，只有它缺失时才看 multiProjectPendingByKey（WS 事件 + 5 秒
+      真值表合成的那一份）。两者短暂不一致时，底部尾行在「子代理运行中 / 正在生成 /
+      已完成」之间来回切换。
+    why: |
+      pending 的唯一真相是 multiProjectPendingByKey：上游没有多节点旁路状态合并，也没有
+      「委托中 / 等回答」这两档，列表项的 pending 只是请求时快照。fork 必须保持单一数据源，
+      否则长回合、多节点、列表刷新与真值表轮询交错时尾行会反复跳变。合上游后若恢复
+      「列表项 pending 优先」的分支，症状原样回来。
+    files:
+      - web/src/app/useAppSessionSnapshots.ts
+    tests:
+      - web/tests/pending-single-source.test.mjs
+    anchors:
+      - 'web/src/app/useAppSessionSnapshots.ts:pending 只认 multiProjectPendingByKey'
+      - 'web/src/app/useAppSessionSnapshots.ts:pending: !!multiProjectPendingByKey['
+      - 'web/tests/pending-single-source.test.mjs:presence 树里不能再让列表快照的 pending 覆盖 multiProjectPendingByKey'
