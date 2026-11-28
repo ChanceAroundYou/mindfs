@@ -201,20 +201,6 @@ func mergeBufferedToolCall(base, next agenttypes.ToolCall) agenttypes.ToolCall {
 	return merged
 }
 
-func AppendResponseChunk(responseText, lastResponseUpdateType, chunk string) string {
-	if responseText != "" &&
-		(lastResponseUpdateType == string(agenttypes.EventTypeThoughtChunk) ||
-			lastResponseUpdateType == string(agenttypes.EventTypeToolCall) ||
-			lastResponseUpdateType == string(agenttypes.EventTypeToolUpdate) ||
-			lastResponseUpdateType == string(agenttypes.EventTypeTodoUpdate) ||
-			lastResponseUpdateType == string(agenttypes.EventTypePlanUpdate) ||
-			lastResponseUpdateType == string(agenttypes.EventTypeCompact)) &&
-		!strings.HasSuffix(responseText, "\n\n") &&
-		!strings.HasSuffix(responseText, "\n") {
-		responseText += "\n\n"
-	}
-	return responseText + chunk
-}
 
 func toolCallHasDisplayContent(toolCall agenttypes.ToolCall) bool {
 	if strings.TrimSpace(toolCall.Title) != "" {

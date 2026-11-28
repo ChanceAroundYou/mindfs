@@ -38,7 +38,6 @@ func TestTurnTailAppendsContinuationAfterInitialBlocks(t *testing.T) {
 	state := &turnStreamState{}
 	state.mu.Lock()
 	state.content = "先想后做"
-	state.lastUpdateType = string(agenttypes.EventTypeToolCall)
 	state.mu.Unlock()
 	state.addAux(session.ExchangeAux{Line: state.assistantLine(), ToolCall: tailTestTool("c1", "running")})
 
@@ -89,7 +88,6 @@ func TestTurnTailRevisesPersistedToolStatusInPlace(t *testing.T) {
 	state := &turnStreamState{}
 	state.mu.Lock()
 	state.content = "正文"
-	state.lastUpdateType = string(agenttypes.EventTypeToolCall)
 	state.mu.Unlock()
 	state.addAux(session.ExchangeAux{Line: state.assistantLine(), ToolCall: tailTestTool("c1", "running")})
 
@@ -175,5 +173,81 @@ func TestTurnTailSkipsBlankDelta(t *testing.T) {
 	}
 	if w.contentAt != len("正文\n\n") {
 		t.Fatalf("contentAt = %d, want %d：游标必须推进", w.contentAt, len("正文\n\n"))
+	}
+}
+
+// 完成态事件通常只带 CallID/Status：必须合并回开卡时的标题并沿用原行号，
+// 否则普通工具卡在落盘块流里永远停在 running（前端 settleRunningTools 掩盖了这一点）。
+func TestAppendToolAuxCarriesTerminalStatusToOriginalCard(t *testing.T) {
+	state := &turnStreamState{}
+	state.appendChunk("正文\n")
+	running := agenttypes.ToolCall{CallID: "c1", Kind: "execute", Status: "running", Title: "Bash"}
+	first, ok := state.appendToolAux(running)
+	if !ok {
+		t.Fatal("running 工具卡应当落盘")
+	}
+	state.appendChunk("更多正文\n")
+
+	done, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Status: "completed"})
+	if !ok {
+		t.Fatal("只有 CallID/Status 的完成事件也应当落盘")
+	}
+	if done.Line != first.Line {
+		t.Fatalf("完成事件行号 = %d，want %d（不能把卡片挪到正文末尾）", done.Line, first.Line)
+	}
+	if done.ToolCall == nil || done.ToolCall.Title != "Bash" || done.ToolCall.Status != "completed" {
+		t.Fatalf("完成事件没有合并回完整工具调用: %+v", done.ToolCall)
+	}
+
+	_, rawAux := state.snapshot()
+	merged := dedupeExchangeAuxBuffer(rawAux)
+	if len(merged) != 1 || merged[0].ToolCall == nil {
+		t.Fatalf("同一 callId 去重后应只剩一张卡: %+v", merged)
+	}
+	if merged[0].Line != first.Line || merged[0].ToolCall.Status != "completed" || merged[0].ToolCall.Title != "Bash" {
+		t.Fatalf("去重后不是原位置上的完成态: %+v", merged[0])
+	}
+}
+
+// 没有开卡事件、自身又没有任何可显示字段的完成事件不落盘，避免凭空多出一张空卡。
+func TestAppendToolAuxSkipsBareStatusWithoutCard(t *testing.T) {
+	state := &turnStreamState{}
+	if _, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "ghost", Status: "completed"}); ok {
+		t.Fatal("没有标题/内容的孤立完成事件不应落盘")
+	}
+}
+
+// 定时落盘只许按字节累积：同一轮正文不能因为中间夹了思考/工具事件就多出空行，
+// 否则落盘正文与聊天流（原始 chunk 拼接）是两份不同的文本。
+// 同一条测试顺带钉住工具卡终态：running + 只有 CallID/Status 的 completed。
+func TestTurnStreamStateKeepsRawTextAndToolTerminalStatus(t *testing.T) {
+	state := &turnStreamState{}
+	state.appendChunk("第一段")
+	state.appendChunk("第二段")
+	// thought_chunk / tool_update 事件本身不进 content，只在旧实现里触发空行注入。
+	state.appendChunk("、未 push")
+	state.appendChunk("、未触碰生产服务。")
+	if _, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Kind: "execute", Status: "running", Title: "Bash"}); !ok {
+		t.Fatal("running 工具卡应当落盘")
+	}
+	state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Status: "completed"})
+
+	content, rawAux := state.snapshot()
+	const want = "第一段第二段、未 push、未触碰生产服务。"
+	if content != want {
+		t.Fatalf("落盘正文 = %q, want %q", content, want)
+	}
+	blocks := session.BuildTurnBlocks(2, turnBlockStep, "turn-1", content, dedupeExchangeAuxBuffer(rawAux))
+	var tool *session.Block
+	for i := range blocks {
+		if blocks[i].Type == session.BlockTypeToolCall {
+			tool = &blocks[i]
+		}
+	}
+	if tool == nil || tool.ToolCall == nil {
+		t.Fatalf("块流里没有工具卡: %+v", blocks)
+	}
+	if tool.ToolCall.Status != "completed" || tool.ToolCall.Title != "Bash" {
+		t.Fatalf("工具卡终态/标题 = %q/%q, want completed/Bash", tool.ToolCall.Status, tool.ToolCall.Title)
 	}
 }

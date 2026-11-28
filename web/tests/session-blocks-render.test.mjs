@@ -42,19 +42,39 @@ test("只有 reasoning 的轮次必须渲染出内容（本 bug 的核心回归�
 
 test("按 pos 遍历，reasoning 与 text 交错保持块序", () => {
   const items = buildAssistantTimelineFromBlocks(ex(), [
-    block(2, "text", { text: "第二段" }),
+    block(3, "text", { text: "第二段" }),
     block(0, "reasoning", { text: "先想" }),
     block(1, "text", { text: "第一段" }),
-    block(3, "reasoning", { text: "再想" }),
+    block(2, "tool_call", { toolcall: { callId: "c1", kind: "read", status: "completed" } }),
+    block(4, "reasoning", { text: "再想" }),
   ]);
   assert.deepEqual(
     items.map((item) => item.type),
-    ["thought", "assistant_text", "assistant_text", "thought"],
+    ["thought", "assistant_text", "tool", "assistant_text", "thought"],
   );
   assert.deepEqual(
-    items.map((item) => (item.type === "thought" ? item.content : item.content)),
-    ["先想", "第一段", "第二段", "再想"],
+    items.map((item) => item.content ?? item.toolCall?.callId),
+    ["先想", "第一段", "c1", "第二段", "再想"],
   );
+});
+
+// 节流落盘把一条正文按时间窗口切成多块（切点常在句子中间）。块间没有别的块时
+// 必须原样接上；旧实现每块一个 assistant_text 段落，会在句子中间断段。
+test("相邻正文块合并成同一段，工具卡之间的正文不合并", () => {
+  const merged = buildAssistantTimelineFromBlocks(ex(), [
+    block(0, "text", { text: "尚未提交、未 push" }),
+    block(1, "text", { text: "、未触碰生产服务。" }),
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].type, "assistant_text");
+  assert.equal(merged[0].content, "尚未提交、未 push、未触碰生产服务。");
+
+  const split = buildAssistantTimelineFromBlocks(ex(), [
+    block(0, "text", { text: "先说明" }),
+    block(1, "tool_call", { toolcall: { callId: "c1", kind: "read", status: "completed" } }),
+    block(2, "text", { text: "再补充" }),
+  ]);
+  assert.deepEqual(split.map((item) => item.type), ["assistant_text", "tool", "assistant_text"]);
 });
 
 test("工具卡 / todo / plan / compact 都按 type 渲染成对应项", () => {
@@ -118,7 +138,7 @@ test("轮次身份收进 turnMeta：工具收尾也不丢，且所有条目共�
     assert.equal(item.turnMeta.completed, true, "服务端已持久化 = 这一轮已完整结束");
     assert.equal(item.turnMeta, items[0].turnMeta, "同一轮共用一个 meta 对象（分组/去重靠身份）");
   }
-  assert.equal(items.at(-1).turnMeta.content, "一\n二", "控件行复制的是本轮正文");
+  assert.equal(items.at(-1).turnMeta.content, "一\n\n二", "控件行复制的是本轮正文（思考边界恢复空行）");
 });
 
 test("瞬时轮次按传入位置区分轮次身份，且不得标成已完成", () => {
@@ -203,9 +223,11 @@ test("块 id 用 (seq,pos)，跨 revision 稳定且互不重复", () => {
   assert.equal(first[0].id, second[0].id, "revision 变化不得换 id");
   const items = buildAssistantTimelineFromBlocks(ex(), [
     block(0, "text", { text: "a" }),
-    block(1, "text", { text: "b" }),
+    block(1, "tool_call", { toolcall: { callId: "c1", kind: "read", status: "completed" } }),
+    block(2, "text", { text: "b" }),
   ]);
   assert.notEqual(items[0].id, items[1].id, "同 seq 不同 pos 必须不同 id");
+  assert.notEqual(items[1].id, items[2].id, "同 seq 不同 pos 必须不同 id");
 });
 
 test("blocksForSeq 把空数组当作「没有块流」（判据是非空）", () => {
@@ -222,7 +244,7 @@ test("blocksTextContent 只拼 text 块、按 pos 排序", () => {
       block(0, "reasoning", { text: "思考不算正文" }),
       block(0, "text", { text: "第一行" }),
     ]),
-    "第一行\n第二行",
+    "第一行第二行",
   );
 });
 
@@ -261,7 +283,7 @@ test("零宽 text 块不产出条目，工具卡间距保持 6px", () => {
       block(1, "text", { text: "\u200b" }),
       block(2, "text", { text: "第三行" }),
     ]),
-    "第一行\n第三行",
+    "第一行第三行",
   );
 });
 

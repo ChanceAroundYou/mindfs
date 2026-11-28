@@ -33,7 +33,7 @@ const timeline = loadModule(path.resolve(import.meta.dirname, "../src/hooks/sess
   "./sessionAssistantTimeline": { buildAssistantTimeline: () => [] },
   "./stableTimelineID": { stableTimelineID: () => "stable" },
   "./sessionBlocks": {
-    blocksForSeq: () => undefined,
+    blocksForSeq: (blocks, seq) => blocks?.[String(seq)],
     blocksTextContent: () => "",
     buildAssistantTimelineFromBlocks: () => [],
     isBlankText: () => false,
@@ -86,4 +86,36 @@ test("completed turns own exactly one control-row position, even with a trailing
   assert.equal(ends.has("t30"), false, "运行中的瞬时轮次不得出现控件");
   assert.equal(format.collectCompletedTurnEndIndices([text, transient]).get("s237"), 0,
     "尾部瞬时行不改变上一轮的收尾位置");
+});
+// 落盘行与 seq=0 的瞬时行在流式期间同时存在：正文一份来自块流、一份来自原始 chunk
+// 拼接，尾行归属在两者之间摆动。落盘后必须按 mindfs_id 丢掉同一轮的瞬时尾巴；
+// 但块流/正文都还没到时要保留，否则正文会瞬间消失。
+test("persisted turn drops its own transient tail by mindfs_id", () => {
+  const persisted = [{ seq: 154, mindfs_id: "turn-a", content: "" }];
+  const transient = [
+    { seq: 0, mindfs_id: "turn-a", content: "同一轮正文" },
+    { seq: 0, mindfs_id: "turn-b", content: "下一轮正文" },
+  ];
+  const blocks = { "154": [{ seq: 154, pos: 0, type: "text", text: "同一轮正文" }] };
+  const kept = timeline.dropPersistedTurnTails(transient, persisted, blocks);
+  assert.deepEqual(kept.map((item) => item.mindfs_id), ["turn-b"]);
+});
+
+test("transient tail survives until the persisted turn is renderable", () => {
+  const persisted = [{ seq: 154, mindfs_id: "turn-a", content: "" }];
+  const transient = [{ seq: 0, mindfs_id: "turn-a", content: "仍在流式" }];
+  const kept = timeline.dropPersistedTurnTails(transient, persisted, {});
+  assert.equal(kept, transient, "块流未到时不能丢掉瞬时行");
+  const withText = timeline.dropPersistedTurnTails(
+    transient,
+    [{ seq: 154, mindfs_id: "turn-a", content: "完整正文" }],
+    {},
+  );
+  assert.equal(withText.length, 0, "落盘行自带正文即可接管");
+});
+
+test("transient rows without mindfs_id are never dropped by this rule", () => {
+  const persisted = [{ seq: 154, mindfs_id: "turn-a", content: "正文" }];
+  const transient = [{ seq: 0, content: "无身份的瞬时行" }];
+  assert.equal(timeline.dropPersistedTurnTails(transient, persisted, {}), transient);
 });

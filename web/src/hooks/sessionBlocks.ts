@@ -137,15 +137,31 @@ export function blocksForSeq(
 /**
  * 从块流里取该轮的纯文本正文（用于 user 行、以及任何只需要文本的场合）。
  * 按 `pos` 顺序把 text 块拼起来；reasoning **不算**正文。
+ *
+ * 相邻 text 块之间不插分隔符：节流落盘会把一条正文按时间窗口切成多块（常在句子
+ * 中间），原样接上才等于聊天流本身。只有中间夹了别的块（工具/待办/计划/压缩/思考）
+ * 时，用空行恢复段落边界 —— 那才是模型或渲染结构真实给出的分隔。
  */
 export function blocksTextContent(blocks: SessionBlock[]): string {
-  return blocks
+  const ordered = blocks
     .slice()
-    .sort((left, right) => Number(left.pos || 0) - Number(right.pos || 0))
-    .filter((block) => block.type === "text")
-    .map((block) => block.text || "")
-    .filter((text) => !isBlankText(text))
-    .join("\n");
+    .sort((left, right) => Number(left.pos || 0) - Number(right.pos || 0));
+  let out = "";
+  let pendingSeparator = "";
+  let emitted = false;
+  for (const block of ordered) {
+    if (block.type !== "text") {
+      if (emitted) pendingSeparator = "\n\n";
+      continue;
+    }
+    const text = block.text || "";
+    if (isBlankText(text)) continue;
+    if (emitted) out += pendingSeparator;
+    out += text;
+    emitted = true;
+    pendingSeparator = "";
+  }
+  return out;
 }
 
 /**
@@ -223,6 +239,13 @@ export function buildAssistantTimelineFromBlocks(
         // 零宽字符不算正文：见 isBlankText。只判空串会让 `"\n\u200b"` 变成一个
         // 只有零宽字符的 markdown 段落，工具卡间距被段落 margin 撑开。
         if (isBlankText(content)) break;
+        // 同一条正文被节流落盘切成多块时原样接上：块间没有任何别的块，说明它们
+        // 在聊天流里就是连续的（切点常在句子中间），插段落分隔会把一句话拆成两段。
+        const last = out[out.length - 1];
+        if (last && last.type === "assistant_text") {
+          last.content += content;
+          break;
+        }
         out.push({
           id,
           type: "assistant_text",

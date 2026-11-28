@@ -289,7 +289,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 	userTimestamp := time.Now().UTC()
 	planMode := req.PlanMode
 
-	var assistantText, assistantTextLastType string
+	var assistantText string
 	var subSessionKeys []string
 	var subMu sync.Mutex
 	var turnMu sync.Mutex
@@ -338,10 +338,9 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 			if update.Type == agenttypes.EventTypeMessageChunk {
 				if chunk, ok := update.Data.(agenttypes.MessageChunk); ok &&
 					strings.TrimSpace(chunk.ParentToolUseID) == "" && strings.TrimSpace(chunk.TaskID) == "" {
-					assistantText, assistantTextLastType = appendTurnTextBlock(assistantText, assistantTextLastType, update.Type, chunk.Content)
+					// 正文按字节原样累积：分隔空行由渲染层处理，落盘与聊天流同源。
+					assistantText += chunk.Content
 				}
-			} else {
-				assistantText, assistantTextLastType = appendTurnTextBlock(assistantText, assistantTextLastType, update.Type, "")
 			}
 			if req.OnToolCall != nil &&
 				(update.Type == agenttypes.EventTypeToolCall || update.Type == agenttypes.EventTypeToolUpdate) {

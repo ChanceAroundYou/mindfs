@@ -20,6 +20,8 @@ export type { TimelineItem } from "./sessionBlocks";
 export type ExchangeLike = {
   seq?: number;
   role?: string;
+  // 轮次身份：落盘行与 seq=0 的瞬时行共用同一个 id。
+  mindfs_id?: string;
   agent?: string;
   model?: string;
   model_display_name?: string;
@@ -103,6 +105,37 @@ export function dropDuplicatedTransientThoughts(items: TimelineItem[]): Timeline
     return false;
   });
   return changed ? out : items;
+}
+
+/**
+ * 轮次落盘后丢掉同一条 mindfs_id 的瞬时尾巴。
+ *
+ * 流式期间落盘行与 seq=0 的瞬时行会同时存在：正文一份来自块流、一份来自原始 chunk
+ * 拼接，尾行归属也在两者之间摆动 —— 底部于是在「子代理运行中 / 正在生成 / 已完成」
+ * 之间跳。只按身份丢：mindfs_id 相同即同一轮，落盘行**可渲染**（自带正文或块流已到）
+ * 才丢瞬时行，否则块流尚未送达时正文会瞬间消失。
+ */
+export function dropPersistedTurnTails(
+  transient: ExchangeLike[],
+  persisted: ExchangeLike[],
+  blocks: SessionBlockMapLike,
+): ExchangeLike[] {
+  if (!transient.length || !persisted.length) return transient;
+  const renderable = new Set<string>();
+  for (const exchange of persisted) {
+    const id = String(exchange.mindfs_id || "").trim();
+    if (!id) continue;
+    const hasText = String(exchange.content || "").trim() !== "";
+    if (hasText || blocksForSeq(blocks, Number(exchange.seq || 0))) {
+      renderable.add(id);
+    }
+  }
+  if (!renderable.size) return transient;
+  const kept = transient.filter((exchange) => {
+    const id = String(exchange.mindfs_id || "").trim();
+    return !id || !renderable.has(id);
+  });
+  return kept.length === transient.length ? transient : kept;
 }
 
 export function settleRunningTools(items: TimelineItem[]): TimelineItem[] {

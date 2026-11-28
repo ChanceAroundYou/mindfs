@@ -17823,3 +17823,47 @@ groups:
       - 'web/src/app/useAppSessionLayer.ts:void reanchorSession(completed.rootId, completed.sessionKey, completed.nodeId);'
       - 'web/src/app/useAppMultiProjectReload.ts:onSelectedSessionCompleted,'
       - 'web/tests/thinking-tail-completion-reanchor.test.mjs:test("pending=false 重锚组装必须丢掉 seq=0 的瞬时思考尾巴"'
+  - id: G-SM
+    title: "会话落盘流：一轮正文只存一份 + 工具卡终态写回块流"
+    kind: fix
+    symptom: |
+      2026-11-28：同一轮回答在「聊天流」和「落盘块流」里是两份不同的正文，底部尾行在
+      几种状态之间来回跳。具体坏法：
+      · 累积路径按「上一个更新类型」补 `\n\n`，原始 chunk 流不补 —— llm-deploy 的 seq 154
+        实测正文被插进 8 处句中断行（如「未 push\n\n、未触碰生产服务」）；同时块流按节流
+        窗口把一条正文切成多块，旧前端每块渲染成一个段落，句子中间断段。
+      · 完成态工具事件通常只带 CallID/Status，被 display 门挡掉 → 落盘块流里 214 张普通
+        工具卡永久 running，靠前端 settleRunningTools 强改掩盖。
+      · 落盘行与 seq=0 瞬时行同时存在时两路一起拼接，正文来源与尾行归属在两者之间摆动。
+    why: |
+      这是 fork 对上游会话持久化的定制（上游没有 blocks 流、turn 级 mindfs_id、尾刷 writer）。
+      必须保留三条不变量，否则合上游后同一类问题原样回来：
+      ① 一轮正文只有一份：内容按字节逐 chunk 累积，分隔空行只在渲染层产生；
+      ② 块流是落盘真相：工具终态由 appendToolAux 合并回原卡并写进块流，不依赖前端纠正；
+      ③ 落盘后同 mindfs_id 的瞬时行立即退出，但只有落盘行可渲染（有块或正文）时才退出，
+         否则块流未送达时正文会瞬间消失。
+    files:
+      - server/internal/api/appcontext_workflow.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_stream_events.go
+      - server/internal/api/usecase/session_subagent_stream.go
+      - server/internal/api/usecase/session_turn_tail.go
+      - web/src/hooks/sessionBlocks.ts
+      - web/src/hooks/sessionTimeline.ts
+      - web/src/hooks/useSessionStream.ts
+    tests:
+      - server/internal/api/usecase/session_prompt_test.go
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - web/tests/session-blocks-render.test.mjs
+      - web/tests/session-tail-dedup.test.mjs
+      - web/tests/use-session-stream.test.mjs
+    anchors:
+      - 'server/internal/api/usecase/session_turn_tail.go:正文按字节原样累积，不插分隔符'
+      - 'server/internal/api/usecase/session_turn_tail.go:func (s *turnStreamState) appendToolAux('
+      - 'server/internal/api/usecase/session_send.go:if aux, ok := turnState.appendToolAux(toolCall); ok {'
+      - 'server/internal/api/usecase/session_subagent_stream.go:responseText += chunk.Content'
+      - 'server/internal/api/appcontext_workflow.go:assistantText += chunk.Content'
+      - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
+      - 'web/src/hooks/sessionBlocks.ts:let pendingSeparator = "";'
+      - 'web/src/hooks/sessionTimeline.ts:export function dropPersistedTurnTails('
+      - 'web/src/hooks/useSessionStream.ts:dropPersistedTurnTails(transientExchanges, persistedExchanges, blocks)'

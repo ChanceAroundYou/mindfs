@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"mindfs/server/internal/agent"
-	agenttypes "mindfs/server/internal/agent/types"
 	rootfs "mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
@@ -217,60 +216,6 @@ func TestSessionNameRunnerSkipsWithoutAgentOrPool(t *testing.T) {
 			got, err := sessionNameRunner(context.Background(), nil, "/tmp/root", tc.input)
 			if err != nil || got != "" {
 				t.Fatalf("sessionNameRunner = (%q, %v), want empty nil", got, err)
-			}
-		})
-	}
-}
-
-func TestAppendResponseChunk(t *testing.T) {
-	testCases := []struct {
-		name     string
-		current  string
-		lastType string
-		chunk    string
-		want     string
-	}{
-		{
-			name:     "plain message append",
-			current:  "Hello",
-			lastType: string(agenttypes.EventTypeMessageChunk),
-			chunk:    " world",
-			want:     "Hello world",
-		},
-		{
-			name:     "insert separator after thought",
-			current:  "First paragraph.",
-			lastType: string(agenttypes.EventTypeThoughtChunk),
-			chunk:    "Second paragraph.",
-			want:     "First paragraph.\n\nSecond paragraph.",
-		},
-		{
-			name:     "insert separator after tool call update",
-			current:  "Result summary.",
-			lastType: string(agenttypes.EventTypeToolUpdate),
-			chunk:    "Follow-up details.",
-			want:     "Result summary.\n\nFollow-up details.",
-		},
-		{
-			name:     "keep existing trailing newline",
-			current:  "Result summary.\n",
-			lastType: string(agenttypes.EventTypeToolCall),
-			chunk:    "Follow-up details.",
-			want:     "Result summary.\nFollow-up details.",
-		},
-		{
-			name:     "no prefix on empty response",
-			current:  "",
-			lastType: string(agenttypes.EventTypeToolCall),
-			chunk:    "Fresh text.",
-			want:     "Fresh text.",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := AppendResponseChunk(tc.current, tc.lastType, tc.chunk); got != tc.want {
-				t.Fatalf("AppendResponseChunk(%q, %q, %q) = %q, want %q", tc.current, tc.lastType, tc.chunk, got, tc.want)
 			}
 		})
 	}
@@ -568,12 +513,8 @@ func TestAssistantAuxLineBeforeFollowingText(t *testing.T) {
 			if line != tc.line {
 				t.Fatalf("aux line = %d, want %d", line, tc.line)
 			}
-			content := AppendResponseChunk(before, string(agenttypes.EventTypeToolCall), "工具后的回复\n后续内容")
-			if before == "" || strings.HasSuffix(before, "\n") {
-				if content != before+"工具后的回复\n后续内容" {
-					t.Fatalf("response whitespace changed: %q", content)
-				}
-			}
+			// 工具后的文本由 agent 流自带前导换行；累加层不再补分隔空行。
+			content := before + "\n\n工具后的回复\n后续内容"
 			// Match the history viewer's line-based split around an auxiliary event.
 			lines := strings.Split(content, "\n")
 			preceding := strings.Join(lines[:line], "\n")

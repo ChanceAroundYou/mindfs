@@ -6,6 +6,7 @@ import { createTimelineChunkCache, buildTimelineIncremental } from "./sessionTim
 import {
   dedupeToolCards,
   dropDuplicatedTransientThoughts,
+  dropPersistedTurnTails,
   settleRunningTools,
   type ExchangeAuxMapLike,
   type ExchangeLike,
@@ -80,8 +81,14 @@ export function useSessionStream(
   const persistedBaseTimeline = persistedCacheRef.current!.value;
 
   const transientTimeline = useMemo(
-    () => buildTimelineIncremental(transientExchanges, {}, {}, timelineCacheRef.current),
-    [transientExchanges],
+    () =>
+      buildTimelineIncremental(
+        dropPersistedTurnTails(transientExchanges, persistedExchanges, blocks),
+        {},
+        {},
+        timelineCacheRef.current,
+      ),
+    [transientExchanges, persistedExchanges, blocks],
   );
   const baseTimeline = useMemo(
     () => dropDuplicatedTransientThoughts([...persistedBaseTimeline, ...transientTimeline]),

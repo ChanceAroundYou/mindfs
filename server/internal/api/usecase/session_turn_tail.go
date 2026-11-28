@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/session"
 )
 
@@ -35,23 +36,26 @@ const (
 // 落盘之后写入方（OnUpdate 回调线程）仍在更新它，而尾刷定时器与落盘线程要读，
 // 所以比原来的裸变量多一把锁。所有方法各自加锁，不跨调用持有。
 type turnStreamState struct {
-	mu             sync.Mutex
-	content        string
-	lastUpdateType string
-	aux            []session.ExchangeAux
+	mu      sync.Mutex
+	content string
+	aux     []session.ExchangeAux
+	// toolCards 按 callId 记住开卡时的行号和最近一次完整工具调用。
+	// 完成态事件通常只带 CallID/Status：不回填就会被 display 门挡掉（块流永远
+	// running），或者把卡片挪到正文末尾（行号取自当前进度）。
+	toolCards map[string]toolCardState
+}
+
+type toolCardState struct {
+	line  int
+	value agenttypes.ToolCall
 }
 
 func (s *turnStreamState) appendChunk(chunk string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.content = AppendResponseChunk(s.content, s.lastUpdateType, chunk)
-	s.lastUpdateType = "message_chunk"
-}
-
-func (s *turnStreamState) noteUpdateType(kind string) {
-	s.mu.Lock()
-	s.lastUpdateType = kind
-	s.mu.Unlock()
+	// 正文按字节原样累积，不插分隔符：聊天流本身怎么到就怎么存。
+	// 段间空行是渲染层的职责（块流里相邻 text 块由前端原样拼接）。
+	s.content += chunk
 }
 
 func (s *turnStreamState) assistantLine() int {
@@ -64,6 +68,36 @@ func (s *turnStreamState) addAux(aux session.ExchangeAux) {
 	s.mu.Lock()
 	s.aux = append(s.aux, aux)
 	s.mu.Unlock()
+}
+
+// appendToolAux 把一次工具事件并入本轮 aux，返回实际追加的条目。
+//
+// running 的开卡事件决定卡片位置与标题；之后的 update 事件只带终态，所以先按
+// callId 合并回开卡时的完整工具调用，再沿用原行号 —— 这样落盘块流的工具卡拿到
+// 终态，而不是靠前端把 running 强改成完成。
+func (s *turnStreamState) appendToolAux(toolCall agenttypes.ToolCall) (session.ExchangeAux, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	callID := strings.TrimSpace(toolCall.CallID)
+	line := currentAssistantLine(s.content)
+	if callID != "" {
+		if card, ok := s.toolCards[callID]; ok {
+			line = card.line
+			toolCall = mergeBufferedToolCall(card.value, toolCall)
+		}
+	}
+	if !shouldPersistToolCallAux(toolCall) || !toolCallHasDisplayContent(toolCall) {
+		return session.ExchangeAux{}, false
+	}
+	if callID != "" {
+		if s.toolCards == nil {
+			s.toolCards = make(map[string]toolCardState)
+		}
+		s.toolCards[callID] = toolCardState{line: line, value: toolCall}
+	}
+	aux := session.ExchangeAux{Line: line, ToolCall: &toolCall}
+	s.aux = append(s.aux, aux)
+	return aux, true
 }
 
 // snapshot 返回当前正文与 aux 的拷贝。aux 拷贝是浅拷贝：切片追加只发生在

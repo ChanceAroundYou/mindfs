@@ -287,13 +287,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 						OnCreated:   in.OnSubSessionCreated,
 						OnUpdate:    in.OnSubSessionUpdate,
 					})
-					if shouldPersistToolCallAux(toolCall) && toolCallHasDisplayContent(toolCall) {
-						toolCallCopy := toolCall
-						turnState.addAux(session.ExchangeAux{
-							Line:     turnState.assistantLine(),
-							ToolCall: &toolCallCopy,
-						})
-						_ = manager.UpsertPendingExchangeAux(context.Background(), current.Key, session.ExchangeAux{ToolCall: &toolCallCopy})
+					if aux, ok := turnState.appendToolAux(toolCall); ok {
+						_ = manager.UpsertPendingExchangeAux(context.Background(), current.Key, session.ExchangeAux{ToolCall: aux.ToolCall})
 					}
 				}
 			}
@@ -361,13 +356,6 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 					lastContextWindow = contextWindowAfterCompact(done.ContextWindow, compactPostTokens)
 					turnTokenUsage = done.TokenUsage
 				}
-			} else if update.Type == agenttypes.EventTypeThoughtChunk ||
-				update.Type == agenttypes.EventTypeToolCall ||
-				update.Type == agenttypes.EventTypeToolUpdate ||
-				update.Type == agenttypes.EventTypeTodoUpdate ||
-				update.Type == agenttypes.EventTypePlanUpdate ||
-				update.Type == agenttypes.EventTypeCompact {
-				turnState.noteUpdateType(string(update.Type))
 			}
 			if watcher != nil {
 				watcher.MarkSessionActive(current.Key)

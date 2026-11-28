@@ -124,7 +124,6 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 	// 一个订阅 = 一条助手行 = 一轮；mindfs_id 在分配真实 seq 时 mint。
 	auxBuffer := make([]session.ExchangeAux, 0, 8)
 	var thoughtBuffer strings.Builder
-	lastResponseUpdateType := ""
 	var doneMu sync.Mutex
 	doneSent := false
 	currentThoughtID := ""
@@ -254,16 +253,9 @@ func attachBackgroundSessionUpdates(ctx context.Context, in subagentSessionInput
 		}
 		if update.Type == agenttypes.EventTypeMessageChunk {
 			if chunk, ok := update.Data.(agenttypes.MessageChunk); ok {
-				responseText = AppendResponseChunk(responseText, lastResponseUpdateType, chunk.Content)
-				lastResponseUpdateType = string(update.Type)
+				// 与主会话一致：正文按字节原样累积，分隔空行由渲染层处理。
+				responseText += chunk.Content
 			}
-		} else if update.Type == agenttypes.EventTypeThoughtChunk ||
-			update.Type == agenttypes.EventTypeToolCall ||
-			update.Type == agenttypes.EventTypeToolUpdate ||
-			update.Type == agenttypes.EventTypeTodoUpdate ||
-			update.Type == agenttypes.EventTypePlanUpdate ||
-			update.Type == agenttypes.EventTypeCompact {
-			lastResponseUpdateType = string(update.Type)
 		}
 		if update.Type != agenttypes.EventTypeMessageDone {
 			if in.OnUpdate != nil {
