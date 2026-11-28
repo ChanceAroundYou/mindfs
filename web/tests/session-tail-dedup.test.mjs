@@ -119,3 +119,34 @@ test("transient rows without mindfs_id are never dropped by this rule", () => {
   const transient = [{ seq: 0, content: "无身份的瞬时行" }];
   assert.equal(timeline.dropPersistedTurnTails(transient, persisted, {}), transient);
 });
+
+// 2026-11-29 线上实测：一轮的 user 行与 agent 行共用同一个 mindfs_id。user 行在发送时
+// 就已落盘（正文放在块流里），若把它也算成「这一轮可渲染」，流式第一帧就会把 agent
+// 瞬时行丢掉 —— 表现为整轮没有流式，直到中断/完成落盘时才一次性刷出全部正文。
+test("the persisted user row of the same turn does not count as the agent body being persisted", () => {
+  const persisted = [{ seq: 13, role: "user", mindfs_id: "turn-a", content: "" }];
+  const transient = [{ seq: 0, role: "agent", mindfs_id: "turn-a", content: "正在流式输出的正文" }];
+  const blocks = { "13": [{ seq: 13, pos: 0, type: "text", text: "用户这一轮的问题" }] };
+  assert.equal(
+    timeline.dropPersistedTurnTails(transient, persisted, blocks),
+    transient,
+    "user 行落盘不代表 agent 正文已落盘，瞬时行必须保留",
+  );
+  // WS 的 session.user_message 回包给 user 行带的是完整正文（磁盘行才留空），
+  // 在线路径因此走的是 hasText 分支而不是块流分支。
+  const liveUserRow = [{ seq: 13, role: "user", mindfs_id: "turn-a", content: "用户这一轮的问题" }];
+  assert.equal(
+    timeline.dropPersistedTurnTails(transient, liveUserRow, {}),
+    transient,
+    "user 行自带正文同样不算 agent 正文已落盘",
+  );
+  const withAgentRow = timeline.dropPersistedTurnTails(
+    transient,
+    [
+      ...persisted,
+      { seq: 13, role: "agent", mindfs_id: "turn-a", content: "" },
+    ],
+    blocks,
+  );
+  assert.equal(withAgentRow.length, 0, "同一轮的 agent 行落盘且可渲染后才接管");
+});

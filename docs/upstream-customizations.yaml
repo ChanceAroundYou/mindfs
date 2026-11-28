@@ -17868,13 +17868,17 @@ groups:
       · 完成态工具事件通常只带 CallID/Status，被 display 门挡掉 → 落盘块流里 214 张普通
         工具卡永久 running，靠前端 settleRunningTools 强改掩盖。
       · 落盘行与 seq=0 瞬时行同时存在时两路一起拼接，正文来源与尾行归属在两者之间摆动。
+      · 2026-11-29：一轮的 user 行与 agent 行共用同一个 mindfs_id，user 行在发送时就已落盘
+        （正文在块流里）。前端把「同一 mindfs_id 有落盘行且可渲染」当成正文已落盘，流式
+        第一帧就把 agent 瞬时行丢掉 —— 整轮看不到流式，直到中断/完成落盘才一次性刷出。
     why: |
       这是 fork 对上游会话持久化的定制（上游没有 blocks 流、turn 级 mindfs_id、尾刷 writer）。
       必须保留三条不变量，否则合上游后同一类问题原样回来：
       ① 一轮正文只有一份：内容按字节逐 chunk 累积，分隔空行只在渲染层产生；
       ② 块流是落盘真相：工具终态由 appendToolAux 合并回原卡并写进块流，不依赖前端纠正；
       ③ 落盘后同 mindfs_id 的瞬时行立即退出，但只有落盘行可渲染（有块或正文）时才退出，
-         否则块流未送达时正文会瞬间消失。
+         否则块流未送达时正文会瞬间消失。判据只认 **agent 行**：user 行与 agent 行共用
+         mindfs_id 且发送时即落盘，把它算作可渲染会让整轮流式被吞掉。
     files:
       - server/internal/api/appcontext_workflow.go
       - server/internal/api/usecase/session_send.go
@@ -17899,6 +17903,7 @@ groups:
       - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
       - 'web/src/hooks/sessionBlocks.ts:let pendingSeparator = "";'
       - 'web/src/hooks/sessionTimeline.ts:export function dropPersistedTurnTails('
+      - 'web/src/hooks/sessionTimeline.ts:if (normalizeRole(exchange.role) === "user") continue;'
       - 'web/src/hooks/useSessionStream.ts:dropPersistedTurnTails(transientExchanges, persistedExchanges, blocks)'
   - id: G-SN
     title: "会话 presence：pending 只认 multiProjectPendingByKey 单一真相"

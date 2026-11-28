@@ -113,7 +113,8 @@ export function dropDuplicatedTransientThoughts(items: TimelineItem[]): Timeline
  * 流式期间落盘行与 seq=0 的瞬时行会同时存在：正文一份来自块流、一份来自原始 chunk
  * 拼接，尾行归属也在两者之间摆动 —— 底部于是在「子代理运行中 / 正在生成 / 已完成」
  * 之间跳。只按身份丢：mindfs_id 相同即同一轮，落盘行**可渲染**（自带正文或块流已到）
- * 才丢瞬时行，否则块流尚未送达时正文会瞬间消失。
+ * 才丢瞬时行，否则块流尚未送达时正文会瞬间消失。user 行不算「可渲染」—— 它与
+ * agent 行共用 mindfs_id，但发送时就已经落盘，正文由块流渲染。
  */
 export function dropPersistedTurnTails(
   transient: ExchangeLike[],
@@ -125,6 +126,10 @@ export function dropPersistedTurnTails(
   for (const exchange of persisted) {
     const id = String(exchange.mindfs_id || "").trim();
     if (!id) continue;
+    // 一轮的 user 行与 agent 行共用同一个 mindfs_id，而 user 行在发送时就已落盘
+    // （正文在块流里）。把它算成「这一轮可渲染」，流式第一帧就会丢掉 agent 瞬时行，
+    // 表现为整轮没有流式、直到中断/完成落盘才一次性刷出全部正文。
+    if (normalizeRole(exchange.role) === "user") continue;
     const hasText = String(exchange.content || "").trim() !== "";
     if (hasText || blocksForSeq(blocks, Number(exchange.seq || 0))) {
       renderable.add(id);
