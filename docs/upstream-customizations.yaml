@@ -5910,7 +5910,7 @@ groups:
     kind: fix
     symptom: "排队消息卡的 ✎/删除/立即发送按钮下半被输入条盖住；滚到底时最后一条 user 消息的复制等按钮被悬浮输入条挡住半颗；assistant 消息点复制完全没反应。"
     why: "排队列表底只留 4px 间隙，28px 按钮下沿掉进输入条上沿；滚动容器缺 scroll-padding-bottom，滚到底时最后一条 user 的复制行被输入条压住；Timeline 分叉处 Assistant 缺 6 个 copy props，点击同步抛 TypeError 且无反馈（复制接线现收敛在 `useTurnCopyAction`，历史轮与尾行共用，见 G-SK；`C1` 断言该路径）。"
-    boundary: "只改两处：排队列表底间隙 4px→8px；滚动容器加由 composerOverlayInset 派生的 scroll-padding-bottom。不动 composer 高、不动按钮尺寸、不改 clipboard 链。**内容区 padding 刻意保持 24px 常量，不要改回 composerOverlayInset 派生**（用户 2026-10-23 明确要求「关联文件与对话框之间太长」）：内容区与输入条是 AppShell 网格的 main/footer 两行，本就不重叠，实测 1500x1000 / 420x900 滚到底最后一条与输入条上沿仍有 25px 净空；真正防遮挡的是 scroll-padding，两者不是一回事。会话底部关联文件面板已于 2026-11-28 移除（G-SK），其间距约束随之删除。"
+    boundary: "只改两处：排队列表底间隙 4px→8px；滚动容器加由 composerOverlayInset 派生的 scroll-padding-bottom。不动 composer 高、不动按钮尺寸、不改 clipboard 链。**内容区 padding 不要改回 composerOverlayInset 派生**：顶部 24px、两侧 16px 固定；下沿从 24px 压到 8px（2026-11-28 用户要求尾行按普通消息与控件距离贴近输入条，见 G-SK），内容区与输入条仍是 AppShell 网格 main/footer 两行，本就不重叠，防遮挡靠 scroll-padding。会话底部关联文件面板已于 2026-11-28 移除（G-SK），其间距约束随之删除。"
     tests:
       - web/tests/queued-overlay-and-copy.test.mjs
     files:
@@ -5921,7 +5921,7 @@ groups:
     anchors:
       - "web/src/components/action/QueuedMessagesList.tsx:padding: \"0 0 8px\""
       - "web/src/components/session/SessionViewer.tsx:scrollPaddingBottom"
-      - "web/src/components/session/SessionViewer.tsx:padding: \"24px 16px\""
+      - "web/src/components/session/SessionViewer.tsx:padding: \"24px 16px 8px\""
       - "web/src/components/session/useTurnCopyAction.ts:copyText(meta.content)"
       - "web/src/components/session/SessionViewerTimeline.tsx:copyResetTimersRef"
       - "web/tests/queued-overlay-and-copy.test.mjs:C1: turn actions own copy wiring"
@@ -17656,6 +17656,9 @@ groups:
       第六轮回归：把间距压到 2px 后绿色上下文紧贴两侧文本；右侧三段文字用
       `line-height:normal` 的 11px 行框，左侧时间却有 16px 行框，括号与回收图标
       的字形上下伸不一，视觉上像不在同一水平线上。
+      第七轮回归：左右槽间距压到 2px 后，用户/轮次控件与状态栏几乎贴在一起，
+      窄屏下固定宽度的按钮组还会画进状态栏；尾行到底部输入条又留着 24px 内容
+      内边距，显出一大截空白。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17683,6 +17686,9 @@ groups:
          形成两侧各 8px 的可读间隔。行高必须以 16px 为唯一基准：左侧时间、等待提示、
          模型、上下文和缓存全部 `lineHeight: "16px"`，由父级 `align-items:center`
          对齐；不能再让右侧文字退回 `line-height:normal` 的 11px 行框。
+      ⑦ 左右槽之间恢复 12px gap（与普通消息控件的可读间隔相当），两槽都 `overflow:hidden`，
+         右槽允许 `flexShrink:1`，长模型名先省略而不是挤占左侧按钮；内容区底部内边距
+         从 24px 压到 8px，只改下沿，顶部与两侧保持 24/16px。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17727,7 +17733,8 @@ groups:
       - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:lineHeight: "16px"'
-      - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "2px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "12px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:overflow: "hidden"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:gap: "2px", fontSize: "10px"'
@@ -17744,6 +17751,7 @@ groups:
       - 'web/src/components/session/SessionViewerStatusBar.tsx:justifyContent: "flex-end"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:fontSize: "10px"'
       - 'web/src/components/session/SessionViewerStatusBar.tsx:lineHeight: "16px"'
+      - 'web/src/components/session/SessionViewer.tsx:padding: "24px 16px 8px"'
       - 'web/src/components/session/SessionViewer.tsx:<SessionViewerStatusBar'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────

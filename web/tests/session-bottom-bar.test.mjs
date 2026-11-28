@@ -129,10 +129,12 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽�
   assert.match(slot, /findLatestCompletedTurnIndex/, "尾行只取最新完成轮");
 });
 
-test("尾行整行统一紧凑排版：小间距、同字号、不换行", () => {
+test("尾行内部紧凑、左右槽留白、同字号、不换行", () => {
   const row = read("src/components/session/SessionViewerActionRow.tsx");
   assert.match(row, /flexWrap: "nowrap"/);
-  assert.match(row, /gap: "2px"/, "左右槽之间不留 12px 空隙");
+  assert.match(row, /gap: "12px"/, "左右槽之间恢复普通消息控件那样的可读间隔");
+  assert.match(row, /overflow: "hidden"/, "左右槽都不允许画到对方区域造成遮挡");
+  assert.match(row, /flexShrink: 1/, "右槽可收缩，宽模型名不挤占左侧控件");
 
   const actions = read("src/components/session/SessionViewerTurnActions.tsx");
   assert.match(actions, /gap: "2px"/, "控件与时间之间不留 8px 空隙");

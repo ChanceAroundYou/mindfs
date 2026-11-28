@@ -51,12 +51,12 @@ test("B1: session content bottom stays compact, clearance guard lives in scroll-
   // 内容区与输入条是 AppShell 网格里的两行（`main` / `footer`），本来就不重叠 ——
   // 实测 1500x1000 与 420x900 两个视口滚到底，最后一条与输入条上沿仍有 25px 净空。
   // 所以这里钉的是**两半**：
-  //   ① 底留白保持用户要求的 24px（2026-10-23 明确「关联文件与对话框之间太长」，
-  //      原值是 composerOverlayInset 派生的 40px）；
+  //   ① 底部留白压到 8px（2026-11-28 用户要求：尾行到输入条的距离按普通消息
+  //      与控件的距离来；原值 24px 让尾行下方空出一大截）；
   //   ② 真正需要 composerOverlayInset 的是 scroll-padding —— 它管的是
   //      「滚到底 / scrollIntoView」时输入条那一段不被当成可达区域，删了就回到
   //      复制按钮被压在输入条下面的老问题。
-  assert.match(viewer, /padding: "24px 16px"/);
+  assert.match(viewer, /padding: "24px 16px 8px"/);
   assert.match(viewer, /scrollPaddingBottom: `\$\{composerOverlayInset \+ 20\}px`/);
 });
 
