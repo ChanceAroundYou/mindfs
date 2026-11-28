@@ -42,7 +42,7 @@ export function SessionViewerStatusBar({
         flexWrap: "nowrap",
         alignItems: "center",
         justifyContent: "flex-end",
-        gap: "2px",
+        gap: "4px",
         minHeight: "16px",
         minWidth: 0,
         fontSize: "10px",
@@ -56,7 +56,7 @@ export function SessionViewerStatusBar({
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: "2px",
+          gap: "4px",
           flexShrink: 0,
         }}
       >

@@ -54,7 +54,7 @@ export function SessionViewerTurnActions({
             display: "inline-flex",
             flexWrap: "nowrap",
             alignItems: "center",
-            gap: "2px",
+            gap: "4px",
             lineHeight: "16px",
             maxWidth: "100%",
             minWidth: 0,
@@ -67,7 +67,7 @@ export function SessionViewerTurnActions({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "3px",
+              gap: "4px",
               flexShrink: 0,
             }}
           >

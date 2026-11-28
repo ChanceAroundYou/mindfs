@@ -60,7 +60,7 @@ export function SessionViewerWaitingIndicator({
         : t("session.sentWaiting");
   const awaitingColor = String(rootColor || "").trim() || "var(--accent-color)";
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "2px", fontSize: "10px", lineHeight: "16px", color: "var(--text-secondary)" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", lineHeight: "16px", color: "var(--text-secondary)" }}>
       <span
         style={
           hollow
