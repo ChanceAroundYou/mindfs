@@ -338,3 +338,9 @@ Team 不作为与现有 Workflow 并列的独立编排系统。它表现为 Rout
 - 动态 Workflow 不新增独立的版本历史或回滚产品。
 - 保存、编辑、发布和版本关系沿用 MindFS 现有 Workflow 设计。
 - 动态运行只记录来源 Run、节点和执行轨迹，避免建立第二套 Workflow 版本体系。
+
+### 13.14 调度与动态 Workflow
+
+- 定时任务复用已保存的 Workflow。
+- 动态 Workflow 生成只在手动任务中启用。
+- 无人值守运行使用稳定、可审阅的 Workflow，不在每次触发时重新生成执行图。
