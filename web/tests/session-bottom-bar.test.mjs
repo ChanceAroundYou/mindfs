@@ -132,7 +132,7 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽�
 test("尾行内部紧凑、左右槽留白、同字号、不换行", () => {
   const row = read("src/components/session/SessionViewerActionRow.tsx");
   assert.match(row, /flexWrap: "nowrap"/);
-  assert.match(row, /gap: "12px"/, "左右槽之间恢复普通消息控件那样的可读间隔");
+  assert.match(row, /gap: "24px"/, "左右槽间距恢复到正常消息控件级别");
   assert.match(row, /overflow: "hidden"/, "左右槽都不允许画到对方区域造成遮挡");
   assert.match(row, /flexShrink: 1/, "右槽可收缩，宽模型名不挤占左侧控件");
 
@@ -204,4 +204,24 @@ test("底部关联文件面板彻底移除，只剩左侧栏入口", () => {
   // 左侧栏入口（文件树 related 页签）仍在。
   const tabs = read("src/components/file/FileTreeProjectTabs.tsx");
   assert.match(tabs, /fileTree\.relatedFiles/);
+});
+
+test("尾行左侧等待文案最多 7 个字，过长流状态也要截断", async () => {
+  const { zhCNSessions } = await import("../src/i18n/locales/zh-CN-sessions.ts");
+  for (const key of [
+    "session.generating",
+    "session.sentWaiting",
+    "session.subagentRunning",
+    "session.awaitingAnswer",
+    "session.recovering",
+  ]) {
+    assert.ok(
+      Array.from(zhCNSessions[key]).length <= 7,
+      `${key} 现在是「${zhCNSessions[key]}」，超过 7 个字`,
+    );
+  }
+  assert.equal(zhCNSessions["session.sentWaiting"], "等待响应");
+  const indicator = await import("../src/components/session/SessionViewerWaitingIndicator.tsx");
+  assert.equal(indicator.shortenWaitingText("已发送，等待响应..."), "已发送，等待…");
+  assert.equal(indicator.shortenWaitingText("生成中"), "生成中");
 });

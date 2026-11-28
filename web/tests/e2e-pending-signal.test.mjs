@@ -38,7 +38,7 @@ const PENDING_CLEAR_TIMEOUT_MS = 30_000;
 async function pendingSignals(page) {
   return page.ev(`(() => {
     const text = document.body.innerText || "";
-    const waitingText = text.includes("正在生成") || text.includes("已发送，等待响应");
+    const waitingText = text.includes("生成中") || text.includes("等待响应");
     const pulsing = [...document.querySelectorAll('div')].some((d) => {
       const s = d.getAttribute('style') || '';
       return s.includes('pulse') && d.children.length <= 2 && (d.innerText || '').length < 30;
@@ -56,7 +56,7 @@ async function pendingSignals(page) {
 function assertPendingCleared(signals, label) {
   assert.ok(
     !signals.waitingText,
-    `${label}：仍显示「正在生成」或「已发送，等待响应」`,
+    `${label}：仍显示「生成中」或「等待响应」`,
   );
   assert.ok(
     !signals.pulsing,

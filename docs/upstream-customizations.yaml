@@ -17659,6 +17659,8 @@ groups:
       第七轮回归：左右槽间距压到 2px 后，用户/轮次控件与状态栏几乎贴在一起，
       窄屏下固定宽度的按钮组还会画进状态栏；尾行到底部输入条又留着 24px 内容
       内边距，显出一大截空白。
+      第八轮回归：12px 左右槽间距仍被用户判定为太小；尾行左侧等待文案
+      「已发送，等待响应...」「正在生成...」等超过 7 个字，在窄屏挤压下更显拥挤。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17689,6 +17691,10 @@ groups:
       ⑦ 左右槽之间恢复 12px gap（与普通消息控件的可读间隔相当），两槽都 `overflow:hidden`，
          右槽允许 `flexShrink:1`，长模型名先省略而不是挤占左侧按钮；内容区底部内边距
          从 24px 压到 8px，只改下沿，顶部与两侧保持 24/16px。
+      ⑧ 左右槽间距再放大到 24px（12px 实测仍嫌挤）；左侧等待文案统一压到最多
+         7 个字：等待响应 / 生成中 / 子代理中 / 等待回答 / 重试中，harness 传来的
+         `streamStatusText` 也走 `shortenWaitingText` 截断，不能让长事件消息重新撑开
+         尾行。e2e 的等待信号判据同步换成新文案，否则会误判成「已结束」。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17705,15 +17711,22 @@ groups:
       - web/src/hooks/sessionTimeline.ts
       - web/src/hooks/useSessionStream.ts
       - web/src/shared/sessionStatus.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
       - web/tests/session-bottom-bar.test.mjs
       - web/tests/session-status-bar.test.mjs
       - web/tests/session-blocks-render.test.mjs
       - web/tests/session-tail-dedup.test.mjs
+      - web/tests/e2e-pending-indicators.test.mjs
+      - web/tests/e2e-pending-signal.test.mjs
+      - web/tests/e2e-stream-ownership.test.mjs
     tests:
       - web/tests/session-bottom-bar.test.mjs
       - web/tests/session-status-bar.test.mjs
       - web/tests/session-blocks-render.test.mjs
       - web/tests/session-tail-dedup.test.mjs
+      - web/tests/e2e-pending-indicators.test.mjs
+      - web/tests/e2e-pending-signal.test.mjs
+      - web/tests/e2e-stream-ownership.test.mjs
       - web/tests/thought-placeholder-filter.test.mjs
       - web/tests/queued-overlay-and-copy.test.mjs
       - web/tests/message-mechanism-merges.test.mjs
@@ -17733,12 +17746,14 @@ groups:
       - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:lineHeight: "16px"'
-      - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "12px"'
+      - 'web/src/components/session/SessionViewerActionRow.tsx:gap: "24px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:overflow: "hidden"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginLeft: "auto"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:export function hasSessionWaitingIndicator'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:gap: "2px", fontSize: "10px"'
       - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:lineHeight: "16px"'
+      - 'web/src/components/session/SessionViewerWaitingIndicator.tsx:shortenWaitingText'
+      - 'web/src/i18n/locales/zh-CN-sessions.ts:"session.sentWaiting": "等待响应"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:data-testid="turn-actions"'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:right?: ReactNode'
       - 'web/src/components/session/SessionViewerTurnActions.tsx:whiteSpace: "nowrap"'

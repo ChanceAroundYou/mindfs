@@ -3,7 +3,7 @@
 // 症状 1：「完成回答但是还显示正在思考」—— done 后 SessionViewer 的等待指示器不消失。
 //   指示器渲染条件：`isAwaiting`（= session.pending；G-AY 后不再 OR 本地 isStreaming）
 //   （session/SessionViewer.tsx:3008），
-//   文案 `session.generating`（正在生成...）/ `session.sentWaiting`（已发送，等待响应...）。
+//   文案 `session.generating`（生成中）/ `session.sentWaiting`（等待响应）。
 // 症状 2：「正在运行但是会话列表灯不亮」—— 回合进行中 SessionList 的回复点不亮。
 //   渲染条件：`session.pending`（session/SessionList.tsx:1800），aria-label `sessionList.replying`（正在回复）。
 //
@@ -43,8 +43,8 @@ async function viewerIndicator(page) {
   return page.ev(`(() => {
     const txt = document.body.innerText || '';
     return {
-      generating: txt.includes('正在生成') || txt.includes('Generating'),
-      sentWaiting: txt.includes('已发送，等待响应') || txt.includes('Sent, waiting'),
+      generating: txt.includes('生成中') || txt.includes('Generating'),
+      sentWaiting: txt.includes('等待响应') || txt.includes('Waiting'),
     };
   })()`);
 }
@@ -113,8 +113,8 @@ test.skipIf(!ENABLED)("E2E：pending 指示器在回合结束后消失、运行�
 
     // ── 症状 1：done 后指示器应该消失 ─────────────────────────────────────
     const ind = await viewerIndicator(page);
-    assert.equal(ind.generating, false, "回合结束后仍显示「正在生成」");
-    assert.equal(ind.sentWaiting, false, "回合结束后仍显示「已发送，等待响应」");
+    assert.equal(ind.generating, false, "回合结束后仍显示「生成中」");
+    assert.equal(ind.sentWaiting, false, "回合结束后仍显示「等待响应」");
 
     // ── 症状 2 反向：done 后会话列表灯也应该灭 ────────────────────────────
     assert.equal(await listReplyingCount(page), 0, "回合结束后会话列表仍显示「正在回复」");

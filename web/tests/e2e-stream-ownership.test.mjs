@@ -81,7 +81,7 @@ async function waitSettled(page, timeoutS, label) {
     await sleep(1000);
     const s = await page.ev(`(() => {
       const text = document.body.innerText || "";
-      return { waiting: text.includes("正在生成") || text.includes("已发送，等待响应") };
+      return { waiting: text.includes("生成中") || text.includes("等待响应") };
     })()`);
     if (!s.waiting) return;
   }
