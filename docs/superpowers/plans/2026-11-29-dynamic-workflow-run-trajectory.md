@@ -157,7 +157,7 @@ Team 在本计划中表示动态 Workflow 的运行时协作方式。Leader 是 
 - 定时任务只复用已保存 Workflow。
 - 暂不做技能、记忆、远程展示和远程操作。
 
-进入实现前仍需处理一个设计一致性问题：现有 `router_save_workflow` 对项目级新条目允许直接生效，而产品决定要求成功 Run 后用户确认。实现计划必须明确动态保存路径走现有批准卡，还是为动态成功保存定义一次性的确认动作，同时不改变手工编辑 Workflow 的既有行为。
+进入实现前需要确认实现直接复用 `router_save_workflow` 的现有作用域、发布提案和用户确认行为，不改变手工编辑 Workflow 的既有行为。
 
 ## 产品决定补充：动态 Workflow 沿用普通 Workflow 保存逻辑
 
@@ -167,3 +167,65 @@ Team 在本计划中表示动态 Workflow 的运行时协作方式。Leader 是 
 - 全局条目和修改已有条目沿用现有发布提案与确认行为。
 - 动态 Workflow 只在成功 Run 后允许进入保存动作，失败、取消和未完成 Run 不进入保存动作。
 - 不改变手工创建、编辑和发布普通 Workflow 的既有行为。
+
+## 执行编排：Native 前置阶段 + Subagent-driven 第二阶段
+
+### 阶段 A：执行已批准的 Router 消息计划
+
+使用 Native。该计划的 Task 0–4 共享 Router 接口、检查点状态、summary/progress 语义和去重实现，拆给多个实现代理会重复读取和修改同一组接口。主线按计划顺序完成每个任务，任务之间独立提交，完成后运行该计划规定的测试和门禁。
+
+完成条件：
+
+- 原计划 5 个任务全部完成并逐任务提交。
+- Task 0 的 Scope 登记和 `check-upstream` 通过。
+- Router 相关 Go 测试和计划指定的前端测试通过。
+- 独立 fresh reviewer 检查整个阶段的 diff。
+
+### 阶段 B：执行本计划的动态 Workflow 与轨迹
+
+使用 `subagent-driven-development`。每个任务由一个 fresh implementer 完成，随后由独立 task reviewer 做规格和代码质量复核。实现代理不再派生代理，reviewer 不替代实现代理。每个任务完成后才进入下一个任务。
+
+任务顺序和代理边界：
+
+| 顺序 | 任务 | 代理方式 | 依赖 | 允许修改的主要范围 |
+|---|---|---|---|---|
+| 0 | 范围与现有能力对账 | 主线预检 | 阶段 A | 计划、Scope、ledger、只读审计 |
+| 1 | `router_events` 事件信封 | fresh implementer + reviewer | Task 0 | event types、store、迁移、兼容测试 |
+| 2 | Run / Agent Turn 投影 | fresh implementer + reviewer | Task 1 | projection、聚合查询、轨迹 API、Go 测试 |
+| 3 | 动态 Workflow 生成与执行边界 | fresh implementer + reviewer | Task 2 | Router 动态 graph、节点选择、冻结和兼容选择 |
+| 4 | 任务卡与轨迹展示 | fresh implementer + reviewer | Task 2、可与 Task 3 设计并行但实现顺序串行 | TaskCardRows、TaskInspectEntries、RunViewEntry、RunTimeline、前端测试 |
+| 5 | 失败节点继续 | fresh implementer + reviewer | Task 3、4 | continuation API、任务卡按钮、幂等和权限测试 |
+| 6 | 成功动态 Workflow 保存 | fresh implementer + reviewer | Task 3、5 | 参数化、router_save_workflow 复用、现有发布行为测试 |
+| 7 | 调度与回归门禁 | 主线 + fresh final reviewer | Task 6 | 调度回归、全量测试、upstream 登记、计划历史 |
+
+实现代理的统一要求：
+
+- 只读取它收到的 task brief、绑定设计文档和必要的代码路径。
+- 不修改其他任务的文件边界，不自行派生子代理或 reviewer。
+- 先写失败测试，再实现，再运行计划指定命令。
+- 一个任务可以产生多个逻辑提交，但必须在报告中列出提交、测试和未决问题。
+- 不执行部署、推送、合并、服务重启或修改主分支。
+
+控制器的每个任务循环：
+
+1. 记录任务 BASE commit。
+2. 生成该任务 brief 文件。
+3. 派发一个 fresh implementer。
+4. 读取 implementer report，生成 review package。
+5. 派发 task reviewer。
+6. 若规格或质量不通过，按 fix-loop 让原 implementer 修复并重新 review。
+7. review clean 后写入 SDD ledger，再进入下一个任务。
+
+### 阶段 B 的合并规则
+
+- 不并行运行实现代理，避免共享 worktree 和 Router 接口发生冲突。
+- Task 3 和 Task 4 虽然代码域部分独立，仍按 Task 3 先、Task 4 后执行，保证前端绑定到已稳定的轨迹 API。
+- Task 5 不得提前实现临时续跑逻辑，必须复用 Task 3 的节点冻结和 Task 1/2 的事件关联。
+- Task 6 不得创建新的 Workflow 保存协议，必须复用现有 `router_save_workflow`。
+- Task 7 只在 Task 0–6 的 reviewer 全部 clean 后执行。
+
+### 评审层级
+
+- 每个实现任务一次 task reviewer，检查规格符合性和代码质量。
+- 阶段 B 全部任务完成后一次 fresh final reviewer，检查跨任务事件、Run、Workflow 和前端契约。
+- 全量门禁通过后再决定是否进入 `worktree-finish`，本计划本身不包含 merge、push 或部署。
