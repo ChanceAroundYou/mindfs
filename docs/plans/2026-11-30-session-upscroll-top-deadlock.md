@@ -78,4 +78,4 @@ Task 1 的定向测试先红后绿且变异验证通过；Task 2 门禁全绿；
 - 全量门禁：`npm --prefix web test` 1114 passed / 6 skipped（305 文件通过；首次因新增索引行让 `docs/plans/README.md` 达到 20094 chars，超过 20000 上限，已压缩新增行后通过）；`npm --prefix web run typecheck` 通过；`make test` 通过（首次 `TestActivityAPI_List` 单例偶发失败，单独重跑通过，全量重跑通过）；`npm --prefix web run build` 通过。
 - 只读探针 `e2e/live/upscroll_top_deadlock_probe.py` 对当前线上旧 bundle 的基线：快滚 5 个窗口请求、合成 wheel 与真实 wheel 均 0 新增请求，`pass=False`。初稿曾把「快滚 >=12 请求」写成通过条件，那其实编码了缺陷的连翻行为；已改为「快滚 <=4 请求 + wheel 各恢复一页」。
 - 部署前真实运行时验收：`e2e/live/upscroll_top_deadlock_local_bundle_probe.py` 把本地 `web/dist`（`/mindfs/assets/index-uTOHtkEP.js`）注入线上页面，只发 GET：快滚仅 2 个请求且 `hasMore=true`，合成 wheel 新增 1 个请求（`before_seq=179`），真实 `mouse.wheel` 再新增 1 个（`before_seq=171`），`pass=True`。修复后的行为是「一页/意图」，不再是连翻。
-- 本轮未 push、未部署、未重启；线上仍运行旧 bundle，部署授权后需用线上探针重跑同一判据。`make check-upstream` 在提交后执行并记录。
+- 本轮未 push、未部署、未重启；线上仍运行旧 bundle，部署授权后需用线上探针重跑同一判据。提交 `0ddf628b` 后 `make check-upstream` 全绿：450 组覆盖 2926 个 delta 文件。
