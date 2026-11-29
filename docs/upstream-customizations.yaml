@@ -18573,7 +18573,7 @@ groups:
     kind: feature
     symptom: "同一账户可以被两台 controller 同时服务：节点表只知道谁在线，不知道「这个账户归谁」；把一份控制面复制到第二台机器后两边都能写，谁都不报冲突；配对流程也不携带请求方的 controller 身份与 generation。"
     why: "用户裁定一个账户最多绑定一台 controller，且允许交接给 edge 或 worker。上游没有归属记录、generation 与接管规则；合并上游会删掉 controller_bindings 表、复制域、配对 claim 头与 409 冲突语义，交接和防脑裂失去裁决依据。"
-    boundary: "Binding is account-level and replicated as a control-plane domain. Conflict is decided by controller identity plus monotonic generation; takeover additionally requires an expired lease and an explicit takeover flag. Existing edge pairing without claim headers is unchanged."
+    boundary: "Binding is account-level and replicated as a control-plane domain. Identity is the controller instance id, never the display controller_id; conflict is decided by instance identity plus monotonic generation. HTTP claim endpoints and pairing claim headers are deliberately closed: ownership changes only through the transfer state machine, and takeover additionally requires an expired lease. Existing edge pairing without claim headers is unchanged."
     files:
       - 'server/internal/controlsync/domain.go'
       - 'server/internal/controlsync/domain_bindings.go'
@@ -18581,6 +18581,7 @@ groups:
       - 'server/internal/controlsync/store.go'
       - 'server/internal/controlsync/store_bindings.go'
       - 'server/internal/controlsync/store_bindings_test.go'
+      - 'server/internal/controlsync/binding_hardening_test.go'
       - 'server/internal/controlsync/store_test.go'
       - 'server/internal/controlsync/pairing.go'
       - 'server/internal/controlsync/pairing_test.go'
@@ -18600,18 +18601,71 @@ groups:
     tests:
       - 'server/internal/controlsync/store_bindings_test.go'
       - 'server/internal/controlsync/domain_bindings_test.go'
+      - 'server/internal/controlsync/binding_hardening_test.go'
       - 'server/internal/api/http_control_plane_bindings_test.go'
       - 'server/app/controller_bindings_test.go'
     anchors:
       - 'server/internal/controlsync/store_bindings.go:func (s *Store) ClaimBinding(ctx context.Context, req ClaimRequest) (Binding, error) {'
+      - 'server/internal/controlsync/store_bindings.go:func (s *Store) ClaimBindings(ctx context.Context, reqs []ClaimRequest) ([]Binding, error) {'
       - 'server/internal/controlsync/store_bindings.go:func (s *Store) GetBinding(ctx context.Context, accountID string) (Binding, error) {'
       - 'server/internal/controlsync/domain_bindings.go:func (d *ControllerBindingDomain) Snapshot(ctx context.Context) ([]Record, error) {'
       - 'server/internal/controlsync/domain.go:DomainControllerBinding = "controller_binding"'
       - 'server/internal/api/http_control_plane_bindings.go:func (h *HTTPHandler) applyPairingClaims(r *http.Request) (int, any, bool) {'
-      - 'server/internal/api/http_control_plane_bindings.go:func (h *HTTPHandler) handleControlPlaneBindingsClaim(w http.ResponseWriter, r *http.Request) {'
+      - 'server/internal/api/http_control_plane_bindings.go:func (h *HTTPHandler) handleControlPlaneBindingsClaim(w http.ResponseWriter, _ *http.Request) {'
       - 'server/app/controller_bindings.go:func claimControllerBindings(ctx context.Context, store bindingClaimer, accounts accountLister, state *bindingConflictState, identity controlsync.ClaimRequest) {'
       - 'server/internal/controlsync/store_bindings_test.go:func TestClaimBindingLifecycle(t *testing.T) {'
       - 'server/internal/controlsync/domain_bindings_test.go:func TestControllerBindingDomainRoundTripAndTombstone(t *testing.T) {'
-      - 'server/internal/api/http_control_plane_bindings_test.go:func TestControlPlaneBindingHandlers(t *testing.T) {'
-      - 'server/internal/api/http_control_plane_bindings_test.go:func TestPairingHeadClaimContract(t *testing.T) {'
+      - 'server/internal/controlsync/binding_hardening_test.go:func TestBindingIdentityInstanceAgnosticToControllerName(t *testing.T) {'
+      - 'server/internal/controlsync/binding_hardening_test.go:func TestBatchClaimRollsBackOnConflict(t *testing.T) {'
+      - 'server/internal/api/http_control_plane_bindings_test.go:func TestControlPlaneBindingClaimHTTPDisabled(t *testing.T) {'
+      - 'server/internal/api/http_control_plane_bindings_test.go:func TestPairingHeadClaimHeadersRejected(t *testing.T) {'
       - 'server/app/controller_bindings_test.go:func TestClaimControllerBindingsAtStartup(t *testing.T) {'
+
+  - id: G-TM
+    title: "主控交接：状态机、写冻结、快照、目标资格与降级"
+    kind: feature
+    symptom: "同一账户的权威无法从一台 controller 交给另一台：没有交接状态机与写冻结，交接期间两侧都能写；没有控制面快照通道，worker 无法继任；旧主控在换主后仍可能继续服务控制面（脑裂）；任何能连到主控端口或经 edge 控制面代理的客户端都能发起/提交交接；凭据已吊销的节点仍可能被指定为继任者；交接中的写入可能在快照之后被静默丢弃。"
+    why: "用户裁定一个账户最多一台 controller，controller 必须可交接给 edge 或 worker，且失败要能在 commit 前 abort。上游没有 controller_transfers 表、/api/control-plane/transfer* 状态机、/api/control-sync/snapshot、TransferGuard 冻结/降级中间件、目标资格校验与快照一致性检查；合并上游会删掉交接与防脑裂能力，显式 takeover 恢复路径失效。"
+    boundary: "Commit 在单事务里把涉及账户的 binding generation 取最大 +1、刷新租约并记录 previous，同时把 transfer 推进到 demote；旧 controller 进程级降级，控制面含 GET 返回 409 controller_demoted，数据面继续服务。活跃 transfer 期间全部控制面写 423（transfer 路由除外），control-sync push 同被冻结，control-sync 读与数据面放行；claim 冲突期间控制面写 409、控制面读按账户、control-sync 读放行。transfer 端点要求回环、签名 control-sync token，或（仅 ready/abort）本 transfer 目标实例的有效 relay token；快照只经 TLS/relay，读取前后校验 head rev，漂移返回 transfer_snapshot_unstable。renew 只认非空精确 instance。目标端 staging/apply、自动切 profile 与重启属于 G-TN。"
+    files:
+      - 'server/app/control_sync.go'
+      - 'server/app/controller_bindings.go'
+      - 'server/app/controller_bindings_test.go'
+      - 'server/internal/api/http.go'
+      - 'server/internal/api/http_routes.go'
+      - 'server/internal/api/http_control_plane_transfer.go'
+      - 'server/internal/api/http_control_plane_transfer_test.go'
+      - 'server/internal/api/relay_e2e_test.go'
+      - 'server/internal/api/relay_token_test.go'
+      - 'server/internal/api/ws_session_queue_drain_test.go'
+      - 'server/internal/controlsync/store.go'
+      - 'server/internal/controlsync/store_bindings.go'
+      - 'server/internal/controlsync/store_transfers.go'
+      - 'server/internal/controlsync/transfer.go'
+      - 'server/internal/controlsync/transfer_manager.go'
+      - 'server/internal/controlsync/transfer_test.go'
+    tests:
+      - 'server/internal/controlsync/transfer_test.go'
+      - 'server/internal/api/http_control_plane_transfer_test.go'
+      - 'server/app/controller_bindings_test.go'
+      - 'server/internal/controlsync/binding_hardening_test.go'
+    anchors:
+      - 'server/internal/controlsync/transfer.go:func (r TransferCreate) Validate() error {'
+      - 'server/internal/controlsync/store_transfers.go:func (s *Store) CreateTransfer(ctx context.Context, req TransferCreate) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers.go:func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers.go:func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers.go:func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, error) {'
+      - 'server/internal/controlsync/store_transfers.go:func (s *Store) registeredTransferTargetIn(ctx context.Context, q claimQuerier, instanceID, role string) (bool, error) {'
+      - 'server/internal/controlsync/transfer_manager.go:func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, baseRev int64) (ControlPlaneSnapshot, error) {'
+      - 'server/internal/controlsync/transfer_manager.go:func (s *Store) RunBindingRenewal(ctx context.Context, interval time.Duration, ttl time.Duration, controllerID, instanceID string) error {'
+      - 'server/internal/api/http_control_plane_transfer.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
+      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, mode transferCallerMode) bool {'
+      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {'
+      - 'server/internal/api/http_routes.go:r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)'
+      - 'server/internal/controlsync/store.go:CREATE TABLE IF NOT EXISTS controller_transfers ('
+      - 'server/app/control_sync.go:transferGuard := api.NewControllerTransferGuard()'
+      - 'server/app/control_sync.go:transferGuard.Demote(tr.ID, controllerID, instanceID)'
+      - 'server/app/controller_bindings.go:func demoteIfForeignBindings(ctx context.Context, store bindingLister, guard *api.ControllerTransferGuard, controllerID, instanceID string) bool {'
+      - 'server/app/controller_bindings.go:func startBindingRenewal(ctx context.Context, store *controlsync.Store, opts *ControlSyncOptions, controllerID, instanceID string) {'
+      - 'server/internal/api/relay_e2e_test.go:func (s *testRelayService) LastRole() string {'
+      - 'server/internal/api/ws_session_queue_drain_test.go:chatKey, chatName := chat.Key, chat.Name'
