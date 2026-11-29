@@ -80,6 +80,7 @@ type routeFixture struct {
 	agent      *scriptedRouterAgent
 	direct     *fakeDirectExecutor
 	nodeRunner *scriptedWorkflowNodeRunner
+	router     *RouterService
 }
 
 func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
@@ -115,11 +116,14 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 	svc.SetWorkflowNodeRunner(nodeRunner)
 	router := svc.RouterServiceForRoot(root.ID)
 	t.Cleanup(router.Close)
+	// Close 只停坐标循环，不排空 lane；lane 里的回合仍会写任务库，必须在 TempDir
+	// 清理前有界等它收尾，否则 RemoveAll 与建库目录竞争，偶发「directory not empty」。
+	t.Cleanup(func() { waitRouterLaneIdle(t, router, "task-1", false) })
 	activity, err := svc.ActivityServiceForRoot(root.ID)
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	return &routeFixture{svc: svc, rootID: root.ID, store: store, activity: activity, workflows: workflows, agent: agent, direct: direct, nodeRunner: nodeRunner}
+	return &routeFixture{svc: svc, rootID: root.ID, store: store, activity: activity, workflows: workflows, agent: agent, direct: direct, nodeRunner: nodeRunner, router: router}
 }
 
 func (f *routeFixture) waitDecision(t *testing.T, status RouterDecisionStatus) *RouterDecision {

@@ -36,6 +36,9 @@ func newCoordinateFixture(t *testing.T, mode RouterMode) *coordinateFixture {
 	router := f.svc.RouterServiceForRoot(f.root.ID)
 	if router != nil {
 		t.Cleanup(router.Close)
+		// 手动 coordinateTick 只等事件落终态，消费产生的 lane 回合仍在跑。清理
+		// TempDir 前先有界排空，避免任务库目录在 RemoveAll 之后被重新建出来。
+		t.Cleanup(func() { waitRouterLaneIdle(t, router, "task-1", false) })
 	}
 	activity, err := f.svc.ActivityServiceForRoot(f.root.ID)
 	must(t, err, "ActivityServiceForRoot")

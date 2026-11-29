@@ -120,8 +120,13 @@ func TestRouterInlineGraphRejectsMixedSources(t *testing.T) {
 	if decision == nil || decision.Status == RouterDecisionApplied {
 		t.Fatalf("decision = %#v, want the mixed sources refused", decision)
 	}
-	if runs := f.runs(t); len(runs) != 0 {
-		t.Fatalf("runs = %d, want none", len(runs))
+	// 决策终态不是副作用屏障：拒绝后还会回落旧路径并起一个直连 Run。
+	// 等 lane 排空再断言，判据只针对「内联图是否被执行」，不禁止旧路径兜底。
+	waitRouterLaneIdle(t, f.router, "task-1", true)
+	for _, run := range f.runs(t) {
+		if strings.HasPrefix(run.Version, "adhoc:") {
+			t.Fatalf("mixed graph ran as %q, want the fallback path instead", run.Version)
+		}
 	}
 }
 
@@ -175,8 +180,11 @@ func TestRouterInlineGraphRejectsOversizedAndInvalidGraphs(t *testing.T) {
 	if decision == nil || decision.Status == RouterDecisionApplied {
 		t.Fatalf("oversized graph accepted: %#v", decision)
 	}
-	if runs := f.runs(t); len(runs) != 0 {
-		t.Fatalf("runs = %d, want none", len(runs))
+	waitRouterLaneIdle(t, f.router, "task-1", true)
+	for _, run := range f.runs(t) {
+		if strings.HasPrefix(run.Version, "adhoc:") {
+			t.Fatalf("oversized graph ran as %q, want the fallback path instead", run.Version)
+		}
 	}
 }
 
