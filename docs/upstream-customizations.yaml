@@ -1765,7 +1765,7 @@ groups:
     anchors:
       - web/src/app/useReplyingSessionPoll.ts:const refreshMultiProjectReplyingSessions = useCallback(async () => {
       - web/src/app/appSession.ts:applyPendingToMultiProjectGroups
-      - server/internal/api/stream_hub.go:AppendReplyEvent
+      - server/internal/api/stream_hub.go:AppendStreamEvent
 
   - id: G-AX
     title: pending 信号兜底（ClearSessionPending 2s 超时 + 广播先于清）
@@ -1951,7 +1951,7 @@ groups:
       - server/internal/session/blocks_type.go:func (b *Block) UnmarshalJSON
       - server/internal/api/usecase/session_turn_identity.go:exchangeAgentKey
       - server/internal/api/usecase/session_turn_identity.go:exchangeIdentityRecorded
-      - server/internal/api/stream_hub.go:AppendReplyEvent
+      - server/internal/api/stream_hub.go:AppendStreamEvent
       - web/src/shared/sessionOverlay.ts:computeTailOverlay
       - web/src/app/useSessionStreamCache.ts:appendAgentChunkForSession
       - server/internal/api/stream_hub_pending.go:SetPendingUserAt
