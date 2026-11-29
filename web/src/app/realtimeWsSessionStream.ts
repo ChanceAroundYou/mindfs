@@ -1,6 +1,7 @@
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { streamEventTimestamp } from "../services/session/sessionDuration";
 import { reportError } from "../services/net/error";
+import { noteStreamActivity } from "../shared/streamActivity";
 import type { SessionItem } from "./appSession";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 
@@ -212,6 +213,12 @@ export function createRealtimeWsSessionStreamHandler(
     // 缓存版本 bump 走 30ms debounce —— 100 token/s 时渲染次数从 100/s 降到 ~33/s。
     const markStreamPending = () => {
       if (event.type === "message_done" || event.type === "error") return;
+      // `_replay`：这一条来自 reset 快照的整步重放（sessionDispatcher 展开时打的标）。
+      // 服务端会把**已结束回合**的 ReplyingList 原样重发，重放本身不证明这一轮还在跑。
+      // 用它置 pending 会让 5s 旁路轮询把它判成「刚完成」→ 重锚 → 再 ready → 再重放，
+      // 形成 5 秒一跳。活事件（订阅后新到达的增量）不带这个标，照旧点亮。
+      if ((payload as { _replay?: boolean })?._replay) return;
+      noteStreamActivity(ck);
       markSessionPending(activeRoot, streamKey);
     };
     markStreamPending();

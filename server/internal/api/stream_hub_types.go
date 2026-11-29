@@ -51,6 +51,18 @@ type SessionPendingState struct {
 	// awaiting_answer 字段表达成空心灯。
 	AwaitingAnswer bool
 	AwaitingCallID string
+	// StreamActive 表示「没有在途回合，但回合边界之后仍有活事件在到达」。
+	//
+	// 回合边界之后的后台任务 / 自主循环仍会经 BroadcastSessionStream 推事件，
+	// 但那时 pending 条目已被 ClearSessionPending 删掉，AppendReplyEvent 惰性重建的
+	// 新条目 RootID 为空、Active=false —— ListReplyingSessions 正好把它跳过，
+	// 客户端 5s 轮询于是每轮误判「刚完成」。这里把「仍在吐流」单独记下来，
+	// 只用于 sidecar 上报，**不参与 Active**：
+	//   · Active=true 会让 reserveOrQueueSessionMessage 把用户新消息排进队列，
+	//     而队列要等下一轮 EndSessionTurn 才排空 —— 而流活跃恰恰没有下一轮；
+	//   · Active 也是回合身份门的一部分，流活跃条目不该参与回合结算。
+	// 静默上限见 StreamOnlyActiveTTL（真实回合不受静默降级，见 PendingSessionSnapshot）。
+	StreamActive bool
 	// SubSession 表示这条 pending 属于**子会话**（Claude Code Task / 看板节点 attach 出来的
 	// 子代理），不是用户正看着的那条会话。子会话的完成不该弹提醒：父会话那一轮还在跑，
 	// 用户要的是「活干完了」，不是「其中一个子任务回来了」。

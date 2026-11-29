@@ -19,8 +19,13 @@ import {
   carrySubSessionKeys,
   completedPendingKeys,
   newlyCompletedPendingKeys,
+  retainRecentlyActivePending,
   selectCompletedSelectedSession,
 } from "../shared/pendingCompletion";
+import {
+  pruneStreamActivity,
+  streamActiveRecently,
+} from "../shared/streamActivity";
 import { unreadCompletedAdd, unreadKey } from "../shared/unreadCompleted";
 
 /** 跨节点回复状态轮询周期（固定 5s + visible-only）。 */
@@ -185,7 +190,16 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       return;
     }
     const previousPending = multiProjectPendingRef.current;
-    const nextPending = mergeReplyingStateByNode(multiProjectPendingRef.current, freshPending, okNodeIds);
+    // 活动否决：列表说「不在回复中」，但该键最近仍在出活事件 —— 说明服务端 pending
+    // 表还没跟上真实流（回合边界后的后台任务 / 自主循环）。此时不能判「刚完成」：
+    // 否则每轮轮询都会重锚一次，界面随活事件和重放来回跳。TTL 见 streamActivity.ts。
+    const now = Date.now();
+    pruneStreamActivity(now);
+    const nextPending = retainRecentlyActivePending(
+      previousPending,
+      mergeReplyingStateByNode(multiProjectPendingRef.current, freshPending, okNodeIds),
+      (key) => streamActiveRecently(key, now),
+    );
     const nextAwaiting = mergeReplyingStateByNode(multiProjectAwaitingRef.current, freshAwaiting, okNodeIds);
     // 跨节点「刚完成」：远端节点的 session.done 浏览器收不到，完全靠这张 pending 表
     // 的 true→false 差分补完成音与未读徽标。**不新增通道**——轮询本来就在跑，
