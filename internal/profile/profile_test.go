@@ -156,6 +156,29 @@ func TestEnsureMigratedIsIdempotentAndNeverOverwrites(t *testing.T) {
 	}
 }
 
+func TestEnsureMigratedDoesNotOverwriteExistingDefault(t *testing.T) {
+	store := newTestStore(t)
+	writeFileAt(t, filepath.Join(store.Root, ConfigFileName), `{"role":"worker"}`, 0o600)
+	writeProfile(t, store, DefaultName, `{"role":"controller","node":{"name":"user-new"}}`)
+
+	if err := store.EnsureMigrated(); err != nil {
+		t.Fatal(err)
+	}
+	got := mustRead(t, store.ConfigPath(DefaultName))
+	if !strings.Contains(got, "user-new") {
+		t.Fatalf("user default was overwritten by legacy: %q", got)
+	}
+	if strings.Contains(got, `"worker"`) {
+		t.Fatalf("legacy content leaked into existing default: %q", got)
+	}
+	if pointer := strings.TrimSpace(mustRead(t, store.ActivePath())); pointer != DefaultName {
+		t.Fatalf("active-profile = %q, want default", pointer)
+	}
+	if _, err := os.Stat(filepath.Join(store.Root, ConfigFileName)); err != nil {
+		t.Fatalf("legacy config must be kept: %v", err)
+	}
+}
+
 func TestResolveRepeatedDoesNotReMigrate(t *testing.T) {
 	store := newTestStore(t)
 	writeFileAt(t, filepath.Join(store.Root, ConfigFileName), `{"role":"worker"}`, 0o600)

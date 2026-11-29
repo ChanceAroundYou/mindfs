@@ -281,16 +281,23 @@ func (s *Store) EnsureMigrated() error {
 	if err != nil {
 		return fmt.Errorf("profile: stat legacy %s: %w", legacy, err)
 	}
-	payload, err := os.ReadFile(legacy)
-	if err != nil {
-		return fmt.Errorf("profile: read legacy %s: %w", legacy, err)
-	}
-	mode := info.Mode().Perm()
-	if mode == 0 {
-		mode = 0o600
-	}
-	if err := writeFileAtomic(s.ConfigPath(DefaultName), payload, mode); err != nil {
-		return err
+	dest := s.ConfigPath(DefaultName)
+	// 用户已经手工建了 profiles/default/config.json 时，以用户文件优先：
+	// legacy 只用于「还没有 default」的首次迁移，绝不覆盖。
+	if _, statErr := os.Stat(dest); errors.Is(statErr, os.ErrNotExist) {
+		payload, readErr := os.ReadFile(legacy)
+		if readErr != nil {
+			return fmt.Errorf("profile: read legacy %s: %w", legacy, readErr)
+		}
+		mode := info.Mode().Perm()
+		if mode == 0 {
+			mode = 0o600
+		}
+		if err := writeFileAtomic(dest, payload, mode); err != nil {
+			return err
+		}
+	} else if statErr != nil {
+		return fmt.Errorf("profile: stat %s: %w", dest, statErr)
 	}
 	return s.writeActive(DefaultName)
 }
