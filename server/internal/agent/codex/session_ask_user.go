@@ -97,6 +97,12 @@ func (s *session) handleAskUserRequest(req codexsdk.AskUserRequest) (codexsdk.As
 	return response, nil
 }
 
+func (s *session) HasPendingQuestion() bool {
+	s.questionMu.Lock()
+	defer s.questionMu.Unlock()
+	return len(s.questionWaits) > 0
+}
+
 func (s *session) cancelPendingQuestions(err error) {
 	if err == nil {
 		err = errors.New("turn canceled")

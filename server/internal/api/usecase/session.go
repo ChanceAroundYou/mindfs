@@ -429,6 +429,12 @@ func StripSwitchHint(text string) string {
 	return strings.TrimSpace(normalized[end:])
 }
 
+// pendingQuestionSession 由 agent 适配层实现：ask_user 仍在等用户作答时，
+// questionWaits 非空。刷新 / 切换会话时前端补发的 cancel 不能再把卡片收口。
+type pendingQuestionSession interface {
+	HasPendingQuestion() bool
+}
+
 func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInput) error {
 	if err := s.ensureRegistry(); err != nil {
 		return err
@@ -456,6 +462,12 @@ func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInp
 		if active == nil || staleCancelTarget(in, active) {
 			return nil
 		}
+		if active.session != nil {
+			if questionSession, ok := active.session.(pendingQuestionSession); ok && questionSession.HasPendingQuestion() {
+				log.Printf("[session] turn.cancel.rejected root=%s session=%s reason=ask_waiting", in.RootID, key)
+				return nil
+			}
+		}
 		active.cancel()
 		if active.session != nil {
 			if err := active.session.CancelCurrentTurn(); err != nil {
@@ -473,6 +485,10 @@ func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInp
 		return nil
 	}
 	if active.session != nil {
+		if questionSession, ok := active.session.(pendingQuestionSession); ok && questionSession.HasPendingQuestion() {
+			log.Printf("[session] turn.cancel.rejected root=%s session=%s reason=ask_waiting", in.RootID, current.Key)
+			return nil
+		}
 		// Let the runtime emit its own turn boundary after interrupt. Canceling
 		// turnCtx first can dequeue the current waiter, so a late ResultMessage
 		// may be delivered to the next queued turn.

@@ -99,6 +99,42 @@ func TestCancelSessionTurnCancelsTransientActiveTurn(t *testing.T) {
 	}
 }
 
+// 刷新或切换会话时前端可能补发 cancel；ask 还在等回答时不能让这条 cancel
+// 把工具调用收口，否则用户来不及点卡片就被关掉（2026-11-30）。
+type pendingQuestionAgentSession struct {
+	*fakeUsecaseAgentSession
+	pending bool
+}
+
+func (s *pendingQuestionAgentSession) HasPendingQuestion() bool { return s.pending }
+
+func TestCancelSessionTurnKeepsWaitingAskAlive(t *testing.T) {
+	rootDir := t.TempDir()
+	root := rootfs.NewRootInfo("mindfs", "mindfs", rootDir)
+	manager := session.NewManager(root)
+	service := Service{Registry: &commandTestRegistry{root: root, manager: manager}}
+	sessionKey := "transient-ask-waiting"
+	turnCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fake := &pendingQuestionAgentSession{fakeUsecaseAgentSession: &fakeUsecaseAgentSession{}, pending: true}
+	registerActiveTurn(root.ID, sessionKey, cancel)
+	setActiveTurnSession(root.ID, sessionKey, fake)
+	defer unregisterActiveTurn(root.ID, sessionKey)
+
+	if err := service.CancelSessionTurn(context.Background(), CancelSessionTurnInput{
+		RootID: root.ID,
+		Key:    sessionKey,
+	}); err != nil {
+		t.Fatalf("CancelSessionTurn returned error: %v", err)
+	}
+	if turnCtx.Err() != nil {
+		t.Fatal("ask 等待期间 cancel 不应结束回合")
+	}
+	if fake.cancelCalls != 0 {
+		t.Fatalf("CancelCurrentTurn calls = %d, want 0", fake.cancelCalls)
+	}
+}
+
 // 取消只能作用于「请求发起时正在跑的那一轮」。
 //
 // 取消是异步落地的（ws.go 怕阻塞读循环用 goroutine 派发），从用户点到执行可以隔
