@@ -546,9 +546,11 @@ func TestTransferGuardDemoteKeepsDataPlane(t *testing.T) {
 }
 
 func TestSnapshotRejectsBadBaseRev(t *testing.T) {
-	req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=-1", nil)
-	signQueryRequest(t, req, "sync-token", "")
-	svc := &fakeTransferService{}
+	req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=-1&role=edge&transfer_id=tr_1", nil)
+	signQueryRequest(t, req, "sync-token", "worker-new")
+	svc := &fakeTransferService{tr: controlsync.Transfer{
+		ID: "tr_1", ToInstanceID: "worker-new", TargetRole: "edge", State: controlsync.TransferStandby,
+	}}
 	h := transferTestHandler(svc, nodeinfo.RoleController, nil, nil)
 	if rec := serveHTTP(h.Routes(), req); rec.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d body = %s", rec.Code, rec.Body.String())
