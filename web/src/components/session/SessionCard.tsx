@@ -1,5 +1,4 @@
 import React, { memo } from "react";
-import { useI18n } from "../../i18n/index";
 import {
   formatTime,
   renderHighlightedText,
@@ -8,7 +7,7 @@ import {
   inlineActionStyle,
 } from "./sessionCardHelpers";
 import {
-  RECENT_CHILD_LIMIT,
+  childTreeModeLabel,
   type ChildTreeToggleState,
 } from "./sessionChildTreeMode";
 import type { SessionItem } from "./sessionListTypes";
@@ -23,18 +22,6 @@ import {
   TOP_BADGE_LIFT_PX,
   hasSessionTopBadges,
 } from "./SessionCardTopBadges";
-
-function childTreeModeLabel(toggle: ChildTreeToggleState, t: ReturnType<typeof useI18n>["t"]): string {
-  if (toggle.mode === 1) {
-    // 单下箭头这一档在子会话不超过 3 条且没有下一页时已经是「全部」，
-    // 文案不能再说「最新 3 个」，否则用户会以为还有没展开的内容。
-    return toggle.childCount > RECENT_CHILD_LIMIT || toggle.hasMore
-      ? t("sessionList.childTreeRecent")
-      : t("sessionList.childTreeAll");
-  }
-  if (toggle.mode === 2) return t("sessionList.childTreeAll");
-  return t("sessionList.childTreeCollapsed");
-}
 
 function SessionCard({
   session,

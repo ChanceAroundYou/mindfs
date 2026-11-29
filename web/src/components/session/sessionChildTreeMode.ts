@@ -18,6 +18,31 @@ export type ChildTreeToggleState = {
 
 export const RECENT_CHILD_LIMIT = 3;
 
+/** 三档按钮文案只用到这三个 i18n 键；用窄类型避免把整个 i18n 表拖进纯逻辑模块。 */
+type ChildTreeLabelKey =
+  | "sessionList.childTreeRecent"
+  | "sessionList.childTreeAll"
+  | "sessionList.childTreeCollapsed";
+
+/**
+ * 三档收展按钮的文案。
+ *
+ * 单下箭头这一档在子会话不超过 3 条且没有下一页时已经是「全部」，
+ * 文案不能再说「最新 3 个」，否则用户会以为还有没展开的内容。
+ */
+export function childTreeModeLabel(
+  toggle: ChildTreeToggleState,
+  t: (key: ChildTreeLabelKey) => string,
+): string {
+  if (toggle.mode === 1) {
+    return toggle.childCount > RECENT_CHILD_LIMIT || toggle.hasMore
+      ? t("sessionList.childTreeRecent")
+      : t("sessionList.childTreeAll");
+  }
+  if (toggle.mode === 2) return t("sessionList.childTreeAll");
+  return t("sessionList.childTreeCollapsed");
+}
+
 type UpdatedAtLike = { updated_at?: string };
 
 export function childTreeMode(state: ChildExpansionMap, key: string): ChildTreeMode {
