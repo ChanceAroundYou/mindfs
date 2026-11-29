@@ -107,6 +107,25 @@ export function SessionViewerTimeline({
       ? renderTurnActions(item, turnMeta, itemMeta.prevUserTs)
       : null;
 
+    if (item.type === "empty_turn") {
+      return (
+        <div
+          data-timeline-key={timelineItemKey}
+          data-session-seq={item.seq}
+          style={{
+            margin: `${spacing}`,
+            padding: "6px 10px",
+            borderRadius: "8px",
+            border: "1px dashed rgba(100,116,139,0.35)",
+            color: "var(--text-secondary)",
+            fontSize: "12px",
+            lineHeight: 1.5,
+          }}
+        >
+          {t("session.emptyTurnNoContent")}
+        </div>
+      );
+    }
     if (item.type === "thought") {
       return <>{<SessionViewerThoughtItem item={item} timelineItemKey={timelineItemKey} spacing={spacing} />}{actions}</>;
     }

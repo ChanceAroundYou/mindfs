@@ -33,7 +33,7 @@ export interface useAppInitParams {
   bootstrapState: BootstrapState;
   didInitRef: RefObject<boolean>;
   ensurePluginsLoaded: (rootId: string) => Promise<void>;
-  handleSelectSessionRef: RefObject<((session: any, options?: { preserveTaskSelection?: boolean | undefined; preserveMainView?: boolean | undefined; } | undefined) => Promise<void>) | null>;
+  handleSelectSessionRef: RefObject<((session: any, options?: { preserveTaskSelection?: boolean; preserveMainView?: boolean; urlNode?: string | null; } | undefined) => Promise<void>) | null>;
   indexManagedRoots: typeof indexManagedRoots;
   loadLastRootId: typeof loadLastRootId;
   loadLastRootNodeId: typeof loadLastRootNodeId;
@@ -161,7 +161,7 @@ useEffect(() => {
             },
             // 已经切到 chat 了，别让 handleSelectSession 再按 URL 的 view 改回去
             // （深链 ?session=k&view=board 也一律进对话：会话 id 是明确的落点）。
-            { preserveMainView: true },
+            { preserveMainView: true, urlNode: urlNode },
           );
         } else if (urlState.file) {
           await ensurePluginsLoaded(preferredRoot);

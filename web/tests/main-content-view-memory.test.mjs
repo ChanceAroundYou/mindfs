@@ -53,7 +53,7 @@ assert.doesNotMatch(
 // 深链 ?session=k&view=board 也要进对话：已切好 chat，别再被 view 改回去。
 assert.match(
   app,
-  /\{ preserveMainView: true \},\s*\n\s*\);\s*\n\s*\} else if \(urlState\.file\)/,
+  /\{ preserveMainView: true[^\n]*\},\s*\n\s*\);\s*\n\s*\} else if \(urlState\.file\)/,
   "session deep links must keep chat instead of being reverted by the URL view",
 );
 

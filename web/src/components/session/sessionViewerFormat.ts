@@ -311,6 +311,7 @@ export function turnFooterMarginTop(item: TimelineItem | null): string {
     case "todo":
     case "plan":
     case "compact":
+    case "empty_turn":
       return "4px";
     default:
       return "-10px";

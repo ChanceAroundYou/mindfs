@@ -150,6 +150,7 @@ export const enUSSessions = {
   "session.pinFailed": "Failed to update session pin",
   "session.archiveFailed": "Failed to update session archive state",
   "session.syncFailed": "Failed to sync session",
+  "session.emptyTurnNoContent": "This turn has no visible content",
   "session.forkMissing": "Cannot fork: missing session or message position",
   "session.forkFailed": "Failed to fork session",
   "session.importLoadFailed": "Failed to load importable sessions",

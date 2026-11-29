@@ -61,7 +61,9 @@ export type TimelineItem =
   | { id: string; type: "tool_group"; kind: string; toolCalls: ToolCall[]; turnMeta?: TurnMeta }
   | { id: string; type: "todo"; todoUpdate: TodoUpdate; timestamp?: string; turnMeta?: TurnMeta }
   | { id: string; type: "plan"; planUpdate: PlanUpdate; timestamp?: string; turnMeta?: TurnMeta }
-  | { id: string; type: "compact"; compactNotice: CompactNotice; timestamp?: string; turnMeta?: TurnMeta };
+  | { id: string; type: "compact"; compactNotice: CompactNotice; timestamp?: string; turnMeta?: TurnMeta }
+  // CUSTOM(G-SV): 已落盘但没有任何正文的空轮次。它不是用户消息，不参与复制/fork/导航。
+  | { id: string; type: "empty_turn"; seq: number; timestamp?: string; reason: "no_content"; turnMeta?: TurnMeta };
 
 /**
  * 渲染块所需的那部分 exchange 字段。刻意不直接引 `Session` / `SessionItem`：

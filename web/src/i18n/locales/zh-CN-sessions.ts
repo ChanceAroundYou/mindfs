@@ -153,6 +153,7 @@ export const zhCNSessions = {
   "session.pinFailed": "更新会话置顶失败",
   "session.archiveFailed": "更新会话归档状态失败",
   "session.syncFailed": "同步会话失败",
+  "session.emptyTurnNoContent": "此轮没有可显示的正文",
   "session.forkMissing": "无法 fork：缺少会话或消息位置",
   "session.forkFailed": "fork 会话失败",
   "session.importLoadFailed": "加载可导入会话失败",
