@@ -14230,7 +14230,7 @@ groups:
       - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/startup.go:ControlSync *startupControlSyncConfig `json:"control_sync"`'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(effectiveStartupConfig(startupCfg), *roleFlag, startupSel)'
+      - 'cli/cmd/startup.go:cs, err := controlSyncOptions(effectiveStartupConfig(cfg), nodeRole, sel)'
       - 'server/app/control_sync.go:if !nodeRole.Capabilities().CanHostControlSync {'
       - 'server/app/control_sync.go:if cfg.Role == controlsync.RolePrimary && cfg.Token == "" {'
       - 'server/app/control_sync.go:root := w.capturer.WriteCapture(next)'
@@ -14872,7 +14872,7 @@ groups:
       - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/control_sync.go:const controlSyncTokenFileName = "control_sync.token"'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(effectiveStartupConfig(startupCfg), *roleFlag, startupSel)'
+      - 'cli/cmd/startup.go:cs, err := controlSyncOptions(effectiveStartupConfig(cfg), nodeRole, sel)'
       - 'server/app/control_sync_token.go:func ensurePrimarySyncToken(path string) (string, error) {'
       - 'server/app/control_sync_token.go:const syncTokenBytes = 32'
       - 'server/app/control_sync_guard.go:func guardSinglePrimary(ctx context.Context, store *controlsync.Store, cfg controlsync.Config) error {'
@@ -18440,11 +18440,15 @@ groups:
       - 'cli/cmd/autostart.go'
       - 'cli/cmd/autostart_test.go'
       - 'server/cmd/mindfs-server/main.go'
+      - 'internal/profile/lock_unix.go'
+      - 'internal/profile/lock_windows.go'
+      - 'internal/profile/profile_robustness_test.go'
     tests:
       - 'internal/profile/profile_test.go'
       - 'cli/cmd/profile_test.go'
       - 'cli/cmd/control_sync_test.go'
       - 'cli/cmd/autostart_test.go'
+      - 'internal/profile/profile_robustness_test.go'
     anchors:
       - 'internal/profile/profile.go:func (s *Store) Resolve(explicitPath string) (Selection, error) {'
       - 'internal/profile/profile.go:func (s *Store) ResolveForBoot(explicitPath string) (BootSelection, error) {'
@@ -18458,6 +18462,10 @@ groups:
       - 'server/cmd/mindfs-server/main.go:boot, err := store.ResolveForBoot("")'
       - 'internal/profile/profile_test.go:func TestStateRollbackChainAThenB(t *testing.T) {'
       - 'cli/cmd/profile_test.go:func TestProfileCommandListActivateValidate(t *testing.T) {'
+      - 'internal/profile/profile.go:func (s *Store) RollbackTarget(failedName string) string {'
+      - 'internal/profile/profile.go:LegacyDefault bool `json:"legacy_default,omitempty"`'
+      - 'internal/profile/profile.go:func (s *Store) withStateLock(fn func() error) error {'
+      - 'internal/profile/profile_robustness_test.go:func TestConcurrentStateMutationsKeepBothFields(t *testing.T) {'
   - id: G-TH
     title: "运行时身份切换：本机管理面、受控重启与启动回滚"
     kind: feature
@@ -18476,6 +18484,7 @@ groups:
       - 'server/internal/controlsync/pairing.go'
       - 'server/internal/controlsync/pairing_test.go'
       - 'cli/cmd/startup_config_test.go'
+      - 'cli/cmd/startup_profile_boot_test.go'
       - 'scripts/mindfs-profile-e2e.sh'
     tests:
       - 'server/internal/update/restart_test.go'
@@ -18483,6 +18492,7 @@ groups:
       - 'server/app/local_admin_test.go'
       - 'server/internal/controlsync/pairing_test.go'
       - 'cli/cmd/startup_config_test.go'
+      - 'cli/cmd/startup_profile_boot_test.go'
     anchors:
       - 'server/internal/api/http_local.go:func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {'
       - 'server/internal/api/relay.go:func isLocalManagementPath(rest string) bool {'
@@ -18491,6 +18501,9 @@ groups:
       - 'server/internal/controlsync/pairing.go:func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {'
       - 'internal/profile/profile.go:func (s *Store) activeNameBestEffort() string {'
       - 'cli/cmd/startup.go:func rollbackStartupFailure(boot startupProfile, ready <-chan struct{}, cause error) error {'
+      - 'cli/cmd/startup.go:func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {'
+      - 'cli/cmd/startup.go:func prepareServiceBoot(boot startupProfile, cfg startupConfig, nodeRole, certFlag, keyFlag string, useTLS bool) (serviceBootOptions, error) {'
+      - 'cli/cmd/startup_profile_boot_test.go:func TestReadOnlyStartupConfigHasNoProfileSideEffects(t *testing.T) {'
       - 'server/internal/api/http_local_test.go:func TestLocalWriteGuards(t *testing.T) {'
       - 'server/app/local_admin_test.go:func TestLocalAdminActivateGuards(t *testing.T) {'
       - 'server/internal/update/restart_test.go:func TestDetectRestartPlan(t *testing.T) {'
