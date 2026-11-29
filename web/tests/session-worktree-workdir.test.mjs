@@ -17,18 +17,17 @@ test("mergeWorkDirIntoState 用新的 work_dir 覆盖旧 runtime_root_path", () 
   assert.equal(merged.cwd_branch, "old", "分支要等重拉结果，不能凭路径猜");
 });
 
-test("mergeWorkDirIntoState 把空 work_dir 落回主 checkout", () => {
+test("mergeWorkDirIntoState 空 work_dir 不臆断主 checkout，等重拉定口径", () => {
   const state = {
-    runtime_root_path: "/repo/.worktree/old",
+    runtime_root_path: "/repo/.worktree/live",
     main_checkout: "/repo",
     cwd_is_worktree: true,
-    cwd_branch: "old",
+    cwd_branch: "live",
   };
+  // 空串 = 没有显式 cwd；服务端仍可能因 RelatedWorktree 报工作树（普通聊天会话）。
+  // 先清成主 checkout 会画出假状态、随后又跳回来，所以这里保持原样。
   const merged = mergeWorkDirIntoState(state, "");
-  // 与服务端 session.RuntimeRootPath 同口径：空串 = 主 checkout，展示层再回落到 main_checkout。
-  assert.equal(merged.runtime_root_path, "");
-  assert.equal(merged.cwd_is_worktree, false);
-  assert.equal(merged.cwd_branch, undefined);
+  assert.equal(merged, state);
 });
 
 test("mergeWorkDirIntoState 原值不变时保持同一引用", () => {

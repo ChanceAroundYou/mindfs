@@ -102,6 +102,44 @@ func TestSessionWorktreeStateReportsCurrentWorktree(t *testing.T) {
 	}
 }
 
+// 普通聊天会话没有显式 WorkDir，但 watcher 因它写入工作树而记了 RelatedWorktree。
+// 面板必须把这个活的工作树报成当前目录，而不是回落到主 checkout —— 回归：
+// 会话 1795791170 在 .worktree 里提交，面板却显示主 checkout，同时又把它列为该
+// 工作树的占用者，两个口径互相矛盾。
+func TestSessionWorktreeStateUsesLiveRelatedWorktreeForPlainChat(t *testing.T) {
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "plain-chat")
+	if _, err := manager.RecordRelatedWorktree(ctx, sess.Key, "mindfs", wtPath, branch, "head"); err != nil {
+		t.Fatalf("record related worktree: %v", err)
+	}
+
+	state, err := service.SessionWorktreeState(ctx, "mindfs", sess.Key)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if state.RuntimeRootPath != filepath.Clean(wtPath) {
+		t.Fatalf("runtime_root_path = %q, want %q", state.RuntimeRootPath, filepath.Clean(wtPath))
+	}
+	if !state.CwdIsWorktree || state.CwdBranch != branch {
+		t.Fatalf("cwd 应为 worktree %q，得到 is_worktree=%v branch=%q", branch, state.CwdIsWorktree, state.CwdBranch)
+	}
+	var found bool
+	for _, item := range state.Worktrees {
+		if item.Path != filepath.Clean(wtPath) {
+			continue
+		}
+		found = true
+		if !item.CurrentCwd {
+			t.Error("当前 cwd 的 worktree 应标 current_cwd")
+		}
+	}
+	if !found {
+		t.Fatalf("快照里没有 worktree %s：%+v", wtPath, state.Worktrees)
+	}
+}
+
 func TestCloseSessionWorktreeRefusesOtherOwner(t *testing.T) {
 	rootDir, wtPath, _ := setupWorktreeRepo(t)
 	service, _, manager := newWorktreeTestService(t, rootDir)

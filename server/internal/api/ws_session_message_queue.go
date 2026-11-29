@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"strings"
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api/usecase"
@@ -44,20 +43,10 @@ func (h *WSHandler) startNextQueuedSessionMessage(rootID, key string) {
 	})
 }
 
+// sessionRuntimeRootPath 只是 usecase 判据的别名。两处各写一份时，队列里的续跑
+// 可能用主 checkout，而状态面板 / repoint 用工作树 —— 同一会话两个目录。
 func sessionRuntimeRootPath(current *session.Session) string {
-	if current == nil {
-		return ""
-	}
-	if workDir := strings.TrimSpace(current.WorkDir); workDir != "" {
-		return workDir
-	}
-	if current.RelatedWorktree == nil {
-		return ""
-	}
-	if strings.TrimSpace(current.TaskID) == "" && strings.TrimSpace(current.Source) != "worktree" {
-		return ""
-	}
-	return strings.TrimSpace(current.RelatedWorktree.Path)
+	return session.RuntimeRootPath(current)
 }
 
 func (h *WSHandler) sessionMessageContext() (context.Context, context.CancelFunc) {
