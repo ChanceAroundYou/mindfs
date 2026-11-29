@@ -749,12 +749,12 @@ groups:
       - 'web/src/app/realtimeWsSessionMeta.ts:return { ...item, aux_flags: auxFlags } as SessionItem;'
       - 'web/src/app/appSession.ts:ask_user_waiting: awaiting,'
       - 'web/src/app/useReplyingSessionPoll.ts:freshAwaiting[scoped] ='
-      # 只有选中行的底色向上拓展去包住状态徽标：就是内容盒那一张底，负外边距提顶、
-      # 等量补进上内边距，名字不动、行高不变，横向也不比未借位的选中行宽。
-      - 'web/src/components/session/SessionCard.tsx:(selected || hovered) && !editing && hasSessionTopBadges'
+      # G-TC：带徽标行的 6px 常驻计入顶部内边距，hover/选中只改底色，行高固定。
+      # 无徽标行保持原有 padding 与高度。
+      - 'web/src/components/session/SessionCard.tsx:hasSessionTopBadges(session, isSubagent, unread)'
       - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
       - 'web/src/components/session/SessionCard.tsx:badgeTopSpace = !editing && hasSessionTopBadges('
-      - 'web/src/components/session/SessionCard.tsx:padding: `${7 + badgeTopSpace}px 4px 7px 2px`'
+      - 'web/src/components/session/SessionCard.tsx:padding: editing ? "7px 0 7px 2px" : '
       # 子代理折角回到名字前；其它小图标缩到 worktree 标签大小。
       - 'web/src/components/task/taskStyles.ts:export function taskAuxIconScaleStyle'
       - 'web/src/components/session/SessionCardIcon.tsx:if (isSubagent)'
@@ -18009,7 +18009,7 @@ groups:
       - 'web/src/components/session/sessionListTypes.ts:childToggle?: ChildTreeToggleState & { loading: boolean };'
       - 'web/src/components/session/sessionChildTreeMode.ts:childCount > RECENT_CHILD_LIMIT || hasMore ? 2 : 0'
       - 'web/src/components/session/sessionListShared.tsx:mode === 0'
-      - 'web/src/components/session/SessionCard.tsx:G-SP：选中/悬停底铺满整行'
+      - 'web/src/components/session/SessionCard.tsx:底色铺满整行（含时间列与三点菜单）'
       - 'web/src/components/session/SessionCard.tsx:padding: "2px 0"'
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
       - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
@@ -18018,7 +18018,7 @@ groups:
       - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'
       - 'web/tests/archived-panel.test.mjs:收展图标必须在状态灯/时间左侧'
       - 'web/tests/archived-panel.test.mjs:选中/悬停底铺满整行（含时间列与三点菜单）'
-      - 'web/tests/session-status-badges.test.mjs:绘制面也要抬到徽标顶端'
+      - 'web/tests/session-status-badges.test.mjs:the permanent top space must be identifiable on the row'
   - id: G-SO
     title: 重放快照不得点亮「回复中」（远端会话 5 秒亮灭循环）
     kind: fix
