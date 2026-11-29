@@ -109,11 +109,12 @@ func TestTransferTargetRoleMustMatchRegisteredEdge(t *testing.T) {
 	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name, role, targetRole string
-		setRole                bool
+		setRole, issueToken    bool
 		wantErr                error
 	}{
 		{name: "worker row cannot be edge target", role: "worker", targetRole: "edge", setRole: true, wantErr: ErrTransferTarget},
-		{name: "worker row can be worker target", role: "worker", targetRole: "worker", setRole: true},
+		{name: "worker row needs a worker relay token", role: "worker", targetRole: "worker", setRole: true, wantErr: ErrTransferTarget},
+		{name: "worker row with valid relay token", role: "worker", targetRole: "worker", setRole: true, issueToken: true},
 		{name: "migrated edge row", role: "edge", targetRole: "edge"},
 		{name: "legacy blank role means edge", role: "", targetRole: "edge", setRole: true},
 	} {
@@ -125,6 +126,11 @@ func TestTransferTargetRoleMustMatchRegisteredEdge(t *testing.T) {
 			if tc.setRole {
 				if _, err := store.db.ExecContext(ctx, `UPDATE edges SET role = ? WHERE instance_id = ?`, tc.role, "edge-instance"); err != nil {
 					t.Fatalf("set edge role: %v", err)
+				}
+			}
+			if tc.issueToken {
+				if _, err := store.IssueRelayToken(ctx, "edge-instance", tc.targetRole, "target", time.Hour); err != nil {
+					t.Fatalf("issue relay token: %v", err)
 				}
 			}
 			var storedRole string
@@ -259,5 +265,181 @@ func TestRenewBindingSameControllerOnly(t *testing.T) {
 	looped, err := store.GetBinding(ctx, "u_1")
 	if err != nil || !looped.LeaseExpiresAt.After(renewed.LeaseExpiresAt) {
 		t.Fatalf("loop lease = %v, err = %v", looped.LeaseExpiresAt, err)
+	}
+}
+
+func TestTransferSameControllerIDDifferentInstanceAllowed(t *testing.T) {
+	ctx := context.Background()
+	store, _ := transferFixture(t, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))
+	req := transferReq()
+	req.ToControllerID = "home" // 展示名相同不再是自交接
+	req.ToInstanceID = "worker-new"
+	req.AccountIDs = []string{"u_1"}
+	tr, err := store.CreateTransfer(ctx, req)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if tr.ToInstanceID != "worker-new" {
+		t.Fatalf("target instance = %q", tr.ToInstanceID)
+	}
+}
+
+func TestRenewBindingRequiresExactInstance(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store := bindingTestStore(t, fixed)
+	lease := formatBindingTime(fixed.Add(time.Hour))
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO controller_bindings
+		(account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at)
+		VALUES (?,?,?,?,?,?,?)`, "u_legacy", "home", "", 1, lease, "", lease); err != nil {
+		t.Fatalf("seed legacy binding: %v", err)
+	}
+	_, err := store.RenewBinding(ctx, ClaimRequest{
+		AccountID: "u_legacy", ControllerID: "home", ControllerInstanceID: "home", LeaseTTL: time.Hour,
+	})
+	if !errors.Is(err, ErrControllerConflict) {
+		t.Fatalf("legacy instance renew err = %v want %v", err, ErrControllerConflict)
+	}
+	if _, err = store.RenewBinding(ctx, ClaimRequest{
+		AccountID: "u_legacy", ControllerID: "home", ControllerInstanceID: "inst-home", LeaseTTL: time.Hour,
+	}); !errors.Is(err, ErrControllerConflict) {
+		t.Fatalf("wrong instance renew err = %v want %v", err, ErrControllerConflict)
+	}
+}
+
+func TestRenewLoopContinuesAfterOneAccountConflict(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store, _ := transferFixture(t, fixed)
+	if _, err := store.db.ExecContext(ctx, `UPDATE controller_bindings SET controller_instance_id = ? WHERE account_id = ?`, "inst-other", "u_1"); err != nil {
+		t.Fatalf("take over u_1: %v", err)
+	}
+	err := store.RenewLoopBody(ctx, []string{"u_1", "u_2"}, "home", "inst-home", time.Hour)
+	if !errors.Is(err, ErrControllerConflict) {
+		t.Fatalf("renew loop err = %v want %v", err, ErrControllerConflict)
+	}
+	b, err := store.GetBinding(ctx, "u_2")
+	if err != nil {
+		t.Fatalf("binding u_2: %v", err)
+	}
+	if !b.LeaseExpiresAt.Equal(fixed.Add(time.Hour)) {
+		t.Fatalf("u_2 lease = %v want %v", b.LeaseExpiresAt, fixed.Add(time.Hour))
+	}
+}
+
+func TestRunBindingRenewalSurvivesAccountConflictUntilCancel(t *testing.T) {
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store, _ := transferFixture(t, fixed)
+	if _, err := store.db.ExecContext(context.Background(), `UPDATE controller_bindings SET controller_instance_id = ? WHERE account_id = ?`, "inst-other", "u_1"); err != nil {
+		t.Fatalf("take over u_1: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- store.RunBindingRenewal(ctx, 5*time.Millisecond, time.Hour, "home", "inst-home")
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b, err := store.GetBinding(context.Background(), "u_2")
+		if err == nil && b.LeaseExpiresAt.Equal(fixed.Add(time.Hour)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("u_2 was not renewed while u_1 conflicted: binding=%+v err=%v", b, err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("renewal loop returned %v after cancel", err)
+	}
+}
+
+func TestTransferTargetCredentialsMustStayValid(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, target, role string
+		issue, revoke      bool
+		wantErr            error
+	}{
+		{name: "worker with valid relay token", target: "cred-target", role: "worker", issue: true},
+		{name: "worker without relay token", target: "cred-target", role: "worker", wantErr: ErrTransferTarget},
+		{name: "revoked relay token", target: "cred-target", role: "worker", issue: true, revoke: true, wantErr: ErrTransferTarget},
+		{name: "legacy edge without relay token", target: "legacy-edge", role: "edge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := transferFixture(t, fixed)
+			if tc.target == "legacy-edge" {
+				if _, err := store.ObserveEdge(ctx, tc.target, fixed); err != nil {
+					t.Fatalf("observe edge: %v", err)
+				}
+			}
+			if tc.issue {
+				if _, err := store.IssueRelayToken(ctx, tc.target, tc.role, "target", time.Hour); err != nil {
+					t.Fatalf("issue token: %v", err)
+				}
+			}
+			if tc.revoke {
+				if ok, err := store.RevokeRelayToken(ctx, tc.target); err != nil || !ok {
+					t.Fatalf("revoke token ok=%v err=%v", ok, err)
+				}
+			}
+			req := transferReq()
+			req.ToInstanceID, req.ToControllerID, req.TargetRole = tc.target, tc.target, tc.role
+			req.AccountIDs = []string{"u_1"}
+			_, err := store.CreateTransfer(ctx, req)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("create err = %v want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+		})
+	}
+}
+
+func TestTransferCommitRechecksTargetCredentials(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store, _ := transferFixture(t, fixed)
+	if _, err := store.IssueRelayToken(ctx, "cred-target", "worker", "target", time.Hour); err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	req := transferReq()
+	req.ToInstanceID, req.ToControllerID = "cred-target", "cred-target"
+	req.AccountIDs = []string{"u_1"}
+	tr, err := store.CreateTransfer(ctx, req)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err = store.UpdateState(ctx, tr.ID, TransferStandby, 0); err != nil {
+		t.Fatalf("ready: %v", err)
+	}
+	if ok, err := store.RevokeRelayToken(ctx, "cred-target"); err != nil || !ok {
+		t.Fatalf("revoke token ok=%v err=%v", ok, err)
+	}
+	if _, err = store.CommitTransfer(ctx, tr.ID); !errors.Is(err, ErrTransferTarget) {
+		t.Fatalf("commit err = %v want %v", err, ErrTransferTarget)
+	}
+	b, err := store.GetBinding(ctx, "u_1")
+	if err != nil {
+		t.Fatalf("binding after rejected commit: %v", err)
+	}
+	if b.ControllerInstanceID != "inst-home" || b.Generation != 1 {
+		t.Fatalf("binding changed after rejected commit: %+v", b)
+	}
+}
+
+func TestSnapshotHeadConsistency(t *testing.T) {
+	if err := verifySnapshotHead(7, 7); err != nil {
+		t.Fatalf("stable head: %v", err)
+	}
+	if err := verifySnapshotHead(7, 8); !errors.Is(err, ErrTransferSnapshotUnstable) {
+		t.Fatalf("drifted head err = %v want %v", err, ErrTransferSnapshotUnstable)
 	}
 }

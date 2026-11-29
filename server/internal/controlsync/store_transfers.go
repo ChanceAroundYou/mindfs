@@ -210,6 +210,13 @@ func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error)
 		}
 		return Transfer{}, fmt.Errorf("%w: %s -> commit", ErrTransferState, tr.State)
 	}
+	qualified, err := s.registeredTransferTargetIn(ctx, tx, tr.ToInstanceID, tr.TargetRole)
+	if err != nil {
+		return Transfer{}, err
+	}
+	if !qualified {
+		return Transfer{}, fmt.Errorf("%w: instance=%s role=%s", ErrTransferTarget, tr.ToInstanceID, tr.TargetRole)
+	}
 	now := s.clock()().UTC()
 	leaseUntil := formatBindingTime(now.Add(DefaultBindingLeaseTTL))
 	bindings := make([]Binding, 0, len(tr.AccountIDs))
@@ -295,8 +302,8 @@ func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Tr
 // RenewBinding 由当前 controller 定期调用：只续租自己的绑定。控制器 ID 或实例
 // 不匹配一律返回 BindingConflictError，避免旧 controller 复活后延长他人的租约。
 func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, error) {
-	if strings.TrimSpace(req.AccountID) == "" || strings.TrimSpace(req.ControllerID) == "" {
-		return Binding{}, fmt.Errorf("%w: renew needs account and controller id", ErrTransferInvalidInput)
+	if strings.TrimSpace(req.AccountID) == "" || strings.TrimSpace(req.ControllerID) == "" || strings.TrimSpace(req.ControllerInstanceID) == "" {
+		return Binding{}, fmt.Errorf("%w: renew needs account, controller and instance id", ErrTransferInvalidInput)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -310,8 +317,8 @@ func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, er
 	if err != nil {
 		return Binding{}, err
 	}
-	if b.ControllerID != strings.TrimSpace(req.ControllerID) ||
-		(b.ControllerInstanceID != "" && req.ControllerInstanceID != "" && b.ControllerInstanceID != strings.TrimSpace(req.ControllerInstanceID)) {
+	// 旧库里 instance 为空的绑定不能靠展示名续租，必须重新 claim / 迁移。
+	if b.ControllerInstanceID == "" || b.ControllerInstanceID != strings.TrimSpace(req.ControllerInstanceID) {
 		return Binding{}, BindingConflictError{Binding: b}
 	}
 	now := s.clock()().UTC()
@@ -328,30 +335,52 @@ func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, er
 }
 
 func (s *Store) registeredTransferTarget(ctx context.Context, instanceID, role string) (bool, error) {
-	var revoked, edgeRole string
-	err := s.db.QueryRowContext(ctx, `SELECT revoked_at, role FROM edges WHERE instance_id = ?`, instanceID).Scan(&revoked, &edgeRole)
-	if err == nil {
-		if strings.TrimSpace(revoked) != "" {
-			return false, nil
-		}
+	return s.registeredTransferTargetIn(ctx, s.db, instanceID, role)
+}
+
+// registeredTransferTargetIn 用同一个 querier 做 create/commit 资格检查；commit
+// 必须在自己的事务里复核，避免 create 之后凭据被吊销还能落主。
+func (s *Store) registeredTransferTargetIn(ctx context.Context, q claimQuerier, instanceID, role string) (bool, error) {
+	var edgeRevoked, edgeRole string
+	edgeErr := q.QueryRowContext(ctx, `SELECT revoked_at, role FROM edges WHERE instance_id = ?`, instanceID).Scan(&edgeRevoked, &edgeRole)
+	edgeOK := false
+	edgeRowInvalid := false
+	switch {
+	case edgeErr == nil:
 		// 旧库补列前没有 role，迁移后默认是 edge；空串按同样的兼容口径处理。
 		edgeRole = strings.TrimSpace(edgeRole)
 		if edgeRole == "" {
 			edgeRole = "edge"
 		}
-		return edgeRole == role, nil
+		edgeOK = strings.TrimSpace(edgeRevoked) == "" && edgeRole == role
+		edgeRowInvalid = !edgeOK
+	case errors.Is(edgeErr, sql.ErrNoRows):
+	default:
+		return false, edgeErr
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+
+	var tokenRole, tokenRevoked, tokenHash string
+	tokenErr := q.QueryRowContext(ctx, `SELECT role, revoked_at, token_hash FROM relay_tokens WHERE instance_id = ?`, instanceID).Scan(&tokenRole, &tokenRevoked, &tokenHash)
+	tokenOK := false
+	switch {
+	case tokenErr == nil:
+		// 有记录就必须有效；吊销或角色不符不能被 edges 行遮过去。
+		tokenOK = strings.TrimSpace(tokenRevoked) == "" && strings.TrimSpace(tokenHash) != "" && tokenRole == role
+		if !tokenOK {
+			return false, nil
+		}
+	case errors.Is(tokenErr, sql.ErrNoRows):
+	default:
+		return false, tokenErr
 	}
-	rec, err := s.RelayTokenByInstance(ctx, instanceID)
-	if errors.Is(err, ErrRelayTokenNotFound) {
+
+	if role == "worker" {
+		return tokenOK, nil
+	}
+	if edgeRowInvalid {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return rec.Role == role && rec.RevokedAt == nil, nil
+	return edgeOK || tokenOK, nil
 }
 
 func isCommittedState(state TransferState) bool {

@@ -199,27 +199,32 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 		}
 		// 交接路由自身必须可达：启动 claim 冲突正是需要显式 takeover 的场景，
 		// 冲突态若把 POST /api/control-plane/transfer 挡住，恢复路径就不存在了。
-		if len(st.conflictIDs) > 0 && !(r.Method == http.MethodGet && path == "/api/control-plane/bindings") && !isTransferPath(path) {
-			account := strings.TrimSpace(r.URL.Query().Get("user"))
-			if account == "" || st.conflicts[account] {
-				respondJSON(w, http.StatusConflict, map[string]any{
-					"error":    "controller_conflict",
-					"accounts": st.conflictIDs,
-				})
-				return
+		if len(st.conflictIDs) > 0 && !isTransferPath(path) {
+			write := isControlPlaneWrite(r)
+			// 被改对象可能来自路径或全局表，user= 不可信；写一律挡。
+			// 复制面的 GET（head/changes）与 bindings 读要放行，否则单账户冲突会
+			// 让所有 edge 的复制链断掉。
+			replicationRead := isControlSyncPath(path) && !write
+			bindingsRead := r.Method == http.MethodGet && path == "/api/control-plane/bindings"
+			if write || (!replicationRead && !bindingsRead) {
+				account := strings.TrimSpace(r.URL.Query().Get("user"))
+				if write || account == "" || st.conflicts[account] {
+					respondJSON(w, http.StatusConflict, map[string]any{
+						"error":    "controller_conflict",
+						"accounts": st.conflictIDs,
+					})
+					return
+				}
 			}
 		}
 		if st.frozen && isControlPlaneWrite(r) && !isTransferPath(path) {
-			// 大部分控制面端点不带 user=；这种请求按全量冻结处理，宁可多挡
-			// 也不能在交接期间让一个无法定位账户的写入穿透。
-			account := strings.TrimSpace(r.URL.Query().Get("user"))
-			if account == "" || st.accounts[account] {
-				respondJSON(w, http.StatusLocked, map[string]any{
-					"error":       "control_plane_quiesced",
-					"transfer_id": st.transferID,
-				})
-				return
-			}
+			// ?user= 不能作为放行依据：PUT /api/users/u1?user=u_other 改的是 u1。
+			// 交接期间所有控制面写（含 control-sync push）统一冻结。
+			respondJSON(w, http.StatusLocked, map[string]any{
+				"error":       "control_plane_quiesced",
+				"transfer_id": st.transferID,
+			})
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -304,6 +309,8 @@ func transferErrorStatus(err error) int {
 		errors.Is(err, controlsync.ErrTransferState),
 		errors.Is(err, controlsync.ErrControllerConflict):
 		return http.StatusConflict
+	case errors.Is(err, controlsync.ErrTransferSnapshotUnstable):
+		return http.StatusServiceUnavailable
 	case errors.Is(err, controlsync.ErrTransferInvalidInput),
 		errors.Is(err, controlsync.ErrTransferTargetSelf),
 		errors.Is(err, controlsync.ErrTransferTarget),
@@ -337,6 +344,8 @@ func transferErrorCode(err error) string {
 		return "transfer_already_committed"
 	case errors.Is(err, controlsync.ErrTransferState):
 		return "transfer_invalid_state"
+	case errors.Is(err, controlsync.ErrTransferSnapshotUnstable):
+		return "transfer_snapshot_unstable"
 	case errors.Is(err, controlsync.ErrTransferTargetSelf):
 		return "transfer_target_is_self"
 	case errors.Is(err, controlsync.ErrTransferTarget):

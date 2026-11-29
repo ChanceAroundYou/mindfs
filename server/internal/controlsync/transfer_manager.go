@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 )
 
@@ -140,6 +141,15 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 			domains[name] = records
 		}
 	}
+	// 全量读取跨越多个查询；如果水位中途前进，返回的是拼接出来的撕裂快照。
+	// 让调用方重试，而不是把不同时刻的域混在一起交给继任者。
+	headAfter, err := m.store.BaseRev(ctx)
+	if err != nil {
+		return ControlPlaneSnapshot{}, err
+	}
+	if err := verifySnapshotHead(head, headAfter); err != nil {
+		return ControlPlaneSnapshot{}, err
+	}
 	return ControlPlaneSnapshot{
 		SchemaVersion: SyncSchemaVersion,
 		Generation:    generation,
@@ -150,19 +160,30 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 	}, nil
 }
 
+func verifySnapshotHead(before, after int64) error {
+	if before != after {
+		return fmt.Errorf("%w: head %d -> %d", ErrTransferSnapshotUnstable, before, after)
+	}
+	return nil
+}
+
 // RenewLoopBody 是续约循环的单拍实现，便于用短 TTL 测试而不留后台 goroutine。
-// 调用方负责 `go s.RunBindingRenewal(ctx, interval, ttl, ...)`。
+// 单账户失败（例如已被别的实例接管）不能挡住其他账户的续租，但要回报给调用方。
 func (s *Store) RenewLoopBody(ctx context.Context, accounts []string, controllerID, instanceID string, ttl time.Duration) error {
+	var firstErr error
 	for _, accountID := range accounts {
 		req := ClaimRequest{
 			AccountID: accountID, ControllerID: controllerID,
 			ControllerInstanceID: instanceID, LeaseTTL: ttl,
 		}
 		if _, err := s.RenewBinding(ctx, req); err != nil {
-			return fmt.Errorf("controlsync: renew account=%s: %w", accountID, err)
+			log.Printf("[control-sync] binding.renew.failed account=%s err=%v", accountID, err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("controlsync: renew account=%s: %w", accountID, err)
+			}
 		}
 	}
-	return nil
+	return firstErr
 }
 
 // RenewOwnBindings 每拍重新读一次归属表，这样启动后新增的账户也会被续租。
@@ -173,7 +194,7 @@ func (s *Store) RenewOwnBindings(ctx context.Context, controllerID, instanceID s
 	}
 	var accounts []string
 	for _, b := range bindings {
-		if b.ControllerID == controllerID || (instanceID != "" && b.ControllerInstanceID == instanceID) {
+		if instanceID != "" && b.ControllerInstanceID == instanceID {
 			accounts = append(accounts, b.AccountID)
 		}
 	}
@@ -195,11 +216,9 @@ func (s *Store) RunBindingRenewal(ctx context.Context, interval time.Duration, t
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			if err := s.RenewOwnBindings(ctx, controllerID, instanceID, ttl); err != nil {
-				if ctx.Err() != nil {
-					return nil
-				}
-				return err
+			if err := s.RenewOwnBindings(ctx, controllerID, instanceID, ttl); err != nil && ctx.Err() == nil {
+				// 某个账户归属被接管只影响它自己；后台循环必须继续给其余账户续租。
+				log.Printf("[control-sync] binding.renew.tick err=%v", err)
 			}
 		}
 	}

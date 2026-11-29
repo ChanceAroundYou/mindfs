@@ -172,3 +172,38 @@ func TestBindingRenewalLoopStopsWithContext(t *testing.T) {
 		t.Fatalf("stale renewal err = %v", err)
 	}
 }
+
+type staticBindingLister []controlsync.Binding
+
+func (l staticBindingLister) ListBindings(context.Context) ([]controlsync.Binding, error) {
+	return l, nil
+}
+
+func TestDemoteIfForeignBindingsUsesOnlyInstanceIdentity(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name             string
+		controller, inst string
+		bindingCtrl      string
+		bindingInst      string
+		wantDemote       bool
+	}{
+		{name: "same display name different instance", controller: "home", inst: "inst-home", bindingCtrl: "home", bindingInst: "inst-other", wantDemote: true},
+		{name: "legacy empty instance must not be trusted", controller: "home", inst: "inst-home", bindingCtrl: "home", bindingInst: "", wantDemote: true},
+		{name: "exact instance is ours", controller: "home", inst: "inst-home", bindingCtrl: "other", bindingInst: "inst-home", wantDemote: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guard := api.NewControllerTransferGuard()
+			bindings := staticBindingLister{{
+				AccountID: "u_1", ControllerID: tc.bindingCtrl, ControllerInstanceID: tc.bindingInst,
+			}}
+			got := demoteIfForeignBindings(ctx, bindings, guard, tc.controller, tc.inst)
+			if got != tc.wantDemote {
+				t.Fatalf("demote = %v want %v", got, tc.wantDemote)
+			}
+			if got != guard.Demoted() {
+				t.Fatalf("guard demoted = %v want %v", guard.Demoted(), got)
+			}
+		})
+	}
+}

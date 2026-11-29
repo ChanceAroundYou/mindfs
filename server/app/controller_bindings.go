@@ -121,7 +121,8 @@ func demoteIfForeignBindings(ctx context.Context, store bindingLister, guard *ap
 		return false
 	}
 	for _, b := range bindings {
-		if b.ControllerID == controllerID || (instanceID != "" && b.ControllerInstanceID == instanceID) {
+		// 展示名可以重复，也不能给旧库的空 instance 兜底；身份只认非空精确 instance。
+		if instanceID != "" && b.ControllerInstanceID == instanceID {
 			return false
 		}
 	}

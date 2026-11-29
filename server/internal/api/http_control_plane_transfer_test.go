@@ -399,7 +399,8 @@ func TestTransferGuardFreezeAndDataPlane(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/preferences?user=u_1", http.StatusLocked},
 		{http.MethodPut, "/api/preferences?user=u_1", http.StatusLocked},
-		{http.MethodPost, "/api/preferences?user=u_2", http.StatusOK},
+		{http.MethodPost, "/api/preferences?user=u_2", http.StatusLocked},
+		{http.MethodPut, "/api/users/u2?user=u_other", http.StatusLocked},
 		{http.MethodPost, "/api/preferences", http.StatusLocked},
 		{http.MethodGet, "/api/dirs?user=u_1", http.StatusOK},
 		{http.MethodPost, "/api/control-plane/transfer/tr_1/commit", http.StatusOK},
@@ -425,7 +426,7 @@ func TestTransferGuardFreezeAndDataPlane(t *testing.T) {
 	}
 }
 
-func TestTransferGuardConflictBlocksOnlyConflictAccounts(t *testing.T) {
+func TestTransferGuardConflictBlocksWritesButKeepsReads(t *testing.T) {
 	guard := NewControllerTransferGuard()
 	guard.BlockAccounts([]string{"u_1"})
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -436,9 +437,16 @@ func TestTransferGuardConflictBlocksOnlyConflictAccounts(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/preferences?user=u_1", http.StatusConflict},
 		{http.MethodPost, "/api/users?user=u_1", http.StatusConflict},
+		{http.MethodPost, "/api/users/u2?user=u_other", http.StatusConflict},
+		{http.MethodPut, "/api/users/u2?user=u_other", http.StatusConflict},
 		{http.MethodGet, "/api/preferences?user=u_2", http.StatusOK},
 		{http.MethodGet, "/api/control-plane/bindings", http.StatusOK},
 		{http.MethodGet, "/api/dirs?user=u_1", http.StatusOK},
+		// 复制面的读不能被单账户冲突拖垮；push 是写，必须挡。
+		{http.MethodGet, "/api/control-sync/head", http.StatusOK},
+		{http.MethodGet, "/api/control-sync/changes", http.StatusOK},
+		{http.MethodGet, "/api/control-sync/pull", http.StatusOK},
+		{http.MethodPost, "/api/control-sync/push", http.StatusConflict},
 	} {
 		rec := serveHTTP(router, localTransferRequest(tc.method, tc.path, nil))
 		if rec.Code != tc.want {
@@ -518,5 +526,15 @@ func TestSnapshotRejectsBadBaseRev(t *testing.T) {
 	h := transferTestHandler(svc, nodeinfo.RoleController, nil, nil)
 	if rec := serveHTTP(h.Routes(), req); rec.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTransferSnapshotUnstableIsRetryable(t *testing.T) {
+	err := fmt.Errorf("snapshot drift: %w", controlsync.ErrTransferSnapshotUnstable)
+	if got := transferErrorStatus(err); got != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d want %d", got, http.StatusServiceUnavailable)
+	}
+	if got := transferErrorCode(err); got != "transfer_snapshot_unstable" {
+		t.Fatalf("code = %q", got)
 	}
 }
