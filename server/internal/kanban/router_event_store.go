@@ -24,7 +24,7 @@ import (
 var ErrRouterEventNotFound = errors.New("router event not found")
 
 const routerEventColumns = `id, root_id, task_id, run_id, kind, instance_key, unique_key,
-user_activity_id, turn_id, chain_depth, source_decision_id, attempt, payload_json, status,
+user_activity_id, turn_id, chain_depth, source_decision_id, attempt, event_schema, category, subtype, parent_event_id, node_id, execution_segment, agent, harness, model, trigger, purpose, summary, artifact_ref, payload_json, status,
 claimed_by, claimed_at, completed_at, last_error, created_at, updated_at`
 
 // migrateRouterEventTable 建事件账本表。可重复执行；旧库升级后表为空。
@@ -46,6 +46,19 @@ CREATE TABLE IF NOT EXISTS router_events (
   chain_depth        INTEGER NOT NULL DEFAULT 0,
   source_decision_id TEXT NOT NULL DEFAULT '',
   attempt            INTEGER NOT NULL DEFAULT 0,
+  event_schema       TEXT NOT NULL DEFAULT '',
+  category           TEXT NOT NULL DEFAULT '',
+  subtype            TEXT NOT NULL DEFAULT '',
+  parent_event_id    TEXT NOT NULL DEFAULT '',
+  node_id            TEXT NOT NULL DEFAULT '',
+  execution_segment  TEXT NOT NULL DEFAULT '',
+  agent              TEXT NOT NULL DEFAULT '',
+  harness            TEXT NOT NULL DEFAULT '',
+  model              TEXT NOT NULL DEFAULT '',
+  trigger            TEXT NOT NULL DEFAULT '',
+  purpose            TEXT NOT NULL DEFAULT '',
+  summary            TEXT NOT NULL DEFAULT '',
+  artifact_ref       TEXT NOT NULL DEFAULT '',
   payload_json       TEXT NOT NULL DEFAULT '{}',
   status             TEXT NOT NULL,
   claimed_by         TEXT NOT NULL DEFAULT '',
@@ -59,7 +72,37 @@ CREATE TABLE IF NOT EXISTS router_events (
 CREATE INDEX IF NOT EXISTS idx_router_events_pending ON router_events(status, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, created_at);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+	// Upgrade pre-envelope databases in place; SQLite lacks ADD COLUMN IF NOT EXISTS.
+	cols := map[string]bool{}
+	rows, err := db.Query(`PRAGMA table_info(router_events)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		cols[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, col := range []string{"event_schema", "category", "subtype", "parent_event_id", "node_id", "execution_segment", "agent", "harness", "model", "trigger", "purpose", "summary", "artifact_ref"} {
+		if !cols[col] {
+			if _, err := db.Exec(`ALTER TABLE router_events ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 var (
@@ -155,10 +198,11 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.UniqueKey = uniqueKey
 
 	res, err := s.db.ExecContext(ctx, `
-INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(unique_key) DO NOTHING`,
 		ev.ID, ev.RootID, ev.TaskID, ev.RunID, string(ev.Kind), ev.InstanceKey, ev.UniqueKey,
 		ev.UserActivityID, ev.TurnID, ev.ChainDepth, ev.SourceDecisionID, ev.Attempt,
+		ev.EventSchema, ev.Category, ev.Subtype, ev.ParentEventID, ev.NodeID, ev.ExecutionSegment, ev.Agent, ev.Harness, ev.Model, ev.Trigger, ev.Purpose, ev.Summary, ev.ArtifactRef,
 		ev.PayloadJSON, ev.Status, ev.ClaimedBy, formatRouterTime(ev.ClaimedAt),
 		formatRouterTime(ev.CompletedAt), ev.LastError,
 		ev.CreatedAt.Format(routerTimeLayout), ev.UpdatedAt.Format(routerTimeLayout))
@@ -453,7 +497,7 @@ func scanRouterEvent(row scanner) (RouterEvent, error) {
 	)
 	if err := row.Scan(&ev.ID, &ev.RootID, &ev.TaskID, &ev.RunID, &kind, &ev.InstanceKey,
 		&ev.UniqueKey, &ev.UserActivityID, &ev.TurnID, &ev.ChainDepth, &ev.SourceDecisionID,
-		&ev.Attempt, &ev.PayloadJSON, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
+		&ev.Attempt, &ev.EventSchema, &ev.Category, &ev.Subtype, &ev.ParentEventID, &ev.NodeID, &ev.ExecutionSegment, &ev.Agent, &ev.Harness, &ev.Model, &ev.Trigger, &ev.Purpose, &ev.Summary, &ev.ArtifactRef, &ev.PayloadJSON, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
 		&ev.LastError, &createdRaw, &updatedRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RouterEvent{}, ErrRouterEventNotFound

@@ -76,6 +76,19 @@ type RouterEvent struct {
 	ChainDepth       int    // 原始留言链深度，入口留言=0
 	SourceDecisionID string // 产生该事件的 Router 决策（可空）
 	Attempt          int    // gate/stall 相关 attempt，其他为 0
+	EventSchema      string
+	Category         string
+	Subtype          string
+	ParentEventID    string
+	NodeID           string
+	ExecutionSegment string
+	Agent            string
+	Harness          string
+	Model            string
+	Trigger          string
+	Purpose          string
+	Summary          string
+	ArtifactRef      string
 	PayloadJSON      string // 有界 JSON，不放大转录/文件/密钥
 	Status           string
 	ClaimedBy        string
