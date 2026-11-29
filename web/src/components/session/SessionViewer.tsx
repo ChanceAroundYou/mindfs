@@ -370,8 +370,9 @@ function SessionViewerInner({
   // 尾行永远追加在时间线最后一项之后：间距只看最后一项；左侧控件只接管「就在最后一项
   // 收尾」的已完成轮。刚发出消息就停止时最后一项是 user_text，上一条 assistant 的控件
   // 留在原位，尾行只剩状态条，不会再把用户消息的控件行盖住。
-  const tail = selectSessionTail(timeline);
-  const tailActionsIndex = showWaiting ? -1 : tail.actionsIndex;
+  const tail = selectSessionTail(timeline, showWaiting);
+  const tailActionsIndex = tail.actionsIndex;
+  const tailSkipIndex = tail.skipActionsIndex;
   const tailMarginTop = tail.marginTop;
   // 运行中与空闲共用同一个右侧状态条实例，避免两条渲染路径各自改字段。
   const tailStatus = (
@@ -416,7 +417,7 @@ function SessionViewerInner({
             {/* 方案 B：顶部哨兵，进入视口触发历史段加载（IntersectionObserver） */}
             <div ref={topSentinelRef} style={{ height: 1 }} aria-hidden="true" />
             <SessionViewerLoadingState loadingMore={loadingMore} loading={loading} hasVisibleTimeline={hasVisibleTimeline} />
-            <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={tailActionsIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
+            <SessionViewerTimeline timeline={timeline} timelineItemMeta={timelineItemMeta} locale={locale} rootId={rootId} rootPath={rootPath} sessionKey={sessionKey} sessionAgent={session?.agent} activeAskUserCallId={activeAskUserCallId} onAskUserAnswer={onAskUserAnswer} onFileClickRef={onFileClickRef} onEditUserMessage={onEditUserMessage} onForkAgentMessage={onForkAgentMessage} savedPromptKeys={savedPromptKeys} copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef} setSavedPromptKeys={setSavedPromptKeys} setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor} userMetaButtonStyle={userMetaButtonStyle} skipActionsAtIndex={tailSkipIndex} virtual={timelineNav.virtual} toolViewCache={toolViewCache} />
             {SessionViewerSlashCommandResult({
               slashCommandResult,
               hasVisibleTimeline,

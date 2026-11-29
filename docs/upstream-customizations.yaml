@@ -17721,12 +17721,13 @@ groups:
          作为可用宽度，按 chooseStatusTier 依次选档：① 全量 `161/200K` 带百分比 →
          ② 隐藏百分比、保留 `161/200K`（去掉括号）→ ③ 缓存压成 ♻ → ④ 隐藏上下文 →
          ⑤ 只留模型。降级由实际文本测量决定，不靠固定断点；模型自身最后才 overflow 省略。
-      ⑫ 尾行必须只有一个选择器：`selectSessionTail(timeline)` 同时返回
-         `actionsIndex`（仅当最新完成轮本身是最后一项时才接管）和 `marginTop`
-         （永远由最后一项经 `turnFooterMarginTop` 算出）。等待提示优先，此时
-         actionsIndex=-1；没有可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
+      ⑫ 尾行必须只有一个选择器：`selectSessionTail(timeline, waiting)` 同时返回
+         `actionsIndex`（仅当最新完成轮本身是最后一项时才接管）、`skipActionsIndex`
+         （等待提示优先时跳过最新完成轮的时间线控件）和 `marginTop`（永远由最后一项
+         经 `turnFooterMarginTop` 算出）。等待提示优先，此时 actionsIndex=-1；没有
+         可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
          `findLatestCompletedTurnIndex` 或另算 margin——那正是刚停止时把尾行拽进
-         用户消息控件行的来源。
+         用户消息控件行、以及子代理运行时等待行上方又冒出一条复制/fork/时间的来源。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17777,10 +17778,10 @@ groups:
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop: string'
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:testId="session-bottom-bar"'
-      - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline)'
+      - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline, showWaiting)'
       - 'web/src/components/session/SessionViewer.tsx:const tailStatus = ('
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
-      - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={tailActionsIndex}'
+      - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={tailSkipIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:flexShrink: 0'

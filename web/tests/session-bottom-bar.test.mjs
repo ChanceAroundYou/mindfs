@@ -46,6 +46,7 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
   // 正常收尾：已完成轮就在最后一项，控件提到尾行；assistant_text 的段落负边距仍是 -10px。
   assert.deepEqual(selectSessionTail([user, completed]), {
     actionsIndex: 1,
+    skipActionsIndex: 1,
     marginTop: "-10px",
   });
 
@@ -53,6 +54,7 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
   // 尾行间距必须按 user_text 取 4px，控件下标为 -1（历史轮控件留在原位）。
   assert.deepEqual(selectSessionTail([completed, user]), {
     actionsIndex: -1,
+    skipActionsIndex: -1,
     marginTop: "4px",
   });
 
@@ -60,6 +62,20 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
   const running = turn("s8", false);
   assert.deepEqual(selectSessionTail([completed, running]), {
     actionsIndex: -1,
+    skipActionsIndex: -1,
+    marginTop: "-10px",
+  });
+
+  // 子代理/运行中同时存在一条已完成轮：等待提示优先，时间线里那条轮的控件也必须跳过，
+  // 否则会在等待行正上方多出一条复制/fork/时间。
+  assert.deepEqual(selectSessionTail([completed, running], true), {
+    actionsIndex: -1,
+    skipActionsIndex: 0,
+    marginTop: "-10px",
+  });
+  assert.deepEqual(selectSessionTail([user, completed], true), {
+    actionsIndex: -1,
+    skipActionsIndex: 1,
     marginTop: "-10px",
   });
 
@@ -67,10 +83,15 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
   const tool = { ...turn("s9", true), type: "tool" };
   assert.deepEqual(selectSessionTail([user, tool]), {
     actionsIndex: 1,
+    skipActionsIndex: 1,
     marginTop: "4px",
   });
 
-  assert.deepEqual(selectSessionTail([]), { actionsIndex: -1, marginTop: "0" });
+  assert.deepEqual(selectSessionTail([]), {
+    actionsIndex: -1,
+    skipActionsIndex: -1,
+    marginTop: "0",
+  });
 });
 
 test("没有可接管的尾轮时只渲染状态条，不搬历史轮控件", async () => {
@@ -147,11 +168,15 @@ test("尾行与历史控件行共用行骨架；等待与控件互斥，状态�
   assert.match(viewer, /right=\{tailStatus\}/, "状态条在尾行右侧");
   assert.match(
     viewer,
-    /skipActionsAtIndex=\{tailActionsIndex\}/,
-    "只有被尾行接管的轮次才跳过时间线控件",
+    /skipActionsAtIndex=\{tailSkipIndex\}/,
+    "被尾行接管或被等待提示顶替的轮次都跳过时间线控件",
   );
-  assert.match(viewer, /selectSessionTail\(timeline\)/, "尾轮与间距由同一选择器算出");
-  assert.match(viewer, /const tailActionsIndex = showWaiting \? -1 : tail\.actionsIndex/, "等待提示优先于轮次控件");
+  assert.match(
+    viewer,
+    /selectSessionTail\(timeline, showWaiting\)/,
+    "尾轮、跳过项与间距由同一选择器算出",
+  );
+  assert.match(viewer, /const tailSkipIndex = tail\.skipActionsIndex/, "等待时跳过最新完成轮控件");
   assert.match(viewer, /const tailMarginTop = tail\.marginTop/, "尾行间距只看最后一项");
   assert.doesNotMatch(
     viewer,
