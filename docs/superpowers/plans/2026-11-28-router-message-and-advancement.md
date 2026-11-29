@@ -31,6 +31,9 @@
 3. `turn_settled` 只有 progress、任务还没收口：不能写卡片摘要；只有显式 summary 或终态 run 结算才写。→ Task 2 `TestSettleSummaryRequiresExplicitSummaryUnlessClosing` 与集成测试。
 4. 30 分钟内刚有 Router 可见汇报：心跳不能提前触发；上次心跳后 30 分钟才允许下一次。→ Task 3 `TestClassifyTaskHealthHeartbeatAnchor`。
 5. 同一段 progress 在不同触发类型下重复：必须隐藏；同样正文的 summary 仍要落卡片。→ Task 4 `TestRepeatedReportIgnoresTriggerKind` 与集成测试。
+6. 同一运行期事件重复投递：继续动作必须按稳定事件身份幂等，不能重复启动 Agent 或 Workflow。
+7. `run_stalled` / `direct_stalled` 只允许观察、汇报或升级，不自动继续；`turn_stalled` 才属于可继续检查点。
+8. `turn_heartbeat` 的首条实况不受普通重复 progress 去重隐藏，同一 heartbeat 事件重复投递仍只产生一条。
 
 ## File Structure
 
