@@ -256,5 +256,50 @@ assert.match(
   assert.ok(resetAt < initAt, "windowMeta 必须在拉取尾部窗口之前重置");
 }
 
+// ── 2026-11-30 回归：绝对顶部重新武装死锁（快滚打断 settle）────────────
+// 实测：900ms 快滚到第 8 步 scrollTop=0 后再无可请求的窗口；哨兵仍 hit:true，
+// IO 总数冻结；wheel 与下滚回顶都不恢复。根因是重新武装锚点在 settle 收工时写成
+// 当前 scrollTop，触顶后为 0，而条件要求再上滚 24px，永假。
+{
+  const loadFetchAt = windowing.indexOf("beforeSeq: windowMeta.minSeq");
+  const loadMoreAt = windowing.indexOf("const loadMore = useCallback");
+  const armAt = windowing.indexOf("armWatchRef.current = { key: sessionKey, top:", loadMoreAt);
+  assert.ok(loadFetchAt > 0 && armAt > loadMoreAt && armAt < loadFetchAt, "重新武装锚点必须在发请求前捕获");
+  const beforeFetch = windowing.slice(armAt, loadFetchAt);
+  assert.match(
+    beforeFetch,
+    /armWatchRef\.current = \{ key: sessionKey, top: container\?\.scrollTop \?\? 0 \}/,
+    "锚点取发请求时的 scrollTop，不能被 settle 打断后改写成 0",
+  );
+  // settle 的视口锚必须在回包那一刻取（历史约束），不能为了修闸门把它提前。
+  const captureAt = windowing.indexOf("captureAnchor();");
+  assert.ok(captureAt > loadFetchAt, "settle 锚点仍必须在回包后采样");
+  const gateAt = windowing.indexOf("armedRef.current = false;");
+  assert.ok(gateAt > 0, "前插收工仍必须上闸");
+  const gateTail = windowing.slice(gateAt, gateAt + 320);
+  assert.doesNotMatch(
+    gateTail,
+    /armWatchRef\.current\s*=/,
+    "收工不能再覆盖锚点：下一页还没滚就触顶时，旧值会把闸门永久关死",
+  );
+}
+
+// 顶部边界：已经在 scrollTop=0 时，位移条件不可能满足；必须认用户意图。
+{
+  const intentAt = windowing.indexOf("const onIntent =");
+  assert.ok(intentAt > 0, "必须有顶部意图入口");
+  const intentBlock = windowing.slice(intentAt, windowing.indexOf("const onScroll =", intentAt));
+  assert.match(intentBlock, /root\.scrollTop\s*<=\s*PREPEND_REARM_PX/, "意图入口只在顶部生效");
+  assert.match(intentBlock, /deltaY\s*<\s*0/, "wheel 只认向上滚");
+  assert.match(intentBlock, /PageUp/, "键盘向上翻页也要能重新武装");
+  assert.match(intentBlock, /topIntentConsumedRef\.current\s*=\s*true/, "一次意图只能消费一次");
+  assert.match(intentBlock, /setArmEpoch\(/, "顶部意图必须重建 observer，不能只改 ref");
+  assert.match(windowing, /root\.scrollTop\s*>\s*PREPEND_REARM_PX[\s\S]{0,140}topIntentConsumedRef\.current\s*=\s*false/, "离开顶部后必须复位消费标记");
+  for (const type of ["wheel", "touchmove", "keydown"]) {
+    assert.match(windowing, new RegExp(`addEventListener\\(\\s*"${type}", onIntent`), `${type} 必须接到意图入口`);
+    assert.match(windowing, new RegExp(`removeEventListener\\(\\s*"${type}", onIntent`), `${type} 必须在清理时摘掉`);
+  }
+}
+
 console.log("session-viewer-scroll-split.test.mjs: OK");
 });

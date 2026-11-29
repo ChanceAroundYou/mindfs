@@ -102,6 +102,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // 用 ref 记住上一次 scrollTop 与当前会话，避免给 effect 增加依赖（哨兵 effect 每换一次
   // loadMore 身份就要重建 observer，多一个依赖就多一次重建）。
   const armWatchRef = useRef<{ key: string | null; top: number }>({ key: null, top: 0 });
+  // CUSTOM(G-TF): 绝对顶部时 scrollTop 不能再小，位移条件永远不成立；
+  // 顶部意图（wheel / touch / key）每次回顶只消费一次，防止一次手势连翻多页。
+  const topIntentConsumedRef = useRef(false);
 
   // 初始化：会话切换时拉取尾部窗口，复位置底；拉取失败回退到 props 传入的全量/窗口。
   useEffect(() => {
@@ -113,6 +116,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 切会话重置闸门：新会话的首屏还没铺满，哨兵本来就在视口里，这时必须允许加载。
     armedRef.current = true;
     armWatchRef.current = { key: sessionKey, top: 0 };
+    topIntentConsumedRef.current = false;
     if (!sessionKey) {
       setVisibleExchanges([]);
       setVisibleAux({});
@@ -249,6 +253,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     };
     setLoadingMore(true);
     isPrependingRef.current = true;
+    // CUSTOM(G-TF): 闸门锚点必须在发请求时取。settle 可能因为下一次上滚提前收工并把
+    // scrollTop 落在 0；若在收工时写锚点，之后就再也无法满足「再上滚 24px」。
+    armWatchRef.current = { key: sessionKey, top: container?.scrollTop ?? 0 };
     getSessionWindow(rootId || "", sessionKey, {
         beforeSeq: windowMeta.minSeq,
         limit: SESSION_WINDOW_SIZE,
@@ -376,8 +383,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
           }
           isPrependingRef.current = false;
           // 收工即上闸：回补后视口停在这里，用户得再往上滚 PREPEND_REARM_PX 才允许下一页。
+          // CUSTOM(G-TF): 锚点已在发请求时捕获，收工不再覆盖；否则快滚打断 settle 后
+          // 锚点会变成 0，顶部位移条件永假，observer 再也不重建。
           armedRef.current = false;
-          armWatchRef.current = { key: sessionKey, top: activeScrollRef?.current?.scrollTop ?? 0 };
         };
         window.requestAnimationFrame(settle);
       })
@@ -416,7 +424,36 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
+    let lastTouchY: number | null = null;
+    const onTouchStart = (event: Event) => {
+      const touch = (event as TouchEvent).touches[0];
+      lastTouchY = touch ? touch.clientY : null;
+    };
+    // CUSTOM(G-TF): 触顶后位移条件永假，只能用真实输入意图重新武装。
+    const onIntent = (event: Event) => {
+      if (armedRef.current || isPrependingRef.current) return;
+      const anchor = armWatchRef.current;
+      if (anchor.key !== sessionKey) return;
+      if (root.scrollTop <= PREPEND_REARM_PX && !topIntentConsumedRef.current) {
+        let upward = false;
+        if (event.type === "wheel") {
+          upward = (event as WheelEvent).deltaY < 0;
+        } else if (event.type === "touchmove") {
+          const touch = (event as TouchEvent).touches[0];
+          upward = !!touch && lastTouchY !== null && touch.clientY > lastTouchY;
+          lastTouchY = touch ? touch.clientY : null;
+        } else if (event.type === "keydown") {
+          upward = ["PageUp", "Home", "ArrowUp"].includes((event as KeyboardEvent).key);
+        }
+        if (!upward) return;
+        topIntentConsumedRef.current = true;
+        armedRef.current = true;
+        // 与位移重新武装一样必须推进 epoch，否则已 intersecting 的哨兵不会再次投递。
+        setArmEpoch((n) => n + 1);
+      }
+    };
     const onScroll = () => {
+      if (root.scrollTop > PREPEND_REARM_PX) topIntentConsumedRef.current = false;
       if (armedRef.current) return;
       const anchor = armWatchRef.current;
       if (anchor.key !== sessionKey) return;
@@ -428,6 +465,16 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       }
     };
     root.addEventListener("scroll", onScroll, { passive: true });
-    return () => root.removeEventListener("scroll", onScroll);
+    root.addEventListener("wheel", onIntent, { passive: true });
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchmove", onIntent, { passive: true });
+    root.addEventListener("keydown", onIntent);
+    return () => {
+      root.removeEventListener("scroll", onScroll);
+      root.removeEventListener("wheel", onIntent);
+      root.removeEventListener("touchstart", onTouchStart);
+      root.removeEventListener("touchmove", onIntent);
+      root.removeEventListener("keydown", onIntent);
+    };
   }, [sessionKey]);
 }
