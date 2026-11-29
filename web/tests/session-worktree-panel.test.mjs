@@ -5,6 +5,7 @@ import {
   otherWorktreeOwners,
   sortWorktreeItems,
   worktreeHint,
+  worktreeOccupancy,
   worktreeStatuses,
 } from "../src/components/session/sessionWorktreeView.ts";
 
@@ -29,9 +30,9 @@ test("otherWorktreeOwners 过滤当前会话", () => {
   assert.deepEqual(otherWorktreeOwners([{ session_key: "self", name: "self" }], "self"), []);
 });
 
-// 每个 worktree 都必须至少有一枚状态胶囊，不能只有部分条目长得像“有状态”。
-// 语义分色：当前/已合并/未合并/冲突/有改动/占用/任务占用各有固定色组。
-test("worktreeStatuses 覆盖每个条目且按语义分色", () => {
+// 状态胶囊只保留两个正交维度：分支态一枚、占用一枚。当前目录靠边框高亮，
+// 有改动并进分支态文本，不再各占一枚；占用胶囊不携带具体占用者。
+test("worktreeStatuses 只用分支态与占用两枚正交胶囊", () => {
   const self = { session_key: "self", name: "self" };
   const another = { session_key: "other", name: "Bob" };
 
@@ -50,28 +51,47 @@ test("worktreeStatuses 覆盖每个条目且按语义分色", () => {
     },
     "self",
   );
-  assert.deepEqual(all.map((status) => status.key), ["current", "conflict", "dirty", "occupied", "task"]);
-  assert.equal(all[0].tone, "info");
-  assert.equal(all[1].tone, "danger");
-  assert.equal(all[2].tone, "warning");
-  assert.equal(all[3].tone, "ownership");
-  assert.equal(all[3].params.names, "Bob");
-  assert.equal(all[4].tone, "ownership");
+  assert.deepEqual(all.map((status) => status.key), ["conflict", "occupied"]);
+  assert.equal(all.length, 2, "最多两枚胶囊");
+  assert.equal(all[0].tone, "danger");
+  assert.equal(all[0].dirty, true, "有改动并进分支态，不再单独成枚");
+  assert.equal(all[1].tone, "ownership");
+  assert.equal(all[1].params, undefined, "占用胶囊不得内联具体占用者");
 
   // 已合并优先于“可合并性”判定：已经进主线的工作区不该再报冲突。
   const mergedWithBlock = worktreeStatuses({ branch: "feat-c", merged: true, blocked_reason: "冲突" }, "self");
   assert.deepEqual(mergedWithBlock.map((status) => status.key), ["merged"]);
 
-  // 每个条目至少一枚：干净未合并 → 未合并；detached → detached。
+  // 每个条目至少一枚分支态：干净未合并 → 未合并；detached → detached。
   assert.deepEqual(worktreeStatuses({ branch: "feat-d" }, "self").map((status) => status.key), ["unmerged"]);
   assert.deepEqual(worktreeStatuses({ branch: "" }, "self").map((status) => status.key), ["detached"]);
 
-  // 主 checkout 不是「未合并分支」，单独一枚中性「主分支」；它是当前目录时再叠「当前」。
+  // 主分支也是分支态；当前目录不额外叠「当前」胶囊。
   assert.deepEqual(worktreeStatuses({ branch: "main", is_main: true }, "self").map((status) => status.key), ["main"]);
   assert.deepEqual(
     worktreeStatuses({ branch: "main", is_main: true, current_cwd: true }, "self").map((status) => status.key),
-    ["current", "main"],
+    ["main"],
   );
+
+  // 具体占用者只在点开详情时给出：当前会话自己不算占用者。
+  const occupancy = worktreeOccupancy({ owners: [self, another], owned_by_task: true }, "self");
+  assert.deepEqual(occupancy?.owners.map((owner) => owner.name), ["Bob"]);
+  assert.equal(occupancy?.taskOwned, true);
+  assert.equal(worktreeOccupancy({ owners: [self] }, "self"), null);
+});
+
+// 紫色占用胶囊只表达「有人占用」；具体是谁放进点击后的详情，避免胶囊被长标题撑爆。
+test("占用胶囊可点开详情且不内联占用者", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
+  const actions = readFileSync(new URL("../src/components/session/sessionWorktreeActions.ts", import.meta.url), "utf8");
+
+  assert.ok(view.includes("export function worktreeOccupancy"), "占用详情要由可单测的纯函数给出");
+  assert.ok(parts.includes("worktreeOccupancy("), "胶囊要用占用详情判断是否出现");
+  assert.ok(actions.includes("alertDialog("), "点击占用胶囊要打开详情");
+  assert.ok(parts.includes('onClick={() => showWorktreeOccupancy('), "占用胶囊必须是可点击按钮");
+  assert.ok(!parts.includes('t("sessionWorktree.occupied",'), "占用胶囊不得内联具体占用者");
+  assert.ok(!parts.includes("params.names"), "状态胶囊不承载占用者名字");
 });
 
 // 列表顺序是用户扫一眼就能看懂的状态：主分支永远第一，当前所在工作树第二，
@@ -165,7 +185,9 @@ test("session-worktree-panel", async () => {
     "sessionWorktree.unmerged",
     "sessionWorktree.conflict",
     "sessionWorktree.occupied",
-    "sessionWorktree.task",
+    "sessionWorktree.occupiedDetail",
+    "sessionWorktree.occupiedDetailSessions",
+    "sessionWorktree.occupiedDetailTask",
     "sessionWorktree.delete",
     "sessionWorktree.deleteConfirm",
     "sessionWorktree.deletePrompt",
@@ -178,6 +200,9 @@ test("session-worktree-panel", async () => {
   assert.ok(zh.includes('"sessionWorktree.button": "目录管理"'), "中文按钮标题应为目录管理");
   assert.ok(en.includes('"sessionWorktree.title": "Directory management"'), "英文面板标题应为 Directory management");
   assert.ok(en.includes('"sessionWorktree.button": "Directory management"'), "英文按钮标题应为 Directory management");
+  // 占用胶囊只写状态，不把占用者名字塞进胶囊；详情由点击打开。
+  assert.ok(zh.includes('"sessionWorktree.occupied": "占用"'), "中文占用胶囊只写「占用」");
+  assert.ok(en.includes('"sessionWorktree.occupied": "Occupied"'), "英文占用胶囊只写 Occupied");
 });
 
 // 截图暴露的排版 bug：左右留白过大，滚动条还占布局宽度。
@@ -208,12 +233,16 @@ test("目录管理面板分成会话目录与工作树两段", () => {
   assert.ok(panel.includes('t("sessionWorktree.worktreesSection")'), "下段标题用「工作树」");
   assert.ok(panel.includes("fontWeight: 600") || panel.includes("fontWeight: \"600\""), "章节标题要加粗");
 
-  // 会话目录不再有卡片框，路径本身可点
-  assert.ok(!parts.includes('border: "1px solid var(--menu-border)"') || !parts.slice(parts.indexOf("export function CurrentCwd"), parts.indexOf("export function WorktreeList")).includes('border: "1px solid var(--menu-border)"'), "会话目录不要再套卡片边框");
-  assert.ok(parts.includes("onSwitchDir"), "点击路径要打开切换窗口");
+  // 会话目录不再有卡片框或工作树形态的胶囊，路径本身可点
+  const currentCwd = parts.slice(parts.indexOf("export function CurrentCwd"), parts.indexOf("export function WorktreeList"));
+  assert.ok(!currentCwd.includes('border: "1px solid var(--menu-border)"'), "会话目录不要再套卡片边框");
+  assert.ok(!currentCwd.includes("badgeStyle"), "会话目录不要再渲染工作树形态的胶囊");
+  assert.ok(!currentCwd.includes("worktreeBadge") && !currentCwd.includes("mainCheckout"), "会话目录只展示路径与目录信息");
+  assert.ok(currentCwd.includes("onSwitchDir"), "点击路径要打开切换窗口");
   assert.ok(!panel.includes('t("sessionWorktree.switchDir")'), "不再保留独立的切换目录按钮");
+  assert.ok(!panel.includes("worktreeLabel") && !panel.includes("isWorktree="), "会话目录不再接收工作树徽标文案");
 
-  // 工作树段：右侧加号 + 一行操作
+  // 工作树段：右侧加号 + 明确的按钮，不压成一行文字链接
   assert.ok(panel.includes("sessionWorktree.create") && panel.includes("+"), "新建入口是加号");
   assert.ok(parts.includes("sortWorktreeItems("), "列表必须走统一排序");
   assert.ok(view.includes("export function sortWorktreeItems"), "排序规则要可单测");
@@ -221,6 +250,9 @@ test("目录管理面板分成会话目录与工作树两段", () => {
   assert.ok(parts.includes('t("sessionWorktree.enter")'), "保留「切换」");
   assert.ok(parts.includes('t("sessionWorktree.merge")'), "保留「合入主分支」");
   assert.ok(parts.includes('t("sessionWorktree.delete")'), "保留「删除」");
+  assert.ok(parts.includes("actionButtonStyle("), "操作要渲染成明确按钮");
+  assert.ok(!parts.includes("actionLinkStyle("), "不再用文字链接样式");
+  assert.ok(!parts.includes("{index > 0 ?"), "按钮之间不再插「/」分隔符");
 });
 
 // 新截图要求：卡片之间、卡片与容器边界都要有明确间距；状态全部落到路径下方、

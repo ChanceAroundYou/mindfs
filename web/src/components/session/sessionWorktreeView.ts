@@ -27,59 +27,76 @@ export function otherWorktreeOwners<T extends { session_key: string }>(
   return owners.filter((owner) => owner.session_key !== sessionKey);
 }
 
-export type WorktreeStatusTone = "info" | "success" | "warning" | "danger" | "ownership" | "neutral";
+export type WorktreeStatusTone = "success" | "danger" | "ownership" | "neutral";
 
 export type WorktreeStatus = {
-  key: "current" | "main" | "detached" | "merged" | "conflict" | "unmerged" | "dirty" | "occupied" | "task";
+  key: "main" | "detached" | "merged" | "conflict" | "unmerged" | "occupied";
   tone: WorktreeStatusTone;
-  params?: { names: string };
+  dirty?: boolean;
 };
 
 type WorktreeStatusInput = {
   branch?: string;
   is_main?: boolean;
-  current_cwd?: boolean;
   dirty?: boolean;
   merged?: boolean;
   blocked_reason?: string;
   owned_by_task?: boolean;
-  owners?: { session_key: string; name?: string }[];
+  owners?: WorktreeOwner[];
+};
+
+type WorktreeOwner = { session_key: string; name?: string; running?: boolean };
+
+/** 占用详情：只在用户点开胶囊时展开，胶囊本身不承载长名单。 */
+export type WorktreeOccupancy = {
+  owners: WorktreeOwner[];
+  taskOwned: boolean;
 };
 
 /**
- * 每个 worktree 至少给出一枚状态胶囊，并且只在「路径下方、按钮上方」渲染。
+ * 计算占用详情；没有其他会话、也没有任务占用时返回 null。
  *
- * 分支态是互斥的：detached > 已合并 > 冲突 > 未合并。已合并之后不再报冲突——
- * 已经进主线的工作区，合并可行性对它没有意义，两个胶囊并排只会自相矛盾。
+ * 当前会话自己不算占用者：它就在这个目录里工作。
+ */
+export function worktreeOccupancy(
+  item: { owners?: WorktreeOwner[]; owned_by_task?: boolean },
+  sessionKey: string,
+): WorktreeOccupancy | null {
+  const owners = otherWorktreeOwners(item.owners, sessionKey);
+  const taskOwned = !!item.owned_by_task;
+  if (owners.length === 0 && !taskOwned) return null;
+  return { owners, taskOwned };
+}
+
+/**
+ * 状态胶囊只保留两个正交维度：分支态一枚、占用一枚。
+ *
+ * 分支态互斥：detached > 已合并 > 冲突 > 未合并；已合并之后不再报冲突——
+ * 已经进主线的工作区，合并可行性对它没有意义。有改动并进分支态文本，
+ * 当前目录靠列表边框高亮：两者都不再各占一枚胶囊。
+ *
+ * 占用胶囊只说明「有人占用」，具体名字由 worktreeOccupancy 在点击后给出。
  */
 export function worktreeStatuses(item: WorktreeStatusInput, sessionKey: string): WorktreeStatus[] {
-  const out: WorktreeStatus[] = [];
-  if (item.current_cwd) out.push({ key: "current", tone: "info" });
-
+  let branchStatus: WorktreeStatus;
   if (item.is_main) {
     // 主 checkout 的 branch 只是主线名，不是「未合并分支」；用独立的胶囊说明身份。
-    out.push({ key: "main", tone: "neutral" });
+    branchStatus = { key: "main", tone: "neutral" };
   } else if (!item.branch) {
-    out.push({ key: "detached", tone: "neutral" });
+    branchStatus = { key: "detached", tone: "neutral" };
   } else if (item.merged) {
-    out.push({ key: "merged", tone: "success" });
+    branchStatus = { key: "merged", tone: "success" };
   } else if (item.blocked_reason) {
-    out.push({ key: "conflict", tone: "danger" });
+    branchStatus = { key: "conflict", tone: "danger" };
   } else {
-    out.push({ key: "unmerged", tone: "neutral" });
+    branchStatus = { key: "unmerged", tone: "neutral" };
   }
+  if (item.dirty) branchStatus.dirty = true;
 
-  if (item.dirty) out.push({ key: "dirty", tone: "warning" });
-
-  const others = otherWorktreeOwners(item.owners, sessionKey);
-  if (others.length > 0) {
-    out.push({
-      key: "occupied",
-      tone: "ownership",
-      params: { names: others.map((owner) => owner.name || owner.session_key).join("、") },
-    });
+  const out: WorktreeStatus[] = [branchStatus];
+  if (worktreeOccupancy(item, sessionKey)) {
+    out.push({ key: "occupied", tone: "ownership" });
   }
-  if (item.owned_by_task) out.push({ key: "task", tone: "ownership" });
   return out;
 }
 

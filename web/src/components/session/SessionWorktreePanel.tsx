@@ -123,9 +123,6 @@ export function SessionWorktreePanel({
             <CurrentCwd
               dir={currentDir}
               branch={state.cwd_branch}
-              isWorktree={!!state.cwd_is_worktree}
-              mainLabel={t("sessionWorktree.mainCheckout")}
-              worktreeLabel={t("sessionWorktree.worktreeBadge")}
               switchHint={t("sessionWorktree.switchHint")}
               disabled={!canRepoint || busy}
               onSwitchDir={openPicker}
