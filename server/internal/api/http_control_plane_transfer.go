@@ -189,7 +189,7 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		st := g.state()
-		if st.demoted {
+		if st.demoted && !(r.Method == http.MethodGet && isTransferPath(path)) {
 			respondJSON(w, http.StatusConflict, map[string]any{
 				"error":         "controller_demoted",
 				"transfer_id":   st.demotedID,
@@ -231,26 +231,30 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-type transferCallerMode bool
+type transferCallerMode uint8
 
 const (
-	// transferSyncOnly 只允许回环或 control-sync token：普通 relay token 不能
-	// 创建、读取列表或提交交接。
-	transferSyncOnly transferCallerMode = false
-	// transferTargetRelay 额外允许目标实例的 relay token 上报 ready / abort。
-	transferTargetRelay transferCallerMode = true
+	// transferSyncOnly 只允许主控回环或 control-sync token。
+	transferSyncOnly transferCallerMode = iota
+	// transferTargetRelay 额外允许目标实例的 relay token（ready/abort），
+	// 目标本身是 edge/worker，不能先被角色门槛挡掉。
+	transferTargetRelay
+	// transferTargetRead 允许目标用 relay token 或 legacy control-sync token
+	// 读取自己那一次 transfer 的终态。
+	transferTargetRead
 )
 
 func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, mode transferCallerMode) bool {
-	if !h.NodeRole.Capabilities().AuthoritativeControlPlane {
-		respondError(w, http.StatusForbidden, errInvalidRequest("controller transfers are controller-only"))
-		return false
-	}
 	if h.ControlPlaneTransfers == nil {
 		respondError(w, http.StatusNotFound, errInvalidRequest("controller transfers unavailable"))
 		return false
 	}
+	controller := h.NodeRole.Capabilities().AuthoritativeControlPlane
 	if isLoopbackRequest(r) {
+		if !controller {
+			respondError(w, http.StatusForbidden, errInvalidRequest("controller transfers are controller-only"))
+			return false
+		}
 		return true
 	}
 	// 签名覆盖 POST 的原始 body：先完整读入再放回，handler 才能继续解码。
@@ -259,16 +263,39 @@ func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Requ
 		h.transferUnauthorized(w)
 		return false
 	}
-	if h.ControlSyncToken != "" && controlsync.VerifySyncRequest(r, body, controlsync.SyncVerifyOptions{
+	syncOK := h.ControlSyncToken != "" && controlsync.VerifySyncRequest(r, body, controlsync.SyncVerifyOptions{
 		Token: h.ControlSyncToken, Nonces: h.syncNonceCache(),
-	}) == nil {
+	}) == nil
+	if syncOK && controller {
 		return true
 	}
-	if mode == transferTargetRelay && h.transferTargetRelayAuthorized(r) {
+	if syncOK && mode == transferTargetRead && h.transferTargetSyncAuthorized(r) {
 		return true
+	}
+	if mode != transferSyncOnly && h.transferTargetRelayAuthorized(r) {
+		return true
+	}
+	if !controller {
+		respondError(w, http.StatusForbidden, errInvalidRequest("controller transfers are controller-only"))
+		return false
 	}
 	h.transferUnauthorized(w)
 	return false
+}
+
+// transferTargetSyncAuthorized 覆盖 edge 继任者没有 relay token 的情况：
+// legacy control-sync token 是共享凭据，用 transfer 的 to_instance_id 与请求
+// instance 头对齐，至少保证它读的是自己那次交接。
+func (h *HTTPHandler) transferTargetSyncAuthorized(r *http.Request) bool {
+	instanceID := strings.TrimSpace(relayRequestInstance(r))
+	if instanceID == "" {
+		return false
+	}
+	if role := strings.TrimSpace(r.URL.Query().Get("role")); role != "" && role != "edge" {
+		return false
+	}
+	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
+	return err == nil && tr.ToInstanceID == instanceID
 }
 
 func (h *HTTPHandler) transferUnauthorized(w http.ResponseWriter) {
@@ -388,7 +415,7 @@ func (h *HTTPHandler) handleControlPlaneTransferCreate(w http.ResponseWriter, r 
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferGet(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r, transferSyncOnly) {
+	if !h.transferControllerOnly(w, r, transferTargetRead) {
 		return
 	}
 	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
@@ -454,43 +481,58 @@ func (h *HTTPHandler) handleControlPlaneTransferAbort(w http.ResponseWriter, r *
 	respondJSON(w, http.StatusOK, tr)
 }
 
-// snapshotAuthorized 接受两类凭据，且都不记录 token 本身：
+type snapshotCallerKind uint8
+
+const (
+	snapshotCallerNone snapshotCallerKind = iota
+	snapshotCallerLegacySync
+	snapshotCallerTargetRelay
+)
+
+// snapshotCaller 接受两类凭据，且都不记录 token 本身：
 //  1. legacy control-sync token（带完整签名）；
 //  2. relay token，且它的 instance 正是某次 active transfer 的继任者。
 //
 // 普通 relay token 不能读快照 —— 否则任何 worker 都能拿到口令 hash。
-func (h *HTTPHandler) snapshotAuthorized(r *http.Request) bool {
+func (h *HTTPHandler) snapshotCaller(r *http.Request) snapshotCallerKind {
 	token := relayRequestToken(r)
 	if token == "" {
-		return false
+		return snapshotCallerNone
 	}
 	if h.ControlSyncToken != "" && token == h.ControlSyncToken {
 		role := strings.TrimSpace(r.URL.Query().Get("role"))
 		if role != "" && role != "edge" {
-			return false
+			return snapshotCallerNone
 		}
-		return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
+		if verifyRelaySignature(r, token, h.syncNonceCache()) != nil {
+			return snapshotCallerNone
+		}
+		return snapshotCallerLegacySync
 	}
 	instanceID := relayRequestInstance(r)
 	if h.RelayTokens == nil || instanceID == "" || h.ControlPlaneTransfers == nil {
-		return false
+		return snapshotCallerNone
 	}
 	if !h.ControlPlaneTransfers.IsActiveTarget(r.Context(), instanceID) {
-		return false
+		return snapshotCallerNone
 	}
 	rec, err := h.RelayTokens.VerifyRelayToken(r.Context(), instanceID, token, time.Now())
 	if err != nil || rec.InstanceID != instanceID {
-		return false
+		return snapshotCallerNone
 	}
 	role := strings.TrimSpace(r.URL.Query().Get("role"))
 	if role != "" && role != rec.Role {
-		return false
+		return snapshotCallerNone
 	}
-	return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
+	if verifyRelaySignature(r, token, h.syncNonceCache()) != nil {
+		return snapshotCallerNone
+	}
+	return snapshotCallerTargetRelay
 }
 
 func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {
-	if !h.snapshotAuthorized(r) {
+	caller := h.snapshotCaller(r)
+	if caller == snapshotCallerNone {
 		respondError(w, http.StatusForbidden, errControlSyncUnauthorized)
 		return
 	}
@@ -512,5 +554,19 @@ func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.R
 		writeTransferError(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, snapshot)
+	resp := map[string]any{
+		"schema_version": snapshot.SchemaVersion,
+		"generation":     snapshot.Generation,
+		"base_rev":       snapshot.BaseRev,
+		"head_rev":       snapshot.HeadRev,
+		"domains":        snapshot.Domains,
+		"users":          snapshot.Users,
+		"bindings":       snapshot.Bindings,
+		"snapshot_hash":  snapshot.SnapshotHash,
+	}
+	// 只有继任者的 relay token 才拿到 control-sync token；legacy edge 本来就有它。
+	if caller == snapshotCallerTargetRelay && h.ControlSyncToken != "" {
+		resp["control_sync_token"] = h.ControlSyncToken
+	}
+	respondJSON(w, http.StatusOK, resp)
 }

@@ -456,6 +456,19 @@ func TestSnapshotUsesSingleConsistentSQLiteView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stable snapshot: %v", err)
 	}
+	hash, err := SnapshotHash(stable)
+	if err != nil {
+		t.Fatalf("snapshot hash: %v", err)
+	}
+	if hash != stable.SnapshotHash || hash == "" {
+		t.Fatalf("snapshot hash = %q want %q", stable.SnapshotHash, hash)
+	}
+	changed := stable
+	changed.HeadRev++
+	other, err := SnapshotHash(changed)
+	if err != nil || other == hash {
+		t.Fatalf("changed hash = %q err = %v want different from %q", other, err, hash)
+	}
 	if stable.BaseRev != 0 || len(stable.Domains) != 2 {
 		t.Fatalf("stable snapshot = %+v", stable)
 	}

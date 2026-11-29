@@ -2,7 +2,10 @@ package controlsync
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -103,9 +106,34 @@ type ControlPlaneSnapshot struct {
 	SchemaVersion int                 `json:"schema_version"`
 	Generation    int64               `json:"generation"`
 	BaseRev       int64               `json:"base_rev"`
+	HeadRev       int64               `json:"head_rev"`
 	Domains       map[string][]Record `json:"domains"`
 	Users         []Record            `json:"users"`
 	Bindings      []Binding           `json:"bindings"`
+	SnapshotHash  string              `json:"snapshot_hash,omitempty"`
+}
+
+// SnapshotHash 对快照的内容字段求 canonical JSON 的 sha256；调用方收到快照后
+// 用它验证载荷未被代理或中间节点改写。哈希本身不参与哈希。
+func SnapshotHash(snap ControlPlaneSnapshot) (string, error) {
+	payload := struct {
+		SchemaVersion int                 `json:"schema_version"`
+		Generation    int64               `json:"generation"`
+		HeadRev       int64               `json:"head_rev"`
+		Domains       map[string][]Record `json:"domains"`
+		Users         []Record            `json:"users"`
+		Bindings      []Binding           `json:"bindings"`
+	}{
+		SchemaVersion: snap.SchemaVersion, Generation: snap.Generation,
+		HeadRev: snap.HeadRev, Domains: snap.Domains,
+		Users: snap.Users, Bindings: snap.Bindings,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("controlsync: snapshot hash: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Snapshot 按域名读出整份控制面副本。base_rev 只回显给继任者用于增量比较，
@@ -156,14 +184,21 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 			}
 		}
 	}
-	return ControlPlaneSnapshot{
+	snap := ControlPlaneSnapshot{
 		SchemaVersion: SyncSchemaVersion,
 		Generation:    generation,
 		BaseRev:       baseRev,
+		HeadRev:       head,
 		Domains:       domains,
 		Users:         domains[DomainUsers],
 		Bindings:      bindings,
-	}, nil
+	}
+	hash, err := SnapshotHash(snap)
+	if err != nil {
+		return ControlPlaneSnapshot{}, err
+	}
+	snap.SnapshotHash = hash
+	return snap, nil
 }
 
 // RenewLoopBody 是续约循环的单拍实现，便于用短 TTL 测试而不留后台 goroutine。

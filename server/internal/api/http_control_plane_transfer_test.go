@@ -298,11 +298,11 @@ func TestTransferEndpointsRoleAndState(t *testing.T) {
 	if !guard.Demoted() {
 		t.Fatal("commit must demote old controller")
 	}
-	if rec = serveHTTP(router, localTransferRequest(http.MethodGet, "/api/control-plane/transfer/tr_test", nil)); rec.Code != http.StatusConflict {
+	if rec = serveHTTP(router, localTransferRequest(http.MethodGet, "/api/control-plane/transfer/tr_test", nil)); rec.Code != http.StatusOK {
 		t.Fatalf("demoted get code = %d body = %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "controller_demoted") {
-		t.Fatalf("demoted body = %s", rec.Body.String())
+	if rec = serveHTTP(router, localTransferRequest(http.MethodPost, "/api/control-plane/transfer/tr_test/commit", nil)); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "controller_demoted") {
+		t.Fatalf("demoted write code = %d body = %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -352,7 +352,9 @@ func TestAbortUnfreezesBeforeCommitOnly(t *testing.T) {
 func TestSnapshotAuthorization(t *testing.T) {
 	const syncToken = "sync-token"
 	const relayToken = "relay-token"
-	svc := &fakeTransferService{targets: map[string]bool{"worker-new": true}, snapshot: controlsync.ControlPlaneSnapshot{SchemaVersion: 1, Generation: 3}}
+	svc := &fakeTransferService{targets: map[string]bool{"worker-new": true}, snapshot: controlsync.ControlPlaneSnapshot{
+		SchemaVersion: 1, Generation: 3, HeadRev: 9, SnapshotHash: "deadbeef",
+	}}
 	relays := fakeRelayVerifier{"worker-new": relayToken, "other": "other-token"}
 	h := transferTestHandler(svc, nodeinfo.RoleController, nil, relays).Routes()
 
@@ -376,6 +378,13 @@ func TestSnapshotAuthorization(t *testing.T) {
 				var out map[string]any
 				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out["generation"] != float64(3) {
 					t.Fatalf("snapshot body = %s err = %v", rec.Body.String(), err)
+				}
+				if out["head_rev"] != float64(9) || out["snapshot_hash"] != "deadbeef" {
+					t.Fatalf("snapshot meta = %s", rec.Body.String())
+				}
+				wantToken := tc.name == "target relay token"
+				if got, ok := out["control_sync_token"]; ok != wantToken || (wantToken && got != syncToken) {
+					t.Fatalf("control_sync_token = %v present=%v want=%v body=%s", got, ok, wantToken, rec.Body.String())
 				}
 			}
 		})
@@ -542,5 +551,29 @@ func TestTransferSnapshotUnstableIsRetryable(t *testing.T) {
 	}
 	if got := transferErrorCode(err); got != "transfer_snapshot_unstable" {
 		t.Fatalf("code = %q", got)
+	}
+}
+
+func TestTransferGetAllowsTargetCredentials(t *testing.T) {
+	svc := &fakeTransferService{tr: controlsync.Transfer{ID: "tr_1", ToInstanceID: "worker-new"}}
+	relays := fakeRelayVerifier{"worker-new": "relay-token"}
+
+	edge := transferTestHandler(svc, nodeinfo.RoleEdge, NewControllerTransferGuard(), nil).Routes()
+	req := remoteTransferRequest(http.MethodGet, "/api/control-plane/transfer/tr_1?role=edge", nil)
+	signSyncBodyRequest(t, req, "sync-token", "worker-new", nil)
+	if rec := serveHTTP(edge, req); rec.Code != http.StatusOK {
+		t.Fatalf("edge sync token get code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	req = remoteTransferRequest(http.MethodGet, "/api/control-plane/transfer/tr_1?role=edge", nil)
+	signSyncBodyRequest(t, req, "sync-token", "other-instance", nil)
+	if rec := serveHTTP(edge, req); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong instance sync get code = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	worker := transferTestHandler(svc, nodeinfo.RoleWorker, NewControllerTransferGuard(), relays).Routes()
+	req = remoteTransferRequest(http.MethodGet, "/api/control-plane/transfer/tr_1?role=worker", nil)
+	signQueryRequest(t, req, "relay-token", "worker-new")
+	if rec := serveHTTP(worker, req); rec.Code != http.StatusOK {
+		t.Fatalf("worker relay get code = %d body = %s", rec.Code, rec.Body.String())
 	}
 }

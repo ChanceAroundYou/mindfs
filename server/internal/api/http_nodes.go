@@ -24,6 +24,9 @@ func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !nodeinfo.Normalize(string(h.NodeRole)).Capabilities().CanServeControlPlane() &&
 			nodeinfo.IsControlPlane(r.URL.Path) &&
+			// 目标端要用 relay token POST ready/abort 并轮询 GET transfer；
+			// 端点自身做调用方鉴权，这里不能只按角色挡掉。
+			!isTransferPath(r.URL.Path) &&
 			!h.isLocalCLIRequest(r) {
 			respondError(w, http.StatusForbidden, errInvalidRequest("node_is_worker"))
 			return
