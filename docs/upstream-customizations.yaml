@@ -14231,12 +14231,12 @@ groups:
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/startup.go:ControlSync *startupControlSyncConfig `json:"control_sync"`'
       - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, effectiveConfigPath(*configFlag))'
-      - 'server/app/control_sync.go:if nodeRole == nodeinfo.RoleWorker {'
+      - 'server/app/control_sync.go:if !nodeRole.Capabilities().CanHostControlSync {'
       - 'server/app/control_sync.go:if cfg.Role == controlsync.RolePrimary && cfg.Token == "" {'
       - 'server/app/control_sync.go:root := w.capturer.WriteCapture(next)'
       - 'server/app/control_sync.go:proxy.BlockedDomain = blockedDomainChecker(store)'
       - 'server/app/control_sync.go:cards, err := store.ListOpenConflicts(ctx)'
-      - 'server/app/server.go:controlSync, err := startControlSync(ctx, opts.ControlSync, nodeinfo.Normalize(opts.Role), configDir, controlSyncStores{'
+      - 'server/app/server.go:controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, controlSyncStores{'
       - 'server/app/server.go:root = controlSync.wrapRoot(inner)'
       - 'server/app/workspace.go:m.controlSyncWiringOf().applyTo(handler)'
       - 'web/src/shared/controlMode.ts:export function controlModeBanner('
@@ -16832,7 +16832,7 @@ groups:
       - 'server/app/node_identity.go:const ('
       - 'server/app/node_identity.go:PrimaryNodeID   = "home"'
       - 'server/app/node_identity.go:case edge && instance != "":'
-      - 'server/internal/api/http_nodes.go:"id":      strings.TrimSpace(h.NodeID),'
+      - 'server/internal/api/http_nodes.go:body["id"] = strings.TrimSpace(h.NodeID)'
       - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodesValidateName(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/nodes/store.go:func NameConflicts(existing, incoming []NodeConnection) (NodeConnection, bool) {'
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNode(nodeId: string | null | undefined): boolean {'
@@ -18378,3 +18378,45 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
       - 'web/src/components/session/SessionCardTopBadges.tsx:G-TC：这 6px 一直算进行高'
       - 'web/tests/session-status-badges.test.mjs:带顶部徽标的会话行高度恒定'
+
+  # ── 三角色客户端模型（controller / worker / edge） ─────────────────
+  # 基础模型组。后续的 profile 切换、worker relay、主控绑定与交接各自另立组号。
+  - id: G-TD
+    title: "客户端三角色模型：controller / worker / edge + 能力矩阵"
+    kind: feature
+    symptom: "边控端升级后仍按旧字符串判断角色；worker 被当成唯一非主控，edge 与 controller 无法区分；未知 role 静默回落导致 UI/控制面暴露面判断错误；后续 worker relay 与主控交接没有可用的角色守卫。"
+    why: "上游只有 control / worker 两值，edge 是 control_sync 子角色。本 fork 要把角色收敛成 controller / worker / edge 三值，并用 Capabilities 取代散落的 Role 字符串比较；合上游若丢失，edge 会重新变回 control+同步子角色，worker relay 的装配守卫、主控交接的继任者校验与 worker 的 403 边界都会失效。旧值 control 必须继续归一成 controller，否则存量四节点升级即坏。"
+    files:
+      - server/internal/nodeinfo/
+      - server/internal/api/http_frontend.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http.go
+      - server/internal/api/http_node_role_test.go
+      - server/app/node_identity.go
+      - server/app/server.go
+      - server/app/control_sync.go
+      - server/app/control_sync_pairing.go
+      - server/app/workspace.go
+      - server/app/control_sync_test.go
+      - server/internal/controlsync/pairing.go
+      - server/internal/controlsync/pairing_test.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/node_name.go
+      - scripts/mindfs-iso.sh
+      - scripts/deploy-pcwin.sh
+    tests:
+      - server/internal/nodeinfo/role_test.go
+      - server/internal/api/http_node_role_test.go
+      - server/internal/controlsync/pairing_test.go
+      - server/app/control_sync_test.go
+    # 锚点：合上游后这些行必须仍在，否则说明三角色模型被覆盖。
+    anchors:
+      - 'server/internal/nodeinfo/role.go:RoleEdge Role = "edge"'
+      - 'server/internal/nodeinfo/role.go:func EffectiveRole(nodeRole, controlSyncRole string) Role {'
+      - 'server/internal/nodeinfo/role.go:PromotionNeedsSnapshot'
+      - 'server/internal/api/http_frontend.go:body["legacyRole"] = string(nodeinfo.RoleControl)'
+      - 'server/internal/api/http_nodes.go:Capabilities().CanServeControlPlane()'
+      - 'server/internal/controlsync/pairing.go:doc["role"] = "edge"'
+      - 'server/internal/nodeinfo/role_test.go:func TestEffectiveRole(t *testing.T) {'
+      - 'server/internal/api/http_node_role_test.go:legacyRole=control'

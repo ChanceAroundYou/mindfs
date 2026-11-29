@@ -140,7 +140,7 @@ func TestPairLeavesNothingOnFailure(t *testing.T) {
 			role:    "worker",
 			token:   pairTestToken,
 			schema:  SyncSchemaVersion,
-			wantSub: "requires a control node",
+			wantSub: "requires a controller node",
 		},
 		{
 			name:    "schema mismatch",
@@ -208,8 +208,8 @@ func TestPairPromotesWorkerRoleToControl(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc["role"] != "control" {
-		t.Fatalf("role = %#v", doc["role"])
+	if doc["role"] != "edge" {
+		t.Fatalf("role = %#v, want edge after pairing a worker", doc["role"])
 	}
 }
 

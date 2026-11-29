@@ -7,15 +7,18 @@ func TestNormalize(t *testing.T) {
 		in   string
 		want Role
 	}{
-		{"", RoleControl},
-		{"control", RoleControl},
-		{"  CONTROL  ", RoleControl},
+		{"", RoleController},
+		{"control", RoleController},
+		{"  CONTROL  ", RoleController},
+		{"controller", RoleController},
 		{"worker", RoleWorker},
 		{" Worker ", RoleWorker},
-		// 未知值必须回落 control：猜成 worker 会让节点丧失全部 UI，
-		// 猜成 control 只是多提供几个没人用的端点。
-		{"nonsense", RoleControl},
-		{"headless", RoleControl},
+		{"edge", RoleEdge},
+		{"  EDGE  ", RoleEdge},
+		// 未知值必须回落 controller：猜成 worker 会让节点丧失全部 UI，
+		// 猜成 controller 只是多提供几个没人用的端点。
+		{"nonsense", RoleController},
+		{"headless", RoleController},
 	}
 	for _, tc := range cases {
 		if got := Normalize(tc.in); got != tc.want {
@@ -24,13 +27,63 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-func TestZeroValueIsControl(t *testing.T) {
+func TestZeroValueIsController(t *testing.T) {
 	var r Role
 	if r.IsWorker() {
-		t.Fatal("zero Role must behave as control, not worker")
+		t.Fatal("zero Role must behave as controller, not worker")
 	}
-	if Normalize(string(r)) != RoleControl {
-		t.Fatal("zero Role must normalize to control")
+	if Normalize(string(r)) != RoleController {
+		t.Fatal("zero Role must normalize to controller")
+	}
+}
+
+func TestCapabilities(t *testing.T) {
+	controller := RoleController.Capabilities()
+	if !controller.ServesUI || !controller.AuthoritativeControlPlane ||
+		!controller.ServesDataPlane || !controller.RunsRelayHub ||
+		!controller.AcceptsEnrollment || !controller.CanHostControlSync {
+		t.Fatalf("controller capabilities = %+v", controller)
+	}
+	if controller.DialsRelay || !controller.CanServeControlPlane() {
+		t.Fatalf("controller must not dial relay and must serve control plane: %+v", controller)
+	}
+
+	worker := RoleWorker.Capabilities()
+	if worker.ServesUI || worker.AuthoritativeControlPlane || worker.CanServeControlPlane() ||
+		worker.CanHostControlSync || !worker.ServesDataPlane || !worker.DialsRelay ||
+		!worker.CanBePromoted || !worker.PromotionNeedsSnapshot {
+		t.Fatalf("worker capabilities = %+v", worker)
+	}
+
+	edge := RoleEdge.Capabilities()
+	if !edge.ServesUI || edge.AuthoritativeControlPlane || !edge.MirrorsControlPlane ||
+		!edge.ProxiesControlPlane || !edge.ServesDataPlane || !edge.DialsRelay ||
+		!edge.CanHostControlSync || !edge.CanBePromoted || edge.PromotionNeedsSnapshot {
+		t.Fatalf("edge capabilities = %+v", edge)
+	}
+}
+
+func TestEffectiveRole(t *testing.T) {
+	cases := []struct {
+		nodeRole string
+		syncRole string
+		want     Role
+	}{
+		{"", "", RoleController},
+		{"control", "", RoleController},
+		{"control", "primary", RoleController},
+		{"controller", "primary", RoleController},
+		// 存量边控配置：node.role=control + control_sync.role=edge
+		{"control", "edge", RoleEdge},
+		{"", "edge", RoleEdge},
+		{"controller", "edge", RoleEdge},
+		{"edge", "", RoleEdge},
+		{"worker", "", RoleWorker},
+	}
+	for _, tc := range cases {
+		if got := EffectiveRole(tc.nodeRole, tc.syncRole); got != tc.want {
+			t.Fatalf("EffectiveRole(%q, %q) = %q, want %q", tc.nodeRole, tc.syncRole, got, tc.want)
+		}
 	}
 }
 

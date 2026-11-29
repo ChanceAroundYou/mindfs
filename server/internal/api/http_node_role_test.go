@@ -13,8 +13,8 @@ import (
 // /health 是前端唯一能顺手学到「这台机器在控制面里是谁」的地方（探活同一个请求）。
 // 主控据此把 relay 通道并回同一台设备的节点行；不带 instanceId 就永远配不上号。
 func TestHealthReportsInstanceID(t *testing.T) {
-	// 边控端在 nodeinfo 里仍是 control（edge 是同步角色，不是节点角色）。
-	h := &HTTPHandler{NodeRole: nodeinfo.RoleControl, InstanceID: "hasee"}
+	// 边控端现在是独立的 role=edge，不再是 control + 同步子角色。
+	h := &HTTPHandler{NodeRole: nodeinfo.RoleEdge, InstanceID: "hasee"}
 
 	for _, tc := range []struct {
 		name       string
@@ -32,8 +32,8 @@ func TestHealthReportsInstanceID(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode /health: %v (%s)", err, rec.Body.String())
 			}
-			if body["ok"] != true || body["role"] != "control" {
-				t.Fatalf("/health = %v, want ok+role=control", body)
+			if body["ok"] != true || body["role"] != "edge" {
+				t.Fatalf("/health = %v, want ok+role=edge", body)
 			}
 			got, _ := body["instanceId"].(string)
 			if got != tc.want {
@@ -92,16 +92,17 @@ func TestWorkerRejectsControlPlaneAndKeepsDataPlane(t *testing.T) {
 	}
 }
 
-// 默认角色必须等于改造前的行为：零值 "" = control，不配置就不能变。
-func TestControlRoleIsTheDefault(t *testing.T) {
-	for _, role := range []nodeinfo.Role{"", nodeinfo.RoleControl, "unknown-value"} {
+// 默认角色必须等于改造前的行为：零值 "" / 旧值 control = controller，不配置就不能变。
+// edge 同样提供控制面（副本/代理），不能被当成 worker 拦掉。
+func TestControllerRoleIsTheDefault(t *testing.T) {
+	for _, role := range []nodeinfo.Role{"", nodeinfo.RoleControl, nodeinfo.RoleController, "unknown-value", nodeinfo.RoleEdge} {
 		h := &HTTPHandler{NodeRole: role}
 		rec := httptest.NewRecorder()
 		h.rejectControlPlaneOnWorker(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		})).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
 		if rec.Code == http.StatusForbidden {
-			t.Fatalf("role %q must behave like control, but /api/nodes was blocked", role)
+			t.Fatalf("role %q must behave like controller/edge, but /api/nodes was blocked", role)
 		}
 	}
 }
@@ -128,9 +129,11 @@ func TestHealthReportsRole(t *testing.T) {
 		role nodeinfo.Role
 		want string
 	}{
-		{nodeinfo.RoleControl, "control"},
+		{nodeinfo.RoleControl, "controller"}, // 旧值归一成 controller
+		{nodeinfo.RoleController, "controller"},
 		{nodeinfo.RoleWorker, "worker"},
-		{"", "control"}, // 零值归一成 control
+		{nodeinfo.RoleEdge, "edge"},
+		{"", "controller"}, // 零值归一成 controller
 	} {
 		h := &HTTPHandler{NodeRole: tc.role}
 		rec := httptest.NewRecorder()
@@ -141,6 +144,10 @@ func TestHealthReportsRole(t *testing.T) {
 		body := rec.Body.String()
 		if !strings.Contains(body, `"ok":true`) || !strings.Contains(body, `"role":"`+tc.want+`"`) {
 			t.Fatalf("role %q: health body = %s, want ok:true + role %q", tc.role, body, tc.want)
+		}
+		// 旧字符串 control 在一个发布周期内仍要能读到。
+		if tc.want == "controller" && !strings.Contains(body, `"legacyRole":"control"`) {
+			t.Fatalf("role %q: health body = %s, want legacyRole=control", tc.role, body)
 		}
 	}
 }
@@ -155,12 +162,12 @@ func TestNodeInfoReportsStaticAvailability(t *testing.T) {
 		t.Fatalf("node-info body = %s, want static:false when StaticDir is empty", rec.Body.String())
 	}
 
-	h = &HTTPHandler{NodeRole: nodeinfo.RoleControl, StaticDir: "/srv/web"}
+	h = &HTTPHandler{NodeRole: nodeinfo.RoleController, StaticDir: "/srv/web"}
 	rec = httptest.NewRecorder()
 	h.handleNodeInfo(rec, httptest.NewRequest(http.MethodGet, "/api/node-info", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, `"static":true`) || !strings.Contains(body, `"role":"control"`) {
-		t.Fatalf("node-info body = %s, want static:true + role control", body)
+	if !strings.Contains(body, `"static":true`) || !strings.Contains(body, `"role":"controller"`) {
+		t.Fatalf("node-info body = %s, want static:true + role controller", body)
 	}
 }
 

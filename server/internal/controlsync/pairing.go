@@ -124,8 +124,10 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {
 	// 边缘要出页面（主控端不可达时靠它继续用），而 role=worker 的节点根本不注入
 	// 静态目录 —— 留着 worker 会让「配对成功」表现为一个 403 的空页面。
+	// 三角色模型里边控就是 role=edge；旧值 control + control_sync.role=edge 仍能归一，
+	// 但新写回配置直接用新值，避免继续制造两套表达。
 	if role, _ := doc["role"].(string); strings.EqualFold(strings.TrimSpace(role), "worker") {
-		doc["role"] = "control"
+		doc["role"] = "edge"
 	}
 	section, ok := doc["control_sync"].(map[string]any)
 	if !ok {
@@ -176,8 +178,8 @@ func probePrimaryHealth(ctx context.Context, client *http.Client, base *url.URL)
 	if !health.OK {
 		return fmt.Errorf("control_sync: %s reports unhealthy", endpoint.String())
 	}
-	if !strings.EqualFold(strings.TrimSpace(health.Role), "control") {
-		return fmt.Errorf("control_sync: %s is role=%q, pairing requires a control node",
+	if role := strings.ToLower(strings.TrimSpace(health.Role)); role != "controller" && role != "control" {
+		return fmt.Errorf("control_sync: %s is role=%q, pairing requires a controller node",
 			endpoint.String(), strings.TrimSpace(health.Role))
 	}
 	return nil

@@ -199,10 +199,10 @@ func (m *workspaceManager) controlSyncWiringOf() *controlSyncWiring {
 	return m.controlSync
 }
 
-// Role 返回节点角色；零值归一成 control，默认等于改造前的行为。
+// Role 返回节点角色；零值归一成 controller，默认等于改造前的行为。
 func (m *workspaceManager) Role() nodeinfo.Role {
 	if m == nil {
-		return nodeinfo.RoleControl
+		return nodeinfo.RoleController
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

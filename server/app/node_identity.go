@@ -16,6 +16,15 @@ const (
 	PrimaryNodeName = "主控"
 )
 
+// effectiveNodeRole 把 node.role 与 control_sync.role 合并成三角色模型里的角色。
+func effectiveNodeRole(opts StartOptions) nodeinfo.Role {
+	controlSyncRole := ""
+	if opts.ControlSync != nil {
+		controlSyncRole = opts.ControlSync.Role
+	}
+	return nodeinfo.EffectiveRole(opts.Role, controlSyncRole)
+}
+
 // resolveNodeIdentity 决定本机在节点表与前端里的身份。
 //
 // 顺序：显式 node.id/name > 边缘的 control_sync.instance_id > 主机名 > 主控缺省。
@@ -29,12 +38,14 @@ func resolveNodeIdentity(opts StartOptions) (string, string) {
 	name := strings.TrimSpace(opts.NodeName)
 
 	instance := ""
-	edge := false
+	controlSyncRole := ""
 	if opts.ControlSync != nil {
 		instance = strings.TrimSpace(opts.ControlSync.InstanceID)
-		edge = strings.EqualFold(strings.TrimSpace(opts.ControlSync.Role), "edge")
+		controlSyncRole = opts.ControlSync.Role
 	}
-	worker := nodeinfo.Normalize(opts.Role).IsWorker()
+	role := nodeinfo.EffectiveRole(opts.Role, controlSyncRole)
+	edge := role == nodeinfo.RoleEdge
+	worker := role == nodeinfo.RoleWorker
 	host, _ := os.Hostname()
 	host = strings.TrimSpace(host)
 

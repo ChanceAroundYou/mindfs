@@ -18,7 +18,6 @@ import (
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
 	"mindfs/server/internal/kanban"
-	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/preferences"
@@ -283,7 +282,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if opts.ControlSync != nil {
 		opts.ControlSync.BuildVersion = opts.Version
 	}
-	controlSync, err := startControlSync(ctx, opts.ControlSync, nodeinfo.Normalize(opts.Role), configDir, controlSyncStores{
+	controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, controlSyncStores{
 		auth:      authStore,
 		prefs:     sharedPrefs,
 		nodes:     sharedNodes,
@@ -405,11 +404,12 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 	// 运行节点不注入静态目录：serveStaticAsset 首行 staticDir == "" 的守卫
 	// 就此关闭前端服务，不需要额外的开关。
+	role := effectiveNodeRole(opts)
 	staticDir := ""
-	if nodeinfo.Normalize(opts.Role) != nodeinfo.RoleWorker {
+	if role.Capabilities().ServesUI {
 		staticDir = resolveStaticDir()
 	}
-	workspaces.SetRole(nodeinfo.Normalize(opts.Role))
+	workspaces.SetRole(role)
 	nodeID, nodeName := resolveNodeIdentity(opts)
 	workspaces.SetNodeIdentity(nodeID, nodeName)
 	workspaces.SetHandlerDefaults(staticDir, func() string { return localCLIToken })

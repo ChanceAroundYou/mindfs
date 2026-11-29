@@ -335,7 +335,7 @@ func loadStartupConfig(path string) (startupConfig, error) {
 }
 
 // defaultStartupConfigPath 返回 <config-dir>/config.json；拿不到配置目录时返回 ok=false
-// （读不到就让零值生效，role 回到 control —— 与不配置时行为一致）。
+// （读不到就让零值生效，role 回到 controller —— 与不配置时行为一致）。
 // 复用 autoStartConfigDir：它算的正是同一个 <UserConfigDir>/mindfs。
 func defaultStartupConfigPath() (string, bool) {
 	dir, err := autoStartConfigDir()

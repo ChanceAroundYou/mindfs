@@ -160,8 +160,8 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 	if !opts.Enabled {
 		return nil, nil
 	}
-	if nodeRole == nodeinfo.RoleWorker {
-		return nil, fmt.Errorf("control_sync: node role is worker, control sync needs role=control")
+	if !nodeRole.Capabilities().CanHostControlSync {
+		return nil, fmt.Errorf("control_sync: node role=%s cannot host control sync (needs controller or edge)", nodeRole)
 	}
 	cfg := controlsync.Config{
 		Enabled:      true,

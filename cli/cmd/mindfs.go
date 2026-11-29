@@ -108,7 +108,7 @@ func main() {
 	configFlag := flag.String("config", "", "mindfs startup config file; defaults to <config-dir>/config.json when present. Command-line flags override file values")
 	agentConfigFlag := flag.String("agent-config", "", "extra agents.json file for customizable agent(ACP-protocol) and shell")
 	notifyScriptFlag := flag.String("notify-script", "", "executable script for notification events; receives JSON payload on stdin")
-	roleFlag := flag.String("role", "", "node role: control (default, serves UI + control plane) or worker (data plane only)")
+	roleFlag := flag.String("role", "", "node role: controller (default, UI + authoritative control plane), worker (data plane only, optional relay), or edge (UI + control-plane replica/proxy)")
 	routerModeFlag := flag.String("router-mode", "", "task router mode: off (default), shadow, route, coordinate")
 	routerAgentFlag := flag.String("router-agent", "", "task router agent name (default claude)")
 	routerModelFlag := flag.String("router-model", "", "task router model; empty = agent default")

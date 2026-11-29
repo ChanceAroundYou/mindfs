@@ -33,7 +33,7 @@ type HTTPHandler struct {
 	StaticDirProvider func() string
 	Version           string
 	LocalCLIToken     string
-	// NodeRole 决定这台机器提不提供控制面。零值 "" 视为 RoleControl
+	// NodeRole 决定这台机器提不提供控制面/前端。零值 "" 视为 RoleController
 	// —— 默认必须等于改造前的行为，否则升级不改配置就坏。
 	NodeRole nodeinfo.Role
 	// NodeID/NodeName 是本机身份，/api/node-info 原样回给前端。

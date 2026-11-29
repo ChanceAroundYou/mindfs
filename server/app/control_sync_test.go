@@ -85,7 +85,7 @@ func TestStartControlSyncRejectsWorkerNode(t *testing.T) {
 	_, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, Token: syncTestToken,
 	}, nodeinfo.RoleWorker, cfgDir, stores)
-	if err == nil || !strings.Contains(err.Error(), "role=control") {
+	if err == nil || !strings.Contains(err.Error(), "role=worker") {
 		t.Fatalf("err = %v，worker 上应拒绝启用同步", err)
 	}
 }
