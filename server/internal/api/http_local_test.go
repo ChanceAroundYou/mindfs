@@ -22,6 +22,8 @@ type fakeLocalAdmin struct {
 	activateErr   error
 	restartReason string
 	restartErr    error
+	acceptReq     LocalTransferAcceptRequest
+	acceptErr     error
 }
 
 func (f *fakeLocalAdmin) Status(context.Context) (LocalStatus, error) {
@@ -45,6 +47,11 @@ func (f *fakeLocalAdmin) ActivateProfile(_ context.Context, name string, force, 
 func (f *fakeLocalAdmin) Restart(_ context.Context, reason string) (LocalRestartResult, error) {
 	f.restartReason = reason
 	return LocalRestartResult{Restarting: true, RestartStrategy: "spawn"}, f.restartErr
+}
+
+func (f *fakeLocalAdmin) AcceptTransfer(_ context.Context, req LocalTransferAcceptRequest) (LocalTransferAcceptResult, error) {
+	f.acceptReq = req
+	return LocalTransferAcceptResult{TransferID: req.TransferID, State: "standby"}, f.acceptErr
 }
 
 func localTestHandler(admin LocalAdmin) *HTTPHandler {
@@ -217,6 +224,8 @@ func TestLocalErrorMapping(t *testing.T) {
 		{name: "explicit config", admin: &fakeLocalAdmin{activateErr: ErrLocalProfileExplicit}, path: "/local/api/profiles/activate", body: `{"name":"home"}`, want: http.StatusConflict},
 		{name: "busy without force", admin: &fakeLocalAdmin{activateErr: ErrLocalBusy}, path: "/local/api/profiles/activate", body: `{"name":"home"}`, want: http.StatusConflict},
 		{name: "manual restart", admin: &fakeLocalAdmin{restartErr: ErrLocalManualRestart}, path: "/local/api/restart", body: `{"reason":"x"}`, want: http.StatusConflict},
+		{name: "transfer invalid", admin: &fakeLocalAdmin{acceptErr: ErrLocalTransferInvalid}, path: "/local/api/transfer/accept", body: `{"controller_url":"http://127.0.0.1:7331","transfer_id":"tr_1"}`, want: http.StatusBadRequest},
+		{name: "transfer busy", admin: &fakeLocalAdmin{acceptErr: ErrLocalTransferBusy}, path: "/local/api/transfer/accept", body: `{"controller_url":"http://127.0.0.1:7331","transfer_id":"tr_1"}`, want: http.StatusConflict},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -228,6 +237,29 @@ func TestLocalErrorMapping(t *testing.T) {
 				t.Fatalf("code = %d, want %d body=%s", rec.Code, tt.want, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestLocalTransferAcceptValidatesAndForwards(t *testing.T) {
+	admin := &fakeLocalAdmin{}
+	h := localTestHandler(admin)
+	body := `{"controller_url":" http://127.0.0.1:7331/mindfs ","transfer_id":" tr_1 ","wait_seconds":5,"force":true}`
+	r := withLocalWriteHeaders(localRequest(http.MethodPost, "/local/api/transfer/accept", body))
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if admin.acceptReq.ControllerURL != "http://127.0.0.1:7331/mindfs" || admin.acceptReq.TransferID != "tr_1" ||
+		admin.acceptReq.WaitSeconds != 5 || !admin.acceptReq.Force {
+		t.Fatalf("accept request = %+v", admin.acceptReq)
+	}
+
+	bad := withLocalWriteHeaders(localRequest(http.MethodPost, "/local/api/transfer/accept", `{"controller_url":"","transfer_id":""}`))
+	rec = httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, bad)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty request code = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

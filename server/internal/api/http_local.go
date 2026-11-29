@@ -37,6 +37,7 @@ type LocalAdmin interface {
 	ValidateProfile(ctx context.Context, name string) error
 	ActivateProfile(ctx context.Context, name string, force, restart bool) (LocalActivateResult, error)
 	Restart(ctx context.Context, reason string) (LocalRestartResult, error)
+	AcceptTransfer(ctx context.Context, req LocalTransferAcceptRequest) (LocalTransferAcceptResult, error)
 }
 
 // LocalStatus 是 GET /local/api/status 的响应体。
@@ -86,6 +87,27 @@ type LocalRestartResult struct {
 	RequiresManual  bool   `json:"requires_manual"`
 }
 
+// LocalTransferAcceptRequest 是目标端接管主控的本地请求。它只能由回环管理面
+// 发起；旧主控地址与 transfer id 指向的外部 HTTP 调用由 app 层执行。
+type LocalTransferAcceptRequest struct {
+	ControllerURL string `json:"controller_url"`
+	TransferID    string `json:"transfer_id"`
+	Profile       string `json:"profile,omitempty"`
+	WaitSeconds   int    `json:"wait_seconds,omitempty"`
+	Force         bool   `json:"force,omitempty"`
+}
+
+type LocalTransferAcceptResult struct {
+	TransferID      string `json:"transfer_id"`
+	Profile         string `json:"profile"`
+	State           string `json:"state"`
+	Generation      int64  `json:"generation"`
+	HeadRev         int64  `json:"head_rev"`
+	Restarting      bool   `json:"restarting"`
+	RestartStrategy string `json:"restart_strategy,omitempty"`
+	RequiresManual  bool   `json:"requires_manual"`
+}
+
 // 本地管理面的语义错误。app 层返回这些 sentinel，handler 统一映射状态码；
 // 其余错误一律 500，避免把文件权限、磁盘错误伪装成客户端问题。
 var (
@@ -94,6 +116,8 @@ var (
 	ErrLocalProfileExplicit = errors.New("explicit -config cannot be switched at runtime")
 	ErrLocalBusy            = errors.New("node is busy")
 	ErrLocalManualRestart   = errors.New("manual restart required")
+	ErrLocalTransferInvalid = errors.New("transfer request invalid")
+	ErrLocalTransferBusy    = errors.New("transfer cannot proceed on this node")
 )
 
 const (
@@ -109,6 +133,7 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 		r.Post("/profiles/{name}/validate", h.handleLocalValidate)
 		r.Post("/profiles/activate", h.handleLocalActivate)
 		r.Post("/restart", h.handleLocalRestart)
+		r.Post("/transfer/accept", h.handleLocalTransferAccept)
 	})
 }
 
@@ -212,6 +237,33 @@ func (h *HTTPHandler) handleLocalRestart(w http.ResponseWriter, r *http.Request)
 	respondJSON(w, http.StatusOK, result)
 }
 
+func (h *HTTPHandler) handleLocalTransferAccept(w http.ResponseWriter, r *http.Request) {
+	if !h.localGuard(w, r, true) {
+		return
+	}
+	if h.LocalAdmin == nil {
+		respondError(w, http.StatusServiceUnavailable, errors.New("local admin not available on this node"))
+		return
+	}
+	var req LocalTransferAcceptRequest
+	if err := decodeLocalJSON(w, r, &req); err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	req.ControllerURL = strings.TrimSpace(req.ControllerURL)
+	req.TransferID = strings.TrimSpace(req.TransferID)
+	if req.ControllerURL == "" || req.TransferID == "" {
+		respondError(w, http.StatusBadRequest, ErrLocalTransferInvalid)
+		return
+	}
+	result, err := h.LocalAdmin.AcceptTransfer(r.Context(), req)
+	if err != nil {
+		h.writeLocalError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, result)
+}
+
 func decodeLocalJSON(w http.ResponseWriter, r *http.Request, out any) error {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, localMaxBody))
 	if err := decoder.Decode(out); err != nil {
@@ -306,8 +358,11 @@ func (h *HTTPHandler) writeLocalError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrLocalProfileNotFound), errors.Is(err, ErrLocalProfileInvalid):
 		respondError(w, http.StatusUnprocessableEntity, err)
-	case errors.Is(err, ErrLocalProfileExplicit), errors.Is(err, ErrLocalBusy), errors.Is(err, ErrLocalManualRestart):
+	case errors.Is(err, ErrLocalProfileExplicit), errors.Is(err, ErrLocalBusy), errors.Is(err, ErrLocalManualRestart),
+		errors.Is(err, ErrLocalTransferBusy):
 		respondError(w, http.StatusConflict, err)
+	case errors.Is(err, ErrLocalTransferInvalid):
+		respondError(w, http.StatusBadRequest, err)
 	default:
 		respondError(w, http.StatusInternalServerError, err)
 	}

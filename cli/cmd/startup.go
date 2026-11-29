@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -425,6 +426,17 @@ func explicitStartupSelection(path string) profile.Selection {
 //     MarkBootAttempt；此刻起任何配置/校验失败都会 MarkFailure + 回滚；
 //   - 显式 -config：不做任何状态标记与回滚，失败就是失败。
 func loadStartupConfigWithProfile(path string) (startupConfig, startupProfile, error) {
+	// 交接的本地收尾先于任何 profile 解析：如果上次在 commit 之后、激活之前崩溃，
+	// 这里补完导入/激活，下面的 ResolveForBoot 才会看到继任者的 profile。
+	if strings.TrimSpace(path) == "" {
+		if configDir, err := autoStartConfigDir(); err == nil {
+			if changed, err := app.RecoverTransfer(context.Background(), configDir); err != nil {
+				log.Printf("[transfer] recovery failed: %v", err)
+			} else if changed {
+				log.Printf("[transfer] recovered pending handoff from %s", configDir)
+			}
+		}
+	}
 	boot, err := resolveStartupSelection(path, true)
 	if err != nil {
 		return startupConfig{}, boot, err

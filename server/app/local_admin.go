@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 
 	"mindfs/internal/profile"
 	"mindfs/server/internal/api"
@@ -23,8 +24,13 @@ type localAdmin struct {
 	version  string
 	addr     string
 	role     nodeinfo.Role
+	opts     StartOptions
 	busy     func() bool
 	update   *update.Service
+	// transferMu 串行化本进程的接管：两个并发 accept 都写同一份 manifest 会互相覆盖。
+	transferMu sync.Mutex
+	// restartSelf 单独留出注入点：AcceptTransfer 的测试不能真的重启测试进程。
+	restartSelf func() (string, error)
 	// controllerURL 只对边缘有意义：配对后指向主控。
 	controllerURL string
 }
@@ -47,6 +53,10 @@ func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, u
 	if opts.ControlSync != nil {
 		controllerURL = strings.TrimSpace(opts.ControlSync.PrimaryURL)
 	}
+	var restartSelf func() (string, error)
+	if updateSvc != nil {
+		restartSelf = updateSvc.RestartSelf
+	}
 	return &localAdmin{
 		store:         store,
 		profile:       sel,
@@ -54,8 +64,10 @@ func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, u
 		version:       opts.Version,
 		addr:          addr,
 		role:          effectiveNodeRole(opts),
+		opts:          opts,
 		busy:          busy,
 		update:        updateSvc,
+		restartSelf:   restartSelf,
 		controllerURL: controllerURL,
 	}
 }
