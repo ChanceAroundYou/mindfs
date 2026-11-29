@@ -1,7 +1,7 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
 - 日期：2026-11-29
-- 状态：执行中（Task 0 对账已完成；Task 1–7 待执行）
+- 状态：执行中（Task 0–4 已完成；Task 5–7 待执行）
 - 前置设计：`docs/superpowers/specs/2026-11-28-router-task-owner-design.md`
 - 前置实现计划：`docs/superpowers/plans/2026-11-28-router-message-and-advancement.md`
 - 产品收敛：`docs/superpowers/specs/2026-11-28-router-raven-aionui-convergence.md`
