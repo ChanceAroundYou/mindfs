@@ -22,7 +22,7 @@ import {
   type DirectorySortMode,
   type FileEntry,
 } from "../services/prefs/directorySort";
-import { APP_DOCUMENT_TITLE, AppProps, CHILD_SESSION_PAGE_SIZE, MULTI_PROJECT_SESSION_LIMIT, ManagedRootPayload, SESSION_PAGE_SIZE } from "./appMisc";
+import { APP_DOCUMENT_TITLE, AppProps, CHILD_SESSION_PAGE_SIZE, ManagedRootPayload, SESSION_PAGE_SIZE } from "./appMisc";
 import { MainViewMode, URLState } from "./appPath";
 import { useActionHandlers, type ActionHandlers } from "./useActionHandlers";
 import { useI18n } from "../i18n";

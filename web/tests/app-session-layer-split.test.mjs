@@ -21,7 +21,7 @@ test("session aggregation delegates cohesive core and multi-project reload hooks
   assert.match(core, /useSessionMetadata\(/);
   assert.match(core, /useMultiProjectSessions\(/);
   assert.match(core, /useSessionStreamCache\(/);
-  assert.match(core, /loadMultiProjectSessionGroups, loadMoreMultiProjectSessions/);
+  assert.match(core, /loadMultiProjectSessionGroups/);
   assert.match(reload, /MULTI_PROJECT_RELOAD_DEBOUNCE_MS/);
   assert.match(reload, /useReplyingSessionPoll\(/);
   assert.ok(layer.indexOf("useAppSessionReload(") < layer.indexOf("useAppMultiProjectReload({"));

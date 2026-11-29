@@ -11,7 +11,6 @@ import type { FilePayload } from "../services/file";
 import type { GitDiffPayload, GitHistoryItem, GitHistoryPayload, GitStatusItem, GitStatusPayload, GitWorktreeItem } from "../services/git";
 import type { MessageKey, MessageParams } from "../i18n";
 import type { PluginSourceBundle, PluginOutput, ViewPlugin } from "../plugins/manager";
-import type { ProjectSessionGroup } from "../components/session/SessionList";
 import type { ProjectTreeTab } from "../components/file/fileTreeTypes";
 import type { RelatedFile, Session } from "../services/session";
 import type { UpdateState } from "../services/update";
@@ -104,7 +103,6 @@ export type UseAppViewCompositionParams = {
   loadChildSessionsForParent: (parent: SessionItem, options?: { beforeTime?: string; }) => Promise<{ hasMore: boolean; }>;
   loadKanbanTasks: (rootId?: string | null, force?: boolean) => Promise<void>;
   loadMoreGitHistory: (targetRootID?: string) => Promise<void>;
-  loadMoreMultiProjectSessions: (group: ProjectSessionGroup) => Promise<void>;
   loadingExternalSessions: boolean;
   loadingOlderExternalSessions: boolean;
   loadingOlderSessions: boolean;

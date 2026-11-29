@@ -122,7 +122,6 @@ export type ProjectSessionListProps = {
   onRename?: (session: SessionItem, nextName: string) => Promise<boolean> | boolean;
   onDelete?: (session: SessionItem, options?: { confirm?: boolean }) => Promise<void> | void;
   onArchive?: (session: SessionItem, archived: boolean) => Promise<boolean> | boolean;
-  onLoadMoreProject?: (group: ProjectSessionGroup) => Promise<void> | void;
   onLoadChildren?: (
     session: SessionItem,
     options?: { beforeTime?: string },

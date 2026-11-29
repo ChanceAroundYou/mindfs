@@ -12,7 +12,7 @@ import React, {
 } from "react";
 import type { QueuedUserMessage } from "../../shared/sessionTypes";
 import type { SendShortcut } from "../../shared/sendShortcut";
-import { APP_DOCUMENT_TITLE, AppProps, CHILD_SESSION_PAGE_SIZE, MULTI_PROJECT_SESSION_LIMIT, ManagedRootPayload, SESSION_PAGE_SIZE } from "../../app/appMisc";
+import { APP_DOCUMENT_TITLE, AppProps, CHILD_SESSION_PAGE_SIZE, ManagedRootPayload, SESSION_PAGE_SIZE } from "../../app/appMisc";
 import { MainViewMode, URLState } from "../../app/appPath";
 import { AttachedFileContext, Exchange, GitFileStat, MultiProjectSessionGroup, PendingSend, RelatedFileClickTarget, SessionItem, SessionMode, SessionQueueItem, SlashCommandResult, ViewerSelection, WSStatus } from "../../app/appSession";
 import type { ActionHandlers } from "../../app/useActionHandlers";

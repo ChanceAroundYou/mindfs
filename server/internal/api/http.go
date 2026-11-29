@@ -98,7 +98,6 @@ const (
 	maxUploadMemoryBytes  = 32 << 20
 	maxUploadFileCount    = 20
 	sessionListPageSize   = 50
-	multiRootSessionLimit = 6
 	childSessionPageSize  = 20
 	childSessionMaxLimit  = 50
 	clientIDHeaderName    = "X-MindFS-Client-ID"

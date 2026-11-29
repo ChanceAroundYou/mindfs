@@ -30,7 +30,6 @@ import type { GitHistoryItem, GitHistoryPayload, GitStatusItem, GitStatusPayload
 import type { MessageKey, MessageParams } from "../i18n";
 import type { PluginSourceBundle } from "../plugins/manager";
 import type { PluginOutput, ViewPlugin } from "../plugins/manager";
-import type { ProjectSessionGroup } from "../components/session/SessionList";
 import type { ProjectTreeTab } from "../components/file/fileTreeTypes";
 import type { RelatedFile, Session } from "../services/session";
 import type { RelatedFileClickTarget } from "./appSession";
@@ -68,7 +67,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     handleSyncSession, handleTaskSessionDrawerOpen, hasMoreExternalSessions, hasMoreSessions,
     importMenuOpen, importMenuRef, importingExternalSessionKeys, interactionModeRef,
     kanbanTasks, kanbanTasksLoading, lastMainSessionSnapshotRef, loadChildSessionsForParent,
-    loadKanbanTasks, loadMoreGitHistory, loadMoreMultiProjectSessions, loadingExternalSessions,
+    loadKanbanTasks, loadMoreGitHistory, loadingExternalSessions,
     loadingOlderExternalSessions, loadingOlderSessions, mainDirectoryErrorRef, mainEntriesRef,
     mainView, mainViewRef, managedRootByIdRef, managedRootByKeyRef, managedRootIds,
     multiProjectPendingByKey, multiProjectSessionGroups, multiProjectSessionsEnabled, multiProjectSessionsLoading,
@@ -437,7 +436,6 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     archiveLoading,
     archivedGroups,
     handleSelectArchivedSession,
-    loadMoreMultiProjectSessions,
     loadChildSessionsForParent,
     sessionSearchResults,
     sessions: sessionsWithPresence,

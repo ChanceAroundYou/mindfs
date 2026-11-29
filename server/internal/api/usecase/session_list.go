@@ -57,13 +57,11 @@ func (s *Service) ListSessions(ctx context.Context, in ListSessionsInput) (ListS
 	return ListSessionsOutput{Sessions: items, TotalCount: totalCount}, nil
 }
 
-func (s *Service) ListMultiRootSessions(ctx context.Context, in ListMultiRootSessionsInput) (ListMultiRootSessionsOutput, error) {
+// ListMultiRootSessions 返回每个项目下的全部顶层会话。侧栏默认全量展示，
+// 没有按项目分页/截断的语义。
+func (s *Service) ListMultiRootSessions(ctx context.Context) (ListMultiRootSessionsOutput, error) {
 	if err := s.ensureRegistry(); err != nil {
 		return ListMultiRootSessionsOutput{}, err
-	}
-	limit := in.LimitPerRoot
-	if limit <= 0 {
-		limit = 6
 	}
 	groups := make([]SessionRootGroup, 0)
 	for _, root := range s.Registry.ListRoots() {
@@ -78,7 +76,7 @@ func (s *Service) ListMultiRootSessions(ctx context.Context, in ListMultiRootSes
 		if totalCount <= 0 {
 			continue
 		}
-		items, err := manager.List(ctx, session.ListOptions{TopLevelOnly: true, Limit: limit})
+		items, err := manager.List(ctx, session.ListOptions{TopLevelOnly: true})
 		if err != nil {
 			return ListMultiRootSessionsOutput{}, err
 		}

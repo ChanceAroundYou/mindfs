@@ -7,9 +7,9 @@
  * （保持源码正则断言可命中，配合 source-map 注册）。
  */
 import { useCallback, useMemo, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
-import { MULTI_PROJECT_SESSION_LIMIT, ManagedRootPayload, SESSION_PAGE_SIZE, useResponsive } from "./appMisc";
+import { ManagedRootPayload, useResponsive } from "./appMisc";
 import { rootNodeKey } from "./appPath";
-import { Exchange, MultiProjectSessionGroup, SessionItem, isTopLevelSessionItem, toSessionItem } from "./appSession";
+import { Exchange, MultiProjectSessionGroup, SessionItem, toSessionItem } from "./appSession";
 import { useActionHandlers } from "./useActionHandlers";
 import { useNotificationSound } from "./useNotificationSound";
 import { useExternalSessionImport } from "./useExternalSessionImport";
@@ -23,7 +23,6 @@ import { useSessionLifecycle } from "./useSessionLifecycle";
 import { useSessionSearch } from "./useSessionSearch";
 import { useSessionSidebarView } from "./useSessionSidebarView";
 import { useSessionStreamCache } from "./useSessionStreamCache";
-import { type ProjectSessionGroup } from "../components/session/SessionList";
 import { useI18n } from "../i18n";
 import { protectedAPIReady } from "../services/net/api";
 import { getActiveNode, getNodeById, getNodes } from "../services/net/nodeRegistry";
@@ -298,7 +297,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
           getNodeIdForRoot(String(currentRootIdRef.current || "")) ||
           String(getActiveNode()?.id || "").trim();
         try {
-          const groups = await sessionService.fetchMultiRootSessions(MULTI_PROJECT_SESSION_LIMIT);
+          const groups = await sessionService.fetchMultiRootSessions();
           for (const g of groups) allGroups.push({ ...g, _nodeId: fallbackNodeId });
         } catch {
           notifyNodeLoadFailedRef.current({
@@ -314,7 +313,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         const failed: boolean[] = [];
         nodeFetchResults = await Promise.all(nodeIds.map(async (nid, i) => {
           try {
-            const gs = await sessionService.fetchMultiRootSessions(MULTI_PROJECT_SESSION_LIMIT, nid);
+            const gs = await sessionService.fetchMultiRootSessions(nid);
             failed[i] = false;
             return gs.map((g) => ({ ...g, _nodeId: nid }));
           } catch (err) {
@@ -403,52 +402,9 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
       }
     }
   }, [applyPendingToMultiProjectGroups, multiProjectSessionsEnabled]);
-  const loadMoreMultiProjectSessions = useCallback(
-    async (group: ProjectSessionGroup) => {
-      const topLevelSessions = group.sessions.filter(isTopLevelSessionItem);
-      const oldest = topLevelSessions[topLevelSessions.length - 1]?.updated_at || "";
-      if (!group.rootId || !oldest) {
-        return;
-      }
-      const previousLoaded = topLevelSessions.length;
-      const groupNid = String((group as any)._nodeId || "").trim();
-      const payload = await sessionService.fetchSessions(group.rootId, {
-        nodeId: groupNid || getNodeIdForRoot(group.rootId),
-        beforeTime: oldest,
-        limit: SESSION_PAGE_SIZE,
-        topLevel: true,
-        includeChildren: true,
-      });
-      const nextItems = payload.items
-        .concat(payload.pinnedItems)
-        .map((item) => toSessionItem(group.rootId, { ...(item as any), root_id: group.rootId, _nodeId: groupNid }))
-        .filter((item): item is SessionItem => !!item);
-      setMultiProjectSessionGroups((prev) =>
-        applyPendingToMultiProjectGroups(
-          prev.map((current) => {
-            if (String((current as any)._nodeId || "").trim() !== groupNid || current.rootId !== group.rootId) {
-              return current;
-            }
-            const sessions = applyPinSnapshot(
-              mergeSessionItems(current.sessions, nextItems),
-              group.rootId,
-            );
-            return {
-              ...current,
-              sessions,
-              totalCount: previousLoaded + payload.totalCount,
-            };
-          }),
-          multiProjectPendingRef.current,
-        ),
-      );
-    },
-    [applyPendingToMultiProjectGroups, mergeSessionItems],
-  );
 
   return {
     promotePendingSessionForRoot,
     loadMultiProjectSessionGroups,
-    loadMoreMultiProjectSessions,
   };
 }

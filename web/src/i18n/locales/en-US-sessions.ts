@@ -19,7 +19,6 @@ export const enUSSessions = {
   "sessionList.childTreeRecent": "Child sessions: latest 3 shown (tap to expand all)",
   "sessionList.childTreeAll": "Child sessions: all expanded (tap to collapse)",
   "sessionList.remainingChildren": "{count} child sessions left",
-  "sessionList.remainingSessions": "{count} sessions left",
   "sessionList.taskGroupTitle": "Sessions in {name}",
   "sessionList.taskGroupFallback": "Task sessions",
   "sessionList.taskGroupMenu": "Task group menu",

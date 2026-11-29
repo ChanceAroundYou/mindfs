@@ -215,7 +215,6 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
   const {
     promotePendingSessionForRoot,
     loadMultiProjectSessionGroups,
-    loadMoreMultiProjectSessions,
   } = useMultiProjectSessions({
     applyPendingToMultiProjectGroups,
     applyPinSnapshot,
@@ -285,7 +284,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     handleRenameSession, handleSyncSession,
     updateSessionRelatedFilesForKey, updateSessionRelatedWorktreeForKey,
     updateSessionAgentForKey, getInputSession, handleSetPlanMode,
-    promotePendingSessionForRoot, loadMultiProjectSessionGroups, loadMoreMultiProjectSessions,
+    promotePendingSessionForRoot, loadMultiProjectSessionGroups,
     resolveRuntimeMetaForSession, appendAgentChunkForSession, appendThoughtChunkForSession,
     appendToolCallForSession, appendTodoUpdateForSession, appendPlanUpdateForSession,
     appendCompactNoticeForSession, attachContextWindowToLatestAssistant,

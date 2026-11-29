@@ -48,10 +48,6 @@ type ListSessionsOutput struct {
 	TotalCount int
 }
 
-type ListMultiRootSessionsInput struct {
-	LimitPerRoot int
-}
-
 type SessionRootGroup struct {
 	RootID            string
 	RootName          string

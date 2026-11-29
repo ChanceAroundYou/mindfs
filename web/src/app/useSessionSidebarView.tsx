@@ -62,7 +62,6 @@ export type SessionSidebarViewParams = {
   multiProjectSessionsLoading: boolean;
   currentRootNodeId?: string | null;
   treeSortMode: DirectorySortMode;
-  loadMoreMultiProjectSessions: (group: ProjectSessionGroup) => Promise<void> | void;
 
   // 单项目列表 / 搜索
   sessions: SessionItem[];
@@ -131,7 +130,6 @@ export function useSessionSidebarView({
   currentRootId,
   currentRootNodeId,
   treeSortMode,
-  loadMoreMultiProjectSessions,
   sessions,
   sessionSearchResults,
   sessionSearchQuery,
@@ -306,7 +304,6 @@ export function useSessionSidebarView({
         onRename={handleRenameSession}
         onDelete={handleDeleteSession}
         onArchive={handleArchiveSession}
-        onLoadMoreProject={loadMoreMultiProjectSessions}
         onLoadChildren={loadChildSessionsForParent}
         onOpenArchivePanel={openArchivePanel}
       />

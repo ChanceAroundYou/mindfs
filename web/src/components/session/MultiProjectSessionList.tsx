@@ -9,10 +9,8 @@ import { SessionCardMemo } from "./SessionCard";
 import { SESSION_ROW_GAP_PX, TOP_BADGE_LIFT_PX } from "./SessionCardTopBadges";
 import {
   ArchiveHeaderButton,
-  MAIN_SESSION_ICON_OFFSET,
-  MULTI_PROJECT_VISIBLE_LIMIT,
-  PinIcon,
   SUB_SESSION_ICON_OFFSET,
+  PinIcon,
   ToggleRowButton,
   isSessionSyncing,
 } from "./sessionListShared";
@@ -41,7 +39,6 @@ export function MultiProjectSessionList({
   onRename,
   onDelete,
   selectedNodeId = "",
-  onLoadMoreProject,
   onLoadChildren,
   onArchive,
   onOpenArchivePanel,
@@ -57,10 +54,8 @@ export function MultiProjectSessionList({
     orderedGroups,
     sessionByKey,
     togglePinnedProject,
-    loadMoreProject,
     handleProjectHeaderToggle,
     expandedProjects,
-    loadingProjects,
     groupDefaultExpanded,
     groupScopeKey,
     buildRows,
@@ -69,15 +64,12 @@ export function MultiProjectSessionList({
     cycleChild,
     loadingChildren,
     childStateKey,
-    topLevelSessionsForGroup,
-    topLevelRowCount,
   } = useMultiProjectSessionList({
     groups,
     selectedKey,
     selectedRootId,
     selectedNodeId,
     projectSortMode,
-    onLoadMoreProject,
     onLoadChildren,
   });
 
@@ -136,15 +128,8 @@ export function MultiProjectSessionList({
               const expanded = expandedProjects[groupKey] ?? groupDefaultExpanded(group);
               const pinned = !!pinnedProjects[groupKey];
               const groupColor = String((group as any)._nodeColor || resolveGroupColor(group as any, {}, nodes as any) || PALETTE[0]);
-              const topLevelSessions = topLevelSessionsForGroup(group.sessions);
               const sessions = expanded ? group.sessions : [];
               const rows = buildRows(sessions, group.rootId, groupNodeId);
-              const remaining = Math.max(0, group.totalCount - topLevelSessions.length);
-              // 预算按行算：任务组只占 1 行（用户 2026-11-20「无论展开还是收起，
-              // 把会话组作为一个会话」）。按会话算的话，组里 4 条会话会吃掉 4 份
-              // 预算，列表还空着就冒出「还有 N 个会话」。
-              const topLevelRows = topLevelRowCount(group.sessions);
-              const projectLoading = !!loadingProjects[groupKey];
               const groupUnreachable = (group as any)._unreachable === true;
               return (
                 <section key={groupKey} style={{ minWidth: 0 }}>
@@ -153,7 +138,7 @@ export function MultiProjectSessionList({
                       color={groupColor}
                       label={group.rootName || group.rootId}
                       collapsed={!expanded}
-                      onClick={() => void handleProjectHeaderToggle(group)}
+                      onClick={() => handleProjectHeaderToggle(group)}
                       notice={groupUnreachable ? t("sessionList.nodeUnreachable") : undefined}
                     />
                     <button
@@ -265,15 +250,6 @@ export function MultiProjectSessionList({
                         />
                       );
                     })}
-                    {expanded && topLevelRows >= MULTI_PROJECT_VISIBLE_LIMIT && remaining > 0 ? (
-                      <ToggleRowButton
-                        loading={projectLoading}
-                        label={projectLoading ? t("sessionList.loading") : t("sessionList.remainingSessions", { count: remaining })}
-                        showExpandIcon={!projectLoading}
-                        marginLeft={MAIN_SESSION_ICON_OFFSET}
-                        onClick={() => void loadMoreProject(group)}
-                      />
-                    ) : null}
                   </div>
                 </section>
               );

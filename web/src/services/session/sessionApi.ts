@@ -72,12 +72,9 @@ export async function fetchSessions(
   }
 }
 
-export async function fetchMultiRootSessions(limitPerRoot = 6, nodeId?: string): Promise<MultiRootSessionGroup[]> {
+export async function fetchMultiRootSessions(nodeId?: string): Promise<MultiRootSessionGroup[]> {
   try {
     const params = new URLSearchParams({ multi_root: "1" });
-    if (limitPerRoot > 0) {
-      params.set("limit_per_root", String(limitPerRoot));
-    }
     const data = await withNodeRetry(() => protectedJSON<any>(appURL("/api/sessions", params, (nodeId as any))));
     const groups = Array.isArray(data?.groups) ? data.groups : [];
     return groups.map((group: any) => ({

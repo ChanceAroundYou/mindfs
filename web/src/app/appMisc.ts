@@ -16,8 +16,6 @@ import React, { useEffect, useState } from "react";
 
 export const CHILD_SESSION_PAGE_SIZE = 100;
 
-export const MULTI_PROJECT_SESSION_LIMIT = 6;
-
 export const SESSION_PAGE_SIZE = 50;
 
 export const APP_DOCUMENT_TITLE = BRAND.name;

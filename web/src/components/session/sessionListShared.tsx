@@ -3,7 +3,6 @@ import { useI18n } from "../../i18n/index";
 import type { ChildTreeMode } from "./sessionChildTreeMode";
 import type { ForkSessionSource, SessionItem } from "./sessionListTypes";
 
-export const MULTI_PROJECT_VISIBLE_LIMIT = 6;
 export const MAIN_SESSION_ICON_OFFSET = "2px";
 export const SUB_SESSION_ICON_OFFSET = "0px";
 
