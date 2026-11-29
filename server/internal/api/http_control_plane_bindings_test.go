@@ -55,62 +55,27 @@ func bindingDecode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any 
 }
 
 // handler 级全流程：同一套路由 + 真 Store，钉住 200/幂等/409/takeover/403。
-func TestControlPlaneBindingHandlers(t *testing.T) {
+// HTTP claim 端点必须关闭：启动 claim 直接走 store，运行期换主只走 transfer commit。
+func TestControlPlaneBindingClaimHTTPDisabled(t *testing.T) {
 	store := bindingTestAPIStore(t)
 	h := bindingTestHandler(store, nodeinfo.RoleController)
 	routes := h.Routes()
-
-	post := func(body string) *httptest.ResponseRecorder {
-		return serveHTTP(routes, bindingClaimRequest(body))
-	}
-	const base = `"controller_id":"home","controller_instance_id":"inst-a"`
-	if rec := post(`{"account_id":"u_1",` + base + `}`); rec.Code != http.StatusOK {
-		t.Fatalf("首次 claim code=%d body=%s", rec.Code, rec.Body.String())
-	} else if gen := bindingDecode(t, rec)["generation"]; gen != float64(1) {
-		t.Fatalf("首次 generation=%v", gen)
-	}
-	if rec := post(`{"account_id":"u_1",` + base + `,"generation":4}`); rec.Code != http.StatusOK {
-		t.Fatalf("幂等 claim code=%d body=%s", rec.Code, rec.Body.String())
-	} else if gen := bindingDecode(t, rec)["generation"]; gen != float64(4) {
-		t.Fatalf("幂等 generation=%v", gen)
-	}
-	if rec := post(`{"account_id":"u_1","controller_id":"hasee","controller_instance_id":"inst-b"}`); rec.Code != http.StatusConflict {
-		t.Fatalf("异 controller code=%d body=%s", rec.Code, rec.Body.String())
-	} else {
-		body := bindingDecode(t, rec)
-		if body["error"] != "controller_conflict" {
-			t.Fatalf("冲突 body=%v", body)
-		}
-		if owner := body["binding"].(map[string]any)["controller_id"]; owner != "home" {
-			t.Fatalf("冲突未回当前持有者：%v", owner)
-		}
-		if strings.Contains(rec.Body.String(), "token") || strings.Contains(rec.Body.String(), "password") {
-			t.Fatalf("绑定响应泄漏凭据：%s", rec.Body.String())
-		}
-	}
-	// 租约未过期的 takeover 仍 409。
-	if rec := post(`{"account_id":"u_1","controller_id":"hasee","controller_instance_id":"inst-b","takeover":true}`); rec.Code != http.StatusConflict {
-		t.Fatalf("未过期 takeover code=%d body=%s", rec.Code, rec.Body.String())
-	}
-	// 推进注入时钟后接管：generation 严格 +1。
-	store.SetClock(func() time.Time { return time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC) })
-	if rec := post(`{"account_id":"u_1","controller_id":"hasee","controller_instance_id":"inst-b","generation":4,"takeover":true}`); rec.Code != http.StatusOK {
-		t.Fatalf("接管 code=%d body=%s", rec.Code, rec.Body.String())
-	} else {
-		body := bindingDecode(t, rec)
-		if body["generation"] != float64(5) || body["previous_controller"] != "home" {
-			t.Fatalf("接管 body=%v", body)
-		}
-	}
-	for _, bad := range []string{
-		`{"controller_id":"home","controller_instance_id":"inst"}`,
-		`{"account_id":"u_2","controller_instance_id":"inst"}`,
-		`{"account_id":"u_2","controller_id":"home"}`,
+	for _, body := range []string{
+		`{"account_id":"u_1","controller_id":"home","controller_instance_id":"inst-a"}`,
+		`{"account_id":"u_1","controller_id":"home","controller_instance_id":"inst-a","takeover":true}`,
 		`not-json`,
 	} {
-		if rec := post(bad); rec.Code != http.StatusBadRequest {
-			t.Fatalf("缺参 body=%s code=%d", bad, rec.Code)
+		if rec := serveHTTP(routes, bindingClaimRequest(body)); rec.Code != http.StatusForbidden {
+			t.Fatalf("claim body=%s code=%d body=%s", body, rec.Code, rec.Body.String())
 		}
+	}
+	if list, _ := store.ListBindings(t.Context()); len(list) != 0 {
+		t.Fatalf("HTTP claim 写了绑定表：%v", list)
+	}
+	if _, err := store.ClaimBinding(t.Context(), controlsync.ClaimRequest{
+		AccountID: "u_1", ControllerID: "home", ControllerInstanceID: "inst-a",
+	}); err != nil {
+		t.Fatalf("seed binding: %v", err)
 	}
 	if rec := serveHTTP(routes, httptest.NewRequest(http.MethodGet, "/api/control-plane/bindings", nil)); rec.Code != http.StatusOK {
 		t.Fatalf("列表 code=%d body=%s", rec.Code, rec.Body.String())
@@ -166,56 +131,30 @@ func bindingHeadRequest(headers map[string]string) *http.Request {
 	return req
 }
 
-// 配对冲突必须发生在 probe 成功之前：409 时不能有 head 结果。
-func TestPairingHeadClaimContract(t *testing.T) {
-	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+// /head 上的 claim 头不在签名覆盖内，必须整体拒绝，且不能触碰绑定表。
+func TestPairingHeadClaimHeadersRejected(t *testing.T) {
 	store := bindingTestAPIStore(t)
 	h := bindingTestHandler(store, nodeinfo.RoleController)
 	h.ControlSyncFeed = stubFeed{}
 	routes := pairingHeadRoutes(h)
 
-	// 旧 edge：没有任何 claim 头，head 照常返回，绑定表不动。
 	if rec := serveHTTP(routes, bindingHeadRequest(nil)); rec.Code != http.StatusOK {
 		t.Fatalf("旧配对 code=%d body=%s", rec.Code, rec.Body.String())
-	} else if head := bindingDecode(t, rec); head["head_rev"] != float64(7) {
-		t.Fatalf("旧配对 head=%v", head)
 	}
-	if list, _ := store.ListBindings(t.Context()); len(list) != 0 {
-		t.Fatalf("旧配对触碰了绑定表：%v", list)
-	}
-
 	headers := map[string]string{
 		"X-MindFS-Controller-ID":         "home",
 		"X-MindFS-Controller-Instance":   "inst-a",
 		"X-MindFS-Controller-Generation": "3",
 		"X-MindFS-Accounts":              "u_1,u_2",
 	}
-	if rec := serveHTTP(routes, bindingHeadRequest(headers)); rec.Code != http.StatusOK {
-		t.Fatalf("带 claim 的配对 code=%d body=%s", rec.Code, rec.Body.String())
+	if rec := serveHTTP(routes, bindingHeadRequest(headers)); rec.Code != http.StatusConflict {
+		t.Fatalf("claim 头 code=%d body=%s", rec.Code, rec.Body.String())
+	} else if body := bindingDecode(t, rec); body["error"] != "claim_headers_disabled" {
+		t.Fatalf("claim 头 body=%v", body)
 	}
-	if list, _ := store.ListBindings(t.Context()); len(list) != 2 {
-		t.Fatalf("claim 未落地：%v", list)
+	if list, _ := store.ListBindings(t.Context()); len(list) != 0 {
+		t.Fatalf("claim 头触碰了绑定表：%v", list)
 	}
-
-	// 另一个 controller 想接管同一批账户：409，不返回 head。
-	conflict := map[string]string{
-		"X-MindFS-Controller-ID":       "hasee",
-		"X-MindFS-Controller-Instance": "inst-b",
-		"X-MindFS-Accounts":            "u_1",
-	}
-	if rec := serveHTTP(routes, bindingHeadRequest(conflict)); rec.Code != http.StatusConflict {
-		t.Fatalf("配对冲突 code=%d body=%s", rec.Code, rec.Body.String())
-	} else if body := bindingDecode(t, rec); body["error"] != "controller_conflict" || body["binding"] == nil {
-		t.Fatalf("配对冲突 body=%v", body)
-	}
-	// 租约过期 + 显式 takeover 才放行。
-	store.SetClock(func() time.Time { return now.Add(25 * time.Hour) })
-	conflict["X-MindFS-Takeover"] = "1"
-	conflict["X-MindFS-Controller-Generation"] = "3"
-	if rec := serveHTTP(routes, bindingHeadRequest(conflict)); rec.Code != http.StatusOK {
-		t.Fatalf("过期接管配对 code=%d body=%s", rec.Code, rec.Body.String())
-	}
-	// 身份头缺一项：400，不能静默跳过 claim。
 	broken := map[string]string{"X-MindFS-Accounts": "u_3"}
 	if rec := serveHTTP(routes, bindingHeadRequest(broken)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("残缺 claim 头 code=%d body=%s", rec.Code, rec.Body.String())

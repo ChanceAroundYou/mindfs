@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -46,42 +45,11 @@ func (h *HTTPHandler) handleControlPlaneBindingsList(w http.ResponseWriter, r *h
 	respondJSON(w, http.StatusOK, map[string]any{"bindings": bindings})
 }
 
-func (h *HTTPHandler) handleControlPlaneBindingsClaim(w http.ResponseWriter, r *http.Request) {
-	if !h.bindingControllerOnly(w, r) {
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, controlsync.SyncMaxBodyBytes+1))
-	if err != nil || len(body) > controlsync.SyncMaxBodyBytes {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("claim body unreadable"))
-		return
-	}
-	var req controlsync.ClaimRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("claim body invalid JSON"))
-		return
-	}
-	if !isObjectJSON(body) {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("claim body must be an object"))
-		return
-	}
-	if err := req.Validate(); err != nil {
-		respondError(w, http.StatusBadRequest, err)
-		return
-	}
-	binding, err := h.ControlPlaneBindings.ClaimBinding(r.Context(), req)
-	if err != nil {
-		var conflict controlsync.BindingConflictError
-		if errors.As(err, &conflict) {
-			respondJSON(w, http.StatusConflict, map[string]any{
-				"error":   "controller_conflict",
-				"binding": conflict.Binding,
-			})
-			return
-		}
-		respondError(w, http.StatusInternalServerError, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, binding)
+// handleControlPlaneBindingsClaim 有意关闭：HTTP 调用方无法证明自己是本机 controller，
+// 而经 edge 代理到达的请求会带着主控的共享 token 绕过鉴权。启动 claim 走 store，
+// 运行期换主只走 /api/control-plane/transfer/{id}/commit（P4-A 状态机）。
+func (h *HTTPHandler) handleControlPlaneBindingsClaim(w http.ResponseWriter, _ *http.Request) {
+	respondError(w, http.StatusForbidden, errInvalidRequest("claim requires local controller startup or transfer commit"))
 }
 
 // claimHeaders 是配对探测请求可选携带的绑定声明。没有账户头时全链路保持旧行为；
@@ -127,38 +95,18 @@ func parseClaimHeaders(header http.Header) (claimHeaders, error) {
 	return hints, nil
 }
 
-// applyPairingClaims 在 /head 探测里处理可选 claim。
-// 冲突发生在落 token / 改配置 / 启动同步之前：配对端拿到 409 就停下。
+// applyPairingClaims 拒绝 /head 上的 claim 头：这些头不在 HMAC 覆盖范围内，
+// 任何持有 control-sync token 的 edge 都能替任意 controller 声明归属。
+// 没有账户头时保持旧行为（纯探活），带账户头则显式拒绝，绝不静默忽略。
 func (h *HTTPHandler) applyPairingClaims(r *http.Request) (int, any, bool) {
-	hints, err := parseClaimHeaders(r.Header)
-	if err != nil {
+	if _, err := parseClaimHeaders(r.Header); err != nil {
 		return http.StatusBadRequest, map[string]any{"error": err.Error()}, true
 	}
-	if len(hints.Accounts) == 0 {
-		return 0, nil, false // 旧 edge 的路径：完全不碰绑定表
-	}
-	if !h.NodeRole.Capabilities().AuthoritativeControlPlane || h.ControlPlaneBindings == nil {
-		return http.StatusForbidden, map[string]any{"error": "controller bindings are controller-only"}, true
-	}
-	for _, account := range hints.Accounts {
-		_, err := h.ControlPlaneBindings.ClaimBinding(r.Context(), controlsync.ClaimRequest{
-			AccountID:            account,
-			ControllerID:         hints.ControllerID,
-			ControllerInstanceID: hints.ControllerInstanceID,
-			Generation:           hints.Generation,
-			Takeover:             hints.Takeover,
-		})
-		if err == nil {
-			continue
-		}
-		var conflict controlsync.BindingConflictError
-		if errors.As(err, &conflict) {
-			return http.StatusConflict, map[string]any{
-				"error":   "controller_conflict",
-				"binding": conflict.Binding,
-			}, true
-		}
-		return http.StatusBadRequest, map[string]any{"error": err.Error()}, true
+	if strings.TrimSpace(r.Header.Get("X-MindFS-Accounts")) != "" {
+		return http.StatusConflict, map[string]any{
+			"error":   "claim_headers_disabled",
+			"message": "use POST /api/control-plane/transfer instead",
+		}, true
 	}
 	return 0, nil, false
 }
