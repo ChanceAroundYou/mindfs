@@ -54,6 +54,9 @@ func TestNoUserActivityContinuationGate(t *testing.T) {
 	if routeActionAllowedWithoutUserActivity("turn_heartbeat", RouterActionMessageAgent) {
 		t.Fatal("heartbeat should not allow message_agent")
 	}
+	if !routeActionAllowedWithoutUserActivity("turn_heartbeat", RouterActionSay) {
+		t.Fatal("heartbeat should allow a timeline say")
+	}
 	if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionMessageAgent) {
 		t.Fatal("run_stalled should not allow message_agent")
 	}

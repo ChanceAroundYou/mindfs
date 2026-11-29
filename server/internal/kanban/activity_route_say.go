@@ -53,6 +53,7 @@ func (s *ActivityService) applyRouteSay(
 		hiddenReason = "duplicate_inspection"
 	}
 	if hiddenReason == "" && action.Purpose == "progress" &&
+		decision.TriggerKind != RouterTriggerTurnHeartbeat &&
 		s.inspectionDedupeFn().RepeatedReport(task.ID, body) {
 		hiddenReason = "duplicate_recent_report"
 	}

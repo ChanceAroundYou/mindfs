@@ -392,7 +392,8 @@ func routerTurnAllowsContinuation(kind RouterTriggerKind) bool {
 func routerTurnAllowsNoUserActivity(kind string) bool {
 	switch kind {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
-		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted):
+		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
+		string(RouterEventTurnHeartbeat):
 		return true
 	default:
 		return false

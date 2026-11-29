@@ -115,6 +115,36 @@ func TestRuntimeReportDeterministicEffect(t *testing.T) {
 	}
 }
 
+func TestHeartbeatProgressBypassesCrossTriggerDuplicateSuppression(t *testing.T) {
+	ctx := context.Background()
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	user := f.addUserActivity(t, "uact-heartbeat-visible")
+	task, err := f.store.GetTask(ctx, "task-1")
+	must(t, err, "GetTask")
+	activities := NewActivityStore(f.store.db)
+	must(t, activities.Insert(ctx, &TaskActivity{
+		ID: "prior-progress", TaskID: "task-1", RootID: f.root.ID,
+		Type: ActivityTypeAgentReply, Role: RoleAgent, Body: "仍在运行",
+		Status: ActivityStatusCompleted, Purpose: "progress", ReplyToID: user,
+	}), "insert prior progress")
+	userAct, err := activities.Get(ctx, user)
+	must(t, err, "load user activity")
+	decision := &RouterDecision{
+		ID: "rdec-heartbeat-visible", TaskID: "task-1", RootID: f.root.ID,
+		UserActivityID: user, TriggerKind: RouterTriggerTurnHeartbeat,
+		TurnID: "revt-turn:heartbeat-visible", Status: RouterDecisionApplying,
+	}
+	action := RouterAction{Seq: 1, Kind: RouterActionSay, Purpose: "progress", Body: "仍在运行"}
+	must(t, f.activity.applyRouteSay(ctx, decision, task, userAct, &routeApplyState{}, action), "apply heartbeat progress")
+
+	got, err := activities.Get(ctx, routerEventEffectID(decision.ID, action.Seq))
+	must(t, err, "load heartbeat progress")
+	if got.Status != ActivityStatusCompleted || got.Hidden {
+		t.Fatalf("heartbeat progress = %#v, want visible completed activity", got)
+	}
+}
+
 // 行为 7：运行期 silent 必须把理由落库可读，事件 done，且不新增可见活动；它的
 // 判断依据是事件 brief 里的证据，不是另一份世界摘要。
 func TestRuntimeSilentReason(t *testing.T) {
