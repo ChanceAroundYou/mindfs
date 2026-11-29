@@ -298,13 +298,17 @@ export function selectSessionTail(
  *
  * 最新一轮的控件行在底部尾行里，由尾行统一控制间距，不经过这里。
  */
+const CONTROL_ROW_GAP = "10px";
+
 export function turnFooterMarginTop(item: TimelineItem | null): string {
+  // 控件行到上一块内容的**视觉**间距统一为 10px。
+  // - 正文：markdown 段落自带 `1em`(15px) 下边距 + 约 5px 行框余量，给人眼约 10px；
+  //   因此仍用 -10px 把页脚拉回字形底部，抵消的正是这两个值。
+  // - 用户气泡 / 思考块 / 工具卡 / 待办 / 计划 / 压缩块：自带边框与内边距，没有可抵消的
+  //   段落下边距，直接给 +10px。历史上这里写 4px，导致卡片收尾时上方只有 4px、正文收尾
+  //   却有约 10px，视觉上「上紧下松」（2026-11-29 真机两张截图对比）。
   switch (item?.type) {
-    // 用户消息气泡没有正文段落的下外边距；再给 -10px 会把等待行/控件行拽进
-    // 用户消息的绝对定位层下面（2026-11-28 手机端实测：上一块 bottom 699，
-    // 尾行 top 689，左侧等待提示被盖住）。用户消息收尾时改成正常的 4px。
     case "user_text":
-      return "4px";
     case "thought":
     case "tool":
     case "tool_group":
@@ -312,7 +316,7 @@ export function turnFooterMarginTop(item: TimelineItem | null): string {
     case "plan":
     case "compact":
     case "empty_turn":
-      return "4px";
+      return CONTROL_ROW_GAP;
     default:
       return "-10px";
   }

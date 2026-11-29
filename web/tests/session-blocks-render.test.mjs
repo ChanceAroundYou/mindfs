@@ -303,14 +303,14 @@ test("卡片收尾时历史轮控件行不压进卡片（真机：压缩块吞�
   assert.equal(turnFooterMarginTop({ type: "assistant_text" }), "-10px");
   assert.equal(
     turnFooterMarginTop({ type: "user_text" }),
-    "4px",
-    "用户消息没有段落下边距，负外边距会把尾行拽进绝对定位的消息层",
+    "10px",
+    "用户气泡收尾时与正文保持同一个视觉间距，且不能再用负边距压进消息层",
   );
   for (const type of ["thought", "tool", "tool_group", "todo", "plan", "compact"]) {
     assert.equal(
       turnFooterMarginTop({ type }),
-      "4px",
-      `${type} 收尾时页脚必须在卡片下方，不能压在卡片上`,
+      "10px",
+      `${type} 收尾时页脚与正文保持同一个视觉间距`,
     );
   }
 });

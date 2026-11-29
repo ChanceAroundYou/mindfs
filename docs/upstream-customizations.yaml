@@ -17709,8 +17709,8 @@ groups:
          不能让长事件消息重新撑开尾行。e2e 的等待信号判据同步换成新文案，否则会
          误判成「已结束」。
       ⑩ 上边距不能再假定「上一行是正文段落」：user_text 气泡没有段落下边距，且消息层
-         是绝对定位，-10px 会把尾行拉进上一块下面并被盖住。turnFooterMarginTop 对
-         user_text 返回 4px；ActionRow 再加 `position:relative; z-index:1`，任何
+         是绝对定位，负边距会把尾行拉进上一块下面并被盖住。turnFooterMarginTop 对
+         气泡/卡片返回正向 10px；ActionRow 再加 `position:relative; z-index:1`，任何
          前置绝对定位层都不能盖住复制/fork/时间控件。
       ⑪ 右侧状态条必须有宽度检测与降级顺序：用 ResizeObserver 量「行宽 - 左槽宽 - gap」
          作为可用宽度，按 chooseStatusTier 依次选档：① 全量 `161/200K` 带百分比 →
@@ -17723,6 +17723,12 @@ groups:
          可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
          `findLatestCompletedTurnIndex` 或另算 margin——那正是刚停止时把尾行拽进
          用户消息控件行、以及子代理运行时等待行上方又冒出一条复制/fork/时间的来源。
+      ⑬ 控件行到上一块内容的间距必须按**视觉结果**标定，不能按「上一行有没有段落
+         下边距」各给一个数：正文段落自带 `1em`(15px) 下边距 + 约 5px 行框余量，
+         -10px 抵消后字形到控件行约 10px；而工具卡/思考块/气泡只有 4px（历史值），
+         于是卡片上方明显更紧、下方照旧，形成「上紧下松」（2026-11-29 两张真机截图）。
+         现在所有非正文类型统一 `10px`，与正文的视觉间距一致；负边距只保留给正文，
+         用来抵消它自己的段落下边距。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx

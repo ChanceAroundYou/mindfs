@@ -51,11 +51,11 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
   });
 
   // 刚发出就停止：最后一项是 user_text，上一条 assistant 已完成但已是历史轮。
-  // 尾行间距必须按 user_text 取 4px，控件下标为 -1（历史轮控件留在原位）。
+  // 尾行间距必须按 user_text 取 10px，控件下标为 -1（历史轮控件留在原位）。
   assert.deepEqual(selectSessionTail([completed, user]), {
     actionsIndex: -1,
     skipActionsIndex: -1,
-    marginTop: "4px",
+    marginTop: "10px",
   });
 
   // 运行中的新轮：尾行由等待提示接管，不能把上一条已完成轮的控件搬到尾行。
@@ -79,12 +79,12 @@ test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assi
     marginTop: "-10px",
   });
 
-  // 卡片收尾的已完成轮：控件可接管，但间距按卡片 4px，而不是正文的 -10px。
+  // 卡片收尾的已完成轮：控件可接管，间距与正文的视觉间距一致（10px）。
   const tool = { ...turn("s9", true), type: "tool" };
   assert.deepEqual(selectSessionTail([user, tool]), {
     actionsIndex: 1,
     skipActionsIndex: 1,
-    marginTop: "4px",
+    marginTop: "10px",
   });
 
   assert.deepEqual(selectSessionTail([]), {
