@@ -1,6 +1,7 @@
 import type React from "react";
 import type { AgentStatus } from "../../services/agents";
 import type { ExchangeAux, RelatedFile, SessionBlock, TokenUsage } from "../../services/session";
+import type { SessionAuxFlags } from "../../shared/sessionTypes";
 
 export type SessionItem = {
   key?: string;
@@ -39,6 +40,8 @@ export type SessionItem = {
   closed_at?: string;
   source?: string;
   related_files?: RelatedFile[];
+  /** 会话行内容徽标（与列表同源）；提问卡活跃态也读它。 */
+  aux_flags?: SessionAuxFlags;
   /** 工作目录（cwd），空 = 项目主 checkout。标题栏菜单的「修改目录」行读它。 */
   work_dir?: string;
   /** 会话归属节点，跨节点会话的目录浏览要按它路由。 */

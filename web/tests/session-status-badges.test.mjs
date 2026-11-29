@@ -275,9 +275,11 @@ assert.equal(icon.includes("taskAuxIconScaleStyle"), false, "the icon cell no lo
 const taskRows = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/task/TaskCardRows.tsx"), "utf8");
 assert.match(taskRows, /taskAuxIconScaleStyle\(\)/, "the task card badge strip wraps its icons in the scale");
 
-// ── 7.5 选中底色向上拓展，包住名字上方那排徽标（用户 2026-10-16）──
-// 借位 = 内容盒这一张底自己长高：负外边距把盒顶提上去，等量补进上内边距让名字留在原位，
-// 外边距盒总高不变 —— 行高、行距、后面会话的位置全都不动，只是把上一行的留白借来当底色。
+// ── 7.5 选中底色向上拓展，包住名字上方那排徽标（用户 2026-10-16 / 2026-11-29）──
+// 借位 = 绘制面自己长高：外层行盒是唯一的选中底色，它同样用负外边距把盒顶提到徽标顶端，
+// 等量补进上内边距让内容留在原位，外边距盒总高不变 —— 行高、行距、后面会话的位置全都不动。
+// 之前只抬内容盒、底色留在行盒里，徽标顶比行盒顶高 4px，那一条始终没有底色
+// （2026-11-29 浏览器实测 badgeTop - rowTop = -4；徽标颜色本身随选中变化，不是配色问题）。
 assert.match(card, /hasSessionTopBadges\(session, isSubagent, unread\)/, "the lift must use the same predicate as the top row");
 assert.match(card, /data-session-top-lift/, "the lift must be identifiable on the box it grows");
 assert.match(card, /(selected || hovered) && !editing && hasSessionTopBadges/, "only the selected row gets an upward lift");
@@ -286,6 +288,11 @@ assert.match(card, /(selected || hovered) && !editing && hasSessionTopBadges/, "
 assert.equal(card.split("background: rowBackground").length - 1, 1, "the selected row paints exactly one background surface");
 assert.match(card, /marginTop: liftTop \? `-\$\{liftTop\}px` : 0/, "the lift is a negative margin on the content box itself");
 assert.match(card, /`\$\{7 \+ liftTop\}px 4px 7px 2px`/, "the same amount returns as top padding so the name stays put");
+// 绘制面也要抬到徽标顶端：抬升量是 overhang（实测 4px），不是内容盒的 lift（6px）；
+// 上内边距补同样的量，所以内容盒与名字的绝对位置不变。
+assert.match(card, /const rowPaintLift = liftTop \? TOP_BADGE_OVERHANG_PX : 0/, "row background lift equals the badge overhang");
+assert.match(card, /marginTop: rowPaintLift \? `-\$\{rowPaintLift\}px` : 0/, "the outer row itself grows upward — no second surface");
+assert.match(card, /padding: `\$\{2 \+ rowPaintLift\}px 0`/, "top padding gives the same amount back so row spacing is unchanged");
 // 不再有第二张绝对定位的底，也就不需要把整行关进层叠上下文。
 assert.equal(card.includes("position: \"absolute\""), false, "the lift must not be a second, separately positioned surface");
 assert.equal(card.includes('isolation: "isolate"'), false, "no per-row stacking context — it trapped the row's ⋯ menu under later rows");

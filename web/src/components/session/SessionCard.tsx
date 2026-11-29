@@ -20,6 +20,7 @@ import { ChildTreeChevronIcon } from "./sessionListShared";
 import {
   SessionCardTopBadges,
   TOP_BADGE_LIFT_PX,
+  TOP_BADGE_OVERHANG_PX,
   hasSessionTopBadges,
 } from "./SessionCardTopBadges";
 
@@ -103,6 +104,7 @@ function SessionCard({
   // 徽标全隐藏时 0 —— 那种行不多占上一个会话的留白。编辑态下名字上方那排不渲染，
   // 也就不该拓出一块盖着空气的深色底。
   const liftTop = (selected || hovered) && !editing && hasSessionTopBadges(session, isSubagent, unread) ? TOP_BADGE_LIFT_PX : 0;
+  const rowPaintLift = liftTop ? TOP_BADGE_OVERHANG_PX : 0; // 行盒上拓到徽标顶端，否则顶部 4px 无底色
 
   // 分组内的会话不再重复分组头的任务名（2026-11-20 用户决策）；改过名的会话
   // 不以任务基名开头，taskSessionMemberLabel 会原样返回。
@@ -115,7 +117,9 @@ function SessionCard({
         display: "flex",
         alignItems: "center",
         gap: 0,
-        padding: "2px 0",
+        // 与 padding 等量抵消，margin 盒高不变；仍是唯一绘制面。
+        marginTop: rowPaintLift ? `-${rowPaintLift}px` : 0,
+        padding: `${2 + rowPaintLift}px 0`,
         borderRadius: "8px",
         position: "relative",
         // G-SP：选中/悬停底铺满整行（含时间列与三点菜单），和任务组整行高亮一致。

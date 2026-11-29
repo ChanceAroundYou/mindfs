@@ -17948,7 +17948,8 @@ groups:
       2026-11-29：子会话「默认收起」在 G-JI 之后仍有漏网 —— 被选中的会话会把祖先
       链整条展开，运行中的会话也会连带展开，任务组里选中成员时整组成员被强制铺开。
       收展图标排在状态灯/时间右侧，和任务组的整行高亮不一致：选中会话只有名字那块
-      带底色，时间列与三点菜单留白。
+      带底色，时间列与三点菜单留白。2026-11-29：带顶部徽标的会话选中后，徽标顶比
+      行盒顶高 4px，那一条仍露出无底色的缝 —— 用户看到「icon 没被选中态完全盖住」。
     why: |
       用户明确要求「默认全收」是无条件的第一档，不能由选中、运行中、任务组成员身份
       这些派生条件悄悄改写；收展只保留一个按钮，点击按全收 → 最新 3 个 → 全展开循环。
@@ -17957,6 +17958,8 @@ groups:
       单下展开、双下全展开。
       上游没有这套子会话树视图，也没有把选中底铺到整行的卡片布局；合上游后若恢复
       activeParents / taskGroupShowsMembers 或把底色搬回内层名字盒，上述症状原样回来。
+      整行是唯一绘制面：徽标探出行盒上沿时行盒自己也用负 margin 上拓同样高度、等量补
+      回 padding-top（内容与行距不变）；只抬内容盒会让徽标顶部 4px 没有底色。
       文本行只做分页，不充当第二个收展开关。
     files:
       - docs/plans/README.md
@@ -17976,6 +17979,7 @@ groups:
       - web/tests/archived-panel.test.mjs
       - web/tests/session-child-tree-mode.test.mjs
       - web/tests/session-child-tree.test.mjs
+      - web/tests/session-status-badges.test.mjs
       - web/tests/session-task-group.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
@@ -17990,6 +17994,7 @@ groups:
       - 'web/src/components/session/sessionChildTreeMode.ts:childCount > RECENT_CHILD_LIMIT || hasMore ? 2 : 0'
       - 'web/src/components/session/sessionListShared.tsx:mode === 0'
       - 'web/src/components/session/SessionCard.tsx:G-SP：选中/悬停底铺满整行'
+      - 'web/src/components/session/SessionCard.tsx:const rowPaintLift = liftTop ? TOP_BADGE_OVERHANG_PX : 0'
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
       - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
       - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
@@ -17997,6 +18002,7 @@ groups:
       - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'
       - 'web/tests/archived-panel.test.mjs:收展图标必须在状态灯/时间左侧'
       - 'web/tests/archived-panel.test.mjs:选中/悬停底铺满整行（含时间列与三点菜单）'
+      - 'web/tests/session-status-badges.test.mjs:绘制面也要抬到徽标顶端'
   - id: G-SO
     title: 重放快照不得点亮「回复中」（远端会话 5 秒亮灭循环）
     kind: fix
@@ -18165,3 +18171,23 @@ groups:
       - 'web/src/components/session/SessionViewerTimeline.tsx:data-session-seq={item.seq}'
       - 'web/src/i18n/locales/zh-CN-sessions.ts:"session.emptyTurnNoContent": "此轮没有可显示的正文",'
       - 'web/tests/session-empty-turn-placeholder.test.ts:test("persisted blank user turns become stable empty_turn items"'
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-SW
+    title: "会话提问卡与列表问号同源：刷新后仍可看到并作答"
+    kind: fix
+    symptom: "会话列表里 ask 问号一直亮着，打开会话却看到提问卡是 Closed、问题与选项不展开、输入全禁用、提交按钮点不了（2026-11-29 用户反馈 pc 会话 local llm）。"
+    why: "活跃态原先读 StreamHub 的进程内 session.pending，且 findActiveAskUserCallId 遇到任何 user_text/assistant_text 就提前返回空；刷新/重启后 pending 丢失而持久化的 aux_flags.ask_user_waiting 仍在，列表徽标与卡片就分叉了。修复必须让卡片只认持久化的 aux_flags（与列表同源），并按 tool_call 自身 status/questions 找最新未答的一问；退回 pending 判据或文本截断，症状会原样回来。"
+    files:
+      - web/src/components/session/sessionViewerAskUser.ts
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/tests/session-viewer-ask-active.test.mjs
+      - docs/plans/2026-11-29-session-ask-card-persisted-waiting.md
+    tests:
+      - web/tests/session-viewer-ask-active.test.mjs
+    anchors:
+      - 'web/src/components/session/sessionViewerAskUser.ts:export function findActiveAskUserCallId(timeline: TimelineItem[], askWaiting: boolean): string {'
+      - 'web/src/components/session/SessionViewer.tsx:const askWaiting = !!session?.aux_flags?.ask_user_waiting;'
+      - 'web/src/components/session/sessionViewerTypes.ts:aux_flags?: SessionAuxFlags;'
+      - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记为真时，后到的普通文本不截断活跃提问'
