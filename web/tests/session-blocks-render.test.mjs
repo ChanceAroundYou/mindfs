@@ -19,6 +19,7 @@ import { test } from "vitest";
 const {
   blockItemID,
   blocksForSeq,
+  blocksTailMessageText,
   blocksTextContent,
   buildAssistantTimelineFromBlocks,
   isBlankText,
@@ -246,6 +247,31 @@ test("blocksTextContent 只拼 text 块、按 pos 排序", () => {
     ]),
     "第一行第二行",
   );
+});
+
+// 尾部重放去重靠这段文本与流式 message_chunk 逐字相等（2026-11-29 线上重复正文）。
+// 必须只取最后一个工具调用之后的 text 块，且块间原样拼接（节流切块常在句中）；
+// 中间正文、reasoning 都不能混进来，否则和流里那一份永远对不上。
+test("blocksTailMessageText 只取最后一条回答，与流式正文逐字对齐", () => {
+  const blocks = [
+    block(0, "text", { text: "中间进度" }),
+    block(1, "tool_call", { toolcall: { callId: "c1" } }),
+    block(2, "text", { text: "已改为固定宽态：" }),
+    block(3, "reasoning", { text: "918 字思考" }),
+    block(4, "text", { text: "任务分组头" }),
+    block(5, "text", { text: "不再放大。" }),
+  ];
+  assert.equal(blocksTailMessageText(blocks), "已改为固定宽态：任务分组头不再放大。");
+  // 没有工具卡时就是整轮正文。
+  assert.equal(
+    blocksTailMessageText([
+      block(0, "text", { text: "一" }),
+      block(1, "text", { text: "二" }),
+    ]),
+    "一二",
+  );
+  // 空/零宽块不参与拼接。
+  assert.equal(blocksTailMessageText([block(0, "text", { text: "\u200b" })]), "");
 });
 
 // 零宽正文块不得变成时间线条目（2026-10-25 用户报「每一个 tool call 之间间距隔得非常大」）。

@@ -3,6 +3,7 @@ import { buildAssistantTimeline } from "./sessionAssistantTimeline";
 import { stableTimelineID } from "./stableTimelineID";
 import {
   blocksForSeq,
+  blocksTailMessageText,
   blocksTextContent,
   buildAssistantTimelineFromBlocks,
   isBlankText,
@@ -112,9 +113,17 @@ export function dropDuplicatedTransientThoughts(items: TimelineItem[]): Timeline
  *
  * 流式期间落盘行与 seq=0 的瞬时行会同时存在：正文一份来自块流、一份来自原始 chunk
  * 拼接，尾行归属也在两者之间摆动 —— 底部于是在「子代理运行中 / 正在生成 / 已完成」
- * 之间跳。只按身份丢：mindfs_id 相同即同一轮，落盘行**可渲染**（自带正文或块流已到）
+ * 之间跳。默认只按身份丢：mindfs_id 相同即同一轮，落盘行**可渲染**（自带正文或块流已到）
  * 才丢瞬时行，否则块流尚未送达时正文会瞬间消失。user 行不算「可渲染」—— 它与
  * agent 行共用 mindfs_id，但发送时就已经落盘，正文由块流渲染。
+ *
+ * 身份之外还要按内容兜底（CUSTOM(G-SJ)）：会话挂载时服务端会重放尚未清空的
+ * `session.stream`（`reset:true`），里面是**已落盘**那一轮的 message_chunk，事件本身
+ * 不带 mindfs_id。前端按 seq=0 瞬时行接住它，按 id 永远对不上，于是同一段回答在块流
+ * 之外又整段画了一遍（2026-11-29 线上：918 字思考块后面紧跟一条 410 字重复正文）。
+ * 判据取「持久来源里 seq 最大的那一轮且它是 agent 行」，其最后一条正文（工具调用之后
+ * 的 text 块原样拼接）与瞬时行正文完全相等才丢。只看最大 seq 是有意的：一旦有更新的
+ * user 行落盘，说明新一轮已经开始，此时宁可留着瞬时行，也不能误删正在输出的新回答。
  */
 export function dropPersistedTurnTails(
   transient: ExchangeLike[],
@@ -123,24 +132,52 @@ export function dropPersistedTurnTails(
 ): ExchangeLike[] {
   if (!transient.length || !persisted.length) return transient;
   const renderable = new Set<string>();
+  let tailSeq = -1;
+  let tailText = "";
+  let tailIsAgent = false;
   for (const exchange of persisted) {
+    const seq = Number(exchange.seq || 0);
+    const role = normalizeRole(exchange.role);
+    // 尾行判据只看 seq 最大的持久行：它决定「块流里最后那段正文」属于哪一轮。
+    if (seq > tailSeq) {
+      tailSeq = seq;
+      tailIsAgent = role === "agent" || role === "assistant";
+      tailText = "";
+      if (tailIsAgent) {
+        const blockList = blocksForSeq(blocks, seq);
+        tailText = (
+          blockList ? blocksTailMessageText(blockList) : String(exchange.content || "")
+        ).trim();
+      }
+    }
     const id = String(exchange.mindfs_id || "").trim();
     if (!id) continue;
     // 一轮的 user 行与 agent 行共用同一个 mindfs_id，而 user 行在发送时就已落盘
     // （正文在块流里）。把它算成「这一轮可渲染」，流式第一帧就会丢掉 agent 瞬时行，
     // 表现为整轮没有流式、直到中断/完成落盘才一次性刷出全部正文。
-    if (normalizeRole(exchange.role) === "user") continue;
+    if (role === "user") continue;
     const hasText = String(exchange.content || "").trim() !== "";
-    if (hasText || blocksForSeq(blocks, Number(exchange.seq || 0))) {
+    if (hasText || blocksForSeq(blocks, seq)) {
       renderable.add(id);
     }
   }
-  if (!renderable.size) return transient;
+  const byContent = tailIsAgent && tailText !== "";
+  if (!renderable.size && !byContent) return transient;
+  let changed = false;
   const kept = transient.filter((exchange) => {
     const id = String(exchange.mindfs_id || "").trim();
-    return !id || !renderable.has(id);
+    if (id && renderable.has(id)) {
+      changed = true;
+      return false;
+    }
+    if (!byContent) return true;
+    const role = normalizeRole(exchange.role);
+    if (role !== "agent" && role !== "assistant") return true;
+    if (String(exchange.content || "").trim() !== tailText) return true;
+    changed = true;
+    return false;
   });
-  return kept.length === transient.length ? transient : kept;
+  return changed ? kept : transient;
 }
 
 export function settleRunningTools(items: TimelineItem[]): TimelineItem[] {
