@@ -14230,7 +14230,7 @@ groups:
       - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/startup.go:ControlSync *startupControlSyncConfig `json:"control_sync"`'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)'
+      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(effectiveStartupConfig(startupCfg), *roleFlag, startupSel)'
       - 'server/app/control_sync.go:if !nodeRole.Capabilities().CanHostControlSync {'
       - 'server/app/control_sync.go:if cfg.Role == controlsync.RolePrimary && cfg.Token == "" {'
       - 'server/app/control_sync.go:root := w.capturer.WriteCapture(next)'
@@ -14872,7 +14872,7 @@ groups:
       - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/control_sync.go:const controlSyncTokenFileName = "control_sync.token"'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)'
+      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(effectiveStartupConfig(startupCfg), *roleFlag, startupSel)'
       - 'server/app/control_sync_token.go:func ensurePrimarySyncToken(path string) (string, error) {'
       - 'server/app/control_sync_token.go:const syncTokenBytes = 32'
       - 'server/app/control_sync_guard.go:func guardSinglePrimary(ctx context.Context, store *controlsync.Store, cfg controlsync.Config) error {'
@@ -16015,7 +16015,7 @@ groups:
     anchors:
       - 'server/internal/nodes/store.go:func (n NodeConnection) RouteBase() string {'
       - 'server/internal/nodes/store.go:func mergeByInstance(in []NodeConnection) []NodeConnection {'
-      - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string) (NodeConnection, error) {'
+      - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
       - 'server/internal/controlsync/domain_nodes.go:NodeBaseKey(node.RouteBase())'
       - 'server/internal/api/http_frontend.go:body["instanceId"] = id'
       - 'web/src/services/net/nodeTableNormalize.ts:export function nodeRouteBase('
@@ -16041,7 +16041,7 @@ groups:
       - 'server/internal/api/relay_tunnel.go:func publicBaseFromRequest(r *http.Request) string {'
       - 'server/internal/api/relay_e2e_test.go:func TestRelayEndToEndOverTLS(t *testing.T) {'
       - 'server/app/relay_service.go:func relayBaseFromConfig(primaryURL string) string {'
-      - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase string) {'
+      - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {'
       - 'server/app/relay_service_test.go:func TestRelayServiceOnTunnelUpPublishesNodeRecord(t *testing.T) {'
   - id: G-RG
     title: "边缘在线时采纳主控账户表，relay 请求用它解析身份"
@@ -18495,3 +18495,60 @@ groups:
       - 'server/app/local_admin_test.go:func TestLocalAdminActivateGuards(t *testing.T) {'
       - 'server/internal/update/restart_test.go:func TestDetectRestartPlan(t *testing.T) {'
       - 'server/internal/controlsync/pairing_test.go:func TestPairRestoresTokenWhenConfigWriteFails(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TI
+    title: "worker relay：enrollment 配置、独立 relay token 与角色化节点记录"
+    kind: feature
+    symptom: "只有 edge 能向主控拨 relay 隧道，worker 完全没有中继入口；relay 与控制面同步共用同一枚 control-sync token，给 worker 开中继就等于把控制面 push 权限一起交出去；节点表无法区分中继方是 edge 还是 worker。"
+    why: "三角色方案要求 worker 与 edge 一样可被主控经 /relay/<name>/ 访问，同时保持 worker 无权写控制面。上游没有 enrollment 配置、relay token 表、角色化隧道握手与节点 role 字段；合并上游会让 worker 失去中继、或迫使 worker 复用 control-sync token 而重新获得控制面写权限。"
+    boundary: "Relay authentication is separate from control-sync authentication: relay tokens are instance-scoped, hashed at rest, role-bound and revocable, and only the legacy shared control token falls back to edge-only relay. Relay never forwards local/ management paths; worker still answers control-plane prefixes with 403."
+    files:
+      - 'cli/cmd/relay.go'
+      - 'cli/cmd/relay_test.go'
+      - 'cli/cmd/mindfs.go'
+      - 'cli/cmd/startup.go'
+      - 'internal/profile/validate.go'
+      - 'internal/profile/profile_test.go'
+      - 'server/app/control_sync.go'
+      - 'server/app/relay_service.go'
+      - 'server/app/relay_service_test.go'
+      - 'server/app/server.go'
+      - 'server/internal/api/http.go'
+      - 'server/internal/api/http_routes.go'
+      - 'server/internal/api/relay_e2e_test.go'
+      - 'server/internal/api/relay_tunnel.go'
+      - 'server/internal/api/relay_auth.go'
+      - 'server/internal/api/http_enrollment_tokens.go'
+      - 'server/internal/api/relay_token_test.go'
+      - 'server/internal/controlsync/relay_tunnel.go'
+      - 'server/internal/controlsync/store.go'
+      - 'server/internal/controlsync/store_edges.go'
+      - 'server/internal/controlsync/store_migrate.go'
+      - 'server/internal/controlsync/store_test.go'
+      - 'server/internal/controlsync/store_relay_tokens.go'
+      - 'server/internal/controlsync/store_relay_tokens_test.go'
+      - 'server/internal/nodes/store.go'
+      - 'server/internal/nodes/relay_role_test.go'
+      - 'scripts/mindfs-worker-relay-e2e.sh'
+    tests:
+      - 'cli/cmd/relay_test.go'
+      - 'server/app/relay_service_test.go'
+      - 'server/internal/api/relay_e2e_test.go'
+      - 'server/internal/api/relay_token_test.go'
+      - 'server/internal/controlsync/store_relay_tokens_test.go'
+      - 'server/internal/nodes/relay_role_test.go'
+    anchors:
+      - 'cli/cmd/relay.go:func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions) (*app.RelayOptions, error) {'
+      - 'cli/cmd/relay.go:func effectiveStartupConfig(cfg startupConfig) startupConfig {'
+      - 'server/internal/api/relay_auth.go:func (h *HTTPHandler) verifyRelayRequest(r *http.Request) error {'
+      - 'server/internal/api/http_enrollment_tokens.go:func (h *HTTPHandler) handleEnrollmentTokenCreate(w http.ResponseWriter, r *http.Request) {'
+      - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) IssueRelayToken(ctx context.Context, instanceID, role, name string, ttl time.Duration) (RelayTokenIssued, error) {'
+      - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) VerifyRelayToken(ctx context.Context, instanceID, token string, now time.Time) (RelayToken, error) {'
+      - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {'
+      - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {'
+      - 'server/internal/api/relay_token_test.go:func TestRelayTokenCannotPushControlSync(t *testing.T) {'
+      - 'server/internal/api/relay_token_test.go:func TestRelayTokenRoleMustMatchRecord(t *testing.T) {'
+      - 'server/internal/controlsync/store_relay_tokens_test.go:func TestRelayTokenIssueVerifyRevoke(t *testing.T) {'
+      - 'server/internal/nodes/relay_role_test.go:func TestSetRelayPersistsRole(t *testing.T) {'
