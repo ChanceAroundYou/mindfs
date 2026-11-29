@@ -11,9 +11,71 @@ import (
 	"mindfs/server/internal/notify"
 )
 
+// StreamOnlyActiveTTL 是「只有流事件撑着」的 pending 条目的静默上限。
+//
+// 回合边界之后到达的后台事件没有 MessageDone 可等：流停掉也不会再有终结帧。
+// 不设上限，这条惰性条目会把会话永久报成回复中（灯不灭、完成音不来）。
+// 90s 的依据：后台自主循环在真干活时事件间隔是秒级到十几秒；连续静默 90s
+// 说明没有新输出，此时按「不在回复中」处理对用户最有利。这个上限只作用于
+// StreamActive 条目；真实回合的 Active 不受静默影响（长工具调用可以几分钟
+// 没有事件 —— 见 PendingSessionSnapshot 的注释）。
+const StreamOnlyActiveTTL = 90 * time.Second
+
+func streamEventShowsActivity(eventType string) bool {
+	switch eventType {
+	case string(agenttypes.EventTypeMessageDone), "error", string(agenttypes.EventTypeLogin):
+		return false
+	}
+	return strings.TrimSpace(eventType) != ""
+}
+
+// streamOnlyActiveLocked 判断「只有流事件撑着」的条目是否还在活动窗口内。
+// 调用方必须已持有 h.mu（或只读快照）。
+func streamOnlyActiveLocked(state *SessionPendingState) bool {
+	if state == nil || !state.StreamActive || state.Active || state.AwaitingAnswer {
+		return false
+	}
+	if state.UpdatedAt.IsZero() {
+		return false
+	}
+	return time.Since(state.UpdatedAt) <= StreamOnlyActiveTTL
+}
+
+// AppendStreamEvent 是 BroadcastSessionStream 的入口：在追加事件之前，把
+// 「没有在途回合、但仍有活事件」的会话登记成 StreamActive。
+//
+// 为什么需要 rootID：AppendReplyEvent 单独调用时拿不到 root，惰性重建的条目
+// RootID 为空，而 ListReplyingSessions 的 blank(RootID) 闸门会把它跳过 ——
+// 这正是客户端 5s 轮询每轮误判「刚完成」的服务端根因。
+func (h *StreamHub) AppendStreamEvent(rootID, sessionKey string, event StreamEvent) StreamEvent {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !blank(sessionKey) && !blank(rootID) {
+		state := h.pendingSessions[sessionKey]
+		if streamEventShowsActivity(event.Type) {
+			if state == nil || (!state.Active && !state.AwaitingAnswer) {
+				state = h.ensurePendingSessionLocked(sessionKey)
+				if blank(state.RootID) {
+					state.RootID = rootID
+				}
+				state.StreamActive = true
+			}
+		} else if state != nil {
+			// 终结帧到了：即便没有回合收尾流程，也不再声称这条会话在回复。
+			state.StreamActive = false
+		}
+	}
+	return h.appendReplyEventLocked(sessionKey, event)
+}
+
 func (h *StreamHub) AppendReplyEvent(sessionKey string, event StreamEvent) StreamEvent {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.appendReplyEventLocked(sessionKey, event)
+}
+
+// appendReplyEventLocked 的调用方必须已持有 h.mu。
+func (h *StreamHub) appendReplyEventLocked(sessionKey string, event StreamEvent) StreamEvent {
 	state := h.ensurePendingSessionLocked(sessionKey)
 	if strings.TrimSpace(event.MindFSID) == "" {
 		event.MindFSID = state.MindFSID

@@ -68,6 +68,8 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 	state.RootID = rootID
 	state.SessionTitle = strings.TrimSpace(sessionTitle)
 	state.Active = true
+	// 真实回合接管：之前「只有流事件撑着」的标记到此为止。
+	state.StreamActive = false
 	// 新的一轮开始了 ⇒ 上一轮的「等你回答」到此为止（用户已经在输入框回了，或者
 	// 卡片回答走了 ws 那条清位）。不清的话本轮 done 时会退化成"又一条在等回答"。
 	state.AwaitingAnswer = false
@@ -188,6 +190,8 @@ func (h *StreamHub) SetPendingReply(rootID, sessionKey, sessionTitle string, min
 	state.RootID = rootID
 	state.SessionTitle = strings.TrimSpace(sessionTitle)
 	state.Active = true
+	// 真实回合接管：见 setPendingUserAt。
+	state.StreamActive = false
 	// 所有调用点都是 OnSubAgentAttached（子会话 attach），所以这条 pending 一定是子会话。
 	// 顶层的用户留言走 SetPendingUserAt，不会经过这里。收尾时 notifySessionDone 与
 	// 客户端提醒都靠这一位决定「静默完成」。

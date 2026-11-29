@@ -182,11 +182,17 @@ func (h *StreamHub) ListReplyingSessions() []ReplyingSessionState {
 		// Active 与 AwaitingAnswer 任一为真即纳入：这是「sidecar 状态」的统一出口，
 		// 客户端按 AwaitingAnswer 区分空心灯、按 Active/Status 区分实心灯。
 		// 之前 awaiting 被排除在外（怕点亮实心灯），代价是跨节点轮询永远看不到它。
-		if !state.Active && !state.AwaitingAnswer {
+		//
+		// StreamActive 是第三条：回合边界之后仍在吐流的后台会话。它不参与 Active
+		// （见 SessionPendingState.StreamActive），但必须在轮询里可见 —— 否则客户端
+		// 每 5s 就会把仍在出流的会话误判成「刚完成」。静默超过 StreamOnlyActiveTTL
+		// 后不再上报，给僵尸流一个上限。
+		streamActive := streamOnlyActiveLocked(state)
+		if !state.Active && !state.AwaitingAnswer && !streamActive {
 			continue
 		}
 		status := ""
-		if state.Active {
+		if state.Active || streamActive {
 			status = "replying"
 		}
 		items = append(items, ReplyingSessionState{
@@ -297,6 +303,7 @@ func (h *StreamHub) ClearSessionPending(sessionKey string, turnID string) {
 	// 那正是 C 要修的观感。
 	if state.AwaitingAnswer {
 		state.Active = false
+		state.StreamActive = false
 		state.User = nil
 		state.ReplyingList = nil
 		state.Summary = ""
@@ -306,6 +313,7 @@ func (h *StreamHub) ClearSessionPending(sessionKey string, turnID string) {
 	}
 	if len(state.Queue) > 0 {
 		state.Active = false
+		state.StreamActive = false
 		state.User = nil
 		state.ReplyingList = nil
 		state.Summary = ""
@@ -339,7 +347,7 @@ func (h *StreamHub) BroadcastSessionStream(rootID, sessionKey string, event *Str
 	if event == nil {
 		return
 	}
-	stored := h.AppendReplyEvent(sessionKey, *event)
+	stored := h.AppendStreamEvent(rootID, sessionKey, *event)
 	for _, clientID := range h.GetSessionClientIDs(sessionKey, true) {
 		resp := buildSessionStreamResponse(rootID, sessionKey, &stored)
 		h.SendToClient(clientID, resp)
