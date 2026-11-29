@@ -4,8 +4,9 @@ import { rootBadgeButtonStyle } from "../../shared/rootBadgeStyle";
 import { useI18n } from "../../i18n";
 import { SessionHeaderMenu } from "./SessionHeaderMenu";
 import { SessionHistoryMenu } from "./SessionHistoryMenu";
+import { SessionWorktreeButton } from "./SessionWorktreeButton";
 
-export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDisplayName, displayName, isDelegating, isAwaitingAnswer, onRootClick, menu, history }: any) {
+export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDisplayName, displayName, isDelegating, isAwaitingAnswer, onRootClick, menu, history, worktree }: any) {
   const { t } = useI18n();
   const accent = String(rootColor || "").trim() || "var(--accent-color)";
   // 两档空心共用同一个灯形态，只有文案不同（等回答 = 轮到你说话；委托 = 等子代理）。
@@ -79,6 +80,8 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
       移动端 ViewHeader 会把 children 收进中间弹性容器，于是排布是
       「⋯ 再外侧才是侧栏三横」，与文件面板逐字一致。 */}
   {/* clock 按钮（用户消息摘要）在 ⋯ 菜单左侧，紧贴。 */}
+  {/* 工作区按钮在 clock 左侧：先于 history，再是 ⋯。 */}
+  {worktree ? <SessionWorktreeButton control={worktree} workDir={worktree.workDir} /> : null}
   {history ? <SessionHistoryMenu {...history} /> : null}
   {menu ? <SessionHeaderMenu {...menu} /> : null}
 </ViewHeader>
