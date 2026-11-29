@@ -1,7 +1,7 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
 - 日期：2026-11-29
-- 状态：讨论稿，未批准，未执行
+- 状态：执行中（Task 0 对账已完成；Task 1–7 待执行）
 - 前置设计：`docs/superpowers/specs/2026-11-28-router-task-owner-design.md`
 - 前置实现计划：`docs/superpowers/plans/2026-11-28-router-message-and-advancement.md`
 - 产品收敛：`docs/superpowers/specs/2026-11-28-router-raven-aionui-convergence.md`
@@ -42,7 +42,37 @@ Team 在本计划中表示动态 Workflow 的运行时协作方式。Leader 是 
 - `router_save_workflow`、publish proposal 和任务详情批准卡。
 - `TaskInspectEntries`、`RunViewEntry`、`RunTimeline` 和现有任务卡折叠结构。
 
-验收：计划写清保留的现有行为、需要扩展的文件、Scope 组和针对性测试，未登记前不改实现。
+对账结果（2026-11-30，基线 `upstream/main`）：
+
+- `router_events` 已是可租约消费的 append-only 账本：`router_event_store.go` 建表并维护
+  `id/root_id/task_id/run_id/kind/instance_key/unique_key/user_activity_id/turn_id/attempt/payload/status`
+  和 claim/retry/complete/prune 路径；`router_event_types.go` 当前 Kind 包括
+  `run_settled`、`run_failed`、`gate_waiting`、`run_stalled`、`startup_reconcile`、
+  `direct_stalled`。旧事件按 Kind 扫描，重复由 `unique_key` 约束，租约过期和失败事件可回队；事件
+  目前还没有统一的 `category/subtype/parent_event_id/execution_segment` 信封。
+- `workflow_runs` 是任务库中的不可变 Graph 快照加可 CAS 更新的投影（`version` 可为空，表示
+  ad-hoc run），保留 `triggered_by/activity_id/session_key`、节点状态/输出、路由和 loop 状态；
+  `workflow_node_runs` 保存每个节点的 `attempt/agent/harness/model/session/worktree/status/input/output`
+  和时间戳，节点冻结由已触发状态计算。`workflow_run_events` 已按 `(run_id, seq)` append-only 记录
+  节点、Run、HumanGate、loop、retry/requeue/cancel 事件，投影更新与事件在同一事务内；已有恢复、
+  startup reconcile、失败节点 retry/续跑和配额挂起唤醒，不能改变这些旧语义。
+- 临时 graph 入口已存在：Router 工具把 `graph` 解码并交给现有 Workflow 执行器，运行时将 Graph
+  内联写入 `WorkflowRun`，没有独立 Team/动态图表持久化。当前校验只覆盖 Graph 结构、节点/边计数
+  和执行硬闸；动态图需要在此入口上增加 segment、能力选择和未启动节点可编辑语义。
+- `router_save_workflow` 已复用普通 WorkflowStore：项目级新条目可直接发布，全局条目或修改已有条目
+  生成 publish proposal，详情页批准卡处理确认、revision CAS 和过期提案。`applyRouteSaveWorkflow`
+  是唯一保存路由；Task 6 只能在成功 Run 后调用它，不得新增动态 Workflow 专用版本/确认路径。
+- 前端 `TaskInspectEntries` 在留言流中挂载 `RunViewEntry`；`useRunViewEntry` 只对 workflow engine
+  拉取当前 run/nodeRuns，`RunViewEntry` 负责折叠入口和 run 状态，`RunTimeline` 以节点为单位展示
+  status/input/output/error、session 跳转和 HumanGate 决策。现有入口是单一当前 Run 的只读下钻，
+  没有 execution segment、Agent Turn/subagent、历史 Run 列表或统一子事件投影；现有测试钉住入口
+  位置、session 回调和 workflow-only 条件。
+
+保留行为、扩展文件和针对性测试登记在 Scope `G-TB`（见 `docs/upstream-customizations.yaml`）。
+Task 0 只改计划和登记表；实现任务必须按 Task 1→7 顺序逐项提交，不能在本任务提前改 Go/前端。
+
+验收：计划写清保留的现有行为、需要扩展的文件、Scope 组和针对性测试，且
+`go run ./scripts/check-upstream` 通过。
 
 ## Task 1：扩展 router_events 事件信封
 
