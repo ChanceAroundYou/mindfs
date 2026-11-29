@@ -131,6 +131,15 @@ func newTestService(t *testing.T, runner *fakeRunner) (*Service, fs.RootInfo) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	svc := NewService(testRoots{root: root})
+	// 异步对话回合会在 TempDir 拆掉后继续写任务库（见 WaitActivityTurnsIdle 的注释），
+	// 每个测试收尾统一先等它们退出，避免 RemoveAll 与建库目录竞争。
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
+			t.Errorf("wait activity turns idle: %v", err)
+		}
+	})
 	// 写节点在缺 gate 时按设计 fail closed；测试组合不注入就会把「没有共享 gate」
 	// 当成被测行为，掩盖真正的执行逻辑。
 	svc.SetWriterGate(NewWriterGate())
