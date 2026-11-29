@@ -87,6 +87,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/sessions/import/batch", h.handleExternalSessionImportBatch)
 	r.Post("/api/sessions/fork", h.handleSessionFork)
 	r.Post("/api/sessions/{key}/repoint", h.handleSessionRepoint)
+	// 会话标题栏「工作区」面板：GET 读快照，POST 执行新建 / 切换 / 关闭 / 合并。
+	r.Get("/api/sessions/{key}/worktree", h.handleSessionWorktreeGet)
+	r.Post("/api/sessions/{key}/worktree", h.handleSessionWorktreePost)
 	// 无 path 参数的同一操作：给 wt-finish 这类只有 CLAUDE_CODE_SESSION_ID 的脚本用，
 	// body 里带 agent_session_id，服务端反查 mindfs 会话。
 	r.Post("/api/sessions/repoint", h.handleSessionRepoint)

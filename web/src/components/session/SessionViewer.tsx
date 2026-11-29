@@ -70,7 +70,7 @@ function SessionViewerInner({
   onForkAgentMessage,
   agents,
   composerOverlayInset = 0,
-  scrollContainerRef, headerMenu = null,
+  scrollContainerRef, headerMenu = null, headerWorktree = null,
 }: SessionViewerProps) {
   const { locale, t } = useI18n();
   const { mergeVisibleExchanges, keepPersistedExchanges } = useSessionViewerExchangeProjection();
@@ -396,7 +396,7 @@ function SessionViewerInner({
       }}
     >
       {interactionMode === "drawer" ? null : (
-        <SessionViewerHeader interactionMode={interactionMode} rootId={rootId} rootColor={rootColor} rootDisplayName={rootDisplayName} displayName={displayName} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} onRootClick={onRootClick} menu={headerMenu} history={headerHistory} />
+        <SessionViewerHeader interactionMode={interactionMode} rootId={rootId} rootColor={rootColor} rootDisplayName={rootDisplayName} displayName={displayName} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer} onRootClick={onRootClick} menu={headerMenu} worktree={headerWorktree} history={headerHistory} />
       )}
 
       {/* 滚动容器 */}

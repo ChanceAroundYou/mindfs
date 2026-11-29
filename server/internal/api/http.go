@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -213,6 +214,89 @@ func (h *HTTPHandler) handleSessionRepoint(w http.ResponseWriter, r *http.Reques
 		})
 	}
 	respondJSON(w, http.StatusOK, out)
+}
+
+// handleSessionWorktreeGet 返回会话「工作区」面板所需的快照：当前 cwd、仓库里全部
+// worktree、每个 worktree 的占用者与可操作性（dirty / merged / mergeable）。
+func (h *HTTPHandler) handleSessionWorktreeGet(w http.ResponseWriter, r *http.Request) {
+	rootID := strings.TrimSpace(r.URL.Query().Get("root"))
+	if rootID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("root is required"))
+		return
+	}
+	key := strings.TrimSpace(chi.URLParam(r, "key"))
+	state, err := h.service().SessionWorktreeState(r.Context(), rootID, key)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, state)
+}
+
+// handleSessionWorktreePost 执行新建 / 切换 / 关闭 / 合并四类动作之一。
+//
+// 动作内部负责搬 cwd（RepointSession 已自带 meta 广播）；这里只在真的换了转录时
+// 补发 session.repointed —— 那个事件让前端把旧会话正文缓存标脏，与 meta 更新职责不同。
+func (h *HTTPHandler) handleSessionWorktreePost(w http.ResponseWriter, r *http.Request) {
+	rootID := strings.TrimSpace(r.URL.Query().Get("root"))
+	key := strings.TrimSpace(chi.URLParam(r, "key"))
+	if rootID == "" || key == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("root and session key are required"))
+		return
+	}
+	var req struct {
+		Action       string `json:"action"`
+		BranchMode   string `json:"branch_mode"`
+		Branch       string `json:"branch"`
+		TargetPath   string `json:"target_path"`
+		SourcePath   string `json:"source_path"`
+		TargetBranch string `json:"target_branch"`
+		FastForward  bool   `json:"fast_forward"`
+		Force        bool   `json:"force"`
+		DeleteBranch bool   `json:"delete_branch"`
+		RemoveAfter  bool   `json:"remove_after"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
+		return
+	}
+	state, repointed, err := h.service().ApplySessionWorktreeAction(r.Context(), usecase.SessionWorktreeActionInput{
+		RootID:       rootID,
+		Key:          key,
+		Action:       req.Action,
+		BranchMode:   req.BranchMode,
+		Branch:       req.Branch,
+		TargetPath:   req.TargetPath,
+		SourcePath:   req.SourcePath,
+		TargetBranch: req.TargetBranch,
+		FastForward:  req.FastForward,
+		Force:        req.Force,
+		DeleteBranch: req.DeleteBranch,
+		RemoveAfter:  req.RemoveAfter,
+	})
+	if err != nil {
+		// 合并预检冲突要带文件清单，前端才能渲染「冲突在哪」；退回纯 400 会把它吞掉。
+		var actionErr *usecase.WorktreeActionError
+		if errors.As(err, &actionErr) {
+			respondJSON(w, http.StatusConflict, actionErr)
+			return
+		}
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	if repointed.SessionKey != "" && h.AppContext != nil {
+		h.AppContext.GetSessionStreamHub().BroadcastAll(WSResponse{
+			Type: "session.repointed",
+			Payload: map[string]any{
+				"root_id":                   rootID,
+				"session_key":               repointed.SessionKey,
+				"agent":                     repointed.Agent,
+				"previous_agent_session_id": repointed.PreviousAgentSessionID,
+				"agent_session_id":          repointed.AgentSessionID,
+			},
+		})
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"state": state, "repointed": repointed})
 }
 
 func (h *HTTPHandler) handleAgentsList(w http.ResponseWriter, r *http.Request) {

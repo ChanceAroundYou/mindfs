@@ -84,6 +84,18 @@ func (s *AppContext) CreateSessionWorktree(ctx context.Context, rootID, branchMo
 	return s.CreateTaskWorktree(ctx, rootID, name, branchMode, branch)
 }
 
+// CreateSessionWorktreePath 是 CreateSessionWorktree 的轻量壳，只回路径。
+//
+// 供 usecase 通过可选接口调用（见 usecase.sessionWorktreeCreator）：usecase 不该 import
+// kanban，所以不能直接在接口里声明返回 kanban.WorktreeInfo。
+func (s *AppContext) CreateSessionWorktreePath(ctx context.Context, rootID, branchMode, branch string) (string, error) {
+	info, err := s.CreateSessionWorktree(ctx, rootID, branchMode, branch)
+	if err != nil {
+		return "", err
+	}
+	return info.Path, nil
+}
+
 func nextSessionWorktreeName(now time.Time, existingNames []string) string {
 	prefix := "session-" + now.Format("0102") + "-"
 	maxSequence := 0

@@ -4,7 +4,6 @@ import type { ManagedRootPayload } from "./appMisc";
 import type { AgentStatus } from "../services/agents";
 import type { ActionHandlers } from "./useActionHandlers";
 import type { useSessionPending } from "./useSessionPending";
-import { sessionService } from "../services/session/sessionService";
 import { promptDialog } from "../services/dialog";
 import { useI18n } from "../i18n/index";
 
@@ -65,11 +64,7 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
         rootId: headerMenuRootId,
         nodeId: headerMenuNodeId,
         sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "",
-        rootPath:
-          managedRootByIdRef.current[headerMenuRootId || ""]?.root_path || null,
-        workDir: selectedSessionSnapshot.work_dir,
         archived: !!selectedSession?.archived_at,
-        // 有回合在跑就不给换目录：repoint 第一件事是掐掉 agent 进程。
         running: selectedSessionPresence !== "idle",
         // 重命名走应用内输入弹窗（视图层不许直接调 dialog 服务，所以这里做）。
         onRename: () => {
@@ -94,21 +89,18 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
         onDelete: () => {
           void handleDeleteSession(selectedSessionSnapshot);
         },
-        // 换目录：搬转录 + 清 related + 钉新 cwd 由后端一次做完，成功后服务端广播
-        // session.repointed，前端靠那条帧失效重拉（realtimeWsHandlers 已消费）。
-        // 这里不自己刷新视图，避免与广播打架出两份状态。
-        onRepoint: async (targetPath: string) => {
-          if (!headerMenuRootId) return;
-          const key =
-            selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "";
-          if (!key) return;
-          await sessionService.repointSession(
-            headerMenuRootId,
-            key,
-            targetPath,
-            headerMenuNodeId,
-          );
-        },
+      }
+    : null;
+
+  // 标题栏「工作区」按钮：会话级的 worktree / cwd 生命周期。按钮自己拉数据，
+  // 这里只把「操作谁」传下去（root/key/node/running），workDir 用于点亮图标。
+  const headerWorktree = selectedSessionSnapshot
+    ? {
+        rootId: headerMenuRootId || "",
+        nodeId: headerMenuNodeId,
+        sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "",
+        running: selectedSessionPresence !== "idle",
+        workDir: selectedSessionSnapshot.work_dir,
       }
     : null;
 
@@ -164,6 +156,7 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
       onAskUserAnswer={handleAskUserAnswer}
       onEditUserMessage={handleEditUserMessage}
       headerMenu={headerMenu}
+      headerWorktree={headerWorktree}
       onForkAgentMessage={(seq) =>
         void handleForkAgentMessage(
           selectedSession?.root_id || currentRootId,

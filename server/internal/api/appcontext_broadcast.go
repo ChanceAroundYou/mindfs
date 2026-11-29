@@ -75,31 +75,41 @@ func (s *AppContext) BroadcastSessionMetaUpdated(rootID string, sess *session.Se
 		return
 	}
 	s.GetSessionStreamHub().BroadcastAll(WSResponse{
-		Type: "session.meta.updated",
-		Payload: map[string]any{
-			"root_id": rootID,
-			"session": map[string]any{
-				"key":                 sess.Key,
-				"type":                sess.Type,
-				"parent_session_key":  sess.ParentSessionKey,
-				"parent_tool_call_id": sess.ParentToolCallID,
-				"source":              sess.Source,
-				"task_id":             sess.TaskID,
-				"name":                sess.Name,
-				"agent":               session.InferAgentFromSession(sess),
-				"model":               sess.Model,
-				"mode":                session.InferModeFromSession(sess),
-				"effort":              session.InferEffortFromSession(sess),
-				"fast_service":        session.InferFastServiceFromSession(sess),
-				"plan_mode":           sess.PlanMode,
-				"related_worktree":    sess.RelatedWorktree,
-				"worktree_missing":    sess.RelatedWorktree.WorktreeMissing(),
-				"worktree_active":     relatedWorktreeActive(sess.RelatedWorktree),
-				"aux_flags":           sess.Aux.AuxFlagsPayload(),
-				"updated_at":          sess.UpdatedAt,
-			},
-		},
+		Type:    "session.meta.updated",
+		Payload: map[string]any{"root_id": rootID, "session": sessionMetaPayload(sess)},
 	})
+}
+
+// sessionMetaPayload 组装 session.meta.updated 的会话片段。
+//
+// 抽成纯函数是为了让「哪些字段会随广播一起流到前端」可被单测直接钉住 —— 这里漏掉
+// 一个字段，前端对应的 merge 分支就永远等不到更新（`work_dir` 正是这么漏的：
+// 前端 realtimeWsSessionMeta 早就按 `typeof work_dir === "string"` 合并，服务端却从不发，
+// 于是 repoint 换完目录、选中会话的 cwd 停在旧值，只有重开会话才变）。
+func sessionMetaPayload(sess *session.Session) map[string]any {
+	return map[string]any{
+		"key":                 sess.Key,
+		"type":                sess.Type,
+		"parent_session_key":  sess.ParentSessionKey,
+		"parent_tool_call_id": sess.ParentToolCallID,
+		"source":              sess.Source,
+		"task_id":             sess.TaskID,
+		"name":                sess.Name,
+		"agent":               session.InferAgentFromSession(sess),
+		"model":               sess.Model,
+		"mode":                session.InferModeFromSession(sess),
+		"effort":              session.InferEffortFromSession(sess),
+		"fast_service":        session.InferFastServiceFromSession(sess),
+		"plan_mode":           sess.PlanMode,
+		// work_dir 是运行时 cwd（空串 = 项目主 checkout）。repoint 后必须随广播下发，
+		// 否则前端只更新 related_worktree 的徽标、cwd 本身不变。
+		"work_dir":         sess.WorkDir,
+		"related_worktree": sess.RelatedWorktree,
+		"worktree_missing": sess.RelatedWorktree.WorktreeMissing(),
+		"worktree_active":  relatedWorktreeActive(sess.RelatedWorktree),
+		"aux_flags":        sess.Aux.AuxFlagsPayload(),
+		"updated_at":       sess.UpdatedAt,
+	}
 }
 
 // BroadcastSessionCreated 广播「新会话出现了」。

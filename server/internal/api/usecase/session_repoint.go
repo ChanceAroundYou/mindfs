@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/gitview"
 	"mindfs/server/internal/session"
 )
 
@@ -221,6 +222,32 @@ func (s *Service) RepointSession(ctx context.Context, in RepointSessionInput) (R
 	if moved.clearNativeIdentity {
 		if err := manager.ClearNativeIdentity(ctx, key); err != nil {
 			log.Printf("[session/repoint] clear.native.error root=%s session=%s agent=%s err=%v", strings.TrimSpace(in.RootID), key, agentName, err)
+		}
+	}
+
+	// 5d. 记录新的 worktree 归属：目标若是本仓库的 linked worktree，会话此后就"属于"它
+	//（相关文件徽标、runtime root 都以它为基准）。第 5 步清掉的是旧归属，这里做的是同名
+	// 语义的正向写入。主 checkout 与非仓库目录都不记 —— related_worktree 只表示"绑在某个
+	// linked worktree 上"，不是"当前在哪个目录"（后者是 WorkDir）。不修的话，repoint 进
+	// worktree 后会话既没有归属徽标，RuntimeRootPath 也回退到 main，"迁入 worktree"就是半截的。
+	if workDir != "" {
+		if binding, ierr := gitview.InspectWorktree(ctx, rootAbs, targetAbs); ierr == nil && binding.Registered {
+			if _, rerr := manager.RecordRelatedWorktree(ctx, key, in.RootID, targetAbs, binding.BranchName(), binding.Head); rerr != nil {
+				log.Printf("[session/repoint] record.worktree.error root=%s session=%s path=%s err=%v", strings.TrimSpace(in.RootID), key, targetAbs, rerr)
+			}
+		}
+	}
+
+	// 5e. 广播会话元信息：前端据此**实时**更新列表与选中快照的 work_dir / worktree 归属。
+	// 用重读出来的会话而不是入口那份 current —— WorkDir / RelatedWorktree 刚被改过。
+	// 走可选能力而不是让每个 HTTP handler 自己补一发：wt-finish 脚本、未来的新建/切换
+	// 也走同一个 RepointSession，一处广播全体受益（这正是"迁入 worktree 后 cwd 不实时变"
+	// 的根：handler 过去只发 session.repointed，那个只管转录缓存失效）。
+	if updated, gerr := manager.Get(ctx, key, 0); gerr == nil && updated != nil {
+		if b, ok := s.Registry.(interface {
+			BroadcastSessionMetaUpdated(rootID string, sess *session.Session)
+		}); ok {
+			b.BroadcastSessionMetaUpdated(in.RootID, updated)
 		}
 	}
 

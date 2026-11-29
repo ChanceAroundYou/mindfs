@@ -103,6 +103,7 @@ export type SessionViewerProps = {
    * null = 不渲染菜单（drawer 形态的 header 本就不渲染）。
    */
   headerMenu?: Record<string, unknown> | null;
+  headerWorktree?: Record<string, unknown> | null;
 };
 
 export type AskUserQuestionOption = {
