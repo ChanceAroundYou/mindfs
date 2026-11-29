@@ -12,7 +12,7 @@ import { test } from "vitest";
 const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
-const { findLatestCompletedTurnIndex } = await import(
+const { findLatestCompletedTurnIndex, selectSessionTail } = await import(
   "../src/components/session/sessionViewerFormat.ts"
 );
 const { hasSessionWaitingIndicator } = await import(
@@ -37,6 +37,75 @@ test("底部控件槽只认最新一个已完整结束的轮次", () => {
   assert.equal(findLatestCompletedTurnIndex(items), 2);
   assert.equal(findLatestCompletedTurnIndex([]), -1);
   assert.equal(findLatestCompletedTurnIndex([turn("s9", false)]), -1);
+});
+
+test("尾行只看最后一项：刚发出即停止时不再沿用上一条 assistant 的负边距", () => {
+  const completed = turn("s7", true);
+  const user = { id: "u", type: "user_text", content: "新问题" };
+
+  // 正常收尾：已完成轮就在最后一项，控件提到尾行；assistant_text 的段落负边距仍是 -10px。
+  assert.deepEqual(selectSessionTail([user, completed]), {
+    actionsIndex: 1,
+    marginTop: "-10px",
+  });
+
+  // 刚发出就停止：最后一项是 user_text，上一条 assistant 已完成但已是历史轮。
+  // 尾行间距必须按 user_text 取 4px，控件下标为 -1（历史轮控件留在原位）。
+  assert.deepEqual(selectSessionTail([completed, user]), {
+    actionsIndex: -1,
+    marginTop: "4px",
+  });
+
+  // 运行中的新轮：尾行由等待提示接管，不能把上一条已完成轮的控件搬到尾行。
+  const running = turn("s8", false);
+  assert.deepEqual(selectSessionTail([completed, running]), {
+    actionsIndex: -1,
+    marginTop: "-10px",
+  });
+
+  // 卡片收尾的已完成轮：控件可接管，但间距按卡片 4px，而不是正文的 -10px。
+  const tool = { ...turn("s9", true), type: "tool" };
+  assert.deepEqual(selectSessionTail([user, tool]), {
+    actionsIndex: 1,
+    marginTop: "4px",
+  });
+
+  assert.deepEqual(selectSessionTail([]), { actionsIndex: -1, marginTop: "0" });
+});
+
+test("没有可接管的尾轮时只渲染状态条，不搬历史轮控件", async () => {
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { SessionViewerTurnActionsSlot } = await import(
+    "../src/components/session/SessionViewerTurnActionsSlot.tsx"
+  );
+  const { SessionViewerStatusBar } = await import(
+    "../src/components/session/SessionViewerStatusBar.tsx"
+  );
+  const html = renderToString(
+    React.createElement(SessionViewerTurnActionsSlot, {
+      timeline: [],
+      turnIndex: -1,
+      marginTop: "4px",
+      timelineItemMeta: [],
+      locale: "zh-CN",
+      copiedMessageKeys: {},
+      copyResetTimersRef: { current: {} },
+      setCopiedMessageKeys: () => {},
+      t: (key) => key,
+      themeColor: "#000",
+      userMetaButtonStyle: {},
+      right: React.createElement(SessionViewerStatusBar, {
+        exchanges: [{ role: "agent", agent: "claude" }],
+        agents: [],
+        themeColor: "#000",
+      }),
+    }),
+  );
+  assert.match(html, /data-testid="session-bottom-bar"/, "尾行容器仍在");
+  assert.match(html, /data-testid="session-status-bar"/, "状态条仍常驻");
+  assert.doesNotMatch(html, /data-testid="turn-actions"/, "没有尾轮时不能搬历史轮控件");
+  assert.match(html, /margin-top:4px/, "间距按最后一项传入");
 });
 
 test("等待提示三档共用同一判据，运行中优先于子代理", () => {
@@ -74,18 +143,21 @@ test("尾行与历史控件行共用行骨架；等待与控件互斥，状态�
   );
   assert.match(viewer, /<SessionViewerWaitingIndicator/, "等待分支渲染等待提示");
   assert.match(viewer, /<SessionViewerTurnActionsSlot/, "空闲分支渲染最新轮控件");
-  assert.match(viewer, /right=\{\s*<SessionViewerStatusBar/, "状态条在尾行右侧");
+  assert.match(viewer, /const tailStatus = \(/, "运行与空闲共用同一个状态条");
+  assert.match(viewer, /right=\{tailStatus\}/, "状态条在尾行右侧");
   assert.match(
     viewer,
-    /skipActionsAtIndex=\{latestCompletedIndex\}/,
-    "最新一轮的时间线控件恒定跳过：空闲由尾行接管，运行由等待提示接管",
+    /skipActionsAtIndex=\{tailActionsIndex\}/,
+    "只有被尾行接管的轮次才跳过时间线控件",
   );
+  assert.match(viewer, /selectSessionTail\(timeline\)/, "尾轮与间距由同一选择器算出");
+  assert.match(viewer, /const tailActionsIndex = showWaiting \? -1 : tail\.actionsIndex/, "等待提示优先于轮次控件");
+  assert.match(viewer, /const tailMarginTop = tail\.marginTop/, "尾行间距只看最后一项");
   assert.doesNotMatch(
     viewer,
-    /skipActionsAtIndex=\{showWaiting \? -1/,
-    "运行中也不能保留最新轮控件，否则与等待提示同屏",
+    /turnFooterMarginTop\(tailItem\)/,
+    "删掉「按最新完成轮算间距」的第二套逻辑",
   );
-  assert.match(viewer, /tailMarginTop = turnFooterMarginTop\(tailItem\)/);
 
   const row = read("src/components/session/SessionViewerActionRow.tsx");
   assert.match(row, /data-testid=\{testId\}/);
@@ -103,7 +175,7 @@ test("尾行与历史控件行共用行骨架；等待与控件互斥，状态�
   );
 
   const slot = read("src/components/session/SessionViewerTurnActionsSlot.tsx");
-  assert.match(slot, /marginTop=\{turnFooterMarginTop\(item\)\}/, "尾行上边距与历史轮同一算法");
+  assert.match(slot, /marginTop=\{marginTop\}/, "尾行上边距使用调用方统一结果");
   assert.match(slot, /right=\{right\}/, "右槽只在最后一轮传入");
   const status = read("src/components/session/SessionViewerStatusBar.tsx");
   assert.match(status, /justifyContent: "flex-end"/, "状态栏居右");
@@ -126,7 +198,11 @@ test("每条已完成轮自有控件行；只留复制 / fork / 时间，右槽�
   assert.match(timeline, /<SessionViewerTurnActions/, "时间线内保留历史轮控件");
   assert.doesNotMatch(timeline, /<SessionViewerStatusBar/, "历史轮右侧没有状态条");
   const slot = read("src/components/session/SessionViewerTurnActionsSlot.tsx");
-  assert.match(slot, /findLatestCompletedTurnIndex/, "尾行只取最新完成轮");
+  assert.match(slot, /turnIndex: number/, "尾轮下标由 selectSessionTail 传入");
+  assert.match(slot, /marginTop: string/, "间距由调用方按最后一项传入");
+  assert.match(slot, /marginTop=\{marginTop\}/, "尾行上边距直接使用统一结果");
+  assert.doesNotMatch(slot, /findLatestCompletedTurnIndex/, "槽内不再自行推断最新完成轮");
+  assert.match(slot, /testId="session-bottom-bar"/, "没有尾轮时仍渲染状态条行");
 });
 
 test("尾行所有左右间距至少 4px、同字号、不换行", () => {

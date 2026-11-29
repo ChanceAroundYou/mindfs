@@ -17671,6 +17671,11 @@ groups:
       ⑪ 首版宽度降级把顺序做反了：先丢掉用量明细只留百分比（`50%`），用户要求
          先隐藏百分比、保留用量计数并去掉括号（`100/200K`）——百分比是派生值，
          用量的绝对数才是主要信息。
+      ⑫ 2026-11-29 真机：刚发出消息就点停止时，最后一项是 user_text，但尾行仍按
+         「最新完成轮」（上一条 assistant_text）取 -10px，并把那条 assistant 的
+         复制/fork/时间搬到尾行，压在新用户消息的控件行上。根因是尾行的「接管
+         哪一轮控件」与「离上一行多远」由两套选择逻辑分别计算：前者取最新完成轮，
+         后者只看最后一项，两者在「完成后又出现用户消息」时不一致。
     why: |
       这是本仓库对上游会话时间线的定制：上游没有 blocks 流、TurnMeta、尾部
       overlay，也没有「轮次身份」概念。修复必须保留四条不变量，否则合上游后
@@ -17678,14 +17683,16 @@ groups:
       ① 轮次身份是一等公民：TurnMeta.turnKey（持久 s<seq> / 瞬时 t<idToken>），
          同一轮所有条目（含工具组卡）共用同一对象；分组绝不跨 turnKey。
       ② 完成判据只看服务端持久化：completed = seq > 0；不看 isStreaming /
-         pending 轮询。控件槽取 findLatestCompletedTurnIndex 的唯一结果。
+         pending 轮询。尾行由 `selectSessionTail` 统一决定接管哪一轮、离上一行多远。
       ③ 状态与控件分离并同行：控件行只含复制/fork/完成时间（agent 图标归状态条）；
          模型/上下文/缓存由 SessionViewerStatusBar 承担，每个字段各取最近一次有值
          的 exchange，缺失沿用上一轮的值、无上报则隐藏。
-      ④ 每条已完成消息各自拥有控件行（复制/fork/时间），不聚合。最新一轮的控件行
-         恒定从时间线跳过，空闲时由消息流最后一行接管、运行时整条让位给等待提示，
-         两者绝不共现。所有控件行共用 `SessionViewerActionRow` 左右骨架：左侧控件、
-         右侧槽位只在最后一轮传入状态条；上边距统一由 `turnFooterMarginTop` 按上一行
+      ④ 每条已完成消息各自拥有控件行（复制/fork/时间），不聚合。尾行只接管**就在
+         最后一项收尾**的那一轮控件：最新完成轮后面若又出现用户消息或运行中的轮次，
+         它已是历史轮，控件必须留在自己的收尾位置。尾行的上边距只看时间线最后一项
+         （`selectSessionTail` 一次算出 actionsIndex 与 marginTop），不能按最新完成轮
+         的类型取负边距。所有控件行共用 `SessionViewerActionRow` 左右骨架：左侧控件、
+         右侧槽位只在尾行传入状态条；上边距统一由 `turnFooterMarginTop` 按上一行
          类型决定，不设尾行专属的 minHeight/padding。尾行随消息流滚动、不悬浮；
          历史轮控件行右侧没有状态。关联文件面板彻底移出底部，唯一入口是左侧栏
          文件树的 related 页签。
@@ -17720,6 +17727,12 @@ groups:
          作为可用宽度，按 chooseStatusTier 依次选档：① 全量 `161/200K` 带百分比 →
          ② 隐藏百分比、保留 `161/200K`（去掉括号）→ ③ 缓存压成 ♻ → ④ 隐藏上下文 →
          ⑤ 只留模型。降级由实际文本测量决定，不靠固定断点；模型自身最后才 overflow 省略。
+      ⑫ 尾行必须只有一个选择器：`selectSessionTail(timeline)` 同时返回
+         `actionsIndex`（仅当最新完成轮本身是最后一项时才接管）和 `marginTop`
+         （永远由最后一项经 `turnFooterMarginTop` 算出）。等待提示优先，此时
+         actionsIndex=-1；没有可接管的尾轮时仍渲染状态条，左槽为空。禁止槽内再自行
+         `findLatestCompletedTurnIndex` 或另算 margin——那正是刚停止时把尾行拽进
+         用户消息控件行的来源。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17763,13 +17776,17 @@ groups:
       - 'web/src/hooks/sessionTimeline.ts:turnMeta: item.turnMeta,'
       - 'web/src/components/session/sessionViewerFormat.ts:export function collectCompletedTurnEndIndices'
       - 'web/src/components/session/sessionViewerFormat.ts:export function findLatestCompletedTurnIndex'
+      - 'web/src/components/session/sessionViewerFormat.ts:export function selectSessionTail'
       - 'web/src/components/session/sessionViewerFormat.ts:export function turnFooterMarginTop'
       - 'web/src/components/session/sessionViewerFormat.ts:case "user_text":'
       - 'web/src/components/session/SessionViewerTimeline.tsx:idx !== skipActionsAtIndex'
       - 'web/src/components/session/useTurnCopyAction.ts:export function useTurnCopyAction'
-      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop={turnFooterMarginTop(item)}'
+      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:marginTop: string'
+      - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:testId="session-bottom-bar"'
+      - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline)'
+      - 'web/src/components/session/SessionViewer.tsx:const tailStatus = ('
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
-      - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={latestCompletedIndex}'
+      - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={tailActionsIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:lineHeight: "16px"'
       - 'web/src/components/session/SessionViewerActionRow.tsx:flexShrink: 0'

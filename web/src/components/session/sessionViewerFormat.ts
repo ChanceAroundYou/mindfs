@@ -225,7 +225,7 @@ export function isAuxiliaryTimelineItem(item: TimelineItem | null): boolean {
  * - 与相邻项类型无关 —— 工具卡分组、瞬时行都不会算错边界；
  * - 按轮次身份去重 —— 同一轮后面的瞬时时/持久行不会各算一次。
  *
- * 底部控件槽只取其中最新的一项（见 findLatestCompletedTurnIndex）。
+ * 底部尾行的接管下标与间距由 `selectSessionTail` 一次算出，不直接取最新一项。
  */
 export function collectCompletedTurnEndIndices(
   items: readonly TimelineItem[],
@@ -251,6 +251,30 @@ export function findLatestCompletedTurnIndex(
     if (items[i]?.turnMeta?.completed) return i;
   }
   return -1;
+}
+
+/**
+ * 底部尾行的唯一选择器：左槽接管哪一轮的控件，以及尾行离上一行的间距。
+ *
+ * 尾行永远追加在**时间线最后一项之后**，所以间距必须由最后一项决定，不能由「最新完成轮」
+ * 决定：用户刚发出消息就停止时，最后一项是 user_text，最新完成轮却是上一条 assistant；
+ * 若沿用 assistant 的 -10px，尾行会被拽进用户消息的控件行（2026-11-29 真机截图）。
+ *
+ * 同理，只有最新完成轮**本身就是最后一项**时才把它的控件提到尾行；一旦后面又出现了
+ * 用户消息/运行中的轮次，它已经是历史轮，控件应留在自己的收尾位置，不能搬到尾行下面。
+ */
+export function selectSessionTail(items: readonly TimelineItem[]): {
+  actionsIndex: number;
+  marginTop: string;
+} {
+  const last = items[items.length - 1] ?? null;
+  const latest = findLatestCompletedTurnIndex(items);
+  // 尾行只能接管「就在最后一项收尾」的轮次；后面还有内容时保持历史轮原位。
+  const actionsIndex = latest >= 0 && latest === items.length - 1 ? latest : -1;
+  return {
+    actionsIndex,
+    marginTop: last ? turnFooterMarginTop(last) : "0",
+  };
 }
 
 /**
