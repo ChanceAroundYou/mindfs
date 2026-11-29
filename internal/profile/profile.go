@@ -98,6 +98,10 @@ type State struct {
 	PendingProfile      string `json:"pending_profile,omitempty"`
 	PendingAt           string `json:"pending_at,omitempty"`
 	LastError           string `json:"last_error,omitempty"`
+	// LegacyDefault 标记 default 是从旧 <root>/config.json 迁移来的：这种
+	// default 的 token/control_sync.db 一直在 Root，即使旧文件后来被删掉也不能
+	// 悄悄换到 profiles/default/（那会让 edge 掉同步、controller 换 token）。
+	LegacyDefault bool `json:"legacy_default,omitempty"`
 }
 
 // Profile 是 List / Status 展示的一项。
@@ -309,7 +313,17 @@ func (s *Store) Select(name string) (Selection, error) {
 // profiles/default/ 会让现有 edge 掉同步、controller 换 token。
 func (s *Store) runtimeDirs(name string) (stateDir, tokenDir string) {
 	if name == DefaultName {
-		if _, err := os.Stat(filepath.Join(s.Root, ConfigFileName)); err == nil {
+		legacyDefault := false
+		if state, err := s.LoadState(); err == nil {
+			legacyDefault = state.LegacyDefault
+		}
+		// 标记缺失时沿用旧的文件存在性判断：已经迁移、但没有标记的实例行为不变。
+		if !legacyDefault {
+			if _, err := os.Stat(filepath.Join(s.Root, ConfigFileName)); err == nil {
+				legacyDefault = true
+			}
+		}
+		if legacyDefault {
 			return s.Root, s.Root
 		}
 	}
@@ -321,6 +335,10 @@ func (s *Store) runtimeDirs(name string) (stateDir, tokenDir string) {
 // 复制旧配置到 profiles/default/config.json（保留权限），并原子写 active-profile=default。
 // 已有 active-profile 时绝不迁移、绝不覆盖。旧文件保留。
 func (s *Store) EnsureMigrated() error {
+	return s.withStateLock(s.ensureMigratedLocked)
+}
+
+func (s *Store) ensureMigratedLocked() error {
 	if _, active, err := s.activeName(); err != nil {
 		return err
 	} else if active {
@@ -351,6 +369,18 @@ func (s *Store) EnsureMigrated() error {
 		}
 	} else if statErr != nil {
 		return fmt.Errorf("profile: stat %s: %w", dest, statErr)
+	}
+	// 迁移来的 default 必须在 state 里留标记：旧 config.json 被删掉后，
+	// runtimeDirs 仍要沿用 Root（token / control_sync.db 的原位置）。
+	state, err := s.loadStateForMutation()
+	if err != nil {
+		return err
+	}
+	if !state.LegacyDefault {
+		state.LegacyDefault = true
+		if err := s.saveState(state); err != nil {
+			return err
+		}
 	}
 	return s.writeActive(DefaultName)
 }
@@ -436,35 +466,39 @@ func (s *Store) Activate(name string) error {
 	if err := ValidateName(name); err != nil {
 		return err
 	}
-	if _, err := os.Stat(s.ConfigPath(name)); errors.Is(err, os.ErrNotExist) {
-		// 允许先激活 default：旧 config.json 尚在时先迁移。
-		if name == DefaultName {
-			if err := s.EnsureMigrated(); err != nil {
-				return err
+	return s.withStateLock(func() error {
+		if _, err := os.Stat(s.ConfigPath(name)); errors.Is(err, os.ErrNotExist) {
+			// 允许先激活 default：旧 config.json 尚在时先迁移。
+			if name == DefaultName {
+				if err := s.ensureMigratedLocked(); err != nil {
+					return err
+				}
 			}
+			if _, err := os.Stat(s.ConfigPath(name)); err != nil {
+				return fmt.Errorf("profile %q 不存在: %w", name, err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("profile %q 不可用: %w", name, err)
 		}
-		if _, err := os.Stat(s.ConfigPath(name)); err != nil {
-			return fmt.Errorf("profile %q 不存在: %w", name, err)
+		if err := s.Validate(name); err != nil {
+			return fmt.Errorf("profile %q 校验失败: %w", name, err)
 		}
-	} else if err != nil {
-		return fmt.Errorf("profile %q 不可用: %w", name, err)
-	}
-	if err := s.Validate(name); err != nil {
-		return fmt.Errorf("profile %q 校验失败: %w", name, err)
-	}
-	state, err := s.LoadState()
-	if err != nil {
-		return err
-	}
-	if state.LastGoodProfile != "" && state.LastGoodProfile != name {
-		state.PreviousGoodProfile = state.LastGoodProfile
-	}
-	if err := s.writeActive(name); err != nil {
-		return err
-	}
-	state.PendingProfile = ""
-	state.PendingAt = ""
-	return s.saveState(state)
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
+		}
+		if state.LastGoodProfile != "" && state.LastGoodProfile != name {
+			state.PreviousGoodProfile = state.LastGoodProfile
+		}
+		state.PendingProfile = ""
+		state.PendingAt = ""
+		// active 指针与 state 必须落在同一临界区，避免并发 Rollback / Activate
+		// 把两者写成互相矛盾的组合。
+		if err := s.saveState(state); err != nil {
+			return err
+		}
+		return s.writeActive(name)
+	})
 }
 
 // Validate 显式校验命名 profile（P1-A 宽松档：未配对的 edge 允许启动）。
@@ -532,79 +566,134 @@ func (s *Store) LoadState() (State, error) {
 
 // MarkBootAttempt 在进程启动、读配置之前调用：写 pending_*。
 func (s *Store) MarkBootAttempt(name string) error {
-	if err := ValidateName(strings.TrimSpace(name)); err != nil {
+	name = strings.TrimSpace(name)
+	if err := ValidateName(name); err != nil {
 		return err
 	}
-	state, err := s.LoadState()
-	if err != nil {
-		return err
-	}
-	state.PendingProfile = strings.TrimSpace(name)
-	state.PendingAt = nowRFC3339()
-	return s.saveState(state)
+	return s.withStateLock(func() error {
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
+		}
+		state.PendingProfile = name
+		state.PendingAt = nowRFC3339()
+		return s.saveState(state)
+	})
 }
 
 // MarkGood 在 ready 回调里调用：记 last good 并清 pending。
 func (s *Store) MarkGood(name string) error {
-	if err := ValidateName(strings.TrimSpace(name)); err != nil {
+	name = strings.TrimSpace(name)
+	if err := ValidateName(name); err != nil {
 		return err
 	}
-	state, err := s.LoadState()
-	if err != nil {
-		return err
-	}
-	state.LastGoodProfile = strings.TrimSpace(name)
-	state.LastGoodAt = nowRFC3339()
-	state.PendingProfile = ""
-	state.PendingAt = ""
-	return s.saveState(state)
+	return s.withStateLock(func() error {
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
+		}
+		state.LastGoodProfile = name
+		state.LastGoodAt = nowRFC3339()
+		state.PendingProfile = ""
+		state.PendingAt = ""
+		return s.saveState(state)
+	})
 }
 
 // MarkFailure 记录失败原因并清 pending。
 func (s *Store) MarkFailure(name string, cause error) error {
-	if err := ValidateName(strings.TrimSpace(name)); err != nil {
+	name = strings.TrimSpace(name)
+	if err := ValidateName(name); err != nil {
 		return err
 	}
-	state, err := s.LoadState()
-	if err != nil {
-		return err
+	return s.withStateLock(func() error {
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
+		}
+		if cause != nil {
+			state.LastError = cause.Error()
+		}
+		state.PendingProfile = ""
+		state.PendingAt = ""
+		return s.saveState(state)
+	})
+}
+
+// MarkFailureAndRollback 把「记失败 + 清 pending + 改 active 指针」放在同一个
+// 临界区里，避免失败处理和另一个进程的 Rollback/Activate 交错出矛盾状态。
+func (s *Store) MarkFailureAndRollback(name string, cause error) (string, error) {
+	name = strings.TrimSpace(name)
+	if err := ValidateName(name); err != nil {
+		return "", err
 	}
-	if cause != nil {
-		state.LastError = cause.Error()
-	}
-	state.PendingProfile = ""
-	state.PendingAt = ""
-	return s.saveState(state)
+	target := ""
+	err := s.withStateLock(func() error {
+		state, loadErr := s.loadStateForMutation()
+		if loadErr != nil {
+			return loadErr
+		}
+		if cause != nil {
+			state.LastError = cause.Error()
+		}
+		state.PendingProfile = ""
+		state.PendingAt = ""
+		if err := s.saveState(state); err != nil {
+			return err
+		}
+		target = s.rollbackTargetFromState(name, state)
+		if target == "" {
+			return nil
+		}
+		return s.writeActive(target)
+	})
+	return target, err
 }
 
 // RollbackTarget 返回应回退到的 profile：优先 previous_good_profile，其次 last good，
-// 最后扫 profiles 下的历史状态。返回空表示没有可用目标。failedName 自己永远不算目标。
+// 两者都必须 ValidateFile 通过；都不可用时扫 profiles/*/config.json 找合法且非
+// 当前失败者的兜底。返回空表示确实没有可用目标。
 func (s *Store) RollbackTarget(failedName string) string {
-	state, err := s.LoadState()
-	if err != nil {
-		return ""
-	}
-	exists := func(name string) bool {
-		if name == "" || name == failedName || ValidateName(name) != nil {
-			return false
+	target := ""
+	_ = s.withStateLock(func() error {
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
 		}
-		_, statErr := os.Stat(s.ConfigPath(name))
-		return statErr == nil
+		target = s.rollbackTargetFromState(failedName, state)
+		return nil
+	})
+	return target
+}
+
+func (s *Store) rollbackTargetFromState(failedName string, state State) string {
+	configValid := func(name string) bool {
+		return name != "" && ValidateName(name) == nil && ValidateFile(s.ConfigPath(name)) == nil
 	}
-	if exists(state.PreviousGoodProfile) {
+	valid := func(name string) bool {
+		return name != "" && name != failedName && configValid(name)
+	}
+	if valid(state.PreviousGoodProfile) {
 		return state.PreviousGoodProfile
 	}
-	if exists(state.LastGoodProfile) {
+	if valid(state.LastGoodProfile) {
 		return state.LastGoodProfile
 	}
-	// 兼容早期每 profile 的 .state.json：扫一遍取最近一次 healthy 的。
+	// 记录里的候选本身就是合法配置、只是恰好等于失败者时，保持「不回退到自己」
+	// 的既有语义，不要拿一个从未 healthy 过的 profile 冒充兜底。
+	if configValid(state.PreviousGoodProfile) || configValid(state.LastGoodProfile) {
+		return ""
+	}
+	// 记录里的候选全坏（文件缺失/损坏/角色非法）：扫目录兜底。
+	// last_known_good 的优先，其余按名字排序，结果稳定）。
 	entries, err := os.ReadDir(s.ProfilesDir())
 	if err != nil {
 		return ""
 	}
 	type candidate struct {
-		name    string
-		applied time.Time
+		name      string
+		applied   time.Time
+		knownGood bool
 	}
 	var candidates []candidate
 	for _, entry := range entries {
@@ -612,41 +701,53 @@ func (s *Store) RollbackTarget(failedName string) string {
 			continue
 		}
 		name := entry.Name()
-		if name == failedName || ValidateName(name) != nil {
+		if !valid(name) {
 			continue
 		}
-		if _, statErr := os.Stat(s.ConfigPath(name)); statErr != nil {
-			continue
+		c := candidate{name: name}
+		if legacy, lerr := readLegacyProfileState(filepath.Join(s.ProfileDir(name), StateFileName)); lerr == nil && legacy.LastKnownGood {
+			c.knownGood = true
+			c.applied, _ = time.Parse(time.RFC3339, legacy.AppliedAt)
 		}
-		legacy, lerr := readLegacyProfileState(filepath.Join(s.ProfileDir(name), StateFileName))
-		if lerr != nil || !legacy.LastKnownGood {
-			continue
-		}
-		applied, _ := time.Parse(time.RFC3339, legacy.AppliedAt)
-		candidates = append(candidates, candidate{name: name, applied: applied})
+		candidates = append(candidates, c)
 	}
 	if len(candidates) == 0 {
 		return ""
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].applied.After(candidates[j].applied) })
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].knownGood != candidates[j].knownGood {
+			return candidates[i].knownGood
+		}
+		if candidates[i].knownGood {
+			if !candidates[i].applied.Equal(candidates[j].applied) {
+				return candidates[i].applied.After(candidates[j].applied)
+			}
+		}
+		return candidates[i].name < candidates[j].name
+	})
 	return candidates[0].name
 }
 
 // Rollback 在 RollbackTarget 非空时把 active-profile 写成目标并返回目标名；
 // 没有目标时不动、返回空。
 func (s *Store) Rollback() (string, error) {
-	active, _, err := s.activeName()
-	if err != nil {
-		return "", err
-	}
-	target := s.RollbackTarget(active)
-	if target == "" {
-		return "", nil
-	}
-	if err := s.writeActive(target); err != nil {
-		return "", err
-	}
-	return target, nil
+	target := ""
+	err := s.withStateLock(func() error {
+		active, _, err := s.activeName()
+		if err != nil {
+			return err
+		}
+		state, err := s.loadStateForMutation()
+		if err != nil {
+			return err
+		}
+		target = s.rollbackTargetFromState(active, state)
+		if target == "" {
+			return nil
+		}
+		return s.writeActive(target)
+	})
+	return target, err
 }
 
 // CheckPendingStale 判断上次启动是否没进入 ready：pending 超过 grace（默认 90s）
@@ -670,6 +771,28 @@ func (s *Store) CheckPendingStale(now time.Time, grace time.Duration) string {
 }
 
 // --- 内部实现 ---
+
+// loadStateAfterHook 只在并发测试里注入，用来放大「读-改-写」窗口；生产恒 nil。
+var loadStateAfterHook func()
+
+// withStateLock 是状态写入的唯一入口。闭包里只能调用 *Locked / raw 版本的
+// 读写；重复调用公开方法会再次加锁，可能死锁。
+func (s *Store) withStateLock(fn func() error) error {
+	unlock, err := lockStateFile(s.StatePath())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+func (s *Store) loadStateForMutation() (State, error) {
+	state, err := s.LoadState()
+	if loadStateAfterHook != nil {
+		loadStateAfterHook()
+	}
+	return state, err
+}
 
 type legacyProfileState struct {
 	LastKnownGood bool   `json:"last_known_good"`

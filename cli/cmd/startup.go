@@ -460,9 +460,12 @@ func failProfileBoot(boot startupProfile, cause error) error {
 	if boot.Store == nil || boot.Selection.Explicit {
 		return cause
 	}
-	_ = boot.Store.MarkFailure(boot.Selection.Name, cause)
-	target, err := boot.Store.Rollback()
-	if err != nil || target == "" {
+	target, err := boot.Store.MarkFailureAndRollback(boot.Selection.Name, cause)
+	if err != nil {
+		log.Printf("[profile] mark failure / rollback: %v", err)
+		return fmt.Errorf("%w（回退到 profile %q 失败，请检查状态目录）", cause, target)
+	}
+	if target == "" {
 		return cause
 	}
 	return fmt.Errorf("%w（已回退到 profile %q，修复后重启）", cause, target)
