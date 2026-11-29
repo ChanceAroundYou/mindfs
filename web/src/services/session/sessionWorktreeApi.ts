@@ -4,7 +4,7 @@ import { APIError, protectedJSON } from "../net/api";
 
 // 会话「工作区 / worktree」面板的 HTTP 路径。
 //
-// 与 sessionRepointApi 分开：那条只搬 cwd，这条是完整的 create / repoint / close / merge。
+// 与 sessionRepointApi 分开：那条只搬 cwd，这条是完整的 create / repoint / close / merge / delete。
 // 读取端点是快照，不发 ETag（respondJSON），protectedJSON 的条件缓存不会介入；
 // 动作一律返回动作后的最新快照，前端一次原地刷新，不再补一次 GET。
 
@@ -44,7 +44,7 @@ export type SessionWorktreeState = {
 };
 
 export type SessionWorktreeActionInput = {
-  action: "create" | "repoint" | "close" | "merge";
+  action: "create" | "repoint" | "close" | "merge" | "delete";
   branch_mode?: "new" | "existing";
   branch?: string;
   target_path?: string;
@@ -54,6 +54,8 @@ export type SessionWorktreeActionInput = {
   force?: boolean;
   delete_branch?: boolean;
   remove_after?: boolean;
+  /** delete: 用户输入的分支名（detached 时为目录名），服务端要逐字校验。 */
+  confirm?: string;
 };
 
 function nodeOf(rootId: string, nodeId?: string): string | undefined {

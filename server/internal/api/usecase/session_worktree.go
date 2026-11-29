@@ -70,18 +70,21 @@ type SessionWorktreeState struct {
 type SessionWorktreeActionInput struct {
 	RootID       string
 	Key          string
-	Action       string // create | repoint | close | merge
+	Action       string // create | repoint | close | merge | delete
 	BranchMode   string // create: new | existing
 	Branch       string // create: 分支名
-	TargetPath   string // repoint / close: 目标 worktree 或目录
+	TargetPath   string // repoint / close / delete: 目标 worktree 或目录
 	SourcePath   string // merge: 源 worktree
 	TargetBranch string // merge: 合入的分支，空 = 主 checkout 当前分支
 	FastForward  bool
-	Force        bool // close: 丢弃未提交改动 / 未合并提交
+	Force        bool // close / delete: 丢弃未提交改动 / 未合并提交
 	// DeleteBranch：close 合并成功后删掉已合并的分支；merge 隐含 remove_after。
 	DeleteBranch bool
 	// RemoveAfter：merge 成功后顺手关掉源 worktree。DeleteBranch 会隐含它。
 	RemoveAfter bool
+	// Confirm：物理删除的二次确认词，等于分支名；detached 时为目录名。
+	// 服务端逐字校验，不能只靠前端弹窗。
+	Confirm string
 }
 
 // sessionWorktreeCreator 是可选的 Registry 能力：建一个会话私有 worktree（Register:false），
@@ -168,6 +171,8 @@ func (s *Service) ApplySessionWorktreeAction(ctx context.Context, in SessionWork
 		})
 	case "close":
 		err = s.closeSessionWorktree(ctx, root, sess, in)
+	case "delete":
+		err = s.deleteSessionWorktree(ctx, root, sess, in)
 	case "merge":
 		err = s.mergeSessionWorktree(ctx, root, sess, in)
 	default:
@@ -211,10 +216,22 @@ func (s *Service) createSessionWorktree(ctx context.Context, root fs.RootInfo, s
 }
 
 // closeSessionWorktree 关掉一个 worktree：先安全移除目录，再把会话搬回主 checkout。
+// 分支保留，方便事后找回未合并提交。
+func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput) error {
+	return s.removeSessionWorktree(ctx, root, sess, in, false)
+}
+
+// deleteSessionWorktree 物理删除：在 close 的全部动作之上，强制删掉分支（含未合并提交）。
+// 只允许在明确输入确认词后执行；测试也只碰临时仓库。
+func (s *Service) deleteSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput) error {
+	return s.removeSessionWorktree(ctx, root, sess, in, true)
+}
+
+// removeSessionWorktree 是 close / delete 的共同实现。
 //
 // 顺序不能反：先搬 cwd 再拆目录，RemoveWorktree 因 lock / 权限等非 dirty 原因失败时，
 // 会话已经指向主 checkout，而 worktree 目录还留在盘上，留下半截状态且重试无门。
-func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput) error {
+func (s *Service) removeSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput, purge bool) error {
 	target := filepath.Clean(strings.TrimSpace(in.TargetPath))
 	item, err := s.findWorktree(ctx, root, target)
 	if err != nil {
@@ -228,6 +245,9 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		return err
 	}
 	if item.IsMain {
+		if purge {
+			return errors.New("不能物理删除项目主 checkout")
+		}
 		return errors.New("不能关闭项目主 checkout")
 	}
 	manifest, err := s.worktreeManifest(ctx, root, sess)
@@ -239,6 +259,9 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		return fmt.Errorf("目标不是本仓库的 worktree：%s", target)
 	}
 	if entry.OwnedByTask {
+		if purge {
+			return errors.New("这个工作区由看板任务管理，不能从会话里物理删除")
+		}
 		return errors.New("这个工作区由看板任务管理，不能从会话里关闭")
 	}
 	for _, owner := range entry.Owners {
@@ -248,7 +271,25 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		if owner.Running {
 			return fmt.Errorf("工作区正在被会话「%s」使用，先结束它", owner.Name)
 		}
+		if purge {
+			return fmt.Errorf("工作区还被会话「%s」占用，不能物理删除", owner.Name)
+		}
 		return fmt.Errorf("工作区还被会话「%s」占用，不能关闭", owner.Name)
+	}
+
+	// 物理删除的防线必须在任何文件操作之前：没带 force 或确认词不逐字匹配，
+	// 目录、分支、元数据都不许动。确认词用分支名；detached 时退化为目录名。
+	if purge {
+		if !in.Force {
+			return errors.New("物理删除必须显式带 force")
+		}
+		expected := strings.TrimSpace(entry.Branch)
+		if expected == "" {
+			expected = filepath.Base(target)
+		}
+		if strings.TrimSpace(in.Confirm) != expected {
+			return fmt.Errorf("确认词不匹配：请输入 %q", expected)
+		}
 	}
 
 	// 移除前先做无副作用的安全判定：dirty 拒绝必须发生在搬 cwd、迁移、清理之前，
@@ -302,6 +343,20 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		if err := s.repointOutOfWorktree(ctx, root.ID, sess); err != nil {
 			return err
 		}
+	}
+	// cwd 不在目标目录、但 related_worktree 仍指向它时，也要摘掉归属；否则工作区
+	// 已经拆了，下一次快照还会把这个会话当成它的占用者。
+	if err := s.clearRelatedWorktreeIfTarget(ctx, root.ID, sess, target); err != nil {
+		return err
+	}
+
+	// 物理删除要连分支一起清，哪怕提交还没合并进主线 —— 这正是它与「移除」的区别。
+	// 先拆 worktree 再删分支：分支被工作区占用时 git 会拒绝删除。
+	if purge && strings.TrimSpace(entry.Branch) != "" {
+		if err := gitview.DeleteBranchForce(ctx, mainDir, entry.Branch); err != nil {
+			return fmt.Errorf("目录已删除，但分支 %s 删除失败：%w", entry.Branch, err)
+		}
+		return nil
 	}
 
 	// 只有「已合并」且明确要删分支时才 -d；force 丢弃未合并提交时保留分支，可事后找回。
@@ -418,6 +473,30 @@ func (s *Service) repointOutOfWorktree(ctx context.Context, rootID string, sess 
 	// 没绑定 agent：没有转录要搬，直接清 cwd 与归属，并广播一次让前端实时回落。
 	if _, err := manager.SetWorkDir(ctx, sess.Key, ""); err != nil {
 		return err
+	}
+	if _, err := manager.ClearRelatedWorktree(ctx, sess.Key); err != nil {
+		return err
+	}
+	if updated, err := manager.Get(ctx, sess.Key, 0); err == nil && updated != nil {
+		if b, ok := s.Registry.(sessionMetaBroadcaster); ok {
+			b.BroadcastSessionMetaUpdated(rootID, updated)
+		}
+	}
+	return nil
+}
+
+// clearRelatedWorktreeIfTarget 只清仍指向已拆目录的归属，不碰别的绑定。
+func (s *Service) clearRelatedWorktreeIfTarget(ctx context.Context, rootID string, sess *session.Session, target string) error {
+	manager, err := s.Registry.GetSessionManager(rootID)
+	if err != nil {
+		return err
+	}
+	current, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil || current == nil || current.RelatedWorktree == nil {
+		return nil
+	}
+	if filepath.Clean(strings.TrimSpace(current.RelatedWorktree.Path)) != target {
+		return nil
 	}
 	if _, err := manager.ClearRelatedWorktree(ctx, sess.Key); err != nil {
 		return err

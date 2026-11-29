@@ -26,3 +26,55 @@ export function otherWorktreeOwners<T extends { session_key: string }>(
   if (!owners || owners.length === 0) return [];
   return owners.filter((owner) => owner.session_key !== sessionKey);
 }
+
+export type WorktreeStatusTone = "info" | "success" | "warning" | "danger" | "ownership" | "neutral";
+
+export type WorktreeStatus = {
+  key: "current" | "detached" | "merged" | "conflict" | "unmerged" | "dirty" | "occupied" | "task";
+  tone: WorktreeStatusTone;
+  params?: { names: string };
+};
+
+type WorktreeStatusInput = {
+  branch?: string;
+  current_cwd?: boolean;
+  dirty?: boolean;
+  merged?: boolean;
+  blocked_reason?: string;
+  owned_by_task?: boolean;
+  owners?: { session_key: string; name?: string }[];
+};
+
+/**
+ * 每个 worktree 至少给出一枚状态胶囊，并且只在「路径下方、按钮上方」渲染。
+ *
+ * 分支态是互斥的：detached > 已合并 > 冲突 > 未合并。已合并之后不再报冲突——
+ * 已经进主线的工作区，合并可行性对它没有意义，两个胶囊并排只会自相矛盾。
+ */
+export function worktreeStatuses(item: WorktreeStatusInput, sessionKey: string): WorktreeStatus[] {
+  const out: WorktreeStatus[] = [];
+  if (item.current_cwd) out.push({ key: "current", tone: "info" });
+
+  if (!item.branch) {
+    out.push({ key: "detached", tone: "neutral" });
+  } else if (item.merged) {
+    out.push({ key: "merged", tone: "success" });
+  } else if (item.blocked_reason) {
+    out.push({ key: "conflict", tone: "danger" });
+  } else {
+    out.push({ key: "unmerged", tone: "neutral" });
+  }
+
+  if (item.dirty) out.push({ key: "dirty", tone: "warning" });
+
+  const others = otherWorktreeOwners(item.owners, sessionKey);
+  if (others.length > 0) {
+    out.push({
+      key: "occupied",
+      tone: "ownership",
+      params: { names: others.map((owner) => owner.name || owner.session_key).join("、") },
+    });
+  }
+  if (item.owned_by_task) out.push({ key: "task", tone: "ownership" });
+  return out;
+}

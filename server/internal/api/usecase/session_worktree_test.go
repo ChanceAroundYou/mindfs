@@ -537,3 +537,146 @@ func TestMergeSessionWorktreeRefusesOtherOwner(t *testing.T) {
 		t.Fatalf("拒绝合并后主 checkout 不该被改动：before=%s after=%s", headBefore, headAfter)
 	}
 }
+
+func usecaseBranchExists(t *testing.T, rootDir, branch string) bool {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	cmd.Dir = rootDir
+	return cmd.Run() == nil
+}
+
+// 物理删除是「移除」的加码版本：目录 + 分支 + 归属元数据一起清，且分支即使未合并
+// 也要删掉。这里必须看到「确认词不对就一个字节都不动」，否则误点会把分支连提交一起丢掉。
+func TestPurgeSessionWorktreeRequiresExactConfirm(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	mustWriteFile(t, filepath.Join(wtPath, "unmerged.txt"), "not in main\n")
+	runUsecaseGit(t, wtPath, "add", "unmerged.txt")
+	runUsecaseGit(t, wtPath, "commit", "-m", "unmerged work")
+
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "purge-guard")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		force   bool
+		confirm string
+	}{
+		{name: "missing force", force: false, confirm: branch},
+		{name: "wrong confirm", force: true, confirm: "not-the-branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+				RootID: "mindfs", Key: sess.Key, Action: "delete", TargetPath: wtPath,
+				Force: tc.force, Confirm: tc.confirm,
+			})
+			if err == nil {
+				t.Fatalf("%s: 物理删除应被拒绝", tc.name)
+			}
+			if _, statErr := os.Stat(wtPath); statErr != nil {
+				t.Fatalf("%s: 拒绝后目录必须还在：%v", tc.name, statErr)
+			}
+			if !usecaseBranchExists(t, rootDir, branch) {
+				t.Fatalf("%s: 拒绝后分支必须还在", tc.name)
+			}
+		})
+	}
+}
+
+func TestPurgeSessionWorktreeRemovesDirectoryBranchAndBinding(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	mustWriteFile(t, filepath.Join(wtPath, "unmerged.txt"), "not in main\n")
+	runUsecaseGit(t, wtPath, "add", "unmerged.txt")
+	runUsecaseGit(t, wtPath, "commit", "-m", "unmerged work")
+
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "purge-owner")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.RecordRelatedWorktree(ctx, sess.Key, "mindfs", wtPath, branch, "head"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "delete", TargetPath: wtPath,
+		Force: true, Confirm: branch,
+	}); err != nil {
+		t.Fatalf("物理删除应成功：%v", err)
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Fatalf("物理删除后目录应移除：%v", statErr)
+	}
+	if usecaseBranchExists(t, rootDir, branch) {
+		t.Fatalf("物理删除后分支 %q 应被强制删除（含未合并提交）", branch)
+	}
+	after, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionDirOf(after) == filepath.Clean(wtPath) {
+		t.Fatalf("物理删除后会话 cwd 不能还指向已删目录：%q", sessionDirOf(after))
+	}
+	if after.RelatedWorktree != nil {
+		t.Fatalf("物理删除后归属元数据应清空，得到 %+v", after.RelatedWorktree)
+	}
+}
+
+// 物理删除不能绕过「别人的工作区」保护：别人占着时连确认词都不该有机会生效。
+func TestPurgeSessionWorktreeRefusesOtherOwner(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	owner := createWorktreeSession(t, manager, "purge-owner-B")
+	if _, err := manager.SetWorkDir(ctx, owner.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	actor := createWorktreeSession(t, manager, "purge-actor-A")
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: actor.Key, Action: "delete", TargetPath: wtPath,
+		Force: true, Confirm: branch,
+	})
+	if err == nil || !strings.Contains(err.Error(), owner.Name) {
+		t.Fatalf("物理删除他人占用的 worktree 应拒绝，得到 %v", err)
+	}
+	if _, statErr := os.Stat(wtPath); statErr != nil {
+		t.Fatalf("拒绝后目录必须还在：%v", statErr)
+	}
+	if !usecaseBranchExists(t, rootDir, branch) {
+		t.Fatal("拒绝后分支必须还在")
+	}
+}
+
+// cwd 已经在主 checkout、但 related_worktree 仍指向目标时，物理删除也必须摘掉归属，
+// 否则下一次快照会把已经拆掉的目录重新列成「被该会话占用」。
+func TestPurgeSessionWorktreeClearsMetadataWhenCwdIsElsewhere(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "purge-related-only")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, rootDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.RecordRelatedWorktree(ctx, sess.Key, "mindfs", wtPath, branch, "head"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "delete", TargetPath: wtPath,
+		Force: true, Confirm: branch,
+	}); err != nil {
+		t.Fatalf("物理删除应成功：%v", err)
+	}
+	after, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.RelatedWorktree != nil {
+		t.Fatalf("物理删除后 related_worktree 必须清空，得到 %+v", after.RelatedWorktree)
+	}
+}

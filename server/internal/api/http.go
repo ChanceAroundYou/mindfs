@@ -232,7 +232,7 @@ func (h *HTTPHandler) handleSessionWorktreeGet(w http.ResponseWriter, r *http.Re
 	respondJSON(w, http.StatusOK, state)
 }
 
-// handleSessionWorktreePost 执行新建 / 切换 / 关闭 / 合并四类动作之一。
+// handleSessionWorktreePost 执行新建 / 切换 / 关闭 / 合并 / 物理删除五类动作之一。
 //
 // 动作内部负责搬 cwd（RepointSession 已自带 meta 广播）；这里只在真的换了转录时
 // 补发 session.repointed —— 那个事件让前端把旧会话正文缓存标脏，与 meta 更新职责不同。
@@ -254,6 +254,7 @@ func (h *HTTPHandler) handleSessionWorktreePost(w http.ResponseWriter, r *http.R
 		Force        bool   `json:"force"`
 		DeleteBranch bool   `json:"delete_branch"`
 		RemoveAfter  bool   `json:"remove_after"`
+		Confirm      string `json:"confirm"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -272,6 +273,7 @@ func (h *HTTPHandler) handleSessionWorktreePost(w http.ResponseWriter, r *http.R
 		Force:        req.Force,
 		DeleteBranch: req.DeleteBranch,
 		RemoveAfter:  req.RemoveAfter,
+		Confirm:      req.Confirm,
 	})
 	if err != nil {
 		// 合并预检冲突要带文件清单，前端才能渲染「冲突在哪」；退回纯 400 会把它吞掉。

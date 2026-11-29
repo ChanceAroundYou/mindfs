@@ -18089,7 +18089,7 @@ groups:
     title: "会话级 worktree / cwd 控制与 repoint 实时更新修复"
     kind: feature
     symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。"
-    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态也必须统一：每个 worktree 至少一枚胶囊（当前 / 已合并 / 未合并 / 冲突 / 有改动 / 占用 / 任务占用），全部落在路径下方、按钮上方，不能一半在分支行一半在路径下。物理删除是「移除」之外的显式危险动作：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。"
     files:
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_worktree.go
@@ -18099,6 +18099,7 @@ groups:
       - server/internal/api/usecase/session_worktree.go
       - server/internal/api/ws_session_message_queue.go
       - server/internal/gitview/gitview.go
+      - server/internal/gitview/worktree_merge.go
       - server/internal/session/runtime_path.go
       - web/src/app/useAppSessionView.tsx
       - web/src/components/session/SessionHeaderMenu.tsx
@@ -18158,8 +18159,21 @@ groups:
       - 'server/internal/api/ws_session_message_queue.go:return session.RuntimeRootPath(current)'
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeHint'
       - 'web/src/components/session/sessionWorktreeView.ts:export function otherWorktreeOwners'
-      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "18px 20px 22px"'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "20px 20px 24px"'
       - 'web/src/components/session/SessionWorktreePanel.tsx:sessionKey={control.sessionKey}'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:confirmPurgeWorktree({'
+      - 'server/internal/api/usecase/session_worktree.go:func (s *Service) deleteSessionWorktree'
+      - 'server/internal/api/usecase/session_worktree.go:确认词不匹配'
+      - 'server/internal/gitview/worktree_merge.go:func DeleteBranchForce'
+      - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeStatuses'
+      - 'web/src/components/session/SessionWorktreeParts.tsx:<WorktreeStatusPills'
+      - 'web/tests/session-worktree-panel.test.mjs:worktreeStatuses 覆盖每个条目且按语义分色'
+      - 'web/tests/session-worktree-panel.test.mjs:worktree 卡片间距与状态位置统一'
+      - 'web/tests/session-worktree-panel.test.mjs:物理删除走二次确认并带确认词'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeRequiresExactConfirm'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeRemovesDirectoryBranchAndBinding'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeRefusesOtherOwner'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestPurgeSessionWorktreeClearsMetadataWhenCwdIsElsewhere'
       - 'web/src/components/task/WorkflowNodeIcons.tsx:d="M18 9a9 9 0 0 1-9 9"'
       - 'server/internal/session/runtime_path_test.go:TestRuntimeRootPathTrustsLiveRelatedWorktreeForPlainChat'
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateUsesLiveRelatedWorktreeForPlainChat'

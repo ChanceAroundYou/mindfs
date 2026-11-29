@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { PanelShell } from "../shell/PanelShell";
 import { WorktreeIcon } from "../task/WorkflowNodeIcons";
-import { confirmDiscardWorktreeChanges } from "./sessionWorktreeActions";
+import { confirmDiscardWorktreeChanges, confirmPurgeWorktree } from "./sessionWorktreeActions";
 import { CurrentCwd, WorktreeList, Hint, dangerButtonStyle, secondaryButtonStyle } from "./SessionWorktreeParts";
 import { worktreeHint } from "./sessionWorktreeView";
 import { SessionDirectoryPicker } from "./SessionDirectoryPicker";
@@ -92,6 +92,22 @@ export function SessionWorktreePanel({
     void run({ action: "merge", source_path: item.path });
   };
 
+  // 物理删除 = 移除目录 + 强制删除分支 + 清归属元数据。分支可能含未合并提交，
+  // 所以除了说明后果的确认框，还要求逐字输入分支名；服务端会再校验同一个确认词。
+  const deleteItem = (item: SessionWorktreeItem) => {
+    void (async () => {
+      const expected = (item.branch || item.path.split(/[\\/]/).filter(Boolean).pop() || "").trim();
+      if (!expected) return;
+      const ok = await confirmPurgeWorktree({
+        expected,
+        message: t("sessionWorktree.deleteConfirm", { name: expected }),
+        prompt: t("sessionWorktree.deletePrompt", { name: expected }),
+      });
+      if (!ok) return;
+      await run({ action: "delete", target_path: item.path, force: true, confirm: expected });
+    })();
+  };
+
   return createPortal(
     <PanelShell
       title={
@@ -104,7 +120,7 @@ export function SessionWorktreePanel({
       showCloseButton
       onClose={onClose}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "18px 20px 22px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "18px", padding: "20px 20px 24px" }}>
         {state ? (
           <CurrentCwd
             label={t("sessionWorktree.currentCwd")}
@@ -239,6 +255,7 @@ export function SessionWorktreePanel({
           onEnter={enter}
           onClose={closeItem}
           onMerge={mergeItem}
+          onDelete={deleteItem}
         />
       </div>
 

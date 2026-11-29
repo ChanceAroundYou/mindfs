@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
-import { otherWorktreeOwners, worktreeHint } from "../src/components/session/sessionWorktreeView.ts";
+import {
+  otherWorktreeOwners,
+  worktreeHint,
+  worktreeStatuses,
+} from "../src/components/session/sessionWorktreeView.ts";
 
 // 面板只报已经拿到的状态：加载中 state 还是 null，此时不能说「会话还没启动」——
 // 那句提示是假的，而且下一秒就消失。运行中优先说停止，其他不可切换原因靠后。
@@ -24,7 +28,43 @@ test("otherWorktreeOwners 过滤当前会话", () => {
   assert.deepEqual(otherWorktreeOwners([{ session_key: "self", name: "self" }], "self"), []);
 });
 
-// 会话标题栏「工作区」按钮 + 面板的接线契约。
+// 每个 worktree 都必须至少有一枚状态胶囊，不能只有部分条目长得像“有状态”。
+// 语义分色：当前/已合并/未合并/冲突/有改动/占用/任务占用各有固定色组。
+test("worktreeStatuses 覆盖每个条目且按语义分色", () => {
+  const self = { session_key: "self", name: "self" };
+  const another = { session_key: "other", name: "Bob" };
+
+  const merged = worktreeStatuses({ branch: "feat-a", merged: true, owners: [self] }, "self");
+  assert.deepEqual(merged.map((status) => status.key), ["merged"]);
+  assert.equal(merged[0].tone, "success");
+
+  const all = worktreeStatuses(
+    {
+      branch: "feat-b",
+      current_cwd: true,
+      dirty: true,
+      blocked_reason: "合并会冲突：a.ts",
+      owners: [self, another],
+      owned_by_task: true,
+    },
+    "self",
+  );
+  assert.deepEqual(all.map((status) => status.key), ["current", "conflict", "dirty", "occupied", "task"]);
+  assert.equal(all[0].tone, "info");
+  assert.equal(all[1].tone, "danger");
+  assert.equal(all[2].tone, "warning");
+  assert.equal(all[3].tone, "ownership");
+  assert.equal(all[3].params.names, "Bob");
+  assert.equal(all[4].tone, "ownership");
+
+  // 已合并优先于“可合并性”判定：已经进主线的工作区不该再报冲突。
+  const mergedWithBlock = worktreeStatuses({ branch: "feat-c", merged: true, blocked_reason: "冲突" }, "self");
+  assert.deepEqual(mergedWithBlock.map((status) => status.key), ["merged"]);
+
+  // 每个条目至少一枚：干净未合并 → 未合并；detached → detached。
+  assert.deepEqual(worktreeStatuses({ branch: "feat-d" }, "self").map((status) => status.key), ["unmerged"]);
+  assert.deepEqual(worktreeStatuses({ branch: "" }, "self").map((status) => status.key), ["detached"]);
+});
 // 钉结构：按钮在对话历史（clock）左侧；面板 portal 到 body；视图不直接 import services；
 // 动作走 /api/sessions/{key}/worktree；文案双语齐备。
 
@@ -92,6 +132,13 @@ test("session-worktree-panel", async () => {
     "sessionWorktree.runningBlocked",
     "sessionWorktree.noBinding",
     "sessionWorktree.notGit",
+    "sessionWorktree.unmerged",
+    "sessionWorktree.conflict",
+    "sessionWorktree.occupied",
+    "sessionWorktree.task",
+    "sessionWorktree.delete",
+    "sessionWorktree.deleteConfirm",
+    "sessionWorktree.deletePrompt",
   ]) {
     assert.ok(zh.includes('"' + key + '"'), `zh-CN missing ${key}`);
     assert.ok(en.includes('"' + key + '"'), `en-US missing ${key}`);
@@ -102,11 +149,52 @@ test("session-worktree-panel", async () => {
 // 同时占用行必须按 sessionKey 过滤掉当前会话，否则会渲染出「占用: self」这种噪声。
 test("工作区面板留白与去噪", () => {
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
-  assert.match(panel, /padding: "18px 20px 22px"/, "面板根容器必须自己给 body 补内边距");
-  assert.ok(parts.includes("otherWorktreeOwners("), "占用者要过滤当前会话");
+  assert.match(panel, /padding: "20px 20px 24px"/, "面板根容器必须自己给 body 补内边距");
+  assert.ok(view.includes("otherWorktreeOwners("), "占用者要过滤当前会话");
   assert.ok(panel.includes("sessionKey={control.sessionKey}"), "列表需要 sessionKey 才能过滤自己");
   assert.ok(!panel.includes('t("sessionWorktree.owners")') && !parts.includes('t("sessionWorktree.owners")'), "不再渲染「占用: 自己」");
+});
+
+// 新截图要求：卡片之间、卡片与容器边界都要有明确间距；状态全部落到路径下方、
+// 操作按钮上方，不能一半在分支行、一半在路径下。
+test("worktree 卡片间距与状态位置统一", () => {
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+
+  assert.ok(parts.includes('gap: "14px"'), "worktree 卡片之间要留 14px");
+  assert.ok(parts.includes('padding: "16px"'), "卡片自身内边距要 16px");
+  assert.ok(panel.includes('padding: "20px 20px 24px"'), "卡片与面板边界由容器内边距保证");
+
+  const pathIndex = parts.indexOf("{item.path}");
+  const statusIndex = parts.indexOf("<WorktreeStatusPills");
+  const actionIndex = parts.indexOf("onDelete(item)");
+  assert.ok(pathIndex > 0, "找不到路径节点");
+  assert.ok(statusIndex > pathIndex, "状态胶囊必须在路径下方");
+  assert.ok(actionIndex > statusIndex, "状态胶囊必须在操作按钮上方");
+  assert.ok(parts.includes("worktreeStatuses("), "状态必须由统一的 worktreeStatuses 生成");
+
+  const branchStart = parts.indexOf("{item.branch ||");
+  const branchRow = parts.slice(parts.lastIndexOf("<div", branchStart), parts.indexOf("</div>", branchStart));
+  assert.ok(branchRow.includes("item.branch"), "分支行应只承载分支名");
+  assert.ok(!branchRow.includes("badgeStyle"), "分支行不许再挂状态胶囊");
+});
+
+// 物理删除与「移除」不是一回事：会连分支一起删。必须两次确认（先说明后果，
+// 再输入分支名），并且服务端还要校验同一个确认词。
+test("物理删除走二次确认并带确认词", () => {
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const actions = readFileSync(new URL("../src/components/session/sessionWorktreeActions.ts", import.meta.url), "utf8");
+
+  assert.ok(parts.includes('t("sessionWorktree.delete")'), "每个条目要有物理删除按钮");
+  assert.ok(panel.includes('action: "delete"'), "物理删除要走 delete 动作");
+  assert.ok(panel.includes("confirmPurgeWorktree("), "物理删除必须走专用确认");
+  assert.ok(panel.includes("confirm:"), "请求必须带确认词");
+  assert.ok(actions.includes("confirmDialog("), "第一次确认说明后果");
+  assert.ok(actions.includes("promptDialog("), "第二次确认要输入分支名");
+  assert.ok(actions.includes("expected"), "确认词要与分支名/目录名比对");
 });
 
 // worktree 图标是一棵连通的分支树：右上节点 (18,6) 经弧线连到底部节点 (6,18)。

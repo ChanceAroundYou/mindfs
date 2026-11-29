@@ -349,6 +349,26 @@ func DeleteBranch(ctx context.Context, rootPath, branch string) error {
 	return err
 }
 
+// DeleteBranchForce 用 `git branch -D` 删分支：**未合并也删**。
+//
+// 只给「物理删除 worktree」这条明确要求连未合并提交一起丢的路径用。
+// 调用方必须先拿到用户逐字输入的确认词；这里仍然拒绝删当前分支。
+func DeleteBranchForce(ctx context.Context, rootPath, branch string) error {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		return errors.New("branch required")
+	}
+	current, err := runGit(ctx, rootPath, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(current) == branch {
+		return fmt.Errorf("不能删当前所在的分支 %s（先 checkout 到别的分支）", branch)
+	}
+	_, err = runGit(ctx, rootPath, "branch", "-D", branch)
+	return err
+}
+
 // DeleteBranchMergedAt 删一个「已经并进 mergedCommit」的分支。
 //
 // `git branch -d` 只按当前 HEAD 判可达性：任务树 + 节点树嵌套时，节点分支并进的
