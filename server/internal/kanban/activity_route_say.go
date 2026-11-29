@@ -23,9 +23,12 @@ func (s *ActivityService) applyRouteSay(
 	if body == "" {
 		return errors.New("say body required")
 	}
-	// 结算回合的最后一条 say 承担总结：模型显式写 summary 时用它的 seq，只写了
-	// progress/chat 时退到最后一条。线上补偿回合（llmux #19）就是后者 —— 汇报
-	// 看着像总结，任务摘要却停在节点原文。
+	// 带继续动作的回合仍在执行，显式 summary 只是过程口信，不能夺取任务摘要所有权。
+	if action.Purpose == "summary" && decisionHasHandoff(decision) {
+		action.Purpose = "progress"
+	}
+	// 结算回合的最后一条 say 承担总结。显式 summary 只有在没有继续动作时才生效，
+	// progress/chat 只在真正收口的 run_settled 回合回退为总结。
 	if state != nil && state.settleSummarySeq == action.Seq && action.Purpose != "summary" {
 		action.Purpose = "summary"
 	}

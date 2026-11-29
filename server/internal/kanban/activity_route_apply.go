@@ -45,6 +45,10 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	if decision == nil {
 		return errors.New("router decision required")
 	}
+	task, err := s.tasks.GetTask(ctx, decision.TaskID)
+	if err != nil {
+		return fmt.Errorf("load task for summary decision: %w", err)
+	}
 	state := &routeApplyState{settleSummarySeq: -1}
 	if id := strings.TrimSpace(decision.PlaceholderActivityID); id != "" {
 		if act, loadErr := s.activities.Get(ctx, id); loadErr == nil {
@@ -59,7 +63,7 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 		}
 	}()
 	if s.settledRunSucceeded(ctx, decision) {
-		state.settleSummarySeq = settleSummaryActionSeq(decision)
+		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 		state.settleTurn = true
 	}
 	// 会话回合结算同样是收尾回合（prompt 规则 12 与 summaryTriggerAllowed 都这么
@@ -70,9 +74,7 @@ func (s *ActivityService) ApplyRouteActions(ctx context.Context, decision *Route
 	// 任务摘要」，卡片上只剩压缩器那段短句。
 	if decision.TriggerKind == RouterTriggerTurnSettled {
 		state.settleTurn = true
-		if decision.HadToolCalls {
-			state.settleSummarySeq = settleSummaryActionSeq(decision)
-		}
+		state.settleSummarySeq = settleSummaryActionSeq(decision, task)
 	}
 	// 巡检回合（回合结算 / 停滞 / 孤儿 / 打断）没有来源用户留言：它们由系统
 	// 发起，证据在事件载荷里。此时 userAct 为 nil，只允许回话类动作（见
@@ -173,9 +175,7 @@ func (s *ActivityService) applyRouteAction(
 	// 只对巡检类触发判定：直接调用的应用测试与用户留言回合没有留言是另一回事，
 	// 不在这里改变它们的语义。
 	if userAct == nil && routerTurnAllowsNoUserActivity(string(decision.TriggerKind)) &&
-		action.Kind != RouterActionSay && action.Kind != RouterActionAskUser &&
-		action.Kind != RouterActionSilent &&
-		action.Kind != RouterActionNotifyUser && action.Kind != RouterActionEscalate {
+		!routeActionAllowedWithoutUserActivity(string(decision.TriggerKind), action.Kind) {
 		// 拒掉之后必须留一条可见说明。否则整轮 failed 只在日志里，用户侧
 		// 零变化 —— 现场就是这样：巡检发现了问题、动作被拒、谁也不知道
 		// （rdec_47d5992f117dc51b）。
@@ -386,7 +386,7 @@ func (s *ActivityService) applyRouteRunWorkflow(
 	if _, err := s.markRouteReply(ctx, decision, userAct, act, action); err != nil {
 		return err
 	}
-	begun, err := s.beginWorkflowRunVersion(ctx, task, version, userAct.ID, act, action.SessionMode)
+	begun, err := s.beginWorkflowRunVersion(ctx, task, version, routeUserActivityID(userAct), act, action.SessionMode)
 	if err != nil {
 		return err
 	}

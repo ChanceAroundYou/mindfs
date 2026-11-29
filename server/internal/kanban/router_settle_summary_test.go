@@ -295,3 +295,39 @@ func TestFailedSettleEventIsRequeuedForSummary(t *testing.T) {
 		t.Fatalf("event = %s, want it to stay failed after one compensation", again.Status)
 	}
 }
+
+func TestSettleSummaryRequiresExplicitSummaryUnlessClosing(t *testing.T) {
+	progress := RouterAction{Seq: 0, Kind: RouterActionSay, Purpose: "progress", Body: "还在改。"}
+	explicit := RouterAction{Seq: 1, Kind: RouterActionSay, Purpose: "summary", Body: "改完了。"}
+
+	turn := &RouterDecision{TriggerKind: RouterTriggerTurnSettled, Actions: []RouterAction{progress}}
+	if got := settleSummaryActionSeq(turn, Task{Status: StatusWaitingUser}); got != -1 {
+		t.Fatalf("turn_settled progress-only summary seq = %d, want -1", got)
+	}
+	turn.Actions = append(turn.Actions, explicit)
+	if got := settleSummaryActionSeq(turn, Task{Status: StatusWaitingUser}); got != 1 {
+		t.Fatalf("explicit summary seq = %d, want 1", got)
+	}
+	withHandoff := &RouterDecision{
+		TriggerKind: RouterTriggerTurnSettled,
+		Actions: []RouterAction{
+			explicit,
+			{Seq: 2, Kind: RouterActionMessageAgent, Body: "继续"},
+		},
+	}
+	if got := settleSummaryActionSeq(withHandoff, Task{Status: StatusWaitingUser}); got != -1 {
+		t.Fatalf("summary with handoff seq = %d, want -1", got)
+	}
+
+	run := &RouterDecision{TriggerKind: RouterTriggerRunSettled, Actions: []RouterAction{progress}}
+	if got := settleSummaryActionSeq(run, Task{Status: StatusSuccess}); got != 0 {
+		t.Fatalf("terminal run fallback seq = %d, want 0", got)
+	}
+	if got := settleSummaryActionSeq(run, Task{Status: StatusWaitingUser}); got != -1 {
+		t.Fatalf("open run fallback seq = %d, want -1", got)
+	}
+	run.Actions = append(run.Actions, RouterAction{Seq: 2, Kind: RouterActionMessageAgent, Body: "继续"})
+	if got := settleSummaryActionSeq(run, Task{Status: StatusSuccess}); got != -1 {
+		t.Fatalf("handoff run fallback seq = %d, want -1", got)
+	}
+}
