@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+func routeSaySuppressedByHandoff(decision *RouterDecision, action RouterAction) bool {
+	return action.Purpose == "progress" && decisionHasHandoff(decision)
+}
+
 // applyRouteSay 渲染 Router 的直接回复。第一条 say 复用同步占位（用户已经
 // 看到「正在想」的那条），之后每条新起一条活动，Ordinal 保序。
 //
@@ -37,6 +41,9 @@ func (s *ActivityService) applyRouteSay(
 	if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {
 		action.Purpose = "progress"
 	}
+	if routeSaySuppressedByHandoff(decision, action) {
+		return nil
+	}
 	// 巡检零变化不重复出声（S5）：同一任务、同一触发类、同一任务状态、同一段
 	// 正文 30 分钟内只留第一条可见，其余落库但标 hidden。被拒动作走的是另一条
 	// 可见说明通道（S2），不会被这里吞掉。
@@ -44,6 +51,10 @@ func (s *ActivityService) applyRouteSay(
 	if inspectionDedupeApplies(decision.TriggerKind) &&
 		s.inspectionDedupeFn().Repeated(task.ID, string(decision.TriggerKind), task.Status, body) {
 		hiddenReason = "duplicate_inspection"
+	}
+	if hiddenReason == "" && action.Purpose == "progress" &&
+		s.inspectionDedupeFn().RepeatedReport(task.ID, body) {
+		hiddenReason = "duplicate_recent_report"
 	}
 	// 收尾回合里总结之后的进度汇报不再进可见流（M1）：它只是把刚写下的总结再
 	// 念一遍，用户看到的就是「进度和汇报老是重复」。正文照旧落库（审计/回看要
@@ -58,9 +69,6 @@ func (s *ActivityService) applyRouteSay(
 	// 转交口信默认不发（Plan 2026-11-22，W1-5）：同一决策里已经有执行动作时，
 	// 「已交给执行会话，完成后我会汇总」这类 progress 只是把占位重复一遍，
 	// 线上 #100 的对话流里 19/45 条就是它。占位留给执行会话自己的回复。
-	if action.Purpose == "progress" && decision.TriggerKind == RouterTriggerUserMessage && decisionHasHandoff(decision) {
-		return nil
-	}
 	act := state.take()
 	if act == nil {
 		effectID := routeEffectActivityID(decision, action)

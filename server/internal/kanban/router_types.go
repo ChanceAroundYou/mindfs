@@ -164,6 +164,8 @@ const (
 	RouterTriggerTurnInterrupted RouterTriggerKind = "turn_interrupted"
 	// W3：输出水位 10 分钟没动、又没有活着的回合在回复。
 	RouterTriggerTurnStalled RouterTriggerKind = "turn_stalled"
+	// W3：长任务每 30 分钟产生一条进度探针，避免长时间没有用户可见汇报。
+	RouterTriggerTurnHeartbeat RouterTriggerKind = "turn_heartbeat"
 	// W3：任务说自己 running，但既没有 open 节点也没有在回复的会话。
 	RouterTriggerTaskOrphaned RouterTriggerKind = "task_orphaned"
 )

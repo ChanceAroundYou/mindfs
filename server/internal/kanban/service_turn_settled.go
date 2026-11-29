@@ -32,7 +32,7 @@ func RouterEventTurnInstanceKey(turnID string) string {
 func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
 	case RouterEventDirectStalled, RouterEventCompletionBlocked, RouterEventTurnSettled,
-		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnInterrupted:
+		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
 		return true
 	default:
 		return false

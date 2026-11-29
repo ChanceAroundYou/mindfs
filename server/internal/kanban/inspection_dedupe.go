@@ -42,13 +42,42 @@ type inspectionDedupeEntry struct {
 // key 是任务 ID：同一句话在别的任务上说，对那边的用户是**新信息**，不能因为
 // 另一个任务说过就压掉。
 type InspectionDedupe struct {
-	mu  sync.Mutex
-	at  map[string]inspectionDedupeEntry
-	now func() time.Time
+	mu      sync.Mutex
+	at      map[string]inspectionDedupeEntry
+	reports map[string]inspectionDedupeEntry
+	now     func() time.Time
 }
 
 func newInspectionDedupe() *InspectionDedupe {
-	return &InspectionDedupe{at: map[string]inspectionDedupeEntry{}, now: time.Now}
+	return &InspectionDedupe{at: map[string]inspectionDedupeEntry{}, reports: map[string]inspectionDedupeEntry{}, now: time.Now}
+}
+
+// RepeatedReport deduplicates progress reports across trigger kinds. A heartbeat
+// is therefore visible after an earlier stalled report only when its content is
+// new, while a replay of the same decision remains idempotent at the effect ID.
+func (d *InspectionDedupe) RepeatedReport(taskID, body string) bool {
+	if d == nil {
+		return false
+	}
+	key := strings.TrimSpace(taskID)
+	normalized := normalizeInspectionText(body)
+	if key == "" || normalized == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(normalized))
+	fingerprint := hex.EncodeToString(sum[:])
+	now := d.nowFn()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if prev, ok := d.reports[key]; ok && prev.fingerprint == fingerprint && now.Sub(prev.at) < inspectionDedupeWindow {
+		return true
+	}
+	if len(d.at)+len(d.reports) >= inspectionDedupeMaxEntries {
+		d.at = map[string]inspectionDedupeEntry{}
+		d.reports = map[string]inspectionDedupeEntry{}
+	}
+	d.reports[key] = inspectionDedupeEntry{fingerprint: fingerprint, at: now}
+	return false
 }
 
 func (d *InspectionDedupe) nowFn() time.Time {
