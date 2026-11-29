@@ -98,6 +98,12 @@ func (s *Store) ImportSnapshot(ctx context.Context, snap ControlPlaneSnapshot, o
 	if pruned > rev {
 		rev = pruned
 	}
+	// 快照里的现存记录可能只有几条，但源端 changes 水位已经推进到 snap.HeadRev。
+	// 继任者必须从源水位之后继续发号，否则新主控的 head 会倒退：未 reset 的
+	// 消费者会把 base_rev > head 当成异常，也无法判断后续变化是否真的更新。
+	if snap.HeadRev > rev {
+		rev = snap.HeadRev
+	}
 
 	now := s.clock()().UTC()
 	stamp := formatBindingTime(now)

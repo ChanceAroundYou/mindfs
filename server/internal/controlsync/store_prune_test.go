@@ -204,6 +204,40 @@ func TestChangeFeedRejectsRetentionGap(t *testing.T) {
 	}
 }
 
+// 交接快照把 rev 发号抬高时，清理没有删任何行，就不能凭空制造一个 retention gap。
+// 否则刚 adopt 的新主节点边缘从 base_rev=0 拉取会被永久挡在 409。
+func TestPruneDoesNotFabricateGapAfterSnapshotHighHead(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	snap := importTestSnapshot(t, "-high-head")
+	snap.HeadRev = 1000
+	hash, err := SnapshotHash(snap)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	snap.SnapshotHash = hash
+	if _, err = store.ImportSnapshot(ctx, snap, ImportSnapshotOptions{
+		SelfControllerID: "new-home", SelfInstanceID: "inst-new", CommittedGeneration: 5,
+	}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	if n, err := store.PruneChanges(ctx, pruneAt(time.Now())); err != nil || n != 0 {
+		t.Fatalf("PruneChanges = %d, %v; nothing is expired", n, err)
+	}
+	if floor, err := store.PrunedThroughRev(ctx); err != nil || floor != 0 {
+		t.Fatalf("pruned through = %d, %v; must stay 0 when nothing was deleted", floor, err)
+	}
+	feed, err := NewChangeFeed(store)
+	if err != nil {
+		t.Fatalf("feed: %v", err)
+	}
+	changes, head, err := feed.Page(ctx, 0, 100)
+	if err != nil || len(changes) != 2 || head <= 1000 {
+		t.Fatalf("page from 0 = %d changes head %d err %v", len(changes), head, err)
+	}
+}
+
 // 库里存着含口令 hash 的整份控制面，文件权限就是最后的边界。
 func TestMigrateHardensStoredFilePermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sync")
