@@ -166,6 +166,17 @@ test("分组头文案 = 任务名 + 任务号，和会话名同一行字", () =>
   assert.match(header, /width="18" height="18"/, "图标图形比会话行的 16px 大一号");
 });
 
+// G-SZ 2026-11-29：用户不要悬停放大/移开缩回，分组图标固定为宽态。
+test("任务分组图标固定为较宽样式，不随悬停变化", () => {
+  const header = read("components/session/TaskSessionGroupHeader.tsx");
+  assert.match(header, /opacity: 1,/, "图标透明度恒定，不再随 hover 提亮");
+  assert.match(header, /transform: "scale\(1\.08\)",/, "图标固定为放大后的宽态");
+  assert.doesNotMatch(header, /opacity: hovered/, "透明度不再依赖悬停");
+  assert.doesNotMatch(header, /transform: hovered/, "尺寸不再依赖悬停");
+  assert.doesNotMatch(header, /transform 0\.15s/, "没有尺寸过渡，宽度不会动态变化");
+  assert.match(header, /background: hovered \?/, "整行悬停底色反馈保留");
+});
+
 test("成员名剥掉分组头的共享前缀，连任务号一起剥", () => {
   assert.equal(taskSessionMemberLabel("对话命名问题 · 把任务改成对话式", "对话命名问题"), "把任务改成对话式");
   assert.equal(taskSessionMemberLabel("对话命名问题 / #91 · 把任务改成对话式", "对话命名问题"), "把任务改成对话式");

@@ -108,11 +108,10 @@ export function TaskSessionGroupHeader({
             // 分组图标跟随主题色（用户 2026-11-20）：它是容器不是会话，
             // 但也不该灰到看不见 —— 主题色一眼能把「一个任务」从会话堆里分出来。
             color: "var(--accent-color)",
-            // 没有箭头了，图标自己是可点的开关：悬停时提亮并轻微放大，
-            // 让「这一行能点开」有直接反馈。
-            opacity: hovered ? 1 : 0.9,
-            transform: hovered ? "scale(1.08)" : "none",
-            transition: "opacity 0.15s ease, transform 0.15s ease",
+            // 固定用放大后的尺寸（用户要求）：不再随悬停变宽/缩回，
+            // 一行里的视觉宽度保持稳定；整行的悬停底色仍保留可点击反馈。
+            opacity: 1,
+            transform: "scale(1.08)",
           }}
         >
           {/* 语义图标：两层堆叠的卡片 = 同一任务下叠着多条会话。与会话类型图标

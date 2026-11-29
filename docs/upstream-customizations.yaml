@@ -18290,3 +18290,22 @@ groups:
       - 'web/src/components/session/MultiProjectSessionList.tsx:const rows = buildRows(sessions, group.rootId, groupNodeId);'
       - 'server/internal/api/usecase/session_multi_root_list_test.go:TestListMultiRootSessionsReturnsAllTopLevelSessions'
       - 'web/tests/session-task-group.test.mjs:多项目侧栏默认展示全部顶层会话'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-SZ
+    title: "web: 任务分组图标固定为宽态"
+    kind: fix
+    symptom: "任务分组头左侧图标在鼠标悬停时突然放大变宽，移开又缩回，用户要求视觉宽度稳定。"
+    why: "fork 把 hover 态的 scale(1.08) / opacity 1 改成恒定值，并去掉 transform 过渡；整行悬停底色仍保留可点击反馈。上游若恢复 hover 缩放，用户明确不要的宽度跳动就会回来。"
+    boundary: "Only the task group header icon's opacity/transform/transition are fixed; the row hover background, toggle behavior and nested session rows are untouched."
+    files:
+      - web/src/components/session/TaskSessionGroupHeader.tsx
+      - web/tests/session-task-group.test.mjs
+      - docs/superpowers/plans/2026-11-29-task-group-icon-wide.md
+    tests:
+      - web/tests/session-task-group.test.mjs
+    anchors:
+      - 'web/src/components/session/TaskSessionGroupHeader.tsx:opacity: 1,'
+      - 'web/src/components/session/TaskSessionGroupHeader.tsx:transform: "scale(1.08)",'
+      - 'web/tests/session-task-group.test.mjs:任务分组图标固定为较宽样式'
