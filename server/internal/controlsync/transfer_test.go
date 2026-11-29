@@ -255,6 +255,46 @@ func TestTransferCommitRejectsStaleSourceBinding(t *testing.T) {
 	}
 }
 
+func TestTransferCommitRechecksFullAccountCoverage(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store, _ := transferFixture(t, fixed)
+	tr, err := store.CreateTransfer(ctx, transferReq())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err = store.UpdateState(ctx, tr.ID, TransferStandby, 0); err != nil {
+		t.Fatalf("ready: %v", err)
+	}
+	// Create 之后、Commit 之前新账户 claim 到源实例：不能只交接 Create 时那两份，
+	// 否则 u_3 会留在已降级旧主控名下成为孤儿。
+	lease := formatBindingTime(fixed.Add(DefaultBindingLeaseTTL))
+	if _, err = store.db.ExecContext(ctx, `INSERT INTO controller_bindings
+		(account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at)
+		VALUES (?,?,?,?,?,?,?)`, "u_3", "home", "inst-home", 1, lease, "", lease); err != nil {
+		t.Fatalf("seed late binding: %v", err)
+	}
+	if _, err = store.CommitTransfer(ctx, tr.ID); !errors.Is(err, ErrTransferConflict) {
+		t.Fatalf("commit with late account = %v, want conflict", err)
+	}
+	still, err := store.GetTransfer(ctx, tr.ID)
+	if err != nil || still.State != TransferStandby || still.Generation != 2 {
+		t.Fatalf("failed commit changed transfer: %+v err=%v", still, err)
+	}
+	if b, err := store.GetBinding(ctx, "u_1"); err != nil || b.ControllerInstanceID != "inst-home" || b.Generation != 1 {
+		t.Fatalf("failed commit changed binding: %+v err=%v", b, err)
+	}
+
+	// 显式移除新增绑定后原 transfer 可重试 commit，不需要重建。
+	if _, err = store.db.ExecContext(ctx, `DELETE FROM controller_bindings WHERE account_id = 'u_3'`); err != nil {
+		t.Fatal(err)
+	}
+	committed, err := store.CommitTransfer(ctx, tr.ID)
+	if err != nil || !isCommittedState(committed.State) {
+		t.Fatalf("retry commit = %+v, err = %v", committed, err)
+	}
+}
+
 func TestRenewBindingSameControllerOnly(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)

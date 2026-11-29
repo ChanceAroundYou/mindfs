@@ -224,6 +224,20 @@ func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error)
 		}
 		return Transfer{}, fmt.Errorf("%w: %s -> commit", ErrTransferState, tr.State)
 	}
+	if !isCommittedState(tr.State) && tr.State != TransferAborted {
+		// Create 之后到 commit 之前可能又有账户 claim 到源实例；commit 会进程级
+		// 降级旧主控，漏掉任何一个账户都会留下无人续租的孤儿绑定。
+		sourceAccounts, err := boundAccountsForInstance(ctx, tx, tr.FromInstanceID)
+		if err != nil {
+			return Transfer{}, err
+		}
+		requestedAccounts := append([]string(nil), tr.AccountIDs...)
+		sort.Strings(requestedAccounts)
+		if !slices.Equal(requestedAccounts, sourceAccounts) {
+			return Transfer{}, fmt.Errorf("%w: account set changed since create; source=%v transfer=%v",
+				ErrTransferConflict, sourceAccounts, requestedAccounts)
+		}
+	}
 	qualified, err := s.registeredTransferTargetIn(ctx, tx, tr.ToInstanceID, tr.TargetRole)
 	if err != nil {
 		return Transfer{}, err
