@@ -59,5 +59,5 @@
 
 ## 交付边界
 
-- 本地提交，不 push、不部署、不安装、不重启任何节点。
-- `make check-upstream` 需在提交后运行；结果写入后续提交记录。
+- 本地提交 `7c6060c2`，不 push、不部署、不安装、不重启任何节点。
+- 提交后 `make check-upstream` PASS：baseline `9ab95722`（upstream/main），451 组覆盖 2929 个 delta 文件。
