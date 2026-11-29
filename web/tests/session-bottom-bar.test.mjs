@@ -154,9 +154,15 @@ test("尾行与历史控件行共用行骨架；等待与控件互斥，状态�
   const viewer = read("src/components/session/SessionViewer.tsx");
   assert.match(
     viewer,
-    /\{showWaiting \? \(\s*<SessionViewerActionRow/,
+    /\{showTailRow \? \(\s*showWaiting \? \(\s*<SessionViewerActionRow/,
     "运行中/子代理走等待提示行",
   );
+  assert.match(
+    viewer,
+    /const showTailRow = !\(loading && !hasVisibleTimeline\)/,
+    "首屏骨架阶段不渲染任何尾行状态",
+  );
+  assert.match(viewer, /\{showTailRow \? \(/, "尾行整体受首屏加载门禁");
   assert.match(
     viewer,
     /\) : \(\s*<SessionViewerTurnActionsSlot/,

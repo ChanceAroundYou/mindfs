@@ -377,6 +377,10 @@ function SessionViewerInner({
   const tailActionsIndex = tail.actionsIndex;
   const tailSkipIndex = tail.skipActionsIndex;
   const tailMarginTop = tail.marginTop;
+  // 首屏骨架期间还没有任何会话数据：此时 presence/agent/model 都只是默认值，
+  // 渲染尾行会闪出「等待响应 + 默认模型」的假状态。骨架阶段整条尾行不出现，
+  // 等首屏数据落地（或加载结束）再显示。
+  const showTailRow = !(loading && !hasVisibleTimeline);
   // 运行中与空闲共用同一个右侧状态条实例，避免两条渲染路径各自改字段。
   const tailStatus = (
     <SessionViewerStatusBar
@@ -431,30 +435,32 @@ function SessionViewerInner({
               rootId,
               themeColor,
             })}
-            {showWaiting ? (
-              <SessionViewerActionRow
-                testId="session-bottom-bar"
-                marginTop={tailMarginTop}
-                left={
-                  <SessionViewerWaitingIndicator
-                    isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
-                    streamStatusText={streamStatusText} rootColor={rootColor} t={t}
-                  />
-                }
-                right={tailStatus}
-              />
-            ) : (
-              <SessionViewerTurnActionsSlot
-                timeline={timeline}
-                turnIndex={tailActionsIndex}
-                marginTop={tailMarginTop}
-                timelineItemMeta={timelineItemMeta} locale={locale}
-                copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef}
-                setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor}
-                userMetaButtonStyle={userMetaButtonStyle} onForkAgentMessage={onForkAgentMessage}
-                right={tailStatus}
-              />
-            )}
+            {showTailRow ? (
+              showWaiting ? (
+                <SessionViewerActionRow
+                  testId="session-bottom-bar"
+                  marginTop={tailMarginTop}
+                  left={
+                    <SessionViewerWaitingIndicator
+                      isAwaiting={isAwaiting} isStreaming={isStreaming} isDelegating={isDelegating} isAwaitingAnswer={isAwaitingAnswer}
+                      streamStatusText={streamStatusText} rootColor={rootColor} t={t}
+                    />
+                  }
+                  right={tailStatus}
+                />
+              ) : (
+                <SessionViewerTurnActionsSlot
+                  timeline={timeline}
+                  turnIndex={tailActionsIndex}
+                  marginTop={tailMarginTop}
+                  timelineItemMeta={timelineItemMeta} locale={locale}
+                  copiedMessageKeys={copiedMessageKeys} copyResetTimersRef={copyResetTimersRef}
+                  setCopiedMessageKeys={setCopiedMessageKeys} t={t} themeColor={themeColor}
+                  userMetaButtonStyle={userMetaButtonStyle} onForkAgentMessage={onForkAgentMessage}
+                  right={tailStatus}
+                />
+              )
+            ) : null}
             <div ref={scrollEndRef} style={{ height: "1px" }} />
           </div>
           </div>

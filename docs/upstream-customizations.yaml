@@ -17729,6 +17729,10 @@ groups:
          于是卡片上方明显更紧、下方照旧，形成「上紧下松」（2026-11-29 两张真机截图）。
          现在所有非正文类型统一 `10px`，与正文的视觉间距一致；负边距只保留给正文，
          用来抵消它自己的段落下边距。
+      ⑭ 首屏骨架阶段不能渲染尾行：此时会话数据还没到，presence/agent/model 都是默认值，
+         尾行会闪出「正在生成 + Claude Code 图标 + os」这类并不存在的状态（2026-11-29
+         真机截图）。尾行统一由 `showTailRow = !(loading && !hasVisibleTimeline)` 门禁，
+         与骨架使用同一个条件；骨架消失后才允许出现等待提示或控件/状态条。
     files:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerActionRow.tsx
@@ -17781,6 +17785,7 @@ groups:
       - 'web/src/components/session/SessionViewerTurnActionsSlot.tsx:testId="session-bottom-bar"'
       - 'web/src/components/session/SessionViewer.tsx:const tail = selectSessionTail(timeline, showWaiting)'
       - 'web/src/components/session/SessionViewer.tsx:const tailStatus = ('
+      - 'web/src/components/session/SessionViewer.tsx:const showTailRow = !(loading && !hasVisibleTimeline)'
       - 'web/src/components/session/SessionViewer.tsx:showWaiting ? ('
       - 'web/src/components/session/SessionViewer.tsx:skipActionsAtIndex={tailSkipIndex}'
       - 'web/src/components/session/SessionViewerActionRow.tsx:marginBottom: "4px"'
