@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 单独部署 WSL worker（监听 127.0.0.1:7331）。
 # 用法: bash scripts/deploy-wsl.sh [VERSION]
+#   MINDFS_WSL_RESTART=0  安装产物但不重启服务（有在跑的会话不能被打断时用；
+#                         新二进制在下次重启后生效，进程内仍是旧版本）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.."; pwd)"
 cd "$ROOT"
@@ -27,14 +29,19 @@ tar -C "$ROOT" -cf - mindfs agents.json \
   || die "产物传输失败（$WSL_HOST）"
 
 step "WSL 安装并重启"
+restart_mode="${MINDFS_WSL_RESTART:-1}"
 remote_out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$WSL_HOST" bash -s 2>&1 <<REMOTE
 set -euo pipefail
 install -m 0755 ~/$STAGE/mindfs             ~/.local/bin/mindfs
 install -m 0644 ~/$STAGE/agents.json        ~/.local/share/mindfs/agents.json
 rm -rf ~/$STAGE
-systemctl --user restart mindfs
-sleep 3
-systemctl --user is-active --quiet mindfs || { echo 'WSL 服务未 active'; exit 1; }
+if [[ "$restart_mode" == "1" ]]; then
+  systemctl --user restart mindfs
+  sleep 3
+  systemctl --user is-active --quiet mindfs || { echo 'WSL 服务未 active'; exit 1; }
+else
+  echo 'MINDFS_WSL_RESTART=0：已安装但未重启（旧进程继续运行，新二进制下次启动生效）'
+fi
 ~/.local/bin/mindfs --version
 REMOTE
 )" || die "WSL 安装失败：$remote_out"
