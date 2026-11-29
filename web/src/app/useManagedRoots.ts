@@ -4,7 +4,7 @@
  */
 import { useCallback } from "react";
 import { ManagedRootPayload, indexManagedRoots, managedDirAddErrorMessage, managedRootsForIds, mapManagedRootsToEntries, useResponsive } from "./appMisc";
-import { URLState, comparableManagedRootPath, rootNodeKey } from "./appPath";
+import { URLState, comparableManagedRootPath, readURLState, rootNodeKey } from "./appPath";
 import { MultiProjectSessionGroup, PendingSend, SessionItem, SessionQueueItem, SlashCommandResult } from "./appSession";
 import { LAST_ROOT_NODE_STORAGE_KEY, LAST_ROOT_STORAGE_KEY, PLUGIN_QUERY_STORAGE_PREFIX, accountScopedKey, loadLastRootId, loadLastRootNodeId, persistFileScrollPositions, removeLocalStorageByPrefix } from "./appStorage";
 import { type ActionHandlers, useActionHandlers } from "./useActionHandlers";
@@ -387,6 +387,15 @@ export function useManagedRoots(params: UseManagedRootsParams) {
 
     const currentRoot = currentRootIdRef.current;
     if (currentRoot && nextRootIds.includes(currentRoot)) {
+      return;
+    }
+
+    // CUSTOM(G-ST): URL 已明确给出 root+session 时，深链初始化自己会绑定节点；
+    // last-root 回退不能抢在它前面把地址栏改回上次项目，否则会话根本来不及加载。
+    const url = readURLState();
+    if (url.session && url.root && nextRootIds.includes(url.root)) {
+      currentRootIdRef.current = url.root;
+      currentRootNodeIdRef.current = url.node || String(currentRootNodeIdRef.current || "");
       return;
     }
 

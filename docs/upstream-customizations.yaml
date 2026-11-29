@@ -18061,3 +18061,41 @@ groups:
       - 'server/internal/api/stream_hub.go:stored := h.AppendStreamEvent(rootID, sessionKey, *event)'
       - 'server/internal/api/stream_hub.go:streamActive := streamOnlyActiveLocked(state)'
       - 'server/internal/api/stream_hub_stream_active_test.go:func TestBroadcastStreamEventWithoutTurnReportsReplying('
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ST
+    title: "深链节点绑定：URL node 透传，last-root 回退让位"
+    kind: fix
+    symptom: "带 root+node+session 的深链在冷缓存下被改写成 /?root=mindfs&view=chat，目标会话不加载。"
+    why: "上游只按 last-root 选择项目，且地址栏更新会丢掉 URL 自带节点；合上游后深链、刷新、跨节点跳转都会重新落到错误节点和错误会话。"
+    files:
+      - web/src/app/useSessionSelection.ts
+      - web/src/app/useAppInit.ts
+      - web/src/app/useManagedRoots.ts
+      - docs/plans/2026-11-29-session-view-loading-repair.md
+      - docs/plans/2026-11-29-session-view-loading-repair-acceptance.md
+    tests:
+      - web/tests/session-deep-link-node-preserve.test.mjs
+    anchors:
+      - 'web/src/app/useSessionSelection.ts:node: String(options?.urlNode || "").trim() || undefined,'
+      - 'web/src/app/useAppInit.ts:{ preserveMainView: true, urlNode: urlNode },'
+      - 'web/src/app/useManagedRoots.ts:if (url.session && url.root && nextRootIds.includes(url.root)) {'
+      - 'web/src/app/useManagedRoots.ts:currentRootNodeIdRef.current = url.node || String(currentRootNodeIdRef.current || "");'
+      - 'web/tests/session-deep-link-node-preserve.test.mjs:test("managed-roots fallback defers to an explicit URL session"'
+  - id: G-SU
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-SV
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []

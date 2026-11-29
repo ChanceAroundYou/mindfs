@@ -1,7 +1,7 @@
 # 会话视图加载修复 Implementation Plan
 
 > 状态：提案，未标 Active；实现、部署、重启、推送均需另行授权。
-> Scope IDs: G-XX（实现前执行 `go run ./scripts/scope-id claim docs/superpowers/plans/2026-11-29-session-view-loading-repair.md --count 3`，把返回的三个号写回此处；本文件不预占号）。
+> Scope IDs: G-ST / G-SU / G-SV（claimed 2026-11-29T08:31Z）
 > Spec: 本文件。验收：[2026-11-29-session-view-loading-repair-acceptance.md](2026-11-29-session-view-loading-repair-acceptance.md)
 
 **Goal:** 让 `?root=…&node=…&session=…&view=chat` 深链在冷缓存下稳定落到目标节点并打开目标会话；让手动同步的回包反映到当前尾部窗口；让已落盘但无正文的轮次以可解释的占位行出现，而不是看起来「内容丢了」。

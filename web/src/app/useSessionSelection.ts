@@ -62,7 +62,12 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
   const handleSelectSession = useCallback(
     async (
       session: any,
-      options?: { preserveTaskSelection?: boolean; preserveMainView?: boolean },
+      options?: {
+        preserveTaskSelection?: boolean;
+        preserveMainView?: boolean;
+        // CUSTOM(G-ST): 深链自带的节点是会话归属，地址栏更新时必须原样带上。
+        urlNode?: string | null;
+      },
     ) => {
       const key = session?.key || session?.session_key;
       const targetRoot =
@@ -116,6 +121,7 @@ export function useSessionSelection(params: UseSessionSelectionParams) {
         session: key,
         cursor: 0,
         pluginQuery: {},
+        node: String(options?.urlNode || "").trim() || undefined,
       });
       selectedSessionByRootRef.current[scopedRootKey(targetRoot)] = key;
       const cacheKey = rootSessionKey(targetRoot, key);
