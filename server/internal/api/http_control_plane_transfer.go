@@ -197,7 +197,9 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 			})
 			return
 		}
-		if len(st.conflictIDs) > 0 && !(r.Method == http.MethodGet && path == "/api/control-plane/bindings") {
+		// 交接路由自身必须可达：启动 claim 冲突正是需要显式 takeover 的场景，
+		// 冲突态若把 POST /api/control-plane/transfer 挡住，恢复路径就不存在了。
+		if len(st.conflictIDs) > 0 && !(r.Method == http.MethodGet && path == "/api/control-plane/bindings") && !isTransferPath(path) {
 			account := strings.TrimSpace(r.URL.Query().Get("user"))
 			if account == "" || st.conflicts[account] {
 				respondJSON(w, http.StatusConflict, map[string]any{
@@ -207,7 +209,7 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if st.frozen && isControlPlaneWrite(r) && !isTransferPath(path) && !isControlSyncPath(path) {
+		if st.frozen && isControlPlaneWrite(r) && !isTransferPath(path) {
 			// 大部分控制面端点不带 user=；这种请求按全量冻结处理，宁可多挡
 			// 也不能在交接期间让一个无法定位账户的写入穿透。
 			account := strings.TrimSpace(r.URL.Query().Get("user"))
@@ -223,7 +225,17 @@ func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request) bool {
+type transferCallerMode bool
+
+const (
+	// transferSyncOnly 只允许回环或 control-sync token：普通 relay token 不能
+	// 创建、读取列表或提交交接。
+	transferSyncOnly transferCallerMode = false
+	// transferTargetRelay 额外允许目标实例的 relay token 上报 ready / abort。
+	transferTargetRelay transferCallerMode = true
+)
+
+func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, mode transferCallerMode) bool {
 	if !h.NodeRole.Capabilities().AuthoritativeControlPlane {
 		respondError(w, http.StatusForbidden, errInvalidRequest("controller transfers are controller-only"))
 		return false
@@ -232,7 +244,55 @@ func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Requ
 		respondError(w, http.StatusNotFound, errInvalidRequest("controller transfers unavailable"))
 		return false
 	}
-	return true
+	if isLoopbackRequest(r) {
+		return true
+	}
+	// 签名覆盖 POST 的原始 body：先完整读入再放回，handler 才能继续解码。
+	body, err := readSyncBody(r)
+	if err != nil {
+		h.transferUnauthorized(w)
+		return false
+	}
+	if h.ControlSyncToken != "" && controlsync.VerifySyncRequest(r, body, controlsync.SyncVerifyOptions{
+		Token: h.ControlSyncToken, Nonces: h.syncNonceCache(),
+	}) == nil {
+		return true
+	}
+	if mode == transferTargetRelay && h.transferTargetRelayAuthorized(r) {
+		return true
+	}
+	h.transferUnauthorized(w)
+	return false
+}
+
+func (h *HTTPHandler) transferUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="control-sync"`)
+	respondError(w, http.StatusUnauthorized, errControlSyncUnauthorized)
+}
+
+// transferTargetRelayAuthorized 只认与交接目标 instance 完全相同的 relay token。
+// 口令 hash 虽然不在这条路径上，但 ready / abort 足以改变交接状态，不能靠裸 token 放行。
+func (h *HTTPHandler) transferTargetRelayAuthorized(r *http.Request) bool {
+	token := relayRequestToken(r)
+	instanceID := relayRequestInstance(r)
+	if token == "" || instanceID == "" || h.RelayTokens == nil {
+		return false
+	}
+	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || tr.ToInstanceID == "" || tr.ToInstanceID != instanceID {
+		return false
+	}
+	rec, err := h.RelayTokens.VerifyRelayToken(r.Context(), instanceID, token, time.Now())
+	if err != nil || rec.InstanceID != instanceID || rec.RevokedAt != nil {
+		return false
+	}
+	if rec.Role != "worker" && rec.Role != "edge" {
+		return false
+	}
+	if role := strings.TrimSpace(r.URL.Query().Get("role")); role != "" && role != rec.Role {
+		return false
+	}
+	return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
 }
 
 func transferErrorStatus(err error) int {
@@ -291,7 +351,7 @@ func transferErrorCode(err error) string {
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferCreate(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly) {
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, controlsync.SyncMaxBodyBytes+1))
@@ -318,7 +378,7 @@ func (h *HTTPHandler) handleControlPlaneTransferCreate(w http.ResponseWriter, r 
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferGet(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly) {
 		return
 	}
 	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
@@ -330,7 +390,7 @@ func (h *HTTPHandler) handleControlPlaneTransferGet(w http.ResponseWriter, r *ht
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferList(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly) {
 		return
 	}
 	trs, err := h.ControlPlaneTransfers.ListActive(r.Context())
@@ -342,7 +402,7 @@ func (h *HTTPHandler) handleControlPlaneTransferList(w http.ResponseWriter, r *h
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferReady(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferTargetRelay) {
 		return
 	}
 	tr, err := h.ControlPlaneTransfers.Ready(r.Context(), chi.URLParam(r, "id"))
@@ -354,7 +414,7 @@ func (h *HTTPHandler) handleControlPlaneTransferReady(w http.ResponseWriter, r *
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferCommit(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly) {
 		return
 	}
 	tr, err := h.ControlPlaneTransfers.Commit(r.Context(), chi.URLParam(r, "id"))
@@ -366,7 +426,7 @@ func (h *HTTPHandler) handleControlPlaneTransferCommit(w http.ResponseWriter, r 
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferAbort(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r) {
+	if !h.transferControllerOnly(w, r, transferTargetRelay) {
 		return
 	}
 	var body struct {

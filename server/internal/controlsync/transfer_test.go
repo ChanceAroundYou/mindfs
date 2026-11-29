@@ -104,6 +104,55 @@ func TestTransferCreateValidationAndStateMachine(t *testing.T) {
 	}
 }
 
+func TestTransferTargetRoleMustMatchRegisteredEdge(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, role, targetRole string
+		setRole                bool
+		wantErr                error
+	}{
+		{name: "worker row cannot be edge target", role: "worker", targetRole: "edge", setRole: true, wantErr: ErrTransferTarget},
+		{name: "worker row can be worker target", role: "worker", targetRole: "worker", setRole: true},
+		{name: "migrated edge row", role: "edge", targetRole: "edge"},
+		{name: "legacy blank role means edge", role: "", targetRole: "edge", setRole: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := transferFixture(t, fixed)
+			if _, err := store.ObserveEdge(ctx, "edge-instance", fixed); err != nil {
+				t.Fatalf("observe edge: %v", err)
+			}
+			if tc.setRole {
+				if _, err := store.db.ExecContext(ctx, `UPDATE edges SET role = ? WHERE instance_id = ?`, tc.role, "edge-instance"); err != nil {
+					t.Fatalf("set edge role: %v", err)
+				}
+			}
+			var storedRole string
+			if err := store.db.QueryRowContext(ctx, `SELECT role FROM edges WHERE instance_id = ?`, "edge-instance").Scan(&storedRole); err != nil {
+				t.Fatalf("read edge role: %v", err)
+			}
+			if storedRole != tc.role {
+				t.Fatalf("stored role = %q want %q", storedRole, tc.role)
+			}
+			req := transferReq()
+			req.ToInstanceID = "edge-instance"
+			req.ToControllerID = "edge-instance"
+			req.TargetRole = tc.targetRole
+			req.AccountIDs = []string{"u_1"}
+			_, err := store.CreateTransfer(ctx, req)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("create err = %v want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+		})
+	}
+}
+
 func TestTransferCommitUpdatesBindingsAndGeneration(t *testing.T) {
 	ctx := context.Background()
 	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)

@@ -328,10 +328,18 @@ func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, er
 }
 
 func (s *Store) registeredTransferTarget(ctx context.Context, instanceID, role string) (bool, error) {
-	var revoked string
-	err := s.db.QueryRowContext(ctx, `SELECT revoked_at FROM edges WHERE instance_id = ?`, instanceID).Scan(&revoked)
-	if err == nil && strings.TrimSpace(revoked) == "" {
-		return true, nil
+	var revoked, edgeRole string
+	err := s.db.QueryRowContext(ctx, `SELECT revoked_at, role FROM edges WHERE instance_id = ?`, instanceID).Scan(&revoked, &edgeRole)
+	if err == nil {
+		if strings.TrimSpace(revoked) != "" {
+			return false, nil
+		}
+		// 旧库补列前没有 role，迁移后默认是 edge；空串按同样的兼容口径处理。
+		edgeRole = strings.TrimSpace(edgeRole)
+		if edgeRole == "" {
+			edgeRole = "edge"
+		}
+		return edgeRole == role, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
