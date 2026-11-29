@@ -17889,14 +17889,22 @@ groups:
       · 2026-11-29：一轮的 user 行与 agent 行共用同一个 mindfs_id，user 行在发送时就已落盘
         （正文在块流里）。前端把「同一 mindfs_id 有落盘行且可渲染」当成正文已落盘，流式
         第一帧就把 agent 瞬时行丢掉 —— 整轮看不到流式，直到中断/完成落盘才一次性刷出。
+      · 2026-11-29 第二轮：打开会话时服务端重放尚未清空的 `session.stream`（reset:true），
+        已落盘回合的 message_chunk 事件不带 mindfs_id。前端按 seq=0 瞬时 agent 行接住，
+        按身份永远对不上，于是块流里已经画过的最后一条正文又整段出现一次（线上会话
+        1795879978：918 字思考块之后紧跟 410 字重复回答）。
     why: |
       这是 fork 对上游会话持久化的定制（上游没有 blocks 流、turn 级 mindfs_id、尾刷 writer）。
-      必须保留三条不变量，否则合上游后同一类问题原样回来：
+      必须保留四条不变量，否则合上游后同一类问题原样回来：
       ① 一轮正文只有一份：内容按字节逐 chunk 累积，分隔空行只在渲染层产生；
       ② 块流是落盘真相：工具终态由 appendToolAux 合并回原卡并写进块流，不依赖前端纠正；
       ③ 落盘后同 mindfs_id 的瞬时行立即退出，但只有落盘行可渲染（有块或正文）时才退出，
          否则块流未送达时正文会瞬间消失。判据只认 **agent 行**：user 行与 agent 行共用
          mindfs_id 且发送时即落盘，把它算作可渲染会让整轮流式被吞掉。
+      ④ 重放的已落盘正文只按身份对账不够：message_chunk 不带 mindfs_id，必须按内容兜底。
+         尾行取 seq 最大的持久行且它必须是 agent 行；正文是最后一个工具调用之后的 text
+         块原样拼接（不插空行、不含中间正文），与瞬时 agent 行完全相等才丢。最新持久行
+         一变成 user 行就停止内容比较，避免误删新一轮正在输出的回答。
     files:
       - server/internal/api/appcontext_workflow.go
       - server/internal/api/usecase/session_send.go
@@ -17921,7 +17929,9 @@ groups:
       - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
       - 'web/src/hooks/sessionBlocks.ts:let pendingSeparator = "";'
       - 'web/src/hooks/sessionTimeline.ts:export function dropPersistedTurnTails('
-      - 'web/src/hooks/sessionTimeline.ts:if (normalizeRole(exchange.role) === "user") continue;'
+      - 'web/src/hooks/sessionTimeline.ts:if (role === "user") continue;'
+      - 'web/src/hooks/sessionTimeline.ts:const byContent = tailIsAgent && tailText !== "";'
+      - 'web/src/hooks/sessionBlocks.ts:export function blocksTailMessageText'
       - 'web/src/hooks/useSessionStream.ts:dropPersistedTurnTails(transientExchanges, persistedExchanges, blocks)'
   - id: G-SN
     title: "会话 presence：pending 只认 multiProjectPendingByKey 单一真相"

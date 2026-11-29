@@ -167,6 +167,36 @@ export function blocksTextContent(blocks: SessionBlock[]): string {
 }
 
 /**
+ * 一轮里**最后一条正文**（尾部重放去重专用）。
+ *
+ * 与 `blocksTextContent` 的差别有两点，都是为了和流式的 `message_chunk` 逐字对齐：
+ *   - 不从整轮开头取文本。一轮里可能先有一条中间正文，再调若干工具，最后才是回答；
+ *     `message_chunk` 只带最后那条，把中间正文也算进去就永远对不上。
+ *   - text 块之间不插空行。节流落盘会把同一条正文切成多块（切点常在句子中间），
+ *     原样接上才等于流里那一份；插 `"\n\n"` 就永远不相等。
+ * 中间的 reasoning / 工具块只当结构边界：最后一个工具调用之后的部分才是「这一轮的
+ * 回答」；没有工具卡时就是整轮正文（与流式一致）。
+ */
+export function blocksTailMessageText(blocks: SessionBlock[]): string {
+  const ordered = blocks
+    .slice()
+    .sort((left, right) => Number(left.pos || 0) - Number(right.pos || 0));
+  let start = 0;
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (ordered[i].type === "tool_call") start = i + 1;
+  }
+  let out = "";
+  for (let i = start; i < ordered.length; i += 1) {
+    const block = ordered[i];
+    if (block.type !== "text") continue;
+    const text = block.text || "";
+    if (isBlankText(text)) continue;
+    out += text;
+  }
+  return out;
+}
+
+/**
  * 把 exchange 的身份与页脚字段收成一份数据。
  *
  * 持久行（seq > 0）用 `s<seq>` 认轮 —— seq 全会话唯一，跨重渲染稳定；瞬时行用调用方
