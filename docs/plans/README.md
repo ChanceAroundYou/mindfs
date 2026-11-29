@@ -10,7 +10,7 @@ to resume their old TODOs or baselines.
 
 ## Active
 
-- [会话视图加载修复：深链节点、同步刷新与空轮次占位](2026-11-29-session-view-loading-repair.md) — Plan 2026-11-29，三个修复任务：深链保留 `node` 且阻止 last-root 回退抢跑；手动同步后重拉 `latest=8` 尾部窗口并保留已上翻历史；持久空轮次显示 `s<seq>` 占位行而不是消失。验收见 [验收文档](2026-11-29-session-view-loading-repair-acceptance.md)。未 push、未部署、未重启。
+- [会话视图加载修复](2026-11-29-session-view-loading-repair.md) — Plan 2026-11-29：深链保留 node、同步刷新尾部窗口、空轮次占位。验收见[验收文档](2026-11-29-session-view-loading-repair-acceptance.md)。未推送/部署/重启。
 
 - [子会话树收展与整行选中](../superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md) — Plan 2026-11-29，Scope: G-SP。默认全收；删掉 selected/running 祖先链、load-more 等其它收展入口；按钮移到灯/时间左侧，单右/单下/双下三态循环（子会话 ≤3 条时单下即全部，再点收起）；选中会话整行高亮对齐任务组。本机前端已安装，未推送、未重启。
 
