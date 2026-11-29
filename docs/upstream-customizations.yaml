@@ -18031,7 +18031,7 @@ groups:
       - 'server/internal/gitview/gitview.go:func RemoveWorktreeForce('
       - 'web/src/components/session/SessionViewerHeader.tsx:<SessionWorktreeButton control={worktree}'
       - 'web/src/components/session/SessionWorktreePanel.tsx:createPortal('
-      - 'web/src/components/session/SessionHeaderMenu.tsx:修改目录已迁到标题栏的工作区按钮'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:已迁到标题栏的工作区按钮'
       - 'server/internal/api/session_meta_payload_test.go:TestSessionMetaPayloadIncludesWorkDir'
       - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
       - 'web/tests/session-worktree-panel.test.mjs:工作区按钮必须在对话历史左侧'
