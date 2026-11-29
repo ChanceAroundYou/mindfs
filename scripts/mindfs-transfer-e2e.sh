@@ -154,7 +154,7 @@ def insert_record(path):
             )
             conn.execute(
                 "INSERT OR REPLACE INTO changes(rev,domain,key,hash,payload,deleted,origin,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                (1000, "nodes", "e2e-node", digest, payload, 0, "e2e", now),
+                (1000, "nodes", "http://127.0.0.1:1/e2e-node", digest, payload, 0, "e2e", now),
             )
             conn.commit()
             break
@@ -163,6 +163,135 @@ def insert_record(path):
                 raise
             time.sleep(0.25)
     conn.close()
+
+
+SEEDED_KEYS = ("http://127.0.0.1:1/e2e-node", "e2e_update", "e2e_delete", "e2e_after_handoff")
+
+
+def canonical_payload(raw):
+    # 快照 JSON 里的 payload 会被重新编码并排序键；库里留的是原始 bytes。
+    # 两侧都按 JSON 语义规范化后再入摘要，hex 统一小写。
+    if isinstance(raw, str):
+        try:
+            raw = bytes.fromhex(raw)
+        except ValueError:
+            raw = raw.encode()
+    try:
+        parsed = json.loads(raw)
+    except (UnicodeDecodeError, ValueError):
+        return raw.lower()
+    return json.dumps(parsed, sort_keys=True, separators=(",", ":")).encode()
+
+
+def seeded_digest(rows):
+    rows = sorted(
+        [
+            (row[0], row[1], row[2], canonical_payload(row[3]).hex(), int(row[4]))
+            for row in rows if row[1] in SEEDED_KEYS
+        ],
+        key=lambda row: (row[0], row[1]),
+    )
+    raw = json.dumps(rows, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def db_digest(path):
+    conn = sqlite3.connect(path, timeout=10)
+    try:
+        rows = conn.execute(
+            "SELECT domain,key,hash,hex(coalesce(payload,x'')),deleted FROM records"
+        ).fetchall()
+    finally:
+        conn.close()
+    print(seeded_digest(rows))
+
+
+def snapshot_digest(path):
+    snap = json.load(open(path))
+    rows = []
+    for domain, records in snap.get("domains", {}).items():
+        for rec in records or []:
+            payload = rec.get("payload") or ""
+            if isinstance(payload, str):
+                raw = payload.encode()
+            else:
+                raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+            rows.append((domain, rec["key"], rec["hash"], raw.hex(), int(bool(rec.get("deleted")))))
+    print(seeded_digest(rows))
+
+
+def seed_change_digest(path):
+    conn = sqlite3.connect(path, timeout=10)
+    try:
+        rows = conn.execute(
+            "SELECT domain,key,hash,hex(coalesce(payload,x'')),deleted,MIN(rev) FROM changes "
+            "WHERE key IN (?,?,?,?) GROUP BY domain,key", SEEDED_KEYS
+        ).fetchall()
+    finally:
+        conn.close()
+    print(seeded_digest([row[:5] for row in rows]))
+
+
+def head_rev(path):
+    conn = sqlite3.connect(path, timeout=10)
+    try:
+        print(conn.execute("SELECT COALESCE(MAX(rev),0) FROM changes").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def mutate_source(path):
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    payload = b'{"v":2}'
+    digest = hashlib.sha256(payload).hexdigest()
+    conn = sqlite3.connect(path, timeout=10)
+    conn.execute("BEGIN IMMEDIATE")
+    rev = conn.execute("SELECT COALESCE(MAX(rev),0) FROM changes").fetchone()[0]
+    # 一次更新 + 一次删除，均落在新主控必须承接的高水位之后。
+    for key, deleted, rev in (("e2e_update", 0, rev + 1), ("e2e_delete", 1, rev + 2)):
+        conn.execute(
+            "INSERT OR REPLACE INTO records(domain,key,rev,hash,payload,deleted,updated_at,origin) VALUES(?,?,?,?,?,?,?,?)",
+            ("preferences", key, rev, digest, payload, deleted, now, "e2e"),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO changes(rev,domain,key,hash,payload,deleted,origin,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (rev, "preferences", key, digest, payload, deleted, "e2e", now),
+        )
+    conn.commit()
+    conn.close()
+
+
+def append_change(path, domain, key, payload_text):
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    payload = payload_text.encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    conn = sqlite3.connect(path, timeout=10)
+    conn.execute("BEGIN IMMEDIATE")
+    rev = conn.execute("SELECT COALESCE(MAX(rev),0) FROM changes").fetchone()[0] + 1
+    conn.execute(
+        "INSERT OR REPLACE INTO records(domain,key,rev,hash,payload,deleted,updated_at,origin) VALUES(?,?,?,?,?,?,?,?)",
+        (domain, key, rev, digest, payload, 0, now, "e2e-after-handoff"),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO changes(rev,domain,key,hash,payload,deleted,origin,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        (rev, domain, key, digest, payload, 0, "e2e-after-handoff", now),
+    )
+    conn.commit()
+    print(rev)
+    conn.close()
+
+
+def binding_state(path, account, instance, generation):
+    conn = sqlite3.connect(path, timeout=10)
+    try:
+        row = conn.execute(
+            "SELECT controller_instance_id,generation FROM controller_bindings WHERE account_id=?",
+            (account,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row != (instance, int(generation)):
+        raise SystemExit("binding %s = %r want (%s,%s)" % (account, row, instance, generation))
 
 
 def bound_accounts(path, instance):
@@ -237,6 +366,20 @@ elif cmd == "binding":
     insert_binding(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 elif cmd == "record":
     insert_record(sys.argv[2])
+elif cmd == "mutate_source":
+    mutate_source(sys.argv[2])
+elif cmd == "append_change":
+    append_change(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+elif cmd == "digest":
+    db_digest(sys.argv[2])
+elif cmd == "seed_digest":
+    seed_change_digest(sys.argv[2])
+elif cmd == "snapshot_digest":
+    snapshot_digest(sys.argv[2])
+elif cmd == "headrev":
+    head_rev(sys.argv[2])
+elif cmd == "binding_state":
+    binding_state(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 elif cmd == "count":
     record_count(sys.argv[2])
 elif cmd == "accounts":
@@ -289,6 +432,7 @@ JSON
   while [[ ! -f "$ctrl_db" && $waited -lt 40 ]]; do sleep 0.25; waited=$((waited + 1)); done
   python3 "$HELPER" binding "$ctrl_db" u1 old-controller old-instance
   python3 "$HELPER" record "$ctrl_db"
+  python3 "$HELPER" mutate_source "$ctrl_db"
 
   if [[ "$role" == "worker" ]]; then
     local issued
@@ -358,6 +502,16 @@ JSON
     echo "[$name] target never reported ready" >&2
     return 1
   fi
+  # 在 commit 之前固定源快照摘要和高水位：之后旧主控继续跑，不能拿它当时的库当基准。
+  local source_digest source_head snapshot_file
+  snapshot_file="$(find "$tgt/mindfs/profiles" -path '*/.transfer/snapshot.json' -type f | head -1)"
+  if [[ -z "$snapshot_file" ]]; then
+    echo "[$name] staged snapshot not found before commit" >&2
+    return 1
+  fi
+  cp "$snapshot_file" "$base/snapshot.json"
+  source_digest="$(python3 "$HELPER" snapshot_digest "$snapshot_file")"
+  source_head="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_rev"])' "$snapshot_file")"
   python3 "$HELPER" signed POST "$ctrl_url/api/control-plane/transfer/$transfer_id/commit" "$CONTROL_TOKEN" old-instance >/dev/null
   wait "$accept_pid"
   local accept_status
@@ -450,16 +604,48 @@ PY
       echo "[$name] adopt_primary failed: $adopt" >&2
       return 1
     fi
-    local old_count new_count third_count
-    new_count="$(python3 "$HELPER" count "$db")"
+    local new_head new_digest third_digest
+    new_head="$(python3 "$HELPER" headrev "$db")"
+    if [[ "$new_head" -lt "$source_head" ]]; then
+      echo "[$name] head rev went backwards: source=$source_head successor=$new_head" >&2
+      return 1
+    fi
+    python3 "$HELPER" binding_state "$ctrl_db" u1 "$instance" 2
+    python3 "$HELPER" binding_state "$db" u1 "$instance" 2
+    local new_seed new_digest
+    new_seed="$(python3 "$HELPER" seed_digest "$db")"
+    if [[ "$new_seed" != "$source_digest" ]]; then
+      echo "[$name] seeded changes differ from source snapshot: source=$source_digest new=$new_seed" >&2
+      return 1
+    fi
+    new_digest="$(python3 "$HELPER" digest "$db")"
     waited=0
-    while [[ "$(python3 "$HELPER" count "$third_db" 2>/dev/null || echo 0)" != "$new_count" && $waited -lt 80 ]]; do
+    while [[ "$(python3 "$HELPER" digest "$third_db" 2>/dev/null || echo pending)" != "$new_digest" && $waited -lt 120 ]]; do
       sleep 0.25; waited=$((waited + 1))
     done
-    old_count="$(python3 "$HELPER" count "$ctrl_db")"
-    third_count="$(python3 "$HELPER" count "$third_db")"
-    if [[ "$new_count" -lt 1 || "$third_count" != "$new_count" ]]; then
-      echo "[$name] record count mismatch: old=$old_count new=$new_count third=$third_count" >&2
+    third_digest="$(python3 "$HELPER" digest "$third_db")"
+    if [[ "$third_digest" != "$new_digest" ]]; then
+      echo "[$name] third edge records differ: new=$new_digest third=$third_digest" >&2
+      return 1
+    fi
+    # 边缘副本只保留 records，不复制主控的 changes 历史；它的承接由上面的
+    # source==successor 播种摘要 + successor==third 最终记录摘要共同证明。
+
+    # 交接后再写一条变化：第三边控端必须在 adopt 之后继续跟新主控收敛。
+    local after_rev
+    after_rev="$(python3 "$HELPER" append_change "$db" preferences e2e_after_handoff '{"v":3}')"
+    local after_digest
+    after_digest="$(python3 "$HELPER" digest "$db")"
+    if [[ "$after_digest" == "$new_digest" ]]; then
+      echo "[$name] post-handoff change did not alter successor records" >&2
+      return 1
+    fi
+    waited=0
+    while [[ "$(python3 "$HELPER" digest "$third_db" 2>/dev/null || echo pending)" != "$after_digest" && $waited -lt 120 ]]; do
+      sleep 0.25; waited=$((waited + 1))
+    done
+    if [[ "$(python3 "$HELPER" digest "$third_db")" != "$after_digest" ]]; then
+      echo "[$name] third edge missed post-handoff change rev=$after_rev" >&2
       return 1
     fi
   fi
