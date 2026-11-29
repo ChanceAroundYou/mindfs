@@ -275,30 +275,23 @@ assert.equal(icon.includes("taskAuxIconScaleStyle"), false, "the icon cell no lo
 const taskRows = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/task/TaskCardRows.tsx"), "utf8");
 assert.match(taskRows, /taskAuxIconScaleStyle\(\)/, "the task card badge strip wraps its icons in the scale");
 
-// ── 7.5 选中底色向上拓展，包住名字上方那排徽标（用户 2026-10-16 / 2026-11-29）──
-// 借位 = 绘制面自己长高：外层行盒是唯一的选中底色，它同样用负外边距把盒顶提到徽标顶端，
-// 等量补进上内边距让内容留在原位，外边距盒总高不变 —— 行高、行距、后面会话的位置全都不动。
-// 之前只抬内容盒、底色留在行盒里，徽标顶比行盒顶高 4px，那一条始终没有底色
-// （2026-11-29 浏览器实测 badgeTop - rowTop = -4；徽标颜色本身随选中变化，不是配色问题）。
-assert.match(card, /hasSessionTopBadges\(session, isSubagent, unread\)/, "the lift must use the same predicate as the top row");
-assert.match(card, /data-session-top-lift/, "the lift must be identifiable on the box it grows");
-assert.match(card, /(selected || hovered) && !editing && hasSessionTopBadges/, "only the selected row gets an upward lift");
-// 只能有**一个**绘制面。另起一块绝对定位的底会横向铺满整行（含时间列与 ⋯ 菜单），
-// 面积比未借位的选中行大一圈 —— 那正是用户 2026-10-16 报的「借位版选中框面积过大」。
+// ── 7.5 带顶部徽标的会话行高度恒定（G-TC / 用户 2026-11-29）──
+// 徽标占的 6px 常驻计入顶部内边距；hover/选中只改底色，不再借位或负外边距。
+// 无徽标行仍是原来的 7px padding，行高与改动前一致。
+assert.match(card, /hasSessionTopBadges\(session, isSubagent, unread\)/, "the fixed space must use the same predicate as the top row");
+assert.match(card, /data-session-top-space/, "the permanent top space must be identifiable on the row");
+assert.match(card, /const badgeTopSpace = !editing && hasSessionTopBadges/, "only badged rows get the larger fixed height");
+assert.doesNotMatch(card, /\(selected \|\| hovered\) && !editing && hasSessionTopBadges/, "height no longer depends on hover/selection");
+// 只能有**一个**绘制面，底色铺满整行（含时间列与 ⋯ 菜单）。
 assert.equal(card.split("background: rowBackground").length - 1, 1, "the selected row paints exactly one background surface");
-assert.match(card, /marginTop: liftTop \? `-\$\{liftTop\}px` : 0/, "the lift is a negative margin on the content box itself");
-assert.match(card, /`\$\{7 \+ liftTop\}px 4px 7px 2px`/, "the same amount returns as top padding so the name stays put");
-// 绘制面也要抬到徽标顶端：抬升量是 overhang（实测 4px），不是内容盒的 lift（6px）；
-// 上内边距补同样的量，所以内容盒与名字的绝对位置不变。
-assert.match(card, /const rowPaintLift = liftTop \? TOP_BADGE_OVERHANG_PX : 0/, "row background lift equals the badge overhang");
-assert.match(card, /marginTop: rowPaintLift \? `-\$\{rowPaintLift\}px` : 0/, "the outer row itself grows upward — no second surface");
-assert.match(card, /padding: `\$\{2 \+ rowPaintLift\}px 0`/, "top padding gives the same amount back so row spacing is unchanged");
-// 不再有第二张绝对定位的底，也就不需要把整行关进层叠上下文。
-assert.equal(card.includes("position: \"absolute\""), false, "the lift must not be a second, separately positioned surface");
+assert.doesNotMatch(card, /liftTop|rowPaintLift|data-session-top-lift/, "no hover-driven lift remains");
+assert.doesNotMatch(card, /marginTop: .*lift/, "no negative margin borrows space from the previous row");
+assert.match(card, /padding: editing \? "7px 0 7px 2px" : `\$\{7 \+ badgeTopSpace\}px 4px 7px 2px`/, "badged rows keep the 6px as permanent top padding");
+assert.match(card, /padding: "2px 0"/, "the outer row keeps its original 2px padding");
+assert.equal(card.includes("position: \"absolute\""), false, "there is no second, separately positioned surface");
 assert.equal(card.includes('isolation: "isolate"'), false, "no per-row stacking context — it trapped the row's ⋯ menu under later rows");
-assert.match(top, /export const TOP_BADGE_LIFT_PX/, "the lift height lives next to the row it covers");
-// 编辑态名字上方那排不渲染，拓展也得跟着停，否则拓出一块盖着空气的深色底。
-assert.match(card, /!editing && hasSessionTopBadges/, "no lift while renaming — the top row is not rendered then");
+assert.match(top, /export const TOP_BADGE_LIFT_PX/, "the permanent top space lives next to the row it covers");
+assert.match(card, /!editing && hasSessionTopBadges/, "no extra space while renaming — the top row is not rendered then");
 
 // ── 8. 后端三处 payload + 存储列（源码守卫，防静默回退）──
 // 按**包**扫，不钉单个文件名：2026-10-16 后端拆文件（http_sessions.go → http_sessions_list.go、

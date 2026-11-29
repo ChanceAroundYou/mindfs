@@ -752,9 +752,9 @@ groups:
       # 只有选中行的底色向上拓展去包住状态徽标：就是内容盒那一张底，负外边距提顶、
       # 等量补进上内边距，名字不动、行高不变，横向也不比未借位的选中行宽。
       - 'web/src/components/session/SessionCard.tsx:(selected || hovered) && !editing && hasSessionTopBadges'
-      - 'web/src/components/session/SessionCard.tsx:data-session-top-lift'
-      - 'web/src/components/session/SessionCard.tsx:liftTop = (selected || hovered)'
-      - 'web/src/components/session/SessionCard.tsx:marginTop: liftTop ? `-${liftTop}px` : 0'
+      - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
+      - 'web/src/components/session/SessionCard.tsx:badgeTopSpace = !editing && hasSessionTopBadges('
+      - 'web/src/components/session/SessionCard.tsx:padding: `${7 + badgeTopSpace}px 4px 7px 2px`'
       # 子代理折角回到名字前；其它小图标缩到 worktree 标签大小。
       - 'web/src/components/task/taskStyles.ts:export function taskAuxIconScaleStyle'
       - 'web/src/components/session/SessionCardIcon.tsx:if (isSubagent)'
@@ -18010,7 +18010,7 @@ groups:
       - 'web/src/components/session/sessionChildTreeMode.ts:childCount > RECENT_CHILD_LIMIT || hasMore ? 2 : 0'
       - 'web/src/components/session/sessionListShared.tsx:mode === 0'
       - 'web/src/components/session/SessionCard.tsx:G-SP：选中/悬停底铺满整行'
-      - 'web/src/components/session/SessionCard.tsx:const rowPaintLift = liftTop ? TOP_BADGE_OVERHANG_PX : 0'
+      - 'web/src/components/session/SessionCard.tsx:padding: "2px 0"'
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
       - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
       - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
@@ -18355,3 +18355,26 @@ groups:
       - 'web/src/components/session/ArchivedSessionsPanel.tsx:projectExpansionResetKey={isOpen ? "open" : "closed"}'
       - 'web/src/components/session/useMultiProjectSessionList.ts:defaultProjectCollapsed ? {} : loadExpandedMap('
       - 'web/tests/archived-panel.test.mjs:归档视图所有项目无条件默认折叠'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TC
+    title: "web: 带顶部徽标的会话行固定高度"
+    kind: fix
+    symptom: "侧栏带顶部状态徽标的会话行在鼠标悬停/选中时高度跳变，移开又恢复；无徽标行不该跟着变高。"
+    why: "fork 把徽标占的 6px 常驻计入带徽标行的顶部内边距，去掉依赖 hover/选中的负外边距借位；上游恢复动态 lift 会让用户明确不要的高度跳变回来，还可能压进上一行的悬停底色。"
+    boundary: "Only badged session rows get the permanent 6px top space; badgeless rows keep their original height and padding. Badge contents, ordering, hover/selected background colors and row gap are unchanged."
+    files:
+      - web/src/components/session/SessionCard.tsx
+      - web/src/components/session/SessionCardTopBadges.tsx
+      - web/tests/session-status-badges.test.mjs
+      - web/tests/archived-panel.test.mjs
+      - docs/superpowers/plans/2026-11-29-badged-session-fixed-height.md
+    tests:
+      - web/tests/session-status-badges.test.mjs
+      - web/tests/archived-panel.test.mjs
+    anchors:
+      - 'web/src/components/session/SessionCard.tsx:badgeTopSpace = !editing && hasSessionTopBadges('
+      - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
+      - 'web/src/components/session/SessionCardTopBadges.tsx:G-TC：这 6px 一直算进行高'
+      - 'web/tests/session-status-badges.test.mjs:带顶部徽标的会话行高度恒定'

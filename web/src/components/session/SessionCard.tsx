@@ -20,7 +20,6 @@ import { ChildTreeChevronIcon } from "./sessionListShared";
 import {
   SessionCardTopBadges,
   TOP_BADGE_LIFT_PX,
-  TOP_BADGE_OVERHANG_PX,
   hasSessionTopBadges,
 } from "./SessionCardTopBadges";
 
@@ -100,11 +99,9 @@ function SessionCard({
     hexToRgbaApp,
   } = card;
 
-  // 选中底色要不要向上拓展去包住名字上方那排徽标（用户 2026-10-16）。
-  // 徽标全隐藏时 0 —— 那种行不多占上一个会话的留白。编辑态下名字上方那排不渲染，
-  // 也就不该拓出一块盖着空气的深色底。
-  const liftTop = (selected || hovered) && !editing && hasSessionTopBadges(session, isSubagent, unread) ? TOP_BADGE_LIFT_PX : 0;
-  const rowPaintLift = liftTop ? TOP_BADGE_OVERHANG_PX : 0; // 行盒上拓到徽标顶端，否则顶部 4px 无底色
+  // G-TC：带顶部徽标的会话行把徽标占的 6px 常驻计入顶部内边距，不再随
+  // hover/选中切换；无徽标行仍是原来的 7px，高度保持不变。编辑态不渲染徽标排。
+  const badgeTopSpace = !editing && hasSessionTopBadges(session, isSubagent, unread) ? TOP_BADGE_LIFT_PX : 0;
 
   // 分组内的会话不再重复分组头的任务名（2026-11-20 用户决策）；改过名的会话
   // 不以任务基名开头，taskSessionMemberLabel 会原样返回。
@@ -117,12 +114,11 @@ function SessionCard({
         display: "flex",
         alignItems: "center",
         gap: 0,
-        // 与 padding 等量抵消，margin 盒高不变；仍是唯一绘制面。
-        marginTop: rowPaintLift ? `-${rowPaintLift}px` : 0,
-        padding: `${2 + rowPaintLift}px 0`,
+        padding: "2px 0",
         borderRadius: "8px",
         position: "relative",
-        // G-SP：选中/悬停底铺满整行（含时间列与三点菜单），和任务组整行高亮一致。
+        // 底色铺满整行（含时间列与三点菜单），和任务组整行高亮一致。
+        // 徽标留白已在内盒常驻占好，不再靠负外边距临时上拓。
         background: rowBackground,
         transition: "background 0.15s ease",
         // 子代理的折角回到名字前：保留原有 10px 子层级缩进，和普通会话图标位一起布局。
@@ -132,17 +128,12 @@ function SessionCard({
       }}
     >
       <div
-        data-session-top-lift={liftTop ? "" : undefined}
+        data-session-top-space={badgeTopSpace ? "" : undefined}
         style={{
           textAlign: "left" as const,
-          // 借位就是这一张盒本身：负外边距把盒顶提上去，等量补进上内边距让名字留在原位，
-          // 外边距盒总高不变 —— 行高、行距、后面的会话都不动。
-          // 底色已交给整行（见外层 rowBackground），这里只留边框与布局。
-          // 代价是提起的这段盒会伸进上一行：行距必须 ≥ 提多少（见 SESSION_ROW_GAP_PX，
-          // 由上面那排徽标的高度反推出来），否则两层半透明边框叠在一起就是 2026-11-28 那次
-          // 「会话列表相互覆盖」。
-          marginTop: liftTop ? `-${liftTop}px` : 0,
-          padding: editing ? "7px 0 7px 2px" : `${7 + liftTop}px 4px 7px 2px`,
+          // 徽标排探出名字上方的 6px 常驻留白：只有带徽标才加，hover/选中不改变。
+          // 名字位置随之下移 6px，整行高度也固定多 6px，不再有高度跳变。
+          padding: editing ? "7px 0 7px 2px" : `${7 + badgeTopSpace}px 4px 7px 2px`,
           borderRadius: "8px",
           border: "1px solid transparent",
           flex: 1,

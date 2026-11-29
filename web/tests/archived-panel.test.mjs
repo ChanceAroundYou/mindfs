@@ -329,8 +329,8 @@ test("子会话收展图标在灯/时间左侧，按三态循环，选中底覆�
   assert.match(icons, /mode === 1[\s\S]{0,120}m4 6 4 4 4-4/, "最新 3 个是单下箭头");
   assert.match(icons, /m4 4 4 4 4-4[\s\S]{0,80}m4 9 4 4 4-4/, "全展开是双下箭头");
 
-  const outer = card.slice(card.indexOf("return ("), card.indexOf("data-session-top-lift"));
-  const inner = card.slice(card.indexOf("data-session-top-lift"), card.indexOf("<SessionCardIcon"));
+  const outer = card.slice(card.indexOf("return ("), card.indexOf("data-session-top-space"));
+  const inner = card.slice(card.indexOf("data-session-top-space"), card.indexOf("<SessionCardIcon"));
   assert.match(outer, /background: rowBackground/, "选中/悬停底铺满整行（含时间列与三点菜单）");
   assert.doesNotMatch(inner, /background: rowBackground/, "内层名字盒不再单独画一块底");
 });
