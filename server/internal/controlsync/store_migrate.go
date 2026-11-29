@@ -76,6 +76,8 @@ func (s *Store) migrateOnce(ctx context.Context) error {
 		// 变更流已清理到哪一条 rev（含）。rev 分配、HeadRev 与保留窗口缺口判据
 		// 共用它 —— 见 PruneChanges。
 		"pruned_through_rev": "pruned_through_rev INTEGER NOT NULL DEFAULT 0",
+		// 已导入的交接快照哈希：同一份快照重复导入必须是 no-op。
+		"transfer_snapshot_hash": "transfer_snapshot_hash TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
