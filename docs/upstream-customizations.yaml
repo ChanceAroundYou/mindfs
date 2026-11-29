@@ -17983,7 +17983,7 @@ groups:
       - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, RECENT_CHILD_LIMIT);'
       - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
       - 'web/src/components/session/useSessionChildTree.ts:!!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0'
-      - 'web/src/components/session/useSessionChildTree.ts:if (current === 0 && next === 1) await loadChildren(parent, scope);'
+      - 'web/src/components/session/useSessionChildTree.ts:if (toggle.mode === 0 && next === 1) await loadChildren(parent, scope);'
       - 'web/src/components/session/useSessionChildTree.ts:if (mode === 2 && childrenHasMore[key]) {'
       - 'web/src/components/session/useSessionChildTree.ts:const expanded = !!expandedTaskGroups[entry.taskId];'
       - 'web/src/components/session/sessionListTypes.ts:childToggle?: ChildTreeToggleState & { loading: boolean };'
