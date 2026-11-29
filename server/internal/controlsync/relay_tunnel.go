@@ -50,8 +50,11 @@ type TunnelOptions struct {
 	// Token 与同步通道共用。隧道搬的是同一台机器的完整 HTTP 面，
 	// 另起一套凭据只会多一个要被保护的东西。
 	Token string
-	// InstanceID 是边控端自己的标识（主控按它管连接）。
+	// InstanceID 是拨入端自己的标识（主控按它管连接）。
 	InstanceID string
+	// Role 是拨入端角色：worker 或 edge。留空按 edge，兼容旧调用；
+	// 它进入签名查询串，并在主控侧与 relay token 记录核对。
+	Role string
 	// Name 是期望的对外名字（候选名）。主控可能改它，最终值回写在 TunnelStatus.Name。
 	Name string
 	// CAFile 可选：自签 / 内网 CA。
@@ -110,6 +113,12 @@ func NewTunnelClient(opts TunnelOptions, handler http.Handler) (*TunnelClient, e
 	}
 	if strings.TrimSpace(opts.InstanceID) == "" {
 		return nil, errors.New("controlsync: tunnel instance id required")
+	}
+	if opts.Role == "" {
+		opts.Role = "edge"
+	}
+	if opts.Role != "worker" && opts.Role != "edge" {
+		return nil, fmt.Errorf("controlsync: invalid tunnel role %q", opts.Role)
 	}
 	if handler == nil {
 		return nil, errors.New("controlsync: tunnel handler required")
@@ -247,6 +256,7 @@ func (c *TunnelClient) dialTunnel(ctx context.Context) (*websocket.Conn, string,
 	q := target.Query()
 	q.Set("name", c.opts.Name)
 	q.Set("instance_id", c.opts.InstanceID)
+	q.Set("role", c.opts.Role)
 	target.RawQuery = q.Encode()
 
 	header := http.Header{}
@@ -507,6 +517,7 @@ func (c *TunnelClient) dialChannel(ctx context.Context) (*websocket.Conn, error)
 	target.Path = joinSyncPath(base.Path, "/api/control-sync/relay/channel")
 	q := target.Query()
 	q.Set("instance_id", c.opts.InstanceID)
+	q.Set("role", c.opts.Role)
 	target.RawQuery = q.Encode()
 
 	header := http.Header{}

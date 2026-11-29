@@ -12,6 +12,22 @@ import (
 type configDoc struct {
 	Role        *string         `json:"role"`
 	ControlSync *controlSyncDoc `json:"control_sync"`
+	Enrollment  *enrollmentDoc  `json:"enrollment"`
+}
+
+type enrollmentDoc struct {
+	ControllerURL *string         `json:"controller_url"`
+	InstanceID    *string         `json:"instance_id"`
+	Role          *string         `json:"role"`
+	Relay         *relayDoc       `json:"relay"`
+	ControlSync   *controlSyncDoc `json:"control_sync"`
+}
+
+type relayDoc struct {
+	Enabled   *bool   `json:"enabled"`
+	Name      *string `json:"name"`
+	TokenFile *string `json:"token_file"`
+	CAFile    *string `json:"ca_file"`
 }
 
 type controlSyncDoc struct {
@@ -54,12 +70,19 @@ func effectiveRole(doc configDoc, paired bool) (string, []string, error) {
 	if doc.Role != nil {
 		rawRole = strings.TrimSpace(*doc.Role)
 	}
+	if rawRole == "" && doc.Enrollment != nil {
+		rawRole = strings.TrimSpace(stringValue(doc.Enrollment.Role))
+	}
 	nodeRole, explicitController, err := parseNodeRole(rawRole)
 	if err != nil {
 		return "", nil, err
 	}
-	cs := doc.ControlSync
+	cs := effectiveControlSyncDoc(doc)
 	csPresent := cs != nil
+	warnings, err := validateRelayDoc(doc, nodeRole, paired)
+	if err != nil {
+		return "", nil, err
+	}
 	csEnabled := false
 	csRole := "primary"
 	if csPresent {
@@ -82,24 +105,71 @@ func effectiveRole(doc configDoc, paired bool) (string, []string, error) {
 		if csEnabled {
 			return "", nil, errors.New("worker profile 不得启用 control_sync（worker 只提供数据面）")
 		}
-		return "worker", nil, nil
+		return "worker", warnings, nil
 	case "edge":
 		if !csPresent || !csEnabled {
+			// 独立的 enrollment 边控不强制本地控制面副本；旧的裸 role=edge 仍然非法。
+			if doc.Enrollment != nil && doc.Enrollment.Relay != nil {
+				return "edge", warnings, nil
+			}
 			return "", nil, errors.New("edge profile 必须启用 control_sync")
 		}
-		return edgeResult(cs, paired)
+		_, edgeWarnings, edgeErr := edgeResult(cs, paired)
+		return "edge", append(warnings, edgeWarnings...), edgeErr
 	case "controller":
 		if edgeViaControlSync {
 			if explicitController {
 				return "", nil, errors.New("role=controller 不得配 control_sync.role=edge；要边控请显式写 role=edge")
 			}
 			// 旧写法：role 缺省/control + control_sync.role=edge，等价 edge。
-			return edgeResult(cs, paired)
+			_, edgeWarnings, edgeErr := edgeResult(cs, paired)
+			return "edge", append(warnings, edgeWarnings...), edgeErr
 		}
-		return "controller", nil, nil
+		return "controller", warnings, nil
 	default:
 		return "", nil, fmt.Errorf("未知 role %q", rawRole)
 	}
+}
+
+// effectiveControlSyncDoc 兼容 enrollment.control_sync 写法，根级优先。
+func effectiveControlSyncDoc(doc configDoc) *controlSyncDoc {
+	if doc.ControlSync != nil {
+		return doc.ControlSync
+	}
+	if doc.Enrollment != nil {
+		return doc.Enrollment.ControlSync
+	}
+	return nil
+}
+
+// validateRelayDoc 校验独立的 relay 拨出配置：worker 合法，controller 不拨；
+// control_sync 仍由上面的角色矩阵单独校验，两者不互相豁免。
+func validateRelayDoc(doc configDoc, role string, paired bool) ([]string, error) {
+	if doc.Enrollment == nil || doc.Enrollment.Relay == nil {
+		return nil, nil
+	}
+	r := doc.Enrollment.Relay
+	enabled := r.Enabled == nil || *r.Enabled
+	if !enabled {
+		return nil, nil
+	}
+	if role != "worker" && role != "edge" {
+		return nil, errors.New("enrollment.relay 只允许 worker 或 edge 使用（controller 不拨出隧道）")
+	}
+	var warnings []string
+	if paired {
+		if strings.TrimSpace(stringValue(doc.Enrollment.InstanceID)) == "" {
+			return nil, errors.New("enrollment.relay 缺少 instance_id")
+		}
+		if strings.TrimSpace(stringValue(r.TokenFile)) == "" {
+			return nil, errors.New("enrollment.relay 缺少 token_file")
+		}
+	} else {
+		if strings.TrimSpace(stringValue(r.TokenFile)) == "" {
+			warnings = append(warnings, "enrollment.relay.token_file 为空（未登记，不会拨出隧道）")
+		}
+	}
+	return warnings, nil
 }
 
 // edgeResult 检查 edge 的控制面同步字段。宽松档只要求段存在且启用，缺关键字段给 warning；

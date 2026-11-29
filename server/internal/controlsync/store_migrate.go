@@ -61,6 +61,8 @@ func (s *Store) migrateOnce(ctx context.Context) error {
 		// 名字一变，其他设备 sync 到的节点地址就跟着变，所以它必须稳定、
 		// 且由主控掌握（边控端只上报候选名，见 RelayHub）。
 		"relay_name": "relay_name TEXT NOT NULL DEFAULT ''",
+		// 拨入角色：旧记录（包括控制器上的 edge）默认 edge，旧库免迁移填值。
+		"role": "role TEXT NOT NULL DEFAULT 'edge'",
 	}); err != nil {
 		return err
 	}

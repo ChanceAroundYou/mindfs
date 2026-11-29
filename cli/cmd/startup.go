@@ -50,6 +50,9 @@ type startupConfig struct {
 	// ControlSync 是控制面同步（离线优先本地控制面）。不配置 = 默认启用（只对
 	// control 节点成立；worker 整段跳过），见 controlSyncOptions。
 	ControlSync *startupControlSyncConfig `json:"control_sync"`
+	// Enrollment 是节点向 controller 登记/拨中继的独立配置段。
+	// worker 用它拨 relay 而不装配控制面；edge 用它替代从 control_sync 派生。
+	Enrollment *startupEnrollmentConfig `json:"enrollment"`
 	// Update 是自更新策略。不配置 = 只查不装（默认行为，也是唯一安全的默认值）。
 	Update *startupUpdateConfig `json:"update"`
 	// Node 是本机身份。不配置 = 主控 home/主控；边缘缺省取 control_sync.instance_id。
@@ -487,8 +490,14 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 	if flags.FeishuNodeID != nil && cfg.FeishuNodeID != nil {
 		*flags.FeishuNodeID = strings.TrimSpace(*cfg.FeishuNodeID)
 	}
-	if flags.Role != nil && cfg.Role != nil && !explicit["role"] {
-		*flags.Role = strings.TrimSpace(*cfg.Role)
+	if flags.Role != nil && !explicit["role"] {
+		if value := strings.TrimSpace(stringValue(cfg.Role)); value != "" {
+			*flags.Role = value
+		} else if cfg.Enrollment != nil {
+			if value := strings.TrimSpace(stringValue(cfg.Enrollment.Role)); value != "" {
+				*flags.Role = value
+			}
+		}
 	}
 	if flags.WorkflowParallelMainTree != nil && !explicit["workflow-parallel-main-tree"] &&
 		cfg.Workflow != nil && cfg.Workflow.ParallelMainTree != nil {

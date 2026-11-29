@@ -211,6 +211,13 @@ func (h *HTTPHandler) Routes() http.Handler {
 	if h.ControlSync == nil && h.ControlSyncPrimary != nil {
 		r.Get("/api/control-sync/status", h.handleControlSyncStatus)
 	}
+	// 节点登记凭据：控制面独占。worker/edge 上也注册，handler 自己回 403，
+	// 这样「不是主控就不该看到这个能力」在两端都有同样的状态码（而不是 404）。
+	r.Route("/api/enrollment", func(r chi.Router) {
+		r.Post("/tokens", h.handleEnrollmentTokenCreate)
+		r.Get("/tokens", h.handleEnrollmentTokenList)
+		r.Delete("/tokens/{instance_id}", h.handleEnrollmentTokenRevoke)
+	})
 	// 控制面同步：主节点侧的 /head /changes /push 一次能读出或改写整个控制面
 	// （含口令 hash），所以只有配了 token 才注册，且一律走 bearer 校验。
 	if h.ControlSyncToken != "" {

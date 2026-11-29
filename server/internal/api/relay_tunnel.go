@@ -31,31 +31,28 @@ type ControlSyncRelay interface {
 	// publicBase 是主控从这条请求本身推出来的对外基址（scheme + host + 部署前缀）。
 	// 主控没有别的途径知道自己的公网地址，而拨进来的边控端手里恰好就是那个地址。
 	// 配置里显式给了 base_url 时以配置为准（见 relayService）。
-	OnTunnelUp(ctx context.Context, instanceID, name, publicBase string)
+	OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string)
 	// OnTunnelDown 在隧道断开后把节点标为不可达；**不删记录**。
 	OnTunnelDown(ctx context.Context, instanceID string)
 }
 
 // handleRelayTunnel 是边控端拨进来的控制通道。
 //
-// 认证与同步通道完全一致（bearer + 时间戳 + nonce + 签名），因为隧道搬的是同一台
-// 机器的完整 HTTP 面 —— 另起一套凭据只会多一个要被保护的东西。签名在 body 之外
-// 还要覆盖查询串：`name` 决定这台机器挂在哪个路径下，不能让人改了却不影响签名。
+// 认证沿用同步通道的 bearer + 时间戳 + nonce + 签名形状，因为隧道搬的是同一台
+// 机器的完整 HTTP 面。凭据可以来自独立 relay token，也可以回落到 legacy
+// control-sync token；签名覆盖整个查询串，role/name/instance_id 都不能被改而不影响签名。
 func (h *HTTPHandler) handleRelayTunnel(w http.ResponseWriter, r *http.Request) {
 	if h.ControlSyncRelay == nil || h.ControlSyncRelay.Hub() == nil {
 		respondError(w, http.StatusNotFound, errInvalidRequest("relay not configured"))
 		return
 	}
 	// 先验签再升级：签名失败时还没交出 101，调用方拿到的是普通 401。
-	if err := verifyRelaySignature(r, h.ControlSyncToken, h.syncNonceCache()); err != nil {
+	if err := h.verifyRelayRequest(r); err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="control-sync"`)
 		respondError(w, http.StatusUnauthorized, errControlSyncUnauthorized)
 		return
 	}
-	instanceID := strings.TrimSpace(r.Header.Get(controlsync.SyncInstanceHeader))
-	if instanceID == "" {
-		instanceID = strings.TrimSpace(r.URL.Query().Get("instance_id"))
-	}
+	instanceID := relayRequestInstance(r)
 	if instanceID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("instance_id required"))
 		return
@@ -100,7 +97,7 @@ func (h *HTTPHandler) handleRelayTunnel(w http.ResponseWriter, r *http.Request) 
 	defer h.ControlSyncRelay.Hub().Unregister(pool)
 	_ = edge
 
-	h.ControlSyncRelay.OnTunnelUp(r.Context(), instanceID, name, publicBaseFromRequest(r))
+	h.ControlSyncRelay.OnTunnelUp(r.Context(), instanceID, name, publicBaseFromRequest(r), relayRequestRole(r))
 	defer h.ControlSyncRelay.OnTunnelDown(r.Context(), instanceID)
 
 	// 控制通道只跑两类帧：心跳与踢人通知。数据一律走 channel 端点。
@@ -160,15 +157,12 @@ func (h *HTTPHandler) handleRelayChannel(w http.ResponseWriter, r *http.Request)
 		respondError(w, http.StatusNotFound, errInvalidRequest("relay not configured"))
 		return
 	}
-	if err := verifyRelaySignature(r, h.ControlSyncToken, h.syncNonceCache()); err != nil {
+	if err := h.verifyRelayRequest(r); err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="control-sync"`)
 		respondError(w, http.StatusUnauthorized, errControlSyncUnauthorized)
 		return
 	}
-	instanceID := strings.TrimSpace(r.Header.Get(controlsync.SyncInstanceHeader))
-	if instanceID == "" {
-		instanceID = strings.TrimSpace(r.URL.Query().Get("instance_id"))
-	}
+	instanceID := relayRequestInstance(r)
 	if instanceID == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("instance_id required"))
 		return

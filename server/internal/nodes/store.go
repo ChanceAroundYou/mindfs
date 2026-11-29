@@ -27,6 +27,8 @@ type NodeConnection struct {
 	// InstanceID 是这台设备的稳定身份（edge 的 control_sync.instance_id）。
 	// 主控据此把 relay 地址并回既有节点行；手工添加的节点为空。
 	InstanceID string `json:"instanceId,omitempty"`
+	// Role 是这条连接拨入时的角色（worker/edge）；空串 = 旧数据或未走 relay。
+	Role string `json:"role,omitempty"`
 	// Remote 标记这是**另一台机器**上的节点。跨节点请求不带 user=
 	// （账户表每台机器独立，id 带不过去），由服务端回落到对方主节点；
 	// 认用户名那条老路仍然有效，但调用方不必再猜对方有没有这个账户。
@@ -327,7 +329,12 @@ func (s *Store) Upsert(node NodeConnection) (NodeConnection, error) {
 //
 // 找不到设备时才新建一行 relay-only 节点；绝不产生 relay:* 这样的第二节点。
 // 这是「一台设备、直连优先、relay 兜底」的落点：直连 URL 原样保留，只补 RelayURL。
-func (s *Store) SetRelay(instanceID, name, relayURL string) (NodeConnection, error) {
+// 最后一个参数 role 可省：老调用（只有 edge）与老 nodes.json 不需要迁移。
+func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {
+	var incomingRole string
+	if len(role) > 0 {
+		incomingRole = strings.TrimSpace(role[0])
+	}
 	instanceID = strings.TrimSpace(instanceID)
 	name = strings.TrimSpace(name)
 	relayURL = strings.TrimSpace(strings.TrimRight(relayURL, "/"))
@@ -345,6 +352,9 @@ func (s *Store) SetRelay(instanceID, name, relayURL string) (NodeConnection, err
 			s.data[i].InstanceID = instanceID
 			s.data[i].RelayURL = relayURL
 			s.data[i].Remote = true
+			if incomingRole != "" {
+				s.data[i].Role = incomingRole
+			}
 			found = true
 			break
 		}
@@ -357,6 +367,9 @@ func (s *Store) SetRelay(instanceID, name, relayURL string) (NodeConnection, err
 			s.data[i].InstanceID = instanceID
 			s.data[i].RelayURL = relayURL
 			s.data[i].Remote = true
+			if incomingRole != "" {
+				s.data[i].Role = incomingRole
+			}
 			found = true
 		}
 	}
@@ -369,6 +382,7 @@ func (s *Store) SetRelay(instanceID, name, relayURL string) (NodeConnection, err
 			Name:       name,
 			RelayURL:   relayURL,
 			InstanceID: instanceID,
+			Role:       incomingRole,
 			Remote:     true,
 			Order:      s.nextOrderLocked(),
 		})

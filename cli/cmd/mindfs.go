@@ -394,7 +394,13 @@ func main() {
 	// 控制面同步配置在起服务之前解析：token 读不到就别起，而不是等健康检查
 	// 超时后只留一句「服务没起来」。角色此时已由 applyStartupConfig 填好 ——
 	// 默认开启只对控制面节点成立，worker 上整段跳过。
-	controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)
+	controlSyncCfg, err := controlSyncOptions(effectiveStartupConfig(startupCfg), *roleFlag, startupSel)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+	// relay 是独立能力：worker 只拨它，不装配 control_sync。
+	relayCfg, err := relayOptions(startupCfg, *roleFlag, controlSyncCfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -518,6 +524,7 @@ func main() {
 			LiveCompactColdRailTokens:          liveCompactColdRailTokens,
 			LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
 			ControlSync:                        controlSyncCfg,
+			Relay:                              relayCfg,
 			SessionHygiene:                     sessionHygieneOptions(startupCfg),
 			Worktree:                           worktreeOptions(startupCfg),
 			SessionMaintenance:                 sessionMaintenanceOptions(startupCfg),

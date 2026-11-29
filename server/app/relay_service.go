@@ -13,6 +13,7 @@ import (
 
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 )
 
@@ -95,7 +96,7 @@ func (r *relayService) AllocateName(ctx context.Context, instanceID, candidate s
 //
 // 基址优先取配置，其次取「边控端拨进来的那条请求」里看到的 scheme+Host+前缀 ——
 // 后者天然就是这台机器对外的样子，不需要人去填一遍自己的公网域名。
-func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase string) {
+func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {
 	if r == nil || r.nodes == nil || name == "" {
 		return
 	}
@@ -110,7 +111,12 @@ func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicB
 		return
 	}
 	relayURL := base + "/relay/" + name
-	rec, err := r.nodes.SetRelay(instanceID, name, relayURL)
+	if role != "" {
+		if err := r.store.SetEdgeRole(ctx, instanceID, role); err != nil {
+			log.Printf("[relay] role publish failed instance=%s role=%s err=%v", instanceID, role, err)
+		}
+	}
+	rec, err := r.nodes.SetRelay(instanceID, name, relayURL, role)
 	if err != nil {
 		log.Printf("[relay] publish failed instance=%s name=%s err=%v", instanceID, name, err)
 		return
@@ -161,9 +167,9 @@ func newRelayService(store *controlsync.Store, nodeStore *nodes.Store, relayBase
 
 // startControlSyncRelay 组装主节点侧的 relay。
 //
-// 只有「主节点 + 有控制面库 + 有节点表」三者同时成立才建：边控端不接受别人的
-// 隧道（它自己拨出去，见 startEdgeRelayTunnel），worker 根本没有控制面库。
-// 三者缺一返回 (nil, nil)，路由不注册，机器保持改造前的行为。
+// 只有「主节点 + 有控制面库 + 有节点表」三者同时成立才建；拨入方是 worker 还是
+// edge 由经过签名的 role 参数决定，这里不再要求对方是 edge。三者缺一返回
+// (nil, nil)，路由不注册，机器保持改造前的行为。
 func startControlSyncRelay(w *controlSyncWiring, nodeStore *nodes.Store, opts *ControlSyncOptions) (*relayService, error) {
 	if w == nil || w.runtime == nil || nodeStore == nil {
 		return nil, nil
@@ -179,42 +185,47 @@ func startControlSyncRelay(w *controlSyncWiring, nodeStore *nodes.Store, opts *C
 	return newRelayService(w.runtime.Store(), nodeStore, base)
 }
 
-// startEdgeRelayTunnel 在边控端拨出隧道。
+// startRelayTunnel 按角色拨出中继隧道。
 //
-// handler 是这台机器自己的根 handler：隧道上跑的就是它的完整 HTTP 面，
-// 主控只是把路径换了个前缀。返回 nil 表示这台机器不该拨（不是 edge / 没配 url）。
-func startEdgeRelayTunnel(ctx context.Context, w *controlSyncWiring, handler http.Handler, opts *ControlSyncOptions) (*controlsync.TunnelClient, error) {
-	if w == nil || w.runtime == nil || handler == nil || opts == nil {
+// handler 是这台机器自己的根 handler：隧道上跑的就是它的完整 HTTP 面，主控只把
+// 路径换了个前缀。worker 与 edge 共用这一个实现，也共用这一份 handler —— 控制面
+// 隔离由根 handler 自己的路由与 NodeRole 完成，隧道层不另建一套过滤。
+// 返回 nil 表示这台机器不该拨（controller / 未启用 / 没配置完整）。
+func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {
+	if opts == nil || !opts.Enabled || handler == nil {
 		return nil, nil
 	}
-	cfg := w.runtime.Config()
-	if cfg.Role != controlsync.RoleEdge {
+	role := nodeinfo.Normalize(string(opts.Role))
+	if !nodeinfo.Role(role).Capabilities().DialsRelay {
+		// 主控是接受拨入的一方，自己不拨；配置错了也不能跟自己的 hub 打环。
 		return nil, nil
 	}
-	name := strings.TrimSpace(opts.RelayName)
+	name := strings.TrimSpace(opts.Name)
 	if name == "" {
-		// 没显式配名字就用主机名：它是人最有辨识度的那一项，且同一台机器稳定。
 		if host, err := os.Hostname(); err == nil {
 			name = host
 		}
 	}
 	name = controlsync.SlugRelayName(name)
 	if name == "" {
-		name = "edge"
+		name = string(role)
 	}
 	client, err := controlsync.NewTunnelClient(controlsync.TunnelOptions{
-		PrimaryURL: cfg.PrimaryURL,
-		Token:      cfg.Token,
-		InstanceID: cfg.InstanceID,
-		Name:       name,
-		CAFile:     cfg.CAFile,
-		OnError:    func(err error) { log.Printf("[relay] tunnel.error instance=%s err=%v", cfg.InstanceID, err) },
+		PrimaryURL:   opts.PrimaryURL,
+		Token:        opts.Token,
+		InstanceID:   opts.InstanceID,
+		Name:         name,
+		Role:         string(role),
+		CAFile:       opts.CAFile,
+		IdleChannels: opts.IdleChannels,
+		MaxChannels:  opts.MaxChannels,
+		OnError:      func(err error) { log.Printf("[relay] tunnel.error instance=%s err=%v", opts.InstanceID, err) },
 	}, handler)
 	if err != nil {
 		return nil, err
 	}
 	go client.Run(ctx)
-	log.Printf("[relay] tunnel client started instance=%s name=%s primary=%s", cfg.InstanceID, name, cfg.PrimaryURL)
+	log.Printf("[relay] tunnel client started role=%s instance=%s name=%s primary=%s", role, opts.InstanceID, name, opts.PrimaryURL)
 	return client, nil
 }
 

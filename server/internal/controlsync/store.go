@@ -110,6 +110,17 @@ CREATE TABLE IF NOT EXISTS edges (
 	last_seen_at TEXT NOT NULL,
 	revoked_at TEXT NOT NULL DEFAULT ''
 );
+-- 独立的 relay 凭证：与控制面 token 分开签发、分开吊销。
+-- 这里只存 sha256(token)，明文只在签发响应里出现一次；TTL 编在明文里（见 store_relay_tokens.go）。
+CREATE TABLE IF NOT EXISTS relay_tokens (
+	instance_id TEXT PRIMARY KEY,
+	token_hash TEXT NOT NULL,
+	role TEXT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	last_used_at TEXT NOT NULL DEFAULT '',
+	revoked_at TEXT NOT NULL DEFAULT ''
+);
 `
 
 // Store 是同步索引库的句柄。它只存「记录快照、变更日志、待回传、冲突现场」，

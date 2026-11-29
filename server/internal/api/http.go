@@ -72,9 +72,13 @@ type HTTPHandler struct {
 	// （那只是边缘的概念），所以 ControlSync 为空；/status 靠它在主节点上也有答案。
 	// 与边缘共用同一路径，返回体里带 role 区分。
 	ControlSyncPrimary ControlSyncPrimaryStatus
-	// ControlSyncRelay 只有主节点非空：边控端拨进来的隧道与 /relay/<name> 转发。
+	// ControlSyncRelay 只有主节点非空：worker/edge 拨进来的隧道与 /relay/<name> 转发。
 	// nil = 不注册相关路由，保持改造前行为。
 	ControlSyncRelay ControlSyncRelay
+	// RelayTokens 是独立的 relay 凭据源（只存 hash）。nil = 只认 legacy ControlSyncToken。
+	RelayTokens RelayTokenVerifier
+	// EnrollmentTokens 签发/列出/吊销 relay 凭据，只在主节点装配。
+	EnrollmentTokens EnrollmentTokenService
 	// LocalAdmin 是本机管理面（/local/api/...）。nil = 不注册可用实现，handler 返回 503。
 	// 只有进程内装配注入，不经控制面同步、不经 relay 转发。
 	LocalAdmin LocalAdmin

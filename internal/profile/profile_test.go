@@ -277,6 +277,12 @@ func TestValidationMatrix(t *testing.T) {
 		{name: "legacy control+edge", config: `{"role":"control","control_sync":{"role":"edge","enabled":true}}`, wantRole: "edge", wantWarn: 2},
 		{name: "default role + edge control_sync", config: `{"control_sync":{"role":"edge","enabled":true}}`, wantRole: "edge", wantWarn: 2},
 		{name: "explicit controller + edge control_sync", config: `{"role":"controller","control_sync":{"role":"edge","enabled":true}}`, wantErr: true},
+		{name: "worker with enrollment relay", config: `{"role":"worker","enrollment":{"role":"worker","instance_id":"w1","controller_url":"https://c","relay":{"enabled":true,"token_file":"/tmp/t"}}}`, wantRole: "worker"},
+		{name: "worker from enrollment role", config: `{"enrollment":{"role":"worker","instance_id":"w1","relay":{"token_file":"/tmp/t"}}}`, wantRole: "worker"},
+		{name: "worker enrollment + enabled control_sync", config: `{"role":"worker","enrollment":{"role":"worker","relay":{"token_file":"/tmp/t"}},"control_sync":{"enabled":true}}`, wantErr: true},
+		{name: "controller with enrollment relay", config: `{"role":"controller","enrollment":{"role":"controller","relay":{"token_file":"/tmp/t"}}}`, wantErr: true},
+		{name: "edge enrollment relay without control_sync", config: `{"enrollment":{"role":"edge","instance_id":"e1","relay":{"token_file":"/tmp/t"}}}`, wantRole: "edge"},
+		{name: "edge enrollment control_sync", config: `{"enrollment":{"role":"edge","control_sync":{"enabled":true}}}`, wantRole: "edge", wantWarn: 2},
 		{name: "unknown role", config: `{"role":"nonsense"}`, wantErr: true},
 		{name: "unknown control_sync role", config: `{"control_sync":{"role":"bogus"}}`, wantErr: true},
 	}

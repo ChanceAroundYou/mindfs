@@ -127,6 +127,11 @@ func (w *controlSyncWiring) applyTo(h *api.HTTPHandler) {
 	h.ControlSyncPair = w.pairing
 	h.ControlSyncRelay = w.relay
 	h.InstanceID = w.instanceID
+	if w.runtime != nil && w.runtime.Config().Role == controlsync.RolePrimary && w.runtime.Store() != nil {
+		// 控制面独占的 relay 凭据管理；edge 即使持有本地副本也不注入。
+		h.RelayTokens = w.runtime.Store()
+		h.EnrollmentTokens = w.runtime.Store()
+	}
 }
 
 // wrapRoot 按角色包一层中间件：采集在内、转发在外。

@@ -28,6 +28,20 @@ import (
 
 const staticDirEnvKey = "MINDFS_STATIC_DIR"
 
+// RelayOptions 是拨出中继隧道的独立配置：worker 不需要控制面同步库也能拨。
+// 与 ControlSyncOptions 刻意分开，避免给 worker 顺带装配控制面。
+type RelayOptions struct {
+	Enabled      bool
+	PrimaryURL   string
+	Token        string
+	InstanceID   string
+	Name         string
+	CAFile       string
+	Role         string
+	IdleChannels int
+	MaxChannels  int
+}
+
 type StartOptions struct {
 	Version string
 	Args    []string
@@ -118,6 +132,9 @@ type StartOptions struct {
 	// ControlSync 是控制面同步（离线优先本地控制面）。nil / Enabled=false 时
 	// 一切保持改造前的行为：不建库、不采集、不转发、端点 404。
 	ControlSync *ControlSyncOptions
+	// Relay 是独立的中继拨出配置（worker/edge）；与 ControlSync 解耦，
+	// 两者都为 nil 时机器保持改造前行为。
+	Relay *RelayOptions
 	// SessionHygiene 是会话卫生策略（config.json 的 session_hygiene）。零值 =
 	// 默认策略（开启），见 sessionHygieneConfigFromOptions。
 	SessionHygiene SessionHygieneOptions
@@ -472,7 +489,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// （会话/文件/agent）才落在本机，和本机浏览器访问走的是同一条路。
 	//
 	// 失败只记日志不返回错误：这台机器本地仍然可用，只是别的设备暂时连不上它。
-	if _, err := startEdgeRelayTunnel(ctx, controlSync, api.LoggingMiddleware(root), opts.ControlSync); err != nil {
+	if _, err := startRelayTunnel(ctx, opts.Relay, api.LoggingMiddleware(root)); err != nil {
 		log.Printf("[relay] tunnel client disabled: %v", err)
 	}
 

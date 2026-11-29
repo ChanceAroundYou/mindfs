@@ -40,7 +40,7 @@ func newRelayServiceFixture(t *testing.T, relayBase string) (*relayService, *nod
 
 func TestRelayServiceOnTunnelUpPublishesNodeRecord(t *testing.T) {
 	svc, nodeStore := newRelayServiceFixture(t, "https://home.example.com/mindfs")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
 
 	list := nodeStore.List()
 	if len(list) != 1 {
@@ -84,7 +84,7 @@ func TestRelayServiceMergesIntoExistingDirectNode(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed direct node: %v", err)
 	}
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
 
 	list := nodeStore.List()
 	if len(list) != 1 {
@@ -109,7 +109,7 @@ func TestRelayServiceMergesIntoExistingDirectNode(t *testing.T) {
 // 这是常态：主控不需要知道自己叫什么公网域名。
 func TestRelayServiceFallsBackToRequestBase(t *testing.T) {
 	svc, nodeStore := newRelayServiceFixture(t, "")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "https://home.example.com/mindfs")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "https://home.example.com/mindfs", "edge")
 
 	if got := nodeStore.List(); len(got) != 1 || got[0].RelayURL != "https://home.example.com/mindfs/relay/office-pc" {
 		t.Fatalf("节点表 = %+v", got)
@@ -119,7 +119,7 @@ func TestRelayServiceFallsBackToRequestBase(t *testing.T) {
 // 两个基址都没有：不发记录（一条明显不对的 URL 比没有更糟），且不能 panic。
 func TestRelayServiceSkipsPublishWithoutBase(t *testing.T) {
 	svc, nodeStore := newRelayServiceFixture(t, "")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
 	if got := nodeStore.List(); len(got) != 0 {
 		t.Fatalf("没有可用基址却发布了 %+v", got)
 	}
@@ -128,8 +128,8 @@ func TestRelayServiceSkipsPublishWithoutBase(t *testing.T) {
 // 重新上线复用同一条记录（按实例 id 幂等），不产生第二条。
 func TestRelayServicePublishIsIdempotentPerInstance(t *testing.T) {
 	svc, nodeStore := newRelayServiceFixture(t, "https://home.example.com/mindfs")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
 	if got := nodeStore.List(); len(got) != 1 {
 		t.Fatalf("重复上线后节点表有 %d 条：%+v", len(got), got)
 	}
@@ -138,7 +138,7 @@ func TestRelayServicePublishIsIdempotentPerInstance(t *testing.T) {
 // 断开时**保留**记录：删掉等于告诉其他设备「这台机器没了」，而它只是暂时离线。
 func TestRelayServiceOnTunnelDownKeepsRecord(t *testing.T) {
 	svc, nodeStore := newRelayServiceFixture(t, "https://home.example.com/mindfs")
-	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "")
+	svc.OnTunnelUp(context.Background(), "hasee-01", "office-pc", "", "edge")
 	svc.OnTunnelDown(context.Background(), "hasee-01")
 	if got := nodeStore.List(); len(got) != 1 {
 		t.Fatalf("断开后记录被删了：%+v", got)
