@@ -313,7 +313,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         const failed: boolean[] = [];
         nodeFetchResults = await Promise.all(nodeIds.map(async (nid, i) => {
           try {
-            const gs = await sessionService.fetchMultiRootSessions(nid);
+            const gs = await sessionService.fetchMultiRootSessions(0, nid);
             failed[i] = false;
             return gs.map((g) => ({ ...g, _nodeId: nid }));
           } catch (err) {

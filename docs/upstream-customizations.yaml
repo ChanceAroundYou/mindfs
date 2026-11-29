@@ -5629,7 +5629,7 @@ groups:
       - docs/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/action/SessionRing.tsx:useSessionRingQuickSwitch(quickSwitchOpen)
-      - web/src/components/action/useSessionRingQuickSwitch.ts:sessionService.fetchMultiRootSessions()
+      - web/src/components/action/useSessionRingQuickSwitch.ts:sessionService.fetchMultiRootSessions(3)
 
   - id: G-IO
     title: Git status discard confirmation uses logic hook
@@ -18192,7 +18192,7 @@ groups:
     title: "多项目会话侧栏默认全量展示，移除「还有 N 个会话」"
     kind: fix
     symptom: "多项目侧栏每个项目先只拉 6 条顶层会话，列表末尾显示「还有 N 个会话」，要再点一次才继续加载；用户要求默认看到全部会话。"
-    why: "用户 2026-11-29 明确要求把该机制整体去掉，而不是隐藏文案。只改前端显示不够：`fetchMultiRootSessions` 仍会传 `limit_per_root`，后端仍按 6 条截断并依赖 `total_count` 计算剩余；必须同时取消前端预算补拉 effect、`onLoadMoreProject` 连线和后端每项目默认上限。保留单项目侧栏的「加载更多」与子会话分页，它们不属于这条机制。"
+    why: "用户 2026-11-29 明确要求把该机制整体去掉，而不是隐藏文案。只改前端显示不够：侧栏仍会传 `limit_per_root` 并依赖 `total_count` 计算剩余；必须同时取消前端预算补拉 effect、`onLoadMoreProject` 连线，并让后端缺省不限量。后端仍保留显式 `limit_per_root` 供快捷切换取最近 3 条，避免它改为全量拉取。保留单项目侧栏的「加载更多」与子会话分页，它们不属于这条机制。"
     files:
       - server/internal/api/http.go
       - server/internal/api/http_sessions_list.go
@@ -18231,9 +18231,9 @@ groups:
       - web/tests/app-session-layer-split.test.mjs
     anchors:
       - 'server/internal/api/http_sessions_list.go:func (h *HTTPHandler) handleMultiRootSessions(w http.ResponseWriter, r *http.Request) {'
-      - 'server/internal/api/usecase/session_list.go:func (s *Service) ListMultiRootSessions(ctx context.Context) (ListMultiRootSessionsOutput, error) {'
-      - 'server/internal/api/usecase/session_list.go:manager.List(ctx, session.ListOptions{TopLevelOnly: true})'
-      - 'web/src/services/session/sessionApi.ts:export async function fetchMultiRootSessions(nodeId?: string): Promise<MultiRootSessionGroup[]> {'
+      - 'server/internal/api/usecase/session_list.go:func (s *Service) ListMultiRootSessions(ctx context.Context, in ListMultiRootSessionsInput) (ListMultiRootSessionsOutput, error) {'
+      - 'server/internal/api/usecase/session_list.go:manager.List(ctx, session.ListOptions{TopLevelOnly: true, Limit: in.LimitPerRoot})'
+      - 'web/src/services/session/sessionApi.ts:export async function fetchMultiRootSessions(limitPerRoot = 0, nodeId?: string): Promise<MultiRootSessionGroup[]> {'
       - 'web/src/components/session/useMultiProjectSessionList.ts:const handleProjectHeaderToggle = (group: ProjectSessionGroup) => {'
       - 'web/src/components/session/MultiProjectSessionList.tsx:const rows = buildRows(sessions, group.rootId, groupNodeId);'
       - 'server/internal/api/usecase/session_multi_root_list_test.go:TestListMultiRootSessionsReturnsAllTopLevelSessions'

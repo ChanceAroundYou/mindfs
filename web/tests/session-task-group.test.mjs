@@ -413,13 +413,20 @@ test("分组行把成员带到两条侧栏，菜单动作接到会话归档/删�
 // 多项目侧栏改为一次拉回每个项目的全部顶层会话，不再按项目预算补拉或显示剩余条数。
 test("多项目侧栏默认展示全部顶层会话，不再有「还有 N 个会话」", () => {
   const api = read("services/session/sessionApi.ts");
+  const loader = read("app/useMultiProjectSessions.ts");
   const hook = read("components/session/useMultiProjectSessionList.ts");
   const multi = read("components/session/MultiProjectSessionList.tsx");
   const zh = read("i18n/locales/zh-CN-sessions.ts");
   const en = read("i18n/locales/en-US-sessions.ts");
 
-  assert.match(api, /fetchMultiRootSessions\(nodeId\?: string\)/, "多根会话请求不再接收每根条数上限");
-  assert.doesNotMatch(api, /limit_per_root/, "不再向后端传 limit_per_root");
+  assert.match(
+    api,
+    /fetchMultiRootSessions\(limitPerRoot = 0, nodeId\?: string\)/,
+    "多根会话请求缺省不限量，显式正数仍留给快捷切换",
+  );
+  assert.doesNotMatch(loader, /MULTI_PROJECT_SESSION_LIMIT/, "侧栏不再引用每根条数上限常量");
+  assert.match(loader, /fetchMultiRootSessions\(\)/, "本机项目默认全量拉取");
+  assert.match(loader, /fetchMultiRootSessions\(0, nid\)/, "跨节点项目默认全量拉取");
   assert.doesNotMatch(
     hook,
     /onLoadMoreProject|loadMoreProject|budgetPageRef|MULTI_PROJECT_VISIBLE_LIMIT/,

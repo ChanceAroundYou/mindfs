@@ -56,6 +56,11 @@ type SessionRootGroup struct {
 	TotalCount        int
 }
 
+type ListMultiRootSessionsInput struct {
+	// LimitPerRoot <= 0 表示不限制；侧栏默认全量，快捷切换可显式传 3。
+	LimitPerRoot int
+}
+
 type ListMultiRootSessionsOutput struct {
 	Groups []SessionRootGroup
 }

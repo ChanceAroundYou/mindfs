@@ -74,7 +74,15 @@ func (h *HTTPHandler) handleSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) handleMultiRootSessions(w http.ResponseWriter, r *http.Request) {
-	out, err := h.service().ListMultiRootSessions(r.Context())
+	// 缺省 0 = 不限制；侧栏默认全量展示，只有快捷切换这类内部调用方会显式传上限。
+	limit, err := parsePositiveIntQuery(r, "limit_per_root")
+	if err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("limit_per_root must be a positive integer"))
+		return
+	}
+	out, err := h.service().ListMultiRootSessions(r.Context(), usecase.ListMultiRootSessionsInput{
+		LimitPerRoot: limit,
+	})
 	if err != nil {
 		respondError(w, http.StatusServiceUnavailable, err)
 		return

@@ -286,8 +286,8 @@ class SessionService {
     return fetchSessions(rootId, options);
   }
 
-  async fetchMultiRootSessions(nodeId?: string): Promise<MultiRootSessionGroup[]> {
-    return fetchMultiRootSessions(nodeId);
+  async fetchMultiRootSessions(limitPerRoot = 0, nodeId?: string): Promise<MultiRootSessionGroup[]> {
+    return fetchMultiRootSessions(limitPerRoot, nodeId);
   }
 
   async fetchChildSessions(

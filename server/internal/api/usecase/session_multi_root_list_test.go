@@ -37,7 +37,7 @@ func TestListMultiRootSessionsReturnsAllTopLevelSessions(t *testing.T) {
 		t.Fatalf("create child session: %v", err)
 	}
 
-	out, err := service.ListMultiRootSessions(ctx)
+	out, err := service.ListMultiRootSessions(ctx, ListMultiRootSessionsInput{})
 	if err != nil {
 		t.Fatalf("ListMultiRootSessions returned error: %v", err)
 	}
@@ -62,5 +62,19 @@ func TestListMultiRootSessionsReturnsAllTopLevelSessions(t *testing.T) {
 	}
 	if nested != 1 {
 		t.Fatalf("nested child sessions = %d, want 1", nested)
+	}
+
+	limited, err := service.ListMultiRootSessions(ctx, ListMultiRootSessionsInput{LimitPerRoot: 3})
+	if err != nil {
+		t.Fatalf("ListMultiRootSessions with limit returned error: %v", err)
+	}
+	limitedTopLevel := 0
+	for _, item := range limited.Groups[0].Sessions {
+		if item.ParentSessionKey == "" {
+			limitedTopLevel++
+		}
+	}
+	if limitedTopLevel != 3 {
+		t.Fatalf("limited top-level sessions = %d, want 3", limitedTopLevel)
 	}
 }

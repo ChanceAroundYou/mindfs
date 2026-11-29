@@ -72,9 +72,13 @@ export async function fetchSessions(
   }
 }
 
-export async function fetchMultiRootSessions(nodeId?: string): Promise<MultiRootSessionGroup[]> {
+export async function fetchMultiRootSessions(limitPerRoot = 0, nodeId?: string): Promise<MultiRootSessionGroup[]> {
   try {
     const params = new URLSearchParams({ multi_root: "1" });
+    // 0 / 缺省 = 不限量，侧栏默认全量；快捷切换仍显式传 3，避免拉全部历史。
+    if (limitPerRoot > 0) {
+      params.set("limit_per_root", String(limitPerRoot));
+    }
     const data = await withNodeRetry(() => protectedJSON<any>(appURL("/api/sessions", params, (nodeId as any))));
     const groups = Array.isArray(data?.groups) ? data.groups : [];
     return groups.map((group: any) => ({

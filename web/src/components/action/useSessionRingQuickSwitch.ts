@@ -12,7 +12,7 @@ export function useSessionRingQuickSwitch(open: boolean) {
     if (!open) return;
     let active = true;
     setLoading(true);
-    void sessionService.fetchMultiRootSessions()
+    void sessionService.fetchMultiRootSessions(3)
       .then((items) => {
         if (!active) return;
         setGroups(recentQuickSwitchGroups(items));
