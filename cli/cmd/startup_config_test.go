@@ -530,3 +530,27 @@ func TestFeishuM2M4ConfigComesFromFileOnly(t *testing.T) {
 		t.Fatalf("错误里不能回显 token: %v", err)
 	}
 }
+
+func TestExposedAddrWarning(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		want bool
+	}{
+		{addr: "0.0.0.0:7331", want: true},
+		{addr: ":7331", want: true},
+		{addr: "127.0.0.1:7331"},
+		{addr: "192.168.1.6:7331"},
+		{addr: ""},
+	} {
+		got := exposedAddrWarning(&tc.addr)
+		if tc.want && !strings.Contains(got, "all interfaces") {
+			t.Fatalf("addr=%q warning=%q", tc.addr, got)
+		}
+		if !tc.want && got != "" {
+			t.Fatalf("addr=%q unexpected warning %q", tc.addr, got)
+		}
+	}
+	if got := exposedAddrWarning(nil); got != "" {
+		t.Fatalf("nil addr warning = %q", got)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -463,7 +464,27 @@ func loadStartupConfigWithProfile(path string) (startupConfig, startupProfile, e
 	if err := json.Unmarshal(payload, &cfg); err != nil {
 		return startupConfig{}, boot, failProfileBoot(boot, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err))
 	}
+	if warning := exposedAddrWarning(cfg.Addr); warning != "" {
+		log.Print(warning)
+	}
 	return cfg, boot, nil
+}
+
+// exposedAddrWarning 提醒操作员：交接保留源 addr 是有意的，但源若绑全网卡，
+// 继任者激活后控制面 UI/API 也会跟着暴露到所有网卡。启动日志必须明说。
+func exposedAddrWarning(addr *string) string {
+	if addr == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(*addr)
+	host := raw
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		host = h
+	}
+	if host != "0.0.0.0" && host != "::" && host != "[::]" && !strings.HasPrefix(raw, ":") {
+		return ""
+	}
+	return fmt.Sprintf("[profile] WARNING: config addr %q listens on all interfaces; control-plane UI/API will be network-reachable", raw)
 }
 
 // failProfileBoot 记录失败并尝试回滚；返回的错误里带目标 profile，方便用户知道
