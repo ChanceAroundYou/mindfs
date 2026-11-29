@@ -324,12 +324,11 @@ function SessionViewerInner({
   });
 
   // 底部关联文件面板已移除（G-SK）：AskUser 卡片仍需要识别「当前在等回答的那一问」。
-  // 判据与列表问号徽标同源（会话行持久化的 aux_flags），不用进程内 pending ——
-  // 刷新/重启后 pending 会丢，徽标还亮着，卡片却不能作答（2026-11-29 用户反馈）。
-  const askWaiting = !!session?.aux_flags?.ask_user_waiting;
+  // 只认时间线上的 ask 工具调用状态。会话行的 aux_flags 会被回合结束/新一轮清位，
+  // 进程内 pending 刷新后会丢；两者都不能再当卡片活跃判据（2026-11-30）。
   const activeAskUserCallId = useMemo(
-    () => findActiveAskUserCallId(timeline, askWaiting),
-    [timeline, askWaiting],
+    () => findActiveAskUserCallId(timeline),
+    [timeline],
   );
 
   if (!session) {

@@ -240,6 +240,25 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	return false
 }
 
+// noteAskUserForIdleWatch 把 ask_user 的状态同步给回合空闲看门狗。
+// running/pending/in_progress 表示在等用户回答，其余状态（含 complete/failed）
+// 表示这一问已经收口，看门狗可以恢复按空闲计时。
+func noteAskUserForIdleWatch(tracker *turnUpdateTracker, update agenttypes.Event) {
+	if update.Type != agenttypes.EventTypeToolCall && update.Type != agenttypes.EventTypeToolUpdate {
+		return
+	}
+	tc, ok := update.Data.(agenttypes.ToolCall)
+	if !ok || tc.Kind != agenttypes.ToolKindAskUser {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(tc.Status)) {
+	case "running", "pending", "in_progress":
+		tracker.SetWaitingForUser(true)
+	default:
+		tracker.SetWaitingForUser(false)
+	}
+}
+
 func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	rootID := job.RootID
 	key := job.Key
@@ -335,6 +354,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued)
 		},
 		OnUpdate: func(update agenttypes.Event) {
+			noteAskUserForIdleWatch(updateTracker, update)
 			updateTracker.Begin()
 			defer updateTracker.End()
 			if updateToEvent(update) == nil {

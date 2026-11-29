@@ -46,6 +46,11 @@ func watchSessionTurnIdle(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// ask_user 停在等用户回答时，长时间没有事件流是预期行为，不是僵死。
+			// 这里原先会照常取消回合，把仍可作答的提问卡关掉（2026-11-30）。
+			if tracker.WaitingForUser() {
+				continue
+			}
 			idle := tracker.IdleFor()
 			if idle < timeout {
 				continue
