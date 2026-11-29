@@ -1,5 +1,7 @@
 # Router 消息与推进 Implementation Plan
 
+> Scope IDs: G-TA（claimed 2026-11-29T13:22Z）
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把 `turn_settled` / `run_settled` 从「自动收口」改成可继续的检查点，让消息按价值选择、只在收口写总结、30 分钟内不重复，并为长任务增加 30 分钟固定心跳探针。

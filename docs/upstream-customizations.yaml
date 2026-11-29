@@ -12851,7 +12851,6 @@ groups:
       - 'server/internal/kanban/turn_summary.go:func harnessFailureText(text string) string {'
       - 'server/internal/kanban/service_activity_output_text.go:const maxStoredSummaryRunes = 1000'
       - 'server/internal/kanban/service_activity_output_text.go:return cutAtSentence(text, maxStoredSummaryRunes)'
-      - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "progress" && decision.TriggerKind == RouterTriggerUserMessage && decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "chat" && !decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_reply.go:func decisionHasHandoff(decision *RouterDecision) bool {'
       - 'server/internal/kanban/activity_route_reply.go:func summaryTriggerAllowed(kind RouterTriggerKind) bool {'
@@ -12861,8 +12860,6 @@ groups:
       - 'server/internal/kanban/service_activities.go:summary = truncateSummary(strings.TrimSpace(summary))'
       - 'server/internal/kanban/service_activities_summary.go:func currentTaskResultSummary(ctx context.Context, store *TaskStore, taskID string) string {'
       - 'server/internal/kanban/router_types.go:RouterTriggerTurnSettled RouterTriggerKind = "turn_settled"'
-      - 'server/internal/kanban/router_prompt.md:中文，200–400 字；**硬上限 800 字**（超过会被截断，截断后卡片上读起来就是半句话）。'
-      - 'server/internal/kanban/router_prompt.md:交出去就不要再复述一遍：同一轮里已经调了 `router_message_agent` / `router_run_workflow` / `router_deliver_to_active_run`，就不要补「已交给执行会话，完成后我会汇总」之类的 `progress` —— 系统会直接丢弃它。'
   - id: G-PM
     title: 会话回合结算事件：任务绑定的任何会话走完一轮都进 Router 账本（turn_settled）
     kind: feature
@@ -13220,7 +13217,6 @@ groups:
       - 'server/internal/kanban/router_turn_recovery.go:supervisionInterruptedMaxRetries = 3'
       - 'server/internal/kanban/router_turn_recovery.go:func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskStore, activities *ActivityStore, reply *TaskActivity) {'
       - 'server/internal/kanban/service_recover_direct_reply.go:s.recordTurnInterruptedEvent(ctx, store, activities, updated)'
-      - 'server/internal/kanban/router_event_types.go:RouterEventTurnStalled  RouterEventKind = "turn_stalled"'
       - 'server/internal/kanban/router_event_types.go:RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"'
       - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Interrupted {'
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN last_output_at'
@@ -14460,12 +14456,10 @@ groups:
       - 'server/internal/kanban/turn_summary.go:strings.Contains(lower, "prompt is too long"),'
       - 'server/internal/kanban/router_progress_suppression_test.go:func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
-      - 'server/internal/kanban/router_prompt.md:但**写在 summary 之后**的 `progress` 会被丢弃渲染'
       - 'server/internal/kanban/service_turn_settled.go:func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {'
       - 'server/internal/kanban/activity_route_apply.go:requires an originating user activity'
       - 'server/internal/kanban/activity_route_reply.go:func routeUserActivityID(userAct *TaskActivity) string {'
       - 'server/internal/kanban/router_inspection_turn_test.go:func TestCoordinatorInspectionEventWithoutOriginCanSay(t *testing.T) {'
-      - 'server/internal/kanban/router_prompt.md:这类回合能用的写入动作**只有** `router_say` / `router_ask_user` / `router_silent`'
       - 'server/internal/kanban/router_store.go:ALTER TABLE router_task_state ADD COLUMN out_of_band INTEGER'
       - 'server/internal/kanban/router_task_state.go:ON CONFLICT(task_id) DO UPDATE SET'
       - 'server/internal/kanban/service_session_follow.go:persist out-of-band task %s'
@@ -14684,8 +14678,7 @@ groups:
       - 'web/src/i18n/locales/zh-CN-sessions.ts:"session.forkConfirm":'
       - 'web/tests/session-fork-confirm.test.mjs:test("fork 必须先确认再发请求"'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QD
     title: "Scope 组号治理：脚本取号、门禁查重、撞号裁决"
     kind: deploy
@@ -14760,7 +14753,6 @@ groups:
       - 'server/internal/kanban/service_task_prompts.go:const supersededByNewerQuestion = "已被更新的提问取代"'
       - 'server/internal/kanban/activity_route_apply.go:if noteErr := s.recordRejectedInspectionAction(ctx, decision, task, action); noteErr != nil {'
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) recordRejectedInspectionAction('
-      - 'server/internal/kanban/router_prompt.md:这类回合能用的写入动作**只有** `router_say` / `router_ask_user` / `router_silent`'
 
   - id: G-QF
     title: 启动清扫收口被重问取代的存量提问卡
@@ -15228,7 +15220,6 @@ groups:
       - 'server/internal/kanban/router_store.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
       - 'server/internal/kanban/router_event_brief.go:"tool_calls",'
       - 'server/internal/kanban/router_coordinate_turn.go:HadToolCalls: event.Kind == RouterEventTurnSettled &&'
-      - 'server/internal/kanban/activity_route_apply.go:if decision.HadToolCalls {'
       - 'server/internal/kanban/service_turn_settled.go:"tool_calls":        in.ToolCalls,'
       - 'server/internal/kanban/service_activities_summary.go:待用户决策、待审批、待确认的事项是这段总结里最重要的部分'
 
@@ -15278,7 +15269,6 @@ groups:
     anchors:
       - 'server/internal/kanban/activity_route_apply.go:if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {'
       - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 1000'
-      - 'server/internal/kanban/router_prompt.md:summary 不是终点'
       - 'server/internal/kanban/activity_route_apply.go:"type": ActivityTypeQuestion, "payload_json": payloadJSON,'
       - 'server/internal/kanban/activity_router_questions.go:const routerQuestionSource = "router"'
       - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
@@ -15291,8 +15281,7 @@ groups:
       - 'web/src/components/session/AskUserQuestionCard.tsx:const routerCard = !sessionBound && !toolUseId;'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QL
     title: 删除已废弃的任务组提示，并让 root not found 带上账户与节点线索
     kind: fix
@@ -15349,7 +15338,6 @@ groups:
     tests:
       - server/internal/kanban/router_inspection_turn_test.go
     anchors:
-      - 'server/internal/kanban/activity_route_apply.go:action.Kind != RouterActionNotifyUser && action.Kind != RouterActionEscalate'
       - 'server/internal/kanban/router_inspection_turn_test.go:TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-notify:'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-escalate:'
@@ -15474,8 +15462,7 @@ groups:
       - 'web/src/components/task/useWorkflowSelectorMenu.ts:prefer: "above",'
       - 'web/src/components/task/WorkflowSelector.tsx:flex: "1 1 232px",'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QQ
     title: "任务巡检判活覆盖 Run 会话 · 显式 Run 启动对账事件 · 会话结算携带 Run 证据"
     kind: fix
@@ -15524,8 +15511,7 @@ groups:
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupReconcileEmitsForExplicitRun('
       - 'docs/superpowers/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md:# 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QR
     title: "live compact：target_tokens 并入 keep_tail_tokens，折深只由保护区收尾"
     kind: fix
@@ -15577,8 +15563,7 @@ groups:
       - 'cli/cmd/startup_config_test.go:func TestLiveCompactTargetTokensIsDeprecatedKeepTailAlias('
       - 'docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QS
     title: "会话卫生：按窗口百分比判「大」、连续过线回合自动压缩、胶囊恢复距上次压缩的活跃时长"
     kind: feature
@@ -15656,8 +15641,7 @@ groups:
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QT
     title: "上下文溢出压缩成功后自动重发原消息（复用原回合，有界一次）"
     kind: fix
@@ -15728,8 +15712,7 @@ groups:
       - 'server/internal/api/overflow_resume_test.go:func TestOverflowResumeStartHookSkipsUserBubble('
       - 'docs/superpowers/plans/2026-11-24-overflow-compact-auto-resend.md:# 上下文溢出压缩成功后的自动重发（复用原回合，有界一次）'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QU
     title: "溢出压缩自动重发不被用户重试打断"
     kind: fix
@@ -16193,8 +16176,7 @@ groups:
       - "web/src/components/app/SessionHealthPanel.tsx:export function SessionHealthPanel"
       - "docs/superpowers/plans/2026-11-24-worktree-finish-and-session-maintenance.md:## 执行记录"
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RD
     title: "导入项目时在路径浏览里新建文件夹"
     kind: feature
@@ -16229,8 +16211,7 @@ groups:
       - web/src/app/useProjectDirectoryBrowser.ts:handleLocalDirCreate
       - web/src/components/file/LocalNewFolderButton.tsx:export function LocalNewFolderButton
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RI
     title: "Router 允许结论与提问同轮，被拒回合保留纯文本"
     kind: fix
@@ -16369,7 +16350,6 @@ groups:
       - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason = "duplicate_inspection"'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
-      - 'server/internal/kanban/activity_route_apply.go:action.Kind != RouterActionSilent &&'
       - 'server/internal/kanban/activity_service.go:inspectionDedupe *InspectionDedupe'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
       - 'server/internal/kanban/router_prompt.md:巡检类回合（`turn_stalled` / `task_orphaned` / `turn_interrupted`）和上一轮相比没有变化时用 `router_silent`'
@@ -16413,10 +16393,6 @@ groups:
       # summary-text.test.mjs 六条：标签行剥 Markdown 且保持分行、表格压平与分隔行丢弃、shell 管道保留、围栏/分隔线丢弃与链接留文字、存量长摘要无零宽残渣、TaskCardRows 正文与 title 同源。
       - web/tests/summary-text.test.mjs
     anchors:
-      - 'server/internal/kanban/router_prompt.md:固定四个标签行，按这个顺序写'
-      - 'server/internal/kanban/router_prompt.md:硬上限 800 字'
-      - 'server/internal/kanban/router_prompt.md:结算总结是唯一例外 —— 规则 18 规定的四个标签行必须原样写'
-      - 'server/internal/kanban/turn_summary_ownership_test.go:"没做或未验证："'
       - 'web/src/shared/summaryText.ts:export function summaryPlainText(value: string): string {'
       - 'web/src/shared/summaryText.ts:const TABLE_SEPARATOR = /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/;'
       - 'web/src/components/task/TaskCardRows.tsx:import { summaryPlainText } from "../../shared/summaryText";'
@@ -16595,8 +16571,7 @@ groups:
       - 'web/src/components/task/ActivityTypeTag.tsx:style={color ? { ...activityMetaPillStyle, color } : activityMetaPillStyle}'
       - 'web/tests/activity-attention-inline.test.mjs:test("提醒按 severity 着色：info 浅灰 / warning 黄 / error 红，全部走现有 token", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RU
     title: "回合收尾后的续跑增量落盘：迟到的事件追加进同一轮的块流"
     kind: fix
@@ -16756,8 +16731,7 @@ groups:
       - 'web/src/components/task/TaskCardRows.tsx:data-testid="task-card-attention"'
       - 'web/tests/task-card-router-marks.test.mjs:test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RN
     title: "本机身份自报：删掉伪节点 local，主控 home/主控、边缘取 instance_id，旧作用域键一次性迁移"
     kind: feature
@@ -17159,8 +17133,7 @@ groups:
       - 'internal/deploy/setup_test.go:func TestSetupUpdateStagingPathIsUnderPrefix(t *testing.T) {'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RX
     title: "监管记录合并完成判定：时间线纳入完成证据 + 空态区分监管开关"
     kind: fix
@@ -17202,8 +17175,7 @@ groups:
       - 'server/internal/nodes/store_test.go:func TestSetRelayBindsUniqueDirectRowByNameWhenInstanceIDMissing(t *testing.T) {'
       - 'server/internal/nodes/store_test.go:func TestSetRelayDoesNotGuessBetweenSameNameRows(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RZ
     title: "Codex 思考块按真实发生时间定位，不再被锚到正文末尾"
     kind: fix
@@ -17235,8 +17207,7 @@ groups:
       - 'server/internal/api/ws_session_message_queue_thought_start_test.go:func TestUpdateToEventDropsThoughtStartMarker(t *testing.T) {'
       - 'server/internal/agent/codex/session_test.go:func TestCodexReasoningStartPrecedesLateSummary(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SA
     title: "边缘端节点表：本机行统一、主控置顶、顺序跨端持久"
     kind: fix
@@ -17295,8 +17266,7 @@ groups:
       - 'internal/deploy/windows_icon_test.go:func TestWindowsResourceObjectsMatchTargets(t *testing.T) {'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SC
     title: "发布构建的 NSIS payload 使用绝对路径"
     kind: fix
@@ -17315,8 +17285,7 @@ groups:
       - 'internal/deploy/windows_icon_test.go:func TestWindowsInstallerPayloadIsAbsolute(t *testing.T) {'
       - 'docs/superpowers/plans/2026-11-27-release-v056-nsis-payload.md:# 发布 v0.5.6：修复 NSIS 安装器构建的 payload 路径'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SD
     title: "提问卡在看板上即时出现/收口，等待/已答复/已关闭三态一致"
     kind: fix
@@ -17374,8 +17343,7 @@ groups:
       - 'web/src/components/task/TaskQuestionCard.tsx:const closed = normalized === "cancelled" || normalized === "failed";'
       - 'web/tests/task-ask-state.test.mjs:test("已答复的提问卡标 answered 并显示答案摘要", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SE
     title: "presence 上报即标记订阅 capable（旧订阅 fail-open 收口）"
     kind: fix
@@ -17410,8 +17378,7 @@ groups:
       - 'server/internal/webpush/send_presence_test.go:func TestPresenceReportMarksLegacySubscriptionCapableAndStopsDelivery(t *testing.T) {'
       - 'server/internal/api/http_webpush_presence_test.go:func TestWebPushPresenceReportMarksLegacySubscriptionCapable(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SH
     title: Claude 初始化卡死拖垮整个协议组 + 缺失转录的 resume 永久重演
     kind: fix
@@ -17685,8 +17652,7 @@ groups:
       - 'web/src/components/session/SessionViewerStatusBar.tsx:data-testid="session-status-bar"'
       - 'web/src/components/session/SessionViewer.tsx:<SessionViewerStatusBar'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SL
     title: "查看远端会话时，完成信号必须用持久化窗口重锚（思考块尾部残留）"
     kind: fix
@@ -17732,3 +17698,35 @@ groups:
       - 'web/src/app/useAppSessionLayer.ts:void reanchorSession(completed.rootId, completed.sessionKey, completed.nodeId);'
       - 'web/src/app/useAppMultiProjectReload.ts:onSelectedSessionCompleted,'
       - 'web/tests/thinking-tail-completion-reanchor.test.mjs:test("pending=false 重锚组装必须丢掉 seq=0 的瞬时思考尾巴"'
+
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
+  - id: G-TA
+    title: "Router 消息与推进"
+    kind: feature
+    symptom: "结算后不能继续推进、每轮重复写 summary、长任务超过 30 分钟没有实况、相同进度跨触发刷屏。"
+    why: "Router 作为任务负责人需要把结算事件当作可校验的检查点，在任务仍可继续时推进消息或 workflow；摘要必须只在真实收口时覆盖卡片；长任务需要可审计的 30 分钟心跳；重复进度需要跨触发去重。上游没有这些 MindFS 的任务负责人语义，合并时丢失会导致任务停滞、卡片结论漂移和用户被重复打扰。"
+    files:
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_reply.go
+      - server/internal/kanban/activity_route_say.go
+      - server/internal/kanban/inspection_dedupe.go
+      - server/internal/kanban/router_coordinate.go
+      - server/internal/kanban/router_coordinate_turn.go
+      - server/internal/kanban/router_event_brief.go
+      - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/router_task_health.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/service_turn_settled.go
+    tests:
+      - server/internal/kanban/router_continuation_test.go
+      - server/internal/kanban/router_settle_summary_test.go
+      - server/internal/kanban/router_turn_settled_summary_test.go
+      - server/internal/kanban/router_task_health_test.go
+      - server/internal/kanban/turn_summary_ownership_test.go
+      - server/internal/kanban/route_say_repetition_test.go
+    anchors:
+      - 'server/internal/kanban/router_coordinate_turn.go:validateRuntimeEventActions'
+      - 'server/internal/kanban/activity_route_reply.go:settleSummaryActionSeq'
+      - 'server/internal/kanban/inspection_dedupe.go:RepeatedReport'
+      - 'server/internal/kanban/router_task_health.go:func routerEventHeartbeatInstanceKey

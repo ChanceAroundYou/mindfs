@@ -188,8 +188,8 @@ func TestRouterPromptStatesSummaryContract(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 	for _, want := range []string{
 		"turn_settled", // 会话回合结算也是收尾回合
-		"硬上限 800 字",    // 提示词要求 800，存储上限 1000 留出余量
-		"没做或未验证：",      // 固定四个标签行（S7）
+		"收口",           // summary 只在真实收口时写
+		"不套固定标签",       // 不再要求固定四段格式
 		"系统会直接丢弃它",     // 交出执行动作后不再复述 progress
 		"failed=true",  // 失败回合的结论是失败说明
 	} {
