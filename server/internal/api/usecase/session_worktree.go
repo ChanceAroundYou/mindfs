@@ -67,16 +67,16 @@ type SessionWorktreeState struct {
 
 // SessionWorktreeActionInput 是 POST 的统一入参。Action 区分四类动作。
 type SessionWorktreeActionInput struct {
-	RootID      string
-	Key         string
-	Action      string // create | repoint | close | merge
-	BranchMode  string // create: new | existing
-	Branch      string // create: 分支名
-	TargetPath  string // repoint / close: 目标 worktree 或目录
-	SourcePath  string // merge: 源 worktree
+	RootID       string
+	Key          string
+	Action       string // create | repoint | close | merge
+	BranchMode   string // create: new | existing
+	Branch       string // create: 分支名
+	TargetPath   string // repoint / close: 目标 worktree 或目录
+	SourcePath   string // merge: 源 worktree
 	TargetBranch string // merge: 合入的分支，空 = 主 checkout 当前分支
-	FastForward bool
-	Force       bool // close: 丢弃未提交改动 / 未合并提交
+	FastForward  bool
+	Force        bool // close: 丢弃未提交改动 / 未合并提交
 	// DeleteBranch：close 合并成功后删掉已合并的分支；merge 隐含 remove_after。
 	DeleteBranch bool
 	// RemoveAfter：merge 成功后顺手关掉源 worktree。DeleteBranch 会隐含它。
@@ -240,26 +240,25 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		return fmt.Errorf("工作区还被会话「%s」占用，不能关闭", owner.Name)
 	}
 
+	// 移除前先做无副作用的安全判定：dirty 拒绝必须发生在搬 cwd、迁移、清理之前，
+	// 否则用户看到失败时工作区已经被动过。
+	blockers, bErr := gitview.ClassifyWorktreeRemoveBlockers(ctx, target)
+	if bErr != nil {
+		return bErr
+	}
+	if len(blockers.UserChanges) > 0 && !in.Force {
+		return fmt.Errorf("工作区还有未提交的改动（%s），确认丢弃再加 force", strings.Join(blockers.UserChanges, "、"))
+	}
+
 	// 会话自己就在这个目录里：先搬回主 checkout（清 cwd + 归属并广播）。
+	// 这一步也会 pool.Close 掐断活进程，之后才动目录内容。
 	if sessionDirOf(sess) == target {
 		if err := s.repointOutOfWorktree(ctx, root.ID, sess); err != nil {
 			return err
 		}
 	}
 
-	// 移除前的安全预检：工具残留自动清，用户改动没 force 一律拒绝。
-	blockers, bErr := gitview.ClassifyWorktreeRemoveBlockers(ctx, target)
-	if bErr != nil {
-		return bErr
-	}
-	if len(blockers.AgentLeftovers) > 0 {
-		gitview.CleanupAgentLeftovers(target, blockers.AgentLeftovers)
-	}
-	if len(blockers.UserChanges) > 0 && !in.Force {
-		return fmt.Errorf("工作区还有未提交的改动（%s），确认丢弃再加 force", strings.Join(blockers.UserChanges, "、"))
-	}
-
-	// 把 .mindfs/ 等会话上传物迁回主 checkout，再拆 worktree。
+	// 上传物必须在清理 .mindfs 之前迁回主 checkout；顺序反了会连同目录一起删掉。
 	mainDir, _ := gitview.MainCheckoutPath(ctx, target)
 	if strings.TrimSpace(mainDir) == "" {
 		mainDir = root.RootPath
@@ -267,6 +266,11 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 	if _, err := gitview.MigrateWorktreeUploads(target, mainDir); err != nil {
 		return err
 	}
+
+	if len(blockers.AgentLeftovers) > 0 {
+		gitview.CleanupAgentLeftovers(target, blockers.AgentLeftovers)
+	}
+
 	if err := gitview.RemoveWorktree(ctx, target); err != nil {
 		if !in.Force {
 			return err
@@ -294,7 +298,6 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 
 // mergeSessionWorktree 把源 worktree 的分支合进主 checkout 当前分支。
 func (s *Service) mergeSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput) error {
-	_ = sess
 	sourcePath := filepath.Clean(strings.TrimSpace(in.SourcePath))
 	item, err := s.findWorktree(ctx, root, sourcePath)
 	if err != nil {
@@ -306,6 +309,28 @@ func (s *Service) mergeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 	branch := strings.TrimSpace(item.Branch)
 	if branch == "" {
 		return errors.New("这个工作区处于 detached HEAD，没有可合并的分支")
+	}
+	// 合并和关闭一样只能动「本会话拥有」或「无人占用」的 worktree；别人的分支
+	// 不能被另一个会话直接并进主线。
+	manifest, err := s.worktreeManifest(ctx, root, sess)
+	if err != nil {
+		return err
+	}
+	entry := manifest[sourcePath]
+	if entry == nil {
+		return fmt.Errorf("目标不是本仓库的 worktree：%s", sourcePath)
+	}
+	if entry.OwnedByTask {
+		return errors.New("这个工作区由看板任务管理，不能从会话里合并")
+	}
+	for _, owner := range entry.Owners {
+		if sess != nil && owner.SessionKey == sess.Key {
+			continue
+		}
+		if owner.Running {
+			return fmt.Errorf("工作区正在被会话「%s」使用，先结束它", owner.Name)
+		}
+		return fmt.Errorf("工作区还被会话「%s」占用，不能合并", owner.Name)
 	}
 	mainDir, err := gitview.MainCheckoutPath(ctx, sourcePath)
 	if err != nil || strings.TrimSpace(mainDir) == "" {
@@ -324,10 +349,10 @@ func (s *Service) mergeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		return worktreeConflictError(feasible.Reason, feasible.Files)
 	}
 	if _, err := gitview.MergeBranch(ctx, gitview.MergeOptions{
-		Source:      branch,
-		Target:      target,
-		FastForward: in.FastForward,
-		MainDir:     mainDir,
+		Source:       branch,
+		Target:       target,
+		FastForward:  in.FastForward,
+		MainDir:      mainDir,
 		WorktreePath: sourcePath,
 	}); err != nil {
 		return err
@@ -431,7 +456,12 @@ func (s *Service) buildWorktreeState(ctx context.Context, root fs.RootInfo, sess
 	state.MainCheckout = mainDir
 	targetBranch := s.mainBranchOf(ctx, mainDir)
 
-	metas, _ := manager.ListMetas(ctx)
+	// 占用者枚举失败时必须失败关闭：把「查不到」当成「没人占用」会让 close/merge
+	// 直接动别人的工作区。
+	metas, err := manager.ListMetas(ctx)
+	if err != nil {
+		return SessionWorktreeState{}, err
+	}
 	ownersByPath := worktreeOwners(metas, pool)
 
 	for _, wt := range list.Items {
@@ -527,17 +557,25 @@ func taskOwnedSessionKey(metas []*session.Session, key string) bool {
 }
 
 // findWorktree 在仓库的 worktree 集合里按清洗后的绝对路径精确查找。
+// `git worktree list` 会包含主 checkout，所以这里必须把 IsMain 算出来 —— 调用方
+// 的「不能关闭/合并主 checkout」守卫依赖它；漏标会让主仓库目录通过守卫。
 func (s *Service) findWorktree(ctx context.Context, root fs.RootInfo, target string) (SessionWorktreeItem, error) {
 	list, err := gitview.ListWorktrees(ctx, root.RootPath)
 	if err != nil {
 		return SessionWorktreeItem{}, err
 	}
+	mainDir, _ := gitview.MainCheckoutPath(ctx, root.RootPath)
+	if strings.TrimSpace(mainDir) == "" {
+		mainDir = root.RootPath
+	}
+	mainDir = filepath.Clean(mainDir)
 	for _, wt := range list.Items {
 		if filepath.Clean(wt.Path) == target {
 			return SessionWorktreeItem{
 				Path:   filepath.Clean(wt.Path),
 				Branch: strings.TrimSpace(wt.Branch),
 				Head:   strings.TrimSpace(wt.Head),
+				IsMain: filepath.Clean(wt.Path) == mainDir,
 			}, nil
 		}
 	}

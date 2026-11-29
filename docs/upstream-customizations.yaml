@@ -17997,7 +17997,7 @@ groups:
     title: "会话级 worktree / cwd 控制与 repoint 实时更新修复"
     kind: feature
     symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。"
-    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。"
     files:
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_worktree.go
@@ -18028,11 +18028,20 @@ groups:
       - 'server/internal/api/appcontext_broadcast.go:"work_dir":         sess.WorkDir'
       - 'server/internal/api/usecase/session_repoint.go:5d. 记录新的 worktree 归属'
       - 'server/internal/api/usecase/session_worktree.go:func (s *Service) ApplySessionWorktreeAction'
+      - 'server/internal/api/usecase/session_worktree.go:IsMain: filepath.Clean(wt.Path) == mainDir'
+      - 'server/internal/api/usecase/session_worktree.go:dirty 拒绝必须发生在搬 cwd、迁移、清理之前'
+      - 'server/internal/api/usecase/session_worktree.go:上传物必须在清理 .mindfs 之前迁回主 checkout'
+      - 'server/internal/api/usecase/session_worktree.go:合并和关闭一样只能动「本会话拥有」或「无人占用」的 worktree'
       - 'server/internal/gitview/gitview.go:func RemoveWorktreeForce('
       - 'web/src/components/session/SessionViewerHeader.tsx:<SessionWorktreeButton control={worktree}'
       - 'web/src/components/session/SessionWorktreePanel.tsx:createPortal('
       - 'web/src/components/session/SessionHeaderMenu.tsx:已迁到标题栏的工作区按钮'
       - 'server/internal/api/session_meta_payload_test.go:TestSessionMetaPayloadIncludesWorkDir'
       - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeMigratesUploadsBeforeCleanup'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesOtherOwner'
       - 'web/tests/session-worktree-panel.test.mjs:工作区按钮必须在对话历史左侧'
       - 'web/tests/session-header-menu.test.mjs:⋯ 菜单不该再有 repoint'
