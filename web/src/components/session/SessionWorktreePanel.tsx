@@ -23,6 +23,8 @@ export type SessionWorktreeControl = {
   sessionKey: string;
   nodeId?: string;
   running: boolean;
+  /** 快照里的 work_dir；外部 repoint 后由 WS 推进，面板据此实时跟随。 */
+  workDir?: string;
 };
 
 export function SessionWorktreePanel({
@@ -38,6 +40,7 @@ export function SessionWorktreePanel({
     sessionKey: control.sessionKey,
     nodeId: control.nodeId,
     enabled: true,
+    workDir: control.workDir,
   });
 
   const [createOpen, setCreateOpen] = useState(false);

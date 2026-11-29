@@ -16,6 +16,7 @@ test("session-worktree-panel", async () => {
   const api = readFileSync(new URL("../src/services/session/sessionWorktreeApi.ts", import.meta.url), "utf8");
   const zh = readFileSync(new URL("../src/i18n/locales/zh-CN-sessions.ts", import.meta.url), "utf8");
   const en = readFileSync(new URL("../src/i18n/locales/en-US-sessions.ts", import.meta.url), "utf8");
+  const hook = readFileSync(new URL("../src/hooks/useSessionWorktree.ts", import.meta.url), "utf8");
 
   // 按钮在 history 之前（历史左侧），再是 ⋯。顺序即位置。
   const wtIndex = header.indexOf("<SessionWorktreeButton");
@@ -39,6 +40,15 @@ test("session-worktree-panel", async () => {
   assert.ok(!panel.includes("services/git/"), "面板不许直接 import git 数据 services");
   assert.ok(!button.includes("services/"), "按钮不许直接 import services");
   assert.ok(panel.includes("useSessionWorktree"));
+
+  // 外部 repoint 只会经 WS session.meta.updated 推进快照里的 work_dir（另一个客户端 /
+  // 看板）。面板打开期间必须把新值喂给 hook，并在变化时合并 + 整份重拉，
+  // 否则面板会一直显示打开时的旧快照。
+  assert.ok(sessionView.includes("workDir: selectedSessionSnapshot.work_dir"));
+  assert.ok(panel.includes("workDir: control.workDir"), "面板必须把快照 work_dir 传给 hook");
+  assert.ok(hook.includes("workDir?: string"), "hook 必须接收 work_dir");
+  assert.ok(hook.includes("mergeWorkDirIntoState"), "work_dir 变化必须合并进当前快照");
+  assert.ok(hook.includes("void reload()"), "work_dir 变化必须触发整份重拉");
 
   // 四类动作都走同一个端点
   assert.ok(api.includes("/worktree"));

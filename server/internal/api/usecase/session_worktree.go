@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -209,11 +210,21 @@ func (s *Service) createSessionWorktree(ctx context.Context, root fs.RootInfo, s
 	return s.RepointSession(ctx, RepointSessionInput{RootID: root.ID, Key: sess.Key, TargetPath: path})
 }
 
-// closeSessionWorktree 关掉一个 worktree：先把会话搬回主 checkout，再安全移除目录。
+// closeSessionWorktree 关掉一个 worktree：先安全移除目录，再把会话搬回主 checkout。
+//
+// 顺序不能反：先搬 cwd 再拆目录，RemoveWorktree 因 lock / 权限等非 dirty 原因失败时，
+// 会话已经指向主 checkout，而 worktree 目录还留在盘上，留下半截状态且重试无门。
 func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, sess *session.Session, in SessionWorktreeActionInput) error {
 	target := filepath.Clean(strings.TrimSpace(in.TargetPath))
 	item, err := s.findWorktree(ctx, root, target)
 	if err != nil {
+		// 上一次关闭已经拆掉目录、却卡在搬 cwd：目标正是会话当前 cwd 且目录确已不在时，
+		// 只补做搬运，让「重试关闭」可以收敛，而不是报「不是本仓库的 worktree」。
+		if sess != nil && sessionDirOf(sess) == target {
+			if _, statErr := os.Stat(target); os.IsNotExist(statErr) {
+				return s.repointOutOfWorktree(ctx, root.ID, sess)
+			}
+		}
 		return err
 	}
 	if item.IsMain {
@@ -250,11 +261,12 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 		return fmt.Errorf("工作区还有未提交的改动（%s），确认丢弃再加 force", strings.Join(blockers.UserChanges, "、"))
 	}
 
-	// 会话自己就在这个目录里：先搬回主 checkout（清 cwd + 归属并广播）。
-	// 这一步也会 pool.Close 掐断活进程，之后才动目录内容。
+	// 会话自己就在这个目录里：删的正是它的 cwd，活进程必须先停下。
+	// 这一步只做内存判断；被拒绝时还没动过任何文件。
 	if sessionDirOf(sess) == target {
-		if err := s.repointOutOfWorktree(ctx, root.ID, sess); err != nil {
-			return err
+		if pool := s.Registry.GetAgentPool(); pool != nil &&
+			pool.HasActiveUse(agentPoolSessionKey(sess.Key, session.InferAgentFromSession(sess))) {
+			return errors.New("会话正在回复，等这一轮结束再关闭工作区")
 		}
 	}
 
@@ -282,6 +294,14 @@ func (s *Service) closeSessionWorktree(ctx context.Context, root fs.RootInfo, se
 	}
 	if _, err := gitview.RemoveWorktreeDir(target); err != nil {
 		return err
+	}
+
+	// 目录真的拆掉了，才把会话搬回主 checkout。拆除失败时 cwd 仍指向原 worktree，
+	// 用户解锁 / 修权限后重试即可，不会出现「cwd 在主 checkout、目录还在」的半截状态。
+	if sessionDirOf(sess) == target {
+		if err := s.repointOutOfWorktree(ctx, root.ID, sess); err != nil {
+			return err
+		}
 	}
 
 	// 只有「已合并」且明确要删分支时才 -d；force 丢弃未合并提交时保留分支，可事后找回。
