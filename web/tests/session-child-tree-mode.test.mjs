@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import fs from "./source-map-fs.mjs";
+import path from "node:path";
+import ts from "typescript";
+import vm from "node:vm";
+import { test } from "vitest";
+
+// G-SP 2026-11-29：收展只有一个按钮、三种状态。默认全收；第一次点开最新 3 个；
+// 第二次全展开；第三次收回。任何「选中/运行中自动展开」都不参与。
+function loadModeModule() {
+  const sourcePath = path.resolve(
+    import.meta.dirname,
+    "../src/components/session/sessionChildTreeMode.ts",
+  );
+  const source = fs.readFileSync(sourcePath, "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const sandbox = { exports: {}, module: { exports: {} } };
+  vm.runInNewContext(compiled, sandbox, { filename: sourcePath });
+  return sandbox.exports;
+}
+
+const mode = loadModeModule();
+
+test("the only child-tree control cycles collapsed → recent three → all → collapsed", () => {
+  assert.equal(mode.childTreeMode({}, "parent"), 0, "没有显式状态时一律全收");
+  assert.equal(mode.nextChildMode(0), 1);
+  assert.equal(mode.nextChildMode(1), 2);
+  assert.equal(mode.nextChildMode(2), 0);
+  assert.equal(mode.childTreeMode({ parent: 1 }, "parent"), 1);
+  assert.equal(mode.childTreeMode({ parent: 99 }, "parent"), 0, "非法状态回落为全收");
+});
+
+test("recent mode renders the three newest loaded children regardless of source order", () => {
+  const children = [
+    { key: "old", updated_at: "2026-11-01T00:00:00Z" },
+    { key: "newest", updated_at: "2026-11-29T00:00:00Z" },
+    { key: "middle", updated_at: "2026-11-28T00:00:00Z" },
+    { key: "second", updated_at: "2026-11-28T12:00:00Z" },
+  ];
+  assert.equal(mode.visibleChildSessions(children, 0).length, 0, "全收档一行子会话都不铺");
+  assert.deepEqual(
+    Array.from(mode.visibleChildSessions(children, 1), (row) => row.key),
+    ["newest", "second", "middle"],
+  );
+  assert.equal(mode.visibleChildSessions(children, 2), children, "all 模式原样返回全部已加载子会话");
+});

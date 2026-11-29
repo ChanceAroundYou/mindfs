@@ -289,17 +289,22 @@ test("面板文案两种语言都有", () => {
   }
 });
 
-// 这条守的是「子会话能展开、却收不回来」那个 bug 的根因，不只是现象。
-test("子会话收展图标在三点菜单左侧，且只挂在被选中的父会话卡上", () => {
-  // 2026-11-28 用户决策：文本收展按钮换成图标，位置在「三点」（更多操作）左侧；
-  // 父级会话没被选中时按钮整个隐藏。
+// G-SP 2026-11-29：收展图标移到灯/时间左侧，三态循环；选中底铺满整行。
+test("子会话收展图标在灯/时间左侧，按三态循环，选中底覆盖整行", () => {
   const card = read("src/components/session/SessionCard.tsx");
   const toggleAt = card.indexOf("{childToggle && onToggleChildTree ?");
+  const statusAt = card.indexOf("{!editing ? (");
   const menuAt = card.indexOf("<SessionCardOverflowMenu");
   assert.ok(toggleAt > 0, "卡片必须渲染收展图标按钮");
-  assert.ok(menuAt > toggleAt, "收展图标必须在三点菜单左侧");
-  assert.match(card, /<ChildTreeChevronIcon expanded=\{childToggle\.expanded\}/, "复用系统原有的双箭头图标");
-  assert.match(card, /aria-label=\{childToggle\.expanded \? t\("common\.collapse"\) : t\("sessionList\.expandChildren"\)\}/);
+  assert.ok(toggleAt < statusAt, "收展图标必须在状态灯/时间左侧");
+  assert.ok(statusAt < menuAt, "灯/时间在三点菜单左侧");
+  assert.match(card, /<ChildTreeChevronIcon expanded=\{childToggle\.mode > 0\} \/>/, "复用系统原有的双箭头图标");
+  assert.match(card, /childTreeModeLabel\(childToggle\.mode, t\)/, "三态各有独立文案");
+
+  const outer = card.slice(card.indexOf("return ("), card.indexOf("data-session-top-lift"));
+  const inner = card.slice(card.indexOf("data-session-top-lift"), card.indexOf("<SessionCardIcon"));
+  assert.match(outer, /background: rowBackground/, "选中/悬停底铺满整行（含时间列与三点菜单）");
+  assert.doesNotMatch(inner, /background: rowBackground/, "内层名字盒不再单独画一块底");
 });
 
 test("ToggleRowButton 只剩「加载更多」，不再承担收展", () => {
@@ -335,19 +340,23 @@ test("只有卡片上的收展图标，没有「全部收起」兜底行", () =>
       "i18n 里的兜底文案应一并删掉",
     );
   }
-  // 两个列表都只经 same-path handler 调 collapseChild，没有散落的 onCollapse。
+  // 两个列表都只经同一个 cycleChild 接线；不再有独立的 collapse-child 通道。
   assert.doesNotMatch(code, /onCollapse=/, "列表里不再有 onCollapse 接线");
   assert.doesNotMatch(multiList.replace(/^\s*\/\/.*$/gm, ""), /onCollapse=/, "多项目列表不再有 onCollapse 接线");
-  assert.match(code, /childTree\.collapseChild\(session\)/, "单项目图标收起走共享 hook");
-  assert.match(multiList, /collapseChild\(session, group\.rootId, groupNodeId\)/, "多项目图标收起带 rootId 和 nodeId");
+  assert.match(code, /childTree\.cycleChild\(session, childToggle\.mode\)/, "单项目三态循环走共享 hook");
+  assert.match(
+    multiList,
+    /cycleChild\(session, childToggle\.mode, group\.rootId, groupNodeId\)/,
+    "多项目三态循环带 rootId 和 nodeId",
+  );
 });
 
-test("文本行只在展开后还有下一批时出现，只做加载更多", () => {
+test("文本行只在全展开且还有下一批时出现，只做加载更多", () => {
   const childTree = read("src/components/session/useSessionChildTree.ts");
   assert.match(
     childTree,
-    /if \(active && expanded && childrenHasMore\[key\]\) \{\s*rows\.push\(\{ type: "child-toggle", parent: item, expanded \}\);/,
-    "加载更多行只在展开且 hasMore 时出现",
+    /if \(mode === 2 && childrenHasMore\[key\]\) \{\s*rows\.push\(\{ type: "child-toggle", parent: item \}\);/,
+    "加载更多行只在全展开且 hasMore 时出现",
   );
   const list = read("src/components/session/SessionList.tsx");
   const multiList = read("src/components/session/MultiProjectSessionList.tsx");
@@ -359,11 +368,7 @@ test("文本行只在展开后还有下一批时出现，只做加载更多", ()
   }
 });
 
-test("buildRows 的读键与写键用同一个 childStateKey 调用形状（含 nodeId）", () => {
-  // 算错键的表现极具迷惑性：行照样显示「已展开」（那个只看 React 局部 state 的
-  // row.expanded），点下去却毫无反应 —— 因为写入写的是另一个键。
-  // 读键（render 里）必须带上 nodeId，与 handleChildToggle 的三参数版本一致。
-  // buildRows 里那处是第三个读键，同样要带 —— 它决定「哪些子会话被铺出来」。
+test("buildRows 的读键与写键用同一个 stateKey 调用形状（含 nodeId）", () => {
   const multiList = read("src/components/session/MultiProjectSessionList.tsx");
   const childTree = read("src/components/session/useSessionChildTree.ts");
   assert.match(
@@ -373,12 +378,12 @@ test("buildRows 的读键与写键用同一个 childStateKey 调用形状（含 
   );
   assert.match(
     childTree,
-    /const key = stateKey\(row\.parent, scope\);/,
-    "共享 toggleChild 必须通过同一个 stateKey 写入作用域状态",
+    /const key = stateKey\(parent, scope\);/,
+    "共享 cycleChild 必须通过同一个 stateKey 写入作用域状态",
   );
   assert.match(
     multiList,
-    /collapseChild\(session, group\.rootId, groupNodeId\)/,
-    "多项目收起必须传 rootId 和 nodeId",
+    /cycleChild\(session, childToggle\.mode, group\.rootId, groupNodeId\)/,
+    "多项目三态循环必须传 rootId 和 nodeId",
   );
 });

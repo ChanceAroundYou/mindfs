@@ -95,18 +95,9 @@ export function SessionList({
     };
   }, []);
 
-  const handleChildToggle = (row: Extract<VisibleSessionRow, { type: "child-toggle" }>) =>
-    childTree.toggleChild(row, sessions);
-
-  // 卡片上的收展图标：展开 → 直接收起；收起 → 走 toggleChild 带上首批子会话。
-  // 不能复用 toggleChild 处理展开态（它展开且还有下一批时会去「加载更多」）。
-  const handleChildTreeToggle = (session: SessionItem, expanded: boolean) => {
-    if (expanded) {
-      childTree.collapseChild(session);
-      return;
-    }
-    void childTree.toggleChild({ type: "child-toggle", parent: session, expanded: false }, sessions);
-  };
+  // 文本行只翻页；卡片上的图标统一走共享 hook 的三态循环。
+  const handleChildLoadMore = (row: Extract<VisibleSessionRow, { type: "child-toggle" }>) =>
+    childTree.loadMoreChildren(row, sessions);
 
   return (
     <div
@@ -328,10 +319,10 @@ export function SessionList({
                     key={`children-toggle-${row.parent.key}`}
                     loading={loading}
                     label={loading ? t("sessionList.loading") : t("sessionList.loadMoreChildren")}
-                    showExpandIcon={!loading}
+                    showExpandIcon={false}
                     marginLeft={SUB_SESSION_ICON_OFFSET}
                     marginBottom="2px"
-                    onClick={() => void handleChildToggle(row)}
+                    onClick={() => void handleChildLoadMore(row)}
                   />
                 );
               }
@@ -350,7 +341,7 @@ export function SessionList({
                   syncing={isSessionSyncing(session, syncingSessionKeys)}
                   childToggle={childToggle}
                   onToggleChildTree={
-                    childToggle ? () => handleChildTreeToggle(session, childToggle.expanded) : undefined
+                    childToggle ? () => void childTree.cycleChild(session, childToggle.mode) : undefined
                   }
                   onSelect={onSelect}
                   onSync={onSync}

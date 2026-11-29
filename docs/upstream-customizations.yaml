@@ -17943,3 +17943,56 @@ groups:
       - 'web/src/app/useAppSessionSnapshots.ts:pending 只认 multiProjectPendingByKey'
       - 'web/src/app/useAppSessionSnapshots.ts:pending: !!multiProjectPendingByKey['
       - 'web/tests/pending-single-source.test.mjs:presence 树里不能再让列表快照的 pending 覆盖 multiProjectPendingByKey'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-SP
+    title: "子会话树：唯一三态按钮 + 选中整行高亮"
+    kind: feature
+    symptom: |
+      2026-11-29：子会话「默认收起」在 G-JI 之后仍有漏网 —— 被选中的会话会把祖先
+      链整条展开，运行中的会话也会连带展开，任务组里选中成员时整组成员被强制铺开。
+      收展图标排在状态灯/时间右侧，和任务组的整行高亮不一致：选中会话只有名字那块
+      带底色，时间列与三点菜单留白。
+    why: |
+      用户明确要求「默认全收」是无条件的第一档，不能由选中、运行中、任务组成员身份
+      这些派生条件悄悄改写；收展只保留一个按钮，点击按全收 → 最新 3 个 → 全展开循环。
+      上游没有这套子会话树视图，也没有把选中底铺到整行的卡片布局；合上游后若恢复
+      activeParents / taskGroupShowsMembers 或把底色搬回内层名字盒，上述症状原样回来。
+      文本行只做分页，不充当第二个收展开关。
+    files:
+      - docs/plans/README.md
+      - docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md
+      - web/src/components/session/MultiProjectSessionList.tsx
+      - web/src/components/session/SessionCard.tsx
+      - web/src/components/session/SessionList.tsx
+      - web/src/components/session/sessionChildTreeMode.ts
+      - web/src/components/session/sessionListTypes.ts
+      - web/src/components/session/sessionTaskGroups.ts
+      - web/src/components/session/useMultiProjectSessionList.ts
+      - web/src/components/session/useSessionChildTree.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+    tests:
+      - web/tests/archived-panel.test.mjs
+      - web/tests/session-child-tree-mode.test.mjs
+      - web/tests/session-child-tree.test.mjs
+      - web/tests/session-task-group.test.mjs
+    anchors:
+      - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
+      - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认，包括选中/运行中的父会话也不自动展开）'
+      - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, 3);'
+      - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
+      - 'web/src/components/session/useSessionChildTree.ts:!!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0'
+      - 'web/src/components/session/useSessionChildTree.ts:if (current === 0 && next === 1) await loadChildren(parent, scope);'
+      - 'web/src/components/session/useSessionChildTree.ts:if (mode === 2 && childrenHasMore[key]) {'
+      - 'web/src/components/session/useSessionChildTree.ts:const expanded = !!expandedTaskGroups[entry.taskId];'
+      - 'web/src/components/session/sessionListTypes.ts:childToggle?: { mode: ChildTreeMode; loading: boolean };'
+      - 'web/src/components/session/SessionCard.tsx:G-SP：选中/悬停底铺满整行'
+      - 'web/src/components/session/SessionCard.tsx:aria-label={childTreeModeLabel(childToggle.mode, t)}'
+      - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon expanded={childToggle.mode > 0} />'
+      - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
+      - 'web/tests/session-child-tree.test.mjs:no selected/running ancestor chain or task-group forcing'
+      - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'
+      - 'web/tests/archived-panel.test.mjs:收展图标必须在状态灯/时间左侧'
+      - 'web/tests/archived-panel.test.mjs:选中/悬停底铺满整行（含时间列与三点菜单）'

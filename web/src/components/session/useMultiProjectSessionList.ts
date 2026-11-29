@@ -13,6 +13,7 @@ import {
   writePins,
 } from "../../services/pins";
 
+import type { ChildTreeMode } from "./sessionChildTreeMode";
 import type {
   ProjectSessionGroup,
   SessionItem,
@@ -164,14 +165,14 @@ export function useMultiProjectSessionList({
   const buildRows = (items: SessionItem[], rootId: string, nodeId = "") =>
     childTree.buildRows(items, { rootId, nodeId });
   const toggleTaskGroup = (taskId: string) => childTree.toggleTaskGroup(taskId);
-  const handleChildToggle = (
+  const loadMoreChildren = (
     row: Extract<VisibleSessionRow, { type: "child-toggle" }>,
     items: SessionItem[],
     rootId: string,
     nodeId = "",
-  ) => childTree.toggleChild(row, items, { rootId, nodeId });
-  const collapseChild = (parent: SessionItem, rootId: string, nodeId = "") =>
-    childTree.collapseChild(parent, { rootId, nodeId });
+  ) => childTree.loadMoreChildren(row, items, { rootId, nodeId });
+  const cycleChild = (parent: SessionItem, current: ChildTreeMode, rootId: string, nodeId = "") =>
+    childTree.cycleChild(parent, current, { rootId, nodeId });
 
   const topLevelSessionsForGroup = (sessions: SessionItem[]) =>
     sessions.filter((session) => !String(session.parent_session_key || "").trim());
@@ -277,8 +278,8 @@ export function useMultiProjectSessionList({
     groupScopeKey,
     buildRows,
     toggleTaskGroup,
-    handleChildToggle,
-    collapseChild,
+    loadMoreChildren,
+    cycleChild,
     loadingChildren,
     childrenHasMore,
     childStateKey,

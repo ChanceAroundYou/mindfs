@@ -15,6 +15,9 @@ export const zhCNSessions = {
   "sessionList.loadMore": "加载更多",
   "sessionList.loadMoreChildren": "加载更多子会话",
   "sessionList.expandChildren": "展开子会话",
+  "sessionList.childTreeCollapsed": "子会话：全部收起（点按展开最新 3 个）",
+  "sessionList.childTreeRecent": "子会话：已展开最新 3 个（点按全部展开）",
+  "sessionList.childTreeAll": "子会话：全部展开（点按全部收起）",
   "sessionList.remainingChildren": "还有 {count} 个子会话",
   "sessionList.remainingSessions": "还有 {count} 个会话",
   // 同一个任务的多个会话在侧栏里收成一组（方案 A：只改展示，不动数据）。

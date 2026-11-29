@@ -259,21 +259,6 @@ export function taskGroupAggregateState(members: readonly SessionItem[]): TaskGr
 }
 
 /**
- * 分组这一行展开不展开（2026-11-20 用户决策：默认收起，点分组头展开，
- * 和子会话的展开一个逻辑）。选中的会话在组内时强制展开 —— 否则用户点进
- * 一条会话、它自己却从列表里消失，选区就丢了。
- */
-export function taskGroupShowsMembers(
-  expanded: Record<string, boolean>,
-  taskId: string,
-  members: SessionItem[],
-  selectedKey: string,
-): boolean {
-  if (selectedKey && members.some((member) => member.key === selectedKey)) return true;
-  return !!expanded[taskId];
-}
-
-/**
  * 剥掉组内会话名里与分组头重复的共享前缀（2026-11-20 用户决策：子会话不再
  * 重复显示「任务名 · 」）。
  *

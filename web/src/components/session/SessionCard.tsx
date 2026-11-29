@@ -7,6 +7,7 @@ import {
   ChevronLeftIcon,
   inlineActionStyle,
 } from "./sessionCardHelpers";
+import type { ChildTreeMode } from "./sessionChildTreeMode";
 import type { SessionItem } from "./sessionListTypes";
 
 import { useSessionCard } from "./useSessionCard";
@@ -19,6 +20,12 @@ import {
   TOP_BADGE_LIFT_PX,
   hasSessionTopBadges,
 } from "./SessionCardTopBadges";
+
+function childTreeModeLabel(mode: ChildTreeMode, t: ReturnType<typeof useI18n>["t"]): string {
+  if (mode === 1) return t("sessionList.childTreeRecent");
+  if (mode === 2) return t("sessionList.childTreeAll");
+  return t("sessionList.childTreeCollapsed");
+}
 
 function SessionCard({
   session,
@@ -61,8 +68,8 @@ function SessionCard({
   onDelete?: (session: SessionItem) => void;
   onArchive?: (session: SessionItem, archived: boolean) => Promise<boolean> | boolean;
   // childToggle：仅当这条会话被选中且带子会话时由 buildRows 给出，
-  // 卡片在三点菜单左侧渲染收展图标；未选中时字段缺席，按钮整个不渲染。
-  childToggle?: { expanded: boolean; loading: boolean };
+  // 卡片在灯/时间左侧渲染三态收展图标；未选中时字段缺席，按钮整个不渲染。
+  childToggle?: { mode: ChildTreeMode; loading: boolean };
   onToggleChildTree?: () => void;
 }) {
   const card = useSessionCard({ session, sessionByKey, selected, nodeColor, parentHighlighted, syncing, onRename });
@@ -115,6 +122,9 @@ function SessionCard({
         padding: "2px 0",
         borderRadius: "8px",
         position: "relative",
+        // G-SP：选中/悬停底铺满整行（含时间列与三点菜单），和任务组整行高亮一致。
+        background: rowBackground,
+        transition: "background 0.15s ease",
         // 子代理的折角回到名字前：保留原有 10px 子层级缩进，和普通会话图标位一起布局。
         // 子代理与任务分组内的会话共用同一级缩进：前者本来就是子层级，后者是
         // 分组头的从属行（2026-11-20 方案 A）。
@@ -125,18 +135,16 @@ function SessionCard({
         data-session-top-lift={liftTop ? "" : undefined}
         style={{
           textAlign: "left" as const,
-          // 借位就是这一张底本身：负外边距把盒顶提上去，等量补进上内边距让名字留在原位，
+          // 借位就是这一张盒本身：负外边距把盒顶提上去，等量补进上内边距让名字留在原位，
           // 外边距盒总高不变 —— 行高、行距、后面的会话都不动。
-          // 横向也就只到这里（不含时间列与 ⋯ 菜单），和没徽标的选中行同宽；
-          // 另起一块绝对定位的底会铺满整行，那才是「借位版选中框面积过大」。
-          // 代价是提起的这段底会伸进上一行：行距必须 ≥ 提多少（见 SESSION_ROW_GAP_PX，
-          // 由上面那排徽标的高度反推出来），否则两层半透明底叠在一起就是 2026-11-28 那次
+          // 底色已交给整行（见外层 rowBackground），这里只留边框与布局。
+          // 代价是提起的这段盒会伸进上一行：行距必须 ≥ 提多少（见 SESSION_ROW_GAP_PX，
+          // 由上面那排徽标的高度反推出来），否则两层半透明边框叠在一起就是 2026-11-28 那次
           // 「会话列表相互覆盖」。
           marginTop: liftTop ? `-${liftTop}px` : 0,
           padding: editing ? "7px 0 7px 2px" : `${7 + liftTop}px 4px 7px 2px`,
           borderRadius: "8px",
           border: "1px solid transparent",
-          background: rowBackground,
           flex: 1,
           minWidth: 0,
           display: "flex",
@@ -349,6 +357,37 @@ function SessionCard({
 
       </div>
 
+      {childToggle && onToggleChildTree ? (
+        <button
+          type="button"
+          aria-label={childTreeModeLabel(childToggle.mode, t)}
+          title={childTreeModeLabel(childToggle.mode, t)}
+          disabled={childToggle.loading}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleChildTree();
+          }}
+          style={{
+            flexShrink: 0,
+            width: "20px",
+            height: "24px",
+            marginLeft: "2px",
+            border: "none",
+            borderRadius: "6px",
+            padding: 0,
+            background: "transparent",
+            color: "var(--text-secondary)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: childToggle.loading ? "default" : "pointer",
+            opacity: childToggle.loading ? 0.45 : 0.85,
+          }}
+        >
+          <ChildTreeChevronIcon expanded={childToggle.mode > 0} />
+        </button>
+      ) : null}
+
       {!editing ? (
         <div
           style={{
@@ -429,37 +468,6 @@ function SessionCard({
             </span>
           )}
         </div>
-      ) : null}
-
-      {childToggle && onToggleChildTree ? (
-        <button
-          type="button"
-          aria-label={childToggle.expanded ? t("common.collapse") : t("sessionList.expandChildren")}
-          title={childToggle.expanded ? t("common.collapse") : t("sessionList.expandChildren")}
-          disabled={childToggle.loading}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleChildTree();
-          }}
-          style={{
-            flexShrink: 0,
-            width: "20px",
-            height: "24px",
-            marginLeft: "2px",
-            border: "none",
-            borderRadius: "6px",
-            padding: 0,
-            background: "transparent",
-            color: "var(--text-secondary)",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: childToggle.loading ? "default" : "pointer",
-            opacity: childToggle.loading ? 0.45 : 0.85,
-          }}
-        >
-          <ChildTreeChevronIcon expanded={childToggle.expanded} />
-        </button>
       ) : null}
 
       <SessionCardOverflowMenu

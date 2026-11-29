@@ -6,57 +6,40 @@ import { test } from "vitest";
 const read = (relative) => fs.readFileSync(path.resolve(import.meta.dirname, "../src", relative), "utf8");
 const hook = read("components/session/useSessionChildTree.ts");
 
-test("shared child-tree hook owns the common tree state machine", () => {
-  for (const state of ["expandedChildren", "loadingChildren", "childrenHasMore"]) {
-    assert.match(hook, new RegExp(`const \\[${state}, set`), `${state} must be owned by the shared hook`);
-  }
-  assert.match(hook, /parseForkSessionSource\(item\.source\)/, "fork sessions remain top-level");
-  assert.match(
-    hook,
-    /useState<Record<string, boolean>>\(\{\}\)/,
-    "child expansion starts empty — sub-sessions default collapsed (2026-11-28)",
-  );
-  assert.doesNotMatch(hook, /slice\(0, COLLAPSED_CHILD_SESSION_LIMIT\)/, "no default three-child preview");
-  assert.match(hook, /const toggleChild = async/, "pagination and expansion transition stay together");
+// G-SP 2026-11-29：子会话树只剩一个三态按钮。默认全收，没有「选中/运行中自动展开」。
+test("hook owns the single three-state expansion map and clears it on selection change", () => {
+  assert.match(hook, /useState<Record<string, ChildTreeMode>>\(\{\}\)|useState<ChildExpansionMap>\(\{\}\)/, "三态表初始为空");
+  assert.match(hook, /setExpandedChildren\(\{\}\)/, "换会话/节点时全部复位为全收");
+  assert.match(hook, /childTreeMode\(expandedChildren, key\)/, "行派生只读这一份三态表");
+  assert.match(hook, /pruneChildState/, "失效的会话状态仍被清理");
 });
 
-test("collapsed sub-sessions keep only the selected/running chain", () => {
-  assert.match(hook, /function isRunningSession/, "running predicate must exist");
-  assert.match(hook, /item\.pending === true/);
-  assert.match(hook, /item\.presence === "running"/);
-  assert.match(hook, /item\.presence === "awaiting"/);
+test("no selected/running ancestor chain or task-group forcing can expand a child tree by default", () => {
+  assert.doesNotMatch(hook, /activeParents/, "不再维护选中/运行中的祖先链");
+  assert.doesNotMatch(hook, /isRunningSession/, "运行中状态不再影响子会话可见性");
+  assert.doesNotMatch(hook, /taskGroupShowsMembers/, "选中的任务组成员不再自动展开");
+  assert.match(hook, /visibleChildSessions\(children, mode\)/, "可见子会话完全由三态决定");
+});
+
+test("only the selected parent gets a card toggle, and it reports the current mode", () => {
   assert.match(
     hook,
-    /for \(const item of items\) \{\s*if \(!isRunningSession\(item\)\) continue;\s*activeParents\.add\(item\.key\)/,
-    "running sessions and their ancestor chain must join activeParents",
-  );
-  assert.match(
-    hook,
-    /visible = active \? \(expanded \? children : collapsedChildSessions\(children, activeParents\)\) : \[\]/,
-    "collapsed view only shows the selected/running chain",
-  );
-  assert.match(
-    hook,
-    /function collapsedChildSessions[\s\S]*children\.filter\(\(child\) => activeParents\.has\(child\.key\)\)/,
-    "collapsed helper filters by the active chain instead of taking the first N",
-  );
-  assert.match(
-    hook,
-    /children\.length > 0 && !!selectedKey && scopeMatches && item\.key === selectedKey/,
-    "the toggle only attaches to the selected parent session",
+    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,80}\? \{ mode, loading: !!loadingChildren\[key\] \}/,
+    "按钮仍只挂在被选中的父会话卡上，并带当前档位",
   );
 });
 
-test("child expansion resets when the selected session changes", () => {
-  assert.match(
-    hook,
-    /if \(selectionRef\.current !== selectionId\)[\s\S]*setExpandedChildren\(\{\}\)/,
-    "switching the selected session clears expansion state",
-  );
-  const multi = read("components/session/useMultiProjectSessionList.ts");
-  assert.doesNotMatch(multi, /initialExpandedChildren/, "multi-project no longer seeds expansion from storage");
-  assert.doesNotMatch(multi, /EXPANDED_CHILDREN_STORAGE_KEY/, "child expansion is not persisted");
-  assert.doesNotMatch(multi, /sessionPanelExpandedChildren/, "no localStorage key for child expansion");
+test("the card toggle cycles all three states through one shared action", () => {
+  assert.match(hook, /const cycleChild = async \(parent: SessionItem, current: ChildTreeMode/, "三态循环复用同一动作");
+  assert.match(hook, /const next = nextChildMode\(current\);/, "循环顺序由纯函数唯一决定");
+  assert.match(hook, /\[key\]: next/, "写入的是当前作用域的键");
+  assert.doesNotMatch(hook, /collapseChild/, "不再保留单独的收起入口");
+});
+
+test("load-more is pagination only and exists in the fully expanded state", () => {
+  assert.match(hook, /const loadMoreChildren = async \(row/, "加载更多与三态循环彻底分开");
+  assert.match(hook, /if \(mode === 2 && childrenHasMore\[key\]\)/, "只有全展开才可能出加载更多行");
+  assert.match(hook, /rows\.push\(\{ type: "child-toggle", parent: item \}\)/, "文本行不再带 expanded");
 });
 
 test("both sidebar paths delegate child trees to the shared hook", () => {

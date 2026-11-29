@@ -65,8 +65,8 @@ export function MultiProjectSessionList({
     groupScopeKey,
     buildRows,
     toggleTaskGroup,
-    handleChildToggle,
-    collapseChild,
+    loadMoreChildren,
+    cycleChild,
     loadingChildren,
     childStateKey,
     topLevelSessionsForGroup,
@@ -226,10 +226,10 @@ export function MultiProjectSessionList({
                             key={`children-toggle-${groupNodeId}::${group.rootId}-${row.parent.key}`}
                             loading={loadingChild}
                             label={loadingChild ? t("sessionList.loading") : t("sessionList.loadMoreChildren")}
-                            showExpandIcon={!loadingChild}
+                            showExpandIcon={false}
                             marginLeft={SUB_SESSION_ICON_OFFSET}
                             marginBottom="2px"
-                            onClick={() => void handleChildToggle(row, group.sessions, group.rootId, groupNodeId)}
+                            onClick={() => void loadMoreChildren(row, group.sessions, group.rootId, groupNodeId)}
                           />
                         );
                       }
@@ -252,18 +252,7 @@ export function MultiProjectSessionList({
                           childToggle={childToggle}
                           onToggleChildTree={
                             childToggle
-                              ? () => {
-                                  if (childToggle.expanded) {
-                                    collapseChild(session, group.rootId, groupNodeId);
-                                    return;
-                                  }
-                                  void handleChildToggle(
-                                    { type: "child-toggle", parent: session, expanded: false },
-                                    group.sessions,
-                                    group.rootId,
-                                    groupNodeId,
-                                  );
-                                }
+                              ? () => void cycleChild(session, childToggle.mode, group.rootId, groupNodeId)
                               : undefined
                           }
                           onSelect={onSelect}
