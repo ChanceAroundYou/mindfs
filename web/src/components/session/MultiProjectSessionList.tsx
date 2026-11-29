@@ -252,7 +252,7 @@ export function MultiProjectSessionList({
                           childToggle={childToggle}
                           onToggleChildTree={
                             childToggle
-                              ? () => void cycleChild(session, childToggle.mode, group.rootId, groupNodeId)
+                              ? () => void cycleChild(session, childToggle, group.rootId, groupNodeId)
                               : undefined
                           }
                           onSelect={onSelect}

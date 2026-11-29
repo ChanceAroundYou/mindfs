@@ -5,7 +5,7 @@ import {
   nextChildMode,
   visibleChildSessions,
   type ChildExpansionMap,
-  type ChildTreeMode,
+  type ChildTreeToggleState,
 } from "./sessionChildTreeMode";
 import { parseForkSessionSource } from "./sessionListShared";
 import { orderTaskGroupedRows, rememberTaskSessions, taskSessionSeenCount } from "./sessionTaskGroups";
@@ -82,7 +82,12 @@ export function useSessionChildTree({
       // 按钮仍只挂在被选中的父会话卡上，位置在灯/时间左侧。
       const childToggle =
         !!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0
-          ? { mode, loading: !!loadingChildren[key] }
+          ? {
+              mode,
+              loading: !!loadingChildren[key],
+              childCount: children.length,
+              hasMore: !!childrenHasMore[key],
+            }
           : undefined;
       rows.push({ type: "session", session: item, nested, stripNamePrefix, childToggle });
       visible.forEach((child) => append(child, nested));
@@ -133,12 +138,17 @@ export function useSessionChildTree({
   };
 
   // 同一个按钮按 全收 → 最新 3 个 → 全展开 → 全收 循环。
-  // 只有从全收进入第一档时拉首批子会话；第二档只是放宽可见范围。
-  const cycleChild = async (parent: SessionItem, current: ChildTreeMode, scope: Scope = {}) => {
+  // 已加载子会话不超过 3 条且没有下一页时，第一档就是全展开，下一次点击直接收回，
+  // 不再经过一个内容完全相同的「全展开」档。
+  const cycleChild = async (
+    parent: SessionItem,
+    toggle: ChildTreeToggleState,
+    scope: Scope = {},
+  ) => {
     const key = stateKey(parent, scope);
-    const next = nextChildMode(current);
+    const next = nextChildMode(toggle.mode, toggle.childCount, toggle.hasMore);
     setExpandedChildren((prev) => ({ ...prev, [key]: next }));
-    if (current === 0 && next === 1) await loadChildren(parent, scope);
+    if (toggle.mode === 0 && next === 1) await loadChildren(parent, scope);
   };
 
   // 加载更多只翻页，不改档位；没有它，「全展开」只能看到服务端首批。

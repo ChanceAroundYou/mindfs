@@ -10,7 +10,7 @@ to resume their old TODOs or baselines.
 
 ## Active
 
-- [子会话树收展与整行选中](../superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md) — Plan 2026-11-29，Scope: G-SP。默认全收；删掉 selected/running 祖先链、load-more 等其它收展入口；按钮移到灯/时间左侧，点击三态循环（全收/展开最新 3 个/全展开）；选中会话整行高亮对齐任务组。只提交，不部署。
+- [子会话树收展与整行选中](../superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md) — Plan 2026-11-29，Scope: G-SP。默认全收；删掉 selected/running 祖先链、load-more 等其它收展入口；按钮移到灯/时间左侧，单右/单下/双下三态循环（子会话 ≤3 条时单下即全部，再点收起）；选中会话整行高亮对齐任务组。本机前端已安装，未推送、未重启。
 
 - [会话尾部重构：轮次控件行 · 常驻状态条](../superpowers/plans/2026-11-28-session-tail-controls-and-status-bar.md) — Plan 2026-11-28，Scope: G-SK，任务 #137。用户报底部控件/统计仍时有时无、重复、运行中闪现；复现出三个确定性根因：①会话级 `context_window` 补丁只改最后一个条目，拆散同一轮的 `TurnMeta` 对象 → 两条控件行；②≥5 张同类工具卡分组时丢掉 `turnMeta` → 以工具卡收尾的轮次没有控件行，且可跨轮合并；③控件可见性依赖客户端 `isStreaming`（5 秒 pending 轮询翻转）→ 已结束轮次也跟着闪。另有空轮次合成 `turn_meta` 假行、每轮重复渲染模型/用量。重构：`TurnMeta` 增加 `turnKey` 与 `completed`（`seq > 0` = 服务端已持久化），工具分组按身份合并并携带身份；控件位置由纯函数 `collectCompletedTurnEndIndices` 唯一决定，只显示复制/fork/完成时间；模型/上下文/缓存移到底部常驻 `SessionViewerStatusBar`（等待指示器之后、关联文件之前），每个字段各取最近一次有值的 exchange、会话级兜底、缺失隐藏。删除 `applySessionContextWindow`、`isAssistantFlowEnd`、`turn_meta` 假行与会话级窗口入参。全量 Web 门禁绿（1075 条），待 `build-web` / `check-upstream`；本机重启仍由用户执行，未 push / 未部署。
 

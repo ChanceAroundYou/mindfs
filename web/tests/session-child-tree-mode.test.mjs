@@ -25,9 +25,12 @@ const mode = loadModeModule();
 
 test("the only child-tree control cycles collapsed → recent three → all → collapsed", () => {
   assert.equal(mode.childTreeMode({}, "parent"), 0, "没有显式状态时一律全收");
-  assert.equal(mode.nextChildMode(0), 1);
-  assert.equal(mode.nextChildMode(1), 2);
-  assert.equal(mode.nextChildMode(2), 0);
+  assert.equal(mode.nextChildMode(0, 9), 1);
+  assert.equal(mode.nextChildMode(1, 9), 2, "子会话多到单下箭头装不下时才进全展开");
+  assert.equal(mode.nextChildMode(1, 4), 2);
+  assert.equal(mode.nextChildMode(1, 3), 0, "3 条已经是全部，下一次直接收起");
+  assert.equal(mode.nextChildMode(1, 2, true), 2, "还有下一页时单下箭头仍未铺全");
+  assert.equal(mode.nextChildMode(2, 9), 0);
   assert.equal(mode.childTreeMode({ parent: 1 }, "parent"), 1);
   assert.equal(mode.childTreeMode({ parent: 99 }, "parent"), 0, "非法状态回落为全收");
 });

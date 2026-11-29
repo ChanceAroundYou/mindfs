@@ -1,7 +1,7 @@
 import type React from "react";
 import type { DirectorySortMode } from "../../services/prefs/directorySort";
 import type { RelatedWorktree, SessionAuxFlags } from "../../shared/sessionTypes";
-import type { ChildTreeMode } from "./sessionChildTreeMode";
+import type { ChildTreeToggleState } from "./sessionChildTreeMode";
 
 export type SessionType = "chat" | "plugin" | "command";
 
@@ -86,7 +86,7 @@ export type VisibleSessionRow =
       session: SessionItem;
       nested?: boolean;
       stripNamePrefix?: string;
-      childToggle?: { mode: ChildTreeMode; loading: boolean };
+      childToggle?: ChildTreeToggleState & { loading: boolean };
     }
   // task-group：按 task_id 分组的容器行，成员紧随其后。默认折叠，只由分组头上的
   // 按钮显式切换；成员被选中不再自动展开。

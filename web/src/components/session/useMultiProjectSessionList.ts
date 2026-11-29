@@ -13,7 +13,7 @@ import {
   writePins,
 } from "../../services/pins";
 
-import type { ChildTreeMode } from "./sessionChildTreeMode";
+import type { ChildTreeToggleState } from "./sessionChildTreeMode";
 import type {
   ProjectSessionGroup,
   SessionItem,
@@ -171,8 +171,8 @@ export function useMultiProjectSessionList({
     rootId: string,
     nodeId = "",
   ) => childTree.loadMoreChildren(row, items, { rootId, nodeId });
-  const cycleChild = (parent: SessionItem, current: ChildTreeMode, rootId: string, nodeId = "") =>
-    childTree.cycleChild(parent, current, { rootId, nodeId });
+  const cycleChild = (parent: SessionItem, toggle: ChildTreeToggleState, rootId: string, nodeId = "") =>
+    childTree.cycleChild(parent, toggle, { rootId, nodeId });
 
   const topLevelSessionsForGroup = (sessions: SessionItem[]) =>
     sessions.filter((session) => !String(session.parent_session_key || "").trim());

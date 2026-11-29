@@ -7,7 +7,10 @@ import {
   ChevronLeftIcon,
   inlineActionStyle,
 } from "./sessionCardHelpers";
-import type { ChildTreeMode } from "./sessionChildTreeMode";
+import {
+  RECENT_CHILD_LIMIT,
+  type ChildTreeToggleState,
+} from "./sessionChildTreeMode";
 import type { SessionItem } from "./sessionListTypes";
 
 import { useSessionCard } from "./useSessionCard";
@@ -21,9 +24,15 @@ import {
   hasSessionTopBadges,
 } from "./SessionCardTopBadges";
 
-function childTreeModeLabel(mode: ChildTreeMode, t: ReturnType<typeof useI18n>["t"]): string {
-  if (mode === 1) return t("sessionList.childTreeRecent");
-  if (mode === 2) return t("sessionList.childTreeAll");
+function childTreeModeLabel(toggle: ChildTreeToggleState, t: ReturnType<typeof useI18n>["t"]): string {
+  if (toggle.mode === 1) {
+    // 单下箭头这一档在子会话不超过 3 条且没有下一页时已经是「全部」，
+    // 文案不能再说「最新 3 个」，否则用户会以为还有没展开的内容。
+    return toggle.childCount > RECENT_CHILD_LIMIT || toggle.hasMore
+      ? t("sessionList.childTreeRecent")
+      : t("sessionList.childTreeAll");
+  }
+  if (toggle.mode === 2) return t("sessionList.childTreeAll");
   return t("sessionList.childTreeCollapsed");
 }
 
@@ -69,7 +78,7 @@ function SessionCard({
   onArchive?: (session: SessionItem, archived: boolean) => Promise<boolean> | boolean;
   // childToggle：仅当这条会话被选中且带子会话时由 buildRows 给出，
   // 卡片在灯/时间左侧渲染三态收展图标；未选中时字段缺席，按钮整个不渲染。
-  childToggle?: { mode: ChildTreeMode; loading: boolean };
+  childToggle?: ChildTreeToggleState & { loading: boolean };
   onToggleChildTree?: () => void;
 }) {
   const card = useSessionCard({ session, sessionByKey, selected, nodeColor, parentHighlighted, syncing, onRename });
@@ -360,8 +369,8 @@ function SessionCard({
       {childToggle && onToggleChildTree ? (
         <button
           type="button"
-          aria-label={childTreeModeLabel(childToggle.mode, t)}
-          title={childTreeModeLabel(childToggle.mode, t)}
+          aria-label={childTreeModeLabel(childToggle, t)}
+          title={childTreeModeLabel(childToggle, t)}
           disabled={childToggle.loading}
           onClick={(event) => {
             event.stopPropagation();
@@ -384,7 +393,7 @@ function SessionCard({
             opacity: childToggle.loading ? 0.45 : 0.85,
           }}
         >
-          <ChildTreeChevronIcon expanded={childToggle.mode > 0} />
+          <ChildTreeChevronIcon mode={childToggle.mode} />
         </button>
       ) : null}
 

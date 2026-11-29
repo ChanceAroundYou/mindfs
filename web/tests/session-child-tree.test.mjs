@@ -24,14 +24,14 @@ test("no selected/running ancestor chain or task-group forcing can expand a chil
 test("only the selected parent gets a card toggle, and it reports the current mode", () => {
   assert.match(
     hook,
-    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,80}\? \{ mode, loading: !!loadingChildren\[key\] \}/,
+    /scopeMatches && item\.key === selectedKey && children\.length > 0[\s\S]{0,100}\? \{\s*mode,\s*loading: !!loadingChildren\[key\],\s*childCount: children\.length,\s*hasMore: !!childrenHasMore\[key\],\s*\}/,
     "按钮仍只挂在被选中的父会话卡上，并带当前档位",
   );
 });
 
 test("the card toggle cycles all three states through one shared action", () => {
-  assert.match(hook, /const cycleChild = async \(parent: SessionItem, current: ChildTreeMode/, "三态循环复用同一动作");
-  assert.match(hook, /const next = nextChildMode\(current\);/, "循环顺序由纯函数唯一决定");
+  assert.match(hook, /const cycleChild = async \(\s*parent: SessionItem,\s*toggle: ChildTreeToggleState/, "三态循环复用同一动作");
+  assert.match(hook, /const next = nextChildMode\(toggle\.mode, toggle\.childCount, toggle\.hasMore\)/, "循环顺序由纯函数唯一决定");
   assert.match(hook, /\[key\]: next/, "写入的是当前作用域的键");
   assert.doesNotMatch(hook, /collapseChild/, "不再保留单独的收起入口");
 });

@@ -6325,7 +6325,7 @@ groups:
       - web/tests/session-child-tree.test.mjs
     anchors:
       - 'web/src/components/session/useSessionChildTree.ts:export function useSessionChildTree'
-      - 'web/src/components/session/useSessionChildTree.ts:const cycleChild = async (parent: SessionItem, current: ChildTreeMode'
+      - 'web/src/components/session/useSessionChildTree.ts:toggle: ChildTreeToggleState'
       - 'web/src/components/session/useSessionChildTree.ts:selectionRef.current !== selectionId'
       - 'web/src/components/session/SessionList.tsx:const childTree = useSessionChildTree'
       - 'web/src/components/session/useMultiProjectSessionList.ts:const childTree = useSessionChildTree'
@@ -17952,6 +17952,9 @@ groups:
     why: |
       用户明确要求「默认全收」是无条件的第一档，不能由选中、运行中、任务组成员身份
       这些派生条件悄悄改写；收展只保留一个按钮，点击按全收 → 最新 3 个 → 全展开循环。
+      已加载子会话本来不超过 3 条且没有下一页时，单下箭头就是全部，下一次直接收起，
+      不再经过一个内容完全相同的「全展开」档。图标沿用文件栏方向语义：单右收起、
+      单下展开、双下全展开。
       上游没有这套子会话树视图，也没有把选中底铺到整行的卡片布局；合上游后若恢复
       activeParents / taskGroupShowsMembers 或把底色搬回内层名字盒，上述症状原样回来。
       文本行只做分页，不充当第二个收展开关。
@@ -17962,6 +17965,7 @@ groups:
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionList.tsx
       - web/src/components/session/sessionChildTreeMode.ts
+      - web/src/components/session/sessionListShared.tsx
       - web/src/components/session/sessionListTypes.ts
       - web/src/components/session/sessionTaskGroups.ts
       - web/src/components/session/useMultiProjectSessionList.ts
@@ -17976,16 +17980,18 @@ groups:
     anchors:
       - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
       - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认，包括选中/运行中的父会话也不自动展开）'
-      - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, 3);'
+      - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, RECENT_CHILD_LIMIT);'
       - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
       - 'web/src/components/session/useSessionChildTree.ts:!!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0'
       - 'web/src/components/session/useSessionChildTree.ts:if (current === 0 && next === 1) await loadChildren(parent, scope);'
       - 'web/src/components/session/useSessionChildTree.ts:if (mode === 2 && childrenHasMore[key]) {'
       - 'web/src/components/session/useSessionChildTree.ts:const expanded = !!expandedTaskGroups[entry.taskId];'
-      - 'web/src/components/session/sessionListTypes.ts:childToggle?: { mode: ChildTreeMode; loading: boolean };'
+      - 'web/src/components/session/sessionListTypes.ts:childToggle?: ChildTreeToggleState & { loading: boolean };'
+      - 'web/src/components/session/sessionChildTreeMode.ts:childCount > RECENT_CHILD_LIMIT || hasMore ? 2 : 0'
+      - 'web/src/components/session/sessionListShared.tsx:mode === 0'
       - 'web/src/components/session/SessionCard.tsx:G-SP：选中/悬停底铺满整行'
-      - 'web/src/components/session/SessionCard.tsx:aria-label={childTreeModeLabel(childToggle.mode, t)}'
-      - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon expanded={childToggle.mode > 0} />'
+      - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
+      - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
       - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
       - 'web/tests/session-child-tree.test.mjs:no selected/running ancestor chain or task-group forcing'
       - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'

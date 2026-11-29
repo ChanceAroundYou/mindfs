@@ -341,7 +341,7 @@ export function SessionList({
                   syncing={isSessionSyncing(session, syncingSessionKeys)}
                   childToggle={childToggle}
                   onToggleChildTree={
-                    childToggle ? () => void childTree.cycleChild(session, childToggle.mode) : undefined
+                    childToggle ? () => void childTree.cycleChild(session, childToggle) : undefined
                   }
                   onSelect={onSelect}
                   onSync={onSync}

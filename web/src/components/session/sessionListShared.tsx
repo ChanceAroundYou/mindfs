@@ -1,5 +1,6 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
+import type { ChildTreeMode } from "./sessionChildTreeMode";
 import type { ForkSessionSource, SessionItem } from "./sessionListTypes";
 
 export const MULTI_PROJECT_VISIBLE_LIMIT = 6;
@@ -7,26 +8,62 @@ export const MAIN_SESSION_ICON_OFFSET = "2px";
 export const SUB_SESSION_ICON_OFFSET = "0px";
 
 /**
- * 子会话收展图标：系统里原有的双箭头。收起时指下（点一下展开），展开时指上
- * （点一下收起）。卡片上的图标按钮与「加载更多」文本行共用这一个图形。
+ * 子会话树图标：和左侧文件栏同一套方向语义。
+ *
+ * 0 = 单右（收起）；1 = 单下（已展开，最多铺最新 3 条）；
+ * 2 = 双下（全部展开）。不传 mode 时保留旧的「加载更多」双箭头画法，
+ * 避免项目分页行跟着改语义。
  */
-export function ChildTreeChevronIcon({ expanded = false }: { expanded?: boolean }) {
+export function ChildTreeChevronIcon({
+  mode,
+  expanded = false,
+}: {
+  mode?: ChildTreeMode;
+  expanded?: boolean;
+}) {
+  if (mode === undefined) {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="1em"
+        height="1em"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        style={{
+          width: "13px",
+          height: "13px",
+          flexShrink: 0,
+          transform: expanded ? "rotate(180deg)" : "none",
+        }}
+      >
+        <path d="M0 0h16v16H0z" fill="none" />
+        <path fill="currentColor" d="M12.146 7.146a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 11.293zm0-4a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 7.293z" />
+      </svg>
+    );
+  }
+  const paths =
+    mode === 0
+      ? ["m6 4 4 4-4 4"]
+      : mode === 1
+        ? ["m4 6 4 4 4-4"]
+        : ["m4 4 4 4 4-4", "m4 9 4 4 4-4"];
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       width="1em"
       height="1em"
       viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
-      style={{
-        width: "13px",
-        height: "13px",
-        flexShrink: 0,
-        transform: expanded ? "rotate(180deg)" : "none",
-      }}
+      style={{ width: "13px", height: "13px", flexShrink: 0 }}
     >
-      <path d="M0 0h16v16H0z" fill="none" />
-      <path fill="currentColor" d="M12.146 7.146a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 11.293zm0-4a.5.5 0 0 1 .708.708l-4.5 4.5a.5.5 0 0 1-.708 0l-4.5-4.5a.5.5 0 1 1 .708-.708L8 7.293z" />
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
 }

@@ -298,8 +298,12 @@ test("子会话收展图标在灯/时间左侧，按三态循环，选中底覆�
   assert.ok(toggleAt > 0, "卡片必须渲染收展图标按钮");
   assert.ok(toggleAt < statusAt, "收展图标必须在状态灯/时间左侧");
   assert.ok(statusAt < menuAt, "灯/时间在三点菜单左侧");
-  assert.match(card, /<ChildTreeChevronIcon expanded=\{childToggle\.mode > 0\} \/>/, "复用系统原有的双箭头图标");
-  assert.match(card, /childTreeModeLabel\(childToggle\.mode, t\)/, "三态各有独立文案");
+  assert.match(card, /<ChildTreeChevronIcon mode=\{childToggle\.mode\} \/>/, "图标直接接收三态");
+  assert.match(card, /childTreeModeLabel\(childToggle, t\)/, "三态各有独立文案");
+  const icons = read("src/components/session/sessionListShared.tsx");
+  assert.match(icons, /mode === 0[\s\S]{0,120}m6 4 4 4-4 4/, "收起态是单右箭头");
+  assert.match(icons, /mode === 1[\s\S]{0,120}m4 6 4 4 4-4/, "最新 3 个是单下箭头");
+  assert.match(icons, /m4 4 4 4 4-4[\s\S]{0,80}m4 9 4 4 4-4/, "全展开是双下箭头");
 
   const outer = card.slice(card.indexOf("return ("), card.indexOf("data-session-top-lift"));
   const inner = card.slice(card.indexOf("data-session-top-lift"), card.indexOf("<SessionCardIcon"));
@@ -343,10 +347,10 @@ test("只有卡片上的收展图标，没有「全部收起」兜底行", () =>
   // 两个列表都只经同一个 cycleChild 接线；不再有独立的 collapse-child 通道。
   assert.doesNotMatch(code, /onCollapse=/, "列表里不再有 onCollapse 接线");
   assert.doesNotMatch(multiList.replace(/^\s*\/\/.*$/gm, ""), /onCollapse=/, "多项目列表不再有 onCollapse 接线");
-  assert.match(code, /childTree\.cycleChild\(session, childToggle\.mode\)/, "单项目三态循环走共享 hook");
+  assert.match(code, /childTree\.cycleChild\(session, childToggle\)/, "单项目三态循环走共享 hook");
   assert.match(
     multiList,
-    /cycleChild\(session, childToggle\.mode, group\.rootId, groupNodeId\)/,
+    /cycleChild\(session, childToggle, group\.rootId, groupNodeId\)/,
     "多项目三态循环带 rootId 和 nodeId",
   );
 });
@@ -383,7 +387,7 @@ test("buildRows 的读键与写键用同一个 stateKey 调用形状（含 nodeI
   );
   assert.match(
     multiList,
-    /cycleChild\(session, childToggle\.mode, group\.rootId, groupNodeId\)/,
+    /cycleChild\(session, childToggle, group\.rootId, groupNodeId\)/,
     "多项目三态循环必须传 rootId 和 nodeId",
   );
 });
