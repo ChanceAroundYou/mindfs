@@ -48,8 +48,17 @@ func (s *Store) HeadRev(ctx context.Context) (int64, error) {
 	if s == nil || s.db == nil {
 		return 0, errors.New("controlsync: store closed")
 	}
+	return headRevIn(ctx, s.db)
+}
+
+type headRevQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// headRevIn 与 HeadRev 共用权威水位口径，便于快照在同一只读事务里取水位。
+func headRevIn(ctx context.Context, q headRevQuerier) (int64, error) {
 	var rev int64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(
+	if err := q.QueryRowContext(ctx, `SELECT MAX(
 	COALESCE((SELECT MAX(rev) FROM changes), 0),
 	COALESCE((SELECT pruned_through_rev FROM state WHERE id = 1), 0)
 )`).Scan(&rev); err != nil {

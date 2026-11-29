@@ -162,11 +162,12 @@ func isControlSyncPath(path string) bool {
 }
 
 func isControlPlaneWrite(r *http.Request) bool {
+	// 只读白名单：未知/自定义方法（COPY 等）按写处理，避免新动词悄悄穿过冻结。
 	switch r.Method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
+	default:
+		return true
 	}
 }
 

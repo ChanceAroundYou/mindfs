@@ -2,10 +2,15 @@ package controlsync
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 )
+
+type recordQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
 
 // ListRecords 返回某域副本里的全部记录（含载荷与墓碑），按 key 排序。
 //
@@ -15,7 +20,11 @@ func (s *Store) ListRecords(ctx context.Context, domain string) ([]Record, error
 	if s == nil || s.db == nil {
 		return nil, errors.New("controlsync: store closed")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	return listRecords(ctx, s.db, domain)
+}
+
+func listRecords(ctx context.Context, q recordQuerier, domain string) ([]Record, error) {
+	rows, err := q.QueryContext(ctx, `
 SELECT domain, key, hash, payload, deleted, updated_at, origin
 FROM records WHERE domain = ? ORDER BY key`, domain)
 	if err != nil {

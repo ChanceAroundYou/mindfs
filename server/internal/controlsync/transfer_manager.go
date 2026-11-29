@@ -2,6 +2,7 @@ package controlsync
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -21,6 +22,9 @@ type TransferHooks struct {
 type TransferManager struct {
 	store *Store
 	hooks TransferHooks
+
+	// afterDomainHook 仅用于测试在两次域读取之间注入写入；生产路径恒为 nil。
+	afterDomainHook func(domain string)
 }
 
 func NewTransferManager(store *Store, hooks TransferHooks) *TransferManager {
@@ -110,7 +114,15 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 	if m == nil || m.store == nil {
 		return ControlPlaneSnapshot{}, errors.New("controlsync: transfer manager has no store")
 	}
-	head, err := m.store.BaseRev(ctx)
+	// 权威水位是主控本地的 changes 流（HeadRev），不是边缘应用远端页后的
+	// base_rev。所有读取放进同一个 SQLite 只读事务，拿到一次一致视图：
+	// 事务期间其它连接写入的 capture 既不会抬高水位，也不会混进任何域。
+	tx, err := m.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ControlPlaneSnapshot{}, fmt.Errorf("controlsync: snapshot begin: %w", err)
+	}
+	defer tx.Rollback()
+	head, err := headRevIn(ctx, tx)
 	if err != nil {
 		return ControlPlaneSnapshot{}, err
 	}
@@ -120,7 +132,7 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 	if baseRev > head {
 		return ControlPlaneSnapshot{}, fmt.Errorf("%w: base_rev %d > head %d", ErrTransferInvalidInput, baseRev, head)
 	}
-	bindings, err := m.store.ListBindings(ctx)
+	bindings, err := listBindings(ctx, tx)
 	if err != nil {
 		return ControlPlaneSnapshot{}, err
 	}
@@ -134,21 +146,15 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 	domains := map[string][]Record{}
 	if registry != nil {
 		for _, name := range registry.Names() {
-			records, err := m.store.ListRecords(ctx, name)
+			records, err := listRecords(ctx, tx, name)
 			if err != nil {
 				return ControlPlaneSnapshot{}, err
 			}
 			domains[name] = records
+			if m.afterDomainHook != nil {
+				m.afterDomainHook(name)
+			}
 		}
-	}
-	// 全量读取跨越多个查询；如果水位中途前进，返回的是拼接出来的撕裂快照。
-	// 让调用方重试，而不是把不同时刻的域混在一起交给继任者。
-	headAfter, err := m.store.BaseRev(ctx)
-	if err != nil {
-		return ControlPlaneSnapshot{}, err
-	}
-	if err := verifySnapshotHead(head, headAfter); err != nil {
-		return ControlPlaneSnapshot{}, err
 	}
 	return ControlPlaneSnapshot{
 		SchemaVersion: SyncSchemaVersion,
@@ -158,13 +164,6 @@ func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, base
 		Users:         domains[DomainUsers],
 		Bindings:      bindings,
 	}, nil
-}
-
-func verifySnapshotHead(before, after int64) error {
-	if before != after {
-		return fmt.Errorf("%w: head %d -> %d", ErrTransferSnapshotUnstable, before, after)
-	}
-	return nil
 }
 
 // RenewLoopBody 是续约循环的单拍实现，便于用短 TTL 测试而不留后台 goroutine。

@@ -408,6 +408,9 @@ func TestTransferGuardFreezeAndDataPlane(t *testing.T) {
 		{http.MethodPost, "/api/control-sync/push?user=u_1", http.StatusLocked},
 		{http.MethodGet, "/api/control-sync/pull", http.StatusOK},
 		{http.MethodGet, "/api/control-plane/transfer", http.StatusOK},
+		{http.MethodHead, "/api/preferences", http.StatusOK},
+		{http.MethodOptions, "/api/preferences", http.StatusOK},
+		{"COPY", "/api/preferences?user=u_other", http.StatusLocked},
 		{http.MethodPost, "/local/api/profiles/activate", http.StatusOK},
 		{http.MethodPost, "/api/sessions/message", http.StatusOK},
 	}
@@ -447,6 +450,9 @@ func TestTransferGuardConflictBlocksWritesButKeepsReads(t *testing.T) {
 		{http.MethodGet, "/api/control-sync/changes", http.StatusOK},
 		{http.MethodGet, "/api/control-sync/pull", http.StatusOK},
 		{http.MethodPost, "/api/control-sync/push", http.StatusConflict},
+		{http.MethodHead, "/api/preferences?user=u_2", http.StatusOK},
+		{http.MethodOptions, "/api/preferences?user=u_2", http.StatusOK},
+		{"COPY", "/api/users/u2?user=u_other", http.StatusConflict},
 	} {
 		rec := serveHTTP(router, localTransferRequest(tc.method, tc.path, nil))
 		if rec.Code != tc.want {

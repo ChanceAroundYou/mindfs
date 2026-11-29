@@ -435,11 +435,66 @@ func TestTransferCommitRechecksTargetCredentials(t *testing.T) {
 	}
 }
 
-func TestSnapshotHeadConsistency(t *testing.T) {
-	if err := verifySnapshotHead(7, 7); err != nil {
-		t.Fatalf("stable head: %v", err)
+type snapshotStubDomain string
+
+func (d snapshotStubDomain) Name() string { return string(d) }
+func (d snapshotStubDomain) Snapshot(context.Context) ([]Record, error) {
+	return nil, nil
+}
+func (d snapshotStubDomain) Apply(context.Context, Record) error { return nil }
+
+func TestSnapshotUsesSingleConsistentSQLiteView(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	registry, err := NewRegistry(snapshotStubDomain("nodes"), snapshotStubDomain("preferences"))
+	if err != nil {
+		t.Fatalf("registry: %v", err)
 	}
-	if err := verifySnapshotHead(7, 8); !errors.Is(err, ErrTransferSnapshotUnstable) {
-		t.Fatalf("drifted head err = %v want %v", err, ErrTransferSnapshotUnstable)
+	m := NewTransferManager(store, TransferHooks{})
+
+	stable, err := m.Snapshot(ctx, registry, 0)
+	if err != nil {
+		t.Fatalf("stable snapshot: %v", err)
+	}
+	if stable.BaseRev != 0 || len(stable.Domains) != 2 {
+		t.Fatalf("stable snapshot = %+v", stable)
+	}
+
+	var injectedErr error
+	injected := false
+	m.afterDomainHook = func(domain string) {
+		if domain != "nodes" || injected {
+			return
+		}
+		injected = true
+		_, injectedErr = store.ApplyPushedChange(ctx, PushedRecord{
+			ChangeID: "during-snapshot", Domain: "preferences", Key: "leaked",
+			Payload: []byte(`{"v":1}`), Origin: "test",
+		})
+	}
+	snap, err := m.Snapshot(ctx, registry, 0)
+	if err != nil {
+		t.Fatalf("snapshot with concurrent capture: %v", err)
+	}
+	if injectedErr != nil {
+		t.Fatalf("inject capture: %v", injectedErr)
+	}
+	if !injected {
+		t.Fatal("afterDomainHook was never called")
+	}
+	for _, rec := range snap.Domains["preferences"] {
+		if rec.Key == "leaked" {
+			t.Fatal("concurrent capture leaked into snapshot")
+		}
+	}
+	if snap.BaseRev != 0 {
+		t.Fatalf("snapshot base_rev = %d want 0", snap.BaseRev)
+	}
+	head, err := store.HeadRev(ctx)
+	if err != nil {
+		t.Fatalf("head after capture: %v", err)
+	}
+	if head < 1 {
+		t.Fatalf("head = %d, injected capture should have advanced it", head)
 	}
 }

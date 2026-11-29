@@ -173,7 +173,11 @@ func (s *Store) ListBindings(ctx context.Context) ([]Binding, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("controlsync: store closed")
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	return listBindings(ctx, s.db)
+}
+
+func listBindings(ctx context.Context, q recordQuerier) ([]Binding, error) {
+	rows, err := q.QueryContext(ctx, `
 SELECT account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at
 FROM controller_bindings ORDER BY account_id ASC`)
 	if err != nil {
