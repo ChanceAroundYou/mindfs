@@ -14236,7 +14236,7 @@ groups:
       - 'server/app/control_sync.go:root := w.capturer.WriteCapture(next)'
       - 'server/app/control_sync.go:proxy.BlockedDomain = blockedDomainChecker(store)'
       - 'server/app/control_sync.go:cards, err := store.ListOpenConflicts(ctx)'
-      - 'server/app/server.go:controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, controlSyncStores{'
+      - 'server/app/server.go:controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, stateDir, controlSyncStores{'
       - 'server/app/server.go:root = controlSync.wrapRoot(inner)'
       - 'server/app/workspace.go:m.controlSyncWiringOf().applyTo(handler)'
       - 'web/src/shared/controlMode.ts:export function controlModeBanner('
@@ -18455,6 +18455,43 @@ groups:
       - 'cli/cmd/startup.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
       - 'cli/cmd/control_sync.go:tokenFile = filepath.Join(sel.TokenDir, controlSyncTokenFileName)'
       - 'cli/cmd/autostart.go:{"--config", configPath},'
-      - 'server/cmd/mindfs-server/main.go:boot, err := profile.NewStore(dir).ResolveForBoot("")'
+      - 'server/cmd/mindfs-server/main.go:boot, err := store.ResolveForBoot("")'
       - 'internal/profile/profile_test.go:func TestStateRollbackChainAThenB(t *testing.T) {'
       - 'cli/cmd/profile_test.go:func TestProfileCommandListActivateValidate(t *testing.T) {'
+  - id: G-TH
+    title: "运行时身份切换：本机管理面、受控重启与启动回滚"
+    kind: feature
+    symptom: "profile 激活后没有任何运行时入口能触发重启或校验；启动失败不会把 last-known-good 写回 active 指针，systemd 下用 setsid 替身重启会被 KillMode=control-group 一并杀掉；经 controller relay 访问 worker 时会命中回环判定，把 /local/api 当成本机请求放行。"
+    why: "上游没有 profile 运行时管理面，也没有按 systemd user/system 区分重启策略。合并上游会删掉 /local/api 路由、重写 StartOptions 与启动顺序，导致身份切换只能手工改文件、失败后卡在坏 profile，并让 relay 路径重新获得对 worker 本机管理面的访问。"
+    boundary: "Local management is loopback-only and never proxied through relay. systemd system units and missing user buses return manual-restart-required instead of restarting the service. Explicit -config mode never follows or rewrites the active-profile pointer."
+    files:
+      - 'server/internal/update/restart.go'
+      - 'server/internal/update/restart_unix.go'
+      - 'server/internal/update/restart_windows.go'
+      - 'server/internal/update/restart_test.go'
+      - 'server/internal/api/http_local.go'
+      - 'server/internal/api/http_local_test.go'
+      - 'server/app/local_admin.go'
+      - 'server/app/local_admin_test.go'
+      - 'server/internal/controlsync/pairing.go'
+      - 'server/internal/controlsync/pairing_test.go'
+      - 'cli/cmd/startup_config_test.go'
+      - 'scripts/mindfs-profile-e2e.sh'
+    tests:
+      - 'server/internal/update/restart_test.go'
+      - 'server/internal/api/http_local_test.go'
+      - 'server/app/local_admin_test.go'
+      - 'server/internal/controlsync/pairing_test.go'
+      - 'cli/cmd/startup_config_test.go'
+    anchors:
+      - 'server/internal/api/http_local.go:func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {'
+      - 'server/internal/api/relay.go:func isLocalManagementPath(rest string) bool {'
+      - 'server/app/local_admin.go:func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, updateSvc *update.Service, busy func() bool) api.LocalAdmin {'
+      - 'server/internal/update/restart.go:func (s *Service) RestartSelf() (string, error) {'
+      - 'server/internal/controlsync/pairing.go:func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {'
+      - 'internal/profile/profile.go:func (s *Store) activeNameBestEffort() string {'
+      - 'cli/cmd/startup.go:func rollbackStartupFailure(boot startupProfile, ready <-chan struct{}, cause error) error {'
+      - 'server/internal/api/http_local_test.go:func TestLocalWriteGuards(t *testing.T) {'
+      - 'server/app/local_admin_test.go:func TestLocalAdminActivateGuards(t *testing.T) {'
+      - 'server/internal/update/restart_test.go:func TestDetectRestartPlan(t *testing.T) {'
+      - 'server/internal/controlsync/pairing_test.go:func TestPairRestoresTokenWhenConfigWriteFails(t *testing.T) {'
