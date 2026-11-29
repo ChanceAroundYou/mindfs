@@ -18669,3 +18669,55 @@ groups:
       - 'server/app/controller_bindings.go:func startBindingRenewal(ctx context.Context, store *controlsync.Store, opts *ControlSyncOptions, controllerID, instanceID string) {'
       - 'server/internal/api/relay_e2e_test.go:func (s *testRelayService) LastRole() string {'
       - 'server/internal/api/ws_session_queue_drain_test.go:chatKey, chatName := chat.Key, chat.Name'
+
+  - id: G-TN
+    title: "主控交接目标端：快照导入、本地接管、崩溃恢复与节点收敛"
+    kind: feature
+    symptom: "即使主控交接状态机与快照已具备，继任者也接不住：没有目标端 staging/校验/导入，worker 或 edge 无法在 commit 后自动成为主控；新主控的 changes 为空，既有 edge adopt 后同步成空控制面；目标端崩溃或轮询瞬时失败会永久丢失快照，而旧主控已降级导致集群无主；交接只覆盖部分账户时，目标端会把快照里其余账户一并改写归属。"
+    why: "用户裁定 controller 可交接给 edge 或 worker，并要求同一二进制切换身份后自动重启、失败可回滚。上游没有目标端 accept 流程、快照哈希校验、changes 播种、profile 原子安装、pending manifest 与启动恢复；合并上游会删掉「交接后自动接管」与「停机期间 commit 仍能恢复」的能力，交接只能停在旧主控降级、新主控不存在的状态。"
+    boundary: "目标端只在旧主控 commit 之后导入快照、激活 profile 并重启；commit 前不启动控制面。快照 token 只返回给持有该 transfer 目标实例 relay token 的调用方；edge 可沿用 legacy control-sync token。导入在单事务内完成 records 与 changes 播种（rev 从 max(head,pruned)+1 起），bindings 只对源实例全量账户重写，导入哈希幂等，重复导入不覆盖后续写入。交接要求 AccountIDs 恰等于源实例全部绑定账户。轮询对瞬时错误重试；终态未知时保留 staging 与 manifest，启动时用当前身份凭据查询旧主控并在 commit 后自动接管，apply 失败明确要求人工重试且不改身份。源的监听地址保持原样，0.0.0.0/:: 在 staging 与启动时显式告警。"
+    files:
+      - 'cli/cmd/startup.go'
+      - 'cli/cmd/startup_config_test.go'
+      - 'internal/profile/install.go'
+      - 'internal/profile/install_test.go'
+      - 'scripts/mindfs-transfer-e2e.sh'
+      - 'server/app/local_admin.go'
+      - 'server/app/transfer_accept.go'
+      - 'server/app/transfer_accept_test.go'
+      - 'server/internal/api/http_control_plane_transfer.go'
+      - 'server/internal/api/http_control_plane_transfer_test.go'
+      - 'server/internal/api/http_local.go'
+      - 'server/internal/api/http_local_test.go'
+      - 'server/internal/api/http_nodes.go'
+      - 'server/internal/controlsync/store.go'
+      - 'server/internal/controlsync/store_import.go'
+      - 'server/internal/controlsync/store_import_test.go'
+      - 'server/internal/controlsync/store_migrate.go'
+      - 'server/internal/controlsync/store_transfers.go'
+      - 'server/internal/controlsync/transfer.go'
+      - 'server/internal/controlsync/transfer_manager.go'
+      - 'server/internal/controlsync/transfer_test.go'
+    tests:
+      - 'internal/profile/install_test.go'
+      - 'cli/cmd/startup_config_test.go'
+      - 'server/app/transfer_accept_test.go'
+      - 'server/internal/controlsync/store_import_test.go'
+      - 'server/internal/controlsync/transfer_test.go'
+      - 'server/internal/api/http_local_test.go'
+      - 'server/internal/api/http_control_plane_transfer_test.go'
+    anchors:
+      - 'internal/profile/install.go:func (s *Store) Install(name string, config, token []byte) error {'
+      - 'server/internal/controlsync/store_import.go:func (s *Store) ImportSnapshot(ctx context.Context, snap ControlPlaneSnapshot, opts ImportSnapshotOptions) (int64, error) {'
+      - 'server/internal/controlsync/transfer_manager.go:func SnapshotHash(snap ControlPlaneSnapshot) (string, error) {'
+      - 'server/internal/controlsync/store_transfers.go:func boundAccountsForInstance(ctx context.Context, q interface {'
+      - 'server/internal/controlsync/store_migrate.go:transfer_snapshot_hash'
+      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) snapshotCaller(r *http.Request) snapshotCallerKind {'
+      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferTargetSyncAuthorized(r *http.Request) bool {'
+      - 'server/internal/api/http_local.go:func (h *HTTPHandler) handleLocalTransferAccept(w http.ResponseWriter, r *http.Request) {'
+      - 'server/app/transfer_accept.go:func (a *localAdmin) AcceptTransfer(ctx context.Context, req api.LocalTransferAcceptRequest) (api.LocalTransferAcceptResult, error) {'
+      - 'server/app/transfer_accept.go:func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {'
+      - 'server/app/transfer_accept.go:func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {'
+      - 'server/app/transfer_accept.go:func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManifest) error {'
+      - 'cli/cmd/startup.go:app.RecoverTransfer(context.Background(), configDir)'
+      - 'scripts/mindfs-transfer-e2e.sh:run_abort_scenario'
