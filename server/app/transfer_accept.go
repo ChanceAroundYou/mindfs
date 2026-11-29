@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,6 +45,10 @@ const (
 	transferDefaultWait = 120 * time.Second
 	transferPollStep    = 2 * time.Second
 	transferHTTPTimeout = 15 * time.Second
+	// 快照可以包含全部账户的口令 hash 与历史记录，8 MiB 的通用同步上限不够。
+	transferSnapshotMaxBodyBytes = 64 << 20
+	transferPollRetryMin         = 250 * time.Millisecond
+	transferPollRetryMax         = 2 * time.Second
 )
 
 type transferManifest struct {
@@ -191,22 +196,33 @@ func (a *localAdmin) AcceptTransfer(ctx context.Context, req api.LocalTransferAc
 			}
 			return result, err
 		}
-		if _, err := a.transferHTTP(ctx, http.MethodPost, baseURL, transferPath("ready", result.TransferID), cred, nil, !cred.legacy); err != nil {
+		if _, err := a.transferHTTP(ctx, http.MethodPost, baseURL, transferPath("ready", result.TransferID), cred, nil, !cred.legacy, controlsync.SyncMaxBodyBytes); err != nil {
 			return result, err
 		}
 	}
 
 	pollCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	tr, err = a.pollTransfer(pollCtx, baseURL, result.TransferID, cred)
-	if err != nil {
-		// 超时/网络断开时尽量让旧主控解除冻结；失败也不能改变本机身份。
-		_, _ = a.transferHTTP(context.Background(), http.MethodPost, baseURL,
-			transferPath("abort", result.TransferID), cred, []byte(`{"reason":"target timeout"}`), !cred.legacy)
-		if manifest != nil {
-			_ = cleanupTransfer(a.store, manifest)
+	tr, pollErr := a.pollTransfer(pollCtx, baseURL, result.TransferID, cred)
+	if pollErr != nil {
+		// 只有旧主控明确 aborted，或我们确知未 commit 且 abort 成功时才允许清理。
+		// 网络断开 / 5xx / 超时之后状态未知：commit 可能已经发生，删 staging
+		// 会把继任者永久卡在「旧主控已降级、本机没有导入快照」的状态。
+		knownAborted := isAbortedTransfer(tr.State)
+		if !knownAborted && !isCommittedTransfer(tr.State) {
+			knownAborted = a.abortTransferUnknown(ctx, baseURL, result.TransferID, cred)
 		}
-		return result, err
+		if knownAborted {
+			if manifest != nil {
+				if err := cleanupTransfer(a.store, manifest); err != nil {
+					return result, fmt.Errorf("%w: %v", api.ErrLocalTransferRetryable, err)
+				}
+			}
+			result.State = string(controlsync.TransferAborted)
+			return result, nil
+		}
+		log.Printf("[transfer] transfer %s state unknown after poll error; staging kept, retry accept: %v", result.TransferID, pollErr)
+		return result, fmt.Errorf("%w: %v", api.ErrLocalTransferRetryable, pollErr)
 	}
 	result.State = string(tr.State)
 	result.Generation = tr.Generation
@@ -237,8 +253,9 @@ func (a *localAdmin) AcceptTransfer(ctx context.Context, req api.LocalTransferAc
 	return a.finishRestart(result)
 }
 
-// RecoverTransfer 在启动解析 profile 之前运行。只有已经观察到 committed/aborted
-// 的 staging 才会被处理；仍 active 的交接保持本机身份不变，等调用方重新 accept。
+// RecoverTransfer 在启动解析 profile 之前运行。manifest 有明确决定时按决定收尾；
+// 没有决定（进程在 POST ready 之后、写决定之前崩溃）时拿当前激活 profile 的凭据
+// 去旧主控查一次真实状态：只有 commit/abort 才动本机身份，active 或查不到都保持。
 func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {
 	configDir = strings.TrimSpace(configDir)
 	if configDir == "" {
@@ -250,20 +267,183 @@ func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {
 	if err != nil || manifest == nil {
 		return false, err
 	}
-	a := &localAdmin{store: store}
 	switch manifest.Decision {
 	case transferDecisionAborted:
 		return true, cleanupTransfer(store, manifest)
 	case transferDecisionCommitted:
-		if err := a.applyCommitted(ctx, manifest); err != nil {
-			return true, err
-		}
-		logTransferApplied(manifest.Profile)
-		return true, cleanupTransfer(store, manifest)
+		return recoverCommittedTransfer(ctx, store, manifest)
 	default:
-		// active 的交接没有本地决定，不能猜 commit，也不能丢弃 staging。
+		return recoverUndecidedTransfer(ctx, store, path, manifest)
+	}
+}
+
+func recoverCommittedTransfer(ctx context.Context, store *profile.Store, manifest *transferManifest) (bool, error) {
+	a := &localAdmin{store: store}
+	if err := a.applyCommitted(ctx, manifest); err != nil {
+		active := activeProfileName(store)
+		log.Printf("[transfer] recovery of %s failed: 身份未变（仍为 profile %q），需人工重试: %v", manifest.TransferID, active, err)
+		return true, fmt.Errorf("transfer: 身份未变（当前 profile %q），需人工重试: %w", active, err)
+	}
+	logTransferApplied(manifest.Profile)
+	return true, cleanupTransfer(store, manifest)
+}
+
+func activeProfileName(store *profile.Store) string {
+	sel, err := store.ResolveForRead("")
+	if err != nil {
+		return "<unknown>"
+	}
+	if sel.Name == "" {
+		return "<default>"
+	}
+	return sel.Name
+}
+
+func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {
+	cred, err := transferCredentialFromActiveProfile(store)
+	if err != nil {
+		// 凭据读不到不能当作 abort，也不能删 staging；保持原身份让运维重新 accept。
+		log.Printf("[transfer] recovery: cannot load active credentials for %s; identity unchanged: %v", manifest.TransferID, err)
 		return false, nil
 	}
+	if manifest.TransferID == "" || manifest.InstanceID != cred.instance || manifest.TargetRole != cred.role {
+		log.Printf("[transfer] recovery: staged transfer %s does not match active %s/%s; identity unchanged", manifest.TransferID, cred.instance, cred.role)
+		return false, nil
+	}
+	baseURL, err := normalizeControllerURL(manifest.ControllerURL)
+	if err != nil {
+		log.Printf("[transfer] recovery: bad controller_url in manifest %s; identity unchanged: %v", manifest.TransferID, err)
+		return false, nil
+	}
+	a := &localAdmin{store: store}
+	tr, err := a.fetchTransfer(ctx, baseURL, manifest.TransferID, cred)
+	if err != nil {
+		log.Printf("[transfer] recovery: cannot query %s for %s; identity unchanged, retry needed: %v", baseURL, manifest.TransferID, err)
+		return false, nil
+	}
+	if tr.ID != manifest.TransferID || tr.ToInstanceID != cred.instance || tr.TargetRole != cred.role {
+		log.Printf("[transfer] recovery: %s no longer targets active %s/%s; identity unchanged", manifest.TransferID, cred.instance, cred.role)
+		return false, nil
+	}
+	switch {
+	case isAbortedTransfer(tr.State):
+		return true, cleanupTransfer(store, manifest)
+	case isCommittedTransfer(tr.State):
+		decided := *manifest
+		decided.Decision = transferDecisionCommitted
+		decided.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		if err := writeTransferManifest(path, &decided); err != nil {
+			return true, err
+		}
+		return recoverCommittedTransfer(ctx, store, &decided)
+	default:
+		// standby / quiesce / snapshot 都还没有 commit；本机保持原身份。
+		log.Printf("[transfer] recovery: %s is still %s; identity unchanged", manifest.TransferID, tr.State)
+		return false, nil
+	}
+}
+
+// recoveryStartupConfig 只读取本机当前身份所需的最小配置集合，避免把完整
+// startupConfig 从 cli/cmd 拖进 server/app（那会造成反向依赖）。
+type recoveryStartupConfig struct {
+	Role string `json:"role"`
+	Node struct {
+		ID string `json:"id"`
+	} `json:"node"`
+	ControlSync *struct {
+		InstanceID string `json:"instance_id"`
+		TokenFile  string `json:"token_file"`
+		CAFile     string `json:"ca_file"`
+	} `json:"control_sync"`
+	Enrollment *struct {
+		InstanceID  string `json:"instance_id"`
+		Role        string `json:"role"`
+		ControlSync *struct {
+			InstanceID string `json:"instance_id"`
+			TokenFile  string `json:"token_file"`
+			CAFile     string `json:"ca_file"`
+		} `json:"control_sync"`
+		Relay *struct {
+			TokenFile string `json:"token_file"`
+			CAFile    string `json:"ca_file"`
+		} `json:"relay"`
+	} `json:"enrollment"`
+}
+
+// transferCredentialFromActiveProfile 从启动时将要用到的 profile 读取继任者凭据。
+// 只有这样才能在崩溃恢复的签名 GET 里证明「我就是这次交接的目标实例」。
+func transferCredentialFromActiveProfile(store *profile.Store) (transferCredential, error) {
+	var cred transferCredential
+	sel, err := store.ResolveForRead("")
+	if err != nil {
+		return cred, err
+	}
+	raw, err := os.ReadFile(sel.ConfigPath)
+	if err != nil {
+		return cred, err
+	}
+	var cfg recoveryStartupConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return cred, fmt.Errorf("decode active profile config: %w", err)
+	}
+	role := strings.ToLower(strings.TrimSpace(cfg.Role))
+	if cfg.Enrollment != nil {
+		if r := strings.ToLower(strings.TrimSpace(cfg.Enrollment.Role)); r != "" {
+			role = r
+		}
+	}
+	cs := cfg.ControlSync
+	if cs == nil && cfg.Enrollment != nil {
+		cs = cfg.Enrollment.ControlSync
+	}
+	tokenFile, caFile, tokenInstance := "", "", ""
+	switch role {
+	case string(nodeinfo.RoleWorker):
+		if cfg.Enrollment == nil || cfg.Enrollment.Relay == nil {
+			return cred, errors.New("active worker profile has no relay enrollment")
+		}
+		tokenFile, caFile = cfg.Enrollment.Relay.TokenFile, cfg.Enrollment.Relay.CAFile
+		tokenInstance = cfg.Enrollment.InstanceID
+	case string(nodeinfo.RoleEdge):
+		if cs != nil {
+			tokenFile, caFile, tokenInstance = cs.TokenFile, cs.CAFile, cs.InstanceID
+			cred.legacy = true
+		}
+		if tokenFile == "" && cfg.Enrollment != nil && cfg.Enrollment.Relay != nil {
+			tokenFile, caFile = cfg.Enrollment.Relay.TokenFile, cfg.Enrollment.Relay.CAFile
+			tokenInstance = cfg.Enrollment.InstanceID
+			cred.legacy = false
+		}
+	default:
+		return cred, fmt.Errorf("active profile role %q cannot accept a transfer", role)
+	}
+	cred.role = role
+	cred.instance = strings.TrimSpace(tokenInstance)
+	if cred.instance == "" {
+		cred.instance = strings.TrimSpace(cfg.Node.ID)
+	}
+	if cred.instance == "" || strings.TrimSpace(tokenFile) == "" {
+		return cred, errors.New("active profile has no transfer credential (instance/token_file)")
+	}
+	path := strings.TrimSpace(tokenFile)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(sel.TokenDir, path)
+	}
+	token, err := os.ReadFile(path)
+	if err != nil {
+		return cred, fmt.Errorf("read active transfer token: %w", err)
+	}
+	cred.token = strings.TrimSpace(string(token))
+	if cred.token == "" {
+		return cred, errors.New("active transfer token is empty")
+	}
+	if ca := strings.TrimSpace(caFile); ca != "" {
+		cred.caFile = ca
+		if !filepath.IsAbs(cred.caFile) {
+			cred.caFile = filepath.Join(sel.TokenDir, cred.caFile)
+		}
+	}
+	return cred, nil
 }
 
 func (a *localAdmin) transferCredential() (transferCredential, error) {
@@ -301,7 +481,7 @@ func (a *localAdmin) transferCredential() (transferCredential, error) {
 
 func (a *localAdmin) fetchTransfer(ctx context.Context, baseURL, id string, cred transferCredential) (controlsync.Transfer, error) {
 	var tr controlsync.Transfer
-	raw, err := a.transferHTTP(ctx, http.MethodGet, baseURL, "/api/control-plane/transfer/"+url.PathEscape(id), cred, nil, !cred.legacy)
+	raw, err := a.transferHTTP(ctx, http.MethodGet, baseURL, "/api/control-plane/transfer/"+url.PathEscape(id), cred, nil, !cred.legacy, controlsync.SyncMaxBodyBytes)
 	if err != nil {
 		return tr, err
 	}
@@ -311,13 +491,63 @@ func (a *localAdmin) fetchTransfer(ctx context.Context, baseURL, id string, cred
 	return tr, nil
 }
 
+type transferStatusError struct {
+	status int
+}
+
+func (e *transferStatusError) Error() string {
+	return fmt.Sprintf("transfer: HTTP %d", e.status)
+}
+
+// retryableTransferError 只把网络错误和 5xx / 408 / 429 视为「状态未知」。
+// 4xx（例如 403 凭据被吊销、404 transfer 不存在）是确定答案，重试没有意义。
+func retryableTransferError(err error) bool {
+	var status *transferStatusError
+	if errors.As(err, &status) {
+		return status.status >= 500 || status.status == http.StatusRequestTimeout || status.status == http.StatusTooManyRequests
+	}
+	var netErr *url.Error
+	return errors.As(err, &netErr) && !errors.Is(err, context.Canceled)
+}
+
+// abortTransferUnknown 只在 abort 明确返回 aborted（含幂等 aborted）时返回 true。
+// commit 之后的 abort 必须失败，此时绝不能删本地 staging。
+func (a *localAdmin) abortTransferUnknown(ctx context.Context, baseURL, id string, cred transferCredential) bool {
+	raw, err := a.transferHTTP(ctx, http.MethodPost, baseURL, transferPath("abort", id), cred,
+		[]byte(`{"reason":"target unknown state"}`), !cred.legacy, controlsync.SyncMaxBodyBytes)
+	if err != nil {
+		return false
+	}
+	var tr controlsync.Transfer
+	if err := json.Unmarshal(raw, &tr); err != nil || !isAbortedTransfer(tr.State) {
+		return false
+	}
+	return true
+}
+
 func (a *localAdmin) pollTransfer(ctx context.Context, baseURL, id string, cred transferCredential) (controlsync.Transfer, error) {
 	var last controlsync.Transfer
+	retryDelay := transferPollRetryMin
 	for {
 		tr, err := a.fetchTransfer(ctx, baseURL, id, cred)
 		if err != nil {
-			return last, err
+			if !retryableTransferError(err) {
+				return last, err
+			}
+			select {
+			case <-ctx.Done():
+				return last, fmt.Errorf("transfer %s 等待 commit 超时: %w", id, ctx.Err())
+			case <-time.After(retryDelay):
+			}
+			if retryDelay < transferPollRetryMax {
+				retryDelay *= 2
+				if retryDelay > transferPollRetryMax {
+					retryDelay = transferPollRetryMax
+				}
+			}
+			continue
 		}
+		retryDelay = transferPollRetryMin
 		last = tr
 		if isCommittedTransfer(tr.State) || isAbortedTransfer(tr.State) {
 			return tr, nil
@@ -347,7 +577,7 @@ func (a *localAdmin) fetchSnapshot(ctx context.Context, baseURL, id string, cred
 	var snap snapshotEnvelope
 	q := url.Values{"role": {cred.role}, "base_rev": {"0"}}
 	path := "/api/control-sync/snapshot?" + q.Encode()
-	raw, err := a.transferHTTP(ctx, http.MethodGet, baseURL, path, cred, nil, true)
+	raw, err := a.transferHTTP(ctx, http.MethodGet, baseURL, path, cred, nil, true, transferSnapshotMaxBodyBytes)
 	if err != nil {
 		return snap.ControlPlaneSnapshot, nil, "", err
 	}
@@ -371,7 +601,7 @@ func (a *localAdmin) fetchSnapshot(ctx context.Context, baseURL, id string, cred
 // transferHTTP 按调用方凭据选择签名口径：
 // relay token 签名 query（与 verifyRelaySignature 对齐），legacy control-sync token
 // 签名原始 body（与 VerifySyncRequest 对齐）。两者都不能把 token 写进日志。
-func (a *localAdmin) transferHTTP(ctx context.Context, method, baseURL, path string, cred transferCredential, body []byte, signQuery bool) ([]byte, error) {
+func (a *localAdmin) transferHTTP(ctx context.Context, method, baseURL, path string, cred transferCredential, body []byte, signQuery bool, maxBody int) ([]byte, error) {
 	target, err := url.Parse(strings.TrimRight(baseURL, "/") + path)
 	if err != nil {
 		return nil, fmt.Errorf("transfer: bad url: %w", err)
@@ -403,12 +633,15 @@ func (a *localAdmin) transferHTTP(ctx context.Context, method, baseURL, path str
 		return nil, fmt.Errorf("transfer: %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, controlsync.SyncMaxBodyBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBody)+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(raw) > maxBody {
+		return nil, fmt.Errorf("%w: transfer: %s %s response exceeds %d bytes", api.ErrLocalTransferInvalid, method, path, maxBody)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("transfer: %s %s: HTTP %d", method, path, resp.StatusCode)
+		return nil, &transferStatusError{status: resp.StatusCode}
 	}
 	return raw, nil
 }
@@ -470,6 +703,9 @@ func (a *localAdmin) stageTransfer(profileName string, tr controlsync.Transfer, 
 	if err != nil {
 		return err
 	}
+	if warning := transferAddrWarning(a.currentConfig()); warning != "" {
+		log.Print(warning)
+	}
 	trRaw, err := json.Marshal(tr)
 	if err != nil {
 		return err
@@ -511,6 +747,26 @@ func (a *localAdmin) currentConfig() []byte {
 		return nil
 	}
 	return raw
+}
+
+// transferAddrWarning 显式提示晋升后继承的监听地址。保留源 addr 是为了让
+// 运维在 accept 前后看到的入口一致；但源若绑全网卡，控制面会随之暴露，不能静默。
+func transferAddrWarning(base []byte) string {
+	var doc struct {
+		Addr string `json:"addr"`
+	}
+	if len(base) == 0 || json.Unmarshal(base, &doc) != nil {
+		return ""
+	}
+	addr := strings.TrimSpace(doc.Addr)
+	host := addr
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		host = h
+	}
+	if host != "0.0.0.0" && host != "::" && host != "[::]" {
+		return ""
+	}
+	return fmt.Sprintf("[transfer] WARNING: staged controller keeps source addr %q; control-plane UI/API will listen on all interfaces after activation; set addr to a loopback/private address in the staged config before restarting if that is not intended", addr)
 }
 
 // transferControllerConfig 在当前节点本地配置上改写身份段，保留 agent/router 等
@@ -617,10 +873,15 @@ func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManif
 	return writeTransferManifest(a.transferManifestPath(), manifest)
 }
 
+// ensureTransferProfile 允许崩溃发生在「写了一半」的位置：config 与 token 必须
+// 要么都不存在（整份 Install），要么都存在且内容一致。只有其中一个文件时直接
+// 补写缺失的那个，否则下一次启动会拿着没有 token 的 controller 配置起来。
 func ensureTransferProfile(store *profile.Store, name string, config, token []byte) error {
 	configPath := store.ConfigPath(name)
 	tokenPath := filepath.Join(store.ProfileDir(name), "control_sync.token")
-	for path, want := range map[string][]byte{configPath: config, tokenPath: token} {
+	files := map[string][]byte{configPath: config, tokenPath: token}
+	present := map[string]bool{}
+	for path, want := range files {
 		existing, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -631,12 +892,22 @@ func ensureTransferProfile(store *profile.Store, name string, config, token []by
 		if !bytes.Equal(existing, want) {
 			return fmt.Errorf("%w: %s 已存在且内容不同", api.ErrLocalTransferInvalid, path)
 		}
+		present[path] = true
 	}
-	if _, err := os.Stat(configPath); err == nil {
+	if !present[configPath] && !present[tokenPath] {
+		if err := store.Install(name, config, token); err != nil {
+			return fmt.Errorf("transfer: install profile: %w", err)
+		}
 		return nil
 	}
-	if err := store.Install(name, config, token); err != nil {
-		return fmt.Errorf("transfer: install profile: %w", err)
+	for path, want := range files {
+		if present[path] {
+			continue
+		}
+		// 这里写的是 staging 里已经校验过 hash 的内容，不是外部输入。
+		if err := writePrivateFile(path, want); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -111,13 +111,14 @@ type LocalTransferAcceptResult struct {
 // 本地管理面的语义错误。app 层返回这些 sentinel，handler 统一映射状态码；
 // 其余错误一律 500，避免把文件权限、磁盘错误伪装成客户端问题。
 var (
-	ErrLocalProfileNotFound = errors.New("profile not found")
-	ErrLocalProfileInvalid  = errors.New("profile invalid")
-	ErrLocalProfileExplicit = errors.New("explicit -config cannot be switched at runtime")
-	ErrLocalBusy            = errors.New("node is busy")
-	ErrLocalManualRestart   = errors.New("manual restart required")
-	ErrLocalTransferInvalid = errors.New("transfer request invalid")
-	ErrLocalTransferBusy    = errors.New("transfer cannot proceed on this node")
+	ErrLocalProfileNotFound   = errors.New("profile not found")
+	ErrLocalProfileInvalid    = errors.New("profile invalid")
+	ErrLocalProfileExplicit   = errors.New("explicit -config cannot be switched at runtime")
+	ErrLocalBusy              = errors.New("node is busy")
+	ErrLocalManualRestart     = errors.New("manual restart required")
+	ErrLocalTransferInvalid   = errors.New("transfer request invalid")
+	ErrLocalTransferBusy      = errors.New("transfer cannot proceed on this node")
+	ErrLocalTransferRetryable = errors.New("transfer state unknown; staging kept, retry is safe")
 )
 
 const (
@@ -359,7 +360,7 @@ func (h *HTTPHandler) writeLocalError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrLocalProfileNotFound), errors.Is(err, ErrLocalProfileInvalid):
 		respondError(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, ErrLocalProfileExplicit), errors.Is(err, ErrLocalBusy), errors.Is(err, ErrLocalManualRestart),
-		errors.Is(err, ErrLocalTransferBusy):
+		errors.Is(err, ErrLocalTransferBusy), errors.Is(err, ErrLocalTransferRetryable):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, ErrLocalTransferInvalid):
 		respondError(w, http.StatusBadRequest, err)

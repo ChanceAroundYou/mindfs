@@ -30,14 +30,16 @@ const (
 )
 
 type transferFake struct {
-	mu       sync.Mutex
-	tr       controlsync.Transfer
-	snap     controlsync.ControlPlaneSnapshot
-	issued   string
-	stateAfterReady controlsync.TransferState
-	ready    int
-	aborted  int
-	cache    *controlsync.NonceCache
+	mu                sync.Mutex
+	tr                controlsync.Transfer
+	snap              controlsync.ControlPlaneSnapshot
+	issued            string
+	stateAfterReady   controlsync.TransferState
+	getFailAfterReady int
+	ready             int
+	aborted           int
+	gets              int
+	cache             *controlsync.NonceCache
 }
 
 func newTransferFake(t *testing.T, tr controlsync.Transfer, snap controlsync.ControlPlaneSnapshot, issued string, after controlsync.TransferState) (*transferFake, *httptest.Server) {
@@ -101,9 +103,19 @@ func (f *transferFake) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(f.tr)
 	case strings.HasSuffix(r.URL.Path, "/abort"):
 		f.aborted++
+		if isCommittedTransfer(f.tr.State) {
+			http.Error(w, "already committed", http.StatusConflict)
+			return
+		}
 		f.tr.State = controlsync.TransferAborted
 		_ = json.NewEncoder(w).Encode(f.tr)
 	case strings.HasSuffix(r.URL.Path, "/"+transferTestID):
+		f.gets++
+		if f.ready > 0 && f.getFailAfterReady > 0 {
+			f.getFailAfterReady--
+			http.Error(w, "transient", http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(f.tr)
 	default:
 		http.NotFound(w, r)
@@ -127,7 +139,7 @@ func transferTestFixture(t *testing.T, role nodeinfo.Role, sourceURL string, leg
 			t.Fatal(err)
 		}
 	} else {
-		cfg := `{"role":"worker","enrollment":{"instance_id":"successor","relay":{"enabled":true,"token_file":"` + filepath.Join(store.ProfileDir("old"), "relay.token") + `"}}}`
+		cfg := `{"role":"worker","enrollment":{"instance_id":"` + transferTestInst + `","relay":{"enabled":true,"token_file":"` + filepath.Join(store.ProfileDir("old"), "control_sync.token") + `"}}}`
 		if err := store.Install("old", []byte(cfg), []byte(token+"\n")); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +163,7 @@ func transferTestFixture(t *testing.T, role nodeinfo.Role, sourceURL string, leg
 		},
 	}
 	tr := controlsync.Transfer{
-		ID: transferTestID,
+		ID:               transferTestID,
 		FromControllerID: "old-controller", FromInstanceID: "old-instance",
 		ToControllerID: transferTestCtrlID, ToInstanceID: transferTestInst,
 		TargetRole: string(role), AccountIDs: []string{transferTestAccount},
@@ -266,29 +278,64 @@ func TestAcceptTransferAbortLeavesIdentityUntouched(t *testing.T) {
 	}
 }
 
-func TestAcceptTransferTimeoutAbortsAndKeepsIdentity(t *testing.T) {
+func TestAcceptTransferConfirmedAbortKeepsIdentity(t *testing.T) {
 	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
 	fake, srv := newTransferFake(t, tr, snap, transferTestToken, "")
-	_, err := admin.AcceptTransfer(context.Background(), api.LocalTransferAcceptRequest{
+	result, err := admin.AcceptTransfer(context.Background(), api.LocalTransferAcceptRequest{
 		ControllerURL: srv.URL, TransferID: transferTestID, WaitSeconds: 1,
 	})
-	if err == nil {
-		t.Fatal("expected timeout error")
+	if err != nil {
+		t.Fatalf("AcceptTransfer: %v", err)
 	}
 	fake.mu.Lock()
 	aborted := fake.aborted
 	fake.mu.Unlock()
-	if aborted != 1 {
-		t.Fatalf("abort calls = %d", aborted)
+	if aborted != 1 || result.State != string(controlsync.TransferAborted) {
+		t.Fatalf("abort calls = %d result = %+v", aborted, result)
 	}
 	if sel, err := admin.store.ResolveForRead(""); err != nil || sel.Name != "old" {
 		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
 	}
+	if _, err := os.Stat(transferManifestPathFor(admin.store)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("manifest left after confirmed abort: %v", err)
+	}
 }
 
-func TestRecoverTransferAppliesCommittedStaging(t *testing.T) {
+// H1: commit 之后旧主控 GET 连续失败，abort 会被 409 拒绝。此时必须保留
+// staging/manifest 并返回可重试错误，否则继任者既没导入快照也回不去。
+func TestAcceptTransferUnknownStateKeepsStagingAfterCommit(t *testing.T) {
 	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
-	stage := filepath.Join(admin.store.ProfileDir("new-controller"), ".transfer")
+	fake, srv := newTransferFake(t, tr, snap, transferTestToken, controlsync.TransferCommit)
+	fake.getFailAfterReady = 999
+	_, err := admin.AcceptTransfer(context.Background(), api.LocalTransferAcceptRequest{
+		ControllerURL: srv.URL, TransferID: transferTestID, WaitSeconds: 2,
+	})
+	if !errors.Is(err, api.ErrLocalTransferRetryable) {
+		t.Fatalf("err = %v, want ErrLocalTransferRetryable", err)
+	}
+	fake.mu.Lock()
+	aborted, gets := fake.aborted, fake.gets
+	fake.mu.Unlock()
+	if aborted != 1 || gets < 4 {
+		t.Fatalf("abort calls = %d gets = %d", aborted, gets)
+	}
+	if sel, err := admin.store.ResolveForRead(""); err != nil || sel.Name != "old" {
+		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
+	}
+	m, err := readTransferManifest(transferManifestPathFor(admin.store))
+	if err != nil || m == nil || m.Staged != true || m.TransferID != transferTestID {
+		t.Fatalf("manifest = %+v, err = %v", m, err)
+	}
+	stage := filepath.Join(admin.store.ProfileDir(m.Profile), transferStageDirName)
+	if _, err := os.Stat(filepath.Join(stage, transferSnapshotFile)); err != nil {
+		t.Fatalf("staged snapshot removed: %v", err)
+	}
+}
+
+func stageTransferForTest(t *testing.T, admin *localAdmin, tr controlsync.Transfer, snap controlsync.ControlPlaneSnapshot, decision string) *transferManifest {
+	t.Helper()
+	profileName := transferProfileName(tr.ToControllerID, tr.ToInstanceID)
+	stage := filepath.Join(admin.store.ProfileDir(profileName), transferStageDirName)
 	if err := os.MkdirAll(stage, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +344,7 @@ func TestRecoverTransferAppliesCommittedStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := transferControllerConfig(admin.currentConfig(), tr.ToControllerID, tr.ToInstanceID,
-		filepath.Join(admin.store.ProfileDir("new-controller"), "control_sync.token"))
+		filepath.Join(admin.store.ProfileDir(profileName), "control_sync.token"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,25 +357,158 @@ func TestRecoverTransferAppliesCommittedStaging(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manifest := transferManifest{
-		Version: 1, TransferID: transferTestID, Profile: "new-controller",
+	manifest := &transferManifest{
+		Version: 1, TransferID: tr.ID, Profile: profileName,
 		ControllerID: tr.ToControllerID, InstanceID: tr.ToInstanceID, TargetRole: tr.TargetRole,
-		SnapshotHash: snap.SnapshotHash, Generation: tr.Generation, HeadRev: snap.HeadRev,
-		Staged: true, Decision: transferDecisionCommitted,
+		ControllerURL: "", SnapshotHash: snap.SnapshotHash, Generation: tr.Generation, HeadRev: snap.HeadRev,
+		Staged: true, Decision: decision,
 	}
-	if err := writeTransferManifest(transferManifestPathFor(admin.store), &manifest); err != nil {
+	if err := writeTransferManifest(transferManifestPathFor(admin.store), manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func TestRecoverTransferAppliesCommittedStaging(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	stageTransferForTest(t, admin, tr, snap, transferDecisionCommitted)
+	changed, err := RecoverTransfer(context.Background(), admin.store.Root)
+	if err != nil || !changed {
+		t.Fatalf("RecoverTransfer: changed=%v err=%v", changed, err)
+	}
+	sel, err := admin.store.ResolveForRead("")
+	if err != nil || sel.Name != transferProfileName(tr.ToControllerID, tr.ToInstanceID) {
+		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
+	}
+	if _, err := os.Stat(transferManifestPathFor(admin.store)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("manifest left after recovery: %v", err)
+	}
+}
+
+// H2: 进程在写 decision 之前崩溃，启动时必须用当前激活 profile 的凭据查询旧主控，
+// 确认 commit 后继续导入并激活；active / 不可达都不得改变身份。
+func TestRecoverTransferUndecidedCommittedQueriesController(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	committed := tr
+	committed.State = controlsync.TransferCommit
+	fake, srv := newTransferFake(t, committed, snap, transferTestToken, "")
+	m := stageTransferForTest(t, admin, tr, snap, "")
+	m.ControllerURL = srv.URL
+	if err := writeTransferManifest(transferManifestPathFor(admin.store), m); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := RecoverTransfer(context.Background(), admin.store.Root)
 	if err != nil || !changed {
 		t.Fatalf("RecoverTransfer: changed=%v err=%v", changed, err)
 	}
+	if fake.gets != 1 {
+		t.Fatalf("controller GET calls = %d", fake.gets)
+	}
 	sel, err := admin.store.ResolveForRead("")
-	if err != nil || sel.Name != "new-controller" {
+	if err != nil || sel.Name != m.Profile {
 		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
 	}
-	if _, err := os.Stat(transferManifestPathFor(admin.store)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("manifest left after recovery: %v", err)
+}
+
+func TestRecoverTransferUndecidedActiveKeepsIdentity(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	_, srv := newTransferFake(t, tr, snap, transferTestToken, "")
+	m := stageTransferForTest(t, admin, tr, snap, "")
+	m.ControllerURL = srv.URL
+	if err := writeTransferManifest(transferManifestPathFor(admin.store), m); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := RecoverTransfer(context.Background(), admin.store.Root)
+	if err != nil || changed {
+		t.Fatalf("RecoverTransfer: changed=%v err=%v", changed, err)
+	}
+	sel, err := admin.store.ResolveForRead("")
+	if err != nil || sel.Name != "old" {
+		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
+	}
+	if _, err := os.Stat(transferManifestPathFor(admin.store)); err != nil {
+		t.Fatalf("manifest lost while transfer is active: %v", err)
+	}
+}
+
+func TestRecoverTransferUndecidedUnreachableKeepsIdentity(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	m := stageTransferForTest(t, admin, tr, snap, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	m.ControllerURL = srv.URL
+	if err := writeTransferManifest(transferManifestPathFor(admin.store), m); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close() // controller 不可达
+	changed, err := RecoverTransfer(context.Background(), admin.store.Root)
+	if err != nil || changed {
+		t.Fatalf("RecoverTransfer: changed=%v err=%v", changed, err)
+	}
+	sel, err := admin.store.ResolveForRead("")
+	if err != nil || sel.Name != "old" {
+		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
+	}
+}
+
+// M1: config 已落盘但 token 在崩溃窗口里缺失时，apply 必须补齐 token，
+// 不能把一份没有凭据的 controller profile 标成成功。
+func TestApplyCommittedRepairsMissingToken(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	stageTransferForTest(t, admin, tr, snap, transferDecisionCommitted)
+	profileName := transferProfileName(tr.ToControllerID, tr.ToInstanceID)
+	tokenPath := filepath.Join(admin.store.ProfileDir(profileName), "control_sync.token")
+	stage := filepath.Join(admin.store.ProfileDir(profileName), transferStageDirName)
+	cfg, err := os.ReadFile(filepath.Join(stage, transferConfigFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateFile(admin.store.ConfigPath(profileName), cfg); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readTransferManifest(transferManifestPathFor(admin.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (&localAdmin{store: admin.store}).applyCommitted(context.Background(), m); err != nil {
+		t.Fatalf("applyCommitted: %v", err)
+	}
+	installed, err := os.ReadFile(tokenPath)
+	if err != nil || strings.TrimSpace(string(installed)) != transferTestToken {
+		t.Fatalf("repaired token = %q, err = %v", installed, err)
+	}
+	info, err := os.Stat(tokenPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("token mode = %v, err = %v", info.Mode(), err)
+	}
+}
+
+func TestTransferHTTPRejectsOversizedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("x", 200))
+	}))
+	defer srv.Close()
+	_, err := (&localAdmin{}).transferHTTP(context.Background(), http.MethodGet, srv.URL, "/snapshot",
+		transferCredential{token: "t", instance: "i"}, nil, false, 64)
+	if !errors.Is(err, api.ErrLocalTransferInvalid) || !strings.Contains(err.Error(), "exceeds 64 bytes") {
+		t.Fatalf("oversized body err = %v", err)
+	}
+}
+
+func TestTransferAddrWarningOnWildcardSource(t *testing.T) {
+	for _, tc := range []struct {
+		addr, want string
+	}{
+		{addr: `{"addr":"0.0.0.0:7331"}`, want: "all interfaces"},
+		{addr: `{"addr":"127.0.0.1:7331"}`},
+		{addr: `{}`},
+	} {
+		got := transferAddrWarning([]byte(tc.addr))
+		if tc.want == "" && got != "" {
+			t.Fatalf("addr %s warning = %q", tc.addr, got)
+		}
+		if tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Fatalf("addr %s warning = %q", tc.addr, got)
+		}
 	}
 }
 

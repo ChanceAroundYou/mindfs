@@ -226,6 +226,7 @@ func TestLocalErrorMapping(t *testing.T) {
 		{name: "manual restart", admin: &fakeLocalAdmin{restartErr: ErrLocalManualRestart}, path: "/local/api/restart", body: `{"reason":"x"}`, want: http.StatusConflict},
 		{name: "transfer invalid", admin: &fakeLocalAdmin{acceptErr: ErrLocalTransferInvalid}, path: "/local/api/transfer/accept", body: `{"controller_url":"http://127.0.0.1:7331","transfer_id":"tr_1"}`, want: http.StatusBadRequest},
 		{name: "transfer busy", admin: &fakeLocalAdmin{acceptErr: ErrLocalTransferBusy}, path: "/local/api/transfer/accept", body: `{"controller_url":"http://127.0.0.1:7331","transfer_id":"tr_1"}`, want: http.StatusConflict},
+		{name: "transfer retryable", admin: &fakeLocalAdmin{acceptErr: ErrLocalTransferRetryable}, path: "/local/api/transfer/accept", body: `{"controller_url":"http://127.0.0.1:7331","transfer_id":"tr_1"}`, want: http.StatusConflict},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
