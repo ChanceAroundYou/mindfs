@@ -18102,10 +18102,22 @@ groups:
       - 'web/src/components/session/useSessionWindowing.ts:applyWindow(res, { keepOlder: true });'
       - 'web/tests/session-sync-window-refresh.test.mjs:test("session window re-fetches the tail on refresh and keeps older pages"'
   - id: G-SV
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: "持久空轮次显示可解释占位行"
+    kind: fix
+    symptom: "会话已完成却像少了消息：seq 86 的用户中断、seq 172 的无助手输出轮次在界面里完全消失。"
+    why: "上游时间线对空白 user 行直接 continue，用户无法区分『没内容』和『被吞掉』；合上游后这类空轮次仍会无声消失。"
+    files:
+      - web/src/hooks/sessionBlocks.ts
+      - web/src/hooks/sessionTimeline.ts
+      - web/src/components/session/SessionViewerTimeline.tsx
+      - web/src/components/session/sessionViewerFormat.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+    tests:
+      - web/tests/session-empty-turn-placeholder.test.ts
+    anchors:
+      - 'web/src/hooks/sessionBlocks.ts:| { id: string; type: "empty_turn"; seq: number; timestamp?: string; reason: "no_content"; turnMeta?: TurnMeta }'
+      - 'web/src/hooks/sessionTimeline.ts:stableTimelineID("empty", idToken, "no_content", ex.timestamp, ex.agent)'
+      - 'web/src/components/session/SessionViewerTimeline.tsx:data-session-seq={item.seq}'
+      - 'web/src/i18n/locales/zh-CN-sessions.ts:"session.emptyTurnNoContent": "此轮没有可显示的正文",'
+      - 'web/tests/session-empty-turn-placeholder.test.ts:test("persisted blank user turns become stable empty_turn items"'

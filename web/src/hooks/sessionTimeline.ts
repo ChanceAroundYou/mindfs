@@ -229,7 +229,18 @@ export function buildTimelineItems(
         ? blocksTextContent(blockList)
         : ex.content || "";
     if (role === "user") {
-      if (isBlankText(content)) continue;
+      if (isBlankText(content)) {
+        if (seq > 0) {
+          out.push({
+            id: stableTimelineID("empty", idToken, "no_content", ex.timestamp, ex.agent),
+            type: "empty_turn",
+            seq,
+            timestamp: ex.timestamp,
+            reason: "no_content",
+          });
+        }
+        continue;
+      }
       out.push({
         id: stableTimelineID("user", idToken, content, ex.timestamp, ex.agent),
         type: "user_text",
