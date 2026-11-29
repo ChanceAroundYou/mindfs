@@ -5,8 +5,8 @@ import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
 
-// G-SP 2026-11-29：收展只有一个按钮、三种状态。默认全收；第一次点开最新 3 个；
-// 第二次全展开；第三次收回。任何「选中/运行中自动展开」都不参与。
+// G-SP / G-TJ：收展只有一个按钮、三种状态。默认全收；第一次点开最新 3 个；
+// 第二次全展开；第三次收回。运行链不参与；选中会话只在切换时一次性展开到可见。
 function loadModeModule() {
   const sourcePath = path.resolve(
     import.meta.dirname,

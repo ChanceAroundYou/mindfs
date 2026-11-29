@@ -6,7 +6,8 @@ import { test } from "vitest";
 const read = (relative) => fs.readFileSync(path.resolve(import.meta.dirname, "../src", relative), "utf8");
 const hook = read("components/session/useSessionChildTree.ts");
 
-// G-SP 2026-11-29：子会话树只剩一个三态按钮。默认全收，没有「选中/运行中自动展开」。
+// G-SP / G-TJ：子会话树只有一个三态按钮；运行链不参与可见性，
+// 但当前选中的子会话/任务组成员会在切换时一次性展开到可见层级。
 test("hook owns the single three-state expansion map and clears it on selection change", () => {
   assert.match(hook, /useState<Record<string, ChildTreeMode>>\(\{\}\)|useState<ChildExpansionMap>\(\{\}\)/, "三态表初始为空");
   assert.match(hook, /setExpandedChildren\(\{\}\)/, "换会话/节点时全部复位为全收");
@@ -14,11 +15,24 @@ test("hook owns the single three-state expansion map and clears it on selection 
   assert.match(hook, /pruneChildState/, "失效的会话状态仍被清理");
 });
 
-test("no selected/running ancestor chain or task-group forcing can expand a child tree by default", () => {
+test("no running chain can expand a child tree; selected session is revealed once", () => {
   assert.doesNotMatch(hook, /activeParents/, "不再维护选中/运行中的祖先链");
   assert.doesNotMatch(hook, /isRunningSession/, "运行中状态不再影响子会话可见性");
-  assert.doesNotMatch(hook, /taskGroupShowsMembers/, "选中的任务组成员不再自动展开");
+  assert.doesNotMatch(hook, /taskGroupShowsMembers/, "不按派生状态持续展开");
   assert.match(hook, /visibleChildSessions\(children, mode\)/, "可见子会话完全由三态决定");
+});
+
+// G-TJ 2026-11-30：切到子会话/任务组成员时，展开到它可见的位置；
+// 一次选中只算一次，之后手动折叠不会被列表刷新覆盖。
+test("reveal follows the selected session's full parent chain and task group, once per selection", () => {
+  assert.match(hook, /appliedRevealRef\.current === selectionId/, "同一选中会话只展开一次");
+  assert.match(hook, /if \(!selected\) return/, "会话数据未到达时等待，不提前占位");
+  assert.match(hook, /selected\.parent_session_key/, "父链从当前会话自身出发");
+  assert.match(hook, /while \(parentKey && !seen\.has\(parentKey\)\)/, "沿父链逐级向上，不重复");
+  assert.match(hook, /ancestors\.push\(parent\)/, "整条祖先链都收进展开集");
+  assert.match(hook, /next\[stateKey\(parent, scope\)\] = 2/, "祖先展开到全展开档，保证当前会话可见");
+  assert.match(hook, /selected\.task_id/, "任务组从当前成员自身出发");
+  assert.match(hook, /\[taskId\]: true/, "只把当前任务组置为展开");
 });
 
 test("only the selected parent gets a card toggle, and it reports the current mode", () => {

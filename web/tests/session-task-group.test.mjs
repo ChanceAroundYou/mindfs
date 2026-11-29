@@ -191,11 +191,13 @@ test("成员名剥掉分组头的共享前缀，连任务号一起剥", () => {
   assert.equal(taskSessionMemberLabel("任务 A · 一", ""), "任务 A · 一", "没有分组头时不做任何裁剪");
 });
 
-// G-SP 2026-11-29：任务组只认分组头那一次显式点击；选中成员不再强制展开。
-test("任务分组默认收起，点分组头才展开，选中成员不触发自动展开", () => {
+// G-SP / G-TJ：任务组默认收起；分组头可显式切换，当前成员所在组在切换会话时展开一次。
+test("任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次", () => {
   const hook = read("components/session/useSessionChildTree.ts");
-  assert.match(hook, /const expanded = !!expandedTaskGroups\[entry\.taskId\];/, "唯一判据是分组头的显式点击");
-  assert.doesNotMatch(hook, /taskGroupShowsMembers/, "不再按选中项派生展开");
+  assert.match(hook, /const expanded = !!expandedTaskGroups\[entry\.taskId\];/, "唯一派生判据是展开表");
+  assert.match(hook, /selected\.task_id/, "当前会话的 task_id 决定要展开哪个组");
+  assert.match(hook, /\[taskId\]: true/, "只把当前任务组置为展开");
+  assert.doesNotMatch(hook, /taskGroupShowsMembers/, "不按派生状态持续展开");
   assert.match(hook, /hiddenTaskIds\.add\(entry\.taskId\)/, "收起时成员行不进入行序列");
   assert.match(hook, /const toggleTaskGroup = \(taskId: string\)/, "分组头必须能切换展开");
 });

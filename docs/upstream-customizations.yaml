@@ -6306,8 +6306,8 @@ groups:
     title: Shared child-session tree state machine（默认收起 + 选中卡图标收展）
     kind: arch
     symptom: "Single-project and multi-project sidebars could diverge: one child-session expansion, pagination, or collapse fix had to be duplicated and could be missed on the other path. 选中一个带子会话的父会话时，侧栏默认铺开前 3 条子会话，列表被大量展开；用户要的是不点不开。"
-    why: "Both views must apply the same default-collapsed visibility, pagination cursor, and scoped state semantics. 2026-11-28 用户决策：① 子会话默认全部收起（不再默认铺前 3 条）；② 收起/展开只由被选中父会话卡片上的图标切换；③ 展开态不持久化，切换选中会话即复位；④ 父级会话未选中时按钮整个隐藏。2026-11-29 用户决策：选中链、运行中链与任务组成员身份都不再自动展开，收展唯一入口由 G-SP 接管；两侧必须共享同一份三态表与行派生，否则又会出现一边展开一边收起。"
-    boundary: "useSessionChildTree owns child-tree state and row derivation (three-state expansion, pagination cursor, childToggle payload); SessionCard renders the icon-only toggle left of the status light/time; the text ToggleRowButton remains only as the load-more row. Selected/running ancestor forcing was removed (G-SP)."
+    why: "Both views must apply the same default-collapsed visibility, pagination cursor, and scoped state semantics. 2026-11-28 用户决策：① 子会话默认全部收起（不再默认铺前 3 条）；② 收起/展开只由被选中父会话卡片上的图标切换；③ 展开态不持久化，切换选中会话即复位；④ 父级会话未选中时按钮整个隐藏。2026-11-29 用户决策：选中链、运行中链与任务组成员身份都不再**持续**自动展开，收展唯一入口由 G-SP 接管；2026-11-30 G-TJ 只在选中会话变化时一次性展开当前会话所在层级，列表刷新与手动折叠不受影响；两侧必须共享同一份三态表与行派生，否则又会出现一边展开一边收起。"
+    boundary: "useSessionChildTree owns child-tree state and row derivation (three-state expansion, pagination cursor, childToggle payload); SessionCard renders the icon-only toggle left of the status light/time; the text ToggleRowButton remains only as the load-more row. Running-chain forcing was removed (G-SP); selected-session reveal happens once per selection change (G-TJ)."
     files:
       - web/src/components/session/useSessionChildTree.ts
       - web/src/components/session/SessionList.tsx
@@ -10464,7 +10464,7 @@ groups:
     title: 任务会话收拢（一轮 Run 一条会话 + Router session_mode + 侧栏按 task_id 分组）
     kind: feature
     symptom: "2026-11-20 用户报「一个任务有多个会话时要收拢成父子结构」，并定下策略：一轮工作流应只有一条会话，工作流内部可自行选择切不切新对话；跨轮由 Router 决定接续还是新开（默认新开）；侧栏按任务分组。改动前 `session_reuse_policy` 默认 `per_node`，一轮 workflow 每个 Agent 节点各建一条会话，同一任务在侧栏散成若干条互不相干的顶层会话。"
-    why: "必须保留：(1) `SessionReuseRun = \"run\"` 是默认策略（`workflow_node_executor.go` 的 `WorkflowNodeSessionPolicy` 空值/未知值都落 run），显式 `per_node`/`always_new`/`same_stage` 照旧；(2) `workflow_runs.session_key` 记一轮 Run 的共享会话，`SetWorkflowRunSessionKey` 先到先得（`WHERE session_key=''`）且**不推进 revision**——推进会撞 driver 的 CAS；`lockWorkflowRunSession` 按 runID 串行化「读→建→写回」，否则并行分支同时起步会各建一条；(3) `LatestTaskSessionKey` 顺序固定为「最近活动 → 最近 Run 共享会话 → 任务主会话」，Router 的 `session_mode=continue` 靠它预填；(4) `router_run_workflow` 的 `session_mode` 缺省 new、非法值当轮拒绝（工具与 `validateRouterActions` 两处），否则拼错会静默退化成 new；(5) 提示词规则 4 必须同时写「一轮共用一条会话」与「跨轮你选 new/continue」，缺一句模型就滑回每轮新会话；(6) 归档级联必须收 `workflow_runs.session_key`（只记在 Run 上，节点行反查不到），漏收会让归档会话继续留在侧栏；(7) 侧栏分组零数据改动：`sessionTaskGroups.ts` 只对 ≥2 条顶层会话成组，`nested` 只借缩进、不得改 `isSubagent`（否则顶栏徽标会被当子会话隐藏），搜索结果保持平铺；(8) 节点「本节点另起会话」写 `session_reuse_policy=always_new`，取消则删参数回到 run；(9) 分组头与会话行同一套字（13px / 500）并配分组专用图标，文案是 `任务名 # 任务号`（`taskSessionGroupHeading`），**不再带成员计数**；组内成员渲染时剥掉与分组头重复的共享前缀（`taskSessionMemberLabel`：`任务名 · 摘要` → `摘要`，`任务名 / #7 · 摘要` → `#7 · 摘要`），前缀必须在词边界上、改过名的会话原样返回，且只影响展示（`title` 与高亮用剥后名字，重命名草稿仍编辑落库原名）；任务号从会话名里的 `/#91` 取（`taskSessionGroupNumber`），**绝不显示 `task_id` 那串哈希**；成员行连任务号一起剥（`任务名 / #91 · run · 摘要` → `run · 摘要`）；分组头是展开/收起开关（`aria-expanded`），默认收起、只认分组头那一次显式点击（2026-11-29 起不再按选中项自动展开，见 G-SP）；(10) 分组阈值看**后端下发的 `task_session_count`**（同一任务下顶层、未归档、非 router 的会话数，`selectSessionListSQL` 的相关子查询），不看当前这一页装了几条 —— 旧行为是多项目侧栏每根只取 6 条（G-SY 起已改为全量），同一任务的会话常常只有一条落在窗口里，按装载数判会让分组时有时无（用户 2026-11-20 报「刷新后分组整个消失」）；该字段只在列表查询里算，单条读取/广播为 0 时**不下发这个键**（下发 0 会让前端把「不知道」当成「确认只有一条」）。(9) 的图标跟随主题色（`var(--accent-color)`）——用户 2026-11-20 逐条确认；(11) 分组头**不画展开箭头**，那个两层卡片图标自己就是开关（外层仍是 `aria-expanded` 按钮），且图标位 20px / 图形 18px，比会话行的 18px / 16px 大一号 —— 用户 2026-11-20 第三次反馈「不要用下展开箭头 就用现在的 icon 但是大小稍微变大一点 它比普通对话的圆看起来小了一圈」；(12) `taskSessionMemberLabel` 剥完只剩空串时**不许回落到完整名字**：`任务名 / #87`（同任务的多条会话都没带摘要）要显示 `#87`，任务号是组内唯一区分点 —— 回落正是用户报的「『任务详情面板修改 / #87』的子会话还是完整的名字」；(13) 分组阈值再补一层**进程内记忆**（`rememberTaskSessions` / `taskSessionSeenCount`，作用域 `节点\\0项目`，只记顶层会话、只增不减）：后端 `task_session_count` 缺席时（旧后端的其他节点、增量广播、详情路径）按「这个标签页见过几条」判，否则刷新把成员挤出窗口后分组又会消失 —— 用户 2026-11-20 第三次反馈「展开的时候是新样式，收起或者切换到其他节点的时候又变回旧样式」。(14) 分组头带上聚合的指示灯/时间与三点菜单：`taskGroupAggregateState` 在任一成员 pending/delegating 时显示空心灯（与 `mindfs-hollow-pulse` 同动画），`ask_user_waiting` 与会话错误按条数用普通会话那套问号/感叹号徽标传递，时间取成员里最晚的 closed_at/updated_at；菜单里重命名与同步置灰（分组不知道改哪一条成员），归档/删除递归覆盖组内全部顶层会话及其子会话，`taskGroupActions` 只确认一次（写明条数）后逐条串行执行，删除走 `handleDeleteSession(session, { confirm: false })` 的批量通道。 (15) 右侧信息列必须是**分组行的直接子元素**，不能放进展开按钮内部：会话卡里这列也不在可点的那层盒子里（那层有 4px 右内边距），放进去就会整体左移 4px —— 用户 2026-11-20 报「会话组的时间没有对齐」「灯也没对齐」；几何与会话行同源（`minWidth` 24px、右对齐、`paddingLeft` 2px、10px 次级字）。(16) 分组菜单必须保留**置顶**且按整组生效（用户 2026-11-20：「置顶按钮不应该移除」）：置顶是按会话存的（`root::sessionKey`），分组没有自己的条目，所以 `TaskGroupAggregate.pinned` 取「成员全部置顶」，`pinTaskGroup` 逐条串行写同一批成员的 `onPin`，不弹确认（可逆，与单条置顶一致），菜单顺序与会话卡一致（置顶 → 同步 → 重命名 → 归档 → 删除）。(17) 侧栏任务分组本身只影响展示：一个任务组占 1 行，组内成员与子会话不占位，展开/收起不改变顶层行数；`task_session_count` 与进程内记忆只决定「1 条会话算不算单独成组」。多项目侧栏的按项目预算补拉与「还有 N 个会话」已于 G-SY 整体移除，默认全量展示，不再依赖行数阈值。"
+    why: "必须保留：(1) `SessionReuseRun = \"run\"` 是默认策略（`workflow_node_executor.go` 的 `WorkflowNodeSessionPolicy` 空值/未知值都落 run），显式 `per_node`/`always_new`/`same_stage` 照旧；(2) `workflow_runs.session_key` 记一轮 Run 的共享会话，`SetWorkflowRunSessionKey` 先到先得（`WHERE session_key=''`）且**不推进 revision**——推进会撞 driver 的 CAS；`lockWorkflowRunSession` 按 runID 串行化「读→建→写回」，否则并行分支同时起步会各建一条；(3) `LatestTaskSessionKey` 顺序固定为「最近活动 → 最近 Run 共享会话 → 任务主会话」，Router 的 `session_mode=continue` 靠它预填；(4) `router_run_workflow` 的 `session_mode` 缺省 new、非法值当轮拒绝（工具与 `validateRouterActions` 两处），否则拼错会静默退化成 new；(5) 提示词规则 4 必须同时写「一轮共用一条会话」与「跨轮你选 new/continue」，缺一句模型就滑回每轮新会话；(6) 归档级联必须收 `workflow_runs.session_key`（只记在 Run 上，节点行反查不到），漏收会让归档会话继续留在侧栏；(7) 侧栏分组零数据改动：`sessionTaskGroups.ts` 只对 ≥2 条顶层会话成组，`nested` 只借缩进、不得改 `isSubagent`（否则顶栏徽标会被当子会话隐藏），搜索结果保持平铺；(8) 节点「本节点另起会话」写 `session_reuse_policy=always_new`，取消则删参数回到 run；(9) 分组头与会话行同一套字（13px / 500）并配分组专用图标，文案是 `任务名 # 任务号`（`taskSessionGroupHeading`），**不再带成员计数**；组内成员渲染时剥掉与分组头重复的共享前缀（`taskSessionMemberLabel`：`任务名 · 摘要` → `摘要`，`任务名 / #7 · 摘要` → `#7 · 摘要`），前缀必须在词边界上、改过名的会话原样返回，且只影响展示（`title` 与高亮用剥后名字，重命名草稿仍编辑落库原名）；任务号从会话名里的 `/#91` 取（`taskSessionGroupNumber`），**绝不显示 `task_id` 那串哈希**；成员行连任务号一起剥（`任务名 / #91 · run · 摘要` → `run · 摘要`）；分组头是展开/收起开关（`aria-expanded`），默认收起、只认分组头那一次显式点击（2026-11-29 起不再按成员身份持续自动展开；2026-11-30 G-TJ 让当前选中的成员在切换会话时展开一次，见 G-TJ/G-SP）；(10) 分组阈值看**后端下发的 `task_session_count`**（同一任务下顶层、未归档、非 router 的会话数，`selectSessionListSQL` 的相关子查询），不看当前这一页装了几条 —— 旧行为是多项目侧栏每根只取 6 条（G-SY 起已改为全量），同一任务的会话常常只有一条落在窗口里，按装载数判会让分组时有时无（用户 2026-11-20 报「刷新后分组整个消失」）；该字段只在列表查询里算，单条读取/广播为 0 时**不下发这个键**（下发 0 会让前端把「不知道」当成「确认只有一条」）。(9) 的图标跟随主题色（`var(--accent-color)`）——用户 2026-11-20 逐条确认；(11) 分组头**不画展开箭头**，那个两层卡片图标自己就是开关（外层仍是 `aria-expanded` 按钮），且图标位 20px / 图形 18px，比会话行的 18px / 16px 大一号 —— 用户 2026-11-20 第三次反馈「不要用下展开箭头 就用现在的 icon 但是大小稍微变大一点 它比普通对话的圆看起来小了一圈」；(12) `taskSessionMemberLabel` 剥完只剩空串时**不许回落到完整名字**：`任务名 / #87`（同任务的多条会话都没带摘要）要显示 `#87`，任务号是组内唯一区分点 —— 回落正是用户报的「『任务详情面板修改 / #87』的子会话还是完整的名字」；(13) 分组阈值再补一层**进程内记忆**（`rememberTaskSessions` / `taskSessionSeenCount`，作用域 `节点\\0项目`，只记顶层会话、只增不减）：后端 `task_session_count` 缺席时（旧后端的其他节点、增量广播、详情路径）按「这个标签页见过几条」判，否则刷新把成员挤出窗口后分组又会消失 —— 用户 2026-11-20 第三次反馈「展开的时候是新样式，收起或者切换到其他节点的时候又变回旧样式」。(14) 分组头带上聚合的指示灯/时间与三点菜单：`taskGroupAggregateState` 在任一成员 pending/delegating 时显示空心灯（与 `mindfs-hollow-pulse` 同动画），`ask_user_waiting` 与会话错误按条数用普通会话那套问号/感叹号徽标传递，时间取成员里最晚的 closed_at/updated_at；菜单里重命名与同步置灰（分组不知道改哪一条成员），归档/删除递归覆盖组内全部顶层会话及其子会话，`taskGroupActions` 只确认一次（写明条数）后逐条串行执行，删除走 `handleDeleteSession(session, { confirm: false })` 的批量通道。 (15) 右侧信息列必须是**分组行的直接子元素**，不能放进展开按钮内部：会话卡里这列也不在可点的那层盒子里（那层有 4px 右内边距），放进去就会整体左移 4px —— 用户 2026-11-20 报「会话组的时间没有对齐」「灯也没对齐」；几何与会话行同源（`minWidth` 24px、右对齐、`paddingLeft` 2px、10px 次级字）。(16) 分组菜单必须保留**置顶**且按整组生效（用户 2026-11-20：「置顶按钮不应该移除」）：置顶是按会话存的（`root::sessionKey`），分组没有自己的条目，所以 `TaskGroupAggregate.pinned` 取「成员全部置顶」，`pinTaskGroup` 逐条串行写同一批成员的 `onPin`，不弹确认（可逆，与单条置顶一致），菜单顺序与会话卡一致（置顶 → 同步 → 重命名 → 归档 → 删除）。(17) 侧栏任务分组本身只影响展示：一个任务组占 1 行，组内成员与子会话不占位，展开/收起不改变顶层行数；`task_session_count` 与进程内记忆只决定「1 条会话算不算单独成组」。多项目侧栏的按项目预算补拉与「还有 N 个会话」已于 G-SY 整体移除，默认全量展示，不再依赖行数阈值。"
     boundary: "不迁移任何存量会话结构（用户选方案 A：分组纯展示，`parent_session_key`/归属/JSONL 不动）；不把存量散落会话合并成一条；分组默认收起（点分组头展开），不落任何「展开过哪一组」的偏好；不改 Router 的 `session_mode` 默认以外语义（`message_agent` 仍留在任务最近会话）；前端节点参数字符串 `always_new` 与后端 `SessionReuseAlwaysNew` 必须一致。分组菜单确认框里的条数只数组内顶层成员：子会话按需懒加载，客户端不保证持有完整子树，真正的级联由后端按 parent_session_key 完成。整组置顶同样只覆盖当前列表里的成员（未加载的成员不会被置顶），且不新增分组级的置顶存贮 —— 置顶状态仍只有会话级一份。补拉仍按后端 `before_time` 游标翻页；单项目侧栏（`SessionList` 的「加载更多」）保持原样。多项目侧栏的「还有 N 个会话」与 `limit_per_root` 已在 G-SY 中整体移除，默认全量展示。"
     files:
       - server/internal/kanban/types.go
@@ -17979,16 +17979,20 @@ groups:
       收展图标排在状态灯/时间右侧，和任务组的整行高亮不一致：选中会话只有名字那块
       带底色，时间列与三点菜单留白。2026-11-29：带顶部徽标的会话选中后，徽标顶比
       行盒顶高 4px，那一条仍露出无底色的缝 —— 用户看到「icon 没被选中态完全盖住」。
+      2026-11-30：选中子会话/任务组成员时列表不展开，用户看不到当前会话在哪一层；
+      G-TJ 改为切换选中时一次性展开所在层级，数据刷新与手动折叠不再被覆盖。
     why: |
-      用户明确要求「默认全收」是无条件的第一档，不能由选中、运行中、任务组成员身份
-      这些派生条件悄悄改写；收展只保留一个按钮，点击按全收 → 最新 3 个 → 全展开循环。
+      用户明确要求「默认全收」是无条件的第一档，运行中链、任务组成员身份与列表刷新
+      都不改写它；G-TJ 只在选中会话变化时一次性展开当前所在层级，收展仍只保留一个按钮，
+      点击按全收 → 最新 3 个 → 全展开循环。
       已加载子会话本来不超过 3 条且没有下一页时，单下箭头就是全部，下一次直接收起，
       不再经过一个内容完全相同的「全展开」档。图标沿用文件栏方向语义：单右收起、
       单下展开、双下全展开。
       上游没有这套子会话树视图，也没有把选中底铺到整行的卡片布局；合上游后若恢复
-      activeParents / taskGroupShowsMembers 或把底色搬回内层名字盒，上述症状原样回来。
-      整行是唯一绘制面：徽标探出行盒上沿时行盒自己也用负 margin 上拓同样高度、等量补
-      回 padding-top（内容与行距不变）；只抬内容盒会让徽标顶部 4px 没有底色。
+      activeParents / taskGroupShowsMembers、把底色搬回内层名字盒，或让展开再次跟随
+      数据刷新，上述症状原样回来。
+      整行是唯一绘制面：带顶部徽标的会话行把 6px 留白常驻计入内盒顶部（G-TC），
+      选中/悬停只改底色；只抬内容盒或只在 hover 时留白会让徽标顶部没有底色、行高跳变。
       文本行只做分页，不充当第二个收展开关。
     files:
       - docs/plans/README.md
@@ -18012,7 +18016,7 @@ groups:
       - web/tests/session-task-group.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
-      - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认，包括选中/运行中的父会话也不自动展开）'
+      - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认；运行中的父会话不自动展开，选中会话由 G-TJ 在切换时一次性展开）'
       - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, RECENT_CHILD_LIMIT);'
       - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
       - 'web/src/components/session/useSessionChildTree.ts:!!selectedKey && scopeMatches && item.key === selectedKey && children.length > 0'
@@ -18027,8 +18031,8 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
       - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
       - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
-      - 'web/tests/session-child-tree.test.mjs:no selected/running ancestor chain or task-group forcing'
-      - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'
+      - 'web/tests/session-child-tree.test.mjs:no running chain can expand a child tree; selected session is revealed once'
+      - 'web/tests/session-task-group.test.mjs:任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次'
       - 'web/tests/archived-panel.test.mjs:收展图标必须在状态灯/时间左侧'
       - 'web/tests/archived-panel.test.mjs:选中/悬停底铺满整行（含时间列与三点菜单）'
       - 'web/tests/session-status-badges.test.mjs:the permanent top space must be identifiable on the row'
@@ -18430,3 +18434,35 @@ groups:
       - 'web/src/components/session/sessionViewerAskUser.ts:findActiveAskUserCallId(timeline: TimelineItem[]): string'
       - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记被清掉但工具仍 running 时，卡片仍保持活跃'
       - 'server/internal/api/ws_session_turn_watchdog_test.go:ask 等待用户期间，空闲看门狗不得取消回合'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TJ
+    title: "当前子会话/任务组成员在切换选中时展开到可见层级"
+    kind: feature
+    symptom: "侧栏当前显示的会话若是子会话或任务组成员，整条祖先链和所在任务组仍保持收起，用户看不到它处在哪一层；此前 G-SP 把选中、运行链、任务组成员身份的自动展开全删了。"
+    why: "用户要求「当前显示的是子会话/任务组下会话时展开到对应折叠层级」，但不能让列表刷新或旁路状态持续改写收展。fork 只在选中会话变化（含首次加载）时沿 parent_session_key 展开整条父链、按 task_id 展开所在组，并用 appliedRevealRef 保证一次选中只算一次；合上游若改成持续派生展开，用户手动折叠会被刷新覆盖；若完全不展开，当前会话又不可见。"
+    boundary: "Only the currently selected session is revealed, once per node/root/key selection. Data refresh and manual collapse never re-expand; no running-chain or sidecar state is consulted. Child expansion still uses the three-state map, task groups still toggle only from their header, and no backend data is changed."
+    files:
+      - docs/superpowers/plans/2026-11-30-reveal-selected-session-tree.md
+      - web/src/components/session/useSessionChildTree.ts
+      - web/src/components/session/sessionChildTreeMode.ts
+      - web/tests/session-child-tree.test.mjs
+      - web/tests/session-task-group.test.mjs
+      - web/tests/session-child-tree-mode.test.mjs
+    tests:
+      - web/tests/session-child-tree.test.mjs
+      - web/tests/session-task-group.test.mjs
+      - web/tests/session-child-tree-mode.test.mjs
+    anchors:
+      - 'docs/superpowers/plans/2026-11-30-reveal-selected-session-tree.md:Scope IDs: G-TJ'
+      - 'web/src/components/session/useSessionChildTree.ts:appliedRevealRef.current === selectionId'
+      - 'web/src/components/session/useSessionChildTree.ts:if (!selected) return'
+      - 'web/src/components/session/useSessionChildTree.ts:selected.parent_session_key'
+      - 'web/src/components/session/useSessionChildTree.ts:while (parentKey && !seen.has(parentKey))'
+      - 'web/src/components/session/useSessionChildTree.ts:next[stateKey(parent, scope)] = 2'
+      - 'web/src/components/session/useSessionChildTree.ts:selected.task_id'
+      - 'web/src/components/session/useSessionChildTree.ts:[taskId]: true'
+      - 'web/tests/session-child-tree.test.mjs:reveal follows the selected session'
+      - 'web/tests/session-task-group.test.mjs:任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次'
+      - 'web/tests/session-child-tree-mode.test.mjs:运行链不参与；选中会话只在切换时一次性展开到可见'

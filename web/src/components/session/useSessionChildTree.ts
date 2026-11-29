@@ -30,7 +30,8 @@ export function useSessionChildTree({
   onLoadChildren?: LoadChildren;
 }) {
   // G-SP：只有这一份三态表。0 全收（默认）、1 最新 3 个、2 全展开。
-  // 选中链、运行链、任务组成员身份都不再参与可见性推导。
+  // 运行链不再参与可见性推导；G-TJ 只在选中会话变化时，按当前会话所在层级
+  // 一次性写入需要的父链与任务组，不持续跟随数据刷新。
   const [expandedChildren, setExpandedChildren] = useState<ChildExpansionMap>({});
   const [expandedTaskGroups, setExpandedTaskGroups] = useState<Record<string, boolean>>({});
   const [loadingChildren, setLoadingChildren] = useState<Record<string, boolean>>({});
@@ -40,8 +41,11 @@ export function useSessionChildTree({
   // 还按旧档位画出一屏子会话。
   const selectionId = `${selectedScope?.nodeId || ""}\u0000${selectedScope?.rootId || ""}\u0000${selectedKey}`;
   const selectionRef = useRef(selectionId);
+  // G-TJ：同一选中会话只展开一次，用户随后手动折叠不会被数据刷新覆盖。
+  const appliedRevealRef = useRef("");
   if (selectionRef.current !== selectionId) {
     selectionRef.current = selectionId;
+    appliedRevealRef.current = "";
     if (Object.keys(expandedChildren).length) setExpandedChildren({});
   }
 
@@ -51,6 +55,38 @@ export function useSessionChildTree({
     setLoadingChildren((prev) => pruneChildState(prev, live));
     setChildrenHasMore((prev) => pruneChildState(prev, live));
   }, [sessions, stateKey, liveKeys]);
+
+  // G-TJ：当前会话是子会话/任务组成员时，展开到它可见的层级。
+  // 只认选中会话本身的 parent_session_key 与 task_id，不跟随「正在回复」这类旁路状态；
+  // appliedRevealRef 保证一次选中只展开一次，之后的手动折叠不会被列表刷新覆盖。
+  useEffect(() => {
+    if (!selectedKey || appliedRevealRef.current === selectionId) return;
+    const selected = sessions.find((item) => item.key === selectedKey);
+    if (!selected) return; // 会话还没进来，等数据到达后再算
+    appliedRevealRef.current = selectionId;
+
+    const byKey = new Map(sessions.map((item) => [item.key, item]));
+    const scope = selectedScope || {};
+    const seen = new Set<string>([selected.key]);
+    const ancestors: SessionItem[] = [];
+    let parentKey = String(selected.parent_session_key || "").trim();
+    while (parentKey && !seen.has(parentKey)) {
+      const parent = byKey.get(parentKey);
+      if (!parent) break;
+      ancestors.push(parent);
+      seen.add(parentKey);
+      parentKey = String(parent.parent_session_key || "").trim();
+    }
+    const taskId = String(selected.task_id || "").trim();
+    if (!ancestors.length && !taskId) return;
+
+    setExpandedChildren((prev) => {
+      const next = { ...prev };
+      for (const parent of ancestors) next[stateKey(parent, scope)] = 2;
+      return next;
+    });
+    if (taskId) setExpandedTaskGroups((prev) => ({ ...prev, [taskId]: true }));
+  }, [sessions, selectedKey, selectionId, selectedScope?.rootId, selectedScope?.nodeId, stateKey]);
 
   const buildRows = (items: SessionItem[], scope: Scope = {}): VisibleSessionRow[] => {
     if (!items.length) return [];
