@@ -3,6 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 import {
   otherWorktreeOwners,
+  sortWorktreeItems,
   worktreeHint,
   worktreeStatuses,
 } from "../src/components/session/sessionWorktreeView.ts";
@@ -64,6 +65,31 @@ test("worktreeStatuses 覆盖每个条目且按语义分色", () => {
   // 每个条目至少一枚：干净未合并 → 未合并；detached → detached。
   assert.deepEqual(worktreeStatuses({ branch: "feat-d" }, "self").map((status) => status.key), ["unmerged"]);
   assert.deepEqual(worktreeStatuses({ branch: "" }, "self").map((status) => status.key), ["detached"]);
+
+  // 主 checkout 不是「未合并分支」，单独一枚中性「主分支」；它是当前目录时再叠「当前」。
+  assert.deepEqual(worktreeStatuses({ branch: "main", is_main: true }, "self").map((status) => status.key), ["main"]);
+  assert.deepEqual(
+    worktreeStatuses({ branch: "main", is_main: true, current_cwd: true }, "self").map((status) => status.key),
+    ["current", "main"],
+  );
+});
+
+// 列表顺序是用户扫一眼就能看懂的状态：主分支永远第一，当前所在工作树第二，
+// 其余按最后活跃时间倒序；时间缺失的排到最后，再按路径稳定排序。
+test("sortWorktreeItems 主分支第一、当前第二、其余按最后活跃倒序", () => {
+  const items = [
+    { path: "/wt/old", is_main: false, current_cwd: false, last_active_at: "2026-11-01T00:00:00Z" },
+    { path: "/main", is_main: true, current_cwd: false, last_active_at: "2020-01-01T00:00:00Z" },
+    { path: "/wt/current", is_main: false, current_cwd: true, last_active_at: "2026-11-02T00:00:00Z" },
+    { path: "/wt/new", is_main: false, current_cwd: false, last_active_at: "2026-11-05T00:00:00Z" },
+    { path: "/wt/unknown", is_main: false, current_cwd: false },
+  ];
+  assert.deepEqual(
+    sortWorktreeItems(items).map((item) => item.path),
+    ["/main", "/wt/current", "/wt/new", "/wt/old", "/wt/unknown"],
+  );
+  // 不改原数组：排序是纯展示规则。
+  assert.equal(items[0].path, "/wt/old");
 });
 // 钉结构：按钮在对话历史（clock）左侧；面板 portal 到 body；视图不直接 import services；
 // 动作走 /api/sessions/{key}/worktree；文案双语齐备。
@@ -74,6 +100,7 @@ test("session-worktree-panel", async () => {
   const types = readFileSync(new URL("../src/components/session/sessionViewerTypes.ts", import.meta.url), "utf8");
   const button = readFileSync(new URL("../src/components/session/SessionWorktreeButton.tsx", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
   const sessionView = readFileSync(new URL("../src/app/useAppSessionView.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../src/services/session/sessionWorktreeApi.ts", import.meta.url), "utf8");
   const zh = readFileSync(new URL("../src/i18n/locales/zh-CN-sessions.ts", import.meta.url), "utf8");
@@ -112,22 +139,25 @@ test("session-worktree-panel", async () => {
   assert.ok(hook.includes("mergeWorkDirIntoState"), "work_dir 变化必须合并进当前快照");
   assert.ok(hook.includes("void reload()"), "work_dir 变化必须触发整份重拉");
 
-  // 四类动作都走同一个端点
+  // 面板只保留 create / repoint / merge / delete 四条路径；「移除但不删目录」已从 UI 下线。
   assert.ok(api.includes("/worktree"));
-  assert.ok(api.includes('action: "create" | "repoint" | "close" | "merge"'));
-  for (const action of ["create", "repoint", "close", "merge"]) {
+  assert.ok(api.includes('action: "create" | "repoint" | "close" | "merge" | "delete"'));
+  for (const action of ["create", "repoint", "merge", "delete"]) {
     assert.ok(panel.includes(`action: "${action}"`), `面板缺少 ${action} 动作`);
   }
+  assert.ok(!panel.includes('action: "close"'), "面板不再提供「移除」");
+  assert.ok(!parts.includes('t("sessionWorktree.close")'), "列表不再渲染「移除」");
 
   // 文案双语齐备
   for (const key of [
     "sessionWorktree.button",
     "sessionWorktree.title",
     "sessionWorktree.currentCwd",
+    "sessionWorktree.worktreesSection",
     "sessionWorktree.create",
     "sessionWorktree.enter",
     "sessionWorktree.merge",
-    "sessionWorktree.close",
+    "sessionWorktree.mainBranch",
     "sessionWorktree.emptyList",
     "sessionWorktree.runningBlocked",
     "sessionWorktree.noBinding",
@@ -143,18 +173,54 @@ test("session-worktree-panel", async () => {
     assert.ok(zh.includes('"' + key + '"'), `zh-CN missing ${key}`);
     assert.ok(en.includes('"' + key + '"'), `en-US missing ${key}`);
   }
+  // 面板与按钮都改名「目录管理」，中英同步。
+  assert.ok(zh.includes('"sessionWorktree.title": "目录管理"'), "中文面板标题应为目录管理");
+  assert.ok(zh.includes('"sessionWorktree.button": "目录管理"'), "中文按钮标题应为目录管理");
+  assert.ok(en.includes('"sessionWorktree.title": "Directory management"'), "英文面板标题应为 Directory management");
+  assert.ok(en.includes('"sessionWorktree.button": "Directory management"'), "英文按钮标题应为 Directory management");
 });
 
-// 截图暴露的排版 bug：PanelShell 的 body 不带内边距，面板自己不补就贴边。
-// 同时占用行必须按 sessionKey 过滤掉当前会话，否则会渲染出「占用: self」这种噪声。
-test("工作区面板留白与去噪", () => {
+// 截图暴露的排版 bug：左右留白过大，滚动条还占布局宽度。
+// 面板改成紧凑内边距 + PanelShell 浮动滚动条；占用行仍要过滤当前会话。
+test("工作区面板留白、浮动滚动条与去噪", () => {
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const shell = readFileSync(new URL("../src/components/shell/PanelShell.tsx", import.meta.url), "utf8");
   const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
-  assert.match(panel, /padding: "20px 20px 24px"/, "面板根容器必须自己给 body 补内边距");
+  assert.match(panel, /padding: "12px 10px 20px"/, "面板左右内边距要收窄");
+  assert.ok(!panel.includes('padding: "20px 20px 24px"'), "旧的宽留白要移除");
+  assert.ok(panel.includes("floatingScroll"), "面板要启用浮动滚动条");
+  assert.ok(shell.includes("FloatingScroll"), "PanelShell 要支持浮动滚动条");
   assert.ok(view.includes("otherWorktreeOwners("), "占用者要过滤当前会话");
   assert.ok(panel.includes("sessionKey={control.sessionKey}"), "列表需要 sessionKey 才能过滤自己");
   assert.ok(!panel.includes('t("sessionWorktree.owners")') && !parts.includes('t("sessionWorktree.owners")'), "不再渲染「占用: 自己」");
+});
+
+// 面板分两段：顶部「会话目录」直接展示（无卡片框），点路径开切换窗口；
+// 底部「工作树」标题右侧是加号，列表含主分支并按规则排序。
+test("目录管理面板分成会话目录与工作树两段", () => {
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
+
+  // 两段加粗标题
+  assert.ok(panel.includes('t("sessionWorktree.currentCwd")'), "上段标题用「会话目录」");
+  assert.ok(panel.includes('t("sessionWorktree.worktreesSection")'), "下段标题用「工作树」");
+  assert.ok(panel.includes("fontWeight: 600") || panel.includes("fontWeight: \"600\""), "章节标题要加粗");
+
+  // 会话目录不再有卡片框，路径本身可点
+  assert.ok(!parts.includes('border: "1px solid var(--menu-border)"') || !parts.slice(parts.indexOf("export function CurrentCwd"), parts.indexOf("export function WorktreeList")).includes('border: "1px solid var(--menu-border)"'), "会话目录不要再套卡片边框");
+  assert.ok(parts.includes("onSwitchDir"), "点击路径要打开切换窗口");
+  assert.ok(!panel.includes('t("sessionWorktree.switchDir")'), "不再保留独立的切换目录按钮");
+
+  // 工作树段：右侧加号 + 一行操作
+  assert.ok(panel.includes("sessionWorktree.create") && panel.includes("+"), "新建入口是加号");
+  assert.ok(parts.includes("sortWorktreeItems("), "列表必须走统一排序");
+  assert.ok(view.includes("export function sortWorktreeItems"), "排序规则要可单测");
+  assert.ok(!parts.includes("items.filter((item) => !item.is_main)"), "主分支也要列入列表");
+  assert.ok(parts.includes('t("sessionWorktree.enter")'), "保留「切换」");
+  assert.ok(parts.includes('t("sessionWorktree.merge")'), "保留「合入主分支」");
+  assert.ok(parts.includes('t("sessionWorktree.delete")'), "保留「删除」");
 });
 
 // 新截图要求：卡片之间、卡片与容器边界都要有明确间距；状态全部落到路径下方、
@@ -164,12 +230,12 @@ test("worktree 卡片间距与状态位置统一", () => {
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
 
   assert.ok(parts.includes('gap: "14px"'), "worktree 卡片之间要留 14px");
-  assert.ok(parts.includes('padding: "16px"'), "卡片自身内边距要 16px");
-  assert.ok(panel.includes('padding: "20px 20px 24px"'), "卡片与面板边界由容器内边距保证");
+  assert.ok(parts.includes('padding: item.current_cwd ? "15px" : "16px"'), "卡片自身内边距（当前项补偿 2px 高亮边框）");
+  assert.ok(panel.includes('padding: "12px 10px 20px"'), "卡片与面板边界由容器内边距保证");
 
   const pathIndex = parts.indexOf("{item.path}");
   const statusIndex = parts.indexOf("<WorktreeStatusPills");
-  const actionIndex = parts.indexOf("onDelete(item)");
+  const actionIndex = parts.indexOf("actions.map");
   assert.ok(pathIndex > 0, "找不到路径节点");
   assert.ok(statusIndex > pathIndex, "状态胶囊必须在路径下方");
   assert.ok(actionIndex > statusIndex, "状态胶囊必须在操作按钮上方");

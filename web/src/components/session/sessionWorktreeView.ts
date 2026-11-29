@@ -30,13 +30,14 @@ export function otherWorktreeOwners<T extends { session_key: string }>(
 export type WorktreeStatusTone = "info" | "success" | "warning" | "danger" | "ownership" | "neutral";
 
 export type WorktreeStatus = {
-  key: "current" | "detached" | "merged" | "conflict" | "unmerged" | "dirty" | "occupied" | "task";
+  key: "current" | "main" | "detached" | "merged" | "conflict" | "unmerged" | "dirty" | "occupied" | "task";
   tone: WorktreeStatusTone;
   params?: { names: string };
 };
 
 type WorktreeStatusInput = {
   branch?: string;
+  is_main?: boolean;
   current_cwd?: boolean;
   dirty?: boolean;
   merged?: boolean;
@@ -55,7 +56,10 @@ export function worktreeStatuses(item: WorktreeStatusInput, sessionKey: string):
   const out: WorktreeStatus[] = [];
   if (item.current_cwd) out.push({ key: "current", tone: "info" });
 
-  if (!item.branch) {
+  if (item.is_main) {
+    // 主 checkout 的 branch 只是主线名，不是「未合并分支」；用独立的胶囊说明身份。
+    out.push({ key: "main", tone: "neutral" });
+  } else if (!item.branch) {
     out.push({ key: "detached", tone: "neutral" });
   } else if (item.merged) {
     out.push({ key: "merged", tone: "success" });
@@ -77,4 +81,31 @@ export function worktreeStatuses(item: WorktreeStatusInput, sessionKey: string):
   }
   if (item.owned_by_task) out.push({ key: "task", tone: "ownership" });
   return out;
+}
+
+type WorktreeSortInput = {
+  path: string;
+  is_main: boolean;
+  current_cwd: boolean;
+  last_active_at?: string;
+};
+
+/**
+ * 工作树列表的展示顺序：主 checkout 固定第一，当前所在目录第二（主 checkout 就是
+ * 当前时不重复），其余按目录最后活跃时间倒序。时间缺失排最后，再按路径稳定排序。
+ * 不改入参，排序规则因此可以单独验证。
+ */
+export function sortWorktreeItems<T extends WorktreeSortInput>(items: T[]): T[] {
+  const timeOf = (item: T): number => {
+    const parsed = Date.parse(item.last_active_at || "");
+    return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+  };
+  return [...items].sort((a, b) => {
+    if (a.is_main !== b.is_main) return a.is_main ? -1 : 1;
+    if (a.current_cwd !== b.current_cwd) return a.current_cwd ? -1 : 1;
+    const ta = timeOf(a);
+    const tb = timeOf(b);
+    if (ta !== tb) return tb > ta ? 1 : -1;
+    return a.path.localeCompare(b.path);
+  });
 }

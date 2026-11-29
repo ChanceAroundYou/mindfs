@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/fs"
@@ -46,6 +47,9 @@ type SessionWorktreeItem struct {
 	Dirty       bool                   `json:"dirty"`
 	Merged      bool                   `json:"merged"`
 	Mergeable   bool                   `json:"mergeable"`
+	// LastActiveAt 用目录 mtime 表示最后一次活动，前端据此排序（主分支固定第一，
+	// 当前分支第二，其余按此倒序）。缺失时为空，前端排到最后。
+	LastActiveAt string `json:"last_active_at,omitempty"`
 	// BlockedReason 非空时前端据此禁用「合并 / 关闭」并给出解释。
 	BlockedReason string `json:"blocked_reason,omitempty"`
 }
@@ -563,6 +567,14 @@ func (s *Service) buildWorktreeState(ctx context.Context, root fs.RootInfo, sess
 	}
 	ownersByPath := worktreeOwners(metas, pool)
 
+	// runtime_root_path 为空表示会话在主 checkout：空串不是「没有目录」，而是
+	// 「回主 checkout」的约定。列表里主项必须据此标成当前行，前端才能高亮它、
+	// 并收起指向自己的「切换」。CwdIsWorktree 仍只看 worktree 项。
+	currentPath := filepath.Clean(runtimeRoot)
+	if strings.TrimSpace(runtimeRoot) == "" {
+		currentPath = filepath.Clean(mainDir)
+	}
+
 	for _, wt := range list.Items {
 		path := filepath.Clean(wt.Path)
 		isMain := path == filepath.Clean(mainDir)
@@ -571,8 +583,11 @@ func (s *Service) buildWorktreeState(ctx context.Context, root fs.RootInfo, sess
 			Branch:     strings.TrimSpace(wt.Branch),
 			Head:       strings.TrimSpace(wt.Head),
 			IsMain:     isMain,
-			CurrentCwd: !isMain && path == filepath.Clean(runtimeRoot) && runtimeRoot != "",
+			CurrentCwd: path == currentPath,
 			Owners:     ownersByPath[path],
+		}
+		if st, stErr := os.Stat(path); stErr == nil {
+			item.LastActiveAt = st.ModTime().UTC().Format(time.RFC3339)
 		}
 		if item.Owners == nil {
 			item.Owners = []SessionWorktreeOwner{}
@@ -603,7 +618,7 @@ func (s *Service) buildWorktreeState(ctx context.Context, root fs.RootInfo, sess
 				item.BlockedReason = "detached HEAD"
 			}
 		}
-		if item.CurrentCwd {
+		if item.CurrentCwd && !isMain {
 			state.CwdIsWorktree = true
 			state.CwdBranch = item.Branch
 		}

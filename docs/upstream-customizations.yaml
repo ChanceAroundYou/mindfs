@@ -18089,7 +18089,7 @@ groups:
     title: "会话级 worktree / cwd 控制与 repoint 实时更新修复"
     kind: feature
     symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。"
-    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态也必须统一：每个 worktree 至少一枚胶囊（当前 / 已合并 / 未合并 / 冲突 / 有改动 / 占用 / 任务占用），全部落在路径下方、按钮上方，不能一半在分支行一半在路径下。物理删除是「移除」之外的显式危险动作：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态也必须统一：每个 worktree 至少一枚胶囊（当前 / 已合并 / 未合并 / 冲突 / 有改动 / 占用 / 任务占用），全部落在路径下方、按钮上方，不能一半在分支行一半在路径下。UI 上的工作树下线只剩物理删除（不再提供「移除但留下目录」）：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。面板维持「目录管理」的两段结构：会话目录直接展示、点路径开切换窗口；工作树列表含主项并固定第一，当前项第二，其余按目录 mtime 倒序，操作收成一行「切换 / 合入主分支 / 删除」，滚动条走 PanelShell 的浮动拇指、不占布局宽度。"
     files:
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_worktree.go
@@ -18159,7 +18159,11 @@ groups:
       - 'server/internal/api/ws_session_message_queue.go:return session.RuntimeRootPath(current)'
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeHint'
       - 'web/src/components/session/sessionWorktreeView.ts:export function otherWorktreeOwners'
-      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "20px 20px 24px"'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "12px 10px 20px"'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:floatingScroll'
+      - 'web/src/components/shell/PanelShell.tsx:floatingScroll?: boolean'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:sessionWorktree.worktreesSection'
+      - 'web/src/components/session/sessionWorktreeView.ts:export function sortWorktreeItems'
       - 'web/src/components/session/SessionWorktreePanel.tsx:sessionKey={control.sessionKey}'
       - 'web/src/components/session/SessionWorktreePanel.tsx:confirmPurgeWorktree({'
       - 'server/internal/api/usecase/session_worktree.go:func (s *Service) deleteSessionWorktree'
@@ -18179,7 +18183,14 @@ groups:
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateUsesLiveRelatedWorktreeForPlainChat'
       - 'web/tests/session-worktree-panel.test.mjs:worktreeHint 不把加载中当阻塞'
       - 'web/tests/session-worktree-panel.test.mjs:otherWorktreeOwners 过滤当前会话'
-      - 'web/tests/session-worktree-panel.test.mjs:工作区面板留白与去噪'
+      - 'web/tests/session-worktree-panel.test.mjs:工作区面板留白、浮动滚动条与去噪'
+      - 'web/tests/session-worktree-panel.test.mjs:sortWorktreeItems 主分支第一、当前第二、其余按最后活跃倒序'
+      - 'web/tests/session-worktree-panel.test.mjs:目录管理面板分成会话目录与工作树两段'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateMarksMainCheckoutAsCurrent'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeItemReportsLastActiveAt'
+      - 'server/internal/api/usecase/session_worktree.go:LastActiveAt string'
+      - 'server/internal/api/usecase/session_worktree.go:path == currentPath'
+      - 'server/internal/api/helpers_test.go:RuntimeRootPath = %q, want %q（侧栏绿标已亮）'
       - 'web/tests/session-worktree-panel.test.mjs:WorktreeIcon 的分支两端都落在节点上'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 空 work_dir 不臆断主 checkout，等重拉定口径'
       - 'web/tests/session-header-menu.test.mjs:⋯ 菜单不该再有 repoint'
