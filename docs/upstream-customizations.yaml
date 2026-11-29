@@ -18248,7 +18248,7 @@ groups:
     title: "会话提问卡与列表问号同源：刷新后仍可看到并作答"
     kind: fix
     symptom: "会话列表里 ask 问号一直亮着，打开会话却看到提问卡是 Closed、问题与选项不展开、输入全禁用、提交按钮点不了（2026-11-29 用户反馈 pc 会话 local llm）。"
-    why: "活跃态原先读 StreamHub 的进程内 session.pending，且 findActiveAskUserCallId 遇到任何 user_text/assistant_text 就提前返回空；刷新/重启后 pending 丢失而持久化的 aux_flags.ask_user_waiting 仍在，列表徽标与卡片就分叉了。修复必须让卡片只认持久化的 aux_flags（与列表同源），并按 tool_call 自身 status/questions 找最新未答的一问；退回 pending 判据或文本截断，症状会原样回来。"
+    why: "活跃态原先读 StreamHub 的进程内 session.pending，且 findActiveAskUserCallId 遇到任何 user_text/assistant_text 就提前返回空；刷新/重启后 pending 丢失而持久化的 aux_flags.ask_user_waiting 仍在，列表徽标与卡片就分叉了。修复必须让卡片认持久化状态，并按 tool_call 自身 status/questions 找最新未答的一问；退回 pending 判据或文本截断，症状会原样回来。后续 G-TE 发现该持久标志也会被回合结束/新一轮清位，因此活跃判据进一步收敛到工具调用自身，文本不截断这条仍然保留。"
     files:
       - web/src/components/session/sessionViewerAskUser.ts
       - web/src/components/session/SessionViewer.tsx
@@ -18258,10 +18258,10 @@ groups:
     tests:
       - web/tests/session-viewer-ask-active.test.mjs
     anchors:
-      - 'web/src/components/session/sessionViewerAskUser.ts:export function findActiveAskUserCallId(timeline: TimelineItem[], askWaiting: boolean): string {'
-      - 'web/src/components/session/SessionViewer.tsx:const askWaiting = !!session?.aux_flags?.ask_user_waiting;'
+      - 'web/src/components/session/sessionViewerAskUser.ts:export function findActiveAskUserCallId(timeline: TimelineItem[]): string {'
+      - 'web/src/components/session/SessionViewer.tsx:findActiveAskUserCallId(timeline)'
       - 'web/src/components/session/sessionViewerTypes.ts:aux_flags?: SessionAuxFlags;'
-      - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记为真时，后到的普通文本不截断活跃提问'
+      - 'web/tests/session-viewer-ask-active.test.mjs:工具仍 running 时，后到的普通文本不截断活跃提问'
 
   # ── 会话列表默认全量展示 ─────────────────────────────────────────────
   - id: G-SY
@@ -18402,7 +18402,7 @@ groups:
     anchors:
       - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() {'
       - 'server/internal/api/ws_turn_tracker.go:waitingForUser bool'
-      - 'server/internal/api/ws_session_message.go:noteAskUserForIdleWatch(tracker, update)'
+      - 'server/internal/api/ws_session_message.go:noteAskUserForIdleWatch(updateTracker, update)'
       - 'web/src/components/session/sessionViewerAskUser.ts:findActiveAskUserCallId(timeline: TimelineItem[]): string'
       - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记被清掉但工具仍 running 时，卡片仍保持活跃'
       - 'server/internal/api/ws_session_turn_watchdog_test.go:ask 等待用户期间，空闲看门狗不得取消回合'
