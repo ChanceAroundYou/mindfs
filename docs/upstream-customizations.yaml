@@ -18565,3 +18565,53 @@ groups:
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenRoleMustMatchRecord(t *testing.T) {'
       - 'server/internal/controlsync/store_relay_tokens_test.go:func TestRelayTokenIssueVerifyRevoke(t *testing.T) {'
       - 'server/internal/nodes/relay_role_test.go:func TestSetRelayPersistsRole(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TL
+    title: "账户级 controller 绑定：claim、冲突 409 与租约过期接管"
+    kind: feature
+    symptom: "同一账户可以被两台 controller 同时服务：节点表只知道谁在线，不知道「这个账户归谁」；把一份控制面复制到第二台机器后两边都能写，谁都不报冲突；配对流程也不携带请求方的 controller 身份与 generation。"
+    why: "用户裁定一个账户最多绑定一台 controller，且允许交接给 edge 或 worker。上游没有归属记录、generation 与接管规则；合并上游会删掉 controller_bindings 表、复制域、配对 claim 头与 409 冲突语义，交接和防脑裂失去裁决依据。"
+    boundary: "Binding is account-level and replicated as a control-plane domain. Conflict is decided by controller identity plus monotonic generation; takeover additionally requires an expired lease and an explicit takeover flag. Existing edge pairing without claim headers is unchanged."
+    files:
+      - 'server/internal/controlsync/domain.go'
+      - 'server/internal/controlsync/domain_bindings.go'
+      - 'server/internal/controlsync/domain_bindings_test.go'
+      - 'server/internal/controlsync/store.go'
+      - 'server/internal/controlsync/store_bindings.go'
+      - 'server/internal/controlsync/store_bindings_test.go'
+      - 'server/internal/controlsync/store_test.go'
+      - 'server/internal/controlsync/pairing.go'
+      - 'server/internal/controlsync/pairing_test.go'
+      - 'server/internal/api/http.go'
+      - 'server/internal/api/http_routes.go'
+      - 'server/internal/api/http_control_plane_bindings.go'
+      - 'server/internal/api/http_control_plane_bindings_test.go'
+      - 'server/internal/api/http_control_sync.go'
+      - 'server/internal/api/http_control_sync_pair.go'
+      - 'server/app/control_sync.go'
+      - 'server/app/control_sync_test.go'
+      - 'server/app/controller_bindings.go'
+      - 'server/app/controller_bindings_test.go'
+      - 'server/app/server.go'
+      - 'server/internal/nodeinfo/role.go'
+      - 'server/internal/nodeinfo/role_test.go'
+    tests:
+      - 'server/internal/controlsync/store_bindings_test.go'
+      - 'server/internal/controlsync/domain_bindings_test.go'
+      - 'server/internal/api/http_control_plane_bindings_test.go'
+      - 'server/app/controller_bindings_test.go'
+    anchors:
+      - 'server/internal/controlsync/store_bindings.go:func (s *Store) ClaimBinding(ctx context.Context, req ClaimRequest) (Binding, error) {'
+      - 'server/internal/controlsync/store_bindings.go:func (s *Store) GetBinding(ctx context.Context, accountID string) (Binding, error) {'
+      - 'server/internal/controlsync/domain_bindings.go:func (d *ControllerBindingDomain) Snapshot(ctx context.Context) ([]Record, error) {'
+      - 'server/internal/controlsync/domain.go:DomainControllerBinding = "controller_binding"'
+      - 'server/internal/api/http_control_plane_bindings.go:func (h *HTTPHandler) applyPairingClaims(r *http.Request) (int, any, bool) {'
+      - 'server/internal/api/http_control_plane_bindings.go:func (h *HTTPHandler) handleControlPlaneBindingsClaim(w http.ResponseWriter, r *http.Request) {'
+      - 'server/app/controller_bindings.go:func claimControllerBindings(ctx context.Context, store bindingClaimer, accounts accountLister, state *bindingConflictState, identity controlsync.ClaimRequest) {'
+      - 'server/internal/controlsync/store_bindings_test.go:func TestClaimBindingLifecycle(t *testing.T) {'
+      - 'server/internal/controlsync/domain_bindings_test.go:func TestControllerBindingDomainRoundTripAndTombstone(t *testing.T) {'
+      - 'server/internal/api/http_control_plane_bindings_test.go:func TestControlPlaneBindingHandlers(t *testing.T) {'
+      - 'server/internal/api/http_control_plane_bindings_test.go:func TestPairingHeadClaimContract(t *testing.T) {'
+      - 'server/app/controller_bindings_test.go:func TestClaimControllerBindingsAtStartup(t *testing.T) {'
