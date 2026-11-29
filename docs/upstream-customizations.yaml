@@ -14227,10 +14227,10 @@ groups:
       - 'web/src/components/file/FileTreeEntryFilters.ts:unreachable: !!nid && !!isUnreachable?.(nid)'
       - 'web/src/components/file/FileTreeProjectContent.tsx:const emptyKey: MessageKey = nodesAvailability === "table-unreachable"'
       - 'web/src/components/file/fileTreeEntries.tsx:        if (nodeDead) return;'
-      - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, configPath string) (*app.ControlSyncOptions, error) {'
+      - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/startup.go:ControlSync *startupControlSyncConfig `json:"control_sync"`'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, effectiveConfigPath(*configFlag))'
+      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)'
       - 'server/app/control_sync.go:if !nodeRole.Capabilities().CanHostControlSync {'
       - 'server/app/control_sync.go:if cfg.Role == controlsync.RolePrimary && cfg.Token == "" {'
       - 'server/app/control_sync.go:root := w.capturer.WriteCapture(next)'
@@ -14869,10 +14869,10 @@ groups:
       - server/internal/controlsync/store_test.go
       - internal/deploy/release_key_test.go
     anchors:
-      - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, configPath string) (*app.ControlSyncOptions, error) {'
+      - 'cli/cmd/control_sync.go:func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {'
       - 'cli/cmd/control_sync.go:opts.PendingPairing = true'
       - 'cli/cmd/control_sync.go:const controlSyncTokenFileName = "control_sync.token"'
-      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, effectiveConfigPath(*configFlag))'
+      - 'cli/cmd/mindfs.go:controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)'
       - 'server/app/control_sync_token.go:func ensurePrimarySyncToken(path string) (string, error) {'
       - 'server/app/control_sync_token.go:const syncTokenBytes = 32'
       - 'server/app/control_sync_guard.go:func guardSinglePrimary(ctx context.Context, store *controlsync.Store, cfg controlsync.Config) error {'
@@ -18420,3 +18420,41 @@ groups:
       - 'server/internal/controlsync/pairing.go:doc["role"] = "edge"'
       - 'server/internal/nodeinfo/role_test.go:func TestEffectiveRole(t *testing.T) {'
       - 'server/internal/api/http_node_role_test.go:legacyRole=control'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TG
+    title: "多 profile 身份地基：解析、迁移、激活与 last-known-good 回滚"
+    kind: feature
+    symptom: "同一安装只能读 <config-dir>/config.json，无法在同一二进制上切换 controller / worker / edge 身份；切错配置只能手改文件，启动失败后没有可用的回退目标。"
+    why: "三角色共用一个二进制的前提是身份可切换且可回退。上游没有 profile 概念，合并上游会删掉解析器、legacy 迁移、回滚状态与 profile CLI，使身份切换、本地管理 API、worker relay 的配置入口全部失效，并可能把 edge 与 controller 的 token/同步库写回共享路径。"
+    boundary: "Identity is resolved once per process. Legacy <config-dir>/config.json keeps using <config-dir> for control_sync.token and control_sync.db after migration; newly created named profiles keep config, token and state under profiles/<name>."
+    files:
+      - 'internal/profile/'
+      - 'cli/cmd/profile.go'
+      - 'cli/cmd/profile_test.go'
+      - 'cli/cmd/startup.go'
+      - 'cli/cmd/mindfs.go'
+      - 'cli/cmd/control_sync.go'
+      - 'cli/cmd/control_sync_test.go'
+      - 'cli/cmd/autostart.go'
+      - 'cli/cmd/autostart_test.go'
+      - 'server/cmd/mindfs-server/main.go'
+    tests:
+      - 'internal/profile/profile_test.go'
+      - 'cli/cmd/profile_test.go'
+      - 'cli/cmd/control_sync_test.go'
+      - 'cli/cmd/autostart_test.go'
+    anchors:
+      - 'internal/profile/profile.go:func (s *Store) Resolve(explicitPath string) (Selection, error) {'
+      - 'internal/profile/profile.go:func (s *Store) ResolveForBoot(explicitPath string) (BootSelection, error) {'
+      - 'internal/profile/profile.go:func (s *Store) runtimeDirs(name string) (stateDir, tokenDir string) {'
+      - 'internal/profile/profile.go:PreviousGoodProfile string'
+      - 'internal/profile/validate.go:func roleForFile(path string) (string, error) {'
+      - 'cli/cmd/profile.go:func runProfileCommand(args []string, stdout io.Writer) (bool, error) {'
+      - 'cli/cmd/startup.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
+      - 'cli/cmd/control_sync.go:tokenFile = filepath.Join(sel.TokenDir, controlSyncTokenFileName)'
+      - 'cli/cmd/autostart.go:{"--config", configPath},'
+      - 'server/cmd/mindfs-server/main.go:boot, err := profile.NewStore(dir).ResolveForBoot("")'
+      - 'internal/profile/profile_test.go:func TestStateRollbackChainAThenB(t *testing.T) {'
+      - 'cli/cmd/profile_test.go:func TestProfileCommandListActivateValidate(t *testing.T) {'
