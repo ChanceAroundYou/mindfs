@@ -26,15 +26,14 @@ const (
 )
 
 var (
-	ErrTransferNotFound         = errors.New("transfer_not_found")
-	ErrTransferConflict         = errors.New("transfer_conflict")
-	ErrTransferState            = errors.New("transfer_invalid_state")
-	ErrTransferCommitted        = errors.New("transfer_already_committed")
-	ErrTransferTarget           = errors.New("transfer_target_not_registered")
-	ErrTransferAccount          = errors.New("transfer_account_not_bound")
-	ErrTransferTargetSelf       = errors.New("transfer_target_is_self")
-	ErrTransferInvalidInput     = errors.New("transfer_invalid_input")
-	ErrTransferSnapshotUnstable = errors.New("transfer_snapshot_unstable")
+	ErrTransferNotFound     = errors.New("transfer_not_found")
+	ErrTransferConflict     = errors.New("transfer_conflict")
+	ErrTransferState        = errors.New("transfer_invalid_state")
+	ErrTransferCommitted    = errors.New("transfer_already_committed")
+	ErrTransferTarget       = errors.New("transfer_target_not_registered")
+	ErrTransferAccount      = errors.New("transfer_account_not_bound")
+	ErrTransferTargetSelf   = errors.New("transfer_target_is_self")
+	ErrTransferInvalidInput = errors.New("transfer_invalid_input")
 )
 
 // Transfer 是一次交接的完整记录。时间统一用 RFC3339Nano 的字符串落盘。

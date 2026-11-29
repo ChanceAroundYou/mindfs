@@ -544,16 +544,6 @@ func TestSnapshotRejectsBadBaseRev(t *testing.T) {
 	}
 }
 
-func TestTransferSnapshotUnstableIsRetryable(t *testing.T) {
-	err := fmt.Errorf("snapshot drift: %w", controlsync.ErrTransferSnapshotUnstable)
-	if got := transferErrorStatus(err); got != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d want %d", got, http.StatusServiceUnavailable)
-	}
-	if got := transferErrorCode(err); got != "transfer_snapshot_unstable" {
-		t.Fatalf("code = %q", got)
-	}
-}
-
 func TestTransferGetAllowsTargetCredentials(t *testing.T) {
 	svc := &fakeTransferService{tr: controlsync.Transfer{ID: "tr_1", ToInstanceID: "worker-new"}}
 	relays := fakeRelayVerifier{"worker-new": "relay-token"}

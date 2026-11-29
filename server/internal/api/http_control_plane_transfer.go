@@ -337,8 +337,6 @@ func transferErrorStatus(err error) int {
 		errors.Is(err, controlsync.ErrTransferState),
 		errors.Is(err, controlsync.ErrControllerConflict):
 		return http.StatusConflict
-	case errors.Is(err, controlsync.ErrTransferSnapshotUnstable):
-		return http.StatusServiceUnavailable
 	case errors.Is(err, controlsync.ErrTransferInvalidInput),
 		errors.Is(err, controlsync.ErrTransferTargetSelf),
 		errors.Is(err, controlsync.ErrTransferTarget),
@@ -372,8 +370,6 @@ func transferErrorCode(err error) string {
 		return "transfer_already_committed"
 	case errors.Is(err, controlsync.ErrTransferState):
 		return "transfer_invalid_state"
-	case errors.Is(err, controlsync.ErrTransferSnapshotUnstable):
-		return "transfer_snapshot_unstable"
 	case errors.Is(err, controlsync.ErrTransferTargetSelf):
 		return "transfer_target_is_self"
 	case errors.Is(err, controlsync.ErrTransferTarget):
