@@ -18102,7 +18102,7 @@ groups:
     title: "会话级 worktree / cwd 控制与 repoint 实时更新修复"
     kind: feature
     symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。"
-    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态也必须统一：每个 worktree 至少一枚胶囊（当前 / 已合并 / 未合并 / 冲突 / 有改动 / 占用 / 任务占用），全部落在路径下方、按钮上方，不能一半在分支行一半在路径下。物理删除是「移除」之外的显式危险动作：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态也必须统一：每个 worktree 至少一枚胶囊（当前 / 已合并 / 未合并 / 冲突 / 有改动 / 占用 / 任务占用），全部落在路径下方、按钮上方，不能一半在分支行一半在路径下。UI 上的工作树下线只剩物理删除（不再提供「移除但留下目录」）：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。面板维持「目录管理」的两段结构：会话目录直接展示、点路径开切换窗口；工作树列表含主项并固定第一，当前项第二，其余按目录 mtime 倒序，操作收成一行「切换 / 合入主分支 / 删除」，滚动条走 PanelShell 的浮动拇指、不占布局宽度。"
     files:
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_worktree.go
@@ -18172,7 +18172,11 @@ groups:
       - 'server/internal/api/ws_session_message_queue.go:return session.RuntimeRootPath(current)'
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeHint'
       - 'web/src/components/session/sessionWorktreeView.ts:export function otherWorktreeOwners'
-      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "20px 20px 24px"'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:padding: "12px 10px 20px"'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:floatingScroll'
+      - 'web/src/components/shell/PanelShell.tsx:floatingScroll?: boolean'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:sessionWorktree.worktreesSection'
+      - 'web/src/components/session/sessionWorktreeView.ts:export function sortWorktreeItems'
       - 'web/src/components/session/SessionWorktreePanel.tsx:sessionKey={control.sessionKey}'
       - 'web/src/components/session/SessionWorktreePanel.tsx:confirmPurgeWorktree({'
       - 'server/internal/api/usecase/session_worktree.go:func (s *Service) deleteSessionWorktree'
@@ -18192,7 +18196,14 @@ groups:
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateUsesLiveRelatedWorktreeForPlainChat'
       - 'web/tests/session-worktree-panel.test.mjs:worktreeHint 不把加载中当阻塞'
       - 'web/tests/session-worktree-panel.test.mjs:otherWorktreeOwners 过滤当前会话'
-      - 'web/tests/session-worktree-panel.test.mjs:工作区面板留白与去噪'
+      - 'web/tests/session-worktree-panel.test.mjs:工作区面板留白、浮动滚动条与去噪'
+      - 'web/tests/session-worktree-panel.test.mjs:sortWorktreeItems 主分支第一、当前第二、其余按最后活跃倒序'
+      - 'web/tests/session-worktree-panel.test.mjs:目录管理面板分成会话目录与工作树两段'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateMarksMainCheckoutAsCurrent'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeItemReportsLastActiveAt'
+      - 'server/internal/api/usecase/session_worktree.go:LastActiveAt string'
+      - 'server/internal/api/usecase/session_worktree.go:path == currentPath'
+      - 'server/internal/api/helpers_test.go:RuntimeRootPath = %q, want %q（侧栏绿标已亮）'
       - 'web/tests/session-worktree-panel.test.mjs:WorktreeIcon 的分支两端都落在节点上'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 空 work_dir 不臆断主 checkout，等重拉定口径'
       - 'web/tests/session-header-menu.test.mjs:⋯ 菜单不该再有 repoint'
@@ -18261,7 +18272,7 @@ groups:
     title: "会话提问卡与列表问号同源：刷新后仍可看到并作答"
     kind: fix
     symptom: "会话列表里 ask 问号一直亮着，打开会话却看到提问卡是 Closed、问题与选项不展开、输入全禁用、提交按钮点不了（2026-11-29 用户反馈 pc 会话 local llm）。"
-    why: "活跃态原先读 StreamHub 的进程内 session.pending，且 findActiveAskUserCallId 遇到任何 user_text/assistant_text 就提前返回空；刷新/重启后 pending 丢失而持久化的 aux_flags.ask_user_waiting 仍在，列表徽标与卡片就分叉了。修复必须让卡片只认持久化的 aux_flags（与列表同源），并按 tool_call 自身 status/questions 找最新未答的一问；退回 pending 判据或文本截断，症状会原样回来。"
+    why: "活跃态原先读 StreamHub 的进程内 session.pending，且 findActiveAskUserCallId 遇到任何 user_text/assistant_text 就提前返回空；刷新/重启后 pending 丢失而持久化的 aux_flags.ask_user_waiting 仍在，列表徽标与卡片就分叉了。修复必须让卡片认持久化状态，并按 tool_call 自身 status/questions 找最新未答的一问；退回 pending 判据或文本截断，症状会原样回来。后续 G-TE 发现该持久标志也会被回合结束/新一轮清位，因此活跃判据进一步收敛到工具调用自身，文本不截断这条仍然保留。"
     files:
       - web/src/components/session/sessionViewerAskUser.ts
       - web/src/components/session/SessionViewer.tsx
@@ -18271,10 +18282,10 @@ groups:
     tests:
       - web/tests/session-viewer-ask-active.test.mjs
     anchors:
-      - 'web/src/components/session/sessionViewerAskUser.ts:export function findActiveAskUserCallId(timeline: TimelineItem[], askWaiting: boolean): string {'
-      - 'web/src/components/session/SessionViewer.tsx:const askWaiting = !!session?.aux_flags?.ask_user_waiting;'
+      - 'web/src/components/session/sessionViewerAskUser.ts:export function findActiveAskUserCallId(timeline: TimelineItem[]): string {'
+      - 'web/src/components/session/SessionViewer.tsx:findActiveAskUserCallId(timeline)'
       - 'web/src/components/session/sessionViewerTypes.ts:aux_flags?: SessionAuxFlags;'
-      - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记为真时，后到的普通文本不截断活跃提问'
+      - 'web/tests/session-viewer-ask-active.test.mjs:工具仍 running 时，后到的普通文本不截断活跃提问'
 
   # ── 会话列表默认全量展示 ─────────────────────────────────────────────
   - id: G-SY
@@ -18391,3 +18402,31 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
       - 'web/src/components/session/SessionCardTopBadges.tsx:G-TC：这 6px 一直算进行高'
       - 'web/tests/session-status-badges.test.mjs:带顶部徽标的会话行高度恒定'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TE
+    title: "ask 等用户回答期间不再超时自动关闭"
+    kind: fix
+    symptom: "ask 明明还卡着，前端却显示已关闭、输入锁死；30 分钟无事件后回合被空闲看门狗取消，提问卡随之收口。"
+    why: "等用户回答时没有事件流是 ask 的常态，不是僵死；取消回合会把仍可作答的问题关掉。会话行 aux_flags.ask_user_waiting 又会被回合结束/新一轮清位，所以卡片不能只看这个徽标判活。丢掉这些改动会让「卡关着、卡片 Closed」原样回来。"
+    boundary: "Only ask_user turns are exempt from the idle watchdog; other stalled turns keep the 30-minute cancellation. Ask card activity is derived from the tool call status/answers, not from the session badge."
+    files:
+      - server/internal/api/ws_session_turn_watchdog.go
+      - server/internal/api/ws_session_turn_watchdog_test.go
+      - server/internal/api/ws_turn_tracker.go
+      - server/internal/api/ws_session_message.go
+      - web/src/components/session/sessionViewerAskUser.ts
+      - web/src/components/session/SessionViewer.tsx
+      - web/tests/session-viewer-ask-active.test.mjs
+      - docs/plans/2026-11-30-ask-no-auto-close.md
+    tests:
+      - server/internal/api/ws_session_turn_watchdog_test.go
+      - web/tests/session-viewer-ask-active.test.mjs
+    anchors:
+      - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() {'
+      - 'server/internal/api/ws_turn_tracker.go:waitingForUser bool'
+      - 'server/internal/api/ws_session_message.go:noteAskUserForIdleWatch(updateTracker, update)'
+      - 'web/src/components/session/sessionViewerAskUser.ts:findActiveAskUserCallId(timeline: TimelineItem[]): string'
+      - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记被清掉但工具仍 running 时，卡片仍保持活跃'
+      - 'server/internal/api/ws_session_turn_watchdog_test.go:ask 等待用户期间，空闲看门狗不得取消回合'

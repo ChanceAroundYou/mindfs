@@ -20,6 +20,8 @@ export type SessionWorktreeItem = {
   head?: string;
   is_main: boolean;
   current_cwd: boolean;
+  /** 目录 mtime（RFC3339）。列表排序用；缺失时排最后。 */
+  last_active_at?: string;
   owners: SessionWorktreeOwner[];
   owned_by_task: boolean;
   dirty: boolean;

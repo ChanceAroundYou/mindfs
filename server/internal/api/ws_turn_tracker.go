@@ -7,9 +7,10 @@ import (
 )
 
 type turnUpdateTracker struct {
-	mu           sync.Mutex
-	inFlight     int
-	lastActivity time.Time
+	mu             sync.Mutex
+	inFlight       int
+	lastActivity   time.Time
+	waitingForUser bool
 }
 
 func newTurnUpdateTracker() *turnUpdateTracker {
@@ -46,6 +47,26 @@ func (t *turnUpdateTracker) IdleFor() time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return time.Since(t.lastActivity)
+}
+
+// SetWaitingForUser 标记本轮是否停在 ask_user 上。等用户回答时没有事件流是
+// 正常的，空闲看门狗必须据此停手，否则会把仍可作答的问题自动关掉。
+func (t *turnUpdateTracker) SetWaitingForUser(waiting bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.waitingForUser = waiting
+	t.mu.Unlock()
+}
+
+func (t *turnUpdateTracker) WaitingForUser() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.waitingForUser
 }
 
 func (t *turnUpdateTracker) WaitIdle(ctx context.Context, settleWindow, maxWait time.Duration) bool {

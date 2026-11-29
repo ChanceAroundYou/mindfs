@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { usePanelShellClose } from "../../hooks/usePanelShellClose";
 import { useSelectionContainment } from "../../hooks/useSelectionContainment";
+import { FloatingScroll } from "../common/FloatingScroll";
 import { useI18n } from "../../i18n/index";
 
 /**
@@ -130,6 +131,11 @@ export type PanelShellProps = {
   /** 遮罩下方额外内容（错误条等） */
   belowHeader?: React.ReactNode;
   /**
+   * body 改用浮动滚动条：原生条不占布局宽度，滚动/悬停时才显形。
+   * 需要内容自己撑满高度（FloatingScroll 是 flex 容器）。
+   */
+  floatingScroll?: boolean;
+  /**
    * 有未保存内容。返回 true 时，任何关闭入口（遮罩 / 右上角 × / Esc）都先问一句
    * 「是否放弃修改」再真关；返回 false（默认）直接关。
    *
@@ -161,6 +167,7 @@ export function PanelShell({
   onClose,
   showCloseButton = false,
   belowHeader,
+  floatingScroll = false,
   hasUnsavedChanges,
 }: PanelShellProps) {
   const { t } = useI18n();
@@ -267,6 +274,9 @@ export function PanelShell({
               overscroll-behavior: contain;
             }
           }
+          .mindfs-panel-body[data-floating-scroll="true"] {
+            overflow: hidden !important;
+          }
         `}</style>
         <header
           style={{
@@ -322,8 +332,12 @@ export function PanelShell({
           ) : null}
         </header>
         {belowHeader}
-        <div ref={bodyRef} className="mindfs-panel-body" style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", userSelect: "text" }}>
-          {children}
+        <div ref={bodyRef} className="mindfs-panel-body" data-floating-scroll={floatingScroll ? "true" : undefined} style={{ flex: 1, minHeight: 0, overflow: floatingScroll ? "hidden" : "auto", display: "flex", flexDirection: "column", userSelect: "text" }}>
+          {floatingScroll ? (
+            <FloatingScroll style={{ flex: 1, minHeight: 0 }}>{children}</FloatingScroll>
+          ) : (
+            children
+          )}
         </div>
         {footer ? (
           <div

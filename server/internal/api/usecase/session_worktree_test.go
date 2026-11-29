@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	rootfs "mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
@@ -138,6 +139,75 @@ func TestSessionWorktreeStateUsesLiveRelatedWorktreeForPlainChat(t *testing.T) {
 	if !found {
 		t.Fatalf("快照里没有 worktree %s：%+v", wtPath, state.Worktrees)
 	}
+}
+
+// 会话在主 checkout 时 runtime_root_path 是空串（空 = 主 checkout），列表里的主项
+// 仍要标成当前行，前端才能高亮它、并收起「切换」；但 CwdIsWorktree 必须保持 false，
+// 否则会话会被误标成在 worktree 里。
+func TestSessionWorktreeStateMarksMainCheckoutAsCurrent(t *testing.T) {
+	rootDir, _, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "main-dir")
+
+	state, err := service.SessionWorktreeState(ctx, "mindfs", sess.Key)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	if state.RuntimeRootPath != "" {
+		t.Fatalf("runtime_root_path = %q, want empty (main checkout)", state.RuntimeRootPath)
+	}
+	if state.CwdIsWorktree {
+		t.Fatalf("主 checkout 不应标 cwd_is_worktree")
+	}
+	var foundMain bool
+	for _, item := range state.Worktrees {
+		if !item.IsMain {
+			continue
+		}
+		foundMain = true
+		if !item.CurrentCwd {
+			t.Error("主 checkout 应标 current_cwd")
+		}
+	}
+	if !foundMain {
+		t.Fatalf("快照里没有主 checkout：%+v", state.Worktrees)
+	}
+}
+
+// 工作树排序需要「最后活跃时间」。用目录 mtime 作为口径：不额外跑 git log，
+// 且工作树里写文件本来就会动 mtime。
+func TestSessionWorktreeItemReportsLastActiveAt(t *testing.T) {
+	rootDir, wtPath, branch := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "mtime")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatalf("set work_dir: %v", err)
+	}
+	want := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	if err := os.Chtimes(wtPath, want, want); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
+
+	state, err := service.SessionWorktreeState(ctx, "mindfs", sess.Key)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	for _, item := range state.Worktrees {
+		if filepath.Clean(item.Path) != filepath.Clean(wtPath) {
+			continue
+		}
+		got, err := time.Parse(time.RFC3339, item.LastActiveAt)
+		if err != nil {
+			t.Fatalf("last_active_at = %q 不是 RFC3339: %v", item.LastActiveAt, err)
+		}
+		if !got.Equal(want) {
+			t.Fatalf("last_active_at = %s, want %s (branch %s)", got, want, branch)
+		}
+		return
+	}
+	t.Fatalf("快照里没有 worktree %s：%+v", wtPath, state.Worktrees)
 }
 
 func TestCloseSessionWorktreeRefusesOtherOwner(t *testing.T) {

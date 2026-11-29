@@ -213,6 +213,19 @@ func TestRelatedWorktreeActiveOnlyForLinkedWorktree(t *testing.T) {
 		t.Fatalf("a real linked worktree (%s) must light the tag", worktreeRoot)
 	}
 
+	// 两条显示路径必须指向同一处：侧栏绿标读 relatedWorktreeActive，面板「会话目录」
+	// 读 RuntimeRootPath。会话 1795791170 曾出现「侧栏亮绿标、面板说在主 checkout」，
+	// 根因是旧 RuntimeRootPath 只认 task/source=worktree，漏了普通聊天会话的活关联树。
+	// 这里把两者绑在同一个夹具上，任一侧回退到旧判据都会红。
+	plainChat := &session.Session{RelatedWorktree: &session.RelatedWorktree{Path: worktreeRoot}}
+	if got := session.RuntimeRootPath(plainChat); got != filepath.Clean(worktreeRoot) {
+		t.Fatalf("RuntimeRootPath = %q, want %q（侧栏绿标已亮）", got, filepath.Clean(worktreeRoot))
+	}
+	mainCheckout := &session.Session{RelatedWorktree: &session.RelatedWorktree{Path: root}}
+	if session.RuntimeRootPath(mainCheckout) != "" {
+		t.Fatal("主 checkout 不能被当成运行中的 worktree")
+	}
+
 	// 下面全是实测误亮过的形状：目录都在，都不是 linked worktree。
 	plainDir := t.TempDir()
 	siblingRepo := t.TempDir()

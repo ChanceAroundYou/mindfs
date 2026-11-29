@@ -11,8 +11,8 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { PanelShell } from "../shell/PanelShell";
 import { WorktreeIcon } from "../task/WorkflowNodeIcons";
-import { confirmDiscardWorktreeChanges, confirmPurgeWorktree } from "./sessionWorktreeActions";
-import { CurrentCwd, WorktreeList, Hint, dangerButtonStyle, secondaryButtonStyle } from "./SessionWorktreeParts";
+import { confirmPurgeWorktree } from "./sessionWorktreeActions";
+import { CurrentCwd, WorktreeList, Hint, secondaryButtonStyle } from "./SessionWorktreeParts";
 import { worktreeHint } from "./sessionWorktreeView";
 import { SessionDirectoryPicker } from "./SessionDirectoryPicker";
 import {
@@ -77,15 +77,10 @@ export function SessionWorktreePanel({
     void run({ action: "repoint", target_path: item.path });
   };
 
-  const closeItem = (item: SessionWorktreeItem) => {
-    void (async () => {
-      const force = item.dirty;
-      // 有未提交改动才需要二次确认；用应用内弹窗，不用 window.confirm（项目禁用系统弹窗）。
-      if (force && !(await confirmDiscardWorktreeChanges(t("sessionWorktree.forceDiscard")))) {
-        return;
-      }
-      await run({ action: "close", target_path: item.path, force });
-    })();
+  const openPicker = () => {
+    if (!canRepoint || busy) return;
+    setPickDefault(currentDir);
+    setPickOpen(true);
   };
 
   const mergeItem = (item: SessionWorktreeItem) => {
@@ -118,21 +113,28 @@ export function SessionWorktreePanel({
       }
       width={600}
       showCloseButton
+      floatingScroll
       onClose={onClose}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "18px", padding: "20px 20px 24px" }}>
-        {state ? (
-          <CurrentCwd
-            label={t("sessionWorktree.currentCwd")}
-            dir={currentDir}
-            branch={state.cwd_branch}
-            isWorktree={!!state.cwd_is_worktree}
-            mainLabel={t("sessionWorktree.mainCheckout")}
-            worktreeLabel={t("sessionWorktree.worktreeBadge")}
-          />
-        ) : null}
+      <div style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "12px 10px 20px" }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <SectionTitle label={t("sessionWorktree.currentCwd")} />
+          {state ? (
+            <CurrentCwd
+              dir={currentDir}
+              branch={state.cwd_branch}
+              isWorktree={!!state.cwd_is_worktree}
+              mainLabel={t("sessionWorktree.mainCheckout")}
+              worktreeLabel={t("sessionWorktree.worktreeBadge")}
+              switchHint={t("sessionWorktree.switchHint")}
+              disabled={!canRepoint || busy}
+              onSwitchDir={openPicker}
+            />
+          ) : (
+            <Hint>{t("sessionWorktree.loading")}</Hint>
+          )}
 
-        {hint ? (
+          {hint ? (
           <Hint>
             {hint === "running"
               ? t("sessionWorktree.runningBlocked")
@@ -170,27 +172,22 @@ export function SessionWorktreePanel({
           </div>
         ) : null}
 
-        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            disabled={!canRepoint || busy || (!!state && !state.repo_ok)}
-            onClick={() => setCreateOpen((open) => !open)}
-            style={primaryButtonStyle(!canRepoint || busy || (!!state && !state.repo_ok))}
-          >
-            {t("sessionWorktree.create")}
-          </button>
-          <button
-            type="button"
-            disabled={!canRepoint || busy}
-            onClick={() => {
-              setPickDefault(currentDir);
-              setPickOpen(true);
-            }}
-            style={secondaryButtonStyle(!canRepoint || busy)}
-          >
-            {t("sessionWorktree.switchDir")}
-          </button>
-        </div>
+        </section>
+
+        <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <SectionTitle label={t("sessionWorktree.worktreesSection")} />
+            <button
+              type="button"
+              aria-label={t("sessionWorktree.create")}
+              title={t("sessionWorktree.create")}
+              disabled={!canRepoint || busy || (!!state && !state.repo_ok)}
+              onClick={() => setCreateOpen((open) => !open)}
+              style={plusButtonStyle(!canRepoint || busy || (!!state && !state.repo_ok))}
+            >
+              +
+            </button>
+          </div>
 
         {createOpen ? (
           <div
@@ -253,10 +250,10 @@ export function SessionWorktreePanel({
           canRepoint={canRepoint}
           sessionKey={control.sessionKey}
           onEnter={enter}
-          onClose={closeItem}
           onMerge={mergeItem}
           onDelete={deleteItem}
         />
+        </section>
       </div>
 
       {pickOpen ? (
@@ -277,6 +274,31 @@ export function SessionWorktreePanel({
     document.body,
   );
 }
+function SectionTitle({ label }: { label: string }) {
+  return (
+    <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", letterSpacing: "0.01em" }}>
+      {label}
+    </div>
+  );
+}
+
+// 新增工作树是低频动作：标题右侧一个朴素加号，不占正文一行。
+function plusButtonStyle(disabled: boolean): React.CSSProperties {
+  return {
+    width: "24px",
+    height: "24px",
+    borderRadius: "6px",
+    border: "1px solid var(--menu-border)",
+    background: "transparent",
+    color: "var(--text-primary)",
+    fontSize: "16px",
+    lineHeight: "18px",
+    padding: 0,
+    cursor: disabled ? "not-allowed" : "pointer",
+    opacity: disabled ? 0.5 : 1,
+  };
+}
+
 function chipStyle(active: boolean): React.CSSProperties {
   return {
     borderRadius: "999px",
