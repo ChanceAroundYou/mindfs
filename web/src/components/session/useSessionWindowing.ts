@@ -13,6 +13,7 @@ import {
   type SessionWindowMeta,
 } from "../../services/session";
 import { subscribeSessionWindowRefresh } from "../../services/session/sessionWindowRefresh";
+import { useSessionTailRefresh } from "./useSessionTailRefresh";
 import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
 
 /**
@@ -98,6 +99,13 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   const [armEpoch, setArmEpoch] = useState(0);
   // CUSTOM(G-SU): 手动同步只刷新尾部窗口，不重新播种全量缓存。
   const [refreshToken, setRefreshToken] = useState(0);
+  // CUSTOM(G-TK): 新回合落盘后补齐尾部，避免已打开视图停在旧尾部。
+  useSessionTailRefresh({
+    sessionKey,
+    shouldStickToBottomRef,
+    isPrependingRef,
+    setRefreshToken,
+  });
   const initIdentityRef = useRef("");
   // 用 ref 记住上一次 scrollTop 与当前会话，避免给 effect 增加依赖（哨兵 effect 每换一次
   // loadMore 身份就要重建 observer，多一个依赖就多一次重建）。
@@ -189,6 +197,7 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     });
     return unsubscribe;
   }, [sessionKey, rootId]);
+
 
   // 向上翻页：锚定视口内第一条可见行，请求 beforeSeq=minSeq 的历史段，
   // 函数式前置合并后在若干帧里按**真实矩形**回补滚动位置。

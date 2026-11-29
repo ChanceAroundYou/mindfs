@@ -18187,3 +18187,26 @@ groups:
       - 'web/src/components/session/useSessionWindowing.ts:if (root.scrollTop > PREPEND_REARM_PX) topIntentConsumedRef.current = false;'
       - 'web/src/components/session/useSessionWindowing.ts:root.addEventListener("wheel", onIntent, { passive: true });'
       - 'web/tests/session-viewer-scroll-split.test.mjs:重新武装锚点必须在发请求前捕获'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TK
+    title: "会话尾部自动刷新：新回合落盘后补齐已打开视图"
+    kind: feature
+    symptom: "会话保持打开时新回合完成，视图仍停在下线前的尾部；重新打开页面就能看到新消息，看起来像消息消失。"
+    why: "上游只在初始挂载与手动同步时刷新尾部窗口，实时事件、标签页重新可见与窗口获得焦点都不触发。合上游后长会话必须手工刷新才能看到新回复，服务端数据完整却始终显示为缺失。"
+    files:
+      - web/src/components/session/useSessionWindowing.ts
+      - web/src/components/session/useSessionTailRefresh.ts
+      - docs/plans/2026-11-30-session-tail-auto-refresh.md
+    tests:
+      - web/tests/session-tail-auto-refresh.test.mjs
+    anchors:
+      - 'web/src/components/session/useSessionWindowing.ts:import { useSessionTailRefresh } from "./useSessionTailRefresh";'
+      - 'web/src/components/session/useSessionWindowing.ts:useSessionTailRefresh({'
+      - 'web/src/components/session/useSessionTailRefresh.ts:const tailRefreshTimerRef = useRef<number | null>(null);'
+      - 'web/src/components/session/useSessionTailRefresh.ts:if (!shouldStickToBottomRef.current || isPrependingRef.current) return;'
+      - 'web/src/components/session/useSessionTailRefresh.ts:const unsubscribe = sessionService.dispatcher.subscribeEvents((event) => {'
+      - 'web/src/components/session/useSessionTailRefresh.ts:event.type === "ws.reconnected"'
+      - 'web/src/components/session/useSessionTailRefresh.ts:window.addEventListener("focus", scheduleTailRefresh);'
+      - 'web/tests/session-tail-auto-refresh.test.mjs:用户上翻历史或前插未收工时不许自动补尾部'
