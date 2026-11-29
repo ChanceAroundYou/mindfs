@@ -96,7 +96,7 @@ G4 必须在三个代码提交之后执行：登记缺失时，提交前门禁�
 | G1 | PASS | `npm --prefix web test`：304 passed / 5 skipped files，1113 passed / 6 skipped tests。首次运行暴露两处断言锚点过窄（plans 索引 20,001 > 20,000；`preserveMainView` 正则不容 `urlNode`），修正后重跑绿。 |
 | G2 | PASS | `npm --prefix web run typecheck` 退出码 0。 |
 | G3 | PASS | `make test` 重跑绿；首次 `server/internal/kanban` 的 `TestRecoveryDelayedOldRunEventKeepsNewRun` 偶发红，单跑与全量重跑均通过，未改测试。 |
-| G4 | 见下方补充 | `make check-upstream` 在门禁修正提交后执行。 |
+| G4 | PASS | `make check-upstream`：baseline `9ab95722` (upstream/main)，448 组覆盖 2913 个 delta 文件，全部通过。 |
 | G5 | PASS | `npm --prefix web run build` 成功；`web/dist/assets/index-_xMwRa_M.js` sha256 `17631fb154f3dbe1dfac94376993c079096eadf113b69872d30ed8eda5a829ed`，内含「此轮没有可显示的正文」、`manual_sync`、`data-session-seq`。 |
 | G6 | PASS | Task 1 删回退守卫 → 1 红；Task 2 删 emit / 只按 sessionKey 过滤 / 去 `keepOlder` → 三次均红；Task 3 去 `seq>0` / 改数组下标 id / 删渲染分支 → 三次均红；逐项恢复后绿。日志在计划工作区 `task*-mut*.log`。 |
 
