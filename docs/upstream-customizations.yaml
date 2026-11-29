@@ -18626,7 +18626,7 @@ groups:
     kind: feature
     symptom: "同一账户的权威无法从一台 controller 交给另一台：没有交接状态机与写冻结，交接期间两侧都能写；没有控制面快照通道，worker 无法继任；旧主控在换主后仍可能继续服务控制面（脑裂）；任何能连到主控端口或经 edge 控制面代理的客户端都能发起/提交交接；凭据已吊销的节点仍可能被指定为继任者；交接中的写入可能在快照之后被静默丢弃。"
     why: "用户裁定一个账户最多一台 controller，controller 必须可交接给 edge 或 worker，且失败要能在 commit 前 abort。上游没有 controller_transfers 表、/api/control-plane/transfer* 状态机、/api/control-sync/snapshot、TransferGuard 冻结/降级中间件、目标资格校验与快照一致性检查；合并上游会删掉交接与防脑裂能力，显式 takeover 恢复路径失效。"
-    boundary: "Commit 在单事务里把涉及账户的 binding generation 取最大 +1、刷新租约并记录 previous，同时把 transfer 推进到 demote；旧 controller 进程级降级，控制面含 GET 返回 409 controller_demoted，数据面继续服务。活跃 transfer 期间全部控制面写 423（transfer 路由除外），control-sync push 同被冻结，control-sync 读与数据面放行；claim 冲突期间控制面写 409、控制面读按账户、control-sync 读放行。transfer 端点要求回环、签名 control-sync token，或（仅 ready/abort）本 transfer 目标实例的有效 relay token；快照只经 TLS/relay，读取前后校验 head rev，漂移返回 transfer_snapshot_unstable。renew 只认非空精确 instance。目标端 staging/apply、自动切 profile 与重启属于 G-TN。"
+    boundary: "Commit 在单事务里把涉及账户的 binding generation 取最大 +1、刷新租约并记录 previous，同时把 transfer 推进到 demote；旧 controller 进程级降级，控制面含 GET 返回 409 controller_demoted，数据面继续服务。活跃 transfer 期间全部控制面写 423（transfer 路由除外），control-sync push 同被冻结，control-sync 读与数据面放行；claim 冲突期间控制面写 409、控制面读按账户、control-sync 读放行。transfer 端点要求回环、签名 control-sync token，或（仅 ready/abort）本 transfer 目标实例的有效 relay token；快照只经 TLS/relay，在单个只读事务内读取 head、bindings 与各域记录，并发写入不会撕裂快照。renew 只认非空精确 instance。目标端 staging/apply、自动切 profile 与重启属于 G-TN。"
     files:
       - 'server/app/control_sync.go'
       - 'server/app/controller_bindings.go'
