@@ -4,15 +4,13 @@ import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
 
-// 提问卡活跃态与列表问号徽标必须同源。
+// 提问卡的活跃态只认时间线上「仍在 running 且没有答案」的 ask_user 工具调用。
 //
-// 原实现把 active 绑在 `session.pending`（StreamHub 的进程内状态）上，还用时间线里
-// 最后一条文本截断扫描：服务一重启 / 页面一刷新，pending 就没了，但会话行的
-// `aux_flags.ask_user_waiting` 仍亮着 —— 列表显示「有 ask」，打开会话却是 Closed、
-// 输入框锁死、提交按钮不可用（2026-11-29 用户反馈）。
-//
-// 修法：判据只认持久化的 `aux_flags.ask_user_waiting`（列表徽标同源），扫描只按
-// tool_call 自身的 status/questions 找最新未答的一问，不再被后到的普通文本截断。
+// 2026-11-30 用户反馈：ask 明明还卡着，卡片却显示已关闭。取证发现会话行的
+// `aux_flags.ask_user_waiting` 会随回合结束 / 新一轮用户消息被清成 false，而
+// 工具调用本体仍是 running、没有 answers。用这个会被流程清掉的徽标当卡片判据，
+// 就会出现「卡关着、问号灭了、输入锁死」。工具调用自身的 status/answers 才是
+// 是否还在等回答的权威事实。
 
 function loadAskModule() {
   const source = readFileSync(
@@ -49,59 +47,62 @@ function askTool(overrides = {}) {
   };
 }
 
-test("持久等待标记为真时，后到的普通文本不截断活跃提问", () => {
+test("工具仍 running 时，后到的普通文本不截断活跃提问", () => {
   const { findActiveAskUserCallId } = loadAskModule();
   const timeline = [
     askTool(),
     { type: "user_text", text: "完成了么？需要我做什么？" },
   ];
   assert.equal(
-    findActiveAskUserCallId(timeline, true),
+    findActiveAskUserCallId(timeline),
     "call-ask",
-    "列表问号还亮着，提问卡就必须仍可作答；时间线尾部的用户文本不能把它关掉",
+    "仍可作答的提问不能被后到的普通文本关掉",
   );
 });
 
-test("持久等待标记为假时，哪怕工具仍 running 也不给活跃态", () => {
+test("持久等待标记被清掉但工具仍 running 时，卡片仍保持活跃", () => {
   const { findActiveAskUserCallId } = loadAskModule();
   assert.equal(
-    findActiveAskUserCallId([askTool()], false),
-    "",
-    "提交答案 / 新一轮用户消息会把持久标记清掉，卡片必须随之关闭",
+    findActiveAskUserCallId([askTool()]),
+    "call-ask",
+    "回合结束/新一轮会清 aux_flags，但那不代表 ask 已收到答案",
   );
 });
 
-test("已收口、无问题、非 ask 工具都不算活跃", () => {
+test("已收口、已答复、无问题、非 ask 工具都不算活跃", () => {
   const { findActiveAskUserCallId } = loadAskModule();
-  assert.equal(findActiveAskUserCallId([askTool({ status: "complete" })], true), "");
-  assert.equal(findActiveAskUserCallId([askTool({ questions: [] })], true), "");
-  assert.equal(findActiveAskUserCallId([askTool({ kind: "bash" })], true), "");
+  assert.equal(findActiveAskUserCallId([askTool({ status: "complete" })]), "");
+  assert.equal(findActiveAskUserCallId([askTool({ status: "failed" })]), "");
+  assert.equal(findActiveAskUserCallId([askTool({ status: "cancelled" })]), "");
   assert.equal(
-    findActiveAskUserCallId([askTool({ status: "cancelled" })], true),
+    findActiveAskUserCallId([askTool({ meta: { answers: { q_0: "yes" } } })]),
     "",
+    "已带答案的 ask 不能再被当成等待中",
   );
+  assert.equal(findActiveAskUserCallId([askTool({ questions: [] })]), "");
+  assert.equal(findActiveAskUserCallId([askTool({ kind: "bash" })]), "");
 });
 
 test("没有 callId 时回退 meta.toolUseId", () => {
   const { findActiveAskUserCallId } = loadAskModule();
   const item = askTool({ callId: undefined, meta: { toolUseId: "toolu-1" } });
-  assert.equal(findActiveAskUserCallId([item], true), "toolu-1");
+  assert.equal(findActiveAskUserCallId([item]), "toolu-1");
 });
 
-test("SessionViewer 用会话行的 aux_flags 驱动，不再用进程内 pending", () => {
+test("SessionViewer 不再用 aux_flags 或 pending 决定活跃态", () => {
   const viewer = readFileSync(
     new URL("../src/components/session/SessionViewer.tsx", import.meta.url),
     "utf8",
   );
   assert.match(
     viewer,
-    /const askWaiting = !!session\?\.aux_flags\?\.ask_user_waiting;/,
-    "活跃判据必须与列表问号徽标同源（持久化的 aux_flags）",
+    /findActiveAskUserCallId\(timeline\)/,
+    "只按时间线上的 ask 工具调用判定，不把会被清掉的会话徽标当判据",
   );
-  assert.match(
-    viewer,
-    /findActiveAskUserCallId\(timeline, askWaiting\)/,
-    "把持久标记传给活跃扫描",
+  assert.equal(
+    viewer.includes("askWaiting"),
+    false,
+    "aux_flags.ask_user_waiting 会被回合流程清位，不能再驱动卡片",
   );
   assert.equal(
     viewer.includes("findActiveAskUserCallId(timeline, isAwaiting)"),

@@ -18378,3 +18378,31 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:data-session-top-space'
       - 'web/src/components/session/SessionCardTopBadges.tsx:G-TC：这 6px 一直算进行高'
       - 'web/tests/session-status-badges.test.mjs:带顶部徽标的会话行高度恒定'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TE
+    title: "ask 等用户回答期间不再超时自动关闭"
+    kind: fix
+    symptom: "ask 明明还卡着，前端却显示已关闭、输入锁死；30 分钟无事件后回合被空闲看门狗取消，提问卡随之收口。"
+    why: "等用户回答时没有事件流是 ask 的常态，不是僵死；取消回合会把仍可作答的问题关掉。会话行 aux_flags.ask_user_waiting 又会被回合结束/新一轮清位，所以卡片不能只看这个徽标判活。丢掉这些改动会让「卡关着、卡片 Closed」原样回来。"
+    boundary: "Only ask_user turns are exempt from the idle watchdog; other stalled turns keep the 30-minute cancellation. Ask card activity is derived from the tool call status/answers, not from the session badge."
+    files:
+      - server/internal/api/ws_session_turn_watchdog.go
+      - server/internal/api/ws_session_turn_watchdog_test.go
+      - server/internal/api/ws_turn_tracker.go
+      - server/internal/api/ws_session_message.go
+      - web/src/components/session/sessionViewerAskUser.ts
+      - web/src/components/session/SessionViewer.tsx
+      - web/tests/session-viewer-ask-active.test.mjs
+      - docs/plans/2026-11-30-ask-no-auto-close.md
+    tests:
+      - server/internal/api/ws_session_turn_watchdog_test.go
+      - web/tests/session-viewer-ask-active.test.mjs
+    anchors:
+      - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() {'
+      - 'server/internal/api/ws_turn_tracker.go:waitingForUser bool'
+      - 'server/internal/api/ws_session_message.go:noteAskUserForIdleWatch(tracker, update)'
+      - 'web/src/components/session/sessionViewerAskUser.ts:findActiveAskUserCallId(timeline: TimelineItem[]): string'
+      - 'web/tests/session-viewer-ask-active.test.mjs:持久等待标记被清掉但工具仍 running 时，卡片仍保持活跃'
+      - 'server/internal/api/ws_session_turn_watchdog_test.go:ask 等待用户期间，空闲看门狗不得取消回合'
