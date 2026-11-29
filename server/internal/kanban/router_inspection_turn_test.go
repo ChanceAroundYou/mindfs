@@ -184,13 +184,14 @@ func TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice(t *test
 	}
 }
 
-// 闸门的准入集合就是「系统自己发现的现场」这四类；其它事件缺来源留言仍然跳过。
+// 闸门的准入集合就是系统自己发现的巡检与心跳事件；其它事件缺来源留言仍然跳过。
 func TestRouterEventAllowsNoUserActivity(t *testing.T) {
 	for kind, want := range map[RouterEventKind]bool{
 		RouterEventTurnSettled:     true,
 		RouterEventTurnStalled:     true,
 		RouterEventTaskOrphaned:    true,
 		RouterEventTurnInterrupted: true,
+		RouterEventTurnHeartbeat:   true,
 		RouterEventRunSettled:      false,
 		RouterEventRunFailed:       false,
 		RouterEventGateWaiting:     false,
