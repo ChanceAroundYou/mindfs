@@ -18084,13 +18084,23 @@ groups:
       - 'web/src/app/useManagedRoots.ts:currentRootNodeIdRef.current = url.node || String(currentRootNodeIdRef.current || "");'
       - 'web/tests/session-deep-link-node-preserve.test.mjs:test("managed-roots fallback defers to an explicit URL session"'
   - id: G-SU
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: "手动同步后重拉尾部窗口，保留已上翻历史"
+    kind: fix
+    symptom: "冷缓存点会话『同步』后 DOM 行数不变；热缓存拿到空增量时也没有可见刷新；上翻过的旧页会被整段回包冲掉。"
+    why: "窗口化视图有意忽略窗口下界以下的持久行，上游同步只更新缓存不通知窗口；合上游后手动同步对用户永远没有可见效果。"
+    files:
+      - web/src/services/session/sessionWindowRefresh.ts
+      - web/src/app/useSessionSyncAction.ts
+      - web/src/components/session/useSessionWindowing.ts
+    tests:
+      - web/tests/session-sync-window-refresh.test.mjs
+    anchors:
+      - 'web/src/services/session/sessionWindowRefresh.ts:export function notifySessionWindowRefresh(event: SessionWindowRefreshEvent): void'
+      - 'web/src/app/useSessionSyncAction.ts:notifySessionWindowRefresh({ rootId: rootID, sessionKey, reason: "manual_sync" });'
+      - 'web/src/components/session/useSessionWindowing.ts:if (event.rootId === rootId && event.sessionKey === sessionKey) {'
+      - 'web/src/components/session/useSessionWindowing.ts:}, [sessionKey, rootId, applyWindow, refreshToken]);'
+      - 'web/src/components/session/useSessionWindowing.ts:applyWindow(res, { keepOlder: true });'
+      - 'web/tests/session-sync-window-refresh.test.mjs:test("session window re-fetches the tail on refresh and keeps older pages"'
   - id: G-SV
     title: "WIP — 待填写（scope-id claim 占位）"
     kind: feature

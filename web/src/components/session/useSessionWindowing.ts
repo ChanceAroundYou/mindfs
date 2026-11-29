@@ -12,6 +12,7 @@ import {
   type SessionBlock,
   type SessionWindowMeta,
 } from "../../services/session";
+import { subscribeSessionWindowRefresh } from "../../services/session/sessionWindowRefresh";
 import type { ExchangeArray, SessionItem } from "./sessionViewerTypes";
 
 /**
@@ -95,6 +96,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // 没有变化，IO 不会再投递一次 —— 只把 ref 置真，下一页永远等不到触发（实测：置于 259px
   // 处再滚也不加载）。epoch 变化让下方 effect 重跑，新 observer 立刻投递一次 intersecting。
   const [armEpoch, setArmEpoch] = useState(0);
+  // CUSTOM(G-SU): 手动同步只刷新尾部窗口，不重新播种全量缓存。
+  const [refreshToken, setRefreshToken] = useState(0);
+  const initIdentityRef = useRef("");
   // 用 ref 记住上一次 scrollTop 与当前会话，避免给 effect 增加依赖（哨兵 effect 每换一次
   // loadMore 身份就要重建 observer，多一个依赖就多一次重建）。
   const armWatchRef = useRef<{ key: string | null; top: number }>({ key: null, top: 0 });
@@ -102,6 +106,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // 初始化：会话切换时拉取尾部窗口，复位置底；拉取失败回退到 props 传入的全量/窗口。
   useEffect(() => {
     let cancelled = false;
+    const identity = `${String(rootId || "")}|${sessionKey}`;
+    const reseed = initIdentityRef.current !== identity;
+    initIdentityRef.current = identity;
     setLoadingMore(false);
     // 切会话重置闸门：新会话的首屏还没铺满，哨兵本来就在视口里，这时必须允许加载。
     armedRef.current = true;
@@ -123,28 +130,30 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
     // 它在加载过程中把缓存的头部砍掉，只留尾部 20 条，随后服务端窗口再整体替换一次。
     // 用户看到的是「完整对话 → 塌成最后一条用户消息 → 回答慢慢补回来」。
     // 淘汰只能发生在**写入**时、只能从头淘汰，且不该在加载过程中再砍一遍。
-    const incomingExs = Array.isArray(session?.exchanges) ? (session.exchanges as ExchangeArray) : ([] as ExchangeArray);
-    const seedExs = incomingExs.filter((e) => isPersistedSeq((e as any)?.seq));
-    const seedAux: Record<string, ExchangeAux[]> = {};
-    const seedSeqs = new Set(seedExs.map((e) => Number((e as any)?.seq || 0)));
-    for (const [k, v] of Object.entries((session?.exchange_aux || {}) as Record<string, ExchangeAux[]>)) {
-      if (seedSeqs.has(Number(k))) seedAux[k] = v;
+    if (reseed) {
+      const incomingExs = Array.isArray(session?.exchanges) ? (session.exchanges as ExchangeArray) : ([] as ExchangeArray);
+      const seedExs = incomingExs.filter((e) => isPersistedSeq((e as any)?.seq));
+      const seedAux: Record<string, ExchangeAux[]> = {};
+      const seedSeqs = new Set(seedExs.map((e) => Number((e as any)?.seq || 0)));
+      for (const [k, v] of Object.entries((session?.exchange_aux || {}) as Record<string, ExchangeAux[]>)) {
+        if (seedSeqs.has(Number(k))) seedAux[k] = v;
+      }
+      const seedBlocks: Record<string, SessionBlock[]> = {};
+      for (const [k, v] of Object.entries(
+        (session?.blocks || {}) as Record<string, SessionBlock[]>,
+      )) {
+        if (seedSeqs.has(Number(k))) seedBlocks[k] = v;
+      }
+      setVisibleExchanges(seedExs);
+      setVisibleAux(seedAux);
+      setVisibleBlocks(seedBlocks);
+      // 窗口态按会话重建。留着上一个会话的 meta 会让 `applyWindow(keepOlder)` 取
+      // `min(旧 minSeq, 新 minSeq)` —— 旧值更小时 `minSeq` 被永久钉小，`loadMore` 于是
+      // 反复请求「比本会话所有历史都老」的一段，服务端回空、`res` 为 null 直接返回，
+      // **上翻一页也加载不出来**（2026-10-27 由分页 fixture 暴露：从 seq 起于 1 的会话
+      // 切到起于 233 的会话，`beforeSeq=1` 恒空）。
+      setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
     }
-    const seedBlocks: Record<string, SessionBlock[]> = {};
-    for (const [k, v] of Object.entries(
-      (session?.blocks || {}) as Record<string, SessionBlock[]>,
-    )) {
-      if (seedSeqs.has(Number(k))) seedBlocks[k] = v;
-    }
-    setVisibleExchanges(seedExs);
-    setVisibleAux(seedAux);
-    setVisibleBlocks(seedBlocks);
-    // 窗口态按会话重建。留着上一个会话的 meta 会让 `applyWindow(keepOlder)` 取
-    // `min(旧 minSeq, 新 minSeq)` —— 旧值更小时 `minSeq` 被永久钉小，`loadMore` 于是
-    // 反复请求「比本会话所有历史都老」的一段，服务端回空、`res` 为 null 直接返回，
-    // **上翻一页也加载不出来**（2026-10-27 由分页 fixture 暴露：从 seq 起于 1 的会话
-    // 切到起于 233 的会话，`beforeSeq=1` 恒空）。
-    setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
     getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE, nodeId: sessionNodeId })
       .then((res) => {
         if (cancelled) return;
@@ -163,7 +172,19 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       cancelled = true;
       clearWindowedView(sessionKey);
     };
-  }, [sessionKey, rootId, applyWindow]);
+  }, [sessionKey, rootId, applyWindow, refreshToken]);
+
+  // 手动同步成功后重拉尾部窗口。事件带 (rootId, sessionKey) 双键，避免同名会话
+  // 在另一项目同步时把当前视图刷掉；订阅随组件卸载一起撤销。
+  useEffect(() => {
+    if (!sessionKey) return;
+    const unsubscribe = subscribeSessionWindowRefresh((event) => {
+      if (event.rootId === rootId && event.sessionKey === sessionKey) {
+        setRefreshToken((value) => value + 1);
+      }
+    });
+    return unsubscribe;
+  }, [sessionKey, rootId]);
 
   // 向上翻页：锚定视口内第一条可见行，请求 beforeSeq=minSeq 的历史段，
   // 函数式前置合并后在若干帧里按**真实矩形**回补滚动位置。

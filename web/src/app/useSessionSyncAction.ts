@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { reportError } from "../services/net/error";
 import { isTransientExchange, syncSession, type Session } from "../services/session";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
+import { notifySessionWindowRefresh } from "../services/session/sessionWindowRefresh";
 import type { UseSessionLifecycleParams } from "./useSessionLifecycleTypes";
 
 // 手动同步必须把仍在内存中的瞬时尾部合回全量同步快照。
@@ -164,6 +165,7 @@ export function useSessionSyncAction(params: Params) {
         }
 
         bumpCacheVersion();
+        notifySessionWindowRefresh({ rootId: rootID, sessionKey, reason: "manual_sync" });
       } catch {
         reportError("session.sync_failed", t("session.syncFailed"));
       } finally {
