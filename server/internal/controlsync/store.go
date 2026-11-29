@@ -132,6 +132,25 @@ CREATE TABLE IF NOT EXISTS controller_bindings (
 	previous_controller TEXT NOT NULL DEFAULT '',
 	updated_at TEXT NOT NULL DEFAULT ''
 );
+-- 主控交接状态机。generation 是交接时从 controller_bindings 推出来的下一次
+-- 版本号；committed_at 非空即「已经越过不可回滚点」，abort 必须 409。
+CREATE TABLE IF NOT EXISTS controller_transfers (
+	id TEXT PRIMARY KEY,
+	from_controller_id TEXT NOT NULL,
+	from_instance_id TEXT NOT NULL,
+	to_controller_id TEXT NOT NULL,
+	to_instance_id TEXT NOT NULL,
+	target_role TEXT NOT NULL,
+	account_ids TEXT NOT NULL,
+	generation INTEGER NOT NULL DEFAULT 0,
+	state TEXT NOT NULL,
+	snapshot_rev INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	committed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS controller_transfers_state ON controller_transfers(state);
 `
 
 // Store 是同步索引库的句柄。它只存「记录快照、变更日志、待回传、冲突现场」，

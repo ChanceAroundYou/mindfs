@@ -123,8 +123,12 @@ func TestListBindingsSortedAndDelete(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].AccountID != "u_a" || list[1].AccountID != "u_b" {
 		t.Fatalf("ListBindings = %+v, err=%v", list, err)
 	}
+	if err := store.DeleteBinding(ctx, "u_a"); !errors.Is(err, ErrBindingLeaseActive) {
+		t.Fatalf("DeleteBinding on live lease = %v, want ErrBindingLeaseActive", err)
+	}
+	store.SetClock(func() time.Time { return time.Now().Add(25 * time.Hour) })
 	if err := store.DeleteBinding(ctx, "u_a"); err != nil {
-		t.Fatalf("DeleteBinding: %v", err)
+		t.Fatalf("DeleteBinding after lease expiry: %v", err)
 	}
 	if _, err := store.GetBinding(ctx, "u_a"); !errors.Is(err, ErrBindingNotFound) {
 		t.Fatalf("deleted binding still read: %v", err)

@@ -2,6 +2,7 @@ package controlsync
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -50,6 +51,11 @@ func TestControllerBindingDomainRoundTripAndTombstone(t *testing.T) {
 
 	dead := recs[0]
 	dead.Deleted, dead.Payload = true, nil
+	// 租约还有效时墓碑必须被拒；域 Apply 不能绕过 DeleteBinding 的约束。
+	if err := remote.Apply(ctx, dead); !errors.Is(err, ErrBindingLeaseActive) {
+		t.Fatalf("Apply tombstone on live lease = %v", err)
+	}
+	target.SetClock(func() time.Time { return now.Add(25 * time.Hour) })
 	if err := remote.Apply(ctx, dead); err != nil {
 		t.Fatalf("Apply tombstone: %v", err)
 	}

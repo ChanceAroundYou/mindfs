@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,9 +84,16 @@ func newPrimaryRelay(t *testing.T, token string) (*HTTPHandler, *controlsync.Rel
 type testRelayService struct {
 	store    *controlsync.Store
 	hub      *controlsync.RelayHub
+	mu       sync.RWMutex
 	base     string
 	lastPub  string
 	lastRole string
+}
+
+func (s *testRelayService) LastRole() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastRole
 }
 
 func (s *testRelayService) Hub() *controlsync.RelayHub { return s.hub }
@@ -111,6 +119,8 @@ func (s *testRelayService) AllocateName(ctx context.Context, id, candidate strin
 }
 
 func (s *testRelayService) OnTunnelUp(ctx context.Context, id, name, base, role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.base, s.lastPub, s.lastRole = base, name, role
 }
 

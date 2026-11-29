@@ -1,0 +1,446 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/nodeinfo"
+
+	"github.com/go-chi/chi/v5"
+)
+
+// ControllerTransferService 是交接端点需要的服务面。真实实现来自 controlsync，
+// httptest 可以直接注入假实现，不需要起 SQLite 或监听端口。
+type ControllerTransferService interface {
+	Create(ctx context.Context, req controlsync.TransferCreate) (controlsync.Transfer, error)
+	Get(ctx context.Context, id string) (controlsync.Transfer, error)
+	ListActive(ctx context.Context) ([]controlsync.Transfer, error)
+	Ready(ctx context.Context, id string) (controlsync.Transfer, error)
+	Commit(ctx context.Context, id string) (controlsync.Transfer, error)
+	Abort(ctx context.Context, id string, reason string) (controlsync.Transfer, error)
+	MarkSnapshot(ctx context.Context, id string, rev int64) (controlsync.Transfer, error)
+	IsActiveTarget(ctx context.Context, instanceID string) bool
+	Snapshot(ctx context.Context, registry *controlsync.Registry, baseRev int64) (controlsync.ControlPlaneSnapshot, error)
+}
+
+// ControllerTransferGuard 是进程级的冻结/降级状态。多个账户的 handler 共享一个
+// 实例：commit 之后旧的权威进程不能靠另一个账户的路由绕过降级。
+type ControllerTransferGuard struct {
+	mu sync.RWMutex
+
+	frozen     bool
+	transferID string
+	accounts   map[string]bool
+
+	demoted     bool
+	demotedID   string
+	demotedCtrl string
+	demotedInst string
+
+	conflicts map[string]bool
+}
+
+func NewControllerTransferGuard() *ControllerTransferGuard {
+	return &ControllerTransferGuard{accounts: map[string]bool{}, conflicts: map[string]bool{}}
+}
+
+func (g *ControllerTransferGuard) Freeze(id string, accounts []string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.frozen = true
+	g.transferID = id
+	g.accounts = map[string]bool{}
+	for _, account := range accounts {
+		g.accounts[account] = true
+	}
+}
+
+func (g *ControllerTransferGuard) Unfreeze(id string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.transferID != "" && g.transferID != id {
+		return
+	}
+	g.frozen = false
+	g.transferID = ""
+	g.accounts = map[string]bool{}
+}
+
+// BlockAccounts 标记启动 claim 失败的账户：这些账户的权威控制面读写都回 409。
+func (g *ControllerTransferGuard) BlockAccounts(accounts []string) {
+	if g == nil || len(accounts) == 0 {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.conflicts == nil {
+		g.conflicts = map[string]bool{}
+	}
+	for _, account := range accounts {
+		g.conflicts[account] = true
+	}
+}
+
+// Demote 一旦置位不可复位：重启进程才算重新成为候选 controller。
+func (g *ControllerTransferGuard) Demote(id, controllerID, instanceID string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.demoted = true
+	g.demotedID = id
+	g.demotedCtrl = controllerID
+	g.demotedInst = instanceID
+}
+
+type guardState struct {
+	frozen      bool
+	transferID  string
+	accounts    map[string]bool
+	demoted     bool
+	demotedID   string
+	demotedCtrl string
+	demotedInst string
+	conflicts   map[string]bool
+	conflictIDs []string
+}
+
+func (g *ControllerTransferGuard) state() guardState {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	accounts := make(map[string]bool, len(g.accounts))
+	for account := range g.accounts {
+		accounts[account] = true
+	}
+	conflicts := make(map[string]bool, len(g.conflicts))
+	var conflictIDs []string
+	for account := range g.conflicts {
+		conflicts[account] = true
+		conflictIDs = append(conflictIDs, account)
+	}
+	sort.Strings(conflictIDs)
+	return guardState{
+		frozen: g.frozen, transferID: g.transferID, accounts: accounts,
+		demoted: g.demoted, demotedID: g.demotedID,
+		demotedCtrl: g.demotedCtrl, demotedInst: g.demotedInst,
+		conflicts: conflicts, conflictIDs: conflictIDs,
+	}
+}
+
+// Demoted 给启动自检与测试读取；不接受外部清除。
+func (g *ControllerTransferGuard) Demoted() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.demoted
+}
+
+func isTransferPath(path string) bool {
+	return path == "/api/control-plane/transfer" || strings.HasPrefix(path, "/api/control-plane/transfer/")
+}
+
+func isControlSyncPath(path string) bool {
+	return path == "/api/control-sync" || strings.HasPrefix(path, "/api/control-sync/")
+}
+
+func isControlPlaneWrite(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// Middleware 冻结期间只拦控制面写：读、数据面、/local/* 与 transfer 自身路由继续。
+// 降级后连控制面 GET 也拒绝，但数据面与本机管理面照常。
+func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		path := r.URL.Path
+		if isLocalManagementPath(path) || isLocalCLIPath(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !nodeinfo.IsControlPlane(path) && !isControlSyncPath(path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		st := g.state()
+		if st.demoted {
+			respondJSON(w, http.StatusConflict, map[string]any{
+				"error":         "controller_demoted",
+				"transfer_id":   st.demotedID,
+				"controller_id": st.demotedCtrl,
+				"instance_id":   st.demotedInst,
+			})
+			return
+		}
+		if len(st.conflictIDs) > 0 && !(r.Method == http.MethodGet && path == "/api/control-plane/bindings") {
+			account := strings.TrimSpace(r.URL.Query().Get("user"))
+			if account == "" || st.conflicts[account] {
+				respondJSON(w, http.StatusConflict, map[string]any{
+					"error":    "controller_conflict",
+					"accounts": st.conflictIDs,
+				})
+				return
+			}
+		}
+		if st.frozen && isControlPlaneWrite(r) && !isTransferPath(path) && !isControlSyncPath(path) {
+			// 大部分控制面端点不带 user=；这种请求按全量冻结处理，宁可多挡
+			// 也不能在交接期间让一个无法定位账户的写入穿透。
+			account := strings.TrimSpace(r.URL.Query().Get("user"))
+			if account == "" || st.accounts[account] {
+				respondJSON(w, http.StatusLocked, map[string]any{
+					"error":       "control_plane_quiesced",
+					"transfer_id": st.transferID,
+				})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request) bool {
+	if !h.NodeRole.Capabilities().AuthoritativeControlPlane {
+		respondError(w, http.StatusForbidden, errInvalidRequest("controller transfers are controller-only"))
+		return false
+	}
+	if h.ControlPlaneTransfers == nil {
+		respondError(w, http.StatusNotFound, errInvalidRequest("controller transfers unavailable"))
+		return false
+	}
+	return true
+}
+
+func transferErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, controlsync.ErrTransferNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, controlsync.ErrTransferConflict),
+		errors.Is(err, controlsync.ErrTransferCommitted),
+		errors.Is(err, controlsync.ErrTransferState),
+		errors.Is(err, controlsync.ErrControllerConflict):
+		return http.StatusConflict
+	case errors.Is(err, controlsync.ErrTransferInvalidInput),
+		errors.Is(err, controlsync.ErrTransferTargetSelf),
+		errors.Is(err, controlsync.ErrTransferTarget),
+		errors.Is(err, controlsync.ErrTransferAccount):
+		return http.StatusUnprocessableEntity
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func writeTransferError(w http.ResponseWriter, err error) {
+	status := transferErrorStatus(err)
+	if status == http.StatusInternalServerError {
+		respondError(w, status, err)
+		return
+	}
+	respondJSON(w, status, map[string]any{
+		"error":   err.Error(),
+		"code":    transferErrorCode(err),
+		"message": err.Error(),
+	})
+}
+
+func transferErrorCode(err error) string {
+	switch {
+	case errors.Is(err, controlsync.ErrTransferNotFound):
+		return "transfer_not_found"
+	case errors.Is(err, controlsync.ErrTransferConflict):
+		return "transfer_conflict"
+	case errors.Is(err, controlsync.ErrTransferCommitted):
+		return "transfer_already_committed"
+	case errors.Is(err, controlsync.ErrTransferState):
+		return "transfer_invalid_state"
+	case errors.Is(err, controlsync.ErrTransferTargetSelf):
+		return "transfer_target_is_self"
+	case errors.Is(err, controlsync.ErrTransferTarget):
+		return "transfer_target_not_registered"
+	case errors.Is(err, controlsync.ErrTransferAccount):
+		return "transfer_account_not_bound"
+	case errors.Is(err, controlsync.ErrControllerConflict):
+		return "controller_conflict"
+	default:
+		return "transfer_invalid_input"
+	}
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferCreate(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, controlsync.SyncMaxBodyBytes+1))
+	if err != nil || len(body) > controlsync.SyncMaxBodyBytes {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("transfer body unreadable"))
+		return
+	}
+	var req controlsync.TransferCreate
+	if err := json.Unmarshal(body, &req); err != nil || !isObjectJSON(body) {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("transfer body must be a JSON object"))
+		return
+	}
+	req.FromControllerID = h.ControllerID
+	if req.FromControllerID == "" {
+		req.FromControllerID = h.NodeID
+	}
+	req.FromInstanceID = h.InstanceID
+	tr, err := h.ControlPlaneTransfers.Create(r.Context(), req)
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusCreated, tr)
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferGet(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, tr)
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferList(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	trs, err := h.ControlPlaneTransfers.ListActive(r.Context())
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"transfers": trs})
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferReady(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	tr, err := h.ControlPlaneTransfers.Ready(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, tr)
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferCommit(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	tr, err := h.ControlPlaneTransfers.Commit(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, tr)
+}
+
+func (h *HTTPHandler) handleControlPlaneTransferAbort(w http.ResponseWriter, r *http.Request) {
+	if !h.transferControllerOnly(w, r) {
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	// 空 body 也允许（abort 理由可省）。
+	if raw, err := io.ReadAll(io.LimitReader(r.Body, 16*1024)); err == nil && len(raw) > 0 {
+		_ = json.Unmarshal(raw, &body)
+	}
+	tr, err := h.ControlPlaneTransfers.Abort(r.Context(), chi.URLParam(r, "id"), body.Reason)
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, tr)
+}
+
+// snapshotAuthorized 接受两类凭据，且都不记录 token 本身：
+//  1. legacy control-sync token（带完整签名）；
+//  2. relay token，且它的 instance 正是某次 active transfer 的继任者。
+//
+// 普通 relay token 不能读快照 —— 否则任何 worker 都能拿到口令 hash。
+func (h *HTTPHandler) snapshotAuthorized(r *http.Request) bool {
+	token := relayRequestToken(r)
+	if token == "" {
+		return false
+	}
+	if h.ControlSyncToken != "" && token == h.ControlSyncToken {
+		role := strings.TrimSpace(r.URL.Query().Get("role"))
+		if role != "" && role != "edge" {
+			return false
+		}
+		return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
+	}
+	instanceID := relayRequestInstance(r)
+	if h.RelayTokens == nil || instanceID == "" || h.ControlPlaneTransfers == nil {
+		return false
+	}
+	if !h.ControlPlaneTransfers.IsActiveTarget(r.Context(), instanceID) {
+		return false
+	}
+	rec, err := h.RelayTokens.VerifyRelayToken(r.Context(), instanceID, token, time.Now())
+	if err != nil || rec.InstanceID != instanceID {
+		return false
+	}
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	if role != "" && role != rec.Role {
+		return false
+	}
+	return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
+}
+
+func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !h.snapshotAuthorized(r) {
+		respondError(w, http.StatusForbidden, errControlSyncUnauthorized)
+		return
+	}
+	if h.ControlPlaneTransfers == nil {
+		respondError(w, http.StatusNotFound, errInvalidRequest("transfer service unavailable"))
+		return
+	}
+	baseRev := int64(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("base_rev")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed < 0 {
+			respondError(w, http.StatusBadRequest, errInvalidRequest("base_rev must be a non-negative integer"))
+			return
+		}
+		baseRev = parsed
+	}
+	snapshot, err := h.ControlPlaneTransfers.Snapshot(r.Context(), h.ControlSyncRegistry, baseRev)
+	if err != nil {
+		writeTransferError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, snapshot)
+}

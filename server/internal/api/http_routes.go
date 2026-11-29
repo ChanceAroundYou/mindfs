@@ -13,6 +13,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(h.corsMiddleware)
 	r.Use(h.rejectControlPlaneOnWorker)
+	r.Use(h.TransferGuard.Middleware)
 	r.Options("/*", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	r.NotFound(h.handleNotFound)
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { h.handleNotFound(w, r) })
@@ -215,6 +216,16 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 的显式角色检查回 403。两端都注册，避免状态码在角色间不一致。
 	r.Get("/api/control-plane/bindings", h.handleControlPlaneBindingsList)
 	r.Post("/api/control-plane/bindings/claim", h.handleControlPlaneBindingsClaim)
+	// 主控交接：端点在所有角色上注册，worker 被根守卫挡掉，edge 由 handler 回 403。
+	r.Get("/api/control-plane/transfer", h.handleControlPlaneTransferList)
+	r.Post("/api/control-plane/transfer", h.handleControlPlaneTransferCreate)
+	r.Get("/api/control-plane/transfer/{id}", h.handleControlPlaneTransferGet)
+	r.Post("/api/control-plane/transfer/{id}/ready", h.handleControlPlaneTransferReady)
+	r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)
+	r.Post("/api/control-plane/transfer/{id}/abort", h.handleControlPlaneTransferAbort)
+	// 快照是显式鉴权的例外：即使没配 legacy control-sync token，继任者也能用
+	// 自己的 relay token + 仍处于 active 的 transfer 来拉快照。
+	r.Get("/api/control-sync/snapshot", h.handleControlSyncSnapshot)
 	// 节点登记凭据：控制面独占。worker/edge 上也注册，handler 自己回 403，
 	// 这样「不是主控就不该看到这个能力」在两端都有同样的状态码（而不是 404）。
 	r.Route("/api/enrollment", func(r chi.Router) {

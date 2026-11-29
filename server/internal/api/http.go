@@ -44,6 +44,13 @@ type HTTPHandler struct {
 	// 只有 edge 有值；主控/worker 为空。/health 会带上它，供前端把 relay 通道
 	// 按设备身份并回已有节点行（见 nodes.Store.SetRelay）。
 	InstanceID string
+	// ControllerID 是本进程的账户级 controller 身份；留空时 transfer 创建回落到 NodeID。
+	ControllerID string
+	// ControlPlaneTransfers / TransferGuard / ControlSyncRegistry 只在权威主控装配。
+	// Guard 跨账户共享，保证降级不能被另一个账户的路由绕开。
+	ControlPlaneTransfers ControllerTransferService
+	TransferGuard         *ControllerTransferGuard
+	ControlSyncRegistry   *controlsync.Registry
 	// WindowBlockBudget 覆盖窗口块数预算（0 = 用默认值）。
 	// **只为测试与不是「一键关闭」**：真正的关闭是回滚提交；这里给一个可覆写的
 	// 入口，是为了让契约测试能在小 fixture 上验证裁剪而不用造 400 块。

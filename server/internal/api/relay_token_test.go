@@ -57,7 +57,7 @@ func TestWorkerTunnelWithDedicatedRelayToken(t *testing.T) {
 	if !strings.Contains(string(body), "hasee") {
 		t.Fatalf("worker relay body = %s", body)
 	}
-	if got := h.ControlSyncRelay.(*testRelayService).lastRole; got != "worker" {
+	if got := h.ControlSyncRelay.(*testRelayService).LastRole(); got != "worker" {
 		t.Fatalf("OnTunnelUp role = %q, want worker", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +14,12 @@ import (
 // ErrBindingNotFound 表示这个账户还没有任何 controller 绑定记录。
 // 导出是为了让读端把「从未绑定」与「库坏了」分开。
 var ErrBindingNotFound = errors.New("controlsync: controller binding not found")
+
+// ErrBindingStaleGeneration 拦住复制域把旧快照覆盖到新绑定上。
+var ErrBindingStaleGeneration = errors.New("controlsync: binding generation regression")
+
+// ErrBindingLeaseActive 拦住墓碑删除一条仍在租约内的绑定。
+var ErrBindingLeaseActive = errors.New("controlsync: binding lease still active")
 
 // ErrControllerConflict 是账户被别的 controller 占住时的唯一哨兵。
 // 具体占位记录用 BindingConflictError 带着，API 据此回 409 + binding。
@@ -45,6 +52,13 @@ type ClaimRequest struct {
 	LeaseTTL time.Duration `json:"-"`
 }
 
+// MaxBindingGeneration 留出一位余量给交接的 +1，避免 int64 溢出后回绕成 0。
+const MaxBindingGeneration = int64(math.MaxInt64 - 1)
+
+// MaxBindingLeaseTTL 防止 LeaseTTLSeconds 转成 time.Duration 时溢出，
+// 也防止一次误配把租约签到一个不可预期的年份。
+const MaxBindingLeaseTTL = 30 * 24 * time.Hour
+
 // DefaultBindingLeaseTTL 是没有显式指定租约时的默认长度。
 // 租约只是存活提示，不是正确性依据 —— 真正裁决脑裂的是 generation + 显式 takeover。
 const DefaultBindingLeaseTTL = 24 * time.Hour
@@ -70,8 +84,14 @@ func (r ClaimRequest) Validate() error {
 	if strings.TrimSpace(r.ControllerInstanceID) == "" {
 		return errors.New("controlsync: controller_instance_id required")
 	}
-	if r.Generation < 0 {
-		return errors.New("controlsync: generation must be non-negative")
+	if r.Generation < 0 || r.Generation >= MaxBindingGeneration {
+		return fmt.Errorf("controlsync: generation out of range: %d", r.Generation)
+	}
+	if r.LeaseTTL < 0 || r.LeaseTTL > MaxBindingLeaseTTL {
+		return errors.New("controlsync: lease_ttl out of range")
+	}
+	if r.LeaseTTLSeconds < 0 || r.LeaseTTLSeconds > int64(MaxBindingLeaseTTL/time.Second) {
+		return errors.New("controlsync: lease_ttl_seconds out of range")
 	}
 	return nil
 }
@@ -180,15 +200,24 @@ FROM controller_bindings ORDER BY account_id ASC`)
 	return out, rows.Err()
 }
 
+// BindingBatchError 带回整批 claim 里所有冲突账户；调用方据此让本机停服，
+// 而不是只记一条日志继续以 controller 身份服务。
+type BindingBatchError struct {
+	Err       error
+	Conflicts []Binding
+}
+
+func (e BindingBatchError) Error() string { return e.Err.Error() }
+func (e BindingBatchError) Unwrap() error { return e.Err }
+
+type claimQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
 // ClaimBinding 在单个事务里裁决并写入一个账户的归属。
 //
-// 规则（顺序不能换）：
-//   - 无记录：写入自己，generation >= 1；
-//   - 同一 controller（任一身份相同）：幂等刷新租约，generation 取最大值；
-//   - 别的 controller 且未显式接管：返回 ErrControllerConflict + 当前记录；
-//   - 显式接管：只有旧租约已过期才放行，generation 严格 +1，记下旧 controller。
-//
-// 租约未过期时 takeover 也不放行 —— 否则一台还有心跳的旧主控会被另一台无声顶掉。
+// 身份只认 controller_instance_id；controller_id 相同但 instance 不同属于冒用。
 func (s *Store) ClaimBinding(ctx context.Context, req ClaimRequest) (Binding, error) {
 	if s == nil || s.db == nil {
 		return Binding{}, errors.New("controlsync: store closed")
@@ -196,21 +225,71 @@ func (s *Store) ClaimBinding(ctx context.Context, req ClaimRequest) (Binding, er
 	if err := req.Validate(); err != nil {
 		return Binding{}, err
 	}
-	req.AccountID = strings.TrimSpace(req.AccountID)
-	req.ControllerID = strings.TrimSpace(req.ControllerID)
-	req.ControllerInstanceID = strings.TrimSpace(req.ControllerInstanceID)
-	now := s.clock()().UTC()
-	leaseUntil := now.Add(req.ttl()).UTC()
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Binding{}, fmt.Errorf("controlsync: claim begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	_, out, err := s.claimInTx(ctx, tx, req, s.clock()().UTC())
+	if err != nil {
+		return Binding{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Binding{}, fmt.Errorf("controlsync: claim commit: %w", err)
+	}
+	return out, nil
+}
+
+// ClaimBindings 把一批账户的 claim 放进同一个事务：先逐条预检，任何一条冲突
+// 都不留下部分写入。启动批量 claim 与配对 claim 必须走这里。
+func (s *Store) ClaimBindings(ctx context.Context, reqs []ClaimRequest) ([]Binding, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("controlsync: store closed")
+	}
+	if len(reqs) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("controlsync: batch claim begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := s.clock()().UTC()
+	out := make([]Binding, 0, len(reqs))
+	var conflicts []Binding
+	for _, req := range reqs {
+		current, binding, err := s.claimInTx(ctx, tx, req, now)
+		if err != nil {
+			if errors.Is(err, ErrControllerConflict) && current.AccountID != "" {
+				conflicts = append(conflicts, current)
+				continue
+			}
+			return nil, err
+		}
+		out = append(out, binding)
+	}
+	if len(conflicts) > 0 {
+		return nil, BindingBatchError{Err: ErrControllerConflict, Conflicts: conflicts}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("controlsync: batch claim commit: %w", err)
+	}
+	return out, nil
+}
+
+// claimInTx 返回（当前占位记录、写入结果、错误）。冲突时当前记录用于上报停服状态。
+func (s *Store) claimInTx(ctx context.Context, q claimQuerier, req ClaimRequest, now time.Time) (Binding, Binding, error) {
+	if err := req.Validate(); err != nil {
+		return Binding{}, Binding{}, err
+	}
+	req.AccountID = strings.TrimSpace(req.AccountID)
+	req.ControllerID = strings.TrimSpace(req.ControllerID)
+	req.ControllerInstanceID = strings.TrimSpace(req.ControllerInstanceID)
+	leaseUntil := now.Add(req.ttl()).UTC()
 
 	var current Binding
 	var controllerID, instanceID, previous, lease, updated string
-	err = tx.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at
 FROM controller_bindings WHERE account_id = ?`, req.AccountID).Scan(
 		&current.AccountID, &controllerID, &instanceID, &current.Generation, &lease, &previous, &updated)
@@ -218,15 +297,18 @@ FROM controller_bindings WHERE account_id = ?`, req.AccountID).Scan(
 	case errors.Is(err, sql.ErrNoRows):
 		current = Binding{}
 	case err != nil:
-		return Binding{}, fmt.Errorf("controlsync: claim read: %w", err)
+		return Binding{}, Binding{}, fmt.Errorf("controlsync: claim read: %w", err)
 	default:
 		current.ControllerID, current.ControllerInstanceID, current.PreviousController = controllerID, instanceID, previous
 		if current.LeaseExpiresAt, err = parseBindingTime(lease); err != nil {
-			return Binding{}, fmt.Errorf("controlsync: claim lease: %w", err)
+			return Binding{}, Binding{}, fmt.Errorf("controlsync: claim lease: %w", err)
 		}
 		if current.UpdatedAt, err = parseBindingTime(updated); err != nil {
-			return Binding{}, fmt.Errorf("controlsync: claim updated_at: %w", err)
+			return Binding{}, Binding{}, fmt.Errorf("controlsync: claim updated_at: %w", err)
 		}
+	}
+	if current.Generation >= MaxBindingGeneration {
+		return current, Binding{}, fmt.Errorf("controlsync: stored generation out of range: %d", current.Generation)
 	}
 
 	var out Binding
@@ -236,16 +318,19 @@ FROM controller_bindings WHERE account_id = ?`, req.AccountID).Scan(
 	case sameController(current, req):
 		out = newBinding(req, maxBindingGeneration(current.Generation, req.Generation), leaseUntil, now, current.PreviousController)
 	case !req.Takeover:
-		return Binding{}, BindingConflictError{Binding: current}
+		return current, Binding{}, BindingConflictError{Binding: current}
 	case now.Before(current.LeaseExpiresAt):
 		// 旧租约还有效：显式接管也不能越过还活着的 controller。
-		return Binding{}, BindingConflictError{Binding: current}
+		return current, Binding{}, BindingConflictError{Binding: current}
 	default:
 		out = newBinding(req, maxBindingGeneration(current.Generation, req.Generation)+1,
 			leaseUntil, now, current.ControllerID)
 	}
+	if out.Generation >= MaxBindingGeneration {
+		return current, Binding{}, fmt.Errorf("controlsync: generation overflow after claim")
+	}
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := q.ExecContext(ctx, `
 INSERT INTO controller_bindings(account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at)
 VALUES(?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(account_id) DO UPDATE SET
@@ -258,12 +343,9 @@ ON CONFLICT(account_id) DO UPDATE SET
 		out.AccountID, out.ControllerID, out.ControllerInstanceID, out.Generation,
 		formatBindingTime(out.LeaseExpiresAt), out.PreviousController,
 		formatBindingTime(out.UpdatedAt)); err != nil {
-		return Binding{}, fmt.Errorf("controlsync: claim write: %w", err)
+		return current, Binding{}, fmt.Errorf("controlsync: claim write: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return Binding{}, fmt.Errorf("controlsync: claim commit: %w", err)
-	}
-	return out, nil
+	return current, out, nil
 }
 
 // UpsertBinding 原样落地一条远端绑定记录，不跑冲突裁决。
@@ -290,7 +372,30 @@ func (s *Store) UpsertBinding(ctx context.Context, b Binding) error {
 	}
 	b.LeaseExpiresAt = b.LeaseExpiresAt.UTC()
 	b.UpdatedAt = b.UpdatedAt.UTC()
-	if _, err := s.db.ExecContext(ctx, `
+	if b.Generation >= MaxBindingGeneration {
+		return fmt.Errorf("controlsync: binding generation out of range: %d", b.Generation)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("controlsync: upsert begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := scanBindingRow(tx.QueryRowContext(ctx,
+		`SELECT account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at FROM controller_bindings WHERE account_id = ?`, b.AccountID))
+	if err != nil && !errors.Is(err, ErrBindingNotFound) {
+		return err
+	}
+	if err == nil {
+		if b.Generation < current.Generation {
+			return fmt.Errorf("%w: account=%s incoming=%d current=%d", ErrBindingStaleGeneration, b.AccountID, b.Generation, current.Generation)
+		}
+		if b.Generation == current.Generation && b.ControllerInstanceID != current.ControllerInstanceID &&
+			s.clock()().UTC().Before(current.LeaseExpiresAt) {
+			return fmt.Errorf("%w: account=%s owner=%s", ErrControllerConflict, b.AccountID, current.ControllerInstanceID)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `
 INSERT INTO controller_bindings(account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at)
 VALUES(?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(account_id) DO UPDATE SET
@@ -305,7 +410,7 @@ ON CONFLICT(account_id) DO UPDATE SET
 		formatBindingTime(b.UpdatedAt)); err != nil {
 		return fmt.Errorf("controlsync: upsert binding: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 // DeleteBinding 处理墓碑。绑定没有本地 API 删除入口，只有复制域能调用。
@@ -313,19 +418,38 @@ func (s *Store) DeleteBinding(ctx context.Context, accountID string) error {
 	if s == nil || s.db == nil {
 		return errors.New("controlsync: store closed")
 	}
-	if !accountKeyPattern.MatchString(strings.TrimSpace(accountID)) {
+	accountID = strings.TrimSpace(accountID)
+	if !accountKeyPattern.MatchString(accountID) {
 		return fmt.Errorf("controlsync: invalid account id %q", accountID)
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM controller_bindings WHERE account_id = ?`, strings.TrimSpace(accountID)); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("controlsync: delete begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := scanBindingRow(tx.QueryRowContext(ctx,
+		`SELECT account_id, controller_id, controller_instance_id, generation, lease_expires_at, previous_controller, updated_at FROM controller_bindings WHERE account_id = ?`, accountID))
+	if errors.Is(err, ErrBindingNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// 租约还在就不接受墓碑：远端 replica 落后一拍不能把主控的活绑定删掉。
+	if s.clock()().UTC().Before(current.LeaseExpiresAt) {
+		return fmt.Errorf("%w: account=%s until=%s", ErrBindingLeaseActive, accountID, formatBindingTime(current.LeaseExpiresAt))
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM controller_bindings WHERE account_id = ?`, accountID); err != nil {
 		return fmt.Errorf("controlsync: delete binding: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
+// sameController 只认 controller_instance_id：controller_id 是展示用的稳定名，
+// 谁都能在请求里填成别人的名字。同 id 不同 instance 属于冒用，必须按冲突处理。
 func sameController(b Binding, req ClaimRequest) bool {
-	return (strings.TrimSpace(req.ControllerInstanceID) != "" &&
-		b.ControllerInstanceID == strings.TrimSpace(req.ControllerInstanceID)) ||
-		(strings.TrimSpace(req.ControllerID) != "" && b.ControllerID == strings.TrimSpace(req.ControllerID))
+	return strings.TrimSpace(req.ControllerInstanceID) != "" &&
+		b.ControllerInstanceID == strings.TrimSpace(req.ControllerInstanceID)
 }
 
 func newBinding(req ClaimRequest, generation int64, leaseUntil, now time.Time, previous string) Binding {

@@ -54,6 +54,10 @@ type ControlSyncOptions struct {
 	RelayBaseURL string
 	// ControllerID 是这台主控在账户绑定域里的稳定身份。留空时回落到同步实例 ID。
 	ControllerID string
+	// BindingLeaseTTL / BindingRenewInterval 只给进程内测试注入短周期；缺省
+	// 分别走 24h 与 TTL/3，配置文件不暴露这两个字段。
+	BindingLeaseTTL      time.Duration
+	BindingRenewInterval time.Duration
 }
 
 // controlSyncStores 是同步域赖以读写的既有权威存储。nil 表示那份存储没建起来。
@@ -81,6 +85,13 @@ type controlSyncWiring struct {
 	primaryStatus api.ControlSyncPrimaryStatus
 	// bindings 是账户级归属的权威存储，只有 controller 会注入到 handler。
 	bindings api.ControlPlaneBindingService
+	// transfers / transferGuard 只在权威主控装配。Guard 在按账户构建 handler 时
+	// 共享同一个指针 —— commit 后不能靠切账户绕过降级。
+	transfers     *controlsync.TransferManager
+	transferGuard *api.ControllerTransferGuard
+	controllerID  string
+	// registry 供交接快照按域名枚举；与 capturer 用的是同一张表。
+	registry *controlsync.Registry
 	// bindingConflicts 存启动期未能拿到的账户归属，供进程内诊断读取。
 	bindingConflicts *bindingConflictState
 	// token 只有主节点非空：边缘没有 push / head / changes 端点。
@@ -134,6 +145,10 @@ func (w *controlSyncWiring) applyTo(h *api.HTTPHandler) {
 	h.ControlSyncPair = w.pairing
 	h.ControlSyncRelay = w.relay
 	h.InstanceID = w.instanceID
+	h.ControllerID = w.controllerID
+	h.ControlPlaneTransfers = w.transfers
+	h.TransferGuard = w.transferGuard
+	h.ControlSyncRegistry = w.registry
 	if w.runtime != nil && w.runtime.Config().Role == controlsync.RolePrimary && w.runtime.Store() != nil {
 		// 控制面独占的 relay 凭据管理；edge 即使持有本地副本也不注入。
 		h.RelayTokens = w.runtime.Store()
@@ -237,11 +252,13 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 	// 权威 controller 启动完成后才 claim：拿不到归属只记录日志与进程内状态，
 	// 不阻断控制面启动。edge/worker 不走到这里。
 	bindingsState := &bindingConflictState{}
+	var primaryControllerID string
 	if cfg.Role == controlsync.RolePrimary && nodeRole.Capabilities().AuthoritativeControlPlane {
 		controllerID := strings.TrimSpace(opts.ControllerID)
 		if controllerID == "" {
 			controllerID = cfg.InstanceID
 		}
+		primaryControllerID = controllerID
 		claimControllerBindings(ctx, store, stores.auth, bindingsState, controlsync.ClaimRequest{
 			ControllerID:         controllerID,
 			ControllerInstanceID: cfg.InstanceID,
@@ -275,12 +292,20 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		}
 	}
 
+	// 交接的进程级状态跨账户共享；即使没启用同步也不要让 nil guard 漏进 handler。
+	transferGuard := api.NewControllerTransferGuard()
+	for _, conflict := range bindingsState.snapshot() {
+		transferGuard.BlockAccounts([]string{conflict.AccountID})
+	}
 	w := &controlSyncWiring{
 		runtime:          rt,
 		capturer:         capturer,
 		conflicts:        rt.Resolver(),
 		instanceID:       cfg.InstanceID,
 		bindingConflicts: bindingsState,
+		transferGuard:    transferGuard,
+		controllerID:     primaryControllerID,
+		registry:         registry,
 	}
 	if cfg.Role == controlsync.RolePrimary {
 		w.pusher = rt.Pusher()
@@ -291,6 +316,33 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		w.primaryStatus = primaryStatusSource{store: store}
 		w.bindings = store
 		w.token = cfg.Token
+		if primaryControllerID != "" {
+			controllerID := primaryControllerID
+			instanceID := cfg.InstanceID
+			w.transfers = controlsync.NewTransferManager(store, controlsync.TransferHooks{
+				OnCreate: func(tr controlsync.Transfer) {
+					transferGuard.Freeze(tr.ID, tr.AccountIDs)
+					log.Printf("[control-sync] transfer.created id=%s state=%s accounts=%d", tr.ID, tr.State, len(tr.AccountIDs))
+				},
+				OnAbort: func(tr controlsync.Transfer) {
+					transferGuard.Unfreeze(tr.ID)
+					log.Printf("[control-sync] transfer.aborted id=%s", tr.ID)
+				},
+				OnCommit: func(tr controlsync.Transfer) {
+					transferGuard.Unfreeze(tr.ID)
+					transferGuard.Demote(tr.ID, controllerID, instanceID)
+					log.Printf("[control-sync] transfer.committed id=%s generation=%d — local controller demoted", tr.ID, tr.Generation)
+				},
+			})
+			// 有冲突账户时只停那些账户的控制面；整台 demote 只用于「所有绑定
+			// 都明确属于别人、且本机一个都没拿到」的重启场景。
+			if len(bindingsState.snapshot()) == 0 {
+				if demoted := demoteIfForeignBindings(ctx, store, transferGuard, controllerID, instanceID); demoted {
+					log.Printf("[control-sync] startup.demoted controller=%s instance=%s — bindings belong to another controller", controllerID, instanceID)
+				}
+			}
+			startBindingRenewal(ctx, store, opts, controllerID, instanceID)
+		}
 	} else {
 		// 已配对但运行中的边缘也挂配对端点：换主控端是同一件写配置＋换密钥的事，
 		// 多留一条人工改文件的路径只会让「换主控」变成一次手工事故。

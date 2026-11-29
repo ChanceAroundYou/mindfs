@@ -1,0 +1,375 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/nodeinfo"
+)
+
+type fakeTransferService struct {
+	tr       controlsync.Transfer
+	err      error
+	targets  map[string]bool
+	snapshot controlsync.ControlPlaneSnapshot
+	aborted  bool
+
+	onCreate func(controlsync.Transfer)
+	onReady  func(controlsync.Transfer)
+	onCommit func(controlsync.Transfer)
+	onAbort  func(controlsync.Transfer)
+}
+
+func (f *fakeTransferService) Create(_ context.Context, req controlsync.TransferCreate) (controlsync.Transfer, error) {
+	if f.err != nil {
+		return controlsync.Transfer{}, f.err
+	}
+	f.tr = controlsync.Transfer{
+		ID: "tr_test", State: controlsync.TransferQuiesce, AccountIDs: req.AccountIDs,
+		FromControllerID: req.FromControllerID, FromInstanceID: req.FromInstanceID,
+		ToControllerID: req.ToControllerID, ToInstanceID: req.ToInstanceID,
+		Generation: 2,
+	}
+	if f.onCreate != nil {
+		f.onCreate(f.tr)
+	}
+	return f.tr, nil
+}
+func (f *fakeTransferService) Get(context.Context, string) (controlsync.Transfer, error) {
+	if f.err != nil {
+		return controlsync.Transfer{}, f.err
+	}
+	return f.tr, nil
+}
+func (f *fakeTransferService) ListActive(context.Context) ([]controlsync.Transfer, error) {
+	return []controlsync.Transfer{f.tr}, nil
+}
+func (f *fakeTransferService) Ready(context.Context, string) (controlsync.Transfer, error) {
+	f.tr.State = controlsync.TransferStandby
+	if f.onReady != nil {
+		f.onReady(f.tr)
+	}
+	return f.tr, nil
+}
+func (f *fakeTransferService) Commit(context.Context, string) (controlsync.Transfer, error) {
+	f.tr.State = controlsync.TransferDemote
+	f.tr.CommittedAt = "2026-11-30T12:00:00Z"
+	if f.onCommit != nil {
+		f.onCommit(f.tr)
+	}
+	return f.tr, nil
+}
+func (f *fakeTransferService) Abort(context.Context, string, string) (controlsync.Transfer, error) {
+	if f.tr.CommittedAt != "" {
+		return controlsync.Transfer{}, controlsync.ErrTransferCommitted
+	}
+	f.aborted = true
+	f.tr.State = controlsync.TransferAborted
+	if f.onAbort != nil {
+		f.onAbort(f.tr)
+	}
+	return f.tr, nil
+}
+func (f *fakeTransferService) MarkSnapshot(_ context.Context, _ string, rev int64) (controlsync.Transfer, error) {
+	f.tr.State = controlsync.TransferSnapshot
+	f.tr.SnapshotRev = rev
+	return f.tr, nil
+}
+func (f *fakeTransferService) IsActiveTarget(_ context.Context, id string) bool { return f.targets[id] }
+func (f *fakeTransferService) Snapshot(context.Context, *controlsync.Registry, int64) (controlsync.ControlPlaneSnapshot, error) {
+	return f.snapshot, nil
+}
+
+type fakeRelayVerifier map[string]string
+
+func (v fakeRelayVerifier) VerifyRelayToken(_ context.Context, instanceID, token string, _ time.Time) (controlsync.RelayToken, error) {
+	want, ok := v[instanceID]
+	if !ok || want != token {
+		return controlsync.RelayToken{}, controlsync.ErrRelayTokenInvalid
+	}
+	return controlsync.RelayToken{InstanceID: instanceID, Role: "worker"}, nil
+}
+
+func transferTestHandler(svc ControllerTransferService, role nodeinfo.Role, guard *ControllerTransferGuard, relays RelayTokenVerifier) *HTTPHandler {
+	return &HTTPHandler{
+		AppContext:            &AppContext{},
+		NodeRole:              role,
+		NodeID:                "home",
+		InstanceID:            "inst-home",
+		ControllerID:          "home",
+		ControlPlaneTransfers: svc,
+		TransferGuard:         guard,
+		RelayTokens:           relays,
+		ControlSyncToken:      "sync-token",
+	}
+}
+
+// signQueryRequest 给 GET 签名：签名载荷是规范化查询串，与 verifyRelaySignature 一致。
+var signCounter uint64
+
+func signQueryRequest(t *testing.T, req *http.Request, token, instanceID string) {
+	t.Helper()
+	q := req.URL.Query()
+	q.Del("_")
+	now := time.Now().UTC()
+	ts := now.Format(time.RFC3339)
+	nonce := fmt.Sprintf("%032x", atomic.AddUint64(&signCounter, 1))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set(controlsync.SyncTimestampHeader, ts)
+	req.Header.Set(controlsync.SyncNonceHeader, nonce)
+	req.Header.Set(controlsync.SyncSignatureHeader, controlsync.SyncSignature(token, ts, nonce, []byte(q.Encode())))
+	if instanceID != "" {
+		req.Header.Set(controlsync.SyncInstanceHeader, instanceID)
+	}
+}
+
+func TestTransferEndpointsRoleAndState(t *testing.T) {
+	guard := NewControllerTransferGuard()
+	svc := &fakeTransferService{}
+	svc.onCreate = func(tr controlsync.Transfer) { guard.Freeze(tr.ID, tr.AccountIDs) }
+	svc.onAbort = func(tr controlsync.Transfer) { guard.Unfreeze(tr.ID) }
+	svc.onCommit = func(tr controlsync.Transfer) {
+		guard.Unfreeze(tr.ID)
+		guard.Demote(tr.ID, "home", "inst-home")
+	}
+	h := transferTestHandler(svc, nodeinfo.RoleController, guard, nil)
+	router := h.Routes()
+	create := `{"to_controller_id":"worker-new","to_instance_id":"worker-new","target_role":"worker","account_ids":["u_1"]}`
+
+	worker := transferTestHandler(svc, nodeinfo.RoleWorker, guard, nil)
+	if rec := serveHTTP(worker.Routes(), httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer", strings.NewReader(create))); rec.Code != http.StatusForbidden {
+		t.Fatalf("worker create code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	edge := transferTestHandler(svc, nodeinfo.RoleEdge, guard, nil)
+	if rec := serveHTTP(edge.Routes(), httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer", strings.NewReader(create))); rec.Code != http.StatusForbidden {
+		t.Fatalf("edge create code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	// 非 controller 经代理到达的旧 claim 端点也必须 403（H2）。
+	for name, nonController := range map[string]*HTTPHandler{"worker": worker, "edge": edge} {
+		rec := serveHTTP(nonController.Routes(), httptest.NewRequest(http.MethodPost,
+			"/api/control-plane/bindings/claim", strings.NewReader(`{"account_id":"u_1"}`)))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s claim code = %d body = %s", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec := serveHTTP(router, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer", strings.NewReader(create)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["state"] != "quiesce" {
+		t.Fatalf("create body = %s err = %v", rec.Body.String(), err)
+	}
+	if !guard.state().frozen {
+		t.Fatal("create must freeze control plane writes")
+	}
+	// transfer 自己的路由在冻结期间仍可用。
+	if rec = serveHTTP(router, httptest.NewRequest(http.MethodGet, "/api/control-plane/transfer/tr_test", nil)); rec.Code != http.StatusOK {
+		t.Fatalf("transfer get code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec = serveHTTP(router, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer/tr_test/ready", nil)); rec.Code != http.StatusOK {
+		t.Fatalf("ready code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec = serveHTTP(router, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer/tr_test/commit", nil)); rec.Code != http.StatusOK {
+		t.Fatalf("commit code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if !guard.Demoted() {
+		t.Fatal("commit must demote old controller")
+	}
+	if rec = serveHTTP(router, httptest.NewRequest(http.MethodGet, "/api/control-plane/transfer/tr_test", nil)); rec.Code != http.StatusConflict {
+		t.Fatalf("demoted get code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "controller_demoted") {
+		t.Fatalf("demoted body = %s", rec.Body.String())
+	}
+}
+
+func TestTransferEndpointErrorMapping(t *testing.T) {
+	cases := []struct {
+		err  error
+		want int
+	}{
+		{controlsync.ErrTransferTarget, http.StatusUnprocessableEntity},
+		{controlsync.ErrTransferAccount, http.StatusUnprocessableEntity},
+		{controlsync.ErrTransferTargetSelf, http.StatusUnprocessableEntity},
+		{controlsync.ErrTransferConflict, http.StatusConflict},
+		{controlsync.ErrTransferCommitted, http.StatusConflict},
+		{controlsync.ErrTransferNotFound, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		h := transferTestHandler(&fakeTransferService{err: tc.err}, nodeinfo.RoleController, nil, nil)
+		rec := serveHTTP(h.Routes(), httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer", strings.NewReader(`{}`)))
+		if rec.Code != tc.want {
+			t.Errorf("err %v code = %d want %d", tc.err, rec.Code, tc.want)
+		}
+	}
+}
+
+func TestAbortUnfreezesBeforeCommitOnly(t *testing.T) {
+	guard := NewControllerTransferGuard()
+	svc := &fakeTransferService{}
+	svc.onCreate = func(tr controlsync.Transfer) { guard.Freeze(tr.ID, tr.AccountIDs) }
+	svc.onAbort = func(tr controlsync.Transfer) { guard.Unfreeze(tr.ID) }
+	h := transferTestHandler(svc, nodeinfo.RoleController, guard, nil).Routes()
+	create := `{"to_controller_id":"worker-new","to_instance_id":"worker-new","target_role":"worker","account_ids":["u_1"]}`
+	if rec := serveHTTP(h, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer", strings.NewReader(create))); rec.Code != http.StatusCreated {
+		t.Fatalf("create code = %d", rec.Code)
+	}
+	if rec := serveHTTP(h, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer/tr_test/abort", nil)); rec.Code != http.StatusOK {
+		t.Fatalf("abort code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if guard.state().frozen {
+		t.Fatal("abort must unfreeze")
+	}
+	svc.tr.CommittedAt = "2026-11-30T12:00:00Z"
+	if rec := serveHTTP(h, httptest.NewRequest(http.MethodPost, "/api/control-plane/transfer/tr_test/abort", nil)); rec.Code != http.StatusConflict {
+		t.Fatalf("abort after commit code = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSnapshotAuthorization(t *testing.T) {
+	const syncToken = "sync-token"
+	const relayToken = "relay-token"
+	svc := &fakeTransferService{targets: map[string]bool{"worker-new": true}, snapshot: controlsync.ControlPlaneSnapshot{SchemaVersion: 1, Generation: 3}}
+	relays := fakeRelayVerifier{"worker-new": relayToken, "other": "other-token"}
+	h := transferTestHandler(svc, nodeinfo.RoleController, nil, relays).Routes()
+
+	for _, tc := range []struct {
+		name, token, instance string
+		want                  int
+	}{
+		{"sync token", syncToken, "any", http.StatusOK},
+		{"target relay token", relayToken, "worker-new", http.StatusOK},
+		{"other relay token", "other-token", "other", http.StatusForbidden},
+		{"no token", "", "worker-new", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=2", nil)
+			signQueryRequest(t, req, tc.token, tc.instance)
+			rec := serveHTTP(h, req)
+			if rec.Code != tc.want {
+				t.Fatalf("code = %d want %d body = %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if rec.Code == http.StatusOK {
+				var out map[string]any
+				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out["generation"] != float64(3) {
+					t.Fatalf("snapshot body = %s err = %v", rec.Body.String(), err)
+				}
+			}
+		})
+	}
+	svc.targets = map[string]bool{}
+	req := httptest.NewRequest(http.MethodGet, "/api/control-sync/snapshot", nil)
+	signQueryRequest(t, req, relayToken, "worker-new")
+	if rec := serveHTTP(h, req); rec.Code != http.StatusForbidden {
+		t.Fatalf("non-target relay code = %d", rec.Code)
+	}
+}
+
+func TestTransferGuardFreezeAndDataPlane(t *testing.T) {
+	guard := NewControllerTransferGuard()
+	guard.Freeze("tr_1", []string{"u_1"})
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	router := guard.Middleware(next)
+	cases := []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPost, "/api/preferences?user=u_1", http.StatusLocked},
+		{http.MethodPut, "/api/preferences?user=u_1", http.StatusLocked},
+		{http.MethodPost, "/api/preferences?user=u_2", http.StatusOK},
+		{http.MethodPost, "/api/preferences", http.StatusLocked},
+		{http.MethodGet, "/api/dirs?user=u_1", http.StatusOK},
+		{http.MethodPost, "/api/control-plane/transfer/tr_1/commit", http.StatusOK},
+		{http.MethodPost, "/api/control-sync/push", http.StatusOK},
+		{http.MethodPost, "/local/api/profiles/activate", http.StatusOK},
+		{http.MethodPost, "/api/sessions/message", http.StatusOK},
+	}
+	for _, tc := range cases {
+		rec := serveHTTP(router, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s %s code = %d want %d body = %s", tc.method, tc.path, rec.Code, tc.want, rec.Body.String())
+		}
+		if tc.want == http.StatusLocked && !strings.Contains(rec.Body.String(), "control_plane_quiesced") {
+			t.Errorf("%s %s body = %s", tc.method, tc.path, rec.Body.String())
+		}
+	}
+	guard.Unfreeze("tr_1")
+	if rec := serveHTTP(router, httptest.NewRequest(http.MethodPost, "/api/preferences?user=u_1", nil)); rec.Code != http.StatusOK {
+		t.Fatalf("after abort code = %d", rec.Code)
+	}
+}
+
+func TestTransferGuardConflictBlocksOnlyConflictAccounts(t *testing.T) {
+	guard := NewControllerTransferGuard()
+	guard.BlockAccounts([]string{"u_1"})
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	router := guard.Middleware(next)
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/api/preferences?user=u_1", http.StatusConflict},
+		{http.MethodPost, "/api/users?user=u_1", http.StatusConflict},
+		{http.MethodGet, "/api/preferences?user=u_2", http.StatusOK},
+		{http.MethodGet, "/api/control-plane/bindings", http.StatusOK},
+		{http.MethodGet, "/api/dirs?user=u_1", http.StatusOK},
+	} {
+		rec := serveHTTP(router, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s %s code = %d want %d body = %s", tc.method, tc.path, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+	rec := serveHTTP(router, httptest.NewRequest(http.MethodGet, "/api/preferences?user=u_1", nil))
+	if !strings.Contains(rec.Body.String(), "controller_conflict") {
+		t.Fatalf("conflict body = %s", rec.Body.String())
+	}
+}
+
+func TestTransferGuardDemoteKeepsDataPlane(t *testing.T) {
+	guard := NewControllerTransferGuard()
+	guard.Demote("tr_1", "home", "inst-home")
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	router := guard.Middleware(next)
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/control-plane/bindings", http.StatusConflict},
+		{"/api/control-sync/head", http.StatusConflict},
+		{"/api/dirs", http.StatusOK},
+		{"/local/api/status", http.StatusOK},
+	} {
+		rec := serveHTTP(router, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("GET %s code = %d want %d", tc.path, rec.Code, tc.want)
+		}
+	}
+	rec := serveHTTP(router, httptest.NewRequest(http.MethodGet, "/api/control-plane/bindings", nil))
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["error"] != "controller_demoted" || body["controller_id"] != "home" || body["instance_id"] != "inst-home" {
+		t.Fatalf("demote body = %s", rec.Body.String())
+	}
+}
+
+func TestSnapshotRejectsBadBaseRev(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=-1", nil)
+	signQueryRequest(t, req, "sync-token", "")
+	svc := &fakeTransferService{}
+	h := transferTestHandler(svc, nodeinfo.RoleController, nil, nil)
+	if rec := serveHTTP(h.Routes(), req); rec.Code != http.StatusBadRequest {
+		t.Fatalf("code = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
