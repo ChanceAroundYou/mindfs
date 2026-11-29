@@ -13,11 +13,12 @@ import (
 // 视图每轮把上一轮整块覆盖掉。
 type runWithNodeRuns struct {
 	*kanban.WorkflowRun
-	NodeRuns []kanban.NodeRun `json:"node_runs"`
+	NodeRuns   []kanban.NodeRun            `json:"node_runs"`
+	Trajectory *kanban.RouterRunProjection `json:"trajectory,omitempty"`
 }
 
 func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *http.Request) {
-	_, store, _, ok := h.taskWorkflowStore(w, r)
+	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return
 	}
@@ -32,6 +33,24 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 	}
 	// ListWorkflowRunsForTask 是新的在前；运行视图按对话顺序展示，翻成旧的在前，
 	// 前端据此把「第 N 轮」标成 1..N。
+	// Router events are the append-only source for diagnostic Run/Agent Turn
+	// details. Keep the existing node-run response as the compatibility shape,
+	// and attach a compact projection to each matching Run when available.
+	trajectoryByRun := map[string]*kanban.RouterRunProjection{}
+	if events, eventErr := svc.ListRouterEventsForTask(r.Context(), rootID, chi.URLParam(r, "id")); eventErr == nil {
+		eventsByRun := make(map[string][]kanban.RouterEvent)
+		for _, event := range events {
+			if event.RunID != "" {
+				eventsByRun[event.RunID] = append(eventsByRun[event.RunID], event)
+			}
+		}
+		for runID, runEvents := range eventsByRun {
+			projection, projectionErr := kanban.ProjectRouterRun(runEvents)
+			if projectionErr == nil {
+				trajectoryByRun[runID] = &projection
+			}
+		}
+	}
 	groups := make([]runWithNodeRuns, 0, len(runs))
 	flat := make([]kanban.NodeRun, 0)
 	for i := len(runs) - 1; i >= 0; i-- {
@@ -40,7 +59,7 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
-		groups = append(groups, runWithNodeRuns{WorkflowRun: runs[i], NodeRuns: nodes})
+		groups = append(groups, runWithNodeRuns{WorkflowRun: runs[i], NodeRuns: nodes, Trajectory: trajectoryByRun[runs[i].ID]})
 		flat = append(flat, nodes...)
 	}
 	// node_runs 仍保留平铺（旧的取数形状）；runs 是给历史运行视图用的分组。

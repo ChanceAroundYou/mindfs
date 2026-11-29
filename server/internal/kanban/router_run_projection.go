@@ -9,32 +9,32 @@ import (
 // The event ledger remains the source of truth. This view only keeps links and
 // execution metadata needed by diagnostics and the task timeline.
 type RouterRunProjection struct {
-	RunID    string
-	TaskID   string
-	Status   string
-	Segments []RouterExecutionSegment
-	Turns    []RouterAgentTurn
+	RunID    string                   `json:"run_id"`
+	TaskID   string                   `json:"task_id"`
+	Status   string                   `json:"status"`
+	Segments []RouterExecutionSegment `json:"segments"`
+	Turns    []RouterAgentTurn        `json:"turns"`
 }
 
 type RouterExecutionSegment struct {
-	ID      string
-	NodeID  string
-	Agent   string
-	Harness string
-	Model   string
-	Status  string
-	TurnIDs []string
+	ID      string   `json:"id"`
+	NodeID  string   `json:"node_id"`
+	Agent   string   `json:"agent,omitempty"`
+	Harness string   `json:"harness,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Status  string   `json:"status"`
+	TurnIDs []string `json:"turn_ids"`
 }
 
 type RouterAgentTurn struct {
-	ID               string
-	ParentEventID    string
-	ExecutionSegment string
-	Agent            string
-	Harness          string
-	Model            string
-	Status           string
-	EventIDs         []string
+	ID               string   `json:"id"`
+	ParentEventID    string   `json:"parent_event_id,omitempty"`
+	ExecutionSegment string   `json:"execution_segment"`
+	Agent            string   `json:"agent,omitempty"`
+	Harness          string   `json:"harness,omitempty"`
+	Model            string   `json:"model,omitempty"`
+	Status           string   `json:"status"`
+	EventIDs         []string `json:"event_ids"`
 }
 
 // ProjectRouterRun rebuilds a projection from events. Repeated event IDs are

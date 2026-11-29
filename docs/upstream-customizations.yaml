@@ -9222,6 +9222,7 @@ groups:
     boundary: "只做持久账本与 Store 方法；不产事件（T6）、不做 coordinate 消费/预算（T7）、不改 Router 决策与应用逻辑、不改 `router_prompt.md`、不新增 HTTP 端点、不启动后台 goroutine。`PayloadJSON` 限 8KB，超限拒绝而非截断落库；时间统一 UTC 走 `routerTimeLayout`。"
     files:
       - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_run_projection.go
       - server/internal/kanban/router_event_store.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/task_store_migrate.go
@@ -17757,6 +17758,9 @@ groups:
       - web/src/components/task/RunViewEntry.tsx
       - web/src/components/task/useRunViewEntry.ts
       - web/src/components/task/RunTimeline.tsx
+      - web/src/components/task/runTimelineModel.ts
+      - web/src/shared/taskComments.ts
+      - server/internal/api/http_workflow_node_runs.go
     tests:
       - server/internal/kanban/router_event_store_test.go
       - server/internal/kanban/router_event_types_test.go

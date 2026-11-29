@@ -5,7 +5,7 @@
 // 追问等同样停住的节点误当成可批准的网关。
 
 import type { MessageKey, MessageParams } from "../../i18n";
-import type { NodeRunPayload, WorkflowRunNodeRuns } from "../../shared/taskComments";
+import type { NodeRunPayload, RouterRunProjectionPayload, WorkflowRunNodeRuns } from "../../shared/taskComments";
 import { taskStatusLabel } from "../../app/appTask";
 
 export type RunGraphLike = { nodes?: Array<{ id?: string; name?: string; kind?: string }> } | null | undefined;
@@ -90,6 +90,7 @@ export type RunHistoryGroup = {
   nodeRuns: NodeRunPayload[];
   nodeNames: Record<string, string>;
   nodeKinds: Record<string, string>;
+  trajectory?: RouterRunProjectionPayload;
   round: number;
 };
 
@@ -103,12 +104,14 @@ export function runHistoryGroups(
   for (const run of runs) {
     if (!run?.id) continue;
     const nodeRuns = Array.isArray(run.node_runs) ? run.node_runs : [];
-    if (nodeRuns.length === 0) continue;
+    const hasTrajectory = (run.trajectory?.segments?.length ?? 0) > 0 || (run.trajectory?.turns?.length ?? 0) > 0;
+    if (nodeRuns.length === 0 && !hasTrajectory) continue;
     groups.push({
       run,
       nodeRuns,
       nodeNames: runNodeNames(run.graph),
       nodeKinds: runNodeKinds(run.graph),
+      trajectory: run.trajectory,
       round: groups.length + 1,
     });
   }

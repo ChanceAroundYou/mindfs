@@ -71,6 +71,22 @@ test("没有节点执行行的轮次不占块，也不打乱轮次号", () => {
   assert.equal(groups[0].run.id, "run-2");
 });
 
+test("只有轨迹没有节点行的 Run 仍然展示", () => {
+  const groups = runHistoryGroups([{
+    ...run("run-trace", [{ id: "n1", name: "研究", kind: "agent" }], []),
+    trajectory: {
+      run_id: "run-trace",
+      task_id: "task-1",
+      status: "running",
+      segments: [{ id: "seg-1", node_id: "n1", status: "running", turn_ids: ["turn-1"] }],
+      turns: [{ id: "turn-1", execution_segment: "seg-1", status: "running", event_ids: ["evt-1"] }],
+    },
+  }]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].run.id, "run-trace");
+  assert.equal(groups[0].trajectory.segments[0].id, "seg-1");
+});
+
 test("null / 缺字段的输入返回空数组，不抛错", () => {
   assert.deepEqual(runHistoryGroups(null), []);
   assert.deepEqual(runHistoryGroups(undefined), []);
@@ -123,6 +139,7 @@ test("运行视图逐轮渲染，多轮时带轮次标签", () => {
   assert.match(entry, /groups\.map\(/, "every round must get its own block");
   assert.match(entry, /run-round-\$\{group\.round\}/, "each block must be identifiable by round");
   assert.match(entry, /task\.runTimeline\.roundLabel/, "multi-round blocks must say which round they are");
+  assert.match(entry, /trajectory=\{group\.trajectory\}/, "each round passes its trajectory to RunTimeline");
 });
 
 const renderRow = (props) =>

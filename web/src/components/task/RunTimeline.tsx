@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { RunNodeRunRow } from "./RunNodeRunRow";
 import { isWaitingHumanGate } from "./runTimelineModel";
 import type { NodeRunSnapshot } from "./runTimelineTypes";
+import type { RouterRunProjectionPayload } from "../../shared/taskComments";
 
 export type { NodeRunSnapshot } from "./runTimelineTypes";
 
@@ -28,13 +29,17 @@ export type RunTimelineProps = {
   onDecideGate?: (nodeRun: NodeRunSnapshot, decision: "approve" | "reject") => void;
   /** 正在提交决定的 NodeRun id：两个按钮都禁用，避免重复点击。 */
   decidingNodeRunId?: string;
+  /** Router event ledger projection for Run → segment → Agent Turn diagnostics. */
+  trajectory?: RouterRunProjectionPayload | null;
 };
 
-export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onDecideGate, decidingNodeRunId }: RunTimelineProps) {
+export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onDecideGate, decidingNodeRunId, trajectory }: RunTimelineProps) {
   const { t } = useI18n();
   const list: NodeRunSnapshot[] = Array.isArray(nodeRuns) ? nodeRuns : [];
+  const segments = Array.isArray(trajectory?.segments) ? trajectory.segments : [];
+  const turns = Array.isArray(trajectory?.turns) ? trajectory.turns : [];
 
-  if (list.length === 0) {
+  if (list.length === 0 && segments.length === 0 && turns.length === 0) {
     return (
       <div data-testid="run-timeline" data-drill-in="comment-run" style={containerStyle}>
         <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t("task.runTimeline.empty")}</div>
@@ -44,6 +49,31 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
 
   return (
     <div data-testid="run-timeline" data-drill-in="comment-run" style={containerStyle}>
+      {segments.length > 0 || turns.length > 0 ? (
+        <div data-testid="run-trajectory" style={trajectoryStyle}>
+          {segments.map((segment) => {
+            const segmentTurns = turns.filter((turn) => turn.execution_segment === segment.id);
+            return (
+              <details key={segment.id} open data-testid={`execution-segment-${segment.id}`} style={segmentStyle}>
+                <summary style={segmentSummaryStyle}>
+                  <span style={segmentTitleStyle}>{nodeNames?.[segment.node_id] ?? segment.node_id}</span>
+                  <span style={segmentMetaStyle}>{segment.status || trajectory?.status || "running"}</span>
+                  {segment.agent ? <span style={segmentMetaStyle}>{segment.agent}</span> : null}
+                  {segment.harness || segment.model ? (
+                    <span style={segmentMetaStyle}>{[segment.harness, segment.model].filter(Boolean).join(" · ")}</span>
+                  ) : null}
+                </summary>
+                {segmentTurns.length > 0 ? (
+                  <ol style={turnListStyle}>
+                    {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} />)}
+                  </ol>
+                ) : null}
+              </details>
+            );
+          })}
+          {segments.length === 0 ? turns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} />) : null}
+        </div>
+      ) : null}
       <ol style={listStyle}>
         {list.map((nodeRun) => (
           <li key={nodeRun.id}>
@@ -62,6 +92,31 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
   );
 }
 
+function AgentTurnRow({ turn }: { turn: RouterRunProjectionPayload["turns"][number] }) {
+  return (
+    <li>
+      <details open data-testid={`agent-turn-${turn.id}`} style={turnStyle}>
+        <summary style={turnSummaryStyle}>
+          <span style={turnTitleStyle}>Agent Turn</span>
+          <span style={segmentMetaStyle}>{turn.status || "running"}</span>
+          {turn.agent ? <span style={segmentMetaStyle}>{turn.agent}</span> : null}
+          {turn.harness || turn.model ? (
+            <span style={segmentMetaStyle}>{[turn.harness, turn.model].filter(Boolean).join(" · ")}</span>
+          ) : null}
+        </summary>
+        <details data-testid={`agent-turn-events-${turn.id}`} style={eventsStyle}>
+          <summary style={eventSummaryStyle}>Events ({turn.event_ids?.length ?? 0})</summary>
+          {turn.event_ids?.length ? (
+            <ul style={eventListStyle}>
+              {turn.event_ids.map((eventID) => <li key={eventID}>{eventID}</li>)}
+            </ul>
+          ) : null}
+        </details>
+      </details>
+    </li>
+  );
+}
+
 const containerStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -77,4 +132,84 @@ const listStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 2,
+};
+
+const trajectoryStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 4,
+  borderBottom: "1px solid var(--border-color)",
+  paddingBottom: 4,
+};
+
+const segmentStyle: React.CSSProperties = {
+  border: "1px solid var(--border-color)",
+  borderRadius: 6,
+  padding: "2px 6px",
+};
+
+const segmentSummaryStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  cursor: "pointer",
+  minWidth: 0,
+};
+
+const segmentTitleStyle: React.CSSProperties = {
+  fontSize: 12,
+  fontWeight: 700,
+  flex: "1 1 auto",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const segmentMetaStyle: React.CSSProperties = {
+  fontSize: 10,
+  color: "var(--text-secondary)",
+  flexShrink: 0,
+};
+
+const turnListStyle: React.CSSProperties = {
+  listStyle: "none",
+  margin: "4px 0 0",
+  padding: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: 3,
+};
+
+const turnStyle: React.CSSProperties = {
+  padding: "2px 4px 2px 10px",
+};
+
+const turnSummaryStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  cursor: "pointer",
+};
+
+const turnTitleStyle: React.CSSProperties = {
+  fontSize: 11,
+  fontWeight: 600,
+  flex: "1 1 auto",
+};
+
+const eventsStyle: React.CSSProperties = {
+  margin: "2px 0 0 12px",
+  color: "var(--text-secondary)",
+};
+
+const eventSummaryStyle: React.CSSProperties = {
+  fontSize: 10,
+  cursor: "pointer",
+};
+
+const eventListStyle: React.CSSProperties = {
+  margin: "2px 0 0",
+  paddingLeft: 18,
+  fontSize: 10,
 };
