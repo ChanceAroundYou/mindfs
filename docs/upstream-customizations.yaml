@@ -17991,3 +17991,48 @@ groups:
       - 'web/tests/session-task-group.test.mjs:选中成员不触发自动展开'
       - 'web/tests/archived-panel.test.mjs:收展图标必须在状态灯/时间左侧'
       - 'web/tests/archived-panel.test.mjs:选中/悬停底铺满整行（含时间列与三点菜单）'
+
+  # ── 会话标题栏工作区控制 ────────────────────────────────────────────
+  - id: G-SS
+    title: "会话级 worktree / cwd 控制与 repoint 实时更新修复"
+    kind: feature
+    symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉。"
+    files:
+      - server/internal/api/appcontext_broadcast.go
+      - server/internal/api/appcontext_worktree.go
+      - server/internal/api/http.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/usecase/session_repoint.go
+      - server/internal/api/usecase/session_worktree.go
+      - server/internal/gitview/gitview.go
+      - web/src/app/useAppSessionView.tsx
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/session/SessionViewer.tsx
+      - web/src/components/session/SessionViewerHeader.tsx
+      - web/src/components/session/SessionWorktreeButton.tsx
+      - web/src/components/session/SessionWorktreePanel.tsx
+      - web/src/components/session/sessionWorktreeActions.ts
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/src/hooks/useSessionWorktree.ts
+      - web/src/services/session/sessionWorktreeApi.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+    tests:
+      - server/internal/api/session_meta_payload_test.go
+      - server/internal/api/usecase/session_worktree_test.go
+      - web/tests/session-header-menu.test.mjs
+      - web/tests/session-worktree-panel.test.mjs
+    anchors:
+      - 'server/internal/api/appcontext_broadcast.go:func sessionMetaPayload(sess *session.Session) map[string]any'
+      - 'server/internal/api/appcontext_broadcast.go:"work_dir":         sess.WorkDir'
+      - 'server/internal/api/usecase/session_repoint.go:5d. 记录新的 worktree 归属'
+      - 'server/internal/api/usecase/session_worktree.go:func (s *Service) ApplySessionWorktreeAction'
+      - 'server/internal/gitview/gitview.go:func RemoveWorktreeForce('
+      - 'web/src/components/session/SessionViewerHeader.tsx:<SessionWorktreeButton control={worktree}'
+      - 'web/src/components/session/SessionWorktreePanel.tsx:createPortal('
+      - 'web/src/components/session/SessionHeaderMenu.tsx:修改目录已迁到标题栏的工作区按钮'
+      - 'server/internal/api/session_meta_payload_test.go:TestSessionMetaPayloadIncludesWorkDir'
+      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
+      - 'web/tests/session-worktree-panel.test.mjs:工作区按钮必须在对话历史左侧'
+      - 'web/tests/session-header-menu.test.mjs:⋯ 菜单不该再有 repoint'
