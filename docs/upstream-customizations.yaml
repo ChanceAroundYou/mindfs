@@ -17893,9 +17893,13 @@ groups:
         已落盘回合的 message_chunk 事件不带 mindfs_id。前端按 seq=0 瞬时 agent 行接住，
         按身份永远对不上，于是块流里已经画过的最后一条正文又整段出现一次（线上会话
         1795879978：918 字思考块之后紧跟 410 字重复回答）。
+      · 2026-11-29 复报同型重复（llm-deploy 会话 1795153550）：回合在 15:04 被 idle timeout
+        取消并清掉 pending，Claude 进程继续在 15:36 产出最终回答，惰性重建的 StreamActive
+        条目接住这段无身份事件；15:38 打开会话时服务端仍把它当挂载快照重放。这次缺的是
+        服务端闸门：客户端按内容兜底只能救「恰好相等」的正文，救不了工具卡与分片边界。
     why: |
       这是 fork 对上游会话持久化的定制（上游没有 blocks 流、turn 级 mindfs_id、尾刷 writer）。
-      必须保留四条不变量，否则合上游后同一类问题原样回来：
+      必须保留五条不变量，否则合上游后同一类问题原样回来：
       ① 一轮正文只有一份：内容按字节逐 chunk 累积，分隔空行只在渲染层产生；
       ② 块流是落盘真相：工具终态由 appendToolAux 合并回原卡并写进块流，不依赖前端纠正；
       ③ 落盘后同 mindfs_id 的瞬时行立即退出，但只有落盘行可渲染（有块或正文）时才退出，
@@ -17905,6 +17909,11 @@ groups:
          尾行取 seq 最大的持久行且它必须是 agent 行；正文是最后一个工具调用之后的 text
          块原样拼接（不插空行、不含中间正文），与瞬时 agent 行完全相等才丢。最新持久行
          一变成 user 行就停止内容比较，避免误删新一轮正在输出的回答。
+      ⑤ 挂载重放只服务真实在途回合（Active=true）。ClearSessionPending 之后迟到的流事件
+         属于 StreamActive 条目：条目被删（迟到事件落到新建的无身份条目）或已降级，
+         内容由块流落盘或正在后台收尾。把这类事件当快照重放，客户端只能造出 seq=0 的
+         瞬时行，按身份永远对不上；内容兜底只在正文逐字相等时成立，工具卡、思考块和
+         分片边界都会漏。服务端在 nextReplayStepLocked 直接切 live，客户端不做二次猜测。
     files:
       - server/internal/api/appcontext_workflow.go
       - server/internal/api/usecase/session_send.go
@@ -17914,9 +17923,11 @@ groups:
       - web/src/hooks/sessionBlocks.ts
       - web/src/hooks/sessionTimeline.ts
       - web/src/hooks/useSessionStream.ts
+      - server/internal/api/stream_hub_replay.go
     tests:
       - server/internal/api/usecase/session_prompt_test.go
       - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/stream_hub_stream_active_test.go
       - web/tests/session-blocks-render.test.mjs
       - web/tests/session-tail-dedup.test.mjs
       - web/tests/use-session-stream.test.mjs
@@ -17926,6 +17937,8 @@ groups:
       - 'server/internal/api/usecase/session_send.go:if aux, ok := turnState.appendToolAux(toolCall); ok {'
       - 'server/internal/api/usecase/session_subagent_stream.go:responseText += chunk.Content'
       - 'server/internal/api/appcontext_workflow.go:assistantText += chunk.Content'
+      - 'server/internal/api/stream_hub_replay.go:只有真实在途回合才能作为「挂载快照」重放。'
+      - 'server/internal/api/stream_hub_stream_active_test.go:func TestReplayDoesNotReplayStreamActiveOnlyTail('
       - 'web/src/hooks/sessionBlocks.ts:if (last && last.type === "assistant_text") {'
       - 'web/src/hooks/sessionBlocks.ts:let pendingSeparator = "";'
       - 'web/src/hooks/sessionTimeline.ts:export function dropPersistedTurnTails('

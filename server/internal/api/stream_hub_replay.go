@@ -386,6 +386,20 @@ func (h *StreamHub) nextReplayStepLocked(clientID, sessionKey string) replayStep
 		replay.Status = ClientStreamStatusLive
 		return replayStep{live: true}
 	}
+	// 只有真实在途回合才能作为「挂载快照」重放。
+	//
+	// StreamActive 条目接的是回合边界之后的迟到事件：ClearSessionPending 已经删掉
+	// 条目（迟到事件落到新建的无身份条目），或把它降级成 Active=false；两者都没有
+	// 在途回合。而它们描述的内容往往已经由块流落盘（或正在后台收尾）。把这类事件
+	// 当快照重放，客户端只能按 seq=0 的瞬时行接住，按 id 永远对不上，块流里已有的
+	// 正文就会再画一遍。
+	// 2026-11-29 llm-deploy 会话：回合在 15:04 被 idle timeout 取消并清掉 pending，
+	// Claude 进程继续在 15:36 产出最终回答，惰性重建的 StreamActive 条目把这段
+	// 无身份事件留在 ReplyingList 里；15:38 打开会话时被重放 —— 与块流各画一份。
+	if !state.Active {
+		replay.Status = ClientStreamStatusLive
+		return replayStep{live: true}
+	}
 	events := make([]StreamEvent, 0, len(state.ReplyingList))
 	maxEventSeq := replay.LastEventSeq
 	for _, event := range state.ReplyingList {

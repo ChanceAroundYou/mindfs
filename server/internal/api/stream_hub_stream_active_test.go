@@ -117,3 +117,76 @@ func TestStreamEventWithoutRootDoesNotRegister(t *testing.T) {
 		t.Fatalf("没有 root 归属的事件不能上报（客户端无法落键），got %+v", items)
 	}
 }
+
+// 回合边界之后的 StreamActive 续流（事件没有 mindfs_id、回合身份已被清掉）不能被
+// 当成挂载快照重放。2026-11-29 llm-deploy：回合被 idle timeout 取消并清掉 pending，
+// Claude 进程继续产出的最终回答被惰性条目接住；会话在 90s 内被打开时重放这段事件，
+// 客户端按 seq=0 瞬时行接住，块流里已落盘的同一段正文又画了一遍。
+func TestReplayDoesNotReplayStreamActiveOnlyTail(t *testing.T) {
+	hub := NewStreamHub()
+	hub.BroadcastSessionStream("root-1", "sess-1", &StreamEvent{
+		Type: string(agenttypes.EventTypeMessageChunk),
+		Data: agenttypes.MessageChunk{Content: "已经落盘的最终回答"},
+	})
+	step := replayStepForTest(hub, "client-1", "sess-1")
+	if len(step.events) != 0 {
+		t.Fatalf("StreamActive 续流不得被重放，got %d 条事件", len(step.events))
+	}
+	if !step.live {
+		t.Fatal("没有可重放事件时应切到 live")
+	}
+}
+
+// 清掉回合后迟到的续流同样不能重新变成可重放快照（这是上面那条的真实触发序列）。
+func TestReplayAfterClearedTurnIgnoresLateStreamEvents(t *testing.T) {
+	hub := NewStreamHub()
+	_, turnID := hub.SetPendingUserAt(
+		"root-1", "sess-1", "", "claude", "os", "", "", "", "", false, "继续", time.Now().UTC(), 1,
+	)
+	hub.AppendReplyEvent("sess-1", StreamEvent{
+		Type: string(agenttypes.EventTypeMessageChunk),
+		Data: agenttypes.MessageChunk{Content: "回合内正文"},
+	})
+	hub.ClearSessionPending("sess-1", turnID)
+	hub.BroadcastSessionStream("root-1", "sess-1", &StreamEvent{
+		Type: string(agenttypes.EventTypeMessageChunk),
+		Data: agenttypes.MessageChunk{Content: "回合结束后才到的最终回答"},
+	})
+	step := replayStepForTest(hub, "client-1", "sess-1")
+	if len(step.events) != 0 {
+		t.Fatalf("清回合后的迟到续流不得被重放，got %d 条事件", len(step.events))
+	}
+}
+
+// 真实在途回合仍然重放，且事件带回合身份 —— 客户端靠 mindfs_id 与持久行对账。
+func TestReplayKeepsTurnIdentityForActiveTurn(t *testing.T) {
+	hub := NewStreamHub()
+	_, turnID := hub.SetPendingUserAt(
+		"root-1", "sess-1", "", "claude", "os", "", "", "", "", false, "继续", time.Now().UTC(), 1,
+	)
+	if turnID == "" {
+		t.Fatal("SetPendingUserAt 必须返回回合身份")
+	}
+	hub.AppendReplyEvent("sess-1", StreamEvent{
+		Type: string(agenttypes.EventTypeMessageChunk),
+		Data: agenttypes.MessageChunk{Content: "流式正文"},
+	})
+	step := replayStepForTest(hub, "client-1", "sess-1")
+	if len(step.events) != 1 {
+		t.Fatalf("在途回合必须重放，got %d 条事件", len(step.events))
+	}
+	if step.events[0].MindFSID != turnID {
+		t.Fatalf("重放事件必须带回合身份：got %q want %q", step.events[0].MindFSID, turnID)
+	}
+}
+
+// replayStepForTest 跳过 ReplayPending 的即时投递，直接取「挂载时第一步会拿到什么」。
+// ReplayPending 会把这一步发出去并推进 cursor，事后再 collect 永远是空的。
+func replayStepForTest(hub *StreamHub, clientID, sessionKey string) replayStep {
+	hub.mu.Lock()
+	hub.replayStates[pendingClientKey(clientID, sessionKey)] = &ClientReplayState{
+		Status: ClientStreamStatusReplay,
+	}
+	hub.mu.Unlock()
+	return hub.collectReplayStep(clientID, sessionKey)
+}
