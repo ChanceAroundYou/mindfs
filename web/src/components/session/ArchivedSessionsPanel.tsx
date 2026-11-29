@@ -141,6 +141,8 @@ export function ArchivedSessionsPanel({
             loading={loading}
             emptyText={emptyText ?? t("sessionList.archivedPanel.empty")}
             hideHeader
+            defaultProjectCollapsed
+            projectExpansionResetKey={isOpen ? "open" : "closed"}
             onSelect={onSelect}
             onArchive={onArchive}
           />

@@ -30,6 +30,30 @@ test("归档视图不做全屏浮层", () => {
   assert.doesNotMatch(panel, /100vh/, "不得按视口高度铺开");
 });
 
+test("归档视图所有项目无条件默认折叠，每次打开复位", () => {
+  assert.ok(panel.includes("defaultProjectCollapsed"), "归档面板必须请求项目默认折叠");
+  assert.ok(
+    panel.includes('projectExpansionResetKey={isOpen ? "open" : "closed"}'),
+    "每次打开/关闭都换复位键，手动展开不会留到下次",
+  );
+  const listHook = read("src/components/session/useMultiProjectSessionList.ts");
+  assert.ok(
+    listHook.includes("defaultProjectCollapsed ? {} : loadExpandedMap("),
+    "归档视图不读主列表持久化展开态",
+  );
+  assert.ok(
+    listHook.includes("if (defaultProjectCollapsed) return;"),
+    "归档视图的手动展开不写回主列表",
+  );
+  assert.ok(listHook.includes("setExpandedProjects({});"), "复位键变化时清空展开态");
+  assert.ok(
+    listHook.includes("=> !defaultProjectCollapsed"),
+    "归档视图的缺省展开态是折叠",
+  );
+  const mainList = read("src/components/session/SessionList.tsx");
+  assert.doesNotMatch(mainList, /defaultProjectCollapsed/, "主列表仍走原有展开态");
+});
+
 test("遮罩罩住右栏、半透明、点它收起、跟着淡入淡出", () => {
   assert.match(panel, /data-archived-panel="scrim"/);
   const at = panel.indexOf('data-archived-panel="scrim"');

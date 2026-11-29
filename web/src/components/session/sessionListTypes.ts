@@ -130,6 +130,9 @@ export type ProjectSessionListProps = {
   onOpenArchivePanel?: () => void;
   // 归档视图自带标题栏，就不要再画一遍空的操作栏（那排是搜索/导入入口，视图里用不上）。
   hideHeader?: boolean;
+  // 归档视图：项目分组无条件默认折叠，且不读写主列表的展开态。
+  defaultProjectCollapsed?: boolean;
+  projectExpansionResetKey?: string;
 };
 
 export type ForkSessionSource = {

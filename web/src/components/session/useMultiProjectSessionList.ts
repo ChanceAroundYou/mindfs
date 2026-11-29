@@ -31,6 +31,10 @@ type UseMultiProjectSessionListOptions = {
     session: SessionItem,
     options?: { beforeTime?: string },
   ) => Promise<{ hasMore?: boolean } | void> | { hasMore?: boolean } | void;
+  // 归档视图：项目分组无条件默认折叠，既不读也不写主列表的持久化展开态；
+  // resetKey 变化时（每次打开归档面板）把手动展开也清回全折叠。
+  defaultProjectCollapsed?: boolean;
+  projectExpansionResetKey?: string;
 };
 
 const EXPANDED_PROJECTS_STORAGE_KEY = "mindfs:sessionPanelExpandedProjects:v1";
@@ -65,14 +69,22 @@ export function useMultiProjectSessionList({
   selectedNodeId,
   projectSortMode,
   onLoadChildren,
+  defaultProjectCollapsed = false,
+  projectExpansionResetKey,
 }: UseMultiProjectSessionListOptions) {
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(
-    () => loadExpandedMap(EXPANDED_PROJECTS_STORAGE_KEY),
+    () => (defaultProjectCollapsed ? {} : loadExpandedMap(EXPANDED_PROJECTS_STORAGE_KEY)),
   );
 
   useEffect(() => {
+    if (defaultProjectCollapsed) return;
     persistExpandedMap(EXPANDED_PROJECTS_STORAGE_KEY, expandedProjects);
-  }, [expandedProjects]);
+  }, [expandedProjects, defaultProjectCollapsed]);
+
+  useEffect(() => {
+    if (!defaultProjectCollapsed) return;
+    setExpandedProjects({});
+  }, [defaultProjectCollapsed, projectExpansionResetKey]);
 
 
   useEffect(() => {
@@ -169,7 +181,7 @@ export function useMultiProjectSessionList({
   const cycleChild = (parent: SessionItem, toggle: ChildTreeToggleState, rootId: string, nodeId = "") =>
     childTree.cycleChild(parent, toggle, { rootId, nodeId });
 
-  const groupDefaultExpanded = (_group: ProjectSessionGroup) => true;
+  const groupDefaultExpanded = (_group: ProjectSessionGroup) => !defaultProjectCollapsed;
 
   const handleProjectHeaderToggle = (group: ProjectSessionGroup) => {
     const key = groupScopeKey(group);

@@ -18309,3 +18309,25 @@ groups:
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:opacity: 1,'
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:transform: "scale(1.08)",'
       - 'web/tests/session-task-group.test.mjs:任务分组图标固定为较宽样式'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TB
+    title: "web: 归档会话列表项目默认折叠"
+    kind: feature
+    symptom: "打开「已归档对话」时项目分组沿用主列表的展开态，用户要求所有项目无条件默认折叠。"
+    why: "fork 给归档视图单独的展开态：不读不写主列表持久化，且以面板开合为复位键；上游共用一份展开态会让归档视图一打开就是上次展开的项目，关掉再开也不复位。"
+    boundary: "Only the archived panel's project-group expansion is isolated and default-collapsed; the main session list expansion state, child-tree toggles and manual expansion inside the archived panel are unchanged."
+    files:
+      - web/src/components/session/ArchivedSessionsPanel.tsx
+      - web/src/components/session/MultiProjectSessionList.tsx
+      - web/src/components/session/useMultiProjectSessionList.ts
+      - web/src/components/session/sessionListTypes.ts
+      - web/tests/archived-panel.test.mjs
+      - docs/superpowers/plans/2026-11-29-archive-projects-collapsed.md
+    tests:
+      - web/tests/archived-panel.test.mjs
+    anchors:
+      - 'web/src/components/session/ArchivedSessionsPanel.tsx:projectExpansionResetKey={isOpen ? "open" : "closed"}'
+      - 'web/src/components/session/useMultiProjectSessionList.ts:defaultProjectCollapsed ? {} : loadExpandedMap('
+      - 'web/tests/archived-panel.test.mjs:归档视图所有项目无条件默认折叠'

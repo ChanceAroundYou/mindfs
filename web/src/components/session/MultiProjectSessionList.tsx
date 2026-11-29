@@ -43,6 +43,8 @@ export function MultiProjectSessionList({
   onArchive,
   onOpenArchivePanel,
   hideHeader = false,
+  defaultProjectCollapsed = false,
+  projectExpansionResetKey,
 }: ProjectSessionListProps) {
   const { t } = useI18n();
   const [unreadKeys, setUnreadKeys] = useState<Set<string>>(() => new Set());
@@ -71,6 +73,8 @@ export function MultiProjectSessionList({
     selectedNodeId,
     projectSortMode,
     onLoadChildren,
+    defaultProjectCollapsed,
+    projectExpansionResetKey,
   });
 
   return (
