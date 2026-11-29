@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -159,11 +160,12 @@ func main() {
 	keyFlag := flag.String("key", "", "TLS private key file (PEM); auto-generated if empty with -tls")
 	_ = flag.CommandLine.Parse(normalizeTaskRootFirstArgs(os.Args[1:]))
 	explicitFlags := visitedFlags(flag.CommandLine)
-	startupCfg, startupSel, err := loadStartupConfigWithSelection(*configFlag)
+	startupCfg, startupBoot, err := loadStartupConfigWithProfile(*configFlag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
+	startupSel := startupBoot.Selection
 	if err := applyStartupConfig(startupCfg, explicitFlags, startupFlags{
 		Addr:                          addr,
 		WebPush:                       webPushFlag,
@@ -454,10 +456,24 @@ func main() {
 	defer removePIDFile(pidPath)
 
 	errCh := make(chan error, 1)
+	startupReady := make(chan struct{})
+	var readyOnce sync.Once
+	onReady := func() {
+		readyOnce.Do(func() {
+			if startupBoot.Store != nil {
+				if err := startupBoot.Store.MarkGood(startupSel.Name); err != nil {
+					log.Printf("[profile] mark good %q: %v", startupSel.Name, err)
+				}
+			}
+			close(startupReady)
+		})
+	}
 	go func() {
 		errCh <- app.Start(ctx, *addr, app.StartOptions{
 			Version:                            version,
 			Args:                               os.Args[1:],
+			Profile:                            startupSel,
+			OnReady:                            onReady,
 			NodeID:                             nodeID,
 			NodeName:                           nodeName,
 			AgentConfigPath:                    *agentConfigFlag,
@@ -521,9 +537,9 @@ func main() {
 			}),
 		})
 	}()
-	if err := waitForServer(*addr, *tlsFlag, 8*time.Second); err != nil {
+	if err := waitForStartup(*addr, startupReady, errCh, 8*time.Second); err != nil {
 		cancel()
-		fmt.Fprintln(os.Stderr, err.Error())
+		fmt.Fprintln(os.Stderr, rollbackStartupFailure(startupBoot, startupReady, err).Error())
 		os.Exit(1)
 	}
 	rootID := ""

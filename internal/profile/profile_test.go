@@ -433,6 +433,58 @@ func TestBootAttemptGoodFailureAndPendingStale(t *testing.T) {
 	}
 }
 
+func TestResolveForBootRollsBackMissingActiveConfig(t *testing.T) {
+	store := newTestStore(t)
+	writeProfile(t, store, "a", `{"role":"worker"}`)
+	if err := store.Activate("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkGood("a"); err != nil {
+		t.Fatal(err)
+	}
+	// active 指针指向一个不存在的 profile（例如目录被手工删掉）。
+	writeFileAt(t, store.ActivePath(), "ghost\n", 0o600)
+
+	boot, err := store.ResolveForBoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.RolledBackFrom != "ghost" || boot.Name != "a" {
+		t.Fatalf("boot selection = %+v", boot)
+	}
+	if got := strings.TrimSpace(mustRead(t, store.ActivePath())); got != "a" {
+		t.Fatalf("active-profile = %q, want a", got)
+	}
+}
+
+func TestResolveForBootRollsBackInvalidActiveName(t *testing.T) {
+	store := newTestStore(t)
+	writeProfile(t, store, "a", `{"role":"worker"}`)
+	if err := store.Activate("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkGood("a"); err != nil {
+		t.Fatal(err)
+	}
+	writeFileAt(t, store.ActivePath(), "../b\n", 0o600)
+
+	boot, err := store.ResolveForBoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.RolledBackFrom != "../b" || boot.Name != "a" {
+		t.Fatalf("boot selection = %+v", boot)
+	}
+}
+
+func TestResolveForBootReturnsOriginalErrorWithoutTarget(t *testing.T) {
+	store := newTestStore(t)
+	writeFileAt(t, store.ActivePath(), "../b\n", 0o600)
+	if _, err := store.ResolveForBoot(""); err == nil {
+		t.Fatal("no last good profile: must return the original resolve error")
+	}
+}
+
 func TestListAndStatus(t *testing.T) {
 	store := newTestStore(t)
 	writeProfile(t, store, "a", `{"role":"worker"}`)

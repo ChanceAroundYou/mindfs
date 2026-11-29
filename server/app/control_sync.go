@@ -150,7 +150,7 @@ func (w *controlSyncWiring) wrapRoot(next http.Handler) http.Handler {
 
 // startControlSync 组装控制面同步。opts 为 nil / 未启用时返回 (nil, nil)：
 // 这台机器保持改造前的行为，不建库也不起任何后台循环。
-func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole nodeinfo.Role, configDir string, stores controlSyncStores) (*controlSyncWiring, error) {
+func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole nodeinfo.Role, configDir, stateDir string, stores controlSyncStores) (*controlSyncWiring, error) {
 	if opts == nil {
 		return nil, nil
 	}
@@ -205,7 +205,7 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 	if err != nil {
 		return nil, err
 	}
-	store, err := controlsync.Open(filepath.Join(configDir, "control_sync.db"))
+	store, err := controlsync.Open(filepath.Join(stateDir, "control_sync.db"))
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		// 前端镜像：边缘出页面靠的是主节点构建出来的产物，所以必须在自己还连得上
 		// 主节点的时候先搬一份。拿不到新版本时继续用本机已有的那一版 —— 这条失败
 		// 只影响「能不能自动更新前端」，不能影响同步本身，所以只记日志不返回错误。
-		if mirror := newUIMirror(configDir, cfg); mirror != nil {
+		if mirror := newUIMirror(stateDir, cfg); mirror != nil {
 			w.uiMirror = mirror
 			go mirror.Run(ctx)
 		}

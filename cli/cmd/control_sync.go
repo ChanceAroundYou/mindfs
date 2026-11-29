@@ -46,16 +46,19 @@ func effectiveConfigPath(explicit string) string {
 //     用户先手搓密钥）；边缘的 token 由配对流程落到 token_file，还没配上时进
 //     「等配对」档（PendingPairing）—— 服务照常起、只挂配对端点，见下面的 default 分支。
 func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {
-	// 这里只判断唯一需要分叉的那一档：根 module 不能 import server/internal，
-	// 拿不到 nodeinfo.Normalize。语义与它一致 —— 小写去空白后是 "worker" 才是 worker，
-	// 零值与未知值都按 control 处理。
-	if strings.EqualFold(strings.TrimSpace(nodeRole), "worker") {
-		return nil, nil
-	}
 	cs := cfg.ControlSync
 	enabled := true
 	if cs != nil && cs.Enabled != nil {
 		enabled = *cs.Enabled
+	}
+	// 这里只判断唯一需要分叉的那一档：根 module 不能 import server/internal，
+	// 拿不到 nodeinfo.Normalize。语义与它一致 —— 小写去空白后是 "worker" 才是 worker，
+	// 零值与未知值都按 control 处理。
+	if strings.EqualFold(strings.TrimSpace(nodeRole), "worker") {
+		if cs != nil && enabled {
+			return nil, errors.New("worker profile 不得启用 control_sync（worker 只提供数据面）")
+		}
+		return nil, nil
 	}
 	if !enabled {
 		return nil, nil

@@ -93,6 +93,41 @@ func TestRelayHandlerUnknownEdgeIs404(t *testing.T) {
 	}
 }
 
+// 本地管理面不能经 relay 到达 worker：worker 看到的 RemoteAddr 是隧道回环，
+// Host 又由主控改写，本机校验会被绕过，所以主控入口直接 404。
+func TestRelayHandlerRejectsLocalManagementPath(t *testing.T) {
+	for _, path := range []string{
+		"/relay/hasee/local",
+		"/relay/hasee/local/",
+		"/relay/hasee/local/api/status",
+		"/relay/hasee/Local/api/status",
+		"/relay/hasee/local%2fapi/status",
+	} {
+		h := &fakeHub{edge: controlsync.EdgeInfo{InstanceID: "hasee"}, online: true}
+		rec := httptest.NewRecorder()
+		NewRelayHandler(h).ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: code = %d，want 404", path, rec.Code)
+		}
+		if h.gotName != "" {
+			t.Errorf("%s: 不应查边控端，gotName=%q", path, h.gotName)
+		}
+	}
+}
+
+// 只是前缀相似的正常业务路径不能被误杀；/localized 会走到 hub 查询。
+func TestRelayHandlerAllowsLocalizedPrefix(t *testing.T) {
+	h := &fakeHub{edgeErr: errors.New("nope")}
+	rec := httptest.NewRecorder()
+	NewRelayHandler(h).ServeHTTP(rec, httptest.NewRequest("GET", "/relay/hasee/localized/api", nil))
+	if h.gotName != "hasee" {
+		t.Fatalf("gotName = %q，want hasee（不应被本地管理面规则拦截）", h.gotName)
+	}
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("code = %d，want 404（未知边控端）", rec.Code)
+	}
+}
+
 // 被吊销 → 403（地址是对的，运维明确关掉的）。
 func TestRelayHandlerRevokedEdgeIs403(t *testing.T) {
 	revokedAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

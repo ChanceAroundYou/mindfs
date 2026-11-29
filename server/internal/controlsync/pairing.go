@@ -100,6 +100,8 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 			head.SchemaVersion, SyncSchemaVersion)
 	}
 
+	oldToken, tokenReadErr := os.ReadFile(tokenFile)
+	hadOldToken := tokenReadErr == nil
 	if err := WriteSyncTokenFile(tokenFile, token); err != nil {
 		return PairResult{}, err
 	}
@@ -112,6 +114,21 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 	if err := config.UpdateJSONFile(configPath, func(doc map[string]any) error {
 		return applyPairing(doc, result, strings.TrimSpace(req.CAFile), tokenFile)
 	}); err != nil {
+		// 配置没写成，token 不能留在盘上：它会让「配对失败」看起来像已经配上了，
+		// 而且下次启动会拿一个主控端并不接受的 token 去同步。恢复原状（原本没有
+		// token 就删掉）比留下半个配对安全。
+		var restoreErr error
+		if hadOldToken {
+			restoreErr = os.WriteFile(tokenFile, oldToken, 0o600)
+		} else {
+			restoreErr = os.Remove(tokenFile)
+			if errors.Is(restoreErr, os.ErrNotExist) {
+				restoreErr = nil
+			}
+		}
+		if restoreErr != nil {
+			return PairResult{}, fmt.Errorf("%w（同时回滚 token 失败：%v）", err, restoreErr)
+		}
 		return PairResult{}, err
 	}
 	return result, nil

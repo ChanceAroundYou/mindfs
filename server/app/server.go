@@ -13,6 +13,7 @@ import (
 
 	"mindfs/internal/codexsync"
 	"mindfs/internal/deploy"
+	"mindfs/internal/profile"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
@@ -28,8 +29,15 @@ import (
 const staticDirEnvKey = "MINDFS_STATIC_DIR"
 
 type StartOptions struct {
-	Version         string
-	Args            []string
+	Version string
+	Args    []string
+	// Profile 是本次启动解析出的身份。StateDir/TokenDir 为空时由 Start 回落到
+	// configDir；本地管理面与 control_sync.db 使用 StateDir，配置里的提示词/固定项
+	// 仍留在 configDir。
+	Profile profile.Selection
+	// OnReady 在 net.Listen 成功后调用一次（此时才说明启动成功）。cli 用它标记
+	// profile last_good；失败路径不会调用。
+	OnReady         func()
 	AgentConfigPath string
 	WebPushEnabled  bool
 	// WebPushRelayURL 非空时，本节点把通知交给控制节点代发（worker 用）。
@@ -250,6 +258,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if err != nil {
 		return err
 	}
+	stateDir := strings.TrimSpace(opts.Profile.StateDir)
+	if stateDir == "" {
+		stateDir = configDir
+	}
 	webPushConfig, err := webpush.EnsureConfig(opts.WebPushEnabled)
 	if err != nil {
 		log.Printf("[webpush] config.error err=%v", err)
@@ -282,7 +294,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if opts.ControlSync != nil {
 		opts.ControlSync.BuildVersion = opts.Version
 	}
-	controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, controlSyncStores{
+	controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, stateDir, controlSyncStores{
 		auth:      authStore,
 		prefs:     sharedPrefs,
 		nodes:     sharedNodes,
@@ -377,6 +389,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
+	workspaces.SetLocalAdmin(newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse), addr)
 	if feishuChannel != nil {
 		if err := prepareFeishuChannel(feishuChannel, opts.Feishu, FeishuIntakeDeps{
 			ConfigDir: configDir,
@@ -469,6 +482,9 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		return err
 	}
 	defer listener.Close()
+	if opts.OnReady != nil {
+		opts.OnReady()
+	}
 
 	go func() {
 		<-ctx.Done()

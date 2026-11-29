@@ -291,6 +291,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/agent-api-providers/test", h.handleAgentAPIProviderTest)
 	r.Delete("/api/agent-api-providers", h.handleAgentAPIProviderDelete)
 	r.Post("/api/agent-api-providers/switch", h.handleAgentAPIProviderSwitch)
+	h.registerLocalRoutes(r)
 	r.NotFound(h.handleNotFound)
 
 	return r

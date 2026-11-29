@@ -102,16 +102,16 @@ type State struct {
 
 // Profile 是 List / Status 展示的一项。
 type Profile struct {
-	Name       string
-	ConfigPath string
-	Dir        string
-	Active     bool
-	Role       string
-	Valid      bool
-	Legacy     bool
-	LastGood   bool
-	Pending    bool
-	Warnings   []string
+	Name       string   `json:"name"`
+	ConfigPath string   `json:"config_path"`
+	Dir        string   `json:"dir"`
+	Active     bool     `json:"active"`
+	Role       string   `json:"role,omitempty"`
+	Valid      bool     `json:"valid"`
+	Legacy     bool     `json:"legacy"`
+	LastGood   bool     `json:"last_good"`
+	Pending    bool     `json:"pending"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 
 // Status 是 Status(name) 的完整视图。
@@ -211,6 +211,17 @@ func (s *Store) Resolve(explicitPath string) (Selection, error) {
 func (s *Store) ResolveForBoot(explicitPath string) (BootSelection, error) {
 	sel, err := s.Resolve(explicitPath)
 	if err != nil {
+		if strings.TrimSpace(explicitPath) != "" {
+			return BootSelection{}, err
+		}
+		// active 指针本身坏了（名称非法 / 配置缺失）时 Resolve 直接报错；这里仍要
+		// 尝试回退 previous good，而不是把整台机器卡死在坏指针上。
+		failed := s.activeNameBestEffort()
+		if target, rbErr := s.Rollback(); rbErr == nil && target != "" {
+			if rb, selErr := s.Select(target); selErr == nil {
+				return BootSelection{Selection: rb, RolledBackFrom: failed}, nil
+			}
+		}
 		return BootSelection{}, err
 	}
 	if sel.Explicit || sel.Source != SourceActive {
@@ -234,6 +245,15 @@ func (s *Store) ResolveForBoot(explicitPath string) (BootSelection, error) {
 		}
 		return BootSelection{Selection: rb, RolledBackFrom: sel.Name}, nil
 	}
+}
+
+// activeNameBestEffort 读取 active-profile 原文（不校验），用于回退告警。
+func (s *Store) activeNameBestEffort() string {
+	payload, err := os.ReadFile(s.ActivePath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(payload))
 }
 
 // Select 返回指定命名 profile 的 Selection（不跟随 active 指针）。

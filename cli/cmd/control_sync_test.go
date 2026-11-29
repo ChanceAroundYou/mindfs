@@ -205,6 +205,20 @@ func TestControlSyncOptionsEmptyTokenFileAwaitsPairing(t *testing.T) {
 	}
 }
 
+func TestControlSyncOptionsRejectsWorkerWithEnabledControlSync(t *testing.T) {
+	_, err := controlSyncOptions(startupConfig{ControlSync: &startupControlSyncConfig{
+		Enabled: boolPtr(true),
+	}}, "worker", csTestSelection(t, ""))
+	if err == nil {
+		t.Fatal("worker + enabled control_sync must be an explicit error, not nil")
+	}
+	if _, err := controlSyncOptions(startupConfig{ControlSync: &startupControlSyncConfig{
+		Enabled: boolPtr(false),
+	}}, "worker", csTestSelection(t, "")); err != nil {
+		t.Fatalf("worker + disabled control_sync should be allowed: %v", err)
+	}
+}
+
 // 没配 token_file 时沿用默认路径（主节点）或留空（边缘，由装配层报缺 token）。
 func TestControlSyncOptionsWithoutTokenFile(t *testing.T) {
 	dir := t.TempDir()

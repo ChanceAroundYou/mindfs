@@ -9,7 +9,9 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -58,7 +60,7 @@ func main() {
 	routerSupervisionMode, routerSupervisionRetries, routerSupervisionRunActions, routerSupervisionActions, routerSupervisionQuotaHold := "", 0, 0, 0, 0
 	flag.Parse()
 	explicitFlags := visitedFlags(flag.CommandLine)
-	startupCfg, err := loadStartupConfig(*configFlag)
+	startupCfg, startupSel, startupStore, err := loadStartupConfig(*configFlag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -103,9 +105,23 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	if err := app.Start(ctx, *addr, app.StartOptions{
+	startupReady := make(chan struct{})
+	var readyOnce sync.Once
+	onReady := func() {
+		readyOnce.Do(func() {
+			if startupStore != nil {
+				if err := startupStore.MarkGood(startupSel.Name); err != nil {
+					log.Printf("[profile] mark good %q: %v", startupSel.Name, err)
+				}
+			}
+			close(startupReady)
+		})
+	}
+	err = app.Start(ctx, *addr, app.StartOptions{
 		Version:                            version,
 		Args:                               os.Args[1:],
+		Profile:                            startupSel,
+		OnReady:                            onReady,
 		AgentConfigPath:                    *agentConfigFlag,
 		WebPushEnabled:                     *webPushFlag,
 		NotifyScript:                       *notifyScriptFlag,
@@ -143,7 +159,13 @@ func main() {
 		LiveCompactColdRailTokens:          liveCompactColdRailTokens,
 		LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
 		LiveCompactHarnesses:               liveCompactHarnessOverrides(&startupCfg),
-	}); err != nil {
+	})
+	if err != nil {
+		select {
+		case <-startupReady:
+		default:
+			err = serverFailBoot(startupStore, startupSel, err)
+		}
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
@@ -303,42 +325,81 @@ type startupFlags struct {
 	LiveCompactCacheTTLSeconds    *int
 }
 
-func loadStartupConfig(path string) (startupConfig, error) {
+func loadStartupConfig(path string) (startupConfig, profile.Selection, *profile.Store, error) {
 	explicit := strings.TrimSpace(path) != ""
 	selected := strings.TrimSpace(path)
-	if !explicit {
+	var sel profile.Selection
+	var store *profile.Store
+	if explicit {
+		dir := filepath.Dir(selected)
+		sel = profile.Selection{
+			ConfigPath: selected,
+			Dir:        dir,
+			StateDir:   dir,
+			TokenDir:   dir,
+			Source:     profile.SourceExplicit,
+			Explicit:   true,
+		}
+	} else {
 		// 与主二进制共用 internal/profile：active-profile > 旧 config.json（迁移为
 		// default）> 默认路径。两个二进制必须对同一 active profile 得到同一路径。
 		dir, err := config.MindFSConfigDir()
 		if err != nil {
-			return startupConfig{}, nil
+			return startupConfig{}, profile.Selection{}, nil, fmt.Errorf("resolve config dir: %w", err)
 		}
-		boot, err := profile.NewStore(dir).ResolveForBoot("")
+		store = profile.NewStore(dir)
+		if stale := store.CheckPendingStale(time.Now(), 0); stale != "" {
+			if target, rbErr := store.Rollback(); rbErr != nil {
+				log.Printf("[profile] pending profile %q stale, rollback failed: %v", stale, rbErr)
+			} else if target != "" {
+				log.Printf("[profile] pending profile %q timed out; rolled back to %q", stale, target)
+			}
+		}
+		boot, err := store.ResolveForBoot("")
 		if err != nil {
-			return startupConfig{}, err
+			return startupConfig{}, profile.Selection{}, store, err
 		}
 		if boot.RolledBackFrom != "" {
 			log.Printf("[profile] profile %q invalid; rolled back to %q", boot.RolledBackFrom, boot.Name)
 		}
-		selected = boot.ConfigPath
+		sel = boot.Selection
+		if err := store.MarkBootAttempt(sel.Name); err != nil {
+			log.Printf("[profile] mark boot attempt %q: %v", sel.Name, err)
+		}
 	}
-	payload, err := os.ReadFile(selected)
+	payload, err := os.ReadFile(sel.ConfigPath)
 	if errors.Is(err, os.ErrNotExist) {
 		// 显式 -config 指到不存在的文件仍然报错：那是操作失误，值得看见。
 		// 缺省路径下的文件不存在是常态（大多数机器是单节点，没有 config.json）。
 		if !explicit {
-			return startupConfig{}, nil
+			return startupConfig{}, sel, store, nil
 		}
-		return startupConfig{}, fmt.Errorf("read config %s: %w", selected, err)
+		return startupConfig{}, sel, store, fmt.Errorf("read config %s: %w", sel.ConfigPath, err)
 	}
 	if err != nil {
-		return startupConfig{}, fmt.Errorf("read config %s: %w", selected, err)
+		return startupConfig{}, sel, store, serverFailBoot(store, sel, fmt.Errorf("read config %s: %w", sel.ConfigPath, err))
+	}
+	if err := profile.ValidateFile(sel.ConfigPath); err != nil {
+		return startupConfig{}, sel, store, serverFailBoot(store, sel, err)
 	}
 	var cfg startupConfig
 	if err := json.Unmarshal(payload, &cfg); err != nil {
-		return startupConfig{}, fmt.Errorf("decode config %s: %w", selected, err)
+		return startupConfig{}, sel, store, serverFailBoot(store, sel, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err))
 	}
-	return cfg, nil
+	return cfg, sel, store, nil
+}
+
+// serverFailBoot 与 cli 的启动失败语义一致：MarkFailure → Rollback，错误里带目标。
+func serverFailBoot(store *profile.Store, sel profile.Selection, cause error) error {
+	if store == nil || sel.Explicit {
+		return cause
+	}
+	_ = store.MarkFailure(sel.Name, cause)
+	target, err := store.Rollback()
+	if err != nil || target == "" {
+		return cause
+	}
+	return fmt.Errorf("%w（已回退到 profile %q，修复后重启）", cause, target)
 }
 
 func visitedFlags(flags *flag.FlagSet) map[string]bool {

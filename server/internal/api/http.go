@@ -75,6 +75,11 @@ type HTTPHandler struct {
 	// ControlSyncRelay 只有主节点非空：边控端拨进来的隧道与 /relay/<name> 转发。
 	// nil = 不注册相关路由，保持改造前行为。
 	ControlSyncRelay ControlSyncRelay
+	// LocalAdmin 是本机管理面（/local/api/...）。nil = 不注册可用实现，handler 返回 503。
+	// 只有进程内装配注入，不经控制面同步、不经 relay 转发。
+	LocalAdmin LocalAdmin
+	// LocalListenAddr 是本进程实际监听地址，用于本地管理面 Host 校验。
+	LocalListenAddr string
 
 	// 同步通道的 nonce 缓存：懒初始化，只有配了 token 的节点才会用到。
 	// 单次初始化是为了让 Routes 之外构造的 handler（测试、装配）也共享同一份缓存，

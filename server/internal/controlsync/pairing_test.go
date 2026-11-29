@@ -188,7 +188,60 @@ func TestPairLeavesNothingOnFailure(t *testing.T) {
 	}
 }
 
-// 显式把本机写成 worker 的配置，配对后必须纠正成 control：worker 不注入静态目录，
+// 配置落盘失败时 token 必须一起回滚：无论原来有没有 token，都不能留下
+// 「token 写成功、config 没写成功」的半个配对。
+func TestPairRestoresTokenWhenConfigWriteFails(t *testing.T) {
+	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion)
+	for _, tc := range []struct {
+		name   string
+		old    string
+		hasOld bool
+	}{
+		{name: "restores existing token", old: "old-token-value\n", hasOld: true},
+		{name: "removes new token when none existed", hasOld: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			tokenFile := filepath.Join(root, "control_sync.token")
+			if tc.hasOld {
+				if err := os.WriteFile(tokenFile, []byte(tc.old), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// 目录只读：CreateTemp/rename 必然失败，而读取原 config 不受影响。
+			roDir := filepath.Join(root, "ro")
+			if err := os.Mkdir(roDir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(roDir, 0o700) })
+			configPath := filepath.Join(roDir, "config.json")
+
+			if _, err := Pair(context.Background(), PairRequest{
+				PrimaryURL: srv.URL,
+				Token:      pairTestToken,
+				InstanceID: "edge1",
+				CAFile:     caFile,
+			}, tokenFile, configPath); err == nil {
+				t.Fatal("expected config write error")
+			}
+			body, err := os.ReadFile(tokenFile)
+			if tc.hasOld {
+				if err != nil {
+					t.Fatalf("old token lost: %v", err)
+				}
+				if string(body) != tc.old {
+					t.Fatalf("token = %q, want %q", body, tc.old)
+				}
+				return
+			}
+			if !os.IsNotExist(err) {
+				t.Fatalf("new token left behind: %v", err)
+			}
+		})
+	}
+}
+
+// 显式把本机写成 worker 的配置，配对后必须纠正成 edge：worker 不注入静态目录，
 // 「配对成功」会表现成一个 403 空页面。
 func TestPairPromotesWorkerRoleToControl(t *testing.T) {
 	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion)

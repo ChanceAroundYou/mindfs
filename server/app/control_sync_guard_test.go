@@ -38,7 +38,7 @@ func TestControlSyncPrimaryGuardRejectsFormerReplica(t *testing.T) {
 		InstanceID:   "second-control",
 		Token:        syncTestToken,
 		BuildVersion: "test",
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err == nil {
 		t.Fatalf("拿一份曾是副本的库当主控居然起来了：%+v", w)
 	}
@@ -59,7 +59,7 @@ func TestControlSyncPrimaryGuardIgnoresEdgeRole(t *testing.T) {
 		PrimaryURL:   "https://home.example:7331",
 		Token:        syncTestToken,
 		BuildVersion: "test",
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("边缘带着自己的主节点身份被守卫误杀了：%v", err)
 	}
@@ -77,7 +77,7 @@ func TestControlSyncPrimaryGuardAcceptsFreshStore(t *testing.T) {
 		InstanceID:   "home",
 		Token:        syncTestToken,
 		BuildVersion: "test",
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("全新库被拒了：%v", err)
 	}
