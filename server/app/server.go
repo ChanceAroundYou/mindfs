@@ -310,6 +310,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// 开启后 store 建不出来、配置不完整一律启动失败 —— 半份副本比没有副本更危险。
 	if opts.ControlSync != nil {
 		opts.ControlSync.BuildVersion = opts.Version
+		// 账户绑定的 controller 身份跟节点表里的 NodeID 一致：换安装实例
+		// （instance_id 变了）不等于换了 controller。
+		nodeID, _ := resolveNodeIdentity(opts)
+		opts.ControlSync.ControllerID = nodeID
 	}
 	controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, stateDir, controlSyncStores{
 		auth:      authStore,

@@ -147,6 +147,9 @@ var controlPlanePrefixes = []string{
 	"/api/app/update",
 	// 只有主控代发卡片；飞书入口与点击回传留在 worker 本地（数据面）。
 	"/api/channels/feishu/relay",
+	// 账户级 controller 绑定：只有权威控制面能读/claim。副本 proxied 时仍能经
+	// 代理到主控访问，但 worker/edge 直连本机必须被拒。
+	"/api/control-plane",
 }
 
 // ControlPlanePrefixes 返回控制面前缀表（副本，调用方改它不影响包内状态）。

@@ -57,6 +57,9 @@ type HTTPHandler struct {
 	ControlSyncPush ControlSyncPusher
 	// ControlSyncFeed 只在主节点侧存在：供边缘拉变更流（head / changes）。
 	ControlSyncFeed ControlSyncFeed
+	// ControlPlaneBindings 只在权威主控上挂接。账户级 controller 归属不允许
+	// worker/edge 在本机写，所以 nil 时两个端点都 404；角色检查先于 nil 检查。
+	ControlPlaneBindings ControlPlaneBindingService
 	// ControlSyncToken 是同步通道的 bearer token。空 = 不注册 /head /changes /push，
 	// 因为这些端点能整包读出或改写控制面（含口令 hash），不能沿用「API 不鉴权」。
 	ControlSyncToken string

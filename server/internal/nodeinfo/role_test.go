@@ -186,6 +186,7 @@ func TestControlPlanePrefixesSnapshot(t *testing.T) {
 		"/api/token-station",
 		"/api/app/update",
 		"/api/channels/feishu/relay",
+		"/api/control-plane",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("prefix count = %d, want %d (%v)", len(got), len(want), got)

@@ -211,6 +211,10 @@ func (h *HTTPHandler) Routes() http.Handler {
 	if h.ControlSync == nil && h.ControlSyncPrimary != nil {
 		r.Get("/api/control-sync/status", h.handleControlSyncStatus)
 	}
+	// 账户级 controller 归属：worker 被根路由的控制面守卫挡掉，edge 由 handler
+	// 的显式角色检查回 403。两端都注册，避免状态码在角色间不一致。
+	r.Get("/api/control-plane/bindings", h.handleControlPlaneBindingsList)
+	r.Post("/api/control-plane/bindings/claim", h.handleControlPlaneBindingsClaim)
 	// 节点登记凭据：控制面独占。worker/edge 上也注册，handler 自己回 403，
 	// 这样「不是主控就不该看到这个能力」在两端都有同样的状态码（而不是 404）。
 	r.Route("/api/enrollment", func(r chi.Router) {

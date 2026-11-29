@@ -38,6 +38,12 @@ type pairRequestBody struct {
 	Token      string `json:"token"`
 	InstanceID string `json:"instance_id"`
 	CAFile     string `json:"ca_file"`
+	// 可选的 controller 归属声明；为空时探测请求不带 claim 头，老 edge 行为不变。
+	ControllerID         string   `json:"controller_id,omitempty"`
+	ControllerInstanceID string   `json:"controller_instance_id,omitempty"`
+	ControllerGeneration int64    `json:"controller_generation,omitempty"`
+	Accounts             []string `json:"accounts,omitempty"`
+	Takeover             bool     `json:"takeover,omitempty"`
 }
 
 // handleControlSyncPair 处理一次配对。成功即落盘，但**不重启**：
@@ -61,10 +67,15 @@ func (h *HTTPHandler) handleControlSyncPair(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	result, err := h.ControlSyncPair.Pair(r.Context(), controlsync.PairRequest{
-		PrimaryURL: strings.TrimSpace(body.PrimaryURL),
-		Token:      strings.TrimSpace(body.Token),
-		InstanceID: strings.TrimSpace(body.InstanceID),
-		CAFile:     strings.TrimSpace(body.CAFile),
+		PrimaryURL:           strings.TrimSpace(body.PrimaryURL),
+		Token:                strings.TrimSpace(body.Token),
+		InstanceID:           strings.TrimSpace(body.InstanceID),
+		CAFile:               strings.TrimSpace(body.CAFile),
+		ControllerID:         strings.TrimSpace(body.ControllerID),
+		ControllerInstanceID: strings.TrimSpace(body.ControllerInstanceID),
+		ControllerGeneration: body.ControllerGeneration,
+		Accounts:             body.Accounts,
+		Takeover:             body.Takeover,
 	})
 	if err != nil {
 		status := http.StatusBadRequest

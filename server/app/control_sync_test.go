@@ -289,7 +289,15 @@ func TestStartControlSyncEdgeRejectsBadConfig(t *testing.T) {
 
 func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
-	domains, err := controlSyncDomains(cfgDir, stores)
+	store, err := controlsync.Open(filepath.Join(cfgDir, "control_sync.db"))
+	if err != nil {
+		t.Fatalf("Open binding store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(t.Context()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	domains, err := controlSyncDomains(store, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("controlSyncDomains: %v", err)
 	}
@@ -300,6 +308,7 @@ func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	for _, want := range []string{
 		controlsync.DomainUsers, controlsync.DomainPreferences, controlsync.DomainNodes,
 		controlsync.DomainWorkflows, controlsync.DomainPrompts, controlsync.DomainPins,
+		controlsync.DomainControllerBinding,
 	} {
 		if !got[want] {
 			t.Fatalf("缺域 %s：%v", want, got)
@@ -308,7 +317,7 @@ func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	// 少一份存储就少一个域，那会让副本「看起来能用」。必须显式失败。
 	missing := stores
 	missing.nodes = nil
-	if _, err := controlSyncDomains(cfgDir, missing); err == nil {
+	if _, err := controlSyncDomains(store, cfgDir, missing); err == nil {
 		t.Fatalf("缺 nodes 存储却建出了域列表")
 	}
 }

@@ -127,6 +127,12 @@ func (h *HTTPHandler) handleControlSyncHead(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusNotFound, errInvalidRequest("control sync feed not configured"))
 		return
 	}
+	// 可选 claim：旧 edge 不带账户头，这里不碰绑定表、行为逐字不变。
+	// 带账户头时先裁决归属；冲突直接 409，不能让对方继续落 token/启同步。
+	if status, payload, claimed := h.applyPairingClaims(r); claimed {
+		respondJSON(w, status, payload)
+		return
+	}
 	head, err := h.ControlSyncFeed.Head(r.Context())
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)

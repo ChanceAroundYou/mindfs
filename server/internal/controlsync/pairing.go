@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,15 @@ type PairRequest struct {
 	Token      string // 主控端 token_file 的内容
 	InstanceID string // 本机在 /edges 名单里的名字，留空取主机名
 	CAFile     string // 自签/内网 CA；留空用系统根
+
+	// 可选的控制器归属声明。留空（旧 edge 的常态）时探测请求完全不带这些头，
+	// 主控端也不会触碰绑定表。显式配置时把本机 controller 身份与所管账户
+	// 一起送过去，让配对在写 token 之前就能撞出 409。
+	ControllerID         string   `json:"controller_id,omitempty"`
+	ControllerInstanceID string   `json:"controller_instance_id,omitempty"`
+	ControllerGeneration int64    `json:"controller_generation,omitempty"`
+	Accounts             []string `json:"accounts,omitempty"`
+	Takeover             bool     `json:"takeover,omitempty"`
 }
 
 // PairResult 是配对成功后可展示的事实，不含 token。
@@ -90,7 +100,7 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 	if err := probePrimaryHealth(ctx, client, base); err != nil {
 		return PairResult{}, err
 	}
-	head, err := probePrimaryHead(ctx, client, base, token, instanceID)
+	head, err := probePrimaryHead(ctx, client, base, token, instanceID, req)
 	if err != nil {
 		return PairResult{}, err
 	}
@@ -216,12 +226,23 @@ func hostnameOrEmpty() string {
 //
 // 401 / 404 的文案要分别点名：前者是 token 拷错了，后者是主控端没开同步 ——
 // 两者都表现为「配对失败」，但一个要去重新拷文件，一个要去主控端改配置。
-func probePrimaryHead(ctx context.Context, client *http.Client, base *url.URL, token, instanceID string) (HeadInfo, error) {
+func probePrimaryHead(ctx context.Context, client *http.Client, base *url.URL, token, instanceID string, claim PairRequest) (HeadInfo, error) {
 	endpoint := *base
 	endpoint.Path = joinSyncPath(base.Path, "/api/control-sync/head")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return HeadInfo{}, fmt.Errorf("control_sync: build head probe: %w", err)
+	}
+	// 旧 edge 不带账户头 → 主控端完全不碰 binding。
+	// 显式带账户时身份三元组必须齐，否则让主控端回 400 而不是静默跳过。
+	if len(claim.Accounts) > 0 {
+		req.Header.Set("X-MindFS-Controller-ID", strings.TrimSpace(claim.ControllerID))
+		req.Header.Set("X-MindFS-Controller-Instance", strings.TrimSpace(claim.ControllerInstanceID))
+		req.Header.Set("X-MindFS-Controller-Generation", strconv.FormatInt(claim.ControllerGeneration, 10))
+		req.Header.Set("X-MindFS-Accounts", strings.Join(claim.Accounts, ","))
+		if claim.Takeover {
+			req.Header.Set("X-MindFS-Takeover", "1")
+		}
 	}
 	if err := SignSyncRequest(req, token, instanceID, nil, time.Now()); err != nil {
 		return HeadInfo{}, err

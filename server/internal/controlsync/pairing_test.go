@@ -309,3 +309,64 @@ func TestPairKeepsDeployPrefix(t *testing.T) {
 		t.Fatalf("paths seen = %v", seen)
 	}
 }
+
+// 配对客户端只在显式声明账户时带 claim 头；旧 edge 的请求头必须逐字不变。
+// 主控回 409 时不能落 token / 改 config。
+func TestPairClaimHeadersAreOptIn(t *testing.T) {
+	var headHeaders http.Header
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "role": "control"})
+	})
+	mux.HandleFunc("/api/control-sync/head", func(w http.ResponseWriter, r *http.Request) {
+		headHeaders = r.Header.Clone()
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"controller_conflict","binding":{"account_id":"u_1","controller_id":"home"}}`))
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	caFile := writeServerCert(t, srv)
+	configPath, tokenFile := pairFixture(t)
+
+	_, err := Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "edge1", CAFile: caFile,
+	}, tokenFile, configPath)
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("旧 edge 冲突 err=%v", err)
+	}
+	for _, name := range []string{
+		"X-MindFS-Controller-ID", "X-MindFS-Controller-Instance",
+		"X-MindFS-Controller-Generation", "X-MindFS-Accounts", "X-MindFS-Takeover",
+	} {
+		if got := headHeaders.Get(name); got != "" {
+			t.Fatalf("旧配对带了 %s=%q", name, got)
+		}
+	}
+
+	_, err = Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "edge1", CAFile: caFile,
+		ControllerID: "hasee", ControllerInstanceID: "inst-b", ControllerGeneration: 3,
+		Accounts: []string{"u_1", "u_2"}, Takeover: true,
+	}, tokenFile, configPath)
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("带 claim 的配对冲突 err=%v", err)
+	}
+	want := map[string]string{
+		"X-MindFS-Controller-ID":         "hasee",
+		"X-MindFS-Controller-Instance":   "inst-b",
+		"X-MindFS-Controller-Generation": "3",
+		"X-MindFS-Accounts":              "u_1,u_2",
+		"X-MindFS-Takeover":              "1",
+	}
+	for name, value := range want {
+		if got := headHeaders.Get(name); got != value {
+			t.Fatalf("%s = %q, want %q", name, got, value)
+		}
+	}
+	if _, statErr := os.Stat(tokenFile); !os.IsNotExist(statErr) {
+		t.Fatalf("409 后落了 token：%v", statErr)
+	}
+	if body, readErr := os.ReadFile(configPath); !os.IsNotExist(readErr) {
+		t.Fatalf("409 后改了 config：%q / %v", body, readErr)
+	}
+}

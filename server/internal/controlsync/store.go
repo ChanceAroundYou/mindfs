@@ -121,6 +121,17 @@ CREATE TABLE IF NOT EXISTS relay_tokens (
 	last_used_at TEXT NOT NULL DEFAULT '',
 	revoked_at TEXT NOT NULL DEFAULT ''
 );
+-- 账户级 controller 归属：权威只在 controller，edge 通过 controller_binding 域同步副本。
+-- previous_controller 留一次交接痕迹；lease 只是存活提示，裁决靠 generation + 显式 takeover。
+CREATE TABLE IF NOT EXISTS controller_bindings (
+	account_id TEXT PRIMARY KEY,
+	controller_id TEXT NOT NULL,
+	controller_instance_id TEXT NOT NULL DEFAULT '',
+	generation INTEGER NOT NULL DEFAULT 0,
+	lease_expires_at TEXT NOT NULL DEFAULT '',
+	previous_controller TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
 `
 
 // Store 是同步索引库的句柄。它只存「记录快照、变更日志、待回传、冲突现场」，
