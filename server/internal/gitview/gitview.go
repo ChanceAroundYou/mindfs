@@ -205,6 +205,18 @@ func AddWorktreeFrom(ctx context.Context, rootPath, targetPath, branchMode, bran
 }
 
 func RemoveWorktree(ctx context.Context, rootPath string) error {
+	return removeWorktree(ctx, rootPath, false)
+}
+
+// RemoveWorktreeForce 与 RemoveWorktree 相同，但带 --force。
+//
+// 只有调用方**已经**明确同意丢弃工作区里的未提交改动时才用（例如面板里二次确认过的
+// force 关闭）。非 force 时 git 会拒绝拆除脏工作区，这是数据保护，不要在这里绕过。
+func RemoveWorktreeForce(ctx context.Context, rootPath string) error {
+	return removeWorktree(ctx, rootPath, true)
+}
+
+func removeWorktree(ctx context.Context, rootPath string, force bool) error {
 	isWorktree, err := IsWorktree(rootPath)
 	if err != nil {
 		return err
@@ -221,7 +233,12 @@ func RemoveWorktree(ctx context.Context, rootPath string) error {
 		return errors.New("empty git common dir")
 	}
 	cleanRoot := filepath.Clean(rootPath)
-	cmd := newGitCommand(ctx, "--git-dir", commonDir, "worktree", "remove", cleanRoot)
+	args := []string{"--git-dir", commonDir, "worktree", "remove"}
+	if force {
+		args = append(args, "--force")
+	}
+	args = append(args, cleanRoot)
+	cmd := newGitCommand(ctx, args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Printf("[git] command.error dir=%q args=%q err=%v output=%q", "", cmd.Args[1:], err, strings.TrimSpace(string(output)))
