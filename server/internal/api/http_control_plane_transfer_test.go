@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -359,16 +360,26 @@ func TestSnapshotAuthorization(t *testing.T) {
 	h := transferTestHandler(svc, nodeinfo.RoleController, nil, relays).Routes()
 
 	for _, tc := range []struct {
-		name, token, instance string
-		want                  int
+		name, token, instance, role string
+		targetRole                  string
+		transferID                  string
+		want                        int
 	}{
-		{"sync token", syncToken, "any", http.StatusOK},
-		{"target relay token", relayToken, "worker-new", http.StatusOK},
-		{"other relay token", "other-token", "other", http.StatusForbidden},
-		{"no token", "", "worker-new", http.StatusForbidden},
+		{name: "target legacy edge", token: syncToken, instance: "worker-new", role: "edge", targetRole: "edge", transferID: "tr_1", want: http.StatusOK},
+		{name: "non-target legacy edge", token: syncToken, instance: "other", role: "edge", targetRole: "edge", transferID: "tr_1", want: http.StatusForbidden},
+		{name: "legacy edge without transfer id", token: syncToken, instance: "worker-new", role: "edge", targetRole: "edge", want: http.StatusForbidden},
+		{name: "legacy edge wrong role", token: syncToken, instance: "worker-new", role: "edge", targetRole: "worker", transferID: "tr_1", want: http.StatusForbidden},
+		{name: "target relay token", token: relayToken, instance: "worker-new", role: "worker", targetRole: "worker", transferID: "tr_1", want: http.StatusOK},
+		{name: "other relay token", token: "other-token", instance: "other", role: "worker", targetRole: "worker", transferID: "tr_1", want: http.StatusForbidden},
+		{name: "no token", instance: "worker-new", role: "worker", targetRole: "worker", transferID: "tr_1", want: http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=2", nil)
+			svc.tr = controlsync.Transfer{ID: "tr_1", ToInstanceID: "worker-new", TargetRole: tc.targetRole, State: controlsync.TransferStandby}
+			q := url.Values{"base_rev": {"2"}, "role": {tc.role}}
+			if tc.transferID != "" {
+				q.Set("transfer_id", tc.transferID)
+			}
+			req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot?"+q.Encode(), nil)
 			signQueryRequest(t, req, tc.token, tc.instance)
 			rec := serveHTTP(h, req)
 			if rec.Code != tc.want {
@@ -382,7 +393,7 @@ func TestSnapshotAuthorization(t *testing.T) {
 				if out["head_rev"] != float64(9) || out["snapshot_hash"] != "deadbeef" {
 					t.Fatalf("snapshot meta = %s", rec.Body.String())
 				}
-				wantToken := tc.name == "target relay token"
+				wantToken := tc.token == relayToken
 				if got, ok := out["control_sync_token"]; ok != wantToken || (wantToken && got != syncToken) {
 					t.Fatalf("control_sync_token = %v present=%v want=%v body=%s", got, ok, wantToken, rec.Body.String())
 				}
@@ -390,7 +401,7 @@ func TestSnapshotAuthorization(t *testing.T) {
 		})
 	}
 	svc.targets = map[string]bool{}
-	req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot", nil)
+	req := localTransferRequest(http.MethodGet, "/api/control-sync/snapshot?base_rev=2&transfer_id=tr_1&role=worker", nil)
 	signQueryRequest(t, req, relayToken, "worker-new")
 	if rec := serveHTTP(h, req); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-target relay code = %d", rec.Code)

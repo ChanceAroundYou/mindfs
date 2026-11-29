@@ -526,9 +526,46 @@ func (h *HTTPHandler) snapshotCaller(r *http.Request) snapshotCallerKind {
 	return snapshotCallerTargetRelay
 }
 
+// snapshotTransferAuthorized 把快照读绑定到具体交接，而不是只靠共享 token / 角色。
+// legacy edge 也持有 control-sync token，没有 transfer 校验就能拿到全账户快照。
+func (h *HTTPHandler) snapshotTransferAuthorized(r *http.Request, role string) bool {
+	if h.ControlPlaneTransfers == nil {
+		return false
+	}
+	transferID := strings.TrimSpace(r.URL.Query().Get("transfer_id"))
+	if transferID == "" {
+		return false
+	}
+	instanceID := relayRequestInstance(r)
+	if instanceID == "" {
+		return false
+	}
+	tr, err := h.ControlPlaneTransfers.Get(r.Context(), transferID)
+	if err != nil || tr.ID != transferID || tr.ToInstanceID != instanceID || tr.TargetRole != role {
+		return false
+	}
+	// ready 之前（quiesce/snapshot/standby）需要快照；commit 之后继任者重启恢复时
+	// 还要拿同一份快照补齐本地导入。abort 与终态之后不再开放。
+	switch tr.State {
+	case controlsync.TransferQuiesce, controlsync.TransferSnapshot,
+		controlsync.TransferStandby, controlsync.TransferCommit:
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {
 	caller := h.snapshotCaller(r)
 	if caller == snapshotCallerNone {
+		respondError(w, http.StatusForbidden, errControlSyncUnauthorized)
+		return
+	}
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	if role == "" {
+		role = "edge"
+	}
+	if !h.snapshotTransferAuthorized(r, role) {
 		respondError(w, http.StatusForbidden, errControlSyncUnauthorized)
 		return
 	}

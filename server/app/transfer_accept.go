@@ -575,7 +575,7 @@ func isAbortedTransfer(state controlsync.TransferState) bool {
 
 func (a *localAdmin) fetchSnapshot(ctx context.Context, baseURL, id string, cred transferCredential) (controlsync.ControlPlaneSnapshot, []byte, string, error) {
 	var snap snapshotEnvelope
-	q := url.Values{"role": {cred.role}, "base_rev": {"0"}}
+	q := url.Values{"role": {cred.role}, "base_rev": {"0"}, "transfer_id": {id}}
 	path := "/api/control-sync/snapshot?" + q.Encode()
 	raw, err := a.transferHTTP(ctx, http.MethodGet, baseURL, path, cred, nil, true, transferSnapshotMaxBodyBytes)
 	if err != nil {
@@ -594,7 +594,6 @@ func (a *localAdmin) fetchSnapshot(ctx context.Context, baseURL, id string, cred
 	if snap.SchemaVersion != controlsync.SyncSchemaVersion {
 		return snap.ControlPlaneSnapshot, nil, "", fmt.Errorf("%w: transfer: snapshot schema %d", api.ErrLocalTransferInvalid, snap.SchemaVersion)
 	}
-	_ = id
 	return snap.ControlPlaneSnapshot, raw, snap.ControlSyncToken, nil
 }
 
