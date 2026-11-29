@@ -202,6 +202,39 @@ func (s *Store) Resolve(explicitPath string) (Selection, error) {
 	return Selection{Name: DefaultName, ConfigPath: s.ConfigPath(DefaultName), Dir: s.ProfileDir(DefaultName), StateDir: stateDir, TokenDir: tokenDir, Source: SourceDefault}, nil
 }
 
+// ResolveForRead 与 Resolve 同序，但不写任何文件：有旧 <root>/config.json 且无
+// active 指针时直接读旧文件，不执行 EnsureMigrated、不动 active-profile 和状态。
+// 供只读/管理命令使用 —— 它们不该因为查一次状态就改变启动身份。
+func (s *Store) ResolveForRead(explicitPath string) (Selection, error) {
+	if path := strings.TrimSpace(explicitPath); path != "" {
+		return Selection{ConfigPath: path, Dir: filepath.Dir(path), StateDir: filepath.Dir(path), TokenDir: filepath.Dir(path), Source: SourceExplicit, Explicit: true}, nil
+	}
+	name, active, err := s.activeName()
+	if err != nil {
+		return Selection{}, err
+	}
+	if active {
+		if err := ValidateName(name); err != nil {
+			return Selection{}, fmt.Errorf("active profile 非法: %w", err)
+		}
+		path := s.ConfigPath(name)
+		if _, statErr := os.Stat(path); statErr != nil {
+			return Selection{}, fmt.Errorf("active profile %q 的配置不可用: %w", name, statErr)
+		}
+		stateDir, tokenDir := s.runtimeDirs(name)
+		return Selection{Name: name, ConfigPath: path, Dir: s.ProfileDir(name), StateDir: stateDir, TokenDir: tokenDir, Source: SourceActive}, nil
+	}
+	legacy := filepath.Join(s.Root, ConfigFileName)
+	if _, statErr := os.Stat(legacy); statErr == nil {
+		stateDir, tokenDir := s.runtimeDirs(DefaultName)
+		return Selection{Name: DefaultName, ConfigPath: legacy, Dir: s.Root, StateDir: stateDir, TokenDir: tokenDir, Source: SourceLegacy}, nil
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return Selection{}, fmt.Errorf("profile: stat %s: %w", legacy, statErr)
+	}
+	stateDir, tokenDir := s.runtimeDirs(DefaultName)
+	return Selection{Name: DefaultName, ConfigPath: s.ConfigPath(DefaultName), Dir: s.ProfileDir(DefaultName), StateDir: stateDir, TokenDir: tokenDir, Source: SourceDefault}, nil
+}
+
 // ResolveForBoot 在 Resolve 之上做「非法 active profile 自动回退 last good」。
 //
 // 只对 active-profile 指针选中的 profile 做校验：激活到非法 profile 时绝不静默运行，
