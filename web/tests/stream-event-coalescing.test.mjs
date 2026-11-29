@@ -24,6 +24,7 @@ function loadStreamModule() {
       if (id.includes("sessionListMerge")) return { mergeSessionItems: (items) => items };
       if (id.includes("sessionDuration")) return { streamEventTimestamp: (event, fallback) => event.timestamp || fallback };
       if (id.includes("net/error")) return { reportError: () => {} };
+      if (id.includes("streamActivity")) return { noteStreamActivity: () => {} };
       return {};
     },
   };

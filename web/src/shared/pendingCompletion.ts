@@ -134,3 +134,29 @@ export function selectCompletedSelectedSession(
   }
   return null;
 }
+
+/**
+ * 活动否决：轮询合并结果里「不再在列表」的键，如果最近仍在出流，就保持 pending=true。
+ *
+ * 缺了它，服务端 pending 表与真实流不一致时（后台任务 / 自主循环在回合边界后继续吐流，
+ * 条目以空身份重建、列表看不到），每一轮 5s 轮询都会把这个键判成「刚完成」：
+ * 重锚 → session.ready → 重放，界面随活事件和轮询来回跳。
+ *
+ * 口径与 `newlyCompletedPendingKeys` 互补：否决只挡住「刚完成」的判定，不改变
+ * 「完成」的其余语义——事件停下 TTL 过期后，下一轮轮询照常收尾（完成音、未读、重锚）。
+ * 停不下来的僵尸流会一直点亮，这是已知代价；兜底边界就是 TTL 本身。
+ */
+export function retainRecentlyActivePending(
+  previous: Record<string, boolean>,
+  next: Record<string, boolean>,
+  isActive: (key: string) => boolean,
+): Record<string, boolean> {
+  let out: Record<string, boolean> | null = null;
+  for (const [key, wasPending] of Object.entries(previous || {})) {
+    if (!wasPending || next[key]) continue;
+    if (!isActive(key)) continue;
+    out = out || { ...next };
+    out[key] = true;
+  }
+  return out || next;
+}

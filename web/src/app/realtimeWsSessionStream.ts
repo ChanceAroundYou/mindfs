@@ -1,6 +1,7 @@
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { streamEventTimestamp } from "../services/session/sessionDuration";
 import { reportError } from "../services/net/error";
+import { noteStreamActivity } from "../shared/streamActivity";
 import type { SessionItem } from "./appSession";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 
@@ -217,6 +218,7 @@ export function createRealtimeWsSessionStreamHandler(
       // 用它置 pending 会让 5s 旁路轮询把它判成「刚完成」→ 重锚 → 再 ready → 再重放，
       // 形成 5 秒一跳。活事件（订阅后新到达的增量）不带这个标，照旧点亮。
       if ((payload as { _replay?: boolean })?._replay) return;
+      noteStreamActivity(ck);
       markSessionPending(activeRoot, streamKey);
     };
     markStreamPending();
