@@ -60,6 +60,14 @@ func main() {
 		}
 		return
 	}
+	// profile 管理是纯命令行入口：只读写指针与状态，绝不启动或重启服务。
+	if handled, err := runProfileCommand(os.Args[1:], os.Stdout); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	attachParentConsole()
 	autoStartBoot := autoStartRequested(os.Args[1:])
 	if autoStartBoot {
@@ -151,7 +159,7 @@ func main() {
 	keyFlag := flag.String("key", "", "TLS private key file (PEM); auto-generated if empty with -tls")
 	_ = flag.CommandLine.Parse(normalizeTaskRootFirstArgs(os.Args[1:]))
 	explicitFlags := visitedFlags(flag.CommandLine)
-	startupCfg, err := loadStartupConfig(*configFlag)
+	startupCfg, startupSel, err := loadStartupConfigWithSelection(*configFlag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -322,6 +330,7 @@ func main() {
 				*keyFlag,
 				*agentConfigFlag,
 				*notifyScriptFlag,
+				*configFlag,
 			)
 			if _, err := configureAutoStart(logPath, autoArgs); err != nil {
 				fmt.Fprintf(os.Stderr, "mindfs autostart warning: %v\n", err)
@@ -383,7 +392,7 @@ func main() {
 	// 控制面同步配置在起服务之前解析：token 读不到就别起，而不是等健康检查
 	// 超时后只留一句「服务没起来」。角色此时已由 applyStartupConfig 填好 ——
 	// 默认开启只对控制面节点成立，worker 上整段跳过。
-	controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, effectiveConfigPath(*configFlag))
+	controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, startupSel)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)

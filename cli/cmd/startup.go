@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"mindfs/internal/profile"
 	"mindfs/server/app"
 )
 
@@ -304,45 +305,59 @@ type startupFlags struct {
 }
 
 func loadStartupConfig(path string) (startupConfig, error) {
+	cfg, _, err := loadStartupConfigWithSelection(path)
+	return cfg, err
+}
+
+// loadStartupConfigWithSelection 只在启动时解析一次 profile，并把 Selection 交给
+// 同一进程里所有需要写配置 / 解析 token 路径的地方，避免写配置时重新跟随 active 指针。
+func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {
 	explicit := strings.TrimSpace(path) != ""
-	if !explicit {
-		// 不传 -config 时读 <config-dir>/config.json —— 缺省路径是这套配置
-		// 唯一的入口，否则「写个配置文件就能配」根本做不到（实测踩过：role 写进
-		// config.json 后不生效，因为压根没人去读它）。
-		resolved, ok := defaultStartupConfigPath()
-		if !ok {
-			return startupConfig{}, nil
+	var sel profile.Selection
+	if explicit {
+		selected := strings.TrimSpace(path)
+		dir := filepath.Dir(selected)
+		sel = profile.Selection{
+			ConfigPath: selected,
+			Dir:        dir,
+			StateDir:   dir,
+			TokenDir:   dir,
+			Source:     profile.SourceExplicit,
+			Explicit:   true,
 		}
-		path = resolved
+	} else {
+		// 不传 -config 时交给 profile.Store 解析：active-profile > 旧 config.json
+		// （迁移为 default）> 默认路径。非法 active profile 自动回退 last good。
+		dir, err := autoStartConfigDir()
+		if err != nil {
+			return startupConfig{}, profile.Selection{}, nil
+		}
+		boot, err := profile.NewStore(dir).ResolveForBoot("")
+		if err != nil {
+			return startupConfig{}, profile.Selection{}, err
+		}
+		if boot.RolledBackFrom != "" {
+			log.Printf("[profile] profile %q invalid; rolled back to %q", boot.RolledBackFrom, boot.Name)
+		}
+		sel = boot.Selection
 	}
-	payload, err := os.ReadFile(path)
+	payload, err := os.ReadFile(sel.ConfigPath)
 	if errors.Is(err, os.ErrNotExist) {
 		// 显式 -config 指到不存在的文件仍然报错：那是操作失误，值得看见。
 		// 缺省路径下的文件不存在是常态（大多数机器是单节点，没有 config.json）。
 		if !explicit {
-			return startupConfig{}, nil
+			return startupConfig{}, sel, nil
 		}
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+		return startupConfig{}, sel, fmt.Errorf("read config %s: %w", sel.ConfigPath, err)
 	}
 	if err != nil {
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+		return startupConfig{}, sel, fmt.Errorf("read config %s: %w", sel.ConfigPath, err)
 	}
 	var cfg startupConfig
 	if err := json.Unmarshal(payload, &cfg); err != nil {
-		return startupConfig{}, fmt.Errorf("decode config %s: %w", path, err)
+		return startupConfig{}, sel, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err)
 	}
-	return cfg, nil
-}
-
-// defaultStartupConfigPath 返回 <config-dir>/config.json；拿不到配置目录时返回 ok=false
-// （读不到就让零值生效，role 回到 controller —— 与不配置时行为一致）。
-// 复用 autoStartConfigDir：它算的正是同一个 <UserConfigDir>/mindfs。
-func defaultStartupConfigPath() (string, bool) {
-	dir, err := autoStartConfigDir()
-	if err != nil {
-		return "", false
-	}
-	return filepath.Join(dir, "config.json"), true
+	return cfg, sel, nil
 }
 
 func visitedFlags(flags *flag.FlagSet) map[string]bool {

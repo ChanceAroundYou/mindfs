@@ -4,7 +4,20 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"mindfs/internal/profile"
 )
+
+// csTestSelection 构造一个 TokenDir 落在当前 XDG 配置目录的 Selection，供
+// controlSyncOptions 的缺省 token_file 用例使用。
+func csTestSelection(t *testing.T, configPath string) profile.Selection {
+	t.Helper()
+	dir, err := autoStartConfigDir()
+	if err != nil {
+		return profile.Selection{ConfigPath: configPath}
+	}
+	return profile.Selection{ConfigPath: configPath, Dir: dir, StateDir: dir, TokenDir: dir}
+}
 
 func strPtr(v string) *string { return &v }
 
@@ -15,7 +28,7 @@ func TestControlSyncOptionsDisabledIgnoresTokenFile(t *testing.T) {
 		Enabled:   boolPtr(false),
 		TokenFile: strPtr(filepath.Join(t.TempDir(), "missing.token")),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("关闭时不该读 token：%v", err)
 	}
@@ -30,7 +43,7 @@ func TestControlSyncOptionsDisabledIgnoresTokenFile(t *testing.T) {
 func TestControlSyncOptionsDefaultEnabledForControl(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	opts, err := controlSyncOptions(startupConfig{}, "control", "")
+	opts, err := controlSyncOptions(startupConfig{}, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("controlSyncOptions: %v", err)
 	}
@@ -51,7 +64,7 @@ func TestControlSyncOptionsDefaultEnabledForControl(t *testing.T) {
 
 // worker 节点不跑同步：它不是控制面节点，起了也只会被装配层拒绝。
 func TestControlSyncOptionsWorkerStaysOff(t *testing.T) {
-	opts, err := controlSyncOptions(startupConfig{}, "worker", "")
+	opts, err := controlSyncOptions(startupConfig{}, "worker", csTestSelection(t, ""))
 	if err != nil || opts != nil {
 		t.Fatalf("opts=%+v err=%v，worker 应 (nil,nil)", opts, err)
 	}
@@ -60,7 +73,7 @@ func TestControlSyncOptionsWorkerStaysOff(t *testing.T) {
 // 显式关闭仍然管用 —— 默认开不等于不能关。
 func TestControlSyncOptionsExplicitDisableWins(t *testing.T) {
 	cfg := startupConfig{ControlSync: &startupControlSyncConfig{Enabled: boolPtr(false)}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil || opts != nil {
 		t.Fatalf("opts=%+v err=%v，显式关闭应 (nil,nil)", opts, err)
 	}
@@ -81,7 +94,7 @@ func TestControlSyncOptionsReadsTokenFile(t *testing.T) {
 		CAFile:     strPtr("/etc/mindfs/ca.pem"),
 		TokenFile:  strPtr(tokenPath),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("controlSyncOptions: %v", err)
 	}
@@ -116,7 +129,7 @@ func TestControlSyncOptionsCarriesRelayFields(t *testing.T) {
 		RelayName:    strPtr("  office-pc  "),
 		RelayBaseURL: strPtr(" https://home.example/mindfs "),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("controlSyncOptions: %v", err)
 	}
@@ -142,7 +155,7 @@ func TestControlSyncOptionsEdgeMissingTokenFileAwaitsPairing(t *testing.T) {
 		Role:      strPtr("edge"),
 		TokenFile: strPtr(filepath.Join(t.TempDir(), "missing.token")),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "/etc/mindfs/config.json")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, "/etc/mindfs/config.json"))
 	if err != nil {
 		t.Fatalf("未配对边缘不该在这里失败：%v", err)
 	}
@@ -163,7 +176,7 @@ func TestControlSyncOptionsPrimaryMissingTokenFileIsGeneratedLater(t *testing.T)
 		Role:      strPtr("primary"),
 		TokenFile: strPtr(tokPath),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("primary 缺 token_file 不该在这里失败：%v", err)
 	}
@@ -183,7 +196,7 @@ func TestControlSyncOptionsEmptyTokenFileAwaitsPairing(t *testing.T) {
 		Role:      strPtr("edge"),
 		TokenFile: strPtr(tokenPath),
 	}}
-	opts, err := controlSyncOptions(cfg, "control", "")
+	opts, err := controlSyncOptions(cfg, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("空 token 文件应按未配对处理：%v", err)
 	}
@@ -198,7 +211,7 @@ func TestControlSyncOptionsWithoutTokenFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	opts, err := controlSyncOptions(startupConfig{ControlSync: &startupControlSyncConfig{
 		Enabled: boolPtr(true),
-	}}, "control", "")
+	}}, "control", csTestSelection(t, ""))
 	if err != nil {
 		t.Fatalf("controlSyncOptions: %v", err)
 	}
@@ -217,7 +230,7 @@ func TestEffectiveConfigPathPrefersExplicitFlag(t *testing.T) {
 	if got := effectiveConfigPath("/etc/mindfs/custom.json"); got != "/etc/mindfs/custom.json" {
 		t.Fatalf("显式 -config 应优先，got %q", got)
 	}
-	want := filepath.Join(dir, "mindfs", "config.json")
+	want := filepath.Join(dir, "mindfs", "profiles", "default", "config.json")
 	if got := effectiveConfigPath(""); got != want {
 		t.Fatalf("缺省路径 = %q，want %q", got, want)
 	}

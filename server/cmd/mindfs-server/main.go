@@ -9,11 +9,11 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"mindfs/internal/profile"
 	"mindfs/server/app"
 	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/config"
@@ -305,43 +305,40 @@ type startupFlags struct {
 
 func loadStartupConfig(path string) (startupConfig, error) {
 	explicit := strings.TrimSpace(path) != ""
+	selected := strings.TrimSpace(path)
 	if !explicit {
-		// 不传 -config 时读 <config-dir>/config.json —— 缺省路径是这套配置
-		// 唯一的入口，否则「写个配置文件就能配」根本做不到（实测踩过：role 写进
-		// config.json 后不生效，因为压根没人去读它）。
-		resolved, ok := defaultStartupConfigPath()
-		if !ok {
+		// 与主二进制共用 internal/profile：active-profile > 旧 config.json（迁移为
+		// default）> 默认路径。两个二进制必须对同一 active profile 得到同一路径。
+		dir, err := config.MindFSConfigDir()
+		if err != nil {
 			return startupConfig{}, nil
 		}
-		path = resolved
+		boot, err := profile.NewStore(dir).ResolveForBoot("")
+		if err != nil {
+			return startupConfig{}, err
+		}
+		if boot.RolledBackFrom != "" {
+			log.Printf("[profile] profile %q invalid; rolled back to %q", boot.RolledBackFrom, boot.Name)
+		}
+		selected = boot.ConfigPath
 	}
-	payload, err := os.ReadFile(path)
+	payload, err := os.ReadFile(selected)
 	if errors.Is(err, os.ErrNotExist) {
 		// 显式 -config 指到不存在的文件仍然报错：那是操作失误，值得看见。
 		// 缺省路径下的文件不存在是常态（大多数机器是单节点，没有 config.json）。
 		if !explicit {
 			return startupConfig{}, nil
 		}
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+		return startupConfig{}, fmt.Errorf("read config %s: %w", selected, err)
 	}
 	if err != nil {
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+		return startupConfig{}, fmt.Errorf("read config %s: %w", selected, err)
 	}
 	var cfg startupConfig
 	if err := json.Unmarshal(payload, &cfg); err != nil {
-		return startupConfig{}, fmt.Errorf("decode config %s: %w", path, err)
+		return startupConfig{}, fmt.Errorf("decode config %s: %w", selected, err)
 	}
 	return cfg, nil
-}
-
-// defaultStartupConfigPath 返回 <config-dir>/config.json；拿不到配置目录时返回 ok=false
-// （读不到就让零值生效，role 回到 control —— 与不配置时行为一致）。
-func defaultStartupConfigPath() (string, bool) {
-	dir, err := config.MindFSConfigDir()
-	if err != nil {
-		return "", false
-	}
-	return filepath.Join(dir, "config.json"), true
 }
 
 func visitedFlags(flags *flag.FlagSet) map[string]bool {
