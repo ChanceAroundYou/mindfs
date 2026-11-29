@@ -30,6 +30,32 @@ func transferReq() TransferCreate {
 	}
 }
 
+func TestTransferMustCoverExactlyAllSourceAccounts(t *testing.T) {
+	ctx := context.Background()
+	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	store, _ := transferFixture(t, fixed)
+
+	subset := transferReq()
+	subset.AccountIDs = []string{"u_1"}
+	if _, err := store.CreateTransfer(ctx, subset); !errors.Is(err, ErrTransferInvalidInput) {
+		t.Fatalf("subset err = %v, want invalid input", err)
+	}
+
+	if _, err := store.ClaimBinding(ctx, bindingReq("u_3", "other", "inst-other", 0)); err != nil {
+		t.Fatal(err)
+	}
+	superset := transferReq()
+	superset.AccountIDs = []string{"u_1", "u_2", "u_3"}
+	if _, err := store.CreateTransfer(ctx, superset); !errors.Is(err, ErrTransferInvalidInput) {
+		t.Fatalf("superset err = %v, want invalid input", err)
+	}
+
+	full := transferReq()
+	if tr, err := store.CreateTransfer(ctx, full); err != nil || len(tr.AccountIDs) != 2 {
+		t.Fatalf("full create tr = %+v, err = %v", tr, err)
+	}
+}
+
 func TestTransferCreateValidationAndStateMachine(t *testing.T) {
 	ctx := context.Background()
 	fixed := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -53,7 +79,7 @@ func TestTransferCreateValidationAndStateMachine(t *testing.T) {
 	}
 	bad = transferReq()
 	bad.AccountIDs = []string{"u_missing"}
-	if _, err := store.CreateTransfer(ctx, bad); !errors.Is(err, ErrTransferAccount) {
+	if _, err := store.CreateTransfer(ctx, bad); !errors.Is(err, ErrTransferInvalidInput) {
 		t.Fatalf("unbound account err = %v", err)
 	}
 
@@ -144,7 +170,7 @@ func TestTransferTargetRoleMustMatchRegisteredEdge(t *testing.T) {
 			req.ToInstanceID = "edge-instance"
 			req.ToControllerID = "edge-instance"
 			req.TargetRole = tc.targetRole
-			req.AccountIDs = []string{"u_1"}
+			req.AccountIDs = []string{"u_1", "u_2"}
 			_, err := store.CreateTransfer(ctx, req)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -274,7 +300,7 @@ func TestTransferSameControllerIDDifferentInstanceAllowed(t *testing.T) {
 	req := transferReq()
 	req.ToControllerID = "home" // 展示名相同不再是自交接
 	req.ToInstanceID = "worker-new"
-	req.AccountIDs = []string{"u_1"}
+	req.AccountIDs = []string{"u_1", "u_2"}
 	tr, err := store.CreateTransfer(ctx, req)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -388,7 +414,7 @@ func TestTransferTargetCredentialsMustStayValid(t *testing.T) {
 			}
 			req := transferReq()
 			req.ToInstanceID, req.ToControllerID, req.TargetRole = tc.target, tc.target, tc.role
-			req.AccountIDs = []string{"u_1"}
+			req.AccountIDs = []string{"u_1", "u_2"}
 			_, err := store.CreateTransfer(ctx, req)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -412,7 +438,7 @@ func TestTransferCommitRechecksTargetCredentials(t *testing.T) {
 	}
 	req := transferReq()
 	req.ToInstanceID, req.ToControllerID = "cred-target", "cred-target"
-	req.AccountIDs = []string{"u_1"}
+	req.AccountIDs = []string{"u_1", "u_2"}
 	tr, err := store.CreateTransfer(ctx, req)
 	if err != nil {
 		t.Fatalf("create: %v", err)

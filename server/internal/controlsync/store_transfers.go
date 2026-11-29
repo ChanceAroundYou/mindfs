@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -43,6 +44,19 @@ func (s *Store) CreateTransfer(ctx context.Context, req TransferCreate) (Transfe
 		return Transfer{}, fmt.Errorf("controlsync: transfer create begin: %w", err)
 	}
 	defer tx.Rollback()
+
+	// 交接一旦 commit 是进程级降级：未出现在 account_ids 里的账户也会被新主控
+	// 接管，旧主控又已经停服。因此账户集合必须恰好等于 source instance 当前
+	// 绑定的全部账户；子集和超集都在创建时拒绝，不能等到 commit 才发现。
+	sourceAccounts, err := boundAccountsForInstance(ctx, tx, req.FromInstanceID)
+	if err != nil {
+		return Transfer{}, err
+	}
+	requestedAccounts := append([]string(nil), req.AccountIDs...)
+	sort.Strings(requestedAccounts)
+	if !slices.Equal(requestedAccounts, sourceAccounts) {
+		return Transfer{}, fmt.Errorf("%w: account_ids must cover exactly all %d accounts bound to source instance", ErrTransferInvalidInput, len(sourceAccounts))
+	}
 
 	bindings := make([]Binding, 0, len(req.AccountIDs))
 	for _, accountID := range req.AccountIDs {
@@ -443,6 +457,31 @@ func scanTransferRow(row interface{ Scan(...any) error }) (Transfer, error) {
 	tr.State = TransferState(state)
 	tr.CreatedAt, tr.UpdatedAt, tr.CommittedAt = created, updated, committed
 	return tr, nil
+}
+
+// boundAccountsForInstance 返回该 instance 当前持有的全部账户，排序后便于比较。
+// 查询必须走同一个事务，避免创建交接时绑定集合正在变化。
+func boundAccountsForInstance(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, instanceID string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT account_id FROM controller_bindings WHERE controller_instance_id = ?`, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var accounts []string
+	for rows.Next() {
+		var account string
+		if err := rows.Scan(&account); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, account)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Strings(accounts)
+	return accounts, nil
 }
 
 func scanBindingRow(row *sql.Row) (Binding, error) {
