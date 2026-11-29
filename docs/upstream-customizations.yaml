@@ -17943,3 +17943,23 @@ groups:
       - 'web/src/app/useAppSessionSnapshots.ts:pending 只认 multiProjectPendingByKey'
       - 'web/src/app/useAppSessionSnapshots.ts:pending: !!multiProjectPendingByKey['
       - 'web/tests/pending-single-source.test.mjs:presence 树里不能再让列表快照的 pending 覆盖 multiProjectPendingByKey'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-SO
+    title: 重放快照不得点亮「回复中」（远端会话 5 秒亮灭循环）
+    kind: fix
+    symptom: "远端节点会话空闲时，输入框上方状态条每 ~5 秒在「正在生成」与「已完成」之间跳一次；本机与 fn 不出现。周期严格等于旁路轮询的 5s（长重放会把定时器推后到 5.3–5.5s）。"
+    why: "服务端每次 session.ready 都会把已结束回合的 ReplyingList 整份重发（stream_hub_replay.go 不看 state.Active），而客户端对每条重放事件无条件置 pending。5s 轮询据「不在 /api/replying-sessions 里」判成刚完成 → 重锚 → ready → 再重放，自持成环。客户端必须区分「快照重放」与「活增量」：只让后者点亮 pending。丢掉这个标记，远端会话的空闲状态会被重放永久地周期性点亮，而轮询完成判定与重锚兜底都不该为它让路。"
+    files:
+      - web/src/services/session/sessionDispatcher.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/tests/replay-snapshot-no-pending.test.mjs
+      - docs/plans/2026-11-29-replay-snapshot-no-pending.md
+    tests:
+      - web/tests/replay-snapshot-no-pending.test.mjs
+    anchors:
+      - 'web/src/services/session/sessionDispatcher.ts:const replay = nextPayload.reset === true;'
+      - 'web/src/services/session/sessionDispatcher.ts:if (replay) single._replay = true;'
+      - 'web/src/app/realtimeWsSessionStream.ts:if ((payload as { _replay?: boolean })?._replay) return;'
+      - 'web/tests/replay-snapshot-no-pending.test.mjs:test("replay-snapshot-no-pending"'

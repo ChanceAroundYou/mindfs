@@ -64,13 +64,20 @@ export class SessionDispatcher {
     // 任何一个不带 `reset` 的批帧都会漏进下面那条 `payload.event` 路径上，重新变成
     // `onStream(undefined)`。分开之后，旧服务端的批帧也能被正确展开。
     if (type === "session.stream" && Array.isArray(nextPayload.events)) {
-      if (nextPayload.reset === true) {
+      const replay = nextPayload.reset === true;
+      if (replay) {
         this.emit({ type: "session.stream.reset", sessionKey, payload: nextPayload });
       }
       for (const one of nextPayload.events as StreamEvent[]) {
         const single: Record<string, unknown> = { ...nextPayload, event: one };
         delete single.reset;
         delete single.events;
+        // 快照来源标记：reset 批帧里的单个事件是**重放**，不是刚到的活事件。服务端
+        // 会把已结束回合的 ReplyingList 原样重发（stream_hub_replay.go 的
+        // collectReplayStep 不看 Active），消费方据此区分，不能拿它点亮「回复中」：
+        // 否则 5s 旁路轮询会把这个假 pending 判成「刚完成」→ 重锚 → ready → 再重放，
+        // 界面 5 秒一跳。展开判据仍然只看形状，见上。
+        if (replay) single._replay = true;
         this.emitDecrypted("session.stream", sessionKey, single, msg);
       }
       return;
