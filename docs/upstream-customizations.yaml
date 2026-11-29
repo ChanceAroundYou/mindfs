@@ -17729,4 +17729,4 @@ groups:
       - 'server/internal/kanban/router_coordinate_turn.go:validateRuntimeEventActions'
       - 'server/internal/kanban/activity_route_reply.go:settleSummaryActionSeq'
       - 'server/internal/kanban/inspection_dedupe.go:RepeatedReport'
-      - 'server/internal/kanban/router_task_health.go:func routerEventHeartbeatInstanceKey
+      - 'server/internal/kanban/router_task_health.go:func routerEventHeartbeatInstanceKey'
