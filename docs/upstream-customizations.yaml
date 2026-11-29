@@ -18224,6 +18224,7 @@ groups:
       - web/src/services/session/sessionService.ts
       - web/tests/app-session-layer-split.test.mjs
       - web/tests/session-task-group.test.mjs
+      - docs/plans/2026-11-29-session-list-show-all.md
     tests:
       - server/internal/api/usecase/session_multi_root_list_test.go
       - web/tests/session-task-group.test.mjs
