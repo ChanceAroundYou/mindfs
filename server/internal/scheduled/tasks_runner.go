@@ -113,7 +113,9 @@ func (s *Service) runTask(ctx context.Context, task Task, force bool) error {
 		_ = s.recordRunError(current, err)
 		return err
 	}
-	_ = s.recordRunSuccess(current)
+	// RunSavedWorkflow 返回 nil 只表示异步 Workflow driver 已接受本次派发，
+	// 节点结果与整条 Workflow 的完成状态要由 Run/Step 轨迹承担。
+	_ = s.recordRunAccepted(current)
 	return nil
 }
 
@@ -126,11 +128,12 @@ func (s *Service) recordRunError(task Task, err error) error {
 	})
 }
 
-func (s *Service) recordRunSuccess(task Task) error {
+func (s *Service) recordRunAccepted(task Task) error {
 	now := time.Now().UTC()
 	return s.updateTask(task.RootID, task.ID, func(t *Task) {
 		t.LastRunAt = &now
-		t.LastSuccessAt = &now
+		// 没有 Workflow 完成回调，这里不能写 LastSuccessAt：异步节点稍后失败
+		// 时调度列表仍显示成功会让 Run/Step 轨迹与状态互相矛盾。
 		t.LastError = ""
 		t.UpdatedAt = now
 	})
