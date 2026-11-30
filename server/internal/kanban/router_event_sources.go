@@ -258,7 +258,9 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, &nr)
+			// G-TB：gate Step 身份 = RouterEventInstanceKey（node run + attempt），
+			// 与扫描时刻和 payload 文本无关；同一 gate 的不同 attempt 是不同 Step。
+			ev, inserted, err := s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -366,7 +368,14 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 }
 
 // insertRouterEventForRun 组装并插入一条事件。inserted=false 是正常去重。
+// 未指定 Step 的调用方（含旧事件形态）保持原样。
 func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
+	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
+}
+
+// insertRouterEventForRunWithStep 在既有事件装配上附加 Step 坐标；StepID 一旦写入
+// unique_key，重复扫描与重试都会按同一 Step 去重，不会生成第二份账本行。
+func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -403,6 +412,9 @@ func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore,
 		Attempt:          attempt,
 		PayloadJSON:      string(raw),
 		CreatedAt:        now.UTC(),
+		StepID:           stepID,
+		StepKind:         stepKind,
+		StepSeq:          stepSeq,
 	}
 	var nodeRun *NodeRun
 	if len(node) > 0 {

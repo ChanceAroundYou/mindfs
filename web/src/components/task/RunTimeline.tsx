@@ -3,7 +3,8 @@ import { useI18n } from "../../i18n/index";
 import { RunNodeRunRow } from "./RunNodeRunRow";
 import { isWaitingHumanGate } from "./runTimelineModel";
 import type { NodeRunSnapshot } from "./runTimelineTypes";
-import type { RouterRunProjectionPayload } from "../../shared/taskComments";
+import { routerStepLabel, routerStepsForTurn } from "../../shared/taskComments";
+import type { RouterRunProjectionPayload, RouterStepPayload } from "../../shared/taskComments";
 
 export type { NodeRunSnapshot } from "./runTimelineTypes";
 
@@ -65,13 +66,13 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
                 </summary>
                 {segmentTurns.length > 0 ? (
                   <ol style={turnListStyle}>
-                    {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} />)}
+                    {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} />)}
                   </ol>
                 ) : null}
               </details>
             );
           })}
-          {segments.length === 0 ? turns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} />) : null}
+          {segments.length === 0 ? turns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} />) : null}
         </div>
       ) : null}
       <ol style={listStyle}>
@@ -92,7 +93,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
   );
 }
 
-function AgentTurnRow({ turn }: { turn: RouterRunProjectionPayload["turns"][number] }) {
+function AgentTurnRow({ turn, steps }: { turn: RouterRunProjectionPayload["turns"][number]; steps: RouterStepPayload[] }) {
   return (
     <li>
       <details open data-testid={`agent-turn-${turn.id}`} style={turnStyle}>
@@ -104,6 +105,11 @@ function AgentTurnRow({ turn }: { turn: RouterRunProjectionPayload["turns"][numb
             <span style={segmentMetaStyle}>{[turn.harness, turn.model].filter(Boolean).join(" · ")}</span>
           ) : null}
         </summary>
+        {steps.length > 0 ? (
+          <ol style={stepListStyle} data-testid={`agent-turn-steps-${turn.id}`}>
+            {steps.map((step) => <AgentStepRow key={step.step_id} step={step} turnId={turn.id} />)}
+          </ol>
+        ) : null}
         <details data-testid={`agent-turn-events-${turn.id}`} style={eventsStyle}>
           <summary style={eventSummaryStyle}>Events ({turn.event_ids?.length ?? 0})</summary>
           {turn.event_ids?.length ? (
@@ -112,6 +118,27 @@ function AgentTurnRow({ turn }: { turn: RouterRunProjectionPayload["turns"][numb
             </ul>
           ) : null}
         </details>
+      </details>
+    </li>
+  );
+}
+
+// Step 行只展示类型与序号；event_ids 是不透明的诊断数据，折叠后才可见。
+function AgentStepRow({ step, turnId }: { step: RouterStepPayload; turnId: string }) {
+  const eventIDs = Array.isArray(step.event_ids) ? step.event_ids : [];
+  return (
+    <li data-testid={`agent-step-${turnId}-${step.step_id}`} style={stepStyle}>
+      <details data-testid={`agent-step-events-${turnId}-${step.step_id}`} style={eventsStyle}>
+        <summary style={stepSummaryStyle}>
+          <span style={stepLabelStyle}>{routerStepLabel(step.kind)}</span>
+          {Number.isFinite(step.seq) && step.seq > 0 ? <span style={segmentMetaStyle}>#{step.seq}</span> : null}
+          <span style={segmentMetaStyle}>Events ({eventIDs.length})</span>
+        </summary>
+        {eventIDs.length > 0 ? (
+          <ul style={eventListStyle}>
+            {eventIDs.map((eventID) => <li key={eventID}>{eventID}</li>)}
+          </ul>
+        ) : null}
       </details>
     </li>
   );
@@ -183,6 +210,32 @@ const turnListStyle: React.CSSProperties = {
 
 const turnStyle: React.CSSProperties = {
   padding: "2px 4px 2px 10px",
+};
+
+const stepListStyle: React.CSSProperties = {
+  listStyle: "none",
+  margin: "2px 0 0 12px",
+  padding: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: 1,
+};
+
+const stepStyle: React.CSSProperties = {
+  paddingLeft: 6,
+};
+
+const stepSummaryStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  fontSize: 10,
+  cursor: "pointer",
+};
+
+const stepLabelStyle: React.CSSProperties = {
+  fontWeight: 600,
+  color: "var(--text-primary)",
 };
 
 const turnSummaryStyle: React.CSSProperties = {

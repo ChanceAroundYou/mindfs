@@ -278,15 +278,15 @@ func TestProjectRouterRunPreservesChronologicalStepEventOrder(t *testing.T) {
 func TestProjectRouterRunOrdersTiedStepsChronologically(t *testing.T) {
 	base := time.Date(2026, time.November, 30, 4, 0, 0, 0, time.UTC)
 	events := []RouterEvent{
-		{ID: "revt-z", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-first", StepKind: RouterStepKindTool, CreatedAt: base},
-		{ID: "revt-a", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-second", StepKind: RouterStepKindReply, CreatedAt: base.Add(time.Second)},
+		{ID: "revt-z", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-z-first", StepKind: RouterStepKindTool, CreatedAt: base},
+		{ID: "revt-a", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-a-second", StepKind: RouterStepKindReply, CreatedAt: base.Add(time.Second)},
 	}
 	projection, err := ProjectRouterRun(events)
 	if err != nil {
 		t.Fatalf("ProjectRouterRun: %v", err)
 	}
-	if len(projection.Steps) != 2 || projection.Steps[0].StepID != "step-first" || projection.Steps[1].StepID != "step-second" {
-		t.Fatalf("steps = %+v, want chronological step-first then step-second", projection.Steps)
+	if len(projection.Steps) != 2 || projection.Steps[0].StepID != "step-z-first" || projection.Steps[1].StepID != "step-a-second" {
+		t.Fatalf("steps = %+v, want chronological step-z-first then step-a-second", projection.Steps)
 	}
 }
 

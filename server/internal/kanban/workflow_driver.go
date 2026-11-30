@@ -250,16 +250,40 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 		// 等待行刚刚物化：这是 gate_waiting 的权威状态落库点。attempt 已冻结在
 		// NodeRun 上，重复物化会命中同一 InstanceKey 被账本去重；事件写失败只记
 		// 日志，扫描会从 waiting 行补齐。
-		instanceKey, keyErr := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, nr.Attempt, time.Now().UTC())
-		if keyErr != nil {
-			log.Printf("[kanban/router-events] gate instance key run=%s node_run=%s err=%v", run.ID, nr.ID, keyErr)
-		} else if err := s.emitRouterEvent(ctx, store, run.ID, RouterEventGateWaiting, instanceKey, "", "", "", nr.Attempt,
-			map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}); err != nil {
+		if err := s.emitGateWaitingRouterEvent(ctx, store, run, node, nr); err != nil {
 			log.Printf("[kanban/router-events] gate hook run=%s node_run=%s err=%v", run.ID, nr.ID, err)
 		}
 		s.notifyGateCard(ctx, store, run, node, nr, prompt)
 	}
 	return false, s.projectWorkflowTaskStatus(ctx, store, run)
+}
+
+// emitGateWaitingRouterEvent 与扫描器共用同一 Step 坐标（node run + attempt）。
+// unique_key 含 StepID，Hook 漏写 Step 会让同一等待事实再被扫描插一行。
+func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nr NodeRun) error {
+	if s == nil || store == nil || run == nil {
+		return errors.New("gate waiting event requires run and store")
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		return err
+	}
+	origin, err := s.routerEventOriginForRun(ctx, store, run)
+	if err != nil {
+		return err
+	}
+	if !origin.owned {
+		return nil
+	}
+	now := time.Now().UTC()
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nr.ID, nr.Attempt, now)
+	if err != nil {
+		return err
+	}
+	extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
+	_, _, err = s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting,
+		instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
+	return err
 }
 
 // reason 非空时写进 output：条件未选中是 ""，Router 手动跳过带一句来由。

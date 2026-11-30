@@ -110,6 +110,7 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 			if step == nil {
 				step = &RouterStep{StepID: ev.StepID, TurnID: ev.TurnID, Kind: ev.StepKind}
 				steps[key] = step
+				stepOrder[key] = len(stepOrder)
 			}
 			if step.Kind != ev.StepKind {
 				stepConflicts[key] = struct{}{}

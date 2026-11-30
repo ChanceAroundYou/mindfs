@@ -73,7 +73,38 @@ export type RouterRunProjectionPayload = {
   status: string;
   segments: RouterExecutionSegmentPayload[];
   turns: RouterAgentTurnPayload[];
+  // Additive: older projections have no steps (or explicitly null steps).
+  steps?: RouterStepPayload[] | null;
 };
+
+export type RouterStepPayload = {
+  step_id: string;
+  turn_id: string;
+  kind: "tool" | "file" | "gate" | "reply";
+  seq: number;
+  event_ids: string[];
+};
+
+/** Only these four step kinds have a display label; anything else is legacy noise. */
+export function routerStepLabel(kind: unknown): string {
+  switch (kind) {
+    case "tool": return "Tool";
+    case "file": return "File";
+    case "gate": return "Gate";
+    case "reply": return "Reply";
+    default: return "Step";
+  }
+}
+
+/** Pick the steps owned by one Agent Turn, preserving the projection's wire order. */
+export function routerStepsForTurn(steps: unknown, turnId: string): RouterStepPayload[] {
+  if (!Array.isArray(steps) || !turnId) return [];
+  return steps.filter((step: unknown): step is RouterStepPayload => {
+    if (!step || typeof step !== "object") return false;
+    const candidate = step as Partial<RouterStepPayload>;
+    return candidate.turn_id === turnId && typeof candidate.step_id === "string" && candidate.step_id.length > 0;
+  });
+}
 
 export type RouterExecutionSegmentPayload = {
   id: string;

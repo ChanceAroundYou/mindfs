@@ -9265,7 +9265,7 @@ groups:
       - 'server/internal/kanban/router_event_sources.go:routerEventStallMinRuntime = 60 * time.Second'
       - 'server/internal/kanban/router_event_payload.go:return "revt-turn:" + hex.EncodeToString(sum[:8])'
       - 'server/internal/kanban/service_activities.go:s.emitRunTerminalRouterEvent(ctx, store, run)'
-      - 'server/internal/kanban/workflow_driver.go:RouterEventGateWaiting, instanceKey'
+      - 'server/internal/kanban/workflow_driver.go:emitGateWaitingRouterEvent'
       - 'server/internal/kanban/workflow_recovery.go:s.emitStartupReconcileRouterEvent(ctx, store, b.runID'
       - 'server/internal/kanban/workflow_runtime.go:s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, status)'
 
@@ -17812,6 +17812,9 @@ groups:
       - server/internal/kanban/router_parent_turn_test.go
       - server/internal/kanban/router_run_projection_test.go
       - server/internal/kanban/router_event_step_test.go
+      - server/internal/kanban/router_gate_step_source_test.go
+      - server/internal/kanban/router_gate_hook_step_test.go
+      - web/tests/router-run-step-rendering.test.mjs
       - server/internal/kanban/workflow_default_model_test.go
       - server/internal/scheduled/pending_identity_test.go
       - server/internal/scheduled/workflow_runner_test.go
