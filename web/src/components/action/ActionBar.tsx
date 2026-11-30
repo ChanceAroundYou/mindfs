@@ -146,6 +146,23 @@ export function ActionBar(props: ActionBarProps) {
     accentHex,
   } = useActionBar(props);
 
+  const handleAgentLogin = React.useCallback(
+    async (targetAgent: string) => {
+      if (targetAgent !== "codex" || !onSendMessage) return;
+      await onSendMessage(
+        "/login",
+        "chat",
+        "codex",
+        model,
+        agentMode,
+        effort,
+        fastService,
+        shell,
+      );
+    },
+    [onSendMessage, model, agentMode, effort, fastService, shell],
+  );
+
   // 看板/工作台：不渲染输入区。移动端呼出左右侧栏的按钮已搬进 AppShell 的顶栏。
   if (hideComposer) {
     return null;
@@ -350,6 +367,7 @@ export function ActionBar(props: ActionBarProps) {
                 showCancel={showCancel}
                 handleCancel={handleCancel}
                 handleSend={handleSend}
+                onAgentLogin={handleAgentLogin}
                 cancelling={cancelling}
                 canSend={canSend}
                 t={t}

@@ -1,11 +1,16 @@
+import { useState } from "react";
 import type { AgentStatus } from "../../shared/agentTypes";
 import type { I18nContextValue } from "../../i18n/index";
+import { copyText } from "../../platform/clipboard";
 import { parseAgentErrorDetails, parseAgentErrorMessage } from "./agentSelectorUtils";
+
+const ANTIGRAVITY_LOGIN_COMMAND = "agy acp --login";
 
 export type AgentSelectorErrorBannerProps = {
   errorAgentStatus: AgentStatus;
   handleAgentRestart: (targetAgent: string) => void | Promise<void>;
   onAgentRestart?: (agent: string) => void | Promise<void>;
+  onAgentLogin?: (agent: string) => void | Promise<void>;
   restartingAgent: string | null;
   t: I18nContextValue["t"];
 };
@@ -16,8 +21,22 @@ export type AgentSelectorErrorBannerProps = {
  * 留在宿主里只会把左右两列的逻辑搅在一起。
  */
 export function AgentSelectorErrorBanner({
-  errorAgentStatus, handleAgentRestart, onAgentRestart, restartingAgent, t,
+  errorAgentStatus, handleAgentRestart, onAgentRestart, onAgentLogin, restartingAgent, t,
 }: AgentSelectorErrorBannerProps) {
+  const [loginCommandCopied, setLoginCommandCopied] = useState(false);
+  const agentName = errorAgentStatus.name.toLowerCase();
+  const showCodexLogin = agentName === "codex" && Boolean(onAgentLogin);
+  const showAntigravityLogin = agentName === "antigravity";
+
+  const copyLoginCommand = async () => {
+    try {
+      await copyText(ANTIGRAVITY_LOGIN_COMMAND);
+      setLoginCommandCopied(true);
+    } catch {
+      // 剪贴板不可用时保留命令可见，用户仍可手动复制。
+    }
+  };
+
   return (
               <div
                 style={{
@@ -144,6 +163,111 @@ export function AgentSelectorErrorBanner({
                     </div>
                   ),
                 )}
+                {showCodexLogin ? (
+                  <div
+                    style={{
+                      marginTop: "10px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: "var(--text-secondary)",
+                        fontSize: "11px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {t("agent.codexLoginHint")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void onAgentLogin?.("codex");
+                      }}
+                      style={{
+                        border: "1px solid rgba(217, 119, 6, 0.32)",
+                        borderRadius: "8px",
+                        background: "rgba(217, 119, 6, 0.1)",
+                        color: "#b45309",
+                        cursor: "pointer",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        padding: "6px 10px",
+                      }}
+                    >
+                      {t("agent.codexLogin")}
+                    </button>
+                  </div>
+                ) : null}
+                {showAntigravityLogin ? (
+                  <div
+                    style={{
+                      marginTop: "10px",
+                      padding: "10px 12px",
+                      borderRadius: "10px",
+                      background: "rgba(0, 0, 0, 0.03)",
+                      border: "1px solid var(--menu-divider)",
+                      color: "var(--text-secondary)",
+                      fontSize: "11px",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div>{t("agent.antigravityLoginHint")}</div>
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <code
+                        style={{
+                          flex: "1 1 auto",
+                          minWidth: 0,
+                          padding: "5px 8px",
+                          borderRadius: "7px",
+                          background: "var(--surface-2, rgba(0,0,0,0.05))",
+                          color: "var(--text-primary)",
+                          fontFamily:
+                            "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                          fontSize: "11px",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {ANTIGRAVITY_LOGIN_COMMAND}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void copyLoginCommand();
+                        }}
+                        style={{
+                          border: "1px solid var(--menu-divider)",
+                          borderRadius: "7px",
+                          background: "var(--surface-2, rgba(0,0,0,0.05))",
+                          color: "var(--text-secondary)",
+                          cursor: "pointer",
+                          fontSize: "11px",
+                          padding: "5px 8px",
+                        }}
+                      >
+                        {loginCommandCopied
+                          ? t("agent.loginCommandCopied")
+                          : t("agent.copyLoginCommand")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
   );
 }

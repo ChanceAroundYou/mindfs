@@ -23,6 +23,7 @@ export type AgentSelectorProps = {
   onLongContextChange?: (enabled: boolean) => void;
   onFastServiceChange?: (fastService?: "" | "on" | "off") => void;
   onAgentRestart?: (agent: string) => void | Promise<void>;
+  onAgentLogin?: (agent: string) => void | Promise<void>;
   compact?: boolean;
   warnUnavailable?: boolean;
   menuPlacement?: "top" | "bottom";

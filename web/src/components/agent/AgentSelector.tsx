@@ -191,7 +191,8 @@ export function AgentSelector(props: AgentSelectorProps) {
               parseAgentErrorMessage(errorAgentStatus.error) ? (
                 <AgentSelectorErrorBanner
                   errorAgentStatus={errorAgentStatus} handleAgentRestart={handleAgentRestart}
-                  onAgentRestart={rest.onAgentRestart} restartingAgent={restartingAgent} t={t}
+                  onAgentRestart={rest.onAgentRestart} onAgentLogin={rest.onAgentLogin}
+                  restartingAgent={restartingAgent} t={t}
                 />
               ) : submenuAgentStatus ? (
                 <>

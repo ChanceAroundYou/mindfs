@@ -47,6 +47,7 @@ export type ActionBarControlsProps = {
   setLongContext: (enabled: boolean) => void;
   setAgents: (agents: AgentStatus[]) => void;
   onAgentRestart: (agent: string) => Promise<void>;
+  onAgentLogin?: (agent: string) => void | Promise<void>;
   isSelectedAgentUnavailable: boolean;
   setAgentSelectorOpen: (open: boolean) => void;
   shell: string;
@@ -101,6 +102,7 @@ export function ActionBarControls(props: ActionBarControlsProps) {
     setLongContext,
     setAgents,
     onAgentRestart,
+    onAgentLogin,
     isSelectedAgentUnavailable,
     setAgentSelectorOpen,
     shell,
@@ -184,6 +186,7 @@ export function ActionBarControls(props: ActionBarControlsProps) {
               fastService={fastService}
               onFastServiceChange={(nextFastService) => setFastService(nextFastService || "")}
               onAgentRestart={onAgentRestart}
+              onAgentLogin={onAgentLogin}
               compact={true}
               warnUnavailable={isSelectedAgentUnavailable}
               defaultExpandOptions
