@@ -945,7 +945,7 @@ groups:
     why: "定时任务与看板一样必须每账户一个实例（执行时用本账户的 session manager）；偏好是共享的（全账户），提示词/模板不共享；更新走主节点的控制面。"
     anchors:
       - 'server/internal/webpush/store.go:CUSTOM(G-AJ)'
-      - 'server/internal/scheduled/tasks.go:BroadcastSessionCreated'
+      - server/internal/scheduled/tasks_runner.go:RunSavedWorkflow
       - 'web/src/services/webPush.ts:controlPath("/api/web-push/'
       - 'web/src/components/agent/useCodexRateLimit.ts:fetchCodexRateLimits(agent, nodeId)'
     files:
@@ -1606,7 +1606,6 @@ groups:
       - "server/internal/api/ws_session_message.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
       - "server/internal/api/ws_session_message.go:OnSubAgentTurnFinished: func(sessionKey, id string)"
       - "server/internal/api/appcontext_workflow.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
-      - "server/internal/scheduled/tasks_runner.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
       - server/internal/api/usecase/session_subagent_stream.go:persistCtx := session.WithExchangeSource(context.Background(), session.ExchangeSourceLive)
       - server/internal/api/usecase/session_subagents.go:return true
       - server/internal/api/usecase/session_send.go:defer claudeSubagents.FinishAll()
@@ -1810,7 +1809,6 @@ groups:
       - server/internal/api/appcontext_activity.go:return s.runWorkflowTurn(ctx, req)
       - server/internal/api/ws_session_message.go:runSessionMessage
       - "server/internal/api/ws_session_message.go:h.startNextQueuedSessionMessage(rootID, key)\n\t}()"
-      - server/internal/scheduled/tasks.go:SessionActivityBroadcaster
       - server/internal/agent/codex/session.go:handleStreamedEvents
 
   - id: G-BG
@@ -8813,7 +8811,7 @@ groups:
       - 'server/internal/kanban/service_activity_output_text.go:"route": true,'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) UpdateTaskResultSummary(ctx context.Context, taskID, summary string) error {'
       - 'server/internal/kanban/task_store_migrate.go:result_summary TEXT NOT NULL DEFAULT '''''
-      - 'server/internal/api/http_task_overview.go:ResultSummary:    task.ResultSummary,'
+      - 'server/internal/api/http_task_overview.go:ResultSummary:     task.ResultSummary,'
       - 'web/src/components/task/TaskCardRows.tsx:data-testid="task-card-result"'
 
   # ── 隔离 ConfigDir 的 Claude 会话继承用户 provider 凭据 ────────────────────

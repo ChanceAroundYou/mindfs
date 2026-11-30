@@ -185,14 +185,9 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 }
 
 func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
-	if strings.TrimSpace(in.ID) == "" {
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
 		return Task{}, errors.New("task id required")
-	}
-	if err := s.validateInput(in); err != nil {
-		return Task{}, err
-	}
-	if err := s.validateWorkflow(ctx, in); err != nil {
-		return Task{}, err
 	}
 	store, err := s.store(in.RootID)
 	if err != nil {
@@ -203,8 +198,25 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		return Task{}, err
 	}
 	for i := range tasks {
-		if tasks[i].ID != strings.TrimSpace(in.ID) {
+		if tasks[i].ID != id {
 			continue
+		}
+		legacyUpdate := noWorkflowBinding(in) && (strings.TrimSpace(tasks[i].WorkflowID) == "" ||
+			strings.TrimSpace(tasks[i].WorkflowVersionID) == "")
+		if legacyUpdate && in.Enabled && !tasks[i].Enabled {
+			return Task{}, errors.New("workflow_id required; legacy scheduled tasks cannot be re-enabled without a saved workflow")
+		}
+		if legacyUpdate {
+			if err := s.validateCommonInput(in); err != nil {
+				return Task{}, err
+			}
+		} else {
+			if err := s.validateInput(in); err != nil {
+				return Task{}, err
+			}
+			if err := s.validateWorkflow(ctx, in); err != nil {
+				return Task{}, err
+			}
 		}
 		tasks[i].Name = strings.TrimSpace(in.Name)
 		tasks[i].Enabled = in.Enabled
@@ -216,8 +228,10 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		tasks[i].FastService = strings.TrimSpace(in.FastService)
 		tasks[i].Prompt = strings.TrimSpace(in.Prompt)
 		tasks[i].NewSessionCron = strings.TrimSpace(in.NewSessionCron)
-		tasks[i].WorkflowID = strings.TrimSpace(in.WorkflowID)
-		tasks[i].WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
+		if !legacyUpdate {
+			tasks[i].WorkflowID = strings.TrimSpace(in.WorkflowID)
+			tasks[i].WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
+		}
 		tasks[i].UpdatedAt = time.Now().UTC()
 		if err := store.Save(tasks); err != nil {
 			return Task{}, err

@@ -109,3 +109,104 @@ func TestReloadRootRegistersOnlyTasksWithPinnedSavedWorkflow(t *testing.T) {
 		t.Fatalf("listed tasks = %d, want all three including legacy tasks", len(tasks))
 	}
 }
+
+func TestScheduledUpdateAllowsLegacyDisableWithoutWorkflow(t *testing.T) {
+	root := fs.NewRootInfo("scheduled-root", "scheduled-root", t.TempDir())
+	store := NewStore(root)
+	original := Task{
+		ID: "legacy", RootID: root.ID, Name: "legacy", Enabled: true,
+		TaskCron: "0 1 * * *", Prompt: "old prompt",
+	}
+	if err := store.Save([]Task{original}); err != nil {
+		t.Fatalf("seed legacy task: %v", err)
+	}
+	svc := NewService(schedulerTestRegistry{root: root})
+	validator := &workflowValidatorSpy{}
+	svc.SetWorkflowValidator(validator)
+
+	updated, err := svc.Update(context.Background(), SaveInput{
+		ID: original.ID, RootID: root.ID, Name: "renamed", Enabled: false,
+		TaskCron: "0 2 * * *", Prompt: "new prompt",
+	})
+	if err != nil {
+		t.Fatalf("legacy Update = %v, want edit and disable without workflow fields", err)
+	}
+	if updated.Name != "renamed" || updated.Enabled || updated.TaskCron != "0 2 * * *" ||
+		updated.Prompt != "new prompt" || updated.WorkflowID != "" || updated.WorkflowVersionID != "" {
+		t.Fatalf("updated task = %+v, want edited and disabled legacy task", updated)
+	}
+	stored, err := svc.findTask(root.ID, original.ID)
+	if err != nil {
+		t.Fatalf("reload legacy task: %v", err)
+	}
+	if stored.Name != updated.Name || stored.Enabled || stored.TaskCron != updated.TaskCron ||
+		stored.Prompt != updated.Prompt {
+		t.Fatalf("stored task = %+v, want persisted legacy edit without workflow fields", stored)
+	}
+	svc.mu.Lock()
+	entries := len(svc.entries[root.ID])
+	svc.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("cron entries = %d, want legacy task excluded after Update", entries)
+	}
+	if validator.calls != 0 {
+		t.Fatalf("validator calls = %d, want no validation without workflow fields", validator.calls)
+	}
+}
+
+func TestScheduledUpdateAllowsEditingEnabledLegacyWithoutWorkflow(t *testing.T) {
+	root := fs.NewRootInfo("scheduled-root", "scheduled-root", t.TempDir())
+	if err := NewStore(root).Save([]Task{{
+		ID: "legacy", RootID: root.ID, Name: "legacy", Enabled: true, TaskCron: "0 1 * * *",
+	}}); err != nil {
+		t.Fatalf("seed legacy task: %v", err)
+	}
+	svc := NewService(schedulerTestRegistry{root: root})
+
+	updated, err := svc.Update(context.Background(), SaveInput{
+		ID: "legacy", RootID: root.ID, Name: "renamed", Enabled: true, TaskCron: "0 2 * * *",
+	})
+	if err != nil {
+		t.Fatalf("enabled legacy Update = %v, want edit without workflow fields", err)
+	}
+	if updated.Name != "renamed" || updated.TaskCron != "0 2 * * *" {
+		t.Fatalf("updated task = %+v, want edited legacy task", updated)
+	}
+	svc.mu.Lock()
+	entries := len(svc.entries[root.ID])
+	svc.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("cron entries = %d, want enabled legacy task excluded from cron", entries)
+	}
+}
+
+func TestScheduledUpdateRejectsLegacyReEnableWithoutWorkflow(t *testing.T) {
+	svc, root, runner := scheduledFixture(t, Task{
+		ID: "legacy", RootID: "scheduled-root", Name: "legacy", Enabled: false, TaskCron: "0 1 * * *",
+	})
+	validator := &workflowValidatorSpy{}
+	svc.SetWorkflowValidator(validator)
+
+	_, err := svc.Update(context.Background(), SaveInput{
+		ID: "legacy", RootID: root.ID, Name: "changed", Enabled: true, TaskCron: "0 2 * * *",
+	})
+	if err == nil || !strings.Contains(err.Error(), "workflow_id") {
+		t.Fatalf("legacy re-enable error = %v, want saved workflow requirement", err)
+	}
+	stored, err := svc.findTask(root.ID, "legacy")
+	if err != nil {
+		t.Fatalf("reload legacy task: %v", err)
+	}
+	if stored.Enabled || stored.Name != "legacy" || stored.TaskCron != "0 1 * * *" {
+		t.Fatalf("stored task = %+v, want unchanged disabled legacy task", stored)
+	}
+	if validator.calls != 0 {
+		t.Fatalf("validator calls = %d, want no validation without workflow fields", validator.calls)
+	}
+	if _, err := svc.RunNow(context.Background(), root.ID, "legacy"); err == nil {
+		t.Fatal("legacy RunNow unexpectedly succeeded")
+	}
+	if runner.called {
+		t.Fatal("legacy update/run called saved workflow runner")
+	}
+}

@@ -22,6 +22,21 @@ func (s *Service) store(rootID string) (*Store, error) {
 }
 
 func (s *Service) validateInput(in SaveInput) error {
+	if err := s.validateCommonInput(in); err != nil {
+		return err
+	}
+	if strings.TrimSpace(in.WorkflowID) == "" {
+		return errors.New("workflow_id required; scheduled tasks must use a saved workflow")
+	}
+	if strings.TrimSpace(in.WorkflowVersionID) == "" {
+		return errors.New("workflow_version_id required; scheduled tasks must pin a published workflow version")
+	}
+	return nil
+}
+
+// Legacy tasks were persisted before workflow bindings were required. They stay
+// editable (including disable) without a binding, but cannot be re-enabled or run.
+func (s *Service) validateCommonInput(in SaveInput) error {
 	if strings.TrimSpace(in.RootID) == "" {
 		return errors.New("root id required")
 	}
@@ -39,13 +54,11 @@ func (s *Service) validateInput(in SaveInput) error {
 			return fmt.Errorf("invalid new session crontab: %w", err)
 		}
 	}
-	if strings.TrimSpace(in.WorkflowID) == "" {
-		return errors.New("workflow_id required; scheduled tasks must use a saved workflow")
-	}
-	if strings.TrimSpace(in.WorkflowVersionID) == "" {
-		return errors.New("workflow_version_id required; scheduled tasks must pin a published workflow version")
-	}
 	return nil
+}
+
+func noWorkflowBinding(in SaveInput) bool {
+	return strings.TrimSpace(in.WorkflowID) == "" && strings.TrimSpace(in.WorkflowVersionID) == ""
 }
 
 func (s *Service) findTask(rootID, id string) (Task, error) {
