@@ -19189,6 +19189,7 @@ groups:
       - 'server/internal/agent/acp/process_lifecycle.go:p.authMethods = cloneAuthMethods(resp.AuthMethods)'
       - 'server/internal/agent/acp/login_terminal.go:const terminalLoginTimeout = 5 * time.Minute'
       - 'server/internal/agent/acp/login_terminal.go:status("success", progress, "")'
+      - 'server/internal/agent/acp/login_terminal.go:terminal_login.finish'
       - 'server/internal/agent/acp/login_terminal_unix.go:pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})'
       - 'server/internal/agent/acp/login_terminal_windows.go:startTerminalLoginProcess uses plain pipes on Windows'
       - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'

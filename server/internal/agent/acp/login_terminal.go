@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"strings"
@@ -100,12 +101,16 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 	loginID := fmt.Sprintf("terminal-%s-%d", strings.TrimSpace(opts.AgentName), time.Now().UnixNano())
 	waitCtx, cancel := context.WithTimeout(ctx, terminalLoginTimeout)
 	defer cancel()
-	stream, err := startTerminalLoginProcess(waitCtx, opts.Command, terminalLoginArgs(opts.Args), opts.Env, opts.Cwd)
+	loginArgs := terminalLoginArgs(opts.Args)
+	log.Printf("[agent/acp] terminal_login.begin agent=%s login_id=%s command=%s args=%q", opts.AgentName, loginID, opts.Command, loginArgs)
+	stream, err := startTerminalLoginProcess(waitCtx, opts.Command, loginArgs, opts.Env, opts.Cwd)
 	if err != nil {
+		log.Printf("[agent/acp] terminal_login.start_error agent=%s login_id=%s err=%v", opts.AgentName, loginID, err)
 		return err
 	}
 	defer stream.close()
 
+	progress := deviceCodeProgress{}
 	status := func(state string, progress deviceCodeProgress, errText string) {
 		emit(types.LoginNotice{
 			Status:          state,
@@ -115,8 +120,16 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 			Error:           errText,
 		})
 	}
+	finish := func(err error) error {
+		result := finishTerminalLogin(err, progress, status)
+		if result != nil {
+			log.Printf("[agent/acp] terminal_login.finish agent=%s login_id=%s status=error err=%v has_url=%t has_code=%t", opts.AgentName, loginID, result, progress.URL != "", progress.Code != "")
+		} else {
+			log.Printf("[agent/acp] terminal_login.finish agent=%s login_id=%s status=success has_url=%t has_code=%t", opts.AgentName, loginID, progress.URL != "", progress.Code != "")
+		}
+		return result
+	}
 
-	progress := deviceCodeProgress{}
 	status("running", progress, "")
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- stream.wait() }()
@@ -129,20 +142,21 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 				// be finishing its exit status.
 				select {
 				case err := <-waitCh:
-					return finishTerminalLogin(err, progress, status)
+					return finish(err)
 				case <-waitCtx.Done():
-					return finishTerminalLogin(waitCtx.Err(), progress, status)
+					return finish(waitCtx.Err())
 				}
 			}
 			if progress.parse(line) {
+				log.Printf("[agent/acp] terminal_login.progress agent=%s login_id=%s has_url=%t has_code=%t", opts.AgentName, loginID, progress.URL != "", progress.Code != "")
 				status("running", progress, "")
 			}
 		case err := <-waitCh:
 			drainTerminalLines(stream.lines, &progress, status)
-			return finishTerminalLogin(err, progress, status)
+			return finish(err)
 		case <-waitCtx.Done():
 			drainTerminalLines(stream.lines, &progress, status)
-			return finishTerminalLogin(waitCtx.Err(), progress, status)
+			return finish(waitCtx.Err())
 		}
 	}
 }
