@@ -18470,3 +18470,28 @@ groups:
       - 'web/tests/session-child-tree.test.mjs:reveal follows the selected session'
       - 'web/tests/session-task-group.test.mjs:任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次'
       - 'web/tests/session-child-tree-mode.test.mjs:运行链不参与；选中会话只在切换时一次性展开到可见'
+  - id: G-TP
+    title: "ask 等待回答期间拒绝取消回合"
+    kind: fix
+    symptom: "刷新或切换会话后，ask 还没来得及点就变成 failed / turn canceled，卡片显示已关闭。"
+    why: "前端 refresh / switch 补发的 session.cancel 会无条件调用 agent 的 CancelCurrentTurn，Claude/Codex 适配器随即收口仍在等待的 ask。等用户回答不是可中断的计算，卡片必须留到答案提交；丢掉这个门禁后用户会在能点之前看到 Closed。"
+    boundary: "Only turns with a registered ask_user waiter reject cancel; answered or non-ask turns keep the original stop behavior."
+    files:
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_turn_registry_test.go
+      - server/internal/agent/claude/session_ask_user.go
+      - server/internal/agent/claude/session_ask_user_test.go
+      - server/internal/agent/codex/session_ask_user.go
+      - server/internal/agent/codex/session_ask_user_test.go
+      - docs/plans/2026-11-30-ask-cancel-guard.md
+    tests:
+      - server/internal/api/usecase/session_turn_registry_test.go
+      - server/internal/agent/claude/session_ask_user_test.go
+      - server/internal/agent/codex/session_ask_user_test.go
+    anchors:
+      - 'server/internal/api/usecase/session.go:type pendingQuestionSession interface {'
+      - 'server/internal/api/usecase/session.go:reason=ask_waiting'
+      - 'server/internal/api/usecase/session_turn_registry_test.go:TestCancelSessionTurnKeepsWaitingAskAlive'
+      - 'server/internal/agent/claude/session_ask_user.go:func (s *session) HasPendingQuestion() bool {'
+      - 'server/internal/agent/codex/session_ask_user.go:func (s *session) HasPendingQuestion() bool {'
+      - 'server/internal/agent/codex/session_ask_user_test.go:TestHasPendingQuestionTracksWaiters'
