@@ -98,6 +98,16 @@ func TestSettleSessionTurnEmitsOneEventPerTurn(t *testing.T) {
 	if ev.TurnID == "" {
 		t.Fatal("event has no deterministic turn id")
 	}
+	if ev.StepKind != RouterStepKindReply || ev.StepID != "turn-a" {
+		t.Fatalf("reply Step = kind %q id %q, want reply/turn-a", ev.StepKind, ev.StepID)
+	}
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Steps) != 1 || projection.Steps[0].Kind != RouterStepKindReply {
+		t.Fatalf("reply projection = %+v, want one Reply Step", projection.Steps)
+	}
 	if got := routerEventPayloadString(ev.PayloadJSON, "excerpt"); !strings.Contains(got, "会话列表") {
 		t.Fatalf("event excerpt = %q", got)
 	}

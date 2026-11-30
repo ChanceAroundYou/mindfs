@@ -194,6 +194,8 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		TurnID:         routerEventTurnID(turnID, RouterEventTurnSettled, instanceKey),
 		UserActivityID: userActivityID,
 		PayloadJSON:    string(raw),
+		StepID:         turnID,
+		StepKind:       RouterStepKindReply,
 		CreatedAt:      now,
 	}
 	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, nodeRun)
