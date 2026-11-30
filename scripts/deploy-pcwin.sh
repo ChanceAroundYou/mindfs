@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 单独部署 pc-win（Windows 边控端 / edge，role=edge，监听 0.0.0.0:7332）。
+# 单独部署 pc（Windows 边控端：新角色 edge；旧称 pc-win，旧配置写 role=control +
+# control_sync.role=edge，启动时归一为 edge），监听 0.0.0.0:7332。
 # 用法: bash scripts/deploy-pcwin.sh [VERSION]
 #   VERSION 省略时从 git derive。
 set -euo pipefail
