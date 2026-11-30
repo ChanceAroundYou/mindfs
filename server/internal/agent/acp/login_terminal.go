@@ -138,9 +138,31 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 				status("running", progress, "")
 			}
 		case err := <-waitCh:
+			drainTerminalLines(stream.lines, &progress, status)
 			return finishTerminalLogin(err, progress, status)
 		case <-waitCtx.Done():
+			drainTerminalLines(stream.lines, &progress, status)
 			return finishTerminalLogin(waitCtx.Err(), progress, status)
+		}
+	}
+}
+
+// drainTerminalLines gives the reader a short window to deliver output already
+// buffered when the child exits, so a fast failure cannot hide the URL/code.
+func drainTerminalLines(lines <-chan string, progress *deviceCodeProgress, status func(string, deviceCodeProgress, string)) {
+	timer := time.NewTimer(500 * time.Millisecond)
+	defer timer.Stop()
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				return
+			}
+			if progress.parse(line) {
+				status("running", *progress, "")
+			}
+		case <-timer.C:
+			return
 		}
 	}
 }
