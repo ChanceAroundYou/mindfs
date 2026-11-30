@@ -55,7 +55,7 @@ worker 也能用；relay 隧道明确拒绝 `/local` 前缀。worker 没有 `sta
 ## 路由归属
 
 - 控制面：`/api/auth`、`/api/users`、`/api/preferences`、`/api/prompts`、`/api/pins`、
-  `/api/workflows`、`/api/web-push`、`/api/nodes`、`/api/node-info`、`/api/token-station`、
+  `/api/workflows`、`/api/web-push`、`/api/nodes`、`/api/node-info`、
   `/api/app/update`、`/api/channels/feishu/relay`、`/api/control-plane`。
   前端走 `controlPath`（不接受 nodeId）；edge 在线时代理到 controller，离线用本地副本。
 - 数据面：`/api/dirs`、`/api/sessions`、`/api/tasks`、`/api/tree`、`/api/file`、`/api/git/*`，
