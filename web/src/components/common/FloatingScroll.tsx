@@ -3,9 +3,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 /**
  * 浮动滚动条容器：隐藏原生滚动条，改用浮在内容上的细拇指。
  *
- * 为什么不用原生滚动条：全局 `::-webkit-scrollbar { width: 6px }` 会占宽度，
- * 把每列卡片挤窄 6px（用户 2026-10-07 要求「滚动条不要占宽度，浮动在任务卡上面」）。
- * `overflow: overlay` 已废弃且 Firefox 不支持，跨端行为不一致，所以自绘。
+ * 为什么不用原生滚动条：原生滚动条宽度会占布局（历史上是 6px），把每列卡片
+ * 挤窄（用户 2026-10-07 要求「滚动条不要占宽度，浮动在任务卡上面」；2026-11-30
+ * 要求所有滚动条都不占空间且主动隐藏）。`overflow: overlay` 已废弃且 Firefox
+ * 不支持，跨端行为不一致，所以自绘。
  *
  * 结构三层：包裹层（position:relative，不滚动）→ 滚动容器（原生滚动条隐藏）→ 浮动拇指。
  * 拇指是包裹层的绝对定位子节点，`pointerEvents: none`，不挡点击。

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ViewHeader } from "../../layout/ViewHeader";
+import { FloatingScroll } from "../common/FloatingScroll";
 import { useI18n } from "../../i18n/index";
 import { unreadCompletedSubscribe, unreadKeyOfSession } from "../../shared/unreadCompleted";
 import { SessionCardMemo } from "./SessionCard";
@@ -270,9 +271,11 @@ export function SessionList({
         </div>
       ) : null}
 
-      {/* 顶部留白 ≥ 徽标拓位高度：第一行选中时底色要向上拓 TOP_BADGE_LIFT_PX 包住徽标，
+      {/* G-TT：会话列表滚动容器用 FloatingScroll —— 原生滚动条不占宽度，
+          浮动拇指在滚动/悬停时出现，停下后自动淡出。
+          顶部留白 ≥ 徽标拓位高度：第一行选中时底色要向上拓 TOP_BADGE_LIFT_PX 包住徽标，
           留 8px 会把它削掉 1px（滚动容器按 padding box 裁剪）。 */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `${TOP_BADGE_LIFT_PX}px 8px 8px` }}>
+      <FloatingScroll style={{ padding: `${TOP_BADGE_LIFT_PX}px 8px 8px` }}>
         {!sessions.length ? (
           emptyText ? (
             <div
@@ -374,7 +377,7 @@ export function SessionList({
             ) : null}
           </div>
         )}
-      </div>
+      </FloatingScroll>
       <style>{`
         @keyframes mindfs-bound-pulse {
           0%, 100% { opacity: 1; box-shadow: 0 0 0 1.5px rgba(37,99,235,0.14); }

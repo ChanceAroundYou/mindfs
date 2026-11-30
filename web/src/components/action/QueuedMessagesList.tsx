@@ -29,7 +29,7 @@ export function QueuedMessagesList(props: QueuedMessagesListProps) {
         padding: "0 0 8px",
         maxHeight: isMobile ? "116px" : "144px",
         overflowY: "auto",
-        scrollbarWidth: "thin",
+        scrollbarWidth: "none",
       }}
     >
       {queuedMessages.map((item) => (

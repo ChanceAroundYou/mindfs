@@ -758,22 +758,7 @@ body {
 
 .mindfs-ansi-output {
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
-}
-
-.mindfs-ansi-output::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-.mindfs-ansi-output::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.mindfs-ansi-output::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
-  border-radius: 999px;
+  /* G-TT：跟着全局隐藏规则走，不再单独给 4px 原生滚动条挤内容宽度。 */
 }
 
 @media (max-width: 767px) {
@@ -1232,23 +1217,18 @@ body[data-plugin-theme="1"] [data-slot="drawer-content"] {
   background: transparent;
 }
 
-/* Scrollbar styling */
+/* G-TT 2026-11-30：原生滚动条一律不占布局空间，也不主动露出来。
+   WebKit 把宽高归零并 display:none；标准属性兜住 Firefox。需要位置反馈的
+   容器用 FloatingScroll 自绘浮在内容上的细拇指（滚动时出现、停止后淡出）。 */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.3);
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(107, 114, 128, 0.5);
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* 浮动滚动条（FloatingScroll）：原生滚动条隐藏，由组件自绘的细拇指代替，不占宽度 */

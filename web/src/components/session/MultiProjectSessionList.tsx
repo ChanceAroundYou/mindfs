@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { unreadCompletedSubscribe, unreadKeyOfSession } from "../../shared/unreadCompleted";
 import { NodeBadgeHeader } from "../account/NodeBadgeHeader";
 import { ViewHeader } from "../../layout/ViewHeader";
+import { FloatingScroll } from "../common/FloatingScroll";
 import { PALETTE } from "../../shared/nodePalette";
 import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
 import { SessionCardMemo } from "./SessionCard";
@@ -117,7 +118,8 @@ export function MultiProjectSessionList({
         </div>
         {headerAction ? <div style={{ display: "inline-flex", alignItems: "center" }}>{headerAction}</div> : null}
       </ViewHeader>
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px" }}>
+      {/* G-TT：与单项目侧栏一致，列表滚动条不占宽度且滚动后自动淡出。 */}
+      <FloatingScroll style={{ padding: "8px" }}>
         {loading && groups.length === 0 ? (
           <div style={{ fontSize: "12px", color: "var(--text-secondary)", padding: "18px", textAlign: "center" }}>{t("sessionList.loading")}</div>
         ) : groups.length === 0 ? (
@@ -260,7 +262,7 @@ export function MultiProjectSessionList({
             })}
           </div>
         )}
-      </div>
+      </FloatingScroll>
       <style>{`
         @keyframes mindfs-bound-pulse {
           0%, 100% { opacity: 1; box-shadow: 0 0 0 1.5px rgba(37,99,235,0.14); }

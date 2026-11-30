@@ -82,7 +82,7 @@ export function CandidateDropdown({
         overflowY: "auto",
         maxHeight: isMobile ? "min(55vh, 416px)" : "320px",
         WebkitOverflowScrolling: "touch",
-        scrollbarWidth: "thin",
+        scrollbarWidth: "none",
         zIndex: 20,
       }}
     >
