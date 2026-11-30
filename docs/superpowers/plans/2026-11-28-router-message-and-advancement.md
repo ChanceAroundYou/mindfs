@@ -1,5 +1,7 @@
 # Router 消息与推进 Implementation Plan
 
+> 状态（2026-11-30 对账）：收敛稿阶段 A 的实现已提交（G-TA：`d31ef410`、`8caaeafb`、`514326b7`、`a6115c98`、`f794c737`、`39e77faa`；跨触发进度去重补测 `5ee957b6`）。原 checklist 复选框未回填是执行记录状态，不代表代码缺失。本计划只覆盖阶段 A；Run / Step 轨迹、Team 与调度由 `2026-11-29-dynamic-workflow-run-trajectory.md` 承接，最终门禁与验收在其 Task 7 收口，不宣称 A–D 全部完成。
+
 > Scope IDs: G-TA（claimed 2026-11-29T13:22Z）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

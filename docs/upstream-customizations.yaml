@@ -17722,6 +17722,9 @@ groups:
       - server/internal/kanban/service_turn_settled.go
     tests:
       - server/internal/kanban/router_continuation_test.go
+      - server/internal/kanban/router_coordinate_turn_test.go
+      - server/internal/kanban/router_event_effect_test.go
+      - server/internal/kanban/router_inspection_turn_test.go
       - server/internal/kanban/router_settle_summary_test.go
       - server/internal/kanban/router_turn_settled_summary_test.go
       - server/internal/kanban/router_task_health_test.go
@@ -17767,6 +17770,28 @@ groups:
       - web/src/components/task/runTimelineModel.ts
       - web/src/shared/taskComments.ts
       - server/internal/api/http_workflow_node_runs.go
+      # 2026-11-30 对账：补登本分支已提交但此前只被其它组宽泛命中的精确路径。
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/internal/api/http_task_overview.go
+      - server/internal/api/scheduled_workflow.go
+      - server/internal/kanban/router_event_sources.go
+      - server/internal/kanban/router_run_projection.go
+      - server/internal/kanban/service_turn_settled.go
+      - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/scheduled/tasks.go
+      - server/internal/scheduled/tasks_runner.go
+      - server/internal/scheduled/tasks_service.go
+      - web/src/components/task/ScheduledAgentTaskDialog.tsx
+      - web/src/components/task/ScheduledAgentTaskList.tsx
+      - web/src/components/task/taskCardActions.ts
+      - web/src/components/task/useScheduledAgentTaskDialog.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/services/scheduledTasks.ts
+      - web/src/shared/scheduledTaskTypes.ts
+      - web/src/shared/taskTypes.ts
     tests:
       - server/internal/kanban/router_event_store_test.go
       - server/internal/kanban/router_event_types_test.go
@@ -17782,6 +17807,16 @@ groups:
       - web/tests/run-timeline-readable.test.mjs
       - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/task-detail-open-session-closes-panel.test.mjs
+      # 2026-11-30 对账：把本分支新增测试逐条登记，含 G-TA 跨触发去重用例的 G-TB 归属。
+      - server/internal/api/http_tasks_overview_card_parity_test.go
+      - server/internal/api/scheduled_workflow_test.go
+      - server/internal/kanban/route_say_repetition_test.go
+      - server/internal/kanban/router_parent_turn_test.go
+      - server/internal/kanban/router_run_projection_test.go
+      - server/internal/kanban/workflow_default_model_test.go
+      - server/internal/scheduled/pending_identity_test.go
+      - server/internal/scheduled/workflow_runner_test.go
+      - web/tests/scheduled-workflow-contract.test.mjs
     anchors:
       - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
       - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
@@ -17793,3 +17828,6 @@ groups:
       - 'web/src/components/task/TaskInspectEntries.tsx:export function TaskInspectEntries'
       - 'web/src/components/task/RunViewEntry.tsx:export function RunViewEntry'
       - 'web/src/components/task/RunTimeline.tsx:export function RunTimeline'
+      - 'server/internal/kanban/router_event_store.go:parent_turn_id     TEXT NOT NULL DEFAULT'
+      - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
+      - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'

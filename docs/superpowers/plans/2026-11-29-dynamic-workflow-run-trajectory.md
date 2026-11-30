@@ -1,11 +1,24 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
 - 日期：2026-11-29
-- 状态：执行中（Task 0–6 已完成；Task 7 进行中）
+- 状态：执行中（Task 0–6 有实现提交与部分 reviewer 证据；Task 7 的后端、前端绑定与派发语义已提交，最终门禁 / fresh final reviewer / 本计划验收未完成）
+- 阶段口径：收敛稿阶段 A 已落地；阶段 B 仍缺 Step 实体与重建证据；阶段 C（Team Mode / Connector）和阶段 D（DAG / 技能 / 记忆 / 调度产品化）按规格属后续扩展，本计划不交付完整 A–D。
 - 前置设计：`docs/superpowers/specs/2026-11-28-router-task-owner-design.md`
 - 前置实现计划：`docs/superpowers/plans/2026-11-28-router-message-and-advancement.md`
 - 产品收敛：`docs/superpowers/specs/2026-11-28-router-raven-aionui-convergence.md`
 - 外部调研：`docs/research/raven-aionui-mindfs.md`
+
+## 2026-11-30 进度对账（提交事实与未完成项）
+
+- Task 0：范围与现有能力对账已写入计划，Scope: G-TB 已认领，登记提交 `b8d77d5f`。
+- Task 1：事件信封 `2c7d41bc`；事件来源运行轨迹元数据 `4c5a0ba0`；`parent_turn_id` 的 schema / 迁移 / 投影透传 / 前端类型与定向测试已由 `d8981d0e` 提交（旧事件读空串、未知父 Turn 只保留关系）。早期审计把它记为缺失，现已落地，仍待独立 reviewer 与全量门禁复核。
+- Task 2：Run / Agent Turn 投影 `9da45192`、`8936eea9`、`070d44d1`；任务卡轨迹 `070d44d1`。投影只有 segments / turns / event_ids，没有独立 Step 实体或 Run→Turn→Step 重建，阶段 B 的 Step 契约未完成。
+- Task 3：只有「现有能力核验」，没有独立实现提交；节点 `harness + model` 可以逐节点配置，但能力兼容选择 / 回退（规格 §319–321、本计划 Task 3）未实现，B2 等动作仍走现有硬门。
+- Task 4：任务卡与轨迹展示 `070d44d1`、投影字段 parity `e12fc70c`；跨触发进度去重与同文总结补测 `5ee957b6`（该用例同时登记在 G-TA / G-TB，消除 Scope 归属冲突）。
+- Task 5：失败节点 / 任务卡续跑统一 `03cf3264`，进度标记 `a544dce6`；未见与 Step 身份绑定的证据。
+- Task 6：成功门槛 `a3c48928`、来源记录与持久化 `d1ae145a` / `8ed0a96a`、状态标记 `63a34a10`；变量参数化、artifact 引用与权限沿用仅见代码路径，缺独立验收记录。
+- Task 7：定时任务只跑已保存 Workflow 版本 `8600fb17`、前端绑定已发布版本 `4591f6cb`、派发成功不再标记 Workflow 完成 `5c5fb6fc`；本轮完成注册表精确路径 / 测试登记与索引、历史同步。最终门禁、fresh final reviewer 与计划验收仍未完成，不宣称 Task 7 通过。
+- 阻塞：全量 Go / 前端门禁未取得整体绿灯证据（先前审计记录本 worktree 缺 vitest 二进制与 kanban SQLite 测试干扰）；Task 0–6 未见全员 reviewer clean 记录（现有证据仅 Task 5 独立 reviewer 通过、Task 6 保存 reviewer clean）；收敛稿阶段 C 的 Leader / Teammate runtime 与 capability profile、阶段 D 的 DAG / 技能 / 记忆产品化均不属于本计划已交付范围。
 
 ## 目标
 
