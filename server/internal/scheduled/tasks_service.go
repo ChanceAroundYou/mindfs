@@ -38,27 +38,30 @@ func (s *Store) List() ([]Task, error) {
 }
 
 type Service struct {
-	registry    usecase.Registry
-	usecase     *usecase.Service
-	broadcaster SessionActivityBroadcaster
-	parser      cron.Parser
-	cron        *cron.Cron
+	registry usecase.Registry
+	parser   cron.Parser
+	cron     *cron.Cron
 
-	mu      sync.Mutex
-	entries map[string][]cron.EntryID
-	running map[string]bool
+	mu             sync.Mutex
+	entries        map[string][]cron.EntryID
+	running        map[string]bool
+	workflowRunner WorkflowRunner
 }
 
-func NewService(registry usecase.Registry, broadcaster SessionActivityBroadcaster) *Service {
+// WorkflowRunner is the only scheduler execution path. It resolves a
+// published workflow version; the scheduler never accepts an inline graph.
+type WorkflowRunner interface {
+	RunSavedWorkflow(ctx context.Context, rootID, workflowID, versionID string) error
+}
+
+func NewService(registry usecase.Registry) *Service {
 	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	return &Service{
-		registry:    registry,
-		usecase:     &usecase.Service{Registry: registry},
-		broadcaster: broadcaster,
-		parser:      parser,
-		cron:        cron.New(cron.WithParser(parser)),
-		entries:     map[string][]cron.EntryID{},
-		running:     map[string]bool{},
+		registry: registry,
+		parser:   parser,
+		cron:     cron.New(cron.WithParser(parser)),
+		entries:  map[string][]cron.EntryID{},
+		running:  map[string]bool{},
 	}
 }
 
@@ -80,19 +83,23 @@ func (s *Service) Start(ctx context.Context) {
 }
 
 type SaveInput struct {
-	ID             string `json:"id"`
-	RootID         string `json:"root_id"`
-	Name           string `json:"name"`
-	Enabled        bool   `json:"enabled"`
-	TaskCron       string `json:"task_cron"`
-	Agent          string `json:"agent"`
-	Model          string `json:"model"`
-	Mode           string `json:"mode"`
-	Effort         string `json:"effort"`
-	FastService    string `json:"fast_service"`
-	Prompt         string `json:"prompt"`
-	NewSessionCron string `json:"new_session_cron"`
+	ID                string `json:"id"`
+	RootID            string `json:"root_id"`
+	Name              string `json:"name"`
+	Enabled           bool   `json:"enabled"`
+	TaskCron          string `json:"task_cron"`
+	Agent             string `json:"agent"`
+	Model             string `json:"model"`
+	Mode              string `json:"mode"`
+	Effort            string `json:"effort"`
+	FastService       string `json:"fast_service"`
+	Prompt            string `json:"prompt"`
+	NewSessionCron    string `json:"new_session_cron"`
+	WorkflowID        string `json:"workflow_id"`
+	WorkflowVersionID string `json:"workflow_version_id"`
 }
+
+func (s *Service) SetWorkflowRunner(r WorkflowRunner) { s.workflowRunner = r }
 
 func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 	if err := s.validateInput(in); err != nil {
@@ -108,20 +115,22 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 	}
 	now := time.Now().UTC()
 	task := Task{
-		ID:             newID(),
-		RootID:         strings.TrimSpace(in.RootID),
-		Name:           strings.TrimSpace(in.Name),
-		Enabled:        in.Enabled,
-		TaskCron:       strings.TrimSpace(in.TaskCron),
-		Agent:          strings.TrimSpace(in.Agent),
-		Model:          strings.TrimSpace(in.Model),
-		Mode:           strings.TrimSpace(in.Mode),
-		Effort:         strings.TrimSpace(in.Effort),
-		FastService:    strings.TrimSpace(in.FastService),
-		Prompt:         strings.TrimSpace(in.Prompt),
-		NewSessionCron: strings.TrimSpace(in.NewSessionCron),
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:                newID(),
+		RootID:            strings.TrimSpace(in.RootID),
+		Name:              strings.TrimSpace(in.Name),
+		Enabled:           in.Enabled,
+		TaskCron:          strings.TrimSpace(in.TaskCron),
+		Agent:             strings.TrimSpace(in.Agent),
+		Model:             strings.TrimSpace(in.Model),
+		Mode:              strings.TrimSpace(in.Mode),
+		Effort:            strings.TrimSpace(in.Effort),
+		FastService:       strings.TrimSpace(in.FastService),
+		Prompt:            strings.TrimSpace(in.Prompt),
+		NewSessionCron:    strings.TrimSpace(in.NewSessionCron),
+		WorkflowID:        strings.TrimSpace(in.WorkflowID),
+		WorkflowVersionID: strings.TrimSpace(in.WorkflowVersionID),
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 	tasks = append(tasks, task)
 	if err := store.Save(tasks); err != nil {
@@ -163,6 +172,8 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		tasks[i].FastService = strings.TrimSpace(in.FastService)
 		tasks[i].Prompt = strings.TrimSpace(in.Prompt)
 		tasks[i].NewSessionCron = strings.TrimSpace(in.NewSessionCron)
+		tasks[i].WorkflowID = strings.TrimSpace(in.WorkflowID)
+		tasks[i].WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
 		tasks[i].UpdatedAt = time.Now().UTC()
 		if err := store.Save(tasks); err != nil {
 			return Task{}, err
@@ -210,15 +221,13 @@ func (s *Service) RunNow(ctx context.Context, rootID, id string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	if err := s.runTask(ctx, task, true); err != nil {
-		task.LastError = err.Error()
-	}
+	runErr := s.runTask(ctx, task, true)
 	updated, err := s.findTask(rootID, id)
 	if err != nil {
 		return Task{}, err
 	}
 	s.decorateTask(&updated)
-	return updated, nil
+	return updated, runErr
 }
 
 func (s *Service) ReloadRoot(rootID string) error {

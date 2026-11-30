@@ -125,7 +125,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		TaskModel: m.shared.taskConfig.Model,
 		Hygiene:   usecase.NewHygieneTrackerAt(configDir, m.shared.hygiene),
 	}
-	services.Scheduled = scheduled.NewService(services, services)
+	services.Scheduled = scheduled.NewService(services)
 	if err := normalizeRegisteredForkSessions(m.ctx, services); err != nil {
 		return nil, err
 	}
@@ -150,6 +150,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 工作流库属共享控制面数据（主节点一份），每账户的 Kanban 实例共用同一份；
 	// 不接的话 /api/workflows 一律 503，迁移入口也就无从谈起。
 	services.Kanban.Workflows = m.shared.workflows
+	services.Scheduled.SetWorkflowRunner(services)
 	// 对话式活动流事件走本账户的 WS hub（Task 7）：hub 每账户独立，跨账户不能泄漏。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
 	services.Kanban.SetRunner(services)
