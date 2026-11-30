@@ -22,6 +22,7 @@ const (
 	RouterEventRunFailed        RouterEventKind = "run_failed"
 	RouterEventGateWaiting      RouterEventKind = "gate_waiting"
 	RouterEventGateDecided      RouterEventKind = "gate_decided"
+	RouterEventStepObserved     RouterEventKind = "step_observed"
 	RouterEventRunStalled       RouterEventKind = "run_stalled"
 	RouterEventStartupReconcile RouterEventKind = "startup_reconcile"
 	// S3：直连回合没有 Run，回复行卡在 running 而主会话已空闲。
@@ -188,6 +189,12 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 	case RouterEventTurnSettled:
 		// 实例键是会话回合 id，签名里没有这个维度。
 		return "", errors.New("router event turn_settled uses RouterEventTurnInstanceKey")
+	case RouterEventStepObserved:
+		nodeRunID = strings.TrimSpace(nodeRunID)
+		if runID == "" || nodeRunID == "" {
+			return "", errors.New("router event step_observed requires run and Step identity")
+		}
+		return nodeRunID, nil
 	case RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat:
 		// 实例键按任务/回复 + 5 分钟桶，签名里没有这个维度。
 		return "", errors.New("router event health kinds use routerEventHealthInstanceKey")
@@ -202,7 +209,7 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 // knownRouterEventKind 报告 kind 是否是本版认识的事件类型。
 func knownRouterEventKind(kind RouterEventKind) bool {
 	switch kind {
-	case RouterEventRunSettled, RouterEventRunFailed, RouterEventGateWaiting, RouterEventGateDecided,
+	case RouterEventRunSettled, RouterEventRunFailed, RouterEventGateWaiting, RouterEventGateDecided, RouterEventStepObserved,
 		RouterEventRunStalled, RouterEventStartupReconcile, RouterEventDirectStalled,
 		RouterEventCompletionBlocked, RouterEventTurnSettled,
 		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:

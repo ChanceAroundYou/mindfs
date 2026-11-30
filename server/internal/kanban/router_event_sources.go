@@ -150,6 +150,7 @@ func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeR
 	}
 	ev.NodeID = strings.TrimSpace(node.NodeID)
 	ev.ExecutionSegment = ev.NodeID
+	ev.Attempt = node.Attempt
 	ev.Agent = strings.TrimSpace(node.Agent)
 	ev.Harness = strings.TrimSpace(node.Harness)
 	ev.Model = strings.TrimSpace(node.Model)
@@ -373,8 +374,63 @@ func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore,
 	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
 }
 
-// insertRouterEventForRunWithStep 在既有事件装配上附加 Step 坐标；非 gate_waiting 的
-// Step 身份进入幂等键；gate_waiting 保留历史实例级键以兼容旧行。
+// RecordRouterToolStep records a Tool Step using the provider's stable call ID.
+func (s *Service) RecordRouterToolStep(ctx context.Context, rootID, sessionKey, turnID, callID string, seq int, summary string) error {
+	return s.recordRouterActivityStep(ctx, rootID, sessionKey, turnID, "tool:"+strings.TrimSpace(callID), RouterStepKindTool, seq, summary)
+}
+
+func (s *Service) RecordRouterFileStep(ctx context.Context, rootID, sessionKey, turnID, path string, seq int, summary string) error {
+	return s.recordRouterActivityStep(ctx, rootID, sessionKey, turnID, "file:"+strings.TrimSpace(path), RouterStepKindFile, seq, summary)
+}
+
+func (s *Service) recordRouterActivityStep(ctx context.Context, rootID, sessionKey, turnID, stepID string, kind RouterStepKind, seq int, summary string) error {
+	return s.recordRouterActivityStepForRun(ctx, rootID, sessionKey, turnID, stepID, kind, seq, summary, "")
+}
+
+func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, sessionKey, turnID, stepID string, kind RouterStepKind, seq int, summary, explicitRunID string) error {
+	if s == nil || strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(turnID) == "" || strings.TrimSpace(stepID) == "" {
+		return errors.New("router activity Step identity required")
+	}
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return err
+	}
+	taskID, err := store.TaskIDForSession(ctx, sessionKey)
+	if err != nil || taskID == "" {
+		return err
+	}
+	run, err := store.WorkflowRunForTask(ctx, taskID)
+	if explicitRunID != "" {
+		run, err = store.WorkflowRunByID(ctx, explicitRunID)
+		if err == nil && run != nil && run.TaskID != taskID {
+			return errors.New("replay run does not own session task")
+		}
+	}
+	if err != nil || run == nil {
+		return err
+	}
+	var node *NodeRun
+	if explicitRunID != "" {
+		if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
+			node = &nodeRun
+		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) {
+			return nodeErr
+		}
+	} else if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
+		node = &nodeRun
+	} else if !errors.Is(nodeErr, sql.ErrNoRows) {
+		return nodeErr
+	}
+	raw, err := json.Marshal(map[string]string{"session_key": sessionKey, "identity": stepID})
+	if err != nil {
+		return err
+	}
+	ev := RouterEvent{RootID: rootID, TaskID: taskID, RunID: run.ID, Kind: RouterEventStepObserved, InstanceKey: stepID, TurnID: turnID, Summary: summary, PayloadJSON: string(raw), StepID: stepID, StepKind: kind, StepSeq: seq, CreatedAt: time.Now().UTC()}
+	applyRouterEventEnvelope(&ev, ev.Kind, node)
+	_, _, err = NewRouterStore(store.db).InsertEvent(ctx, ev)
+	return err
+}
+
 func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {

@@ -10677,7 +10677,7 @@ groups:
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
       - 'server/internal/kanban/router_read_session.go:session %s is not a session of this task'
       - 'server/internal/kanban/router_tools.go:transcripts RouterTranscriptReader'
-      - 'server/internal/kanban/service.go:routerTranscripts RouterTranscriptReader'
+      - 'server/internal/kanban/service.go:routerToolCallReplay RouterToolCallReplayReader'
       - 'server/internal/api/appcontext_router_transcript.go:func (s *AppContext) WireRouterTranscriptReader(svc *kanban.Service) {'
       - 'server/app/workspace_build.go:services.WireRouterTranscriptReader(services.Kanban)'
       - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefUnknownNodeRunDoesNotBlockNewExecution(t *testing.T) {'
@@ -13674,7 +13674,7 @@ groups:
       - 'server/internal/session/blocks_store.go:return resolveBlocks(raw, nil), nil'
       - 'server/internal/session/manager_search.go:blocks, err := m.ReadResolvedBlocks(context.Background(), s.Key)'
       - 'server/internal/api/appcontext_router_transcript.go:blocks, err := manager.ReadResolvedBlocks(ctx, sessionKey)'
-      - 'server/internal/api/appcontext_router_transcript_test.go:func TestRouterTranscriptReaderSkipsProvisionalAndStaleRevisions(t *testing.T) {'
+      - 'server/internal/api/appcontext_router_transcript_test.go:func TestRouterTranscriptReaderReplaysOnlyResolvedCompletedToolCalls(t *testing.T) {'
       - 'server/internal/session/search_blocks_test.go:func TestSearchableBlockTextsIgnoresProvisionalFragments(t *testing.T) {'
   - id: G-PF
     title: 离线优先的本地控制面：边缘副本 + 在线转发 + 离线接管（P0 基线 + P2 同步内核 + P3/P4 启动装配 + T16 模式横幅 + T17 冲突面板 + T21 双实例验收 + T24 通道认证 + T25 身份/追平锁 + T26 模式事件与横幅动作 + T27 存储卫生 + P1 安装包前端自检 + T18 节点可达性 + T19 前端清单与打包 + T20 边缘镜像与切换）

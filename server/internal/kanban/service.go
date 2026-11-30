@@ -150,7 +150,8 @@ type Service struct {
 	routerBroadcaster RouterDecisionBroadcaster
 	// routerTranscripts 是 Router 读会话转录的端口（router_read_session）。nil 时
 	// 工具显式报错，不假装能读；装配期由 api 层用 session.Manager 注入。
-	routerTranscripts RouterTranscriptReader
+	routerTranscripts    RouterTranscriptReader
+	routerToolCallReplay RouterToolCallReplayReader
 	// runResumerOverride 允许装配/测试替换「唤醒 Run」端口（S3 监管动作）。
 	// nil 时 ActivityServiceForRoot 用 Service 自身（WakeWorkflowRun）。
 	runResumerOverride ActivityRunResumer

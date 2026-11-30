@@ -253,6 +253,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 				flushThought()
 			}
 			clientUpdate := compactAgentUpdate(update)
+			recordRouterStepsFromAgentEvent(ctx, in, current.Key, turnID, managedRootAbs, rootAbs, update)
 			if update.Type == agenttypes.EventTypeToolCall || update.Type == agenttypes.EventTypeToolUpdate {
 				if toolCall, ok := update.Data.(agenttypes.ToolCall); ok && toolCall.IsWriteOperation() {
 					for _, path := range toolCall.GetAffectedPaths() {

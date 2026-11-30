@@ -313,6 +313,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 	err := uc.SendMessage(ctx, usecase.SendMessageInput{
 		RootID:          req.RootID,
 		RuntimeRootPath: req.RuntimeRootPath,
+		Router:          s.Kanban,
 		Key:             sessionKey,
 		Agent:           req.Agent,
 		Model:           req.Model,

@@ -12,7 +12,80 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// T6：生命周期事件生产。断言只围绕「权威持久化状态 → 幂等事件」这一条链路。
+func TestRecordRouterToolStepForRunPreservesHistoricalNodeAttempt(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-historical", "user", map[string]string{"agent-1": NodeRunSuccess})
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "node-run-old", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: NodeRunSuccess, SessionKey: "session-old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.recordRouterActivityStepForRun(ctx, f.root.ID, "session-old", "turn-old", "tool:call-old", RouterStepKindTool, 1, "historical", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].RunID != run.ID || events[0].NodeID != "agent-1" || events[0].Attempt != 2 {
+		t.Fatalf("historical event=%+v", events)
+	}
+}
+
+func TestRecordRouterToolStepUsesCallIdentityAndDeduplicates(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
+	// Keep run live so Tool/File evidence is attached to the active execution.
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
+	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
+		t.Fatalf("RecordRouterToolStep: %v", err)
+	}
+	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
+		t.Fatalf("duplicate RecordRouterToolStep: %v", err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 1 || events[0].StepID != "tool:provider-call-7" || events[0].StepKind != RouterStepKindTool {
+		t.Fatalf("tool events = %+v, want one Tool Step keyed by provider call id", events)
+	}
+	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
+		t.Fatalf("tool event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	}
+}
+
+func TestRecordRouterFileStepUsesCanonicalPathIdentityAndDeduplicates(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
+	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
+		t.Fatalf("RecordRouterFileStep: %v", err)
+	}
+	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
+		t.Fatalf("duplicate RecordRouterFileStep: %v", err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 1 || events[0].StepID != "file:src/a.go" || events[0].StepKind != RouterStepKindFile {
+		t.Fatalf("file events = %+v, want one File Step keyed by canonical path", events)
+	}
+	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
+		t.Fatalf("file event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	}
+}
 
 type routerEventFixture struct {
 	svc    *Service

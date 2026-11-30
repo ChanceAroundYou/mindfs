@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"context"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -114,6 +116,30 @@ func normalizeToolPath(root pathNormalizer, path string) string {
 		return path
 	}
 	return normalized
+}
+
+func recordRouterStepsFromAgentEvent(ctx context.Context, in SendMessageInput, sessionKey, turnID, managedRootAbs, runtimeRootAbs string, update agenttypes.Event) {
+	if in.Router == nil || (update.Type != agenttypes.EventTypeToolCall && update.Type != agenttypes.EventTypeToolUpdate) {
+		return
+	}
+	toolCall, ok := update.Data.(agenttypes.ToolCall)
+	if !ok {
+		return
+	}
+	if callID := strings.TrimSpace(toolCall.CallID); callID != "" {
+		if err := in.Router.RecordRouterToolStep(ctx, in.RootID, sessionKey, turnID, callID, 0, toolCall.Title); err != nil {
+			log.Printf("[router] record tool Step failed session=%s call=%s err=%v", sessionKey, callID, err)
+		}
+	}
+	if !toolCall.IsWriteOperation() || (toolCall.Status != "complete" && update.Type != agenttypes.EventTypeToolUpdate) {
+		return
+	}
+	for _, path := range toolCall.GetAffectedPaths() {
+		recordPath := relatedFileRecordPath(managedRootAbs, runtimeRootAbs, path)
+		if err := in.Router.RecordRouterFileStep(ctx, in.RootID, sessionKey, turnID, recordPath, 0, toolCall.Title); err != nil {
+			log.Printf("[router] record file Step failed session=%s path=%s err=%v", sessionKey, recordPath, err)
+		}
+	}
 }
 
 func relatedFileRecordPath(managedRootAbs, runtimeRootAbs, path string) string {

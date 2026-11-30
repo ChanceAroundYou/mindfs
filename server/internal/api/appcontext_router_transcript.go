@@ -3,8 +3,11 @@ package api
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
 )
 
 // WireRouterTranscriptReader 把会话转录的读端口挂到看板服务上，供 Router 的
@@ -20,6 +23,7 @@ func (s *AppContext) WireRouterTranscriptReader(svc *kanban.Service) {
 		return
 	}
 	svc.SetRouterTranscriptReader(routerTranscriptReader{app: s})
+	svc.SetRouterToolCallReplayReader(routerTranscriptReader{app: s})
 }
 
 type routerTranscriptReader struct {
@@ -48,3 +52,35 @@ func (r routerTranscriptReader) ReadSessionBlocks(ctx context.Context, rootID, s
 }
 
 var _ kanban.RouterTranscriptReader = routerTranscriptReader{}
+
+func (r routerTranscriptReader) ReadCompletedToolCalls(ctx context.Context, rootID, sessionKey string) ([]kanban.RouterToolCallBlock, error) {
+	if r.app == nil {
+		return nil, fmt.Errorf("app context required")
+	}
+	manager, err := r.app.GetSessionManager(rootID)
+	if err != nil {
+		return nil, err
+	}
+	blocks, err := manager.ReadResolvedBlocks(ctx, sessionKey)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]kanban.RouterToolCallBlock, 0)
+	for _, block := range blocks {
+		if block.Type != session.BlockTypeToolCall || block.ToolCall == nil {
+			continue
+		}
+		call := block.ToolCall
+		if strings.TrimSpace(call.Status) != "complete" || strings.TrimSpace(call.CallID) == "" || strings.TrimSpace(block.MindFSID) == "" {
+			continue
+		}
+		paths := call.GetAffectedPaths()
+		for i := range paths {
+			paths[i] = filepath.Clean(paths[i])
+		}
+		out = append(out, kanban.RouterToolCallBlock{TurnID: block.MindFSID, CallID: call.CallID, Title: call.Title, Status: call.Status, Kind: string(call.Kind), Paths: paths})
+	}
+	return out, nil
+}
+
+var _ kanban.RouterToolCallReplayReader = routerTranscriptReader{}

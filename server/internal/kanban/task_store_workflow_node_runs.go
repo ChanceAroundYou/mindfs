@@ -348,6 +348,40 @@ func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]s
 	return out, rows.Err()
 }
 
+// WorkflowRunIDsByNodeSessionKey returns every historical Run that bound the session to a NodeRun.
+func (s *TaskStore) WorkflowRunIDsByNodeSessionKey(ctx context.Context, sessionKey string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE session_key=? ORDER BY run_id`,
+		strings.TrimSpace(sessionKey))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// WorkflowNodeRunBySessionKeyForRun resolves historical as well as active node bindings.
+func (s *TaskStore) WorkflowNodeRunBySessionKeyForRun(ctx context.Context, runID, sessionKey string) (NodeRun, error) {
+	node, err := scanWorkflowNodeRun(s.db.QueryRowContext(ctx,
+		`SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND session_key=? ORDER BY attempt DESC, created_at DESC LIMIT 1`,
+		runID, sessionKey))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return NodeRun{}, ErrWorkflowNodeRunNotFound
+		}
+		return NodeRun{}, err
+	}
+	return *node, nil
+}
+
 func (s *TaskStore) ListWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration,attempt`, runID)
 	if err != nil {
