@@ -245,8 +245,10 @@ func mergeSharedProfile(kind string, existing, seed []byte) ([]byte, bool, error
 				baseFeatures = map[string]any{}
 				base["features"] = baseFeatures
 			}
-			if err := mergeKey("features.goals", baseFeatures, seedFeatures, "goals"); err != nil {
-				return nil, false, err
+			for _, key := range sharedFeatureKeys {
+				if err := mergeKey("features."+key, baseFeatures, seedFeatures, key); err != nil {
+					return nil, false, err
+				}
 			}
 		}
 	} else {

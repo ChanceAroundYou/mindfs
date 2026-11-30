@@ -45,3 +45,40 @@ func TestSharedProfileForProviderMatchesByProfileNameWithoutBaseURL(t *testing.T
 		}
 	}
 }
+
+func TestValidateSharedProfileFeaturesWhitelist(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload string
+		wantErr bool
+	}{
+		{
+			name:    "goals only",
+			payload: "[features]\ngoals = true\n",
+		},
+		{
+			name:    "goals plus omit_skill_descriptions",
+			payload: "[features]\ngoals = true\nomit_skill_descriptions = true\n",
+		},
+		{
+			name:    "omit_skill_descriptions only",
+			payload: "[features]\nomit_skill_descriptions = false\n",
+		},
+		{
+			name:    "unknown feature key still rejected",
+			payload: "[features]\ngoals = true\nunknown_flag = true\n",
+			wantErr: true,
+		},
+		{
+			name:    "omit_skill_descriptions must be bool",
+			payload: "[features]\nomit_skill_descriptions = \"yes\"\n",
+			wantErr: true,
+		},
+	}
+	for _, tc := range cases {
+		err := ValidateSharedProfile("default", []byte(tc.payload))
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("%s: err=%v, wantErr=%v", tc.name, err, tc.wantErr)
+		}
+	}
+}

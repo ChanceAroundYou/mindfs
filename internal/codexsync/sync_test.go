@@ -396,3 +396,55 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	}
 	return strings.TrimSpace(string(output))
 }
+
+func TestProjectProfileKeepsAllSharedFeatureKeys(t *testing.T) {
+	snapshot := []byte(`model = "gpt-6-luna"
+
+[features]
+goals = true
+omit_skill_descriptions = true
+local_only_flag = true
+`)
+
+	got, err := ProjectProfile("default", snapshot)
+	if err != nil {
+		t.Fatalf("ProjectProfile(default): %v", err)
+	}
+	var projected map[string]any
+	if err := toml.Unmarshal(got, &projected); err != nil {
+		t.Fatalf("projected default is invalid TOML: %v", err)
+	}
+	features, ok := projected["features"].(map[string]any)
+	if !ok || features["goals"] != true || features["omit_skill_descriptions"] != true {
+		t.Fatalf("shared feature keys missing: %#v", projected["features"])
+	}
+	if _, exists := features["local_only_flag"]; exists {
+		t.Fatalf("default projection retained local feature key: %#v", features)
+	}
+}
+
+func TestMergeSharedProfileMergesAllSharedFeatureKeys(t *testing.T) {
+	existing := []byte("[features]\ngoals = true\n")
+	seed := []byte("model = \"gpt-6-luna\"\n\n[features]\ngoals = true\nomit_skill_descriptions = true\n")
+
+	merged, changed, err := mergeSharedProfile("default", existing, seed)
+	if err != nil {
+		t.Fatalf("mergeSharedProfile: %v", err)
+	}
+	if !changed {
+		t.Fatal("mergeSharedProfile did not merge omit_skill_descriptions")
+	}
+	var root map[string]any
+	if err := toml.Unmarshal(merged, &root); err != nil {
+		t.Fatalf("merged default is invalid TOML: %v", err)
+	}
+	features, ok := root["features"].(map[string]any)
+	if !ok || features["omit_skill_descriptions"] != true {
+		t.Fatalf("merged profile lost omit_skill_descriptions: %#v", root)
+	}
+
+	conflict := []byte("[features]\nomit_skill_descriptions = false\n")
+	if _, _, err := mergeSharedProfile("default", conflict, seed); err == nil {
+		t.Fatal("mergeSharedProfile accepted conflicting omit_skill_descriptions")
+	}
+}

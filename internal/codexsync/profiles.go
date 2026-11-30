@@ -16,6 +16,19 @@ import (
 
 const maxSharedConfigBytes = 1 << 20
 
+// sharedFeatureKeys 是可跨设备共享的 Codex [features] 键。快照导出、迁移和校验
+// 必须用同一份清单，否则新增的 feature 会在导出/迁移时被静默丢掉。
+var sharedFeatureKeys = []string{"goals", "omit_skill_descriptions"}
+
+func isSharedFeatureKey(key string) bool {
+	for _, shared := range sharedFeatureKeys {
+		if key == shared {
+			return true
+		}
+	}
+	return false
+}
+
 // SharedProfileForProviderAt reports whether an API-provider entry describes the
 // same endpoint as a shared Codex profile, so switching that provider is
 // equivalent to switching the shared profile. Only llmux carries a provider
@@ -82,11 +95,18 @@ func ProjectProfile(name string, snapshot []byte) ([]byte, error) {
 			if !ok {
 				return nil, errors.New("features must be a TOML table")
 			}
-			if goals, exists := featureTable["goals"]; exists {
-				if _, ok := goals.(bool); !ok {
-					return nil, errors.New("features.goals must be a boolean")
+			sharedFeatures := map[string]any{}
+			for key, value := range featureTable {
+				if !isSharedFeatureKey(key) {
+					continue
 				}
-				out["features"] = map[string]any{"goals": goals}
+				if _, ok := value.(bool); !ok {
+					return nil, fmt.Errorf("features.%s must be a boolean", key)
+				}
+				sharedFeatures[key] = value
+			}
+			if len(sharedFeatures) > 0 {
+				out["features"] = sharedFeatures
 			}
 		}
 	case "llmux":
@@ -204,11 +224,11 @@ func ValidateSharedProfile(kind string, payload []byte) error {
 				return errors.New("features must be a TOML table")
 			}
 			for key, value := range featureTable {
-				if key != "goals" {
+				if !isSharedFeatureKey(key) {
 					return fmt.Errorf("unsupported shared feature key %q", key)
 				}
 				if _, ok := value.(bool); !ok {
-					return errors.New("features.goals must be a boolean")
+					return fmt.Errorf("features.%s must be a boolean", key)
 				}
 			}
 		}
