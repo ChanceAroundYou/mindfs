@@ -6,10 +6,13 @@ export function PathBreadcrumb({
   path,
   volumes,
   onNavigate,
+  showFull = false,
 }: {
   path: string;
   volumes?: LocalDirItem[];
   onNavigate: (path: string) => void;
+  /** 会话目录面板要完整展示路径；新建项目弹窗仍保留省略号。 */
+  showFull?: boolean;
 }) {
   const { t } = useI18n();
   const isWindowsPath = /^[A-Za-z]:[\\/]/.test(path);
@@ -41,9 +44,9 @@ export function PathBreadcrumb({
   }
   const volumeItems = Array.isArray(volumes) ? volumes : [];
   const visibleSegments =
-    segments.length > 3
-      ? segments.slice(segments.length - 3)
-      : segments;
+    showFull || segments.length <= 3
+      ? segments
+      : segments.slice(segments.length - 3);
   const hiddenCount = segments.length - visibleSegments.length;
   const normalizedPath = path.toLowerCase().replace(/\//g, "\\");
   const activeVolume = volumeItems.find((volume) =>
@@ -160,11 +163,11 @@ export function PathBreadcrumb({
         display: "flex",
         alignItems: "center",
         gap: "4px",
-        flexWrap: "nowrap",
+        flexWrap: showFull ? "wrap" : "nowrap",
         minWidth: 0,
       }}
     >
-      {hiddenCount > 0 ? (
+      {!showFull && hiddenCount > 0 ? (
         <>
           <button
             type="button"
@@ -208,9 +211,9 @@ export function PathBreadcrumb({
                   fontWeight: isLast ? 600 : 500,
                   cursor: "pointer",
                   minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+                  overflow: showFull ? "visible" : "hidden",
+                  textOverflow: showFull ? "clip" : "ellipsis",
+                  whiteSpace: showFull ? "normal" : "nowrap",
                 }}
               >
                 {segment}

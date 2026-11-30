@@ -150,13 +150,18 @@ export function SessionWorktreePanel({
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "12px 10px 20px" }}>
         <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <SectionTitle label={t("sessionWorktree.currentCwd")} />
+          <SectionTitle
+            label={t("sessionWorktree.currentCwd")}
+            pill={
+              hint === "running" ? (
+                <BlockedPill>{t("sessionWorktree.runningBlocked")}</BlockedPill>
+              ) : undefined
+            }
+          />
           {state ? (
             <div ref={cwdRef}>
               <CurrentCwd
                 dir={currentDir}
-                branch={state.cwd_branch}
-                branchHint={state.cwd_branch ? undefined : t("sessionWorktree.detachedHint")}
                 switchHint={t("sessionWorktree.switchHint")}
                 disabled={!canRepoint || busy}
                 onSegment={(path) => openPicker(path)}
@@ -166,15 +171,9 @@ export function SessionWorktreePanel({
             <Hint>{t("sessionWorktree.loading")}</Hint>
           )}
 
-          {hint ? (
-          <Hint>
-            {hint === "running"
-              ? t("sessionWorktree.runningBlocked")
-              : hint === "notGit"
-                ? t("sessionWorktree.notGit")
-                : t("sessionWorktree.noBinding")}
-          </Hint>
-        ) : null}
+          {hint && hint !== "running" ? (
+            <Hint>{hint === "notGit" ? t("sessionWorktree.notGit") : t("sessionWorktree.noBinding")}</Hint>
+          ) : null}
 
         {error ? (
           <div
@@ -307,11 +306,34 @@ export function SessionWorktreePanel({
     document.body,
   );
 }
-function SectionTitle({ label }: { label: string }) {
+function SectionTitle({ label, pill }: { label: string; pill?: React.ReactNode }) {
   return (
-    <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", letterSpacing: "0.01em" }}>
-      {label}
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+      <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", letterSpacing: "0.01em" }}>
+        {label}
+      </span>
+      {pill}
     </div>
+  );
+}
+
+// 「运行中，先停止再切换。」不是普通说明文字：它直接拦住切换动作，放在标题右侧。
+function BlockedPill({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      style={{
+        borderRadius: "999px",
+        border: "1px solid var(--status-bad)",
+        background: "color-mix(in srgb, var(--status-bad) 8%, transparent)",
+        color: "var(--status-bad)",
+        padding: "1px 8px",
+        fontSize: "10px",
+        lineHeight: "16px",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </span>
   );
 }
 

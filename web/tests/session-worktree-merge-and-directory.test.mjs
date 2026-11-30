@@ -116,3 +116,39 @@ test("会话目录用上箭头加紧凑面包屑，下拉只列同级目录和�
   assert.ok(zh.includes('"projectAdd.goUp"'), "中文有上一级文案");
   assert.ok(en.includes('"projectAdd.goUp"'), "英文有上一级文案");
 });
+
+test("工作目录下方不再显示分支名", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  assert.ok(!parts.includes("branch?: string"), "CurrentCwd 不再接收分支名");
+  assert.ok(!parts.includes("{branch}"), "工作目录下方不再渲染分支名");
+  assert.ok(!panel.includes("branch={state.cwd_branch}"), "面板不再把分支名传给 CurrentCwd");
+});
+
+test("运行中提示是会话目录标题右侧的红色胶囊", () => {
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  assert.ok(panel.includes("pill?:"), "SectionTitle 支持标题右侧胶囊");
+  assert.ok(panel.includes("var(--status-bad)"), "运行中胶囊使用错误色");
+  assert.ok(
+    panel.includes('hint === "running" ? (') && panel.includes('t("sessionWorktree.runningBlocked")'),
+    "运行中文案进入标题胶囊",
+  );
+  const oldHint = panel.indexOf('{hint ? (\\n          <Hint>');
+  assert.equal(oldHint, -1, "运行中提示不再落在标题下方的普通提示行");
+});
+
+test("会话目录面板里的路径完整显示，不省略", () => {
+  const breadcrumb = readFileSync(new URL("../src/components/file/PathBreadcrumb.tsx", import.meta.url), "utf8");
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  assert.ok(breadcrumb.includes("showFull?: boolean"), "面包屑支持完整显示模式");
+  assert.ok(breadcrumb.includes("showFull || segments.length <= 3"), "完整模式不裁掉前面的路径段");
+  assert.ok(breadcrumb.includes("flexWrap: showFull"), "完整模式允许换行而不是省略");
+  assert.ok(parts.includes("showFull"), "会话目录启用完整路径");
+});
+
+test("工作树名称加粗", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const start = parts.indexOf("{item.branch ||");
+  const branchRow = parts.slice(parts.lastIndexOf("<div", start), parts.indexOf("</div>", start));
+  assert.ok(branchRow.includes("fontWeight: 600"), "工作树名称要加粗");
+});

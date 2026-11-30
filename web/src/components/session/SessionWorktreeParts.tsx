@@ -19,21 +19,18 @@ import {
 
 export function CurrentCwd({
   dir,
-  branch,
-  branchHint,
   switchHint,
   disabled,
   onSegment,
 }: {
   dir: string;
-  branch?: string;
-  branchHint?: string;
   switchHint: string;
   disabled: boolean;
   onSegment: (path: string) => void;
 }) {
   const { t } = useI18n();
-  // 直接用项目里已有的紧凑面包屑：上箭头 + `... > 段 > 段`，不另画输入框。
+  // 直接用项目里已有的紧凑面包屑：上箭头 + 完整路径，不另画输入框，也不在工作目录
+  // 下面重复分支名（那是工作树卡片自己的信息）。
   // 每级都是跳转入口，点哪级就从哪级展开下面的目录列表。
   const segments = worktreePathSegments(dir);
   const parent =
@@ -85,21 +82,8 @@ export function CurrentCwd({
             <polyline points="18 15 12 9 6 15" />
           </svg>
         </button>
-        <PathBreadcrumb path={dir} onNavigate={onSegment} />
+        <PathBreadcrumb path={dir} showFull onNavigate={onSegment} />
       </div>
-      {branch ? (
-        <span
-          title={branchHint}
-          style={{
-            fontSize: "11px",
-            color: "var(--text-secondary)",
-            fontFamily: "ui-monospace, monospace",
-            overflowWrap: "anywhere",
-          }}
-        >
-          {branch}
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -195,7 +179,7 @@ export function WorktreeList({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-              <span style={{ fontFamily: "ui-monospace, monospace", fontSize: "12px", color: "var(--text-primary)" }}>
+              <span style={{ fontFamily: "ui-monospace, monospace", fontSize: "12px", fontWeight: 600, color: "var(--text-primary)" }}>
                 {item.branch || "—"}
               </span>
             </div>
