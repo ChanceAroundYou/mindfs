@@ -17816,6 +17816,7 @@ groups:
       - server/internal/kanban/workflow_default_model_test.go
       - server/internal/scheduled/pending_identity_test.go
       - server/internal/scheduled/workflow_runner_test.go
+      - server/internal/scheduled/workflow_validation_test.go
       - web/tests/scheduled-workflow-contract.test.mjs
     anchors:
       - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
