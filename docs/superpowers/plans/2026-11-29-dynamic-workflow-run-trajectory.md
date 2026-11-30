@@ -1,8 +1,8 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
 - 日期：2026-11-29
-- 状态：执行中（Task 0–6 有实现提交与部分 reviewer 证据；Task 7 的后端、前端绑定与派发语义已提交，最终门禁 / fresh final reviewer / 本计划验收未完成）
-- 阶段口径：收敛稿阶段 A 已落地；阶段 B 仍缺 Step 实体与重建证据；阶段 C（Team Mode / Connector）和阶段 D（DAG / 技能 / 记忆 / 调度产品化）按规格属后续扩展，本计划不交付完整 A–D。
+- 状态：执行中（Task 0–7 有实现提交与部分 reviewer 证据；Task 8–11 补齐已确认的完整 A–D 验收，最终门禁 / fresh final reviewer / 本计划验收未完成）
+- 阶段口径：阶段 A 已有实现基础但仍需补齐 exactly-once 集成证据与串行全量门禁；阶段 B 继续完成真实 Step 生产、确定性重建和能力兼容回退；阶段 C 把 Team 落为动态 Workflow 的 Leader/Teammate 运行时权限；阶段 D 复用现有 Workflow 保存/发布/版本与已提交的 cron+固定版本调度，不新增技能、长期记忆或独立调度平台。
 - 前置设计：`docs/superpowers/specs/2026-11-28-router-task-owner-design.md`
 - 前置实现计划：`docs/superpowers/plans/2026-11-28-router-message-and-advancement.md`
 - 产品收敛：`docs/superpowers/specs/2026-11-28-router-raven-aionui-convergence.md`
@@ -12,13 +12,13 @@
 
 - Task 0：范围与现有能力对账已写入计划，Scope: G-TB 已认领，登记提交 `b8d77d5f`。
 - Task 1：事件信封 `2c7d41bc`；事件来源运行轨迹元数据 `4c5a0ba0`；`parent_turn_id` 的 schema / 迁移 / 投影透传 / 前端类型与定向测试已由 `d8981d0e` 提交（旧事件读空串、未知父 Turn 只保留关系）。早期审计把它记为缺失，现已落地，仍待独立 reviewer 与全量门禁复核。
-- Task 2：Run / Agent Turn 投影 `9da45192`、`8936eea9`、`070d44d1`；任务卡轨迹 `070d44d1`。投影只有 segments / turns / event_ids，没有独立 Step 实体或 Run→Turn→Step 重建，阶段 B 的 Step 契约未完成。
+- Task 2：Run / Agent Turn 投影 `9da45192`、`8936eea9`、`070d44d1`；Step 存储/投影/顺序与 Gate waiting 生产、任务卡展示由 `ce3753da`、`43685481`、`aeab6aae`、`9e04fc4a` 补齐。当前只证明 Gate waiting，仍缺 HumanGate 决定、Reply/Tool/File 真实生产者及全来源重建证据。
 - Task 3：只有「现有能力核验」，没有独立实现提交；节点 `harness + model` 可以逐节点配置，但能力兼容选择 / 回退（规格 §319–321、本计划 Task 3）未实现，B2 等动作仍走现有硬门。
 - Task 4：任务卡与轨迹展示 `070d44d1`、投影字段 parity `e12fc70c`；跨触发进度去重与同文总结补测 `5ee957b6`（该用例同时登记在 G-TA / G-TB，消除 Scope 归属冲突）。
 - Task 5：失败节点 / 任务卡续跑统一 `03cf3264`，进度标记 `a544dce6`；未见与 Step 身份绑定的证据。
 - Task 6：成功门槛 `a3c48928`、来源记录与持久化 `d1ae145a` / `8ed0a96a`、状态标记 `63a34a10`；变量参数化、artifact 引用与权限沿用仅见代码路径，缺独立验收记录。
 - Task 7：定时任务只跑已保存 Workflow 版本 `8600fb17`、前端绑定已发布版本 `4591f6cb`、派发成功不再标记 Workflow 完成 `5c5fb6fc`；本轮完成注册表精确路径 / 测试登记与索引、历史同步。最终门禁、fresh final reviewer 与计划验收仍未完成，不宣称 Task 7 通过。
-- 阻塞：全量 Go / 前端门禁未取得整体绿灯证据（先前审计记录本 worktree 缺 vitest 二进制与 kanban SQLite 测试干扰）；Task 0–6 未见全员 reviewer clean 记录（现有证据仅 Task 5 独立 reviewer 通过、Task 6 保存 reviewer clean）；收敛稿阶段 C 的 Leader / Teammate runtime 与 capability profile、阶段 D 的 DAG / 技能 / 记忆产品化均不属于本计划已交付范围。
+- 阻塞：全量 Go / 前端门禁未取得整体绿灯证据；阶段 A 尚缺 checkpoint/runtime event 重放只启动一次 Agent/Workflow 的直接集成测试。Task 0–6 未见全员 reviewer clean 记录。阶段 C 的 Leader/Teammate runtime 与 Connector capability profile 尚无实现；阶段 D 的成功 Run 参数化/来源/artifact/权限验收尚未闭环。技能、长期记忆、远程轨迹/操作通知和独立调度平台仍按边界排除。
 
 ## 目标
 
@@ -82,7 +82,7 @@ Team 在本计划中表示动态 Workflow 的运行时协作方式。Leader 是 
   位置、session 回调和 workflow-only 条件。
 
 保留行为、扩展文件和针对性测试登记在 Scope `G-TB`（见 `docs/upstream-customizations.yaml`）。
-Task 0 只改计划和登记表；实现任务必须按 Task 1→7 顺序逐项提交，不能在本任务提前改 Go/前端。
+Task 0 只改计划和登记表；既有 Task 1→7 已按历史提交推进，新增闭环任务必须按 Task 8→11 的依赖顺序执行，不能以 Task 7 局部验收替代完整 A–D。
 
 验收：计划写清保留的现有行为、需要扩展的文件、Scope 组和针对性测试，且
 `go run ./scripts/check-upstream` 通过。
@@ -211,6 +211,50 @@ Task 0 只改计划和登记表；实现任务必须按 Task 1→7 顺序逐项�
 - 动态 Workflow 只在成功 Run 后允许进入保存动作，失败、取消和未完成 Run 不进入保存动作。
 - 不改变手工创建、编辑和发布普通 Workflow 的既有行为。
 
+## Task 8：真实 Step 来源与确定性重建
+
+在 `router_events` 唯一账本上补齐 HumanGate 决定、Reply、Tool 与 File Step：
+
+- HumanGate 决定必须与 `workflow_node_runs`、`workflow_runs` 和 `workflow_run_events` 在同一 `TaskStore` 事务提交；重复同一决定不新增 Step，竞争或相反决定不留下孤立事件。
+- Reply 使用权威节点回答/Agent 回复身份；Tool 使用权威 `ToolCall.CallID`；File 使用权威 affected-path/artifact 证据，不从时间戳、展示文案或常量 block step 推导身份。
+- retry/continue 保留失败 Step，并以新 attempt/Turn 关联后续执行；重启后只从 `router_events` 可重建相同 Run → Agent Turn → Step。
+- 补阶段 A 的端到端 exactly-once 测试：同一 checkpoint/runtime event 重放不能重复启动 Agent 或 Workflow。
+
+失败测试：审批事务回滚、重复决定、Reply/Tool/File 身份与顺序、重启重建、retry/continue 关联、checkpoint 重放只启动一次。
+
+## Task 9：节点 profile 冻结与 Connector 能力回退
+
+沿用 `WorkflowDefinition.AgentProfileFor` 和现有 Agent 配置入口，不新增能力管理 UI：
+
+- 节点开始前按任务契约检查取消、流式输出、MCP、会话恢复、附件和无人值守能力。
+- 首选 Connector 不兼容时确定性选择兼容组合；无兼容组合时 fail closed，不静默降级。
+- claim/start 时把实际 agent/harness/model/Connector 与能力依据冻结到 NodeRun 和轨迹；已启动节点不可改，未启动节点保持既有可编辑语义。
+
+失败测试：首选兼容、兼容回退、无兼容项、重试保持冻结、不同节点使用不同固定组合、轨迹显示实际选择。
+
+## Task 10：Team 运行时角色与权限
+
+Team 只作为动态 Workflow Run 的协作语义，不新建 Team 编排器、数据模型或 mailbox：
+
+- Leader 是 Router：唯一可生成/修改未启动计划、选择 Connector、聚合报告和推进 Run。
+- Teammate 是 Agent 节点：只执行分配节点并报告结果/产物，不得修改计划、创建 Teammate 或递归委派。
+- 复用现有工作区、审批和节点执行权限；越权操作 fail closed 并进入可诊断轨迹。
+- 多节点报告按 DAG 汇总，节点失败按现有失败续跑语义传播，不建立第二套协调状态。
+
+失败测试：Leader/Teammate 职责、计划修改权限、递归委派拒绝、产物汇总、失败传播与续跑。
+
+## Task 11：成功 Run 参数化保存与 A–D 总验收
+
+复用现有 `router_save_workflow`、WorkflowStore、编辑器、发布提案与版本机制：
+
+- 只有成功动态 Run 可进入保存；失败、取消、未完成 Run 永不自动保存。
+- 保存普通 Workflow 时参数化 paths、branch、files、environment 和 inputs，并保留来源 Run、节点实际执行组合、artifact refs 与权限要求。
+- 保存后继续使用普通 Workflow 的编辑/发布/版本语义；不建立动态 Workflow 专用版本系统。
+- 已提交的定时任务只跑 cron + 已发布 Workflow 固定版本；旧 Agent/Prompt 任务只做可见/可维护/不可运行验收，不迁移、不重复实现。
+- 更新计划历史与 Scope 登记，运行所有定向测试和串行全量 Go/前端门禁，最后由 fresh reviewer 核对事件、Run、Workflow、任务卡、Scope、测试、计划历史与工作区。
+
+失败测试：参数提取与重绑定、来源/artifact/权限保存、成功门、失败/取消/未完成拒绝、普通编辑发布兼容、固定版本调度与旧格式回归。
+
 ## 执行编排：Native 前置阶段 + Subagent-driven 第二阶段
 
 ### 阶段 A：执行已批准的 Router 消息计划
@@ -239,7 +283,11 @@ Task 0 只改计划和登记表；实现任务必须按 Task 1→7 顺序逐项�
 | 4 | 任务卡与轨迹展示 | fresh implementer + reviewer | Task 2、可与 Task 3 设计并行但实现顺序串行 | TaskCardRows、TaskInspectEntries、RunViewEntry、RunTimeline、前端测试 |
 | 5 | 失败节点继续 | fresh implementer + reviewer | Task 3、4 | continuation API、任务卡按钮、幂等和权限测试 |
 | 6 | 成功动态 Workflow 保存 | fresh implementer + reviewer | Task 3、5 | 参数化、router_save_workflow 复用、现有发布行为测试 |
-| 7 | 调度与回归门禁 | 主线 + fresh final reviewer | Task 6 | 调度回归、全量测试、upstream 登记、计划历史 |
+| 7 | 调度底座与回归门禁 | 主线 + fresh final reviewer | Task 6 | 固定版本调度回归、旧格式兼容、upstream 登记 |
+| 8 | 真实 Step 来源与重建 | fresh implementer + reviewer | Task 1、2、5 | gate decision/reply/tool/file producers、事务写入、重建与 exactly-once 测试 |
+| 9 | profile 冻结与能力回退 | fresh implementer + reviewer | Task 3、8 | capability profile、Connector fallback、NodeRun 冻结与轨迹测试 |
+| 10 | Team 运行时权限 | fresh implementer + reviewer | Task 8、9 | Leader/Teammate contract、权限拒绝、汇总与失败传播 |
+| 11 | 参数化保存与总验收 | 主线 + fresh final reviewer | Task 6–10 | 参数化/来源/权限验收、串行全量门禁、计划历史与工作区核对 |
 
 实现代理的统一要求：
 
@@ -265,7 +313,10 @@ Task 0 只改计划和登记表；实现任务必须按 Task 1→7 顺序逐项�
 - Task 3 和 Task 4 虽然代码域部分独立，仍按 Task 3 先、Task 4 后执行，保证前端绑定到已稳定的轨迹 API。
 - Task 5 不得提前实现临时续跑逻辑，必须复用 Task 3 的节点冻结和 Task 1/2 的事件关联。
 - Task 6 不得创建新的 Workflow 保存协议，必须复用现有 `router_save_workflow`。
-- Task 7 只在 Task 0–6 的 reviewer 全部 clean 后执行。
+- Task 7 只验证已提交的调度底座，不重做 cron/固定版本/旧格式语义；完整全量门禁延后到 Task 11。
+- Task 8 先冻结真实 Step 来源与事务边界，Task 9–10 不得并行修改共享运行时接口。
+- Task 9 完成实际执行组合与能力回退后，Task 10 才能在该组合上定义 Leader/Teammate 权限。
+- Task 11 复用 Task 6 保存路径和 Task 7 调度底座，只补参数化与总验收，不建立新保存/版本/调度协议。
 
 ### 评审层级
 
