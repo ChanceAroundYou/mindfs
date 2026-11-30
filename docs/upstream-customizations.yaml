@@ -14249,7 +14249,7 @@ groups:
       - 'web/src/hooks/useControlSyncStatus.ts:window.clearInterval(timer);'
       - 'web/src/app/ControlSyncProvider.tsx:export function ControlSyncProvider({ children }: { children: React.ReactNode }) {'
       - 'web/src/app/AppRootView.tsx:<ControlSyncProvider>'
-      - 'web/src/components/file/ControlModeMenuSection.tsx:export function ControlModeMenuSection() {'
+      - 'web/src/components/file/ControlModeMenuSection.tsx:export function ControlModeMenuSection({ embedded = false }: { embedded?: boolean } = {}) {'
       - 'web/src/components/app/ControlModeNotices.tsx:export function ControlModeNotices({ control }: { control: ControlSyncValue }) {'
       - 'web/src/shared/controlMode.ts:export function controlTransitionNotice('
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"controlMode.local": "本地模式",'
