@@ -20,7 +20,8 @@ func (h *HTTPHandler) handleLocalConsole(w http.ResponseWriter, r *http.Request)
 	// fetch 只能打同源的回环管理面。
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "+
-			"connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'")
+			"connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; "+
+			"form-action 'self'")
 	_, _ = w.Write([]byte(localConsoleHTML))
 }
 
@@ -130,6 +131,7 @@ function renderProfiles(data) {
     btn.type = 'button';
     btn.textContent = '切换到 ' + name;
     btn.addEventListener('click', function () {
+      if (!window.confirm('切换到 ' + name + ' 会重启本机服务并可能中断正在进行的回合。确认继续？')) return;
       log('切换中：' + name);
       request('POST', 'api/profiles/activate', {name: name})
         .then(function () { log('已切换：' + name); return refresh(); })
@@ -147,6 +149,7 @@ function refresh() {
 }
 el('btn-refresh').addEventListener('click', function () { refresh(); });
 el('btn-restart').addEventListener('click', function () {
+  if (!window.confirm('重启本机服务会中断正在进行的回合。确认继续？')) return;
   log('重启中…');
   request('POST', 'api/restart', {reason: 'local-console'})
     .then(function (result) { log(result && result.requires_manual ? '需手动重启本机服务' : '重启已触发'); })
@@ -154,6 +157,7 @@ el('btn-restart').addEventListener('click', function () {
 });
 el('transfer-form').addEventListener('submit', function (event) {
   event.preventDefault();
+  if (!window.confirm('接受交接会变更本机身份与本机服务状态。确认继续？')) return;
   var body = {
     controller_url: el('f-controller').value.trim(),
     transfer_id: el('f-transfer').value.trim(),
