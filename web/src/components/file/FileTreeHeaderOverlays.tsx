@@ -19,20 +19,18 @@ import { NotificationMenuItem } from "./NotificationMenuItem";
 import { FileTreeIdleReleasePopover } from "./FileTreeIdleReleasePopover";
 import { FileTreeSendShortcutPopover } from "./FileTreeSendShortcutPopover";
 import { FileTreeSessionNamingPopover } from "./FileTreeSessionNamingPopover";
+import { SettingsPage } from "../settings/SettingsPage";
 import { fileTreeMenuButtonStyle } from "./icons";
 
 type FileTreeHeaderOverlaysProps = { ctx: Record<string, any> };
 
 export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { t,
     menuRef,
     isMenuOpen,
     setIsMenuOpen,
-    setIsAppearanceMenuOpen,
-    setIsFontSizeMenuOpen,
-    setIsLocaleMenuOpen,
-    setIsSortMenuOpen,
     setSendShortcutOpen,
     onOpenProjectAdd,
     onCreateRootStart,
@@ -49,10 +47,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setLocale,
     appearanceMode,
     changeAppearanceMode,
-    isAppearanceMenuOpen,
-    isFontSizeMenuOpen,
-    isLocaleMenuOpen,
-    isSortMenuOpen,
     sortMode,
     onSortModeChange,
     fontSizePreferences,
@@ -119,10 +113,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
               setIsMenuOpen((open: boolean) => {
                 const nextOpen = !open;
                 if (nextOpen) {
-                  setIsAppearanceMenuOpen(false);
-                  setIsFontSizeMenuOpen(false);
-                  setIsLocaleMenuOpen(false);
-                  setIsSortMenuOpen(false);
                   setSendShortcutOpen(false);
                 }
                 return nextOpen;
@@ -174,9 +164,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                       onCreateRootStart?.();
                     }
                     setIsMenuOpen(false);
-                    setIsAppearanceMenuOpen(false);
-                    setIsLocaleMenuOpen(false);
-                    setIsSortMenuOpen(false);
                   }}
                   style={{
                     width: "100%",
@@ -275,32 +262,13 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                     {idleReleaseHours || "72"}h
                   </span>
                 </button>
-                <NotificationMenuItem showPush={!isNativeApp} onOpen={() => {
-                  // 与「外观/字号/语言/排序」同一约定：同时只展开一项。
-                  setIsAppearanceMenuOpen(false);
-                  setIsFontSizeMenuOpen(false);
-                  setIsLocaleMenuOpen(false);
-                  setIsSortMenuOpen(false);
-                }} />
+                <NotificationMenuItem showPush={!isNativeApp} />
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeSettingsMenu
                   t={t} locale={locale} setLocale={setLocale}
                   appearanceMode={appearanceMode} changeAppearanceMode={changeAppearanceMode}
-                  isMenuOpen={isMenuOpen} setIsMenuOpen={setIsMenuOpen}
-                  isAppearanceMenuOpen={isAppearanceMenuOpen} setIsAppearanceMenuOpen={setIsAppearanceMenuOpen}
-                  isFontSizeMenuOpen={isFontSizeMenuOpen} setIsFontSizeMenuOpen={setIsFontSizeMenuOpen}
-                  isLocaleMenuOpen={isLocaleMenuOpen} setIsLocaleMenuOpen={setIsLocaleMenuOpen}
-                  isSortMenuOpen={isSortMenuOpen} setIsSortMenuOpen={setIsSortMenuOpen}
-                  sortMode={sortMode} onSortModeChange={onSortModeChange}
-                  fontSizePreferences={fontSizePreferences} onFontSizePreferencesChange={onFontSizePreferencesChange}
-                  gitDiffSideBySide={gitDiffSideBySide} onGitDiffSideBySideChange={onGitDiffSideBySideChange}
-                  showEnterKeySendOption={showEnterKeySendOption} enterKeySends={enterKeySends}
-                  onEnterKeySendsChange={onEnterKeySendsChange}
-                  showSendShortcutOption={showSendShortcutOption} sendShortcut={sendShortcut}
-                  openSendShortcut={openSendShortcut}
-                  newProjectMetaLocation={newProjectMetaLocation}
-                  newProjectMetaLocationBusy={newProjectMetaLocationBusy}
-                  toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onCloseMenu={() => setIsMenuOpen(false)}
                 />
             </div>
           ) : null}
@@ -367,6 +335,31 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
         ) : null}
 {aboutOpen ? (
         <FileTreeAboutDialog open isNativeApp={isNativeApp} onClose={() => setAboutOpen(false)} />
+      ) : null}
+      {settingsOpen ? (
+        <SettingsPage
+          t={t}
+          locale={locale}
+          setLocale={setLocale}
+          appearanceMode={appearanceMode}
+          changeAppearanceMode={changeAppearanceMode}
+          fontSizePreferences={fontSizePreferences}
+          onFontSizePreferencesChange={onFontSizePreferencesChange}
+          sortMode={sortMode}
+          onSortModeChange={onSortModeChange}
+          gitDiffSideBySide={gitDiffSideBySide}
+          onGitDiffSideBySideChange={onGitDiffSideBySideChange}
+          showEnterKeySendOption={showEnterKeySendOption}
+          enterKeySends={enterKeySends}
+          onEnterKeySendsChange={onEnterKeySendsChange}
+          showSendShortcutOption={showSendShortcutOption}
+          sendShortcut={sendShortcut}
+          openSendShortcut={openSendShortcut}
+          newProjectMetaLocation={newProjectMetaLocation}
+          newProjectMetaLocationBusy={newProjectMetaLocationBusy}
+          toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}
+          onClose={() => setSettingsOpen(false)}
+        />
       ) : null}
   </>;
 }

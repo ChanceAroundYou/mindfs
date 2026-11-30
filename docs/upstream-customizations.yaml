@@ -19338,3 +19338,39 @@ groups:
       - 'web/src/components/account/useNodeManagerPanel.ts:const nodeRole = (node: NodeConnection): NormalizedNodeRole =>'
       - 'web/src/components/account/NodeManagerPanel.tsx:const role = roleLabel(node);'
       - 'cli/cmd/relay.go:relayName := func(explicit string, fallback string) string {'
+
+  # ── G-UB：文件树设置拆分为快捷菜单与完整设置页 ─────────────────────────
+  - id: G-UB
+    title: "文件树设置拆分为快捷菜单与完整设置页"
+    kind: feature
+    symptom: "设置项只能从右上角下拉菜单逐级展开，字号、排序、双栏 diff 等与操作菜单混在一起，窄屏下难找也难操作。"
+    why: "fork 定制把高频切换留在菜单、完整设置放进带分区导航的模态页；上游没有这层结构，合并或回退会退回单一下拉菜单并丢掉设置页入口。设置页复用既有设置状态与 setter，不新增持久化通道。"
+    files:
+      - 'web/src/components/settings/SettingsPage.tsx'
+      - 'web/src/components/settings/SettingsPage.css'
+      - 'web/src/components/file/FileTreeSettingsMenu.tsx'
+      - 'web/src/components/file/FileTreeHeaderOverlays.tsx'
+      - 'web/src/components/file/FileTree.tsx'
+      - 'web/src/i18n/locales/zh-CN-projects.ts'
+      - 'web/src/i18n/locales/en-US-projects.ts'
+      - 'docs/superpowers/plans/2026-11-30-settings-page.md'
+    tests:
+      # 快捷菜单只保留主题/语言/入口；设置页承载完整主题、语言、字号、排序与文件输入项
+      - 'web/tests/settings-page.test.mjs'
+      # 字号与排序仍直接使用 shared 模块，不经 services/prefs 反向依赖
+      - 'web/tests/shared-font-size.test.mjs'
+      - 'web/tests/shared-directory-sort.test.mjs'
+      # 新项目数据位置仍委托 FileTree 偏好 hook 更新并回滚
+      - 'web/tests/file-tree-meta-location-action.test.mjs'
+      # 新增设置页并进 FileTree 逻辑模块，源码守卫仍能看到完整设置面
+      - 'web/tests/send-shortcut.test.mjs'
+      - 'web/tests/upstream-restore.test.mjs'
+      - 'web/tests/source-map-modules-components.mjs'
+    anchors:
+      - 'web/src/components/settings/SettingsPage.tsx:export function SettingsPage({'
+      - 'web/src/components/settings/SettingsPage.tsx:<div className="settings-page__body">'
+      - 'web/src/components/file/FileTreeSettingsMenu.tsx:export function FileTreeSettingsMenu({'
+      - 'web/src/components/file/FileTreeHeaderOverlays.tsx:const [settingsOpen, setSettingsOpen] = useState(false);'
+      - 'web/src/components/file/FileTreeHeaderOverlays.tsx:      {settingsOpen ? ('
+      - 'web/src/i18n/locales/zh-CN-projects.ts:  "settings.title": "设置",'
+      - 'web/tests/settings-page.test.mjs:test("settings page owns full preferences while the sidebar menu keeps only quick switches", () => {'

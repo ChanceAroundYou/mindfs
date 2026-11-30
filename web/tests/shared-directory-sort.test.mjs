@@ -20,9 +20,9 @@ test("directory sorting stays pure, keeps directories first, and supports advert
   assert.deepEqual(sortThroughService(entries, "size-asc"), sortDirectoryEntries(entries, "size-asc"));
 });
 
-test("FileTree settings and directory sort use shared ownership with a service facade", () => {
+test("Settings page and directory sort use shared ownership with a service facade", () => {
   const root = new URL("../src/", import.meta.url);
-  const view = rawReadFileSync(new URL("components/file/FileTreeSettingsMenu.tsx", root), "utf8");
+  const view = rawReadFileSync(new URL("components/settings/SettingsPage.tsx", root), "utf8");
   const sort = rawReadFileSync(new URL("shared/directorySort.ts", root), "utf8");
   const facade = rawReadFileSync(new URL("services/prefs/directorySort.ts", root), "utf8");
   assert.match(view, /from "\.\.\/\.\.\/shared\/directorySort"/);

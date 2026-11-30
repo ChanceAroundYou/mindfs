@@ -19,6 +19,7 @@ export const COMPONENT_MODULES = {
   "src/components/file/FileTree.tsx": [
     "src/components/file/FileTree.tsx",
     "src/components/file/FileTreeSettingsMenu.tsx",
+    "src/components/settings/SettingsPage.tsx",
     "src/components/file/FileTreeHeaderOverlays.tsx",
     "src/components/file/FileTreeAboutDialog.tsx",
     "src/components/file/FileTreeAgentConfigMenuButtons.tsx",
@@ -132,6 +133,7 @@ export const COMPONENT_MODULES = {
   "src/components/FileTree.tsx": [
     "src/components/file/FileTree.tsx",
     "src/components/file/FileTreeSettingsMenu.tsx",
+    "src/components/settings/SettingsPage.tsx",
     "src/components/file/FileTreeHeaderOverlays.tsx",
     "src/components/file/FileTreeAboutDialog.tsx",
     "src/components/file/FileTreeAgentConfigMenuButtons.tsx",

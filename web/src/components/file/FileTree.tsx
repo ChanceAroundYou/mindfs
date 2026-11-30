@@ -148,10 +148,6 @@ function FileTreeInner({
     setPressed: setTreePressed,
     handleClick: handleRefreshClick,
   } = useRefreshSpin(handleTabRefresh);
-  const [isAppearanceMenuOpen, setIsAppearanceMenuOpen] = React.useState(false);
-  const [isFontSizeMenuOpen, setIsFontSizeMenuOpen] = React.useState(false);
-  const [isLocaleMenuOpen, setIsLocaleMenuOpen] = React.useState(false);
-  const [isSortMenuOpen, setIsSortMenuOpen] = React.useState(false);
   const [sessionNamingOpen, setSessionNamingOpen] = React.useState(false);
   const [sessionNamingAgents, setSessionNamingAgents] = React.useState<AgentStatus[]>([]);
   const [sessionNamingAgent, setSessionNamingAgent] = React.useState("");
@@ -336,10 +332,6 @@ function FileTreeInner({
             menuRef,
             isMenuOpen,
             setIsMenuOpen,
-            setIsAppearanceMenuOpen,
-            setIsFontSizeMenuOpen,
-            setIsLocaleMenuOpen,
-            setIsSortMenuOpen,
             setSendShortcutOpen,
             onOpenProjectAdd,
             onCreateRootStart,
@@ -356,10 +348,6 @@ function FileTreeInner({
             setLocale,
             appearanceMode,
             changeAppearanceMode,
-            isAppearanceMenuOpen,
-            isFontSizeMenuOpen,
-            isLocaleMenuOpen,
-            isSortMenuOpen,
             sortMode,
             onSortModeChange,
             fontSizePreferences,
