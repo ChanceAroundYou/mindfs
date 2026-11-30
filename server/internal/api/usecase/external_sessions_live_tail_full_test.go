@@ -27,8 +27,8 @@ type floorAwareTailImporter struct {
 	calls     int
 }
 
-func (i *floorAwareTailImporter) AgentName() string               { return "codex" }
-func (i *floorAwareTailImporter) HasTranscriptTimestamps() bool    { return true }
+func (i *floorAwareTailImporter) AgentName() string             { return "codex" }
+func (i *floorAwareTailImporter) HasTranscriptTimestamps() bool { return true }
 func (i *floorAwareTailImporter) ListExternalSessions(context.Context, agenttypes.ListExternalSessionsInput) (agenttypes.ListExternalSessionsResult, error) {
 	return agenttypes.ListExternalSessionsResult{}, nil
 }

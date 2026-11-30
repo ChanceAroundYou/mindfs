@@ -5,9 +5,7 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/session"
-
 )
-
 
 func windowSeqsForExchanges(exchanges []session.Exchange) map[int]bool {
 	seqs := make(map[int]bool, len(exchanges))

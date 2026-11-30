@@ -201,7 +201,6 @@ func mergeBufferedToolCall(base, next agenttypes.ToolCall) agenttypes.ToolCall {
 	return merged
 }
 
-
 func toolCallHasDisplayContent(toolCall agenttypes.ToolCall) bool {
 	if strings.TrimSpace(toolCall.Title) != "" {
 		return true

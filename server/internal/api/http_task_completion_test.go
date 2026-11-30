@@ -47,13 +47,13 @@ func TestTaskCompletionRoute(t *testing.T) {
 	}
 	raw, _ := json.Marshal(report)
 	if err := store.UpsertTaskCompletion(ctx, kanban.TaskCompletion{
-		TaskID:     taskID,
-		RunID:      "run-1",
-		Status:     kanban.CompletionStatusBlocked,
-		ReportJSON: string(raw),
-		DecisionID: "dec-1",
+		TaskID:      taskID,
+		RunID:       "run-1",
+		Status:      kanban.CompletionStatusBlocked,
+		ReportJSON:  string(raw),
+		DecisionID:  "dec-1",
 		RepairsUsed: 1,
-		UpdatedAt:  time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("UpsertTaskCompletion: %v", err)
 	}
