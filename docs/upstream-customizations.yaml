@@ -17981,6 +17981,7 @@ groups:
       行盒顶高 4px，那一条仍露出无底色的缝 —— 用户看到「icon 没被选中态完全盖住」。
       2026-11-30：选中子会话/任务组成员时列表不展开，用户看不到当前会话在哪一层；
       G-TJ 改为切换选中时一次性展开所在层级，数据刷新与手动折叠不再被覆盖。
+      2026-11-30：切换选中会话后，旧行残留一层淡淡的 hover 底色，要重新 hover 并移开才消失。
     why: |
       用户明确要求「默认全收」是无条件的第一档，运行中链、任务组成员身份与列表刷新
       都不改写它；G-TJ 只在选中会话变化时一次性展开当前所在层级，收展仍只保留一个按钮，
@@ -17994,6 +17995,9 @@ groups:
       整行是唯一绘制面：带顶部徽标的会话行把 6px 留白常驻计入内盒顶部（G-TC），
       选中/悬停只改底色；只抬内容盒或只在 hover 时留白会让徽标顶部没有底色、行高跳变。
       文本行只做分页，不充当第二个收展开关。
+      hover 状态只表达「指针是否在这行上」，不能被 selected/parentHighlighted 门控：
+      旧行 mouseleave 时闭包还带着 selected=true，跳过清位后新一行取消选中就把残留
+      hover 底色画出来；选中/父级高亮的优先级只在 rowBackground 里判断。
     files:
       - docs/plans/README.md
       - docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md
@@ -18006,6 +18010,7 @@ groups:
       - web/src/components/session/sessionTaskGroups.ts
       - web/src/components/session/useMultiProjectSessionList.ts
       - web/src/components/session/useSessionChildTree.ts
+      - web/src/components/session/useSessionCard.ts
       - web/src/i18n/locales/en-US-sessions.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
     tests:
@@ -18013,6 +18018,7 @@ groups:
       - web/tests/session-child-tree-mode.test.mjs
       - web/tests/session-child-tree.test.mjs
       - web/tests/session-status-badges.test.mjs
+      - web/tests/session-card-hover-residue.test.mjs
       - web/tests/session-task-group.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
@@ -18029,6 +18035,8 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:底色铺满整行（含时间列与三点菜单）'
       - 'web/src/components/session/SessionCard.tsx:padding: "2px 0"'
       - 'web/src/components/session/SessionCard.tsx:childTreeModeLabel(childToggle, t)'
+      - 'web/src/components/session/SessionCard.tsx:onMouseLeave={() => setHovered(false)}'
+      - 'web/tests/session-card-hover-residue.test.mjs:hover is pure pointer state, not gated by selected'
       - 'web/src/components/session/SessionCard.tsx:<ChildTreeChevronIcon mode={childToggle.mode} />'
       - 'web/tests/session-child-tree-mode.test.mjs:the only child-tree control cycles collapsed'
       - 'web/tests/session-child-tree.test.mjs:no running chain can expand a child tree; selected session is revealed once'
