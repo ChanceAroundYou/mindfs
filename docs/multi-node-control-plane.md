@@ -120,6 +120,7 @@ instance，再进入 standby 等待 commit；原 controller 随后 demote（进�
   ```
   `/head` 404 表示没启用同步，401 表示 token 不匹配，都不是 edge 的问题。
 - `/edges` 可列人、踢人、恢复；`/api/control-sync/status` 报四态（未启用时 404 属正常）。
+  这张表是运维索引，不是准入白名单：共享 token 语义下踢人只让该端立刻 403 并停在本地模式。
 - 历史迁移：`scripts/migrate-control-plane-to-primary.sh` 把运行节点独有提示词按值并集并入
   主机（默认预览，`--apply` 才写，写前备份，不删远端文件）；任务模板库已随阶段删除。
   **WebPush 订阅不能迁移**：VAPID 私钥在各自机器上，需要在主节点页面重新订阅。
