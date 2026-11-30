@@ -212,6 +212,11 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.UpdatedAt = ev.CreatedAt
 
 	uniqueKey := RouterEventUniqueKey(ev.TaskID, ev.RunID, ev.Kind, ev.InstanceKey)
+	if ev.StepID != "" {
+		// 一个事件实例可产生多个显式 Step；Turn+Step 身份必须进入幂等键，
+		// 否则后写的 Step 会被实例级唯一键静默吞掉。
+		uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID
+	}
 	if ev.UniqueKey != "" && ev.UniqueKey != uniqueKey {
 		return RouterEvent{}, false, fmt.Errorf("router event unique key %q does not match computed %q", ev.UniqueKey, uniqueKey)
 	}

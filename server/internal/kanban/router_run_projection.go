@@ -56,6 +56,7 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 	segments := make(map[string]*RouterExecutionSegment)
 	turns := make(map[string]*RouterAgentTurn)
 	steps := make(map[string]*RouterStep)
+	stepOrder := make(map[string]int)
 	stepConflicts := make(map[string]struct{})
 	parentTurns := make(map[string]string)
 	ordered := append([]RouterEvent(nil), events...)
@@ -152,7 +153,6 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		if step.Seq < 0 {
 			step.Seq = 0
 		}
-		sort.Strings(step.EventIDs)
 		projection.Steps = append(projection.Steps, *step)
 	}
 	sort.Slice(projection.Steps, func(i, j int) bool {
@@ -164,13 +164,13 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		if aOrdered && a.Seq != b.Seq {
 			return a.Seq < b.Seq
 		}
-		if a.EventIDs[0] != b.EventIDs[0] {
-			return a.EventIDs[0] < b.EventIDs[0]
+		if stepOrder[a.TurnID+"\x00"+a.StepID] != stepOrder[b.TurnID+"\x00"+b.StepID] {
+			return stepOrder[a.TurnID+"\x00"+a.StepID] < stepOrder[b.TurnID+"\x00"+b.StepID]
 		}
-		if a.StepID != b.StepID {
-			return a.StepID < b.StepID
+		if a.TurnID != b.TurnID {
+			return a.TurnID < b.TurnID
 		}
-		return a.TurnID < b.TurnID
+		return a.StepID < b.StepID
 	})
 	for _, segment := range segments {
 		for _, turn := range turns {

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Step 契约必须随事件一起落盘并读回：step_id 是稳定身份，step_kind 是类型，
@@ -255,6 +256,61 @@ func TestProjectRouterRunOrdersStepsDeterministically(t *testing.T) {
 	}
 	if !reflect.DeepEqual(projection.Steps, want) {
 		t.Fatalf("reversed steps = %+v, want %+v", projection.Steps, want)
+	}
+}
+
+func TestProjectRouterRunPreservesChronologicalStepEventOrder(t *testing.T) {
+	base := time.Date(2026, time.November, 30, 4, 0, 0, 0, time.UTC)
+	events := []RouterEvent{
+		{ID: "revt-z", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-1", StepKind: RouterStepKindTool, CreatedAt: base},
+		{ID: "revt-a", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-1", StepKind: RouterStepKindTool, CreatedAt: base.Add(time.Second)},
+	}
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	want := []string{"revt-z", "revt-a"}
+	if len(projection.Steps) != 1 || !reflect.DeepEqual(projection.Steps[0].EventIDs, want) {
+		t.Fatalf("step event IDs = %+v, want chronological %+v", projection.Steps, want)
+	}
+}
+
+func TestProjectRouterRunOrdersTiedStepsChronologically(t *testing.T) {
+	base := time.Date(2026, time.November, 30, 4, 0, 0, 0, time.UTC)
+	events := []RouterEvent{
+		{ID: "revt-z", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-first", StepKind: RouterStepKindTool, CreatedAt: base},
+		{ID: "revt-a", TaskID: "task-1", RunID: "run-1", TurnID: "turn-a", StepID: "step-second", StepKind: RouterStepKindReply, CreatedAt: base.Add(time.Second)},
+	}
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Steps) != 2 || projection.Steps[0].StepID != "step-first" || projection.Steps[1].StepID != "step-second" {
+		t.Fatalf("steps = %+v, want chronological step-first then step-second", projection.Steps)
+	}
+}
+
+func TestRouterStoreKeepsDistinctStepIDsWithSameEventInstance(t *testing.T) {
+	store := newRouterEventStore(t)
+	ctx := context.Background()
+	first := baseRouterEvent(RouterEventTurnSettled, "shared-instance")
+	first.StepID, first.StepKind = "step-1", RouterStepKindTool
+	second := first
+	second.ID = ""
+	second.StepID = "step-2"
+
+	if _, ok, err := store.InsertEvent(ctx, first); err != nil || !ok {
+		t.Fatalf("insert first step: inserted=%v err=%v", ok, err)
+	}
+	if _, ok, err := store.InsertEvent(ctx, second); err != nil || !ok {
+		t.Fatalf("insert distinct step: inserted=%v err=%v", ok, err)
+	}
+	events, err := store.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("events = %+v, want both distinct Step IDs", events)
 	}
 }
 
