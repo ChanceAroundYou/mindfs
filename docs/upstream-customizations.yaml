@@ -18734,7 +18734,7 @@ groups:
     kind: feature
     symptom: "节点管理里分不清 controller/worker/edge；worker 没有前端时无法在本机查看身份、切换 profile 或接受主控交接；Windows 托盘不显示当前身份；文档仍按 role=control + control_sync.role 两轴描述。"
     why: "合上游会删掉角色归一与徽标、本机身份区、/local 回环控制台、托盘角色标识与「打开身份控制台」入口、三角色节点表与规则。后果是 worker/edge 身份不可见，隔离机器上无法切换到继任 profile，交接完成后没有本机入口确认身份，运维按旧两轴配置再次踩兼容坑。"
-    boundary: "前端角色只从 /health.role（含 legacy control→controller）归一，未知值不标角色，禁止用 '/' 403 推断 worker；只有 worker 隐藏前端入口，edge 仍显示。本机身份区走 /local/api/*，403/404 静默隐藏；切换时 force 跟随 busy，写请求带 X-MindFS-Local，结果按 requires_manual 分支提示。回环控制台 /local 与 /local/ 使用相对 api/... 路径（部署前缀无关），仅回环+Host+跨站守卫可访问，页面不含 token，CSP 禁止被 iframe，切换/重启/接受交接均有二次确认。托盘角色取 /health 容错，legacy control 按 controller，未知不显示。部署脚本只做非致命角色报告，不因角色字符串变化中断发布。"
+    boundary: "前端角色只从 /health.role（含 legacy control→controller）归一，未知值不标角色，禁止用 '/' 403 推断 worker；只有 worker 隐藏前端入口，edge 仍显示。本机身份区走 /local/api/*，403/404 静默隐藏；切换时 force 跟随 busy，写请求带 X-MindFS-Local，结果按 requires_manual 分支提示。回环控制台 /local 与 /local/ 使用相对 api/... 路径（部署前缀无关），仅回环+Host+跨站守卫可访问，页面不含 token，CSP 禁止被 iframe，切换/重启/接受交接均有二次确认。托盘角色取 /health 容错，legacy control 按 controller，未知不显示。部署脚本只做非致命角色报告，不因角色字符串变化中断发布。上游删除项守卫要区分 fork 自 G-TI 恢复的 controller/worker relay 隧道与上游公网 relay/e2ee/token-station；两侧最小配置示例用 controller/edge 新角色字面量，仍要求同一 token_file 与 /head 自检。"
     files:
       - 'web/src/shared/nodeRole.ts'
       - 'web/src/components/account/useNodeManagerPanel.ts'
@@ -18765,6 +18765,9 @@ groups:
       - 'docs/agent/rules/backend/roles.md'
       - 'docs/agent/rules/frontend/README.md'
       - 'docs/agent/rules/backend/README.md'
+      - 'AGENTS.md'
+      - 'internal/deploy/release_key_test.go'
+      - 'web/tests/upstream-removals.test.mjs'
     tests:
       - 'web/tests/node-role.test.ts'
       - 'web/tests/local-identity-panel.test.mjs'
@@ -18773,6 +18776,8 @@ groups:
       - 'cli/cmd/tray_test.go'
       - 'cli/cmd/desktop_test.go'
       - 'scripts/mindfs-profile-e2e.sh'
+      - 'internal/deploy/release_key_test.go'
+      - 'web/tests/upstream-removals.test.mjs'
     anchors:
       - 'web/src/shared/nodeRole.ts:export function normalizeNodeRole(raw?: string): NormalizedNodeRole {'
       - 'web/src/components/account/useNodeManagerPanel.ts:const normalized = normalizeNodeRole(role);'
@@ -18789,3 +18794,6 @@ groups:
       - 'docs/multi-node-control-plane.md:# 控制面 / 数据面分离（三角色）'
       - 'docs/agent/rules/frontend/roles.md:# 节点角色（前端）'
       - 'docs/agent/rules/backend/roles.md:# 节点角色（后端）'
+      - 'AGENTS.md:角色能力矩阵与兼容映射见 [`docs/AGENTS.md`](docs/AGENTS.md)。'
+      - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
+      - 'internal/deploy/release_key_test.go:`"role": "controller"`'
