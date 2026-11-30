@@ -53,7 +53,7 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
     // 完成 / 取消也不打断会话；终止是唯一既叫停又保留现场的动作。
     if (task.status === "running") return ["terminate"];
     if (canFinishWorktree(task)) actions.push("finish-worktree");
-    if (task.status === "paused") actions.push("resume");
+    if (task.status === "paused" || task.workflow_retryable === true) actions.push("resume");
     if (task.status === "pending") {
       // 未开始还没有任何产出可交付，所以不给「完成」，给「开始」：发出排队留言，
       // 任务随之进入运行中。
@@ -67,6 +67,7 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
   // 归档：能拿回活动列（返回 / 取消归档），要么真删掉。finish 收起来。
   if (task.archived_at) return ["reopen", "unarchive-task"];
   if (canFinishWorktree(task)) actions.push("finish-worktree");
+  if (task.workflow_retryable === true) actions.push("resume");
   actions.push("reopen", "archive-task");
   return actions;
 }

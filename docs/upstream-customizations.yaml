@@ -7940,6 +7940,7 @@ groups:
       - server/internal/kanban/workflow_loop_test.go
       - server/internal/kanban/workflow_comments_test.go
       - server/internal/kanban/workflow_recovery_test.go
+      - web/tests/task-card-actions.test.mjs
       - server/internal/kanban/workflow_lifecycle_guards_test.go
       - server/internal/kanban/workflow_review_fixes_test.go
       - server/internal/kanban/workflow_lock_review_test.go
@@ -17754,6 +17755,11 @@ groups:
       - server/internal/kanban/task_store_workflow_events.go
       - server/internal/kanban/workflow_runtime.go
       - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/task_execution_engine_projection.go
+      - server/internal/kanban/workflow_task_retry.go
+      - server/internal/kanban/service_run_moves.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_store.go
       - web/src/components/task/TaskInspectEntries.tsx
       - web/src/components/task/RunViewEntry.tsx
       - web/src/components/task/useRunViewEntry.ts
@@ -17770,6 +17776,7 @@ groups:
       - server/internal/kanban/task_store_workflow_runs_test.go
       - server/internal/kanban/task_store_workflow_runs_history_test.go
       - server/internal/kanban/workflow_recovery_test.go
+      - web/tests/task-card-actions.test.mjs
       - server/internal/kanban/router_workflow_publish_test.go
       - web/tests/task-workflow-run-history.test.mjs
       - web/tests/run-timeline-readable.test.mjs

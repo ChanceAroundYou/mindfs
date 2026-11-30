@@ -36,7 +36,25 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 		return TaskDetail{}, err
 	}
 	if isTerminalStatus(task.Status) {
+		if task.Status == StatusFail {
+			engine, engineErr := store.TaskEngine(ctx, task.ID)
+			if engineErr != nil {
+				return TaskDetail{}, engineErr
+			}
+			if engine.Engine == EngineWorkflow {
+				return s.RetryWorkflowTask(ctx, in.RootID, in.TaskID, in.Reason)
+			}
+		}
 		return store.GetDetail(ctx, task.ID)
+	}
+	if task.Status == StatusWaitingUser {
+		engine, engineErr := store.TaskEngine(ctx, task.ID)
+		if engineErr != nil {
+			return TaskDetail{}, engineErr
+		}
+		if engine.Engine == EngineWorkflow && workflowTaskRetryable(ctx, store, task.ID) {
+			return s.RetryWorkflowTask(ctx, in.RootID, in.TaskID, in.Reason)
+		}
 	}
 	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
