@@ -18113,8 +18113,8 @@ groups:
   - id: G-SS
     title: "会话级 worktree / cwd 控制与目录面板状态收拢"
     kind: feature
-    symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。目录面板还会把工作树徽标塞进会话目录、把状态堆成五枚胶囊、在占用胶囊里内联长标题，并把工作树操作压成一行文字链接。占用详情弹窗被面板盖住；目录路径是一整段纯文本；冲突工作区的「合入主分支」被禁用；工作树卡片过高、新增按钮带外框；标题栏工作树按钮会因 work_dir 非空或会话运行中而整体变蓝/亮蓝点，用户无法分辨它只表示「在 worktree 里」。"
-    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态胶囊只保留两个正交维度：分支态（主分支 / 已合并 / 未合并 / 冲突 / detached）与占用，有改动并进分支态文本，当前目录靠边框高亮；占用胶囊只写「占用」、点击才展开具体占用者，避免长标题撑爆列表。UI 上的工作树下线只剩物理删除（不再提供「移除但留下目录」）：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。面板维持「目录管理」的两段结构：会话目录只 plain 展示路径与分支，不出现任何工作树形态的徽标或卡片，点路径开切换窗口；工作树列表含主项并固定第一，当前项第二，其余按目录 mtime 倒序，操作是三个明确按钮「切换 / 合入主分支 / 删除」（不再压成一行文字链接），滚动条走 PanelShell 的浮动拇指、不占布局宽度。占用详情走应用级 DialogHost，而 DialogHost 位于固定定位的 #root 堆叠上下文里、工作树面板却 portal 到 body 的 z=90 层，所以弹窗必须也 portal 到 body，仅提高 z-index 无效。目录路径改成输入框式面包屑，每段带累计路径并从所点层级就地向下展开 LocalPanel 的目录浏览；detached HEAD 用「未关联分支」主文案 + 悬停解释，不再只显示术语。冲突工作区不直接 merge（服务端会 409），但按钮仍可点：把 upstream-merge skill 的「逐 hunk 定解、禁止 --theirs/--ours」规则作为 prompt 发给当前会话 agent。工作树卡片整体缩小、新增按钮去外框；标题栏按钮只在后端 worktree_active 为真时显示一个主题色小圆点，不再用 work_dir 非空点亮图标、也不再用蓝点表示运行中。状态色全部收敛到 --status-ok / --status-bad / --accent-color / --text-secondary 的 color-mix，去掉高饱和硬编码紫红蓝。"
+    symptom: "迁入 worktree 的会话 cwd 不实时变、没有归属徽标；⋯ 菜单深处的「修改目录」难用，会话没有统一的 worktree 新建 / 切换 / 关闭 / 合并入口。目录面板还会把工作树徽标塞进会话目录、把状态堆成五枚胶囊、在占用胶囊里内联长标题，并把工作树操作压成一行文字链接。占用详情弹窗被面板盖住；目录路径是一整段纯文本；冲突工作区的「合入主分支」被禁用；工作树卡片过高、新增按钮带外框；标题栏工作树按钮会因 work_dir 非空或会话运行中而整体变蓝/亮蓝点，用户无法分辨它只表示「在 worktree 里」。合入按钮有时能点有时灰掉却不说原因，已合入项仍亮着；会话目录下拉里重复出现三层当前路径；标题栏小圆点始终不亮但侧栏绿色 worktree 标签亮。"
+    why: "上游没有会话维度的 worktree 生命周期，也没有 BroadcastSessionMetaUpdated 的 work_dir 与 repoint 归属写入；三处缺失叠加导致前端 merge 分支永远等不到 cwd 更新。关闭 / 合并还必须受会话占用与脏工作区保护，不能被上游的通用 worktree 管理顶掉；主 checkout 不能被当目标，上传物必须先迁移再清理，dirty 拒绝时不能有任何副作用。关闭必须先拆目录、成功后再搬 cwd（拆除失败时 cwd 与目录都保持原状、可重试）；面板打开期间还要跟随 WS 推进的 work_dir 重拉，否则外部 repoint 后面板停在旧快照。普通聊天会话没有显式 WorkDir，但 watcher 会因它写入某个活的 linked worktree 而记下 RelatedWorktree：这个路径才是它此刻干活的目录，不采信就会出现「顶部说主 checkout、列表又说它占用工作树」的自相矛盾；runtime root 必须由 session.RuntimeRootPath 单点判定，队列续跑 / 面板 / repoint 共用。面板本身还要自己补内边距（PanelShell body 不带），并且不把当前会话列进「也在用」，否则界面全是贴边卡片和「占用: 自己」的噪声。状态胶囊只保留两个正交维度：分支态（主分支 / 已合并 / 未合并 / 冲突 / detached）与占用，有改动并进分支态文本，当前目录靠边框高亮；占用胶囊只写「占用」、点击才展开具体占用者，避免长标题撑爆列表。UI 上的工作树下线只剩物理删除（不再提供「移除但留下目录」）：目录 + 分支（含未合并提交）+ 归属元数据一起清，前端先说明后果再要求逐字输入分支名，服务端校验同一个确认词；它复用关闭的占用 / 任务 / 主 checkout 防线，测试只碰临时仓库。面板维持「目录管理」的两段结构：会话目录只 plain 展示路径与分支，不出现任何工作树形态的徽标或卡片，点路径开切换窗口；工作树列表含主项并固定第一，当前项第二，其余按目录 mtime 倒序，操作是三个明确按钮「切换 / 合入主分支 / 删除」（不再压成一行文字链接），滚动条走 PanelShell 的浮动拇指、不占布局宽度。占用详情走应用级 DialogHost，而 DialogHost 位于固定定位的 #root 堆叠上下文里、工作树面板却 portal 到 body 的 z=90 层，所以弹窗必须也 portal 到 body，仅提高 z-index 无效。目录路径改成输入框式面包屑，每段带累计路径并从所点层级就地向下展开 LocalPanel 的目录浏览；detached HEAD 用「未关联分支」主文案 + 悬停解释，不再只显示术语。冲突工作区不直接 merge（服务端会 409），但按钮仍可点：把 upstream-merge skill 的「逐 hunk 定解、禁止 --theirs/--ours」规则作为 prompt 发给当前会话 agent。工作树卡片整体缩小、新增按钮去外框；标题栏按钮只在后端 worktree_active 为真时显示一个主题色小圆点，不再用 work_dir 非空点亮图标、也不再用蓝点表示运行中。状态色全部收敛到 --status-ok / --status-bad / --accent-color / --text-secondary 的 color-mix，去掉高饱和硬编码紫红蓝。已合入项不再渲染合入按钮，其余禁用态逐项说明原因，冲突仍可点击并发 prompt。会话目录直接复用 PathBreadcrumb 的上箭头 + 紧凑面包屑；下拉只列当前目录的同级条目与底部确认，宽度跟随面包屑，不再重复路径、不再给自由输入框。标题栏圆点与侧栏绿标共用后端 worktree_active；列表与广播都有该字段，但会话详情 serializer 漏了它，选中会话快照因此丢失 true：必须在详情 payload 同步下发同一派生判据。"
     files:
       - server/internal/api/appcontext_broadcast.go
       - server/internal/api/appcontext_worktree.go
@@ -18146,6 +18146,7 @@ groups:
       - web/src/i18n/locales/zh-CN-sessions.ts
     tests:
       - server/internal/api/session_meta_payload_test.go
+      - server/internal/api/http_session_worktree_active_test.go
       - server/internal/api/usecase/session_worktree_test.go
       - server/internal/session/runtime_path_test.go
       - web/tests/session-header-menu.test.mjs
@@ -18214,15 +18215,23 @@ groups:
       - 'web/src/components/shell/DialogHost.tsx:createPortal('
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreePathSegments'
       - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeMergeMode'
+      - 'web/src/components/session/sessionWorktreeView.ts:export function worktreeMergeAction'
+      - 'server/internal/api/http_sessions_detail_response.go:relatedWorktreeActive(s.RelatedWorktree)'
       - 'web/src/components/session/SessionWorktreeParts.tsx:worktreePathSegments(dir)'
-      - 'web/src/components/session/SessionWorktreeParts.tsx:mergeMode !== "conflict"'
+      - 'web/src/components/session/SessionWorktreeParts.tsx:mergeAction.visible'
       - 'web/src/components/session/sessionWorktreeActions.ts:sendWorktreePrompt'
       - 'web/src/components/session/SessionWorktreePanel.tsx:mergeWorktreeConflictPrompt({'
       - 'web/src/components/session/SessionDirectoryPicker.tsx:anchorRect.bottom'
+      - 'web/src/components/session/SessionDirectoryPicker.tsx:anchorRect.width'
+      - 'web/src/components/session/SessionDirectoryPicker.tsx:localState.items.map('
+      - 'web/src/components/session/SessionWorktreeParts.tsx:<PathBreadcrumb'
       - 'web/src/components/session/SessionWorktreeButton.tsx:control.worktreeActive'
       - 'web/tests/dialog-host-hook.test.mjs:createPortal'
       - 'web/tests/session-worktree-panel.test.mjs:worktreePathSegments 把绝对路径拆成可逐级选择的面包屑'
-      - 'web/tests/session-worktree-panel.test.mjs:worktreeMergeMode 区分直接合并、冲突待解与不可合并'
+      - 'web/tests/session-worktree-merge-and-directory.test.mjs:worktreeMergeMode 区分直接合并、冲突待解、已合入与不可合并'
+      - 'web/tests/session-worktree-merge-and-directory.test.mjs:worktreeMergeAction 已合入项隐藏合入按钮，禁用项给出具体原因'
+      - 'web/tests/session-worktree-merge-and-directory.test.mjs:会话目录用上箭头加紧凑面包屑，下拉只列同级目录和底部确认'
+      - 'server/internal/api/http_session_worktree_active_test.go:TestSessionPayloadsCarryWorktreeActive'
       - 'web/tests/session-worktree-panel.test.mjs:会话目录路径是面包屑入口并就地展开目录下拉'
       - 'web/tests/session-worktree-panel.test.mjs:冲突工作树可点合入并发送逐 hunk 解冲突 prompt'
       - 'web/tests/session-worktree-panel.test.mjs:工作树按钮只在真实 worktree 上显示主题色小圆点'

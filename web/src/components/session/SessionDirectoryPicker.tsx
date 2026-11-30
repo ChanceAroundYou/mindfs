@@ -1,23 +1,16 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
-import { LocalPanel } from "../file/ProjectAddPopover";
 import { useSessionDirBrowser } from "./useSessionDirBrowser";
 
 /**
- * 换会话工作目录的选路径弹层。
+ * 换会话工作目录的就地选路径列表。
  *
- * 一个框、一个确定。浏览区复用新建项目那套 LocalPanel（同一个组件、同一个
- * /api/local_dirs 端点），但**不带它自己的外框和动作按钮**（localBare）——
- * 那是给「新建项目」的独立气泡用的，套进弹层里就成了框里框、两个确定按钮。
- * 点目录名 = 进去（不是选中），确定 = 把会话搬到我正在看的这个目录。
+ * 当前路径已经画在面板的紧凑面包屑上，这里不再重复一层面包屑，也不给自由输入框：
+ * 展开后只有当前目录的同级条目和底部确认。点名称 = 选中这个目录，点右箭头 = 进去
+ * 继续找；确定 = 把会话搬到选中的目录。
  *
- * 路径不存在时端点返回 404，这里就把错误显示出来、确定禁用 —— 不需要另加
- * 一个存在性检查接口。
- *
- * 刻意不复用 useProjectDirectoryBrowser：那个 hook 绑着 projectAddMode / 项目注册表刷新 /
- * 建 worktree 等一串只对「新建项目」成立的分支，在这里调它等于把那些副作用也带进来。
- * 这里只保留「浏览 + 选中一个目录」这半边。
+ * 路径不存在时 /api/local_dirs 返回 404，错误原样显示且确定禁用。
  */
 export function SessionDirectoryPicker({
   nodeId,
@@ -30,7 +23,7 @@ export function SessionDirectoryPicker({
 }: {
   nodeId?: string;
   defaultPath: string;
-  /** 传入时从面包屑下方就地展开；不传则保留原来的居中弹层。 */
+  /** 传入时从面包屑下方就地展开；不传则保留居中的兜底弹层。 */
   anchorRect?: DOMRect | null;
   busy: boolean;
   error: string;
@@ -38,10 +31,16 @@ export function SessionDirectoryPicker({
   onConfirm: (path: string) => void;
 }) {
   const { t } = useI18n();
-  const { state: localState, input, setInput, load } = useSessionDirBrowser(defaultPath, nodeId);
+  const { state: localState, load } = useSessionDirBrowser(defaultPath, nodeId);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const [selectedPath, setSelectedPath] = useState("");
 
-  const targetPath = localState.path;
+  // 进入新目录后要清掉上一层的选中，否则确定会把会话搬到一个看不见的旧路径。
+  useEffect(() => {
+    setSelectedPath("");
+  }, [localState.path]);
+
+  const targetPath = selectedPath || localState.path;
   const canConfirm = !busy && !localState.loading && !localState.error && !!targetPath;
 
   useEffect(() => {
@@ -61,60 +60,117 @@ export function SessionDirectoryPicker({
   }, [anchorRect, onCancel]);
 
   const content = (
-      <div
-        ref={dropdownRef}
-        style={anchorRect ? dropdownStyle(anchorRect) : panelStyle}
-        onClick={(event) => event.stopPropagation()}
-      >
-        {/* 输入框兼作路径显示：直接粘一个路径 + Enter 加载；再按一次确认。 */}
-        <input
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            const typed = input.trim();
-            if (typed && typed !== localState.path) {
-              void load(typed);
-              return;
-            }
-            if (canConfirm) onConfirm(targetPath);
-          }}
-          onBlur={() => {
-            if (input.trim() && input.trim() !== localState.path) void load(input);
-          }}
-          placeholder={t("session.dirPicker.placeholder")}
-          aria-label={t("session.dirPicker.placeholder")}
-          style={inputStyle}
-        />
-        <LocalPanel
-          localState={localState}
-          onLocalNavigate={(path) => void load(path)}
-          onLocalSelect={(path) => void load(path)}
-          onLocalAdd={() => undefined}
-          localActionLabel=""
-          localDisabledAddedRoot={false}
-          localBrowseOnly={false}
-          localBare
-        />
-        {error ? <div style={{ fontSize: "12px", color: "var(--status-bad)", overflowWrap: "anywhere" }}>{error}</div> : null}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-          <button type="button" onClick={onCancel} style={secondaryButtonStyle}>
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={!canConfirm}
-            onClick={() => onConfirm(targetPath)}
-            style={{
-              ...primaryButtonStyle,
-              opacity: canConfirm ? 1 : 0.5,
-              cursor: canConfirm ? "pointer" : "not-allowed",
-            }}
-          >
-            {busy ? t("session.dirPicker.moving") : t("session.dirPicker.confirm")}
-          </button>
-        </div>
+    <div
+      ref={dropdownRef}
+      style={anchorRect ? dropdownStyle(anchorRect) : panelStyle}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div style={{ display: "flex", flexDirection: "column", maxHeight: "240px", overflow: "auto" }}>
+        {localState.loading ? (
+          <div style={{ fontSize: "12px", color: "var(--text-secondary)", padding: "8px 10px" }}>
+            {t("sessionWorktree.loading")}
+          </div>
+        ) : null}
+        {localState.items.map((item) => {
+          const selected = selectedPath === item.path;
+          return (
+            <div
+              key={item.path}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                width: "100%",
+                borderRadius: "8px",
+                background: selected ? "var(--selection-bg)" : "transparent",
+              }}
+            >
+              <button
+                type="button"
+                disabled={!item.is_dir}
+                aria-label={item.name}
+                title={item.name}
+                onClick={() => setSelectedPath(item.path)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  border: "1px solid transparent",
+                  background: "transparent",
+                  borderRadius: "8px",
+                  padding: "8px 10px",
+                  cursor: item.is_dir ? "pointer" : "default",
+                  textAlign: "left",
+                  fontSize: "12px",
+                  color: "var(--text-primary)",
+                  opacity: item.is_dir ? 1 : 0.55,
+                }}
+              >
+                <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {item.name}
+                </span>
+              </button>
+              {item.is_dir ? (
+                <button
+                  type="button"
+                  aria-label={t("session.dirPicker.enter")}
+                  title={t("session.dirPicker.enter")}
+                  onClick={() => {
+                    setSelectedPath("");
+                    void load(item.path);
+                  }}
+                  style={{
+                    width: "28px",
+                    height: "28px",
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--text-secondary)",
+                    borderRadius: "8px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
+      {error ? (
+        <div style={{ fontSize: "12px", color: "var(--status-bad)", overflowWrap: "anywhere" }}>{error}</div>
+      ) : null}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+        <button type="button" onClick={onCancel} style={secondaryButtonStyle}>
+          {t("common.cancel")}
+        </button>
+        <button
+          type="button"
+          disabled={!canConfirm}
+          onClick={() => onConfirm(targetPath)}
+          style={{
+            ...primaryButtonStyle,
+            opacity: canConfirm ? 1 : 0.5,
+            cursor: canConfirm ? "pointer" : "not-allowed",
+          }}
+        >
+          {busy ? t("session.dirPicker.moving") : t("session.dirPicker.confirm")}
+        </button>
+      </div>
+    </div>
   );
 
   if (anchorRect) return createPortal(content, document.body);
@@ -126,7 +182,7 @@ export function SessionDirectoryPicker({
 }
 
 function dropdownStyle(anchorRect: DOMRect): React.CSSProperties {
-  const width = Math.min(380, Math.max(260, window.innerWidth - 16));
+  const width = Math.min(anchorRect.width, window.innerWidth - 16);
   const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8));
   const top = Math.max(8, anchorRect.bottom + 6);
   return {
@@ -165,18 +221,6 @@ const panelStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: "10px",
-};
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  borderRadius: "8px",
-  border: "1px solid var(--border-color)",
-  background: "transparent",
-  color: "var(--text-primary)",
-  fontSize: "12px",
-  padding: "8px 10px",
-  outline: "none",
 };
 
 const primaryButtonStyle: React.CSSProperties = {

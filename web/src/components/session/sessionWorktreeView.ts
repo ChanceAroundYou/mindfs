@@ -54,21 +54,66 @@ export function worktreePathSegments(path: string): WorktreePathSegment[] {
   return segments;
 }
 
-export type WorktreeMergeMode = "clean" | "conflict" | "unavailable";
+export type WorktreeMergeMode = "clean" | "conflict" | "merged" | "unavailable";
 
 /**
- * 合入按钮的三种语义：能直接快进/合并、有冲突（仍可点，但改成给 agent 的解冲突
- * prompt）、或不可合并。冲突不能被折叠进 disabled —— 那正是最需要用户处理的状态。
+ * 合入按钮的四种语义：能直接快进/合并、有冲突（仍可点，但改成给 agent 的解冲突
+ * prompt）、已合入（按钮不再出现）、或不可合并。冲突不能被折叠进 disabled ——
+ * 那正是最需要用户处理的状态；已合入也不能继续亮着，否则按钮说的是假话。
  */
 export function worktreeMergeMode(item: {
   branch?: string;
   is_main?: boolean;
+  merged?: boolean;
   mergeable?: boolean;
   blocked_reason?: string;
 }): WorktreeMergeMode {
   if (!item.branch || item.is_main) return "unavailable";
+  if (item.merged) return "merged";
   if (item.blocked_reason) return "conflict";
   return item.mergeable ? "clean" : "unavailable";
+}
+
+export type WorktreeMergeAction = {
+  visible: boolean;
+  enabled: boolean;
+  reason:
+    | "ready"
+    | "conflict"
+    | "merged"
+    | "main"
+    | "occupied"
+    | "noBranch"
+    | "noBinding"
+    | "blocked";
+};
+
+/**
+ * 把工作树状态翻译成按钮行为与禁用原因。前端只负责转述后端派生字段，不猜
+ * worktree_active / mergeable；原因集中在这里，UI 才能把「为什么能点/不能点」讲清楚。
+ */
+export function worktreeMergeAction(
+  item: {
+    branch?: string;
+    is_main?: boolean;
+    merged?: boolean;
+    mergeable?: boolean;
+    blocked_reason?: string;
+    owned_by_task?: boolean;
+  },
+  canRepoint: boolean,
+): WorktreeMergeAction {
+  if (item.is_main) return { visible: false, enabled: false, reason: "main" };
+  const mode = worktreeMergeMode(item);
+  if (mode === "merged") return { visible: false, enabled: false, reason: "merged" };
+  if (!item.branch) return { visible: true, enabled: false, reason: "noBranch" };
+  if (item.owned_by_task) return { visible: true, enabled: false, reason: "occupied" };
+  if (!canRepoint && mode !== "conflict") {
+    return { visible: true, enabled: false, reason: "noBinding" };
+  }
+  if (mode === "conflict") return { visible: true, enabled: true, reason: "conflict" };
+  if (mode === "clean") return { visible: true, enabled: true, reason: "ready" };
+  return { visible: true, enabled: false, reason: "blocked" };
 }
 
 /** 占用者里去掉当前会话：面板已经把它的目录画成「当前」，再列一次只是重复。 */

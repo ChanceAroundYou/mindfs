@@ -137,13 +137,6 @@ test("worktreePathSegments 把绝对路径拆成可逐级选择的面包屑", ()
   assert.deepEqual(worktreePathSegments(""), []);
 });
 
-// 冲突时「合入主分支」仍可点：它不再是直接 merge，而是转成让 agent 逐 hunk 解冲突的 prompt。
-test("worktreeMergeMode 区分直接合并、冲突待解与不可合并", () => {
-  assert.equal(worktreeMergeMode({ branch: "feat", mergeable: true }), "clean");
-  assert.equal(worktreeMergeMode({ branch: "feat", blocked_reason: "合并会冲突：a.ts" }), "conflict");
-  assert.equal(worktreeMergeMode({ branch: "feat" }), "unavailable");
-  assert.equal(worktreeMergeMode({}), "unavailable");
-});
 // 钉结构：按钮在对话历史（clock）左侧；面板 portal 到 body；视图不直接 import services；
 // 动作走 /api/sessions/{key}/worktree；文案双语齐备。
 
@@ -345,7 +338,7 @@ test("WorktreeIcon 的分支两端都落在节点上", () => {
   );
 });
 
-// 会话目录路径改成输入框式面包屑：每段是按钮且带累计路径，点击后原地向下展开目录下拉。
+// 会话目录路径是紧凑面包屑入口：上箭头 + 复用 PathBreadcrumb，点击某级就地展开目录下拉。
 test("会话目录路径是面包屑入口并就地展开目录下拉", () => {
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
@@ -353,11 +346,10 @@ test("会话目录路径是面包屑入口并就地展开目录下拉", () => {
   const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
   const currentCwd = parts.slice(parts.indexOf("export function CurrentCwd"), parts.indexOf("export function WorktreeList"));
 
-  assert.ok(view.includes("export function worktreePathSegments"), "面包屑拆段规则要可单测");
-  assert.ok(currentCwd.includes("worktreePathSegments("), "当前路径要拆成面包屑段");
-  assert.ok(currentCwd.includes("onSegment(segment.path)"), "点击某段要从该级目录开始选");
-  assert.ok(currentCwd.includes("border:"), "面包屑外层要有输入框边框");
-  assert.ok(currentCwd.includes("&gt;") || currentCwd.includes('">"'), "段间要有 > 分隔符");
+  assert.ok(view.includes("export function worktreePathSegments"), "路径拆段规则要可单测");
+  assert.ok(currentCwd.includes("<PathBreadcrumb"), "当前路径直接复用紧凑面包屑");
+  assert.ok(currentCwd.includes("onSegment(parent)"), "上箭头回到上一级目录");
+  assert.ok(!currentCwd.includes('border: "1px solid var(--border-color)"'), "面包屑外层不再是输入框边框");
   assert.ok(panel.includes("onSegment={(path) =>"), "面板按点击的层级设置下拉默认路径");
   assert.ok(panel.includes("anchorRect={pickAnchor}"), "下拉必须锚定在面包屑下方");
   assert.ok(picker.includes("createPortal(") && picker.includes("document.body"), "下拉要 portal 出滚动容器");
@@ -369,11 +361,13 @@ test("冲突工作树可点合入并发送逐 hunk 解冲突 prompt", () => {
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
   const actions = readFileSync(new URL("../src/components/session/sessionWorktreeActions.ts", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
   const zh = readFileSync(new URL("../src/i18n/locales/zh-CN-sessions.ts", import.meta.url), "utf8");
   const en = readFileSync(new URL("../src/i18n/locales/en-US-sessions.ts", import.meta.url), "utf8");
 
-  assert.ok(parts.includes("worktreeMergeMode("), "合入按钮要按冲突状态分流");
-  assert.ok(parts.includes('mergeMode !== "conflict"'), "冲突项不得因 mergeable=false 被禁用");
+  assert.ok(parts.includes("worktreeMergeAction("), "合入按钮要按具体状态分流");
+  assert.ok(parts.includes("!mergeAction.enabled || busy"), "冲突项不能因 mergeable=false 被禁用");
+  assert.ok(view.includes('reason: "conflict"'), "冲突状态有独立的启用原因");
   assert.ok(panel.includes("mergeWorktreeConflictPrompt("), "冲突时生成 skill 里的解冲突提示");
   assert.ok(panel.includes("sendWorktreePrompt("), "冲突提示要发给当前会话 agent");
   assert.ok(actions.includes("sessionService.sendMessage("), "发送路径走既有会话消息通道");

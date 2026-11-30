@@ -3,13 +3,16 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { SessionWorktreeItem } from "../../hooks/useSessionWorktree";
+import { PathBreadcrumb } from "../file/PathBreadcrumb";
 import { showWorktreeOccupancy } from "./sessionWorktreeActions";
 import {
   sortWorktreeItems,
+  worktreeMergeAction,
   worktreeMergeMode,
   worktreeOccupancy,
   worktreePathSegments,
   worktreeStatuses,
+  type WorktreeMergeAction,
   type WorktreeStatus,
   type WorktreeStatusTone,
 } from "./sessionWorktreeView";
@@ -29,55 +32,60 @@ export function CurrentCwd({
   disabled: boolean;
   onSegment: (path: string) => void;
 }) {
-  // 输入框式面包屑：外层是一条和输入框同高的框，里面每级目录都是按钮。
-  // 点击某级就从该级开始向下浏览，不再先弹全屏选路径窗口。
+  const { t } = useI18n();
+  // 直接用项目里已有的紧凑面包屑：上箭头 + `... > 段 > 段`，不另画输入框。
+  // 每级都是跳转入口，点哪级就从哪级展开下面的目录列表。
   const segments = worktreePathSegments(dir);
+  const parent =
+    segments.length > 1
+      ? segments[segments.length - 2].path
+      : dir.startsWith("/")
+        ? "/"
+        : "";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "5px", minWidth: 0 }}>
       <div
         title={switchHint}
         style={{
           display: "flex",
           alignItems: "center",
           gap: "4px",
-          minHeight: "30px",
-          maxWidth: "100%",
-          padding: "4px 8px",
-          border: "1px solid var(--border-color)",
-          borderRadius: "7px",
-          background: "var(--input-bg, transparent)",
-          overflowX: "auto",
-          whiteSpace: "nowrap",
-          fontFamily: "ui-monospace, monospace",
-          fontSize: "12px",
+          minWidth: 0,
           opacity: disabled ? 0.6 : 1,
         }}
       >
-        <span style={{ color: "var(--text-secondary)" }}>&gt;</span>
-        {segments.map((segment, index) => (
-          <React.Fragment key={segment.path}>
-            {index > 0 ? <span style={{ color: "var(--text-secondary)" }}>&gt;</span> : null}
-            <button
-              type="button"
-              onClick={() => onSegment(segment.path)}
-              disabled={disabled}
-              title={switchHint}
-              style={{
-                padding: "1px 2px",
-                border: "none",
-                borderRadius: "4px",
-                background: "transparent",
-                color: index === segments.length - 1 ? "var(--text-primary)" : "var(--text-secondary)",
-                fontFamily: "inherit",
-                fontSize: "inherit",
-                cursor: disabled ? "not-allowed" : "pointer",
-                flexShrink: 0,
-              }}
-            >
-              {segment.label}
-            </button>
-          </React.Fragment>
-        ))}
+        <button
+          type="button"
+          disabled={!parent || disabled}
+          onClick={() => onSegment(parent)}
+          aria-label={t("projectAdd.goUp")}
+          title={t("projectAdd.goUp")}
+          style={{
+            border: "none",
+            background: "transparent",
+            padding: 0,
+            color: "var(--text-secondary)",
+            cursor: parent && !disabled ? "pointer" : "default",
+            opacity: parent && !disabled ? 1 : 0.35,
+            display: "inline-flex",
+            alignItems: "center",
+            flexShrink: 0,
+          }}
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+        </button>
+        <PathBreadcrumb path={dir} onNavigate={onSegment} />
       </div>
       {branch ? (
         <span
@@ -126,28 +134,36 @@ export function WorktreeList({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       {worktrees.map((item) => {
-        const mergeMode = worktreeMergeMode(item);
-        const canMerge = mergeMode !== "unavailable" && !item.owned_by_task;
+        const mergeAction = worktreeMergeAction(item, canRepoint);
         const canDelete = canRepoint && !item.is_main && !item.owned_by_task;
         const canSwitch = canRepoint && !item.current_cwd;
-        const actions: { key: string; label: string; danger: boolean; disabled: boolean; run: () => void }[] = [];
+        const actions: {
+          key: string;
+          label: string;
+          title: string;
+          danger: boolean;
+          disabled: boolean;
+          run: () => void;
+        }[] = [];
         if (!item.current_cwd) {
           actions.push({
             key: "switch",
             label: t("sessionWorktree.enter"),
+            title: t("sessionWorktree.enterHint"),
             danger: false,
             disabled: !canSwitch || busy,
             run: () => onEnter(item),
           });
         }
-        if (!item.is_main && item.branch) {
+        if (mergeAction.visible) {
           actions.push({
             key: "merge",
             label: t("sessionWorktree.merge"),
+            title: mergeActionHint(t, mergeAction),
             danger: false,
-            // 冲突时仍然可点：点击不是直接 merge，而是让 agent 按 upstream-merge
-            // 的逐 hunk 规则解冲突。只有真正不可合并或任务占用时才禁用。
-            disabled: !canMerge || busy || (!canRepoint && mergeMode !== "conflict"),
+            // 冲突仍然可点：点击不是直接 merge，而是让 agent 按 upstream-merge
+            // 的逐 hunk 规则解冲突。已合入项根本不渲染这个按钮。
+            disabled: !mergeAction.enabled || busy,
             run: () => onMerge(item),
           });
         }
@@ -155,6 +171,7 @@ export function WorktreeList({
           actions.push({
             key: "delete",
             label: t("sessionWorktree.delete"),
+            title: t("sessionWorktree.deleteHint"),
             danger: true,
             disabled: !canDelete || busy,
             run: () => onDelete(item),
@@ -200,6 +217,7 @@ export function WorktreeList({
                   type="button"
                   disabled={action.disabled}
                   onClick={action.run}
+                  title={action.title}
                   style={actionButtonStyle(action.danger, action.disabled)}
                 >
                   {action.label}
@@ -330,6 +348,31 @@ export function Hint({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>{children}</div>
   );
+}
+
+// 按钮的 title 把「为什么可点/不能点」说在用户点之前；禁用态不能只靠灰掉一片。
+function mergeActionHint(
+  t: ReturnType<typeof useI18n>["t"],
+  action: WorktreeMergeAction,
+): string {
+  switch (action.reason) {
+    case "ready":
+      return t("sessionWorktree.mergeHintReady");
+    case "conflict":
+      return t("sessionWorktree.mergeHintConflict");
+    case "merged":
+      return t("sessionWorktree.mergeHintMerged");
+    case "main":
+      return t("sessionWorktree.mergeHintMain");
+    case "occupied":
+      return t("sessionWorktree.mergeHintOccupied");
+    case "noBranch":
+      return t("sessionWorktree.mergeHintDetached");
+    case "noBinding":
+      return t("sessionWorktree.mergeHintNoBinding");
+    case "blocked":
+      return t("sessionWorktree.mergeHintBlocked");
+  }
 }
 
 // 工作树操作是明确按钮，不再用「切换 / 合入主分支 / 删除」这种文字链接串。

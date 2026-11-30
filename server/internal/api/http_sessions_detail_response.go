@@ -103,6 +103,7 @@ func (h *HTTPHandler) sessionResponse(
 		"related_files":       s.RelatedFiles,
 		"related_worktree":    s.RelatedWorktree,
 		"worktree_missing":    s.RelatedWorktree.WorktreeMissing(),
+		"worktree_active":     relatedWorktreeActive(s.RelatedWorktree),
 		"work_dir":            s.WorkDir,
 		"context_window":      contextWindow,
 		"pinned_at":           s.PinnedAt,
