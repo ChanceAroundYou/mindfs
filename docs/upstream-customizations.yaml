@@ -19188,6 +19188,7 @@ groups:
       - 'server/internal/agent/acp/process_lifecycle.go:caps.Auth.Terminal = true'
       - 'server/internal/agent/acp/process_lifecycle.go:p.authMethods = cloneAuthMethods(resp.AuthMethods)'
       - 'server/internal/agent/acp/login_terminal.go:const terminalLoginTimeout = 5 * time.Minute'
+      - 'server/internal/agent/acp/login_terminal.go:status("success", progress, "")'
       - 'server/internal/agent/acp/login_terminal_unix.go:pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})'
       - 'server/internal/agent/acp/login_terminal_windows.go:startTerminalLoginProcess uses plain pipes on Windows'
       - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'
@@ -19198,6 +19199,7 @@ groups:
       - 'web/src/components/agent/AgentSelectorErrorBanner.tsx:void onAgentLogin?.("antigravity");'
       - 'web/tests/agent-login-actions.test.mjs:agent error panel exposes Codex login and the Antigravity terminal command'
       - 'server/internal/agent/acp/login_terminal_test.go:TestACPClientCapabilitiesAntigravityTerminalAuth'
+      - 'server/internal/agent/acp/login_terminal_test.go:TestFinishTerminalLoginUsesSuccessStatus'
       - 'server/internal/api/ws_session_slash_test.go:TestAllowsTransientSlashCommand'
   - id: G-TU
     title: "节点管理页信息层级与统一按钮：角色/状态去重、图标化操作、精简文案"

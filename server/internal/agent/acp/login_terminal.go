@@ -169,7 +169,9 @@ func drainTerminalLines(lines <-chan string, progress *deviceCodeProgress, statu
 
 func finishTerminalLogin(err error, progress deviceCodeProgress, status func(string, deviceCodeProgress, string)) error {
 	if err == nil {
-		status("done", progress, "")
+		// UI 的 login card 只把 "success" 视为终态（与 Codex LoginEvent 一致）；
+		// 写 "done" 会让卡片永远停在登录中。
+		status("success", progress, "")
 		return nil
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

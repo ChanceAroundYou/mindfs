@@ -3,6 +3,8 @@ package acp
 import (
 	"testing"
 
+	types "mindfs/server/internal/agent/types"
+
 	acp "github.com/coder/acp-go-sdk"
 )
 
@@ -69,5 +71,29 @@ func TestProcessAuthMethodsReturnsCopy(t *testing.T) {
 	got[0].Terminal.Id = "mutated"
 	if p.authMethods[0].Terminal.Id != "terminal-login" {
 		t.Fatal("AuthMethods must not expose the internal slice")
+	}
+}
+
+func TestFinishTerminalLoginUsesSuccessStatus(t *testing.T) {
+	t.Parallel()
+
+	var notices []types.LoginNotice
+	status := func(state string, progress deviceCodeProgress, errText string) {
+		notices = append(notices, types.LoginNotice{
+			Status:          state,
+			VerificationURL: progress.URL,
+			UserCode:        progress.Code,
+			Error:           errText,
+		})
+	}
+	progress := deviceCodeProgress{URL: "https://accounts.google.com/o/oauth2/device?user_code=ABCD-EFGH", Code: "ABCD-EFGH"}
+	if err := finishTerminalLogin(nil, progress, status); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(notices) != 1 || notices[0].Status != "success" {
+		t.Fatalf("terminal login must finish with the UI's success status: %#v", notices)
+	}
+	if notices[0].VerificationURL != progress.URL || notices[0].UserCode != progress.Code {
+		t.Fatalf("success notice must retain URL/code: %#v", notices[0])
 	}
 }
