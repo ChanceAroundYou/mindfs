@@ -3,11 +3,59 @@
 // 视图（.tsx）不许直接 import services（reviewer-architecture-rules 硬规则），而关闭
 // 有未提交改动的工作区需要二次确认（no-system-dialogs 禁用 window.confirm）。
 // 把这次确认放进 .ts 助手：视图 import 助手，助手 import 弹窗服务。
+import { sessionService } from "../../services/session/sessionService";
 import { alertDialog, confirmDialog, promptDialog } from "../../services/dialog";
 
 /** 占用胶囊的详情弹窗：具体占用者只在用户点开时展示。 */
 export function showWorktreeOccupancy(message: string): void {
   alertDialog(message);
+}
+
+/**
+ * 冲突工作区不能直接 merge，但也不能把按钮禁用。改成把项目 upstream-merge skill
+ * 的收尾规则发给当前会话 agent：逐 hunk 定解、禁止整体 --theirs/--ours。
+ */
+export function mergeWorktreeConflictPrompt(options: {
+  branch: string;
+  path: string;
+  target: string;
+  promptTemplate: string;
+}): string {
+  return options.promptTemplate
+    .replace(/\{branch\}/g, options.branch)
+    .replace(/\{path\}/g, options.path)
+    .replace(/\{target\}/g, options.target);
+}
+
+export async function sendWorktreePrompt(options: {
+  rootId: string;
+  sessionKey: string;
+  message: string;
+  agent?: string;
+  model?: string;
+  agentMode?: string;
+  failureMessage: string;
+}): Promise<boolean> {
+  if (!options.rootId || !options.sessionKey) {
+    alertDialog(options.failureMessage);
+    return false;
+  }
+  try {
+    const sent = await sessionService.sendMessage(
+      options.rootId,
+      options.sessionKey,
+      options.message,
+      "chat",
+      options.agent || "claude",
+      options.model,
+      options.agentMode,
+    );
+    if (!sent) alertDialog(options.failureMessage);
+    return sent;
+  } catch {
+    alertDialog(options.failureMessage);
+    return false;
+  }
 }
 
 export async function confirmDiscardWorktreeChanges(message: string): Promise<boolean> {

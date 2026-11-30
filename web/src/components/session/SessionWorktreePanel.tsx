@@ -6,14 +6,18 @@
 //
 // fixed 浮层必须 portal 到 body：主区有 contain: paint，会在面板内部给 fixed 建包含块，
 // 不 portal 的浮层会被顶偏一个侧边栏宽度（与 SessionMaintenancePanel 同一原因）。
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { PanelShell } from "../shell/PanelShell";
 import { WorktreeIcon } from "../task/WorkflowNodeIcons";
-import { confirmPurgeWorktree } from "./sessionWorktreeActions";
+import {
+  confirmPurgeWorktree,
+  mergeWorktreeConflictPrompt,
+  sendWorktreePrompt,
+} from "./sessionWorktreeActions";
 import { CurrentCwd, WorktreeList, Hint, secondaryButtonStyle } from "./SessionWorktreeParts";
-import { worktreeHint } from "./sessionWorktreeView";
+import { worktreeHint, worktreeMergeMode } from "./sessionWorktreeView";
 import { SessionDirectoryPicker } from "./SessionDirectoryPicker";
 import {
   useSessionWorktree,
@@ -25,6 +29,12 @@ export type SessionWorktreeControl = {
   sessionKey: string;
   nodeId?: string;
   running: boolean;
+  /** 后端确认 cwd 真的在活着的 linked worktree 里；标题栏按钮只认这个。 */
+  worktreeActive?: boolean;
+  /** 冲突时给 agent 发 prompt 需要沿用当前会话的 agent/model/mode。 */
+  agent?: string;
+  model?: string;
+  agentMode?: string;
   /** 快照里的 work_dir；外部 repoint 后由 WS 推进，面板据此实时跟随。 */
   workDir?: string;
 };
@@ -50,6 +60,8 @@ export function SessionWorktreePanel({
   const [branchMode, setBranchMode] = useState<"new" | "existing">("new");
   const [pickOpen, setPickOpen] = useState(false);
   const [pickDefault, setPickDefault] = useState("");
+  const [pickAnchor, setPickAnchor] = useState<DOMRect | null>(null);
+  const cwdRef = useRef<HTMLDivElement | null>(null);
 
   const running = control.running || !!state?.running;
   const canRepoint = !!state?.can_repoint && !running;
@@ -77,13 +89,33 @@ export function SessionWorktreePanel({
     void run({ action: "repoint", target_path: item.path });
   };
 
-  const openPicker = () => {
-    if (!canRepoint || busy) return;
-    setPickDefault(currentDir);
+  const openPicker = (path: string) => {
+    setPickDefault(path || currentDir);
+    setPickAnchor(cwdRef.current?.getBoundingClientRect() || null);
     setPickOpen(true);
   };
 
   const mergeItem = (item: SessionWorktreeItem) => {
+    // 有冲突时 mergeable=false，直接 merge 只会拿到 409。改成把 upstream-merge skill
+    // 的逐 hunk 收尾规则发给当前会话 agent，由它解完冲突后再走正常的合入流程。
+    if (worktreeMergeMode(item) === "conflict") {
+      const message = mergeWorktreeConflictPrompt({
+        branch: item.branch || "",
+        path: item.path,
+        target: state?.main_checkout || t("sessionWorktree.mainBranch"),
+        promptTemplate: t("sessionWorktree.mergeConflictPrompt"),
+      });
+      void sendWorktreePrompt({
+        rootId: control.rootId,
+        sessionKey: control.sessionKey,
+        message,
+        agent: control.agent,
+        model: control.model,
+        agentMode: control.agentMode,
+        failureMessage: t("sessionWorktree.mergePromptFailed"),
+      });
+      return;
+    }
     void run({ action: "merge", source_path: item.path });
   };
 
@@ -120,13 +152,16 @@ export function SessionWorktreePanel({
         <section style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <SectionTitle label={t("sessionWorktree.currentCwd")} />
           {state ? (
-            <CurrentCwd
-              dir={currentDir}
-              branch={state.cwd_branch}
-              switchHint={t("sessionWorktree.switchHint")}
-              disabled={!canRepoint || busy}
-              onSwitchDir={openPicker}
-            />
+            <div ref={cwdRef}>
+              <CurrentCwd
+                dir={currentDir}
+                branch={state.cwd_branch}
+                branchHint={state.cwd_branch ? undefined : t("sessionWorktree.detachedHint")}
+                switchHint={t("sessionWorktree.switchHint")}
+                disabled={!canRepoint || busy}
+                onSegment={(path) => openPicker(path)}
+              />
+            </div>
           ) : (
             <Hint>{t("sessionWorktree.loading")}</Hint>
           )}
@@ -146,9 +181,9 @@ export function SessionWorktreePanel({
             role="alert"
             style={{
               borderRadius: "8px",
-              border: "1px solid rgba(220, 38, 38, 0.35)",
-              background: "rgba(220, 38, 38, 0.08)",
-              color: "#dc2626",
+              border: "1px solid color-mix(in srgb, var(--status-bad) 30%, var(--menu-border))",
+              background: "color-mix(in srgb, var(--status-bad) 7%, transparent)",
+              color: "var(--status-bad)",
               padding: "10px 12px",
               fontSize: "12px",
               display: "flex",
@@ -257,6 +292,7 @@ export function SessionWorktreePanel({
         <SessionDirectoryPicker
           nodeId={control.nodeId}
           defaultPath={pickDefault}
+          anchorRect={pickAnchor}
           busy={busy}
           error={error}
           onCancel={() => setPickOpen(false)}
@@ -285,7 +321,7 @@ function plusButtonStyle(disabled: boolean): React.CSSProperties {
     width: "24px",
     height: "24px",
     borderRadius: "6px",
-    border: "1px solid var(--menu-border)",
+    border: "none",
     background: "transparent",
     color: "var(--text-primary)",
     fontSize: "16px",
@@ -299,9 +335,9 @@ function plusButtonStyle(disabled: boolean): React.CSSProperties {
 function chipStyle(active: boolean): React.CSSProperties {
   return {
     borderRadius: "999px",
-    border: `1px solid ${active ? "#2563eb" : "var(--menu-border)"}`,
-    background: active ? "rgba(37, 99, 235, 0.12)" : "transparent",
-    color: active ? "#2563eb" : "var(--text-secondary)",
+    border: `1px solid ${active ? "color-mix(in srgb, var(--accent-color) 45%, var(--menu-border))" : "var(--menu-border)"}`,
+    background: active ? "color-mix(in srgb, var(--accent-color) 9%, transparent)" : "transparent",
+    color: active ? "var(--accent-color)" : "var(--text-secondary)",
     padding: "3px 10px",
     fontSize: "12px",
     cursor: "pointer",
@@ -324,7 +360,7 @@ function primaryButtonStyle(disabled: boolean): React.CSSProperties {
     height: "30px",
     borderRadius: "8px",
     border: "none",
-    background: "#2563eb",
+    background: "var(--accent-color)",
     color: "#fff",
     padding: "0 14px",
     fontSize: "12px",

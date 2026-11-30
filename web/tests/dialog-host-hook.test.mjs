@@ -15,5 +15,11 @@ assert.match(hook, /request\.kind === "confirm"/);
 assert.match(host, /useDialogHost\(\)/);
 assert.doesNotMatch(host, /services\/dialog/);
 
+// 应用弹窗必须和工作树面板 portal 到同一个 body 层级：面板 portal 的 z=90 是
+// body 级堆叠上下文，弹窗留在 #root（移动端 position:fixed）里时 z=1001 也会被盖住。
+assert.match(host, /createPortal\(/);
+assert.match(host, /document\.body/);
+assert.match(host, /zIndex: 1001/);
+
 console.log("dialog host hook contract ok");
 });

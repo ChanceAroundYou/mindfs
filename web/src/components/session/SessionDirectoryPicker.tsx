@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/index";
 import { LocalPanel } from "../file/ProjectAddPopover";
 import { useSessionDirBrowser } from "./useSessionDirBrowser";
@@ -21,6 +22,7 @@ import { useSessionDirBrowser } from "./useSessionDirBrowser";
 export function SessionDirectoryPicker({
   nodeId,
   defaultPath,
+  anchorRect,
   busy,
   error,
   onCancel,
@@ -28,6 +30,8 @@ export function SessionDirectoryPicker({
 }: {
   nodeId?: string;
   defaultPath: string;
+  /** 传入时从面包屑下方就地展开；不传则保留原来的居中弹层。 */
+  anchorRect?: DOMRect | null;
   busy: boolean;
   error: string;
   onCancel: () => void;
@@ -35,19 +39,45 @@ export function SessionDirectoryPicker({
 }) {
   const { t } = useI18n();
   const { state: localState, input, setInput, load } = useSessionDirBrowser(defaultPath, nodeId);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
 
   const targetPath = localState.path;
   const canConfirm = !busy && !localState.loading && !localState.error && !!targetPath;
 
-  return (
-    <div style={overlayStyle} onClick={onCancel}>
-      <div style={panelStyle} onClick={(event) => event.stopPropagation()}>
-        {/* 输入框兼作路径显示：直接粘一个路径 + Enter 就是确定。 */}
+  useEffect(() => {
+    if (!anchorRect) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!dropdownRef.current?.contains(event.target as Node)) onCancel();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [anchorRect, onCancel]);
+
+  const content = (
+      <div
+        ref={dropdownRef}
+        style={anchorRect ? dropdownStyle(anchorRect) : panelStyle}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* 输入框兼作路径显示：直接粘一个路径 + Enter 加载；再按一次确认。 */}
         <input
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && canConfirm) onConfirm(targetPath);
+            if (event.key !== "Enter") return;
+            const typed = input.trim();
+            if (typed && typed !== localState.path) {
+              void load(typed);
+              return;
+            }
+            if (canConfirm) onConfirm(targetPath);
           }}
           onBlur={() => {
             if (input.trim() && input.trim() !== localState.path) void load(input);
@@ -66,7 +96,7 @@ export function SessionDirectoryPicker({
           localBrowseOnly={false}
           localBare
         />
-        {error ? <div style={{ fontSize: "12px", color: "#dc2626", overflowWrap: "anywhere" }}>{error}</div> : null}
+        {error ? <div style={{ fontSize: "12px", color: "var(--status-bad)", overflowWrap: "anywhere" }}>{error}</div> : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
           <button type="button" onClick={onCancel} style={secondaryButtonStyle}>
             {t("common.cancel")}
@@ -85,8 +115,31 @@ export function SessionDirectoryPicker({
           </button>
         </div>
       </div>
+  );
+
+  if (anchorRect) return createPortal(content, document.body);
+  return (
+    <div style={overlayStyle} onClick={onCancel}>
+      {content}
     </div>
   );
+}
+
+function dropdownStyle(anchorRect: DOMRect): React.CSSProperties {
+  const width = Math.min(380, Math.max(260, window.innerWidth - 16));
+  const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8));
+  const top = Math.max(8, anchorRect.bottom + 6);
+  return {
+    ...panelStyle,
+    position: "fixed",
+    left,
+    top,
+    zIndex: 1001,
+    width,
+    maxWidth: "calc(100vw - 16px)",
+    maxHeight: Math.max(220, window.innerHeight - top - 12),
+    overflow: "auto",
+  };
 }
 
 const overlayStyle: React.CSSProperties = {

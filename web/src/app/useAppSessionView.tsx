@@ -93,13 +93,18 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
     : null;
 
   // 标题栏「工作区」按钮：会话级的 worktree / cwd 生命周期。按钮自己拉数据，
-  // 这里只把「操作谁」传下去（root/key/node/running），workDir 用于点亮图标。
+  // 这里只把「操作谁」传下去（root/key/node/running）；worktree_active 是后端
+  // 派生的事实，只有它为真时按钮才显示主题色小圆点。
   const headerWorktree = selectedSessionSnapshot
     ? {
         rootId: headerMenuRootId || "",
         nodeId: headerMenuNodeId,
         sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "",
         running: selectedSessionPresence !== "idle",
+        worktreeActive: selectedSessionSnapshot.worktree_active,
+        agent: selectedSessionSnapshot.agent,
+        model: selectedSessionSnapshot.model,
+        agentMode: selectedSessionSnapshot.mode,
         workDir: selectedSessionSnapshot.work_dir,
       }
     : null;

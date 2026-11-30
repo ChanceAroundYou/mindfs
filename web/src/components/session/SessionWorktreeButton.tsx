@@ -1,7 +1,7 @@
 // 会话标题栏的「工作区」按钮：WorktreeIcon + 打开 SessionWorktreePanel。
 //
-// 位置在对话历史（clock）左侧（由 SessionViewerHeader 决定）。图标点亮表示会话 cwd
-// 已经钉在某个 worktree 上；小圆点表示运行中（此时新建/切换会被服务端拒绝，按钮仍可开面板看状态）。
+// 只有后端确认 cwd 真的在 linked worktree 里时，才在图标右上角显示一个主题色小圆点；
+// 其它情况（普通主 checkout、仅 work_dir 非空、会话运行中）都不再点亮按钮。
 import React, { useState } from "react";
 import { useI18n } from "../../i18n/index";
 import { WorktreeIcon } from "../task/WorkflowNodeIcons";
@@ -9,14 +9,12 @@ import { SessionWorktreePanel, type SessionWorktreeControl } from "./SessionWork
 
 export function SessionWorktreeButton({
   control,
-  workDir,
 }: {
   control: SessionWorktreeControl;
-  workDir?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const active = !!workDir && workDir.trim() !== "";
+  const inWorktree = !!control.worktreeActive;
 
   return (
     <div style={{ position: "relative", flexShrink: 0 }}>
@@ -30,8 +28,8 @@ export function SessionWorktreeButton({
           height: "28px",
           borderRadius: "8px",
           border: "none",
-          background: open || active ? "rgba(37, 99, 235, 0.12)" : "transparent",
-          color: active ? "#2563eb" : "var(--text-secondary)",
+          background: open ? "var(--selection-bg)" : "transparent",
+          color: "var(--text-secondary)",
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
@@ -41,7 +39,7 @@ export function SessionWorktreeButton({
         }}
       >
         <WorktreeIcon size={16} />
-        {control.running ? (
+        {inWorktree ? (
           <span
             aria-hidden="true"
             style={{
@@ -51,7 +49,7 @@ export function SessionWorktreeButton({
               width: "6px",
               height: "6px",
               borderRadius: "999px",
-              background: "var(--accent-color, #2563eb)",
+              background: "var(--accent-color)",
             }}
           />
         ) : null}

@@ -5,7 +5,9 @@ import {
   otherWorktreeOwners,
   sortWorktreeItems,
   worktreeHint,
+  worktreeMergeMode,
   worktreeOccupancy,
+  worktreePathSegments,
   worktreeStatuses,
 } from "../src/components/session/sessionWorktreeView.ts";
 
@@ -111,6 +113,37 @@ test("sortWorktreeItems 主分支第一、当前第二、其余按最后活跃�
   // 不改原数组：排序是纯展示规则。
   assert.equal(items[0].path, "/wt/old");
 });
+
+// 会话目录要显示成输入框式的逐级面包屑：每段都带自己的累计路径，
+// Windows 盘符和 POSIX 根目录都要正确，末尾多余斜杠不能制造空段。
+test("worktreePathSegments 把绝对路径拆成可逐级选择的面包屑", () => {
+  assert.deepEqual(worktreePathSegments("/home/ubuntu/projects/folder"), [
+    { label: "home", path: "/home" },
+    { label: "ubuntu", path: "/home/ubuntu" },
+    { label: "projects", path: "/home/ubuntu/projects" },
+    { label: "folder", path: "/home/ubuntu/projects/folder" },
+  ]);
+  assert.deepEqual(worktreePathSegments("/home/ubuntu/"), [
+    { label: "home", path: "/home" },
+    { label: "ubuntu", path: "/home/ubuntu" },
+  ]);
+  assert.deepEqual(worktreePathSegments("/"), [{ label: "/", path: "/" }]);
+  assert.deepEqual(worktreePathSegments("C:\\Users\\ubuntu\\folder"), [
+    { label: "C:\\", path: "C:\\" },
+    { label: "Users", path: "C:\\Users" },
+    { label: "ubuntu", path: "C:\\Users\\ubuntu" },
+    { label: "folder", path: "C:\\Users\\ubuntu\\folder" },
+  ]);
+  assert.deepEqual(worktreePathSegments(""), []);
+});
+
+// 冲突时「合入主分支」仍可点：它不再是直接 merge，而是转成让 agent 逐 hunk 解冲突的 prompt。
+test("worktreeMergeMode 区分直接合并、冲突待解与不可合并", () => {
+  assert.equal(worktreeMergeMode({ branch: "feat", mergeable: true }), "clean");
+  assert.equal(worktreeMergeMode({ branch: "feat", blocked_reason: "合并会冲突：a.ts" }), "conflict");
+  assert.equal(worktreeMergeMode({ branch: "feat" }), "unavailable");
+  assert.equal(worktreeMergeMode({}), "unavailable");
+});
 // 钉结构：按钮在对话历史（clock）左侧；面板 portal 到 body；视图不直接 import services；
 // 动作走 /api/sessions/{key}/worktree；文案双语齐备。
 
@@ -184,6 +217,9 @@ test("session-worktree-panel", async () => {
     "sessionWorktree.notGit",
     "sessionWorktree.unmerged",
     "sessionWorktree.conflict",
+    "sessionWorktree.detached",
+    "sessionWorktree.detachedHint",
+    "sessionWorktree.mergeConflictPrompt",
     "sessionWorktree.occupied",
     "sessionWorktree.occupiedDetail",
     "sessionWorktree.occupiedDetailSessions",
@@ -238,7 +274,7 @@ test("目录管理面板分成会话目录与工作树两段", () => {
   assert.ok(!currentCwd.includes('border: "1px solid var(--menu-border)"'), "会话目录不要再套卡片边框");
   assert.ok(!currentCwd.includes("badgeStyle"), "会话目录不要再渲染工作树形态的胶囊");
   assert.ok(!currentCwd.includes("worktreeBadge") && !currentCwd.includes("mainCheckout"), "会话目录只展示路径与目录信息");
-  assert.ok(currentCwd.includes("onSwitchDir"), "点击路径要打开切换窗口");
+  assert.ok(currentCwd.includes("onSegment"), "点击路径/面包屑要打开切换窗口");
   assert.ok(!panel.includes('t("sessionWorktree.switchDir")'), "不再保留独立的切换目录按钮");
   assert.ok(!panel.includes("worktreeLabel") && !panel.includes("isWorktree="), "会话目录不再接收工作树徽标文案");
 
@@ -252,7 +288,7 @@ test("目录管理面板分成会话目录与工作树两段", () => {
   assert.ok(parts.includes('t("sessionWorktree.delete")'), "保留「删除」");
   assert.ok(parts.includes("actionButtonStyle("), "操作要渲染成明确按钮");
   assert.ok(!parts.includes("actionLinkStyle("), "不再用文字链接样式");
-  assert.ok(!parts.includes("{index > 0 ?"), "按钮之间不再插「/」分隔符");
+  assert.ok(!parts.includes("> / </span>"), "操作按钮之间不再插「/」分隔符");
 });
 
 // 新截图要求：卡片之间、卡片与容器边界都要有明确间距；状态全部落到路径下方、
@@ -261,8 +297,8 @@ test("worktree 卡片间距与状态位置统一", () => {
   const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
   const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
 
-  assert.ok(parts.includes('gap: "14px"'), "worktree 卡片之间要留 14px");
-  assert.ok(parts.includes('padding: item.current_cwd ? "15px" : "16px"'), "卡片自身内边距（当前项补偿 2px 高亮边框）");
+  assert.ok(parts.includes('gap: "8px"'), "worktree 卡片之间改为紧凑的 8px");
+  assert.ok(parts.includes('padding: item.current_cwd ? "10px" : "11px"'), "卡片自身内边距缩小（当前项补偿 1px 高亮边框）");
   assert.ok(panel.includes('padding: "12px 10px 20px"'), "卡片与面板边界由容器内边距保证");
 
   const pathIndex = parts.indexOf("{item.path}");
@@ -307,4 +343,70 @@ test("WorktreeIcon 的分支两端都落在节点上", () => {
     block.includes('d="M18 9a9 9 0 0 1-9 9"'),
     "分支弧必须从右上节点底端连到底部节点右侧，不能悬空",
   );
+});
+
+// 会话目录路径改成输入框式面包屑：每段是按钮且带累计路径，点击后原地向下展开目录下拉。
+test("会话目录路径是面包屑入口并就地展开目录下拉", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const picker = readFileSync(new URL("../src/components/session/SessionDirectoryPicker.tsx", import.meta.url), "utf8");
+  const view = readFileSync(new URL("../src/components/session/sessionWorktreeView.ts", import.meta.url), "utf8");
+  const currentCwd = parts.slice(parts.indexOf("export function CurrentCwd"), parts.indexOf("export function WorktreeList"));
+
+  assert.ok(view.includes("export function worktreePathSegments"), "面包屑拆段规则要可单测");
+  assert.ok(currentCwd.includes("worktreePathSegments("), "当前路径要拆成面包屑段");
+  assert.ok(currentCwd.includes("onSegment(segment.path)"), "点击某段要从该级目录开始选");
+  assert.ok(currentCwd.includes("border:"), "面包屑外层要有输入框边框");
+  assert.ok(currentCwd.includes("&gt;") || currentCwd.includes('">"'), "段间要有 > 分隔符");
+  assert.ok(panel.includes("onSegment={(path) =>"), "面板按点击的层级设置下拉默认路径");
+  assert.ok(panel.includes("anchorRect={pickAnchor}"), "下拉必须锚定在面包屑下方");
+  assert.ok(picker.includes("createPortal(") && picker.includes("document.body"), "下拉要 portal 出滚动容器");
+  assert.ok(picker.includes("anchorRect.bottom"), "下拉顶部要贴着面包屑底边");
+});
+
+// 冲突工作区的合入按钮不能被禁用；点击改为向会话 agent 发送项目 skill 里的逐 hunk 解冲突提示。
+test("冲突工作树可点合入并发送逐 hunk 解冲突 prompt", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const actions = readFileSync(new URL("../src/components/session/sessionWorktreeActions.ts", import.meta.url), "utf8");
+  const zh = readFileSync(new URL("../src/i18n/locales/zh-CN-sessions.ts", import.meta.url), "utf8");
+  const en = readFileSync(new URL("../src/i18n/locales/en-US-sessions.ts", import.meta.url), "utf8");
+
+  assert.ok(parts.includes("worktreeMergeMode("), "合入按钮要按冲突状态分流");
+  assert.ok(parts.includes('mergeMode !== "conflict"'), "冲突项不得因 mergeable=false 被禁用");
+  assert.ok(panel.includes("mergeWorktreeConflictPrompt("), "冲突时生成 skill 里的解冲突提示");
+  assert.ok(panel.includes("sendWorktreePrompt("), "冲突提示要发给当前会话 agent");
+  assert.ok(actions.includes("sessionService.sendMessage("), "发送路径走既有会话消息通道");
+  assert.ok(actions.includes("逐 hunk") || actions.includes("hunk"), "prompt 要写清逐 hunk 定解");
+  assert.ok(zh.includes('"sessionWorktree.mergeConflictPrompt"'), "中文缺解冲突提示");
+  assert.ok(en.includes('"sessionWorktree.mergeConflictPrompt"'), "英文缺解冲突提示");
+});
+
+// 标题栏工作树按钮的蓝点/蓝色曾分别表示「运行中」和「work_dir 非空」；改成只表示真实 worktree。
+test("工作树按钮只在真实 worktree 上显示主题色小圆点", () => {
+  const button = readFileSync(new URL("../src/components/session/SessionWorktreeButton.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const sessionView = readFileSync(new URL("../src/app/useAppSessionView.tsx", import.meta.url), "utf8");
+
+  assert.ok(sessionView.includes("worktreeActive: selectedSessionSnapshot.worktree_active"), "按钮要拿后端确认的 worktree 判据");
+  assert.ok(panel.includes("worktreeActive?: boolean"), "control 要透传 worktree 判据");
+  assert.ok(button.includes("control.worktreeActive"), "按钮按真实 worktree 状态显示");
+  assert.ok(button.includes("var(--accent-color)"), "小圆点用主题色");
+  assert.ok(!button.includes("control.running"), "运行态不再点亮小圆点或整枚按钮");
+  assert.ok(!button.includes("#2563eb") && !button.includes("rgba(37, 99, 235"), "不再使用硬编码蓝");
+});
+
+// 状态色从高饱和固定色改成语义 token：成功/冲突/占用/中性各有稳定含义，且随主题变化。
+test("工作树状态胶囊使用低冲击的语义色 token", () => {
+  const parts = readFileSync(new URL("../src/components/session/SessionWorktreeParts.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../src/components/session/SessionWorktreePanel.tsx", import.meta.url), "utf8");
+  const tones = parts.slice(parts.indexOf("const STATUS_TONES"), parts.indexOf("function statusPillStyle"));
+
+  assert.ok(tones.includes("var(--status-ok)"), "合并成功用成功色 token");
+  assert.ok(tones.includes("var(--status-bad)"), "冲突用错误色 token");
+  assert.ok(tones.includes("var(--accent-color)"), "占用用主题色 token，不再用高饱和紫");
+  assert.ok(tones.includes("color-mix("), "背景用低透明度的 token 混色");
+  assert.ok(!tones.includes("#dc2626") && !tones.includes("#7c3aed") && !tones.includes("#15803d"), "不再硬编码强色值");
+  assert.ok(!panel.includes("#2563eb"), "面板控件不再硬编码强蓝");
+  assert.ok(panel.includes('border: "none"'), "新增工作树按钮去掉外框");
 });

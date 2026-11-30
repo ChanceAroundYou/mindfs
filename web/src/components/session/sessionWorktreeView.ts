@@ -18,6 +18,59 @@ export function worktreeHint(state: HintState | null, running: boolean): Worktre
   return null;
 }
 
+export type WorktreePathSegment = { label: string; path: string };
+
+/**
+ * 把绝对路径拆成输入框式面包屑的逐级目标。
+ *
+ * 每段都带累计路径：点 `home` 就从 /home 开始选，点最后一段就从当前目录开始。
+ * Windows 盘符单独作为第一段，POSIX 根目录也保留为可点段；末尾斜杠不制造空段。
+ */
+export function worktreePathSegments(path: string): WorktreePathSegment[] {
+  const value = (path || "").trim();
+  if (!value) return [];
+
+  const windowsDrive = value.match(/^([A-Za-z]:)[\\/]/);
+  if (windowsDrive) {
+    const root = `${windowsDrive[1]}\\`;
+    const rest = value.slice(2).replace(/\\/g, "/").replace(/\/+$/, "");
+    const segments: WorktreePathSegment[] = [{ label: root, path: root }];
+    let current = root;
+    for (const part of rest.split("/").filter(Boolean)) {
+      current = current.endsWith("\\") ? current + part : `${current}\\${part}`;
+      segments.push({ label: part, path: current });
+    }
+    return segments;
+  }
+
+  const normalized = value.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/+$/, "");
+  if (normalized === "") return [{ label: "/", path: "/" }];
+  const segments: WorktreePathSegment[] = [];
+  let current = "";
+  for (const part of normalized.split("/").filter(Boolean)) {
+    current = `${current}/${part}`;
+    segments.push({ label: part, path: current || "/" });
+  }
+  return segments;
+}
+
+export type WorktreeMergeMode = "clean" | "conflict" | "unavailable";
+
+/**
+ * 合入按钮的三种语义：能直接快进/合并、有冲突（仍可点，但改成给 agent 的解冲突
+ * prompt）、或不可合并。冲突不能被折叠进 disabled —— 那正是最需要用户处理的状态。
+ */
+export function worktreeMergeMode(item: {
+  branch?: string;
+  is_main?: boolean;
+  mergeable?: boolean;
+  blocked_reason?: string;
+}): WorktreeMergeMode {
+  if (!item.branch || item.is_main) return "unavailable";
+  if (item.blocked_reason) return "conflict";
+  return item.mergeable ? "clean" : "unavailable";
+}
+
 /** 占用者里去掉当前会话：面板已经把它的目录画成「当前」，再列一次只是重复。 */
 export function otherWorktreeOwners<T extends { session_key: string }>(
   owners: T[] | undefined,

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useDialogHost } from "../../hooks/useDialogHost";
 import { useI18n } from "../../i18n/index";
 
@@ -99,7 +100,7 @@ export function DialogHost(): React.ReactElement | null {
       ? request.confirmLabel || t("common.confirm")
       : t("common.close");
 
-  return (
+  return createPortal(
     <div
       style={overlayStyle}
       onMouseDown={(event) => {
@@ -157,6 +158,7 @@ export function DialogHost(): React.ReactElement | null {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -81,7 +81,7 @@ export function SessionViewerHeader({ interactionMode, rootId, rootColor, rootDi
       「⋯ 再外侧才是侧栏三横」，与文件面板逐字一致。 */}
   {/* clock 按钮（用户消息摘要）在 ⋯ 菜单左侧，紧贴。 */}
   {/* 工作区按钮在 clock 左侧：先于 history，再是 ⋯。 */}
-  {worktree ? <SessionWorktreeButton control={worktree} workDir={worktree.workDir} /> : null}
+  {worktree ? <SessionWorktreeButton control={worktree} /> : null}
   {history ? <SessionHistoryMenu {...history} /> : null}
   {menu ? <SessionHeaderMenu {...menu} /> : null}
 </ViewHeader>

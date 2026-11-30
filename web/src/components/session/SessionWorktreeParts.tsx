@@ -6,7 +6,9 @@ import type { SessionWorktreeItem } from "../../hooks/useSessionWorktree";
 import { showWorktreeOccupancy } from "./sessionWorktreeActions";
 import {
   sortWorktreeItems,
+  worktreeMergeMode,
   worktreeOccupancy,
+  worktreePathSegments,
   worktreeStatuses,
   type WorktreeStatus,
   type WorktreeStatusTone,
@@ -15,43 +17,71 @@ import {
 export function CurrentCwd({
   dir,
   branch,
+  branchHint,
   switchHint,
   disabled,
-  onSwitchDir,
+  onSegment,
 }: {
   dir: string;
   branch?: string;
+  branchHint?: string;
   switchHint: string;
   disabled: boolean;
-  onSwitchDir: () => void;
+  onSegment: (path: string) => void;
 }) {
-  // 不加卡片框、不加任何工作树形态的胶囊：会话目录只展示路径与分支这类纯信息。
-  // 路径本身就是切换入口 —— 点击弹目录选择器，不再额外放一个「切换目录」按钮。
+  // 输入框式面包屑：外层是一条和输入框同高的框，里面每级目录都是按钮。
+  // 点击某级就从该级开始向下浏览，不再先弹全屏选路径窗口。
+  const segments = worktreePathSegments(dir);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-      <button
-        type="button"
-        onClick={onSwitchDir}
-        disabled={disabled}
+    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+      <div
         title={switchHint}
         style={{
-          alignSelf: "flex-start",
+          display: "flex",
+          alignItems: "center",
+          gap: "4px",
+          minHeight: "30px",
           maxWidth: "100%",
-          padding: 0,
-          border: "none",
-          background: "transparent",
-          textAlign: "left",
-          fontSize: "12px",
-          color: disabled ? "var(--text-secondary)" : "var(--text-primary)",
+          padding: "4px 8px",
+          border: "1px solid var(--border-color)",
+          borderRadius: "7px",
+          background: "var(--input-bg, transparent)",
+          overflowX: "auto",
+          whiteSpace: "nowrap",
           fontFamily: "ui-monospace, monospace",
-          overflowWrap: "anywhere",
-          cursor: disabled ? "not-allowed" : "pointer",
+          fontSize: "12px",
+          opacity: disabled ? 0.6 : 1,
         }}
       >
-        {dir}
-      </button>
+        <span style={{ color: "var(--text-secondary)" }}>&gt;</span>
+        {segments.map((segment, index) => (
+          <React.Fragment key={segment.path}>
+            {index > 0 ? <span style={{ color: "var(--text-secondary)" }}>&gt;</span> : null}
+            <button
+              type="button"
+              onClick={() => onSegment(segment.path)}
+              disabled={disabled}
+              title={switchHint}
+              style={{
+                padding: "1px 2px",
+                border: "none",
+                borderRadius: "4px",
+                background: "transparent",
+                color: index === segments.length - 1 ? "var(--text-primary)" : "var(--text-secondary)",
+                fontFamily: "inherit",
+                fontSize: "inherit",
+                cursor: disabled ? "not-allowed" : "pointer",
+                flexShrink: 0,
+              }}
+            >
+              {segment.label}
+            </button>
+          </React.Fragment>
+        ))}
+      </div>
       {branch ? (
         <span
+          title={branchHint}
           style={{
             fontSize: "11px",
             color: "var(--text-secondary)",
@@ -94,9 +124,10 @@ export function WorktreeList({
     return <Hint>{t("sessionWorktree.emptyList")}</Hint>;
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       {worktrees.map((item) => {
-        const canMerge = canRepoint && item.mergeable && !item.owned_by_task && !!item.branch;
+        const mergeMode = worktreeMergeMode(item);
+        const canMerge = mergeMode !== "unavailable" && !item.owned_by_task;
         const canDelete = canRepoint && !item.is_main && !item.owned_by_task;
         const canSwitch = canRepoint && !item.current_cwd;
         const actions: { key: string; label: string; danger: boolean; disabled: boolean; run: () => void }[] = [];
@@ -114,7 +145,9 @@ export function WorktreeList({
             key: "merge",
             label: t("sessionWorktree.merge"),
             danger: false,
-            disabled: !canMerge || busy,
+            // 冲突时仍然可点：点击不是直接 merge，而是让 agent 按 upstream-merge
+            // 的逐 hunk 规则解冲突。只有真正不可合并或任务占用时才禁用。
+            disabled: !canMerge || busy || (!canRepoint && mergeMode !== "conflict"),
             run: () => onMerge(item),
           });
         }
@@ -131,17 +164,20 @@ export function WorktreeList({
           <div
             key={item.path}
             style={{
-              borderRadius: "10px",
-              border: item.current_cwd ? "2px solid #2563eb" : "1px solid var(--menu-border)",
-              boxShadow: item.current_cwd ? "0 0 0 2px rgba(37, 99, 235, 0.18)" : "none",
-              background: "var(--menu-bg)",
-              padding: item.current_cwd ? "15px" : "16px",
+              borderRadius: "8px",
+              border: item.current_cwd
+                ? "2px solid color-mix(in srgb, var(--accent-color) 58%, var(--menu-border))"
+                : "1px solid var(--menu-border)",
+              background: item.current_cwd
+                ? "color-mix(in srgb, var(--accent-color) 4%, var(--menu-bg))"
+                : "var(--menu-bg)",
+              padding: item.current_cwd ? "10px" : "11px",
               display: "flex",
               flexDirection: "column",
-              gap: "10px",
+              gap: "7px",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               <span style={{ fontFamily: "ui-monospace, monospace", fontSize: "12px", color: "var(--text-primary)" }}>
                 {item.branch || "—"}
               </span>
@@ -197,7 +233,7 @@ function WorktreeStatusPills({ item, sessionKey }: { item: SessionWorktreeItem; 
             {statusText(t, status)}
           </button>
         ) : (
-          <span key={status.key} style={statusPillStyle(status.tone)}>
+          <span key={status.key} title={statusHint(t, status)} style={statusPillStyle(status.tone)}>
             {statusText(t, status)}
           </span>
         ),
@@ -250,11 +286,27 @@ function statusText(t: ReturnType<typeof useI18n>["t"], status: WorktreeStatus):
   return status.dirty ? `${text} · ${t("sessionWorktree.dirty")}` : text;
 }
 
+function statusHint(t: ReturnType<typeof useI18n>["t"], status: WorktreeStatus): string | undefined {
+  return status.key === "detached" ? t("sessionWorktree.detachedHint") : undefined;
+}
+
 const STATUS_TONES: Record<WorktreeStatusTone, { color: string; background: string }> = {
-  success: { color: "#15803d", background: "rgba(21, 128, 61, 0.1)" },
-  danger: { color: "#dc2626", background: "rgba(220, 38, 38, 0.1)" },
-  ownership: { color: "#7c3aed", background: "rgba(124, 58, 237, 0.1)" },
-  neutral: { color: "var(--text-secondary)", background: "rgba(127, 127, 127, 0.08)" },
+  success: {
+    color: "var(--status-ok)",
+    background: "color-mix(in srgb, var(--status-ok) 9%, transparent)",
+  },
+  danger: {
+    color: "var(--status-bad)",
+    background: "color-mix(in srgb, var(--status-bad) 8%, transparent)",
+  },
+  ownership: {
+    color: "var(--accent-color)",
+    background: "color-mix(in srgb, var(--accent-color) 9%, transparent)",
+  },
+  neutral: {
+    color: "var(--text-secondary)",
+    background: "color-mix(in srgb, var(--text-secondary) 8%, transparent)",
+  },
 };
 
 function statusPillStyle(tone: WorktreeStatusTone, interactive = false): React.CSSProperties {
@@ -283,12 +335,12 @@ export function Hint({ children }: { children: React.ReactNode }) {
 // 工作树操作是明确按钮，不再用「切换 / 合入主分支 / 删除」这种文字链接串。
 function actionButtonStyle(danger: boolean, disabled: boolean): React.CSSProperties {
   return {
-    height: "26px",
-    padding: "0 10px",
-    borderRadius: "7px",
-    border: `1px solid ${danger ? "rgba(220, 38, 38, 0.35)" : "var(--menu-border)"}`,
-    background: danger ? "rgba(220, 38, 38, 0.06)" : "transparent",
-    color: disabled ? "var(--text-secondary)" : danger ? "#dc2626" : "var(--text-primary)",
+    height: "22px",
+    padding: "0 8px",
+    borderRadius: "6px",
+    border: `1px solid ${danger ? "color-mix(in srgb, var(--status-bad) 34%, var(--menu-border))" : "var(--menu-border)"}`,
+    background: danger ? "color-mix(in srgb, var(--status-bad) 6%, transparent)" : "transparent",
+    color: disabled ? "var(--text-secondary)" : danger ? "var(--status-bad)" : "var(--text-primary)",
     fontSize: "11px",
     fontFamily: "inherit",
     cursor: disabled ? "not-allowed" : "pointer",
