@@ -2,6 +2,12 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { PALETTE } from "../../shared/nodePalette";
 import { isSelfNodeConnection } from "../../shared/selfNodeStore";
+import { PencilIcon, PlusIcon } from "../action/composerIcons";
+import { Button, IconButton } from "../common/Button";
+import { ChevronIcon } from "../common/ChevronIcon";
+import { RefreshIcon, TrashIcon } from "../file/icons";
+import { CheckIconSmall } from "../task/taskIcons";
+import { CloseIcon } from "../task/WorkflowNodeIcons";
 import { LocalIdentitySection } from "./LocalIdentitySection";
 import { useNodeManagerPanel } from "./useNodeManagerPanel";
 
@@ -24,8 +30,8 @@ const PANEL_STYLE: React.CSSProperties = {
   boxShadow: "0 12px 30px rgba(15,23,42,0.14)",
   display: "flex",
   flexDirection: "column",
-  gap: 8,
-  maxHeight: 380,
+  gap: 10,
+  maxHeight: 440,
   overflow: "auto",
 };
 
@@ -38,31 +44,70 @@ const INPUT_STYLE: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
-const SMALL_BUTTON_STYLE: React.CSSProperties = {
+const NODE_ROW_STYLE: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
   border: "1px solid var(--border-color)",
-  background: "transparent",
-  borderRadius: 8,
-  padding: "6px 10px",
+  borderRadius: 10,
+  padding: "8px 10px",
+};
+
+const NODE_NAME_STYLE: React.CSSProperties = {
+  minWidth: 0,
   fontSize: 12,
-  cursor: "pointer",
+  fontWeight: 600,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 };
 
-const PRIMARY_BUTTON_STYLE: React.CSSProperties = {
-  border: "none",
-  background: "var(--accent-color)",
-  color: "#fff",
-  borderRadius: 8,
-  padding: "6px 10px",
-  fontSize: 12,
-  cursor: "pointer",
+const META_STYLE: React.CSSProperties = {
+  fontSize: 11,
+  color: "var(--text-secondary)",
+  overflowWrap: "anywhere",
 };
+
+function MoveIcon({ direction }: { direction: "up" | "down" }): React.ReactElement {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        transform: direction === "up" ? "rotate(-90deg)" : "rotate(90deg)",
+      }}
+    >
+      <ChevronIcon open={false} size={12} />
+    </span>
+  );
+}
+
+function PromoteIcon(): React.ReactElement {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 14V3" />
+      <path d="M3.5 7.5 8 3l4.5 4.5" />
+      <path d="M3 14h10" />
+    </svg>
+  );
+}
 
 export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProps): React.ReactElement {
   const { t } = useI18n();
   const {
     rootRef,
     nodes,
+    probeStatus,
+    nodeRoles,
     editingId,
     draftName,
     draftUrl,
@@ -73,6 +118,10 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     addUrl,
     addBusy,
     addError,
+    promote,
+    promoteBusy,
+    promoteError,
+    promoteNotice,
     error,
     statusLabel,
     roleLabel,
@@ -90,46 +139,24 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     handleMove,
     handleDelete,
     handleAdd,
+    startPromote,
+    commitPromote,
+    cancelPromote,
   } = useNodeManagerPanel({ onClose, onRefreshAll });
 
   return (
     <div ref={rootRef} style={PANEL_STYLE}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 12, flex: 1 }}>{t("nodeManager.title")}</div>
-        <button
-          type="button"
-          aria-label={t("common.refresh")}
-          title={t("common.refresh")}
+        <IconButton
+          label={t("common.refresh")}
           disabled={refreshSpin.refreshing}
           onClick={() => void refreshSpin.handleClick()}
           onMouseDown={() => refreshSpin.setPressed(true)}
           onMouseUp={() => refreshSpin.setPressed(false)}
           onMouseLeave={() => refreshSpin.setPressed(false)}
-          style={{
-            ...SMALL_BUTTON_STYLE,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            opacity: refreshSpin.refreshing ? 0.6 : 1,
-            cursor: refreshSpin.refreshing ? "not-allowed" : "pointer",
-          }}
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={refreshSpin.refreshing ? { animation: "mindfs-update-spin 0.8s linear infinite" } : undefined}
-          >
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <path d="M21 3v6h-6" />
-          </svg>
-          <span>{t("common.refresh")}</span>
-        </button>
+          icon={<RefreshIcon size={14} spinning={refreshSpin.refreshing} />}
+        />
       </div>
 
       <LocalIdentitySection />
@@ -142,99 +169,106 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
         const status = statusLabel(node.id);
         const role = roleLabel(node.id);
         const editing = editingId === node.id;
-        return (
-          <div
-            key={node.id}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              border: "1px solid var(--border-color)",
-              borderRadius: 8,
-              padding: "8px 10px",
-            }}
-          >
-            {/* 编辑态：名称与路径的纯文本在这一行原地换成输入框，不再另起一组重复输入框 */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{ width: 8, height: 8, borderRadius: "50%", background: node.color, display: "inline-block", flex: "0 0 auto" }}
-                />
-                <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
-                  {editing ? (
-                    <input
-                      value={draftName}
-                      onChange={(e) => setDraftName(e.target.value)}
-                      placeholder={t("login.nodeNamePlaceholder")}
-                      autoFocus
-                      style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, padding: "4px 8px" }}
-                    />
-                  ) : (
-                    <span
-                      style={{ minWidth: 0, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {node.name}
-                    </span>
-                  )}
-                  {!editing && role ? (
-                    <span
-                      title={role.text}
-                      style={{
-                        flex: "0 0 auto",
-                        fontSize: 10,
-                        lineHeight: "16px",
-                        padding: "0 6px",
-                        borderRadius: 999,
-                        border: `1px solid ${role.color}`,
-                        color: role.color,
-                        background: `${role.color}14`,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {role.text}
-                    </span>
-                  ) : null}
-                </div>
-                <span style={{ fontSize: 11, color: status.color, whiteSpace: "nowrap" }}>{status.text}</span>
-              </div>
+        // worker 的角色与在线状态曾经显示成同一个词，这里保留角色徽标，状态只报在线。
+        const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;
 
+        return (
+          <div key={node.id} style={NODE_ROW_STYLE}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: node.color,
+                  display: "inline-block",
+                  flex: "0 0 auto",
+                }}
+              />
               {editing ? (
                 <input
-                  value={draftUrl}
-                  onChange={(e) => setDraftUrl(e.target.value)}
-                  placeholder={
-                    isSelf
-                      ? t("nodeManager.thisDevice")
-                      : node.relayUrl
-                        ? t("nodeManager.directPlaceholder")
-                        : t("login.nodeUrlPlaceholder")
-                  }
-                  disabled={isSelf}
-                  style={{
-                    ...INPUT_STYLE,
-                    fontSize: 11,
-                    padding: "4px 8px",
-                    opacity: isSelf ? 0.6 : 1,
-                    cursor: isSelf ? "not-allowed" : "text",
-                  }}
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder={t("login.nodeNamePlaceholder")}
+                  autoFocus
+                  style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, padding: "4px 8px" }}
                 />
               ) : (
-                <div style={{ fontSize: 11, color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
-                  {/* 直连是可选项、relay 是兜底：有直连就显示直连，同时标出兜底通道，
-                      否则用户看不出这台机器还有第二条路可走；只有 relay 时直接显示兜底地址。 */}
-                  {node.url
-                    ? node.url
-                    : node.relayUrl
-                      ? t("nodeManager.viaRelay", { url: node.relayUrl })
-                      : t("nodeManager.thisDevice")}
-                  {node.url && node.relayUrl && (
-                    <div style={{ marginTop: 2, opacity: 0.8 }}>
-                      {t("nodeManager.viaRelay", { url: node.relayUrl })}
-                    </div>
-                  )}
-                </div>
+                <span style={NODE_NAME_STYLE}>{node.name}</span>
               )}
+              {!editing && role ? (
+                <span
+                  title={role.text}
+                  style={{
+                    flex: "0 0 auto",
+                    fontSize: 10,
+                    lineHeight: "16px",
+                    padding: "0 6px",
+                    borderRadius: 999,
+                    border: `1px solid ${role.color}`,
+                    color: role.color,
+                    background: `${role.color}14`,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {role.text}
+                </span>
+              ) : null}
+              {!editing ? (
+                <span
+                  style={{
+                    marginLeft: "auto",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    flex: "0 0 auto",
+                    fontSize: 11,
+                    color: status.color,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: status.color }} />
+                  {statusText}
+                </span>
+              ) : null}
             </div>
+
+            {editing ? (
+              <input
+                value={draftUrl}
+                onChange={(e) => setDraftUrl(e.target.value)}
+                placeholder={
+                  isSelf
+                    ? t("nodeManager.thisDevice")
+                    : node.relayUrl
+                      ? t("nodeManager.directPlaceholder")
+                      : t("login.nodeUrlPlaceholder")
+                }
+                disabled={isSelf}
+                style={{
+                  ...INPUT_STYLE,
+                  fontSize: 11,
+                  padding: "4px 8px",
+                  opacity: isSelf ? 0.6 : 1,
+                  cursor: isSelf ? "not-allowed" : "text",
+                }}
+              />
+            ) : (
+              <div style={META_STYLE}>
+                {/* 直连是可选项、relay 是兜底：有直连就显示直连，同时标出兜底通道，
+                    否则用户看不出这台机器还有第二条路可走；只有 relay 时直接显示兜底地址。 */}
+                {node.url
+                  ? node.url
+                  : node.relayUrl
+                    ? t("nodeManager.viaRelay", { url: node.relayUrl })
+                    : t("nodeManager.thisDevice")}
+                {node.url && node.relayUrl && (
+                  <div style={{ marginTop: 2, opacity: 0.8 }}>
+                    {t("nodeManager.viaRelay", { url: node.relayUrl })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {editing ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -251,84 +285,120 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
                         height: 18,
                         borderRadius: "50%",
                         background: color,
-                        border: draftColor.toLowerCase() === color.toLowerCase() ? "2px solid var(--text-primary)" : "2px solid transparent",
+                        border: draftColor === color ? "2px solid var(--text-color)" : "2px solid transparent",
                         cursor: "pointer",
                         padding: 0,
                       }}
                     />
                   ))}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  <button type="button" onClick={() => setEditingId(null)} style={SMALL_BUTTON_STYLE}>
-                    {t("common.cancel")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!draftName.trim() || editBusy}
-                    onClick={() => void commitEdit(node)}
-                    style={{
-                      ...PRIMARY_BUTTON_STYLE,
-                      opacity: draftName.trim() && !editBusy ? 1 : 0.6,
-                      cursor: editBusy ? "not-allowed" : "pointer",
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Button
+                    variant="secondary"
+                    icon={<CloseIcon size={12} />}
+                    onClick={() => {
+                      setEditingId(null);
+                      setDraftName("");
+                      setDraftUrl("");
                     }}
                   >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={editBusy}
+                    icon={<CheckIconSmall />}
+                    onClick={() => void commitEdit(node)}
+                  >
                     {editBusy ? t("nodeManager.checking") : t("common.save")}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" onClick={() => startEdit(node)} style={SMALL_BUTTON_STYLE}>
-                  {t("common.edit")}
-                </button>
-                {!isSelf ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(node)}
-                    style={{ ...SMALL_BUTTON_STYLE, borderColor: "#dc2626", color: "#dc2626" }}
+              <div style={{ display: "flex", gap: 2, marginLeft: "auto", justifyContent: "flex-end" }}>
+                {!isSelf && (nodeRoles[node.id] === "worker" || nodeRoles[node.id] === "edge") ? (
+                  <Button
+                    variant="secondary"
+                    icon={<PromoteIcon />}
+                    disabled={promoteBusy || !!promote || !node.instanceId}
+                    onClick={() => void startPromote(node)}
                   >
-                    {t("common.delete")}
-                  </button>
+                    {t("nodeManager.promote")}
+                  </Button>
+                ) : null}
+                <IconButton
+                  label={t("common.edit")}
+                  onClick={() => startEdit(node)}
+                  icon={<PencilIcon size={13} />}
+                />
+                {!isSelf ? (
+                  <IconButton
+                    label={t("common.delete")}
+                    onClick={() => void handleDelete(node)}
+                    icon={<TrashIcon size={13} />}
+                    style={{ color: "#dc2626" }}
+                  />
                 ) : null}
                 {nodes.length > 1 ? (
-                  <div style={{ display: "flex", gap: 4, marginLeft: "auto" }}>
-                    <button
-                      type="button"
+                  <>
+                    <IconButton
+                      label={t("nodeManager.moveUp")}
                       disabled={!canMoveUp}
                       onClick={() => void handleMove(node, "up")}
-                      title={t("nodeManager.moveUp")}
-                      aria-label={t("nodeManager.moveUp")}
-                      style={{
-                        ...SMALL_BUTTON_STYLE,
-                        padding: "4px 8px",
-                        opacity: canMoveUp ? 1 : 0.4,
-                        cursor: canMoveUp ? "pointer" : "not-allowed",
-                      }}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
+                      icon={<MoveIcon direction="up" />}
+                    />
+                    <IconButton
+                      label={t("nodeManager.moveDown")}
                       disabled={!canMoveDown}
                       onClick={() => void handleMove(node, "down")}
-                      title={t("nodeManager.moveDown")}
-                      aria-label={t("nodeManager.moveDown")}
-                      style={{
-                        ...SMALL_BUTTON_STYLE,
-                        padding: "4px 8px",
-                        opacity: canMoveDown ? 1 : 0.4,
-                        cursor: canMoveDown ? "pointer" : "not-allowed",
-                      }}
-                    >
-                      ↓
-                    </button>
-                  </div>
+                      icon={<MoveIcon direction="down" />}
+                    />
+                  </>
                 ) : null}
               </div>
             )}
           </div>
         );
       })}
+
+      {promote ? (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            border: "1px solid var(--border-color)",
+            borderRadius: 10,
+            padding: "8px 10px",
+          }}
+        >
+          <div style={{ fontSize: 11 }}>
+            {promote.state === "standby"
+              ? t("nodeManager.promoteReady", { name: nodes.find((n) => n.id === promote.nodeId)?.name || "" })
+              : t("nodeManager.promotePending", { name: nodes.find((n) => n.id === promote.nodeId)?.name || "" })}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <Button
+              variant="secondary"
+              icon={<CloseIcon size={12} />}
+              disabled={promoteBusy}
+              onClick={() => void cancelPromote()}
+            >
+              {t("nodeManager.cancelPromote")}
+            </Button>
+            <Button
+              variant="primary"
+              icon={<CheckIconSmall />}
+              disabled={promoteBusy || promote.state !== "standby"}
+              onClick={() => void commitPromote()}
+            >
+              {t("nodeManager.commitPromote")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {promoteError ? <div style={{ color: "#dc2626", fontSize: 12 }}>{promoteError}</div> : null}
+      {promoteNotice ? <div style={{ color: "#16a34a", fontSize: 12 }}>{promoteNotice}</div> : null}
 
       {addOpen ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -346,27 +416,38 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
           />
           {addError ? <div style={{ color: "#dc2626", fontSize: 12 }}>{addError}</div> : null}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <button type="button" onClick={() => { setAddOpen(false); setAddError(""); }} style={SMALL_BUTTON_STYLE}>
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              disabled={addBusy || !addName.trim() || !addUrl.trim()}
-              onClick={() => void handleAdd()}
-              style={{
-                ...PRIMARY_BUTTON_STYLE,
-                opacity: addBusy || !addName.trim() || !addUrl.trim() ? 0.6 : 1,
-                cursor: addBusy ? "not-allowed" : "pointer",
+            <Button
+              variant="secondary"
+              icon={<CloseIcon size={12} />}
+              onClick={() => {
+                setAddOpen(false);
+                setAddError("");
               }}
             >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={addBusy || !addName.trim() || !addUrl.trim()}
+              icon={<CheckIconSmall />}
+              onClick={() => void handleAdd()}
+            >
               {addBusy ? t("nodeManager.checking") : t("common.save")}
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => { setAddOpen(true); setAddError(""); }} style={SMALL_BUTTON_STYLE}>
+        <Button
+          variant="secondary"
+          icon={<PlusIcon size={14} />}
+          onClick={() => {
+            setAddOpen(true);
+            setAddError("");
+          }}
+          style={{ width: "100%" }}
+        >
           {t("nodeManager.addNode")}
-        </button>
+        </Button>
       )}
 
       {error ? <div style={{ color: "#dc2626", fontSize: 12 }}>{error}</div> : null}

@@ -1,5 +1,7 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
+import { Button } from "../common/Button";
+import { RefreshIcon } from "../file/icons";
 import { useLocalIdentityPanel } from "./useLocalIdentityPanel";
 
 /**
@@ -13,8 +15,7 @@ const SECTION_STYLE: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 6,
-  padding: "8px 10px",
-  marginBottom: 10,
+  padding: "10px",
   borderRadius: 10,
   border: "1px solid var(--border-color)",
   background: "var(--surface-subtle, transparent)",
@@ -42,14 +43,10 @@ const TAG_STYLE: React.CSSProperties = {
   whiteSpace: "nowrap",
 };
 
-const BUTTON_STYLE: React.CSSProperties = {
-  border: "1px solid var(--border-color)",
-  background: "transparent",
-  borderRadius: 6,
-  padding: "2px 8px",
-  fontSize: 11,
-  cursor: "pointer",
-  whiteSpace: "nowrap",
+const ROLE_COLORS: Record<string, string> = {
+  controller: "#2563eb",
+  edge: "#7c3aed",
+  worker: "#16a34a",
 };
 
 export function LocalIdentitySection(): React.ReactElement | null {
@@ -65,35 +62,49 @@ export function LocalIdentitySection(): React.ReactElement | null {
         : panel.role === "worker"
           ? t("nodeManager.workerNode")
           : t("deviceIdentity.unavailable");
+  const roleColor = ROLE_COLORS[panel.role] || "var(--border-color)";
+  const otherProfiles = panel.profiles.filter((profile) => !profile.active);
 
   return (
     <div style={SECTION_STYLE}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600 }}>{t("deviceIdentity.title")}</span>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           disabled={panel.pendingAction !== ""}
           onClick={() => void panel.restart()}
-          style={BUTTON_STYLE}
+          icon={<RefreshIcon size={13} />}
         >
           {t("deviceIdentity.restart")}
-        </button>
+        </Button>
       </div>
 
       <div style={ROW_STYLE}>
         <span style={META_LABEL_STYLE}>{t("deviceIdentity.current")}</span>
         <span style={{ fontWeight: 600 }}>{panel.profileName || t("deviceIdentity.unavailable")}</span>
-        <span style={TAG_STYLE}>{roleText}</span>
+        <span
+          style={{
+            ...TAG_STYLE,
+            color: roleColor,
+            borderColor: roleColor,
+            background: `${roleColor}14`,
+          }}
+        >
+          {roleText}
+        </span>
+        <span style={TAG_STYLE}>{t("deviceIdentity.active")}</span>
         {panel.explicit ? <span style={TAG_STYLE}>{t("deviceIdentity.explicit")}</span> : null}
         {panel.busy ? (
-          <span style={{ ...TAG_STYLE, color: "#dc2626", borderColor: "#dc2626" }}>{t("deviceIdentity.busy")}</span>
+          <span style={{ ...TAG_STYLE, color: "#dc2626", borderColor: "#dc2626" }}>
+            {t("deviceIdentity.busy")}
+          </span>
         ) : null}
         {panel.requiresManual ? <span style={TAG_STYLE}>{t("deviceIdentity.restartNeeded")}</span> : null}
       </div>
 
       {panel.controllerURL ? (
-        <div style={ROW_STYLE}>
-          <span style={META_LABEL_STYLE}>{t("deviceIdentity.controllerUrl", { url: panel.controllerURL })}</span>
+        <div style={{ ...ROW_STYLE, ...META_LABEL_STYLE }}>
+          {t("deviceIdentity.controllerUrl", { url: panel.controllerURL })}
         </div>
       ) : null}
 
@@ -103,27 +114,21 @@ export function LocalIdentitySection(): React.ReactElement | null {
         </div>
       ) : null}
 
-      {panel.profiles.length > 0 ? (
+      {otherProfiles.length > 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          {panel.profiles.map((profile) => (
-            <div key={profile.name} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
+          {otherProfiles.map((profile) => (
+            <div key={profile.name} style={ROW_STYLE}>
               <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {profile.name}
               </span>
-              {profile.active ? (
-                <span style={{ ...TAG_STYLE, color: "#16a34a", borderColor: "#16a34a" }}>
-                  {t("deviceIdentity.active")}
-                </span>
-              ) : null}
               <span style={{ flex: 1 }} />
-              <button
-                type="button"
-                disabled={profile.active || panel.switchingDisabled}
+              <Button
+                variant="ghost"
+                disabled={panel.switchingDisabled}
                 onClick={() => void panel.switchProfile(profile.name)}
-                style={BUTTON_STYLE}
               >
                 {panel.pendingAction === profile.name ? "…" : t("deviceIdentity.switch")}
-              </button>
+              </Button>
             </div>
           ))}
         </div>

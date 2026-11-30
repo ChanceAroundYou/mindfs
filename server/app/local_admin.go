@@ -35,7 +35,7 @@ type localAdmin struct {
 	controllerURL string
 }
 
-func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, updateSvc *update.Service, busy func() bool) api.LocalAdmin {
+func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, updateSvc *update.Service, busy func() bool) *localAdmin {
 	sel := opts.Profile
 	store := profile.NewStore(configDir)
 	if strings.TrimSpace(sel.Name) == "" && strings.TrimSpace(sel.ConfigPath) == "" {

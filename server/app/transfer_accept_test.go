@@ -80,6 +80,8 @@ func (f *transferFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/api/control-plane/transfer"):
+		_ = json.NewEncoder(w).Encode(map[string]any{"transfers": []controlsync.Transfer{f.tr}})
 	case strings.Contains(r.URL.Path, "snapshot"):
 		resp := map[string]any{
 			"schema_version": f.snap.SchemaVersion,
@@ -189,6 +191,33 @@ func transferTestFixture(t *testing.T, role nodeinfo.Role, sourceURL string, leg
 	}
 	snap.SnapshotHash = hash
 	return admin, tr, snap
+}
+
+func TestTransferPollerAcceptsTransferTargetingSelf(t *testing.T) {
+	admin, tr, snap := transferTestFixture(t, nodeinfo.RoleWorker, "", false)
+	fake, srv := newTransferFake(t, tr, snap, transferTestToken, controlsync.TransferCommit)
+	admin.opts.Relay.PrimaryURL = srv.URL
+	cred, err := admin.transferCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pollTransferForSelf(context.Background(), admin, srv.URL, cred)
+
+	fake.mu.Lock()
+	ready := fake.ready
+	fake.mu.Unlock()
+	if ready != 1 {
+		t.Fatalf("poller did not accept: ready=%d", ready)
+	}
+	sel, err := admin.store.ResolveForRead("")
+	if err != nil || sel.Name == "old" {
+		t.Fatalf("active profile = %q, err = %v", sel.Name, err)
+	}
+	cfg, err := os.ReadFile(admin.store.ConfigPath(sel.Name))
+	if err != nil || !strings.Contains(string(cfg), `"role": "controller"`) {
+		t.Fatalf("installed config = %s, err = %v", cfg, err)
+	}
 }
 
 func TestAcceptTransferWorkerRelayCommitsAndActivates(t *testing.T) {

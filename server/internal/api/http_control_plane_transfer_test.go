@@ -580,3 +580,61 @@ func TestTransferGetAllowsTargetCredentials(t *testing.T) {
 		t.Fatalf("worker relay get code = %d body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTransferBrowserWriteRequiresSameOrigin(t *testing.T) {
+	body := `{"to_controller_id":"fn","to_instance_id":"fn-inst","target_role":"worker","account_ids":["u1"]}`
+	for _, tc := range []struct {
+		name   string
+		origin string
+		code   int
+	}{
+		{name: "same origin", origin: "https://home.example", code: http.StatusCreated},
+		{name: "cross site", origin: "https://evil.example", code: http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeTransferService{}
+			h := transferTestHandler(svc, nodeinfo.RoleController, NewControllerTransferGuard(), nil)
+			req := remoteTransferRequest(http.MethodPost, "http://home.example/api/control-plane/transfer", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", tc.origin)
+			rr := httptest.NewRecorder()
+			h.handleControlPlaneTransferCreate(rr, req)
+			if rr.Code != tc.code {
+				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+			}
+		})
+	}
+}
+
+func TestTransferListAllowsTargetRelayAndFilters(t *testing.T) {
+	svc := &fakeTransferService{tr: controlsync.Transfer{
+		ID: "tr_fn", ToInstanceID: "fn-inst", TargetRole: "worker", State: controlsync.TransferStandby,
+	}}
+	relays := fakeRelayVerifier{"fn-inst": "relay-token"}
+	h := transferTestHandler(svc, nodeinfo.RoleController, NewControllerTransferGuard(), relays)
+
+	req := remoteTransferRequest(http.MethodGet, "http://home.example/api/control-plane/transfer?instance_id=fn-inst&role=worker", nil)
+	signQueryRequest(t, req, "relay-token", "fn-inst")
+	rr := httptest.NewRecorder()
+	h.handleControlPlaneTransferList(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		Transfers []controlsync.Transfer `json:"transfers"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Transfers) != 1 || payload.Transfers[0].ID != "tr_fn" {
+		t.Fatalf("transfers = %+v", payload.Transfers)
+	}
+
+	wrong := remoteTransferRequest(http.MethodGet, "http://home.example/api/control-plane/transfer?instance_id=other-inst&role=worker", nil)
+	signQueryRequest(t, wrong, "relay-token", "fn-inst")
+	rr = httptest.NewRecorder()
+	h.handleControlPlaneTransferList(rr, wrong)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong instance status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+}
