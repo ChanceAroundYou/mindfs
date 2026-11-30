@@ -49,10 +49,12 @@ func TestWindowsDeployPassesGUIAndVersionFlags(t *testing.T) {
 // 2026-11-23 之前的「离线 control 安装（Windows）」只写边缘侧的 config.json，
 // 照它配会在启动期被拒绝（server/app/control_sync.go 要求 primary 必须有 token）。
 // 文档必须同时给出主节点与边缘两侧，并说明两边 token 是同一个值。
+// 三角色口径下节点侧是 "role": "controller" / "role": "edge"，
+// control_sync.role 仍是兼容字段（primary / edge），两侧都要出现。
 func TestControlPlaneDocCoversBothSides(t *testing.T) {
 	doc := readRepoFile(t, "docs/multi-node-control-plane.md")
 	for _, want := range []string{
-		`"role": "primary"`,
+		`"role": "controller"`,
 		`"role": "edge"`,
 		"token_file",
 		"/api/control-sync/head",

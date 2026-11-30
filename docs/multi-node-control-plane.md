@@ -108,6 +108,39 @@ instance，再进入 standby 等待 commit；原 controller 随后 demote（进�
 
 ## 运维细节（仍然有效）
 
+### 两侧最小配置（control-sync）
+
+只写一侧会让照做的人卡在启动期（主节点缺 token 会被装配层拒绝）。主控侧：
+
+```jsonc
+{
+  "role": "controller",
+  "control_sync": {
+    "enabled": true,
+    "role": "primary",
+    "token_file": "/home/<user>/.config/mindfs/control_sync.token"
+  }
+}
+```
+
+边控侧：
+
+```jsonc
+{
+  "role": "edge",
+  "control_sync": {
+    "enabled": true,
+    "role": "edge",
+    "primary_url": "https://<controller-host>/mindfs",
+    "token_file": "/home/<user>/.config/mindfs/control_sync.token"
+  }
+}
+```
+
+两边的 `token_file` 必须指向**同一个令牌**（路径可按用户/机器不同，文件内容必须一致）；
+token 只从文件读，不进 `config.json`。`role` 是节点角色，`control_sync.role` 是兼容字段，
+不是第二套角色体系。
+
 - 主节点 token 从 `token_file` 读（≥16 字节），不存在则自动生成 32 字节 base64url（43 字符）
   并以 `0600` 落盘、目录 `0700`；只在日志里打路径，幂等复用，绝不因重启换钥匙。
   不进 `config.json`、不进命令行 —— 这条通道搬的是含口令 hash 的整份控制面。
