@@ -30,11 +30,14 @@ const EVENT_KEYS: Array<{ event: NotifyEvent; key: "fileTree.soundComplete" | "f
 export function NotificationMenuItem({
   onOpen,
   showPush = true,
+  embedded = false,
 }: {
   /** 展开时通知父级收起其它展开项（菜单里同时只展开一项）。 */
   onOpen?: () => void;
   /** 原生壳里没有 Web Push，只保留提示音。 */
   showPush?: boolean;
+  /** 设置页内嵌：不渲染折叠头，设置内容始终展开。 */
+  embedded?: boolean;
 } = {}) {
   const { t } = useI18n();
   const { play } = useNotificationSound();
@@ -59,26 +62,28 @@ export function NotificationMenuItem({
 
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => {
-          setOpen((v) => !v);
-          // 与「外观/字号/语言/排序」同一约定：同时只展开一项，否则两套子行并排出现，行高各说各话。
-          if (!open) onOpen?.();
-        }}
-        aria-expanded={open}
-        style={fileTreeMenuButtonStyle}
-      >
-        <NotificationIcon />
-        <span style={{ flex: 1 }}>{t("fileTree.notificationPanel")}</span>
-        <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
-          {t(soundOn ? "fileTree.soundStateOn" : "fileTree.soundStateOff")}
-        </span>
-        <ChevronRight isOpen={open} />
-      </button>
+      {embedded ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            setOpen((v) => !v);
+            // 与「外观/字号/语言/排序」同一约定：同时只展开一项，否则两套子行并排出现，行高各说各话。
+            if (!open) onOpen?.();
+          }}
+          aria-expanded={open}
+          style={fileTreeMenuButtonStyle}
+        >
+          <NotificationIcon />
+          <span style={{ flex: 1 }}>{t("fileTree.notificationPanel")}</span>
+          <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+            {t(soundOn ? "fileTree.soundStateOn" : "fileTree.soundStateOff")}
+          </span>
+          <ChevronRight isOpen={open} />
+        </button>
+      )}
 
-      {open ? (
-        <div style={{ padding: "2px 6px 6px", display: "flex", flexDirection: "column", gap: "3px" }}>
+      {embedded || open ? (
+        <div style={{ padding: embedded ? 0 : "2px 6px 6px", display: "flex", flexDirection: "column", gap: "3px" }}>
           <label style={rowStyle}>
             <input
               type="checkbox"

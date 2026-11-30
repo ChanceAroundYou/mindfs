@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import type { I18nContextValue, Locale, MessageKey } from "../../i18n/index";
-import type { AppearanceMode } from "../../shared/appearanceTypes";
+import type { I18nContextValue, MessageKey } from "../../i18n/index";
+import { useControlSync } from "../../app/ControlSyncProvider";
 import { DIRECTORY_SORT_OPTIONS, type DirectorySortMode } from "../../shared/directorySort";
 import {
   changeFontSize,
@@ -12,18 +12,21 @@ import {
   type FontSizeRegion,
 } from "../../shared/fontSize";
 import { formatSendShortcut, type SendShortcut } from "../../shared/sendShortcut";
+import { AccountPanel } from "../account/AccountPanel";
 import { IconButton } from "../common/Button";
-import { APPEARANCE_OPTIONS, DIRECTORY_SORT_LABEL_KEYS, LOCALE_OPTIONS } from "../file/fileTreeMenuOptions";
+import { ControlModeMenuSection } from "../file/ControlModeMenuSection";
+import { AboutSettingsSection } from "../file/FileTreeAboutDialog";
+import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
+import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
+import { NotificationMenuItem } from "../file/NotificationMenuItem";
+import { DIRECTORY_SORT_LABEL_KEYS } from "../file/fileTreeMenuOptions";
 import "./SettingsPage.css";
 
-type SettingsSection = "appearance" | "files";
+type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "about";
 
 type SettingsPageProps = {
   t: I18nContextValue["t"];
-  locale: Locale;
-  setLocale: (locale: Locale) => void;
-  appearanceMode: AppearanceMode;
-  changeAppearanceMode: (mode: AppearanceMode) => void;
+  isNativeApp?: boolean;
   fontSizePreferences?: FontSizePreferences;
   onFontSizePreferencesChange?: (preferences: FontSizePreferences) => void;
   sortMode?: DirectorySortMode;
@@ -39,15 +42,31 @@ type SettingsPageProps = {
   newProjectMetaLocation?: "home" | "project";
   newProjectMetaLocationBusy?: boolean;
   toggleNewProjectMetaLocation?: () => void | Promise<void>;
+  loadSessionNaming?: () => void;
+  sessionNamingAgent?: string;
+  sessionNamingModel?: string;
+  sessionNamingAgents?: unknown[];
+  sessionNamingBusy?: boolean;
+  sessionNamingDisabled?: boolean;
+  sessionNamingError?: string;
+  setSessionNamingAgent?: (agent: string) => void;
+  setSessionNamingModel?: (model: string) => void;
+  setSessionNamingDisabled?: (disabled: boolean) => void;
+  setSessionNamingOpen?: (open: boolean) => void;
+  saveSessionNaming?: () => void;
+  loadIdleSessionResourceRelease?: () => void;
+  idleReleaseHours?: string;
+  idleReleaseBusy?: boolean;
+  idleReleaseError?: string;
+  setIdleReleaseHours?: (hours: string) => void;
+  setIdleReleaseOpen?: (open: boolean) => void;
+  saveIdleSessionResourceRelease?: () => void;
+  AgentSelector?: React.ComponentType<any>;
+  agentConfigActionRowStyle?: React.CSSProperties;
+  agentConfigSecondaryButtonStyle?: (busy?: boolean) => React.CSSProperties;
+  agentConfigPrimaryButtonStyle?: (disabled?: boolean) => React.CSSProperties;
+  rowStyle?: React.CSSProperties;
   onClose: () => void;
-};
-
-const THEME_PREVIEWS: Record<AppearanceMode, { background: string; panel: string; accent: string }> = {
-  dark: { background: "#020617", panel: "#111827", accent: "#60a5fa" },
-  light: { background: "#f8fafc", panel: "#ffffff", accent: "#2563eb" },
-  meadow: { background: "#fffbef", panel: "#ffffff", accent: "#b7791f" },
-  moss: { background: "#eef3e7", panel: "#f8faf2", accent: "#4d7c0f" },
-  system: { background: "linear-gradient(135deg, #f8fafc 0 50%, #020617 50% 100%)", panel: "#94a3b8", accent: "#64748b" },
 };
 
 const FONT_SIZE_ROWS: Array<{ region: FontSizeRegion; labelKey: MessageKey }> = [
@@ -56,23 +75,33 @@ const FONT_SIZE_ROWS: Array<{ region: FontSizeRegion; labelKey: MessageKey }> = 
   { region: "sessionSidebar", labelKey: "fileTree.fontSizeSessionSidebar" },
 ];
 
-function ThemeIcon() {
+function Icon({ path }: { path: React.ReactNode }) {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42" />
+      {path}
     </svg>
   );
 }
 
-function FilesIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H10l2 2h5.5A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" />
-      <path d="M8 12h8M8 15h5" />
-    </svg>
-  );
-}
+const SECTION_ICONS: Record<SettingsSection, React.ReactNode> = {
+  account: <Icon path={<><circle cx="12" cy="8" r="3.2" /><path d="M5 20c0-3.4 3.1-5.8 7-5.8s7 2.4 7 5.8" /></>} />,
+  control: <Icon path={<><path d="M9 7H6a3 3 0 0 0 0 6h1" /><path d="M15 17h3a3 3 0 0 0 0-6h-1" /><path d="M8 12h8" /></>} />,
+  notifications: <Icon path={<><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6" /><path d="M10 19a2 2 0 0 0 4 0" /></>} />,
+  display: <Icon path={<><path d="M5 19 10 5h1l5 14" /><path d="M7 14h6" /><path d="M17 19V9" /></>} />,
+  files: <Icon path={<><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" /><path d="M8 12h8M8 15h5" /></>} />,
+  sessions: <Icon path={<><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></>} />,
+  about: <Icon path={<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><circle cx="12" cy="8" r=".6" fill="currentColor" /></>} />,
+};
+
+const SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
+  account: "settings.account",
+  control: "settings.control",
+  notifications: "settings.notifications",
+  display: "settings.display",
+  files: "settings.filesInput",
+  sessions: "settings.sessions",
+  about: "settings.about",
+};
 
 function CloseIcon() {
   return (
@@ -120,12 +149,13 @@ function SectionTitle({ title, description }: { title: string; description?: str
   );
 }
 
+function SubsectionTitle({ title }: { title: string }) {
+  return <div className="settings-subsection-title">{title}</div>;
+}
+
 export function SettingsPage({
   t,
-  locale,
-  setLocale,
-  appearanceMode,
-  changeAppearanceMode,
+  isNativeApp = false,
   fontSizePreferences,
   onFontSizePreferencesChange,
   sortMode,
@@ -141,9 +171,46 @@ export function SettingsPage({
   newProjectMetaLocation = "project",
   newProjectMetaLocationBusy = false,
   toggleNewProjectMetaLocation,
+  loadSessionNaming,
+  sessionNamingAgent = "",
+  sessionNamingModel = "",
+  sessionNamingAgents = [],
+  sessionNamingBusy = false,
+  sessionNamingDisabled = false,
+  sessionNamingError = "",
+  setSessionNamingAgent,
+  setSessionNamingModel,
+  setSessionNamingDisabled,
+  setSessionNamingOpen,
+  saveSessionNaming,
+  loadIdleSessionResourceRelease,
+  idleReleaseHours = "",
+  idleReleaseBusy = false,
+  idleReleaseError = "",
+  setIdleReleaseHours,
+  setIdleReleaseOpen,
+  saveIdleSessionResourceRelease,
+  AgentSelector,
+  agentConfigActionRowStyle,
+  agentConfigSecondaryButtonStyle,
+  agentConfigPrimaryButtonStyle,
+  rowStyle,
   onClose,
 }: SettingsPageProps) {
-  const [section, setSection] = useState<SettingsSection>("appearance");
+  // 没有控制面能力时不显示该分区；ControlModeMenuSection 本身也会返回 null。
+  const control = useControlSync();
+  const showControl = Boolean(control?.enabled && control.banner);
+  const sections: SettingsSection[] = [
+    "account",
+    ...(showControl ? (["control"] as SettingsSection[]) : []),
+    "notifications",
+    "display",
+    "files",
+    "sessions",
+    "about",
+  ];
+  const [section, setSection] = useState<SettingsSection>("account");
+  const activeSection = sections.includes(section) ? section : sections[0];
   const titleId = useId();
   const fontPrefs = fontSizePreferences ?? DEFAULT_FONT_SIZE_PREFERENCES;
 
@@ -164,6 +231,12 @@ export function SettingsPage({
       document.body.style.overflow = previousOverflow;
     };
   }, []);
+
+  useEffect(() => {
+    if (activeSection !== "sessions") return;
+    loadSessionNaming?.();
+    loadIdleSessionResourceRelease?.();
+  }, [activeSection, loadSessionNaming, loadIdleSessionResourceRelease]);
 
   const sortLabel = (mode: DirectorySortMode): string => {
     const key = DIRECTORY_SORT_LABEL_KEYS[mode];
@@ -203,81 +276,45 @@ export function SettingsPage({
 
         <div className="settings-page__body">
           <nav className="settings-page__nav" aria-label={t("settings.navAria")}>
-            <button
-              type="button"
-              className={`settings-nav-item${section === "appearance" ? " is-active" : ""}`}
-              aria-current={section === "appearance" ? "page" : undefined}
-              onClick={() => setSection("appearance")}
-            >
-              <ThemeIcon />
-              <span>{t("settings.appearance")}</span>
-            </button>
-            <button
-              type="button"
-              className={`settings-nav-item${section === "files" ? " is-active" : ""}`}
-              aria-current={section === "files" ? "page" : undefined}
-              onClick={() => setSection("files")}
-            >
-              <FilesIcon />
-              <span>{t("settings.filesInput")}</span>
-            </button>
+            {sections.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`settings-nav-item${activeSection === item ? " is-active" : ""}`}
+                aria-current={activeSection === item ? "page" : undefined}
+                onClick={() => setSection(item)}
+              >
+                {SECTION_ICONS[item]}
+                <span>{t(SECTION_LABEL_KEYS[item])}</span>
+              </button>
+            ))}
           </nav>
 
           <div className="settings-page__content">
-            {section === "appearance" ? (
+            {activeSection === "account" ? (
               <div className="settings-section">
-                <SectionTitle title={t("appearance.title")} description={t("settings.themeDescription")} />
-                <div className="settings-theme-grid" role="radiogroup" aria-label={t("appearance.title")}>
-                  {APPEARANCE_OPTIONS.map((option) => {
-                    const preview = THEME_PREVIEWS[option.value];
-                    const active = appearanceMode === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={`settings-theme-card${active ? " is-active" : ""}`}
-                        onClick={() => changeAppearanceMode(option.value)}
-                      >
-                        <span
-                          className="settings-theme-card__preview"
-                          style={{ background: preview.background }}
-                          aria-hidden="true"
-                        >
-                          <span className="settings-theme-card__panel" style={{ background: preview.panel }} />
-                          <span className="settings-theme-card__accent" style={{ background: preview.accent }} />
-                        </span>
-                        <span className="settings-theme-card__label">
-                          {t(option.labelKey)}
-                          {active ? <span className="settings-theme-card__check">✓</span> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <SectionTitle title={t("settings.account")} description={t("settings.accountDescription")} />
+                <AccountPanel onClose={() => {}} embedded />
+              </div>
+            ) : null}
 
-                <div className="settings-divider" />
+            {activeSection === "control" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.control")} description={t("settings.controlDescription")} />
+                <ControlModeMenuSection embedded />
+              </div>
+            ) : null}
 
-                <SectionTitle title={t("locale.language")} description={t("settings.languageDescription")} />
-                <div className="settings-segmented" role="radiogroup" aria-label={t("locale.language")}>
-                  {LOCALE_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={locale === option.value}
-                      className={`settings-segmented__item${locale === option.value ? " is-active" : ""}`}
-                      onClick={() => setLocale(option.value)}
-                    >
-                      {t(option.labelKey)}
-                    </button>
-                  ))}
-                </div>
+            {activeSection === "notifications" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.notifications")} description={t("settings.notificationDescription")} />
+                <NotificationMenuItem showPush={!isNativeApp} embedded />
+              </div>
+            ) : null}
 
-                <div className="settings-divider" />
-
-                <SectionTitle title={t("fileTree.fontSize")} description={t("settings.fontSizeDescription")} />
+            {activeSection === "display" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.display")} description={t("settings.fontSizeDescription")} />
                 <div className="settings-font-list">
                   {FONT_SIZE_ROWS.map(({ region, labelKey }) => {
                     const label = t(labelKey);
@@ -309,7 +346,9 @@ export function SettingsPage({
                   })}
                 </div>
               </div>
-            ) : (
+            ) : null}
+
+            {activeSection === "files" ? (
               <div className="settings-section">
                 <SectionTitle title={t("fileTree.globalSort")} description={t("settings.sortDescription")} />
                 <div className="settings-option-grid" role="radiogroup" aria-label={t("fileTree.globalSort")}>
@@ -384,7 +423,59 @@ export function SettingsPage({
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
+
+            {activeSection === "sessions" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.sessions")} description={t("settings.sessionsDescription")} />
+                <SubsectionTitle title={t("sessionNaming.title")} />
+                {AgentSelector ? (
+                  <FileTreeSessionNamingPopover
+                    embedded
+                    sessionNamingAgent={sessionNamingAgent}
+                    sessionNamingModel={sessionNamingModel}
+                    sessionNamingAgents={sessionNamingAgents}
+                    sessionNamingBusy={sessionNamingBusy}
+                    sessionNamingDisabled={sessionNamingDisabled}
+                    sessionNamingError={sessionNamingError}
+                    sessionNamingOpen
+                    setSessionNamingAgent={setSessionNamingAgent}
+                    setSessionNamingModel={setSessionNamingModel}
+                    setSessionNamingDisabled={setSessionNamingDisabled}
+                    setSessionNamingOpen={setSessionNamingOpen}
+                    saveSessionNaming={saveSessionNaming}
+                    t={t}
+                    AgentSelector={AgentSelector}
+                    agentConfigActionRowStyle={agentConfigActionRowStyle}
+                    agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
+                    agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
+                  />
+                ) : null}
+                <div className="settings-divider" />
+                <SubsectionTitle title={t("idleSessionResourceRelease.title")} />
+                <FileTreeIdleReleasePopover
+                  embedded
+                  open
+                  hours={idleReleaseHours}
+                  busy={idleReleaseBusy}
+                  error={idleReleaseError}
+                  setHours={setIdleReleaseHours}
+                  close={() => setIdleReleaseOpen?.(false)}
+                  save={saveIdleSessionResourceRelease}
+                  t={t}
+                  rowStyle={rowStyle}
+                  secondaryStyle={agentConfigSecondaryButtonStyle}
+                  primaryStyle={agentConfigPrimaryButtonStyle}
+                />
+              </div>
+            ) : null}
+
+            {activeSection === "about" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.about")} description={t("settings.aboutDescription")} />
+                <AboutSettingsSection isNativeApp={isNativeApp} />
+              </div>
+            ) : null}
           </div>
         </div>
       </section>

@@ -124,11 +124,10 @@ function FileTreeInner({
   onGoHome,
   footerTopContent,
 }: FileTreeProps) {
-  const { locale, setLocale, t } = useI18n();
+  const { t } = useI18n();
   const expandedSet = new Set(expanded);
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const [nodeManagerOpen, setNodeManagerOpen] = React.useState(false);
-  const [accountPanelOpen, setAccountPanelOpen] = React.useState(false);
   // 页签是**受控**的：唯一真相在 App 层（useAppFileWorkspaceState，默认 "files"）。
   // 原先这里自己读 localStorage 初始化，而那个键**从来没人写** —— 侧边栏于是永远
   // 停在一个陈旧的 "git" 上（用户实测「打开文件树就跳到 git 页」）。
@@ -164,7 +163,7 @@ function FileTreeInner({
   const [idleReleaseError, setIdleReleaseError] = React.useState("");
   const [newProjectMetaLocation, setNewProjectMetaLocation] = React.useState<NewProjectMetaLocation>("project");
   const [newProjectMetaLocationBusy, setNewProjectMetaLocationBusy] = React.useState(false);
-  const { appearanceMode, changeAppearanceMode } = useFileTreeAppearance();
+  useFileTreeAppearance();
   const [isUpdateNotesOpen, setIsUpdateNotesOpen] = React.useState(false);
   const protectedAPIReady = useFileTreeProtectedAPI();
   const [agentConfigFlow, setAgentConfigFlow] = React.useState<AgentConfigFlow | null>(null);
@@ -207,7 +206,6 @@ function FileTreeInner({
   const agentConfigPopoverRef = React.useRef<HTMLDivElement | null>(null);
   const agentLifecyclePopoverRef = React.useRef<HTMLDivElement | null>(null);
   const sendShortcutPopoverRef = React.useRef<HTMLDivElement | null>(null);
-  const accountButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const updateNotesRef = React.useRef<HTMLDivElement | null>(null);
   const createInputRef = React.useRef<HTMLInputElement | null>(null);
   const previousCreatingRootNameRef = React.useRef<string | null>(null);
@@ -235,7 +233,7 @@ function FileTreeInner({
 
 
 
-  const { openSessionNaming, saveSessionNaming, openIdleSessionResourceRelease, openSendShortcut, saveSendShortcut, saveIdleSessionResourceRelease, toggleNewProjectMetaLocation } = useFileTreePreferences({
+  const { loadSessionNaming, saveSessionNaming, loadIdleSessionResourceRelease, openSendShortcut, saveSendShortcut, saveIdleSessionResourceRelease, toggleNewProjectMetaLocation } = useFileTreePreferences({
     t, rootId, sendShortcut, sendShortcutDraft, onSendShortcutChange, agentConfigFlowVersion,
     setIdleReleaseOpen, setAgentConfigNotice, setAgentConfigFlow, setAgentLifecycleOpen, setIsMenuOpen,
     setSessionNamingOpen, setSessionNamingBusy, setSessionNamingError, setSessionNamingAgents,
@@ -337,17 +335,11 @@ function FileTreeInner({
             onCreateRootStart,
             setNodeManagerOpen,
             fileTreeMenuButtonStyle,
-            accountButtonRef,
-            setAccountPanelOpen,
             openAgentConfigFlow,
             openAgentLifecycleFlow,
-            openSessionNaming,
-            openIdleSessionResourceRelease,
+            loadSessionNaming,
+            loadIdleSessionResourceRelease,
             isNativeApp,
-            locale,
-            setLocale,
-            appearanceMode,
-            changeAppearanceMode,
             sortMode,
             onSortModeChange,
             fontSizePreferences,
@@ -366,7 +358,6 @@ function FileTreeInner({
             projectAddOverlay,
             nodeManagerOpen,
             onNodeManagerRefresh,
-            accountPanelOpen,
             agentConfigFlow,
             agentConfigPopoverRef,
             agentConfigStep,

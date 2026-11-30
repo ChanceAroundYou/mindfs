@@ -167,6 +167,13 @@
   line-height: 1.5;
 }
 
+.settings-subsection-title {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
 .settings-theme-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -470,14 +477,21 @@
   .settings-page__nav {
     width: 100%;
     flex-direction: row;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 8px 12px;
     border-right: none;
     border-bottom: 1px solid var(--border-color);
   }
 
+  .settings-page__nav::-webkit-scrollbar {
+    display: none;
+  }
+
   .settings-nav-item {
     width: auto;
-    flex: 1;
+    flex: 0 0 auto;
     justify-content: center;
     padding: 8px 10px;
   }
