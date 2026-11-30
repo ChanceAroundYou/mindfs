@@ -66,6 +66,12 @@ func (c desktopShellConfig) appURL() string {
 	return addrToURL(c.Addr, deploy.PrefixedPath("/"), c.UseTLS)
 }
 
+// consoleURL 是回环身份控制台地址。路由本身注册在前缀剥离之后，所以带前缀
+// 构建的机器（生产四个节点都是 /mindfs）必须把前缀拼回来，否则打开的是 404。
+func (c desktopShellConfig) consoleURL() string {
+	return addrToURL(c.Addr, deploy.PrefixedPath("/local/"), c.UseTLS)
+}
+
 func (c desktopShellConfig) boundsPath() string {
 	if strings.TrimSpace(c.StateDir) == "" {
 		return ""
@@ -197,6 +203,33 @@ func fetchDesktopNodeName(cfg desktopShellConfig) string {
 		return ""
 	}
 	return strings.TrimSpace(body.Name)
+}
+
+// fetchDesktopRole 取 /health 的角色给托盘标注身份。它故意走 /health 而不是
+// /api/node-info：后者在 worker 上按控制面前缀被拒（403），而 worker 恰恰是最
+// 需要在本机看到「我是运行节点」的场景。服务未就绪或字段缺失返回空串 ——
+// 托盘据此不显示角色，而不是猜一个。
+func fetchDesktopRole(cfg desktopShellConfig) string {
+	client := newHTTPClient(cfg.UseTLS, 1500*time.Millisecond)
+	resp, err := client.Get(addrToURL(cfg.Addr, deploy.PrefixedPath("/health"), cfg.UseTLS))
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	var body struct {
+		Role       string `json:"role"`
+		LegacyRole string `json:"legacyRole"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return ""
+	}
+	if role := strings.TrimSpace(body.Role); role != "" {
+		return role
+	}
+	return strings.TrimSpace(body.LegacyRole)
 }
 
 // postDesktopUpdate 触发一次更新检查并返回给用户看的一句话（托盘菜单用）。

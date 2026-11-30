@@ -103,6 +103,27 @@ if got != want:
 PY
 }
 
+# /health 与 /api/node-info 共用角色字段；worker 上 /api/node-info 被控制面
+# 前缀拦截（403），所以角色契约只从 /health 读。
+expect_health_role() {
+  local want="$1"
+  local body
+  body="$(curl -fsS "${BASE}/health")" || fail "health endpoint failed"
+  python3 - "$want" "$body" <<'PY' || fail "health role mismatch: want $want, got $body"
+import json, sys
+want, raw = sys.argv[1], sys.argv[2]
+doc = json.loads(raw)
+if doc.get("role") != want:
+    raise SystemExit(1)
+PY
+}
+
+expect_http() {
+  local want="$1" path="$2" code
+  code="$(http_code "${BASE}${path}")"
+  [[ "${code}" == "${want}" ]] || fail "GET ${path}: HTTP ${code}, want ${want}"
+}
+
 write_profile() {
   local name="$1" body="$2"
   mkdir -p "${CONFIG_DIR}/profiles/${name}"
@@ -138,6 +159,7 @@ chmod 600 "${CONFIG_DIR}/active-profile"
 echo "==> start controller profile"
 start_mindfs
 expect_status_profile home
+expect_health_role controller
 
 echo "==> guard: Host evil must be 403"
 code="$(http_code "${BASE}/local/api/status" -H 'Host: evil.example.com')"
@@ -151,16 +173,21 @@ echo "==> switch to worker (no automatic restart), restart, verify"
 activate worker
 restart_mindfs
 expect_status_profile worker
+expect_health_role worker
+expect_http 403 /
+expect_http 403 /api/nodes
 
 echo "==> switch to edge (pending pairing), restart, verify"
 activate edge
 restart_mindfs
 expect_status_profile edge
+expect_health_role edge
 
 echo "==> switch back to home, restart, verify"
 activate home
 restart_mindfs
 expect_status_profile home
+expect_health_role controller
 
 echo "==> corrupt active profile and restart: must roll back"
 printf '{ this is not json\n' >"${CONFIG_DIR}/profiles/home/config.json"

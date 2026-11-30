@@ -313,6 +313,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/agent-api-providers/test", h.handleAgentAPIProviderTest)
 	r.Delete("/api/agent-api-providers", h.handleAgentAPIProviderDelete)
 	r.Post("/api/agent-api-providers/switch", h.handleAgentAPIProviderSwitch)
+	// 回环身份控制台：worker 没有 staticDir，必须在静态兜底前独立注册。
+	r.Get("/local", h.handleLocalConsole)
+	r.Get("/local/", h.handleLocalConsole)
 	h.registerLocalRoutes(r)
 	r.NotFound(h.handleNotFound)
 

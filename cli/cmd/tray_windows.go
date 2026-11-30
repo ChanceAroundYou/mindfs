@@ -93,6 +93,9 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		case menuOpenWindowID:
 			log.Printf("[tray] open window from menu")
 			runTrayAction(trayState.options.OpenWindow)
+		case menuOpenConsoleID:
+			log.Printf("[tray] open local console from menu")
+			runTrayAction(trayState.options.OpenConsole)
 		case menuOpenBrowserID:
 			log.Printf("[tray] open browser from menu")
 			runTrayAction(trayState.options.OpenBrowser)
@@ -125,9 +128,13 @@ func showTrayMenu(hwnd uintptr) {
 	}
 	defer trayDestroyMenuProc.Call(menu)
 
-	for _, item := range trayMenuItems() {
+	for _, item := range trayMenuItems(trayState.options) {
 		label := windows.StringToUTF16Ptr(item.Label)
-		trayAppendProc.Call(menu, mfString, uintptr(item.ID), uintptr(unsafe.Pointer(label)))
+		flags := uintptr(mfString)
+		if item.Disabled {
+			flags |= mfGrayed
+		}
+		trayAppendProc.Call(menu, flags, uintptr(item.ID), uintptr(unsafe.Pointer(label)))
 	}
 
 	var point trayPoint
