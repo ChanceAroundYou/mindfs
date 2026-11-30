@@ -210,7 +210,7 @@ func TestRunDirectActivityWithoutAvailableAgentFailsClearly(t *testing.T) {
 // 探针顺序只做兜底。
 func TestPickAgentPrefersConfiguredTaskAgent(t *testing.T) {
 	statuses := []agent.Status{
-		{Name: "gemini", Available: true},
+		{Name: "antigravity", Available: true},
 		{Name: "codex", Available: true},
 		{Name: "claude", Installed: true},
 	}
@@ -227,12 +227,12 @@ func TestPickAgentPrefersConfiguredTaskAgent(t *testing.T) {
 		t.Fatalf("未安装的 preferred 不应胜出，got %q", got)
 	}
 	// 配置的 Agent 不在列表里：回退原启发式（第一个可用）。
-	if got := pickAgent(statuses, "grok"); got != "gemini" {
+	if got := pickAgent(statuses, "grok"); got != "antigravity" {
 		t.Fatalf("缺失的 preferred 应回退启发式，got %q", got)
 	}
 	// 不配偏好时行为完全不变。
-	if got := pickAgent(statuses, ""); got != "gemini" {
-		t.Fatalf("pickAgent(preferred=\"\") = %q, want gemini", got)
+	if got := pickAgent(statuses, ""); got != "antigravity" {
+		t.Fatalf("pickAgent(preferred=\"\") = %q, want antigravity", got)
 	}
 }
 

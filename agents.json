@@ -55,28 +55,28 @@
   ],
   "agents": [
     {
-      "name": "gemini",
-      "brief": "Google 的开源终端 agent，走 ReAct 循环调用本地工具和 MCP；强项是把 Gemini 的长上下文、多模态和 Google 搜索/生态能力直接放进 shell。",
+      "name": "antigravity",
+      "brief": "Google 的 Antigravity 开发 agent，通过 shindgew/agy-acp 适配器接入，复用本机 agy CLI 的登录状态；首次使用前请运行 agy 完成登录，需要 Node.js 22+。",
       "installCommands": [
-        { "os": ["darwin", "linux", "windows"], "command": "npm install -g @google/gemini-cli@latest" }
+        { "os": ["darwin", "linux", "windows"], "command": "npm install -g agy-acp@0.5.2" }
       ],
       "updateCommands": [
-        { "os": ["darwin", "linux", "windows"], "command": "npm install -g @google/gemini-cli@latest" }
+        { "os": ["darwin", "linux", "windows"], "command": "agy update" },
+        { "os": ["darwin", "linux", "windows"], "command": "npm install -g agy-acp@0.5.2" }
       ],
-      "command": "gemini",
+      "command": "agy-acp",
       "protocol": "acp",
-      "args": [
-        "--experimental-acp"
-      ],
+      "args": [],
       "configBackup": {
         "fileSources": [
-          "~/.gemini/.env",
-          "~/.gemini/settings.json"
+          "~/.gemini/antigravity-cli/settings.json",
+          "~/.gemini/config/mcp_config.json"
         ],
         "envKeys": [
+          "AGY_BIN",
+          "GEMINI_HOME",
           "GEMINI_API_KEY",
-          "GOOGLE_GEMINI_BASE_URL",
-          "GEMINI_MODEL"
+          "GOOGLE_GEMINI_BASE_URL"
         ]
       }
     },

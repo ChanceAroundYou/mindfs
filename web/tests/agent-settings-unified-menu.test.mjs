@@ -65,7 +65,7 @@ test("harness names normalize custom agent names before matching shared config",
   assert.equal(agentConfigHarnessName("codex-custom", { protocol: "codex-sdk" }), "codex");
   assert.equal(agentConfigHarnessName("codex", { protocol: "" }), "codex");
   assert.equal(agentConfigHarnessName("claude-sdk", { protocol: "claude-sdk" }), "claude");
-  assert.equal(agentConfigHarnessName("gemini", { protocol: "gemini" }), "gemini");
+  assert.equal(agentConfigHarnessName("antigravity", { protocol: "acp" }), "antigravity");
   assert.equal(isCodexProfileAgent("codex-custom", { protocol: "codex-sdk" }), true);
   assert.deepEqual(
     switchableAgentConfigBackups("claude", { protocol: "claude-sdk" }, [

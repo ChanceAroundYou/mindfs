@@ -356,7 +356,7 @@ func TestApplySendFailureTerminalSchedulesOneShotCompaction(t *testing.T) {
 func TestApplySendFailureTerminalKeepsManualHintWithoutCompaction(t *testing.T) {
 	tracker := NewHygieneTracker(hygieneConfig())
 	service := newHygieneTestService(tracker)
-	manager, current := newOverflowTestSession(t, "gemini")
+	manager, current := newOverflowTestSession(t, "antigravity")
 
 	called := make(chan struct{}, 1)
 	service.hygieneSend = func(context.Context, SendMessageInput) error {

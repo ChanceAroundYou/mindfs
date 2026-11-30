@@ -7,6 +7,7 @@ type AgentIconProps = {
 };
 
 const ICON_URLS: Record<string, { src: string; alt: string }> = {
+  antigravity: { src: 'antigravity.svg', alt: 'Antigravity' },
   augment: { src: 'augment.svg', alt: 'Augment' },
   codex: { src: 'codex.svg', alt: 'Codex' },
   claude: { src: 'claude.svg', alt: 'Claude' },
@@ -15,7 +16,6 @@ const ICON_URLS: Record<string, { src: string; alt: string }> = {
   copilot: { src: 'copilot.svg', alt: 'Copilot' },
   cursor: { src: 'cursor.svg', alt: 'Cursor' },
   dsh: { src: 'dsh.svg', alt: 'DeepSeek Harness' },
-  gemini: { src: 'gemini.svg', alt: 'Gemini' },
   grok: { src: 'grok.svg', alt: 'Grok' },
   hermes: { src: 'hermes.webp', alt: 'Hermes' },
   kiro: { src: 'kiro.svg', alt: 'Kiro' },
@@ -48,7 +48,9 @@ export function AgentIcon({ agentName, ...props }: AgentIconProps) {
   const width = style.width ?? props.width ?? 16;
   const height = style.height ?? props.height ?? 16;
   let icon: { src: string; alt: string } | null = null;
-  if (lowerAgentName.includes('augment')) {
+  if (lowerAgentName.includes('antigravity')) {
+    icon = ICON_URLS.antigravity;
+  } else if (lowerAgentName.includes('augment')) {
     icon = ICON_URLS.augment;
   } else if (lowerAgentName.includes('cursor')) {
     icon = ICON_URLS.cursor;
@@ -82,8 +84,6 @@ export function AgentIcon({ agentName, ...props }: AgentIconProps) {
     icon = ICON_URLS.codex;
   } else if (lowerAgentName.includes('claude')) {
     icon = ICON_URLS.claude;
-  } else if (lowerAgentName.includes('gemini')) {
-    icon = ICON_URLS.gemini;
   } else if (lowerAgentName.includes('grok')) {
     icon = ICON_URLS.grok;
   } else if (lowerAgentName.includes('hermes')) {

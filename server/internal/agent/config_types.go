@@ -54,7 +54,7 @@ func (s *Shell) UnmarshalJSON(payload []byte) error {
 
 // Definition defines how to spawn and communicate with an agent.
 type Definition struct {
-	// Name is the logical agent name (e.g. codex/claude/gemini).
+	// Name is the logical agent name (e.g. codex/claude/antigravity).
 	Name string `json:"name"`
 
 	// Brief describes the agent's strengths for UI lists.

@@ -30,7 +30,7 @@ func TestPoolGetOrCreateRequiresSessionKey(t *testing.T) {
 	pool := NewPool(loadPoolTestConfig(t))
 	_, err := pool.GetOrCreate(context.Background(), agenttypes.OpenSessionInput{
 		SessionKey: "",
-		AgentName:  "gemini",
+		AgentName:  "antigravity",
 		RootPath:   t.TempDir(),
 	})
 	if err == nil || !strings.Contains(err.Error(), "session key required") {
@@ -71,13 +71,13 @@ func TestPoolGetOrCreateUnknownAgent(t *testing.T) {
 
 func TestPoolGetOrCreateUsesAgentsJSONConfig(t *testing.T) {
 	cfg := loadPoolTestConfig(t)
-	def, ok := cfg.GetAgent("gemini")
+	def, ok := cfg.GetAgent("antigravity")
 	if !ok {
-		t.Fatalf("expected gemini in test agents.json")
+		t.Fatalf("expected antigravity in test agents.json")
 	}
 	def.Command = "this-command-should-not-exist-for-tests"
 	for i := range cfg.Agents {
-		if cfg.Agents[i].Name == "gemini" {
+		if cfg.Agents[i].Name == "antigravity" {
 			cfg.Agents[i] = def
 		}
 	}
@@ -85,7 +85,7 @@ func TestPoolGetOrCreateUsesAgentsJSONConfig(t *testing.T) {
 	pool := NewPool(cfg)
 	_, err := pool.GetOrCreate(context.Background(), agenttypes.OpenSessionInput{
 		SessionKey: "s-2",
-		AgentName:  "gemini",
+		AgentName:  "antigravity",
 		RootPath:   t.TempDir(),
 	})
 	if err == nil {
@@ -118,7 +118,7 @@ func TestPoolCloseAndCloseAll(t *testing.T) {
 func TestPoolCloseAllCancelsProcessContextBeforeRuntimeLocks(t *testing.T) {
 	pool := NewPool(loadPoolTestConfig(t))
 	processCtx := pool.processCtx
-	group := runtimeGroup{agentName: "gemini", protocol: ProtocolACP}
+	group := runtimeGroup{agentName: "antigravity", protocol: ProtocolACP}
 	unlock := pool.lockRuntimeGroups([]runtimeGroup{group})
 	done := make(chan struct{})
 	go func() {
@@ -174,7 +174,7 @@ func TestPoolGetOrCreateAfterCloseAll(t *testing.T) {
 
 	_, err := pool.GetOrCreate(context.Background(), agenttypes.OpenSessionInput{
 		SessionKey: "s-closed",
-		AgentName:  "gemini",
+		AgentName:  "antigravity",
 		RootPath:   t.TempDir(),
 	})
 	if err == nil || !strings.Contains(err.Error(), "agent pool closed") {
@@ -187,8 +187,8 @@ func TestPoolConfigReturnsLoadedConfig(t *testing.T) {
 	pool := NewPool(cfg)
 
 	got := pool.Config()
-	if _, ok := got.GetAgent("gemini"); !ok {
-		t.Fatalf("expected gemini in pool config")
+	if _, ok := got.GetAgent("antigravity"); !ok {
+		t.Fatalf("expected antigravity in pool config")
 	}
 }
 
