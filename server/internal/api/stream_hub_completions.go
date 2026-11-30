@@ -28,6 +28,11 @@ type SessionCompletion struct {
 	// Silent 为真时同样只推进游标、不弹提醒：这一轮是任务内部的一步（工作流节点回合
 	// / 看板里的内部续轮），对用户不是「我的对话有答复了」。
 	Silent bool `json:"silent,omitempty"`
+	// TaskSession 标记这条属于任务会话的普通回合：完成标题用「会话完成」，
+	// 任务终态行（Kind="task:<status>"）才是「任务完成 / 失败 / 取消」。
+	TaskSession bool `json:"taskSession,omitempty"`
+	// Kind 为空表示会话回合；"task:<status>" 表示看板任务终态，客户端据此选状态文案。
+	Kind string `json:"kind,omitempty"`
 }
 
 const (
@@ -144,6 +149,22 @@ func (h *StreamHub) RecordCompletion(snapshot PendingSessionSnapshot, sessionKey
 		CompletedAt: time.Now().UTC(),
 		SubSession:  snapshot.SubSession,
 		Silent:      snapshot.SilentCompletion,
+		TaskSession: snapshot.TaskSession,
+	}, time.Now())
+}
+
+// BroadcastTaskCompletion 记一条看板任务终态。它和会话回合共用同一份补发账本，
+// 这样 Android 离线醒来后仍能收到「任务完成」，不会与会话完成混淆。
+func (h *StreamHub) BroadcastTaskCompletion(rootID, taskID, taskTitle, status, summary string) {
+	if h == nil || h.completions == nil || blank(taskID) {
+		return
+	}
+	h.completions.Append(SessionCompletion{
+		RootID:       strings.TrimSpace(rootID),
+		SessionKey:   "task:" + strings.TrimSpace(taskID),
+		SessionTitle: strings.TrimSpace(taskTitle),
+		Summary:      notify.PlainText(summary, notify.BodyMaxRunes),
+		Kind:         "task:" + strings.TrimSpace(status),
 	}, time.Now())
 }
 

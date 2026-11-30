@@ -96,7 +96,11 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 	state.ToolCalls = 0
 	state.UpdatedAt = state.User.Timestamp
 	// 顶层用户留言默认要提醒；工作流节点回合会在 OnStart 之后立刻改成 true。
+	// 子代理/任务会话身份同理：每轮从会话元数据重新补标，不能沿用上一轮的值
+	// （同一子会话被续聊时走的是 SetPendingUserAt，旧值会让首轮的静默失效）。
 	state.SilentCompletion = false
+	state.SubSession = false
+	state.TaskSession = false
 	h.clearReplayStatesForSessionLocked(sessionKey)
 	return &PendingUserMessage{
 		Agent:            state.User.Agent,
@@ -239,6 +243,7 @@ func (h *StreamHub) PendingSessionSnapshotFound(sessionKey string) (PendingSessi
 		UpdatedAt:        state.UpdatedAt,
 		MindFSID:         state.MindFSID,
 		SubSession:       state.SubSession,
+		TaskSession:      state.TaskSession,
 		SilentCompletion: state.SilentCompletion,
 		ToolCalls:        state.ToolCalls,
 	}, true
@@ -263,6 +268,27 @@ func (h *StreamHub) MarkPendingCompletionSilent(sessionKey, turnID string) {
 		return
 	}
 	state.SilentCompletion = true
+}
+
+// SetPendingTurnOrigin 按会话元数据给**当前这一轮**补上「子代理 / 看板任务会话」身份。
+//
+// 首轮子代理 attach 走 SetPendingReply 会置 SubSession；但同一子会话后续被续聊时
+// 走的是 BroadcastSessionUserMessageAt → SetPendingUserAt，那里看不到会话元数据，
+// 于是完成账本里同一 sessionKey 的第二条开始就没有 subSession —— Android 按普通
+// 会话弹了「… · 完成」（2026-11-30 现场 seq 13→16、14→18）。用 turnID 把关，
+// 保证迟到补标不会落到下一轮上。
+func (h *StreamHub) SetPendingTurnOrigin(sessionKey, turnID string, subSession, taskSession bool) {
+	if h == nil || blank(sessionKey) {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.pendingSessions[sessionKey]
+	if state == nil || state.MindFSID != strings.TrimSpace(turnID) {
+		return
+	}
+	state.SubSession = subSession
+	state.TaskSession = taskSession
 }
 
 // PendingTurnIDMatches 报告「带 turnID 的终结请求是否属于当前 pending 条目」。

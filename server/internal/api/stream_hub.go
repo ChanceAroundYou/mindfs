@@ -204,6 +204,7 @@ func (h *StreamHub) ListReplyingSessions() []ReplyingSessionState {
 			UpdatedAt:      state.UpdatedAt,
 			AwaitingAnswer: state.AwaitingAnswer,
 			SubSession:     state.SubSession,
+			TaskSession:    state.TaskSession,
 			Silent:         state.SilentCompletion,
 		})
 	}

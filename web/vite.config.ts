@@ -133,6 +133,27 @@ async function reportClosedPageToServer() {
   });
 }
 
+// 通知栏同时最多保留 5 条；超过时先关掉最旧的。tag 相同的通知会被新通知原地替换，
+// 所以计算时把它排除：替换后总数才是「其它通知 + 1」。
+const MAX_RESIDENT_NOTIFICATIONS = 5;
+
+async function pruneResidentNotifications(nextTag) {
+  if (!self.registration.getNotifications) {
+    return;
+  }
+  const existing = await self.registration.getNotifications();
+  if (existing.length === 0) {
+    return;
+  }
+  const others = existing.filter((n) => !nextTag || n.tag !== nextTag);
+  const keepOthers = MAX_RESIDENT_NOTIFICATIONS - 1;
+  if (others.length <= keepOthers) {
+    return;
+  }
+  const ordered = [...others].sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  ordered.slice(0, ordered.length - keepOthers).forEach((n) => n.close());
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     // 页面全关掉时补一次「关页」上报：正常关闭由 pagehide 的 beacon 立刻送达，
@@ -152,6 +173,7 @@ self.addEventListener("push", (event) => {
         url: payload.url || "./",
       },
     };
+    await pruneResidentNotifications(options.tag);
     await self.registration.showNotification(title, options);
   })());
 });

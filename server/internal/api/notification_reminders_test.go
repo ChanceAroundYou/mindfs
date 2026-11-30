@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/session"
@@ -89,7 +93,7 @@ func TestEndSessionTurnSilentCompletionStaysQuiet(t *testing.T) {
 	if len(payloads) != 1 {
 		t.Fatalf("silent 回合不应产生通知，实际收到 %d 条：%+v", len(payloads), payloads)
 	}
-	if got := payloads[0].Title; got != "普通会话 · 完成" {
+	if got := payloads[0].Title; got != "普通会话 · 会话完成" {
 		t.Fatalf("通知标题 = %q；提醒不应带项目 / mindfs 前缀", got)
 	}
 }
@@ -109,7 +113,7 @@ func TestEndSessionTurnSubSessionStaysQuiet(t *testing.T) {
 	app.EndSessionTurn(rootID, sessionKey, "req-main", normalTurn)
 
 	payloads := waitNotificationLines(t, out, 1)
-	if len(payloads) != 1 || payloads[0].Title != "主会话 · 完成" {
+	if len(payloads) != 1 || payloads[0].Title != "主会话 · 会话完成" {
 		t.Fatalf("子会话完成不应通知，实际 %+v", payloads)
 	}
 }
@@ -168,8 +172,8 @@ func TestEndSessionTurnRepeatedDoneStaysQuiet(t *testing.T) {
 	if len(payloads) != 1 {
 		t.Fatalf("同一轮的重放收尾不应再发通知，实际 %d 条：%+v", len(payloads), payloads)
 	}
-	if got := payloads[0].Title; got != "主会话 · 完成" {
-		t.Fatalf("通知标题 = %q，want 主会话 · 完成", got)
+	if got := payloads[0].Title; got != "主会话 · 会话完成" {
+		t.Fatalf("通知标题 = %q，want 主会话 · 会话完成", got)
 	}
 }
 
@@ -237,5 +241,99 @@ func TestEndSessionTurnNotificationKeepsTailWhenTooLong(t *testing.T) {
 	}
 	if n := len([]rune(body)); n > notify.BodyMaxRunes+3 {
 		t.Fatalf("正文长度 = %d，超过上限 %d", n, notify.BodyMaxRunes+3)
+	}
+}
+
+func TestTaskTerminalCompletionEntersLedgerOnce(t *testing.T) {
+	app := &AppContext{}
+	detail := kanban.TaskDetail{Task: kanban.Task{
+		ID: "task-1", RootID: "root-1", TaskNumber: 7, Name: "看板任务",
+		Status: kanban.StatusSuccess,
+	}}
+	app.TaskUpdated("root-1", detail)
+	app.TaskUpdated("root-1", detail) // 同一终态重复刷新不能再次提醒
+
+	items, _, _ := app.GetSessionStreamHub().CompletionsSince(0)
+	if len(items) != 1 {
+		t.Fatalf("任务终态账本行数 = %d，want 1", len(items))
+	}
+	if items[0].Kind != "task:success" || items[0].SessionKey != "task:task-1" {
+		t.Fatalf("任务终态行 = %+v", items[0])
+	}
+	if items[0].SessionTitle != "看板任务" {
+		t.Fatalf("任务标题 = %q", items[0].SessionTitle)
+	}
+}
+
+// TestNotificationConsistencyReproPath 重放用户报的现场路径：同一子会话被续聊后收尾，
+// 以及看板任务进入终态。两条都经过真实 HTTP 补发载荷与真实通知脚本，而不是只读内存态。
+func TestNotificationConsistencyReproPath(t *testing.T) {
+	app, rootID := newWorkflowAdapterTestApp(t)
+	out, service := captureNotifyScript(t)
+	app.Notify = service
+
+	manager, err := app.GetSessionManager(rootID)
+	if err != nil {
+		t.Fatalf("session manager: %v", err)
+	}
+	child, err := manager.Create(context.Background(), session.CreateInput{
+		Key: "repro-child", Type: session.TypeChat, Name: "子代理续轮会话",
+		ParentSessionKey: "repro-parent",
+	})
+	if err != nil {
+		t.Fatalf("create child session: %v", err)
+	}
+
+	// 现场里这批会话首轮由子代理 attach；用户续聊走顶层入口，原来会丢掉 SubSession。
+	turnID := startTopLevelTurn(app, rootID, child.Key, "子代理续轮", "继续", "repro-child-turn")
+	appendPendingSummary(app, child.Key, "子代理续轮跑完了")
+	app.EndSessionTurn(rootID, child.Key, "req-repro-child", turnID)
+
+	app.TaskUpdated(rootID, kanban.TaskDetail{Task: kanban.Task{
+		ID: "repro-task", RootID: rootID, TaskNumber: 7, Name: "复现任务",
+		Status: kanban.StatusSuccess, ResultSummary: "复现完成",
+	}})
+
+	handler := &HTTPHandler{AppContext: app}
+	recorder := httptest.NewRecorder()
+	handler.handleReplyingSessions(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/replying-sessions?completed_since=0", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("HTTP status = %d", recorder.Code)
+	}
+	var response struct {
+		Completed []struct {
+			SessionKey   string `json:"sessionKey"`
+			SessionTitle string `json:"sessionTitle"`
+			SubSession   bool   `json:"subSession"`
+			Kind         string `json:"kind"`
+		} `json:"completed"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	var childRow, taskRow bool
+	for _, row := range response.Completed {
+		if row.SessionKey == child.Key {
+			childRow = row.SubSession
+		}
+		if row.SessionKey == "task:repro-task" && row.Kind == "task:success" {
+			taskRow = row.SessionTitle == "复现任务"
+		}
+	}
+	if !childRow {
+		t.Fatalf("续轮子会话的完成账本行没有 subSession：%s", recorder.Body.String())
+	}
+	if !taskRow {
+		t.Fatalf("任务终态没有独立账本行：%s", recorder.Body.String())
+	}
+
+	if payloads := waitNotificationLines(t, out, 1); len(payloads) < 1 {
+		t.Fatal("任务终态提醒没有发出来")
+	}
+	time.Sleep(300 * time.Millisecond)
+	payloads := readNotificationLines(t, out)
+	if len(payloads) != 1 || payloads[0].Title != "复现任务 · 任务完成" {
+		t.Fatalf("只应有任务终态通知，实际 %+v", payloads)
 	}
 }

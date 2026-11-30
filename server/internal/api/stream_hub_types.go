@@ -67,9 +67,13 @@ type SessionPendingState struct {
 	// 子代理），不是用户正看着的那条会话。子会话的完成不该弹提醒：父会话那一轮还在跑，
 	// 用户要的是「活干完了」，不是「其中一个子任务回来了」。
 	//
-	// 由 SetPendingReply 置位 —— 目前所有调用点都是 OnSubAgentAttached，也就是子会话。
-	// 顶层的用户留言走 SetPendingUserAt，永远是 false。
+	// 由 SetPendingReply（首次子代理 attach）或 SetPendingTurnOrigin（续轮按会话
+	// 元数据补标）置位。顶层的用户留言在会话没有 parent_session_key 时才是 false。
 	SubSession bool
+	// TaskSession 表示这条 pending 属于看板任务会话（会话元数据有 task_id）。
+	// 它仍会收到「会话完成」（这一轮确实结束了），但任务进入终态时另有独立的
+	// 「任务完成」提醒；ask_user 也会标成「任务需要你回答」。
+	TaskSession bool
 	// SilentCompletion 表示这一轮的完成**不对外提醒**（看板工作流节点等任务子步骤）。
 	// 与 SubSession 的区别：子会话是「父回合里派生出来的会话」，这里是一条正常会话，
 	// 只是这一轮属于任务的中间步骤，用户要的是任务收尾那一条提醒。
@@ -114,6 +118,10 @@ type ReplyingSessionState struct {
 	// SubSession 标记这条属于子会话（见 SessionPendingState.SubSession）。
 	// 客户端（安卓后台轮询、Web Push 消费端）据此跳过完成提醒。
 	SubSession bool `json:"subSession,omitempty"`
+	// TaskSession 标记这条属于任务会话（见 SessionPendingState.TaskSession）。
+	// 客户端用它把 ask_user 标成「任务需要你回答」；这一轮完成仍按「会话完成」显示，
+	// 任务的终态提醒另走完成账本的 kind:"task:<status>"。
+	TaskSession bool `json:"taskSession,omitempty"`
 	// Silent 标记这一轮属于任务子步骤（见 SessionPendingState.SilentCompletion）。
 	// 消费端同样只跳过完成提醒，不影响「正在回复」指示灯。
 	Silent bool `json:"silent,omitempty"`
@@ -130,6 +138,9 @@ type PendingSessionSnapshot struct {
 	MindFSID string
 	// SubSession 与 SessionPendingState.SubSession 同义；Web Push 用它跳过子会话完成。
 	SubSession bool
+	// TaskSession 与 SessionPendingState.TaskSession 同义；ask_user 用它把标题标成
+	// 「任务需要你回答」。完成仍走「会话完成」，任务终态另有「任务完成」。
+	TaskSession bool
 	// SilentCompletion 与 SessionPendingState.SilentCompletion 同义；Web Push 用它跳过
 	// 任务子步骤（工作流节点）的完成提醒。
 	SilentCompletion bool

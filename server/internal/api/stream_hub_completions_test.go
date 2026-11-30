@@ -77,6 +77,60 @@ func TestSetPendingReplyMarksSubSession(t *testing.T) {
 	}
 }
 
+func TestSetPendingTurnOriginMarksContinuationSubSession(t *testing.T) {
+	hub := NewStreamHub()
+	first := hub.SetPendingReply("root-1", "child-1", "Child")
+	if !hub.PendingSessionSnapshot("child-1").SubSession {
+		t.Fatal("首轮子会话 attach 必须带 SubSession")
+	}
+
+	// 续轮走用户留言入口，默认标记被清空；随后按 DB 元数据补标。
+	_, second := hub.SetPendingUserAt("root-1", "child-1", "Child", "claude", "m", "M", "mode", "effort", "fast", false, "继续", time.Now().UTC())
+	if hub.PendingSessionSnapshot("child-1").SubSession {
+		t.Fatal("新一轮开始时不能沿用上一轮的 SubSession")
+	}
+	hub.SetPendingTurnOrigin("child-1", "stale-turn", true, false)
+	if hub.PendingSessionSnapshot("child-1").SubSession {
+		t.Fatal("过期的 turnID 不能改写当前回合的身份")
+	}
+	hub.SetPendingTurnOrigin("child-1", second, true, false)
+	if !hub.PendingSessionSnapshot("child-1").SubSession {
+		t.Fatal("续轮的 SubSession 必须补标，否则 Android 会把子代理完成当普通会话弹出来")
+	}
+	hub.RecordCompletion(hub.PendingSessionSnapshot("child-1"), "child-1")
+	if items, _, _ := hub.CompletionsSince(0); len(items) != 1 || !items[0].SubSession {
+		t.Fatalf("完成账本必须保留续轮的 SubSession，得到 %+v", items)
+	}
+	if first == second {
+		t.Fatal("两轮必须拿到不同的 turnID")
+	}
+}
+
+func TestTaskSessionCompletionStillNotifies(t *testing.T) {
+	if !shouldNotifySessionDone("req-1", PendingSessionSnapshot{TaskSession: true}) {
+		t.Fatal("任务会话的普通回合仍是「会话完成」；任务终态另有「任务完成」，两者不互相替代")
+	}
+	if !shouldNotifySessionDone("req-1", PendingSessionSnapshot{}) {
+		t.Fatal("普通会话完成必须推通知")
+	}
+}
+
+func TestReplyingSessionsPayloadExposesTaskCompletionKind(t *testing.T) {
+	h, hub := newReplyingWaitTestHandler(t)
+	hub.BroadcastTaskCompletion("root-1", "task-9", "看板任务", "success", "任务做完了")
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/replying-sessions?completed_since=0", nil)
+	h.handleReplyingSessions(w, req)
+	body := w.Body.String()
+	if !strings.Contains(body, `"kind":"task:success"`) || !strings.Contains(body, `"sessionKey":"task:task-9"`) {
+		t.Fatalf("任务终态必须作为独立 completion 行下发，得到 %s", body)
+	}
+	if strings.Contains(body, `"taskSession":true`) {
+		t.Fatalf("任务终态行不是「会话完成」行，不应带 taskSession，得到 %s", body)
+	}
+}
+
 func TestRecordCompletionSkipsRootlessTurns(t *testing.T) {
 	hub := NewStreamHub()
 	// 没有 RootID ⇒ 这条会话从没出现在 replying 列表里，记进账本只会产生空提醒。

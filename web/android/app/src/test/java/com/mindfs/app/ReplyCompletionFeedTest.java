@@ -18,15 +18,15 @@ public class ReplyCompletionFeedTest {
     }
 
     private static ReplyCompletionFeed.Completion done(long seq, String sessionKey) {
-        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, false);
+        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, false, false, "");
     }
 
     private static ReplyCompletionFeed.Completion sub(long seq, String sessionKey) {
-        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", true, false);
+        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", true, false, false, "");
     }
 
     private static ReplyCompletionFeed.Completion silent(long seq, String sessionKey) {
-        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, true);
+        return new ReplyCompletionFeed.Completion(seq, "root-1", "Proj", sessionKey, sessionKey, "summary", false, true, false, "");
     }
 
     private static List<ReplyCompletionFeed.Completion> list(ReplyCompletionFeed.Completion... items) {
