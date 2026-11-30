@@ -29,6 +29,7 @@ import { getActiveNode, getNodeById, getNodes } from "../services/net/nodeRegist
 import { type MultiRootSessionGroup, type Session, sessionService } from "../services/session";
 import { resolveGroupColor } from "../shared/sessionGroupDisplay";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
+import { multiProjectGroupScope } from "../services/session/groupScope";
 
 export type UseMultiProjectSessionsParams = {
   applyPendingToMultiProjectGroups: (groups: MultiProjectSessionGroup[], pendingByKey: Record<string, boolean>) => any;
@@ -329,7 +330,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         for (const groups of nodeFetchResults) allGroups.push(...groups);
       }
       const dedup = new Map<string, MultiRootSessionGroup & { _nodeId?: string }>();
-      for (const g of allGroups) { const key = `${(g as any)._nodeId || ""}::${g.rootId}`; const prev = dedup.get(key); if (!prev || String((g as any).latestSessionTime || "") > String((prev as any).latestSessionTime || "")) dedup.set(key, g); }
+      for (const g of allGroups) { const key = multiProjectGroupScope(g as any, managedRootByKeyRef.current as Record<string, any>); const prev = dedup.get(key); if (!prev || String((g as any).latestSessionTime || "") > String((prev as any).latestSessionTime || "")) dedup.set(key, g); }
       const groups = Array.from(dedup.values());
       const nextGroups = groups.map((group: MultiRootSessionGroup): MultiProjectSessionGroup => {
         const gNid = String((group as any)._nodeId || "").trim();
