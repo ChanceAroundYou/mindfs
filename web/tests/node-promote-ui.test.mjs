@@ -19,8 +19,8 @@ test("node-promote-ui", () => {
   assert.match(hook, /controlPath\(`\/api\/control-plane\/transfer\?_=\$\{Date\.now\(\)\}`\)/, "轮询状态绕过 GET 缓存");
   assert.match(hook, /found\.state/, "跟踪交接状态");
 
-  assert.match(panel, /nodeRoles\[node\.id\] === "worker"/, "worker 节点显示接管入口");
-  assert.match(panel, /nodeRoles\[node\.id\] === "edge"/, "edge 节点也可接管");
+  assert.match(panel, /nodeRole\(node\) === "worker"/, "worker 节点显示接管入口");
+  assert.match(panel, /nodeRole\(node\) === "edge"/, "edge 节点也可接管");
   assert.match(panel, /!node\.instanceId/, "没有设备身份时不能发起交接");
   assert.match(panel, /promote\.state !== "standby"/, "目标就绪前不能提交");
   assert.match(panel, /<PromoteIcon \/>/, "接管入口使用图标而不是 emoji");

@@ -11,6 +11,7 @@ import {
   getNodes,
   isSelfNodeConnection,
   learnNodeInstanceId,
+  learnNodeRole,
   moveNode,
   nodeBaseKey,
   nodeRouteBase,
@@ -129,6 +130,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
         if (!role) return;
         const normalized = normalizeNodeRole(role);
         if (!normalized) return;
+        if (!isSelfNodeConnection(n)) learnNodeRole(n.id, normalized);
         // 角色没变就不写 state：探活会反复跑，整表替换一次就够。
         setNodeRoles((prev) => (prev[n.id] === normalized ? prev : { ...prev, [n.id]: normalized }));
       }),
@@ -302,11 +304,16 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
 
   // 在线但 role=worker 的节点标成「运行节点」而不是「在线」：两者都活着，
   // 区别在于这台机器按配置不提供前端（GET / 是 403）。controller / edge / 未知
+  // 探活结果比节点表新；节点表里的 role 是共享控制面的持久事实。
+  // 探活键按 node.id 记录，节点表合并后 id 可能变化，所以必须保留表内兜底。
+  const nodeRole = (node: NodeConnection): NormalizedNodeRole =>
+    normalizeNodeRole(nodeRoles[node.id] || node.role || "");
+
   // 在线节点都只是「在线」。
-  const statusLabel = (id: string): { text: string; color: string } => {
-    const status = probeStatus[id] || "checking";
+  const statusLabel = (node: NodeConnection): { text: string; color: string } => {
+    const status = probeStatus[node.id] || "checking";
     if (status === "online") {
-      if (isWorkerNodeRole(nodeRoles[id] || "")) return { text: t("nodeManager.workerNode"), color: "#16a34a" };
+      if (isWorkerNodeRole(nodeRole(node))) return { text: t("nodeManager.workerNode"), color: "#16a34a" };
       return { text: t("nodeManager.online"), color: "#16a34a" };
     }
     if (status === "offline") return { text: t("nodeManager.offline"), color: "#dc2626" };
@@ -314,8 +321,8 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
   };
 
   // 名字旁的角色徽标；未知角色不渲染（不猜测）。
-  const roleLabel = (id: string): { text: string; color: string } | null => {
-    const role = nodeRoles[id] || "";
+  const roleLabel = (node: NodeConnection): { text: string; color: string } | null => {
+    const role = nodeRole(node);
     if (role === "controller") return { text: t("nodeManager.roleController"), color: "#2563eb" };
     if (role === "edge") return { text: t("nodeManager.roleEdge"), color: "#7c3aed" };
     if (role === "worker") return { text: t("nodeManager.workerNode"), color: "#16a34a" };
@@ -355,7 +362,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
 
   const startPromote = async (node: NodeConnection) => {
     const instanceId = String(node.instanceId || "").trim();
-    const role = nodeRoles[node.id] || "";
+    const role = nodeRole(node);
     if (!instanceId || (role !== "worker" && role !== "edge")) {
       setPromoteError(t("nodeManager.promoteUnavailable"));
       return;
@@ -444,6 +451,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     nodes,
     probeStatus,
     nodeRoles,
+    nodeRole,
     roleLabel,
     editingId,
     draftName,

@@ -80,6 +80,48 @@ func TestRelayOptionsWorkerEnrollment(t *testing.T) {
 	}
 }
 
+func TestRelayOptionsFallsBackToNodeName(t *testing.T) {
+	nodeName := "pc"
+	cfg := startupConfig{
+		Node: &startupNodeConfig{Name: &nodeName},
+		ControlSync: &startupControlSyncConfig{
+			Role: strptr("edge"), RelayName: strptr(""),
+		},
+	}
+	cs := &app.ControlSyncOptions{
+		Enabled: true, Role: "edge", PrimaryURL: "https://controller.example/mindfs",
+		Token: "shared-token", InstanceID: "edge-01",
+	}
+	got, err := relayOptions(cfg, "edge", cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.Name != "pc" {
+		t.Fatalf("relay 名应回退到节点名：%+v", got)
+	}
+
+	dir := t.TempDir()
+	tokenPath := filepath.Join(dir, "relay.token")
+	if err := os.WriteFile(tokenPath, []byte("relay-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = startupConfig{
+		Node: &startupNodeConfig{Name: &nodeName},
+		Enrollment: &startupEnrollmentConfig{
+			ControllerURL: strptr("https://controller.example/mindfs"),
+			InstanceID:    strptr("worker-01"),
+			Relay:         &startupEnrollmentRelay{TokenFile: strptr(tokenPath)},
+		},
+	}
+	got, err = relayOptions(cfg, "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.Name != "pc" {
+		t.Fatalf("enrollment relay 名应回退到节点名：%+v", got)
+	}
+}
+
 func TestRelayOptionsRejectsControllerAndMissingFields(t *testing.T) {
 	cfg := startupConfig{Enrollment: &startupEnrollmentConfig{
 		ControllerURL: strptr("https://controller.example"),

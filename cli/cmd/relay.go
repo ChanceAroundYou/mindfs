@@ -44,6 +44,21 @@ func effectiveStartupConfig(cfg startupConfig) startupConfig {
 // token 缺失时返回 nil：那台机器还在等配对，不能因为它没有中继凭据就起不来。
 func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions) (*app.RelayOptions, error) {
 	role := strings.ToLower(strings.TrimSpace(nodeRole))
+	// 对外名字以节点名为准；显式 relay_name 仍是存量配置的兼容分支，
+	// 只在它没有填写时才回退到节点名，避免悄悄改写已经在用的 relay 地址。
+	nodeName := ""
+	if cfg.Node != nil && cfg.Node.Name != nil {
+		nodeName = strings.TrimSpace(*cfg.Node.Name)
+	}
+	relayName := func(explicit string, fallback string) string {
+		if name := strings.TrimSpace(explicit); name != "" {
+			return name
+		}
+		if nodeName != "" {
+			return nodeName
+		}
+		return strings.TrimSpace(fallback)
+	}
 	if cfg.Enrollment == nil || cfg.Enrollment.Relay == nil {
 		if cs == nil || !cs.Enabled || !strings.EqualFold(cs.Role, "edge") ||
 			strings.TrimSpace(cs.PrimaryURL) == "" || cs.Token == "" {
@@ -54,7 +69,7 @@ func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions
 			PrimaryURL: cs.PrimaryURL,
 			Token:      cs.Token,
 			InstanceID: cs.InstanceID,
-			Name:       cs.RelayName,
+			Name:       relayName(cs.RelayName, cs.InstanceID),
 			CAFile:     cs.CAFile,
 			Role:       "edge",
 		}, nil
@@ -93,7 +108,7 @@ func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions
 		PrimaryURL: primaryURL,
 		Token:      token,
 		InstanceID: instanceID,
-		Name:       strings.TrimSpace(stringValue(r.Name)),
+		Name:       relayName(stringValue(r.Name), instanceID),
 		CAFile:     strings.TrimSpace(stringValue(r.CAFile)),
 		Role:       role,
 	}, nil

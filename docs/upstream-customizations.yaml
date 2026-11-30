@@ -17196,8 +17196,8 @@ groups:
     tests:
       - server/internal/nodes/store_test.go
     anchors:
-      - 'server/internal/nodes/store.go:func uniqueDirectRowByName(rows []NodeConnection, instanceID string) (int, bool) {'
-      - 'server/internal/nodes/store.go:if i, ok := uniqueDirectRowByName(s.data, instanceID); ok {'
+      - 'server/internal/nodes/store.go:func uniqueDirectRowByName(rows []NodeConnection, instanceID, incomingRole string) (int, bool) {'
+      - 'server/internal/nodes/store.go:if i, ok := uniqueDirectRowByName(s.data, instanceID, incomingRole); ok {'
       - 'server/internal/nodes/store_test.go:func TestSetRelayBindsUniqueDirectRowByNameWhenInstanceIDMissing(t *testing.T) {'
       - 'server/internal/nodes/store_test.go:func TestSetRelayDoesNotGuessBetweenSameNameRows(t *testing.T) {'
 
@@ -19254,3 +19254,39 @@ groups:
       - 'web/src/components/account/useNodeManagerPanel.ts:const startPromote = async (node: NodeConnection) => {'
       - 'web/src/components/account/NodeManagerPanel.tsx:function PromoteIcon(): React.ReactElement {'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级。继续？"'
+  # ── G-UA：节点角色胶囊与 relay 归属修复 ───────────────────────────────
+  - id: G-UA
+    title: "节点表保留角色并按角色隔离 relay，relay 名缺省取节点名"
+    kind: fix
+    symptom: "pc-wsl 被错误并进 pc edge 的 relay 行、edge 节点从列表消失；主控/edge/worker 角色胶囊全部不显示。"
+    why: "共享节点表按 instanceId 合并时只认身份、不认角色，历史误绑的 instanceId 会让 worker 吞掉 edge 的 relay；前端又丢掉服务端下发的 role，只按探活时的临时 id 查角色，节点表一合并胶囊就全丢。relay 名没有配置时改为节点名，避免再把通道挂错设备。合上游丢失这些改动会重现节点串线与角色空白。"
+    files:
+      - 'cli/cmd/relay.go'
+      - 'cli/cmd/relay_test.go'
+      - 'server/internal/nodes/store.go'
+      - 'server/internal/nodes/store_test.go'
+      - 'web/src/components/account/NodeManagerPanel.tsx'
+      - 'web/src/components/account/useNodeManagerPanel.ts'
+      - 'web/src/services/net/nodeRegistry.ts'
+      - 'web/src/services/net/nodeTableNormalize.ts'
+    tests:
+      # worker 与 edge 同 instanceId 时必须分成两行；旧行无 role 仍合并
+      - 'web/tests/node-role-relay-regression.test.ts'
+      # 角色徽标以节点表 role 兜底，而不是只信一次探活
+      - 'web/tests/node-role-capsule-regression.test.mjs'
+      # 探活纠正角色时清掉旧角色遗留的 relay；服务端同步摘掉同 instanceId 的重复 relay
+      - 'web/tests/node-relay-channel.test.mjs'
+      # 既有节点面板与远程切换入口仍按归一角色工作
+      - 'web/tests/node-manager-panel.test.mjs'
+      - 'web/tests/node-promote-ui.test.mjs'
+      # 服务端 SetRelay/normalize/Replace 不跨角色合并；relay 名回退节点名
+      - 'server/internal/nodes/store_test.go'
+      - 'cli/cmd/relay_test.go'
+    anchors:
+      - 'server/internal/nodes/store.go:func rolesMergeable(a, b string) bool {'
+      - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
+      - 'web/src/services/net/nodeRegistry.ts:export function learnNodeRole(nodeId: string, role: string): boolean {'
+      - 'web/src/services/net/nodeTableNormalize.ts:function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const nodeRole = (node: NodeConnection): NormalizedNodeRole =>'
+      - 'web/src/components/account/NodeManagerPanel.tsx:const role = roleLabel(node);'
+      - 'cli/cmd/relay.go:relayName := func(explicit string, fallback string) string {'
