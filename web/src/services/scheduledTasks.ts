@@ -1,4 +1,5 @@
 import { appPath, appendQuery } from "./net/base";
+import { controlPath } from "./net/controlPlane";
 import { getRootNodeId } from "./net/rootNode";
 import { protectedJSON } from "./net/api";
 
@@ -15,9 +16,25 @@ export type ScheduledAgentTaskInput = {
   mode?: string;
   effort?: string;
   fast_service?: "" | "on" | "off";
+  workflow_id: string;
+  workflow_version_id: string;
   prompt: string;
   new_session_cron?: string;
 };
+
+/** Exact shape returned by the existing control-plane /api/workflows/published endpoint. */
+export type PublishedWorkflowVersion = {
+  workflow_id: string;
+  version: string;
+  revision?: string;
+  published_at?: string;
+};
+
+export async function fetchPublishedWorkflowVersions(): Promise<PublishedWorkflowVersion[]> {
+  const data = await protectedJSON<{ items?: PublishedWorkflowVersion[] }>(controlPath("/api/workflows/published"));
+  if (!Array.isArray(data?.items)) return [];
+  return data.items.filter((item) => typeof item?.workflow_id === "string" && typeof item?.version === "string");
+}
 
 function taskURL(rootId: string, nodeId?: string): string {
   const params = new URLSearchParams({ root: rootId });

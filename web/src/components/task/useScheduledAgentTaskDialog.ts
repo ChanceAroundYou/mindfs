@@ -2,17 +2,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createScheduledAgentTask,
   deleteScheduledAgentTask,
+  fetchPublishedWorkflowVersions,
   fetchScheduledAgentTasks,
   runScheduledAgentTask,
   updateScheduledAgentTask,
 } from "../../services/scheduledTasks";
-import type { ScheduledAgentTask } from "../../shared/scheduledTaskTypes";
+import type { PublishedWorkflowVersion } from "../../services/scheduledTasks";
+import { hasRunnableWorkflow, type ScheduledAgentTask } from "../../shared/scheduledTaskTypes";
 import { useI18n } from "../../i18n/index";
 import { confirmDialog } from "../../services/dialog";
 import { emptyForm, taskToForm, type FormState } from "./scheduledTaskUtils";
 import type { AgentStatus } from "../../services/agents";
 
 type DialogView = "list" | "create" | "edit";
+type WorkflowFormState = FormState & { workflow_id: string; workflow_version_id: string };
+
+function withWorkflowFields(form: FormState): WorkflowFormState {
+  return { ...form, workflow_id: "", workflow_version_id: "" };
+}
+
+function taskToWorkflowForm(task: ScheduledAgentTask): WorkflowFormState {
+  return {
+    ...taskToForm(task),
+    workflow_id: task.workflow_id || "",
+    workflow_version_id: task.workflow_version_id || "",
+  };
+}
 
 export function useScheduledAgentTaskDialog({
   open,
@@ -27,7 +42,9 @@ export function useScheduledAgentTaskDialog({
   const [view, setView] = useState<DialogView>("list");
   const [tasks, setTasks] = useState<ScheduledAgentTask[]>([]);
   const [selected, setSelected] = useState<ScheduledAgentTask | null>(null);
-  const [form, setForm] = useState<FormState>(emptyForm());
+  const [form, setForm] = useState<WorkflowFormState>(withWorkflowFields(emptyForm()));
+  const [publishedVersions, setPublishedVersions] = useState<PublishedWorkflowVersion[]>([]);
+  const [versionsError, setVersionsError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -56,9 +73,21 @@ export function useScheduledAgentTaskDialog({
     if (!open) return;
     setView("list");
     setSelected(null);
-    setForm(emptyForm(defaultAgent));
+    setForm(withWorkflowFields(emptyForm(defaultAgent)));
     void loadTasks();
   }, [open, rootId, defaultAgent]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setVersionsError("");
+    fetchPublishedWorkflowVersions()
+      .then((items) => { if (!cancelled) setPublishedVersions(items); })
+      .catch((err) => {
+        if (!cancelled) setVersionsError(err instanceof Error ? err.message : String(err));
+      });
+    return () => { cancelled = true; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,22 +117,48 @@ export function useScheduledAgentTaskDialog({
 
   const startCreate = () => {
     setSelected(null);
-    setForm(emptyForm(defaultAgent));
+    setForm(withWorkflowFields(emptyForm(defaultAgent)));
     setError("");
     setView("create");
   };
 
   const startEdit = (task: ScheduledAgentTask) => {
     setSelected(task);
-    setForm(taskToForm(task));
+    setForm(taskToWorkflowForm(task));
     setError("");
     setView("edit");
   };
+
+  const workflowOptions = useMemo(() => {
+    const ids = new Set(publishedVersions.map((item) => item.workflow_id));
+    if (form.workflow_id) ids.add(form.workflow_id);
+    return [...ids].sort();
+  }, [publishedVersions, form.workflow_id]);
+
+  const versionOptions = useMemo(() => {
+    const ids = publishedVersions
+      .filter((item) => item.workflow_id === form.workflow_id)
+      .map((item) => item.version);
+    // Keep a pinned version visible when editing, even if it is no longer published.
+    if (form.workflow_version_id && !ids.includes(form.workflow_version_id)) {
+      ids.push(form.workflow_version_id);
+    }
+    return ids.sort();
+  }, [publishedVersions, form.workflow_id, form.workflow_version_id]);
+
+  const versionUnpublished = Boolean(
+    form.workflow_version_id &&
+    !publishedVersions.some((item) => item.workflow_id === form.workflow_id && item.version === form.workflow_version_id),
+  );
 
   const save = async () => {
     if (!rootId || saving) return;
     if (!form.name.trim()) {
       setError(t("scheduled.nameRequired"));
+      return;
+    }
+    if (!hasRunnableWorkflow(form)) {
+      setError(t("scheduled.workflowRequired"));
       return;
     }
     setSaving(true);
@@ -119,6 +174,8 @@ export function useScheduledAgentTaskDialog({
         mode: form.mode,
         effort: form.effort,
         fast_service: form.fast_service,
+        workflow_id: form.workflow_id.trim(),
+        workflow_version_id: form.workflow_version_id.trim(),
         prompt: form.prompt,
         new_session_cron: form.new_session_cron,
       };
@@ -153,13 +210,17 @@ export function useScheduledAgentTaskDialog({
 
   const runNow = async (task: ScheduledAgentTask) => {
     if (!rootId || runningTaskId) return;
+    if (!hasRunnableWorkflow(task)) {
+      setError(t("scheduled.legacyCannotRun"));
+      return;
+    }
     setRunningTaskId(task.id);
     setError("");
     try {
       await runScheduledAgentTask(rootId, task.id);
       await loadTasks();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(t("scheduled.runFailed", { error: err instanceof Error ? err.message : String(err) }));
     } finally {
       setRunningTaskId(null);
     }
@@ -167,6 +228,10 @@ export function useScheduledAgentTaskDialog({
 
   const toggleEnabled = async (task: ScheduledAgentTask) => {
     if (!rootId) return;
+    if (!task.enabled && !hasRunnableWorkflow(task)) {
+      setError(t("scheduled.legacyCannotEnable"));
+      return;
+    }
     setError("");
     try {
       await updateScheduledAgentTask(task.id, {
@@ -179,6 +244,8 @@ export function useScheduledAgentTaskDialog({
         mode: task.mode || "",
         effort: task.effort || "",
         fast_service: task.fast_service || "",
+        workflow_id: task.workflow_id,
+        workflow_version_id: task.workflow_version_id || "",
         prompt: task.prompt,
         new_session_cron: task.new_session_cron || "",
       });
@@ -198,6 +265,10 @@ export function useScheduledAgentTaskDialog({
     loading,
     saving,
     error,
+    versionsError,
+    versionUnpublished,
+    workflowOptions,
+    versionOptions,
     runningTaskId,
     dialogBodyRef,
     startCreate,

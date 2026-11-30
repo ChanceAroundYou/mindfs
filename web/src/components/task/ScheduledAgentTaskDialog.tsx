@@ -34,6 +34,10 @@ export function ScheduledAgentTaskDialog({
     loading,
     saving,
     error,
+    versionsError,
+    versionUnpublished,
+    workflowOptions,
+    versionOptions,
     runningTaskId,
     dialogBodyRef,
     startCreate,
@@ -69,6 +73,69 @@ export function ScheduledAgentTaskDialog({
           style={fieldStyle}
         />
       </label>
+      <label
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          fontSize: 12,
+          color: "var(--text-secondary)",
+        }}
+      >
+        {t("scheduled.workflow")}
+        <select
+          className="scheduled-agent-task-input"
+          value={form.workflow_id}
+          onChange={(event) =>
+            setForm((prev) => ({
+              ...prev,
+              workflow_id: event.target.value,
+              workflow_version_id: "",
+            }))
+          }
+          required
+          style={fieldStyle}
+        >
+          <option value="">{t("scheduled.selectWorkflow")}</option>
+          {workflowOptions.map((workflowID) => (
+            <option key={workflowID} value={workflowID}>{workflowID}</option>
+          ))}
+        </select>
+      </label>
+      <label
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          fontSize: 12,
+          color: "var(--text-secondary)",
+        }}
+      >
+        {t("scheduled.workflowVersion")}
+        <select
+          className="scheduled-agent-task-input"
+          value={form.workflow_version_id}
+          onChange={(event) =>
+            setForm((prev) => ({ ...prev, workflow_version_id: event.target.value }))
+          }
+          disabled={!form.workflow_id}
+          required
+          style={fieldStyle}
+        >
+          <option value="">{t("scheduled.selectVersion")}</option>
+          {versionOptions.map((version) => (
+            <option key={version} value={version}>{version}</option>
+          ))}
+        </select>
+        {versionUnpublished ? (
+          <span style={{ color: "#b91c1c" }}>{t("scheduled.versionUnpublished")}</span>
+        ) : null}
+      </label>
+      {versionsError ? (
+        <div style={{ color: "#b91c1c", fontSize: 12 }}>
+          {t("scheduled.workflowVersionsFailed", { error: versionsError })}
+        </div>
+      ) : null}
       <CronEditor
         label={t("scheduled.taskCron")}
         value={form.task_cron}
