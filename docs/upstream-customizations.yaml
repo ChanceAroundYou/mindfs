@@ -19080,3 +19080,30 @@ groups:
       - 'web/src/components/action/QueuedMessagesList.tsx:scrollbarWidth: "none"'
       - 'web/src/components/action/CandidateDropdown.tsx:scrollbarWidth: "none"'
       - 'web/tests/overlay-scrollbar.test.mjs:原生滚动条全局宽高归零并隐藏，Firefox 也走 none'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TU
+    title: "节点管理页信息层级与统一按钮：角色/状态去重、图标化操作、精简文案"
+    kind: feature
+    symptom: "「管理节点」里角色与在线状态显示成同一个词（运行节点/运行节点），当前配置档在摘要和切换列表里各出现一次，地址、中转与操作挤成一片；按钮大小形态不一，上移/下移用文本箭头。"
+    why: "合上游会删掉共享 Button/IconButton 与 .mindfs-button 样式、节点行图标操作、身份摘要单行布局与精简文案，回到按钮尺寸不一、同一状态重复、当前配置档出现两次的界面。"
+    boundary: "只改展示与文案：节点增删改、排序规则、/local/api/* 请求与 confirm 流程不变；角色只取现成 hook 的 roleLabel/statusLabel，不用文案推断角色；当前配置档只在摘要出现，切换列表只列非当前配置档；图标按钮必须带 aria-label 与 title。"
+    files:
+      - 'web/src/components/common/Button.tsx'
+      - 'web/src/components/account/NodeManagerPanel.tsx'
+      - 'web/src/components/account/LocalIdentitySection.tsx'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts'
+      - 'web/src/i18n/locales/en-US-workspace.ts'
+      - 'web/src/index.css'
+    tests:
+      - 'web/tests/button-component.test.mjs'
+      - 'web/tests/node-manager-panel.test.mjs'
+      - 'web/tests/local-identity-panel.test.mjs'
+    anchors:
+      - 'web/src/components/common/Button.tsx:export function IconButton({'
+      - 'web/src/index.css:.mindfs-button {'
+      - 'web/src/components/account/NodeManagerPanel.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
+      - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
+      - 'web/src/i18n/locales/en-US-workspace.ts:"deviceIdentity.restartNeeded": "Manual restart needed"'

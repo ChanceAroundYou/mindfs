@@ -1503,3 +1503,73 @@ body[data-plugin-theme="1"] [data-slot="drawer-content"] {
     padding: 10px 8px;
   }
 }
+
+/*
+ * 管理节点面板与本机身份区共用的按钮。此前每个面板各写一遍内联按钮样式，
+ * 圆角、高度和留白各不相同；这里统一尺寸，变体只改颜色，不改变形状。
+ */
+.mindfs-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-color, inherit);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mindfs-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mindfs-button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.mindfs-button--secondary {
+  border-color: var(--border-color);
+}
+
+.mindfs-button--secondary:hover:not(:disabled),
+.mindfs-button--ghost:hover:not(:disabled) {
+  background: var(--menu-active-bg);
+}
+
+.mindfs-button--primary {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
+}
+
+.mindfs-button--danger {
+  border-color: var(--border-color);
+  color: var(--vp-danger, #dc2626);
+}
+
+.mindfs-button--danger:hover:not(:disabled) {
+  background: var(--menu-active-bg);
+}
+
+.mindfs-button--icon {
+  width: 28px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.mindfs-button__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
