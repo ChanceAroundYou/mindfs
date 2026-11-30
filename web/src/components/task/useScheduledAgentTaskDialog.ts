@@ -220,6 +220,9 @@ export function useScheduledAgentTaskDialog({
       await runScheduledAgentTask(rootId, task.id);
       await loadTasks();
     } catch (err) {
+      // Dispatch failures are persisted as last_error on the task; reload so
+      // the list shows that persisted state instead of a stale row.
+      await loadTasks();
       setError(t("scheduled.runFailed", { error: err instanceof Error ? err.message : String(err) }));
     } finally {
       setRunningTaskId(null);

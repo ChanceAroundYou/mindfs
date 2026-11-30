@@ -46,12 +46,21 @@ type Service struct {
 	entries        map[string][]cron.EntryID
 	running        map[string]bool
 	workflowRunner WorkflowRunner
+	// workflowValidator resolves a pinned saved-workflow version outside the
+	// scheduler; validation never executes or rebuilds the workflow graph.
+	workflowValidator WorkflowValidator
 }
 
 // WorkflowRunner is the only scheduler execution path. It resolves a
 // published workflow version; the scheduler never accepts an inline graph.
 type WorkflowRunner interface {
 	RunSavedWorkflow(ctx context.Context, rootID, workflowID, versionID string) error
+}
+
+// WorkflowValidator checks workflow/version ownership using the saved-workflow
+// store; the scheduler stays independent of its storage and execution details.
+type WorkflowValidator interface {
+	ValidateSavedWorkflow(ctx context.Context, workflowID, versionID string) error
 }
 
 func NewService(registry usecase.Registry) *Service {
@@ -99,10 +108,42 @@ type SaveInput struct {
 	WorkflowVersionID string `json:"workflow_version_id"`
 }
 
-func (s *Service) SetWorkflowRunner(r WorkflowRunner) { s.workflowRunner = r }
+func (s *Service) SetWorkflowRunner(r WorkflowRunner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workflowRunner = r
+}
+
+func (s *Service) SetWorkflowValidator(v WorkflowValidator) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workflowValidator = v
+}
+
+func (s *Service) validateWorkflow(ctx context.Context, in SaveInput) error {
+	s.mu.Lock()
+	validator := s.workflowValidator
+	runner := s.workflowRunner
+	s.mu.Unlock()
+	if validator == nil {
+		// Production composes only SetWorkflowRunner; the same adapter that
+		// resolves a published version at run time also validates it at save
+		// time. No separate app-side wiring or graph execution is needed.
+		if candidate, ok := runner.(WorkflowValidator); ok {
+			validator = candidate
+		}
+	}
+	if validator == nil {
+		return nil
+	}
+	return validator.ValidateSavedWorkflow(ctx, strings.TrimSpace(in.WorkflowID), strings.TrimSpace(in.WorkflowVersionID))
+}
 
 func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 	if err := s.validateInput(in); err != nil {
+		return Task{}, err
+	}
+	if err := s.validateWorkflow(ctx, in); err != nil {
 		return Task{}, err
 	}
 	store, err := s.store(in.RootID)
@@ -148,6 +189,9 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		return Task{}, errors.New("task id required")
 	}
 	if err := s.validateInput(in); err != nil {
+		return Task{}, err
+	}
+	if err := s.validateWorkflow(ctx, in); err != nil {
 		return Task{}, err
 	}
 	store, err := s.store(in.RootID)
@@ -247,7 +291,9 @@ func (s *Service) ReloadRoot(rootID string) error {
 	s.mu.Unlock()
 	for _, task := range tasks {
 		task := task
-		if !task.Enabled {
+		if !task.Enabled || strings.TrimSpace(task.WorkflowID) == "" || strings.TrimSpace(task.WorkflowVersionID) == "" {
+			// Legacy/unpinned records remain readable and editable, but never
+			// enter cron until they name a pinned saved workflow version.
 			continue
 		}
 		entryID, err := s.cron.AddFunc(task.TaskCron, func() {

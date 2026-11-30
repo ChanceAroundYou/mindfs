@@ -26,6 +26,14 @@ test("API contract requires explicit workflow ids and reads published versions",
   assert.match(service, /\/api\/workflows\/published/);
 });
 
+test("a failed RunNow refreshes the task list so persisted last_error is visible", () => {
+  const hook = read("src/components/task/useScheduledAgentTaskDialog.ts");
+  const run = hook.slice(hook.indexOf("const runNow ="), hook.indexOf("const toggleEnabled ="));
+  const catchBlock = run.match(/catch \(err\) \{([\s\S]*?)\n    \}/);
+  assert.ok(catchBlock, "runNow must handle dispatch failures");
+  assert.match(catchBlock[1], /await loadTasks\(\)/, "failure path must reload the persisted task list");
+});
+
 test("every write path preserves the explicit workflow/version pair", () => {
   const hook = read("src/components/task/useScheduledAgentTaskDialog.ts");
   const save = hook.slice(hook.indexOf("const save ="), hook.indexOf("const runNow ="));

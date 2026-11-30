@@ -36,6 +36,24 @@ func savedWorkflowFixture(t *testing.T) (*AppContext, *kanban.Service, string) {
 	return &AppContext{Kanban: svc}, svc, root.ID
 }
 
+func TestValidateSavedWorkflowRejectsUnknownAndForeignPublishedVersions(t *testing.T) {
+	app, _, _ := savedWorkflowFixture(t)
+	ctx := context.Background()
+	if err := app.ValidateSavedWorkflow(ctx, "wf-a", "wf-a:v1"); err != nil {
+		t.Fatalf("published version rejected: %v", err)
+	}
+	if err := app.ValidateSavedWorkflow(ctx, "wf-a", "wf-a:v9"); err == nil {
+		t.Fatal("unknown version accepted")
+	}
+	if err := app.ValidateSavedWorkflow(ctx, "wf-b", "wf-a:v1"); err == nil {
+		t.Fatal("version owned by another workflow accepted")
+	}
+	if err := app.ValidateSavedWorkflow(ctx, "wf-a", ""); err == nil ||
+		!strings.Contains(err.Error(), "workflow_version_id required") {
+		t.Fatalf("unpinned version error = %v, want explicit version rejection", err)
+	}
+}
+
 func TestRunSavedWorkflowRejectsVersionFromOtherWorkflow(t *testing.T) {
 	app, svc, rootID := savedWorkflowFixture(t)
 	err := app.RunSavedWorkflow(context.Background(), rootID, "wf-a", "wf-b:v1")
