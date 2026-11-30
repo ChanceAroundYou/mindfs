@@ -212,7 +212,7 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.UpdatedAt = ev.CreatedAt
 
 	uniqueKey := RouterEventUniqueKey(ev.TaskID, ev.RunID, ev.Kind, ev.InstanceKey)
-	if ev.StepID != "" {
+	if ev.StepID != "" && ev.Kind != RouterEventGateWaiting {
 		// 一个事件实例可产生多个显式 Step；Turn+Step 身份必须进入幂等键，
 		// 否则后写的 Step 会被实例级唯一键静默吞掉。
 		uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID
@@ -239,6 +239,18 @@ ON CONFLICT(unique_key) DO NOTHING`,
 		return RouterEvent{}, false, err
 	}
 	if inserted == 0 {
+		if ev.Kind == RouterEventGateWaiting && ev.StepID != "" {
+			// Upgrade the historical instance-key row in place so legacy waiting
+			// evidence participates in Step projection without duplicating the ledger.
+			_, err := s.db.ExecContext(ctx, `
+UPDATE router_events SET step_id = ?, step_kind = ?, step_seq = ?, updated_at = ?
+WHERE unique_key = ? AND kind = ? AND step_id = ''`,
+				ev.StepID, string(ev.StepKind), ev.StepSeq, ev.UpdatedAt.Format(routerTimeLayout),
+				uniqueKey, string(RouterEventGateWaiting))
+			if err != nil {
+				return RouterEvent{}, false, err
+			}
+		}
 		existing, err := s.eventByUniqueKey(ctx, uniqueKey)
 		if err != nil {
 			return RouterEvent{}, false, err

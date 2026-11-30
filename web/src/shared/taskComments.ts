@@ -85,14 +85,14 @@ export type RouterStepPayload = {
   event_ids: string[];
 };
 
-/** Only these four step kinds have a display label; anything else is legacy noise. */
-export function routerStepLabel(kind: unknown): string {
+/** Step kinds use the existing RunTimeline locale domain. */
+export function routerStepLabel(kind: unknown, t: (key: string) => string): string {
   switch (kind) {
-    case "tool": return "Tool";
-    case "file": return "File";
-    case "gate": return "Gate";
-    case "reply": return "Reply";
-    default: return "Step";
+    case "tool": return t("task.runTimeline.step.tool");
+    case "file": return t("task.runTimeline.step.file");
+    case "gate": return t("task.runTimeline.step.gate");
+    case "reply": return t("task.runTimeline.step.reply");
+    default: return t("task.runTimeline.step.unknown");
   }
 }
 

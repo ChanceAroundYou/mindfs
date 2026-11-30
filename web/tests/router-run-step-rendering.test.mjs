@@ -47,13 +47,24 @@ test("old trajectories without steps, with null steps, or with malformed entries
   );
 });
 
-test("step kinds map to human-readable labels with a safe fallback", () => {
-  assert.equal(routerStepLabel("tool"), "Tool");
-  assert.equal(routerStepLabel("file"), "File");
-  assert.equal(routerStepLabel("gate"), "Gate");
-  assert.equal(routerStepLabel("reply"), "Reply");
-  assert.equal(routerStepLabel("unknown"), "Step");
-  assert.equal(routerStepLabel(null), "Step");
+test("step kinds use the RunTimeline localization keys with a safe fallback", () => {
+  const shared = read("src/shared/taskComments.ts");
+  assert.match(shared, /task\.runTimeline\.step\.tool/);
+  assert.match(shared, /task\.runTimeline\.step\.file/);
+  assert.match(shared, /task\.runTimeline\.step\.gate/);
+  assert.match(shared, /task\.runTimeline\.step\.reply/);
+  const en = read("src/i18n/locales/en-US-tasks.ts");
+  const zh = read("src/i18n/locales/zh-CN-tasks.ts");
+  for (const kind of ["tool", "file", "gate", "reply", "unknown"]) {
+    assert.match(en, new RegExp(`task\\.runTimeline\\.step\\.${kind}`));
+    assert.match(zh, new RegExp(`task\\.runTimeline\\.step\\.${kind}`));
+  }
+  assert.equal(routerStepLabel("tool", (key) => key), "task.runTimeline.step.tool");
+  assert.equal(routerStepLabel("file", (key) => key), "task.runTimeline.step.file");
+  assert.equal(routerStepLabel("gate", (key) => key), "task.runTimeline.step.gate");
+  assert.equal(routerStepLabel("reply", (key) => key), "task.runTimeline.step.reply");
+  assert.equal(routerStepLabel("unknown", (key) => key), "task.runTimeline.step.unknown");
+  assert.equal(routerStepLabel(null, (key) => key), "task.runTimeline.step.unknown");
 });
 
 test("run history still forwards the whole trajectory to the timeline", () => {
@@ -71,10 +82,10 @@ test("RunTimeline nests labeled Step rows under each Agent Turn and collapses ra
   assert.match(shared, /event_ids:\s*string\[\]/);
 
   // Both the segment-nested and the standalone Turn lists use the same Step grouping.
-  const groupedTurns = timeline.match(/steps=\{routerStepsForTurn\(trajectory\?\.steps, turn\.id\)\}/g) ?? [];
+  const groupedTurns = timeline.match(/steps=\{routerStepsForTurn\(trajectory\?\.steps, turn\.id\)\}\s+t=\{t\}/g) ?? [];
   assert.equal(groupedTurns.length, 2, "each Agent Turn render site must pass its own steps");
   assert.match(timeline, /data-testid=\{`agent-turn-steps-\$\{turn\.id\}`\}/);
-  assert.match(timeline, /routerStepLabel\(step\.kind\)/);
+  assert.match(timeline, /routerStepLabel\(step\.kind,\s*t\)/);
   assert.match(timeline, /agent-step-\$\{(?:turnId|turn\.id)\}-\$\{step\.step_id\}/);
   assert.match(timeline, /agent-step-events-\$\{(?:turnId|turn\.id)\}-\$\{step\.step_id\}/);
 

@@ -66,13 +66,13 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
                 </summary>
                 {segmentTurns.length > 0 ? (
                   <ol style={turnListStyle}>
-                    {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} />)}
+                    {segmentTurns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} t={t} />)}
                   </ol>
                 ) : null}
               </details>
             );
           })}
-          {segments.length === 0 ? turns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} />) : null}
+          {segments.length === 0 ? turns.map((turn) => <AgentTurnRow key={turn.id} turn={turn} steps={routerStepsForTurn(trajectory?.steps, turn.id)} t={t} />) : null}
         </div>
       ) : null}
       <ol style={listStyle}>
@@ -93,7 +93,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
   );
 }
 
-function AgentTurnRow({ turn, steps }: { turn: RouterRunProjectionPayload["turns"][number]; steps: RouterStepPayload[] }) {
+function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["turns"][number]; steps: RouterStepPayload[]; t: (key: string) => string }) {
   return (
     <li>
       <details open data-testid={`agent-turn-${turn.id}`} style={turnStyle}>
@@ -107,7 +107,7 @@ function AgentTurnRow({ turn, steps }: { turn: RouterRunProjectionPayload["turns
         </summary>
         {steps.length > 0 ? (
           <ol style={stepListStyle} data-testid={`agent-turn-steps-${turn.id}`}>
-            {steps.map((step) => <AgentStepRow key={step.step_id} step={step} turnId={turn.id} />)}
+            {steps.map((step) => <AgentStepRow key={step.step_id} step={step} turnId={turn.id} t={t} />)}
           </ol>
         ) : null}
         <details data-testid={`agent-turn-events-${turn.id}`} style={eventsStyle}>
@@ -124,13 +124,13 @@ function AgentTurnRow({ turn, steps }: { turn: RouterRunProjectionPayload["turns
 }
 
 // Step 行只展示类型与序号；event_ids 是不透明的诊断数据，折叠后才可见。
-function AgentStepRow({ step, turnId }: { step: RouterStepPayload; turnId: string }) {
+function AgentStepRow({ step, turnId, t }: { step: RouterStepPayload; turnId: string; t: (key: string) => string }) {
   const eventIDs = Array.isArray(step.event_ids) ? step.event_ids : [];
   return (
     <li data-testid={`agent-step-${turnId}-${step.step_id}`} style={stepStyle}>
       <details data-testid={`agent-step-events-${turnId}-${step.step_id}`} style={eventsStyle}>
         <summary style={stepSummaryStyle}>
-          <span style={stepLabelStyle}>{routerStepLabel(step.kind)}</span>
+          <span style={stepLabelStyle}>{routerStepLabel(step.kind, t)}</span>
           {Number.isFinite(step.seq) && step.seq > 0 ? <span style={segmentMetaStyle}>#{step.seq}</span> : null}
           <span style={segmentMetaStyle}>Events ({eventIDs.length})</span>
         </summary>

@@ -290,6 +290,42 @@ func TestProjectRouterRunOrdersTiedStepsChronologically(t *testing.T) {
 	}
 }
 
+func TestRouterStoreGateWaitingUsesLegacyInstanceKeyForStepEnrichment(t *testing.T) {
+	store := newRouterEventStore(t)
+	ctx := context.Background()
+	ev := baseRouterEvent(RouterEventGateWaiting, "gate-run:node-1:attempt-1")
+	legacy, inserted, err := store.InsertEvent(ctx, ev)
+	if err != nil || !inserted {
+		t.Fatalf("insert legacy gate event: inserted=%v err=%v", inserted, err)
+	}
+
+	ev.ID = ""
+	ev.StepID = "gate-run:node-1:attempt-1"
+	ev.StepKind = RouterStepKindGate
+	ev.StepSeq = 1
+	enriched, inserted, err := store.InsertEvent(ctx, ev)
+	if err != nil {
+		t.Fatalf("insert stepped gate event: %v", err)
+	}
+	if inserted || enriched.ID != legacy.ID {
+		t.Fatalf("legacy gate event was duplicated: inserted=%v got=%+v legacy=%+v", inserted, enriched, legacy)
+	}
+	events, err := store.ListEventsByTask(ctx, ev.TaskID)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%d err=%v, want one ledger row", len(events), err)
+	}
+	if events[0].StepID != ev.StepID || events[0].StepKind != RouterStepKindGate || events[0].StepSeq != 1 {
+		t.Fatalf("legacy gate row step = %q/%q/%d, want %q/gate/1", events[0].StepID, events[0].StepKind, events[0].StepSeq, ev.StepID)
+	}
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Steps) != 1 || projection.Steps[0].StepID != ev.StepID || projection.Steps[0].Kind != RouterStepKindGate {
+		t.Fatalf("projected steps = %+v, want one enriched Gate Step", projection.Steps)
+	}
+}
+
 func TestRouterStoreKeepsDistinctStepIDsWithSameEventInstance(t *testing.T) {
 	store := newRouterEventStore(t)
 	ctx := context.Background()
