@@ -507,6 +507,16 @@ func scanRouterEvent(row scanner) (RouterEvent, error) {
 		return RouterEvent{}, err
 	}
 	ev.Kind = RouterEventKind(kind)
+	// 旧行可能没有信封字段；按 Kind 补兼容默认值，不回写磁盘。
+	if ev.EventSchema == "" {
+		ev.EventSchema = routerEventEnvelopeSchema
+	}
+	if ev.Category == "" {
+		ev.Category = routerEventEnvelopeCategory
+	}
+	if ev.Subtype == "" {
+		ev.Subtype = string(ev.Kind)
+	}
 	ev.ClaimedAt = parseRouterTime(claimedAt)
 	ev.CompletedAt = parseRouterTime(completedAt)
 	ev.CreatedAt = parseRouterTime(createdRaw)

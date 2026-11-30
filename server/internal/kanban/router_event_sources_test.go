@@ -633,3 +633,38 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 		t.Fatalf("projection = %#v, want attempt 2 model on segment and turn", projection)
 	}
 }
+
+// 行为 12：Run 共享会话没有唯一节点归属，多节点共用时不能把回合随意记到某个节点上；
+// 只有节点自己绑定的会话才保留节点执行档。
+func TestRouterEventNodeRunForSessionSkipsRunSharedSession(t *testing.T) {
+	f := newRouterEventFixture(t)
+	ctx := context.Background()
+	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{
+		"agent-1": NodeRunRunning, "agent-2": NodeRunRunning,
+	})
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, "run-1", "sess-shared"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	for _, nodeID := range []string{"agent-1", "agent-2"} {
+		f.addNodeRun(t, NodeRun{ID: "run-1:" + nodeID + "::0:1", RunID: "run-1", NodeID: nodeID,
+			Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-shared", StartedAt: base})
+	}
+	f.addNodeRun(t, NodeRun{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
+		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-gate", StartedAt: base})
+
+	node, err := routerEventNodeRunForSession(ctx, f.store, "run-1", "sess-shared")
+	if err != nil {
+		t.Fatalf("routerEventNodeRunForSession(shared): %v", err)
+	}
+	if node != nil {
+		t.Fatalf("shared session attributed to node %q, want none", node.ID)
+	}
+	node, err = routerEventNodeRunForSession(ctx, f.store, "run-1", "sess-gate")
+	if err != nil {
+		t.Fatalf("routerEventNodeRunForSession(node): %v", err)
+	}
+	if node == nil || node.ID != "run-1:gate-1::0:1" {
+		t.Fatalf("node session = %#v, want gate-1 node run", node)
+	}
+}

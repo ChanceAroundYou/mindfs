@@ -173,6 +173,13 @@ func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, 
 	if runID == "" || sessionKey == "" {
 		return nil, nil
 	}
+	sharedKey, err := store.WorkflowRunSessionKey(ctx, runID)
+	if err != nil && !errors.Is(err, ErrWorkflowRunNotFound) {
+		return nil, err
+	}
+	if sharedKey != "" && sharedKey == sessionKey {
+		return nil, nil
+	}
 	runs, err := store.ListWorkflowNodeRuns(ctx, runID)
 	if err != nil {
 		return nil, err
