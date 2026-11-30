@@ -19151,10 +19151,51 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-TY
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "ACP terminal auth 桥接：会话内完成 Antigravity 设备码登录"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "Antigravity 未登录时只能看到一段 agy acp --login 命令让用户去外部终端执行；Codex 却有会话内设备码卡片。用户要求同样在 UI 内打开链接、输入 code。"
+    why: "上游只有通用 ACP authenticate，不为 agy 的 terminal auth 提供 PTY 桥接；本 fork 需要把官方 agy acp --login 的 device code 输出映射成现有 login_notice，且不自建 OAuth 客户端或凭证保险库。"
+    boundary: "仅对 antigravity 广告 auth.terminal 并解析终端输出；不实现 ACP 通用 authenticate 面板、不读取现有凭证、不代为登录、不重启服务。Windows 走管道捕获纯文本，不支持交互式 TUI。"
+    files:
+      - docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md
+      - server/internal/agent/acp/process.go
+      - server/internal/agent/acp/process_lifecycle.go
+      - server/internal/agent/acp/process_model_mode.go
+      - server/internal/agent/acp/session.go
+      - server/internal/agent/acp/session_runtime.go
+      - server/internal/agent/acp/session_login.go
+      - server/internal/agent/acp/login_terminal.go
+      - server/internal/agent/acp/login_terminal_unix.go
+      - server/internal/agent/acp/login_terminal_windows.go
+      - server/internal/agent/acp/login_terminal_test.go
+      - server/internal/agent/pool_login.go
+      - server/internal/agent/codex/session.go
+      - server/internal/api/usecase/session_command_shell.go
+      - server/internal/api/ws_session_slash.go
+      - server/internal/api/ws_session_slash_test.go
+      - web/src/components/action/ActionBar.tsx
+      - web/src/components/agent/AgentSelectorErrorBanner.tsx
+      - web/src/i18n/locales/en-US-agents.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/tests/agent-login-actions.test.mjs
+      - docs/upstream-customizations.yaml
+    tests:
+      - server/internal/agent/acp/login_terminal_test.go
+      - server/internal/api/ws_session_slash_test.go
+      - web/tests/agent-login-actions.test.mjs
+    anchors:
+      - 'docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md:> Scope IDs: G-TY'
+      - 'server/internal/agent/acp/process_lifecycle.go:caps.Auth.Terminal = true'
+      - 'server/internal/agent/acp/process_lifecycle.go:p.authMethods = cloneAuthMethods(resp.AuthMethods)'
+      - 'server/internal/agent/acp/login_terminal.go:const terminalLoginTimeout = 5 * time.Minute'
+      - 'server/internal/agent/acp/login_terminal_unix.go:pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})'
+      - 'server/internal/agent/acp/login_terminal_windows.go:startTerminalLoginProcess uses plain pipes on Windows'
+      - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'
+      - 'server/internal/agent/pool_login.go:func (p *Pool) NewLoginSession(agentName, sessionKey, rootPath string)'
+      - 'server/internal/api/usecase/session_command_shell.go:sess, err = agentPool.NewLoginSession(agentName, current.Key, rootAbs)'
+      - 'server/internal/api/ws_session_slash.go:func allowsTransientSlashCommand(agentName, command string) bool'
+      - 'web/src/components/action/ActionBar.tsx:if (targetAgent !== "codex" && targetAgent !== "antigravity") return;'
+      - 'web/src/components/agent/AgentSelectorErrorBanner.tsx:void onAgentLogin?.("antigravity");'
+      - 'web/tests/agent-login-actions.test.mjs:agent error panel exposes Codex login and the Antigravity terminal command'
+      - 'server/internal/agent/acp/login_terminal_test.go:TestACPClientCapabilitiesAntigravityTerminalAuth'
+      - 'server/internal/api/ws_session_slash_test.go:TestAllowsTransientSlashCommand'

@@ -148,11 +148,12 @@ export function ActionBar(props: ActionBarProps) {
 
   const handleAgentLogin = React.useCallback(
     async (targetAgent: string) => {
-      if (targetAgent !== "codex" || !onSendMessage) return;
+      if (!onSendMessage) return;
+      if (targetAgent !== "codex" && targetAgent !== "antigravity") return;
       await onSendMessage(
         "/login",
         "chat",
-        "codex",
+        targetAgent,
         model,
         agentMode,
         effort,

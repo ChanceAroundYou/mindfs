@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	types "mindfs/server/internal/agent/types"
@@ -40,6 +41,35 @@ func (p *Process) ProcessID() int {
 // Capability returns agent capabilities reported by initialize response.
 func (p *Process) Capability() CapabilitySnapshot {
 	return p.capability
+}
+
+// AuthMethods returns the authentication methods advertised by initialize.
+// CUSTOM(G-TY): 登录入口据此判断 terminal-login 是否存在。
+func (p *Process) AuthMethods() []acp.AuthMethod {
+	if p == nil {
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneAuthMethods(p.authMethods)
+}
+
+func cloneAuthMethods(src []acp.AuthMethod) []acp.AuthMethod {
+	out := make([]acp.AuthMethod, 0, len(src))
+	for _, method := range src {
+		raw, err := json.Marshal(method)
+		if err != nil {
+			out = append(out, method)
+			continue
+		}
+		var cloned acp.AuthMethod
+		if err := json.Unmarshal(raw, &cloned); err != nil {
+			out = append(out, method)
+			continue
+		}
+		out = append(out, cloned)
+	}
+	return out
 }
 
 func (p *Process) ConfigOptions() []acp.SessionConfigOption {

@@ -26,7 +26,7 @@ export function AgentSelectorErrorBanner({
   const [loginCommandCopied, setLoginCommandCopied] = useState(false);
   const agentName = errorAgentStatus.name.toLowerCase();
   const showCodexLogin = agentName === "codex" && Boolean(onAgentLogin);
-  const showAntigravityLogin = agentName === "antigravity";
+  const showAntigravityLogin = agentName === "antigravity" && Boolean(onAgentLogin);
 
   const copyLoginCommand = async () => {
     try {
@@ -219,6 +219,39 @@ export function AgentSelectorErrorBanner({
                     }}
                   >
                     <div>{t("agent.antigravityLoginHint")}</div>
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void onAgentLogin?.("antigravity");
+                        }}
+                        style={{
+                          border: "1px solid rgba(37, 99, 235, 0.32)",
+                          borderRadius: "8px",
+                          background: "rgba(37, 99, 235, 0.1)",
+                          color: "#1d4ed8",
+                          cursor: "pointer",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          padding: "6px 10px",
+                        }}
+                      >
+                        {t("agent.antigravityLogin")}
+                      </button>
+                    </div>
+                    <div style={{ marginTop: "8px" }}>
+                      {t("agent.antigravityLoginFallback")}
+                    </div>
                     <div
                       style={{
                         marginTop: "8px",

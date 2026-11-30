@@ -91,6 +91,11 @@ func acpClientCapabilities(agentName string) acp.ClientCapabilities {
 	caps := acp.ClientCapabilities{
 		Terminal: false,
 	}
+	// CUSTOM(G-TY): Antigravity 的 `agy acp` 只有声明 auth.terminal 才会广告
+	// terminal-login（args:["--login"]），MindFS 才能用 PTY 桥接设备码登录。
+	if strings.EqualFold(agentName, "antigravity") {
+		caps.Auth.Terminal = true
+	}
 	if agentName == "dsh" {
 		caps.Elicitation = &acp.ElicitationCapabilities{
 			Form: &acp.ElicitationFormCapabilities{},
@@ -117,6 +122,7 @@ func (p *Process) Initialize(ctx context.Context) error {
 	if raw, err := json.Marshal(resp); err == nil {
 		log.Printf("[agent/acp] initialize.resp.raw agent=%s resp=%s", p.agentLabel(), string(raw))
 	}
+	p.mu.Lock()
 	p.capability = CapabilitySnapshot{
 		PromptSupportsAudio:   resp.AgentCapabilities.PromptCapabilities.Audio,
 		PromptSupportsImage:   resp.AgentCapabilities.PromptCapabilities.Image,
@@ -124,6 +130,8 @@ func (p *Process) Initialize(ctx context.Context) error {
 		SupportsSessionClose:  resp.AgentCapabilities.SessionCapabilities.Close != nil,
 		SupportsSessionResume: resp.AgentCapabilities.LoadSession,
 	}
+	p.authMethods = cloneAuthMethods(resp.AuthMethods)
+	p.mu.Unlock()
 	return nil
 }
 

@@ -26,8 +26,8 @@ type RunTransientSlashCommandInput struct {
 	OnUpdate    func(agenttypes.Event)
 }
 
-type codexDeviceCodeLoginSession interface {
-	LoginChatGPTDeviceCode(context.Context) error
+type deviceCodeLoginSession interface {
+	LoginDeviceCode(context.Context) error
 }
 
 func (s *Service) sendCommandMessage(ctx context.Context, in SendMessageInput, manager *session.Manager, current *session.Session, turnID string, userExchangeSeq int) error {
@@ -346,7 +346,13 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 	}
 	root := manager.Root()
 	rootAbs, _ := root.RootDir()
-	sess, _, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, agentName, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, "", "", nil, nil)
+	var sess agenttypes.Session
+	if command == "login" && strings.EqualFold(agentName, "antigravity") {
+		// CUSTOM(G-TY): 未登录时 ACP session/new 会失败，登录不能先开会话。
+		sess, err = agentPool.NewLoginSession(agentName, current.Key, rootAbs)
+	} else {
+		sess, _, err = s.ensureAgentSession(turnCtx, agentPool, manager, current, agentName, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, "", "", nil, nil)
+	}
 	if err != nil {
 		return err
 	}
@@ -361,11 +367,11 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 	})
 
 	if command == "login" {
-		loginSess, ok := sess.(codexDeviceCodeLoginSession)
+		loginSess, ok := sess.(deviceCodeLoginSession)
 		if !ok {
-			return errors.New("codex login is not supported by this runtime")
+			return errors.New("device code login is not supported by this runtime")
 		}
-		err = loginSess.LoginChatGPTDeviceCode(turnCtx)
+		err = loginSess.LoginDeviceCode(turnCtx)
 	} else {
 		finishUse := agentPool.BeginSessionUse(agentPoolSessionKey(current.Key, agentName))
 		defer finishUse()

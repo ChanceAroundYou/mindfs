@@ -14,6 +14,17 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func allowsTransientSlashCommand(agentName, command string) bool {
+	switch strings.ToLower(strings.TrimSpace(agentName)) {
+	case "codex":
+		return command == "status" || command == "login"
+	case "antigravity":
+		return command == "login"
+	default:
+		return false
+	}
+}
+
 func (h *WSHandler) handleSessionSlashCommandRun(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest) {
 	rootID := getString(req.Payload, "root_id")
 	key := getString(req.Payload, "session_key")
@@ -36,8 +47,8 @@ func (h *WSHandler) handleSessionSlashCommandRun(ctx context.Context, conn *webs
 			key = "transient-" + normalizedCommand + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		}
 	}
-	if agentName != "codex" || (normalizedCommand != "status" && normalizedCommand != "login") {
-		h.sendWSError(conn, clientID, req.ID, "unsupported_slash_command", "only codex /status and /login are supported")
+	if !allowsTransientSlashCommand(agentName, normalizedCommand) {
+		h.sendWSError(conn, clientID, req.ID, "unsupported_slash_command", "only codex /status, codex /login and antigravity /login are supported")
 		return
 	}
 	if requestID != "" {

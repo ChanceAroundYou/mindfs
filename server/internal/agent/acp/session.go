@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"mindfs/server/internal/agent/logs"
@@ -28,6 +29,16 @@ type session struct {
 	proc          *Process
 	sessionKey    string
 	agentDebugLog *logs.AgentLogger
+
+	// CUSTOM(G-TY): 登录专用 session 没有 ACP 进程；它只启动一次终端认证。
+	agentName      string
+	loginCommand   string
+	loginArgs      []string
+	loginEnv       map[string]string
+	loginCwd       string
+	onLoginSuccess func(string) error
+	eventMu        sync.RWMutex
+	onEvent        func(types.Event)
 }
 
 func (s *session) SendMessage(ctx context.Context, content string) error {
@@ -102,6 +113,15 @@ func (s *session) CancelCurrentTurn() error {
 }
 
 func (s *session) OnUpdate(onUpdate func(types.Event)) {
+	if s == nil {
+		return
+	}
+	s.eventMu.Lock()
+	s.onEvent = onUpdate
+	s.eventMu.Unlock()
+	if s.proc == nil {
+		return
+	}
 	s.proc.SetOnUpdate(s.sessionKey, func(update SessionUpdate) {
 		s.logRawToolUpdate(update)
 		if update.Type == UpdateTypeUserMessage {
@@ -133,6 +153,12 @@ func (s *session) OnUpdate(onUpdate func(types.Event)) {
 }
 
 func (s *session) SessionID() string {
+	if s == nil {
+		return ""
+	}
+	if s.proc == nil {
+		return s.sessionKey
+	}
 	return s.proc.SessionID(s.sessionKey)
 }
 

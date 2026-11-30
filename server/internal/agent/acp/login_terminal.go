@@ -1,0 +1,159 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	types "mindfs/server/internal/agent/types"
+)
+
+// CUSTOM(G-TY): agy 的 terminal auth 只把 device code 打到终端里，ACP
+// AuthenticateResponse 没有 URL/code 字段；这里把终端输出解析回 login_notice。
+const terminalLoginTimeout = 5 * time.Minute
+
+var (
+	terminalANSI = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+	terminalURL  = regexp.MustCompile(`https?://[^\s\]'"<>]+`)
+	terminalCode = regexp.MustCompile(`(?i)(?:user[_\s-]?code|code)\s*[:=]\s*([A-Z0-9][A-Z0-9-]{3,})`)
+	looseCode    = regexp.MustCompile(`\b[A-Z0-9]{4,}(?:-[A-Z0-9]{2,})+\b`)
+)
+
+type terminalLoginOptions struct {
+	AgentName  string
+	SessionKey string
+	Command    string
+	Args       []string
+	Env        map[string]string
+	Cwd        string
+}
+
+type terminalLoginStream struct {
+	lines <-chan string
+	wait  func() error
+	close func()
+}
+
+type deviceCodeProgress struct {
+	URL  string
+	Code string
+}
+
+func (p *deviceCodeProgress) parse(line string) (changed bool) {
+	line = strings.TrimSpace(strings.ReplaceAll(terminalANSI.ReplaceAllString(line, ""), "\r", ""))
+	if line == "" {
+		return false
+	}
+	if p.URL == "" {
+		if match := terminalURL.FindString(line); match != "" {
+			p.URL = strings.TrimRight(match, ".,;:!?)]}'\"")
+			if code := codeFromDeviceURL(p.URL); code != "" && p.Code == "" {
+				p.Code = code
+			}
+			changed = true
+		}
+	}
+	if p.Code == "" {
+		if match := terminalCode.FindStringSubmatch(line); len(match) == 2 {
+			p.Code = strings.TrimSpace(match[1])
+			changed = true
+		} else if match := looseCode.FindString(line); match != "" && strings.Contains(strings.ToLower(line), "code") {
+			p.Code = match
+			changed = true
+		}
+	}
+	return changed
+}
+
+func codeFromDeviceURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Query().Get("user_code"))
+}
+
+func terminalLoginArgs(args []string) []string {
+	out := append([]string(nil), args...)
+	for _, arg := range out {
+		if strings.TrimSpace(arg) == "--login" {
+			return out
+		}
+	}
+	return append(out, "--login")
+}
+
+// loginWithTerminal starts `agy acp --login`, emits URL/code as login notices,
+// and returns after the interactive process exits. It never reads credentials
+// or writes token files; the child process owns its own login state.
+func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func(types.LoginNotice)) error {
+	if strings.TrimSpace(opts.Command) == "" {
+		return errors.New("antigravity command is empty")
+	}
+	if emit == nil {
+		emit = func(types.LoginNotice) {}
+	}
+	loginID := fmt.Sprintf("terminal-%s-%d", strings.TrimSpace(opts.AgentName), time.Now().UnixNano())
+	waitCtx, cancel := context.WithTimeout(ctx, terminalLoginTimeout)
+	defer cancel()
+	stream, err := startTerminalLoginProcess(waitCtx, opts.Command, terminalLoginArgs(opts.Args), opts.Env, opts.Cwd)
+	if err != nil {
+		return err
+	}
+	defer stream.close()
+
+	status := func(state string, progress deviceCodeProgress, errText string) {
+		emit(types.LoginNotice{
+			Status:          state,
+			LoginID:         loginID,
+			VerificationURL: progress.URL,
+			UserCode:        progress.Code,
+			Error:           errText,
+		})
+	}
+
+	progress := deviceCodeProgress{}
+	status("running", progress, "")
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- stream.wait() }()
+
+	for {
+		select {
+		case line, ok := <-stream.lines:
+			if !ok {
+				// Drain wait after the output reader closes; the process may still
+				// be finishing its exit status.
+				select {
+				case err := <-waitCh:
+					return finishTerminalLogin(err, progress, status)
+				case <-waitCtx.Done():
+					return finishTerminalLogin(waitCtx.Err(), progress, status)
+				}
+			}
+			if progress.parse(line) {
+				status("running", progress, "")
+			}
+		case err := <-waitCh:
+			return finishTerminalLogin(err, progress, status)
+		case <-waitCtx.Done():
+			return finishTerminalLogin(waitCtx.Err(), progress, status)
+		}
+	}
+}
+
+func finishTerminalLogin(err error, progress deviceCodeProgress, status func(string, deviceCodeProgress, string)) error {
+	if err == nil {
+		status("done", progress, "")
+		return nil
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		status("error", progress, "login timed out or was cancelled")
+		return err
+	}
+	status("error", progress, err.Error())
+	return err
+}

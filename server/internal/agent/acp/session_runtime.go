@@ -51,7 +51,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 		return nil, err
 	}
 
-	sess, err := openOnProcess(ctx, proc, opts)
+	sess, err := openOnProcess(ctx, proc, opts, r.Close)
 	if err != nil {
 		// 建立失败必须回收进程：进程按 agent 缓存在 Runtime 里，只有
 		// KillAgentProcess/CloseAll 摘得掉。失败的会话不会进 sessions，于是一个
@@ -64,8 +64,40 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	return sess, nil
 }
 
+// LoginOptions starts a terminal-auth session without opening an ACP session.
+// An unauthenticated agent can reject session/new, so login must not depend on it.
+type LoginOptions struct {
+	AgentName  string
+	SessionKey string
+	Command    string
+	Args       []string
+	Env        map[string]string
+	Cwd        string
+}
+
+func (r *Runtime) NewLoginSession(opts LoginOptions) (types.Session, error) {
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return nil, errors.New("agent runtime closed")
+	}
+	if strings.TrimSpace(opts.SessionKey) == "" {
+		return nil, errors.New("session key required")
+	}
+	return &session{
+		sessionKey:     opts.SessionKey,
+		agentName:      opts.AgentName,
+		loginCommand:   opts.Command,
+		loginArgs:      append([]string(nil), opts.Args...),
+		loginEnv:       opts.Env,
+		loginCwd:       opts.Cwd,
+		onLoginSuccess: r.Close,
+	}, nil
+}
+
 // openOnProcess 在已握手的进程上建立 ACP 会话并应用运行参数。
-func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions) (types.Session, error) {
+func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions, onLoginSuccess func(string) error) (types.Session, error) {
 	if strings.TrimSpace(opts.ResumeSessionID) != "" {
 		if err := proc.ResumeSession(ctx, opts.SessionKey, opts.ResumeSessionID, opts.Cwd); err != nil {
 			return nil, err
@@ -89,9 +121,11 @@ func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions) (types.
 		}
 	}
 	return &session{
-		proc:          proc,
-		sessionKey:    opts.SessionKey,
-		agentDebugLog: logs.NewAgentLogger(opts.RootPath, opts.SessionKey, opts.AgentName),
+		proc:           proc,
+		sessionKey:     opts.SessionKey,
+		agentName:      opts.AgentName,
+		onLoginSuccess: onLoginSuccess,
+		agentDebugLog:  logs.NewAgentLogger(opts.RootPath, opts.SessionKey, opts.AgentName),
 	}, nil
 }
 

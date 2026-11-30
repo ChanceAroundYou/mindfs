@@ -16,14 +16,15 @@ test("agent error panel exposes Codex login and the Antigravity terminal command
   assert.match(banner, /const ANTIGRAVITY_LOGIN_COMMAND = "agy acp --login"/);
   assert.match(banner, /agentName === "codex" && Boolean\(onAgentLogin\)/);
   assert.match(banner, /onAgentLogin\?\.\("codex"\)/);
+  assert.match(banner, /onAgentLogin\?\.\("antigravity"\)/);
   assert.match(banner, /agentName === "antigravity"/);
   assert.match(banner, /copyText\(ANTIGRAVITY_LOGIN_COMMAND\)/);
   assert.match(selector, /onAgentLogin=\{rest\.onAgentLogin\}/);
   assert.match(controls, /onAgentLogin=\{onAgentLogin\}/);
   assert.match(
     actionBar,
-    /await onSendMessage\(\s*"\/login",\s*"chat",\s*"codex",/,
-    "the button must reuse the existing slash command path",
+    /await onSendMessage\(\s*"\/login",\s*"chat",\s*targetAgent,/,
+    "the button must reuse the existing slash command path for the selected agent",
   );
 
   // URL / code / status continue to render through the existing login_notice event.
@@ -37,6 +38,8 @@ test("agent error panel exposes Codex login and the Antigravity terminal command
       "agent.codexLogin",
       "agent.codexLoginHint",
       "agent.antigravityLoginHint",
+      "agent.antigravityLogin",
+      "agent.antigravityLoginFallback",
       "agent.copyLoginCommand",
       "agent.loginCommandCopied",
     ]) {

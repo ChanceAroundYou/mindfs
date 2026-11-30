@@ -32,6 +32,7 @@ type Process struct {
 	sessions      map[string]*sessionState // sessionKey -> state
 	sessionsByID  map[string]*sessionState // ACP session id -> state
 	capability    CapabilitySnapshot
+	authMethods   []acp.AuthMethod
 	models        *acp.SessionModelState
 	modes         *acp.SessionModeState
 	configOptions []acp.SessionConfigOption

@@ -179,7 +179,7 @@ func isCompactSlashCommand(content string) bool {
 	return name == "compact"
 }
 
-func (s *session) LoginChatGPTDeviceCode(ctx context.Context) error {
+func (s *session) LoginDeviceCode(ctx context.Context) error {
 	if s == nil || s.client == nil {
 		return errors.New("codex session not initialized")
 	}

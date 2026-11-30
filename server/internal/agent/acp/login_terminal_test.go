@@ -1,0 +1,73 @@
+package acp
+
+import (
+	"testing"
+
+	acp "github.com/coder/acp-go-sdk"
+)
+
+func TestDeviceCodeProgressParse(t *testing.T) {
+	t.Parallel()
+
+	var progress deviceCodeProgress
+	if !progress.parse("Open the following URL in your local browser to authenticate: https://accounts.google.com/o/oauth2/device?user_code=ABCD-EFGH.\r") {
+		t.Fatal("first line should change the progress")
+	}
+	if progress.URL != "https://accounts.google.com/o/oauth2/device?user_code=ABCD-EFGH" {
+		t.Fatalf("unexpected URL: %q", progress.URL)
+	}
+	if progress.Code != "ABCD-EFGH" {
+		t.Fatalf("unexpected code from URL: %q", progress.Code)
+	}
+
+	var colored deviceCodeProgress
+	if !colored.parse("\x1b[32mEnter your code: ZXCV-BNMA\x1b[0m") {
+		t.Fatal("colored code line should change the progress")
+	}
+	if colored.Code != "ZXCV-BNMA" {
+		t.Fatalf("unexpected ANSI-stripped code: %q", colored.Code)
+	}
+
+	var plain deviceCodeProgress
+	if plain.parse("initialized successfully") {
+		t.Fatal("ordinary output must not be treated as a device code")
+	}
+}
+
+func TestTerminalLoginArgs(t *testing.T) {
+	t.Parallel()
+
+	args := terminalLoginArgs([]string{"acp"})
+	if len(args) != 2 || args[0] != "acp" || args[1] != "--login" {
+		t.Fatalf("unexpected login args: %#v", args)
+	}
+	again := terminalLoginArgs([]string{"acp", "--login"})
+	if len(again) != 2 {
+		t.Fatalf("--login must not be duplicated: %#v", again)
+	}
+}
+
+func TestACPClientCapabilitiesAntigravityTerminalAuth(t *testing.T) {
+	t.Parallel()
+
+	if !acpClientCapabilities("antigravity").Auth.Terminal {
+		t.Fatal("antigravity must advertise terminal auth")
+	}
+	if acpClientCapabilities("codex").Auth.Terminal {
+		t.Fatal("codex must keep its SDK login path")
+	}
+}
+
+func TestProcessAuthMethodsReturnsCopy(t *testing.T) {
+	t.Parallel()
+
+	p := &Process{authMethods: []acp.AuthMethod{{Terminal: &acp.AuthMethodTerminalInline{Id: "terminal-login"}}}}
+	got := p.AuthMethods()
+	if len(got) != 1 || got[0].Terminal == nil || got[0].Terminal.Id != "terminal-login" {
+		t.Fatalf("unexpected auth methods: %#v", got)
+	}
+	got[0].Terminal.Id = "mutated"
+	if p.authMethods[0].Terminal.Id != "terminal-login" {
+		t.Fatal("AuthMethods must not expose the internal slice")
+	}
+}
