@@ -86,8 +86,10 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		Status:           "waiting_user",
 		MainSessionKey:   "1791109592-9f9b6b12c4f1",
 		ResultSummary:    "登录页已经改好了",
-		CreatedAt:        time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
-		UpdatedAt:        time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
+		// workflow 续跑按钮读这个字段；true 才能区分「漏了键」和「带了假值」。
+		WorkflowRetryable: true,
+		CreatedAt:         time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:         time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
 		ArchivedAt:    "2026-11-18T00:00:00Z",
 		WorktreeBuilt: true,
 		WorktreePath:  "/tmp/worktree/task_parity",
@@ -120,6 +122,10 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("投影缺了共享卡片读取的字段 %v —— 卡片会静默降级（徽标空、按钮不给），而别的测试全绿。投影：%s", missing, raw)
+	}
+	// 键在还不够：workflow 续跑按钮只在值为 true 时出现。
+	if got["workflow_retryable"] != true {
+		t.Fatalf("workflow_retryable 丢了值（续跑按钮不给）：%v", got["workflow_retryable"])
 	}
 
 	// ⑤ 反向：投影里 task 层的键，卡片一个都不许多读 —— 多一个就是体积。
