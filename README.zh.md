@@ -108,7 +108,7 @@ MindFS 本身不包含 AI 模型，需要在本机安装至少一个 Agent CLI�
 |-------|------|
 | **Claude Code** | https://code.claude.com/docs/en/quickstart |
 | **OpenAI Codex** | https://developers.openai.com/codex/cli |
-| **Antigravity** | https://antigravity.google/product/antigravity-cli（`agy`，经第三方 `agy-acp` 适配器接入，需先登录；请自行评估 ToS 风险） |
+| **Antigravity** | https://antigravity.google/product/antigravity-cli（`agy acp`，首次使用先运行 `agy acp --login` 登录） |
 | **Cursor** | https://cursor.com/cn/cli |
 | **GitHub Copilot** | https://github.com/features/copilot/cli |
 | **CodeBuddy** | https://www.codebuddy.ai/docs/cli/installation（`codebuddy --acp`） |

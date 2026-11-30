@@ -30,7 +30,8 @@ func defaultConfig() Config {
 			},
 			{
 				Name:     "antigravity",
-				Command:  "agy-acp",
+				Command:  "agy",
+				Args:     []string{"acp"},
 				Protocol: ProtocolACP,
 			},
 			{

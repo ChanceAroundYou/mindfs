@@ -9,14 +9,14 @@ func TestDefaultConfigUsesAntigravityInsteadOfGemini(t *testing.T) {
 	if !ok {
 		t.Fatal("default config is missing antigravity")
 	}
-	if def.Command != "agy-acp" {
-		t.Fatalf("antigravity command = %q, want agy-acp", def.Command)
+	if def.Command != "agy" {
+		t.Fatalf("antigravity command = %q, want agy", def.Command)
 	}
 	if def.Protocol != ProtocolACP {
 		t.Fatalf("antigravity protocol = %q, want %q", def.Protocol, ProtocolACP)
 	}
-	if len(def.Args) != 0 {
-		t.Fatalf("antigravity args = %v, want none", def.Args)
+	if len(def.Args) != 1 || def.Args[0] != "acp" {
+		t.Fatalf("antigravity args = %v, want [acp]", def.Args)
 	}
 	if _, ok := cfg.GetAgent("gemini"); ok {
 		t.Fatal("default config still contains gemini")

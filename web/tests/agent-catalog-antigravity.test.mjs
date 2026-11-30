@@ -12,8 +12,20 @@ test("agent catalog ships Antigravity instead of Gemini CLI", () => {
   const antigravity = agents.find((agent) => agent.name === "antigravity");
 
   assert.ok(antigravity, "agents.json must define antigravity");
-  assert.equal(antigravity.command, "agy-acp");
+  assert.equal(antigravity.command, "agy");
   assert.equal(antigravity.protocol, "acp");
+  assert.deepEqual(antigravity.args, ["acp"]);
+  assert.ok(
+    antigravity.installCommands?.some((entry) =>
+      (Array.isArray(entry.os) ? entry.os : [entry.os]).includes("linux") &&
+      entry.command.includes("antigravity.google/cli/install.sh"),
+    ),
+    "antigravity must install the official agy CLI",
+  );
+  assert.ok(
+    antigravity.updateCommands?.some((entry) => entry.command === "agy update"),
+    "antigravity must update through the official agy CLI",
+  );
   assert.ok(
     antigravity.configBackup?.fileSources?.includes("~/.gemini/antigravity-cli/settings.json"),
     "antigravity must back up the Antigravity CLI settings",
@@ -26,6 +38,7 @@ test("agent catalog ships Antigravity instead of Gemini CLI", () => {
   const raw = JSON.stringify(catalog);
   assert.doesNotMatch(raw, /@google\/gemini-cli/);
   assert.doesNotMatch(raw, /--experimental-acp/);
+  assert.doesNotMatch(raw, /agy-acp/);
 
   const icon = readFileSync(join(ROOT, "web/src/components/agent/AgentIcon.tsx"), "utf8");
   assert.match(icon, /antigravity:\s*\{\s*src:\s*'antigravity\.svg'/);

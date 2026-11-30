@@ -19004,7 +19004,7 @@ groups:
     title: "agent 配置就地替换 Gemini CLI 为 Antigravity"
     kind: feature
     symptom: "agent 列表/配置弹窗仍出现 Gemini CLI，选中后启动 gemini --experimental-acp；Google 免费/Pro/Ultra 已迁到 agy，用户拿到的是已被官方替代的 CLI；配置备份仍指向 Gemini CLI 的 ~/.gemini/.env 与 settings.json。"
-    why: "上游同时保留 gemini 与 antigravity 两个条目，本 fork 要求就地替换、agent 配置中不再出现 Gemini CLI。合上游若丢失，根 agents.json 会重新加入 gemini、内置 fallback 退回 gemini --experimental-acp、图标与 README 安装入口回到 Gemini CLI。"
+    why: "上游同时保留 gemini 与 antigravity 两个条目，本 fork 要求就地替换、agent 配置中不再出现 Gemini CLI。合上游若丢失，根 agents.json 会重新加入 gemini、内置 fallback 退回 gemini --experimental-acp、图标与 README 安装入口回到 Gemini CLI。Antigravity 必须使用官方 `agy acp`，不能依赖第三方 agy-acp：后者要求单独登录且已出现 Authentication required。"
     boundary: "只替换作为 CLI agent 的 gemini：注册表、内置定义、测试夹具、图标、README。Gemini-compatible 模型 provider 实现、provider 的 ~/.gemini 文件、历史文档叙述与旧 gemini 会话/备份数据保持不动。"
     files:
       - agents.json
@@ -19040,9 +19040,10 @@ groups:
       - web/tests/agent-settings-unified-menu.test.mjs
     anchors:
       - 'agents.json:"name": "antigravity"'
-      - 'agents.json:"command": "agy-acp"'
+      - 'agents.json:"command": "agy"'
+      - 'agents.json:"args": ["acp"]'
       - 'server/internal/agent/config_defaults.go:Name:     "antigravity"'
-      - 'server/internal/agent/config_defaults.go:Command:  "agy-acp"'
+      - 'server/internal/agent/config_defaults.go:Command:  "agy"'
       - 'server/internal/agent/config_defaults_test.go:TestDefaultConfigUsesAntigravityInsteadOfGemini'
       - 'server/internal/api/usecase/candidates_file_skill.go:case "antigravity":'
       - 'web/src/components/agent/AgentIcon.tsx:antigravity: { src: '

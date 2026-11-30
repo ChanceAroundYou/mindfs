@@ -5,7 +5,7 @@ type Protocol string
 
 const (
 	// ProtocolACP is the Agent Client Protocol (JSON-RPC 2.0 over ndJSON).
-	// Agents without an SDK adapter (e.g. antigravity via agy-acp) default to ACP.
+	// Agents without an SDK adapter (e.g. antigravity via `agy acp`) default to ACP.
 	ProtocolACP Protocol = "acp"
 	// ProtocolClaudeSDK uses claude-agent-sdk-go stream-json transport.
 	ProtocolClaudeSDK Protocol = "claude-sdk"

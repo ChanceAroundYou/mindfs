@@ -8,9 +8,9 @@
   "agents": [
     {
       "name": "antigravity",
-      "command": "agy-acp",
+      "command": "agy",
       "protocol": "acp",
-      "args": []
+      "args": ["acp"]
     },
     {
       "name": "codex",

@@ -17,7 +17,7 @@ import (
 // Process manages an agent process using ACP.
 // This implementation works with any ACP-compatible agent:
 // - claude (via claude-code-acp wrapper)
-// - antigravity (via agy-acp adapter)
+// - antigravity (via official `agy acp`)
 // - codex (via codex-acp wrapper)
 type Process struct {
 	agentName string
