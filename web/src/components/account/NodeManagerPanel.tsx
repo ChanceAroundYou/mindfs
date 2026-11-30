@@ -2,6 +2,7 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { PALETTE } from "../../shared/nodePalette";
 import { isSelfNodeConnection } from "../../shared/selfNodeStore";
+import { LocalIdentitySection } from "./LocalIdentitySection";
 import { useNodeManagerPanel } from "./useNodeManagerPanel";
 
 // 挂载即"打开"（与它替换掉的 add/remove/edit 三个 popover 一致），外部点击由面板自己收。
@@ -74,6 +75,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     addError,
     error,
     statusLabel,
+    roleLabel,
     refreshSpin,
     setEditingId,
     setDraftName,
@@ -130,12 +132,15 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
         </button>
       </div>
 
+      <LocalIdentitySection />
+
       {nodes.map((node, index) => {
         const isSelf = isSelfNodeConnection(node);
         // 首行固定：主控置顶由服务端保证，第一行与第二行的「上移」都不可用。
         const canMoveUp = index > 1;
         const canMoveDown = index > 0 && index < nodes.length - 1;
         const status = statusLabel(node.id);
+        const role = roleLabel(node.id);
         const editing = editingId === node.id;
         return (
           <div
@@ -155,19 +160,41 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
                 <span
                   style={{ width: 8, height: 8, borderRadius: "50%", background: node.color, display: "inline-block", flex: "0 0 auto" }}
                 />
-                {editing ? (
-                  <input
-                    value={draftName}
-                    onChange={(e) => setDraftName(e.target.value)}
-                    placeholder={t("login.nodeNamePlaceholder")}
-                    autoFocus
-                    style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, padding: "4px 8px" }}
-                  />
-                ) : (
-                  <span style={{ flex: 1, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {node.name}
-                  </span>
-                )}
+                <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
+                  {editing ? (
+                    <input
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                      placeholder={t("login.nodeNamePlaceholder")}
+                      autoFocus
+                      style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, padding: "4px 8px" }}
+                    />
+                  ) : (
+                    <span
+                      style={{ minWidth: 0, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    >
+                      {node.name}
+                    </span>
+                  )}
+                  {!editing && role ? (
+                    <span
+                      title={role.text}
+                      style={{
+                        flex: "0 0 auto",
+                        fontSize: 10,
+                        lineHeight: "16px",
+                        padding: "0 6px",
+                        borderRadius: 999,
+                        border: `1px solid ${role.color}`,
+                        color: role.color,
+                        background: `${role.color}14`,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {role.text}
+                    </span>
+                  ) : null}
+                </div>
                 <span style={{ fontSize: 11, color: status.color, whiteSpace: "nowrap" }}>{status.text}</span>
               </div>
 

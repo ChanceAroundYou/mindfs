@@ -93,6 +93,69 @@ assert.match(
   "role 探测失败必须保留上一次结论，不能把 worker 标记抹掉",
 );
 
+// ——— 角色表：nodeId → 归一角色（不再是 worker 布尔表） ———
+assert.match(
+  panel,
+  /useState<Record<string, NormalizedNodeRole>>\(\{\}\)/,
+  "角色必须按 nodeId 存归一角色：布尔表会丢掉 controller / edge",
+);
+assert.doesNotMatch(panel, /workerNodeIds/, "旧的 worker 布尔表必须移除");
+assert.match(panel, /normalizeNodeRole\(role\)/, "探活结果必须走 normalizeNodeRole 归一");
+assert.match(
+  panel,
+  /setNodeRoles\(\(prev\) => \(prev\[n\.id\] === normalized \? prev : \{ \.\.\.prev, \[n\.id\]: normalized \}\)\)/,
+  "角色没变就复用旧表，变化才整表更新",
+);
+assert.match(
+  panel,
+  /isWorkerNodeRole\(nodeRoles\[id\] \|\| ""\)/,
+  "只有确认为 worker 才把状态改成「运行节点」，edge/controller/未知都是「在线」",
+);
+assert.match(panel, /if \(role === "controller"\) return \{ text: t\("nodeManager\.roleController"\)/, "controller 必须渲染角色标签");
+assert.match(panel, /if \(role === "edge"\) return \{ text: t\("nodeManager\.roleEdge"\)/, "edge 必须渲染角色标签");
+assert.match(panel, /if \(role === "worker"\) return \{ text: t\("nodeManager\.workerNode"\)/, "worker 必须渲染角色标签");
+assert.match(panel, /isWorkerNodeRole/, "worker 才隐藏前端入口的规则必须由归一角色驱动，edge 照常显示");
+
+// ——— 本机身份区：挂在节点列表上方 ———
+assert.match(panel, /import \{ LocalIdentitySection \} from "\.\/LocalIdentitySection"/, "面板必须引用 LocalIdentitySection");
+assert.match(panel, /<LocalIdentitySection \/>/, "本机身份区必须挂载在面板内");
+assert.match(panel, /appPath\("\/local\/api\/status"\)/, "必须读取本机状态");
+assert.match(panel, /appPath\("\/local\/api\/profiles"\)/, "必须读取配置档列表");
+assert.match(panel, /appPath\("\/local\/api\/profiles\/activate"\)/, "切换配置档必须走 activate 接口");
+assert.match(panel, /appPath\("\/local\/api\/restart"\)/, "必须提供本机重启入口");
+assert.match(panel, /"X-MindFS-Local": "1"/, "本地写操作必须带 X-MindFS-Local 头");
+assert.match(panel, /403\/404/, "403/404 分支必须明确处理（远程访问 / 旧版本）");
+assert.match(panel, /setPhase\("hidden"\)/, "403/404 或网络失败必须静默隐藏整段");
+
+// ——— i18n：角色与身份区键两侧都有 ———
+const zhWorkspace = read("src/i18n/locales/zh-CN-workspace.ts");
+const enWorkspace = read("src/i18n/locales/en-US-workspace.ts");
+for (const key of ["nodeManager.roleController", "nodeManager.roleEdge"]) {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.match(zhWorkspace, new RegExp(`"${escaped}"`), `zh-CN 缺少 ${key}`);
+  assert.match(enWorkspace, new RegExp(`"${escaped}"`), `en-US 缺少 ${key}`);
+}
+for (const key of [
+  "deviceIdentity.title",
+  "deviceIdentity.current",
+  "deviceIdentity.active",
+  "deviceIdentity.switch",
+  "deviceIdentity.restart",
+  "deviceIdentity.restartNeeded",
+  "deviceIdentity.busy",
+  "deviceIdentity.unavailable",
+  "deviceIdentity.confirmSwitch",
+  "deviceIdentity.confirmRestart",
+  "deviceIdentity.switched",
+  "deviceIdentity.explicit",
+  "deviceIdentity.controllerUrl",
+  "deviceIdentity.lastError",
+]) {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.match(zhWorkspace, new RegExp(`"${escaped}"`), `zh-CN 缺少 ${key}`);
+  assert.match(enWorkspace, new RegExp(`"${escaped}"`), `en-US 缺少 ${key}`);
+}
+
 // ——— 面板：不得把节点列表镜像进 state ———
 // 镜像会变陈旧：改完名面板不刷新，要重载页面才显示。
 assert.match(panel, /const nodes = getNodes\(\);/, "面板必须在渲染时直读节点列表");

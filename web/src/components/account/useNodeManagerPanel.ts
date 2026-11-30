@@ -2,6 +2,7 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { appPath } from "../../services/net/base";
 import { protectedJSON } from "../../services/net/api";
+import { isWorkerNodeRole, normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 import { useRefreshSpin } from "../../hooks/useRefreshSpin";
 import { confirmDialog } from "../../services/dialog";
 import {
@@ -90,9 +91,9 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
   // 节点变化只负责强制一次重渲染。
   const [, bumpNodesVersion] = React.useReducer((n: number) => n + 1, 0);
   const [probeStatus, setProbeStatus] = React.useState<Record<string, ProbeStatus>>({});
-  // 角色探测结果：worker 节点不提供前端，「在新窗口打开」入口要藏起来 ——
-  // 让用户点了撞 403 比不显示这个按钮差。
-  const [workerNodeIds, setWorkerNodeIds] = React.useState<Record<string, boolean>>({});
+  // 角色探测结果：nodeId → 归一角色。worker 按配置不提供前端，前端入口据此隐藏；
+  // controller / edge 照常显示。空表表示尚未探到，不做任何角色判断。
+  const [nodeRoles, setNodeRoles] = React.useState<Record<string, NormalizedNodeRole>>({});
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftName, setDraftName] = React.useState("");
   const [draftUrl, setDraftUrl] = React.useState("");
@@ -121,16 +122,10 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
         // 于是任何一次瞬时失败（超时 / 非 JSON / 离线）都会把「运行节点」打回「在线」。
         const role = String(info?.role || "").trim();
         if (!role) return;
-        if (role === "worker") {
-          setWorkerNodeIds((prev) => ({ ...prev, [n.id]: true }));
-        } else {
-          setWorkerNodeIds((prev) => {
-            if (!prev[n.id]) return prev;
-            const next = { ...prev };
-            delete next[n.id];
-            return next;
-          });
-        }
+        const normalized = normalizeNodeRole(role);
+        if (!normalized) return;
+        // 角色没变就不写 state：探活会反复跑，整表替换一次就够。
+        setNodeRoles((prev) => (prev[n.id] === normalized ? prev : { ...prev, [n.id]: normalized }));
       }),
     );
   }, []);
@@ -301,16 +296,25 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
   };
 
   // 在线但 role=worker 的节点标成「运行节点」而不是「在线」：两者都活着，
-  // 区别在于这台机器按配置不提供前端（GET / 是 403）。这里原本没有「打开该节点
-  // 网页」的入口可藏，所以把角色显示出来就是全部收益。
+  // 区别在于这台机器按配置不提供前端（GET / 是 403）。controller / edge / 未知
+  // 在线节点都只是「在线」。
   const statusLabel = (id: string): { text: string; color: string } => {
     const status = probeStatus[id] || "checking";
     if (status === "online") {
-      if (workerNodeIds[id]) return { text: t("nodeManager.workerNode"), color: "#16a34a" };
+      if (isWorkerNodeRole(nodeRoles[id] || "")) return { text: t("nodeManager.workerNode"), color: "#16a34a" };
       return { text: t("nodeManager.online"), color: "#16a34a" };
     }
     if (status === "offline") return { text: t("nodeManager.offline"), color: "#dc2626" };
     return { text: t("nodeManager.checking"), color: "var(--text-secondary)" };
+  };
+
+  // 名字旁的角色徽标；未知角色不渲染（不猜测）。
+  const roleLabel = (id: string): { text: string; color: string } | null => {
+    const role = nodeRoles[id] || "";
+    if (role === "controller") return { text: t("nodeManager.roleController"), color: "#2563eb" };
+    if (role === "edge") return { text: t("nodeManager.roleEdge"), color: "#7c3aed" };
+    if (role === "worker") return { text: t("nodeManager.workerNode"), color: "#16a34a" };
+    return null;
   };
 
   const nodes = getNodes();
@@ -319,7 +323,8 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     rootRef,
     nodes,
     probeStatus,
-    workerNodeIds,
+    nodeRoles,
+    roleLabel,
     editingId,
     draftName,
     draftUrl,
