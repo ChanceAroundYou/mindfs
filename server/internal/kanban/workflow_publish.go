@@ -180,6 +180,8 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 			meta = defaultWorkflowMeta(req.WorkflowID)
 		}
 		meta.Name = req.Name
+		meta.SourceRunID = req.SourceRunID
+		meta.SourceNodes = append([]WorkflowPublishSourceNode(nil), req.SourceNodes...)
 		if req.DerivedFrom != "" && len(meta.Tags) == 0 {
 			meta.Tags = []string{"derived:" + req.DerivedFrom}
 		}

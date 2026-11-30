@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"mindfs/server/internal/fs"
 )
 
 // W3 T2：把 Router 起草的 workflow 固化进目录，两档判据 —— 项目级新条目直接发布，
@@ -83,6 +85,64 @@ func TestApplySaveWorkflowRejectsIncompleteRun(t *testing.T) {
 	_ = root
 }
 
+func TestApplySaveWorkflowRejectsDynamicGraphOnLegacyTask(t *testing.T) {
+	root := fs.NewRootInfo("dynamic-legacy-root", "dynamic-legacy-root", t.TempDir())
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if _, err := store.CreateTask(context.Background(), Task{ID: "task-dynamic-legacy", RootID: root.ID, Status: StatusWaitingUser}, TaskEvent{ID: "created", TaskID: "task-dynamic-legacy", Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	svc := NewService(testRoots{root: root})
+	svc.stores = map[string]*TaskStore{root.ID: store}
+	svc.Workflows = NewWorkflowStoreAt(t.TempDir())
+	activity, err := svc.ActivityServiceForRoot(root.ID)
+	if err != nil {
+		t.Fatalf("ActivityServiceForRoot: %v", err)
+	}
+	task, err := store.GetTask(context.Background(), "task-dynamic-legacy")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	err = activity.applyRouteSaveWorkflow(context.Background(), &RouterDecision{ID: "dynamic-legacy-decision"}, task, publishAction(WorkflowScopeProject))
+	if err == nil || !strings.Contains(err.Error(), "dynamic graph requires") {
+		t.Fatalf("dynamic legacy save error = %v", err)
+	}
+}
+
+func TestApplySaveWorkflowRejectsFailedAndCancelledRuns(t *testing.T) {
+	for _, status := range []string{NodeRunFail, NodeRunCancelled} {
+		t.Run(status, func(t *testing.T) {
+			store, svc, run, _ := newWorkflowCommentFixture(t, "task-publish-"+status, "run-publish-"+status, twoAgentGraph())
+			run.NodeStates = map[string]string{}
+			for i, node := range run.Graph.Nodes {
+				run.NodeStates[node.ID] = status
+				if i > 0 {
+					run.NodeStates[node.ID] = NodeRunSkipped
+				}
+			}
+			if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
+				t.Fatalf("SaveWorkflowRun: %v", err)
+			}
+			svc.Workflows = NewWorkflowStoreAt(t.TempDir())
+			task, err := store.GetTask(context.Background(), run.TaskID)
+			if err != nil {
+				t.Fatalf("GetTask: %v", err)
+			}
+			activity := publishActivityService(t, svc, task.RootID)
+			err = activity.applyRouteSaveWorkflow(context.Background(), &RouterDecision{ID: "decision-" + status}, task, publishAction(WorkflowScopeProject))
+			if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
+				t.Fatalf("%s save error = %v", status, err)
+			}
+			if got := len(publishCards(t, store, task.ID)); got != 0 {
+				t.Fatalf("%s run created %d publish cards", status, got)
+			}
+		})
+	}
+}
+
 func publishCards(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
 	t.Helper()
 	acts, err := NewActivityStore(store.db).List(context.Background(), taskID)
@@ -131,6 +191,13 @@ func TestApplySaveWorkflowProjectScopePublishesImmediately(t *testing.T) {
 	}
 	if got := len(versions[0].Graph.Nodes); got != 2 {
 		t.Fatalf("published graph nodes = %d, want 2", got)
+	}
+	meta, err := workflows.GetMeta(context.Background(), "wf-review")
+	if err != nil {
+		t.Fatalf("GetMeta: %v", err)
+	}
+	if meta.SourceRunID != "run-publish" {
+		t.Fatalf("published source run = %q, want run-publish", meta.SourceRunID)
 	}
 	// 发布出去的版本必须能直接跑：Router 只写了 prompt，agent 要在固化时补上。
 	for _, n := range versions[0].Graph.Nodes {

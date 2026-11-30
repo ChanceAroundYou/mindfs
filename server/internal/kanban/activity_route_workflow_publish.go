@@ -31,6 +31,9 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 		if err != nil {
 			return err
 		}
+		if action.Graph != nil && engine.Engine != EngineWorkflow {
+			return errors.New("save_workflow dynamic graph requires a successful workflow run")
+		}
 		if engine.Engine == EngineWorkflow {
 			run, err := s.tasks.WorkflowRunByID(ctx, engine.WorkflowRunID)
 			if err != nil {

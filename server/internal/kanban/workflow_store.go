@@ -40,6 +40,11 @@ type WorkflowMeta struct {
 	UseCases          []string `json:"use_cases"`
 	Tags              []string `json:"tags"`
 	AutoSelectEnabled bool     `json:"auto_select_enabled"`
+	// SourceRunID/SourceNodes trace a reusable workflow back to the successful
+	// execution that produced it. They live in the existing control-plane meta
+	// record so publishing does not introduce a second version protocol.
+	SourceRunID string                      `json:"source_run_id,omitempty"`
+	SourceNodes []WorkflowPublishSourceNode `json:"source_nodes,omitempty"`
 }
 
 type WorkflowStore struct {
