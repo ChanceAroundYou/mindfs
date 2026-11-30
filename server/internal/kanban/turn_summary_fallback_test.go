@@ -23,12 +23,17 @@ func TestFailedDirectTurnDoesNotWriteFallbackSummary(t *testing.T) {
 	done := make(chan struct{})
 	f.service.SetDirectExecutor(&fakeDirectExecutor{err: errors.New("response stream ended unexpectedly"), done: done})
 
-	if _, _, err := f.service.CreateUserActivity(ctx, "task-1", "交接文档已写好，两份内容一致", CommentWorkflowChoiceDisabled, nil); err != nil {
+	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "交接文档已写好，两份内容一致", CommentWorkflowChoiceDisabled, nil)
+	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 
 	waitTurnDone(t, done)
-	task := waitTaskIdle(t, f, "task-1")
+	waitAgentActivityStatus(t, f, agentAct.ID, ActivityStatusFailed)
+	task, err := f.tasks.GetTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("失败回合应停在待审核，实际 %q", task.Status)
 	}
@@ -44,42 +49,45 @@ func TestSuccessfulDirectTurnStillWritesDigestSummary(t *testing.T) {
 	done := make(chan struct{})
 	f.service.SetDirectExecutor(&fakeDirectExecutor{reply: longDirectReply(), done: done})
 
-	if _, _, err := f.service.CreateUserActivity(ctx, "task-1", "把这三处改掉", CommentWorkflowChoiceDisabled, nil); err != nil {
+	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "把这三处改掉", CommentWorkflowChoiceDisabled, nil)
+	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 
 	waitTurnDone(t, done)
-	task := waitTaskIdle(t, f, "task-1")
+	// 摘要写在活动终态之前；只看任务状态会在 markTurnTaskWaitingUser 之后、
+	// 摘要落库之前读到空串（实测 3/3 失败）。等活动行收尾才是可靠的同步点。
+	waitAgentActivityStatus(t, f, agentAct.ID, ActivityStatusCompleted)
+	task, err := f.tasks.GetTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
 	if strings.TrimSpace(task.ResultSummary) == "" {
 		t.Fatalf("成功回合应写结构化兜底摘要")
 	}
 }
 
-// waitTaskIdle 等回合收尾（任务不再处于 running）。
-func waitTaskIdle(t *testing.T, f *activityServiceFixture, taskID string) Task {
+// waitAgentActivityStatus 等活动行落到终态。任务状态在摘要写入之前就会变成
+// waiting_user，拿它当同步点会读到尚未落库的 result_summary。
+func waitAgentActivityStatus(t *testing.T, f *activityServiceFixture, activityID, status string) {
 	t.Helper()
 	ctx := context.Background()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		task, err := f.tasks.GetTask(ctx, taskID)
+		act, err := f.service.activities.Get(ctx, activityID)
 		if err != nil {
-			t.Fatalf("GetTask: %v", err)
+			t.Fatalf("Get activity: %v", err)
 		}
-		if task.Status != StatusRunning {
-			return task
+		if act.Status == status {
+			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	task, err := f.tasks.GetTask(ctx, taskID)
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	t.Fatalf("回合未收尾，任务仍停在 %q", task.Status)
-	return task
+	t.Fatalf("活动 %s 未落到 %q", activityID, status)
 }
 
-// waitTurnDone 等注入的执行器返回；回合收尾发生在它之后，所以还要配合
-// waitTaskIdle 才能读到落库结果。
+// waitTurnDone 等注入的执行器返回；回合收尾发生在它之后，所以要配合
+// waitAgentActivityStatus 才能读到落库结果。
 func waitTurnDone(t *testing.T, done chan struct{}) {
 	t.Helper()
 	select {
