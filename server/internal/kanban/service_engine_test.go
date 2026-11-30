@@ -99,6 +99,11 @@ func TestMigrateTaskToWorkflowRunRejectsSecondMigration(t *testing.T) {
 	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester"); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// 迁移会异步启动 driver，任务状态在 MigrateTaskToWorkflowRun 返回后才推进；
+	// 不先等它停稳，before 可能读到 pending 而 after 已是 running。
+	if err := svc.WaitWorkflowRunIdle(ctx, rootID, task.ID); err != nil {
+		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	}
 	store, err := svc.taskStore(rootID)
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
