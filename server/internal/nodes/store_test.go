@@ -329,3 +329,90 @@ func TestSetRelayDoesNotGuessBetweenSameNameRows(t *testing.T) {
 		}
 	}
 }
+
+func TestSetRelayKeepsWorkerAndEdgeWithSameInstanceIDSeparate(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Upsert(NodeConnection{
+		ID: "wsl-row", Name: "pc-wsl", URL: "https://pc.example/mindfs",
+		InstanceID: "pc", Role: "worker",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetRelay("pc", "edge-pc", "https://home.example/mindfs/relay/edge-pc", "edge"); err != nil {
+		t.Fatal(err)
+	}
+
+	list := store.List()
+	if len(list) != 2 {
+		t.Fatalf("worker 不应吸收 edge relay：%+v", list)
+	}
+	wsl := findNode(t, list, "wsl-row")
+	if wsl.Role != "worker" || wsl.RelayURL != "" {
+		t.Fatalf("worker 行被 relay 污染：%+v", wsl)
+	}
+	edge := findNode(t, list, "pc")
+	if edge.Role != "edge" || edge.RelayURL != "https://home.example/mindfs/relay/edge-pc" {
+		t.Fatalf("edge relay 行不正确：%+v", edge)
+	}
+}
+
+func TestSetRelayDetachesStaleRelayFromOtherRoleRow(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 现场残留：worker 行先被旧的 instanceId 合并写进了 edge 的 relay 地址。
+	if _, err := store.Upsert(NodeConnection{
+		ID: "wsl-row", Name: "pc-wsl", URL: "https://pc.example/mindfs",
+		InstanceID: "pc", Role: "worker",
+		RelayURL: "https://home.example/mindfs/relay/edge-pc",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetRelay("pc", "edge-pc", "https://home.example/mindfs/relay/edge-pc", "edge"); err != nil {
+		t.Fatal(err)
+	}
+
+	list := store.List()
+	if len(list) != 2 {
+		t.Fatalf("worker 与 edge 必须各自保留一行：%+v", list)
+	}
+	wsl := findNode(t, list, "wsl-row")
+	if wsl.Role != "worker" || wsl.RelayURL != "" {
+		t.Fatalf("worker 行仍带着 edge 的 relay：%+v", wsl)
+	}
+	edge := findNode(t, list, "pc")
+	if edge.Role != "edge" || edge.RelayURL != "https://home.example/mindfs/relay/edge-pc" {
+		t.Fatalf("edge relay 应落到自己的行：%+v", edge)
+	}
+}
+
+func TestNormalizeDoesNotMergeDifferentRoles(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Replace([]NodeConnection{
+		{ID: "wsl-row", Name: "pc-wsl", URL: "https://pc.example/mindfs", InstanceID: "pc", Role: "worker"},
+		{ID: "pc", Name: "pc", URL: "https://pc.example/mindfs-win", InstanceID: "pc", Role: "edge"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if list := store.List(); len(list) != 2 {
+		t.Fatalf("不同 role 的同 instanceId 行被合并：%+v", list)
+	}
+}
+
+func findNode(t *testing.T, list []NodeConnection, id string) NodeConnection {
+	t.Helper()
+	for _, n := range list {
+		if n.ID == id {
+			return n
+		}
+	}
+	t.Fatalf("找不到节点 %s：%+v", id, list)
+	return NodeConnection{}
+}

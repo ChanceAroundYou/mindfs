@@ -10,6 +10,7 @@
 import { deriveLocalNodeBase, normalizeExplicitNodeBase, repairDuplicateDeployPrefix } from "./nodeBase";
 import { DEPLOY_PREFIX } from "./prefix";
 import { PALETTE } from "../../shared/nodePalette";
+import { normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 import {
   LEGACY_SELF_NODE_ID,
   getSelfNodeId,
@@ -28,6 +29,8 @@ export type NodeConnection = {
   relayUrl?: string;
   /** 这台设备的控制面身份（edge 的 instance_id）。主控据此把 relay 并回同一个节点。 */
   instanceId?: string;
+  /** 控制面已知的角色；与 instanceId 一起限定 relay 归属，worker 不会吸收 edge 的通道。 */
+  role?: NormalizedNodeRole;
   /** 这是**另一台机器**上的节点。只用于展示与探测，不参与寻址。 */
   remote?: boolean;
   /** 合成出来的本机行（控制面表里还没有这台机器）。只在表为空时写回服务端。 */
@@ -106,25 +109,33 @@ function dedupNodesByOrigin(nodes: NodeConnection[]): NodeConnection[] {
 
 // relay 是同一节点上的第二通道：同 instanceId 的直连行与 relay-only 行并成一行，
 // 直连优先、把 relayUrl 带过去。服务端 normalize 也做同样的合并；这里先保证界面
-// 立刻一致，不用等下一次整表同步。
+// 立刻一致，不用等下一次整表同步。角色不同不合并：同一个 instanceId 上同时出现
+// worker 与 edge（历史误绑）时，worker 行不能吞掉 edge 的 relay 通道。
+function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {
+  const left = normalizeNodeRole(a);
+  const right = normalizeNodeRole(b);
+  return !left || !right || left === right;
+}
+
 function dedupNodesByInstance(nodes: NodeConnection[]): NodeConnection[] {
-  const index = new Map<string, number>();
   const out: NodeConnection[] = [];
   for (const node of nodes) {
     const iid = (node.instanceId || "").trim();
     if (!iid) { out.push(node); continue; }
-    const i = index.get(iid);
-    if (i === undefined) { index.set(iid, out.length); out.push(node); continue; }
+    const i = out.findIndex(
+      (cand) => (cand.instanceId || "").trim() === iid && rolesCompatible(cand.role, node.role),
+    );
+    if (i < 0) { out.push(node); continue; }
     const prim = out[i]!;
     const relayUrl = prim.relayUrl || node.relayUrl;
     // 合成 self 行只是本机视角：地址与身份都已由 prim（控制面里的那条）代表，
     // 合并后既不能顶替 prim 的地址，也不再算合成行（否则整行会被从 PUT 里剔除）。
     if (node._syntheticSelf) {
-      out[i] = { ...prim, relayUrl, remote: prim.remote || node.remote };
+      out[i] = { ...prim, relayUrl, role: prim.role || node.role, remote: prim.remote || node.remote };
     } else if (!prim.url && node.url) {
-      out[i] = { ...node, relayUrl, color: node.color || prim.color, remote: prim.remote || node.remote };
+      out[i] = { ...node, relayUrl, role: node.role || prim.role, color: node.color || prim.color, remote: prim.remote || node.remote };
     } else {
-      out[i] = { ...prim, relayUrl, remote: prim.remote || node.remote };
+      out[i] = { ...prim, relayUrl, role: prim.role || node.role, remote: prim.remote || node.remote };
     }
   }
   return out;
@@ -148,6 +159,7 @@ export function normalizeRecord(item: any): NodeConnection | null {
   const rawRelay = normalizeExplicitNodeBase(String(item.relayUrl || ""));
   const relayUrl = rawRelay ? repairDuplicateDeployPrefix(rawRelay, DEPLOY_PREFIX) : "";
   const instanceId = String(item.instanceId || "").trim();
+  const role = normalizeNodeRole(String(item.role || ""));
   let color = String(item.color || "").trim() || "";
   if (!color) color = PALETTE[0];
   else if (!PALETTE.some((c) => c.toLowerCase() === color.toLowerCase())) {
@@ -167,6 +179,7 @@ export function normalizeRecord(item: any): NodeConnection | null {
     color,
     relayUrl: relayUrl || undefined,
     instanceId: instanceId || undefined,
+    role: role || undefined,
     remote: !!item.remote,
     _syntheticSelf: item._syntheticSelf === true ? true : undefined,
   };

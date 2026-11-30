@@ -87,6 +87,26 @@ test("启动时在拉完节点表后自动学设备身份", () => {
   );
 });
 
+test("探活纠正角色时清掉上一条角色遗留的 relay", async () => {
+  const reg = await loadRegistry();
+  reg.applyNodesFromServer([
+    {
+      id: "node-pc",
+      name: "pc-wsl",
+      url: "https://pc.example/mindfs",
+      instanceId: "pc",
+      role: "edge",
+      relayUrl: "https://home.example/mindfs/relay/edge-pc",
+    },
+  ]);
+
+  assert.equal(reg.learnNodeRole("node-pc", "worker"), true, "角色变了必须写回");
+  await vi.waitFor(() => assert.equal(putBodies.length, 1));
+  const saved = putBodies[0].find((n) => n.id === "node-pc");
+  assert.equal(saved.role, "worker");
+  assert.equal(saved.relayUrl, undefined, "edge 的 relay 不能留在已纠正为 worker 的行上");
+});
+
 test("updateNode 允许在有 relay 兜底时清空直连，但不能把节点清成没有地址", async () => {
   const reg = await loadRegistry();
   reg.applyNodesFromServer([

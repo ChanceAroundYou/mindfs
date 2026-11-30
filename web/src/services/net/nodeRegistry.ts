@@ -3,6 +3,7 @@ import { normalizeExplicitNodeBase, repairDuplicateDeployPrefix } from "./nodeBa
 import { DEPLOY_PREFIX } from "./prefix";
 import { controlPath } from "./controlPlane";
 import { DEFAULT_NODE_COLOR, PALETTE } from "../../shared/nodePalette";
+import { normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 export { DEFAULT_NODE_COLOR, PALETTE } from "../../shared/nodePalette";
 import {
   LEGACY_SELF_NODE_ID,
@@ -216,6 +217,33 @@ export function learnNodeInstanceId(nodeId: string, instanceId: string): boolean
   const node = list.find((n) => n.id === id);
   if (!node || (node.instanceId || "") === iid) return false;
   const next = list.map((n) => (n.id === id ? { ...n, instanceId: iid } : n));
+  void setNodes(next);
+  return true;
+}
+
+/**
+ * 记录探活学到的角色。节点表持久化后，服务端才不会把同 instanceId 的 worker 行
+ * 当成 edge 的 relay 宿主；角色胶囊也不用只依赖一次探活的内存表。
+ */
+export function learnNodeRole(nodeId: string, role: string): boolean {
+  const normalized: NormalizedNodeRole = normalizeNodeRole(role);
+  const id = String(nodeId || "").trim();
+  if (!normalized || !id) return false;
+  const list = getNodes();
+  const node = list.find((n) => n.id === id);
+  if (!node || node.role === normalized) return false;
+  const previous = normalizeNodeRole(node.role || "");
+  const next = list.map((n) =>
+    n.id === id
+      ? {
+          ...n,
+          role: normalized,
+          // 角色纠正说明旧 relay 属于另一个角色。留着会让 worker 行继续显示
+          // edge 的通道，edge 重连后两行还会指向同一条 relay。
+          relayUrl: previous && previous !== normalized ? undefined : n.relayUrl,
+        }
+      : n,
+  );
   void setNodes(next);
   return true;
 }

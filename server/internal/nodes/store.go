@@ -109,6 +109,7 @@ func normalize(in []NodeConnection) []NodeConnection {
 		n.Color = strings.TrimSpace(n.Color)
 		n.RelayURL = strings.TrimSpace(strings.TrimRight(n.RelayURL, "/"))
 		n.InstanceID = strings.TrimSpace(n.InstanceID)
+		n.Role = normalizeConnectionRole(n.Role)
 		// 旧实现把 relay 地址发布成 ID=relay:<slug> 的独立节点行，同一台机器于是出现两个节点。
 		// 现在 relay 是节点上的 relayUrl 字段；遗留的 relay:* 行直接丢弃，隧道重连后按新方案重建。
 		if strings.HasPrefix(n.ID, "relay:") {
@@ -126,19 +127,54 @@ func normalize(in []NodeConnection) []NodeConnection {
 	return mergeByInstance(out)
 }
 
+func normalizeConnectionRole(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "controller", "control":
+		return "controller"
+	case "worker":
+		return "worker"
+	case "edge":
+		return "edge"
+	default:
+		return ""
+	}
+}
+
+// rolesMergeable 允许旧数据（role 为空）继续按 instanceId 合并，
+// 但两个已确认且不同的角色必须保持独立：同一个 instanceId 上的 worker 行
+// 不能吞掉 edge 的 relay 通道。
+func rolesMergeable(a, b string) bool {
+	left, right := normalizeConnectionRole(a), normalizeConnectionRole(b)
+	return left == "" || right == "" || left == right
+}
+
+func instanceMergeIndex(rows []NodeConnection, node NodeConnection) int {
+	// 先找角色完全一致的，再退回「任一侧未知」的旧数据。
+	for i := range rows {
+		if rows[i].InstanceID == node.InstanceID && normalizeConnectionRole(rows[i].Role) != "" &&
+			normalizeConnectionRole(rows[i].Role) == normalizeConnectionRole(node.Role) {
+			return i
+		}
+	}
+	for i := range rows {
+		if rows[i].InstanceID == node.InstanceID && rolesMergeable(rows[i].Role, node.Role) {
+			return i
+		}
+	}
+	return -1
+}
+
 // mergeByInstance 把共享同一非空 InstanceID 的节点行合并成一行：保留直连 URL，
 // 把 relay 兜底与颜色/Remote 并过去。「直连行」与「relay-only 行」因此收敛成同一台机器的一行。
 func mergeByInstance(in []NodeConnection) []NodeConnection {
 	out := make([]NodeConnection, 0, len(in))
-	index := map[string]int{}
 	for _, n := range in {
 		if n.InstanceID == "" {
 			out = append(out, n)
 			continue
 		}
-		i, ok := index[n.InstanceID]
-		if !ok {
-			index[n.InstanceID] = len(out)
+		i := instanceMergeIndex(out, n)
+		if i < 0 {
 			out = append(out, n)
 			continue
 		}
@@ -154,13 +190,21 @@ func mergeByInstance(in []NodeConnection) []NodeConnection {
 			if color == "" {
 				color = prim.Color
 			}
+			role := n.Role
+			if role == "" {
+				role = prim.Role
+			}
 			n.RelayURL = relay
 			n.Color = color
+			n.Role = role
 			n.Remote = remote
 			*prim = n
 			continue
 		}
 		prim.RelayURL = relay
+		if prim.Role == "" {
+			prim.Role = n.Role
+		}
 		if prim.Color == "" {
 			prim.Color = n.Color
 		}
@@ -258,14 +302,19 @@ func (s *Store) Replace(nodes []NodeConnection) error {
 			continue
 		}
 		for _, old := range s.data {
-			if old.ID != incoming[i].ID && (old.InstanceID == "" || old.InstanceID != incoming[i].InstanceID) {
-				continue
+			if old.ID != incoming[i].ID {
+				if old.InstanceID == "" || old.InstanceID != incoming[i].InstanceID || !rolesMergeable(old.Role, incoming[i].Role) {
+					continue
+				}
 			}
 			if incoming[i].RelayURL == "" {
 				incoming[i].RelayURL = old.RelayURL
 			}
 			if incoming[i].InstanceID == "" {
 				incoming[i].InstanceID = old.InstanceID
+			}
+			if incoming[i].Role == "" {
+				incoming[i].Role = old.Role
 			}
 			// 老客户端/老同步记录不带 order：保留原有排序，别把它打回「未排序」。
 			if incoming[i].Order == 0 {
@@ -296,6 +345,7 @@ func (s *Store) Upsert(node NodeConnection) (NodeConnection, error) {
 	node.Color = strings.TrimSpace(node.Color)
 	node.RelayURL = strings.TrimSpace(strings.TrimRight(node.RelayURL, "/"))
 	node.InstanceID = strings.TrimSpace(node.InstanceID)
+	node.Role = normalizeConnectionRole(node.Role)
 	if node.ID == "" {
 		return NodeConnection{}, errors.New("id required")
 	}
@@ -333,7 +383,7 @@ func (s *Store) Upsert(node NodeConnection) (NodeConnection, error) {
 func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {
 	var incomingRole string
 	if len(role) > 0 {
-		incomingRole = strings.TrimSpace(role[0])
+		incomingRole = normalizeConnectionRole(role[0])
 	}
 	instanceID = strings.TrimSpace(instanceID)
 	name = strings.TrimSpace(name)
@@ -347,23 +397,20 @@ func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (Nod
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	found := false
-	for i := range s.data {
-		if s.data[i].InstanceID == instanceID || s.data[i].ID == instanceID {
-			s.data[i].InstanceID = instanceID
-			s.data[i].RelayURL = relayURL
-			s.data[i].Remote = true
-			if incomingRole != "" {
-				s.data[i].Role = incomingRole
-			}
-			found = true
-			break
+	if i := relayRowIndex(s.data, instanceID, incomingRole); i >= 0 {
+		s.data[i].InstanceID = instanceID
+		s.data[i].RelayURL = relayURL
+		s.data[i].Remote = true
+		if incomingRole != "" {
+			s.data[i].Role = incomingRole
 		}
+		found = true
 	}
 	if !found {
 		// 直连行是用户手工加的（id 是随机 uuid），可能没有 InstanceID；relay 只知道
 		// instance_id。名字就是 instance_id 且唯一的直连行可以确定是同一台设备，
 		// 把身份与 relay 补上去，而不是再建一条 relay-only 行（同一台机器两个节点）。
-		if i, ok := uniqueDirectRowByName(s.data, instanceID); ok {
+		if i, ok := uniqueDirectRowByName(s.data, instanceID, incomingRole); ok {
 			s.data[i].InstanceID = instanceID
 			s.data[i].RelayURL = relayURL
 			s.data[i].Remote = true
@@ -387,28 +434,70 @@ func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (Nod
 			Order:      s.nextOrderLocked(),
 		})
 	}
+	// 旧版本只按 instanceId 合并，角色不同的两机器可能共用同一个 relay 地址。
+	// 新行落定后从另一角色行摘掉同一条 relay，避免界面出现两条指向同一通道的节点。
+	for i := range s.data {
+		other := &s.data[i]
+		if other.InstanceID != instanceID && other.ID != instanceID {
+			continue
+		}
+		if incomingRole == "" || normalizeConnectionRole(other.Role) == incomingRole {
+			continue
+		}
+		if strings.TrimSpace(strings.TrimRight(other.RelayURL, "/")) == relayURL {
+			other.RelayURL = ""
+		}
+	}
 	s.data = mergeByInstance(s.data)
 	var out NodeConnection
 	for _, n := range s.data {
-		if n.InstanceID == instanceID {
-			out = n
-			break
+		if n.InstanceID != instanceID {
+			continue
 		}
+		if incomingRole != "" && normalizeConnectionRole(n.Role) != incomingRole {
+			continue
+		}
+		out = n
+		break
 	}
 	return out, s.saveLocked()
+}
+
+// relayRowIndex 选择 relay 应并入的行：角色一致优先，旧数据（role 为空）按 instanceId 兜底。
+func relayRowIndex(rows []NodeConnection, instanceID, incomingRole string) int {
+	for i := range rows {
+		if rows[i].InstanceID != instanceID && rows[i].ID != instanceID {
+			continue
+		}
+		if incomingRole != "" && normalizeConnectionRole(rows[i].Role) == incomingRole {
+			return i
+		}
+	}
+	for i := range rows {
+		if rows[i].InstanceID != instanceID && rows[i].ID != instanceID {
+			continue
+		}
+		if rolesMergeable(rows[i].Role, incomingRole) {
+			return i
+		}
+	}
+	return -1
 }
 
 // uniqueDirectRowByName 找唯一一条「没有身份、名字等于 instanceID」的直连行。
 //
 // 只在恰好一条时返回；多个同名候选说明无法确定是哪台机器，宁可退回 relay-only
 // 行，也不要把通道并到别人身上。
-func uniqueDirectRowByName(rows []NodeConnection, instanceID string) (int, bool) {
+func uniqueDirectRowByName(rows []NodeConnection, instanceID, incomingRole string) (int, bool) {
 	idx := -1
 	for i := range rows {
 		if rows[i].InstanceID != "" || rows[i].URL == "" {
 			continue
 		}
 		if !strings.EqualFold(strings.TrimSpace(rows[i].Name), instanceID) {
+			continue
+		}
+		if !rolesMergeable(rows[i].Role, incomingRole) {
 			continue
 		}
 		if idx >= 0 {

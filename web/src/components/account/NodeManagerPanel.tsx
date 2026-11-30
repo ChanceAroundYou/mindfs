@@ -107,7 +107,6 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     rootRef,
     nodes,
     probeStatus,
-    nodeRoles,
     editingId,
     draftName,
     draftUrl,
@@ -125,6 +124,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     error,
     statusLabel,
     roleLabel,
+    nodeRole,
     refreshSpin,
     setEditingId,
     setDraftName,
@@ -166,8 +166,8 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
         // 首行固定：主控置顶由服务端保证，第一行与第二行的「上移」都不可用。
         const canMoveUp = index > 1;
         const canMoveDown = index > 0 && index < nodes.length - 1;
-        const status = statusLabel(node.id);
-        const role = roleLabel(node.id);
+        const status = statusLabel(node);
+        const role = roleLabel(node);
         const editing = editingId === node.id;
         // worker 的角色与在线状态曾经显示成同一个词，这里保留角色徽标，状态只报在线。
         const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;
@@ -316,7 +316,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
               </div>
             ) : (
               <div style={{ display: "flex", gap: 2, marginLeft: "auto", justifyContent: "flex-end" }}>
-                {!isSelf && (nodeRoles[node.id] === "worker" || nodeRoles[node.id] === "edge") ? (
+                {!isSelf && (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
                   <Button
                     variant="secondary"
                     icon={<PromoteIcon />}

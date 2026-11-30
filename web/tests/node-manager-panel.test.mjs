@@ -108,7 +108,7 @@ assert.match(
 );
 assert.match(
   panel,
-  /isWorkerNodeRole\(nodeRoles\[id\] \|\| ""\)/,
+  /isWorkerNodeRole\(nodeRole\(node\)\)/,
   "只有确认为 worker 才把状态改成「运行节点」，edge/controller/未知都是「在线」",
 );
 assert.match(panel, /if \(role === "controller"\) return \{ text: t\("nodeManager\.roleController"\)/, "controller 必须渲染角色标签");
