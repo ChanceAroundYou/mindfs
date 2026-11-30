@@ -28,6 +28,7 @@ type RouterExecutionSegment struct {
 
 type RouterAgentTurn struct {
 	ID               string   `json:"id"`
+	ParentTurnID     string   `json:"parent_turn_id,omitempty"`
 	ParentEventID    string   `json:"parent_event_id,omitempty"`
 	ExecutionSegment string   `json:"execution_segment"`
 	Agent            string   `json:"agent,omitempty"`
@@ -44,6 +45,7 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 	seen := make(map[string]struct{}, len(events))
 	segments := make(map[string]*RouterExecutionSegment)
 	turns := make(map[string]*RouterAgentTurn)
+	parentTurns := make(map[string]string)
 	ordered := append([]RouterEvent(nil), events...)
 	sort.SliceStable(ordered, func(i, j int) bool {
 		if ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
@@ -88,6 +90,11 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		if ev.TurnID == "" {
 			continue
 		}
+		// 父子关系单独收一遍：父 Turn 的事件可能晚于子事件到达，最后再回填。
+		// 未知父不建占位 Turn，也不报错——账本里只保留原始关系。
+		if parentTurns[ev.TurnID] == "" && ev.ParentTurnID != "" {
+			parentTurns[ev.TurnID] = ev.ParentTurnID
+		}
 		turn := turns[ev.TurnID]
 		if turn == nil {
 			turn = &RouterAgentTurn{ID: ev.TurnID, ParentEventID: ev.ParentEventID, ExecutionSegment: segmentID, Agent: ev.Agent, Harness: ev.Harness, Model: ev.Model}
@@ -98,6 +105,11 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 			turn.Status = RouterEventFailed
 		} else if ev.Kind == RouterEventTurnSettled && turn.Status == "" {
 			turn.Status = RouterEventDone
+		}
+	}
+	for turnID, parentTurnID := range parentTurns {
+		if turn := turns[turnID]; turn != nil {
+			turn.ParentTurnID = parentTurnID
 		}
 	}
 	for _, segment := range segments {

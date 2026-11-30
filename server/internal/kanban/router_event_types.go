@@ -73,6 +73,7 @@ type RouterEvent struct {
 	UniqueKey        string // taskID\x00runID\x00kind\x00InstanceKey
 	UserActivityID   string // originating user activity
 	TurnID           string // 确定性 turn 标识（同一实例稳定）
+	ParentTurnID     string // 可选：父 Agent Turn；空表示根，未知父不报错也不补造
 	ChainDepth       int    // 原始留言链深度，入口留言=0
 	SourceDecisionID string // 产生该事件的 Router 决策（可空）
 	Attempt          int    // gate/stall 相关 attempt，其他为 0

@@ -87,6 +87,7 @@ export type RouterExecutionSegmentPayload = {
 
 export type RouterAgentTurnPayload = {
   id: string;
+  parent_turn_id?: string;
   parent_event_id?: string;
   execution_segment: string;
   agent?: string;
