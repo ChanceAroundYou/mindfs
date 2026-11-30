@@ -24,6 +24,7 @@ import { handleSessionAccepted } from "./realtimeWsSessionAccepted";
 import { handleRootChanged } from "./realtimeWsRootChanged";
 import { createRealtimeWsTaskHandlers } from "./realtimeWsTaskHandlers";
 import { recoverOrphanedDrafts } from "./pendingDraftRecovery";
+import { learnNodeIdentitiesOnce } from "./nodeIdentitySync";
 
 /**
  * `useRealtimeEvents` 内部、wsHandlers 闭包要用的 9 个局部函数。
@@ -201,7 +202,11 @@ export function createRealtimeWsHandlers(
           setStatus(currentRootIdRef.current ? "reconnecting" : "disconnected");
       },
       "nodes.changed": (event: any, payload: any) => {
-          void syncNodesFromServer().then((ns) => { try { applyNodesFromServer(ns as any); } catch {} }).catch(() => {});
+          void syncNodesFromServer().then((ns) => {
+            try { applyNodesFromServer(ns as any); } catch {}
+            // relay 行可能晚于启动探测出现；节点表变化后重试身份学习，才能与直连行合并。
+            void learnNodeIdentitiesOnce();
+          }).catch(() => {});
           void loadManagedRootPayloads().then(() => {
             if (multiProjectSessionsEnabled) {
               void refreshMultiProjectReplyingSessions();

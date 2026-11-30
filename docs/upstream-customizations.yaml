@@ -19105,3 +19105,26 @@ groups:
       - 'server/internal/agent/config_claude_user_local.go:func preferWindowsUserLocalClaude(cfg *Config, goos, userProfile string) {'
       - 'server/internal/agent/config_claude_user_local.go:return filepath.Join(strings.TrimSpace(userProfile), ".local", "bin", "claude.exe")'
       - 'server/internal/agent/config_claude_user_local_test.go:func TestLoadConfigMakesUserLocalClaudeDetectable(t *testing.T) {'
+
+  # ── 前端：edge relay / direct 双通道去重 ─────────────────────────────
+  - id: G-TZ
+    title: "edge 端 relay 与 direct 两条通道把同一个项目画两遍"
+    kind: fix
+    symptom: "pc 边控端左栏出现两段同名 projects，各自带同一条会话，文本与时间一致、只有颜色不同（直连行用节点色，relay 行用 PALETTE[0]）。直连 /api/sessions?multi_root=1 只返回一个组，说明是前端按两个节点标识各拉了一次同一台 edge。"
+    why: "必须保留：relay 只是同一节点的兜底通道，不是第二个节点。节点身份只在启动时探测一次、失败即永久放弃，直连行拿不到 instanceId，relay 行晚到也无法按实例合并；会话组去重键又只看 _nodeId::rootId，两条通道各留一份组。修法：身份探测失败后按冷却期在节点表变化时重试；会话组去重优先用托管根 root_path（只归一分隔符与结尾斜杠，不折大小写）作物理项目身份，缺路径时退回 _nodeId::rootId，跨节点同名项目（路径不同）仍各保留一份。合上游丢掉后 edge 会重新出现双份 projects。"
+    boundary: "只改前端身份学习与会话组去重；不改节点表存储、relay 隧道与服务端 /api/sessions，也不按显示名或 rootId 全局去重。"
+    files:
+      - web/src/app/nodeIdentitySync.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useMultiProjectSessions.ts
+      - web/src/services/session/groupScope.ts
+    tests:
+      - web/tests/edge-relay-direct-dedup.test.ts
+    anchors:
+      - 'docs/superpowers/plans/2026-11-30-edge-relay-direct-dedup.md:Scope IDs: G-TZ'
+      - 'docs/plans/README.md:edge 端 relay / direct 两路径重复渲染'
+      - 'web/src/services/session/groupScope.ts:export function multiProjectGroupScope('
+      - 'web/src/app/useMultiProjectSessions.ts:multiProjectGroupScope(g as any, managedRootByKeyRef.current'
+      - 'web/src/app/nodeIdentitySync.ts:export function shouldProbeNodeIdentity('
+      - 'web/src/app/realtimeWsHandlers.ts:learnNodeIdentitiesOnce();'
+      - 'web/tests/edge-relay-direct-dedup.test.ts:同一实例的 relay/direct 节点标识按物理 root_path 合并成一个项目组'
