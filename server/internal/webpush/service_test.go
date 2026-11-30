@@ -20,7 +20,7 @@ func TestBuildSessionPayloadMatchesNativeReplyShape(t *testing.T) {
 		EventID:      "event-1",
 	})
 
-	if payload.Title != "实现通知 · 完成" {
+	if payload.Title != "实现通知 · 会话完成" {
 		t.Fatalf("title = %q（提醒不带项目/mindfs 前缀）", payload.Title)
 	}
 	if payload.Body != "已经完成 Web Push 接入" {
@@ -49,7 +49,7 @@ func TestBuildAskUserPayloadRequiresInteraction(t *testing.T) {
 		Summary:      "请选择实现方式",
 	})
 
-	if payload.Title != "计划 · 需要输入" {
+	if payload.Title != "计划 · 会话需要你回答" {
 		t.Fatalf("title = %q（提醒不带项目/mindfs 前缀）", payload.Title)
 	}
 	if !payload.RequireInteraction || !payload.Renotify {

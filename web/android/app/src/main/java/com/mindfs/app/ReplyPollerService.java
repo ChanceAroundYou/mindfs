@@ -16,6 +16,7 @@ import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.service.notification.StatusBarNotification;
 import androidx.core.content.ContextCompat;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -113,6 +114,8 @@ public class ReplyPollerService extends Service {
     private static final String REPLY_GROUP_KEY = "com.mindfs.app.REPLY_NOTIFICATIONS";
     private static final int FOREGROUND_ID = 750001;
     private static final int NOTIFICATION_BASE_ID = 760000;
+    // notificationIdFor 的哈希空间：进程重启后靠这个区间从系统通知里认回自己的提醒。
+    private static final int ALERT_ID_SPAN = 100000;
     // 长轮询：服务端空等最长 20s（隔着反向代理，25s 会先被代理掐断），客户端读超时留 10s 余量。
     private static final int WAIT_TIMEOUT_SECONDS = 20;
     private static final int WAIT_READ_TIMEOUT_MS = 30_000;
@@ -156,8 +159,8 @@ public class ReplyPollerService extends Service {
     private final Set<HttpURLConnection> openConnections =
         Collections.synchronizedSet(new HashSet<HttpURLConnection>());
     // 已投递的完成/提问提醒：合并器会把已完成条目剪掉，stopAll 只能靠这份清单撤销通知。
-    private final Set<Integer> alertNotificationIds =
-        Collections.synchronizedSet(new HashSet<Integer>());
+    // 常驻上限由 ResidentAlertNotifications 控制：最多 5 条，新的顶掉最旧。
+    private final ResidentAlertNotifications alertNotifications = new ResidentAlertNotifications();
     private volatile boolean running = false;
     private String apiBaseUrl = "";
     // 单节点兜底的长轮询整条地址（前端随 apiBaseUrl 成对下发）；空串时走老配置的兜底拼接。
@@ -491,11 +494,11 @@ public class ReplyPollerService extends Service {
         for (ReplyStateMerger.Entry entry : tracked) {
             notificationManager.cancel(notificationIdFor(entry));
         }
-        synchronized (alertNotificationIds) {
-            for (Integer id : alertNotificationIds) {
+        synchronized (alertNotifications) {
+            for (Integer id : alertNotifications.snapshot()) {
                 notificationManager.cancel(id);
             }
-            alertNotificationIds.clear();
+            alertNotifications.clear();
         }
         for (String k : notified) {
             String[] parts = k.split("\u001f", 3);
@@ -1030,6 +1033,7 @@ public class ReplyPollerService extends Service {
                 entry.summary = safe(item.optString("summary", ""));
                 entry.updatedAt = safe(item.optString("updatedAt", ""));
                 entry.subSession = item.optBoolean("subSession", false);
+                entry.taskSession = item.optBoolean("taskSession", false);
                 entry.silent = item.optBoolean("silent", false);
                 String st = safe(item.optString("status", ""));
                 entry.replying = "replying".equalsIgnoreCase(st) || item.optBoolean("active", false);
@@ -1055,7 +1059,9 @@ public class ReplyPollerService extends Service {
                     item.optString("sessionTitle", ""),
                     item.optString("summary", ""),
                     item.optBoolean("subSession", false),
-                    item.optBoolean("silent", false)));
+                    item.optBoolean("silent", false),
+                    item.optBoolean("taskSession", false),
+                    item.optString("kind", "")));
             }
         }
         return snapshot;
@@ -1258,6 +1264,8 @@ public class ReplyPollerService extends Service {
             entry.summary = completion.summary;
             entry.replying = false;
             entry.subSession = completion.subSession;
+            entry.taskSession = completion.taskSession;
+            entry.kind = completion.kind;
             entry.silent = completion.silent;
             postAlert("done", entry);
             vibrateReplyCompletion();
@@ -1538,6 +1546,19 @@ public class ReplyPollerService extends Service {
         return "";
     }
 
+    private List<Integer> seedAlertNotificationsFromSystem() {
+        Map<Integer, Long> postedAt = new HashMap<>();
+        for (StatusBarNotification notification : notificationManager.getActiveNotifications()) {
+            int id = notification.getId();
+            if (id >= NOTIFICATION_BASE_ID && id < NOTIFICATION_BASE_ID + ALERT_ID_SPAN) {
+                postedAt.put(id, notification.getPostTime());
+            }
+        }
+        List<Integer> ids = new ArrayList<>(postedAt.keySet());
+        ids.sort(Comparator.<Integer>comparingLong(postedAt::get).thenComparingInt(Integer::intValue));
+        return alertNotifications.reseed(ids);
+    }
+
     private void postAlert(String kind, ReplyStateMerger.Entry state) {
         String stateKey = state.key();
         recordAlert(kind, state, viewingKey.equals(stateKey) && !viewingKey.isEmpty());
@@ -1545,7 +1566,7 @@ public class ReplyPollerService extends Service {
         if (!viewingKey.isEmpty() && viewingKey.equals(stateKey)) {
             return;
         }
-        String title = buildReplyTitle(state, "awaiting".equals(kind) ? "需要你回答" : "完成");
+        String title = buildReplyTitle(state, alertStatusLabel(kind, state));
         String text = state.summary;
         Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launchIntent == null) launchIntent = new Intent(this, MainActivity.class);
@@ -1554,7 +1575,18 @@ public class ReplyPollerService extends Service {
         launchIntent.putExtra("rootId", state.rootId);
         launchIntent.putExtra("sessionKey", state.sessionKey);
         int id = notificationIdFor(state);
-        alertNotificationIds.add(id);
+        synchronized (alertNotifications) {
+            if (alertNotifications.isEmpty()) {
+                // 服务进程重启后内存集合是空的，但系统通知还在：先把它们按发布时间排好，
+                // 否则第 6 条新提醒只会顶掉本进程刚发的，旧的 5 条仍挂在通知栏。
+                for (Integer evicted : seedAlertNotificationsFromSystem()) {
+                    notificationManager.cancel(evicted);
+                }
+            }
+            for (Integer evicted : alertNotifications.add(id)) {
+                notificationManager.cancel(evicted);
+            }
+        }
         PendingIntent pi = PendingIntent.getActivity(this, id, launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -1578,16 +1610,24 @@ public class ReplyPollerService extends Service {
     }
 
     private void updateForegroundNotification(List<ReplyStateMerger.Entry> live) {
-        if (live == null || live.isEmpty()) {
+        // 「N 个会话回复中」只统计用户正盯着的那层会话。子代理的续轮已被服务端补标
+        // subSession，这里也必须排除，否则父任务还在跑时通知栏会凭空多出一串子会话。
+        List<ReplyStateMerger.Entry> visible = new ArrayList<>();
+        if (live != null) {
+            for (ReplyStateMerger.Entry entry : live) {
+                if (!entry.subSession) visible.add(entry);
+            }
+        }
+        if (visible.isEmpty()) {
             // 极简静默
             try { startForegroundCompat(FOREGROUND_ID, buildIdleNotification()); }
             catch (RuntimeException ex) { notificationManager.notify(FOREGROUND_ID, buildIdleNotification()); }
             return;
         }
         // 常驻通知只报状态，不带项目/会话名：它整天挂在通知栏，名字属于隐私噪音。
-        String text = live.size() == 1 ? "有会话正在回复" : live.size() + " 个会话回复中";
+        String text = visible.size() == 1 ? "有会话正在回复" : visible.size() + " 个会话回复中";
         // 恰好一个 live 会话才直达；零个或多个不替用户选（target 为 null 时只拉起 App）。
-        ReplyStateMerger.Entry target = live.size() == 1 ? live.get(0) : null;
+        ReplyStateMerger.Entry target = visible.size() == 1 ? visible.get(0) : null;
         Notification n = buildIdleNotification(text, target);
         try { startForegroundCompat(FOREGROUND_ID, n); }
         catch (RuntimeException ex) { notificationManager.notify(FOREGROUND_ID, n); }
@@ -1940,6 +1980,10 @@ public class ReplyPollerService extends Service {
     }
 
     // 提醒标题不再带项目名 / MindFS 前缀：那只是重复的标识，还会把「mindfs」字样带进文案。
+    private String alertStatusLabel(String alertKind, ReplyStateMerger.Entry state) {
+        return AlertLabels.statusLabel(alertKind, state.taskSession, state.kind);
+    }
+
     private String buildReplyTitle(ReplyState state, String status) {
         return buildReplyItemTitle(state, status);
     }
@@ -2075,7 +2119,7 @@ public class ReplyPollerService extends Service {
 
     // 每会话一条通知：id 必须把节点也算进去，否则两台机器上同名 root/session 会互相覆盖。
     static int notificationIdFor(String nodeId, String rootId, String sessionKey) {
-        return NOTIFICATION_BASE_ID + Math.abs(compositeKey(nodeId, rootId, sessionKey).hashCode() % 100000);
+        return NOTIFICATION_BASE_ID + Math.abs(compositeKey(nodeId, rootId, sessionKey).hashCode() % ALERT_ID_SPAN);
     }
 
     private static int notificationIdFor(ReplyStateMerger.Entry entry) {

@@ -31,7 +31,7 @@ import java.util.List;
  */
 final class ReplyCompletionFeed {
     /** Newest completions to surface after a long offline stretch; older ones are consumed silently. */
-    static final int MAX_ALERTS = 8;
+    static final int MAX_ALERTS = 5;
     private static final char CURSOR_SEPARATOR = '\u001f';
 
     /** Where this client has consumed up to, per server process (epoch) and per monotonic seq. */
@@ -83,11 +83,14 @@ final class ReplyCompletionFeed {
         final String sessionTitle;
         final String summary;
         final boolean subSession;
+        final boolean taskSession;
         /** 任务内部步骤（工作流节点回合）：与 subSession 一样静默，只跳过完成提醒。 */
         final boolean silent;
+        /** "task" = 看板任务终态；空 = 普通会话回合。 */
+        final String kind;
 
         Completion(long seq, String rootId, String rootTitle, String sessionKey, String sessionTitle,
-                   String summary, boolean subSession, boolean silent) {
+                   String summary, boolean subSession, boolean silent, boolean taskSession, String kind) {
             this.seq = seq;
             this.rootId = safe(rootId);
             this.rootTitle = safe(rootTitle);
@@ -96,6 +99,8 @@ final class ReplyCompletionFeed {
             this.summary = safe(summary);
             this.subSession = subSession;
             this.silent = silent;
+            this.taskSession = taskSession;
+            this.kind = safe(kind);
         }
     }
 

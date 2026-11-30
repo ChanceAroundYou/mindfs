@@ -235,6 +235,13 @@ func (h *HTTPHandler) replyingCompletionsPayload(r *http.Request, items []Sessio
 		if item.SubSession {
 			payloadItem["subSession"] = true
 		}
+		if item.TaskSession {
+			// 任务会话标记：完成仍是「会话完成」，终态另有「任务完成」。
+			payloadItem["taskSession"] = true
+		}
+		if item.Kind != "" {
+			payloadItem["kind"] = item.Kind
+		}
 		if item.Silent {
 			// 任务内部步骤的回合（工作流节点）：客户端只推进状态，不弹完成提醒。
 			payloadItem["silent"] = true
@@ -283,6 +290,10 @@ func (h *HTTPHandler) replyingSessionsPayload(r *http.Request, items []ReplyingS
 		if item.SubSession {
 			// 子会话标记：客户端用它跳过完成提醒（父会话那一轮还在跑）。
 			payloadItem["subSession"] = true
+		}
+		if item.TaskSession {
+			// 任务会话标记：完成仍是「会话完成」，终态另有「任务完成」。
+			payloadItem["taskSession"] = true
 		}
 		if item.Silent {
 			// 同上，但语义是「任务内部的一步」（工作流节点回合）。

@@ -86,6 +86,22 @@ test("心跳模块：30s 一次，关页 beacon，回前台补心跳", async () 
   );
 });
 
+test("service worker 只保留最多 5 条常驻通知", async () => {
+  const vite = read("vite.config.ts");
+  const start = vite.indexOf("async function pruneResidentNotifications");
+  assert.ok(start > 0, "缺 pruneResidentNotifications");
+  const prune = vite.slice(start, vite.indexOf('self.addEventListener("push"', start));
+  assert.match(vite, /MAX_RESIDENT_NOTIFICATIONS\s*=\s*5/, "上限必须是 5");
+  assert.match(prune, /getNotifications\(\)/, "必须读取当前通知列表");
+  assert.match(prune, /\.close\(\)/, "超出上限必须关闭最旧的通知");
+  const push = vite.slice(vite.indexOf('self.addEventListener("push"'));
+  assert.ok(
+    push.indexOf("pruneResidentNotifications") > 0 &&
+      push.indexOf("pruneResidentNotifications") < push.indexOf("showNotification("),
+    "裁剪必须发生在新通知显示前",
+  );
+});
+
 test("service worker 在零窗口时自愈上报关页", async () => {
   const vite = read("vite.config.ts");
   const sw = vite.slice(vite.indexOf("async function reportClosedPageToServer"));

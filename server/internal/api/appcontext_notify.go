@@ -9,9 +9,55 @@ import (
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/channels/feishu"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/notify"
 	"mindfs/server/internal/session"
 )
+
+// notifyTaskTerminal 在看板任务进入成功/失败/取消时发「任务完成」类提醒。
+//
+// 任务会话的普通回合仍按「会话完成」提醒（它确实结束了一轮对话）；这里的终态行
+// 是额外的、只针对看板任务的「任务完成 / 任务失败 / 任务已取消」提醒。
+func (s *AppContext) notifyTaskTerminal(rootID string, detail kanban.TaskDetail) {
+	if s == nil {
+		return
+	}
+	task := detail.Task
+	status := strings.TrimSpace(task.Status)
+	s.mu.Lock()
+	if s.taskTerminalNotified == nil {
+		s.taskTerminalNotified = make(map[string]string)
+	}
+	if s.taskTerminalNotified[task.ID] == status {
+		s.mu.Unlock()
+		return
+	}
+	s.taskTerminalNotified[task.ID] = status
+	s.mu.Unlock()
+	if status != kanban.StatusSuccess && status != kanban.StatusFail && status != kanban.StatusCancelled {
+		return
+	}
+
+	taskTitle := strings.TrimSpace(task.Name)
+	if taskTitle == "" && task.TaskNumber > 0 {
+		taskTitle = "任务 #" + strconv.Itoa(task.TaskNumber)
+	}
+	if taskTitle == "" {
+		taskTitle = task.ID
+	}
+	payload := notify.BuildTaskPayload(notify.TaskNotification{
+		RootID:     rootID,
+		TaskID:     task.ID,
+		TaskTitle:  taskTitle,
+		SessionKey: task.MainSessionKey,
+		Status:     status,
+		Summary:    task.ResultSummary,
+	})
+	if payload.Type != "" {
+		s.notifyPayload(context.Background(), payload.Tag, payload)
+	}
+	s.GetSessionStreamHub().BroadcastTaskCompletion(rootID, task.ID, taskTitle, status, task.ResultSummary)
+}
 
 func (s *AppContext) notifySessionDone(rootID, sessionKey, requestID string, pending PendingSessionSnapshot) {
 	if s == nil {
@@ -38,6 +84,7 @@ func (s *AppContext) notifySessionDone(rootID, sessionKey, requestID string, pen
 		SessionTitle: sessionTitle,
 		Summary:      summary,
 		EventID:      eventID,
+		TaskSession:  pending.TaskSession,
 	})
 	s.notifyPayload(context.Background(), eventID, payload)
 }
@@ -64,6 +111,7 @@ func (s *AppContext) notifyAskUserIfNeeded(rootID, sessionKey string, event *Str
 	if !ok || toolCall.Kind != agenttypes.ToolKindAskUser {
 		return
 	}
+	_, taskSession := s.sessionTurnOrigin(rootID, sessionKey)
 	payload := notify.BuildSessionPayload(notify.SessionNotification{
 		Type:         "session.ask_user",
 		RootID:       rootID,
@@ -72,6 +120,7 @@ func (s *AppContext) notifyAskUserIfNeeded(rootID, sessionKey string, event *Str
 		SessionTitle: s.sessionTitle(rootID, sessionKey),
 		Summary:      askUserSummary(toolCall),
 		EventID:      "session.ask_user:" + rootID + ":" + sessionKey + ":" + toolCall.CallID,
+		TaskSession:  taskSession,
 	})
 	s.notifyPayload(context.Background(), notify.EventID(payload), payload)
 }

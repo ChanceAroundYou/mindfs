@@ -10,6 +10,8 @@ to resume their old TODOs or baselines.
 
 ## Active
 
+- [通知一致性](../superpowers/plans/2026-11-30-notification-consistency.md)
+
 - [会话视图加载修复](2026-11-29-session-view-loading-repair.md) — Plan 2026-11-29：深链保留 node、同步刷新尾部窗口、空轮次占位。验收见[验收文档](2026-11-29-session-view-loading-repair-acceptance.md)。未推送/部署/重启。
 
 - [子会话树收展与整行选中](../superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md) — Plan 2026-11-29，Scope: G-SP。默认全收；删掉 selected/running 祖先链、load-more 等其它收展入口；按钮移到灯/时间左侧，单右/单下/双下三态循环（子会话 ≤3 条时单下即全部，再点收起）；选中会话整行高亮对齐任务组。本机前端已安装，未推送、未重启。

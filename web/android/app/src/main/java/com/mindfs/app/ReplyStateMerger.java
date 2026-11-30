@@ -33,6 +33,8 @@ final class ReplyStateMerger {
         String sessionTitle = "";
         String summary = "";
         String updatedAt = "";
+        /** 完成账本行类型："task" = 看板任务终态；空 = 普通会话回合。 */
+        String kind = "";
         boolean replying = true;
         boolean awaiting = false;
         /**
@@ -40,6 +42,8 @@ final class ReplyStateMerger {
          * 子任务回来的那一下不该弹提醒 —— 用户要的是「活干完了」。
          */
         boolean subSession = false;
+        /** 看板任务会话：提问时标题用「任务需要你回答」，完成仍是「会话完成」。 */
+        boolean taskSession = false;
         /**
          * 任务内部的一步（工作流节点回合 / 看板内部续轮）。与 subSession 一样只跳过
          * **完成提醒**，不影响「正在回复」指示灯与 awaiting 提醒。

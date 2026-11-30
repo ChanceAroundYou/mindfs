@@ -18527,6 +18527,7 @@ groups:
       - server/internal/notify/task_payload_test.go
       - server/internal/webpush/service_test.go
       - web/tests/web-push-presence.test.mjs
+      - web/tests/reply-poller-notification-click.test.mjs
       - web/android/app/src/test/java/com/mindfs/app/AlertLabelsTest.java
       - web/android/app/src/test/java/com/mindfs/app/ResidentAlertNotificationsTest.java
       - web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java

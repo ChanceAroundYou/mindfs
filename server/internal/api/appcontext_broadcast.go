@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -190,7 +191,25 @@ func (s *AppContext) SetSessionPendingReply(rootID, sessionKey, sessionTitle, mi
 // 与 SetSessionPendingReply 同理：返回的 id 是收尾时唯一能定位「这一轮」的凭据。
 func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string) string {
 	s.ClearTaskAuxFlagsForSession(rootID, sessionKey)
-	return s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false)
+	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false)
+	subSession, taskSession := s.sessionTurnOrigin(rootID, sessionKey)
+	s.GetSessionStreamHub().SetPendingTurnOrigin(sessionKey, turnID, subSession, taskSession)
+	return turnID
+}
+
+// sessionTurnOrigin 只从会话元数据取身份：这是**续轮**也能拿到的真值。
+// 首轮子代理 attach 另走 SetPendingReply；但从第二轮起所有消息都走
+// BroadcastSessionUserMessageAt，那里只能靠这里的 DB 元数据补标。
+func (s *AppContext) sessionTurnOrigin(rootID, sessionKey string) (bool, bool) {
+	manager, err := s.GetSessionManager(rootID)
+	if err != nil {
+		return false, false
+	}
+	meta, err := manager.GetMeta(context.Background(), sessionKey)
+	if err != nil || meta == nil {
+		return false, false
+	}
+	return strings.TrimSpace(meta.ParentSessionKey) != "", strings.TrimSpace(meta.TaskID) != ""
 }
 
 // MarkPendingCompletionSilent 把当前这一轮标成「完成不提醒」（见 StreamHub 同名方法）。
