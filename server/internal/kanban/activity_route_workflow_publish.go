@@ -25,6 +25,21 @@ type workflowPublishCard struct {
 // 两档判据见 workflowPublishNeedsApproval：项目级新条目直接写目录；全局条目与
 // 「改已有」只落一张待批准卡，等人点批准 —— Router 永远不能自己把人该批的事批了。
 func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.tasks != nil {
+		engine, err := s.tasks.TaskEngine(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if engine.Engine == EngineWorkflow {
+			run, err := s.tasks.WorkflowRunByID(ctx, engine.WorkflowRunID)
+			if err != nil {
+				return err
+			}
+			if ProjectStatusFromRun(run) != StatusSuccess {
+				return fmt.Errorf("save_workflow requires a successful workflow run (status=%s)", ProjectStatusFromRun(run))
+			}
+		}
+	}
 	req, err := s.workflowPublishRequest(ctx, action)
 	if err != nil {
 		return err

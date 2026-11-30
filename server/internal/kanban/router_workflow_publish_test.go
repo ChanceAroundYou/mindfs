@@ -14,6 +14,13 @@ import (
 func newPublishFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowStore) {
 	t.Helper()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-publish", "run-publish", twoAgentGraph())
+	run.NodeStates = map[string]string{}
+	for _, node := range run.Graph.Nodes {
+		run.NodeStates[node.ID] = NodeRunSuccess
+	}
+	if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
+		t.Fatalf("mark publish fixture run successful: %v", err)
+	}
 	workflows := NewWorkflowStoreAt(t.TempDir())
 	svc.Workflows = workflows
 	task, err := store.GetTask(context.Background(), run.TaskID)
@@ -53,6 +60,27 @@ func publishAction(scope string) RouterAction {
 		Graph:        &graph,
 		Reason:       "这个任务反复用到同一套步骤",
 	}
+}
+
+func TestApplySaveWorkflowRejectsIncompleteRun(t *testing.T) {
+	store, svc, _, root := newWorkflowCommentFixture(t, "task-publish-incomplete", "run-publish-incomplete", twoAgentGraph())
+	task, err := store.GetTask(context.Background(), "task-publish-incomplete")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	activity, err := svc.ActivityServiceForRoot(task.RootID)
+	if err != nil {
+		t.Fatalf("ActivityServiceForRoot: %v", err)
+	}
+	decision := &RouterDecision{ID: "decision-incomplete", TaskID: task.ID, RootID: task.RootID}
+	err = activity.applyRouteSaveWorkflow(context.Background(), decision, task, publishAction(WorkflowScopeProject))
+	if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
+		t.Fatalf("incomplete save error = %v, want successful-run guard", err)
+	}
+	if got := len(publishCards(t, store, task.ID)); got != 0 {
+		t.Fatalf("incomplete run created %d publish cards", got)
+	}
+	_ = root
 }
 
 func publishCards(t *testing.T, store *TaskStore, taskID string) []*TaskActivity {
