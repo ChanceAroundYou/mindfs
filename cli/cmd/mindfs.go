@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -54,6 +55,14 @@ func main() {
 		return
 	}
 	if handled, err := runServiceTaskCommand(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// profile 管理是纯命令行入口：只读写指针与状态，绝不启动或重启服务。
+	if handled, err := runProfileCommand(os.Args[1:], os.Stdout); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -108,7 +117,7 @@ func main() {
 	configFlag := flag.String("config", "", "mindfs startup config file; defaults to <config-dir>/config.json when present. Command-line flags override file values")
 	agentConfigFlag := flag.String("agent-config", "", "extra agents.json file for customizable agent(ACP-protocol) and shell")
 	notifyScriptFlag := flag.String("notify-script", "", "executable script for notification events; receives JSON payload on stdin")
-	roleFlag := flag.String("role", "", "node role: control (default, serves UI + control plane) or worker (data plane only)")
+	roleFlag := flag.String("role", "", "node role: controller (default, UI + authoritative control plane), worker (data plane only, optional relay), or edge (UI + control-plane replica/proxy)")
 	routerModeFlag := flag.String("router-mode", "", "task router mode: off (default), shadow, route, coordinate")
 	routerAgentFlag := flag.String("router-agent", "", "task router agent name (default claude)")
 	routerModelFlag := flag.String("router-model", "", "task router model; empty = agent default")
@@ -151,11 +160,189 @@ func main() {
 	keyFlag := flag.String("key", "", "TLS private key file (PEM); auto-generated if empty with -tls")
 	_ = flag.CommandLine.Parse(normalizeTaskRootFirstArgs(os.Args[1:]))
 	explicitFlags := visitedFlags(flag.CommandLine)
-	startupCfg, err := loadStartupConfig(*configFlag)
+	// 只读命令（--version/-task/-status/-update/-stop/-remove/--desktop…）以及
+	// 「已有服务可复用」的分支只做纯读：绝不 CheckPendingStale / Rollback /
+	// MarkBootAttempt / MarkFailure。真正要在本进程起服务时才在下面进入 boot 契约。
+	readCfg, _, readErr := loadStartupConfigReadOnly(*configFlag)
+	cmdAddr, cmdTLS := effectiveListenFlags(readCfg, explicitFlags, *addr, *tlsFlag)
+	cmdForeground := *foreground
+	if readCfg.Foreground != nil && !explicitFlags["foreground"] {
+		cmdForeground = *readCfg.Foreground
+	}
+	requireReadConfig := func() {
+		if readErr != nil {
+			fmt.Fprintln(os.Stderr, readErr.Error())
+			os.Exit(1)
+		}
+	}
+	// startServiceBootFailure 用于 MarkBootAttempt 之后、app.Start 之前的失败：
+	// 和 ready 前 app.Start 失败走同一条 MarkFailure → Rollback 链路。
+	startServiceBootFailure := func(boot startupProfile, cause error) {
+		fmt.Fprintln(os.Stderr, failProfileBoot(boot, cause).Error())
+		os.Exit(1)
+	}
+	internalAutoStart := autoStartBoot || *internalAutoStartFlag
+	if internalAutoStart {
+		*foreground = true
+		*autoStart = false
+	}
+	if *serveFlag {
+		*foreground = true
+	}
+	if *versionFlag {
+		printVersion()
+		return
+	}
+	if strings.TrimSpace(*taskNumber) != "" {
+		requireReadConfig()
+		rootID := ""
+		if flag.NArg() > 0 {
+			rootID = flag.Arg(0)
+		}
+		if err := handleTaskCommand(cmdAddr, cmdTLS, rootID, strings.TrimSpace(*taskNumber)); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+	if *uninstallFlag {
+		printUninstallCommand()
+		return
+	}
+	internalRestart := os.Getenv(internalRestartEnvKey) == "1"
+	daemonMode := os.Getenv(daemonEnvKey) == "1"
+	if internalRestart {
+		log.Printf("[mindfs] internal restart detected addr=%s root_arg_count=%d", cmdAddr, flag.NArg())
+	}
+
+	hasRootArg := flag.NArg() > 0
+	root := "."
+	if hasRootArg {
+		root = flag.Arg(0)
+	}
+	absRoot := ""
+	// 命令路径用的 pid/log 路径只依赖只读解析出的 addr；服务端真正用哪份配置
+	// 要等 boot 解析（可能回滚）后再算一次。
+	stateDir, err := ensureStateDir()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
+	pidPath, logPath, err := servicePaths(stateDir, cmdAddr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+
+	if *updateFlag {
+		requireReadConfig()
+		if err := handleUpdateCommand(context.Background(), cmdAddr, cmdTLS); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *statusFlag {
+		requireReadConfig()
+		if err := printServiceStatus(cmdAddr, cmdTLS, pidPath, logPath); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+	if *stop {
+		requireReadConfig()
+		if err := stopService(cmdAddr, cmdTLS, pidPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(os.Stdout, "mindfs service already stopped")
+				return
+			}
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stdout, "mindfs service stopped")
+		return
+	}
+	if *restart {
+		if err := stopService(cmdAddr, cmdTLS, pidPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+	}
+
+	if *remove {
+		requireReadConfig()
+		absRoot, err = filepath.Abs(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		if err := handleRemoveRoot(cmdAddr, cmdTLS, absRoot); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stdout, "removed managed directory:", absRoot)
+		return
+	}
+
+	// 套壳模式：Windows 下双击（无参数）/ 显式 --desktop 都走这里。
+	// 显式带其它 flag 或位置参数时保持旧行为（起服务 + 浏览器），脚本与老快捷方式不受影响。
+	desktopMode := desktopEntry(runtime.GOOS, len(os.Args), *desktopFlag, *serveFlag, cmdForeground,
+		internalAutoStart, internalRestart, daemonMode)
+	if desktopMode {
+		requireReadConfig()
+		_, nodeName := nodeIdentity(readCfg)
+		if strings.TrimSpace(nodeName) == "" {
+			nodeName, _ = os.Hostname()
+		}
+		if err := runDesktopShell(desktopShellConfig{
+			Addr:     cmdAddr,
+			UseTLS:   cmdTLS,
+			NodeName: nodeName,
+			StateDir: stateDir,
+			LogPath:  logPath,
+		}); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+
+	if !internalRestart && !*restart && serverRunning(cmdAddr, cmdTLS) {
+		requireReadConfig()
+		fmt.Fprintf(os.Stdout, "server already running on %s, reusing existing process\n", cmdAddr)
+		rootID := ""
+		if hasRootArg {
+			absRoot, err = filepath.Abs(root)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err.Error())
+				os.Exit(1)
+			}
+			rootInfo, err := addManagedDir(cmdAddr, cmdTLS, absRoot)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err.Error())
+				os.Exit(1)
+			}
+			rootID = rootInfo.ID
+			fmt.Fprintln(os.Stdout, "added managed directory:", rootInfo.RootPath)
+		}
+		if !internalAutoStart {
+			if err := openTarget(cmdAddr, cmdTLS, rootID); err != nil {
+				reportOpenTargetError(os.Stderr, err)
+			}
+		}
+		return
+	}
+
+	// 到这里才确认本进程真要起服务：此时才进入 boot 契约
+	// （CheckPendingStale → ResolveForBoot → MarkBootAttempt → 读取/校验 → app.Start）。
+	startupCfg, startupBoot, err := loadStartupConfigWithProfile(*configFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+	startupSel := startupBoot.Selection
 	if err := applyStartupConfig(startupCfg, explicitFlags, startupFlags{
 		Addr:                          addr,
 		WebPush:                       webPushFlag,
@@ -205,110 +392,22 @@ func main() {
 		FeishuLarkCLI:                 &feishuLarkCLI,
 		FeishuCardTTLHours:            &feishuCardTTLHours,
 	}); err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-		os.Exit(1)
+		startServiceBootFailure(startupBoot, err)
 	}
 	routerSupervisionMode, routerSupervisionRetries, routerSupervisionRunActions, routerSupervisionActions, routerSupervisionQuotaHold = routerSupervision(startupCfg)
-	internalAutoStart := autoStartBoot || *internalAutoStartFlag
-	if internalAutoStart {
-		*foreground = true
-		*autoStart = false
-	}
-	if *serveFlag {
-		*foreground = true
-	}
-	if *versionFlag {
-		printVersion()
-		return
-	}
-	if strings.TrimSpace(*taskNumber) != "" {
-		rootID := ""
-		if flag.NArg() > 0 {
-			rootID = flag.Arg(0)
-		}
-		if err := handleTaskCommand(*addr, *tlsFlag, rootID, strings.TrimSpace(*taskNumber)); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		return
-	}
-	if *uninstallFlag {
-		printUninstallCommand()
-		return
-	}
-	internalRestart := os.Getenv(internalRestartEnvKey) == "1"
-	daemonMode := os.Getenv(daemonEnvKey) == "1"
-	if internalRestart {
-		log.Printf("[mindfs] internal restart detected addr=%s root_arg_count=%d", *addr, flag.NArg())
-	}
 
-	hasRootArg := flag.NArg() > 0
-	root := "."
-	if hasRootArg {
-		root = flag.Arg(0)
-	}
-	absRoot := ""
-	stateDir, err := ensureStateDir()
+	// boot 可能回滚到另一份配置，addr 随之变化；pid/log 路径按最终配置重算。
+	stateDir, err = ensureStateDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-		os.Exit(1)
+		startServiceBootFailure(startupBoot, fmt.Errorf("state dir: %w", err))
 	}
-	pidPath, logPath, err := servicePaths(stateDir, *addr)
+	pidPath, logPath, err = servicePaths(stateDir, *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-		os.Exit(1)
+		startServiceBootFailure(startupBoot, fmt.Errorf("service paths: %w", err))
 	}
 	// 后台实例没有终端可看（Windows 上连黑框都没有了），日志落盘，和 systemd/launchd 一致。
 	if internalAutoStart {
 		redirectBackgroundLogs(logPath)
-	}
-
-	if *updateFlag {
-		if err := handleUpdateCommand(context.Background(), *addr, *tlsFlag); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		return
-	}
-
-	if *statusFlag {
-		if err := printServiceStatus(*addr, *tlsFlag, pidPath, logPath); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		return
-	}
-	if *stop {
-		if err := stopService(*addr, *tlsFlag, pidPath); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				fmt.Fprintln(os.Stdout, "mindfs service already stopped")
-				return
-			}
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		fmt.Fprintln(os.Stdout, "mindfs service stopped")
-		return
-	}
-	if *restart {
-		if err := stopService(*addr, *tlsFlag, pidPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-	}
-
-	if *remove {
-		absRoot, err = filepath.Abs(root)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		if err := handleRemoveRoot(*addr, *tlsFlag, absRoot); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		fmt.Fprintln(os.Stdout, "removed managed directory:", absRoot)
-		return
 	}
 
 	if !daemonMode && !internalRestart && !internalAutoStart {
@@ -322,6 +421,7 @@ func main() {
 				*keyFlag,
 				*agentConfigFlag,
 				*notifyScriptFlag,
+				*configFlag,
 			)
 			if _, err := configureAutoStart(logPath, autoArgs); err != nil {
 				fmt.Fprintf(os.Stderr, "mindfs autostart warning: %v\n", err)
@@ -333,84 +433,23 @@ func main() {
 		}
 	}
 
-	// 套壳模式：Windows 下双击（无参数）/ 显式 --desktop 都走这里。
-	// 显式带其它 flag 或位置参数时保持旧行为（起服务 + 浏览器），脚本与老快捷方式不受影响。
-	desktopMode := desktopEntry(runtime.GOOS, len(os.Args), *desktopFlag, *serveFlag, *foreground,
-		internalAutoStart, internalRestart, daemonMode)
-	if desktopMode {
-		_, nodeName := nodeIdentity(startupCfg)
-		if strings.TrimSpace(nodeName) == "" {
-			nodeName, _ = os.Hostname()
-		}
-		if err := runDesktopShell(desktopShellConfig{
-			Addr:     *addr,
-			UseTLS:   *tlsFlag,
-			NodeName: nodeName,
-			StateDir: stateDir,
-			LogPath:  logPath,
-		}); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		return
-	}
-
-	if !internalRestart && !*restart && serverRunning(*addr, *tlsFlag) {
-		fmt.Fprintf(os.Stdout, "server already running on %s, reusing existing process\n", *addr)
-		rootID := ""
-		if hasRootArg {
-			absRoot, err = filepath.Abs(root)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootInfo, err := addManagedDir(*addr, *tlsFlag, absRoot)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootID = rootInfo.ID
-			fmt.Fprintln(os.Stdout, "added managed directory:", rootInfo.RootPath)
-		}
-		if !internalAutoStart {
-			if err := openTarget(*addr, *tlsFlag, rootID); err != nil {
-				reportOpenTargetError(os.Stderr, err)
-			}
-		}
-		return
-	}
-
-	// 控制面同步配置在起服务之前解析：token 读不到就别起，而不是等健康检查
-	// 超时后只留一句「服务没起来」。角色此时已由 applyStartupConfig 填好 ——
-	// 默认开启只对控制面节点成立，worker 上整段跳过。
-	controlSyncCfg, err := controlSyncOptions(startupCfg, *roleFlag, effectiveConfigPath(*configFlag))
+	// control_sync / relay / 证书 / 节点身份都在 app.Start 之前解析；任何失败
+	// 都必须 MarkFailure → Rollback，不能留下一个永远不 ready 的 pending。
+	serviceOpts, err := prepareServiceBoot(startupBoot, startupCfg, *roleFlag, *certFlag, *keyFlag, *tlsFlag)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
-
-	// 本机身份：显式 node.id/name 原样交给 app，缺省规则（主控 home/主控，
-	// 边缘取 control_sync.instance_id，worker 取主机名）与 mindfs-server 共用一份。
-	nodeID, nodeName := nodeIdentity(startupCfg)
-
-	// Resolve TLS certificate/key paths when TLS is enabled.
-	resolvedCert, resolvedKey := *certFlag, *keyFlag
-	if *tlsFlag && (resolvedCert == "" || resolvedKey == "") {
-		resolvedCert, resolvedKey, err = app.EnsureTLSCert(*certFlag, *keyFlag)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-	}
+	controlSyncCfg, relayCfg := serviceOpts.ControlSync, serviceOpts.Relay
+	nodeID, nodeName := serviceOpts.NodeID, serviceOpts.NodeName
+	resolvedCert, resolvedKey := serviceOpts.CertFile, serviceOpts.KeyFile
 
 	if !*foreground && !daemonMode && !internalRestart {
 		if err := startBackgroundProcess(logPath); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
+			startServiceBootFailure(startupBoot, fmt.Errorf("start background process: %w", err))
 		}
 		if err := waitForServer(*addr, *tlsFlag, 8*time.Second); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
+			startServiceBootFailure(startupBoot, fmt.Errorf("wait for server: %w", err))
 		}
 		rootID := ""
 		fmt.Fprintln(os.Stdout, "mindfs service started")
@@ -439,16 +478,29 @@ func main() {
 	restoreDefaultSignalsAfterCancellation(ctx, cancel)
 	defer cancel()
 	if err := writePIDFile(pidPath); err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-		os.Exit(1)
+		startServiceBootFailure(startupBoot, fmt.Errorf("write pid file: %w", err))
 	}
 	defer removePIDFile(pidPath)
 
 	errCh := make(chan error, 1)
+	startupReady := make(chan struct{})
+	var readyOnce sync.Once
+	onReady := func() {
+		readyOnce.Do(func() {
+			if startupBoot.Store != nil {
+				if err := startupBoot.Store.MarkGood(startupSel.Name); err != nil {
+					log.Printf("[profile] mark good %q: %v", startupSel.Name, err)
+				}
+			}
+			close(startupReady)
+		})
+	}
 	go func() {
 		errCh <- app.Start(ctx, *addr, app.StartOptions{
 			Version:                            version,
 			Args:                               os.Args[1:],
+			Profile:                            startupSel,
+			OnReady:                            onReady,
 			NodeID:                             nodeID,
 			NodeName:                           nodeName,
 			AgentConfigPath:                    *agentConfigFlag,
@@ -493,6 +545,7 @@ func main() {
 			LiveCompactColdRailTokens:          liveCompactColdRailTokens,
 			LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
 			ControlSync:                        controlSyncCfg,
+			Relay:                              relayCfg,
 			SessionHygiene:                     sessionHygieneOptions(startupCfg),
 			Worktree:                           worktreeOptions(startupCfg),
 			SessionMaintenance:                 sessionMaintenanceOptions(startupCfg),
@@ -512,9 +565,9 @@ func main() {
 			}),
 		})
 	}()
-	if err := waitForServer(*addr, *tlsFlag, 8*time.Second); err != nil {
+	if err := waitForStartup(*addr, startupReady, errCh, 8*time.Second); err != nil {
 		cancel()
-		fmt.Fprintln(os.Stderr, err.Error())
+		fmt.Fprintln(os.Stderr, rollbackStartupFailure(startupBoot, startupReady, err).Error())
 		os.Exit(1)
 	}
 	rootID := ""

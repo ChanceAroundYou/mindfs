@@ -59,7 +59,7 @@ online_alive() {
 }
 
 # 注意：部署前缀 /mindfs 下健康检查是 **`/mindfs/health`**，裸 `/health` 是 404
-# （实测：裸 404、带前缀 200 `{"ok":true,"role":"control"}`）。前缀由构建期
+# （实测：裸 404、带前缀 200 `{"ok":true,"role":"controller"}`）。前缀由构建期
 # `-X mindfs/internal/deploy.Prefix` 决定，所以这里必须跟着 $ISO_BASE 走。
 iso_health() { curl -sf --max-time 3 "$ISO_URL/health"; }
 iso_up() { iso_health >/dev/null 2>&1; }

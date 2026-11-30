@@ -15,12 +15,13 @@ import (
 // 域名常量与 spec §5 的域清单一一对应。域名字符串会进数据库、日志与冲突卡，
 // 不要在这里加别名（`users` 和 `account` 各写一半，合并时就再也对不上了）。
 const (
-	DomainUsers       = "users"
-	DomainPreferences = "preferences"
-	DomainNodes       = "nodes"
-	DomainPrompts     = "prompts"
-	DomainPins        = "pins"
-	DomainWorkflows   = "workflows"
+	DomainUsers             = "users"
+	DomainPreferences       = "preferences"
+	DomainNodes             = "nodes"
+	DomainPrompts           = "prompts"
+	DomainPins              = "pins"
+	DomainWorkflows         = "workflows"
+	DomainControllerBinding = "controller_binding"
 )
 
 // Domain 把一个控制面存储翻译成记录流。

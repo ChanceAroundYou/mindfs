@@ -93,18 +93,47 @@ func TestExplicitFlagOverridesConfigFile(t *testing.T) {
 	}
 }
 
-// 未知 role 值原样传给 app：归一化（回落 control）在 server/app 里做，
-// 这里够不着 nodeinfo（Go internal 规则，根 module 不能 import server/internal）。
-// 这条钉住的是「cli/cmd 不自己猜 role」，归一化本身的语义由 nodeinfo 的测试守。
-func TestUnknownRoleValuePassesThroughUnchanged(t *testing.T) {
+// 未知 role 值在启动入口就拒绝：profile 校验与其他 profile 走同一套矩阵，
+// 不再依赖 server/app 的归一化偷偷回落。
+func TestUnknownRoleValueIsRejectedAtStartup(t *testing.T) {
 	writeConfig(t, `{"role":"nonsense"}`)
 
-	cfg, err := loadStartupConfig("")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := loadStartupConfig(""); err == nil {
+		t.Fatal("unknown role must fail startup, not pass through")
 	}
-	if got := applyRole(cfg, map[string]bool{}); got != "nonsense" {
-		t.Fatalf("cli/cmd 应原样传递 role 由 app 归一化，却拿到 %q", got)
+}
+
+// worker 不允许启用 control_sync；显式 -config 与 legacy default 一样要挡住。
+func TestWorkerWithEnabledControlSyncIsRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config string
+	}{
+		{name: "explicit", config: `{"role":"worker","control_sync":{"enabled":true}}`},
+		{name: "legacy default", config: `{"role":"worker","control_sync":{"enabled":true}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", dir)
+			explicit := ""
+			if tc.name == "explicit" {
+				explicit = filepath.Join(dir, "custom.json")
+				if err := os.WriteFile(explicit, []byte(tc.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := filepath.Join(dir, "mindfs", "config.json")
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(tc.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := loadStartupConfig(explicit); err == nil {
+				t.Fatalf("%s: worker + enabled control_sync must fail", tc.name)
+			}
+		})
 	}
 }
 
@@ -499,5 +528,29 @@ func TestFeishuM2M4ConfigComesFromFileOnly(t *testing.T) {
 		t.Fatal("短 token 必须报错")
 	} else if strings.Contains(err.Error(), "short") {
 		t.Fatalf("错误里不能回显 token: %v", err)
+	}
+}
+
+func TestExposedAddrWarning(t *testing.T) {
+	for _, tc := range []struct {
+		addr string
+		want bool
+	}{
+		{addr: "0.0.0.0:7331", want: true},
+		{addr: ":7331", want: true},
+		{addr: "127.0.0.1:7331"},
+		{addr: "192.168.1.6:7331"},
+		{addr: ""},
+	} {
+		got := exposedAddrWarning(&tc.addr)
+		if tc.want && !strings.Contains(got, "all interfaces") {
+			t.Fatalf("addr=%q warning=%q", tc.addr, got)
+		}
+		if !tc.want && got != "" {
+			t.Fatalf("addr=%q unexpected warning %q", tc.addr, got)
+		}
+	}
+	if got := exposedAddrWarning(nil); got != "" {
+		t.Fatalf("nil addr warning = %q", got)
 	}
 }

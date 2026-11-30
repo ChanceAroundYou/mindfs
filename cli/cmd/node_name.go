@@ -103,7 +103,7 @@ func ValidateNodeName(name string) (string, error) {
 	}
 	lower := strings.ToLower(trimmed)
 	switch lower {
-	case "local", "home", "primary", "control", "worker", "mindfs":
+	case "local", "home", "primary", "control", "controller", "worker", "edge", "mindfs":
 		return "", fmt.Errorf("%q 是保留名称，请换一个", trimmed)
 	}
 	return trimmed, nil

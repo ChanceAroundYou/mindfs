@@ -61,6 +61,8 @@ func (s *Store) migrateOnce(ctx context.Context) error {
 		// 名字一变，其他设备 sync 到的节点地址就跟着变，所以它必须稳定、
 		// 且由主控掌握（边控端只上报候选名，见 RelayHub）。
 		"relay_name": "relay_name TEXT NOT NULL DEFAULT ''",
+		// 拨入角色：旧记录（包括控制器上的 edge）默认 edge，旧库免迁移填值。
+		"role": "role TEXT NOT NULL DEFAULT 'edge'",
 	}); err != nil {
 		return err
 	}
@@ -74,6 +76,8 @@ func (s *Store) migrateOnce(ctx context.Context) error {
 		// 变更流已清理到哪一条 rev（含）。rev 分配、HeadRev 与保留窗口缺口判据
 		// 共用它 —— 见 PruneChanges。
 		"pruned_through_rev": "pruned_through_rev INTEGER NOT NULL DEFAULT 0",
+		// 已导入的交接快照哈希：同一份快照重复导入必须是 no-op。
+		"transfer_snapshot_hash": "transfer_snapshot_hash TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}

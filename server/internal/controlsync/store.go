@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS state (
 	mode TEXT NOT NULL DEFAULT '',
 	base_rev INTEGER NOT NULL DEFAULT 0,
 	last_primary_at TEXT NOT NULL DEFAULT '',
-	last_error TEXT NOT NULL DEFAULT ''
+	last_error TEXT NOT NULL DEFAULT '',
+	transfer_snapshot_hash TEXT NOT NULL DEFAULT ''
 );
 -- local_seq 给「本地这次改动」发号：change_id 必须随内容前进（见 PutPending），
 -- 而主节点按它去重，所以序号只能一条道递增、不能复用。
@@ -110,6 +111,47 @@ CREATE TABLE IF NOT EXISTS edges (
 	last_seen_at TEXT NOT NULL,
 	revoked_at TEXT NOT NULL DEFAULT ''
 );
+-- 独立的 relay 凭证：与控制面 token 分开签发、分开吊销。
+-- 这里只存 sha256(token)，明文只在签发响应里出现一次；TTL 编在明文里（见 store_relay_tokens.go）。
+CREATE TABLE IF NOT EXISTS relay_tokens (
+	instance_id TEXT PRIMARY KEY,
+	token_hash TEXT NOT NULL,
+	role TEXT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	last_used_at TEXT NOT NULL DEFAULT '',
+	revoked_at TEXT NOT NULL DEFAULT ''
+);
+-- 账户级 controller 归属：权威只在 controller，edge 通过 controller_binding 域同步副本。
+-- previous_controller 留一次交接痕迹；lease 只是存活提示，裁决靠 generation + 显式 takeover。
+CREATE TABLE IF NOT EXISTS controller_bindings (
+	account_id TEXT PRIMARY KEY,
+	controller_id TEXT NOT NULL,
+	controller_instance_id TEXT NOT NULL DEFAULT '',
+	generation INTEGER NOT NULL DEFAULT 0,
+	lease_expires_at TEXT NOT NULL DEFAULT '',
+	previous_controller TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
+-- 主控交接状态机。generation 是交接时从 controller_bindings 推出来的下一次
+-- 版本号；committed_at 非空即「已经越过不可回滚点」，abort 必须 409。
+CREATE TABLE IF NOT EXISTS controller_transfers (
+	id TEXT PRIMARY KEY,
+	from_controller_id TEXT NOT NULL,
+	from_instance_id TEXT NOT NULL,
+	to_controller_id TEXT NOT NULL,
+	to_instance_id TEXT NOT NULL,
+	target_role TEXT NOT NULL,
+	account_ids TEXT NOT NULL,
+	generation INTEGER NOT NULL DEFAULT 0,
+	state TEXT NOT NULL,
+	snapshot_rev INTEGER NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	committed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS controller_transfers_state ON controller_transfers(state);
 `
 
 // Store 是同步索引库的句柄。它只存「记录快照、变更日志、待回传、冲突现场」，

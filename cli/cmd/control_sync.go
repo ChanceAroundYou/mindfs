@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mindfs/internal/profile"
 	"mindfs/server/app"
 )
 
@@ -19,17 +20,21 @@ const controlSyncTokenFileName = "control_sync.token"
 var errSyncTokenMissing = errors.New("control_sync: token file missing")
 
 // effectiveConfigPath 返回本进程实际读的 config.json 路径：显式 -config 优先，
-// 否则用缺省路径。配对要把 control_sync 段写回这个文件 —— 写到别处等于
-// 「配对成功」写进一份没人读的文件，重启后回到原样。
+// 否则用 internal/profile 解析出的当前 profile 配置。配对要把 control_sync 段写回
+// 这个文件 —— 写到别处等于「配对成功」写进一份没人读的文件，重启后回到原样。
 func effectiveConfigPath(explicit string) string {
 	if path := strings.TrimSpace(explicit); path != "" {
 		return path
 	}
-	path, ok := defaultStartupConfigPath()
-	if !ok {
+	dir, err := autoStartConfigDir()
+	if err != nil {
 		return ""
 	}
-	return path
+	sel, err := profile.NewStore(dir).Resolve("")
+	if err != nil {
+		return ""
+	}
+	return sel.ConfigPath
 }
 
 // controlSyncOptions 把 config.json 的 control_sync 段翻成启动参数。
@@ -40,17 +45,20 @@ func effectiveConfigPath(explicit string) string {
 //   - role 缺省 primary。主节点的 token 由装配层在该路径上生成（首次上线不该要求
 //     用户先手搓密钥）；边缘的 token 由配对流程落到 token_file，还没配上时进
 //     「等配对」档（PendingPairing）—— 服务照常起、只挂配对端点，见下面的 default 分支。
-func controlSyncOptions(cfg startupConfig, nodeRole string, configPath string) (*app.ControlSyncOptions, error) {
-	// 这里只判断唯一需要分叉的那一档：根 module 不能 import server/internal，
-	// 拿不到 nodeinfo.Normalize。语义与它一致 —— 小写去空白后是 "worker" 才是 worker，
-	// 零值与未知值都按 control 处理。
-	if strings.EqualFold(strings.TrimSpace(nodeRole), "worker") {
-		return nil, nil
-	}
+func controlSyncOptions(cfg startupConfig, nodeRole string, sel profile.Selection) (*app.ControlSyncOptions, error) {
 	cs := cfg.ControlSync
 	enabled := true
 	if cs != nil && cs.Enabled != nil {
 		enabled = *cs.Enabled
+	}
+	// 这里只判断唯一需要分叉的那一档：根 module 不能 import server/internal，
+	// 拿不到 nodeinfo.Normalize。语义与它一致 —— 小写去空白后是 "worker" 才是 worker，
+	// 零值与未知值都按 control 处理。
+	if strings.EqualFold(strings.TrimSpace(nodeRole), "worker") {
+		if cs != nil && enabled {
+			return nil, errors.New("worker profile 不得启用 control_sync（worker 只提供数据面）")
+		}
+		return nil, nil
 	}
 	if !enabled {
 		return nil, nil
@@ -69,11 +77,12 @@ func controlSyncOptions(cfg startupConfig, nodeRole string, configPath string) (
 		relayBaseURL = strings.TrimSpace(stringValue(cs.RelayBaseURL))
 	}
 	if tokenFile == "" {
-		dir, err := autoStartConfigDir()
-		if err != nil {
-			return nil, fmt.Errorf("control_sync: resolve config dir: %w", err)
+		// 缺省 token 必须落在本次启动解析出的 profile 运行时目录：legacy default
+		// 沿用 <config-dir>/control_sync.token，新 profile 用 profiles/<name>/。
+		if strings.TrimSpace(sel.TokenDir) == "" {
+			return nil, errors.New("control_sync: resolve config dir")
 		}
-		tokenFile = filepath.Join(dir, controlSyncTokenFileName)
+		tokenFile = filepath.Join(sel.TokenDir, controlSyncTokenFileName)
 	}
 	opts := &app.ControlSyncOptions{
 		Enabled:      true,
@@ -82,7 +91,7 @@ func controlSyncOptions(cfg startupConfig, nodeRole string, configPath string) (
 		PrimaryURL:   primaryURL,
 		CAFile:       caFile,
 		TokenFile:    tokenFile,
-		ConfigPath:   configPath,
+		ConfigPath:   sel.ConfigPath,
 		RelayName:    relayName,
 		RelayBaseURL: relayBaseURL,
 	}

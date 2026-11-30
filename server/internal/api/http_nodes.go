@@ -22,8 +22,11 @@ import (
 // 记得同步白名单，否则 worker 上的 CLI 直连会被守卫拦掉。
 func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h.NodeRole == nodeinfo.RoleWorker &&
+		if !nodeinfo.Normalize(string(h.NodeRole)).Capabilities().CanServeControlPlane() &&
 			nodeinfo.IsControlPlane(r.URL.Path) &&
+			// 目标端要用 relay token POST ready/abort 并轮询 GET transfer；
+			// 端点自身做调用方鉴权，这里不能只按角色挡掉。
+			!isTransferPath(r.URL.Path) &&
 			!h.isLocalCLIRequest(r) {
 			respondError(w, http.StatusForbidden, errInvalidRequest("node_is_worker"))
 			return
@@ -39,15 +42,14 @@ func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler
 //	role/static 供前端决定要不要给它 UI 入口：static=false 的节点点了
 //	「在新窗口打开」只会撞 403，不如入口干脆不显示。
 func (h *HTTPHandler) handleNodeInfo(w http.ResponseWriter, _ *http.Request) {
-	respondJSON(w, http.StatusOK, map[string]any{
-		"id":      strings.TrimSpace(h.NodeID),
-		"name":    strings.TrimSpace(h.NodeName),
-		"role":    string(nodeinfo.Normalize(string(h.NodeRole))),
-		"version": h.Version,
-		// 问的是「现在打得开页面吗」，所以与真实服务路径同源：只用镜像出页面的边缘
-		// 也算 static=true，否则前端会把这个节点的「打开网页」入口藏掉。
-		"static": h.servingStaticDir() != "",
-	})
+	body := rolePayload(h.NodeRole)
+	body["id"] = strings.TrimSpace(h.NodeID)
+	body["name"] = strings.TrimSpace(h.NodeName)
+	body["version"] = h.Version
+	// 问的是「现在打得开页面吗」，所以与真实服务路径同源：只用镜像出页面的边缘
+	// 也算 static=true，否则前端会把这个节点的「打开网页」入口藏掉。
+	body["static"] = h.servingStaticDir() != ""
+	respondJSON(w, http.StatusOK, body)
 }
 
 func (h *HTTPHandler) handleNodesList(w http.ResponseWriter, _ *http.Request) {

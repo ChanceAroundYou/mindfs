@@ -76,6 +76,26 @@ func TestDesktopAppURLFollowsDeployPrefix(t *testing.T) {
 	}
 }
 
+func TestDesktopConsoleURLFollowsDeployPrefix(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		prefix string
+		cfg    desktopShellConfig
+		want   string
+	}{
+		{"根部署", "", desktopShellConfig{Addr: "127.0.0.1:7332"}, "http://127.0.0.1:7332/local/"},
+		{"带前缀", "/mindfs", desktopShellConfig{Addr: "127.0.0.1:7332"}, "http://127.0.0.1:7332/mindfs/local/"},
+		{"TLS 与通配地址", "/mindfs", desktopShellConfig{Addr: "0.0.0.0:7332", UseTLS: true}, "https://127.0.0.1:7332/mindfs/local/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withDeployPrefix(t, c.prefix)
+			if got := c.cfg.consoleURL(); got != c.want {
+				t.Fatalf("consoleURL = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestDesktopTitleFallsBackToProductName(t *testing.T) {
 	if got, want := (desktopShellConfig{NodeName: "  书房 PC  "}).title(), brand.Name()+" · 书房 PC"; got != want {
 		t.Fatalf("title = %q, want %q", got, want)
@@ -219,6 +239,30 @@ func TestFetchDesktopNodeName(t *testing.T) {
 		t.Fatalf("非 200 应返回空串，实际 %q", got)
 	}
 	if got := fetchDesktopNodeName(desktopShellConfig{Addr: "127.0.0.1:1"}); got != "" {
+		t.Fatalf("连不上应返回空串，实际 %q", got)
+	}
+}
+
+// 托盘身份标签取 /health；旧主控的 legacyRole 只作兜底，中文映射在 trayRoleLabel 里。
+func TestFetchDesktopRole(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, `{"ok":true,"role":"worker"}`, "worker"},
+		{200, `{"ok":true,"role":"edge"}`, "edge"},
+		{200, `{"ok":true,"role":"controller","legacyRole":"control"}`, "controller"},
+		{200, `{"legacyRole":"control"}`, "control"},
+		{200, `{"role":"   "}`, ""},
+		{200, `not json`, ""},
+		{503, `{"role":"worker"}`, ""},
+	} {
+		if got := fetchDesktopRole(httptestShell(t, c.status, c.body)); got != c.want {
+			t.Fatalf("status %d body %q: role = %q, want %q", c.status, c.body, got, c.want)
+		}
+	}
+	if got := fetchDesktopRole(desktopShellConfig{Addr: "127.0.0.1:1"}); got != "" {
 		t.Fatalf("连不上应返回空串，实际 %q", got)
 	}
 }

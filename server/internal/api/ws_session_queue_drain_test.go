@@ -58,14 +58,16 @@ func TestQueuedMessageRunsAfterTurnEnds(t *testing.T) {
 	}
 
 	hub := app.GetSessionStreamHub()
+	// 后台回合会原地刷新 manager 缓存里的 session 对象；测试只读本地副本。
+	chatKey, chatName := chat.Key, chat.Name
 	first := QueuedUserMessage{
 		ID:                 "first",
 		PendingUserMessage: PendingUserMessage{Content: "first", Agent: "codex", Model: "test-model", Timestamp: time.Now().UTC()},
 	}
-	if _, queued := hub.reserveOrQueueSessionMessage(root.ID, chat.Key, chat.Name, first); queued {
+	if _, queued := hub.reserveOrQueueSessionMessage(root.ID, chatKey, chatName, first); queued {
 		t.Fatal("第一条消息应当直接开跑，不该排队")
 	}
-	hub.EnqueueSessionMessage(root.ID, chat.Key, chat.Name, QueuedUserMessage{
+	hub.EnqueueSessionMessage(root.ID, chatKey, chatName, QueuedUserMessage{
 		ID:                 "second",
 		PendingUserMessage: PendingUserMessage{Content: "second", Agent: "codex", Model: "test-model", Timestamp: time.Now().UTC()},
 	})
@@ -73,17 +75,17 @@ func TestQueuedMessageRunsAfterTurnEnds(t *testing.T) {
 	h := &WSHandler{AppContext: app}
 	h.runSessionMessage(sessionMessageJob{
 		RootID:      root.ID,
-		Key:         chat.Key,
+		Key:         chatKey,
 		RequestID:   first.ID,
 		SessionType: session.TypeChat,
-		SessionName: chat.Name,
+		SessionName: chatName,
 		User:        first.PendingUserMessage,
 	})
 
 	// 第二轮由 startNextQueuedSessionMessage 起 goroutine，队列在返回前就该被取走。
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		_, queue, _ := hub.queueSnapshot(chat.Key)
+		_, queue, _ := hub.queueSnapshot(chatKey)
 		if len(queue) == 0 {
 			return
 		}

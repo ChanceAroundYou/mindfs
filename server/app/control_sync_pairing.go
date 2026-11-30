@@ -61,7 +61,7 @@ func newControlSyncPairer(opts *ControlSyncOptions, pending bool) api.ControlSyn
 // 这台机器此时仍是完整的 control 节点（出页面、跑本机 agent），只是控制面只有本机
 // 这一份、还没开始跟随任何主控端。
 func pendingPairingWiring(opts *ControlSyncOptions, nodeRole nodeinfo.Role) *controlSyncWiring {
-	if nodeRole == nodeinfo.RoleWorker {
+	if !nodeRole.Capabilities().CanHostControlSync {
 		// worker 不持有控制面、也不出页面，配对在它身上没有意义。
 		return nil
 	}

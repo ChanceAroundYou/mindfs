@@ -98,12 +98,30 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 	if got, want := trayTooltip(trayOptions{Addr: "0.0.0.0:7332", Label: "书房 PC"}), brand.Name()+" · 书房 PC · 0.0.0.0:7332"; got != want {
 		t.Fatalf("tooltip = %q, want %q", got, want)
 	}
+	if got, want := trayTooltip(trayOptions{Addr: "0.0.0.0:7332", Role: "edge"}), brand.Name()+" · 边控 · 0.0.0.0:7332"; got != want {
+		t.Fatalf("tooltip = %q, want %q (role label)", got, want)
+	}
+	if got, want := trayTooltip(trayOptions{Addr: "0.0.0.0:7332", Role: "control"}), brand.Name()+" · 主控 · 0.0.0.0:7332"; got != want {
+		t.Fatalf("legacy role tooltip = %q, want %q", got, want)
+	}
+	if got, want := trayTooltip(trayOptions{Addr: "0.0.0.0:7332", Role: "mystery"}), brand.Name()+" · 0.0.0.0:7332"; got != want {
+		t.Fatalf("unknown role tooltip = %q, want %q (no label)", got, want)
+	}
+	for role, want := range map[string]string{
+		"controller": "主控", "control": "主控", "worker": "运行节点", "edge": "边控", "": "", "other": "",
+	} {
+		if got := trayRoleLabel(role); got != want {
+			t.Fatalf("trayRoleLabel(%q) = %q, want %q", role, got, want)
+		}
+	}
 
 	// 托盘随套壳进程一起搬到登录会话：服务进程在 Session 0，图标根本不可见。
 	// 菜单项顺序固定，退出保持 101 —— 换 ID 等于把行为换到别的项上。
-	items := trayMenuItems()
+	items := trayMenuItems(trayOptions{Role: "worker"})
 	want := []trayMenuItem{
+		{Label: "角色：运行节点", Disabled: true},
 		{ID: menuOpenWindowID, Label: "打开主界面"},
+		{ID: menuOpenConsoleID, Label: "打开身份控制台"},
 		{ID: menuOpenBrowserID, Label: "在浏览器中打开"},
 		{ID: menuCheckUpdateID, Label: "检查更新"},
 		{ID: menuOpenDataDirID, Label: "打开数据目录"},
@@ -111,12 +129,15 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 		{ID: menuQuitID, Label: "退出"},
 	}
 	if len(items) != len(want) {
-		t.Fatalf("menu must be window/browser/update/data/uninstall/quit, got %v", items)
+		t.Fatalf("menu has %d items, want %d: %v", len(items), len(want), items)
 	}
 	for i := range want {
 		if items[i] != want[i] {
 			t.Fatalf("menu[%d] = %+v, want %+v", i, items[i], want[i])
 		}
+	}
+	if len(trayMenuItems(trayOptions{})) != len(want)-1 {
+		t.Fatal("unknown role must not add a menu label")
 	}
 	for _, c := range []struct {
 		name string
@@ -129,6 +150,7 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 		{"check-update", menuCheckUpdateID, 104},
 		{"open-data-dir", menuOpenDataDirID, 105},
 		{"uninstall", menuUninstallID, 106},
+		{"open-console", menuOpenConsoleID, 107},
 	} {
 		if c.got != c.want {
 			t.Fatalf("menu id %s = %d, want %d", c.name, c.got, c.want)

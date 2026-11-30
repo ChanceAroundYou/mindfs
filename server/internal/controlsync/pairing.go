@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,15 @@ type PairRequest struct {
 	Token      string // 主控端 token_file 的内容
 	InstanceID string // 本机在 /edges 名单里的名字，留空取主机名
 	CAFile     string // 自签/内网 CA；留空用系统根
+
+	// 可选的控制器归属声明。留空（旧 edge 的常态）时探测请求完全不带这些头，
+	// 主控端也不会触碰绑定表。显式配置时把本机 controller 身份与所管账户
+	// 一起送过去，让配对在写 token 之前就能撞出 409。
+	ControllerID         string   `json:"controller_id,omitempty"`
+	ControllerInstanceID string   `json:"controller_instance_id,omitempty"`
+	ControllerGeneration int64    `json:"controller_generation,omitempty"`
+	Accounts             []string `json:"accounts,omitempty"`
+	Takeover             bool     `json:"takeover,omitempty"`
 }
 
 // PairResult 是配对成功后可展示的事实，不含 token。
@@ -90,7 +100,7 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 	if err := probePrimaryHealth(ctx, client, base); err != nil {
 		return PairResult{}, err
 	}
-	head, err := probePrimaryHead(ctx, client, base, token, instanceID)
+	head, err := probePrimaryHead(ctx, client, base, token, instanceID, req)
 	if err != nil {
 		return PairResult{}, err
 	}
@@ -100,6 +110,8 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 			head.SchemaVersion, SyncSchemaVersion)
 	}
 
+	oldToken, tokenReadErr := os.ReadFile(tokenFile)
+	hadOldToken := tokenReadErr == nil
 	if err := WriteSyncTokenFile(tokenFile, token); err != nil {
 		return PairResult{}, err
 	}
@@ -112,6 +124,21 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 	if err := config.UpdateJSONFile(configPath, func(doc map[string]any) error {
 		return applyPairing(doc, result, strings.TrimSpace(req.CAFile), tokenFile)
 	}); err != nil {
+		// 配置没写成，token 不能留在盘上：它会让「配对失败」看起来像已经配上了，
+		// 而且下次启动会拿一个主控端并不接受的 token 去同步。恢复原状（原本没有
+		// token 就删掉）比留下半个配对安全。
+		var restoreErr error
+		if hadOldToken {
+			restoreErr = os.WriteFile(tokenFile, oldToken, 0o600)
+		} else {
+			restoreErr = os.Remove(tokenFile)
+			if errors.Is(restoreErr, os.ErrNotExist) {
+				restoreErr = nil
+			}
+		}
+		if restoreErr != nil {
+			return PairResult{}, fmt.Errorf("%w（同时回滚 token 失败：%v）", err, restoreErr)
+		}
 		return PairResult{}, err
 	}
 	return result, nil
@@ -124,8 +151,10 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {
 	// 边缘要出页面（主控端不可达时靠它继续用），而 role=worker 的节点根本不注入
 	// 静态目录 —— 留着 worker 会让「配对成功」表现为一个 403 的空页面。
+	// 三角色模型里边控就是 role=edge；旧值 control + control_sync.role=edge 仍能归一，
+	// 但新写回配置直接用新值，避免继续制造两套表达。
 	if role, _ := doc["role"].(string); strings.EqualFold(strings.TrimSpace(role), "worker") {
-		doc["role"] = "control"
+		doc["role"] = "edge"
 	}
 	section, ok := doc["control_sync"].(map[string]any)
 	if !ok {
@@ -176,8 +205,8 @@ func probePrimaryHealth(ctx context.Context, client *http.Client, base *url.URL)
 	if !health.OK {
 		return fmt.Errorf("control_sync: %s reports unhealthy", endpoint.String())
 	}
-	if !strings.EqualFold(strings.TrimSpace(health.Role), "control") {
-		return fmt.Errorf("control_sync: %s is role=%q, pairing requires a control node",
+	if role := strings.ToLower(strings.TrimSpace(health.Role)); role != "controller" && role != "control" {
+		return fmt.Errorf("control_sync: %s is role=%q, pairing requires a controller node",
 			endpoint.String(), strings.TrimSpace(health.Role))
 	}
 	return nil
@@ -197,12 +226,23 @@ func hostnameOrEmpty() string {
 //
 // 401 / 404 的文案要分别点名：前者是 token 拷错了，后者是主控端没开同步 ——
 // 两者都表现为「配对失败」，但一个要去重新拷文件，一个要去主控端改配置。
-func probePrimaryHead(ctx context.Context, client *http.Client, base *url.URL, token, instanceID string) (HeadInfo, error) {
+func probePrimaryHead(ctx context.Context, client *http.Client, base *url.URL, token, instanceID string, claim PairRequest) (HeadInfo, error) {
 	endpoint := *base
 	endpoint.Path = joinSyncPath(base.Path, "/api/control-sync/head")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return HeadInfo{}, fmt.Errorf("control_sync: build head probe: %w", err)
+	}
+	// 旧 edge 不带账户头 → 主控端完全不碰 binding。
+	// 显式带账户时身份三元组必须齐，否则让主控端回 400 而不是静默跳过。
+	if len(claim.Accounts) > 0 {
+		req.Header.Set("X-MindFS-Controller-ID", strings.TrimSpace(claim.ControllerID))
+		req.Header.Set("X-MindFS-Controller-Instance", strings.TrimSpace(claim.ControllerInstanceID))
+		req.Header.Set("X-MindFS-Controller-Generation", strconv.FormatInt(claim.ControllerGeneration, 10))
+		req.Header.Set("X-MindFS-Accounts", strings.Join(claim.Accounts, ","))
+		if claim.Takeover {
+			req.Header.Set("X-MindFS-Takeover", "1")
+		}
 	}
 	if err := SignSyncRequest(req, token, instanceID, nil, time.Now()); err != nil {
 		return HeadInfo{}, err

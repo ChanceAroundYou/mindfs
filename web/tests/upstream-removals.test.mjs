@@ -169,6 +169,8 @@ for (const locale of ["zh-CN", "en-US"]) {
 // **只扫描述当前状态的文档**：docs/plans/ 与 docs/*-prd.md 是历史记录，它们提到 relay 是正确的。
 // （README 曾经「与 upstream/main 逐字节相同」—— 2026-11-07 起改成本 fork 自己的说明，
 //  上游门面由下面的条目检测钉住不许回来。）
+// fork 自 G-TI 起有 controller/worker relay 隧道，不能再把 relay 一词当删除信号。
+// 多节点文档只需禁上游公网 relay 残留；其余文档沿用原全禁正则。
 for (const file of [
   "AGENTS.md",
   "docs/multi-node-control-plane.md",
@@ -176,7 +178,10 @@ for (const file of [
   "docs/agent/rules/backend/layering.md",
 ]) {
   const src = fs.readFileSync(path.join(root, file), "utf8");
-  const hit = /\brelay\b|\be2ee\b|token-station/i.exec(src);
+  const pattern = file === "docs/multi-node-control-plane.md"
+    ? /\be2ee\b|token-station|relay\.a9gent\.com|公网访问本地服务/i
+    : /\brelay\b|\be2ee\b|token-station/i;
+  const hit = pattern.exec(src);
   assert.ok(!hit, `${file} 又把已删的 relay/e2ee 当成现存能力：${hit?.[0]}`);
 }
 

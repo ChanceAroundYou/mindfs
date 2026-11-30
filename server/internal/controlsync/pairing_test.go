@@ -140,7 +140,7 @@ func TestPairLeavesNothingOnFailure(t *testing.T) {
 			role:    "worker",
 			token:   pairTestToken,
 			schema:  SyncSchemaVersion,
-			wantSub: "requires a control node",
+			wantSub: "requires a controller node",
 		},
 		{
 			name:    "schema mismatch",
@@ -188,7 +188,60 @@ func TestPairLeavesNothingOnFailure(t *testing.T) {
 	}
 }
 
-// 显式把本机写成 worker 的配置，配对后必须纠正成 control：worker 不注入静态目录，
+// 配置落盘失败时 token 必须一起回滚：无论原来有没有 token，都不能留下
+// 「token 写成功、config 没写成功」的半个配对。
+func TestPairRestoresTokenWhenConfigWriteFails(t *testing.T) {
+	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion)
+	for _, tc := range []struct {
+		name   string
+		old    string
+		hasOld bool
+	}{
+		{name: "restores existing token", old: "old-token-value\n", hasOld: true},
+		{name: "removes new token when none existed", hasOld: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			tokenFile := filepath.Join(root, "control_sync.token")
+			if tc.hasOld {
+				if err := os.WriteFile(tokenFile, []byte(tc.old), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// 目录只读：CreateTemp/rename 必然失败，而读取原 config 不受影响。
+			roDir := filepath.Join(root, "ro")
+			if err := os.Mkdir(roDir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(roDir, 0o700) })
+			configPath := filepath.Join(roDir, "config.json")
+
+			if _, err := Pair(context.Background(), PairRequest{
+				PrimaryURL: srv.URL,
+				Token:      pairTestToken,
+				InstanceID: "edge1",
+				CAFile:     caFile,
+			}, tokenFile, configPath); err == nil {
+				t.Fatal("expected config write error")
+			}
+			body, err := os.ReadFile(tokenFile)
+			if tc.hasOld {
+				if err != nil {
+					t.Fatalf("old token lost: %v", err)
+				}
+				if string(body) != tc.old {
+					t.Fatalf("token = %q, want %q", body, tc.old)
+				}
+				return
+			}
+			if !os.IsNotExist(err) {
+				t.Fatalf("new token left behind: %v", err)
+			}
+		})
+	}
+}
+
+// 显式把本机写成 worker 的配置，配对后必须纠正成 edge：worker 不注入静态目录，
 // 「配对成功」会表现成一个 403 空页面。
 func TestPairPromotesWorkerRoleToControl(t *testing.T) {
 	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion)
@@ -208,8 +261,8 @@ func TestPairPromotesWorkerRoleToControl(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc["role"] != "control" {
-		t.Fatalf("role = %#v", doc["role"])
+	if doc["role"] != "edge" {
+		t.Fatalf("role = %#v, want edge after pairing a worker", doc["role"])
 	}
 }
 
@@ -254,5 +307,66 @@ func TestPairKeepsDeployPrefix(t *testing.T) {
 	}
 	if len(seen) != 2 || seen[0] != "/mindfs/health" || seen[1] != "/mindfs/api/control-sync/head" {
 		t.Fatalf("paths seen = %v", seen)
+	}
+}
+
+// 配对客户端只在显式声明账户时带 claim 头；旧 edge 的请求头必须逐字不变。
+// 主控回 409 时不能落 token / 改 config。
+func TestPairClaimHeadersAreOptIn(t *testing.T) {
+	var headHeaders http.Header
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "role": "control"})
+	})
+	mux.HandleFunc("/api/control-sync/head", func(w http.ResponseWriter, r *http.Request) {
+		headHeaders = r.Header.Clone()
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"controller_conflict","binding":{"account_id":"u_1","controller_id":"home"}}`))
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	caFile := writeServerCert(t, srv)
+	configPath, tokenFile := pairFixture(t)
+
+	_, err := Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "edge1", CAFile: caFile,
+	}, tokenFile, configPath)
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("旧 edge 冲突 err=%v", err)
+	}
+	for _, name := range []string{
+		"X-MindFS-Controller-ID", "X-MindFS-Controller-Instance",
+		"X-MindFS-Controller-Generation", "X-MindFS-Accounts", "X-MindFS-Takeover",
+	} {
+		if got := headHeaders.Get(name); got != "" {
+			t.Fatalf("旧配对带了 %s=%q", name, got)
+		}
+	}
+
+	_, err = Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "edge1", CAFile: caFile,
+		ControllerID: "hasee", ControllerInstanceID: "inst-b", ControllerGeneration: 3,
+		Accounts: []string{"u_1", "u_2"}, Takeover: true,
+	}, tokenFile, configPath)
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("带 claim 的配对冲突 err=%v", err)
+	}
+	want := map[string]string{
+		"X-MindFS-Controller-ID":         "hasee",
+		"X-MindFS-Controller-Instance":   "inst-b",
+		"X-MindFS-Controller-Generation": "3",
+		"X-MindFS-Accounts":              "u_1,u_2",
+		"X-MindFS-Takeover":              "1",
+	}
+	for name, value := range want {
+		if got := headHeaders.Get(name); got != value {
+			t.Fatalf("%s = %q, want %q", name, got, value)
+		}
+	}
+	if _, statErr := os.Stat(tokenFile); !os.IsNotExist(statErr) {
+		t.Fatalf("409 后落了 token：%v", statErr)
+	}
+	if body, readErr := os.ReadFile(configPath); !os.IsNotExist(readErr) {
+		t.Fatalf("409 后改了 config：%q / %v", body, readErr)
 	}
 }

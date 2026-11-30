@@ -64,7 +64,7 @@ func TestStartControlSyncDisabledIsNoOp(t *testing.T) {
 		"disabled": {Enabled: false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w, err := startControlSync(ctx, opts, nodeinfo.RoleControl, cfgDir, stores)
+			w, err := startControlSync(ctx, opts, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 			if err != nil || w != nil {
 				t.Fatalf("wiring=%v err=%v，未启用应 (nil,nil)", w, err)
 			}
@@ -84,8 +84,8 @@ func TestStartControlSyncRejectsWorkerNode(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
 	_, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, Token: syncTestToken,
-	}, nodeinfo.RoleWorker, cfgDir, stores)
-	if err == nil || !strings.Contains(err.Error(), "role=control") {
+	}, nodeinfo.RoleWorker, cfgDir, cfgDir, stores)
+	if err == nil || !strings.Contains(err.Error(), "role=worker") {
 		t.Fatalf("err = %v，worker 上应拒绝启用同步", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestStartControlSyncPrimaryGeneratesTokenFile(t *testing.T) {
 	tokenPath := filepath.Join(t.TempDir(), "control_sync.token")
 	w, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, TokenFile: tokenPath,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("主节点缺 token 时应生成一份，err = %v", err)
 	}
@@ -119,7 +119,7 @@ func TestStartControlSyncPrimaryWithoutTokenFileFails(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
 	_, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err == nil || !strings.Contains(err.Error(), "token_file is required") {
 		t.Fatalf("err = %v，没有 token_file 就无从生成，应拒绝启动", err)
 	}
@@ -132,7 +132,7 @@ func TestStartControlSyncRejectsWeakToken(t *testing.T) {
 	for _, token := range []string{"short", "1234567890123"} {
 		_, err := startControlSync(t.Context(), &ControlSyncOptions{
 			Enabled: true, Role: controlsync.RolePrimary, Token: token,
-		}, nodeinfo.RoleControl, cfgDir, stores)
+		}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 		if err == nil || !strings.Contains(err.Error(), "token") {
 			t.Fatalf("token %q 的 err = %v，弱 token 应拒绝启动", token, err)
 		}
@@ -146,7 +146,7 @@ func TestStartControlSyncPrimaryPublishesBaselineAtStartup(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
 	w, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, InstanceID: "home", Token: syncTestToken,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil || w == nil {
 		t.Fatalf("startControlSync: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestStartControlSyncPrimaryExposesPushAndFeed(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
 	w, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, InstanceID: "home", Token: syncTestToken,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("startControlSync: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestStartControlSyncEdgeWiresProxyAndMode(t *testing.T) {
 		InstanceID: "hasee",
 		PrimaryURL: "https://home.example:7331",
 		Token:      syncTestToken,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("startControlSync: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestStartControlSyncEdgeRejectsBadConfig(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := startControlSync(t.Context(), &tc.opts, nodeinfo.RoleControl, cfgDir, stores)
+			_, err := startControlSync(t.Context(), &tc.opts, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v，应含 %q", err, tc.want)
 			}
@@ -289,7 +289,15 @@ func TestStartControlSyncEdgeRejectsBadConfig(t *testing.T) {
 
 func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
-	domains, err := controlSyncDomains(cfgDir, stores)
+	store, err := controlsync.Open(filepath.Join(cfgDir, "control_sync.db"))
+	if err != nil {
+		t.Fatalf("Open binding store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(t.Context()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	domains, err := controlSyncDomains(store, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("controlSyncDomains: %v", err)
 	}
@@ -300,6 +308,7 @@ func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	for _, want := range []string{
 		controlsync.DomainUsers, controlsync.DomainPreferences, controlsync.DomainNodes,
 		controlsync.DomainWorkflows, controlsync.DomainPrompts, controlsync.DomainPins,
+		controlsync.DomainControllerBinding,
 	} {
 		if !got[want] {
 			t.Fatalf("缺域 %s：%v", want, got)
@@ -308,7 +317,7 @@ func TestControlSyncDomainsCoverAllSix(t *testing.T) {
 	// 少一份存储就少一个域，那会让副本「看起来能用」。必须显式失败。
 	missing := stores
 	missing.nodes = nil
-	if _, err := controlSyncDomains(cfgDir, missing); err == nil {
+	if _, err := controlSyncDomains(store, cfgDir, missing); err == nil {
 		t.Fatalf("缺 nodes 存储却建出了域列表")
 	}
 }
@@ -318,7 +327,7 @@ func TestControlSyncWrapRootCapturesLocalWrites(t *testing.T) {
 	cfgDir, stores := controlSyncFixture(t)
 	w, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, InstanceID: "home", Token: syncTestToken,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("startControlSync: %v", err)
 	}
@@ -360,7 +369,7 @@ func TestControlSyncWiresUIMirrorOnlyOnEdge(t *testing.T) {
 	edge, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RoleEdge, InstanceID: "hasee",
 		PrimaryURL: primary.URL, Token: syncTestToken, BuildVersion: "v1",
-	}, nodeinfo.RoleControl, edgeDir, edgeStores)
+	}, nodeinfo.RoleControl, edgeDir, edgeDir, edgeStores)
 	if err != nil {
 		t.Fatalf("edge startControlSync: %v", err)
 	}
@@ -377,7 +386,7 @@ func TestControlSyncWiresUIMirrorOnlyOnEdge(t *testing.T) {
 	prim, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, InstanceID: "home",
 		Token: syncTestToken, BuildVersion: "v1",
-	}, nodeinfo.RoleControl, primaryDir, primaryStores)
+	}, nodeinfo.RoleControl, primaryDir, primaryDir, primaryStores)
 	if err != nil {
 		t.Fatalf("primary startControlSync: %v", err)
 	}
@@ -397,7 +406,7 @@ func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {
 	edge, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RoleEdge, InstanceID: "hasee",
 		PrimaryURL: primary.URL, Token: syncTestToken, BuildVersion: "v1",
-	}, nodeinfo.RoleControl, edgeDir, edgeStores)
+	}, nodeinfo.RoleControl, edgeDir, edgeDir, edgeStores)
 	if err != nil {
 		t.Fatalf("edge startControlSync: %v", err)
 	}
@@ -416,7 +425,7 @@ func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {
 	prim, err := startControlSync(t.Context(), &ControlSyncOptions{
 		Enabled: true, Role: controlsync.RolePrimary, InstanceID: "home",
 		Token: syncTestToken, BuildVersion: "v1",
-	}, nodeinfo.RoleControl, primaryDir, primaryStores)
+	}, nodeinfo.RoleControl, primaryDir, primaryDir, primaryStores)
 	if err != nil {
 		t.Fatalf("primary startControlSync: %v", err)
 	}
@@ -452,7 +461,7 @@ func TestControlSyncWrapRootForwardsOnlyOnEdge(t *testing.T) {
 		PrimaryURL: primary.URL,
 		CAFile:     caPath,
 		Token:      syncTestToken,
-	}, nodeinfo.RoleControl, cfgDir, stores)
+	}, nodeinfo.RoleControl, cfgDir, cfgDir, stores)
 	if err != nil {
 		t.Fatalf("startControlSync: %v", err)
 	}

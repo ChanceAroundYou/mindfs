@@ -1,17 +1,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"mindfs/internal/profile"
 	"mindfs/server/app"
 )
 
@@ -49,6 +52,9 @@ type startupConfig struct {
 	// ControlSync 是控制面同步（离线优先本地控制面）。不配置 = 默认启用（只对
 	// control 节点成立；worker 整段跳过），见 controlSyncOptions。
 	ControlSync *startupControlSyncConfig `json:"control_sync"`
+	// Enrollment 是节点向 controller 登记/拨中继的独立配置段。
+	// worker 用它拨 relay 而不装配控制面；edge 用它替代从 control_sync 派生。
+	Enrollment *startupEnrollmentConfig `json:"enrollment"`
 	// Update 是自更新策略。不配置 = 只查不装（默认行为，也是唯一安全的默认值）。
 	Update *startupUpdateConfig `json:"update"`
 	// Node 是本机身份。不配置 = 主控 home/主控；边缘缺省取 control_sync.instance_id。
@@ -303,46 +309,274 @@ type startupFlags struct {
 	FeishuNodeID           *string
 }
 
+// startupProfile 把「启动时解析一次」的 store 与 selection 一起交给调用方：
+// store 用于 MarkBootAttempt / MarkGood / 回滚，selection 用于读配置、写配置与 token 路径。
+type startupProfile struct {
+	Store     *profile.Store
+	Selection profile.Selection
+}
+
 func loadStartupConfig(path string) (startupConfig, error) {
-	explicit := strings.TrimSpace(path) != ""
-	if !explicit {
-		// 不传 -config 时读 <config-dir>/config.json —— 缺省路径是这套配置
-		// 唯一的入口，否则「写个配置文件就能配」根本做不到（实测踩过：role 写进
-		// config.json 后不生效，因为压根没人去读它）。
-		resolved, ok := defaultStartupConfigPath()
-		if !ok {
-			return startupConfig{}, nil
-		}
-		path = resolved
+	cfg, _, err := loadStartupConfigWithProfile(path)
+	return cfg, err
+}
+
+// loadStartupConfigWithSelection 只在服务启动时使用：它带 boot 状态写入。
+func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {
+	cfg, boot, err := loadStartupConfigWithProfile(path)
+	return cfg, boot.Selection, err
+}
+
+// loadStartupConfigReadOnly 给只读/管理命令用：解析配置但绝不 CheckPendingStale、
+// 不 Rollback、不 MarkBootAttempt、不 MarkFailure，也不迁移 legacy 配置。
+// ResolveForRead 在有旧 <root>/config.json 时直接读它，不写 active-profile。
+func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {
+	boot, err := resolveStartupSelection(path, false)
+	if err != nil {
+		return startupConfig{}, startupProfile{}, err
 	}
-	payload, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		// 显式 -config 指到不存在的文件仍然报错：那是操作失误，值得看见。
-		// 缺省路径下的文件不存在是常态（大多数机器是单节点，没有 config.json）。
-		if !explicit {
-			return startupConfig{}, nil
-		}
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+	sel := boot.Selection
+	payload, err := os.ReadFile(sel.ConfigPath)
+	if errors.Is(err, os.ErrNotExist) && sel.Source != profile.SourceExplicit {
+		// 缺省路径没有配置是常态（大多数机器是单节点）。
+		return startupConfig{}, boot, nil
 	}
 	if err != nil {
-		return startupConfig{}, fmt.Errorf("read config %s: %w", path, err)
+		return startupConfig{}, boot, fmt.Errorf("read config %s: %w", sel.ConfigPath, err)
 	}
 	var cfg startupConfig
 	if err := json.Unmarshal(payload, &cfg); err != nil {
-		return startupConfig{}, fmt.Errorf("decode config %s: %w", path, err)
+		return startupConfig{}, boot, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err)
 	}
-	return cfg, nil
+	return cfg, boot, nil
 }
 
-// defaultStartupConfigPath 返回 <config-dir>/config.json；拿不到配置目录时返回 ok=false
-// （读不到就让零值生效，role 回到 control —— 与不配置时行为一致）。
-// 复用 autoStartConfigDir：它算的正是同一个 <UserConfigDir>/mindfs。
-func defaultStartupConfigPath() (string, bool) {
+// effectiveListenFlags 用「显式 flag 优先」的规则读出命令路径真正要用的
+// addr/tls，不改 flag 变量本身 —— 只读命令不该等到 boot 阶段才拿到配置值。
+func effectiveListenFlags(cfg startupConfig, explicit map[string]bool, addr string, tls bool) (string, bool) {
+	if cfg.Addr != nil && !explicit["addr"] {
+		addr = strings.TrimSpace(*cfg.Addr)
+	}
+	if cfg.TLS != nil && !explicit["tls"] {
+		tls = *cfg.TLS
+	}
+	return addr, tls
+}
+
+// resolveStartupSelection 解析本次进程该读哪份配置。forBoot=false 时没有任何
+// 状态写入：显式路径直接用，非显式走 Store.ResolveForRead。
+func resolveStartupSelection(path string, forBoot bool) (startupProfile, error) {
+	boot := startupProfile{}
+	if explicit := strings.TrimSpace(path); explicit != "" {
+		boot.Selection = explicitStartupSelection(explicit)
+		return boot, nil
+	}
 	dir, err := autoStartConfigDir()
 	if err != nil {
-		return "", false
+		return boot, fmt.Errorf("resolve config dir: %w", err)
 	}
-	return filepath.Join(dir, "config.json"), true
+	store := profile.NewStore(dir)
+	boot.Store = store
+	if !forBoot {
+		sel, err := store.ResolveForRead("")
+		if err != nil {
+			return boot, err
+		}
+		boot.Selection = sel
+		return boot, nil
+	}
+	// 服务启动契约：上次 pending 超时 → 回退 → ResolveForBoot（可能再次回退）
+	// → MarkBootAttempt。之后任何失败都走 failProfileBoot。
+	if stale := store.CheckPendingStale(time.Now(), 0); stale != "" {
+		if target, rbErr := store.Rollback(); rbErr != nil {
+			log.Printf("[profile] pending profile %q stale, rollback failed: %v", stale, rbErr)
+		} else if target != "" {
+			log.Printf("[profile] pending profile %q timed out; rolled back to %q", stale, target)
+		}
+	}
+	resolved, err := store.ResolveForBoot("")
+	if err != nil {
+		return boot, err
+	}
+	if resolved.RolledBackFrom != "" {
+		log.Printf("[profile] profile %q invalid; rolled back to %q", resolved.RolledBackFrom, resolved.Name)
+	}
+	boot.Selection = resolved.Selection
+	if err := store.MarkBootAttempt(boot.Selection.Name); err != nil {
+		// 状态目录不可写不应阻止单节点启动；只是这次无法自动回滚。
+		log.Printf("[profile] mark boot attempt %q: %v", boot.Selection.Name, err)
+	}
+	return boot, nil
+}
+
+func explicitStartupSelection(path string) profile.Selection {
+	selected := strings.TrimSpace(path)
+	dir := filepath.Dir(selected)
+	return profile.Selection{
+		ConfigPath: selected,
+		Dir:        dir,
+		StateDir:   dir,
+		TokenDir:   dir,
+		Source:     profile.SourceExplicit,
+		Explicit:   true,
+	}
+}
+
+// loadStartupConfigWithProfile 是启动流程的唯一 profile 解析点：
+//   - 非显式：先处理上次 pending 超时，再 ResolveForBoot（可能回退），随后
+//     MarkBootAttempt；此刻起任何配置/校验失败都会 MarkFailure + 回滚；
+//   - 显式 -config：不做任何状态标记与回滚，失败就是失败。
+func loadStartupConfigWithProfile(path string) (startupConfig, startupProfile, error) {
+	// 交接的本地收尾先于任何 profile 解析：如果上次在 commit 之后、激活之前崩溃，
+	// 这里补完导入/激活，下面的 ResolveForBoot 才会看到继任者的 profile。
+	if strings.TrimSpace(path) == "" {
+		if configDir, err := autoStartConfigDir(); err == nil {
+			if changed, err := app.RecoverTransfer(context.Background(), configDir); err != nil {
+				log.Printf("[transfer] recovery failed: %v", err)
+			} else if changed {
+				log.Printf("[transfer] recovered pending handoff from %s", configDir)
+			}
+		}
+	}
+	boot, err := resolveStartupSelection(path, true)
+	if err != nil {
+		return startupConfig{}, boot, err
+	}
+	sel := boot.Selection
+	payload, err := os.ReadFile(sel.ConfigPath)
+	if errors.Is(err, os.ErrNotExist) {
+		// 显式 -config 指到不存在的文件仍然报错：那是操作失误，值得看见。
+		// 缺省路径下的文件不存在是常态（大多数机器是单节点，没有 config.json）。
+		if !sel.Explicit {
+			return startupConfig{}, boot, nil
+		}
+		return startupConfig{}, boot, fmt.Errorf("read config %s: %w", sel.ConfigPath, err)
+	}
+	if err != nil {
+		return startupConfig{}, boot, failProfileBoot(boot, fmt.Errorf("read config %s: %w", sel.ConfigPath, err))
+	}
+	// 显式 -config、迁移来的 legacy/default 与 active profile 走同一套角色矩阵：
+	// 非法配置不得静默启动。宽松档允许未配对的 edge。
+	if err := profile.ValidateFile(sel.ConfigPath); err != nil {
+		return startupConfig{}, boot, failProfileBoot(boot, err)
+	}
+	var cfg startupConfig
+	if err := json.Unmarshal(payload, &cfg); err != nil {
+		return startupConfig{}, boot, failProfileBoot(boot, fmt.Errorf("decode config %s: %w", sel.ConfigPath, err))
+	}
+	if warning := exposedAddrWarning(cfg.Addr); warning != "" {
+		log.Print(warning)
+	}
+	return cfg, boot, nil
+}
+
+// exposedAddrWarning 提醒操作员：交接保留源 addr 是有意的，但源若绑全网卡，
+// 继任者激活后控制面 UI/API 也会跟着暴露到所有网卡。启动日志必须明说。
+func exposedAddrWarning(addr *string) string {
+	if addr == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(*addr)
+	host := raw
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		host = h
+	}
+	if host != "0.0.0.0" && host != "::" && host != "[::]" && !strings.HasPrefix(raw, ":") {
+		return ""
+	}
+	return fmt.Sprintf("[profile] WARNING: config addr %q listens on all interfaces; control-plane UI/API will be network-reachable", raw)
+}
+
+// failProfileBoot 记录失败并尝试回滚；返回的错误里带目标 profile，方便用户知道
+// 下次重启会落到哪里。显式 -config 与没有 store 的路径原样返回。
+func failProfileBoot(boot startupProfile, cause error) error {
+	if boot.Store == nil || boot.Selection.Explicit {
+		return cause
+	}
+	target, err := boot.Store.MarkFailureAndRollback(boot.Selection.Name, cause)
+	if err != nil {
+		log.Printf("[profile] mark failure / rollback: %v", err)
+		return fmt.Errorf("%w（回退到 profile %q 失败，请检查状态目录）", cause, target)
+	}
+	if target == "" {
+		return cause
+	}
+	return fmt.Errorf("%w（已回退到 profile %q，修复后重启）", cause, target)
+}
+
+// serviceBootOptions 是 app.Start 之前的解析结果：control_sync / relay / 证书 /
+// 本机身份。解析失败必须走 boot 失败链路（MarkFailure → Rollback），否则会留下
+// 一个永远不会 ready 的 pending 指针。
+type serviceBootOptions struct {
+	ControlSync       *app.ControlSyncOptions
+	Relay             *app.RelayOptions
+	NodeID, NodeName  string
+	CertFile, KeyFile string
+}
+
+// resolveServiceBootOptions 是真实实现；测试替换它以注入 app.Start 之前的失败，
+// 不需要真的起服务或生成证书。
+var resolveServiceBootOptions = func(cfg startupConfig, nodeRole string, sel profile.Selection, certFlag, keyFlag string, useTLS bool) (serviceBootOptions, error) {
+	var opts serviceBootOptions
+	cs, err := controlSyncOptions(effectiveStartupConfig(cfg), nodeRole, sel)
+	if err != nil {
+		return opts, fmt.Errorf("control_sync: %w", err)
+	}
+	opts.ControlSync = cs
+	relay, err := relayOptions(cfg, nodeRole, cs)
+	if err != nil {
+		return opts, fmt.Errorf("relay: %w", err)
+	}
+	opts.Relay = relay
+	opts.NodeID, opts.NodeName = nodeIdentity(cfg)
+	opts.CertFile, opts.KeyFile = certFlag, keyFlag
+	if useTLS && (opts.CertFile == "" || opts.KeyFile == "") {
+		opts.CertFile, opts.KeyFile, err = app.EnsureTLSCert(opts.CertFile, opts.KeyFile)
+		if err != nil {
+			return opts, fmt.Errorf("tls cert: %w", err)
+		}
+	}
+	return opts, nil
+}
+
+// prepareServiceBoot 包住所有 app.Start 之前的解析；失败统一回滚并把目标写进错误。
+func prepareServiceBoot(boot startupProfile, cfg startupConfig, nodeRole, certFlag, keyFlag string, useTLS bool) (serviceBootOptions, error) {
+	opts, err := resolveServiceBootOptions(cfg, nodeRole, boot.Selection, certFlag, keyFlag, useTLS)
+	if err != nil {
+		return opts, failProfileBoot(boot, fmt.Errorf("app.Start 之前的启动准备失败: %w", err))
+	}
+	return opts, nil
+}
+
+// waitForStartup 等 app.Start 在 net.Listen 成功后回调 OnReady，或等它先返回错误。
+// 不能用「轮询 HTTP 直到成功」代替：监听失败时那只会空等到超时，错过回滚时机。
+func waitForStartup(addr string, ready <-chan struct{}, startErr <-chan error, timeout time.Duration) error {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-ready:
+			return nil
+		case err := <-startErr:
+			if err == nil {
+				return errors.New("server exited before becoming ready")
+			}
+			return err
+		case <-deadline.C:
+			return fmt.Errorf("mindfs did not become ready at %s within %s", addr, timeout)
+		}
+	}
+}
+
+// rollbackStartupFailure 只在「还没 ready」时回滚；ready 之后进程退出属于运行期
+// 故障，不应把已成功启动过的 profile 标成失败。
+func rollbackStartupFailure(boot startupProfile, ready <-chan struct{}, cause error) error {
+	select {
+	case <-ready:
+		return cause
+	default:
+		return failProfileBoot(boot, cause)
+	}
 }
 
 func visitedFlags(flags *flag.FlagSet) map[string]bool {
@@ -392,8 +626,14 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 	if flags.FeishuNodeID != nil && cfg.FeishuNodeID != nil {
 		*flags.FeishuNodeID = strings.TrimSpace(*cfg.FeishuNodeID)
 	}
-	if flags.Role != nil && cfg.Role != nil && !explicit["role"] {
-		*flags.Role = strings.TrimSpace(*cfg.Role)
+	if flags.Role != nil && !explicit["role"] {
+		if value := strings.TrimSpace(stringValue(cfg.Role)); value != "" {
+			*flags.Role = value
+		} else if cfg.Enrollment != nil {
+			if value := strings.TrimSpace(stringValue(cfg.Enrollment.Role)); value != "" {
+				*flags.Role = value
+			}
+		}
 	}
 	if flags.WorkflowParallelMainTree != nil && !explicit["workflow-parallel-main-tree"] &&
 		cfg.Workflow != nil && cfg.Workflow.ParallelMainTree != nil {

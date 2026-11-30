@@ -137,19 +137,23 @@ func (s *Store) PruneChanges(ctx context.Context, opts PruneOptions) (int64, err
 		}
 	}
 
-	// 下限取「仍然存在的最小 rev 减一」：删的是最旧的一批，所以它以下都已不在。
-	// 表被删空时取清理前的 head —— 那是曾经发出去过的最大序号。
+	// 下限只在真的删掉行时推进。清理没有命中任何行时，现存最小 rev 高只能说明
+	// 历史 rev 从未存在过（例如交接快照把继任者的发号水位抬到源端 HeadRev 之后），
+	// 不能据此宣称更早的 rev 已被清理：刚 adopt 的边缘从 base_rev=0 拉取会被
+	// 409 retention gap 永久挡住。
 	newFloor := floor
-	var minRemaining sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT MIN(rev) FROM changes`).Scan(&minRemaining); err != nil {
-		return 0, fmt.Errorf("controlsync: read min rev: %w", err)
-	}
-	if minRemaining.Valid {
-		if v := minRemaining.Int64 - 1; v > newFloor {
-			newFloor = v
+	if deleted > 0 {
+		var minRemaining sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT MIN(rev) FROM changes`).Scan(&minRemaining); err != nil {
+			return 0, fmt.Errorf("controlsync: read min rev: %w", err)
 		}
-	} else if headBefore > newFloor {
-		newFloor = headBefore
+		if minRemaining.Valid {
+			if v := minRemaining.Int64 - 1; v > newFloor {
+				newFloor = v
+			}
+		} else if headBefore > newFloor {
+			newFloor = headBefore
+		}
 	}
 	if newFloor != floor {
 		if _, err := tx.ExecContext(ctx, `

@@ -106,7 +106,7 @@ func TestStartControlSyncPendingPairingSkipsWiring(t *testing.T) {
 		InstanceID:     "hasee",
 		TokenFile:      "/tmp/does-not-matter.token",
 		ConfigPath:     "/tmp/does-not-matter.json",
-	}, nodeinfo.RoleControl, t.TempDir(), controlSyncStores{})
+	}, nodeinfo.RoleControl, t.TempDir(), t.TempDir(), controlSyncStores{})
 	if err != nil {
 		t.Fatalf("未配对边缘不该在装配期失败（它连 token 都还没有）：%v", err)
 	}

@@ -132,6 +132,9 @@ type workspaceManager struct {
 	cliToken func() string
 	// controlSync 是进程级的控制面同步能力；nil = 未启用（handler 不注册端点）。
 	controlSync *controlSyncWiring
+	// localAdmin 是进程级本地管理面；只注入到本机 handler，不进控制面同步。
+	localAdmin      api.LocalAdmin
+	localListenAddr string
 
 	mu      sync.Mutex
 	entries map[string]*workspaceEntry
@@ -158,6 +161,15 @@ func (m *workspaceManager) SetHandlerDefaults(staticDir string, cliToken func() 
 	defer m.mu.Unlock()
 	m.staticDir = staticDir
 	m.cliToken = cliToken
+}
+
+// SetLocalAdmin 注入本机管理面。必须在首个 workspace（主账户）构建前调用；
+// 与账户无关，所有账户共用同一份实现。
+func (m *workspaceManager) SetLocalAdmin(admin api.LocalAdmin, listenAddr string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.localAdmin = admin
+	m.localListenAddr = strings.TrimSpace(listenAddr)
 }
 
 // SetStaticDirProvider 设定「当前该用哪一版前端」。返回空时回落到 staticDir。
@@ -199,10 +211,10 @@ func (m *workspaceManager) controlSyncWiringOf() *controlSyncWiring {
 	return m.controlSync
 }
 
-// Role 返回节点角色；零值归一成 control，默认等于改造前的行为。
+// Role 返回节点角色；零值归一成 controller，默认等于改造前的行为。
 func (m *workspaceManager) Role() nodeinfo.Role {
 	if m == nil {
-		return nodeinfo.RoleControl
+		return nodeinfo.RoleController
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -213,6 +225,12 @@ func (m *workspaceManager) handlerDefaults() (string, func() string, func() stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.staticDir, m.staticDirProvider, m.cliToken, nodeinfo.Normalize(string(m.role))
+}
+
+func (m *workspaceManager) localAdminDefaults() (api.LocalAdmin, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.localAdmin, m.localListenAddr
 }
 
 // NodeIdentity 返回本机 id/name。空值只该出现在「还没调 SetNodeIdentity 就建 handler」
@@ -391,6 +409,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 // NewHTTPHandler 为账户构建 HTTP handler（供 api.ScopedRouter 使用）。
 func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *api.HTTPHandler {
 	staticDir, staticDirProvider, cliToken, role := m.handlerDefaults()
+	localAdmin, localListenAddr := m.localAdminDefaults()
 	nodeID, nodeName := m.NodeIdentity()
 	token := ""
 	if cliToken != nil {
@@ -408,6 +427,8 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 		FeishuRelayToken:  m.shared.feishuRelay.Token,
 		FeishuNodeID:      m.shared.feishuRelay.NodeID,
 		WorkflowLLM:       api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
+		LocalAdmin:        localAdmin,
+		LocalListenAddr:   localListenAddr,
 	}
 	m.controlSyncWiringOf().applyTo(handler)
 	return handler

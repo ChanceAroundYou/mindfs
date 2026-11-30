@@ -16,6 +16,7 @@
 | `database.md` | 数据库与数据结构 | 只增不改 + 惰性迁移 |
 | `i18n.md` | 国际化 | 双语键集不许漂移，禁硬编码文案 |
 | `reviewer-checklist.md` | reviewer 执行指南 | 按表打勾，红灯挡合并 |
+| `roles.md` | 节点角色归一 | `/health.role` 唯一来源，`/` 403 不是 worker，未知值不标角色 |
 | `TODO.md` | 短期待办 | 尚未完成的一次性事项（非长期规则） |
 
 通用规则见 `../common/commit-and-customization.md`（提交 + fork 定制三件套）。

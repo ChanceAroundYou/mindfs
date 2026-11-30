@@ -120,9 +120,9 @@ func TestPrepareAutoStartEnvironmentWithoutSnapshotIsNotAnError(t *testing.T) {
 }
 
 func TestAutoStartArgumentsContainOnlyPersistentServerOptions(t *testing.T) {
-	got := autoStartArguments("127.0.0.1:9000", false, true, "/cert.pem", "/key.pem", "/agents.json", "/notify")
+	got := autoStartArguments("127.0.0.1:9000", false, true, "/cert.pem", "/key.pem", "/agents.json", "/notify", "/custom/config.json")
 	joined := strings.Join(got, " ")
-	for _, expected := range []string{"--internal-autostart", "--addr 127.0.0.1:9000", "--web-push=false", "--tls", "--cert /cert.pem", "--key /key.pem", "--agent-config /agents.json", "--notify-script /notify"} {
+	for _, expected := range []string{"--internal-autostart", "--addr 127.0.0.1:9000", "--web-push=false", "--tls", "--cert /cert.pem", "--key /key.pem", "--agent-config /agents.json", "--notify-script /notify", "--config /custom/config.json"} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("arguments %q do not contain %q", joined, expected)
 		}

@@ -13,6 +13,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(h.corsMiddleware)
 	r.Use(h.rejectControlPlaneOnWorker)
+	r.Use(h.TransferGuard.Middleware)
 	r.Options("/*", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	r.NotFound(h.handleNotFound)
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { h.handleNotFound(w, r) })
@@ -211,6 +212,27 @@ func (h *HTTPHandler) Routes() http.Handler {
 	if h.ControlSync == nil && h.ControlSyncPrimary != nil {
 		r.Get("/api/control-sync/status", h.handleControlSyncStatus)
 	}
+	// 账户级 controller 归属：worker 被根路由的控制面守卫挡掉，edge 由 handler
+	// 的显式角色检查回 403。两端都注册，避免状态码在角色间不一致。
+	r.Get("/api/control-plane/bindings", h.handleControlPlaneBindingsList)
+	r.Post("/api/control-plane/bindings/claim", h.handleControlPlaneBindingsClaim)
+	// 主控交接：端点在所有角色上注册，worker 被根守卫挡掉，edge 由 handler 回 403。
+	r.Get("/api/control-plane/transfer", h.handleControlPlaneTransferList)
+	r.Post("/api/control-plane/transfer", h.handleControlPlaneTransferCreate)
+	r.Get("/api/control-plane/transfer/{id}", h.handleControlPlaneTransferGet)
+	r.Post("/api/control-plane/transfer/{id}/ready", h.handleControlPlaneTransferReady)
+	r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)
+	r.Post("/api/control-plane/transfer/{id}/abort", h.handleControlPlaneTransferAbort)
+	// 快照是显式鉴权的例外：即使没配 legacy control-sync token，继任者也能用
+	// 自己的 relay token + 仍处于 active 的 transfer 来拉快照。
+	r.Get("/api/control-sync/snapshot", h.handleControlSyncSnapshot)
+	// 节点登记凭据：控制面独占。worker/edge 上也注册，handler 自己回 403，
+	// 这样「不是主控就不该看到这个能力」在两端都有同样的状态码（而不是 404）。
+	r.Route("/api/enrollment", func(r chi.Router) {
+		r.Post("/tokens", h.handleEnrollmentTokenCreate)
+		r.Get("/tokens", h.handleEnrollmentTokenList)
+		r.Delete("/tokens/{instance_id}", h.handleEnrollmentTokenRevoke)
+	})
 	// 控制面同步：主节点侧的 /head /changes /push 一次能读出或改写整个控制面
 	// （含口令 hash），所以只有配了 token 才注册，且一律走 bearer 校验。
 	if h.ControlSyncToken != "" {
@@ -291,6 +313,10 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/agent-api-providers/test", h.handleAgentAPIProviderTest)
 	r.Delete("/api/agent-api-providers", h.handleAgentAPIProviderDelete)
 	r.Post("/api/agent-api-providers/switch", h.handleAgentAPIProviderSwitch)
+	// 回环身份控制台：worker 没有 staticDir，必须在静态兜底前独立注册。
+	r.Get("/local", h.handleLocalConsole)
+	r.Get("/local/", h.handleLocalConsole)
+	h.registerLocalRoutes(r)
 	r.NotFound(h.handleNotFound)
 
 	return r

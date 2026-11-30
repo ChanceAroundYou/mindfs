@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func edgeHTTPFace(t *testing.T) http.Handler {
 }
 
 // 主控侧：Store + Hub + relayService 的最小组合，只装配本测试需要的部分。
-func newPrimaryRelay(t *testing.T, token string) (*HTTPHandler, *controlsync.RelayHub, *httptest.Server) {
+func newPrimaryRelay(t *testing.T, token string) (*HTTPHandler, *controlsync.RelayHub, *httptest.Server, *controlsync.Store) {
 	t.Helper()
 	store, err := controlsync.Open(filepath.Join(t.TempDir(), "control_sync.db"))
 	if err != nil {
@@ -67,22 +68,32 @@ func newPrimaryRelay(t *testing.T, token string) (*HTTPHandler, *controlsync.Rel
 		AppContext:       &AppContext{Prefs: prefs},
 		ControlSyncToken: token,
 		ControlSyncRelay: svc,
+		RelayTokens:      store,
+		EnrollmentTokens: store,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", h.Routes())
 	mux.Handle("/relay/", NewRelayHandler(svc))
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	return h, hub, srv
+	return h, hub, srv, store
 }
 
 // testRelayService 复刻 relayService 的协议相关部分（不动 nodes/store 的业务部分）。
 // 主控侧 Hub().Register 由 handleRelayTunnel 在控制通道拨通时调用，不需要单独方法。
 type testRelayService struct {
-	store   *controlsync.Store
-	hub     *controlsync.RelayHub
-	base    string
-	lastPub string
+	store    *controlsync.Store
+	hub      *controlsync.RelayHub
+	mu       sync.RWMutex
+	base     string
+	lastPub  string
+	lastRole string
+}
+
+func (s *testRelayService) LastRole() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastRole
 }
 
 func (s *testRelayService) Hub() *controlsync.RelayHub { return s.hub }
@@ -107,8 +118,10 @@ func (s *testRelayService) AllocateName(ctx context.Context, id, candidate strin
 	return name, nil
 }
 
-func (s *testRelayService) OnTunnelUp(ctx context.Context, id, name, base string) {
-	s.base, s.lastPub = base, name
+func (s *testRelayService) OnTunnelUp(ctx context.Context, id, name, base, role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.base, s.lastPub, s.lastRole = base, name, role
 }
 
 func (s *testRelayService) OnTunnelDown(ctx context.Context, id string) {}
@@ -125,7 +138,7 @@ func (s *testRelayService) Online(id string) bool { return s.hub.Online(id) }
 // 端到端主线：边控端拨进来 → 主控分配名字 → 主控 /relay/<name>/ 取回边控端的数据。
 func TestRelayEndToEndOverTLS(t *testing.T) {
 	const token = "relay-e2e-token"
-	_, hub, srv := newPrimaryRelay(t, token)
+	_, hub, srv, _ := newPrimaryRelay(t, token)
 
 	// 边控端信任测试证书。
 	caFile := writeTestCA(t, srv)
@@ -180,7 +193,7 @@ func TestRelayEndToEndOverTLS(t *testing.T) {
 // 大块响应穿透隧道：WS 单帧上限与 wsConn 的拼接必须能吃下 256KB 响应体。
 func TestRelayEndToEndLargeBody(t *testing.T) {
 	const token = "relay-e2e-large"
-	_, hub, srv := newPrimaryRelay(t, token)
+	_, hub, srv, _ := newPrimaryRelay(t, token)
 	client, err := controlsync.NewTunnelClient(controlsync.TunnelOptions{
 		PrimaryURL:        srv.URL,
 		Token:             token,
@@ -212,7 +225,7 @@ func TestRelayEndToEndLargeBody(t *testing.T) {
 // 永远看不到这一点（第一次总是成功）。
 func TestRelayEndToEndReplenishesChannels(t *testing.T) {
 	const token = "relay-e2e-pool"
-	_, hub, srv := newPrimaryRelay(t, token)
+	_, hub, srv, _ := newPrimaryRelay(t, token)
 	client, err := controlsync.NewTunnelClient(controlsync.TunnelOptions{
 		PrimaryURL:        srv.URL,
 		Token:             token,
@@ -249,7 +262,7 @@ func TestRelayEndToEndReplenishesChannels(t *testing.T) {
 // 隧道断开后，主控的 /relay/<name>/ 必须立刻变 503，而不是挂住等超时。
 func TestRelayEndToEndOfflineAfterDisconnect(t *testing.T) {
 	const token = "relay-e2e-off"
-	_, hub, srv := newPrimaryRelay(t, token)
+	_, hub, srv, _ := newPrimaryRelay(t, token)
 	client, err := controlsync.NewTunnelClient(controlsync.TunnelOptions{
 		PrimaryURL:        srv.URL,
 		Token:             token,

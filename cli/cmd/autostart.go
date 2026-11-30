@@ -316,7 +316,7 @@ func removeAutoStart() error {
 	return nil
 }
 
-func autoStartArguments(addr string, webPush, tlsEnabled bool, cert, key, agentConfig, notifyScript string) []string {
+func autoStartArguments(addr string, webPush, tlsEnabled bool, cert, key, agentConfig, notifyScript, configPath string) []string {
 	args := []string{"--internal-autostart", "--addr", addr}
 	if !webPush {
 		args = append(args, "--web-push=false")
@@ -332,6 +332,9 @@ func autoStartArguments(addr string, webPush, tlsEnabled bool, cert, key, agentC
 		{"--key", key},
 		{"--agent-config", agentConfig},
 		{"--notify-script", notifyScript},
+		// 只有显式 -config 才固化；没有时不要写 profile 名或路径，让服务每次
+		// 启动自己解析 active-profile。
+		{"--config", configPath},
 	} {
 		if value := strings.TrimSpace(item.value); value != "" {
 			args = append(args, item.flag, value)

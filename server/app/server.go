@@ -13,12 +13,12 @@ import (
 
 	"mindfs/internal/codexsync"
 	"mindfs/internal/deploy"
+	"mindfs/internal/profile"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
 	"mindfs/server/internal/kanban"
-	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
 	"mindfs/server/internal/preferences"
@@ -28,9 +28,30 @@ import (
 
 const staticDirEnvKey = "MINDFS_STATIC_DIR"
 
+// RelayOptions 是拨出中继隧道的独立配置：worker 不需要控制面同步库也能拨。
+// 与 ControlSyncOptions 刻意分开，避免给 worker 顺带装配控制面。
+type RelayOptions struct {
+	Enabled      bool
+	PrimaryURL   string
+	Token        string
+	InstanceID   string
+	Name         string
+	CAFile       string
+	Role         string
+	IdleChannels int
+	MaxChannels  int
+}
+
 type StartOptions struct {
-	Version         string
-	Args            []string
+	Version string
+	Args    []string
+	// Profile 是本次启动解析出的身份。StateDir/TokenDir 为空时由 Start 回落到
+	// configDir；本地管理面与 control_sync.db 使用 StateDir，配置里的提示词/固定项
+	// 仍留在 configDir。
+	Profile profile.Selection
+	// OnReady 在 net.Listen 成功后调用一次（此时才说明启动成功）。cli 用它标记
+	// profile last_good；失败路径不会调用。
+	OnReady         func()
 	AgentConfigPath string
 	WebPushEnabled  bool
 	// WebPushRelayURL 非空时，本节点把通知交给控制节点代发（worker 用）。
@@ -111,6 +132,9 @@ type StartOptions struct {
 	// ControlSync 是控制面同步（离线优先本地控制面）。nil / Enabled=false 时
 	// 一切保持改造前的行为：不建库、不采集、不转发、端点 404。
 	ControlSync *ControlSyncOptions
+	// Relay 是独立的中继拨出配置（worker/edge）；与 ControlSync 解耦，
+	// 两者都为 nil 时机器保持改造前行为。
+	Relay *RelayOptions
 	// SessionHygiene 是会话卫生策略（config.json 的 session_hygiene）。零值 =
 	// 默认策略（开启），见 sessionHygieneConfigFromOptions。
 	SessionHygiene SessionHygieneOptions
@@ -251,6 +275,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if err != nil {
 		return err
 	}
+	stateDir := strings.TrimSpace(opts.Profile.StateDir)
+	if stateDir == "" {
+		stateDir = configDir
+	}
 	webPushConfig, err := webpush.EnsureConfig(opts.WebPushEnabled)
 	if err != nil {
 		log.Printf("[webpush] config.error err=%v", err)
@@ -282,8 +310,12 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// 开启后 store 建不出来、配置不完整一律启动失败 —— 半份副本比没有副本更危险。
 	if opts.ControlSync != nil {
 		opts.ControlSync.BuildVersion = opts.Version
+		// 账户绑定的 controller 身份跟节点表里的 NodeID 一致：换安装实例
+		// （instance_id 变了）不等于换了 controller。
+		nodeID, _ := resolveNodeIdentity(opts)
+		opts.ControlSync.ControllerID = nodeID
 	}
-	controlSync, err := startControlSync(ctx, opts.ControlSync, nodeinfo.Normalize(opts.Role), configDir, controlSyncStores{
+	controlSync, err := startControlSync(ctx, opts.ControlSync, effectiveNodeRole(opts), configDir, stateDir, controlSyncStores{
 		auth:      authStore,
 		prefs:     sharedPrefs,
 		nodes:     sharedNodes,
@@ -378,6 +410,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
+	workspaces.SetLocalAdmin(newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse), addr)
 	if feishuChannel != nil {
 		if err := prepareFeishuChannel(feishuChannel, opts.Feishu, FeishuIntakeDeps{
 			ConfigDir: configDir,
@@ -405,11 +438,12 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 	// 运行节点不注入静态目录：serveStaticAsset 首行 staticDir == "" 的守卫
 	// 就此关闭前端服务，不需要额外的开关。
+	role := effectiveNodeRole(opts)
 	staticDir := ""
-	if nodeinfo.Normalize(opts.Role) != nodeinfo.RoleWorker {
+	if role.Capabilities().ServesUI {
 		staticDir = resolveStaticDir()
 	}
-	workspaces.SetRole(nodeinfo.Normalize(opts.Role))
+	workspaces.SetRole(role)
 	nodeID, nodeName := resolveNodeIdentity(opts)
 	workspaces.SetNodeIdentity(nodeID, nodeName)
 	workspaces.SetHandlerDefaults(staticDir, func() string { return localCLIToken })
@@ -459,7 +493,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// （会话/文件/agent）才落在本机，和本机浏览器访问走的是同一条路。
 	//
 	// 失败只记日志不返回错误：这台机器本地仍然可用，只是别的设备暂时连不上它。
-	if _, err := startEdgeRelayTunnel(ctx, controlSync, api.LoggingMiddleware(root), opts.ControlSync); err != nil {
+	if _, err := startRelayTunnel(ctx, opts.Relay, api.LoggingMiddleware(root)); err != nil {
 		log.Printf("[relay] tunnel client disabled: %v", err)
 	}
 
@@ -469,6 +503,9 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		return err
 	}
 	defer listener.Close()
+	if opts.OnReady != nil {
+		opts.OnReady()
+	}
 
 	go func() {
 		<-ctx.Done()

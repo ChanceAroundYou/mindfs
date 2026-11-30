@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"mindfs/server/internal/api"
@@ -51,6 +52,12 @@ type ControlSyncOptions struct {
 	// RelayBaseURL 是主控显式指定的对外基址。留空（常态）时主控从边控端拨进来的
 	// 那条请求里取 scheme+Host，比让用户填一遍自己的公网域名可靠。
 	RelayBaseURL string
+	// ControllerID 是这台主控在账户绑定域里的稳定身份。留空时回落到同步实例 ID。
+	ControllerID string
+	// BindingLeaseTTL / BindingRenewInterval 只给进程内测试注入短周期；缺省
+	// 分别走 24h 与 TTL/3，配置文件不暴露这两个字段。
+	BindingLeaseTTL      time.Duration
+	BindingRenewInterval time.Duration
 }
 
 // controlSyncStores 是同步域赖以读写的既有权威存储。nil 表示那份存储没建起来。
@@ -76,6 +83,17 @@ type controlSyncWiring struct {
 	// primaryStatus 只有主节点非空：主节点没有 ModeController，但 /status 要能回答
 	// 「水位到哪、几台边控端在跟、有没有待裁决冲突」。
 	primaryStatus api.ControlSyncPrimaryStatus
+	// bindings 是账户级归属的权威存储，只有 controller 会注入到 handler。
+	bindings api.ControlPlaneBindingService
+	// transfers / transferGuard 只在权威主控装配。Guard 在按账户构建 handler 时
+	// 共享同一个指针 —— commit 后不能靠切账户绕过降级。
+	transfers     *controlsync.TransferManager
+	transferGuard *api.ControllerTransferGuard
+	controllerID  string
+	// registry 供交接快照按域名枚举；与 capturer 用的是同一张表。
+	registry *controlsync.Registry
+	// bindingConflicts 存启动期未能拿到的账户归属，供进程内诊断读取。
+	bindingConflicts *bindingConflictState
 	// token 只有主节点非空：边缘没有 push / head / changes 端点。
 	token string
 	// proxy 只有边缘非空：主节点不转发。
@@ -127,6 +145,16 @@ func (w *controlSyncWiring) applyTo(h *api.HTTPHandler) {
 	h.ControlSyncPair = w.pairing
 	h.ControlSyncRelay = w.relay
 	h.InstanceID = w.instanceID
+	h.ControllerID = w.controllerID
+	h.ControlPlaneTransfers = w.transfers
+	h.TransferGuard = w.transferGuard
+	h.ControlSyncRegistry = w.registry
+	if w.runtime != nil && w.runtime.Config().Role == controlsync.RolePrimary && w.runtime.Store() != nil {
+		// 控制面独占的 relay 凭据管理；edge 即使持有本地副本也不注入。
+		h.RelayTokens = w.runtime.Store()
+		h.EnrollmentTokens = w.runtime.Store()
+		h.ControlPlaneBindings = w.bindings
+	}
 }
 
 // wrapRoot 按角色包一层中间件：采集在内、转发在外。
@@ -150,7 +178,7 @@ func (w *controlSyncWiring) wrapRoot(next http.Handler) http.Handler {
 
 // startControlSync 组装控制面同步。opts 为 nil / 未启用时返回 (nil, nil)：
 // 这台机器保持改造前的行为，不建库也不起任何后台循环。
-func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole nodeinfo.Role, configDir string, stores controlSyncStores) (*controlSyncWiring, error) {
+func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole nodeinfo.Role, configDir, stateDir string, stores controlSyncStores) (*controlSyncWiring, error) {
 	if opts == nil {
 		return nil, nil
 	}
@@ -160,8 +188,8 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 	if !opts.Enabled {
 		return nil, nil
 	}
-	if nodeRole == nodeinfo.RoleWorker {
-		return nil, fmt.Errorf("control_sync: node role is worker, control sync needs role=control")
+	if !nodeRole.Capabilities().CanHostControlSync {
+		return nil, fmt.Errorf("control_sync: node role=%s cannot host control sync (needs controller or edge)", nodeRole)
 	}
 	cfg := controlsync.Config{
 		Enabled:      true,
@@ -197,15 +225,9 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		return nil, err
 	}
 
-	domains, err := controlSyncDomains(configDir, stores)
-	if err != nil {
-		return nil, err
-	}
-	registry, err := controlsync.NewRegistry(domains...)
-	if err != nil {
-		return nil, err
-	}
-	store, err := controlsync.Open(filepath.Join(configDir, "control_sync.db"))
+	// 有 store 之后才能构造域：controller_binding 域要直接读写 control_sync.db。
+	// 放在 Migrate 之前会在老库上拿到尚未建出来的表。
+	store, err := controlsync.Open(filepath.Join(stateDir, "control_sync.db"))
 	if err != nil {
 		return nil, err
 	}
@@ -213,9 +235,34 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		_ = store.Close()
 		return nil, err
 	}
+	domains, err := controlSyncDomains(store, configDir, stores)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	registry, err := controlsync.NewRegistry(domains...)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	if err := guardSinglePrimary(ctx, store, cfg); err != nil {
 		_ = store.Close()
 		return nil, err
+	}
+	// 权威 controller 启动完成后才 claim：拿不到归属只记录日志与进程内状态，
+	// 不阻断控制面启动。edge/worker 不走到这里。
+	bindingsState := &bindingConflictState{}
+	var primaryControllerID string
+	if cfg.Role == controlsync.RolePrimary && nodeRole.Capabilities().AuthoritativeControlPlane {
+		controllerID := strings.TrimSpace(opts.ControllerID)
+		if controllerID == "" {
+			controllerID = cfg.InstanceID
+		}
+		primaryControllerID = controllerID
+		claimControllerBindings(ctx, store, stores.auth, bindingsState, controlsync.ClaimRequest{
+			ControllerID:         controllerID,
+			ControllerInstanceID: cfg.InstanceID,
+		})
 	}
 	capturer, err := controlsync.NewCapturer(store, registry, cfg.InstanceID)
 	if err != nil {
@@ -245,11 +292,20 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		}
 	}
 
+	// 交接的进程级状态跨账户共享；即使没启用同步也不要让 nil guard 漏进 handler。
+	transferGuard := api.NewControllerTransferGuard()
+	for _, conflict := range bindingsState.snapshot() {
+		transferGuard.BlockAccounts([]string{conflict.AccountID})
+	}
 	w := &controlSyncWiring{
-		runtime:    rt,
-		capturer:   capturer,
-		conflicts:  rt.Resolver(),
-		instanceID: cfg.InstanceID,
+		runtime:          rt,
+		capturer:         capturer,
+		conflicts:        rt.Resolver(),
+		instanceID:       cfg.InstanceID,
+		bindingConflicts: bindingsState,
+		transferGuard:    transferGuard,
+		controllerID:     primaryControllerID,
+		registry:         registry,
 	}
 	if cfg.Role == controlsync.RolePrimary {
 		w.pusher = rt.Pusher()
@@ -258,7 +314,35 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		// 主节点也要能回答 /api/control-sync/status：没有 ModeController，
 		// 但水位、边控端心跳与未裁决冲突正是「同步到底有没有在跑」的答案。
 		w.primaryStatus = primaryStatusSource{store: store}
+		w.bindings = store
 		w.token = cfg.Token
+		if primaryControllerID != "" {
+			controllerID := primaryControllerID
+			instanceID := cfg.InstanceID
+			w.transfers = controlsync.NewTransferManager(store, controlsync.TransferHooks{
+				OnCreate: func(tr controlsync.Transfer) {
+					transferGuard.Freeze(tr.ID, tr.AccountIDs)
+					log.Printf("[control-sync] transfer.created id=%s state=%s accounts=%d", tr.ID, tr.State, len(tr.AccountIDs))
+				},
+				OnAbort: func(tr controlsync.Transfer) {
+					transferGuard.Unfreeze(tr.ID)
+					log.Printf("[control-sync] transfer.aborted id=%s", tr.ID)
+				},
+				OnCommit: func(tr controlsync.Transfer) {
+					transferGuard.Unfreeze(tr.ID)
+					transferGuard.Demote(tr.ID, controllerID, instanceID)
+					log.Printf("[control-sync] transfer.committed id=%s generation=%d — local controller demoted", tr.ID, tr.Generation)
+				},
+			})
+			// 有冲突账户时只停那些账户的控制面；整台 demote 只用于「所有绑定
+			// 都明确属于别人、且本机一个都没拿到」的重启场景。
+			if len(bindingsState.snapshot()) == 0 {
+				if demoted := demoteIfForeignBindings(ctx, store, transferGuard, controllerID, instanceID); demoted {
+					log.Printf("[control-sync] startup.demoted controller=%s instance=%s — bindings belong to another controller", controllerID, instanceID)
+				}
+			}
+			startBindingRenewal(ctx, store, opts, controllerID, instanceID)
+		}
 	} else {
 		// 已配对但运行中的边缘也挂配对端点：换主控端是同一件写配置＋换密钥的事，
 		// 多留一条人工改文件的路径只会让「换主控」变成一次手工事故。
@@ -284,7 +368,7 @@ func startControlSync(ctx context.Context, opts *ControlSyncOptions, nodeRole no
 		// 前端镜像：边缘出页面靠的是主节点构建出来的产物，所以必须在自己还连得上
 		// 主节点的时候先搬一份。拿不到新版本时继续用本机已有的那一版 —— 这条失败
 		// 只影响「能不能自动更新前端」，不能影响同步本身，所以只记日志不返回错误。
-		if mirror := newUIMirror(configDir, cfg); mirror != nil {
+		if mirror := newUIMirror(stateDir, cfg); mirror != nil {
 			w.uiMirror = mirror
 			go mirror.Run(ctx)
 		}
@@ -319,10 +403,14 @@ func newUIMirror(configDir string, cfg controlsync.Config) *controlsync.UIMirror
 	return mirror
 }
 
-// controlSyncDomains 组装六个同步域。启用同步却建不出某个域时直接失败：
+// controlSyncDomains 组装同步域。启用同步却建不出某个域时直接失败：
 // 缺域的副本看起来「能用」，直到主节点恢复后才发现一半控制面根本没跟上。
-func controlSyncDomains(configDir string, stores controlSyncStores) ([]controlsync.Domain, error) {
-	domains := make([]controlsync.Domain, 0, 6)
+// binding 域直接读 control_sync.db，所以这个函数必须在 store Open/Migrate 之后调用。
+func controlSyncDomains(store *controlsync.Store, configDir string, stores controlSyncStores) ([]controlsync.Domain, error) {
+	if store == nil {
+		return nil, fmt.Errorf("control_sync: binding store unavailable")
+	}
+	domains := make([]controlsync.Domain, 0, 7)
 	for name, ok := range map[string]bool{
 		"users":       stores.auth != nil,
 		"preferences": stores.prefs != nil,
@@ -348,6 +436,7 @@ func controlSyncDomains(configDir string, stores controlSyncStores) ([]controlsy
 		controlsync.NewWorkflowsDomain(stores.workflows),
 		prompts,
 		pins,
+		controlsync.NewControllerBindingDomain(store),
 	), nil
 }
 

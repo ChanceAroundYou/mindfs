@@ -67,6 +67,14 @@ func NewRelayHandler(hub RelayHubService) http.Handler {
 			respondError(w, http.StatusNotFound, errRelayUnknown)
 			return
 		}
+		// 本地管理面（/local/api/...）只允许在目标机器本机回环上直接访问。
+		// 经 relay 转发时，worker 看到的是 relay 隧道连接（RemoteAddr 为回环），
+		// Host 又是主控可控的 "relay.<name>"，本机校验会被绕过；所以必须在
+		// 主控转发入口就拒绝，且与「未知边控端」同样返回 404，不泄露路径存在性。
+		if isLocalManagementPath(rest) {
+			respondError(w, http.StatusNotFound, errRelayUnknown)
+			return
+		}
 		ctx := r.Context()
 		edge, err := hub.EdgeByRelayName(ctx, name)
 		if err != nil {
@@ -140,6 +148,15 @@ func splitRelayPath(p string) (name, rest string, ok bool) {
 		return "", "", false
 	}
 	return name, rest, true
+}
+
+// isLocalManagementPath 判断 relay 请求路径是否落在本地管理面。
+//
+// 前缀按段匹配，避免把 /localized 这类正常业务路径误判；大小写不敏感是防御性的，
+// 边控端路由本身区分大小写，但这里没有理由给未来留下绕行空间。
+func isLocalManagementPath(rest string) bool {
+	lower := strings.ToLower(rest)
+	return lower == "/local" || strings.HasPrefix(lower, "/local/")
 }
 
 // validRelayRest 拒绝会在边控端上变成另一次路径解析的输入。

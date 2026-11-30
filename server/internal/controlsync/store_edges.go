@@ -39,6 +39,8 @@ type EdgeInfo struct {
 	// 由主控分配并落库（见 RelayHub）：其他设备同步到的节点地址里就带着它，
 	// 所以它必须稳定 —— 重连、主控重启都不能改名。空串表示还没建过隧道。
 	RelayName string `json:"relay_name,omitempty"`
+	// Role 是拨入方自己的角色（worker/edge）；旧库补列后为 edge。
+	Role string `json:"role,omitempty"`
 	// RevokedAt 非 nil 表示已被踢掉；恢复（Restore）会把它清回 nil。
 	// 用指针而不是零值时间：零值会序列化成 "0001-01-01T00:00:00Z"，
 	// 前端与人都要额外判断一次才知道那不是个真时刻。
@@ -91,7 +93,7 @@ func (s *Store) ListEdges(ctx context.Context) ([]EdgeInfo, error) {
 		return nil, errors.New("controlsync: store closed")
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT instance_id, registered_at, last_seen_at, relay_name, revoked_at FROM edges
+SELECT instance_id, registered_at, last_seen_at, relay_name, role, revoked_at FROM edges
 ORDER BY registered_at DESC, instance_id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("controlsync: list edges: %w", err)
@@ -157,7 +159,7 @@ func (s *Store) edgeByID(ctx context.Context, instanceID string) (EdgeInfo, erro
 		return EdgeInfo{}, errors.New("controlsync: store closed")
 	}
 	row := s.db.QueryRowContext(ctx, `
-SELECT instance_id, registered_at, last_seen_at, relay_name, revoked_at FROM edges WHERE instance_id = ?`, strings.TrimSpace(instanceID))
+SELECT instance_id, registered_at, last_seen_at, relay_name, role, revoked_at FROM edges WHERE instance_id = ?`, strings.TrimSpace(instanceID))
 	edge, err := scanEdge(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EdgeInfo{}, fmt.Errorf("%w: %q", ErrEdgeNotFound, instanceID)
@@ -178,7 +180,7 @@ func (s *Store) EdgeByRelayName(ctx context.Context, name string) (EdgeInfo, err
 		return EdgeInfo{}, fmt.Errorf("%w: empty relay name", ErrEdgeNotFound)
 	}
 	row := s.db.QueryRowContext(ctx, `
-SELECT instance_id, registered_at, last_seen_at, relay_name, revoked_at FROM edges WHERE relay_name = ?`, name)
+SELECT instance_id, registered_at, last_seen_at, relay_name, role, revoked_at FROM edges WHERE relay_name = ?`, name)
 	edge, err := scanEdge(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EdgeInfo{}, fmt.Errorf("%w: relay name %q", ErrEdgeNotFound, name)
@@ -221,6 +223,26 @@ UPDATE edges SET relay_name = ? WHERE instance_id = ?`, name, instanceID); err !
 	return nil
 }
 
+// SetEdgeRole 在隧道拨通时写入对方的真实角色。
+//
+// 不放在 ObserveEdge 里：那条路径记的是「发过同步请求的机器」，而 worker 拨 relay
+// 时根本不跑控制面同步，只走隧道。角色来自经过签名校验的 role 查询参数，不信任
+// 普通的 X-MindFS-Instance 自称。
+func (s *Store) SetEdgeRole(ctx context.Context, instanceID, role string) error {
+	if s == nil || s.db == nil {
+		return errors.New("controlsync: store closed")
+	}
+	instanceID = strings.TrimSpace(instanceID)
+	if instanceID == "" {
+		return errors.New("controlsync: instance id required")
+	}
+	if role != "worker" && role != "edge" {
+		return fmt.Errorf("controlsync: invalid relay role %q", role)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE edges SET role = ? WHERE instance_id = ?`, role, instanceID)
+	return err
+}
+
 // RelayNames 返回已占用的名字及归属，供分配时判重。
 func (s *Store) RelayNames(ctx context.Context) (map[string]string, error) {
 	if s == nil || s.db == nil {
@@ -255,7 +277,7 @@ func scanEdge(row edgeScanner) (EdgeInfo, error) {
 		lastSeen   string
 		revoked    string
 	)
-	if err := row.Scan(&edge.InstanceID, &registered, &lastSeen, &edge.RelayName, &revoked); err != nil {
+	if err := row.Scan(&edge.InstanceID, &registered, &lastSeen, &edge.RelayName, &edge.Role, &revoked); err != nil {
 		return EdgeInfo{}, err
 	}
 	edge.RegisteredAt, _ = time.Parse(time.RFC3339Nano, registered)

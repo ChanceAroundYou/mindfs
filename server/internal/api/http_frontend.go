@@ -20,7 +20,7 @@ func (h *HTTPHandler) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	// 运行节点不提供前端：StaticDir 为空时下面会落到 renderFallbackFrontend，
 	// 输出一张「前端资源缺失」的提示页 —— 那会让用户以为是装坏了，而实际上是
 	// 这台机器按配置就不提供 UI。给一个明确的 403。
-	if h.NodeRole == nodeinfo.RoleWorker {
+	if !nodeinfo.Normalize(string(h.NodeRole)).Capabilities().ServesUI {
 		respondError(w, http.StatusForbidden, errInvalidRequest("node_is_worker"))
 		return
 	}
@@ -35,11 +35,22 @@ func (h *HTTPHandler) handleFrontend(w http.ResponseWriter, r *http.Request) {
 // 本来就不提供 UI」。原来返回纯文本 "ok"，改成 JSON —— 仓库内的消费者只有
 // NodeManagerPanel.probeNode（用 protectedJSON，能解析即成功），deploy-all.sh
 // 不碰这个端点。
-func (h *HTTPHandler) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	body := map[string]any{
-		"ok":   true,
-		"role": string(nodeinfo.Normalize(string(h.NodeRole))),
+// rolePayload 是 /health 与 /api/node-info 共用的角色字段。
+//
+// 新角色值是 controller|worker|edge；controller 额外带 legacyRole=control，
+// 给一个发布周期内还在按旧字符串判断的脚本与客户端留兼容窗口。
+func rolePayload(role nodeinfo.Role) map[string]any {
+	normalized := nodeinfo.Normalize(string(role))
+	body := map[string]any{"role": string(normalized)}
+	if normalized == nodeinfo.RoleController {
+		body["legacyRole"] = string(nodeinfo.RoleControl)
 	}
+	return body
+}
+
+func (h *HTTPHandler) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	body := rolePayload(h.NodeRole)
+	body["ok"] = true
 	// instanceId 让前端在探活时顺手学到这台设备的控制面身份，用于把 relay 通道
 	// 并回节点表里同一台机器的既有行。主控/worker 没有 instance id，不带这个键。
 	if id := strings.TrimSpace(h.InstanceID); id != "" {
