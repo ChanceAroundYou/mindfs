@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"strings"
 )
@@ -38,11 +39,39 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 			if ProjectStatusFromRun(run) != StatusSuccess {
 				return fmt.Errorf("save_workflow requires a successful workflow run (status=%s)", ProjectStatusFromRun(run))
 			}
+			if req, reqErr := s.workflowPublishRequest(ctx, action); reqErr == nil {
+				req.SourceRunID = run.ID
+				if rows, rowsErr := s.tasks.ListWorkflowNodeRuns(ctx, run.ID); rowsErr == nil {
+					latest := map[string]WorkflowPublishSourceNode{}
+					for _, row := range rows {
+						if row.LoopPath != "" {
+							continue
+						}
+						candidate := WorkflowPublishSourceNode{NodeID: row.NodeID, Attempt: row.Attempt, Agent: row.Agent, Harness: row.Harness, Model: row.Model}
+						if old, ok := latest[row.NodeID]; !ok || candidate.Attempt > old.Attempt {
+							latest[row.NodeID] = candidate
+						}
+					}
+					for _, node := range latest {
+						req.SourceNodes = append(req.SourceNodes, node)
+					}
+					sort.Slice(req.SourceNodes, func(i, j int) bool { return req.SourceNodes[i].NodeID < req.SourceNodes[j].NodeID })
+				}
+				return s.applyRouteSaveWorkflowWithRequest(ctx, decision, task, action, req)
+			}
 		}
 	}
+	return s.applyRouteSaveWorkflowWithRequest(ctx, decision, task, action, WorkflowPublishRequest{})
+}
+
+func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, source WorkflowPublishRequest) error {
 	req, err := s.workflowPublishRequest(ctx, action)
 	if err != nil {
 		return err
+	}
+	if source.SourceRunID != "" {
+		req.SourceRunID = source.SourceRunID
+		req.SourceNodes = source.SourceNodes
 	}
 	if s.workflows == nil {
 		return errors.New("workflow control-plane store unavailable")
@@ -148,6 +177,9 @@ func workflowPublishCardBody(req WorkflowPublishRequest) string {
 	fmt.Fprintf(&b, "Router 想把一版工作流固化进目录：**%s**（`%s`，%s，%d 个节点）。\n\n", req.Name, req.WorkflowID, scope, len(req.Graph.Nodes))
 	if req.DerivedFrom != "" {
 		fmt.Fprintf(&b, "来源：从 `%s` 派生。\n", req.DerivedFrom)
+	}
+	if req.SourceRunID != "" {
+		fmt.Fprintf(&b, "来源 Run：`%s`（%d 个节点执行档）。\n", req.SourceRunID, len(req.SourceNodes))
 	}
 	if req.Reason != "" {
 		fmt.Fprintf(&b, "理由：%s\n", req.Reason)

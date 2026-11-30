@@ -34,6 +34,18 @@ type WorkflowPublishRequest struct {
 	// BaseDraftRevision 是提出请求时该 workflow 草稿的 revision；空 = 当时目录里
 	// 没有这个 workflow。批准/直接发布时按它做 CAS。
 	BaseDraftRevision string `json:"base_draft_revision,omitempty"`
+	// SourceRunID/SourceNodes keep the successful execution that produced this
+	// reusable workflow traceable without introducing a second persistence model.
+	SourceRunID string                      `json:"source_run_id,omitempty"`
+	SourceNodes []WorkflowPublishSourceNode `json:"source_nodes,omitempty"`
+}
+
+type WorkflowPublishSourceNode struct {
+	NodeID  string `json:"node_id"`
+	Attempt int    `json:"attempt"`
+	Agent   string `json:"agent,omitempty"`
+	Harness string `json:"harness,omitempty"`
+	Model   string `json:"model,omitempty"`
 }
 
 // Normalize 补齐默认值并校验基本形状。scope 只认 project / global。

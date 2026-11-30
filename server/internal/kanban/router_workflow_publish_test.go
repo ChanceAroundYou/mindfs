@@ -185,6 +185,12 @@ func TestApplySaveWorkflowGlobalScopeRequiresApproval(t *testing.T) {
 	if card.Request.Scope != WorkflowScopeGlobal || len(card.Request.Graph.Nodes) != 2 {
 		t.Fatalf("card payload lost the request: %+v", card.Request)
 	}
+	if card.Request.SourceRunID != "run-publish" {
+		t.Fatalf("card payload source run = %q, want run-publish", card.Request.SourceRunID)
+	}
+	if !strings.Contains(cards[0].Body, "run-publish") {
+		t.Fatalf("approval card body omits source run: %s", cards[0].Body)
+	}
 	// 卡片里的图就是批准后要发布的图：批准之前就得是能跑的。
 	for _, n := range card.Request.Graph.Nodes {
 		if got, _ := n.Params["agent"].(string); strings.TrimSpace(got) == "" {
