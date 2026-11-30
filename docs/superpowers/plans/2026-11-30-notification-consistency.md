@@ -54,8 +54,12 @@
   走真实 `BroadcastSessionUserMessageAt → EndSessionTurn → /api/replying-sessions` 与真实
   通知脚本，断言续轮完成仍带 `subSession`、子代理不弹通知、任务终态只发一条
   「复现任务 · 任务完成」且账本带 `kind:"task:success"`。
-- Go：`notify` / `webpush` / `api` 全量通过；`kanban` 重跑通过（前一次 FAIL 未复现）。
-- Web：`make test-web` 通过（1146 tests passed，6 skipped）；`npm run build` 通过。
+- Go：`notify` / `webpush` / `api` 全量通过；`kanban` 重跑通过。发布前补了两个测试同步点：
+  直连回合等摘要落库后再读，重复迁移等 driver 停稳后再比较状态（各压测 10/20 次通过）。
+- Web：`make test-web` 通过（1149 tests passed，6 skipped）；`npm run build` 通过。
 - Android：`make test-android` 通过，含上限、顶旧、同会话刷新与重启重建用例。
-- 未部署、未 push、未重启节点。G-SE 关页在场加固仍是本地提交；生产旧订阅在这些门禁
-  所对应的代码尚未分发前，仍可能 fail-open。
+- 已推送 main（`efb05399..eac1eebe`，含期间合入的其他会话提交），两次全流程 ship 后四端
+  安装版本统一为 `v0.5.7-1000`；wsl/fn/pc 已实际重启并 `/mindfs/health` 200，本机 bundle
+  与刚装产物一致。已创建并发布 release `v0.5.7-1000`（含签名 Android APK），
+  `android-version.json` 线上可读。本机运行的仍是旧进程（`current_version=v0.5.7-7-gcb6d11db`），
+  按权限边界须由用户执行 `sudo systemctl restart mindfs` 才能与安装版本一致。
