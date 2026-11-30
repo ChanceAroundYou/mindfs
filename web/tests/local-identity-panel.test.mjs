@@ -34,8 +34,10 @@ test("local-identity-panel", async () => {
   // 写操作：确认 + 成功提示 + 409/422 回显后端文本。
   assert.match(source, /confirmDialog\(\{ message: t\("deviceIdentity\.confirmSwitch", \{ name \}\) \}\)/, "切换前必须确认");
   assert.match(source, /confirmDialog\(\{ message: t\("deviceIdentity\.confirmRestart"\) \}\)/, "重启前必须确认");
-  assert.match(source, /JSON\.stringify\(\{ name, force: false, restart: true \}\)/, "activate body 必须带 name/force/restart");
-  assert.match(source, /setNotice\(t\("deviceIdentity\.switched"\)\)/, "成功必须提示已发起重启");
+  assert.match(source, /JSON\.stringify\(\{ name, force: Boolean\(status\?\.busy\), restart: true \}\)/, "busy 必须带 force=true，否则 409 让 UI 永远切不动");
+  assert.match(source, /result\.requires_manual \|\| \(result\.restart_requested && !result\.restarting\)/, "请求了但未重启成功必须判为需要手动重启");
+  assert.equal((source.match(/setNotice\(needsManualRestart\(result\) \? t\("deviceIdentity\.restartNeeded"\) : t\("deviceIdentity\.switched"\)\)/g) || []).length, 2, "activate 和 restart 两条成功分支都必须按响应结果选择提示");
+  assert.equal((source.match(/protectedJSON<LocalActionResult>/g) || []).length, 2, "两个写请求都要消费响应体");
   assert.match(source, /e\.status === 409 \|\| e\.status === 422/, "409/422 必须显示后端错误文本");
 
   // 远程访问 / 旧版本：整段静默隐藏，不弹错误条。

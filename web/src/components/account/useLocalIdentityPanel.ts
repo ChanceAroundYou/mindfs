@@ -34,6 +34,17 @@ type LocalProfile = {
   active?: boolean;
 };
 
+/** activate / restart 的响应体：两者共用的字段决定提示该说「已发起重启」还是「需要手动重启」。 */
+type LocalActionResult = {
+  restart_requested?: boolean;
+  restarting?: boolean;
+  requires_manual?: boolean;
+};
+
+function needsManualRestart(result: LocalActionResult): boolean {
+  return Boolean(result.requires_manual || (result.restart_requested && !result.restarting));
+}
+
 export type LocalIdentityProfile = {
   name: string;
   active: boolean;
@@ -123,12 +134,13 @@ export function useLocalIdentityPanel(): LocalIdentityPanelState {
     setNotice("");
     setActionError("");
     try {
-      await protectedJSON(appPath("/local/api/profiles/activate"), {
+      const result = await protectedJSON<LocalActionResult>(appPath("/local/api/profiles/activate"), {
         method: "POST",
         headers: LOCAL_WRITE_HEADERS,
-        body: JSON.stringify({ name, force: false, restart: true }),
+        // 确认框已经警告回合会中断；busy 时按后端约定强制切换，否则 409 会让 UI 永远切不动。
+        body: JSON.stringify({ name, force: Boolean(status?.busy), restart: true }),
       });
-      setNotice(t("deviceIdentity.switched"));
+      setNotice(needsManualRestart(result) ? t("deviceIdentity.restartNeeded") : t("deviceIdentity.switched"));
     } catch (e) {
       setActionError(describeError(e));
     } finally {
@@ -144,12 +156,12 @@ export function useLocalIdentityPanel(): LocalIdentityPanelState {
     setNotice("");
     setActionError("");
     try {
-      await protectedJSON(appPath("/local/api/restart"), {
+      const result = await protectedJSON<LocalActionResult>(appPath("/local/api/restart"), {
         method: "POST",
         headers: LOCAL_WRITE_HEADERS,
         body: JSON.stringify({ reason: "local identity panel" }),
       });
-      setNotice(t("deviceIdentity.switched"));
+      setNotice(needsManualRestart(result) ? t("deviceIdentity.restartNeeded") : t("deviceIdentity.switched"));
     } catch (e) {
       setActionError(describeError(e));
     } finally {
