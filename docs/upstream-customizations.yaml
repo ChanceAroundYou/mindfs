@@ -18470,3 +18470,48 @@ groups:
       - 'web/tests/session-child-tree.test.mjs:reveal follows the selected session'
       - 'web/tests/session-task-group.test.mjs:任务分组默认收起，点分组头才展开，当前成员所在组随选中展开一次'
       - 'web/tests/session-child-tree-mode.test.mjs:运行链不参与；选中会话只在切换时一次性展开到可见'
+
+  - id: G-TQ
+    title: "通知一致性：子代理续轮静默、任务/会话分文案、常驻最多 5 条"
+    kind: feature
+    symptom: "Android 通知栏把子代理会话的续轮完成弹成普通「… · 完成」，进行中的「N 个会话回复中」也算子代理；看板任务终态与会话收尾共用同一文案；Web/PWA 桌面通知与 Android 提醒可以无限堆积。"
+    why: "子代理首轮由 SetPendingReply 标 subSession，续轮却走 SetPendingUserAt 丢失标记，客户端过滤逻辑再正确也无字段可依；必须在回合开始时按会话元数据补标。看板任务终态是独立事件，不能混同某条执行会话的最后一句；Web/PWA 用 getNotifications 裁剪、Android 用常驻集合裁剪，避免通知栏刷屏。合上游若恢复「只在首轮标子会话」或移除裁剪，现场症状会立刻回来。"
+    boundary: "只对有 parent_session_key 的会话补标 SubSession；任务终态只在 TaskUpdated 收到 success/fail/cancelled 时各发一次。Web/PWA 与 Android 的常驻提醒上限均为 5，前台「N 个会话回复中」不计入这 5 条；G-RA/G-SE 的关页在场判定不变。"
+    files:
+      - server/internal/api/appcontext.go
+      - server/internal/api/appcontext_broadcast.go
+      - server/internal/api/appcontext_notify.go
+      - server/internal/api/http_sessions_list.go
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_completions.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/notify/notify.go
+      - web/vite.config.ts
+      - web/android/app/src/main/java/com/mindfs/app/AlertLabels.java
+      - web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java
+      - web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java
+      - web/android/app/src/main/java/com/mindfs/app/ReplyStateMerger.java
+      - web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java
+      - docs/plans/README.md
+      - docs/superpowers/plans/2026-11-30-notification-consistency.md
+    tests:
+      - server/internal/api/notification_reminders_test.go
+      - server/internal/api/stream_hub_completions_test.go
+      - server/internal/notify/task_payload_test.go
+      - server/internal/webpush/service_test.go
+      - web/tests/web-push-presence.test.mjs
+      - web/android/app/src/test/java/com/mindfs/app/AlertLabelsTest.java
+      - web/android/app/src/test/java/com/mindfs/app/ResidentAlertNotificationsTest.java
+      - web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java
+    anchors:
+      - 'server/internal/api/appcontext_broadcast.go:func (s *AppContext) sessionTurnOrigin('
+      - 'server/internal/api/stream_hub_pending.go:func (h *StreamHub) SetPendingTurnOrigin('
+      - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) BroadcastTaskCompletion('
+      - 'server/internal/api/appcontext_notify.go:func (s *AppContext) notifyTaskTerminal('
+      - 'server/internal/notify/notify.go:func BuildTaskPayload('
+      - 'web/vite.config.ts:const MAX_RESIDENT_NOTIFICATIONS = 5'
+      - 'web/vite.config.ts:async function pruneResidentNotifications('
+      - 'web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java:static final int MAX_RESIDENT = 5'
+      - 'web/android/app/src/main/java/com/mindfs/app/AlertLabels.java:static String statusLabel('
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:entry.taskSession = completion.taskSession'
