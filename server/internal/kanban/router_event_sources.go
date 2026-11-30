@@ -131,6 +131,79 @@ WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 	return result, nil
 }
 
+// routerEventEnvelopeSchema 与 category 是本版事件信封的固定标识；subtype 取 kind。
+// 旧事件这两列为空时仍按原样读取，不回填历史行。
+const (
+	routerEventEnvelopeSchema   = "router.event/v1"
+	routerEventEnvelopeCategory = "lifecycle"
+	routerEventArtifactSession  = "session:"
+)
+
+// applyRouterEventEnvelope 把现有信封字段接到权威事件来源：kind 决定 schema/subtype，
+// NodeRun 决定节点执行档；没有权威 NodeRun 时节点字段留空，不从文本猜测。
+func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeRun) {
+	ev.EventSchema = routerEventEnvelopeSchema
+	ev.Category = routerEventEnvelopeCategory
+	ev.Subtype = string(kind)
+	if node == nil {
+		return
+	}
+	ev.NodeID = strings.TrimSpace(node.NodeID)
+	ev.ExecutionSegment = ev.NodeID
+	ev.Agent = strings.TrimSpace(node.Agent)
+	ev.Harness = strings.TrimSpace(node.Harness)
+	ev.Model = strings.TrimSpace(node.Model)
+	parts := []string{string(kind)}
+	if ev.NodeID != "" {
+		parts = append(parts, ev.NodeID)
+	}
+	if status := strings.TrimSpace(node.Status); status != "" {
+		parts = append(parts, status)
+	}
+	ev.Summary = strings.Join(parts, " ")
+	if key := strings.TrimSpace(node.SessionKey); key != "" {
+		ev.ArtifactRef = routerEventArtifactSession + key
+	}
+}
+
+// routerEventNodeRunForSession 给结算回合找权威节点执行档：只有 NodeRun 自己绑定
+// 的会话才算节点归属；Run 共享会话没有唯一节点，宁可不填。
+func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, sessionKey string) (*NodeRun, error) {
+	runID, sessionKey = strings.TrimSpace(runID), strings.TrimSpace(sessionKey)
+	if runID == "" || sessionKey == "" {
+		return nil, nil
+	}
+	runs, err := store.ListWorkflowNodeRuns(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	var picked *NodeRun
+	for i := range runs {
+		if runs[i].SessionKey != sessionKey {
+			continue
+		}
+		if picked == nil || runs[i].Attempt >= picked.Attempt {
+			picked = &runs[i]
+		}
+	}
+	return picked, nil
+}
+
+// routerEventFailedNodeRun 给 run_failed 选择最近一次失败节点；没有持久化 NodeRun
+// 时返回 nil，事件仍按 Run 级别结算。
+func routerEventFailedNodeRun(nodeRuns []NodeRun) *NodeRun {
+	var picked *NodeRun
+	for i := range nodeRuns {
+		if nodeRuns[i].Status != NodeRunFail {
+			continue
+		}
+		if picked == nil || nodeRuns[i].Attempt >= picked.Attempt {
+			picked = &nodeRuns[i]
+		}
+	}
+	return picked
+}
+
 func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, now time.Time, running map[string]bool) ([]RouterEvent, []string, error) {
 	var produced []RouterEvent
 	appendInserted := func(ev RouterEvent, inserted bool) {
@@ -141,12 +214,20 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 
 	projected := ProjectStatusFromRun(run)
 	kind := s.routerEventTerminalKind(ctx, store, task, run)
+	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	if kind != "" {
 		instanceKey, err := RouterEventInstanceKey(kind, run.ID, "", routerEventInstanceAttempt(ctx, store, run.ID, kind, 0), now)
 		if err != nil {
 			return nil, nil, err
 		}
-		ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, nil, "", now)
+		var failedNode *NodeRun
+		if kind == RouterEventRunFailed {
+			failedNode = routerEventFailedNodeRun(nodeRuns)
+		}
+		ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, nil, "", now, failedNode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -158,10 +239,6 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 		return produced, nil, nil
 	}
 
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
-	if err != nil {
-		return nil, nil, err
-	}
 	for _, nr := range nodeRuns {
 		switch nr.Status {
 		case NodeRunWaitingUser:
@@ -174,7 +251,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now)
+			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -203,7 +280,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": nr.NodeID, "node_run_id": nr.ID, "attempt": nr.Attempt, "started_at": nr.StartedAt.UTC().Format(routerTimeLayout)}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, nr.Attempt, extra, "", now)
+			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, nr.Attempt, extra, "", now, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -282,7 +359,7 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 }
 
 // insertRouterEventForRun 组装并插入一条事件。inserted=false 是正常去重。
-func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time) (RouterEvent, bool, error) {
+func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -320,6 +397,11 @@ func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore,
 		PayloadJSON:      string(raw),
 		CreatedAt:        now.UTC(),
 	}
+	var nodeRun *NodeRun
+	if len(node) > 0 {
+		nodeRun = node[0]
+	}
+	applyRouterEventEnvelope(&ev, kind, nodeRun)
 	return NewRouterStore(store.db).InsertEvent(ctx, ev)
 }
 

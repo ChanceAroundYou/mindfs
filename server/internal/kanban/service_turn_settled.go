@@ -146,6 +146,10 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, err
 	}
+	nodeRun, err := routerEventNodeRunForSession(ctx, store, runID, sessionKey)
+	if err != nil {
+		return false, err
+	}
 	now := time.Now().UTC()
 	activities := NewActivityStore(store.db)
 	// 结算回合尽量挂在「这一轮之前最近的用户留言」上：brief 会把它作为「用户这一轮
@@ -181,7 +185,7 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, err
 	}
-	_, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{
+	ev := RouterEvent{
 		RootID:         rootID,
 		TaskID:         taskID,
 		RunID:          runID,
@@ -191,7 +195,9 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		UserActivityID: userActivityID,
 		PayloadJSON:    string(raw),
 		CreatedAt:      now,
-	})
+	}
+	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, nodeRun)
+	_, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, ev)
 	// out-of-band 回合结束了：任务头按「确实没人再跑」回落。
 	// 放在错误返回之前：事件落库失败不代表这一轮没结束，任务头不能永远 running。
 	if outOfBand {

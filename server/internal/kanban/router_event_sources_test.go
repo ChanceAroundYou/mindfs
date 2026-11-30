@@ -542,3 +542,94 @@ func TestRouterEventSourcesMigrationRerunKeepsEvents(t *testing.T) {
 		t.Fatalf("rows after migration rerun = %+v", rows)
 	}
 }
+
+// 行为 11：真实 stall 事件必须带 Workflow 节点执行档，并可直接投影成 segment/turn。
+func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
+	f := newRouterEventFixture(t)
+	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusRunning)
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-agent", Agent: "implementer",
+		Harness: "claude", Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
+	f.svc.SetSessionRunningProbe(func(string) bool { return false })
+	f.scan(t, base)
+	res := f.scan(t, base.Add(31*time.Second))
+	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunStalled {
+		t.Fatalf("produced = %+v, want one run_stalled", res.Produced)
+	}
+
+	events := f.list(t, "task-1")
+	if len(events) != 1 {
+		t.Fatalf("stored events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.EventSchema != "router.event/v1" || ev.Category != "lifecycle" || ev.Subtype != string(RouterEventRunStalled) {
+		t.Fatalf("event envelope = %q/%q/%q", ev.EventSchema, ev.Category, ev.Subtype)
+	}
+	if ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" || ev.Agent != "implementer" || ev.Harness != "claude" || ev.Model != "sonnet" {
+		t.Fatalf("node envelope = %#v", ev)
+	}
+	if !strings.Contains(ev.Summary, "run_stalled") || !strings.Contains(ev.Summary, "agent-1") {
+		t.Fatalf("summary = %q, want kind and node", ev.Summary)
+	}
+	if ev.ArtifactRef != "session:sess-agent" {
+		t.Fatalf("artifact_ref = %q, want session ref", ev.ArtifactRef)
+	}
+
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Segments) != 1 || len(projection.Turns) != 1 {
+		t.Fatalf("projection = %#v, want one segment and turn", projection)
+	}
+	segment, turn := projection.Segments[0], projection.Turns[0]
+	if segment.ID != "agent-1" || segment.NodeID != "agent-1" || segment.Agent != "implementer" || segment.Harness != "claude" || segment.Model != "sonnet" {
+		t.Fatalf("segment = %#v, want node metadata", segment)
+	}
+	if turn.ExecutionSegment != "agent-1" || turn.Harness != "claude" || turn.Model != "sonnet" {
+		t.Fatalf("turn = %#v, want node execution metadata", turn)
+	}
+	if len(segment.TurnIDs) != 1 || segment.TurnIDs[0] != turn.ID {
+		t.Fatalf("segment turn ids = %v, want %q", segment.TurnIDs, turn.ID)
+	}
+}
+
+func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
+	f := newRouterEventFixture(t)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusFail)
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: NodeRunFail, Agent: "implementer", Harness: "claude", Model: "sonnet"})
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: NodeRunFail, SessionKey: "sess-retry",
+		Agent: "implementer", Harness: "codex", Model: "opus"})
+
+	res := f.scan(t, now)
+	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunFailed {
+		t.Fatalf("produced = %+v, want one run_failed", res.Produced)
+	}
+	events := f.list(t, "task-1")
+	if len(events) != 1 {
+		t.Fatalf("stored events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.Subtype != string(RouterEventRunFailed) || ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" {
+		t.Fatalf("failure envelope = %#v", ev)
+	}
+	if ev.Harness != "codex" || ev.Model != "opus" || ev.ArtifactRef != "session:sess-retry" {
+		t.Fatalf("latest attempt metadata = %#v, want attempt 2", ev)
+	}
+
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Segments) != 1 || len(projection.Turns) != 1 || projection.Segments[0].Model != "opus" || projection.Turns[0].Model != "opus" {
+		t.Fatalf("projection = %#v, want attempt 2 model on segment and turn", projection)
+	}
+}
