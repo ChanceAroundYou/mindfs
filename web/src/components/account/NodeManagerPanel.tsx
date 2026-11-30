@@ -81,11 +81,33 @@ function MoveIcon({ direction }: { direction: "up" | "down" }): React.ReactEleme
   );
 }
 
+function PromoteIcon(): React.ReactElement {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 14V3" />
+      <path d="M3.5 7.5 8 3l4.5 4.5" />
+      <path d="M3 14h10" />
+    </svg>
+  );
+}
+
 export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProps): React.ReactElement {
   const { t } = useI18n();
   const {
     rootRef,
     nodes,
+    probeStatus,
+    nodeRoles,
     editingId,
     draftName,
     draftUrl,
@@ -96,6 +118,10 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     addUrl,
     addBusy,
     addError,
+    promote,
+    promoteBusy,
+    promoteError,
+    promoteNotice,
     error,
     statusLabel,
     roleLabel,
@@ -113,6 +139,9 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     handleMove,
     handleDelete,
     handleAdd,
+    startPromote,
+    commitPromote,
+    cancelPromote,
   } = useNodeManagerPanel({ onClose, onRefreshAll });
 
   return (
@@ -287,6 +316,16 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
               </div>
             ) : (
               <div style={{ display: "flex", gap: 2, marginLeft: "auto", justifyContent: "flex-end" }}>
+                {!isSelf && (nodeRoles[node.id] === "worker" || nodeRoles[node.id] === "edge") ? (
+                  <Button
+                    variant="secondary"
+                    icon={<PromoteIcon />}
+                    disabled={promoteBusy || !!promote || !node.instanceId}
+                    onClick={() => void startPromote(node)}
+                  >
+                    {t("nodeManager.promote")}
+                  </Button>
+                ) : null}
                 <IconButton
                   label={t("common.edit")}
                   onClick={() => startEdit(node)}
@@ -321,6 +360,45 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
           </div>
         );
       })}
+
+      {promote ? (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            border: "1px solid var(--border-color)",
+            borderRadius: 10,
+            padding: "8px 10px",
+          }}
+        >
+          <div style={{ fontSize: 11 }}>
+            {promote.state === "standby"
+              ? t("nodeManager.promoteReady", { name: nodes.find((n) => n.id === promote.nodeId)?.name || "" })
+              : t("nodeManager.promotePending", { name: nodes.find((n) => n.id === promote.nodeId)?.name || "" })}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <Button
+              variant="secondary"
+              icon={<CloseIcon size={12} />}
+              disabled={promoteBusy}
+              onClick={() => void cancelPromote()}
+            >
+              {t("nodeManager.cancelPromote")}
+            </Button>
+            <Button
+              variant="primary"
+              icon={<CheckIconSmall />}
+              disabled={promoteBusy || promote.state !== "standby"}
+              onClick={() => void commitPromote()}
+            >
+              {t("nodeManager.commitPromote")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {promoteError ? <div style={{ color: "#dc2626", fontSize: 12 }}>{promoteError}</div> : null}
+      {promoteNotice ? <div style={{ color: "#16a34a", fontSize: 12 }}>{promoteNotice}</div> : null}
 
       {addOpen ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

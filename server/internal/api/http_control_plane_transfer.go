@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -242,9 +243,43 @@ const (
 	// transferTargetRead 允许目标用 relay token 或 legacy control-sync token
 	// 读取自己那一次 transfer 的终态。
 	transferTargetRead
+	// transferTargetRelayList 允许目标用 relay token 按 instance 查 active transfer，
+	// 供没有界面的 worker 轮询自己是否被指定为继任者。
+	transferTargetRelayList
+	// transferBrowserRead / transferBrowserWrite 让主控面板按仓库现有「控制面 API
+	// 不鉴权」惯例调用交接端点，只额外要求同源浏览器请求。
+	transferBrowserRead
+	transferBrowserWrite
 )
 
-func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, mode transferCallerMode) bool {
+func hasTransferMode(modes []transferCallerMode, want transferCallerMode) bool {
+	for _, mode := range modes {
+		if mode == want {
+			return true
+		}
+	}
+	return false
+}
+
+// transferBrowserOriginAllowed 只挡跨站浏览器提交。Origin 缺失时按现有无鉴权
+// 控制面 API 的惯例放行；这不是鉴权，用户已明确选择沿用仓库的 API 边界。
+func transferBrowserOriginAllowed(r *http.Request) bool {
+	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site == "cross-site" {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return false
+		}
+		return strings.EqualFold(u.Host, r.Host)
+	}
+	// 同源 GET 通常不带 Origin，但带 Sec-Fetch-Site；没有两者就不是浏览器请求。
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "same-origin")
+}
+
+func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, modes ...transferCallerMode) bool {
 	if h.ControlPlaneTransfers == nil {
 		respondError(w, http.StatusNotFound, errInvalidRequest("controller transfers unavailable"))
 		return false
@@ -269,10 +304,22 @@ func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Requ
 	if syncOK && controller {
 		return true
 	}
-	if syncOK && mode == transferTargetRead && h.transferTargetSyncAuthorized(r) {
+	if syncOK && hasTransferMode(modes, transferTargetRead) && h.transferTargetSyncAuthorized(r) {
 		return true
 	}
-	if mode != transferSyncOnly && h.transferTargetRelayAuthorized(r) {
+	if hasTransferMode(modes, transferTargetRead) && h.transferTargetRelayAuthorized(r) {
+		return true
+	}
+	if hasTransferMode(modes, transferTargetRelay) && h.transferTargetRelayAuthorized(r) {
+		return true
+	}
+	if hasTransferMode(modes, transferTargetRelayList) && h.transferRelayListAuthorized(r) {
+		return true
+	}
+	if hasTransferMode(modes, transferBrowserRead) && controller && transferBrowserOriginAllowed(r) {
+		return true
+	}
+	if hasTransferMode(modes, transferBrowserWrite) && controller && transferBrowserOriginAllowed(r) {
 		return true
 	}
 	if !controller {
@@ -296,6 +343,27 @@ func (h *HTTPHandler) transferTargetSyncAuthorized(r *http.Request) bool {
 	}
 	tr, err := h.ControlPlaneTransfers.Get(r.Context(), chi.URLParam(r, "id"))
 	return err == nil && tr.ToInstanceID == instanceID
+}
+
+// transferRelayListAuthorized 让继任者用自身 relay 凭据查询「有没有指定我」。
+// 列表不带 transfer id，所以实例身份和签名必须同时约束查询参数。
+func (h *HTTPHandler) transferRelayListAuthorized(r *http.Request) bool {
+	token := relayRequestToken(r)
+	instanceID := strings.TrimSpace(r.URL.Query().Get("instance_id"))
+	if token == "" || instanceID == "" || h.RelayTokens == nil {
+		return false
+	}
+	rec, err := h.RelayTokens.VerifyRelayToken(r.Context(), instanceID, token, time.Now())
+	if err != nil || rec.InstanceID != instanceID || rec.RevokedAt != nil {
+		return false
+	}
+	if rec.Role != "worker" && rec.Role != "edge" {
+		return false
+	}
+	if role := strings.TrimSpace(r.URL.Query().Get("role")); role != "" && role != rec.Role {
+		return false
+	}
+	return verifyRelaySignature(r, token, h.syncNonceCache()) == nil
 }
 
 func (h *HTTPHandler) transferUnauthorized(w http.ResponseWriter) {
@@ -384,7 +452,7 @@ func transferErrorCode(err error) string {
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferCreate(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r, transferSyncOnly) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly, transferBrowserWrite) {
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, controlsync.SyncMaxBodyBytes+1))
@@ -423,13 +491,22 @@ func (h *HTTPHandler) handleControlPlaneTransferGet(w http.ResponseWriter, r *ht
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferList(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r, transferSyncOnly) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly, transferTargetRelayList, transferBrowserRead) {
 		return
 	}
 	trs, err := h.ControlPlaneTransfers.ListActive(r.Context())
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if instanceID := strings.TrimSpace(r.URL.Query().Get("instance_id")); instanceID != "" {
+		filtered := trs[:0]
+		for _, tr := range trs {
+			if tr.ToInstanceID == instanceID {
+				filtered = append(filtered, tr)
+			}
+		}
+		trs = filtered
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"transfers": trs})
 }
@@ -447,7 +524,7 @@ func (h *HTTPHandler) handleControlPlaneTransferReady(w http.ResponseWriter, r *
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferCommit(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r, transferSyncOnly) {
+	if !h.transferControllerOnly(w, r, transferSyncOnly, transferBrowserWrite) {
 		return
 	}
 	tr, err := h.ControlPlaneTransfers.Commit(r.Context(), chi.URLParam(r, "id"))
@@ -459,7 +536,7 @@ func (h *HTTPHandler) handleControlPlaneTransferCommit(w http.ResponseWriter, r 
 }
 
 func (h *HTTPHandler) handleControlPlaneTransferAbort(w http.ResponseWriter, r *http.Request) {
-	if !h.transferControllerOnly(w, r, transferTargetRelay) {
+	if !h.transferControllerOnly(w, r, transferTargetRelay, transferBrowserWrite) {
 		return
 	}
 	var body struct {

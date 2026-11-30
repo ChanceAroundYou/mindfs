@@ -18695,7 +18695,7 @@ groups:
     anchors:
       - 'server/internal/api/http_local.go:func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {'
       - 'server/internal/api/relay.go:func isLocalManagementPath(rest string) bool {'
-      - 'server/app/local_admin.go:func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, updateSvc *update.Service, busy func() bool) api.LocalAdmin {'
+      - 'server/app/local_admin.go:func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, updateSvc *update.Service, busy func() bool) *localAdmin {'
       - 'server/internal/update/restart.go:func (s *Service) RestartSelf() (string, error) {'
       - 'server/internal/controlsync/pairing.go:func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {'
       - 'internal/profile/profile.go:func (s *Store) activeNameBestEffort() string {'
@@ -18858,7 +18858,7 @@ groups:
       - 'server/internal/controlsync/transfer_manager.go:func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, baseRev int64) (ControlPlaneSnapshot, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (s *Store) RunBindingRenewal(ctx context.Context, interval time.Duration, ttl time.Duration, controllerID, instanceID string) error {'
       - 'server/internal/api/http_control_plane_transfer.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
-      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, mode transferCallerMode) bool {'
+      - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, modes ...transferCallerMode) bool {'
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)'
       - 'server/internal/controlsync/store.go:CREATE TABLE IF NOT EXISTS controller_transfers ('
@@ -19107,3 +19107,34 @@ groups:
       - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
       - 'web/src/i18n/locales/en-US-workspace.ts:"deviceIdentity.restartNeeded": "Manual restart needed"'
+
+  # ── G-TX：主控面板远程切换 worker/edge 为 controller ──────────────────
+  - id: G-TX
+    title: "主控节点面板远程把 worker/edge 切换为 controller"
+    kind: feature
+    symptom: "worker 没有完整前端，只能靠 CLI/本机 /local/ 控制台切换身份；主控「管理节点」里也没有把 worker 指定为继任者、查看交接状态或确认提交的入口。"
+    why: "合上游会删掉 relay 凭据轮询、交接 API 的同源浏览器入口与面板交接流程，远程换主控又退回命令行。保留它是因为 worker 端无界面时唯一可行的操作点在主控面板；`/local/api/*` 的回环守卫不能被 relay 转发绕过。"
+    boundary: "不新增反向签名密钥：worker 用自身 relay token 签名查询主控 active transfer，命中目标 instance/role 才复用 AcceptTransfer；主控 create/commit/abort/list 只对权威主控的同源浏览器请求放开，跨站 Origin 仍拒绝，ready 继续只认继任者凭据。commit 前可取消，超时/未知状态保留 staging，commit 后不可取消。节点在线只代表探测可达，不保证 relay 数据通道可用；没有 instanceId 的节点不显示接管入口。"
+    files:
+      - 'server/internal/api/http_control_plane_transfer.go'
+      - 'server/app/transfer_poller.go'
+      - 'server/app/server.go'
+      - 'server/app/local_admin.go'
+      - 'web/src/components/account/useNodeManagerPanel.ts'
+      - 'web/src/components/account/NodeManagerPanel.tsx'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts'
+      - 'web/src/i18n/locales/en-US-workspace.ts'
+    # 针对性测试：api 测试钉住同源浏览器放行与 relay 列表按 instance 过滤；
+    # app 测试钉住 poller 命中后自动接受并激活 controller profile；
+    # web 测试钉住面板创建/提交/取消路径与接管入口条件。
+    tests:
+      - 'server/internal/api/http_control_plane_transfer_test.go'
+      - 'server/app/transfer_accept_test.go'
+      - 'web/tests/node-promote-ui.test.mjs'
+    anchors:
+      - 'server/internal/api/http_control_plane_transfer.go:transferTargetRelayList'
+      - 'server/app/transfer_poller.go:func startTransferPoller('
+      - 'server/app/server.go:go startTransferPoller(ctx, localAdmin)'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const startPromote = async (node: NodeConnection) => {'
+      - 'web/src/components/account/NodeManagerPanel.tsx:function PromoteIcon(): React.ReactElement {'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级。继续？"'

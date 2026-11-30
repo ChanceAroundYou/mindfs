@@ -410,7 +410,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
-	workspaces.SetLocalAdmin(newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse), addr)
+	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)
+	workspaces.SetLocalAdmin(localAdmin, addr)
 	if feishuChannel != nil {
 		if err := prepareFeishuChannel(feishuChannel, opts.Feishu, FeishuIntakeDeps{
 			ConfigDir: configDir,
@@ -496,6 +497,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if _, err := startRelayTunnel(ctx, opts.Relay, api.LoggingMiddleware(root)); err != nil {
 		log.Printf("[relay] tunnel client disabled: %v", err)
 	}
+	// worker 没有前端；用同一份 relay 凭据轮询主控，发现指定自己继任时自动接受交接。
+	go startTransferPoller(ctx, localAdmin)
 
 	server, cancelWait := newWaitAwareServer(addr, handler)
 	listener, err := net.Listen("tcp", addr)
