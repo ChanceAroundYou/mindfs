@@ -24,7 +24,7 @@ import (
 var ErrRouterEventNotFound = errors.New("router event not found")
 
 const routerEventColumns = `id, root_id, task_id, run_id, kind, instance_key, unique_key,
-user_activity_id, turn_id, parent_turn_id, chain_depth, source_decision_id, attempt, event_schema, category, subtype, parent_event_id, node_id, execution_segment, agent, harness, model, trigger, purpose, summary, artifact_ref, payload_json, status,
+user_activity_id, turn_id, parent_turn_id, chain_depth, source_decision_id, attempt, event_schema, category, subtype, parent_event_id, node_id, execution_segment, agent, harness, model, trigger, purpose, summary, artifact_ref, payload_json, step_id, step_kind, step_seq, status,
 claimed_by, claimed_at, completed_at, last_error, created_at, updated_at`
 
 // migrateRouterEventTable 建事件账本表。可重复执行；旧库升级后表为空。
@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS router_events (
   summary            TEXT NOT NULL DEFAULT '',
   artifact_ref       TEXT NOT NULL DEFAULT '',
   payload_json       TEXT NOT NULL DEFAULT '{}',
+  step_id            TEXT NOT NULL DEFAULT '',
+  step_kind          TEXT NOT NULL DEFAULT '',
+  step_seq           INTEGER NOT NULL DEFAULT 0,
   status             TEXT NOT NULL,
   claimed_by         TEXT NOT NULL DEFAULT '',
   claimed_at         TEXT NOT NULL DEFAULT '',
@@ -96,11 +99,16 @@ CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, crea
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, col := range []string{"parent_turn_id", "event_schema", "category", "subtype", "parent_event_id", "node_id", "execution_segment", "agent", "harness", "model", "trigger", "purpose", "summary", "artifact_ref"} {
+	for _, col := range []string{"parent_turn_id", "event_schema", "category", "subtype", "parent_event_id", "node_id", "execution_segment", "agent", "harness", "model", "trigger", "purpose", "summary", "artifact_ref", "step_id", "step_kind"} {
 		if !cols[col] {
 			if _, err := db.Exec(`ALTER TABLE router_events ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
 				return err
 			}
+		}
+	}
+	if !cols["step_seq"] {
+		if _, err := db.Exec(`ALTER TABLE router_events ADD COLUMN step_seq INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -178,6 +186,16 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	if ev.PayloadJSON == "" {
 		ev.PayloadJSON = "{}"
 	}
+	ev.StepID = strings.TrimSpace(ev.StepID)
+	if ev.StepID == "" && (ev.StepKind != "" || ev.StepSeq != 0) {
+		return RouterEvent{}, false, fmt.Errorf("router step fields without step id: kind=%q seq=%d", ev.StepKind, ev.StepSeq)
+	}
+	if ev.StepID != "" && !knownRouterStepKind(ev.StepKind) {
+		return RouterEvent{}, false, fmt.Errorf("unknown router step kind %q for step %q", ev.StepKind, ev.StepID)
+	}
+	if ev.StepSeq < 0 {
+		return RouterEvent{}, false, fmt.Errorf("router step seq must be non-negative, got %d", ev.StepSeq)
+	}
 	ev.Status = strings.TrimSpace(ev.Status)
 	if ev.Status == "" {
 		ev.Status = RouterEventPending
@@ -200,12 +218,12 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.UniqueKey = uniqueKey
 
 	res, err := s.db.ExecContext(ctx, `
-INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(unique_key) DO NOTHING`,
 		ev.ID, ev.RootID, ev.TaskID, ev.RunID, string(ev.Kind), ev.InstanceKey, ev.UniqueKey,
 		ev.UserActivityID, ev.TurnID, ev.ParentTurnID, ev.ChainDepth, ev.SourceDecisionID, ev.Attempt,
 		ev.EventSchema, ev.Category, ev.Subtype, ev.ParentEventID, ev.NodeID, ev.ExecutionSegment, ev.Agent, ev.Harness, ev.Model, ev.Trigger, ev.Purpose, ev.Summary, ev.ArtifactRef,
-		ev.PayloadJSON, ev.Status, ev.ClaimedBy, formatRouterTime(ev.ClaimedAt),
+		ev.PayloadJSON, ev.StepID, string(ev.StepKind), ev.StepSeq, ev.Status, ev.ClaimedBy, formatRouterTime(ev.ClaimedAt),
 		formatRouterTime(ev.CompletedAt), ev.LastError,
 		ev.CreatedAt.Format(routerTimeLayout), ev.UpdatedAt.Format(routerTimeLayout))
 	if err != nil {
@@ -493,13 +511,13 @@ func scanRouterEvents(rows *sql.Rows) ([]RouterEvent, error) {
 func scanRouterEvent(row scanner) (RouterEvent, error) {
 	var (
 		ev                     RouterEvent
-		kind                   string
+		kind, stepKind         string
 		claimedAt, completedAt string
 		createdRaw, updatedRaw string
 	)
 	if err := row.Scan(&ev.ID, &ev.RootID, &ev.TaskID, &ev.RunID, &kind, &ev.InstanceKey,
 		&ev.UniqueKey, &ev.UserActivityID, &ev.TurnID, &ev.ParentTurnID, &ev.ChainDepth, &ev.SourceDecisionID,
-		&ev.Attempt, &ev.EventSchema, &ev.Category, &ev.Subtype, &ev.ParentEventID, &ev.NodeID, &ev.ExecutionSegment, &ev.Agent, &ev.Harness, &ev.Model, &ev.Trigger, &ev.Purpose, &ev.Summary, &ev.ArtifactRef, &ev.PayloadJSON, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
+		&ev.Attempt, &ev.EventSchema, &ev.Category, &ev.Subtype, &ev.ParentEventID, &ev.NodeID, &ev.ExecutionSegment, &ev.Agent, &ev.Harness, &ev.Model, &ev.Trigger, &ev.Purpose, &ev.Summary, &ev.ArtifactRef, &ev.PayloadJSON, &ev.StepID, &stepKind, &ev.StepSeq, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
 		&ev.LastError, &createdRaw, &updatedRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RouterEvent{}, ErrRouterEventNotFound
@@ -507,6 +525,7 @@ func scanRouterEvent(row scanner) (RouterEvent, error) {
 		return RouterEvent{}, err
 	}
 	ev.Kind = RouterEventKind(kind)
+	ev.StepKind = RouterStepKind(stepKind)
 	// 旧行可能没有信封字段；按 Kind 补兼容默认值，不回写磁盘。
 	if ev.EventSchema == "" {
 		ev.EventSchema = routerEventEnvelopeSchema

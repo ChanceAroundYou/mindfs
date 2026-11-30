@@ -42,6 +42,25 @@ const (
 	RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"
 )
 
+// RouterStepKind 是事件所属 Step 的类型。空值表示旧事件，不参与 Step 投影。
+type RouterStepKind string
+
+const (
+	RouterStepKindTool  RouterStepKind = "tool"
+	RouterStepKindFile  RouterStepKind = "file"
+	RouterStepKindGate  RouterStepKind = "gate"
+	RouterStepKindReply RouterStepKind = "reply"
+)
+
+func knownRouterStepKind(kind RouterStepKind) bool {
+	switch kind {
+	case RouterStepKindTool, RouterStepKindFile, RouterStepKindGate, RouterStepKindReply:
+		return true
+	default:
+		return false
+	}
+}
+
 const (
 	RouterEventPending = "pending"
 	RouterEventClaimed = "claimed"
@@ -90,7 +109,10 @@ type RouterEvent struct {
 	Purpose          string
 	Summary          string
 	ArtifactRef      string
-	PayloadJSON      string // 有界 JSON，不放大转录/文件/密钥
+	PayloadJSON      string         // 有界 JSON，不放大转录/文件/密钥
+	StepID           string         // 稳定 Step 身份；旧事件为空
+	StepKind         RouterStepKind // tool/file/gate/reply；旧事件为空
+	StepSeq          int            // 展示顺序；<=0 表示未提供
 	Status           string
 	ClaimedBy        string
 	ClaimedAt        time.Time

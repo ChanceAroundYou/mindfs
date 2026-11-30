@@ -14,6 +14,16 @@ type RouterRunProjection struct {
 	Status   string                   `json:"status"`
 	Segments []RouterExecutionSegment `json:"segments"`
 	Turns    []RouterAgentTurn        `json:"turns"`
+	Steps    []RouterStep             `json:"steps"`
+}
+
+// RouterStep 是按 TurnID+StepID 聚合的稳定步骤视图；事件本身仍是账本真相。
+type RouterStep struct {
+	StepID   string         `json:"step_id"`
+	TurnID   string         `json:"turn_id"`
+	Kind     RouterStepKind `json:"kind"`
+	Seq      int            `json:"seq"`
+	EventIDs []string       `json:"event_ids"`
 }
 
 type RouterExecutionSegment struct {
@@ -45,6 +55,8 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 	seen := make(map[string]struct{}, len(events))
 	segments := make(map[string]*RouterExecutionSegment)
 	turns := make(map[string]*RouterAgentTurn)
+	steps := make(map[string]*RouterStep)
+	stepConflicts := make(map[string]struct{})
 	parentTurns := make(map[string]string)
 	ordered := append([]RouterEvent(nil), events...)
 	sort.SliceStable(ordered, func(i, j int) bool {
@@ -90,6 +102,26 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		if ev.TurnID == "" {
 			continue
 		}
+		// Step 身份是 TurnID+StepID；旧事件（无 ID/类型）与未知类型不建 Step。
+		if ev.StepID != "" && knownRouterStepKind(ev.StepKind) {
+			key := ev.TurnID + "\x00" + ev.StepID
+			step := steps[key]
+			if step == nil {
+				step = &RouterStep{StepID: ev.StepID, TurnID: ev.TurnID, Kind: ev.StepKind}
+				steps[key] = step
+			}
+			if step.Kind != ev.StepKind {
+				stepConflicts[key] = struct{}{}
+			}
+			if ev.StepSeq > 0 {
+				if step.Seq <= 0 {
+					step.Seq = ev.StepSeq
+				} else if step.Seq != ev.StepSeq {
+					stepConflicts[key] = struct{}{}
+				}
+			}
+			step.EventIDs = append(step.EventIDs, ev.ID)
+		}
 		// 父子关系单独收一遍：父 Turn 的事件可能晚于子事件到达，最后再回填。
 		// 未知父不建占位 Turn，也不报错——账本里只保留原始关系。
 		if parentTurns[ev.TurnID] == "" && ev.ParentTurnID != "" {
@@ -112,6 +144,34 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 			turn.ParentTurnID = parentTurnID
 		}
 	}
+	for key, step := range steps {
+		// 冲突只丢这一组 Step；Turn/Segment 与其余 Step 照常投影。
+		if _, conflicted := stepConflicts[key]; conflicted {
+			continue
+		}
+		if step.Seq < 0 {
+			step.Seq = 0
+		}
+		sort.Strings(step.EventIDs)
+		projection.Steps = append(projection.Steps, *step)
+	}
+	sort.Slice(projection.Steps, func(i, j int) bool {
+		a, b := projection.Steps[i], projection.Steps[j]
+		aOrdered, bOrdered := a.Seq > 0, b.Seq > 0
+		if aOrdered != bOrdered {
+			return aOrdered
+		}
+		if aOrdered && a.Seq != b.Seq {
+			return a.Seq < b.Seq
+		}
+		if a.EventIDs[0] != b.EventIDs[0] {
+			return a.EventIDs[0] < b.EventIDs[0]
+		}
+		if a.StepID != b.StepID {
+			return a.StepID < b.StepID
+		}
+		return a.TurnID < b.TurnID
+	})
 	for _, segment := range segments {
 		for _, turn := range turns {
 			if turn.ExecutionSegment == segment.ID {
