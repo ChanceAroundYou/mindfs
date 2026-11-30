@@ -220,12 +220,12 @@ function SessionCard({
               position: "relative",
               color: selected ? (effectiveNodeColor || "var(--accent-color)") : "var(--text-primary)",
             }}
-            onMouseEnter={() => {
-              if (!selected && !parentHighlighted) setHovered(true);
-            }}
-            onMouseLeave={() => {
-              if (!selected && !parentHighlighted) setHovered(false);
-            }}
+            // hover 只记录「指针是否在这行上」，不掺入选中状态：切换选中时指针从
+            // 旧行移到新行，旧行的 mouseleave 会带着 selected=true 的旧闭包执行；
+            // 那时跳过清位，新一行取消选中后 hovered 仍为 true，留下淡淡的残留底色。
+            // 选中/父级高亮的优先级只在 rowBackground 里判断，这里无条件收/发。
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
           >
             <SessionCardTopBadges
               session={session}
