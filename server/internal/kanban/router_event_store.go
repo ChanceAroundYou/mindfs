@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -140,12 +141,28 @@ func (s *RouterStore) ensureRouterEventTable() error {
 	return nil
 }
 
-// InsertEvent 写入一条事件。同一 UniqueKey 重复写入返回 (已有行, false, nil)：
-// 不报错、不改已有行，调用方据此跳过重复事件。
+// InsertRouterEventTx writes one Router event using the caller-owned transaction.
+// It does not migrate schema or commit/rollback the transaction.
+func InsertRouterEventTx(ctx context.Context, tx *sql.Tx, ev RouterEvent) (RouterEvent, bool, error) {
+	if tx == nil {
+		return RouterEvent{}, false, errors.New("router event transaction required")
+	}
+	return insertRouterEvent(ctx, tx, ev)
+}
+
+// InsertEvent writes a durable Router event through the store's database.
 func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEvent, bool, error) {
 	if err := s.ensureRouterEventTable(); err != nil {
 		return RouterEvent{}, false, err
 	}
+	return insertRouterEvent(ctx, s.db, ev)
+}
+
+// Same-key rows are returned unchanged to preserve append-only event semantics.
+func insertRouterEvent(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, ev RouterEvent) (RouterEvent, bool, error) {
 	ev.ID = strings.TrimSpace(ev.ID)
 	if ev.ID == "" {
 		ev.ID = newID("revt")
@@ -222,7 +239,7 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	}
 	ev.UniqueKey = uniqueKey
 
-	res, err := s.db.ExecContext(ctx, `
+	res, err := exec.ExecContext(ctx, `
 INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(unique_key) DO NOTHING`,
 		ev.ID, ev.RootID, ev.TaskID, ev.RunID, string(ev.Kind), ev.InstanceKey, ev.UniqueKey,
@@ -242,7 +259,7 @@ ON CONFLICT(unique_key) DO NOTHING`,
 		if ev.Kind == RouterEventGateWaiting && ev.StepID != "" {
 			// Upgrade the historical instance-key row in place so legacy waiting
 			// evidence participates in Step projection without duplicating the ledger.
-			_, err := s.db.ExecContext(ctx, `
+			_, err := exec.ExecContext(ctx, `
 UPDATE router_events SET step_id = ?, step_kind = ?, step_seq = ?, updated_at = ?
 WHERE unique_key = ? AND kind = ? AND step_id = ''`,
 				ev.StepID, string(ev.StepKind), ev.StepSeq, ev.UpdatedAt.Format(routerTimeLayout),
@@ -251,7 +268,7 @@ WHERE unique_key = ? AND kind = ? AND step_id = ''`,
 				return RouterEvent{}, false, err
 			}
 		}
-		existing, err := s.eventByUniqueKey(ctx, uniqueKey)
+		existing, err := routerEventByUniqueKey(ctx, exec, uniqueKey)
 		if err != nil {
 			return RouterEvent{}, false, err
 		}
@@ -496,9 +513,82 @@ WHERE id IN (
 	return int(n), nil
 }
 
-func (s *RouterStore) eventByUniqueKey(ctx context.Context, uniqueKey string) (RouterEvent, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+routerEventColumns+` FROM router_events WHERE unique_key = ? LIMIT 1`, uniqueKey)
+func gateWaitingPayload(nodeRun NodeRun) string {
+	raw, err := json.Marshal(map[string]any{
+		"node_id": nodeRun.NodeID, "node_run_id": nodeRun.ID, "attempt": nodeRun.Attempt,
+	})
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *WorkflowRun, nodeRun NodeRun, decision, outputJSON, stamp string, now time.Time) error {
+	if tx == nil || run == nil {
+		return errors.New("workflow gate transaction and run required")
+	}
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nodeRun.ID, nodeRun.Attempt, now)
+	if err != nil {
+		return err
+	}
+	waiting, err := routerEventByUniqueKey(ctx, tx, RouterEventUniqueKey(run.TaskID, run.ID, RouterEventGateWaiting, instanceKey))
+	if errors.Is(err, ErrRouterEventNotFound) {
+		var rootID string
+		if err := tx.QueryRowContext(ctx, `SELECT root_id FROM tasks WHERE id=?`, run.TaskID).Scan(&rootID); err != nil {
+			return err
+		}
+		waitingAt := nodeRun.StartedAt.UTC()
+		if waitingAt.IsZero() || !waitingAt.Before(now) {
+			waitingAt = now.UTC().Add(-time.Nanosecond)
+		}
+		stepID := instanceKey
+		waiting, _, err = InsertRouterEventTx(ctx, tx, RouterEvent{
+			RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateWaiting,
+			InstanceKey: instanceKey, TurnID: routerEventTurnID(run.ID, RouterEventGateWaiting, instanceKey),
+			Attempt: nodeRun.Attempt, EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
+			NodeID: nodeRun.NodeID, Agent: nodeRun.Agent, Harness: nodeRun.Harness, Model: nodeRun.Model,
+			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(nodeRun),
+			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: nodeRun.Attempt, CreatedAt: waitingAt,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("load human gate waiting event: %w", err)
+	}
+	var rootID string
+	if err := tx.QueryRowContext(ctx, `SELECT root_id FROM tasks WHERE id=?`, run.TaskID).Scan(&rootID); err != nil {
+		return err
+	}
+	subtype := "approved"
+	if decision == "reject" {
+		subtype = "rejected"
+	}
+	payload, err := json.Marshal(map[string]any{"decision": decision, "output": json.RawMessage(outputJSON)})
+	if err != nil {
+		return err
+	}
+	ev := RouterEvent{
+		RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateDecided,
+		InstanceKey: nodeRun.ID, TurnID: waiting.TurnID, Attempt: nodeRun.Attempt,
+		EventSchema: waiting.EventSchema, Category: "gate", Subtype: subtype,
+		ParentEventID: waiting.ID, NodeID: nodeRun.NodeID, ExecutionSegment: waiting.ExecutionSegment,
+		Agent: waiting.Agent, Harness: waiting.Harness, Model: waiting.Model, Trigger: waiting.Trigger,
+		Purpose: waiting.Purpose, Summary: "Human gate " + subtype, PayloadJSON: string(payload),
+		StepID: waiting.StepID, StepKind: RouterStepKindGate, StepSeq: waiting.StepSeq,
+		CreatedAt: now.UTC(),
+	}
+	_, _, err = InsertRouterEventTx(ctx, tx, ev)
+	return err
+}
+
+func routerEventByUniqueKey(ctx context.Context, query interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, uniqueKey string) (RouterEvent, error) {
+	row := query.QueryRowContext(ctx, `SELECT `+routerEventColumns+` FROM router_events WHERE unique_key = ? LIMIT 1`, uniqueKey)
 	return scanRouterEvent(row)
+}
+
+func (s *RouterStore) eventByUniqueKey(ctx context.Context, uniqueKey string) (RouterEvent, error) {
+	return routerEventByUniqueKey(ctx, s.db, uniqueKey)
 }
 
 func (s *RouterStore) eventStatus(ctx context.Context, eventID string) (string, error) {

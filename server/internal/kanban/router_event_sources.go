@@ -373,8 +373,8 @@ func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore,
 	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
 }
 
-// insertRouterEventForRunWithStep 在既有事件装配上附加 Step 坐标；StepID 一旦写入
-// unique_key，重复扫描与重试都会按同一 Step 去重，不会生成第二份账本行。
+// insertRouterEventForRunWithStep 在既有事件装配上附加 Step 坐标；非 gate_waiting 的
+// Step 身份进入幂等键；gate_waiting 保留历史实例级键以兼容旧行。
 func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
