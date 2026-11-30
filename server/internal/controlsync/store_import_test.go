@@ -178,6 +178,87 @@ func TestImportSnapshotIsIdempotentAndGuardsNonEmptyTarget(t *testing.T) {
 	}
 }
 
+// 曾为主控的库里可能留着 prune 水位：全量快照重建后，旧水位之下再没有可拉取的
+// 变更（快照把记录重新播种到新 rev 段），留着它会让 base_rev=0 的边缘 adopt 时
+// 永远撞 ErrRetentionGap。播种时必须把水位清零，但发号仍要承接源端 head。
+func TestImportSnapshotResetsPrunedWatermark(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const oldPruned int64 = 5000
+	if _, err := store.db.ExecContext(ctx, `
+INSERT INTO state(id, instance_id, primary_instance_id, base_rev, pruned_through_rev)
+VALUES(1, 'old-primary', '', ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+	instance_id = excluded.instance_id,
+	base_rev = excluded.base_rev,
+	pruned_through_rev = excluded.pruned_through_rev`, oldPruned, oldPruned); err != nil {
+		t.Fatalf("seed former-primary state: %v", err)
+	}
+	if got, err := store.PrunedThroughRev(ctx); err != nil || got != oldPruned {
+		t.Fatalf("precondition pruned = %d err = %v want %d", got, err, oldPruned)
+	}
+
+	snap := importTestSnapshot(t, "-reset")
+	snap.HeadRev = 1000
+	hash, err := SnapshotHash(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap.SnapshotHash = hash
+
+	head, err := store.ImportSnapshot(ctx, snap, ImportSnapshotOptions{
+		SelfControllerID: "new-home", SelfInstanceID: "inst-new",
+		CommittedGeneration: 5, Discard: true,
+	})
+	if err != nil {
+		t.Fatalf("discard import: %v", err)
+	}
+	if got, err := store.PrunedThroughRev(ctx); err != nil || got != 0 {
+		t.Errorf("pruned after import = %d err = %v want 0", got, err)
+	}
+	if head < snap.HeadRev {
+		t.Errorf("import head = %d want >= snap.HeadRev %d", head, snap.HeadRev)
+	}
+	headNow, err := store.HeadRev(ctx)
+	if err != nil {
+		t.Fatalf("HeadRev: %v", err)
+	}
+	if headNow < snap.HeadRev {
+		t.Errorf("HeadRev = %d want >= snap.HeadRev %d", headNow, snap.HeadRev)
+	}
+
+	feed, err := NewChangeFeed(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, feedHead, err := feed.Page(ctx, 0, 100)
+	if err != nil {
+		t.Errorf("feed.Page(since=0) after import: %v", err)
+	}
+	if feedHead < snap.HeadRev {
+		t.Errorf("feed head = %d want >= %d", feedHead, snap.HeadRev)
+	}
+	if len(changes) != len(importRecords(snap)) {
+		t.Fatalf("seeded changes = %d want %d", len(changes), len(importRecords(snap)))
+	}
+	for _, ch := range changes {
+		if ch.Rev <= snap.HeadRev {
+			t.Errorf("seeded rev = %d want > source head %d", ch.Rev, snap.HeadRev)
+		}
+	}
+	// 新主控的播种记录必须能从 0 一路重放到边缘库。
+	edge := openTestStore(t)
+	if err = edge.ApplyRemoteChanges(ctx, changes); err != nil {
+		t.Fatalf("replay from 0: %v", err)
+	}
+	for domain, records := range snap.Domains {
+		got, err := edge.ListRecords(ctx, domain)
+		if err != nil || len(got) != len(records) {
+			t.Fatalf("replayed %s = %+v err = %v", domain, got, err)
+		}
+	}
+}
+
 func TestImportSnapshotRejectsStaleGenerationUpsert(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)

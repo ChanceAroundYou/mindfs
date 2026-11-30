@@ -150,6 +150,9 @@ ON CONFLICT(account_id) DO UPDATE SET
 		}
 	}
 
+	// 全量快照重建后，旧清理水位之下的 rev 区间已由播种记录替代，不再有缺口；
+	// 留着它会让 base_rev=0 的边缘 adopt 时永远撞 ErrRetentionGap。
+	// 发号阶段仍按旧水位取大，此处清零只收紧 prune 边界，不让 head 倒退。
 	if _, err = tx.ExecContext(ctx, `
 INSERT INTO state(id, instance_id, primary_instance_id, blocked_reason, mode, base_rev, transfer_snapshot_hash, last_error)
 VALUES(1, ?, '', '', '', 0, ?, '')
@@ -160,7 +163,8 @@ ON CONFLICT(id) DO UPDATE SET
 	mode = '',
 	base_rev = 0,
 	transfer_snapshot_hash = excluded.transfer_snapshot_hash,
-	last_error = ''`, opts.SelfInstanceID, snap.SnapshotHash); err != nil {
+	last_error = '',
+	pruned_through_rev = 0`, opts.SelfInstanceID, snap.SnapshotHash); err != nil {
 		return 0, fmt.Errorf("controlsync: import state: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
