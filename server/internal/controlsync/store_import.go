@@ -79,10 +79,18 @@ func (s *Store) ImportSnapshot(ctx context.Context, snap ControlPlaneSnapshot, o
 		return 0, ErrImportSnapshotNotEmpty
 	}
 	if opts.Discard {
-		for _, table := range []string{"records", "changes", "pending", "conflicts", "applied_changes", "controller_bindings"} {
+		for _, table := range []string{"records", "changes", "controller_bindings"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
 				return 0, fmt.Errorf("controlsync: discard %s: %w", table, err)
 			}
+		}
+	}
+	// 这三张表是旧主控的本地派生状态，不属于快照内容：不论是否 Discard，
+	// 播种都必须清掉。否则残留的 applied_changes 会把边缘随后推来的同
+	// change_id 当成已应用而静默丢弃，pending/conflicts 会把旧操作带进新主控。
+	for _, table := range []string{"applied_changes", "pending", "conflicts"} {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
+			return 0, fmt.Errorf("controlsync: clear local state %s: %w", table, err)
 		}
 	}
 

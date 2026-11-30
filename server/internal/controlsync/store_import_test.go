@@ -259,6 +259,74 @@ ON CONFLICT(id) DO UPDATE SET
 	}
 }
 
+// 全量快照重建的控制面必须从干净的幂等/派生状态起步。非 Discard 路径的
+// "空目标" 判定只看 records/changes/bindings/state，残留的 applied_changes
+// 会让边缘随后推来的同 change_id 被误判成已应用而静默丢失。
+func TestImportSnapshotClearsStaleAppliedChangesWithoutDiscard(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const staleID = "edge-push-from-old-primary"
+	if err := store.MarkChangeApplied(ctx, staleID, 5000); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO pending(domain, key, change_id, base_hash, payload, deleted, created_at)
+		 VALUES('prefs', 'leftover', 'old-change', '', '', 0, '2026-01-01T00:00:00Z')`,
+		`INSERT INTO conflicts(id, domain, key, created_at)
+		 VALUES('old-conflict', 'prefs', 'leftover', '2026-01-01T00:00:00Z')`,
+	} {
+		if _, err := store.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed stale state: %v", err)
+		}
+	}
+	if applied, err := store.ChangeApplied(ctx, staleID); err != nil || !applied {
+		t.Fatalf("precondition applied = %v err = %v", applied, err)
+	}
+
+	snap := importTestSnapshot(t, "-stale-applied")
+	if _, err := store.ImportSnapshot(ctx, snap, ImportSnapshotOptions{
+		SelfControllerID: "new-home", SelfInstanceID: "inst-new", CommittedGeneration: 5,
+	}); err != nil {
+		t.Fatalf("non-discard import: %v", err)
+	}
+	for _, table := range []string{"applied_changes", "pending", "conflicts"} {
+		if n := countRows(t, store, table); n != 0 {
+			t.Errorf("%s rows after import = %d want 0", table, n)
+		}
+	}
+	if applied, err := store.ChangeApplied(ctx, staleID); err != nil || applied {
+		t.Errorf("stale change_id still applied = %v err = %v", applied, err)
+	}
+
+	domain := newMemDomain(DomainPreferences)
+	registry, err := NewRegistry(domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capturer, err := NewCapturer(store, registry, "new-home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pusher, err := NewPusher(store, registry, capturer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"from":"edge"}`
+	batch, err := pusher.Push(ctx, PushRequest{InstanceID: "edge-1", Changes: []PushChange{
+		pushChange(staleID, DomainPreferences, "edge-only", "", payload, false),
+	}})
+	if err != nil {
+		t.Fatalf("push after import: %v", err)
+	}
+	if len(batch.Results) != 1 || batch.Results[0].Reason == "duplicate change_id" {
+		t.Fatalf("push results = %+v, stale change_id must not be treated as duplicate", batch.Results)
+	}
+	rec, ok, err := store.GetRecord(ctx, DomainPreferences, "edge-only")
+	if err != nil || !ok || string(rec.Payload) != payload {
+		t.Fatalf("pushed record = %+v ok = %v err = %v", rec, ok, err)
+	}
+}
+
 func TestImportSnapshotRejectsStaleGenerationUpsert(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
