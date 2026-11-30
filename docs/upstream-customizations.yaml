@@ -19080,3 +19080,28 @@ groups:
       - 'web/src/components/action/QueuedMessagesList.tsx:scrollbarWidth: "none"'
       - 'web/src/components/action/CandidateDropdown.tsx:scrollbarWidth: "none"'
       - 'web/tests/overlay-scrollbar.test.mjs:原生滚动条全局宽高归零并隐藏，Firefox 也走 none'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TV
+    title: "pc 节点 Claude Code 已安装却从 agent 列表消失（S4U 服务 PATH 缺 %USERPROFILE%\\.local\\bin）"
+    kind: fix
+    symptom: "pc 的 /api/agents 默认只返回 codex；?all=1 里 claude 是 installed=false，错误 exec: \"claude\": executable file not found in %PATH%。但 claude.exe 确实装在 C:\\Users\\10178\\.local\\bin 且能正常 --version。"
+    why: "必须保留：官方 Windows 安装器把 claude.exe 放在 %USERPROFILE%\\.local\\bin，只写 HKCU PATH；pc 的 mindfs 由 S4U 计划任务启动，只继承系统 PATH，所以 exec.LookPath(\"claude\") 永远失败。codex 已有绝对路径特化才可用，claude 没有就被整个列表过滤掉。修法只在 Windows、安装器文件确实存在且用户没有显式配置命令时指向该 exe；合上游丢掉这段会再次出现『装了却用不了』。agentRuntimeGOOS 是让非 Windows 主机重放该配置路径的测试缝。"
+    boundary: "只改 agent 配置解析：不改安装器、不改 Windows PATH / 计划任务、不改探测接口；显式配置与非 Windows 路径保持原行为。"
+    files:
+      - docs/superpowers/plans/2026-11-30-pc-claude-code-detection.md
+      - docs/plans/README.md
+      - server/internal/agent/config_codex_desktop.go
+      - server/internal/agent/config_claude_user_local.go
+      - server/internal/agent/config_claude_user_local_test.go
+    tests:
+      - server/internal/agent/config_claude_user_local_test.go
+    anchors:
+      - 'docs/superpowers/plans/2026-11-30-pc-claude-code-detection.md:Scope IDs: G-TV'
+      - 'docs/plans/README.md:pc 节点 Claude Code 安装探测失效'
+      - 'server/internal/agent/config_codex_desktop.go:var agentRuntimeGOOS = runtime.GOOS'
+      - 'server/internal/agent/config_codex_desktop.go:preferWindowsUserLocalClaude(&cfg, agentRuntimeGOOS, userProfileDir())'
+      - 'server/internal/agent/config_claude_user_local.go:func preferWindowsUserLocalClaude(cfg *Config, goos, userProfile string) {'
+      - 'server/internal/agent/config_claude_user_local.go:return filepath.Join(strings.TrimSpace(userProfile), ".local", "bin", "claude.exe")'
+      - 'server/internal/agent/config_claude_user_local_test.go:func TestLoadConfigMakesUserLocalClaudeDetectable(t *testing.T) {'

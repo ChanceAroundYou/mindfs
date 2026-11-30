@@ -74,8 +74,12 @@ func programFilesDir() string {
 	return `C:\Program Files`
 }
 
+// agentRuntimeGOOS 可以就地改成 windows，让单测在非 Windows 主机上重放 Windows 配置合并路径。
+var agentRuntimeGOOS = runtime.GOOS
+
 // finalizeAgentConfig 在配置合并完成后统一应用平台相关的默认值。
 func finalizeAgentConfig(cfg Config) Config {
-	preferWindowsDesktopCodex(&cfg, runtime.GOOS, programFilesDir())
+	preferWindowsDesktopCodex(&cfg, agentRuntimeGOOS, programFilesDir())
+	preferWindowsUserLocalClaude(&cfg, agentRuntimeGOOS, userProfileDir())
 	return cfg
 }

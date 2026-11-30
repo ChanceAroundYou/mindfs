@@ -10,6 +10,8 @@ to resume their old TODOs or baselines.
 
 ## Active
 
+- [pc 节点 Claude Code 安装探测失效](../superpowers/plans/2026-11-30-pc-claude-code-detection.md) — Plan 2026-11-30，Scope: G-TV。pc 上 claude.exe 已安装却从 agent 列表消失：S4U 计划任务只继承系统 PATH，官方安装器只写 HKCU PATH；配置 finalize 在 Windows 上把默认命令指向 `%USERPROFILE%\.local\bin\claude.exe`。未部署、未推送、未重启。
+
 - [通知一致性](../superpowers/plans/2026-11-30-notification-consistency.md)
 
 - [会话视图加载修复](2026-11-29-session-view-loading-repair.md) — Plan 2026-11-29：深链保留 node、同步刷新尾部窗口、空轮次占位。验收见[验收文档](2026-11-29-session-view-loading-repair-acceptance.md)。未推送/部署/重启。
