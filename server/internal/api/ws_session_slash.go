@@ -14,15 +14,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// CUSTOM(G-TY): WS 层与 usecase 层必须共用同一门禁；门禁留在 WS 层而 usecase
+// 仍是 codex-only 时，antigravity `/login` 会在这里放行、在下一层被吞掉。
 func allowsTransientSlashCommand(agentName, command string) bool {
-	switch strings.ToLower(strings.TrimSpace(agentName)) {
-	case "codex":
-		return command == "status" || command == "login"
-	case "antigravity":
-		return command == "login"
-	default:
-		return false
-	}
+	return usecase.AllowsTransientSlashCommand(agentName, command)
 }
 
 func (h *WSHandler) handleSessionSlashCommandRun(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest) {

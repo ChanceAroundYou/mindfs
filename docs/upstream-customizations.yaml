@@ -19171,6 +19171,7 @@ groups:
       - server/internal/agent/pool_login.go
       - server/internal/agent/codex/session.go
       - server/internal/api/usecase/session_command_shell.go
+      - server/internal/api/usecase/session_command_gate_test.go
       - server/internal/api/ws_session_slash.go
       - server/internal/api/ws_session_slash_test.go
       - web/src/components/action/ActionBar.tsx
@@ -19181,6 +19182,7 @@ groups:
       - docs/upstream-customizations.yaml
     tests:
       - server/internal/agent/acp/login_terminal_test.go
+      - server/internal/api/usecase/session_command_gate_test.go
       - server/internal/api/ws_session_slash_test.go
       - web/tests/agent-login-actions.test.mjs
     anchors:
@@ -19195,6 +19197,8 @@ groups:
       - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'
       - 'server/internal/agent/pool_login.go:func (p *Pool) NewLoginSession(agentName, sessionKey, rootPath string)'
       - 'server/internal/api/usecase/session_command_shell.go:sess, err = agentPool.NewLoginSession(agentName, current.Key, rootAbs)'
+      - 'server/internal/api/usecase/session_command_shell.go:func AllowsTransientSlashCommand(agentName, command string) bool'
+      - 'server/internal/api/usecase/session_command_shell.go:if !AllowsTransientSlashCommand(agentName, command)'
       - 'server/internal/api/ws_session_slash.go:func allowsTransientSlashCommand(agentName, command string) bool'
       - 'web/src/components/action/ActionBar.tsx:if (targetAgent !== "codex" && targetAgent !== "antigravity") return;'
       - 'web/src/components/agent/AgentSelectorErrorBanner.tsx:void onAgentLogin?.("antigravity");'
@@ -19202,6 +19206,7 @@ groups:
       - 'server/internal/agent/acp/login_terminal_test.go:TestACPClientCapabilitiesAntigravityTerminalAuth'
       - 'server/internal/agent/acp/login_terminal_test.go:TestFinishTerminalLoginUsesSuccessStatus'
       - 'server/internal/api/ws_session_slash_test.go:TestAllowsTransientSlashCommand'
+      - 'server/internal/api/usecase/session_command_gate_test.go:TestAllowsTransientSlashCommand'
   - id: G-TU
     title: "节点管理页信息层级与统一按钮：角色/状态去重、图标化操作、精简文案"
     kind: feature

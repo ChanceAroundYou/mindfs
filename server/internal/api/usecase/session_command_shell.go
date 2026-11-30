@@ -293,13 +293,26 @@ func cloneMeta(meta map[string]any) map[string]any {
 	return out
 }
 
+// CUSTOM(G-TY): transient slash command 的真实门禁必须在 usecase 层。
+// WS 层放行 antigravity login 后，这里不能再用旧的 codex-only 判断把它挡掉。
+func AllowsTransientSlashCommand(agentName, command string) bool {
+	switch strings.ToLower(strings.TrimSpace(agentName)) {
+	case "codex":
+		return command == "status" || command == "login"
+	case "antigravity":
+		return command == "login"
+	default:
+		return false
+	}
+}
+
 func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientSlashCommandInput) error {
 	if err := s.ensureRegistry(); err != nil {
 		return err
 	}
 	command := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(in.Command)), "/")
 	agentName := strings.TrimSpace(in.Agent)
-	if agentName != "codex" || (command != "status" && command != "login") {
+	if !AllowsTransientSlashCommand(agentName, command) {
 		return errors.New("unsupported transient slash command")
 	}
 	key := strings.TrimSpace(in.Key)
