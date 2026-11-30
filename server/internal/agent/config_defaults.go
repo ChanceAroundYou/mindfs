@@ -29,10 +29,9 @@ func defaultConfig() Config {
 				Protocol: ProtocolClaudeSDK,
 			},
 			{
-				Name:     "gemini",
-				Command:  "gemini",
+				Name:     "antigravity",
+				Command:  "agy-acp",
 				Protocol: ProtocolACP,
-				Args:     []string{"--experimental-acp"},
 			},
 			{
 				Name:     "codex",

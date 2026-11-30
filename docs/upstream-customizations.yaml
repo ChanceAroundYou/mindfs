@@ -18987,3 +18987,54 @@ groups:
       - 'AGENTS.md:角色能力矩阵与兼容映射见 [`docs/AGENTS.md`](docs/AGENTS.md)。'
       - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
       - 'internal/deploy/release_key_test.go:`"role": "controller"`'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-TS
+    title: "agent 配置就地替换 Gemini CLI 为 Antigravity"
+    kind: feature
+    symptom: "agent 列表/配置弹窗仍出现 Gemini CLI，选中后启动 gemini --experimental-acp；Google 免费/Pro/Ultra 已迁到 agy，用户拿到的是已被官方替代的 CLI；配置备份仍指向 Gemini CLI 的 ~/.gemini/.env 与 settings.json。"
+    why: "上游同时保留 gemini 与 antigravity 两个条目，本 fork 要求就地替换、agent 配置中不再出现 Gemini CLI。合上游若丢失，根 agents.json 会重新加入 gemini、内置 fallback 退回 gemini --experimental-acp、图标与 README 安装入口回到 Gemini CLI。"
+    boundary: "只替换作为 CLI agent 的 gemini：注册表、内置定义、测试夹具、图标、README。Gemini-compatible 模型 provider 实现、provider 的 ~/.gemini 文件、历史文档叙述与旧 gemini 会话/备份数据保持不动。"
+    files:
+      - agents.json
+      - README.md
+      - README.zh.md
+      - server/internal/agent/config_defaults.go
+      - server/internal/agent/config_types.go
+      - server/internal/agent/protocol.go
+      - server/internal/agent/acp/process.go
+      - server/internal/agent/testdata/agents.json
+      - server/internal/agent/pool_test.go
+      - server/internal/agent/interaction_test.go
+      - server/internal/agent/pool_lock_ctx_test.go
+      - server/internal/agent/acp/elicitation_wire_test.go
+      - server/internal/agent/conformance/conformance_test.go
+      - server/internal/api/agent_config_user_layer_test.go
+      - server/internal/api/appcontext_activity_test.go
+      - server/internal/api/usecase/candidates_file_skill.go
+      - server/internal/api/usecase/session_hygiene_wire_test.go
+      - server/internal/api/usecase/session_recovery_test.go
+      - server/internal/api/usecase/usecase_test.go
+      - web/src/components/agent/AgentIcon.tsx
+      - web/public/assets/agents/antigravity.svg
+      - web/tests/agent-icon-hook.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - docs/superpowers/plans/2026-11-30-gemini-cli-to-antigravity.md
+    tests:
+      - server/internal/agent/config_defaults_test.go
+      - server/internal/agent/pool_test.go
+      - server/internal/api/usecase/candidates_file_skill_test.go
+      - web/tests/agent-catalog-antigravity.test.mjs
+      - web/tests/agent-icon-hook.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+    anchors:
+      - 'agents.json:"name": "antigravity"'
+      - 'agents.json:"command": "agy-acp"'
+      - 'server/internal/agent/config_defaults.go:Name:     "antigravity"'
+      - 'server/internal/agent/config_defaults.go:Command:  "agy-acp"'
+      - 'server/internal/agent/config_defaults_test.go:TestDefaultConfigUsesAntigravityInsteadOfGemini'
+      - 'server/internal/api/usecase/candidates_file_skill.go:case "antigravity":'
+      - 'web/src/components/agent/AgentIcon.tsx:antigravity: { src: '
+      - 'web/tests/agent-catalog-antigravity.test.mjs:agents.json must not keep the Gemini CLI agent'
+      - 'docs/superpowers/plans/2026-11-30-gemini-cli-to-antigravity.md:Scope IDs: G-TS'

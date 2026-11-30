@@ -212,3 +212,26 @@ func TestSkillCandidateProviderSearchSkipsNonDirectoryScanPath(t *testing.T) {
 		t.Fatalf("skill name = %q, want review", items[0].Name)
 	}
 }
+
+func TestSkillScanDirsAntigravityUsesGeminiSkillPaths(t *testing.T) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+	rootDir := t.TempDir()
+
+	dirs := skillScanDirs(rootfs.RootInfo{RootPath: rootDir}, "antigravity")
+	want := []string{
+		filepath.Join(homeDir, ".gemini", "skills"),
+		filepath.Join(homeDir, ".agents", "skills"),
+		filepath.Join(rootDir, ".gemini", "skills"),
+	}
+	if len(dirs) != len(want) {
+		t.Fatalf("skillScanDirs(antigravity) = %v, want %v", dirs, want)
+	}
+	for i := range want {
+		if dirs[i] != want[i] {
+			t.Fatalf("skillScanDirs(antigravity)[%d] = %q, want %q", i, dirs[i], want[i])
+		}
+	}
+}

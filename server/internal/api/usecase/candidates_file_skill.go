@@ -166,7 +166,7 @@ func skillScanDirs(root rootfs.RootInfo, agent string) []string {
 			}
 		}
 		return dirs
-	case "gemini":
+	case "antigravity":
 		return []string{
 			filepath.Join(homeDir, ".gemini", "skills"),
 			filepath.Join(homeDir, ".agents", "skills"),

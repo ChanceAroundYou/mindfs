@@ -16,7 +16,7 @@ func TestPoolRuntimeLockWaitHonorsContext(t *testing.T) {
 	pool := NewPool(loadPoolTestConfig(t))
 	defer pool.CloseAll()
 
-	group := runtimeGroup{agentName: "gemini", protocol: ProtocolACP}
+	group := runtimeGroup{agentName: "antigravity", protocol: ProtocolACP}
 	unlock, err := pool.lockRuntimeGroupsContext(context.Background(), []runtimeGroup{group})
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
@@ -40,7 +40,7 @@ func TestPoolGetOrCreateLockWaitHonorsContext(t *testing.T) {
 	pool := NewPool(loadPoolTestConfig(t))
 	defer pool.CloseAll()
 
-	group := runtimeGroup{agentName: "gemini", protocol: ProtocolACP}
+	group := runtimeGroup{agentName: "antigravity", protocol: ProtocolACP}
 	unlock, err := pool.lockRuntimeGroupsContext(context.Background(), []runtimeGroup{group})
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
@@ -52,7 +52,7 @@ func TestPoolGetOrCreateLockWaitHonorsContext(t *testing.T) {
 	start := time.Now()
 	_, err = pool.GetOrCreate(ctx, agenttypes.OpenSessionInput{
 		SessionKey: "blocked-open",
-		AgentName:  "gemini",
+		AgentName:  "antigravity",
 		RootPath:   t.TempDir(),
 	})
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -68,7 +68,7 @@ func TestPoolRuntimeLockReleasesAcquiredOnContextCancel(t *testing.T) {
 	pool := NewPool(loadPoolTestConfig(t))
 	defer pool.CloseAll()
 
-	gemini := runtimeGroup{agentName: "gemini", protocol: ProtocolACP}
+	antigravity := runtimeGroup{agentName: "antigravity", protocol: ProtocolACP}
 	omp := runtimeGroup{agentName: "omp", protocol: ProtocolACP}
 	unlockOmp, err := pool.lockRuntimeGroupsContext(context.Background(), []runtimeGroup{omp})
 	if err != nil {
@@ -76,18 +76,18 @@ func TestPoolRuntimeLockReleasesAcquiredOnContextCancel(t *testing.T) {
 	}
 	defer unlockOmp()
 
-	// 排序后先拿 gemini、再卡在 omp；超时必须把已拿到的 gemini 还回去。
+	// 排序后先拿 antigravity、再卡在 omp；超时必须把已拿到的 antigravity 还回去。
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
-	if _, err := pool.lockRuntimeGroupsContext(ctx, []runtimeGroup{gemini, omp}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := pool.lockRuntimeGroupsContext(ctx, []runtimeGroup{antigravity, omp}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("multi lock err = %v, want context.DeadlineExceeded", err)
 	}
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
 	defer cancel2()
-	unlockGemini, err := pool.lockRuntimeGroupsContext(ctx2, []runtimeGroup{gemini})
+	unlockAntigravity, err := pool.lockRuntimeGroupsContext(ctx2, []runtimeGroup{antigravity})
 	if err != nil {
-		t.Fatalf("gemini leaked after failed multi lock: %v", err)
+		t.Fatalf("antigravity leaked after failed multi lock: %v", err)
 	}
-	unlockGemini()
+	unlockAntigravity()
 }

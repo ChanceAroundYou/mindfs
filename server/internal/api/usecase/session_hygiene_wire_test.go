@@ -47,13 +47,13 @@ func TestMarkCompactedClearsStaleCompactError(t *testing.T) {
 // "/compact" 当成普通提问发给 agent。
 func TestHygieneAutoCompactSupportedHarnesses(t *testing.T) {
 	cases := map[string]bool{
-		"claude":    true,
-		"codex":     true,
-		" Codex ":   true,
-		"codex-acp": false,
-		"gemini":    false,
-		"shell":     false,
-		"":          false,
+		"claude":      true,
+		"codex":       true,
+		" Codex ":     true,
+		"codex-acp":   false,
+		"antigravity": false,
+		"shell":       false,
+		"":            false,
 	}
 	for harness, want := range cases {
 		if got := hygieneAutoCompactSupported(harness); got != want {
@@ -244,7 +244,7 @@ func TestCompactSessionRejectsUnsupportedSessions(t *testing.T) {
 		t.Fatal("command session was allowed to compact")
 	}
 
-	other, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Agent: "gemini", Name: "chat"})
+	other, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Agent: "antigravity", Name: "chat"})
 	if err != nil {
 		t.Fatalf("create chat session: %v", err)
 	}

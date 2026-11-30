@@ -34,7 +34,7 @@ The in-app updater checks the manifest above on launch (configurable via `VITE_A
 
 ### Agent Sessions
 
-- **Multi-Agent support**: Claude Code · OpenAI Codex · Gemini CLI · Grok · Cursor · GitHub Copilot · CodeBuddy · Cline · Augment · Kimi · Kiro · Qwen · Qoder · OMP · Pi · Hermes · DeepSeek Harness (DSH) · Reasonix · OpenCode · OpenClaw — installed agents are detected automatically.
+- **Multi-Agent support**: Claude Code · OpenAI Codex · Antigravity · Grok · Cursor · GitHub Copilot · CodeBuddy · Cline · Augment · Kimi · Kiro · Qwen · Qoder · OMP · Pi · Hermes · DeepSeek Harness (DSH) · Reasonix · OpenCode · OpenClaw — installed agents are detected automatically.
 - **Real-time streaming**: Token-by-token output pushed to the browser; tool calls, thought traces, permission prompts, and remaining context-window capacity are rendered live as structured, collapsible cards.
 - **Flexible switching**: Switch agents or models mid-session from the composer; each agent keeps its own underlying CLI session.
 - **Session search**: Search by session title or conversation content, then jump straight to the matched session and snippet.
@@ -111,7 +111,7 @@ MindFS does not include any AI model — you need at least one Agent CLI install
 |-------|---------|
 | **Claude Code** | https://code.claude.com/docs/en/quickstart |
 | **OpenAI Codex** | https://developers.openai.com/codex/cli |
-| **Gemini CLI** | https://geminicli.com/ |
+| **Antigravity** | https://antigravity.google/product/antigravity-cli (`agy`，经第三方 `agy-acp` 适配器接入，需先登录；请自行评估 ToS 风险) |
 | **Cursor** | https://cursor.com/cn/cli |
 | **GitHub Copilot** | https://github.com/features/copilot/cli |
 | **CodeBuddy** | https://www.codebuddy.ai/docs/cli/installation (`codebuddy --acp`) |

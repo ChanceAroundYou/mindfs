@@ -268,7 +268,7 @@ func selectRunnableAgent(cfg agent.Config) (string, bool) {
 		return want, true
 	}
 
-	for _, name := range []string{"codex", "claude", "gemini"} {
+	for _, name := range []string{"codex", "claude", "antigravity"} {
 		def, ok := cfg.GetAgent(name)
 		if !ok {
 			continue

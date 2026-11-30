@@ -135,9 +135,9 @@ func TestCompareRequiresCancelTurnToSettle(t *testing.T) {
 
 func TestCompareRejectsUnregisteredHarness(t *testing.T) {
 	shapes := goodShapes()
-	shapes[1].Harness = "gemini"
+	shapes[1].Harness = "antigravity"
 	issues := Compare(shapes...)
-	if !hasIssue(issues, "gemini", "例外表") {
+	if !hasIssue(issues, "antigravity", "例外表") {
 		t.Fatalf("新 harness 必须先登记例外表（哪怕为空）：%v", issues)
 	}
 }

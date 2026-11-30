@@ -7,10 +7,10 @@
   ],
   "agents": [
     {
-      "name": "gemini",
-      "command": "gemini",
+      "name": "antigravity",
+      "command": "agy-acp",
       "protocol": "acp",
-      "args": ["--experimental-acp"]
+      "args": []
     },
     {
       "name": "codex",

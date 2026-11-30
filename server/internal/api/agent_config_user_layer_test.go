@@ -19,7 +19,7 @@ import (
 // 而 mindfs 界面里的「安装/更新 agent」读的正是它。
 //
 // 判据：写入后用户层里除了那个 agent 不该多出上游条目（测试环境的上游是内置的
-// claude/gemini/codex），也不该出现 install/update 命令。
+// claude/antigravity/codex），也不该出现 install/update 命令。
 func TestAgentConfigWritersKeepUserLayerMinimal(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -86,7 +86,7 @@ func TestWriteAgentEnvConfigSeedsMinimalUserEntry(t *testing.T) {
 	t.Setenv("MINDFS_AGENTS_CONFIG", configPath)
 
 	baseURL := "https://openwrt.xiaokubao.space/llmux/v1"
-	// 测试环境的上游是内置的 claude/gemini/codex，所以这里用 claude 当「上游已有的 agent」。
+	// 测试环境的上游是内置的 claude/antigravity/codex，所以这里用 claude 当「上游已有的 agent」。
 	env, err := mergeAgentEnvConfig("claude", map[string]string{"ANTHROPIC_BASE_URL": baseURL})
 	if err != nil {
 		t.Fatalf("mergeAgentEnvConfig: %v", err)

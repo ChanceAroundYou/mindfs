@@ -226,7 +226,7 @@ func TestACPClientCapabilitiesOnlyAdvertisesElicitationForDsh(t *testing.T) {
 		want  bool
 	}{
 		{agent: "dsh", want: true},
-		{agent: "gemini", want: false},
+		{agent: "antigravity", want: false},
 		{agent: "copilot", want: false},
 		{agent: "qwen", want: false},
 		{agent: "CodeBuddy", want: false},
