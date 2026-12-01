@@ -11,7 +11,6 @@ export type FormState = {
   effort: string;
   fast_service: "" | "on" | "off";
   prompt: string;
-  new_session_cron: string;
 };
 
 export const emptyForm = (agent = ""): FormState => ({
@@ -24,7 +23,6 @@ export const emptyForm = (agent = ""): FormState => ({
   effort: "",
   fast_service: "",
   prompt: "",
-  new_session_cron: "",
 });
 
 export function formatTime(value: string | undefined, locale: Locale, neverRun: string): string {
@@ -50,7 +48,6 @@ export function taskToForm(task: ScheduledAgentTask): FormState {
     effort: task.effort || "",
     fast_service: task.fast_service || "",
     prompt: task.prompt || "",
-    new_session_cron: task.new_session_cron || "",
   };
 }
 

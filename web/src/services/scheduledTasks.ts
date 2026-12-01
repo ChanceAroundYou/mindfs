@@ -19,7 +19,6 @@ export type ScheduledAgentTaskInput = {
   workflow_id: string;
   workflow_version_id: string;
   prompt: string;
-  new_session_cron?: string;
 };
 
 /** Exact shape returned by the existing control-plane /api/workflows/published endpoint. */

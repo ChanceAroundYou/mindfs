@@ -49,11 +49,6 @@ func (s *Service) validateCommonInput(in SaveInput) error {
 	if _, err := s.parser.Parse(strings.TrimSpace(in.TaskCron)); err != nil {
 		return fmt.Errorf("invalid task crontab: %w", err)
 	}
-	if strings.TrimSpace(in.NewSessionCron) != "" {
-		if _, err := s.parser.Parse(strings.TrimSpace(in.NewSessionCron)); err != nil {
-			return fmt.Errorf("invalid new session crontab: %w", err)
-		}
-	}
 	return nil
 }
 
@@ -178,16 +173,6 @@ func (s *Service) decorateTask(task *Task) {
 	if schedule, err := s.parser.Parse(strings.TrimSpace(task.TaskCron)); err == nil {
 		next := schedule.Next(time.Now())
 		task.NextRunAt = &next
-	}
-	if strings.TrimSpace(task.NewSessionCron) != "" {
-		if schedule, err := s.parser.Parse(strings.TrimSpace(task.NewSessionCron)); err == nil {
-			base := time.Now()
-			if task.LastSessionResetAt != nil && !task.LastSessionResetAt.IsZero() {
-				base = task.LastSessionResetAt.UTC()
-			}
-			next := schedule.Next(base)
-			task.NextNewSessionAt = &next
-		}
 	}
 	s.mu.Lock()
 	task.Running = s.running[task.RootID+":"+task.ID]

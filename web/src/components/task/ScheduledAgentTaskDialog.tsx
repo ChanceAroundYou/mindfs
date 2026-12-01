@@ -8,7 +8,7 @@ import {
   fieldStyle,
 } from "./ScheduledCronEditor";
 import { useScheduledAgentTaskDialog } from "./useScheduledAgentTaskDialog";
-import { menuButtonStyle, strategyButtonStyle } from "../../shared/styles";
+import { menuButtonStyle } from "../../shared/styles";
 import type { AgentStatus } from "../../shared/agentTypes";
 import { ScheduledAgentTaskList } from "./ScheduledAgentTaskList";
 
@@ -138,40 +138,6 @@ export function ScheduledAgentTaskDialog({
         value={form.task_cron}
         onChange={(value) => setForm((prev) => ({ ...prev, task_cron: value }))}
         placeholder="0 9 * * 1-5"
-      />
-      <CronEditor
-        label={t("scheduled.newSessionPlan")}
-        value={form.new_session_cron}
-        onChange={(value) =>
-          setForm((prev) => ({ ...prev, new_session_cron: value }))
-        }
-        placeholder="     "
-        allowEmpty
-        headerRight={
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                setForm((prev) => ({
-                  ...prev,
-                  new_session_cron: prev.task_cron,
-                }))
-              }
-              style={strategyButtonStyle}
-            >
-              {t("scheduled.alwaysNewSession")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setForm((prev) => ({ ...prev, new_session_cron: "" }))
-              }
-              style={strategyButtonStyle}
-            >
-              {t("scheduled.alwaysReuseSession")}
-            </button>
-          </>
-        }
       />
       <label
         style={{

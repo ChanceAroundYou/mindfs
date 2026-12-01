@@ -942,7 +942,7 @@ groups:
     title: 偏好 / 定时任务 / 提示词 / 更新 / WebPush
     kind: feature
     symptom: "定时任务按错误的账户跑；提示词库跨账户串；更新按钮闪烁。"
-    why: "定时任务与看板一样必须每账户一个实例（执行时用本账户的 session manager）；偏好是共享的（全账户），提示词/模板不共享；更新走主节点的控制面。"
+    why: "定时任务与看板一样必须每账户一个实例（执行时用本账户的 session manager）；偏好是共享的（全账户），提示词/模板不共享；更新走主节点的控制面。2026-12-01 移除四个无消费者的会话计划死字段：定时任务现在只运行已发布 Workflow（每次全新任务），会话复用计划在执行侧没有消费者，UI 承诺了从未发生的行为。"
     anchors:
       - 'server/internal/webpush/store.go:CUSTOM(G-AJ)'
       - server/internal/scheduled/tasks_runner.go:RunSavedWorkflow

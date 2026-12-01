@@ -177,7 +177,6 @@ export function useScheduledAgentTaskDialog({
         workflow_id: form.workflow_id.trim(),
         workflow_version_id: form.workflow_version_id.trim(),
         prompt: form.prompt,
-        new_session_cron: form.new_session_cron,
       };
       if (view === "edit" && selected) {
         await updateScheduledAgentTask(selected.id, payload);
@@ -250,7 +249,6 @@ export function useScheduledAgentTaskDialog({
         workflow_id: task.workflow_id,
         workflow_version_id: task.workflow_version_id || "",
         prompt: task.prompt,
-        new_session_cron: task.new_session_cron || "",
       });
       await loadTasks();
     } catch (err) {

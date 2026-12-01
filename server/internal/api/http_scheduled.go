@@ -117,6 +117,5 @@ func decodeScheduledAgentTaskInput(r *http.Request) (scheduled.SaveInput, error)
 	input.Effort = strings.TrimSpace(input.Effort)
 	input.FastService = strings.TrimSpace(input.FastService)
 	input.Prompt = strings.TrimSpace(input.Prompt)
-	input.NewSessionCron = strings.TrimSpace(input.NewSessionCron)
 	return input, nil
 }

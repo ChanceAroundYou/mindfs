@@ -207,9 +207,6 @@ export function ScheduledAgentTaskList({
                 >
                   <span>{task.enabled ? t("scheduled.enabled") : t("scheduled.disabled")}</span>
                   <span>{task.task_cron}</span>
-                  {task.new_session_cron ? (
-                    <span>{t("scheduled.newSessionCron", { cron: task.new_session_cron })}</span>
-                  ) : null}
                   {task.running ? (
                     <span style={{ color: "var(--accent-color)" }}>{t("scheduled.running")}</span>
                   ) : null}

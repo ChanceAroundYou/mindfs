@@ -103,7 +103,6 @@ type SaveInput struct {
 	Effort            string `json:"effort"`
 	FastService       string `json:"fast_service"`
 	Prompt            string `json:"prompt"`
-	NewSessionCron    string `json:"new_session_cron"`
 	WorkflowID        string `json:"workflow_id"`
 	WorkflowVersionID string `json:"workflow_version_id"`
 }
@@ -167,7 +166,6 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 		Effort:            strings.TrimSpace(in.Effort),
 		FastService:       strings.TrimSpace(in.FastService),
 		Prompt:            strings.TrimSpace(in.Prompt),
-		NewSessionCron:    strings.TrimSpace(in.NewSessionCron),
 		WorkflowID:        strings.TrimSpace(in.WorkflowID),
 		WorkflowVersionID: strings.TrimSpace(in.WorkflowVersionID),
 		CreatedAt:         now,
@@ -227,7 +225,6 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		tasks[i].Effort = strings.TrimSpace(in.Effort)
 		tasks[i].FastService = strings.TrimSpace(in.FastService)
 		tasks[i].Prompt = strings.TrimSpace(in.Prompt)
-		tasks[i].NewSessionCron = strings.TrimSpace(in.NewSessionCron)
 		if !legacyUpdate {
 			tasks[i].WorkflowID = strings.TrimSpace(in.WorkflowID)
 			tasks[i].WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
