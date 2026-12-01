@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/index";
-import { SESSION_MAINTENANCE_EVENT } from "../../shared/sessionMaintenance";
+import { copyText } from "../../platform/clipboard";
+import { SESSION_HEALTH_EVENT, SESSION_MAINTENANCE_EVENT, shortSessionKey } from "../../shared/sessionMaintenance";
 import { menuItemStyle } from "../../shared/styles";
 
 /**
- * 会话标题栏右侧的 ⋯ 菜单（重命名 / 维护 / 归档 / 删除）。
+ * 会话标题栏右侧的 ⋯ 菜单（会话信息 / 体检 / 重命名 / 维护 / 归档 / 删除）。
  *
  * 「修改目录」已迁到标题栏的工作区按钮（SessionWorktreeButton → SessionWorktreePanel），
  * 这里只留会话级的管理动作。「会话维护」仍只发事件，面板由 AppRootView 挂载，菜单不碰 services。
@@ -14,6 +15,9 @@ export function SessionHeaderMenu({
   rootId,
   nodeId,
   sessionKey,
+  nodeLabel,
+  projectName,
+  sessionName,
   archived,
   running,
   onRename,
@@ -24,6 +28,10 @@ export function SessionHeaderMenu({
   rootId?: string | null;
   nodeId?: string;
   sessionKey?: string;
+  /** 当前会话所在节点、项目与会话名；用于菜单顶部的一键复制。 */
+  nodeLabel?: string;
+  projectName?: string;
+  sessionName?: string;
   archived?: boolean;
   /** 有回合在跑（presence !== idle）。 */
   running?: boolean;
@@ -34,6 +42,7 @@ export function SessionHeaderMenu({
 }) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [identityCopied, setIdentityCopied] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -48,6 +57,27 @@ export function SessionHeaderMenu({
   }, [menuOpen]);
 
   const closeMenu = () => setMenuOpen(false);
+  const identityNumber = sessionKey ? shortSessionKey(sessionKey) : "";
+  const identityText = [
+    `${t("sessionHealth.identityNode")}: ${nodeLabel || "-"}`,
+    `${t("sessionHealth.identityProject")}: ${projectName || "-"}`,
+    `${t("sessionHealth.identitySession")}: ${sessionName || "-"}`,
+    `${t("sessionHealth.identityNumber")}: ${identityNumber || "-"}`,
+  ].join("\n");
+  const copyIdentity = () => {
+    void copyText(identityText)
+      .then(() => {
+        setIdentityCopied(true);
+        window.setTimeout(() => setIdentityCopied(false), 1500);
+      })
+      .catch(() => setIdentityCopied(false));
+  };
+  const identityRow = (label: string, value?: string) => (
+    <div style={{ display: "flex", gap: 6, fontSize: 12, minWidth: 0 }}>
+      <span style={{ color: "var(--text-secondary)", flexShrink: 0 }}>{label}</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value || "—"}</span>
+    </div>
+  );
 
   return (
     <div ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
@@ -82,7 +112,7 @@ export function SessionHeaderMenu({
             position: "absolute",
             top: "calc(100% + 6px)",
             right: 0,
-            width: "min(140px, calc(100vw - 16px))",
+            width: "min(260px, calc(100vw - 16px))",
             padding: "6px",
             borderRadius: "10px",
             border: "1px solid var(--border-color)",
@@ -91,6 +121,18 @@ export function SessionHeaderMenu({
             zIndex: 20,
           }}
         >
+          <div style={{ padding: "6px 8px 9px", borderBottom: "1px solid var(--border-color)", display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", letterSpacing: "0.02em" }}>
+              {t("sessionHealth.identity")}
+            </div>
+            {identityRow(t("sessionHealth.identityNode"), nodeLabel)}
+            {identityRow(t("sessionHealth.identityProject"), projectName)}
+            {identityRow(t("sessionHealth.identitySession"), sessionName)}
+            {identityRow(t("sessionHealth.identityNumber"), identityNumber)}
+            <button type="button" onClick={copyIdentity} style={{ ...menuItemStyle, justifyContent: "center", marginTop: 2 }}>
+              {identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
+            </button>
+          </div>
           <button type="button" onClick={() => {
               closeMenu();
               onRename();
@@ -119,6 +161,19 @@ export function SessionHeaderMenu({
               <circle cx="12" cy="12" r="3" />
             </svg>
             {t("sessionMaintenance.menu")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              closeMenu();
+              window.dispatchEvent(new CustomEvent(SESSION_HEALTH_EVENT));
+            }}
+            style={menuItemStyle}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12h4l2-7 4 14 2-7h6" />
+            </svg>
+            {t("sessionHealth.menu")}
           </button>
           <button
             type="button"

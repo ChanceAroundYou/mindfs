@@ -19510,3 +19510,38 @@ groups:
       - 'web/tests/send-shortcut.test.mjs:the settings page should render the shortcut editor in place'
       - 'web/tests/agent-settings-unified-menu.test.mjs:the settings page keeps one Agent entry'
       - 'web/tests/shared-directory-sort.test.mjs:the sidebar sort menu and directory sort use shared ownership'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UI
+    title: "会话体检：长转录不再 10s 超时，入口与可复制会话信息收进会话标题栏菜单"
+    kind: fix
+    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
+    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史直接超过跨节点请求的通用 10s deadline（那是给节点存活探测用的）；这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次误报超时、会话信息又会散落在文件树菜单。"
+    files:
+      - server/internal/sessionmaintenance/diagnose.go
+      - server/internal/sessionmaintenance/session_maintenance_test.go
+      - web/src/services/session/sessionMaintenanceApi.ts
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/app/useAppSessionView.tsx
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/tests/session-maintenance-timeout.test.mjs
+      - web/tests/session-maintenance.test.mjs
+      - web/tests/session-header-menu.test.mjs
+    tests:
+      - web/tests/session-maintenance-timeout.test.mjs
+      - web/tests/session-maintenance.test.mjs
+      - web/tests/session-header-menu.test.mjs
+    anchors:
+      - 'server/internal/sessionmaintenance/diagnose.go:bytes.Contains(line, imageMarkerHint)'
+      - 'web/src/services/session/sessionMaintenanceApi.ts:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:t("sessionHealth.identity")'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:copyText(identityText)'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:SESSION_HEALTH_EVENT'
+      - 'web/src/app/useAppSessionView.tsx:headerMenuNodeLabel'
+      - 'web/tests/session-maintenance-timeout.test.mjs:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
+      - 'web/tests/session-maintenance.test.mjs:会话体检入口已迁到会话标题栏'
+      - 'web/tests/session-header-menu.test.mjs:menu props must accept'

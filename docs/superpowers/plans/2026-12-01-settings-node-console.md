@@ -1,6 +1,6 @@
 # 设置页与节点管理控制台补全
 
-> Scope IDs: G-UH（claimed 2026-12-01T15:04Z）；后续逻辑单元按需 claim 并追加。
+> Scope IDs: G-UI（claimed 2026-12-01T15:52Z）
 
 工作区：`settings-node-console`（基于 `7a00ebbe`）。验证只在隔离实例（`XDG_CONFIG_HOME` + 备用端口）进行，不改生产配置、不重启生产服务、不改生产节点表。
 

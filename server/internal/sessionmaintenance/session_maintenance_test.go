@@ -210,6 +210,25 @@ func TestCleanImagesRewritesEveryJSONLRecordWithoutDroppingIt(t *testing.T) {
 	}
 }
 
+func TestInspectTranscriptCountsLinesAndImageBytes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	plainImageWord := `{"text":"image"}`
+	imageLine := `{"type": "input_image","data":"AAAA"}`
+	last := `{"type":"assistant"}`
+	raw := plainImageWord + "\n" + imageLine + "\n" + last
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	size, lines, images := inspectTranscript(path)
+	if size != int64(len(raw)) || lines != 3 {
+		t.Fatalf("size=%d lines=%d, want %d and 3", size, lines, len(raw))
+	}
+	if images != int64(len(imageLine)) {
+		t.Fatalf("images=%d, want %d (only the input_image record)", images, len(imageLine))
+	}
+}
+
 func TestWindowsPidAliveChecksProcessState(t *testing.T) {
 	source, err := os.ReadFile("pid_windows.go")
 	if err != nil {

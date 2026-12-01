@@ -244,4 +244,11 @@ export const enUSSessions = {
   "sessionHealth.cleanLocks": "Clean stale locks",
   "sessionHealth.sweepResult": "Repaired {repaired} · skipped {skipped} · failed {failed}",
   "sessionHealth.openDetail": "Open session maintenance",
+  "sessionHealth.identity": "Session info",
+  "sessionHealth.identityNode": "Node",
+  "sessionHealth.identityProject": "Project",
+  "sessionHealth.identitySession": "Session",
+  "sessionHealth.identityNumber": "Session ID",
+  "sessionHealth.copyIdentity": "Copy session info",
+  "sessionHealth.copied": "Copied",
 } as const;

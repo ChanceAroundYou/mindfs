@@ -2,6 +2,7 @@ package sessionmaintenance
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,6 +69,17 @@ func Diagnose(entries []Entry, opts Options) Report {
 	return report
 }
 
+// 诊断会逐行扫完整份转录；这里用字节比较代替 string 转换，并先按最常见的关键字
+// 预筛。per-line 的 string/contains 分配曾让大转录诊断超过前端 10s deadline。
+var imageMarkerHint = []byte("image")
+
+var imageBlockMarkers = [][]byte{
+	[]byte(`"type":"image"`),
+	[]byte(`"type": "image"`),
+	[]byte(`"type":"input_image"`),
+	[]byte(`"type": "input_image"`),
+}
+
 func inspectTranscript(path string) (int64, int, int64) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -93,10 +105,15 @@ func inspectTranscript(path string) (int64, int, int64) {
 }
 
 func bytesContainImageBlock(line []byte) bool {
-	return strings.Contains(string(line), `"type":"image"`) ||
-		strings.Contains(string(line), `"type": "image"`) ||
-		strings.Contains(string(line), `"type":"input_image"`) ||
-		strings.Contains(string(line), `"type": "input_image"`)
+	if !bytes.Contains(line, imageMarkerHint) {
+		return false
+	}
+	for _, marker := range imageBlockMarkers {
+		if bytes.Contains(line, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func findStaleLocks(dir string) []string {

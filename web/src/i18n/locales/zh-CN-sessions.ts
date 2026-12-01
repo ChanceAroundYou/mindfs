@@ -247,4 +247,11 @@ export const zhCNSessions = {
   "sessionHealth.cleanLocks": "清死锁",
   "sessionHealth.sweepResult": "已修复 {repaired} · 跳过 {skipped} · 失败 {failed}",
   "sessionHealth.openDetail": "查看会话维护",
+  "sessionHealth.identity": "会话信息",
+  "sessionHealth.identityNode": "节点",
+  "sessionHealth.identityProject": "项目",
+  "sessionHealth.identitySession": "会话名",
+  "sessionHealth.identityNumber": "会话编号",
+  "sessionHealth.copyIdentity": "复制会话信息",
+  "sessionHealth.copied": "已复制",
 } as const;

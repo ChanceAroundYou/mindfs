@@ -21,16 +21,24 @@ function maintenanceURL(path: string, rootId?: string, nodeId?: string): string 
   return appURL(path, params, targetNode);
 }
 
+// 诊断会逐行扫描完整转录，清理还要重写文件；跨节点请求的通用 10s deadline 是
+// 给「节点是否存活」用的，套在这些用户显式触发的长操作上会误报超时。这里统一
+// 放宽到 60s，并让 deadline 仍由 AbortSignal 兜底。
+const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;
+
 function postJSON<T>(path: string, rootId: string | undefined, body: Record<string, unknown>, nodeId?: string): Promise<T> {
   return protectedJSON<T>(maintenanceURL(path, rootId, nodeId), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, root_id: rootId ?? "" }),
+    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
   });
 }
 
 export function fetchMaintenanceDiagnose(rootId?: string, nodeId?: string): Promise<MaintenanceReport> {
-  return protectedJSON<MaintenanceReport>(maintenanceURL("/api/sessions/maintenance/diagnose", rootId, nodeId));
+  return protectedJSON<MaintenanceReport>(maintenanceURL("/api/sessions/maintenance/diagnose", rootId, nodeId), {
+    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
+  });
 }
 
 export function cleanMaintenanceLocks(nodeId?: string): Promise<MaintenanceLockResult> {
@@ -57,7 +65,9 @@ export function purgeEmptySession(sessionKey: string, rootId?: string, nodeId?: 
 }
 
 export function fetchRuntimeIssues(rootId: string, nodeId?: string): Promise<RuntimeIssueReport> {
-  return protectedJSON<RuntimeIssueReport>(maintenanceURL("/api/sessions/runtime-issues", rootId, nodeId));
+  return protectedJSON<RuntimeIssueReport>(maintenanceURL("/api/sessions/runtime-issues", rootId, nodeId), {
+    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
+  });
 }
 
 export function sweepRuntimeIssues(rootId: string, nodeId?: string): Promise<RuntimeSweepReport> {
