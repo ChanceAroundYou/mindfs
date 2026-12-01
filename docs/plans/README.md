@@ -10,7 +10,7 @@ to resume their old TODOs or baselines.
 
 ## Active
 
-- [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-TB，**执行中，Task 7 未验收**。前序阶段 A（Router 消息与推进，G-TA）实现已提交；本计划 Task 0–6 有实现与部分 reviewer 证据，Task 7 的定时保存版本执行 / 前端绑定 / 派发语义已提交（`8600fb17`、`4591f6cb`、`5c5fb6fc`）。仍缺 Step 重建、Team runtime、capability / harness+model 兼容回退；全量门禁与 fresh final reviewer 未取得绿灯，不宣称收敛稿 A–D 全部完成。未 push / 未部署 / 未重启。
+- [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-TB（Task 11 定制登记改用 G-UC），**实现完成（Task 0–11），串行全量门禁绿；未 push、未部署、未重启**。Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Team 权限）与 Task 11 成功 Run 参数化保存已由独立审查验收；完整记录、提交与验收输出见 `PLAN_HISTORY.md`。
 
 - [会话尾部重构：轮次控件行 · 常驻状态条](../superpowers/plans/2026-11-28-session-tail-controls-and-status-bar.md) — Plan 2026-11-28，Scope: G-SK，任务 #137。用户报底部控件/统计仍时有时无、重复、运行中闪现；复现出三个确定性根因：①会话级 `context_window` 补丁只改最后一个条目，拆散同一轮的 `TurnMeta` 对象 → 两条控件行；②≥5 张同类工具卡分组时丢掉 `turnMeta` → 以工具卡收尾的轮次没有控件行，且可跨轮合并；③控件可见性依赖客户端 `isStreaming`（5 秒 pending 轮询翻转）→ 已结束轮次也跟着闪。另有空轮次合成 `turn_meta` 假行、每轮重复渲染模型/用量。重构：`TurnMeta` 增加 `turnKey` 与 `completed`（`seq > 0` = 服务端已持久化），工具分组按身份合并并携带身份；控件位置由纯函数 `collectCompletedTurnEndIndices` 唯一决定，只显示复制/fork/完成时间；模型/上下文/缓存移到底部常驻 `SessionViewerStatusBar`（等待指示器之后、关联文件之前），每个字段各取最近一次有值的 exchange、会话级兜底、缺失隐藏。删除 `applySessionContextWindow`、`isAssistantFlowEnd`、`turn_meta` 假行与会话级窗口入参。全量 Web 门禁绿（1075 条），待 `build-web` / `check-upstream`；本机重启仍由用户执行，未 push / 未部署。
 

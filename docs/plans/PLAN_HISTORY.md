@@ -100,7 +100,8 @@
 
 | Plan | Status | Current interpretation |
 |---|---|---|
-| [Router 消息与推进](../superpowers/plans/2026-11-28-router-message-and-advancement.md) | 阶段 A 实现已提交（2026-11-29，G-TA；原 checklist 未回填） | 继续推进、summary 收口、30 分钟心跳与跨触发进度去重已落地；跨触发去重补测 `5ee957b6` 同时登记在 G-TA / G-TB。本计划只对应收敛稿阶段 A，B–D 由 2026-11-29 动态 Workflow 轨迹计划承接并仍在收口，不能据此宣称 A–D 全部完成。 |
+| [Router A–D 剩余工作代理拆分](../superpowers/plans/2026-11-30-router-a-d-subagent-execution.md) | Completed 2026-12-01（G-UC） | Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Leader/Teammate 权限）经独立审查验收（`48da0c89`、`8efe0eba` 等）；Task 11 成功 Run 参数化保存 `55a2be74`，F10 收口 `38101637`；全量串行门禁与 frontend 门禁见动态 Workflow 轨迹条目。Sol 中控 / 代理实现与只读审查的边界按该计划执行，无遗留工作包。 |
+| [Router 消息与推进](../superpowers/plans/2026-11-28-router-message-and-advancement.md) | 阶段 A 实现已提交（2026-11-29，G-TA；原 checklist 未回填） | 继续推进、summary 收口、30 分钟心跳与跨触发进度去重已落地；跨触发去重补测 `5ee957b6` 同时登记在 G-TA / G-TB。本计划只对应收敛稿阶段 A，B–D 由 2026-11-29 动态 Workflow 轨迹计划承接并已于 2026-12-01 完成（Task 0–11），不能据此单独宣称 A–D 全部完成。 |
 | [Session activity unified](session-activity-unified.md) | Implemented 2026-10-25 → **Shipped**（`777e4b5c`，G-KA；v0.5.5-1095 起的全部 tag） | `activity_at` 合并进 `updated_at`：后端 `TouchUpdatedAt` + `EndSessionTurn` 触摸，前端删除覆盖层与继承函数，`realtimeWsSessionStream.ts` 按 100ms 量化直接推进 `updated_at`，`sessionListMerge.ts` 只按它排序。全仓 `activity_at` 零引用，`inheritClientActivity` 已删。原索引误记「待批准（未实现）」，2026-11-20 核查 `git tag --contains` 后归档。 |
 | [Android keyboard pan lock](android-keyboard-pan-lock.md) | Implemented 2026-11-05 → **Shipped 2026-11-06**（`1f329459`，G-JC；v0.5.5-1115 三端） | 键盘弹起时安卓壳可视视口可拖出空白的 pan 锁（Web 层手势拦截，仅安卓壳生效）。测试 `keyboard-pan-lock.test.mjs`。注意它登记在 G-JC 这组，与 PWA 壳窗口底色（AGENTS.md 事实 16）共用互斥边界。 |
 | [Reply alerts cross-node](reply-alerts-cross-node.md) | Implemented 2026-11-05（v0.5.5-1112）→ **Shipped**，真机验收通过 | 完成/提问按会话各一条通知、点击直达会话、前台也提醒（只是不提醒正在看的那条）、覆盖节点表里每台机器；URL 由前端 `appPath(..., nid)` 生成，原生只负责 GET 与状态机。 |

@@ -1,10 +1,10 @@
 # Router 负责人化与 Raven / AionUi 吸收计划收敛稿
 
-- 状态：讨论稿
+- 状态：已收口（2026-12-01）—— 阶段 A–D 由 `docs/superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md` 实施完成；§9 的协议问题在该计划 Task 1–11 内定案，§12 的 Run 展示取「当前 Run 展开、历史 Run 折叠」；技能/长期记忆（§13.4）与阶段 E 仍是明确排除的后续范围
 - 日期：2026-11-28
 - 工作区：`task/router-message-advancement`
 - 目的：确认已批准设计、实现计划和外部项目吸收项的关系，形成下一轮讨论的边界
-- 执行状态：本稿只用于理解和收敛，不启动任一计划的实现任务
+- 执行状态：原讨论边界保留作历史记录；实际执行与验收见上述计划及 `docs/plans/PLAN_HISTORY.md`
 
 ## 1. 三份材料各自负责什么
 
