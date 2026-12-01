@@ -26,7 +26,7 @@
 - 阶段 A 的 exactly-once 重放证据已由 Task 8 补齐：`TestRuntimeRouteMessageAgentReplayStartsOnlyOnce`、`TestRuntimeRouteWorkflowReplayStartsOnlyOnce`、`TestWorkflowNodeAttemptDispatchesExactlyOnceAcrossRetries` 等已提交并随全量门禁通过。
 - 阶段 B/C/D：HumanGate / Reply / Tool / File Step 与确定性重建 `48da0c89`、`37836476`、`0343abc0`；节点 profile 冻结、Connector 能力兼容回退与 Leader/Teammate 运行时权限 `8efe0eba`；成功 Run 参数化保存与总验收 `55a2be74`。Task 11 由 fresh 独立审查给出 ACCEPT-WITH-FINDINGS（F1–F10），按 D-12-A…G 修复后复验通过。
 - 两个已知偶发 kanban 用例在三次全量中各出现一次，单测重跑均 PASS 且未改测试：`TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch`、`TestSuccessfulDirectTurnStillWritesDigestSummary`。
-- 遗留（不属本计划验收范围）：F10，`workflow_store_sync.go:ApplyVersionForSync` 参数校验显式延后；`new_session_cron` / `session_key` / `last_session_reset_at` / `next_new_session_at` 在 HEAD 无消费者。push / merge / 部署 / 服务重启不在本计划范围内，需用户另行授权（本机重启仅用户执行）。
+- 遗留：无。F10 已关闭（`38101637`，`ApplyVersionForSync` 对新增版本校验、已存版本重放保持幂等）；四个无消费者会话计划字段已删除（`0716a382`、`cbae3b9f`）。push / merge / 部署 / 服务重启不在本计划范围内，需用户另行授权（本机重启仅用户执行）。
 
 ## 目标
 
