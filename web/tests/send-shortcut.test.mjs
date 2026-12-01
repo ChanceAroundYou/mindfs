@@ -6,13 +6,11 @@ test("send-shortcut", async () => {
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const actionBar = readFileSync(new URL("../src/components/action/ActionBar.tsx", import.meta.url), "utf8");
 const actionBarHandlers = readFileSync(new URL("../src/components/action/useActionBarHandlers.ts", import.meta.url), "utf8");
-const fileTree = readFileSync(new URL("../src/components/FileTree.tsx", import.meta.url), "utf8");
+const settingsPage = readFileSync(new URL("../src/components/settings/SettingsPage.tsx", import.meta.url), "utf8");
+const overlays = readFileSync(new URL("../src/components/file/FileTreeHeaderOverlays.tsx", import.meta.url), "utf8");
 const shortcutService = readFileSync(new URL("../src/services/sendShortcut.ts", import.meta.url), "utf8");
 const shortcutShared = readFileSync(new URL("../src/shared/sendShortcut.ts", import.meta.url), "utf8");
-const shortcutPopover = fileTree.slice(
-  fileTree.indexOf("{sendShortcutOpen ? ("),
-  fileTree.indexOf("{sessionNamingOpen ? ("),
-);
+const shortcutPopover = readFileSync(new URL("../src/components/file/FileTreeSendShortcutPopover.tsx", import.meta.url), "utf8");
 
 assert.match(
   app,
@@ -20,19 +18,29 @@ assert.match(
   "the selected send shortcut should survive app reloads",
 );
 assert.match(
-  fileTree,
-  /fileTree\.sendShortcut[\s\S]*?formatSendShortcut\(sendShortcut\)[\s\S]*?sendShortcutOpen/,
-  "the desktop sidebar menu should display and edit the saved shortcut",
+  settingsPage,
+  /t\("fileTree\.sendShortcut"\)[\s\S]*?<FileTreeSendShortcutPopover[\s\S]*?embedded/,
+  "the settings page should render the shortcut editor in place",
 );
+assert.doesNotMatch(
+  settingsPage,
+  /onClose\(\);\s*openSendShortcut\(\)/,
+  "the shortcut row must not close the settings page and reopen the sidebar popover",
+);
+assert.doesNotMatch(
+  overlays,
+  /<FileTreeSendShortcutPopover/,
+  "the sidebar overlays no longer host a floating shortcut popover",
+);
+assert.doesNotMatch(shortcutPopover, /t\("common\.cancel"\)/, "the shortcut editor should not render a cancel button");
 assert.match(
-  fileTree,
-  /sendShortcutPopoverRef\.current\?\.contains\(event\.target as Node\)[\s\S]*?setSendShortcutOpen\(false\)/,
-  "clicking outside the shortcut popover should dismiss it",
+  shortcutPopover,
+  /if \(embedded\) return[\s\S]*?position: "absolute"/,
+  "the embedded editor renders inline while the floating variant keeps its anchor styles",
 );
-assert.doesNotMatch(shortcutPopover, /t\("common\.cancel"\)/, "the shortcut popover should not render a cancel button");
 assert.ok(
-  fileTree.indexOf('{t("fileTree.sendShortcut")}') > fileTree.indexOf("{showEnterKeySendOption ? ("),
-  "the send shortcut item should be the final sidebar menu setting",
+  settingsPage.indexOf('t("fileTree.sendShortcut")') > settingsPage.indexOf('t("fileTree.enterKeySend")'),
+  "the send shortcut editor should follow the enter-key toggle in the files section",
 );
 assert.match(
   shortcutShared,

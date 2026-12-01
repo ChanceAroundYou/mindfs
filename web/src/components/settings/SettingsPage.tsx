@@ -16,6 +16,7 @@ import { IconButton } from "../common/Button";
 import { ControlModeMenuSection } from "../file/ControlModeMenuSection";
 import { AboutSettingsSection } from "../file/FileTreeAboutDialog";
 import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
+import { FileTreeSendShortcutPopover } from "../file/FileTreeSendShortcutPopover";
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
 import "./SettingsPage.css";
@@ -34,7 +35,12 @@ type SettingsPageProps = {
   onEnterKeySendsChange?: (enabled: boolean) => void;
   showSendShortcutOption?: boolean;
   sendShortcut?: SendShortcut | null;
-  openSendShortcut?: () => void;
+  sendShortcutDraft?: SendShortcut | null;
+  setSendShortcutDraft?: (shortcut: SendShortcut | null) => void;
+  sendShortcutError?: string;
+  setSendShortcutError?: (error: string) => void;
+  shortcutFromKeyboardEvent?: (event: KeyboardEvent) => SendShortcut | null;
+  saveSendShortcut?: () => void;
   newProjectMetaLocation?: "home" | "project";
   newProjectMetaLocationBusy?: boolean;
   toggleNewProjectMetaLocation?: () => void | Promise<void>;
@@ -161,7 +167,12 @@ export function SettingsPage({
   onEnterKeySendsChange,
   showSendShortcutOption = false,
   sendShortcut = null,
-  openSendShortcut,
+  sendShortcutDraft = null,
+  setSendShortcutDraft,
+  sendShortcutError = "",
+  setSendShortcutError,
+  shortcutFromKeyboardEvent,
+  saveSendShortcut,
   newProjectMetaLocation = "project",
   newProjectMetaLocationBusy = false,
   toggleNewProjectMetaLocation,
@@ -232,14 +243,15 @@ export function SettingsPage({
     loadIdleSessionResourceRelease?.();
   }, [activeSection, loadSessionNaming, loadIdleSessionResourceRelease]);
 
+  useEffect(() => {
+    if (activeSection !== "files") return;
+    setSendShortcutDraft?.(sendShortcut);
+    setSendShortcutError?.("");
+  }, [activeSection, sendShortcut, setSendShortcutDraft, setSendShortcutError]);
+
   const changeMetaLocation = (next: "home" | "project") => {
     if (newProjectMetaLocationBusy || next === newProjectMetaLocation) return;
     void toggleNewProjectMetaLocation?.();
-  };
-
-  const openShortcutSettings = () => {
-    onClose();
-    openSendShortcut?.();
   };
 
   return createPortal(
@@ -356,12 +368,23 @@ export function SettingsPage({
                     />
                   ) : null}
                   {showSendShortcutOption ? (
-                    <button type="button" className="settings-row settings-row--action" onClick={openShortcutSettings}>
-                      <span className="settings-row__label">{t("fileTree.sendShortcut")}</span>
-                      <span className="settings-row__value">
-                        {sendShortcut ? formatSendShortcut(sendShortcut) : t("sendShortcut.notSet")}
-                      </span>
-                    </button>
+                    <>
+                      <SubsectionTitle title={t("fileTree.sendShortcut")} />
+                      <FileTreeSendShortcutPopover
+                        embedded
+                        sendShortcutDraft={sendShortcutDraft}
+                        sendShortcutError={sendShortcutError}
+                        setSendShortcutDraft={setSendShortcutDraft}
+                        setSendShortcutError={setSendShortcutError}
+                        shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
+                        formatSendShortcut={formatSendShortcut}
+                        saveSendShortcut={saveSendShortcut}
+                        t={t}
+                        agentConfigActionRowStyle={agentConfigActionRowStyle}
+                        agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
+                        agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
+                      />
+                    </>
                   ) : null}
                   <div className="settings-row">
                     <span className="settings-row__label">{t("fileTree.newProjectMetaLocation")}</span>

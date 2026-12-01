@@ -19475,12 +19475,17 @@ groups:
     files:
       - web/src/components/file/FileTreeSettingsMenu.tsx
       - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/file/FileTreeSendShortcutPopover.tsx
       - web/src/components/settings/SettingsPage.tsx
       - web/tests/settings-page.test.mjs
+      - web/tests/send-shortcut.test.mjs
       - docs/superpowers/plans/2026-12-01-settings-node-console.md
     tests:
       - web/tests/settings-page.test.mjs
+      - web/tests/send-shortcut.test.mjs
     anchors:
       - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.globalSort'
+      - 'web/src/components/file/FileTreeSendShortcutPopover.tsx:if (embedded) return'
       - 'web/src/components/settings/SettingsPage.tsx:settings.filesDescription'
       - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'
+      - 'web/tests/send-shortcut.test.mjs:the settings page should render the shortcut editor in place'

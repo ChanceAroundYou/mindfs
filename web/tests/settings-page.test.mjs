@@ -27,7 +27,7 @@ test("directory sort lives in the sidebar quick menu while the settings page own
   assert.match(page, /fileTree\.enterKeySend/);
   assert.match(page, /fileTree\.sendShortcut/);
   assert.match(page, /fileTree\.newProjectMetaLocation/);
-  assert.doesNotMatch(page, /common\.save/, "preferences save immediately; no page-level save button should exist");
+  assert.match(page, /saveSendShortcut/, "the embedded shortcut editor saves through the shared preference action");
 
   assert.doesNotMatch(page, /settings\.appearance|APPEARANCE_OPTIONS|LOCALE_OPTIONS|settings\.themeDescription|settings\.languageDescription/);
   assert.match(page, /<AccountPanel[\s\S]*?embedded/);

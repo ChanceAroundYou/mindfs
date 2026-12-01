@@ -5,7 +5,6 @@ import { AgentLifecyclePopover } from "./AgentConfigPopover";
 import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
 import { FileTreeAgentConfigMenuButtons } from "./FileTreeAgentConfigMenuButtons";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
-import { FileTreeSendShortcutPopover } from "./FileTreeSendShortcutPopover";
 import { SettingsPage } from "../settings/SettingsPage";
 import { fileTreeMenuButtonStyle } from "./icons";
 
@@ -17,7 +16,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     menuRef,
     isMenuOpen,
     setIsMenuOpen,
-    setSendShortcutOpen,
     onOpenProjectAdd,
     onCreateRootStart,
     setNodeManagerOpen,
@@ -35,7 +33,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     onEnterKeySendsChange,
     showSendShortcutOption,
     sendShortcut,
-    openSendShortcut,
     newProjectMetaLocation,
     newProjectMetaLocationBusy,
     toggleNewProjectMetaLocation,
@@ -53,15 +50,12 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     agentConfigActionRowStyle,
     agentConfigSecondaryButtonStyle,
     agentConfigPrimaryButtonStyle,
-    sendShortcutOpen,
-    sendShortcutPopoverRef,
     sendShortcutDraft,
     sendShortcutError,
     saveSendShortcut,
     setSendShortcutDraft,
     setSendShortcutError,
     shortcutFromKeyboardEvent,
-    formatSendShortcut,
     sessionNamingAgent,
     sessionNamingModel,
     sessionNamingAgents,
@@ -86,13 +80,7 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           <button
             type="button"
             onClick={() => {
-              setIsMenuOpen((open: boolean) => {
-                const nextOpen = !open;
-                if (nextOpen) {
-                  setSendShortcutOpen(false);
-                }
-                return nextOpen;
-              });
+              setIsMenuOpen((open: boolean) => !open);
             }}
             aria-label={t("fileTree.menu.open")}
             style={{
@@ -223,14 +211,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           />
         ) : null}
         <FileTreeAgentConfigOverlay ctx={ctx} />
-        <FileTreeSendShortcutPopover
-          sendShortcutOpen={sendShortcutOpen} sendShortcutPopoverRef={sendShortcutPopoverRef} sendShortcutDraft={sendShortcutDraft}
-          sendShortcutError={sendShortcutError} setSendShortcutOpen={setSendShortcutOpen} setSendShortcutDraft={setSendShortcutDraft}
-          setSendShortcutError={setSendShortcutError} shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
-          formatSendShortcut={formatSendShortcut} saveSendShortcut={saveSendShortcut} t={t}
-          agentConfigActionRowStyle={agentConfigActionRowStyle} agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
-          agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
-        />
         {agentLifecycleOpen ? (
           <div
             ref={agentLifecyclePopoverRef}
@@ -266,7 +246,12 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           onEnterKeySendsChange={onEnterKeySendsChange}
           showSendShortcutOption={showSendShortcutOption}
           sendShortcut={sendShortcut}
-          openSendShortcut={openSendShortcut}
+          sendShortcutDraft={sendShortcutDraft}
+          setSendShortcutDraft={setSendShortcutDraft}
+          sendShortcutError={sendShortcutError}
+          setSendShortcutError={setSendShortcutError}
+          shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
+          saveSendShortcut={saveSendShortcut}
           newProjectMetaLocation={newProjectMetaLocation}
           newProjectMetaLocationBusy={newProjectMetaLocationBusy}
           toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}
