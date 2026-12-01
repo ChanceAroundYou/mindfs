@@ -465,6 +465,10 @@ export class SessionConnectionManager {
     return this.outbound.answerQuestion(...args);
   }
 
+  submitLoginInput(...args: Parameters<SessionConnectionOutbound["submitLoginInput"]>) {
+    return this.outbound.submitLoginInput(...args);
+  }
+
   markSessionReady(...args: Parameters<SessionConnectionOutbound["markSessionReady"]>) {
     return this.outbound.markSessionReady(...args);
   }

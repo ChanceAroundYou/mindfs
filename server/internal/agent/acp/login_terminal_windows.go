@@ -11,9 +11,9 @@ import (
 )
 
 // startTerminalLoginProcess uses plain pipes on Windows. `agy acp --login`
-// device-code output is plain text; ConPTY would only add terminal emulation
-// that MindFS does not consume. Interactive TUI prompts are not supported by
-// this path (see docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md).
+// prints the authorization URL and then reads the pasted code from stdin;
+// MindFS forwards `session.login_input` through the stdin pipe. ConPTY would
+// only add terminal emulation that MindFS does not consume.
 func startTerminalLoginProcess(ctx context.Context, command string, args []string, env map[string]string, cwd string) (terminalLoginStream, error) {
 	cmd := exec.CommandContext(ctx, command, args...)
 	if cwd != "" {
@@ -21,16 +21,23 @@ func startTerminalLoginProcess(ctx context.Context, command string, args []strin
 	}
 	configureProcessCommand(cmd, env)
 
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return terminalLoginStream{}, err
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdin.Close()
 		return terminalLoginStream{}, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		_ = stdin.Close()
 		_ = stdout.Close()
 		return terminalLoginStream{}, err
 	}
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
 		_ = stdout.Close()
 		_ = stderr.Close()
 		return terminalLoginStream{}, err
@@ -58,10 +65,20 @@ func startTerminalLoginProcess(ctx context.Context, command string, args []strin
 		close(lines)
 	}()
 
+	var writeMu sync.Mutex
 	return terminalLoginStream{
 		lines: lines,
-		wait:  cmd.Wait,
+		// CUSTOM(G-TY): agy 在打印授权链接后等待用户粘贴授权码；管道没有终端
+		// 行规程，直接追加 \n 作为回车。
+		write: func(line string) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_, err := io.WriteString(stdin, line+"\n")
+			return err
+		},
+		wait: cmd.Wait,
 		close: func() {
+			_ = stdin.Close()
 			_ = stdout.Close()
 			_ = stderr.Close()
 		},

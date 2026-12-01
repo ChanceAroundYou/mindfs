@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	types "mindfs/server/internal/agent/types"
@@ -22,6 +23,8 @@ var (
 	terminalURL  = regexp.MustCompile(`https?://[^\s\]'"<>]+`)
 	terminalCode = regexp.MustCompile(`(?i)(?:user[_\s-]?code|code)\s*[:=]\s*([A-Z0-9][A-Z0-9-]{3,})`)
 	looseCode    = regexp.MustCompile(`\b[A-Z0-9]{4,}(?:-[A-Z0-9]{2,})+\b`)
+	// CUSTOM(G-TY): agy 是 OAuth 授权码粘贴流程，不是设备码流程，提示行没有 code 值。
+	terminalPrompt = regexp.MustCompile(`(?i)paste the authorization code`)
 )
 
 type terminalLoginOptions struct {
@@ -35,6 +38,9 @@ type terminalLoginOptions struct {
 
 type terminalLoginStream struct {
 	lines <-chan string
+	// write 把一行输入写回子进程 stdin/pty；agy 在打印授权链接后会等待用户
+	// 粘贴浏览器拿到的授权码。
+	write func(string) error
 	wait  func() error
 	close func()
 }
@@ -42,9 +48,17 @@ type terminalLoginStream struct {
 type deviceCodeProgress struct {
 	URL  string
 	Code string
+	// InputRequired 一旦为 true 就不再回退：agy 的提示行只会出现一次，
+	// 后续输出（如 token 交换的错误）不应该把输入框收回。
+	InputRequired bool
 }
 
 func (p *deviceCodeProgress) parse(line string) (changed bool) {
+	// 一旦进程开始等授权码，后续输出只可能包含用户输入的终端回显；不再解析，
+	// 避免把授权码当成 user code 带进 login_notice。
+	if p.InputRequired {
+		return false
+	}
 	line = strings.TrimSpace(strings.ReplaceAll(terminalANSI.ReplaceAllString(line, ""), "\r", ""))
 	if line == "" {
 		return false
@@ -67,6 +81,10 @@ func (p *deviceCodeProgress) parse(line string) (changed bool) {
 			changed = true
 		}
 	}
+	if !p.InputRequired && terminalPrompt.MatchString(line) {
+		p.InputRequired = true
+		changed = true
+	}
 	return changed
 }
 
@@ -86,6 +104,52 @@ func terminalLoginArgs(args []string) []string {
 		}
 	}
 	return append(out, "--login")
+}
+
+var (
+	terminalLoginInputMu sync.Mutex
+	terminalLoginInput   = map[string]func(string) error{}
+)
+
+// SubmitTerminalLoginInput 把用户粘贴的授权码写回指定登录进程的 stdin。
+// 只有正在等待输入的进程会被登记；输入内容不写日志、不落盘。
+func SubmitTerminalLoginInput(loginID, input string) error {
+	loginID = strings.TrimSpace(loginID)
+	input = strings.TrimSpace(input)
+	if loginID == "" {
+		return errors.New("login id is required")
+	}
+	if input == "" {
+		return errors.New("authorization code is required")
+	}
+	if strings.ContainsAny(input, "\r\n") {
+		return errors.New("authorization code must be a single line")
+	}
+	if len(input) > 8192 {
+		return errors.New("authorization code is too long")
+	}
+	terminalLoginInputMu.Lock()
+	write := terminalLoginInput[loginID]
+	terminalLoginInputMu.Unlock()
+	if write == nil {
+		return errors.New("login process is not waiting for input")
+	}
+	return write(input)
+}
+
+func registerTerminalLoginInput(loginID string, write func(string) error) {
+	if loginID == "" || write == nil {
+		return
+	}
+	terminalLoginInputMu.Lock()
+	terminalLoginInput[loginID] = write
+	terminalLoginInputMu.Unlock()
+}
+
+func unregisterTerminalLoginInput(loginID string) {
+	terminalLoginInputMu.Lock()
+	delete(terminalLoginInput, loginID)
+	terminalLoginInputMu.Unlock()
 }
 
 // loginWithTerminal starts `agy acp --login`, emits URL/code as login notices,
@@ -111,6 +175,8 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 	defer stream.close()
 
 	progress := deviceCodeProgress{}
+	registerTerminalLoginInput(loginID, stream.write)
+	defer unregisterTerminalLoginInput(loginID)
 	status := func(state string, progress deviceCodeProgress, errText string) {
 		emit(types.LoginNotice{
 			Status:          state,
@@ -118,6 +184,7 @@ func loginWithTerminal(ctx context.Context, opts terminalLoginOptions, emit func
 			VerificationURL: progress.URL,
 			UserCode:        progress.Code,
 			Error:           errText,
+			InputRequired:   progress.InputRequired && state == "running",
 		})
 	}
 	finish := func(err error) error {

@@ -9,7 +9,8 @@ Codex 的 `/login` 走 codex-go-sdk 的 `account/login/start`（`chatgptDeviceCo
 ## 范围与边界
 
 - 同时支持 Linux 本机与 Windows `pc` 边控端。
-- 账号条件：个人 Google 账号，走 device code；不处理企业账号 / API key / agent platform。
+- 账号条件：个人 Google 账号，走 OAuth 授权码粘贴流程；不处理企业账号 / API key / agent platform。
+- 实机核对（2026-12-01）：`agy acp --login` 打印授权链接后提示 “Then paste the authorization code, or the full URL of the page you land on, and press Enter:”，从 stdin 读一行后自行换 token 并退出；它不是设备码流程，终端里没有 user code。
 - 不建凭证保险库、不自建 OAuth 客户端、不读取或导出任何现有凭证、不代为登录、不重启服务或部署。
 - 不把设备码登录扩展到除 `antigravity` 外的 agent。
 - Windows 使用 ConPTY 优先；不可用时以管道捕获文本作为回退，并明确限制。
@@ -22,7 +23,11 @@ Codex 的 `/login` 走 codex-go-sdk 的 `account/login/start`（`chatgptDeviceCo
 
 2. **设备码登录桥接**
    - 新增 `server/internal/agent/acp/login_terminal.go` 与平台文件 `login_terminal_unix.go` / `login_terminal_windows.go`，用已有 `github.com/creack/pty` 在 Unix 启动 `agy acp --login`，Windows 用 ConPTY（或管道回退）启动同一命令。
-   - 从 PTY 输出解析 Google device code 的 URL 与 user code，逐条 emit `types.LoginNotice`（status `running` / `done` / `error`），复用现有 `login_notice` WS 事件与会话登录卡片。
+   - 从 PTY 输出解析授权 URL 与“等待粘贴授权码”提示，逐条 emit `types.LoginNotice`（status `running` / `success` / `error`），复用现有 `login_notice` WS 事件与会话登录卡片。
+   - 提示出现后设置 `InputRequired=true`，并在 `parse` 早退，避免把用户授权码的终端回显当成 user code。
+   - 新增 `session.login_input` WS 请求（`login_id` + `input`），经 `Pool.SubmitLoginInput` → `acp.SubmitTerminalLoginInput` 写回子进程 stdin/pty；输入只做单行、非空、≤8192 校验，不记录、不落盘。
+   - Unix 写 pty master；Windows 用 `cmd.StdinPipe()`（无 PTY，回退为管道文本）。
+   - 前端在登录卡片渲染 `LoginCodeInput`，提交后通过 `sessionService.submitLoginInput` 发送。
    - 登录进程成功退出后通过 Runtime 关闭并移除该 agent 的旧 ACP 进程，下一次会话开启自然重新 `initialize` 握手；失败时保留旧进程并 emit 错误状态。
    - `session.LoginDeviceCode(ctx)` 实现设备码登录接口。
 
@@ -33,12 +38,12 @@ Codex 的 `/login` 走 codex-go-sdk 的 `account/login/start`（`chatgptDeviceCo
 
 4. **定制登记与测试**
    - 新 Scope 由 `scripts/scope-id claim` 分配；在 `docs/upstream-customizations.yaml` 登记文件、症状、原因、边界、针对性测试与锚点。
-   - Go 测试覆盖能力广告、authMethods 缓存、URL/code 解析、成功关闭进程；web 契约测试覆盖按 agent 分派与 Antigravity 登录按钮。
+   - Go 测试覆盖能力广告、authMethods 缓存、URL/code 解析、授权码写回（Unix pty 与 Windows StdinPipe）、成功关闭进程；web 契约测试覆盖 `session.login_input` 全链路、登录卡片渲染条件与按 agent 分派。
    - Windows 路径给出可执行验证路径：在 `pc` 上 `schtasks /run /tn mindfs` 后通过 UI 触发登录，检查计划任务 stdout/stderr 与会话卡片；已知限制写入计划与报告。
 
 ## 验证
 
 - `go test ./server/internal/agent/acp/... ./server/internal/api/usecase/...`
 - `npm run typecheck`、相关 vitest 测试、`make check-upstream`（提交后）。
-- 真实 `agy acp --login` 不在此轮执行：URL/code 的精确文本只能由用户在本机完成一次登录后确认。
+- 真实 `agy acp --login` 的 URL/提示文本已在 2026-12-01 用 pty 复现确认；完整登录仍需用户在实机粘贴授权码。
 - 不执行 `make test-web` 全量等非相关门禁，除非本次修改触发。

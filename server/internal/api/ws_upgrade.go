@@ -208,6 +208,8 @@ func (h *WSHandler) handleWSRequest(ctx context.Context, conn *websocket.Conn, c
 		go h.handleSessionMessage(ctx, conn, clientID, req)
 	case "session.slash_command.run":
 		go h.handleSessionSlashCommandRun(ctx, conn, clientID, req)
+	case "session.login_input":
+		go h.handleSessionLoginInput(ctx, conn, clientID, req)
 	case "session.plan_mode.set":
 		go h.handleSessionPlanModeSet(ctx, conn, clientID, req)
 	case "session.answer_question":

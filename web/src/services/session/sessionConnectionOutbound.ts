@@ -3,6 +3,7 @@ import { createRequestId } from "./sessionIdentifiers";
 import {
   buildAnswerQuestionMessage,
   buildCancelMessage,
+  buildLoginInputMessage,
   buildPlanModeMessage,
   buildQueueRemoveMessage,
   buildQueueSendNowMessage,
@@ -185,6 +186,15 @@ export class SessionConnectionOutbound {
       answers,
       createRequestId("answer"),
     );
+    return msg ? this.send(msg) : false;
+  }
+
+  async submitLoginInput(loginId: string, input: string): Promise<boolean> {
+    if (!this.isSocketOpen()) {
+      console.error("[Session] WebSocket not connected");
+      return false;
+    }
+    const msg = buildLoginInputMessage(loginId, input, createRequestId("login-input"));
     return msg ? this.send(msg) : false;
   }
 

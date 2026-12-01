@@ -86,6 +86,9 @@ type LoginNotice struct {
 	Error           string `json:"error,omitempty"`
 	AuthMode        string `json:"authMode,omitempty"`
 	PlanType        string `json:"planType,omitempty"`
+	// InputRequired 表示登录进程正在等用户把浏览器里拿到的授权码粘贴回终端；
+	// 前端据此渲染输入框，并通过 session.login_input 写回子进程 stdin。
+	InputRequired bool `json:"inputRequired,omitempty"`
 }
 
 type AskUserQuestionOption struct {

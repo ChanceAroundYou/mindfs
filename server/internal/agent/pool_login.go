@@ -36,3 +36,9 @@ func (p *Pool) NewLoginSession(agentName, sessionKey, rootPath string) (agenttyp
 		Cwd:        def.ResolveCwd(rootPath),
 	})
 }
+
+// SubmitLoginInput forwards a pasted authorization code to the terminal login
+// process identified by loginID. The value is never logged or persisted.
+func (p *Pool) SubmitLoginInput(loginID, input string) error {
+	return acp.SubmitTerminalLoginInput(loginID, input)
+}

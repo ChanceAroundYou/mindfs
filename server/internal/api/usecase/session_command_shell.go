@@ -306,6 +306,23 @@ func AllowsTransientSlashCommand(agentName, command string) bool {
 	}
 }
 
+// isStandaloneAgentLogin 判断一次 transient slash command 是否是独立于会话
+// 对话 agent 的登录操作。Antigravity 登录走 NewLoginSession + 官方
+// `agy acp --login` 子进程，不触碰会话运行时，因此在任意会话里都应放行。
+func isStandaloneAgentLogin(command, agentName string) bool {
+	return command == "login" && strings.EqualFold(strings.TrimSpace(agentName), "antigravity")
+}
+
+// allowsTransientSlashCommandOnSession 判断 slash command 与会话当前 agent 的
+// 匹配门禁。独立登录不受会话 agent 限制；其余命令仍要求与会话 agent 一致。
+func allowsTransientSlashCommandOnSession(current *session.Session, command, agentName string) bool {
+	if isStandaloneAgentLogin(command, agentName) {
+		return true
+	}
+	currentAgent := strings.TrimSpace(session.InferAgentFromSession(current))
+	return currentAgent == "" || currentAgent == agentName
+}
+
 func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientSlashCommandInput) error {
 	if err := s.ensureRegistry(); err != nil {
 		return err
@@ -319,13 +336,25 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 	if key == "" {
 		key = fmt.Sprintf("transient-%s-%d", command, time.Now().UnixNano())
 	}
-	sendLock := getSessionSendLock(key)
+	// CUSTOM(G-TY): Antigravity 登录是 agent 级操作，不属于会话当前对话 agent。
+	// 在 claude 会话里点登录时不能套用会话 agent 匹配检查，也不能占用会话的
+	// send lock / active-turn 槽位 —— 否则会拦住登录，或覆盖正在跑的那一轮的
+	// 取消句柄。登录只创建独立进程，不读写会话。
+	standaloneLogin := isStandaloneAgentLogin(command, agentName)
+	lockKey := key
+	if standaloneLogin {
+		lockKey = "login:" + strings.ToLower(agentName)
+	}
+	sendLock := getSessionSendLock(lockKey)
 	sendLock.Lock()
 	defer sendLock.Unlock()
 
 	turnCtx, turnCancel := context.WithCancel(ctx)
-	activeTurnID := registerActiveTurn(in.RootID, key, turnCancel)
-	defer unregisterActiveTurn(in.RootID, key, activeTurnID)
+	defer turnCancel()
+	if !standaloneLogin {
+		activeTurnID := registerActiveTurn(in.RootID, key, turnCancel)
+		defer unregisterActiveTurn(in.RootID, key, activeTurnID)
+	}
 
 	manager, err := s.Registry.GetSessionManager(in.RootID)
 	if err != nil {
@@ -346,7 +375,7 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 		if current.Type == session.TypeCommand {
 			return errors.New("slash commands are not supported for command sessions")
 		}
-		if currentAgent := strings.TrimSpace(session.InferAgentFromSession(current)); currentAgent != "" && currentAgent != agentName {
+		if !allowsTransientSlashCommandOnSession(current, command, agentName) {
 			return errors.New("slash command agent does not match session agent")
 		}
 	}
@@ -369,7 +398,9 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 	if err != nil {
 		return err
 	}
-	setActiveTurnSession(in.RootID, current.Key, sess)
+	if !standaloneLogin {
+		setActiveTurnSession(in.RootID, current.Key, sess)
+	}
 
 	sess.OnUpdate(func(update agenttypes.Event) {
 		update = normalizeAgentUpdatePaths(root, update)

@@ -72,6 +72,7 @@ export type SessionViewerProps = {
       error?: string;
       authMode?: string;
       planType?: string;
+      inputRequired?: boolean;
     };
   } | null;
   rootId?: string | null;

@@ -6,6 +6,7 @@ import { useReportError } from "../../hooks/useReportError";
 import { useI18n } from "../../i18n/index";
 import type { RelatedFile } from "../../shared/sessionTypes";
 import type { SessionViewerProps } from "./sessionViewerTypes";
+import { LoginCodeInput } from "../../app/LoginCodeInput";
 
 /**
  * 斜杠命令的结果卡片。从 `SessionViewerInner` 里抽出来：它只依赖 8 个值，
@@ -88,7 +89,7 @@ export function SessionViewerSlashCommandResult({
               : t("session.statusComplete")}
         </span>
       </div>
-      {isLogin && loginNotice?.userCode ? (
+      {isLogin && (loginNotice?.userCode || loginNotice?.verificationUrl) ? (
         <div
           style={{
             display: "flex",
@@ -108,6 +109,7 @@ export function SessionViewerSlashCommandResult({
               {loginNotice.verificationUrl}
             </a>
           ) : null}
+          {loginNotice.userCode ? (
           <div
             style={{
               display: "flex",
@@ -205,6 +207,15 @@ export function SessionViewerSlashCommandResult({
               )}
             </button>
           </div>
+          ) : null}
+          {loginNotice.inputRequired && slashCommandResult.status === "running" ? (
+            <LoginCodeInput loginId={loginNotice.loginId} />
+          ) : null}
+          {slashCommandResult.status === "failed" ? (
+            <div style={{ color: "var(--danger, #ef4444)" }}>
+              {loginNotice.error || slashCommandResult.error || t("session.loginFailed")}
+            </div>
+          ) : null}
           {slashCommandResult.status === "complete" ? (
             <div style={{ color: "var(--text-secondary)" }}>
               {t("session.loginComplete")}

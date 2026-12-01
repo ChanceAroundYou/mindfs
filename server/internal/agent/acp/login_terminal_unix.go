@@ -43,6 +43,7 @@ func startTerminalLoginProcess(ctx context.Context, command string, args []strin
 
 	var closeOnce sync.Once
 	closePTY := func() { closeOnce.Do(func() { _ = ptmx.Close() }) }
+	var writeMu sync.Mutex
 	lines := make(chan string, 32)
 	go func() {
 		defer close(lines)
@@ -59,6 +60,14 @@ func startTerminalLoginProcess(ctx context.Context, command string, args []strin
 
 	return terminalLoginStream{
 		lines: lines,
+		// CUSTOM(G-TY): agy 在打印授权链接后等待用户粘贴授权码；写回 pty 主端
+		// 等价于在终端里输入一行并回车。
+		write: func(line string) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_, err := ptmx.Write([]byte(line + "\n"))
+			return err
+		},
 		wait: func() error {
 			err := cmd.Wait()
 			closePTY()

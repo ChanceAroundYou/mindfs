@@ -36,6 +36,54 @@ func TestDeviceCodeProgressParse(t *testing.T) {
 	}
 }
 
+func TestDeviceCodeProgressParseDetectsAuthorizationCodePrompt(t *testing.T) {
+	t.Parallel()
+
+	var progress deviceCodeProgress
+	line := "Then paste the authorization code, or the full URL of the page you land on, and press Enter:"
+	if !progress.parse(line) {
+		t.Fatal("the authorization prompt must change the progress")
+	}
+	if !progress.InputRequired {
+		t.Fatal("the authorization prompt must request UI input")
+	}
+	if progress.Code != "" {
+		t.Fatalf("the prompt itself must not be parsed as a user code: %q", progress.Code)
+	}
+}
+
+func TestSubmitTerminalLoginInputRoutesToRegisteredProcess(t *testing.T) {
+	got := make(chan string, 1)
+	registerTerminalLoginInput("login-test", func(input string) error {
+		got <- input
+		return nil
+	})
+	defer unregisterTerminalLoginInput("login-test")
+
+	if err := SubmitTerminalLoginInput(" login-test ", "  code-123  "); err != nil {
+		t.Fatalf("submit login input: %v", err)
+	}
+	select {
+	case input := <-got:
+		if input != "code-123" {
+			t.Fatalf("forwarded input = %q, want trimmed code", input)
+		}
+	default:
+		t.Fatal("input was not forwarded to the registered login process")
+	}
+
+	if err := SubmitTerminalLoginInput("login-test", "a\nb"); err == nil {
+		t.Fatal("multi-line input must be rejected")
+	}
+	if err := SubmitTerminalLoginInput("missing", "code"); err == nil {
+		t.Fatal("unknown login id must be rejected")
+	}
+	unregisterTerminalLoginInput("login-test")
+	if err := SubmitTerminalLoginInput("login-test", "code"); err == nil {
+		t.Fatal("unregistered login id must be rejected")
+	}
+}
+
 func TestTerminalLoginArgs(t *testing.T) {
 	t.Parallel()
 

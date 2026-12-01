@@ -5,6 +5,7 @@ import { reportError } from "../services/net/error";
 import { copyText } from "../platform/clipboard";
 import { AttachedFileContext, Exchange, GitFileStat, MultiProjectSessionGroup, PendingSend, RelatedFileClickTarget, SessionItem, SessionMode, SessionQueueItem, SlashCommandResult, ViewerSelection, WSStatus } from "./appSession";
 import { useI18n } from "../i18n";
+import { LoginCodeInput } from "./LoginCodeInput";
 
 export interface RenderRootSlashCommandResultParams {
   copiedSlashCommandKeys: Record<string, true>;
@@ -71,7 +72,7 @@ export function renderRootSlashCommandResult(params: RenderRootSlashCommandResul
               </span>
               <span>{result.status === "running" ? t("session.statusRunning") : result.status === "failed" ? t("session.statusFailed") : t("session.statusComplete")}</span>
             </div>
-            {isLogin && loginNotice?.userCode ? (
+            {isLogin && (loginNotice?.userCode || loginNotice?.verificationUrl) ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px", lineHeight: 1.5 }}>
                 {loginNotice.verificationUrl ? (
                   <a
@@ -83,6 +84,7 @@ export function renderRootSlashCommandResult(params: RenderRootSlashCommandResul
                     {loginNotice.verificationUrl}
                   </a>
                 ) : null}
+                {loginNotice.userCode ? (
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                   <span
                     style={{
@@ -174,6 +176,15 @@ export function renderRootSlashCommandResult(params: RenderRootSlashCommandResul
                     )}
                   </button>
                 </div>
+                ) : null}
+                {loginNotice.inputRequired && result.status === "running" ? (
+                  <LoginCodeInput loginId={loginNotice.loginId} />
+                ) : null}
+                {result.status === "failed" ? (
+                  <div style={{ color: "var(--danger, #ef4444)" }}>
+                    {loginNotice.error || result.error || t("session.loginFailed")}
+                  </div>
+                ) : null}
                 {result.status === "complete" ? (
                   <div style={{ color: "var(--text-secondary)" }}>
                     {t("session.loginComplete")}{loginNotice.planType ? ` · ${loginNotice.planType}` : ""}

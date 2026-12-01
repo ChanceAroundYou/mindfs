@@ -115,6 +115,10 @@ export function createRealtimeWsSlashCommandHandlers(ctx: RealtimeEventsContext)
                 typeof notice.planType === "string"
                   ? notice.planType
                   : current?.loginNotice?.planType,
+              inputRequired:
+                typeof notice.inputRequired === "boolean"
+                  ? notice.inputRequired
+                  : current?.loginNotice?.inputRequired,
             },
           },
         };

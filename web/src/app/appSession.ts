@@ -120,6 +120,7 @@ export type SlashCommandResult = {
     error?: string;
     authMode?: string;
     planType?: string;
+    inputRequired?: boolean;
   };
 };
 

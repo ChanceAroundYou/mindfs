@@ -252,6 +252,10 @@ class SessionService {
     return this.connection.markSessionReady(rootId, sessionKey);
   }
 
+  async submitLoginInput(loginId: string, input: string): Promise<boolean> {
+    return this.connection.submitLoginInput(loginId, input);
+  }
+
   /**
    * 窗口化拉取单段会话数据（方案 B）。实现见 sessionWindowFetch.ts ——
    * 类方法只做薄转发，调用方（sessionWindow.ts / hooks）零改动。

@@ -222,6 +222,22 @@ export function buildAnswerQuestionMessage(
   };
 }
 
+export function buildLoginInputMessage(
+  loginId: string,
+  input: string,
+  requestId: string,
+): Record<string, unknown> | null {
+  if (!loginId || !input.trim()) return null;
+  return {
+    id: requestId,
+    type: "session.login_input",
+    payload: {
+      login_id: loginId,
+      input,
+    },
+  };
+}
+
 export function buildSessionReadyMessage(
   rootId: string,
   sessionKey: string,

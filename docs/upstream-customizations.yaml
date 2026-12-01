@@ -19119,11 +19119,11 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-TY
-    title: "ACP terminal auth 桥接：会话内完成 Antigravity 设备码登录"
+    title: "ACP terminal auth 桥接：会话内完成 Antigravity OAuth 授权码登录"
     kind: feature
-    symptom: "Antigravity 未登录时只能看到一段 agy acp --login 命令让用户去外部终端执行；Codex 却有会话内设备码卡片。用户要求同样在 UI 内打开链接、输入 code。"
-    why: "上游只有通用 ACP authenticate，不为 agy 的 terminal auth 提供 PTY 桥接；本 fork 需要把官方 agy acp --login 的 device code 输出映射成现有 login_notice，且不自建 OAuth 客户端或凭证保险库。"
-    boundary: "仅对 antigravity 广告 auth.terminal 并解析终端输出；不实现 ACP 通用 authenticate 面板、不读取现有凭证、不代为登录、不重启服务。Windows 走管道捕获纯文本，不支持交互式 TUI。"
+    symptom: "两个实际失败：本机在 Claude 会话里点 Antigravity 登录后被通用守卫拒绝（slash command agent does not match session agent）；Windows pc 的登录进程没有 stdin，agy acp --login 读到 EOF 直接退出 1（login cancelled: no authorization code was entered）。即使绕过守卫，卡片只在有 userCode 时渲染，而 agy 只打印授权链接和『粘贴授权码』提示，界面上没有可输入的位置。"
+    why: "agy 的 terminal auth 是 OAuth 授权码粘贴流程：打印链接后从 stdin 读一行授权码，再自行换 token 退出；ACP AuthenticateResponse 没有 URL/code 字段。必须把子进程输出映射成 login_notice、把用户粘贴的授权码写回子进程 stdin，前端才会真正可用。上游没有这条桥接；合上游会同时丢掉 Unix pty 写入、Windows StdinPipe、login_input WS 通道与登录卡输入框。"
+    boundary: "仅对 antigravity 打开独立登录路径（独立 send lock，不注册 active turn、不 setActiveTurnSession，不覆盖正在运行的回合）；授权码只做非空/单行/≤8192 校验，不写日志、不落盘，也不读取或导出任何现有凭证；不实现 ACP 通用 authenticate 面板、不自建 OAuth 客户端、不代为登录。Windows 走管道捕获纯文本，不支持交互式 TUI。"
     files:
       - docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md
       - server/internal/agent/acp/process.go
@@ -19138,54 +19138,73 @@ groups:
       - server/internal/agent/acp/login_terminal_test.go
       - server/internal/agent/acp/login_terminal_unix_test.go
       - server/internal/agent/pool_login.go
+      - server/internal/agent/types/event.go
       - server/internal/agent/codex/session.go
       - server/internal/api/usecase/session_command_shell.go
       - server/internal/api/usecase/session_command_gate_test.go
+      - server/internal/api/usecase/session_command_shell_login_test.go
       - server/internal/api/ws_session_slash.go
       - server/internal/api/ws_session_slash_test.go
+      - server/internal/api/ws_session_login_input.go
+      - server/internal/api/ws_upgrade.go
       - web/src/components/action/ActionBar.tsx
       - web/src/components/agent/AgentSelectorErrorBanner.tsx
       - web/src/components/agent/AgentSelector.tsx
       - web/src/components/agent/useAgentSelector.ts
+      - web/src/components/session/SessionViewerSlashCommandResult.tsx
+      - web/src/components/session/sessionViewerTypes.ts
+      - web/src/app/LoginCodeInput.tsx
+      - web/src/app/appSession.ts
+      - web/src/app/realtimeWsSlashCommandHandlers.ts
+      - web/src/app/renderRootSlashCommandResultHelpers.tsx
       - web/src/app/useSendMessageSlashCommand.ts
+      - web/src/services/session/sessionConnectionManager.ts
+      - web/src/services/session/sessionConnectionOutbound.ts
+      - web/src/services/session/sessionOutbound.ts
+      - web/src/services/session/sessionService.ts
       - web/src/i18n/locales/en-US-agents.ts
       - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
       - web/tests/agent-login-actions.test.mjs
+      - web/tests/agent-login-input.test.mjs
       - docs/upstream-customizations.yaml
     tests:
       - server/internal/agent/acp/login_terminal_test.go
       - server/internal/agent/acp/login_terminal_unix_test.go
       - server/internal/api/usecase/session_command_gate_test.go
+      - server/internal/api/usecase/session_command_shell_login_test.go
       - server/internal/api/ws_session_slash_test.go
       - web/tests/agent-login-actions.test.mjs
+      - web/tests/agent-login-input.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md:> Scope IDs: G-TY'
       - 'server/internal/agent/acp/process_lifecycle.go:caps.Auth.Terminal = true'
       - 'server/internal/agent/acp/process_lifecycle.go:p.authMethods = cloneAuthMethods(resp.AuthMethods)'
       - 'server/internal/agent/acp/login_terminal.go:const terminalLoginTimeout = 5 * time.Minute'
+      - 'server/internal/agent/acp/login_terminal.go:terminalPrompt = regexp.MustCompile(`(?i)paste the authorization code`)'
+      - 'server/internal/agent/acp/login_terminal.go:func SubmitTerminalLoginInput(loginID, input string) error'
+      - 'server/internal/agent/acp/login_terminal.go:InputRequired:   progress.InputRequired && state == "running"'
       - 'server/internal/agent/acp/login_terminal.go:status("success", progress, "")'
-      - 'server/internal/agent/acp/login_terminal.go:terminal_login.finish'
       - 'server/internal/agent/acp/login_terminal_unix.go:pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})'
-      - 'server/internal/agent/acp/login_terminal_unix.go:cmd.SysProcAttr.Setpgid = false'
-      - 'server/internal/agent/acp/login_terminal_unix_test.go:TestStartTerminalLoginProcessAllowsPtySession'
-      - 'server/internal/agent/acp/login_terminal_windows.go:startTerminalLoginProcess uses plain pipes on Windows'
-      - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'
-      - 'server/internal/agent/pool_login.go:func (p *Pool) NewLoginSession(agentName, sessionKey, rootPath string)'
-      - 'server/internal/api/usecase/session_command_shell.go:sess, err = agentPool.NewLoginSession(agentName, current.Key, rootAbs)'
-      - 'server/internal/api/usecase/session_command_shell.go:func AllowsTransientSlashCommand(agentName, command string) bool'
-      - 'server/internal/api/usecase/session_command_shell.go:if !AllowsTransientSlashCommand(agentName, command)'
-      - 'server/internal/api/ws_session_slash.go:func allowsTransientSlashCommand(agentName, command string) bool'
-      - 'web/src/components/action/ActionBar.tsx:if (targetAgent !== "codex" && targetAgent !== "antigravity") return;'
-      - 'web/src/components/agent/AgentSelectorErrorBanner.tsx:void onAgentLogin?.("antigravity");'
-      - 'web/src/app/useSendMessageSlashCommand.ts:antigravity: ["login"]'
-      - 'web/src/components/agent/AgentSelector.tsx:onAgentLogin={handleAgentLogin}'
-      - 'web/src/components/agent/useAgentSelector.ts:const handleAgentLogin = useCallback('
-      - 'web/src/app/useSendMessageSlashCommand.ts:allowsTransientSlashCommand(effectiveAgent, transientSlashCommand)'
-      - 'web/tests/agent-login-actions.test.mjs:agent error panel exposes Codex login and the Antigravity terminal command'
-      - 'server/internal/agent/acp/login_terminal_test.go:TestACPClientCapabilitiesAntigravityTerminalAuth'
-      - 'server/internal/agent/acp/login_terminal_test.go:TestFinishTerminalLoginUsesSuccessStatus'
-      - 'server/internal/api/ws_session_slash_test.go:TestAllowsTransientSlashCommand'
-      - 'server/internal/api/usecase/session_command_gate_test.go:TestAllowsTransientSlashCommand'
+      - 'server/internal/agent/acp/login_terminal_unix.go:ptmx.Write([]byte(line + "\n"))'
+      - 'server/internal/agent/acp/login_terminal_windows.go:cmd.StdinPipe()'
+      - 'server/internal/agent/acp/login_terminal_test.go:TestDeviceCodeProgressParseDetectsAuthorizationCodePrompt'
+      - 'server/internal/agent/acp/login_terminal_unix_test.go:TestLoginWithTerminalAcceptsPastedCode'
+      - 'server/internal/agent/types/event.go:InputRequired bool `json:"inputRequired,omitempty"`'
+      - 'server/internal/agent/pool_login.go:func (p *Pool) SubmitLoginInput(loginID, input string) error'
+      - 'server/internal/api/usecase/session_command_shell.go:func isStandaloneAgentLogin(command, agentName string) bool'
+      - 'server/internal/api/usecase/session_command_shell.go:allowsTransientSlashCommandOnSession(current, command, agentName)'
+      - 'server/internal/api/usecase/session_command_shell_login_test.go:TestAllowsTransientSlashCommandOnSession'
+      - 'server/internal/api/ws_upgrade.go:case "session.login_input":'
+      - 'server/internal/api/ws_session_login_input.go:pool.SubmitLoginInput(loginID, input)'
+      - 'web/src/services/session/sessionOutbound.ts:export function buildLoginInputMessage('
+      - 'web/src/services/session/sessionConnectionOutbound.ts:async submitLoginInput(loginId: string, input: string)'
+      - 'web/src/app/LoginCodeInput.tsx:sessionService.submitLoginInput(loginId, code)'
+      - 'web/src/app/realtimeWsSlashCommandHandlers.ts:inputRequired:'
+      - 'web/src/components/session/SessionViewerSlashCommandResult.tsx:<LoginCodeInput loginId={loginNotice.loginId} />'
+      - 'web/src/app/renderRootSlashCommandResultHelpers.tsx:<LoginCodeInput loginId={loginNotice.loginId} />'
+      - 'web/tests/agent-login-input.test.mjs:antigravity terminal login accepts the pasted authorization code end to end'
   - id: G-TU
     title: "节点管理页信息层级与统一按钮：角色/状态去重、图标化操作、精简文案"
     kind: feature
