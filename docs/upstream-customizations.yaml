@@ -19170,6 +19170,7 @@ groups:
       - server/internal/agent/acp/login_terminal_unix.go
       - server/internal/agent/acp/login_terminal_windows.go
       - server/internal/agent/acp/login_terminal_test.go
+      - server/internal/agent/acp/login_terminal_unix_test.go
       - server/internal/agent/pool_login.go
       - server/internal/agent/codex/session.go
       - server/internal/api/usecase/session_command_shell.go
@@ -19185,6 +19186,7 @@ groups:
       - docs/upstream-customizations.yaml
     tests:
       - server/internal/agent/acp/login_terminal_test.go
+      - server/internal/agent/acp/login_terminal_unix_test.go
       - server/internal/api/usecase/session_command_gate_test.go
       - server/internal/api/ws_session_slash_test.go
       - web/tests/agent-login-actions.test.mjs
@@ -19196,6 +19198,8 @@ groups:
       - 'server/internal/agent/acp/login_terminal.go:status("success", progress, "")'
       - 'server/internal/agent/acp/login_terminal.go:terminal_login.finish'
       - 'server/internal/agent/acp/login_terminal_unix.go:pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})'
+      - 'server/internal/agent/acp/login_terminal_unix.go:cmd.SysProcAttr.Setpgid = false'
+      - 'server/internal/agent/acp/login_terminal_unix_test.go:TestStartTerminalLoginProcessAllowsPtySession'
       - 'server/internal/agent/acp/login_terminal_windows.go:startTerminalLoginProcess uses plain pipes on Windows'
       - 'server/internal/agent/acp/session_login.go:return s.onLoginSuccess(s.agentName)'
       - 'server/internal/agent/pool_login.go:func (p *Pool) NewLoginSession(agentName, sessionKey, rootPath string)'

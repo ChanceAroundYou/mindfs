@@ -16,12 +16,25 @@ const (
 	terminalLoginCols = 120
 )
 
+func configureTerminalLoginProcess(cmd *exec.Cmd, env map[string]string) {
+	configureProcessCommand(cmd, env)
+	if cmd.SysProcAttr == nil {
+		return
+	}
+	// CUSTOM(G-TY): pty.StartWithSize 会设置 Setsid/Setctty；Go 在 setsid 之后
+	// 还会执行 setpgid(0,0)，而新会话首进程调用 setpgid 会返回 EPERM，表现为
+	// "fork/exec ...: operation not permitted"。Setsid 已经让子进程成为新进程组
+	// 的组长，清掉 Setpgid 不影响 killProcessTree 的 -pid 语义。
+	cmd.SysProcAttr.Setpgid = false
+	cmd.SysProcAttr.Pgid = 0
+}
+
 func startTerminalLoginProcess(ctx context.Context, command string, args []string, env map[string]string, cwd string) (terminalLoginStream, error) {
 	cmd := exec.CommandContext(ctx, command, args...)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
-	configureProcessCommand(cmd, env)
+	configureTerminalLoginProcess(cmd, env)
 
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalLoginRows, Cols: terminalLoginCols})
 	if err != nil {
