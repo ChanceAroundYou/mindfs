@@ -12,7 +12,6 @@ export type ScheduledAgentTask = {
   workflow_id: string;
   workflow_version_id?: string;
   prompt: string;
-  session_key?: string;
   last_run_at?: string;
   last_success_at?: string;
   last_error?: string;
