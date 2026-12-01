@@ -21,13 +21,23 @@ type Input = {
   transientSlashCommand: string;
 };
 
+const transientSlashCommandsByAgent: Record<string, readonly string[]> = {
+  codex: ["status", "login"],
+  antigravity: ["login"],
+};
+
+function allowsTransientSlashCommand(agentName: string, command: string): boolean {
+  const allowed = transientSlashCommandsByAgent[agentName.toLowerCase().trim()] ?? [];
+  return allowed.includes(command.toLowerCase().trim());
+}
+
 export function useSendMessageSlashCommand(params: Params) {
   const { t } = useI18n();
   const { slashCommandResults, clearLocalPendingForSession, setSlashCommandResults, rootSessionKey } = params;
   return useCallback(async (input: Input) => {
     const { activeRoot, sendSessionKey, session, effectiveAgent, effectiveModel, effectiveAgentMode, effectiveEffort, effectiveFastService, transientSlashCommand } = input;
   if (!sendSessionKey) return;
-  if (effectiveAgent !== "codex") {
+  if (!allowsTransientSlashCommand(effectiveAgent, transientSlashCommand)) {
     reportError(
       "session.slash_command_failed",
       t("session.slashCommandCodexOnly", { command: transientSlashCommand }),

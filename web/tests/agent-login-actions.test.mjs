@@ -10,6 +10,7 @@ test("agent error panel exposes Codex login and the Antigravity terminal command
   const controls = read("../src/components/action/ActionBarControls.tsx");
   const actionBar = read("../src/components/action/ActionBar.tsx");
   const slashHandlers = read("../src/app/realtimeWsSlashCommandHandlers.ts");
+  const slashSender = read("../src/app/useSendMessageSlashCommand.ts");
   const en = read("../src/i18n/locales/en-US-agents.ts");
   const zh = read("../src/i18n/locales/zh-CN-agents.ts");
 
@@ -26,6 +27,10 @@ test("agent error panel exposes Codex login and the Antigravity terminal command
     /await onSendMessage\(\s*"\/login",\s*"chat",\s*targetAgent,/,
     "the button must reuse the existing slash command path for the selected agent",
   );
+  assert.match(slashSender, /codex: \["status", "login"\]/);
+  assert.match(slashSender, /antigravity: \["login"\]/);
+  assert.match(slashSender, /if \(!allowsTransientSlashCommand\(effectiveAgent, transientSlashCommand\)\) \{/);
+  assert.doesNotMatch(slashSender, /if \(effectiveAgent !== "codex"\) \{/);
 
   // URL / code / status continue to render through the existing login_notice event.
   assert.match(slashHandlers, /event\.type === "login_notice"/);

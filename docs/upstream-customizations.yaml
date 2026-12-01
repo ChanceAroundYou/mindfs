@@ -19178,6 +19178,7 @@ groups:
       - server/internal/api/ws_session_slash_test.go
       - web/src/components/action/ActionBar.tsx
       - web/src/components/agent/AgentSelectorErrorBanner.tsx
+      - web/src/app/useSendMessageSlashCommand.ts
       - web/src/i18n/locales/en-US-agents.ts
       - web/src/i18n/locales/zh-CN-agents.ts
       - web/tests/agent-login-actions.test.mjs
@@ -19204,6 +19205,8 @@ groups:
       - 'server/internal/api/ws_session_slash.go:func allowsTransientSlashCommand(agentName, command string) bool'
       - 'web/src/components/action/ActionBar.tsx:if (targetAgent !== "codex" && targetAgent !== "antigravity") return;'
       - 'web/src/components/agent/AgentSelectorErrorBanner.tsx:void onAgentLogin?.("antigravity");'
+      - 'web/src/app/useSendMessageSlashCommand.ts:antigravity: ["login"]'
+      - 'web/src/app/useSendMessageSlashCommand.ts:allowsTransientSlashCommand(effectiveAgent, transientSlashCommand)'
       - 'web/tests/agent-login-actions.test.mjs:agent error panel exposes Codex login and the Antigravity terminal command'
       - 'server/internal/agent/acp/login_terminal_test.go:TestACPClientCapabilitiesAntigravityTerminalAuth'
       - 'server/internal/agent/acp/login_terminal_test.go:TestFinishTerminalLoginUsesSuccessStatus'
