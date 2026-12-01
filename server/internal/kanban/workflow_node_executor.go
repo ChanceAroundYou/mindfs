@@ -248,6 +248,12 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if s == nil || store == nil || run == nil {
 		return WorkflowNodeExecution{}, errors.New("workflow service, store and run required")
 	}
+	// Task 10：先按节点在 DAG 里的角色授权，任何 claim/workspace/session/外部
+	// 回合之前失败，越权者不留下副作用。Agent 节点是 Teammate；把人审门当
+	// 节点执行是 Leader 的越权，fail closed 并把结构化拒绝理由带出去。
+	if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {
+		return WorkflowNodeExecution{}, err
+	}
 	if node.Kind != NodeKindAgent {
 		return WorkflowNodeExecution{}, fmt.Errorf("node %q is %s, not agent", node.ID, node.Kind)
 	}
@@ -299,7 +305,10 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		UserInput:       values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
 		// harness 全局默认（留空）。
-		Profile: run.Graph.AgentProfileFor(node),
+		//
+		// Task 9：行上冻结了 Connector 时必须按行执行 —— 能力回退选出来的
+		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
+		Profile: workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun),
 	}
 	// D2 same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一个
 	// session。NodeRun 自己是新行，所以往前找最近一个已绑定 session 的行。

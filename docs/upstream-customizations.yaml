@@ -12413,7 +12413,7 @@ groups:
       - 'server/internal/kanban/workflow_types.go:func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/workflow_types.go:	profile.Model = strings.TrimSpace(d.Defaults.Model)'
       - 'server/internal/kanban/workflow_node_executor.go:	Profile WorkflowNodeAgentProfile'
-      - 'server/internal/kanban/workflow_node_executor.go:		Profile: run.Graph.AgentProfileFor(node),'
+      - 'server/internal/kanban/workflow_node_executor.go:		Profile: workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun),'
       - 'server/internal/kanban/workflow_executor.go:	profile := run.Graph.AgentProfileFor(node)'
       - 'server/internal/api/appcontext_workflow.go:func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {'
   - id: G-PG
@@ -17746,6 +17746,7 @@ groups:
       - server/internal/kanban/router_event_store.go
       - server/internal/kanban/router_event_brief.go
       - server/internal/kanban/router_event_payload.go
+      - server/internal/kanban/router_store.go
       - server/internal/kanban/router_workflow_graph.go
       - server/internal/kanban/router_tools.go
       - server/internal/kanban/activity_route_workflow_publish.go
@@ -17756,6 +17757,12 @@ groups:
       - server/internal/kanban/task_store_workflow_events.go
       - server/internal/kanban/workflow_runtime.go
       - server/internal/kanban/workflow_executor.go
+      # 2026-11-30 Task 9：节点 profile 冻结与 Connector 能力兼容回退。
+      - server/internal/kanban/workflow_node_capability.go
+      - server/internal/kanban/workflow_node_executor.go
+      # 2026-11-30 Task 10：Team Leader/Teammate 运行时角色契约、越权 fail-closed。
+      - server/internal/kanban/team_role.go
+      - server/internal/kanban/task_store_workflow_runtime.go
       - server/internal/kanban/task_execution_engine_projection.go
       - server/internal/kanban/workflow_task_retry.go
       - server/internal/kanban/service_run_moves.go
@@ -17812,6 +17819,10 @@ groups:
       - server/internal/kanban/router_parent_turn_test.go
       - server/internal/kanban/router_run_projection_test.go
       - server/internal/kanban/router_event_step_test.go
+      # 2026-11-30 Task 8：运行期 Agent/Workflow 启动 exactly-once（无 placeholder 路径）。
+      - server/internal/kanban/router_route_test.go
+      # 2026-11-30 Task 9：Connector 能力表、确定性回退、冻结与 fail-closed。
+      - server/internal/kanban/workflow_node_capability_test.go
       - server/internal/kanban/router_gate_step_source_test.go
       - server/internal/kanban/router_gate_hook_step_test.go
       - web/tests/router-run-step-rendering.test.mjs
@@ -17820,6 +17831,9 @@ groups:
       - server/internal/scheduled/workflow_runner_test.go
       - server/internal/scheduled/workflow_validation_test.go
       - web/tests/scheduled-workflow-contract.test.mjs
+      # 2026-11-30 Task 10：角色矩阵、越权拒绝、DAG 汇总与失败续跑。
+      - server/internal/kanban/team_role_test.go
+      - server/internal/kanban/team_runtime_test.go
     anchors:
       - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
       - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
@@ -17836,3 +17850,56 @@ groups:
       - 'server/internal/kanban/router_run_projection.go:type RouterStep struct'
       - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
       - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'
+      - 'server/internal/kanban/router_store.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
+      - 'server/internal/kanban/router_store.go:var ErrRouterLaunchKindMismatch'
+      - 'server/internal/kanban/router_store.go:func (s *RouterStore) BeginRouteLaunch'
+      - 'server/internal/kanban/activity_route_apply.go:var routeLaunchGuards'
+      - 'server/internal/kanban/activity_route_apply.go:func lockRouteLaunch'
+      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) dispatchRouteLaunchOnce'
+      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ensureRouteLaunchActivity'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteWorkflowReplayStartsOnlyOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
+      # 2026-11-30 Task 9：静态能力表只收仓库可验证能力；首选不兼容时按固定顺序回退；
+      # 没有组合能满足时 fail closed；claim 时把选择与依据冻结到 NodeRun 与轨迹。
+      - 'server/internal/kanban/workflow_node_capability.go:var workflowConnectorCapabilityTable'
+      - 'server/internal/kanban/workflow_node_capability.go:func WorkflowNodeRequiredCapabilities'
+      - 'server/internal/kanban/workflow_node_capability.go:func ResolveWorkflowNodeConnector'
+      - 'server/internal/kanban/workflow_node_capability.go:func workflowFrozenNodeProfile'
+      - 'server/internal/kanban/workflow_executor.go:ResolveWorkflowNodeConnector(profile, node)'
+      - 'server/internal/kanban/task_store_workflow_run_schema.go:capability_basis'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:capability_basis'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestResolveWorkflowNodeConnectorDeterministicFallback'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestResolveWorkflowNodeConnectorFailsClosedWhenNothingCompatible'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestWorkflowNodeAttemptRetryKeepsFrozenConnector'
+      # 2026-11-30 Task 10：Leader 只有 Router；Teammate 只执行分配节点；越权 fail-closed。
+      - 'server/internal/kanban/team_role.go:type TeamRole string'
+      - 'server/internal/kanban/team_role.go:const teamRoleUnknown TeamRole = "unknown"'
+      - 'server/internal/kanban/team_role.go:func RouteDecisionOrigin'
+      - 'server/internal/kanban/team_role.go:func WorkflowNodeOrigin'
+      - 'server/internal/kanban/team_role.go:func authorizeWorkflowNodeDispatch'
+      - 'server/internal/kanban/team_role.go:func authorizeWorkflowNodeResultReport'
+      - 'server/internal/kanban/team_role.go:func AuthorizeRouterAction'
+      - 'server/internal/kanban/activity_route_apply.go:origin := RouteDecisionOrigin(decision, userAct)'
+      - 'server/internal/kanban/workflow_node_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamRoleCapabilityMatrix'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromRouteDecisionState'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromWorkflowNodeState'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamAuthorizeRouterActionUsesLeaderRole'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamRouterActionBoundaryCapabilities'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamUnknownTriggerTokenCannotEscalateToLeader'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamRouteDecisionOriginRejectsTeammateRecursiveDelegation'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamWorkflowNodeOriginRejectsLeaderExecution'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamLeaderResultReportDeniedAtFinalizeBoundary'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamNodeFailurePropagatesAndLeaderRetryContinues'

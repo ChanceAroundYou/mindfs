@@ -128,18 +128,19 @@ func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Workflo
 		return NodeRun{}, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
 	next := NodeRun{
-		ID:            workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
-		RunID:         run.ID,
-		NodeID:        original.NodeID,
-		LoopPath:      original.LoopPath,
-		Iteration:     original.Iteration,
-		Attempt:       original.Attempt + 1,
-		Agent:         original.Agent,
-		Harness:       original.Harness,
-		Model:         original.Model,
-		Input:         cloneWorkflowOutput(original.Input),
-		Status:        NodeRunQueued,
-		PrevAttemptID: original.ID,
+		ID:              workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
+		RunID:           run.ID,
+		NodeID:          original.NodeID,
+		LoopPath:        original.LoopPath,
+		Iteration:       original.Iteration,
+		Attempt:         original.Attempt + 1,
+		Agent:           original.Agent,
+		Harness:         original.Harness,
+		Model:           original.Model,
+		CapabilityBasis: original.CapabilityBasis,
+		Input:           cloneWorkflowOutput(original.Input),
+		Status:          NodeRunQueued,
+		PrevAttemptID:   original.ID,
 	}
 	claimed, _, err := s.ClaimWorkflowNodeRun(ctx, next)
 	if err != nil {
@@ -167,19 +168,20 @@ func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *Work
 		input["user_answer_activity_id"] = activityID
 	}
 	next := NodeRun{
-		ID:            workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
-		RunID:         run.ID,
-		NodeID:        original.NodeID,
-		LoopPath:      original.LoopPath,
-		Iteration:     original.Iteration,
-		Attempt:       original.Attempt + 1,
-		Agent:         original.Agent,
-		Harness:       original.Harness,
-		Model:         original.Model,
-		SessionKey:    original.SessionKey,
-		Input:         input,
-		Status:        NodeRunQueued,
-		PrevAttemptID: original.ID,
+		ID:              workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
+		RunID:           run.ID,
+		NodeID:          original.NodeID,
+		LoopPath:        original.LoopPath,
+		Iteration:       original.Iteration,
+		Attempt:         original.Attempt + 1,
+		Agent:           original.Agent,
+		Harness:         original.Harness,
+		Model:           original.Model,
+		CapabilityBasis: original.CapabilityBasis,
+		SessionKey:      original.SessionKey,
+		Input:           input,
+		Status:          NodeRunQueued,
+		PrevAttemptID:   original.ID,
 	}
 	claimed, _, err := s.ClaimWorkflowNodeRun(ctx, next)
 	if err != nil {
