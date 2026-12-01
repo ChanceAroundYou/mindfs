@@ -1,9 +1,12 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { useApkUpdateCheck } from "../../hooks/useApkUpdateCheck";
+import { useClientUpdates } from "../../hooks/useClientUpdates";
 import { useNativeShellAppVersion } from "../../hooks/useNativeShellAppVersion";
 import { useTestNativeReplyAlert } from "../../hooks/useTestNativeReplyAlert";
+import { useI18n } from "../../i18n/index";
 import { BRAND } from "../../shared/brand";
+import { AboutClientVersions } from "./AboutClientVersions";
 
 // 从 FileTreeHeaderOverlays 拆出（硬线 500 行）：关于弹窗。
 // 内容与样式逐字保留，只把「开/关」交给调用方，渲染位置不变（document.body portal）。
@@ -26,19 +29,28 @@ const secondaryButtonStyle: React.CSSProperties = {
 
 /** 设置页内的关于内容；原生壳下保留检查更新、测试提醒与电池设置。 */
 export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean }) {
+  const { t } = useI18n();
   const replyAlert = useTestNativeReplyAlert();
   const apkUpdate = useApkUpdateCheck();
   const appVersion = useNativeShellAppVersion();
+  // 安卓应用这一行只在原生壳里出现：Web 页面没有 APK 版本，Android 之外也没有 APK 通道。
+  const androidRow = isNativeApp && apkUpdate.supported ? (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <span style={{ fontSize: "12px", flex: 1, minWidth: 0 }}>{t("clientUpdate.android")}</span>
+      <span style={{ fontSize: "11px", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+        {appVersion || t("clientUpdate.unknownVersion")}
+      </span>
+      <button type="button" disabled={apkUpdate.busy} onClick={() => { void apkUpdate.run(); }} style={{ border: "1px solid var(--border-color)", background: "var(--accent-color)", color: "#fff", borderRadius: "8px", padding: "4px 10px", cursor: apkUpdate.busy ? "default" : "pointer", fontSize: "11px", whiteSpace: "nowrap", opacity: apkUpdate.busy ? 0.7 : 1 }}>
+        {apkUpdate.busy ? t("clientUpdate.loading") : t("clientUpdate.refresh")}
+      </button>
+    </div>
+  ) : null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <p style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)" }}>{BRAND.name} — {BRAND.tagline}</p>
       <p style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)" }}>版本：{appVersion || "web"}</p>
       <p style={{ margin: 0, fontSize: "11px" }}><a href="https://github.com/ChanceAroundYou/mindfs" target="_blank" rel="noreferrer" style={{ color: "var(--accent-color)" }}>github.com/ChanceAroundYou/mindfs</a></p>
-      {isNativeApp && apkUpdate.supported ? (
-        <button type="button" disabled={apkUpdate.busy} onClick={() => { void apkUpdate.run(); }} style={{ border: "1px solid var(--border-color)", background: "var(--accent-color)", color: "#fff", borderRadius: "8px", padding: "6px 12px", cursor: apkUpdate.busy ? "default" : "pointer", fontSize: "12px", marginRight: "8px", alignSelf: "flex-start", opacity: apkUpdate.busy ? 0.7 : 1 }}>
-          {apkUpdate.busy ? "检查中…" : "检查更新"}
-        </button>
-      ) : null}
+      <AboutClientVersions android={androidRow} />
       {isNativeApp && replyAlert.supported ? (
         <button type="button" onClick={() => { void replyAlert.run(); }} style={secondaryButtonStyle}>
           测试提醒

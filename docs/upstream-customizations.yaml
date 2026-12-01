@@ -19545,3 +19545,33 @@ groups:
       - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
       - 'web/tests/session-maintenance.test.mjs:会话体检入口已迁到会话标题栏'
       - 'web/tests/session-header-menu.test.mjs:menu props must accept'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UK
+    title: "关于页按节点列出各客户端版本与更新入口，/health 公开 version"
+    kind: feature
+    symptom: "关于页只显示本机版本和安卓「检查更新」；edge、worker 等各客户端跑的是哪一版、有没有新版本都看不到，也没法在页面上给单个节点发起更新。"
+    why: "版本走每个节点的 /health（worker 的控制面被 403，只有 /health 是所有角色都回得出来的公开端点）；更新状态只在 controller/edge 问本机 /api/app/update（它在控制面守卫内，但也是 edge 的本地前缀——升级是各机器自己的事，worker 由主控统一分发）。合上游后若丢了 /health.version 或这套逐节点探测，关于页会退回只看本机，四端版本差异重新变成只能 SSH 逐台核对。"
+    files:
+      - server/internal/api/http_frontend.go
+      - server/internal/api/http_node_role_test.go
+      - web/src/services/update/clientUpdates.ts
+      - web/src/hooks/useClientUpdates.ts
+      - web/src/components/file/AboutClientVersions.tsx
+      - web/src/components/file/FileTreeAboutDialog.tsx
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/about-client-updates.test.mjs
+    tests:
+      - server/internal/api/http_node_role_test.go
+      - web/tests/about-client-updates.test.mjs
+    anchors:
+      - 'server/internal/api/http_frontend.go:body["version"] = v'
+      - 'server/internal/api/http_node_role_test.go:TestHealthReportsVersionForClientUpdates'
+      - 'web/src/services/update/clientUpdates.ts:appPath("/health", nodeId)'
+      - 'web/src/services/update/clientUpdates.ts:role === "controller" || role === "edge"'
+      - 'web/src/hooks/useClientUpdates.ts:t("update.confirmInstall"'
+      - 'web/src/components/file/AboutClientVersions.tsx:t("clientUpdate.install"'
+      - 'web/src/components/file/FileTreeAboutDialog.tsx:<AboutClientVersions'
+      - 'web/tests/about-client-updates.test.mjs:about lists each client version with per-node updates'

@@ -43,6 +43,31 @@ func TestHealthReportsInstanceID(t *testing.T) {
 	}
 }
 
+func TestHealthReportsVersionForClientUpdates(t *testing.T) {
+	// worker 不提供控制面，/api/node-info 会 403；各客户端版本只能靠 /health 取。
+	h := &HTTPHandler{NodeRole: nodeinfo.RoleWorker, Version: "v0.5.7-1000"}
+	rec := httptest.NewRecorder()
+	h.handleHealth(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode /health: %v (%s)", err, rec.Body.String())
+	}
+	if got, _ := body["version"].(string); got != "v0.5.7-1000" {
+		t.Fatalf("version = %q, want v0.5.7-1000", got)
+	}
+
+	h.Version = ""
+	rec = httptest.NewRecorder()
+	h.handleHealth(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	body = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode /health: %v (%s)", err, rec.Body.String())
+	}
+	if _, ok := body["version"]; ok {
+		t.Fatalf("empty version must be omitted, got %v", body)
+	}
+}
+
 // 运行节点必须硬拒绝控制面，而数据面照常服务 —— 后者是它存在的全部理由。
 // 前缀表本身在 nodeinfo 包里钉着，这里钉的是「守卫真的挂在路由上、真的生效」。
 //
