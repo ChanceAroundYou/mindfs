@@ -12,6 +12,7 @@ import {
 } from "../../shared/fontSize";
 import { formatSendShortcut, type SendShortcut } from "../../shared/sendShortcut";
 import { AccountPanel } from "../account/AccountPanel";
+import { NodeManagerPanel } from "../account/NodeManagerPanel";
 import { IconButton } from "../common/Button";
 import { ControlModeMenuSection } from "../file/ControlModeMenuSection";
 import { AboutSettingsSection } from "../file/FileTreeAboutDialog";
@@ -19,12 +20,14 @@ import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
 import { FileTreeSendShortcutPopover } from "../file/FileTreeSendShortcutPopover";
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
+import { AgentSettingsSection } from "./AgentSettingsSection";
 import "./SettingsPage.css";
 
-type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "about";
+type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "agent" | "nodes" | "about";
 
 type SettingsPageProps = {
   t: I18nContextValue["t"];
+  ctx?: Record<string, any>;
   isNativeApp?: boolean;
   fontSizePreferences?: FontSizePreferences;
   onFontSizePreferencesChange?: (preferences: FontSizePreferences) => void;
@@ -92,6 +95,8 @@ const SECTION_ICONS: Record<SettingsSection, React.ReactNode> = {
   display: <Icon path={<><path d="M5 19 10 5h1l5 14" /><path d="M7 14h6" /><path d="M17 19V9" /></>} />,
   files: <Icon path={<><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" /><path d="M8 12h8M8 15h5" /></>} />,
   sessions: <Icon path={<><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></>} />,
+  agent: <Icon path={<><rect x="4" y="7" width="16" height="12" rx="3" /><path d="M12 3v4" /><circle cx="9" cy="13" r="1" fill="currentColor" /><circle cx="15" cy="13" r="1" fill="currentColor" /><path d="M9 17h6" /></>} />,
+  nodes: <Icon path={<><rect x="3" y="4" width="18" height="6" rx="2" /><rect x="3" y="14" width="18" height="6" rx="2" /><path d="M7 7h.01M7 17h.01" /></>} />,
   about: <Icon path={<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><circle cx="12" cy="8" r=".6" fill="currentColor" /></>} />,
 };
 
@@ -102,6 +107,8 @@ const SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
   display: "settings.display",
   files: "settings.filesInput",
   sessions: "settings.sessions",
+  agent: "settings.agent",
+  nodes: "settings.nodes",
   about: "settings.about",
 };
 
@@ -157,6 +164,7 @@ function SubsectionTitle({ title }: { title: string }) {
 
 export function SettingsPage({
   t,
+  ctx,
   isNativeApp = false,
   fontSizePreferences,
   onFontSizePreferencesChange,
@@ -212,6 +220,8 @@ export function SettingsPage({
     "display",
     "files",
     "sessions",
+    "agent",
+    "nodes",
     "about",
   ];
   const [section, setSection] = useState<SettingsSection>("account");
@@ -457,6 +467,20 @@ export function SettingsPage({
                   secondaryStyle={agentConfigSecondaryButtonStyle}
                   primaryStyle={agentConfigPrimaryButtonStyle}
                 />
+              </div>
+            ) : null}
+
+            {activeSection === "agent" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.agent")} description={t("settings.agentDescription")} />
+                {ctx ? <AgentSettingsSection ctx={ctx} t={t} /> : null}
+              </div>
+            ) : null}
+
+            {activeSection === "nodes" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.nodes")} description={t("settings.nodesDescription")} />
+                <NodeManagerPanel embedded onClose={() => {}} onRefreshAll={ctx?.onNodeManagerRefresh} />
               </div>
             ) : null}
 

@@ -15,6 +15,7 @@ import { useNodeManagerPanel } from "./useNodeManagerPanel";
 type NodeManagerPanelProps = {
   onClose: () => void;
   onRefreshAll?: () => Promise<void>;
+  embedded?: boolean;
 };
 
 const PANEL_STYLE: React.CSSProperties = {
@@ -33,6 +34,18 @@ const PANEL_STYLE: React.CSSProperties = {
   gap: 10,
   maxHeight: 440,
   overflow: "auto",
+};
+
+const EMBEDDED_PANEL_STYLE: React.CSSProperties = {
+  position: "relative",
+  padding: "12px",
+  borderRadius: 12,
+  border: "1px solid var(--border-color)",
+  background: "var(--menu-bg)",
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  overflow: "visible",
 };
 
 const INPUT_STYLE: React.CSSProperties = {
@@ -101,7 +114,7 @@ function PromoteIcon(): React.ReactElement {
   );
 }
 
-export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProps): React.ReactElement {
+export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: NodeManagerPanelProps): React.ReactElement {
   const { t } = useI18n();
   const {
     rootRef,
@@ -142,10 +155,10 @@ export function NodeManagerPanel({ onClose, onRefreshAll }: NodeManagerPanelProp
     startPromote,
     commitPromote,
     cancelPromote,
-  } = useNodeManagerPanel({ onClose, onRefreshAll });
+  } = useNodeManagerPanel({ onClose, onRefreshAll, embedded });
 
   return (
-    <div ref={rootRef} style={PANEL_STYLE}>
+    <div ref={rootRef} style={embedded ? EMBEDDED_PANEL_STYLE : PANEL_STYLE}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 12, flex: 1 }}>{t("nodeManager.title")}</div>
         <IconButton

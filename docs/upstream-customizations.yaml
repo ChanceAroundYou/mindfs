@@ -7009,7 +7009,6 @@ groups:
     files:
       - server/app/update.go
       - web/src/components/file/FileTreeAboutDialog.tsx
-      - web/src/components/file/FileTreeAgentConfigMenuButtons.tsx
       - web/src/hooks/useTestNativeReplyAlert.ts
       - server/internal/api/http_text_edit.go
       - server/internal/api/usecase/text_edit.go
@@ -8166,7 +8165,6 @@ groups:
       - web/src/components/file/AgentConfigSyncStatus.tsx
       - web/src/components/file/FileTree.tsx
       - web/src/components/file/FileTreeAgentConfigOverlay.tsx
-      - web/src/components/file/FileTreeAgentConfigMenuButtons.tsx
       - web/src/components/file/FileTreeHeaderOverlays.tsx
       - web/src/components/file/agentConfigProfiles.ts
       - web/src/components/file/useAgentConfigActions.ts
@@ -19476,16 +19474,39 @@ groups:
       - web/src/components/file/FileTreeSettingsMenu.tsx
       - web/src/components/file/FileTreeHeaderOverlays.tsx
       - web/src/components/file/FileTreeSendShortcutPopover.tsx
+      - web/src/components/file/FileTreeAgentConfigOverlay.tsx
       - web/src/components/settings/SettingsPage.tsx
+      - web/src/components/settings/AgentSettingsSection.tsx
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
       - web/tests/settings-page.test.mjs
       - web/tests/send-shortcut.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-header-overlays.test.mjs
+      - web/tests/shared-directory-sort.test.mjs
+      - web/tests/source-map-modules-components.mjs
       - docs/superpowers/plans/2026-12-01-settings-node-console.md
     tests:
       - web/tests/settings-page.test.mjs
       - web/tests/send-shortcut.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-header-overlays.test.mjs
+      - web/tests/shared-directory-sort.test.mjs
     anchors:
       - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.globalSort'
       - 'web/src/components/file/FileTreeSendShortcutPopover.tsx:if (embedded) return'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:embedded ? { position: "relative", width: "100%" }'
       - 'web/src/components/settings/SettingsPage.tsx:settings.filesDescription'
+      - 'web/src/components/settings/SettingsPage.tsx:settings.agentDescription'
+      - 'web/src/components/settings/SettingsPage.tsx:<NodeManagerPanel embedded'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:value: "config"'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:openAgentConfigFlow(pane)'
+      - 'web/src/components/account/NodeManagerPanel.tsx:embedded ? EMBEDDED_PANEL_STYLE'
+      - 'web/src/components/account/useNodeManagerPanel.ts:if (embedded) return'
       - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'
+      - 'web/tests/settings-page.test.mjs:the Agent section owns config, providers, and install'
       - 'web/tests/send-shortcut.test.mjs:the settings page should render the shortcut editor in place'
+      - 'web/tests/agent-settings-unified-menu.test.mjs:the settings page keeps one Agent entry'
+      - 'web/tests/shared-directory-sort.test.mjs:the sidebar sort menu and directory sort use shared ownership'

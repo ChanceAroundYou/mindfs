@@ -1,9 +1,5 @@
 import React, { useState } from "react";
 import { SESSION_HEALTH_EVENT } from "../../shared/sessionMaintenance";
-import { NodeManagerPanel } from "../account/NodeManagerPanel";
-import { AgentLifecyclePopover } from "./AgentConfigPopover";
-import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
-import { FileTreeAgentConfigMenuButtons } from "./FileTreeAgentConfigMenuButtons";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
 import { SettingsPage } from "../settings/SettingsPage";
 import { fileTreeMenuButtonStyle } from "./icons";
@@ -18,9 +14,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setIsMenuOpen,
     onOpenProjectAdd,
     onCreateRootStart,
-    setNodeManagerOpen,
-    openAgentConfigFlow,
-    openAgentLifecycleFlow,
     isNativeApp,
     sortMode,
     onSortModeChange,
@@ -37,8 +30,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     newProjectMetaLocationBusy,
     toggleNewProjectMetaLocation,
     projectAddOverlay,
-    nodeManagerOpen,
-    onNodeManagerRefresh,
     loadSessionNaming,
     loadIdleSessionResourceRelease,
     idleReleaseHours,
@@ -67,14 +58,7 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setSessionNamingDisabled,
     setSessionNamingOpen,
     saveSessionNaming,
-    AgentSelector,
-    agentLifecycleOpen,
-    agentLifecyclePopoverRef,
-    agentLifecycleAgents,
-    agentLifecycleBusy,
-    agentLifecycleRunningAgent,
-    agentLifecycleError,
-    runAgentLifecycleCommand } = ctx;
+    AgentSelector } = ctx;
   return <>
         <div ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
           <button
@@ -151,16 +135,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   <span>{t("fileTree.addProject")}</span>
                 </button>
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
-                <button type="button" onClick={() => { setIsMenuOpen(false); setNodeManagerOpen(true); }} style={fileTreeMenuButtonStyle}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="7" rx="2" />
-                    <rect x="3" y="14" width="18" height="7" rx="2" />
-                    <path d="M7 6.5h.01" />
-                    <path d="M7 17.5h.01" />
-                  </svg>
-                  <span>{t("nodeManager.title")}</span>
-                </button>
-                <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <button
                   type="button"
                   onClick={() => {
@@ -175,12 +149,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   </svg>
                   <span>{t("sessionHealth.menu")}</span>
                 </button>
-                <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
-                <FileTreeAgentConfigMenuButtons
-                  t={t}
-                  openAgentConfigFlow={openAgentConfigFlow}
-                  openAgentLifecycleFlow={openAgentLifecycleFlow}
-                />
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeSettingsMenu
                   t={t}
@@ -204,38 +172,10 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
             </div>
           ) : null}
         </div>
-        {nodeManagerOpen ? (
-          <NodeManagerPanel
-            onClose={() => setNodeManagerOpen(false)}
-            onRefreshAll={onNodeManagerRefresh}
-          />
-        ) : null}
-        <FileTreeAgentConfigOverlay ctx={ctx} />
-        {agentLifecycleOpen ? (
-          <div
-            ref={agentLifecyclePopoverRef}
-            style={{
-              position: "absolute",
-              top: "calc(100% + 6px)",
-              left: "8px",
-              right: "3px",
-              zIndex: 35,
-            }}
-          >
-            <AgentLifecyclePopover
-              agents={agentLifecycleAgents}
-              busy={agentLifecycleBusy}
-              runningAgent={agentLifecycleRunningAgent}
-              error={agentLifecycleError}
-              onRun={(agent, action) => {
-                void runAgentLifecycleCommand(agent, action);
-              }}
-            />
-          </div>
-        ) : null}
       {settingsOpen ? (
         <SettingsPage
           t={t}
+          ctx={ctx}
           isNativeApp={isNativeApp}
           fontSizePreferences={fontSizePreferences}
           onFontSizePreferencesChange={onFontSizePreferencesChange}

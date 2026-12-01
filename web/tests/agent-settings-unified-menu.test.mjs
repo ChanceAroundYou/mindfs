@@ -5,20 +5,22 @@ import { agentConfigHarnessName, isCodexProfileAgent, switchableAgentConfigBacku
 
 const read = (path) => rawReadFileSync(new URL(path, import.meta.url), "utf8");
 
-test("the agent menu keeps one config entry, one provider entry, and lifecycle", () => {
-  const menu = read("../src/components/file/FileTreeAgentConfigMenuButtons.tsx");
+test("the settings page keeps one Agent entry with config, provider, and lifecycle panes", () => {
+  const section = read("../src/components/settings/AgentSettingsSection.tsx");
+  const overlays = read("../src/components/file/FileTreeHeaderOverlays.tsx");
   const en = read("../src/i18n/locales/en-US-projects.ts");
   const zh = read("../src/i18n/locales/zh-CN-projects.ts");
 
-  assert.match(menu, /openAgentConfigFlow\("config"\)/);
-  assert.match(menu, /openAgentConfigFlow\("provider"\)/);
-  assert.match(menu, /openAgentLifecycleFlow/);
-  assert.match(menu, /fileTree\.agentConfig/);
-  assert.match(menu, /fileTree\.agentProviders/);
-  assert.doesNotMatch(menu, /fileTree\.addAgentConfig|fileTree\.switchAgentConfig/);
+  assert.match(section, /value: "config"[\s\S]*value: "provider"[\s\S]*value: "install"/);
+  assert.match(section, /openAgentConfigFlow\(pane\)/);
+  assert.match(section, /<FileTreeAgentConfigOverlay ctx=\{ctx\} embedded/);
+  assert.match(section, /<AgentLifecyclePopover/);
+  assert.doesNotMatch(section, /fileTree\.addAgentConfig|fileTree\.switchAgentConfig/);
+  assert.doesNotMatch(overlays, /openAgentConfigFlow|openAgentLifecycleFlow|FileTreeAgentConfigMenuButtons/);
   for (const locale of [en, zh]) {
     assert.match(locale, /"fileTree\.agentConfig"/);
     assert.match(locale, /"fileTree\.agentProviders"/);
+    assert.match(locale, /"fileTree\.agentInstallUpdate"/);
   }
 });
 

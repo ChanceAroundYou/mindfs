@@ -83,9 +83,10 @@ function normalizeInputUrl(raw: string): string {
 type UseNodeManagerPanelOptions = {
   onClose: () => void;
   onRefreshAll?: () => Promise<void>;
+  embedded?: boolean;
 };
 
-export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPanelOptions) {
+export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }: UseNodeManagerPanelOptions) {
   const { t } = useI18n();
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   // 不用 state 镜像节点列表（镜像会变陈旧：改完名面板不刷新，要重载才显示）。
@@ -155,12 +156,13 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
 
   // 外部点击关闭（沿用原 popover 的做法）
   React.useEffect(() => {
+    if (embedded) return;
     const handler = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [onClose]);
+  }, [embedded, onClose]);
 
   const startEdit = (node: NodeConnection) => {
     setEditingId(node.id);
