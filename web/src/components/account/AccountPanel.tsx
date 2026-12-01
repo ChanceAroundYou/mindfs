@@ -8,6 +8,8 @@ type AccountPanelProps = {
   onClose: () => void;
   /** 触发按钮；面板贴它下方展开。 */
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /** 内嵌在设置页里：不 portal、不浮动，只保留账户内容。 */
+  embedded?: boolean;
 };
 
 // 锚定在文件树顶栏下方的下拉面板（沿用 NodeManagerPanel 的观感）。
@@ -117,7 +119,7 @@ function badgeStyle(active: boolean): React.CSSProperties {
   };
 }
 
-export function AccountPanel({ onClose, anchorRef }: AccountPanelProps): React.ReactElement | null {
+export function AccountPanel({ onClose, anchorRef, embedded = false }: AccountPanelProps): React.ReactElement | null {
   const { t } = useI18n();
   const {
     rootRef,
@@ -151,36 +153,36 @@ export function AccountPanel({ onClose, anchorRef }: AccountPanelProps): React.R
     confirmDeleteAccount,
     makePrimaryAccount,
     signOut,
-  } = useAccountPanel({ onClose, anchorRef });
+  } = useAccountPanel({ onClose, anchorRef, embedded });
 
-  if (!box) return null;
+  if (!box && !embedded) return null;
 
   const panel = (
     <div
       ref={rootRef}
-      role="dialog"
+      role={embedded ? "region" : "dialog"}
       aria-label={t("account.title")}
       style={{
-        position: "fixed",
-        top: box.top,
-        left: box.left,
-        width: box.width,
-        maxHeight: box.maxHeight,
-        overflow: "auto",
+        position: embedded ? "static" : "fixed",
+        top: embedded ? undefined : box?.top,
+        left: embedded ? undefined : box?.left,
+        width: embedded ? "100%" : box?.width,
+        maxHeight: embedded ? undefined : box?.maxHeight,
+        overflow: embedded ? "visible" : "auto",
         boxSizing: "border-box",
-        zIndex: 60,
-        padding: 12,
-        borderRadius: 12,
-        border: "1px solid var(--border-color)",
-        background: "var(--menu-bg)",
-        boxShadow: "0 12px 30px rgba(15,23,42,0.14)",
+        zIndex: embedded ? undefined : 60,
+        padding: embedded ? 0 : 12,
+        borderRadius: embedded ? 0 : 12,
+        border: embedded ? "none" : "1px solid var(--border-color)",
+        background: embedded ? "transparent" : "var(--menu-bg)",
+        boxShadow: embedded ? "none" : "0 12px 30px rgba(15,23,42,0.14)",
         display: "flex",
         flexDirection: "column",
         gap: 8,
       }}
     >
       <div style={{ ...ROW_STYLE, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12, fontWeight: 700 }}>{t("account.title")}</span>
+        {embedded ? null : <span style={{ fontSize: 12, fontWeight: 700 }}>{t("account.title")}</span>}
         {/* 关掉面板靠点外部 / Esc；右上角让给改密码与退出 */}
         <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
           {me ? (
@@ -381,5 +383,5 @@ export function AccountPanel({ onClose, anchorRef }: AccountPanelProps): React.R
     </div>
   );
 
-  return createPortal(panel, document.body);
+  return embedded ? panel : createPortal(panel, document.body);
 }

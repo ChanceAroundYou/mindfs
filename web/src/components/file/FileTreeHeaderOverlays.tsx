@@ -1,58 +1,29 @@
 import React, { useState } from "react";
 import { SESSION_HEALTH_EVENT } from "../../shared/sessionMaintenance";
-import { BRAND } from "../../shared/brand";
-import { AgentSelector } from "../agent/AgentSelector";
-import { AccountPanel } from "../account/AccountPanel";
 import { NodeManagerPanel } from "../account/NodeManagerPanel";
-import { ControlModeMenuSection } from "./ControlModeMenuSection";
-import {
-  AgentLifecyclePopover,
-  agentConfigActionRowStyle,
-  agentConfigPrimaryButtonStyle,
-  agentConfigSecondaryButtonStyle,
-} from "./AgentConfigPopover";
+import { AgentLifecyclePopover } from "./AgentConfigPopover";
 import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
-import { FileTreeAboutDialog } from "./FileTreeAboutDialog";
 import { FileTreeAgentConfigMenuButtons } from "./FileTreeAgentConfigMenuButtons";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
-import { NotificationMenuItem } from "./NotificationMenuItem";
-import { FileTreeIdleReleasePopover } from "./FileTreeIdleReleasePopover";
 import { FileTreeSendShortcutPopover } from "./FileTreeSendShortcutPopover";
-import { FileTreeSessionNamingPopover } from "./FileTreeSessionNamingPopover";
+import { SettingsPage } from "../settings/SettingsPage";
 import { fileTreeMenuButtonStyle } from "./icons";
 
 type FileTreeHeaderOverlaysProps = { ctx: Record<string, any> };
 
 export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { t,
     menuRef,
     isMenuOpen,
     setIsMenuOpen,
-    setIsAppearanceMenuOpen,
-    setIsFontSizeMenuOpen,
-    setIsLocaleMenuOpen,
-    setIsSortMenuOpen,
     setSendShortcutOpen,
     onOpenProjectAdd,
     onCreateRootStart,
     setNodeManagerOpen,
-    fileTreeMenuButtonStyle,
-    accountButtonRef,
-    setAccountPanelOpen,
     openAgentConfigFlow,
     openAgentLifecycleFlow,
-    openSessionNaming,
-    openIdleSessionResourceRelease,
     isNativeApp,
-    locale,
-    setLocale,
-    appearanceMode,
-    changeAppearanceMode,
-    isAppearanceMenuOpen,
-    isFontSizeMenuOpen,
-    isLocaleMenuOpen,
-    isSortMenuOpen,
     sortMode,
     onSortModeChange,
     fontSizePreferences,
@@ -71,12 +42,12 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     projectAddOverlay,
     nodeManagerOpen,
     onNodeManagerRefresh,
-    accountPanelOpen,
-    idleReleaseOpen,
+    loadSessionNaming,
+    loadIdleSessionResourceRelease,
     idleReleaseHours,
-    setIdleReleaseHours,
     idleReleaseBusy,
     idleReleaseError,
+    setIdleReleaseHours,
     setIdleReleaseOpen,
     saveIdleSessionResourceRelease,
     agentConfigActionRowStyle,
@@ -91,7 +62,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setSendShortcutError,
     shortcutFromKeyboardEvent,
     formatSendShortcut,
-    sessionNamingOpen,
     sessionNamingAgent,
     sessionNamingModel,
     sessionNamingAgents,
@@ -119,10 +89,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
               setIsMenuOpen((open: boolean) => {
                 const nextOpen = !open;
                 if (nextOpen) {
-                  setIsAppearanceMenuOpen(false);
-                  setIsFontSizeMenuOpen(false);
-                  setIsLocaleMenuOpen(false);
-                  setIsSortMenuOpen(false);
                   setSendShortcutOpen(false);
                 }
                 return nextOpen;
@@ -174,9 +140,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                       onCreateRootStart?.();
                     }
                     setIsMenuOpen(false);
-                    setIsAppearanceMenuOpen(false);
-                    setIsLocaleMenuOpen(false);
-                    setIsSortMenuOpen(false);
                   }}
                   style={{
                     width: "100%",
@@ -209,14 +172,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   </svg>
                   <span>{t("nodeManager.title")}</span>
                 </button>
-                <ControlModeMenuSection />
-                <button type="button" ref={accountButtonRef} onClick={() => { setIsMenuOpen(false); setAccountPanelOpen(true); }} style={fileTreeMenuButtonStyle}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
-                  <span>{t("account.title")}</span>
-                </button>
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <button
                   type="button"
@@ -232,75 +187,17 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   </svg>
                   <span>{t("sessionHealth.menu")}</span>
                 </button>
-                <button type="button" onClick={() => { setIsMenuOpen(false); setAboutOpen(true); }} style={fileTreeMenuButtonStyle}>
-                  <span>关于 {BRAND.name}</span>
-                </button>
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeAgentConfigMenuButtons
                   t={t}
                   openAgentConfigFlow={openAgentConfigFlow}
                   openAgentLifecycleFlow={openAgentLifecycleFlow}
                 />
-                <button
-                  type="button"
-                  onClick={openSessionNaming}
-                  style={fileTreeMenuButtonStyle}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 6h16" />
-                    <path d="M4 12h10" />
-                    <path d="M4 18h7" />
-                    <path d="m17 16 2 2 3-4" />
-                  </svg>
-                  <span>{t("fileTree.sessionNamingAgent")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openIdleSessionResourceRelease}
-                  style={fileTreeMenuButtonStyle}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 7v5l3 2" />
-                  </svg>
-                  <span>{t("fileTree.idleSessionResourceRelease")}</span>
-                  <span
-                    style={{
-                      marginLeft: "auto",
-                      color: "var(--text-secondary)",
-                      fontSize: "11px",
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {idleReleaseHours || "72"}h
-                  </span>
-                </button>
-                <NotificationMenuItem showPush={!isNativeApp} onOpen={() => {
-                  // 与「外观/字号/语言/排序」同一约定：同时只展开一项。
-                  setIsAppearanceMenuOpen(false);
-                  setIsFontSizeMenuOpen(false);
-                  setIsLocaleMenuOpen(false);
-                  setIsSortMenuOpen(false);
-                }} />
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeSettingsMenu
-                  t={t} locale={locale} setLocale={setLocale}
-                  appearanceMode={appearanceMode} changeAppearanceMode={changeAppearanceMode}
-                  isMenuOpen={isMenuOpen} setIsMenuOpen={setIsMenuOpen}
-                  isAppearanceMenuOpen={isAppearanceMenuOpen} setIsAppearanceMenuOpen={setIsAppearanceMenuOpen}
-                  isFontSizeMenuOpen={isFontSizeMenuOpen} setIsFontSizeMenuOpen={setIsFontSizeMenuOpen}
-                  isLocaleMenuOpen={isLocaleMenuOpen} setIsLocaleMenuOpen={setIsLocaleMenuOpen}
-                  isSortMenuOpen={isSortMenuOpen} setIsSortMenuOpen={setIsSortMenuOpen}
-                  sortMode={sortMode} onSortModeChange={onSortModeChange}
-                  fontSizePreferences={fontSizePreferences} onFontSizePreferencesChange={onFontSizePreferencesChange}
-                  gitDiffSideBySide={gitDiffSideBySide} onGitDiffSideBySideChange={onGitDiffSideBySideChange}
-                  showEnterKeySendOption={showEnterKeySendOption} enterKeySends={enterKeySends}
-                  onEnterKeySendsChange={onEnterKeySendsChange}
-                  showSendShortcutOption={showSendShortcutOption} sendShortcut={sendShortcut}
-                  openSendShortcut={openSendShortcut}
-                  newProjectMetaLocation={newProjectMetaLocation}
-                  newProjectMetaLocationBusy={newProjectMetaLocationBusy}
-                  toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}
+                  t={t}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onCloseMenu={() => setIsMenuOpen(false)}
                 />
             </div>
           ) : null}
@@ -323,26 +220,15 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
             onRefreshAll={onNodeManagerRefresh}
           />
         ) : null}
-        {accountPanelOpen ? (
-          <AccountPanel onClose={() => setAccountPanelOpen(false)} anchorRef={accountButtonRef} />
-        ) : null}
         <FileTreeAgentConfigOverlay ctx={ctx} />
-<FileTreeIdleReleasePopover open={idleReleaseOpen} hours={idleReleaseHours} busy={idleReleaseBusy} error={idleReleaseError} setHours={setIdleReleaseHours} close={() => setIdleReleaseOpen(false)} save={saveIdleSessionResourceRelease} t={t} rowStyle={agentConfigActionRowStyle} secondaryStyle={agentConfigSecondaryButtonStyle} primaryStyle={agentConfigPrimaryButtonStyle} />        {<FileTreeSendShortcutPopover
+        <FileTreeSendShortcutPopover
           sendShortcutOpen={sendShortcutOpen} sendShortcutPopoverRef={sendShortcutPopoverRef} sendShortcutDraft={sendShortcutDraft}
           sendShortcutError={sendShortcutError} setSendShortcutOpen={setSendShortcutOpen} setSendShortcutDraft={setSendShortcutDraft}
           setSendShortcutError={setSendShortcutError} shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
           formatSendShortcut={formatSendShortcut} saveSendShortcut={saveSendShortcut} t={t}
           agentConfigActionRowStyle={agentConfigActionRowStyle} agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
           agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
-        />}
-        {<FileTreeSessionNamingPopover
-          sessionNamingOpen={sessionNamingOpen} sessionNamingAgent={sessionNamingAgent} sessionNamingModel={sessionNamingModel}
-          sessionNamingAgents={sessionNamingAgents} sessionNamingBusy={sessionNamingBusy} sessionNamingDisabled={sessionNamingDisabled}
-          sessionNamingError={sessionNamingError} setSessionNamingAgent={setSessionNamingAgent} setSessionNamingModel={setSessionNamingModel}
-          setSessionNamingDisabled={setSessionNamingDisabled} setSessionNamingOpen={setSessionNamingOpen} saveSessionNaming={saveSessionNaming}
-          t={t} AgentSelector={AgentSelector} agentConfigActionRowStyle={agentConfigActionRowStyle}
-          agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle} agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
-        />}
+        />
         {agentLifecycleOpen ? (
           <div
             ref={agentLifecyclePopoverRef}
@@ -365,8 +251,51 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
             />
           </div>
         ) : null}
-{aboutOpen ? (
-        <FileTreeAboutDialog open isNativeApp={isNativeApp} onClose={() => setAboutOpen(false)} />
+      {settingsOpen ? (
+        <SettingsPage
+          t={t}
+          isNativeApp={isNativeApp}
+          fontSizePreferences={fontSizePreferences}
+          onFontSizePreferencesChange={onFontSizePreferencesChange}
+          sortMode={sortMode}
+          onSortModeChange={onSortModeChange}
+          gitDiffSideBySide={gitDiffSideBySide}
+          onGitDiffSideBySideChange={onGitDiffSideBySideChange}
+          showEnterKeySendOption={showEnterKeySendOption}
+          enterKeySends={enterKeySends}
+          onEnterKeySendsChange={onEnterKeySendsChange}
+          showSendShortcutOption={showSendShortcutOption}
+          sendShortcut={sendShortcut}
+          openSendShortcut={openSendShortcut}
+          newProjectMetaLocation={newProjectMetaLocation}
+          newProjectMetaLocationBusy={newProjectMetaLocationBusy}
+          toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}
+          loadSessionNaming={loadSessionNaming}
+          loadIdleSessionResourceRelease={loadIdleSessionResourceRelease}
+          sessionNamingAgent={sessionNamingAgent}
+          sessionNamingModel={sessionNamingModel}
+          sessionNamingAgents={sessionNamingAgents}
+          sessionNamingBusy={sessionNamingBusy}
+          sessionNamingDisabled={sessionNamingDisabled}
+          sessionNamingError={sessionNamingError}
+          setSessionNamingAgent={setSessionNamingAgent}
+          setSessionNamingModel={setSessionNamingModel}
+          setSessionNamingDisabled={setSessionNamingDisabled}
+          setSessionNamingOpen={setSessionNamingOpen}
+          saveSessionNaming={saveSessionNaming}
+          idleReleaseHours={idleReleaseHours}
+          idleReleaseBusy={idleReleaseBusy}
+          idleReleaseError={idleReleaseError}
+          setIdleReleaseHours={setIdleReleaseHours}
+          setIdleReleaseOpen={setIdleReleaseOpen}
+          saveIdleSessionResourceRelease={saveIdleSessionResourceRelease}
+          AgentSelector={AgentSelector}
+          agentConfigActionRowStyle={agentConfigActionRowStyle}
+          agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
+          agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
+          rowStyle={agentConfigActionRowStyle}
+          onClose={() => setSettingsOpen(false)}
+        />
       ) : null}
   </>;
 }

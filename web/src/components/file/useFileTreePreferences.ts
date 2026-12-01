@@ -5,17 +5,10 @@ import { fetchIdleSessionResourceReleasePreference, fetchSessionNamingPreference
 
 export function useFileTreePreferences(ctx: any) {
   const { t, rootId, sendShortcut, sendShortcutDraft, onSendShortcutChange, agentConfigFlowVersion, setIdleReleaseOpen, setAgentConfigNotice, setAgentConfigFlow, setAgentLifecycleOpen, setIsMenuOpen, setSessionNamingOpen, setSessionNamingBusy, setSessionNamingError, setSessionNamingAgents, setSessionNamingAgent, setSessionNamingModel, setSessionNamingDisabled, sessionNamingAgent, sessionNamingBusy, sessionNamingDisabled, sessionNamingModel, setIdleReleaseBusy, setIdleReleaseError, setIdleReleaseHours, idleReleaseBusy, idleReleaseHours, setSendShortcutDraft, setSendShortcutError, setSendShortcutOpen, newProjectMetaLocation, setNewProjectMetaLocation, newProjectMetaLocationBusy, setNewProjectMetaLocationBusy } = ctx;
-const openSessionNaming = React.useCallback(() => {
-  setIdleReleaseOpen(false);
-  agentConfigFlowVersion.current += 1;
-  setAgentConfigNotice("");
-  setAgentConfigFlow(null);
-  setAgentLifecycleOpen(false);
-  setIsMenuOpen(false);
-  setSessionNamingOpen(true);
+const loadSessionNaming = React.useCallback(() => {
   setSessionNamingBusy(true);
   setSessionNamingError("");
-  Promise.all([fetchAgents(true, getRootNodeId(rootId || "") as any), fetchSessionNamingPreference()])
+  return Promise.all([fetchAgents(true, getRootNodeId(rootId || "") as any), fetchSessionNamingPreference()])
     .then(([items, preference]) => {
       const installed = items.filter((item) => item.installed);
       setSessionNamingAgents(installed);
@@ -29,7 +22,7 @@ const openSessionNaming = React.useCallback(() => {
       setSessionNamingError(error instanceof Error ? error.message : t("sessionNaming.loadFailed"));
     })
     .finally(() => setSessionNamingBusy(false));
-}, [t]);
+}, [rootId, t]);
 
 const saveSessionNaming = React.useCallback(async () => {
   if ((!sessionNamingAgent && !sessionNamingDisabled) || sessionNamingBusy) return;
@@ -42,23 +35,19 @@ const saveSessionNaming = React.useCallback(async () => {
       disabled: sessionNamingDisabled,
     });
     setSessionNamingOpen(false);
+    return true;
   } catch (error) {
     setSessionNamingError(error instanceof Error ? error.message : t("sessionNaming.saveFailed"));
+    return false;
   } finally {
     setSessionNamingBusy(false);
   }
 }, [sessionNamingAgent, sessionNamingBusy, sessionNamingDisabled, sessionNamingModel, t]);
 
-const openIdleSessionResourceRelease = React.useCallback(() => {
-  agentConfigFlowVersion.current += 1;
-  setAgentConfigNotice("");
-  setAgentConfigFlow(null);
-  setAgentLifecycleOpen(false);
-  setIsMenuOpen(false);
-  setIdleReleaseOpen(true);
+const loadIdleSessionResourceRelease = React.useCallback(() => {
   setIdleReleaseBusy(true);
   setIdleReleaseError("");
-  fetchIdleSessionResourceReleasePreference()
+  return fetchIdleSessionResourceReleasePreference()
     .then((preference) => setIdleReleaseHours(String(preference.hours)))
     .catch((error) => {
       setIdleReleaseError(error instanceof Error ? error.message : t("idleSessionResourceRelease.loadFailed"));
@@ -97,8 +86,10 @@ const saveIdleSessionResourceRelease = React.useCallback(async () => {
     const preference = await updateIdleSessionResourceReleasePreference({ hours });
     setIdleReleaseHours(String(preference.hours));
     setIdleReleaseOpen(false);
+    return true;
   } catch (error) {
     setIdleReleaseError(error instanceof Error ? error.message : t("idleSessionResourceRelease.saveFailed"));
+    return false;
   } finally {
     setIdleReleaseBusy(false);
   }
@@ -119,5 +110,5 @@ const toggleNewProjectMetaLocation = React.useCallback(async () => {
   }
 }, [newProjectMetaLocation, newProjectMetaLocationBusy]);
 
-  return { openSessionNaming, saveSessionNaming, openIdleSessionResourceRelease, openSendShortcut, saveSendShortcut, saveIdleSessionResourceRelease, toggleNewProjectMetaLocation };
+  return { loadSessionNaming, saveSessionNaming, loadIdleSessionResourceRelease, openSendShortcut, saveSendShortcut, saveIdleSessionResourceRelease, toggleNewProjectMetaLocation };
 }

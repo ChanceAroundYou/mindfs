@@ -61,10 +61,10 @@ const ACTION_LABEL: Record<ControlBannerAction, "controlMode.retry" | "controlMo
   "adopt-primary": "controlMode.adoptPrimary",
 };
 
-export function ControlModeMenuSection() {
+export function ControlModeMenuSection({ embedded = false }: { embedded?: boolean } = {}) {
   const { t, formatTime } = useI18n();
   const control = useControlSync();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(embedded);
   // 「接受新主节点」是两步：先展开确认条，明写会丢什么，再点一次才真发请求。
   const [confirmAdopt, setConfirmAdopt] = useState(false);
 
@@ -93,13 +93,13 @@ export function ControlModeMenuSection() {
   };
 
   return (
-    <div style={SECTION_STYLE}>
+    <div style={embedded ? { display: "flex", flexDirection: "column", gap: 4 } : SECTION_STYLE}>
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
         title={detail}
-        style={ROW_STYLE}
+        style={{ ...ROW_STYLE, padding: embedded ? "4px 0" : ROW_STYLE.padding, cursor: "pointer" }}
       >
         <span aria-hidden style={DOT_STYLE(color)} />
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -108,7 +108,7 @@ export function ControlModeMenuSection() {
         <span style={{ color: "var(--text-secondary)", fontSize: 10 }}>{expanded ? "▴" : "▾"}</span>
       </button>
       {expanded ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "2px 10px 6px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: embedded ? 0 : "2px 10px 6px" }}>
           <span style={{ color: "var(--text-secondary)", fontSize: 11, lineHeight: 1.4 }}>{detail}</span>
           {diagnostics.length > 0 ? (
             <span style={{ color, fontSize: 11, overflowWrap: "anywhere" }}>{diagnostics.join(" · ")}</span>

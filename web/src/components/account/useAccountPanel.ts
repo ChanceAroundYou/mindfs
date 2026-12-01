@@ -23,9 +23,11 @@ type UseAccountPanelOptions = {
   onClose: () => void;
   /** 触发按钮；面板贴它下方展开。 */
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /** 内嵌在设置页里：不计算浮层位置，也不接管外部点击 / Esc。 */
+  embedded?: boolean;
 };
 
-export function useAccountPanel({ onClose, anchorRef }: UseAccountPanelOptions) {
+export function useAccountPanel({ onClose, anchorRef, embedded = false }: UseAccountPanelOptions) {
   const { t } = useI18n();
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const [me, setMe] = React.useState<AuthUser | null>(() => currentUser());
@@ -56,6 +58,10 @@ export function useAccountPanel({ onClose, anchorRef }: UseAccountPanelOptions) 
 
   // 贴住顶栏、右缘对齐左侧栏右缘（不越出侧栏），并夹在视口里
   React.useLayoutEffect(() => {
+    if (embedded) {
+      setBox(null);
+      return;
+    }
     const place = () => {
       const sidebar =
         anchorRef?.current?.closest(SIDEBAR_SELECTOR) ?? document.querySelector(SIDEBAR_SELECTOR);
@@ -75,7 +81,7 @@ export function useAccountPanel({ onClose, anchorRef }: UseAccountPanelOptions) 
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchorRef]);
+  }, [anchorRef, embedded]);
 
   const refresh = React.useCallback(async () => {
     try {
@@ -92,6 +98,7 @@ export function useAccountPanel({ onClose, anchorRef }: UseAccountPanelOptions) 
 
   // 点外部 / Esc 关闭（沿用 NodeManagerPanel 的约定）
   React.useEffect(() => {
+    if (embedded) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (rootRef.current?.contains(target)) return;
@@ -107,7 +114,7 @@ export function useAccountPanel({ onClose, anchorRef }: UseAccountPanelOptions) 
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [onClose, anchorRef]);
+  }, [onClose, anchorRef, embedded]);
 
   const describeError = (e: unknown): string => {
     const code = e instanceof Error ? e.message : String(e);

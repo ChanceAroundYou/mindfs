@@ -8,12 +8,13 @@ test("FileTree delegates its header menu and overlay presentation as one view mo
   const tree = read("../src/components/file/FileTree.tsx");
   const overlays = read("../src/components/file/FileTreeHeaderOverlays.tsx");
   const agentConfigOverlay = read("../src/components/file/FileTreeAgentConfigOverlay.tsx");
+  const settings = read("../src/components/settings/SettingsPage.tsx");
 
   assert.match(tree, /<FileTreeHeaderOverlays[\s\S]*ctx=\{\{/);
   assert.doesNotMatch(tree, /<FileTreeSettingsMenu|<AgentConfigPopover|<FileTreeSessionNamingPopover/);
   assert.match(overlays, /<FileTreeSettingsMenu/);
   assert.match(overlays, /<FileTreeAgentConfigOverlay/);
   assert.match(agentConfigOverlay, /<AgentConfigPopover/);
-  assert.match(overlays, /<FileTreeSessionNamingPopover/);
   assert.match(overlays, /<AgentLifecyclePopover/);
+  assert.match(settings, /<FileTreeSessionNamingPopover/);
 });

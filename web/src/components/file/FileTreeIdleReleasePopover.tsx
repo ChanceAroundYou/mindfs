@@ -1,7 +1,8 @@
 import React from "react";
 
-export function FileTreeIdleReleasePopover({ open, hours, busy, error, setHours, close, save, t, rowStyle, secondaryStyle, primaryStyle }: any) {
-  if (!open) return null;
+export function FileTreeIdleReleasePopover({ embedded = false, open, hours, busy, error, setHours, close, save, t, rowStyle, secondaryStyle, primaryStyle }: any) {
+  const [saved, setSaved] = React.useState(false);
+  if (!embedded && !open) return null;
   const idleReleaseHours = hours;
   const idleReleaseBusy = busy;
   const idleReleaseError = error;
@@ -12,7 +13,7 @@ export function FileTreeIdleReleasePopover({ open, hours, busy, error, setHours,
   const agentConfigActionRowStyle = rowStyle;
   const agentConfigPrimaryButtonStyle = primaryStyle;
   return (<div
-  style={{
+  style={embedded ? { display: "flex", flexDirection: "column" } : {
     position: "absolute",
     top: "calc(100% + 6px)",
     left: "8px",
@@ -25,9 +26,11 @@ export function FileTreeIdleReleasePopover({ open, hours, busy, error, setHours,
     boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
   }}
 >
-  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
-    {t("idleSessionResourceRelease.title")}
-  </div>
+  {embedded ? null : (
+    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
+      {t("idleSessionResourceRelease.title")}
+    </div>
+  )}
   <div style={{ marginTop: "6px", fontSize: "11px", lineHeight: 1.5, color: "var(--text-secondary)" }}>
     {t("idleSessionResourceRelease.description")}
   </div>
@@ -74,6 +77,7 @@ export function FileTreeIdleReleasePopover({ open, hours, busy, error, setHours,
     </div>
   ) : null}
   <div style={{ ...agentConfigActionRowStyle, marginTop: "12px" }}>
+    {embedded ? null : (
     <button
       type="button"
       disabled={idleReleaseBusy}
@@ -82,10 +86,20 @@ export function FileTreeIdleReleasePopover({ open, hours, busy, error, setHours,
     >
       {t("common.cancel")}
     </button>
+  )}
+    {embedded && saved ? (
+      <span style={{ alignSelf: "center", marginRight: "auto", color: "var(--accent-color)", fontSize: "11px" }}>
+        {t("fileEditor.saved")}
+      </span>
+    ) : null}
     <button
       type="button"
       disabled={idleReleaseBusy}
-      onClick={() => void saveIdleSessionResourceRelease()}
+      onClick={async () => {
+        setSaved(false);
+        const ok = await saveIdleSessionResourceRelease();
+        if (ok) setSaved(true);
+      }}
       style={agentConfigPrimaryButtonStyle(idleReleaseBusy)}
     >
       {idleReleaseBusy ? t("common.saving") : t("common.save")}

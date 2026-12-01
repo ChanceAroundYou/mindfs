@@ -1,10 +1,11 @@
 import React from "react";
 
 export function FileTreeSessionNamingPopover(props: any) {
-  const { sessionNamingAgent, sessionNamingModel, sessionNamingAgents, sessionNamingBusy, sessionNamingDisabled, sessionNamingError, sessionNamingOpen, setSessionNamingAgent, setSessionNamingModel, setSessionNamingDisabled, setSessionNamingOpen, saveSessionNaming, t, AgentSelector, agentConfigActionRowStyle, agentConfigSecondaryButtonStyle, agentConfigPrimaryButtonStyle } = props;
-  return (sessionNamingOpen ? (
+  const { embedded = false, sessionNamingAgent, sessionNamingModel, sessionNamingAgents, sessionNamingBusy, sessionNamingDisabled, sessionNamingError, sessionNamingOpen, setSessionNamingAgent, setSessionNamingModel, setSessionNamingDisabled, setSessionNamingOpen, saveSessionNaming, t, AgentSelector, agentConfigActionRowStyle, agentConfigSecondaryButtonStyle, agentConfigPrimaryButtonStyle } = props;
+  const [saved, setSaved] = React.useState(false);
+  return ((embedded || sessionNamingOpen) ? (
           <div
-            style={{
+            style={embedded ? { display: "flex", flexDirection: "column" } : {
               position: "absolute",
               top: "calc(100% + 6px)",
               left: "8px",
@@ -17,9 +18,11 @@ export function FileTreeSessionNamingPopover(props: any) {
               boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
             }}
           >
-            <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
-              {t("sessionNaming.title")}
-            </div>
+            {embedded ? null : (
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
+                {t("sessionNaming.title")}
+              </div>
+            )}
             <div
               aria-disabled={sessionNamingDisabled || sessionNamingBusy}
               style={{
@@ -83,6 +86,7 @@ export function FileTreeSessionNamingPopover(props: any) {
               </div>
             ) : null}
             <div style={{ ...agentConfigActionRowStyle, marginTop: "12px" }}>
+              {embedded ? null : (
               <button
                 type="button"
                 disabled={sessionNamingBusy}
@@ -91,10 +95,20 @@ export function FileTreeSessionNamingPopover(props: any) {
               >
                 {t("common.cancel")}
               </button>
+            )}
+              {embedded && saved ? (
+                <span style={{ alignSelf: "center", marginRight: "auto", color: "var(--accent-color)", fontSize: "11px" }}>
+                  {t("fileEditor.saved")}
+                </span>
+              ) : null}
               <button
                 type="button"
                 disabled={sessionNamingBusy || (!sessionNamingAgent && !sessionNamingDisabled)}
-                onClick={() => void saveSessionNaming()}
+                onClick={async () => {
+                  setSaved(false);
+                  const ok = await saveSessionNaming();
+                  if (ok) setSaved(true);
+                }}
                 style={agentConfigPrimaryButtonStyle(sessionNamingBusy || (!sessionNamingAgent && !sessionNamingDisabled))}
               >
                 {sessionNamingBusy ? t("common.saving") : t("common.save")}
