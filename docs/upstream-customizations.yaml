@@ -17910,7 +17910,7 @@ groups:
     kind: feature
     symptom: "成功的动态 Run 保存为普通 Workflow 时，具体项目路径、分支、文件、环境变量与需求输入没有被提取成参数，二次复用时无法重绑；来源 Run、节点执行组合、artifact 与权限要求也可能丢失。"
     why: "MindFS 在成功 Run 后通过 router_save_workflow 复用同一执行图；上游没有从运行来源提取参数、并在版本里保留来源证据的保存路径。丢掉后保存出的 Workflow 会硬编码具体路径/分支，无法跨项目复用，且失去 artifact 与权限证据。"
-    boundary: "只管 {param.*} 的提取、绑定与执行期守卫。边界：① prompt 里用户内容自带的 {param.*} 字面量是内容，不是模板（绑定单趟扫描，发布版 Run 执行期不再扫描）；② file_N / env_<KEY> 是可编辑 Workflow 配置的一部分，不是每任务重绑参数，跨任务复用仍用默认值；③ 逐节点 worktree 路径/分支是执行期临时产物，不参数化，保存后保持字面量；④ 已发布版本只在 Run 创建点 fail-closed 绑定并校验，ad-hoc Run 执行期仍严格扫描；⑤ 与 G-LM 共用 workflow_node_executor.go：G-LM 管 {previous_*} 运行期占位符，本组管 {param.*}。"
+    boundary: "只管 {param.*} 的提取、绑定与执行期守卫。边界：① prompt 里用户内容自带的 {param.*} 字面量是内容，不是模板（绑定单趟扫描，发布版 Run 执行期不再扫描）；② file_N / env_<KEY> 是可编辑 Workflow 配置的一部分，不是每任务重绑参数，跨任务复用仍用默认值；③ 逐节点 worktree 路径/分支是执行期临时产物，不参数化，保存后保持字面量；④ 已发布版本在发布、控制面同步新增版本、Run 创建三个点均 fail-closed 校验参数绑定（已存在版本的原样重放保持幂等空操作，不重新校验），ad-hoc Run 执行期仍严格扫描；⑤ 与 G-LM 共用 workflow_node_executor.go：G-LM 管 {previous_*} 运行期占位符，本组管 {param.*}。"
     files:
       - docs/plans/PLAN_HISTORY.md
       - server/internal/kanban/workflow_parameters.go
@@ -17919,6 +17919,7 @@ groups:
       - server/internal/kanban/activity_route_workflow_publish.go
       - server/internal/kanban/workflow_publish.go
       - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_sync.go
       - server/internal/kanban/workflow_agent_draft.go
       - server/internal/kanban/workflow_types.go
       - server/internal/kanban/workflow_node_executor.go
@@ -17929,6 +17930,7 @@ groups:
       - server/internal/kanban/router_workflow_publish_test.go
       - server/internal/kanban/service_engine_test.go
       - server/internal/kanban/task_store_workflow_patch_test.go
+      - server/internal/kanban/workflow_store_sync_test.go
     anchors:
       - 'server/internal/kanban/workflow_parameters.go:type WorkflowParameter struct'
       - 'server/internal/kanban/workflow_parameters.go:func ExtractWorkflowParameters'
@@ -17946,6 +17948,11 @@ groups:
       - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) PublishDraftWithParameters'
       - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) publishDraftLocked'
       - 'server/internal/kanban/workflow_store.go:validateWorkflowParameterBindings(graphCopy, params'
+      - 'server/internal/kanban/workflow_store_sync.go:validateWorkflowParameterBindings(v.Graph, v.Parameters, "sync workflow version "+version)'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncRejectsUnresolvedParameterInNewVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncRejectsMalformedParameterPlaceholderInNewVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncAllowsIdenticalReplayOfLegacyUnboundVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncAppendsVersionWithBoundParameters'
       - 'server/internal/kanban/workflow_agent_draft.go:func (s *WorkflowStore) ApplyWorkflowDraftPatch'
       - 'server/internal/kanban/workflow_publish.go:PublishDraftWithParameters'
       - 'server/internal/kanban/activity_route_workflow_publish.go:req.Graph, req.Parameters = ExtractWorkflowParameters(req.Graph, sources)'
