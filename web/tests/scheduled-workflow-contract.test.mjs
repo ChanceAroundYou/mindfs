@@ -1,4 +1,6 @@
-import test from "node:test";
+// Dependency-free contract for the scheduled workflow dialog/API bindings.
+// Runs under `make test-web` / vitest.
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

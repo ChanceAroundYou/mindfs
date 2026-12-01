@@ -66,8 +66,11 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
   }
   // 归档：能拿回活动列（返回 / 取消归档），要么真删掉。finish 收起来。
   if (task.archived_at) return ["reopen", "unarchive-task"];
-  if (canFinishWorktree(task)) actions.push("finish-worktree");
+  // 继续（Workflow 失败可重试）排在收尾之前：先决定是否再跑一轮，再决定是否收工。
+  // task-card-status / task-card-parity 守卫钉住 finish-worktree? → reopen → archive-task
+  // 的相邻顺序，所以 resume 只能插在 finish-worktree 前面，不能插在中间。
   if (task.workflow_retryable === true) actions.push("resume");
+  if (canFinishWorktree(task)) actions.push("finish-worktree");
   actions.push("reopen", "archive-task");
   return actions;
 }

@@ -4,6 +4,8 @@
 // （web/tests/reviewer-architecture-rules.test.mjs 钉住）。类型与纯函数放这里，
 // 带副作用的取数留在 services/task/runView.ts。
 
+import type { I18nContextValue } from "../i18n/types";
+
 export type WorkflowChoice = "specified" | "disabled" | "empty";
 
 // 对话式 Agent 回复的生命周期状态（kanban.ActivityStatus*）。
@@ -86,7 +88,7 @@ export type RouterStepPayload = {
 };
 
 /** Step kinds use the existing RunTimeline locale domain. */
-export function routerStepLabel(kind: unknown, t: (key: string) => string): string {
+export function routerStepLabel(kind: unknown, t: I18nContextValue["t"]): string {
   switch (kind) {
     case "tool": return t("task.runTimeline.step.tool");
     case "file": return t("task.runTimeline.step.file");

@@ -1,5 +1,6 @@
 import React from "react";
 import { AgentSelector } from "../agent/AgentSelector";
+import { Select } from "../common/Select";
 import { has1MSuffix, resolveEffortOnSwitch, resolveLongContextOnSwitch, strip1MSuffix, with1MSuffix } from "../action/modelUtils";
 import { useI18n } from "../../i18n/index";
 import {
@@ -83,24 +84,22 @@ export function ScheduledAgentTaskDialog({
         }}
       >
         {t("scheduled.workflow")}
-        <select
-          className="scheduled-agent-task-input"
+        <Select
           value={form.workflow_id}
-          onChange={(event) =>
+          ariaLabel={t("scheduled.workflow")}
+          onChange={(workflowID) =>
             setForm((prev) => ({
               ...prev,
-              workflow_id: event.target.value,
+              workflow_id: workflowID,
               workflow_version_id: "",
             }))
           }
-          required
-          style={fieldStyle}
-        >
-          <option value="">{t("scheduled.selectWorkflow")}</option>
-          {workflowOptions.map((workflowID) => (
-            <option key={workflowID} value={workflowID}>{workflowID}</option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: t("scheduled.selectWorkflow") },
+            ...workflowOptions.map((workflowID) => ({ value: workflowID, label: workflowID })),
+          ]}
+          placeholder={t("scheduled.selectWorkflow")}
+        />
       </label>
       <label
         style={{
@@ -112,21 +111,19 @@ export function ScheduledAgentTaskDialog({
         }}
       >
         {t("scheduled.workflowVersion")}
-        <select
-          className="scheduled-agent-task-input"
+        <Select
           value={form.workflow_version_id}
-          onChange={(event) =>
-            setForm((prev) => ({ ...prev, workflow_version_id: event.target.value }))
-          }
+          ariaLabel={t("scheduled.workflowVersion")}
           disabled={!form.workflow_id}
-          required
-          style={fieldStyle}
-        >
-          <option value="">{t("scheduled.selectVersion")}</option>
-          {versionOptions.map((version) => (
-            <option key={version} value={version}>{version}</option>
-          ))}
-        </select>
+          onChange={(workflowVersionID) =>
+            setForm((prev) => ({ ...prev, workflow_version_id: workflowVersionID }))
+          }
+          options={[
+            { value: "", label: t("scheduled.selectVersion") },
+            ...versionOptions.map((version) => ({ value: version, label: version })),
+          ]}
+          placeholder={t("scheduled.selectVersion")}
+        />
         {versionUnpublished ? (
           <span style={{ color: "#b91c1c" }}>{t("scheduled.versionUnpublished")}</span>
         ) : null}

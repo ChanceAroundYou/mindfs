@@ -112,13 +112,25 @@ func TestApplySaveWorkflowRejectsDynamicGraphOnLegacyTask(t *testing.T) {
 	}
 }
 
-func TestApplySaveWorkflowRejectsFailedAndCancelledRuns(t *testing.T) {
-	for _, status := range []string{NodeRunFail, NodeRunCancelled} {
-		t.Run(status, func(t *testing.T) {
-			store, svc, run, _ := newWorkflowCommentFixture(t, "task-publish-"+status, "run-publish-"+status, twoAgentGraph())
+// Task 11 只允许「成功 Run」固化：失败、取消、运行中、待执行都必须显式拒绝，
+// 且不能留下待批准卡或已发布版本。
+func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
+	cases := []struct {
+		name  string
+		state string
+	}{
+		{"failed", NodeRunFail},
+		{"cancelled", NodeRunCancelled},
+		{"running", NodeRunRunning},
+		// 空状态在 ProjectStatusFromRun 里落进 default 分支，投影为 pending。
+		{"pending", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, svc, run, _ := newWorkflowCommentFixture(t, "task-publish-"+tc.name, "run-publish-"+tc.name, twoAgentGraph())
 			run.NodeStates = map[string]string{}
 			for i, node := range run.Graph.Nodes {
-				run.NodeStates[node.ID] = status
+				run.NodeStates[node.ID] = tc.state
 				if i > 0 {
 					run.NodeStates[node.ID] = NodeRunSkipped
 				}
@@ -126,18 +138,22 @@ func TestApplySaveWorkflowRejectsFailedAndCancelledRuns(t *testing.T) {
 			if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
 				t.Fatalf("SaveWorkflowRun: %v", err)
 			}
-			svc.Workflows = NewWorkflowStoreAt(t.TempDir())
+			workflows := NewWorkflowStoreAt(t.TempDir())
+			svc.Workflows = workflows
 			task, err := store.GetTask(context.Background(), run.TaskID)
 			if err != nil {
 				t.Fatalf("GetTask: %v", err)
 			}
 			activity := publishActivityService(t, svc, task.RootID)
-			err = activity.applyRouteSaveWorkflow(context.Background(), &RouterDecision{ID: "decision-" + status}, task, publishAction(WorkflowScopeProject))
+			err = activity.applyRouteSaveWorkflow(context.Background(), &RouterDecision{ID: "decision-" + tc.name}, task, publishAction(WorkflowScopeProject))
 			if err == nil || !strings.Contains(err.Error(), "successful workflow run") {
-				t.Fatalf("%s save error = %v", status, err)
+				t.Fatalf("%s save error = %v", tc.name, err)
 			}
 			if got := len(publishCards(t, store, task.ID)); got != 0 {
-				t.Fatalf("%s run created %d publish cards", status, got)
+				t.Fatalf("%s run created %d publish cards", tc.name, got)
+			}
+			if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
+				t.Fatalf("%s run published %d versions", tc.name, len(versions))
 			}
 		})
 	}

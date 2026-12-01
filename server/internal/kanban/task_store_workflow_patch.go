@@ -2,9 +2,54 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 )
+
+// workflowRunBoundSnapshotMessage 是运行图编辑的统一拒绝措辞：Run 的图在创建点
+// 已完成 {param.*} 绑定，运行期再提交占位符等于把模板写进快照。
+const workflowRunBoundSnapshotMessage = "运行图是已绑定快照，请写具体值"
+
+// workflowParamsContainParameterPlaceholder 递归判断节点参数里是否出现任何
+// {param. 片段（合法名与畸形片段都算）。运行图不接受占位符。
+func workflowParamsContainParameterPlaceholder(params map[string]any) bool {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), "{param.")
+}
+
+// workflowPatchParameterPlaceholderIssues 检查补丁新提交的节点参数：命中
+// {param.*} 时返回 issue，由调用方转成 WorkflowPatchError。
+func workflowPatchParameterPlaceholderIssues(patch WorkflowPatch) []WorkflowPatchIssue {
+	var issues []WorkflowPatchIssue
+	for _, op := range patch.Operations {
+		if op.Node == nil || !workflowParamsContainParameterPlaceholder(op.Node.Params) {
+			continue
+		}
+		issues = append(issues, WorkflowPatchIssue{
+			OperationID: op.ID,
+			NodeID:      op.Node.ID,
+			Field:       "params",
+			Message:     workflowRunBoundSnapshotMessage,
+		})
+	}
+	return issues
+}
+
+func workflowNodeParamsEquivalent(a, b WorkflowNode) bool {
+	aj, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	bj, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	return string(aj) == string(bj)
+}
 
 // ApplyWorkflowRunPatch edits only the untriggered part of a run's graph.
 // Frozen nodes and their incident edges come from both the run projection and
@@ -22,6 +67,9 @@ func (s *TaskStore) ApplyWorkflowRunPatch(ctx context.Context, taskID, runID str
 	}
 	if run.Revision != baseRevision {
 		return run, WorkflowDiff{}, ErrRunConflict
+	}
+	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
+		return run, WorkflowDiff{}, &WorkflowPatchError{Issues: issues}
 	}
 	frozen, err := s.workflowRunFrozenNodes(ctx, run)
 	if err != nil {
@@ -67,6 +115,9 @@ func (s *TaskStore) PreviewWorkflowRunPatch(ctx context.Context, taskID, runID s
 	}
 	if run.Revision != baseRevision {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, ErrRunConflict
+	}
+	if issues := workflowPatchParameterPlaceholderIssues(patch); len(issues) > 0 {
+		return WorkflowDefinition{}, WorkflowDiff{}, issues, nil
 	}
 	frozen, err := s.workflowRunFrozenNodes(ctx, run)
 	if err != nil {

@@ -112,21 +112,23 @@ func (d WorkflowDefinition) node(id string) (WorkflowNode, bool) {
 }
 
 type WorkflowVersion struct {
-	Version     string             `json:"version"` // immutable id e.g. "wf1:v3"
-	WorkflowID  string             `json:"workflow_id"`
-	Revision    string             `json:"revision"` // draft revision this was published from
-	Graph       WorkflowDefinition `json:"graph"`
-	Author      string             `json:"author"`
-	PublishedBy string             `json:"published_by"`
-	PublishedAt time.Time          `json:"published_at"`
+	Version     string              `json:"version"` // immutable id e.g. "wf1:v3"
+	WorkflowID  string              `json:"workflow_id"`
+	Revision    string              `json:"revision"` // draft revision this was published from
+	Graph       WorkflowDefinition  `json:"graph"`
+	Parameters  []WorkflowParameter `json:"parameters,omitempty"` // Task 11：从成功 Run 提取的默认参数
+	Author      string              `json:"author"`
+	PublishedBy string              `json:"published_by"`
+	PublishedAt time.Time           `json:"published_at"`
 }
 
 type WorkflowDraft struct {
-	WorkflowID string             `json:"workflow_id"`
-	Revision   string             `json:"revision"` // current revision id, e.g. "rN"
-	Graph      WorkflowDefinition `json:"graph"`
-	Author     string             `json:"author"`
-	UpdatedAt  time.Time          `json:"updated_at"`
+	WorkflowID string              `json:"workflow_id"`
+	Revision   string              `json:"revision"` // current revision id, e.g. "rN"
+	Graph      WorkflowDefinition  `json:"graph"`
+	Parameters []WorkflowParameter `json:"parameters,omitempty"` // Task 11：发布时随版本冻结
+	Author     string              `json:"author"`
+	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
 // ResolvedRevision returns the pinned revision id for CAS / publish confirmation.

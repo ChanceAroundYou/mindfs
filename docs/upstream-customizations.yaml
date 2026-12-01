@@ -7561,14 +7561,14 @@ groups:
     title: workflow agent 节点 prompt 替换 {previous_input}（与 legacy 同名同义）
     kind: fix
     symptom: "用内置 workflow（新功能/debug/空白）建的任务，Agent 节点能看到用户真正写下的需求；此前节点 prompt 里的 {previous_input} 被原样发给模型，用户留言从没到过 agent，agent 对着字面量自行发挥。没有可用用户输入时节点直接报错并点名占位符，而不是发出一条没有需求的 prompt。"
-    why: "必须保留：① 替换只发生在 prepareWorkflowNodeAt 一处，值来自 run.ActivityID 指向的用户活动（不是留言触发的 run 取最近一条用户输入）；② 占位符名字与 legacy BuildAgentPrompt 的 values 完全一致（previous_input / task_initial_input / task_number），同一个占位符不能有两条执行路径两种解释；③ 未解析的占位符必须在调用前判失败 —— BuildAgentPrompt 会把空值静默替换掉，等于让 agent 收到一条空需求。"
-    boundary: "只管 agent 节点 prompt 的占位符取值与替换。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。跨节点上下文传递由 G-NK 的 {previous_output} 负责（同一个 WorkflowPromptPlaceholders 表里新增的键），本组仍只负责 previous_input 的取值语义。"
+    why: "必须保留：① 替换只发生在 prepareWorkflowNodeAt 一处，值来自 run.ActivityID 指向的用户活动（不是留言触发的 run 取最近一条用户输入）；② 占位符名字与 legacy BuildAgentPrompt 的 values 完全一致（previous_input / task_initial_input / task_number），同一个占位符不能有两条执行路径两种解释；③ 未解析的 {previous_*} 在替换前判失败 —— 空值会被静默替换掉，等于让 agent 收到一条空需求；替换只发生在做替换的那一趟，结果文本不再二次扫描，用户内容里恰好出现的字面量不会被误判成占位符。"
+    boundary: "只管 agent 节点 prompt 的 {previous_*} 占位符取值与替换。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。跨节点上下文传递由 G-NK 的 {previous_output} 负责（同一个 WorkflowPromptPlaceholders 表里新增的键），本组仍只负责 previous_input 的取值语义。与 G-UC 共用 workflow_node_executor.go：本组负责 {previous_*} 运行期取值，G-UC 负责 {param.*} 的绑定与执行期守卫。"
     files:
       - server/internal/kanban/workflow_node_executor.go
     tests:
       - server/internal/kanban/workflow_node_prompt_test.go
     anchors:
-      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string) (string, error) {'
+      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowPromptValues('
       - 'server/internal/kanban/workflow_node_executor.go:var WorkflowPromptPlaceholders = []string{"previous_input", "previous_output", "task_initial_input", "task_number"}'
       - 'server/internal/kanban/workflow_node_prompt_test.go:func TestWorkflowNodeAttemptSendsResolvedPromptToRunner('
@@ -17903,3 +17903,99 @@ groups:
       - 'server/internal/kanban/team_runtime_test.go:func TestTeamWorkflowNodeOriginRejectsLeaderExecution'
       - 'server/internal/kanban/team_runtime_test.go:func TestTeamLeaderResultReportDeniedAtFinalizeBoundary'
       - 'server/internal/kanban/team_runtime_test.go:func TestTeamNodeFailurePropagatesAndLeaderRetryContinues'
+
+  # 2026-11-30 Task 11：成功 Run 参数化保存与来源证据。
+  - id: G-UC
+    title: "成功 Run 参数化保存与来源证据"
+    kind: feature
+    symptom: "成功的动态 Run 保存为普通 Workflow 时，具体项目路径、分支、文件、环境变量与需求输入没有被提取成参数，二次复用时无法重绑；来源 Run、节点执行组合、artifact 与权限要求也可能丢失。"
+    why: "MindFS 在成功 Run 后通过 router_save_workflow 复用同一执行图；上游没有从运行来源提取参数、并在版本里保留来源证据的保存路径。丢掉后保存出的 Workflow 会硬编码具体路径/分支，无法跨项目复用，且失去 artifact 与权限证据。"
+    boundary: "只管 {param.*} 的提取、绑定与执行期守卫。边界：① prompt 里用户内容自带的 {param.*} 字面量是内容，不是模板（绑定单趟扫描，发布版 Run 执行期不再扫描）；② file_N / env_<KEY> 是可编辑 Workflow 配置的一部分，不是每任务重绑参数，跨任务复用仍用默认值；③ 逐节点 worktree 路径/分支是执行期临时产物，不参数化，保存后保持字面量；④ 已发布版本只在 Run 创建点 fail-closed 绑定并校验，ad-hoc Run 执行期仍严格扫描；⑤ 与 G-LM 共用 workflow_node_executor.go：G-LM 管 {previous_*} 运行期占位符，本组管 {param.*}。"
+    files:
+      - docs/plans/PLAN_HISTORY.md
+      - server/internal/kanban/workflow_parameters.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/service_engine.go
+      - server/internal/kanban/activity_route_workflow_publish.go
+      - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_agent_draft.go
+      - server/internal/kanban/workflow_types.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/task_store_workflow_patch.go
+      - server/internal/kanban/task_store_workflow_runs.go
+    tests:
+      - server/internal/kanban/workflow_parameters_test.go
+      - server/internal/kanban/router_workflow_publish_test.go
+      - server/internal/kanban/service_engine_test.go
+      - server/internal/kanban/task_store_workflow_patch_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parameters.go:type WorkflowParameter struct'
+      - 'server/internal/kanban/workflow_parameters.go:func ExtractWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func BindWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func mergeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func filterWorkflowParametersReferencedByGraph'
+      - 'server/internal/kanban/workflow_parameters.go:func normalizeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterBindings'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowParameterReplacementAllowed'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowBranchContext'
+      - 'server/internal/kanban/workflow_parameters.go:func (s *ActivityService) workflowParameterSourcesForSave'
+      - 'server/internal/kanban/workflow_types.go:Parameters  []WorkflowParameter'
+      - 'server/internal/kanban/workflow_store.go:SourceArtifactRefs []string'
+      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) PublishDraftWithParameters'
+      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) publishDraftLocked'
+      - 'server/internal/kanban/workflow_store.go:validateWorkflowParameterBindings(graphCopy, params'
+      - 'server/internal/kanban/workflow_agent_draft.go:func (s *WorkflowStore) ApplyWorkflowDraftPatch'
+      - 'server/internal/kanban/workflow_publish.go:PublishDraftWithParameters'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:req.Graph, req.Parameters = ExtractWorkflowParameters(req.Graph, sources)'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:baseDefaults := req.Parameters'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:req.Parameters = filterWorkflowParametersReferencedByGraph(base.Parameters, req.Graph)'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:validateWorkflowParameterBindings(req.Graph, req.Parameters'
+      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterValues'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowParameterEffectiveValues'
+      - 'server/internal/kanban/workflow_parameters.go:func bindWorkflowParameterText'
+      - 'server/internal/kanban/workflow_node_executor.go:func workflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
+      - 'server/internal/kanban/task_store_workflow_patch.go:func workflowPatchParameterPlaceholderIssues'
+      - 'server/internal/kanban/task_store_workflow_runs.go:workflowRunBoundSnapshotMessage'
+      - 'server/internal/kanban/activity_service_turns.go:run.Graph = BindWorkflowParameters(version.Graph, version.Parameters'
+      - 'server/internal/kanban/service_engine.go:graph = BindWorkflowParameters(graph, params'
+      - 'server/internal/kanban/service_engine.go:promptValues := WorkflowPromptValues(ctx, store'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersParameterizesKnownValues'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersParameterizesStructuralFilePath'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersRebindsOverridesAndDefaults'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestMergeWorkflowParametersKeepsReferencedDefaults'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
+      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
+      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersDoesNotRescanInjectedValues'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestWorkflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyWorkflowRunPatchRejectsParameterPlaceholderInNodeParams'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditWorkflowRunGraphRejectsParameterPlaceholderInChangedNode'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot'

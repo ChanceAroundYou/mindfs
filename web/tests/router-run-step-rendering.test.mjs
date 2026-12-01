@@ -1,6 +1,6 @@
 // Dependency-free contract for the additive router Step projection in the run timeline.
-// Runs with `node --test` (no vitest / React / node_modules needed).
-import test from "node:test";
+// Runs under `make test-web` / vitest.
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

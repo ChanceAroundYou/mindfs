@@ -60,6 +60,24 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 					}
 					sort.Slice(req.SourceNodes, func(i, j int) bool { return req.SourceNodes[i].NodeID < req.SourceNodes[j].NodeID })
 				}
+				// Task 11：成功 Run 的具体值提取为参数，同时保留 artifact refs
+				// 与权限要求；保存结果仍是普通 Workflow。二次保存已参数化的
+				// 版本时沿用仍被图引用的旧参数。
+				baseDefaults := req.Parameters // 派生模式带过来的来源版本默认值
+				sources := s.workflowParameterSourcesForSave(ctx, task, run, req.Graph)
+				var existing []WorkflowParameter
+				if s.workflows != nil && run.Version != "" {
+					if ver, verErr := s.workflows.GetVersion(ctx, run.Version); verErr == nil {
+						existing = ver.Parameters
+					}
+				}
+				req.Graph, req.Parameters = ExtractWorkflowParameters(req.Graph, sources)
+				// 来源默认值排在当前运行版本参数之后：同名的派生默认值优先，
+				// 本次从具体值提取出的参数再覆盖两者。
+				existing = append(append([]WorkflowParameter(nil), existing...), baseDefaults...)
+				req.Parameters = mergeWorkflowParameters(existing, req.Parameters, req.Graph)
+				req.SourceArtifactRefs = sources.Artifacts
+				req.SourcePermissions = WorkflowGraphPermissions(req.Graph)
 				return s.applyRouteSaveWorkflowWithRequest(ctx, decision, task, action, req)
 			}
 		}
@@ -75,9 +93,20 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 	if source.SourceRunID != "" {
 		req.SourceRunID = source.SourceRunID
 		req.SourceNodes = source.SourceNodes
+		req.Parameters = source.Parameters
+		req.SourceArtifactRefs = source.SourceArtifactRefs
+		req.SourcePermissions = source.SourcePermissions
+		if len(source.Graph.Nodes) > 0 {
+			req.Graph = source.Graph
+		}
 	}
 	if s.workflows == nil {
 		return errors.New("workflow control-plane store unavailable")
+	}
+	// 在落卡/写目录之前就把没有值的 {param.*} 和畸形占位符挡下来；只校验
+	// {param.*}，{previous_output} 等 Router 运行期占位符不受影响。
+	if err := validateWorkflowParameterBindings(req.Graph, req.Parameters, "save_workflow "+req.WorkflowID); err != nil {
+		return err
 	}
 	draft, err := s.workflows.GetDraft(ctx, req.WorkflowID)
 	switch {
@@ -146,6 +175,9 @@ func (s *ActivityService) workflowPublishRequest(ctx context.Context, action Rou
 	}
 	// 派生沿用来源的图，agent 同样要落成具体 harness。
 	req.Graph = *sanitized
+	// 来源图里的 {param.*} 必须连同来源版本的默认值一起复制，否则派生版本
+	// 会把这些占位符冻结成没有值的字面量。只保留图仍引用的参数。
+	req.Parameters = filterWorkflowParametersReferencedByGraph(base.Parameters, req.Graph)
 	return req, nil
 }
 

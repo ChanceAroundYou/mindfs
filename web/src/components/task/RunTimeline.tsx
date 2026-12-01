@@ -1,5 +1,6 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
+import type { I18nContextValue } from "../../i18n/types";
 import { RunNodeRunRow } from "./RunNodeRunRow";
 import { isWaitingHumanGate } from "./runTimelineModel";
 import type { NodeRunSnapshot } from "./runTimelineTypes";
@@ -93,7 +94,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
   );
 }
 
-function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["turns"][number]; steps: RouterStepPayload[]; t: (key: string) => string }) {
+function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["turns"][number]; steps: RouterStepPayload[]; t: I18nContextValue["t"] }) {
   return (
     <li>
       <details open data-testid={`agent-turn-${turn.id}`} style={turnStyle}>
@@ -124,7 +125,7 @@ function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["tu
 }
 
 // Step 行只展示类型与序号；event_ids 是不透明的诊断数据，折叠后才可见。
-function AgentStepRow({ step, turnId, t }: { step: RouterStepPayload; turnId: string; t: (key: string) => string }) {
+function AgentStepRow({ step, turnId, t }: { step: RouterStepPayload; turnId: string; t: I18nContextValue["t"] }) {
   const eventIDs = Array.isArray(step.event_ids) ? step.event_ids : [];
   return (
     <li data-testid={`agent-step-${turnId}-${step.step_id}`} style={stepStyle}>
