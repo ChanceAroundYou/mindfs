@@ -15966,7 +15966,7 @@ groups:
     title: "边控端反向接入：主控 /relay/<edge-name>/ 经长连接承载边缘 HTTP 面"
     kind: feature
     symptom: "没有公网域名/端口的边缘控制端（hasee，办公室 NAT 后）在主控上无法被其他设备访问；其他设备的节点表里也没有它的可达地址。2026-11-26 追加症状：relay 接通后共享节点表多出 `relay:pc` 行，同一台 WSL 边缘在界面上变成两个节点（直连 `pc-wsl` + `relay:pc`），且只配 relay 的边控端在前端被当成「没有地址」。"
-    why: "用户场景：hasee 在办公室、主控在家（外网可达）、手机在任何地方，只要连上主控就要能用 hasee。上游没有任何 relay/反向隧道实现；合上游时丢掉这套，边缘就只剩「同一局域网内直连」一种用法。实现刻意不加 relay 侧鉴权（用户裁定「完全按主控」）：relay 只透传主控本就匿名可达的 API 暴露面，引入第二套凭据反而制造假边界。名字由主控分配并唯一落库（`edges.relay_name`），因为地址会进其他设备的节点表，重连/重启都不能变；握手复用既有 HMAC 同步签名。数据通道的寿命只由主控借出与控制通道断开决定：边控端不在空闲通道上设读超时（空闲等待是正常状态），主控池满时在 WS 升级**之前**回 429，边控端对「没服务过请求的通道」指数退避（上限 5s）。三条一起才是防热循环的完整闭环——只补其中一条，2026-11-25 实测的每秒 460→833 次握手风暴照样复现。 **2026-11-26 relay 是通道不是节点**：一台边缘设备 = 一个节点；直连可选、填了就优先，不填则 relay 兜底。`OnTunnelUp` 不再无条件 Upsert `relay:<slug>` 行，而是按设备身份（`control_sync.instance_id`）合并：命中既有行就只写 `relayUrl`、保留直连 `url` 与名字，未命中才建一条 `{ID: instance_id, RelayURL, Remote}`。`NodeConnection` 因此增 `relayUrl`（兜底基址）与 `instanceId`（配对键），存储加载时清掉遗留 `relay:*` 行并按 instanceId 合并同机多行；前端基址统一走 `url || relayUrl`，启动同步后与节点面板探活时各从 `/health` 的 `instanceId` 自动学一次设备身份写回节点行（relay 只知道 instance_id，手工行是随机 id，不学就永远配不上）。`relayUrl` 只能作辅助字段：控制面同步的键仍是 `NodeBaseKey(RouteBase())`，同一个 ID 不能对应第二个同步键。"
+    why: "用户场景：hasee 在办公室、主控在家（外网可达）、手机在任何地方，只要连上主控就要能用 hasee。上游没有任何 relay/反向隧道实现；合上游时丢掉这套，边缘就只剩「同一局域网内直连」一种用法。实现刻意不加 relay 侧鉴权（用户裁定「完全按主控」）：relay 只透传主控本就匿名可达的 API 暴露面，引入第二套凭据反而制造假边界。名字由主控分配并唯一落库（`edges.relay_name`），因为地址会进其他设备的节点表，重连/重启都不能变；握手复用既有 HMAC 同步签名。数据通道的寿命由主控借出、控制通道断开和空闲 TTL 决定：边控端不在空闲通道上设读超时（空闲等待是正常状态），主控池满时在 WS 升级**之前**回 429，边控端对「没服务过请求的通道」指数退避（上限 5s）。三条一起才是防热循环的完整闭环——只补其中一条，2026-11-25 实测的每秒 460→833 次握手风暴照样复现。2026-12-01 追加：数据通道可能先于控制通道单独死掉（网络抖动/休眠），主控不读空闲通道就收不到关闭，死连接会一直占池并让后续请求 502；主控因此给空闲通道加 2 分钟 TTL，Acquire 丢弃过期连接，边控端随即重拨。 **2026-11-26 relay 是通道不是节点**：一台边缘设备 = 一个节点；直连可选、填了就优先，不填则 relay 兜底。`OnTunnelUp` 不再无条件 Upsert `relay:<slug>` 行，而是按设备身份（`control_sync.instance_id`）合并：命中既有行就只写 `relayUrl`、保留直连 `url` 与名字，未命中才建一条 `{ID: instance_id, RelayURL, Remote}`。`NodeConnection` 因此增 `relayUrl`（兜底基址）与 `instanceId`（配对键），存储加载时清掉遗留 `relay:*` 行并按 instanceId 合并同机多行；前端基址统一走 `url || relayUrl`，启动同步后与节点面板探活时各从 `/health` 的 `instanceId` 自动学一次设备身份写回节点行（relay 只知道 instance_id，手工行是随机 id，不学就永远配不上）。`relayUrl` 只能作辅助字段：控制面同步的键仍是 `NodeBaseKey(RouteBase())`，同一个 ID 不能对应第二个同步键。"
     files:
       - server/internal/controlsync/relay_hub.go
       - server/internal/controlsync/relay_conn.go
@@ -16033,6 +16033,8 @@ groups:
       - 'server/internal/api/relay_channel_capacity_test.go:func TestRelayChannelFullPoolIs429NotUpgrade(t *testing.T) {'
       - 'server/internal/controlsync/relay_tunnel.go:func nextChannelBackoff(cur, min, max time.Duration) time.Duration {'
       - 'server/internal/controlsync/relay_hub.go:func (h *RelayHub) HasRoom(instanceID string) bool {'
+      - 'server/internal/controlsync/relay_hub.go:type relayIdleConn struct {'
+      - 'server/internal/controlsync/relay_hub_test.go:func TestRelayHubAcquireDiscardsExpiredIdleConn(t *testing.T) {'
       - 'server/internal/controlsync/relay_tunnel.go:type TunnelOptions struct {'
       - 'server/internal/controlsync/store_edges.go:var ErrRelayNameTaken = errors.New("control_sync: relay name already taken")'
       - 'server/internal/api/relay.go:func splitRelayPath(p string) (name, rest string, ok bool) {'

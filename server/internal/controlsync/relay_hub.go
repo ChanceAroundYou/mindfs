@@ -37,10 +37,16 @@ type RelayHub struct {
 	// 语义与既有的 primary_unreachable 同一档（前端已有处理路径）。
 	acquireTimeout time.Duration
 
-	// 这里刻意**没有**「空闲通道过期」：池子里的连接是边控端拨出来、由它决定
-	// 保持多久的。主控单方面到期关掉一条健康的空闲通道，边控端只会立刻重拨一条，
-	// 换来一次跨网握手和一段没有通道可借的空窗。真死掉的连接由控制通道断开
-	// （Register 换池 / Unregister）统一清掉。
+	// idleTTL 是空闲数据通道的寿命上限。数据通道由边控端拨出后可能因为网络抖动、
+	// 系统休眠或中间层丢连接而单方面死掉；主控不读空闲通道，收不到对端关闭，
+	// 于是死连接会一直占着池位：边控端重拨被 429 挡住，借到死连接的请求全部 502。
+	// 到期后主动丢弃并由边控端重拨，是主控侧唯一能可靠发现这种半死连接的方式。
+	idleTTL time.Duration
+}
+
+type relayIdleConn struct {
+	conn  net.Conn
+	since time.Time
 }
 
 type relayEdge struct {
@@ -48,9 +54,10 @@ type relayEdge struct {
 	name       string
 
 	mu       sync.Mutex
-	idle     chan net.Conn
+	idle     chan relayIdleConn
 	closed   bool
 	tunnelAt time.Time
+	idleTTL  time.Duration
 }
 
 // NewRelayHub 建一个空的 hub。
@@ -58,6 +65,7 @@ func NewRelayHub() *RelayHub {
 	return &RelayHub{
 		edges:          make(map[string]*relayEdge),
 		acquireTimeout: 5 * time.Second,
+		idleTTL:        defaultRelayIdleTTL,
 	}
 }
 
@@ -87,8 +95,9 @@ func (h *RelayHub) Register(instanceID, name string, idleCap int) (*relayEdge, e
 	edge := &relayEdge{
 		instanceID: instanceID,
 		name:       name,
-		idle:       make(chan net.Conn, idleCap),
+		idle:       make(chan relayIdleConn, idleCap),
 		tunnelAt:   time.Now(),
+		idleTTL:    h.idleTTL,
 	}
 	h.mu.Lock()
 	prev := h.edges[instanceID]
@@ -209,7 +218,7 @@ func (e *relayEdge) attach(conn net.Conn) bool {
 	}
 	e.mu.Unlock()
 	select {
-	case e.idle <- conn:
+	case e.idle <- relayIdleConn{conn: conn, since: time.Now()}:
 		return true
 	default:
 		return false
@@ -222,16 +231,22 @@ func (e *relayEdge) acquire(ctx context.Context, timeout time.Duration) (net.Con
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	select {
-	case conn := <-e.idle:
-		if conn == nil {
-			return nil, ErrRelayOffline
+	for {
+		select {
+		case item := <-e.idle:
+			if item.conn == nil {
+				return nil, ErrRelayOffline
+			}
+			if e.idleTTL > 0 && time.Since(item.since) >= e.idleTTL {
+				_ = item.conn.Close()
+				continue
+			}
+			return item.conn, nil
+		case <-timer.C:
+			return nil, ErrRelayBusy
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
-		return conn, nil
-	case <-timer.C:
-		return nil, ErrRelayBusy
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
 }
 
@@ -250,9 +265,9 @@ func (e *relayEdge) close() {
 	e.mu.Unlock()
 	for {
 		select {
-		case conn := <-e.idle:
-			if conn != nil {
-				_ = conn.Close()
+		case item := <-e.idle:
+			if item.conn != nil {
+				_ = item.conn.Close()
 			}
 		default:
 			return
@@ -260,12 +275,17 @@ func (e *relayEdge) close() {
 	}
 }
 
-// defaultRelayIdleCap 是一条隧道允许缓存的空闲数据通道数。
-//
-// 8 条足够覆盖一次页面加载的并发（浏览器对同一 origin 的并发上限通常是 6），
-// 再多只是让边控端白养连接；不够时边控端会按 channel_wanted/channel_grant
-// 追加（见 TunnelClient）。
-const defaultRelayIdleCap = 8
+const (
+	// defaultRelayIdleCap 是一条隧道允许缓存的空闲数据通道数。
+	//
+	// 8 条足够覆盖一次页面加载的并发（浏览器对同一 origin 的并发上限通常是 6），
+	// 再多只是让边控端白养连接。
+	defaultRelayIdleCap = 8
+
+	// defaultRelayIdleTTL 是空闲通道被主控丢弃前的寿命。边控端每重拨一条只是一次
+	// 已建 TLS 上的 WS 握手；宁可定期换新，也不要把可能已经半死的旧连接借给请求。
+	defaultRelayIdleTTL = 2 * time.Minute
+)
 
 // ValidRelayName 说明合法的对外名字长什么样：小写字母、数字、连字符。
 //

@@ -79,6 +79,35 @@ func TestRelayHubAttachThenAcquireHandsOverSameConn(t *testing.T) {
 	}
 }
 
+// 空闲太久的数据通道可能已经被对端/中间层关掉，而主控读不到关闭事件。
+// Acquire 必须丢掉过期连接，不能把它交给请求去撞 502。
+func TestRelayHubAcquireDiscardsExpiredIdleConn(t *testing.T) {
+	h := NewRelayHub()
+	h.idleTTL = 5 * time.Millisecond
+	if _, err := h.Register("hasee", "hasee", 2); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	stale := &fakeConn{}
+	if !h.Attach("hasee", stale) {
+		t.Fatal("stale attach 失败")
+	}
+	time.Sleep(10 * time.Millisecond)
+	fresh := &fakeConn{}
+	if !h.Attach("hasee", fresh) {
+		t.Fatal("fresh attach 失败")
+	}
+	got, err := h.Acquire(context.Background(), "hasee")
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	if got != fresh {
+		t.Fatal("借到了过期通道，应该先丢弃它再取新通道")
+	}
+	if !stale.closed {
+		t.Fatal("过期通道没有关闭")
+	}
+}
+
 // 池满时 Attach 必须返回 false，让调用方关掉多余的那条 —— 否则边控端会
 // 一直白拨连接，而主控这边静默丢弃。
 func TestRelayHubAttachRejectsWhenPoolFull(t *testing.T) {
