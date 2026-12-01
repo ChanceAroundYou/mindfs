@@ -307,3 +307,26 @@ func TestWorkflowRuntimeExplicitRetryLinksNewAttemptWithoutMutatingEvidence(t *t
 		t.Fatalf("runner calls = %d, want 2 (fail + retry)", runner.calls())
 	}
 }
+
+func TestRetryWorkflowTaskSelectsFailedNodeAndReusesRetryGuards(t *testing.T) {
+	ctx := context.Background()
+	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-card-retry")
+	runner := newRuntimeRunner(-1)
+	runner.errs = []error{errors.New("first attempt failed")}
+	svc.SetWorkflowNodeRunner(runner)
+	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+		t.Fatalf("Wake: %v", err)
+	}
+	waitRuntimeIdle(t, svc, root.ID, task.ID)
+	if _, err := svc.RetryWorkflowTask(ctx, root.ID, task.ID, "card_retry"); err != nil {
+		t.Fatalf("RetryWorkflowTask: %v", err)
+	}
+	if _, err := svc.RetryWorkflowTask(ctx, root.ID, task.ID, "duplicate"); err == nil {
+		t.Fatal("duplicate card retry unexpectedly succeeded")
+	}
+	waitRuntimeIdle(t, svc, root.ID, task.ID)
+	row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	if err != nil || row.Status != NodeRunSuccess {
+		t.Fatalf("retry row = %+v err=%v, want success", row, err)
+	}
+}

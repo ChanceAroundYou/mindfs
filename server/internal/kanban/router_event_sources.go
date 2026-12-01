@@ -131,6 +131,87 @@ WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 	return result, nil
 }
 
+// routerEventEnvelopeSchema 与 category 是本版事件信封的固定标识；subtype 取 kind。
+// 旧事件这两列为空时仍按原样读取，不回填历史行。
+const (
+	routerEventEnvelopeSchema   = "router.event/v1"
+	routerEventEnvelopeCategory = "lifecycle"
+	routerEventArtifactSession  = "session:"
+)
+
+// applyRouterEventEnvelope 把现有信封字段接到权威事件来源：kind 决定 schema/subtype，
+// NodeRun 决定节点执行档；没有权威 NodeRun 时节点字段留空，不从文本猜测。
+func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeRun) {
+	ev.EventSchema = routerEventEnvelopeSchema
+	ev.Category = routerEventEnvelopeCategory
+	ev.Subtype = string(kind)
+	if node == nil {
+		return
+	}
+	ev.NodeID = strings.TrimSpace(node.NodeID)
+	ev.ExecutionSegment = ev.NodeID
+	ev.Attempt = node.Attempt
+	ev.Agent = strings.TrimSpace(node.Agent)
+	ev.Harness = strings.TrimSpace(node.Harness)
+	ev.Model = strings.TrimSpace(node.Model)
+	parts := []string{string(kind)}
+	if ev.NodeID != "" {
+		parts = append(parts, ev.NodeID)
+	}
+	if status := strings.TrimSpace(node.Status); status != "" {
+		parts = append(parts, status)
+	}
+	ev.Summary = strings.Join(parts, " ")
+	if key := strings.TrimSpace(node.SessionKey); key != "" {
+		ev.ArtifactRef = routerEventArtifactSession + key
+	}
+}
+
+// routerEventNodeRunForSession 给结算回合找权威节点执行档：只有 NodeRun 自己绑定
+// 的会话才算节点归属；Run 共享会话没有唯一节点，宁可不填。
+func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, sessionKey string) (*NodeRun, error) {
+	runID, sessionKey = strings.TrimSpace(runID), strings.TrimSpace(sessionKey)
+	if runID == "" || sessionKey == "" {
+		return nil, nil
+	}
+	sharedKey, err := store.WorkflowRunSessionKey(ctx, runID)
+	if err != nil && !errors.Is(err, ErrWorkflowRunNotFound) {
+		return nil, err
+	}
+	if sharedKey != "" && sharedKey == sessionKey {
+		return nil, nil
+	}
+	runs, err := store.ListWorkflowNodeRuns(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	var picked *NodeRun
+	for i := range runs {
+		if runs[i].SessionKey != sessionKey {
+			continue
+		}
+		if picked == nil || runs[i].Attempt >= picked.Attempt {
+			picked = &runs[i]
+		}
+	}
+	return picked, nil
+}
+
+// routerEventFailedNodeRun 给 run_failed 选择最近一次失败节点；没有持久化 NodeRun
+// 时返回 nil，事件仍按 Run 级别结算。
+func routerEventFailedNodeRun(nodeRuns []NodeRun) *NodeRun {
+	var picked *NodeRun
+	for i := range nodeRuns {
+		if nodeRuns[i].Status != NodeRunFail {
+			continue
+		}
+		if picked == nil || nodeRuns[i].Attempt >= picked.Attempt {
+			picked = &nodeRuns[i]
+		}
+	}
+	return picked
+}
+
 func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, now time.Time, running map[string]bool) ([]RouterEvent, []string, error) {
 	var produced []RouterEvent
 	appendInserted := func(ev RouterEvent, inserted bool) {
@@ -141,12 +222,20 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 
 	projected := ProjectStatusFromRun(run)
 	kind := s.routerEventTerminalKind(ctx, store, task, run)
+	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return nil, nil, err
+	}
 	if kind != "" {
 		instanceKey, err := RouterEventInstanceKey(kind, run.ID, "", routerEventInstanceAttempt(ctx, store, run.ID, kind, 0), now)
 		if err != nil {
 			return nil, nil, err
 		}
-		ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, nil, "", now)
+		var failedNode *NodeRun
+		if kind == RouterEventRunFailed {
+			failedNode = routerEventFailedNodeRun(nodeRuns)
+		}
+		ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, kind, instanceKey, 0, nil, "", now, failedNode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -158,10 +247,6 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 		return produced, nil, nil
 	}
 
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
-	if err != nil {
-		return nil, nil, err
-	}
 	for _, nr := range nodeRuns {
 		switch nr.Status {
 		case NodeRunWaitingUser:
@@ -174,7 +259,9 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now)
+			// G-TB：gate Step 身份 = RouterEventInstanceKey（node run + attempt），
+			// 与扫描时刻和 payload 文本无关；同一 gate 的不同 attempt 是不同 Step。
+			ev, inserted, err := s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -203,7 +290,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": nr.NodeID, "node_run_id": nr.ID, "attempt": nr.Attempt, "started_at": nr.StartedAt.UTC().Format(routerTimeLayout)}
-			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, nr.Attempt, extra, "", now)
+			ev, inserted, err := s.insertRouterEventForRun(ctx, store, task, run, origin, RouterEventRunStalled, instanceKey, nr.Attempt, extra, "", now, &nr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -282,7 +369,69 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 }
 
 // insertRouterEventForRun 组装并插入一条事件。inserted=false 是正常去重。
-func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time) (RouterEvent, bool, error) {
+// 未指定 Step 的调用方（含旧事件形态）保持原样。
+func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
+	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
+}
+
+// RecordRouterToolStep records a Tool Step using the provider's stable call ID.
+func (s *Service) RecordRouterToolStep(ctx context.Context, rootID, sessionKey, turnID, callID string, seq int, summary string) error {
+	return s.recordRouterActivityStep(ctx, rootID, sessionKey, turnID, "tool:"+strings.TrimSpace(callID), RouterStepKindTool, seq, summary)
+}
+
+func (s *Service) RecordRouterFileStep(ctx context.Context, rootID, sessionKey, turnID, path string, seq int, summary string) error {
+	return s.recordRouterActivityStep(ctx, rootID, sessionKey, turnID, "file:"+strings.TrimSpace(path), RouterStepKindFile, seq, summary)
+}
+
+func (s *Service) recordRouterActivityStep(ctx context.Context, rootID, sessionKey, turnID, stepID string, kind RouterStepKind, seq int, summary string) error {
+	return s.recordRouterActivityStepForRun(ctx, rootID, sessionKey, turnID, stepID, kind, seq, summary, "")
+}
+
+func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, sessionKey, turnID, stepID string, kind RouterStepKind, seq int, summary, explicitRunID string) error {
+	if s == nil || strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(turnID) == "" || strings.TrimSpace(stepID) == "" {
+		return errors.New("router activity Step identity required")
+	}
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return err
+	}
+	taskID, err := store.TaskIDForSession(ctx, sessionKey)
+	if err != nil || taskID == "" {
+		return err
+	}
+	run, err := store.WorkflowRunForTask(ctx, taskID)
+	if explicitRunID != "" {
+		run, err = store.WorkflowRunByID(ctx, explicitRunID)
+		if err == nil && run != nil && run.TaskID != taskID {
+			return errors.New("replay run does not own session task")
+		}
+	}
+	if err != nil || run == nil {
+		return err
+	}
+	var node *NodeRun
+	if explicitRunID != "" {
+		if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
+			node = &nodeRun
+		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) {
+			return nodeErr
+		}
+	} else if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
+		node = &nodeRun
+	} else if !errors.Is(nodeErr, sql.ErrNoRows) {
+		return nodeErr
+	}
+	raw, err := json.Marshal(map[string]string{"session_key": sessionKey, "identity": stepID})
+	if err != nil {
+		return err
+	}
+	ev := RouterEvent{RootID: rootID, TaskID: taskID, RunID: run.ID, Kind: RouterEventStepObserved, InstanceKey: stepID, TurnID: turnID, Summary: summary, PayloadJSON: string(raw), StepID: stepID, StepKind: kind, StepSeq: seq, CreatedAt: time.Now().UTC()}
+	applyRouterEventEnvelope(&ev, ev.Kind, node)
+	_, _, err = NewRouterStore(store.db).InsertEvent(ctx, ev)
+	return err
+}
+
+func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -319,7 +468,15 @@ func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore,
 		Attempt:          attempt,
 		PayloadJSON:      string(raw),
 		CreatedAt:        now.UTC(),
+		StepID:           stepID,
+		StepKind:         stepKind,
+		StepSeq:          stepSeq,
 	}
+	var nodeRun *NodeRun
+	if len(node) > 0 {
+		nodeRun = node[0]
+	}
+	applyRouterEventEnvelope(&ev, kind, nodeRun)
 	return NewRouterStore(store.db).InsertEvent(ctx, ev)
 }
 

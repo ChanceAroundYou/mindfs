@@ -152,6 +152,9 @@ func (s *WorkflowStore) ApplyVersionForSync(v WorkflowVersion) error {
 		}
 		return fmt.Errorf("%w: %s", ErrWorkflowVersionImmutable, version)
 	}
+	if err := validateWorkflowParameterBindings(v.Graph, v.Parameters, "sync workflow version "+version); err != nil {
+		return err
+	}
 	cp := v
 	f.Versions[version] = &cp
 	if f.NextSeq[id] < seq {

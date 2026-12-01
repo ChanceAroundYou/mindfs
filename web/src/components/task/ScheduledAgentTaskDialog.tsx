@@ -1,5 +1,6 @@
 import React from "react";
 import { AgentSelector } from "../agent/AgentSelector";
+import { Select } from "../common/Select";
 import { has1MSuffix, resolveEffortOnSwitch, resolveLongContextOnSwitch, strip1MSuffix, with1MSuffix } from "../action/modelUtils";
 import { useI18n } from "../../i18n/index";
 import {
@@ -7,7 +8,7 @@ import {
   fieldStyle,
 } from "./ScheduledCronEditor";
 import { useScheduledAgentTaskDialog } from "./useScheduledAgentTaskDialog";
-import { menuButtonStyle, strategyButtonStyle } from "../../shared/styles";
+import { menuButtonStyle } from "../../shared/styles";
 import type { AgentStatus } from "../../shared/agentTypes";
 import { ScheduledAgentTaskList } from "./ScheduledAgentTaskList";
 
@@ -34,6 +35,10 @@ export function ScheduledAgentTaskDialog({
     loading,
     saving,
     error,
+    versionsError,
+    versionUnpublished,
+    workflowOptions,
+    versionOptions,
     runningTaskId,
     dialogBodyRef,
     startCreate,
@@ -69,45 +74,70 @@ export function ScheduledAgentTaskDialog({
           style={fieldStyle}
         />
       </label>
+      <label
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          fontSize: 12,
+          color: "var(--text-secondary)",
+        }}
+      >
+        {t("scheduled.workflow")}
+        <Select
+          value={form.workflow_id}
+          ariaLabel={t("scheduled.workflow")}
+          onChange={(workflowID) =>
+            setForm((prev) => ({
+              ...prev,
+              workflow_id: workflowID,
+              workflow_version_id: "",
+            }))
+          }
+          options={[
+            { value: "", label: t("scheduled.selectWorkflow") },
+            ...workflowOptions.map((workflowID) => ({ value: workflowID, label: workflowID })),
+          ]}
+          placeholder={t("scheduled.selectWorkflow")}
+        />
+      </label>
+      <label
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          fontSize: 12,
+          color: "var(--text-secondary)",
+        }}
+      >
+        {t("scheduled.workflowVersion")}
+        <Select
+          value={form.workflow_version_id}
+          ariaLabel={t("scheduled.workflowVersion")}
+          disabled={!form.workflow_id}
+          onChange={(workflowVersionID) =>
+            setForm((prev) => ({ ...prev, workflow_version_id: workflowVersionID }))
+          }
+          options={[
+            { value: "", label: t("scheduled.selectVersion") },
+            ...versionOptions.map((version) => ({ value: version, label: version })),
+          ]}
+          placeholder={t("scheduled.selectVersion")}
+        />
+        {versionUnpublished ? (
+          <span style={{ color: "#b91c1c" }}>{t("scheduled.versionUnpublished")}</span>
+        ) : null}
+      </label>
+      {versionsError ? (
+        <div style={{ color: "#b91c1c", fontSize: 12 }}>
+          {t("scheduled.workflowVersionsFailed", { error: versionsError })}
+        </div>
+      ) : null}
       <CronEditor
         label={t("scheduled.taskCron")}
         value={form.task_cron}
         onChange={(value) => setForm((prev) => ({ ...prev, task_cron: value }))}
         placeholder="0 9 * * 1-5"
-      />
-      <CronEditor
-        label={t("scheduled.newSessionPlan")}
-        value={form.new_session_cron}
-        onChange={(value) =>
-          setForm((prev) => ({ ...prev, new_session_cron: value }))
-        }
-        placeholder="     "
-        allowEmpty
-        headerRight={
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                setForm((prev) => ({
-                  ...prev,
-                  new_session_cron: prev.task_cron,
-                }))
-              }
-              style={strategyButtonStyle}
-            >
-              {t("scheduled.alwaysNewSession")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setForm((prev) => ({ ...prev, new_session_cron: "" }))
-              }
-              style={strategyButtonStyle}
-            >
-              {t("scheduled.alwaysReuseSession")}
-            </button>
-          </>
-        }
       />
       <label
         style={{

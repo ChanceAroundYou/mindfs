@@ -18,6 +18,12 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	if s == nil || store == nil || run == nil {
 		return NodeRun{}, errors.New("workflow service, store and run required")
 	}
+	// Task 10：节点执行由节点在 DAG 中的角色授权。放在 claim 与 workspace
+	// 之前，越权的 Leader/引擎节点拿不到任何运行期副作用；拒绝理由是带
+	// role/capability/actor 的 TeamPermissionDeniedError。
+	if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {
+		return NodeRun{}, err
+	}
 	if node.Kind != NodeKindAgent {
 		return NodeRun{}, fmt.Errorf("node %q is %s, not agent", node.ID, node.Kind)
 	}
@@ -30,10 +36,21 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	// 落行的是**实际会跑的档**：节点 params 优先，其次继承 workflow 默认模型。
 	// 运行视图与 Router 的 inspect_run 都读这张行，写裸 params 会让「继承默认」
 	// 的节点显示成没设模型。
-	profile := run.Graph.AgentProfileFor(node)
-	nodeRun.Agent = profile.Agent
-	nodeRun.Harness = profile.Harness
-	nodeRun.Model = profile.Model
+	//
+	// Task 9：claim 之前把实际 Connector 与能力依据冻结到行上。已有 CapabilityBasis
+	// 的行（重试/答复/恢复）直接沿用行上的选择，不按当前节点配置重新选 —— 否则
+	// 「已启动节点不可改」会把跑了一半的节点换到另一个 Connector 上。
+	if strings.TrimSpace(nodeRun.CapabilityBasis) == "" {
+		profile := run.Graph.AgentProfileFor(node)
+		resolved, basis, err := ResolveWorkflowNodeConnector(profile, node)
+		if err != nil {
+			return NodeRun{}, err
+		}
+		nodeRun.Agent = resolved.Agent
+		nodeRun.Harness = resolved.Harness
+		nodeRun.Model = resolved.Model
+		nodeRun.CapabilityBasis = basis
+	}
 	nodeRun.Status = NodeRunQueued
 	if nodeRun.Input == nil {
 		nodeRun.Input = map[string]any{"prompt": node.Params["prompt"]}
@@ -327,6 +344,9 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 }
 
 func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, result WorkflowNodeResult) (NodeRun, error) {
+	if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {
+		return nodeRun, err
+	}
 	output := result.Output
 	if output == nil {
 		output = map[string]any{}
@@ -355,6 +375,9 @@ func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskSto
 }
 
 func (s *Service) finishWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, status, eventType string, output map[string]any, reason string) (NodeRun, error) {
+	if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {
+		return nodeRun, err
+	}
 	finished, err := s.persistWorkflowNodeTerminal(ctx, store, nodeRun, status, eventType, output, reason)
 	if err != nil {
 		return finished, err

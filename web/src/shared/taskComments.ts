@@ -4,6 +4,8 @@
 // （web/tests/reviewer-architecture-rules.test.mjs 钉住）。类型与纯函数放这里，
 // 带副作用的取数留在 services/task/runView.ts。
 
+import type { I18nContextValue } from "../i18n/types";
+
 export type WorkflowChoice = "specified" | "disabled" | "empty";
 
 // 对话式 Agent 回复的生命周期状态（kanban.ActivityStatus*）。
@@ -66,13 +68,78 @@ export type WorkflowRunPayload = {
   updated_at?: string;
 };
 
+/** Compact diagnostic projection rebuilt from the router event ledger. */
+export type RouterRunProjectionPayload = {
+  run_id: string;
+  task_id: string;
+  status: string;
+  segments: RouterExecutionSegmentPayload[];
+  turns: RouterAgentTurnPayload[];
+  // Additive: older projections have no steps (or explicitly null steps).
+  steps?: RouterStepPayload[] | null;
+};
+
+export type RouterStepPayload = {
+  step_id: string;
+  turn_id: string;
+  kind: "tool" | "file" | "gate" | "reply";
+  seq: number;
+  event_ids: string[];
+};
+
+/** Step kinds use the existing RunTimeline locale domain. */
+export function routerStepLabel(kind: unknown, t: I18nContextValue["t"]): string {
+  switch (kind) {
+    case "tool": return t("task.runTimeline.step.tool");
+    case "file": return t("task.runTimeline.step.file");
+    case "gate": return t("task.runTimeline.step.gate");
+    case "reply": return t("task.runTimeline.step.reply");
+    default: return t("task.runTimeline.step.unknown");
+  }
+}
+
+/** Pick the steps owned by one Agent Turn, preserving the projection's wire order. */
+export function routerStepsForTurn(steps: unknown, turnId: string): RouterStepPayload[] {
+  if (!Array.isArray(steps) || !turnId) return [];
+  return steps.filter((step: unknown): step is RouterStepPayload => {
+    if (!step || typeof step !== "object") return false;
+    const candidate = step as Partial<RouterStepPayload>;
+    return candidate.turn_id === turnId && typeof candidate.step_id === "string" && candidate.step_id.length > 0;
+  });
+}
+
+export type RouterExecutionSegmentPayload = {
+  id: string;
+  node_id: string;
+  agent?: string;
+  harness?: string;
+  model?: string;
+  status: string;
+  turn_ids: string[];
+};
+
+export type RouterAgentTurnPayload = {
+  id: string;
+  parent_turn_id?: string;
+  parent_event_id?: string;
+  execution_segment: string;
+  agent?: string;
+  harness?: string;
+  model?: string;
+  status: string;
+  event_ids: string[];
+};
+
 /**
  * 一轮历史运行：Run 快照 + 这一轮自己的节点执行行。
  *
  * 后端 `/workflow-run/nodes` 现在按 Run 分组返回，这样多轮任务不会只剩最后一次
  * 执行（旧形状把 `runs` 省掉时，展示层回落到只画当前 Run）。
  */
-export type WorkflowRunNodeRuns = WorkflowRunPayload & { node_runs?: NodeRunPayload[] };
+export type WorkflowRunNodeRuns = WorkflowRunPayload & {
+  node_runs?: NodeRunPayload[];
+  trajectory?: RouterRunProjectionPayload;
+};
 
 // 后端 workflow_types.go 的 NodeRun 原样映射。展示层直接复用这一份类型
 // （runTimelineTypes 只做别名），避免两处字段各写一遍后漂移。

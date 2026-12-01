@@ -62,6 +62,12 @@ test("终态：重新打开 + 归档；worktree 还在就再给收尾", () => {
   }
 });
 
+test("只有 Workflow 失败任务提供顶部继续；legacy/direct 失败仍只能重开", () => {
+  assert.deepEqual(taskCardActions(task({ status: "fail" })), ["reopen", "archive-task"]);
+  assert.deepEqual(taskCardActions(task({ status: "fail", execution_engine: "workflow", workflow_retryable: true })), ["resume", "reopen", "archive-task"]);
+  assert.deepEqual(taskCardActions(task({ status: "waiting_user", execution_engine: "workflow", workflow_retryable: true })), ["resume", "complete", "cancel"]);
+});
+
 test("已归档：返回 + 取消归档（收尾收起）", () => {
   // 2026-11-22 用户裁定「已归档以卡片为准，卡片补『返回』」：
   // 归档卡要先能拿回活动列，所以返回与取消归档并列。

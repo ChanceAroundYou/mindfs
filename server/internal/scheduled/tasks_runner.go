@@ -7,12 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
-
-	agenttypes "mindfs/server/internal/agent/types"
-	"mindfs/server/internal/api/usecase"
-	"mindfs/server/internal/session"
 )
 
 func (s *Service) store(rootID string) (*Store, error) {
@@ -27,6 +22,21 @@ func (s *Service) store(rootID string) (*Store, error) {
 }
 
 func (s *Service) validateInput(in SaveInput) error {
+	if err := s.validateCommonInput(in); err != nil {
+		return err
+	}
+	if strings.TrimSpace(in.WorkflowID) == "" {
+		return errors.New("workflow_id required; scheduled tasks must use a saved workflow")
+	}
+	if strings.TrimSpace(in.WorkflowVersionID) == "" {
+		return errors.New("workflow_version_id required; scheduled tasks must pin a published workflow version")
+	}
+	return nil
+}
+
+// Legacy tasks were persisted before workflow bindings were required. They stay
+// editable (including disable) without a binding, but cannot be re-enabled or run.
+func (s *Service) validateCommonInput(in SaveInput) error {
 	if strings.TrimSpace(in.RootID) == "" {
 		return errors.New("root id required")
 	}
@@ -39,18 +49,11 @@ func (s *Service) validateInput(in SaveInput) error {
 	if _, err := s.parser.Parse(strings.TrimSpace(in.TaskCron)); err != nil {
 		return fmt.Errorf("invalid task crontab: %w", err)
 	}
-	if strings.TrimSpace(in.NewSessionCron) != "" {
-		if _, err := s.parser.Parse(strings.TrimSpace(in.NewSessionCron)); err != nil {
-			return fmt.Errorf("invalid new session crontab: %w", err)
-		}
-	}
-	if strings.TrimSpace(in.Agent) == "" {
-		return errors.New("agent required")
-	}
-	if strings.TrimSpace(in.Prompt) == "" {
-		return errors.New("prompt required")
-	}
 	return nil
+}
+
+func noWorkflowBinding(in SaveInput) bool {
+	return strings.TrimSpace(in.WorkflowID) == "" && strings.TrimSpace(in.WorkflowVersionID) == ""
 }
 
 func (s *Service) findTask(rootID, id string) (Task, error) {
@@ -99,163 +102,29 @@ func (s *Service) runTask(ctx context.Context, task Task, force bool) error {
 	if !force && !current.Enabled {
 		return nil
 	}
-	broadcaster := s.broadcaster
-	if broadcaster == nil {
-		err := errors.New("session activity broadcaster not configured")
+	if strings.TrimSpace(current.WorkflowID) == "" {
+		err := errors.New("legacy scheduled task requires a saved workflow")
 		_ = s.recordRunError(current, err)
 		return err
 	}
-	manager, err := s.registry.GetSessionManager(current.RootID)
-	if err != nil {
+	if strings.TrimSpace(current.WorkflowVersionID) == "" {
+		err := errors.New("workflow_version_id required; scheduled tasks must pin a published version")
 		_ = s.recordRunError(current, err)
-		broadcaster.BroadcastScheduledTaskFailed(current.RootID, current.ID, current.Name, "", err.Error())
 		return err
 	}
-	sessionKey := strings.TrimSpace(current.SessionKey)
-	if sessionKey != "" {
-		if _, err := manager.Get(ctx, sessionKey, 0); err != nil {
-			sessionKey = ""
-		}
-	}
-	if sessionKey == "" || s.shouldCreateNewSession(current, time.Now().UTC()) {
-		created, err := s.usecase.CreateSession(ctx, usecase.CreateSessionInput{
-			RootID: current.RootID,
-			Input: session.CreateInput{
-				Type:  session.TypeChat,
-				Agent: current.Agent,
-				Model: current.Model,
-				Name:  current.Name,
-			},
-		})
-		if err != nil {
-			_ = s.recordRunError(current, err)
-			broadcaster.BroadcastScheduledTaskFailed(current.RootID, current.ID, current.Name, "", err.Error())
-			return err
-		}
-		broadcaster.BroadcastSessionMetaUpdated(current.RootID, created)
-		broadcaster.BroadcastSessionCreated(current.RootID, created)
-		sessionKey = created.Key
-		resetAt := time.Now().UTC()
-		current.SessionKey = sessionKey
-		current.LastSessionResetAt = &resetAt
-		if err := s.updateTask(current.RootID, current.ID, func(t *Task) {
-			t.SessionKey = sessionKey
-			t.LastSessionResetAt = &resetAt
-			t.UpdatedAt = resetAt
-		}); err != nil {
-			return err
-		}
-	}
-	sessionName := current.Name
-	userTimestamp := time.Now().UTC()
-	// 回合身份：主会话与各子会话的 pending mindfs_id 都记下来，收尾时原样交给终结器。
-	// 没有它，done 会以无身份走「保守清」，把此后新起一轮的灯误抹（症状「灯不亮」）。
-	var turnMu sync.Mutex
-	turnIDs := map[string]string{}
-	// 子会话 pending 的父轮收尾：本轮创建的子会话若没等到 MessageDone（出错/取消/
-	// 父轮先结束），pending 会永久残留。与 ws.go 同一条纪律：用 defer 把一个终结器
-	// 覆盖全部终态边（成功与失败两条 return 都走到）。
-	var subSessionKeys []string
-	defer func() {
-		turnMu.Lock()
-		subs := append([]string(nil), subSessionKeys...)
-		ids := make(map[string]string, len(subs))
-		for _, k := range subs {
-			ids[k] = turnIDs[k]
-		}
-		turnMu.Unlock()
-		for _, subKey := range subs {
-			broadcaster.EndSessionTurn(current.RootID, subKey, "", ids[subKey])
-		}
-	}()
-	err = s.usecase.SendMessage(ctx, usecase.SendMessageInput{
-		RootID:        current.RootID,
-		Key:           sessionKey,
-		Agent:         current.Agent,
-		Model:         current.Model,
-		Mode:          current.Mode,
-		Effort:        current.Effort,
-		FastService:   current.FastService,
-		Content:       current.Prompt,
-		UserTimestamp: userTimestamp,
-		ClientCtx: usecase.ClientContext{
-			CurrentRoot: current.RootID,
-		},
-		OnStart: func(start usecase.MessageStart) {
-			id := broadcaster.BroadcastSessionUserMessageAt(current.RootID, sessionKey, session.TypeChat, sessionName, current.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, false, current.Prompt, userTimestamp, start.UserExchangeSeq, start.MindFSID)
-			turnMu.Lock()
-			turnIDs[sessionKey] = id
-			turnMu.Unlock()
-		},
-		OnUpdate: func(update agenttypes.Event) {
-			broadcaster.BroadcastSessionUpdate(current.RootID, sessionKey, update)
-		},
-		OnAgentDefaultsChanged: func(agentName string) {
-			broadcaster.BroadcastAgentStatusChanged(agentName)
-		},
-		OnSubSessionCreated: func(created *session.Session) {
-			broadcaster.BroadcastSessionMetaUpdated(current.RootID, created)
-			// 子会话同样是「新会话」：列表里要把它挂到父会话下面。发 created 才触发
-			// 前端重拉，meta.updated 不会（前端 handler 只写已缓存条目）。
-			broadcaster.BroadcastSessionCreated(current.RootID, created)
-		},
-		// 每条 attach 路径都发一枚 turn id。置 pending 并登记进 drain map —— 认领分支
-		// 此前不走 OnCreated，那条子会话没有任何代码持有它的回合，defer drain 扫不到、
-		// close() 也不终结它，pending 永久残留（线上 1792108831 的症状）。
-		OnSubAgentAttached: func(child *session.Session, turnID string) {
-			if child == nil || turnID == "" {
-				return
-			}
-			broadcaster.BroadcastSessionMetaUpdated(current.RootID, child)
-			broadcaster.BroadcastSessionCreated(current.RootID, child)
-			id := broadcaster.SetSessionPendingReply(current.RootID, child.Key, child.Name, turnID)
-			turnMu.Lock()
-			turnIDs[child.Key] = id
-			subSessionKeys = append(subSessionKeys, child.Key)
-			turnMu.Unlock()
-		},
-		// close() 自己终结自己那一轮（正常 done / 取消 / FinishAll 都汇聚到这里），
-		// 因此漏掉 defer 快照之后才注册进来的子会话也不会永久残留。
-		OnSubAgentTurnFinished: func(sessionKey, id string) {
-			if sessionKey == "" || id == "" {
-				return
-			}
-			broadcaster.EndSessionTurn(current.RootID, sessionKey, "", id)
-		},
-		OnSubSessionUpdate: func(sessionKey string, update agenttypes.Event) {
-			broadcaster.BroadcastSessionUpdate(current.RootID, sessionKey, update)
-			if update.Type == agenttypes.EventTypeMessageDone {
-				turnMu.Lock()
-				id := turnIDs[sessionKey]
-				turnMu.Unlock()
-				broadcaster.EndSessionTurn(current.RootID, sessionKey, "", id)
-			}
-		},
-	})
-	now := time.Now().UTC()
-	turnMu.Lock()
-	mainID := turnIDs[sessionKey]
-	turnMu.Unlock()
-	if err != nil {
-		broadcaster.BroadcastSessionError(current.RootID, sessionKey, err.Error())
-		broadcaster.EndSessionTurn(current.RootID, sessionKey, "scheduled:"+current.ID, mainID)
-		broadcaster.BroadcastScheduledTaskFailed(current.RootID, current.ID, current.Name, sessionKey, err.Error())
-		_ = s.updateTask(current.RootID, current.ID, func(t *Task) {
-			t.LastRunAt = &now
-			t.LastError = err.Error()
-			t.UpdatedAt = now
-		})
+	if s.workflowRunner == nil {
+		err := errors.New("saved workflow runner not configured")
+		_ = s.recordRunError(current, err)
 		return err
 	}
-	broadcaster.EndSessionTurn(current.RootID, sessionKey, "scheduled:"+current.ID, mainID)
-	broadcaster.BroadcastScheduledTaskDone(current.RootID, current.ID, current.Name, sessionKey, "")
-	return s.updateTask(current.RootID, current.ID, func(t *Task) {
-		t.SessionKey = sessionKey
-		t.LastRunAt = &now
-		t.LastSuccessAt = &now
-		t.LastError = ""
-		t.UpdatedAt = now
-	})
+	if err := s.workflowRunner.RunSavedWorkflow(ctx, current.RootID, current.WorkflowID, current.WorkflowVersionID); err != nil {
+		_ = s.recordRunError(current, err)
+		return err
+	}
+	// RunSavedWorkflow 返回 nil 只表示异步 Workflow driver 已接受本次派发，
+	// 节点结果与整条 Workflow 的完成状态要由 Run/Step 轨迹承担。
+	_ = s.recordRunAccepted(current)
+	return nil
 }
 
 func (s *Service) recordRunError(task Task, err error) error {
@@ -263,6 +132,17 @@ func (s *Service) recordRunError(task Task, err error) error {
 	return s.updateTask(task.RootID, task.ID, func(t *Task) {
 		t.LastRunAt = &now
 		t.LastError = err.Error()
+		t.UpdatedAt = now
+	})
+}
+
+func (s *Service) recordRunAccepted(task Task) error {
+	now := time.Now().UTC()
+	return s.updateTask(task.RootID, task.ID, func(t *Task) {
+		t.LastRunAt = &now
+		// 没有 Workflow 完成回调，这里不能写 LastSuccessAt：异步节点稍后失败
+		// 时调度列表仍显示成功会让 Run/Step 轨迹与状态互相矛盾。
+		t.LastError = ""
 		t.UpdatedAt = now
 	})
 }
@@ -286,21 +166,6 @@ func (s *Service) updateTask(rootID, id string, update func(*Task)) error {
 	return errors.New("task not found")
 }
 
-func (s *Service) shouldCreateNewSession(task Task, now time.Time) bool {
-	if strings.TrimSpace(task.NewSessionCron) == "" {
-		return false
-	}
-	schedule, err := s.parser.Parse(strings.TrimSpace(task.NewSessionCron))
-	if err != nil {
-		return false
-	}
-	if task.LastSessionResetAt == nil || task.LastSessionResetAt.IsZero() {
-		return true
-	}
-	next := schedule.Next(task.LastSessionResetAt.UTC())
-	return !next.After(now)
-}
-
 func (s *Service) decorateTask(task *Task) {
 	if task == nil {
 		return
@@ -308,16 +173,6 @@ func (s *Service) decorateTask(task *Task) {
 	if schedule, err := s.parser.Parse(strings.TrimSpace(task.TaskCron)); err == nil {
 		next := schedule.Next(time.Now())
 		task.NextRunAt = &next
-	}
-	if strings.TrimSpace(task.NewSessionCron) != "" {
-		if schedule, err := s.parser.Parse(strings.TrimSpace(task.NewSessionCron)); err == nil {
-			base := time.Now()
-			if task.LastSessionResetAt != nil && !task.LastSessionResetAt.IsZero() {
-				base = task.LastSessionResetAt.UTC()
-			}
-			next := schedule.Next(base)
-			task.NextNewSessionAt = &next
-		}
 	}
 	s.mu.Lock()
 	task.Running = s.running[task.RootID+":"+task.ID]

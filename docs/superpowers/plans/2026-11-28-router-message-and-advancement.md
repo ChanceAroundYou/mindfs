@@ -1,5 +1,9 @@
 # Router 消息与推进 Implementation Plan
 
+> 状态（2026-11-30 对账）：收敛稿阶段 A 的实现已提交（G-TA：`d31ef410`、`8caaeafb`、`514326b7`、`a6115c98`、`f794c737`、`39e77faa`；跨触发进度去重补测 `5ee957b6`）。原 checklist 复选框未回填是执行记录状态，不代表代码缺失。本计划只覆盖阶段 A；Run / Step 轨迹、Team 与调度由 `2026-11-29-dynamic-workflow-run-trajectory.md` 承接，最终门禁与验收在其 Task 7 收口，不宣称 A–D 全部完成。
+
+> Scope IDs: G-TA（claimed 2026-11-29T13:22Z）
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把 `turn_settled` / `run_settled` 从「自动收口」改成可继续的检查点，让消息按价值选择、只在收口写总结、30 分钟内不重复，并为长任务增加 30 分钟固定心跳探针。
@@ -29,6 +33,9 @@
 3. `turn_settled` 只有 progress、任务还没收口：不能写卡片摘要；只有显式 summary 或终态 run 结算才写。→ Task 2 `TestSettleSummaryRequiresExplicitSummaryUnlessClosing` 与集成测试。
 4. 30 分钟内刚有 Router 可见汇报：心跳不能提前触发；上次心跳后 30 分钟才允许下一次。→ Task 3 `TestClassifyTaskHealthHeartbeatAnchor`。
 5. 同一段 progress 在不同触发类型下重复：必须隐藏；同样正文的 summary 仍要落卡片。→ Task 4 `TestRepeatedReportIgnoresTriggerKind` 与集成测试。
+6. 同一运行期事件重复投递：继续动作必须按稳定事件身份幂等，不能重复启动 Agent 或 Workflow。
+7. `run_stalled` / `direct_stalled` 只允许观察、汇报或升级，不自动继续；`turn_stalled` 才属于可继续检查点。
+8. `turn_heartbeat` 的首条实况不受普通重复 progress 去重隐藏，同一 heartbeat 事件重复投递仍只产生一条。
 
 ## File Structure
 

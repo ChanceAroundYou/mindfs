@@ -40,6 +40,16 @@ type WorkflowMeta struct {
 	UseCases          []string `json:"use_cases"`
 	Tags              []string `json:"tags"`
 	AutoSelectEnabled bool     `json:"auto_select_enabled"`
+	// SourceRunID/SourceNodes trace a reusable workflow back to the successful
+	// execution that produced it. They live in the existing control-plane meta
+	// record so publishing does not introduce a second version protocol.
+	SourceRunID string                      `json:"source_run_id,omitempty"`
+	SourceNodes []WorkflowPublishSourceNode `json:"source_nodes,omitempty"`
+	// Task 11：保存时提取的参数与成功 Run 的 artifact/权限证据。它们属于普通
+	// Workflow 元数据，不新增版本或调度协议。
+	Parameters         []WorkflowParameter `json:"parameters,omitempty"`
+	SourceArtifactRefs []string            `json:"source_artifact_refs,omitempty"`
+	SourcePermissions  []string            `json:"source_permissions,omitempty"`
 }
 
 type WorkflowStore struct {
@@ -190,6 +200,7 @@ func (s *WorkflowStore) UpdateDraft(ctx context.Context, workflowID, baseRevisio
 	seq := f.NextSeq[workflowID] + 1
 	d.Revision = fmt.Sprintf("r%d", seq)
 	d.Graph = graph
+	d.Parameters = filterWorkflowParametersReferencedByGraph(d.Parameters, graph)
 	d.Author = author
 	d.UpdatedAt = s.nowT()
 	f.NextSeq[workflowID] = seq
@@ -202,11 +213,24 @@ func (s *WorkflowStore) UpdateDraft(ctx context.Context, workflowID, baseRevisio
 // PublishDraft publishes only if confirmedRevision == current draft revision.
 // Old confirmations cannot publish new content (they fail with ErrPublishStale).
 func (s *WorkflowStore) PublishDraft(ctx context.Context, workflowID, confirmedRevision, publishedBy string) (WorkflowVersion, error) {
+	return s.PublishDraftWithParameters(ctx, workflowID, confirmedRevision, publishedBy, nil)
+}
+
+// PublishDraftWithParameters 与 PublishDraft 相同，但把 Task 11 提取的参数
+// 冻结到版本上。params == nil 表示沿用草稿已有的参数；非 nil 时以请求为准。
+func (s *WorkflowStore) PublishDraftWithParameters(ctx context.Context, workflowID, confirmedRevision, publishedBy string, params []WorkflowParameter) (WorkflowVersion, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.loadLocked()
 	if err != nil {
 		return WorkflowVersion{}, err
+	}
+	if params != nil {
+		d, ok := f.Drafts[workflowID]
+		if !ok {
+			return WorkflowVersion{}, ErrDraftNotFound
+		}
+		d.Parameters = append([]WorkflowParameter(nil), params...)
 	}
 	v, err := s.publishDraftLocked(f, workflowID, confirmedRevision, publishedBy)
 	if err != nil {
@@ -242,8 +266,17 @@ func (s *WorkflowStore) publishDraftLocked(f *workflowFile, workflowID, confirme
 	}
 	// deep copy graph so later draft edits cannot mutate the published version
 	graphCopy := cloneGraph(d.Graph)
-	v := &WorkflowVersion{Version: verID, WorkflowID: workflowID, Revision: d.Revision, Graph: graphCopy, Author: d.Author, PublishedBy: publishedBy, PublishedAt: s.nowT()}
+	params := filterWorkflowParametersReferencedByGraph(d.Parameters, graphCopy)
+	// 发布是 {param.*} 的冻结点：引用没有值或占位符畸形时拒绝写出版本，
+	// 否则新 Run 会把这些字面量直接交给 Agent。
+	if err := validateWorkflowParameterBindings(graphCopy, params, "publish workflow "+workflowID); err != nil {
+		return WorkflowVersion{}, err
+	}
+	v := &WorkflowVersion{Version: verID, WorkflowID: workflowID, Revision: d.Revision, Graph: graphCopy, Parameters: params, Author: d.Author, PublishedBy: publishedBy, PublishedAt: s.nowT()}
 	f.Versions[verID] = v
+	if meta, ok := f.Meta[workflowID]; ok {
+		meta.Parameters = append([]WorkflowParameter(nil), params...)
+	}
 	return *v, nil
 }
 

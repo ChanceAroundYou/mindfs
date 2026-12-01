@@ -324,6 +324,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	err := uc.SendMessage(msgCtx, usecase.SendMessageInput{
 		RootID:          rootID,
 		RuntimeRootPath: job.RuntimeRootPath,
+		Router:          h.AppContext.Kanban,
 		Key:             key,
 		Agent:           job.User.Agent,
 		Model:           job.User.Model,

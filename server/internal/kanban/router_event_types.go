@@ -21,6 +21,8 @@ const (
 	RouterEventRunSettled       RouterEventKind = "run_settled"
 	RouterEventRunFailed        RouterEventKind = "run_failed"
 	RouterEventGateWaiting      RouterEventKind = "gate_waiting"
+	RouterEventGateDecided      RouterEventKind = "gate_decided"
+	RouterEventStepObserved     RouterEventKind = "step_observed"
 	RouterEventRunStalled       RouterEventKind = "run_stalled"
 	RouterEventStartupReconcile RouterEventKind = "startup_reconcile"
 	// S3：直连回合没有 Run，回复行卡在 running 而主会话已空闲。
@@ -33,12 +35,33 @@ const (
 	RouterEventTurnSettled RouterEventKind = "turn_settled"
 	// 任务级巡检（W3）：会话回合在飞却没有产出，或任务写着 running 而底下什么都
 	// 没了。两者都没有 Run，由 taskHealthSweep 按 5 分钟桶去重后写入。
-	RouterEventTurnStalled  RouterEventKind = "turn_stalled"
-	RouterEventTaskOrphaned RouterEventKind = "task_orphaned"
+	RouterEventTurnStalled RouterEventKind = "turn_stalled"
+	// W3：长任务每 30 分钟没有用户可见汇报时的进度探针。
+	RouterEventTurnHeartbeat RouterEventKind = "turn_heartbeat"
+	RouterEventTaskOrphaned  RouterEventKind = "task_orphaned"
 	// 重启恢复（W3）：重启把在飞回合带走之后补发的事件，W3-3 由
 	// settleOrphanDirectReplies 写入，Router 据此决定重试或告知用户。
 	RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"
 )
+
+// RouterStepKind 是事件所属 Step 的类型。空值表示旧事件，不参与 Step 投影。
+type RouterStepKind string
+
+const (
+	RouterStepKindTool  RouterStepKind = "tool"
+	RouterStepKindFile  RouterStepKind = "file"
+	RouterStepKindGate  RouterStepKind = "gate"
+	RouterStepKindReply RouterStepKind = "reply"
+)
+
+func knownRouterStepKind(kind RouterStepKind) bool {
+	switch kind {
+	case RouterStepKindTool, RouterStepKindFile, RouterStepKindGate, RouterStepKindReply:
+		return true
+	default:
+		return false
+	}
+}
 
 const (
 	RouterEventPending = "pending"
@@ -71,10 +94,27 @@ type RouterEvent struct {
 	UniqueKey        string // taskID\x00runID\x00kind\x00InstanceKey
 	UserActivityID   string // originating user activity
 	TurnID           string // 确定性 turn 标识（同一实例稳定）
+	ParentTurnID     string // 可选：父 Agent Turn；空表示根，未知父不报错也不补造
 	ChainDepth       int    // 原始留言链深度，入口留言=0
 	SourceDecisionID string // 产生该事件的 Router 决策（可空）
 	Attempt          int    // gate/stall 相关 attempt，其他为 0
-	PayloadJSON      string // 有界 JSON，不放大转录/文件/密钥
+	EventSchema      string
+	Category         string
+	Subtype          string
+	ParentEventID    string
+	NodeID           string
+	ExecutionSegment string
+	Agent            string
+	Harness          string
+	Model            string
+	Trigger          string
+	Purpose          string
+	Summary          string
+	ArtifactRef      string
+	PayloadJSON      string         // 有界 JSON，不放大转录/文件/密钥
+	StepID           string         // 稳定 Step 身份；旧事件为空
+	StepKind         RouterStepKind // tool/file/gate/reply；旧事件为空
+	StepSeq          int            // 展示顺序；<=0 表示未提供
 	Status           string
 	ClaimedBy        string
 	ClaimedAt        time.Time
@@ -108,6 +148,12 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 			return "", fmt.Errorf("router event %s requires a run id", kind)
 		}
 		return runID, nil
+	case RouterEventGateDecided:
+		nodeRunID = strings.TrimSpace(nodeRunID)
+		if runID == "" || nodeRunID == "" {
+			return "", errors.New("router event gate_decided requires run and node run ids")
+		}
+		return nodeRunID, nil
 	case RouterEventRunFailed:
 		if runID == "" {
 			return "", fmt.Errorf("router event %s requires a run id", kind)
@@ -143,7 +189,13 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 	case RouterEventTurnSettled:
 		// 实例键是会话回合 id，签名里没有这个维度。
 		return "", errors.New("router event turn_settled uses RouterEventTurnInstanceKey")
-	case RouterEventTurnStalled, RouterEventTaskOrphaned:
+	case RouterEventStepObserved:
+		nodeRunID = strings.TrimSpace(nodeRunID)
+		if runID == "" || nodeRunID == "" {
+			return "", errors.New("router event step_observed requires run and Step identity")
+		}
+		return nodeRunID, nil
+	case RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat:
 		// 实例键按任务/回复 + 5 分钟桶，签名里没有这个维度。
 		return "", errors.New("router event health kinds use routerEventHealthInstanceKey")
 	case RouterEventTurnInterrupted:
@@ -157,10 +209,10 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 // knownRouterEventKind 报告 kind 是否是本版认识的事件类型。
 func knownRouterEventKind(kind RouterEventKind) bool {
 	switch kind {
-	case RouterEventRunSettled, RouterEventRunFailed, RouterEventGateWaiting,
+	case RouterEventRunSettled, RouterEventRunFailed, RouterEventGateWaiting, RouterEventGateDecided, RouterEventStepObserved,
 		RouterEventRunStalled, RouterEventStartupReconcile, RouterEventDirectStalled,
 		RouterEventCompletionBlocked, RouterEventTurnSettled,
-		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnInterrupted:
+		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
 		return true
 	default:
 		return false

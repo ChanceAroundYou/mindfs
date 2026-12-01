@@ -391,6 +391,21 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if run.Revision != baseRevision {
 		return ErrRunConflict
 	}
+	// 运行图是创建点绑定完成的快照。只检查新增或改动的节点：未改动的节点
+	// 即使带着历史字面量也不再回头判定；新增/改动的参数里出现任何 {param.*}
+	// 都拒绝，避免把模板写回已绑定的运行图。
+	storedNodes := make(map[string]WorkflowNode, len(run.Graph.Nodes))
+	for _, node := range run.Graph.Nodes {
+		storedNodes[node.ID] = node
+	}
+	for _, node := range graph.Nodes {
+		if old, ok := storedNodes[node.ID]; ok && workflowNodeParamsEquivalent(old, node) {
+			continue
+		}
+		if workflowParamsContainParameterPlaceholder(node.Params) {
+			return fmt.Errorf("%s：节点 %s 的参数含 {param.*}", workflowRunBoundSnapshotMessage, node.ID)
+		}
+	}
 	// 完成契约是 Run 创建时快照下来的核对标准。跑到一半改它，等于把「做完
 	// 的标准」挪到已经发生的事实之后 —— 之前判过的证据全部作废。要换标准就
 	// 开新一轮 Run。

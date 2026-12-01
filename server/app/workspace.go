@@ -375,8 +375,9 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 			log.Printf("[pins] empty-workspace.init.error err=%v", pinErr)
 		}
 	}
-	services.Scheduled = scheduled.NewService(services, services)
+	services.Scheduled = scheduled.NewService(services)
 	services.Kanban = kanban.NewService(services)
+	services.Scheduled.SetWorkflowRunner(services)
 	// 空工作区同样要能广播对话式活动事件（Task 7）；hub 每账户独立。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
 	services.Kanban.SetRunner(services)

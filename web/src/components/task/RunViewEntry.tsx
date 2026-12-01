@@ -100,7 +100,7 @@ export function RunViewEntry({
       ) : null}
       {runs !== null ? (
         groups.length === 0 ? (
-          <RunTimeline nodeRuns={[]} />
+        <RunTimeline nodeRuns={[]} />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {groups.map((group) => (
@@ -114,6 +114,7 @@ export function RunViewEntry({
                   nodeRuns={group.nodeRuns}
                   nodeNames={group.nodeNames}
                   nodeKinds={group.nodeKinds}
+                  trajectory={group.trajectory}
                   onOpenSession={onOpenSession}
                   decidingNodeRunId={decidingNodeRunId}
                   onDecideGate={(nodeRun, decision) => void decideGate(nodeRun, decision)}

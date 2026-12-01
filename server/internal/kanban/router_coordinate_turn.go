@@ -471,6 +471,21 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			// run_settled / completion_blocked）本来就是收尾时机，不该要求
 			// supervision 观测块。
 			continue
+		case RouterActionMessageAgent, RouterActionRunWorkflow:
+			if brief == nil || !routerTurnAllowsContinuation(brief.Trigger.Kind) {
+				return fmt.Errorf("%s is not allowed for runtime event turns", action.Kind)
+			}
+			if brief.Task.Status == StatusPaused || isTerminalStatus(brief.Task.Status) {
+				return fmt.Errorf("%s is not allowed on a %s task", action.Kind, brief.Task.Status)
+			}
+			if brief.ActiveExecution != nil {
+				return fmt.Errorf("%s is not allowed while an execution is active", action.Kind)
+			}
+			if brief.Trigger.Kind == RouterTriggerRunSettled &&
+				(brief.LatestRun == nil || (brief.Trigger.Ref != "" && brief.LatestRun.ID != brief.Trigger.Ref)) {
+				return fmt.Errorf("%s is not allowed for a stale run event", action.Kind)
+			}
+			continue
 		case RouterActionFinishWorktree:
 			// 任务结算回合本身就是收尾时机，不需要监管观测块。
 			continue

@@ -77,11 +77,11 @@ func (s *ActivityService) settledRunSucceeded(ctx context.Context, decision *Rou
 	return ProjectStatusFromRun(run) == StatusSuccess
 }
 
-// settleSummaryActionSeq 决定结算回合里哪一条 say 承担总结：模型显式写了
-// purpose=summary 就用它；只写了 progress/chat（线上补偿回合的实测形态）时
-// 取最后一条 say。没有 say 返回 -1。
-func settleSummaryActionSeq(decision *RouterDecision) int {
-	if decision == nil {
+// settleSummaryActionSeq chooses the say that owns the task summary. Explicit
+// summaries are accepted at settlement points. A progress/chat fallback is
+// accepted only when a run has actually reached a terminal task status.
+func settleSummaryActionSeq(decision *RouterDecision, task Task) int {
+	if decision == nil || decisionHasHandoff(decision) {
 		return -1
 	}
 	last := -1
@@ -94,7 +94,17 @@ func settleSummaryActionSeq(decision *RouterDecision) int {
 		}
 		last = action.Seq
 	}
-	return last
+	if last >= 0 && summaryFallbackAllowed(decision, task) {
+		return last
+	}
+	return -1
+}
+
+func summaryFallbackAllowed(decision *RouterDecision, task Task) bool {
+	if decision == nil {
+		return false
+	}
+	return decision.TriggerKind == RouterTriggerRunSettled && isTerminalStatus(task.Status)
 }
 
 // decisionHasHandoff 报告这一轮是否把活交给了别的执行者。带执行动作时同一轮里

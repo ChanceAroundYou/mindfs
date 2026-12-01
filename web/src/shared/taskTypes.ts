@@ -20,6 +20,9 @@ export type KanbanTask = {
   worktree_branch_mode?: "new" | "existing";
   worktree_branch?: string;
   status: TaskStatus;
+  execution_engine?: "legacy" | "workflow" | string;
+  workflow_run_id?: string;
+  workflow_retryable?: boolean;
   main_session_key?: string;
   /**
    * 最近一轮结算后的可读结果（成功摘要是节点汇报，失败/等待是原因）。

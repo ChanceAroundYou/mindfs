@@ -89,6 +89,49 @@ func TestRouterEventInsertDeduplicatesByUniqueKey(t *testing.T) {
 	}
 }
 
+func TestRouterEventEnvelopeRoundTripsAndDefaultsLegacyFields(t *testing.T) {
+	store := newRouterEventStore(t)
+	ev := baseRouterEvent(RouterEventTurnSettled, "turn-envelope")
+	ev.EventSchema = "router.event/v1"
+	ev.Category = "lifecycle"
+	ev.Subtype = "turn_settled"
+	ev.ParentEventID = "revt-parent"
+	ev.NodeID = "node-a"
+	ev.ExecutionSegment = "seg-1"
+	ev.Agent = "agent-a"
+	ev.Harness = "claude"
+	ev.Model = "sonnet"
+	ev.Trigger = "turn_settled"
+	ev.Purpose = "progress"
+	ev.Summary = "node completed"
+	ev.ArtifactRef = "artifact://report"
+	got := mustInsertRouterEvent(t, store, ev)
+	loaded, err := store.eventByUniqueKey(context.Background(), got.UniqueKey)
+	if err != nil {
+		t.Fatalf("GetEvent: %v", err)
+	}
+	for name, pair := range map[string][2]string{
+		"event_schema":      [2]string{ev.EventSchema, loaded.EventSchema},
+		"category":          [2]string{ev.Category, loaded.Category},
+		"subtype":           [2]string{ev.Subtype, loaded.Subtype},
+		"parent_event_id":   [2]string{ev.ParentEventID, loaded.ParentEventID},
+		"node_id":           [2]string{ev.NodeID, loaded.NodeID},
+		"execution_segment": [2]string{ev.ExecutionSegment, loaded.ExecutionSegment},
+		"agent":             [2]string{ev.Agent, loaded.Agent},
+		"harness":           [2]string{ev.Harness, loaded.Harness},
+		"model":             [2]string{ev.Model, loaded.Model},
+		"trigger":           [2]string{ev.Trigger, loaded.Trigger},
+		"purpose":           [2]string{ev.Purpose, loaded.Purpose},
+		"summary":           [2]string{ev.Summary, loaded.Summary},
+		"artifact_ref":      [2]string{ev.ArtifactRef, loaded.ArtifactRef},
+	} {
+		want, actual := pair[0], pair[1]
+		if actual != want {
+			t.Errorf("%s = %q, want %q", name, actual, want)
+		}
+	}
+}
+
 // 行为 2：并发 ClaimEvent 同一行，恰好一个 true。
 func TestRouterEventConcurrentClaimHasSingleWinner(t *testing.T) {
 	store := newRouterEventStore(t)
@@ -457,5 +500,56 @@ func TestRouterEventListPendingStableOrder(t *testing.T) {
 	}
 	if len(limited) != 2 {
 		t.Fatalf("limit 2 returned %d rows", len(limited))
+	}
+}
+
+// 行为 N：旧行落库时的空信封保持原样，所有读路径按 Kind 补回 schema/category/subtype。
+func TestRouterEventLegacyRowsGetEnvelopeDefaultsOnRead(t *testing.T) {
+	store := newRouterEventStore(t)
+	ctx := context.Background()
+	kinds := []RouterEventKind{RouterEventTurnSettled, RouterEventRunFailed}
+	for _, kind := range kinds {
+		mustInsertRouterEvent(t, store, baseRouterEvent(kind, string(kind)))
+	}
+	assertDefaults := func(where string, events []RouterEvent, wantKinds []RouterEventKind, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
+		if len(events) != len(wantKinds) {
+			t.Fatalf("%s returned %d rows, want %d", where, len(events), len(wantKinds))
+		}
+		byKind := make(map[RouterEventKind]RouterEvent, len(events))
+		for _, ev := range events {
+			byKind[ev.Kind] = ev
+		}
+		for _, kind := range wantKinds {
+			ev, ok := byKind[kind]
+			if !ok {
+				t.Fatalf("%s missing %s", where, kind)
+			}
+			if ev.EventSchema != "router.event/v1" || ev.Category != "lifecycle" || ev.Subtype != string(kind) {
+				t.Fatalf("%s %s envelope = %q/%q/%q", where, kind, ev.EventSchema, ev.Category, ev.Subtype)
+			}
+		}
+	}
+	pending, err := store.ListPendingEvents(ctx, 10)
+	assertDefaults("ListPendingEvents", pending, kinds, err)
+	byTask, err := store.ListEventsByTask(ctx, "task-1")
+	assertDefaults("ListEventsByTask", byTask, kinds, err)
+	for _, kind := range kinds {
+		ev, err := store.eventByUniqueKey(ctx, RouterEventUniqueKey("task-1", "run-1", kind, string(kind)))
+		assertDefaults("eventByUniqueKey("+string(kind)+")", []RouterEvent{ev}, []RouterEventKind{kind}, err)
+	}
+
+	// 兼容读取不能回写：磁盘上的旧行仍然保持空信封。
+	var schema, category, subtype string
+	key := RouterEventUniqueKey("task-1", "run-1", RouterEventTurnSettled, string(RouterEventTurnSettled))
+	if err := store.db.QueryRowContext(ctx, `SELECT event_schema, category, subtype FROM router_events WHERE unique_key = ?`, key).
+		Scan(&schema, &category, &subtype); err != nil {
+		t.Fatalf("read raw legacy row: %v", err)
+	}
+	if schema != "" || category != "" || subtype != "" {
+		t.Fatalf("legacy row envelope = %q/%q/%q, want blank on disk", schema, category, subtype)
 	}
 }

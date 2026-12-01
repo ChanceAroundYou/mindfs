@@ -38,27 +38,39 @@ func (s *Store) List() ([]Task, error) {
 }
 
 type Service struct {
-	registry    usecase.Registry
-	usecase     *usecase.Service
-	broadcaster SessionActivityBroadcaster
-	parser      cron.Parser
-	cron        *cron.Cron
+	registry usecase.Registry
+	parser   cron.Parser
+	cron     *cron.Cron
 
-	mu      sync.Mutex
-	entries map[string][]cron.EntryID
-	running map[string]bool
+	mu             sync.Mutex
+	entries        map[string][]cron.EntryID
+	running        map[string]bool
+	workflowRunner WorkflowRunner
+	// workflowValidator resolves a pinned saved-workflow version outside the
+	// scheduler; validation never executes or rebuilds the workflow graph.
+	workflowValidator WorkflowValidator
 }
 
-func NewService(registry usecase.Registry, broadcaster SessionActivityBroadcaster) *Service {
+// WorkflowRunner is the only scheduler execution path. It resolves a
+// published workflow version; the scheduler never accepts an inline graph.
+type WorkflowRunner interface {
+	RunSavedWorkflow(ctx context.Context, rootID, workflowID, versionID string) error
+}
+
+// WorkflowValidator checks workflow/version ownership using the saved-workflow
+// store; the scheduler stays independent of its storage and execution details.
+type WorkflowValidator interface {
+	ValidateSavedWorkflow(ctx context.Context, workflowID, versionID string) error
+}
+
+func NewService(registry usecase.Registry) *Service {
 	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	return &Service{
-		registry:    registry,
-		usecase:     &usecase.Service{Registry: registry},
-		broadcaster: broadcaster,
-		parser:      parser,
-		cron:        cron.New(cron.WithParser(parser)),
-		entries:     map[string][]cron.EntryID{},
-		running:     map[string]bool{},
+		registry: registry,
+		parser:   parser,
+		cron:     cron.New(cron.WithParser(parser)),
+		entries:  map[string][]cron.EntryID{},
+		running:  map[string]bool{},
 	}
 }
 
@@ -80,22 +92,57 @@ func (s *Service) Start(ctx context.Context) {
 }
 
 type SaveInput struct {
-	ID             string `json:"id"`
-	RootID         string `json:"root_id"`
-	Name           string `json:"name"`
-	Enabled        bool   `json:"enabled"`
-	TaskCron       string `json:"task_cron"`
-	Agent          string `json:"agent"`
-	Model          string `json:"model"`
-	Mode           string `json:"mode"`
-	Effort         string `json:"effort"`
-	FastService    string `json:"fast_service"`
-	Prompt         string `json:"prompt"`
-	NewSessionCron string `json:"new_session_cron"`
+	ID                string `json:"id"`
+	RootID            string `json:"root_id"`
+	Name              string `json:"name"`
+	Enabled           bool   `json:"enabled"`
+	TaskCron          string `json:"task_cron"`
+	Agent             string `json:"agent"`
+	Model             string `json:"model"`
+	Mode              string `json:"mode"`
+	Effort            string `json:"effort"`
+	FastService       string `json:"fast_service"`
+	Prompt            string `json:"prompt"`
+	WorkflowID        string `json:"workflow_id"`
+	WorkflowVersionID string `json:"workflow_version_id"`
+}
+
+func (s *Service) SetWorkflowRunner(r WorkflowRunner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workflowRunner = r
+}
+
+func (s *Service) SetWorkflowValidator(v WorkflowValidator) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workflowValidator = v
+}
+
+func (s *Service) validateWorkflow(ctx context.Context, in SaveInput) error {
+	s.mu.Lock()
+	validator := s.workflowValidator
+	runner := s.workflowRunner
+	s.mu.Unlock()
+	if validator == nil {
+		// Production composes only SetWorkflowRunner; the same adapter that
+		// resolves a published version at run time also validates it at save
+		// time. No separate app-side wiring or graph execution is needed.
+		if candidate, ok := runner.(WorkflowValidator); ok {
+			validator = candidate
+		}
+	}
+	if validator == nil {
+		return nil
+	}
+	return validator.ValidateSavedWorkflow(ctx, strings.TrimSpace(in.WorkflowID), strings.TrimSpace(in.WorkflowVersionID))
 }
 
 func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 	if err := s.validateInput(in); err != nil {
+		return Task{}, err
+	}
+	if err := s.validateWorkflow(ctx, in); err != nil {
 		return Task{}, err
 	}
 	store, err := s.store(in.RootID)
@@ -108,20 +155,21 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 	}
 	now := time.Now().UTC()
 	task := Task{
-		ID:             newID(),
-		RootID:         strings.TrimSpace(in.RootID),
-		Name:           strings.TrimSpace(in.Name),
-		Enabled:        in.Enabled,
-		TaskCron:       strings.TrimSpace(in.TaskCron),
-		Agent:          strings.TrimSpace(in.Agent),
-		Model:          strings.TrimSpace(in.Model),
-		Mode:           strings.TrimSpace(in.Mode),
-		Effort:         strings.TrimSpace(in.Effort),
-		FastService:    strings.TrimSpace(in.FastService),
-		Prompt:         strings.TrimSpace(in.Prompt),
-		NewSessionCron: strings.TrimSpace(in.NewSessionCron),
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:                newID(),
+		RootID:            strings.TrimSpace(in.RootID),
+		Name:              strings.TrimSpace(in.Name),
+		Enabled:           in.Enabled,
+		TaskCron:          strings.TrimSpace(in.TaskCron),
+		Agent:             strings.TrimSpace(in.Agent),
+		Model:             strings.TrimSpace(in.Model),
+		Mode:              strings.TrimSpace(in.Mode),
+		Effort:            strings.TrimSpace(in.Effort),
+		FastService:       strings.TrimSpace(in.FastService),
+		Prompt:            strings.TrimSpace(in.Prompt),
+		WorkflowID:        strings.TrimSpace(in.WorkflowID),
+		WorkflowVersionID: strings.TrimSpace(in.WorkflowVersionID),
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 	tasks = append(tasks, task)
 	if err := store.Save(tasks); err != nil {
@@ -135,11 +183,9 @@ func (s *Service) Create(ctx context.Context, in SaveInput) (Task, error) {
 }
 
 func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
-	if strings.TrimSpace(in.ID) == "" {
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
 		return Task{}, errors.New("task id required")
-	}
-	if err := s.validateInput(in); err != nil {
-		return Task{}, err
 	}
 	store, err := s.store(in.RootID)
 	if err != nil {
@@ -150,8 +196,25 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		return Task{}, err
 	}
 	for i := range tasks {
-		if tasks[i].ID != strings.TrimSpace(in.ID) {
+		if tasks[i].ID != id {
 			continue
+		}
+		legacyUpdate := noWorkflowBinding(in) && (strings.TrimSpace(tasks[i].WorkflowID) == "" ||
+			strings.TrimSpace(tasks[i].WorkflowVersionID) == "")
+		if legacyUpdate && in.Enabled && !tasks[i].Enabled {
+			return Task{}, errors.New("workflow_id required; legacy scheduled tasks cannot be re-enabled without a saved workflow")
+		}
+		if legacyUpdate {
+			if err := s.validateCommonInput(in); err != nil {
+				return Task{}, err
+			}
+		} else {
+			if err := s.validateInput(in); err != nil {
+				return Task{}, err
+			}
+			if err := s.validateWorkflow(ctx, in); err != nil {
+				return Task{}, err
+			}
 		}
 		tasks[i].Name = strings.TrimSpace(in.Name)
 		tasks[i].Enabled = in.Enabled
@@ -162,7 +225,10 @@ func (s *Service) Update(ctx context.Context, in SaveInput) (Task, error) {
 		tasks[i].Effort = strings.TrimSpace(in.Effort)
 		tasks[i].FastService = strings.TrimSpace(in.FastService)
 		tasks[i].Prompt = strings.TrimSpace(in.Prompt)
-		tasks[i].NewSessionCron = strings.TrimSpace(in.NewSessionCron)
+		if !legacyUpdate {
+			tasks[i].WorkflowID = strings.TrimSpace(in.WorkflowID)
+			tasks[i].WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
+		}
 		tasks[i].UpdatedAt = time.Now().UTC()
 		if err := store.Save(tasks); err != nil {
 			return Task{}, err
@@ -210,15 +276,13 @@ func (s *Service) RunNow(ctx context.Context, rootID, id string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	if err := s.runTask(ctx, task, true); err != nil {
-		task.LastError = err.Error()
-	}
+	runErr := s.runTask(ctx, task, true)
 	updated, err := s.findTask(rootID, id)
 	if err != nil {
 		return Task{}, err
 	}
 	s.decorateTask(&updated)
-	return updated, nil
+	return updated, runErr
 }
 
 func (s *Service) ReloadRoot(rootID string) error {
@@ -238,7 +302,9 @@ func (s *Service) ReloadRoot(rootID string) error {
 	s.mu.Unlock()
 	for _, task := range tasks {
 		task := task
-		if !task.Enabled {
+		if !task.Enabled || strings.TrimSpace(task.WorkflowID) == "" || strings.TrimSpace(task.WorkflowVersionID) == "" {
+			// Legacy/unpinned records remain readable and editable, but never
+			// enter cron until they name a pinned saved workflow version.
 			continue
 		}
 		entryID, err := s.cron.AddFunc(task.TaskCron, func() {

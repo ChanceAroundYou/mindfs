@@ -112,21 +112,23 @@ func (d WorkflowDefinition) node(id string) (WorkflowNode, bool) {
 }
 
 type WorkflowVersion struct {
-	Version     string             `json:"version"` // immutable id e.g. "wf1:v3"
-	WorkflowID  string             `json:"workflow_id"`
-	Revision    string             `json:"revision"` // draft revision this was published from
-	Graph       WorkflowDefinition `json:"graph"`
-	Author      string             `json:"author"`
-	PublishedBy string             `json:"published_by"`
-	PublishedAt time.Time          `json:"published_at"`
+	Version     string              `json:"version"` // immutable id e.g. "wf1:v3"
+	WorkflowID  string              `json:"workflow_id"`
+	Revision    string              `json:"revision"` // draft revision this was published from
+	Graph       WorkflowDefinition  `json:"graph"`
+	Parameters  []WorkflowParameter `json:"parameters,omitempty"` // Task 11：从成功 Run 提取的默认参数
+	Author      string              `json:"author"`
+	PublishedBy string              `json:"published_by"`
+	PublishedAt time.Time           `json:"published_at"`
 }
 
 type WorkflowDraft struct {
-	WorkflowID string             `json:"workflow_id"`
-	Revision   string             `json:"revision"` // current revision id, e.g. "rN"
-	Graph      WorkflowDefinition `json:"graph"`
-	Author     string             `json:"author"`
-	UpdatedAt  time.Time          `json:"updated_at"`
+	WorkflowID string              `json:"workflow_id"`
+	Revision   string              `json:"revision"` // current revision id, e.g. "rN"
+	Graph      WorkflowDefinition  `json:"graph"`
+	Parameters []WorkflowParameter `json:"parameters,omitempty"` // Task 11：发布时随版本冻结
+	Author     string              `json:"author"`
+	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
 // ResolvedRevision returns the pinned revision id for CAS / publish confirmation.
@@ -181,16 +183,21 @@ func (r *WorkflowRun) FrozenNodeIDs() map[string]bool {
 }
 
 type NodeRun struct {
-	ID         string `json:"id"`
-	RunID      string `json:"run_id"`
-	NodeID     string `json:"node_id"`
-	LoopPath   string `json:"loop_path,omitempty"` // e.g. "l/2" iteration path, empty = top-level
-	Iteration  int    `json:"iteration,omitempty"`
-	Attempt    int    `json:"attempt"`
-	Agent      string `json:"agent,omitempty"`
-	Harness    string `json:"harness,omitempty"`
-	Model      string `json:"model,omitempty"`
-	SessionKey string `json:"session_key,omitempty"`
+	ID        string `json:"id"`
+	RunID     string `json:"run_id"`
+	NodeID    string `json:"node_id"`
+	LoopPath  string `json:"loop_path,omitempty"` // e.g. "l/2" iteration path, empty = top-level
+	Iteration int    `json:"iteration,omitempty"`
+	Attempt   int    `json:"attempt"`
+	Agent     string `json:"agent,omitempty"`
+	Harness   string `json:"harness,omitempty"`
+	Model     string `json:"model,omitempty"`
+	// CapabilityBasis 是 claim 时冻结的 Connector 选择依据（JSON，见
+	// workflow_node_capability.go）。非空表示这一行已经做过能力解析：重试/恢复
+	// 必须沿用行上的 agent/harness/model，不得按当前节点配置重新选。为空只可能
+	// 出现在本次改动之前创建的老行，按旧的「直接执行节点 profile」语义处理。
+	CapabilityBasis string `json:"capability_basis,omitempty"`
+	SessionKey      string `json:"session_key,omitempty"`
 	// WorktreeID/Path/Branch 是该 NodeRun 的 workspace 归属（D16）。三者都空 =
 	// 节点使用 Task 的共享主工作树/项目根，没有独立 worktree。
 	WorktreeID     string         `json:"worktree_id,omitempty"`

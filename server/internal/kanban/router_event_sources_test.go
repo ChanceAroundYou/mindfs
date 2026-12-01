@@ -12,7 +12,80 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// T6：生命周期事件生产。断言只围绕「权威持久化状态 → 幂等事件」这一条链路。
+func TestRecordRouterToolStepForRunPreservesHistoricalNodeAttempt(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-historical", "user", map[string]string{"agent-1": NodeRunSuccess})
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "node-run-old", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: NodeRunSuccess, SessionKey: "session-old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.recordRouterActivityStepForRun(ctx, f.root.ID, "session-old", "turn-old", "tool:call-old", RouterStepKindTool, 1, "historical", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].RunID != run.ID || events[0].NodeID != "agent-1" || events[0].Attempt != 2 {
+		t.Fatalf("historical event=%+v", events)
+	}
+}
+
+func TestRecordRouterToolStepUsesCallIdentityAndDeduplicates(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
+	// Keep run live so Tool/File evidence is attached to the active execution.
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
+	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
+		t.Fatalf("RecordRouterToolStep: %v", err)
+	}
+	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
+		t.Fatalf("duplicate RecordRouterToolStep: %v", err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 1 || events[0].StepID != "tool:provider-call-7" || events[0].StepKind != RouterStepKindTool {
+		t.Fatalf("tool events = %+v, want one Tool Step keyed by provider call id", events)
+	}
+	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
+		t.Fatalf("tool event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	}
+}
+
+func TestRecordRouterFileStepUsesCanonicalPathIdentityAndDeduplicates(t *testing.T) {
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
+	ctx := context.Background()
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
+	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
+		t.Fatalf("RecordRouterFileStep: %v", err)
+	}
+	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
+		t.Fatalf("duplicate RecordRouterFileStep: %v", err)
+	}
+	events, err := f.events.ListEventsByTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 1 || events[0].StepID != "file:src/a.go" || events[0].StepKind != RouterStepKindFile {
+		t.Fatalf("file events = %+v, want one File Step keyed by canonical path", events)
+	}
+	if events[0].NodeID != "agent-1" || events[0].Attempt != 1 {
+		t.Fatalf("file event envelope = node %q attempt %d, want agent-1 attempt 1", events[0].NodeID, events[0].Attempt)
+	}
+}
 
 type routerEventFixture struct {
 	svc    *Service
@@ -540,5 +613,131 @@ func TestRouterEventSourcesMigrationRerunKeepsEvents(t *testing.T) {
 	}
 	if rows := f.list(t, "task-1"); len(rows) != 1 || rows[0].Kind != RouterEventRunSettled {
 		t.Fatalf("rows after migration rerun = %+v", rows)
+	}
+}
+
+// 行为 11：真实 stall 事件必须带 Workflow 节点执行档，并可直接投影成 segment/turn。
+func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
+	f := newRouterEventFixture(t)
+	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusRunning)
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-agent", Agent: "implementer",
+		Harness: "claude", Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
+	f.svc.SetSessionRunningProbe(func(string) bool { return false })
+	f.scan(t, base)
+	res := f.scan(t, base.Add(31*time.Second))
+	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunStalled {
+		t.Fatalf("produced = %+v, want one run_stalled", res.Produced)
+	}
+
+	events := f.list(t, "task-1")
+	if len(events) != 1 {
+		t.Fatalf("stored events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.EventSchema != "router.event/v1" || ev.Category != "lifecycle" || ev.Subtype != string(RouterEventRunStalled) {
+		t.Fatalf("event envelope = %q/%q/%q", ev.EventSchema, ev.Category, ev.Subtype)
+	}
+	if ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" || ev.Agent != "implementer" || ev.Harness != "claude" || ev.Model != "sonnet" {
+		t.Fatalf("node envelope = %#v", ev)
+	}
+	if !strings.Contains(ev.Summary, "run_stalled") || !strings.Contains(ev.Summary, "agent-1") {
+		t.Fatalf("summary = %q, want kind and node", ev.Summary)
+	}
+	if ev.ArtifactRef != "session:sess-agent" {
+		t.Fatalf("artifact_ref = %q, want session ref", ev.ArtifactRef)
+	}
+
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Segments) != 1 || len(projection.Turns) != 1 {
+		t.Fatalf("projection = %#v, want one segment and turn", projection)
+	}
+	segment, turn := projection.Segments[0], projection.Turns[0]
+	if segment.ID != "agent-1" || segment.NodeID != "agent-1" || segment.Agent != "implementer" || segment.Harness != "claude" || segment.Model != "sonnet" {
+		t.Fatalf("segment = %#v, want node metadata", segment)
+	}
+	if turn.ExecutionSegment != "agent-1" || turn.Harness != "claude" || turn.Model != "sonnet" {
+		t.Fatalf("turn = %#v, want node execution metadata", turn)
+	}
+	if len(segment.TurnIDs) != 1 || segment.TurnIDs[0] != turn.ID {
+		t.Fatalf("segment turn ids = %v, want %q", segment.TurnIDs, turn.ID)
+	}
+}
+
+func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
+	f := newRouterEventFixture(t)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusFail)
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: NodeRunFail, Agent: "implementer", Harness: "claude", Model: "sonnet"})
+	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: NodeRunFail, SessionKey: "sess-retry",
+		Agent: "implementer", Harness: "codex", Model: "opus"})
+
+	res := f.scan(t, now)
+	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunFailed {
+		t.Fatalf("produced = %+v, want one run_failed", res.Produced)
+	}
+	events := f.list(t, "task-1")
+	if len(events) != 1 {
+		t.Fatalf("stored events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.Subtype != string(RouterEventRunFailed) || ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" {
+		t.Fatalf("failure envelope = %#v", ev)
+	}
+	if ev.Harness != "codex" || ev.Model != "opus" || ev.ArtifactRef != "session:sess-retry" {
+		t.Fatalf("latest attempt metadata = %#v, want attempt 2", ev)
+	}
+
+	projection, err := ProjectRouterRun(events)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Segments) != 1 || len(projection.Turns) != 1 || projection.Segments[0].Model != "opus" || projection.Turns[0].Model != "opus" {
+		t.Fatalf("projection = %#v, want attempt 2 model on segment and turn", projection)
+	}
+}
+
+// 行为 12：Run 共享会话没有唯一节点归属，多节点共用时不能把回合随意记到某个节点上；
+// 只有节点自己绑定的会话才保留节点执行档。
+func TestRouterEventNodeRunForSessionSkipsRunSharedSession(t *testing.T) {
+	f := newRouterEventFixture(t)
+	ctx := context.Background()
+	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{
+		"agent-1": NodeRunRunning, "agent-2": NodeRunRunning,
+	})
+	if _, err := f.store.SetWorkflowRunSessionKey(ctx, "run-1", "sess-shared"); err != nil {
+		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	}
+	for _, nodeID := range []string{"agent-1", "agent-2"} {
+		f.addNodeRun(t, NodeRun{ID: "run-1:" + nodeID + "::0:1", RunID: "run-1", NodeID: nodeID,
+			Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-shared", StartedAt: base})
+	}
+	f.addNodeRun(t, NodeRun{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
+		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-gate", StartedAt: base})
+
+	node, err := routerEventNodeRunForSession(ctx, f.store, "run-1", "sess-shared")
+	if err != nil {
+		t.Fatalf("routerEventNodeRunForSession(shared): %v", err)
+	}
+	if node != nil {
+		t.Fatalf("shared session attributed to node %q, want none", node.ID)
+	}
+	node, err = routerEventNodeRunForSession(ctx, f.store, "run-1", "sess-gate")
+	if err != nil {
+		t.Fatalf("routerEventNodeRunForSession(node): %v", err)
+	}
+	if node == nil || node.ID != "run-1:gate-1::0:1" {
+		t.Fatalf("node session = %#v, want gate-1 node run", node)
 	}
 }

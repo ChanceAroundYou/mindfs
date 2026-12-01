@@ -260,6 +260,78 @@ func TestWorkflowHumanGateRequiresExplicitDecisionAndIsIdempotent(t *testing.T) 
 	if approvedEvents != 1 {
 		t.Fatalf("human_approved events = %d, want exactly 1", approvedEvents)
 	}
+
+	routerEvents, err := NewRouterStore(store.db).ListEventsByTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	gateEvents := make([]RouterEvent, 0, 2)
+	for _, ev := range routerEvents {
+		if ev.StepKind == RouterStepKindGate {
+			gateEvents = append(gateEvents, ev)
+		}
+	}
+	if len(gateEvents) != 2 {
+		t.Fatalf("gate router events = %+v, want waiting and decided evidence", gateEvents)
+	}
+	var waitingEvent, decidedEvent *RouterEvent
+	for i := range gateEvents {
+		switch gateEvents[i].Kind {
+		case RouterEventGateWaiting:
+			waitingEvent = &gateEvents[i]
+		case RouterEventGateDecided:
+			decidedEvent = &gateEvents[i]
+		}
+	}
+	if waitingEvent == nil || decidedEvent == nil || waitingEvent.StepID != decidedEvent.StepID || decidedEvent.Subtype != "approved" {
+		t.Fatalf("gate router events = %+v, want one shared Gate Step ending approved", gateEvents)
+	}
+	projection, err := ProjectRouterRun(routerEvents)
+	if err != nil {
+		t.Fatalf("ProjectRouterRun: %v", err)
+	}
+	if len(projection.Steps) != 1 || len(projection.Steps[0].EventIDs) != 2 {
+		t.Fatalf("projected Gate Step = %+v, want one Step with waiting and decision events", projection.Steps)
+	}
+	if projection.Steps[0].EventIDs[0] != waitingEvent.ID || projection.Steps[0].EventIDs[1] != decidedEvent.ID {
+		t.Fatalf("projected Gate Step event order = %+v, want waiting then decided", projection.Steps[0].EventIDs)
+	}
+}
+
+func TestWorkflowHumanGateDecisionRollsBackRouterEvidenceWithDecision(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-rollback-task", "wf-gate-rollback-run", humanGateGraph())
+	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	}
+	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
+	if err != nil || gate.Status != NodeRunWaitingUser {
+		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `
+CREATE TRIGGER fail_gate_decision_activity
+BEFORE INSERT ON task_activities
+WHEN NEW.id LIKE '%:human:approve'
+BEGIN
+  SELECT RAISE(ABORT, 'injected gate decision failure');
+END`); err != nil {
+		t.Fatalf("create failure trigger: %v", err)
+	}
+
+	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err == nil || !strings.Contains(err.Error(), "injected gate decision failure") {
+		t.Fatalf("approve err = %v, want injected transaction failure", err)
+	}
+	gate, err = store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
+	if err != nil || gate.Status != NodeRunWaitingUser {
+		t.Fatalf("gate after rollback = %#v err=%v, want waiting_user", gate, err)
+	}
+	events, err := NewRouterStore(store.db).ListEventsByTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListEventsByTask: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("router events after rollback = %+v, want none", events)
+	}
 }
 
 // HumanGate 在任务对话里是一张等待用户决定的卡：必须带 prompt/node 身份，

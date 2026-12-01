@@ -72,6 +72,24 @@ test("empty metadata adds no readable rows and string input stays hidden", () =>
   assert.doesNotMatch(html, /reason/, "empty reason adds no readable rows");
 });
 
+test("trajectory renders execution segments and Agent Turns", () => {
+  const html = renderTimeline({
+    nodeRuns: [],
+    nodeNames: { "node-a": "研究" },
+    trajectory: {
+      run_id: "run-trace",
+      task_id: "task-1",
+      status: "running",
+      segments: [{ id: "segment-a", node_id: "node-a", status: "running", turn_ids: ["turn-a"] }],
+      turns: [{ id: "turn-a", execution_segment: "segment-a", status: "running", event_ids: ["event-a"] }],
+    },
+  });
+  assert.match(html, /data-testid="run-trajectory"/);
+  assert.match(html, /研究/);
+  assert.match(html, /data-testid="agent-turn-turn-a"/);
+  assert.match(html, /event-a/);
+});
+
 // 任务 #87 第 3 条的核心：节点输出里的总结/结果/消息就是回复原文，再抄一遍
 // 只是把同一段话在同一个面板里说两次。运行视图只该显示回复里看不到的东西。
 test("prose output fields are not repeated inside the run view", () => {

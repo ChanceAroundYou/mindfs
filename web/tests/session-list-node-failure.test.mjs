@@ -54,20 +54,41 @@ assert.match(
   /s\.BroadcastSessionMetaUpdated\(exec\.RootID, created\)\s*\n\s*s\.BroadcastSessionCreated\(exec\.RootID, created\)/,
   "EnsureAgentSession (kanban) must broadcast session.created right after meta.updated",
 );
+// 2026-11 scheduled path (commit 8600fb17 "feat(scheduled): 定时任务仅运行已保存 Workflow 版本",
+// Scope: G-TB): 「删除调度包遗留的回合广播接口与死分支，由 Workflow Run 轨迹承担回合身份。」
+// 定时任务不再自己创建会话/发广播，而是委托已发布 Workflow 版本；会话在 Workflow 节点执行时创建。
+//
+// (a) server/internal/scheduled/tasks_runner.go:125
+//     if err := s.workflowRunner.RunSavedWorkflow(ctx, current.RootID, current.WorkflowID, current.WorkflowVersionID); err != nil {
 assert.match(
   scheduled,
-  /broadcaster\.BroadcastSessionMetaUpdated\(current\.RootID, created\)\s*\n\s*broadcaster\.BroadcastSessionCreated\(current\.RootID, created\)/,
-  "scheduled tasks create sessions the same way and need the same signal",
+  /s\.workflowRunner\.RunSavedWorkflow\(ctx, current\.RootID, current\.WorkflowID, current\.WorkflowVersionID\)/,
+  "scheduled runner must dispatch only through RunSavedWorkflow with the pinned published version (task.WorkflowID/WorkflowVersionID); protects: 定时任务只能跑已发布的 Workflow 版本",
 );
+// (a, identity) server/internal/scheduled/tasks_service.go:57-58
+//     type WorkflowRunner interface {
+//         RunSavedWorkflow(ctx context.Context, rootID, workflowID, versionID string) error
 assert.match(
   scheduled,
-  /OnSubSessionCreated:[\s\S]*?BroadcastSessionCreated\(current\.RootID, created\)/,
-  "sub-sessions are new sessions too — they must land in the list under their parent",
+  /type WorkflowRunner interface \{[\s\S]*?RunSavedWorkflow\(ctx context\.Context, rootID, workflowID, versionID string\) error/,
+  "WorkflowRunner contract must pin workflowID+versionID so the scheduler cannot dispatch an unpinned/ad-hoc graph; protects: 定时任务只能跑已发布的 Workflow 版本",
 );
-assert.match(
+//
+// (b) deliberate removal — scheduled package must not own session/turn broadcasting.
+// "删除调度包遗留的回合广播接口与死分支，由 Workflow Run 轨迹承担回合身份。" (8600fb17)
+assert.doesNotMatch(
   scheduled,
-  /interface \{[\s\S]*?BroadcastSessionCreated\(rootID string, sess \*session\.Session\)/,
-  "the broadcaster interface must expose session.created, or the per-account implementations won't compile",
+  /BroadcastSessionCreated|BroadcastSessionMetaUpdated/,
+  "scheduled package no longer owns session/turn broadcasting (deliberate: 8600fb17 \"feat(scheduled): 定时任务仅运行已保存 Workflow 版本\" — 删除调度包遗留的回合广播接口与死分支，由 Workflow Run 轨迹承担回合身份); protects: 定时任务跑起来的会话要出现在对话列表 / 定时任务只能跑已发布的 Workflow 版本",
+);
+//
+// (c) the same session.created signal the UI needs now comes from workflow node execution.
+// server/internal/api/appcontext_workflow.go:147
+//     s.BroadcastSessionCreated(exec.RootID, created)
+assert.match(
+  appcontext,
+  /s\.BroadcastSessionMetaUpdated\(exec\.RootID, created\)\s*\n\s*s\.BroadcastSessionCreated\(exec\.RootID, created\)/,
+  "workflow node session creation must emit session.created (same signal as before) with the run's root id; protects: 定时任务跑起来的会话要出现在对话列表",
 );
 
 // 已有的 fork 路径仍要能用同一份 payload 构造（不重复造一份形状）。

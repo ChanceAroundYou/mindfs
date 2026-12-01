@@ -34,6 +34,23 @@ type WorkflowPublishRequest struct {
 	// BaseDraftRevision 是提出请求时该 workflow 草稿的 revision；空 = 当时目录里
 	// 没有这个 workflow。批准/直接发布时按它做 CAS。
 	BaseDraftRevision string `json:"base_draft_revision,omitempty"`
+	// SourceRunID/SourceNodes keep the successful execution that produced this
+	// reusable workflow traceable without introducing a second persistence model.
+	SourceRunID string                      `json:"source_run_id,omitempty"`
+	SourceNodes []WorkflowPublishSourceNode `json:"source_nodes,omitempty"`
+	// Task 11：成功 Run 提取的参数默认值、artifact refs 与权限要求。请求同时是
+	// 待批准卡载荷，所以人能看到将要写入的同一份证据。
+	Parameters         []WorkflowParameter `json:"parameters,omitempty"`
+	SourceArtifactRefs []string            `json:"source_artifact_refs,omitempty"`
+	SourcePermissions  []string            `json:"source_permissions,omitempty"`
+}
+
+type WorkflowPublishSourceNode struct {
+	NodeID  string `json:"node_id"`
+	Attempt int    `json:"attempt"`
+	Agent   string `json:"agent,omitempty"`
+	Harness string `json:"harness,omitempty"`
+	Model   string `json:"model,omitempty"`
 }
 
 // Normalize 补齐默认值并校验基本形状。scope 只认 project / global。
@@ -56,6 +73,13 @@ func (r WorkflowPublishRequest) Normalize() (WorkflowPublishRequest, error) {
 	if r.Name == "" {
 		r.Name = r.WorkflowID
 	}
+	params, err := normalizeWorkflowParameters(r.Parameters)
+	if err != nil {
+		return r, err
+	}
+	r.Parameters = params
+	r.SourceArtifactRefs = uniqueSortedStrings(r.SourceArtifactRefs)
+	r.SourcePermissions = uniqueSortedStrings(r.SourcePermissions)
 	return r, nil
 }
 
@@ -152,7 +176,13 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 		return WorkflowVersion{}, err
 	}
 
-	version, err := store.PublishDraft(ctx, req.WorkflowID, revision, publishedBy)
+	// 动态 Workflow 即使没提取到参数，也要显式覆盖草稿里的旧参数；普通编辑
+	// 发布（params == nil）则沿用草稿参数，保持现有编辑/发布语义。
+	publishParams := req.Parameters
+	if publishParams == nil && req.SourceRunID != "" {
+		publishParams = []WorkflowParameter{}
+	}
+	version, err := store.PublishDraftWithParameters(ctx, req.WorkflowID, revision, publishedBy, publishParams)
 	if err != nil {
 		if errors.Is(err, ErrPublishStale) || errors.Is(err, ErrDraftConflict) {
 			return WorkflowVersion{}, ErrWorkflowPublishStale
@@ -168,6 +198,11 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 			meta = defaultWorkflowMeta(req.WorkflowID)
 		}
 		meta.Name = req.Name
+		meta.SourceRunID = req.SourceRunID
+		meta.SourceNodes = append([]WorkflowPublishSourceNode(nil), req.SourceNodes...)
+		meta.Parameters = append([]WorkflowParameter(nil), version.Parameters...)
+		meta.SourceArtifactRefs = append([]string(nil), req.SourceArtifactRefs...)
+		meta.SourcePermissions = append([]string(nil), req.SourcePermissions...)
 		if req.DerivedFrom != "" && len(meta.Tags) == 0 {
 			meta.Tags = []string{"derived:" + req.DerivedFrom}
 		}

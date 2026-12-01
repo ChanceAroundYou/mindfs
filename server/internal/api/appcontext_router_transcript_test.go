@@ -2,58 +2,59 @@ package api
 
 import (
 	"context"
-	"reflect"
+	"path/filepath"
 	"testing"
 
+	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/fs"
+	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/session"
 )
 
-// A+（流式记录）会给每个流式片段写一条 Step=-1 的 provisional 块，正常收尾时
-// 再追加正式块；崩溃恢复则追加同 (seq,pos)、revision+1 的封口版本。块流因此
-// 同时含有「未收口片段」「正式块」「多个 revision」三种行。
-//
-// Router 的 router_read_session 读的是用户可见正文：它必须只看到收口后的
-// 最终版本，否则 offset=1 会翻到半句片段、同一段回复重复计数。
-func TestRouterTranscriptReaderSkipsProvisionalAndStaleRevisions(t *testing.T) {
-	app, rootID, manager := newWindowTestApp(t)
-	ctx := context.Background()
-	s, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Name: "Router transcript"})
+func TestRouterTranscriptReaderReplaysOnlyResolvedCompletedToolCalls(t *testing.T) {
+	parent := t.TempDir()
+	registry := fs.NewRegistry(filepath.Join(parent, "registry.json"))
+	projectPath := filepath.Join(parent, "project")
+	if err := mkdirAllForSessionNaming(projectPath); err != nil {
+		t.Fatal(err)
+	}
+	root, err := registry.Upsert(projectPath)
 	if err != nil {
-		t.Fatalf("Create: %v", err)
+		t.Fatal(err)
 	}
-	appendText := func(seq, pos, revision, step int, text, turnID string) {
-		t.Helper()
-		err := manager.AppendBlocks(ctx, s.Key, []session.Block{{
-			Seq: seq, Pos: pos, Revision: revision, Type: session.BlockTypeText,
-			Text: text, Step: step, MindFSID: turnID,
-		}})
-		if err != nil {
-			t.Fatalf("AppendBlocks(seq=%d,pos=%d): %v", seq, pos, err)
-		}
-	}
-
-	appendText(1, 0, 0, 1, "第一条真实消息", "")
-	// 第二条回合：流式片段先落盘（Step=-1），收尾再写正式块。
-	appendText(2, 0, 0, -1, "第二", "turn-2")
-	appendText(2, 1, 0, -1, "条真实消息", "turn-2")
-	appendText(2, 0, 0, 1, "第二条真实消息", "turn-2")
-	// 崩溃恢复的封口：同一 (seq,pos) 的更高 revision 才是可见版本。
-	appendText(3, 0, 0, 1, "封口前的半句", "turn-3")
-	appendText(3, 0, 1, 1, "封口后的整句", "turn-3")
-
-	blocks, err := (routerTranscriptReader{app: app}).ReadSessionBlocks(ctx, rootID, s.Key)
+	app := &AppContext{Dirs: registry, roots: map[string]*RootContext{root.ID: {Root: root}}}
+	manager, err := app.GetSessionManager(root.ID)
 	if err != nil {
-		t.Fatalf("ReadSessionBlocks: %v", err)
+		t.Fatal(err)
 	}
-	texts := make([]string, 0, len(blocks))
-	for _, block := range blocks {
-		if block.Type != "text" {
-			continue
-		}
-		texts = append(texts, block.Text)
+	created, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Name: "Replay"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	want := []string{"第一条真实消息", "第二条真实消息", "封口后的整句"}
-	if !reflect.DeepEqual(texts, want) {
-		t.Fatalf("Router 转录文本 = %#v, want %#v", texts, want)
+	call := &agenttypes.ToolCall{CallID: "call-good", Title: "edit file", Status: "complete", Kind: agenttypes.ToolKindEdit, Locations: []agenttypes.ToolCallLocation{{Path: "src/a.go"}}}
+	blocks := []session.Block{
+		{Seq: 1, Pos: 1, Revision: 0, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{CallID: "call-good", Title: "edit file", Status: "interrupted", Kind: agenttypes.ToolKindEdit, Locations: []agenttypes.ToolCallLocation{{Path: "src/stale.go"}}}, MindFSID: "turn-good"},
+		{Seq: 1, Pos: 1, Revision: 1, Type: session.BlockTypeToolCall, ToolCall: call, MindFSID: "turn-good"},
+		{Seq: 2, Pos: 1, Revision: 0, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{CallID: "call-pending", Status: "running", Kind: agenttypes.ToolKindEdit}, MindFSID: "turn-good"},
+		{Seq: 3, Pos: 1, Revision: 0, Step: -1, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{CallID: "call-provisional", Status: "complete", Kind: agenttypes.ToolKindEdit}, MindFSID: "turn-good"},
+		{Seq: 4, Pos: 1, Revision: 0, Type: session.BlockTypeToolCall, ToolCall: &agenttypes.ToolCall{CallID: "call-read", Status: "complete", Kind: agenttypes.ToolKindRead}, MindFSID: "turn-good"},
 	}
+	if err := manager.AppendBlocks(context.Background(), created.Key, blocks); err != nil {
+		t.Fatal(err)
+	}
+	reader := routerTranscriptReader{app: app}
+	got, err := reader.ReadCompletedToolCalls(context.Background(), root.ID, created.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("resolved calls=%+v", got)
+	}
+	if got[0].CallID != "call-good" || got[0].TurnID != "turn-good" || got[0].Kind != string(agenttypes.ToolKindEdit) || len(got[0].Paths) != 1 || got[0].Paths[0] != "src/a.go" {
+		t.Fatalf("completed edit=%+v", got[0])
+	}
+	if got[1].CallID != "call-read" || got[1].Kind != string(agenttypes.ToolKindRead) || len(got[1].Paths) != 0 {
+		t.Fatalf("completed read=%+v", got[1])
+	}
+	var _ kanban.RouterToolCallReplayReader = reader
 }

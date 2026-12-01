@@ -4,6 +4,7 @@ import { AsyncStateMessage } from "../common/AsyncStateMessage";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { DeleteIcon, RunNowIcon, StopIcon, taskIconButtonStyle } from "./ScheduledCronEditor";
 import { formatTime } from "./scheduledTaskUtils";
+import { hasRunnableWorkflow } from "../../shared/scheduledTaskTypes";
 import { useI18n } from "../../i18n/index";
 import type { Locale } from "../../i18n/index";
 import type { ScheduledAgentTask } from "../../shared/scheduledTaskTypes";
@@ -70,7 +71,9 @@ export function ScheduledAgentTaskList({
             overflow: "auto",
           }}
         >
-          {tasks.map((task) => (
+          {tasks.map((task) => {
+            const runnable = hasRunnableWorkflow(task);
+            return (
             <div
               key={task.id}
               style={{
@@ -113,6 +116,14 @@ export function ScheduledAgentTaskList({
                   >
                     {task.name || t("scheduled.unnamedTask")}
                   </div>
+                  {!runnable ? (
+                    <span
+                      title={t("scheduled.legacyCannotRun")}
+                      style={{ marginTop: 4, fontSize: 11, color: "#b91c1c" }}
+                    >
+                      {t("scheduled.legacyTask")}
+                    </span>
+                  ) : null}
                 </button>
                 <div
                   style={{
@@ -141,14 +152,15 @@ export function ScheduledAgentTaskList({
                   </button>
                   <button
                     type="button"
-                    title={t("scheduled.runNow")}
-                    aria-label={t("scheduled.runNowTask")}
-                    disabled={runningTaskId === task.id}
+                    title={runnable ? t("scheduled.runNow") : t("scheduled.legacyCannotRun")}
+                    aria-label={runnable ? t("scheduled.runNowTask") : t("scheduled.legacyCannotRun")}
+                    disabled={!hasRunnableWorkflow(task) || runningTaskId === task.id}
                     onClick={() => void onRunNow(task)}
                     style={{
                       ...taskIconButtonStyle,
                       color: "var(--accent-color)",
-                      opacity: runningTaskId === task.id ? 0.6 : 1,
+                      opacity: runnable && runningTaskId !== task.id ? 1 : 0.5,
+                      cursor: runnable && runningTaskId !== task.id ? "pointer" : "not-allowed",
                     }}
                   >
                     <RunNowIcon />
@@ -195,9 +207,6 @@ export function ScheduledAgentTaskList({
                 >
                   <span>{task.enabled ? t("scheduled.enabled") : t("scheduled.disabled")}</span>
                   <span>{task.task_cron}</span>
-                  {task.new_session_cron ? (
-                    <span>{t("scheduled.newSessionCron", { cron: task.new_session_cron })}</span>
-                  ) : null}
                   {task.running ? (
                     <span style={{ color: "var(--accent-color)" }}>{t("scheduled.running")}</span>
                   ) : null}
@@ -229,8 +238,14 @@ export function ScheduledAgentTaskList({
                 <span>{t("scheduled.lastRun", { time: formatTime(task.last_run_at, locale, t("scheduled.neverRun")) })}</span>
                 <span>{t("scheduled.nextRun", { time: formatTime(task.next_run_at, locale, t("scheduled.neverRun")) })}</span>
               </div>
+              {task.last_error ? (
+                <div style={{ marginTop: 8, fontSize: 12, color: "#b91c1c" }}>
+                  {t("scheduled.runFailed", { error: task.last_error })}
+                </div>
+              ) : null}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </>);

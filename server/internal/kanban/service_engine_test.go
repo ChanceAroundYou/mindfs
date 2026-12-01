@@ -3,7 +3,9 @@ package kanban
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 )
 
 // newMigratableService 造一个带 workflow 控制面库的 Service + 一个空白任务。
@@ -137,5 +139,119 @@ func TestMigrateTaskToWorkflowRunRejectsTerminalTask(t *testing.T) {
 	}
 	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester"); err == nil {
 		t.Fatal("终态任务不该迁移出无人认领的 Run")
+	}
+}
+
+// 迁移路径也要像普通 Run 一样绑定 {param.input}：用任务最近一条用户留言，
+// 而不是版本里的保存时默认值。否则迁移出来的 Run 会带着别的需求文本。
+func TestMigrateTaskToWorkflowRunBindsTaskInput(t *testing.T) {
+	ctx := context.Background()
+	svc, rootID, task := newMigratableService(t)
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	if err := NewActivityStore(store.db).Insert(ctx, &TaskActivity{
+		ID:        "act-migrate-input",
+		TaskID:    task.ID,
+		RootID:    rootID,
+		Type:      ActivityTypeUserMessage,
+		Author:    "user",
+		Role:      RoleUser,
+		Body:      "迁移后的真实需求",
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("insert user input: %v", err)
+	}
+	graph := wfDef(wfNodeWithParams("build", NodeKindAgent, map[string]any{
+		"prompt": "需求：{param.input}",
+	}))
+	version, err := commitWorkflowPublish(ctx, svc.Workflows, WorkflowPublishRequest{
+		WorkflowID: "wf-migrate-input",
+		Name:       "迁移绑定输入",
+		Scope:      WorkflowScopeProject,
+		Graph:      graph,
+		Parameters: []WorkflowParameter{{
+			Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求",
+		}},
+	}, rootID, "tester")
+	if err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+
+	run, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	prompt, _ := run.Graph.Nodes[0].Params["prompt"].(string)
+	if !strings.Contains(prompt, "迁移后的真实需求") {
+		t.Fatalf("migrated prompt %q should bind the task input", prompt)
+	}
+	if strings.Contains(prompt, "保存时的旧需求") {
+		t.Fatalf("migrated prompt %q leaked the saved input default", prompt)
+	}
+}
+
+// 迁移也是 Run 创建点：版本声明的 input 参数在当前任务没有用户输入时没有可绑定
+// 的值，必须在落库前拒绝，不能把 {param.input} 带进执行期。
+func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T) {
+	ctx := context.Background()
+	svc, rootID, task := newMigratableService(t)
+	graph := wfDef(wfNodeWithParams("build", NodeKindAgent, map[string]any{
+		"prompt": "需求：{param.input}",
+	}))
+	version, err := commitWorkflowPublish(ctx, svc.Workflows, WorkflowPublishRequest{
+		WorkflowID: "wf-migrate-unresolved",
+		Name:       "迁移拒绝未绑定",
+		Scope:      WorkflowScopeProject,
+		Graph:      graph,
+		Parameters: []WorkflowParameter{{Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求"}},
+	}, rootID, "tester")
+	if err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+	_, _, err = svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	if err == nil {
+		t.Fatal("MigrateTaskToWorkflowRun should reject unresolved declared parameter")
+	}
+	if !strings.Contains(err.Error(), "unresolved workflow parameter") || !strings.Contains(err.Error(), "{param.input}") {
+		t.Fatalf("error = %v, want unresolved workflow parameter {param.input}", err)
+	}
+}
+
+// 迁移路径的 worktree_path 同样回落到项目根，而不是保存时的旧 worktree。
+func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T) {
+	ctx := context.Background()
+	svc, rootID, task := newMigratableService(t)
+	store, err := svc.taskStore(rootID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	if strings.TrimSpace(task.WorktreePath) != "" {
+		t.Fatalf("fixture worktree path = %q, want empty", task.WorktreePath)
+	}
+	graph := wfDef(wfNodeWithParams("build", NodeKindAgent, map[string]any{
+		"prompt": "root={param.worktree_path}",
+	}))
+	version, err := commitWorkflowPublish(ctx, svc.Workflows, WorkflowPublishRequest{
+		WorkflowID: "wf-migrate-worktree",
+		Name:       "迁移回落到项目根",
+		Scope:      WorkflowScopeProject,
+		Graph:      graph,
+		Parameters: []WorkflowParameter{{Name: "worktree_path", Kind: WorkflowParameterKindPath, Value: "保存时的旧worktree"}},
+	}, rootID, "tester")
+	if err != nil {
+		t.Fatalf("publish version: %v", err)
+	}
+	run, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	prompt, _ := run.Graph.Nodes[0].Params["prompt"].(string)
+	if !strings.Contains(prompt, store.root.RootPath) {
+		t.Fatalf("prompt %q should fall back to project root %q", prompt, store.root.RootPath)
+	}
+	if strings.Contains(prompt, "保存时的旧worktree") {
+		t.Fatalf("prompt %q leaked saved worktree default", prompt)
 	}
 }

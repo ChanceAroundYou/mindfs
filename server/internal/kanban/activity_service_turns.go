@@ -302,6 +302,34 @@ func (s *ActivityService) persistWorkflowRun(ctx context.Context, task Task, ver
 		}
 		run.IntegrationBranch = branch
 	}
+	// worktree_path / input 在调用点解析：当前任务没有 worktree 时回落到项目根，
+	// 绝不沿用保存时来源任务的默认 worktree。触发留言 body 为空时 input 回落到
+	// 任务最近一条用户输入（与迁移路径一致）；仍为空则交给下面的校验报错。
+	worktreePath := strings.TrimSpace(task.WorktreePath)
+	if worktreePath == "" {
+		worktreePath = s.tasks.root.RootPath
+	}
+	input := ""
+	if s.activities != nil && strings.TrimSpace(userActivityID) != "" {
+		if act, err := s.activities.Get(ctx, userActivityID); err == nil && act != nil {
+			input = act.Body
+		}
+	}
+	if strings.TrimSpace(input) == "" {
+		input = WorkflowPromptValues(ctx, s.tasks, &WorkflowRun{TaskID: task.ID}, task)["previous_input"]
+	}
+	overrides := map[string]string{
+		"project_path":  s.tasks.root.RootPath,
+		"worktree_path": worktreePath,
+		"branch":        run.IntegrationBranch,
+		"input":         input,
+	}
+	// Run 创建点是 fail-closed 边界：发布后的图必须在落库前全部绑定完成。即使
+	// 版本没有声明参数也要校验 —— 图里出现参数表里没有的占位符同样拒绝。
+	if err := validateWorkflowParameterValues(version.Graph, workflowParameterEffectiveValues(version.Parameters, overrides), "workflow run"); err != nil {
+		return nil, err
+	}
+	run.Graph = BindWorkflowParameters(version.Graph, version.Parameters, overrides)
 	if err := s.tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		return nil, err
 	}

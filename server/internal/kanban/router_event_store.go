@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,7 +25,7 @@ import (
 var ErrRouterEventNotFound = errors.New("router event not found")
 
 const routerEventColumns = `id, root_id, task_id, run_id, kind, instance_key, unique_key,
-user_activity_id, turn_id, chain_depth, source_decision_id, attempt, payload_json, status,
+user_activity_id, turn_id, parent_turn_id, chain_depth, source_decision_id, attempt, event_schema, category, subtype, parent_event_id, node_id, execution_segment, agent, harness, model, trigger, purpose, summary, artifact_ref, payload_json, step_id, step_kind, step_seq, status,
 claimed_by, claimed_at, completed_at, last_error, created_at, updated_at`
 
 // migrateRouterEventTable 建事件账本表。可重复执行；旧库升级后表为空。
@@ -43,10 +44,27 @@ CREATE TABLE IF NOT EXISTS router_events (
   unique_key         TEXT NOT NULL,
   user_activity_id   TEXT NOT NULL DEFAULT '',
   turn_id            TEXT NOT NULL DEFAULT '',
+  parent_turn_id     TEXT NOT NULL DEFAULT '',
   chain_depth        INTEGER NOT NULL DEFAULT 0,
   source_decision_id TEXT NOT NULL DEFAULT '',
   attempt            INTEGER NOT NULL DEFAULT 0,
+  event_schema       TEXT NOT NULL DEFAULT '',
+  category           TEXT NOT NULL DEFAULT '',
+  subtype            TEXT NOT NULL DEFAULT '',
+  parent_event_id    TEXT NOT NULL DEFAULT '',
+  node_id            TEXT NOT NULL DEFAULT '',
+  execution_segment  TEXT NOT NULL DEFAULT '',
+  agent              TEXT NOT NULL DEFAULT '',
+  harness            TEXT NOT NULL DEFAULT '',
+  model              TEXT NOT NULL DEFAULT '',
+  trigger            TEXT NOT NULL DEFAULT '',
+  purpose            TEXT NOT NULL DEFAULT '',
+  summary            TEXT NOT NULL DEFAULT '',
+  artifact_ref       TEXT NOT NULL DEFAULT '',
   payload_json       TEXT NOT NULL DEFAULT '{}',
+  step_id            TEXT NOT NULL DEFAULT '',
+  step_kind          TEXT NOT NULL DEFAULT '',
+  step_seq           INTEGER NOT NULL DEFAULT 0,
   status             TEXT NOT NULL,
   claimed_by         TEXT NOT NULL DEFAULT '',
   claimed_at         TEXT NOT NULL DEFAULT '',
@@ -59,7 +77,42 @@ CREATE TABLE IF NOT EXISTS router_events (
 CREATE INDEX IF NOT EXISTS idx_router_events_pending ON router_events(status, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, created_at);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+	// Upgrade pre-envelope databases in place; SQLite lacks ADD COLUMN IF NOT EXISTS.
+	cols := map[string]bool{}
+	rows, err := db.Query(`PRAGMA table_info(router_events)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		cols[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, col := range []string{"parent_turn_id", "event_schema", "category", "subtype", "parent_event_id", "node_id", "execution_segment", "agent", "harness", "model", "trigger", "purpose", "summary", "artifact_ref", "step_id", "step_kind"} {
+		if !cols[col] {
+			if _, err := db.Exec(`ALTER TABLE router_events ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	if !cols["step_seq"] {
+		if _, err := db.Exec(`ALTER TABLE router_events ADD COLUMN step_seq INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var (
@@ -88,12 +141,28 @@ func (s *RouterStore) ensureRouterEventTable() error {
 	return nil
 }
 
-// InsertEvent 写入一条事件。同一 UniqueKey 重复写入返回 (已有行, false, nil)：
-// 不报错、不改已有行，调用方据此跳过重复事件。
+// InsertRouterEventTx writes one Router event using the caller-owned transaction.
+// It does not migrate schema or commit/rollback the transaction.
+func InsertRouterEventTx(ctx context.Context, tx *sql.Tx, ev RouterEvent) (RouterEvent, bool, error) {
+	if tx == nil {
+		return RouterEvent{}, false, errors.New("router event transaction required")
+	}
+	return insertRouterEvent(ctx, tx, ev)
+}
+
+// InsertEvent writes a durable Router event through the store's database.
 func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEvent, bool, error) {
 	if err := s.ensureRouterEventTable(); err != nil {
 		return RouterEvent{}, false, err
 	}
+	return insertRouterEvent(ctx, s.db, ev)
+}
+
+// Same-key rows are returned unchanged to preserve append-only event semantics.
+func insertRouterEvent(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, ev RouterEvent) (RouterEvent, bool, error) {
 	ev.ID = strings.TrimSpace(ev.ID)
 	if ev.ID == "" {
 		ev.ID = newID("revt")
@@ -103,6 +172,7 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.RunID = strings.TrimSpace(ev.RunID)
 	ev.InstanceKey = strings.TrimSpace(ev.InstanceKey)
 	ev.TurnID = strings.TrimSpace(ev.TurnID)
+	ev.ParentTurnID = strings.TrimSpace(ev.ParentTurnID)
 	ev.UserActivityID = strings.TrimSpace(ev.UserActivityID)
 	ev.SourceDecisionID = strings.TrimSpace(ev.SourceDecisionID)
 	if ev.RootID == "" || ev.TaskID == "" {
@@ -133,6 +203,16 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	if ev.PayloadJSON == "" {
 		ev.PayloadJSON = "{}"
 	}
+	ev.StepID = strings.TrimSpace(ev.StepID)
+	if ev.StepID == "" && (ev.StepKind != "" || ev.StepSeq != 0) {
+		return RouterEvent{}, false, fmt.Errorf("router step fields without step id: kind=%q seq=%d", ev.StepKind, ev.StepSeq)
+	}
+	if ev.StepID != "" && !knownRouterStepKind(ev.StepKind) {
+		return RouterEvent{}, false, fmt.Errorf("unknown router step kind %q for step %q", ev.StepKind, ev.StepID)
+	}
+	if ev.StepSeq < 0 {
+		return RouterEvent{}, false, fmt.Errorf("router step seq must be non-negative, got %d", ev.StepSeq)
+	}
 	ev.Status = strings.TrimSpace(ev.Status)
 	if ev.Status == "" {
 		ev.Status = RouterEventPending
@@ -149,17 +229,23 @@ func (s *RouterStore) InsertEvent(ctx context.Context, ev RouterEvent) (RouterEv
 	ev.UpdatedAt = ev.CreatedAt
 
 	uniqueKey := RouterEventUniqueKey(ev.TaskID, ev.RunID, ev.Kind, ev.InstanceKey)
+	if ev.StepID != "" && ev.Kind != RouterEventGateWaiting {
+		// 一个事件实例可产生多个显式 Step；Turn+Step 身份必须进入幂等键，
+		// 否则后写的 Step 会被实例级唯一键静默吞掉。
+		uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID
+	}
 	if ev.UniqueKey != "" && ev.UniqueKey != uniqueKey {
 		return RouterEvent{}, false, fmt.Errorf("router event unique key %q does not match computed %q", ev.UniqueKey, uniqueKey)
 	}
 	ev.UniqueKey = uniqueKey
 
-	res, err := s.db.ExecContext(ctx, `
-INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	res, err := exec.ExecContext(ctx, `
+INSERT INTO router_events (`+routerEventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(unique_key) DO NOTHING`,
 		ev.ID, ev.RootID, ev.TaskID, ev.RunID, string(ev.Kind), ev.InstanceKey, ev.UniqueKey,
-		ev.UserActivityID, ev.TurnID, ev.ChainDepth, ev.SourceDecisionID, ev.Attempt,
-		ev.PayloadJSON, ev.Status, ev.ClaimedBy, formatRouterTime(ev.ClaimedAt),
+		ev.UserActivityID, ev.TurnID, ev.ParentTurnID, ev.ChainDepth, ev.SourceDecisionID, ev.Attempt,
+		ev.EventSchema, ev.Category, ev.Subtype, ev.ParentEventID, ev.NodeID, ev.ExecutionSegment, ev.Agent, ev.Harness, ev.Model, ev.Trigger, ev.Purpose, ev.Summary, ev.ArtifactRef,
+		ev.PayloadJSON, ev.StepID, string(ev.StepKind), ev.StepSeq, ev.Status, ev.ClaimedBy, formatRouterTime(ev.ClaimedAt),
 		formatRouterTime(ev.CompletedAt), ev.LastError,
 		ev.CreatedAt.Format(routerTimeLayout), ev.UpdatedAt.Format(routerTimeLayout))
 	if err != nil {
@@ -170,7 +256,19 @@ ON CONFLICT(unique_key) DO NOTHING`,
 		return RouterEvent{}, false, err
 	}
 	if inserted == 0 {
-		existing, err := s.eventByUniqueKey(ctx, uniqueKey)
+		if ev.Kind == RouterEventGateWaiting && ev.StepID != "" {
+			// Upgrade the historical instance-key row in place so legacy waiting
+			// evidence participates in Step projection without duplicating the ledger.
+			_, err := exec.ExecContext(ctx, `
+UPDATE router_events SET step_id = ?, step_kind = ?, step_seq = ?, updated_at = ?
+WHERE unique_key = ? AND kind = ? AND step_id = ''`,
+				ev.StepID, string(ev.StepKind), ev.StepSeq, ev.UpdatedAt.Format(routerTimeLayout),
+				uniqueKey, string(RouterEventGateWaiting))
+			if err != nil {
+				return RouterEvent{}, false, err
+			}
+		}
+		existing, err := routerEventByUniqueKey(ctx, exec, uniqueKey)
 		if err != nil {
 			return RouterEvent{}, false, err
 		}
@@ -415,9 +513,82 @@ WHERE id IN (
 	return int(n), nil
 }
 
-func (s *RouterStore) eventByUniqueKey(ctx context.Context, uniqueKey string) (RouterEvent, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+routerEventColumns+` FROM router_events WHERE unique_key = ? LIMIT 1`, uniqueKey)
+func gateWaitingPayload(nodeRun NodeRun) string {
+	raw, err := json.Marshal(map[string]any{
+		"node_id": nodeRun.NodeID, "node_run_id": nodeRun.ID, "attempt": nodeRun.Attempt,
+	})
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *WorkflowRun, nodeRun NodeRun, decision, outputJSON, stamp string, now time.Time) error {
+	if tx == nil || run == nil {
+		return errors.New("workflow gate transaction and run required")
+	}
+	instanceKey, err := RouterEventInstanceKey(RouterEventGateWaiting, run.ID, nodeRun.ID, nodeRun.Attempt, now)
+	if err != nil {
+		return err
+	}
+	waiting, err := routerEventByUniqueKey(ctx, tx, RouterEventUniqueKey(run.TaskID, run.ID, RouterEventGateWaiting, instanceKey))
+	if errors.Is(err, ErrRouterEventNotFound) {
+		var rootID string
+		if err := tx.QueryRowContext(ctx, `SELECT root_id FROM tasks WHERE id=?`, run.TaskID).Scan(&rootID); err != nil {
+			return err
+		}
+		waitingAt := nodeRun.StartedAt.UTC()
+		if waitingAt.IsZero() || !waitingAt.Before(now) {
+			waitingAt = now.UTC().Add(-time.Nanosecond)
+		}
+		stepID := instanceKey
+		waiting, _, err = InsertRouterEventTx(ctx, tx, RouterEvent{
+			RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateWaiting,
+			InstanceKey: instanceKey, TurnID: routerEventTurnID(run.ID, RouterEventGateWaiting, instanceKey),
+			Attempt: nodeRun.Attempt, EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
+			NodeID: nodeRun.NodeID, Agent: nodeRun.Agent, Harness: nodeRun.Harness, Model: nodeRun.Model,
+			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(nodeRun),
+			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: nodeRun.Attempt, CreatedAt: waitingAt,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("load human gate waiting event: %w", err)
+	}
+	var rootID string
+	if err := tx.QueryRowContext(ctx, `SELECT root_id FROM tasks WHERE id=?`, run.TaskID).Scan(&rootID); err != nil {
+		return err
+	}
+	subtype := "approved"
+	if decision == "reject" {
+		subtype = "rejected"
+	}
+	payload, err := json.Marshal(map[string]any{"decision": decision, "output": json.RawMessage(outputJSON)})
+	if err != nil {
+		return err
+	}
+	ev := RouterEvent{
+		RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateDecided,
+		InstanceKey: nodeRun.ID, TurnID: waiting.TurnID, Attempt: nodeRun.Attempt,
+		EventSchema: waiting.EventSchema, Category: "gate", Subtype: subtype,
+		ParentEventID: waiting.ID, NodeID: nodeRun.NodeID, ExecutionSegment: waiting.ExecutionSegment,
+		Agent: waiting.Agent, Harness: waiting.Harness, Model: waiting.Model, Trigger: waiting.Trigger,
+		Purpose: waiting.Purpose, Summary: "Human gate " + subtype, PayloadJSON: string(payload),
+		StepID: waiting.StepID, StepKind: RouterStepKindGate, StepSeq: waiting.StepSeq,
+		CreatedAt: now.UTC(),
+	}
+	_, _, err = InsertRouterEventTx(ctx, tx, ev)
+	return err
+}
+
+func routerEventByUniqueKey(ctx context.Context, query interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, uniqueKey string) (RouterEvent, error) {
+	row := query.QueryRowContext(ctx, `SELECT `+routerEventColumns+` FROM router_events WHERE unique_key = ? LIMIT 1`, uniqueKey)
 	return scanRouterEvent(row)
+}
+
+func (s *RouterStore) eventByUniqueKey(ctx context.Context, uniqueKey string) (RouterEvent, error) {
+	return routerEventByUniqueKey(ctx, s.db, uniqueKey)
 }
 
 func (s *RouterStore) eventStatus(ctx context.Context, eventID string) (string, error) {
@@ -447,13 +618,13 @@ func scanRouterEvents(rows *sql.Rows) ([]RouterEvent, error) {
 func scanRouterEvent(row scanner) (RouterEvent, error) {
 	var (
 		ev                     RouterEvent
-		kind                   string
+		kind, stepKind         string
 		claimedAt, completedAt string
 		createdRaw, updatedRaw string
 	)
 	if err := row.Scan(&ev.ID, &ev.RootID, &ev.TaskID, &ev.RunID, &kind, &ev.InstanceKey,
-		&ev.UniqueKey, &ev.UserActivityID, &ev.TurnID, &ev.ChainDepth, &ev.SourceDecisionID,
-		&ev.Attempt, &ev.PayloadJSON, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
+		&ev.UniqueKey, &ev.UserActivityID, &ev.TurnID, &ev.ParentTurnID, &ev.ChainDepth, &ev.SourceDecisionID,
+		&ev.Attempt, &ev.EventSchema, &ev.Category, &ev.Subtype, &ev.ParentEventID, &ev.NodeID, &ev.ExecutionSegment, &ev.Agent, &ev.Harness, &ev.Model, &ev.Trigger, &ev.Purpose, &ev.Summary, &ev.ArtifactRef, &ev.PayloadJSON, &ev.StepID, &stepKind, &ev.StepSeq, &ev.Status, &ev.ClaimedBy, &claimedAt, &completedAt,
 		&ev.LastError, &createdRaw, &updatedRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return RouterEvent{}, ErrRouterEventNotFound
@@ -461,6 +632,17 @@ func scanRouterEvent(row scanner) (RouterEvent, error) {
 		return RouterEvent{}, err
 	}
 	ev.Kind = RouterEventKind(kind)
+	ev.StepKind = RouterStepKind(stepKind)
+	// 旧行可能没有信封字段；按 Kind 补兼容默认值，不回写磁盘。
+	if ev.EventSchema == "" {
+		ev.EventSchema = routerEventEnvelopeSchema
+	}
+	if ev.Category == "" {
+		ev.Category = routerEventEnvelopeCategory
+	}
+	if ev.Subtype == "" {
+		ev.Subtype = string(ev.Kind)
+	}
 	ev.ClaimedAt = parseRouterTime(claimedAt)
 	ev.CompletedAt = parseRouterTime(completedAt)
 	ev.CreatedAt = parseRouterTime(createdRaw)

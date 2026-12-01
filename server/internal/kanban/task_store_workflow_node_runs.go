@@ -16,16 +16,16 @@ var ErrWorkflowNodeRunNotFound = errors.New("workflow node run not found on this
 // row is already somebody else's outcome", never as a reason to run a turn.
 var ErrWorkflowNodeRunNotQueued = errors.New("workflow node run is not queued")
 
-const workflowNodeRunColumns = `id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before`
+const workflowNodeRunColumns = `id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,capability_basis,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before`
 
 // workflowNodeRunColumnsQualified 是 join 查询用的列名变体：workflow_runs 也有
 // id，裸列名会歧义。
-const workflowNodeRunColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.attempt,nr.agent,nr.harness,nr.model,nr.session_key,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.prev_attempt_id,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
+const workflowNodeRunColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.attempt,nr.agent,nr.harness,nr.model,nr.capability_basis,nr.session_key,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.prev_attempt_id,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
 
 func scanWorkflowNodeRun(row interface{ Scan(...any) error }) (*NodeRun, error) {
 	var n NodeRun
 	var input, output, started, finished string
-	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.Agent, &n.Harness, &n.Model, &n.SessionKey, &n.Status, &input, &output, &started, &finished, &n.PrevAttemptID, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
+	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.Agent, &n.Harness, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.Status, &input, &output, &started, &finished, &n.PrevAttemptID, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrWorkflowNodeRunNotFound
 		}
@@ -121,8 +121,8 @@ func (s *TaskStore) ClaimWorkflowNodeRun(ctx context.Context, n NodeRun) (NodeRu
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Harness, n.Model, n.SessionKey, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,capability_basis,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
+		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Harness, n.Model, n.CapabilityBasis, n.SessionKey, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
 	if err != nil {
 		return NodeRun{}, false, err
 	}
@@ -134,7 +134,10 @@ func (s *TaskStore) ClaimWorkflowNodeRun(ctx context.Context, n NodeRun) (NodeRu
 		// 账本与 claim 同事务：没有 queued 事件的行等于没有赢家。
 		if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
 			RunID: n.RunID, Type: WorkflowEventNodeQueued, NodeID: n.NodeID, NodeRunID: n.ID,
-			Attempt: n.Attempt, Payload: map[string]any{"status": n.Status}, CreatedAt: now,
+			Attempt: n.Attempt, Payload: map[string]any{
+				"status": n.Status, "agent": n.Agent, "harness": n.Harness,
+				"model": n.Model, "capability_basis": n.CapabilityBasis,
+			}, CreatedAt: now,
 		}); err != nil {
 			return NodeRun{}, false, err
 		}
@@ -186,7 +189,10 @@ func (s *TaskStore) BeginWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, s
 	}
 	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeStarted, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
-		Attempt: nodeRun.Attempt, CreatedAt: startedAt,
+		Attempt: nodeRun.Attempt, Payload: map[string]any{
+			"agent": nodeRun.Agent, "harness": nodeRun.Harness,
+			"model": nodeRun.Model, "capability_basis": nodeRun.CapabilityBasis,
+		}, CreatedAt: startedAt,
 	}); err != nil {
 		return err
 	}
@@ -348,6 +354,40 @@ func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]s
 	return out, rows.Err()
 }
 
+// WorkflowRunIDsByNodeSessionKey returns every historical Run that bound the session to a NodeRun.
+func (s *TaskStore) WorkflowRunIDsByNodeSessionKey(ctx context.Context, sessionKey string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE session_key=? ORDER BY run_id`,
+		strings.TrimSpace(sessionKey))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// WorkflowNodeRunBySessionKeyForRun resolves historical as well as active node bindings.
+func (s *TaskStore) WorkflowNodeRunBySessionKeyForRun(ctx context.Context, runID, sessionKey string) (NodeRun, error) {
+	node, err := scanWorkflowNodeRun(s.db.QueryRowContext(ctx,
+		`SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND session_key=? ORDER BY attempt DESC, created_at DESC LIMIT 1`,
+		runID, sessionKey))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return NodeRun{}, ErrWorkflowNodeRunNotFound
+		}
+		return NodeRun{}, err
+	}
+	return *node, nil
+}
+
 func (s *TaskStore) ListWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? ORDER BY created_at,node_id,loop_path,iteration,attempt`, runID)
 	if err != nil {
@@ -382,7 +422,7 @@ func (s *TaskStore) UpsertWorkflowNodeRun(ctx context.Context, n NodeRun) error 
 	if !n.FinishedAt.IsZero() {
 		finished = n.FinishedAt.UTC().Format(time.RFC3339Nano)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,harness=excluded.harness,model=excluded.model,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,prev_attempt_id=excluded.prev_attempt_id,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Harness, n.Model, n.SessionKey, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,capability_basis,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,harness=excluded.harness,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,prev_attempt_id=excluded.prev_attempt_id,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Harness, n.Model, n.CapabilityBasis, n.SessionKey, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
 	return err
 }
 

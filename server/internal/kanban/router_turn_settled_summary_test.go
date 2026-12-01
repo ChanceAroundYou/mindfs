@@ -40,13 +40,8 @@ func consumeTurnSettled(t *testing.T, f *coordinateFixture, turnID string, toolC
 	return ev
 }
 
-// 会话里真的跑过工具的一轮，结算时最后一条 say 要升成总结并落到任务行。
-//
-// 线上 #68：Router 在 turn_settled 回合里把四条待决策项完整说了一遍，写成的是
-// purpose=progress，于是任务摘要一直是异步压缩器给的那段短句，决策项全丢 ——
-// 用户看到的就是「总结完全偏离要点」。判据是「这一轮有真实执行结果」，不是
-// 「回合结算了」（每轮都结算，全升就把闲聊顶成卡片结论）。
-func TestTurnSettledPromotesLastSayWhenTurnHadToolCalls(t *testing.T) {
+// turn_settled 是检查点，不代表任务已收口。progress 不应夺取任务摘要所有权。
+func TestTurnSettledProgressOnlyDoesNotWriteCard(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 
@@ -55,8 +50,8 @@ func TestTurnSettledPromotesLastSayWhenTurnHadToolCalls(t *testing.T) {
 
 	task, err := f.store.GetTask(context.Background(), "task-1")
 	must(t, err, "GetTask")
-	if task.ResultSummary != body {
-		t.Fatalf("result_summary = %q, want the router summary %q", task.ResultSummary, body)
+	if strings.TrimSpace(task.ResultSummary) != "" {
+		t.Fatalf("result_summary = %q, want empty for checkpoint progress", task.ResultSummary)
 	}
 }
 

@@ -157,7 +157,11 @@ func workflowPromptPlaceholderReason(key string) string {
 // A placeholder that cannot be resolved is a hard error: sending the raw
 // `{previous_input}` text is worse than failing, because the agent answers
 // something plausible about a task it never saw.
-func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string) (string, error) {
+//
+// strictParameterGuard 只对 ad-hoc Run 为 true：已发布版本的 Run 在创建点已经
+// fail-closed 绑定完全部 {param.*}，执行期残留的占位符只可能来自用户内容或
+// 上游产出，是内容而非模板，不再扫描。
+func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {
 	// 替换是纯字符串替换，空值会把占位符「悄悄抹掉」，留下一条没有需求的空
 	// prompt。所以先按空值判定失败，再替换。
 	for _, key := range WorkflowPromptPlaceholders {
@@ -165,13 +169,18 @@ func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[stri
 			return "", fmt.Errorf("workflow agent node %q 的 {%s} 无法解析：%s", node.ID, key, workflowPromptPlaceholderReason(key))
 		}
 	}
-	resolved := RenderPrompt(prompt, values)
-	for _, key := range WorkflowPromptPlaceholders {
-		if strings.Contains(resolved, "{"+key+"}") {
-			return "", fmt.Errorf("workflow agent node %q 的 {%s} 无法解析：%s", node.ID, key, workflowPromptPlaceholderReason(key))
+	// ad-hoc Run 没有经过 Run 创建点的绑定，图里任何 {param.*} 都是未解析的模板
+	// 残留，必须在外部 Agent 回合前 fail closed。畸形片段单独措辞，避免和
+	// 「参数没绑上值」混为一谈。
+	if strictParameterGuard {
+		if token, malformed := workflowUnresolvedParameterPlaceholder(prompt); token != "" {
+			if malformed {
+				return "", fmt.Errorf("workflow agent node %q 的 %s 无法解析：畸形工作流参数占位符", node.ID, token)
+			}
+			return "", fmt.Errorf("workflow agent node %q 的 %s 无法解析：工作流参数未绑定", node.ID, token)
 		}
 	}
-	return resolved, nil
+	return RenderPrompt(prompt, values), nil
 }
 
 // WorkflowPromptValues builds the placeholder values for a workflow run.
@@ -233,6 +242,18 @@ func isUserInputActivity(activity *TaskActivity) bool {
 	return activity.Type == ActivityTypeUserMessage || activity.Type == ActivityTypeUserComment
 }
 
+// workflowRunIsAdhoc 判断 Run 是否没有经过发布版本的参数绑定：nil、没有
+// Version、或 adhoc: 前缀的临时图都算 ad-hoc，执行期仍需严格扫描 {param.*}。
+// 非空且非 adhoc 的 Version 一律视为「创建点已 fail-closed 绑定」，即使版本
+// 记录后来被删除、控制面不可用，也不回到严格扫描。
+func workflowRunIsAdhoc(run *WorkflowRun) bool {
+	if run == nil {
+		return true
+	}
+	version := strings.TrimSpace(run.Version)
+	return version == "" || strings.HasPrefix(version, "adhoc:")
+}
+
 // PrepareWorkflowNode validates the node, resolves its session and returns the
 // execution context. The workflow attempt executor calls this before the
 // external turn so the NodeRun's session binding can be committed first.
@@ -247,6 +268,12 @@ func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run
 func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, runtimeRoot string) (WorkflowNodeExecution, error) {
 	if s == nil || store == nil || run == nil {
 		return WorkflowNodeExecution{}, errors.New("workflow service, store and run required")
+	}
+	// Task 10：先按节点在 DAG 里的角色授权，任何 claim/workspace/session/外部
+	// 回合之前失败，越权者不留下副作用。Agent 节点是 Teammate；把人审门当
+	// 节点执行是 Leader 的越权，fail closed 并把结构化拒绝理由带出去。
+	if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {
+		return WorkflowNodeExecution{}, err
 	}
 	if node.Kind != NodeKindAgent {
 		return WorkflowNodeExecution{}, fmt.Errorf("node %q is %s, not agent", node.ID, node.Kind)
@@ -278,7 +305,10 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		}
 		values["previous_output"] = output
 	}
-	prompt, err := resolveWorkflowNodePrompt(node, rawPrompt, values)
+	// 已发布版本的 Run 在创建点已 fail-closed 绑定完全部 {param.*}，执行期不再
+	// 扫描（也不查控制面 store）：残留占位符是内容。ad-hoc Run 没有绑定步骤，
+	// 仍需严格守卫。
+	prompt, err := resolveWorkflowNodePrompt(node, rawPrompt, values, workflowRunIsAdhoc(run))
 	if err != nil {
 		return WorkflowNodeExecution{}, err
 	}
@@ -299,7 +329,10 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		UserInput:       values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
 		// harness 全局默认（留空）。
-		Profile: run.Graph.AgentProfileFor(node),
+		//
+		// Task 9：行上冻结了 Connector 时必须按行执行 —— 能力回退选出来的
+		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
+		Profile: workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun),
 	}
 	// D2 same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一个
 	// session。NodeRun 自己是新行，所以往前找最近一个已绑定 session 的行。

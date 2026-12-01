@@ -124,6 +124,9 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 	}); err != nil {
 		return NodeRun{}, false, err
 	}
+	if err := insertRouterGateDecisionStepTx(ctx, tx, run, nodeRun, strings.TrimSpace(decision), outputJSON, stamp, now); err != nil {
+		return NodeRun{}, false, err
+	}
 	activityBody := body
 	if c := strings.TrimSpace(commentID); c != "" {
 		activityBody += "（决定留言 " + c + "）"

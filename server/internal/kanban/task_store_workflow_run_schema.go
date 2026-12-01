@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS workflow_node_runs (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
  iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
  agent TEXT NOT NULL DEFAULT '', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+ capability_basis TEXT NOT NULL DEFAULT '',
  session_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}',
  output_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT '', finished_at TEXT NOT NULL DEFAULT '',
  prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -60,6 +61,8 @@ CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_
 		{"workflow_node_runs", "worktree_path", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_branch", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "not_before", "TEXT NOT NULL DEFAULT ''"},
+		// Task 9：claim 时冻结的 Connector 能力选择依据（JSON）。
+		{"workflow_node_runs", "capability_basis", "TEXT NOT NULL DEFAULT ''"},
 		// 输出水位（W3-1，见 turn_watermark.go）：与 task_activities.last_output_at 同源。
 		{"workflow_node_runs", "last_output_at", "TEXT NOT NULL DEFAULT ''"},
 	} {

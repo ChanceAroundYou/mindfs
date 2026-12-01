@@ -113,7 +113,7 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 		return nil, cur, ErrTaskAlreadyWorkflow
 	}
 
-	graph, resolvedVersion, err := s.migrationGraph(ctx, versionID)
+	graph, resolvedVersion, params, err := s.migrationGraph(ctx, versionID)
 	if err != nil {
 		return nil, TaskEngine{}, err
 	}
@@ -125,6 +125,23 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 		// D11：没有可用 target 就不建 Run；运行期不允许隐式回落 "main"。
 		return nil, TaskEngine{}, err
 	}
+	// 与普通 Run 创建点一致：worktree_path 缺失时回落到项目根，input 用任务
+	// 最近一条用户输入，随后在落库前做 fail-closed 参数校验。
+	worktreePath := strings.TrimSpace(task.WorktreePath)
+	if worktreePath == "" {
+		worktreePath = store.root.RootPath
+	}
+	promptValues := WorkflowPromptValues(ctx, store, &WorkflowRun{TaskID: task.ID}, task)
+	overrides := map[string]string{
+		"project_path":  store.root.RootPath,
+		"worktree_path": worktreePath,
+		"branch":        integrationBranch,
+		"input":         promptValues["previous_input"],
+	}
+	if err := validateWorkflowParameterValues(graph, workflowParameterEffectiveValues(params, overrides), "workflow run migration"); err != nil {
+		return nil, TaskEngine{}, err
+	}
+	graph = BindWorkflowParameters(graph, params, overrides)
 	run := &WorkflowRun{ID: newRunID(), TaskID: task.ID, Version: resolvedVersion, Revision: 1, Graph: cloneGraph(graph),
 		IntegrationBranch: integrationBranch,
 		NodeStates:        map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{},
@@ -156,19 +173,19 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 //
 // 任务身上没有阶段了（2026-11 决策），所以这里唯一合法的来源是显式 version：
 // 以前「不带 version 就按 Stages 逐段映射」的兼容分支随阶段概念一起删除。
-func (s *Service) migrationGraph(ctx context.Context, versionID string) (WorkflowDefinition, string, error) {
+func (s *Service) migrationGraph(ctx context.Context, versionID string) (WorkflowDefinition, string, []WorkflowParameter, error) {
 	versionID = strings.TrimSpace(versionID)
 	if versionID == "" {
-		return WorkflowDefinition{}, "", errors.New("version required: 任务已无阶段，迁移必须指定 workflow version")
+		return WorkflowDefinition{}, "", nil, errors.New("version required: 任务已无阶段，迁移必须指定 workflow version")
 	}
 	if s.Workflows == nil {
-		return WorkflowDefinition{}, "", errors.New("workflow control-plane store unavailable")
+		return WorkflowDefinition{}, "", nil, errors.New("workflow control-plane store unavailable")
 	}
 	ver, err := s.Workflows.GetVersion(ctx, versionID)
 	if err != nil {
-		return WorkflowDefinition{}, "", fmt.Errorf("workflow version %q: %w", versionID, err)
+		return WorkflowDefinition{}, "", nil, fmt.Errorf("workflow version %q: %w", versionID, err)
 	}
-	return ver.Graph, ver.Version, nil
+	return ver.Graph, ver.Version, ver.Parameters, nil
 }
 
 // taskRunsOnWorkflow 报任务是否已经切到 WorkflowRun 引擎（legacy 推进前必须查）。

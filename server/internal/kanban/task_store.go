@@ -123,6 +123,7 @@ func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Tas
 	s.attachRouterAlerts(ctx, items)
 	s.attachCardPrompts(ctx, items)
 	s.attachCurrentSessionKeys(ctx, items)
+	s.attachTaskExecutionEngines(ctx, items)
 	return items, nil
 }
 
@@ -152,6 +153,7 @@ func (s *TaskStore) GetTask(ctx context.Context, id string) (Task, error) {
 	s.attachRouterAlerts(ctx, tasks)
 	s.attachCardPrompts(ctx, tasks)
 	s.attachCurrentSessionKeys(ctx, tasks)
+	s.attachTaskExecutionEngines(ctx, tasks)
 	return tasks[0], nil
 }
 

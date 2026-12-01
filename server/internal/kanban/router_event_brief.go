@@ -374,6 +374,8 @@ func routerEventRunStatus(kind RouterEventKind) string {
 		return "turn"
 	case RouterEventTurnStalled:
 		return "turn_stalled"
+	case RouterEventTurnHeartbeat:
+		return "turn_heartbeat"
 	case RouterEventTurnInterrupted:
 		return "turn_interrupted"
 	case RouterEventTaskOrphaned:

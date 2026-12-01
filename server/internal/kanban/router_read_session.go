@@ -42,6 +42,37 @@ type RouterTranscriptReader interface {
 	ReadSessionBlocks(ctx context.Context, rootID, sessionKey string) ([]RouterTranscriptBlock, error)
 }
 
+type RouterToolCallBlock struct {
+	TurnID string
+	CallID string
+	Title  string
+	Status string
+	Kind   string
+	Paths  []string
+}
+
+type RouterToolCallReplayReader interface {
+	ReadCompletedToolCalls(ctx context.Context, rootID, sessionKey string) ([]RouterToolCallBlock, error)
+}
+
+func (s *Service) SetRouterToolCallReplayReader(reader RouterToolCallReplayReader) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.routerToolCallReplay = reader
+	s.mu.Unlock()
+}
+
+func (s *Service) routerToolCallReplayReader() RouterToolCallReplayReader {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.routerToolCallReplay
+}
+
 // SetRouterTranscriptReader 挂上 Router 读会话的端口。装配期调一次。
 func (s *Service) SetRouterTranscriptReader(reader RouterTranscriptReader) {
 	if s == nil {

@@ -943,10 +943,10 @@ groups:
     title: 偏好 / 定时任务 / 提示词 / 更新 / WebPush
     kind: feature
     symptom: "定时任务按错误的账户跑；提示词库跨账户串；更新按钮闪烁。"
-    why: "定时任务与看板一样必须每账户一个实例（执行时用本账户的 session manager）；偏好是共享的（全账户），提示词/模板不共享；更新走主节点的控制面。"
+    why: "定时任务与看板一样必须每账户一个实例（执行时用本账户的 session manager）；偏好是共享的（全账户），提示词/模板不共享；更新走主节点的控制面。2026-12-01 移除四个无消费者的会话计划死字段：定时任务现在只运行已发布 Workflow（每次全新任务），会话复用计划在执行侧没有消费者，UI 承诺了从未发生的行为。"
     anchors:
       - 'server/internal/webpush/store.go:CUSTOM(G-AJ)'
-      - 'server/internal/scheduled/tasks.go:BroadcastSessionCreated'
+      - server/internal/scheduled/tasks_runner.go:RunSavedWorkflow
       - 'web/src/services/webPush.ts:controlPath("/api/web-push/'
       - 'web/src/components/agent/useCodexRateLimit.ts:fetchCodexRateLimits(agent, nodeId)'
     files:
@@ -1611,7 +1611,6 @@ groups:
       - "server/internal/api/ws_session_message.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
       - "server/internal/api/ws_session_message.go:OnSubAgentTurnFinished: func(sessionKey, id string)"
       - "server/internal/api/appcontext_workflow.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
-      - "server/internal/scheduled/tasks_runner.go:OnSubAgentAttached: func(child *session.Session, turnID string)"
       - server/internal/api/usecase/session_subagent_stream.go:persistCtx := session.WithExchangeSource(context.Background(), session.ExchangeSourceLive)
       - server/internal/api/usecase/session_subagents.go:return true
       - server/internal/api/usecase/session_send.go:defer claudeSubagents.FinishAll()
@@ -1815,7 +1814,6 @@ groups:
       - server/internal/api/appcontext_activity.go:return s.runWorkflowTurn(ctx, req)
       - server/internal/api/ws_session_message.go:runSessionMessage
       - "server/internal/api/ws_session_message.go:h.startNextQueuedSessionMessage(rootID, key)\n\t}()"
-      - server/internal/scheduled/tasks.go:SessionActivityBroadcaster
       - server/internal/agent/codex/session.go:handleStreamedEvents
 
   - id: G-BG
@@ -7573,14 +7571,14 @@ groups:
     title: workflow agent 节点 prompt 替换 {previous_input}（与 legacy 同名同义）
     kind: fix
     symptom: "用内置 workflow（新功能/debug/空白）建的任务，Agent 节点能看到用户真正写下的需求；此前节点 prompt 里的 {previous_input} 被原样发给模型，用户留言从没到过 agent，agent 对着字面量自行发挥。没有可用用户输入时节点直接报错并点名占位符，而不是发出一条没有需求的 prompt。"
-    why: "必须保留：① 替换只发生在 prepareWorkflowNodeAt 一处，值来自 run.ActivityID 指向的用户活动（不是留言触发的 run 取最近一条用户输入）；② 占位符名字与 legacy BuildAgentPrompt 的 values 完全一致（previous_input / task_initial_input / task_number），同一个占位符不能有两条执行路径两种解释；③ 未解析的占位符必须在调用前判失败 —— BuildAgentPrompt 会把空值静默替换掉，等于让 agent 收到一条空需求。"
-    boundary: "只管 agent 节点 prompt 的占位符取值与替换。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。跨节点上下文传递由 G-NK 的 {previous_output} 负责（同一个 WorkflowPromptPlaceholders 表里新增的键），本组仍只负责 previous_input 的取值语义。"
+    why: "必须保留：① 替换只发生在 prepareWorkflowNodeAt 一处，值来自 run.ActivityID 指向的用户活动（不是留言触发的 run 取最近一条用户输入）；② 占位符名字与 legacy BuildAgentPrompt 的 values 完全一致（previous_input / task_initial_input / task_number），同一个占位符不能有两条执行路径两种解释；③ 未解析的 {previous_*} 在替换前判失败 —— 空值会被静默替换掉，等于让 agent 收到一条空需求；替换只发生在做替换的那一趟，结果文本不再二次扫描，用户内容里恰好出现的字面量不会被误判成占位符。"
+    boundary: "只管 agent 节点 prompt 的 {previous_*} 占位符取值与替换。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。跨节点上下文传递由 G-NK 的 {previous_output} 负责（同一个 WorkflowPromptPlaceholders 表里新增的键），本组仍只负责 previous_input 的取值语义。与 G-UC 共用 workflow_node_executor.go：本组负责 {previous_*} 运行期取值，G-UC 负责 {param.*} 的绑定与执行期守卫。"
     files:
       - server/internal/kanban/workflow_node_executor.go
     tests:
       - server/internal/kanban/workflow_node_prompt_test.go
     anchors:
-      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string) (string, error) {'
+      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowPromptValues('
       - 'server/internal/kanban/workflow_node_executor.go:var WorkflowPromptPlaceholders = []string{"previous_input", "previous_output", "task_initial_input", "task_number"}'
       - 'server/internal/kanban/workflow_node_prompt_test.go:func TestWorkflowNodeAttemptSendsResolvedPromptToRunner('
@@ -7950,6 +7948,7 @@ groups:
       - server/internal/kanban/workflow_loop_test.go
       - server/internal/kanban/workflow_comments_test.go
       - server/internal/kanban/workflow_recovery_test.go
+      - web/tests/task-card-actions.test.mjs
       - server/internal/kanban/workflow_lifecycle_guards_test.go
       - server/internal/kanban/workflow_review_fixes_test.go
       - server/internal/kanban/workflow_lock_review_test.go
@@ -8772,7 +8771,7 @@ groups:
       - 'web/src/components/task/useWorkflowNames.ts:export function useWorkflowNames('
       - 'web/src/shared/workflowDisplay.ts:export function workflowDisplayName('
       - 'web/src/components/task/WorkflowSelector.tsx:const triggerLabel ='
-      - 'web/src/components/task/RunTimeline.tsx:if (list.length === 0) {'
+      - 'web/src/components/task/RunTimeline.tsx:if (list.length === 0 && segments.length === 0 && turns.length === 0) {'
       - 'web/src/components/task/RunNodeRunRow.tsx:data-testid={`node-run-output-${nodeRun.id}`}'
       - 'web/src/components/task/TaskDetailPanel.tsx:<TaskInspectEntries'
       - 'web/src/components/task/TaskDetailPanel.tsx:refreshKey={task.updated_at}'
@@ -8822,7 +8821,7 @@ groups:
       - 'server/internal/kanban/service_activity_output_text.go:"route": true,'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) UpdateTaskResultSummary(ctx context.Context, taskID, summary string) error {'
       - 'server/internal/kanban/task_store_migrate.go:result_summary TEXT NOT NULL DEFAULT '''''
-      - 'server/internal/api/http_task_overview.go:ResultSummary:    task.ResultSummary,'
+      - 'server/internal/api/http_task_overview.go:ResultSummary:     task.ResultSummary,'
       - 'web/src/components/task/TaskCardRows.tsx:data-testid="task-card-result"'
 
   # ── 隔离 ConfigDir 的 Claude 会话继承用户 provider 凭据 ────────────────────
@@ -9232,6 +9231,7 @@ groups:
     boundary: "只做持久账本与 Store 方法；不产事件（T6）、不做 coordinate 消费/预算（T7）、不改 Router 决策与应用逻辑、不改 `router_prompt.md`、不新增 HTTP 端点、不启动后台 goroutine。`PayloadJSON` 限 8KB，超限拒绝而非截断落库；时间统一 UTC 走 `routerTimeLayout`。"
     files:
       - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_run_projection.go
       - server/internal/kanban/router_event_store.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/task_store_migrate.go
@@ -9275,7 +9275,7 @@ groups:
       - 'server/internal/kanban/router_event_sources.go:routerEventStallMinRuntime = 60 * time.Second'
       - 'server/internal/kanban/router_event_payload.go:return "revt-turn:" + hex.EncodeToString(sum[:8])'
       - 'server/internal/kanban/service_activities.go:s.emitRunTerminalRouterEvent(ctx, store, run)'
-      - 'server/internal/kanban/workflow_driver.go:RouterEventGateWaiting, instanceKey'
+      - 'server/internal/kanban/workflow_driver.go:emitGateWaitingRouterEvent'
       - 'server/internal/kanban/workflow_recovery.go:s.emitStartupReconcileRouterEvent(ctx, store, b.runID'
       - 'server/internal/kanban/workflow_runtime.go:s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, status)'
 
@@ -10016,7 +10016,7 @@ groups:
       - 'web/src/components/session/SessionCard.tsx:title={shownName}'
       - 'server/internal/kanban/workflow_node_executor.go:UserInput:       values["previous_input"],'
       - 'web/src/services/task/runView.ts:export async function fetchWorkflowNodeRuns('
-      - 'web/src/shared/taskComments.ts:export type WorkflowRunNodeRuns = WorkflowRunPayload & { node_runs?: NodeRunPayload[] };'
+      - 'web/src/shared/taskComments.ts:export type WorkflowRunNodeRuns = WorkflowRunPayload & {'
       - 'web/src/components/task/runTimelineModel.ts:export function runHistoryGroups('
       - 'web/src/components/task/runTimelineModel.ts:export function runNodeNames(graph: RunGraphLike): Record<string, string> {'
       - 'web/src/components/task/RunViewEntry.tsx:runHistoryGroups(runs)'
@@ -10682,7 +10682,7 @@ groups:
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
       - 'server/internal/kanban/router_read_session.go:session %s is not a session of this task'
       - 'server/internal/kanban/router_tools.go:transcripts RouterTranscriptReader'
-      - 'server/internal/kanban/service.go:routerTranscripts RouterTranscriptReader'
+      - 'server/internal/kanban/service.go:routerToolCallReplay RouterToolCallReplayReader'
       - 'server/internal/api/appcontext_router_transcript.go:func (s *AppContext) WireRouterTranscriptReader(svc *kanban.Service) {'
       - 'server/app/workspace_build.go:services.WireRouterTranscriptReader(services.Kanban)'
       - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefUnknownNodeRunDoesNotBlockNewExecution(t *testing.T) {'
@@ -12413,7 +12413,7 @@ groups:
       - 'server/internal/kanban/workflow_types.go:func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/workflow_types.go:	profile.Model = strings.TrimSpace(d.Defaults.Model)'
       - 'server/internal/kanban/workflow_node_executor.go:	Profile WorkflowNodeAgentProfile'
-      - 'server/internal/kanban/workflow_node_executor.go:		Profile: run.Graph.AgentProfileFor(node),'
+      - 'server/internal/kanban/workflow_node_executor.go:		Profile: workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun),'
       - 'server/internal/kanban/workflow_executor.go:	profile := run.Graph.AgentProfileFor(node)'
       - 'server/internal/api/appcontext_workflow.go:func workflowNodeProfile(exec kanban.WorkflowNodeExecution) kanban.WorkflowNodeAgentProfile {'
   - id: G-PG
@@ -12851,7 +12851,6 @@ groups:
       - 'server/internal/kanban/turn_summary.go:func harnessFailureText(text string) string {'
       - 'server/internal/kanban/service_activity_output_text.go:const maxStoredSummaryRunes = 1000'
       - 'server/internal/kanban/service_activity_output_text.go:return cutAtSentence(text, maxStoredSummaryRunes)'
-      - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "progress" && decision.TriggerKind == RouterTriggerUserMessage && decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "chat" && !decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_reply.go:func decisionHasHandoff(decision *RouterDecision) bool {'
       - 'server/internal/kanban/activity_route_reply.go:func summaryTriggerAllowed(kind RouterTriggerKind) bool {'
@@ -12861,8 +12860,6 @@ groups:
       - 'server/internal/kanban/service_activities.go:summary = truncateSummary(strings.TrimSpace(summary))'
       - 'server/internal/kanban/service_activities_summary.go:func currentTaskResultSummary(ctx context.Context, store *TaskStore, taskID string) string {'
       - 'server/internal/kanban/router_types.go:RouterTriggerTurnSettled RouterTriggerKind = "turn_settled"'
-      - 'server/internal/kanban/router_prompt.md:中文，200–400 字；**硬上限 800 字**（超过会被截断，截断后卡片上读起来就是半句话）。'
-      - 'server/internal/kanban/router_prompt.md:交出去就不要再复述一遍：同一轮里已经调了 `router_message_agent` / `router_run_workflow` / `router_deliver_to_active_run`，就不要补「已交给执行会话，完成后我会汇总」之类的 `progress` —— 系统会直接丢弃它。'
   - id: G-PM
     title: 会话回合结算事件：任务绑定的任何会话走完一轮都进 Router 账本（turn_settled）
     kind: feature
@@ -13220,7 +13217,6 @@ groups:
       - 'server/internal/kanban/router_turn_recovery.go:supervisionInterruptedMaxRetries = 3'
       - 'server/internal/kanban/router_turn_recovery.go:func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskStore, activities *ActivityStore, reply *TaskActivity) {'
       - 'server/internal/kanban/service_recover_direct_reply.go:s.recordTurnInterruptedEvent(ctx, store, activities, updated)'
-      - 'server/internal/kanban/router_event_types.go:RouterEventTurnStalled  RouterEventKind = "turn_stalled"'
       - 'server/internal/kanban/router_event_types.go:RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"'
       - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Interrupted {'
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN last_output_at'
@@ -13678,7 +13674,7 @@ groups:
       - 'server/internal/session/blocks_store.go:return resolveBlocks(raw, nil), nil'
       - 'server/internal/session/manager_search.go:blocks, err := m.ReadResolvedBlocks(context.Background(), s.Key)'
       - 'server/internal/api/appcontext_router_transcript.go:blocks, err := manager.ReadResolvedBlocks(ctx, sessionKey)'
-      - 'server/internal/api/appcontext_router_transcript_test.go:func TestRouterTranscriptReaderSkipsProvisionalAndStaleRevisions(t *testing.T) {'
+      - 'server/internal/api/appcontext_router_transcript_test.go:func TestRouterTranscriptReaderReplaysOnlyResolvedCompletedToolCalls(t *testing.T) {'
       - 'server/internal/session/search_blocks_test.go:func TestSearchableBlockTextsIgnoresProvisionalFragments(t *testing.T) {'
   - id: G-PF
     title: 离线优先的本地控制面：边缘副本 + 在线转发 + 离线接管（P0 基线 + P2 同步内核 + P3/P4 启动装配 + T16 模式横幅 + T17 冲突面板 + T21 双实例验收 + T24 通道认证 + T25 身份/追平锁 + T26 模式事件与横幅动作 + T27 存储卫生 + P1 安装包前端自检 + T18 节点可达性 + T19 前端清单与打包 + T20 边缘镜像与切换）
@@ -14459,12 +14455,10 @@ groups:
       - 'server/internal/kanban/turn_summary.go:strings.Contains(lower, "prompt is too long"),'
       - 'server/internal/kanban/router_progress_suppression_test.go:func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
-      - 'server/internal/kanban/router_prompt.md:但**写在 summary 之后**的 `progress` 会被丢弃渲染'
       - 'server/internal/kanban/service_turn_settled.go:func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {'
       - 'server/internal/kanban/activity_route_apply.go:requires an originating user activity'
       - 'server/internal/kanban/activity_route_reply.go:func routeUserActivityID(userAct *TaskActivity) string {'
       - 'server/internal/kanban/router_inspection_turn_test.go:func TestCoordinatorInspectionEventWithoutOriginCanSay(t *testing.T) {'
-      - 'server/internal/kanban/router_prompt.md:这类回合能用的写入动作**只有** `router_say` / `router_ask_user` / `router_silent`'
       - 'server/internal/kanban/router_store.go:ALTER TABLE router_task_state ADD COLUMN out_of_band INTEGER'
       - 'server/internal/kanban/router_task_state.go:ON CONFLICT(task_id) DO UPDATE SET'
       - 'server/internal/kanban/service_session_follow.go:persist out-of-band task %s'
@@ -14683,8 +14677,7 @@ groups:
       - 'web/src/i18n/locales/zh-CN-sessions.ts:"session.forkConfirm":'
       - 'web/tests/session-fork-confirm.test.mjs:test("fork 必须先确认再发请求"'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QD
     title: "Scope 组号治理：脚本取号、门禁查重、撞号裁决"
     kind: deploy
@@ -14759,7 +14752,6 @@ groups:
       - 'server/internal/kanban/service_task_prompts.go:const supersededByNewerQuestion = "已被更新的提问取代"'
       - 'server/internal/kanban/activity_route_apply.go:if noteErr := s.recordRejectedInspectionAction(ctx, decision, task, action); noteErr != nil {'
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) recordRejectedInspectionAction('
-      - 'server/internal/kanban/router_prompt.md:这类回合能用的写入动作**只有** `router_say` / `router_ask_user` / `router_silent`'
 
   - id: G-QF
     title: 启动清扫收口被重问取代的存量提问卡
@@ -15227,7 +15219,6 @@ groups:
       - 'server/internal/kanban/router_store.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
       - 'server/internal/kanban/router_event_brief.go:"tool_calls",'
       - 'server/internal/kanban/router_coordinate_turn.go:HadToolCalls: event.Kind == RouterEventTurnSettled &&'
-      - 'server/internal/kanban/activity_route_apply.go:if decision.HadToolCalls {'
       - 'server/internal/kanban/service_turn_settled.go:"tool_calls":        in.ToolCalls,'
       - 'server/internal/kanban/service_activities_summary.go:待用户决策、待审批、待确认的事项是这段总结里最重要的部分'
 
@@ -15277,7 +15268,6 @@ groups:
     anchors:
       - 'server/internal/kanban/activity_route_apply.go:if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {'
       - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 1000'
-      - 'server/internal/kanban/router_prompt.md:summary 不是终点'
       - 'server/internal/kanban/activity_route_apply.go:"type": ActivityTypeQuestion, "payload_json": payloadJSON,'
       - 'server/internal/kanban/activity_router_questions.go:const routerQuestionSource = "router"'
       - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
@@ -15290,8 +15280,7 @@ groups:
       - 'web/src/components/session/AskUserQuestionCard.tsx:const routerCard = !sessionBound && !toolUseId;'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QL
     title: 删除已废弃的任务组提示，并让 root not found 带上账户与节点线索
     kind: fix
@@ -15348,7 +15337,6 @@ groups:
     tests:
       - server/internal/kanban/router_inspection_turn_test.go
     anchors:
-      - 'server/internal/kanban/activity_route_apply.go:action.Kind != RouterActionNotifyUser && action.Kind != RouterActionEscalate'
       - 'server/internal/kanban/router_inspection_turn_test.go:TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-notify:'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-escalate:'
@@ -15473,8 +15461,7 @@ groups:
       - 'web/src/components/task/useWorkflowSelectorMenu.ts:prefer: "above",'
       - 'web/src/components/task/WorkflowSelector.tsx:flex: "1 1 232px",'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QQ
     title: "任务巡检判活覆盖 Run 会话 · 显式 Run 启动对账事件 · 会话结算携带 Run 证据"
     kind: fix
@@ -15523,8 +15510,7 @@ groups:
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupReconcileEmitsForExplicitRun('
       - 'docs/superpowers/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md:# 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QR
     title: "live compact：target_tokens 并入 keep_tail_tokens，折深只由保护区收尾"
     kind: fix
@@ -15576,8 +15562,7 @@ groups:
       - 'cli/cmd/startup_config_test.go:func TestLiveCompactTargetTokensIsDeprecatedKeepTailAlias('
       - 'docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QS
     title: "会话卫生：按窗口百分比判「大」、连续过线回合自动压缩、胶囊恢复距上次压缩的活跃时长"
     kind: feature
@@ -15655,8 +15640,7 @@ groups:
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QT
     title: "上下文溢出压缩成功后自动重发原消息（复用原回合，有界一次）"
     kind: fix
@@ -15727,8 +15711,7 @@ groups:
       - 'server/internal/api/overflow_resume_test.go:func TestOverflowResumeStartHookSkipsUserBubble('
       - 'docs/superpowers/plans/2026-11-24-overflow-compact-auto-resend.md:# 上下文溢出压缩成功后的自动重发（复用原回合，有界一次）'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QU
     title: "溢出压缩自动重发不被用户重试打断"
     kind: fix
@@ -16194,8 +16177,7 @@ groups:
       - "web/src/components/app/SessionHealthPanel.tsx:export function SessionHealthPanel"
       - "docs/superpowers/plans/2026-11-24-worktree-finish-and-session-maintenance.md:## 执行记录"
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RD
     title: "导入项目时在路径浏览里新建文件夹"
     kind: feature
@@ -16230,8 +16212,7 @@ groups:
       - web/src/app/useProjectDirectoryBrowser.ts:handleLocalDirCreate
       - web/src/components/file/LocalNewFolderButton.tsx:export function LocalNewFolderButton
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RI
     title: "Router 允许结论与提问同轮，被拒回合保留纯文本"
     kind: fix
@@ -16370,7 +16351,6 @@ groups:
       - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason = "duplicate_inspection"'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
-      - 'server/internal/kanban/activity_route_apply.go:action.Kind != RouterActionSilent &&'
       - 'server/internal/kanban/activity_service.go:inspectionDedupe *InspectionDedupe'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
       - 'server/internal/kanban/router_prompt.md:巡检类回合（`turn_stalled` / `task_orphaned` / `turn_interrupted`）和上一轮相比没有变化时用 `router_silent`'
@@ -16414,10 +16394,6 @@ groups:
       # summary-text.test.mjs 六条：标签行剥 Markdown 且保持分行、表格压平与分隔行丢弃、shell 管道保留、围栏/分隔线丢弃与链接留文字、存量长摘要无零宽残渣、TaskCardRows 正文与 title 同源。
       - web/tests/summary-text.test.mjs
     anchors:
-      - 'server/internal/kanban/router_prompt.md:固定四个标签行，按这个顺序写'
-      - 'server/internal/kanban/router_prompt.md:硬上限 800 字'
-      - 'server/internal/kanban/router_prompt.md:结算总结是唯一例外 —— 规则 18 规定的四个标签行必须原样写'
-      - 'server/internal/kanban/turn_summary_ownership_test.go:"没做或未验证："'
       - 'web/src/shared/summaryText.ts:export function summaryPlainText(value: string): string {'
       - 'web/src/shared/summaryText.ts:const TABLE_SEPARATOR = /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/;'
       - 'web/src/components/task/TaskCardRows.tsx:import { summaryPlainText } from "../../shared/summaryText";'
@@ -16596,8 +16572,7 @@ groups:
       - 'web/src/components/task/ActivityTypeTag.tsx:style={color ? { ...activityMetaPillStyle, color } : activityMetaPillStyle}'
       - 'web/tests/activity-attention-inline.test.mjs:test("提醒按 severity 着色：info 浅灰 / warning 黄 / error 红，全部走现有 token", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RU
     title: "回合收尾后的续跑增量落盘：迟到的事件追加进同一轮的块流"
     kind: fix
@@ -16757,8 +16732,7 @@ groups:
       - 'web/src/components/task/TaskCardRows.tsx:data-testid="task-card-attention"'
       - 'web/tests/task-card-router-marks.test.mjs:test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RN
     title: "本机身份自报：删掉伪节点 local，主控 home/主控、边缘取 instance_id，旧作用域键一次性迁移"
     kind: feature
@@ -17160,8 +17134,7 @@ groups:
       - 'internal/deploy/setup_test.go:func TestSetupUpdateStagingPathIsUnderPrefix(t *testing.T) {'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RX
     title: "监管记录合并完成判定：时间线纳入完成证据 + 空态区分监管开关"
     kind: fix
@@ -17203,8 +17176,7 @@ groups:
       - 'server/internal/nodes/store_test.go:func TestSetRelayBindsUniqueDirectRowByNameWhenInstanceIDMissing(t *testing.T) {'
       - 'server/internal/nodes/store_test.go:func TestSetRelayDoesNotGuessBetweenSameNameRows(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RZ
     title: "Codex 思考块按真实发生时间定位，不再被锚到正文末尾"
     kind: fix
@@ -17236,8 +17208,7 @@ groups:
       - 'server/internal/api/ws_session_message_queue_thought_start_test.go:func TestUpdateToEventDropsThoughtStartMarker(t *testing.T) {'
       - 'server/internal/agent/codex/session_test.go:func TestCodexReasoningStartPrecedesLateSummary(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SA
     title: "边缘端节点表：本机行统一、主控置顶、顺序跨端持久"
     kind: fix
@@ -17296,8 +17267,7 @@ groups:
       - 'internal/deploy/windows_icon_test.go:func TestWindowsResourceObjectsMatchTargets(t *testing.T) {'
 
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SC
     title: "发布构建的 NSIS payload 使用绝对路径"
     kind: fix
@@ -17316,8 +17286,7 @@ groups:
       - 'internal/deploy/windows_icon_test.go:func TestWindowsInstallerPayloadIsAbsolute(t *testing.T) {'
       - 'docs/superpowers/plans/2026-11-27-release-v056-nsis-payload.md:# 发布 v0.5.6：修复 NSIS 安装器构建的 payload 路径'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SD
     title: "提问卡在看板上即时出现/收口，等待/已答复/已关闭三态一致"
     kind: fix
@@ -17375,8 +17344,7 @@ groups:
       - 'web/src/components/task/TaskQuestionCard.tsx:const closed = normalized === "cancelled" || normalized === "failed";'
       - 'web/tests/task-ask-state.test.mjs:test("已答复的提问卡标 answered 并显示答案摘要", () => {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SE
     title: "presence 上报即标记订阅 capable（旧订阅 fail-open 收口）"
     kind: fix
@@ -17411,8 +17379,7 @@ groups:
       - 'server/internal/webpush/send_presence_test.go:func TestPresenceReportMarksLegacySubscriptionCapableAndStopsDelivery(t *testing.T) {'
       - 'server/internal/api/http_webpush_presence_test.go:func TestWebPushPresenceReportMarksLegacySubscriptionCapable(t *testing.T) {'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SH
     title: Claude 初始化卡死拖垮整个协议组 + 缺失转录的 resume 永久重演
     kind: fix
@@ -17829,8 +17796,7 @@ groups:
       - 'web/src/components/session/SessionViewer.tsx:padding: "24px 16px 8px"'
       - 'web/src/components/session/SessionViewer.tsx:<SessionViewerStatusBar'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SL
     title: "查看远端会话时，完成信号必须用持久化窗口重锚（思考块尾部残留）"
     kind: fix
@@ -19472,3 +19438,311 @@ groups:
       - 'web/src/services/net/nodeTableNormalize.ts:!(node._syntheticSelf && normalizeNodeRole(cand.role) === "worker"),'
       - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'web/tests/node-registry-self-unification.test.ts:同 instanceId 的 worker 行不算本机：边控端只认 id 命中的 pc 行'
+
+  # ── Router 消息与推进定制 ──────────────────────────────────────────
+  - id: G-TA
+    title: "Router 消息与推进"
+    kind: feature
+    symptom: "结算后不能继续推进、每轮重复写 summary、长任务超过 30 分钟没有实况、相同进度跨触发刷屏。"
+    why: "Router 作为任务负责人需要把结算事件当作可校验的检查点，在任务仍可继续时推进消息或 workflow；摘要必须只在真实收口时覆盖卡片；长任务需要可审计的 30 分钟心跳；重复进度需要跨触发去重。上游没有这些 MindFS 的任务负责人语义，合并时丢失会导致任务停滞、卡片结论漂移和用户被重复打扰。"
+    files:
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_reply.go
+      - server/internal/kanban/activity_route_say.go
+      - server/internal/kanban/inspection_dedupe.go
+      - server/internal/kanban/router_coordinate.go
+      - server/internal/kanban/router_coordinate_turn.go
+      - server/internal/kanban/router_event_brief.go
+      - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/router_task_health.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/service_turn_settled.go
+    tests:
+      - server/internal/kanban/router_continuation_test.go
+      - server/internal/kanban/router_coordinate_turn_test.go
+      - server/internal/kanban/router_event_effect_test.go
+      - server/internal/kanban/router_inspection_turn_test.go
+      - server/internal/kanban/router_settle_summary_test.go
+      - server/internal/kanban/router_turn_settled_summary_test.go
+      - server/internal/kanban/router_task_health_test.go
+      - server/internal/kanban/turn_summary_ownership_test.go
+      - server/internal/kanban/route_say_repetition_test.go
+    anchors:
+      - 'server/internal/kanban/router_coordinate_turn.go:validateRuntimeEventActions'
+      - 'server/internal/kanban/activity_route_reply.go:settleSummaryActionSeq'
+      - 'server/internal/kanban/inspection_dedupe.go:RepeatedReport'
+      - 'server/internal/kanban/router_task_health.go:func routerEventHeartbeatInstanceKey'
+
+  # ── Dynamic Workflow Run / Step 轨迹定制 ─────────────────────────────
+  - id: G-TB
+    title: "Dynamic Workflow Run / Step 轨迹"
+    kind: feature
+    symptom: "动态 Workflow 的 Run、节点、Agent Turn 和 tool/file/gate/reply Step 不能在同一条可重建轨迹中展示，临时 graph 运行结果也无法沿用普通 Workflow 保存确认。"
+    why: "本计划把动态 Workflow 约束在现有 Router、workflow_runs、workflow_node_runs、workflow_run_events、WorkflowStore 和任务卡入口上。上游没有 MindFS 的 router_events 兼容事件信封、显式 step_id/step_kind/step_seq 契约、跨节点 Run/Turn/Step 投影、失败节点续跑和成功后复用 router_save_workflow 的任务负责人语义；合并时丢失会破坏旧事件重放、Run 恢复、Step 顺序与幂等性、发布提案确认和任务卡回归。"
+    files:
+      - docs/superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md
+      - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_event_store.go
+      - server/internal/kanban/router_event_brief.go
+      - server/internal/kanban/router_event_payload.go
+      - server/internal/kanban/router_store.go
+      - server/internal/kanban/router_workflow_graph.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/activity_route_workflow_publish.go
+      - server/internal/kanban/workflow_types.go
+      - server/internal/kanban/task_store_workflow_run_schema.go
+      - server/internal/kanban/task_store_workflow_runs.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/task_store_workflow_events.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/workflow_executor.go
+      # 2026-11-30 Task 9：节点 profile 冻结与 Connector 能力兼容回退。
+      - server/internal/kanban/workflow_node_capability.go
+      - server/internal/kanban/workflow_node_executor.go
+      # 2026-11-30 Task 10：Team Leader/Teammate 运行时角色契约、越权 fail-closed。
+      - server/internal/kanban/team_role.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/task_execution_engine_projection.go
+      - server/internal/kanban/workflow_task_retry.go
+      - server/internal/kanban/service_run_moves.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_store.go
+      - web/src/components/task/TaskInspectEntries.tsx
+      - web/src/components/task/RunViewEntry.tsx
+      - web/src/components/task/useRunViewEntry.ts
+      - web/src/components/task/RunTimeline.tsx
+      - web/src/components/task/runTimelineModel.ts
+      - web/src/shared/taskComments.ts
+      - server/internal/api/http_workflow_node_runs.go
+      # 2026-11-30 对账：补登本分支已提交但此前只被其它组宽泛命中的精确路径。
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/internal/api/http_task_overview.go
+      - server/internal/api/scheduled_workflow.go
+      - server/internal/kanban/router_event_sources.go
+      - server/internal/kanban/router_run_projection.go
+      - server/internal/kanban/service_turn_settled.go
+      - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/scheduled/tasks.go
+      - server/internal/scheduled/tasks_runner.go
+      - server/internal/scheduled/tasks_service.go
+      - web/src/components/task/ScheduledAgentTaskDialog.tsx
+      - web/src/components/task/ScheduledAgentTaskList.tsx
+      - web/src/components/task/taskCardActions.ts
+      - web/src/components/task/useScheduledAgentTaskDialog.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/services/scheduledTasks.ts
+      - web/src/shared/scheduledTaskTypes.ts
+      - web/src/shared/taskTypes.ts
+    tests:
+      - server/internal/kanban/router_event_store_test.go
+      - server/internal/kanban/router_event_types_test.go
+      - server/internal/kanban/router_event_migrate_test.go
+      - server/internal/kanban/router_event_sources_test.go
+      - server/internal/kanban/router_inline_workflow_test.go
+      - server/internal/kanban/task_store_workflow_runs_test.go
+      - server/internal/kanban/task_store_workflow_runs_history_test.go
+      - server/internal/kanban/workflow_recovery_test.go
+      - web/tests/task-card-actions.test.mjs
+      - server/internal/kanban/router_workflow_publish_test.go
+      - web/tests/task-workflow-run-history.test.mjs
+      - web/tests/run-timeline-readable.test.mjs
+      - web/tests/run-timeline-human-gate.test.mjs
+      - web/tests/task-detail-open-session-closes-panel.test.mjs
+      # 2026-11-30 对账：把本分支新增测试逐条登记，含 G-TA 跨触发去重用例的 G-TB 归属。
+      - server/internal/api/http_tasks_overview_card_parity_test.go
+      - server/internal/api/scheduled_workflow_test.go
+      - server/internal/kanban/route_say_repetition_test.go
+      - server/internal/kanban/router_parent_turn_test.go
+      - server/internal/kanban/router_run_projection_test.go
+      - server/internal/kanban/router_event_step_test.go
+      # 2026-11-30 Task 8：运行期 Agent/Workflow 启动 exactly-once（无 placeholder 路径）。
+      - server/internal/kanban/router_route_test.go
+      # 2026-11-30 Task 9：Connector 能力表、确定性回退、冻结与 fail-closed。
+      - server/internal/kanban/workflow_node_capability_test.go
+      - server/internal/kanban/router_gate_step_source_test.go
+      - server/internal/kanban/router_gate_hook_step_test.go
+      - web/tests/router-run-step-rendering.test.mjs
+      - server/internal/kanban/workflow_default_model_test.go
+      - server/internal/scheduled/pending_identity_test.go
+      - server/internal/scheduled/workflow_runner_test.go
+      - server/internal/scheduled/workflow_validation_test.go
+      - web/tests/scheduled-workflow-contract.test.mjs
+      # 2026-11-30 Task 10：角色矩阵、越权拒绝、DAG 汇总与失败续跑。
+      - server/internal/kanban/team_role_test.go
+      - server/internal/kanban/team_runtime_test.go
+    anchors:
+      - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
+      - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
+      - 'server/internal/kanban/task_store_workflow_events.go:type WorkflowRunEvent struct'
+      - 'server/internal/kanban/workflow_types.go:type WorkflowRun struct'
+      - 'server/internal/kanban/workflow_types.go:type NodeRun struct'
+      - 'server/internal/kanban/router_workflow_graph.go:func sanitizeRouterGraph'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:func (s *ActivityService) applyRouteSaveWorkflow'
+      - 'web/src/components/task/TaskInspectEntries.tsx:export function TaskInspectEntries'
+      - 'web/src/components/task/RunViewEntry.tsx:export function RunViewEntry'
+      - 'web/src/components/task/RunTimeline.tsx:export function RunTimeline'
+      - 'server/internal/kanban/router_event_store.go:parent_turn_id     TEXT NOT NULL DEFAULT'
+      - 'server/internal/kanban/router_event_store.go:uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID'
+      - 'server/internal/kanban/router_run_projection.go:type RouterStep struct'
+      - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
+      - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'
+      - 'server/internal/kanban/router_store.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
+      - 'server/internal/kanban/router_store.go:var ErrRouterLaunchKindMismatch'
+      - 'server/internal/kanban/router_store.go:func (s *RouterStore) BeginRouteLaunch'
+      - 'server/internal/kanban/activity_route_apply.go:var routeLaunchGuards'
+      - 'server/internal/kanban/activity_route_apply.go:func lockRouteLaunch'
+      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) dispatchRouteLaunchOnce'
+      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ensureRouteLaunchActivity'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteWorkflowReplayStartsOnlyOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
+      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
+      # 2026-11-30 Task 9：静态能力表只收仓库可验证能力；首选不兼容时按固定顺序回退；
+      # 没有组合能满足时 fail closed；claim 时把选择与依据冻结到 NodeRun 与轨迹。
+      - 'server/internal/kanban/workflow_node_capability.go:var workflowConnectorCapabilityTable'
+      - 'server/internal/kanban/workflow_node_capability.go:func WorkflowNodeRequiredCapabilities'
+      - 'server/internal/kanban/workflow_node_capability.go:func ResolveWorkflowNodeConnector'
+      - 'server/internal/kanban/workflow_node_capability.go:func workflowFrozenNodeProfile'
+      - 'server/internal/kanban/workflow_executor.go:ResolveWorkflowNodeConnector(profile, node)'
+      - 'server/internal/kanban/task_store_workflow_run_schema.go:capability_basis'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:capability_basis'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestResolveWorkflowNodeConnectorDeterministicFallback'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestResolveWorkflowNodeConnectorFailsClosedWhenNothingCompatible'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory'
+      - 'server/internal/kanban/workflow_node_capability_test.go:func TestWorkflowNodeAttemptRetryKeepsFrozenConnector'
+      # 2026-11-30 Task 10：Leader 只有 Router；Teammate 只执行分配节点；越权 fail-closed。
+      - 'server/internal/kanban/team_role.go:type TeamRole string'
+      - 'server/internal/kanban/team_role.go:const teamRoleUnknown TeamRole = "unknown"'
+      - 'server/internal/kanban/team_role.go:func RouteDecisionOrigin'
+      - 'server/internal/kanban/team_role.go:func WorkflowNodeOrigin'
+      - 'server/internal/kanban/team_role.go:func authorizeWorkflowNodeDispatch'
+      - 'server/internal/kanban/team_role.go:func authorizeWorkflowNodeResultReport'
+      - 'server/internal/kanban/team_role.go:func AuthorizeRouterAction'
+      - 'server/internal/kanban/activity_route_apply.go:origin := RouteDecisionOrigin(decision, userAct)'
+      - 'server/internal/kanban/workflow_node_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/workflow_executor.go:if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamRoleCapabilityMatrix'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromRouteDecisionState'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamOriginFromWorkflowNodeState'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamAuthorizeRouterActionUsesLeaderRole'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamRouterActionBoundaryCapabilities'
+      - 'server/internal/kanban/team_role_test.go:func TestTeamUnknownTriggerTokenCannotEscalateToLeader'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamRouteDecisionOriginRejectsTeammateRecursiveDelegation'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamWorkflowNodeOriginRejectsLeaderExecution'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamLeaderResultReportDeniedAtFinalizeBoundary'
+      - 'server/internal/kanban/team_runtime_test.go:func TestTeamNodeFailurePropagatesAndLeaderRetryContinues'
+
+  # 2026-11-30 Task 11：成功 Run 参数化保存与来源证据。
+  - id: G-UC
+    title: "成功 Run 参数化保存与来源证据"
+    kind: feature
+    symptom: "成功的动态 Run 保存为普通 Workflow 时，具体项目路径、分支、文件、环境变量与需求输入没有被提取成参数，二次复用时无法重绑；来源 Run、节点执行组合、artifact 与权限要求也可能丢失。"
+    why: "MindFS 在成功 Run 后通过 router_save_workflow 复用同一执行图；上游没有从运行来源提取参数、并在版本里保留来源证据的保存路径。丢掉后保存出的 Workflow 会硬编码具体路径/分支，无法跨项目复用，且失去 artifact 与权限证据。"
+    boundary: "只管 {param.*} 的提取、绑定与执行期守卫。边界：① prompt 里用户内容自带的 {param.*} 字面量是内容，不是模板（绑定单趟扫描，发布版 Run 执行期不再扫描）；② file_N / env_<KEY> 是可编辑 Workflow 配置的一部分，不是每任务重绑参数，跨任务复用仍用默认值；③ 逐节点 worktree 路径/分支是执行期临时产物，不参数化，保存后保持字面量；④ 已发布版本在发布、控制面同步新增版本、Run 创建三个点均 fail-closed 校验参数绑定（已存在版本的原样重放保持幂等空操作，不重新校验），ad-hoc Run 执行期仍严格扫描；⑤ 与 G-LM 共用 workflow_node_executor.go：G-LM 管 {previous_*} 运行期占位符，本组管 {param.*}。"
+    files:
+      - docs/plans/PLAN_HISTORY.md
+      - server/internal/kanban/workflow_parameters.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/service_engine.go
+      - server/internal/kanban/activity_route_workflow_publish.go
+      - server/internal/kanban/workflow_publish.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_sync.go
+      - server/internal/kanban/workflow_agent_draft.go
+      - server/internal/kanban/workflow_types.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/task_store_workflow_patch.go
+      - server/internal/kanban/task_store_workflow_runs.go
+    tests:
+      - server/internal/kanban/workflow_parameters_test.go
+      - server/internal/kanban/router_workflow_publish_test.go
+      - server/internal/kanban/service_engine_test.go
+      - server/internal/kanban/task_store_workflow_patch_test.go
+      - server/internal/kanban/workflow_store_sync_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parameters.go:type WorkflowParameter struct'
+      - 'server/internal/kanban/workflow_parameters.go:func ExtractWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func BindWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func mergeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func filterWorkflowParametersReferencedByGraph'
+      - 'server/internal/kanban/workflow_parameters.go:func normalizeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterBindings'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowParameterReplacementAllowed'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowBranchContext'
+      - 'server/internal/kanban/workflow_parameters.go:func (s *ActivityService) workflowParameterSourcesForSave'
+      - 'server/internal/kanban/workflow_types.go:Parameters  []WorkflowParameter'
+      - 'server/internal/kanban/workflow_store.go:SourceArtifactRefs []string'
+      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) PublishDraftWithParameters'
+      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) publishDraftLocked'
+      - 'server/internal/kanban/workflow_store.go:validateWorkflowParameterBindings(graphCopy, params'
+      - 'server/internal/kanban/workflow_store_sync.go:validateWorkflowParameterBindings(v.Graph, v.Parameters, "sync workflow version "+version)'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncRejectsUnresolvedParameterInNewVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncRejectsMalformedParameterPlaceholderInNewVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncAllowsIdenticalReplayOfLegacyUnboundVersion'
+      - 'server/internal/kanban/workflow_store_sync_test.go:func TestApplyVersionForSyncAppendsVersionWithBoundParameters'
+      - 'server/internal/kanban/workflow_agent_draft.go:func (s *WorkflowStore) ApplyWorkflowDraftPatch'
+      - 'server/internal/kanban/workflow_publish.go:PublishDraftWithParameters'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:req.Graph, req.Parameters = ExtractWorkflowParameters(req.Graph, sources)'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:baseDefaults := req.Parameters'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:req.Parameters = filterWorkflowParametersReferencedByGraph(base.Parameters, req.Graph)'
+      - 'server/internal/kanban/activity_route_workflow_publish.go:validateWorkflowParameterBindings(req.Graph, req.Parameters'
+      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterValues'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowParameterEffectiveValues'
+      - 'server/internal/kanban/workflow_parameters.go:func bindWorkflowParameterText'
+      - 'server/internal/kanban/workflow_node_executor.go:func workflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
+      - 'server/internal/kanban/task_store_workflow_patch.go:func workflowPatchParameterPlaceholderIssues'
+      - 'server/internal/kanban/task_store_workflow_runs.go:workflowRunBoundSnapshotMessage'
+      - 'server/internal/kanban/activity_service_turns.go:run.Graph = BindWorkflowParameters(version.Graph, version.Parameters'
+      - 'server/internal/kanban/service_engine.go:graph = BindWorkflowParameters(graph, params'
+      - 'server/internal/kanban/service_engine.go:promptValues := WorkflowPromptValues(ctx, store'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersParameterizesKnownValues'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersParameterizesStructuralFilePath'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersRebindsOverridesAndDefaults'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestMergeWorkflowParametersKeepsReferencedDefaults'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
+      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
+      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
+      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersDoesNotRescanInjectedValues'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestWorkflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
+      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyWorkflowRunPatchRejectsParameterPlaceholderInNodeParams'
+      - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditWorkflowRunGraphRejectsParameterPlaceholderInChangedNode'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot'

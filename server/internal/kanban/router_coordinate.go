@@ -72,6 +72,8 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 		kind = RouterTriggerTurnSettled
 	case RouterEventTurnStalled:
 		kind = RouterTriggerTurnStalled
+	case RouterEventTurnHeartbeat:
+		kind = RouterTriggerTurnHeartbeat
 	case RouterEventTurnInterrupted:
 		kind = RouterTriggerTurnInterrupted
 	case RouterEventTaskOrphaned:
@@ -94,6 +96,9 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 	}
 	if triggerRef == "" && kind == RouterTriggerTaskOrphaned {
 		// 孤儿任务连回复行都没有：指向任务本身。
+		triggerRef = strings.TrimSpace(ev.TaskID)
+	}
+	if triggerRef == "" && kind == RouterTriggerTurnHeartbeat {
 		triggerRef = strings.TrimSpace(ev.TaskID)
 	}
 	event := ev

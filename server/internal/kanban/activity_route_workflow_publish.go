@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"strings"
 )
@@ -25,12 +26,87 @@ type workflowPublishCard struct {
 // 两档判据见 workflowPublishNeedsApproval：项目级新条目直接写目录；全局条目与
 // 「改已有」只落一张待批准卡，等人点批准 —— Router 永远不能自己把人该批的事批了。
 func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.tasks != nil {
+		engine, err := s.tasks.TaskEngine(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if action.Graph != nil && engine.Engine != EngineWorkflow {
+			return errors.New("save_workflow dynamic graph requires a successful workflow run")
+		}
+		if engine.Engine == EngineWorkflow {
+			run, err := s.tasks.WorkflowRunByID(ctx, engine.WorkflowRunID)
+			if err != nil {
+				return err
+			}
+			if ProjectStatusFromRun(run) != StatusSuccess {
+				return fmt.Errorf("save_workflow requires a successful workflow run (status=%s)", ProjectStatusFromRun(run))
+			}
+			if req, reqErr := s.workflowPublishRequest(ctx, action); reqErr == nil {
+				req.SourceRunID = run.ID
+				if rows, rowsErr := s.tasks.ListWorkflowNodeRuns(ctx, run.ID); rowsErr == nil {
+					latest := map[string]WorkflowPublishSourceNode{}
+					for _, row := range rows {
+						if row.LoopPath != "" {
+							continue
+						}
+						candidate := WorkflowPublishSourceNode{NodeID: row.NodeID, Attempt: row.Attempt, Agent: row.Agent, Harness: row.Harness, Model: row.Model}
+						if old, ok := latest[row.NodeID]; !ok || candidate.Attempt > old.Attempt {
+							latest[row.NodeID] = candidate
+						}
+					}
+					for _, node := range latest {
+						req.SourceNodes = append(req.SourceNodes, node)
+					}
+					sort.Slice(req.SourceNodes, func(i, j int) bool { return req.SourceNodes[i].NodeID < req.SourceNodes[j].NodeID })
+				}
+				// Task 11：成功 Run 的具体值提取为参数，同时保留 artifact refs
+				// 与权限要求；保存结果仍是普通 Workflow。二次保存已参数化的
+				// 版本时沿用仍被图引用的旧参数。
+				baseDefaults := req.Parameters // 派生模式带过来的来源版本默认值
+				sources := s.workflowParameterSourcesForSave(ctx, task, run, req.Graph)
+				var existing []WorkflowParameter
+				if s.workflows != nil && run.Version != "" {
+					if ver, verErr := s.workflows.GetVersion(ctx, run.Version); verErr == nil {
+						existing = ver.Parameters
+					}
+				}
+				req.Graph, req.Parameters = ExtractWorkflowParameters(req.Graph, sources)
+				// 来源默认值排在当前运行版本参数之后：同名的派生默认值优先，
+				// 本次从具体值提取出的参数再覆盖两者。
+				existing = append(append([]WorkflowParameter(nil), existing...), baseDefaults...)
+				req.Parameters = mergeWorkflowParameters(existing, req.Parameters, req.Graph)
+				req.SourceArtifactRefs = sources.Artifacts
+				req.SourcePermissions = WorkflowGraphPermissions(req.Graph)
+				return s.applyRouteSaveWorkflowWithRequest(ctx, decision, task, action, req)
+			}
+		}
+	}
+	return s.applyRouteSaveWorkflowWithRequest(ctx, decision, task, action, WorkflowPublishRequest{})
+}
+
+func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, source WorkflowPublishRequest) error {
 	req, err := s.workflowPublishRequest(ctx, action)
 	if err != nil {
 		return err
 	}
+	if source.SourceRunID != "" {
+		req.SourceRunID = source.SourceRunID
+		req.SourceNodes = source.SourceNodes
+		req.Parameters = source.Parameters
+		req.SourceArtifactRefs = source.SourceArtifactRefs
+		req.SourcePermissions = source.SourcePermissions
+		if len(source.Graph.Nodes) > 0 {
+			req.Graph = source.Graph
+		}
+	}
 	if s.workflows == nil {
 		return errors.New("workflow control-plane store unavailable")
+	}
+	// 在落卡/写目录之前就把没有值的 {param.*} 和畸形占位符挡下来；只校验
+	// {param.*}，{previous_output} 等 Router 运行期占位符不受影响。
+	if err := validateWorkflowParameterBindings(req.Graph, req.Parameters, "save_workflow "+req.WorkflowID); err != nil {
+		return err
 	}
 	draft, err := s.workflows.GetDraft(ctx, req.WorkflowID)
 	switch {
@@ -99,6 +175,9 @@ func (s *ActivityService) workflowPublishRequest(ctx context.Context, action Rou
 	}
 	// 派生沿用来源的图，agent 同样要落成具体 harness。
 	req.Graph = *sanitized
+	// 来源图里的 {param.*} 必须连同来源版本的默认值一起复制，否则派生版本
+	// 会把这些占位符冻结成没有值的字面量。只保留图仍引用的参数。
+	req.Parameters = filterWorkflowParametersReferencedByGraph(base.Parameters, req.Graph)
 	return req, nil
 }
 
@@ -133,6 +212,9 @@ func workflowPublishCardBody(req WorkflowPublishRequest) string {
 	fmt.Fprintf(&b, "Router 想把一版工作流固化进目录：**%s**（`%s`，%s，%d 个节点）。\n\n", req.Name, req.WorkflowID, scope, len(req.Graph.Nodes))
 	if req.DerivedFrom != "" {
 		fmt.Fprintf(&b, "来源：从 `%s` 派生。\n", req.DerivedFrom)
+	}
+	if req.SourceRunID != "" {
+		fmt.Fprintf(&b, "来源 Run：`%s`（%d 个节点执行档）。\n", req.SourceRunID, len(req.SourceNodes))
 	}
 	if req.Reason != "" {
 		fmt.Fprintf(&b, "理由：%s\n", req.Reason)

@@ -147,11 +147,80 @@ func (f *taskHealthFixture) events(t *testing.T) []RouterEvent {
 	}
 	var out []RouterEvent
 	for _, ev := range events {
-		if ev.Kind == RouterEventTurnStalled || ev.Kind == RouterEventTaskOrphaned {
+		if ev.Kind == RouterEventTurnStalled || ev.Kind == RouterEventTaskOrphaned || ev.Kind == RouterEventTurnHeartbeat {
 			out = append(out, ev)
 		}
 	}
 	return out
+}
+
+func TestClassifyTaskHealthHeartbeatAnchor(t *testing.T) {
+	start := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	in := taskHealthInput{
+		Status: StatusRunning,
+		Now:    start.Add(31 * time.Minute),
+		Replies: []taskHealthReply{{
+			ActivityID: "act-hb", SessionKey: "sess-hb", CreatedAt: start,
+		}},
+		Heartbeat: &taskHealthHeartbeat{
+			ActivityID: "act-hb", SessionKey: "sess-hb", StartedAt: start,
+		},
+	}
+	if got := classifyTaskHealth(in); got != taskHealthHeartbeatDue {
+		t.Fatalf("heartbeat = %q, want %q", got, taskHealthHeartbeatDue)
+	}
+	in.LastReportAt = start.Add(10 * time.Minute)
+	if got := classifyTaskHealth(in); got != taskHealthHealthy {
+		t.Fatalf("recent report heartbeat = %q, want healthy", got)
+	}
+	in.LastReportAt = time.Time{}
+	in.LastHeartbeatAt = start.Add(30 * time.Minute)
+	if got := classifyTaskHealth(in); got != taskHealthHealthy {
+		t.Fatalf("recent heartbeat = %q, want healthy", got)
+	}
+}
+
+func TestTaskHealthSweepEmitsHeartbeatOncePerAnchor(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	f := newTaskHealthFixture(t, "task-heartbeat", StatusRunning, "sess-hb")
+	f.insertRunningReply(t, "act-hb", "sess-hb", now.Add(-31*time.Minute))
+	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-hb", now.Add(-time.Minute))
+
+	events, err := f.svc.taskHealthSweep(ctx, f.rootID, now)
+	if err != nil {
+		t.Fatalf("first sweep: %v", err)
+	}
+	if len(events) != 1 || events[0].Kind != RouterEventTurnHeartbeat {
+		t.Fatalf("first sweep events = %#v, want one turn_heartbeat", events)
+	}
+	if !strings.Contains(events[0].PayloadJSON, `"activity_id":"act-hb"`) {
+		t.Fatalf("payload %s missing activity id", events[0].PayloadJSON)
+	}
+
+	events, err = f.svc.taskHealthSweep(ctx, f.rootID, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("second sweep: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("second sweep events = %d, want 0 in same anchor", len(events))
+	}
+
+	f.svc.NoteSessionTurnOutput(ctx, f.rootID, "sess-hb", now.Add(29*time.Minute))
+	events, err = f.svc.taskHealthSweep(ctx, f.rootID, now.Add(30*time.Minute))
+	if err != nil {
+		t.Fatalf("third sweep: %v", err)
+	}
+	if len(events) != 1 || events[0].Kind != RouterEventTurnHeartbeat {
+		t.Fatalf("third sweep events = %#v, want next heartbeat", events)
+	}
+}
+
+func TestHeartbeatEventMapsToTrigger(t *testing.T) {
+	trigger, kind := routerTriggerForEvent(RouterEvent{Kind: RouterEventTurnHeartbeat, TaskID: "task-hb"})
+	if kind != RouterTriggerTurnHeartbeat || trigger.Kind != RouterTriggerTurnHeartbeat {
+		t.Fatalf("heartbeat mapping = %#v / %q", trigger, kind)
+	}
 }
 
 // 显式发起的 Workflow Run 把共享会话写在 workflow_runs.session_key，任务主会话

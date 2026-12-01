@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
 
@@ -74,6 +75,35 @@ func TestPrepareWorkflowNodeKeepsNodeModelOverWorkflowDefault(t *testing.T) {
 	}
 	if exec.Profile.Model != "opus" {
 		t.Fatalf("exec profile model = %q, want the node param", exec.Profile.Model)
+	}
+}
+
+func TestPrepareWorkflowNodesAllowDifferentProfilesInOneRun(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, first := newWorkflowAttemptFixture(t, "wf-profile-mix-task", "wf-profile-mix-run")
+	runner := &scriptedWorkflowNodeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+	second := WorkflowNode{ID: "review", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "审查", "agent": "codex", "model": "opus",
+	}}
+	first.Params["agent"] = "claude"
+	first.Params["model"] = "sonnet"
+	run.Graph.Nodes = []WorkflowNode{first, second}
+	for i, node := range run.Graph.Nodes {
+		nr := attemptNodeRun(run.ID)
+		nr.ID = fmt.Sprintf("nr-%s-1", node.ID)
+		nr.NodeID = node.ID
+		exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, nr)
+		if err != nil {
+			t.Fatalf("PrepareWorkflowNode(%s): %v", node.ID, err)
+		}
+		wantAgent, wantModel := "claude", "sonnet"
+		if i == 1 {
+			wantAgent, wantModel = "codex", "opus"
+		}
+		if exec.Profile.Agent != wantAgent || exec.Profile.Model != wantModel {
+			t.Fatalf("node %q profile = %+v, want %s/%s", node.ID, exec.Profile, wantAgent, wantModel)
+		}
 	}
 }
 

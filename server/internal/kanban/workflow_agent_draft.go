@@ -85,6 +85,7 @@ func (s *WorkflowStore) ApplyWorkflowDraftPatch(ctx context.Context, workflowID 
 	}
 	d.Revision = fmt.Sprintf("r%d", seq)
 	d.Graph = graph
+	d.Parameters = filterWorkflowParametersReferencedByGraph(d.Parameters, graph)
 	d.Author = author
 	d.UpdatedAt = s.nowT()
 	f.NextSeq[workflowID] = seq

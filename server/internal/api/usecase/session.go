@@ -124,8 +124,12 @@ type BuildPromptInput struct {
 }
 
 type SendMessageInput struct {
-	RootID              string
-	RuntimeRootPath     string
+	RootID          string
+	RuntimeRootPath string
+	Router          interface {
+		RecordRouterToolStep(context.Context, string, string, string, string, int, string) error
+		RecordRouterFileStep(context.Context, string, string, string, string, int, string) error
+	}
 	Key                 string
 	Agent               string
 	Model               string

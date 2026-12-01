@@ -114,6 +114,11 @@ export const zhCNTasks = {
   // 直连对话本身就是一个节点：没有 WorkflowRun 时按节点行展示，不给提示文案。
   "task.runTimeline.directNode": "直连对话",
   "task.runTimeline.empty": "该运行尚无节点执行记录",
+  "task.runTimeline.step.tool": "工具",
+  "task.runTimeline.step.file": "文件",
+  "task.runTimeline.step.gate": "审批",
+  "task.runTimeline.step.reply": "回复",
+  "task.runTimeline.step.unknown": "步骤",
   // 一个任务可能跑过多轮运行；多轮时按轮次分块展示，这是块标题。
   "task.runTimeline.roundLabel": "第 {n} 轮",
   // NodeRun 独有的三个状态（任务状态词表里没有，任务状态守卫钉住不许加进 task.status.*）

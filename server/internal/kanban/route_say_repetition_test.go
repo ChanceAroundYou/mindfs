@@ -196,6 +196,29 @@ func TestInspectionDedupeFingerprintAndWindow(t *testing.T) {
 	}
 }
 
+// RepeatedReport 的键里没有触发类型：同一段进度换个触发来源重复出现，
+// 仍然只是同一句汇报。窗口内第二条（含标点差异）必须被去重，窗口后重新可见。
+func TestRepeatedReportIgnoresTriggerKind(t *testing.T) {
+	d := newInspectionDedupe()
+	now := time.Now().UTC()
+	d.now = func() time.Time { return now }
+	body := "进度：节点仍在执行，暂无新结论。"
+	if got := d.RepeatedReport("task-cross-trigger", body); got {
+		t.Fatalf("first report must be visible")
+	}
+	now = now.Add(time.Minute)
+	if got := d.RepeatedReport("task-cross-trigger", "进度，节点仍在执行！暂无新结论。"); !got {
+		t.Fatalf("same report with only punctuation differences must be deduped regardless of trigger")
+	}
+	if got := d.RepeatedReport("task-other", body); got {
+		t.Fatalf("different task must not be deduped")
+	}
+	now = now.Add(inspectionDedupeWindow + time.Minute)
+	if got := d.RepeatedReport("task-cross-trigger", body); got {
+		t.Fatalf("report must become visible again after the window")
+	}
+}
+
 // S5 的另一半：巡检零变化时模型该沉默。应用层原先会拒掉巡检回合的
 // `router_silent`（要求来源留言锚点），沉默被换成一条「动作被拒」的可见说明 ——
 // 比说出那句「没有变化」更吵。沉默没有副作用，必须放行。
@@ -212,6 +235,95 @@ func TestInspectionSilentTurnIsAccepted(t *testing.T) {
 	}
 	if replies := routeRepliesWithBody(t, activity, decision.TaskID, "任务仍在运行，与上一次巡检没有变化"); len(replies) != 0 {
 		t.Fatalf("silent turn must not write a visible reply, got %d", len(replies))
+	}
+}
+
+// A：同一段进度从 turn_settled 换到 run_settled 再报一次，仍属重复；
+// 第二条落库但不可见。触发类型不能成为刷屏的通道。
+func TestRepeatedProgressAcrossTriggersIsHidden(t *testing.T) {
+	ctx := context.Background()
+	store, activity, decision, _ := answerDecisionFixture(t,
+		"task-progress-repeat", "run-progress-repeat", "decision-progress-a")
+	body := "进度：Agent 仍在执行，没有新的产物。"
+	decision.TriggerKind = RouterTriggerTurnSettled
+	decision.TriggerRef = "turn-progress-a"
+	decision.PlaceholderActivityID = ""
+	decision.UserActivityID = ""
+	decision.BriefJSON = turnSettledBriefJSON(t, map[string]any{"outcome": "out_of_band"})
+	decision.Actions = []RouterAction{{Seq: 0, Kind: RouterActionSay, Purpose: "progress", Body: body}}
+	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
+		t.Fatalf("first progress: %v", err)
+	}
+
+	second := *decision
+	second.ID = "decision-progress-b"
+	second.TriggerKind = RouterTriggerRunSettled
+	second.TriggerRef = "run-progress-repeat"
+	second.Actions = []RouterAction{{Seq: 0, Kind: RouterActionSay, Purpose: "progress", Body: body}}
+	if err := NewRouterStore(store.db).InsertDecision(ctx, &second); err != nil {
+		t.Fatalf("insert second decision: %v", err)
+	}
+	if err := activity.ApplyRouteActions(ctx, &second); err != nil {
+		t.Fatalf("second progress: %v", err)
+	}
+
+	replies := routeRepliesWithBody(t, activity, decision.TaskID, body)
+	if len(replies) != 2 {
+		t.Fatalf("got %d progress rows, want 2 (one hidden)", len(replies))
+	}
+	if replies[0].Hidden {
+		t.Fatalf("first progress must stay visible")
+	}
+	if !replies[1].Hidden {
+		t.Fatalf("same progress under a different trigger must be hidden")
+	}
+}
+
+// A：跨触发去重只收 progress。显式 summary 即使与刚被隐藏的 progress 正文
+// 完全相同，也必须可见并写回卡片 —— 去重不能吞掉收口结论。
+func TestSameTextExplicitSummaryStillWritesCard(t *testing.T) {
+	ctx := context.Background()
+	store, activity, decision, _ := answerDecisionFixture(t,
+		"task-summary-same-text", "run-summary-same-text", "decision-summary-a")
+	body := "结论：登录页已实现并通过审查。"
+	decision.TriggerKind = RouterTriggerTurnSettled
+	decision.TriggerRef = "turn-summary-a"
+	decision.PlaceholderActivityID = ""
+	decision.UserActivityID = ""
+	decision.BriefJSON = turnSettledBriefJSON(t, map[string]any{"outcome": "out_of_band"})
+	decision.Actions = []RouterAction{{Seq: 0, Kind: RouterActionSay, Body: body}}
+	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
+		t.Fatalf("first progress: %v", err)
+	}
+
+	summary := *decision
+	summary.ID = "decision-summary-b"
+	summary.Actions = []RouterAction{{Seq: 0, Kind: RouterActionSay, Purpose: "summary", Body: body}}
+	if err := NewRouterStore(store.db).InsertDecision(ctx, &summary); err != nil {
+		t.Fatalf("insert summary decision: %v", err)
+	}
+	if err := activity.ApplyRouteActions(ctx, &summary); err != nil {
+		t.Fatalf("explicit summary: %v", err)
+	}
+
+	replies := routeRepliesWithBody(t, activity, decision.TaskID, body)
+	if len(replies) != 2 {
+		t.Fatalf("got %d rows with the same body, want 2", len(replies))
+	}
+	for i, reply := range replies {
+		if reply.Hidden {
+			t.Fatalf("reply[%d] must be visible: explicit summary is not a repeated progress", i)
+		}
+	}
+	if replies[1].Purpose != "summary" {
+		t.Fatalf("second reply purpose = %q, want summary", replies[1].Purpose)
+	}
+	task, err := store.GetTask(ctx, decision.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if strings.TrimSpace(task.ResultSummary) != body {
+		t.Fatalf("result_summary = %q, want %q", task.ResultSummary, body)
 	}
 }
 

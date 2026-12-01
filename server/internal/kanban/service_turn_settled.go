@@ -32,7 +32,7 @@ func RouterEventTurnInstanceKey(turnID string) string {
 func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
 	case RouterEventDirectStalled, RouterEventCompletionBlocked, RouterEventTurnSettled,
-		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnInterrupted:
+		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
 		return true
 	default:
 		return false
@@ -146,6 +146,10 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, err
 	}
+	nodeRun, err := routerEventNodeRunForSession(ctx, store, runID, sessionKey)
+	if err != nil {
+		return false, err
+	}
 	now := time.Now().UTC()
 	activities := NewActivityStore(store.db)
 	// 结算回合尽量挂在「这一轮之前最近的用户留言」上：brief 会把它作为「用户这一轮
@@ -181,7 +185,7 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, err
 	}
-	_, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{
+	ev := RouterEvent{
 		RootID:         rootID,
 		TaskID:         taskID,
 		RunID:          runID,
@@ -190,8 +194,12 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		TurnID:         routerEventTurnID(turnID, RouterEventTurnSettled, instanceKey),
 		UserActivityID: userActivityID,
 		PayloadJSON:    string(raw),
+		StepID:         turnID,
+		StepKind:       RouterStepKindReply,
 		CreatedAt:      now,
-	})
+	}
+	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, nodeRun)
+	_, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, ev)
 	// out-of-band 回合结束了：任务头按「确实没人再跑」回落。
 	// 放在错误返回之前：事件落库失败不代表这一轮没结束，任务头不能永远 running。
 	if outOfBand {
@@ -367,10 +375,33 @@ func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 
 // routerTurnAllowsNoUserActivity 是同一口径的字符串版本：决策的 TriggerKind
 // 就是事件 kind，应用侧按它判断「这一轮本来就没有来源留言」。
+func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind) bool {
+	switch action {
+	case RouterActionSay, RouterActionAskUser, RouterActionSilent,
+		RouterActionNotifyUser, RouterActionEscalate:
+		return true
+	case RouterActionMessageAgent, RouterActionRunWorkflow:
+		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
+	default:
+		return false
+	}
+}
+
+func routerTurnAllowsContinuation(kind RouterTriggerKind) bool {
+	switch kind {
+	case RouterTriggerTurnSettled, RouterTriggerRunSettled, RouterTriggerTurnStalled,
+		RouterTriggerTaskOrphaned, RouterTriggerTurnInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
 func routerTurnAllowsNoUserActivity(kind string) bool {
 	switch kind {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
-		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted):
+		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
+		string(RouterEventTurnHeartbeat):
 		return true
 	default:
 		return false

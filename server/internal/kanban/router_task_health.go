@@ -28,6 +28,8 @@ const (
 	// 单次长工具调用（编译、整包测试）常见 3–8 分钟，10 分钟才把「慢」与「卡死」
 	// 分开；计划里「停滞发现 ≤10 min」也是这个数。
 	taskHealthStallAfter = 10 * time.Minute
+	// taskHealthHeartbeatAfter 是长任务没有用户可见汇报时的固定探针间隔。
+	taskHealthHeartbeatAfter = 30 * time.Minute
 	// taskHealthBucket 是实例键的时间桶：同一现场 5 分钟内只报一条，避免每一拍
 	// 都唤醒 Router。
 	taskHealthBucket = 5 * time.Minute
@@ -39,11 +41,19 @@ const (
 type taskHealth string
 
 const (
-	taskHealthHealthy     taskHealth = "healthy"
-	taskHealthStalledTurn taskHealth = "stalled_turn"
-	taskHealthOrphaned    taskHealth = "orphaned"
-	taskHealthWaitingBusy taskHealth = "waiting_busy"
+	taskHealthHealthy      taskHealth = "healthy"
+	taskHealthStalledTurn  taskHealth = "stalled_turn"
+	taskHealthOrphaned     taskHealth = "orphaned"
+	taskHealthWaitingBusy  taskHealth = "waiting_busy"
+	taskHealthHeartbeatDue taskHealth = "heartbeat_due"
 )
+
+type taskHealthHeartbeat struct {
+	ActivityID string
+	RunID      string
+	SessionKey string
+	StartedAt  time.Time
+}
 
 // taskHealthReply 是仍 pending/running 的回复行，附带该会话的输出水位。
 type taskHealthReply struct {
@@ -56,11 +66,28 @@ type taskHealthReply struct {
 
 // taskHealthInput 是判定所需的全部事实。判定是纯函数，取证留给巡检。
 type taskHealthInput struct {
-	Status      string
-	Now         time.Time
-	Replies     []taskHealthReply
-	OpenNodes   bool
-	SessionLive bool
+	Status          string
+	Now             time.Time
+	Replies         []taskHealthReply
+	OpenNodes       bool
+	SessionLive     bool
+	Heartbeat       *taskHealthHeartbeat
+	LastReportAt    time.Time
+	LastHeartbeatAt time.Time
+}
+
+func heartbeatAnchor(in taskHealthInput) time.Time {
+	if in.Heartbeat == nil {
+		return time.Time{}
+	}
+	anchor := in.Heartbeat.StartedAt
+	if in.LastReportAt.After(anchor) {
+		anchor = in.LastReportAt
+	}
+	if in.LastHeartbeatAt.After(anchor) {
+		anchor = in.LastHeartbeatAt
+	}
+	return anchor
 }
 
 // classifyTaskHealth 把现场分成四类。
@@ -78,6 +105,11 @@ func classifyTaskHealth(in taskHealthInput) taskHealth {
 		if len(in.Replies) == 0 {
 			// 没有回复行也没有 open 节点/活会话：任务只是一个写着 running 的空壳。
 			if in.OpenNodes || in.SessionLive {
+				if in.SessionLive && in.Heartbeat != nil && (in.Heartbeat.ActivityID != "" || in.Heartbeat.SessionKey != "") {
+					if anchor := heartbeatAnchor(in); !anchor.IsZero() && in.Now.Sub(anchor) >= taskHealthHeartbeatAfter {
+						return taskHealthHeartbeatDue
+					}
+				}
 				return taskHealthHealthy
 			}
 			return taskHealthOrphaned
@@ -89,6 +121,9 @@ func classifyTaskHealth(in taskHealthInput) taskHealth {
 			if in.Now.Sub(reply.LastOutput) >= taskHealthStallAfter {
 				return taskHealthStalledTurn
 			}
+		}
+		if anchor := heartbeatAnchor(in); !anchor.IsZero() && in.Now.Sub(anchor) >= taskHealthHeartbeatAfter {
+			return taskHealthHeartbeatDue
 		}
 		return taskHealthHealthy
 	case StatusWaitingUser:
@@ -155,6 +190,22 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 		case taskHealthOrphaned:
 			kind = RouterEventTaskOrphaned
 			payload["open_nodes"] = false
+		case taskHealthHeartbeatDue:
+			kind = RouterEventTurnHeartbeat
+			if in.Heartbeat != nil {
+				if in.Heartbeat.ActivityID != "" {
+					payload["activity_id"] = in.Heartbeat.ActivityID
+				}
+				if in.Heartbeat.RunID != "" {
+					payload["run_id"] = in.Heartbeat.RunID
+				}
+				payload["session_key"] = in.Heartbeat.SessionKey
+				payload["since"] = heartbeatAnchor(in).UTC().Format(routerTimeLayout)
+				payload["running_for_ms"] = in.Now.Sub(in.Heartbeat.StartedAt).Milliseconds()
+			}
+			if !in.LastReportAt.IsZero() {
+				payload["last_report_at"] = in.LastReportAt.UTC().Format(routerTimeLayout)
+			}
 		default:
 			continue
 		}
@@ -166,10 +217,18 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 		if activityID, _ := payload["activity_id"].(string); strings.TrimSpace(activityID) != "" {
 			ref = activityID
 		}
+		if runID, _ := payload["run_id"].(string); strings.TrimSpace(runID) != "" {
+			ref = runID
+		}
 		instanceKey := routerEventHealthInstanceKey(kind, ref, now)
+		if kind == RouterEventTurnHeartbeat {
+			instanceKey = routerEventHeartbeatInstanceKey(kind, ref, heartbeatAnchor(in))
+		}
+		runID, _ := payload["run_id"].(string)
 		event, inserted, err := routerStore.InsertEvent(ctx, RouterEvent{
 			RootID:      rootID,
 			TaskID:      task.ID,
+			RunID:       strings.TrimSpace(runID),
 			Kind:        kind,
 			InstanceKey: instanceKey,
 			TurnID:      routerEventTurnID(ref, kind, instanceKey),
@@ -190,6 +249,13 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 // 5 分钟桶里只报一条。
 func routerEventHealthInstanceKey(kind RouterEventKind, ref string, at time.Time) string {
 	return string(kind) + ":" + strings.TrimSpace(ref) + ":" + strconv.FormatInt(at.UTC().Unix()/int64(taskHealthBucket/time.Second), 10)
+}
+
+// routerEventHeartbeatInstanceKey uses the activity/run and its anchor directly.
+// Reports and prior heartbeat events therefore advance the anchor, while repeats
+// of the same event remain idempotent even when the sweep runs again immediately.
+func routerEventHeartbeatInstanceKey(kind RouterEventKind, ref string, anchor time.Time) string {
+	return string(kind) + ":" + strings.TrimSpace(ref) + ":" + strconv.FormatInt(anchor.UTC().Unix(), 10)
 }
 
 // listTaskHealthCandidates 只读「可能在跑」的任务：running 与 waiting_user，
@@ -235,7 +301,50 @@ func (s *Service) taskHealthInputFor(ctx context.Context, store *TaskStore, root
 			replies[i].LastOutput, replies[i].OutputKnown = watermark, true
 		}
 	}
-	return taskHealthInput{Status: task.Status, Now: now, Replies: replies, OpenNodes: openNodes, SessionLive: live}, nil
+	var lastReportRaw string
+	if err := store.db.QueryRowContext(ctx, `
+SELECT COALESCE(MAX(created_at), '') FROM task_activities
+WHERE task_id = ? AND author = 'router' AND hidden = 0`, task.ID).Scan(&lastReportRaw); err != nil {
+		return taskHealthInput{}, err
+	}
+	var lastHeartbeatRaw string
+	if err := store.db.QueryRowContext(ctx, `
+SELECT COALESCE(MAX(created_at), '') FROM router_events
+WHERE task_id = ? AND kind = ?`, task.ID, string(RouterEventTurnHeartbeat)).Scan(&lastHeartbeatRaw); err != nil {
+		return taskHealthInput{}, err
+	}
+	heartbeat, err := taskHeartbeat(ctx, store, task.ID, replies)
+	if err != nil {
+		return taskHealthInput{}, err
+	}
+	return taskHealthInput{
+		Status: task.Status, Now: now, Replies: replies, OpenNodes: openNodes, SessionLive: live,
+		Heartbeat: heartbeat, LastReportAt: parseActivityTime(lastReportRaw), LastHeartbeatAt: parseRouterTime(lastHeartbeatRaw),
+	}, nil
+}
+
+func taskHeartbeat(ctx context.Context, store *TaskStore, taskID string, replies []taskHealthReply) (*taskHealthHeartbeat, error) {
+	if len(replies) > 0 {
+		reply := replies[0]
+		return &taskHealthHeartbeat{ActivityID: reply.ActivityID, SessionKey: reply.SessionKey, StartedAt: reply.CreatedAt}, nil
+	}
+	var heartbeat taskHealthHeartbeat
+	var startedRaw string
+	err := store.db.QueryRowContext(ctx, `
+SELECT r.id, COALESCE(r.session_key, ''), r.updated_at
+FROM workflow_node_runs n
+JOIN workflow_runs r ON r.id = n.run_id
+WHERE r.task_id = ? AND n.status = ?
+ORDER BY r.updated_at DESC
+LIMIT 1`, taskID, NodeRunRunning).Scan(&heartbeat.RunID, &heartbeat.SessionKey, &startedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	heartbeat.StartedAt = parseRouterTime(startedRaw)
+	return &heartbeat, nil
 }
 
 // runningTurnReplies 读任务仍在 pending/running 的回复行。
@@ -299,7 +408,7 @@ func stalestReply(replies []taskHealthReply, now time.Time) taskHealthReply {
 // routerEventHealthKind 报告该事件是否属于巡检/恢复事件（没有 Run）。
 func routerEventHealthKind(kind RouterEventKind) bool {
 	switch kind {
-	case RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnInterrupted:
+	case RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
 		return true
 	default:
 		return false
@@ -325,6 +434,9 @@ func routerEventHealthUnverified(event RouterEvent) []string {
 		return []string{"interrupted turn: the process ended while this turn was still running; the reply was settled as cancelled and the transcript may be incomplete"}
 	case RouterEventTaskOrphaned:
 		return []string{"orphaned task: the task is marked running, but no session is live, no node is open and no reply is in flight"}
+	case RouterEventTurnHeartbeat:
+		since, _ := payload["since"].(string)
+		return []string{"heartbeat event: turn still running since " + since + "; progress is unverified until the transcript is read"}
 	default:
 		return nil
 	}

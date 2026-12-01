@@ -100,8 +100,8 @@ func TestCoordinatorRuntimeEventActionWhitelist(t *testing.T) {
 				t.Fatalf("ConsumeRouterEvents: %v", err)
 			}
 			got := f.waitEvent(t, ev.ID, RouterEventFailed)
-			if !strings.Contains(got.LastError, "is not allowed for runtime event turns") {
-				t.Fatalf("event error = %q, want the runtime whitelist rejection", got.LastError)
+			if !strings.Contains(got.LastError, "is not allowed for runtime event turns") && !strings.Contains(got.LastError, "is not allowed for a stale run event") {
+				t.Fatalf("event error = %q, want runtime or stale-run rejection", got.LastError)
 			}
 			decisions := f.decisions(t, "task-1")
 			if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
