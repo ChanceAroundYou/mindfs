@@ -10,7 +10,7 @@ to resume their old TODOs or baselines.
 
 ## Active
 
-- [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-TB（Task 11 定制登记改用 G-UC），**实现完成（Task 0–11），串行全量门禁绿；未 push、未部署、未重启**。Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Team 权限）与 Task 11 成功 Run 参数化保存已由独立审查验收；完整记录、提交与验收输出见 `PLAN_HISTORY.md`。
+- [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-UJ（原 G-TB，2026-12-02 合 main 撞号后改号；Task 11 定制登记改用 G-UC），**实现完成（Task 0–11），串行全量门禁绿；未 push、未部署、未重启**。Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Team 权限）与 Task 11 成功 Run 参数化保存已由独立审查验收；完整记录、提交与验收输出见 `PLAN_HISTORY.md`。
 
 - [edge 端 relay / direct 两路径重复渲染 project 组](../superpowers/plans/2026-11-30-edge-relay-direct-dedup.md) — Plan 2026-11-30，Scope: G-TZ。pc 边控端左栏把同一项目画两遍：同一台 edge 的直连行与 relay 行各拉一份 `/api/sessions?multi_root=1`，直连接口只返回一个组；前端身份探测失败一次就永久放弃，直连行拿不到 `instanceId` 无法与 relay 行合并，会话组去重键又只看 `_nodeId::rootId`。修法：探测失败按冷却期在节点表变化时重试；会话组去重优先用托管根 `root_path` 作物理身份，缺路径时退回原键，跨节点同名项目仍各留一份。未部署、未推送、未重启。
 

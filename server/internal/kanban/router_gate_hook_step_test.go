@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// G-TB：Hook 与扫描必须从同一权威 node run/attempt 得到同一 Step 身份，
+// G-UJ（原 G-TB）：Hook 与扫描必须从同一权威 node run/attempt 得到同一 Step 身份，
 // 否则同一等待事实会因 unique_key 不同而落两条账本行。
 func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 	ctx := context.Background()

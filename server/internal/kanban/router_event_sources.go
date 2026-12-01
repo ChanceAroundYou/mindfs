@@ -259,7 +259,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			extra := map[string]any{"node_id": node.ID, "node_run_id": nr.ID, "attempt": nr.Attempt}
-			// G-TB：gate Step 身份 = RouterEventInstanceKey（node run + attempt），
+			// G-UJ（原 G-TB）：gate Step 身份 = RouterEventInstanceKey（node run + attempt），
 			// 与扫描时刻和 payload 文本无关；同一 gate 的不同 attempt 是不同 Step。
 			ev, inserted, err := s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, RouterEventGateWaiting, instanceKey, nr.Attempt, extra, "", now, instanceKey, RouterStepKindGate, nr.Attempt, &nr)
 			if err != nil {

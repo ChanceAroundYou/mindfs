@@ -4,7 +4,7 @@
 
 ## 目标与边界
 
-只完成既有收敛稿与 `2026-11-29-dynamic-workflow-run-trajectory.md` 中尚未验收的内容。已提交实现不重做；以现存测试、代码和独立审查证据复核。严格遵守根目录 `AGENTS.md`、`docs/agent/rules/`、TDD、Scope 定制登记（历史 G-TB 组保留；本计划 Task 11 起使用 G-UC）和串行测试要求；不 push、部署、合并或重启服务。
+只完成既有收敛稿与 `2026-11-29-dynamic-workflow-run-trajectory.md` 中尚未验收的内容。已提交实现不重做；以现存测试、代码和独立审查证据复核。严格遵守根目录 `AGENTS.md`、`docs/agent/rules/`、TDD、Scope 定制登记（历史 G-TB 组于合 main 时撞号改号 G-UJ（提交信息保留原文）；本计划 Task 11 起使用 G-UC）和串行测试要求；不 push、部署、合并或重启服务。
 
 ## 强制角色约束
 
@@ -28,7 +28,7 @@
 
 1. Sol 派发自包含 brief：目标、冻结接口、允许写入路径、禁止动作、依赖、RED→GREEN 命令、验收阈值及报告格式；Terra 回报 BASE、实际改动文件、失败测试证据、通过输出、提交和未决项。
 2. Luna reviewer 只读核对规格符合性、边界、错误路径、回归覆盖及真实命令输出；Sol 依据实际 diff/输出接受或退回 Terra 修复。禁止两名代理并行改同一接口/文件。
-3. Go 测试使用 `GOMAXPROCS=1 go test -p 1`，不并发运行 kanban 测试进程。所有 fork 定制必须补 `docs/upstream-customizations.yaml`、针对性测试登记及提交说明里的 Scope：本计划 Task 11 起使用 G-UC；Task 8–10 的历史 `Scope: G-TB` 提交保留不改。
+3. Go 测试使用 `GOMAXPROCS=1 go test -p 1`，不并发运行 kanban 测试进程。所有 fork 定制必须补 `docs/upstream-customizations.yaml`、针对性测试登记及提交说明里的 Scope：本计划 Task 11 起使用 G-UC；Task 8–10 的历史 `Scope: G-TB` 提交保留不改（该组已登记为 G-UJ）。
 4. 最终 reviewer 未 clean、门禁未全绿、计划历史/Scope/工作区不一致时，不判 Goal 完成；不得以已完成的 Task 0–7 代替剩余验收。
 
 ## 停止条件

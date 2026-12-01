@@ -19475,7 +19475,12 @@ groups:
       - 'server/internal/kanban/router_task_health.go:func routerEventHeartbeatInstanceKey'
 
   # ── Dynamic Workflow Run / Step 轨迹定制 ─────────────────────────────
-  - id: G-TB
+  # 撞号说明：本组在 2026-11-30 分支上以 G-TB 认领（计划登记 `b8d77d5f`，Task 0–4
+  # 的若干提交信息也写 G-TB），但 G-TB 已在 main 上由「归档会话列表项目默认折叠」
+  # （22f6cd5c，claim 2026-11-29 13:24Z，早于本分支）占用。按「主干已发布登记不动、
+  # 分支侧改号」的先例，本组自本条目起改为 G-UJ（`scripts/scope-id next` 发出）；
+  # 历史提交信息与计划正文保持原文不改写，Task 11 起沿用 G-UC。
+  - id: G-UJ
     title: "Dynamic Workflow Run / Step 轨迹"
     kind: feature
     symptom: "动态 Workflow 的 Run、节点、Agent Turn 和 tool/file/gate/reply Step 不能在同一条可重建轨迹中展示，临时 graph 运行结果也无法沿用普通 Workflow 保存确认。"

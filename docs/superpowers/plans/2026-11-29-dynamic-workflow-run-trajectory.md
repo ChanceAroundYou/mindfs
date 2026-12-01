@@ -89,7 +89,7 @@ Team 在本计划中表示动态 Workflow 的运行时协作方式。Leader 是 
   没有 execution segment、Agent Turn/subagent、历史 Run 列表或统一子事件投影；现有测试钉住入口
   位置、session 回调和 workflow-only 条件。
 
-保留行为、扩展文件和针对性测试登记在 Scope `G-TB`（见 `docs/upstream-customizations.yaml`）。
+保留行为、扩展文件和针对性测试登记在 Scope `G-UJ`（原 G-TB；2026-12-02 合回 main 时 main 已占用 G-TB，按先例分支侧改号，历史提交信息保持原文；Task 11 起改用 G-UC），见 `docs/upstream-customizations.yaml`。
 Task 0 只改计划和登记表；既有 Task 1→7 已按历史提交推进，新增闭环任务必须按 Task 8→11 的依赖顺序执行，不能以 Task 7 局部验收替代完整 A–D。
 
 验收：计划写清保留的现有行为、需要扩展的文件、Scope 组和针对性测试，且

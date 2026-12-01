@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// G-TB：gate_waiting 的 Step 身份必须由权威 node run + attempt 推导，
+// G-UJ（原 G-TB）：gate_waiting 的 Step 身份必须由权威 node run + attempt 推导，
 // 不随扫描时间或 payload 文本变化；重复扫描必须幂等。
 func TestRouterEventSourcesGateWaitingStepIdentity(t *testing.T) {
 	f := newRouterEventFixture(t)

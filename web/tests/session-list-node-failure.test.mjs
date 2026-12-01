@@ -55,7 +55,7 @@ assert.match(
   "EnsureAgentSession (kanban) must broadcast session.created right after meta.updated",
 );
 // 2026-11 scheduled path (commit 8600fb17 "feat(scheduled): 定时任务仅运行已保存 Workflow 版本",
-// Scope: G-TB): 「删除调度包遗留的回合广播接口与死分支，由 Workflow Run 轨迹承担回合身份。」
+// Scope: G-UJ（原 G-TB）: 「删除调度包遗留的回合广播接口与死分支，由 Workflow Run 轨迹承担回合身份。」
 // 定时任务不再自己创建会话/发广播，而是委托已发布 Workflow 版本；会话在 Workflow 节点执行时创建。
 //
 // (a) server/internal/scheduled/tasks_runner.go:125
