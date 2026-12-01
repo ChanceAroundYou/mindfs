@@ -1,7 +1,7 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
 - 日期：2026-11-29
-- 状态：执行中（Task 0–7 有实现提交与部分 reviewer 证据；Task 8–11 补齐已确认的完整 A–D 验收，最终门禁 / fresh final reviewer / 本计划验收未完成）
+- 状态：已完成（Task 0–11 实现与门禁；Task 11 提交 `55a2be74`；未 push、未部署、未重启）
 - 阶段口径：阶段 A 已有实现基础但仍需补齐 exactly-once 集成证据与串行全量门禁；阶段 B 继续完成真实 Step 生产、确定性重建和能力兼容回退；阶段 C 把 Team 落为动态 Workflow 的 Leader/Teammate 运行时权限；阶段 D 复用现有 Workflow 保存/发布/版本与已提交的 cron+固定版本调度，不新增技能、长期记忆或独立调度平台。
 - 前置设计：`docs/superpowers/specs/2026-11-28-router-task-owner-design.md`
 - 前置实现计划：`docs/superpowers/plans/2026-11-28-router-message-and-advancement.md`
@@ -19,6 +19,14 @@
 - Task 6：成功门槛 `a3c48928`、来源记录与持久化 `d1ae145a` / `8ed0a96a`、状态标记 `63a34a10`；变量参数化、artifact 引用与权限沿用仅见代码路径，缺独立验收记录。
 - Task 7：定时任务只跑已保存 Workflow 版本 `8600fb17`、前端绑定已发布版本 `4591f6cb`、派发成功不再标记 Workflow 完成 `5c5fb6fc`；本轮完成注册表精确路径 / 测试登记与索引、历史同步。最终门禁、fresh final reviewer 与计划验收仍未完成，不宣称 Task 7 通过。
 - 阻塞：全量 Go / 前端门禁未取得整体绿灯证据；阶段 A 尚缺 checkpoint/runtime event 重放只启动一次 Agent/Workflow 的直接集成测试。Task 0–6 未见全员 reviewer clean 记录。阶段 C 的 Leader/Teammate runtime 与 Connector capability profile 尚无实现；阶段 D 的成功 Run 参数化/来源/artifact/权限验收尚未闭环。技能、长期记忆、远程轨迹/操作通知和独立调度平台仍按边界排除。
+
+## 2026-12-01 验收对账（Task 0–11 完成）
+
+- 门禁：串行 `GOMAXPROCS=1 go test -p 1 -count=1 ./...` exit 0（470s，FAIL_MARKERS=0，CACHED=0；kanban 343.917s、api 43.469s）；`make test-web` exit 0（`tsc --noEmit` 0 error；299 files passed / 5 skipped，1089 tests passed / 6 skipped）；`gofmt -l server/internal/kanban` 空，`go build ./...` 与 `go vet ./server/internal/kanban` 通过；`go run ./scripts/check-upstream` 提交后全绿（442 组覆盖 2929 个 delta 文件）。
+- 阶段 A 的 exactly-once 重放证据已由 Task 8 补齐：`TestRuntimeRouteMessageAgentReplayStartsOnlyOnce`、`TestRuntimeRouteWorkflowReplayStartsOnlyOnce`、`TestWorkflowNodeAttemptDispatchesExactlyOnceAcrossRetries` 等已提交并随全量门禁通过。
+- 阶段 B/C/D：HumanGate / Reply / Tool / File Step 与确定性重建 `48da0c89`、`37836476`、`0343abc0`；节点 profile 冻结、Connector 能力兼容回退与 Leader/Teammate 运行时权限 `8efe0eba`；成功 Run 参数化保存与总验收 `55a2be74`。Task 11 由 fresh 独立审查给出 ACCEPT-WITH-FINDINGS（F1–F10），按 D-12-A…G 修复后复验通过。
+- 两个已知偶发 kanban 用例在三次全量中各出现一次，单测重跑均 PASS 且未改测试：`TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch`、`TestSuccessfulDirectTurnStillWritesDigestSummary`。
+- 遗留（不属本计划验收范围）：F10，`workflow_store_sync.go:ApplyVersionForSync` 参数校验显式延后；`new_session_cron` / `session_key` / `last_session_reset_at` / `next_new_session_at` 在 HEAD 无消费者。push / merge / 部署 / 服务重启不在本计划范围内，需用户另行授权（本机重启仅用户执行）。
 
 ## 目标
 
