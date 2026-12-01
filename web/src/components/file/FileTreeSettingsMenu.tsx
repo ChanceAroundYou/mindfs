@@ -1,9 +1,14 @@
 import React from "react";
 import type { I18nContextValue } from "../../i18n/index";
+import { DIRECTORY_SORT_OPTIONS, type DirectorySortMode } from "../../shared/directorySort";
+import { DIRECTORY_SORT_LABEL_KEYS } from "./fileTreeMenuOptions";
+import { FileTreeSortOptions } from "./FileTreeSortOptions";
 import { fileTreeMenuButtonStyle, ChevronRight } from "./icons";
 
 type FileTreeSettingsMenuProps = {
   t: I18nContextValue["t"];
+  sortMode?: DirectorySortMode;
+  onSortModeChange?: (mode: DirectorySortMode) => void;
   onOpenSettings: () => void;
   onCloseMenu: () => void;
 };
@@ -17,19 +22,57 @@ function SettingsIcon() {
   );
 }
 
-export function FileTreeSettingsMenu({ t, onOpenSettings, onCloseMenu }: FileTreeSettingsMenuProps) {
+function SortIcon() {
   return (
-    <button
-      type="button"
-      onClick={() => {
-        onCloseMenu();
-        onOpenSettings();
-      }}
-      style={fileTreeMenuButtonStyle}
-    >
-      <SettingsIcon />
-      <span style={{ flex: 1 }}>{t("settings.all")}</span>
-      <ChevronRight isOpen={false} />
-    </button>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 4v16" />
+      <path d="M4 7l3-3 3 3" />
+      <path d="M17 20V4" />
+      <path d="M14 17l3 3 3-3" />
+    </svg>
+  );
+}
+
+export function FileTreeSettingsMenu({ t, sortMode, onSortModeChange, onOpenSettings, onCloseMenu }: FileTreeSettingsMenuProps) {
+  const [sortOpen, setSortOpen] = React.useState(false);
+  const activeSort = sortMode ?? "name-asc";
+  const sortLabel = (mode: DirectorySortMode): string => {
+    const key = DIRECTORY_SORT_LABEL_KEYS[mode];
+    return key ? t(key) : t("directory.defaultSort");
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setSortOpen((open) => !open)}
+        aria-expanded={sortOpen}
+        style={fileTreeMenuButtonStyle}
+      >
+        <SortIcon />
+        <span style={{ flex: 1 }}>{t("fileTree.globalSort")}</span>
+        <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>{sortLabel(activeSort)}</span>
+        <ChevronRight isOpen={sortOpen} />
+      </button>
+      <FileTreeSortOptions
+        open={sortOpen}
+        options={DIRECTORY_SORT_OPTIONS}
+        value={activeSort}
+        onChange={onSortModeChange}
+        closeMenus={() => setSortOpen(false)}
+        sortLabel={sortLabel}
+      />
+      <button
+        type="button"
+        onClick={() => {
+          onCloseMenu();
+          onOpenSettings();
+        }}
+        style={fileTreeMenuButtonStyle}
+      >
+        <SettingsIcon />
+        <span style={{ flex: 1 }}>{t("settings.all")}</span>
+        <ChevronRight isOpen={false} />
+      </button>
+    </>
   );
 }

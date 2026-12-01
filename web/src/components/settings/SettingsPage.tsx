@@ -2,7 +2,6 @@ import React, { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import type { I18nContextValue, MessageKey } from "../../i18n/index";
 import { useControlSync } from "../../app/ControlSyncProvider";
-import { DIRECTORY_SORT_OPTIONS, type DirectorySortMode } from "../../shared/directorySort";
 import {
   changeFontSize,
   DEFAULT_FONT_SIZE_PREFERENCES,
@@ -19,7 +18,6 @@ import { AboutSettingsSection } from "../file/FileTreeAboutDialog";
 import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
-import { DIRECTORY_SORT_LABEL_KEYS } from "../file/fileTreeMenuOptions";
 import "./SettingsPage.css";
 
 type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "about";
@@ -29,8 +27,6 @@ type SettingsPageProps = {
   isNativeApp?: boolean;
   fontSizePreferences?: FontSizePreferences;
   onFontSizePreferencesChange?: (preferences: FontSizePreferences) => void;
-  sortMode?: DirectorySortMode;
-  onSortModeChange?: (mode: DirectorySortMode) => void;
   gitDiffSideBySide?: boolean;
   onGitDiffSideBySideChange?: (enabled: boolean) => void;
   showEnterKeySendOption?: boolean;
@@ -158,8 +154,6 @@ export function SettingsPage({
   isNativeApp = false,
   fontSizePreferences,
   onFontSizePreferencesChange,
-  sortMode,
-  onSortModeChange,
   gitDiffSideBySide = false,
   onGitDiffSideBySideChange,
   showEnterKeySendOption = false,
@@ -237,11 +231,6 @@ export function SettingsPage({
     loadSessionNaming?.();
     loadIdleSessionResourceRelease?.();
   }, [activeSection, loadSessionNaming, loadIdleSessionResourceRelease]);
-
-  const sortLabel = (mode: DirectorySortMode): string => {
-    const key = DIRECTORY_SORT_LABEL_KEYS[mode];
-    return key ? t(key) : t("directory.defaultSort");
-  };
 
   const changeMetaLocation = (next: "home" | "project") => {
     if (newProjectMetaLocationBusy || next === newProjectMetaLocation) return;
@@ -350,28 +339,6 @@ export function SettingsPage({
 
             {activeSection === "files" ? (
               <div className="settings-section">
-                <SectionTitle title={t("fileTree.globalSort")} description={t("settings.sortDescription")} />
-                <div className="settings-option-grid" role="radiogroup" aria-label={t("fileTree.globalSort")}>
-                  {DIRECTORY_SORT_OPTIONS.map((option) => {
-                    const active = (sortMode ?? "name-asc") === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={`settings-option${active ? " is-active" : ""}`}
-                        onClick={() => onSortModeChange?.(option.value)}
-                      >
-                        <span>{sortLabel(option.value)}</span>
-                        {active ? <span className="settings-option__check">✓</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="settings-divider" />
-
                 <SectionTitle title={t("settings.filesDescription")} />
                 <div className="settings-rows">
                   <ToggleRow

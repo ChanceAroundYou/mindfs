@@ -19397,7 +19397,7 @@ groups:
       - 'web/src/components/file/FileTreeAboutDialog.tsx:export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean }) {'
       - 'web/src/components/account/AccountPanel.tsx:export function AccountPanel({ onClose, anchorRef, embedded = false }: AccountPanelProps): React.ReactElement | null {'
       - 'web/src/i18n/locales/zh-CN-projects.ts:  "settings.title": "设置",'
-      - 'web/tests/settings-page.test.mjs:test("settings page owns persistent controls while the sidebar menu keeps only quick actions", () => {'
+      - 'web/tests/settings-page.test.mjs:test("directory sort lives in the sidebar quick menu while the settings page owns the rest", () => {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -19464,3 +19464,23 @@ groups:
       - 'web/src/services/net/nodeTableNormalize.ts:!(node._syntheticSelf && normalizeNodeRole(cand.role) === "worker"),'
       - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'web/tests/node-registry-self-unification.test.ts:同 instanceId 的 worker 行不算本机：边控端只认 id 命中的 pc 行'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UH
+    title: "设置页重组：排序回侧栏菜单、发送快捷键原地编辑、agent 配置合并、安装/节点管理移入设置页"
+    kind: feature
+    symptom: "目录排序回左侧边栏「3 点设置」菜单里切换；设置页不再出现排序区块。发送快捷键在设置页原地编辑，不再跳回左上角侧栏。Agent 配置、供应商与模型合并为单一入口；Agent 安装与更新、节点管理从侧栏浮层移入设置页。"
+    why: "上游设置页把排序收进 Files 分区，且发送快捷键先 onClose() 再打开侧栏 anchored 浮层，用户看到「跳回左上角」；Agent 配置/供应商/模型三处入口重叠。fork 的导航习惯是把排序放在侧栏快捷菜单、其余持久设置集中在全屏设置页，合上游后若被覆盖，排序会再次消失于设置页、快捷键再次跳回侧栏、安装与节点管理重新散落在浮层。"
+    files:
+      - web/src/components/file/FileTreeSettingsMenu.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/settings/SettingsPage.tsx
+      - web/tests/settings-page.test.mjs
+      - docs/superpowers/plans/2026-12-01-settings-node-console.md
+    tests:
+      - web/tests/settings-page.test.mjs
+    anchors:
+      - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.globalSort'
+      - 'web/src/components/settings/SettingsPage.tsx:settings.filesDescription'
+      - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'

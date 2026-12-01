@@ -196,6 +196,8 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeSettingsMenu
                   t={t}
+                  sortMode={sortMode}
+                  onSortModeChange={onSortModeChange}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onCloseMenu={() => setIsMenuOpen(false)}
                 />
@@ -257,8 +259,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           isNativeApp={isNativeApp}
           fontSizePreferences={fontSizePreferences}
           onFontSizePreferencesChange={onFontSizePreferencesChange}
-          sortMode={sortMode}
-          onSortModeChange={onSortModeChange}
           gitDiffSideBySide={gitDiffSideBySide}
           onGitDiffSideBySideChange={onGitDiffSideBySideChange}
           showEnterKeySendOption={showEnterKeySendOption}
