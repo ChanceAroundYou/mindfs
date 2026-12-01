@@ -548,6 +548,17 @@ func prepareServiceBoot(boot startupProfile, cfg startupConfig, nodeRole, certFl
 	return opts, nil
 }
 
+// startupReadyTimeout 是等 app.Start 回调 OnReady 的预算。foreground（systemd
+// 服务）在 net.Listen 之前要同步跑看板启动恢复：Router Tool/File Step 回放会
+// 随历史数据增长，8s 会被击穿并让进程在恢复完成前退出，形成重启死循环。
+// 服务给足时间；交互式启动仍用短超时快速报错。
+func startupReadyTimeout(foreground bool) time.Duration {
+	if foreground {
+		return 120 * time.Second
+	}
+	return 8 * time.Second
+}
+
 // waitForStartup 等 app.Start 在 net.Listen 成功后回调 OnReady，或等它先返回错误。
 // 不能用「轮询 HTTP 直到成功」代替：监听失败时那只会空等到超时，错过回滚时机。
 func waitForStartup(addr string, ready <-chan struct{}, startErr <-chan error, timeout time.Duration) error {

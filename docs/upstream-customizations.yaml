@@ -19770,3 +19770,25 @@ groups:
       - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
       - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter'
       - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UL
+    title: "foreground 启动就绪超时与看板启动恢复的预算冲突"
+    kind: fix
+    symptom: "重启本机 systemd 服务后 nginx 502，日志每 8s 报一次 `mindfs did not become ready at 127.0.0.1:7331 within 8s`；SIGQUIT 栈显示 app.Start 仍在 workspaceManager.build 的 RecoverOnStartupForRoot → replayCompletedToolSteps → InsertEvent。8s 预算被同步启动恢复耗尽，CLI 主动退出，恢复永远跑不完，形成重启死循环。"
+    why: "必须保留：启动恢复（Router Tool/File Step 回放）在 net.Listen 之前同步执行，成本随历史 router_events 与会话转录增长；上游写死的 8s 在数据量上来后必然击穿。foreground（systemd 服务）需要更长就绪预算才能让恢复跑完，交互式启动仍应快速失败。合上游丢掉后服务会再次陷入无法 ready 的重启循环。"
+    boundary: "只改 foreground 就绪超时：不动回放语义与顺序、不改数据库与 systemd 单元、不把恢复挪到后台、不重启服务。回放性能优化（预载已存在 Step、批量写入）是后续独立项；120s 仍不足时应优化回放而不是继续加时间。"
+    files:
+      - docs/superpowers/plans/2026-12-02-startup-readiness-recovery.md
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_timeout_test.go
+    tests:
+      - cli/cmd/startup_timeout_test.go
+    anchors:
+      - 'docs/superpowers/plans/2026-12-02-startup-readiness-recovery.md:> Scope IDs: G-UL'
+      - 'cli/cmd/startup.go:func startupReadyTimeout(foreground bool) time.Duration {'
+      - 'cli/cmd/startup.go:return 120 * time.Second'
+      - 'cli/cmd/mindfs.go:waitForStartup(*addr, startupReady, errCh, startupReadyTimeout(*foreground))'
+      - 'cli/cmd/startup_timeout_test.go:func TestStartupReadyTimeout(t *testing.T) {'

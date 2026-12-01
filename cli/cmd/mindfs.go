@@ -565,7 +565,7 @@ func main() {
 			}),
 		})
 	}()
-	if err := waitForStartup(*addr, startupReady, errCh, 8*time.Second); err != nil {
+	if err := waitForStartup(*addr, startupReady, errCh, startupReadyTimeout(*foreground)); err != nil {
 		cancel()
 		fmt.Fprintln(os.Stderr, rollbackStartupFailure(startupBoot, startupReady, err).Error())
 		os.Exit(1)
