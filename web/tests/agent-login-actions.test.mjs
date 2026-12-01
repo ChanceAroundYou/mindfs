@@ -7,6 +7,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 test("agent error panel exposes Codex login and the Antigravity terminal command", () => {
   const banner = read("../src/components/agent/AgentSelectorErrorBanner.tsx");
   const selector = read("../src/components/agent/AgentSelector.tsx");
+  const selectorHook = read("../src/components/agent/useAgentSelector.ts");
   const controls = read("../src/components/action/ActionBarControls.tsx");
   const actionBar = read("../src/components/action/ActionBar.tsx");
   const slashHandlers = read("../src/app/realtimeWsSlashCommandHandlers.ts");
@@ -20,7 +21,9 @@ test("agent error panel exposes Codex login and the Antigravity terminal command
   assert.match(banner, /onAgentLogin\?\.\("antigravity"\)/);
   assert.match(banner, /agentName === "antigravity"/);
   assert.match(banner, /copyText\(ANTIGRAVITY_LOGIN_COMMAND\)/);
-  assert.match(selector, /onAgentLogin=\{rest\.onAgentLogin\}/);
+  assert.match(selector, /onAgentLogin=\{handleAgentLogin\}/);
+  assert.match(selectorHook, /const handleAgentLogin = useCallback\(/);
+  assert.match(selectorHook, /setIsOpen\(false\);\s*setSubmenuAgent\(null\);\s*setErrorAgent\(null\);/);
   assert.match(controls, /onAgentLogin=\{onAgentLogin\}/);
   assert.match(
     actionBar,

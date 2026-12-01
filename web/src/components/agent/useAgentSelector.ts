@@ -48,6 +48,7 @@ export function useAgentSelector({
   onLongContextChange,
   onFastServiceChange,
   onAgentRestart,
+  onAgentLogin,
   compact: _compact,
   warnUnavailable = false,
   menuPlacement = "top",
@@ -381,6 +382,20 @@ export function useAgentSelector({
     onLongContextChange?.(!longContextEnabled);
   }, [onLongContextChange, longContextEnabled]);
 
+  const handleAgentLogin = useCallback(
+    async (targetAgent: string) => {
+      if (!onAgentLogin) {
+        return;
+      }
+      // CUSTOM(G-TY): 登录结果在会话时间线里展示，菜单继续盖在上面会挡住卡片。
+      setIsOpen(false);
+      setSubmenuAgent(null);
+      setErrorAgent(null);
+      await onAgentLogin(targetAgent);
+    },
+    [onAgentLogin],
+  );
+
   const handleAgentRestart = useCallback(
     async (targetAgent: string) => {
       if (!onAgentRestart || restartingAgent) {
@@ -433,6 +448,7 @@ export function useAgentSelector({
     handleModeSelect,
     handleLongContextToggle,
     handleAgentRestart,
+    handleAgentLogin,
     restartingAgent,
     modelSectionExpanded,
     modeSectionExpanded,

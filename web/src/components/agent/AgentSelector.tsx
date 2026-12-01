@@ -55,6 +55,7 @@ export function AgentSelector(props: AgentSelectorProps) {
     handleModeSelect,
     handleLongContextToggle,
     handleAgentRestart,
+    handleAgentLogin,
     restartingAgent,
     modelSectionExpanded,
     modeSectionExpanded,
@@ -191,7 +192,7 @@ export function AgentSelector(props: AgentSelectorProps) {
               parseAgentErrorMessage(errorAgentStatus.error) ? (
                 <AgentSelectorErrorBanner
                   errorAgentStatus={errorAgentStatus} handleAgentRestart={handleAgentRestart}
-                  onAgentRestart={rest.onAgentRestart} onAgentLogin={rest.onAgentLogin}
+                  onAgentRestart={rest.onAgentRestart} onAgentLogin={handleAgentLogin}
                   restartingAgent={restartingAgent} t={t}
                 />
               ) : submenuAgentStatus ? (
