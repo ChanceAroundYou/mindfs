@@ -27,7 +27,7 @@ export function recordIdentityProbeAttempt(
 }
 
 export function shouldProbeNodeIdentity(
-  node: { id?: string; instanceId?: string } | null | undefined,
+  node: { id?: string; instanceId?: string; role?: string } | null | undefined,
   now = Date.now(),
   retryMs = NODE_IDENTITY_RETRY_MS,
   attempts: ProbeAttempts = probedAt,

@@ -8,6 +8,8 @@
 // 现在每台机器自报 id（主控 home/主控，边缘取 instance_id），比较必须走 isSelfNode，
 // 不能再写死字符串。
 
+import { normalizeNodeRole } from "./nodeRole";
+
 export const LEGACY_SELF_NODE_ID = "local";
 
 const IDENTITY_CACHE_KEY = "mindfs_self_node";
@@ -67,15 +69,22 @@ export function isSelfNode(nodeId: string | null | undefined): boolean {
  * 本机行有两种来源：按 id 命中的共享行（主控 home），以及刚学到 instanceId 的共享行
  * （边缘的 pc 行在控制面表里的 id 是随机 uuid）。只看 id 会把后者当陌生节点，
  * 于是同一条 pc 在边缘上显示两次 —— 所以 instanceId 命中同样算本机。
+ *
+ * 但 instanceId 相同不等于同一台机器：pc 的 WSL worker 与 Windows 边控端共用
+ * instance_id=pc（relay 注册与边缘 enrollment 各写一次）。worker 不提供前端
+ * （GET / 403），页面不可能跑在它上面；把 worker 行按 instanceId 认成 self，
+ * 探活与数据面请求都会绕回页面所在的边缘自己 —— 表现为 pc-wsl 行挂着「边控」
+ * 胶囊、点开却是边控端的内容。角色为空的老行保持宽松，等探活学到角色后收口。
  */
 export function isSelfNodeConnection(
-  node: { id?: string; instanceId?: string } | null | undefined,
+  node: { id?: string; instanceId?: string; role?: string } | null | undefined,
 ): boolean {
   if (!node) return false;
   if (isSelfNode(node.id)) return true;
   const instanceId = String(node.instanceId || "").trim();
   if (!instanceId || !identity) return false;
-  return instanceId.toLowerCase() === identity.id.toLowerCase();
+  if (instanceId.toLowerCase() !== identity.id.toLowerCase()) return false;
+  return normalizeNodeRole(node.role) !== "worker";
 }
 
 /** 写入身份（由 services/net/selfNode.ts 在拉到 node-info 后调用）。 */

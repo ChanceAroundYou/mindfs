@@ -142,3 +142,64 @@ test("本机连接的寻址走当前设备，共享行里的直连网址只用�
   assert.equal(runtime.getApiBaseURL("685a"), "http://127.0.0.1:7332/mindfs");
   assert.equal(runtime.getApiBaseURL("fn"), "https://fn.xiaokubao.space/mindfs");
 });
+
+// 生产表的形状：同一台 PC 上 WSL worker 与 Windows 边控端共用 instance_id=pc，
+// 边控端 /api/node-info 自报 id 也是 pc。worker 不提供前端（GET / 403），
+// 页面在边控端上时只能把 pc 边控行当本机。
+const PC_DEVICE_TABLE = [
+  { id: "home", name: "home", url: "https://home.xiaokubao.space/mindfs", color: "#3b82f6", role: "controller", order: 1 },
+  {
+    id: "721372d9-641e-4b05-b37c-04cee0101875",
+    name: "pc-wsl",
+    url: "https://pc.xiaokubao.space/mindfs",
+    color: "#f59e0b",
+    instanceId: "pc",
+    role: "worker",
+    order: 2,
+  },
+  { id: "97006e75-a14b-4c51-823a-251fde74ebfc", name: "fn", url: "https://fn.xiaokubao.space/mindfs", color: "#7c6bd6", role: "worker", order: 3 },
+  {
+    id: "pc",
+    name: "pc",
+    url: "",
+    color: "#3b82f6",
+    relayUrl: "https://home.xiaokubao.space/mindfs/relay/edge-pc",
+    instanceId: "pc",
+    role: "edge",
+    remote: true,
+    order: 4,
+  },
+];
+
+test("同 instanceId 的 worker 行不算本机：边控端只认 id 命中的 pc 行", async () => {
+  const reg = await loadEdge();
+  reg.applyNodesFromServer(PC_DEVICE_TABLE.map((n) => ({ ...n })));
+  const nodes = reg.getNodes();
+  const wsl = nodes.find((n) => n.name === "pc-wsl")!;
+  assert.equal(wsl.role, "worker", "pc-wsl 的角色不能被探活改写成 edge");
+  assert.equal(reg.getActiveNode()?.id, "pc", "默认节点是本机边控行");
+  const runtime = await import("../src/services/platform/runtime");
+  assert.equal(
+    runtime.getApiBaseURL(wsl.id),
+    "https://pc.xiaokubao.space/mindfs",
+    "worker 行按自己的直连网址寻址，不绕回边控端",
+  );
+  assert.equal(runtime.getApiBaseURL("pc"), "http://127.0.0.1:7332/mindfs", "边控行仍走当前设备");
+});
+
+test("控制面表里还没有本机行时，合成行不能被同 instanceId 的 worker 行吞掉", async () => {
+  const reg = await loadEdge();
+  const withoutSelf = PC_DEVICE_TABLE.filter((n) => n.id !== "pc");
+  reg.applyNodesFromServer(withoutSelf.map((n) => ({ ...n })));
+  const nodes = reg.getNodes();
+  assert.equal(nodes.find((n) => n.name === "pc-wsl")?.role, "worker");
+  const self = nodes.find((n) => n.id === "pc");
+  assert.ok(self, "合成本机行必须单独存在");
+  assert.equal(reg.getActiveNode()?.id, "pc", "默认节点是合成本机行，不是 pc-wsl");
+  const runtime = await import("../src/services/platform/runtime");
+  assert.equal(
+    runtime.getApiBaseURL("721372d9-641e-4b05-b37c-04cee0101875"),
+    "https://pc.xiaokubao.space/mindfs",
+    "pc-wsl 仍按自己的直连网址寻址",
+  );
+});

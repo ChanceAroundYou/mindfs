@@ -148,7 +148,7 @@ function deriveOriginBaseURL(): string {
 // 统一后的 pc 行在共享表里保留的是用户配置的 /mindfs-win 直连网址，但请求没有理由
 // 绕一圈公网/反代：公网链路挂了（WSL 停机时整个 pc 入口不可达）本机操作照样要能用。
 // 原生壳 origin 不可直接 fetch 时返回空串，调用方会退回记录里的地址。
-function selfLocalBase(node: { id?: string; instanceId?: string } | null): string {
+function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {
   if (!node || !isSelfNodeConnection(node)) return "";
   return deriveOriginBaseURL();
 }

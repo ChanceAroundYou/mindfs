@@ -17267,7 +17267,7 @@ groups:
       - 'web/src/services/net/nodeRegistry.ts:const payload = (stored.length ? stored : next).map(({ _syntheticSelf, ...node }) => node);'
       - 'web/src/services/net/nodeRegistry.ts:export async function moveNode(id: string, direction: "up" | "down"): Promise<void> {'
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNodeConnection('
-      - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string } | null): string {'
+      - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'server/internal/nodes/store.go:Order int `json:"order,omitempty"`'
       - 'server/internal/nodes/store.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
       - 'server/internal/api/http_nodes.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
@@ -19443,3 +19443,24 @@ groups:
       - 'web/src/components/session/useSessionTailRefresh.ts:event.type === "ws.reconnected"'
       - 'web/src/components/session/useSessionTailRefresh.ts:window.addEventListener("focus", scheduleTailRefresh);'
       - 'web/tests/session-tail-auto-refresh.test.mjs:用户上翻历史或前插未收工时不许自动补尾部'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  - id: G-UG
+    title: "边缘客户端本机识别：同 instanceId 的 worker 行不算 self"
+    kind: fix
+    symptom: "PC 的 Windows 边控端页面上，pc-wsl 行挂着「边控」角色胶囊、点开显示的是边控端自己的项目/会话；主控 web 端打开同一张节点表却正常。"
+    why: "pc 的 WSL worker 与 Windows 边控端共用 instance_id=pc（relay 注册与边缘 enrollment 各写一次）；isSelfNodeConnection 在 id 不命中时只比 instanceId，于是边控端先把 worker 行判成本机：selfLocalBase 把探活与数据面请求解析回页面自身，角色胶囊和内容都来自边控端；合成的本机行还会被同 instanceId 的 worker 行吞掉。worker 不提供前端（GET / 403），页面不可能在 worker 上，所以 instanceId 认 self 必须带 role 判据；合上游后症状是 pc-wsl 一直冒充边控端。"
+    files:
+      - web/src/shared/selfNodeStore.ts
+      - web/src/services/net/nodeTableNormalize.ts
+      - web/src/services/platform/runtime.ts
+      - web/src/app/nodeIdentitySync.ts
+      - web/tests/node-registry-self-unification.test.ts
+      - docs/superpowers/plans/2026-12-01-edge-self-instance-role-gate.md
+    tests:
+      - web/tests/node-registry-self-unification.test.ts
+    anchors:
+      - 'web/src/shared/selfNodeStore.ts:return normalizeNodeRole(node.role) !== "worker";'
+      - 'web/src/services/net/nodeTableNormalize.ts:!(node._syntheticSelf && normalizeNodeRole(cand.role) === "worker"),'
+      - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
+      - 'web/tests/node-registry-self-unification.test.ts:同 instanceId 的 worker 行不算本机：边控端只认 id 命中的 pc 行'

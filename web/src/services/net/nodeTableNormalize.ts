@@ -123,7 +123,13 @@ function dedupNodesByInstance(nodes: NodeConnection[]): NodeConnection[] {
     const iid = (node.instanceId || "").trim();
     if (!iid) { out.push(node); continue; }
     const i = out.findIndex(
-      (cand) => (cand.instanceId || "").trim() === iid && rolesCompatible(cand.role, node.role),
+      (cand) =>
+        (cand.instanceId || "").trim() === iid &&
+        rolesCompatible(cand.role, node.role) &&
+        // 合成 self 行不能并进 worker 行：worker 不提供前端，页面不可能在它上面；
+        // pc 的 WSL worker 与 Windows 边控端共用 instance_id=pc，并进去本机行
+        // 就从列表里消失，整表写回时还会把 worker 行当成这台机器。
+        !(node._syntheticSelf && normalizeNodeRole(cand.role) === "worker"),
     );
     if (i < 0) { out.push(node); continue; }
     const prim = out[i]!;
