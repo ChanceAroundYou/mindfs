@@ -68,6 +68,10 @@ type sharedServices struct {
 	// feishuRelay 是根级中继配置：worker 用它把卡片交给主控，也用它校验主控
 	// 转来的点击。进程级一份，不能放进按账户构建的 AppContext。
 	feishuRelay feishuRelayConfig
+	// relayInstanceID 是 worker/edge 在 relay  enroll 时获得的实例名。没有
+	// control_sync 身份的节点靠它在 /health 里自报身份，远端才知道能不能按
+	// relay 实例下发角色切换等控制指令。
+	relayInstanceID string
 	// hygiene 是补全默认值后的会话卫生策略；每账户用自己的 tracker 实例
 	// （作用域键含 session key，账户之间不共享状态）。
 	hygiene            usecase.HygieneConfig
@@ -93,6 +97,15 @@ func feishuRelayConfigFromOptions(opts StartOptions) feishuRelayConfig {
 		URL:    strings.TrimSpace(opts.FeishuRelayURL),
 		NodeID: strings.TrimSpace(opts.FeishuNodeID),
 	}
+}
+
+// relayInstanceID 让 worker 在只配了 relay、没有 control_sync 身份时也能在
+// /health 里自报实例名；前端据此判断这台设备是否可被远程管理。
+func relayInstanceID(opts *RelayOptions) string {
+	if opts == nil {
+		return ""
+	}
+	return strings.TrimSpace(opts.InstanceID)
 }
 
 type workspaceEntry struct {
@@ -432,5 +445,8 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 		LocalListenAddr:   localListenAddr,
 	}
 	m.controlSyncWiringOf().applyTo(handler)
+	if strings.TrimSpace(handler.InstanceID) == "" {
+		handler.InstanceID = m.shared.relayInstanceID
+	}
 	return handler
 }

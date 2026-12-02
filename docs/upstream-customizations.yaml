@@ -19793,9 +19793,9 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-UH
-    title: "设置页重组：排序回侧栏菜单、发送快捷键原地编辑、agent 配置合并、安装/节点管理移入设置页"
+    title: "设置页重组：排序回侧栏菜单、发送快捷键原地编辑、Agent 安装/节点管理移入设置页"
     kind: feature
-    symptom: "目录排序回左侧边栏「3 点设置」菜单里切换；设置页不再出现排序区块。发送快捷键在设置页原地编辑，不再跳回左上角侧栏。Agent 配置、供应商与模型合并为单一入口；Agent 安装与更新、节点管理从侧栏浮层移入设置页。"
+    symptom: "目录排序回左侧边栏「3 点设置」菜单里切换；设置页不再出现排序区块。发送快捷键在设置页原地编辑，不再跳回左上角侧栏。Agent 安装与更新、节点管理从侧栏浮层移入设置页；Agent 配置与供应商/模型合并为侧栏菜单里的单一入口（见 G-UP）。"
     why: "上游设置页把排序收进 Files 分区，且发送快捷键先 onClose() 再打开侧栏 anchored 浮层，用户看到「跳回左上角」；Agent 配置/供应商/模型三处入口重叠。fork 的导航习惯是把排序放在侧栏快捷菜单、其余持久设置集中在全屏设置页，合上游后若被覆盖，排序会再次消失于设置页、快捷键再次跳回侧栏、安装与节点管理重新散落在浮层。"
     files:
       - web/src/components/file/FileTreeSettingsMenu.tsx
@@ -19828,14 +19828,14 @@ groups:
       - 'web/src/components/settings/SettingsPage.tsx:settings.filesDescription'
       - 'web/src/components/settings/SettingsPage.tsx:settings.agentDescription'
       - 'web/src/components/settings/SettingsPage.tsx:<NodeManagerPanel embedded'
-      - 'web/src/components/settings/AgentSettingsSection.tsx:value: "config"'
-      - 'web/src/components/settings/AgentSettingsSection.tsx:openAgentConfigFlow(pane)'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:settings.agentInstallDescription'
       - 'web/src/components/account/NodeManagerPanel.tsx:embedded ? EMBEDDED_PANEL_STYLE'
       - 'web/src/components/account/useNodeManagerPanel.ts:if (embedded) return'
       - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'
-      - 'web/tests/settings-page.test.mjs:the Agent section owns config, providers, and install'
+      - 'web/tests/settings-page.test.mjs:the Agent section only owns install/update'
       - 'web/tests/send-shortcut.test.mjs:the settings page should render the shortcut editor in place'
-      - 'web/tests/agent-settings-unified-menu.test.mjs:the settings page keeps one Agent entry'
+      - 'web/tests/agent-settings-unified-menu.test.mjs:the settings page only owns Agent runtime install and update'
       - 'web/tests/shared-directory-sort.test.mjs:the sidebar sort menu and directory sort use shared ownership'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -19939,7 +19939,8 @@ groups:
       - 'web/src/services/net/nodeEligibility.ts:controlPath("/api/nodes/takeover-eligibility")'
       - 'web/src/components/account/useNodeManagerPanel.ts:const canTakeOver = (node: NodeConnection): boolean'
       - 'web/src/components/account/NodeManagerRow.tsx:!canTakeOver(node)'
-      - 'web/src/components/account/NodeManagerRow.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
+      - 'web/src/components/account/NodeManagerRow.tsx:title={takeoverReason(node) || undefined}'
+      - 'web/src/components/account/NodeManagerRow.tsx:nodeManager.relayIdentityMissing'
       - 'web/src/i18n/locales/zh-CN-nodes.ts:"nodeManager.takeoverReasonNotRegistered"'
       - 'web/tests/node-takeover-eligibility.test.mjs:接管资格由服务端判定'
   - id: G-UN
@@ -20038,3 +20039,67 @@ groups:
       - 'web/src/components/account/useNodeManagerPanel.ts:const switchRole'
       - 'web/src/components/account/NodeManagerRow.tsx:roleSwitch?.nodeId === node.id'
       - 'web/tests/node-role-switch.test.mjs:主控选项必须走接管流程'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UP
+    title: "移动端设置安全区、Agent 配置合并与节点身份修正"
+    kind: feature
+    symptom: >-
+      移动端设置页的页头与关闭键被状态栏挡住；Agent 的配置与供应商/模型在设置页里重叠，
+      侧栏菜单却没有任何入口；手机访问主控时节点页把 home 标成「本机」并显示主控进程的
+      127.0.0.1 启动错误，pc-wsl 挂着必然失败的接管按钮，排序按钮在窄屏竖排。
+    why: >-
+      设置页需要与移动端安全区对齐，否则全屏浮层不可关闭；Agent 配置与供应商/模型是同一
+      台 Agent 的配置面，分开维护会产生两个入口和重复文案；/api/node-info 与 /local/api
+      经 nginx 反代后 RemoteAddr 恒为回环，不区分直连回环会把主控的进程身份暴露给远端页面；
+      探活不清陈旧的 instanceId 会把远程角色指令发给共用同一实例名的另一台节点。
+    files:
+      - web/src/components/settings/SettingsPage.css
+      - web/src/components/settings/AgentSettingsSection.tsx
+      - web/src/components/file/FileTreeSettingsMenu.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/file/AgentConfigPopover.tsx
+      - web/src/components/file/useAgentConfigSelection.ts
+      - web/src/components/account/NodeManagerRow.tsx
+      - web/src/components/account/LocalIdentitySection.tsx
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/services/net/selfNode.ts
+      - web/src/services/net/nodeRegistry.ts
+      - web/src/shared/selfNodeStore.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-nodes.ts
+      - web/src/i18n/locales/en-US-nodes.ts
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_local.go
+      - server/internal/api/http_control_sync_pair.go
+      - server/app/server.go
+      - server/app/workspace.go
+    tests:
+      - server/internal/api/http_local_guard_test.go
+      - web/tests/settings-page.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-header-overlays.test.mjs
+      - web/tests/node-role-switch.test.mjs
+      - web/tests/node-takeover-eligibility.test.mjs
+    anchors:
+      - 'web/src/components/settings/SettingsPage.css:env(safe-area-inset-top'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
+      - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.agentConfigModels'
+      - 'web/src/components/file/FileTreeHeaderOverlays.tsx:onOpenAgentConfig={() => openAgentConfigFlow?.("config")}'
+      - 'web/src/components/file/AgentConfigPopover.tsx:tabs.push("provider")'
+      - 'web/src/components/file/useAgentConfigSelection.ts:selectedAgent?.supports_api_provider_switch'
+      - 'web/src/components/account/NodeManagerRow.tsx:nodeManager.relayIdentityMissing'
+      - 'web/src/components/account/NodeManagerRow.tsx:isSelfNodeLocal()'
+      - 'web/src/components/account/LocalIdentitySection.tsx:!panel.visible || !isSelfNodeLocal()'
+      - 'web/src/components/account/useNodeManagerPanel.ts:forgetNodeInstanceId(n.id)'
+      - 'web/src/services/net/nodeRegistry.ts:export function forgetNodeInstanceId'
+      - 'web/src/services/net/selfNode.ts:setSelfNodeLocal(body?.local === true)'
+      - 'server/internal/api/http_nodes.go:body["local"] = isDirectLoopbackRequest(r)'
+      - 'server/internal/api/http_control_sync_pair.go:func isDirectLoopbackRequest'
+      - 'server/internal/api/http_local.go:!isDirectLoopbackRequest(r)'
+      - 'server/app/workspace.go:handler.InstanceID = m.shared.relayInstanceID'
+      - 'server/internal/api/http_local_guard_test.go:TestHandleNodeInfoMarksLocalOnlyForDirectLoopback'
+      - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
+      - 'web/tests/settings-page.test.mjs:env\(safe-area-inset-top'

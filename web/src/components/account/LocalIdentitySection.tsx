@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { Button } from "../common/Button";
 import { RefreshIcon } from "../file/icons";
 import { useLocalIdentityPanel } from "./useLocalIdentityPanel";
+import { isSelfNodeLocal } from "../../shared/selfNodeStore";
 
 /**
  * 本机身份区：显示当前实例的角色 / 配置档，并提供配置档切换与重启。
@@ -52,7 +53,8 @@ const ROLE_COLORS: Record<string, string> = {
 export function LocalIdentitySection(): React.ReactElement | null {
   const { t } = useI18n();
   const panel = useLocalIdentityPanel();
-  if (!panel.visible) return null;
+  // 远端页面（手机经 nginx 访问主控）不该看到主控进程的本地身份与 127.0.0.1 错误。
+  if (!panel.visible || !isSelfNodeLocal()) return null;
 
   const roleText =
     panel.role === "controller"

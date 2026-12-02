@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
+import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
 import { SettingsPage } from "../settings/SettingsPage";
 
 type FileTreeHeaderOverlaysProps = { ctx: Record<string, any> };
@@ -56,7 +57,9 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setSessionNamingDisabled,
     setSessionNamingOpen,
     saveSessionNaming,
-    AgentSelector } = ctx;
+    AgentSelector,
+    agentConfigFlow,
+    openAgentConfigFlow } = ctx;
   return <>
         <div ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
           <button
@@ -138,6 +141,7 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   sortMode={sortMode}
                   onSortModeChange={onSortModeChange}
                   onOpenSettings={() => setSettingsOpen(true)}
+                  onOpenAgentConfig={() => openAgentConfigFlow?.("config")}
                   onCloseMenu={() => setIsMenuOpen(false)}
                 />
             </div>
@@ -205,5 +209,6 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
+      {agentConfigFlow && !settingsOpen ? <FileTreeAgentConfigOverlay ctx={ctx} /> : null}
   </>;
 }

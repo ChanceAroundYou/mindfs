@@ -123,3 +123,20 @@ func isLoopbackRequest(r *http.Request) bool {
 	}
 	return ip.IsLoopback()
 }
+
+// isDirectLoopbackRequest 区分「真的连到本机回环」和「反代把远端请求转到了回环」。
+//
+// 反代之后 RemoteAddr 永远是本机，只看它会把手机通过 nginx 发来的请求也当成
+// 本机来源，本地管理面（/local/api）因此会把主控的进程身份和 127.0.0.1 启动
+// 错误暴露给远端页面。这里把任何代理转发头都视为非本机：直连回环不会带这些头。
+func isDirectLoopbackRequest(r *http.Request) bool {
+	if !isLoopbackRequest(r) {
+		return false
+	}
+	for _, header := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
+		if strings.TrimSpace(r.Header.Get(header)) != "" {
+			return false
+		}
+	}
+	return true
+}

@@ -24,11 +24,12 @@ export { agentConfigActionRowStyle, agentConfigPrimaryButtonStyle, agentConfigSe
 export type AgentConfigFlow = "config" | "provider";
 export type AgentConfigStep = "agent" | "details" | "confirm";
 // 「Agent 配置」流程里某个 harness 的详情页签；供应商/模型是独立流程，不在这里。
-export type AgentConfigDetailTab = "switch" | "backup" | "sync";
+export type AgentConfigDetailTab = "switch" | "backup" | "sync" | "provider";
 
 function tabLabel(tab: AgentConfigDetailTab, t: I18nContextValue["t"]): string {
   if (tab === "switch") return t("agentConfig.tabSwitch");
   if (tab === "backup") return t("agentConfig.tabBackup");
+  if (tab === "provider") return t("fileTree.agentProviders");
   return t("agentConfig.tabSync");
 }
 
@@ -175,10 +176,13 @@ export function AgentConfigPopover({
   const syncSupported = harness ? harness.available : !harnessRegistryKnown && isCodex;
 
   const renderConfigDetails = () => {
+    // 供应商/模型是同一台 Agent 的配置面之一：支持 API 供应商切换的 Agent
+    // 直接把它并成第四页，不再维护独立的「供应商和模型」流程。
     const tabs: AgentConfigDetailTab[] = ["switch", "backup", "sync"];
+    if (selectedAgentStatus?.supports_api_provider_switch) tabs.push("provider");
     return (
       <>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "6px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`, gap: "6px" }}>
           {tabs.map((tab) => {
             const active = detailTab === tab;
             return (
@@ -194,7 +198,9 @@ export function AgentConfigPopover({
             );
           })}
         </div>
-        {detailTab === "switch" ? (
+        {detailTab === "provider" ? (
+          renderProviderDetails()
+        ) : detailTab === "switch" ? (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflow: "auto" }}>
               {busy ? (

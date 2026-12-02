@@ -2,6 +2,7 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { PALETTE } from "../../shared/nodePalette";
 import type { NormalizedNodeRole } from "../../shared/nodeRole";
+import { isSelfNodeLocal } from "../../shared/selfNodeStore";
 import { PencilIcon } from "../action/composerIcons";
 import { Button, IconButton } from "../common/Button";
 import { RefreshIcon, TrashIcon } from "../file/icons";
@@ -139,7 +140,7 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                   whiteSpace: "nowrap",
                 }}
               >
-                {t("nodeManager.thisDevice")}
+                {isSelfNodeLocal() ? t("nodeManager.thisDevice") : t("nodeManager.currentNode")}
               </span>
             ) : null}
             {!editing ? (
@@ -282,39 +283,37 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "flex-end",
-                gap: 4,
+                gap: 6,
                 marginLeft: "auto",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
-                {!isSelf &&
-                String(node.instanceId || "").trim() &&
-                (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
-                  // 远程切身份：worker / edge 走控制通道指令，controller 走接管流程。
-                  // 「接管」按钮保留给主控交接；这里只做运行身份互换与入口。
-                  <Select
-                    ariaLabel={t("nodeManager.roleSwitchLabel")}
-                    value={roleValue}
-                    size="chip"
-                    maxWidth={96}
-                    disabled={
-                      promoteBusy ||
-                      !!promote ||
-                      (roleSwitch?.nodeId === node.id && roleSwitch.busy)
-                    }
-                    options={[
-                      { value: "worker", label: t("nodeManager.workerNode") },
-                      { value: "edge", label: t("nodeManager.roleEdge") },
-                      { value: "controller", label: t("nodeManager.roleController") },
-                    ]}
-                    onChange={(target) => {
-                      if (target === roleValue) return;
-                      if (target === "controller") void startPromote(node);
-                      else void switchRole(node, target);
-                    }}
-                  />
-                ) : null}
-                {!isSelf && (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
+              {!isSelf && (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "nowrap" }}>
+                  {String(node.instanceId || "").trim() ? (
+                    // 远程切身份：worker / edge 走控制通道指令，controller 走接管流程。
+                    // 「接管」按钮保留给主控交接；这里只做运行身份互换与入口。
+                    <Select
+                      ariaLabel={t("nodeManager.roleSwitchLabel")}
+                      value={roleValue}
+                      size="chip"
+                      maxWidth={88}
+                      disabled={
+                        promoteBusy ||
+                        !!promote ||
+                        (roleSwitch?.nodeId === node.id && roleSwitch.busy)
+                      }
+                      options={[
+                        { value: "worker", label: t("nodeManager.workerNode") },
+                        { value: "edge", label: t("nodeManager.roleEdge") },
+                        { value: "controller", label: t("nodeManager.roleController") },
+                      ]}
+                      onChange={(target) => {
+                        if (target === roleValue) return;
+                        if (target === "controller") void startPromote(node);
+                        else void switchRole(node, target);
+                      }}
+                    />
+                  ) : null}
                   <Button
                     variant="secondary"
                     icon={<PromoteIcon />}
@@ -324,7 +323,9 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                   >
                     {t("nodeManager.promote")}
                   </Button>
-                ) : null}
+                </div>
+              ) : null}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 2, flexWrap: "nowrap" }}>
                 <IconButton
                   label={t("common.edit")}
                   onClick={() => startEdit(node)}
@@ -339,7 +340,8 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                   />
                 ) : null}
                 {count > 1 ? (
-                  <>
+                  // 上下移必须成组，窄屏下才不会被换行拆到两行。
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: 2 }}>
                     <IconButton
                       label={t("nodeManager.moveUp")}
                       disabled={!canMoveUp}
@@ -352,11 +354,14 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                       onClick={() => void handleMove(node, "down")}
                       icon={<MoveIcon direction="down" />}
                     />
-                  </>
+                  </span>
                 ) : null}
               </div>
-              {!isSelf && takeoverReason(node) ? (
+              {!isSelf &&
+              !String(node.instanceId || "").trim() &&
+              (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
                 <div
+                  title={takeoverReason(node) || undefined}
                   style={{
                     fontSize: 10,
                     lineHeight: "14px",
@@ -365,7 +370,7 @@ export function NodeManagerRow(props: NodeManagerRowProps): React.ReactElement {
                     maxWidth: 280,
                   }}
                 >
-                  {t("nodeManager.takeoverUnavailable", { reason: takeoverReason(node) })}
+                  {t("nodeManager.relayIdentityMissing")}
                 </div>
               ) : null}
               {roleSwitch?.nodeId === node.id && (roleSwitch.busy || roleSwitch.message || roleSwitch.error) ? (

@@ -12,6 +12,8 @@ export const enUSNodes = {
   "nodeManager.offline": "Offline",
   "nodeManager.checking": "Checking",
   "nodeManager.thisDevice": "This device",
+  "nodeManager.currentNode": "Current node",
+  "nodeManager.relayIdentityMissing": "No relay enrollment — remote switching unavailable",
   "nodeManager.urlExists": "A node with this URL already exists",
   "nodeManager.urlInvalid": "Invalid URL format",
   "nodeManager.confirmDelete": "Delete node \"{name}\"? This only removes it from the node list; data on that node is untouched.",

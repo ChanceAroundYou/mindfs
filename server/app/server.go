@@ -409,6 +409,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		parallelMainTree:   &opts.WorkflowParallelMainTree,
 		feishu:             feishuChannel,
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
+		relayInstanceID:    relayInstanceID(opts.Relay),
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
 	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)

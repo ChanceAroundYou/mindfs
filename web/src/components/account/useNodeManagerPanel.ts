@@ -7,6 +7,7 @@ import { useRefreshSpin } from "../../hooks/useRefreshSpin";
 import { confirmDialog } from "../../services/dialog";
 import {
   addNode,
+  forgetNodeInstanceId,
   getNodes,
   isSelfNodeConnection,
   learnNodeInstanceId,
@@ -144,7 +145,12 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
         if (!role) return;
         const normalized = normalizeNodeRole(role);
         if (!normalized) return;
-        if (!isSelfNodeConnection(n)) learnNodeRole(n.id, normalized);
+        if (!isSelfNodeConnection(n)) {
+          learnNodeRole(n.id, normalized);
+          // worker/edge 的 /health 没有 instanceId，说明它当前没有 relay 身份；
+          // 表里残留的旧值会让控制指令发到别的节点（pc-wsl 与 pc 曾共用 pc）。
+          if (!instanceId && normalized !== "controller") forgetNodeInstanceId(n.id);
+        }
         // 角色没变就不写 state：探活会反复跑，整表替换一次就够。
         setNodeRoles((prev) => (prev[n.id] === normalized ? prev : { ...prev, [n.id]: normalized }));
       }),

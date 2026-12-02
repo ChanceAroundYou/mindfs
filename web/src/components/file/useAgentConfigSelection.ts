@@ -77,6 +77,19 @@ const chooseAgentForConfig = React.useCallback(async (agentName: string) => {
         fetchAgentConfigBackups(agentName),
         fetchAgentConfigSyncStatus(),
       ]);
+      // 供应商/模型已经并进同一详情页；支持切换的 Agent 在这里就一并加载，
+      // 点到「供应商和模型」页签时不再二次拉取。
+      if (selectedAgent?.supports_api_provider_switch) {
+        const [providers, customModels] = await Promise.all([
+          fetchAgentAPIProviders(agentName),
+          fetchAgentCustomModels(agentName),
+        ]);
+        setAgentAPIProviders(providers);
+        setAgentCustomModels(customModels);
+      } else {
+        setAgentAPIProviders([]);
+        setSelectedAgentAPIProviderID("");
+      }
       const switchableBackups = switchableAgentConfigBackups(agentName, selectedAgent, backups);
       setAgentConfigBackups(switchableBackups);
       setAgentConfigSyncStatus(syncStatus);

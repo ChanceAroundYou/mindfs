@@ -12,6 +12,7 @@ import {
   LEGACY_SELF_NODE_ID,
   getSelfNodeIdentity,
   setSelfNodeIdentity,
+  setSelfNodeLocal,
   type SelfNodeIdentity,
 } from "../../shared/selfNodeStore";
 
@@ -22,6 +23,7 @@ export {
   getSelfNodeName,
   isSelfNode,
   isSelfNodeConnection,
+  isSelfNodeLocal,
   type SelfNodeIdentity,
 } from "../../shared/selfNodeStore";
 
@@ -39,6 +41,7 @@ async function fetchSelfIdentity(timeoutMs: number): Promise<SelfNodeIdentity | 
     const body = await res.json();
     const id = String(body?.id || "").trim();
     if (!id || id === LEGACY_SELF_NODE_ID) return null;
+    setSelfNodeLocal(body?.local === true);
     return { id, name: String(body?.name || "").trim() || id };
   } catch {
     return null;

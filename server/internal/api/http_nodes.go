@@ -45,11 +45,14 @@ func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler
 //	前端用它取代过去硬编码的 local 伪节点，并据此拼 scope 键。
 //	role/static 供前端决定要不要给它 UI 入口：static=false 的节点点了
 //	「在新窗口打开」只会撞 403，不如入口干脆不显示。
-func (h *HTTPHandler) handleNodeInfo(w http.ResponseWriter, _ *http.Request) {
+func (h *HTTPHandler) handleNodeInfo(w http.ResponseWriter, r *http.Request) {
 	body := rolePayload(h.NodeRole)
 	body["id"] = strings.TrimSpace(h.NodeID)
 	body["name"] = strings.TrimSpace(h.NodeName)
 	body["version"] = h.Version
+	// local 表示这次请求真的来自本机（直连回环），而不是经反代从远端进来。
+	// 前端用它区分「本机」与「当前主控」，也用它决定要不要显示本地管理面。
+	body["local"] = isDirectLoopbackRequest(r)
 	// 问的是「现在打得开页面吗」，所以与真实服务路径同源：只用镜像出页面的边缘
 	// 也算 static=true，否则前端会把这个节点的「打开网页」入口藏掉。
 	body["static"] = h.servingStaticDir() != ""

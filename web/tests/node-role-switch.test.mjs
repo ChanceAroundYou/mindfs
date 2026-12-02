@@ -55,8 +55,18 @@ test("node-role-switch", async () => {
   const row = read("src/components/account/NodeManagerRow.tsx");
   assert.match(
     row,
-    /!isSelf &&\s*String\(node\.instanceId \|\| ""\)\.trim\(\) &&\s*\(nodeRole\(node\) === "worker" \|\| nodeRole\(node\) === "edge"\) \? \(/,
-    "只有带设备身份的非本机运行节点/边缘节点显示角色选择器",
+    /!isSelf && \(nodeRole\(node\) === "worker" \|\| nodeRole\(node\) === "edge"\) \? \(/,
+    "运行节点/边缘节点显示远程身份操作区",
+  );
+  assert.match(
+    row,
+    /String\(node\.instanceId \|\| ""\)\.trim\(\) \? \([\s\S]*?<Select\s/,
+    "只有拿到 relay 设备身份才显示角色选择器",
+  );
+  assert.match(
+    row,
+    /nodeManager\.relayIdentityMissing/,
+    "没有 relay 身份时说明原因，而不是显示一个必然失败的选择器",
   );
   assert.match(row, /<Select\s/, "角色选择器必须用应用内下拉，不用原生 select");
   assert.match(

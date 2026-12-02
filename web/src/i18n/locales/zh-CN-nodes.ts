@@ -12,6 +12,8 @@ export const zhCNNodes = {
   "nodeManager.offline": "离线",
   "nodeManager.checking": "检测中",
   "nodeManager.thisDevice": "本机",
+  "nodeManager.currentNode": "当前节点",
+  "nodeManager.relayIdentityMissing": "未接入 relay，暂不能远程切换",
   "nodeManager.urlExists": "该地址已存在",
   "nodeManager.urlInvalid": "地址格式不正确",
   "nodeManager.confirmDelete": "删除节点「{name}」？仅从节点列表移除，不会删除该节点上的数据。",

@@ -5,33 +5,39 @@ import { agentConfigHarnessName, isCodexProfileAgent, switchableAgentConfigBacku
 
 const read = (path) => rawReadFileSync(new URL(path, import.meta.url), "utf8");
 
-test("the settings page keeps one Agent entry with config, provider, and lifecycle panes", () => {
+test("the settings page only owns Agent runtime install and update", () => {
   const section = read("../src/components/settings/AgentSettingsSection.tsx");
   const overlays = read("../src/components/file/FileTreeHeaderOverlays.tsx");
+  const menu = read("../src/components/file/FileTreeSettingsMenu.tsx");
   const en = read("../src/i18n/locales/en-US-projects.ts");
   const zh = read("../src/i18n/locales/zh-CN-projects.ts");
 
-  assert.match(section, /value: "config"[\s\S]*value: "provider"[\s\S]*value: "install"/);
-  assert.match(section, /openAgentConfigFlow\(pane\)/);
-  assert.match(section, /<FileTreeAgentConfigOverlay ctx=\{ctx\} embedded/);
   assert.match(section, /<AgentLifecyclePopover/);
+  assert.doesNotMatch(section, /FileTreeAgentConfigOverlay|openAgentConfigFlow|value: "config"|value: "provider"/);
   assert.doesNotMatch(section, /fileTree\.addAgentConfig|fileTree\.switchAgentConfig/);
-  assert.doesNotMatch(overlays, /openAgentConfigFlow|openAgentLifecycleFlow|FileTreeAgentConfigMenuButtons/);
+  // 配置与供应商/模型合成侧栏菜单里的单一入口。
+  assert.match(menu, /fileTree\.agentConfigModels/);
+  assert.match(menu, /onOpenAgentConfig/);
+  assert.match(overlays, /onOpenAgentConfig=\{\(\) => openAgentConfigFlow\?\.\("config"\)\}/);
+  assert.match(overlays, /agentConfigFlow && !settingsOpen \? <FileTreeAgentConfigOverlay/);
   for (const locale of [en, zh]) {
-    assert.match(locale, /"fileTree\.agentConfig"/);
+    assert.match(locale, /"fileTree\.agentConfigModels"/);
     assert.match(locale, /"fileTree\.agentProviders"/);
     assert.match(locale, /"fileTree\.agentInstallUpdate"/);
+    assert.match(locale, /"settings\.agentInstallDescription"/);
   }
 });
 
-test("config details expose switch, backup, and sync tabs for every harness", () => {
+test("config details expose switch, backup, sync, and provider tabs", () => {
   const popover = read("../src/components/file/AgentConfigPopover.tsx");
   const en = read("../src/i18n/locales/en-US-agents.ts");
   const zh = read("../src/i18n/locales/zh-CN-agents.ts");
 
   assert.match(popover, /export type AgentConfigFlow = "config" \| "provider"/);
-  assert.match(popover, /export type AgentConfigDetailTab = "switch" \| "backup" \| "sync"/);
+  assert.match(popover, /export type AgentConfigDetailTab = "switch" \| "backup" \| "sync" \| "provider"/);
   assert.match(popover, /const tabs: AgentConfigDetailTab\[\] = \["switch", "backup", "sync"\]/);
+  assert.match(popover, /tabs\.push\("provider"\)/);
+  assert.match(popover, /detailTab === "provider"[\s\S]*renderProviderDetails\(\)/);
   for (const key of ["tabSwitch", "tabBackup", "tabSync", "chooseConfigAgent", "chooseProviderAgent", "addProvider", "syncUnsupported", "continue"]) {
     assert.match(en, new RegExp(`agentConfig\\.${key}`));
     assert.match(zh, new RegExp(`agentConfig\\.${key}`));
@@ -43,7 +49,8 @@ test("the provider entry only lists agents that can switch API providers", () =>
   const selection = read("../src/components/file/useAgentConfigSelection.ts");
 
   assert.match(popover, /flow === "provider"[\s\S]*supports_api_provider_switch/);
-  assert.match(selection, /agentConfigFlow === "provider"[\s\S]*fetchAgentAPIProviders/);
+  // 合并后 config 流程也会为支持供应商切换的 Agent 预取供应商数据。
+  assert.match(selection, /selectedAgent\?\.supports_api_provider_switch[\s\S]*fetchAgentAPIProviders/);
   assert.match(selection, /fetchAgentConfigSyncStatus\(\)/);
 });
 

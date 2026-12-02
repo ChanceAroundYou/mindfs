@@ -222,6 +222,24 @@ export function learnNodeInstanceId(nodeId: string, instanceId: string): boolean
 }
 
 /**
+ * 忘掉某节点记录的 instanceId。
+ *
+ * 节点的 /health 明确返回了 role 却没有 instanceId 时，说明它当前没有 relay /
+ * control_sync 身份；表里残留的旧值（例如 pc-wsl 复用 pc 的边缘身份）会让前端
+ * 把控制指令发给另一个节点。清掉后角色切换与接管入口会按「未接入 relay」处理。
+ */
+export function forgetNodeInstanceId(nodeId: string): boolean {
+  const id = String(nodeId || "").trim();
+  if (!id) return false;
+  const list = getNodes();
+  const node = list.find((n) => n.id === id);
+  if (!node || !String(node.instanceId || "").trim()) return false;
+  const next = list.map((n) => (n.id === id ? { ...n, instanceId: "" } : n));
+  void setNodes(next);
+  return true;
+}
+
+/**
  * 记录探活学到的角色。节点表持久化后，服务端才不会把同 instanceId 的 worker 行
  * 当成 edge 的 relay 宿主；角色胶囊也不用只依赖一次探活的内存表。
  */

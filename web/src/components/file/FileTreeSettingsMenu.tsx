@@ -10,6 +10,7 @@ type FileTreeSettingsMenuProps = {
   sortMode?: DirectorySortMode;
   onSortModeChange?: (mode: DirectorySortMode) => void;
   onOpenSettings: () => void;
+  onOpenAgentConfig?: () => void;
   onCloseMenu: () => void;
 };
 
@@ -33,7 +34,19 @@ function SortIcon() {
   );
 }
 
-export function FileTreeSettingsMenu({ t, sortMode, onSortModeChange, onOpenSettings, onCloseMenu }: FileTreeSettingsMenuProps) {
+function AgentIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="7" width="16" height="12" rx="3" />
+      <path d="M12 3v4" />
+      <circle cx="9" cy="13" r="1" />
+      <circle cx="15" cy="13" r="1" />
+      <path d="M9 16h6" />
+    </svg>
+  );
+}
+
+export function FileTreeSettingsMenu({ t, sortMode, onSortModeChange, onOpenSettings, onOpenAgentConfig, onCloseMenu }: FileTreeSettingsMenuProps) {
   const [sortOpen, setSortOpen] = React.useState(false);
   const activeSort = sortMode ?? "name-asc";
   const sortLabel = (mode: DirectorySortMode): string => {
@@ -61,6 +74,19 @@ export function FileTreeSettingsMenu({ t, sortMode, onSortModeChange, onOpenSett
         closeMenus={() => setSortOpen(false)}
         sortLabel={sortLabel}
       />
+      <button
+        type="button"
+        onClick={() => {
+          onCloseMenu();
+          onOpenAgentConfig?.();
+        }}
+        style={fileTreeMenuButtonStyle}
+        disabled={!onOpenAgentConfig}
+      >
+        <AgentIcon />
+        <span style={{ flex: 1 }}>{t("fileTree.agentConfigModels")}</span>
+        <ChevronRight isOpen={false} />
+      </button>
       <button
         type="button"
         onClick={() => {

@@ -6,6 +6,12 @@ test("directory sort lives in the sidebar quick menu while the settings page own
   const menu = readFileSync(new URL("../src/components/file/FileTreeSettingsMenu.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../src/components/settings/SettingsPage.tsx", import.meta.url), "utf8");
   const overlays = readFileSync(new URL("../src/components/file/FileTreeHeaderOverlays.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/components/settings/SettingsPage.css", import.meta.url), "utf8");
+
+  // 全屏浮层必须让出手机状态栏与底部手势区，否则关闭键按不到。
+  assert.match(css, /env\(safe-area-inset-top/, "mobile header must respect the top safe area");
+  assert.match(css, /env\(safe-area-inset-bottom/, "mobile content must respect the bottom safe area");
+  assert.match(css, /height: 100dvh/, "mobile overlay should use the dynamic viewport height");
 
   assert.match(menu, /onOpenSettings/, "the quick menu should open the settings page");
   assert.match(menu, /settings\.all/);
@@ -50,7 +56,7 @@ test("directory sort lives in the sidebar quick menu while the settings page own
   ].map((key) => page.indexOf(key));
   assert.ok(sections.every((index) => index >= 0), "every settings section label is present");
   assert.deepEqual([...sections].sort((a, b) => a - b), sections, "sections follow the approved order");
-  assert.match(page, /<AgentSettingsSection[\s\S]*?ctx=\{ctx\}/, "the Agent section owns config, providers, and install");
+  assert.match(page, /<AgentSettingsSection[\s\S]*?ctx=\{ctx\}/, "the Agent section only owns install/update");
   assert.match(page, /<NodeManagerPanel[\s\S]*?embedded/, "node management renders inside the settings page");
   assert.match(page, /showControl \? \(\["control"\] as SettingsSection\[\]\) : \[\]/, "control section hides when control sync is unavailable");
 
@@ -58,5 +64,6 @@ test("directory sort lives in the sidebar quick menu while the settings page own
   assert.match(overlays, /<SettingsPage/);
   assert.match(overlays, /<FileTreeSettingsMenu[\s\S]*?sortMode=\{sortMode\}[\s\S]*?onSortModeChange=\{onSortModeChange\}/, "the quick menu receives the shared sort state");
   assert.match(overlays, /onOpenSettings=\{\(\) => setSettingsOpen\(true\)\}/);
-  assert.doesNotMatch(overlays, /<AccountPanel|<ControlModeMenuSection|<NotificationMenuItem|<FileTreeAboutDialog|<FileTreeIdleReleasePopover|<FileTreeSessionNamingPopover|<NodeManagerPanel|<FileTreeAgentConfigOverlay|<AgentLifecyclePopover/);
+  assert.match(overlays, /onOpenAgentConfig=\{\(\) => openAgentConfigFlow\?\.\("config"\)\}/, "the quick menu opens the merged Agent config flow");
+  assert.doesNotMatch(overlays, /<AccountPanel|<ControlModeMenuSection|<NotificationMenuItem|<FileTreeAboutDialog|<FileTreeIdleReleasePopover|<FileTreeSessionNamingPopover|<NodeManagerPanel|<AgentLifecyclePopover/);
 });

@@ -6,7 +6,7 @@ import { test } from "vitest";
 // 「接管」按钮曾经只看 instanceId：生产上 pc-wsl 带着与 Windows edge 共用的
 // 陈旧 instanceId，按钮亮着，服务端却因为没有有效 relay 凭据拒绝创建。
 // 这一组钉住：资格由服务端同一套校验回答，UI 显示可读原因，主控行补 role。
-test("接管资格由服务端判定，UI 显示不可用原因", () => {
+test("接管资格由服务端判定，不可用原因只放在提示里", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
@@ -48,11 +48,16 @@ test("接管资格由服务端判定，UI 显示不可用原因", () => {
   assert.match(panel, /disabled=\{promoteBusy \|\| !!promote \|\| !canTakeOver\(node\)\}/, "按钮必须按服务端资格禁用");
   assert.doesNotMatch(panel, /disabled=\{promoteBusy \|\| !!promote \|\| !node\.instanceId\}/, "不得只看 instanceId");
 
-  // ——— 前端：原因、本机标记、对齐 ———
-  assert.match(panel, /takeoverUnavailable", \{ reason: takeoverReason\(node\) \}/);
-  assert.match(panel, /gap: 6, flexWrap: "wrap"/, "动作行必须有统一间距并允许换行");
-  assert.match(panel, /t\("nodeManager.thisDevice"\)/, "本机行必须有可见标记");
-  assert.match(panel, /maxWidth: 280/, "原因行必须限制宽度，避免撑坏布局");
+  // ——— 前端：原因、身份标记、对齐 ———
+  assert.doesNotMatch(panel, /takeoverUnavailable", \{ reason/, "不再把不可用原因铺在行内");
+  assert.match(panel, /title=\{takeoverReason\(node\) \|\| undefined\}/, "原因留在按钮提示里");
+  assert.match(panel, /t\("nodeManager\.relayIdentityMissing"\)/, "没有 relay 身份时给出可读说明");
+  assert.match(panel, /gap: 6, flexWrap: "nowrap"/, "身份操作行不换行");
+  assert.match(panel, /gap: 2, flexWrap: "nowrap"/, "图标操作行不换行，移动按钮成组");
+  assert.match(panel, /t\("nodeManager.thisDevice"\)/, "本机行保留本机标记");
+  assert.match(panel, /t\("nodeManager.currentNode"\)/, "远端访问时标为当前节点");
+  assert.match(panel, /maxWidth: 280/, "提示行限制宽度，避免撑坏布局");
+  assert.match(hook, /forgetNodeInstanceId/, "探活没有 instanceId 时清掉陈旧身份");
   assert.match(hook, /case "not_registered":/, "原因必须映射成可读文案");
   assert.match(hook, /case "no_instance":/);
 
@@ -62,6 +67,8 @@ test("接管资格由服务端判定，UI 显示不可用原因", () => {
     "nodeManager.takeoverReasonNoInstance",
     "nodeManager.takeoverReasonUnknownRole",
     "nodeManager.takeoverReasonNotRegistered",
+    "nodeManager.relayIdentityMissing",
+    "nodeManager.currentNode",
   ]) {
     assert.ok(zh.includes(`"${key}"`), `zh 缺少 ${key}`);
     assert.ok(en.includes(`"${key}"`), `en 缺少 ${key}`);

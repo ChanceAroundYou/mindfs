@@ -20,6 +20,18 @@ export type SelfNodeIdentity = {
 };
 
 let identity: SelfNodeIdentity | null = readCachedIdentity();
+// 这次页面请求是不是真的从本机（直连回环）发出；后端在 /api/node-info 里给。
+// 只有 true 时才把当前节点叫「本机」—— 手机经 nginx 访问主控时它只是「当前主控」。
+let selfLocal = false;
+
+/** 当前页面所在设备是否就是提供页面的节点。 */
+export function isSelfNodeLocal(): boolean {
+  return selfLocal;
+}
+
+export function setSelfNodeLocal(value: boolean): void {
+  selfLocal = Boolean(value);
+}
 
 function readCachedIdentity(): SelfNodeIdentity | null {
   try {
