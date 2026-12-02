@@ -18,7 +18,7 @@ React.useEffect(() => {
   setAgentConfigFlow("provider");
   setAgentConfigStep("agent");
   setAgentConfigAgent("");
-  setAgentConfigDetailTab("switch");
+  setAgentConfigDetailTab("config");
   setAgentConfigShowProviderForm(false);
   setAgentConfigName("");
   setAgentConfigFileSourcesBody("");

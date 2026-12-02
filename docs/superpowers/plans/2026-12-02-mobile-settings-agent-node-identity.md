@@ -26,10 +26,12 @@
 
 - `FileTreeSettingsMenu` 增加单一「Agent 配置与模型」入口，调用
   `openAgentConfigFlow("config")`。
-- `AgentConfigPopover` 的详情页签扩展为 `switch / backup / sync / provider`；
-  支持 API 供应商切换的 Agent 多出「供应商和模型」页签。旧的 `flow="provider"`
-  深链保留。
-- 选择 Agent 时预取供应商与自定义模型，切页签不再二次请求。
+- `AgentConfigPopover` 的详情只剩两个页签：`config`（配置）与 `models`（模型）。
+  「配置」把原来的切换、备份、同步收敛到同一页：可切换配置列表与切换按钮、默认收起
+  的「新建备份」表单、共享配置同步状态；「模型」承载 API 供应商、自定义模型与测试。
+  旧的 `flow="provider"` 深链保留，直接落到模型页。
+- 选择 Agent 时预取供应商与自定义模型，并保留配置里记录的默认供应商；进配置页时
+  预热备份表单的默认文件来源与环境变量，展开不再等待。
 - 设置页的 `AgentSettingsSection` 只保留安装和更新；不再渲染配置浮层。
 
 ### 节点页

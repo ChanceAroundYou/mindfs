@@ -28,17 +28,22 @@ test("the settings page only owns Agent runtime install and update", () => {
   }
 });
 
-test("config details expose switch, backup, sync, and provider tabs", () => {
+test("config details expose exactly two tabs: merged config and models", () => {
   const popover = read("../src/components/file/AgentConfigPopover.tsx");
   const en = read("../src/i18n/locales/en-US-agents.ts");
   const zh = read("../src/i18n/locales/zh-CN-agents.ts");
 
   assert.match(popover, /export type AgentConfigFlow = "config" \| "provider"/);
-  assert.match(popover, /export type AgentConfigDetailTab = "switch" \| "backup" \| "sync" \| "provider"/);
-  assert.match(popover, /const tabs: AgentConfigDetailTab\[\] = \["switch", "backup", "sync"\]/);
-  assert.match(popover, /tabs\.push\("provider"\)/);
-  assert.match(popover, /detailTab === "provider"[\s\S]*renderProviderDetails\(\)/);
-  for (const key of ["tabSwitch", "tabBackup", "tabSync", "chooseConfigAgent", "chooseProviderAgent", "addProvider", "syncUnsupported", "continue"]) {
+  assert.match(popover, /export type AgentConfigDetailTab = "config" \| "models"/);
+  assert.match(popover, /const tabs: AgentConfigDetailTab\[\] = \["config"\]/);
+  assert.match(popover, /tabs\.push\("models"\)/);
+  assert.match(popover, /detailTab === "models"[\s\S]*renderProviderDetails\(\)/);
+  // 切换、备份、同步收敛到同一个配置页，不再各占一页。
+  assert.match(popover, /renderConfigPage/);
+  assert.match(popover, /<AgentConfigProfileList/);
+  assert.match(popover, /setShowBackupForm/);
+  assert.match(popover, /<AgentConfigSyncStatus/);
+  for (const key of ["tabConfig", "tabModels", "currentConfig", "newBackup", "sharedSync", "chooseConfigAgent", "chooseProviderAgent", "addProvider", "syncUnsupported", "continue"]) {
     assert.match(en, new RegExp(`agentConfig\\.${key}`));
     assert.match(zh, new RegExp(`agentConfig\\.${key}`));
   }

@@ -79,6 +79,7 @@ const chooseAgentForConfig = React.useCallback(async (agentName: string) => {
       ]);
       // 供应商/模型已经并进同一详情页；支持切换的 Agent 在这里就一并加载，
       // 点到「供应商和模型」页签时不再二次拉取。
+      let preferredProviderID = "";
       if (selectedAgent?.supports_api_provider_switch) {
         const [providers, customModels] = await Promise.all([
           fetchAgentAPIProviders(agentName),
@@ -86,9 +87,9 @@ const chooseAgentForConfig = React.useCallback(async (agentName: string) => {
         ]);
         setAgentAPIProviders(providers);
         setAgentCustomModels(customModels);
+        preferredProviderID = providers.find((provider: { id: string }) => agentConfigPreferredProviderIDs.includes(provider.id))?.id || "";
       } else {
         setAgentAPIProviders([]);
-        setSelectedAgentAPIProviderID("");
       }
       const switchableBackups = switchableAgentConfigBackups(agentName, selectedAgent, backups);
       setAgentConfigBackups(switchableBackups);
@@ -102,9 +103,10 @@ const chooseAgentForConfig = React.useCallback(async (agentName: string) => {
         : null;
       const initialBackupID = lastSharedBackup?.id || defaultSharedBackup?.id || "";
       setSelectedAgentConfigID(initialBackupID);
-      setSelectedAgentAPIProviderID("");
+      // 配置页默认作用于一个备份；模型页的预选供应商只是默认值，不覆盖备份选择。
+      setSelectedAgentAPIProviderID(preferredProviderID);
       setAgentConfigSwitchSelection(initialBackupID ? { type: "backup", id: initialBackupID } : null);
-      setAgentConfigDetailTab("switch");
+      setAgentConfigDetailTab("config");
       setAgentConfigStep("details");
     }
   } catch (error) {

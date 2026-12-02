@@ -170,7 +170,7 @@ function FileTreeInner({
   const [agentConfigStep, setAgentConfigStep] = React.useState<AgentConfigStep>("agent");
   const [agentConfigAgents, setAgentConfigAgents] = React.useState<AgentStatus[]>([]);
   const [agentConfigAgent, setAgentConfigAgent] = React.useState("");
-  const [agentConfigDetailTab, setAgentConfigDetailTab] = React.useState<AgentConfigDetailTab>("switch");
+  const [agentConfigDetailTab, setAgentConfigDetailTab] = React.useState<AgentConfigDetailTab>("config");
   const [agentConfigShowProviderForm, setAgentConfigShowProviderForm] = React.useState(false);
   const [agentConfigName, setAgentConfigName] = React.useState("");
   const [agentConfigFileSourcesBody, setAgentConfigFileSourcesBody] = React.useState("");

@@ -66,7 +66,7 @@ export function useAgentConfigFlowTransitions(ctx: AgentConfigFlowTransitionsCtx
     setAgentConfigFlow(flow);
     setAgentConfigStep("agent");
     setAgentConfigAgent("");
-    setAgentConfigDetailTab("switch");
+    setAgentConfigDetailTab(flow === "provider" ? "models" : "config");
     setAgentConfigShowProviderForm(false);
     setAgentConfigName("");
     setAgentConfigFileSourcesBody("");
@@ -105,7 +105,7 @@ export function useAgentConfigFlowTransitions(ctx: AgentConfigFlowTransitionsCtx
     setAgentConfigConfirmMessage("");
     setAgentConfigConfirmAction("switch");
     setAgentConfigSwitchSelection(null);
-    setAgentConfigDetailTab("switch");
+    setAgentConfigDetailTab("config");
     setAgentConfigShowProviderForm(false);
     setAgentConfigRestartingAgent("");
   }, []);

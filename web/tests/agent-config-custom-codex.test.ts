@@ -24,7 +24,7 @@ function renderCustomCodexPopover() {
           supports_api_provider_switch: true,
         }],
         selectedAgent: "codex-custom",
-        detailTab: "switch",
+        detailTab: "config",
         showProviderForm: false,
         backupName: "",
         fileSourcesBody: "",

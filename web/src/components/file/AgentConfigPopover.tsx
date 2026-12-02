@@ -23,14 +23,11 @@ export { agentConfigActionRowStyle, agentConfigPrimaryButtonStyle, agentConfigSe
 
 export type AgentConfigFlow = "config" | "provider";
 export type AgentConfigStep = "agent" | "details" | "confirm";
-// 「Agent 配置」流程里某个 harness 的详情页签；供应商/模型是独立流程，不在这里。
-export type AgentConfigDetailTab = "switch" | "backup" | "sync" | "provider";
+// 「Agent 配置」流程只剩两个页签：配置（切换/备份/同步合一）与模型（供应商+模型）。
+export type AgentConfigDetailTab = "config" | "models";
 
 function tabLabel(tab: AgentConfigDetailTab, t: I18nContextValue["t"]): string {
-  if (tab === "switch") return t("agentConfig.tabSwitch");
-  if (tab === "backup") return t("agentConfig.tabBackup");
-  if (tab === "provider") return t("fileTree.agentProviders");
-  return t("agentConfig.tabSync");
+  return tab === "models" ? t("agentConfig.tabModels") : t("agentConfig.tabConfig");
 }
 
 function detailTabButtonStyle(active: boolean, disabled: boolean): React.CSSProperties {
@@ -174,64 +171,51 @@ export function AgentConfigPopover({
   // 其他 harness 明说没有共享同步，不伪造入口。
   const harnessRegistryKnown = Array.isArray(syncStatus?.harnesses);
   const syncSupported = harness ? harness.available : !harnessRegistryKnown && isCodex;
+  // 新建备份是同一页里的次要动作，默认收起；换 Agent 时清掉展开状态和半填表单。
+  const [showBackupForm, setShowBackupForm] = React.useState(false);
+  React.useEffect(() => {
+    setShowBackupForm(false);
+  }, [selectedAgent]);
 
-  const renderConfigDetails = () => {
-    // 供应商/模型是同一台 Agent 的配置面之一：支持 API 供应商切换的 Agent
-    // 直接把它并成第四页，不再维护独立的「供应商和模型」流程。
-    const tabs: AgentConfigDetailTab[] = ["switch", "backup", "sync"];
-    if (selectedAgentStatus?.supports_api_provider_switch) tabs.push("provider");
-    return (
-      <>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`, gap: "6px" }}>
-          {tabs.map((tab) => {
-            const active = detailTab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                disabled={busy}
-                onClick={() => onDetailTabChange(tab)}
-                style={detailTabButtonStyle(active, busy)}
-              >
-                {tabLabel(tab, t)}
-              </button>
-            );
-          })}
+  const renderConfigPage = () => (
+    <>
+      <div style={agentConfigFieldStyle}>
+        <label style={agentConfigLabelStyle}>{t("agentConfig.currentConfig")}</label>
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflow: "auto" }}>
+          {busy ? (
+            <div style={agentConfigHintStyle}>{t("agentConfig.loading")}</div>
+          ) : switchableBackups.length === 0 ? (
+            <div style={agentConfigHintStyle}>{t("agentConfig.noSwitchableConfig")}</div>
+          ) : (
+            <AgentConfigProfileList
+              backups={switchableBackups}
+              selectedID={selectedBackupID}
+              busy={busy}
+              onSelect={onSelectedBackupChange}
+              onDelete={onDeleteBackup}
+            />
+          )}
         </div>
-        {detailTab === "provider" ? (
-          renderProviderDetails()
-        ) : detailTab === "switch" ? (
-          <>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflow: "auto" }}>
-              {busy ? (
-                <div style={agentConfigHintStyle}>{t("agentConfig.loading")}</div>
-              ) : switchableBackups.length === 0 ? (
-                <div style={agentConfigHintStyle}>{t("agentConfig.noSwitchableConfig")}</div>
-              ) : (
-                <AgentConfigProfileList
-                  backups={switchableBackups}
-                  selectedID={selectedBackupID}
-                  busy={busy}
-                  onSelect={onSelectedBackupChange}
-                  onDelete={onDeleteBackup}
-                />
-              )}
-            </div>
-            <div style={agentConfigActionRowStyle}>
-              <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>
-                {t("common.cancel")}
-              </button>
-              <button
-                type="button"
-                disabled={busy || !selectedBackupIsSwitchable}
-                onClick={onSwitch}
-                style={agentConfigPrimaryButtonStyle(busy || !selectedBackupIsSwitchable)}
-              >
-                {t("agentConfig.switch")}
-              </button>
-            </div>
-          </>
-        ) : detailTab === "backup" ? (
+        <div style={agentConfigActionRowStyle}>
+          <button
+            type="button"
+            disabled={busy || !selectedBackupIsSwitchable}
+            onClick={onSwitch}
+            style={agentConfigPrimaryButtonStyle(busy || !selectedBackupIsSwitchable)}
+          >
+            {t("agentConfig.switch")}
+          </button>
+        </div>
+      </div>
+
+      <div style={{ ...agentConfigFieldStyle, borderTop: "1px solid var(--border-color)", paddingTop: "10px" }}>
+        <div style={agentConfigActionRowStyle}>
+          <div style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: "12px" }}>{t("agentConfig.newBackup")}</div>
+          <button type="button" disabled={busy} onClick={() => setShowBackupForm((value) => !value)} style={agentConfigSecondaryButtonStyle(busy)}>
+            {showBackupForm ? t("agentConfig.collapseBackup") : t("agentConfig.expandBackup")}
+          </button>
+        </div>
+        {showBackupForm ? (
           <>
             <div style={agentConfigFieldStyle}>
               <label style={agentConfigLabelStyle}>{t("agentConfig.backupName")}</label>
@@ -259,31 +243,58 @@ export function AgentConfigPopover({
               />
             </div>
             <div style={agentConfigActionRowStyle}>
-              <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>
-                {t("common.cancel")}
-              </button>
               <button type="button" disabled={busy} onClick={onSaveBackup} style={agentConfigPrimaryButtonStyle(busy)}>
                 {t("common.save")}
               </button>
             </div>
           </>
+        ) : null}
+      </div>
+
+      <div style={{ ...agentConfigFieldStyle, borderTop: "1px solid var(--border-color)", paddingTop: "10px" }}>
+        <label style={agentConfigLabelStyle}>{t("agentConfig.sharedSync")}</label>
+        {!syncSupported ? (
+          <div style={{ ...agentConfigHintStyle, border: "1px solid var(--border-color)", borderRadius: "8px", padding: "8px" }}>
+            <div style={{ fontWeight: 700 }}>{t("agentConfig.syncUnsupported", { agent: selectedAgent })}</div>
+            {harness?.message ? <div style={{ marginTop: "3px", overflowWrap: "anywhere" }}>{harness.message}</div> : null}
+          </div>
         ) : (
-          <>
-            {!syncSupported ? (
-              <div style={{ ...agentConfigHintStyle, border: "1px solid var(--border-color)", borderRadius: "8px", padding: "8px" }}>
-                <div style={{ fontWeight: 700 }}>{t("agentConfig.syncUnsupported", { agent: selectedAgent })}</div>
-                {harness?.message ? <div style={{ marginTop: "3px", overflowWrap: "anywhere" }}>{harness.message}</div> : null}
-              </div>
-            ) : (
-              <AgentConfigSyncStatus status={syncStatus} busy={syncBusy} onRetry={onRetrySync} />
-            )}
-            <div style={agentConfigActionRowStyle}>
-              <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>
-                {t("common.cancel")}
-              </button>
-            </div>
-          </>
+          <AgentConfigSyncStatus status={syncStatus} busy={syncBusy} onRetry={onRetrySync} />
         )}
+      </div>
+
+      <div style={agentConfigActionRowStyle}>
+        <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>
+          {t("common.cancel")}
+        </button>
+      </div>
+    </>
+  );
+
+  const renderConfigDetails = () => {
+    const tabs: AgentConfigDetailTab[] = ["config"];
+    if (selectedAgentStatus?.supports_api_provider_switch) tabs.push("models");
+    return (
+      <>
+        {tabs.length > 1 ? (
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`, gap: "6px" }}>
+            {tabs.map((tab) => {
+              const active = detailTab === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onDetailTabChange(tab)}
+                  style={detailTabButtonStyle(active, busy)}
+                >
+                  {tabLabel(tab, t)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {detailTab === "models" ? renderProviderDetails() : renderConfigPage()}
       </>
     );
   };

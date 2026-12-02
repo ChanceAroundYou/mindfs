@@ -80,10 +80,13 @@ export function FileTreeAgentConfigOverlay({ ctx, embedded = false }: { ctx: Rec
         }}
         onChooseAgent={(name) => {
           void chooseAgentForConfig(name);
+          // 配置页自带新建备份，选中 Agent 后就把默认来源与环境变量取回来。
+          void loadAgentConfigBackupDefaults(name);
         }}
         onDetailTabChange={(tab) => {
           setAgentConfigDetailTab(tab);
-          if (tab === "backup") {
+          // 新建备份的表单收起在同一页里，进配置页就先取默认值，展开时不再等待。
+          if (tab === "config") {
             void loadAgentConfigBackupDefaults(agentConfigAgent);
           }
         }}

@@ -20043,24 +20043,29 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-UP
-    title: "移动端设置安全区、Agent 配置合并与节点身份修正"
+    title: "移动端设置安全区、Agent 配置两页合并与节点身份修正"
     kind: feature
     symptom: >-
-      移动端设置页的页头与关闭键被状态栏挡住；Agent 的配置与供应商/模型在设置页里重叠，
-      侧栏菜单却没有任何入口；手机访问主控时节点页把 home 标成「本机」并显示主控进程的
+      移动端设置页的页头与关闭键被状态栏挡住；Agent 的配置、备份、同步和供应商/模型在
+      设置页里重叠，侧栏菜单却没有任何入口；手机访问主控时节点页把 home 标成「本机」并显示主控进程的
       127.0.0.1 启动错误，pc-wsl 挂着必然失败的接管按钮，排序按钮在窄屏竖排。
     why: >-
       设置页需要与移动端安全区对齐，否则全屏浮层不可关闭；Agent 配置与供应商/模型是同一
-      台 Agent 的配置面，分开维护会产生两个入口和重复文案；/api/node-info 与 /local/api
-      经 nginx 反代后 RemoteAddr 恒为回环，不区分直连回环会把主控的进程身份暴露给远端页面；
-      探活不清陈旧的 instanceId 会把远程角色指令发给共用同一实例名的另一台节点。
+      台 Agent 的配置面，切换/备份/同步又都是同一份配置的不同动作，分成多个入口与页签会产生
+      重复文案和来回跳转；/api/node-info 与 /local/api 经 nginx 反代后 RemoteAddr 恒为回环，
+      不区分直连回环会把主控的进程身份暴露给远端页面；探活不清陈旧的 instanceId 会把远程
+      角色指令发给共用同一实例名的另一台节点。
     files:
       - web/src/components/settings/SettingsPage.css
       - web/src/components/settings/AgentSettingsSection.tsx
       - web/src/components/file/FileTreeSettingsMenu.tsx
       - web/src/components/file/FileTreeHeaderOverlays.tsx
       - web/src/components/file/AgentConfigPopover.tsx
+      - web/src/components/file/FileTreeAgentConfigOverlay.tsx
+      - web/src/components/file/FileTree.tsx
       - web/src/components/file/useAgentConfigSelection.ts
+      - web/src/components/file/useAgentConfigFlowTransitions.ts
+      - web/src/components/file/useAgentConfigSwitchRequest.ts
       - web/src/components/account/NodeManagerRow.tsx
       - web/src/components/account/LocalIdentitySection.tsx
       - web/src/components/account/useNodeManagerPanel.ts
@@ -20069,6 +20074,8 @@ groups:
       - web/src/shared/selfNodeStore.ts
       - web/src/i18n/locales/zh-CN-projects.ts
       - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-agents.ts
       - web/src/i18n/locales/zh-CN-nodes.ts
       - web/src/i18n/locales/en-US-nodes.ts
       - server/internal/api/http_nodes.go
@@ -20080,6 +20087,8 @@ groups:
       - server/internal/api/http_local_guard_test.go
       - web/tests/settings-page.test.mjs
       - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-agent-config-flow.test.mjs
+      - web/tests/agent-config-custom-codex.test.ts
       - web/tests/file-tree-header-overlays.test.mjs
       - web/tests/node-role-switch.test.mjs
       - web/tests/node-takeover-eligibility.test.mjs
@@ -20088,7 +20097,10 @@ groups:
       - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
       - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.agentConfigModels'
       - 'web/src/components/file/FileTreeHeaderOverlays.tsx:onOpenAgentConfig={() => openAgentConfigFlow?.("config")}'
-      - 'web/src/components/file/AgentConfigPopover.tsx:tabs.push("provider")'
+      - 'web/src/components/file/AgentConfigPopover.tsx:export type AgentConfigDetailTab = "config" | "models"'
+      - 'web/src/components/file/AgentConfigPopover.tsx:tabs.push("models")'
+      - 'web/src/components/file/AgentConfigPopover.tsx:const renderConfigPage'
+      - 'web/src/components/file/useAgentConfigSelection.ts:preferredProviderID'
       - 'web/src/components/file/useAgentConfigSelection.ts:selectedAgent?.supports_api_provider_switch'
       - 'web/src/components/account/NodeManagerRow.tsx:nodeManager.relayIdentityMissing'
       - 'web/src/components/account/NodeManagerRow.tsx:isSelfNodeLocal()'
@@ -20101,5 +20113,6 @@ groups:
       - 'server/internal/api/http_local.go:!isDirectLoopbackRequest(r)'
       - 'server/app/workspace.go:handler.InstanceID = m.shared.relayInstanceID'
       - 'server/internal/api/http_local_guard_test.go:TestHandleNodeInfoMarksLocalOnlyForDirectLoopback'
+      - 'web/tests/agent-settings-unified-menu.test.mjs:config details expose exactly two tabs'
       - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
       - 'web/tests/settings-page.test.mjs:env\(safe-area-inset-top'
