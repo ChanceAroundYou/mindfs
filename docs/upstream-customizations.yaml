@@ -19614,3 +19614,44 @@ groups:
       - 'web/src/components/account/NodeManagerPanel.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.takeoverReasonNotRegistered"'
       - 'web/tests/node-takeover-eligibility.test.mjs:接管资格由服务端判定'
+  - id: G-UN
+    title: "节点管理支持在线改 relay 尾名，直连地址完全自由输入"
+    kind: feature
+    symptom: "节点只能改名字和直连地址，relay 地址完全没有编辑入口；直连地址保存前要探活，人写的入口暂时不通就存不进去。"
+    why: "relay 尾名是主控 edges 表里的路由键，改完即时生效、客户端不用重连，所以只能走控制面接口改，不能在前端拼整条地址。直连地址是给本机和其它设备看的访问入口，可达性由保存后的探针反映，保存前探活会把「先改地址、后修网络」这个正常顺序堵死。合上游时若丢了 RenameRelay 或 relay-name 端点，节点管理会退回只能改显示名的残缺状态。"
+    files:
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/relay_tunnel.go
+      - server/internal/api/http_nodes_relay_name_test.go
+      - server/internal/api/relay_e2e_test.go
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/store_edges.go
+      - server/app/relay_service.go
+      - server/app/relay_service_test.go
+      - web/src/services/net/nodeRelay.ts
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/node-relay-name.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+      - web/tests/node-url-normalize.test.mjs
+    tests:
+      - server/internal/api/http_nodes_relay_name_test.go
+      - server/app/relay_service_test.go
+      - web/tests/node-relay-name.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+    anchors:
+      - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodeRelayName'
+      - 'server/internal/api/http_routes.go:/api/nodes/{id}/relay-name'
+      - 'server/internal/api/relay_tunnel.go:RenameRelay'
+      - 'server/internal/controlsync/relay_hub.go:func (h *RelayHub) Rename(instanceID, name string)'
+      - 'server/internal/controlsync/store_edges.go:ErrRelayNameInvalid'
+      - 'server/app/relay_service.go:func (r *relayService) RenameRelay'
+      - 'server/internal/api/http_nodes_relay_name_test.go:TestNodeRelayNameRejections'
+      - 'web/src/services/net/nodeRelay.ts:relay-name'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const RELAY_TAIL_RE'
+      - 'web/src/components/account/NodeManagerPanel.tsx:{relayParts(node).base}'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.relayNotRegistered"'
+      - 'web/tests/node-relay-name.test.mjs:改名必须打控制面的节点 relay-name 接口'

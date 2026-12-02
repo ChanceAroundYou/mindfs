@@ -57,10 +57,17 @@ assert.match(
 assert.match(panel, /\{!isSelf \? \(/, "本机不得有删除入口");
 
 // ——— 面板：改地址的校验 ———
+// 直连地址完全自由输入：只做语法归一与「同 origin+前缀」去重，不再要求保存前探活。
+// 人手写的地址常常只是这台机器的某个入口，探活失败不该阻止保存；在线状态由刷新后的探针给出。
+assert.doesNotMatch(
+  panel,
+  /probeCandidateUrl/,
+  "改地址不得再要求保存前探测连通性：直连地址允许自由输入",
+);
 assert.match(
   panel,
-  /if \(nextUrl !== node\.url\) \{[\s\S]{0,700}?probeCandidateUrl\(nextUrl\)/,
-  "改地址必须先探测连通性：连不上不许保存",
+  /const nextKey = nodeBaseKey\(nextUrl\);\s*const clash = getNodes\(\)\.some\(/,
+  "改地址必须先按归一后的 origin+前缀判断是否与其它节点重复",
 );
 assert.match(
   panel,

@@ -21,6 +21,7 @@ import {
 } from "../../services/net/nodeRegistry";
 import { markNodeReachable, markNodeUnreachable } from "../../services/net/nodeHealth";
 import { fetchTakeoverEligibility, type NodeTakeoverEligibility } from "../../services/net/nodeEligibility";
+import { renameNodeRelay } from "../../services/net/nodeRelay";
 
 type ProbeStatus = "checking" | "online" | "offline";
 
@@ -81,6 +82,17 @@ function normalizeInputUrl(raw: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+// relay 地址只允许改最后一段；规则与服务端 ValidRelayName 一致。
+const RELAY_TAIL_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+function splitRelayUrl(raw: string): { base: string; name: string } {
+  const value = String(raw || "").trim();
+  const marker = "/relay/";
+  const at = value.indexOf(marker);
+  if (at < 0) return { base: "", name: "" };
+  return { base: value.slice(0, at + marker.length), name: value.slice(at + marker.length) };
+}
+
 type UseNodeManagerPanelOptions = {
   onClose: () => void;
   onRefreshAll?: () => Promise<void>;
@@ -102,6 +114,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftName, setDraftName] = React.useState("");
   const [draftUrl, setDraftUrl] = React.useState("");
+  const [draftRelayName, setDraftRelayName] = React.useState("");
   const [draftColor, setDraftColor] = React.useState("");
   const [editBusy, setEditBusy] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
@@ -186,36 +199,10 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     setEditingId(node.id);
     setDraftName(node.name);
     setDraftUrl(node.url);
+    setDraftRelayName(splitRelayUrl(node.relayUrl || "").name);
     setDraftColor(node.color);
     setError("");
   };
-
-  // 候选地址（新节点、或节点改地址）还没进注册表，appPath 解析不了，只能自己拼。
-  // 5s 内拿不到 200 就算不可用——添加和改地址共用这一套校验。
-  const probeCandidateUrl = React.useCallback(
-    async (normalizedUrl: string): Promise<{ ok: true } | { ok: false; message: string }> => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 5000);
-      try {
-        const res = await fetch(`${normalizedUrl}/api/agents`, { signal: controller.signal });
-        if (!res.ok) {
-          return { ok: false, message: t("nodeManager.probeFailed", { status: String(res.status) }) };
-        }
-        return { ok: true };
-      } catch (e: unknown) {
-        const err = e as Error;
-        // abort 是超时；其它基本都是 fetch 的网络层错误（TypeError "Failed to fetch"），
-        // 原文不是给人看的，换成可读提示。
-        return {
-          ok: false,
-          message: err?.name === "AbortError" ? t("nodeManager.probeTimeout") : t("nodeManager.probeUnreachable"),
-        };
-      } finally {
-        window.clearTimeout(timer);
-      }
-    },
-    [t],
-  );
 
   const commitEdit = async (node: NodeConnection) => {
     const isSelf = isSelfNodeConnection(node);
@@ -238,37 +225,44 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
           return;
         }
       }
-      // 改了地址就必须先连得上：连不上不保存，只能取消回退原值
-      if (nextUrl !== node.url) {
-        if (nextUrl) {
-          // 与别的节点同「origin + 前缀」才拦：读取时的去重键就是这两个加起来，同 origin 不同前缀
-          // 是两个合法节点（同一台机器挂两个前缀），不能拦。
-          const nextKey = nodeBaseKey(nextUrl);
-          const clash = getNodes().some(
-            (n) => n.id !== node.id && nextKey !== "" && nodeBaseKey(nodeRouteBase(n)) === nextKey,
-          );
-          if (clash) {
-            setError(t("nodeManager.urlExists"));
-            return;
-          }
-          setEditBusy(true);
-          const probe = await probeCandidateUrl(nextUrl);
-          setEditBusy(false);
-          if (!probe.ok) {
-            setError(probe.message);
-            return;
-          }
+      // 改了地址就保存：直连地址允许完全自由输入，节点暂时离线也要能修正地址。
+      // 同「origin + 前缀」仍要拦（读取时的去重键就是这两个加起来）；可达性由
+      // 保存后的探活反映，不用它阻断保存。
+      if (nextUrl !== node.url && nextUrl) {
+        const nextKey = nodeBaseKey(nextUrl);
+        const clash = getNodes().some(
+          (n) => n.id !== node.id && nextKey !== "" && nodeBaseKey(nodeRouteBase(n)) === nextKey,
+        );
+        if (clash) {
+          setError(t("nodeManager.urlExists"));
+          return;
         }
+      }
+    }
+    let relayName = "";
+    if (!isSelf) {
+      const parts = splitRelayUrl(node.relayUrl || "");
+      const nextRelay = String(draftRelayName || "").trim();
+      if (parts.base && nextRelay && nextRelay !== parts.name) {
+        if (!RELAY_TAIL_RE.test(nextRelay)) {
+          setError(t("nodeManager.relayNameInvalid"));
+          return;
+        }
+        relayName = nextRelay;
       }
     }
     try {
       setError("");
+      setEditBusy(true);
+      if (relayName) await renameNodeRelay(node.id, relayName);
       // 本机行的 url 不提交：寻址按当前设备推导（runtime.resolveNodeBaseURL），表里那条
       // 直连网址是给其它设备看的，改了也只会在下次读取时被本机视角顶掉。
       await updateNode(node.id, isSelf ? { name, color: draftColor } : { name, color: draftColor, url: nextUrl });
       setEditingId(null);
     } catch (e: unknown) {
       setError(String((e as Error)?.message || e));
+    } finally {
+      setEditBusy(false);
     }
   };
 
@@ -304,11 +298,6 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     setAddBusy(true);
     setAddError("");
     try {
-      const probe = await probeCandidateUrl(normalized);
-      if (!probe.ok) {
-        setAddError(probe.message);
-        return;
-      }
       const node = await addNode({ name, url: normalized });
       setProbeStatus((prev) => ({ ...prev, [node.id]: "online" }));
       setAddOpen(false);
@@ -498,6 +487,10 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     }
   };
 
+  // relay 地址拆成只读前缀 + 可编辑尾名；没有 relay 身份的节点两个字段都是空。
+  const relayParts = (node: NodeConnection): { base: string; name: string } =>
+    splitRelayUrl(node.relayUrl || "");
+
   return {
     rootRef,
     nodes,
@@ -508,6 +501,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     editingId,
     draftName,
     draftUrl,
+    draftRelayName,
     draftColor,
     editBusy,
     addOpen,
@@ -525,6 +519,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     setEditingId,
     setDraftName,
     setDraftUrl,
+    setDraftRelayName,
     setDraftColor,
     setAddOpen,
     setAddName,
@@ -537,6 +532,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     handleAdd,
     canTakeOver,
     takeoverReason,
+    relayParts,
     startPromote,
     commitPromote,
     cancelPromote,

@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 
@@ -179,6 +181,61 @@ func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeCon
 		break
 	}
 	return list
+}
+
+// handleNodeRelayName 修改一台设备的 relay 尾名。地址基址由主控决定，用户只能改
+// 最后一段；edges 表是转发路由的唯一来源，改完不需要等对方重连。
+func (h *HTTPHandler) handleNodeRelayName(w http.ResponseWriter, r *http.Request) {
+	store := h.nodesStore()
+	if store == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("nodes store not configured"))
+		return
+	}
+	if h.ControlSyncRelay == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("relay not configured"))
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	var target nodes.NodeConnection
+	for _, node := range store.List() {
+		if strings.EqualFold(strings.TrimSpace(node.ID), id) {
+			target = node
+			break
+		}
+	}
+	instanceID := strings.TrimSpace(target.InstanceID)
+	if instanceID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("node has no device identity"))
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&body); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid relay name payload"))
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if !controlsync.ValidRelayName(name) {
+		respondError(w, http.StatusBadRequest, controlsync.ErrRelayNameInvalid)
+		return
+	}
+	relayURL, err := h.ControlSyncRelay.RenameRelay(r.Context(), instanceID, name)
+	switch {
+	case err == nil:
+	case errors.Is(err, controlsync.ErrRelayNameInvalid):
+		respondError(w, http.StatusBadRequest, err)
+	case errors.Is(err, controlsync.ErrRelayNameTaken):
+		respondError(w, http.StatusConflict, err)
+	case errors.Is(err, controlsync.ErrEdgeNotFound):
+		respondError(w, http.StatusConflict, errInvalidRequest("node is not registered over relay"))
+	default:
+		respondError(w, http.StatusBadGateway, err)
+	}
+	if err != nil {
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"name": name, "relayUrl": relayURL})
 }
 
 func (h *HTTPHandler) handleNodesPut(w http.ResponseWriter, r *http.Request) {

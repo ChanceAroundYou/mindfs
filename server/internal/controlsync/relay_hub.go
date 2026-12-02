@@ -123,6 +123,19 @@ func (h *RelayHub) Unregister(edge *relayEdge) {
 	edge.close()
 }
 
+// Rename 更新在线边控端的对外名字。转发按名字查 edges 表，不依赖这份缓存；
+// 它只影响 OnlineNames 等展示。
+func (h *RelayHub) Rename(instanceID, name string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if edge, ok := h.edges[instanceID]; ok && edge != nil {
+		edge.name = name
+	}
+}
+
 // Online 报告这台边控端当前有没有活隧道。
 func (h *RelayHub) Online(instanceID string) bool {
 	if h == nil {

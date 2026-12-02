@@ -21,6 +21,9 @@ var ErrEdgeNotFound = errors.New("control_sync: edge not registered")
 // 地址必须一台机器唯一：共用会让请求随机落到其中一台。
 var ErrRelayNameTaken = errors.New("control_sync: relay name already taken")
 
+// ErrRelayNameInvalid 表示名字不符合对外地址规则（小写字母/数字/连字符，≤32）。
+var ErrRelayNameInvalid = errors.New("control_sync: invalid relay name")
+
 // EdgeInfo 是主节点记住的一台边控端（edge）。
 //
 // 「注册」发生在第一次通过签名校验的同步请求上，不另设注册端点：边缘探活打

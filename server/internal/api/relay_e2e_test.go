@@ -118,6 +118,16 @@ func (s *testRelayService) AllocateName(ctx context.Context, id, candidate strin
 	return name, nil
 }
 
+func (s *testRelayService) RenameRelay(ctx context.Context, id, name string) (string, error) {
+	if !controlsync.ValidRelayName(name) {
+		return "", controlsync.ErrRelayNameInvalid
+	}
+	if err := s.store.SetRelayName(ctx, id, name); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
 func (s *testRelayService) OnTunnelUp(ctx context.Context, id, name, base, role string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

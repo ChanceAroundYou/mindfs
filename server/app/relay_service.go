@@ -88,6 +88,39 @@ func (r *relayService) AllocateName(ctx context.Context, instanceID, candidate s
 	return name, nil
 }
 
+// RenameRelay 在线修改 relay 尾名。
+//
+// edges 表是转发路由的唯一来源，改完立刻生效；客户端隧道沿用原连接，不需要
+// 重拨（重拨时 AllocateName 会保留已登记的新名字）。节点表里的展示地址同步
+// 换尾名；从未拨通过、没有节点行的设备只落名字，等下次隧道建立再发布。
+func (r *relayService) RenameRelay(ctx context.Context, instanceID, name string) (string, error) {
+	instanceID = strings.TrimSpace(instanceID)
+	name = strings.TrimSpace(name)
+	if !controlsync.ValidRelayName(name) {
+		return "", controlsync.ErrRelayNameInvalid
+	}
+	if err := r.store.SetRelayName(ctx, instanceID, name); err != nil {
+		return "", err
+	}
+	r.hub.Rename(instanceID, name)
+	relayURL := ""
+	list := r.nodes.List()
+	for _, node := range list {
+		if strings.TrimSpace(node.InstanceID) != instanceID {
+			continue
+		}
+		prefix, _, ok := strings.Cut(strings.TrimSpace(node.RelayURL), "/relay/")
+		if !ok || strings.TrimSpace(prefix) == "" {
+			continue
+		}
+		relayURL = strings.TrimRight(prefix, "/") + "/relay/" + name
+		if _, err := r.nodes.SetRelay(instanceID, name, relayURL, node.Role); err != nil {
+			return "", err
+		}
+	}
+	return relayURL, nil
+}
+
 // OnTunnelUp 在隧道建立后把这台机器「可以从哪访问」并进节点表。
 //
 // relay 是**同一节点上的兜底通道**，不是第二个节点：按 instanceID 找到设备已有的

@@ -24,6 +24,8 @@ type ControlSyncRelay interface {
 	ObserveEdge(ctx context.Context, instanceID string) (controlsync.EdgeInfo, error)
 	// AllocateName 决定这台机器的对外名字并落库（规则见 controlsync.AssignRelayName）。
 	AllocateName(ctx context.Context, instanceID, candidate string) (string, error)
+	// RenameRelay 修改已登记 relay 的对外尾名，返回重写后的 relay URL（无记录时为空）。
+	RenameRelay(ctx context.Context, instanceID, name string) (string, error)
 	// Hub 是隧道连接池。
 	Hub() *controlsync.RelayHub
 	// OnTunnelUp 在控制通道建立后发布节点表记录（其他设备据此同步到访问地址）。

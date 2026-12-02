@@ -33,11 +33,14 @@ assert.equal(repairDuplicateDeployPrefix("https://pc.example/other", "/mindfs"),
 const registry = fs.readFileSync(path.join(root, "src/services/net/nodeRegistry.ts"), "utf8");
 // 表的规整/去重与 self 行合成在 net/nodeTableNormalize.ts（nodeRegistry 只做编排）。
 const tableNormalize = fs.readFileSync(path.join(root, "src/services/net/nodeTableNormalize.ts"), "utf8");
-// 节点连通性探测已从 FileTree 的「添加节点」popover 搬到 NodeManagerPanel（添加 + 改地址共用
-// probeCandidateUrl）；守卫跟着代码搬家，意图不变：候选地址必须用显式远端 base 直接拼，
-// 不得继承本地部署前缀，否则探测打到的是本机、连通性检查形同虚设。
-const nodeManager = fs.readFileSync(path.join(root, "src/components/account/NodeManagerPanel.tsx"), "utf8");
-assert.match(nodeManager, /fetch\(`\$\{normalizedUrl\}\/api\/agents`/, "node probe must use the explicit remote base");
+// 节点探活已从 NodeManagerPanel 收进 useNodeManagerPanel（既存节点用 appPath 按 nodeId
+// 解析地址）。守卫跟着代码搬家，意图不变：探的必须是「那台节点」的地址，而不是本机。
+const nodeManager = fs.readFileSync(path.join(root, "src/components/account/useNodeManagerPanel.ts"), "utf8");
+assert.match(
+  nodeManager,
+  /protectedJSON<unknown>\(appPath\("\/api\/agents", nodeId\)\)/,
+  "node probe must resolve the target node's base by nodeId",
+);
 assert.doesNotMatch(nodeManager, /normalizeBaseURLWithPrefix\(/, "node probe must not inherit the local prefix");
 assert.match(registry, /const cacheAtStart = cache;/, "initial sync must detect a concurrent local write");
 assert.match(registry, /if \(cache !== cacheAtStart\) return \{ nodes: cache \|\| nodes, source: "server" \};/, "initial sync must not overwrite a concurrent local write");

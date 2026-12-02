@@ -123,6 +123,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
     editingId,
     draftName,
     draftUrl,
+    draftRelayName,
     draftColor,
     editBusy,
     addOpen,
@@ -142,6 +143,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
     setEditingId,
     setDraftName,
     setDraftUrl,
+    setDraftRelayName,
     setDraftColor,
     setAddOpen,
     setAddName,
@@ -154,6 +156,7 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
     handleAdd,
     canTakeOver,
     takeoverReason,
+    relayParts,
     startPromote,
     commitPromote,
     cancelPromote,
@@ -266,25 +269,59 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
             </div>
 
             {editing ? (
-              <input
-                value={draftUrl}
-                onChange={(e) => setDraftUrl(e.target.value)}
-                placeholder={
-                  isSelf
-                    ? t("nodeManager.thisDevice")
-                    : node.relayUrl
-                      ? t("nodeManager.directPlaceholder")
-                      : t("login.nodeUrlPlaceholder")
-                }
-                disabled={isSelf}
-                style={{
-                  ...INPUT_STYLE,
-                  fontSize: 11,
-                  padding: "4px 8px",
-                  opacity: isSelf ? 0.6 : 1,
-                  cursor: isSelf ? "not-allowed" : "text",
-                }}
-              />
+              <>
+                <input
+                  value={draftUrl}
+                  onChange={(e) => setDraftUrl(e.target.value)}
+                  placeholder={
+                    isSelf
+                      ? t("nodeManager.thisDevice")
+                      : node.relayUrl
+                        ? t("nodeManager.directPlaceholder")
+                        : t("login.nodeUrlPlaceholder")
+                  }
+                  disabled={isSelf}
+                  style={{
+                    ...INPUT_STYLE,
+                    fontSize: 11,
+                    padding: "4px 8px",
+                    opacity: isSelf ? 0.6 : 1,
+                    cursor: isSelf ? "not-allowed" : "text",
+                  }}
+                />
+                {/* relay 名字由主控的 edges 表决定路由，删改都走控制面接口，
+                    所以这里只开放尾名：前缀是部署入口，改了整条兜底地址就断了。 */}
+                {!isSelf ? (
+                  relayParts(node).base ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: 11, color: "var(--text-secondary)", flex: "0 0 auto" }}>
+                        {t("nodeManager.relayLabel")}
+                      </span>
+                      <span
+                        title={relayParts(node).base}
+                        style={{
+                          ...META_STYLE,
+                          flex: "1 1 auto",
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {relayParts(node).base}
+                      </span>
+                      <input
+                        value={draftRelayName}
+                        onChange={(e) => setDraftRelayName(e.target.value)}
+                        placeholder={t("nodeManager.relayTailPlaceholder")}
+                        style={{ ...INPUT_STYLE, fontSize: 11, padding: "4px 8px", width: 110, flex: "0 0 auto" }}
+                      />
+                    </div>
+                  ) : (
+                    <div style={{ ...META_STYLE, fontSize: 10 }}>{t("nodeManager.relayNotRegistered")}</div>
+                  )
+                ) : null}
+              </>
             ) : (
               <div style={META_STYLE}>
                 {/* 直连是可选项、relay 是兜底：有直连就显示直连，同时标出兜底通道，
