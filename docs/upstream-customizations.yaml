@@ -18796,7 +18796,7 @@ groups:
       - 'server/internal/api/http_enrollment_tokens.go:func (h *HTTPHandler) handleEnrollmentTokenCreate(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) IssueRelayToken(ctx context.Context, instanceID, role, name string, ttl time.Duration) (RelayTokenIssued, error) {'
       - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) VerifyRelayToken(ctx context.Context, instanceID, token string, now time.Time) (RelayToken, error) {'
-      - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {'
+      - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler, onCommand func(controlsync.Command) controlsync.CommandResult) (*controlsync.TunnelClient, error) {'
       - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenCannotPushControlSync(t *testing.T) {'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenRoleMustMatchRecord(t *testing.T) {'
@@ -19230,7 +19230,7 @@ groups:
     anchors:
       - 'web/src/components/common/Button.tsx:export function IconButton({'
       - 'web/src/index.css:.mindfs-button {'
-      - 'web/src/components/account/NodeManagerPanel.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
+      - 'web/src/components/account/NodeManagerRow.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
       - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
       - 'web/src/i18n/locales/en-US-workspace.ts:"deviceIdentity.restartNeeded": "Manual restart needed"'
@@ -19262,8 +19262,8 @@ groups:
       - 'server/internal/api/http_control_plane_transfer.go:transferTargetRelayList'
       - 'server/app/transfer_poller.go:func startTransferPoller('
       - 'server/app/server.go:go startTransferPoller(ctx, localAdmin)'
-      - 'web/src/components/account/useNodeManagerPanel.ts:const startPromote = async (node: NodeConnection) => {'
-      - 'web/src/components/account/NodeManagerPanel.tsx:function PromoteIcon(): React.ReactElement {'
+      - 'web/src/components/account/useNodePromote.ts:const startPromote = async (node: NodeConnection) => {'
+      - 'web/src/components/account/nodeManagerUi.tsx:function PromoteIcon(): React.ReactElement {'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级；目标节点需在本机确认。继续？"'
   - id: G-TV
     title: "pc 节点 Claude Code 已安装却从 agent 列表消失（S4U 服务 PATH 缺 %USERPROFILE%\\.local\\bin）"
@@ -19344,7 +19344,7 @@ groups:
       - 'web/src/services/net/nodeRegistry.ts:export function learnNodeRole(nodeId: string, role: string): boolean {'
       - 'web/src/services/net/nodeTableNormalize.ts:function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {'
       - 'web/src/components/account/useNodeManagerPanel.ts:const nodeRole = (node: NodeConnection): NormalizedNodeRole =>'
-      - 'web/src/components/account/NodeManagerPanel.tsx:const role = roleLabel(node);'
+      - 'web/src/components/account/NodeManagerPanel.tsx:role={roleLabel(node)}'
       - 'cli/cmd/relay.go:relayName := func(explicit string, fallback string) string {'
 
   # ── G-UB：文件树设置收敛为完整设置页与少量快捷操作 ────────────────────
@@ -19597,6 +19597,7 @@ groups:
       - web/src/i18n/locales/en-US-workspace.ts
       - web/tests/node-takeover-eligibility.test.mjs
       - web/tests/node-promote-ui.test.mjs
+      - web/src/components/account/NodeManagerRow.tsx
     tests:
       - server/internal/api/http_nodes_takeover_test.go
       - web/tests/node-takeover-eligibility.test.mjs
@@ -19610,8 +19611,8 @@ groups:
       - 'server/internal/api/http_nodes_takeover_test.go:TestNodesTakeoverEligibilityReasons'
       - 'web/src/services/net/nodeEligibility.ts:controlPath("/api/nodes/takeover-eligibility")'
       - 'web/src/components/account/useNodeManagerPanel.ts:const canTakeOver = (node: NodeConnection): boolean'
-      - 'web/src/components/account/NodeManagerPanel.tsx:!canTakeOver(node)'
-      - 'web/src/components/account/NodeManagerPanel.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
+      - 'web/src/components/account/NodeManagerRow.tsx:!canTakeOver(node)'
+      - 'web/src/components/account/NodeManagerRow.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.takeoverReasonNotRegistered"'
       - 'web/tests/node-takeover-eligibility.test.mjs:接管资格由服务端判定'
   - id: G-UN
@@ -19637,6 +19638,7 @@ groups:
       - web/tests/node-relay-name.test.mjs
       - web/tests/node-manager-panel.test.mjs
       - web/tests/node-url-normalize.test.mjs
+      - web/src/components/account/NodeManagerRow.tsx
     tests:
       - server/internal/api/http_nodes_relay_name_test.go
       - server/app/relay_service_test.go
@@ -19652,6 +19654,58 @@ groups:
       - 'server/internal/api/http_nodes_relay_name_test.go:TestNodeRelayNameRejections'
       - 'web/src/services/net/nodeRelay.ts:relay-name'
       - 'web/src/components/account/useNodeManagerPanel.ts:const RELAY_TAIL_RE'
-      - 'web/src/components/account/NodeManagerPanel.tsx:{relayParts(node).base}'
+      - 'web/src/components/account/NodeManagerRow.tsx:{relayParts(node).base}'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.relayNotRegistered"'
       - 'web/tests/node-relay-name.test.mjs:改名必须打控制面的节点 relay-name 接口'
+
+  - id: G-UO
+    title: "节点管理内远程切换 worker / edge，controller 选项走接管交接"
+    kind: feature
+    symptom: "节点管理只能看角色徽标，不能改；想从运行节点变边控端或反过来，必须登录目标机器改配置档并手动重启。"
+    why: "目标节点的本地管理面只接受回环请求，且 /local/ 经 relay 被明确拒绝（TestRelayHandlerRejectsLocalManagementPath），所以远程切换只能走已经双向认证的 relay 控制通道下发指令：目标端按角色挑自己的有效配置档并重启，配置档缺失时回执说明原因而不是切到起不来的身份。主控不在这条路径上——账户绑定、generation 与快照状态机都在既有接管流程里，远程降级主控会留下没有继任者的控制面。合上游时若丢了 command/command-result 帧、SendCommand 或 handleNodeRoleSwitch，节点管理会退回只能看不能改的残缺状态。"
+    files:
+      - server/internal/controlsync/relay_command.go
+      - server/internal/controlsync/relay_command_test.go
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/relay_tunnel.go
+      - server/internal/api/relay_tunnel.go
+      - server/internal/api/relay_e2e_test.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_nodes_role_test.go
+      - server/app/relay_service.go
+      - server/app/server.go
+      - server/app/remote_role.go
+      - server/app/remote_role_test.go
+      - web/src/services/net/nodeRoleSwitch.ts
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/components/account/useNodePromote.ts
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/components/account/NodeManagerRow.tsx
+      - web/src/components/account/nodeManagerUi.tsx
+      - web/src/shared/nodeTypes.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/node-role-switch.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+    tests:
+      - server/internal/controlsync/relay_command_test.go
+      - server/internal/api/relay_e2e_test.go
+      - server/app/remote_role_test.go
+      - server/internal/api/http_nodes_role_test.go
+      - web/tests/node-role-switch.test.mjs
+    anchors:
+      - 'server/internal/controlsync/relay_command.go:CommandSwitchRole = "switch-role"'
+      - 'server/internal/controlsync/relay_command.go:func (h *RelayHub) SendCommand'
+      - 'server/internal/controlsync/relay_tunnel.go:OnCommand func(Command) CommandResult'
+      - 'server/internal/api/relay_tunnel.go:AttachControl(instanceID'
+      - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodeRoleSwitch'
+      - 'server/internal/api/http_nodes.go:the controller must be handed off with the takeover flow'
+      - 'server/internal/api/http_routes.go:/api/nodes/{id}/role'
+      - 'server/app/remote_role.go:func remoteRoleCommand'
+      - 'server/app/server.go:remoteRoleCommand(localAdmin, cmd)'
+      - 'server/internal/api/http_nodes_role_test.go:TestNodeRoleSwitchAckError'
+      - 'web/src/services/net/nodeRoleSwitch.ts:switchNodeRole'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const switchRole'
+      - 'web/src/components/account/NodeManagerRow.tsx:roleSwitch?.nodeId === node.id'
+      - 'web/tests/node-role-switch.test.mjs:主控选项必须走接管流程'

@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/nodeinfo"
@@ -236,6 +238,111 @@ func (h *HTTPHandler) handleNodeRelayName(w http.ResponseWriter, r *http.Request
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"name": name, "relayUrl": relayURL})
+}
+
+// handleNodeRoleSwitch 远程把一台设备切到 worker / edge。
+//
+// 目标节点的本地管理面只接受回环请求（也不能经 relay 代理），所以指令走已经
+// 双向认证的 relay 控制通道。目标端按角色挑自己的有效配置档；没有对应配置档
+// 时回执里说明原因，而不是把它切到一个起不来的身份。
+//
+// controller 不在这里处理：主控交接有账户绑定、generation 与快照状态机，
+// 必须走既有的接管流程。
+func (h *HTTPHandler) handleNodeRoleSwitch(w http.ResponseWriter, r *http.Request) {
+	store := h.nodesStore()
+	if store == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("nodes store not configured"))
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("node id required"))
+		return
+	}
+	var payload struct {
+		Role  string `json:"role"`
+		Force bool   `json:"force"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&payload); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid role payload"))
+		return
+	}
+	rawRole := strings.TrimSpace(payload.Role)
+	if rawRole == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("role is required"))
+		return
+	}
+	role := normalizeRemoteRole(rawRole)
+	if role != nodeinfo.RoleWorker && role != nodeinfo.RoleEdge {
+		if role == nodeinfo.RoleController {
+			respondError(w, http.StatusConflict, errInvalidRequest("controller switching must use the takeover flow"))
+			return
+		}
+		respondError(w, http.StatusBadRequest, errInvalidRequest("role must be worker or edge"))
+		return
+	}
+
+	var node *nodes.NodeConnection
+	list := store.List()
+	for i := range list {
+		if strings.EqualFold(strings.TrimSpace(list[i].ID), id) {
+			node = &list[i]
+			break
+		}
+	}
+	if node == nil {
+		respondError(w, http.StatusNotFound, errInvalidRequest("node not found"))
+		return
+	}
+	if h.NodeID != "" && strings.EqualFold(strings.TrimSpace(node.ID), h.NodeID) {
+		respondError(w, http.StatusConflict, errInvalidRequest("use the local identity section to switch this node"))
+		return
+	}
+	instanceID := strings.TrimSpace(node.InstanceID)
+	if instanceID == "" {
+		respondError(w, http.StatusConflict, errInvalidRequest("node has no device identity"))
+		return
+	}
+	// 主控不能远程降级：账户绑定、generation 与快照状态机都在交接流程里，
+	// 直接切走会留下没有继任者的控制面。
+	if normalizeRemoteRole(node.Role) == nodeinfo.RoleController {
+		respondError(w, http.StatusConflict, errInvalidRequest("the controller must be handed off with the takeover flow"))
+		return
+	}
+	if h.ControlSyncRelay == nil || h.ControlSyncRelay.Hub() == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("relay not configured"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	res, err := h.ControlSyncRelay.SendCommand(ctx, instanceID, controlsync.NewCommand(controlsync.CommandSwitchRole, string(role), payload.Force))
+	switch {
+	case errors.Is(err, controlsync.ErrCommandTimeout):
+		// 指令写进隧道了；切换会重启目标进程，回执很可能来不及发。
+		respondJSON(w, http.StatusAccepted, map[string]any{
+			"ok":      true,
+			"pending": true,
+			"message": "switch command delivered; the node is restarting",
+		})
+		return
+	case errors.Is(err, controlsync.ErrRelayOffline):
+		respondError(w, http.StatusConflict, errInvalidRequest("node is offline over relay"))
+		return
+	case err != nil:
+		respondError(w, http.StatusBadGateway, errInvalidRequest(err.Error()))
+		return
+	}
+	if !res.OK {
+		respondError(w, http.StatusConflict, errInvalidRequest(res.Error))
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"message":    res.Message,
+		"restarting": res.Restarting,
+		"manual":     res.Manual,
+	})
 }
 
 func (h *HTTPHandler) handleNodesPut(w http.ResponseWriter, r *http.Request) {

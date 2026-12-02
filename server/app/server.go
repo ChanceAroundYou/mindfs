@@ -18,6 +18,7 @@ import (
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodes"
 	"mindfs/server/internal/notifyscript"
@@ -494,7 +495,11 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	// （会话/文件/agent）才落在本机，和本机浏览器访问走的是同一条路。
 	//
 	// 失败只记日志不返回错误：这台机器本地仍然可用，只是别的设备暂时连不上它。
-	if _, err := startRelayTunnel(ctx, opts.Relay, api.LoggingMiddleware(root)); err != nil {
+	// 远程角色切换：目标节点按角色选本机有效 profile 并激活。本地管理面只接受
+	// 回环请求，不能经 relay 代理，所以走控制通道指令；回调在隧道客户端 goroutine 里执行。
+	if _, err := startRelayTunnel(ctx, opts.Relay, api.LoggingMiddleware(root), func(cmd controlsync.Command) controlsync.CommandResult {
+		return remoteRoleCommand(localAdmin, cmd)
+	}); err != nil {
 		log.Printf("[relay] tunnel client disabled: %v", err)
 	}
 	// worker 没有前端；用同一份 relay 凭据轮询主控，发现指定自己继任时自动接受交接。

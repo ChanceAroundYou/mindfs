@@ -6,8 +6,10 @@ import { test } from "vitest";
 test("node-promote-ui", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-  const hook = read("src/components/account/useNodeManagerPanel.ts");
-  const panel = read("src/components/account/NodeManagerPanel.tsx");
+  const hook = read("src/components/account/useNodeManagerPanel.ts")
+    + read("src/components/account/useNodePromote.ts");
+  const panel = read("src/components/account/NodeManagerPanel.tsx")
+    + read("src/components/account/NodeManagerRow.tsx");
   const zh = read("src/i18n/locales/zh-CN-workspace.ts");
   const en = read("src/i18n/locales/en-US-workspace.ts");
 

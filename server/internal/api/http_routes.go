@@ -197,6 +197,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/nodes", h.handleNodesPost)
 	r.Post("/api/nodes/validate-name", h.handleNodesValidateName)
 	r.Post("/api/nodes/{id}/relay-name", h.handleNodeRelayName)
+	r.Post("/api/nodes/{id}/role", h.handleNodeRoleSwitch)
 	r.Delete("/api/nodes/{id}", h.handleNodesDelete)
 	r.Get("/api/local_dirs", h.handleLocalDirs)
 	r.Post("/api/local_dirs", h.handleLocalDirsCreate)

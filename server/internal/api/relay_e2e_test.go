@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -88,6 +89,8 @@ type testRelayService struct {
 	base     string
 	lastPub  string
 	lastRole string
+	// sendCommand 注入指令结果；nil 时按离线处理。
+	sendCommand func(ctx context.Context, instanceID string, cmd controlsync.Command) (controlsync.CommandResult, error)
 }
 
 func (s *testRelayService) LastRole() string {
@@ -126,6 +129,13 @@ func (s *testRelayService) RenameRelay(ctx context.Context, id, name string) (st
 		return "", err
 	}
 	return "", nil
+}
+
+func (s *testRelayService) SendCommand(ctx context.Context, id string, cmd controlsync.Command) (controlsync.CommandResult, error) {
+	if s.sendCommand != nil {
+		return s.sendCommand(ctx, id, cmd)
+	}
+	return controlsync.CommandResult{}, controlsync.ErrRelayOffline
 }
 
 func (s *testRelayService) OnTunnelUp(ctx context.Context, id, name, base, role string) {
@@ -197,6 +207,63 @@ func TestRelayEndToEndOverTLS(t *testing.T) {
 	}
 	if got["query"] != "root=demo" {
 		t.Fatalf("上游收到的查询串 = %q，want root=demo", got["query"])
+	}
+}
+
+// 主控经控制通道下发角色指令，目标执行后把回执按 id 配回调用方。
+// 这条路径不能用 /local/api（回环限定且被 relay 拒绝），所以必须覆盖真实 WS 帧。
+func TestRelayEndToEndCommand(t *testing.T) {
+	const token = "relay-e2e-command"
+	_, hub, srv, _ := newPrimaryRelay(t, token)
+	caFile := writeTestCA(t, srv)
+
+	received := make(chan controlsync.Command, 1)
+	client, err := controlsync.NewTunnelClient(controlsync.TunnelOptions{
+		PrimaryURL:        srv.URL,
+		Token:             token,
+		InstanceID:        "hasee",
+		Name:              "hasee",
+		IdleChannels:      1,
+		MaxChannels:       2,
+		CAFile:            caFile,
+		HeartbeatInterval: 200 * time.Millisecond,
+		OnCommand: func(cmd controlsync.Command) controlsync.CommandResult {
+			received <- cmd
+			return controlsync.CommandResult{OK: true, Message: "switched", Restarting: true}
+		},
+	}, edgeHTTPFace(t))
+	if err != nil {
+		t.Fatalf("NewTunnelClient: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go client.Run(ctx)
+	waitOnline(t, hub, "hasee", 5*time.Second)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var res controlsync.CommandResult
+	for {
+		reqCtx, reqCancel := context.WithTimeout(context.Background(), time.Second)
+		res, err = hub.SendCommand(reqCtx, "hasee", controlsync.NewCommand(controlsync.CommandSwitchRole, "edge", true))
+		reqCancel()
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, controlsync.ErrRelayOffline) || time.Now().After(deadline) {
+			t.Fatalf("SendCommand: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !res.OK || !res.Restarting || res.Message != "switched" {
+		t.Fatalf("回执 = %+v", res)
+	}
+	select {
+	case cmd := <-received:
+		if cmd.Kind != controlsync.CommandSwitchRole || cmd.Role != "edge" || !cmd.Force {
+			t.Fatalf("目标收到的指令 = %+v", cmd)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("目标没有收到指令")
 	}
 }
 

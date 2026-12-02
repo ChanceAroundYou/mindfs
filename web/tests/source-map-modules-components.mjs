@@ -220,13 +220,19 @@ export const COMPONENT_MODULES = {
   // 旧路径与新路径都映射到「组件 + hook + 子组件」拼接，两种读法都能拿到完整逻辑。
   "src/components/NodeManagerPanel.tsx": [
     "src/components/account/NodeManagerPanel.tsx",
+    "src/components/account/NodeManagerRow.tsx",
+    "src/components/account/nodeManagerUi.tsx",
     "src/components/account/useNodeManagerPanel.ts",
+    "src/components/account/useNodePromote.ts",
     "src/components/account/LocalIdentitySection.tsx",
     "src/components/account/useLocalIdentityPanel.ts",
   ],
   "src/components/account/NodeManagerPanel.tsx": [
     "src/components/account/NodeManagerPanel.tsx",
+    "src/components/account/NodeManagerRow.tsx",
+    "src/components/account/nodeManagerUi.tsx",
     "src/components/account/useNodeManagerPanel.ts",
+    "src/components/account/useNodePromote.ts",
     "src/components/account/LocalIdentitySection.tsx",
     "src/components/account/useLocalIdentityPanel.ts",
   ],

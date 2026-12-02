@@ -10,6 +10,9 @@ test("button-component", () => {
   const panel = fs.readFileSync(
     path.join(root, "src/components/account/NodeManagerPanel.tsx"),
     "utf8",
+  ) + fs.readFileSync(
+    path.join(root, "src/components/account/NodeManagerRow.tsx"),
+    "utf8",
   );
   const identity = fs.readFileSync(
     path.join(root, "src/components/account/LocalIdentitySection.tsx"),

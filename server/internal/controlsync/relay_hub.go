@@ -58,6 +58,9 @@ type relayEdge struct {
 	closed   bool
 	tunnelAt time.Time
 	idleTTL  time.Duration
+
+	// commands 是这条控制通道上的下行指令入口与回执表。
+	commands *relayCommands
 }
 
 // NewRelayHub 建一个空的 hub。
@@ -98,6 +101,7 @@ func (h *RelayHub) Register(instanceID, name string, idleCap int) (*relayEdge, e
 		idle:       make(chan relayIdleConn, idleCap),
 		tunnelAt:   time.Now(),
 		idleTTL:    h.idleTTL,
+		commands:   newRelayCommands(),
 	}
 	h.mu.Lock()
 	prev := h.edges[instanceID]

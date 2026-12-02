@@ -40,6 +40,9 @@ type TunnelClient struct {
 	running bool
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
+	// writeMu 串行化控制通道上的应用层写（心跳与指令回执会来自不同 goroutine；
+	// gorilla 的 websocket 连接只允许一个并发写者）。
+	writeMu sync.Mutex
 	status  TunnelStatus
 }
 
@@ -70,6 +73,9 @@ type TunnelOptions struct {
 	HeartbeatInterval time.Duration
 	// OnError 只在状态真的变了时报告，避免心跳刷屏。
 	OnError func(error)
+	// OnCommand 处理主控经控制通道下发的指令。为空时回执 unsupported。
+	// 回调在独立 goroutine 里执行，避免阻塞心跳读取。
+	OnCommand func(Command) CommandResult
 }
 
 // TunnelStatus 是隧道的当前观测值，供 /api/control-sync/status 与诊断用。
@@ -344,11 +350,51 @@ func (c *TunnelClient) readControl(ctx context.Context, conn *websocket.Conn) er
 			// 被踢：立刻停掉所有通道。返回错误让退避循环重连时会拿到 403。
 			return ErrEdgeRevoked
 		case controlFramePing:
-			if err := writeControlFrame(conn, controlFrame{Type: controlFramePong}); err != nil {
+			if err := c.writeFrame(conn, controlFrame{Type: controlFramePong}); err != nil {
 				return err
 			}
+		case controlFrameCommand:
+			c.handleCommand(ctx, conn, Command{
+				ID:    msg.ID,
+				Kind:  msg.Command,
+				Role:  msg.Role,
+				Force: msg.Force,
+			})
 		}
 	}
+}
+
+// handleCommand 在独立 goroutine 里执行下行指令，执行完把回执写回控制通道。
+// 切换角色可能触发重启，回执不保证发得出去：主控侧的等待会超时，按「已送达」处理。
+func (c *TunnelClient) handleCommand(ctx context.Context, conn *websocket.Conn, cmd Command) {
+	go func() {
+		result := CommandResult{ID: cmd.ID}
+		switch {
+		case c.opts.OnCommand == nil:
+			result.Error = ErrCommandUnsupported.Error()
+		case ctx.Err() != nil:
+			result.Error = ctx.Err().Error()
+		default:
+			result = c.opts.OnCommand(cmd)
+			result.ID = cmd.ID
+		}
+		_ = c.writeFrame(conn, controlFrame{
+			Type:       controlFrameCommandResult,
+			ID:         result.ID,
+			OK:         result.OK,
+			Error:      result.Error,
+			Message:    result.Message,
+			Restarting: result.Restarting,
+			Manual:     result.Manual,
+		})
+	}()
+}
+
+// writeFrame 串行化控制通道上的应用层写。
+func (c *TunnelClient) writeFrame(conn *websocket.Conn, f controlFrame) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return writeControlFrame(conn, f)
 }
 
 // heartbeat 定时发 ping，写失败即断。
@@ -360,7 +406,7 @@ func (c *TunnelClient) heartbeat(ctx context.Context, conn *websocket.Conn) erro
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if err := writeControlFrame(conn, controlFrame{Type: controlFramePing}); err != nil {
+			if err := c.writeFrame(conn, controlFrame{Type: controlFramePing}); err != nil {
 				return err
 			}
 		}
@@ -602,7 +648,7 @@ type tunnelAddr struct{}
 func (tunnelAddr) Network() string { return "relay" }
 func (tunnelAddr) String() string  { return "relay" }
 
-// 控制帧：只有 type，没有载荷。真正的分配结果走握手响应头，避免两套真相。
+// 控制帧：心跳与踢人只有 type；下行指令与回执带载荷。
 const (
 	controlFramePing    = "ping"
 	controlFramePong    = "pong"
@@ -611,6 +657,17 @@ const (
 
 type controlFrame struct {
 	Type string `json:"type"`
+	// 下行指令（controlFrameCommand）
+	ID      string `json:"id,omitempty"`
+	Command string `json:"command,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Force   bool   `json:"force,omitempty"`
+	// 指令回执（controlFrameCommandResult）
+	OK         bool   `json:"ok,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Restarting bool   `json:"restarting,omitempty"`
+	Manual     bool   `json:"manual,omitempty"`
 }
 
 func parseControlFrame(data []byte) controlFrame {

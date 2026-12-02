@@ -172,7 +172,7 @@ assert.match(panel, /addEventListener\("mindfs:nodes-changed"/, "面板必须订
 // ——— 面板：顺序编辑（首行固定） ———
 // 主控置顶由服务端保证；面板只提供上移/下移，且首行与「挤进首行」都不可用。
 assert.match(panel, /const canMoveUp = index > 1;/, "首行与第二行的上移必须不可用");
-assert.match(panel, /const canMoveDown = index > 0 && index < nodes\.length - 1;/, "首行不能下移");
+assert.match(panel, /const canMoveDown = index > 0 && index < count - 1;/, "首行不能下移");
 assert.match(panel, /onClick=\{\(\) => void handleMove\(node, "up"\)\}/, "上移按钮必须走 handleMove");
 assert.match(panel, /onClick=\{\(\) => void handleMove\(node, "down"\)\}/, "下移按钮必须走 handleMove");
 assert.match(

@@ -47,6 +47,14 @@ var (
 
 func (r *relayService) Hub() *controlsync.RelayHub { return r.hub }
 
+// SendCommand 把主控的指令经控制通道送到目标节点。
+func (r *relayService) SendCommand(ctx context.Context, instanceID string, cmd controlsync.Command) (controlsync.CommandResult, error) {
+	if r == nil || r.hub == nil {
+		return controlsync.CommandResult{}, controlsync.ErrRelayOffline
+	}
+	return r.hub.SendCommand(ctx, instanceID, cmd)
+}
+
 // EdgeByRelayName / Acquire / Online 是转发端要的最小能力面（api.RelayHubService）。
 func (r *relayService) EdgeByRelayName(ctx context.Context, name string) (controlsync.EdgeInfo, error) {
 	return r.store.EdgeByRelayName(ctx, name)
@@ -224,7 +232,7 @@ func startControlSyncRelay(w *controlSyncWiring, nodeStore *nodes.Store, opts *C
 // 路径换了个前缀。worker 与 edge 共用这一个实现，也共用这一份 handler —— 控制面
 // 隔离由根 handler 自己的路由与 NodeRole 完成，隧道层不另建一套过滤。
 // 返回 nil 表示这台机器不该拨（controller / 未启用 / 没配置完整）。
-func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {
+func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler, onCommand func(controlsync.Command) controlsync.CommandResult) (*controlsync.TunnelClient, error) {
 	if opts == nil || !opts.Enabled || handler == nil {
 		return nil, nil
 	}
@@ -253,6 +261,7 @@ func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Hand
 		IdleChannels: opts.IdleChannels,
 		MaxChannels:  opts.MaxChannels,
 		OnError:      func(err error) { log.Printf("[relay] tunnel.error instance=%s err=%v", opts.InstanceID, err) },
+		OnCommand:    onCommand,
 	}, handler)
 	if err != nil {
 		return nil, err

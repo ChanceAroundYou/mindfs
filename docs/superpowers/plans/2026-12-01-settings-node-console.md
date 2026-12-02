@@ -1,6 +1,6 @@
 # 设置页与节点管理控制台补全
 
-> Scope IDs: G-UM、G-UN（claimed 2026-12-02T00:14Z）
+> Scope IDs: G-UM、G-UN、G-UO（claimed 2026-12-02T00:14Z）
 
 工作区：`settings-node-console`（基于 `7a00ebbe`）。验证只在隔离实例（`XDG_CONFIG_HOME` + 备用端口）进行，不改生产配置、不重启生产服务、不改生产节点表。
 
@@ -23,6 +23,7 @@
 | G-UK | 关于页多客户端版本与更新入口（各节点 + Android） |
 | G-UM | 接管资格由服务端判定、主控角色胶囊、接管按钮布局与原因 |
 | G-UN | relay 尾名在线改名（控制面接口 + 节点管理编辑项）、直连地址完全自由输入 |
+| G-UO | 节点管理内远程切换 worker / edge，controller 选项走接管交接 |
 
 ## 验收
 
