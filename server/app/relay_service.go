@@ -47,6 +47,14 @@ var (
 
 func (r *relayService) Hub() *controlsync.RelayHub { return r.hub }
 
+// SendCommand 把主控的指令经控制通道送到目标节点。
+func (r *relayService) SendCommand(ctx context.Context, instanceID string, cmd controlsync.Command) (controlsync.CommandResult, error) {
+	if r == nil || r.hub == nil {
+		return controlsync.CommandResult{}, controlsync.ErrRelayOffline
+	}
+	return r.hub.SendCommand(ctx, instanceID, cmd)
+}
+
 // EdgeByRelayName / Acquire / Online 是转发端要的最小能力面（api.RelayHubService）。
 func (r *relayService) EdgeByRelayName(ctx context.Context, name string) (controlsync.EdgeInfo, error) {
 	return r.store.EdgeByRelayName(ctx, name)
@@ -86,6 +94,39 @@ func (r *relayService) AllocateName(ctx context.Context, instanceID, candidate s
 	// 登记了一张新的占用表视图之后，pool 里其它机器也该能看到这次改名。
 	// 这里不需要主动广播：节点表在 OnTunnelUp 里写，下一拍同步就会带过去。
 	return name, nil
+}
+
+// RenameRelay 在线修改 relay 尾名。
+//
+// edges 表是转发路由的唯一来源，改完立刻生效；客户端隧道沿用原连接，不需要
+// 重拨（重拨时 AllocateName 会保留已登记的新名字）。节点表里的展示地址同步
+// 换尾名；从未拨通过、没有节点行的设备只落名字，等下次隧道建立再发布。
+func (r *relayService) RenameRelay(ctx context.Context, instanceID, name string) (string, error) {
+	instanceID = strings.TrimSpace(instanceID)
+	name = strings.TrimSpace(name)
+	if !controlsync.ValidRelayName(name) {
+		return "", controlsync.ErrRelayNameInvalid
+	}
+	if err := r.store.SetRelayName(ctx, instanceID, name); err != nil {
+		return "", err
+	}
+	r.hub.Rename(instanceID, name)
+	relayURL := ""
+	list := r.nodes.List()
+	for _, node := range list {
+		if strings.TrimSpace(node.InstanceID) != instanceID {
+			continue
+		}
+		prefix, _, ok := strings.Cut(strings.TrimSpace(node.RelayURL), "/relay/")
+		if !ok || strings.TrimSpace(prefix) == "" {
+			continue
+		}
+		relayURL = strings.TrimRight(prefix, "/") + "/relay/" + name
+		if _, err := r.nodes.SetRelay(instanceID, name, relayURL, node.Role); err != nil {
+			return "", err
+		}
+	}
+	return relayURL, nil
 }
 
 // OnTunnelUp 在隧道建立后把这台机器「可以从哪访问」并进节点表。
@@ -191,7 +232,7 @@ func startControlSyncRelay(w *controlSyncWiring, nodeStore *nodes.Store, opts *C
 // 路径换了个前缀。worker 与 edge 共用这一个实现，也共用这一份 handler —— 控制面
 // 隔离由根 handler 自己的路由与 NodeRole 完成，隧道层不另建一套过滤。
 // 返回 nil 表示这台机器不该拨（controller / 未启用 / 没配置完整）。
-func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {
+func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler, onCommand func(controlsync.Command) controlsync.CommandResult) (*controlsync.TunnelClient, error) {
 	if opts == nil || !opts.Enabled || handler == nil {
 		return nil, nil
 	}
@@ -220,6 +261,7 @@ func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Hand
 		IdleChannels: opts.IdleChannels,
 		MaxChannels:  opts.MaxChannels,
 		OnError:      func(err error) { log.Printf("[relay] tunnel.error instance=%s err=%v", opts.InstanceID, err) },
+		OnCommand:    onCommand,
 	}, handler)
 	if err != nil {
 		return nil, err

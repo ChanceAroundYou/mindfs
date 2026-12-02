@@ -58,11 +58,24 @@ export function useAppSessionView(params: UseAppSessionViewParams) {
   const headerMenuNodeId =
     String((selectedSessionSnapshot as any)?._nodeId || "") ||
     (headerMenuRootId ? getNodeIdForRoot(headerMenuRootId) : "");
+  // 菜单顶部要显示「节点 / 项目 / 会话名 / 会话编号」。节点名只在 managed root 条目上，
+  // 且同名项目在 byId 里只有唯一归属，取不到就退回节点 id（会话管理里仍可区分）。
+  const headerMenuRootEntry = headerMenuRootId ? (managedRootByIdRef.current[headerMenuRootId] as any) : undefined;
+  const headerMenuNodeLabel =
+    String(headerMenuRootEntry?._nodeName || "").trim() || String(headerMenuNodeId || "").trim();
+  const headerMenuProjectName =
+    String(headerMenuRootEntry?.display_name || "").trim() ||
+    String(headerMenuRootEntry?.root_path || "").trim() ||
+    (headerMenuRootId ? getRootDisplayName(headerMenuRootId) : "");
+  const headerMenuSessionName = selectedSessionSnapshot?.name || "";
   const headerMenu = selectedSessionSnapshot
     ? {
         agent: selectedSessionSnapshot.agent,
         rootId: headerMenuRootId,
         nodeId: headerMenuNodeId,
+        nodeLabel: headerMenuNodeLabel,
+        projectName: headerMenuProjectName,
+        sessionName: headerMenuSessionName,
         sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || "",
         archived: !!selectedSession?.archived_at,
         running: selectedSessionPresence !== "idle",

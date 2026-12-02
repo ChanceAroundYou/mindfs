@@ -24,6 +24,10 @@ type ControlSyncRelay interface {
 	ObserveEdge(ctx context.Context, instanceID string) (controlsync.EdgeInfo, error)
 	// AllocateName 决定这台机器的对外名字并落库（规则见 controlsync.AssignRelayName）。
 	AllocateName(ctx context.Context, instanceID, candidate string) (string, error)
+	// RenameRelay 修改已登记 relay 的对外尾名，返回重写后的 relay URL（无记录时为空）。
+	RenameRelay(ctx context.Context, instanceID, name string) (string, error)
+	// SendCommand 经控制通道给目标节点下发指令并等待回执。
+	SendCommand(ctx context.Context, instanceID string, cmd controlsync.Command) (controlsync.CommandResult, error)
 	// Hub 是隧道连接池。
 	Hub() *controlsync.RelayHub
 	// OnTunnelUp 在控制通道建立后发布节点表记录（其他设备据此同步到访问地址）。
@@ -96,11 +100,16 @@ func (h *HTTPHandler) handleRelayTunnel(w http.ResponseWriter, r *http.Request) 
 	}
 	defer h.ControlSyncRelay.Hub().Unregister(pool)
 	_ = edge
+	// 指令写入口挂在当前这条控制通道上；边控端重连会换新 edge，旧入口自然失效。
+	controlEdge := h.ControlSyncRelay.Hub().AttachControl(instanceID, func(b []byte) error {
+		return conn.WriteMessage(websocket.TextMessage, b)
+	})
+	defer h.ControlSyncRelay.Hub().ClearControl(controlEdge)
 
 	h.ControlSyncRelay.OnTunnelUp(r.Context(), instanceID, name, publicBaseFromRequest(r), relayRequestRole(r))
 	defer h.ControlSyncRelay.OnTunnelDown(r.Context(), instanceID)
 
-	// 控制通道只跑两类帧：心跳与踢人通知。数据一律走 channel 端点。
+	// 控制通道跑三类帧：心跳、踢人通知、下行指令回执。数据一律走 channel 端点。
 	h.serveControlChannel(r.Context(), conn, instanceID)
 }
 
@@ -144,8 +153,13 @@ func (h *HTTPHandler) serveControlChannel(ctx context.Context, conn *websocket.C
 	// 连续 controlReadTimeout 完全没有声音就判定隧道已死。
 	_ = conn.SetReadDeadline(time.Now().Add(controlReadTimeout))
 	for {
-		if _, _, err := conn.ReadMessage(); err != nil {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
 			return
+		}
+		// 指令回执走同一条上行通道；其余帧（应用层 ping）只用于保活。
+		if result, ok := controlsync.ParseCommandResult(data); ok {
+			h.ControlSyncRelay.Hub().DeliverCommandResult(instanceID, result)
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(controlReadTimeout))
 	}

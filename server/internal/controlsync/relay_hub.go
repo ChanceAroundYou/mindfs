@@ -58,6 +58,9 @@ type relayEdge struct {
 	closed   bool
 	tunnelAt time.Time
 	idleTTL  time.Duration
+
+	// commands 是这条控制通道上的下行指令入口与回执表。
+	commands *relayCommands
 }
 
 // NewRelayHub 建一个空的 hub。
@@ -98,6 +101,7 @@ func (h *RelayHub) Register(instanceID, name string, idleCap int) (*relayEdge, e
 		idle:       make(chan relayIdleConn, idleCap),
 		tunnelAt:   time.Now(),
 		idleTTL:    h.idleTTL,
+		commands:   newRelayCommands(),
 	}
 	h.mu.Lock()
 	prev := h.edges[instanceID]
@@ -121,6 +125,19 @@ func (h *RelayHub) Unregister(edge *relayEdge) {
 	}
 	h.mu.Unlock()
 	edge.close()
+}
+
+// Rename 更新在线边控端的对外名字。转发按名字查 edges 表，不依赖这份缓存；
+// 它只影响 OnlineNames 等展示。
+func (h *RelayHub) Rename(instanceID, name string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if edge, ok := h.edges[instanceID]; ok && edge != nil {
+		edge.name = name
+	}
 }
 
 // Online 报告这台边控端当前有没有活隧道。

@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
 
@@ -58,7 +62,104 @@ func (h *HTTPHandler) handleNodesList(w http.ResponseWriter, _ *http.Request) {
 		respondJSON(w, http.StatusOK, []nodes.NodeConnection{})
 		return
 	}
-	respondJSON(w, http.StatusOK, primaryRowFirst(store.List(), h.NodeID))
+	respondJSON(w, http.StatusOK, primaryRowFirst(h.stampSelfRole(store.List()), h.NodeID))
+}
+
+// stampSelfRole 把本进程自己的角色补到节点表对应的那一行。
+//
+// 主控从来不需要在 nodes.json 里给自己写 role，所以共享表里的主控行通常是空的。
+// 前端只能拿跨源 /health 探针去猜，页面不在这台机器上时会漏掉角色胶囊。角色是
+// 进程事实，不是节点表数据：这里只在响应里补齐，不回写共享文件，避免把一台机器
+// 的配置写进所有设备的节点表。
+func (h *HTTPHandler) stampSelfRole(list []nodes.NodeConnection) []nodes.NodeConnection {
+	id := strings.TrimSpace(h.NodeID)
+	if id == "" {
+		return list
+	}
+	role := string(nodeinfo.Normalize(string(h.NodeRole)))
+	out := make([]nodes.NodeConnection, 0, len(list))
+	for _, node := range list {
+		if strings.EqualFold(strings.TrimSpace(node.ID), id) && strings.TrimSpace(node.Role) == "" {
+			node.Role = role
+		}
+		out = append(out, node)
+	}
+	return out
+}
+
+// nodeTakeoverEligibility 是节点管理里「接管」按钮的可用性判定。
+//
+// 前端能看到的只有 role 与 instanceId，而服务端还要求目标有未吊销的 relay
+// 凭据（worker）或 edges 记录（edge）。两边口径不一致时按钮会亮但创建失败，
+// 生产上 pc-wsl 就是这样。资格必须由主控按与 Create 相同的校验回答。
+type nodeTakeoverEligibility struct {
+	ID          string `json:"id"`
+	Self        bool   `json:"self"`
+	CanTakeOver bool   `json:"canTakeOver"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+const (
+	takeoverReasonSelf         = "self"
+	takeoverReasonController   = "controller"
+	takeoverReasonNoInstance   = "no_instance"
+	takeoverReasonUnknownRole  = "unknown_role"
+	takeoverReasonUnregistered = "not_registered"
+)
+
+func (h *HTTPHandler) handleNodeTakeoverEligibility(w http.ResponseWriter, r *http.Request) {
+	store := h.nodesStore()
+	if store == nil {
+		respondJSON(w, http.StatusOK, []nodeTakeoverEligibility{})
+		return
+	}
+	selfID := strings.TrimSpace(h.NodeID)
+	out := make([]nodeTakeoverEligibility, 0, len(store.List()))
+	for _, node := range store.List() {
+		item := nodeTakeoverEligibility{ID: node.ID}
+		if selfID != "" && strings.EqualFold(strings.TrimSpace(node.ID), selfID) {
+			item.Self = true
+			item.Reason = takeoverReasonSelf
+			out = append(out, item)
+			continue
+		}
+		role := normalizeRemoteRole(node.Role)
+		switch {
+		case role == nodeinfo.RoleController:
+			// 主控是交接的源，不是目标；另一行自称 controller 说明共享表里是陈旧数据。
+			item.Reason = takeoverReasonController
+		case role == "":
+			item.Reason = takeoverReasonUnknownRole
+		case strings.TrimSpace(node.InstanceID) == "":
+			item.Reason = takeoverReasonNoInstance
+		case h.ControlPlaneTransfers == nil:
+			// 边缘本地处理时没有 transfer 服务；交给调用方回落，不伪装成可接管。
+			item.Reason = takeoverReasonUnregistered
+		default:
+			ok, err := h.ControlPlaneTransfers.CanTarget(r.Context(), strings.TrimSpace(node.InstanceID), string(role))
+			item.CanTakeOver = err == nil && ok
+			if !item.CanTakeOver {
+				item.Reason = takeoverReasonUnregistered
+			}
+		}
+		out = append(out, item)
+	}
+	respondJSON(w, http.StatusOK, out)
+}
+
+// normalizeRemoteRole 只认节点表里显式写下的角色。空值不能按 controller
+// 处理：老节点表里的远程 worker 行也可能没有 role，猜成主控会隐藏接管按钮。
+func normalizeRemoteRole(raw string) nodeinfo.Role {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "worker":
+		return nodeinfo.RoleWorker
+	case "edge":
+		return nodeinfo.RoleEdge
+	case "controller", "control":
+		return nodeinfo.RoleController
+	default:
+		return ""
+	}
 }
 
 // primaryRowFirst 把本机（主控）那一行提到最前。
@@ -82,6 +183,166 @@ func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeCon
 		break
 	}
 	return list
+}
+
+// handleNodeRelayName 修改一台设备的 relay 尾名。地址基址由主控决定，用户只能改
+// 最后一段；edges 表是转发路由的唯一来源，改完不需要等对方重连。
+func (h *HTTPHandler) handleNodeRelayName(w http.ResponseWriter, r *http.Request) {
+	store := h.nodesStore()
+	if store == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("nodes store not configured"))
+		return
+	}
+	if h.ControlSyncRelay == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("relay not configured"))
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	var target nodes.NodeConnection
+	for _, node := range store.List() {
+		if strings.EqualFold(strings.TrimSpace(node.ID), id) {
+			target = node
+			break
+		}
+	}
+	instanceID := strings.TrimSpace(target.InstanceID)
+	if instanceID == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("node has no device identity"))
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&body); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid relay name payload"))
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if !controlsync.ValidRelayName(name) {
+		respondError(w, http.StatusBadRequest, controlsync.ErrRelayNameInvalid)
+		return
+	}
+	relayURL, err := h.ControlSyncRelay.RenameRelay(r.Context(), instanceID, name)
+	switch {
+	case err == nil:
+	case errors.Is(err, controlsync.ErrRelayNameInvalid):
+		respondError(w, http.StatusBadRequest, err)
+	case errors.Is(err, controlsync.ErrRelayNameTaken):
+		respondError(w, http.StatusConflict, err)
+	case errors.Is(err, controlsync.ErrEdgeNotFound):
+		respondError(w, http.StatusConflict, errInvalidRequest("node is not registered over relay"))
+	default:
+		respondError(w, http.StatusBadGateway, err)
+	}
+	if err != nil {
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"name": name, "relayUrl": relayURL})
+}
+
+// handleNodeRoleSwitch 远程把一台设备切到 worker / edge。
+//
+// 目标节点的本地管理面只接受回环请求（也不能经 relay 代理），所以指令走已经
+// 双向认证的 relay 控制通道。目标端按角色挑自己的有效配置档；没有对应配置档
+// 时回执里说明原因，而不是把它切到一个起不来的身份。
+//
+// controller 不在这里处理：主控交接有账户绑定、generation 与快照状态机，
+// 必须走既有的接管流程。
+func (h *HTTPHandler) handleNodeRoleSwitch(w http.ResponseWriter, r *http.Request) {
+	store := h.nodesStore()
+	if store == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("nodes store not configured"))
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("node id required"))
+		return
+	}
+	var payload struct {
+		Role  string `json:"role"`
+		Force bool   `json:"force"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&payload); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid role payload"))
+		return
+	}
+	rawRole := strings.TrimSpace(payload.Role)
+	if rawRole == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("role is required"))
+		return
+	}
+	role := normalizeRemoteRole(rawRole)
+	if role != nodeinfo.RoleWorker && role != nodeinfo.RoleEdge {
+		if role == nodeinfo.RoleController {
+			respondError(w, http.StatusConflict, errInvalidRequest("controller switching must use the takeover flow"))
+			return
+		}
+		respondError(w, http.StatusBadRequest, errInvalidRequest("role must be worker or edge"))
+		return
+	}
+
+	var node *nodes.NodeConnection
+	list := store.List()
+	for i := range list {
+		if strings.EqualFold(strings.TrimSpace(list[i].ID), id) {
+			node = &list[i]
+			break
+		}
+	}
+	if node == nil {
+		respondError(w, http.StatusNotFound, errInvalidRequest("node not found"))
+		return
+	}
+	if h.NodeID != "" && strings.EqualFold(strings.TrimSpace(node.ID), h.NodeID) {
+		respondError(w, http.StatusConflict, errInvalidRequest("use the local identity section to switch this node"))
+		return
+	}
+	instanceID := strings.TrimSpace(node.InstanceID)
+	if instanceID == "" {
+		respondError(w, http.StatusConflict, errInvalidRequest("node has no device identity"))
+		return
+	}
+	// 主控不能远程降级：账户绑定、generation 与快照状态机都在交接流程里，
+	// 直接切走会留下没有继任者的控制面。
+	if normalizeRemoteRole(node.Role) == nodeinfo.RoleController {
+		respondError(w, http.StatusConflict, errInvalidRequest("the controller must be handed off with the takeover flow"))
+		return
+	}
+	if h.ControlSyncRelay == nil || h.ControlSyncRelay.Hub() == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("relay not configured"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	res, err := h.ControlSyncRelay.SendCommand(ctx, instanceID, controlsync.NewCommand(controlsync.CommandSwitchRole, string(role), payload.Force))
+	switch {
+	case errors.Is(err, controlsync.ErrCommandTimeout):
+		// 指令写进隧道了；切换会重启目标进程，回执很可能来不及发。
+		respondJSON(w, http.StatusAccepted, map[string]any{
+			"ok":      true,
+			"pending": true,
+			"message": "switch command delivered; the node is restarting",
+		})
+		return
+	case errors.Is(err, controlsync.ErrRelayOffline):
+		respondError(w, http.StatusConflict, errInvalidRequest("node is offline over relay"))
+		return
+	case err != nil:
+		respondError(w, http.StatusBadGateway, errInvalidRequest(err.Error()))
+		return
+	}
+	if !res.OK {
+		respondError(w, http.StatusConflict, errInvalidRequest(res.Error))
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"message":    res.Message,
+		"restarting": res.Restarting,
+		"manual":     res.Manual,
+	})
 }
 
 func (h *HTTPHandler) handleNodesPut(w http.ResponseWriter, r *http.Request) {

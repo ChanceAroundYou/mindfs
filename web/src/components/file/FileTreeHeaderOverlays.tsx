@@ -1,13 +1,6 @@
 import React, { useState } from "react";
-import { SESSION_HEALTH_EVENT } from "../../shared/sessionMaintenance";
-import { NodeManagerPanel } from "../account/NodeManagerPanel";
-import { AgentLifecyclePopover } from "./AgentConfigPopover";
-import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
-import { FileTreeAgentConfigMenuButtons } from "./FileTreeAgentConfigMenuButtons";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
-import { FileTreeSendShortcutPopover } from "./FileTreeSendShortcutPopover";
 import { SettingsPage } from "../settings/SettingsPage";
-import { fileTreeMenuButtonStyle } from "./icons";
 
 type FileTreeHeaderOverlaysProps = { ctx: Record<string, any> };
 
@@ -17,12 +10,8 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     menuRef,
     isMenuOpen,
     setIsMenuOpen,
-    setSendShortcutOpen,
     onOpenProjectAdd,
     onCreateRootStart,
-    setNodeManagerOpen,
-    openAgentConfigFlow,
-    openAgentLifecycleFlow,
     isNativeApp,
     sortMode,
     onSortModeChange,
@@ -35,13 +24,10 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     onEnterKeySendsChange,
     showSendShortcutOption,
     sendShortcut,
-    openSendShortcut,
     newProjectMetaLocation,
     newProjectMetaLocationBusy,
     toggleNewProjectMetaLocation,
     projectAddOverlay,
-    nodeManagerOpen,
-    onNodeManagerRefresh,
     loadSessionNaming,
     loadIdleSessionResourceRelease,
     idleReleaseHours,
@@ -53,15 +39,12 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     agentConfigActionRowStyle,
     agentConfigSecondaryButtonStyle,
     agentConfigPrimaryButtonStyle,
-    sendShortcutOpen,
-    sendShortcutPopoverRef,
     sendShortcutDraft,
     sendShortcutError,
     saveSendShortcut,
     setSendShortcutDraft,
     setSendShortcutError,
     shortcutFromKeyboardEvent,
-    formatSendShortcut,
     sessionNamingAgent,
     sessionNamingModel,
     sessionNamingAgents,
@@ -73,26 +56,13 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
     setSessionNamingDisabled,
     setSessionNamingOpen,
     saveSessionNaming,
-    AgentSelector,
-    agentLifecycleOpen,
-    agentLifecyclePopoverRef,
-    agentLifecycleAgents,
-    agentLifecycleBusy,
-    agentLifecycleRunningAgent,
-    agentLifecycleError,
-    runAgentLifecycleCommand } = ctx;
+    AgentSelector } = ctx;
   return <>
         <div ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => {
-              setIsMenuOpen((open: boolean) => {
-                const nextOpen = !open;
-                if (nextOpen) {
-                  setSendShortcutOpen(false);
-                }
-                return nextOpen;
-              });
+              setIsMenuOpen((open: boolean) => !open);
             }}
             aria-label={t("fileTree.menu.open")}
             style={{
@@ -163,39 +133,10 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
                   <span>{t("fileTree.addProject")}</span>
                 </button>
                 <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
-                <button type="button" onClick={() => { setIsMenuOpen(false); setNodeManagerOpen(true); }} style={fileTreeMenuButtonStyle}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="7" rx="2" />
-                    <rect x="3" y="14" width="18" height="7" rx="2" />
-                    <path d="M7 6.5h.01" />
-                    <path d="M7 17.5h.01" />
-                  </svg>
-                  <span>{t("nodeManager.title")}</span>
-                </button>
-                <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    window.dispatchEvent(new CustomEvent(SESSION_HEALTH_EVENT));
-                  }}
-                  style={fileTreeMenuButtonStyle}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 3c-3.6 1.6-6 4.6-6 8v5l-1 2h14l-1-2v-5c0-3.4-2.4-6.4-6-8Z" />
-                    <path d="M9.5 19a2.5 2.5 0 0 0 5 0" />
-                  </svg>
-                  <span>{t("sessionHealth.menu")}</span>
-                </button>
-                <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
-                <FileTreeAgentConfigMenuButtons
-                  t={t}
-                  openAgentConfigFlow={openAgentConfigFlow}
-                  openAgentLifecycleFlow={openAgentLifecycleFlow}
-                />
-                <div style={{ height: "1px", background: "var(--border-color)", margin: "6px 4px" }} />
                 <FileTreeSettingsMenu
                   t={t}
+                  sortMode={sortMode}
+                  onSortModeChange={onSortModeChange}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onCloseMenu={() => setIsMenuOpen(false)}
                 />
@@ -214,51 +155,13 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
             </div>
           ) : null}
         </div>
-        {nodeManagerOpen ? (
-          <NodeManagerPanel
-            onClose={() => setNodeManagerOpen(false)}
-            onRefreshAll={onNodeManagerRefresh}
-          />
-        ) : null}
-        <FileTreeAgentConfigOverlay ctx={ctx} />
-        <FileTreeSendShortcutPopover
-          sendShortcutOpen={sendShortcutOpen} sendShortcutPopoverRef={sendShortcutPopoverRef} sendShortcutDraft={sendShortcutDraft}
-          sendShortcutError={sendShortcutError} setSendShortcutOpen={setSendShortcutOpen} setSendShortcutDraft={setSendShortcutDraft}
-          setSendShortcutError={setSendShortcutError} shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
-          formatSendShortcut={formatSendShortcut} saveSendShortcut={saveSendShortcut} t={t}
-          agentConfigActionRowStyle={agentConfigActionRowStyle} agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
-          agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
-        />
-        {agentLifecycleOpen ? (
-          <div
-            ref={agentLifecyclePopoverRef}
-            style={{
-              position: "absolute",
-              top: "calc(100% + 6px)",
-              left: "8px",
-              right: "3px",
-              zIndex: 35,
-            }}
-          >
-            <AgentLifecyclePopover
-              agents={agentLifecycleAgents}
-              busy={agentLifecycleBusy}
-              runningAgent={agentLifecycleRunningAgent}
-              error={agentLifecycleError}
-              onRun={(agent, action) => {
-                void runAgentLifecycleCommand(agent, action);
-              }}
-            />
-          </div>
-        ) : null}
       {settingsOpen ? (
         <SettingsPage
           t={t}
+          ctx={ctx}
           isNativeApp={isNativeApp}
           fontSizePreferences={fontSizePreferences}
           onFontSizePreferencesChange={onFontSizePreferencesChange}
-          sortMode={sortMode}
-          onSortModeChange={onSortModeChange}
           gitDiffSideBySide={gitDiffSideBySide}
           onGitDiffSideBySideChange={onGitDiffSideBySideChange}
           showEnterKeySendOption={showEnterKeySendOption}
@@ -266,7 +169,12 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           onEnterKeySendsChange={onEnterKeySendsChange}
           showSendShortcutOption={showSendShortcutOption}
           sendShortcut={sendShortcut}
-          openSendShortcut={openSendShortcut}
+          sendShortcutDraft={sendShortcutDraft}
+          setSendShortcutDraft={setSendShortcutDraft}
+          sendShortcutError={sendShortcutError}
+          setSendShortcutError={setSendShortcutError}
+          shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
+          saveSendShortcut={saveSendShortcut}
           newProjectMetaLocation={newProjectMetaLocation}
           newProjectMetaLocationBusy={newProjectMetaLocationBusy}
           toggleNewProjectMetaLocation={toggleNewProjectMetaLocation}

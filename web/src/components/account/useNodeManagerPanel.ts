@@ -2,7 +2,6 @@ import React from "react";
 import { useI18n } from "../../i18n/index";
 import { appPath } from "../../services/net/base";
 import { protectedJSON } from "../../services/net/api";
-import { controlPath } from "../../services/net/controlPlane";
 import { isWorkerNodeRole, normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 import { useRefreshSpin } from "../../hooks/useRefreshSpin";
 import { confirmDialog } from "../../services/dialog";
@@ -20,6 +19,10 @@ import {
   type NodeConnection,
 } from "../../services/net/nodeRegistry";
 import { markNodeReachable, markNodeUnreachable } from "../../services/net/nodeHealth";
+import { fetchTakeoverEligibility, type NodeTakeoverEligibility } from "../../services/net/nodeEligibility";
+import { renameNodeRelay } from "../../services/net/nodeRelay";
+import { switchNodeRole, type RoleSwitchResult } from "../../services/net/nodeRoleSwitch";
+import { useNodePromote } from "./useNodePromote";
 
 type ProbeStatus = "checking" | "online" | "offline";
 
@@ -80,12 +83,24 @@ function normalizeInputUrl(raw: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+// relay 地址只允许改最后一段；规则与服务端 ValidRelayName 一致。
+const RELAY_TAIL_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+function splitRelayUrl(raw: string): { base: string; name: string } {
+  const value = String(raw || "").trim();
+  const marker = "/relay/";
+  const at = value.indexOf(marker);
+  if (at < 0) return { base: "", name: "" };
+  return { base: value.slice(0, at + marker.length), name: value.slice(at + marker.length) };
+}
+
 type UseNodeManagerPanelOptions = {
   onClose: () => void;
   onRefreshAll?: () => Promise<void>;
+  embedded?: boolean;
 };
 
-export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPanelOptions) {
+export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }: UseNodeManagerPanelOptions) {
   const { t } = useI18n();
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   // 不用 state 镜像节点列表（镜像会变陈旧：改完名面板不刷新，要重载才显示）。
@@ -96,9 +111,11 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
   // 角色探测结果：nodeId → 归一角色。worker 按配置不提供前端，前端入口据此隐藏；
   // controller / edge 照常显示。空表表示尚未探到，不做任何角色判断。
   const [nodeRoles, setNodeRoles] = React.useState<Record<string, NormalizedNodeRole>>({});
+  const [takeoverEligibility, setTakeoverEligibility] = React.useState<Record<string, NodeTakeoverEligibility>>({});
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftName, setDraftName] = React.useState("");
   const [draftUrl, setDraftUrl] = React.useState("");
+  const [draftRelayName, setDraftRelayName] = React.useState("");
   const [draftColor, setDraftColor] = React.useState("");
   const [editBusy, setEditBusy] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
@@ -106,10 +123,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
   const [addUrl, setAddUrl] = React.useState("");
   const [addBusy, setAddBusy] = React.useState(false);
   const [addError, setAddError] = React.useState("");
-  const [promote, setPromote] = React.useState<{ id: string; state: string; nodeId: string } | null>(null);
-  const [promoteBusy, setPromoteBusy] = React.useState(false);
-  const [promoteError, setPromoteError] = React.useState("");
-  const [promoteNotice, setPromoteNotice] = React.useState("");
+  const [roleSwitch, setRoleSwitch] = React.useState<{ nodeId: string; busy: boolean; message: string; error: string } | null>(null);
   const [error, setError] = React.useState("");
 
   const runProbe = React.useCallback(async () => {
@@ -137,65 +151,56 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     );
   }, []);
 
+  // 接管资格由服务端按与 transfer create 相同的校验回答；前端自己只看得到
+  // role/instanceId，无法知道 relay 凭据是否仍有效。拉取失败时保留空表，
+  // UI 回落到旧判据（有 instanceId 即可点），并由 create 的错误兜底。
+  const refreshEligibility = React.useCallback(async () => {
+    try {
+      const list = await fetchTakeoverEligibility();
+      setTakeoverEligibility(Object.fromEntries(list.map((item) => [item.id, item])));
+    } catch {
+      setTakeoverEligibility({});
+    }
+  }, []);
+
   const refreshSpin = useRefreshSpin(async () => {
     await onRefreshAll?.();
-    await runProbe();
+    await Promise.all([runProbe(), refreshEligibility()]);
   });
 
   // 订阅节点变化（自己增删改、或别的设备经 WS 改了节点列表都会触发）
   React.useEffect(() => {
-    const handler = () => bumpNodesVersion();
+    const handler = () => {
+      bumpNodesVersion();
+      void refreshEligibility();
+    };
     window.addEventListener("mindfs:nodes-changed", handler);
     return () => window.removeEventListener("mindfs:nodes-changed", handler);
-  }, []);
+  }, [refreshEligibility]);
 
   React.useEffect(() => {
     void runProbe();
-  }, [runProbe]);
+    void refreshEligibility();
+  }, [runProbe, refreshEligibility]);
 
   // 外部点击关闭（沿用原 popover 的做法）
   React.useEffect(() => {
+    if (embedded) return;
     const handler = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [onClose]);
+  }, [embedded, onClose]);
 
   const startEdit = (node: NodeConnection) => {
     setEditingId(node.id);
     setDraftName(node.name);
     setDraftUrl(node.url);
+    setDraftRelayName(splitRelayUrl(node.relayUrl || "").name);
     setDraftColor(node.color);
     setError("");
   };
-
-  // 候选地址（新节点、或节点改地址）还没进注册表，appPath 解析不了，只能自己拼。
-  // 5s 内拿不到 200 就算不可用——添加和改地址共用这一套校验。
-  const probeCandidateUrl = React.useCallback(
-    async (normalizedUrl: string): Promise<{ ok: true } | { ok: false; message: string }> => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 5000);
-      try {
-        const res = await fetch(`${normalizedUrl}/api/agents`, { signal: controller.signal });
-        if (!res.ok) {
-          return { ok: false, message: t("nodeManager.probeFailed", { status: String(res.status) }) };
-        }
-        return { ok: true };
-      } catch (e: unknown) {
-        const err = e as Error;
-        // abort 是超时；其它基本都是 fetch 的网络层错误（TypeError "Failed to fetch"），
-        // 原文不是给人看的，换成可读提示。
-        return {
-          ok: false,
-          message: err?.name === "AbortError" ? t("nodeManager.probeTimeout") : t("nodeManager.probeUnreachable"),
-        };
-      } finally {
-        window.clearTimeout(timer);
-      }
-    },
-    [t],
-  );
 
   const commitEdit = async (node: NodeConnection) => {
     const isSelf = isSelfNodeConnection(node);
@@ -218,37 +223,44 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
           return;
         }
       }
-      // 改了地址就必须先连得上：连不上不保存，只能取消回退原值
-      if (nextUrl !== node.url) {
-        if (nextUrl) {
-          // 与别的节点同「origin + 前缀」才拦：读取时的去重键就是这两个加起来，同 origin 不同前缀
-          // 是两个合法节点（同一台机器挂两个前缀），不能拦。
-          const nextKey = nodeBaseKey(nextUrl);
-          const clash = getNodes().some(
-            (n) => n.id !== node.id && nextKey !== "" && nodeBaseKey(nodeRouteBase(n)) === nextKey,
-          );
-          if (clash) {
-            setError(t("nodeManager.urlExists"));
-            return;
-          }
-          setEditBusy(true);
-          const probe = await probeCandidateUrl(nextUrl);
-          setEditBusy(false);
-          if (!probe.ok) {
-            setError(probe.message);
-            return;
-          }
+      // 改了地址就保存：直连地址允许完全自由输入，节点暂时离线也要能修正地址。
+      // 同「origin + 前缀」仍要拦（读取时的去重键就是这两个加起来）；可达性由
+      // 保存后的探活反映，不用它阻断保存。
+      if (nextUrl !== node.url && nextUrl) {
+        const nextKey = nodeBaseKey(nextUrl);
+        const clash = getNodes().some(
+          (n) => n.id !== node.id && nextKey !== "" && nodeBaseKey(nodeRouteBase(n)) === nextKey,
+        );
+        if (clash) {
+          setError(t("nodeManager.urlExists"));
+          return;
         }
+      }
+    }
+    let relayName = "";
+    if (!isSelf) {
+      const parts = splitRelayUrl(node.relayUrl || "");
+      const nextRelay = String(draftRelayName || "").trim();
+      if (parts.base && nextRelay && nextRelay !== parts.name) {
+        if (!RELAY_TAIL_RE.test(nextRelay)) {
+          setError(t("nodeManager.relayNameInvalid"));
+          return;
+        }
+        relayName = nextRelay;
       }
     }
     try {
       setError("");
+      setEditBusy(true);
+      if (relayName) await renameNodeRelay(node.id, relayName);
       // 本机行的 url 不提交：寻址按当前设备推导（runtime.resolveNodeBaseURL），表里那条
       // 直连网址是给其它设备看的，改了也只会在下次读取时被本机视角顶掉。
       await updateNode(node.id, isSelf ? { name, color: draftColor } : { name, color: draftColor, url: nextUrl });
       setEditingId(null);
     } catch (e: unknown) {
       setError(String((e as Error)?.message || e));
+    } finally {
+      setEditBusy(false);
     }
   };
 
@@ -284,11 +296,6 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     setAddBusy(true);
     setAddError("");
     try {
-      const probe = await probeCandidateUrl(normalized);
-      if (!probe.ok) {
-        setAddError(probe.message);
-        return;
-      }
       const node = await addNode({ name, url: normalized });
       setProbeStatus((prev) => ({ ...prev, [node.id]: "online" }));
       setAddOpen(false);
@@ -320,6 +327,14 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     return { text: t("nodeManager.checking"), color: "var(--text-secondary)" };
   };
 
+  // 角色名单独取出来给确认文案与切换结果用；unknown 原样返回，不猜测。
+  const roleName = (role: NormalizedNodeRole): string => {
+    if (role === "controller") return t("nodeManager.roleController");
+    if (role === "edge") return t("nodeManager.roleEdge");
+    if (role === "worker") return t("nodeManager.workerNode");
+    return role;
+  };
+
   // 名字旁的角色徽标；未知角色不渲染（不猜测）。
   const roleLabel = (node: NodeConnection): { text: string; color: string } | null => {
     const role = nodeRole(node);
@@ -329,122 +344,93 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     return null;
   };
 
+  // 接管按钮的可用性以服务端资格为准；接口不可用时退回旧判据。
+  const canTakeOver = (node: NodeConnection): boolean => {
+    if (isSelfNodeConnection(node)) return false;
+    const info = takeoverEligibility[node.id];
+    if (!info) return !!String(node.instanceId || "").trim();
+    return info.canTakeOver;
+  };
+
+  // 不可接管的可读原因。self / 可接管 / 未知都不显示，避免正常行挂噪音。
+  const takeoverReason = (node: NodeConnection): string => {
+    const info = takeoverEligibility[node.id];
+    if (!info || info.canTakeOver || info.reason === "self") return "";
+    switch (info.reason) {
+      case "no_instance":
+        return t("nodeManager.takeoverReasonNoInstance");
+      case "unknown_role":
+        return t("nodeManager.takeoverReasonUnknownRole");
+      case "not_registered":
+        return t("nodeManager.takeoverReasonNotRegistered");
+      case "controller":
+        return t("nodeManager.takeoverReasonController");
+      default:
+        return "";
+    }
+  };
+
   const nodes = getNodes();
 
-  React.useEffect(() => {
-    const id = promote?.id;
-    if (!id) return;
-    let active = true;
-    const poll = async () => {
-      try {
-        const payload = await protectedJSON<{ transfers?: { id: string; state: string }[] }>(
-          controlPath(`/api/control-plane/transfer?_=${Date.now()}`),
-        );
-        if (!active) return;
-        const found = (payload.transfers || []).find((item) => item.id === id);
-        if (!found) {
-          setPromote(null);
-          setPromoteError(t("nodeManager.promoteGone"));
-          return;
-        }
-        setPromote((prev) => (prev && prev.id === id ? { ...prev, state: found.state } : prev));
-      } catch {
-        // 网络抖动保留上一次可见状态，下一轮继续查。
+  // 主控交接的状态机在 useNodePromote 里；这里只把角色与资格判断接进去。
+  const {
+    promote,
+    promoteBusy,
+    promoteError,
+    promoteNotice,
+    startPromote,
+    commitPromote,
+    cancelPromote,
+  } = useNodePromote({
+    onRefreshAll,
+    roleOf: nodeRole,
+    blockedReason: (node) => {
+      const info = takeoverEligibility[node.id];
+      if (info && !info.canTakeOver) {
+        return takeoverReason(node) || t("nodeManager.promoteUnavailable");
       }
-    };
-    void poll();
-    const timerId = window.setInterval(() => void poll(), 2000);
-    return () => {
-      active = false;
-      window.clearInterval(timerId);
-    };
-  }, [promote?.id]);
+      return "";
+    },
+  });
 
-  const startPromote = async (node: NodeConnection) => {
-    const instanceId = String(node.instanceId || "").trim();
-    const role = nodeRole(node);
-    if (!instanceId || (role !== "worker" && role !== "edge")) {
-      setPromoteError(t("nodeManager.promoteUnavailable"));
-      return;
-    }
+  // 远程切换运行节点 / 边控端。切主控不走这里：那是有账户绑定与快照的接管流程。
+  // 切换会重启目标进程并打断它上面的回合，所以必须先确认。
+  const switchRole = async (node: NodeConnection, target: "worker" | "edge") => {
+    const from = roleName(nodeRole(node));
+    const to = roleName(target);
     const confirmed = await confirmDialog({
-      message: t("nodeManager.promoteConfirm", { name: node.name }),
-      confirmLabel: t("nodeManager.promote"),
-      danger: true,
+      message: t("nodeManager.roleSwitchConfirm", { name: node.name, from, to }),
+      confirmLabel: t("nodeManager.roleSwitchAction"),
     });
     if (!confirmed) return;
-    setPromoteBusy(true);
-    setPromoteError("");
-    setPromoteNotice("");
+    setRoleSwitch({ nodeId: node.id, busy: true, message: "", error: "" });
     try {
-      const bindings = await protectedJSON<{ bindings?: { account_id?: string }[] }>(
-        controlPath("/api/control-plane/bindings"),
-      );
-      const accountIds = (bindings.bindings || [])
-        .map((binding) => String(binding.account_id || "").trim())
-        .filter(Boolean);
-      const created = await protectedJSON<{ id?: string; state?: string }>(
-        controlPath("/api/control-plane/transfer"),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            to_controller_id: node.name,
-            to_instance_id: instanceId,
-            target_role: role,
-            account_ids: accountIds,
-          }),
-        },
-      );
-      if (!created.id) throw new Error("missing transfer id");
-      setPromote({ id: created.id, state: created.state || "quiesce", nodeId: node.id });
-    } catch (err) {
-      setPromoteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPromoteBusy(false);
+      const res = await switchNodeRole(node.id, target);
+      setRoleSwitch({
+        nodeId: node.id,
+        busy: false,
+        message: roleSwitchMessage(res, to),
+        error: "",
+      });
+    } catch (e: unknown) {
+      setRoleSwitch({
+        nodeId: node.id,
+        busy: false,
+        message: "",
+        error: String((e as Error)?.message || e),
+      });
     }
   };
 
-  const commitPromote = async () => {
-    if (!promote) return;
-    setPromoteBusy(true);
-    setPromoteError("");
-    try {
-      await protectedJSON<unknown>(
-        controlPath(`/api/control-plane/transfer/${encodeURIComponent(promote.id)}/commit`),
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
-      );
-      setPromote(null);
-      setPromoteNotice(t("nodeManager.promoteDone"));
-      await onRefreshAll?.();
-    } catch (err) {
-      setPromoteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPromoteBusy(false);
-    }
+  const roleSwitchMessage = (res: RoleSwitchResult, to: string): string => {
+    if (res.pending) return t("nodeManager.roleSwitchPending", { role: to });
+    if (res.manual) return t("nodeManager.roleSwitchManual", { role: to });
+    return t("nodeManager.roleSwitchDone", { role: to });
   };
 
-  const cancelPromote = async () => {
-    if (!promote) return;
-    setPromoteBusy(true);
-    setPromoteError("");
-    try {
-      await protectedJSON<unknown>(
-        controlPath(`/api/control-plane/transfer/${encodeURIComponent(promote.id)}/abort`),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: "cancelled from node manager" }),
-        },
-      );
-      setPromote(null);
-      setPromoteNotice(t("nodeManager.cancelPromote"));
-    } catch (err) {
-      setPromoteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPromoteBusy(false);
-    }
-  };
+  // relay 地址拆成只读前缀 + 可编辑尾名；没有 relay 身份的节点两个字段都是空。
+  const relayParts = (node: NodeConnection): { base: string; name: string } =>
+    splitRelayUrl(node.relayUrl || "");
 
   return {
     rootRef,
@@ -456,6 +442,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     editingId,
     draftName,
     draftUrl,
+    draftRelayName,
     draftColor,
     editBusy,
     addOpen,
@@ -473,6 +460,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     setEditingId,
     setDraftName,
     setDraftUrl,
+    setDraftRelayName,
     setDraftColor,
     setAddOpen,
     setAddName,
@@ -483,6 +471,11 @@ export function useNodeManagerPanel({ onClose, onRefreshAll }: UseNodeManagerPan
     handleMove,
     handleDelete,
     handleAdd,
+    canTakeOver,
+    takeoverReason,
+    relayParts,
+    roleSwitch,
+    switchRole,
     startPromote,
     commitPromote,
     cancelPromote,

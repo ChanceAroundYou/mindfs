@@ -142,7 +142,9 @@ test("三层拆分：视图只经 hook，事件名由 shared 唯一定义", () =
   assert.match(hook, /addEventListener\(\s*SESSION_MAINTENANCE_EVENT/);
   assert.match(hook, /addEventListener\(\s*SESSION_HEALTH_EVENT/);
   assert.match(sessionPanel, /new CustomEvent\(\s*SESSION_MAINTENANCE_EVENT/);
-  assert.match(fileMenu, /new CustomEvent\(\s*SESSION_HEALTH_EVENT/);
+  const headerMenu = read("../src/components/session/SessionHeaderMenu.tsx");
+  assert.match(headerMenu, /new CustomEvent\(\s*SESSION_HEALTH_EVENT/);
+  assert.doesNotMatch(fileMenu, /SESSION_HEALTH_EVENT/, "会话体检入口已迁到会话标题栏 ⋯ 菜单");
   assert.match(appRoot, /<SessionHealthPanel rootIds=\{managedRootIds\} \/>/);
   assert.match(appRoot, /<SessionMaintenancePanel \/>/);
 });

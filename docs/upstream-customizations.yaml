@@ -7007,7 +7007,6 @@ groups:
     files:
       - server/app/update.go
       - web/src/components/file/FileTreeAboutDialog.tsx
-      - web/src/components/file/FileTreeAgentConfigMenuButtons.tsx
       - web/src/hooks/useTestNativeReplyAlert.ts
       - server/internal/api/http_text_edit.go
       - server/internal/api/usecase/text_edit.go
@@ -8165,7 +8164,6 @@ groups:
       - web/src/components/file/AgentConfigSyncStatus.tsx
       - web/src/components/file/FileTree.tsx
       - web/src/components/file/FileTreeAgentConfigOverlay.tsx
-      - web/src/components/file/FileTreeAgentConfigMenuButtons.tsx
       - web/src/components/file/FileTreeHeaderOverlays.tsx
       - web/src/components/file/agentConfigProfiles.ts
       - web/src/components/file/useAgentConfigActions.ts
@@ -18764,7 +18762,7 @@ groups:
       - 'server/internal/api/http_enrollment_tokens.go:func (h *HTTPHandler) handleEnrollmentTokenCreate(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) IssueRelayToken(ctx context.Context, instanceID, role, name string, ttl time.Duration) (RelayTokenIssued, error) {'
       - 'server/internal/controlsync/store_relay_tokens.go:func (s *Store) VerifyRelayToken(ctx context.Context, instanceID, token string, now time.Time) (RelayToken, error) {'
-      - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler) (*controlsync.TunnelClient, error) {'
+      - 'server/app/relay_service.go:func startRelayTunnel(ctx context.Context, opts *RelayOptions, handler http.Handler, onCommand func(controlsync.Command) controlsync.CommandResult) (*controlsync.TunnelClient, error) {'
       - 'server/app/relay_service.go:func (r *relayService) OnTunnelUp(ctx context.Context, instanceID, name, publicBase, role string) {'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenCannotPushControlSync(t *testing.T) {'
       - 'server/internal/api/relay_token_test.go:func TestRelayTokenRoleMustMatchRecord(t *testing.T) {'
@@ -19225,7 +19223,7 @@ groups:
     anchors:
       - 'web/src/components/common/Button.tsx:export function IconButton({'
       - 'web/src/index.css:.mindfs-button {'
-      - 'web/src/components/account/NodeManagerPanel.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
+      - 'web/src/components/account/NodeManagerRow.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
       - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
       - 'web/src/i18n/locales/en-US-workspace.ts:"deviceIdentity.restartNeeded": "Manual restart needed"'
@@ -19257,9 +19255,9 @@ groups:
       - 'server/internal/api/http_control_plane_transfer.go:transferTargetRelayList'
       - 'server/app/transfer_poller.go:func startTransferPoller('
       - 'server/app/server.go:go startTransferPoller(ctx, localAdmin)'
-      - 'web/src/components/account/useNodeManagerPanel.ts:const startPromote = async (node: NodeConnection) => {'
-      - 'web/src/components/account/NodeManagerPanel.tsx:function PromoteIcon(): React.ReactElement {'
-      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级。继续？"'
+      - 'web/src/components/account/useNodePromote.ts:const startPromote = async (node: NodeConnection) => {'
+      - 'web/src/components/account/nodeManagerUi.tsx:function PromoteIcon(): React.ReactElement {'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级；目标节点需在本机确认。继续？"'
   - id: G-TV
     title: "pc 节点 Claude Code 已安装却从 agent 列表消失（S4U 服务 PATH 缺 %USERPROFILE%\\.local\\bin）"
     kind: fix
@@ -19339,7 +19337,7 @@ groups:
       - 'web/src/services/net/nodeRegistry.ts:export function learnNodeRole(nodeId: string, role: string): boolean {'
       - 'web/src/services/net/nodeTableNormalize.ts:function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {'
       - 'web/src/components/account/useNodeManagerPanel.ts:const nodeRole = (node: NodeConnection): NormalizedNodeRole =>'
-      - 'web/src/components/account/NodeManagerPanel.tsx:const role = roleLabel(node);'
+      - 'web/src/components/account/NodeManagerPanel.tsx:role={roleLabel(node)}'
       - 'cli/cmd/relay.go:relayName := func(explicit string, fallback string) string {'
 
   # ── G-UB：文件树设置收敛为完整设置页与少量快捷操作 ────────────────────
@@ -19390,7 +19388,7 @@ groups:
       - 'web/src/components/file/FileTreeAboutDialog.tsx:export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean }) {'
       - 'web/src/components/account/AccountPanel.tsx:export function AccountPanel({ onClose, anchorRef, embedded = false }: AccountPanelProps): React.ReactElement | null {'
       - 'web/src/i18n/locales/zh-CN-projects.ts:  "settings.title": "设置",'
-      - 'web/tests/settings-page.test.mjs:test("settings page owns persistent controls while the sidebar menu keeps only quick actions", () => {'
+      - 'web/tests/settings-page.test.mjs:test("directory sort lives in the sidebar quick menu while the settings page owns the rest", () => {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -19792,3 +19790,249 @@ groups:
       - 'cli/cmd/startup.go:return 120 * time.Second'
       - 'cli/cmd/mindfs.go:waitForStartup(*addr, startupReady, errCh, startupReadyTimeout(*foreground))'
       - 'cli/cmd/startup_timeout_test.go:func TestStartupReadyTimeout(t *testing.T) {'
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UH
+    title: "设置页重组：排序回侧栏菜单、发送快捷键原地编辑、agent 配置合并、安装/节点管理移入设置页"
+    kind: feature
+    symptom: "目录排序回左侧边栏「3 点设置」菜单里切换；设置页不再出现排序区块。发送快捷键在设置页原地编辑，不再跳回左上角侧栏。Agent 配置、供应商与模型合并为单一入口；Agent 安装与更新、节点管理从侧栏浮层移入设置页。"
+    why: "上游设置页把排序收进 Files 分区，且发送快捷键先 onClose() 再打开侧栏 anchored 浮层，用户看到「跳回左上角」；Agent 配置/供应商/模型三处入口重叠。fork 的导航习惯是把排序放在侧栏快捷菜单、其余持久设置集中在全屏设置页，合上游后若被覆盖，排序会再次消失于设置页、快捷键再次跳回侧栏、安装与节点管理重新散落在浮层。"
+    files:
+      - web/src/components/file/FileTreeSettingsMenu.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/components/file/FileTreeSendShortcutPopover.tsx
+      - web/src/components/file/FileTreeAgentConfigOverlay.tsx
+      - web/src/components/settings/SettingsPage.tsx
+      - web/src/components/settings/AgentSettingsSection.tsx
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/tests/settings-page.test.mjs
+      - web/tests/send-shortcut.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-header-overlays.test.mjs
+      - web/tests/shared-directory-sort.test.mjs
+      - web/tests/source-map-modules-components.mjs
+      - docs/superpowers/plans/2026-12-01-settings-node-console.md
+    tests:
+      - web/tests/settings-page.test.mjs
+      - web/tests/send-shortcut.test.mjs
+      - web/tests/agent-settings-unified-menu.test.mjs
+      - web/tests/file-tree-header-overlays.test.mjs
+      - web/tests/shared-directory-sort.test.mjs
+    anchors:
+      - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.globalSort'
+      - 'web/src/components/file/FileTreeSendShortcutPopover.tsx:if (embedded) return'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:embedded ? { position: "relative", width: "100%" }'
+      - 'web/src/components/settings/SettingsPage.tsx:settings.filesDescription'
+      - 'web/src/components/settings/SettingsPage.tsx:settings.agentDescription'
+      - 'web/src/components/settings/SettingsPage.tsx:<NodeManagerPanel embedded'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:value: "config"'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:openAgentConfigFlow(pane)'
+      - 'web/src/components/account/NodeManagerPanel.tsx:embedded ? EMBEDDED_PANEL_STYLE'
+      - 'web/src/components/account/useNodeManagerPanel.ts:if (embedded) return'
+      - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'
+      - 'web/tests/settings-page.test.mjs:the Agent section owns config, providers, and install'
+      - 'web/tests/send-shortcut.test.mjs:the settings page should render the shortcut editor in place'
+      - 'web/tests/agent-settings-unified-menu.test.mjs:the settings page keeps one Agent entry'
+      - 'web/tests/shared-directory-sort.test.mjs:the sidebar sort menu and directory sort use shared ownership'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UI
+    title: "会话体检：长转录不再 10s 超时，入口与可复制会话信息收进会话标题栏菜单"
+    kind: fix
+    symptom: "大转录上点「重新检查 / 一键修复 / 清死锁」报「操作失败：request timed out after 10000ms」。会话体检入口原本在左侧文件树 ⋯ 菜单，点了不知道查的是哪个会话；会话节点/项目/会话名/编号无处可看、无法一键复制。"
+    why: "诊断逐行扫描完整转录，旧实现每行多次把 []byte 转成 string 做 Contains，大历史直接超过跨节点请求的通用 10s deadline（那是给节点存活探测用的）；这段慢路径与诊断入口位置都是 fork 的修复，合上游后若被覆盖，大转录会再次误报超时、会话信息又会散落在文件树菜单。"
+    files:
+      - server/internal/sessionmaintenance/diagnose.go
+      - server/internal/sessionmaintenance/session_maintenance_test.go
+      - web/src/services/session/sessionMaintenanceApi.ts
+      - web/src/components/session/SessionHeaderMenu.tsx
+      - web/src/components/file/FileTreeHeaderOverlays.tsx
+      - web/src/app/useAppSessionView.tsx
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/tests/session-maintenance-timeout.test.mjs
+      - web/tests/session-maintenance.test.mjs
+      - web/tests/session-header-menu.test.mjs
+    tests:
+      - web/tests/session-maintenance-timeout.test.mjs
+      - web/tests/session-maintenance.test.mjs
+      - web/tests/session-header-menu.test.mjs
+    anchors:
+      - 'server/internal/sessionmaintenance/diagnose.go:bytes.Contains(line, imageMarkerHint)'
+      - 'web/src/services/session/sessionMaintenanceApi.ts:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:t("sessionHealth.identity")'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:copyText(identityText)'
+      - 'web/src/components/session/SessionHeaderMenu.tsx:SESSION_HEALTH_EVENT'
+      - 'web/src/app/useAppSessionView.tsx:headerMenuNodeLabel'
+      - 'web/tests/session-maintenance-timeout.test.mjs:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
+      - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
+      - 'web/tests/session-maintenance.test.mjs:会话体检入口已迁到会话标题栏'
+      - 'web/tests/session-header-menu.test.mjs:menu props must accept'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UK
+    title: "关于页按节点列出各客户端版本与更新入口，/health 公开 version"
+    kind: feature
+    symptom: "关于页只显示本机版本和安卓「检查更新」；edge、worker 等各客户端跑的是哪一版、有没有新版本都看不到，也没法在页面上给单个节点发起更新。"
+    why: "版本走每个节点的 /health（worker 的控制面被 403，只有 /health 是所有角色都回得出来的公开端点）；更新状态只在 controller/edge 问本机 /api/app/update（它在控制面守卫内，但也是 edge 的本地前缀——升级是各机器自己的事，worker 由主控统一分发）。合上游后若丢了 /health.version 或这套逐节点探测，关于页会退回只看本机，四端版本差异重新变成只能 SSH 逐台核对。"
+    files:
+      - server/internal/api/http_frontend.go
+      - server/internal/api/http_node_role_test.go
+      - web/src/services/update/clientUpdates.ts
+      - web/src/hooks/useClientUpdates.ts
+      - web/src/components/file/AboutClientVersions.tsx
+      - web/src/components/file/FileTreeAboutDialog.tsx
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/about-client-updates.test.mjs
+    tests:
+      - server/internal/api/http_node_role_test.go
+      - web/tests/about-client-updates.test.mjs
+    anchors:
+      - 'server/internal/api/http_frontend.go:body["version"] = v'
+      - 'server/internal/api/http_node_role_test.go:TestHealthReportsVersionForClientUpdates'
+      - 'web/src/services/update/clientUpdates.ts:appPath("/health", nodeId)'
+      - 'web/src/services/update/clientUpdates.ts:role === "controller" || role === "edge"'
+      - 'web/src/hooks/useClientUpdates.ts:t("update.confirmInstall"'
+      - 'web/src/components/file/AboutClientVersions.tsx:t("clientUpdate.install"'
+      - 'web/src/components/file/FileTreeAboutDialog.tsx:<AboutClientVersions'
+      - 'web/tests/about-client-updates.test.mjs:about lists each client version with per-node updates'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UM
+    title: "节点管理的接管资格改由服务端判定，主控行补角色胶囊"
+    kind: fix
+    symptom: "pc-wsl 的接管按钮亮着但创建必定失败（陈旧 instanceId，没有有效 relay 凭据）；fn 按钮灰着却没有任何原因；主控（home）行没有角色胶囊——它依赖跨源 /health 探测，页面不在那台机器上时探不到。"
+    why: "前端只看得到 role 与 instanceId，服务端还要求目标有未吊销的 relay token（worker）或 edges 记录（edge）。资格必须由主控按与 Create 相同的校验回答，否则 UI 与服务端结论继续分叉。主控的 role 是进程事实，不能写进共享 nodes.json，只能在列表响应里补齐。合上游时若丢了资格端点或 stampSelfRole，按钮会重新变成「能点但失败」且主控胶囊再次消失。"
+    files:
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_control_plane_transfer.go
+      - server/internal/api/http_control_plane_transfer_test.go
+      - server/internal/api/http_nodes_takeover_test.go
+      - server/internal/controlsync/transfer_manager.go
+      - web/src/services/net/nodeEligibility.ts
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/node-takeover-eligibility.test.mjs
+      - web/tests/node-promote-ui.test.mjs
+      - web/src/components/account/NodeManagerRow.tsx
+    tests:
+      - server/internal/api/http_nodes_takeover_test.go
+      - web/tests/node-takeover-eligibility.test.mjs
+      - web/tests/node-promote-ui.test.mjs
+    anchors:
+      - 'server/internal/api/http_nodes.go:primaryRowFirst(h.stampSelfRole(store.List()), h.NodeID)'
+      - 'server/internal/api/http_nodes.go:node.Role = role'
+      - 'server/internal/api/http_nodes.go:h.ControlPlaneTransfers.CanTarget('
+      - 'server/internal/api/http_routes.go:/api/nodes/takeover-eligibility'
+      - 'server/internal/controlsync/transfer_manager.go:registeredTransferTarget('
+      - 'server/internal/api/http_nodes_takeover_test.go:TestNodesTakeoverEligibilityReasons'
+      - 'web/src/services/net/nodeEligibility.ts:controlPath("/api/nodes/takeover-eligibility")'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const canTakeOver = (node: NodeConnection): boolean'
+      - 'web/src/components/account/NodeManagerRow.tsx:!canTakeOver(node)'
+      - 'web/src/components/account/NodeManagerRow.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.takeoverReasonNotRegistered"'
+      - 'web/tests/node-takeover-eligibility.test.mjs:接管资格由服务端判定'
+  - id: G-UN
+    title: "节点管理支持在线改 relay 尾名，直连地址完全自由输入"
+    kind: feature
+    symptom: "节点只能改名字和直连地址，relay 地址完全没有编辑入口；直连地址保存前要探活，人写的入口暂时不通就存不进去。"
+    why: "relay 尾名是主控 edges 表里的路由键，改完即时生效、客户端不用重连，所以只能走控制面接口改，不能在前端拼整条地址。直连地址是给本机和其它设备看的访问入口，可达性由保存后的探针反映，保存前探活会把「先改地址、后修网络」这个正常顺序堵死。合上游时若丢了 RenameRelay 或 relay-name 端点，节点管理会退回只能改显示名的残缺状态。"
+    files:
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/relay_tunnel.go
+      - server/internal/api/http_nodes_relay_name_test.go
+      - server/internal/api/relay_e2e_test.go
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/store_edges.go
+      - server/app/relay_service.go
+      - server/app/relay_service_test.go
+      - web/src/services/net/nodeRelay.ts
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/node-relay-name.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+      - web/tests/node-url-normalize.test.mjs
+      - web/src/components/account/NodeManagerRow.tsx
+    tests:
+      - server/internal/api/http_nodes_relay_name_test.go
+      - server/app/relay_service_test.go
+      - web/tests/node-relay-name.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+    anchors:
+      - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodeRelayName'
+      - 'server/internal/api/http_routes.go:/api/nodes/{id}/relay-name'
+      - 'server/internal/api/relay_tunnel.go:RenameRelay'
+      - 'server/internal/controlsync/relay_hub.go:func (h *RelayHub) Rename(instanceID, name string)'
+      - 'server/internal/controlsync/store_edges.go:ErrRelayNameInvalid'
+      - 'server/app/relay_service.go:func (r *relayService) RenameRelay'
+      - 'server/internal/api/http_nodes_relay_name_test.go:TestNodeRelayNameRejections'
+      - 'web/src/services/net/nodeRelay.ts:relay-name'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const RELAY_TAIL_RE'
+      - 'web/src/components/account/NodeManagerRow.tsx:{relayParts(node).base}'
+      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.relayNotRegistered"'
+      - 'web/tests/node-relay-name.test.mjs:改名必须打控制面的节点 relay-name 接口'
+
+  - id: G-UO
+    title: "节点管理内远程切换 worker / edge，controller 选项走接管交接"
+    kind: feature
+    symptom: "节点管理只能看角色徽标，不能改；想从运行节点变边控端或反过来，必须登录目标机器改配置档并手动重启。"
+    why: "目标节点的本地管理面只接受回环请求，且 /local/ 经 relay 被明确拒绝（TestRelayHandlerRejectsLocalManagementPath），所以远程切换只能走已经双向认证的 relay 控制通道下发指令：目标端按角色挑自己的有效配置档并重启，配置档缺失时回执说明原因而不是切到起不来的身份。主控不在这条路径上——账户绑定、generation 与快照状态机都在既有接管流程里，远程降级主控会留下没有继任者的控制面。合上游时若丢了 command/command-result 帧、SendCommand 或 handleNodeRoleSwitch，节点管理会退回只能看不能改的残缺状态。"
+    files:
+      - server/internal/controlsync/relay_command.go
+      - server/internal/controlsync/relay_command_test.go
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/relay_tunnel.go
+      - server/internal/api/relay_tunnel.go
+      - server/internal/api/relay_e2e_test.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_nodes_role_test.go
+      - server/app/relay_service.go
+      - server/app/server.go
+      - server/app/remote_role.go
+      - server/app/remote_role_test.go
+      - web/src/services/net/nodeRoleSwitch.ts
+      - web/src/components/account/useNodeManagerPanel.ts
+      - web/src/components/account/useNodePromote.ts
+      - web/src/components/account/NodeManagerPanel.tsx
+      - web/src/components/account/NodeManagerRow.tsx
+      - web/src/components/account/nodeManagerUi.tsx
+      - web/src/shared/nodeTypes.ts
+      - web/src/i18n/locales/zh-CN-workspace.ts
+      - web/src/i18n/locales/en-US-workspace.ts
+      - web/tests/node-role-switch.test.mjs
+      - web/tests/node-manager-panel.test.mjs
+    tests:
+      - server/internal/controlsync/relay_command_test.go
+      - server/internal/api/relay_e2e_test.go
+      - server/app/remote_role_test.go
+      - server/internal/api/http_nodes_role_test.go
+      - web/tests/node-role-switch.test.mjs
+    anchors:
+      - 'server/internal/controlsync/relay_command.go:CommandSwitchRole = "switch-role"'
+      - 'server/internal/controlsync/relay_command.go:func (h *RelayHub) SendCommand'
+      - 'server/internal/controlsync/relay_tunnel.go:OnCommand func(Command) CommandResult'
+      - 'server/internal/api/relay_tunnel.go:AttachControl(instanceID'
+      - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodeRoleSwitch'
+      - 'server/internal/api/http_nodes.go:the controller must be handed off with the takeover flow'
+      - 'server/internal/api/http_routes.go:/api/nodes/{id}/role'
+      - 'server/app/remote_role.go:func remoteRoleCommand'
+      - 'server/app/server.go:remoteRoleCommand(localAdmin, cmd)'
+      - 'server/internal/api/http_nodes_role_test.go:TestNodeRoleSwitchAckError'
+      - 'web/src/services/net/nodeRoleSwitch.ts:switchNodeRole'
+      - 'web/src/components/account/useNodeManagerPanel.ts:const switchRole'
+      - 'web/src/components/account/NodeManagerRow.tsx:roleSwitch?.nodeId === node.id'
+      - 'web/tests/node-role-switch.test.mjs:主控选项必须走接管流程'

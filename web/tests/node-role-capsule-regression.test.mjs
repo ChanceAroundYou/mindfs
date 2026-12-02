@@ -6,7 +6,8 @@ import { test } from "vitest";
 test("角色徽标以节点表 role 兜底，而不是只信一次探活", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const hook = fs.readFileSync(path.join(root, "src/components/account/useNodeManagerPanel.ts"), "utf8");
-  const panel = fs.readFileSync(path.join(root, "src/components/account/NodeManagerPanel.tsx"), "utf8");
+  const panel = fs.readFileSync(path.join(root, "src/components/account/NodeManagerPanel.tsx"), "utf8")
+    + fs.readFileSync(path.join(root, "src/components/account/NodeManagerRow.tsx"), "utf8");
   const registry = fs.readFileSync(path.join(root, "src/services/net/nodeRegistry.ts"), "utf8");
 
   assert.match(registry, /export function learnNodeRole\(nodeId: string, role: string\): boolean/);

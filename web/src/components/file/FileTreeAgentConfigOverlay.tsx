@@ -2,7 +2,7 @@ import { AgentConfigPopover } from "./AgentConfigPopover";
 
 // 「Agent 配置 / 供应商和模型」浮层：从 FileTree 的 ctx 里取数据与动作，
 // 单独成文件是为了把 FileTreeHeaderOverlays 的编排体积留在硬线以内。
-export function FileTreeAgentConfigOverlay({ ctx }: { ctx: Record<string, any> }) {
+export function FileTreeAgentConfigOverlay({ ctx, embedded = false }: { ctx: Record<string, any>; embedded?: boolean }) {
   const {
     agentConfigFlow, agentConfigPopoverRef, agentConfigStep, agentConfigAgents, agentConfigAgent,
     agentConfigDetailTab, agentConfigShowProviderForm, agentConfigName, agentConfigFileSourcesBody,
@@ -24,7 +24,7 @@ export function FileTreeAgentConfigOverlay({ ctx }: { ctx: Record<string, any> }
   return (
     <div
       ref={agentConfigPopoverRef}
-      style={{
+      style={embedded ? { position: "relative", width: "100%" } : {
         position: "absolute",
         top: "calc(100% + 6px)",
         left: "8px",

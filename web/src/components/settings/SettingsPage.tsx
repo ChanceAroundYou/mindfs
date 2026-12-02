@@ -2,7 +2,6 @@ import React, { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import type { I18nContextValue, MessageKey } from "../../i18n/index";
 import { useControlSync } from "../../app/ControlSyncProvider";
-import { DIRECTORY_SORT_OPTIONS, type DirectorySortMode } from "../../shared/directorySort";
 import {
   changeFontSize,
   DEFAULT_FONT_SIZE_PREFERENCES,
@@ -13,24 +12,25 @@ import {
 } from "../../shared/fontSize";
 import { formatSendShortcut, type SendShortcut } from "../../shared/sendShortcut";
 import { AccountPanel } from "../account/AccountPanel";
+import { NodeManagerPanel } from "../account/NodeManagerPanel";
 import { IconButton } from "../common/Button";
 import { ControlModeMenuSection } from "../file/ControlModeMenuSection";
 import { AboutSettingsSection } from "../file/FileTreeAboutDialog";
 import { FileTreeIdleReleasePopover } from "../file/FileTreeIdleReleasePopover";
+import { FileTreeSendShortcutPopover } from "../file/FileTreeSendShortcutPopover";
 import { FileTreeSessionNamingPopover } from "../file/FileTreeSessionNamingPopover";
 import { NotificationMenuItem } from "../file/NotificationMenuItem";
-import { DIRECTORY_SORT_LABEL_KEYS } from "../file/fileTreeMenuOptions";
+import { AgentSettingsSection } from "./AgentSettingsSection";
 import "./SettingsPage.css";
 
-type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "about";
+type SettingsSection = "account" | "control" | "notifications" | "display" | "files" | "sessions" | "agent" | "nodes" | "about";
 
 type SettingsPageProps = {
   t: I18nContextValue["t"];
+  ctx?: Record<string, any>;
   isNativeApp?: boolean;
   fontSizePreferences?: FontSizePreferences;
   onFontSizePreferencesChange?: (preferences: FontSizePreferences) => void;
-  sortMode?: DirectorySortMode;
-  onSortModeChange?: (mode: DirectorySortMode) => void;
   gitDiffSideBySide?: boolean;
   onGitDiffSideBySideChange?: (enabled: boolean) => void;
   showEnterKeySendOption?: boolean;
@@ -38,7 +38,12 @@ type SettingsPageProps = {
   onEnterKeySendsChange?: (enabled: boolean) => void;
   showSendShortcutOption?: boolean;
   sendShortcut?: SendShortcut | null;
-  openSendShortcut?: () => void;
+  sendShortcutDraft?: SendShortcut | null;
+  setSendShortcutDraft?: (shortcut: SendShortcut | null) => void;
+  sendShortcutError?: string;
+  setSendShortcutError?: (error: string) => void;
+  shortcutFromKeyboardEvent?: (event: KeyboardEvent) => SendShortcut | null;
+  saveSendShortcut?: () => void;
   newProjectMetaLocation?: "home" | "project";
   newProjectMetaLocationBusy?: boolean;
   toggleNewProjectMetaLocation?: () => void | Promise<void>;
@@ -90,6 +95,8 @@ const SECTION_ICONS: Record<SettingsSection, React.ReactNode> = {
   display: <Icon path={<><path d="M5 19 10 5h1l5 14" /><path d="M7 14h6" /><path d="M17 19V9" /></>} />,
   files: <Icon path={<><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" /><path d="M8 12h8M8 15h5" /></>} />,
   sessions: <Icon path={<><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></>} />,
+  agent: <Icon path={<><rect x="4" y="7" width="16" height="12" rx="3" /><path d="M12 3v4" /><circle cx="9" cy="13" r="1" fill="currentColor" /><circle cx="15" cy="13" r="1" fill="currentColor" /><path d="M9 17h6" /></>} />,
+  nodes: <Icon path={<><rect x="3" y="4" width="18" height="6" rx="2" /><rect x="3" y="14" width="18" height="6" rx="2" /><path d="M7 7h.01M7 17h.01" /></>} />,
   about: <Icon path={<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><circle cx="12" cy="8" r=".6" fill="currentColor" /></>} />,
 };
 
@@ -100,6 +107,8 @@ const SECTION_LABEL_KEYS: Record<SettingsSection, MessageKey> = {
   display: "settings.display",
   files: "settings.filesInput",
   sessions: "settings.sessions",
+  agent: "settings.agent",
+  nodes: "settings.nodes",
   about: "settings.about",
 };
 
@@ -155,11 +164,10 @@ function SubsectionTitle({ title }: { title: string }) {
 
 export function SettingsPage({
   t,
+  ctx,
   isNativeApp = false,
   fontSizePreferences,
   onFontSizePreferencesChange,
-  sortMode,
-  onSortModeChange,
   gitDiffSideBySide = false,
   onGitDiffSideBySideChange,
   showEnterKeySendOption = false,
@@ -167,7 +175,12 @@ export function SettingsPage({
   onEnterKeySendsChange,
   showSendShortcutOption = false,
   sendShortcut = null,
-  openSendShortcut,
+  sendShortcutDraft = null,
+  setSendShortcutDraft,
+  sendShortcutError = "",
+  setSendShortcutError,
+  shortcutFromKeyboardEvent,
+  saveSendShortcut,
   newProjectMetaLocation = "project",
   newProjectMetaLocationBusy = false,
   toggleNewProjectMetaLocation,
@@ -207,6 +220,8 @@ export function SettingsPage({
     "display",
     "files",
     "sessions",
+    "agent",
+    "nodes",
     "about",
   ];
   const [section, setSection] = useState<SettingsSection>("account");
@@ -238,19 +253,15 @@ export function SettingsPage({
     loadIdleSessionResourceRelease?.();
   }, [activeSection, loadSessionNaming, loadIdleSessionResourceRelease]);
 
-  const sortLabel = (mode: DirectorySortMode): string => {
-    const key = DIRECTORY_SORT_LABEL_KEYS[mode];
-    return key ? t(key) : t("directory.defaultSort");
-  };
+  useEffect(() => {
+    if (activeSection !== "files") return;
+    setSendShortcutDraft?.(sendShortcut);
+    setSendShortcutError?.("");
+  }, [activeSection, sendShortcut, setSendShortcutDraft, setSendShortcutError]);
 
   const changeMetaLocation = (next: "home" | "project") => {
     if (newProjectMetaLocationBusy || next === newProjectMetaLocation) return;
     void toggleNewProjectMetaLocation?.();
-  };
-
-  const openShortcutSettings = () => {
-    onClose();
-    openSendShortcut?.();
   };
 
   return createPortal(
@@ -350,28 +361,6 @@ export function SettingsPage({
 
             {activeSection === "files" ? (
               <div className="settings-section">
-                <SectionTitle title={t("fileTree.globalSort")} description={t("settings.sortDescription")} />
-                <div className="settings-option-grid" role="radiogroup" aria-label={t("fileTree.globalSort")}>
-                  {DIRECTORY_SORT_OPTIONS.map((option) => {
-                    const active = (sortMode ?? "name-asc") === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={`settings-option${active ? " is-active" : ""}`}
-                        onClick={() => onSortModeChange?.(option.value)}
-                      >
-                        <span>{sortLabel(option.value)}</span>
-                        {active ? <span className="settings-option__check">✓</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="settings-divider" />
-
                 <SectionTitle title={t("settings.filesDescription")} />
                 <div className="settings-rows">
                   <ToggleRow
@@ -389,12 +378,23 @@ export function SettingsPage({
                     />
                   ) : null}
                   {showSendShortcutOption ? (
-                    <button type="button" className="settings-row settings-row--action" onClick={openShortcutSettings}>
-                      <span className="settings-row__label">{t("fileTree.sendShortcut")}</span>
-                      <span className="settings-row__value">
-                        {sendShortcut ? formatSendShortcut(sendShortcut) : t("sendShortcut.notSet")}
-                      </span>
-                    </button>
+                    <>
+                      <SubsectionTitle title={t("fileTree.sendShortcut")} />
+                      <FileTreeSendShortcutPopover
+                        embedded
+                        sendShortcutDraft={sendShortcutDraft}
+                        sendShortcutError={sendShortcutError}
+                        setSendShortcutDraft={setSendShortcutDraft}
+                        setSendShortcutError={setSendShortcutError}
+                        shortcutFromKeyboardEvent={shortcutFromKeyboardEvent}
+                        formatSendShortcut={formatSendShortcut}
+                        saveSendShortcut={saveSendShortcut}
+                        t={t}
+                        agentConfigActionRowStyle={agentConfigActionRowStyle}
+                        agentConfigSecondaryButtonStyle={agentConfigSecondaryButtonStyle}
+                        agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
+                      />
+                    </>
                   ) : null}
                   <div className="settings-row">
                     <span className="settings-row__label">{t("fileTree.newProjectMetaLocation")}</span>
@@ -467,6 +467,20 @@ export function SettingsPage({
                   secondaryStyle={agentConfigSecondaryButtonStyle}
                   primaryStyle={agentConfigPrimaryButtonStyle}
                 />
+              </div>
+            ) : null}
+
+            {activeSection === "agent" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.agent")} description={t("settings.agentDescription")} />
+                {ctx ? <AgentSettingsSection ctx={ctx} t={t} /> : null}
+              </div>
+            ) : null}
+
+            {activeSection === "nodes" ? (
+              <div className="settings-section">
+                <SectionTitle title={t("settings.nodes")} description={t("settings.nodesDescription")} />
+                <NodeManagerPanel embedded onClose={() => {}} onRefreshAll={ctx?.onNodeManagerRefresh} />
               </div>
             ) : null}
 

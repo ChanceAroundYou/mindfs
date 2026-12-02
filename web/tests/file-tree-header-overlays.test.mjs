@@ -13,8 +13,9 @@ test("FileTree delegates its header menu and overlay presentation as one view mo
   assert.match(tree, /<FileTreeHeaderOverlays[\s\S]*ctx=\{\{/);
   assert.doesNotMatch(tree, /<FileTreeSettingsMenu|<AgentConfigPopover|<FileTreeSessionNamingPopover/);
   assert.match(overlays, /<FileTreeSettingsMenu/);
-  assert.match(overlays, /<FileTreeAgentConfigOverlay/);
+  assert.doesNotMatch(overlays, /<FileTreeAgentConfigOverlay|<AgentLifecyclePopover|<NodeManagerPanel/);
   assert.match(agentConfigOverlay, /<AgentConfigPopover/);
-  assert.match(overlays, /<AgentLifecyclePopover/);
+  assert.match(settings, /<AgentSettingsSection/);
+  assert.match(settings, /<NodeManagerPanel[\s\S]*embedded/);
   assert.match(settings, /<FileTreeSessionNamingPopover/);
 });

@@ -10,8 +10,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/nodes"
@@ -142,5 +144,47 @@ func TestRelayServiceOnTunnelDownKeepsRecord(t *testing.T) {
 	svc.OnTunnelDown(context.Background(), "hasee-01")
 	if got := nodeStore.List(); len(got) != 1 {
 		t.Fatalf("断开后记录被删了：%+v", got)
+	}
+}
+
+// 改尾名只动 relay 地址，不改节点显示名，也不需要对方重连：转发按 edges 表查名字。
+func TestRelayServiceRenamesTailAndUpdatesNodeURL(t *testing.T) {
+	svc, nodeStore := newRelayServiceFixture(t, "https://home.example.com/mindfs")
+	ctx := context.Background()
+	if _, err := svc.store.ObserveEdge(ctx, "pc", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	svc.OnTunnelUp(ctx, "pc", "edge-pc", "", "edge")
+
+	relayURL, err := svc.RenameRelay(ctx, "pc", "pc-office")
+	if err != nil {
+		t.Fatalf("RenameRelay: %v", err)
+	}
+	if relayURL != "https://home.example.com/mindfs/relay/pc-office" {
+		t.Fatalf("relayURL = %q", relayURL)
+	}
+	if edge, err := svc.store.EdgeByRelayName(ctx, "pc-office"); err != nil || edge.InstanceID != "pc" {
+		t.Fatalf("按新名字查不到 pc：edge=%+v err=%v", edge, err)
+	}
+	got := nodeStore.List()
+	if len(got) != 1 || got[0].RelayURL != relayURL {
+		t.Fatalf("节点表 relay 地址没跟着换：%+v", got)
+	}
+	if got[0].Name == "pc-office" {
+		t.Fatalf("改 relay 尾名不应改节点显示名：%+v", got[0])
+	}
+}
+
+func TestRelayServiceRenameRejectsInvalidAndUnknown(t *testing.T) {
+	svc, _ := newRelayServiceFixture(t, "https://home.example.com/mindfs")
+	ctx := context.Background()
+	if _, err := svc.RenameRelay(ctx, "ghost", "ghost-office"); !errors.Is(err, controlsync.ErrEdgeNotFound) {
+		t.Fatalf("未登记设备 err = %v，want ErrEdgeNotFound", err)
+	}
+	if _, err := svc.store.ObserveEdge(ctx, "pc", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RenameRelay(ctx, "pc", "Bad Name"); !errors.Is(err, controlsync.ErrRelayNameInvalid) {
+		t.Fatalf("非法名字 err = %v，want ErrRelayNameInvalid", err)
 	}
 }

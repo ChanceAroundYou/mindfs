@@ -51,6 +51,11 @@ func rolePayload(role nodeinfo.Role) map[string]any {
 func (h *HTTPHandler) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	body := rolePayload(h.NodeRole)
 	body["ok"] = true
+	// 版本随健康检查公开：关于页要按节点列出各客户端版本，worker 不提供控制面
+	// （/api/node-info 会 403），只有 /health 是每台机器都回得出来的端点。
+	if v := strings.TrimSpace(h.Version); v != "" {
+		body["version"] = v
+	}
 	// instanceId 让前端在探活时顺手学到这台设备的控制面身份，用于把 relay 通道
 	// 并回节点表里同一台机器的既有行。主控/worker 没有 instance id，不带这个键。
 	if id := strings.TrimSpace(h.InstanceID); id != "" {
