@@ -20,6 +20,7 @@ import {
   type NodeConnection,
 } from "../../services/net/nodeRegistry";
 import { markNodeReachable, markNodeUnreachable } from "../../services/net/nodeHealth";
+import { fetchTakeoverEligibility, type NodeTakeoverEligibility } from "../../services/net/nodeEligibility";
 
 type ProbeStatus = "checking" | "online" | "offline";
 
@@ -97,6 +98,7 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
   // 角色探测结果：nodeId → 归一角色。worker 按配置不提供前端，前端入口据此隐藏；
   // controller / edge 照常显示。空表表示尚未探到，不做任何角色判断。
   const [nodeRoles, setNodeRoles] = React.useState<Record<string, NormalizedNodeRole>>({});
+  const [takeoverEligibility, setTakeoverEligibility] = React.useState<Record<string, NodeTakeoverEligibility>>({});
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftName, setDraftName] = React.useState("");
   const [draftUrl, setDraftUrl] = React.useState("");
@@ -138,21 +140,37 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     );
   }, []);
 
+  // 接管资格由服务端按与 transfer create 相同的校验回答；前端自己只看得到
+  // role/instanceId，无法知道 relay 凭据是否仍有效。拉取失败时保留空表，
+  // UI 回落到旧判据（有 instanceId 即可点），并由 create 的错误兜底。
+  const refreshEligibility = React.useCallback(async () => {
+    try {
+      const list = await fetchTakeoverEligibility();
+      setTakeoverEligibility(Object.fromEntries(list.map((item) => [item.id, item])));
+    } catch {
+      setTakeoverEligibility({});
+    }
+  }, []);
+
   const refreshSpin = useRefreshSpin(async () => {
     await onRefreshAll?.();
-    await runProbe();
+    await Promise.all([runProbe(), refreshEligibility()]);
   });
 
   // 订阅节点变化（自己增删改、或别的设备经 WS 改了节点列表都会触发）
   React.useEffect(() => {
-    const handler = () => bumpNodesVersion();
+    const handler = () => {
+      bumpNodesVersion();
+      void refreshEligibility();
+    };
     window.addEventListener("mindfs:nodes-changed", handler);
     return () => window.removeEventListener("mindfs:nodes-changed", handler);
-  }, []);
+  }, [refreshEligibility]);
 
   React.useEffect(() => {
     void runProbe();
-  }, [runProbe]);
+    void refreshEligibility();
+  }, [runProbe, refreshEligibility]);
 
   // 外部点击关闭（沿用原 popover 的做法）
   React.useEffect(() => {
@@ -331,6 +349,32 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     return null;
   };
 
+  // 接管按钮的可用性以服务端资格为准；接口不可用时退回旧判据。
+  const canTakeOver = (node: NodeConnection): boolean => {
+    if (isSelfNodeConnection(node)) return false;
+    const info = takeoverEligibility[node.id];
+    if (!info) return !!String(node.instanceId || "").trim();
+    return info.canTakeOver;
+  };
+
+  // 不可接管的可读原因。self / 可接管 / 未知都不显示，避免正常行挂噪音。
+  const takeoverReason = (node: NodeConnection): string => {
+    const info = takeoverEligibility[node.id];
+    if (!info || info.canTakeOver || info.reason === "self") return "";
+    switch (info.reason) {
+      case "no_instance":
+        return t("nodeManager.takeoverReasonNoInstance");
+      case "unknown_role":
+        return t("nodeManager.takeoverReasonUnknownRole");
+      case "not_registered":
+        return t("nodeManager.takeoverReasonNotRegistered");
+      case "controller":
+        return t("nodeManager.takeoverReasonController");
+      default:
+        return "";
+    }
+  };
+
   const nodes = getNodes();
 
   React.useEffect(() => {
@@ -367,6 +411,12 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     const role = nodeRole(node);
     if (!instanceId || (role !== "worker" && role !== "edge")) {
       setPromoteError(t("nodeManager.promoteUnavailable"));
+      return;
+    }
+    // 服务端说不可接管时不要发请求：失败原因已经能在行内读到。
+    const eligibility = takeoverEligibility[node.id];
+    if (eligibility && !eligibility.canTakeOver) {
+      setPromoteError(takeoverReason(node) || t("nodeManager.promoteUnavailable"));
       return;
     }
     const confirmed = await confirmDialog({
@@ -485,6 +535,8 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
     handleMove,
     handleDelete,
     handleAdd,
+    canTakeOver,
+    takeoverReason,
     startPromote,
     commitPromote,
     cancelPromote,

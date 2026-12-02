@@ -152,6 +152,8 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
     handleMove,
     handleDelete,
     handleAdd,
+    canTakeOver,
+    takeoverReason,
     startPromote,
     commitPromote,
     cancelPromote,
@@ -225,6 +227,23 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
                   }}
                 >
                   {role.text}
+                </span>
+              ) : null}
+              {!editing && isSelf ? (
+                <span
+                  title={t("nodeManager.thisNodeHint")}
+                  style={{
+                    flex: "0 0 auto",
+                    fontSize: 10,
+                    lineHeight: "16px",
+                    padding: "0 5px",
+                    borderRadius: 4,
+                    color: "var(--text-secondary)",
+                    background: "var(--bg-hover, rgba(127,127,127,0.12))",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("nodeManager.thisDevice")}
                 </span>
               ) : null}
               {!editing ? (
@@ -328,45 +347,69 @@ export function NodeManagerPanel({ onClose, onRefreshAll, embedded = false }: No
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", gap: 2, marginLeft: "auto", justifyContent: "flex-end" }}>
-                {!isSelf && (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
-                  <Button
-                    variant="secondary"
-                    icon={<PromoteIcon />}
-                    disabled={promoteBusy || !!promote || !node.instanceId}
-                    onClick={() => void startPromote(node)}
-                  >
-                    {t("nodeManager.promote")}
-                  </Button>
-                ) : null}
-                <IconButton
-                  label={t("common.edit")}
-                  onClick={() => startEdit(node)}
-                  icon={<PencilIcon size={13} />}
-                />
-                {!isSelf ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  gap: 4,
+                  marginLeft: "auto",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
+                  {!isSelf && (nodeRole(node) === "worker" || nodeRole(node) === "edge") ? (
+                    <Button
+                      variant="secondary"
+                      icon={<PromoteIcon />}
+                      disabled={promoteBusy || !!promote || !canTakeOver(node)}
+                      title={takeoverReason(node) || undefined}
+                      onClick={() => void startPromote(node)}
+                    >
+                      {t("nodeManager.promote")}
+                    </Button>
+                  ) : null}
                   <IconButton
-                    label={t("common.delete")}
-                    onClick={() => void handleDelete(node)}
-                    icon={<TrashIcon size={13} />}
-                    style={{ color: "#dc2626" }}
+                    label={t("common.edit")}
+                    onClick={() => startEdit(node)}
+                    icon={<PencilIcon size={13} />}
                   />
-                ) : null}
-                {nodes.length > 1 ? (
-                  <>
+                  {!isSelf ? (
                     <IconButton
-                      label={t("nodeManager.moveUp")}
-                      disabled={!canMoveUp}
-                      onClick={() => void handleMove(node, "up")}
-                      icon={<MoveIcon direction="up" />}
+                      label={t("common.delete")}
+                      onClick={() => void handleDelete(node)}
+                      icon={<TrashIcon size={13} />}
+                      style={{ color: "#dc2626" }}
                     />
-                    <IconButton
-                      label={t("nodeManager.moveDown")}
-                      disabled={!canMoveDown}
-                      onClick={() => void handleMove(node, "down")}
-                      icon={<MoveIcon direction="down" />}
-                    />
-                  </>
+                  ) : null}
+                  {nodes.length > 1 ? (
+                    <>
+                      <IconButton
+                        label={t("nodeManager.moveUp")}
+                        disabled={!canMoveUp}
+                        onClick={() => void handleMove(node, "up")}
+                        icon={<MoveIcon direction="up" />}
+                      />
+                      <IconButton
+                        label={t("nodeManager.moveDown")}
+                        disabled={!canMoveDown}
+                        onClick={() => void handleMove(node, "down")}
+                        icon={<MoveIcon direction="down" />}
+                      />
+                    </>
+                  ) : null}
+                </div>
+                {!isSelf && takeoverReason(node) ? (
+                  <div
+                    style={{
+                      fontSize: 10,
+                      lineHeight: "14px",
+                      color: "var(--text-secondary)",
+                      textAlign: "right",
+                      maxWidth: 280,
+                    }}
+                  >
+                    {t("nodeManager.takeoverUnavailable", { reason: takeoverReason(node) })}
+                  </div>
                 ) : null}
               </div>
             )}

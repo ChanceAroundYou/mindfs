@@ -32,10 +32,11 @@ type fakeTransferService struct {
 	snapshot controlsync.ControlPlaneSnapshot
 	aborted  bool
 
-	onCreate func(controlsync.Transfer)
-	onReady  func(controlsync.Transfer)
-	onCommit func(controlsync.Transfer)
-	onAbort  func(controlsync.Transfer)
+	onCreate  func(controlsync.Transfer)
+	onReady   func(controlsync.Transfer)
+	onCommit  func(controlsync.Transfer)
+	onAbort   func(controlsync.Transfer)
+	canTarget func(instanceID, role string) bool
 }
 
 func (f *fakeTransferService) Create(_ context.Context, req controlsync.TransferCreate) (controlsync.Transfer, error) {
@@ -87,6 +88,12 @@ func (f *fakeTransferService) Abort(context.Context, string, string) (controlsyn
 		f.onAbort(f.tr)
 	}
 	return f.tr, nil
+}
+func (f *fakeTransferService) CanTarget(_ context.Context, instanceID, role string) (bool, error) {
+	if f.canTarget != nil {
+		return f.canTarget(instanceID, role), nil
+	}
+	return instanceID != "" && (role == "worker" || role == "edge"), nil
 }
 func (f *fakeTransferService) MarkSnapshot(_ context.Context, _ string, rev int64) (controlsync.Transfer, error) {
 	f.tr.State = controlsync.TransferSnapshot

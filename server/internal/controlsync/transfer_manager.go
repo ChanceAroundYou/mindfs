@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -90,6 +91,12 @@ func (m *TransferManager) Abort(ctx context.Context, id string, reason string) (
 		m.hooks.OnAbort(tr)
 	}
 	return tr, nil
+}
+
+// CanTarget 报告某实例当前是否能作为交接目标，用的是 Create 同一套注册校验。
+// 前端需要它来区分「按钮能点」与「服务端真的会接受」，两者在生产上曾不一致。
+func (m *TransferManager) CanTarget(ctx context.Context, instanceID, role string) (bool, error) {
+	return m.store.registeredTransferTarget(ctx, strings.TrimSpace(instanceID), strings.ToLower(strings.TrimSpace(role)))
 }
 
 func (m *TransferManager) IsActiveTarget(ctx context.Context, instanceID string) bool {

@@ -28,6 +28,8 @@ type ControllerTransferService interface {
 	Ready(ctx context.Context, id string) (controlsync.Transfer, error)
 	Commit(ctx context.Context, id string) (controlsync.Transfer, error)
 	Abort(ctx context.Context, id string, reason string) (controlsync.Transfer, error)
+	// CanTarget 与 Create 使用同一套目标资格校验，供节点管理展示可用性。
+	CanTarget(ctx context.Context, instanceID, role string) (bool, error)
 	MarkSnapshot(ctx context.Context, id string, rev int64) (controlsync.Transfer, error)
 	IsActiveTarget(ctx context.Context, instanceID string) bool
 	Snapshot(ctx context.Context, registry *controlsync.Registry, baseRev int64) (controlsync.ControlPlaneSnapshot, error)
