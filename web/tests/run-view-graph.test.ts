@@ -72,6 +72,31 @@ test("run group shows workflow identity and defaults to the execution graph", ()
 
 // 旧 Run 没有版本，也没有图快照：不能编一个工作流名，也不能假装有图；
 // 退回时间线，表头给一句「未记录工作流」。
+// 旧后端只回 version、不回 workflow_id/name/source：表头仍要能说清用了哪个
+// 工作流，不能退化成「未记录」。
+test("workflow identity falls back to the version id when the backend does not send meta", () => {
+  const html = renderGroup({
+    run: {
+      id: "run-version-only",
+      task_id: "task-1",
+      version: "workflow-mesh:v3",
+      revision: 1,
+      graph: { nodes: [{ id: "a", name: "执行", kind: "agent" }], edges: [] },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:10Z",
+    },
+    nodeRuns: [],
+    nodeNames: { a: "执行" },
+    nodeKinds: { a: "agent" },
+    round: 1,
+  });
+
+  assert.match(html, />mesh</, "workflow id is readable after stripping the generic prefix");
+  assert.match(html, /v3/);
+  assert.ok(html.includes(translateNow("task.runView.source.published")), "a version id means published");
+  assert.doesNotMatch(html, new RegExp(translateNow("task.runView.unknownWorkflow")));
+});
+
 test("legacy run without graph falls back to the timeline and says so", () => {
   const html = renderGroup({
     run: {

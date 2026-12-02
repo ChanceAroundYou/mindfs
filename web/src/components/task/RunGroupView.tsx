@@ -33,6 +33,11 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
   const statusColor = taskStatusColor(status);
   const { done, total } = runDoneCount(run.graph, run.node_states, nodeRuns);
   const version = runVersionLabel(run.version);
+  // 后端会解析工作流身份，但旧后端/边控副本可能还没有这两个字段；版本 id
+  // 本身就带 workflow id，前端按同一约定回退，前端不必等版本升级才能显示。
+  const identity = versionIdentity(run.version);
+  const workflowID = (run.workflow_id ?? "").trim() || identity.id;
+  const source = (run.workflow_source ?? "").trim() || identity.source;
   const durationMs = runDurationMs(run, nodeRuns);
   const durationText = durationMs === null ? "" : formatDuration(durationMs, t);
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
@@ -44,10 +49,10 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
       <div style={headerStyle}>
         <span style={{ ...dotStyle, background: statusColor }} aria-hidden />
         <span data-testid="run-workflow-name" style={titleStyle}>
-          {workflowName(run.workflow_name, run.workflow_id, run.workflow_source, t)}
+          {workflowName(run.workflow_name, workflowID, source, t)}
         </span>
         {version ? <span style={chipStyle}>{version}</span> : null}
-        {run.workflow_source === "published" ? (
+        {source === "published" ? (
           <span style={chipStyle}>{t("task.runView.source.published")}</span>
         ) : null}
         <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
@@ -133,6 +138,14 @@ function workflowName(
   if (cleanID && cleanID !== "adhoc") return cleanID.replace(/^workflow-/, "");
   if (source === "adhoc" || cleanID === "adhoc") return t("task.runView.adhocWorkflow");
   return t("task.runView.unknownWorkflow");
+}
+
+function versionIdentity(version: string | undefined): { id: string; source: string } {
+  const raw = (version ?? "").trim();
+  if (!raw) return { id: "", source: "" };
+  if (raw.startsWith("adhoc:")) return { id: "adhoc", source: "adhoc" };
+  const idx = raw.lastIndexOf(":");
+  return { id: idx > 0 ? raw.slice(0, idx) : raw, source: "published" };
 }
 
 function formatDuration(ms: number, t: I18nContextValue["t"]): string {
