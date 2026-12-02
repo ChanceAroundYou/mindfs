@@ -139,7 +139,9 @@ test("运行视图逐轮渲染，多轮时带轮次标签", () => {
   assert.match(entry, /groups\.map\(/, "every round must get its own block");
   assert.match(entry, /run-round-\$\{group\.round\}/, "each block must be identifiable by round");
   assert.match(entry, /task\.runTimeline\.roundLabel/, "multi-round blocks must say which round they are");
-  assert.match(entry, /trajectory=\{group\.trajectory\}/, "each round passes its trajectory to RunTimeline");
+  assert.match(entry, /<RunGroupView[\s\S]*group=\{group\}/, "each round passes its data to the run group view");
+  const groupView = read("../src/components/task/RunGroupView.tsx");
+  assert.match(groupView, /trajectory=\{group\.trajectory\}/, "each round passes its trajectory to RunTimeline");
 });
 
 const renderRow = (props) =>

@@ -61,9 +61,17 @@ export type WorkflowRunPayload = {
   task_id: string;
   version?: string;
   revision: number;
-  graph?: { nodes?: Array<{ id: string; name?: string; kind?: string }>; edges?: unknown[] };
+  graph?: {
+    nodes?: Array<{ id: string; name?: string; kind?: string }>;
+    edges?: Array<{ from?: string; to?: string; route?: string }>;
+  };
   node_states?: Record<string, string>;
   node_outputs?: Record<string, Record<string, unknown>>;
+  /** 运行视图表头：这一轮用的是哪个工作流（后端解析版本 id 得到）。 */
+  workflow_id?: string;
+  workflow_name?: string;
+  /** published | adhoc；旧 Run 没有版本时为空。 */
+  workflow_source?: string;
   created_at?: string;
   updated_at?: string;
 };

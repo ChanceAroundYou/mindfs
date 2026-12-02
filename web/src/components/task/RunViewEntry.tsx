@@ -2,6 +2,7 @@ import React from "react";
 import { taskStatusColor, taskStatusLabel } from "../../app/appTask";
 import { useI18n } from "../../i18n/index";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
+import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
 import { runHistoryGroups } from "./runTimelineModel";
 import { useRunViewEntry } from "./useRunViewEntry";
@@ -110,11 +111,8 @@ export function RunViewEntry({
                     {t("task.runTimeline.roundLabel", { n: group.round })}
                   </div>
                 ) : null}
-                <RunTimeline
-                  nodeRuns={group.nodeRuns}
-                  nodeNames={group.nodeNames}
-                  nodeKinds={group.nodeKinds}
-                  trajectory={group.trajectory}
+                <RunGroupView
+                  group={group}
                   onOpenSession={onOpenSession}
                   decidingNodeRunId={decidingNodeRunId}
                   onDecideGate={(nodeRun, decision) => void decideGate(nodeRun, decision)}

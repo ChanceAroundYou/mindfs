@@ -13,6 +13,9 @@ import (
 // Run 的 workflow_id 列有一个可读的前缀，和目录里的条目一眼能分开。
 const routerAdhocWorkflowID = "adhoc"
 
+// AdhocWorkflowID 暴露临时 workflow 的占位 ID，供 HTTP 层在运行视图里标注来源。
+func AdhocWorkflowID() string { return routerAdhocWorkflowID }
+
 // Router 当场起草 workflow（W3）的边界。
 //
 // 用户裁定：项目级、临时使用的 workflow 可以自由生成，固化或提升到全局才需要

@@ -121,6 +121,17 @@ export const zhCNTasks = {
   "task.runTimeline.step.unknown": "步骤",
   // 一个任务可能跑过多轮运行；多轮时按轮次分块展示，这是块标题。
   "task.runTimeline.roundLabel": "第 {n} 轮",
+  // 运行视图默认看执行图：表头回答「用了哪个工作流」，时间线降为第二视图。
+  "task.runView.graph": "执行图",
+  "task.runView.timeline": "时间线",
+  "task.runView.summary": "{done}/{total} 节点完成",
+  "task.runView.parallel": "{n} 路并行",
+  "task.runView.source.published": "已发布",
+  "task.runView.adhocWorkflow": "临时工作流",
+  "task.runView.unknownWorkflow": "未记录工作流",
+  "task.runView.graphUnavailable": "这一轮没有图快照，只能看时间线",
+  "task.runView.nodePending": "该节点尚未执行",
+  "task.runView.selectNode": "点击节点查看详情",
   // NodeRun 独有的三个状态（任务状态词表里没有，任务状态守卫钉住不许加进 task.status.*）
   "task.runTimeline.status.queued": "排队中",
   "task.runTimeline.status.skipped": "已跳过",

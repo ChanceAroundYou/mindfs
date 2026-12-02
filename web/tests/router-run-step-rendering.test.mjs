@@ -69,9 +69,9 @@ test("step kinds use the RunTimeline localization keys with a safe fallback", ()
 
 test("run history still forwards the whole trajectory to the timeline", () => {
   const model = read("src/components/task/runTimelineModel.ts");
-  const entry = read("src/components/task/RunViewEntry.tsx");
   assert.match(model, /trajectory: run\.trajectory/);
-  assert.match(entry, /trajectory=\{group\.trajectory\}/);
+  const groupView = read("src/components/task/RunGroupView.tsx");
+  assert.match(groupView, /trajectory=\{group\.trajectory\}/);
 });
 
 test("RunTimeline nests labeled Step rows under each Agent Turn and collapses raw event IDs", () => {

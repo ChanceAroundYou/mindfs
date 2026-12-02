@@ -19535,6 +19535,12 @@ groups:
       - web/src/components/task/useRunViewEntry.ts
       - web/src/components/task/RunTimeline.tsx
       - web/src/components/task/runTimelineModel.ts
+      # 2026-12-03：运行视图改为「摘要 + 可展开执行图」，表头显示工作流名/版本/来源。
+      - web/src/components/task/RunGroupView.tsx
+      - web/src/components/task/RunGraphView.tsx
+      - web/src/components/task/runGraphModel.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
       - web/src/shared/taskComments.ts
       - server/internal/api/http_workflow_node_runs.go
       # 2026-11-30 对账：补登本分支已提交但此前只被其它组宽泛命中的精确路径。
@@ -19574,6 +19580,10 @@ groups:
       - web/tests/run-timeline-readable.test.mjs
       - web/tests/run-timeline-human-gate.test.mjs
       - web/tests/task-detail-open-session-closes-panel.test.mjs
+      # 2026-12-03：执行图分层/并行度、工作流身份与旧 Run 回退。
+      - web/tests/run-graph-model.test.ts
+      - web/tests/run-view-graph.test.ts
+      - server/internal/api/http_workflow_node_runs_test.go
       # 2026-11-30 对账：把本分支新增测试逐条登记，含 G-TA 跨触发去重用例的 G-TB 归属。
       - server/internal/api/http_tasks_overview_card_parity_test.go
       - server/internal/api/scheduled_workflow_test.go
@@ -19607,6 +19617,10 @@ groups:
       - 'web/src/components/task/TaskInspectEntries.tsx:export function TaskInspectEntries'
       - 'web/src/components/task/RunViewEntry.tsx:export function RunViewEntry'
       - 'web/src/components/task/RunTimeline.tsx:export function RunTimeline'
+      - 'web/src/components/task/RunGraphView.tsx:export function RunGraphView'
+      - 'web/src/components/task/runGraphModel.ts:export function buildRunGraphLayout'
+      - 'web/src/components/task/RunGroupView.tsx:function workflowName('
+      - 'server/internal/api/http_workflow_node_runs.go:WorkflowSource string'
       - 'server/internal/kanban/router_event_store.go:parent_turn_id     TEXT NOT NULL DEFAULT'
       - 'server/internal/kanban/router_event_store.go:uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID'
       - 'server/internal/kanban/router_run_projection.go:type RouterStep struct'

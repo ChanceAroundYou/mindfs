@@ -114,9 +114,15 @@ test("the run-view hook decides once and refreshes the run afterwards", () => {
 
   const entry = read("../src/components/task/RunViewEntry.tsx");
   assert.match(entry, /runHistoryGroups\(/, "node kinds come from each round's run snapshot");
-  assert.match(entry, /nodeKinds=\{/, "RunTimeline receives the node kinds");
-  assert.match(entry, /onDecideGate=\{/, "RunTimeline receives the decision callback");
-  assert.match(entry, /decidingNodeRunId=\{/, "RunTimeline receives the busy state");
+  assert.match(entry, /<RunGroupView[\s\S]*group=\{group\}/, "each round is rendered by the run group view");
+  assert.match(entry, /onDecideGate=\{/, "the decision callback reaches each round");
+  assert.match(entry, /decidingNodeRunId=\{/, "the busy state reaches each round");
+
+  // 每轮的分块视图负责把节点类型与审批/忙碌状态交给叶子视图（图与时间线）。
+  const groupView = read("../src/components/task/RunGroupView.tsx");
+  assert.match(groupView, /nodeKinds=\{nodeKinds\}/, "RunTimeline receives the node kinds");
+  assert.match(groupView, /onDecideGate=\{onDecideGate\}/, "RunTimeline receives the decision callback");
+  assert.match(groupView, /decidingNodeRunId=\{decidingNodeRunId\}/, "RunTimeline receives the busy state");
 });
 
 test("human-gate labels are defined in both locales", () => {

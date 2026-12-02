@@ -67,8 +67,11 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	var out struct {
 		NodeRuns []kanban.NodeRun `json:"node_runs"`
 		Runs     []struct {
-			ID       string           `json:"id"`
-			NodeRuns []kanban.NodeRun `json:"node_runs"`
+			ID             string           `json:"id"`
+			NodeRuns       []kanban.NodeRun `json:"node_runs"`
+			WorkflowID     string           `json:"workflow_id"`
+			WorkflowName   string           `json:"workflow_name"`
+			WorkflowSource string           `json:"workflow_source"`
 		} `json:"runs"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -79,6 +82,14 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	}
 	if out.Runs[0].ID != engine.WorkflowRunID || out.Runs[1].ID != round2.ID {
 		t.Fatalf("runs order = %q,%q want oldest first", out.Runs[0].ID, out.Runs[1].ID)
+	}
+	// 运行视图表头需要知道「用了哪个工作流」：版本 id 要解析回 workflow_id/名字；
+	// 没有版本的旧 Run 不能凭空编一个来源。
+	if out.Runs[0].WorkflowID != "wf2" || out.Runs[0].WorkflowName != "wf2" || out.Runs[0].WorkflowSource != "published" {
+		t.Fatalf("published run meta = %+v, want wf2/published", out.Runs[0])
+	}
+	if out.Runs[1].WorkflowID != "" || out.Runs[1].WorkflowName != "" || out.Runs[1].WorkflowSource != "" {
+		t.Fatalf("legacy run meta = %+v, want empty", out.Runs[1])
 	}
 	if len(out.Runs[1].NodeRuns) != 1 || out.Runs[1].NodeRuns[0].SessionKey != "session-round-2" {
 		t.Fatalf("round2 node runs = %+v", out.Runs[1].NodeRuns)
