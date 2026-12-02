@@ -55,6 +55,9 @@ React.useEffect(() => {
 
 const chooseAgentForConfig = React.useCallback(async (agentName: string) => {
   setAgentConfigAgent(agentName);
+  // 换 Agent 时清掉上一个 Agent 的备份表单默认值，避免把文件来源/环境变量带错。
+  setAgentConfigFileSourcesBody("");
+  setAgentConfigEnvBody("");
   setAgentConfigError("");
   setAgentConfigBusy(true);
   try {
