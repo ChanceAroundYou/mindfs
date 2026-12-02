@@ -18,8 +18,8 @@ test("接管资格由服务端判定，UI 显示不可用原因", () => {
   const hook = read("src/components/account/useNodeManagerPanel.ts");
   const panel = read("src/components/account/NodeManagerPanel.tsx") + read("src/components/account/NodeManagerRow.tsx");
   const service = read("src/services/net/nodeEligibility.ts");
-  const zh = read("src/i18n/locales/zh-CN-workspace.ts");
-  const en = read("src/i18n/locales/en-US-workspace.ts");
+  const zh = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");
+  const en = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
 
   // ——— 服务端：主控行补角色，但不回写共享节点表 ———
   const stampStart = serverNodes.indexOf("func (h *HTTPHandler) stampSelfRole");

@@ -54,8 +54,8 @@ test("node-relay-name", async () => {
     "未登记 relay 的设备给出提示，而不是空输入框",
   );
 
-  const zh = read("src/i18n/locales/zh-CN-workspace.ts");
-  const en = read("src/i18n/locales/en-US-workspace.ts");
+  const zh = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");
+  const en = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
   for (const key of ["relayLabel", "relayTailPlaceholder", "relayNameInvalid", "relayNotRegistered"]) {
     assert.match(zh, new RegExp(`"nodeManager\\.${key}"`), `zh 缺少 nodeManager.${key}`);
     assert.match(en, new RegExp(`"nodeManager\\.${key}"`), `en 缺少 nodeManager.${key}`);

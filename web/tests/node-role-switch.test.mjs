@@ -67,8 +67,8 @@ test("node-role-switch", async () => {
   assert.match(row, /ariaLabel=\{t\("nodeManager\.roleSwitchLabel"\)\}/, "选择器要可被读屏识别");
   assert.match(row, /\{ value: "controller", label: t\("nodeManager\.roleController"\) \}/, "下拉里要有主控选项");
 
-  const zh = read("src/i18n/locales/zh-CN-workspace.ts");
-  const en = read("src/i18n/locales/en-US-workspace.ts");
+  const zh = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");
+  const en = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
   for (const key of [
     "roleSwitchLabel",
     "roleSwitchHint",

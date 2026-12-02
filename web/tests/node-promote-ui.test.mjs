@@ -10,8 +10,8 @@ test("node-promote-ui", () => {
     + read("src/components/account/useNodePromote.ts");
   const panel = read("src/components/account/NodeManagerPanel.tsx")
     + read("src/components/account/NodeManagerRow.tsx");
-  const zh = read("src/i18n/locales/zh-CN-workspace.ts");
-  const en = read("src/i18n/locales/en-US-workspace.ts");
+  const zh = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");
+  const en = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
 
   assert.match(hook, /controlPath\("\/api\/control-plane\/bindings"\)/, "交接账户集合从权威绑定读取");
   assert.match(hook, /controlPath\("\/api\/control-plane\/transfer"\)/, "主控面板调用创建交接");

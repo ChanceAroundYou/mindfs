@@ -135,8 +135,8 @@ assert.match(panel, /403\/404/, "403/404 分支必须明确处理（远程访问
 assert.match(panel, /setPhase\("hidden"\)/, "403/404 或网络失败必须静默隐藏整段");
 
 // ——— i18n：角色与身份区键两侧都有 ———
-const zhWorkspace = read("src/i18n/locales/zh-CN-workspace.ts");
-const enWorkspace = read("src/i18n/locales/en-US-workspace.ts");
+const zhWorkspace = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");
+const enWorkspace = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
 for (const key of ["nodeManager.roleController", "nodeManager.roleEdge"]) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   assert.match(zhWorkspace, new RegExp(`"${escaped}"`), `zh-CN 缺少 ${key}`);

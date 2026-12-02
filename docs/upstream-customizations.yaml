@@ -19257,7 +19257,7 @@ groups:
       - 'server/app/server.go:go startTransferPoller(ctx, localAdmin)'
       - 'web/src/components/account/useNodePromote.ts:const startPromote = async (node: NodeConnection) => {'
       - 'web/src/components/account/nodeManagerUi.tsx:function PromoteIcon(): React.ReactElement {'
-      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级；目标节点需在本机确认。继续？"'
+      - 'web/src/i18n/locales/zh-CN-nodes.ts:"nodeManager.promoteConfirm": "把全部账户与配置迁到「{name}」，原主控将降级；目标节点需在本机确认。继续？"'
   - id: G-TV
     title: "pc 节点 Claude Code 已安装却从 agent 列表消失（S4U 服务 PATH 缺 %USERPROFILE%\\.local\\bin）"
     kind: fix
@@ -19940,7 +19940,7 @@ groups:
       - 'web/src/components/account/useNodeManagerPanel.ts:const canTakeOver = (node: NodeConnection): boolean'
       - 'web/src/components/account/NodeManagerRow.tsx:!canTakeOver(node)'
       - 'web/src/components/account/NodeManagerRow.tsx:takeoverUnavailable", { reason: takeoverReason(node) }'
-      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.takeoverReasonNotRegistered"'
+      - 'web/src/i18n/locales/zh-CN-nodes.ts:"nodeManager.takeoverReasonNotRegistered"'
       - 'web/tests/node-takeover-eligibility.test.mjs:接管资格由服务端判定'
   - id: G-UN
     title: "节点管理支持在线改 relay 尾名，直连地址完全自由输入"
@@ -19982,7 +19982,7 @@ groups:
       - 'web/src/services/net/nodeRelay.ts:relay-name'
       - 'web/src/components/account/useNodeManagerPanel.ts:const RELAY_TAIL_RE'
       - 'web/src/components/account/NodeManagerRow.tsx:{relayParts(node).base}'
-      - 'web/src/i18n/locales/zh-CN-workspace.ts:"nodeManager.relayNotRegistered"'
+      - 'web/src/i18n/locales/zh-CN-nodes.ts:"nodeManager.relayNotRegistered"'
       - 'web/tests/node-relay-name.test.mjs:改名必须打控制面的节点 relay-name 接口'
 
   - id: G-UO
@@ -20015,6 +20015,8 @@ groups:
       - web/src/i18n/locales/en-US-workspace.ts
       - web/tests/node-role-switch.test.mjs
       - web/tests/node-manager-panel.test.mjs
+      - web/src/i18n/locales/zh-CN-nodes.ts
+      - web/src/i18n/locales/en-US-nodes.ts
     tests:
       - server/internal/controlsync/relay_command_test.go
       - server/internal/api/relay_e2e_test.go
