@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/promptstore"
 )
 
 func newTestPromptsDomain(t *testing.T, configDir string) *PromptsDomain {
@@ -21,14 +21,14 @@ func newTestPromptsDomain(t *testing.T, configDir string) *PromptsDomain {
 func TestPromptsDomainSnapshotKeysByAccountAndText(t *testing.T) {
 	dir := t.TempDir()
 	domain := newTestPromptsDomain(t, dir)
-	mainStore, err := usecase.NewPromptStoreAt(dir)
+	mainStore, err := promptstore.NewAt(dir)
 	if err != nil {
 		t.Fatalf("NewPromptStoreAt: %v", err)
 	}
 	if _, err := mainStore.Append("总结这次改动"); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	otherStore, err := usecase.NewPromptStoreAt(dir + "/users/u_abc")
+	otherStore, err := promptstore.NewAt(dir + "/users/u_abc")
 	if err != nil {
 		t.Fatalf("NewPromptStoreAt(other): %v", err)
 	}
@@ -62,7 +62,7 @@ func TestPromptsDomainSnapshotKeysByAccountAndText(t *testing.T) {
 
 func TestPromptsDomainApplyRoundTripAndTombstone(t *testing.T) {
 	sourceDir, targetDir := t.TempDir(), t.TempDir()
-	sourceStore, err := usecase.NewPromptStoreAt(sourceDir + "/users/u_abc")
+	sourceStore, err := promptstore.NewAt(sourceDir + "/users/u_abc")
 	if err != nil {
 		t.Fatalf("NewPromptStoreAt: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestPromptsDomainApplyRoundTripAndTombstone(t *testing.T) {
 	if err := domain.Apply(context.Background(), recs[0]); err != nil {
 		t.Fatalf("Apply 幂等: %v", err)
 	}
-	targetStore, err := usecase.NewPromptStoreAt(targetDir + "/users/u_abc")
+	targetStore, err := promptstore.NewAt(targetDir + "/users/u_abc")
 	if err != nil {
 		t.Fatalf("NewPromptStoreAt(target): %v", err)
 	}
@@ -131,7 +131,7 @@ func TestPromptsDomainRejectsKeyPayloadMismatch(t *testing.T) {
 	if err := domain.Apply(context.Background(), rec); err == nil {
 		t.Fatalf("key 与 payload 文本不一致居然被接受")
 	}
-	if items, err := usecase.NewPromptStoreAt(dir); err != nil {
+	if items, err := promptstore.NewAt(dir); err != nil {
 		t.Fatalf("NewPromptStoreAt: %v", err)
 	} else if loaded, err := items.Load(); err != nil || len(loaded) != 0 {
 		t.Fatalf("被拒的记录仍然写进了提示词库：%v (err=%v)", loaded, err)

@@ -7,12 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
 )
 
 type schedulerTestRegistry struct {
-	usecase.Registry
+	RootRegistry
 	root fs.RootInfo
 }
 

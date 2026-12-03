@@ -249,22 +249,15 @@ func loadGoSizeBaseline(path string) (map[string]int, error) {
 //   - api/usecase 不得反向导入 api；
 //   - 只有 api 与 app 可以导入 api/usecase。
 //
-// controlsync / scheduled 的两条反向边是 Phase 2 的清理目标；清理前用基线
-// 显式列出，新增反向边立即失败，清理后删掉基线行即可收紧。
+// Phase 2 之后 controlsync / scheduled 的反向边已切除（promptstore 叶子包 +
+// scheduled 本地 RootRegistry），这里不再保留基线，任何新反向边立即失败。
 func TestUsecaseLayerImportBoundary(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	const (
 		transportPkg = "mindfs/server/internal/api"
 		usecasePkg   = "mindfs/server/internal/api/usecase"
 	)
-	allowedUsecaseImporters := map[string]bool{
-		"server/internal/controlsync/domain_prompts.go":      true,
-		"server/internal/controlsync/domain_prompts_test.go": true,
-		"server/internal/scheduled/tasks_service.go":         true,
-		"server/internal/scheduled/workflow_runner_test.go":  true,
-	}
 	var violations []string
-	seen := map[string]bool{}
 	for _, dir := range []string{"cli", "server"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(file string, entry os.DirEntry, err error) error {
 			if err != nil {
@@ -292,21 +285,12 @@ func TestUsecaseLayerImportBoundary(t *testing.T) {
 				if strings.HasPrefix(rel, "server/internal/api/") || strings.HasPrefix(rel, "server/app/") {
 					continue
 				}
-				if allowedUsecaseImporters[rel] {
-					seen[rel] = true
-					continue
-				}
 				violations = append(violations, fmt.Sprintf("%s imports application package %s", rel, usecasePkg))
 			}
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
-		}
-	}
-	for rel := range allowedUsecaseImporters {
-		if !seen[rel] {
-			violations = append(violations, fmt.Sprintf("%s: import-boundary baseline entry is stale", rel))
 		}
 	}
 	if len(violations) > 0 {

@@ -20187,3 +20187,31 @@ groups:
       - 'server/internal/kanban/schema_test.go:func TestSchemaMigrationConvergesLegacyAndFresh'
       - 'server/internal/kanban/schema_test.go:func TestCanonicalTablesKeepEveryHistoricColumn'
       - 'server/internal/kanban/task_store_migrate.go:recordSchemaMigration(s.db, schemaStepTasks)'
+  - id: G-UT
+    title: 切除 controlsync / scheduled 对 api/usecase 的反向依赖
+    kind: arch
+    symptom: "提示词库实现嵌在 api/usecase，controlsync 的提示词同步只用到 Load/SetItem 却整包依赖应用层；scheduled 把 usecase.Registry 当类型，让纯后台服务反向依赖传输包下的应用层。"
+    why: "上游把 PromptStore 与 Registry 放在 api/usecase；合上游时新增的 import 会立刻把反向边带回来（门禁会红）。保留方式：PromptStore 留在 server/internal/promptstore 叶子包，scheduled 用本地 RootRegistry（只声明 GetRoot/ListRoots），app 侧 Registry 结构化满足。"
+    files:
+      - server/internal/promptstore/promptstore.go
+      - server/internal/promptstore/promptstore_test.go
+      - server/internal/api/usecase/prompts.go
+      - server/internal/api/usecase/candidates.go
+      - server/internal/api/usecase/candidates_registry_test.go
+      - server/internal/api/appcontext_services.go
+      - server/internal/controlsync/domain_prompts.go
+      - server/internal/controlsync/domain_prompts_test.go
+      - server/internal/scheduled/tasks_service.go
+      - server/internal/scheduled/workflow_runner_test.go
+      - server/internal/api/workspace_test.go
+    tests:
+      - server/internal/promptstore/promptstore_test.go
+      - server/internal/api/workspace_test.go
+      - server/internal/controlsync/domain_prompts_test.go
+      - server/internal/scheduled/workflow_runner_test.go
+    anchors:
+      - 'server/internal/promptstore/promptstore.go:package promptstore'
+      - 'server/internal/promptstore/promptstore.go:func Open(configDir string)'
+      - 'server/internal/scheduled/tasks_service.go:type RootRegistry interface'
+      - 'server/internal/api/workspace_test.go:func TestUsecaseLayerImportBoundary'
+      - 'server/internal/api/workspace_test.go:usecase import boundary violations'

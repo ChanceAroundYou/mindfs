@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/promptstore"
 )
 
 // promptPayload 是一条提示词记录的内容。账户名进载荷而不是只在 key 里：
@@ -37,7 +37,7 @@ type PromptsDomain struct {
 
 func NewPromptsDomain(configDir string) (*PromptsDomain, error) {
 	return newPromptsDomain(configDir, func(dir string) (promptStore, error) {
-		return usecase.NewPromptStoreAt(dir)
+		return promptstore.NewAt(dir)
 	})
 }
 
