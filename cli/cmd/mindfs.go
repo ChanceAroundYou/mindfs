@@ -501,6 +501,7 @@ func main() {
 			Args:                               os.Args[1:],
 			Profile:                            startupSel,
 			OnReady:                            onReady,
+			AgentConfigSyncEnabled:             agentConfigSyncEnabled(startupCfg),
 			NodeID:                             nodeID,
 			NodeName:                           nodeName,
 			AgentConfigPath:                    *agentConfigFlag,

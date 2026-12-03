@@ -20130,3 +20130,37 @@ groups:
       - 'web/tests/agent-settings-unified-menu.test.mjs:config details expose exactly two tabs'
       - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
       - 'web/tests/settings-page.test.mjs:env\(safe-area-inset-top'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UQ
+    title: "共享配置同步按节点关闭"
+    kind: feature
+    symptom: >-
+      节点配置里写 agent_config_sync.enabled=false 后，后台不再轮询 ~/.agents 的 Git
+      同步，配置页的同步区块整段消失；/api/agent-config/sync 返回 state=disabled，
+      手动触发返回 409。未配置该字段的节点行为不变。
+    why: >-
+      多节点共用同一个 Git 远端时，任何节点上的本地编辑都会被后台 runner 提交并推送，
+      临时需要冻结同步（升级或排查期间）却没有开关；删代码或删仓库会同时丢掉配置读取与
+      备份。单开一个配置位可以只关后台同步，保留本地配置与备份功能，恢复时改回 true 即可。
+    files:
+      - cli/cmd/startup.go
+      - cli/cmd/mindfs.go
+      - internal/codexsync/runner.go
+      - server/app/server.go
+      - server/internal/api/agent_config_sync_handlers.go
+      - web/src/shared/agentTypes.ts
+      - web/src/components/file/AgentConfigPopover.tsx
+    tests:
+      - cli/cmd/startup_agent_config_sync_test.go
+      - internal/codexsync/disable_test.go
+    anchors:
+      - 'cli/cmd/startup.go:json:"agent_config_sync"'
+      - 'cli/cmd/startup.go:func agentConfigSyncEnabled'
+      - 'internal/codexsync/runner.go:func Disable()'
+      - 'internal/codexsync/runner.go:shared configuration sync is disabled by configuration'
+      - 'server/app/server.go:opts.AgentConfigSyncEnabled != nil && !*opts.AgentConfigSyncEnabled'
+      - 'server/internal/api/agent_config_sync_handlers.go:result.State == "disabled"'
+      - 'web/src/shared/agentTypes.ts:"unavailable" | "disabled"'
+      - 'web/src/components/file/AgentConfigPopover.tsx:syncStatus?.state === "disabled"'

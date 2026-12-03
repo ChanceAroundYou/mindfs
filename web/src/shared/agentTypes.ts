@@ -81,7 +81,7 @@ export type AgentConfigHarnessInfo = {
 };
 
 export type AgentConfigSyncResult = {
-  state: "idle" | "syncing" | "synced" | "pending" | "conflict" | "invalid" | "unavailable";
+  state: "idle" | "syncing" | "synced" | "pending" | "conflict" | "invalid" | "unavailable" | "disabled";
   commit_ids?: string[];
   last_attempt_at?: string;
   last_success_at?: string;

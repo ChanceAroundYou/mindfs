@@ -54,7 +54,10 @@ type StartOptions struct {
 	// profile last_good；失败路径不会调用。
 	OnReady         func()
 	AgentConfigPath string
-	WebPushEnabled  bool
+	// AgentConfigSyncEnabled 控制共享配置（~/.agents）的后台双向同步。
+	// nil = 保持旧行为（启用）；显式 false 时只关闭同步，不影响配置读取与备份。
+	AgentConfigSyncEnabled *bool
+	WebPushEnabled         bool
 	// WebPushRelayURL 非空时，本节点把通知交给控制节点代发（worker 用）。
 	// 控制节点自己不配置：它就是中继的接收方。
 	WebPushRelayURL string
@@ -532,10 +535,17 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if err := initializeCodexProfileSelection(sharedPrefs); err != nil {
 		log.Printf("[codexsync] active_profile.init.error err=%v", err)
 	}
+	// 同步可以按节点关闭（config.json 的 agent_config_sync.enabled=false）：
+	// 关闭后不轮询、不提交、不推送，配置读取与备份不受影响。
+	if opts.AgentConfigSyncEnabled != nil && !*opts.AgentConfigSyncEnabled {
+		codexsync.Disable()
+	}
 	if opts.UseTLS {
-		codexsync.StartRunner(ctx, 5*time.Minute)
 		return server.ServeTLS(listener, opts.CertFile, opts.KeyFile)
 	}
-	codexsync.StartRunner(ctx, 5*time.Minute)
+	// TLS 直连路径沿用改造前的行为（不启动后台同步），只在明文路径起轮询。
+	if opts.AgentConfigSyncEnabled == nil || *opts.AgentConfigSyncEnabled {
+		codexsync.StartRunner(ctx, 5*time.Minute)
+	}
 	return server.Serve(listener)
 }

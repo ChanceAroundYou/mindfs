@@ -16,5 +16,11 @@ func (h *HTTPHandler) handleAgentConfigSyncStatus(w http.ResponseWriter, r *http
 }
 
 func (h *HTTPHandler) handleAgentConfigSyncRequest(w http.ResponseWriter, r *http.Request) {
-	respondJSON(w, http.StatusAccepted, agentConfigSyncResult(codexsync.Request(r.Context())))
+	result := agentConfigSyncResult(codexsync.Request(r.Context()))
+	// 同步被配置关闭时不能再排一次任务：前端据此隐藏入口，脚本也能拿到明确状态码。
+	if result.State == "disabled" {
+		respondError(w, http.StatusConflict, errInvalidRequest(result.Message))
+		return
+	}
+	respondJSON(w, http.StatusAccepted, result)
 }

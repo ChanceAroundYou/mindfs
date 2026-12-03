@@ -153,12 +153,22 @@ func cloneResult(result Result) Result {
 
 var processRunner struct {
 	sync.Mutex
-	runner *Runner
+	runner   *Runner
+	disabled bool
+}
+
+// Disable 关闭共享配置同步：不启动后台轮询，状态查询与手动触发都明确报 disabled。
+// 必须在 StartRunner 之前调用（启动装配阶段），否则已有 runner 的循环不会停止。
+func Disable() {
+	processRunner.Lock()
+	processRunner.disabled = true
+	processRunner.runner = nil
+	processRunner.Unlock()
 }
 
 func StartRunner(ctx context.Context, interval time.Duration) {
 	processRunner.Lock()
-	if processRunner.runner != nil {
+	if processRunner.disabled || processRunner.runner != nil {
 		processRunner.Unlock()
 		return
 	}
@@ -182,8 +192,12 @@ func StartRunner(ctx context.Context, interval time.Duration) {
 
 func Request(ctx context.Context) Result {
 	processRunner.Lock()
+	disabled := processRunner.disabled
 	runner := processRunner.runner
 	processRunner.Unlock()
+	if disabled {
+		return Result{State: "disabled", Message: "shared configuration sync is disabled by configuration"}
+	}
 	if runner == nil {
 		return Result{State: "unavailable", Message: "configuration sync runner is not running"}
 	}
@@ -192,8 +206,12 @@ func Request(ctx context.Context) Result {
 
 func CurrentStatus() Result {
 	processRunner.Lock()
+	disabled := processRunner.disabled
 	runner := processRunner.runner
 	processRunner.Unlock()
+	if disabled {
+		return Result{State: "disabled", Message: "shared configuration sync is disabled by configuration"}
+	}
 	if runner == nil {
 		return Result{State: "idle", Message: "automatic configuration sync has not started"}
 	}

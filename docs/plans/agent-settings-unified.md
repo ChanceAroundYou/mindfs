@@ -1,5 +1,7 @@
 # Agent 设置页统一：配置 / 供应商两入口 + 多 harness 共享同步
 
+> Scope IDs: G-UQ（claimed 2026-12-03T00:31Z）
+
 Plan 2026-11-11。状态：**Active**（实现中）。
 
 ## 目标

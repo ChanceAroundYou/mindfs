@@ -251,17 +251,20 @@ export function AgentConfigPopover({
         ) : null}
       </div>
 
-      <div style={{ ...agentConfigFieldStyle, borderTop: "1px solid var(--border-color)", paddingTop: "10px" }}>
-        <label style={agentConfigLabelStyle}>{t("agentConfig.sharedSync")}</label>
-        {!syncSupported ? (
-          <div style={{ ...agentConfigHintStyle, border: "1px solid var(--border-color)", borderRadius: "8px", padding: "8px" }}>
-            <div style={{ fontWeight: 700 }}>{t("agentConfig.syncUnsupported", { agent: selectedAgent })}</div>
-            {harness?.message ? <div style={{ marginTop: "3px", overflowWrap: "anywhere" }}>{harness.message}</div> : null}
-          </div>
-        ) : (
-          <AgentConfigSyncStatus status={syncStatus} busy={syncBusy} onRetry={onRetrySync} />
-        )}
-      </div>
+      {/* 同步被配置关闭时整段隐藏：没有开关可点，也不该占配置页的位置。 */}
+      {syncStatus?.state === "disabled" ? null : (
+        <div style={{ ...agentConfigFieldStyle, borderTop: "1px solid var(--border-color)", paddingTop: "10px" }}>
+          <label style={agentConfigLabelStyle}>{t("agentConfig.sharedSync")}</label>
+          {!syncSupported ? (
+            <div style={{ ...agentConfigHintStyle, border: "1px solid var(--border-color)", borderRadius: "8px", padding: "8px" }}>
+              <div style={{ fontWeight: 700 }}>{t("agentConfig.syncUnsupported", { agent: selectedAgent })}</div>
+              {harness?.message ? <div style={{ marginTop: "3px", overflowWrap: "anywhere" }}>{harness.message}</div> : null}
+            </div>
+          ) : (
+            <AgentConfigSyncStatus status={syncStatus} busy={syncBusy} onRetry={onRetrySync} />
+          )}
+        </div>
+      )}
 
       <div style={agentConfigActionRowStyle}>
         <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>

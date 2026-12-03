@@ -31,6 +31,9 @@ type startupConfig struct {
 	Key             *string `json:"key"`
 	AgentConfig     *string `json:"agent-config"`
 	NotifyScript    *string `json:"notify-script"`
+	// AgentConfigSync 控制共享配置（~/.agents）的后台双向同步。
+	// 不配置 = 启用（改造前的行为）；显式 enabled=false 时只停同步。
+	AgentConfigSync *startupAgentConfigSync `json:"agent_config_sync"`
 	// Role 决定这台机器提不提供控制面与前端；worker 只提供数据面。
 	// 不配置 = control = 改造前的行为。
 	Role   *string              `json:"role"`
@@ -72,6 +75,23 @@ type startupConfig struct {
 type startupNodeConfig struct {
 	ID   *string `json:"id"`
 	Name *string `json:"name"`
+}
+
+type startupAgentConfigSync struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// agentConfigSyncEnabled 把配置折叠成 StartOptions 的三态：
+// 未配置 = nil（保持启用），显式配了 = 按值。
+func agentConfigSyncEnabled(cfg startupConfig) *bool {
+	if cfg.AgentConfigSync == nil {
+		return nil
+	}
+	enabled := true
+	if cfg.AgentConfigSync.Enabled != nil {
+		enabled = *cfg.AgentConfigSync.Enabled
+	}
+	return &enabled
 }
 
 // nodeIdentity 取出显式配置的身份（可能是空串，由 app 侧补缺省）。
