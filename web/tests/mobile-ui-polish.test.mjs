@@ -50,15 +50,13 @@ test("the embedded agent lifecycle list does not repeat the settings section tit
   assert.match(popover, /border: embedded \? "none"/);
 });
 
-test("the agent config flow opens as a bounded centered card on phones", () => {
+test("the agent config flow stays anchored in place on phones", () => {
   const overlay = read("../src/components/file/FileTreeAgentConfigOverlay.tsx");
-  assert.match(overlay, /import \{ createPortal \} from "react-dom";/);
-  assert.match(overlay, /useNarrowViewport\(700\)/);
-  assert.match(overlay, /createPortal\(/);
-  assert.match(overlay, /alignItems: "center"/);
-  assert.match(overlay, /maxWidth: "520px"/);
-  assert.match(overlay, /var\(--mindfs-safe-area-top/);
-  assert.ok(!/flexDirection: "column",\s*background: "var\(--background-color/.test(overlay));
+  // 用户明确要求：原地弹出，不做全屏/居中浮层。
+  assert.ok(!/createPortal/.test(overlay));
+  assert.ok(!/useNarrowViewport/.test(overlay));
+  assert.match(overlay, /position: "absolute"/);
+  assert.match(overlay, /top: "calc\(100% \+ 6px\)"/);
 });
 
 test("single-button rows span the full width and label rows are vertically centered", () => {

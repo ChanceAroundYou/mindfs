@@ -20268,7 +20268,7 @@ groups:
       - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
 
   - id: G-UZ
-    title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层宽度"
+    title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层排版"
     kind: fix
     symptom: >-
       安卓 App 里设置页标题落进状态栏、关闭键被挡住；九个分区是横向滚动的胶囊，一屏只看得到三四个；
@@ -20281,8 +20281,9 @@ groups:
       env(safe-area-inset-*) 恒为 0；只写 env() 会在真机上重新顶进状态栏。九个分区在 1080px 宽的
       手机上必须一屏可见，不能依赖横向滚动。设置页的 Agent 列表数据过去只由文件树菜单的
       openAgentLifecycleFlow 填充，设置页自己从不拉取，删掉挂载拉取就会退回「暂无 Agent 配置」。
-      Agent 配置浮层是绝对定位在文件树 header 内的，窄屏下会变成窄条；fork 用 portal 到 body 的
-      受限宽居中卡片（不是全屏页）解决，合上游时若按上游的绝对定位浮层恢复，手机上会重新变成窄条。
+      Agent 配置浮层是绝对定位在文件树 header 内的，用户明确要求保持原地弹出（不要全屏、
+      不要居中卡片）；合上游时若把这一段改成 portal / 居中弹层，手机上就不是从菜单下展开的浮层。
+      浮层处理的是「窄屏不被挤成一条」：供应商行允许换行、单按钮行占满整行。
     files:
       - web/src/components/settings/SettingsPage.css
       - web/src/components/settings/AgentSettingsSection.tsx
@@ -20308,9 +20309,7 @@ groups:
       - 'web/src/components/file/useAgentConfigFlowTransitions.ts:const loadAgentLifecycleAgents = useCallback'
       - 'web/src/components/file/FileTree.tsx:loadAgentLifecycleAgents,'
       - 'web/src/components/file/AgentLifecyclePopover.tsx:embedded = false,'
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:useNarrowViewport(700)'
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:return createPortal('
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:maxWidth: "520px"'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:position: "absolute"'
       - 'web/src/components/file/AgentConfigPopover.tsx:gridTemplateColumns: "1fr"'
       - 'web/src/components/file/AgentConfigPopover.tsx:agentConfigActionRowStyle, alignItems: "center"'
       - 'web/src/components/file/AgentConfigProviderActions.tsx:flexWrap: "wrap"'
