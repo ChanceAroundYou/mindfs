@@ -1,0 +1,280 @@
+package kanban
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"mindfs/server/internal/sessionmaintenance"
+)
+
+// ActivityBroadcaster 接收活动流生命周期事件。生产实现是 api 层的 StreamHub
+// 适配器；nil 时静默（单测/老装配行为不变）。
+type ActivityBroadcaster interface {
+	ActivityCreated(activity *TaskActivity)
+	ActivityUpdated(activity *TaskActivity, changes map[string]any)
+}
+
+// ActivityWorkflowExecutor 是 Router 交给工作流运行层的端口：只负责把 Run
+// 唤醒/推进，终态由运行层在真正结算的那一步回写（settle）。
+//
+// 这里刻意不返回 summary：唤醒是异步的，唤醒后立刻返回一个总结会把
+// 「已经开始」误报成「已经完成」——2026-11-14 实测过：占位回复在 0ms 就变成
+// completed，而节点还在跑，之后也没人再回写。
+type ActivityWorkflowExecutor interface {
+	ExecuteActivityWorkflow(ctx context.Context, task Task, run *WorkflowRun) error
+}
+
+// ActivityDirectExecutor 是 Router 的直连执行端口（workflow_choice=disabled）：
+// 把用户这句话作为普通回合发给任务的会话，返回 Agent 的回复正文。
+type ActivityDirectExecutor interface {
+	RunDirectActivity(ctx context.Context, task Task, body string) (string, error)
+}
+
+// ActivityBranchResolver 在创建 Run 前解析合并目标分支（D11：运行期绝不隐式
+// 回落 main）。生产装配指向 Service.snapshotRunIntegrationBranch；nil 时留空，
+// 只对不需要独立 worktree 的图安全。
+type ActivityBranchResolver func(ctx context.Context, task Task, graph WorkflowDefinition) (string, error)
+
+// ActivityRunLifecycle 是「新留言开始新一轮」的状态机端口。
+//
+// 它把 D3「每任务至多一个非终态 Run / 一个活动执行」落到执行入口：直接建新 Run
+// 会被 task_execution_engines 的绑定守卫拒绝，或者建成一条任务已处于终态、driver
+// 永不推进的僵尸 Run。supersede=false 时只做守卫（直连回合不冻结旧 Run）；
+// supersede=true 时把停在 waiting_user 的旧 Run 冻结为 superseded 并复位任务状态。
+type ActivityRunLifecycle interface {
+	PrepareNewUserTurn(ctx context.Context, task Task, supersede bool) error
+}
+
+// ActivityNodeAnswerer 是「把用户答复交回停住的节点」的执行端口：重开一次
+// 尝试、带着答复重跑，并返回新的 NodeRun（成功回执要说出答到了哪个节点）。
+type ActivityNodeAnswerer interface {
+	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error)
+}
+
+type ActivityService struct {
+	tasks          *TaskStore
+	activities     *ActivityStore
+	workflows      *WorkflowStore
+	recommender    *WorkflowRecommender
+	broadcaster    ActivityBroadcaster
+	executor       ActivityWorkflowExecutor
+	directExecutor ActivityDirectExecutor
+	branch         ActivityBranchResolver
+	lifecycle      ActivityRunLifecycle
+	nodeAnswerer   ActivityNodeAnswerer
+	// nodeRetrier 是主动监管的「重试失败节点」端口；nil 时 retry_node 明确失败。
+	nodeRetrier ActivityNodeRetrier
+	// runResumer 是主动监管的「唤醒停住的 Run」端口；nil 时 resume_run 明确失败。
+	runResumer ActivityRunResumer
+	// runCanceller 是取消三档的端口；nil 时 cancel_node/run/task 明确失败。
+	runCanceller ActivityRunCanceller
+	// nodeAdmin 是节点级管理（改档 / 跳过）的端口；nil 时两个动作明确失败。
+	nodeAdmin ActivityNodeAdmin
+	// completion 是 complete_task 的应用端口（证据门 + 收尾）；nil 时明确失败。
+	completion CompletionApplier
+	// router 是 shadow 观察端口。nil（单测/老装配）时行为与改造前完全一致；
+	// shadow 只读、只记账，不改变本函数的任何返回值或副作用。
+	router *RouterService
+	// cardNotifier 把等待回答的提问推到外部通道（飞书等）。nil = 通道关闭。
+	cardNotifier CardNotifier
+	// turnWG 跟踪本服务派发的异步回合，供测试/停机收尾等待。nil 时不跟踪。
+	// 每轮的 Add 都在启动 goroutine 之前同步完成，Wait 不会与 Add 抢跑。
+	turnWG *sync.WaitGroup
+	// replySummarizer 是「直连回复落库后补一条压缩总结」的端口。工作流回复在
+	// settleWorkflowReply 里做同一件事；nil = 不压缩，界面显示原文。
+	replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)
+	// sessionTurnCanceller 是「按会话打断当前回合」的端口（人工终止任务用）。
+	// nil（单测 / 老装配）时终止只结算已经无人推进的回复行。
+	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
+	// terminations 是「这一轮是被用户终止的」共享登记簿：终止由 HTTP 侧现建的
+	// 实例写、收尾由跑回合的实例读，所以状态挂在共享对象上（见 TurnTerminations）。
+	terminations *TurnTerminations
+	// inspectionDedupe 是「巡检零变化不重复出声」的共享登记簿（S5），共享理由
+	// 与 terminations 相同：每次 ActivityServiceForRoot 都是新实例。
+	inspectionDedupe *InspectionDedupe
+	// worktreeFinisher 是 Router 收尾端口。nil 时 router_finish_worktree 明确报错。
+	worktreeFinisher ActivityWorktreeFinisher
+	// sessionMaintainer 是 Router 会话维护端口。nil 时相关工具显式报错。
+	sessionMaintainer ActivitySessionMaintainer
+	// sessionRepointer 是 Router 会话改目录端口。nil 时 repoint_session 显式报错。
+	sessionRepointer ActivitySessionRepointer
+	// taskCardNotify 让看板在提问卡出现/收口时立刻重拉任务卡。提问卡本身只广播
+	// task.activity.*，而看板只认 task.updated；没有这一拍，卡上「等你回答」
+	// 徽标要等下一次别的事件才出现/消失（router ask 不写 aux 标志，尤其明显）。
+	taskCardNotify func(ctx context.Context, rootID, taskID string)
+}
+
+// ActivityWorktreeFinisher 是 Router 的收尾端口，由 kanban.Service 实现并装配期注入。
+type ActivityWorktreeFinisher interface {
+	BeginFinishWorktree(ctx context.Context, in BeginFinishInput) (TaskDetail, error)
+	FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput) (FinishWorktreeResult, error)
+}
+
+// SetWorktreeFinisher 挂上收尾端口，装配期调用一次。
+func (s *ActivityService) SetWorktreeFinisher(f ActivityWorktreeFinisher) {
+	if s != nil {
+		s.worktreeFinisher = f
+	}
+}
+
+// SetTaskCardNotifier 挂上「任务卡内容变了」的通知端口，装配期调用一次。
+// nil 时退化为旧行为（只有活动事件，看板不重拉）。
+func (s *ActivityService) SetTaskCardNotifier(f func(ctx context.Context, rootID, taskID string)) {
+	if s != nil {
+		s.taskCardNotify = f
+	}
+}
+
+// notifyTaskCard 通知看板重拉这张卡；调用点都是「提问卡的生命周期变了」。
+// 取不到任务时静默跳过：看板还有下一次整包刷新兜底，不让通知失败影响主流程。
+func (s *ActivityService) notifyTaskCard(ctx context.Context, taskID string) {
+	if s == nil || s.taskCardNotify == nil || s.tasks == nil {
+		return
+	}
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return
+	}
+	rootID := strings.TrimSpace(s.tasks.root.ID)
+	if task, err := s.tasks.GetTask(ctx, taskID); err == nil {
+		if v := strings.TrimSpace(task.RootID); v != "" {
+			rootID = v
+		}
+	}
+	s.taskCardNotify(ctx, rootID, taskID)
+}
+
+// ActivitySessionMaintainer 是 Router 的无损会话维护端口，由 usecase.Service 实现。
+type ActivitySessionMaintainer interface {
+	SessionMaintenanceDiagnose(ctx context.Context, rootID string) (sessionmaintenance.Report, error)
+	SessionMaintenanceCleanLocks(ctx context.Context) (sessionmaintenance.LockResult, error)
+	SessionMaintenanceCleanImages(ctx context.Context, rootID, sessionKey string) ([]sessionmaintenance.CleanResult, error)
+	SessionMaintenancePurgeEmpty(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.CleanResult, error)
+}
+
+// SetSessionMaintainer 装配会话维护端口。
+func (s *ActivityService) SetSessionMaintainer(port ActivitySessionMaintainer) {
+	if s != nil {
+		s.sessionMaintainer = port
+	}
+}
+
+// SessionRepointInput 是 Router repoint_session 的应用入参。root 来自任务记录，
+// 不信任模型传参；target_path 留空表示项目主 checkout。
+type SessionRepointInput struct {
+	RootID     string
+	SessionKey string
+	TargetPath string
+}
+
+// ActivitySessionRepointer 由 usecase 侧实现，kanban 只调用它，不复制转录搬移逻辑。
+type ActivitySessionRepointer interface {
+	RepointSessionForRouter(ctx context.Context, in SessionRepointInput) error
+}
+
+// SetSessionRepointer 装配会话改目录端口。
+func (s *ActivityService) SetSessionRepointer(port ActivitySessionRepointer) {
+	if s != nil {
+		s.sessionRepointer = port
+	}
+}
+
+// SetSessionTurnCanceller 装配会话打断端口。nil 时终止退化成只结算回复行。
+func (s *ActivityService) SetSessionTurnCanceller(fn func(ctx context.Context, rootID, sessionKey string) error) {
+	if s == nil {
+		return
+	}
+	s.sessionTurnCanceller = fn
+}
+
+// SetTurnTerminations 挂上跨实例共享的终止登记簿。装配期调用一次。
+// nil 不覆盖默认实例：老装配 / 单测至少还能用本地那份。
+func (s *ActivityService) SetTurnTerminations(t *TurnTerminations) {
+	if s == nil || t == nil {
+		return
+	}
+	s.terminations = t
+}
+
+// SetCardNotifier installs the outbound card channel for waiting questions.
+func (s *ActivityService) SetCardNotifier(n CardNotifier) { s.cardNotifier = n }
+
+// NewActivityService builds the service for one task node. workflows/recommender
+// may be nil for workflow_choice=disabled; other choices then fail visibly.
+func NewActivityService(tasks *TaskStore, workflows *WorkflowStore, recommender *WorkflowRecommender) *ActivityService {
+	// terminations / inspectionDedupe 默认非 nil：单测直接构造实例时也要能「终止」
+	// 与「判巡检重复」。生产装配会把它们换成 Service 上那两份共享登记簿
+	// （ActivityServiceForRoot 每次新建实例）。
+	svc := &ActivityService{
+		tasks:            tasks,
+		workflows:        workflows,
+		recommender:      recommender,
+		terminations:     newTurnTerminations(),
+		inspectionDedupe: newInspectionDedupe(),
+	}
+	if tasks != nil {
+		svc.activities = NewActivityStore(tasks.db)
+	}
+	return svc
+}
+
+// SetBroadcaster 装配广播适配器。装配期调用一次。
+func (s *ActivityService) SetBroadcaster(b ActivityBroadcaster) {
+	if s != nil {
+		s.broadcaster = b
+	}
+}
+
+// SetWorkflowExecutor 装配 WorkflowRun 执行端口。装配期调用一次。
+func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
+	if s != nil {
+		s.executor = e
+	}
+}
+
+// SetDirectExecutor 装配直连执行端口（workflow_choice=disabled）。
+func (s *ActivityService) SetDirectExecutor(e ActivityDirectExecutor) {
+	if s != nil {
+		s.directExecutor = e
+	}
+}
+
+// SetBranchResolver 装配 Run 创建时的合并目标解析器。装配期调用一次。
+func (s *ActivityService) SetBranchResolver(r ActivityBranchResolver) {
+	if s != nil {
+		s.branch = r
+	}
+}
+
+// SetRouter 装配 shadow 观察端口。Mode=off 时调用方传 nil，本服务不做任何
+// 额外读取，旧路径零变化。
+func (s *ActivityService) SetRouter(router *RouterService) {
+	if s != nil {
+		s.router = router
+	}
+}
+
+// SetTurnTracker 让调用方等待本服务派发的异步回合退出（测试收尾/停机用）。
+// 装配期调用一次；nil 时回合不登记。
+func (s *ActivityService) SetTurnTracker(wg *sync.WaitGroup) {
+	if s != nil {
+		s.turnWG = wg
+	}
+}
+
+// SetRunLifecycle 装配「新一轮留言」的状态机端口。装配期调用一次；nil 时
+// 维持历史行为（不守 D3，由 Run 创建守卫兜底）。
+func (s *ActivityService) SetRunLifecycle(l ActivityRunLifecycle) {
+	if s != nil {
+		s.lifecycle = l
+	}
+}
+
+// SetNodeAnswerer 装配「答复停住的节点」端口。装配期调用一次；nil 时该动作
+// 明确失败（而不是假装成功），占位回复会显示原因。
+func (s *ActivityService) SetNodeAnswerer(a ActivityNodeAnswerer) {
+	if s != nil {
+		s.nodeAnswerer = a
+	}
+}

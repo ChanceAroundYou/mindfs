@@ -30,13 +30,5 @@
 579	server/internal/controlsync/transfer_test.go
 546	server/internal/controlsync/ui_mirror.go
 673	server/internal/controlsync/ui_mirror_test.go
-592	server/internal/kanban/activity_route_apply.go
-685	server/internal/kanban/activity_service.go
-598	server/internal/kanban/router_coordinate_turn.go
-621	server/internal/kanban/router_event_sources.go
-677	server/internal/kanban/router_tools.go
-734	server/internal/kanban/service_completion_verifier.go
-558	server/internal/kanban/workflow_node_executor.go
-784	server/internal/kanban/workflow_parameters.go
 547	server/internal/nodes/store.go
 502	server/internal/update/service_test.go

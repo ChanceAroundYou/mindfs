@@ -69,7 +69,8 @@
 同一轮又把 8 个超线测试文件按场景拆成兄弟测试文件（activity_store / router_event_store /
 router_turn_settled / router_workflow_publish / service_completion_verifier /
 router_event_sources / router_route / workflow_parameters），原文件全部降到线下。
-现为 **38 个**（27 个生产、11 个测试）。
+随后 8 个 kanban 生产文件按职责拆出匹配/校验/回合/端口/规格/步骤/证据/启动/信封兄弟文件。
+现为 **30 个**（19 个生产、11 个测试），kanban 已清零。
 逐条清单在 [file-size-baseline.txt](file-size-baseline.txt)：`TestAllGoFilesStayBelowTheHardLine`
 （`server/internal/api/workspace_test.go`）读它执行棘轮——
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。
