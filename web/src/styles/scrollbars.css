@@ -1,0 +1,19 @@
+/* G-TT 2026-11-30：原生滚动条一律不占布局空间，也不主动露出来。
+   WebKit 把宽高归零并 display:none；标准属性兜住 Firefox。需要位置反馈的
+   容器用 FloatingScroll 自绘浮在内容上的细拇指（滚动时出现、停止后淡出）。 */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* 浮动滚动条（FloatingScroll）：原生滚动条隐藏，由组件自绘的细拇指代替，不占宽度 */
+.mindfs-floating-scroll::-webkit-scrollbar {
+  display: none;
+}
+

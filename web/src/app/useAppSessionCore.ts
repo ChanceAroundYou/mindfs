@@ -38,7 +38,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     setMultiProjectSessionGroups, setMultiProjectSessionsLoading, setPendingPlanMode,
     setPluginQuery, setRelatedSelectedFileKey, setSelectedDir, setSelectedDirKey,
     setSelectedKanbanTaskId, setSelectedSession, setSelectedSessionLoading, setSessionListMode,
-    setSessions, setSlashCommandResults, setSyncingSessionKeys, setUpdateState,
+    sessionWrites, setSlashCommandResults, setSyncingSessionKeys, setUpdateState,
     setUpdateSubmitting, slashCommandResults, staleSessionKeysRef, status,
     suppressedAutoBindSessionByRootRef, switchMainView, t, treeFetchSeqRef,
     updateState } = params;
@@ -108,7 +108,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     setDrawerSessionForRoot,
     setMultiProjectSessionPending,
     setSelectedSession,
-    setSessions,
+    sessionWrites,
     staleSessionKeysRef,
   });
 
@@ -181,7 +181,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     setSelectedKanbanTaskId,
     setSelectedSession,
     setSelectedSessionLoading,
-    setSessions,
+    sessionWrites,
     setSyncingSessionKeys,
     status,
     switchMainView,
@@ -245,7 +245,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     setMultiProjectSessionPending,
     setMultiProjectSessionsLoading,
     setSelectedSession,
-    setSessions,
+    sessionWrites,
   });
 
   const {
@@ -269,7 +269,7 @@ export function useAppSessionCore(params: UseAppSessionLayerParams) {
     scopedRootKey,
     setDrawerSessionForRoot,
     setSelectedSession,
-    setSessions,
+    sessionWrites,
   });
 
 

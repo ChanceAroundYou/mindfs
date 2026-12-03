@@ -13,6 +13,7 @@ import { SessionItem, SessionQueueItem } from "./appSession";
 import { useSessionCache } from "./useSessionCache";
 import { sessionService, type Session } from "../services/session";
 import { resolveLockedSessionKey } from "../services/session/sessionLock";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export interface UseSessionQueueActionsParams {
   boundSessionByRootRef: MutableRefObject<Record<string, string | null>>;
@@ -30,7 +31,7 @@ export interface UseSessionQueueActionsParams {
   setDrawerSessionForRoot: (rootID: string | null | undefined, session: Session | SessionItem | null) => any;
   setMultiProjectSessionPending: (rootID: string | null | undefined, sessionKey: string | null | undefined, pending: boolean) => any;
   setQueueVersion: Dispatch<SetStateAction<number>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
 }
 
 export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
@@ -50,7 +51,7 @@ export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
     setDrawerSessionForRoot,
     setMultiProjectSessionPending,
     setQueueVersion,
-    setSessions,
+    sessionWrites,
   } = params;
 
   const markSessionPending = useCallback(
@@ -82,17 +83,9 @@ export function useSessionQueueActions(params: UseSessionQueueActionsParams) {
         } as Session);
       }
       if (currentRootIdRef.current === rootID) {
-        setSessions((prev) =>
-          prev.map((item) => {
-            const itemKey = item.key || item.session_key;
-            if (itemKey !== sessionKey) {
-              return item;
-            }
-            return {
-              ...(item as any),
-              updated_at: now,
-            } as SessionItem;
-          }),
+        sessionWrites.patchItems(
+          (item) => (item.key || item.session_key) === sessionKey,
+          (item) => ({ ...(item as any), updated_at: now } as SessionItem),
         );
       }
       setMultiProjectSessionPending(rootID, sessionKey, true);

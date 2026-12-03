@@ -31,7 +31,7 @@ import { appPath } from "../services/net/base";
 import { type BootstrapState, bootstrapService } from "../services/net/bootstrap";
 import { reportError } from "../services/net/error";
 import { getNodes, migrateLegacySingleBase } from "../services/net/nodeRegistry";
-import { setRootNodeMap } from "../services/net/rootNode";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { type FileEntry } from "../services/prefs/directorySort";
 import { clearCachedSessionsForRoot } from "../services/session";
 import { scopeKey } from "../shared/scope";
@@ -102,7 +102,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     setSelectedDirKey,
     setSelectedSession,
     setSelectedSessionLoading,
-    setSessions,
+    sessionWrites,
     setSlashCommandResults,
     staleSessionKeysRef,
     suppressedAutoBindSessionByRootRef,
@@ -339,7 +339,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     managedRootByIdRef.current = nextRootById;
     // 传完整索引：归属表要知道「这个 id 到底有几台机器有」，只传 byId 会把
     // 同名项目误判成唯一归属。
-    setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+    publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
     {
       const curRid = String(currentRootIdRef.current || "").trim();
       const curNid = String(currentRootNodeIdRef.current || "").trim();
@@ -369,7 +369,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
       setFile(null);
       setSelectedSession(null);
       setSelectedSessionLoading(false);
-      setSessions([]);
+      sessionWrites.clearPage();
       setCurrentSession(null);
       setActiveBoundSessionKey(null);
       selectedSessionByRootRef.current = {};
@@ -460,7 +460,7 @@ export function useManagedRoots(params: UseManagedRootsParams) {
           managedRootByIdRef.current = nextById as Record<string, ManagedRootPayload>;
           const renameNid = String((merged as any)._nodeId || "").trim();
           if (renameNid) managedRootByKeyRef.current[rootNodeKey(renameNid, rootID)] = merged;
-          setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+          publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
           const ids = Array.from(managedRootIdsRef.current);
           // 从完整索引重建：byId 只剩唯一归属，拿它重建会把同名项目里另一台的那份弄丢
           setRootEntries(mapManagedRootsToEntries(managedRootsForIds(ids, managedRootByKeyRef.current)));

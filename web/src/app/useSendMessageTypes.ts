@@ -10,6 +10,7 @@ import type { MainViewMode } from "./appPath";
 import type { FilePayload } from "../services/file";
 import type { PluginManager } from "../plugins/manager";
 import type { Session } from "../services/session";
+import type { SessionListWrites } from "./appSessionWrites";
 
 /** handleSendMessage 的完整参数面：35 个闭包。 */
 export type SendMessageParams = {
@@ -30,7 +31,7 @@ export type SendMessageParams = {
   selectedSessionByRootRef: React.RefObject<Record<string, string | null>>;
   selectedSessionRef: React.RefObject<SessionItem | null>;
   sessionCacheRef: React.RefObject<Record<string, Session>>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   setSlashCommandResults: React.Dispatch<React.SetStateAction<Record<string, SlashCommandResult>>>;
   setMultiProjectSessionGroups: React.Dispatch<React.SetStateAction<MultiProjectSessionGroup[]>>;
   setInteractionMode: React.Dispatch<React.SetStateAction<"main" | "drawer">>;

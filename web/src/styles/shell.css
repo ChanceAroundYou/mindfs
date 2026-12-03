@@ -1,0 +1,253 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label,
+  summary,
+  [role="button"],
+  [tabindex]:not([tabindex="-1"]) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  input,
+  select,
+  textarea,
+  [contenteditable="true"] {
+    outline: none;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus,
+  [contenteditable="true"]:focus,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [contenteditable="true"]:focus-visible {
+    outline: none;
+    box-shadow: none !important;
+  }
+}
+
+.mindfs-sidebar-resize-rail {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 88px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  appearance: none;
+  z-index: 120;
+  outline: none;
+  touch-action: none;
+  transform: translateY(-50%);
+}
+
+.mindfs-sidebar-resize-rail::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 50%;
+  width: 4px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(148, 163, 184, 0.22) 12%,
+      rgba(148, 163, 184, 0.72) 50%,
+      rgba(148, 163, 184, 0.22) 88%,
+      transparent 100%
+    );
+  box-shadow: 0 0 10px rgba(148, 163, 184, 0.08);
+  opacity: 0.72;
+  transform: translateX(-50%) scaleY(0.88);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.mindfs-sidebar-resize-rail:hover::before,
+.mindfs-sidebar-resize-rail:focus-visible::before {
+  opacity: 1;
+  width: 5px;
+  transform: translateX(-50%) scaleY(1.06);
+  box-shadow: 0 0 16px rgba(148, 163, 184, 0.22);
+}
+
+.mindfs-sidebar-resize-rail--left.is-open::before {
+  left: calc(50% + 2px);
+}
+
+.mindfs-sidebar-resize-rail--left.is-closed::before {
+  left: 3px;
+}
+
+.mindfs-sidebar-resize-rail--right.is-open::before {
+  left: calc(50% - 2px);
+}
+
+.mindfs-sidebar-resize-rail--right.is-closed::before {
+  left: 9px;
+}
+
+.token.operator,
+.token.entity,
+.token.url,
+.language-css .token.string,
+.style .token.string {
+  background: transparent !important;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-end));
+  background-color: var(--bg-gradient-start);
+  color: var(--text-primary);
+  overflow: hidden;
+  overflow-x: hidden;
+  height: 100%;
+  height: var(--mindfs-viewport-height, 100dvh);
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  min-height: var(--mindfs-viewport-height, 100dvh);
+}
+
+#root {
+  min-height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--mindfs-viewport-height, 100dvh);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-end));
+  background-color: var(--bg-gradient-start);
+}
+
+.mindfs-ansi-output {
+  -webkit-overflow-scrolling: touch;
+  /* G-TT：跟着全局隐藏规则走，不再单独给 4px 原生滚动条挤内容宽度。 */
+}
+
+@media (max-width: 767px) {
+  html,
+  body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #root {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--mindfs-viewport-offset-top, 0px);
+    height: var(--mindfs-viewport-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+.plugin-shadcn-sandbox {
+  --vp-overlay-bg: rgba(0, 0, 0, 0.56);
+  --vp-surface-bg: #ffffff;
+  --vp-surface-bg-elevated: #ffffff;
+  --vp-text: var(--text-primary);
+  --vp-text-muted: var(--text-secondary);
+  --vp-border: var(--border-color);
+  --vp-primary: var(--accent-color);
+  --vp-primary-text: #ffffff;
+  --vp-radius: 10px;
+  --vp-shadow: 0 10px 30px rgba(2, 6, 23, 0.18);
+  --vp-focus-ring: color-mix(in srgb, var(--accent-color) 60%, transparent);
+  --vp-danger: #dc2626;
+  --vp-warning: #d97706;
+  --vp-success: #16a34a;
+
+  --background: var(--vp-surface-bg);
+  --foreground: var(--vp-text);
+  --card: var(--vp-surface-bg);
+  --card-foreground: var(--vp-text);
+  --popover: var(--vp-surface-bg-elevated);
+  --popover-foreground: var(--vp-text);
+  --primary: var(--vp-primary);
+  --primary-foreground: var(--vp-primary-text);
+  --secondary: color-mix(in srgb, var(--vp-surface-bg) 86%, #64748b 14%);
+  --secondary-foreground: var(--vp-text);
+  --muted: color-mix(in srgb, var(--vp-surface-bg) 78%, #64748b 22%);
+  --muted-foreground: var(--vp-text-muted);
+  --accent: color-mix(in srgb, var(--vp-primary) 12%, transparent);
+  --accent-foreground: var(--vp-text);
+  --destructive: var(--vp-danger);
+  --destructive-foreground: #ffffff;
+  --border: var(--vp-border);
+  --input: var(--vp-border);
+  --ring: var(--vp-focus-ring);
+  border-radius: var(--vp-radius);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .plugin-shadcn-sandbox {
+    --vp-surface-bg: #0b1220;
+    --vp-surface-bg-elevated: #0f172a;
+    --vp-text: #e2e8f0;
+    --vp-text-muted: #94a3b8;
+    --vp-border: rgba(148, 163, 184, 0.24);
+    --vp-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+}
+
+:root[data-theme="dark"] .plugin-shadcn-sandbox {
+  --vp-surface-bg: #0b1220;
+  --vp-surface-bg-elevated: #0f172a;
+  --vp-text: #e2e8f0;
+  --vp-text-muted: #94a3b8;
+  --vp-border: rgba(148, 163, 184, 0.24);
+  --vp-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+body[data-plugin-theme="1"] [data-slot="dialog-overlay"] {
+  background: var(--vp-overlay-bg) !important;
+}
+
+body[data-plugin-theme="1"] [data-slot="dialog-content"] {
+  background: var(--vp-surface-bg-elevated) !important;
+  color: var(--vp-text) !important;
+  border: 1px solid var(--vp-border) !important;
+  border-radius: var(--vp-radius) !important;
+  box-shadow: var(--vp-shadow) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+}
+
+body[data-plugin-theme="1"] [data-slot="drawer-content"] {
+  background: var(--vp-surface-bg-elevated) !important;
+  color: var(--vp-text) !important;
+  border: 1px solid var(--vp-border) !important;
+  box-shadow: var(--vp-shadow) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+}
+

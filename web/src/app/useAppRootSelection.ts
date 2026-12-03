@@ -2,11 +2,13 @@ import { useCallback } from "react";
 import { clearFileMemoryCacheForView } from "../services/file";
 import { clearGitHistoryCache } from "../services/git";
 import { getActiveNodeId, getNodeById, setActiveNodeId } from "../services/net/nodeRegistry";
-import { setRootNodeId, setRootNodeMap } from "../services/net/rootNode";
+import { setRootNodeId } from "../services/net/rootNode";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { scopeKey, scopeSessionKey } from "../shared/scope";
 import { rootNodeKey } from "./appPath";
 import type { ManagedRootPayload } from "./appMisc";
 import type { SessionItem } from "./appSession";
+import type { SessionListWrites } from "./appSessionWrites";
 
 type Ref<T> = { current: T };
 type TaskState = ReturnType<typeof import("./useTaskWorkspaceState").useTaskWorkspaceState>;
@@ -34,7 +36,7 @@ type UseAppRootSelectionParams = {
   setKanbanTasks: TaskState["setKanbanTasks"];
   setKanbanTaskCountItems: TaskState["setKanbanTaskCountItems"];
   setKanbanTasksLoading: TaskState["setKanbanTasksLoading"];
-  setSessions: (value: SessionItem[]) => void;
+  sessionWrites: SessionListWrites;
   getGitState: () => Pick<GitState, "setGitStatus" | "setGitHistory" | "setGitStatusLoading" | "setGitHistoryLoading"> & {
     setGitDiff: (value: import("../services/git").GitDiffPayload | null) => void;
   };
@@ -64,7 +66,7 @@ export function useAppRootSelection({
   setKanbanTasks,
   setKanbanTaskCountItems,
   setKanbanTasksLoading,
-  setSessions,
+  sessionWrites,
   getGitState,
   managedRootByKeyRef,
   managedRootByIdRef,
@@ -128,7 +130,7 @@ export function useAppRootSelection({
         setKanbanTasks([]);
         setKanbanTaskCountItems([]);
         setKanbanTasksLoading(true);
-        setSessions([]);
+        sessionWrites.clearPage();
         clearFileMemoryCacheForView();
         clearGitHistoryCache(rid, prevNid);
         const gitState = getGitState();
@@ -148,7 +150,7 @@ export function useAppRootSelection({
       };
       // 传完整索引而不是 byId：归属表要保留「这个 id 还有几台机器有」，
       // 否则同名项目会被误判成唯一归属。
-      setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+      publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
     }
   }, []);
 }

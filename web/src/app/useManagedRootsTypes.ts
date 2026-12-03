@@ -9,6 +9,7 @@ import type { FilePayload } from "../services/file";
 import type { useGitData } from "./useGitData";
 import type { useMultiProjectSessions } from "./useMultiProjectSessions";
 import type { useSessionCache } from "./useSessionCache";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseManagedRootsParams = {
   actionHandlersRef: MutableRefObject<ActionHandlers>;
@@ -71,7 +72,7 @@ export type UseManagedRootsParams = {
   setSelectedDirKey: Dispatch<SetStateAction<string | null>>;
   setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
   setSelectedSessionLoading: Dispatch<SetStateAction<boolean>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   setSlashCommandResults: Dispatch<SetStateAction<Record<string, SlashCommandResult>>>;
   staleSessionKeysRef: ReturnType<typeof useSessionCache>["staleSessionKeysRef"];
   suppressedAutoBindSessionByRootRef: MutableRefObject<Record<string, string | null>>;

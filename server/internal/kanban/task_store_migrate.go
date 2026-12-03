@@ -83,91 +83,10 @@ func MigrateTaskSchema(db *sql.DB) error {
 }
 
 func (s *TaskStore) migrateSchema() error {
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS tasks (
-	id TEXT PRIMARY KEY,
-	task_number INTEGER NOT NULL DEFAULT 0,
-	root_id TEXT NOT NULL,
-	task_template_id TEXT NOT NULL,
-	task_template_name TEXT NOT NULL,
-	template_snapshot_json TEXT NOT NULL,
-	create_worktree INTEGER NOT NULL DEFAULT 0,
-	worktree_branch_mode TEXT NOT NULL DEFAULT '',
-	worktree_branch TEXT NOT NULL DEFAULT '',
-	current_stage_index INTEGER NOT NULL DEFAULT 0,
-	status TEXT NOT NULL DEFAULT 'pending',
-	scheduler_admitted INTEGER NOT NULL DEFAULT 0,
-	main_session_key TEXT NOT NULL DEFAULT '',
-	result_summary TEXT NOT NULL DEFAULT '',
-	worktree_root_id TEXT NOT NULL DEFAULT '',
-	worktree_path TEXT NOT NULL DEFAULT '',
-	worktree_built INTEGER NOT NULL DEFAULT 0,
-	aux_ask_user_waiting INTEGER NOT NULL DEFAULT 0,
-	aux_has_plan INTEGER NOT NULL DEFAULT 0,
-	aux_has_todos INTEGER NOT NULL DEFAULT 0,
-	aux_has_task INTEGER NOT NULL DEFAULT 0,
-	aux_session_error TEXT NOT NULL DEFAULT '',
-	labels_json TEXT NOT NULL DEFAULT '[]',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	completed_at TEXT NOT NULL DEFAULT '',
-	archived_at TEXT NOT NULL DEFAULT '',
-	archive_dismissed_at TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS stage_runs (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	stage_index INTEGER NOT NULL,
-	stage_name TEXT NOT NULL,
-	role TEXT NOT NULL,
-	status TEXT NOT NULL DEFAULT 'pending',
-	session_key TEXT NOT NULL DEFAULT '',
-	input TEXT NOT NULL DEFAULT '',
-	rendered_prompt TEXT NOT NULL DEFAULT '',
-	started_at TEXT NOT NULL DEFAULT '',
-	finished_at TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS task_events (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	stage_run_id TEXT NOT NULL DEFAULT '',
-	type TEXT NOT NULL,
-	payload_json TEXT NOT NULL DEFAULT '{}',
-	created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_tasks_status_created ON tasks(status, created_at);
-CREATE INDEX IF NOT EXISTS idx_stage_runs_task_stage ON stage_runs(task_id, stage_index, created_at);
-CREATE INDEX IF NOT EXISTS idx_task_events_task_created ON task_events(task_id, created_at);
-CREATE TABLE IF NOT EXISTS task_completion (
-	task_id TEXT PRIMARY KEY,
-	run_id TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL,
-	report_json TEXT NOT NULL DEFAULT '',
-	verifier_key TEXT NOT NULL DEFAULT '',
-	verifier_verdict TEXT NOT NULL DEFAULT '',
-	decision_id TEXT NOT NULL DEFAULT '',
-	repairs_used INTEGER NOT NULL DEFAULT 0,
-	updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS task_acceptance_items (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	run_id TEXT NOT NULL DEFAULT '',
-	node_id TEXT NOT NULL DEFAULT '',
-	seq INTEGER NOT NULL,
-	text TEXT NOT NULL,
-	evidence_class TEXT NOT NULL,
-	status TEXT NOT NULL,
-	evidence_ref TEXT NOT NULL DEFAULT '',
-	rework_round INTEGER NOT NULL DEFAULT 0,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task_id, run_id, seq);
-`)
-	if err != nil {
+	if err := ensureSchemaMigrations(s.db); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN create_worktree INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
@@ -256,7 +175,13 @@ CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task
 	if err := s.backfillTaskNumbers(); err != nil {
 		return err
 	}
+	if err := recordSchemaMigration(s.db, schemaStepTasks); err != nil {
+		return err
+	}
 	if err := s.migrateComments(); err != nil {
+		return err
+	}
+	if err := recordSchemaMigration(s.db, schemaStepComments); err != nil {
 		return err
 	}
 	// 对话式任务模型（Phase 2）：在既有 task_activities 表上补齐
@@ -265,9 +190,15 @@ CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task
 	if err := migrateTaskActivities(s.db); err != nil {
 		return err
 	}
+	if err := recordSchemaMigration(s.db, schemaStepActivities); err != nil {
+		return err
+	}
 	// Task Router 台账（Plan 2026-11-14）：三张表 + 决策索引。旧库升级后为空，
 	// mode=off 的节点永远不会写入。
 	if err := migrateRouterTables(s.db); err != nil {
+		return err
+	}
+	if err := recordSchemaMigration(s.db, schemaStepRouter); err != nil {
 		return err
 	}
 	// Router 生命周期事件账本（Plan 2026-11-18，R1 T5）。与上面三张表同一口径：
@@ -275,9 +206,15 @@ CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task
 	if err := migrateRouterEventTable(s.db); err != nil {
 		return err
 	}
+	if err := recordSchemaMigration(s.db, schemaStepRouterEvents); err != nil {
+		return err
+	}
 	// WP-04 多 worktree 注册表：建表接线显式在此（与 migrateComments 同一口径），
 	// 不在任何运行时路径上懒建表。实现见 worktree_registry.go。
 	if err := s.migrateWorktreeRegistry(); err != nil {
+		return err
+	}
+	if err := recordSchemaMigration(s.db, schemaStepWorktrees); err != nil {
 		return err
 	}
 	// 任务执行引擎绑定（legacy / workflow）。存量任务没有行 = legacy，零回填。
@@ -285,12 +222,21 @@ CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task
 	if err := s.migrateTaskEngines(); err != nil {
 		return err
 	}
+	if err := recordSchemaMigration(s.db, schemaStepTaskEngines); err != nil {
+		return err
+	}
 	if err := s.migrateWorkflowRuns(); err != nil {
+		return err
+	}
+	if err := recordSchemaMigration(s.db, schemaStepWorkflowRuns); err != nil {
 		return err
 	}
 	// D13 append-only run ledger。必须在 workflow_runs 之后建（run 行先存在），
 	// 与投影同库；旧库升级只建新表，不改存量行。
-	return s.migrateWorkflowRunEvents()
+	if err := s.migrateWorkflowRunEvents(); err != nil {
+		return err
+	}
+	return recordSchemaMigration(s.db, schemaStepWorkflowRunEvents)
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {

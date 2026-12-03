@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { sessionService } from "../services/session";
 import { toSessionItem, type SessionItem } from "./appSession";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseAppSessionReloadParams = {
   sessionListReloadTimerRef: React.RefObject<number | null>;
@@ -21,7 +22,7 @@ export type UseAppSessionReloadParams = {
   setLoadingOlderSessions: React.Dispatch<React.SetStateAction<boolean>>;
   getNodeIdForRoot: (rootId: string) => string | undefined;
   setHasMoreSessions: React.Dispatch<React.SetStateAction<boolean>>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   applyPinSnapshot: <T extends { root_id?: string; pinned_at?: string | null }>(
     items: T[],
     rootId: string,
@@ -44,7 +45,7 @@ export function useAppSessionReload(params: UseAppSessionReloadParams) {
     setLoadingOlderSessions,
     getNodeIdForRoot,
     setHasMoreSessions,
-    setSessions,
+    sessionWrites,
     applyPinSnapshot,
   } = params;
 
@@ -88,9 +89,7 @@ export function useAppSessionReload(params: UseAppSessionReloadParams) {
         .map((item) => toSessionItem(rootID, { ...(item as any), _nodeId: (item as any)._nodeId || listNodeId }))
         .filter((item): item is SessionItem => !!item);
       setHasMoreSessions(payload.totalCount > payload.items.length);
-      setSessions((prev) =>
-        applyPinSnapshot(mergeSessionItems(prev, next), rootID),
-      );
+      sessionWrites.mergePage(next, rootID);
     } finally {
       setLoadingOlderSessions(false);
     }

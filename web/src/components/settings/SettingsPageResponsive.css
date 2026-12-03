@@ -1,0 +1,64 @@
+@media (max-width: 700px) {
+  .settings-page-overlay {
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .settings-page {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  /* 移动端全屏时页头会顶到状态栏下面，关闭键按不到；必须给安全区留位。
+     安卓 WebView 的 env() 恒为 0，真实值由原生壳写进 --mindfs-safe-area-*。 */
+  .settings-page__header {
+    padding: calc(16px + max(var(--mindfs-safe-area-top, 0px), env(safe-area-inset-top, 0px))) 18px 14px;
+  }
+
+  .settings-page__body {
+    flex-direction: column;
+  }
+
+  /* 导航改成三列网格：九个分区一屏可见，不用横向滑动猜还有几项。 */
+  .settings-page__nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .settings-nav-item {
+    width: auto;
+    min-width: 0;
+    justify-content: center;
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+
+  .settings-page__content {
+    padding: 18px 18px calc(28px + max(var(--mindfs-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)));
+  }
+
+  .settings-theme-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .settings-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-option-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-row {
+    gap: 10px;
+  }
+}

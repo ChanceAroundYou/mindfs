@@ -32,6 +32,7 @@ import { reportError } from "../services/net/error";
 import { type Session, deleteCachedSession, deleteCachedSessionLists, sessionService } from "../services/session";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { type SessionTreeItem, collectSessionSubtreeKeys } from "../shared/sessionTree";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseSessionArchiveParams = {
   boundSessionByRootRef: MutableRefObject<Record<string, string | null>>;
@@ -69,7 +70,7 @@ export type UseSessionArchiveParams = {
   setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
   setSelectedSessionLoading: Dispatch<SetStateAction<boolean>>;
   setSessionSearchResults: ReturnType<typeof useSessionSearch>["setSessionSearchResults"];
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   staleSessionKeysRef: ReturnType<typeof useSessionCache>["staleSessionKeysRef"];
 };
 
@@ -111,7 +112,7 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
     setSelectedSession,
     setSelectedSessionLoading,
     setSessionSearchResults,
-    setSessions,
+    sessionWrites,
     staleSessionKeysRef,
   } = params;
 
@@ -153,9 +154,7 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
       ];
       const deletedKeys = new Set<string>(collectSessionSubtreeKeys(knownItems, sessionKey));
 
-      setSessions((prev) =>
-        prev.filter((item) => !deletedKeys.has(item.key || item.session_key || "")),
-      );
+      sessionWrites.removeItems((item) => deletedKeys.has(item.key || item.session_key || ""));
 
       for (const deletedKey of deletedKeys) {
         const cacheKey = rootSessionKey(rootID, deletedKey);
@@ -279,7 +278,7 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
           }),
         ].filter((item): item is SessionItem => !!item);
         if (restored.length) {
-          setSessions((prev) => mergeSessionItems(prev, restored));
+          sessionWrites.mergeIncoming(restored);
           setMultiProjectSessionGroups((prev) => {
             const matches = (group: MultiProjectSessionGroup) =>
               group.rootId === rootID &&

@@ -63,7 +63,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
   } = useAppStateRefs();
 
   const {
-    sessions, setSessions, sessionsRef, multiProjectSessionsEnabled, MULTI_PROJECT_RELOAD_DEBOUNCE_MS,
+    sessions, sessionWrites, sessionsRef, multiProjectSessionsEnabled, MULTI_PROJECT_RELOAD_DEBOUNCE_MS,
     multiProjectSessionGroups, setMultiProjectSessionGroups, multiProjectSessionGroupsRef,
     multiProjectSessionsLoading, setMultiProjectSessionsLoading, multiProjectLoadSeqRef,
     multiProjectPendingByKey, setMultiProjectPendingByKey, multiProjectPendingRef, applyPinSnapshot,
@@ -222,7 +222,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     setKanbanTasks,
     setKanbanTaskCountItems,
     setKanbanTasksLoading,
-    setSessions,
+    sessionWrites,
     getGitState: () => ({ setGitStatus, setGitHistory, setGitDiff, setGitStatusLoading, setGitHistoryLoading }),
     managedRootByKeyRef,
     managedRootByIdRef,
@@ -456,7 +456,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     setQueueVersion, setRelatedSelectedFileKey, setRootEntries,
     setScheduledAgentDialogOpen, setSelectedDir, setSelectedDirKey, setSelectedKanbanTaskId,
     setSelectedSession, setSelectedSessionLoading, setSendShortcut, setSessionListMode,
-    setSessions, setSidebarsSwapped, setSlashCommandResults, setStatus,
+    sessionWrites, setSidebarsSwapped, setSlashCommandResults, setStatus,
     setSyncingSessionKeys, setTaskInlineActiveToken, setTaskInlineCandidateIndex,
     setTaskInlineCandidates, setTaskInlineEdit, setTaskRelatedFilesById,
     setTaskSessionErrorDialog,

@@ -8,6 +8,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	rootfs "mindfs/server/internal/fs"
+	"mindfs/server/internal/promptstore"
 	"mindfs/server/internal/session"
 )
 
@@ -162,10 +163,10 @@ func (p *SlashCommandCandidateProvider) Search(ctx context.Context, _ rootfs.Roo
 }
 
 type PromptCandidateProvider struct {
-	store *PromptStore
+	store *promptstore.Store
 }
 
-func NewPromptCandidateProvider(store *PromptStore) *PromptCandidateProvider {
+func NewPromptCandidateProvider(store *promptstore.Store) *PromptCandidateProvider {
 	return &PromptCandidateProvider{store: store}
 }
 

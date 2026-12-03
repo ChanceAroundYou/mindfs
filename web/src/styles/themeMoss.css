@@ -1,0 +1,99 @@
+/* ===== Moss theme (苔痕绿影) ===== */
+:root[data-theme="moss"] {
+  color-scheme: light;
+  --mindfs-system-bar-bg: #dfe5d4;
+  --mindfs-topbar-bg: rgba(224, 229, 210, 0.78);
+  --mindfs-launcher-bg: radial-gradient(circle at top left, rgba(116, 133, 91, 0.20), transparent 36%), radial-gradient(circle at top right, rgba(65, 91, 63, 0.20), transparent 34%), linear-gradient(180deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
+  --mindfs-launcher-surface: rgba(224, 229, 210, 0.76);
+  --mindfs-launcher-surface-strong: rgba(244, 247, 238, 0.94);
+  --mindfs-launcher-surface-soft: rgba(238, 241, 231, 0.58);
+  --mindfs-launcher-border: rgba(55, 75, 50, 0.12);
+  --mindfs-launcher-border-strong: rgba(65, 91, 63, 0.24);
+  --mindfs-launcher-modal-border: rgba(255, 255, 255, 0.68);
+  --mindfs-launcher-input-bg: rgba(246, 248, 241, 0.72);
+  --mindfs-launcher-text: #1d261f;
+  --mindfs-launcher-muted: #536052;
+  --mindfs-launcher-accent: #415b3f;
+  --mindfs-launcher-shadow: 0 24px 70px rgba(39, 51, 36, 0.10);
+  --mindfs-launcher-error-bg: rgba(180, 50, 50, 0.10);
+  --mindfs-launcher-error-text: #a13a34;
+  --bg-gradient-start: #dfe5d4;
+  --bg-gradient-end: #cfd8c4;
+  --bg-gradient-composite:
+    radial-gradient(circle at top left, rgba(116, 133, 91, 0.20), transparent 36%),
+    radial-gradient(circle at top right, rgba(65, 91, 63, 0.20), transparent 34%),
+    linear-gradient(180deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
+  --text-primary: #1d261f;
+  --text-secondary: #536052;
+  --border-color: rgba(55, 75, 50, 0.12);
+  --sidebar-bg: rgba(224, 229, 210, 0.76);
+  --mobile-sidebar-bg: rgba(224, 229, 210, 0.94);
+  --content-bg: rgba(238, 241, 231, 0.56);
+  --mobile-overlay-bg: #dfe5d4;
+  --panel-bg: rgba(246, 248, 241, 0.92);
+  --panel-border: rgba(55, 75, 50, 0.14);
+  --panel-shadow: 0 24px 70px rgba(39, 51, 36, 0.10);
+  --mindfs-code-bg: rgba(246, 248, 241, 0.94);
+  --mindfs-code-text: #1d261f;
+  --mindfs-code-border: rgba(55, 75, 50, 0.14);
+  --menu-bg: rgba(246, 248, 241, 0.96);
+  --menu-border: rgba(55, 75, 50, 0.12);
+  --menu-divider: rgba(55, 75, 50, 0.08);
+  --menu-active-bg: rgba(148, 163, 184, 0.16);
+  --accent-color: #3b82f6;
+  --selection-bg: rgba(148, 163, 184, 0.16);
+  --node-badge-bg: rgba(148, 163, 184, 0.14);
+  --node-row-selected-bg: rgba(148, 163, 184, 0.16);
+}
+
+:root[data-theme="moss"] #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+:root[data-theme="moss"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at top left, rgba(116, 133, 91, 0.20), transparent 36%),
+    radial-gradient(circle at top right, rgba(65, 91, 63, 0.20), transparent 34%);
+}
+
+:root[data-theme="moss"] a { color: var(--accent-color); }
+:root[data-theme="moss"] a:hover { color: var(--accent-color); }
+
+:root[data-theme="moss"] .mindfs-sidebar-resize-rail::before {
+  background: linear-gradient(transparent, color-mix(in srgb, var(--accent-color) 8%, transparent) 12%, color-mix(in srgb, var(--accent-color) 55%, transparent), color-mix(in srgb, var(--accent-color) 8%, transparent) 88%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent-color) 22%, transparent);
+}
+:root[data-theme="moss"] .mindfs-sidebar-resize-rail:focus-visible::before {
+  background: linear-gradient(transparent, color-mix(in srgb, var(--accent-color) 12%, transparent) 12%, color-mix(in srgb, var(--accent-color) 70%, transparent), color-mix(in srgb, var(--accent-color) 12%, transparent) 88%, transparent);
+}
+
+:root[data-theme="moss"] pre[class*="language-"],
+:root[data-theme="moss"] code[class*="language-"] {
+  box-shadow: none !important;
+  background: var(--mindfs-code-bg) !important;
+  color: var(--mindfs-code-text) !important;
+  text-shadow: none !important;
+  border: 1px solid var(--mindfs-code-border) !important;
+}
+
+:root[data-theme="moss"] pre[class*="language-"] > code[class*="language-"] {
+  box-shadow: none !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+:root[data-theme="moss"] .plugin-shadcn-sandbox {
+  --vp-surface-bg: #eef1e7;
+  --vp-surface-bg-elevated: #f6f8f1;
+  --vp-text: #1d261f;
+  --vp-text-muted: #536052;
+  --vp-border: rgba(55, 75, 50, 0.14);
+  --vp-shadow: 0 18px 42px rgba(39, 51, 36, 0.12);
+}
+

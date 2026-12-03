@@ -12,7 +12,6 @@ import type { MultiProjectSessionGroup, PendingSend, SessionItem, SlashCommandRe
 import type { SessionRuntimeMeta } from "./useSessionStreamCache";
 import { dropTransientExchanges, isSamePendingEcho, settlePendingAcks } from "../services/session";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
-import { setRootNodeMap } from "../services/net/rootNode";
 import { applyNodesFromServer, syncNodesFromServer } from "../services/net/nodeRegistry";
 import { sessionService, setCachedSessionRelatedFiles } from "../services/session";
 import { mapManagedRootsToEntries, normalizeUpdateState } from "./appMisc";
@@ -67,7 +66,7 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       setQueueVersion,
       setRootEntries,
       setSelectedSession,
-      setSessions,
+      sessionWrites,
       setStatus,
       setTaskSessionErrorDialog,
       setUpdateState,
@@ -304,14 +303,9 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
         }
       }
       if (currentRootIdRef.current === rootID) {
-        setSessions((prev) =>
-          prev.map((item) => {
-            const itemKey = item.key || item.session_key;
-            if (itemKey !== sessionKey) {
-              return item;
-            }
-            return clearPendingAck(item as SessionItem);
-          }),
+        sessionWrites.patchItems(
+          (item) => (item.key || item.session_key) === sessionKey,
+          (item) => clearPendingAck(item as SessionItem),
         );
       }
       setMultiProjectSessionPending(rootID, sessionKey, false);

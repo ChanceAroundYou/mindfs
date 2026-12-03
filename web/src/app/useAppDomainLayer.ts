@@ -5,8 +5,8 @@ import { bootstrapService } from "../services/net/bootstrap";
 import type { BootstrapState } from "../services/net/bootstrap";
 import { reportError } from "../services/net/error";
 import { syncNativeReplyPoller, takePendingReplySession } from "../services/net/replyPoller";
-import { setRootNodeMap } from "../services/net/rootNode";
 import { resolveLockedSessionKey } from "../services/session/sessionLock";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { useAppPluginRenderEffects } from "./useAppPluginRenderEffects";
 import { useAppBootstrapEffects } from "./useAppBootstrapEffects";
 import { useAppSessionSnapshots } from "./useAppSessionSnapshots";
@@ -93,7 +93,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     setMultiProjectSessionPending, setPendingPluginTrust, setPluginBypass, setPluginLoading,
     setPluginQuery, setPluginVersion, setQueueVersion, setRelatedSelectedFileKey,
     setRootEntries, setSelectedDir, setSelectedDirKey, setSelectedKanbanTaskId,
-    setSelectedSession, setSelectedSessionLoading, setSessionListMode, setSessions, setSlashCommandResults, setStatus, setTaskRelatedFilesById,
+    setSelectedSession, setSelectedSessionLoading, setSessionListMode, sessionWrites, setSlashCommandResults, setStatus, setTaskRelatedFilesById,
     setTaskSessionErrorDialog, setUpdateState, setViewerSelection, showHiddenFiles,
     staleSessionKeysRef, suppressedAutoBindSessionByRootRef, switchMainView, t,
     taskDetailsById, taskDetailsByIdRef, taskSessionKeysById, taskSessionKeysByIdRef,
@@ -121,7 +121,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     setDrawerSessionForRoot,
     setMultiProjectSessionPending,
     setQueueVersion,
-    setSessions,
+    sessionWrites,
   });
 
 
@@ -326,7 +326,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
       setQueueVersion,
       setRootEntries,
       setSelectedSession,
-      setSessions,
+      sessionWrites,
       setSlashCommandResults,
       setStatus,
       setTaskSessionErrorDialog,
@@ -384,7 +384,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
 
 
 
-  useAppInit({actionHandlersRef, bootstrapService, bootstrapState, didInitRef, ensurePluginsLoaded, handleSelectSessionRef, indexManagedRoots, loadLastRootId, loadLastRootNodeId, loadManagedRootPayloads, loadMultiProjectSessionGroups, loadSessionsForRoot, managedRootByIdRef, managedRootByKeyRef, managedRootIdsRef, mapManagedRootsToEntries, multiProjectSessionsEnabled, readURLState, refreshTreeDir, reportError, selectRootNode, setCurrentRootId, setManagedRootIds, setPluginQuery, setRootEntries, setRootNodeMap, showBoundSessionOrRootDir, switchMainView, t, useEffect});
+  useAppInit({actionHandlersRef, bootstrapService, bootstrapState, didInitRef, ensurePluginsLoaded, handleSelectSessionRef, indexManagedRoots, loadLastRootId, loadLastRootNodeId, loadManagedRootPayloads, loadMultiProjectSessionGroups, loadSessionsForRoot, managedRootByIdRef, managedRootByKeyRef, managedRootIdsRef, mapManagedRootsToEntries, multiProjectSessionsEnabled, readURLState, refreshTreeDir, reportError, selectRootNode, setCurrentRootId, setManagedRootIds, setPluginQuery, setRootEntries, publishRootNodeMap, showBoundSessionOrRootDir, switchMainView, t, useEffect});
 
 
 

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/fs"
 
 	"github.com/robfig/cron/v3"
 )
@@ -37,8 +37,16 @@ func (s *Store) List() ([]Task, error) {
 	return tasks, nil
 }
 
+// RootRegistry 是调度器需要的最小根目录能力。此前直接用 usecase.Registry，
+// 让一个纯后台服务反向依赖应用层；这里只声明实际用到的两个方法，
+// app 侧的 Registry 仍然结构化满足它。
+type RootRegistry interface {
+	GetRoot(rootID string) (fs.RootInfo, error)
+	ListRoots() []fs.RootInfo
+}
+
 type Service struct {
-	registry usecase.Registry
+	registry RootRegistry
 	parser   cron.Parser
 	cron     *cron.Cron
 
@@ -63,7 +71,7 @@ type WorkflowValidator interface {
 	ValidateSavedWorkflow(ctx context.Context, workflowID, versionID string) error
 }
 
-func NewService(registry usecase.Registry) *Service {
+func NewService(registry RootRegistry) *Service {
 	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	return &Service{
 		registry: registry,

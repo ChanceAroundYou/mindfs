@@ -6,9 +6,9 @@ import { MODULES, WEB_ROOT, toLogical, rawReadFileSync } from "./source-map.mjs"
 export const readFileSync = (target, options) => {
   const logical = toLogical(target);
   const files = logical && MODULES[logical];
-  return files
-    ? files.map((file) => rawReadFileSync(path.join(WEB_ROOT, file), options)).join("\n")
-    : fs.readFileSync(target, options);
+  if (!files) return fs.readFileSync(target, options);
+  const sep = logical.endsWith(".css") ? "" : "\n";
+  return files.map((file) => rawReadFileSync(path.join(WEB_ROOT, file), options)).join(sep);
 };
 
 export const {

@@ -124,7 +124,7 @@ export function createRealtimeWsSessionStreamHandler(
       currentRootIdRef, currentRootNodeIdRef, pendingBySessionRef,
     },
     setters: {
-      setCodexRateLimitsRefreshToken, setMultiProjectSessionGroups, setSessions,
+      setCodexRateLimitsRefreshToken, setMultiProjectSessionGroups, sessionWrites,
     },
     actions: {
       appendAgentChunkForSession, appendCompactNoticeForSession, appendPlanUpdateForSession,
@@ -190,18 +190,14 @@ export function createRealtimeWsSessionStreamHandler(
         // 高频道事件（message_chunk ~100/s）本来会被这里逐条重排整个列表。advanceItem
         // 按 100ms 桶推进，同一桶内返回原对象；没有任何条目变化时直接返回 prev，
         // 让 React bail out，而不是每次 mergeSessionItems 都造一个新数组。
-        setSessions((prev) => {
-          let changed = false;
-          const next = prev.map((item) => {
-            if ((item.key || item.session_key) !== streamKey || (item.root_id && item.root_id !== activeRoot)) return item;
+        sessionWrites.canonicalPatch(
+          (item) => {
+            if ((item.key || item.session_key) !== streamKey || (item.root_id && item.root_id !== activeRoot)) return false;
             const itemNode = String(item._nodeId || "").trim();
-            if (wsNid && itemNode && itemNode !== wsNid) return item;
-            const advanced = advanceItem(item);
-            if (advanced !== item) changed = true;
-            return advanced;
-          });
-          return changed ? mergeSessionItems(next, []) : prev;
-        });
+            return !(wsNid && itemNode && itemNode !== wsNid);
+          },
+          (item) => advanceItem(item),
+        );
       }
     }
     if (wsNid && curNid && wsNid !== curNid) return;

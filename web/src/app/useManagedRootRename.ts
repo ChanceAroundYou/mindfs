@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { type ManagedRootPayload, managedRootsForIds, mapManagedRootsToEntries } from "./appMisc";
-import { setRootNodeMap } from "../services/net/rootNode";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { rootNodeKey } from "./appPath";
 import type { UseManagedRootsParams } from "./useManagedRootsTypes";
 
@@ -72,7 +72,7 @@ export function useManagedRootRename(params: Params) {
         if (nid) managedRootByKeyRef.current[rootNodeKey(nid, nextID)] = nextRoot;
         else managedRootByKeyRef.current[nextID] = nextRoot;
       }
-      setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+      publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
 
       const moveRecordKey = <T,>(record: Record<string, T>) => {
         if (oldID === nextID) {

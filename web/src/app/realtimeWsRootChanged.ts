@@ -11,7 +11,7 @@ import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
 import type { ManagedRootPayload } from "./appMisc";
 import { rootNodeKey } from "./appPath";
 import { mapManagedRootsToEntries, managedRootsForIds } from "./appMisc";
-import { setRootNodeMap } from "../services/net/rootNode";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 
 export function handleRootChanged(
   ctx: RealtimeEventsContext,
@@ -77,7 +77,7 @@ export function handleRootChanged(
     managedRootByIdRef.current = nextById as Record<string, ManagedRootPayload>;
     const evtNid = String((merged as any)._nodeId || "").trim();
     if (evtNid) managedRootByKeyRef.current[rootNodeKey(evtNid, rootId)] = merged;
-    setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+    publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
     const ids = Array.from(managedRootIdsRef.current);
     setRootEntries(mapManagedRootsToEntries(managedRootsForIds(ids, managedRootByKeyRef.current)));
     setMultiProjectSessionGroups((prev) =>

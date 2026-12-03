@@ -3,6 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 function transpile(relativePath) {
   const source = readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
@@ -87,7 +88,7 @@ test("replay-snapshot-no-pending", async () => {
     setters: {
       setCodexRateLimitsRefreshToken: (update) => update(0),
       setMultiProjectSessionGroups: (update) => update([]),
-      setSessions: (update) => update([]),
+sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
     },
     actions: {
       appendAgentChunkForSession: (...args) => calls.append.push(args),

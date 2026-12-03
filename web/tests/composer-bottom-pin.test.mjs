@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 
 // 任务详情的滚动结构：对话、输入框、下方胶囊都在同一个 `.mindfs-panel-body` 里，

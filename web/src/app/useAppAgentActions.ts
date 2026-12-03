@@ -5,6 +5,7 @@ import { confirmDialog } from "../services/dialog";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { toSessionItem, type SessionItem, type SessionMode } from "./appSession";
 import type { MessageKey, MessageParams } from "../i18n/index";
+import type { SessionListWrites } from "./appSessionWrites";
 
 /**
  * agent 侧两条用户可见动作：从某条消息 fork 出新会话，以及跑 agent 生命周期
@@ -34,7 +35,7 @@ export type UseAppAgentActionsParams = {
   setDrawerSessionForRoot: (rootID: string | null | undefined, session: Session | SessionItem | null) => void;
   setInteractionMode: React.Dispatch<React.SetStateAction<"main" | "drawer">>;
   setSelectedSession: React.Dispatch<React.SetStateAction<SessionItem | null>>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   suppressedAutoBindSessionByRootRef: React.RefObject<Record<string, string | null>>;
   t: (key: MessageKey, params?: MessageParams) => string;
 };
@@ -45,7 +46,7 @@ export type UseAppAgentActionsParams = {
  * 早于这里能给出的位置，所以留在 App 里。这不是漏抽，是位置约束。
  */
 export function useAppAgentActions(params: UseAppAgentActionsParams) {
-  const { boundSessionByRootRef, bumpCacheVersion, currentRootIdRef, currentSessionRef, getNodeIdForRoot, handleSelectSession, handleSendMessage, loadSessionsForRoot, loadedSessionRef, rootSessionKey, scopedRootKey, selectedSessionByRootRef, selectedSessionRef, sessionCacheRef, setBoundSessionForRoot, setDrawerOpenForRoot, setDrawerSessionForRoot, setInteractionMode, setSelectedSession, setSessions, suppressedAutoBindSessionByRootRef, t } = params;
+  const { boundSessionByRootRef, bumpCacheVersion, currentRootIdRef, currentSessionRef, getNodeIdForRoot, handleSelectSession, handleSendMessage, loadSessionsForRoot, loadedSessionRef, rootSessionKey, scopedRootKey, selectedSessionByRootRef, selectedSessionRef, sessionCacheRef, setBoundSessionForRoot, setDrawerOpenForRoot, setDrawerSessionForRoot, setInteractionMode, setSelectedSession, sessionWrites, suppressedAutoBindSessionByRootRef, t } = params;
 
   // fork 是「把到这条消息为止的整段历史复制成新会话」的重动作：pc 实测一次要跑
   // 二十多秒，期间界面没有任何反馈（2026-11-23 就是这样凭空多出一条完整副本）。
@@ -106,7 +107,7 @@ export function useAppAgentActions(params: UseAppAgentActionsParams) {
           loadedSessionRef.current[cacheKey] = true;
           const item = toSessionItem(resolvedRoot, normalized);
           if (item) {
-            setSessions((prev) => mergeSessionItems(prev, [item]));
+            sessionWrites.mergeIncoming([item]);
             await handleSelectSession(item);
           } else {
             await handleSelectSession({ key: forkedKey, session_key: forkedKey, root_id: resolvedRoot });

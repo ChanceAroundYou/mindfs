@@ -36,7 +36,7 @@ function loadHandlers() {
       if (id.includes("realtimeWsUserMessage")) return { handleSessionUserMessage: () => {} };
       if (id.includes("realtimeWsSessionAccepted")) return { handleSessionAccepted: () => {} };
       if (id.includes("realtimeWsRootChanged")) return { handleRootChanged: () => {} };
-      if (id.includes("rootNode")) return { setRootNodeMap: () => {} };
+      if (id.includes("rootNodeMapOwner")) return { publishRootNodeMap: () => {} };
       if (id.includes("nodeRegistry")) return { applyNodesFromServer: () => {}, syncNodesFromServer: () => {} };
       if (id.includes("appMisc")) return { mapManagedRootsToEntries: () => [], normalizeUpdateState: (v) => v };
       if (id.includes("appPath")) return { rootNodeKey: (...parts) => parts.join("::") };

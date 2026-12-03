@@ -16,7 +16,7 @@ type Params = Pick<UseSessionLifecycleParams,
   | "getNodeIdForRoot"
   | "clearSessionStale"
   | "loadedSessionRef"
-  | "setSessions"
+  | "sessionWrites"
   | "setSelectedSession"
   | "drawerSessionByRootRef"
   | "scopedRootKey"
@@ -34,7 +34,7 @@ export function useSessionSyncAction(params: Params) {
     getNodeIdForRoot,
     clearSessionStale,
     loadedSessionRef,
-    setSessions,
+    sessionWrites,
     setSelectedSession,
     drawerSessionByRootRef,
     scopedRootKey,
@@ -141,7 +141,7 @@ export function useSessionSyncAction(params: Params) {
 
         const nextItem = toSessionItem(rootID, normalized);
         if (nextItem) {
-          setSessions((prev) => mergeSessionItems(prev, [nextItem]));
+          sessionWrites.mergeIncoming([nextItem]);
         }
 
         setSelectedSession((prev) => {

@@ -63,7 +63,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     setMultiProjectSessionGroups, setMultiProjectSessionsLoading, setPendingPlanMode,
     setPluginQuery, setRelatedSelectedFileKey, setSelectedDir, setSelectedDirKey,
     setSelectedKanbanTaskId, setSelectedSession, setSelectedSessionLoading, setSessionListMode,
-    setSessions, setSlashCommandResults, setSyncingSessionKeys, setUpdateState,
+    sessionWrites, setSlashCommandResults, setSyncingSessionKeys, setUpdateState,
     setUpdateSubmitting, slashCommandResults, staleSessionKeysRef, status,
     suppressedAutoBindSessionByRootRef, switchMainView, t, treeFetchSeqRef,
     updateState } = params;
@@ -147,7 +147,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     setLoadingOlderSessions,
     getNodeIdForRoot,
     setHasMoreSessions,
-    setSessions,
+    sessionWrites,
     applyPinSnapshot,
   });
 
@@ -254,7 +254,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     setExpanded,
     setIsRightOpen,
     setMultiProjectSessionGroups,
-    setSessions,
+    sessionWrites,
     handleSelectSession,
     refreshTreeDir,
     t,
@@ -299,7 +299,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     setSelectedSession,
     setSelectedSessionLoading,
     setSessionSearchResults,
-    setSessions,
+    sessionWrites,
     staleSessionKeysRef,
   });
 
@@ -321,7 +321,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
       .map((item) => toSessionItem(rootID, { ...(item as any), _nodeId: (item as any)._nodeId || listNodeId }))
       .filter((item): item is SessionItem => !!item);
     setHasMoreSessions(payload.totalCount > payload.items.length);
-    setSessions(applyPinSnapshot(mergeSessionItems([], next), rootID));
+    sessionWrites.replacePage(next, rootID);
   }, [getNodeIdForRoot]);
 
   const {
@@ -381,7 +381,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     selectedSessionByRootRef,
     selectedSessionRef,
     sessionCacheRef,
-    setSessions,
+    sessionWrites,
     setSlashCommandResults,
     setMultiProjectSessionGroups,
     setInteractionMode,
@@ -410,7 +410,7 @@ export function useAppSessionLayer(params: UseAppSessionLayerParams) {
     getNodeIdForRoot, handleSelectSession, handleSendMessage, loadSessionsForRoot,
     loadedSessionRef, rootSessionKey, scopedRootKey, selectedSessionByRootRef,
     selectedSessionRef, sessionCacheRef, setBoundSessionForRoot, setDrawerOpenForRoot,
-    setDrawerSessionForRoot, setInteractionMode, setSelectedSession, setSessions,
+    setDrawerSessionForRoot, setInteractionMode, setSelectedSession, sessionWrites,
     suppressedAutoBindSessionByRootRef, t,
   });
   const handleRestartAgent = useCallback(async (agentName: string) => {

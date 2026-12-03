@@ -99,8 +99,8 @@ const metaSrc = fs.readFileSync(
 );
 assert.match(
   metaSrc,
-  /setSessions\(\(prev\) =>/,
-  "session.meta.updated 必须就地更新列表项（aux_flags）",
+  /sessionWrites\.patchItems\(/,
+  "session.meta.updated 必须走写入口就地更新列表项（aux_flags，不重排）",
 );
 assert.match(metaSrc, /aux_flags: auxFlags/);
 assert.match(

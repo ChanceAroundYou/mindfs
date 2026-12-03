@@ -19,7 +19,7 @@ test("managed root rename remapping has a dedicated hook below the physical hard
   assert.ok(roots.split("\n").length - 1 < 500, "managed root coordinator must be below the 500-line hard line");
   assert.match(roots, /useManagedRootRename\(params\)[\s\S]*?handleRenameCurrentRoot/);
   assert.match(rename, /remapSessionCacheKey[\s\S]*?moveCacheRecord\(sessionCacheRef\.current\)[\s\S]*?moveTreeRecord\(entriesByPathRef\.current\)/);
-  assert.match(rename, /managedRootByIdRef\.current = nextRootById[\s\S]*?setRootNodeMap/);
+  assert.match(rename, /managedRootByIdRef\.current = nextRootById[\s\S]*?publishRootNodeMap/);
   assert.match(types, /export type UseManagedRootsParams/);
   assert.doesNotMatch(roots, /from ["'][^"']*components\//);
 });

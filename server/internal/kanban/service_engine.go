@@ -40,14 +40,7 @@ type TaskEngine struct {
 // migrateTaskEngines 建执行引擎绑定表。幂等；挂在 migrate() 的显式接线里，
 // 不在运行时路径上懒建表。
 func (s *TaskStore) migrateTaskEngines() error {
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS task_execution_engines (
-	task_id TEXT PRIMARY KEY,
-	engine TEXT NOT NULL DEFAULT 'legacy',
-	workflow_run_id TEXT NOT NULL DEFAULT '',
-	updated_at TEXT NOT NULL
-);
-`)
+	_, err := s.db.Exec(schemaTaskEnginesDDL)
 	return err
 }
 

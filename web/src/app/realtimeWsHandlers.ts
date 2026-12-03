@@ -11,7 +11,6 @@ import type { ManagedRootPayload } from "./appMisc";
 import type { Exchange, MultiProjectSessionGroup, PendingSend, SessionItem, SessionQueueItem, SlashCommandResult, WSStatus } from "./appSession";
 import { dropTransientExchanges, isSamePendingEcho, sessionService } from "../services/session";
 import { reportError } from "../services/net/error";
-import { setRootNodeMap } from "../services/net/rootNode";
 import { applyNodesFromServer, syncNodesFromServer } from "../services/net/nodeRegistry";
 import { mapManagedRootsToEntries, normalizeUpdateState } from "./appMisc";
 import { rootNodeKey } from "./appPath";

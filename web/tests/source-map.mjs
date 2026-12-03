@@ -25,6 +25,7 @@ const originalReadFileSync = fs.readFileSync.bind(fs);
 import { COMPONENT_MODULES } from "./source-map-modules-components.mjs";
 import { SERVICE_MODULES } from "./source-map-modules-services.mjs";
 import { APP_MODULES } from "./source-map-modules-app.mjs";
+import { CSS_MODULES } from "./source-map-modules-css.mjs";
 
 /** 仓库 web/ 根目录。 */
 export const WEB_ROOT = path.resolve(import.meta.dirname, "..");
@@ -39,6 +40,7 @@ export const MODULES = {
   ...COMPONENT_MODULES,
   ...SERVICE_MODULES,
   ...APP_MODULES,
+  ...CSS_MODULES,
 };
 
 /** 逻辑路径对应的物理文件列表；未登记则返回原路径本身。 */
@@ -48,9 +50,9 @@ export function moduleFiles(logical) {
 
 /** 按逻辑路径读取源码文本；拆分过的模块返回其全部物理文件的拼接。 */
 export function readSource(logical) {
-  return moduleFiles(logical)
-    .map((file) => originalReadFileSync(path.join(WEB_ROOT, file), "utf8"))
-    .join("\n");
+  const files = moduleFiles(logical);
+  const sep = logical.endsWith(".css") ? "" : "\n";
+  return files.map((file) => originalReadFileSync(path.join(WEB_ROOT, file), "utf8")).join(sep);
 }
 
 /**

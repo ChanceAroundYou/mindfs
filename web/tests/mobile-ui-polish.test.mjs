@@ -1,8 +1,8 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { rawReadFileSync } from "./source-map.mjs";
+import { readFileSync } from "./source-map-fs.mjs";
 
-const read = (path) => rawReadFileSync(new URL(path, import.meta.url), "utf8");
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 // G-UZ：安卓端设置页顶进状态栏、九个分区横向滚动、Agent 安装列表永远为空、
 // Agent 配置浮层被挤成窄条。这几条都是原生壳 + 窄屏才出现的行为，用源码契约钉住。

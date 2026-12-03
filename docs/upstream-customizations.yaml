@@ -265,8 +265,8 @@ groups:
       - server/internal/fs/registry.go:snapshotLocked
       - server/internal/fs/meta_location.go:MetaLocationForNewRoot
       - server/internal/fs/meta_dir.go:MetaFileAbsolutePath
-      - server/internal/api/usecase/session.go:switchReadHintTargets
-      - server/internal/api/usecase/session.go:StripSwitchHint
+      - server/internal/api/usecase/session_switch_hint.go:switchReadHintTargets
+      - server/internal/api/usecase/session_switch_hint.go:StripSwitchHint
       - server/internal/session/blocks_store.go:BlocksLogAbsolutePath
       - server/internal/session/blocks_store.go:CountBlocksAfterSeq
       - 'server/internal/fs/meta_location.go:CUSTOM(G-U)'
@@ -747,7 +747,7 @@ groups:
       - 'server/internal/api/ws.go:h.AppContext.clearSessionAskUserWaiting(rootID, key)'
       # 前端：aux 变化不改 updated_at，按 updated_at 增量拉的列表带不回这条会话 ⇒ 就地打补丁；
       # 跨节点靠轮询的 awaiting_answer 覆盖徽标（出现=显式 false，缺席=不知情）。
-      - 'web/src/app/realtimeWsSessionMeta.ts:return { ...item, aux_flags: auxFlags } as SessionItem;'
+      - 'web/src/app/realtimeWsSessionMeta.ts:(item) => ({ ...item, aux_flags: auxFlags } as SessionItem),'
       - 'web/src/app/appSession.ts:ask_user_waiting: awaiting,'
       - 'web/src/app/useReplyingSessionPoll.ts:freshAwaiting[scoped] ='
       # G-TC：带徽标行的 6px 常驻计入顶部内边距，hover/选中只改底色，行高固定。
@@ -6254,7 +6254,7 @@ groups:
       - server/internal/agent/pool_active_use_test.go
     anchors:
       - 'server/internal/api/http_sessions_list.go:s.WorkDir'
-      - 'server/internal/agent/pool.go:func (p *Pool) HasActiveUse'
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) HasActiveUse'
 
   - id: G-JC
     title: 移动端键盘上浮白屏 — 壳窗口底色按主题烧入 + 视口不缩
@@ -7350,7 +7350,7 @@ groups:
       # 上面那些用例全走 turn.failed，所以这条单独钉住真实形态与 fork 的默认预算档位。
       - 'server/internal/agent/codex/session_rethread_test.go:func TestSendMessageRethreadsOnThreadErrorProviderMismatch'
       - 'server/internal/agent/codex/session_rethread_test.go:func TestCodexProviderForkTimeoutCoversSlowMCPSetup'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) ProviderSwitchMarked(threadID string) bool'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) ProviderSwitchMarked(threadID string) bool'
       - 'server/internal/agent/codex/session_models.go:if err := s.ensureThreadProvider(ctx); err != nil {'
 
   # ── 看板留言板后端（WP-01）：TaskActivity + ContinueRequest ──────────────
@@ -7889,7 +7889,7 @@ groups:
       - server/internal/api/appcontext_workflow_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:type WorkflowNodeRunner interface {'
-      - 'server/internal/kanban/workflow_node_executor.go:func ParseWorkflowNodeEnvelope('
+      - 'server/internal/kanban/workflow_node_executor_envelope.go:func ParseWorkflowNodeEnvelope('
       - 'server/internal/api/workflow_output.go:func (s *AppContext) normalizeWorkflowNodeOutput('
       - 'server/internal/api/workflow_output.go:func buildWorkflowOutputNormalizePrompt('
       - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowNodeSessionKey('
@@ -8392,7 +8392,7 @@ groups:
       - web/tests/upstream-removals.test.mjs
       - web/tests/worktree-finish.test.mjs
     anchors:
-      - 'server/internal/kanban/activity_service.go:type ActivityDirectExecutor interface {'
+      - 'server/internal/kanban/activity_service_ports.go:type ActivityDirectExecutor interface {'
       - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) beginDirectAgent('
       - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) executeDirectActivity('
       - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivity('
@@ -8488,7 +8488,7 @@ groups:
       - server/internal/kanban/router_types.go:func (c RouterConfig) Normalized() RouterConfig
       - server/internal/kanban/router_tools.go:const routerActionBodyMaxBytes = 4 * 1024
       - server/internal/kanban/router_brief.go:func buildSituationBrief(
-      - server/internal/kanban/router_store.go:UNIQUE(task_id, turn_id)
+      - server/internal/kanban/schema.go:UNIQUE(task_id, turn_id)
       - server/internal/api/router_runtime.go:RunRouterTurn
       - server/internal/api/router_runtime.go:func (s *AppContext) ensureRouterSession(
       - server/internal/api/http_router.go:func (h *HTTPHandler) handleTaskRouterDecisions(
@@ -8955,7 +8955,7 @@ groups:
       - 'server/internal/kanban/writer_gate.go:if !lock.removeWaiterLocked(waiter) {'
       - 'server/internal/kanban/service_workspace_gate.go:func (s *Service) AcquireWorkflowSharedTreeWriter('
       - 'server/internal/kanban/service_workspace_gate.go:if !s.ParallelMainTree() {'
-      - 'server/internal/kanban/service.go:func (s *Service) SetParallelMainTree(enabled bool) {'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) SetParallelMainTree(enabled bool) {'
       - 'server/internal/kanban/service_workflow_workspace.go:release, err = s.AcquireWorkflowSharedTreeWriter(ctx, task.ID, node, lease.RootPath, branch)'
       - 'cli/cmd/mindfs.go:flag.Bool("workflow-parallel-main-tree", true,'
       - 'server/app/workspace.go:func (s sharedServices) parallelMainTreeEnabled() bool {'
@@ -9006,7 +9006,7 @@ groups:
       - 'server/internal/kanban/router_tools.go:var errRouterEmptyDecision = errors.New('
       - 'server/internal/kanban/router_service.go:func (rs *RouterService) finishRouteTurn('
       - 'server/internal/kanban/router_service.go:if synthErr != nil {'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
+      - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) fallbackRoute('
       - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
       - 'server/internal/kanban/activity_service_dispatch.go:if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {'
@@ -9243,10 +9243,10 @@ groups:
       - 'server/internal/kanban/router_event_types.go:func RouterEventInstanceKey('
       - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) InsertEvent('
       - 'server/internal/kanban/router_event_store.go:ON CONFLICT(unique_key) DO NOTHING'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) ClaimEvent('
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) CompleteEvent('
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RecoverClaimedEvents('
-      - 'server/internal/kanban/router_event_store.go:must be claimed before completing'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) CompleteEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) RecoverClaimedEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:must be claimed before completing'
       - 'server/internal/kanban/task_store_migrate.go:migrateRouterEventTable(s.db)'
       - 'server/internal/kanban/task_store.go:"router_task_state",'
 
@@ -9267,7 +9267,7 @@ groups:
       - server/internal/kanban/router_event_sources_test.go
     anchors:
       - 'server/internal/kanban/router_event_sources.go:func (s *Service) ScanRouterEventSources('
-      - 'server/internal/kanban/router_event_sources.go:func (s *Service) emitRouterEvent('
+      - 'server/internal/kanban/router_event_sources_steps.go:func (s *Service) emitRouterEvent('
       - 'server/internal/kanban/router_event_sources.go:func (s *Service) routerEventOriginForRun('
       - 'server/internal/kanban/router_event_sources.go:if run.TriggeredBy == WorkflowTriggeredByLegacyImport {'
       - 'server/internal/kanban/router_event_sources.go:routerEventStallMinRuntime = 60 * time.Second'
@@ -9314,8 +9314,8 @@ groups:
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) beginCoordinateEventTurn('
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) replayCoordinateEventDecision('
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) finishCoordinateEventTurn('
-      - 'server/internal/kanban/router_coordinate_turn.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
-      - 'server/internal/kanban/router_coordinate_turn.go:RouterActionRecordAcceptance:'
+      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
+      - 'server/internal/kanban/activity_route_apply.go:RouterActionRecordAcceptance:'
       - 'server/internal/kanban/router_service.go:if trigger.Event != nil {'
       - 'server/internal/kanban/router_service.go:recover = rs.store.recoverInterruptedUserMessageDecisions'
       - 'server/internal/kanban/router_service.go:rs.waitCoordinateLoop(routerCoordinateRecoverTimeout)'
@@ -9747,10 +9747,10 @@ groups:
       - 'server/internal/kanban/service_run_moves.go:s.CloseRouterTask(ctx, in.RootID, task.ID)'
       - 'server/internal/kanban/router_tools_inspect.go:targetRunID = strings.TrimSpace(e.brief.Event.RunID)'
       - 'server/internal/kanban/router_tools_inspect.go:is not the run of this turn'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) ReclaimStaleEvents('
-      - 'server/internal/kanban/router_event_store.go:WHERE status = ? AND claimed_at <> '''' AND claimed_at < ?'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) PruneEvents('
-      - 'server/internal/kanban/router_event_store.go:WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ReclaimStaleEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:WHERE status = ? AND claimed_at <> '''' AND claimed_at < ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) PruneEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ?'
       - 'server/internal/kanban/router_event_types.go:const routerEventPruneLimit = 200'
       - 'server/internal/kanban/router_coordinate.go:routerEventClaimLease = 10 * time.Minute'
       - 'server/internal/kanban/router_coordinate.go:routerEventRetention = 7 * 24 * time.Hour'
@@ -9813,7 +9813,7 @@ groups:
       - 'server/internal/api/router_runtime.go:bindings.Set(req.Tools)'
       - 'server/internal/api/router_runtime.go:s.dropRouterToolBindings(rootID, sessionKey)'
       - 'server/internal/api/appcontext.go:routerTools map[string]*routerToolBindings'
-      - 'server/internal/kanban/router_tools.go:if err := e.deliverTargetError(); err != nil {'
+      - 'server/internal/kanban/router_tools_specs.go:if err := e.deliverTargetError(); err != nil {'
       - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError() error {'
       - 'server/internal/kanban/router_tools_delivery.go:if isRuntimeEventBrief(e.brief) {'
       - 'server/internal/kanban/router_tools_delivery.go:return "agent_blocked"'
@@ -9864,7 +9864,7 @@ groups:
       - 'server/internal/kanban/service_activities_summary.go:const directSummaryCompressMinRunes = 240'
       - 'server/internal/kanban/service_activities_summary.go:activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)'
       - 'server/internal/kanban/service_activities_summary.go:store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text)'
-      - 'server/internal/kanban/activity_service.go:replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)'
+      - 'server/internal/kanban/activity_service_ports.go:replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)'
       - 'server/internal/kanban/activity_service_turns.go:s.replySummarizer(ctx, s.tasks, agentAct, text)'
       - 'server/internal/kanban/service_activities_summary.go:const runSummaryCompressMaxRunes = 800'
       - 'server/internal/kanban/service_activities_summary.go:_, width := utf8.DecodeRuneInString(text[idx:])'
@@ -9918,7 +9918,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_types.go:RouterActionAnswerWaiting RouterActionKind = "answer_waiting_node"'
       - 'server/internal/kanban/router_types.go:NodeRunID string `json:"node_run_id,omitempty"`'
-      - 'server/internal/kanban/router_tools.go:e.answerTool(),'
+      - 'server/internal/kanban/router_tools_specs.go:e.answerTool(),'
       - 'server/internal/kanban/router_tools.go:case RouterActionAnswerWaiting:'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) answerTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
@@ -9932,7 +9932,7 @@ groups:
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)'
       - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {'
       - 'server/internal/kanban/activity_route_deliver.go:notice := fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
-      - 'server/internal/kanban/activity_service.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error)'
+      - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
       - 'server/internal/kanban/router_prompt.md:router_answer_waiting_node(body, node_id?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
@@ -10679,7 +10679,7 @@ groups:
       - 'server/internal/kanban/router_read_session.go:routerReadSessionBlockMaxBytes = 8000'
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
       - 'server/internal/kanban/router_read_session.go:session %s is not a session of this task'
-      - 'server/internal/kanban/router_tools.go:transcripts RouterTranscriptReader'
+      - 'server/internal/kanban/router_tools_specs.go:transcripts RouterTranscriptReader'
       - 'server/internal/kanban/service.go:routerToolCallReplay RouterToolCallReplayReader'
       - 'server/internal/api/appcontext_router_transcript.go:func (s *AppContext) WireRouterTranscriptReader(svc *kanban.Service) {'
       - 'server/app/workspace_build.go:services.WireRouterTranscriptReader(services.Kanban)'
@@ -11038,7 +11038,7 @@ groups:
       - 'server/internal/kanban/workflow_node_holds.go:func nodeRunHoldUntil(nr NodeRun) (time.Time, bool) {'
       - 'server/internal/kanban/workflow_node_holds.go:func (s *Service) releaseDueNodeHolds('
       - 'server/internal/kanban/workflow_driver.go:if _, held := nodeRunHoldUntil(nr); held {'
-      - 'server/internal/kanban/router_event_sources.go:payload["supervision"] = obs'
+      - 'server/internal/kanban/router_event_sources_steps.go:payload["supervision"] = obs'
       - 'server/internal/kanban/router_event_types.go:return runID + ":a" + strconv.Itoa(attempt), nil'
       - 'server/internal/kanban/router_event_sources.go:func routerEventInstanceAttempt('
       - 'server/internal/kanban/router_event_brief.go:"supervision",'
@@ -11047,7 +11047,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions.go:type supervisionBudgetError struct'
       - 'server/internal/kanban/router_supervision_actions.go:func supervisionActionSplit('
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) supervisionTools() []RouterToolSpec {'
-      - 'server/internal/kanban/router_tools.go:return append(tools, e.supervisionTools()...)'
+      - 'server/internal/kanban/router_tools_specs.go:return append(tools, e.supervisionTools()...)'
       - 'server/internal/kanban/router_tools.go:if err := validateSupervisionActions(brief, actions, config); err != nil {'
       - 'server/internal/kanban/router_coordinate_turn.go:applicable, shadowed := supervisionActionSplit('
       - 'server/internal/kanban/router_coordinate_turn.go:if isSupervisionBudgetError(validationErr) {'
@@ -11260,12 +11260,12 @@ groups:
       - 'server/internal/kanban/router_types.go:RouterActionComplete RouterActionKind = "complete_task"'
       - 'server/internal/kanban/router_types.go:Summary string `json:"summary,omitempty"`'
       - 'server/internal/kanban/router_tools_complete.go:func (e *routerToolEnv) completeTaskTool('
-      - 'server/internal/kanban/router_tools.go:e.completeTaskTool()'
+      - 'server/internal/kanban/router_tools_specs.go:e.completeTaskTool()'
       - 'server/internal/kanban/router_tools.go:complete_task cannot be combined with an execution action'
       - 'server/internal/kanban/router_tools.go:return fmt.Errorf("%s is not allowed while a node is still running", action.Kind)'
       - 'server/internal/kanban/router_tools.go:complete_task is not allowed on a %s task'
-      - 'server/internal/kanban/router_coordinate_turn.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
-      - 'server/internal/kanban/router_coordinate_turn.go:RouterActionRecordAcceptance:'
+      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
+      - 'server/internal/kanban/activity_route_apply.go:RouterActionRecordAcceptance:'
       - 'server/internal/kanban/completion_store.go:type TaskCompletion struct'
       - 'server/internal/kanban/completion_store.go:func (s *TaskStore) UpsertTaskCompletion('
       - 'server/internal/kanban/completion_store.go:func (s *TaskStore) GetTaskCompletion('
@@ -11274,10 +11274,10 @@ groups:
       - 'server/internal/kanban/service_completion.go:func (s *Service) commitCompletion('
       - 'server/internal/kanban/service_completion.go:func (s *Service) blockCompletion('
       - 'server/internal/kanban/service_completion.go:func completionGapLines('
-      - 'server/internal/kanban/task_store_migrate.go:CREATE TABLE IF NOT EXISTS task_completion ('
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_completion ('
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteComplete('
       - 'server/internal/kanban/service_activities.go:svc.SetCompletionApplier(s)'
-      - 'server/internal/kanban/activity_service.go:completion CompletionApplier'
+      - 'server/internal/kanban/activity_service_ports.go:completion CompletionApplier'
       - 'server/internal/kanban/router_event_types.go:RouterEventCompletionBlocked RouterEventKind = "completion_blocked"'
       - 'server/internal/kanban/router_event_types.go:router event completion_blocked uses RouterEventCompletionInstanceKey'
       - 'server/internal/kanban/router_event_store.go:!routerEventAllowsEmptyRun(ev.Kind)'
@@ -11299,10 +11299,10 @@ groups:
       - 'server/internal/kanban/service_completion.go:return s.emitCompletionBlockedEvent('
       - 'server/internal/kanban/service_completion.go:if completionNeedsVerifier(run, report) || (run == nil && !report.Contract) {'
       - 'server/internal/kanban/service_completion.go:func (s *Service) completionDecisionRun('
-      - 'server/internal/kanban/service_completion_verifier.go:func parseVerifierVerdict('
-      - 'server/internal/kanban/service_completion_verifier.go:func completionNeedsVerifier('
-      - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) verifyCompletion('
-      - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) completionVerifierStaleReason('
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func parseVerifierVerdict('
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func completionNeedsVerifier('
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyCompletion('
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) completionVerifierStaleReason('
       - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) reconcileVerifyingCompletions('
       - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) SweepStaleCompletionVerifications('
       - 'server/internal/kanban/service_completion_verifier.go:func completionVerificationAbandoned('
@@ -11380,17 +11380,17 @@ groups:
       - server/internal/api/usecase/session_send_persist_ctx_test.go
       - server/internal/kanban/router_coordinate_turn_retry_test.go
     anchors:
-      - 'server/internal/api/usecase/session_send.go:const turnPersistenceTimeout = 30 * time.Second'
-      - 'server/internal/api/usecase/session_send.go:func turnPersistenceContext('
-      - 'server/internal/api/usecase/session_send.go:return context.WithTimeout(context.WithoutCancel(ctx), turnPersistenceTimeout)'
+      - 'server/internal/api/usecase/session_send_finish.go:const turnPersistenceTimeout = 30 * time.Second'
+      - 'server/internal/api/usecase/session_send_finish.go:func turnPersistenceContext('
+      - 'server/internal/api/usecase/session_send_finish.go:return context.WithTimeout(context.WithoutCancel(ctx), turnPersistenceTimeout)'
       - 'server/internal/api/usecase/session_send.go:persistCtx, persistCancel := turnPersistenceContext(ctx)'
       - 'server/internal/kanban/router_coordinate_turn.go:const routerEventTurnMaxAttempts = 3'
-      - 'server/internal/kanban/router_coordinate_turn.go:func routerEventAttemptTurnID('
-      - 'server/internal/kanban/router_coordinate_turn.go:func routerTurnFailureReason('
-      - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) retryCoordinateEventTurn('
+      - 'server/internal/kanban/router_coordinate_evidence.go:func routerEventAttemptTurnID('
+      - 'server/internal/kanban/router_coordinate_evidence.go:func routerTurnFailureReason('
+      - 'server/internal/kanban/router_coordinate_evidence.go:func (rs *RouterService) retryCoordinateEventTurn('
       - 'server/internal/kanban/router_coordinate_turn.go:if rs.retryCoordinateEventTurn(ctx, decision, event, reason) {'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RetryEvent('
-      - 'server/internal/kanban/router_event_store.go:SET status = ?, attempt = attempt + 1, claimed_by = '''', claimed_at = '''', last_error = ?, updated_at = ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) RetryEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:SET status = ?, attempt = attempt + 1, claimed_by = '''', claimed_at = '''', last_error = ?, updated_at = ?'
       - 'server/internal/kanban/router_supervision.go:func supervisionFailureKindForText('
       - 'server/internal/kanban/router_supervision.go:return supervisionFailureKindForText(summary), summary'
 
@@ -11508,7 +11508,7 @@ groups:
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "summary" {'
       - 'server/internal/kanban/activity_store.go:const activityOrderBy = ` ORDER BY CASE WHEN type = ''agent_reply'' AND status = ''completed'' AND updated_at <> '''''
-      - 'server/internal/kanban/router_tools.go:case "chat", "progress", "summary":'
+      - 'server/internal/kanban/router_tools_specs.go:case "chat", "progress", "summary":'
       - 'server/internal/kanban/router_coordinate_turn.go:const routerEventTurnMaxAttempts = 3'
       - 'server/internal/kanban/router_coordinate_turn.go:purpose != "progress" && purpose != "summary"'
       - 'server/internal/kanban/router_coordinate.go:rs.requeueFailedSettleEvents(ctx, now)'
@@ -11854,10 +11854,10 @@ groups:
       - 'web/src/components/task/useRunViewEntry.ts:open = false,'
       - 'web/src/hooks/useMarkdownViewer.tsx:minWidth: "min(520px, 100%)",'
       - 'web/src/hooks/useMarkdownViewer.tsx:overflowWrap: "anywhere",'
-      - 'web/src/index.css:.task-detail-execution {'
+      - 'web/src/styles/taskDetail.css:.task-detail-execution {'
       - 'web/tests/composer-bottom-pin.test.mjs:assert.doesNotMatch(styles, /\.task-detail-execution\s*\{[^}]*\border\s*:/);'
-      - 'web/src/index.css:.task-detail-content {'
-      - 'web/src/index.css:padding: 10px 8px;'
+      - 'web/src/styles/taskDetail.css:.task-detail-content {'
+      - 'web/src/styles/taskDetail.css:padding: 10px 8px;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-detail-actions"'
       - 'web/src/components/task/TaskDetailPanel.tsx:flexWrap: "nowrap"'
       - 'web/src/components/task/TaskDetailPanel.tsx:className="task-detail-content"'
@@ -12148,7 +12148,7 @@ groups:
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
       - 'server/internal/kanban/router_supervision_actions.go:supervision action budget exhausted for this run'
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
-      - 'server/app/server.go:RouterSupervisionMaxActionsPerRun  int'
+      - 'server/app/server_options.go:RouterSupervisionMaxActionsPerRun  int'
       - 'server/internal/kanban/router_prompt.md:router_cancel_node(node_id, reason)'
       - 'web/src/components/task/supervisionEntryModel.ts:cancel_task: "task.supervision.action.cancel_task",'
       - 'server/internal/kanban/router_types.go:RouterActionRecordAcceptance RouterActionKind = "record_acceptance"'
@@ -12156,9 +12156,9 @@ groups:
       - 'server/internal/kanban/workflow_acceptance.go:func evaluateAcceptanceItems('
       - 'server/internal/kanban/workflow_acceptance.go:func markAcceptanceVerified(report CompletionReport) CompletionReport {'
       - 'server/internal/kanban/acceptance_store.go:func (s *TaskStore) ReplaceAcceptanceItems('
-      - 'server/internal/kanban/task_store_migrate.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
       - 'server/internal/kanban/service_completion.go:acceptance.bump_rework.error'
-      - 'server/internal/kanban/service_completion_verifier.go:report.Contract && !report.AcceptanceNeedsVerification'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:report.Contract && !report.AcceptanceNeedsVerification'
       - 'server/internal/kanban/router_prompt.md:router_record_acceptance(items)'
       - 'server/internal/kanban/task_store_workflow_cancel.go:func (s *TaskStore) CancelWorkflowNodeRunProjected('
       - 'server/internal/kanban/workflow_engine.go:if run.NodeStates[p.from] == NodeRunCancelled {'
@@ -12388,7 +12388,7 @@ groups:
       - 'server/internal/kanban/activity_route_workflow_publish.go:		fillDefaultNodeAgent(req.Graph.Nodes)'
       - 'server/internal/kanban/router_workflow_graph.go:func inlineGraphEdgeCount(graph WorkflowDefinition) int {'
       - 'server/internal/kanban/router_types.go:	Graph  *WorkflowDefinition `json:"graph,omitempty"`'
-      - 'server/internal/kanban/router_tools.go:func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {'
+      - 'server/internal/kanban/router_tools_specs.go:func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools.go:				if _, err := sanitizeRouterGraph(action.Graph); err != nil {'
       - 'server/internal/kanban/activity_route_reply.go:func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task Task, action RouterAction) (WorkflowVersion, error) {'
       - 'server/internal/kanban/activity_route_reply.go:		graph.RootID = task.RootID'
@@ -12536,14 +12536,14 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:reason=stream_error_after_compact'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSavingInput) error {'
       - 'server/internal/api/usecase/root.go:hygieneSend func(context.Context, SendMessageInput) error'
-      - 'server/internal/api/usecase/session_send.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
+      - 'server/internal/api/usecase/session_send_finish.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
       - 'server/internal/api/usecase/session_context_saving.go:return s.hygieneTracker().Snapshot(rootID, current.Key, harness, tokens, window)'
       - 'server/internal/api/http_session_context_saving.go:func (h *HTTPHandler) handleSessionCompact(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)'
       - 'server/internal/api/appcontext.go:func (s *AppContext) SessionHygiene() *usecase.HygieneTracker {'
       - 'server/app/session_hygiene.go:func sessionHygieneConfigFromOptions(opts SessionHygieneOptions) usecase.HygieneConfig {'
       - 'server/app/server.go:hygiene:            sessionHygieneConfigFromOptions(opts.SessionHygiene),'
-      - 'cli/cmd/startup.go:func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {'
+      - 'cli/cmd/startup_options.go:func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {'
       - 'web/src/services/agent/contextSaving.ts:export type SessionHygiene = {'
       - 'web/src/services/agent/contextSaving.ts:export async function compactSession('
       - 'web/src/services/agent/contextSaving.ts:  compact_pending: boolean;'
@@ -12767,12 +12767,12 @@ groups:
       - server/internal/agent/proxy/responses_ids_test.go
       - server/internal/agent/pool_provider_switch_test.go
     anchors:
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) MarkProviderSwitch(threadID string) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) MarkProviderSwitch(threadID string) {'
       - 'server/internal/agent/proxy/provider_switch.go:func stripEncryptedReasoningInput(body []byte) (out []byte, removed int, changed bool) {'
       - 'server/internal/agent/proxy/provider_switch.go:func stripEncryptedInput(body []byte, allowed map[string]struct{}) (out []byte, removed int, changed bool, stripped map[string]struct{}) {'
-      - 'server/internal/agent/proxy/provider_switch.go:func fingerprintCiphertext(value string) string {'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) providerSwitchCiphertextIDs(threadID string) (map[string]struct{}, bool) {'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) recordProviderSwitchCiphertextIDs(threadID string, ids map[string]struct{}) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func fingerprintCiphertext(value string) string {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) providerSwitchCiphertextIDs(threadID string) (map[string]struct{}, bool) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) recordProviderSwitchCiphertextIDs(threadID string, ids map[string]struct{}) {'
       - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) recoverInvalidEncryptedContent('
       - 'server/internal/agent/proxy/provider_route.go:	if scanned && s.providerSwitchedThread(threadID) {'
       - 'server/internal/agent/proxy/provider_route.go:		allowed, snapshotted := s.providerSwitchCiphertextIDs(threadID)'
@@ -12982,7 +12982,7 @@ groups:
       - 'server/internal/api/usecase/session_runtime.go:func shouldReopenSessionForLongContext(currentModel, nextModel string) bool {'
       - 'server/internal/api/usecase/session_agent_open.go:reopen := decideSessionReopen('
       - 'server/internal/api/usecase/session_agent_open.go:if reopen == sessionReopenLongContext {'
-      - 'server/internal/api/usecase/session_send.go:defaultModel := defaultModelForAgent(in.Agent, resolvedModel)'
+      - 'server/internal/api/usecase/session_send_finish.go:defaultModel := defaultModelForAgent(in.Agent, resolvedModel)'
 
   - id: G-PQ
     title: 回合收尾之后 CLI 自动续写的补录（触发边沿 + 条目级时间地板）
@@ -13518,7 +13518,7 @@ groups:
       - 'server/internal/agent/processguard/guard_windows.go:func (g *windowsGuard) pruneLocked() {'
       - 'server/internal/agent/pool.go:processGuard       processGuard'
       - 'server/internal/agent/pool.go:attachSessionProcessID(p.processGuard, sess)'
-      - 'server/internal/agent/pool.go:guard.Close()'
+      - 'server/internal/agent/pool_sessions.go:guard.Close()'
       - 'server/internal/agent/pool_process_guard.go:func attachSessionProcessID(guard processGuard, sess any) error {'
       - 'server/internal/agent/codex/session.go:func (s *session) ProcessID() int {'
       - 'cli/cmd/autostart_unix.go:KillMode=control-group'
@@ -13622,8 +13622,8 @@ groups:
       - 'server/internal/kanban/activity_terminate.go:func (s *ActivityService) TerminateDirectTurn(ctx context.Context, task Task, reason string) {'
       - 'server/internal/kanban/activity_terminations.go:const terminatedTurnSummary = "已被用户终止；可以直接发消息重开一轮。"'
       - 'server/internal/kanban/activity_terminations.go:func (t *TurnTerminations) Consume(id string) bool {'
-      - 'server/internal/kanban/activity_service.go:terminations *TurnTerminations'
-      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) SetTurnTerminations(t *TurnTerminations) {'
+      - 'server/internal/kanban/activity_service_ports.go:terminations *TurnTerminations'
+      - 'server/internal/kanban/activity_service_ports.go:func (s *ActivityService) SetTurnTerminations(t *TurnTerminations) {'
       - 'server/internal/kanban/activity_service_turns.go:if s.terminations.Consume(agentAct.ID) {'
       - 'server/internal/kanban/activity_store_orphan.go:func (s *ActivityStore) ListLiveDirectReplies(ctx context.Context, taskID string) ([]*TaskActivity, error) {'
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTerminations(s.turnTerminationsRegistry())'
@@ -14116,7 +14116,7 @@ groups:
       - 'server/internal/kanban/workflow_store_sync_test.go:func TestExportForSyncSkipsOrphanMeta(t *testing.T) {'
       - 'server/internal/controlsync/capture.go:const FallbackInterval = 15 * time.Second'
       - 'server/internal/controlsync/capture.go:func (c *Capturer) Suppress(ctx context.Context, domains []string, fn func() error) error {'
-      - 'server/internal/controlsync/capture.go:func DomainForPath(path string) (string, bool) {'
+      - 'server/internal/controlsync/capture_paths.go:func DomainForPath(path string) (string, bool) {'
       - 'server/internal/controlsync/capture_test.go:func TestSuppressKeepsRemoteApplyOutOfChangeLog(t *testing.T) {'
       - 'server/internal/controlsync/capture_test.go:func TestFallbackScanCatchesNonHTTPWrites(t *testing.T) {'
       - 'server/internal/controlsync/store.go:func (s *Store) WriteRecords(ctx context.Context, recs []Record) ([]int64, error) {'
@@ -14184,11 +14184,11 @@ groups:
       - 'server/internal/controlsync/store_pending.go:func (s *Store) RebasePending(ctx context.Context, domain, key, baseHash string, payload []byte, deleted bool) (bool, error) {'
       - 'server/internal/api/http_control_sync.go:func (h *HTTPHandler) handleControlSyncConflictResolve(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:	if h.ControlSyncConflicts != nil {'
-      - 'server/internal/controlsync/runtime.go:func (r *Runtime) Handover(ctx context.Context) error {'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) Handover(ctx context.Context) error {'
       - 'server/internal/controlsync/replica_apply.go:if pending[rec.Key] {'
-      - 'server/internal/controlsync/runtime.go:	if err := r.Handover(ctx); err != nil {'
-      - 'server/internal/controlsync/runtime.go:	r.pending.SetFrozenDomains(frozen)'
-      - 'server/internal/controlsync/runtime.go:	if pending > 0 {'
+      - 'server/internal/controlsync/runtime_replica.go:	if err := r.Handover(ctx); err != nil {'
+      - 'server/internal/controlsync/runtime_replica.go:	r.pending.SetFrozenDomains(frozen)'
+      - 'server/internal/controlsync/runtime_replica.go:	if pending > 0 {'
       - 'server/internal/controlsync/runtime.go:	deps.Capturer.CaptureWhen = func() bool { return rt.mode.Mode() != ModeOnline }'
       - 'server/internal/controlsync/runtime.go:	rt.resolver.WithPendingIDs(cfg.InstanceID)'
       - 'server/internal/controlsync/capture.go:	if c.CaptureWhen != nil && !c.CaptureWhen() {'
@@ -14197,7 +14197,7 @@ groups:
       - 'server/internal/controlsync/conflicts_test.go:func TestResolverListRedactsUsersPasswordHashes(t *testing.T) {'
       - 'server/internal/controlsync/conflicts_test.go:func TestResolveLocalRebasesPendingThenPushConverges(t *testing.T) {'
       - 'server/internal/controlsync/conflicts_test.go:func TestResolveConcurrentSingleWinner(t *testing.T) {'
-      - 'server/internal/controlsync/conflicts_test.go:func TestMigrateAddsConflictDeleteColumnsToExistingDB(t *testing.T) {'
+      - 'server/internal/controlsync/conflicts_edge_test.go:func TestMigrateAddsConflictDeleteColumnsToExistingDB(t *testing.T) {'
       - 'server/internal/api/http_control_sync_conflicts_test.go:func TestControlSyncConflictResolveEndpoint(t *testing.T) {'
       - 'web/tests/node-unreachable-baseline.test.mjs:test("单节点失败：提示照旧，且同时记进节点健康表", () => {'
       - 'web/tests/node-unreachable-baseline.test.mjs:test("失败节点的项目条目会被保留，不能整表替换", () => {'
@@ -14342,7 +14342,7 @@ groups:
       - 'server/internal/api/http_routes.go:		r.Get("/api/control-sync/ui/bundle", h.requireSyncToken(h.handleControlSyncUIBundle))'
       - 'server/internal/controlsync/ui_mirror.go:func (m *UIMirror) SyncOnce(ctx context.Context) error {'
       - 'server/internal/controlsync/ui_mirror.go:	if strings.TrimSpace(m.serverBuild) != "" && update.IsNewerVersion(manifest.MinServerBuild, m.serverBuild) {'
-      - 'server/internal/controlsync/ui_mirror.go:func (m *UIMirror) writePointer(version string) error {'
+      - 'server/internal/controlsync/ui_mirror_prune.go:func (m *UIMirror) writePointer(version string) error {'
       - 'server/internal/controlsync/ui_mirror.go:func validUIVersionName(v string) bool {'
       - 'server/internal/api/http_frontend.go:func (h *HTTPHandler) servingStaticDir() string {'
       - 'server/app/control_sync.go:func applyUIMirrorStaticDir(workspaces *workspaceManager, w *controlSyncWiring) {'
@@ -14353,7 +14353,7 @@ groups:
       - 'server/internal/controlsync/ui_mirror_test.go:func TestUIMirrorDoesNotActivateWhenServerTooOld(t *testing.T) {'
       - 'server/internal/controlsync/ui_mirror_test.go:func TestUIMirrorConcurrentSyncHasSingleWinner(t *testing.T) {'
       - 'server/internal/api/http_frontend_serve_test.go:func TestServingStaticDirFollowsProviderAtRequestTime(t *testing.T) {'
-      - 'server/app/control_sync_test.go:func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {'
+      - 'server/app/control_sync_edge_test.go:func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {'
       - 'server/app/workspace_static_dir_test.go:func TestHandlerDefaultsCarryStaticDirProvider(t *testing.T) {'
       - 'web/src/shared/syncConflicts.ts:export function conflictEditPayload('
       - 'web/src/shared/syncConflicts.ts:export function parseConflictEdit('
@@ -15132,10 +15132,10 @@ groups:
       - 'server/internal/update/auto_install.go:case busy:'
       - 'server/internal/update/release_fetch.go:s.checkAndMaybeInstall(context.Background())'
       - 'server/internal/update/service.go:// 静默自动更新（见 auto_install.go）：默认关闭，由 Windows 安装包显式打开。'
-      - 'server/internal/agent/pool.go:func (p *Pool) HasAnyActiveUse() bool {'
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) HasAnyActiveUse() bool {'
       - 'server/app/server.go:updateSvc.SetBusyProbe(sharedPool.HasAnyActiveUse)'
-      - 'server/app/server.go:UpdateAutoInstall bool'
-      - 'cli/cmd/startup.go:func updateAutoInstall(cfg startupConfig) bool {'
+      - 'server/app/server_options.go:UpdateAutoInstall bool'
+      - 'cli/cmd/startup_options.go:func updateAutoInstall(cfg startupConfig) bool {'
       - 'cli/cmd/startup_update_test.go:func TestUpdateAutoInstallDefaultsOff(t *testing.T) {'
       - 'cli/cmd/startup_update_test.go:func TestServerOptionsCarryUpdateAutoInstall(t *testing.T) {'
       - 'internal/deploy/setup.go:const SetupTrailerMagic uint32 = 0x4D465353 // "MFSS"'
@@ -15214,7 +15214,7 @@ groups:
       - 'server/internal/api/stream_hub_pending.go:state.ToolCalls = 0'
       - 'server/internal/api/stream_hub_replay.go:state.ToolCalls++'
       - 'server/internal/api/appcontext_task_flags.go:ToolCalls:  pending.ToolCalls,'
-      - 'server/internal/kanban/router_store.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
+      - 'server/internal/kanban/schema.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
       - 'server/internal/kanban/router_event_brief.go:"tool_calls",'
       - 'server/internal/kanban/router_coordinate_turn.go:HadToolCalls: event.Kind == RouterEventTurnSettled &&'
       - 'server/internal/kanban/service_turn_settled.go:"tool_calls":        in.ToolCalls,'
@@ -15554,9 +15554,9 @@ groups:
     anchors:
       - 'server/internal/agent/fold/config.go:// DrainEndpoint has no separate knob: one fold event drains every candidate'
       - 'server/internal/agent/fold/config.go:keep_tail_tokens, 20k by default — is both the drain endpoint and what'
-      - 'cli/cmd/startup.go:log.Printf("[live-compact] target_tokens is deprecated; using %d as keep_tail_tokens", *live.TargetTokens)'
-      - 'cli/cmd/startup.go:log.Printf("[live-compact] target_tokens is deprecated and ignored: keep_tail_tokens=%d wins over target_tokens=%d", *live.KeepTailTokens, *live.TargetTokens)'
-      - 'server/cmd/mindfs-server/main.go:case *live.KeepTailTokens != *live.TargetTokens:'
+      - 'cli/cmd/startup_apply.go:log.Printf("[live-compact] target_tokens is deprecated; using %d as keep_tail_tokens", *live.TargetTokens)'
+      - 'cli/cmd/startup_apply.go:log.Printf("[live-compact] target_tokens is deprecated and ignored: keep_tail_tokens=%d wins over target_tokens=%d", *live.KeepTailTokens, *live.TargetTokens)'
+      - 'cli/cmd/startup_apply.go:case *live.KeepTailTokens != *live.TargetTokens:'
       - 'cli/cmd/startup_config_test.go:func TestLiveCompactTargetTokensIsDeprecatedKeepTailAlias('
       - 'docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
 
@@ -15633,7 +15633,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene.go:func hygieneContextLimit(cfg HygieneConfig, window int) int {'
       - 'server/internal/api/usecase/session_hygiene.go:rec.activeSeconds = 0'
       - 'server/app/session_hygiene.go:defaultHygieneContextPercent = 70'
-      - 'cli/cmd/startup.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
+      - 'cli/cmd/startup_options.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
@@ -15995,7 +15995,7 @@ groups:
       - web/tests/node-manager-panel.test.mjs
     anchors:
       - 'server/internal/nodes/store.go:func (n NodeConnection) RouteBase() string {'
-      - 'server/internal/nodes/store.go:func mergeByInstance(in []NodeConnection) []NodeConnection {'
+      - 'server/internal/nodes/store_normalize.go:func mergeByInstance(in []NodeConnection) []NodeConnection {'
       - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
       - 'server/internal/controlsync/domain_nodes.go:NodeBaseKey(node.RouteBase())'
       - 'server/internal/api/http_frontend.go:body["instanceId"] = id'
@@ -16006,13 +16006,13 @@ groups:
       - 'server/internal/controlsync/relay_hub.go:func AssignRelayName(existing, candidate, instanceID string, taken map[string]string) string {'
       - 'server/internal/controlsync/relay_hub.go:func ValidRelayName(name string) bool {'
       - 'server/internal/controlsync/relay_conn.go:func NewWSConn('
-      - 'server/internal/controlsync/relay_tunnel.go:func channelWorkers(idle, max int) int {'
-      - 'server/internal/controlsync/relay_tunnel.go:type oneShotListener struct {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func channelWorkers(idle, max int) int {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:type oneShotListener struct {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestOneShotListenerSecondAcceptReturnsImmediately(t *testing.T) {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestChannelPoolDoesNotHotLoopOnDialFailure(t *testing.T) {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestChannelServerHasNoHeaderReadTimeout(t *testing.T) {'
       - 'server/internal/api/relay_channel_capacity_test.go:func TestRelayChannelFullPoolIs429NotUpgrade(t *testing.T) {'
-      - 'server/internal/controlsync/relay_tunnel.go:func nextChannelBackoff(cur, min, max time.Duration) time.Duration {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func nextChannelBackoff(cur, min, max time.Duration) time.Duration {'
       - 'server/internal/controlsync/relay_hub.go:func (h *RelayHub) HasRoom(instanceID string) bool {'
       - 'server/internal/controlsync/relay_hub.go:type relayIdleConn struct {'
       - 'server/internal/controlsync/relay_hub_test.go:func TestRelayHubAcquireDiscardsExpiredIdleConn(t *testing.T) {'
@@ -16042,7 +16042,7 @@ groups:
     anchors:
       - 'server/internal/controlsync/replica_apply.go:func (r *Runtime) applyReplicaDomain(ctx context.Context, domain string) error {'
       - 'server/internal/controlsync/replica_apply.go:func sortRecordsForApply(domain string, records []Record) {'
-      - 'server/internal/controlsync/runtime.go:func (r *Runtime) applyOnlineUsers(ctx context.Context) {'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) applyOnlineUsers(ctx context.Context) {'
       - 'server/internal/controlsync/domain_users.go:if !exists && marker.ID != primaryID {'
       - 'server/internal/auth/store_mutate.go:if s.primaryID == s.users[idx].ID {'
   - id: G-RE
@@ -16159,9 +16159,9 @@ groups:
       - "server/internal/kanban/activity_route_repoint_session.go:func (s *ActivityService) applyRouteRepointSession"
       - "server/internal/kanban/activity_route_apply.go:case RouterActionRepointSession"
       - "server/internal/kanban/router_types.go:RouterActionRepointSession RouterActionKind"
-      - "server/internal/kanban/router_tools.go:e.repointSessionTool()"
       - "server/internal/kanban/router_service.go:sessionRepointer:  rs.service.sessionRepointer"
       - "server/internal/kanban/router_coordinate_turn.go:env := rs.newRouterToolEnv(brief, collector)"
+      - "server/internal/kanban/router_tools_specs.go:e.repointSessionTool()"
       - "server/app/workspace_build.go:kanbanSessionRepointer{svc: repointer}"
       - "server/internal/kanban/router_tool_session_maintenance.go:func (e *routerToolEnv) sessionMaintenanceTool"
       - "server/internal/sessionmaintenance/images.go:func CleanImagesWithOptions"
@@ -16354,7 +16354,7 @@ groups:
       - 'server/internal/kanban/activity_route_say.go:if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason = "duplicate_inspection"'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
-      - 'server/internal/kanban/activity_service.go:inspectionDedupe *InspectionDedupe'
+      - 'server/internal/kanban/activity_service_ports.go:inspectionDedupe *InspectionDedupe'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
       - 'server/internal/kanban/router_prompt.md:巡检类回合（`turn_stalled` / `task_orphaned` / `turn_interrupted`）和上一轮相比没有变化时用 `router_silent`'
       - 'server/internal/kanban/turn_summary_boundary_test.go:func TestCutAtSentenceNeverStopsMidAddress(t *testing.T) {'
@@ -16815,7 +16815,7 @@ groups:
       - 'server/app/node_identity.go:case edge && instance != "":'
       - 'server/internal/api/http_nodes.go:body["id"] = strings.TrimSpace(h.NodeID)'
       - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodesValidateName(w http.ResponseWriter, r *http.Request) {'
-      - 'server/internal/nodes/store.go:func NameConflicts(existing, incoming []NodeConnection) (NodeConnection, bool) {'
+      - 'server/internal/nodes/store_normalize.go:func NameConflicts(existing, incoming []NodeConnection) (NodeConnection, bool) {'
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNode(nodeId: string | null | undefined): boolean {'
       - 'web/src/shared/nodeIdentityMigration.ts:export function rewriteNodeSegment(raw: string, selfId: string): string {'
       - 'web/src/services/net/selfNode.ts:export function initSelfNodeIdentity(): Promise<SelfNodeIdentity | null> {'
@@ -17059,7 +17059,7 @@ groups:
       - 'cli/cmd/node_name.go:func primaryFromConfig(configPath string) string {'
       - 'cli/cmd/init_config.go:func runInitConfigCommand(args []string) (bool, error) {'
       - 'cli/cmd/service_task_windows.go:func runServiceTaskCommand(args []string) (bool, error) {'
-      - 'cli/cmd/mindfs.go:if handled, err := runNodeNameCommand(os.Args[1:]); handled {'
+      - 'cli/cmd/mindfs_entry.go:if handled, err := runNodeNameCommand(args); handled {'
       - 'internal/configfile/configfile.go:func Update(path string, mutate func(map[string]any) error) error {'
       - 'server/internal/config/configfile.go:return configfile.Update(path, mutate)'
       - 'Makefile:WINDOWS_SETUP_EXE ?= $(DIST_DIR)/mindfs_$(VERSION)_windows_amd64-setup.exe'
@@ -17245,8 +17245,8 @@ groups:
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNodeConnection('
       - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'server/internal/nodes/store.go:Order int `json:"order,omitempty"`'
-      - 'server/internal/nodes/store.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
-      - 'server/internal/api/http_nodes.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
+      - 'server/internal/nodes/store_normalize.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
+      - 'server/internal/api/http_nodes_takeover.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
       - 'web/tests/node-registry-self-unification.test.ts:test("首行固定，其它行上移下移按数组顺序整表写回", async () => {'
       - 'server/internal/api/http_nodes_order_test.go:func TestNodesPutAssignsOrderAndPinsPrimaryFirst(t *testing.T) {'
   - id: G-SB
@@ -17339,7 +17339,7 @@ groups:
       - server/internal/api/appcontext_task_prompt_test.go
       - web/tests/task-ask-state.test.mjs
     anchors:
-      - 'server/internal/kanban/activity_service.go:taskCardNotify func(ctx context.Context, rootID, taskID string)'
+      - 'server/internal/kanban/activity_service_ports.go:taskCardNotify func(ctx context.Context, rootID, taskID string)'
       - 'server/internal/kanban/service_state_moves.go:func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID string) {'
       - 'server/internal/kanban/activity_route_apply.go:s.notifyTaskCard(ctx, task.ID)'
       - 'server/internal/kanban/activity_router_questions.go:s.notifyTaskCard(ctx, taskID)'
@@ -18132,7 +18132,7 @@ groups:
       - 'server/internal/api/appcontext_broadcast.go:"work_dir":         sess.WorkDir'
       - 'server/internal/api/usecase/session_repoint.go:5d. 记录新的 worktree 归属'
       - 'server/internal/api/usecase/session_worktree.go:func (s *Service) ApplySessionWorktreeAction'
-      - 'server/internal/api/usecase/session_worktree.go:IsMain: filepath.Clean(wt.Path) == mainDir'
+      - 'server/internal/api/usecase/session_worktree_state.go:IsMain: filepath.Clean(wt.Path) == mainDir'
       - 'server/internal/api/usecase/session_worktree.go:dirty 拒绝必须发生在搬 cwd、迁移、清理之前'
       - 'server/internal/api/usecase/session_worktree.go:上传物必须在清理 .mindfs 之前迁回主 checkout'
       - 'server/internal/api/usecase/session_worktree.go:合并和关闭一样只能动「本会话拥有」或「无人占用」的 worktree'
@@ -18145,15 +18145,15 @@ groups:
       - 'web/src/hooks/useSessionWorktree.ts:外部 repoint（另一个客户端 / 看板）只会经 WS'
       - 'web/src/components/session/SessionHeaderMenu.tsx:已迁到标题栏的工作区按钮'
       - 'server/internal/api/session_meta_payload_test.go:TestSessionMetaPayloadIncludesWorkDir'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeMigratesUploadsBeforeCleanup'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRefusesMainCheckout'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeMigratesUploadsBeforeCleanup'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestMergeSessionWorktreeRefusesMainCheckout'
       - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesOtherOwner'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRemovalFailureKeepsCwdAndRetries'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRetriesWhenDirectoryAlreadyGone'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeBoundSessionRepointsAfterRemoval'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRemovalFailureKeepsCwdAndRetries'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRetriesWhenDirectoryAlreadyGone'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeBoundSessionRepointsAfterRemoval'
       - 'web/tests/session-worktree-panel.test.mjs:工作区按钮必须在对话历史左侧'
       - 'web/tests/session-worktree-panel.test.mjs:面板必须把快照 work_dir 传给 hook'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 用新的 work_dir 覆盖旧 runtime_root_path'
@@ -18228,7 +18228,7 @@ groups:
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateMarksMainCheckoutAsCurrent'
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeItemReportsLastActiveAt'
       - 'server/internal/api/usecase/session_worktree.go:LastActiveAt string'
-      - 'server/internal/api/usecase/session_worktree.go:path == currentPath'
+      - 'server/internal/api/usecase/session_worktree_state.go:path == currentPath'
       - 'server/internal/api/helpers_test.go:RuntimeRootPath = %q, want %q（侧栏绿标已亮）'
       - 'web/tests/session-worktree-panel.test.mjs:WorktreeIcon 的分支两端都落在节点上'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 空 work_dir 不臆断主 checkout，等重拉定口径'
@@ -18666,7 +18666,7 @@ groups:
       - 'internal/profile/profile.go:PreviousGoodProfile string'
       - 'internal/profile/validate.go:func roleForFile(path string) (string, error) {'
       - 'cli/cmd/profile.go:func runProfileCommand(args []string, stdout io.Writer) (bool, error) {'
-      - 'cli/cmd/startup.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
       - 'cli/cmd/control_sync.go:tokenFile = filepath.Join(sel.TokenDir, controlSyncTokenFileName)'
       - 'cli/cmd/autostart.go:{"--config", configPath},'
       - 'server/cmd/mindfs-server/main.go:boot, err := store.ResolveForBoot("")'
@@ -18711,7 +18711,7 @@ groups:
       - 'server/internal/controlsync/pairing.go:func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {'
       - 'internal/profile/profile.go:func (s *Store) activeNameBestEffort() string {'
       - 'cli/cmd/startup.go:func rollbackStartupFailure(boot startupProfile, ready <-chan struct{}, cause error) error {'
-      - 'cli/cmd/startup.go:func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {'
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {'
       - 'cli/cmd/startup.go:func prepareServiceBoot(boot startupProfile, cfg startupConfig, nodeRole, certFlag, keyFlag string, useTLS bool) (serviceBootOptions, error) {'
       - 'cli/cmd/startup_profile_boot_test.go:func TestReadOnlyStartupConfigHasNoProfileSideEffects(t *testing.T) {'
       - 'server/internal/api/http_local_test.go:func TestLocalWriteGuards(t *testing.T) {'
@@ -18862,13 +18862,13 @@ groups:
     anchors:
       - 'server/internal/controlsync/transfer.go:func (r TransferCreate) Validate() error {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) CreateTransfer(ctx context.Context, req TransferCreate) (Transfer, error) {'
-      - 'server/internal/controlsync/store_transfers.go:func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error) {'
-      - 'server/internal/controlsync/store_transfers.go:func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Transfer, error) {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, error) {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) registeredTransferTargetIn(ctx context.Context, q claimQuerier, instanceID, role string) (bool, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, baseRev int64) (ControlPlaneSnapshot, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (s *Store) RunBindingRenewal(ctx context.Context, interval time.Duration, ttl time.Duration, controllerID, instanceID string) error {'
-      - 'server/internal/api/http_control_plane_transfer.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
+      - 'server/internal/api/http_control_plane_transfer_guard.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, modes ...transferCallerMode) bool {'
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)'
@@ -18929,10 +18929,10 @@ groups:
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferTargetSyncAuthorized(r *http.Request) bool {'
       - 'server/internal/api/http_local.go:func (h *HTTPHandler) handleLocalTransferAccept(w http.ResponseWriter, r *http.Request) {'
       - 'server/app/transfer_accept.go:func (a *localAdmin) AcceptTransfer(ctx context.Context, req api.LocalTransferAcceptRequest) (api.LocalTransferAcceptResult, error) {'
-      - 'server/app/transfer_accept.go:func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {'
-      - 'server/app/transfer_accept.go:func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {'
-      - 'server/app/transfer_accept.go:func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManifest) error {'
-      - 'cli/cmd/startup.go:app.RecoverTransfer(context.Background(), configDir)'
+      - 'server/app/transfer_accept_recover.go:func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {'
+      - 'server/app/transfer_accept_recover.go:func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {'
+      - 'server/app/transfer_accept_apply.go:func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManifest) error {'
+      - 'cli/cmd/startup_config_load.go:app.RecoverTransfer(context.Background(), configDir)'
       - 'server/internal/controlsync/store_prune_test.go:func TestPruneDoesNotFabricateGapAfterSnapshotHighHead(t *testing.T) {'
       - 'server/internal/controlsync/store_import.go:pruned_through_rev = 0'
       - 'server/internal/controlsync/store_import_test.go:func TestImportSnapshotResetsPrunedWatermark(t *testing.T) {'
@@ -19082,9 +19082,9 @@ groups:
       - web/tests/overlay-scrollbar.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-30-overlay-scrollbars.md:Scope IDs: G-TT'
-      - 'web/src/index.css:/* G-TT 2026-11-30：原生滚动条一律不占布局空间'
-      - 'web/src/index.css:scrollbar-width: none'
-      - 'web/src/index.css:width: 0;'
+      - 'web/src/styles/scrollbars.css:/* G-TT 2026-11-30：原生滚动条一律不占布局空间'
+      - 'web/src/styles/scrollbars.css:scrollbar-width: none'
+      - 'web/src/styles/scrollbars.css:width: 0;'
       - 'web/src/components/session/SessionList.tsx:<FloatingScroll style={{ padding: `${TOP_BADGE_LIFT_PX}px 8px 8px` }}>'
       - 'web/src/components/session/MultiProjectSessionList.tsx:<FloatingScroll style={{ padding: "8px" }}>'
       - 'web/src/components/common/FloatingScroll.tsx:window.setTimeout(() => setScrolling(false), 1200)'
@@ -19229,7 +19229,7 @@ groups:
       - 'web/tests/local-identity-panel.test.mjs'
     anchors:
       - 'web/src/components/common/Button.tsx:export function IconButton({'
-      - 'web/src/index.css:.mindfs-button {'
+      - 'web/src/styles/buttons.css:.mindfs-button {'
       - 'web/src/components/account/NodeManagerRow.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
       - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
@@ -19339,7 +19339,7 @@ groups:
       - 'server/internal/nodes/store_test.go'
       - 'cli/cmd/relay_test.go'
     anchors:
-      - 'server/internal/nodes/store.go:func rolesMergeable(a, b string) bool {'
+      - 'server/internal/nodes/store_normalize.go:func rolesMergeable(a, b string) bool {'
       - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
       - 'web/src/services/net/nodeRegistry.ts:export function learnNodeRole(nodeId: string, role: string): boolean {'
       - 'web/src/services/net/nodeTableNormalize.ts:function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {'
@@ -19614,7 +19614,7 @@ groups:
       - server/internal/kanban/team_role_test.go
       - server/internal/kanban/team_runtime_test.go
     anchors:
-      - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_events'
       - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
       - 'server/internal/kanban/task_store_workflow_events.go:type WorkflowRunEvent struct'
       - 'server/internal/kanban/workflow_types.go:type WorkflowRun struct'
@@ -19628,29 +19628,29 @@ groups:
       - 'web/src/components/task/runGraphModel.ts:export function buildRunGraphLayout'
       - 'web/src/components/task/RunGroupView.tsx:function workflowName('
       - 'server/internal/api/http_workflow_node_runs.go:WorkflowSource string'
-      - 'server/internal/kanban/router_event_store.go:parent_turn_id     TEXT NOT NULL DEFAULT'
+      - 'server/internal/kanban/schema.go:parent_turn_id     TEXT NOT NULL DEFAULT'
       - 'server/internal/kanban/router_event_store.go:uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID'
       - 'server/internal/kanban/router_run_projection.go:type RouterStep struct'
       - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
       - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'
-      - 'server/internal/kanban/router_store.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
       - 'server/internal/kanban/router_store.go:var ErrRouterLaunchKindMismatch'
       - 'server/internal/kanban/router_store.go:func (s *RouterStore) BeginRouteLaunch'
       - 'server/internal/kanban/activity_route_apply.go:var routeLaunchGuards'
-      - 'server/internal/kanban/activity_route_apply.go:func lockRouteLaunch'
-      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) dispatchRouteLaunchOnce'
-      - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ensureRouteLaunchActivity'
+      - 'server/internal/kanban/activity_route_launch.go:func lockRouteLaunch'
+      - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) dispatchRouteLaunchOnce'
+      - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) ensureRouteLaunchActivity'
       - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce'
       - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteWorkflowReplayStartsOnlyOnce'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
-      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
-      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
       # 2026-11-30 Task 9：静态能力表只收仓库可验证能力；首选不兼容时按固定顺序回退；
       # 没有组合能满足时 fail closed；claim 时把选择与依据冻结到 NodeRun 与轨迹。
       - 'server/internal/kanban/workflow_node_capability.go:var workflowConnectorCapabilityTable'
@@ -19718,13 +19718,13 @@ groups:
       - 'server/internal/kanban/workflow_parameters.go:type WorkflowParameter struct'
       - 'server/internal/kanban/workflow_parameters.go:func ExtractWorkflowParameters'
       - 'server/internal/kanban/workflow_parameters.go:func BindWorkflowParameters'
-      - 'server/internal/kanban/workflow_parameters.go:func mergeWorkflowParameters'
-      - 'server/internal/kanban/workflow_parameters.go:func filterWorkflowParametersReferencedByGraph'
-      - 'server/internal/kanban/workflow_parameters.go:func normalizeWorkflowParameters'
-      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterBindings'
-      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters.go:func workflowParameterReplacementAllowed'
-      - 'server/internal/kanban/workflow_parameters.go:func workflowBranchContext'
+      - 'server/internal/kanban/workflow_parameters_names.go:func mergeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters_names.go:func filterWorkflowParametersReferencedByGraph'
+      - 'server/internal/kanban/workflow_parameters_names.go:func normalizeWorkflowParameters'
+      - 'server/internal/kanban/workflow_parameters_names.go:func validateWorkflowParameterBindings'
+      - 'server/internal/kanban/workflow_parameters_names.go:func workflowUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_match.go:func workflowParameterReplacementAllowed'
+      - 'server/internal/kanban/workflow_parameters_match.go:func workflowBranchContext'
       - 'server/internal/kanban/workflow_parameters.go:func (s *ActivityService) workflowParameterSourcesForSave'
       - 'server/internal/kanban/workflow_types.go:Parameters  []WorkflowParameter'
       - 'server/internal/kanban/workflow_store.go:SourceArtifactRefs []string'
@@ -19742,9 +19742,9 @@ groups:
       - 'server/internal/kanban/activity_route_workflow_publish.go:baseDefaults := req.Parameters'
       - 'server/internal/kanban/activity_route_workflow_publish.go:req.Parameters = filterWorkflowParametersReferencedByGraph(base.Parameters, req.Graph)'
       - 'server/internal/kanban/activity_route_workflow_publish.go:validateWorkflowParameterBindings(req.Graph, req.Parameters'
-      - 'server/internal/kanban/workflow_parameters.go:func validateWorkflowParameterValues'
+      - 'server/internal/kanban/workflow_parameters_names.go:func validateWorkflowParameterValues'
       - 'server/internal/kanban/workflow_parameters.go:func workflowParameterEffectiveValues'
-      - 'server/internal/kanban/workflow_parameters.go:func bindWorkflowParameterText'
+      - 'server/internal/kanban/workflow_parameters_match.go:func bindWorkflowParameterText'
       - 'server/internal/kanban/workflow_node_executor.go:func workflowRunIsAdhoc'
       - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
       - 'server/internal/kanban/task_store_workflow_patch.go:func workflowPatchParameterPlaceholderIssues'
@@ -19757,33 +19757,33 @@ groups:
       - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersRebindsOverridesAndDefaults'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestMergeWorkflowParametersKeepsReferencedDefaults'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
-      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
-      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
-      - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
+      - 'server/internal/kanban/router_workflow_publish_apply_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
+      - 'server/internal/kanban/router_workflow_publish_apply_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_names.go:func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersDoesNotRescanInjectedValues'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestWorkflowRunIsAdhoc'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestWorkflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
       - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyWorkflowRunPatchRejectsParameterPlaceholderInNodeParams'
       - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditWorkflowRunGraphRejectsParameterPlaceholderInChangedNode'
       - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
@@ -19953,7 +19953,7 @@ groups:
     anchors:
       - 'server/internal/api/http_nodes.go:primaryRowFirst(h.stampSelfRole(store.List()), h.NodeID)'
       - 'server/internal/api/http_nodes.go:node.Role = role'
-      - 'server/internal/api/http_nodes.go:h.ControlPlaneTransfers.CanTarget('
+      - 'server/internal/api/http_nodes_takeover.go:h.ControlPlaneTransfers.CanTarget('
       - 'server/internal/api/http_routes.go:/api/nodes/takeover-eligibility'
       - 'server/internal/controlsync/transfer_manager.go:registeredTransferTarget('
       - 'server/internal/api/http_nodes_takeover_test.go:TestNodesTakeoverEligibilityReasons'
@@ -20114,7 +20114,7 @@ groups:
       - web/tests/node-role-switch.test.mjs
       - web/tests/node-takeover-eligibility.test.mjs
     anchors:
-      - 'web/src/components/settings/SettingsPage.css:env(safe-area-inset-top'
+      - 'web/src/components/settings/SettingsPageResponsive.css:env(safe-area-inset-top'
       - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
       - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.agentConfigModels'
       - 'web/src/components/file/FileTreeHeaderOverlays.tsx:onOpenAgentConfig={() => openAgentConfigFlow?.("config")}'
@@ -20266,7 +20266,7 @@ groups:
       - 'server/internal/kanban/types.go:Class      string `json:"class,omitempty"`'
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN class'
       - 'server/internal/kanban/task_card_prompts.go:(class = '''' OR class = ?)'
-      - 'server/internal/kanban/service_completion_verifier.go:ActivityClassProgress'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:ActivityClassProgress'
       - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
       - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
       - 'server/internal/kanban/router_coordinate_turn.go:decision.RouterSessionKey = result.SessionKey'
@@ -20309,9 +20309,9 @@ groups:
     tests:
       - web/tests/mobile-ui-polish.test.mjs
     anchors:
-      - 'web/src/components/settings/SettingsPage.css:max(var(--mindfs-safe-area-top, 0px), env(safe-area-inset-top, 0px))'
-      - 'web/src/components/settings/SettingsPage.css:max(var(--mindfs-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px))'
-      - 'web/src/components/settings/SettingsPage.css:grid-template-columns: repeat(3, minmax(0, 1fr))'
+      - 'web/src/components/settings/SettingsPageResponsive.css:max(var(--mindfs-safe-area-top, 0px), env(safe-area-inset-top, 0px))'
+      - 'web/src/components/settings/SettingsPageResponsive.css:max(var(--mindfs-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px))'
+      - 'web/src/components/settings/SettingsPageResponsive.css:grid-template-columns: repeat(3, minmax(0, 1fr))'
       - 'web/src/components/settings/AgentSettingsSection.tsx:ctx.loadAgentLifecycleAgents'
       - 'web/src/components/file/useAgentConfigFlowTransitions.ts:const loadAgentLifecycleAgents = useCallback'
       - 'web/src/components/file/FileTree.tsx:loadAgentLifecycleAgents,'
@@ -20370,9 +20370,543 @@ groups:
       - 'server/internal/kanban/workflow_parallel.go:type workflowBatchProjectionKey struct{}'
       - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
       - 'server/internal/kanban/workflow_executor.go:if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
-      - 'server/internal/kanban/service.go:func (s *Service) ParallelBranches() bool {'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) ParallelBranches() bool {'
       - 'cli/cmd/mindfs.go:"workflow-parallel-branches"'
       - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRunsReadOnlyNodesConcurrently'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRespectNodeHold'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains'
+  - id: G-UR
+    title: Go/CSS 文件规模门禁与棘轮基线
+    kind: arch
+    symptom: "后端 500 行硬线长期未执行：唯一门禁阈值是 4,000 行，存量增至 51 个；CSS 也不在门禁内。"
+    why: "上游没有这套棘轮基线；合并时被覆盖会让超线文件重新无门禁增长，规则文档与事实继续脱节。"
+    files:
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+      - docs/agent/rules/frontend/file-size.md
+      - server/internal/api/workspace_test.go
+      - web/tests/reviewer-architecture-rules.test.mjs
+      - web/tests/css-size-baseline.txt
+    tests:
+      - server/internal/api/workspace_test.go
+      - web/tests/reviewer-architecture-rules.test.mjs
+    anchors:
+      - 'server/internal/api/workspace_test.go:func TestAllGoFilesStayBelowTheHardLine'
+      - 'server/internal/api/workspace_test.go:func TestUsecaseLayerImportBoundary'
+      - 'web/tests/reviewer-architecture-rules.test.mjs:frontend stylesheets respect the 500-line ratchet'
+      - 'docs/agent/rules/backend/file-size-baseline.txt:后端 Go 文件 500 行硬线的棘轮基线'
+      - 'docs/agent/rules/backend/TODO.md:2026-12-03 复核：改为棘轮基线'
+      - 'docs/agent/rules/frontend/file-size.md:2026-12-03 补：CSS 之前不在门禁内'
+  - id: G-US
+    title: kanban schema 与迁移单一归属
+    kind: arch
+    symptom: "建表语句散在 8+ 个文件：task_activities 与 continue_requests 各有两份 CREATE、列集不同，先执行者决定最终 schema；迁移顺序与列集没有任何单一真相，新增一列要同步改两到三处。"
+    why: "上游把这些 DDL 内联在各 store 文件里，合上游时按上游重排顺序会让「先 CREATE 赢」的表得到与既有库不同的列集。集中到 schema.go 后，建表只有一份、迁移顺序由 schema_migrations 记录，golden 测试钉住新库与旧窄 DDL 库迁移后列集/索引一致。"
+    files:
+      - server/internal/kanban/schema.go
+      - server/internal/kanban/task_store_migrate.go
+      - server/internal/kanban/task_store_comments.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/service_outbox.go
+      - server/internal/kanban/router_store.go
+      - server/internal/kanban/router_event_store.go
+      - server/internal/kanban/task_store_workflow_run_schema.go
+      - server/internal/kanban/task_store_workflow_events.go
+      - server/internal/kanban/worktree_registry.go
+      - server/internal/kanban/service_engine.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/schema_test.go
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/service_outbox_test.go
+    anchors:
+      - 'server/internal/kanban/schema.go:const schemaTaskActivitiesDDL'
+      - 'server/internal/kanban/schema.go:const schemaOutboxDDL'
+      - 'server/internal/kanban/schema.go:func ensureSchemaMigrations'
+      - 'server/internal/kanban/schema_test.go:func TestSchemaMigrationConvergesLegacyAndFresh'
+      - 'server/internal/kanban/schema_test.go:func TestCanonicalTablesKeepEveryHistoricColumn'
+      - 'server/internal/kanban/task_store_migrate.go:recordSchemaMigration(s.db, schemaStepTasks)'
+  - id: G-UT
+    title: 切除 controlsync / scheduled 对 api/usecase 的反向依赖
+    kind: arch
+    symptom: "提示词库实现嵌在 api/usecase，controlsync 的提示词同步只用到 Load/SetItem 却整包依赖应用层；scheduled 把 usecase.Registry 当类型，让纯后台服务反向依赖传输包下的应用层。"
+    why: "上游把 PromptStore 与 Registry 放在 api/usecase；合上游时新增的 import 会立刻把反向边带回来（门禁会红）。保留方式：PromptStore 留在 server/internal/promptstore 叶子包，scheduled 用本地 RootRegistry（只声明 GetRoot/ListRoots），app 侧 Registry 结构化满足。"
+    files:
+      - server/internal/promptstore/promptstore.go
+      - server/internal/promptstore/promptstore_test.go
+      - server/internal/api/usecase/prompts.go
+      - server/internal/api/usecase/candidates.go
+      - server/internal/api/usecase/candidates_registry_test.go
+      - server/internal/api/appcontext_services.go
+      - server/internal/controlsync/domain_prompts.go
+      - server/internal/controlsync/domain_prompts_test.go
+      - server/internal/scheduled/tasks_service.go
+      - server/internal/scheduled/workflow_runner_test.go
+      - server/internal/api/workspace_test.go
+    tests:
+      - server/internal/promptstore/promptstore_test.go
+      - server/internal/api/workspace_test.go
+      - server/internal/controlsync/domain_prompts_test.go
+      - server/internal/scheduled/workflow_runner_test.go
+    anchors:
+      - 'server/internal/promptstore/promptstore.go:package promptstore'
+      - 'server/internal/promptstore/promptstore.go:func Open(configDir string)'
+      - 'server/internal/scheduled/tasks_service.go:type RootRegistry interface'
+      - 'server/internal/api/workspace_test.go:func TestUsecaseLayerImportBoundary'
+      - 'server/internal/api/workspace_test.go:usecase import boundary violations'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UW
+    title: kanban 生产文件按职责拆分（批次 1）
+    kind: arch
+    symptom: "workflow_store.go / service.go / activity_store.go / router_event_store.go 长期停在 500–672 行，混着端口装配、元数据、提示卡与事件生命周期，review 面积大且改动碰撞率高。"
+    why: "上游是单文件结构；合上游时若按上游整体覆盖，拆分产物会被抹掉、文件重新越过硬线。保留方式是按职责抽出兄弟文件：workflow_meta_store.go（元数据）、service_ports.go（端口装配）、activity_prompt_store.go（提问卡/Prompt）、router_event_lifecycle.go（事件领取/完成/重试/回收）。纯移动，行为不变。"
+    files:
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_meta_store.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_ports.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/activity_prompt_store.go
+      - server/internal/kanban/router_event_store.go
+      - server/internal/kanban/router_event_lifecycle.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/workflow_store_test.go
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/router_event_store_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_meta_store.go:func (s *WorkflowStore) UpdateMeta'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) SetRunner'
+      - 'server/internal/kanban/activity_prompt_store.go:func (s *ActivityStore) ResolvePrompt'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent'
+  - id: G-UX
+    title: kanban 超线测试文件按场景拆分（批次 2）
+    kind: arch
+    symptom: "8 个 kanban 测试文件停在 507–1235 行，一个文件混着迁移、生命周期、发布、扫描、执行书与参数解析多组场景。"
+    why: "上游是单文件测试结构；合上游时整文件覆盖会把拆分产物抹掉、文件重新越过硬线。保留方式是按场景抽兄弟测试文件（迁移/生命周期/简报/发布夹具与约束/看门狗/停滞与扫描/路由分派与启动/参数发布与提示解析与持久化），纯移动测试，不改断言与夹具语义。"
+    files:
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/activity_store_migration_test.go
+      - server/internal/kanban/router_event_store_test.go
+      - server/internal/kanban/router_event_store_migration_test.go
+      - server/internal/kanban/router_turn_settled_test.go
+      - server/internal/kanban/router_turn_settled_brief_test.go
+      - server/internal/kanban/router_workflow_publish_test.go
+      - server/internal/kanban/router_workflow_publish_fixtures_test.go
+      - server/internal/kanban/router_workflow_publish_apply_test.go
+      - server/internal/kanban/service_completion_verifier_test.go
+      - server/internal/kanban/service_completion_verifier_watchdog_test.go
+      - server/internal/kanban/router_event_sources_test.go
+      - server/internal/kanban/router_event_sources_stall_test.go
+      - server/internal/kanban/router_event_sources_scan_test.go
+      - server/internal/kanban/router_route_test.go
+      - server/internal/kanban/router_route_launch_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_route_apply_recovery_test.go
+      - server/internal/kanban/workflow_parameters_test.go
+      - server/internal/kanban/workflow_parameters_publish_test.go
+      - server/internal/kanban/workflow_parameters_prompt_test.go
+      - server/internal/kanban/workflow_parameters_persist_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/activity_store_migration_test.go
+      - server/internal/kanban/router_event_store_migration_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/workflow_parameters_prompt_test.go
+    anchors:
+      - 'server/internal/kanban/activity_store_migration_test.go:func TestMigration006TaskActivities'
+      - 'server/internal/kanban/router_event_store_migration_test.go:func TestRouterEventSurvivesReopenAndMigrationRerun'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+  - id: G-UY
+    title: kanban 生产文件按职责拆分（批次 3）
+    kind: arch
+    symptom: "8 个 kanban 生产文件停在 558–784 行，参数匹配、校验、完成校验回合、活动端口、Router 工具规格、事件发射、证据校验、启动闸门与节点信封混在同一文件。"
+    why: "上游是单文件结构；合上游时整文件覆盖会抹掉拆分产物并让文件重新越过硬线。保留方式是按职责抽兄弟文件（参数匹配/参数名与校验/校验回合/活动端口/工具规格/事件步骤/证据/启动/信封），纯移动、行为不变。"
+    files:
+      - server/internal/kanban/workflow_parameters.go
+      - server/internal/kanban/workflow_parameters_match.go
+      - server/internal/kanban/workflow_parameters_names.go
+      - server/internal/kanban/service_completion_verifier.go
+      - server/internal/kanban/service_completion_verifier_turn.go
+      - server/internal/kanban/activity_service.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_specs.go
+      - server/internal/kanban/router_event_sources.go
+      - server/internal/kanban/router_event_sources_steps.go
+      - server/internal/kanban/router_coordinate_turn.go
+      - server/internal/kanban/router_coordinate_evidence.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_launch.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_node_executor_envelope.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/workflow_parameters_test.go
+      - server/internal/kanban/service_completion_verifier_test.go
+      - server/internal/kanban/router_event_sources_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parameters_names.go:func normalizeWorkflowParameters'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) verifyCompletion'
+      - 'server/internal/kanban/activity_service_ports.go:func NewActivityService'
+      - 'server/internal/kanban/router_tools_specs.go:func (e *routerToolEnv) runWorkflowTool'
+      - 'server/internal/kanban/router_event_sources_steps.go:func (s *Service) emitRouterEvent'
+      - 'server/internal/kanban/router_coordinate_evidence.go:func (rs *RouterService) directEvidenceHolds'
+      - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) ensureRouteLaunchActivity'
+      - 'server/internal/kanban/workflow_node_executor_envelope.go:func ParseWorkflowNodeEnvelope'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VB
+    title: api / api/usecase 超线文件按职责拆分（批次 4）
+    kind: arch
+    symptom: "传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与生命周期测试混在 500–752 行的大文件里。"
+    why: "上游是单文件结构；整文件覆盖会抹掉拆分产物并重新越过硬线。保留方式是按职责抽兄弟文件（传输守卫与其测试、节点接管、开关提示与其测试、SendMessage 收尾、worktree 状态与生命周期测试），纯移动、行为不变。"
+    files:
+      - server/internal/api/http_control_plane_transfer.go
+      - server/internal/api/http_control_plane_transfer_guard.go
+      - server/internal/api/http_control_plane_transfer_test.go
+      - server/internal/api/http_control_plane_transfer_guard_test.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_nodes_takeover.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_switch_hint.go
+      - server/internal/api/usecase/session_prompt_test.go
+      - server/internal/api/usecase/session_prompt_switch_hint_test.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_send_finish.go
+      - server/internal/api/usecase/session_worktree.go
+      - server/internal/api/usecase/session_worktree_state.go
+      - server/internal/api/usecase/session_worktree_test.go
+      - server/internal/api/usecase/session_worktree_lifecycle_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/api/http_control_plane_transfer_guard_test.go
+      - server/internal/api/usecase/session_prompt_switch_hint_test.go
+      - server/internal/api/usecase/session_worktree_lifecycle_test.go
+    anchors:
+      - 'server/internal/api/http_control_plane_transfer_guard.go:func (g *ControllerTransferGuard) Middleware'
+      - 'server/internal/api/http_nodes_takeover.go:func normalizeRemoteRole'
+      - 'server/internal/api/usecase/session_switch_hint.go:func buildSwitchReadHint'
+      - 'server/internal/api/usecase/session_send_finish.go:func (s *Service) finishSendTurn'
+      - 'server/internal/api/usecase/session_worktree_state.go:func (s *Service) buildWorktreeState'
+  - id: G-VC
+    title: controlsync 超线文件按职责拆分（批次 5）
+    kind: arch
+    symptom: "controlsync 的捕获路径、冲突迁移/边端解析、relay 通道、复制与交接、绑定写入、转移提交、UI 镜像指针与解包测试混在 500–681 行的大文件里。"
+    why: "上游是单文件结构；整文件覆盖会抹掉拆分产物并重新越过硬线。保留方式是按职责抽兄弟文件（捕获路径表、边端冲突测试、relay 通道、运行时复制/交接、绑定写入、转移提交、续期测试、UI 镜像指针与解包测试），纯移动、行为不变。"
+    files:
+      - server/internal/controlsync/capture.go
+      - server/internal/controlsync/capture_paths.go
+      - server/internal/controlsync/conflicts_test.go
+      - server/internal/controlsync/conflicts_edge_test.go
+      - server/internal/controlsync/relay_tunnel.go
+      - server/internal/controlsync/relay_tunnel_channel.go
+      - server/internal/controlsync/runtime.go
+      - server/internal/controlsync/runtime_replica.go
+      - server/internal/controlsync/store_bindings.go
+      - server/internal/controlsync/store_bindings_write.go
+      - server/internal/controlsync/store_transfers.go
+      - server/internal/controlsync/store_transfers_commit.go
+      - server/internal/controlsync/transfer_test.go
+      - server/internal/controlsync/transfer_renew_test.go
+      - server/internal/controlsync/ui_mirror.go
+      - server/internal/controlsync/ui_mirror_prune.go
+      - server/internal/controlsync/ui_mirror_test.go
+      - server/internal/controlsync/ui_mirror_unpack_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/controlsync/conflicts_edge_test.go
+      - server/internal/controlsync/transfer_renew_test.go
+      - server/internal/controlsync/ui_mirror_unpack_test.go
+    anchors:
+      - 'server/internal/controlsync/capture_paths.go:func DomainForPath'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func nextChannelBackoff'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) Handover'
+      - 'server/internal/controlsync/store_bindings_write.go:func (s *Store) UpsertBinding'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) CommitTransfer'
+      - 'server/internal/controlsync/ui_mirror_prune.go:func (m *UIMirror) writePointer'
+  - id: G-VD
+    title: "组合根与启动配置按职责拆分（app/cli/server cmd）"
+    kind: arch
+    symptom: "无用户可见变化；纯文件职责拆分，行为与调用顺序不变。"
+    why: "fork 中 server/app 装配、transfer 接收流程、cli/cmd 启动配置与 server 端启动配置都远高于 500 行硬线；拆分后仍需保持 fork 的启动/传输定制（profile 选择、control sync 选项、transfer 恢复、live-compact 选项）逐字保留，合上游时缺失会丢定制。"
+    files:
+      - server/app/control_sync_test.go
+      - server/app/control_sync_edge_test.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/app/transfer_accept.go
+      - server/app/transfer_accept_recover.go
+      - server/app/transfer_accept_http.go
+      - server/app/transfer_accept_apply.go
+      - server/app/transfer_accept_test.go
+      - server/app/transfer_accept_recover_test.go
+      - server/cmd/mindfs-server/main.go
+      - server/cmd/mindfs-server/main_config.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - cli/cmd/startup_options.go
+      - cli/cmd/startup_config_load.go
+      - cli/cmd/startup_config_test.go
+      - cli/cmd/startup_config_feishu_test.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/mindfs_entry.go
+      - cli/cmd/mindfs_globals.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/app/control_sync_edge_test.go
+      - server/app/transfer_accept_recover_test.go
+      - cli/cmd/startup_config_feishu_test.go
+    anchors:
+      - 'server/app/server_options.go:type StartOptions struct {'
+      - 'server/app/transfer_accept_recover.go:func RecoverTransfer('
+      - 'server/app/transfer_accept_http.go:func (a *localAdmin) transferHTTP('
+      - 'server/app/transfer_accept_apply.go:func (a *localAdmin) applyCommitted('
+      - 'server/cmd/mindfs-server/main_config.go:func applyStartupConfig('
+      - 'cli/cmd/startup_apply.go:func applyStartupConfig('
+      - 'cli/cmd/startup_options.go:func sessionHygieneOptions('
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfig('
+      - 'cli/cmd/mindfs_entry.go:func handleCLICommands('
+  - id: G-VE
+    title: "agent / nodes / update 超线文件按职责拆分，后端文件长度基线清零"
+    kind: arch
+    symptom: "无用户可见变化；纯文件职责拆分，行为与调用顺序不变。"
+    why: "fork 中 agent 池的会话使用计数/steer、proxy 的 provider-switch 标记与密文清理、nodes 的合并归一化、update 的归档解压校验都是定制或安全敏感逻辑；拆分后仍需保持逐字实现，合上游时缺失会丢 provider-switch 与归档防护定制。"
+    files:
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_sessions.go
+      - server/internal/agent/proxy/provider_switch.go
+      - server/internal/agent/proxy/provider_switch_markers.go
+      - server/internal/agent/proxy/provider_switch_test.go
+      - server/internal/agent/proxy/provider_switch_handler_test.go
+      - server/internal/nodes/store.go
+      - server/internal/nodes/store_normalize.go
+      - server/internal/update/service_test.go
+      - server/internal/update/service_archive_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/agent/proxy/provider_switch_handler_test.go
+      - server/internal/update/service_archive_test.go
+    anchors:
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) BeginSessionUse('
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) MarkProviderSwitch('
+      - 'server/internal/agent/proxy/provider_switch_handler_test.go:func TestHandleProviderStripsEncryptedReasoningForSwitchedThread('
+      - 'server/internal/nodes/store_normalize.go:func normalize('
+      - 'server/internal/update/service_archive_test.go:func TestSafeArchiveTargetRejectsTraversal('
+
+  # ── Phase 4 状态归一：单一写入口与不变量行为测试 ─────────────────────
+
+  - id: G-VF
+    title: 会话列表写入语义收口（appSessionWrites 单写入口）
+    kind: arch
+    symptom: |
+      列表刷新、WS 流式推进、归档导入和发送草稿各自拼 `setSessions` reducer 时，同一份会话列表在四条线上被不同规则改写：旁路轮询或单个节点失败会整体替换列表，置顶快照漏重盖，`context_window` 徽标在列表接口回来后闪没，流式每帧都重新 canonical 化导致白渲染。
+    why: |
+      会话列表是跨节点旁路状态，合并必须增量、置顶必须来自 pins 服务快照、`context_window` 只能由 WS 事件提供。把 25 处直接写状态的调用换成命名写入意图（merge/replace/patch/canonicalPatch/remove/clear），真实语义只存在于 `appSessionWrites.ts` 一份纯函数里；`useAppSessionListState` 是唯一持有状态并调用这些纯函数的模块。守卫测试钉住 owner 之外 0 处越界写入，防止后续新代码继续自拼 reducer。
+    files:
+      - web/src/app/appSessionWrites.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionMeta.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/src/app/useAppAgentActions.ts
+      - web/src/app/useAppDomainLayer.ts
+      - web/src/app/useAppDomainLayerTypes.ts
+      - web/src/app/useAppProjectManagement.ts
+      - web/src/app/useAppRootSelection.ts
+      - web/src/app/useAppSessionCore.ts
+      - web/src/app/useAppSessionLayer.ts
+      - web/src/app/useAppSessionLayerTypes.ts
+      - web/src/app/useAppSessionListState.ts
+      - web/src/app/useAppSessionReload.ts
+      - web/src/app/useAppStateLayer.ts
+      - web/src/app/useManagedRoots.ts
+      - web/src/app/useManagedRootsTypes.ts
+      - web/src/app/useMultiProjectSessions.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/app/useRealtimeEventsContext.ts
+      - web/src/app/useSendMessage.ts
+      - web/src/app/useSendMessageTypes.ts
+      - web/src/app/useSessionArchive.ts
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useSessionLifecycleTypes.ts
+      - web/src/app/useSessionListActions.ts
+      - web/src/app/useSessionListLoading.ts
+      - web/src/app/useSessionPending.ts
+      - web/src/app/useSessionQueueActions.ts
+      - web/src/app/useSessionStreamCache.ts
+      - web/src/app/useSessionSyncAction.ts
+      - web/tests/ask-user-badge-live.test.mjs
+      - web/tests/node-takeover-eligibility.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/realtime-session-stream-handler.test.mjs
+      - web/tests/session-write-owner.test.mjs
+      - web/tests/sessionWritesHarness.mjs
+      - web/tests/stream-activity-veto.test.mjs
+      - web/tests/stream-event-coalescing.test.mjs
+      - web/tests/task-archive-prunes-sessions.test.mjs
+    tests:
+      - web/tests/session-write-owner.test.mjs
+      - web/tests/stream-event-coalescing.test.mjs
+      - web/tests/replay-snapshot-no-pending.test.mjs
+      - web/tests/realtime-session-stream-handler.test.mjs
+      - web/tests/stream-activity-veto.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/task-archive-prunes-sessions.test.mjs
+      - web/tests/ask-user-badge-live.test.mjs
+    anchors:
+      - 'web/src/app/appSessionWrites.ts:会话列表的写入语义（状态归一后的唯一写入口）'
+      - 'web/src/app/appSessionWrites.ts:export function writeCanonicalPatch('
+      - 'web/src/app/appSessionWrites.ts:export type SessionListWrites = {'
+      - 'web/src/app/useAppSessionListState.ts:const sessionWrites = useMemo<SessionListWrites>'
+      - 'web/tests/session-write-owner.test.mjs:setSessions 越界写入'
+
+  - id: G-VG
+    title: root→node 归属表唯一发布口（rootNodeMapOwner）
+    kind: arch
+    symptom: |
+      同名项目在不同节点各有自己的 root id；任一模块只把 byId 或局部索引发布进 `rootNode` 单例时，裸 rootId 反查会落到错误节点，任务动作打到另一台机器的空库，跨节点路由与会话归属一起错。
+    why: |
+      root→node 归属表的真实写入是 `services/net/rootNode.setRootNodeMap`，它必须发布完整 `managedRootByKeyRef`（`node::root` 索引），而不是丢掉多节点归属的 byId。app 层通过 `rootNodeMapOwner.publishRootNodeMap` 收口，避免 6 个模块各自向单例写不同形状的索引。守卫测试钉住 `setRootNodeMap` 只允许出现在服务定义和这个 owner 里。
+    files:
+      - web/src/app/realtimeWsRootChanged.ts
+      - web/src/app/rootNodeMapOwner.ts
+      - web/src/app/useAppInit.ts
+      - web/src/app/useManagedRootRename.ts
+      - web/tests/managed-roots-split.test.mjs
+      - web/tests/root-node-map-owner.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+    tests:
+      - web/tests/root-node-map-owner.test.mjs
+      - web/tests/managed-roots-split.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+      - web/tests/project-identity.test.mjs
+    anchors:
+      - 'web/src/app/rootNodeMapOwner.ts:export function publishRootNodeMap(record: Record<string, any>): void {'
+      - 'web/src/app/rootNodeMapOwner.ts:setRootNodeMap(record);'
+      - 'web/tests/root-node-map-owner.test.mjs:setRootNodeMap 越界写入'
+      - 'web/tests/managed-roots-split.test.mjs:managedRootByIdRef\.current = nextRootById[\s\S]*?publishRootNodeMap'
+
+  - id: G-VH
+    title: pending / queue 行为合同（真相表与乐观出队）
+    kind: arch
+    symptom: |
+      pending 灯在列表快照、缓存会话、多项目分组和 presence 树之间来回跳；流式每帧都 bump cache；队列「立即发送」失败后排队样式残留或 q1 被重新画回。
+    why: |
+      pending 的唯一真相是 `multiProjectPendingByKey` / `multiProjectPendingRef`，列表项只盖章 `updated_at`，不能自带 pending 字段；`markSessionPending` 必须幂等且只给当前根盖章。队列出队是乐观 UI 状态：先写 `queuedMessagesBySessionRef` 与 `optimisticDequeuedIdsRef`，服务端失败时必须回滚队列并清除 optimistic 标记。这些合同此前只散落在实现里，新增行为测试把它们钉成可复跑证据。
+    files:
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/replay-snapshot-no-pending.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+    tests:
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/pending-single-source.test.mjs
+    anchors:
+      - 'web/tests/pending-queue-owner.test.mjs:markSessionPending 幂等，且列表盖章不写 pending 字段'
+      - 'web/tests/pending-queue-owner.test.mjs:queue: 立即发送失败时回滚队列并清除 optimistic 标记'
+
+  # ── Phase 4 状态归一：根视图按域传参 ─────────────────────────────────
+  - id: G-VI
+    title: AppRootView 按域传参（直接 props 预算 ≤100）
+    kind: arch
+    symptom: "四层聚合 hook 里任意一处新增字段，都会静默拓宽根视图契约（改前实测 495 个直接 props）；新面板接入要穿过整张状态图；合上游组合根改动时 App.tsx / AppRootView.tsx 的冲突面最大。"
+    why: "AppRootView 是组合根的出口。原先 `AppRootViewProps` 是四层 ReturnType 的交叉，字段数随任一层增长且看不出谁贡献了什么。改成按域传参后契约只有 `onGoHome` + `state` / `session` / `domain` / `view` 五项，层内字段变化不再自动改写根视图，AppRootView 内部四段解构必须点名来源层。字段数用 TypeScript 类型检查器计数（不是正则），预算 ≤100 由测试钉住。"
+    files:
+      - web/src/App.tsx
+      - web/src/app/AppRootView.tsx
+      - web/tests/app-root-view-props-budget.test.mjs
+    tests:
+      - web/tests/app-root-view-props-budget.test.mjs
+      - web/tests/app-session-layer-split.test.mjs
+      - web/tests/app-domain-layer-split.test.mjs
+    anchors:
+      - 'web/src/app/AppRootView.tsx:state: ReturnType<typeof useAppStateLayer>;'
+      - 'web/src/app/AppRootView.tsx:const { onGoHome, state, session, domain, view } = props;'
+      - 'web/src/App.tsx:state={l1} session={l2} domain={l3} view={l4}'
+      - 'web/tests/app-root-view-props-budget.test.mjs:AppRootView 直接 props 字段数 ≤100'
+
+  # ── Phase 5：CSS 拆分与 500 行硬线 ─────────────────────────────────
+  - id: G-VJ
+    title: CSS 入口拆分为 hub + partials 并纳入 500 行硬线
+    kind: arch
+    symptom: |
+      index.css（1,575 行）与 SettingsPage.css（521 行）超出仓库 500 行硬线，且 CSS
+      之前只在基线里豁免而非受约束；样式定位与回归需要在超大单文件里搜，拆分后也必须
+      保证浏览器看到的级联顺序与选择器集合不变。
+    why: |
+      入口样式表改成只含 @import/@source/@tailwind 的 hub，真实规则按职责拆到
+      web/src/styles/ 与 SettingsPage* partial。source-map.mjs 把两个逻辑路径映射为
+      「入口 + 全部 partial」并按空串拼接（保留原字节序），Vitest 源码守卫与现有读 CSS
+      文本的测试继续按逻辑路径工作。css-size-baseline 清空，使 reviewer-architecture-rules
+      的 CSS 棘轮对这两个入口生效；css-entry-hub.test.mjs 钉住 HEAD 字节等价、hub 只含
+      指令、partial 单归属。
+    files:
+      - web/src/index.css
+      - web/src/styles/buttons.css
+      - web/src/styles/documentPreview.css
+      - web/src/styles/fontScale.css
+      - web/src/styles/gitChrome.css
+      - web/src/styles/markdown.css
+      - web/src/styles/mobileShell.css
+      - web/src/styles/motion.css
+      - web/src/styles/scrollbars.css
+      - web/src/styles/shell.css
+      - web/src/styles/taskDetail.css
+      - web/src/styles/themeDark.css
+      - web/src/styles/themeMeadow.css
+      - web/src/styles/themeMoss.css
+      - web/src/styles/tokens.css
+      - web/src/components/settings/SettingsPage.css
+      - web/src/components/settings/SettingsPageControls.css
+      - web/src/components/settings/SettingsPageResponsive.css
+      - web/src/components/settings/SettingsPageSections.css
+      - web/src/components/settings/SettingsPageShell.css
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/css-size-baseline.txt
+      - web/tests/source-map.mjs
+      - web/tests/source-map-fs.mjs
+      - web/tests/source-map-modules-css.mjs
+      - web/tests/back-navigation.test.mjs
+      - web/tests/button-component.test.mjs
+      - web/tests/composer-bottom-pin.test.mjs
+      - web/tests/conversation-auto-scroll.test.mjs
+      - web/tests/css-variable-aliases.test.mjs
+      - web/tests/font-size-preferences.test.mjs
+      - web/tests/overlay-scrollbar.test.mjs
+      - web/tests/run-timeline-drill-in.test.ts
+      - web/tests/settings-page.test.mjs
+      - web/tests/task-board-view.test.mjs
+      - web/tests/task-detail-header.test.mjs
+    tests:
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/reviewer-architecture-rules.test.mjs
+    anchors:
+      - 'web/tests/source-map-modules-css.mjs:export const CSS_MODULES = {'
+      - 'web/tests/source-map.mjs:...CSS_MODULES,'
+      - 'web/tests/source-map.mjs:const sep = logical.endsWith(".css") ? "" : "\n";'
+      - 'web/tests/css-entry-hub.test.mjs:index.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-entry-hub.test.mjs:SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-size-baseline.txt:# 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；'
+

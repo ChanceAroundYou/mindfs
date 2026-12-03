@@ -12,7 +12,8 @@ import {
   type BootstrapState,
 } from "../services/net/bootstrap";
 import { reportError } from "../services/net/error";
-import { getRootNodeId, setRootNodeId, setRootNodeMap } from "../services/net/rootNode";
+import { getRootNodeId, setRootNodeId } from "../services/net/rootNode";
+import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { buildMatchInputFromPath, buildMessageWithViewContext, hasExplicitFileContext, indexManagedRoots, inferReadModeFromPlugin, managedDirAddErrorMessage, mapManagedRootsToEntries, normalizeUpdateState, shouldShowUpdateButton, toPluginInput, updateButtonLabel, updateSummaryText, useResponsive, waitForNextPaint } from "./appMisc";
 import { basenameOfPath, buildDirectorySelectionKey, buildFileScrollKey, buildURLSearch, comparableManagedRootPath, dirnameOfPath, isDirectorySortMode, joinDisplayPath, normalizeCursor, normalizePath, parentDirsOfFile, parseFileLocation, parsePluginQuery, readURLState, relativeDisplayPathFromRoot, rootNodeKey } from "./appPath";
 import { accountScopedKey, loadGitDiffSideBySide, loadLastRootId, loadLastRootNodeId, loadMobileEnterKeySends, loadPersistedFileScrollPositions, loadPersistedPluginQuery, loadSidebarsSwapped, loadTaskCreateWorktreePreference, persistFileScrollPositions, persistPluginQuery, removeLocalStorageByPrefix, saveTaskCreateWorktreePreference } from "./appStorage";
@@ -53,7 +54,7 @@ export interface useAppInitParams {
   setManagedRootIds: Dispatch<SetStateAction<string[]>>;
   setPluginQuery: Dispatch<SetStateAction<Record<string, string>>>;
   setRootEntries: Dispatch<SetStateAction<FileEntry[]>>;
-  setRootNodeMap: typeof setRootNodeMap;
+  publishRootNodeMap: typeof publishRootNodeMap;
   showBoundSessionOrRootDir: (rootID: string, options?: { pluginQuery?: Record<string, string> | undefined; closeLeftSidebar?: boolean | undefined; loadSessionsOnRestore?: boolean | undefined; suppressTreeExpand?: boolean | undefined; } | undefined) => Promise<void>;
   switchMainView: (mode: MainViewMode) => void;
   t: ReturnType<typeof useI18n>["t"];
@@ -86,7 +87,7 @@ export function useAppInit(params: useAppInitParams) {
   const setManagedRootIds = params.setManagedRootIds;
   const setPluginQuery = params.setPluginQuery;
   const setRootEntries = params.setRootEntries;
-  const setRootNodeMap = params.setRootNodeMap;
+  const publishRootNodeMap = params.publishRootNodeMap;
   const showBoundSessionOrRootDir = params.showBoundSessionOrRootDir;
   const switchMainView = params.switchMainView;
   const t = params.t;
@@ -118,7 +119,7 @@ useEffect(() => {
         const indexed = indexManagedRoots(nextDirs);
         managedRootByKeyRef.current = indexed.byKey;
         managedRootByIdRef.current = indexed.byId;
-        setRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
+        publishRootNodeMap(managedRootByKeyRef.current as Record<string, any>);
         managedRootIdsRef.current = new Set(ids);
         setManagedRootIds(ids);
         setRootEntries(mapManagedRootsToEntries(nextDirs));

@@ -3,11 +3,14 @@ package api
 import (
 	"bytes"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -156,8 +159,18 @@ func TestAPIHandlersDoNotConstructAppContextDirectly(t *testing.T) {
 	}
 }
 
+// TestAllGoFilesStayBelowTheHardLine 是 file-size.md「500 行硬线」的执行门禁。
+//
+// 存量按 docs/agent/rules/backend/file-size-baseline.txt 走棘轮：基线内文件只能
+// 保持或变短，基线外文件一律 <=500。文件变短或消失后必须同提交下调基线，否则
+// 这里报「基线过期」——避免基线长期高于实际值、给后续增长留暗门。
 func TestAllGoFilesStayBelowTheHardLine(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
+	const hardLine = 500
+	baseline, err := loadGoSizeBaseline(filepath.Join(root, "docs", "agent", "rules", "backend", "file-size-baseline.txt"))
+	if err != nil {
+		t.Fatalf("load baseline: %v", err)
+	}
 	var violations []string
 	for _, dir := range []string{"cli", "server"} {
 		base := filepath.Join(root, dir)
@@ -176,8 +189,103 @@ func TestAllGoFilesStayBelowTheHardLine(t *testing.T) {
 				return err
 			}
 			lines := bytes.Count(content, []byte{'\n'})
-			if lines > 4000 {
-				violations = append(violations, fmt.Sprintf("%s: %d lines", file, lines))
+			rel, err := filepath.Rel(root, file)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			limit, ok := baseline[rel]
+			if ok {
+				if lines > limit {
+					violations = append(violations, fmt.Sprintf("%s: %d lines > baseline %d", rel, lines, limit))
+				} else if lines < limit {
+					violations = append(violations, fmt.Sprintf("%s: %d lines < baseline %d (lower the baseline in the same commit)", rel, lines, limit))
+				}
+				delete(baseline, rel)
+				return nil
+			}
+			if lines > hardLine {
+				violations = append(violations, fmt.Sprintf("%s: %d lines > %d", rel, lines, hardLine))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel := range baseline {
+		violations = append(violations, fmt.Sprintf("%s: baseline entry no longer matches a file", rel))
+	}
+	if len(violations) > 0 {
+		t.Fatalf("Go file size ratchet violations:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+func loadGoSizeBaseline(path string) (map[string]int, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	baseline := map[string]int{}
+	for _, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return nil, fmt.Errorf("bad baseline line %q", line)
+		}
+		var lines int
+		if _, err := fmt.Sscanf(fields[0], "%d", &lines); err != nil {
+			return nil, fmt.Errorf("bad baseline line %q: %w", line, err)
+		}
+		baseline[fields[1]] = lines
+	}
+	return baseline, nil
+}
+
+// TestUsecaseLayerImportBoundary 钉住应用层与传输层的方向：
+//   - api/usecase 不得反向导入 api；
+//   - 只有 api 与 app 可以导入 api/usecase。
+//
+// Phase 2 之后 controlsync / scheduled 的反向边已切除（promptstore 叶子包 +
+// scheduled 本地 RootRegistry），这里不再保留基线，任何新反向边立即失败。
+func TestUsecaseLayerImportBoundary(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	const (
+		transportPkg = "mindfs/server/internal/api"
+		usecasePkg   = "mindfs/server/internal/api/usecase"
+	)
+	var violations []string
+	for _, dir := range []string{"cli", "server"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(file string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(file, ".go") {
+				return nil
+			}
+			rel, err := filepath.Rel(root, file)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			imports, err := parseGoImports(file)
+			if err != nil {
+				return err
+			}
+			for _, imp := range imports {
+				if strings.HasPrefix(rel, "server/internal/api/usecase/") && imp == transportPkg {
+					violations = append(violations, fmt.Sprintf("%s imports transport package %s", rel, transportPkg))
+				}
+				if imp != usecasePkg {
+					continue
+				}
+				if strings.HasPrefix(rel, "server/internal/api/") || strings.HasPrefix(rel, "server/app/") {
+					continue
+				}
+				violations = append(violations, fmt.Sprintf("%s imports application package %s", rel, usecasePkg))
 			}
 			return nil
 		})
@@ -186,6 +294,26 @@ func TestAllGoFilesStayBelowTheHardLine(t *testing.T) {
 		}
 	}
 	if len(violations) > 0 {
-		t.Fatalf("Go files exceed 4,000 lines:\n%s", strings.Join(violations, "\n"))
+		t.Fatalf("usecase import boundary violations:\n%s", strings.Join(violations, "\n"))
 	}
+}
+
+func parseGoImports(file string) ([]string, error) {
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, content, parser.ImportsOnly)
+	if err != nil {
+		return nil, err
+	}
+	imports := make([]string, 0, len(parsed.Imports))
+	for _, spec := range parsed.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return nil, err
+		}
+		imports = append(imports, path)
+	}
+	return imports, nil
 }

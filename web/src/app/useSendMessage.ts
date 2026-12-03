@@ -65,7 +65,7 @@ export function useSendMessage(params: SendMessageParams): {
     selectedSessionByRootRef,
     selectedSessionRef,
     sessionCacheRef,
-    setSessions,
+    sessionWrites,
     setSlashCommandResults,
     setMultiProjectSessionGroups,
     setInteractionMode,
@@ -180,13 +180,10 @@ export function useSendMessage(params: SendMessageParams): {
       if (sendSessionKey) {
         const targetSessionKey = sendSessionKey;
         setMultiProjectSessionPending(activeRoot, targetSessionKey, true);
-        setSessions((prev) =>
-          prev.map((item) => {
-            const itemKey = item.key || item.session_key;
-            if (itemKey !== targetSessionKey) {
-              return item;
-            }
-            return {
+        sessionWrites.patchItems(
+          (item) => (item.key || item.session_key) === targetSessionKey,
+          (item) =>
+            ({
               ...(item as any),
               updated_at: now,
               agent: effectiveAgent,
@@ -195,8 +192,7 @@ export function useSendMessage(params: SendMessageParams): {
               effort: effectiveEffort,
               fast_service: effectiveFastService,
               shell: effectiveShell,
-            } as SessionItem;
-          }),
+            } as SessionItem),
         );
       }
       pendingRequestRef.current[requestId] = {
@@ -266,7 +262,7 @@ export function useSendMessage(params: SendMessageParams): {
             updated_at: now,
           });
           if (draftItem) {
-            setSessions((prev) => mergeSessionItems(prev, [draftItem]));
+            sessionWrites.mergeIncoming([draftItem]);
             // 新建会话立即同步进右侧多项目列表，避免依赖 WS 重拉（断连/竞态时永不出现）
             setMultiProjectSessionGroups((prev) => {
               const existing = prev.find((g) => g.rootId === activeRoot);
@@ -406,9 +402,7 @@ export function useSendMessage(params: SendMessageParams): {
       }
       if (!sent && !sendSessionKey && tempKey) {
         setMultiProjectSessionPending(activeRoot, tempKey, false);
-        setSessions((prev) =>
-          prev.filter((item) => (item.key || item.session_key) !== tempKey),
-        );
+        sessionWrites.removeItems((item) => (item.key || item.session_key) === tempKey);
         delete sessionCacheRef.current[rootSessionKey(activeRoot, tempKey)];
         if (boundSessionByRootRef.current[scopedRootKey(activeRoot)] === tempKey) {
           setBoundSessionForRoot(activeRoot, null);

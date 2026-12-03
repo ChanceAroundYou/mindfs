@@ -20,86 +20,14 @@ import (
 	"mindfs/server/app"
 )
 
-var version = "dev"
-
-var errBrowserUnavailable = errors.New("browser auto-open unavailable")
-
-const (
-	daemonEnvKey          = "MINDFS_DAEMON"
-	internalRestartEnvKey = "MINDFS_INTERNAL_RESTART"
-	maxLogSizeBytes       = 10 * 1024 * 1024
-	maxLogBackups         = 3
-)
-
 func main() {
-	if handled, err := runAgentConfigSyncCommand(os.Args[1:]); handled {
-		if err != nil {
-			os.Exit(1)
-		}
-		return
-	}
-	// 安装向导的两个纯命令行入口。必须在 attachParentConsole 之前：GUI 子系统下
-	// 这里不该弹控制台，结果走 --out 文件与退出码。
-	if handled, err := runNodeNameCommand(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if handled, err := runInitConfigCommand(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if handled, err := runServiceTaskCommand(os.Args[1:]); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	// profile 管理是纯命令行入口：只读写指针与状态，绝不启动或重启服务。
-	if handled, err := runProfileCommand(os.Args[1:], os.Stdout); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+	if handleCLICommands(os.Args[1:]) {
 		return
 	}
 	attachParentConsole()
-	autoStartBoot := autoStartRequested(os.Args[1:])
-	if autoStartBoot {
-		if err := prepareAutoStartEnvironment(); err != nil {
-			log.Printf("[mindfs/autostart] environment restore warning: %v", err)
-		}
-	}
+	autoStartBoot := prepareAutoStart()
 
-	flag.Usage = func() {
-		out := flag.CommandLine.Output()
-		fmt.Fprintf(out, "Usage:\n")
-		fmt.Fprintf(out, "  mindfs [flags] [root]\n\n")
-		fmt.Fprintf(out, "Arguments:\n")
-		fmt.Fprintf(out, "  root    Directory to manage. If omitted, %s opens without adding a directory.\n\n", brand.Name())
-		fmt.Fprintf(out, "Flags:\n")
-		flag.PrintDefaults()
-		fmt.Fprintf(out, "\nExamples:\n")
-		fmt.Fprintf(out, "  mindfs\n")
-		fmt.Fprintf(out, "  mindfs /path/to/project\n")
-		fmt.Fprintf(out, "  mindfs --foreground\n")
-		fmt.Fprintf(out, "  mindfs --desktop\n")
-		fmt.Fprintf(out, "  mindfs --status\n")
-		fmt.Fprintf(out, "  mindfs --version\n")
-		fmt.Fprintf(out, "  mindfs --update\n")
-		fmt.Fprintf(out, "  mindfs --uninstall\n")
-		fmt.Fprintf(out, "  mindfs --stop\n")
-		fmt.Fprintf(out, "  mindfs -addr :9000 /path/to/project\n")
-		fmt.Fprintf(out, "  mindfs -remove /path/to/project\n")
-		fmt.Fprintf(out, "  mindfs <rootid> -task 12\n")
-		fmt.Fprintf(out, "  mindfs <rootid> -task 12 -next\n")
-	}
+	flag.Usage = printUsage
 
 	addr := flag.String("addr", "127.0.0.1:7331", "listen address")
 	webPushFlag := flag.Bool("web-push", true, "enable PWA Web Push notifications")
@@ -407,33 +335,9 @@ func main() {
 	if err != nil {
 		startServiceBootFailure(startupBoot, fmt.Errorf("service paths: %w", err))
 	}
-	// 后台实例没有终端可看（Windows 上连黑框都没有了），日志落盘，和 systemd/launchd 一致。
-	if internalAutoStart {
-		redirectBackgroundLogs(logPath)
-	}
+	redirectBackgroundLogsIfNeeded(internalAutoStart, logPath)
 
-	if !daemonMode && !internalRestart && !internalAutoStart {
-		autoStartExplicit := explicitFlags["autostart"]
-		if *autoStart || (!autoStartExplicit && autoStartConfigured()) {
-			autoArgs := autoStartArguments(
-				*addr,
-				*webPushFlag,
-				*tlsFlag,
-				*certFlag,
-				*keyFlag,
-				*agentConfigFlag,
-				*notifyScriptFlag,
-				*configFlag,
-			)
-			if _, err := configureAutoStart(logPath, autoArgs); err != nil {
-				fmt.Fprintf(os.Stderr, "mindfs autostart warning: %v\n", err)
-			}
-		} else if autoStartExplicit {
-			if err := removeAutoStart(); err != nil {
-				fmt.Fprintf(os.Stderr, "mindfs autostart disable warning: %v\n", err)
-			}
-		}
-	}
+	configureAutoStartOnBoot(internalAutoStart, daemonMode, internalRestart, explicitFlags, autoStart, webPushFlag, tlsFlag, certFlag, keyFlag, agentConfigFlag, notifyScriptFlag, configFlag, addr, logPath)
 
 	// control_sync / relay / 证书 / 节点身份都在 app.Start 之前解析；任何失败
 	// 都必须 MarkFailure → Rollback，不能留下一个永远不 ready 的 pending。
@@ -487,16 +391,7 @@ func main() {
 	errCh := make(chan error, 1)
 	startupReady := make(chan struct{})
 	var readyOnce sync.Once
-	onReady := func() {
-		readyOnce.Do(func() {
-			if startupBoot.Store != nil {
-				if err := startupBoot.Store.MarkGood(startupSel.Name); err != nil {
-					log.Printf("[profile] mark good %q: %v", startupSel.Name, err)
-				}
-			}
-			close(startupReady)
-		})
-	}
+	onReady := readyNotifier(startupBoot, startupSel.Name, startupReady, &readyOnce)
 	go func() {
 		errCh <- app.Start(ctx, *addr, app.StartOptions{
 			Version:                            version,

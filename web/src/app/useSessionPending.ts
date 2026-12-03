@@ -11,6 +11,7 @@ import { useCallback, type MutableRefObject, type Dispatch, type SetStateAction 
 import { Exchange, PendingSend, SessionItem } from "./appSession";
 import { useSessionCache } from "./useSessionCache";
 import { settlePendingAcks, type Session } from "../services/session";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export interface UseSessionPendingParams {
   bumpCacheVersion: () => any;
@@ -28,7 +29,7 @@ export interface UseSessionPendingParams {
   setDrawerSessionForRoot: (rootID: string | null | undefined, session: Session | SessionItem | null) => any;
   setMultiProjectSessionPending: (rootID: string | null | undefined, sessionKey: string | null | undefined, pending: boolean) => any;
   setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   staleSessionKeysRef: ReturnType<typeof useSessionCache>["staleSessionKeysRef"];
 }
 
@@ -49,7 +50,7 @@ export function useSessionPending(params: UseSessionPendingParams) {
     setDrawerSessionForRoot,
     setMultiProjectSessionPending,
     setSelectedSession,
-    setSessions,
+    sessionWrites,
     staleSessionKeysRef,
   } = params;
 
@@ -152,14 +153,9 @@ export function useSessionPending(params: UseSessionPendingParams) {
         }
       }
       if (currentRootIdRef.current === resolvedRoot) {
-        setSessions((prev) =>
-          prev.map((item) => {
-            const itemKey = item.key || item.session_key;
-            if (itemKey !== resolvedKey) {
-              return item;
-            }
-            return clearPendingAck(item as SessionItem) as SessionItem;
-          }),
+        sessionWrites.patchItems(
+          (item) => (item.key || item.session_key) === resolvedKey,
+          (item) => clearPendingAck(item as SessionItem) as SessionItem,
         );
       }
       setMultiProjectSessionPending(resolvedRoot, resolvedKey, false);

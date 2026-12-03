@@ -1,8 +1,9 @@
 # 后端存量事项
 
 > 规则见 [file-size.md](file-size.md)：软 300 / 硬 500，覆盖 `server/` 与 `cli/` 的所有手写
-> Go 文件（**含测试**）。本文件是存量的唯一清单；新代码不进来 —— 新代码两条线立即适用。
-> 每清掉一批，在这里勾掉，不留「反正还有更差的」的借口。
+> Go 文件（**含测试**）。超线存量的机器可读清单是
+> [file-size-baseline.txt](file-size-baseline.txt)，由 `TestAllGoFilesStayBelowTheHardLine`
+> 执行棘轮；本文件保留人工拆分安排与历史记录。新代码不进来 —— 新代码立即适用 500 行硬线。
 
 ## 超硬线（>500）—— 2026-10-16 首轮清零（历史记录）
 
@@ -38,7 +39,9 @@
 | `server/internal/kanban/router_brief.go` | 643 | 292 | `router_brief_views.go`（361） |
 
 拆法全部是纯移动（无行为改动），`go build ./...` 通过，`go test ./server/internal/kanban/`
-全包绿。仍超线的 16 个（按行数倒序，下一轮照这个顺序拆）：
+全包绿。
+
+**以下 16 项是 2026-11-22 的历史快照，已被 2026-12-03 基线取代，不要按它排期：**
 
 - [ ] `server/internal/kanban/activity_store.go`（640）
 - [ ] `server/internal/kanban/router_tools.go`（627）
@@ -56,6 +59,27 @@
 - [ ] `server/internal/kanban/workflow_node_executor.go`（525）
 - [ ] `server/internal/api/usecase/session_send.go`（503）— 发送主路径，与同包 `session.go` 双向耦合，须同批拆（原先按软线登记，现已超硬线）。
 - [ ] `server/internal/update/service_test.go`（502）
+
+### 2026-12-03 复核：改为棘轮基线（当前口径）
+
+2026-11-22 之后没有继续执行硬线，实际超线文件增至 **51 个**（32 个生产、19 个测试）。
+2026-12-03 把 kanban 的建表语句抽到 `schema.go` 后，`router_store.go`（556 → 488）
+降到线下并从基线删除；同轮按职责拆出 `workflow_meta_store.go` / `service_ports.go` /
+`activity_prompt_store.go` / `router_event_lifecycle.go`，四个原文件全部降到线下；
+同一轮又把 8 个超线测试文件按场景拆成兄弟测试文件（activity_store / router_event_store /
+router_turn_settled / router_workflow_publish / service_completion_verifier /
+router_event_sources / router_route / workflow_parameters），原文件全部降到线下。
+随后 8 个 kanban 生产文件按职责拆出匹配/校验/回合/端口/规格/步骤/证据/启动/信封兄弟文件。
+api / api/usecase 批次（传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与
+生命周期测试）之后，controlsync 的 9 个超线文件也按职责拆开；app / cli / server cmd 的 8 个文件随后拆分；
+最后 5 个（agent pool、proxy provider-switch、nodes store、update service test）也按职责拆开。
+现为 **0 个，基线清零**。
+逐条清单在 [file-size-baseline.txt](file-size-baseline.txt)：`TestAllGoFilesStayBelowTheHardLine`
+（`server/internal/api/workspace_test.go`）读它执行棘轮——
+基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。
+之前该测试的阈值是 4,000 行，所以「500 行硬线」在 Go 侧一直没有真正执行；现在这套口径取代它。
+
+本轮不改任何生产文件，只补门禁与登记。后续 burn-down 每拆一个文件，同提交下调基线行。
 
 ## 软线区间（300–500）—— 下次动它时顺手拆
 

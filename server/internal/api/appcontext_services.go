@@ -14,6 +14,7 @@ import (
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/pins"
 	"mindfs/server/internal/preferences"
+	"mindfs/server/internal/promptstore"
 	"mindfs/server/internal/session"
 	"mindfs/server/internal/update"
 	"mindfs/server/internal/webpush"
@@ -150,7 +151,7 @@ func (s *AppContext) GetCandidateRegistry() *usecase.CandidateRegistry {
 	if s.candidateRegistry == nil {
 		registry := usecase.NewCandidateRegistry()
 		registry.Register(usecase.NewFileCandidateProvider())
-		if store, err := usecase.OpenPromptStore(s.ConfigDir()); err == nil {
+		if store, err := promptstore.Open(s.ConfigDir()); err == nil {
 			registry.Register(usecase.NewPromptCandidateProvider(store))
 		}
 		registry.Register(usecase.NewSkillCandidateProvider())

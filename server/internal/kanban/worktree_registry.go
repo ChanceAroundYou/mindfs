@@ -29,26 +29,7 @@ import (
 // NewTaskStore → migrate() 时，打开库的调用方看得见。
 
 func (s *TaskStore) migrateWorktreeRegistry() error {
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS task_worktrees (
-	task_id TEXT NOT NULL,
-	worktree_id TEXT NOT NULL,
-	branch TEXT NOT NULL DEFAULT '',
-	path TEXT NOT NULL DEFAULT '',
-	root_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	state TEXT NOT NULL DEFAULT 'active',
-	merged_commit TEXT NOT NULL DEFAULT '',
-	conflict_files_json TEXT NOT NULL DEFAULT '[]',
-	conflict_output TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	PRIMARY KEY (task_id, worktree_id)
-);
-CREATE INDEX IF NOT EXISTS idx_task_worktrees_task ON task_worktrees(task_id, state);
-CREATE INDEX IF NOT EXISTS idx_task_worktrees_path ON task_worktrees(path);
-CREATE INDEX IF NOT EXISTS idx_task_worktrees_node_run ON task_worktrees(node_run_id);
-`)
+	_, err := s.db.Exec(schemaTaskWorktreesDDL)
 	return err
 }
 

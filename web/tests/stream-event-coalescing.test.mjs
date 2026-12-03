@@ -3,6 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 // 一次挂载/重放会把成百上千条流式事件打进 handler。以前每条 chunk 各自
 // `[...exchanges]` + 线性查找 + `content + chunk`，长回合是 O(E²)/O(L²)。
@@ -43,7 +44,7 @@ function createCtx(log, counters) {
     setters: {
       setCodexRateLimitsRefreshToken: () => {},
       setMultiProjectSessionGroups: (update) => update([]),
-      setSessions: (update) => update([]),
+sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
     },
     actions: {
       appendAgentChunkForSession: (...args) => log.push(["agent", ...args]),

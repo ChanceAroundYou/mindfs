@@ -4,6 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 // 提示音与「完成未读」（G-KA）。
 //
@@ -275,7 +276,7 @@ function loadWsHandlers(localStorage, windowStub, unread) {
       if (id.includes("realtimeWsUserMessage")) return { handleSessionUserMessage: () => {} };
       if (id.includes("realtimeWsSessionAccepted")) return { handleSessionAccepted: () => {} };
       if (id.includes("realtimeWsRootChanged")) return { handleRootChanged: () => {} };
-      if (id.includes("rootNode")) return { setRootNodeMap: () => {} };
+      if (id.includes("rootNodeMapOwner")) return { publishRootNodeMap: () => {} };
       if (id.includes("nodeRegistry")) return { applyNodesFromServer: () => {}, syncNodesFromServer: () => {} };
       if (id.includes("appMisc")) return { mapManagedRootsToEntries: () => [], normalizeUpdateState: (v) => v };
       if (id.includes("appPath")) return { rootNodeKey: (...p) => p.join("::") };
@@ -310,7 +311,7 @@ test("session.done：非当前会话 → 完成音 + 未读点", () => {
     },
     setters: {
       setMultiProjectSessionPending: () => {},
-      setSessions: () => {},
+sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
       setDrawerSessionForRoot: () => {},
       setSelectedSession: () => {},
       setQueueVersion: () => {},
@@ -435,7 +436,7 @@ test("ask_user_waiting 只在 false→true 那一下响介入音", () => {
     setters: {
       setDrawerSessionForRoot: () => {},
       setSelectedSession: () => {},
-      setSessions: (fn) => { ctx.refs.sessionsRef.current = fn(ctx.refs.sessionsRef.current); },
+      sessionWrites: createSessionWrites({ read: () => ctx.refs.sessionsRef.current, write: (next) => { ctx.refs.sessionsRef.current = next; } }),
     },
     actions: {
       bumpCacheVersion: () => {},
