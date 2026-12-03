@@ -20130,3 +20130,29 @@ groups:
       - 'web/tests/agent-settings-unified-menu.test.mjs:config details expose exactly two tabs'
       - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
       - 'web/tests/settings-page.test.mjs:env\(safe-area-inset-top'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UR
+    title: Go/CSS 文件规模门禁与棘轮基线
+    kind: arch
+    symptom: "后端 500 行硬线长期未执行：唯一门禁阈值是 4,000 行，存量增至 51 个；CSS 也不在门禁内。"
+    why: "上游没有这套棘轮基线；合并时被覆盖会让超线文件重新无门禁增长，规则文档与事实继续脱节。"
+    files:
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+      - docs/agent/rules/frontend/file-size.md
+      - server/internal/api/workspace_test.go
+      - web/tests/reviewer-architecture-rules.test.mjs
+      - web/tests/css-size-baseline.txt
+    tests:
+      - server/internal/api/workspace_test.go
+      - web/tests/reviewer-architecture-rules.test.mjs
+    anchors:
+      - 'server/internal/api/workspace_test.go:func TestAllGoFilesStayBelowTheHardLine'
+      - 'server/internal/api/workspace_test.go:func TestUsecaseLayerImportBoundary'
+      - 'web/tests/reviewer-architecture-rules.test.mjs:frontend stylesheets respect the 500-line ratchet'
+      - 'docs/agent/rules/backend/file-size-baseline.txt:后端 Go 文件 500 行硬线的棘轮基线'
+      - 'docs/agent/rules/backend/TODO.md:2026-12-03 复核：改为棘轮基线'
+      - 'docs/agent/rules/frontend/file-size.md:2026-12-03 补：CSS 之前不在门禁内'
