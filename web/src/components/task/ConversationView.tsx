@@ -377,7 +377,7 @@ export function ConversationView({
             style={{
               fontSize: 12,
               color: "var(--text-secondary)",
-              textAlign: "center",
+              textAlign: "left",
               padding: "12px 0",
               borderTop: "1px solid var(--border-color)",
             }}
@@ -391,7 +391,7 @@ export function ConversationView({
             style={{
               fontSize: 12,
               color: "var(--status-warn, #d97706)",
-              textAlign: "center",
+              textAlign: "left",
               padding: "12px 0",
               borderTop: "1px solid var(--border-color)",
             }}

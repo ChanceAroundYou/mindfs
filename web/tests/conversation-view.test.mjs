@@ -285,24 +285,6 @@ test("ActivityMessage renders system events as a neutral line", () => {
   assert.match(html, /工作流已切换/);
 });
 
-test("ActivityMessage localizes the placeholder when the backend sends no body", () => {
-  // 后端只写内容不写壳：pending/running 的正文提示必须由前端按 locale 渲染，
-  // 英文界面不能出现「正在思考...」这种硬编码中文。
-  const pending = render(
-    React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "pending", body: "" },
-    }),
-  );
-  assert.match(pending, /等待回复|Waiting for a reply/);
-
-  const running = render(
-    React.createElement(ActivityMessage, {
-      activity: { ...baseActivity, status: "running", body: "" },
-    }),
-  );
-  assert.match(running, /正在回复|Replying/);
-});
-
 test("ActivityMessage leaves terminal replies quiet instead of inventing a status", () => {
   const html = render(
     React.createElement(ActivityMessage, {
@@ -417,14 +399,16 @@ test("the activity i18n keys exist for both locales", () => {
     "task.activity.sending",
     "task.activity.openSession",
     "task.activity.status.completed",
-    "task.activity.replyPending",
-    "task.activity.replyRunning",
     "task.activity.loadFailed",
   ]) {
     assert.equal(typeof zhCN[key], "string", `missing zh-CN key: ${key}`);
   }
   // 角色标签与快捷键提示是纯噪音，已随对话 UI 重建移除。
   for (const key of ["task.activity.user", "task.activity.agent", "task.activity.sendHint"]) {
+    assert.equal(zhCN[key], undefined, `removed zh-CN key still exists: ${key}`);
+  }
+  // 空占位行不再渲染，占位文案键随之移除（防止有人只删组件、留着死键）。
+  for (const key of ["task.activity.replyPending", "task.activity.replyRunning"]) {
     assert.equal(zhCN[key], undefined, `removed zh-CN key still exists: ${key}`);
   }
 });

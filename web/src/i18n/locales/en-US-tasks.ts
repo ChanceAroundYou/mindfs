@@ -359,8 +359,6 @@ export const enUSTasks = {
   "task.activity.type.humanGate": "Approval",
   "task.activity.disabled": "This task has finished; new messages are disabled. Use \"Return to Awaiting action\" above to keep talking.",
   "task.activity.status.completed": "Completed",
-  "task.activity.replyPending": "Waiting for a reply…",
-  "task.activity.replyRunning": "Replying…",
   "task.activity.questionPending": "Answer the question above to continue",
   "task.activity.gatePending": "Handle the approval above to continue",
   "task.activity.type.workflowPublish": "Workflow publish",

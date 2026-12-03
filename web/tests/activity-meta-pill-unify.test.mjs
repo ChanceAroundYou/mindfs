@@ -70,13 +70,13 @@ test("元信息行容器不挂 opacity：胶囊恒为满不透明", () => {
       React.createElement(ActivityMessage, { activity: { ...base, type: "system_event", role: "system" } }),
     ),
   );
-  // 两个 Agent 骨架（回复、提醒）的页脚都不许挂 opacity。
+  // 三个 Agent 骨架（回复、提醒、系统事件）的页脚都不许挂 opacity。
   const footers = [...html.matchAll(/data-testid="activity-footer"[^>]*style="([^"]*)"/g)].map((m) => m[1]);
-  assert.equal(footers.length, 2, "agent 与 attention 各一个页脚");
+  assert.equal(footers.length, 3, "agent / attention / system 各一个页脚");
   for (const footer of footers) assert.doesNotMatch(footer, /opacity/, "行容器的不透明度会连同胶囊一起压淡");
-  // 用户 / 系统的元信息行是匿名 div：取所有含 time 样式的那一层，同样不许挂 opacity。
+  // 用户元信息行是匿名 div：取含 time 样式的那一层，同样不许挂 opacity。
   const rows = [...html.matchAll(/<div style="([^"]*)"><span data-testid="activity-type-tag"/g)].map((m) => m[1]);
-  assert.equal(rows.length, 2, "user/system meta rows must render the chip");
+  assert.equal(rows.length, 1, "user meta row must render the chip");
   for (const row of rows) assert.doesNotMatch(row, /opacity/);
 });
 

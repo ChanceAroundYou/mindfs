@@ -63,7 +63,7 @@ function parseActivityTime(value: string | undefined): number | null {
  * - 用户留言：右侧灰底大圆角气泡，时间在气泡下方。
  * - Agent 回复：无框 Markdown 正文，状态/工作流/时间/会话入口收进一行页脚。
  * - 提醒（attention）：与 Agent 回复同一骨架，正文与胶囊按 severity 着色。
- * - 其他系统事件：居中灰字。
+ * - 其他系统事件：与 Agent 回复同一左对齐骨架，正文保留 12px 次要色。
  *
  * 不再渲染「用户 / Agent」角色标签：左右位置和气泡形态已经表达了身份。
  */
@@ -135,14 +135,12 @@ export function ActivityMessage({
   const displayText = activityDisplayText(activity);
   const status = activity.status ? normalizeActivityStatus(activity.status) : null;
   // 状态不再逐条展示：任务级状态在详情面板头部，消息页脚只留工作流/时间/会话入口。
-  // 这里保留 status 仅用于两件事：给进行中的空回复补本地化占位，以及让终态空正文保持安静。
-  const bodyText =
-    displayText ||
-    (!isUser && status === "pending"
-      ? t("task.activity.replyPending")
-      : !isUser && status === "running"
-        ? t("task.activity.replyRunning")
-        : "");
+  // 空回复也不补占位：进行中的空 agent 行整条不渲染，正文到达时同一行直接填上
+  // （Router 会在开工前先说话，占位不再承担即时反馈）。终态空正文仍保留页脚。
+  if (role === "agent" && !displayText && (status === "pending" || status === "running")) {
+    return null;
+  }
+  const bodyText = displayText;
   const canOpenSession = !!activity.session_key && !!onOpenSession;
   const created = parseActivityTime(activity.created_at);
   const timeLabel = created !== null ? formatTime(activity.created_at, locale) : "";
@@ -181,22 +179,26 @@ export function ActivityMessage({
     );
   }
 
-  // 其他系统消息：居中显示，仍是中性一行。
+  // 其他系统消息：与 Agent 回复共用左对齐骨架，正文保留 12px 次要色。
   if (isSystem) {
     return (
       <div
         data-testid="activity-system"
         data-activity-id={activity.id}
-        style={systemMessageStyle}
+        style={agentMessageStyle}
       >
-        <div style={systemTextStyle}>{displayText}</div>
+        {displayText ? (
+          <div data-testid="activity-system-body" style={systemBodyStyle}>
+            {displayText}
+          </div>
+        ) : null}
         {created !== null && (
-          <div style={systemMetaRowStyle}>
+          <div data-testid="activity-footer" style={footerStyle}>
             <ActivityTypeTag activity={activity} />
             <time
               dateTime={activity.created_at}
               title={fullTime}
-              style={systemTimeStyle}
+              style={footerItemStyle}
             >
               {timeLabel}
             </time>
@@ -424,25 +426,13 @@ const footerButtonStyle: React.CSSProperties = {
   opacity: 0.5,
 };
 
-const systemMessageStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: 4,
-  padding: "8px 0",
-};
-
-const systemTextStyle: React.CSSProperties = {
+/**
+ * 系统事件正文：与 Agent 回复同一左对齐骨架，但保留 12px 次要色，
+ * 让事件行比正文轻一档。不得再居中。
+ */
+const systemBodyStyle: React.CSSProperties = {
   fontSize: 12,
   color: "var(--text-secondary)",
-  textAlign: "center",
+  textAlign: "left",
+  minWidth: 0,
 };
-
-const systemMetaRowStyle: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  flexWrap: "wrap",
-  gap: 6,
-};
-
-const systemTimeStyle = metaTimeStyle;
