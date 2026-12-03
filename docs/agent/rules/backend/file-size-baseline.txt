@@ -13,14 +13,5 @@
 535	server/internal/agent/pool.go
 614	server/internal/agent/proxy/provider_switch.go
 675	server/internal/agent/proxy/provider_switch_test.go
-505	server/internal/controlsync/capture.go
-543	server/internal/controlsync/conflicts_test.go
-681	server/internal/controlsync/relay_tunnel.go
-549	server/internal/controlsync/runtime.go
-501	server/internal/controlsync/store_bindings.go
-524	server/internal/controlsync/store_transfers.go
-579	server/internal/controlsync/transfer_test.go
-546	server/internal/controlsync/ui_mirror.go
-673	server/internal/controlsync/ui_mirror_test.go
 547	server/internal/nodes/store.go
 502	server/internal/update/service_test.go

@@ -14116,7 +14116,7 @@ groups:
       - 'server/internal/kanban/workflow_store_sync_test.go:func TestExportForSyncSkipsOrphanMeta(t *testing.T) {'
       - 'server/internal/controlsync/capture.go:const FallbackInterval = 15 * time.Second'
       - 'server/internal/controlsync/capture.go:func (c *Capturer) Suppress(ctx context.Context, domains []string, fn func() error) error {'
-      - 'server/internal/controlsync/capture.go:func DomainForPath(path string) (string, bool) {'
+      - 'server/internal/controlsync/capture_paths.go:func DomainForPath(path string) (string, bool) {'
       - 'server/internal/controlsync/capture_test.go:func TestSuppressKeepsRemoteApplyOutOfChangeLog(t *testing.T) {'
       - 'server/internal/controlsync/capture_test.go:func TestFallbackScanCatchesNonHTTPWrites(t *testing.T) {'
       - 'server/internal/controlsync/store.go:func (s *Store) WriteRecords(ctx context.Context, recs []Record) ([]int64, error) {'
@@ -14184,11 +14184,11 @@ groups:
       - 'server/internal/controlsync/store_pending.go:func (s *Store) RebasePending(ctx context.Context, domain, key, baseHash string, payload []byte, deleted bool) (bool, error) {'
       - 'server/internal/api/http_control_sync.go:func (h *HTTPHandler) handleControlSyncConflictResolve(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:	if h.ControlSyncConflicts != nil {'
-      - 'server/internal/controlsync/runtime.go:func (r *Runtime) Handover(ctx context.Context) error {'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) Handover(ctx context.Context) error {'
       - 'server/internal/controlsync/replica_apply.go:if pending[rec.Key] {'
-      - 'server/internal/controlsync/runtime.go:	if err := r.Handover(ctx); err != nil {'
-      - 'server/internal/controlsync/runtime.go:	r.pending.SetFrozenDomains(frozen)'
-      - 'server/internal/controlsync/runtime.go:	if pending > 0 {'
+      - 'server/internal/controlsync/runtime_replica.go:	if err := r.Handover(ctx); err != nil {'
+      - 'server/internal/controlsync/runtime_replica.go:	r.pending.SetFrozenDomains(frozen)'
+      - 'server/internal/controlsync/runtime_replica.go:	if pending > 0 {'
       - 'server/internal/controlsync/runtime.go:	deps.Capturer.CaptureWhen = func() bool { return rt.mode.Mode() != ModeOnline }'
       - 'server/internal/controlsync/runtime.go:	rt.resolver.WithPendingIDs(cfg.InstanceID)'
       - 'server/internal/controlsync/capture.go:	if c.CaptureWhen != nil && !c.CaptureWhen() {'
@@ -14197,7 +14197,7 @@ groups:
       - 'server/internal/controlsync/conflicts_test.go:func TestResolverListRedactsUsersPasswordHashes(t *testing.T) {'
       - 'server/internal/controlsync/conflicts_test.go:func TestResolveLocalRebasesPendingThenPushConverges(t *testing.T) {'
       - 'server/internal/controlsync/conflicts_test.go:func TestResolveConcurrentSingleWinner(t *testing.T) {'
-      - 'server/internal/controlsync/conflicts_test.go:func TestMigrateAddsConflictDeleteColumnsToExistingDB(t *testing.T) {'
+      - 'server/internal/controlsync/conflicts_edge_test.go:func TestMigrateAddsConflictDeleteColumnsToExistingDB(t *testing.T) {'
       - 'server/internal/api/http_control_sync_conflicts_test.go:func TestControlSyncConflictResolveEndpoint(t *testing.T) {'
       - 'web/tests/node-unreachable-baseline.test.mjs:test("单节点失败：提示照旧，且同时记进节点健康表", () => {'
       - 'web/tests/node-unreachable-baseline.test.mjs:test("失败节点的项目条目会被保留，不能整表替换", () => {'
@@ -14342,7 +14342,7 @@ groups:
       - 'server/internal/api/http_routes.go:		r.Get("/api/control-sync/ui/bundle", h.requireSyncToken(h.handleControlSyncUIBundle))'
       - 'server/internal/controlsync/ui_mirror.go:func (m *UIMirror) SyncOnce(ctx context.Context) error {'
       - 'server/internal/controlsync/ui_mirror.go:	if strings.TrimSpace(m.serverBuild) != "" && update.IsNewerVersion(manifest.MinServerBuild, m.serverBuild) {'
-      - 'server/internal/controlsync/ui_mirror.go:func (m *UIMirror) writePointer(version string) error {'
+      - 'server/internal/controlsync/ui_mirror_prune.go:func (m *UIMirror) writePointer(version string) error {'
       - 'server/internal/controlsync/ui_mirror.go:func validUIVersionName(v string) bool {'
       - 'server/internal/api/http_frontend.go:func (h *HTTPHandler) servingStaticDir() string {'
       - 'server/app/control_sync.go:func applyUIMirrorStaticDir(workspaces *workspaceManager, w *controlSyncWiring) {'
@@ -16006,13 +16006,13 @@ groups:
       - 'server/internal/controlsync/relay_hub.go:func AssignRelayName(existing, candidate, instanceID string, taken map[string]string) string {'
       - 'server/internal/controlsync/relay_hub.go:func ValidRelayName(name string) bool {'
       - 'server/internal/controlsync/relay_conn.go:func NewWSConn('
-      - 'server/internal/controlsync/relay_tunnel.go:func channelWorkers(idle, max int) int {'
-      - 'server/internal/controlsync/relay_tunnel.go:type oneShotListener struct {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func channelWorkers(idle, max int) int {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:type oneShotListener struct {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestOneShotListenerSecondAcceptReturnsImmediately(t *testing.T) {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestChannelPoolDoesNotHotLoopOnDialFailure(t *testing.T) {'
       - 'server/internal/controlsync/relay_lifecycle_test.go:func TestChannelServerHasNoHeaderReadTimeout(t *testing.T) {'
       - 'server/internal/api/relay_channel_capacity_test.go:func TestRelayChannelFullPoolIs429NotUpgrade(t *testing.T) {'
-      - 'server/internal/controlsync/relay_tunnel.go:func nextChannelBackoff(cur, min, max time.Duration) time.Duration {'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func nextChannelBackoff(cur, min, max time.Duration) time.Duration {'
       - 'server/internal/controlsync/relay_hub.go:func (h *RelayHub) HasRoom(instanceID string) bool {'
       - 'server/internal/controlsync/relay_hub.go:type relayIdleConn struct {'
       - 'server/internal/controlsync/relay_hub_test.go:func TestRelayHubAcquireDiscardsExpiredIdleConn(t *testing.T) {'
@@ -16042,7 +16042,7 @@ groups:
     anchors:
       - 'server/internal/controlsync/replica_apply.go:func (r *Runtime) applyReplicaDomain(ctx context.Context, domain string) error {'
       - 'server/internal/controlsync/replica_apply.go:func sortRecordsForApply(domain string, records []Record) {'
-      - 'server/internal/controlsync/runtime.go:func (r *Runtime) applyOnlineUsers(ctx context.Context) {'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) applyOnlineUsers(ctx context.Context) {'
       - 'server/internal/controlsync/domain_users.go:if !exists && marker.ID != primaryID {'
       - 'server/internal/auth/store_mutate.go:if s.primaryID == s.users[idx].ID {'
   - id: G-RE
@@ -18855,8 +18855,8 @@ groups:
     anchors:
       - 'server/internal/controlsync/transfer.go:func (r TransferCreate) Validate() error {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) CreateTransfer(ctx context.Context, req TransferCreate) (Transfer, error) {'
-      - 'server/internal/controlsync/store_transfers.go:func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error) {'
-      - 'server/internal/controlsync/store_transfers.go:func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) CommitTransfer(ctx context.Context, id string) (Transfer, error) {'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) AbortTransfer(ctx context.Context, id string, reason string) (Transfer, error) {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) RenewBinding(ctx context.Context, req ClaimRequest) (Binding, error) {'
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) registeredTransferTargetIn(ctx context.Context, q claimQuerier, instanceID, role string) (bool, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, baseRev int64) (ControlPlaneSnapshot, error) {'
@@ -20363,3 +20363,41 @@ groups:
       - 'server/internal/api/usecase/session_switch_hint.go:func buildSwitchReadHint'
       - 'server/internal/api/usecase/session_send_finish.go:func (s *Service) finishSendTurn'
       - 'server/internal/api/usecase/session_worktree_state.go:func (s *Service) buildWorktreeState'
+  - id: G-VC
+    title: controlsync 超线文件按职责拆分（批次 5）
+    kind: arch
+    symptom: "controlsync 的捕获路径、冲突迁移/边端解析、relay 通道、复制与交接、绑定写入、转移提交、UI 镜像指针与解包测试混在 500–681 行的大文件里。"
+    why: "上游是单文件结构；整文件覆盖会抹掉拆分产物并重新越过硬线。保留方式是按职责抽兄弟文件（捕获路径表、边端冲突测试、relay 通道、运行时复制/交接、绑定写入、转移提交、续期测试、UI 镜像指针与解包测试），纯移动、行为不变。"
+    files:
+      - server/internal/controlsync/capture.go
+      - server/internal/controlsync/capture_paths.go
+      - server/internal/controlsync/conflicts_test.go
+      - server/internal/controlsync/conflicts_edge_test.go
+      - server/internal/controlsync/relay_tunnel.go
+      - server/internal/controlsync/relay_tunnel_channel.go
+      - server/internal/controlsync/runtime.go
+      - server/internal/controlsync/runtime_replica.go
+      - server/internal/controlsync/store_bindings.go
+      - server/internal/controlsync/store_bindings_write.go
+      - server/internal/controlsync/store_transfers.go
+      - server/internal/controlsync/store_transfers_commit.go
+      - server/internal/controlsync/transfer_test.go
+      - server/internal/controlsync/transfer_renew_test.go
+      - server/internal/controlsync/ui_mirror.go
+      - server/internal/controlsync/ui_mirror_prune.go
+      - server/internal/controlsync/ui_mirror_test.go
+      - server/internal/controlsync/ui_mirror_unpack_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/controlsync/conflicts_edge_test.go
+      - server/internal/controlsync/transfer_renew_test.go
+      - server/internal/controlsync/ui_mirror_unpack_test.go
+    anchors:
+      - 'server/internal/controlsync/capture_paths.go:func DomainForPath'
+      - 'server/internal/controlsync/relay_tunnel_channel.go:func nextChannelBackoff'
+      - 'server/internal/controlsync/runtime_replica.go:func (r *Runtime) Handover'
+      - 'server/internal/controlsync/store_bindings_write.go:func (s *Store) UpsertBinding'
+      - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) CommitTransfer'
+      - 'server/internal/controlsync/ui_mirror_prune.go:func (m *UIMirror) writePointer'

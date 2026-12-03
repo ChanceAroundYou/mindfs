@@ -70,8 +70,8 @@
 router_turn_settled / router_workflow_publish / service_completion_verifier /
 router_event_sources / router_route / workflow_parameters），原文件全部降到线下。
 随后 8 个 kanban 生产文件按职责拆出匹配/校验/回合/端口/规格/步骤/证据/启动/信封兄弟文件。
-现为 **22 个**（14 个生产、8 个测试），kanban 已清零；api / api/usecase 的批次也已降到线下
-（传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与生命周期测试各抽兄弟文件）。
+api / api/usecase 批次（传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与
+生命周期测试）之后，controlsync 的 9 个超线文件也按职责拆开。现为 **13 个**（8 个生产、5 个测试）。
 逐条清单在 [file-size-baseline.txt](file-size-baseline.txt)：`TestAllGoFilesStayBelowTheHardLine`
 （`server/internal/api/workspace_test.go`）读它执行棘轮——
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。
