@@ -121,9 +121,7 @@ export const zhCNTasks = {
   "task.runTimeline.step.unknown": "步骤",
   // 一个任务可能跑过多轮运行；多轮时按轮次分块展示，这是块标题。
   "task.runTimeline.roundLabel": "第 {n} 轮",
-  // 运行视图默认看执行图：表头回答「用了哪个工作流」，时间线降为第二视图。
-  "task.runView.graph": "执行图",
-  "task.runView.timeline": "时间线",
+  // 运行视图默认看执行图：表头回答「用了哪个工作流」，图只到节点级。
   "task.runView.summary": "{done}/{total} 节点完成",
   "task.runView.parallel": "{n} 路并行",
   "task.runView.source.published": "已发布",
@@ -132,10 +130,28 @@ export const zhCNTasks = {
   "task.runView.graphUnavailable": "这一轮没有图快照，只能看时间线",
   "task.runView.nodePending": "该节点尚未执行",
   "task.runView.selectNode": "点击节点查看详情",
+  // 一轮的状态一律带「本轮」前缀：任务可以有多轮，也可能在会话里被继续推进到完成，
+  // 一轮的 cancelled/unknown 不是任务级失败。
+  "task.runView.roundStatus.success": "本轮完成",
+  "task.runView.roundStatus.running": "本轮进行中",
+  "task.runView.roundStatus.waiting": "等待处理",
+  "task.runView.roundStatus.fail": "本轮失败",
+  "task.runView.roundStatus.cancelled": "本轮已中止",
+  "task.runView.roundStatus.unknown": "本轮未确认",
+  "task.runView.roundStatus.pending": "本轮未开始",
+  "task.runView.taskDoneRoundUnfinished": "任务已完成；这一轮没有走完流程，结果以任务和会话为准",
+  "task.runView.hint.unknown": "这一轮没有记录到节点的最终结果（常见于执行中服务重启），实际过程以会话为准",
+  "task.runView.hint.cancelled": "这一轮没有继续执行该节点，通常表示已被新一轮取代或任务已收尾",
+  "task.runView.openSession": "打开会话",
+  "task.runView.noSession": "该节点没有绑定会话",
+  "task.runView.sharedSession": "同一会话也用于：{nodes}",
+  "task.runTimeline.nodeKind.agent": "执行",
+  "task.runTimeline.nodeKind.humanGate": "审批",
+  "task.runTimeline.nodeKind.notify": "通知",
   // NodeRun 独有的三个状态（任务状态词表里没有，任务状态守卫钉住不许加进 task.status.*）
   "task.runTimeline.status.queued": "排队中",
   "task.runTimeline.status.skipped": "已跳过",
-  "task.runTimeline.status.unknown": "状态未知",
+  "task.runTimeline.status.unknown": "未确认",
   "task.runTimeline.openSession": "打开会话",
   "task.runTimeline.durationSeconds": "{n} 秒",
   "task.runTimeline.durationMinutes": "{m} 分 {s} 秒",

@@ -5,9 +5,9 @@ import { renderToString } from "react-dom/server";
 import { I18nProvider, translateNow } from "../src/i18n/index.tsx";
 import { RunGroupView } from "../src/components/task/RunGroupView.tsx";
 
-function renderGroup(group) {
+function renderGroup(group, extra = {}) {
   return renderToString(
-    React.createElement(I18nProvider, null, React.createElement(RunGroupView, { group })),
+    React.createElement(I18nProvider, null, React.createElement(RunGroupView, { group, ...extra })),
   );
 }
 
@@ -32,8 +32,9 @@ const nodeRuns = [
   { id: "nr-c", run_id: "run-1", node_id: "c", attempt: 1, status: "success", started_at: "2026-01-01T00:00:10Z", finished_at: "2026-01-01T00:00:20Z" },
 ];
 
-// 用户能在运行视图里直接看到「用了哪个工作流」，并默认看到 DAG（并行分支同层）。
-test("run group shows workflow identity and defaults to the execution graph", () => {
+// 用户能直接看到「用了哪个工作流」；默认（也是唯一）视图是节点级执行图，
+// 时间线只在旧运行没有图快照时兜底。
+test("run group shows workflow identity and the node-level execution graph", () => {
   const html = renderGroup({
     run: {
       id: "run-1",
@@ -57,17 +58,107 @@ test("run group shows workflow identity and defaults to the execution graph", ()
   assert.match(html, /并行审查/, "workflow name must be visible");
   assert.match(html, /v2/, "published revision must be visible");
   assert.ok(html.includes(translateNow("task.runView.source.published")), "published source must be visible");
-  assert.ok(html.includes(translateNow("task.status.running")), "aggregate status must be visible");
+  assert.ok(
+    html.includes(translateNow("task.runView.roundStatus.running")),
+    "round status must be visible and round-scoped",
+  );
   assert.ok(
     html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
     "progress must be visible",
   );
   assert.ok(html.includes(translateNow("task.runView.parallel", { n: 2 })), "parallel width must be visible");
-  assert.match(html, /data-testid="run-view-tab-graph"/, "graph tab must exist");
-  assert.match(html, /data-testid="run-graph"/, "graph is the default view");
+  assert.match(html, /data-testid="run-graph"/, "graph is the run view");
   assert.match(html, /data-testid="run-graph-node-b"/, "both parallel branches must be drawn");
   assert.match(html, /data-testid="run-graph-node-c"/, "both parallel branches must be drawn");
-  assert.doesNotMatch(html, /data-testid="run-timeline"/, "timeline is not the default view when a snapshot exists");
+  assert.doesNotMatch(html, /data-testid="run-timeline"/, "timeline is not rendered when a snapshot exists");
+  assert.doesNotMatch(html, /run-view-tab/, "no view switcher: the graph is the only run view");
+  assert.ok(
+    html.includes(translateNow("task.runView.selectNode")),
+    "node detail is collapsed until the user picks a node",
+  );
+});
+
+// 图限制最大高度并在内部滚动，不把任务详情页顶长。
+test("the execution graph caps its height and scrolls internally", () => {
+  const html = renderGroup({
+    run: {
+      id: "run-scroll",
+      task_id: "task-1",
+      graph: diamondGraph,
+      node_states: { a: "success" },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:20Z",
+    },
+    nodeRuns,
+    nodeNames: {},
+    nodeKinds: {},
+    round: 1,
+  });
+  assert.match(html, /data-testid="run-graph-scroll"/);
+  assert.match(html, /max-height:320px/);
+  assert.match(html, /overflow:auto/);
+});
+
+// #142 的形状：任务已完成，但最后一轮的节点是 plan=unknown（服务重启时
+// 结果没落定）、implement=cancelled（这一轮没继续）。这不能读成任务失败，
+// 也不能让节点状态把表头染红。
+test("a completed task with an interrupted round is not reported as a failure", () => {
+  const html = renderGroup(
+    {
+      run: {
+        id: "run-142",
+        task_id: "task-142",
+        version: "workflow-new-feature:v4",
+        revision: 4,
+        graph: {
+          nodes: [
+            { id: "plan", name: "方案", kind: "agent" },
+            { id: "implement", name: "实现", kind: "agent" },
+          ],
+          edges: [{ from: "plan", to: "implement" }],
+        },
+        node_states: { plan: "unknown", implement: "cancelled" },
+        created_at: "2026-11-29T15:00:00Z",
+        updated_at: "2026-11-29T15:40:00Z",
+      },
+      nodeRuns: [
+        {
+          id: "nr-plan",
+          run_id: "run-142",
+          node_id: "plan",
+          attempt: 1,
+          status: "unknown",
+          session_key: "s-main",
+          output: { reason: "startup_ambiguous_side_effect" },
+        },
+      ],
+      nodeNames: { plan: "方案", implement: "实现" },
+      nodeKinds: { plan: "agent", implement: "agent" },
+      round: 1,
+    },
+    { taskStatus: "success", isLatest: true },
+  );
+
+  assert.ok(
+    html.includes(translateNow("task.runView.roundStatus.unknown")),
+    "an unrecorded result is labelled round-scoped, not as task failure",
+  );
+  assert.doesNotMatch(html, new RegExp(translateNow("task.runView.roundStatus.fail")));
+  assert.ok(
+    html.includes(translateNow("task.runView.taskDoneRoundUnfinished")),
+    "the completed task must be paired with the unfinished round so the two do not look contradictory",
+  );
+  assert.ok(
+    html.includes(translateNow("task.runTimeline.status.unknown")),
+    "the node keeps its honest state",
+  );
+  assert.ok(
+    html.includes(translateNow("task.status.cancelled")),
+    "a cancelled node reads as cancelled, not failed",
+  );
+  assert.match(html, /data-status="unknown"/);
+  assert.match(html, /data-status="cancelled"/);
+  assert.doesNotMatch(html, /data-status="fail"/);
 });
 
 // 旧 Run 没有版本，也没有图快照：不能编一个工作流名，也不能假装有图；
@@ -114,6 +205,7 @@ test("legacy run without graph falls back to the timeline and says so", () => {
   });
 
   assert.ok(html.includes(translateNow("task.runView.unknownWorkflow")));
-  assert.doesNotMatch(html, /data-testid="run-view-tab-graph"/, "no graph snapshot, no graph tab");
+  assert.doesNotMatch(html, /data-testid="run-graph"/, "no graph snapshot, no graph");
+  assert.doesNotMatch(html, /run-view-tab/, "no view switcher");
   assert.match(html, /data-testid="run-timeline"/, "timeline is the only available view");
 });

@@ -104,7 +104,7 @@ export function RunViewEntry({
         <RunTimeline nodeRuns={[]} />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {groups.map((group) => (
+            {groups.map((group, index) => (
               <div key={group.run.id} data-testid={`run-round-${group.round}`}>
                 {groups.length > 1 ? (
                   <div style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 2 }}>
@@ -113,6 +113,8 @@ export function RunViewEntry({
                 ) : null}
                 <RunGroupView
                   group={group}
+                  taskStatus={taskStatus}
+                  isLatest={index === groups.length - 1}
                   onOpenSession={onOpenSession}
                   decidingNodeRunId={decidingNodeRunId}
                   onDecideGate={(nodeRun, decision) => void decideGate(nodeRun, decision)}

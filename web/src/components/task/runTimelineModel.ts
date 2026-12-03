@@ -14,6 +14,7 @@ export type RunGraphLike = { nodes?: Array<{ id?: string; name?: string; kind?: 
 // 否则同一个「成功/失败」在两条时间线上会是两种绿/红。
 // 色值走 index.css 的 --status-* token，与看板卡/任务详情（appTask.taskStatusColor）同源。
 // approved / rejected 是历史运行里网关的审批结果，不归一成 success。
+// cancelled 是「这一轮没再继续」，不是节点报错，所以用中性色而不是红色。
 export function nodeRunStatusColor(status: string): string {
   switch (status) {
     case "success":
@@ -22,11 +23,11 @@ export function nodeRunStatusColor(status: string): string {
     case "running":
       return "var(--accent-color)";
     case "fail":
-    case "cancelled":
     case "rejected":
       return "var(--status-bad)";
     case "waiting_user":
       return "var(--status-warn)";
+    case "cancelled":
     case "skipped":
     case "unknown":
     case "pending":

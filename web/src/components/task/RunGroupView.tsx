@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from "react";
-import { taskStatusColor, taskStatusLabel } from "../../app/appTask";
+import React, { useMemo } from "react";
 import { useI18n } from "../../i18n/index";
-import type { I18nContextValue } from "../../i18n/types";
+import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
+import { nodeRunStatusColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
   runAggregateStatus,
@@ -13,24 +13,47 @@ import {
 } from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
 
-// 运行视图里的一轮：表头先回答「用了哪个工作流、走到哪」，下面默认给执行图，
-// 时间线降为第二视图（排查顺序、事件时仍要看）。
+// 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
 //
-// 这里只做布局与切换，取数/审批仍由 RunViewEntry 与父层负责；RunTimeline 保持
-// 原样，不把状态/版本塞回它 —— 它只是「顺序」这一种视图。
+// 这里的措辞是「本轮」而不是任务级状态：任务可以有多轮，也可能在会话里被继续
+// 推进到完成，所以一轮的 cancelled/unknown 不能读成「任务失败/未完成」。
+// 只有旧运行没有图快照时才退回时间线 —— 没有图可画时它是唯一的证据。
 
 export type RunGroupViewProps = {
   group: RunHistoryGroup;
+  /** 任务自己的状态（任务级结论）。用来解释「任务已完成、本轮未走完」。 */
+  taskStatus?: string;
+  /** 是否是最后一轮；只有最后一轮才需要和任务级结论对照。 */
+  isLatest?: boolean;
   onOpenSession?: (sessionKey: string) => void;
   onDecideGate?: (nodeRun: RunHistoryGroup["nodeRuns"][number], decision: "approve" | "reject") => void;
   decidingNodeRunId?: string;
 };
 
-export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeRunId }: RunGroupViewProps) {
+const ROUND_STATUS_LABELS: Record<string, MessageKey> = {
+  success: "task.runView.roundStatus.success",
+  running: "task.runView.roundStatus.running",
+  waiting_user: "task.runView.roundStatus.waiting",
+  fail: "task.runView.roundStatus.fail",
+  cancelled: "task.runView.roundStatus.cancelled",
+  unknown: "task.runView.roundStatus.unknown",
+  pending: "task.runView.roundStatus.pending",
+};
+
+export function RunGroupView({
+  group,
+  taskStatus,
+  isLatest,
+  onOpenSession,
+  onDecideGate,
+  decidingNodeRunId,
+}: RunGroupViewProps) {
   const { t } = useI18n();
   const { run, nodeRuns, nodeNames, nodeKinds } = group;
   const status = runAggregateStatus(run.graph, run.node_states, nodeRuns);
-  const statusColor = taskStatusColor(status);
+  const statusColor = nodeRunStatusColor(status);
+  const statusKey = ROUND_STATUS_LABELS[status];
+  const statusLabel = statusKey ? t(statusKey) : status;
   const { done, total } = runDoneCount(run.graph, run.node_states, nodeRuns);
   const version = runVersionLabel(run.version);
   // 后端会解析工作流身份，但旧后端/边控副本可能还没有这两个字段；版本 id
@@ -42,7 +65,9 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
   const durationText = durationMs === null ? "" : formatDuration(durationMs, t);
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
-  const [view, setView] = useState<"graph" | "timeline">(hasGraph ? "graph" : "timeline");
+  const taskDone = taskStatus === "success" || taskStatus === "approved";
+  const roundUnfinished =
+    status === "fail" || status === "cancelled" || status === "unknown" || status === "pending";
 
   return (
     <div data-testid={`run-group-${run.id}`} style={containerStyle}>
@@ -56,7 +81,7 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
           <span style={chipStyle}>{t("task.runView.source.published")}</span>
         ) : null}
         <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
-          {taskStatusLabel(status, t)}
+          {statusLabel}
         </span>
       </div>
 
@@ -66,24 +91,13 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
         {durationText ? ` · ${durationText}` : null}
       </div>
 
-      {hasGraph ? (
-        <div role="tablist" style={tabsStyle}>
-          <TabButton
-            active={view === "graph"}
-            testID="run-view-tab-graph"
-            label={t("task.runView.graph")}
-            onClick={() => setView("graph")}
-          />
-          <TabButton
-            active={view === "timeline"}
-            testID="run-view-tab-timeline"
-            label={t("task.runView.timeline")}
-            onClick={() => setView("timeline")}
-          />
+      {isLatest && taskDone && roundUnfinished ? (
+        <div data-testid="run-round-note" style={hintStyle}>
+          {t("task.runView.taskDoneRoundUnfinished")}
         </div>
       ) : null}
 
-      {view === "graph" && hasGraph ? (
+      {hasGraph ? (
         <RunGraphView
           graph={run.graph}
           nodeStates={run.node_states}
@@ -106,21 +120,6 @@ export function RunGroupView({ group, onOpenSession, onDecideGate, decidingNodeR
         />
       )}
     </div>
-  );
-}
-
-function TabButton({ active, testID, label, onClick }: { active: boolean; testID: string; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      data-testid={testID}
-      onClick={onClick}
-      style={{ ...tabStyle, ...(active ? tabActiveStyle : null) }}
-    >
-      {label}
-    </button>
   );
 }
 
@@ -206,24 +205,7 @@ const metaStyle: React.CSSProperties = {
   color: "var(--text-secondary)",
 };
 
-const tabsStyle: React.CSSProperties = {
-  display: "flex",
-  gap: 4,
-  marginTop: 2,
-};
-
-const tabStyle: React.CSSProperties = {
-  border: "1px solid var(--border-color)",
-  background: "transparent",
-  color: "var(--text-secondary)",
-  borderRadius: 999,
-  padding: "1px 8px",
+const hintStyle: React.CSSProperties = {
   fontSize: 10,
-  cursor: "pointer",
-};
-
-const tabActiveStyle: React.CSSProperties = {
-  color: "var(--text-color)",
-  borderColor: "var(--accent-color)",
-  fontWeight: 700,
+  color: "var(--text-secondary)",
 };

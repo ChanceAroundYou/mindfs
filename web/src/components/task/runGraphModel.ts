@@ -16,16 +16,16 @@ export type RunGraphSnapshot = {
   edges?: RunGraphEdge[];
 } | null | undefined;
 
-export const RUN_NODE_WIDTH = 156;
-export const RUN_NODE_HEIGHT = 50;
-const H_GAP = 48;
-const V_GAP = 14;
+export const RUN_NODE_WIDTH = 168;
+export const RUN_NODE_HEIGHT = 44;
+const H_GAP = 20;
+const V_GAP = 36;
 const PAD = 8;
 
 export type PositionedRunNode = RunGraphNode & {
-  /** 列号：同一列里的节点互不依赖，可以并行。 */
+  /** 层号：沿依赖从上往下排，同一层是并列分支。 */
   level: number;
-  /** 列内序号，决定纵向位置。 */
+  /** 层内序号，决定横向位置。 */
   row: number;
   x: number;
   y: number;
@@ -120,6 +120,7 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
   const highest = Math.max(...nodes.map((node) => levelsByID.get(node.id) ?? 0));
   const levels: PositionedRunNode[][] = Array.from({ length: highest + 1 }, () => []);
   // 保持快照里的节点顺序，同一层内按出现顺序排列，位置才稳定（不随刷新跳动）。
+  // 竖向布局：依赖层级从上往下，同层分支横向并列。
   for (const node of nodes) {
     const level = levelsByID.get(node.id) ?? 0;
     const row = levels[level].length;
@@ -127,8 +128,8 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
       ...node,
       level,
       row,
-      x: PAD + level * (RUN_NODE_WIDTH + H_GAP),
-      y: PAD + row * (RUN_NODE_HEIGHT + V_GAP),
+      x: PAD + row * (RUN_NODE_WIDTH + H_GAP),
+      y: PAD + level * (RUN_NODE_HEIGHT + V_GAP),
     });
   }
 
@@ -142,27 +143,31 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
       from: edge.from,
       to: edge.to,
       route: edge.route,
-      x1: from.x + RUN_NODE_WIDTH,
-      y1: from.y + RUN_NODE_HEIGHT / 2,
-      x2: to.x,
-      y2: to.y + RUN_NODE_HEIGHT / 2,
+      x1: from.x + RUN_NODE_WIDTH / 2,
+      y1: from.y + RUN_NODE_HEIGHT,
+      x2: to.x + RUN_NODE_WIDTH / 2,
+      y2: to.y,
     });
   }
 
-  const tallest = Math.max(...levels.map((column) => column.length));
+  const widest = Math.max(...levels.map((column) => column.length));
   return {
     nodes: levels.flat(),
     edges: positionedEdges,
     levels,
-    width: PAD * 2 + (highest + 1) * RUN_NODE_WIDTH + highest * H_GAP,
-    height: PAD * 2 + tallest * RUN_NODE_HEIGHT + (tallest - 1) * V_GAP,
+    width: PAD * 2 + widest * RUN_NODE_WIDTH + (widest - 1) * H_GAP,
+    height: PAD * 2 + levels.length * RUN_NODE_HEIGHT + (levels.length - 1) * V_GAP,
     maxParallel: Math.max(1, ...levels.map((column) => column.length)),
   };
 }
 
-// 这一轮整体状态。按「人需要先看到什么」排序：等人 > 还在跑 > 失败 > 成功 >
-// 其它。只成功了一部分不算成功；但一条分支失败、别的分支还在跑时先显示
-// running，等整轮落定再报失败，避免中途刷红。
+// 这一轮整体状态。按「人需要先看到什么」排序：等人 > 还在跑 > 失败 > 结果
+// 未确认 > 已中止 > 全部完成 > 其它。
+//
+// cancelled 不是失败：它表示这一轮没有继续执行（被新一轮取代、任务在会话里
+// 继续推进后收尾）。unknown 也不是失败：执行记录没有落定（典型是服务重启
+// 时无法确认副作用），不能据此判定节点出错。把两者都报成「失败」会让已经
+// 完成的任务看起来一团红。
 export function runAggregateStatus(
   graph: RunGraphSnapshot,
   nodeStates: Record<string, string> | null | undefined,
@@ -173,7 +178,9 @@ export function runAggregateStatus(
   const set = new Set(statuses);
   if (set.has("waiting_user")) return "waiting_user";
   if (set.has("running")) return "running";
-  if (set.has("fail") || set.has("cancelled") || set.has("rejected")) return "fail";
+  if (set.has("fail") || set.has("rejected")) return "fail";
+  if (set.has("unknown")) return "unknown";
+  if (set.has("cancelled")) return "cancelled";
   if (statuses.every((status) => status === "success" || status === "approved" || status === "skipped")) {
     return "success";
   }
@@ -203,6 +210,31 @@ export function latestNodeRun(nodeRuns: NodeRunPayload[], nodeID: string): NodeR
   return latest;
 }
 
+// 一个节点在这一轮里绑定的会话。节点不拥有会话：多个节点可以复用同一个
+// session_key，重试也可能换到另一个会话。按最近一次执行排序并去重。
+export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): string[] {
+  const rows = nodeRuns
+    .filter((row) => row.node_id === nodeID)
+    .slice()
+    .sort((a, b) => (laterNodeRun(a, b) === a ? -1 : 1));
+  const keys: string[] = [];
+  for (const row of rows) {
+    const key = (row.session_key ?? "").trim();
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+// 同一个会话被这一轮里的哪些节点共用（按传入节点顺序）。用来在节点详情里
+// 说明「这个会话不只属于当前节点」，避免把会话误当成节点私有。
+export function nodesSharingSession(
+  nodeRuns: NodeRunPayload[],
+  nodeIDs: string[],
+  sessionKey: string,
+): string[] {
+  return nodeIDs.filter((nodeID) => nodeSessionKeys(nodeRuns, nodeID).includes(sessionKey));
+}
+
 export function nodeRunStatus(
   nodeID: string,
   nodeStates: Record<string, string> | null | undefined,
@@ -211,6 +243,13 @@ export function nodeRunStatus(
   const state = nodeStates?.[nodeID];
   if (state) return state;
   return latestNodeRun(nodeRuns, nodeID)?.status || "pending";
+}
+
+// 「这个节点还没跑过」只对真正未开始的节点成立。快照里的 cancelled/unknown
+// 是这一轮留下的证据（例如服务重启后结果没落定），不能读成没开始。
+export function nodeShowsNotRunYet(status: string, runCount: number): boolean {
+  if (runCount > 0) return false;
+  return status === "pending" || status === "queued";
 }
 
 export function nodeRunStatuses(

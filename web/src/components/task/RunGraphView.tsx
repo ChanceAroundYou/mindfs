@@ -2,49 +2,56 @@ import React, { useMemo, useState } from "react";
 import { useI18n } from "../../i18n/index";
 import type { MessageKey } from "../../i18n";
 import type { NodeRunPayload, WorkflowRunPayload } from "../../shared/taskComments";
+import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunNodeRunRow } from "./RunNodeRunRow";
 import {
   buildRunGraphLayout,
+  latestNodeRun,
   nodeRunStatus,
+  nodeSessionKeys,
+  nodesSharingSession,
+  nodeShowsNotRunYet,
   RUN_NODE_HEIGHT,
   RUN_NODE_WIDTH,
 } from "./runGraphModel";
 import { nodeRunStatusColor, nodeRunStatusLabel } from "./runTimelineModel";
 
-// 一轮运行的只读执行图：节点按依赖分层，同一层 = 可以并行。
+// 运行图：只到节点级。
 //
-// 图不是装饰：执行记录本来就是 DAG，平铺列表会把它讲成一条线。这里直接复用
-// Run 快照里的 graph.nodes/edges（含条件边的 route 标签）和 node_states，
-// 不重新推断结构，也不引入第二个取数端点。
+// 每个节点绑的是会话语义（一个节点可能换过会话，几个节点也可能共用同一个
+// 会话），所以节点详情只给会话入口和失败原因，具体的输入/输出/回合过程都去
+// 会话里看。HumanGate 例外：审批问题本身和批准/退回按钮必须留在节点上。
 //
-// 静态 SVG + 绝对定位节点，不用画布编辑器：任务卡里的运行视图是展示，不需要
-// 拖拽/缩放，也不想把编辑器状态带进对话流。移动端靠横向滚动看完整层数。
+// 图从上往下排（依赖在上、后继在下），超过最大高度后在内部滚动。
 
 export type RunGraphViewProps = {
-  graph?: WorkflowRunPayload["graph"] | null;
+  graph: WorkflowRunPayload["graph"];
   nodeStates?: Record<string, string> | null;
   nodeRuns: NodeRunPayload[];
-  nodeNames: Record<string, string>;
-  nodeKinds: Record<string, string>;
+  nodeNames?: Record<string, string>;
+  nodeKinds?: Record<string, string>;
   onOpenSession?: (sessionKey: string) => void;
   onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
   decidingNodeRunId?: string;
 };
 
-const KIND_KEYS: Record<string, MessageKey> = {
-  agent: "task.workflowCanvas.kind.agent",
-  condition: "task.workflowCanvas.kind.condition",
-  human_gate: "task.workflowCanvas.kind.human_gate",
-  loop: "task.workflowCanvas.kind.loop",
-  notify: "task.workflowCanvas.kind.notify",
+const NODE_KIND_KEYS: Record<string, MessageKey> = {
+  agent: "task.runTimeline.nodeKind.agent",
+  human_gate: "task.runTimeline.nodeKind.humanGate",
+  notify: "task.runTimeline.nodeKind.notify",
+};
+
+const NODE_STATUS_HINT_KEYS: Record<string, MessageKey> = {
+  unknown: "task.runView.hint.unknown",
+  cancelled: "task.runView.hint.cancelled",
 };
 
 export function RunGraphView({
   graph,
   nodeStates,
   nodeRuns,
-  nodeNames,
-  nodeKinds,
+  nodeNames = {},
+  nodeKinds = {},
   onOpenSession,
   onDecideGate,
   decidingNodeRunId,
@@ -54,46 +61,48 @@ export function RunGraphView({
   const [selected, setSelected] = useState<string | null>(null);
 
   if (layout.nodes.length === 0) {
-    return (
-      <div data-testid="run-graph-empty" style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-        {t("task.runView.graphUnavailable")}
-      </div>
-    );
+    return <div style={hintStyle}>{t("task.runView.graphUnavailable")}</div>;
   }
 
-  const selectedRuns = selected
-    ? nodeRuns.filter((row) => row.node_id === selected)
-    : [];
-  const selectedNode = selected ? layout.nodes.find((node) => node.id === selected) : undefined;
+  const selectedNode = layout.nodes.find((node) => node.id === selected) ?? null;
+  const nodeLabel = (nodeID: string) =>
+    nodeNames[nodeID] || layout.nodes.find((node) => node.id === nodeID)?.name || nodeID;
 
   return (
     <div data-testid="run-graph" style={containerStyle}>
-      <div style={scrollStyle}>
+      <div data-testid="run-graph-scroll" style={scrollStyle}>
         <div style={{ position: "relative", width: layout.width, height: layout.height }}>
           <svg
             width={layout.width}
             height={layout.height}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
             style={svgStyle}
             aria-hidden
           >
             <defs>
-              <marker id="run-graph-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L8,4 L0,8 z" fill="var(--border-color)" />
+              <marker id="run-graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border-color)" />
               </marker>
             </defs>
-            {layout.edges.map((edge) => {
-              const bend = Math.max(24, Math.abs(edge.x2 - edge.x1) / 2);
-              const path = `M ${edge.x1} ${edge.y1} C ${edge.x1 + bend} ${edge.y1}, ${edge.x2 - bend} ${edge.y2}, ${edge.x2} ${edge.y2}`;
+            {layout.edges.map((edge, index) => {
+              const bend = Math.max(16, Math.abs(edge.y2 - edge.y1) / 2);
+              const path = `M ${edge.x1} ${edge.y1} C ${edge.x1} ${edge.y1 + bend}, ${edge.x2} ${edge.y2 - bend}, ${edge.x2} ${edge.y2}`;
               return (
-                <g key={`${edge.from}->${edge.to}`}>
-                  <path d={path} fill="none" stroke="var(--border-color)" strokeWidth={1.5} markerEnd="url(#run-graph-arrow)" />
+                <g key={`${edge.from}-${edge.to}-${index}`}>
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke="var(--border-color)"
+                    strokeWidth={1.2}
+                    markerEnd="url(#run-graph-arrow)"
+                  />
                   {edge.route ? (
                     <text
-                      x={(edge.x1 + edge.x2) / 2}
-                      y={(edge.y1 + edge.y2) / 2 - 4}
-                      fontSize={9}
+                      x={(edge.x1 + edge.x2) / 2 + 4}
+                      y={(edge.y1 + edge.y2) / 2}
                       fill="var(--text-secondary)"
-                      textAnchor="middle"
+                      fontSize={9}
+                      textAnchor="start"
                     >
                       {edge.route}
                     </text>
@@ -105,7 +114,7 @@ export function RunGraphView({
           {layout.nodes.map((node) => {
             const status = nodeRunStatus(node.id, nodeStates, nodeRuns);
             const color = nodeRunStatusColor(status);
-            const kindKey = node.kind ? KIND_KEYS[node.kind] : undefined;
+            const kindKey = node.kind ? NODE_KIND_KEYS[node.kind] : undefined;
             const name = node.name || nodeNames[node.id] || node.id;
             const isSelected = selected === node.id;
             return (
@@ -141,29 +150,112 @@ export function RunGraphView({
       </div>
 
       {selectedNode ? (
-        <div data-testid="run-graph-detail" style={detailStyle}>
-          <div style={detailTitleStyle}>{selectedNode.name || nodeNames[selectedNode.id] || selectedNode.id}</div>
-          {selectedRuns.length > 0 ? (
-            selectedRuns.map((row) => (
-              <RunNodeRunRow
-                key={row.id}
-                nodeRun={row}
-                displayName={selectedNode.name || nodeNames[selectedNode.id] || selectedNode.id}
-                isGate={nodeKinds[selectedNode.id] === "human_gate"}
-                deciding={decidingNodeRunId === row.id}
-                onOpenSession={onOpenSession}
-                onDecideGate={onDecideGate}
-              />
-            ))
-          ) : (
-            <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-              {t("task.runView.nodePending")}
-            </div>
-          )}
-        </div>
+        <NodeDetail
+          node={selectedNode}
+          nodeLabel={nodeLabel}
+          status={nodeRunStatus(selectedNode.id, nodeStates, nodeRuns)}
+          nodeRuns={nodeRuns}
+          nodeIDs={layout.nodes.map((node) => node.id)}
+          isGate={nodeKinds[selectedNode.id] === "human_gate"}
+          onOpenSession={onOpenSession}
+          onDecideGate={onDecideGate}
+          decidingNodeRunId={decidingNodeRunId}
+        />
       ) : (
         <div style={hintStyle}>{t("task.runView.selectNode")}</div>
       )}
+    </div>
+  );
+}
+
+type NodeDetailProps = {
+  node: { id: string; name?: string };
+  nodeLabel: (nodeID: string) => string;
+  status: string;
+  nodeRuns: NodeRunPayload[];
+  nodeIDs: string[];
+  isGate: boolean;
+  onOpenSession?: (sessionKey: string) => void;
+  onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
+  decidingNodeRunId?: string;
+};
+
+function NodeDetail({
+  node,
+  nodeLabel,
+  status,
+  nodeRuns,
+  nodeIDs,
+  isGate,
+  onOpenSession,
+  onDecideGate,
+  decidingNodeRunId,
+}: NodeDetailProps) {
+  const { t } = useI18n();
+  const statusColor = nodeRunStatusColor(status);
+  const statusHintKey = NODE_STATUS_HINT_KEYS[status];
+  const runs = nodeRuns.filter((row) => row.node_id === node.id);
+  const gateRuns = isGate ? runs.filter((row) => row.status === "waiting_user") : [];
+  const sessions = nodeSessionKeys(nodeRuns, node.id);
+  const latest = latestNodeRun(nodeRuns, node.id);
+  const name = node.name || nodeLabel(node.id);
+
+  return (
+    <div data-testid="run-graph-detail" style={detailStyle}>
+      <div style={detailHeaderStyle}>
+        <span style={detailTitleStyle}>{name}</span>
+        <span style={{ ...statusLabelStyle, color: statusColor }}>{nodeRunStatusLabel(status, t)}</span>
+      </div>
+
+      {nodeShowsNotRunYet(status, runs.length) ? <div style={hintStyle}>{t("task.runView.nodePending")}</div> : null}
+      {statusHintKey ? <div style={hintStyle}>{t(statusHintKey)}</div> : null}
+
+      {gateRuns.map((row) => (
+        <RunNodeRunRow
+          key={row.id}
+          nodeRun={row}
+          displayName={name}
+          isGate
+          deciding={decidingNodeRunId === row.id}
+          onOpenSession={onOpenSession}
+          onDecideGate={onDecideGate}
+        />
+      ))}
+
+      {gateRuns.length === 0 && runs.length > 0 ? (
+        sessions.length > 0 ? (
+          <div style={sessionListStyle}>
+            {sessions.map((sessionKey) => {
+              const shared = nodesSharingSession(nodeRuns, nodeIDs, sessionKey).filter((id) => id !== node.id);
+              return (
+                <div key={sessionKey} style={sessionRowStyle}>
+                  <button
+                    type="button"
+                    data-testid={`run-graph-session-${sessionKey}`}
+                    onClick={() => onOpenSession?.(sessionKey)}
+                    disabled={!onOpenSession}
+                    style={sessionButtonStyle}
+                  >
+                    <SessionTypeIcon type="task" agent={latest?.agent || ""} />
+                    <span>{t("task.runView.openSession")}</span>
+                  </button>
+                  {shared.length > 0 ? (
+                    <span style={hintStyle}>
+                      {t("task.runView.sharedSession", { nodes: shared.map(nodeLabel).join("、") })}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={hintStyle}>{t("task.runView.noSession")}</div>
+        )
+      ) : null}
+
+      {latest?.error?.trim() ? (
+        <div role="alert" style={errorStyle}>{latest.error}</div>
+      ) : null}
     </div>
   );
 }
@@ -175,10 +267,11 @@ const containerStyle: React.CSSProperties = {
   minWidth: 0,
 };
 
+// 图可以比面板宽/高：限制最大高度，滚动留在图内部，不把整页顶长。
 const scrollStyle: React.CSSProperties = {
   width: "100%",
-  overflowX: "auto",
-  overflowY: "hidden",
+  maxHeight: 320,
+  overflow: "auto",
   paddingBottom: 2,
 };
 
@@ -235,16 +328,65 @@ const metaStyle: React.CSSProperties = {
 const detailStyle: React.CSSProperties = {
   border: "1px solid var(--border-color)",
   borderRadius: 8,
-  padding: "4px 10px",
+  padding: "5px 10px",
   display: "flex",
   flexDirection: "column",
-  gap: 2,
+  gap: 3,
+};
+
+const detailHeaderStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  minWidth: 0,
 };
 
 const detailTitleStyle: React.CSSProperties = {
   fontSize: 11,
   fontWeight: 700,
   color: "var(--text-color)",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const statusLabelStyle: React.CSSProperties = {
+  fontSize: 10,
+  fontWeight: 700,
+  flexShrink: 0,
+};
+
+const sessionListStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 3,
+};
+
+const sessionRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  flexWrap: "wrap",
+};
+
+const sessionButtonStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  border: "1px solid var(--border-color)",
+  borderRadius: 999,
+  background: "transparent",
+  color: "var(--text-color)",
+  padding: "1px 8px",
+  fontSize: 10,
+  cursor: "pointer",
+};
+
+const errorStyle: React.CSSProperties = {
+  fontSize: 10,
+  color: "var(--status-bad)",
+  whiteSpace: "pre-wrap",
 };
 
 const hintStyle: React.CSSProperties = {

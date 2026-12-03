@@ -3,6 +3,9 @@ import { test } from "vitest";
 import {
   buildRunGraphLayout,
   nodeRunStatus,
+  nodeSessionKeys,
+  nodesSharingSession,
+  nodeShowsNotRunYet,
   runAggregateStatus,
   runDoneCount,
   runDurationMs,
@@ -10,8 +13,9 @@ import {
 } from "../src/components/task/runGraphModel.ts";
 
 // 运行记录不是线性的：graph 里的菱形依赖必须落成三层，中间两条分支同层
-// （= 可以并行），而不是被平铺成一条线。
-test("buildRunGraphLayout lays a diamond into parallel levels", () => {
+// （= 可以并行），而不是被平铺成一条线。布局竖向：依赖在上、后继在下，
+// 同层分支横向并列。
+test("buildRunGraphLayout lays a diamond into vertical levels", () => {
   const layout = buildRunGraphLayout({
     nodes: [
       { id: "a", name: "分析", kind: "agent" },
@@ -36,11 +40,15 @@ test("buildRunGraphLayout lays a diamond into parallel levels", () => {
   assert.equal(layout.maxParallel, 2, "the middle layer runs two branches in parallel");
   assert.equal(layout.edges.length, 4, "every dependency keeps a positioned edge");
   assert.ok(layout.width > 0 && layout.height > 0);
-  // 同层节点在同一列、不同行；下一层在同一行，坐标由依赖深度决定。
+  // 竖向布局：同层节点同 y、不同 x；后继层在更下面。
   const byID = new Map(layout.nodes.map((node) => [node.id, node]));
-  assert.equal(byID.get("b")!.x, byID.get("c")!.x);
-  assert.notEqual(byID.get("b")!.y, byID.get("c")!.y);
-  assert.ok(byID.get("d")!.x > byID.get("b")!.x);
+  assert.equal(byID.get("b")!.y, byID.get("c")!.y);
+  assert.notEqual(byID.get("b")!.x, byID.get("c")!.x);
+  assert.ok(byID.get("b")!.y > byID.get("a")!.y, "dependent layer sits below its parent");
+  assert.ok(byID.get("d")!.y > byID.get("b")!.y);
+  // 边从父节点底部连到子节点顶部，竖向弧线不会横穿节点。
+  const firstEdge = layout.edges[0];
+  assert.ok(firstEdge.y1 < firstEdge.y2);
 });
 
 test("buildRunGraphLayout tolerates cycles and dangling edges", () => {
@@ -71,8 +79,44 @@ test("runAggregateStatus reports what a human should see first", () => {
   assert.equal(runAggregateStatus(graph, { a: "waiting_user", b: "running" }, []), "waiting_user");
   assert.equal(runAggregateStatus(graph, { a: "running", b: "fail" }, []), "running");
   assert.equal(runAggregateStatus(graph, { a: "fail", b: "pending" }, []), "fail");
+  assert.equal(runAggregateStatus(graph, { a: "fail", b: "unknown" }, []), "fail", "a real failure outranks unknown evidence");
   assert.equal(runAggregateStatus(graph, { a: "success", b: "pending" }, []), "pending", "partial success is not success");
   assert.equal(runAggregateStatus(graph, { a: "success", b: "skipped" }, []), "success");
+});
+
+// cancelled / unknown 不是失败：任务可能在新一轮或会话里继续做到完成。
+// 把它们报成 fail 会让已完成的任务看起来一团红（#142 的 plan=unknown、
+// implement=cancelled 就是这种形状）。
+test("runAggregateStatus does not turn cancelled or unknown into failure", () => {
+  const graph = { nodes: [{ id: "a" }, { id: "b" }], edges: [] };
+  assert.equal(runAggregateStatus(graph, { a: "cancelled", b: "cancelled" }, []), "cancelled");
+  assert.equal(runAggregateStatus(graph, { a: "success", b: "cancelled" }, []), "cancelled");
+  assert.equal(runAggregateStatus(graph, { a: "unknown", b: "cancelled" }, []), "unknown");
+  assert.equal(runAggregateStatus(graph, { a: "success", b: "unknown" }, []), "unknown");
+  assert.equal(runAggregateStatus(graph, { a: "unknown", b: "fail" }, []), "fail");
+});
+
+// 节点不拥有会话：同一轮里两个节点可以复用同一个 session_key，重试也可能
+// 换会话。详情只列会话入口，去重后按最近一次执行排序。
+test("nodeSessionKeys dedupes shared sessions and nodesSharingSession finds co-owners", () => {
+  const runs = [
+    { id: "1", run_id: "r", node_id: "plan", attempt: 1, status: "success", session_key: "s-main", started_at: "2026-01-01T00:00:00Z" },
+    { id: "2", run_id: "r", node_id: "implement", attempt: 1, status: "success", session_key: "s-main", started_at: "2026-01-01T00:01:00Z" },
+    { id: "3", run_id: "r", node_id: "implement", attempt: 2, status: "success", session_key: "s-retry", started_at: "2026-01-01T00:02:00Z" },
+  ];
+  assert.deepEqual(nodeSessionKeys(runs, "plan"), ["s-main"]);
+  assert.deepEqual(nodeSessionKeys(runs, "implement"), ["s-retry", "s-main"], "latest session first, no duplicates");
+  assert.deepEqual(nodesSharingSession(runs, ["plan", "implement"], "s-main"), ["plan", "implement"]);
+  assert.deepEqual(nodesSharingSession(runs, ["plan", "implement"], "s-retry"), ["implement"]);
+});
+
+test("nodeShowsNotRunYet only covers nodes that really have not started", () => {
+  assert.equal(nodeShowsNotRunYet("pending", 0), true);
+  assert.equal(nodeShowsNotRunYet("queued", 0), true);
+  assert.equal(nodeShowsNotRunYet("pending", 1), false, "a run row means it started");
+  assert.equal(nodeShowsNotRunYet("cancelled", 0), false, "cancelled is evidence of a round, not absence of one");
+  assert.equal(nodeShowsNotRunYet("unknown", 0), false);
+  assert.equal(nodeShowsNotRunYet("success", 0), false);
 });
 
 test("runDoneCount and runDurationMs only report real evidence", () => {
