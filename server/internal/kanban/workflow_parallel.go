@@ -42,15 +42,35 @@ func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []Workflo
 	return batch
 }
 
+// workflowBatchProjectionKey 标记「本次节点收尾属于并发批」：批次里同级节点
+// 看到的还是 pending，逐节点投影会在兄弟分支仍在跑时提前结算整轮（发
+// run_failed / 写失败回复）。批内跳过任务级投影，等批次落定后由 driver 统一做。
+type workflowBatchProjectionKey struct{}
+
+func deferWorkflowBatchProjection(ctx context.Context) context.Context {
+	return context.WithValue(ctx, workflowBatchProjectionKey{}, true)
+}
+
+func workflowBatchProjectionDeferred(ctx context.Context) bool {
+	deferred, _ := ctx.Value(workflowBatchProjectionKey{}).(bool)
+	return deferred
+}
+
 // runReadyNodeBatch 并发执行一批只读 Agent 节点。每个 goroutine 持有独立的
 // Run 快照：节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会在并行时
 // 数据竞争。各节点只写自己的 NodeRun 与自己的状态键，冲突重试后收敛。
-func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *WorkflowRun, nodes []WorkflowNode) error {
+//
+// 批次里只要有一个节点仍处在配额挂起窗口内，就返回 ran=false 退回串行推进：
+// 等待由既有 hold 判定负责，并发批不能提前放行挂起节点。
+func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *WorkflowRun, nodes []WorkflowNode) (bool, error) {
 	nodeRuns := make([]NodeRun, len(nodes))
 	for i, node := range nodes {
 		nr, err := s.workflowAttemptForReadyNode(ctx, store, run, node)
 		if err != nil {
-			return err
+			return false, err
+		}
+		if _, held := nodeRunHoldUntil(nr); held {
+			return false, nil
 		}
 		nodeRuns[i] = nr
 	}
@@ -62,19 +82,19 @@ func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *
 		go func() {
 			defer wg.Done()
 			clone := cloneWorkflowRunForParallel(run)
-			_, errs[i] = s.RunWorkflowNodeAttempt(ctx, store, clone, node, nodeRuns[i])
+			_, errs[i] = s.RunWorkflowNodeAttempt(deferWorkflowBatchProjection(ctx), store, clone, node, nodeRuns[i])
 		}()
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
-		return nil
+		return true, nil
 	}
 	for _, err := range errs {
 		if err != nil {
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // cloneWorkflowRunForParallel 复制 Run 里会被节点收尾改写的映射；Graph 与

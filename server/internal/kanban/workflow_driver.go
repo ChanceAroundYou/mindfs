@@ -90,10 +90,20 @@ func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, task
 			return s.projectWorkflowTaskStatus(ctx, store, run)
 		}
 		if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {
-			if err := s.runReadyNodeBatch(ctx, store, run, batch); err != nil {
+			ran, err := s.runReadyNodeBatch(ctx, store, run, batch)
+			if err != nil {
+				// 批内节点收尾跳过了任务级投影（见 workflowBatchProjectionKey）；
+				// 失败退出前用落定后的 Run 补一次，否则任务会停在 running。
+				if fresh, loadErr := store.WorkflowRunByID(ctx, run.ID); loadErr == nil {
+					if projectErr := s.projectWorkflowTaskStatus(ctx, store, fresh); projectErr != nil {
+						log.Printf("[kanban/workflow] batch.project task=%s err=%v", run.TaskID, projectErr)
+					}
+				}
 				return err
 			}
-			continue
+			if ran {
+				continue
+			}
 		}
 		node, ok := run.Graph.node(ready[0])
 		if !ok {

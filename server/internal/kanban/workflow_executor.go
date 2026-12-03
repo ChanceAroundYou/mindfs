@@ -429,7 +429,7 @@ func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskS
 	// 直接写成 success；先投影再投递，reconcile 就会看到终态任务并把这条属于
 	// 已完成节点的留言 block 掉，违反「同一 NodeRun 结束后 FIFO 发回同一 session」。
 	record(s.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nodeRun, status))
-	if nodeRun.LoopPath == "" {
+	if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {
 		// projectWorkflowTaskStatus refuses to overwrite pause/cancel; the
 		// finishing callback must obey the same rule as the driver.
 		record(s.projectWorkflowTaskStatus(ctx, store, run))

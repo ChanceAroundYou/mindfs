@@ -24,6 +24,11 @@
 - `runReadyNodeBatch`：每个 goroutine 持有独立的 Run 快照（NodeStates / NodeOutputs /
   SelectedRoutes 复制），并行执行 `RunWorkflowNodeAttempt`；CAS 冲突由既有投影重试
   收敛，批次结束后 driver 重载 Run 继续推进。
+- 批次里只要有一个节点仍在配额挂起窗口内，整批不并发、退回串行推进，由既有 hold
+  判定决定等待，避免并发批提前放行挂起节点。
+- 批内节点收尾不做任务级投影：同级节点在各自快照里还是 pending，逐节点投影会在
+  兄弟分支仍在跑时提前把回复结算成 failed/完成。批次落定后由 driver 用落定后的 Run
+  统一投影一次；批次因节点失败退出时也在返回前补这一次投影。
 - 写节点不进批次。共享主树写仍由 `WriterGate` 的 task 级锁串行，独立树合并仍由
   node writer gate 串行。
 - 并发收益受会话策略约束：`session_reuse_policy` 默认 `run`，同批节点共用一条会话，
@@ -36,6 +41,8 @@
 - 开关关闭：两个只读分支串行（runner 观测到的最大并发 = 1），节点状态与任务状态不变。
 - 开关打开：两个只读分支并发（最大并发 ≥ 2），每个节点恰好一条 NodeRun，最终状态全 success。
 - 开关打开但前沿是写节点：仍串行（最大并发 = 1）。
+- 批次里有配额挂起节点：不并发、不提前放行，退回既有串行 hold 等待。
+- 一个分支失败、另一个仍在跑：回复行不得提前结算，批次落定后只结算一次。
 - `go test -race ./server/internal/kanban -run 'TestParallelBranches'` 全绿。
 
 ## 非目标
