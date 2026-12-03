@@ -65,8 +65,11 @@
 2026-11-22 之后没有继续执行硬线，实际超线文件增至 **51 个**（32 个生产、19 个测试）。
 2026-12-03 把 kanban 的建表语句抽到 `schema.go` 后，`router_store.go`（556 → 488）
 降到线下并从基线删除；同轮按职责拆出 `workflow_meta_store.go` / `service_ports.go` /
-`activity_prompt_store.go` / `router_event_lifecycle.go`，四个原文件全部降到线下。
-现为 **46 个**（27 个生产、19 个测试）。
+`activity_prompt_store.go` / `router_event_lifecycle.go`，四个原文件全部降到线下；
+同一轮又把 8 个超线测试文件按场景拆成兄弟测试文件（activity_store / router_event_store /
+router_turn_settled / router_workflow_publish / service_completion_verifier /
+router_event_sources / router_route / workflow_parameters），原文件全部降到线下。
+现为 **38 个**（27 个生产、11 个测试）。
 逐条清单在 [file-size-baseline.txt](file-size-baseline.txt)：`TestAllGoFilesStayBelowTheHardLine`
 （`server/internal/api/workspace_test.go`）读它执行棘轮——
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。

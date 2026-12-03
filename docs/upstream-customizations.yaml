@@ -9006,7 +9006,7 @@ groups:
       - 'server/internal/kanban/router_tools.go:var errRouterEmptyDecision = errors.New('
       - 'server/internal/kanban/router_service.go:func (rs *RouterService) finishRouteTurn('
       - 'server/internal/kanban/router_service.go:if synthErr != nil {'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
+      - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) fallbackRoute('
       - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
       - 'server/internal/kanban/activity_service_dispatch.go:if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {'
@@ -19635,15 +19635,15 @@ groups:
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ensureRouteLaunchActivity'
       - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce'
       - 'server/internal/kanban/router_route_test.go:func TestRuntimeRouteWorkflowReplayStartsOnlyOnce'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
-      - 'server/internal/kanban/router_route_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
-      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
-      - 'server/internal/kanban/router_route_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchConcurrentDispatchLaunchesOnce'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchFailedGateIsNotEvidenceAndRetries'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchBeginRejectsKindMismatch'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchMarkIsMonotonicAndDoesNotClobber'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterRunWorkflowPreRunFailureFailsPlaceholder'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchNotMarkedStartedWhenGateRejects'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink'
       # 2026-11-30 Task 9：静态能力表只收仓库可验证能力；首选不兼容时按固定顺序回退；
       # 没有组合能满足时 fail closed；claim 时把选择与依据冻结到 NodeRun 与轨迹。
       - 'server/internal/kanban/workflow_node_capability.go:var workflowConnectorCapabilityTable'
@@ -19750,33 +19750,33 @@ groups:
       - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersRebindsOverridesAndDefaults'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestMergeWorkflowParametersKeepsReferencedDefaults'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
-      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
-      - 'server/internal/kanban/router_workflow_publish_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestDerivedWorkflowPublishPreservesBaseParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsUnresolvedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsMalformedParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestUpdateDraftDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestApplyWorkflowDraftPatchDropsParametersUnreferencedByNewGraph'
+      - 'server/internal/kanban/workflow_parameters_publish_test.go:func TestPublishDraftFiltersStaleParametersFromVersion'
+      - 'server/internal/kanban/router_workflow_publish_apply_test.go:func TestApplySaveWorkflowRejectsIncompleteRun'
+      - 'server/internal/kanban/router_workflow_publish_apply_test.go:func TestApplySaveWorkflowRejectsNonSuccessRunStatuses'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestBindWorkflowParametersEmptyOverrideDoesNotLeakSourceDefault'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestExtractWorkflowParametersBranchBoundaryAndContext'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent'
       - 'server/internal/kanban/workflow_parameters.go:func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestPublishDraftRejectsPlaceholderInNonBindableField'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue'
       - 'server/internal/kanban/workflow_parameters_test.go:func TestBindWorkflowParametersDoesNotRescanInjectedValues'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestWorkflowRunIsAdhoc'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
-      - 'server/internal/kanban/workflow_parameters_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestWorkflowRunIsAdhoc'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent'
+      - 'server/internal/kanban/workflow_parameters_prompt_test.go:func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersionRecord'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunFallsBackInputToPreviousUserInput'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestExtractWorkflowParametersSkipsPerNodeWorktreePathsAndInitialInput'
       - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestApplyWorkflowRunPatchRejectsParameterPlaceholderInNodeParams'
       - 'server/internal/kanban/task_store_workflow_patch_test.go:func TestEditWorkflowRunGraphRejectsParameterPlaceholderInChangedNode'
       - 'server/internal/kanban/service_engine_test.go:func TestMigrateTaskToWorkflowRunBindsTaskInput'
@@ -20244,3 +20244,44 @@ groups:
       - 'server/internal/kanban/service_ports.go:func (s *Service) SetRunner'
       - 'server/internal/kanban/activity_prompt_store.go:func (s *ActivityStore) ResolvePrompt'
       - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent'
+  - id: G-UX
+    title: kanban 超线测试文件按场景拆分（批次 2）
+    kind: arch
+    symptom: "8 个 kanban 测试文件停在 507–1235 行，一个文件混着迁移、生命周期、发布、扫描、执行书与参数解析多组场景。"
+    why: "上游是单文件测试结构；合上游时整文件覆盖会把拆分产物抹掉、文件重新越过硬线。保留方式是按场景抽兄弟测试文件（迁移/生命周期/简报/发布夹具与约束/看门狗/停滞与扫描/路由分派与启动/参数发布与提示解析与持久化），纯移动测试，不改断言与夹具语义。"
+    files:
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/activity_store_migration_test.go
+      - server/internal/kanban/router_event_store_test.go
+      - server/internal/kanban/router_event_store_migration_test.go
+      - server/internal/kanban/router_turn_settled_test.go
+      - server/internal/kanban/router_turn_settled_brief_test.go
+      - server/internal/kanban/router_workflow_publish_test.go
+      - server/internal/kanban/router_workflow_publish_fixtures_test.go
+      - server/internal/kanban/router_workflow_publish_apply_test.go
+      - server/internal/kanban/service_completion_verifier_test.go
+      - server/internal/kanban/service_completion_verifier_watchdog_test.go
+      - server/internal/kanban/router_event_sources_test.go
+      - server/internal/kanban/router_event_sources_stall_test.go
+      - server/internal/kanban/router_event_sources_scan_test.go
+      - server/internal/kanban/router_route_test.go
+      - server/internal/kanban/router_route_launch_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_route_apply_recovery_test.go
+      - server/internal/kanban/workflow_parameters_test.go
+      - server/internal/kanban/workflow_parameters_publish_test.go
+      - server/internal/kanban/workflow_parameters_prompt_test.go
+      - server/internal/kanban/workflow_parameters_persist_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/activity_store_migration_test.go
+      - server/internal/kanban/router_event_store_migration_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/workflow_parameters_prompt_test.go
+    anchors:
+      - 'server/internal/kanban/activity_store_migration_test.go:func TestMigration006TaskActivities'
+      - 'server/internal/kanban/router_event_store_migration_test.go:func TestRouterEventSurvivesReopenAndMigrationRerun'
+      - 'server/internal/kanban/router_route_launch_test.go:func TestRouterLaunchEffectTracksDispatchNotCompletion'
+      - 'server/internal/kanban/workflow_parameters_persist_test.go:func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter'
