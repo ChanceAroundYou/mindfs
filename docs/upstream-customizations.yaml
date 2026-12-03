@@ -11854,10 +11854,10 @@ groups:
       - 'web/src/components/task/useRunViewEntry.ts:open = false,'
       - 'web/src/hooks/useMarkdownViewer.tsx:minWidth: "min(520px, 100%)",'
       - 'web/src/hooks/useMarkdownViewer.tsx:overflowWrap: "anywhere",'
-      - 'web/src/index.css:.task-detail-execution {'
+      - 'web/src/styles/taskDetail.css:.task-detail-execution {'
       - 'web/tests/composer-bottom-pin.test.mjs:assert.doesNotMatch(styles, /\.task-detail-execution\s*\{[^}]*\border\s*:/);'
-      - 'web/src/index.css:.task-detail-content {'
-      - 'web/src/index.css:padding: 10px 8px;'
+      - 'web/src/styles/taskDetail.css:.task-detail-content {'
+      - 'web/src/styles/taskDetail.css:padding: 10px 8px;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-detail-actions"'
       - 'web/src/components/task/TaskDetailPanel.tsx:flexWrap: "nowrap"'
       - 'web/src/components/task/TaskDetailPanel.tsx:className="task-detail-content"'
@@ -19075,9 +19075,9 @@ groups:
       - web/tests/overlay-scrollbar.test.mjs
     anchors:
       - 'docs/superpowers/plans/2026-11-30-overlay-scrollbars.md:Scope IDs: G-TT'
-      - 'web/src/index.css:/* G-TT 2026-11-30：原生滚动条一律不占布局空间'
-      - 'web/src/index.css:scrollbar-width: none'
-      - 'web/src/index.css:width: 0;'
+      - 'web/src/styles/scrollbars.css:/* G-TT 2026-11-30：原生滚动条一律不占布局空间'
+      - 'web/src/styles/scrollbars.css:scrollbar-width: none'
+      - 'web/src/styles/scrollbars.css:width: 0;'
       - 'web/src/components/session/SessionList.tsx:<FloatingScroll style={{ padding: `${TOP_BADGE_LIFT_PX}px 8px 8px` }}>'
       - 'web/src/components/session/MultiProjectSessionList.tsx:<FloatingScroll style={{ padding: "8px" }}>'
       - 'web/src/components/common/FloatingScroll.tsx:window.setTimeout(() => setScrolling(false), 1200)'
@@ -19222,7 +19222,7 @@ groups:
       - 'web/tests/local-identity-panel.test.mjs'
     anchors:
       - 'web/src/components/common/Button.tsx:export function IconButton({'
-      - 'web/src/index.css:.mindfs-button {'
+      - 'web/src/styles/buttons.css:.mindfs-button {'
       - 'web/src/components/account/NodeManagerRow.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
       - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
@@ -20107,7 +20107,7 @@ groups:
       - web/tests/node-role-switch.test.mjs
       - web/tests/node-takeover-eligibility.test.mjs
     anchors:
-      - 'web/src/components/settings/SettingsPage.css:env(safe-area-inset-top'
+      - 'web/src/components/settings/SettingsPageResponsive.css:env(safe-area-inset-top'
       - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
       - 'web/src/components/file/FileTreeSettingsMenu.tsx:fileTree.agentConfigModels'
       - 'web/src/components/file/FileTreeHeaderOverlays.tsx:onOpenAgentConfig={() => openAgentConfigFlow?.("config")}'
@@ -20603,3 +20603,67 @@ groups:
       - 'web/src/app/AppRootView.tsx:const { onGoHome, state, session, domain, view } = props;'
       - 'web/src/App.tsx:state={l1} session={l2} domain={l3} view={l4}'
       - 'web/tests/app-root-view-props-budget.test.mjs:AppRootView 直接 props 字段数 ≤100'
+
+  # ── Phase 5：CSS 拆分与 500 行硬线 ─────────────────────────────────
+  - id: G-VJ
+    title: CSS 入口拆分为 hub + partials 并纳入 500 行硬线
+    kind: arch
+    symptom: |
+      index.css（1,575 行）与 SettingsPage.css（521 行）超出仓库 500 行硬线，且 CSS
+      之前只在基线里豁免而非受约束；样式定位与回归需要在超大单文件里搜，拆分后也必须
+      保证浏览器看到的级联顺序与选择器集合不变。
+    why: |
+      入口样式表改成只含 @import/@source/@tailwind 的 hub，真实规则按职责拆到
+      web/src/styles/ 与 SettingsPage* partial。source-map.mjs 把两个逻辑路径映射为
+      「入口 + 全部 partial」并按空串拼接（保留原字节序），Vitest 源码守卫与现有读 CSS
+      文本的测试继续按逻辑路径工作。css-size-baseline 清空，使 reviewer-architecture-rules
+      的 CSS 棘轮对这两个入口生效；css-entry-hub.test.mjs 钉住 HEAD 字节等价、hub 只含
+      指令、partial 单归属。
+    files:
+      - web/src/index.css
+      - web/src/styles/buttons.css
+      - web/src/styles/documentPreview.css
+      - web/src/styles/fontScale.css
+      - web/src/styles/gitChrome.css
+      - web/src/styles/markdown.css
+      - web/src/styles/mobileShell.css
+      - web/src/styles/motion.css
+      - web/src/styles/scrollbars.css
+      - web/src/styles/shell.css
+      - web/src/styles/taskDetail.css
+      - web/src/styles/themeDark.css
+      - web/src/styles/themeMeadow.css
+      - web/src/styles/themeMoss.css
+      - web/src/styles/tokens.css
+      - web/src/components/settings/SettingsPage.css
+      - web/src/components/settings/SettingsPageControls.css
+      - web/src/components/settings/SettingsPageResponsive.css
+      - web/src/components/settings/SettingsPageSections.css
+      - web/src/components/settings/SettingsPageShell.css
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/css-size-baseline.txt
+      - web/tests/source-map.mjs
+      - web/tests/source-map-fs.mjs
+      - web/tests/source-map-modules-css.mjs
+      - web/tests/back-navigation.test.mjs
+      - web/tests/button-component.test.mjs
+      - web/tests/composer-bottom-pin.test.mjs
+      - web/tests/conversation-auto-scroll.test.mjs
+      - web/tests/css-variable-aliases.test.mjs
+      - web/tests/font-size-preferences.test.mjs
+      - web/tests/overlay-scrollbar.test.mjs
+      - web/tests/run-timeline-drill-in.test.ts
+      - web/tests/settings-page.test.mjs
+      - web/tests/task-board-view.test.mjs
+      - web/tests/task-detail-header.test.mjs
+    tests:
+      - web/tests/css-entry-hub.test.mjs
+      - web/tests/reviewer-architecture-rules.test.mjs
+    anchors:
+      - 'web/tests/source-map-modules-css.mjs:export const CSS_MODULES = {'
+      - 'web/tests/source-map.mjs:...CSS_MODULES,'
+      - 'web/tests/source-map.mjs:const sep = logical.endsWith(".css") ? "" : "\n";'
+      - 'web/tests/css-entry-hub.test.mjs:index.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-entry-hub.test.mjs:SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致'
+      - 'web/tests/css-size-baseline.txt:# 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；'
+

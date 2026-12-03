@@ -1,5 +1,7 @@
 # Plans index
 
+> Scope IDs: G-VJ（claimed 2026-12-03T11:19Z）
+
 This is the only index for execution plans. A plan is active only when listed under
 **Active** below. Historical plans retain their execution notes and are not instructions
 to resume their old TODOs or baselines.

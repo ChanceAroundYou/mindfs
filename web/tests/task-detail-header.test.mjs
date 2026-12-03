@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 
 // 任务详情 header 的收口：编辑键贴着任务名，右上角**平铺**全部可用动作（含删除），

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync } from "./source-map-fs.mjs";
 import { test } from "vitest";
 import React from "react";
 import { renderToString } from "react-dom/server";

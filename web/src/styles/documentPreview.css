@@ -1,0 +1,235 @@
+.document-preview-message {
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.document-preview-error {
+  color: var(--text-secondary);
+}
+
+/* 失败原因：给一句可复制的小字，别让用户只看到「无法预览」。 */
+.document-preview-error-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.75;
+  word-break: break-word;
+  user-select: text;
+}
+
+.document-preview-pdf,
+.document-preview-word {
+  min-height: 100%;
+  padding: 20px 16px 40px;
+  box-sizing: border-box;
+}
+
+.document-preview-powerpoint {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+/* 网页预览：沙箱 iframe 整高铺满，页面自己滚。 */
+.document-preview-html {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+  /* 顶部提示条（开发入口 / 脚本报错 / 空白）占一行，iframe 占满剩余高度。 */
+  display: flex;
+  flex-direction: column;
+}
+
+.document-preview-html-notice {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--border-color);
+  word-break: break-word;
+}
+
+.document-preview-html-notice.is-warning {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.document-preview-html-notice.is-error {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+.document-preview-html-notice.is-muted {
+  background: rgba(100, 116, 139, 0.1);
+  color: var(--text-secondary);
+}
+
+/* 视频预览：整高居中，video 自己按比例缩。 */
+.document-preview-video {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.document-preview-video video {
+  max-width: 100%;
+  max-height: 100%;
+  background: #000;
+}
+
+.document-preview-pdf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.document-preview-pdf-page {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14);
+}
+
+/*
+ * 占位块：尺寸已知、canvas 还没画（或已被释放）时由它撑开高度。
+ * flex column + align-items:center 下必须显式 flex:none，否则会被压扁。
+ */
+.document-preview-pdf-slot {
+  flex: none;
+  max-width: 100%;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14);
+}
+
+.document-preview-word .mindfs-docx-wrapper {
+  padding: 16px !important;
+  background: transparent !important;
+}
+
+.document-preview-word .mindfs-docx-page-shell {
+  flex: 0 0 auto;
+  position: relative;
+  margin: 0 auto 18px;
+}
+
+.document-preview-word .mindfs-docx-page-shell > section.mindfs-docx {
+  margin: 0;
+  max-width: none;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14);
+}
+
+.document-preview-excel {
+  height: 100%;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+}
+
+.document-preview-sheet-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 8px 10px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--mindfs-topbar-bg, transparent);
+}
+
+.document-preview-sheet-tabs button {
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 7px 12px;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.document-preview-sheet-tabs button.active {
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border-color: var(--border-color);
+}
+
+.document-preview-sheet-grid {
+  flex: 1;
+  overflow: auto;
+}
+
+.document-preview-sheet-grid table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  min-width: 100%;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-primary);
+}
+
+.document-preview-sheet-grid th,
+.document-preview-sheet-grid td {
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  min-width: 64px;
+  height: 26px;
+  padding: 3px 7px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  vertical-align: top;
+}
+
+.document-preview-sheet-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-width: 48px;
+  color: var(--text-secondary);
+  text-align: center;
+  font-weight: 500;
+  background: var(--mindfs-topbar-bg, #f6f7f9);
+}
+
+.document-preview-sheet-grid tbody th {
+  left: 0;
+  z-index: 1;
+}
+
+.document-preview-powerpoint > div {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  max-width: none;
+  box-shadow: none;
+}
+
+@media (max-width: 768px) {
+  .document-preview-pdf,
+  .document-preview-word {
+    padding: 10px 8px 24px;
+  }
+
+  .document-preview-word .mindfs-docx-wrapper {
+    padding: 4px !important;
+  }
+}
+

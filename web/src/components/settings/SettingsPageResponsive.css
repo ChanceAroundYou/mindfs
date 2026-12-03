@@ -1,0 +1,66 @@
+@media (max-width: 700px) {
+  .settings-page-overlay {
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .settings-page {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  /* 移动端全屏时页头会顶到状态栏下面，关闭键按不到；必须给安全区留位。 */
+  .settings-page__header {
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 18px 14px;
+  }
+
+  .settings-page__body {
+    flex-direction: column;
+  }
+
+  .settings-page__nav {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .settings-page__nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-nav-item {
+    width: auto;
+    flex: 0 0 auto;
+    justify-content: center;
+    padding: 8px 10px;
+  }
+
+  .settings-page__content {
+    padding: 18px 18px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .settings-theme-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .settings-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-option-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-row {
+    gap: 10px;
+  }
+}
