@@ -39,7 +39,14 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
         >
           {failed.map((row) => (
             <li key={row.id} value={row.number} data-testid={`task-completion-item-${row.id}`} style={{ minWidth: 0 }}>
-              <div style={{ lineHeight: 1.45 }}>{row.label}</div>
+              <div style={{ lineHeight: 1.45, display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
+                <span>{row.label}</span>
+                {row.needsUser ? (
+                  <span data-testid="task-completion-needs-user" style={needsUserTagStyle}>
+                    {t("task.completion.needsUser")}
+                  </span>
+                ) : null}
+              </div>
               {row.detail ? <div style={detailStyle}>{row.detail}</div> : null}
             </li>
           ))}
@@ -74,4 +81,14 @@ const detailStyle: React.CSSProperties = {
   color: "var(--text-secondary)",
   lineHeight: 1.5,
   overflowWrap: "anywhere",
+};
+
+// 「待你确认」是中性标签：缺口不是失败，不能画成告警色。
+const needsUserTagStyle: React.CSSProperties = {
+  fontSize: "10px",
+  padding: "0 4px",
+  borderRadius: "4px",
+  border: "1px solid var(--border-color)",
+  color: "var(--text-secondary)",
+  whiteSpace: "nowrap",
 };

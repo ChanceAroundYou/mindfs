@@ -20164,3 +20164,93 @@ groups:
       - 'server/internal/api/agent_config_sync_handlers.go:result.State == "disabled"'
       - 'web/src/shared/agentTypes.ts:"unavailable" | "disabled"'
       - 'web/src/components/file/AgentConfigPopover.tsx:syncStatus?.state === "disabled"'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UU
+    title: "完成判定三态：done / needs_you / blocked，无契约时合成隐式契约"
+    kind: feature
+    symptom: >-
+      没有显式完成契约的任务不再一律判失败：系统按图结构合成隐式契约（所有节点已终态、
+      agent 节点结论为 done 且不是转换器兜底）。只差人确认的缺口（未核实、结果没落定、
+      人工门待批）显示「待你确认」，任务停在 waiting_user，不触发补做、不写 blocked。
+      完成清单里这类项带中性「待确认」标签，不是红色失败。
+    why: >-
+      实际已完成的任务（例 #142，多个节点复用同一会话）过去被投影成「失败/未知未完成」，
+      因为机器判不了「真的做完了吗」就按失败处理。完成判定必须区分「没做完」与
+      「只能由人确认」：前者要补做，后者要人点头，混在一起会让正常收尾看起来像故障。
+      隐式契约只是把图结构上确定的事实变成证据，不放松任何判定强度。
+    files:
+      - server/internal/kanban/completion_store.go
+      - server/internal/kanban/service_completion.go
+      - server/internal/kanban/service_completion_status.go
+      - server/internal/kanban/workflow_completion.go
+      - server/internal/kanban/workflow_completion_rules.go
+      - web/src/shared/taskCompletion.ts
+      - web/src/components/task/taskCompletionModel.ts
+      - web/src/components/task/TaskCompletionChecklist.tsx
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+    tests:
+      - server/internal/kanban/workflow_completion_test.go
+      - server/internal/kanban/service_completion_test.go
+      - server/internal/kanban/service_completion_review_fixes_test.go
+      - server/internal/kanban/service_completion_verifier_test.go
+      - web/tests/task-completion-checklist.test.mjs
+    anchors:
+      - 'server/internal/kanban/completion_store.go:CompletionStatusNeedsYou = "needs_you"'
+      - 'server/internal/kanban/workflow_completion.go:CompletionSourceImplicit = "implicit"'
+      - 'server/internal/kanban/workflow_completion_rules.go:func evaluateImplicitContract'
+      - 'server/internal/kanban/workflow_completion_rules.go:item.NeedsUser = true'
+      - 'server/internal/kanban/service_completion.go:func (s *Service) parkCompletionNeedsUser'
+      - 'server/internal/kanban/service_completion_status.go:ContractSource  string'
+      - 'web/src/components/task/taskCompletionModel.ts:case "needs_you":'
+      - 'web/src/components/task/TaskCompletionChecklist.tsx:data-testid="task-completion-needs-user"'
+
+  - id: G-UV
+    title: "提醒按可见层级分流：needs_you 出卡片，diagnostic 折叠，progress 静默"
+    kind: feature
+    symptom: >-
+      任务卡角标只显示需要用户动作的提醒（人工门、审批、真正 blocked、完成证据待确认、
+      投递失败、条件求值失败）。补做轮、独立复核结论、额度等待、节点路线调整、动作被拒、
+      人工门拒绝回执收进详情页默认收起的「诊断 (N)」，且不整片标红；复核中提示不进入
+      对话流。同一任务不会因为自愈过程反复刷出红色失败。
+    why: >-
+      自愈过程（补做轮、复核、重试）发生时，过去每条都写成 attention 并顶到卡片上，
+      严重程度还是 warning/error，导致正在正常推进的任务看起来满屏故障。层级只决定
+      在哪展示，不改变任何调度判定；needs_you 保留完整可见性，诊断仍可查，进度不再
+      抢占注意力。class 列为空按 needs_you 处理，存量行行为不变。
+    files:
+      - server/internal/kanban/types.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/task_card_prompts.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/activity_route_node_admin.go
+      - server/internal/kanban/router_rejected_salvage.go
+      - server/internal/kanban/service_completion.go
+      - server/internal/kanban/service_completion_verifier.go
+      - server/internal/kanban/workflow_comments.go
+      - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/workflow_node_quota_hold.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_human_gate.go
+      - server/internal/kanban/task_store_workflow_transitions.go
+      - server/internal/kanban/task_store_comments.go
+      - web/src/shared/activityModel.ts
+      - web/src/shared/taskComments.ts
+      - web/src/components/task/ConversationView.tsx
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+    tests:
+      - server/internal/kanban/task_card_prompts_test.go
+      - server/internal/kanban/workflow_node_quota_hold_test.go
+      - web/tests/activity-quiet-default.test.mjs
+      - web/tests/gate-waiting-consistency.test.mjs
+    anchors:
+      - 'server/internal/kanban/types.go:ActivityClassNeedsYou = "needs_you"'
+      - 'server/internal/kanban/types.go:Class      string `json:"class,omitempty"`'
+      - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN class'
+      - 'server/internal/kanban/task_card_prompts.go:(class = '''' OR class = ?)'
+      - 'server/internal/kanban/service_completion_verifier.go:ActivityClassProgress'
+      - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
+      - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'

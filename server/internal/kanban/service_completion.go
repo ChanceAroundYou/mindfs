@@ -61,6 +61,11 @@ func (s *Service) applyCompleteTask(ctx context.Context, store *TaskStore, task 
 		return s.beginCompletionVerification(ctx, store, task, run, report, decision, summary)
 	}
 	if !report.Passed {
+		// 只差人确认（未验证/结果没落定）的缺口不是失败：不进入补做循环，
+		// 也不写 blocked，停到 waiting_user 并留一条中性说明。
+		if report.NeedsUser {
+			return s.parkCompletionNeedsUser(ctx, store, task, run, report, decision)
+		}
 		return s.blockCompletion(ctx, store, task, run, report, decision)
 	}
 	return s.commitCompletion(ctx, store, task, run, report, summary, decision.ID)
@@ -198,6 +203,43 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 // 每拒绝一次算用掉一轮自动补做（repairs_used+1）。还有余额就落一条去重的
 // completion_blocked 事件让 Router 补做；余额用尽就写一条可见系统行、把任务
 // 停在 waiting_user，不再产生同缺口的事件 —— 补做不是无限循环。
+// parkCompletionNeedsUser 处理「只差人确认」的收尾：不补做、不驳回，记
+// needs_you，留一条中性说明并把任务停回待审核（S4 三态里的中间态）。
+func (s *Service) parkCompletionNeedsUser(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
+	runID := ""
+	if run != nil {
+		runID = run.ID
+	}
+	repairsUsed := 0
+	if existing, found, err := store.GetTaskCompletion(ctx, task.ID); err != nil {
+		return err
+	} else if found {
+		if existing.DecisionID == decision.ID && existing.Status == CompletionStatusNeedsYou {
+			return nil
+		}
+		if existing.RunID == runID {
+			repairsUsed = existing.RepairsUsed
+		}
+	}
+	gaps := completionGapLines(report)
+	body := fmt.Sprintf("这一轮还差 %d 项只能由你确认的完成证据（不是失败，不会自动补做）：", len(gaps))
+	if len(gaps) > 0 {
+		body += "\n" + strings.Join(gaps, "\n")
+	}
+	s.noteCompletionSystemRow(ctx, store, task, "completion-needs-user:"+decision.ID,
+		body, decision.ID, ActivitySeverityInfo, ActivityClassNeedsYou)
+	s.parkForUser(ctx, store, task)
+	return store.UpsertTaskCompletion(ctx, TaskCompletion{
+		TaskID:      task.ID,
+		RunID:       runID,
+		Status:      CompletionStatusNeedsYou,
+		ReportJSON:  completionReportJSON(report),
+		DecisionID:  decision.ID,
+		RepairsUsed: repairsUsed,
+		UpdatedAt:   time.Now().UTC(),
+	})
+}
+
 func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
 	gaps := completionGapLines(report)
 	runID := ""
@@ -247,14 +289,17 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 		severity = ActivitySeverityError
 	}
 	row := &TaskActivity{
-		ID:               rowID,
-		TaskID:           task.ID,
-		RootID:           task.RootID,
-		Type:             ActivityTypeAttention,
-		Author:           "system",
-		Role:             "system",
-		Status:           ActivityStatusCompleted,
-		Severity:         severity,
+		ID:       rowID,
+		TaskID:   task.ID,
+		RootID:   task.RootID,
+		Type:     ActivityTypeAttention,
+		Author:   "system",
+		Role:     "system",
+		Status:   ActivityStatusCompleted,
+		Severity: severity,
+		// 任务被停在这里等人处理：这是唯一该出卡片的完成提醒；细节由复核行
+		// 折进诊断。
+		Class:            ActivityClassNeedsYou,
 		Body:             body,
 		RouterDecisionID: decision.ID,
 	}
@@ -269,7 +314,7 @@ func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Ta
 	if len(supervisionEvidenceFailedNodes(ctx, store, run, report)) == 0 {
 		s.noteCompletionSystemRow(ctx, store, task, "completion-needs-user:"+decision.ID,
 			"这些缺口没有可以自动补做的节点：需要你介入确认或补齐条件后，再让 Router 继续。",
-			decision.ID, ActivitySeverityWarning)
+			decision.ID, ActivitySeverityWarning, ActivityClassNeedsYou)
 		s.parkForUser(ctx, store, task)
 	}
 

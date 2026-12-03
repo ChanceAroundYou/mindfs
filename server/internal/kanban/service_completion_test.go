@@ -138,6 +138,44 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 	}
 }
 
+// 证据只差「人确认」（unverified / 结果没落定）时，不能当失败进入补做循环：
+// 停在 waiting_user、记 needs_you，并留一条中性说明；不写 blocked。
+func TestCompleteTaskParksNeedsUserWithoutRepair(t *testing.T) {
+	ctx := context.Background()
+	f := newCompletionFixture(t, nil)
+	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+
+	decision := completionDecision(f, "dec-needs-you-implicit")
+	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
+		t.Fatalf("applyCompleteTask: %v", err)
+	}
+
+	task, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if task.Status != StatusWaitingUser {
+		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	}
+	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+	must(t, err, "GetTaskCompletion")
+	if !found || completion.Status != CompletionStatusNeedsYou {
+		t.Fatalf("completion = %+v found=%v, want needs_you", completion, found)
+	}
+	if countTaskEvents(t, f, "completed") != 0 {
+		t.Fatal("needs_you must not finish the task")
+	}
+	if rows := completionSystemRows(t, f, "completion-blocked:dec-needs-you-implicit"); len(rows) != 0 {
+		t.Fatalf("blocked rows = %d, want 0: 人确认类缺口不该走补做/驳回", len(rows))
+	}
+	rows := completionSystemRows(t, f, "completion-needs-user:dec-needs-you-implicit")
+	if len(rows) != 1 {
+		t.Fatalf("needs-user rows = %d, want 1", len(rows))
+	}
+	if rows[0].Severity != ActivitySeverityInfo {
+		t.Fatalf("severity = %q, want info（需要你确认不是红色失败）", rows[0].Severity)
+	}
+}
+
 func TestCompleteTaskIdempotent(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, &CompletionContract{

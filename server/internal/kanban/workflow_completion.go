@@ -52,7 +52,10 @@ type CompletionItemStatus struct {
 	// 要拿它去定位最新 attempt，所以必须进落库的报告。
 	NodeID string `json:"node_id,omitempty"`
 	Pass   bool   `json:"pass"`
-	Detail string `json:"detail,omitempty"`
+	// NeedsUser 表示这条证据机器判不了、只能由人确认（未验证的 done、结果没
+	// 落定、人工门待批）。它不是失败：不触发补做，也不让任务判失败。
+	NeedsUser bool   `json:"needs_user,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 	// Source / EvidenceClass 只对验收项（W1 T3）有值：Source="acceptance"，
 	// EvidenceClass 取 self_report / artifact / independent_verification。
 	Source        string `json:"source,omitempty"`
@@ -65,10 +68,24 @@ type CompletionReport struct {
 	Items    []CompletionItemStatus `json:"items"`
 	Passed   bool                   `json:"passed"`
 	Hash     string                 `json:"hash,omitempty"`
+	// ContractSource 区分证据从哪来：declared（工作流声明）或 implicit（按图
+	// 结构合成）。空串是直连任务/旧报告。
+	ContractSource string `json:"contract_source,omitempty"`
+	// NeedsUser 表示报告里没有硬失败，只有必须由人确认的缺口。调用方按它
+	// 停到 waiting_user，而不是进入补做/驳回。
+	NeedsUser bool `json:"needs_user,omitempty"`
 	// AcceptanceNeedsVerification 表示还有验收项在等独立复核结论：这时就算
 	// 契约项全过，也要先起复核，不能直接收尾。
 	AcceptanceNeedsVerification bool `json:"acceptance_needs_verification,omitempty"`
 }
+
+const (
+	// CompletionSourceDeclared 是工作流显式声明的完成契约。
+	CompletionSourceDeclared = "declared"
+	// CompletionSourceImplicit 是按图结构合成的隐式契约：所有节点终态 +
+	// agent 节点完成且非未验证。它让「没写契约」不再等于「永远判不了」。
+	CompletionSourceImplicit = "implicit"
+)
 
 // completionMaxRepairs 把契约里的自动补做轮数归一化：没写按 2，写了夹到 [0,3]。
 func completionMaxRepairs(c *CompletionContract) int {
@@ -130,12 +147,23 @@ func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task
 	contract := run.Graph.Completion
 	report := CompletionReport{RunID: run.ID, Hash: completionContractHash(contract)}
 	if contract == nil || len(contract.Requirements) == 0 {
+		// 没声明契约时不再一律 fail-closed：图结构本身就是证据（S4）。只有
+		// 连图都没有的旧运行才退回「无法核对」。
+		if len(run.Graph.Nodes) > 0 {
+			rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+			report.Contract = true
+			report.ContractSource = CompletionSourceImplicit
+			report.Items = evaluateImplicitContract(run, rows, rowsErr)
+			report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+			items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
+			return appendAcceptanceItems(report, items, needsVerification), nil
+		}
 		report.Items = []CompletionItemStatus{{
 			ID:    "contract",
 			Label: "工作流未声明完成证据",
 			Kind:  "contract",
 			Pass:  false,
-			Detail: "这个工作流没有声明完成契约，没有证据可以核对；" +
+			Detail: "这个工作流没有声明完成契约，也没有可核对的节点记录；" +
 				"请先在工作流里列出「做到什么算做完」",
 		}}
 		items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, nil, nil)
@@ -143,16 +171,13 @@ func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task
 	}
 	rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
 	report.Contract = true
-	passed := true
+	report.ContractSource = CompletionSourceDeclared
 	report.Items = make([]CompletionItemStatus, 0, len(contract.Requirements))
 	for _, req := range contract.Requirements {
 		item := evaluateCompletionRequirement(ctx, s, store, task, run, rows, rowsErr, req)
-		if !item.Pass {
-			passed = false
-		}
 		report.Items = append(report.Items, item)
 	}
-	report.Passed = passed
+	report.Passed, report.NeedsUser = completionItemSummary(report.Items)
 	items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
 	return appendAcceptanceItems(report, items, needsVerification), nil
 }

@@ -116,8 +116,10 @@ func (s *ActivityService) recordRejectedTurnNotice(
 		TaskID: decision.TaskID, RootID: decision.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
-		// 整轮决策被拒、动作一个都没执行：这是这一轮没做成，标 error。
+		// 整轮决策被拒、动作一个都没执行：这是这一轮没做成，标 error；
+		// 用户需要知道并推一把，所以进 needs_you 层。
 		Severity: ActivitySeverityError,
+		Class:    ActivityClassNeedsYou,
 		Body:     rejectedTurnNoticeBody(reason, salvaged),
 	}
 	created, err := s.activities.InsertOrIgnore(ctx, act)

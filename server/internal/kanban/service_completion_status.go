@@ -11,19 +11,22 @@ import (
 // 它是只读投影：报告取自落库的 CompletionReport，复核结论原样透出并标明来源，
 // 不重新求值 —— 清单要和当时被驳回的那一轮一致，不能在读的时候换一份事实。
 type CompletionItemView struct {
-	Index  int    `json:"index"`
-	ID     string `json:"id"`
-	Label  string `json:"label"`
-	Kind   string `json:"kind"`
-	Pass   bool   `json:"pass"`
-	Detail string `json:"detail"`
+	Index     int    `json:"index"`
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Kind      string `json:"kind"`
+	Pass      bool   `json:"pass"`
+	NeedsUser bool   `json:"needs_user,omitempty"`
+	Detail    string `json:"detail"`
 }
 
 type TaskCompletionView struct {
 	Present         bool                 `json:"present"`
 	Status          string               `json:"status"`
+	ContractSource  string               `json:"contract_source,omitempty"`
 	Items           []CompletionItemView `json:"items"`
 	Passed          bool                 `json:"passed"`
+	NeedsUser       bool                 `json:"needs_user,omitempty"`
 	RepairsUsed     int                  `json:"repairs_used"`
 	RepairsMax      int                  `json:"repairs_max"`
 	VerifierVerdict string               `json:"verifier_verdict"`
@@ -57,14 +60,17 @@ func (s *Service) TaskCompletionStatus(ctx context.Context, rootID, taskID strin
 	var report CompletionReport
 	if json.Unmarshal([]byte(row.ReportJSON), &report) == nil {
 		view.Passed = report.Passed
+		view.NeedsUser = report.NeedsUser
+		view.ContractSource = report.ContractSource
 		for i, item := range report.Items {
 			view.Items = append(view.Items, CompletionItemView{
-				Index:  i,
-				ID:     item.ID,
-				Label:  item.Label,
-				Kind:   item.Kind,
-				Pass:   item.Pass,
-				Detail: item.Detail,
+				Index:     i,
+				ID:        item.ID,
+				Label:     item.Label,
+				Kind:      item.Kind,
+				Pass:      item.Pass,
+				NeedsUser: item.NeedsUser,
+				Detail:    item.Detail,
 			})
 		}
 	}

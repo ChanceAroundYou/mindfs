@@ -58,8 +58,10 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 		return
 	}
 	// 结果转换器读不懂模型输出时会兜底出一个 done。那是「没能核对」，不是证据。
+	// 证据资格没了，但节点本身是成功的：这条缺口只能由人确认，不判失败。
 	if unverified, _ := latest.Output["unverified"].(bool); unverified {
-		item.Detail = fmt.Sprintf("节点 %s 的结论是转换器兜底的 done（没有核对过实际产出）", nodeID)
+		item.NeedsUser = true
+		item.Detail = fmt.Sprintf("节点 %s 的结论是转换器兜底的 done（没有核对过实际产出），需要你确认", nodeID)
 		return
 	}
 	var missing []string
@@ -152,6 +154,107 @@ func completionNodeSettled(run *WorkflowRun, rows []NodeRun, nodeID string) bool
 		return false
 	}
 	return latest.Status == NodeRunSuccess || latest.Status == NodeRunSkipped
+}
+
+// completionNodeHasConclusion 是「这一轮对节点已有说法」：成功、跳过、失败、
+// 结果未落定、被中止都算；只有 running/pending/queued/waiting_user 才叫没收尾。
+func completionNodeHasConclusion(run *WorkflowRun, rows []NodeRun, nodeID string) bool {
+	if completionNodeSettled(run, rows, nodeID) {
+		return true
+	}
+	latest, ok := latestTopLevelNodeRun(rows, nodeID)
+	if !ok {
+		return false
+	}
+	switch latest.Status {
+	case NodeRunFail, NodeRunUnknown, NodeRunCancelled:
+		return true
+	}
+	return false
+}
+
+// completionItemSummary 把条目汇总成「是否完成」和「是否只差人确认」。
+// NeedsUser 只在没有任何硬缺口时为真：混有真失败时仍按失败处理。
+func completionItemSummary(items []CompletionItemStatus) (passed, needsUser bool) {
+	passed = true
+	onlyNeedsUser := false
+	for _, item := range items {
+		if item.Pass {
+			continue
+		}
+		passed = false
+		if !item.NeedsUser {
+			return false, false
+		}
+		onlyNeedsUser = true
+	}
+	return passed, !passed && onlyNeedsUser
+}
+
+// evaluateImplicitContract 在运行没有声明完成契约时，用图结构合成证据
+// （S4）：所有节点已有结论，agent 节点完成且不是未验证的兜底。
+// 结果未落定/被中止只要求人确认；失败、未收尾才是硬缺口。
+func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) []CompletionItemStatus {
+	terminal := CompletionItemStatus{ID: "nodes_terminal", Label: "所有节点都已结束", Kind: "_implicit_terminal"}
+	if rowsErr != nil {
+		terminal.Detail = "读取节点运行失败：" + rowsErr.Error()
+		return []CompletionItemStatus{terminal}
+	}
+	items := make([]CompletionItemStatus, 0, len(run.Graph.Nodes)+1)
+	var open []string
+	for _, node := range run.Graph.Nodes {
+		if completionNodeHasConclusion(run, rows, node.ID) {
+			continue
+		}
+		open = append(open, node.ID)
+	}
+	if len(open) > 0 {
+		terminal.Detail = "这些节点还没有结论：" + strings.Join(open, "、")
+	} else {
+		terminal.Pass = true
+		terminal.Detail = "全部节点都已收尾"
+	}
+	items = append(items, terminal)
+
+	for _, node := range run.Graph.Nodes {
+		if node.Kind != "" && node.Kind != NodeKindAgent {
+			continue
+		}
+		item := CompletionItemStatus{ID: "node:" + node.ID, Kind: CompletionKindNodeDone, NodeID: node.ID}
+		if strings.TrimSpace(node.Name) != "" {
+			item.Label = node.Name
+		} else {
+			item.Label = node.ID
+		}
+		latest, ok := latestTopLevelNodeRun(rows, node.ID)
+		if !ok {
+			item.Detail = "节点没有执行记录"
+			items = append(items, item)
+			continue
+		}
+		switch latest.Status {
+		case NodeRunSuccess, NodeRunSkipped:
+			if unverified, _ := latest.Output["unverified"].(bool); unverified {
+				item.NeedsUser = true
+				item.Detail = "节点自称完成但标记为未验证，需要你确认"
+			} else {
+				item.Pass = true
+				item.Detail = "节点已完成"
+			}
+		case NodeRunUnknown:
+			item.NeedsUser = true
+			item.Detail = "节点结果没有落定（多为服务重启时无法确认副作用），需要你确认"
+		case NodeRunCancelled:
+			item.NeedsUser = true
+			item.Detail = "节点在这一轮被中止，需要你确认是否已由后续轮次完成"
+		case NodeRunFail:
+			item.Detail = "节点执行失败"
+		default:
+			item.Detail = fmt.Sprintf("节点状态是 %s，还没有完成结论", latest.Status)
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Service, store *TaskStore, task Task, req CompletionRequirement, rows []NodeRun, rowsErr error) {

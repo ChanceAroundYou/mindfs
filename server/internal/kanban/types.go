@@ -212,6 +212,19 @@ const (
 	ActivityTypeHumanGate = "human_gate"
 )
 
+// 提醒（attention）的可见层级（S3 安静默认）。class 只决定这条提醒出现在哪里，
+// 不参与任何调度判断；空串按 needs_you 处理，保证存量行行为不变。
+const (
+	// ActivityClassNeedsYou 需要用户动作：人工门、审批、真正 blocked、
+	// 完成证据只差人确认。任务卡角标只取这一层。
+	ActivityClassNeedsYou = "needs_you"
+	// ActivityClassDiagnostic 系统自愈过程（补做轮、复核结论、重试、额度等待、
+	// 节点路线调整、动作被拒）。详情页折叠进「诊断」，不标红、不出卡片。
+	ActivityClassDiagnostic = "diagnostic"
+	// ActivityClassProgress 进度回执，默认不进入对话流。
+	ActivityClassProgress = "progress"
+)
+
 // 对话式 Activity 的执行状态（spec 2026-11-12 §3.1.1）。
 // 用户留言与系统事件没有状态，字段留空。
 const (
@@ -279,7 +292,10 @@ type TaskActivity struct {
 	Summary string `json:"summary,omitempty"`
 	// Severity 是提醒（attention）的紧急程度（info/warning/error），空串等价 info。
 	// 只影响前端着色，不参与任何调度判断。
-	Severity   string `json:"severity,omitempty"`
+	Severity string `json:"severity,omitempty"`
+	// Class 是提醒的可见层级（needs_you/diagnostic/progress），空串等价 needs_you。
+	// 只影响投影与折叠，不参与任何调度判断。
+	Class      string `json:"class,omitempty"`
 	SessionKey string `json:"session_key,omitempty"`
 	// PayloadJSON 是 question/human_gate 卡的结构化内容；ToolUseID 关联会话
 	// 里的 ask_user tool call。普通消息保持空串。

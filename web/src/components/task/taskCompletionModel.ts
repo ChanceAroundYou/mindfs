@@ -10,6 +10,7 @@ export type CompletionRow = {
   label: string;
   kind: string;
   pass: boolean;
+  needsUser: boolean;
   detail: string;
 };
 
@@ -23,6 +24,7 @@ export function completionRows(completion: TaskCompletionView | null): Completio
     label: (item.label || "").trim() || item.id,
     kind: item.kind,
     pass: item.pass === true,
+    needsUser: item.needs_user === true,
     detail: (item.detail || "").trim(),
   }));
 }
@@ -46,6 +48,8 @@ export function completionStatusKey(status: string): MessageKey | null {
       return "task.completion.status.verifying";
     case "blocked":
       return "task.completion.status.blocked";
+    case "needs_you":
+      return "task.completion.status.needsYou";
     case "completed":
       return "task.completion.status.completed";
     default:

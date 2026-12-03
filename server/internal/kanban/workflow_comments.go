@@ -199,8 +199,9 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, no
 			Type:   ActivityTypeAttention,
 			Author: "system",
 			Role:   "system",
-			// 留言没送达 = 这一轮对话断在半路，需要人重新发：标 error。
+			// 留言没送达 = 这一轮对话断在半路，需要人重新发：标 error，出卡片。
 			Severity:  ActivitySeverityError,
+			Class:     ActivityClassNeedsYou,
 			Body:      "留言投递失败：" + cause.Error(),
 			RunID:     run.ID,
 			NodeRunID: nodeRun.ID,

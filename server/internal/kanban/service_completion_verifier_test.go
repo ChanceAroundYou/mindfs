@@ -128,7 +128,7 @@ func TestVerifierPassCommits(t *testing.T) {
 	if strings.TrimSpace(req.Cwd) == "" {
 		t.Fatal("verifier turn needs the task workspace as cwd")
 	}
-	if !strings.Contains(req.Prompt, "build-done") && !strings.Contains(req.Prompt, "完成证据") {
+	if !strings.Contains(req.Prompt, "所有节点都已结束") && !strings.Contains(req.Prompt, "没有执行记录") {
 		t.Fatalf("verifier prompt must carry the gaps: %s", req.Prompt)
 	}
 

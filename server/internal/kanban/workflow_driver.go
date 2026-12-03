@@ -158,8 +158,9 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 		act := &TaskActivity{
 			ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeUnknown,
 			Type: ActivityTypeAttention, Author: "system", Role: "system",
-			// 条件永远求不出值 = 工作流定义有问题，不是临时抖动：标 error。
+			// 条件永远求不出值 = 工作流定义有问题，不是临时抖动：标 error，出卡片。
 			Severity: ActivitySeverityError,
+			Class:    ActivityClassNeedsYou,
 			Body:     "条件无法求值：" + err.Error(),
 		}
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{

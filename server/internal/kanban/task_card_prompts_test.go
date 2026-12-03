@@ -51,6 +51,10 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 		{ID: "att-hidden", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
 			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityError,
 			Body: "隐藏提醒", Hidden: true, CreatedAt: base.Add(3 * time.Second)},
+		// 诊断行即使更晚、severity 更高也不出卡片：卡片只承载需要用户动作的提醒。
+		{ID: "att-diagnostic", TaskID: "task-router", RootID: root.ID, Type: ActivityTypeAttention,
+			Role: "system", Status: ActivityStatusCompleted, Severity: ActivitySeverityError,
+			Class: ActivityClassDiagnostic, Body: "诊断提醒", CreatedAt: base.Add(4 * time.Second)},
 		// 存量提醒没有 severity。
 		{ID: "att-legacy", TaskID: "task-worker", RootID: root.ID, Type: ActivityTypeAttention,
 			Role: "system", Status: ActivityStatusCompleted, Body: "存量提醒", CreatedAt: base},
@@ -108,6 +112,37 @@ func TestTaskStoreCardPromptsSeparateRouterAskFromWorkerAsk(t *testing.T) {
 	if got.RouterAsk == nil || got.RouterAsk.Count != 2 || got.LatestAttention == nil ||
 		got.LatestAttention.Body != "最新提醒" {
 		t.Fatalf("GetTask derived fields = %+v / %+v", got.RouterAsk, got.LatestAttention)
+	}
+}
+
+// 诊断类提醒不写卡片，但活动行本身必须原样保留 class，供详情页折叠展示。
+func TestActivityStoreRoundTripsAttentionClass(t *testing.T) {
+	svc, root := newTestService(t, nil)
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("task store: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := store.CreateTask(ctx,
+		Task{ID: "task-class", RootID: root.ID, Name: "class"},
+		TaskEvent{ID: "task-class-created", TaskID: "task-class", Type: "created"}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	acts := NewActivityStore(store.db)
+	row := &TaskActivity{
+		ID: "att-class", TaskID: "task-class", RootID: root.ID, Type: ActivityTypeAttention,
+		Role: "system", Status: ActivityStatusCompleted, Class: ActivityClassDiagnostic,
+		Body: "补做轮失败", CreatedAt: time.Now().UTC(),
+	}
+	if _, err := acts.InsertOrIgnore(ctx, row); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	got, err := acts.Get(ctx, "att-class")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Class != ActivityClassDiagnostic {
+		t.Fatalf("class = %q, want %q", got.Class, ActivityClassDiagnostic)
 	}
 }
 

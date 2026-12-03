@@ -202,6 +202,8 @@ export const zhCNTasks = {
   "task.completion.status.verifying": "复核中",
   "task.completion.status.blocked": "待补做",
   "task.completion.status.completed": "已收尾",
+  "task.completion.status.needsYou": "待你确认",
+  "task.completion.needsUser": "待确认",
   "task.workspaceSelectProject": "选择项目",
   "task.workspaceQuickLaunch": "新建任务",
   "task.quickLaunchPlaceholder": "输入任务内容…",
@@ -350,6 +352,9 @@ export const zhCNTasks = {
   "task.activity.send": "发送",
   "task.activity.sending": "发送中…",
   "task.activity.openSession": "打开会话",
+  // S3 安静默认：自愈过程（补做轮、复核结论、重试、额度等待）收进这里，
+  // 默认折叠，不占对话主流。
+  "task.activity.diagnostics": "诊断 ({count})",
   // 只打在 Router 运行期的 progress 回复上（不是消息类型），与最终结果区分。
   // 消息类型胶囊（页脚时间前面的那一枚）。取值来自 TaskActivity.type 与回复的 purpose。
   "task.activity.type.userMessage": "留言",

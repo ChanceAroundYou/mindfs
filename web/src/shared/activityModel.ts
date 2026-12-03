@@ -253,3 +253,30 @@ export function visibleConversationActivities(activities: TaskActivity[]): TaskA
     return !(activity.run_id && waitingRuns.has(activity.run_id));
   });
 }
+
+export type ConversationActivitySplit = {
+  main: TaskActivity[];
+  diagnostics: TaskActivity[];
+};
+
+// splitConversationActivities 按 class 分流对话流（S3 安静默认）：
+//   - needs_you / 存量空 class：留在主流，正常展示；
+//   - diagnostic：收进详情页的「诊断 (N)」，不占主流；
+//   - progress：静默，不进入任何可见列表。
+// 顺序在各自层内保持不变：折叠诊断不重排对话。
+export function splitConversationActivities(activities: TaskActivity[]): ConversationActivitySplit {
+  const main: TaskActivity[] = [];
+  const diagnostics: TaskActivity[] = [];
+  for (const activity of visibleConversationActivities(activities)) {
+    switch ((activity.class || "").trim()) {
+      case "progress":
+        continue;
+      case "diagnostic":
+        diagnostics.push(activity);
+        continue;
+      default:
+        main.push(activity);
+    }
+  }
+  return { main, diagnostics };
+}

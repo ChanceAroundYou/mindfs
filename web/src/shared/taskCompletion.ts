@@ -7,14 +7,19 @@ export type CompletionItem = {
   label: string;
   kind: string;
   pass: boolean;
+  // 机器判不了、只能由人确认的缺口。它不是失败：界面要给「待确认」而不是红色。
+  needs_user?: boolean;
   detail: string;
 };
 
 export type TaskCompletionView = {
   present: boolean;
   status: string;
+  // declared = 工作流声明；implicit = 按图形结构合成。
+  contract_source?: string;
   items: CompletionItem[];
   passed: boolean;
+  needs_user?: boolean;
   repairs_used: number;
   repairs_max: number;
   verifier_verdict: string;

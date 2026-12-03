@@ -73,8 +73,9 @@ func (s *ActivityService) applyRouteEscalate(ctx context.Context, decision *Rout
 		TaskID: decision.TaskID, RootID: task.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
-		// 把决定权交回用户：需要人接手，标 warning。
+		// 把决定权交回用户：需要人接手，标 warning，并且必须出卡片。
 		Severity: ActivitySeverityWarning,
+		Class:    ActivityClassNeedsYou,
 		Body:     body,
 	}
 	if _, err := s.applyVisibleSystemRow(ctx, activity); err != nil {
@@ -135,6 +136,7 @@ func (s *ActivityService) noteCancel(ctx context.Context, decision *RouterDecisi
 		TaskID: decision.TaskID, RootID: task.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
+		Class:  ActivityClassDiagnostic,
 		Body:   body,
 	}
 	_, err := s.applyVisibleSystemRow(ctx, activity)
@@ -218,7 +220,9 @@ func (s *ActivityService) applyRouteNotifyUser(ctx context.Context, decision *Ro
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
 		// 紧急程度由 Router 决策时指定；旧决策没有这一项，按 info 处理。
+		// notify_user 是 Router 主动要求用户看的内容，属 needs_you 层。
 		Severity: notifySeverity(action.Severity),
+		Class:    ActivityClassNeedsYou,
 		Body:     body,
 	}
 	created, err := s.activities.InsertOrIgnore(ctx, act)
@@ -256,8 +260,10 @@ func (s *ActivityService) recordRejectedInspectionAction(
 		TaskID: decision.TaskID, RootID: task.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
-		// 系统发现了问题却没权限动，需要用户推一把：warning。
+		// 系统发现了问题却没权限动：这是自愈链上的诊断，不是任务失败，
+		// 也不该长期霸占卡片；详情页折在「诊断」里。
 		Severity: ActivitySeverityWarning,
+		Class:    ActivityClassDiagnostic,
 		Body:     body,
 	}
 	created, err := s.activities.InsertOrIgnore(ctx, act)

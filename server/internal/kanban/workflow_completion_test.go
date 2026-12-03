@@ -165,19 +165,75 @@ func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
 	})
 }
 
-func TestEvaluateCompletionNoContractFailsClosed(t *testing.T) {
-	f := newCompletionFixture(t, nil)
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
-	report := f.evaluate(t)
-	if report.Contract || report.Passed {
-		t.Fatalf("report = %+v, want Contract=false Passed=false", report)
-	}
-	if len(report.Items) == 0 || report.Items[0].ID != "contract" || report.Items[0].Pass {
-		t.Fatalf("items = %+v, want a failing contract item first", report.Items)
-	}
-	if report.Items[0].Detail == "" {
-		t.Fatal("missing contract must explain itself")
-	}
+// 没声明完成契约的工作流不再 fail-closed：用结构证据合成隐式契约
+// （所有节点终态 + agent 节点 done 且非 unverified）。只有真的做不完才失败；
+// 结果没落定（unknown）或未验证（unverified）只要求人确认，不判失败。
+func TestEvaluateCompletionImplicitContract(t *testing.T) {
+	t.Run("all agent nodes done passes without a declared contract", func(t *testing.T) {
+		f := newCompletionFixture(t, nil)
+		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		report := f.evaluate(t)
+		if !report.Contract || !report.Passed {
+			t.Fatalf("report = %+v, want implicit contract pass", report)
+		}
+		if report.ContractSource != CompletionSourceImplicit {
+			t.Fatalf("contract source = %q, want %q", report.ContractSource, CompletionSourceImplicit)
+		}
+		if item := completionItem(t, report, "node:build"); !item.Pass {
+			t.Fatalf("node item = %+v, want pass", item)
+		}
+	})
+
+	t.Run("an unverified done asks the user instead of failing", func(t *testing.T) {
+		f := newCompletionFixture(t, nil)
+		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
+		report := f.evaluate(t)
+		if report.Passed {
+			t.Fatalf("report = %+v, an unverified claim is not completion", report)
+		}
+		if !report.NeedsUser {
+			t.Fatalf("report = %+v, unverified evidence must ask the user", report)
+		}
+		for _, item := range report.Items {
+			if !item.Pass && !item.NeedsUser {
+				t.Fatalf("item = %+v, no item may hard-fail when only verification is missing", item)
+			}
+		}
+	})
+
+	t.Run("unknown or cancelled nodes ask the user instead of failing", func(t *testing.T) {
+		for _, status := range []string{NodeRunUnknown, NodeRunCancelled} {
+			f := newCompletionFixture(t, nil)
+			f.addAttempt(t, "build", status, nil, "")
+			report := f.evaluate(t)
+			if report.Passed || !report.NeedsUser {
+				t.Fatalf("status %s: report = %+v, want NeedsUser", status, report)
+			}
+		}
+	})
+
+	t.Run("a failed node stays a hard failure", func(t *testing.T) {
+		f := newCompletionFixture(t, nil)
+		f.addAttempt(t, "build", NodeRunFail, nil, "")
+		report := f.evaluate(t)
+		if report.Passed || report.NeedsUser {
+			t.Fatalf("report = %+v, a failed node must not be softened into needs_you", report)
+		}
+	})
+
+	t.Run("a graph without nodes keeps the fail-closed contract item", func(t *testing.T) {
+		// 库里不允许存空图；这里模拟旧运行读出来的图是空的。
+		f := newCompletionFixture(t, nil)
+		f.run.Graph.Nodes = nil
+		f.run.Graph.Completion = nil
+		report := f.evaluate(t)
+		if report.Contract || report.Passed {
+			t.Fatalf("report = %+v, want the legacy fail-closed report", report)
+		}
+		if len(report.Items) == 0 || report.Items[0].ID != "contract" {
+			t.Fatalf("items = %+v, want the contract item", report.Items)
+		}
+	})
 }
 
 func TestEvaluateCompletionFileExistsGuards(t *testing.T) {

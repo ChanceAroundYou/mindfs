@@ -195,6 +195,8 @@ export const enUSTasks = {
   "task.completion.status.verifying": "Reviewing",
   "task.completion.status.blocked": "Awaiting repair",
   "task.completion.status.completed": "Completed",
+  "task.completion.status.needsYou": "Needs your confirmation",
+  "task.completion.needsUser": "Needs confirmation",
   "task.workspaceSelectProject": "Select project",
   "task.workspaceQuickLaunch": "New task",
   "task.quickLaunchPlaceholder": "Enter task input…",
@@ -340,6 +342,9 @@ export const enUSTasks = {
   "task.activity.send": "Send",
   "task.activity.sending": "Sending…",
   "task.activity.openSession": "Open session",
+  // S3 quiet by default: repair rounds, verifier verdicts, retries and quota
+  // waits fold into this collapsed section instead of the main flow.
+  "task.activity.diagnostics": "Diagnostics ({count})",
   // Message-type capsule shown before the footer timestamp.
   "task.activity.type.userMessage": "Message",
   "task.activity.type.reply": "Reply",

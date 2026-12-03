@@ -139,6 +139,9 @@ func TestNodeDoneRejectsConverterFallback(t *testing.T) {
 	if len(report.Items) == 0 || report.Items[0].Pass {
 		t.Fatalf("report items = %+v, want the node item to fail with a reason", report.Items)
 	}
+	if !report.Items[0].NeedsUser || !report.NeedsUser {
+		t.Fatalf("report = %+v, unverified evidence must ask the user rather than hard-fail", report)
+	}
 	if !strings.Contains(report.Items[0].Detail, "兜底") {
 		t.Fatalf("detail = %q, want it to name the fallback", report.Items[0].Detail)
 	}

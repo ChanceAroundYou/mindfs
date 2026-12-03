@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { useTaskActivities } from "../../hooks/useTaskActivities";
 import { usePendingAttachments } from "../action/usePendingAttachments";
 import type { TaskActivity, WorkflowChoice } from "../../shared/taskComments";
-import { pendingTaskPrompt, queuedUserActivity, visibleConversationActivities } from "../../shared/activityModel";
+import { pendingTaskPrompt, queuedUserActivity, splitConversationActivities } from "../../shared/activityModel";
 import { ActivityInput } from "./ActivityInput";
 import { ActivityMessage } from "./ActivityMessage";
 import { ScrollToBottomButton } from "../common/ScrollToBottomButton";
@@ -108,6 +108,9 @@ export function ConversationMessages({
 
   // 进度汇报（purpose=progress）按时间顺序原样平铺：用户需要看到流程跑到了哪一步，
   // 折叠只会把它藏起来。区分靠每行上的浅色「进度」标记。
+  // S3：诊断层收进一个默认收起的「诊断 (N)」；渲染时把 severity 归一成 info，
+  // 自愈过程不整片标红。
+  const { main: mainActivities, diagnostics } = splitConversationActivities(activities);
   const messageProps = {
     rootId,
     workflowNames,
@@ -129,9 +132,21 @@ export function ConversationMessages({
       data-testid="conversation-messages"
       style={{ display: "flex", flexDirection: "column", gap: 10 }}
     >
-      {visibleConversationActivities(activities).map((activity) => (
+      {mainActivities.map((activity) => (
         <ActivityMessage key={activity.id} activity={activity} {...messageProps} />
       ))}
+      {diagnostics.length > 0 ? (
+        <details data-testid="task-diagnostics" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+          <summary style={{ cursor: "pointer", userSelect: "none" }}>
+            {t("task.activity.diagnostics", { count: diagnostics.length })}
+          </summary>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+            {diagnostics.map((activity) => (
+              <ActivityMessage key={activity.id} activity={{ ...activity, severity: "info" }} {...messageProps} />
+            ))}
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

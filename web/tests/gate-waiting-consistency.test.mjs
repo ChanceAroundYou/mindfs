@@ -125,5 +125,9 @@ test("只抑制同一 Run 的占位行，别的 Run 不受影响", () => {
 
 test("ConversationMessages 过滤走同一个函数，不是另写一套", () => {
   const view = read("../src/components/task/ConversationView.tsx");
-  assert.match(view, /visibleConversationActivities\(activities\)/);
+  // S3 起对话流统一走 splitConversationActivities；它内部仍先调用
+  // visibleConversationActivities 做 gate 占位过滤，不另写一套判据。
+  assert.match(view, /splitConversationActivities\(activities\)/);
+  const model = read("../src/shared/activityModel.ts");
+  assert.match(model, /visibleConversationActivities\(activities\)/);
 });

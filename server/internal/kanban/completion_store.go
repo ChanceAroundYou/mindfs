@@ -14,6 +14,9 @@ import (
 const (
 	CompletionStatusCompleted = "completed"
 	CompletionStatusBlocked   = "blocked"
+	// CompletionStatusNeedsYou 表示证据没有硬缺口，但机器判不了：必须由人
+	// 确认（未验证的 done、结果没落定、人工门待批）。它不是失败，不进补做。
+	CompletionStatusNeedsYou = "needs_you"
 )
 
 // TaskCompletion 是一次收尾核对的快照。

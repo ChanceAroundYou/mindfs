@@ -63,7 +63,9 @@ func (s *ActivityService) recordNodeAdminNote(ctx context.Context, decision *Rou
 		TaskID: decision.TaskID, RootID: task.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
-		Body:   body,
+		// 节点路线调整是执行过程记录，需要可查，但不需要用户动作。
+		Class: ActivityClassDiagnostic,
+		Body:  body,
 	}
 	_, err := s.activities.InsertOrIgnore(ctx, act)
 	return err
