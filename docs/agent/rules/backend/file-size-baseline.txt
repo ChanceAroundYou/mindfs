@@ -2,14 +2,6 @@
 # 行格式：行数<TAB>仓库相对路径；解析时跳过空行与 # 注释。
 # 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；
 # 文件变短或消失时，在同一提交里下调或删除对应行。
-602	cli/cmd/mindfs.go
-1000	cli/cmd/startup.go
-556	cli/cmd/startup_config_test.go
-533	server/app/control_sync_test.go
-541	server/app/server.go
-1037	server/app/transfer_accept.go
-561	server/app/transfer_accept_test.go
-632	server/cmd/mindfs-server/main.go
 535	server/internal/agent/pool.go
 614	server/internal/agent/proxy/provider_switch.go
 675	server/internal/agent/proxy/provider_switch_test.go

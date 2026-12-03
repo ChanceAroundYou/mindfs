@@ -12148,7 +12148,7 @@ groups:
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
       - 'server/internal/kanban/router_supervision_actions.go:supervision action budget exhausted for this run'
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
-      - 'server/app/server.go:RouterSupervisionMaxActionsPerRun  int'
+      - 'server/app/server_options.go:RouterSupervisionMaxActionsPerRun  int'
       - 'server/internal/kanban/router_prompt.md:router_cancel_node(node_id, reason)'
       - 'web/src/components/task/supervisionEntryModel.ts:cancel_task: "task.supervision.action.cancel_task",'
       - 'server/internal/kanban/router_types.go:RouterActionRecordAcceptance RouterActionKind = "record_acceptance"'
@@ -12543,7 +12543,7 @@ groups:
       - 'server/internal/api/appcontext.go:func (s *AppContext) SessionHygiene() *usecase.HygieneTracker {'
       - 'server/app/session_hygiene.go:func sessionHygieneConfigFromOptions(opts SessionHygieneOptions) usecase.HygieneConfig {'
       - 'server/app/server.go:hygiene:            sessionHygieneConfigFromOptions(opts.SessionHygiene),'
-      - 'cli/cmd/startup.go:func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {'
+      - 'cli/cmd/startup_options.go:func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {'
       - 'web/src/services/agent/contextSaving.ts:export type SessionHygiene = {'
       - 'web/src/services/agent/contextSaving.ts:export async function compactSession('
       - 'web/src/services/agent/contextSaving.ts:  compact_pending: boolean;'
@@ -14353,7 +14353,7 @@ groups:
       - 'server/internal/controlsync/ui_mirror_test.go:func TestUIMirrorDoesNotActivateWhenServerTooOld(t *testing.T) {'
       - 'server/internal/controlsync/ui_mirror_test.go:func TestUIMirrorConcurrentSyncHasSingleWinner(t *testing.T) {'
       - 'server/internal/api/http_frontend_serve_test.go:func TestServingStaticDirFollowsProviderAtRequestTime(t *testing.T) {'
-      - 'server/app/control_sync_test.go:func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {'
+      - 'server/app/control_sync_edge_test.go:func TestControlSyncAppliesMirrorStaticDirOnlyOnEdge(t *testing.T) {'
       - 'server/app/workspace_static_dir_test.go:func TestHandlerDefaultsCarryStaticDirProvider(t *testing.T) {'
       - 'web/src/shared/syncConflicts.ts:export function conflictEditPayload('
       - 'web/src/shared/syncConflicts.ts:export function parseConflictEdit('
@@ -15134,8 +15134,8 @@ groups:
       - 'server/internal/update/service.go:// 静默自动更新（见 auto_install.go）：默认关闭，由 Windows 安装包显式打开。'
       - 'server/internal/agent/pool.go:func (p *Pool) HasAnyActiveUse() bool {'
       - 'server/app/server.go:updateSvc.SetBusyProbe(sharedPool.HasAnyActiveUse)'
-      - 'server/app/server.go:UpdateAutoInstall bool'
-      - 'cli/cmd/startup.go:func updateAutoInstall(cfg startupConfig) bool {'
+      - 'server/app/server_options.go:UpdateAutoInstall bool'
+      - 'cli/cmd/startup_options.go:func updateAutoInstall(cfg startupConfig) bool {'
       - 'cli/cmd/startup_update_test.go:func TestUpdateAutoInstallDefaultsOff(t *testing.T) {'
       - 'cli/cmd/startup_update_test.go:func TestServerOptionsCarryUpdateAutoInstall(t *testing.T) {'
       - 'internal/deploy/setup.go:const SetupTrailerMagic uint32 = 0x4D465353 // "MFSS"'
@@ -15554,9 +15554,9 @@ groups:
     anchors:
       - 'server/internal/agent/fold/config.go:// DrainEndpoint has no separate knob: one fold event drains every candidate'
       - 'server/internal/agent/fold/config.go:keep_tail_tokens, 20k by default — is both the drain endpoint and what'
-      - 'cli/cmd/startup.go:log.Printf("[live-compact] target_tokens is deprecated; using %d as keep_tail_tokens", *live.TargetTokens)'
-      - 'cli/cmd/startup.go:log.Printf("[live-compact] target_tokens is deprecated and ignored: keep_tail_tokens=%d wins over target_tokens=%d", *live.KeepTailTokens, *live.TargetTokens)'
-      - 'server/cmd/mindfs-server/main.go:case *live.KeepTailTokens != *live.TargetTokens:'
+      - 'cli/cmd/startup_apply.go:log.Printf("[live-compact] target_tokens is deprecated; using %d as keep_tail_tokens", *live.TargetTokens)'
+      - 'cli/cmd/startup_apply.go:log.Printf("[live-compact] target_tokens is deprecated and ignored: keep_tail_tokens=%d wins over target_tokens=%d", *live.KeepTailTokens, *live.TargetTokens)'
+      - 'cli/cmd/startup_apply.go:case *live.KeepTailTokens != *live.TargetTokens:'
       - 'cli/cmd/startup_config_test.go:func TestLiveCompactTargetTokensIsDeprecatedKeepTailAlias('
       - 'docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
 
@@ -15633,7 +15633,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene.go:func hygieneContextLimit(cfg HygieneConfig, window int) int {'
       - 'server/internal/api/usecase/session_hygiene.go:rec.activeSeconds = 0'
       - 'server/app/session_hygiene.go:defaultHygieneContextPercent = 70'
-      - 'cli/cmd/startup.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
+      - 'cli/cmd/startup_options.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
       - 'docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
@@ -17052,7 +17052,7 @@ groups:
       - 'cli/cmd/node_name.go:func primaryFromConfig(configPath string) string {'
       - 'cli/cmd/init_config.go:func runInitConfigCommand(args []string) (bool, error) {'
       - 'cli/cmd/service_task_windows.go:func runServiceTaskCommand(args []string) (bool, error) {'
-      - 'cli/cmd/mindfs.go:if handled, err := runNodeNameCommand(os.Args[1:]); handled {'
+      - 'cli/cmd/mindfs_entry.go:if handled, err := runNodeNameCommand(args); handled {'
       - 'internal/configfile/configfile.go:func Update(path string, mutate func(map[string]any) error) error {'
       - 'server/internal/config/configfile.go:return configfile.Update(path, mutate)'
       - 'Makefile:WINDOWS_SETUP_EXE ?= $(DIST_DIR)/mindfs_$(VERSION)_windows_amd64-setup.exe'
@@ -18659,7 +18659,7 @@ groups:
       - 'internal/profile/profile.go:PreviousGoodProfile string'
       - 'internal/profile/validate.go:func roleForFile(path string) (string, error) {'
       - 'cli/cmd/profile.go:func runProfileCommand(args []string, stdout io.Writer) (bool, error) {'
-      - 'cli/cmd/startup.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfigWithSelection(path string) (startupConfig, profile.Selection, error) {'
       - 'cli/cmd/control_sync.go:tokenFile = filepath.Join(sel.TokenDir, controlSyncTokenFileName)'
       - 'cli/cmd/autostart.go:{"--config", configPath},'
       - 'server/cmd/mindfs-server/main.go:boot, err := store.ResolveForBoot("")'
@@ -18704,7 +18704,7 @@ groups:
       - 'server/internal/controlsync/pairing.go:func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile string) error {'
       - 'internal/profile/profile.go:func (s *Store) activeNameBestEffort() string {'
       - 'cli/cmd/startup.go:func rollbackStartupFailure(boot startupProfile, ready <-chan struct{}, cause error) error {'
-      - 'cli/cmd/startup.go:func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {'
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfigReadOnly(path string) (startupConfig, startupProfile, error) {'
       - 'cli/cmd/startup.go:func prepareServiceBoot(boot startupProfile, cfg startupConfig, nodeRole, certFlag, keyFlag string, useTLS bool) (serviceBootOptions, error) {'
       - 'cli/cmd/startup_profile_boot_test.go:func TestReadOnlyStartupConfigHasNoProfileSideEffects(t *testing.T) {'
       - 'server/internal/api/http_local_test.go:func TestLocalWriteGuards(t *testing.T) {'
@@ -18922,10 +18922,10 @@ groups:
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferTargetSyncAuthorized(r *http.Request) bool {'
       - 'server/internal/api/http_local.go:func (h *HTTPHandler) handleLocalTransferAccept(w http.ResponseWriter, r *http.Request) {'
       - 'server/app/transfer_accept.go:func (a *localAdmin) AcceptTransfer(ctx context.Context, req api.LocalTransferAcceptRequest) (api.LocalTransferAcceptResult, error) {'
-      - 'server/app/transfer_accept.go:func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {'
-      - 'server/app/transfer_accept.go:func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {'
-      - 'server/app/transfer_accept.go:func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManifest) error {'
-      - 'cli/cmd/startup.go:app.RecoverTransfer(context.Background(), configDir)'
+      - 'server/app/transfer_accept_recover.go:func RecoverTransfer(ctx context.Context, configDir string) (bool, error) {'
+      - 'server/app/transfer_accept_recover.go:func recoverUndecidedTransfer(ctx context.Context, store *profile.Store, path string, manifest *transferManifest) (bool, error) {'
+      - 'server/app/transfer_accept_apply.go:func (a *localAdmin) applyCommitted(ctx context.Context, manifest *transferManifest) error {'
+      - 'cli/cmd/startup_config_load.go:app.RecoverTransfer(context.Background(), configDir)'
       - 'server/internal/controlsync/store_prune_test.go:func TestPruneDoesNotFabricateGapAfterSnapshotHighHead(t *testing.T) {'
       - 'server/internal/controlsync/store_import.go:pruned_through_rev = 0'
       - 'server/internal/controlsync/store_import_test.go:func TestImportSnapshotResetsPrunedWatermark(t *testing.T) {'
@@ -20401,3 +20401,47 @@ groups:
       - 'server/internal/controlsync/store_bindings_write.go:func (s *Store) UpsertBinding'
       - 'server/internal/controlsync/store_transfers_commit.go:func (s *Store) CommitTransfer'
       - 'server/internal/controlsync/ui_mirror_prune.go:func (m *UIMirror) writePointer'
+  - id: G-VD
+    title: "组合根与启动配置按职责拆分（app/cli/server cmd）"
+    kind: arch
+    symptom: "无用户可见变化；纯文件职责拆分，行为与调用顺序不变。"
+    why: "fork 中 server/app 装配、transfer 接收流程、cli/cmd 启动配置与 server 端启动配置都远高于 500 行硬线；拆分后仍需保持 fork 的启动/传输定制（profile 选择、control sync 选项、transfer 恢复、live-compact 选项）逐字保留，合上游时缺失会丢定制。"
+    files:
+      - server/app/control_sync_test.go
+      - server/app/control_sync_edge_test.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/app/transfer_accept.go
+      - server/app/transfer_accept_recover.go
+      - server/app/transfer_accept_http.go
+      - server/app/transfer_accept_apply.go
+      - server/app/transfer_accept_test.go
+      - server/app/transfer_accept_recover_test.go
+      - server/cmd/mindfs-server/main.go
+      - server/cmd/mindfs-server/main_config.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - cli/cmd/startup_options.go
+      - cli/cmd/startup_config_load.go
+      - cli/cmd/startup_config_test.go
+      - cli/cmd/startup_config_feishu_test.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/mindfs_entry.go
+      - cli/cmd/mindfs_globals.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/app/control_sync_edge_test.go
+      - server/app/transfer_accept_recover_test.go
+      - cli/cmd/startup_config_feishu_test.go
+    anchors:
+      - 'server/app/server_options.go:type StartOptions struct {'
+      - 'server/app/transfer_accept_recover.go:func RecoverTransfer('
+      - 'server/app/transfer_accept_http.go:func (a *localAdmin) transferHTTP('
+      - 'server/app/transfer_accept_apply.go:func (a *localAdmin) applyCommitted('
+      - 'server/cmd/mindfs-server/main_config.go:func applyStartupConfig('
+      - 'cli/cmd/startup_apply.go:func applyStartupConfig('
+      - 'cli/cmd/startup_options.go:func sessionHygieneOptions('
+      - 'cli/cmd/startup_config_load.go:func loadStartupConfig('
+      - 'cli/cmd/mindfs_entry.go:func handleCLICommands('
