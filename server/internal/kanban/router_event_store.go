@@ -33,50 +33,7 @@ func migrateRouterEventTable(db *sql.DB) error {
 	if db == nil {
 		return errors.New("router event migration requires a database")
 	}
-	_, err := db.Exec(`
-CREATE TABLE IF NOT EXISTS router_events (
-  id                 TEXT PRIMARY KEY,
-  root_id            TEXT NOT NULL,
-  task_id            TEXT NOT NULL,
-  run_id             TEXT NOT NULL DEFAULT '',
-  kind               TEXT NOT NULL,
-  instance_key       TEXT NOT NULL,
-  unique_key         TEXT NOT NULL,
-  user_activity_id   TEXT NOT NULL DEFAULT '',
-  turn_id            TEXT NOT NULL DEFAULT '',
-  parent_turn_id     TEXT NOT NULL DEFAULT '',
-  chain_depth        INTEGER NOT NULL DEFAULT 0,
-  source_decision_id TEXT NOT NULL DEFAULT '',
-  attempt            INTEGER NOT NULL DEFAULT 0,
-  event_schema       TEXT NOT NULL DEFAULT '',
-  category           TEXT NOT NULL DEFAULT '',
-  subtype            TEXT NOT NULL DEFAULT '',
-  parent_event_id    TEXT NOT NULL DEFAULT '',
-  node_id            TEXT NOT NULL DEFAULT '',
-  execution_segment  TEXT NOT NULL DEFAULT '',
-  agent              TEXT NOT NULL DEFAULT '',
-  harness            TEXT NOT NULL DEFAULT '',
-  model              TEXT NOT NULL DEFAULT '',
-  trigger            TEXT NOT NULL DEFAULT '',
-  purpose            TEXT NOT NULL DEFAULT '',
-  summary            TEXT NOT NULL DEFAULT '',
-  artifact_ref       TEXT NOT NULL DEFAULT '',
-  payload_json       TEXT NOT NULL DEFAULT '{}',
-  step_id            TEXT NOT NULL DEFAULT '',
-  step_kind          TEXT NOT NULL DEFAULT '',
-  step_seq           INTEGER NOT NULL DEFAULT 0,
-  status             TEXT NOT NULL,
-  claimed_by         TEXT NOT NULL DEFAULT '',
-  claimed_at         TEXT NOT NULL DEFAULT '',
-  completed_at       TEXT NOT NULL DEFAULT '',
-  last_error         TEXT NOT NULL DEFAULT '',
-  created_at         TEXT NOT NULL,
-  updated_at         TEXT NOT NULL,
-  UNIQUE(unique_key)
-);
-CREATE INDEX IF NOT EXISTS idx_router_events_pending ON router_events(status, created_at, id);
-CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, created_at);
-`)
+	_, err := db.Exec(schemaRouterEventsDDL)
 	if err != nil {
 		return err
 	}

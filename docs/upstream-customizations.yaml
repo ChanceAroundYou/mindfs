@@ -8488,7 +8488,7 @@ groups:
       - server/internal/kanban/router_types.go:func (c RouterConfig) Normalized() RouterConfig
       - server/internal/kanban/router_tools.go:const routerActionBodyMaxBytes = 4 * 1024
       - server/internal/kanban/router_brief.go:func buildSituationBrief(
-      - server/internal/kanban/router_store.go:UNIQUE(task_id, turn_id)
+      - server/internal/kanban/schema.go:UNIQUE(task_id, turn_id)
       - server/internal/api/router_runtime.go:RunRouterTurn
       - server/internal/api/router_runtime.go:func (s *AppContext) ensureRouterSession(
       - server/internal/api/http_router.go:func (h *HTTPHandler) handleTaskRouterDecisions(
@@ -11274,7 +11274,7 @@ groups:
       - 'server/internal/kanban/service_completion.go:func (s *Service) commitCompletion('
       - 'server/internal/kanban/service_completion.go:func (s *Service) blockCompletion('
       - 'server/internal/kanban/service_completion.go:func completionGapLines('
-      - 'server/internal/kanban/task_store_migrate.go:CREATE TABLE IF NOT EXISTS task_completion ('
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_completion ('
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteComplete('
       - 'server/internal/kanban/service_activities.go:svc.SetCompletionApplier(s)'
       - 'server/internal/kanban/activity_service.go:completion CompletionApplier'
@@ -12156,7 +12156,7 @@ groups:
       - 'server/internal/kanban/workflow_acceptance.go:func evaluateAcceptanceItems('
       - 'server/internal/kanban/workflow_acceptance.go:func markAcceptanceVerified(report CompletionReport) CompletionReport {'
       - 'server/internal/kanban/acceptance_store.go:func (s *TaskStore) ReplaceAcceptanceItems('
-      - 'server/internal/kanban/task_store_migrate.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS task_acceptance_items ('
       - 'server/internal/kanban/service_completion.go:acceptance.bump_rework.error'
       - 'server/internal/kanban/service_completion_verifier.go:report.Contract && !report.AcceptanceNeedsVerification'
       - 'server/internal/kanban/router_prompt.md:router_record_acceptance(items)'
@@ -15214,7 +15214,7 @@ groups:
       - 'server/internal/api/stream_hub_pending.go:state.ToolCalls = 0'
       - 'server/internal/api/stream_hub_replay.go:state.ToolCalls++'
       - 'server/internal/api/appcontext_task_flags.go:ToolCalls:  pending.ToolCalls,'
-      - 'server/internal/kanban/router_store.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
+      - 'server/internal/kanban/schema.go:had_tool_calls         INTEGER NOT NULL DEFAULT 0'
       - 'server/internal/kanban/router_event_brief.go:"tool_calls",'
       - 'server/internal/kanban/router_coordinate_turn.go:HadToolCalls: event.Kind == RouterEventTurnSettled &&'
       - 'server/internal/kanban/service_turn_settled.go:"tool_calls":        in.ToolCalls,'
@@ -19607,7 +19607,7 @@ groups:
       - server/internal/kanban/team_role_test.go
       - server/internal/kanban/team_runtime_test.go
     anchors:
-      - 'server/internal/kanban/router_event_store.go:CREATE TABLE IF NOT EXISTS router_events'
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_events'
       - 'server/internal/kanban/router_event_types.go:type RouterEventKind string'
       - 'server/internal/kanban/task_store_workflow_events.go:type WorkflowRunEvent struct'
       - 'server/internal/kanban/workflow_types.go:type WorkflowRun struct'
@@ -19621,12 +19621,12 @@ groups:
       - 'web/src/components/task/runGraphModel.ts:export function buildRunGraphLayout'
       - 'web/src/components/task/RunGroupView.tsx:function workflowName('
       - 'server/internal/api/http_workflow_node_runs.go:WorkflowSource string'
-      - 'server/internal/kanban/router_event_store.go:parent_turn_id     TEXT NOT NULL DEFAULT'
+      - 'server/internal/kanban/schema.go:parent_turn_id     TEXT NOT NULL DEFAULT'
       - 'server/internal/kanban/router_event_store.go:uniqueKey += "\x00" + ev.TurnID + "\x00" + ev.StepID'
       - 'server/internal/kanban/router_run_projection.go:type RouterStep struct'
       - 'server/internal/api/scheduled_workflow.go:workflow_version_id required: scheduled tasks must pin a published workflow version'
       - 'web/src/shared/scheduledTaskTypes.ts:export function hasRunnableWorkflow'
-      - 'server/internal/kanban/router_store.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
+      - 'server/internal/kanban/schema.go:CREATE TABLE IF NOT EXISTS router_launch_effects'
       - 'server/internal/kanban/router_store.go:var ErrRouterLaunchKindMismatch'
       - 'server/internal/kanban/router_store.go:func (s *RouterStore) BeginRouteLaunch'
       - 'server/internal/kanban/activity_route_apply.go:var routeLaunchGuards'
@@ -20156,3 +20156,34 @@ groups:
       - 'docs/agent/rules/backend/file-size-baseline.txt:后端 Go 文件 500 行硬线的棘轮基线'
       - 'docs/agent/rules/backend/TODO.md:2026-12-03 复核：改为棘轮基线'
       - 'docs/agent/rules/frontend/file-size.md:2026-12-03 补：CSS 之前不在门禁内'
+  - id: G-US
+    title: kanban schema 与迁移单一归属
+    kind: arch
+    symptom: "建表语句散在 8+ 个文件：task_activities 与 continue_requests 各有两份 CREATE、列集不同，先执行者决定最终 schema；迁移顺序与列集没有任何单一真相，新增一列要同步改两到三处。"
+    why: "上游把这些 DDL 内联在各 store 文件里，合上游时按上游重排顺序会让「先 CREATE 赢」的表得到与既有库不同的列集。集中到 schema.go 后，建表只有一份、迁移顺序由 schema_migrations 记录，golden 测试钉住新库与旧窄 DDL 库迁移后列集/索引一致。"
+    files:
+      - server/internal/kanban/schema.go
+      - server/internal/kanban/task_store_migrate.go
+      - server/internal/kanban/task_store_comments.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/service_outbox.go
+      - server/internal/kanban/router_store.go
+      - server/internal/kanban/router_event_store.go
+      - server/internal/kanban/task_store_workflow_run_schema.go
+      - server/internal/kanban/task_store_workflow_events.go
+      - server/internal/kanban/worktree_registry.go
+      - server/internal/kanban/service_engine.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/schema_test.go
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/service_outbox_test.go
+    anchors:
+      - 'server/internal/kanban/schema.go:const schemaTaskActivitiesDDL'
+      - 'server/internal/kanban/schema.go:const schemaOutboxDDL'
+      - 'server/internal/kanban/schema.go:func ensureSchemaMigrations'
+      - 'server/internal/kanban/schema_test.go:func TestSchemaMigrationConvergesLegacyAndFresh'
+      - 'server/internal/kanban/schema_test.go:func TestCanonicalTablesKeepEveryHistoricColumn'
+      - 'server/internal/kanban/task_store_migrate.go:recordSchemaMigration(s.db, schemaStepTasks)'

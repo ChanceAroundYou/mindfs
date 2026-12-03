@@ -32,15 +32,14 @@
 673	server/internal/controlsync/ui_mirror_test.go
 592	server/internal/kanban/activity_route_apply.go
 685	server/internal/kanban/activity_service.go
-647	server/internal/kanban/activity_store.go
+619	server/internal/kanban/activity_store.go
 573	server/internal/kanban/activity_store_test.go
 598	server/internal/kanban/router_coordinate_turn.go
 621	server/internal/kanban/router_event_sources.go
 743	server/internal/kanban/router_event_sources_test.go
-715	server/internal/kanban/router_event_store.go
+672	server/internal/kanban/router_event_store.go
 555	server/internal/kanban/router_event_store_test.go
 1235	server/internal/kanban/router_route_test.go
-556	server/internal/kanban/router_store.go
 677	server/internal/kanban/router_tools.go
 507	server/internal/kanban/router_turn_settled_test.go
 567	server/internal/kanban/router_workflow_publish_test.go

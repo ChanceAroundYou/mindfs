@@ -14,32 +14,12 @@ import (
 var ErrCommentConflict = errors.New("comment id conflict: different author or body")
 
 func (s *TaskStore) migrateComments() error {
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS task_activities (
-	id TEXT NOT NULL,
-	task_id TEXT NOT NULL,
-	type TEXT NOT NULL DEFAULT 'user_comment',
-	author TEXT NOT NULL DEFAULT '',
-	role TEXT NOT NULL DEFAULT '',
-	body TEXT NOT NULL DEFAULT '',
-	workflow_choice TEXT NOT NULL DEFAULT 'empty',
-	workflow_version_id TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	PRIMARY KEY (task_id, id)
-);
-CREATE TABLE IF NOT EXISTS continue_requests (
-	request_id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	comment_id TEXT NOT NULL,
-	status TEXT NOT NULL DEFAULT 'queued',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE (task_id, comment_id)
-);
-CREATE INDEX IF NOT EXISTS idx_task_activities_task_created ON task_activities(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_continue_requests_task ON continue_requests(task_id, created_at);
-`)
-	if err != nil {
+	// 建表语句集中在 schema.go：这里用最宽的 canonical 版本（task_activities 含
+	// root_id/status/...，continue_requests 含 A3 富列），不再各自写一份窄版本。
+	if _, err := s.db.Exec(schemaTaskActivitiesDDL); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(schemaOutboxDDL); err != nil {
 		return err
 	}
 	// WP-03 (A3) 的 Outbox 富列：A1 的 continue_requests 建表时还没有这些列，
@@ -48,6 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_continue_requests_task ON continue_requests(task_
 	// session_key/message/author/workflow_choice/prev_attempt_id），合并后必缺一列。
 	// 以 A1 的 request_id 主键为 canonical（G-KP 已发布），把 A3 的富列逐列 ALTER 补齐，
 	// 全部幂等（duplicate column name 忽略），存量行读作空串/默认值，与改造前行为一致。
+	// canonical 建表已含全部列；这段 ALTER 只服务由旧窄 DDL 建立的库。
 	alters := []string{
 		`ALTER TABLE continue_requests ADD COLUMN root_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE continue_requests ADD COLUMN node_run_id TEXT NOT NULL DEFAULT ''`,

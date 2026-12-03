@@ -55,35 +55,7 @@ func NewActivityStore(db *sql.DB) *ActivityStore {
 // migrateTaskActivities 是计划中 006_task_activities.sql 的等价迁移：
 // 建表（幂等）+ 为旧库补齐对话模型需要的列与索引。可重复执行。
 func migrateTaskActivities(db *sql.DB) error {
-	if _, err := db.Exec(`
-CREATE TABLE IF NOT EXISTS task_activities (
-	id TEXT NOT NULL,
-	task_id TEXT NOT NULL,
-	type TEXT NOT NULL DEFAULT 'user_comment',
-	author TEXT NOT NULL DEFAULT '',
-	role TEXT NOT NULL DEFAULT '',
-	body TEXT NOT NULL DEFAULT '',
-	workflow_choice TEXT NOT NULL DEFAULT 'empty',
-	workflow_version_id TEXT NOT NULL DEFAULT '',
-	root_id TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT '',
-	summary TEXT NOT NULL DEFAULT '',
-	severity TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	payload_json TEXT NOT NULL DEFAULT '',
-	tool_use_id TEXT NOT NULL DEFAULT '',
-	run_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	reply_to_id TEXT NOT NULL DEFAULT '',
-	router_decision_id TEXT NOT NULL DEFAULT '',
-	purpose TEXT NOT NULL DEFAULT '',
-	ordinal INTEGER NOT NULL DEFAULT 0,
-	hidden INTEGER NOT NULL DEFAULT 0,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL DEFAULT '',
-	last_output_at TEXT NOT NULL DEFAULT '',
-	PRIMARY KEY (task_id, id)
-);`); err != nil {
+	if _, err := db.Exec(schemaTaskActivitiesDDL); err != nil {
 		return err
 	}
 	// 旧库逐列补齐。全部幂等（duplicate column name 忽略），存量行读作空串，

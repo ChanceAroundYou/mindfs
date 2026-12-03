@@ -63,6 +63,8 @@
 ### 2026-12-03 复核：改为棘轮基线（当前口径）
 
 2026-11-22 之后没有继续执行硬线，实际超线文件增至 **51 个**（32 个生产、19 个测试）。
+2026-12-03 把 kanban 的建表语句抽到 `schema.go` 后，`router_store.go`（556 → 488）
+降到线下并从基线删除，现为 **50 个**（31 个生产、19 个测试）。
 逐条清单在 [file-size-baseline.txt](file-size-baseline.txt)：`TestAllGoFilesStayBelowTheHardLine`
 （`server/internal/api/workspace_test.go`）读它执行棘轮——
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。

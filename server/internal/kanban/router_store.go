@@ -20,75 +20,7 @@ const routerTimeLayout = time.RFC3339Nano
 // migrateRouterTables 建 Router 三张表。可重复执行；旧库升级后三表为空，
 // 行为与改造前完全一致。
 func migrateRouterTables(db *sql.DB) error {
-	_, err := db.Exec(`
-CREATE TABLE IF NOT EXISTS router_sessions (
-  scope        TEXT NOT NULL,
-  owner_id     TEXT NOT NULL,
-  root_id      TEXT NOT NULL,
-  session_key  TEXT NOT NULL,
-  agent        TEXT NOT NULL DEFAULT '',
-  model        TEXT NOT NULL DEFAULT '',
-  effort       TEXT NOT NULL DEFAULT '',
-  config_dir   TEXT NOT NULL DEFAULT '',
-  cwd          TEXT NOT NULL DEFAULT '',
-  prompt_hash  TEXT NOT NULL DEFAULT '',
-  status       TEXT NOT NULL,
-  last_error   TEXT NOT NULL DEFAULT '',
-  last_turn_at TEXT NOT NULL DEFAULT '',
-  created_at   TEXT NOT NULL,
-  updated_at   TEXT NOT NULL,
-  PRIMARY KEY (scope, owner_id)
-);
-CREATE TABLE IF NOT EXISTS router_decisions (
-  id                     TEXT PRIMARY KEY,
-  task_id                TEXT NOT NULL,
-  root_id                TEXT NOT NULL,
-  scope                  TEXT NOT NULL DEFAULT 'task',
-  owner_id               TEXT NOT NULL DEFAULT '',
-  user_activity_id       TEXT NOT NULL DEFAULT '',
-  placeholder_activity_id TEXT NOT NULL DEFAULT '',
-  trigger_kind           TEXT NOT NULL,
-  trigger_ref            TEXT NOT NULL DEFAULT '',
-  had_tool_calls         INTEGER NOT NULL DEFAULT 0,
-  router_session_key     TEXT NOT NULL DEFAULT '',
-  turn_id                TEXT NOT NULL,
-  brief_hash             TEXT NOT NULL DEFAULT '',
-  brief_json             TEXT NOT NULL DEFAULT '{}',
-  actions_json           TEXT NOT NULL DEFAULT '[]',
-  status                 TEXT NOT NULL,
-  applied_seq            INTEGER NOT NULL DEFAULT 0,
-  legacy_action_json     TEXT NOT NULL DEFAULT '',
-  agreement              TEXT NOT NULL DEFAULT '',
-  error                  TEXT NOT NULL DEFAULT '',
-  latency_ms             INTEGER NOT NULL DEFAULT 0,
-  prompt_tokens          INTEGER NOT NULL DEFAULT 0,
-  completion_tokens      INTEGER NOT NULL DEFAULT 0,
-  created_at             TEXT NOT NULL,
-  updated_at             TEXT NOT NULL,
-  UNIQUE(task_id, turn_id)
-);
-CREATE INDEX IF NOT EXISTS idx_router_decisions_task_created ON router_decisions(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_router_decisions_status ON router_decisions(status, updated_at);
-CREATE TABLE IF NOT EXISTS router_task_state (
-  task_id            TEXT PRIMARY KEY,
-  root_id            TEXT NOT NULL,
-  active_kind        TEXT NOT NULL DEFAULT '',
-  active_ref_id      TEXT NOT NULL DEFAULT '',
-  active_activity_id TEXT NOT NULL DEFAULT '',
-  updated_at         TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS router_launch_effects (
-  decision_id  TEXT NOT NULL,
-  seq          INTEGER NOT NULL,
-  kind         TEXT NOT NULL,
-  started      INTEGER NOT NULL DEFAULT 0,
-  activity_id  TEXT NOT NULL DEFAULT '',
-  run_id       TEXT NOT NULL DEFAULT '',
-  created_at   TEXT NOT NULL,
-  started_at   TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (decision_id, seq)
-);
-`)
+	_, err := db.Exec(schemaRouterTablesDDL)
 	if err != nil {
 		return err
 	}

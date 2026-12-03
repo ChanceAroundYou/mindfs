@@ -19,33 +19,7 @@ func (s *TaskStore) migrateWorkflowRuns() error {
 	if err := s.migrateWorkflowRunsDropTaskUnique(); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS workflow_runs (
- id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
- revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
- node_states_json TEXT NOT NULL DEFAULT '{}', node_outputs_json TEXT NOT NULL DEFAULT '{}',
- selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
- loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- integration_branch TEXT NOT NULL DEFAULT '',
- triggered_by TEXT NOT NULL DEFAULT '', activity_id TEXT NOT NULL DEFAULT '',
- session_key TEXT NOT NULL DEFAULT '', holds_used INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task ON workflow_runs(task_id);
-CREATE INDEX IF NOT EXISTS idx_workflow_runs_task_created ON workflow_runs(task_id,created_at DESC);
-CREATE TABLE IF NOT EXISTS workflow_node_runs (
- id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
- iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
- agent TEXT NOT NULL DEFAULT '', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
- capability_basis TEXT NOT NULL DEFAULT '',
- session_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}',
- output_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT '', finished_at TEXT NOT NULL DEFAULT '',
- prev_attempt_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- worktree_id TEXT NOT NULL DEFAULT '', worktree_path TEXT NOT NULL DEFAULT '', worktree_branch TEXT NOT NULL DEFAULT '',
- not_before TEXT NOT NULL DEFAULT '', last_output_at TEXT NOT NULL DEFAULT '',
- UNIQUE(run_id,node_id,loop_path,iteration,attempt)
-);
-CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_id,created_at);
-`)
+	_, err := s.db.Exec(schemaWorkflowRunsDDL)
 	if err != nil {
 		return err
 	}

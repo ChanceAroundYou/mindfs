@@ -70,20 +70,7 @@ type WorkflowRunEvent struct {
 }
 
 func (s *TaskStore) migrateWorkflowRunEvents() error {
-	_, err := s.db.Exec(`
-CREATE TABLE IF NOT EXISTS workflow_run_events (
-	run_id TEXT NOT NULL,
-	seq INTEGER NOT NULL,
-	type TEXT NOT NULL,
-	node_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	attempt INTEGER NOT NULL DEFAULT 0,
-	payload_json TEXT NOT NULL DEFAULT '{}',
-	created_at TEXT NOT NULL,
-	PRIMARY KEY (run_id, seq)
-);
-CREATE INDEX IF NOT EXISTS idx_workflow_run_events_node ON workflow_run_events(run_id, node_id, node_run_id, seq);
-`)
+	_, err := s.db.Exec(schemaWorkflowRunEventsDDL)
 	return err
 }
 

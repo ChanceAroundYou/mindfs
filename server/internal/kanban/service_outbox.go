@@ -27,48 +27,7 @@ import (
 // 如果这里还写 id 主键，一旦它先跑，后续所有按 request_id 的查询（A1 留言、A3 队列、
 // 启动恢复）都会因列不存在而失败。写成同一份就没有先后依赖。
 func EnsureOutboxTables(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `
-CREATE TABLE IF NOT EXISTS continue_requests (
-	request_id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	comment_id TEXT NOT NULL,
-	root_id TEXT NOT NULL DEFAULT '',
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	author TEXT NOT NULL DEFAULT '',
-	workflow_choice TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'recorded',
-	prev_attempt_id TEXT NOT NULL DEFAULT '',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	UNIQUE(task_id, comment_id)
-);
-CREATE TABLE IF NOT EXISTS node_runs (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	root_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'active',
-	attempt INTEGER NOT NULL DEFAULT 1,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS outbox_items (
-	id TEXT PRIMARY KEY,
-	task_id TEXT NOT NULL,
-	request_id TEXT NOT NULL,
-	node_run_id TEXT NOT NULL DEFAULT '',
-	session_key TEXT NOT NULL DEFAULT '',
-	message TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL DEFAULT 'recorded',
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_continue_requests_task ON continue_requests(task_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_outbox_items_task_status ON outbox_items(task_id, status, created_at);
-CREATE INDEX IF NOT EXISTS idx_node_runs_task ON node_runs(task_id, created_at);
-`)
+	_, err := db.ExecContext(ctx, schemaOutboxDDL)
 	return err
 }
 
