@@ -1,0 +1,107 @@
+package kanban
+
+import (
+	"context"
+	"sync"
+)
+
+// workflowParallelBranchLimit 是一批并发推进的只读节点上限。只读 Agent 节点
+// 不写工作树，并发的主要成本是上游模型额度与事件流；上限保持小而有界。
+const workflowParallelBranchLimit = 4
+
+// parallelReadyNodes 从当前就绪前沿里挑出可以同批推进的节点：全部是只读 Agent
+// 节点时最多并发 workflowParallelBranchLimit 个。写节点（writes_workspace 默认
+// 为 true）不参与并发——共享主树上的写必须串行，独立 worktree 的合并也由
+// writer gate 串行化；混合前沿（含写节点、条件或人工门）保持原串行顺序。
+// loop 正在迭代时整批让路。
+func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []WorkflowNode {
+	if s == nil || run == nil || !s.ParallelBranches() || len(ready) < 2 {
+		return nil
+	}
+	if _, ok := runningWorkflowLoopNode(run); ok {
+		return nil
+	}
+	batch := make([]WorkflowNode, 0, len(ready))
+	for _, id := range ready {
+		node, ok := run.Graph.node(id)
+		if !ok || node.Kind != NodeKindAgent {
+			return nil
+		}
+		// 混合前沿（含写节点、条件或人工门）保持原串行顺序，不改变既有语义。
+		if WorkflowNodeWorkspaceOf(node).WritesWorkspace {
+			return nil
+		}
+		batch = append(batch, node)
+		if len(batch) >= workflowParallelBranchLimit {
+			break
+		}
+	}
+	if len(batch) < 2 {
+		return nil
+	}
+	return batch
+}
+
+// runReadyNodeBatch 并发执行一批只读 Agent 节点。每个 goroutine 持有独立的
+// Run 快照：节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会在并行时
+// 数据竞争。各节点只写自己的 NodeRun 与自己的状态键，冲突重试后收敛。
+func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *WorkflowRun, nodes []WorkflowNode) error {
+	nodeRuns := make([]NodeRun, len(nodes))
+	for i, node := range nodes {
+		nr, err := s.workflowAttemptForReadyNode(ctx, store, run, node)
+		if err != nil {
+			return err
+		}
+		nodeRuns[i] = nr
+	}
+	errs := make([]error, len(nodes))
+	var wg sync.WaitGroup
+	for i, node := range nodes {
+		i, node := i, node
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			clone := cloneWorkflowRunForParallel(run)
+			_, errs[i] = s.RunWorkflowNodeAttempt(ctx, store, clone, node, nodeRuns[i])
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cloneWorkflowRunForParallel 复制 Run 里会被节点收尾改写的映射；Graph 与
+// LoopState 是只读快照，并行批次不推进 loop，保持共享。
+func cloneWorkflowRunForParallel(run *WorkflowRun) *WorkflowRun {
+	if run == nil {
+		return nil
+	}
+	clone := *run
+	clone.NodeStates = cloneStringMap(run.NodeStates)
+	clone.SelectedRoutes = cloneStringMap(run.SelectedRoutes)
+	if run.NodeOutputs != nil {
+		clone.NodeOutputs = make(map[string]map[string]any, len(run.NodeOutputs))
+		for k, v := range run.NodeOutputs {
+			clone.NodeOutputs[k] = v
+		}
+	}
+	return &clone
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}

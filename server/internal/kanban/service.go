@@ -46,6 +46,9 @@ type Service struct {
 	// nil = 默认开启（2026-11-17 用户决策：默认并行 + 总开关）。任务内仍串行；
 	// 关闭后恢复全局独占，任何时刻只有一个任务能写同一物理树。
 	parallelMainTree *bool
+	// parallelBranches 控制同一轮 Run 内多个就绪的只读分支是否并发执行。
+	// nil / false = 默认关闭：driver 一轮只推进一个节点。
+	parallelBranches *bool
 
 	mu     sync.Mutex
 	stores map[string]*TaskStore
@@ -280,6 +283,27 @@ func (s *Service) ParallelMainTree() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.parallelMainTree == nil || *s.parallelMainTree
+}
+
+// SetParallelBranches 打开/关闭「同一轮 Run 内只读分支并发执行」。装配期调一次；
+// 未调用时为关。写节点不参与并发，仍由 writer gate 与 driver 串行推进。
+func (s *Service) SetParallelBranches(enabled bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.parallelBranches = &enabled
+	s.mu.Unlock()
+}
+
+// ParallelBranches 报告只读分支并发是否开启；零值 Service 返回 false。
+func (s *Service) ParallelBranches() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.parallelBranches != nil && *s.parallelBranches
 }
 
 // SetWorkflowNodeRunner 挂上 Workflow Agent 节点执行端口。装配期调一次。

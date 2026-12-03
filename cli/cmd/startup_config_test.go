@@ -254,6 +254,31 @@ func TestWorkflowParallelMainTreeConfigPrecedence(t *testing.T) {
 	}
 }
 
+// 只读分支并发：默认关闭，config.json 可以打开；显式 flag 永远胜出。
+func TestWorkflowParallelBranchesConfigPrecedence(t *testing.T) {
+	writeConfig(t, `{"workflow":{"parallel_branches":true}}`)
+
+	cfg, err := loadStartupConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := false
+	if err := applyStartupConfig(cfg, map[string]bool{}, startupFlags{WorkflowParallelBranches: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled {
+		t.Fatal("workflow.parallel_branches=true 没有落到 flag 变量上")
+	}
+
+	enabled = false
+	if err := applyStartupConfig(cfg, map[string]bool{"workflow-parallel-branches": true}, startupFlags{WorkflowParallelBranches: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+	if enabled {
+		t.Fatal("显式 flag（未打开）应胜出，却被文件里的 true 覆盖")
+	}
+}
+
 func TestLiveCompactConfigPrecedence(t *testing.T) {
 	writeConfig(t, `{"live_compact":{"mode":"shadow","keep_rounds":5,"keep_tail_tokens":40000,"min_block_tokens":3000,"min_body_bytes":2048,"max_drift_messages":64}}`)
 

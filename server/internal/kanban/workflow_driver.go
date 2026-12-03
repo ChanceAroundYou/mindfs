@@ -89,6 +89,12 @@ func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, task
 			}
 			return s.projectWorkflowTaskStatus(ctx, store, run)
 		}
+		if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {
+			if err := s.runReadyNodeBatch(ctx, store, run, batch); err != nil {
+				return err
+			}
+			continue
+		}
 		node, ok := run.Graph.node(ready[0])
 		if !ok {
 			return fmt.Errorf("engine returned unknown ready node %q", ready[0])

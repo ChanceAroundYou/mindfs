@@ -20314,3 +20314,49 @@ groups:
       - 'web/src/components/file/AgentConfigPopover.tsx:agentConfigActionRowStyle, alignItems: "center"'
       - 'web/src/components/file/AgentConfigProviderActions.tsx:flexWrap: "wrap"'
       - 'web/src/components/agent/ProviderModelSelect.tsx:style?: React.CSSProperties;'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VA
+    title: "同一轮 Run 内只读 Agent 分支并发执行（默认关闭）"
+    kind: feature
+    symptom: >-
+      fork 出来的多个只读分析/调研节点在运行视图里逐个执行，总耗时等于各分支之和；
+      用户打开 `workflow.parallel_branches` 后，同一前沿上的只读 Agent 节点最多 4 个
+      并发推进。写节点、条件、人工门与 loop 迭代仍按原顺序串行，开关关闭时行为与
+      串行版本完全一致。
+    why: >-
+      必须保留：① 就绪前沿必须全部是 `writes_workspace=false` 的 Agent 节点才成批，
+      混入写节点/条件/人工门或 loop 迭代中一律回落串行，避免读节点读到写了一半的树；
+      ② 每个并发节点持有独立 Run 快照（NodeStates/NodeOutputs/SelectedRoutes 复制），
+      节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会数据竞争；③ 写节点不进
+      批次，共享主树写继续由 WriterGate 的 task 级锁串行、独立树合并由 node writer
+      gate 串行；④ 开关 `workflow.parallel_branches` 与 CLI flag 默认关闭，config.json
+      可显式打开，显式 flag 胜出；⑤ 并发收益受会话策略约束：默认 `session_reuse_policy=run` 的同批节点共用一条会话，
+      agent 层会话互斥，实际仍逐轮执行；需要真正同时跑时节点须显式 `always_new` /
+      `per_node`（独立 worktree 节点已自动 always_new），开关不偷偷改会话策略。合上游时
+      若被覆盖，多分支仍在 driver 里串行推进。
+    files:
+      - server/internal/kanban/workflow_parallel.go
+      - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/workflow_parallel_test.go
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_config_test.go
+      - docs/superpowers/plans/2026-12-03-parallel-readonly-branches.md
+    tests:
+      - server/internal/kanban/workflow_parallel_test.go
+      - cli/cmd/startup_config_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parallel.go:const workflowParallelBranchLimit = 4'
+      - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes'
+      - 'server/internal/kanban/workflow_parallel.go:func cloneWorkflowRunForParallel'
+      - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
+      - 'server/internal/kanban/service.go:func (s *Service) ParallelBranches() bool {'
+      - 'cli/cmd/mindfs.go:"workflow-parallel-branches"'
+      - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRunsReadOnlyNodesConcurrently'
