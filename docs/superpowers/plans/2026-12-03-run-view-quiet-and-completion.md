@@ -43,6 +43,9 @@ S3 噪音治理与 S4 完成判定简化。S2（并行执行）不在本轮范�
   → diagnostic；复核中提示 → progress。
 - 动作组合被白名单/形状校验拒掉时自动重跑一次（校验错误附在 brief 后）；修好照常
   应用，仍失败只留一条 info 级诊断说明，不再整轮标红。
+- 节点静默超时复用既有监管链（G-NQ）：直连回合水位 10 分钟不动允许重开一次，之后
+  只剩 notify/escalate；工作流节点停摆经两次空闲观测后发 `run_stalled`，当轮工具提供
+  retry_node / cancel_node（跳过下游）/ cancel_run（停止）/ escalate。本轮不重复实现。
 
 ## 验收
 
