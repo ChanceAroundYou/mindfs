@@ -2,7 +2,7 @@
 
 > Scope IDs: G-RD（claimed 2026-11-24T16:33Z）
 
-Status: Active
+Status: 已合入 v0.5.7-2000（commit 571e15ca；2026-12-04 只读复核）
 
 ## Goal
 
