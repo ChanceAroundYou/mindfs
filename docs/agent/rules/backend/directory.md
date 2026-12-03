@@ -23,5 +23,5 @@ cli/cmd/                发布二进制入口 + 启动配置（StartOptions.Role
    handler 禁止直调 `manager.go` 细节，禁止跨域包直调。
 2. **账户走哪**：新增 handler 只从 `ScopedRouter` 获取本账户实例；
    StreamHub 每账户独立，禁跨账户共享。
-3. **控制面/数据面**：`nodeinfo.ControlPlanePrefixes()` 是唯一判据；新增端点必须先定面，
+3. **控制面/数据面**：`nodeinfo.ControlPlanePrefixes()` 供枚举，`nodeinfo.IsControlPlane(path)` 作判定；新增端点必须先定面，
    控制面走 `controlPath`，数据面跟 `nodeId`。`role_test.go` 钉住"数据面端点不在表内"。

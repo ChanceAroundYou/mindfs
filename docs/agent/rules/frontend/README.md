@@ -13,7 +13,7 @@
 | `data-flow.md` | 单向数据流 | 服务端为准，WS 增量合并 |
 | `reuse.md` | 复用原则 | 2 次就抽，就近优先 |
 | `testing.md` | 测试规范 | 新复用件必须带测试，切 Vitest |
-| `database.md` | 数据库与数据结构 | 只增不改 + 惰性迁移 |
+| `database.md` | 数据库与数据结构 | 状态合并与退役列契约（正文见 backend/data-ownership.md） |
 | `i18n.md` | 国际化 | 双语键集不许漂移，禁硬编码文案 |
 | `reviewer-checklist.md` | reviewer 执行指南 | 按表打勾，红灯挡合并 |
 | `roles.md` | 节点角色归一 | `/health.role` 唯一来源，`/` 403 不是 worker，未知值不标角色 |
