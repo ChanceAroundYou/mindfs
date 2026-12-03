@@ -62,6 +62,9 @@ type sharedServices struct {
 	// parallelMainTree 是共享主树并行开关（nil = 默认开启）。每账户的 Kanban
 	// 实例必须拿到同一个值。
 	parallelMainTree *bool
+	// parallelBranches 是同一轮 Run 内只读分支并发开关（nil/false = 关闭）。
+	// 每账户的 Kanban 实例必须拿到同一个值。
+	parallelBranches *bool
 	// feishu 是外部通道（nil = 未配置）。整个进程一份：卡片状态与点击监听都只有
 	// 一份，账户靠卡片里的 AccountID 区分。
 	feishu *feishu.Service
@@ -81,6 +84,10 @@ type sharedServices struct {
 
 func (s sharedServices) parallelMainTreeEnabled() bool {
 	return s.parallelMainTree == nil || *s.parallelMainTree
+}
+
+func (s sharedServices) parallelBranchesEnabled() bool {
+	return s.parallelBranches != nil && *s.parallelBranches
 }
 
 // feishuRelayConfig 是从 StartOptions 收敛出的进程级飞书中继身份。
@@ -400,6 +407,7 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	services.Kanban.SetWorkflowCommentSender(services)
 	services.Kanban.SetWriterGate(m.shared.writerGate)
 	services.Kanban.SetParallelMainTree(m.shared.parallelMainTreeEnabled())
+	services.Kanban.SetParallelBranches(m.shared.parallelBranchesEnabled())
 	services.Kanban.SetRouterConfig(m.shared.routerConfig)
 	// 自动选择 workflow 与 Router 共用 agent/model；未配置 agent 时保持旧回退。
 	services.Kanban.SetWorkflowLLM(api.NewWorkflowLLMClient(services, m.shared.routerConfig.Agent, m.shared.routerConfig.Model))

@@ -20223,7 +20223,8 @@ groups:
       人工门拒绝回执收进详情页默认收起的「诊断 (N)」，且不整片标红；复核中提示不进入
       对话流。动作组合被白名单/形状校验拒掉时先自动重跑一次（把校验错误附在 brief 后），
       修好照常应用；仍失败才留一条 info 级诊断说明，不再整轮标红。同一任务不会因为自愈
-      过程反复刷出红色失败。
+      过程反复刷出红色失败。修复回合如果落到了另一个会话，决策记住修复所在的会话，
+      下一轮不会退回旧会话丢掉修复上下文。
     why: >-
       自愈过程（补做轮、复核、重试）发生时，过去每条都写成 attention 并顶到卡片上，
       严重程度还是 warning/error，导致正在正常推进的任务看起来满屏故障。层级只决定
@@ -20268,12 +20269,13 @@ groups:
       - 'server/internal/kanban/service_completion_verifier.go:ActivityClassProgress'
       - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
       - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
+      - 'server/internal/kanban/router_coordinate_turn.go:decision.RouterSessionKey = result.SessionKey'
       - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
       - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
       - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
 
   - id: G-UZ
-    title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层宽度"
+    title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层排版"
     kind: fix
     symptom: >-
       安卓 App 里设置页标题落进状态栏、关闭键被挡住；九个分区是横向滚动的胶囊，一屏只看得到三四个；
@@ -20286,8 +20288,9 @@ groups:
       env(safe-area-inset-*) 恒为 0；只写 env() 会在真机上重新顶进状态栏。九个分区在 1080px 宽的
       手机上必须一屏可见，不能依赖横向滚动。设置页的 Agent 列表数据过去只由文件树菜单的
       openAgentLifecycleFlow 填充，设置页自己从不拉取，删掉挂载拉取就会退回「暂无 Agent 配置」。
-      Agent 配置浮层是绝对定位在文件树 header 内的，窄屏下会变成窄条；fork 用 portal 到 body 的
-      受限宽居中卡片（不是全屏页）解决，合上游时若按上游的绝对定位浮层恢复，手机上会重新变成窄条。
+      Agent 配置浮层是绝对定位在文件树 header 内的，用户明确要求保持原地弹出（不要全屏、
+      不要居中卡片）；合上游时若把这一段改成 portal / 居中弹层，手机上就不是从菜单下展开的浮层。
+      浮层处理的是「窄屏不被挤成一条」：供应商行允许换行、单按钮行占满整行。
     files:
       - web/src/components/settings/SettingsPage.css
       - web/src/components/settings/AgentSettingsSection.tsx
@@ -20313,10 +20316,63 @@ groups:
       - 'web/src/components/file/useAgentConfigFlowTransitions.ts:const loadAgentLifecycleAgents = useCallback'
       - 'web/src/components/file/FileTree.tsx:loadAgentLifecycleAgents,'
       - 'web/src/components/file/AgentLifecyclePopover.tsx:embedded = false,'
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:useNarrowViewport(700)'
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:return createPortal('
-      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:maxWidth: "520px"'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:position: "absolute"'
       - 'web/src/components/file/AgentConfigPopover.tsx:gridTemplateColumns: "1fr"'
       - 'web/src/components/file/AgentConfigPopover.tsx:agentConfigActionRowStyle, alignItems: "center"'
       - 'web/src/components/file/AgentConfigProviderActions.tsx:flexWrap: "wrap"'
       - 'web/src/components/agent/ProviderModelSelect.tsx:style?: React.CSSProperties;'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VA
+    title: "同一轮 Run 内只读 Agent 分支并发执行（默认关闭）"
+    kind: feature
+    symptom: >-
+      fork 出来的多个只读分析/调研节点在运行视图里逐个执行，总耗时等于各分支之和；
+      用户打开 `workflow.parallel_branches` 后，同一前沿上的只读 Agent 节点最多 4 个
+      并发推进。写节点、条件、人工门与 loop 迭代仍按原顺序串行，开关关闭时行为与
+      串行版本完全一致。
+    why: >-
+      必须保留：① 就绪前沿必须全部是 `writes_workspace=false` 的 Agent 节点才成批，
+      混入写节点/条件/人工门或 loop 迭代中一律回落串行，避免读节点读到写了一半的树；
+      ② 每个并发节点持有独立 Run 快照（NodeStates/NodeOutputs/SelectedRoutes 复制），
+      节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会数据竞争；③ 写节点不进
+      批次，共享主树写继续由 WriterGate 的 task 级锁串行、独立树合并由 node writer
+      gate 串行；④ 开关 `workflow.parallel_branches` 与 CLI flag 默认关闭，config.json
+      可显式打开，显式 flag 胜出；⑤ 并发收益受会话策略约束：默认 `session_reuse_policy=run` 的同批节点共用一条会话，
+      agent 层会话互斥，实际仍逐轮执行；需要真正同时跑时节点须显式 `always_new` /
+      `per_node`（独立 worktree 节点已自动 always_new），开关不偷偷改会话策略；
+      ⑥ 配额挂起的节点不能被并发批提前放行：批次里有一个节点仍在 hold 窗口内就整批
+      回落串行，由既有 hold 判定决定等待；⑦ 批内节点收尾跳过任务级投影
+      （`workflowBatchProjectionKey`），否则先落定的分支会看到同级仍是 pending，
+      在兄弟分支还在跑时提前把回复结算成 failed/完成；批次落定后由 driver 统一投影
+      一次。合上游时若被覆盖，多分支仍在 driver 里串行推进。
+    files:
+      - server/internal/kanban/workflow_parallel.go
+      - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/workflow_parallel_test.go
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_config_test.go
+      - docs/superpowers/plans/2026-12-03-parallel-readonly-branches.md
+    tests:
+      - server/internal/kanban/workflow_parallel_test.go
+      - cli/cmd/startup_config_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parallel.go:const workflowParallelBranchLimit = 4'
+      - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes'
+      - 'server/internal/kanban/workflow_parallel.go:func cloneWorkflowRunForParallel'
+      - 'server/internal/kanban/workflow_parallel.go:type workflowBatchProjectionKey struct{}'
+      - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
+      - 'server/internal/kanban/workflow_executor.go:if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
+      - 'server/internal/kanban/service.go:func (s *Service) ParallelBranches() bool {'
+      - 'cli/cmd/mindfs.go:"workflow-parallel-branches"'
+      - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRunsReadOnlyNodesConcurrently'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRespectNodeHold'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains'

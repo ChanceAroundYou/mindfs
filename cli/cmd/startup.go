@@ -232,10 +232,12 @@ type startupLiveCompactHarnessConfig struct {
 	CacheTTLSeconds  *int  `json:"cache_ttl_seconds"`
 }
 
-// startupWorkflowConfig 是工作流执行的节点本地开关。不配置 = 默认值（并行开启）。
+// startupWorkflowConfig 是工作流执行的节点本地开关。不配置 = 默认值（主树并行开启）。
 type startupWorkflowConfig struct {
 	// ParallelMainTree 控制没有独立 worktree 的任务是否共用主树并行写。
 	ParallelMainTree *bool `json:"parallel_main_tree"`
+	// ParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。默认关闭。
+	ParallelBranches *bool `json:"parallel_branches"`
 }
 
 // startupTaskConfig 是新任务派发的默认 Agent/模型。不配置时由 app 归一化为
@@ -296,6 +298,7 @@ type startupFlags struct {
 	TaskModel *string
 
 	WorkflowParallelMainTree *bool
+	WorkflowParallelBranches *bool
 
 	LiveCompactMode               *string
 	LiveCompactKeepRounds         *int
@@ -669,6 +672,10 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 	if flags.WorkflowParallelMainTree != nil && !explicit["workflow-parallel-main-tree"] &&
 		cfg.Workflow != nil && cfg.Workflow.ParallelMainTree != nil {
 		*flags.WorkflowParallelMainTree = *cfg.Workflow.ParallelMainTree
+	}
+	if flags.WorkflowParallelBranches != nil && !explicit["workflow-parallel-branches"] &&
+		cfg.Workflow != nil && cfg.Workflow.ParallelBranches != nil {
+		*flags.WorkflowParallelBranches = *cfg.Workflow.ParallelBranches
 	}
 	if live := cfg.LiveCompact; live != nil {
 		if flags.LiveCompactMode != nil && live.Mode != nil && !explicit["live-compact-mode"] {

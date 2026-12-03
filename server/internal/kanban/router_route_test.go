@@ -33,6 +33,8 @@ type scriptedRouterAgent struct {
 	err      error
 	final    string
 	sessions []string
+	// sessionKeys 非空时按回合返回不同的会话键（用于验证修复回合换了会话后的回写）。
+	sessionKeys []string
 }
 
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -40,6 +42,10 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	calls := append([]scriptedRouterCall(nil), a.calls...)
 	if a.turn < len(a.steps) {
 		calls = append([]scriptedRouterCall(nil), a.steps[a.turn]...)
+	}
+	sessionKey := "router-route-test"
+	if a.turn < len(a.sessionKeys) && a.sessionKeys[a.turn] != "" {
+		sessionKey = a.sessionKeys[a.turn]
 	}
 	a.turn++
 	err := a.err
@@ -72,7 +78,7 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 		final = "空回合"
 	}
 	return RouterAgentResult{
-		SessionKey: "router-route-test",
+		SessionKey: sessionKey,
 		FinalText:  final,
 		Meta:       RouterTurnMeta{FinalText: final, PromptTokens: 11, CompletionTokens: 5},
 	}, nil

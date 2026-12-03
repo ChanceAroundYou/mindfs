@@ -105,6 +105,9 @@ type StartOptions struct {
 	// WorkflowParallelMainTree 控制没有独立 worktree 的任务是否共用主树并行写。
 	// 入口 flag 默认 true；config.json 的 workflow.parallel_main_tree 可关闭。
 	WorkflowParallelMainTree bool
+	// WorkflowParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。
+	// 入口 flag 与 workflow.parallel_branches 均默认关闭。
+	WorkflowParallelBranches bool
 	// LiveCompact 是节点本地的上下文活压缩配置。空值 = off。
 	// 入口传字符串/整数，app 再转成 proxy.LiveCompactConfig，原因同 Router。
 	LiveCompactMode             string
@@ -410,6 +413,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		worktree:           opts.Worktree,
 		sessionMaintenance: opts.SessionMaintenance,
 		parallelMainTree:   &opts.WorkflowParallelMainTree,
+		parallelBranches:   &opts.WorkflowParallelBranches,
 		feishu:             feishuChannel,
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
 		relayInstanceID:    relayInstanceID(opts.Relay),

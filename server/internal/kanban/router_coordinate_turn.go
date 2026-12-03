@@ -386,6 +386,9 @@ func (rs *RouterService) finishCoordinateEventTurn(
 			latency += repair.latency
 			result = mergeRepairedRouterResult(result, repair.result)
 			actions = repair.actions
+			if result.SessionKey != "" {
+				decision.RouterSessionKey = result.SessionKey
+			}
 			normalizeCoordinateSayPurposes(actions)
 			decision.LatencyMS = latency
 			decision.PromptTokens = result.Meta.PromptTokens

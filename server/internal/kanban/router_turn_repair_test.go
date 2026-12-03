@@ -46,6 +46,39 @@ func TestRejectedTurnGetsOneBoundedRepair(t *testing.T) {
 	}
 }
 
+// 修复回合如果落到了另一个会话，decision 要记住修复所在的会话，
+// 否则下一轮会回到旧会话，丢掉修复回合的上下文。
+func TestRepairTurnSessionKeyFollowsRepair(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.agent.steps = [][]scriptedRouterCall{
+		{
+			{tool: "router_say", args: map[string]any{"body": "第一版结论"}},
+			{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+		},
+		{
+			{tool: "router_say", args: map[string]any{"body": "修正后的结论"}},
+		},
+	}
+	f.agent.sessionKeys = []string{"router-before-repair", "router-after-repair"}
+	f.addUserActivity(t, "uact-session")
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "repair-session", UserActivityID: "uact-session"})
+	if _, err := f.router.ConsumeRouterEvents(ctx, now); err != nil {
+		t.Fatalf("ConsumeRouterEvents: %v", err)
+	}
+	f.waitEvent(t, ev.ID, RouterEventDone)
+
+	decisions := f.decisions(t, "task-1")
+	if len(decisions) != 1 || decisions[0].Status != RouterDecisionApplied {
+		t.Fatalf("decisions = %+v, want one applied decision after repair", decisions)
+	}
+	if decisions[0].RouterSessionKey != "router-after-repair" {
+		t.Fatalf("router_session_key = %q, want router-after-repair", decisions[0].RouterSessionKey)
+	}
+}
+
 // 修复也失败时：仍然只留一条中性说明，不把整轮标成 error。
 func TestUnrepairableTurnLeavesOneNeutralNotice(t *testing.T) {
 	ctx := context.Background()
