@@ -16166,7 +16166,7 @@ groups:
       - "server/internal/kanban/router_tool_session_maintenance.go:func (e *routerToolEnv) sessionMaintenanceTool"
       - "server/internal/sessionmaintenance/images.go:func CleanImagesWithOptions"
       - "server/internal/sessionmaintenance/rescue.go:func PreviewRescue"
-      - "server/internal/sessionmaintenance/rescue.go:const defaultAttachmentThreshold"
+      - "server/internal/sessionmaintenance/adapter.go:const defaultAttachmentThreshold"
       - "server/internal/sessionmaintenance/adapter.go:SupportsPurge() bool"
       - "server/internal/sessionmaintenance/pid_windows.go:func pidAlive"
       - "server/app/session_maintenance_sweeper.go:runtimeTicker := time.NewTicker(worktree.sweepInterval())"
