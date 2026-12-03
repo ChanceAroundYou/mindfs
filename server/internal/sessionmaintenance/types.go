@@ -29,7 +29,9 @@ type SessionReport struct {
 	RootID          string `json:"root_id,omitempty"`
 	ProjectName     string `json:"project_name,omitempty"`
 	SessionName     string `json:"session_name,omitempty"`
-	Unsupported     string `json:"unsupported,omitempty"`
+	// ModifiedAt 是转录文件 mtime（Unix 毫秒），只读；前端用它把最近写入的会话排在前面。
+	ModifiedAt  int64  `json:"modified_at,omitempty"`
+	Unsupported string `json:"unsupported,omitempty"`
 	Error           string `json:"error,omitempty"`
 }
 

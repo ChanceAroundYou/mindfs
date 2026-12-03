@@ -122,16 +122,46 @@ export function SessionHeaderMenu({
           }}
         >
           <div style={{ padding: "6px 8px 9px", borderBottom: "1px solid var(--border-color)", display: "flex", flexDirection: "column", gap: 4 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", letterSpacing: "0.02em" }}>
-              {t("sessionHealth.identity")}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", letterSpacing: "0.02em" }}>
+                {t("sessionHealth.identity")}
+              </span>
+              <button
+                type="button"
+                onClick={copyIdentity}
+                title={identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
+                aria-label={identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
+                style={{
+                  width: "24px",
+                  height: "24px",
+                  padding: 0,
+                  border: "none",
+                  borderRadius: "6px",
+                  background: "transparent",
+                  color: identityCopied ? "var(--status-good, #15803d)" : "var(--text-secondary)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                {identityCopied ? (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 13 4 4L19 7" />
+                  </svg>
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                  </svg>
+                )}
+              </button>
             </div>
             {identityRow(t("sessionHealth.identityNode"), nodeLabel)}
             {identityRow(t("sessionHealth.identityProject"), projectName)}
             {identityRow(t("sessionHealth.identitySession"), sessionName)}
             {identityRow(t("sessionHealth.identityNumber"), identityNumber)}
-            <button type="button" onClick={copyIdentity} style={{ ...menuItemStyle, justifyContent: "center", marginTop: 2 }}>
-              {identityCopied ? t("sessionHealth.copied") : t("sessionHealth.copyIdentity")}
-            </button>
           </div>
           <button type="button" onClick={() => {
               closeMenu();
@@ -166,7 +196,14 @@ export function SessionHeaderMenu({
             type="button"
             onClick={() => {
               closeMenu();
-              window.dispatchEvent(new CustomEvent(SESSION_HEALTH_EVENT));
+              // 带着当前会话身份打开体检：首屏聚焦当前会话，其余收进次级入口。
+              window.dispatchEvent(
+                new CustomEvent(SESSION_HEALTH_EVENT, {
+                  detail: sessionKey
+                    ? { sessionKey, rootId: rootId ?? undefined, nodeId, agent, running, projectName, sessionName }
+                    : undefined,
+                }),
+              );
             }}
             style={menuItemStyle}
           >

@@ -3,6 +3,8 @@ import { test } from "vitest";
 import { rawReadFileSync } from "./source-map.mjs";
 import {
   agentDisplayName,
+  filterHealthRows,
+  focusHealthRow,
   formatMaintenanceBytes,
   groupMaintenanceEntries,
   groupRuntimeIssues,
@@ -16,6 +18,7 @@ import {
   maintenanceStatus,
   mergeHealthRows,
   runtimeIssueClassLabel,
+  sortHealthRows,
   sumRescuePreviews,
   summarizeMaintenance,
 } from "../src/shared/sessionMaintenance.ts";
@@ -27,6 +30,7 @@ const service = read("../src/services/session/sessionMaintenanceApi.ts");
 const hook = read("../src/hooks/useSessionMaintenance.ts");
 const sessionPanel = read("../src/components/session/SessionMaintenancePanel.tsx");
 const healthPanel = read("../src/components/app/SessionHealthPanel.tsx");
+const headerMenu = read("../src/components/session/SessionHeaderMenu.tsx");
 const fileMenu = read("../src/components/file/FileTreeHeaderOverlays.tsx");
 const appRoot = read("../src/app/AppRootView.tsx");
 const zh = read("../src/i18n/locales/zh-CN-sessions.ts");
@@ -150,7 +154,6 @@ test("三层拆分：视图只经 hook，事件名由 shared 唯一定义", () =
   assert.match(hook, /addEventListener\(\s*SESSION_MAINTENANCE_EVENT/);
   assert.match(hook, /addEventListener\(\s*SESSION_HEALTH_EVENT/);
   assert.match(sessionPanel, /new CustomEvent\(\s*SESSION_MAINTENANCE_EVENT/);
-  const headerMenu = read("../src/components/session/SessionHeaderMenu.tsx");
   assert.match(headerMenu, /new CustomEvent\(\s*SESSION_HEALTH_EVENT/);
   assert.doesNotMatch(fileMenu, /SESSION_HEALTH_EVENT/, "会话体检入口已迁到会话标题栏 ⋯ 菜单");
   assert.match(appRoot, /<SessionHealthPanel rootIds=\{managedRootIds\} \/>/);
@@ -284,4 +287,56 @@ test("面板先预览再执行：救援按钮不在预览出现前渲染", () =>
   assert.match(service, /maintenance\/rescue\/preview/);
   assert.match(service, /maintenance\/restore/);
   assert.match(hook, /previewSessionRescue/);
+});
+
+test("体检首屏聚焦当前会话：清洁会话也能取到，其他行不再混进首屏", () => {
+  const report = {
+    scanned: 3,
+    sessions: [
+      entry({ session_key: "clean-current", root_id: "r1", session_name: "Current" }),
+      entry({ session_key: "other", root_id: "r1", image_bytes: 10, modified_at: 1000 }),
+    ],
+  };
+  const focus = focusHealthRow(report, [], { sessionKey: "clean-current", rootId: "r1" });
+  assert.ok(focus, "clean current session must still be shown");
+  assert.equal(focus.sessionName, "Current");
+  assert.equal(focusHealthRow(report, [], null), null);
+  assert.equal(focusHealthRow(report, [], { sessionKey: "missing" }), null);
+});
+
+test("其他会话默认按最近写入排序，并可切到问题优先/按项目", () => {
+  const report = {
+    scanned: 4,
+    sessions: [
+      entry({ session_key: "old", root_id: "r", image_bytes: 1, modified_at: 100, project_name: "b" }),
+      entry({ session_key: "new", root_id: "r", image_bytes: 1, modified_at: 300, project_name: "a" }),
+      entry({ session_key: "err", root_id: "r", error: "boom", modified_at: 50, project_name: "c" }),
+    ],
+  };
+  const rows = mergeHealthRows(report, []);
+  assert.deepEqual(sortHealthRows(rows, "recent").map((row) => row.sessionKey), ["new", "old", "err"]);
+  assert.deepEqual(sortHealthRows(rows, "severity").map((row) => row.sessionKey), ["err", "new", "old"]);
+  assert.deepEqual(sortHealthRows(rows, "project").map((row) => row.projectName), ["a", "b", "c"]);
+});
+
+test("筛选只按负载类型收窄，不改变行身份", () => {
+  const rows = [
+    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "img", image_bytes: 10 })] }, [])[0],
+    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "att", attachment_bytes: 20 })] }, [])[0],
+    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "rt", runtime_missing: true })] }, [])[0],
+  ];
+  assert.deepEqual(filterHealthRows(rows, "all").map((row) => row.sessionKey), ["img", "att", "rt"]);
+  assert.deepEqual(filterHealthRows(rows, "images").map((row) => row.sessionKey), ["img"]);
+  assert.deepEqual(filterHealthRows(rows, "attachments").map((row) => row.sessionKey), ["att"]);
+  assert.deepEqual(filterHealthRows(rows, "runtime").map((row) => row.sessionKey), ["rt"]);
+});
+
+test("体检事件携带当前会话身份，复制入口是右上角图标按钮", () => {
+  assert.match(headerMenu, /new CustomEvent\(SESSION_HEALTH_EVENT,\s*\{[\s\S]*detail:/);
+  assert.match(headerMenu, /sessionKey,\s*rootId: rootId \?\? undefined,\s*nodeId,\s*agent,\s*running,\s*projectName,\s*sessionName/);
+  assert.match(headerMenu, /title=\{identityCopied \? t\("sessionHealth\.copied"\) : t\("sessionHealth\.copyIdentity"\)\}/);
+  assert.match(headerMenu, /aria-label=\{identityCopied \?/);
+  assert.doesNotMatch(headerMenu, /justifyContent: "center", marginTop: 2/);
+  assert.match(hook, /detail\?\.sessionKey \? detail : null/);
+  assert.match(healthPanel, /focusHealthRow/);
 });

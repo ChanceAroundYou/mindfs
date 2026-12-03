@@ -58,6 +58,7 @@ func Diagnose(entries []Entry, opts Options) Report {
 			}
 			stats := inspectTranscript(path)
 			item.Bytes, item.Lines = stats.bytes, stats.lines
+			item.ModifiedAt = stats.modifiedAt
 			item.ImageBytes, item.ImageBlocks = stats.imageBytes, stats.imageBlocks
 			item.AttachmentBytes, item.AttachmentItems = stats.attachmentBytes, stats.attachmentItems
 			if !adapter.SupportsImages() && stats.imageBlocks > 0 {
@@ -96,6 +97,7 @@ var imageBlockMarkers = [][]byte{
 type transcriptStats struct {
 	bytes           int64
 	lines           int
+	modifiedAt      int64
 	imageBytes      int64
 	imageBlocks     int
 	attachmentBytes int64
@@ -111,6 +113,7 @@ func inspectTranscript(path string) transcriptStats {
 		return stats
 	}
 	stats.bytes = info.Size()
+	stats.modifiedAt = info.ModTime().UnixMilli()
 	f, err := os.Open(path)
 	if err != nil {
 		return stats

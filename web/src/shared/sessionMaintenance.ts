@@ -21,6 +21,8 @@ export type MaintenanceEntry = {
   root_id?: string;
   project_name?: string;
   session_name?: string;
+  /** 转录文件 mtime（Unix 毫秒）；不支持的 harness 没有可信读数。 */
+  modified_at?: number;
   unsupported?: string;
   error?: string;
 };
@@ -98,6 +100,8 @@ export type SessionMaintenanceTarget = {
   nodeId?: string;
   agent?: string;
   running?: boolean;
+  projectName?: string;
+  sessionName?: string;
 };
 
 /** 一个会话只落一个分组；优先级按「越需要处理越靠前」排。 */
@@ -317,6 +321,7 @@ export type HealthRow = {
   agent: string;
   projectName?: string;
   sessionName?: string;
+  modifiedAt?: number;
   entry?: MaintenanceEntry;
   issue?: RuntimeIssue;
 };
@@ -351,6 +356,7 @@ export function mergeHealthRows(
         agent: patch.agent || existing.agent,
         projectName: patch.projectName ?? existing.projectName,
         sessionName: patch.sessionName ?? existing.sessionName,
+        modifiedAt: patch.modifiedAt ?? existing.modifiedAt,
         entry: patch.entry ?? existing.entry,
         issue: patch.issue ?? existing.issue,
       });
@@ -370,6 +376,7 @@ export function mergeHealthRows(
       agent: entry.agent,
       projectName: entry.project_name,
       sessionName: entry.session_name,
+      modifiedAt: entry.modified_at,
       entry,
     });
   }
@@ -389,6 +396,75 @@ export function mergeHealthRows(
         b.entry?.session_name ?? b.sessionName ?? b.sessionKey,
       ),
   );
+}
+
+/** 体检首屏只聚焦当前会话；这才是「以当前会话为中心」而不是把全量结果铺开。 */
+export function focusHealthRow(
+  report: MaintenanceReport | null,
+  issues: readonly RuntimeIssue[],
+  focus: { sessionKey?: string; rootId?: string } | null,
+): HealthRow | null {
+  const sessionKey = focus?.sessionKey?.trim();
+  if (!sessionKey) return null;
+  const sameSession = (rootId?: string) =>
+    !focus?.rootId || !rootId || rootId === focus.rootId;
+  const entry = (report?.sessions ?? []).find(
+    (item) => item.session_key === sessionKey && sameSession(item.root_id),
+  );
+  const issue = issues.find(
+    (item) => item.session_key === sessionKey && sameSession(item.root_id),
+  );
+  if (!entry && !issue) return null;
+  const rootId = focus?.rootId ?? entry?.root_id ?? issue?.root_id;
+  return {
+    key: healthRowKey(rootId, sessionKey),
+    sessionKey,
+    rootId,
+    agent: entry?.agent || issue?.agent || "",
+    projectName: entry?.project_name ?? issue?.project_name,
+    sessionName: entry?.session_name ?? issue?.session_name,
+    modifiedAt: entry?.modified_at,
+    entry,
+    issue,
+  };
+}
+
+export type HealthSortMode = "recent" | "severity" | "project";
+export type HealthFilter = "all" | "images" | "attachments" | "runtime";
+
+function healthRowName(row: HealthRow): string {
+  return row.entry?.session_name ?? row.sessionName ?? row.sessionKey;
+}
+
+/** 排序规则固定为「最近写入 → 问题严重度 → 项目/会话名」，不会按数组顺序随便截断。 */
+export function sortHealthRows(rows: readonly HealthRow[], mode: HealthSortMode): HealthRow[] {
+  const sorted = [...rows];
+  sorted.sort((a, b) => {
+    if (mode === "recent") {
+      const recent = (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0);
+      if (recent !== 0) return recent;
+    }
+    if (mode === "recent" || mode === "severity") {
+      const severity = healthRowRank(a) - healthRowRank(b);
+      if (severity !== 0) return severity;
+    }
+    return (
+      (a.projectName ?? "").localeCompare(b.projectName ?? "") ||
+      healthRowName(a).localeCompare(healthRowName(b))
+    );
+  });
+  return sorted;
+}
+
+export function healthRowMatchesFilter(row: HealthRow, filter: HealthFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "runtime") return !!row.issue || !!row.entry?.runtime_missing;
+  if (filter === "images") return !!row.entry?.image_bytes;
+  return !!row.entry?.attachment_bytes;
+}
+
+export function filterHealthRows(rows: readonly HealthRow[], filter: HealthFilter): HealthRow[] {
+  return rows.filter((row) => healthRowMatchesFilter(row, filter));
 }
 
 export type RescueTotals = {

@@ -65,7 +65,10 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
       window.addEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
       return () => window.removeEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
     }
-    const onHealth = () => {
+    const onHealth = (event: Event) => {
+      const detail = (event as CustomEvent<SessionMaintenanceTarget>).detail;
+      // 标题栏打开时带当前会话身份；侧栏入口没有 detail，此时不聚焦任何会话。
+      setTarget(detail?.sessionKey ? detail : null);
       setHealthOpen(true);
       setReport(null);
       setIssues([]);
