@@ -90,8 +90,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	promptHash := RouterPromptHash()
 	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
 	collector := newRouterTurnCollector(config)
-	env := &routerToolEnv{store: rs.taskStore(), brief: brief, collector: collector, transcripts: rs.service.routerTranscriptReader(), worktreeFinisher: rs.service, sessionMaintainer: rs.service.sessionMaintainer, sessionRepointer: rs.service.sessionRepointer,
-		supervisionMode: rs.service.RouterConfig().Supervision.Normalized().Mode}
+	env := rs.newRouterToolEnv(brief, collector)
 	timeout := config.TurnTimeout
 	if timeout <= 0 {
 		timeout = defaultRouterTurnTimeout
@@ -142,12 +141,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	// 事件回合这句是进度汇报，统一改写成 progress，再交给同一个应用层。
 	// 例外是结算回合自己写的总结：purpose=summary 已经过工具层校验（只有 Run 成功
 	// 结算才允许），改写它会让「本轮总结」退化成一条进度说明、也不再写结果摘要。
-	for i := range actions {
-		purpose := strings.TrimSpace(actions[i].Purpose)
-		if actions[i].Kind == RouterActionSay && purpose != "progress" && purpose != "summary" {
-			actions[i].Purpose = "progress"
-		}
-	}
+	normalizeCoordinateSayPurposes(actions)
 	rs.finishCoordinateEventTurn(ctx, config, promptHash, brief, decision, result, actions, latency, event)
 }
 
@@ -354,6 +348,17 @@ func (rs *RouterService) retryInterruptedTurnDecision(ctx context.Context, exist
 	return true
 }
 
+// normalizeCoordinateSayPurposes 把运行期事件回合里的 say 统一成汇报/收尾用途；
+// 事件回合不产生对话式回复。修复回合合成的新动作同样要过这一步。
+func normalizeCoordinateSayPurposes(actions []RouterAction) {
+	for i := range actions {
+		purpose := strings.TrimSpace(actions[i].Purpose)
+		if actions[i].Kind == RouterActionSay && purpose != "progress" && purpose != "summary" {
+			actions[i].Purpose = "progress"
+		}
+	}
+}
+
 // finishCoordinateEventTurn 复用 route 的「先落 actions、再按 seq 应用」路径，
 // 额外多一步运行期动作白名单，并在副作用成功之后才把事件标 done。
 func (rs *RouterService) finishCoordinateEventTurn(
@@ -375,6 +380,22 @@ func (rs *RouterService) finishCoordinateEventTurn(
 	validationErr := validateRouterActions(brief, actions, config)
 	if validationErr == nil {
 		validationErr = validateRuntimeEventActions(brief, actions, config)
+	}
+	if validationErr != nil && !isSupervisionBudgetError(validationErr) {
+		if repair, ok := rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr); ok {
+			latency += repair.latency
+			result = mergeRepairedRouterResult(result, repair.result)
+			actions = repair.actions
+			normalizeCoordinateSayPurposes(actions)
+			decision.LatencyMS = latency
+			decision.PromptTokens = result.Meta.PromptTokens
+			decision.CompletionTokens = result.Meta.CompletionTokens
+			decision.Actions = actions
+			validationErr = validateRouterActions(brief, actions, config)
+			if validationErr == nil {
+				validationErr = validateRuntimeEventActions(brief, actions, config)
+			}
+		}
 	}
 	if validationErr != nil {
 		errText := validationErr.Error()

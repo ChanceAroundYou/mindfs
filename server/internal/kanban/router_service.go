@@ -291,8 +291,7 @@ func (rs *RouterService) runRouterTurn(taskID string, trigger RouterTrigger) {
 	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
 
 	collector := newRouterTurnCollector(config)
-	env := &routerToolEnv{store: rs.taskStore(), brief: brief, collector: collector, transcripts: rs.service.routerTranscriptReader(), worktreeFinisher: rs.service, sessionMaintainer: rs.service.sessionMaintainer, sessionRepointer: rs.service.sessionRepointer,
-		supervisionMode: rs.service.RouterConfig().Supervision.Normalized().Mode}
+	env := rs.newRouterToolEnv(brief, collector)
 	timeout := config.TurnTimeout
 	if timeout <= 0 {
 		timeout = defaultRouterTurnTimeout
@@ -378,7 +377,17 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 		decision.CompletionTokens = result.Meta.CompletionTokens
 		rs.broadcast(decision)
 	}
-	if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
+	validationErr := validateRouterActions(brief, actions, config)
+	if validationErr != nil && !isSupervisionBudgetError(validationErr) {
+		if repair, ok := rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr); ok {
+			latency += repair.latency
+			result = mergeRepairedRouterResult(result, repair.result)
+			actions = repair.actions
+			decision.LatencyMS = latency
+			validationErr = validateRouterActions(brief, actions, config)
+		}
+	}
+	if validationErr != nil {
 		errText := validationErr.Error()
 		if updateErr := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionRejected, actions, decision.RouterSessionKey, RouterAgreementNoRouter, errText,
 			latency, result.Meta.PromptTokens, result.Meta.CompletionTokens); updateErr != nil {
@@ -450,6 +459,21 @@ func (rs *RouterService) taskStore() *TaskStore {
 		return nil
 	}
 	return store
+}
+
+// newRouterToolEnv 装配一轮的工具环境。collector 必须是本轮新建的：写工具只
+// 记录动作，不落副作用，修复回合因此可以安全地换一份 collector 重跑。
+func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *routerTurnCollector) *routerToolEnv {
+	return &routerToolEnv{
+		store:             rs.taskStore(),
+		brief:             brief,
+		collector:         collector,
+		transcripts:       rs.service.routerTranscriptReader(),
+		worktreeFinisher:  rs.service,
+		sessionMaintainer: rs.service.sessionMaintainer,
+		sessionRepointer:  rs.service.sessionRepointer,
+		supervisionMode:   rs.service.RouterConfig().Supervision.Normalized().Mode,
+	}
 }
 
 func (rs *RouterService) broadcast(decision *RouterDecision) {

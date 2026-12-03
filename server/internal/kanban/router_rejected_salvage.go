@@ -116,10 +116,10 @@ func (s *ActivityService) recordRejectedTurnNotice(
 		TaskID: decision.TaskID, RootID: decision.RootID,
 		Type: ActivityTypeAttention, Author: "system", Role: "system",
 		Status: ActivityStatusCompleted,
-		// 整轮决策被拒、动作一个都没执行：这是这一轮没做成，标 error；
-		// 用户需要知道并推一把，所以进 needs_you 层。
-		Severity: ActivitySeverityError,
-		Class:    ActivityClassNeedsYou,
+		// 已经自动修复过一次仍未通过：留一条中性说明，进诊断层而不是要人处理
+		// 的红色提醒。模型写下的结论若可救回会另有回复，用户不需要为此动手。
+		Severity: ActivitySeverityInfo,
+		Class:    ActivityClassDiagnostic,
 		Body:     rejectedTurnNoticeBody(reason, salvaged),
 	}
 	created, err := s.activities.InsertOrIgnore(ctx, act)
@@ -142,6 +142,6 @@ func rejectedTurnNoticeBody(reason string, salvaged bool) string {
 	} else {
 		b.WriteString("；这一轮也没有可保留的纯文本结论")
 	}
-	b.WriteString("。需要推进请在任务里说一句，或让 Router 用提问卡征得你的意见。")
+	b.WriteString("。这一轮已经自动重试过一次；若后续仍没有进展，可以在任务里说一句，或让 Router 用提问卡征得你的意见。")
 	return b.String()
 }

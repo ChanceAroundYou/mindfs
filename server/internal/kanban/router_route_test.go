@@ -24,8 +24,12 @@ type scriptedRouterCall struct {
 
 // scriptedRouterAgent 按脚本顺序调用 Router 写入工具，走真实工具收集/校验链路。
 type scriptedRouterAgent struct {
-	mu       sync.Mutex
-	calls    []scriptedRouterCall
+	mu    sync.Mutex
+	calls []scriptedRouterCall
+	// steps 非空时按回合依次取脚本（用于校验失败后的修复回合）；
+	// 用完后回落到 calls，既有用例不受影响。
+	steps    [][]scriptedRouterCall
+	turn     int
 	err      error
 	final    string
 	sessions []string
@@ -34,6 +38,10 @@ type scriptedRouterAgent struct {
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
 	a.mu.Lock()
 	calls := append([]scriptedRouterCall(nil), a.calls...)
+	if a.turn < len(a.steps) {
+		calls = append([]scriptedRouterCall(nil), a.steps[a.turn]...)
+	}
+	a.turn++
 	err := a.err
 	final := a.final
 	a.sessions = append(a.sessions, req.SessionKey)

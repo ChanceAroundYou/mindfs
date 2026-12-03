@@ -16522,8 +16522,10 @@ groups:
     why: |
       必须保留：task_activities 新增 severity 列（空串等价 info，存量行不迁移），
       TaskActivity 增加 Severity 字段并随 JSON 下发；各写入方按语义标注 ——
-      留言投递失败 / 复核不可用 / 决策整轮被拒 / 配额用尽 / 条件无法求值 = error，
+      留言投递失败 / 复核不可用 / 配额用尽 / 条件无法求值 = error，
       路由超时 / 复核未过或被打断 / 预算用尽 / 升级给人 = warning，其余通知 = info；
+      动作整轮被拒的说明行走 G-UV 的层级与自动修复：severity 为 info、class 为
+      diagnostic，不再标红。
       Router 的 notify_user 增加可选 severity 参数。前端 attention 分支用
       --text-secondary / --status-warn / --status-bad 三档着色正文，并只覆盖类型
       胶囊的文字颜色。取值沿用 ErrorSeverity 的 info/warning/error，不另造词汇。
@@ -20214,7 +20216,9 @@ groups:
       任务卡角标只显示需要用户动作的提醒（人工门、审批、真正 blocked、完成证据待确认、
       投递失败、条件求值失败）。补做轮、独立复核结论、额度等待、节点路线调整、动作被拒、
       人工门拒绝回执收进详情页默认收起的「诊断 (N)」，且不整片标红；复核中提示不进入
-      对话流。同一任务不会因为自愈过程反复刷出红色失败。
+      对话流。动作组合被白名单/形状校验拒掉时先自动重跑一次（把校验错误附在 brief 后），
+      修好照常应用；仍失败才留一条 info 级诊断说明，不再整轮标红。同一任务不会因为自愈
+      过程反复刷出红色失败。
     why: >-
       自愈过程（补做轮、复核、重试）发生时，过去每条都写成 attention 并顶到卡片上，
       严重程度还是 warning/error，导致正在正常推进的任务看起来满屏故障。层级只决定
@@ -20227,6 +20231,9 @@ groups:
       - server/internal/kanban/activity_route_supervision.go
       - server/internal/kanban/activity_route_node_admin.go
       - server/internal/kanban/router_rejected_salvage.go
+      - server/internal/kanban/router_turn_repair.go
+      - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_coordinate_turn.go
       - server/internal/kanban/service_completion.go
       - server/internal/kanban/service_completion_verifier.go
       - server/internal/kanban/workflow_comments.go
@@ -20244,6 +20251,8 @@ groups:
     tests:
       - server/internal/kanban/task_card_prompts_test.go
       - server/internal/kanban/workflow_node_quota_hold_test.go
+      - server/internal/kanban/router_turn_repair_test.go
+      - server/internal/kanban/router_route_test.go
       - web/tests/activity-quiet-default.test.mjs
       - web/tests/gate-waiting-consistency.test.mjs
     anchors:
@@ -20252,5 +20261,8 @@ groups:
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN class'
       - 'server/internal/kanban/task_card_prompts.go:(class = '''' OR class = ?)'
       - 'server/internal/kanban/service_completion_verifier.go:ActivityClassProgress'
+      - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
+      - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
+      - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
       - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
       - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
