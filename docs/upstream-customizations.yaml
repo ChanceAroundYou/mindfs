@@ -16563,7 +16563,7 @@ groups:
       - web/tests/activity-attention-inline.test.mjs
     anchors:
       - 'server/internal/kanban/types.go:ActivitySeverityWarning = "warning"'
-      - 'server/internal/kanban/activity_store.go:summary, severity, run_id, node_run_id, session_key'
+      - 'server/internal/kanban/activity_store.go:summary, severity, class, run_id, node_run_id, session_key'
       - 'server/internal/kanban/activity_route_supervision.go:func notifySeverity(raw string) string {'
       - 'server/internal/kanban/router_supervision_tools.go:"invalid severity %q (want info|warning|error)"'
       - 'web/src/components/task/ActivityMessage.tsx:export function attentionSeverityColor(severity: string | undefined): string {'
