@@ -190,7 +190,7 @@ mindfs /path/to/your/project  # manage a specific directory
 mindfs -addr :9000 /path/to/your/project  # custom port
 ```
 
-Open [http://localhost:7331](http://localhost:7331) in your browser.
+Open [http://localhost:7331/mindfs/](http://localhost:7331/mindfs/) in your browser. The default build serves under the `/mindfs` prefix; for a root deployment build with `MIND_FS_BASE=/ make build` and open `http://localhost:7331/`.
 
 #### HTTPS (TLS)
 
@@ -201,7 +201,7 @@ mindfs -tls
 mindfs -tls -addr :9000 /path/to/your/project
 ```
 
-Open [https://localhost:7331](https://localhost:7331) in your browser. The auto-generated certificate includes SANs for `localhost`, `127.0.0.1`, `::1`, and all non-loopback interface IPs, so LAN clients can connect without certificate name mismatches. Certificates are stored under the user config directory (e.g., `~/.config/mindfs/` on Linux).
+Open [https://localhost:7331/mindfs/](https://localhost:7331/mindfs/) in your browser. The auto-generated certificate includes SANs for `localhost`, `127.0.0.1`, `::1`, and all non-loopback interface IPs, so LAN clients can connect without certificate name mismatches. Certificates are stored under the user config directory (e.g., `~/.config/mindfs/` on Linux).
 
 Use custom certificate and key files:
 
@@ -280,7 +280,7 @@ mindfs -agent-config /path/to/agents.json
 | `-stop` | `false` | Stop the background service for the selected address. |
 | `-restart` | `false` | Stop the background service if present, then start it again. |
 | `-remove` | `false` | Remove `root` from the managed directory list. If the server is running, it is removed through the local API; otherwise it is removed from the local registry. |
-| `-config string` | empty | Read startup options from a JSON file. See [`config.json`](./config.json) for a template. Explicit command-line flags override file values. |
+| `-config string` | `<config-dir>/config.json` (when present) | Read startup options from a JSON file. Explicit command-line flags override file values. See [`config.json`](./config.json) for a template. |
 | `-agent-config string` | empty | Load one extra `agents.json` file. |
 | `-web-push` | `true` | Enable PWA Web Push notifications. VAPID keys are generated automatically on first start. |
 | `-notify-script string` | empty | Executable script for notification events. MindFS passes the JSON payload on stdin. |

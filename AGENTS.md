@@ -18,10 +18,10 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 
 | 代号 | 实际是 | 主机名 | 节点名 | 单元 | 监听 | 重启 |
 |---|---|---|---|---|---|---|
-| **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `xiaokubao` | `home` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
+| **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6；host `ubuntu`) / `xiaokubao` | `home` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `nnb` | `pc-wsl` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `xiaokubao` | `fn` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端（edge controller，旧称 pc-win） | `ssh pc` → 宿主 / `小哭包` (`C:\Users\10178`) | `pc`（共享节点表里 `remote: true`、旧直连前缀 `/mindfs-win`；`role=edge`（旧配置为 `role=control` + `control_sync.role=edge`，启动时归一）） | 计划任务 `\mindfs`（S4U + BootTrigger，Session 0） | `0.0.0.0:7332` | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；见 `scripts/deploy-pcwin.sh` |
+| **pc** | 同台物理 PC 的 Windows 边控端（edge controller，旧称 pc-win） | `ssh pc` → 宿主 / `小哭包` (`C:\Users\10178`) | `pc`（共享节点表 `remote: true`、旧前缀 `/mindfs-win`；`role=edge`，旧配置启动时归一） | 计划任务 `\mindfs`（S4U + Boot/Logon，Session 0） | `0.0.0.0:7332` | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；见 `scripts/deploy-pcwin.sh` |
 
 - **pc 是边控端，不是 worker**：`/api/node-info` 报 `role=edge`（旧 `control+edge` 配置启动时归一），控制面请求经配对通道到主控；但分发路径仍与两个 worker 相同（本机编译产物 + ssh 安装），Windows 上没有源码库。角色能力矩阵与兼容映射见 [`docs/AGENTS.md`](docs/AGENTS.md)。
 - **本机不叫 PC**。「PC」= WSL 所在的 Windows 物理机（`ssh pc` → Windows 宿主；`ssh wsl` → WSL）。
@@ -82,7 +82,7 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test` 
 每次改动三件事缺一不可：
 1. **登记 `docs/upstream-customizations.yaml`**：写清「哪个文件、改了什么、为什么必须保留、可见症状」。
 2. **留针对性测试**，并在该组「针对性测试」表里列出「测试 → 钉住什么」。
-3. **提交信息标 `Scope: G-X`**，与清单组号对应。
+3. **提交信息标 `Scope: G-XX`**，与清单组号对应。
 
 三件齐了再跑 `make check-upstream`（只看已提交文件；提交前红 = 清单没写全；提交后红 = 定制被覆盖）。
 
