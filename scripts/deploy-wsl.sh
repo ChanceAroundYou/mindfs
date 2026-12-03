@@ -28,6 +28,15 @@ tar -C "$ROOT" -cf - mindfs agents.json \
       "set -euo pipefail; rm -rf ~/$STAGE; mkdir -p ~/$STAGE; tar -xf - -C ~/$STAGE" \
   || die "产物传输失败（$WSL_HOST）"
 
+step "登记 WSL 的 relay"
+if [[ "${MINDFS_RELAY_ENROLL:-1}" == "1" ]]; then
+  if ! bash "$ROOT/scripts/relay-enroll.sh" --node pc-wsl --host "$WSL_HOST" --no-wait; then
+    printf '    \033[33m! relay 登记失败，继续安装；排查后重跑或 MINDFS_RELAY_ENROLL=0 跳过\033[0m\n'
+  fi
+else
+  echo 'MINDFS_RELAY_ENROLL=0：跳过 relay 登记'
+fi
+
 step "WSL 安装并重启"
 restart_mode="${MINDFS_WSL_RESTART:-1}"
 remote_out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$WSL_HOST" bash -s 2>&1 <<REMOTE

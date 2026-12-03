@@ -26,6 +26,15 @@ tar -C "$ROOT" -cf - mindfs agents.json \
       "set -euo pipefail; rm -rf ~/$STAGE; mkdir -p ~/$STAGE; tar -xf - -C ~/$STAGE" \
   || die "产物传输失败（$FN_HOST）"
 
+step "登记 fn 的 relay"
+if [[ "${MINDFS_RELAY_ENROLL:-1}" == "1" ]]; then
+  if ! bash "$ROOT/scripts/relay-enroll.sh" --node fn --host "$FN_HOST" --no-wait; then
+    printf '    \033[33m! relay 登记失败，继续安装；排查后重跑或 MINDFS_RELAY_ENROLL=0 跳过\033[0m\n'
+  fi
+else
+  echo 'MINDFS_RELAY_ENROLL=0：跳过 relay 登记'
+fi
+
 step "fn 安装并重启"
 remote_out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$FN_HOST" bash -s 2>&1 <<REMOTE
 set -euo pipefail
