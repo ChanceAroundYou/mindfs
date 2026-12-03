@@ -51,17 +51,25 @@ import type { useAppSessionLayer } from "./useAppSessionLayer";
 import type { useAppDomainLayer } from "./useAppDomainLayer";
 import type { useAppViewComposition } from "./useAppViewComposition";
 
-export type AppRootViewProps =
-  ReturnType<typeof useAppStateLayer> &
-  ReturnType<typeof useAppSessionLayer> &
-  ReturnType<typeof useAppDomainLayer> &
-  ReturnType<typeof useAppViewComposition> & {
-    onGoHome?: () => void;
-  };
+/**
+ * 直接 props 只有五个：App 自己的 `onGoHome` 和四个域包。
+ *
+ * 原先这里是四层返回类型的交叉（实测 495 个字段）：任何一层加一个字段，AppRootView
+ * 的契约就自己变宽，谁在用哪一层完全看不出来。按域传入后，下面四段解构必须点名
+ * `state` / `session` / `domain` / `view`，层的贡献逐段可见；预算由
+ * web/tests/app-root-view-props-budget.test.mjs 钉住（≤100）。
+ */
+export type AppRootViewProps = {
+  onGoHome?: () => void;
+  state: ReturnType<typeof useAppStateLayer>;
+  session: ReturnType<typeof useAppSessionLayer>;
+  domain: ReturnType<typeof useAppDomainLayer>;
+  view: ReturnType<typeof useAppViewComposition>;
+};
 
 export function AppRootView(props: AppRootViewProps) {
   // App 自己的 prop，不来自任何一层
-  const { onGoHome } = props;
+  const { onGoHome, state, session, domain, view } = props;
 
   // useAppStateLayer 返回值中本组件用到的部分
   const {
@@ -99,14 +107,14 @@ export function AppRootView(props: AppRootViewProps) {
     taskInlineSaving, taskInlineUploadAbortRef, taskInlineUploadProgress, taskSessionErrorDialog,
     taskWorktreeBranches,
     treeSortMode, workspaceOpen,
-  } = props;
+  } = state;
   // useAppSessionLayer 返回值中本组件用到的部分
   const {
     handleCancelCurrentTurn, handleCreateBlankFile, handleCreateFolder, handleForkAgentMessage, handleNewSession,
     handleRestartAgent, handleRunAgentLifecycleCommand, handleSelectSession,
     handleSendMessage, handleSetPlanMode, handleStartUpdate, handleTreeUpload,
     refreshTreeDir,
-  } = props;
+  } = session;
   // useAppDomainLayer 返回值中本组件用到的部分
   const {
     actionBarInputHistory, actionBarQueuedMessages, actionBarSession, actionHandlers,
@@ -121,7 +129,7 @@ export function AppRootView(props: AppRootViewProps) {
     pluginRendererKey, pluginThemeVars, projectAddMode, projectAddOverlay,
     selectedKanbanTask, setCreatingRootName, visibleMainEntries, worktreeCreateOverlay,
     worktreeSwitchOpen, worktreeSwitchOverlay,
-  } = props;
+  } = domain;
   // useAppViewComposition 返回值中本组件用到的部分
   const {
     activePendingPluginTrust, currentFileScrollKey, currentRootSlashCommandResult, drawerSessionSnapshot,
@@ -132,7 +140,7 @@ export function AppRootView(props: AppRootViewProps) {
     sessionSidebar, sessionView, sessionViewerComposerOverlayInset, showUpdateButton,
     slashCommandResultForSession, switchToPluginView, switchToRawFileView, updateBusy,
     updateHelp, updateLabel, updateSummary, workspaceBoard,
-  } = props;
+  } = view;
 
   return (
     <ControlSyncProvider>

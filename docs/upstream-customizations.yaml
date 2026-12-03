@@ -20583,3 +20583,23 @@ groups:
     anchors:
       - 'web/tests/pending-queue-owner.test.mjs:markSessionPending 幂等，且列表盖章不写 pending 字段'
       - 'web/tests/pending-queue-owner.test.mjs:queue: 立即发送失败时回滚队列并清除 optimistic 标记'
+
+  # ── Phase 4 状态归一：根视图按域传参 ─────────────────────────────────
+  - id: G-VI
+    title: AppRootView 按域传参（直接 props 预算 ≤100）
+    kind: arch
+    symptom: "四层聚合 hook 里任意一处新增字段，都会静默拓宽根视图契约（改前实测 495 个直接 props）；新面板接入要穿过整张状态图；合上游组合根改动时 App.tsx / AppRootView.tsx 的冲突面最大。"
+    why: "AppRootView 是组合根的出口。原先 `AppRootViewProps` 是四层 ReturnType 的交叉，字段数随任一层增长且看不出谁贡献了什么。改成按域传参后契约只有 `onGoHome` + `state` / `session` / `domain` / `view` 五项，层内字段变化不再自动改写根视图，AppRootView 内部四段解构必须点名来源层。字段数用 TypeScript 类型检查器计数（不是正则），预算 ≤100 由测试钉住。"
+    files:
+      - web/src/App.tsx
+      - web/src/app/AppRootView.tsx
+      - web/tests/app-root-view-props-budget.test.mjs
+    tests:
+      - web/tests/app-root-view-props-budget.test.mjs
+      - web/tests/app-session-layer-split.test.mjs
+      - web/tests/app-domain-layer-split.test.mjs
+    anchors:
+      - 'web/src/app/AppRootView.tsx:state: ReturnType<typeof useAppStateLayer>;'
+      - 'web/src/app/AppRootView.tsx:const { onGoHome, state, session, domain, view } = props;'
+      - 'web/src/App.tsx:state={l1} session={l2} domain={l3} view={l4}'
+      - 'web/tests/app-root-view-props-budget.test.mjs:AppRootView 直接 props 字段数 ≤100'
