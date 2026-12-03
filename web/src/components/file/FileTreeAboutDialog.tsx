@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useApkUpdateCheck } from "../../hooks/useApkUpdateCheck";
 import { useClientUpdates } from "../../hooks/useClientUpdates";
 import { useNativeShellAppVersion } from "../../hooks/useNativeShellAppVersion";
+import { useShellRefresh } from "../../hooks/useShellRefresh";
 import { useTestNativeReplyAlert } from "../../hooks/useTestNativeReplyAlert";
 import { useI18n } from "../../i18n/index";
 import { BRAND } from "../../shared/brand";
@@ -33,6 +34,7 @@ export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean })
   const replyAlert = useTestNativeReplyAlert();
   const apkUpdate = useApkUpdateCheck();
   const appVersion = useNativeShellAppVersion();
+  const shell = useShellRefresh();
   // 安卓应用这一行只在原生壳里出现：Web 页面没有 APK 版本，Android 之外也没有 APK 通道。
   const androidRow = isNativeApp && apkUpdate.supported ? (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -49,6 +51,14 @@ export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean })
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <p style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)" }}>{BRAND.name} — {BRAND.tagline}</p>
       <p style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)" }}>版本：{appVersion || "web"}</p>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: "11px", color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {t("clientUpdate.shellVersion", { bundle: shell.bundle || "—" })}
+        </span>
+        <button type="button" onClick={shell.refresh} style={{ ...secondaryButtonStyle, marginRight: 0 }} title={t("clientUpdate.forceRefreshHint")}>
+          {t("clientUpdate.forceRefresh")}
+        </button>
+      </div>
       <p style={{ margin: 0, fontSize: "11px" }}><a href="https://github.com/ChanceAroundYou/mindfs" target="_blank" rel="noreferrer" style={{ color: "var(--accent-color)" }}>github.com/ChanceAroundYou/mindfs</a></p>
       <AboutClientVersions android={androidRow} />
       {isNativeApp && replyAlert.supported ? (

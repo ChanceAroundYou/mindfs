@@ -15,6 +15,7 @@ import (
 )
 
 var indexResourceRefPattern = regexp.MustCompile(`(?i)\b(?:src|href)\s*=\s*["']([^"']+)["']`)
+var shellBuildStampPattern = regexp.MustCompile(`(?i)<meta[^>]+name\s*=\s*["']mindfs-build-stamp["'][^>]*content\s*=\s*["']([^"']+)["']`)
 
 func (h *HTTPHandler) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	// 运行节点不提供前端：StaticDir 为空时下面会落到 renderFallbackFrontend，
@@ -103,6 +104,9 @@ func (h *HTTPHandler) serveStaticAsset(w http.ResponseWriter, r *http.Request) b
 	info, statErr := os.Stat(assetPath)
 	if statErr == nil && !info.IsDir() {
 		applyStaticCacheHeaders(w, cleanPath)
+		if strings.HasSuffix(cleanPath, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		}
 		if cleanPath == "index.html" {
 			h.serveFrontendIndex(w, r, staticDir, assetPath)
 			return true
@@ -211,7 +215,7 @@ func renderFallbackFrontend(content, notice string) string {
 
 func applyStaticCacheHeaders(w http.ResponseWriter, cleanPath string) {
 	switch cleanPath {
-	case "service-worker.js", "index.html":
+	case "service-worker.js", "index.html", "manifest.webmanifest", "manifest-light.webmanifest":
 		w.Header().Set("Cache-Control", "no-cache")
 		return
 	}
@@ -219,6 +223,22 @@ func applyStaticCacheHeaders(w http.ResponseWriter, cleanPath string) {
 	if strings.HasPrefix(cleanPath, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
+}
+
+// handleShellVersion 返回当前静态目录 index.html 里的构建戳。运行中的页面回到前台时
+// 比对它，发现服务端换了前端 bundle 就重载。走 /api/ 是为了绕开 Service Worker：
+// 非导航的静态请求会被它 cache-first/stale-while-revalidate，读到旧 index。
+func (h *HTTPHandler) handleShellVersion(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	stamp := ""
+	if dir := h.servingStaticDir(); dir != "" {
+		if data, err := os.ReadFile(filepath.Join(dir, "index.html")); err == nil {
+			if match := shellBuildStampPattern.FindSubmatch(data); len(match) > 1 {
+				stamp = strings.TrimSpace(string(match[1]))
+			}
+		}
+	}
+	respondJSON(w, http.StatusOK, map[string]string{"stamp": stamp})
 }
 
 func isStandardReleaseVersion(version string) bool {

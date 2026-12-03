@@ -2,6 +2,8 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+      <!-- 构建戳：运行中的页面在回到前台时比对它，发现服务端换了 bundle 就重载。 -->
+      <meta name="mindfs-build-stamp" content="<!--MINDFS_BUILD_STAMP-->" />
     <!-- interactive-widget=resizes-visual：键盘弹出时只缩视觉视口，布局视口保持满屏。
          浏览器里这样键盘就不会把画布挤小。装成 PWA 后拦不住 —— 壳自己缩 WebView（实测：
          闪的那一帧页面像素与前一帧完全相同、在 y=970 处被裁断），视口层面的开关一律无效。

@@ -60,6 +60,9 @@ test("about lists each client version with per-node updates", async () => {
     "clientUpdate.self",
     "clientUpdate.android",
     "clientUpdate.failed",
+    "clientUpdate.shellVersion",
+    "clientUpdate.forceRefresh",
+    "clientUpdate.forceRefreshHint",
   ]) {
     assert.ok(zh.includes('"' + key + '"'), `zh-CN missing ${key}`);
     assert.ok(en.includes('"' + key + '"'), `en-US missing ${key}`);

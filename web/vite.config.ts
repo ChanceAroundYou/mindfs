@@ -303,8 +303,9 @@ function revalidate(request, cache) {
 
 function appShellHTMLPlugin(opts: {
   deployPrefix: string;
+  buildStamp: string;
 }) {
-  const { deployPrefix } = opts;
+  const { deployPrefix, buildStamp } = opts;
   return {
     name: "mindfs-app-shell-html",
     transformIndexHtml(html: string) {
@@ -320,6 +321,7 @@ function appShellHTMLPlugin(opts: {
       ].join("\n");
       const appShell = process.env.VITE_APP_SHELL === "1";
       return html
+        .replace("<!--MINDFS_BUILD_STAMP-->", buildStamp)
         .replace("<!--MINDFS_FAVICON_HREF-->", `${deployPrefix}/favicon.svg`)
         .replace("<!--APP_SHELL_PWA_LINKS-->", appShell ? "" : pwaLinks)
         .replace("<!--APP_SHELL_PWA_META-->", appShell ? "" : pwaMeta);
@@ -397,8 +399,7 @@ function autoPrecachePlugin() {
  * 改写 chunk 字节 → Vite 内容哈希必变 → 产物文件名必变 → precacheUrls 必变
  * → SW version 必变 → service-worker.js 字节必变 → 浏览器重装 SW 清旧缓存。
  */
-function buildStampPlugin() {
-  const stamp = buildStamp();
+function buildStampPlugin(stamp: string) {
   return {
     name: "mindfs-build-stamp",
     apply: "build" as const,
@@ -418,6 +419,9 @@ export default defineConfig(({ mode }) => {
   const rawBase = process.env.VITE_MIND_FS_BASE ?? env.VITE_MIND_FS_BASE ?? "/mindfs";
   const deployPrefix = normalizeBase(rawBase); // 无尾斜杠、以 / 开头或空字符串
   const viteBase = deployPrefix === "" ? "/" : `${deployPrefix}/`;
+  // 同一枚构建戳要同时进 HTML meta、所有 JS chunk 与 SW 缓存名：
+  // 运行中的页面靠它发现服务端已经换了前端 bundle。
+  const buildStampValue = buildStamp();
 
   // 代理键也来自同一部署前缀：/mindfs/api、/mindfs/ws，根部署退化为 /api、/ws。
   const proxy: Record<string, unknown> = {};
@@ -442,10 +446,10 @@ export default defineConfig(({ mode }) => {
     plugins: [
       tailwindcss(),
       react(),
-      appShellHTMLPlugin({ deployPrefix }),
+      appShellHTMLPlugin({ deployPrefix, buildStamp: buildStampValue }),
       appShellExcludeAssetsPlugin(),
       autoPrecachePlugin(),
-      buildStampPlugin(),
+      buildStampPlugin(buildStampValue),
     ],
     server: {
       host: "0.0.0.0",

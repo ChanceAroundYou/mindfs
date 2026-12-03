@@ -12,6 +12,8 @@ to resume their old TODOs or baselines.
 
 ## Active
 
+- [前端壳缓存失效与手动强刷](../superpowers/plans/2026-12-03-shell-cache-invalidation.md) — Plan 2026-12-03，Scope: G-VK。用户选定「先彻底清缓存再看一眼」：只读排查确认 `SHELL_CACHE` 随构建戳变化、HTML/SW 已 no-cache、无需 `Service-Worker-Allowed`；真正缺口是 manifest 无缓存头且被当 `text/plain`、原生壳不注册 SW 且长驻页面不会自行重载。修复：manifest 改 `application/manifest+json` + no-cache；构建戳注入 HTML meta 并新增 `GET /api/app/shell-version`（no-store）；页面回前台/联网/每 10 分钟比对后一次性 reload；关于页加 bundle 名与「强制刷新界面」（注销 SW、清 `mindfs-*` 缓存）。前端 typecheck/build/24 条测试与定向 Go 测试通过；未 push、未部署、未重启。
+
 - [移动端设置页与 Agent 配置排版修复](../superpowers/plans/2026-12-03-mobile-ui-polish.md) — Plan 2026-12-03，Scope: G-UZ。安卓真机三个问题：设置页标题顶进状态栏（改 `max(var(--mindfs-safe-area-*), env(...))`）、九个分区横向滚动（改三列网格）、Agent 分区永远「暂无 Agent 配置」（设置页自行拉目录并去重标题）。另修 Agent 配置浮层的排版：保持原地锚定在文件树 header 下（用户明确不要全屏/居中），供应商行允许换行，单按钮行占满整行、标签与按钮垂直居中。未 push、未部署、未重启。
 
 - [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-UJ（原 G-TB，2026-12-02 合 main 撞号后改号；Task 11 定制登记改用 G-UC），**实现完成（Task 0–11），串行全量门禁绿；未 push、未部署、未重启**。Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Team 权限）与 Task 11 成功 Run 参数化保存已由独立审查验收；完整记录、提交与验收输出见 `PLAN_HISTORY.md`。

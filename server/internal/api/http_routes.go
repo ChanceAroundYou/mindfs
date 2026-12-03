@@ -206,6 +206,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/local_dirs", h.handleLocalDirsCreate)
 	r.Get("/api/app/update", h.handleAppUpdateGet)
 	r.Post("/api/app/update", h.handleAppUpdatePost)
+	r.Get("/api/app/shell-version", h.handleShellVersion)
 	// 控制面同步：只在启用时注册。nil 时保持改造前行为（两条路径 404），
 	// 免得未配置的机器暴露一个永远报错的端点。
 	if h.ControlSync != nil {

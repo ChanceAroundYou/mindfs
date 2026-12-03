@@ -20910,3 +20910,45 @@ groups:
       - 'web/tests/css-entry-hub.test.mjs:SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致'
       - 'web/tests/css-size-baseline.txt:# 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；'
 
+
+  # ── 前端壳缓存 ──────────────────────────────────────────────────────
+  - id: G-VK
+    title: "前端壳缓存失效：构建戳体检 + 手动强刷"
+    kind: fix
+    symptom: "服务端已装新前端，手机原生壳/长驻 WebView 仍显示旧界面：会话维护里没有「上下文救援」，体检还显示 0B 假数据。manifest 被当 text/plain 且无缓存头，PWA 侧长期吃旧清单；原生壳不注册 Service Worker，页面不重新导航就永远停在旧 bundle。"
+    why: >-
+      上游/普通 Web 部署假定每次访问都会重新导航，未覆盖原生 Capacitor 壳与长期不关的
+      页面。构建戳 meta 与 /api/app/shell-version 是「服务端换壳后客户端能自己发现」
+      的唯一通道；manifest 的 no-cache 与正确 Content-Type 决定 PWA 是否读到新清单；
+      关于页的手动强刷是用户可执行的正规清壳路径。合上游时丢了这些，用户会再次卡在
+      「升级了但界面没变」，只能靠清站点数据碰运气。
+    files:
+      - "docs/superpowers/plans/2026-12-03-shell-cache-invalidation.md"
+      - "server/internal/api/http_frontend.go"
+      - "server/internal/api/http_frontend_serve_test.go"
+      - "server/internal/api/http_routes.go"
+      - "web/index.html"
+      - "web/src/components/file/FileTreeAboutDialog.tsx"
+      - "web/src/hooks/useShellRefresh.ts"
+      - "web/src/i18n/locales/en-US-workspace.ts"
+      - "web/src/i18n/locales/zh-CN-workspace.ts"
+      - "web/src/main.tsx"
+      - "web/src/services/platform/shellUpdate.ts"
+      - "web/tests/about-client-updates.test.mjs"
+      - "web/tests/shell-update.test.mjs"
+      - "web/vite.config.ts"
+    tests:
+      - "web/tests/shell-update.test.mjs"
+      - "web/tests/about-client-updates.test.mjs"
+      - "server/internal/api/http_frontend_serve_test.go"
+    anchors:
+      - "server/internal/api/http_frontend.go:var shellBuildStampPattern"
+      - "server/internal/api/http_frontend.go:func (h *HTTPHandler) handleShellVersion"
+      - "server/internal/api/http_frontend.go:\"manifest.webmanifest\", \"manifest-light.webmanifest\""
+      - "server/internal/api/http_routes.go:/api/app/shell-version"
+      - "web/index.html:name=\"mindfs-build-stamp\""
+      - "web/vite.config.ts:appShellHTMLPlugin({ deployPrefix, buildStamp: buildStampValue })"
+      - "web/src/main.tsx:installShellUpdateGuard()"
+      - "web/src/components/file/FileTreeAboutDialog.tsx:clientUpdate.forceRefresh"
+      - "web/src/services/platform/shellUpdate.ts:export function installShellUpdateGuard"
+      - "web/src/hooks/useShellRefresh.ts:forceRefreshShell"

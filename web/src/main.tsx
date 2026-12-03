@@ -9,6 +9,7 @@ import { addNode, getNodes, nodeRouteBase, setActiveNodeId } from "./services/ne
 import { I18nProvider } from "./i18n";
 import { installReloadObserver } from "./services/platform/reloadObserver";
 import { installAssetRecoveryHandlers } from "./app/assetRecovery";
+import { installShellUpdateGuard } from "./services/platform/shellUpdate";
 import { useNativeShellLifecycle } from "./app/useNativeShellLifecycle";
 
 // 先记录启动情况，避免首屏异常导致无法留下重载线索。
@@ -80,3 +81,4 @@ if (container) {
 
 registerServiceWorker();
 installAssetRecoveryHandlers();
+installShellUpdateGuard();

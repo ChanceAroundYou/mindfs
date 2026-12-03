@@ -97,3 +97,38 @@ func getIndex(t *testing.T, h *HTTPHandler) string {
 	}
 	return rec.Body.String()
 }
+
+func TestManifestIsRevalidatedAndTyped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "manifest.webmanifest"), []byte(`{"name":"MindFS"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &HTTPHandler{StaticDir: dir}
+	rec := httptest.NewRecorder()
+	if !h.serveStaticAsset(rec, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil)) {
+		t.Fatal("serveStaticAsset 没有命中 manifest")
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache", got)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/manifest+json; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want application/manifest+json", got)
+	}
+}
+
+func TestShellVersionReturnsBuildStamp(t *testing.T) {
+	dir := t.TempDir()
+	index := `<html><head><meta name="mindfs-build-stamp" content="a29fbc2fad3c" /></head></html>`
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &HTTPHandler{StaticDir: dir}
+	rec := httptest.NewRecorder()
+	h.handleShellVersion(rec, httptest.NewRequest(http.MethodGet, "/api/app/shell-version", nil))
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	if !strings.Contains(rec.Body.String(), `"stamp":"a29fbc2fad3c"`) {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
