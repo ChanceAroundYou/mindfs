@@ -20358,6 +20358,7 @@ groups:
       - server/app/workspace_build.go
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
+      - cli/cmd/startup_flags.go
       - cli/cmd/startup_config_test.go
       - docs/superpowers/plans/2026-12-03-parallel-readonly-branches.md
     tests:
@@ -20371,7 +20372,7 @@ groups:
       - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
       - 'server/internal/kanban/workflow_executor.go:if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
       - 'server/internal/kanban/service_ports.go:func (s *Service) ParallelBranches() bool {'
-      - 'cli/cmd/mindfs.go:"workflow-parallel-branches"'
+      - 'cli/cmd/startup_flags.go:"workflow-parallel-branches"'
       - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRunsReadOnlyNodesConcurrently'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRespectNodeHold'
