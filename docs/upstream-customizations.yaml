@@ -8955,7 +8955,7 @@ groups:
       - 'server/internal/kanban/writer_gate.go:if !lock.removeWaiterLocked(waiter) {'
       - 'server/internal/kanban/service_workspace_gate.go:func (s *Service) AcquireWorkflowSharedTreeWriter('
       - 'server/internal/kanban/service_workspace_gate.go:if !s.ParallelMainTree() {'
-      - 'server/internal/kanban/service.go:func (s *Service) SetParallelMainTree(enabled bool) {'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) SetParallelMainTree(enabled bool) {'
       - 'server/internal/kanban/service_workflow_workspace.go:release, err = s.AcquireWorkflowSharedTreeWriter(ctx, task.ID, node, lease.RootPath, branch)'
       - 'cli/cmd/mindfs.go:flag.Bool("workflow-parallel-main-tree", true,'
       - 'server/app/workspace.go:func (s sharedServices) parallelMainTreeEnabled() bool {'
@@ -9243,10 +9243,10 @@ groups:
       - 'server/internal/kanban/router_event_types.go:func RouterEventInstanceKey('
       - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) InsertEvent('
       - 'server/internal/kanban/router_event_store.go:ON CONFLICT(unique_key) DO NOTHING'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) ClaimEvent('
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) CompleteEvent('
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RecoverClaimedEvents('
-      - 'server/internal/kanban/router_event_store.go:must be claimed before completing'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) CompleteEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) RecoverClaimedEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:must be claimed before completing'
       - 'server/internal/kanban/task_store_migrate.go:migrateRouterEventTable(s.db)'
       - 'server/internal/kanban/task_store.go:"router_task_state",'
 
@@ -9747,10 +9747,10 @@ groups:
       - 'server/internal/kanban/service_run_moves.go:s.CloseRouterTask(ctx, in.RootID, task.ID)'
       - 'server/internal/kanban/router_tools_inspect.go:targetRunID = strings.TrimSpace(e.brief.Event.RunID)'
       - 'server/internal/kanban/router_tools_inspect.go:is not the run of this turn'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) ReclaimStaleEvents('
-      - 'server/internal/kanban/router_event_store.go:WHERE status = ? AND claimed_at <> '''' AND claimed_at < ?'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) PruneEvents('
-      - 'server/internal/kanban/router_event_store.go:WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ReclaimStaleEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:WHERE status = ? AND claimed_at <> '''' AND claimed_at < ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) PruneEvents('
+      - 'server/internal/kanban/router_event_lifecycle.go:WHERE status IN (?, ?, ?) AND substr(created_at, 1, 19) < ?'
       - 'server/internal/kanban/router_event_types.go:const routerEventPruneLimit = 200'
       - 'server/internal/kanban/router_coordinate.go:routerEventClaimLease = 10 * time.Minute'
       - 'server/internal/kanban/router_coordinate.go:routerEventRetention = 7 * 24 * time.Hour'
@@ -11389,8 +11389,8 @@ groups:
       - 'server/internal/kanban/router_coordinate_turn.go:func routerTurnFailureReason('
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) retryCoordinateEventTurn('
       - 'server/internal/kanban/router_coordinate_turn.go:if rs.retryCoordinateEventTurn(ctx, decision, event, reason) {'
-      - 'server/internal/kanban/router_event_store.go:func (s *RouterStore) RetryEvent('
-      - 'server/internal/kanban/router_event_store.go:SET status = ?, attempt = attempt + 1, claimed_by = '''', claimed_at = '''', last_error = ?, updated_at = ?'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) RetryEvent('
+      - 'server/internal/kanban/router_event_lifecycle.go:SET status = ?, attempt = attempt + 1, claimed_by = '''', claimed_at = '''', last_error = ?, updated_at = ?'
       - 'server/internal/kanban/router_supervision.go:func supervisionFailureKindForText('
       - 'server/internal/kanban/router_supervision.go:return supervisionFailureKindForText(summary), summary'
 
@@ -20215,3 +20215,32 @@ groups:
       - 'server/internal/scheduled/tasks_service.go:type RootRegistry interface'
       - 'server/internal/api/workspace_test.go:func TestUsecaseLayerImportBoundary'
       - 'server/internal/api/workspace_test.go:usecase import boundary violations'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UW
+    title: kanban 生产文件按职责拆分（批次 1）
+    kind: arch
+    symptom: "workflow_store.go / service.go / activity_store.go / router_event_store.go 长期停在 500–672 行，混着端口装配、元数据、提示卡与事件生命周期，review 面积大且改动碰撞率高。"
+    why: "上游是单文件结构；合上游时若按上游整体覆盖，拆分产物会被抹掉、文件重新越过硬线。保留方式是按职责抽出兄弟文件：workflow_meta_store.go（元数据）、service_ports.go（端口装配）、activity_prompt_store.go（提问卡/Prompt）、router_event_lifecycle.go（事件领取/完成/重试/回收）。纯移动，行为不变。"
+    files:
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_meta_store.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_ports.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/activity_prompt_store.go
+      - server/internal/kanban/router_event_store.go
+      - server/internal/kanban/router_event_lifecycle.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/kanban/workflow_store_test.go
+      - server/internal/kanban/activity_store_test.go
+      - server/internal/kanban/router_event_store_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_meta_store.go:func (s *WorkflowStore) UpdateMeta'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) SetRunner'
+      - 'server/internal/kanban/activity_prompt_store.go:func (s *ActivityStore) ResolvePrompt'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent'

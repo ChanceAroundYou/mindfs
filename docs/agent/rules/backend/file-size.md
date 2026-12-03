@@ -10,8 +10,8 @@
 
 规则改口径时（2026-10-16）存有 43 个源码 + 18 个测试文件超硬线，当天清零。
 之后 `kanban` 与 `api/` 在 11-14 之后继续扩张；2026-12-03 复核为 **51 个手写 Go 文件
-（32 个生产、19 个测试）超线**；同日把 kanban 建表语句抽到 `schema.go` 后
-`router_store.go` 降到线下，余 **50 个**。机器可读清单与棘轮基线在
+（32 个生产、19 个测试）超线**；同日把 kanban 建表语句抽到 `schema.go`，并按职责拆出四个
+`kanban` 兄弟文件（meta / ports / prompt / event-lifecycle），五个原文件降到线下，余 **46 个**。机器可读清单与棘轮基线在
 [file-size-baseline.txt](file-size-baseline.txt)，由
 `TestAllGoFilesStayBelowTheHardLine`（`server/internal/api/workspace_test.go`）执行：
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期同样失败。
