@@ -179,38 +179,35 @@ export function AgentConfigPopover({
 
   const renderConfigPage = () => (
     <>
-      <div style={agentConfigFieldStyle}>
-        <label style={agentConfigLabelStyle}>{t("agentConfig.currentConfig")}</label>
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflow: "auto" }}>
-          {busy ? (
-            <div style={agentConfigHintStyle}>{t("agentConfig.loading")}</div>
-          ) : switchableBackups.length === 0 ? (
-            <div style={agentConfigHintStyle}>{t("agentConfig.noSwitchableConfig")}</div>
-          ) : (
-            <AgentConfigProfileList
-              backups={switchableBackups}
-              selectedID={selectedBackupID}
-              busy={busy}
-              onSelect={onSelectedBackupChange}
-              onDelete={onDeleteBackup}
-            />
-          )}
-        </div>
-        <div style={agentConfigActionRowStyle}>
-          <button
-            type="button"
-            disabled={busy || !selectedBackupIsSwitchable}
-            onClick={onSwitch}
-            style={agentConfigPrimaryButtonStyle(busy || !selectedBackupIsSwitchable)}
-          >
-            {t("agentConfig.switch")}
-          </button>
-        </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "260px", overflow: "auto" }}>
+        {busy ? (
+          <div style={agentConfigHintStyle}>{t("agentConfig.loading")}</div>
+        ) : switchableBackups.length === 0 ? (
+          <div style={agentConfigHintStyle}>{t("agentConfig.noSwitchableConfig")}</div>
+        ) : (
+          <AgentConfigProfileList
+            backups={switchableBackups}
+            selectedID={selectedBackupID}
+            busy={busy}
+            onSelect={onSelectedBackupChange}
+            onDelete={onDeleteBackup}
+          />
+        )}
+      </div>
+      <div style={{ ...agentConfigActionRowStyle, gridTemplateColumns: "1fr" }}>
+        <button
+          type="button"
+          disabled={busy || !selectedBackupIsSwitchable}
+          onClick={onSwitch}
+          style={agentConfigPrimaryButtonStyle(busy || !selectedBackupIsSwitchable)}
+        >
+          {t("agentConfig.switch")}
+        </button>
       </div>
 
       <div style={{ ...agentConfigFieldStyle, borderTop: "1px solid var(--border-color)", paddingTop: "10px" }}>
-        <div style={agentConfigActionRowStyle}>
-          <div style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: "12px" }}>{t("agentConfig.newBackup")}</div>
+        <div style={{ ...agentConfigActionRowStyle, alignItems: "center" }}>
+          <div style={{ minWidth: 0, fontWeight: 700, fontSize: "12px" }}>{t("agentConfig.newBackup")}</div>
           <button type="button" disabled={busy} onClick={() => setShowBackupForm((value) => !value)} style={agentConfigSecondaryButtonStyle(busy)}>
             {showBackupForm ? t("agentConfig.collapseBackup") : t("agentConfig.expandBackup")}
           </button>
@@ -242,7 +239,7 @@ export function AgentConfigPopover({
                 placeholder={t("agentConfig.envPlaceholder")}
               />
             </div>
-            <div style={agentConfigActionRowStyle}>
+            <div style={{ ...agentConfigActionRowStyle, gridTemplateColumns: "1fr" }}>
               <button type="button" disabled={busy} onClick={onSaveBackup} style={agentConfigPrimaryButtonStyle(busy)}>
                 {t("common.save")}
               </button>
@@ -265,12 +262,6 @@ export function AgentConfigPopover({
           )}
         </div>
       )}
-
-      <div style={agentConfigActionRowStyle}>
-        <button type="button" disabled={busy} onClick={onCancel} style={agentConfigSecondaryButtonStyle(busy)}>
-          {t("common.cancel")}
-        </button>
-      </div>
     </>
   );
 

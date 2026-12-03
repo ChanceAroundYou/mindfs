@@ -135,7 +135,7 @@ export function FileTreeAgentConfigOverlay({ ctx, embedded = false }: { ctx: Rec
     />
   );
   // 手机上文件树面板只有半屏宽，绝对定位的浮层会被挤成一条窄条：
-  // 改成 portal 到 body 的全屏面板，配置页和供应商列表才有正常的行宽。
+// portal 到 body 的居中卡片（不是全屏页），宽度够用又不遮住整个界面。
   if (narrow && !embedded) {
     return createPortal(
       <div
@@ -144,37 +144,48 @@ export function FileTreeAgentConfigOverlay({ ctx, embedded = false }: { ctx: Rec
           inset: 0,
           zIndex: 1200,
           display: "flex",
-          flexDirection: "column",
-          background: "var(--background-color, var(--panel-bg))",
-          paddingTop: "var(--mindfs-safe-area-top, env(safe-area-inset-top, 0px))",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "rgba(15, 23, 42, 0.32)",
+          padding:
+            "calc(16px + var(--mindfs-safe-area-top, env(safe-area-inset-top, 0px))) 12px calc(16px + var(--mindfs-safe-area-bottom, env(safe-area-inset-bottom, 0px)))",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "flex-end", padding: "8px 12px 0" }}>
-          <button
-            type="button"
-            onClick={closeAgentConfigFlow}
-            style={{
-              border: "1px solid var(--border-color)",
-              borderRadius: "8px",
-              background: "var(--menu-bg)",
-              color: "var(--text-secondary)",
-              fontSize: "12px",
-              padding: "6px 12px",
-              cursor: "pointer",
-            }}
-          >
-            {ctx.t("common.close")}
-          </button>
-        </div>
         <div
           ref={agentConfigPopoverRef}
           style={{
-            flex: 1,
-            minHeight: 0,
+            position: "relative",
+            width: "100%",
+            maxWidth: "520px",
+            maxHeight: "100%",
             overflowY: "auto",
-            padding: "8px 12px calc(12px + var(--mindfs-safe-area-bottom, env(safe-area-inset-bottom, 0px)))",
+            borderRadius: "14px",
           }}
         >
+          <button
+            type="button"
+            onClick={closeAgentConfigFlow}
+            aria-label={ctx.t("common.close")}
+            title={ctx.t("common.close")}
+            style={{
+              position: "absolute",
+              top: "6px",
+              right: "6px",
+              zIndex: 1,
+              width: "26px",
+              height: "26px",
+              border: "none",
+              borderRadius: "13px",
+              background: "transparent",
+              color: "var(--text-secondary)",
+              fontSize: "16px",
+              lineHeight: "26px",
+              padding: 0,
+              cursor: "pointer",
+            }}
+          >
+            ×
+          </button>
           {popover}
         </div>
       </div>,

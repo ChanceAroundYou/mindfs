@@ -50,14 +50,23 @@ test("the embedded agent lifecycle list does not repeat the settings section tit
   assert.match(popover, /border: embedded \? "none"/);
 });
 
-test("the agent config flow becomes a full-screen sheet on phones", () => {
+test("the agent config flow opens as a bounded centered card on phones", () => {
   const overlay = read("../src/components/file/FileTreeAgentConfigOverlay.tsx");
   assert.match(overlay, /import \{ createPortal \} from "react-dom";/);
   assert.match(overlay, /useNarrowViewport\(700\)/);
   assert.match(overlay, /createPortal\(/);
-  assert.match(overlay, /position: "fixed"/);
+  assert.match(overlay, /alignItems: "center"/);
+  assert.match(overlay, /maxWidth: "520px"/);
   assert.match(overlay, /var\(--mindfs-safe-area-top/);
-  assert.match(overlay, /ctx\.t\("common\.close"\)/);
+  assert.ok(!/flexDirection: "column",\s*background: "var\(--background-color/.test(overlay));
+});
+
+test("single-button rows span the full width and label rows are vertically centered", () => {
+  const popover = read("../src/components/file/AgentConfigPopover.tsx");
+  assert.match(popover, /agentConfigActionRowStyle, gridTemplateColumns: "1fr"/);
+  assert.match(popover, /agentConfigActionRowStyle, alignItems: "center"/);
+  // 配置页不再多印一个「当前可切换配置」标题，下面只有分组标题。
+  assert.ok(!/agentConfig\.currentConfig/.test(popover));
 });
 
 test("provider rows wrap instead of squeezing the model selector on narrow screens", () => {
