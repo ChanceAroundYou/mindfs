@@ -85,7 +85,7 @@ func replaceImagesInTranscript(raw []byte) ([]byte, int, error) {
 		if removed == 0 {
 			continue
 		}
-		encoded, err := json.Marshal(next)
+		encoded, err := marshalTranscriptLine(next)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -110,8 +110,14 @@ func replaceImageBlocks(value any) (any, int) {
 	case map[string]any:
 		kind, _ := typed["type"].(string)
 		if kind == "image" || kind == "input_image" {
+			// Codex / OpenAI 形态的 input_image 只接受 input_text；Claude 的
+			// image 块则用 text。替换成对方的合法类型，importer 才不会报 unknown variant。
+			placeholderType := "text"
+			if kind == "input_image" {
+				placeholderType = "input_text"
+			}
 			return map[string]any{
-				"type": "text",
+				"type": placeholderType,
 				"text": fmt.Sprintf("[image removed: ~%d bytes]", imageApproxBytes(typed)),
 			}, 1
 		}
@@ -128,7 +134,7 @@ func replaceImageBlocks(value any) (any, int) {
 }
 
 func imageApproxBytes(block map[string]any) int {
-	for _, key := range []string{"data", "image", "b64_json"} {
+	for _, key := range []string{"data", "image", "b64_json", "image_url"} {
 		if text, ok := block[key].(string); ok {
 			return len(text)
 		}

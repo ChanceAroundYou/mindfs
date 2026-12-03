@@ -52,6 +52,61 @@ func (h *HTTPHandler) handleSessionMaintenanceCleanLocks(w http.ResponseWriter, 
 	respondJSON(w, http.StatusOK, out)
 }
 
+// handleSessionMaintenanceRescuePreview 只读预览救援：哪些图片/附件正文会被换掉。
+func (h *HTTPHandler) handleSessionMaintenanceRescuePreview(w http.ResponseWriter, r *http.Request) {
+	out, err := h.service().SessionMaintenanceRescuePreview(r.Context(), maintenanceRootFromRequest(r), chi.URLParam(r, "key"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, out)
+}
+
+type maintenanceConfirmRequest struct {
+	RootID  string `json:"root_id"`
+	Confirm bool   `json:"confirm"`
+}
+
+func decodeMaintenanceConfirm(w http.ResponseWriter, r *http.Request) (maintenanceConfirmRequest, bool) {
+	var req maintenanceConfirmRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
+		return req, false
+	}
+	if req.RootID == "" {
+		req.RootID = maintenanceRootFromRequest(r)
+	}
+	return req, true
+}
+
+// handleSessionMaintenanceRescue 必须 confirm:true 才写；写入前留 .bak。
+func (h *HTTPHandler) handleSessionMaintenanceRescue(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeMaintenanceConfirm(w, r)
+	if !ok {
+		return
+	}
+	out, err := h.service().SessionMaintenanceRescue(r.Context(), req.RootID, chi.URLParam(r, "key"), req.Confirm)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, out)
+}
+
+// handleSessionMaintenanceRestore 从最近一份 .bak 还原，同样要求 confirm:true。
+func (h *HTTPHandler) handleSessionMaintenanceRestore(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeMaintenanceConfirm(w, r)
+	if !ok {
+		return
+	}
+	out, err := h.service().SessionMaintenanceRestore(r.Context(), req.RootID, chi.URLParam(r, "key"), req.Confirm)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, out)
+}
+
 // handleSessionMaintenancePurgeEmpty 删空会话必须显式确认。
 func (h *HTTPHandler) handleSessionMaintenancePurgeEmpty(w http.ResponseWriter, r *http.Request) {
 	var req struct {

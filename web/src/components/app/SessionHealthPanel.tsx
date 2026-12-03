@@ -1,15 +1,23 @@
 // 侧栏 ⋯「会话体检」：跨项目列出需要处理的会话与运行时问题，一键修复 + 清死锁。
 // 这里只渲染与点击；读取、巡检、清理全在 useSessionMaintenance，视图不 import services。
+//
+// 列表刻意不铺「无需处理」的全量会话：每行是一个可点击的会话摘要（编号/来源/大小/
+// 状态各有标签），运行时问题与诊断结果按会话合并，避免同一会话重复出现多次。
 import React from "react";
 import { createPortal } from "react-dom";
 import { useSessionMaintenance } from "../../hooks/useSessionMaintenance";
 import { useI18n } from "../../i18n/index";
 import {
   SESSION_MAINTENANCE_EVENT,
+  agentDisplayName,
   formatMaintenanceBytes,
-  groupMaintenanceEntries,
-  groupRuntimeIssues,
+  maintenanceReadings,
+  maintenanceStatus,
+  mergeHealthRows,
+  runtimeIssueClassLabel,
   shortSessionKey,
+  summarizeMaintenance,
+  type HealthRow,
 } from "../../shared/sessionMaintenance";
 import { PanelShell } from "../shell/PanelShell";
 
@@ -24,31 +32,106 @@ const BUTTON_STYLE: React.CSSProperties = {
   cursor: "pointer",
 };
 
-const ROW_STYLE: React.CSSProperties = {
-  padding: "8px 10px",
-  borderRadius: 8,
+const CARD_STYLE: React.CSSProperties = {
+  padding: "9px 11px",
+  borderRadius: 9,
   border: "1px solid var(--border-color)",
-  marginBottom: 6,
-  fontSize: 12,
+};
+
+const LABEL_STYLE: React.CSSProperties = {
+  fontSize: 11,
+  color: "var(--text-secondary)",
+};
+
+const CHIP_STYLE: React.CSSProperties = {
+  display: "inline-flex",
+  gap: 6,
+  alignItems: "baseline",
+  padding: "2px 8px",
+  borderRadius: 999,
+  border: "1px solid var(--border-color)",
+  fontSize: 11,
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  bad: "var(--status-bad)",
+  warn: "var(--status-warn, #b45309)",
+  ok: "var(--status-good, #15803d)",
 };
 
 export type SessionHealthPanelProps = {
   rootIds?: string[];
 };
 
+function HealthRowView({ row, onOpen }: { row: HealthRow; onOpen: () => void }) {
+  const { t } = useI18n();
+  const status = row.entry
+    ? maintenanceStatus(row.entry)
+    : { key: "sessionHealth.status.issue" as const, tone: "bad" as const };
+  const title = row.entry?.session_name || row.sessionName || shortSessionKey(row.sessionKey);
+  return (
+    <button
+      type="button"
+      style={{
+        ...CARD_STYLE,
+        width: "100%",
+        textAlign: "left",
+        background: "transparent",
+        color: "inherit",
+        font: "inherit",
+        cursor: "pointer",
+        marginBottom: 6,
+      }}
+      onClick={onOpen}
+      aria-label={t("sessionHealth.openDetail")}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "start" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>{title}</span>
+        <span style={{ ...CHIP_STYLE, color: STATUS_COLORS[status.tone], borderColor: STATUS_COLORS[status.tone] }}>
+          {t(status.key)}
+        </span>
+      </div>
+      <div style={{ ...LABEL_STYLE, marginTop: 3 }}>
+        {[row.entry?.project_name || row.projectName, agentDisplayName(row.agent), shortSessionKey(row.sessionKey)]
+          .filter(Boolean)
+          .join(" · ")}
+      </div>
+      {row.issue ? (
+        <div style={{ ...LABEL_STYLE, marginTop: 4, overflowWrap: "anywhere" }}>
+          {t(runtimeIssueClassLabel(row.issue.class))}：{row.issue.path}
+        </div>
+      ) : null}
+      {row.entry ? (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+          {maintenanceReadings(row.entry).map((reading) => (
+            <span key={reading.key} style={CHIP_STYLE}>
+              <span style={{ color: "var(--text-secondary)" }}>{t(reading.label)}</span>
+              <span>{reading.value}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </button>
+  );
+}
+
 export function SessionHealthPanel({ rootIds = [] }: SessionHealthPanelProps) {
   const control = useSessionMaintenance({ mode: "health", rootIds });
   const { t } = useI18n();
   if (!control.open) return null;
 
-  const groups = groupRuntimeIssues(control.issues);
-  const diagnoseGroups = groupMaintenanceEntries(control.report);
+  const rows = mergeHealthRows(control.report, control.issues);
+  const summary = summarizeMaintenance(control.report);
   const busy = control.busy !== null;
 
-  const openSession = (sessionKey: string, rootId?: string, nodeId?: string, agent?: string) => {
+  const openSession = (row: HealthRow) => {
     window.dispatchEvent(
       new CustomEvent(SESSION_MAINTENANCE_EVENT, {
-        detail: { sessionKey, rootId, nodeId, agent },
+        detail: {
+          sessionKey: row.sessionKey,
+          rootId: row.rootId ?? row.entry?.root_id,
+          agent: row.agent || row.entry?.agent,
+        },
       }),
     );
   };
@@ -56,101 +139,92 @@ export function SessionHealthPanel({ rootIds = [] }: SessionHealthPanelProps) {
   return createPortal(
     <PanelShell title={t("sessionHealth.title")} width={640} showCloseButton onClose={control.close}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" style={BUTTON_STYLE} disabled={busy} onClick={() => void control.reload()}>
-            {t("sessionHealth.reload")}
-          </button>
-          <button type="button" style={BUTTON_STYLE} disabled={busy} onClick={() => void control.sweepRuntime()}>
-            {t("sessionHealth.sweep")}
-          </button>
-          <button
-            type="button"
-            style={BUTTON_STYLE}
-            disabled={busy || !control.report?.stale_locks?.length}
-            onClick={() => void control.cleanLocks()}
-          >
-            {t("sessionHealth.cleanLocks")}
-          </button>
-        </div>
-
         {control.report ? (
-          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            {t("sessionHealth.scannedRoots", { count: control.report.scanned })}
+          <div style={CARD_STYLE}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>
+              {t("sessionHealth.summary", { scanned: summary.scanned, count: summary.actionable })}
+            </div>
+            <div style={{ ...LABEL_STYLE, marginTop: 4 }}>
+              {t("sessionHealth.summaryDetail", {
+                images: summary.imageSessions,
+                attachments: summary.attachmentSessions,
+                runtime: summary.runtimeMissing,
+              })}
+            </div>
           </div>
         ) : null}
 
-        {control.issues.length === 0 && control.report ? (
+        {rows.length === 0 && control.report ? (
           <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{t("sessionHealth.noIssues")}</div>
         ) : null}
 
-        {groups.map((group) => (
-          <section key={group.className}>
-            <h3 style={{ fontSize: 13, margin: "0 0 6px" }}>
-              {t(group.label)} · {t("sessionHealth.issues", { count: group.issues.length })}
-            </h3>
-            {group.issues.map((issue) => (
-              <div key={`${issue.root_id ?? ""}:${issue.session_key}`} style={ROW_STYLE}>
-                <div>{shortSessionKey(issue.session_key)}</div>
-                <div style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
-                  {issue.agent} · {issue.path}
-                  {issue.root_id ? ` · ${issue.root_id}` : ""}
-                </div>
-                <button
-                  type="button"
-                  style={{ ...BUTTON_STYLE, marginTop: 6 }}
-                  onClick={() => openSession(issue.session_key, issue.root_id, undefined, issue.agent)}
-                >
-                  {t("sessionHealth.openDetail")}
-                </button>
-              </div>
-            ))}
-          </section>
+        {rows.map((row) => (
+          <HealthRowView key={row.key} row={row} onOpen={() => openSession(row)} />
         ))}
 
-        {diagnoseGroups.map((group) => (
-          <section key={group.key}>
-            <h3 style={{ fontSize: 13, margin: "0 0 6px" }}>{t(group.label)}</h3>
-            {group.entries.map((entry) => (
-              <div key={entry.session_key} style={ROW_STYLE}>
-                <div>{shortSessionKey(entry.session_key)}</div>
-                <div style={{ color: "var(--text-secondary)" }}>
-                  {entry.agent} · {formatMaintenanceBytes(entry.bytes)} · {formatMaintenanceBytes(entry.image_bytes)}
-                </div>
-                <button
-                  type="button"
-                  style={{ ...BUTTON_STYLE, marginTop: 6 }}
-                  onClick={() => openSession(entry.session_key, undefined, undefined, entry.agent)}
-                >
-                  {t("sessionHealth.openDetail")}
-                </button>
-              </div>
-            ))}
-          </section>
-        ))}
+        {summary.clean > 0 ? (
+          <div style={{ ...LABEL_STYLE }}>
+            {t("sessionHealth.otherOk", { count: summary.clean })}
+          </div>
+        ) : null}
 
-        {control.sweep ? (
-          <div style={{ fontSize: 12 }}>
-            {t("sessionHealth.sweepResult", {
-              repaired: control.sweep.repaired,
-              skipped: control.sweep.skipped,
-              failed: control.sweep.failed,
+        {rows.length > 0 ? (
+          <div style={{ ...LABEL_STYLE }}>
+            {t("sessionHealth.reclaimable", {
+              size: formatMaintenanceBytes(
+                (control.report?.sessions ?? []).reduce(
+                  (sum, entry) => sum + entry.image_bytes + (entry.attachment_bytes ?? 0),
+                  0,
+                ),
+              ),
             })}
-            {control.sweep.details?.length ? (
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, color: "var(--text-secondary)" }}>
-                {control.sweep.details.join("\n")}
-              </pre>
+          </div>
+        ) : null}
+
+        <details style={CARD_STYLE}>
+          <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
+            {t("sessionHealth.otherActions")}
+          </summary>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+            {rootIds.length > 0 ? (
+              <button
+                type="button"
+                style={BUTTON_STYLE}
+                disabled={busy}
+                onClick={() => void control.sweepRuntime()}
+              >
+                {t("sessionHealth.sweep")}
+              </button>
+            ) : null}
+            {control.report?.stale_locks?.length ? (
+              <button type="button" style={BUTTON_STYLE} disabled={busy} onClick={() => void control.cleanLocks()}>
+                {t("sessionMaintenance.cleanLocks")}
+              </button>
             ) : null}
           </div>
-        ) : null}
-
-        {control.lockResult ? (
-          <div style={{ fontSize: 12 }}>
-            {t("sessionMaintenance.lockResult", {
-              removed: control.lockResult.removed?.length ?? 0,
-              failed: control.lockResult.failed?.length ?? 0,
-            })}
-          </div>
-        ) : null}
+          {control.sweep ? (
+            <div style={{ fontSize: 12, marginTop: 8 }}>
+              {t("sessionHealth.sweepResult", {
+                repaired: control.sweep.repaired,
+                skipped: control.sweep.skipped,
+                failed: control.sweep.failed,
+              })}
+              {control.sweep.details?.length ? (
+                <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, color: "var(--text-secondary)" }}>
+                  {control.sweep.details.join("\n")}
+                </pre>
+              ) : null}
+            </div>
+          ) : null}
+          {control.lockResult ? (
+            <div style={{ fontSize: 12, marginTop: 8 }}>
+              {t("sessionMaintenance.lockResult", {
+                removed: control.lockResult.removed?.length ?? 0,
+                failed: control.lockResult.failed?.length ?? 0,
+              })}
+            </div>
+          ) : null}
+        </details>
 
         {busy ? <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t("sessionMaintenance.busy")}</div> : null}
         {control.error ? (

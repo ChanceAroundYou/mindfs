@@ -9,6 +9,9 @@ import type {
   MaintenanceCleanResult,
   MaintenanceLockResult,
   MaintenanceReport,
+  MaintenanceRescuePreview,
+  MaintenanceRescueResult,
+  MaintenanceRestoreResult,
   RuntimeIssueReport,
   RuntimeSweepReport,
   SessionMaintenanceTarget,
@@ -58,6 +61,48 @@ export function cleanSessionImages(sessionKey: string, rootId?: string, nodeId?:
 export function purgeEmptySession(sessionKey: string, rootId?: string, nodeId?: string): Promise<MaintenanceCleanResult[]> {
   return postJSON<MaintenanceCleanResult[]>(
     `/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/purge`,
+    rootId,
+    { confirm: true },
+    nodeId,
+  );
+}
+
+/** 救援预览只读：不改文件，不生成备份，用来先给用户看账。 */
+export function previewSessionRescue(
+  sessionKey: string,
+  rootId?: string,
+  nodeId?: string,
+): Promise<MaintenanceRescuePreview[]> {
+  return postJSON<MaintenanceRescuePreview[]>(
+    `/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/rescue/preview`,
+    rootId,
+    {},
+    nodeId,
+  );
+}
+
+/** 救援必须显式 confirm；服务端会在写入前留 .bak。 */
+export function rescueSession(
+  sessionKey: string,
+  rootId?: string,
+  nodeId?: string,
+): Promise<MaintenanceRescueResult[]> {
+  return postJSON<MaintenanceRescueResult[]>(
+    `/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/rescue`,
+    rootId,
+    { confirm: true },
+    nodeId,
+  );
+}
+
+/** 从最近一份 .bak 还原同样要求 confirm。 */
+export function restoreSessionBackup(
+  sessionKey: string,
+  rootId?: string,
+  nodeId?: string,
+): Promise<MaintenanceRestoreResult[]> {
+  return postJSON<MaintenanceRestoreResult[]>(
+    `/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/restore`,
     rootId,
     { confirm: true },
     nodeId,

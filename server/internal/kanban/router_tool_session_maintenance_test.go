@@ -95,3 +95,11 @@ func (s *stubSessionMaintainer) SessionMaintenancePurgeEmpty(context.Context, st
 	s.purged++
 	return nil, nil
 }
+
+func (s *stubSessionMaintainer) SessionMaintenanceRescue(context.Context, string, string, bool) ([]sessionmaintenance.RescueResult, error) {
+	return nil, nil
+}
+
+func (s *stubSessionMaintainer) SessionMaintenanceRestore(context.Context, string, string, bool) ([]sessionmaintenance.RestoreResult, error) {
+	return nil, nil
+}

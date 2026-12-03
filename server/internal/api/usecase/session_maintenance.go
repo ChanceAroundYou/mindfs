@@ -19,6 +19,7 @@ func sessionMaintenanceEntryOf(ctx context.Context, manager *session.Manager, it
 		SessionKey:  item.Key,
 		Agent:       agent,
 		RuntimePath: session.RuntimeRootPath(item),
+		SessionName: item.Name,
 	}
 	// 推断不出 agent 的会话没有可维护的 harness，也没有绑定可查（历史 command 会话
 	// 就是这种形态）。把它当错误会让整批诊断与锁清理一起失败，所以按「无 harness」返回。
@@ -47,6 +48,10 @@ func (s *Service) sessionMaintenanceEntries(ctx context.Context, rootID string) 
 		}
 	}
 	var entries []sessionmaintenance.Entry
+	projectNames := map[string]string{}
+	for _, root := range s.Registry.ListRoots() {
+		projectNames[root.ID] = root.EffectiveName()
+	}
 	for _, id := range rootIDs {
 		manager, err := s.Registry.GetSessionManager(id)
 		if err != nil {
@@ -64,6 +69,8 @@ func (s *Service) sessionMaintenanceEntries(ctx context.Context, rootID string) 
 				log.Printf("[session-maintenance] skip session root=%s session=%s err=%v", id, item.Key, err)
 				continue
 			}
+			entry.RootID = id
+			entry.ProjectName = projectNames[id]
 			entries = append(entries, entry)
 		}
 	}
@@ -104,7 +111,7 @@ func (s *Service) SessionMaintenancePaths(ctx context.Context, rootID, sessionKe
 	if err != nil {
 		return entry, nil, false, err
 	}
-	paths, err := adapter.TranscriptPaths(entry, sessionmaintenance.Options{})
+	paths, err := adapter.TranscriptPaths(entry, maintenanceOptionsFor(s.Registry))
 	return entry, paths, adapter.SupportsImages(), err
 }
 
@@ -126,6 +133,86 @@ func (s *Service) SessionMaintenanceCleanImages(ctx context.Context, rootID, ses
 		result, err := sessionmaintenance.CleanImagesWithOptions(path, opts)
 		if err != nil {
 			return results, fmt.Errorf("clean images %s: %w", path, err)
+		}
+		results = append(results, result)
+	}
+	if len(results) == 0 {
+		return nil, errors.New("没有找到该会话的原生转录")
+	}
+	return results, nil
+}
+
+// SessionMaintenanceRescuePreview 只读预览：不改任何文件，供界面先给用户看账。
+func (s *Service) SessionMaintenanceRescuePreview(ctx context.Context, rootID, sessionKey string) ([]sessionmaintenance.RescuePreview, error) {
+	_, paths, supported, err := s.SessionMaintenancePaths(ctx, rootID, sessionKey)
+	if err != nil {
+		return nil, err
+	}
+	if !supported {
+		return nil, errors.New("当前 harness 不支持安全救援图片或附件")
+	}
+	opts := maintenanceOptionsFor(s.Registry)
+	results := make([]sessionmaintenance.RescuePreview, 0, len(paths))
+	for _, path := range paths {
+		preview, err := sessionmaintenance.PreviewRescue(path, opts)
+		if err != nil {
+			return results, fmt.Errorf("preview rescue %s: %w", path, err)
+		}
+		results = append(results, preview)
+	}
+	if len(results) == 0 {
+		return nil, errors.New("没有找到该会话的原生转录")
+	}
+	return results, nil
+}
+
+// SessionMaintenanceRescue 必须显式 confirm 才写文件；写入前留 .bak。
+func (s *Service) SessionMaintenanceRescue(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.RescueResult, error) {
+	if !confirm {
+		return nil, errors.New("rescue 必须显式 confirm:true")
+	}
+	entry, paths, supported, err := s.SessionMaintenancePaths(ctx, rootID, sessionKey)
+	if err != nil {
+		return nil, err
+	}
+	if !supported {
+		return nil, errors.New("当前 harness 不支持安全救援图片或附件")
+	}
+	if err := s.ensureSessionIdle(entry.Agent, sessionKey); err != nil {
+		return nil, err
+	}
+	opts := maintenanceOptionsFor(s.Registry)
+	results := make([]sessionmaintenance.RescueResult, 0, len(paths))
+	for _, path := range paths {
+		result, err := sessionmaintenance.RescueTranscript(path, opts)
+		if err != nil {
+			return results, fmt.Errorf("rescue %s: %w", path, err)
+		}
+		results = append(results, result)
+	}
+	if len(results) == 0 {
+		return nil, errors.New("没有找到该会话的原生转录")
+	}
+	return results, nil
+}
+
+// SessionMaintenanceRestore 从最近一份 .bak 还原；同样是显式 confirm 才写。
+func (s *Service) SessionMaintenanceRestore(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.RestoreResult, error) {
+	if !confirm {
+		return nil, errors.New("restore 必须显式 confirm:true")
+	}
+	entry, paths, _, err := s.SessionMaintenancePaths(ctx, rootID, sessionKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureSessionIdle(entry.Agent, sessionKey); err != nil {
+		return nil, err
+	}
+	results := make([]sessionmaintenance.RestoreResult, 0, len(paths))
+	for _, path := range paths {
+		result, err := sessionmaintenance.RestoreLatestBackup(path)
+		if err != nil {
+			return results, fmt.Errorf("restore %s: %w", path, err)
 		}
 		results = append(results, result)
 	}

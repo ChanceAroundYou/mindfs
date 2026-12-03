@@ -36,6 +36,18 @@ func (s *ActivityService) applyRouteSessionMaintenance(ctx context.Context, deci
 		}
 		_, err := s.sessionMaintainer.SessionMaintenancePurgeEmpty(ctx, rootID, action.SessionKey, true)
 		return err
+	case "rescue":
+		if !action.Confirm {
+			return errors.New("rescue requires confirm:true")
+		}
+		_, err := s.sessionMaintainer.SessionMaintenanceRescue(ctx, rootID, action.SessionKey, true)
+		return err
+	case "restore":
+		if !action.Confirm {
+			return errors.New("restore requires confirm:true")
+		}
+		_, err := s.sessionMaintainer.SessionMaintenanceRestore(ctx, rootID, action.SessionKey, true)
+		return err
 	default:
 		return fmt.Errorf("invalid maintenance_action %q", action.MaintenanceAction)
 	}

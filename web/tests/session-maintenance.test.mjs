@@ -2,14 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { rawReadFileSync } from "./source-map.mjs";
 import {
+  agentDisplayName,
   formatMaintenanceBytes,
   groupMaintenanceEntries,
   groupRuntimeIssues,
+  maintenanceCanRescue,
   maintenanceCapabilities,
   maintenanceCapabilityKeys,
   maintenanceGroupKey,
+  maintenanceNeedsAttention,
+  maintenanceReadings,
   maintenanceReclaim,
+  maintenanceStatus,
+  mergeHealthRows,
   runtimeIssueClassLabel,
+  sumRescuePreviews,
+  summarizeMaintenance,
 } from "../src/shared/sessionMaintenance.ts";
 import { canRepointSession } from "../src/services/session/sessionMaintenanceApi.ts";
 
@@ -170,4 +178,105 @@ test("双语键齐备且无漂移", () => {
   }
   const enKeys = [...en.matchAll(/"(sessionMaintenance\.[^"]+|sessionHealth\.[^"]+|session\.changeDirNoRoot)":/g)].map((match) => match[1]);
   assert.deepEqual([...keys].sort(), [...enKeys].sort());
+});
+
+const heavyEntry = (patch) => entry({ agent: "codex", bytes: 1_200_000, ...patch });
+
+test("读数与来源各自带标签，不再把两个 0 B 串成 ·0B·0B", () => {
+  const clean = heavyEntry({});
+  assert.deepEqual(
+    maintenanceReadings(clean).map((reading) => reading.key),
+    ["transcript"],
+  );
+  const heavy = heavyEntry({ image_bytes: 201_000, attachment_bytes: 3_400_000 });
+  const readings = maintenanceReadings(heavy);
+  assert.deepEqual(
+    readings.map((reading) => reading.key),
+    ["transcript", "images", "attachments"],
+  );
+  assert.equal(readings[1].value, "201 KB");
+  assert.equal(readings[2].value, "3.4 MB");
+  assert.equal(agentDisplayName("codex"), "Codex");
+  assert.equal(agentDisplayName("dsh"), "DSH");
+  assert.equal(agentDisplayName("custom"), "custom");
+});
+
+test("状态只取一个主状态，优先级从影响继续使用到正常", () => {
+  assert.equal(maintenanceStatus(entry({ error: "boom" })).key, "sessionMaintenance.status.error");
+  assert.equal(maintenanceStatus(entry({ unsupported: "no adapter" })).key, "sessionMaintenance.status.unsupported");
+  assert.equal(maintenanceStatus(entry({ runtime_missing: true })).key, "sessionMaintenance.status.runtimeMissing");
+  assert.equal(maintenanceStatus(entry({}), true).key, "sessionMaintenance.status.running");
+  assert.equal(maintenanceStatus(entry({ image_bytes: 1 })).key, "sessionMaintenance.status.contextHeavy");
+  assert.equal(maintenanceStatus(entry({})).key, "sessionMaintenance.status.ok");
+  assert.equal(maintenanceCanRescue(entry({ attachment_bytes: 1 })), true);
+  assert.equal(maintenanceCanRescue(entry({ unsupported: "no" })), false);
+});
+
+test("体检摘要只统计需要处理的会话，不把全量会话铺成清单", () => {
+  const report = {
+    scanned: 3,
+    sessions: [
+      entry({ session_key: "a", root_id: "r", image_bytes: 10 }),
+      entry({ session_key: "b", root_id: "r", attachment_bytes: 20 }),
+      entry({ session_key: "c", root_id: "r" }),
+    ],
+  };
+  const summary = summarizeMaintenance(report);
+  assert.deepEqual(summary, {
+    scanned: 3,
+    actionable: 2,
+    imageSessions: 1,
+    attachmentSessions: 1,
+    runtimeMissing: 0,
+    attention: 0,
+    clean: 1,
+  });
+  assert.equal(maintenanceNeedsAttention(report.sessions[2]), false);
+});
+
+test("同一会话的运行时问题与诊断结果合并成一行，清洁会话不出现在体检列表", () => {
+  const report = {
+    scanned: 2,
+    sessions: [
+      entry({ session_key: "s1", root_id: "r1", session_name: "Named", project_name: "Project", image_bytes: 10 }),
+      entry({ session_key: "s2", root_id: "r1" }),
+    ],
+  };
+  const issues = [
+    { session_key: "s1", agent: "codex", path: "/gone", class: "workdir-missing", root_id: "r1" },
+    { session_key: "s3", agent: "claude", path: "/gone", class: "worktree-missing", root_id: "r1", session_name: "Lonely" },
+  ];
+  const rows = mergeHealthRows(report, issues);
+  assert.equal(rows.length, 2, "s2 is clean and must be omitted; s1 must appear once");
+  const merged = rows.find((row) => row.sessionKey === "s1");
+  assert.ok(merged?.entry && merged.issue, "runtime issue and diagnosis must share one row");
+  assert.equal(merged?.sessionName, "Named");
+  assert.equal(rows.find((row) => row.sessionKey === "s3")?.issue?.class, "worktree-missing");
+});
+
+test("救援预览合计逐字段累加，备份路径取第一份非空", () => {
+  const totals = sumRescuePreviews([
+    { path: "a", images: 2, image_bytes: 100, attachments: 1, attachment_bytes: 40, reclaimed_bytes: 140 },
+    { path: "b", attachments: 3, attachment_bytes: 60, reclaimed_bytes: 60, backup_path: "/tmp/a.bak" },
+    { path: "c", images: 1, image_bytes: 20, backup_path: "/tmp/c.bak" },
+  ]);
+  assert.deepEqual(totals, {
+    images: 3,
+    imageBytes: 120,
+    attachments: 4,
+    attachmentBytes: 100,
+    reclaimed: 200,
+    backupPath: "/tmp/a.bak",
+  });
+});
+
+test("面板先预览再执行：救援按钮不在预览出现前渲染", () => {
+  assert.match(sessionPanel, /rescue\.preview/);
+  assert.match(sessionPanel, /rescue\.apply/);
+  assert.match(sessionPanel, /previewRescue/);
+  assert.match(sessionPanel, /rescue\.confirmRestore/);
+  assert.match(healthPanel, /mergeHealthRows/);
+  assert.match(service, /maintenance\/rescue\/preview/);
+  assert.match(service, /maintenance\/restore/);
+  assert.match(hook, /previewSessionRescue/);
 });

@@ -13,8 +13,14 @@ export type MaintenanceEntry = {
   bytes: number;
   lines: number;
   image_bytes: number;
+  image_blocks?: number;
+  attachment_bytes?: number;
+  attachment_items?: number;
   runtime_path?: string;
   runtime_missing: boolean;
+  root_id?: string;
+  project_name?: string;
+  session_name?: string;
   unsupported?: string;
   error?: string;
 };
@@ -38,6 +44,27 @@ export type MaintenanceLockResult = {
   failed?: string[];
 };
 
+/** 与后端 sessionmaintenance.RescuePreview 一一对应。 */
+export type MaintenanceRescuePreview = {
+  path: string;
+  images?: number;
+  image_bytes?: number;
+  attachments?: number;
+  attachment_bytes?: number;
+  reclaimed_bytes?: number;
+  backup_path?: string;
+};
+
+/** 与后端 sessionmaintenance.RescueResult 一一对应。 */
+export type MaintenanceRescueResult = MaintenanceRescuePreview;
+
+/** 与后端 sessionmaintenance.RestoreResult 一一对应。 */
+export type MaintenanceRestoreResult = {
+  path: string;
+  backup_path: string;
+  restored_bytes?: number;
+};
+
 /** 与后端 RuntimeIssueView 一一对应。 */
 export type RuntimeIssue = {
   session_key: string;
@@ -45,6 +72,8 @@ export type RuntimeIssue = {
   path: string;
   class: string;
   root_id?: string;
+  project_name?: string;
+  session_name?: string;
 };
 
 export type RuntimeIssueReport = {
@@ -154,6 +183,238 @@ export function maintenanceCapabilityKeys(entry: MaintenanceEntry, canRepoint: b
 export function shortSessionKey(sessionKey: string): string {
   const tail = sessionKey.split("/").filter(Boolean).pop() ?? sessionKey;
   return tail.length > 24 ? `${tail.slice(0, 24)}…` : tail;
+}
+
+const AGENT_DISPLAY_NAMES: Record<string, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  dsh: "DSH",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+};
+
+/** 来源只做展示：未知 harness 仍显示原始名，不猜成别的 agent。 */
+export function agentDisplayName(agent: string): string {
+  const trimmed = agent.trim();
+  if (!trimmed) return "—";
+  return AGENT_DISPLAY_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** 一行一个语义：会话编号、来源、大小、状态各自有标签，不再用 · 串成一坨。 */
+export type MaintenanceReading = {
+  key: "transcript" | "images" | "attachments";
+  label: MessageKey;
+  bytes: number;
+  value: string;
+};
+
+export function maintenanceReadings(entry: MaintenanceEntry): MaintenanceReading[] {
+  const readings: MaintenanceReading[] = [
+    {
+      key: "transcript",
+      label: "sessionMaintenance.reading.transcript",
+      bytes: entry.bytes,
+      value: formatMaintenanceBytes(entry.bytes),
+    },
+  ];
+  if (entry.image_bytes > 0) {
+    readings.push({
+      key: "images",
+      label: "sessionMaintenance.reading.images",
+      bytes: entry.image_bytes,
+      value: formatMaintenanceBytes(entry.image_bytes),
+    });
+  }
+  if ((entry.attachment_bytes ?? 0) > 0) {
+    readings.push({
+      key: "attachments",
+      label: "sessionMaintenance.reading.attachments",
+      bytes: entry.attachment_bytes ?? 0,
+      value: formatMaintenanceBytes(entry.attachment_bytes ?? 0),
+    });
+  }
+  return readings;
+}
+
+export function maintenanceNeedsAttention(entry: MaintenanceEntry): boolean {
+  return (
+    !!entry.error ||
+    !!entry.unsupported ||
+    entry.runtime_missing ||
+    entry.image_bytes > 0 ||
+    (entry.attachment_bytes ?? 0) > 0
+  );
+}
+
+export type MaintenanceStatusTone = "bad" | "warn" | "ok";
+export type MaintenanceStatus = { key: MessageKey; tone: MaintenanceStatusTone };
+
+/** 状态按「越影响继续使用越靠前」判，一个会话只显示一个主状态。 */
+export function maintenanceStatus(entry: MaintenanceEntry, running = false): MaintenanceStatus {
+  if (entry.error) return { key: "sessionMaintenance.status.error", tone: "bad" };
+  if (entry.unsupported) return { key: "sessionMaintenance.status.unsupported", tone: "warn" };
+  if (entry.runtime_missing) return { key: "sessionMaintenance.status.runtimeMissing", tone: "bad" };
+  if (running) return { key: "sessionMaintenance.status.running", tone: "warn" };
+  if (entry.image_bytes > 0 || (entry.attachment_bytes ?? 0) > 0) {
+    return { key: "sessionMaintenance.status.contextHeavy", tone: "warn" };
+  }
+  return { key: "sessionMaintenance.status.ok", tone: "ok" };
+}
+
+export function maintenanceCanRescue(entry: MaintenanceEntry): boolean {
+  return (
+    !entry.error &&
+    !entry.unsupported &&
+    (entry.image_bytes > 0 || (entry.attachment_bytes ?? 0) > 0)
+  );
+}
+
+/** 只返回需要处理的组；「无需处理」不铺成全量清单。 */
+export function actionableMaintenanceGroups(report: MaintenanceReport | null): MaintenanceGroup[] {
+  return groupMaintenanceEntries(report).filter((group) => group.key !== "clean");
+}
+
+export type MaintenanceSummary = {
+  scanned: number;
+  actionable: number;
+  imageSessions: number;
+  attachmentSessions: number;
+  runtimeMissing: number;
+  attention: number;
+  clean: number;
+};
+
+export function summarizeMaintenance(report: MaintenanceReport | null): MaintenanceSummary {
+  const summary: MaintenanceSummary = {
+    scanned: report?.scanned ?? 0,
+    actionable: 0,
+    imageSessions: 0,
+    attachmentSessions: 0,
+    runtimeMissing: 0,
+    attention: 0,
+    clean: 0,
+  };
+  for (const entry of report?.sessions ?? []) {
+    if (!maintenanceNeedsAttention(entry)) {
+      summary.clean += 1;
+      continue;
+    }
+    summary.actionable += 1;
+    if (entry.image_bytes > 0) summary.imageSessions += 1;
+    if ((entry.attachment_bytes ?? 0) > 0) summary.attachmentSessions += 1;
+    if (entry.runtime_missing) summary.runtimeMissing += 1;
+    if (entry.error || entry.unsupported) summary.attention += 1;
+  }
+  return summary;
+}
+
+export type HealthRow = {
+  key: string;
+  sessionKey: string;
+  rootId?: string;
+  agent: string;
+  projectName?: string;
+  sessionName?: string;
+  entry?: MaintenanceEntry;
+  issue?: RuntimeIssue;
+};
+
+function healthRowKey(rootId: string | undefined, sessionKey: string): string {
+  return `${rootId ?? ""}\0${sessionKey}`;
+}
+
+function healthRowRank(row: HealthRow): number {
+  if (row.entry?.error || row.issue) return 0;
+  if (row.entry?.unsupported || row.entry?.runtime_missing) return 1;
+  if ((row.entry?.image_bytes ?? 0) > 0) return 2;
+  if ((row.entry?.attachment_bytes ?? 0) > 0) return 3;
+  return 4;
+}
+
+/**
+ * 把运行时巡检与诊断结果按会话合并：同一个会话不再在两个分组里各出现一次，
+ * 每行只有一条「打开维护」入口。
+ */
+export function mergeHealthRows(
+  report: MaintenanceReport | null,
+  issues: readonly RuntimeIssue[],
+): HealthRow[] {
+  const rows = new Map<string, HealthRow>();
+  const upsert = (rootId: string | undefined, sessionKey: string, patch: Partial<HealthRow>) => {
+    const key = healthRowKey(rootId, sessionKey);
+    const existing = rows.get(key);
+    if (existing) {
+      rows.set(key, {
+        ...existing,
+        agent: patch.agent || existing.agent,
+        projectName: patch.projectName ?? existing.projectName,
+        sessionName: patch.sessionName ?? existing.sessionName,
+        entry: patch.entry ?? existing.entry,
+        issue: patch.issue ?? existing.issue,
+      });
+      return;
+    }
+    rows.set(key, {
+      key,
+      sessionKey,
+      rootId,
+      agent: patch.agent ?? "",
+      ...patch,
+    });
+  };
+  for (const entry of report?.sessions ?? []) {
+    if (!maintenanceNeedsAttention(entry)) continue;
+    upsert(entry.root_id, entry.session_key, {
+      agent: entry.agent,
+      projectName: entry.project_name,
+      sessionName: entry.session_name,
+      entry,
+    });
+  }
+  for (const issue of issues) {
+    upsert(issue.root_id, issue.session_key, {
+      agent: issue.agent,
+      projectName: issue.project_name,
+      sessionName: issue.session_name,
+      issue,
+    });
+  }
+  return [...rows.values()].sort(
+    (a, b) =>
+      healthRowRank(a) - healthRowRank(b) ||
+      (a.projectName ?? "").localeCompare(b.projectName ?? "") ||
+      (a.entry?.session_name ?? a.sessionName ?? a.sessionKey).localeCompare(
+        b.entry?.session_name ?? b.sessionName ?? b.sessionKey,
+      ),
+  );
+}
+
+export type RescueTotals = {
+  images: number;
+  imageBytes: number;
+  attachments: number;
+  attachmentBytes: number;
+  reclaimed: number;
+  backupPath?: string;
+};
+
+export function sumRescuePreviews(previews: readonly MaintenanceRescuePreview[]): RescueTotals {
+  const totals: RescueTotals = {
+    images: 0,
+    imageBytes: 0,
+    attachments: 0,
+    attachmentBytes: 0,
+    reclaimed: 0,
+  };
+  for (const preview of previews) {
+    totals.images += preview.images ?? 0;
+    totals.imageBytes += preview.image_bytes ?? 0;
+    totals.attachments += preview.attachments ?? 0;
+    totals.attachmentBytes += preview.attachment_bytes ?? 0;
+    totals.reclaimed += preview.reclaimed_bytes ?? 0;
+    if (!totals.backupPath && preview.backup_path) totals.backupPath = preview.backup_path;
+  }
+  return totals;
 }
 
 /** 相同路径可能被多次清理；按结果累加，不让「回收前后」被重复计数。 */

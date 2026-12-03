@@ -67,7 +67,7 @@ func (codexAdapter) Harness() string { return "codex" }
 func (codexAdapter) LocksDir(Options) string {
 	return ""
 }
-func (codexAdapter) SupportsImages() bool { return false }
+func (codexAdapter) SupportsImages() bool { return true }
 func (codexAdapter) SupportsPurge() bool  { return false }
 
 func (codexAdapter) TranscriptPaths(entry Entry, opts Options) ([]string, error) {

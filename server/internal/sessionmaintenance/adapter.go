@@ -14,11 +14,23 @@ type Options struct {
 	// KeepBackups 为 nil 或 true 时在改写真转录前留 .bak；只有显式 false 才不留。
 	// 用指针而不是 bool：零值 Options 在测试与未配置生产里都必须保留备份。
 	KeepBackups *bool
+	// AttachmentThreshold 是救援时判定「附件正文过长」的阈值（字节）。零值用默认值；
+	// 只替换超长字符串，短路径、状态与 id 必须原样保留。
+	AttachmentThreshold int
 }
 
 // keepBackup 是「保留备份」这一安全默认值的唯一判据。
 func (o Options) keepBackup() bool {
 	return o.KeepBackups == nil || *o.KeepBackups
+}
+
+const defaultAttachmentThreshold = 4096
+
+func (o Options) attachmentThreshold() int {
+	if o.AttachmentThreshold > 0 {
+		return o.AttachmentThreshold
+	}
+	return defaultAttachmentThreshold
 }
 
 // Adapter 描述一种 harness 在本机留下的文件形态。

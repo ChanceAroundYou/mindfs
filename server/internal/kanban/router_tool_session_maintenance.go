@@ -13,10 +13,10 @@ import (
 func (e *routerToolEnv) sessionMaintenanceTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_session_maintenance",
-		Description: "会话无损维护。action=diagnose 只读；clean_locks 清 PID 已死的锁；strip_images 把图片块换成文本占位（留 .bak）；purge_empty 删空会话，必须 confirm:true。不剥思考、不截工具负载。",
+		Description: "会话无损维护。action=diagnose 只读；clean_locks 清 PID 已死的锁；strip_images 只把图片块换成文本占位（留 .bak）；rescue 同时移除图片并压缩超长附件正文（留 .bak，必须 confirm:true）；restore 从最近一份 .bak 还原（必须 confirm:true）；purge_empty 删空会话，必须 confirm:true。不剥思考、不截工具结果正文。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"action":      map[string]any{"type": "string", "enum": []string{"diagnose", "clean_locks", "strip_images", "purge_empty"}},
+			"action":      map[string]any{"type": "string", "enum": []string{"diagnose", "clean_locks", "strip_images", "rescue", "restore", "purge_empty"}},
 			"session_key": map[string]any{"type": "string"},
 			"confirm":     map[string]any{"type": "boolean"},
 		}, nil),
@@ -46,14 +46,18 @@ func (e *routerToolEnv) sessionMaintenanceTool() RouterToolSpec {
 					return "", err
 				}
 				summary := map[string]any{
-					"scanned":       report.Scanned,
-					"with_images":   0,
-					"stale_locks":   len(report.StaleLocks),
-					"missing_paths": 0,
+					"scanned":          report.Scanned,
+					"with_images":      0,
+					"with_attachments": 0,
+					"stale_locks":      len(report.StaleLocks),
+					"missing_paths":    0,
 				}
 				for _, item := range report.Sessions {
 					if item.ImageBytes > 0 {
 						summary["with_images"] = summary["with_images"].(int) + 1
+					}
+					if item.AttachmentBytes > 0 {
+						summary["with_attachments"] = summary["with_attachments"].(int) + 1
 					}
 					if item.RuntimeMissing {
 						summary["missing_paths"] = summary["missing_paths"].(int) + 1
@@ -63,13 +67,13 @@ func (e *routerToolEnv) sessionMaintenanceTool() RouterToolSpec {
 				return string(out), nil
 			case "clean_locks":
 				return e.record(RouterAction{Kind: RouterActionSessionMaintenance, MaintenanceAction: action})
-			case "strip_images", "purge_empty":
+			case "strip_images", "rescue", "restore", "purge_empty":
 				sessionKey := strings.TrimSpace(args.SessionKey)
 				if sessionKey == "" {
 					return "", fmt.Errorf("%s requires session_key", action)
 				}
-				if action == "purge_empty" && !args.Confirm {
-					return "", errors.New("purge_empty requires confirm:true")
+				if action != "strip_images" && !args.Confirm {
+					return "", fmt.Errorf("%s requires confirm:true", action)
 				}
 				return e.record(RouterAction{
 					Kind:              RouterActionSessionMaintenance,

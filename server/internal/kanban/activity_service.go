@@ -174,6 +174,8 @@ type ActivitySessionMaintainer interface {
 	SessionMaintenanceCleanLocks(ctx context.Context) (sessionmaintenance.LockResult, error)
 	SessionMaintenanceCleanImages(ctx context.Context, rootID, sessionKey string) ([]sessionmaintenance.CleanResult, error)
 	SessionMaintenancePurgeEmpty(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.CleanResult, error)
+	SessionMaintenanceRescue(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.RescueResult, error)
+	SessionMaintenanceRestore(ctx context.Context, rootID, sessionKey string, confirm bool) ([]sessionmaintenance.RestoreResult, error)
 }
 
 // SetSessionMaintainer 装配会话维护端口。

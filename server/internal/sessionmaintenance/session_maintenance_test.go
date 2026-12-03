@@ -220,12 +220,12 @@ func TestInspectTranscriptCountsLinesAndImageBytes(t *testing.T) {
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	size, lines, images := inspectTranscript(path)
-	if size != int64(len(raw)) || lines != 3 {
-		t.Fatalf("size=%d lines=%d, want %d and 3", size, lines, len(raw))
+	stats := inspectTranscript(path)
+	if stats.bytes != int64(len(raw)) || stats.lines != 3 {
+		t.Fatalf("size=%d lines=%d, want %d and 3", stats.bytes, stats.lines, len(raw))
 	}
-	if images != int64(len(imageLine)) {
-		t.Fatalf("images=%d, want %d (only the input_image record)", images, len(imageLine))
+	if stats.imageBlocks != 1 || stats.imageBytes != int64(len("AAAA")) {
+		t.Fatalf("images=%d/%d, want 1 block and 4 bytes (only the input_image record)", stats.imageBlocks, stats.imageBytes)
 	}
 }
 
@@ -239,5 +239,177 @@ func TestWindowsPidAliveChecksProcessState(t *testing.T) {
 		if !strings.Contains(text, token) {
 			t.Fatalf("Windows pidAlive lost %q; stale locks would never be cleaned there", token)
 		}
+	}
+}
+
+func TestRescuePreviewCountsWithoutWriting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"user","uuid":"u1","message":{"content":[{"type":"tool_result","content":[{"type":"image","source":{"type":"base64","data":"` + strings.Repeat("A", 512) + `"}}]}]}}`,
+		`{"type":"attachment","uuid":"a1","timestamp":"t","attachment":{"type":"instructions","files":[{"path":"/tmp/AGENTS.md","content":"` + strings.Repeat("x", 256) + `"}]}}`,
+	}, "\n")
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := PreviewRescue(path, Options{AttachmentThreshold: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Images != 1 {
+		t.Fatalf("expected 1 image, got %d", preview.Images)
+	}
+	if preview.ImageBytes != 512 {
+		t.Fatalf("expected 512 image bytes, got %d", preview.ImageBytes)
+	}
+	if preview.Attachments != 1 {
+		t.Fatalf("expected 1 attachment string, got %d", preview.Attachments)
+	}
+	if preview.AttachmentBytes <= 0 {
+		t.Fatalf("expected positive attachment bytes, got %d", preview.AttachmentBytes)
+	}
+	if preview.ReclaimedBytes <= 0 {
+		t.Fatalf("expected positive reclaim estimate, got %d", preview.ReclaimedBytes)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != raw {
+		t.Fatal("preview must not modify the transcript")
+	}
+	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+		t.Fatal("preview must not create a backup")
+	}
+}
+
+func TestRescueTranscriptReplacesBlocksKeepsStructureAndRestores(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.jsonl")
+	longText := strings.Repeat("x", 256)
+	raw := strings.Join([]string{
+		`{"type":"user","uuid":"u1","parentUuid":null,"message":{"content":[{"type":"tool_result","content":[{"type":"image","source":{"type":"base64","data":"` + strings.Repeat("A", 512) + `"}}]}]}}`,
+		`{"type":"attachment","uuid":"a1","parentUuid":"u1","timestamp":"t","attachment":{"type":"instructions","files":[{"path":"/tmp/AGENTS.md","content":"` + longText + `"}]}}`,
+	}, "\n")
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := RescueTranscript(path, Options{AttachmentThreshold: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Images != 1 || result.Attachments != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if result.BackupPath == "" {
+		t.Fatal("rescue must leave a backup by default")
+	}
+	if result.ReclaimedBytes <= 0 {
+		t.Fatalf("expected positive reclaimed bytes, got %d", result.ReclaimedBytes)
+	}
+	cleaned, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(cleaned)
+	if strings.Contains(text, `"type":"image"`) || strings.Contains(text, strings.Repeat("A", 512)) {
+		t.Fatal("image block survived rescue")
+	}
+	if !strings.Contains(text, "[image removed:") {
+		t.Fatal("image placeholder missing")
+	}
+	if strings.Contains(text, longText) {
+		t.Fatal("long attachment text survived rescue")
+	}
+	if !strings.Contains(text, `"/tmp/AGENTS.md"`) {
+		t.Fatal("short attachment metadata must be preserved")
+	}
+	if got := len(strings.Split(text, "\n")); got != 2 {
+		t.Fatalf("record count changed: %d", got)
+	}
+	if !strings.Contains(text, `"parentUuid":"u1"`) {
+		t.Fatal("uuid chain must be preserved")
+	}
+
+	backup, err := os.ReadFile(result.BackupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(backup) != raw {
+		t.Fatal("backup must hold the original bytes")
+	}
+
+	restored, err := RestoreLatestBackup(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.BackupPath != result.BackupPath {
+		t.Fatalf("restored wrong backup: %s", restored.BackupPath)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != raw {
+		t.Fatal("restore did not bring the original transcript back")
+	}
+}
+
+func TestRescueCodexInputImageBecomesInputText(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rollout.jsonl")
+	raw := `{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_text","text":"ok"},{"type":"input_image","image_url":"data:image/jpeg;base64,AAAA","detail":"high"}]}}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stats := inspectTranscript(path)
+	if stats.imageBlocks != 1 {
+		t.Fatalf("expected 1 codex image block, got %d", stats.imageBlocks)
+	}
+	if stats.imageBytes != int64(len("data:image/jpeg;base64,AAAA")) {
+		t.Fatalf("unexpected image bytes: %d", stats.imageBytes)
+	}
+	if _, err := RescueTranscript(path, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	cleaned, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(cleaned)
+	if strings.Contains(text, `"input_image"`) || strings.Contains(text, "image_url") {
+		t.Fatal("codex image block survived rescue")
+	}
+	if !strings.Contains(text, `"type":"input_text"`) || !strings.Contains(text, "[image removed:") {
+		t.Fatal("codex placeholder must be input_text so the importer accepts it")
+	}
+}
+
+func TestDiagnoseCarriesIdentityAndRescueTotals(t *testing.T) {
+	projects := t.TempDir()
+	dir := filepath.Join(projects, "-tmp-project")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "sid.jsonl")
+	raw := `{"type":"attachment","uuid":"a1","attachment":{"type":"instructions","files":[{"path":"/tmp/AGENTS.md","content":"` + strings.Repeat("x", 8192) + `"}]}}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report := Diagnose([]Entry{{
+		SessionKey: "sid", Agent: "claude", AgentSessionID: "sid",
+		RootID: "r1", ProjectName: "Project", SessionName: "Named session",
+	}}, Options{ClaudeProjectsDir: projects})
+	if len(report.Sessions) != 1 {
+		t.Fatalf("expected 1 session, got %d", len(report.Sessions))
+	}
+	item := report.Sessions[0]
+	if item.RootID != "r1" || item.ProjectName != "Project" || item.SessionName != "Named session" {
+		t.Fatalf("identity not propagated: %+v", item)
+	}
+	if item.AttachmentBytes <= 0 || item.AttachmentItems == 0 {
+		t.Fatalf("attachment totals not detected: %+v", item)
 	}
 }

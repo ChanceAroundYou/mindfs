@@ -16,11 +16,13 @@ import (
 // repoint 第一件事是 pool.Close，此时动手会腰斩半句话。
 
 type RuntimeIssue struct {
-	SessionKey string `json:"session_key"`
-	Agent      string `json:"agent"`
-	Path       string `json:"path"`
-	Class      string `json:"class"`
-	RootID     string `json:"root_id"`
+	SessionKey  string `json:"session_key"`
+	Agent       string `json:"agent"`
+	Path        string `json:"path"`
+	Class       string `json:"class"`
+	RootID      string `json:"root_id"`
+	ProjectName string `json:"project_name,omitempty"`
+	SessionName string `json:"session_name,omitempty"`
 }
 
 type RuntimeIssueReport struct {
@@ -70,6 +72,13 @@ func (s *Service) DiagnoseRuntimeIssues(ctx context.Context, rootID string) (Run
 	if err != nil {
 		return out, err
 	}
+	projectName := ""
+	for _, root := range s.Registry.ListRoots() {
+		if root.ID == rootID {
+			projectName = root.EffectiveName()
+			break
+		}
+	}
 	out.Scanned = len(sessions)
 	for _, item := range sessions {
 		path := session.RuntimeRootPath(item)
@@ -85,6 +94,7 @@ func (s *Service) DiagnoseRuntimeIssues(ctx context.Context, rootID string) (Run
 		}
 		out.Issues = append(out.Issues, RuntimeIssue{
 			SessionKey: item.Key, Agent: session.InferAgentFromSession(item), Path: path, Class: class, RootID: rootID,
+			ProjectName: projectName, SessionName: item.Name,
 		})
 	}
 	return out, nil

@@ -7,6 +7,9 @@ import {
   type MaintenanceCleanResult,
   type MaintenanceLockResult,
   type MaintenanceReport,
+  type MaintenanceRescuePreview,
+  type MaintenanceRescueResult,
+  type MaintenanceRestoreResult,
   type RuntimeIssue,
   type RuntimeSweepReport,
   type SessionMaintenanceTarget,
@@ -20,7 +23,7 @@ export type SessionMaintenanceOptions = {
   rootIds?: string[];
 };
 
-type BusyKind = "diagnose" | "locks" | "images" | "purge" | "sweep" | null;
+type BusyKind = "diagnose" | "locks" | "images" | "purge" | "rescue" | "restore" | "sweep" | null;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -38,6 +41,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
   const [issues, setIssues] = useState<RuntimeIssue[]>([]);
   const [sweep, setSweep] = useState<RuntimeSweepReport | null>(null);
   const [lastClean, setLastClean] = useState<MaintenanceCleanResult[]>([]);
+  const [rescuePreview, setRescuePreview] = useState<MaintenanceRescuePreview[] | null>(null);
+  const [rescueResult, setRescueResult] = useState<MaintenanceRescueResult[] | null>(null);
+  const [restoreResult, setRestoreResult] = useState<MaintenanceRestoreResult[] | null>(null);
   const [lockResult, setLockResult] = useState<MaintenanceLockResult | null>(null);
   const [busy, setBusy] = useState<BusyKind>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +57,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
         setTarget(detail);
         setReport(null);
         setLastClean([]);
+        setRescuePreview(null);
+        setRescueResult(null);
+        setRestoreResult(null);
         setError(null);
       };
       window.addEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
@@ -60,6 +69,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
       setHealthOpen(true);
       setReport(null);
       setIssues([]);
+      setRescuePreview(null);
+      setRescueResult(null);
+      setRestoreResult(null);
       setError(null);
     };
     window.addEventListener(SESSION_HEALTH_EVENT, onHealth);
@@ -106,6 +118,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
     setReport(null);
     setIssues([]);
     setLastClean([]);
+    setRescuePreview(null);
+    setRescueResult(null);
+    setRestoreResult(null);
     setLockResult(null);
     setSweep(null);
     setError(null);
@@ -165,6 +180,69 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
     [target?.nodeId, reload],
   );
 
+  /** 预览始终只读；界面必须先拿到这份账，才允许点执行。 */
+  const previewRescue = useCallback(
+    async (sessionKey: string, rootId?: string) => {
+      setBusy("rescue");
+      setError(null);
+      setRestoreResult(null);
+      try {
+        const preview = await api.previewSessionRescue(sessionKey, rootId, target?.nodeId);
+        setRescuePreview(preview);
+        return preview;
+      } catch (cause) {
+        setError(errorText(cause));
+        setRescuePreview(null);
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [target?.nodeId],
+  );
+
+  const rescue = useCallback(
+    async (sessionKey: string, rootId?: string) => {
+      setBusy("rescue");
+      setError(null);
+      try {
+        const results = await api.rescueSession(sessionKey, rootId, target?.nodeId);
+        setRescueResult(results);
+        setRescuePreview(null);
+        await reload();
+        return results;
+      } catch (cause) {
+        setError(errorText(cause));
+        return [];
+      } finally {
+        setBusy(null);
+      }
+    },
+    [target?.nodeId, reload],
+  );
+
+  const restore = useCallback(
+    async (sessionKey: string, rootId?: string) => {
+      setBusy("restore");
+      setError(null);
+      try {
+        const results = await api.restoreSessionBackup(sessionKey, rootId, target?.nodeId);
+        setRestoreResult(results);
+        await reload();
+        return results;
+      } catch (cause) {
+        setError(errorText(cause));
+        return [];
+      } finally {
+        setBusy(null);
+      }
+    },
+    [target?.nodeId, reload],
+  );
+
+  /** 取消预览只是丢掉这份账，不触碰任何文件。 */
+  const clearRescuePreview = useCallback(() => setRescuePreview(null), []);
+
   const sweepRuntime = useCallback(async () => {
     setBusy("sweep");
     setError(null);
@@ -204,6 +282,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
     sweep,
     lastClean,
     lockResult,
+    rescuePreview,
+    rescueResult,
+    restoreResult,
     busy,
     error,
     canRepoint,
@@ -212,6 +293,10 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
     cleanLocks,
     cleanImages,
     purgeEmpty,
+    previewRescue,
+    rescue,
+    restore,
+    clearRescuePreview,
     sweepRuntime,
   };
 }
