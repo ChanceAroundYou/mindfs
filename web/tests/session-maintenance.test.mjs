@@ -196,6 +196,11 @@ test("读数与来源各自带标签，不再把两个 0 B 串成 ·0B·0B", () 
   );
   assert.equal(readings[1].value, "201 KB");
   assert.equal(readings[2].value, "3.4 MB");
+  assert.deepEqual(
+    maintenanceReadings(entry({ unsupported: "no adapter" })),
+    [],
+    "unsupported harness must not show a fake 0 B reading",
+  );
   assert.equal(agentDisplayName("codex"), "Codex");
   assert.equal(agentDisplayName("dsh"), "DSH");
   assert.equal(agentDisplayName("custom"), "custom");

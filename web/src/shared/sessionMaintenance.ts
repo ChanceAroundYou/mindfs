@@ -209,6 +209,8 @@ export type MaintenanceReading = {
 };
 
 export function maintenanceReadings(entry: MaintenanceEntry): MaintenanceReading[] {
+  // 不支持的 harness 没有可信的转录读数；别用 0 B 冒充「已扫描」。
+  if (entry.unsupported || entry.error) return [];
   const readings: MaintenanceReading[] = [
     {
       key: "transcript",
