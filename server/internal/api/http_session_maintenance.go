@@ -6,15 +6,26 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"mindfs/server/internal/sessionmaintenance"
 )
 
-// handleSessionMaintenanceDiagnose 只读列出本机会话的转录体积、图片与陈旧锁。
+// handleSessionMaintenanceDiagnose 只读诊断；?session= 时只查该会话，否则批量。
 func (h *HTTPHandler) handleSessionMaintenanceDiagnose(w http.ResponseWriter, r *http.Request) {
 	rootID := chi.URLParam(r, "rootID")
 	if rootID == "" {
 		rootID = r.URL.Query().Get("root")
 	}
-	report, err := h.service().SessionMaintenanceDiagnose(r.Context(), rootID)
+	sessionKey := r.URL.Query().Get("session")
+	var (
+		report sessionmaintenance.Report
+		err    error
+	)
+	if sessionKey != "" {
+		report, err = h.service().SessionMaintenanceDiagnoseSession(r.Context(), rootID, sessionKey)
+	} else {
+		report, err = h.service().SessionMaintenanceDiagnose(r.Context(), rootID)
+	}
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return

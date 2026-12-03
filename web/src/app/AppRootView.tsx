@@ -87,7 +87,7 @@ export function AppRootView(props: AppRootViewProps) {
     gitDiffSideBySide, handleTaskInlineAttachmentChange,
     interactionModeRef, isDrawerOpen, isLeftOpen, isMobile,
     isRightOpen, mainDirectoryError, mainView, mainViewRef,
-    managedRootByIdRef, managedRootByKeyRef, managedRootIds, mobileEnterKeySends, pendingPlanMode,
+    managedRootByIdRef, managedRootByKeyRef, mobileEnterKeySends, pendingPlanMode,
     pluginBypass, pluginContentRef, pluginLoading, projectTreeTab,
     refreshGitStatus, removeTaskInlineAttachment, rootEntries, saveTaskInlineEdit,
     scheduledAgentDialogOpen, scopedRootKey, selectedDir, selectedDirKey,
@@ -429,7 +429,7 @@ drawer={<
       />
       <ApkUpdatePrompt />
       <SyncConflictPanel />
-      <SessionHealthPanel rootIds={managedRootIds} />
+      <SessionHealthPanel />
       <SessionMaintenancePanel />
       <ToastContainer />
       <DialogHost />

@@ -1,19 +1,16 @@
 // 会话维护（会话压缩 skill 的无损部分）的 HTTP 封装。
 //
-// 这些端点都是数据面请求，跟着会话所属节点走；rootless 诊断（跨项目）用页面当前
-// 激活节点。组件不许直接 import 本文件 —— 入口是 useSessionMaintenance。
+// 这些端点都是数据面请求，跟着会话所属节点走。维护/体检只看当前会话，诊断必须
+// 传 sessionKey。组件不许直接 import 本文件 —— 入口是 useSessionMaintenance。
 import { protectedJSON } from "../net/api";
 import { appURL } from "../net/base";
 import { getRootNodeId } from "../net/rootNode";
 import type {
   MaintenanceCleanResult,
-  MaintenanceLockResult,
   MaintenanceReport,
   MaintenanceRescuePreview,
   MaintenanceRescueResult,
   MaintenanceRestoreResult,
-  RuntimeIssueReport,
-  RuntimeSweepReport,
   SessionMaintenanceTarget,
 } from "../../shared/sessionMaintenance";
 
@@ -38,14 +35,19 @@ function postJSON<T>(path: string, rootId: string | undefined, body: Record<stri
   });
 }
 
-export function fetchMaintenanceDiagnose(rootId?: string, nodeId?: string): Promise<MaintenanceReport> {
-  return protectedJSON<MaintenanceReport>(maintenanceURL("/api/sessions/maintenance/diagnose", rootId, nodeId), {
-    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
-  });
-}
-
-export function cleanMaintenanceLocks(nodeId?: string): Promise<MaintenanceLockResult> {
-  return postJSON<MaintenanceLockResult>("/api/sessions/maintenance/locks/clean", undefined, {}, nodeId);
+export function fetchMaintenanceDiagnose(
+  rootId?: string,
+  nodeId?: string,
+  sessionKey?: string,
+): Promise<MaintenanceReport> {
+  const params = new URLSearchParams();
+  if (rootId) params.set("root", rootId);
+  if (sessionKey) params.set("session", sessionKey);
+  const targetNode = nodeId || (rootId ? getRootNodeId(rootId) : undefined);
+  return protectedJSON<MaintenanceReport>(
+    appURL("/api/sessions/maintenance/diagnose", params, targetNode),
+    { signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS) },
+  );
 }
 
 export function cleanSessionImages(sessionKey: string, rootId?: string, nodeId?: string): Promise<MaintenanceCleanResult[]> {
@@ -107,16 +109,6 @@ export function restoreSessionBackup(
     { confirm: true },
     nodeId,
   );
-}
-
-export function fetchRuntimeIssues(rootId: string, nodeId?: string): Promise<RuntimeIssueReport> {
-  return protectedJSON<RuntimeIssueReport>(maintenanceURL("/api/sessions/runtime-issues", rootId, nodeId), {
-    signal: AbortSignal.timeout(MAINTENANCE_REQUEST_TIMEOUT_MS),
-  });
-}
-
-export function sweepRuntimeIssues(rootId: string, nodeId?: string): Promise<RuntimeSweepReport> {
-  return postJSON<RuntimeSweepReport>("/api/sessions/runtime-issues/sweep", rootId, { apply: true }, nodeId);
 }
 
 /**

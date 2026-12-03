@@ -44,6 +44,19 @@ func TestSessionMaintenanceEndpointsRejectMissingRootAndConfirmation(t *testing.
 	}
 }
 
+func TestSessionMaintenanceDiagnoseWithSessionRejectsUnknownKeyWithoutScanningRoots(t *testing.T) {
+	h := newSessionMaintenanceHandler(t)
+	response := httptest.NewRecorder()
+	h.handleSessionMaintenanceDiagnose(response, httptest.NewRequest(http.MethodGet,
+		"/api/sessions/maintenance/diagnose?session=key", nil))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("single-session diagnose status=%d body=%s, want 400", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), "session key") {
+		t.Fatalf("single-session diagnose must name the missing session, got %s", response.Body.String())
+	}
+}
+
 func TestSessionMaintenanceCleanLocksWithoutConfiguredDirs(t *testing.T) {
 	h := newSessionMaintenanceHandler(t)
 	response := httptest.NewRecorder()

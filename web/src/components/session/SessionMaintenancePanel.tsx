@@ -1,6 +1,6 @@
 // 会话标题栏 ⋯「会话维护」对应的面板。
 //
-// 只做无损维护：诊断、救援（图片/超长附件正文换占位，写入前留 .bak）、清陈旧锁、
+// 只处理当前会话，只做无损维护：诊断、救援（图片/超长附件正文换占位，写入前留 .bak）、
 // 删空会话。不做思考剥离、工具结果截断或任何对话正文改写。这里只渲染与点击，
 // 请求与状态在 useSessionMaintenance；fixed 浮层必须 portal 到 body，否则被主区
 // contain: paint 顶偏。
@@ -9,11 +9,10 @@ import { createPortal } from "react-dom";
 import { useSessionMaintenance } from "../../hooks/useSessionMaintenance";
 import { useI18n } from "../../i18n/index";
 import {
-  SESSION_MAINTENANCE_EVENT,
-  actionableMaintenanceGroups,
   agentDisplayName,
   formatMaintenanceBytes,
   maintenanceCanRescue,
+  maintenanceCapabilities,
   maintenanceReadings,
   maintenanceReclaim,
   maintenanceStatus,
@@ -129,47 +128,6 @@ function SessionIdentity({ entry, running }: { entry: MaintenanceEntry; running:
   );
 }
 
-function OtherSessionRow({ entry, onOpen }: { entry: MaintenanceEntry; onOpen: () => void }) {
-  const { t } = useI18n();
-  const status = maintenanceStatus(entry);
-  const title = entry.session_name?.trim() || shortSessionKey(entry.session_key);
-  return (
-    <button
-      type="button"
-      style={{
-        ...CARD_STYLE,
-        width: "100%",
-        textAlign: "left",
-        background: "transparent",
-        color: "inherit",
-        font: "inherit",
-        cursor: "pointer",
-        marginBottom: 6,
-      }}
-      onClick={onOpen}
-      aria-label={t("sessionHealth.openDetail")}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600, overflowWrap: "anywhere" }}>{title}</span>
-        <StatusChip status={status} />
-      </div>
-      <div style={{ ...LABEL_STYLE, marginTop: 2 }}>
-        {[entry.project_name, agentDisplayName(entry.agent), shortSessionKey(entry.session_key)]
-          .filter(Boolean)
-          .join(" · ")}
-      </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-        {maintenanceReadings(entry).map((reading) => (
-          <span key={reading.key} style={CHIP_STYLE}>
-            <span style={{ color: "var(--text-secondary)" }}>{t(reading.label)}</span>
-            <span>{reading.value}</span>
-          </span>
-        ))}
-      </div>
-    </button>
-  );
-}
-
 export function SessionMaintenancePanel() {
   const control = useSessionMaintenance({ mode: "session" });
   const { t } = useI18n();
@@ -187,38 +145,17 @@ export function SessionMaintenancePanel() {
   if (!control.open) return null;
 
   const entry = control.report?.sessions.find((item) => item.session_key === sessionKey);
-  const otherGroups = actionableMaintenanceGroups(control.report)
-    .map((group) => ({
-      ...group,
-      entries: group.entries.filter((item) => item.session_key !== sessionKey),
-    }))
-    .filter((group) => group.entries.length > 0);
-  const otherCount = otherGroups.reduce((sum, group) => sum + group.entries.length, 0);
-  const capabilities = entry
-    ? { cleanImages: !entry.error && !entry.unsupported && entry.image_bytes > 0, purgeEmpty: !entry.error && !entry.unsupported }
-    : null;
+  const capabilities = entry ? maintenanceCapabilities(entry) : null;
   const canRescue = entry ? maintenanceCanRescue(entry) : false;
   const reclaim = entry ? maintenanceReclaim(entry.bytes, control.lastClean) : null;
   const previewTotals = control.rescuePreview ? sumRescuePreviews(control.rescuePreview) : null;
   const rescuedTotals = control.rescueResult ? sumRescuePreviews(control.rescueResult) : null;
   const busy = control.busy !== null;
 
-  const openEntry = (item: MaintenanceEntry) => {
-    window.dispatchEvent(
-      new CustomEvent(SESSION_MAINTENANCE_EVENT, {
-        detail: {
-          sessionKey: item.session_key,
-          rootId: item.root_id ?? control.target?.rootId,
-          nodeId: control.target?.nodeId,
-          agent: item.agent,
-        },
-      }),
-    );
-  };
-
   return createPortal(
     <PanelShell title={t("sessionMaintenance.title")} width={680} showCloseButton onClose={control.close}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* PanelShell 的 body 不带 padding，正文内边距由面板自己给；14px 与 header/footer 对齐。 */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px 16px" }}>
         <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t("sessionMaintenance.hint")}</div>
 
         {entry ? <SessionIdentity entry={entry} running={!!control.target?.running} /> : null}
@@ -415,64 +352,7 @@ export function SessionMaintenancePanel() {
                 )
               ) : null}
             </div>
-            {control.report?.stale_locks?.length ? (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 12 }}>
-                  {t("sessionMaintenance.locks", { count: control.report.stale_locks.length })}
-                </div>
-                <button
-                  type="button"
-                  style={{ ...BUTTON_STYLE, marginTop: 6 }}
-                  disabled={busy}
-                  onClick={() => void control.cleanLocks()}
-                >
-                  {t("sessionMaintenance.cleanLocks")}
-                </button>
-              </div>
-            ) : null}
-            {control.lockResult ? (
-              <div style={{ fontSize: 12, marginTop: 6 }}>
-                {t("sessionMaintenance.lockResult", {
-                  removed: control.lockResult.removed?.length ?? 0,
-                  failed: control.lockResult.failed?.length ?? 0,
-                })}
-              </div>
-            ) : null}
           </details>
-        ) : null}
-
-        {control.report ? (
-          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            {t("sessionMaintenance.scanned", { count: control.report.scanned })}
-          </div>
-        ) : null}
-
-        {otherCount > 0 ? (
-          <details style={CARD_STYLE}>
-            <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>
-              {t("sessionMaintenance.others", { count: otherCount })}
-            </summary>
-            <div style={{ marginTop: 8 }}>
-              {otherGroups.map((group) => (
-                <section key={group.key}>
-                  <h4 style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-secondary)" }}>
-                    {t(group.label)} · {group.entries.length}
-                  </h4>
-                  {group.entries.map((item) => (
-                    <OtherSessionRow
-                      key={`${item.root_id ?? ""}:${item.session_key}`}
-                      entry={item}
-                      onOpen={() => openEntry(item)}
-                    />
-                  ))}
-                </section>
-              ))}
-            </div>
-          </details>
-        ) : control.report ? (
-          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            {t("sessionMaintenance.othersNone")}
-          </div>
         ) : null}
 
         {busy ? <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{t("sessionMaintenance.busy")}</div> : null}

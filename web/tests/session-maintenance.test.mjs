@@ -3,24 +3,13 @@ import { test } from "vitest";
 import { rawReadFileSync } from "./source-map.mjs";
 import {
   agentDisplayName,
-  filterHealthRows,
-  focusHealthRow,
   formatMaintenanceBytes,
-  groupMaintenanceEntries,
-  groupRuntimeIssues,
   maintenanceCanRescue,
   maintenanceCapabilities,
-  maintenanceCapabilityKeys,
-  maintenanceGroupKey,
-  maintenanceNeedsAttention,
   maintenanceReadings,
   maintenanceReclaim,
   maintenanceStatus,
-  mergeHealthRows,
-  runtimeIssueClassLabel,
-  sortHealthRows,
   sumRescuePreviews,
-  summarizeMaintenance,
 } from "../src/shared/sessionMaintenance.ts";
 import { canRepointSession } from "../src/services/session/sessionMaintenanceApi.ts";
 
@@ -46,25 +35,15 @@ const entry = (overrides) => ({
   ...overrides,
 });
 
-test("诊断分组：一个问题只落一组，优先级 error > runtime > images > clean", () => {
-  assert.equal(maintenanceGroupKey(entry({ error: "broken" })), "attention");
-  assert.equal(maintenanceGroupKey(entry({ unsupported: "codex rollout" })), "attention");
-  assert.equal(maintenanceGroupKey(entry({ runtime_missing: true, image_bytes: 500 })), "runtime");
-  assert.equal(maintenanceGroupKey(entry({ image_bytes: 500 })), "images");
-  assert.equal(maintenanceGroupKey(entry({})), "clean");
-
-  const groups = groupMaintenanceEntries({
-    scanned: 5,
-    sessions: [
-      entry({ session_key: "clean" }),
-      entry({ session_key: "img", image_bytes: 100 }),
-      entry({ session_key: "gone", runtime_missing: true }),
-      entry({ session_key: "bad", error: "oops", image_bytes: 100 }),
-    ],
-  });
-  assert.deepEqual(groups.map((group) => group.key), ["attention", "images", "runtime", "clean"]);
-  assert.deepEqual(groups[0].entries.map((item) => item.session_key), ["bad"]);
-  assert.deepEqual(groupMaintenanceEntries(null), []);
+test("维护只看当前会话：诊断带 session 参数，前端不再拉全库/运行时清单", () => {
+  assert.match(service, /params\.set\("session", sessionKey\)/);
+  assert.match(service, /fetchMaintenanceDiagnose\([\s\S]*sessionKey[\s\S]*\)/);
+  assert.match(hook, /api\.fetchMaintenanceDiagnose\(\s*target\.rootId,\s*target\.nodeId,\s*target\.sessionKey,?\s*\)/);
+  assert.doesNotMatch(hook, /rootIds|RuntimeIssue|sweepRuntime|fetchRuntimeIssues/);
+  assert.doesNotMatch(service, /runtime-issues|sweepRuntimeIssues|cleanMaintenanceLocks/);
+  assert.doesNotMatch(healthPanel, /rootIds|mergeHealthRows|sortHealthRows|filterHealthRows|focusHealthRow/);
+  assert.doesNotMatch(healthPanel, /sessionHealth\.(others|sort|filter|summary|sweep|otherActions)/);
+  assert.doesNotMatch(sessionPanel, /actionableMaintenanceGroups|OtherSessionRow|sessionMaintenance\.others|maintenanceGroup/);
 });
 
 test("字节格式与能力文案可独立验证", () => {
@@ -80,13 +59,6 @@ test("字节格式与能力文案可独立验证", () => {
     cleanImages: false,
     purgeEmpty: false,
   });
-  assert.deepEqual(maintenanceCapabilityKeys(entry({ image_bytes: 10 }), true), [
-    "sessionMaintenance.cap.diagnose",
-    "sessionMaintenance.cap.cleanImages",
-    "sessionMaintenance.cap.purgeEmpty",
-    "sessionMaintenance.cap.repoint",
-  ]);
-  assert.ok(!maintenanceCapabilityKeys(entry({}), false).includes("sessionMaintenance.cap.repoint"));
 });
 
 test("repoint 能力只判 root 与 running，服务端负责其它 harness 的可读错误", () => {
@@ -113,35 +85,21 @@ test("回收前后按结果累加，重复结果不能把 before 减成负数", 
   assert.equal(maintenanceReclaim(100, [{ path: "x", reclaimed_bytes: 500, purged: true }]).after, 0);
 });
 
-test("运行时问题按类别分组，class 文案有兜底且项目顺序稳定", () => {
-  const issues = [
-    { session_key: "z", agent: "codex", path: "/p", class: "workdir-missing", root_id: "b" },
-    { session_key: "a", agent: "claude", path: "/p", class: "worktree-missing", root_id: "a" },
-    { session_key: "m", agent: "claude", path: "/p", class: "worktree-missing", root_id: "b" },
-  ];
-  const groups = groupRuntimeIssues(issues);
-  assert.deepEqual(groups.map((group) => group.className), ["workdir-missing", "worktree-missing"]);
-  assert.deepEqual(groups[1].rootIds, ["a", "b"]);
-  assert.deepEqual(groups[1].issues.map((issue) => issue.session_key), ["a", "m"]);
-  assert.equal(runtimeIssueClassLabel("worktree-missing"), "sessionHealth.class.worktree-missing");
-  assert.equal(runtimeIssueClassLabel("unknown"), "sessionHealth.class.other");
-});
-
 test("HTTP 封装钉住端点与破坏性动作的双保险", () => {
   for (const endpoint of [
     "/api/sessions/maintenance/diagnose",
-    "/api/sessions/maintenance/locks/clean",
     "/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/images/clean",
     "/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/purge",
-    "/api/sessions/runtime-issues",
-    "/api/sessions/runtime-issues/sweep",
+    "/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/rescue/preview",
+    "/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/rescue",
+    "/api/sessions/${encodeURIComponent(sessionKey)}/maintenance/restore",
   ]) {
     assert.ok(service.includes(endpoint), `service 缺少 ${endpoint}`);
   }
   assert.ok(service.includes("{ confirm: true }"), "purge 必须 confirm:true");
-  assert.ok(service.includes("{ apply: true }"), "sweep 必须显式 apply:true");
   assert.ok(service.includes("root_id: rootId"), "写请求必须带 root_id");
   assert.match(service, /encodeURIComponent\(sessionKey\)/);
+  assert.ok(!service.includes("locks/clean"), "全库陈旧锁清理已从 UI 撤下");
 });
 
 test("三层拆分：视图只经 hook，事件名由 shared 唯一定义", () => {
@@ -149,14 +107,14 @@ test("三层拆分：视图只经 hook，事件名由 shared 唯一定义", () =
     assert.ok(!/from ["'][^"']*services\//.test(panel), "view 不许 import services");
   }
   assert.match(sessionPanel, /useSessionMaintenance\(\{ mode: "session" \}\)/);
-  assert.match(healthPanel, /useSessionMaintenance\(\{ mode: "health", rootIds \}\)/);
+  assert.match(healthPanel, /useSessionMaintenance\(\{ mode: "health" \}\)/);
   assert.match(hook, /from ["']\.\.\/services\/session\/sessionMaintenanceApi["']/);
-  assert.match(hook, /addEventListener\(\s*SESSION_MAINTENANCE_EVENT/);
-  assert.match(hook, /addEventListener\(\s*SESSION_HEALTH_EVENT/);
-  assert.match(sessionPanel, /new CustomEvent\(\s*SESSION_MAINTENANCE_EVENT/);
+  assert.match(hook, /window\.addEventListener\(eventName, onOpen\)/);
+  assert.match(hook, /mode === "session" \? SESSION_MAINTENANCE_EVENT : SESSION_HEALTH_EVENT/);
+  assert.match(headerMenu, /new CustomEvent\(\s*SESSION_MAINTENANCE_EVENT/);
   assert.match(headerMenu, /new CustomEvent\(\s*SESSION_HEALTH_EVENT/);
   assert.doesNotMatch(fileMenu, /SESSION_HEALTH_EVENT/, "会话体检入口已迁到会话标题栏 ⋯ 菜单");
-  assert.match(appRoot, /<SessionHealthPanel rootIds=\{managedRootIds\} \/>/);
+  assert.match(appRoot, /<SessionHealthPanel \/>/);
   assert.match(appRoot, /<SessionMaintenancePanel \/>/);
 });
 
@@ -220,48 +178,6 @@ test("状态只取一个主状态，优先级从影响继续使用到正常", ()
   assert.equal(maintenanceCanRescue(entry({ unsupported: "no" })), false);
 });
 
-test("体检摘要只统计需要处理的会话，不把全量会话铺成清单", () => {
-  const report = {
-    scanned: 3,
-    sessions: [
-      entry({ session_key: "a", root_id: "r", image_bytes: 10 }),
-      entry({ session_key: "b", root_id: "r", attachment_bytes: 20 }),
-      entry({ session_key: "c", root_id: "r" }),
-    ],
-  };
-  const summary = summarizeMaintenance(report);
-  assert.deepEqual(summary, {
-    scanned: 3,
-    actionable: 2,
-    imageSessions: 1,
-    attachmentSessions: 1,
-    runtimeMissing: 0,
-    attention: 0,
-    clean: 1,
-  });
-  assert.equal(maintenanceNeedsAttention(report.sessions[2]), false);
-});
-
-test("同一会话的运行时问题与诊断结果合并成一行，清洁会话不出现在体检列表", () => {
-  const report = {
-    scanned: 2,
-    sessions: [
-      entry({ session_key: "s1", root_id: "r1", session_name: "Named", project_name: "Project", image_bytes: 10 }),
-      entry({ session_key: "s2", root_id: "r1" }),
-    ],
-  };
-  const issues = [
-    { session_key: "s1", agent: "codex", path: "/gone", class: "workdir-missing", root_id: "r1" },
-    { session_key: "s3", agent: "claude", path: "/gone", class: "worktree-missing", root_id: "r1", session_name: "Lonely" },
-  ];
-  const rows = mergeHealthRows(report, issues);
-  assert.equal(rows.length, 2, "s2 is clean and must be omitted; s1 must appear once");
-  const merged = rows.find((row) => row.sessionKey === "s1");
-  assert.ok(merged?.entry && merged.issue, "runtime issue and diagnosis must share one row");
-  assert.equal(merged?.sessionName, "Named");
-  assert.equal(rows.find((row) => row.sessionKey === "s3")?.issue?.class, "worktree-missing");
-});
-
 test("救援预览合计逐字段累加，备份路径取第一份非空", () => {
   const totals = sumRescuePreviews([
     { path: "a", images: 2, image_bytes: 100, attachments: 1, attachment_bytes: 40, reclaimed_bytes: 140 },
@@ -283,60 +199,34 @@ test("面板先预览再执行：救援按钮不在预览出现前渲染", () =>
   assert.match(sessionPanel, /rescue\.apply/);
   assert.match(sessionPanel, /previewRescue/);
   assert.match(sessionPanel, /rescue\.confirmRestore/);
-  assert.match(healthPanel, /mergeHealthRows/);
   assert.match(service, /maintenance\/rescue\/preview/);
   assert.match(service, /maintenance\/restore/);
   assert.match(hook, /previewSessionRescue/);
 });
 
-test("体检首屏聚焦当前会话：清洁会话也能取到，其他行不再混进首屏", () => {
-  const report = {
-    scanned: 3,
-    sessions: [
-      entry({ session_key: "clean-current", root_id: "r1", session_name: "Current" }),
-      entry({ session_key: "other", root_id: "r1", image_bytes: 10, modified_at: 1000 }),
-    ],
-  };
-  const focus = focusHealthRow(report, [], { sessionKey: "clean-current", rootId: "r1" });
-  assert.ok(focus, "clean current session must still be shown");
-  assert.equal(focus.sessionName, "Current");
-  assert.equal(focusHealthRow(report, [], null), null);
-  assert.equal(focusHealthRow(report, [], { sessionKey: "missing" }), null);
+test("体检只取当前 session_key，清洁会话也同样展示", () => {
+  assert.match(healthPanel, /control\.report\?\.sessions\.find\(\(item\) => item\.session_key === target\?\.sessionKey\)/);
+  assert.match(healthPanel, /maintenanceStatus\(entry, !!target\?\.running\)/);
+  assert.match(healthPanel, /maintenanceReadings\(entry\)/);
+  assert.match(healthPanel, /disabled=\{!target\?\.sessionKey\}/);
 });
 
-test("其他会话默认按最近写入排序，并可切到问题优先/按项目", () => {
-  const report = {
-    scanned: 4,
-    sessions: [
-      entry({ session_key: "old", root_id: "r", image_bytes: 1, modified_at: 100, project_name: "b" }),
-      entry({ session_key: "new", root_id: "r", image_bytes: 1, modified_at: 300, project_name: "a" }),
-      entry({ session_key: "err", root_id: "r", error: "boom", modified_at: 50, project_name: "c" }),
-    ],
-  };
-  const rows = mergeHealthRows(report, []);
-  assert.deepEqual(sortHealthRows(rows, "recent").map((row) => row.sessionKey), ["new", "old", "err"]);
-  assert.deepEqual(sortHealthRows(rows, "severity").map((row) => row.sessionKey), ["err", "new", "old"]);
-  assert.deepEqual(sortHealthRows(rows, "project").map((row) => row.projectName), ["a", "b", "c"]);
+test("面板正文有统一左右内边距，窄屏同样生效", () => {
+  for (const panel of [healthPanel, sessionPanel]) {
+    assert.match(panel, /padding: "12px 14px 16px"/);
+  }
 });
 
-test("筛选只按负载类型收窄，不改变行身份", () => {
-  const rows = [
-    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "img", image_bytes: 10 })] }, [])[0],
-    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "att", attachment_bytes: 20 })] }, [])[0],
-    mergeHealthRows({ scanned: 1, sessions: [entry({ session_key: "rt", runtime_missing: true })] }, [])[0],
-  ];
-  assert.deepEqual(filterHealthRows(rows, "all").map((row) => row.sessionKey), ["img", "att", "rt"]);
-  assert.deepEqual(filterHealthRows(rows, "images").map((row) => row.sessionKey), ["img"]);
-  assert.deepEqual(filterHealthRows(rows, "attachments").map((row) => row.sessionKey), ["att"]);
-  assert.deepEqual(filterHealthRows(rows, "runtime").map((row) => row.sessionKey), ["rt"]);
-});
-
-test("体检事件携带当前会话身份，复制入口是右上角图标按钮", () => {
+test("体检事件携带当前会话身份，复制按钮是容器右上角的纯图标", () => {
   assert.match(headerMenu, /new CustomEvent\(SESSION_HEALTH_EVENT,\s*\{[\s\S]*detail:/);
   assert.match(headerMenu, /sessionKey,\s*rootId: rootId \?\? undefined,\s*nodeId,\s*agent,\s*running,\s*projectName,\s*sessionName/);
+  assert.match(headerMenu, /disabled=\{!sessionKey\}/);
   assert.match(headerMenu, /title=\{identityCopied \? t\("sessionHealth\.copied"\) : t\("sessionHealth\.copyIdentity"\)\}/);
   assert.match(headerMenu, /aria-label=\{identityCopied \?/);
-  assert.doesNotMatch(headerMenu, /justifyContent: "center", marginTop: 2/);
-  assert.match(hook, /detail\?\.sessionKey \? detail : null/);
-  assert.match(healthPanel, /focusHealthRow/);
+  // 按钮钉在菜单容器右上角：绝对定位 + top/right 8px，而不是标题行右侧。
+  assert.match(headerMenu, /position: "absolute",\s*top: 8,\s*right: 8,/);
+  // 纯图标：文案只出现在 title/aria-label，按钮内不渲染文字。
+  assert.equal((headerMenu.match(/sessionHealth\.copyIdentity/g) ?? []).length, 2);
+  assert.doesNotMatch(headerMenu, />\s*\{t\("sessionHealth\.(copied|copyIdentity)"\)\}\s*</);
+  assert.match(hook, /if \(!detail\?\.sessionKey\) return;/);
 });

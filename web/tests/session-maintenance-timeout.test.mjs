@@ -10,8 +10,8 @@ test("session maintenance declares its own long deadline instead of the node liv
   assert.match(api, /const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;/, "diagnose/clean need a deadline sized for whole-transcript scans");
   assert.equal(
     (api.match(/AbortSignal\.timeout\(MAINTENANCE_REQUEST_TIMEOUT_MS\)/g) ?? []).length,
-    3,
-    "GET diagnose, GET runtime issues, and every POST share the same explicit deadline",
+    2,
+    "GET diagnose and every POST share the same explicit deadline",
   );
 });
 

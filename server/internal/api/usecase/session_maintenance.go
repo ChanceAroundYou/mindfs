@@ -78,6 +78,7 @@ func (s *Service) sessionMaintenanceEntries(ctx context.Context, rootID string) 
 }
 
 // SessionMaintenanceDiagnose 只读诊断；rootID 为空表示本机所有项目。
+// 批量路径保留给看板 Router 工具与后台 sweeper，UI 只用下面的单会话路径。
 func (s *Service) SessionMaintenanceDiagnose(ctx context.Context, rootID string) (sessionmaintenance.Report, error) {
 	entries, err := s.sessionMaintenanceEntries(ctx, rootID)
 	if err != nil {
@@ -86,23 +87,83 @@ func (s *Service) SessionMaintenanceDiagnose(ctx context.Context, rootID string)
 	return sessionmaintenance.Diagnose(entries, sessionmaintenance.Options{}), nil
 }
 
+// SessionMaintenanceDiagnoseSession 只诊断当前会话：按 key 读 meta，不列项目里其它会话。
+// rootID 为空时逐根查找，命中即停。
+func (s *Service) SessionMaintenanceDiagnoseSession(ctx context.Context, rootID, sessionKey string) (sessionmaintenance.Report, error) {
+	entry, err := s.sessionMaintenanceEntryByKey(ctx, rootID, sessionKey)
+	if err != nil {
+		return sessionmaintenance.Report{}, err
+	}
+	return sessionmaintenance.Diagnose([]sessionmaintenance.Entry{entry}, sessionmaintenance.Options{}), nil
+}
+
+func (s *Service) sessionMaintenanceEntryByKey(ctx context.Context, rootID, sessionKey string) (sessionmaintenance.Entry, error) {
+	if err := s.ensureRegistry(); err != nil {
+		return sessionmaintenance.Entry{}, err
+	}
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return sessionmaintenance.Entry{}, errors.New("session is required")
+	}
+	rootIDs := []string{rootID}
+	if rootID == "" {
+		rootIDs = make([]string, 0, len(s.Registry.ListRoots()))
+		for _, root := range s.Registry.ListRoots() {
+			rootIDs = append(rootIDs, root.ID)
+		}
+	}
+	var lastErr error
+	for _, id := range rootIDs {
+		manager, err := s.Registry.GetSessionManager(id)
+		if err != nil {
+			lastErr = fmt.Errorf("session manager %s: %w", id, err)
+			if rootID != "" {
+				return sessionmaintenance.Entry{}, lastErr
+			}
+			continue
+		}
+		item, err := manager.GetMeta(ctx, sessionKey)
+		if err != nil {
+			lastErr = fmt.Errorf("session %s: %w", sessionKey, err)
+			if rootID != "" {
+				return sessionmaintenance.Entry{}, lastErr
+			}
+			continue
+		}
+		entry, err := sessionMaintenanceEntryOf(ctx, manager, item)
+		if err != nil {
+			return sessionmaintenance.Entry{}, err
+		}
+		entry.RootID = id
+		entry.ProjectName = s.sessionMaintenanceProjectName(id)
+		return entry, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("session %s not found", sessionKey)
+	}
+	return sessionmaintenance.Entry{}, lastErr
+}
+
+func (s *Service) sessionMaintenanceProjectName(rootID string) string {
+	for _, root := range s.Registry.ListRoots() {
+		if root.ID == rootID {
+			return root.EffectiveName()
+		}
+	}
+	return ""
+}
+
 // sessionMaintenanceAdapterFor 定位会话并取 harness 适配器，错误一律上报。
 func (s *Service) sessionMaintenanceAdapterFor(ctx context.Context, rootID, sessionKey string) (sessionmaintenance.Entry, sessionmaintenance.Adapter, error) {
-	entries, err := s.sessionMaintenanceEntries(ctx, rootID)
+	entry, err := s.sessionMaintenanceEntryByKey(ctx, rootID, sessionKey)
 	if err != nil {
 		return sessionmaintenance.Entry{}, nil, err
 	}
-	for _, entry := range entries {
-		if entry.SessionKey != sessionKey {
-			continue
-		}
-		adapter := sessionmaintenance.ForHarness(entry.Agent)
-		if adapter == nil {
-			return entry, nil, fmt.Errorf("harness %q 不支持会话维护", entry.Agent)
-		}
-		return entry, adapter, nil
+	adapter := sessionmaintenance.ForHarness(entry.Agent)
+	if adapter == nil {
+		return entry, nil, fmt.Errorf("harness %q 不支持会话维护", entry.Agent)
 	}
-	return sessionmaintenance.Entry{}, nil, fmt.Errorf("session %s not found", sessionKey)
+	return entry, adapter, nil
 }
 
 // SessionMaintenancePaths 返回某会话的原生转录路径与 harness 能力。

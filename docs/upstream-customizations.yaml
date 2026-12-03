@@ -16174,7 +16174,7 @@ groups:
       - "server/internal/api/http_session_maintenance.go:handleSessionMaintenancePurgeEmpty"
       - "server/internal/api/http_session_runtime_issues.go:handleSessionRuntimeIssuesSweep"
       - "web/src/shared/sessionMaintenance.ts:export const SESSION_MAINTENANCE_EVENT"
-      - "web/src/shared/sessionMaintenance.ts:export function mergeHealthRows"
+      - "web/src/shared/sessionMaintenance.ts:export function maintenanceStatus"
       - "web/src/components/session/SessionMaintenancePanel.tsx:sessionMaintenance.rescue.title"
       - "web/src/components/session/SessionMaintenancePanel.tsx:export function SessionMaintenancePanel"
       - "web/src/components/app/SessionHealthPanel.tsx:export function SessionHealthPanel"
@@ -20953,3 +20953,41 @@ groups:
       - "web/src/components/file/FileTreeAboutDialog.tsx:clientUpdate.forceRefresh"
       - "web/src/services/platform/shellUpdate.ts:export function installShellUpdateGuard"
       - "web/src/hooks/useShellRefresh.ts:forceRefreshShell"
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VM
+    title: "会话体检/维护收口到当前会话，并修正面板边距与复制按钮位置"
+    kind: feature
+    symptom: "体检面板此前会扫描本机所有项目并列出「其他 N 个会话」，带排序与筛选；现在只诊断当前会话，没有跨会话清单。面板正文的左右内边距与 header/footer 对齐，复制会话信息是菜单容器右上角的纯图标。"
+    why: "这是用户明确的产品决定：维护/体检永远只针对当前会话，不扫描其他会话。跨会话扫描既慢又会把无关会话卷进操作面。单会话诊断用 manager.GetMeta 只读一条 meta，救援/清图/删空会话共用同一入口；批量诊断仅保留给看板 Router 工具与后台 sweeper。合上游时若恢复成 rootless 全库扫描，就违背这条产品边界。"
+    files:
+      - "docs/superpowers/plans/2026-12-04-session-health-current-only.md"
+      - "server/internal/api/http_session_maintenance.go"
+      - "server/internal/api/http_session_maintenance_test.go"
+      - "server/internal/api/usecase/session_maintenance.go"
+      - "web/src/app/AppRootView.tsx"
+      - "web/src/components/app/SessionHealthPanel.tsx"
+      - "web/src/components/session/SessionHeaderMenu.tsx"
+      - "web/src/components/session/SessionMaintenancePanel.tsx"
+      - "web/src/hooks/useSessionMaintenance.ts"
+      - "web/src/i18n/locales/en-US-sessions.ts"
+      - "web/src/i18n/locales/zh-CN-sessions.ts"
+      - "web/src/services/session/sessionMaintenanceApi.ts"
+      - "web/src/shared/sessionMaintenance.ts"
+      - "web/tests/session-maintenance-timeout.test.mjs"
+      - "web/tests/session-maintenance.test.mjs"
+    tests:
+      - "web/tests/session-maintenance.test.mjs"
+      - "web/tests/session-maintenance-timeout.test.mjs"
+      - "server/internal/api/http_session_maintenance_test.go"
+    anchors:
+      - "server/internal/api/usecase/session_maintenance.go:func (s *Service) SessionMaintenanceDiagnoseSession"
+      - "server/internal/api/usecase/session_maintenance.go:func (s *Service) sessionMaintenanceEntryByKey"
+      - "server/internal/api/http_session_maintenance.go:r.URL.Query().Get(\"session\")"
+      - "web/src/hooks/useSessionMaintenance.ts:if (!detail?.sessionKey) return;"
+      - "web/src/components/app/SessionHealthPanel.tsx:control.report?.sessions.find"
+      - "web/src/components/app/SessionHealthPanel.tsx:padding: \"12px 14px 16px\""
+      - "web/src/components/session/SessionMaintenancePanel.tsx:padding: \"12px 14px 16px\""
+      - "web/src/components/session/SessionHeaderMenu.tsx:top: 8,"
+      - "web/src/i18n/locales/zh-CN-sessions.ts:sessionHealth.runtimeMissing"

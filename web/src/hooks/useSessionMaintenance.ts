@@ -1,17 +1,17 @@
 // 会话维护的状态与副作用。视图只调用这里，不碰 services（仓库三层边界）。
+//
+// 维护与体检都只处理当前会话：打开时必须带 sessionKey，诊断只读这一条会话的转录，
+// 不再扫描项目或全库的其它会话。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../services/session/sessionMaintenanceApi";
 import {
   SESSION_HEALTH_EVENT,
   SESSION_MAINTENANCE_EVENT,
   type MaintenanceCleanResult,
-  type MaintenanceLockResult,
   type MaintenanceReport,
   type MaintenanceRescuePreview,
   type MaintenanceRescueResult,
   type MaintenanceRestoreResult,
-  type RuntimeIssue,
-  type RuntimeSweepReport,
   type SessionMaintenanceTarget,
 } from "../shared/sessionMaintenance";
 
@@ -19,11 +19,9 @@ export type SessionMaintenanceMode = "session" | "health";
 
 export type SessionMaintenanceOptions = {
   mode?: SessionMaintenanceMode;
-  /** 会话体检要逐项目查运行时问题；诊断本身 rootless，跨项目会话来自它。 */
-  rootIds?: string[];
 };
 
-type BusyKind = "diagnose" | "locks" | "images" | "purge" | "rescue" | "restore" | "sweep" | null;
+type BusyKind = "diagnose" | "images" | "purge" | "rescue" | "restore" | null;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -32,118 +30,65 @@ function errorText(error: unknown): string {
 
 export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
   const mode = options.mode ?? "session";
-  const rootIds = options.rootIds ?? [];
-  const rootIdsKey = rootIds.join("\0");
 
   const [target, setTarget] = useState<SessionMaintenanceTarget | null>(null);
-  const [healthOpen, setHealthOpen] = useState(false);
   const [report, setReport] = useState<MaintenanceReport | null>(null);
-  const [issues, setIssues] = useState<RuntimeIssue[]>([]);
-  const [sweep, setSweep] = useState<RuntimeSweepReport | null>(null);
   const [lastClean, setLastClean] = useState<MaintenanceCleanResult[]>([]);
   const [rescuePreview, setRescuePreview] = useState<MaintenanceRescuePreview[] | null>(null);
   const [rescueResult, setRescueResult] = useState<MaintenanceRescueResult[] | null>(null);
   const [restoreResult, setRestoreResult] = useState<MaintenanceRestoreResult[] | null>(null);
-  const [lockResult, setLockResult] = useState<MaintenanceLockResult | null>(null);
   const [busy, setBusy] = useState<BusyKind>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 两个入口都以事件通知：会话标题栏 ⋯ 带会话身份，侧栏 ⋯ 只开体检面板。
+  // 两个入口都以事件通知，detail 必须带当前会话身份；没有身份就不开面板。
   useEffect(() => {
-    if (mode === "session") {
-      const onOpen = (event: Event) => {
-        const detail = (event as CustomEvent<SessionMaintenanceTarget>).detail;
-        if (!detail?.sessionKey) return;
-        setTarget(detail);
-        setReport(null);
-        setLastClean([]);
-        setRescuePreview(null);
-        setRescueResult(null);
-        setRestoreResult(null);
-        setError(null);
-      };
-      window.addEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
-      return () => window.removeEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
-    }
-    const onHealth = (event: Event) => {
+    const eventName = mode === "session" ? SESSION_MAINTENANCE_EVENT : SESSION_HEALTH_EVENT;
+    const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<SessionMaintenanceTarget>).detail;
-      // 标题栏打开时带当前会话身份；侧栏入口没有 detail，此时不聚焦任何会话。
-      setTarget(detail?.sessionKey ? detail : null);
-      setHealthOpen(true);
+      if (!detail?.sessionKey) return;
+      setTarget(detail);
       setReport(null);
-      setIssues([]);
+      setLastClean([]);
       setRescuePreview(null);
       setRescueResult(null);
       setRestoreResult(null);
       setError(null);
     };
-    window.addEventListener(SESSION_HEALTH_EVENT, onHealth);
-    return () => window.removeEventListener(SESSION_HEALTH_EVENT, onHealth);
+    window.addEventListener(eventName, onOpen);
+    return () => window.removeEventListener(eventName, onOpen);
   }, [mode]);
 
   const reload = useCallback(async () => {
-    if (mode === "session" && !target) return;
+    if (!target?.sessionKey) return;
     setBusy("diagnose");
     setError(null);
     try {
-      const [diagnose, issueLists] = await Promise.all([
-        api.fetchMaintenanceDiagnose(mode === "session" ? target?.rootId : undefined, target?.nodeId),
-        mode === "health"
-          ? Promise.allSettled(rootIdsKey ? rootIdsKey.split("\0").map((id) => api.fetchRuntimeIssues(id)) : [])
-          : Promise.resolve([]),
-      ]);
-      setReport(diagnose);
-      setIssues(
-        issueLists.flatMap((entry) =>
-          entry.status === "fulfilled" ? (entry.value.issues ?? []) : [],
-        ) as RuntimeIssue[],
+      const diagnose = await api.fetchMaintenanceDiagnose(
+        target.rootId,
+        target.nodeId,
+        target.sessionKey,
       );
-      setSweep(null);
-      if (mode === "health" && issueLists.length > 0 && issueLists.every((entry) => entry.status === "rejected")) {
-        setError(errorText((issueLists[0] as PromiseRejectedResult).reason));
-      }
+      setReport(diagnose);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
       setBusy(null);
     }
-  }, [mode, target?.rootId, target?.nodeId, rootIdsKey]);
+  }, [target?.rootId, target?.nodeId, target?.sessionKey]);
 
   useEffect(() => {
-    if (mode === "session" && !target) return;
-    if (mode === "health" && !healthOpen) return;
-    void reload();
-  }, [mode, target?.sessionKey, healthOpen, reload]);
+    if (target?.sessionKey) void reload();
+  }, [target?.sessionKey, reload]);
 
   const close = useCallback(() => {
     setTarget(null);
-    setHealthOpen(false);
     setReport(null);
-    setIssues([]);
     setLastClean([]);
     setRescuePreview(null);
     setRescueResult(null);
     setRestoreResult(null);
-    setLockResult(null);
-    setSweep(null);
     setError(null);
   }, []);
-
-  const cleanLocks = useCallback(async () => {
-    setBusy("locks");
-    setError(null);
-    try {
-      const result = await api.cleanMaintenanceLocks(target?.nodeId);
-      setLockResult(result);
-      await reload();
-      return result;
-    } catch (cause) {
-      setError(errorText(cause));
-      return null;
-    } finally {
-      setBusy(null);
-    }
-  }, [target?.nodeId, reload]);
 
   const cleanImages = useCallback(
     async (sessionKey: string, rootId?: string) => {
@@ -246,45 +191,14 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
   /** 取消预览只是丢掉这份账，不触碰任何文件。 */
   const clearRescuePreview = useCallback(() => setRescuePreview(null), []);
 
-  const sweepRuntime = useCallback(async () => {
-    setBusy("sweep");
-    setError(null);
-    const roots = rootIdsKey ? rootIdsKey.split("\0") : [];
-    try {
-      const results = await Promise.allSettled(roots.map((id) => api.sweepRuntimeIssues(id)));
-      const done = results.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
-      const combined: RuntimeSweepReport = {
-        scanned: done.reduce((sum, value) => sum + (value.scanned ?? 0), 0),
-        repaired: done.reduce((sum, value) => sum + (value.repaired ?? 0), 0),
-        skipped: done.reduce((sum, value) => sum + (value.skipped ?? 0), 0),
-        failed: done.reduce((sum, value) => sum + (value.failed ?? 0), 0),
-        details: done.flatMap((value) => value.details ?? []),
-      };
-      setSweep(combined);
-      await reload();
-      if (results.some((entry) => entry.status === "rejected")) {
-        setError(errorText((results.find((entry) => entry.status === "rejected") as PromiseRejectedResult).reason));
-      }
-      return combined;
-    } catch (cause) {
-      setError(errorText(cause));
-      return null;
-    } finally {
-      setBusy(null);
-    }
-  }, [rootIdsKey, reload]);
-
   const canRepoint = useMemo(() => api.canRepointSession(target), [target]);
 
   return {
     mode,
-    open: mode === "session" ? !!target : healthOpen,
+    open: !!target,
     target,
     report,
-    issues,
-    sweep,
     lastClean,
-    lockResult,
     rescuePreview,
     rescueResult,
     restoreResult,
@@ -293,14 +207,12 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
     canRepoint,
     close,
     reload,
-    cleanLocks,
     cleanImages,
     purgeEmpty,
     previewRescue,
     rescue,
     restore,
     clearRescuePreview,
-    sweepRuntime,
   };
 }
 
