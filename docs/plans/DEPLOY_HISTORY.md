@@ -1,8 +1,39 @@
 # 部署 / 发布历史（从 plans 索引移出）
 
-> 原文搬移，未改写事实。plans 索引不再自动注入这段历史；按需读取本文件即可。
+> 原文搬移，未改写事实。plans 索引不再自动注入这段历史；按需读取本文件即可。本文件是历史记录，当前状态看下方「2026-12-04 只读复核」。
 
-## 部署状态（权威，覆盖下方条目里的「未部署」）
+## 当前部署状态（2026-12-04 只读复核）
+
+本轮只做只读核对，未部署、未重启、未 push。
+
+| 节点 | 节点名 | `/mindfs/health` role | version |
+|---|---|---|---|
+| 本机 | `home` | `controller` | `v0.5.7-2000-25-g8419bb6c` |
+| wsl | `pc-wsl` | `worker` | `v0.5.7-2000-25-g8419bb6c` |
+| fn | `fn` | `worker` | `v0.5.7-2000-25-g8419bb6c` |
+| pc | `pc` | `edge` | `v0.5.7-2000-25-g8419bb6c` |
+
+- 本机 `/mindfs/api/app/update` 的 `current_version` 与 `~/.local/bin/mindfs --version` 同为 `v0.5.7-2000-25-g8419bb6c`；运行进程 2026-12-03 18:18 启动，晚于 17:34 的安装时间，没有「装完待用户重启」的积压。
+- 最新 tag `v0.5.7-2000` → `90a37e46`（2026-12-02）；线上 `release-notes.md` 首行是 `# MindFS v0.5.7-2000`。
+- 复核时仓库 HEAD 为 `v0.5.7-2000-43-gca2c2f8a`；四端运行的是 `v0.5.7-2000-25-g8419bb6c`，比 HEAD 少 18 个提交。
+
+### v0.5.5-1500 → v0.5.7-2000 发布 / 部署记录
+
+| 版本 | tag 日期 | 可核对的事实 |
+|---|---|---|
+| `v0.5.5-1500` | 2026-11-24 | GitHub release 已发布，见下方 2026-11-24 条目 |
+| `v0.5.5-1600` | 2026-11-25 | Web Push 修复随该版本进入生产；本机 11-25 12:22 起运行该版本（`2026-11-24-web-push-presence-close-page.md` 的验证记录） |
+| `v0.5.5-1700` | 2026-11-25 | tag 与发布说明提交 `a0024d60`；本文件未记录该次四端核对 |
+| `v0.5.6` | 2026-11-27 | 发布计划记录「四端已装同一版本」（`2026-11-27-release-v056-nsis-payload.md`） |
+| `v0.5.7` | 2026-11-29 | tag 与发布说明提交 `c252e0cd` |
+| `v0.5.7-1000` | 2026-11-30 | 通知一致性计划记录：四端安装统一为 `v0.5.7-1000`，wsl/fn/pc 已实际重启并 health 200；本机当时仍是旧进程，待用户重启；已发布含签名 APK 的 release |
+| `v0.5.7-2000` | 2026-12-02 | tag `90a37e46`；2026-12-04 只读复核四端均运行其后的 `v0.5.7-2000-25-g8419bb6c` |
+
+> 上表只写有 tag、计划记录或本次只读探针支撑的事实；本文件没有逐次记录 v0.5.5-1500 之后的每次四端核对。
+
+## 历史快照：2026-11-24 部署状态（原文，不再代表当前状态）
+
+> 原「部署状态（权威…）」块降级为历史快照；其中的「未部署 / 待重启 / `role=worker`」只适用于 2026-11-24 当次。pc 的 `/health` 现报 `role=edge`。
 
 **2026-11-24 四端部署 `v0.5.5-1400-25-g74ceff29`**（`origin/main` `f1304dbe..74ceff29`
 共 13 个提交，本批内容：G-QR `8f2ebd9c` 折叠 `target_tokens` 并入 `keep_tail_tokens`；
@@ -13,7 +44,7 @@ G-QS `e6558be8`/`ccf050d0` 超长会话阈值改「距上次压缩累计活跃 1
 `make check-upstream` 2692 delta / 398 组全绿。四端版本逐字一致：wsl PID 1568191、
 fn PID 1066652，均 `user` 单元 `is-active` + `/mindfs/health` 200 `role=worker` +
 `--version` 同串；pc-win 计划任务 PID **28128**、`:7332` LISTENING 由 28128 持有、
-health 200 `role=worker`、`bin/mindfs.exe --version` 同串；本机 `make install` 已装同一
+health 200 `role=worker`（2026-11-24 当时口径；现报 `role=edge`）、`bin/mindfs.exe --version` 同串；本机 `make install` 已装同一
 二进制（`--version` 同串），7331 服务的 bundle `assets/index-C0rskU_s.js` 与安装目录一致，
 **运行进程仍是旧版 `v0.5.5-1300-66-g6d1b174e`（PID 1179794，`/proc/<pid>/exe` 带
 `(deleted)`，`/api/node-info` 报旧版本、`/api/app/update` 报 `has_update=true`），

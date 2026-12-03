@@ -1,6 +1,6 @@
 # 会话视图加载修复验收文档
 
-状态：待执行。对应 spec：[2026-11-29-session-view-loading-repair.md](2026-11-29-session-view-loading-repair.md)。本文只定义通过门槛；不授权部署、重启、推送或线上写入。
+状态：本地门禁已执行（结果见 §4，2026-11-29）；A–F 线上/隔离运行验收未执行。对应 spec：[2026-11-29-session-view-loading-repair.md](2026-11-29-session-view-loading-repair.md)。本文只定义通过门槛；不授权部署、重启、推送或线上写入。
 
 ## 1. 基线事实（验收时不得重写）
 

@@ -1,6 +1,6 @@
 # 会话视图加载修复 Implementation Plan
 
-> 状态：提案，未标 Active；实现、部署、重启、推送均需另行授权。
+> 状态：代码已合入 main 并随 `v0.5.7` 发布；本地门禁与隔离验收记录见验收文档 §4，A–F 线上/隔离验收未执行。部署、重启、推送需另行授权；Active 状态以 `docs/plans/README.md` 为准。
 > Scope IDs: G-ST / G-SU / G-SV（claimed 2026-11-29T08:31Z）
 > Spec: 本文件。验收：[2026-11-29-session-view-loading-repair-acceptance.md](2026-11-29-session-view-loading-repair-acceptance.md)
 
