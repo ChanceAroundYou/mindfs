@@ -30,6 +30,7 @@ import { type MultiRootSessionGroup, type Session, sessionService } from "../ser
 import { resolveGroupColor } from "../shared/sessionGroupDisplay";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { multiProjectGroupScope } from "../services/session/groupScope";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseMultiProjectSessionsParams = {
   applyPendingToMultiProjectGroups: (groups: MultiProjectSessionGroup[], pendingByKey: Record<string, boolean>) => any;
@@ -61,7 +62,7 @@ export type UseMultiProjectSessionsParams = {
   setMultiProjectSessionPending: (rootID: string | null | undefined, sessionKey: string | null | undefined, pending: boolean) => any;
   setMultiProjectSessionsLoading: Dispatch<SetStateAction<boolean>>;
   setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
 };
 
 export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
@@ -96,7 +97,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
     setMultiProjectSessionPending,
     setMultiProjectSessionsLoading,
     setSelectedSession,
-    setSessions,
+    sessionWrites,
   } = params;
 
   const promotePendingSessionForRoot = useCallback(
@@ -186,13 +187,10 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         } as Session);
       }
       if (currentRootIdRef.current === rootID) {
-        setSessions((prev) =>
-          prev.map((item) => {
-            const itemKey = item.key || item.session_key;
-            if (itemKey !== pendingKey) {
-              return item;
-            }
-            return {
+        sessionWrites.patchItems(
+          (item) => (item.key || item.session_key) === pendingKey,
+          (item) =>
+            ({
               ...(item as any),
               ...(latestReal as any),
               key: sessionKey,
@@ -203,8 +201,7 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
                 (latestReal as any).name
                   ? (latestReal as any).name
                   : "") || pendingName,
-            } as SessionItem;
-          }),
+            } as SessionItem),
         );
       }
 

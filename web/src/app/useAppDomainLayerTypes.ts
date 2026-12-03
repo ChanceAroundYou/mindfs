@@ -13,6 +13,7 @@ import type { MessageKey, MessageParams } from "../i18n";
 import type { PluginManager, PluginSourceBundle } from "../plugins/manager";
 import type { UpdateState } from "../services/update";
 import type { SessionRuntimeMeta } from "./useSessionStreamCache";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseAppDomainLayerParams = {
   activeBoundSessionKey: string | null;
@@ -187,7 +188,7 @@ export type UseAppDomainLayerParams = {
   setSelectedSession: React.Dispatch<React.SetStateAction<SessionItem | null>>;
   setSelectedSessionLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setSessionListMode: React.Dispatch<React.SetStateAction<"local" | "import">>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   setSlashCommandResults: React.Dispatch<React.SetStateAction<Record<string, SlashCommandResult>>>;
   setStatus: React.Dispatch<React.SetStateAction<WSStatus>>;
   setTaskRelatedFilesById: React.Dispatch<React.SetStateAction<Record<string, RelatedFile[]>>>;

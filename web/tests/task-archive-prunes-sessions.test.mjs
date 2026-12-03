@@ -16,6 +16,7 @@ import path from "node:path";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 const sourcePath = path.resolve(
   import.meta.dirname,
@@ -65,10 +66,13 @@ function makeCtx({ cachedSession, list }) {
     setters: {
       setDrawerSessionForRoot: () => {},
       setSelectedSession: () => {},
-      setSessions: (fn) => {
-        state.sessions = typeof fn === "function" ? fn(state.sessions) : fn;
-        ctx.refs.sessionsRef.current = state.sessions;
-      },
+      sessionWrites: createSessionWrites({
+        read: () => state.sessions,
+        write: (next) => {
+          state.sessions = next;
+          ctx.refs.sessionsRef.current = next;
+        },
+      }),
     },
     actions: {
       bumpCacheVersion: () => {

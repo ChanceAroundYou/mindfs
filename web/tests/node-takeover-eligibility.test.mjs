@@ -10,7 +10,11 @@ test("接管资格由服务端判定，不可用原因只放在提示里", () =>
   const root = path.resolve(import.meta.dirname, "..");
   const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
-  const serverNodes = read("../server/internal/api/http_nodes.go");
+  // http_nodes.go 与按职责拆出的 http_nodes_takeover.go 合起来才是这一段的正文：
+  // 角色补齐在主文件，资格判定在 takeover 兄弟文件。
+  const nodesMain = read("../server/internal/api/http_nodes.go");
+  const serverNodes =
+    nodesMain + read("../server/internal/api/http_nodes_takeover.go");
   const routes = read("../server/internal/api/http_routes.go");
   const manager = read("../server/internal/controlsync/transfer_manager.go");
   const apiInterface = read("../server/internal/api/http_control_plane_transfer.go");
@@ -22,10 +26,10 @@ test("接管资格由服务端判定，不可用原因只放在提示里", () =>
   const en = read("src/i18n/locales/en-US-workspace.ts") + read("src/i18n/locales/en-US-nodes.ts");
 
   // ——— 服务端：主控行补角色，但不回写共享节点表 ———
-  const stampStart = serverNodes.indexOf("func (h *HTTPHandler) stampSelfRole");
-  const stampEnd = serverNodes.indexOf("// nodeTakeoverEligibility");
+  const stampStart = nodesMain.indexOf("func (h *HTTPHandler) stampSelfRole");
+  const stampEnd = nodesMain.indexOf("// handleNodeRelayName");
   assert.ok(stampStart > 0 && stampEnd > stampStart, "必须存在独立的角色补齐函数");
-  const stamp = serverNodes.slice(stampStart, stampEnd);
+  const stamp = nodesMain.slice(stampStart, stampEnd);
   assert.match(serverNodes, /stampSelfRole\(store\.List\(\)\)/, "节点列表必须补本进程角色");
   assert.match(stamp, /node\.Role = role/, "只给缺少 role 的自己那一行补值");
   assert.doesNotMatch(stamp, /store\.Upsert|store\.Replace|store\.SetRelay/, "角色是进程事实，不得写回共享表");

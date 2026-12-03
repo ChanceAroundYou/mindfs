@@ -17,6 +17,7 @@ import type { Exchange, SessionItem } from "./appSession";
 
 export type { SessionRuntimeMeta } from "./sessionStreamCacheTypes";
 import { useSessionStreamRuntimeMeta } from "./useSessionStreamRuntimeMeta";
+import type { SessionListWrites } from "./appSessionWrites";
 
 /**
  * G-BI：实时行按 MindFS 身份对账。只有「同一 mindfs_id」的行才允许拼接/就地更新 ——
@@ -41,7 +42,7 @@ export type SessionStreamCacheParams = {
   scopedRootKey: (rootId: string) => string;
   setDrawerSessionForRoot: (rootID: string | null | undefined, session: any) => void;
   setSelectedSession: React.Dispatch<React.SetStateAction<SessionItem | null>>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
 };
 
 export function useSessionStreamCache({
@@ -56,7 +57,7 @@ export function useSessionStreamCache({
   scopedRootKey,
   setDrawerSessionForRoot,
   setSelectedSession,
-  setSessions,
+  sessionWrites,
 }: SessionStreamCacheParams) {
   const {
     upsertSessionCache,
@@ -434,27 +435,21 @@ export function useSessionStreamCache({
       }
       // 列表 state 同步：message_done 直推的 context_window 只进了 cache/drawer/selected，
       // 会话列表项没有数据源（列表接口不含该字段），不补这里则徽标停在旧值，直到全量重拉。
-      setSessions((prev) =>
-        prev.map((item) => {
-          const itemKey = item.key || item.session_key;
-          if (
-            itemKey !== sessionKey ||
-            (item.root_id as string | undefined) !== rootID
-          ) {
-            return item;
-          }
-          return {
-            ...item,
-            context_window: {
-              totalTokens,
-              modelContextWindow,
-            },
-          };
+      sessionWrites.patchItems(
+        (item) =>
+          (item.key || item.session_key) === sessionKey &&
+          (item.root_id as string | undefined) === rootID,
+        (item) => ({
+          ...item,
+          context_window: {
+            totalTokens,
+            modelContextWindow,
+          },
         }),
       );
       bumpCacheVersion();
     },
-    [bumpCacheVersion, rootSessionKey, setSessions],
+    [bumpCacheVersion, rootSessionKey, sessionWrites],
   );
 
   return {

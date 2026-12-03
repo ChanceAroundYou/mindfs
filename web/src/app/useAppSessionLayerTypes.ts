@@ -11,6 +11,7 @@ import type { MessageKey, MessageParams } from "../i18n";
 import type { PluginManager } from "../plugins/manager";
 import type { UpdateState } from "../services/update";
 import type { UploadProgress } from "../services/upload";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseAppSessionLayerParams = {
   MULTI_PROJECT_RELOAD_DEBOUNCE_MS: 300;
@@ -127,7 +128,7 @@ export type UseAppSessionLayerParams = {
   setSelectedSession: React.Dispatch<React.SetStateAction<SessionItem | null>>;
   setSelectedSessionLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setSessionListMode: React.Dispatch<React.SetStateAction<"local" | "import">>;
-  setSessions: React.Dispatch<React.SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   setSlashCommandResults: React.Dispatch<React.SetStateAction<Record<string, SlashCommandResult>>>;
   setSyncingSessionKeys: React.Dispatch<React.SetStateAction<Set<string>>>;
   setUpdateState: React.Dispatch<React.SetStateAction<UpdateState>>;

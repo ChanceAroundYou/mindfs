@@ -10,6 +10,7 @@ import type { UpdateState } from "../services/update";
 import type { ManagedRootPayload } from "./appMisc";
 import type { MultiProjectSessionGroup, PendingSend, SessionItem, SlashCommandResult, WSStatus } from "./appSession";
 import type { SessionRuntimeMeta } from "./useSessionStreamCache";
+import type { SessionListWrites } from "./appSessionWrites";
 
 /**
  * WS 事件处理器集合。2026-09 从 App.tsx 整块搬出：25 个 handler + 13 个内部 helper
@@ -66,7 +67,7 @@ export type RealtimeEventsContext = {
     setRootEntries: Dispatch<SetStateAction<FileEntry[]>>;
 
     setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
-    setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+    sessionWrites: SessionListWrites;
     setSlashCommandResults: Dispatch<SetStateAction<Record<string, SlashCommandResult>>>;
     setStatus: Dispatch<SetStateAction<WSStatus>>;
     // 「标题 + 正文 + 详情清单」那个弹窗。收尾撞上冲突要走它：仓库停在 MERGE_HEAD，

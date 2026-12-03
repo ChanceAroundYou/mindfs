@@ -6,6 +6,7 @@ import { type GitDiffPayload } from "../services/git";
 import { type FileEntry } from "../services/prefs/directorySort";
 import { type Session } from "../services/session";
 import { type useSessionCache } from "./useSessionCache";
+import type { SessionListWrites } from "./appSessionWrites";
 
 // useSessionLifecycle 的参数契约，从 useSessionLifecycle.ts 抽出。
 
@@ -64,7 +65,7 @@ export type UseSessionLifecycleParams = {
   setSelectedKanbanTaskId: Dispatch<SetStateAction<string>>;
   setSelectedSession: Dispatch<SetStateAction<SessionItem | null>>;
   setSelectedSessionLoading: Dispatch<SetStateAction<boolean>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   setSyncingSessionKeys: Dispatch<SetStateAction<Set<string>>>;
   status: WSStatus;
   switchMainView: (mode: MainViewMode) => any;

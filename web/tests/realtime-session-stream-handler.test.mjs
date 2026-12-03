@@ -4,6 +4,7 @@ import { MODULES } from "./source-map.mjs";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 function loadStreamHandler() {
   const source = readFileSync(
@@ -70,7 +71,7 @@ function createStreamContext(calls, shared) {
     setters: {
       setCodexRateLimitsRefreshToken: (update) => update(0),
       setMultiProjectSessionGroups: (update) => update([]),
-      setSessions: (update) => update([]),
+sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
     },
     actions: {
       appendAgentChunkForSession: (...args) => calls.append.push(args),

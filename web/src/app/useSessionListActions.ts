@@ -26,6 +26,7 @@ import { expandKey, scopeKey } from "../shared/scope";
 import { dirnameOfPath } from "./appPath";
 import { invalidateFileCache, type FilePayload } from "../services/file";
 import { isUploadAbortError, uploadFiles, type UploadProgress } from "../services/upload";
+import type { SessionListWrites } from "./appSessionWrites";
 
 export interface UseSessionListActionsParams {
   currentRootIdRef: MutableRefObject<string | null>;
@@ -40,7 +41,7 @@ export interface UseSessionListActionsParams {
   setExpanded: Dispatch<SetStateAction<string[]>>;
   setIsRightOpen: Dispatch<SetStateAction<boolean>>;
   setMultiProjectSessionGroups: Dispatch<SetStateAction<MultiProjectSessionGroup[]>>;
-  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  sessionWrites: SessionListWrites;
   handleSelectSession: ReturnType<typeof useSessionLifecycle>["handleSelectSession"];
   refreshTreeDir: ReturnType<typeof useFileRefresh>["refreshTreeDir"];
   t: ReturnType<typeof useI18n>["t"];
@@ -60,7 +61,7 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
     setExpanded,
     setIsRightOpen,
     setMultiProjectSessionGroups,
-    setSessions,
+    sessionWrites,
     handleSelectSession,
     refreshTreeDir,
     t,
@@ -201,7 +202,7 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
 
       // 乐观更新 store：用户点了就该马上看到，不必等往返。
       // store 是排序的唯一来源，所以这一下就足以让列表重排 —— 下面那些
-      // setSessions/setMultiProjectSessionGroups 逐条打 pinned_at 的写法
+      // sessionWrites/setMultiProjectSessionGroups 逐条打 pinned_at 的写法
       // 曾经是第三份能重排列表的状态，与 store 各排一次就是狂跳的来源。
       const rollback = optimisticSessionPin(rootID, sessionKey, pinned);
       // 写**主节点**的置顶表（控制面），不是当前选中节点的那个会话库 ——
@@ -235,9 +236,7 @@ export function useSessionListActions(params: UseSessionListActionsParams) {
       if (affected.size <= 0) {
         return affected;
       }
-      setSessions((prev) =>
-        prev.filter((item) => !affected.has(item.key || item.session_key || "")),
-      );
+      sessionWrites.removeItems((item) => affected.has(item.key || item.session_key || ""));
       setMultiProjectSessionGroups((prev) =>
         prev
           .map((group) => {

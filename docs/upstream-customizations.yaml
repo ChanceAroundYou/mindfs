@@ -747,7 +747,7 @@ groups:
       - 'server/internal/api/ws.go:h.AppContext.clearSessionAskUserWaiting(rootID, key)'
       # 前端：aux 变化不改 updated_at，按 updated_at 增量拉的列表带不回这条会话 ⇒ 就地打补丁；
       # 跨节点靠轮询的 awaiting_answer 覆盖徽标（出现=显式 false，缺席=不知情）。
-      - 'web/src/app/realtimeWsSessionMeta.ts:return { ...item, aux_flags: auxFlags } as SessionItem;'
+      - 'web/src/app/realtimeWsSessionMeta.ts:(item) => ({ ...item, aux_flags: auxFlags } as SessionItem),'
       - 'web/src/app/appSession.ts:ask_user_waiting: awaiting,'
       - 'web/src/app/useReplyingSessionPoll.ts:freshAwaiting[scoped] ='
       # G-TC：带徽标行的 6px 常驻计入顶部内边距，hover/选中只改底色，行高固定。
@@ -20473,3 +20473,113 @@ groups:
       - 'server/internal/agent/proxy/provider_switch_handler_test.go:func TestHandleProviderStripsEncryptedReasoningForSwitchedThread('
       - 'server/internal/nodes/store_normalize.go:func normalize('
       - 'server/internal/update/service_archive_test.go:func TestSafeArchiveTargetRejectsTraversal('
+
+  # ── Phase 4 状态归一：单一写入口与不变量行为测试 ─────────────────────
+
+  - id: G-VF
+    title: 会话列表写入语义收口（appSessionWrites 单写入口）
+    kind: arch
+    symptom: |
+      列表刷新、WS 流式推进、归档导入和发送草稿各自拼 `setSessions` reducer 时，同一份会话列表在四条线上被不同规则改写：旁路轮询或单个节点失败会整体替换列表，置顶快照漏重盖，`context_window` 徽标在列表接口回来后闪没，流式每帧都重新 canonical 化导致白渲染。
+    why: |
+      会话列表是跨节点旁路状态，合并必须增量、置顶必须来自 pins 服务快照、`context_window` 只能由 WS 事件提供。把 25 处直接写状态的调用换成命名写入意图（merge/replace/patch/canonicalPatch/remove/clear），真实语义只存在于 `appSessionWrites.ts` 一份纯函数里；`useAppSessionListState` 是唯一持有状态并调用这些纯函数的模块。守卫测试钉住 owner 之外 0 处越界写入，防止后续新代码继续自拼 reducer。
+    files:
+      - web/src/app/appSessionWrites.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/realtimeWsSessionMeta.ts
+      - web/src/app/realtimeWsSessionStream.ts
+      - web/src/app/useAppAgentActions.ts
+      - web/src/app/useAppDomainLayer.ts
+      - web/src/app/useAppDomainLayerTypes.ts
+      - web/src/app/useAppProjectManagement.ts
+      - web/src/app/useAppRootSelection.ts
+      - web/src/app/useAppSessionCore.ts
+      - web/src/app/useAppSessionLayer.ts
+      - web/src/app/useAppSessionLayerTypes.ts
+      - web/src/app/useAppSessionListState.ts
+      - web/src/app/useAppSessionReload.ts
+      - web/src/app/useAppStateLayer.ts
+      - web/src/app/useManagedRoots.ts
+      - web/src/app/useManagedRootsTypes.ts
+      - web/src/app/useMultiProjectSessions.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/app/useRealtimeEventsContext.ts
+      - web/src/app/useSendMessage.ts
+      - web/src/app/useSendMessageTypes.ts
+      - web/src/app/useSessionArchive.ts
+      - web/src/app/useSessionLifecycle.ts
+      - web/src/app/useSessionLifecycleTypes.ts
+      - web/src/app/useSessionListActions.ts
+      - web/src/app/useSessionListLoading.ts
+      - web/src/app/useSessionPending.ts
+      - web/src/app/useSessionQueueActions.ts
+      - web/src/app/useSessionStreamCache.ts
+      - web/src/app/useSessionSyncAction.ts
+      - web/tests/ask-user-badge-live.test.mjs
+      - web/tests/node-takeover-eligibility.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/realtime-session-stream-handler.test.mjs
+      - web/tests/session-write-owner.test.mjs
+      - web/tests/sessionWritesHarness.mjs
+      - web/tests/stream-activity-veto.test.mjs
+      - web/tests/stream-event-coalescing.test.mjs
+      - web/tests/task-archive-prunes-sessions.test.mjs
+    tests:
+      - web/tests/session-write-owner.test.mjs
+      - web/tests/stream-event-coalescing.test.mjs
+      - web/tests/replay-snapshot-no-pending.test.mjs
+      - web/tests/realtime-session-stream-handler.test.mjs
+      - web/tests/stream-activity-veto.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/task-archive-prunes-sessions.test.mjs
+      - web/tests/ask-user-badge-live.test.mjs
+    anchors:
+      - 'web/src/app/appSessionWrites.ts:会话列表的写入语义（状态归一后的唯一写入口）'
+      - 'web/src/app/appSessionWrites.ts:export function writeCanonicalPatch('
+      - 'web/src/app/appSessionWrites.ts:export type SessionListWrites = {'
+      - 'web/src/app/useAppSessionListState.ts:const sessionWrites = useMemo<SessionListWrites>'
+      - 'web/tests/session-write-owner.test.mjs:setSessions 越界写入'
+
+  - id: G-VG
+    title: root→node 归属表唯一发布口（rootNodeMapOwner）
+    kind: arch
+    symptom: |
+      同名项目在不同节点各有自己的 root id；任一模块只把 byId 或局部索引发布进 `rootNode` 单例时，裸 rootId 反查会落到错误节点，任务动作打到另一台机器的空库，跨节点路由与会话归属一起错。
+    why: |
+      root→node 归属表的真实写入是 `services/net/rootNode.setRootNodeMap`，它必须发布完整 `managedRootByKeyRef`（`node::root` 索引），而不是丢掉多节点归属的 byId。app 层通过 `rootNodeMapOwner.publishRootNodeMap` 收口，避免 6 个模块各自向单例写不同形状的索引。守卫测试钉住 `setRootNodeMap` 只允许出现在服务定义和这个 owner 里。
+    files:
+      - web/src/app/realtimeWsRootChanged.ts
+      - web/src/app/rootNodeMapOwner.ts
+      - web/src/app/useAppInit.ts
+      - web/src/app/useManagedRootRename.ts
+      - web/tests/managed-roots-split.test.mjs
+      - web/tests/root-node-map-owner.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+    tests:
+      - web/tests/root-node-map-owner.test.mjs
+      - web/tests/managed-roots-split.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+      - web/tests/project-identity.test.mjs
+    anchors:
+      - 'web/src/app/rootNodeMapOwner.ts:export function publishRootNodeMap(record: Record<string, any>): void {'
+      - 'web/src/app/rootNodeMapOwner.ts:setRootNodeMap(record);'
+      - 'web/tests/root-node-map-owner.test.mjs:setRootNodeMap 越界写入'
+      - 'web/tests/managed-roots-split.test.mjs:managedRootByIdRef\.current = nextRootById[\s\S]*?publishRootNodeMap'
+
+  - id: G-VH
+    title: pending / queue 行为合同（真相表与乐观出队）
+    kind: arch
+    symptom: |
+      pending 灯在列表快照、缓存会话、多项目分组和 presence 树之间来回跳；流式每帧都 bump cache；队列「立即发送」失败后排队样式残留或 q1 被重新画回。
+    why: |
+      pending 的唯一真相是 `multiProjectPendingByKey` / `multiProjectPendingRef`，列表项只盖章 `updated_at`，不能自带 pending 字段；`markSessionPending` 必须幂等且只给当前根盖章。队列出队是乐观 UI 状态：先写 `queuedMessagesBySessionRef` 与 `optimisticDequeuedIdsRef`，服务端失败时必须回滚队列并清除 optimistic 标记。这些合同此前只散落在实现里，新增行为测试把它们钉成可复跑证据。
+    files:
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/replay-snapshot-no-pending.test.mjs
+      - web/tests/session-queue-background-clear.test.mjs
+    tests:
+      - web/tests/pending-queue-owner.test.mjs
+      - web/tests/pending-single-source.test.mjs
+    anchors:
+      - 'web/tests/pending-queue-owner.test.mjs:markSessionPending 幂等，且列表盖章不写 pending 字段'
+      - 'web/tests/pending-queue-owner.test.mjs:queue: 立即发送失败时回滚队列并清除 optimistic 标记'

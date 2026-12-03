@@ -3,6 +3,7 @@ import { readFileSync } from "./source-map-fs.mjs";
 import ts from "typescript";
 import vm from "node:vm";
 import { test } from "vitest";
+import { createSessionWrites } from "./sessionWritesHarness.mjs";
 
 // B：流活动否决。
 //
@@ -139,7 +140,7 @@ test("流 handler：活事件刷新活动时钟，重放快照与终止事件不
     setters: {
       setCodexRateLimitsRefreshToken: (update) => update(0),
       setMultiProjectSessionGroups: (update) => update([]),
-      setSessions: (update) => update([]),
+sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
     },
     actions: {
       appendAgentChunkForSession: () => {},

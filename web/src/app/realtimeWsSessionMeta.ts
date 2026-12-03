@@ -14,7 +14,7 @@ export function createSessionMetaHandlers(
 ): Record<string, (event: any, payload: any) => void> {
   const {
     refs: { boundSessionByRootRef, selectedSessionRef, sessionCacheRef, sessionsRef },
-    setters: { setDrawerSessionForRoot, setSelectedSession, setSessions },
+    setters: { setDrawerSessionForRoot, setSelectedSession, sessionWrites },
     actions: {
       bumpCacheVersion,
       loadSessionsForRoot,
@@ -43,11 +43,8 @@ export function createSessionMetaHandlers(
           // 取消归档（archived_at 为空）不走这条，照常走增量刷新放回列表。
           if (payload.session.archived_at) {
             delete sessionCacheRef.current[cacheKey];
-            setSessions((prev) =>
-              prev.filter(
-                (item) =>
-                  String(item.key || item.session_key || "") !== sessionKey,
-              ),
+            sessionWrites.removeItems(
+              (item) => String(item.key || item.session_key || "") === sessionKey,
             );
             bumpCacheVersion();
             if (multiProjectSessionsEnabled) {
@@ -244,12 +241,9 @@ export function createSessionMetaHandlers(
             if (!wasWaiting && auxFlags?.ask_user_waiting) {
               playNotificationSound("intervene");
             }
-            setSessions((prev) =>
-              prev.map((item) => {
-                const itemKey = String(item.key || item.session_key || "");
-                if (itemKey !== sessionKey) return item;
-                return { ...item, aux_flags: auxFlags } as SessionItem;
-              }),
+            sessionWrites.patchItems(
+              (item) => String(item.key || item.session_key || "") === sessionKey,
+              (item) => ({ ...item, aux_flags: auxFlags } as SessionItem),
             );
           }
           const relatedWorktreePath =            typeof payload.session.related_worktree?.path === "string"

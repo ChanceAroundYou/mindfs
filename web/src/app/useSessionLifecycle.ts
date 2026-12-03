@@ -88,7 +88,7 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
     setSelectedKanbanTaskId,
     setSelectedSession,
     setSelectedSessionLoading,
-    setSessions,
+    sessionWrites,
     status,
     switchMainView,
   } = params;
@@ -392,16 +392,14 @@ export function useSessionLifecycle(params: UseSessionLifecycleParams) {
         return false;
       }
 
-      setSessions((prev) =>
-        prev.map((item) =>
-          (item.key || item.session_key) === sessionKey
-            ? ({
-                ...item,
-                name: renamed.name,
-                updated_at: renamed.updated_at,
-              } as SessionItem)
-            : item,
-        ),
+      sessionWrites.patchItems(
+        (item) => (item.key || item.session_key) === sessionKey,
+        (item) =>
+          ({
+            ...item,
+            name: renamed.name,
+            updated_at: renamed.updated_at,
+          } as SessionItem),
       );
 
       const cacheKey = rootSessionKey(rootID, sessionKey);

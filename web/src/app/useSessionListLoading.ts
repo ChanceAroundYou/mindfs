@@ -20,7 +20,7 @@ type Params = Pick<UseSessionLifecycleParams,
   | "sessionListLoadSeqRef"
   | "sessionListAbortRef"
   | "setHasMoreSessions"
-  | "setSessions"
+  | "sessionWrites"
   | "applyPinSnapshot"
   | "listLoadErrorAtRef"
   | "applyPendingToMultiProjectGroups"
@@ -42,7 +42,7 @@ export function useSessionListLoading(params: Params) {
     sessionListLoadSeqRef,
     sessionListAbortRef,
     setHasMoreSessions,
-    setSessions,
+    sessionWrites,
     applyPinSnapshot,
     listLoadErrorAtRef,
     applyPendingToMultiProjectGroups,
@@ -124,12 +124,7 @@ export function useSessionListLoading(params: Params) {
               .map((item) => toSessionItem(rootID, { ...(item as any), _nodeId: (item as any)._nodeId || snapNode }))
               .filter((item): item is SessionItem => !!item);
             setHasMoreSessions(cached.totalCount > cached.items.length);
-            setSessions(
-              applyPinSnapshot(
-                mergeSessionItems([], cachedItems),
-                rootID,
-              ),
-            );
+            sessionWrites.replacePage(cachedItems, rootID);
           }
         }
         const payload = await sessionService.fetchSessions(rootID, {
@@ -151,39 +146,17 @@ export function useSessionListLoading(params: Params) {
         setHasMoreSessions(payload.totalCount > payload.items.length);
         if (shouldReplace) {
           // 服务端列表接口不含 context_window，全量重拉会把它清掉（WS message_done 已同步进本地列表）。
-          // 用 setSessions 回调继承旧列表的 context_window，避免徽标闪没。
+          // 用 sessionWrites 回调继承旧列表的 context_window，避免徽标闪没。
           //
           // 顺序不靠这里继承：`pending`（正在回复）与流式推进的 `updated_at` 都是旁路状态，
           // 服务端 payload 里没有。这一帧按纯服务端时间排出的是「服务端认为的最近」，
           // 紧接着 `sessionsWithPresence`（单项目）与 `applyPendingToMultiProjectGroups`
           // （多项目）会把 pending 盖回去并按比较器重排 —— 排序规则只在 sessionListMerge 一处。
-          setSessions((prev) => {
-            const prevContext = new Map(
-              prev
-                .filter((item) => item.context_window)
-                .map((item) => [
-                  String(item.key || item.session_key || ""),
-                  item.context_window,
-                ]),
-            );
-            const merged = mergeSessionItems(
-              [],
-              next,
-            ).map((item) => {
-              const itemKey = String(item.key || item.session_key || "");
-              const inherited = prevContext.get(itemKey);
-              return inherited
-                ? { ...item, context_window: inherited }
-                : item;
-            });
-            return applyPinSnapshot(merged, rootID);
-          });
+          sessionWrites.replacePageKeepContext(next, rootID);
           void saveCachedSessionList(rootID, payload, _nid);
           return;
         }
-        setSessions((prev) =>
-          applyPinSnapshot(mergeSessionItems(prev, next), rootID),
-        );
+        sessionWrites.mergePage(next, rootID);
       } catch (err) {
         if ((err as any)?.name === "AbortError") return;
         if (controller.signal.aborted) return;
@@ -226,7 +199,7 @@ export function useSessionListLoading(params: Params) {
         .map((item) => toSessionItem(rootID, { ...(item as any), _nodeId: childNodeId }))
         .filter((item): item is SessionItem => !!item);
       if (currentRootIdRef.current === rootID && next.length > 0) {
-        setSessions((prev) => mergeSessionItems(prev, next));
+        sessionWrites.mergeIncoming(next);
       }
       if (next.length > 0) {
         setMultiProjectSessionGroups((prev) =>
