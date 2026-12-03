@@ -7,18 +7,30 @@ import { CSS_MODULES } from "./source-map-modules-css.mjs";
 
 const REPO_ROOT = path.resolve(WEB_ROOT, "..");
 
+function isImportHub(text) {
+  return /^@import "\.\/?SettingsPage|^@import "\.\/styles\//m.test(text) && text.includes("import hub");
+}
+
 function gitShow(repoRelativePath) {
-  // 拆分提交后 HEAD 已是 hub；HEAD~1 才是拆分前的单文件。两边都试，取不是 hub 的那份。
-  for (const ref of [`HEAD:${repoRelativePath}`, `HEAD~1:${repoRelativePath}`]) {
+  // 拆分提交本身已是 hub，之后任何提交的 HEAD~1 也会是 hub，所以不能只看 HEAD/HEAD~1。
+  // 沿主干（--first-parent）往前找最近一份「拆分前」的单文件：合并进来的任务分支
+  // 也可能带着更晚日期的 hub 版本，按日期顺序取第一个会拿到错误基线。
+  const revs = execFileSync("git", ["rev-list", "--first-parent", "--max-count=200", "HEAD"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter(Boolean);
+  for (const rev of revs) {
     try {
-      const text = execFileSync("git", ["show", ref], { cwd: REPO_ROOT, encoding: "utf8" });
-      if (!/^@import "\.\/?SettingsPage|^@import "\.\/styles\//m.test(text) || !text.includes("import hub")) {
-        return text;
-      }
+      const text = execFileSync("git", ["show", `${rev}:${repoRelativePath}`], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      });
+      if (!isImportHub(text)) return text;
     } catch {}
   }
-  // fallback: HEAD
-  return execFileSync("git", ["show", `HEAD:${repoRelativePath}`], { cwd: REPO_ROOT, encoding: "utf8" });
+  throw new Error(`${repoRelativePath} 的历史里找不到拆分前的单文件版本`);
 }
 
 function flatten(logical) {
