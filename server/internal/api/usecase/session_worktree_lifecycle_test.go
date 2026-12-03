@@ -1,0 +1,382 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"mindfs/server/internal/session"
+)
+
+func TestCloseSessionWorktreeRefusesOtherOwner(t *testing.T) {
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	ownerA := createWorktreeSession(t, manager, "A")
+	ownerB := createWorktreeSession(t, manager, "B")
+	for _, sess := range []*session.Session{ownerA, ownerB} {
+		if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+			t.Fatalf("set work_dir: %v", err)
+		}
+	}
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: ownerA.Key, Action: "close", TargetPath: wtPath,
+	})
+	if err == nil {
+		t.Fatal("被另一个会话占用时应拒绝关闭")
+	}
+	if !strings.Contains(err.Error(), "B") {
+		t.Fatalf("错误应指出占用者 B，得到 %v", err)
+	}
+	if _, statErr := os.Stat(wtPath); statErr != nil {
+		t.Fatal("拒绝关闭后目录应仍然存在")
+	}
+}
+
+func TestCloseSessionWorktreeMovesSessionOutAndRemovesDir(t *testing.T) {
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, reg, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "solo")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatalf("set work_dir: %v", err)
+	}
+
+	state, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	})
+	if err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Fatalf("关闭后目录应移除，stat err=%v", statErr)
+	}
+	updated, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if updated.WorkDir != "" {
+		t.Fatalf("会话应搬回主 checkout（work_dir 清空），得到 %q", updated.WorkDir)
+	}
+	if reg.broadcasts == 0 {
+		t.Fatal("搬回主 checkout 后应广播 session.meta.updated")
+	}
+	for _, item := range state.Worktrees {
+		if item.Path == filepath.Clean(wtPath) {
+			t.Fatalf("快照里仍列着已关闭的 worktree：%+v", item)
+		}
+	}
+}
+
+func TestCloseSessionWorktreeDirtyNeedsForce(t *testing.T) {
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "dirty")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatalf("set work_dir: %v", err)
+	}
+	mustWriteFile(t, filepath.Join(wtPath, "note.txt"), "uncommitted\n")
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	})
+	if err == nil {
+		t.Fatal("有未提交改动且未 force 时应拒绝关闭")
+	}
+	if !strings.Contains(err.Error(), "未提交") {
+		t.Fatalf("错误应提示未提交改动，得到 %v", err)
+	}
+	if _, statErr := os.Stat(wtPath); statErr != nil {
+		t.Fatal("拒绝关闭后目录应仍然存在")
+	}
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath, Force: true,
+	}); err != nil {
+		t.Fatalf("force close: %v", err)
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Fatalf("force 关闭后目录应移除，stat err=%v", statErr)
+	}
+}
+
+func TestMergeSessionWorktreeConflictReturnsFilesAndLeavesMainUntouched(t *testing.T) {
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	ctx := context.Background()
+	sess := createWorktreeSession(t, manager, "merger")
+
+	// 制造真正的冲突：两边各自把 note.txt 改成不同内容。
+	mustWriteFile(t, filepath.Join(wtPath, "note.txt"), "feature side\n")
+	runUsecaseGit(t, wtPath, "add", "note.txt")
+	runUsecaseGit(t, wtPath, "commit", "-m", "feature")
+	mustWriteFile(t, filepath.Join(rootDir, "note.txt"), "main side\n")
+	runUsecaseGit(t, rootDir, "add", "note.txt")
+	runUsecaseGit(t, rootDir, "commit", "-m", "main")
+	headBefore := strings.TrimSpace(runUsecaseGit(t, rootDir, "rev-parse", "HEAD"))
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "merge", SourcePath: wtPath,
+	})
+	if err == nil {
+		t.Fatal("冲突分支合并应失败")
+	}
+	var actionErr *WorktreeActionError
+	if !errors.As(err, &actionErr) {
+		t.Fatalf("应以 WorktreeActionError 返回冲突文件，得到 %T: %v", err, err)
+	}
+	if len(actionErr.Files) == 0 || actionErr.Files[0] != "note.txt" {
+		t.Fatalf("冲突文件应含 note.txt，得到 %+v", actionErr.Files)
+	}
+	headAfter := strings.TrimSpace(runUsecaseGit(t, rootDir, "rev-parse", "HEAD"))
+	if headBefore != headAfter {
+		t.Fatalf("冲突预检失败不应改动主 checkout：before=%s after=%s", headBefore, headAfter)
+	}
+}
+
+// 复核回归：dirty 拒绝必须零副作用——cwd、上传物、广播都不能先动。
+func TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, reg, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "dirty")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, filepath.Join(wtPath, "note.txt"), "dirty\n")
+	agentState := filepath.Join(wtPath, ".claude", "transcript.jsonl")
+	mustWriteFile(t, agentState, "{}\n")
+	upload := filepath.Join(wtPath, ".mindfs", "upload", "keep.bin")
+	mustWriteFile(t, upload, "payload\n")
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	})
+	if err == nil {
+		t.Fatal("有未提交改动时关闭应失败")
+	}
+	after, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.WorkDir != wtPath {
+		t.Fatalf("dirty 拒绝后 cwd 不该被改回主 checkout：%q", after.WorkDir)
+	}
+	if _, err := os.Stat(agentState); err != nil {
+		t.Fatalf("dirty 拒绝不该先清理 .claude：%v", err)
+	}
+	if _, err := os.Stat(upload); err != nil {
+		t.Fatalf("dirty 拒绝不该先清理 .mindfs：%v", err)
+	}
+	if reg.broadcasts != 0 {
+		t.Fatalf("dirty 拒绝不该广播 cwd 变化：%d", reg.broadcasts)
+	}
+}
+
+// 复核回归：上传物必须在清理 .mindfs 之前搬到主 checkout，否则随目录一起丢。
+func TestCloseSessionWorktreeMigratesUploadsBeforeCleanup(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "uploader")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, filepath.Join(wtPath, ".mindfs", "upload", "2026-11-29", "keep.bin"), "payload\n")
+	// 模拟 .mindfs 未被 .git/info/exclude 忽略的仓库（显式反选/旧仓库/排除文件被改）。
+	// 产品默认会把 .mindfs 写进 exclude，但清理顺序不能依赖这个隐含条件。
+	excludePath := filepath.Join(rootDir, ".git", "info", "exclude")
+	exclude, err := os.ReadFile(excludePath)
+	if err != nil {
+		t.Fatalf("read .git/info/exclude: %v", err)
+	}
+	if !strings.Contains(string(exclude), "/.mindfs/") {
+		t.Fatal(".mindfs 默认应被 .git/info/exclude 忽略；测试前提不成立")
+	}
+	patched := strings.ReplaceAll(string(exclude), "/.mindfs/", "")
+	if err := os.WriteFile(excludePath, []byte(patched), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	}); err != nil {
+		t.Fatalf("干净 worktree 关闭应成功：%v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(rootDir, ".mindfs", "upload", "2026-11-29", "keep.bin"))
+	if err != nil {
+		t.Fatalf("上传物应迁到主 checkout：%v", err)
+	}
+	if string(got) != "payload\n" {
+		t.Fatalf("迁移后的内容不对：%q", got)
+	}
+}
+
+// 复核回归：主 checkout 不能当关闭目标，且守卫必须早于任何清理。
+func TestCloseSessionWorktreeRefusesMainCheckout(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "main-target")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	agentState := filepath.Join(rootDir, ".claude", "keep.bin")
+	mustWriteFile(t, agentState, "payload\n")
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: rootDir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "主 checkout") {
+		t.Fatalf("关闭主 checkout 应被明确拒绝，得到 %v", err)
+	}
+	if _, err := os.Stat(agentState); err != nil {
+		t.Fatalf("主 checkout 的状态目录不该被清理：%v", err)
+	}
+}
+
+// 复核回归：主 checkout 不能当合并源。
+func TestMergeSessionWorktreeRefusesMainCheckout(t *testing.T) {
+	ctx := context.Background()
+	rootDir, _, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "main-source")
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "merge", SourcePath: rootDir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "主 checkout") {
+		t.Fatalf("合并主 checkout 应被明确拒绝，得到 %v", err)
+	}
+}
+
+// 复核回归：RemoveWorktree 因非 dirty 原因（这里是 git worktree lock）失败时，
+// cwd 必须还留在 worktree 上、目录也在；解锁后重试关闭要能收敛。
+func TestCloseSessionWorktreeRemovalFailureKeepsCwdAndRetries(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, reg, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "locked")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	runUsecaseGit(t, rootDir, "worktree", "lock", wtPath)
+	before := reg.broadcasts
+
+	_, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	})
+	if err == nil {
+		t.Fatal("worktree 被 lock 时关闭应失败")
+	}
+	after, getErr := manager.Get(ctx, sess.Key, 0)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if after.WorkDir != wtPath {
+		t.Fatalf("拆除失败后 cwd 不该已经搬回主 checkout：%q", after.WorkDir)
+	}
+	if _, statErr := os.Stat(wtPath); statErr != nil {
+		t.Fatalf("拆除失败后 worktree 目录应仍在：%v", statErr)
+	}
+	if reg.broadcasts != before {
+		t.Fatalf("拆除失败不该广播 cwd 变化：%d -> %d", before, reg.broadcasts)
+	}
+
+	runUsecaseGit(t, rootDir, "worktree", "unlock", wtPath)
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	}); err != nil {
+		t.Fatalf("解锁后重试关闭应成功：%v", err)
+	}
+	retried, getErr := manager.Get(ctx, sess.Key, 0)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if retried.WorkDir != "" {
+		t.Fatalf("重试成功后 cwd 应回主 checkout：%q", retried.WorkDir)
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Fatalf("重试成功后目录应移除：%v", statErr)
+	}
+}
+
+// 复核回归：上一次关闭已经拆掉目录、却卡在搬 cwd 时，重试关闭必须能补完搬运，
+// 而不是报「不是本仓库的 worktree」。
+func TestCloseSessionWorktreeRetriesWhenDirectoryAlreadyGone(t *testing.T) {
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess := createWorktreeSession(t, manager, "half-closed")
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟「目录已拆、cwd 还没搬」的半截状态。
+	runUsecaseGit(t, rootDir, "worktree", "remove", "--force", wtPath)
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	}); err != nil {
+		t.Fatalf("重试关闭应补做 repoint：%v", err)
+	}
+	after, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.WorkDir != "" {
+		t.Fatalf("重试关闭后 cwd 应回主 checkout：%q", after.WorkDir)
+	}
+}
+
+// 复核回归：有 claude 绑定的真实路径也要「先拆目录、后搬转录」——搬移不能依赖
+// 旧 worktree 目录仍然存在。
+func TestCloseSessionWorktreeBoundSessionRepointsAfterRemoval(t *testing.T) {
+	claudeConfig := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeConfig)
+	ctx := context.Background()
+	rootDir, wtPath, _ := setupWorktreeRepo(t)
+	service, _, manager := newWorktreeTestService(t, rootDir)
+	sess, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude", Source: "worktree", Name: "bound"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const claudeID = "11111111-2222-3333-4444-555555555555"
+	if err := manager.UpsertAgentBinding(ctx, session.AgentBinding{
+		SessionKey: sess.Key, Agent: "claude", AgentSessionID: claudeID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.SetWorkDir(ctx, sess.Key, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	slug := testClaudeProjectSlug(wtPath)
+	writeRepointTestTranscript(t, filepath.Join(claudeConfig, "projects", slug, claudeID+".jsonl"), claudeID, wtPath)
+
+	if _, _, err := service.ApplySessionWorktreeAction(ctx, SessionWorktreeActionInput{
+		RootID: "mindfs", Key: sess.Key, Action: "close", TargetPath: wtPath,
+	}); err != nil {
+		t.Fatalf("有绑定的会话关闭应成功：%v", err)
+	}
+	after, err := manager.Get(ctx, sess.Key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.WorkDir != "" {
+		t.Fatalf("关闭后 cwd 应回主 checkout：%q", after.WorkDir)
+	}
+	binding, err := manager.FindAgentBinding(ctx, sess.Key, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binding == nil || binding.AgentSessionID == "" || binding.AgentSessionID == claudeID {
+		t.Fatalf("关闭后应换到主 checkout 下的新转录，得到 %+v", binding)
+	}
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Fatalf("关闭后目录应移除：%v", statErr)
+	}
+}

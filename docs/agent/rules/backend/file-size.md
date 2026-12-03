@@ -13,7 +13,8 @@
 （32 个生产、19 个测试）超线**；同日把 kanban 建表语句抽到 `schema.go`，并按职责拆出四个
 `kanban` 兄弟文件（meta / ports / prompt / event-lifecycle），五个原文件降到线下；随后 8 个超线
 `kanban` 测试文件按场景拆成兄弟测试文件；再一轮把剩余 8 个 `kanban` 生产文件按职责拆开，
-`kanban` 清零，余 **30 个**（19 个生产、11 个测试）。机器可读清单与棘轮基线在
+`kanban` 清零；随后 api / api/usecase 的 8 个超线文件按职责拆开，余 **22 个**（14 个生产、8 个测试）。
+机器可读清单与棘轮基线在
 [file-size-baseline.txt](file-size-baseline.txt)，由
 `TestAllGoFilesStayBelowTheHardLine`（`server/internal/api/workspace_test.go`）执行：
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期同样失败。

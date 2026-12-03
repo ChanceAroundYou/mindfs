@@ -265,8 +265,8 @@ groups:
       - server/internal/fs/registry.go:snapshotLocked
       - server/internal/fs/meta_location.go:MetaLocationForNewRoot
       - server/internal/fs/meta_dir.go:MetaFileAbsolutePath
-      - server/internal/api/usecase/session.go:switchReadHintTargets
-      - server/internal/api/usecase/session.go:StripSwitchHint
+      - server/internal/api/usecase/session_switch_hint.go:switchReadHintTargets
+      - server/internal/api/usecase/session_switch_hint.go:StripSwitchHint
       - server/internal/session/blocks_store.go:BlocksLogAbsolutePath
       - server/internal/session/blocks_store.go:CountBlocksAfterSeq
       - 'server/internal/fs/meta_location.go:CUSTOM(G-U)'
@@ -11380,9 +11380,9 @@ groups:
       - server/internal/api/usecase/session_send_persist_ctx_test.go
       - server/internal/kanban/router_coordinate_turn_retry_test.go
     anchors:
-      - 'server/internal/api/usecase/session_send.go:const turnPersistenceTimeout = 30 * time.Second'
-      - 'server/internal/api/usecase/session_send.go:func turnPersistenceContext('
-      - 'server/internal/api/usecase/session_send.go:return context.WithTimeout(context.WithoutCancel(ctx), turnPersistenceTimeout)'
+      - 'server/internal/api/usecase/session_send_finish.go:const turnPersistenceTimeout = 30 * time.Second'
+      - 'server/internal/api/usecase/session_send_finish.go:func turnPersistenceContext('
+      - 'server/internal/api/usecase/session_send_finish.go:return context.WithTimeout(context.WithoutCancel(ctx), turnPersistenceTimeout)'
       - 'server/internal/api/usecase/session_send.go:persistCtx, persistCancel := turnPersistenceContext(ctx)'
       - 'server/internal/kanban/router_coordinate_turn.go:const routerEventTurnMaxAttempts = 3'
       - 'server/internal/kanban/router_coordinate_evidence.go:func routerEventAttemptTurnID('
@@ -12536,7 +12536,7 @@ groups:
       - 'server/internal/api/usecase/session_hygiene_wire.go:reason=stream_error_after_compact'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSavingInput) error {'
       - 'server/internal/api/usecase/root.go:hygieneSend func(context.Context, SendMessageInput) error'
-      - 'server/internal/api/usecase/session_send.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
+      - 'server/internal/api/usecase/session_send_finish.go:s.scheduleHygieneAutoCompact(in, hygieneHarnessForSession(current))'
       - 'server/internal/api/usecase/session_context_saving.go:return s.hygieneTracker().Snapshot(rootID, current.Key, harness, tokens, window)'
       - 'server/internal/api/http_session_context_saving.go:func (h *HTTPHandler) handleSessionCompact(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)'
@@ -12982,7 +12982,7 @@ groups:
       - 'server/internal/api/usecase/session_runtime.go:func shouldReopenSessionForLongContext(currentModel, nextModel string) bool {'
       - 'server/internal/api/usecase/session_agent_open.go:reopen := decideSessionReopen('
       - 'server/internal/api/usecase/session_agent_open.go:if reopen == sessionReopenLongContext {'
-      - 'server/internal/api/usecase/session_send.go:defaultModel := defaultModelForAgent(in.Agent, resolvedModel)'
+      - 'server/internal/api/usecase/session_send_finish.go:defaultModel := defaultModelForAgent(in.Agent, resolvedModel)'
 
   - id: G-PQ
     title: 回合收尾之后 CLI 自动续写的补录（触发边沿 + 条目级时间地板）
@@ -17239,7 +17239,7 @@ groups:
       - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'server/internal/nodes/store.go:Order int `json:"order,omitempty"`'
       - 'server/internal/nodes/store.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
-      - 'server/internal/api/http_nodes.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
+      - 'server/internal/api/http_nodes_takeover.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
       - 'web/tests/node-registry-self-unification.test.ts:test("首行固定，其它行上移下移按数组顺序整表写回", async () => {'
       - 'server/internal/api/http_nodes_order_test.go:func TestNodesPutAssignsOrderAndPinsPrimaryFirst(t *testing.T) {'
   - id: G-SB
@@ -18125,7 +18125,7 @@ groups:
       - 'server/internal/api/appcontext_broadcast.go:"work_dir":         sess.WorkDir'
       - 'server/internal/api/usecase/session_repoint.go:5d. 记录新的 worktree 归属'
       - 'server/internal/api/usecase/session_worktree.go:func (s *Service) ApplySessionWorktreeAction'
-      - 'server/internal/api/usecase/session_worktree.go:IsMain: filepath.Clean(wt.Path) == mainDir'
+      - 'server/internal/api/usecase/session_worktree_state.go:IsMain: filepath.Clean(wt.Path) == mainDir'
       - 'server/internal/api/usecase/session_worktree.go:dirty 拒绝必须发生在搬 cwd、迁移、清理之前'
       - 'server/internal/api/usecase/session_worktree.go:上传物必须在清理 .mindfs 之前迁回主 checkout'
       - 'server/internal/api/usecase/session_worktree.go:合并和关闭一样只能动「本会话拥有」或「无人占用」的 worktree'
@@ -18138,15 +18138,15 @@ groups:
       - 'web/src/hooks/useSessionWorktree.ts:外部 repoint（另一个客户端 / 看板）只会经 WS'
       - 'web/src/components/session/SessionHeaderMenu.tsx:已迁到标题栏的工作区按钮'
       - 'server/internal/api/session_meta_payload_test.go:TestSessionMetaPayloadIncludesWorkDir'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeMigratesUploadsBeforeCleanup'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRefusesMainCheckout'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeDirtyNeedsForce'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeDirtyRejectionHasNoSideEffects'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeMigratesUploadsBeforeCleanup'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRefusesMainCheckout'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestMergeSessionWorktreeRefusesMainCheckout'
       - 'server/internal/api/usecase/session_worktree_test.go:TestMergeSessionWorktreeRefusesOtherOwner'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRemovalFailureKeepsCwdAndRetries'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeRetriesWhenDirectoryAlreadyGone'
-      - 'server/internal/api/usecase/session_worktree_test.go:TestCloseSessionWorktreeBoundSessionRepointsAfterRemoval'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRemovalFailureKeepsCwdAndRetries'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeRetriesWhenDirectoryAlreadyGone'
+      - 'server/internal/api/usecase/session_worktree_lifecycle_test.go:TestCloseSessionWorktreeBoundSessionRepointsAfterRemoval'
       - 'web/tests/session-worktree-panel.test.mjs:工作区按钮必须在对话历史左侧'
       - 'web/tests/session-worktree-panel.test.mjs:面板必须把快照 work_dir 传给 hook'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 用新的 work_dir 覆盖旧 runtime_root_path'
@@ -18221,7 +18221,7 @@ groups:
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeStateMarksMainCheckoutAsCurrent'
       - 'server/internal/api/usecase/session_worktree_test.go:TestSessionWorktreeItemReportsLastActiveAt'
       - 'server/internal/api/usecase/session_worktree.go:LastActiveAt string'
-      - 'server/internal/api/usecase/session_worktree.go:path == currentPath'
+      - 'server/internal/api/usecase/session_worktree_state.go:path == currentPath'
       - 'server/internal/api/helpers_test.go:RuntimeRootPath = %q, want %q（侧栏绿标已亮）'
       - 'web/tests/session-worktree-panel.test.mjs:WorktreeIcon 的分支两端都落在节点上'
       - 'web/tests/session-worktree-workdir.test.mjs:mergeWorkDirIntoState 空 work_dir 不臆断主 checkout，等重拉定口径'
@@ -18861,7 +18861,7 @@ groups:
       - 'server/internal/controlsync/store_transfers.go:func (s *Store) registeredTransferTargetIn(ctx context.Context, q claimQuerier, instanceID, role string) (bool, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (m *TransferManager) Snapshot(ctx context.Context, registry *Registry, baseRev int64) (ControlPlaneSnapshot, error) {'
       - 'server/internal/controlsync/transfer_manager.go:func (s *Store) RunBindingRenewal(ctx context.Context, interval time.Duration, ttl time.Duration, controllerID, instanceID string) error {'
-      - 'server/internal/api/http_control_plane_transfer.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
+      - 'server/internal/api/http_control_plane_transfer_guard.go:func (g *ControllerTransferGuard) Middleware(next http.Handler) http.Handler {'
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) transferControllerOnly(w http.ResponseWriter, r *http.Request, modes ...transferCallerMode) bool {'
       - 'server/internal/api/http_control_plane_transfer.go:func (h *HTTPHandler) handleControlSyncSnapshot(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/control-plane/transfer/{id}/commit", h.handleControlPlaneTransferCommit)'
@@ -19946,7 +19946,7 @@ groups:
     anchors:
       - 'server/internal/api/http_nodes.go:primaryRowFirst(h.stampSelfRole(store.List()), h.NodeID)'
       - 'server/internal/api/http_nodes.go:node.Role = role'
-      - 'server/internal/api/http_nodes.go:h.ControlPlaneTransfers.CanTarget('
+      - 'server/internal/api/http_nodes_takeover.go:h.ControlPlaneTransfers.CanTarget('
       - 'server/internal/api/http_routes.go:/api/nodes/takeover-eligibility'
       - 'server/internal/controlsync/transfer_manager.go:registeredTransferTarget('
       - 'server/internal/api/http_nodes_takeover_test.go:TestNodesTakeoverEligibilityReasons'
@@ -20325,3 +20325,41 @@ groups:
       - 'server/internal/kanban/router_coordinate_evidence.go:func (rs *RouterService) directEvidenceHolds'
       - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) ensureRouteLaunchActivity'
       - 'server/internal/kanban/workflow_node_executor_envelope.go:func ParseWorkflowNodeEnvelope'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VB
+    title: api / api/usecase 超线文件按职责拆分（批次 4）
+    kind: arch
+    symptom: "传输守卫、节点接管、会话开关提示、SendMessage 收尾、worktree 状态与生命周期测试混在 500–752 行的大文件里。"
+    why: "上游是单文件结构；整文件覆盖会抹掉拆分产物并重新越过硬线。保留方式是按职责抽兄弟文件（传输守卫与其测试、节点接管、开关提示与其测试、SendMessage 收尾、worktree 状态与生命周期测试），纯移动、行为不变。"
+    files:
+      - server/internal/api/http_control_plane_transfer.go
+      - server/internal/api/http_control_plane_transfer_guard.go
+      - server/internal/api/http_control_plane_transfer_test.go
+      - server/internal/api/http_control_plane_transfer_guard_test.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_nodes_takeover.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_switch_hint.go
+      - server/internal/api/usecase/session_prompt_test.go
+      - server/internal/api/usecase/session_prompt_switch_hint_test.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_send_finish.go
+      - server/internal/api/usecase/session_worktree.go
+      - server/internal/api/usecase/session_worktree_state.go
+      - server/internal/api/usecase/session_worktree_test.go
+      - server/internal/api/usecase/session_worktree_lifecycle_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/api/http_control_plane_transfer_guard_test.go
+      - server/internal/api/usecase/session_prompt_switch_hint_test.go
+      - server/internal/api/usecase/session_worktree_lifecycle_test.go
+    anchors:
+      - 'server/internal/api/http_control_plane_transfer_guard.go:func (g *ControllerTransferGuard) Middleware'
+      - 'server/internal/api/http_nodes_takeover.go:func normalizeRemoteRole'
+      - 'server/internal/api/usecase/session_switch_hint.go:func buildSwitchReadHint'
+      - 'server/internal/api/usecase/session_send_finish.go:func (s *Service) finishSendTurn'
+      - 'server/internal/api/usecase/session_worktree_state.go:func (s *Service) buildWorktreeState'

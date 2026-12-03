@@ -13,14 +13,6 @@
 535	server/internal/agent/pool.go
 614	server/internal/agent/proxy/provider_switch.go
 675	server/internal/agent/proxy/provider_switch_test.go
-684	server/internal/api/http_control_plane_transfer.go
-647	server/internal/api/http_control_plane_transfer_test.go
-510	server/internal/api/http_nodes.go
-508	server/internal/api/usecase/session.go
-530	server/internal/api/usecase/session_prompt_test.go
-536	server/internal/api/usecase/session_send.go
-726	server/internal/api/usecase/session_worktree.go
-752	server/internal/api/usecase/session_worktree_test.go
 505	server/internal/controlsync/capture.go
 543	server/internal/controlsync/conflicts_test.go
 681	server/internal/controlsync/relay_tunnel.go
