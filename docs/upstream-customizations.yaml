@@ -6254,7 +6254,7 @@ groups:
       - server/internal/agent/pool_active_use_test.go
     anchors:
       - 'server/internal/api/http_sessions_list.go:s.WorkDir'
-      - 'server/internal/agent/pool.go:func (p *Pool) HasActiveUse'
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) HasActiveUse'
 
   - id: G-JC
     title: 移动端键盘上浮白屏 — 壳窗口底色按主题烧入 + 视口不缩
@@ -7350,7 +7350,7 @@ groups:
       # 上面那些用例全走 turn.failed，所以这条单独钉住真实形态与 fork 的默认预算档位。
       - 'server/internal/agent/codex/session_rethread_test.go:func TestSendMessageRethreadsOnThreadErrorProviderMismatch'
       - 'server/internal/agent/codex/session_rethread_test.go:func TestCodexProviderForkTimeoutCoversSlowMCPSetup'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) ProviderSwitchMarked(threadID string) bool'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) ProviderSwitchMarked(threadID string) bool'
       - 'server/internal/agent/codex/session_models.go:if err := s.ensureThreadProvider(ctx); err != nil {'
 
   # ── 看板留言板后端（WP-01）：TaskActivity + ContinueRequest ──────────────
@@ -12767,12 +12767,12 @@ groups:
       - server/internal/agent/proxy/responses_ids_test.go
       - server/internal/agent/pool_provider_switch_test.go
     anchors:
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) MarkProviderSwitch(threadID string) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) MarkProviderSwitch(threadID string) {'
       - 'server/internal/agent/proxy/provider_switch.go:func stripEncryptedReasoningInput(body []byte) (out []byte, removed int, changed bool) {'
       - 'server/internal/agent/proxy/provider_switch.go:func stripEncryptedInput(body []byte, allowed map[string]struct{}) (out []byte, removed int, changed bool, stripped map[string]struct{}) {'
-      - 'server/internal/agent/proxy/provider_switch.go:func fingerprintCiphertext(value string) string {'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) providerSwitchCiphertextIDs(threadID string) (map[string]struct{}, bool) {'
-      - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) recordProviderSwitchCiphertextIDs(threadID string, ids map[string]struct{}) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func fingerprintCiphertext(value string) string {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) providerSwitchCiphertextIDs(threadID string) (map[string]struct{}, bool) {'
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) recordProviderSwitchCiphertextIDs(threadID string, ids map[string]struct{}) {'
       - 'server/internal/agent/proxy/provider_switch.go:func (s *Server) recoverInvalidEncryptedContent('
       - 'server/internal/agent/proxy/provider_route.go:	if scanned && s.providerSwitchedThread(threadID) {'
       - 'server/internal/agent/proxy/provider_route.go:		allowed, snapshotted := s.providerSwitchCiphertextIDs(threadID)'
@@ -13518,7 +13518,7 @@ groups:
       - 'server/internal/agent/processguard/guard_windows.go:func (g *windowsGuard) pruneLocked() {'
       - 'server/internal/agent/pool.go:processGuard       processGuard'
       - 'server/internal/agent/pool.go:attachSessionProcessID(p.processGuard, sess)'
-      - 'server/internal/agent/pool.go:guard.Close()'
+      - 'server/internal/agent/pool_sessions.go:guard.Close()'
       - 'server/internal/agent/pool_process_guard.go:func attachSessionProcessID(guard processGuard, sess any) error {'
       - 'server/internal/agent/codex/session.go:func (s *session) ProcessID() int {'
       - 'cli/cmd/autostart_unix.go:KillMode=control-group'
@@ -15132,7 +15132,7 @@ groups:
       - 'server/internal/update/auto_install.go:case busy:'
       - 'server/internal/update/release_fetch.go:s.checkAndMaybeInstall(context.Background())'
       - 'server/internal/update/service.go:// 静默自动更新（见 auto_install.go）：默认关闭，由 Windows 安装包显式打开。'
-      - 'server/internal/agent/pool.go:func (p *Pool) HasAnyActiveUse() bool {'
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) HasAnyActiveUse() bool {'
       - 'server/app/server.go:updateSvc.SetBusyProbe(sharedPool.HasAnyActiveUse)'
       - 'server/app/server_options.go:UpdateAutoInstall bool'
       - 'cli/cmd/startup_options.go:func updateAutoInstall(cfg startupConfig) bool {'
@@ -15995,7 +15995,7 @@ groups:
       - web/tests/node-manager-panel.test.mjs
     anchors:
       - 'server/internal/nodes/store.go:func (n NodeConnection) RouteBase() string {'
-      - 'server/internal/nodes/store.go:func mergeByInstance(in []NodeConnection) []NodeConnection {'
+      - 'server/internal/nodes/store_normalize.go:func mergeByInstance(in []NodeConnection) []NodeConnection {'
       - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
       - 'server/internal/controlsync/domain_nodes.go:NodeBaseKey(node.RouteBase())'
       - 'server/internal/api/http_frontend.go:body["instanceId"] = id'
@@ -16808,7 +16808,7 @@ groups:
       - 'server/app/node_identity.go:case edge && instance != "":'
       - 'server/internal/api/http_nodes.go:body["id"] = strings.TrimSpace(h.NodeID)'
       - 'server/internal/api/http_nodes.go:func (h *HTTPHandler) handleNodesValidateName(w http.ResponseWriter, r *http.Request) {'
-      - 'server/internal/nodes/store.go:func NameConflicts(existing, incoming []NodeConnection) (NodeConnection, bool) {'
+      - 'server/internal/nodes/store_normalize.go:func NameConflicts(existing, incoming []NodeConnection) (NodeConnection, bool) {'
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNode(nodeId: string | null | undefined): boolean {'
       - 'web/src/shared/nodeIdentityMigration.ts:export function rewriteNodeSegment(raw: string, selfId: string): string {'
       - 'web/src/services/net/selfNode.ts:export function initSelfNodeIdentity(): Promise<SelfNodeIdentity | null> {'
@@ -17238,7 +17238,7 @@ groups:
       - 'web/src/shared/selfNodeStore.ts:export function isSelfNodeConnection('
       - 'web/src/services/platform/runtime.ts:function selfLocalBase(node: { id?: string; instanceId?: string; role?: string } | null): string {'
       - 'server/internal/nodes/store.go:Order int `json:"order,omitempty"`'
-      - 'server/internal/nodes/store.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
+      - 'server/internal/nodes/store_normalize.go:func sortByOrder(in []NodeConnection) []NodeConnection {'
       - 'server/internal/api/http_nodes_takeover.go:func primaryRowFirst(list []nodes.NodeConnection, nodeID string) []nodes.NodeConnection {'
       - 'web/tests/node-registry-self-unification.test.ts:test("首行固定，其它行上移下移按数组顺序整表写回", async () => {'
       - 'server/internal/api/http_nodes_order_test.go:func TestNodesPutAssignsOrderAndPinsPrimaryFirst(t *testing.T) {'
@@ -19332,7 +19332,7 @@ groups:
       - 'server/internal/nodes/store_test.go'
       - 'cli/cmd/relay_test.go'
     anchors:
-      - 'server/internal/nodes/store.go:func rolesMergeable(a, b string) bool {'
+      - 'server/internal/nodes/store_normalize.go:func rolesMergeable(a, b string) bool {'
       - 'server/internal/nodes/store.go:func (s *Store) SetRelay(instanceID, name, relayURL string, role ...string) (NodeConnection, error) {'
       - 'web/src/services/net/nodeRegistry.ts:export function learnNodeRole(nodeId: string, role: string): boolean {'
       - 'web/src/services/net/nodeTableNormalize.ts:function rolesCompatible(a?: NormalizedNodeRole, b?: NormalizedNodeRole): boolean {'
@@ -20445,3 +20445,31 @@ groups:
       - 'cli/cmd/startup_options.go:func sessionHygieneOptions('
       - 'cli/cmd/startup_config_load.go:func loadStartupConfig('
       - 'cli/cmd/mindfs_entry.go:func handleCLICommands('
+  - id: G-VE
+    title: "agent / nodes / update 超线文件按职责拆分，后端文件长度基线清零"
+    kind: arch
+    symptom: "无用户可见变化；纯文件职责拆分，行为与调用顺序不变。"
+    why: "fork 中 agent 池的会话使用计数/steer、proxy 的 provider-switch 标记与密文清理、nodes 的合并归一化、update 的归档解压校验都是定制或安全敏感逻辑；拆分后仍需保持逐字实现，合上游时缺失会丢 provider-switch 与归档防护定制。"
+    files:
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_sessions.go
+      - server/internal/agent/proxy/provider_switch.go
+      - server/internal/agent/proxy/provider_switch_markers.go
+      - server/internal/agent/proxy/provider_switch_test.go
+      - server/internal/agent/proxy/provider_switch_handler_test.go
+      - server/internal/nodes/store.go
+      - server/internal/nodes/store_normalize.go
+      - server/internal/update/service_test.go
+      - server/internal/update/service_archive_test.go
+      - docs/agent/rules/backend/file-size-baseline.txt
+      - docs/agent/rules/backend/TODO.md
+      - docs/agent/rules/backend/file-size.md
+    tests:
+      - server/internal/agent/proxy/provider_switch_handler_test.go
+      - server/internal/update/service_archive_test.go
+    anchors:
+      - 'server/internal/agent/pool_sessions.go:func (p *Pool) BeginSessionUse('
+      - 'server/internal/agent/proxy/provider_switch_markers.go:func (s *Server) MarkProviderSwitch('
+      - 'server/internal/agent/proxy/provider_switch_handler_test.go:func TestHandleProviderStripsEncryptedReasoningForSwitchedThread('
+      - 'server/internal/nodes/store_normalize.go:func normalize('
+      - 'server/internal/update/service_archive_test.go:func TestSafeArchiveTargetRejectsTraversal('

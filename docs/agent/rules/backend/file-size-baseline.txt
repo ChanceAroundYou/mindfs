@@ -1,9 +1,5 @@
-# 后端 Go 文件 500 行硬线的棘轮基线（2026-12-03 复核）。
+# 后端 Go 文件 500 行硬线的棘轮基线（2026-12-03 清零）。
 # 行格式：行数<TAB>仓库相对路径；解析时跳过空行与 # 注释。
 # 规则：基线内文件行数只能 <= 记录值；基线外文件必须 <= 500；
 # 文件变短或消失时，在同一提交里下调或删除对应行。
-535	server/internal/agent/pool.go
-614	server/internal/agent/proxy/provider_switch.go
-675	server/internal/agent/proxy/provider_switch_test.go
-547	server/internal/nodes/store.go
-502	server/internal/update/service_test.go
+# 当前为空：所有手写 Go 文件均 <= 500 行，新超线文件直接失败，不得加回基线。
