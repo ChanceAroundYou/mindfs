@@ -144,6 +144,14 @@ func TestActivityStoreRoundTripsAttentionClass(t *testing.T) {
 	if got.Class != ActivityClassDiagnostic {
 		t.Fatalf("class = %q, want %q", got.Class, ActivityClassDiagnostic)
 	}
+	// ListActivities 是任务详情页读活动流的那条路径，必须同样带回 class。
+	listed, err := store.ListActivities(ctx, "task-class")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(listed) != 1 || listed[0].Class != ActivityClassDiagnostic {
+		t.Fatalf("listed = %+v, want one row with class %q", listed, ActivityClassDiagnostic)
+	}
 }
 
 // 已回答/收口的 Router 提问卡不再算角标：状态不是 waiting_user 就不显示。

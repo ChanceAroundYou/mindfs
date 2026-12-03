@@ -265,7 +265,7 @@ func (s *TaskStore) AppendTaskActivity(ctx context.Context, a TaskActivity) (Tas
 }
 
 func (s *TaskStore) ListActivities(ctx context.Context, taskID string) ([]TaskActivity, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? ORDER BY created_at ASC`, strings.TrimSpace(taskID))
+	rows, err := s.db.QueryContext(ctx, `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? ORDER BY created_at ASC`, strings.TrimSpace(taskID))
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func (s *TaskStore) ListActivities(ctx context.Context, taskID string) ([]TaskAc
 	for rows.Next() {
 		var a TaskActivity
 		var created string
-		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.RunID, &a.NodeRunID, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.NodeRunID, &created); err != nil {
 			return nil, err
 		}
 		a.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
