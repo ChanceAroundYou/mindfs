@@ -383,6 +383,9 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 			latency += repair.latency
 			result = mergeRepairedRouterResult(result, repair.result)
 			actions = repair.actions
+			if result.SessionKey != "" {
+				decision.RouterSessionKey = result.SessionKey
+			}
 			decision.LatencyMS = latency
 			validationErr = validateRouterActions(brief, actions, config)
 		}

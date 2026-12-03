@@ -20218,7 +20218,8 @@ groups:
       人工门拒绝回执收进详情页默认收起的「诊断 (N)」，且不整片标红；复核中提示不进入
       对话流。动作组合被白名单/形状校验拒掉时先自动重跑一次（把校验错误附在 brief 后），
       修好照常应用；仍失败才留一条 info 级诊断说明，不再整轮标红。同一任务不会因为自愈
-      过程反复刷出红色失败。
+      过程反复刷出红色失败。修复回合如果落到了另一个会话，决策记住修复所在的会话，
+      下一轮不会退回旧会话丢掉修复上下文。
     why: >-
       自愈过程（补做轮、复核、重试）发生时，过去每条都写成 attention 并顶到卡片上，
       严重程度还是 warning/error，导致正在正常推进的任务看起来满屏故障。层级只决定
@@ -20263,6 +20264,7 @@ groups:
       - 'server/internal/kanban/service_completion_verifier.go:ActivityClassProgress'
       - 'server/internal/kanban/router_turn_repair.go:const routerTurnRepairPrompt'
       - 'server/internal/kanban/router_service.go:rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr)'
+      - 'server/internal/kanban/router_coordinate_turn.go:decision.RouterSessionKey = result.SessionKey'
       - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
       - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
       - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
@@ -20334,11 +20336,16 @@ groups:
       gate 串行；④ 开关 `workflow.parallel_branches` 与 CLI flag 默认关闭，config.json
       可显式打开，显式 flag 胜出；⑤ 并发收益受会话策略约束：默认 `session_reuse_policy=run` 的同批节点共用一条会话，
       agent 层会话互斥，实际仍逐轮执行；需要真正同时跑时节点须显式 `always_new` /
-      `per_node`（独立 worktree 节点已自动 always_new），开关不偷偷改会话策略。合上游时
-      若被覆盖，多分支仍在 driver 里串行推进。
+      `per_node`（独立 worktree 节点已自动 always_new），开关不偷偷改会话策略；
+      ⑥ 配额挂起的节点不能被并发批提前放行：批次里有一个节点仍在 hold 窗口内就整批
+      回落串行，由既有 hold 判定决定等待；⑦ 批内节点收尾跳过任务级投影
+      （`workflowBatchProjectionKey`），否则先落定的分支会看到同级仍是 pending，
+      在兄弟分支还在跑时提前把回复结算成 failed/完成；批次落定后由 driver 统一投影
+      一次。合上游时若被覆盖，多分支仍在 driver 里串行推进。
     files:
       - server/internal/kanban/workflow_parallel.go
       - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/workflow_executor.go
       - server/internal/kanban/service.go
       - server/internal/kanban/workflow_parallel_test.go
       - server/app/server.go
@@ -20355,8 +20362,12 @@ groups:
       - 'server/internal/kanban/workflow_parallel.go:const workflowParallelBranchLimit = 4'
       - 'server/internal/kanban/workflow_parallel.go:func (s *Service) parallelReadyNodes'
       - 'server/internal/kanban/workflow_parallel.go:func cloneWorkflowRunForParallel'
+      - 'server/internal/kanban/workflow_parallel.go:type workflowBatchProjectionKey struct{}'
       - 'server/internal/kanban/workflow_driver.go:if batch := s.parallelReadyNodes(run, ready); len(batch) > 1 {'
+      - 'server/internal/kanban/workflow_executor.go:if nodeRun.LoopPath == "" && !workflowBatchProjectionDeferred(ctx) {'
       - 'server/internal/kanban/service.go:func (s *Service) ParallelBranches() bool {'
       - 'cli/cmd/mindfs.go:"workflow-parallel-branches"'
       - 'cli/cmd/startup.go:ParallelBranches *bool `json:"parallel_branches"`'
       - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRunsReadOnlyNodesConcurrently'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesRespectNodeHold'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains'
