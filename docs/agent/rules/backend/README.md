@@ -14,7 +14,8 @@
 | `data-ownership.md` | 数据归属与迁移 | MetaDir/SharedMetaDir，只增不改 |
 | `testing.md` | 测试规范 | `*_test.go` 同目录，`make test` |
 | `reviewer-checklist.md` | reviewer 执行指南 | 按表打勾，红灯挡合并 |
-| `roles.md` | 节点角色与能力边界 | 用 `nodeinfo.Capabilities`，控制面整体 fail-closed，回环守卫不可绕过 |
+| `roles.md` | 节点角色与能力边界 | 用 `nodeinfo.Role.Capabilities()`，控制面整体 fail-closed，回环守卫不可绕过 |
 | `TODO.md` | 短期待办 | 尚未完成的一次性事项（非长期规则） |
+| `file-size-baseline.txt` | 超线存量基线 | 500 行硬线的机器可读登记表，由 `TestAllGoFilesStayBelowTheHardLine` 棘轮执行 |
 
 通用规则见 `../common/commit-and-customization.md`（提交 + fork 定制三件套）。

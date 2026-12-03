@@ -24,7 +24,7 @@ grep -rn "AppContext{" server/internal/api --include="*.go" | grep -v _test
 
 ## 自动覆盖映射
 
-- WS handler 异步派发：`server/internal/api/ws_test.go`。
+- WS handler 异步派发：`server/internal/api/ws_dispatch_test.go`（`TestWSRequestHandlersAreDispatchedAsynchronously`）。
 - Interrupt/Cancel 超时：`server/internal/agent/cancel_rpc_timeout_guard_test.go`。
 - 请求账户路由与应用 context 生命周期：`server/internal/api/workspace_test.go`。
 - 控制面/数据面端点表：`server/internal/nodeinfo/role_test.go` 与 API role 测试。

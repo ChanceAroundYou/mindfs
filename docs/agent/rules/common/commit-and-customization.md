@@ -6,7 +6,7 @@
 ## 提交信息
 
 - Conventional Commits，**中文描述**：`<type>: <简述>`（`feat`/`fix`/`refactor`/`docs`/`test`/`chore`）。
-- 涉及 fork 定制的改动，信息末尾标 **`Scope: G-X`**（组号对应
+- 涉及 fork 定制的改动，信息末尾标 **`Scope: <脚本返回的组号>`**（组号对应
   `docs/upstream-customizations.yaml` 的分组），便于 `git log` 反查。
 
 ## 组号从脚本取，不从记忆取
@@ -45,7 +45,7 @@ go run ./scripts/scope-id claim docs/superpowers/plans/YYYY-MM-DD-xxx.md [--coun
    **为什么必须保留**」，并写明**可见症状**（用户看到什么）。
    新开一组的前提是有**独立的互斥边界**（一组 = 合上游时要么全留要么全弃的改动面）。
 2. **针对性测试**：在该组「针对性测试」表列出「测试 → 钉住什么」。合上游时测试红=定制被冲掉。
-3. **提交标 `Scope: G-X`**。
+3. **提交标 `Scope: <脚本返回的组号>`**。
 
 ## 合上游之后
 
@@ -71,5 +71,5 @@ go run ./scripts/scope-id claim docs/superpowers/plans/YYYY-MM-DD-xxx.md [--coun
 
 ## 收尾
 
-走 `ship` skill（`bash scripts/deploy-all.sh`）：门禁 → 提交推送 → 本机装 → 分发 WSL/fn/pc-win → 对账。
+走 `ship` skill（`bash scripts/deploy-all.sh`）：门禁 → 提交推送 → 本机装 → 分发 WSL/fn/pc（Windows 边控端，旧称 pc-win）→ 对账。
 不要手搓 make/ssh 序列。

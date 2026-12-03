@@ -4,16 +4,15 @@
 WS/HTTP (api/) → usecase/ → session/kanban/等域包 → SQLite (WAL)
 ```
 
-## 并发铁律（BLOCK 级，来自 AGENTS.md，经实测）
+## 并发铁律（BLOCK 级）
 
-1. **ws.go 单读 goroutine**：每个连接只有一个读 goroutine，所有 handler 必须 `go h.handleXxx(...)`
-   异步派发。同步派发会冻结整个连接（`session.cancel` 曾因此"停止按钮失效"）。
-2. **取消路径必须加超时**：agent session 的取消（`Interrupt`/`Cancel`）是跨进程 RPC，
-   对端不 ack 会永久挂起（SDK 用 `context.Background()`）；调用方必须 `WithTimeout` 包装。
-   定时任务、后台轮询、进程生命周期等场景用 `Background()` 是合法的，不在本条约束内。
-   守卫：`server/internal/agent/cancel_rpc_timeout_guard_test.go`。
-3. **共享实例禁双跑**：共享服务（偏好/节点表/update）用同一份实例；
-   按账户分的（看板/定时任务/session manager）每账户一份。同一份文件两份实例会双跑调度。
+并发与实例边界以根 `AGENTS.md`「关键架构约束」为唯一正文：**#1** ws.go 单读 goroutine、
+**#2** Interrupt/Cancel 必须加超时、**#4** 共享服务用同一实例（按账户分的每账户一份）。
+后端规则只补充执行位置：
+
+- 异步派发由 `TestWSRequestHandlersAreDispatchedAsynchronously`（`server/internal/api/ws_dispatch_test.go`）覆盖。
+- 取消超时守卫：`server/internal/agent/cancel_rpc_timeout_guard_test.go`。
+- 定时任务、后台轮询、进程生命周期等场景用 `Background()` 是合法的，不在 #2 的约束内。
 
 ## 分层铁律
 

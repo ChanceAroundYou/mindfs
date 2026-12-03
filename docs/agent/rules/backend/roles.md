@@ -8,9 +8,11 @@
 `server/internal/nodeinfo` 是角色判定的唯一正文。配置读取时用
 `EffectiveRole(nodeRole, controlSyncRole)` 归一（零值按 controller，兼容旧
 `role=control` + `control_sync.role=edge/primary`）；业务代码用
-`Role.Capabilities()` 的布尔字段（`ServesUI`、`AuthoritativeControlPlane`、
-`MirrorsControlPlane`、`ProxiesControlPlane`、`ServesDataPlane`、`RunsRelayHub`、
-`DialsRelay`、`AcceptsEnrollment`）或 `CanServeControlPlane()`。
+`Role.Capabilities()` 的布尔字段（全集见 `server/internal/nodeinfo/role.go` 的
+`Capabilities`，含 `ServesUI`、`AuthoritativeControlPlane`、`MirrorsControlPlane`、
+`ProxiesControlPlane`、`ServesDataPlane`、`RunsRelayHub`、`DialsRelay`、
+`AcceptsEnrollment`、`CanHostControlSync`、`CanBePromoted`、`PromotionNeedsSnapshot`）
+或 `CanServeControlPlane()`。
 新端点不要写 `if role == "worker"` 这类散落判断；能力矩阵见
 `docs/multi-node-control-plane.md`。
 
@@ -20,7 +22,7 @@
 
 ## 控制面前缀整体 fail-closed
 
-`ControlPlanePrefixes()` / `IsControlPlanePath()` 按路径**段**匹配，新增控制面端点时
+`ControlPlanePrefixes()` 供枚举，`IsControlPlane(path)` 作判定；两者都按路径**段**匹配，新增控制面端点时
 必须把前缀登记进去，由 `rejectControlPlaneOnWorker` 中间件统一拒绝，不能靠 handler
 自己记得检查角色。已登记前缀之外的 `/health`、`/ws`、数据面与 agent 配置类端点
 （`/api/agents*`）在 worker 上照常提供，否则 worker 无法执行任务。

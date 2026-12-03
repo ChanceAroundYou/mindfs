@@ -1,6 +1,7 @@
 # 视图与功能分离（长期规则）
 
-四层结构：`App.tsx`（小型组合根）→ `useAppStateLayer`（状态持有）
+职责分四类（view / logic / service / presenter），由一条组合链装配：
+`App.tsx`（小型组合根）→ `useAppStateLayer`（状态持有）
 → `useAppSessionLayer`（会话装配）→ `useAppDomainLayer`（跨域接线）
 → `useAppViewComposition`（视图组装）→ `AppRootView.tsx`（壳层渲染）。
 

@@ -9,7 +9,8 @@
 
 `backend-file-size-300-500.md` 的 B1–B10 拆完全部存量；当天晚些的硬线清零轮又把最后两个
 例外也拆了。那一轮结束时全仓无手写 Go 文件超过 500 行。**这个状态没有保持住**——
-2026-11-22 复核见下方小节，当前的超线清单以那里为准。历史去向：
+2026-11-22 复核见下方小节（历史记录）；当前超线清单以 2026-12-03 的
+[file-size-baseline.txt](file-size-baseline.txt) 为准，全仓已无 >500 行 Go 文件。历史去向：
 
 | 文件 | 改造前 | 现在 | 去向 |
 |---|---|---|---|
@@ -79,9 +80,11 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期（文件变短/消失但没改基线）同样失败。
 之前该测试的阈值是 4,000 行，所以「500 行硬线」在 Go 侧一直没有真正执行；现在这套口径取代它。
 
-本轮不改任何生产文件，只补门禁与登记。后续 burn-down 每拆一个文件，同提交下调基线行。
+该子轮次只补门禁与登记，不改历史拆分涉及的生产文件。后续 burn-down 每拆一个文件，同提交下调基线行。
 
 ## 软线区间（300–500）—— 下次动它时顺手拆
+
+> 行数为 2026-12-04 快照；改动文件时同步更新数字。
 
 不要求一次清完。判据是「超过软线就判断职责边界并记录拆分安排」，
 所以每项都附上**已看过的边界**，下次动这个文件时照着拆，不用重新想。
@@ -96,11 +99,11 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [x] `server/internal/agent/claude/session_tool_summaries.go`（201 行，已达标）
 - [x] `server/internal/agent/codex/session_tools.go`（211 行，已达标）
 - [ ] `server/internal/agent/config.go`（334，B2 已拆一轮）— 剩装载/合并一条线，可按「装载」「合并」再拆。
-- [ ] `server/internal/agent/pool.go`（493，B2 已拆一轮）— 剩获取/关闭主路径。
+- [x] `server/internal/agent/pool.go`（286 行，已达标）
 - [ ] `server/internal/agent/probe_run.go`（333，B2 已拆一轮）— 探测执行：可按 configured / installed 两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_wire_test.go`（336）— Phase A 的解析/哈希测试；可按「解析与配对」「drift 哈希」两条线拆。
 - [ ] `server/internal/agent/proxy/live_compact_proxy_test.go`（454）— 代理层集成测试；可按「模式与透传」「队列/并发」两条线拆。
-- [ ] `server/internal/agent/proxy/proxy.go`（461）— 会话代理主体；同一批改动里顺带时，可按「路由/handler」与「会话注册」拆。
+- [ ] `server/internal/agent/proxy/proxy.go`（478）— 会话代理主体；同一批改动里顺带时，可按「路由/handler」与「会话注册」拆。
 - [x] `server/internal/agent/probe_status_query.go`（232 行，已达标）
 - [x] `server/internal/api/agent_api_provider_files.go` — JSON family (read/writeJSONObject + normalize* + ensureJSONObject) 拆出 `agent_api_provider_json.go`；YAML/env/model/URL/managed-block 留原文件。
 - [ ] `server/internal/api/usecase/git_worktree.go` — worktree 生命周期（建/删/收尾）。

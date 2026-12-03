@@ -11,7 +11,7 @@
 - [ ] 跨组件状态由组合层持有，局部 hook 只持有局部 UI 状态。
 - [ ] WebSocket 状态更新按标识增量合并；状态快照与增量事件使用不同的数据路径，不能用整体替换覆盖已知状态。
 - [ ] 检查用户可见行为、错误路径、账户与节点边界，并确认没有重复实现。
-- [ ] SQLite 变更记录回滚方式；新 handler/usecase 同批有行为测试。
+- [ ] 新组件/hook/service 同批提供 Vitest 行为测试；SQLite 变更与回滚说明由后端 Reviewer 清单负责。
 
 ## 快速自查命令
 
@@ -20,8 +20,8 @@
 grep -rl "<[A-Za-z]" web/src/shared web/src/services --include="*.ts"
 # view 直调 services
 grep -rn "from.*services/" web/src/components --include="*.tsx"
-# 行数红线
-find web/src \( -name "*.tsx" -o -name "*.ts" \) -print0 | xargs -0 wc -l | awk '$1>500'
+# 行数红线（CSS 仅允许 css-size-baseline.txt 登记的存量保持或变短）
+find web/src web/tests \( -name "*.ts" -o -name "*.tsx" -o -name "*.mjs" -o -name "*.css" \) -print0 | xargs -0 wc -l | awk '$1>500'
 ```
 
 ## 自动覆盖映射

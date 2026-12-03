@@ -8,7 +8,7 @@
 | 类型文件 | `xxxTypes.ts`（域内）/ `types.ts`（跨域共享） | `sessionViewerTypes.ts`、`services/task/types.ts` |
 | 样式文件 | `xxxStyles.ts`（复数），与组件同目录 | `sessionViewerStyles.ts` |
 | 服务文件 | `camelCase.ts` 或 `xxxApi.ts`（API 门面） | `sessionApi.ts`、`sessionCacheStore.ts` |
-| CSS 文件 | 仅第三方/全局用 `.css`；组件样式内联或 `xxxStyles.ts` | — |
+| CSS 文件 | 全局样式用 `.css`；页面/壳层组件可用组件级 `.css`，纳入 500 行棘轮（见 [file-size.md](file-size.md)）；其余组件样式内联或 `xxxStyles.ts` | `index.css`、`SettingsPage.css` |
 
 命名规则对存量与新增代码一体适用。文件按职责分类命名；承载同一职责的支持模块可以导出多个相关符号，文件名描述模块职责即可。只有独立组件入口和独立 hook 入口要求与主要组件/hook 同名；export 数量或“没有同名 export”本身不构成违规。类型、服务、工具、样式和职责模块按职责命名，不要求存在同名 export。
 

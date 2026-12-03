@@ -10,7 +10,7 @@
 
 ## common
 
-- [提交与 fork 定制](common/commit-and-customization.md) — Conventional Commits（中文）、`Scope: G-X` 与 upstream customization 登记要求。
+- [提交与 fork 定制](common/commit-and-customization.md) — Conventional Commits（中文）、`Scope: G-XX` 与 upstream customization 登记要求。
 
 ## 执行方式
 
