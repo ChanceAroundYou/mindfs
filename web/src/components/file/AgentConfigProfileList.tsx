@@ -51,9 +51,6 @@ export function AgentConfigProfileList({ backups, selectedID, busy, onSelect, on
             </button>
           ) : null}
         </div>
-        <div style={{ marginTop: "3px", fontSize: "10px", color: "var(--text-secondary)" }}>
-          {t(isShared ? "agentConfig.sharedProfile" : "agentConfig.localSnapshot")}
-        </div>
         {item.localCredentialAvailable === false ? (
           <div style={{ marginTop: "3px", fontSize: "10px", color: "var(--text-secondary)" }}>{t("agentConfig.llmuxMissingKey")}</div>
         ) : null}

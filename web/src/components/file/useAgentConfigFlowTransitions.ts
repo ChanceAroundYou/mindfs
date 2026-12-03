@@ -110,12 +110,8 @@ export function useAgentConfigFlowTransitions(ctx: AgentConfigFlowTransitionsCtx
     setAgentConfigRestartingAgent("");
   }, []);
 
-  const openAgentLifecycleFlow = useCallback(() => {
-    agentConfigFlowVersion.current += 1;
-    setAgentConfigNotice("");
-    setAgentConfigFlow(null);
-    setAgentLifecycleOpen(true);
-    setIsMenuOpen(false);
+  // 只拉 Agent 目录，不切流程；设置页的「安装和更新」直接用它。
+  const loadAgentLifecycleAgents = useCallback(() => {
     setAgentLifecycleError("");
     setAgentLifecycleBusy(true);
     fetchAgentCatalog(true, getRootNodeId(rootId || "") as any)
@@ -128,6 +124,15 @@ export function useAgentConfigFlowTransitions(ctx: AgentConfigFlowTransitionsCtx
       .finally(() => setAgentLifecycleBusy(false));
   }, [rootId, t]);
 
+  const openAgentLifecycleFlow = useCallback(() => {
+    agentConfigFlowVersion.current += 1;
+    setAgentConfigNotice("");
+    setAgentConfigFlow(null);
+    setAgentLifecycleOpen(true);
+    setIsMenuOpen(false);
+    loadAgentLifecycleAgents();
+  }, [loadAgentLifecycleAgents, setIsMenuOpen]);
+
   const closeAgentLifecycleFlow = useCallback(() => {
     setAgentLifecycleOpen(false);
     setAgentLifecycleError("");
@@ -137,6 +142,7 @@ export function useAgentConfigFlowTransitions(ctx: AgentConfigFlowTransitionsCtx
   return {
     openAgentConfigFlow,
     closeAgentConfigFlow,
+    loadAgentLifecycleAgents,
     openAgentLifecycleFlow,
     closeAgentLifecycleFlow,
   };

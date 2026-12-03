@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AgentIcon } from "../agent/AgentIcon";
 import { useI18n } from "../../i18n/index";
 import type { AgentStatus } from "../../shared/agentTypes";
-import { agentConfigHintStyle, agentConfigPrimaryButtonStyle } from "./agentConfigStyles";
+import { agentConfigHintStyle, agentConfigPrimaryButtonStyle, agentConfigSecondaryButtonStyle } from "./agentConfigStyles";
 
 export function AgentLifecyclePopover({
   agents,
@@ -10,12 +10,17 @@ export function AgentLifecyclePopover({
   runningAgent,
   error,
   onRun,
+  embedded = false,
+  onRetry,
 }: {
   agents: AgentStatus[];
   busy: boolean;
   runningAgent: string;
   error: string;
   onRun: (agent: AgentStatus, action: "install" | "update") => void;
+  // 嵌在设置页里时外层已经有标题和容器，不再重复画一遍。
+  embedded?: boolean;
+  onRetry?: () => void;
 }) {
   const { t } = useI18n();
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(() => new Set());
@@ -24,20 +29,22 @@ export function AgentLifecyclePopover({
     <div
       style={{
         width: "100%",
-        padding: "10px",
-        borderRadius: "12px",
-        border: "1px solid var(--border-color)",
-        background: "var(--menu-bg)",
-        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.14)",
+        padding: embedded ? 0 : "10px",
+        borderRadius: embedded ? 0 : "12px",
+        border: embedded ? "none" : "1px solid var(--border-color)",
+        background: embedded ? "transparent" : "var(--menu-bg)",
+        boxShadow: embedded ? "none" : "0 12px 30px rgba(15, 23, 42, 0.14)",
         display: "flex",
         flexDirection: "column",
         gap: "10px",
       }}
     >
-      <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)" }}>
-        {t("agentConfig.lifecycleTitle")}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "320px", overflow: "auto" }}>
+      {embedded ? null : (
+        <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)" }}>
+          {t("agentConfig.lifecycleTitle")}
+        </div>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: embedded ? "none" : "320px", overflow: embedded ? "visible" : "auto" }}>
         {busy && agents.length === 0 ? (
           <div style={agentConfigHintStyle}>{t("agentConfig.loading")}</div>
         ) : agents.length === 0 ? (
@@ -161,7 +168,16 @@ export function AgentLifecyclePopover({
           })
         )}
       </div>
-      {error ? <div style={{ ...agentConfigHintStyle, color: "#dc2626" }}>{error}</div> : null}
+      {error ? (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div style={{ ...agentConfigHintStyle, color: "#dc2626", flex: "1 1 160px", minWidth: 0 }}>{error}</div>
+          {onRetry ? (
+            <button type="button" onClick={onRetry} style={{ ...agentConfigSecondaryButtonStyle(false), flex: "0 0 auto" }}>
+              {t("common.retry")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

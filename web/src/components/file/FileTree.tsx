@@ -249,6 +249,7 @@ function FileTreeInner({
 
 
   const { openAgentConfigFlow, closeAgentConfigFlow,
+    loadAgentLifecycleAgents,
     openAgentLifecycleFlow, closeAgentLifecycleFlow } = useAgentConfigFlowTransitions({
     rootId, agentConfigFlowVersion, t,
     setIdleReleaseOpen, setAgentLifecycleOpen, setAgentConfigNotice, setAgentConfigFlow,
@@ -337,6 +338,7 @@ function FileTreeInner({
             fileTreeMenuButtonStyle,
             openAgentConfigFlow,
             openAgentLifecycleFlow,
+            loadAgentLifecycleAgents,
             loadSessionNaming,
             loadIdleSessionResourceRelease,
             isNativeApp,

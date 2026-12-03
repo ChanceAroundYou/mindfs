@@ -98,6 +98,7 @@ export const enUSAgents = {
   "agentConfig.syncState.conflict": "conflict needs review",
   "agentConfig.syncState.invalid": "configuration needs repair",
   "agentConfig.syncState.unavailable": "sync unavailable",
+  "agentConfig.syncState.disabled": "sync disabled",
   "agentConfig.testModel": "Test model {name}",
   "agentConfig.testModelShort": "Test",
   "agentConfig.testModelLatency": "{ms}ms",

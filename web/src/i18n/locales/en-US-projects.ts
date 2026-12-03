@@ -61,7 +61,7 @@ export const enUSProjects = {
   "settings.sessions": "Sessions",
   "settings.sessionsDescription": "Naming model and idle resource release",
   "settings.agent": "Agent",
-  "settings.agentDescription": "Install and update the Agent runtime",
+  "settings.agentDescription": "Install and update the Agent runtime; config and provider/model switching live in the file tree menu.",
   "settings.agentInstallDescription": "Config and provider/model switching now live in the file tree menu.",
   "settings.nodes": "Nodes",
   "settings.nodesDescription": "Local identity, node table, and takeover",

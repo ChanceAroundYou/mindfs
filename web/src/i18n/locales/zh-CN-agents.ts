@@ -98,6 +98,7 @@ export const zhCNAgents = {
   "agentConfig.syncState.conflict": "存在冲突，需要处理",
   "agentConfig.syncState.invalid": "配置无效，需要修复",
   "agentConfig.syncState.unavailable": "同步不可用",
+  "agentConfig.syncState.disabled": "同步已关闭",
   "agentConfig.testModel": "测试模型 {name}",
   "agentConfig.testModelShort": "测试",
   "agentConfig.testModelLatency": "{ms}ms",

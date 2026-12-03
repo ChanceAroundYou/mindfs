@@ -61,7 +61,7 @@ export const zhCNProjects = {
   "settings.sessions": "会话",
   "settings.sessionsDescription": "会话命名模型与空闲资源释放",
   "settings.agent": "Agent",
-  "settings.agentDescription": "安装和更新 Agent 运行时",
+  "settings.agentDescription": "安装和更新 Agent 运行时；配置与模型供应商切换在文件树右上角菜单。",
   "settings.agentInstallDescription": "配置与模型供应商切换已移到文件树右上角的菜单。",
   "settings.nodes": "节点",
   "settings.nodesDescription": "本机身份、节点表与接管",

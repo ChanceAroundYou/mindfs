@@ -390,10 +390,7 @@ export function AgentConfigPopover({
                     aria-label={t("agentConfig.deleteAPIProvider", { name: item.name })}
                     title={t("common.delete")}
                     disabled={busy}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onDeleteAPIProvider(item.id);
-                    }}
+                    onClick={(event) => { event.stopPropagation(); onDeleteAPIProvider(item.id); }}
                     style={agentConfigIconButtonStyle(busy)}
                   >
                     <TrashIcon size={18} />
@@ -404,12 +401,13 @@ export function AgentConfigPopover({
                 <div style={{ marginTop: "3px", fontSize: "10px", color: "var(--text-secondary)" }}>{t("agentConfig.providerMissingKey")}</div>
               )}
               {models.length > 0 ? (
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px", minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px", minWidth: 0, flexWrap: "wrap" }}>
                   <ProviderModelSelect
                     models={models}
                     value={providerTestModels[item.id] || models[0] || ""}
                     label={t("agentConfig.testModel", { name: item.name })}
                     onChange={(model) => onProviderTestModelChange(item.id, model)}
+                    style={{ flex: "1 1 140px" }}
                   />
                   <button
                     type="button"

@@ -13,7 +13,7 @@ export function AgentConfigProviderActions({ busy, syncBusy, hasProviders, showF
   const { t } = useI18n();
   const syncDisabled = busy || syncBusy || !hasProviders;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
       <button
         type="button"
         disabled={syncDisabled}
@@ -48,7 +48,7 @@ export function AgentConfigProviderActions({ busy, syncBusy, hasProviders, showF
       >
         {t("agentConfig.addProvider")}
       </button>
-      <span style={{ fontSize: "11px", color: "var(--text-secondary)", minWidth: 0, flex: 1 }}>
+      <span style={{ fontSize: "11px", color: "var(--text-secondary)", minWidth: 0, flex: "1 1 100%" }}>
         {t("agentConfig.syncAllProvidersHint")}
       </span>
     </div>

@@ -6,9 +6,10 @@ type Props = {
   value: string;
   label: string;
   onChange: (model: string) => void;
+  style?: React.CSSProperties;
 };
 
-export function ProviderModelSelect({ models, value, label, onChange }: Props) {
+export function ProviderModelSelect({ models, value, label, onChange, style }: Props) {
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const [position, setPosition] = React.useState<React.CSSProperties>({});
@@ -96,7 +97,7 @@ export function ProviderModelSelect({ models, value, label, onChange }: Props) {
             else setActive((index) => Math.max(0, Math.min(models.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
           }
         }}
-        style={{ flex: 1, minWidth: 0, height: "22px", minHeight: 0, boxSizing: "border-box", padding: "0 6px", border: "1px solid var(--border-color)", borderRadius: "6px", background: "var(--menu-bg)", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", cursor: "pointer" }}
+        style={{ flex: 1, minWidth: 0, height: "22px", minHeight: 0, boxSizing: "border-box", padding: "0 6px", border: "1px solid var(--border-color)", borderRadius: "6px", background: "var(--menu-bg)", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", cursor: "pointer", ...style }}
       >
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{value}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" style={{ flexShrink: 0 }}><path d="m6 9 6 6 6-6" /></svg>

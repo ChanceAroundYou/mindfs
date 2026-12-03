@@ -19845,7 +19845,7 @@ groups:
       - 'web/src/components/settings/SettingsPage.tsx:settings.agentDescription'
       - 'web/src/components/settings/SettingsPage.tsx:<NodeManagerPanel embedded'
       - 'web/src/components/settings/AgentSettingsSection.tsx:<AgentLifecyclePopover'
-      - 'web/src/components/settings/AgentSettingsSection.tsx:settings.agentInstallDescription'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:ctx.loadAgentLifecycleAgents'
       - 'web/src/components/account/NodeManagerPanel.tsx:embedded ? EMBEDDED_PANEL_STYLE'
       - 'web/src/components/account/useNodeManagerPanel.ts:if (embedded) return'
       - 'web/tests/settings-page.test.mjs:directory sort lives in the sidebar quick menu'
@@ -20266,3 +20266,50 @@ groups:
       - 'server/internal/kanban/router_rejected_salvage.go:ActivityClassDiagnostic'
       - 'web/src/shared/activityModel.ts:export function splitConversationActivities'
       - 'web/src/components/task/ConversationView.tsx:data-testid="task-diagnostics"'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-UZ
+    title: "移动端设置页安全区、三列分区导航、Agent 安装列表与配置浮层宽度"
+    kind: fix
+    symptom: >-
+      安卓 App 里设置页标题落进状态栏、关闭键被挡住；九个分区是横向滚动的胶囊，一屏只看得到三四个；
+      Agent 分区永远显示「暂无 Agent 配置」，安装/更新按钮无从点起；设置页的「Agent」标题、
+      「安装和更新 Agent 运行时」与卡片内的「Agent 安装和更新」重复三遍；Agent 配置浮层在手机上
+      只有文件树面板那么宽，模型下拉与测试按钮被挤成一条；配置列表每条下面重复分组标题。
+    why: >-
+      原生壳（Android MainActivity）把真实安全区写进 --mindfs-safe-area-*，而安卓 WebView 的
+      env(safe-area-inset-*) 恒为 0；只写 env() 会在真机上重新顶进状态栏。九个分区在 1080px 宽的
+      手机上必须一屏可见，不能依赖横向滚动。设置页的 Agent 列表数据过去只由文件树菜单的
+      openAgentLifecycleFlow 填充，设置页自己从不拉取，删掉挂载拉取就会退回「暂无 Agent 配置」。
+      Agent 配置浮层是绝对定位在文件树 header 内的，窄屏下必须 portal 成整屏面板；合上游时若按
+      上游的绝对定位浮层恢复，手机上会重新变成窄条。
+    files:
+      - web/src/components/settings/SettingsPage.css
+      - web/src/components/settings/AgentSettingsSection.tsx
+      - web/src/components/file/useAgentConfigFlowTransitions.ts
+      - web/src/components/file/FileTree.tsx
+      - web/src/components/file/FileTreeAgentConfigOverlay.tsx
+      - web/src/components/file/AgentLifecyclePopover.tsx
+      - web/src/components/file/AgentConfigProfileList.tsx
+      - web/src/components/file/AgentConfigProviderActions.tsx
+      - web/src/components/file/AgentConfigPopover.tsx
+      - web/src/components/agent/ProviderModelSelect.tsx
+      - web/src/i18n/locales/zh-CN-projects.ts
+      - web/src/i18n/locales/en-US-projects.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-agents.ts
+    tests:
+      - web/tests/mobile-ui-polish.test.mjs
+    anchors:
+      - 'web/src/components/settings/SettingsPage.css:max(var(--mindfs-safe-area-top, 0px), env(safe-area-inset-top, 0px))'
+      - 'web/src/components/settings/SettingsPage.css:max(var(--mindfs-safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px))'
+      - 'web/src/components/settings/SettingsPage.css:grid-template-columns: repeat(3, minmax(0, 1fr))'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:ctx.loadAgentLifecycleAgents'
+      - 'web/src/components/file/useAgentConfigFlowTransitions.ts:const loadAgentLifecycleAgents = useCallback'
+      - 'web/src/components/file/FileTree.tsx:loadAgentLifecycleAgents,'
+      - 'web/src/components/file/AgentLifecyclePopover.tsx:embedded = false,'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:useNarrowViewport(700)'
+      - 'web/src/components/file/FileTreeAgentConfigOverlay.tsx:return createPortal('
+      - 'web/src/components/file/AgentConfigProviderActions.tsx:flexWrap: "wrap"'
+      - 'web/src/components/agent/ProviderModelSelect.tsx:style?: React.CSSProperties;'
