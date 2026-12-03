@@ -82,9 +82,17 @@ test("提醒的元信息与 Agent 页脚同一档", () => {
   assert.doesNotMatch(styleOf(attention, "activity-footer"), /opacity/);
 });
 
-test("普通系统事件仍是居中一行，用户气泡与 Agent 正文不受影响", () => {
+test("普通系统事件与 Agent 回复同一左对齐骨架，用户气泡与 Agent 正文不受影响", () => {
   assert.doesNotMatch(systemEvent, /data-testid="activity-attention-body"/);
-  assert.match(styleOf(systemEvent, "activity-system"), /align-items:center/);
+  const row = styleOf(systemEvent, "activity-system");
+  assert.match(row, /flex-direction:column/);
+  assert.match(row, /width:100%/);
+  assert.doesNotMatch(row, /align-items:center/);
+  // 正文保留 12px 次要色，但必须左对齐，不能居中。
+  const body = styleOf(systemEvent, "activity-system-body");
+  assert.match(body, /font-size:12px/);
+  assert.match(body, /text-align:left/);
+  assert.doesNotMatch(body, /text-align:center/);
   assert.match(styleOf(user, "activity-user"), /align-items:flex-end/);
   assert.doesNotMatch(agent, /data-testid="activity-attention-body"/);
   assert.match(styleOf(agent, "activity-agent"), /align-items:stretch|flex-direction:column/);

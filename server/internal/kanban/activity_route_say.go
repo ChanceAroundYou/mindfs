@@ -10,6 +10,22 @@ func routeSaySuppressedByHandoff(decision *RouterDecision, action RouterAction) 
 	return action.Purpose == "progress" && decisionHasHandoff(decision)
 }
 
+// isOpeningSay 报告 action 是否本决策里的第一条 say。派发轮用它保留一句开场白：
+// 用户要先看到 Router 说明「收到、准备怎么走」，再看执行动作；其余 progress 仍是
+// 转交口信。按决策内容判断而不是应用状态 —— 重启重放时已经应用过的首条 say 会被
+// ClaimAppliedSeq 跳过，剩下那条 progress 不能因此被误认成开场白。
+func isOpeningSay(decision *RouterDecision, action RouterAction) bool {
+	if decision == nil {
+		return false
+	}
+	for _, candidate := range decision.Actions {
+		if candidate.Kind == RouterActionSay {
+			return candidate.Seq == action.Seq
+		}
+	}
+	return false
+}
+
 // applyRouteSay 渲染 Router 的直接回复。第一条 say 复用同步占位（用户已经
 // 看到「正在想」的那条），之后每条新起一条活动，Ordinal 保序。
 //
@@ -41,7 +57,7 @@ func (s *ActivityService) applyRouteSay(
 	if action.Purpose == "summary" && demoteRepeatedSettlementSummary(decision, task, body) {
 		action.Purpose = "progress"
 	}
-	if routeSaySuppressedByHandoff(decision, action) {
+	if routeSaySuppressedByHandoff(decision, action) && !isOpeningSay(decision, action) {
 		return nil
 	}
 	// 巡检零变化不重复出声（S5）：同一任务、同一触发类、同一任务状态、同一段
@@ -68,8 +84,8 @@ func (s *ActivityService) applyRouteSay(
 		state.settleSummarySeen = true
 	}
 	// 转交口信默认不发（Plan 2026-11-22，W1-5）：同一决策里已经有执行动作时，
-	// 「已交给执行会话，完成后我会汇总」这类 progress 只是把占位重复一遍，
-	// 线上 #100 的对话流里 19/45 条就是它。占位留给执行会话自己的回复。
+	// 「已交给执行会话，完成后我会汇总」这类 progress 只是把占位重复一遍。除本回合
+	// 第一条开场白外一律丢弃（见 isOpeningSay），占位留给开场白与执行会话自己的回复。
 	act := state.take()
 	if act == nil {
 		effectID := routeEffectActivityID(decision, action)

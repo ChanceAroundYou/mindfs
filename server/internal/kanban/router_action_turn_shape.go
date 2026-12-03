@@ -55,7 +55,9 @@ func validateSingleTurnAction(actions []RouterAction, kind RouterActionKind) err
 //     的动作必须留下；多个 silent 也只保留一个。
 //  2. say 在前、ask_user 在后，并按新顺序重排 Seq。应用层按 Seq 升序取占位回复
 //     （routeApplyState.take）：ask_user 排在前面会先占走同步占位，结论只能另起
-//     一条，用户看到「问题在前、解释在后」。
+//     一条，用户看到「问题在前、解释在后」。同理，任何与 say 同轮的执行/监管动作
+//     都排到 say 之后：用户的顺序必须是「Router 先说明怎么走，再真的开工」，
+//     模型按工具调用顺序写反了也不能变成「先派发、后解释」。
 //
 // 归一必须放在校验之前 —— validateRouterActions 要求 action.Seq == index，落库、
 // 广播与 ClaimAppliedSeq 因此看到同一份顺序。
@@ -99,6 +101,30 @@ func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {
 			}
 			for _, action := range out {
 				if action.Kind == RouterActionAskUser {
+					reordered = append(reordered, action)
+				}
+			}
+			out = reordered
+		}
+	}
+	// 与 say 同轮的其它动作排到 say 之后：开场白必须先于执行/监管落库。
+	if len(out) >= 2 {
+		hasSay := false
+		for _, action := range out {
+			if action.Kind == RouterActionSay {
+				hasSay = true
+				break
+			}
+		}
+		if hasSay {
+			reordered := make([]RouterAction, 0, len(out))
+			for _, action := range out {
+				if action.Kind == RouterActionSay {
+					reordered = append(reordered, action)
+				}
+			}
+			for _, action := range out {
+				if action.Kind != RouterActionSay {
 					reordered = append(reordered, action)
 				}
 			}

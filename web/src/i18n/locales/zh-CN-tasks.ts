@@ -370,8 +370,6 @@ export const zhCNTasks = {
   "task.activity.type.humanGate": "审批",
   "task.activity.disabled": "任务已结束，无法继续留言。想接着聊就点上方「回到待处理」。",
   "task.activity.status.completed": "已完成",
-  "task.activity.replyPending": "等待回复…",
-  "task.activity.replyRunning": "正在回复…",
   "task.activity.questionPending": "请先回答上面的问题",
   "task.activity.gatePending": "请先处理上面的审批",
   "task.activity.type.workflowPublish": "固化工作流",

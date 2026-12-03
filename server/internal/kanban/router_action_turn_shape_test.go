@@ -150,3 +150,63 @@ func actionKinds(actions []RouterAction) []RouterActionKind {
 	}
 	return out
 }
+
+// 开场白必须先于执行/监管动作落库：用户要看到「Router 说明怎么走」再看到派发。
+// 模型按工具调用顺序写反（先交付、后解释）时，归一把 say 提到前面；多条 say
+// 保持相对顺序。ask_user 仍在最后（它与 say 的先后由上一个测试钉住）。
+func TestNormalizeRouterActionPutsSayBeforeExecution(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   []RouterAction
+		want []RouterActionKind
+	}{
+		{
+			name: "message_agent then say",
+			in:   []RouterAction{{Kind: RouterActionMessageAgent, Body: "交给主会话"}, {Kind: RouterActionSay, Body: "收到，目标是 X"}},
+			want: []RouterActionKind{RouterActionSay, RouterActionMessageAgent},
+		},
+		{
+			name: "run_workflow then say",
+			in:   []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "wf"}, {Kind: RouterActionSay, Body: "用 wf 跑"}},
+			want: []RouterActionKind{RouterActionSay, RouterActionRunWorkflow},
+		},
+		{
+			name: "say then execution keeps order",
+			in:   []RouterAction{{Kind: RouterActionSay, Body: "收到"}, {Kind: RouterActionRunWorkflow, WorkflowID: "wf"}},
+			want: []RouterActionKind{RouterActionSay, RouterActionRunWorkflow},
+		},
+		{
+			name: "two says stay in relative order before execution",
+			in: []RouterAction{
+				{Kind: RouterActionRunWorkflow, WorkflowID: "wf"},
+				{Kind: RouterActionSay, Body: "第一句"},
+				{Kind: RouterActionSay, Body: "第二句"},
+			},
+			want: []RouterActionKind{RouterActionSay, RouterActionSay, RouterActionRunWorkflow},
+		},
+		{
+			name: "say + ask_user + execution keeps ask last",
+			in: []RouterAction{
+				{Kind: RouterActionAskUser, Question: "走哪个？"},
+				{Kind: RouterActionRunWorkflow, WorkflowID: "wf"},
+				{Kind: RouterActionSay, Body: "收到"},
+			},
+			want: []RouterActionKind{RouterActionSay, RouterActionRunWorkflow, RouterActionAskUser},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := normalizeRouterActionOrder(tc.in)
+			if len(got) != len(tc.want) {
+				t.Fatalf("normalized actions = %v, want kinds %v", actionKinds(got), tc.want)
+			}
+			for index := range got {
+				if got[index].Kind != tc.want[index] {
+					t.Fatalf("normalized actions = %v, want kinds %v", actionKinds(got), tc.want)
+				}
+				if got[index].Seq != index {
+					t.Fatalf("seq[%d] = %d, want %d (actions=%v)", index, got[index].Seq, index, actionKinds(got))
+				}
+			}
+		})
+	}
+}
