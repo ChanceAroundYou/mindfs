@@ -21,6 +21,8 @@ func mapUnknownToolItem(item *codextypes.UnknownItem, started bool) (types.ToolC
 		return mapHookPrompt(item.Raw, started)
 	case "imageGeneration":
 		return mapImageGeneration(item.Raw, started)
+	case "subAgentActivity":
+		return mapSubAgentActivity(item.Raw, started)
 	default:
 		return types.ToolCall{}, false
 	}
@@ -159,7 +161,7 @@ func isToolItem(item codexsdk.ThreadItem) bool {
 		return true
 	case *codextypes.UnknownItem:
 		switch item.GetType() {
-		case "dynamicToolCall", "hookPrompt", "imageGeneration":
+		case "dynamicToolCall", "hookPrompt", "imageGeneration", "subAgentActivity":
 			return true
 		}
 		return false

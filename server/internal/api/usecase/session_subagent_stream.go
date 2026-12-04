@@ -13,10 +13,10 @@ import (
 )
 
 func (s *Service) ensureSubagentSessions(ctx context.Context, in subagentSessionInput) {
-	if in.Parent == nil || in.Pool == nil || in.Manager == nil || in.ToolCall.RawType != "collabToolCall" {
+	if in.Parent == nil || in.Pool == nil || in.Manager == nil {
 		return
 	}
-	for _, receiverThreadID := range stringSliceMeta(in.ToolCall.Meta, "receiverThreadIds") {
+	for _, receiverThreadID := range subagentReceiverThreadIDs(in.ToolCall) {
 		receiverThreadID = strings.TrimSpace(receiverThreadID)
 		if receiverThreadID == "" {
 			continue
@@ -26,10 +26,39 @@ func (s *Service) ensureSubagentSessions(ctx context.Context, in subagentSession
 			log.Printf("[subagent] session.ensure.error root=%s parent=%s receiver=%s err=%v", in.RootID, in.Parent.Key, receiverThreadID, err)
 			continue
 		}
-		if child != nil {
-			s.startSubagentSubscription(in, child, receiverThreadID)
+		if child == nil || subagentToolCallFinished(in.ToolCall) {
+			// 收尾事件照样落子会话行（补记历史上没见过的子代理），但不再订阅：
+			// 订阅是给还在跑的子线程用的，对已结束的线程只会空转。
+			continue
+		}
+		s.startSubagentSubscription(in, child, receiverThreadID)
+	}
+}
+
+// subagentReceiverThreadIDs 返回这次工具事件里应该挂进会话树的子线程。
+//
+// codex 0.172 把 spawnAgent 从 collabAgentToolCall 里拿掉了：父线程只剩
+// tool=wait 且 receiverThreadIds 为空，子代理改由 subAgentActivity 下发，
+// agentThreadId 才是真正的子线程 id。两条来源都要认，否则 live 派发链
+// 对 codex 子代理整体失效。
+func subagentReceiverThreadIDs(toolCall agenttypes.ToolCall) []string {
+	switch strings.TrimSpace(toolCall.RawType) {
+	case "collabToolCall":
+		return stringSliceMeta(toolCall.Meta, "receiverThreadIds")
+	case "subAgentActivity":
+		if id := strings.TrimSpace(stringMeta(toolCall.Meta, "agentThreadId")); id != "" {
+			return []string{id}
 		}
 	}
+	return nil
+}
+
+func subagentToolCallFinished(toolCall agenttypes.ToolCall) bool {
+	switch strings.ToLower(strings.TrimSpace(toolCall.Status)) {
+	case "complete", "completed", "success", "failed", "error", "cancelled", "interrupted":
+		return true
+	}
+	return false
 }
 
 func (s *Service) ensureSubagentSession(ctx context.Context, in subagentSessionInput, receiverThreadID string) (*session.Session, error) {
