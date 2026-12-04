@@ -11465,7 +11465,8 @@ groups:
       `markRouteReply` 降级成 `progress`，汇报照发、只是不写任务结果摘要（一条措辞错误不能
       毁掉整轮汇报）。`applyRouteSay` 遇到 `purpose=summary` 时无条件写
       `tasks.result_summary` —— 任务这时可能已是 success/waiting_user，`recordReplySummaryIfActive`
-      在终态上不写，走那条兜底就永远写不进去。② 已完成的回复按完成时间（`updated_at`）排，
+      在终态上不写，走那条兜底就永远写不进去。② 已完成的回复按终态时刻 `completed_at` 排
+      （2026-12-04 起由 G-VP 接管；原先用 `updated_at`，摘要异步落地会再推一次导致移动），
       未完成的留在创建位置：否则回合中途产生的提问卡/审批卡会沉到回复下面，而让未完成回复
       也跟着跳会破坏时间线稳定性。③ 结算补偿只补「Run 成功结算 + 可重试原因 + 窗口内」的
       failed 事件，`turn_id` 加 `c:` 前缀既是新幂等键（否则命中旧回合的 decision 行、模型不会
@@ -11508,7 +11509,7 @@ groups:
     anchors:
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "summary" {'
-      - 'server/internal/kanban/activity_store.go:const activityOrderBy = ` ORDER BY CASE WHEN type = ''agent_reply'' AND status = ''completed'' AND updated_at <> '''''
+      - 'server/internal/kanban/activity_store.go:activityOrderBy'
       - 'server/internal/kanban/router_tools_specs.go:case "chat", "progress", "summary":'
       - 'server/internal/kanban/router_coordinate_turn.go:const routerEventTurnMaxAttempts = 3'
       - 'server/internal/kanban/router_coordinate_turn.go:purpose != "progress" && purpose != "summary"'
@@ -21032,3 +21033,91 @@ groups:
       - "web/src/components/task/ActivityMessage.tsx:if (role === \"agent\" && !displayText"
       - "web/src/components/task/ActivityMessage.tsx:const systemBodyStyle"
       - "web/src/components/task/ConversationView.tsx:textAlign: \"left\""
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VO
+    title: "直连回复对话正文固定为原文，压缩摘要只进任务卡"
+    kind: fix
+    symptom: "直连回合完成后，长回复气泡会从完整原文突然变成一段短摘要，刷新后同样如此；用户读到的内容在同一位置跳变。"
+    why: >-
+      用户明确要求取消「先展示原文、再异步替换成摘要」的机制：直连完成回复的
+      对话正文必须固定为 Agent 原文，异步压缩只更新任务卡预览。上游合并若恢复
+      活动 summary 写入，前端完成态按 summary || body 读，跳变会立刻回来。
+    files:
+      - "server/internal/kanban/service_activities_summary.go"
+    tests:
+      - "server/internal/kanban/activity_direct_summary_test.go"
+    anchors:
+      - "server/internal/kanban/service_activities_summary.go:taskOnly"
+      - "server/internal/kanban/service_activities_summary.go:直连路径不碰活动 summary"
+
+  - id: G-VP
+    title: "活动排序合同：completed_at 定格终态位置，前后端同序"
+    kind: fix
+    symptom: "同一任务的时间线在实时推送、刷新、重连后顺序不同；摘要异步落地后，已完成的回复会在列表里再移动一次。"
+    why: >-
+      上游按 updated_at 排已完成回复、其余按 created_at，前端 WS 只追加不重排；
+      摘要/正文 CAS 又推进 updated_at。用户看到的顺序取决于刷新时机。改为独立
+      的 completed_at 作为终态排序键，前后端共用同一语义，摘要落地不再影响位置。
+    files:
+      - "server/internal/kanban/activity_store.go"
+      - "server/internal/kanban/types.go"
+      - "web/src/hooks/useTaskActivities.ts"
+      - "web/src/shared/activityModel.ts"
+      - "web/src/shared/taskComments.ts"
+      - "web/src/components/task/ActivityMessage.tsx"
+    tests:
+      - "server/internal/kanban/activity_store_completed_at_test.go"
+      - "web/tests/activity-order-consistency.test.mjs"
+    anchors:
+      - "server/internal/kanban/activity_store.go:completed_at"
+      - "web/src/shared/activityModel.ts:activitySortTime"
+      - "web/src/hooks/useTaskActivities.ts:sortTaskActivities"
+
+  - id: G-VQ
+    title: "直连任务无 WorkflowRun 时 record_acceptance 不报错"
+    kind: fix
+    symptom: "直连回合结算出现 `apply record_acceptance(seq=0): workflow run not found on this task node`，生命周期里留下失败记录；任务本身已正常回复。"
+    why: >-
+      直连任务本来就没有 WorkflowRun，注释约定保持空 run_id；但存储层把 no rows
+      转成 ErrWorkflowRunNotFound，应用层只忽略 sql.ErrNoRows。合并上游时若只保留
+      其中一种错误语义，直连结算会重新记失败。
+    files:
+      - "server/internal/kanban/activity_route_acceptance.go"
+    tests:
+      - "server/internal/kanban/activity_route_acceptance_test.go"
+    anchors:
+      - "server/internal/kanban/activity_route_acceptance.go:ErrWorkflowRunNotFound"
+
+  - id: G-VR
+    title: "健康探针只陈述未观察到新输出，不断言卡住"
+    kind: fix
+    symptom: "长工具调用期间 Router 提示「可能已经卡住」，随后同一回合正常完成大量工具调用，用户被误导。"
+    why: >-
+      10 分钟无新 stream frame 只说明输出水位空闲，不等于执行停止。上游若把措辞
+      改回 stalled/可能卡住，Router 会再次把未观察到输出当成失败证据。文案与
+      prompt 规则必须一起保留。
+    files:
+      - "server/internal/kanban/router_task_health.go"
+      - "server/internal/kanban/router_prompt.md"
+    tests:
+      - "server/internal/kanban/router_task_health_test.go"
+    anchors:
+      - "server/internal/kanban/router_task_health.go:output watermark idle"
+      - "server/internal/kanban/router_prompt.md:卡住"
+
+  - id: G-VS
+    title: "step_observed / gate_decided 作为已知非调度事件消费"
+    kind: fix
+    symptom: "Router 事件账本里大量 step_observed 以 `unknown router event kind step_observed` 被跳过，持续制造噪声，真正的未知事件被淹没。"
+    why: >-
+      step_observed 有真实消费者（投影、文件步骤参数），不能删除；但它也不该触发
+      Router 调度。显式识别为已知非调度事件并终态消费，unknown 分支只留给真正
+      未知的 kind。
+    files:
+      - "server/internal/kanban/router_coordinate.go"
+    tests:
+      - "server/internal/kanban/router_coordinate_step_event_test.go"
+    anchors:
+      - "server/internal/kanban/router_coordinate.go:routerEventNonScheduling"
