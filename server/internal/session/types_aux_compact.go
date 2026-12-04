@@ -15,6 +15,12 @@ type ExchangeAux struct {
 	Todo      *agenttypes.TodoUpdate    `json:"todo,omitempty"`
 	Plan      *agenttypes.PlanUpdate    `json:"plan,omitempty"`
 	Compact   *agenttypes.CompactNotice `json:"compact,omitempty"`
+	// Offset 是事件发生时正文的字节长度，OffsetSet 表示这个锚点有效。
+	// 行号只有在正文带换行时才能区分子事件；codex 的正文可以整轮无换行，
+	// 所有 aux 都落在 Line=1 上，按行排序会把正文全挤到最前、工具调用沉底。
+	// 没有 OffsetSet 的历史条目继续按 Line 排。
+	Offset    int  `json:"offset,omitempty"`
+	OffsetSet bool `json:"offset_set,omitempty"`
 }
 
 // CompactExchangeAux 去掉「展开时才需要、折叠卡片渲染用不到」的字段。

@@ -14,6 +14,8 @@ TODOs or baselines.
 
 - [任务面板：系统行左对齐、去掉空占位、Router 先回复再交付](../superpowers/plans/2026-12-04-router-opening-say-and-system-alignment.md) — Plan 2026-12-04，Scope: G-VL。用户要求：① 系统事件不再居中；② 不显示「正在回复中」占位，没有正文就不渲染；③ Router 派发前先用一句话说明目标与去向。前端把手系统行并入 Agent 左对齐骨架、空 pending/running 行直接不渲染；后端新增开场白规则，`isOpeningSay` 保留派发轮首条 say，顺序归一保证 say 先于执行动作。定向 Go/前端测试通过；未 push、未部署、未重启。
 
+- [Codex 会话正文与工具调用交错顺序丢失](../superpowers/plans/2026-12-04-codex-block-interleave.md) — Plan 2026-12-04，Scope: G-VN。执行中交错的正文与工具调用，回合结束后正文扎成一整块、338 张工具卡沉底。根因：`BuildTurnBlocks` 按行号排 aux，而 codex 正文整轮无换行，所有 aux 都是 line=1。修复：`ExchangeAux` 记录事件发生时的正文字节偏移，全部 aux 带偏移时按偏移切口编译块，历史数据退回行号路径。定向 Go 测试通过；未 push、未部署、未重启。
+
 - [前端壳缓存失效与手动强刷](../superpowers/plans/2026-12-03-shell-cache-invalidation.md) — Plan 2026-12-03，Scope: G-VK。用户选定「先彻底清缓存再看一眼」：只读排查确认 `SHELL_CACHE` 随构建戳变化、HTML/SW 已 no-cache、无需 `Service-Worker-Allowed`；真正缺口是 manifest 无缓存头且被当 `text/plain`、原生壳不注册 SW 且长驻页面不会自行重载。修复：manifest 改 `application/manifest+json` + no-cache；构建戳注入 HTML meta 并新增 `GET /api/app/shell-version`（no-store）；页面回前台/联网/每 10 分钟比对后一次性 reload；关于页加 bundle 名与「强制刷新界面」（注销 SW、清 `mindfs-*` 缓存）。前端 typecheck/build/24 条测试与定向 Go 测试通过；未 push、未部署、未重启。
 
 - [移动端设置页与 Agent 配置排版修复](../superpowers/plans/2026-12-03-mobile-ui-polish.md) — Plan 2026-12-03，Scope: G-UZ。安卓真机三个问题：设置页标题顶进状态栏（改 `max(var(--mindfs-safe-area-*), env(...))`）、九个分区横向滚动（改三列网格）、Agent 分区永远「暂无 Agent 配置」（设置页自行拉目录并去重标题）。另修 Agent 配置浮层的排版：保持原地锚定在文件树 header 下（用户明确不要全屏/居中），供应商行允许换行，单按钮行占满整行、标签与按钮垂直居中。未 push、未部署、未重启。

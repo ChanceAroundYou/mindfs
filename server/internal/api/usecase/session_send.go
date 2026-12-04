@@ -185,7 +185,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	defer manager.ClearPendingExchangeAux(context.Background(), current.Key)
 	thought := &thoughtAnchor{}
 	flushThought := func() {
-		content, line, thoughtID, ok := thought.take()
+		content, line, offset, thoughtID, ok := thought.take()
 		if !ok {
 			return
 		}
@@ -193,6 +193,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 			Line:      line,
 			Thought:   content,
 			ThoughtID: thoughtID,
+			Offset:    offset,
+			OffsetSet: true,
 		})
 	}
 	claudeSubagents := newClaudeSubagentRouter(subagentSessionInput{
@@ -240,11 +242,13 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 					if chunk.Start {
 						// 只记录真实起点，不落内容、不转发：内容稍后才完整
 						// （Codex 在 item.completed 给 summary）。
-						thought.note(chunk.ID, turnState.assistantLine())
+						line, offset := turnState.position()
+						thought.note(chunk.ID, line, offset)
 						return
 					}
 					if chunk.Content != "" {
-						thought.add(chunk.ID, chunk.Content, turnState.assistantLine())
+						line, offset := turnState.position()
+						thought.add(chunk.ID, chunk.Content, line, offset)
 						chunk.ID = thought.thoughtID()
 						update.Data = chunk
 					}
@@ -296,28 +300,19 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 			if update.Type == agenttypes.EventTypePlanUpdate {
 				if plan, ok := update.Data.(agenttypes.PlanUpdate); ok && strings.TrimSpace(plan.Content) != "" {
 					planCopy := plan
-					turnState.addAux(session.ExchangeAux{
-						Line: turnState.assistantLine(),
-						Plan: &planCopy,
-					})
+					turnState.addAnchoredAux(session.ExchangeAux{Plan: &planCopy})
 				}
 			}
 			if update.Type == agenttypes.EventTypeTodoUpdate {
 				if todo, ok := update.Data.(agenttypes.TodoUpdate); ok && len(todo.Items) > 0 {
 					todoCopy := todo
-					turnState.addAux(session.ExchangeAux{
-						Line: turnState.assistantLine(),
-						Todo: &todoCopy,
-					})
+					turnState.addAnchoredAux(session.ExchangeAux{Todo: &todoCopy})
 				}
 			}
 			if update.Type == agenttypes.EventTypeCompact {
 				if compact, ok := update.Data.(agenttypes.CompactNotice); ok {
 					compactCopy := compact
-					turnState.addAux(session.ExchangeAux{
-						Line:    turnState.assistantLine(),
-						Compact: &compactCopy,
-					})
+					turnState.addAnchoredAux(session.ExchangeAux{Compact: &compactCopy})
 					compactPostTokens = compact.PostTokens
 					if compactPostTokens > 0 {
 						// Claude 从转录补到了 postTokens：这就是新的上下文大小。

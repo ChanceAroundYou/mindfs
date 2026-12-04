@@ -46,8 +46,9 @@ type turnStreamState struct {
 }
 
 type toolCardState struct {
-	line  int
-	value agenttypes.ToolCall
+	line   int
+	offset int // 开卡时的正文字节数；update 沿用，块序才停在开卡位置
+	value  agenttypes.ToolCall
 }
 
 func (s *turnStreamState) appendChunk(chunk string) {
@@ -64,8 +65,27 @@ func (s *turnStreamState) assistantLine() int {
 	return currentAssistantLine(s.content)
 }
 
+// position 一次取出当前的 (行号, 正文字节数)。两个锚点必须来自同一时刻：
+// 分开加锁时正文可能已经追加，行号和偏移会指向不同事件点。
+func (s *turnStreamState) position() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return currentAssistantLine(s.content), len(s.content)
+}
+
 func (s *turnStreamState) addAux(aux session.ExchangeAux) {
 	s.mu.Lock()
+	s.aux = append(s.aux, aux)
+	s.mu.Unlock()
+}
+
+// addAnchoredAux 给 aux 盖上「此刻」的 (行号, 正文字节数) 再入缓冲。
+// 一次加锁取两个锚点：分开取时正文可能已经追加，行号和偏移会指向不同事件点。
+func (s *turnStreamState) addAnchoredAux(aux session.ExchangeAux) {
+	s.mu.Lock()
+	aux.Line = currentAssistantLine(s.content)
+	aux.Offset = len(s.content)
+	aux.OffsetSet = true
 	s.aux = append(s.aux, aux)
 	s.mu.Unlock()
 }
@@ -80,9 +100,11 @@ func (s *turnStreamState) appendToolAux(toolCall agenttypes.ToolCall) (session.E
 	defer s.mu.Unlock()
 	callID := strings.TrimSpace(toolCall.CallID)
 	line := currentAssistantLine(s.content)
+	offset := len(s.content)
 	if callID != "" {
 		if card, ok := s.toolCards[callID]; ok {
 			line = card.line
+			offset = card.offset
 			toolCall = mergeBufferedToolCall(card.value, toolCall)
 		}
 	}
@@ -93,9 +115,9 @@ func (s *turnStreamState) appendToolAux(toolCall agenttypes.ToolCall) (session.E
 		if s.toolCards == nil {
 			s.toolCards = make(map[string]toolCardState)
 		}
-		s.toolCards[callID] = toolCardState{line: line, value: toolCall}
+		s.toolCards[callID] = toolCardState{line: line, offset: offset, value: toolCall}
 	}
-	aux := session.ExchangeAux{Line: line, ToolCall: &toolCall}
+	aux := session.ExchangeAux{Line: line, ToolCall: &toolCall, Offset: offset, OffsetSet: true}
 	s.aux = append(s.aux, aux)
 	return aux, true
 }
@@ -272,6 +294,14 @@ func (w *turnTailWriter) appendBlocksLocked(delta string, pending []session.Exch
 		aux.Line -= prefixLine
 		if aux.Line < 0 {
 			aux.Line = 0
+		}
+		if aux.OffsetSet {
+			// 偏移是整轮正文的绝对字节数；增量块只包含 content[w.contentAt:]，
+			// 平移到增量起点。
+			aux.Offset -= w.contentAt
+			if aux.Offset < 0 {
+				aux.Offset = 0
+			}
 		}
 		shifted = append(shifted, aux)
 	}

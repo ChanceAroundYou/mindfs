@@ -110,6 +110,79 @@ func TestBuildTurnBlocksSameLineKeepsArrivalOrder(t *testing.T) {
 	}
 }
 
+// 偏移交错：codex 的正文可以整轮没有换行，所有 aux 的行号都是 1；
+// 按 (offset, 到达序) 排序才能还原实时看到的「文本—工具—文本」顺序
+// （2026-12-04「风电实现」会话：338 张工具卡全部沉到 3533 字正文之后）。
+func TestBuildTurnBlocksInterleavesAuxByOffsetWithoutNewlines(t *testing.T) {
+	// 「先看代码再修改」：每字 3 字节，offset 12 = 「先看代码」之后，21 = 全文末尾。
+	const content = "先看代码再修改"
+	blocks := BuildTurnBlocks(7, 7, "turn-off", content, []ExchangeAux{
+		// 故意乱序传入。
+		{Seq: 7, Line: 1, Offset: 21, OffsetSet: true, Plan: &agenttypes.PlanUpdate{Content: "plan"}},
+		{Seq: 7, Line: 1, Offset: 12, OffsetSet: true, ToolCall: &agenttypes.ToolCall{CallID: "c-mid", Title: "t"}},
+		{Seq: 7, Line: 1, Offset: 0, OffsetSet: true, Thought: "think-first"},
+		{Seq: 7, Line: 1, Offset: 21, OffsetSet: true, ToolCall: &agenttypes.ToolCall{CallID: "c-last", Title: "t2"}},
+	})
+	want := []BlockType{BlockTypeReasoning, BlockTypeText, BlockTypeToolCall, BlockTypeText, BlockTypePlan, BlockTypeToolCall}
+	if len(blocks) != len(want) {
+		t.Fatalf("blocks = %#v, want %d blocks", blocks, len(want))
+	}
+	for i, wantType := range want {
+		if blocks[i].Type != wantType {
+			t.Fatalf("blocks[%d].Type = %s, want %s (%#v)", i, blocks[i].Type, wantType, blocks)
+		}
+		if blocks[i].Pos != i {
+			t.Fatalf("blocks[%d].Pos = %d, want %d", i, blocks[i].Pos, i)
+		}
+	}
+	if blocks[1].Text != "先看代码" {
+		t.Fatalf("first text segment = %q, want %q", blocks[1].Text, "先看代码")
+	}
+	if blocks[3].Text != "再修改" {
+		t.Fatalf("second text segment = %q, want %q", blocks[3].Text, "再修改")
+	}
+}
+
+// 同一偏移上的多个 aux 保持到达序；偏移越界钳到末尾，落在多字节字符中间时退到字符边界。
+func TestBuildTurnBlocksClampsAndSnapsOffset(t *testing.T) {
+	blocks := BuildTurnBlocks(8, 8, "turn-clamp", "ab中", []ExchangeAux{
+		{Seq: 8, Offset: 3, OffsetSet: true, Thought: "snap"},  // 3 落在「中」的第二个字节里
+		{Seq: 8, Offset: 99, OffsetSet: true, Thought: "tail"}, // 越界
+	})
+	want := []BlockType{BlockTypeText, BlockTypeReasoning, BlockTypeText, BlockTypeReasoning}
+	if len(blocks) != len(want) {
+		t.Fatalf("blocks = %#v, want %d", blocks, len(want))
+	}
+	for i, wantType := range want {
+		if blocks[i].Type != wantType {
+			t.Fatalf("blocks[%d].Type = %s, want %s (%#v)", i, blocks[i].Type, wantType, blocks)
+		}
+	}
+	if blocks[0].Text != "ab" || blocks[2].Text != "中" {
+		t.Fatalf("offset 没有退到 UTF-8 字符边界: %#v", blocks)
+	}
+}
+
+// 混入没有偏移的历史 aux 时退回行号路径：两种锚点不能混排。
+func TestBuildTurnBlocksMixedOffsetsFallBackToLine(t *testing.T) {
+	blocks := BuildTurnBlocks(9, 9, "turn-mixed", "a\nb", []ExchangeAux{
+		{Seq: 9, Line: 0, Offset: 99, OffsetSet: true, Thought: "t0"},
+		{Seq: 9, Line: 1, Thought: "t1"},
+	})
+	want := []BlockType{BlockTypeReasoning, BlockTypeText, BlockTypeReasoning, BlockTypeText}
+	if len(blocks) != len(want) {
+		t.Fatalf("blocks = %#v, want %d", blocks, len(want))
+	}
+	for i, wantType := range want {
+		if blocks[i].Type != wantType {
+			t.Fatalf("blocks[%d].Type = %s, want %s (%#v)", i, blocks[i].Type, wantType, blocks)
+		}
+	}
+	if blocks[1].Text != "a" || blocks[3].Text != "b" {
+		t.Fatalf("行号路径被偏移路径污染: %#v", blocks)
+	}
+}
+
 func TestBuildTurnBlocksToolCallAndTodoKinds(t *testing.T) {
 	blocks := BuildTurnBlocks(11, 11, "turn-7", "body", []ExchangeAux{
 		{Seq: 11, Line: 0, Todo: &agenttypes.TodoUpdate{Items: []agenttypes.TodoItem{{Content: "x"}}}},
