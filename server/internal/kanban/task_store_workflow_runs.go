@@ -12,15 +12,6 @@ import (
 
 var ErrWorkflowRunNotFound = errors.New("workflow run not found on this task node")
 
-func marshalWorkflowJSON(v any) (string, error) { b, err := json.Marshal(v); return string(b), err }
-func unmarshalWorkflowJSON[T any](s string) (T, error) {
-	var v T
-	if strings.TrimSpace(s) == "" {
-		return v, nil
-	}
-	return v, json.Unmarshal([]byte(s), &v)
-}
-
 func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *WorkflowRun) error {
 	if run == nil || strings.TrimSpace(run.ID) == "" || strings.TrimSpace(run.TaskID) == "" {
 		return errors.New("workflow run id and task id required")
