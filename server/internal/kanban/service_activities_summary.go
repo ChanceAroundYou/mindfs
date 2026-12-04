@@ -147,11 +147,11 @@ func (s *Service) scheduleReplySummaryCompression(
 // 再压一次只会丢信息、白烧一次模型调用。
 const directSummaryCompressMinRunes = 240
 
-// scheduleDirectReplySummaryCompression 给直连回合补上和工作流回合同一套压缩展示。
+// scheduleDirectReplySummaryCompression 给直连回合补一张短的任务卡摘要。
 //
-// 直连回复没有 WorkflowRun，正文是 Agent 原样输出；不压的话任务详情会把整段
-// 原始输出直接摊开（用户看到的就是「回复消息又不压缩直接传出来了」）。这里在
-// 正文落库之后异步补一个短 summary，界面按 summary || body 读，原文一个字不丢。
+// 直连回复没有 WorkflowRun，正文是 Agent 原样输出。压缩结果**只写任务行**的
+// ResultSummary，供看板卡/工作台卡预览；活动行的对话正文永远保持原文，避免
+// 同一个气泡在完成后从长原文跳变成一段短摘要。
 func (s *Service) scheduleDirectReplySummaryCompression(
 	ctx context.Context,
 	store *TaskStore,
@@ -179,10 +179,10 @@ func (s *Service) scheduleDirectReplySummaryCompression(
 		activityID: activity.ID,
 		taskID:     activity.TaskID,
 		raw:        raw,
-		// 直连结算把 summary 写成空串、任务行写结构化兜底摘要（不是原文）：
-		// 两处 CAS 的期望值必须各自对上，否则压缩结果永远落不了地。任务行的
-		// 期望值只能现读——兜底摘要的字数由截断规则决定，猜不出来。
-		wantSummary:    strings.TrimSpace(activity.Summary),
+		// 直连路径不碰活动 summary：对话正文固定为原文，压缩只落到任务行。
+		taskOnly: true,
+		// 直连结算给任务行写的是结构化兜底摘要（不是原文）：期望值只能现读——
+		// 兜底摘要的字数由截断规则决定，猜不出来。
 		wantTaskResult: currentTaskResultSummary(ctx, store, activity.TaskID),
 	})
 }
@@ -208,6 +208,9 @@ type replySummaryTarget struct {
 	raw            string
 	wantSummary    string
 	wantTaskResult string
+	// taskOnly 表示只更新任务卡摘要，不回写活动 summary（直连回复的对话正文
+	// 固定为原文；摘要只在卡片预览里出现）。
+	taskOnly bool
 }
 
 func (s *Service) startReplySummaryCompression(
@@ -246,19 +249,27 @@ func (s *Service) applyCompressedReplySummary(
 	text string,
 ) {
 	activities := NewActivityStore(store.db)
-	replaced, err := activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)
-	if err != nil || !replaced {
+	replaced := true
+	if !target.taskOnly {
+		var err error
+		replaced, err = activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)
+		if err != nil || !replaced {
+			return
+		}
+		s.rememberCompressedReply(target.activityID, target.raw, text)
+		if act, loadErr := activities.Get(ctx, target.activityID); loadErr == nil {
+			// 前端收到这条广播就地把正文换成压缩总结（与结算广播同一套 changes）。
+			s.broadcastActivityUpdated(act, map[string]any{"summary": text})
+		}
+	}
+	ok, err := store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text)
+	if err != nil || !ok {
 		return
 	}
-	s.rememberCompressedReply(target.activityID, target.raw, text)
-	if act, loadErr := activities.Get(ctx, target.activityID); loadErr == nil {
-		// 前端收到这条广播就地把正文换成压缩总结（与结算广播同一套 changes）。
-		s.broadcastActivityUpdated(act, map[string]any{"summary": text})
+	if target.taskOnly {
+		// 没有写活动行，但同一个去重表仍要记住「这段原文已压过」，重复结算不重烧模型。
+		s.rememberCompressedReply(target.activityID, target.raw, text)
 	}
-	if _, err := store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text); err != nil {
-		return
-	}
-	// 看板卡/工作台卡读的是任务行；结果换了要让它们重新点查一次。
 	if s.Runner != nil {
 		if detail, err := store.GetDetail(ctx, target.taskID); err == nil {
 			s.Runner.TaskUpdated(target.rootID, detail)

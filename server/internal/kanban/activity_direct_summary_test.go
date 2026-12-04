@@ -81,10 +81,11 @@ func TestDirectReplyGetsCompressedSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if stored.Summary != "三处已改完，门禁全绿。" {
-		t.Fatalf("summary = %q, want compressed text", stored.Summary)
+	// 直连回复的对话正文固定为原文：压缩摘要只服务任务卡，不能回写活动 summary，
+	// 否则前端完成态按 summary || body 读，会看到长原文突然变短。
+	if stored.Summary != "" {
+		t.Fatalf("activity summary = %q, want empty for direct reply", stored.Summary)
 	}
-	// 原文一个字都不能丢：summary 只是展示层，body 仍是完整结果。
 	if stored.Body != raw {
 		t.Fatalf("body was overwritten: %d runes, want %d", len([]rune(stored.Body)), len([]rune(raw)))
 	}
