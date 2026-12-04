@@ -151,6 +151,20 @@ func (s *TaskStore) WorkflowRunForTask(ctx context.Context, taskID string) (*Wor
 	return scanWorkflowRun(s.db.QueryRowContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, taskID))
 }
 
+// BoundWorkflowRunID 返回任务显式绑定的 Run id；没有绑定返回空串。
+// 用来区分「直连任务本来就没有 Run」和「绑定过但 Run 丢了」——两者在
+// WorkflowRunForTask 里都表现为 ErrWorkflowRunNotFound。
+func (s *TaskStore) BoundWorkflowRunID(ctx context.Context, taskID string) (string, error) {
+	engine, err := taskEngineOf(ctx, s.db, taskID)
+	if err != nil {
+		return "", err
+	}
+	if engine.Engine != EngineWorkflow {
+		return "", nil
+	}
+	return strings.TrimSpace(engine.WorkflowRunID), nil
+}
+
 // ListWorkflowRunsForTask returns the task's run history, newest first.
 func (s *TaskStore) ListWorkflowRunsForTask(ctx context.Context, taskID string) ([]*WorkflowRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC`, taskID)

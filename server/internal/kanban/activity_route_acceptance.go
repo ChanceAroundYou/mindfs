@@ -20,11 +20,22 @@ func (s *ActivityService) applyRouteRecordAcceptance(ctx context.Context, decisi
 		// 保持空 run_id（空 = 直连命名空间）。
 		run, err := s.tasks.WorkflowRunForTask(ctx, task.ID)
 		switch {
-		case errors.Is(err, sql.ErrNoRows):
+		case err == nil:
+			if run != nil {
+				runID = run.ID
+			}
+		case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrWorkflowRunNotFound):
+			// 两种「找不到」要分开：直连任务本来就没有 Run，验收项留在空
+			// run_id 命名空间；显式绑定过但 Run 丢了是数据不一致，仍要报错。
+			bound, bindErr := s.tasks.BoundWorkflowRunID(ctx, task.ID)
+			if bindErr != nil {
+				return bindErr
+			}
+			if bound != "" {
+				return err
+			}
 		case err != nil:
 			return err
-		case run != nil:
-			runID = run.ID
 		}
 	}
 	_, err := s.tasks.ReplaceAcceptanceItems(ctx, task.ID, runID, action.Items)
