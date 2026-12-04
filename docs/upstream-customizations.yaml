@@ -2048,6 +2048,7 @@ groups:
       - docs/plans/README.md
       - docs/plans/agent-governance-and-repoint.md
       - docs/plans/rule-completion-rollout.md
+      - docs/plans/2026-12-04-docs-audit-verification.md
       - .claude/skills/upstream-merge/SKILL.md
       - web/tests/agent-docs.test.mjs
     anchors:
