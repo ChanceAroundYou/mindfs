@@ -29,4 +29,4 @@ find web/src web/tests \( -name "*.ts" -o -name "*.tsx" -o -name "*.mjs" -o -nam
 - 独立组件/hook 主符号命名、`.ts` 无 JSX、`.tsx` 有 JSX、命名后缀：`web/tests/naming-convention.test.mjs`（`npm test`）；职责模块按职责命名，可有多个相关导出。
 - component→service 依赖与统一文件长度：`web/tests/reviewer-architecture-rules.test.mjs`（`npm test`）。
 - 逻辑/视图边界与 WebSocket 增量行为：对应 layering、stream 和跨节点回归测试（`npm test`）。
-- 复用检查、跨组件状态归属、用户可见行为和数据库回滚说明：reviewer 按本表检查并在变更说明中给出依据。
+- 复用检查、跨组件状态归属与用户可见行为：reviewer 按本表检查并在变更说明中给出依据。库文件与回滚说明不属于本表，见后端 Reviewer 清单。

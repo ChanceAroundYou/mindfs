@@ -165,7 +165,7 @@
 ## 2026-12-04 从 Active 索引移出的执行记录
 
 > 以下条目在 2026-12-04 从 [plans 索引](README.md) 的 Active 区移出：实现提交已进入
-> 发布 tag `v0.5.7-2000`（归档判据见本文件开头），或计划自身已标记为完成/提案。
+> 发布 tag `v0.5.7-2000`（归档判据见上方快照小节末的「归档判据（2026-11-07 机器核对）」条），或计划自身已标记为完成/提案。
 > 原文保留，按需读取；当前 Active 只以 plans 索引为准。
 
 - [Dynamic Workflow Run / Step 轨迹](../superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md) — Plan 2026-11-29，Scope: G-UJ（原 G-TB，2026-12-02 合 main 撞号后改号；Task 11 定制登记改用 G-UC），**实现完成（Task 0–11），串行全量门禁绿；未 push、未部署、未重启**。Task 8–10（Tool/File/HumanGate/Reply Step、Connector 能力冻结、Team 权限）与 Task 11 成功 Run 参数化保存已由独立审查验收；完整记录、提交与验收输出见 `PLAN_HISTORY.md`。

@@ -16,7 +16,7 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 
 ## 节点表（别叫错）
 
-| 代号 | 实际是 | 主机名 | 节点名 | 单元 | 监听 | 重启 |
+| 代号 | 实际是 | 主机名 / ssh 用户 | 节点名 | 单元 | 监听 | 重启 |
 |---|---|---|---|---|---|---|
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6；host `ubuntu`) / `xiaokubao` | `home` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `nnb` | `pc-wsl` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh wsl 'systemctl --user restart mindfs'`，Agent 可执行 |

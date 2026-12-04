@@ -22,7 +22,8 @@
 
 ## 控制面前缀整体 fail-closed
 
-`ControlPlanePrefixes()` 供枚举，`IsControlPlane(path)` 作判定；两者都按路径**段**匹配，新增控制面端点时
+`ControlPlanePrefixes()` 供枚举（返回表副本，本身不做匹配），`IsControlPlane(path)` 作判定，判定按路径**段**
+边界匹配（`path == prefix || strings.HasPrefix(path, prefix+"/")`，`server/internal/nodeinfo/role.go`）；新增控制面端点时
 必须把前缀登记进去，由 `rejectControlPlaneOnWorker` 中间件统一拒绝，不能靠 handler
 自己记得检查角色。已登记前缀之外的 `/health`、`/ws`、数据面与 agent 配置类端点
 （`/api/agents*`）在 worker 上照常提供，否则 worker 无法执行任务。

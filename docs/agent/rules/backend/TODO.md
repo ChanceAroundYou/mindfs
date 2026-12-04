@@ -84,14 +84,16 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 
 ## 软线区间（300–500）—— 下次动它时顺手拆
 
-> 行数为 2026-12-04 快照；改动文件时同步更新数字。
+> 本区数字由 `wc -l` 于 2026-12-04 实测刷新（复核命令与逐条比对见
+> [2026-12-04-docs-audit-verification.md](../../../plans/2026-12-04-docs-audit-verification.md)）；
+> 改动文件时在同一提交里更新数字。「已达标」只用于 **≤300（软线内）** 的文件，越过软线的必须留在待拆条目里并写边界。
 
 不要求一次清完。判据是「超过软线就判断职责边界并记录拆分安排」，
 所以每项都附上**已看过的边界**，下次动这个文件时照着拆，不用重新想。
 
 - [ ] `cli/cmd/autostart.go` — 启动/自引导一条线，可按平台（systemd / launchd / windows）拆。
-- [x] `server/app/server.go`（171 行，已达标）
-- [x] `server/app/workspace.go`（290 行，已达标）
+- [ ] `server/app/server.go`（377，过软线）— 两组边界：配置归一（`taskConfigFromOptions` / `routerConfigFromOptions`）与「HTTP 服务构造 + 关停等待 + `Start` 主体」（`newWaitAwareServer`）；`StartOptions` 的读取留在配置侧。
+- [ ] `server/app/workspace.go`（460，过软线）— 三组边界：装配与默认值（`sharedServices` + 各 `Set*` + `*Defaults`）、账户工作区（`Workspace` / `knownAccountDirExists` / `validAccountID` / `emptyWorkspace`）、HTTP handler 组装（`NewHTTPHandler`）。
 - [x] `server/internal/agent/acp/elicitation.go`（260 行，已达标）
 - [x] `server/internal/agent/acp/importer.go`（225 行，已达标）
 - [x] `server/internal/agent/claude/session_models.go`（62 行，已达标）
@@ -107,9 +109,9 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [x] `server/internal/agent/probe_status_query.go`（232 行，已达标）
 - [x] `server/internal/api/agent_api_provider_files.go` — JSON family (read/writeJSONObject + normalize* + ensureJSONObject) 拆出 `agent_api_provider_json.go`；YAML/env/model/URL/managed-block 留原文件。
 - [ ] `server/internal/api/usecase/git_worktree.go` — worktree 生命周期（建/删/收尾）。
-- [x] `server/internal/api/usecase/session_fork.go`（170 行，已达标）
-- [x] `server/internal/api/usecase/session_subagents.go`（235 行，已达标）
-- [x] `server/internal/api/usecase/session_turn_identity.go`（172 行，已达标）
+- [x] `server/internal/api/usecase/session_fork.go`（166 行，已达标）
+- [x] `server/internal/api/usecase/session_subagents.go`（299 行，已达标）
+- [x] `server/internal/api/usecase/session_turn_identity.go`（182 行，已达标）
 - [ ] `server/internal/commandexec/process_windows.go` — Windows 进程树；平台相关，凑巧超线。
 - [x] `server/internal/commandexec/runner.go`（154 行，已达标）
 - [x] `server/internal/fs/registry.go`（258 行，已达标）
@@ -119,7 +121,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 - [ ] `server/internal/session/manager_exchanges.go` — exchange 表读写。
 - [ ] `server/internal/session/manager_search.go` — 正文搜索。
 - [ ] `server/internal/session/manager_sqlite.go` — schema 与迁移。
-- [x] `server/internal/update/release_fetch.go`（253 行，已达标）
+- [x] `server/internal/update/release_fetch.go`（274 行，已达标）
 
 测试文件同样按此口径登记（软线是判据，不是清理项）：
 
