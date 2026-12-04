@@ -181,7 +181,7 @@ report_role() {
 report_role "本机" "" 7331 controller
 report_role "wsl" "$WSL_HOST" 7331 worker
 report_role "fn" "$FN_HOST" 7331 worker
-report_role "pc" "$PC_HOST" 7332 edge
+report_role "pc" "$PC_HOST" 7331 edge
 
 # ── 7. 本机重启：只能由用户执行 ──
 echo

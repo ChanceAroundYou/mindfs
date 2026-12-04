@@ -19,10 +19,14 @@ const pairTestToken = "0123456789abcdef0123456789abcdef"
 // 必须是 TLS：配对只接受 https，而客户端不信系统根之外的东西 —— 测试服自己的证书
 // 要通过 ca_file 喂回去。这顺带把「自签/内网 CA 走 ca_file」这条路径也真跑了一遍。
 //
-// requireToken 为空表示不校验 bearer（用来构造 401）。
-func newPairPrimary(t *testing.T, role string, requireToken string, schema int) (*httptest.Server, string) {
+// requireToken 为空表示不校验 bearer（用来构造 401）。opts 用来给个别用例补端点
+// （例如 validate-name），不改动其余用例的假主控。
+func newPairPrimary(t *testing.T, role string, requireToken string, schema int, opts ...func(*http.ServeMux)) (*httptest.Server, string) {
 	t.Helper()
 	mux := http.NewServeMux()
+	for _, opt := range opts {
+		opt(mux)
+	}
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "role": role})
 	})
@@ -368,5 +372,77 @@ func TestPairClaimHeadersAreOptIn(t *testing.T) {
 	}
 	if body, readErr := os.ReadFile(configPath); !os.IsNotExist(readErr) {
 		t.Fatalf("409 后改了 config：%q / %v", body, readErr)
+	}
+}
+
+// 安装向导收集了节点名时，配对必须先查重；名字被占用就不能落 token/config。
+func TestPairRejectsUnavailableNodeName(t *testing.T) {
+	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion,
+		func(mux *http.ServeMux) {
+			mux.HandleFunc("/api/nodes/validate-name", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"available": false, "reason": "已被「书房」占用"})
+			})
+		})
+	configPath, tokenFile := pairFixture(t)
+	_, err := Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "pc-win",
+		CAFile: caFile, NodeName: "书房 PC",
+	}, tokenFile, configPath)
+	if err == nil || !strings.Contains(err.Error(), "已被「书房」占用") {
+		t.Fatalf("节点名被占用应失败并带原因，err=%v", err)
+	}
+	if _, statErr := os.Stat(tokenFile); !os.IsNotExist(statErr) {
+		t.Fatalf("查重失败后落了 token：%v", statErr)
+	}
+	if body, readErr := os.ReadFile(configPath); !os.IsNotExist(readErr) {
+		t.Fatalf("查重失败后改了 config：%q / %v", body, readErr)
+	}
+}
+
+// 查重通过时，节点名要写进 config 的 node.name，随后服务启动即可用这个名字上线。
+func TestPairWritesNodeName(t *testing.T) {
+	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion,
+		func(mux *http.ServeMux) {
+			mux.HandleFunc("/api/nodes/validate-name", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"available": true})
+			})
+		})
+	configPath, tokenFile := pairFixture(t)
+	result, err := Pair(context.Background(), PairRequest{
+		PrimaryURL: srv.URL, Token: pairTestToken, InstanceID: "pc-win",
+		CAFile: caFile, NodeName: "书房 PC",
+	}, tokenFile, configPath)
+	if err != nil {
+		t.Fatalf("pair: %v", err)
+	}
+	if result.NodeName != "书房 PC" {
+		t.Fatalf("result.NodeName = %q", result.NodeName)
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	node, _ := doc["node"].(map[string]any)
+	if got, _ := node["name"].(string); got != "书房 PC" {
+		t.Fatalf("config node.name = %q, want 书房 PC (doc=%v)", got, doc)
+	}
+}
+
+// 安装页的「验证」按钮不能改本机：ProbePrimary 成功/失败都不落 token、不写 config。
+func TestProbePrimaryDoesNotPersist(t *testing.T) {
+	srv, caFile := newPairPrimary(t, "control", pairTestToken, SyncSchemaVersion)
+	configPath, tokenFile := pairFixture(t)
+	if err := ProbePrimary(context.Background(), srv.URL, pairTestToken, caFile); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if _, statErr := os.Stat(tokenFile); !os.IsNotExist(statErr) {
+		t.Fatalf("验证后落了 token：%v", statErr)
+	}
+	if _, readErr := os.ReadFile(configPath); !os.IsNotExist(readErr) {
+		t.Fatalf("验证后写了 config：%v", readErr)
 	}
 }

@@ -70,7 +70,12 @@ VIAddVersionKey "LegalCopyright" "${APP_NAME}"
 
 Var NodeNameInput
 Var NodeName
-Var NodeNameHint
+Var PrimaryURLInput
+Var PrimaryURL
+Var TokenInput
+Var TokenValue
+Var PairingStatus
+Var StatePaired
 Var RegisterTries
 Var StartTries
 Var DeleteUserData
@@ -95,7 +100,7 @@ Var PathContains
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-Page custom NodeNamePageShow NodeNamePageLeave
+Page custom PairingPageShow PairingPageLeave
 !define MUI_FINISHPAGE_RUN "$INSTDIR\bin\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "立即启动 ${APP_NAME}"
 !insertmacro MUI_PAGE_FINISH
@@ -115,19 +120,27 @@ Section "${APP_NAME}" SecMain
   Call EnsureWebView2
   Call StopRunningInstance
 
-  ; 配置：control_sync.role=edge + update.auto_install=true。
-  ; 走随包 exe 而不是在这里拼 JSON —— 用户已有配置必须保留未知键。
+  DetailPrint "正在复制文件..."
+  SetOutPath "$INSTDIR"
+  File /r "${PAYLOAD}\*.*"
+
+  ; 配置必须在文件落地**之后**写：--init-config 用的是随包 exe 本身。
+  ; 旧顺序把它放在 File /r 之前，全新安装时 $INSTDIR\bin\${APP_EXE} 还不存在，
+  ; nsExec 失败只打一行日志，结果 control_sync.role=edge 与 addr 全没写进去，
+  ; 空配置下角色回落到 controller。失败必须中止，不能再静默放过。
   DetailPrint "正在写入初始配置..."
   nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --init-config'
   Pop $0
   Pop $1
   ${If} $0 != "0"
     DetailPrint "init-config: $1"
+    ${If} ${Silent}
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    MessageBox MB_ICONSTOP "写入初始配置失败，安装已中止：$\r$\n$\r$\n$1"
+    Abort
   ${EndIf}
-
-  DetailPrint "正在复制文件..."
-  SetOutPath "$INSTDIR"
-  File /r "${PAYLOAD}\*.*"
 
   DetailPrint "正在创建开始菜单快捷方式..."
   CreateDirectory "$SMPROGRAMS"
@@ -151,86 +164,217 @@ Section "${APP_NAME}" SecMain
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; 静默升级没有节点名页面，配置里已经有名字：直接起服务。
+  ; 静默升级没有「主控连接」页，配置里已有身份：直接起服务。
   ${If} ${Silent}
     Call StartServiceTask
   ${EndIf}
 SectionEnd
 
-; ---------------------------------------------------------------- 节点名页面
-Function NodeNamePageShow
+; ---------------------------------------------------------------- 主控连接页面
+; 安装文件已经落地（本页在 InstFiles 之后），所以下面的命令都用随包写好的 exe。
+; 验证与落盘走同一套 controlsync 逻辑：--verify-primary 只验不写，--apply-pairing
+; 探活 → 验 token → 查重 → 落 token → 写 config，失败即回滚。
+Function PairingPageShow
   ; 安装已完成，Back 会重跑安装段（重复拷贝、重复注册任务）：禁用。
   GetDlgItem $0 $HWNDPARENT 3
   EnableWindow $0 0
 
-  ReadRegStr $NodeName HKCU "${APP_REG_KEY}" "NodeName"
+  StrCpy $TokenValue ""
+  StrCpy $StatePaired "0"
+
+  Delete "$PLUGINSDIR\mindfs-state.txt"
+  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --install-state --out "$PLUGINSDIR\mindfs-state.txt"'
+  Pop $0
+  Pop $1
+  StrCpy $R9 "primary_url"
+  Call ReadStateValue
+  StrCpy $PrimaryURL $R8
+  ${If} $PrimaryURL == ""
+    ReadRegStr $PrimaryURL HKCU "${APP_REG_KEY}" "PrimaryURL"
+  ${EndIf}
+  StrCpy $R9 "paired"
+  Call ReadStateValue
+  StrCpy $StatePaired $R8
+  ${If} $StatePaired == ""
+    StrCpy $StatePaired "0"
+  ${EndIf}
+  StrCpy $R9 "node_name"
+  Call ReadStateValue
+  StrCpy $NodeName $R8
+  ${If} $NodeName == ""
+    ReadRegStr $NodeName HKCU "${APP_REG_KEY}" "NodeName"
+  ${EndIf}
   ${If} $NodeName == ""
     ReadEnvStr $NodeName "COMPUTERNAME"
   ${EndIf}
 
-  !insertmacro MUI_HEADER_TEXT "节点名称" "这台设备在主控上显示的名字，重名会被拦下。"
+  !insertmacro MUI_HEADER_TEXT "连接主控" "填写主控地址与配对令牌；验证通过后本机会以 edge 身份接入。"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 24u "给这台设备起一个名字（默认是计算机名）："
+  ${NSD_CreateLabel} 0 0 100% 12u "主控地址（含部署前缀，例如 https://home.example.com/mindfs）"
   Pop $0
-  ${NSD_CreateText} 0 26u 100% 13u "$NodeName"
+  ${NSD_CreateText} 0 13u 100% 13u "$PrimaryURL"
+  Pop $PrimaryURLInput
+  ${NSD_CreateLabel} 0 30u 100% 12u "配对令牌（本机已配对时可留空，沿用现有 token）"
+  Pop $0
+  ${NSD_CreatePassword} 0 43u 100% 13u ""
+  Pop $TokenInput
+  ${NSD_CreateLabel} 0 60u 100% 12u "节点名称（默认是计算机名，不能与主控上已有节点重复）"
+  Pop $0
+  ${NSD_CreateText} 0 73u 100% 13u "$NodeName"
   Pop $NodeNameInput
-  ${NSD_CreateLabel} 0 44u 100% 34u "名字不能与主控上已有节点重复。还没配置主控时，重名检查会在配对时补做。"
-  Pop $NodeNameHint
+  ${NSD_CreateButton} 0 92u 50u 14u "验证连接"
+  Pop $0
+  ${NSD_OnClick} $0 PairingVerifyClick
+  ${NSD_CreateLabel} 0 110u 100% 24u ""
+  Pop $PairingStatus
+
+  ${If} $StatePaired == "1"
+    ${NSD_SetText} $PairingStatus "本机已配对。主控地址留空即保持现状；改地址/节点名后点「验证连接」再下一步。"
+  ${EndIf}
 
   nsDialogs::Show
 FunctionEnd
 
-Function NodeNamePageLeave
+; 读 key=value 文本里的一行：$R9 是 key，结果放 $R8。文件不存在/没有该键都返回空。
+Function ReadStateValue
+  StrCpy $R8 ""
+  ${IfNot} ${FileExists} "$PLUGINSDIR\mindfs-state.txt"
+    Return
+  ${EndIf}
+  FileOpen $R7 "$PLUGINSDIR\mindfs-state.txt" r
+  ${If} $R7 == ""
+    Return
+  ${EndIf}
+  StrLen $R5 $R9
+  IntOp $R5 $R5 + 1
+  rs_loop:
+    FileRead $R7 $R6
+    ${If} $R6 == ""
+      Goto rs_done
+    ${EndIf}
+    StrCpy $R4 $R6 $R5
+    StrCmp $R4 "$R9=" 0 rs_loop
+    StrCpy $R8 $R6 "" $R5
+    StrCpy $R8 $R8 -2
+    Goto rs_done
+  rs_done:
+  FileClose $R7
+FunctionEnd
+
+Function PairingVerifyClick
+  ${NSD_GetText} $PrimaryURLInput $PrimaryURL
+  ${NSD_GetText} $TokenInput $TokenValue
   ${NSD_GetText} $NodeNameInput $NodeName
   Call TrimNodeName
 
-  Delete "$PLUGINSDIR\node-name.json"
-  Delete "$PLUGINSDIR\node-name.json.txt"
-  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --check-node-name "$NodeName" --out "$PLUGINSDIR\node-name.json"'
+  ${If} $PrimaryURL == ""
+    ${NSD_SetText} $PairingStatus "请先填写主控地址。"
+    Return
+  ${EndIf}
+
+  Delete "$PLUGINSDIR\verify.json"
+  Call WritePairToken
+  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --verify-primary --primary "$PrimaryURL" --token-file "$PLUGINSDIR\pair.token" --node-name "$NodeName" --out "$PLUGINSDIR\verify.json"'
   Pop $0
   Pop $1
+  ${If} $0 == "0"
+    ${NSD_SetText} $PairingStatus "验证通过：主控可达、令牌有效、节点名可用。"
+  ${Else}
+    StrCpy $2 ""
+    ${If} ${FileExists} "$PLUGINSDIR\verify.json"
+      FileOpen $3 "$PLUGINSDIR\verify.json" r
+      FileRead $3 $2
+      FileClose $3
+    ${EndIf}
+    ${If} $2 == ""
+      ${NSD_SetText} $PairingStatus "验证失败：$1"
+    ${Else}
+      ${NSD_SetText} $PairingStatus "验证失败：$2"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
-  ${If} $0 == "10"
-    StrCpy $2 ""
-    ${If} ${FileExists} "$PLUGINSDIR\node-name.json.txt"
-      FileOpen $3 "$PLUGINSDIR\node-name.json.txt" r
-      FileRead $3 $2
-      FileClose $3
-    ${EndIf}
-    MessageBox MB_ICONEXCLAMATION|MB_OK "「$NodeName」已被主控上的另一个节点使用。$\r$\n$\r$\n$2$\r$\n请换一个名字。"
-    Abort
-  ${ElseIf} $0 == "11"
-    StrCpy $2 ""
-    ${If} ${FileExists} "$PLUGINSDIR\node-name.json.txt"
-      FileOpen $3 "$PLUGINSDIR\node-name.json.txt" r
-      FileRead $3 $2
-      FileClose $3
-    ${EndIf}
-    MessageBox MB_ICONEXCLAMATION|MB_OK "节点名称不合法：$\r$\n$\r$\n$2"
-    Abort
-  ${ElseIf} $0 != "0"
-    MessageBox MB_ICONQUESTION|MB_YESNO "无法连接主控检查重名。$\r$\n$\r$\n仍要使用「$NodeName」吗？重名会在配对时再次检查。" IDYES +2
+Function PairingPageLeave
+  ${NSD_GetText} $PrimaryURLInput $PrimaryURL
+  ${NSD_GetText} $TokenInput $TokenValue
+  ${NSD_GetText} $NodeNameInput $NodeName
+  Call TrimNodeName
+
+  ${If} $NodeName == ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "请填写节点名称。"
     Abort
   ${EndIf}
 
-  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --set-node-name "$NodeName"'
+  ; 已配对且主控地址留空：只更新节点名，不重做配对（不强制用户重贴 token）。
+  ${If} $PrimaryURL == ""
+    ${If} $StatePaired == "1"
+      nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --set-node-name "$NodeName"'
+      Pop $0
+      Pop $1
+      ${If} $0 != "0"
+        MessageBox MB_ICONSTOP "无法保存节点名称：$\r$\n$1"
+        Abort
+      ${EndIf}
+      WriteRegStr HKCU "${APP_REG_KEY}" "NodeName" "$NodeName"
+      Call StartServiceTask
+      Return
+    ${EndIf}
+    MessageBox MB_ICONEXCLAMATION|MB_OK "请填写主控地址。本机还没有可用 token，不能跳过配对。"
+    Abort
+  ${EndIf}
+
+  ; 下一步前再验一次：页面上的「验证通过」不是落盘依据，命令自己重跑同一套检查。
+  Delete "$PLUGINSDIR\verify.json"
+  Call WritePairToken
+  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --verify-primary --primary "$PrimaryURL" --token-file "$PLUGINSDIR\pair.token" --node-name "$NodeName" --out "$PLUGINSDIR\verify.json"'
   Pop $0
   Pop $1
   ${If} $0 != "0"
-    MessageBox MB_ICONSTOP "无法保存节点名称：$\r$\n$1"
+    StrCpy $2 ""
+    ${If} ${FileExists} "$PLUGINSDIR\verify.json"
+      FileOpen $3 "$PLUGINSDIR\verify.json" r
+      FileRead $3 $2
+      FileClose $3
+    ${EndIf}
+    ${If} $2 == ""
+      MessageBox MB_ICONSTOP "验证失败，未写入配置：$\r$\n$\r$\n$1"
+    ${Else}
+      MessageBox MB_ICONSTOP "验证失败，未写入配置：$\r$\n$\r$\n$2"
+    ${EndIf}
     Abort
   ${EndIf}
+
+  Call WritePairToken
+  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --apply-pairing --primary "$PrimaryURL" --token-file "$PLUGINSDIR\pair.token" --node-name "$NodeName"'
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+    MessageBox MB_ICONSTOP "写入配对失败：$\r$\n$\r$\n$1"
+    Abort
+  ${EndIf}
+  Delete "$PLUGINSDIR\pair.token"
+  WriteRegStr HKCU "${APP_REG_KEY}" "PrimaryURL" "$PrimaryURL"
   WriteRegStr HKCU "${APP_REG_KEY}" "NodeName" "$NodeName"
 
   Call StartServiceTask
 FunctionEnd
 
-; NSIS 没有内建 trim；名字前后带空格会在主控上变成两个不同的名字。
+; 把用户粘贴的令牌落成临时文件：同步通道的密钥只允许经 token_file 传递，
+; 不能出现在进程参数里（--token 会把密钥暴露到进程列表/日志）。NSIS 在退出时
+; 自动清掉 $PLUGINSDIR；这里先删再写，避免上一次的残留被复用。
+Function WritePairToken
+  Delete "$PLUGINSDIR\pair.token"
+  ${If} $TokenValue != ""
+    FileOpen $4 "$PLUGINSDIR\pair.token" w
+    FileWrite $4 $TokenValue
+    FileClose $4
+  ${EndIf}
+FunctionEnd
 Function TrimNodeName
   ${Do}
     StrCpy $0 $NodeName 1
@@ -335,8 +479,23 @@ Function EnsureServiceTask
     Pop $0
     Pop $1
     ${If} $0 == "0"
-      DetailPrint "后台服务与更新任务已注册"
-      Return
+      ; 旧版任务 XML 硬编码 --addr 0.0.0.0:7332，会压过 config.addr，
+      ; 桌面壳却按 config 的 7331 去连。检测到就重注册（需要一次提权）。
+      nsExec::ExecToStack 'schtasks /query /tn "${TASK_NAME}" /xml'
+      Pop $0
+      Pop $1
+      StrCpy $0 $1
+      StrCpy $1 "--addr"
+      Call StrContains
+      ${If} $PathContains != "1"
+        DetailPrint "后台服务与更新任务已注册"
+        Return
+      ${EndIf}
+      ${If} ${Silent}
+        DetailPrint "旧服务任务仍硬编码 --addr；静默模式无法提权重注册，本次跳过（下次手动安装修复）"
+        Return
+      ${EndIf}
+      DetailPrint "检测到旧服务任务硬编码 --addr，重新注册为读取 config.addr"
     ${EndIf}
     ; 旧版本只注册了服务任务。静默更新时没人能点 UAC，所以先让这次更新做完，
     ; 更新任务缺失只影响「下一次自动更新」，由用户下次手动安装补上。

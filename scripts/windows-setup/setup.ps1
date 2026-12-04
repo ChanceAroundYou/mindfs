@@ -26,7 +26,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Web,
     [Parameter(Mandatory = $true)][string]$TaskXml,
     [string]$TaskName = 'mindfs',
-    [string]$Addr = '0.0.0.0:7332'
+    [string]$Addr = '0.0.0.0:7331'
 )
 # Generated from internal/brand/brand.json by scripts/brand-sync.py. Display name only.
 $BrandName = 'MindFS'
@@ -204,4 +204,4 @@ Add-UserPath $BinDir
 Start-AndWait $TaskName $Addr
 
 Write-Host ''
-Write-Host 'Done. Open http://127.0.0.1:7332/mindfs/ and pair with your primary.'
+Write-Host 'Done. Open http://127.0.0.1:7331/mindfs/ and pair with your primary.'

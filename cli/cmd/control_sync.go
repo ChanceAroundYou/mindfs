@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mindfs/internal/profile"
 	"mindfs/server/app"
@@ -144,4 +149,242 @@ func stringValue(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// installTokenFile 返回当前 profile 的 control_sync token 路径。
+// 与 controlSyncOptions 用同一条解析：写到别处等于「配对成功」写进一份没人读的文件。
+func installTokenFile() (string, error) {
+	dir, err := autoStartConfigDir()
+	if err != nil {
+		return "", err
+	}
+	sel, err := profile.NewStore(dir).Resolve("")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(sel.TokenDir) == "" {
+		return "", errors.New("control_sync: 解析 token 目录失败")
+	}
+	return filepath.Join(sel.TokenDir, controlSyncTokenFileName), nil
+}
+
+// installTokenValue 取配对 token 的值：优先显式 --token-file，其次当前 profile 的 token 文件。
+//
+// 只接受路径不接受值本身（见 verifyPrimary 的说明）。「两处都没有」包成 errSyncTokenMissing，
+// 调用方据此区分「用户还没提供」与「提供了但读不了」。
+func installTokenValue(explicit string) (string, error) {
+	if path := strings.TrimSpace(explicit); path != "" {
+		value, err := readSyncToken(path)
+		if err == nil {
+			return value, nil
+		}
+		if !errors.Is(err, errSyncTokenMissing) {
+			return "", fmt.Errorf("读取 token 文件失败: %w", err)
+		}
+	}
+	path, err := installTokenFile()
+	if err != nil {
+		return "", err
+	}
+	value, err := readSyncToken(path)
+	if err != nil {
+		if errors.Is(err, errSyncTokenMissing) {
+			return "", fmt.Errorf("需要提供配对 token：本机还没有可用的 token 文件: %w", err)
+		}
+		return "", err
+	}
+	return value, nil
+}
+
+// writeVerifyResult 把验证结论落成 JSON，供 NSIS 在失败时把原因展示给用户。
+// 诊断信息只写错误文本，不含 token。
+func writeVerifyResult(path string, err error) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	payload := map[string]any{"ok": err == nil}
+	if err != nil {
+		payload["error"] = err.Error()
+	}
+	raw, marshalErr := json.Marshal(payload)
+	if marshalErr != nil {
+		return
+	}
+	_ = os.WriteFile(path, raw, 0o644)
+}
+
+// runVerifyPrimaryCommand 实现 --verify-primary：安装向导的「验证」按钮。
+//
+// 真实验证主控可达、角色是 controller、token 被接受、节点名未被占用 —— 任何一步失败
+// 都以非零退出码报出，绝不在「验证不通过」时把结论说成可用。它只验证、不落盘：
+// 用户点「验证」时本机配置不该被改。
+//
+// token 只从 --token-file 取；留空（或那个文件还没有内容）时读本机已有的 token 文件：
+// 升级安装不必让用户再把同一个密钥粘一遍。
+func runVerifyPrimaryCommand(args []string) (bool, error) {
+	if len(args) == 0 || args[0] != "--verify-primary" {
+		return false, nil
+	}
+	flags := flag.NewFlagSet("verify-primary", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	primary := flags.String("primary", "", "primary controller URL")
+	tokenFileFlag := flags.String("token-file", "", "token file; empty or missing reads the existing token file")
+	caFile := flags.String("ca-file", "", "optional CA file")
+	nodeName := flags.String("node-name", "", "optional node name to check availability")
+	out := flags.String("out", "", "write the verification result as JSON to this file")
+	if err := flags.Parse(args[1:]); err != nil {
+		return true, errors.New("usage: mindfs --verify-primary --primary URL [--token-file FILE] [--ca-file FILE] [--node-name NAME] [--out FILE]")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	err := verifyPrimary(ctx, *primary, *tokenFileFlag, *caFile, *nodeName)
+	writeVerifyResult(*out, err)
+	return true, err
+}
+
+// verifyPrimary 只接受 token 文件路径，不接受 token 本身：同步通道搬运的是整份控制面
+// （含口令 hash），仓库既有约定是「token 只认 token_file，不提供内联字段也不做 flag」
+// （见 cli/cmd/startup.go 的 ControlSyncConfig 注释）——密钥不该出现在进程参数里。
+// NSIS 把用户粘进去的令牌写进 $PLUGINSDIR 下的临时文件，用完即删。
+// 显式给的路径读不到内容时沿用本机已有 token（升级安装不必重贴）；读失败但不是「没有」
+// 时如实报错，不能把权限问题伪装成「你没填」。
+func verifyPrimary(ctx context.Context, primary, tokenFile, caFile, nodeName string) error {
+	token, err := installTokenValue(tokenFile)
+	if err != nil {
+		return err
+	}
+	if err := app.VerifyPrimaryForInstall(ctx, primary, token, caFile); err != nil {
+		return err
+	}
+	if strings.TrimSpace(nodeName) == "" {
+		return nil
+	}
+	available, reason, err := app.VerifyNodeNameForInstall(ctx, primary, nodeName, caFile)
+	if err != nil {
+		return err
+	}
+	if !available {
+		if strings.TrimSpace(reason) == "" {
+			reason = "该节点名已在主控上存在"
+		}
+		return fmt.Errorf("节点名不可用：%s", reason)
+	}
+	return nil
+}
+
+// runInstallStateCommand 实现 --install-state：把安装向导预填需要的本机现状打成
+// 一行一个 key=value 的文本。NSIS 不接 JSON 插件，这种格式能用 FileRead + StrCpy 读。
+//
+// paired=1 表示 config 里有 control_sync.primary_url 且本机已有 token：升级安装的
+// 用户可以把「主控连接」页留空直接下一步，不必重新贴一次密钥。
+func runInstallStateCommand(args []string) (bool, error) {
+	if len(args) == 0 || args[0] != "--install-state" {
+		return false, nil
+	}
+	flags := flag.NewFlagSet("install-state", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	configFlag := flags.String("config", "", "mindfs config.json; defaults to the standard path")
+	out := flags.String("out", "", "write state to this file instead of stdout")
+	if err := flags.Parse(args[1:]); err != nil {
+		return true, errors.New("usage: mindfs --install-state [--config FILE] [--out FILE]")
+	}
+	path := effectiveConfigPath(*configFlag)
+	var doc map[string]any
+	if strings.TrimSpace(path) != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, &doc)
+		}
+	}
+	var primaryURL, nodeName string
+	if section, ok := doc["control_sync"].(map[string]any); ok {
+		primaryURL, _ = section["primary_url"].(string)
+	}
+	if node, ok := doc["node"].(map[string]any); ok {
+		nodeName, _ = node["name"].(string)
+	}
+	hasToken := false
+	if tokenFile, err := installTokenFile(); err == nil {
+		if _, err := readSyncToken(tokenFile); err == nil {
+			hasToken = true
+		}
+	}
+	paired := hasToken && strings.TrimSpace(primaryURL) != ""
+	lines := []string{
+		fmt.Sprintf("paired=%d", boolInt(paired)),
+		fmt.Sprintf("has_token=%d", boolInt(hasToken)),
+		"primary_url=" + strings.TrimSpace(primaryURL),
+		"node_name=" + strings.TrimSpace(nodeName),
+	}
+	text := strings.Join(lines, "\r\n") + "\r\n"
+	if strings.TrimSpace(*out) == "" {
+		_, err := io.WriteString(os.Stdout, text)
+		return true, err
+	}
+	return true, os.WriteFile(*out, []byte(text), 0o644)
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// runApplyPairingCommand 实现 --apply-pairing：安装向导「下一步」时完成配对。
+//
+// 走的是与 Web 配对页同一条 controlsync.Pair：探活 → 验 token → 查重 → 落 token →
+// 写 config，任何一步失败都回滚，不留「config 说已配对、token 不存在」的半状态。
+// token 留空时沿用本机已有 token（升级场景）。
+func runApplyPairingCommand(args []string) (bool, error) {
+	if len(args) == 0 || args[0] != "--apply-pairing" {
+		return false, nil
+	}
+	flags := flag.NewFlagSet("apply-pairing", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	configFlag := flags.String("config", "", "mindfs config.json; defaults to the standard path")
+	primary := flags.String("primary", "", "primary controller URL")
+	tokenFileFlag := flags.String("token-file", "", "token file; empty or missing reads the existing token file")
+	caFile := flags.String("ca-file", "", "optional CA file")
+	nodeName := flags.String("node-name", "", "node name")
+	instanceID := flags.String("instance-id", "", "sync instance id; defaults to the hostname")
+	if err := flags.Parse(args[1:]); err != nil {
+		return true, errors.New("usage: mindfs --apply-pairing --primary URL [--token-file FILE] [--node-name NAME] [--instance-id ID] [--config FILE]")
+	}
+	if strings.TrimSpace(*primary) == "" {
+		return true, errors.New("--apply-pairing 需要 --primary")
+	}
+	path := effectiveConfigPath(*configFlag)
+	if path == "" {
+		return true, errors.New("找不到 config.json 路径")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return true, fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	tokenFile, err := installTokenFile()
+	if err != nil {
+		return true, err
+	}
+	tokenValue, err := installTokenValue(*tokenFileFlag)
+	if err != nil {
+		if errors.Is(err, errSyncTokenMissing) {
+			return true, errors.New("--apply-pairing 需要 --token-file：本机还没有可用的 token 文件")
+		}
+		return true, err
+	}
+	instID := strings.TrimSpace(*instanceID)
+	if instID == "" {
+		if host, err := os.Hostname(); err == nil {
+			instID = strings.TrimSpace(host)
+		}
+	}
+	if instID == "" {
+		return true, errors.New("无法确定 instance_id：主机名为空，请用 --instance-id 指定")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := app.PairEdgeForInstall(ctx, *primary, tokenValue, *nodeName, instID, *caFile, tokenFile, path); err != nil {
+		return true, fmt.Errorf("配对失败: %w", err)
+	}
+	return true, nil
 }

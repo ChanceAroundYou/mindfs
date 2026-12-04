@@ -1,6 +1,7 @@
 package controlsync
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,9 @@ type PairRequest struct {
 	Token      string // 主控端 token_file 的内容
 	InstanceID string // 本机在 /edges 名单里的名字，留空取主机名
 	CAFile     string // 自签/内网 CA；留空用系统根
+	// NodeName 是安装向导里填的节点名。非空时在落盘前向主控查重 —— 旧流程把查重
+	// 「延迟到配对时」却没真的补做，这里让承诺成立。Web 配对页不带这个名字，行为不变。
+	NodeName string
 
 	// 可选的控制器归属声明。留空（旧 edge 的常态）时探测请求完全不带这些头，
 	// 主控端也不会触碰绑定表。显式配置时把本机 controller 身份与所管账户
@@ -43,6 +47,7 @@ type PairResult struct {
 	PrimaryURL   string `json:"primary_url"`
 	PrimaryBuild string `json:"primary_build_version"`
 	HeadRev      int64  `json:"head_rev"`
+	NodeName     string `json:"node_name,omitempty"`
 }
 
 // 配对过程中每个网络动作的上限。配对人就坐在机器前面等结果，超过这个数说明地址或
@@ -109,6 +114,16 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 			"control_sync: primary speaks sync schema v%d, this build speaks v%d — upgrade the older side first",
 			head.SchemaVersion, SyncSchemaVersion)
 	}
+	nodeName := strings.TrimSpace(req.NodeName)
+	if nodeName != "" {
+		available, reason, err := probeNodeName(ctx, client, base, nodeName)
+		if err != nil {
+			return PairResult{}, err
+		}
+		if !available {
+			return PairResult{}, fmt.Errorf("control_sync: node name %q is unavailable: %s", nodeName, reason)
+		}
+	}
 
 	oldToken, tokenReadErr := os.ReadFile(tokenFile)
 	hadOldToken := tokenReadErr == nil
@@ -120,6 +135,7 @@ func Pair(ctx context.Context, req PairRequest, tokenFile, configPath string) (P
 		PrimaryURL:   primaryURL,
 		PrimaryBuild: head.BuildVersion,
 		HeadRev:      head.HeadRev,
+		NodeName:     nodeName,
 	}
 	if err := config.UpdateJSONFile(configPath, func(doc map[string]any) error {
 		return applyPairing(doc, result, strings.TrimSpace(req.CAFile), tokenFile)
@@ -170,6 +186,14 @@ func applyPairing(doc map[string]any, result PairResult, caFile, tokenFile strin
 		delete(section, "ca_file")
 	} else {
 		section["ca_file"] = caFile
+	}
+	if name := strings.TrimSpace(result.NodeName); name != "" {
+		node, _ := doc["node"].(map[string]any)
+		if node == nil {
+			node = map[string]any{}
+			doc["node"] = node
+		}
+		node["name"] = name
 	}
 	return nil
 }
@@ -268,4 +292,107 @@ func probePrimaryHead(ctx context.Context, client *http.Client, base *url.URL, t
 		return HeadInfo{}, fmt.Errorf("control_sync: decode head from %s: %w", endpoint.String(), err)
 	}
 	return head, nil
+}
+
+// ProbePrimary 在安装阶段验证「主控地址 + token」是否真的可用，但不落盘。
+//
+// 与 Pair 的区别只在最后一步：Pair 验证通过后写 token 与 config，这里什么都不写，
+// 只把结论交给安装器 —— 用户在向导里点「验证」时不该已经改了本机配置。
+// 三步与 Pair 完全一致，避免「验证时说可用、配对时又失败」的两套判断。
+func ProbePrimary(ctx context.Context, primaryURL, token, caFile string) error {
+	primaryURL = strings.TrimSpace(primaryURL)
+	if primaryURL == "" {
+		return errors.New("control_sync: primary_url is required")
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return errors.New("control_sync: sync token is required")
+	}
+	if err := ValidateSyncToken(token); err != nil {
+		return err
+	}
+	base, err := parsePrimaryURL(primaryURL)
+	if err != nil {
+		return err
+	}
+	client, err := newSyncHTTPClient(strings.TrimSpace(caFile))
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
+	client.Timeout = pairProbeTimeout
+
+	if err := probePrimaryHealth(ctx, client, base); err != nil {
+		return err
+	}
+	instanceID := hostnameOrEmpty()
+	if instanceID == "" {
+		instanceID = "installation"
+	}
+	_, err = probePrimaryHead(ctx, client, base, token, instanceID, PairRequest{})
+	return err
+}
+
+// ProbeNodeName 向主控查询某个节点名是否可用。
+//
+// 安装阶段必须能证明「这个名字在主控上没被占用」；旧的 Deferred 放行把它变成了一句
+// 空头承诺 —— 配对流程过去并不真的补做查重。现在把它做成真实请求，主控不可达就
+// 如实报错，而不是假装通过。
+func ProbeNodeName(ctx context.Context, primaryURL, name, caFile string) (available bool, reason string, err error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false, "", errors.New("control_sync: node name is required")
+	}
+	base, err := parsePrimaryURL(strings.TrimSpace(primaryURL))
+	if err != nil {
+		return false, "", err
+	}
+	client, err := newSyncHTTPClient(strings.TrimSpace(caFile))
+	if err != nil {
+		return false, "", err
+	}
+	defer client.CloseIdleConnections()
+	client.Timeout = pairProbeTimeout
+	return probeNodeName(ctx, client, base, name)
+}
+
+// probeNodeName 用调用方已配好的 client 查重。Pair 复用同一条连接与 CA 配置 ——
+// 自签主控上再新建一个不带 CA 的 client 会把「名称可用」误报成连不上。
+func probeNodeName(ctx context.Context, client *http.Client, base *url.URL, name string) (available bool, reason string, err error) {
+	endpoint := *base
+	endpoint.Path = joinSyncPath(base.Path, "/api/nodes/validate-name")
+	payload, err := json.Marshal(map[string]string{"name": name})
+	if err != nil {
+		return false, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(payload))
+	if err != nil {
+		return false, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, "", fmt.Errorf("%w: reach %s: %v", ErrPairUnreachable, endpoint.String(), err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if resp.StatusCode != http.StatusOK {
+		return false, "", fmt.Errorf("control_sync: %s returned %d: %s",
+			endpoint.String(), resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var parsed struct {
+		Available bool   `json:"available"`
+		Reason    string `json:"reason"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return false, "", fmt.Errorf("control_sync: decode validate-name from %s: %w", endpoint.String(), err)
+	}
+	if !parsed.Available {
+		reason := strings.TrimSpace(parsed.Reason)
+		if reason == "" {
+			reason = "该节点名已在主控上存在"
+		}
+		return false, reason, nil
+	}
+	return true, parsed.Reason, nil
 }

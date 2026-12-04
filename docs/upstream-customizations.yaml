@@ -17038,11 +17038,11 @@ groups:
       - internal/configfile/configfile_test.go
     anchors:
       - 'scripts/windows-installer/mindfs.nsi:RequestExecutionLevel user'
-      - 'scripts/windows-installer/mindfs.nsi:Page custom NodeNamePageShow NodeNamePageLeave'
+      - 'scripts/windows-installer/mindfs.nsi:Page custom PairingPageShow PairingPageLeave'
       - 'scripts/windows-installer/mindfs.nsi:!define UPDATE_TASK_NAME "mindfs-update"'
       - 'scripts/windows-installer/mindfs.nsi:Function EnsureServiceTask'
       - 'scripts/windows-installer/mindfs.nsi:Function StartServiceTask'
-      - 'scripts/windows-installer/mindfs.nsi:--check-node-name "$NodeName"'
+      - 'scripts/windows-installer/mindfs.nsi:--verify-primary --primary "$PrimaryURL"'
       - 'scripts/windows-installer/mindfs.nsi:WriteUninstaller "$INSTDIR\uninstall.exe"'
       - 'scripts/windows-installer/mindfs.nsi:同时删除本机数据'
       - 'scripts/windows-installer/mindfs.nsi:SetRegView 64'

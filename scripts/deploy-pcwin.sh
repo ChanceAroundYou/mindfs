@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 单独部署 pc（Windows 边控端：新角色 edge；旧称 pc-win，旧配置写 role=control +
-# control_sync.role=edge，启动时归一为 edge），监听 0.0.0.0:7332。
+# control_sync.role=edge，启动时归一为 edge），安装器把 addr 写进 config
+# （0.0.0.0:7331，计划任务不再硬编码端口）。
 # 用法: bash scripts/deploy-pcwin.sh [VERSION]
 #   VERSION 省略时从 git derive。
 set -euo pipefail
@@ -69,6 +70,41 @@ remote_version="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershe
 [[ "$remote_version" == "$VERSION" ]] || die "版本不一致：pc-win=$remote_version 本机=$VERSION"
 ok "pc-win 已安装 $remote_version"
 
+step "分发 web 静态资源"
+# 只换 exe 会留下旧/缺的前端：index.html 引用的 hash chunk 404，浏览器就是一片白。
+# edge 的 ServesUI=true，静态目录必须与二进制同批更新。
+if [[ ! -f "$ROOT/web/dist/index.html" ]]; then
+  die "缺少 web/dist/index.html：先跑 make build-web 再部署"
+fi
+web_asset="$(grep -oE 'assets/[^"]+\.js' "$ROOT/web/dist/index.html" | head -1 || true)"
+[[ -n "$web_asset" ]] || die "web/dist/index.html 里找不到 assets/*.js 引用"
+tar -C "$ROOT/web/dist" -czf /tmp/mindfs-pcwin-web.tgz . || die "打包 web/dist 失败"
+scp -o BatchMode=yes -o ConnectTimeout=10 /tmp/mindfs-pcwin-web.tgz "$PC_HOST:C:/Users/10178/mindfs-web.tgz" \
+  || die "web 资源传输失败（$PC_HOST）"
+web_ps="/tmp/mindfs-pcwin-web.ps1"
+cat > "$web_ps" <<'PS'
+$ErrorActionPreference = 'Stop'
+$webRoot = 'C:\Users\10178\AppData\Local\Programs\mindfs\share\mindfs\web'
+$tmp = 'C:\Users\10178\mindfs-web-extract'
+Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $tmp | Out-Null
+tar -xzf 'C:\Users\10178\mindfs-web.tgz' -C $tmp
+if (-not (Test-Path (Join-Path $tmp 'index.html'))) { exit 2 }
+New-Item -ItemType Directory -Force $webRoot | Out-Null
+Get-ChildItem -Force $webRoot | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+Copy-Item -Recurse -Force (Join-Path $tmp '*') $webRoot
+Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+Remove-Item -Force 'C:\Users\10178\mindfs-web.tgz' -ErrorAction SilentlyContinue
+exit 0
+PS
+web_enc="$(iconv -f UTF-8 -t UTF-16LE "$web_ps" | base64 -w0)"
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershell -NoProfile -NonInteractive -EncodedCommand $web_enc" \
+  || die "web 静态资源安装失败（$PC_HOST）"
+rm -f "$web_ps"
+asset_ok="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershell -NoProfile -Command \"Test-Path 'C:/Users/10178/AppData/Local/Programs/mindfs/share/mindfs/web/$web_asset'\"" 2>/dev/null | tr -d '\r\n ' || true)"
+[[ "$asset_ok" == "True" ]] || die "远端缺少 index.html 引用的资源 $web_asset（仍会白屏）"
+ok "web 静态资源已同步（$web_asset）"
+
 step "pc-win 辅助脚本与 PATH"
 # 两个辅助脚本装到 mindfs 的 bin 目录（同一目录已进用户 PATH）：
 #   codex-switch  —— 本地切换 Codex 共享 profile（走运行中服务的本地 API）
@@ -102,12 +138,24 @@ for _ in 1 2 3; do
   [[ -n "$pid" ]] && break
 done
 if [[ -n "$pid" ]]; then
-  health="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershell -NoProfile -Command \"try { (Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:7332/mindfs/health -TimeoutSec 8).StatusCode } catch { 'unreachable' }\"" 2>/dev/null | tr -d '\r\n' || true)"
+  health="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershell -NoProfile -Command \"try { (Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:7331/mindfs/health -TimeoutSec 8).StatusCode } catch { 'unreachable' }\"" 2>/dev/null | tr -d '\r\n' || true)"
   ok "pc-win 已启动：PID ${pid}，health ${health:-取不到}（Session 0，由计划任务启动）"
+  page="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" "powershell -NoProfile -Command \"try { (Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:7331/mindfs/ -TimeoutSec 8).StatusCode } catch { 'unreachable' }\"" 2>/dev/null | tr -d '\r\n' || true)"
+  if [[ "$page" == "200" ]]; then
+    ok "首页 /mindfs/ 返回 200"
+  else
+    printf '    \033[33m! 首页 /mindfs/ 返回 %s：静态资源未生效或前缀不对，浏览器会白屏\033[0m\n' "${page:-取不到}"
+  fi
+  # 旧安装的计划任务 XML 自带 `--addr 0.0.0.0:7332`，flag 优先于 config，
+  # 只换 exe 不会改注册。这里必须明说，不能让部署日志看起来像端口已经迁完。
+  task_xml="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC_HOST" 'schtasks /query /tn mindfs /xml' 2>/dev/null || true)"
+  if grep -q -- '--addr' <<<"$task_xml"; then
+    printf '    \033[33m! 计划任务仍带 --addr（旧端口配置）：本脚本只替换二进制，不改任务注册。\n      需在 pc 上重跑安装器完成迁移；在此之前服务监听任务里的端口，不是 config.addr=0.0.0.0:7331。\033[0m\n'
+  fi
 else
   # 不 die：产物已经装对、版本已核对过，这里失败只代表进程没起来（PC 睡眠/任务被禁用等），
   # 但绝不能把这一步说成「已重启」。
-  printf '    \033[33m! pc-win 查不到 mindfs 进程：产物已装但**未确认在跑**。手动核对：ssh %s "netstat -ano | findstr :7332"\033[0m\n' "$PC_HOST"
+  printf '    \033[33m! pc-win 查不到 mindfs 进程：产物已装但**未确认在跑**。手动核对：ssh %s "netstat -ano | findstr :7331"\033[0m\n' "$PC_HOST"
 fi
 
 echo "pc-win 部署完成 $VERSION"

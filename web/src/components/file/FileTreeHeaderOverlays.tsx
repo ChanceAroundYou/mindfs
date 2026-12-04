@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FileTreeSettingsMenu } from "./FileTreeSettingsMenu";
 import { FileTreeAgentConfigOverlay } from "./FileTreeAgentConfigOverlay";
 import { SettingsPage } from "../settings/SettingsPage";
@@ -7,6 +7,20 @@ type FileTreeHeaderOverlaysProps = { ctx: Record<string, any> };
 
 export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [initialSettingsSection, setInitialSettingsSection] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const section = params.get("settings");
+    if (section) {
+      setInitialSettingsSection(section);
+      setSettingsOpen(true);
+      const next = new URL(window.location.href);
+      next.searchParams.delete("settings");
+      window.history.replaceState({}, "", next.toString());
+    }
+  }, []);
   const { t,
     menuRef,
     isMenuOpen,
@@ -207,6 +221,7 @@ export function FileTreeHeaderOverlays({ ctx }: FileTreeHeaderOverlaysProps) {
           agentConfigPrimaryButtonStyle={agentConfigPrimaryButtonStyle}
           rowStyle={agentConfigActionRowStyle}
           onClose={() => setSettingsOpen(false)}
+            initialSection={initialSettingsSection as any}
         />
       ) : null}
       {agentConfigFlow && !settingsOpen ? <FileTreeAgentConfigOverlay ctx={ctx} /> : null}
