@@ -51,6 +51,10 @@ type RouterCoordinateConsumeResult struct {
 
 // routerTriggerForEvent 是事件 → 触发的唯一映射。第二个返回值为 "" 表示事件
 // 类型未知（账本入口会拒绝，防御性跳过，避免永久 pending）。
+//
+// 注意：knownRouterEventKind 认可的 kind 不必都触发调度。step_observed 与
+// gate_decided 是账本消费者（投影、文件步骤参数、闸门审计）的输入，由
+// routerEventNonScheduling 单独识别，不能当成 unknown。
 func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 	var kind RouterTriggerKind
 	switch ev.Kind {
@@ -114,6 +118,17 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 	}, kind
 }
 
+// routerEventNonScheduling 报告该 kind 是否为本版已知、但不驱动 Router 调度
+// 的事件。它们有各自的账本消费者，消费侧只做终态收口。
+func routerEventNonScheduling(kind RouterEventKind) bool {
+	switch kind {
+	case RouterEventStepObserved, RouterEventGateDecided:
+		return true
+	default:
+		return false
+	}
+}
+
 // ConsumeRouterEvents 取一批 pending 事件并按任务入队。claim 在回合内做：
 // 同一事件被多拍重复 enqueue 必须无害（CAS 只允许一个回合继续）。
 func (rs *RouterService) ConsumeRouterEvents(ctx context.Context, now time.Time) (RouterCoordinateConsumeResult, error) {
@@ -137,6 +152,11 @@ func (rs *RouterService) ConsumeRouterEvents(ctx context.Context, now time.Time)
 		trigger, kind := routerTriggerForEvent(ev)
 		reason := ""
 		switch {
+		case kind == "" && routerEventNonScheduling(ev.Kind):
+			// 已知但不触发调度：step_observed 供投影/文件步骤参数读取，
+			// gate_decided 供人类闸门审计。它们照常留在账本里，只是不该
+			// 唤醒 Router；显式收口，避免污染 unknown-kind 诊断。
+			reason = "non-scheduling event: " + string(ev.Kind)
 		case kind == "":
 			reason = "unknown router event kind " + string(ev.Kind)
 		case trigger.TaskID == "":
