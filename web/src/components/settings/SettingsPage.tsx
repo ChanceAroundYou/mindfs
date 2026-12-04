@@ -71,6 +71,7 @@ type SettingsPageProps = {
   agentConfigSecondaryButtonStyle?: (busy?: boolean) => React.CSSProperties;
   agentConfigPrimaryButtonStyle?: (disabled?: boolean) => React.CSSProperties;
   rowStyle?: React.CSSProperties;
+  initialSection?: SettingsSection;
   onClose: () => void;
 };
 
@@ -208,6 +209,7 @@ export function SettingsPage({
   agentConfigSecondaryButtonStyle,
   agentConfigPrimaryButtonStyle,
   rowStyle,
+  initialSection,
   onClose,
 }: SettingsPageProps) {
   // 没有控制面能力时不显示该分区；ControlModeMenuSection 本身也会返回 null。
@@ -224,7 +226,7 @@ export function SettingsPage({
     "nodes",
     "about",
   ];
-  const [section, setSection] = useState<SettingsSection>("account");
+  const [section, setSection] = useState<SettingsSection>(initialSection ?? "account");
   const activeSection = sections.includes(section) ? section : sections[0];
   const titleId = useId();
   const fontPrefs = fontSizePreferences ?? DEFAULT_FONT_SIZE_PREFERENCES;
