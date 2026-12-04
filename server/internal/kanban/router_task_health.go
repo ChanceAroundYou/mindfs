@@ -423,11 +423,14 @@ func routerEventHealthUnverified(event RouterEvent) []string {
 	switch event.Kind {
 	case RouterEventTurnStalled:
 		idleMS, _ := payload["stalled_for_ms"].(float64)
-		line := "turn stalled: no output for " +
+		// 只陈述观察到的事实：输出水位空闲 ≠ 执行停止。长工具调用（编译、
+		// 整包测试）期间完全没有 stream frame 是正常现场，不能让 Router 把
+		// 它当成卡死证据去取消/重试。
+		line := "output watermark idle: no new stream output for " +
 			(time.Duration(idleMS) * time.Millisecond).Round(time.Second).String() +
-			" while the turn is still marked running; this is not a verified failure"
+			" while the turn is still marked running; this is not evidence that execution stopped"
 		if replying, _ := payload["replying"].(bool); replying {
-			line += "; the session probe still reports it as replying, which is exactly why the output watermark is the evidence here"
+			line += "; the session probe still reports it as replying, so the output watermark is the only evidence here"
 		}
 		return []string{line}
 	case RouterEventTurnInterrupted:

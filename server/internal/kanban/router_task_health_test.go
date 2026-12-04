@@ -328,3 +328,32 @@ func TestTaskHealthSweepLeavesHealthyTasksAlone(t *testing.T) {
 		}
 	}
 }
+
+// 巡检只能陈述「输出水位空闲」这一事实：长时间没有新 stream frame 不等于执行
+// 停止（#152 在提示「可能卡住」后又完成了 198 次工具调用）。措辞必须给 Router
+// 足够准确的证据，而不是诱导它宣告卡死。
+func TestTurnStalledWordingReportsWatermarkNotFailure(t *testing.T) {
+	lines := routerEventHealthUnverified(RouterEvent{
+		Kind:        RouterEventTurnStalled,
+		PayloadJSON: `{"stalled_for_ms":750000,"replying":true}`,
+	})
+	if len(lines) != 1 {
+		t.Fatalf("lines = %d, want 1", len(lines))
+	}
+	line := lines[0]
+	for _, want := range []string{
+		"output watermark idle",
+		"no new stream output",
+		"not evidence that execution stopped",
+		"session probe still reports it as replying",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("line = %q, missing %q", line, want)
+		}
+	}
+	for _, banned := range []string{"is stuck", "may be stuck", "has stopped"} {
+		if strings.Contains(line, banned) {
+			t.Fatalf("line = %q, must not claim %q", line, banned)
+		}
+	}
+}
