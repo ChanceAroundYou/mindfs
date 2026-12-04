@@ -15,12 +15,13 @@ type thoughtAnchor struct {
 	id       string // 暴露给前端的思考 id
 	itemID   string // agent 侧条目 id，用来区分同一轮的多次推理
 	line     int    // 正文行号
+	offset   int    // 锚定时的正文字节数（块序用）
 	anchored bool
 }
 
 // note 记录思考起点。同一段思考（同 itemID、或 agent 不给 id）只锚一次；
 // 上一段内容还没收口时不改锚，避免把两段思考的起点混在一起。
-func (a *thoughtAnchor) note(itemID string, line int) {
+func (a *thoughtAnchor) note(itemID string, line, offset int) {
 	if a.anchored {
 		if itemID == "" || itemID == a.itemID {
 			return
@@ -31,12 +32,13 @@ func (a *thoughtAnchor) note(itemID string, line int) {
 	}
 	a.itemID = itemID
 	a.line = line
+	a.offset = offset
 	a.anchored = true
 }
 
-// add 追加一个片段；到达时还没有锚点就按当前正文行号补锚。
-func (a *thoughtAnchor) add(itemID, content string, line int) {
-	a.note(itemID, line)
+// add 追加一个片段；到达时还没有锚点就按当前正文位置补锚。
+func (a *thoughtAnchor) add(itemID, content string, line, offset int) {
+	a.note(itemID, line, offset)
 	if a.id == "" {
 		a.id = "thought-" + randomHex(8)
 	}
@@ -47,16 +49,17 @@ func (a *thoughtAnchor) thoughtID() string { return a.id }
 
 // take 取走已收口的思考。空内容不消费锚点 —— Start 已到、summary 还没到的
 // 状态必须保留到回合收尾或下一段内容到达。
-func (a *thoughtAnchor) take() (content string, line int, id string, ok bool) {
+func (a *thoughtAnchor) take() (content string, line, offset int, id string, ok bool) {
 	content = a.text.String()
 	if strings.TrimSpace(content) == "" {
-		return "", 0, "", false
+		return "", 0, 0, "", false
 	}
-	line, id = a.line, a.id
+	line, offset, id = a.line, a.offset, a.id
 	a.text.Reset()
 	a.id = ""
 	a.itemID = ""
 	a.line = 0
+	a.offset = 0
 	a.anchored = false
-	return content, line, id, true
+	return content, line, offset, id, true
 }

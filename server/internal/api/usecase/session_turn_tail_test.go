@@ -251,3 +251,62 @@ func TestTurnStreamStateKeepsRawTextAndToolTerminalStatus(t *testing.T) {
 		t.Fatalf("工具卡终态/标题 = %q/%q, want completed/Bash", tool.ToolCall.Status, tool.ToolCall.Title)
 	}
 }
+
+// 工具卡按事件发生时的正文字节数锚定；同一张卡的 update 沿用开卡位置。
+func TestTurnStreamStateAnchorsAuxByContentOffset(t *testing.T) {
+	state := &turnStreamState{}
+	state.appendChunk("先分析")
+	opened, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Kind: "execute", Status: "running", Title: "Bash"})
+	if !ok || !opened.OffsetSet || opened.Offset != len("先分析") {
+		t.Fatalf("开卡锚点 = %+v, want offset=%d", opened, len("先分析"))
+	}
+	state.appendChunk("再动手")
+	updated, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Status: "completed"})
+	if !ok || !updated.OffsetSet || updated.Offset != len("先分析") {
+		t.Fatalf("update 锚点 = %+v, want 沿用 %d", updated, len("先分析"))
+	}
+}
+
+// 首轮落盘之后的迟到事件：工具事件先于续跑正文到达时，偏移要平移到增量起点，
+// 块序必须是 [正文][c1][c2][续跑正文]，不能因为绝对偏移把工具挤到续跑正文后面。
+func TestTurnTailKeepsOffsetOrderForLateAux(t *testing.T) {
+	manager, key := newTailTestSession(t)
+	state := &turnStreamState{}
+	state.appendChunk("前文")
+	if _, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c1", Kind: "execute", Status: "running", Title: "Bash"}); !ok {
+		t.Fatal("c1 应当落盘")
+	}
+	content, rawAux := state.snapshot()
+	initial, err := persistTurnBlocksReturning(context.Background(), manager, key, 2, "turn-1", content, dedupeExchangeAuxBuffer(rawAux))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newTurnTailWriter(manager, key, 2, "turn-1", state, len(content), len(rawAux), initial)
+
+	// 工具事件先到，续跑正文后到：相对偏移 0，必须排在增量正文之前。
+	if _, ok := state.appendToolAux(agenttypes.ToolCall{CallID: "c2", Kind: "execute", Status: "running", Title: "Bash"}); !ok {
+		t.Fatal("c2 应当落盘")
+	}
+	state.appendChunk("后文")
+	w.flush(true)
+
+	resolved, err := manager.ReadResolvedBlocks(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []session.BlockType{session.BlockTypeText, session.BlockTypeToolCall, session.BlockTypeToolCall, session.BlockTypeText}
+	if len(resolved) != len(want) {
+		t.Fatalf("块数 = %d, want %d: %+v", len(resolved), len(want), resolved)
+	}
+	for i, wantType := range want {
+		if resolved[i].Type != wantType {
+			t.Fatalf("resolved[%d].Type = %s, want %s: %+v", i, resolved[i].Type, wantType, resolved)
+		}
+		if resolved[i].Pos != i {
+			t.Fatalf("pos[%d] = %d", i, resolved[i].Pos)
+		}
+	}
+	if resolved[0].Text != "前文" || resolved[3].Text != "后文" {
+		t.Fatalf("正文段 = %q / %q", resolved[0].Text, resolved[3].Text)
+	}
+}

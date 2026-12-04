@@ -16601,7 +16601,8 @@ groups:
     boundary: |
       只改落盘路径：`session_send.go` 的缓冲改成带锁的 `turnStreamState`，首轮落盘
       之后安装 `turnTailWriter`；`persistTurnBlocks` 增加返回块的变体给 writer 建
-      callId→pos 索引。不改 ACP 层、不改 `BuildTurnBlocks` 的布局语义、不改前端渲染、
+      callId→pos 索引。不改 ACP 层、不改 `BuildTurnBlocks` 的行号布局语义（G-VN 新增的
+      可选偏移锚点除外）、不改前端渲染、
       不做方案 §3.3 的「按投递单元切 step」（S2c 的完整形态）。
     files:
       - server/internal/api/usecase/session_turn_tail.go
@@ -17208,8 +17209,8 @@ groups:
       - 'server/internal/agent/codex/session_events.go:if s.emitThoughtStart(e.Item) {'
       - 'server/internal/agent/codex/session_events.go:func (s *session) emitThoughtStart(item codexsdk.ThreadItem) bool {'
       - 'server/internal/agent/types/event.go:json:"start,omitempty"'
-      - 'server/internal/api/usecase/session_send.go:thought.note(chunk.ID, turnState.assistantLine())'
-      - 'server/internal/api/usecase/session_thought_anchor.go:func (a *thoughtAnchor) note(itemID string, line int) {'
+      - 'server/internal/api/usecase/session_send.go:thought.note(chunk.ID, line, offset)'
+      - 'server/internal/api/usecase/session_thought_anchor.go:func (a *thoughtAnchor) note(itemID string, line, offset int) {'
       - 'server/internal/api/usecase/session_thought_anchor_test.go:func TestThoughtAnchorKeepsStartLineWhenSummaryArrivesLate(t *testing.T) {'
       - 'server/internal/api/ws_session_message_queue.go:if chunk.Start {'
       - 'server/internal/api/ws_session_message_queue_thought_start_test.go:func TestUpdateToEventDropsThoughtStartMarker(t *testing.T) {'
@@ -21146,3 +21147,50 @@ groups:
       - "server/internal/agent/codex/session_tools_extra.go:case \"subAgentActivity\":"
       - "server/internal/agent/codex/session_tools_subagent.go:func mapSubAgentActivity"
       - "server/internal/api/usecase/session_subagent_stream.go:func subagentReceiverThreadIDs"
+  - id: G-VN
+    title: "Codex 会话正文与工具调用按事件偏移锚定，回合结束后保留交错顺序"
+    kind: fix
+    symptom: |
+      2026-12-04「风电实现」会话（1795874916-a3f999f9475b，节点 pc-wsl）执行中正文与
+      工具调用交错出现，回合结束后重新加载，所有正文扎成一整块在最前、338 张工具卡
+      全部沉到底部。数据：seq 543 的 provisional 流水 50 段交错（text 69 / tool 7 /
+      text 80 / tool 2 …），落盘后 339 条 aux 的 line 全为 1，final 块只剩 1 个
+      text（3533 字）+ 338 个 tool_call。
+    why: |
+      必须保留：Codex 的正文可以整轮没有换行，`currentAssistantLine` 对所有事件都返回
+      同一行，`BuildTurnBlocks` 按行号排序就把全部 aux 压到正文之后。只有按「事件发生
+      时的正文字节数」锚定，才能在正文里切出正确的段。偏移只在事件发生那一刻可取，
+      事后无法还原（summary 在 item.completed 才完整，flush 时正文已经流完）；合上游
+      若丢掉，症状立刻回到「正文一坨、工具沉底」。旧条目没有 offset_set 时退回行号
+      路径，历史会话行为不变。
+    boundary: |
+      只改附着位置与编译顺序：`ExchangeAux` 增加可选的 offset/offset_set；
+      工具卡、思考、plan/todo/compact 在事件发生时记录正文字节数；`BuildTurnBlocks`
+      在全部 aux 都带偏移时按 (offset, 到达序) 排序并在正文中切口，否则维持行号
+      路径；尾刷 writer 把偏移平移到增量起点。不改 provisional 块语义、不改前端渲染、
+      不改真实会话转录、不回填历史块。
+    files:
+      - "docs/superpowers/plans/2026-12-04-codex-block-interleave.md"
+      - server/internal/session/types_aux_compact.go
+      - server/internal/session/blocks_build.go
+      - server/internal/session/blocks_build_test.go
+      - server/internal/api/usecase/session_turn_tail.go
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/usecase/session_thought_anchor.go
+      - server/internal/api/usecase/session_thought_anchor_test.go
+      - server/internal/api/usecase/session_send.go
+    tests:
+      # 偏移交错（无换行正文）、越界/多字节边界、混合锚点退回行号、
+      # 纯 provisional 事件序回归、尾刷增量平移。
+      - server/internal/session/blocks_build_test.go
+      - server/internal/api/usecase/session_turn_tail_test.go
+      - server/internal/api/usecase/session_thought_anchor_test.go
+    anchors:
+      - 'server/internal/session/types_aux_compact.go:Offset    int  `json:"offset,omitempty"`'
+      - 'server/internal/session/blocks_build.go:func buildTurnBlocksByOffset('
+      - 'server/internal/session/blocks_build.go:func auxAllHaveOffsets('
+      - 'server/internal/api/usecase/session_turn_tail.go:offset int // 开卡时的正文字节数'
+      - 'server/internal/api/usecase/session_turn_tail.go:func (s *turnStreamState) addAnchoredAux('
+      - 'server/internal/api/usecase/session_turn_tail.go:aux.Offset -= w.contentAt'
+      - 'server/internal/api/usecase/session_thought_anchor.go:offset   int    // 锚定时的正文字节数（块序用）'
+      - 'server/internal/api/usecase/session_thought_anchor_test.go:func TestThoughtAnchorKeepsStartLineWhenSummaryArrivesLate(t *testing.T) {'
