@@ -99,12 +99,12 @@ func (s *ActivityStore) ResolvePrompt(ctx context.Context, id, status, payloadJS
 	)
 	if summary != nil {
 		res, err = s.db.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, summary=?, payload_json=?, updated_at=? WHERE id=? AND status=?`,
-			status, truncateSummary(*summary), payloadJSON, now, id, ActivityStatusWaitingUser)
+			`UPDATE task_activities SET status=?, summary=?, payload_json=?, updated_at=?, completed_at=? WHERE id=? AND status=?`,
+			status, truncateSummary(*summary), payloadJSON, now, now, id, ActivityStatusWaitingUser)
 	} else {
 		res, err = s.db.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=? WHERE id=? AND status=?`,
-			status, payloadJSON, now, id, ActivityStatusWaitingUser)
+			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE id=? AND status=?`,
+			status, payloadJSON, now, now, id, ActivityStatusWaitingUser)
 	}
 	if err != nil {
 		return nil, false, err

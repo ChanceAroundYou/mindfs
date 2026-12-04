@@ -51,6 +51,9 @@ export type TaskActivity = {
   hidden?: boolean;
   created_at: string;
   updated_at?: string;
+  // 终态时刻；已完成 Agent 回复的唯一排序键。摘要/正文异步更新只改
+  // updated_at，不改 completed_at，因此气泡不会在内容落地后再次移动。
+  completed_at?: string;
 };
 
 export type TaskExecutionEngine = {

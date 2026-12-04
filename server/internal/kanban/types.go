@@ -312,6 +312,9 @@ type TaskActivity struct {
 	Hidden           bool      `json:"hidden,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at,omitempty"`
+	// CompletedAt 是终态时刻（completed/failed/cancelled），也是已完成回复的
+	// 唯一排序键。摘要/正文的后续更新只推进 UpdatedAt，不能移动活动位置。
+	CompletedAt time.Time `json:"completed_at,omitempty"`
 }
 
 type ContinueRequest struct {

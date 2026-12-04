@@ -218,9 +218,12 @@ func (s *Service) settleSupersededReply(ctx context.Context, store *TaskStore, r
 	if err := activities.UpdateStatus(ctx, activity.ID, ActivityStatusCancelled, &summary); err != nil {
 		return
 	}
+	if updated, loadErr := activities.Get(ctx, activity.ID); loadErr == nil {
+		activity = updated
+	}
 	activity.Status = ActivityStatusCancelled
 	activity.Summary = summary
-	s.broadcastActivityUpdated(activity, map[string]any{"status": ActivityStatusCancelled, "summary": summary})
+	s.broadcastActivityUpdated(activity, activityStatusChanges(activity, ActivityStatusCancelled, summary))
 	// 进度正文（"步骤 i/n"）属于运行中提示；旧轮已经结束，留着会被当成终态文案。
 	_ = activities.ClearBody(ctx, activity.ID)
 	activity.Body = ""

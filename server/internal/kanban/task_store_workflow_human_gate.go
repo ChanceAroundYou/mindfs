@@ -150,8 +150,8 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 			gateStatus = ActivityStatusCancelled
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=? WHERE task_id=? AND id=?`,
-			gateStatus, encoded, stamp, run.TaskID, gateID); err != nil {
+			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
+			gateStatus, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
 			return NodeRun{}, false, err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -274,8 +274,8 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Workf
 			return NodeRun{}, false, err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET status=?, payload_json=?, updated_at=? WHERE task_id=? AND id=?`,
-			ActivityStatusCompleted, encoded, stamp, run.TaskID, gateID); err != nil {
+			`UPDATE task_activities SET status=?, payload_json=?, updated_at=?, completed_at=? WHERE task_id=? AND id=?`,
+			ActivityStatusCompleted, encoded, stamp, stamp, run.TaskID, gateID); err != nil {
 			return NodeRun{}, false, err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {

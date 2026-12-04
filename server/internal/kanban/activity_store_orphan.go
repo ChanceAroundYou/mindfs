@@ -107,10 +107,11 @@ func (s *ActivityStore) SettleOrphanReply(ctx context.Context, id, summary strin
 	if id == "" {
 		return nil, false, errors.New("activity id required")
 	}
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE task_activities SET status = ?, summary = ?, updated_at = ?
+		`UPDATE task_activities SET status = ?, summary = ?, updated_at = ?, completed_at = ?
 		 WHERE id = ? AND status IN (?, ?)`,
-		ActivityStatusCancelled, summary, time.Now().UTC().Format(time.RFC3339Nano),
+		ActivityStatusCancelled, summary, nowStr, nowStr,
 		id, ActivityStatusPending, ActivityStatusRunning)
 	if err != nil {
 		return nil, false, err

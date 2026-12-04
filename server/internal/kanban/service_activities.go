@@ -295,7 +295,12 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 		activity.Status = status
 		activity.Summary = summary
 		activity.Body = ""
-		s.broadcastActivityUpdated(activity, map[string]any{"status": status, "summary": summary, "body": ""})
+		if updated, loadErr := activities.Get(ctx, activity.ID); loadErr == nil {
+			activity = updated
+		}
+		changes := activityStatusChanges(activity, status, summary)
+		changes["body"] = ""
+		s.broadcastActivityUpdated(activity, changes)
 	}
 	// 任务行上的结果摘要供看板/工作台卡片展示；不再有活动状态要改时也要补写，
 	// 否则升级前已结算的回复会让卡片永远停在原始需求上。

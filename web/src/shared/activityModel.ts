@@ -41,6 +41,40 @@ export function applyActivityCreated(
 }
 
 /**
+ * 活动的排序时刻，与服务端 activityOrderBy 同一语义：
+ * 已完成的 Agent 回复用 completed_at（终态时刻），其余用 created_at。
+ * 时间缺失/非法时排到最后，而不是被当成 1970 年拉到最前。
+ */
+export function activitySortTime(activity: TaskActivity): number {
+  const completedReply =
+    activity.type === "agent_reply" && activity.status === "completed";
+  // 直连/工作流回复的正文与摘要都会异步更新，只有 completed_at 不变；
+  // updated_at 不能参与排序，否则内容落地会让气泡再移动一次。
+  const raw = completedReply
+    ? activity.completed_at || activity.created_at
+    : activity.created_at;
+  const parsed = raw ? Date.parse(raw) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * 按服务端合同稳定排序；时间相同时保持传入顺序（对应服务端 rowid 决胜）。
+ * 首拉、WS 增量合并、HTTP 乐观合并后都要过这一层，保证实时与刷新同序。
+ */
+export function sortTaskActivities(
+  activities: TaskActivity[],
+): TaskActivity[] {
+  return activities
+    .map((activity, index) => ({
+      activity,
+      index,
+      at: activitySortTime(activity),
+    }))
+    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .map((item) => item.activity);
+}
+
+/**
  * 应用 `task.activity.updated` 的 changes。
  *
  * 找不到目标 id 时原样返回同一个数组 —— 调用方据此可以避免无谓重渲染，

@@ -349,7 +349,12 @@ func (s *ActivityService) finishByRunID(ctx context.Context, runID, status, summ
 	}
 	activity.Status = status
 	activity.Summary = summary
-	s.broadcastUpdated(activity, map[string]any{"status": status, "summary": summary})
+	// UpdateStatus 在库里写 completed_at；重读一次把它带进广播，前端实时排序
+	// 才能和刷新后的服务端顺序一致。
+	if updated, loadErr := s.activities.Get(ctx, activity.ID); loadErr == nil {
+		activity = updated
+	}
+	s.broadcastUpdated(activity, activityStatusChanges(activity, status, summary))
 	return nil
 }
 
@@ -365,7 +370,7 @@ func (s *ActivityService) finishActivityByID(ctx context.Context, id, status, su
 	if err != nil {
 		return err
 	}
-	s.broadcastUpdated(activity, map[string]any{"status": status, "summary": summary})
+	s.broadcastUpdated(activity, activityStatusChanges(activity, status, summary))
 	return nil
 }
 
@@ -376,7 +381,24 @@ func (s *ActivityService) failActivity(ctx context.Context, activity *TaskActivi
 	_ = s.activities.UpdateStatus(ctx, activity.ID, ActivityStatusFailed, &summary)
 	activity.Status = ActivityStatusFailed
 	activity.Summary = summary
-	s.broadcastUpdated(activity, map[string]any{"status": ActivityStatusFailed, "summary": summary})
+	// 调用方持有同一个占位指针（CreateUserActivity 会把它返回给上层），所以先
+	// 就地更新；重读只用于把库里的 completed_at 带进广播。
+	broadcast := activity
+	if updated, loadErr := s.activities.Get(ctx, activity.ID); loadErr == nil {
+		activity.CompletedAt = updated.CompletedAt
+		broadcast = updated
+	}
+	s.broadcastUpdated(broadcast, activityStatusChanges(broadcast, ActivityStatusFailed, summary))
+}
+
+// activityStatusChanges 是状态变更广播的载荷。终态要带上 completed_at：
+// 前端按它排序，丢了它实时顺序就会退回到创建时间，与刷新后的顺序分叉。
+func activityStatusChanges(activity *TaskActivity, status, summary string) map[string]any {
+	changes := map[string]any{"status": status, "summary": summary}
+	if activityStatusTerminal(status) && !activity.CompletedAt.IsZero() {
+		changes["completed_at"] = formatActivityTime(activity.CompletedAt)
+	}
+	return changes
 }
 
 func normalizeWorkflowChoice(choice string) (string, error) {

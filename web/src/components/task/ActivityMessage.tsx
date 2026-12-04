@@ -143,8 +143,19 @@ export function ActivityMessage({
   const bodyText = displayText;
   const canOpenSession = !!activity.session_key && !!onOpenSession;
   const created = parseActivityTime(activity.created_at);
-  const timeLabel = created !== null ? formatTime(activity.created_at, locale) : "";
-  const fullTime = created !== null ? formatFullTime(created, locale) : undefined;
+  // 已完成回复按 completed_at 落位（服务端排序合同），时间标签必须显示同一个
+  // 时刻，否则用户会看到「按 10:00 的位置摆着，却写着 10:05」。其他活动仍用
+  // 创建时间；完整时间 title 同时给出两者，便于追溯。
+  const completedReply =
+    activity.type === "agent_reply" && activity.status === "completed";
+  const completed = completedReply ? parseActivityTime(activity.completed_at) : null;
+  const displayTime = completed !== null ? activity.completed_at : activity.created_at;
+  const timePos = completed !== null ? completed : created;
+  const timeLabel = timePos !== null && displayTime ? formatTime(displayTime, locale) : "";
+  let fullTime = timePos !== null ? formatFullTime(timePos, locale) : undefined;
+  if (fullTime && completed !== null && created !== null && completed !== created) {
+    fullTime = `${fullTime}（${formatFullTime(created, locale)} → ${formatFullTime(completed, locale)}）`;
+  }
   const workflowName = workflowDisplayName(activity.workflow_version_id, workflowNames);
 
   // 提醒：居左正文，和 Agent 回复同一骨架（无气泡、无内边距、同样的页脚）。
@@ -170,7 +181,7 @@ export function ActivityMessage({
         <div data-testid="activity-footer" style={footerStyle}>
           <ActivityTypeTag activity={activity} color={tone} />
           {timeLabel && (
-            <time dateTime={activity.created_at} title={fullTime} style={footerItemStyle}>
+            <time dateTime={displayTime} title={fullTime} style={footerItemStyle}>
               {timeLabel}
             </time>
           )}
@@ -196,7 +207,7 @@ export function ActivityMessage({
           <div data-testid="activity-footer" style={footerStyle}>
             <ActivityTypeTag activity={activity} />
             <time
-              dateTime={activity.created_at}
+              dateTime={displayTime}
               title={fullTime}
               style={footerItemStyle}
             >
@@ -243,7 +254,7 @@ export function ActivityMessage({
             ) : null}
             <ActivityTypeTag activity={activity} />
             <time
-              dateTime={activity.created_at}
+              dateTime={displayTime}
               title={fullTime}
               style={userTimeStyle}
             >
@@ -269,7 +280,7 @@ export function ActivityMessage({
         <ActivityTypeTag activity={activity} />
         {workflowName && <span style={footerItemStyle}>{workflowName}</span>}
         {timeLabel && (
-          <time dateTime={activity.created_at} title={fullTime} style={footerItemStyle}>
+          <time dateTime={displayTime} title={fullTime} style={footerItemStyle}>
             {timeLabel}
           </time>
         )}

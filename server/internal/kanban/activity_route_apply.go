@@ -142,18 +142,21 @@ func (s *ActivityService) failUnusedRoutePlaceholder(ctx context.Context, decisi
 	if id == "" {
 		return nil
 	}
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	result, err := s.activities.db.ExecContext(ctx, `
-UPDATE task_activities SET status=?, summary=?, updated_at=?
+UPDATE task_activities SET status=?, summary=?, updated_at=?, completed_at=?
 WHERE id=? AND task_id=? AND type=? AND role=? AND status=?
   AND hidden=0 AND run_id='' AND router_decision_id='' AND body='' AND summary=''`,
-		ActivityStatusFailed, reason, time.Now().UTC().Format(time.RFC3339Nano),
+		ActivityStatusFailed, reason, nowStr, nowStr,
 		id, decision.TaskID, ActivityTypeAgentReply, RoleAgent, ActivityStatusPending)
 	if err != nil {
 		return err
 	}
 	updated, err := result.RowsAffected()
 	if err == nil && updated > 0 {
-		s.broadcastUpdatedByID(ctx, id, map[string]any{"status": ActivityStatusFailed, "summary": reason})
+		if act, loadErr := s.activities.Get(ctx, id); loadErr == nil {
+			s.broadcastUpdated(act, activityStatusChanges(act, ActivityStatusFailed, reason))
+		}
 	}
 	return err
 }

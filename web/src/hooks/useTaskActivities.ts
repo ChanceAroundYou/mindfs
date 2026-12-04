@@ -11,6 +11,7 @@ import {
   applyActivityCreated,
   applyActivityUpdated,
   parseTaskActivityPayload,
+  sortTaskActivities,
 } from "../shared/activityModel";
 import { answerTaskQuestion, createActivity, listActivities } from "../services/activities";
 import {
@@ -102,7 +103,9 @@ export function useTaskActivities(
       if (mountedRef.current) setLoading(true);
       const data = await listActivities(taskId, rootId, nodeId);
       if (!mountedRef.current) return;
-      setActivities(data);
+      // 与服务端 activityOrderBy 同一合同：首拉、WS 增量、乐观合并都走这里，
+      // 刷新与实时不会再出现两套顺序。
+      setActivities(sortTaskActivities(data));
       setError(null);
     } catch (err) {
       if (mountedRef.current) setError(errorMessage(err));
@@ -135,9 +138,11 @@ export function useTaskActivities(
       };
       if (!activityBelongsToTask(payload, taskId, rootId)) return;
       if (event.type === "task.activity.created") {
-        setActivities((prev) => applyActivityCreated(prev, payload.activity));
+        setActivities((prev) => sortTaskActivities(applyActivityCreated(prev, payload.activity)));
       } else if (event.type === "task.activity.updated") {
-        setActivities((prev) => applyActivityUpdated(prev, payload.activity_id, payload.changes));
+        setActivities((prev) =>
+          sortTaskActivities(applyActivityUpdated(prev, payload.activity_id, payload.changes)),
+        );
       }
     });
     return unsubscribe;
@@ -189,7 +194,7 @@ export function useTaskActivities(
         setActivities((prev) => {
           let next = applyActivityCreated(prev, result.user_activity);
           if (result.agent_activity) next = applyActivityCreated(next, result.agent_activity);
-          return next;
+          return sortTaskActivities(next);
         });
       } catch (err) {
         // 用户主动取消上传不是错误：保留草稿，不写红色错误条。
@@ -236,10 +241,10 @@ export function useTaskActivities(
         }
         // 乐观收口：WS 回声到达前先让卡片退出等待态，避免用户重复点击。
         setActivities((prev) =>
-          applyActivityUpdated(prev, activity.id, {
+          sortTaskActivities(applyActivityUpdated(prev, activity.id, {
             status: "completed",
             payload_json: JSON.stringify({ ...payload, answers }),
-          }),
+          })),
         );
       } catch (err) {
         setPromptError(errorMessage(err));
@@ -269,10 +274,10 @@ export function useTaskActivities(
           nodeId,
         );
         setActivities((prev) =>
-          applyActivityUpdated(prev, activity.id, {
+          sortTaskActivities(applyActivityUpdated(prev, activity.id, {
             status: decision === "approve" ? "completed" : "cancelled",
             payload_json: JSON.stringify({ ...payload, decision }),
-          }),
+          })),
         );
       } catch (err) {
         setPromptError(errorMessage(err));
@@ -296,7 +301,9 @@ export function useTaskActivities(
           { activityId: activity.id, decision, note },
           nodeId,
         );
-        setActivities((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
+        setActivities((prev) =>
+          sortTaskActivities(prev.map((entry) => (entry.id === updated.id ? updated : entry))),
+        );
       } catch (err) {
         setPromptError(errorMessage(err));
         throw err;

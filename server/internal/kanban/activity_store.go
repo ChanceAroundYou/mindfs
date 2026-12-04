@@ -23,7 +23,7 @@ import (
 //   - status/summary 在 Go 层用空串表示「无」，不建 CHECK 约束：存量活动类型
 //     （user_comment/attention/merge_conflict 等）超出计划的枚举，硬约束会
 //     直接拒绝现网写入。
-const activitySelectColumns = "id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, status, summary, severity, class, run_id, node_run_id, session_key, payload_json, tool_use_id, reply_to_id, router_decision_id, purpose, ordinal, hidden, created_at, updated_at"
+const activitySelectColumns = "id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, status, summary, severity, class, run_id, node_run_id, session_key, payload_json, tool_use_id, reply_to_id, router_decision_id, purpose, ordinal, hidden, created_at, updated_at, completed_at"
 
 var (
 	// ErrActivityNotFound 表示按 id 找不到活动。
@@ -79,6 +79,9 @@ func migrateTaskActivities(db *sql.DB) error {
 		`ALTER TABLE task_activities ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE task_activities ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE task_activities ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`,
+		// 终态时刻：已完成回复的唯一排序键。摘要/正文的后续 CAS 只推进 updated_at，
+		// 不能改写 completed_at，否则同一气泡会在列表里再移动一次。
+		`ALTER TABLE task_activities ADD COLUMN completed_at TEXT NOT NULL DEFAULT ''`,
 		// 输出水位（W3-1，见 turn_watermark.go）：这一轮最后一次真的吐出内容帧的时刻。
 		// 只在内存里判定，这一列供诊断与跨进程可见。
 		`ALTER TABLE task_activities ADD COLUMN last_output_at TEXT NOT NULL DEFAULT ''`,
@@ -95,6 +98,15 @@ func migrateTaskActivities(db *sql.DB) error {
 UPDATE task_activities
 SET purpose = CASE WHEN run_id <> '' THEN 'result' ELSE 'reply' END
 WHERE type = 'agent_reply' AND purpose = ''`); err != nil {
+		return err
+	}
+	// 存量终态行按升级前的排序语义回填完成时刻：旧合同用 updated_at 排已完成回复，
+	// 这里取同一个值，升级瞬间顺序不变；非终态行保持空串，完成时再写。
+	if _, err := db.Exec(`
+UPDATE task_activities
+SET completed_at = CASE WHEN updated_at <> '' THEN updated_at ELSE created_at END
+WHERE completed_at = '' AND status IN (?, ?, ?)`,
+		ActivityStatusCompleted, ActivityStatusFailed, ActivityStatusCancelled); err != nil {
 		return err
 	}
 	_, err := db.Exec(`
@@ -137,8 +149,13 @@ func (s *ActivityStore) insert(ctx context.Context, activity *TaskActivity, igno
 	if activity.UpdatedAt.IsZero() {
 		activity.UpdatedAt = activity.CreatedAt
 	}
-	query := `INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, status, summary, severity, class, run_id, node_run_id, session_key, payload_json, tool_use_id, reply_to_id, router_decision_id, purpose, ordinal, hidden, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	// 已终态的行直接落库时（恢复/导入/兼容旧调用）也要有完成时刻；它来自
+	// UpdatedAt，因为这类调用没有单独的完成时间可传。
+	if activity.CompletedAt.IsZero() && activityStatusTerminal(activity.Status) {
+		activity.CompletedAt = activity.UpdatedAt
+	}
+	query := `INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, workflow_choice, workflow_version_id, status, summary, severity, class, run_id, node_run_id, session_key, payload_json, tool_use_id, reply_to_id, router_decision_id, purpose, ordinal, hidden, created_at, updated_at, completed_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if ignoreConflict {
 		query += ` ON CONFLICT(task_id,id) DO NOTHING`
 	}
@@ -148,7 +165,8 @@ func (s *ActivityStore) insert(ctx context.Context, activity *TaskActivity, igno
 		truncateSummary(activity.Summary), activity.Severity, activity.Class, activity.RunID, activity.NodeRunID, activity.SessionKey,
 		activity.PayloadJSON, activity.ToolUseID,
 		activity.ReplyToID, activity.RouterDecisionID, activity.Purpose, activity.Ordinal, boolToInt(activity.Hidden),
-		activity.CreatedAt.Format(time.RFC3339Nano), activity.UpdatedAt.Format(time.RFC3339Nano))
+		activity.CreatedAt.Format(time.RFC3339Nano), activity.UpdatedAt.Format(time.RFC3339Nano),
+		formatActivityTime(activity.CompletedAt))
 	if err != nil {
 		return false, err
 	}
@@ -250,9 +268,13 @@ func (s *ActivityStore) ListIncludingHidden(ctx context.Context, taskID string) 
 // 回复占位在回合开始就落库，回合中途产生的提问卡/审批卡创建时间更晚，只看
 // 创建时间会让卡片沉到回复下面（线上 llmux 任务 #20）。未完成的回复没有可依
 // 的完成时间，仍留在创建位置，避免回合进行中的时间线跳动。时间列是 RFC3339Nano
-// 文本，字典序即时间序；updated_at 为空的历史行回落到 created_at。
-const activityOrderBy = ` ORDER BY CASE WHEN type = 'agent_reply' AND status = 'completed' AND updated_at <> ''
-		THEN updated_at ELSE created_at END ASC, rowid ASC`
+// 文本，字典序即时间序。
+//
+// 已完成回复排序用 completed_at（终态时刻），不用 updated_at：摘要/正文的异步
+// 写入都会推进 updated_at，用它会让同一气泡在内容更新后再移动一次。历史行
+// completed_at 为空时回落到 created_at（迁移已按旧语义回填，这里兜底）。
+const activityOrderBy = ` ORDER BY CASE WHEN type = 'agent_reply' AND status = 'completed'
+			THEN COALESCE(NULLIF(completed_at, ''), created_at) ELSE created_at END ASC, rowid ASC`
 
 func (s *ActivityStore) list(ctx context.Context, taskID string, includeHidden bool) ([]*TaskActivity, error) {
 	query := `SELECT ` + activitySelectColumns + ` FROM task_activities WHERE task_id = ?`
@@ -322,7 +344,8 @@ func (s *ActivityStore) CompletedWorkflowRepliesWithoutSummary(ctx context.Conte
 }
 
 // UpdateStatus 更新 Agent 回复的状态与总结，并推进 updated_at。
-// summary 为 nil 时保留原总结。
+// summary 为 nil 时保留原总结。进入终态时同时写 completed_at；它只写一次，
+// 后续摘要/正文更新不再改动。
 func (s *ActivityStore) UpdateStatus(ctx context.Context, id string, status string, summary *string) error {
 	status = strings.TrimSpace(status)
 	if !activityStatuses[status] {
@@ -330,11 +353,25 @@ func (s *ActivityStore) UpdateStatus(ctx context.Context, id string, status stri
 	}
 	id = strings.TrimSpace(id)
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	completedAt := ""
+	if activityStatusTerminal(status) {
+		completedAt = nowStr
+	}
 	var (
 		res sql.Result
 		err error
 	)
-	if summary != nil {
+	if activityStatusTerminal(status) {
+		if summary != nil {
+			res, err = s.db.ExecContext(ctx,
+				`UPDATE task_activities SET status = ?, summary = ?, updated_at = ?, completed_at = ? WHERE id = ?`,
+				status, truncateSummary(*summary), nowStr, completedAt, id)
+		} else {
+			res, err = s.db.ExecContext(ctx,
+				`UPDATE task_activities SET status = ?, updated_at = ?, completed_at = ? WHERE id = ?`,
+				status, nowStr, completedAt, id)
+		}
+	} else if summary != nil {
 		res, err = s.db.ExecContext(ctx,
 			`UPDATE task_activities SET status = ?, summary = ?, updated_at = ? WHERE id = ?`,
 			status, truncateSummary(*summary), nowStr, id)
@@ -452,6 +489,7 @@ func scanActivityRecord(row scanner) (*TaskActivity, error) {
 		a                TaskActivity
 		hidden           int
 		created, updated string
+		completed        string
 	)
 	if err := row.Scan(
 		&a.ID, &a.TaskID, &a.RootID, &a.Type, &a.Author, &a.Role, &a.Body,
@@ -459,13 +497,14 @@ func scanActivityRecord(row scanner) (*TaskActivity, error) {
 		&a.Class, &a.RunID, &a.NodeRunID, &a.SessionKey,
 		&a.PayloadJSON, &a.ToolUseID,
 		&a.ReplyToID, &a.RouterDecisionID, &a.Purpose, &a.Ordinal, &hidden,
-		&created, &updated,
+		&created, &updated, &completed,
 	); err != nil {
 		return nil, err
 	}
 	a.Hidden = hidden != 0
 	a.CreatedAt = parseActivityTime(created)
 	a.UpdatedAt = parseActivityTime(updated)
+	a.CompletedAt = parseActivityTime(completed)
 	return &a, nil
 }
 
@@ -482,4 +521,22 @@ func parseActivityTime(raw string) time.Time {
 		return time.Time{}
 	}
 	return parsed
+}
+
+// formatActivityTime 把可选时间写成表里的 TEXT 表示；零值写空串。
+func formatActivityTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// activityStatusTerminal 报告状态是否已经收口。只有终态写 completed_at。
+func activityStatusTerminal(status string) bool {
+	switch status {
+	case ActivityStatusCompleted, ActivityStatusFailed, ActivityStatusCancelled:
+		return true
+	default:
+		return false
+	}
 }
