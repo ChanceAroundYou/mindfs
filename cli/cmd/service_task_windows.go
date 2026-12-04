@@ -54,7 +54,7 @@ func runRegisterService(args []string) error {
 	flags := flag.NewFlagSet("register-service", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	resultFlag := flags.String("result", "", "write the JSON result to this file")
-	addrFlag := flags.String("addr", "0.0.0.0:7332", "listen address for the service")
+	addrFlag := flags.String("addr", "", "listen address; empty means read config.addr")
 	if err := flags.Parse(args); err != nil {
 		return errors.New("usage: mindfs --register-service [--result FILE] [--addr HOST:PORT]")
 	}

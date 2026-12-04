@@ -166,23 +166,30 @@ func functionBody(t *testing.T, script, name string) string {
 func TestWindowsInstallerNodeNameComesAfterFiles(t *testing.T) {
 	script := readInstallerScript(t)
 	inst := strings.Index(script, "MUI_PAGE_INSTFILES")
-	nodePage := strings.Index(script, "Page custom NodeNamePageShow")
+	nodePage := strings.Index(script, "Page custom PairingPageShow")
 	finish := strings.Index(script, "MUI_PAGE_FINISH")
 	if inst < 0 || nodePage < 0 || finish < 0 {
-		t.Fatal("安装器缺少节点名页面")
+		t.Fatal("安装器缺少主控配对页面")
 	}
 	if !(inst < nodePage && nodePage < finish) {
-		t.Fatal("节点名页面必须排在 INSTFILES 之后、FINISH 之前：查重要调用已安装的 exe")
+		t.Fatal("配对页面必须排在 INSTFILES 之后、FINISH 之前：查重要调用已安装的 exe")
 	}
-	for _, needle := range []string{"--check-node-name", "--set-node-name", "--init-config"} {
+	for _, needle := range []string{"--verify-primary", "--apply-pairing", "--token-file", "--init-config"} {
 		if !strings.Contains(script, needle) {
 			t.Fatalf("安装器没有调用 %s", needle)
 		}
 	}
+	// 密钥不能经进程参数传递：安装器必须把 token 写成临时文件，不能内联 --token。
+	if strings.Contains(script, `--token "`) || strings.Contains(script, "--token $") {
+		t.Fatal("安装器把 token 直接放在命令行参数里")
+	}
+	if !strings.Contains(script, "WritePairToken") {
+		t.Fatal("安装器没有把令牌落成临时文件")
+	}
 	// 安装已完成，Back 会重跑安装段；页面必须禁用 Back。
 	if !strings.Contains(script, "GetDlgItem $0 $HWNDPARENT 3") ||
 		!strings.Contains(script, "EnableWindow $0 0") {
-		t.Fatal("节点名页面没有禁用 Back")
+		t.Fatal("配对页面没有禁用 Back")
 	}
 }
 

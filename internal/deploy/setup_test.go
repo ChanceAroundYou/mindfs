@@ -183,11 +183,23 @@ func TestBuildSetupTaskXMLRequiresInputs(t *testing.T) {
 			t.Fatalf("BuildSetupTaskXML(%+v) accepted empty input", c)
 		}
 	}
-	// 缺省值必须填上，否则装出来的是一个监听 0.0.0.0:7332 之外的端口的任务。
+	// 缺省不写 --addr：监听地址的唯一来源是 config.addr（安装器写入 0.0.0.0:7331），
+	// 任务再钉一个固定值就会和桌面壳/托盘读到的不一致。
 	if xml, err := BuildSetupTaskXML(SetupTaskOptions{UserSID: "S-1", Binary: `C:\b.exe`}); err != nil {
 		t.Fatalf("xml: %v", err)
-	} else if !strings.Contains(xml, `--addr 0.0.0.0:7332`) {
-		t.Fatalf("default addr missing from %q", xml)
+	} else {
+		if !strings.Contains(xml, `>--internal-autostart<`) {
+			t.Fatalf("default arguments = --internal-autostart only, got %q", xml)
+		}
+		if strings.Contains(xml, `--addr`) {
+			t.Fatalf("task XML must not hardcode --addr without an explicit option, got %q", xml)
+		}
+	}
+	// 显式传入时才写 --addr，用于特殊部署。
+	if xml, err := BuildSetupTaskXML(SetupTaskOptions{UserSID: "S-1", Binary: `C:\b.exe`, Addr: "0.0.0.0:7444"}); err != nil {
+		t.Fatalf("xml: %v", err)
+	} else if !strings.Contains(xml, `--addr 0.0.0.0:7444`) {
+		t.Fatalf("explicit addr missing from %q", xml)
 	}
 }
 
@@ -339,6 +351,25 @@ func TestApplySetupConfigRejectsNonObjectSections(t *testing.T) {
 		if err := ApplySetupConfig(bad); err == nil {
 			t.Fatalf("ApplySetupConfig(%#v) overwrote a non-object section", bad)
 		}
+	}
+}
+
+// addr 是监听的唯一来源：全新安装必须补 0.0.0.0:7331，升级安装必须保留用户改过的值。
+func TestApplySetupConfigAddr(t *testing.T) {
+	fresh := map[string]any{}
+	if err := ApplySetupConfig(fresh); err != nil {
+		t.Fatalf("apply fresh: %v", err)
+	}
+	if fresh["addr"] != "0.0.0.0:7331" {
+		t.Fatalf("fresh install addr = %#v, want 0.0.0.0:7331", fresh["addr"])
+	}
+
+	upgrade := map[string]any{"addr": "10.0.0.5:7000"}
+	if err := ApplySetupConfig(upgrade); err != nil {
+		t.Fatalf("apply upgrade: %v", err)
+	}
+	if upgrade["addr"] != "10.0.0.5:7000" {
+		t.Fatalf("upgrade overwrote user addr: %#v", upgrade["addr"])
 	}
 }
 

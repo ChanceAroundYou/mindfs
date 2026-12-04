@@ -132,9 +132,14 @@ func SetupPathsFor(localAppData, roamingAppData string) (SetupPaths, error) {
 }
 
 // SetupConfigMutation 是安装器对 config.json 的一次写入。
+//
+// OnlyIfAbsent 用于「给新安装补默认值，但不覆盖用户已有选择」的键（目前是 addr）：
+// 安装器应当把边控端监听地址写进配置，让服务、桌面壳、托盘都从同一处读；但升级安装
+// 时用户可能已经把 addr 改成别的值，这时必须以用户为准。
 type SetupConfigMutation struct {
-	Path  []string
-	Value any
+	Path         []string
+	Value        any
+	OnlyIfAbsent bool
 }
 
 // SetupConfigMutations 是安装器要写的全部键。抽成纯数据是为了能在 Linux 上验：
@@ -146,10 +151,14 @@ type SetupConfigMutation struct {
 //   - update.auto_install = true **只在这里打开**（代码默认 false）：Unix 侧静默
 //     重启会停死服务，所以这个开关不属于通用推荐值，只属于「这台机器是 Windows
 //     边控端」这个事实。
+//   - addr = "0.0.0.0:7331" 是**监听地址的唯一来源**：计划任务不再硬编码 --addr，
+//     服务、桌面壳、托盘都读这份配置。缺省 127.0.0.1:7331 只适合主控/一般 worker，
+//     边控端必须绑全网卡才能被其它节点访问。OnlyIfAbsent：升级时用户改过就保留。
 func SetupConfigMutations() []SetupConfigMutation {
 	return []SetupConfigMutation{
 		{Path: []string{"control_sync", "role"}, Value: "edge"},
 		{Path: []string{"update", "auto_install"}, Value: true},
+		{Path: []string{"addr"}, Value: "0.0.0.0:7331", OnlyIfAbsent: true},
 	}
 }
 
@@ -177,7 +186,13 @@ func ApplySetupConfig(doc map[string]any) error {
 			}
 			cur = child
 		}
-		cur[m.Path[len(m.Path)-1]] = m.Value
+		last := m.Path[len(m.Path)-1]
+		if m.OnlyIfAbsent {
+			if existing, ok := cur[last]; ok && existing != nil {
+				continue
+			}
+		}
+		cur[last] = m.Value
 	}
 	return nil
 }
@@ -187,7 +202,7 @@ type SetupTaskOptions struct {
 	TaskName string // 缺省 mindfs
 	UserSID  string // 运行期求出来的当前用户 SID，形如 S-1-5-21-...-1001
 	Binary   string // 绝对路径
-	Addr     string // 监听地址，缺省 0.0.0.0:7332
+	Addr     string // 监听地址；留空则不写 --addr，服务改读 config.addr
 }
 
 // BuildSetupTaskXML 生成 schtasks /create /xml 吃的那份任务定义。
@@ -217,10 +232,14 @@ func BuildSetupTaskXML(opt SetupTaskOptions) (string, error) {
 		return "", errors.New("task XML needs the binary path")
 	}
 	addr := strings.TrimSpace(opt.Addr)
-	if addr == "" {
-		addr = "0.0.0.0:7332"
-	}
 	esc := func(s string) string { return escapeXMLText(s) }
+	// addr 留空就**不写 --addr**：服务会读 config.addr（安装器写入 0.0.0.0:7331）。
+	// 这是监听地址的单一来源 —— 桌面壳/托盘改配置后重启即可生效，不会出现
+	// 「任务里钉死 7332、壳按 7331 去连」的错位。
+	arguments := "--internal-autostart"
+	if addr != "" {
+		arguments += " --addr " + esc(addr)
+	}
 	return strings.Join([]string{
 		`<?xml version="1.0" encoding="UTF-16"?>`,
 		`<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">`,
@@ -259,7 +278,7 @@ func BuildSetupTaskXML(opt SetupTaskOptions) (string, error) {
 		`  <Actions Context="Author">`,
 		`    <Exec>`,
 		`      <Command>` + esc(bin) + `</Command>`,
-		`      <Arguments>--internal-autostart --addr ` + esc(addr) + `</Arguments>`,
+		`      <Arguments>` + arguments + `</Arguments>`,
 		`    </Exec>`,
 		`  </Actions>`,
 		`</Task>`,

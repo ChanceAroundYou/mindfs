@@ -35,6 +35,30 @@ func handleCLICommands(args []string) bool {
 		}
 		return true
 	}
+	// 安装向导预填：读本机现有 pairing 状态（是否已配对、主控地址、节点名）。
+	if handled, err := runInstallStateCommand(args); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return true
+	}
+	// 安装向导的主控验证与身份写入。--verify-primary 只验证不落盘（「验证」按钮），
+	// --apply-pairing 写主控地址与节点名（「下一步」）。
+	if handled, err := runVerifyPrimaryCommand(args); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return true
+	}
+	if handled, err := runApplyPairingCommand(args); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return true
+	}
 	if handled, err := runServiceTaskCommand(args); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

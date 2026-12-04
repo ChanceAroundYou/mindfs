@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `controller` | 主控 | 权威控制面 + 前端 + 数据面 + relay hub + 节点登记 | **本机**（`home`，127.0.0.1:7331） |
 | `worker` | 运行节点 | 仅数据面、可拨出 relay；控制面与静态资源一律 403 | **wsl / fn**（7331） |
-| `edge` | 边控 | 前端 + 控制面副本/代理 + 数据面、可拨出 relay、可被提升 | **pc**（Windows 边控端，0.0.0.0:7332） |
+| `edge` | 边控 | 前端 + 控制面副本/代理 + 数据面、可拨出 relay、可被提升 | **pc**（Windows 边控端，监听 config.addr，缺省 0.0.0.0:7331） |
 
 一个账户最多一台 controller。worker 可拨 relay 收任务，但不因此获得控制面；edge 的副本
 不是第二份真相。前端只读 `/health.role` 判角色，不能用 `GET /` 403 推断。
@@ -22,7 +22,7 @@
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `pc-wsl` | `worker` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `fn` | `worker` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端（旧称 pc-win） | `ssh pc` → 宿主 / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `0.0.0.0:7332` | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-pcwin.sh` |
+| **pc** | 同台物理 PC 的 Windows 边控端（旧称 pc-win） | `ssh pc` → 宿主 / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `config.addr`（安装器写 `0.0.0.0:7331`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-pcwin.sh` |
 
 「本机」不是 PC：**PC = WSL 所在的 Windows 物理机**（`ssh pc` → 宿主；`ssh wsl` → WSL）。
 pc 是边控端，不是 worker：控制面请求经配对通道到主控，但分发路径与两个 worker 相同

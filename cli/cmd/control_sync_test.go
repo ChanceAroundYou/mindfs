@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mindfs/internal/profile"
@@ -250,5 +252,72 @@ func TestEffectiveConfigPathPrefersExplicitFlag(t *testing.T) {
 	}
 	if got := effectiveConfigPath("   "); got != want {
 		t.Fatalf("空白 -config 应按未提供处理，got %q", got)
+	}
+}
+
+// 安装向导预填：本机已配对时 state 必须如实报出来（NSIS 据此允许留空跳过）。
+func TestInstallStateReportsExistingPairing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	root := filepath.Join(dir, "mindfs")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"control_sync":{"primary_url":"https://home.example/mindfs"},"node":{"name":"书房 PC"}}`
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "control_sync.token"), []byte("0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "state.txt")
+	handled, err := runInstallStateCommand([]string{"--install-state", "--out", out})
+	if !handled || err != nil {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{"paired=1", "has_token=1", "primary_url=https://home.example/mindfs", "node_name=书房 PC"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("state 缺 %q：%q", want, text)
+		}
+	}
+}
+
+// 没有 token 时不能报 paired —— 否则向导会放行一台实际还没配上的机器。
+func TestInstallStateWithoutTokenIsNotPaired(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	root := filepath.Join(dir, "mindfs")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"control_sync":{"primary_url":"https://home.example/mindfs"}}`
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "state.txt")
+	if _, err := runInstallStateCommand([]string{"--install-state", "--out", out}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(out)
+	if strings.Contains(string(raw), "paired=1") {
+		t.Fatalf("没有 token 却报 paired：%q", string(raw))
+	}
+	if !strings.Contains(string(raw), "primary_url=https://home.example/mindfs") {
+		t.Fatalf("仍应带出已配主控地址：%q", string(raw))
+	}
+}
+
+// token 留空且本机没有 token 文件时，「验证」必须报错，不能静默放行。
+func TestVerifyPrimaryWithoutAnyTokenFails(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	err := verifyPrimary(context.Background(), "http://127.0.0.1:1", "", "", "")
+	if err == nil || !strings.Contains(err.Error(), "token") {
+		t.Fatalf("err=%v，缺 token 时应明确报错", err)
 	}
 }
