@@ -41,7 +41,7 @@ function Resolve-ServiceAddr {
             }
         } catch { }
     }
-    return "127.0.0.1:7332"
+    return "127.0.0.1:7331"
 }
 
 function Get-ServiceBase {
