@@ -21032,3 +21032,28 @@ groups:
       - "web/src/components/task/ActivityMessage.tsx:if (role === \"agent\" && !displayText"
       - "web/src/components/task/ActivityMessage.tsx:const systemBodyStyle"
       - "web/src/components/task/ConversationView.tsx:textAlign: \"left\""
+  - id: G-VT
+    title: "Codex 子代理：把 subAgentActivity 接进子会话树（列表可见 + 进度实时）"
+    kind: fix
+    symptom: "pc-wsl 上项目「风电可微世界模型」的会话 1795874916-a3f999f9475b 派出了几十个子代理，MindFS 里一个都看不到、也没有任何进度：session-list.db 里当天没有新增子会话行，父会话块流里只有 tool=wait 的协作卡片，服务日志持续刷 `unhandled.item.started raw={\"type\":\"item.started\",\"item\":{\"type\":\"subAgentActivity\"}}`。"
+    why: >-
+      codex 0.172 的 multi-agent 直播协议不再把 spawnAgent 作为
+      collabAgentToolCall 下发（父线程只剩 tool=wait 且 receiver_thread_ids
+      为空），子代理的出生与收尾只走 subAgentActivity 条目，agentThreadId 是
+      唯一可用的子线程 id。不映射它，ensureSubagentSessions 永远拿不到 receiver，
+      不建子会话行、不订阅子线程，子代理在会话树里整体消失；合上游时丢掉这条
+      映射会原样复发。
+    boundary: "只补 codex 直播事件到子会话链路的映射与准入：subAgentActivity 映射、receiver 提取、已结束调用不再起订阅。不改导入路径、不改 codex 协议版本、不支持嵌套子代理（实测今日 97 个子代理全部 depth=1）。"
+    files:
+      - "server/internal/agent/codex/session_tools_extra.go"
+      - "server/internal/agent/codex/session_tools_subagent.go"
+      - "server/internal/agent/codex/session_tools_subagent_test.go"
+      - "server/internal/api/usecase/session_subagent_stream.go"
+      - "server/internal/api/usecase/session_subagent_activity_test.go"
+    tests:
+      - "server/internal/agent/codex/session_tools_subagent_test.go"
+      - "server/internal/api/usecase/session_subagent_activity_test.go"
+    anchors:
+      - "server/internal/agent/codex/session_tools_extra.go:case \"subAgentActivity\":"
+      - "server/internal/agent/codex/session_tools_subagent.go:func mapSubAgentActivity"
+      - "server/internal/api/usecase/session_subagent_stream.go:func subagentReceiverThreadIDs"
