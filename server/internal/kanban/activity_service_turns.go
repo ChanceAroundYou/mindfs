@@ -54,7 +54,8 @@ func (s *ActivityService) ensureAgentActivity(ctx context.Context, task Task, ch
 
 // beginDirectAgent 是「纯对话模式」的一轮：占位回复已落库（或新插），把这一轮
 // 交给直连执行端口。没有端口就显式失败，绝不留下永久 pending。
-func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body string, placeholder *TaskActivity, choice string) (*TaskActivity, error) {
+// agentOverride 是用户在输入栏显式选择的 Agent；空值沿用主会话既有绑定。
+func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body string, placeholder *TaskActivity, choice, agentOverride string) (*TaskActivity, error) {
 	agentAct, err := s.ensureAgentActivity(ctx, task, choice, placeholder)
 	if err != nil {
 		return nil, err
@@ -76,7 +77,7 @@ func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body 
 		return agentAct, nil
 	}
 	s.runTurn(ctx, func(ctx context.Context) {
-		s.executeDirectActivity(ctx, agentAct, task, body)
+		s.executeDirectActivity(ctx, agentAct, task, body, agentOverride)
 	})
 	return agentAct, nil
 }
@@ -113,14 +114,14 @@ func (s *ActivityService) prepareUserTurn(ctx context.Context, task Task, supers
 // 直连回合没有 WorkflowRun 可以投影任务状态：只改活动状态的话任务会一直停在
 // pending，界面左上角就会「明明在执行还是待开始」。回合开始时把任务投影为
 // running，结束后恢复空闲（pending / 原来的 waiting_user）。
-func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *TaskActivity, task Task, body string) {
+func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *TaskActivity, task Task, body, agentOverride string) {
 	restore := s.beginTurnTaskStatus(ctx, task.ID)
 	defer restore()
 
 	_ = s.activities.UpdateStatus(ctx, agentAct.ID, ActivityStatusRunning, nil)
 	s.broadcastUpdatedByID(ctx, agentAct.ID, map[string]any{"status": ActivityStatusRunning})
 
-	text, err := s.directExecutor.RunDirectActivity(ctx, task, body)
+	text, err := runDirectActivity(ctx, s.directExecutor, task, body, agentOverride)
 	if err == nil {
 		// 「成功但什么都没说」不是完成：用户看到的是一条空回复。harness 的错误行
 		// （Prompt is too long 之类）也一样——它是故障，不是这一轮的答案。
@@ -166,6 +167,23 @@ func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *T
 	}
 }
 
+// runDirectActivity 调直连端口。显式选择了 Agent 时要求端口支持按轮覆盖；
+// 不支持就明确失败，避免「用户选了 codex、实际还是 claude」的静默换人。
+func runDirectActivity(ctx context.Context, executor ActivityDirectExecutor, task Task, body, agentOverride string) (string, error) {
+	if executor == nil {
+		return "", errors.New("direct executor not configured")
+	}
+	agent := strings.TrimSpace(agentOverride)
+	if agent == "" {
+		return executor.RunDirectActivity(ctx, task, body)
+	}
+	withAgent, ok := executor.(ActivityDirectExecutorWithAgent)
+	if !ok {
+		return "", errors.New("direct executor does not support an agent override")
+	}
+	return withAgent.RunDirectActivityWithAgent(ctx, task, body, agent)
+}
+
 // SetReplySummarizer 装配「直连回复落库后补短总结」的端口。装配期调用一次。
 func (s *ActivityService) SetReplySummarizer(
 	fn func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string),
@@ -202,6 +220,7 @@ func (s *ActivityService) beginWorkflowRun(
 	versionID *string,
 	userActivityID string,
 	placeholder *TaskActivity,
+	agentOverride string,
 ) (*TaskActivity, error) {
 	agentAct, err := s.ensureAgentActivity(ctx, task, choice, placeholder)
 	if err != nil {
@@ -214,7 +233,7 @@ func (s *ActivityService) beginWorkflowRun(
 	// 直连回合，至少还能回答与干活。显式指定版本的留言同样满足不了，一并降级。
 	if s.directExecutor != nil && !s.hasWorkflowLibrary(ctx) {
 		log.Printf("[workflow] no workflow library on this node, falling back to direct turn task=%s choice=%s", task.ID, choice)
-		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled)
+		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride)
 	}
 	// workflow 回合除了守 D3，还要把停在 waiting_user 的旧 Run 冻结掉：
 	// 否则新建 Run 会被绑定守卫拒绝，或者建成一条 driver 永不推进的僵尸 Run。

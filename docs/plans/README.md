@@ -12,6 +12,8 @@ TODOs or baselines.
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
+- [任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择](../superpowers/plans/2026-12-04-task-panel-composer-controls.md) — Plan 2026-12-04，Scope: G-VU。用户要求：① 输入栏底部胶囊合并成执行详情/监管记录两颗，完成证据并入执行详情；② 首行输入不再因控件行出现而布局跳变；③ 顶部控制栏提供 Router 会话直达入口，仍走普通会话视图且不改动权限/列表过滤；④ 任务顶栏不再重复显示状态；⑤ 输入栏复用 AgentSelector，并把本轮 Agent 选择写入留言 payload 后沿 direct/workflow fallback/监管重试传递。定向 Go/前端测试通过；未 push、未部署、未重启。
+
 - [活动流一致性：回复展示稳定、排序统一、结算与体检修正](../superpowers/plans/2026-12-04-activity-stream-consistency.md) — Plan 2026-12-04，Scope: G-VO / G-VP / G-VQ / G-VR / G-VS。用户批准范围 3：① 直连完成回复正文固定为原文，压缩摘要只进任务卡；② 新增 `completed_at` 统一前后端活动排序；③ 修复直连无 Run 时 record_acceptance 报错；④ 健康提示改为「未观察到新输出」；⑤ step_observed 作为已知非调度事件消费。实施完成：`go test ./server/internal/kanban/` 全量通过，`web` 测试与 `tsc` 通过，`go run ./scripts/check-upstream` 通过；未 push、未部署、未重启。
 
 - [任务面板：系统行左对齐、去掉空占位、Router 先回复再交付](../superpowers/plans/2026-12-04-router-opening-say-and-system-alignment.md) — Plan 2026-12-04，Scope: G-VL。用户要求：① 系统事件不再居中；② 不显示「正在回复中」占位，没有正文就不渲染；③ Router 派发前先用一句话说明目标与去向。前端把手系统行并入 Agent 左对齐骨架、空 pending/running 行直接不渲染；后端新增开场白规则，`isOpeningSay` 保留派发轮首条 say，顺序归一保证 say 先于执行动作。定向 Go/前端测试通过；未 push、未部署、未重启。

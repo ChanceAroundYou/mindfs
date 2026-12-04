@@ -43,6 +43,8 @@ export type UseTaskActivitiesResult = {
     workflowChoice: WorkflowChoice,
     workflowVersionId?: string,
     attachments?: ComposerAttachment[],
+    /** 本轮显式选择的 Agent；空值表示沿用主会话既有 Agent。 */
+    agent?: string,
   ) => Promise<void>;
   sending: boolean;
   sendError: string | null;
@@ -154,6 +156,7 @@ export function useTaskActivities(
       workflowChoice: WorkflowChoice,
       workflowVersionId?: string,
       attachments: ComposerAttachment[] = [],
+      agent?: string,
     ) => {
       try {
         setSending(true);
@@ -186,6 +189,7 @@ export function useTaskActivities(
             body: payload,
             workflow_choice: workflowChoice,
             workflow_version_id: workflowVersionId,
+            ...(agent ? { agent } : {}),
           },
           nodeId,
         );

@@ -91,7 +91,7 @@ func TestDirectTurnSummaryIsDigestNotRawNarration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestEmptyDirectTurnIsRecordedAsFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestHarnessErrorTextIsScrubbed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}

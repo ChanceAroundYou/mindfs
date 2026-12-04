@@ -426,6 +426,7 @@ drawer={<
       selectedKanbanTask={selectedKanbanTask}
       setSelectedKanbanTaskId={setSelectedKanbanTaskId}
       taskDetailsById={taskDetailsById}
+      agents={availableAgents}
       />
       <ApkUpdatePrompt />
       <SyncConflictPanel />

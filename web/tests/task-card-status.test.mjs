@@ -207,7 +207,11 @@ assert.doesNotMatch(
   /#[0-9a-fA-F]{3,8}\b/,
   "the status helper must not hardcode hex — light/dark themes each supply their own value",
 );
-assert.match(panel, /taskStatusColor\(task\.status\)/, "the detail panel reads the shared status color");
+const taskRunEntry = read("src/components/task/RunViewEntry.tsx");
+// 任务详情顶栏不再展示状态色/状态名（2026-12-04 用户要求）：状态仍由看板卡片与执行详情承担。
+assert.doesNotMatch(panel, /taskStatusColor/, "the detail panel header must not read the status color");
+assert.match(read("src/components/task/TaskCardRows.tsx"), /taskStatusColor\(task\.status \|\| ""\)/, "the kanban card reads the shared status color");
+assert.match(taskRunEntry, /taskStatusColor\(status\)/, "the run entry reads the shared status color");
 // 阶段级状态色已随内联阶段循环一起移出详情面板；运行视图那一份仍由
 // RunNodeRunRow / runTimelineModel 单源守卫（见 legacy-flow-render.test.mjs）。
 assert.doesNotMatch(

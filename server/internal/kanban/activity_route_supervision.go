@@ -316,7 +316,7 @@ func (s *ActivityService) applyRouteRetryDirect(ctx context.Context, decision *R
 	if existing != nil && existing.Status == ActivityStatusPending {
 		// 上次插完新行就崩了：补跑这一轮，行本身已经在。
 		s.runTurn(ctx, func(turnCtx context.Context) {
-			s.executeDirectActivity(turnCtx, existing, task, userAct.Body)
+			s.executeDirectActivity(turnCtx, existing, task, userAct.Body, activityTurnAgent(userAct))
 		})
 		return nil
 	}
@@ -338,7 +338,7 @@ func (s *ActivityService) applyRouteRetryDirect(ctx context.Context, decision *R
 		s.broadcastCreated(retry)
 	}
 	s.runTurn(ctx, func(turnCtx context.Context) {
-		s.executeDirectActivity(turnCtx, retry, task, userAct.Body)
+		s.executeDirectActivity(turnCtx, retry, task, userAct.Body, activityTurnAgent(userAct))
 	})
 	return nil
 }

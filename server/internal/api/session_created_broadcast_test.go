@@ -93,7 +93,7 @@ func TestEnsureDirectSessionBroadcastsSessionCreated(t *testing.T) {
 	}
 	conn := dialHub(t, app.GetSessionStreamHub())
 
-	key, _, err := app.ensureDirectSession(context.Background(), detail.Task)
+	key, _, err := app.ensureDirectSession(context.Background(), detail.Task, "")
 	if err != nil {
 		t.Fatalf("ensureDirectSession: %v", err)
 	}

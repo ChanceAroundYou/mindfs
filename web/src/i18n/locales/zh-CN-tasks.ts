@@ -160,6 +160,9 @@ export const zhCNTasks = {
   "task.runTimeline.reject": "驳回",
   "task.runTimeline.deciding": "提交中…",
   "task.runTimeline.gateFailed": "审批失败",
+  // Router 会话：不出现在会话列表里的控制面会话，只从任务顶栏进入。
+  "task.routerSession.label": "Router 会话",
+  "task.routerSession.none": "该任务还没有 Router 会话",
   // 监管记录（S4）：Router 自己动过手的记录，触发 → 动作 → 结果。
   "task.supervision.label": "监管记录",
   "task.supervision.empty": "该任务还没有监管记录",

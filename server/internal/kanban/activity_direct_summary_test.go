@@ -72,7 +72,7 @@ func TestDirectReplyGetsCompressedSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestDirectReplyShortTextSkipsCompression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "ping")
+	f.service.executeDirectActivity(ctx, act, task, "ping", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestDirectReplyCompressionFailureKeepsRaw(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}

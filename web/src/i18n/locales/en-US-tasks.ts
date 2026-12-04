@@ -154,6 +154,8 @@ export const enUSTasks = {
   "task.runTimeline.reject": "Reject",
   "task.runTimeline.deciding": "Submitting…",
   "task.runTimeline.gateFailed": "Decision failed",
+  "task.routerSession.label": "Router session",
+  "task.routerSession.none": "This task has no Router session yet",
   "task.supervision.label": "Supervision",
   "task.supervision.empty": "No supervision records for this task yet",
   "task.supervision.empty.idle": "No supervision actions for this task",

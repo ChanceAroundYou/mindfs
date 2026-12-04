@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -41,6 +42,20 @@ func (s *ActivityService) CreateUserActivity(
 	workflowChoice string,
 	workflowVersionID *string,
 ) (*TaskActivity, *TaskActivity, error) {
+	return s.CreateUserActivityWithAgent(ctx, taskID, body, workflowChoice, workflowVersionID, "")
+}
+
+// CreateUserActivityWithAgent 在 CreateUserActivity 之上带一个「本轮显式选择的
+// Agent」。选择随留言落到 payload_json，Router 后台改道（message_agent）时仍能
+// 拿到同一个值；空值表示沿用主会话既有 Agent。
+func (s *ActivityService) CreateUserActivityWithAgent(
+	ctx context.Context,
+	taskID string,
+	body string,
+	workflowChoice string,
+	workflowVersionID *string,
+	agent string,
+) (*TaskActivity, *TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, nil, errors.New("activity service not configured")
 	}
@@ -55,7 +70,7 @@ func (s *ActivityService) CreateUserActivity(
 	if err != nil {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "")
+	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", agent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -110,7 +125,7 @@ func (s *ActivityService) CreateUserReply(
 	} else if !errors.Is(err, ErrActivityNotFound) {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "")
+	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +156,7 @@ func (s *ActivityService) QueueUserActivity(ctx context.Context, taskID, body, c
 	if err != nil {
 		return nil, err
 	}
-	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued)
+	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, "")
 }
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。
@@ -182,6 +197,7 @@ func (s *ActivityService) insertUserActivity(
 	choice string,
 	versionID string,
 	status string,
+	agent string,
 ) (*TaskActivity, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -197,6 +213,13 @@ func (s *ActivityService) insertUserActivity(
 		WorkflowChoice:    choice,
 		WorkflowVersionID: versionID,
 		Status:            status,
+	}
+	// 显式 Agent 选择存在 payload_json：它跟着留言走，Router 改道后仍能读到。
+	// 没有选择就不写，保持普通留言的 payload 为空。
+	if agent = strings.TrimSpace(agent); agent != "" {
+		if encoded, err := json.Marshal(map[string]string{"agent": agent}); err == nil {
+			userAct.PayloadJSON = string(encoded)
+		}
 	}
 	if err := s.activities.Insert(ctx, userAct); err != nil {
 		return nil, err

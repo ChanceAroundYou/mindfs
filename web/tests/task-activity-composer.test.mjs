@@ -60,7 +60,7 @@ test("ActivityInput omits the add-file control without an attach handler", () =>
 test("ConversationView sends attachments through the activity hook", () => {
   const view = read("components/task/ConversationView.tsx");
   assert.match(view, /usePendingAttachments\(\)/);
-  assert.match(view, /send\(text, choice, versionId, pendingAttachments\)/);
+  assert.match(view, /send\(text, choice, versionId, pendingAttachments, agentChoice\)/);
   assert.match(view, /clearPendingAttachments\(\)/);
   const hook = read("hooks/useTaskActivities.ts");
   assert.match(hook, /uploadFiles\(/);

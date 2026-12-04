@@ -34,3 +34,27 @@ export async function fetchRouterStatus(
   );
   return payload?.router ?? { enabled: false, mode: "off" };
 }
+
+// 任务对应 Router 会话的元数据（只读，用于「Router 会话」跳转）。
+// 后端只返回诊断所需的元数据；没有 Router 会话时返回 null。会话本身由
+// GET /api/sessions/{key} 照常打开 —— 列表过滤只发生在服务端列表查询里，
+// 按 key 读取不受影响。返回 null 时调用方不要伪造 key。
+export type RouterSessionSummary = {
+  key: string;
+  agent?: string;
+  model?: string;
+  status?: string;
+};
+
+export async function fetchRouterSession(
+  rootId: string,
+  taskId: string,
+  nodeId?: string,
+): Promise<RouterSessionSummary | null> {
+  const params = new URLSearchParams({ root_id: rootId });
+  const payload = await protectedJSON<{ session?: RouterSessionSummary | null }>(
+    appURL(`/api/tasks/${encodeURIComponent(taskId)}/router-session`, params, nodeId),
+  );
+  const key = typeof payload?.session?.key === "string" ? payload.session.key.trim() : "";
+  return key ? { ...payload.session, key } : null;
+}

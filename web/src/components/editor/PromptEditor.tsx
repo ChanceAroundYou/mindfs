@@ -39,6 +39,14 @@ export type PromptEditorProps = {
    * 单行状态下正文要把这块让出来，否则字会压在控件上；多行本来就走整宽。
    */
   extraControlsExtraInset?: number;
+  /**
+   * 从第一行起就按多行布局预留底部控件条高度。
+   *
+   * 任务面板的控件行（agent/工作流选择器 + 附件 + 发送）始终显示在输入框底部；
+   * 如果等折行后才切到「底部 44px 留位」的单行布局，第一行看起来会少一截、
+   * 到第二行才补齐。开启后 editor 的 padding 与容器 inset 不再随折行切换。
+   */
+  reserveControlRow?: boolean;
   /** 测试/定位用：挂在最外层容器上。 */
   containerTestId?: string;
   /** 测试/定位用：挂在发送按钮上。 */
@@ -51,8 +59,8 @@ export type PromptEditorProps = {
  * PromptEditor —— 任务侧的单条留言编辑控件。
  *
  * 与对话输入框（ActionBar）共用 composerStyles 的容器与按钮样式，只保留
- * 「新增文件 + 发送」。任务不再有阶段，所以这里没有 agent 选择器、没有
- * 只读/已完成态，也没有段选项栏。
+ * 「新增文件 + 发送」。任务面板把 agent / 工作流选择器作为 extraControls
+ * 放进右下角控件行，所以布局必须从第一行起就为这一行留位。
  */
 export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(function PromptEditor(
   {
@@ -71,6 +79,7 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
     accentColor,
     extraControls,
     extraControlsExtraInset = 0,
+    reserveControlRow = false,
     containerTestId,
     sendTestId,
     sendLabel,
@@ -114,7 +123,10 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
 
   const canSend = !sending && !sendDisabled;
   // 右侧控件行多一个按钮时把单行留位加宽，否则文字会压在控件上。
-  const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);
+  // 任务面板把控件行固定在底部（reserveControlRow），从第一行就用多行布局，
+  // 首行与折行后的 box 高度一致，不会「第二行才补齐」。
+  const multilineLayout = reserveControlRow || isMultiLine;
+  const insets = composerEditorInsets(multilineLayout, (extraControls ? 132 : 96) + extraControlsExtraInset);
 
   // 发送入口同步从编辑器读最新文本：内容经 onChange 异步进父 state，
   // 快打后立刻发送时父 value 还是旧值。按钮点击与回车共用这一条。

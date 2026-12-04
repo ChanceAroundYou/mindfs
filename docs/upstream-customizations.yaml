@@ -9141,7 +9141,7 @@ groups:
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<ComposerAttachmentStrip'
       - 'web/src/hooks/useTaskActivities.ts:const payload = [body.trim(), attachmentTokens].filter(Boolean).join("\n");'
       - 'web/src/hooks/useTaskActivities.ts:if (!isUploadAbortError(err)) setSendError(errorMessage(err));'
-      - 'web/src/components/task/ConversationView.tsx:await send(text, choice, versionId, pendingAttachments);'
+      - 'web/src/components/task/ConversationView.tsx:await send(text, choice, versionId, pendingAttachments, agentChoice);'
       - 'web/src/shared/uploadTypes.ts:export type ComposerAttachment = {'
       - 'web/src/components/task/taskIcons.tsx:export function WorkflowIcon({ size = 13 }: { size?: number })'
 
@@ -10780,7 +10780,7 @@ groups:
       - e2e/test_task_composer_mentions.py
     anchors:
       - 'web/src/components/task/ActivityInput.tsx:onActiveTokenChange={setActiveToken}'
-      - 'web/src/components/task/ActivityInput.tsx:agent: DEFAULT_TASK_AGENT'
+      - 'web/src/components/task/ActivityInput.tsx:agent: agent || DEFAULT_TASK_AGENT,'
       - 'web/src/components/task/ActivityInput.tsx:hasAttachments: attachments.length > 0'
       - 'web/src/components/task/ActivityInput.tsx:onAttachFiles(imageFiles)'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:onPaste={handleTaskInlinePaste}'
@@ -11241,7 +11241,7 @@ groups:
       - 'web/src/components/task/TaskCompletionChecklist.tsx:task.completion.modelVerdict'
       - 'web/src/components/task/TaskCompletionEntry.tsx:data-testid="task-completion-entry"'
       - 'web/src/components/task/TaskCompletionEntry.tsx:if (!open || !loaded || !completion || !completion.present) return null;'
-      - 'web/src/components/task/TaskInspectEntries.tsx:testId="completion-toggle"'
+      - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
       - 'e2e/test_task_completion_capsule.py:assert before["completionEntry"] is None'
       - 'web/src/services/task/taskCompletion.ts:fetchTaskCompletion('
       - 'server/internal/api/workflow_output_repair.go:const ('
@@ -21194,3 +21194,62 @@ groups:
       - 'server/internal/api/usecase/session_turn_tail.go:aux.Offset -= w.contentAt'
       - 'server/internal/api/usecase/session_thought_anchor.go:offset   int    // 锚定时的正文字节数（块序用）'
       - 'server/internal/api/usecase/session_thought_anchor_test.go:func TestThoughtAnchorKeepsStartLineWhenSummaryArrivesLate(t *testing.T) {'
+
+  # ── 任务面板：胶囊合并/输入栏稳定/Router 会话跳转/Agent 选择 ───────
+  - id: G-VU
+    title: "任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择"
+    kind: feature
+    symptom: "执行详情/监管记录/完成证据三颗胶囊挤占一行；输入首行到第二行布局跳变；Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
+    why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；输入栏单/多行内边距切换会让首行高度塌陷；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
+    files:
+      - "docs/superpowers/plans/2026-12-04-task-panel-composer-controls.md"
+      - server/internal/api/appcontext_activity.go
+      - server/internal/api/http_activities.go
+      - server/internal/kanban/activity_service.go
+      - server/internal/kanban/activity_service_dispatch.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/service_activities.go
+      - web/src/app/AppRootView.tsx
+      - web/src/components/app/TaskDetailPanelGate.tsx
+      - web/src/components/editor/PromptEditor.tsx
+      - web/src/components/task/ActivityInput.tsx
+      - web/src/components/task/ConversationView.tsx
+      - web/src/components/task/TaskDetailPanel.tsx
+      - web/src/components/task/TaskInspectEntries.tsx
+      - web/src/components/task/useTaskRouterSession.ts
+      - web/src/hooks/useTaskActivities.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/services/activities.ts
+      - web/src/services/task/routerDecisions.ts
+    tests:
+      # 后端：留言 agent 覆盖落库并传给 direct executor；无 override 保持旧路径；dispatch 从 payload 恢复。
+      - server/internal/kanban/activity_agent_override_test.go
+      # 前端：胶囊合并、输入栏首行预留控件行、Router 会话跳转、agent 选择器串线（含既有回归测试同步）。
+      - web/tests/task-completion-checklist.test.mjs
+      - web/tests/task-composer-reserved-control-row.test.mjs
+      - web/tests/task-router-session-jump.test.mjs
+      - web/tests/task-agent-override.test.mjs
+      - web/tests/task-activity-composer.test.mjs
+      - web/tests/task-card-status.test.mjs
+      - web/tests/task-composer-mention-image.test.mjs
+      - web/tests/task-create-panel.test.mjs
+      - web/tests/task-detail-header.test.mjs
+      - web/tests/task-run-immediately.test.mjs
+    anchors:
+      - 'web/src/components/task/TaskInspectEntries.tsx:const [openSection, setOpenSection] = useState<InspectSection | null>(null);'
+      - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
+      - 'web/src/components/editor/PromptEditor.tsx:reserveControlRow?: boolean;'
+      - 'web/src/components/editor/PromptEditor.tsx:const multilineLayout = reserveControlRow || isMultiLine;'
+      - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'
+      - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
+      - 'web/src/components/task/ConversationView.tsx:agentChoice'
+      - 'web/src/hooks/useTaskActivities.ts:agent?: string'
+      - 'server/internal/kanban/activity_service_ports.go:RunDirectActivityWithAgent('
+      - 'server/internal/kanban/activity_service_turns.go:func runDirectActivity('
+      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) CreateUserActivityWithAgent('
+      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithAgent('
+      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) agentUsable('

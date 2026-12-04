@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -98,9 +99,24 @@ func (s *ActivityService) dispatchLegacyActivity(
 	placeholder *TaskActivity,
 ) (*TaskActivity, error) {
 	if userAct.WorkflowChoice == CommentWorkflowChoiceDisabled {
-		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled)
+		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, activityTurnAgent(userAct))
 	}
-	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder)
+	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnAgent(userAct))
+}
+
+// activityTurnAgent 读取用户在一条留言上显式选择的执行 Agent。
+// 存在 payload_json 里（随留言落库），Router 后台改道时仍能拿到同一个选择。
+func activityTurnAgent(act *TaskActivity) string {
+	if act == nil || strings.TrimSpace(act.PayloadJSON) == "" {
+		return ""
+	}
+	var payload struct {
+		Agent string `json:"agent"`
+	}
+	if err := json.Unmarshal([]byte(act.PayloadJSON), &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Agent)
 }
 
 func legacyActionOf(task Task, userAct *TaskActivity, agentAct *TaskActivity) *RouterLegacyAction {

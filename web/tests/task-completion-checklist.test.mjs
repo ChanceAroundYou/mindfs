@@ -106,12 +106,13 @@ test("the entry fetches through services with the node id and stays out of the v
 
   const inspect = read("../src/components/task/TaskInspectEntries.tsx");
   assert.match(inspect, /useTaskCompletion\(rootId, taskId, nodeId, refreshKey\)/, "the capsule row fetches the record itself");
-  assert.match(inspect, /testId="completion-toggle"/, "完成证据 lives in the same capsule row");
-  assert.ok(
-    inspect.indexOf('testId="supervision-toggle"') < inspect.indexOf('testId="completion-toggle"'),
-    "order: 执行详情 → 监管记录 → 完成证据",
-  );
+  assert.doesNotMatch(inspect, /completion-toggle/, "完成证据不再单独占胶囊（2026-12-04 并入执行详情）");
   assert.match(inspect, /<TaskCompletionEntry/, "the panel is rendered by the capsule row");
+  assert.match(
+    inspect,
+    /open=\{openSection === "run"\}/,
+    "完成证据跟随执行详情展开，而不是自成一个互斥区块",
+  );
 
   const panel = read("../src/components/task/TaskDetailPanel.tsx");
   assert.match(panel, /<TaskInspectEntries/, "the capsule row must be mounted in the task detail panel");

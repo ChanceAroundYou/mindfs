@@ -15,6 +15,8 @@ import { useCandidateKeyboard } from "../editor/useCandidateKeyboard";
 import { PromptEditor } from "../editor/PromptEditor";
 import { ComposerAttachmentStrip } from "../editor/ComposerAttachmentStrip";
 import { WorkflowSelector } from "./WorkflowSelector";
+import { AgentSelector } from "../agent/AgentSelector";
+import type { AgentStatus } from "../../shared/agentTypes";
 
 export type ActivityInputProps = {
   body: string;
@@ -25,6 +27,11 @@ export type ActivityInputProps = {
   choice: WorkflowChoice;
   versionId: string;
   onWorkflowChange: (choice: WorkflowChoice, versionId: string) => void;
+  /** 可选的 Agent 目录；不传时输入栏保持原样（无选择器）。 */
+  agents?: AgentStatus[];
+  /** 当前选择的 Agent；空串表示未显式选择，执行侧沿用主会话 Agent。 */
+  agent?: string;
+  onAgentChange?: (agent: string) => void;
   /** 待发送附件（与新建任务面板同一份模型）。 */
   attachments?: ComposerAttachment[];
   onAttachFiles?: (files: File[]) => void;
@@ -45,8 +52,9 @@ export type ActivityInputProps = {
  * 与新建任务面板共用 PromptEditor（Lexical token 编辑器）与附件条：圆角、字号、
  * 回车行为、添加文件按钮、发送键位置都一致；@ 文件 / # 提示词 / / 命令候选与
  * 会话输入框同一套（↑↓ 高亮、Tab/Enter 选中、Esc 关闭），粘贴截图直接进附件条。
- * 工作流选择器作为右下角控件行的第三个按钮（图标）挂在编辑器里，不再在下面另起
- * 一行三态面板。
+ * 工作流选择器与 Agent 选择器作为右下角控件行的按钮挂在编辑器里，不再在下面另起
+ * 一行三态面板。控件行从第一行起就保留高度（reserveControlRow），首行与折行后的
+ * 高度一致，不会出现「输入到第二行才补齐」的跳变。
  *
  * 视图层不碰 services（仓库硬规则），上传在 useTaskActivities 里做、候选拉取在
  * useComposerCandidates 里做；发送动作通过 onSend 回调交给 hook；禁用条件统一走
@@ -60,6 +68,9 @@ export function ActivityInput({
   choice,
   versionId,
   onWorkflowChange,
+  agents,
+  agent = "",
+  onAgentChange,
   attachments = [],
   onAttachFiles,
   onRemoveAttachment,
@@ -86,7 +97,8 @@ export function ActivityInput({
   } = useComposerCandidates({
     rootId,
     nodeId,
-    agent: DEFAULT_TASK_AGENT,
+    // slash/# 候选从所选 Agent 目录里取；没选时仍用默认 Agent。
+    agent: agent || DEFAULT_TASK_AGENT,
     activeToken,
   });
 
@@ -172,13 +184,27 @@ export function ActivityInput({
           sendTestId="activity-send"
           sendLabel={sending ? t("task.activity.sending") : t("task.activity.send")}
           extraControls={(
-            <WorkflowSelector
-              choice={choice}
-              versionId={versionId}
-              onChange={onWorkflowChange}
-            />
+            <>
+              {agents && agents.length > 0 && onAgentChange ? (
+                <AgentSelector
+                  agent={agent || DEFAULT_TASK_AGENT}
+                  agents={agents}
+                  onAgentChange={(next) => onAgentChange(next)}
+                  compact
+                  allowDefaultModel
+                  menuPlacement="top"
+                  viewportMenu
+                />
+              ) : null}
+              <WorkflowSelector
+                choice={choice}
+                versionId={versionId}
+                onChange={onWorkflowChange}
+              />
+            </>
           )}
-          extraControlsExtraInset={0}
+          extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}
+          reserveControlRow
         />
       </div>
 

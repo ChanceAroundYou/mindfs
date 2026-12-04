@@ -387,7 +387,7 @@ func (s *ActivityService) applyRouteMessageAgent(
 		return err
 	}
 	begun, err := s.dispatchRouteLaunchOnce(ctx, decision, action, func() (*TaskActivity, error) {
-		return s.beginDirectAgent(ctx, task, body, act, CommentWorkflowChoiceDisabled)
+		return s.beginDirectAgent(ctx, task, body, act, CommentWorkflowChoiceDisabled, activityTurnAgent(userAct))
 	})
 	if err != nil {
 		return err

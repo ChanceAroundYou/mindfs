@@ -155,6 +155,20 @@ func (s *Service) CreateUserActivity(
 	return activityService.CreateUserActivity(ctx, taskID, body, workflowChoice, workflowVersionID)
 }
 
+// CreateUserActivityWithAgent 带「本轮显式选择的 Agent」；HTTP 输入栏传值时走这里。
+func (s *Service) CreateUserActivityWithAgent(
+	ctx context.Context,
+	rootID, taskID, body, workflowChoice string,
+	workflowVersionID *string,
+	agent string,
+) (*TaskActivity, *TaskActivity, error) {
+	activityService, err := s.ActivityServiceForRoot(rootID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return activityService.CreateUserActivityWithAgent(ctx, taskID, body, workflowChoice, workflowVersionID, agent)
+}
+
 // ListTaskActivities returns the conversation stream for one task. ActivityStore
 // (not the legacy ListActivities projection) is used so status/summary survive.
 func (s *Service) ListTaskActivities(ctx context.Context, rootID, taskID string) ([]*TaskActivity, error) {

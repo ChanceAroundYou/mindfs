@@ -24,8 +24,13 @@ const en = fs.readFileSync(path.join(root, "src/i18n/locales/en-US.ts"), "utf8")
 // 这些数字以前在 ActionBar 与 PromptEditor 各抄一份，现在统一由 useComposerEditorHeight 给出。
 assert.match(
   promptEditor,
-  /composerEditorInsets\(isMultiLine, \(extraControls \? 132 : 96\) \+ extraControlsExtraInset\)/,
+  /composerEditorInsets\(multilineLayout, \(extraControls \? 132 : 96\) \+ extraControlsExtraInset\)/,
   "PromptEditor must take its insets from the shared composerEditorInsets helper (wider when extra controls are present)",
+);
+assert.match(
+  promptEditor,
+  /const multilineLayout = reserveControlRow \|\| isMultiLine;/,
+  "任务输入栏从第一行起就按多行布局留出底部控件条（消除首行跳变）",
 );
 assert.match(
   promptEditor,
@@ -174,7 +179,8 @@ assert.match(panel, /taskActionButtons\(task\)\.map/, "the panel header renders 
 assert.match(panel, /complete: \(\) => void completeTask\(\)/, "the panel must wire the complete handler");
 const headerRightAt = panel.indexOf("headerRight={editingName");
 assert.ok(headerRightAt > 0, "TaskDetailPanel must pass a headerRight block");
-const headerRightSlice = panel.slice(headerRightAt, headerRightAt + 1600);
+// 「Router 会话」跳转按钮排在同一排动作键之前，动作 map 的位置随之后移；窗口按整块 headerRight 取。
+const headerRightSlice = panel.slice(headerRightAt, headerRightAt + 2600);
 assert.match(headerRightSlice, /actions\.map\(\(action\) => \(/, "the header actions are flat buttons");
 assert.match(headerRightSlice, /action\.onSelect/, "each flat button dispatches through the shared handler map");
 assert.doesNotMatch(headerRightSlice, /TaskDetailActionsMenu|aria-haspopup="menu"/, "the actions menu is gone");

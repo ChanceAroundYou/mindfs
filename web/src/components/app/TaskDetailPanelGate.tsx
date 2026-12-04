@@ -2,6 +2,7 @@
 import { TaskDetailPanel } from "../task/TaskDetailPanel";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { KanbanTask, TaskDetail } from "../../shared/taskTypes";
+import type { AgentStatus } from "../../shared/agentTypes";
 
 export interface TaskDetailPanelGateProps {
   applyTaskDetails: (rootId: string, details: TaskDetail[], persist?: boolean) => void;
@@ -13,6 +14,8 @@ export interface TaskDetailPanelGateProps {
   selectedKanbanTask: KanbanTask | null;
   setSelectedKanbanTaskId: Dispatch<SetStateAction<string>>;
   taskDetailsById: Record<string, TaskDetail>;
+  /** Agent 目录，给任务输入栏的 AgentSelector 用。 */
+  agents: AgentStatus[];
 }
 
 export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
@@ -25,6 +28,7 @@ export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
   const selectedKanbanTask = props.selectedKanbanTask;
   const setSelectedKanbanTaskId = props.setSelectedKanbanTaskId;
   const taskDetailsById = props.taskDetailsById;
+  const agents = props.agents;
   // 任务自己那台机器优先：工作台是跨节点扇出，同名项目按 rootId 只能查到首个节点。
   const ownNodeId = String(selectedKanbanTask?._nodeId || "").trim();
   const taskNodeId = (rootId: string | null | undefined): string | undefined =>
@@ -59,6 +63,7 @@ export function TaskDetailPanelGate(props: TaskDetailPanelGateProps) {
               // 任务在服务端已经被删掉（幽灵卡）：请看板把它从内存与缓存里摘掉，
               // 否则每点一次完成/删除都再失败一次。
               onTaskGone={(rootId, taskId) => dropKanbanTask(rootId, taskId, taskNodeId(rootId || currentRootIdRef.current))}
+              agents={agents}
             />
           ) : null}
     </>

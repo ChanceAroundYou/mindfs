@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/index";
 import { useTaskActivities } from "../../hooks/useTaskActivities";
 import { usePendingAttachments } from "../action/usePendingAttachments";
 import type { TaskActivity, WorkflowChoice } from "../../shared/taskComments";
+import type { AgentStatus } from "../../shared/agentTypes";
 import { pendingTaskPrompt, queuedUserActivity, splitConversationActivities } from "../../shared/activityModel";
 import { ActivityInput } from "./ActivityInput";
 import { ActivityMessage } from "./ActivityMessage";
@@ -164,6 +165,8 @@ export type ConversationViewProps = {
   onOpenSession?: (sessionKey: string) => void;
   onPauseTask?: () => void | Promise<void>;
   onResumeTask?: () => void | Promise<void>;
+  /** Agent 目录；不传时输入栏不显示 Agent 选择器。 */
+  agents?: AgentStatus[];
 };
 
 /**
@@ -182,6 +185,7 @@ export function ConversationView({
   onOpenSession,
   onPauseTask,
   onResumeTask,
+  agents,
 }: ConversationViewProps) {
   const { t } = useI18n();
   const {
@@ -206,6 +210,8 @@ export function ConversationView({
   const [choice, setChoice] = useState<WorkflowChoice>("empty");
   const [versionId, setVersionId] = useState("");
   const [composerResetKey, setComposerResetKey] = useState(0);
+  // 本轮显式选择的 Agent；空串表示沿用主会话既有 Agent（不改变默认行为）。
+  const [agentChoice, setAgentChoice] = useState("");
   const {
     pendingAttachments,
     appendPendingAttachments,
@@ -292,7 +298,7 @@ export function ConversationView({
 
   const handleSend = async (text: string) => {
     try {
-      await send(text, choice, versionId, pendingAttachments);
+      await send(text, choice, versionId, pendingAttachments, agentChoice);
       setBody("");
       setChoice("empty");
       setVersionId("");
@@ -415,6 +421,9 @@ export function ConversationView({
             sending={sending}
             error={sendError}
             resetKey={composerResetKey}
+            agents={agents}
+            agent={agentChoice}
+            onAgentChange={setAgentChoice}
             attachments={pendingAttachments}
             onAttachFiles={appendPendingAttachments}
             onRemoveAttachment={removePendingAttachment}

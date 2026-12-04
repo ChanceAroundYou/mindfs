@@ -46,6 +46,8 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		Body              string  `json:"body"`
 		WorkflowChoice    string  `json:"workflow_choice"`
 		WorkflowVersionID *string `json:"workflow_version_id"`
+		// 本轮显式选择的执行 Agent；缺省沿用主会话既有 Agent。
+		Agent string `json:"agent"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxActivityRequestBytes)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -72,7 +74,7 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		return
 	}
 
-	userAct, agentAct, err := svc.CreateUserActivity(r.Context(), rootID, taskID, req.Body, choice, req.WorkflowVersionID)
+	userAct, agentAct, err := svc.CreateUserActivityWithAgent(r.Context(), rootID, taskID, req.Body, choice, req.WorkflowVersionID, strings.TrimSpace(req.Agent))
 	if err != nil {
 		respondActivityError(w, err)
 		return

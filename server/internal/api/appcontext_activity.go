@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"mindfs/server/internal/agent"
@@ -21,6 +22,13 @@ var errNoDirectAgent = errors.New("没有可用的 Agent，请先在「Agent 配
 //
 // Router 只负责这一轮的生命周期；回复内容归会话本身，不经过工作流节点。
 func (s *AppContext) RunDirectActivity(ctx context.Context, task kanban.Task, body string) (string, error) {
+	return s.RunDirectActivityWithAgent(ctx, task, body, "")
+}
+
+// RunDirectActivityWithAgent 与 RunDirectActivity 相同，但允许本轮显式选择
+// Agent（输入栏的 AgentSelector）。空值沿用主会话既有绑定；显式选择按轮生效，
+// 由 SendMessage 在回合结束时把会话绑定切到所选 Agent。
+func (s *AppContext) RunDirectActivityWithAgent(ctx context.Context, task kanban.Task, body, agentOverride string) (string, error) {
 	if strings.TrimSpace(task.ID) == "" || strings.TrimSpace(task.RootID) == "" {
 		return "", errors.New("task required")
 	}
@@ -28,7 +36,7 @@ func (s *AppContext) RunDirectActivity(ctx context.Context, task kanban.Task, bo
 	if body == "" {
 		return "", errors.New("message body required")
 	}
-	key, agentName, err := s.ensureDirectSession(ctx, task)
+	key, agentName, err := s.ensureDirectSession(ctx, task, agentOverride)
 	if err != nil {
 		return "", err
 	}
@@ -99,6 +107,21 @@ func (s *AppContext) defaultAgent() string {
 	return pickAgent(prober.GetAllStatuses(), s.TaskAgent)
 }
 
+// agentUsable 判断用户显式选择的 Agent 是否可用：pickAgent 返回同一个名字，
+// 说明配置里存在且已安装（或探针确认可用）。不可用时调用方必须显式失败，
+// 不能静默落到别的 Agent 上。
+func (s *AppContext) agentUsable(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	prober := s.GetProber()
+	if prober == nil {
+		return false
+	}
+	return pickAgent(prober.GetAllStatuses(), name) == name
+}
+
 // taskModelFor 只给「与任务默认 Agent 一致」的会话套默认模型；别的 Agent 的
 // 会话（例如修复前建好的 codex 主会话）拿自己的模型，否则会把 claude 的模型名
 // 发到不认它的 Agent 上，发送边界直接失败。
@@ -111,16 +134,23 @@ func (s *AppContext) taskModelFor(agentName string) string {
 }
 
 // ensureDirectSession 复用任务主会话；没有（或已失效）就建一个普通 chat 会话
-// 并记回任务。返回这一轮要用的 Agent：已有会话沿用会话自己的 Agent（换 Agent
-// 会丢上下文连续性），新会话才按默认值选。
+// 并记回任务。返回这一轮要用的 Agent：显式选择优先；否则已有会话沿用会话自己的
+// Agent（换 Agent 会丢上下文连续性），新会话才按默认值选。
 //
 // 会话建不出来时这一轮显式失败，绝不静默吞掉用户的留言。
-func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task) (string, string, error) {
+func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, agentOverride string) (string, string, error) {
+	override := strings.TrimSpace(agentOverride)
+	if override != "" && !s.agentUsable(override) {
+		return "", "", fmt.Errorf("Agent %q 不可用，请先在「Agent 配置」里安装并启用", override)
+	}
 	uc := &usecase.Service{Registry: s}
 	key := strings.TrimSpace(task.MainSessionKey)
 	if key != "" {
 		if existing, _, err := uc.GetSession(ctx, usecase.GetSessionInput{RootID: task.RootID, Key: key}); err == nil && existing != nil {
 			agentName := strings.TrimSpace(session.InferAgentFromSession(existing))
+			if override != "" {
+				agentName = override
+			}
 			if agentName == "" {
 				// 旧任务的主会话可能是这次修复前建的（没有 Agent 记录）；
 				// 补一个默认值，而不是让它永远发不出去。
@@ -132,7 +162,10 @@ func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task) 
 			return key, agentName, nil
 		}
 	}
-	agentName := s.defaultAgent()
+	agentName := override
+	if agentName == "" {
+		agentName = s.defaultAgent()
+	}
 	if agentName == "" {
 		return "", "", errNoDirectAgent
 	}

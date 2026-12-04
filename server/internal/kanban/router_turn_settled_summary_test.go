@@ -74,7 +74,7 @@ func TestRouterSummarySurvivesLateCompression(t *testing.T) {
 
 	task, err := f.tasks.GetTask(ctx, "task-1")
 	must(t, err, "GetTask")
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉")
+	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
 
 	select {
 	case <-compressor.entered:

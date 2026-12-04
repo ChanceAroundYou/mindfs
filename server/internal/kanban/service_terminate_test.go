@@ -110,7 +110,7 @@ func TestExecuteDirectActivityHonoursTerminationMarker(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 
-	f.service.executeDirectActivity(ctx, act, task, "跑一下")
+	f.service.executeDirectActivity(ctx, act, task, "跑一下", "")
 
 	got, err := f.service.activities.Get(ctx, act.ID)
 	if err != nil {

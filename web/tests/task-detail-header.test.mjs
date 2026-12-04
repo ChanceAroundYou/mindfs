@@ -38,8 +38,11 @@ test("header 结构：名字旁边是编辑键，动作平铺在右侧，关闭�
 
   // headerRight 只有一排平铺的动作键：既没有菜单触发键，也没有「删除」特例。
   const rightAt = panel.indexOf("headerRight={editingName");
-  const right = panel.slice(rightAt, rightAt + 2000);
-  assert.match(right, /actions\.map\(\(action\) => \(/, "动作必须逐项平铺");
+  // Router 会话按钮在同一排动作键之前，窗口按整块 headerRight 取（2600）。
+const right = panel.slice(rightAt, rightAt + 2600);
+  assert.match(right, /data-testid="task-router-session"/, "Router 会话跳转按钮必须在头部动作区");
+assert.match(right, /actions\.map\(\(action\) => \(/, "动作必须逐项平铺");
+assert.ok(right.indexOf('task-router-session') < right.indexOf('actions.map'), "Router 会话按钮应在平铺动作前面");
   assert.match(right, /title=\{action\.label\}/);
   assert.match(right, /aria-label=\{action\.label\}/);
   assert.doesNotMatch(right, /TaskDetailActionsMenu|aria-haspopup="menu"/, "菜单整个去掉，不留触发键");

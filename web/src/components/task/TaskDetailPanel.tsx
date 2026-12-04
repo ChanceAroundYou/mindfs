@@ -6,8 +6,9 @@ import { useI18n } from "../../i18n/index";
 import { pencilStyle, tagStyle } from "./taskDetailStyles";
 import { ConversationView } from "./ConversationView";
 import { TaskInspectEntries } from "./TaskInspectEntries";
+import { useTaskRouterSession } from "./useTaskRouterSession";
 import type { TaskDetail } from "../../shared/taskTypes";
-import { taskStatusColor, taskStatusLabel } from "../../app/appTask";
+import type { AgentStatus } from "../../shared/agentTypes";
 import { TASK_CONTROL_GAP, taskActionIconStyle } from "./taskStyles";
 import { TASK_ACTION_BUTTON_META, taskActionButtons, type TaskActionButtonKey } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
@@ -21,11 +22,21 @@ export type TaskDetailPanelProps = {
   /** 任务已在服务端删除：交给看板摘卡（内存 + 缓存）。 */
   onTaskGone?: (rootId: string, taskId: string) => void;
   nodeId?: string;
+  /** Agent 目录，透传给输入栏的 AgentSelector。 */
+  agents?: AgentStatus[];
 };
 
-export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTaskGone, nodeId }: TaskDetailPanelProps) {
+export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTaskGone, nodeId, agents }: TaskDetailPanelProps) {
   const { t } = useI18n();
   const panel = useTaskDetailPanel({ detail, nodeId, onClose, onMoved, onTaskGone, t: t as (key: any, fallback?: any) => string });
+  // Router 会话不挂在 props 上：它由任务这一轮的实际 Router 记录决定，按任务 + 根
+  // 查询。放在早退之前，保证 hooks 顺序稳定；空 id 时 hook 自己跳过请求。
+  const routerSession = useTaskRouterSession(
+    detail?.task.root_id || "",
+    detail?.task.id || "",
+    nodeId,
+    detail?.task.updated_at,
+  );
   if (!panel || !detail) return null;
   const {
     task,
@@ -111,9 +122,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
       )}
       headerLeft={(
         <>
-          <span data-testid="task-detail-status" style={{ fontSize: "12px", fontWeight: 800, color: taskStatusColor(task.status), flexShrink: 0, whiteSpace: "nowrap" }}>
-            {taskStatusLabel(task.status, t)}
-          </span>
+          {/* 状态不在这里展示：看板卡片、执行详情与完成证据已经给出，顶栏只留身份信息。 */}
           {task.task_template_name ? (
             <span style={{ ...tagStyle, flexShrink: 0, whiteSpace: "nowrap" }}>
               {t("task.legacyFlowFromTemplate", { name: task.task_template_name })}
@@ -135,6 +144,35 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
         // （taskActionIcons）、同一档配色（taskActionIconStyle）→ 22×22 / 圆角 6；
         // 键间距也取同一条 TASK_CONTROL_GAP（移动端换行时行距一并跟随）。
         <div data-testid="task-detail-actions" style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: TASK_CONTROL_GAP }}>
+          {/* Router 会话是任务的隐藏控制面会话：不出现在会话列表里，只能从这里进入。
+              点了走 onOpenSession，视图与普通会话完全一致（不另做只读面板）。 */}
+          <button
+            type="button"
+            data-testid="task-router-session"
+            title={routerSession.session?.key ? t("task.routerSession.label") : t("task.routerSession.none")}
+            aria-label={t("task.routerSession.label")}
+            disabled={!routerSession.session?.key}
+            onClick={() => {
+              const key = routerSession.session?.key;
+              if (key) onOpenSession(key);
+            }}
+            style={{
+              height: "22px",
+              padding: "0 8px",
+              borderRadius: "999px",
+              border: "1px solid var(--border-color)",
+              background: "transparent",
+              color: "var(--text-secondary)",
+              fontSize: "11px",
+              fontWeight: 600,
+              lineHeight: 1,
+              whiteSpace: "nowrap",
+              cursor: routerSession.session?.key ? "pointer" : "not-allowed",
+              opacity: routerSession.session?.key ? 1 : 0.5,
+            }}
+          >
+            {t("task.routerSession.label")}
+          </button>
           {actions.map((action) => (
             <button
               key={action.key}
@@ -172,6 +210,7 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
           onResumeTask={panel.resumeTask}
           onAgentActivityChange={() => void panel.refreshTask()}
           onOpenSession={onOpenSession}
+          agents={agents}
         />
         {/* 执行详情 + 监管记录 + 完成证据：同一行的三个胶囊，展开互斥（完成证据按
             有没有完成记录决定出现）。human_gate 在对话卡与执行详情里都能审批。两端

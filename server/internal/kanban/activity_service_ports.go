@@ -31,6 +31,13 @@ type ActivityDirectExecutor interface {
 	RunDirectActivity(ctx context.Context, task Task, body string) (string, error)
 }
 
+// ActivityDirectExecutorWithAgent 是可选的按轮覆盖扩展：用户在输入栏显式选了
+// Agent 时，本轮用这个 Agent 而不是主会话记录的 Agent。生产实现是 api.AppContext；
+// 不实现它的测试/老装配在收到显式选择时明确失败，而不是静默换人。
+type ActivityDirectExecutorWithAgent interface {
+	RunDirectActivityWithAgent(ctx context.Context, task Task, body, agent string) (string, error)
+}
+
 // ActivityBranchResolver 在创建 Run 前解析合并目标分支（D11：运行期绝不隐式
 // 回落 main）。生产装配指向 Service.snapshotRunIntegrationBranch；nil 时留空，
 // 只对不需要独立 worktree 的图安全。
