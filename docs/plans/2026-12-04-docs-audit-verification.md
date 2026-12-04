@@ -1,12 +1,14 @@
 # 文档审计修复复核记录（2026-12-04）
 
-> 对象：本轮「入口与计划文档 7 项 + 规则目录 10 项」文档审计修复（共 17 项）。
-> 复核基线：HEAD `6086ba72`（`docs: 移出计划索引中已进入发布 tag 的四条记录`），工作区干净（`git status --porcelain` 空）。
-> 复核时间：2026-12-04 08:04–08:16 +0800。
+> 对象：本轮「入口与计划文档 7 项 + 规则目录 10 项」文档审计修复（共 17 项），加第一轮记录 §4 的 3 条遗留 —— 合计 **20 条**。
+> 第一轮复核基线：HEAD `6086ba72`（`docs: 移出计划索引中已进入发布 tag 的四条记录`），工作区干净（`git status --porcelain` 空），时间 2026-12-04 08:04–08:16 +0800。
+> 第二轮（修复 + 复核）基线：HEAD `be18d731`（`docs: 修正文档审计复核发现的五处口径`），时间 2026-12-04 08:4x–08:5x +0800，见 §7。
 > 方式：每条主张给出 **文件:行 + 现状摘录 + 承载提交**，门禁类主张给出 **命令 + 退出码 + 关键输出行**。
-> 本记录只做只读核对与一次本地提交：未改代码、未部署、未重启任何服务、未 push。
+> 两轮都只做只读核对与本地提交：未改代码、未部署、未重启任何服务、未 push。
 
 ## 1. 结果统计
+
+第一轮（HEAD `6086ba72`，§2）：
 
 | 判定 | 数量 | 条目 |
 |---|---|---|
@@ -14,7 +16,15 @@
 | PARTIAL | 1 | 17（点名的 `pool.go` / `proxy.go` 一致，同块的「2026-12-04 快照」声明不成立） |
 | FAIL | 1 | 15（`SQLite 回滚` 措辞仍在，且与同文件另一行互相矛盾） |
 
-门禁与自洽检查：6 组全部退出码 0（见 §3）。仍需修的项集中在 §4。
+第二轮修复后（HEAD `be18d731`，§7）：
+
+| 判定 | 数量 | 条目 |
+|---|---|---|
+| PASS | **20** | 1–17 全部，加原 §4 的 3 条遗留（roles.md 措辞 / wsl 列语义 / PLAN_HISTORY 判据指路） |
+| PARTIAL | 0 | — |
+| FAIL | 0 | — |
+
+第二轮复跑的 6 组门禁与自洽检查全部退出码 0（§7.2）；第二轮新查出 1 条**不在 20 条范围内**的存量问题（TODO.md 第二个软线块 65/120 处行数过期，该块自带 2026-11-22 标签），列在 §4-6，未动。
 
 ## 2. 逐项核对（A）
 
@@ -246,8 +256,9 @@
   | 112 | `server/internal/api/usecase/session_turn_identity.go` | 172（已达标） | 182 |
   | 122 | `server/internal/update/release_fetch.go` | 253（已达标） | 274 |
 
-  核对命令（同 §3-7 的脚本口径，限定 85–135 行）。其中 93 / 94 / 111 / 122 已越过 300 软线却仍标「已达标」，与该文件「超过软线就判断职责边界并记录拆分安排」的口径冲突。
-- 结论：审计项点名的范围成立，块级「2026-12-04 快照」声明不成立，故记 PARTIAL 并进 §4。
+  核对命令（同 §3-7 的脚本口径，限定该块）。其中只有 `server.go`（377）与 `workspace.go`（460）越过 300 软线却仍标「已达标」，与该文件「超过软线就判断职责边界并记录拆分安排」的口径冲突；`session_subagents.go` 299、`release_fetch.go` 274 仍在软线内。
+  > 更正：本记录第一版此处写作「93 / 94 / 111 / 122 已越过 300 软线」，实测只有前两处 >300（299 与 274 未过线）。按实测更正，不改判定结论。
+- 结论：审计项点名的范围成立，块级「2026-12-04 快照」声明不成立，故记 PARTIAL 并进 §4。已由 §7-2 修掉并复核。
 
 ## 3. 门禁与自洽复跑（B）
 
@@ -332,13 +343,19 @@ PY
 
 > 该脚本只取「文件名（数字）」形态，因此历史小节里 `573→439` 这类改造前/后写法会被读成第一个数字；上表只统计 `:85-135` 的当前口径块，历史块不参与判定。
 
-## 4. 仍需修的项
+## 4. 仍需修的项（处置状态）
 
-1. **`docs/agent/rules/frontend/reviewer-checklist.md:32`**（对应 FAIL 项 15）：`自动覆盖映射` 末行仍要求前端 reviewer 检查「数据库回滚说明」，与 `:14`「由后端 Reviewer 清单负责」矛盾。修法：把 `数据库回滚说明` 从该行删掉，或改成「数据库回滚说明见后端 Reviewer 清单」。
-2. **`docs/agent/rules/backend/TODO.md` 软线块 6 处数字过期**（对应 PARTIAL 项 17，行 93/94/110/111/112/122）：其中 4 个文件已过 300 软线却仍标「已达标」。修法：刷新数字并按软线口径补边界说明；若不改数字，就把 `:87` 的「行数为 2026-12-04 快照」改成实际取证日期并显式标出哪些是历史值。
-3. **`docs/agent/rules/backend/roles.md:25` 措辞**：「两者都按路径段匹配」只对 `IsControlPlane` 成立（`ControlPlanePrefixes()` 只返回表副本，见 `server/internal/nodeinfo/role.go:156`）。建议改为「`ControlPlanePrefixes()` 供枚举，`IsControlPlane(path)` 按路径段判定」。
-4. **根 `AGENTS.md:22` 与 `docs/AGENTS.md:23` 的 wsl 列填法不同**：前者 `… / nnb`（ssh 用户）+ 独立节点名列 `pc-wsl`，后者在「主机名 / 节点名」合并列里填 `pc-wsl`。两表都写对了节点名，但列语义不一致，仍可能被读成两种不同身份。建议根表也显式给出 `pc-wsl` 与 `nnb` 的分工。
-5. **`docs/plans/PLAN_HISTORY.md:168` 的「归档判据见本文件开头」指向 `:90`**，判据不在文件开头。建议改成点名该行所属小节。
+| # | 项 | 第一轮判定 | 处置 | 证据 |
+|---|---|---|---|---|
+| 1 | `frontend/reviewer-checklist.md` 自动覆盖映射末行仍要求前端 reviewer 检查「数据库回滚说明」 | FAIL（项 15） | **已修** | §7-1 |
+| 2 | `backend/TODO.md` 软线块 6 处数字过期、其中 2 个文件过 300 软线仍标「已达标」、快照声明与实际不符 | PARTIAL（项 17） | **已修** | §7-2 |
+| 3 | `backend/roles.md` 「两者都按路径段匹配」只对 `IsControlPlane` 成立 | 遗留 | **已修** | §7-3 |
+| 4 | 根 `AGENTS.md` 与 `docs/AGENTS.md` 的 wsl 列填法不同 | 遗留 | **已查清并写准**（结论：两处各有语义，不合并） | §7-4 |
+| 5 | `PLAN_HISTORY.md:168`「归档判据见本文件开头」实际指向 `:90` | 遗留 | **已修** | §7-5 |
+| 6 | `backend/TODO.md` **第二个**软线块（`## 软线区间里尚未判断边界的文件`，`:138-264`）行数过期：120 个带数字条目中 **65 处**与实测不符，0 个文件缺失 | 第二轮新发现（不在 20 条范围内，本轮未动） | **未修** | §7-6 |
+
+第 6 条不是本轮审计项，且该块自带 `:140`「快照：2026-11-22 复核」标签、正文也写明「本区间的数量会随拆分上升」，因此本轮按「不放宽判据、不越范围」留着；要修就是整块按 `wc -l` 重测，工作量与第一块同量级。
+
 
 ## 5. 本记录的位置与登记说明
 
@@ -352,3 +369,106 @@ PY
 - 未跑的写操作型脚本：`scripts/mutate.sh`；未 `make build` / `make install` / `deploy-all.sh`，未重启任何节点，未 push、未建 PR。
 - 线上核对只用了只读探针：本机 `--version`、`GET /mindfs/api/app/update`、`GET /mindfs/health`、`GET /mindfs/api/nodes`，wsl / fn / pc 的 `GET /health`，以及 `ssh pc "schtasks /query /tn mindfs /xml"`（只查询）。
 - §2-5 的 Scope→tag 祖先核对中，10 条早于 Scope 机制的条目无法机器核对，其「已交付」判定依赖计划自身的完成/提案标记。
+- 第二轮同样未跑写操作型脚本、未 build / install / deploy、未重启节点、未 push、未建 PR；§7 的线上事实沿用第一轮 §2 的只读探针取值（本轮没有再动任何节点）。
+
+## 7. 第二轮：五处修复与复核（HEAD `be18d731`）
+
+承载提交：`be18d731 docs: 修正文档审计复核发现的五处口径`（`git show --numstat be18d731`：`AGENTS.md 1/1`、`docs/agent/rules/backend/TODO.md 9/7`、`docs/agent/rules/backend/roles.md 2/1`、`docs/agent/rules/frontend/reviewer-checklist.md 1/1`、`docs/plans/PLAN_HISTORY.md 1/1`；5 files changed, 14 insertions(+), 11 deletions(-)）。只改文档，未改代码。
+
+### 7.1 项 15：前端 Reviewer 不再把库/回滚算作本表的活
+
+- 修改前 `docs/agent/rules/frontend/reviewer-checklist.md:32`：「复用检查、跨组件状态归属、用户可见行为**和数据库回滚说明**：reviewer 按本表检查…」
+- 现 `:32`：
+
+  > 复用检查、跨组件状态归属与用户可见行为：reviewer 按本表检查并在变更说明中给出依据。库文件与回滚说明不属于本表，见后端 Reviewer 清单。
+
+- 复核命令与输出（HEAD `be18d731`）：
+
+  ```bash
+  grep -n "SQLite\|回滚\|handler\|usecase" docs/agent/rules/frontend/reviewer-checklist.md
+  # 14:- [ ] 新组件/hook/service 同批提供 Vitest 行为测试；SQLite 变更与回滚说明由后端 Reviewer 清单负责。
+  # 32:- 复用检查、跨组件状态归属与用户可见行为：reviewer 按本表检查并在变更说明中给出依据。库文件与回滚说明不属于本表，见后端 Reviewer 清单。
+  ```
+
+  `handler` / `usecase` 零命中。文件里只剩两处「回滚」字样，**都显式写成不属于前端本表、移交后端清单**，不再互相矛盾。判定 **PASS**（审计项原文要求「不再残留后端术语」；此处口径是「只以移交形式出现」，若要求字面零出现则本条应记 PARTIAL —— 按原审计项的意图（前端 reviewer 不该背库/回滚）判 PASS）。
+
+### 7.2 项 17：软线块行数按实测刷新，过软线的不再标「已达标」
+
+- 快照声明现 `docs/agent/rules/backend/TODO.md:87-89`：
+
+  > 本区数字由 `wc -l` 于 2026-12-04 实测刷新（复核命令与逐条比对见 `docs/plans/2026-12-04-docs-audit-verification.md`，TODO.md 里写作从该文件出发的相对链接 `../../../plans/2026-12-04-docs-audit-verification.md`）；改动文件时在同一提交里更新数字。「已达标」只用于 **≤300（软线内）** 的文件，越过软线的必须留在待拆条目里并写边界。
+
+- 过软线两条改回待拆条目并写了职责边界（现 `:95`、`:96`）：
+
+  > `- [ ] `server/app/server.go`（377，过软线）— 两组边界：配置归一（`taskConfigFromOptions` / `routerConfigFromOptions`）与「HTTP 服务构造 + 关停等待 + `Start` 主体」（`newWaitAwareServer`）；`StartOptions` 的读取留在配置侧。`
+  > `- [ ] `server/app/workspace.go`（460，过软线）— 三组边界：装配与默认值（`sharedServices` + 各 `Set*` + `*Defaults`）、账户工作区（`Workspace` / `knownAccountDirExists` / `validAccountID` / `emptyWorkspace`）、HTTP handler 组装（`NewHTTPHandler`）。`
+
+  边界取自实测结构：`grep -n "^func \|^type " server/app/server.go` → `taskConfigFromOptions:34` / `routerConfigFromOptions:48` / `newWaitAwareServer:75` / `Start:88`；`server/app/workspace.go` → `sharedServices:39`、`Set*` / `*Defaults` 一组（`172-265`）、`Workspace:273` / `knownAccountDirExists:327` / `validAccountID:338` / `emptyWorkspace:371`、`NewHTTPHandler:432`。
+- 其余四条只改数字，保留 `[x] … 已达标`（均 ≤300）：现 `:112` `session_fork.go`（166）、`:113` `session_subagents.go`（299）、`:114` `session_turn_identity.go`（182）、`:124` `release_fetch.go`（274）。
+- 复核命令与输出（§3-7 脚本改按标题定位块，不再钉死行号）：
+
+  ```bash
+  # 软线块 85-137：checked=22 mismatch=0 「已达标」但实际 >300 的条目=0
+  wc -l server/internal/agent/pool.go server/internal/agent/proxy/proxy.go
+  # 286 server/internal/agent/pool.go
+  # 478 server/internal/agent/proxy/proxy.go
+  ```
+
+  条目总数没减（22 条仍在），判据没放宽（软线仍是 300、硬线 500、`file-size-baseline.txt` 仍无条目）。判定 **PASS**。
+
+### 7.3 遗留 3-1：`roles.md` 判据写准
+
+- 现 `docs/agent/rules/backend/roles.md:25-26`：
+
+  > `ControlPlanePrefixes()` 供枚举（返回表副本，本身不做匹配），`IsControlPlane(path)` 作判定，判定按路径**段**边界匹配（`path == prefix || strings.HasPrefix(path, prefix+"/")`，`server/internal/nodeinfo/role.go`）；新增控制面端点时…
+
+- 与代码逐字对照：`server/internal/nodeinfo/role.go:156` `func ControlPlanePrefixes() []string { out := make(...); copy(out, controlPlanePrefixes); return out }`（只复制表）；`:166-175` `IsControlPlane` 内 `if path == prefix || strings.HasPrefix(path, prefix+"/")`。判定 **PASS**。
+
+### 7.4 遗留 3-2：两表 wsl 列语义查清（结论：不合并，只把根表列名写准）
+
+- 取值证据（只读）：`GET /mindfs/api/nodes` 的节点名只有 `home` / `pc-wsl` / `fn` / `pc`；四端 health 的 `instanceId` 分别是 `ubuntu` / `721372d9-…` / `97006e75-…` / `pc`。`nnb`、`xiaokubao`、`10178` 都不是节点名。
+- 文档内自证：根 `AGENTS.md:21-24` 该列填 `home.xiaokubao.space … / xiaokubao`、`pc.xiaokubao.space / nnb`、`fn.xiaokubao.space / xiaokubao`、`ssh pc → 宿主 / 小哭包（C:\Users\10178）`，且 `AGENTS.md:29`「`/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`」——这一列的第二 token 是 **ssh 登录身份**；`docs/AGENTS.md:20-24` 的列名是「主机名 / 节点名」，该列填 `home` / `pc-wsl` / `fn` / `pc`——是 **节点名**。
+- 结论：两列各有语义，强行统一会丢掉其中一侧信息（根表需要 ssh 登录身份才能执行 `ssh wsl 'systemctl --user restart mindfs'` 这类动作）。故只把根表列名写准：现 `AGENTS.md:19` `| 代号 | 实际是 | 主机名 / ssh 用户 | 节点名 | 单元 | 监听 | 重启 |`，`docs/AGENTS.md:20` 保持「主机名 / 节点名」。判定 **PASS**（按「先查语义、按证据决定不合并」的分支，保持现状 + 写清依据）。
+- 预算核对（`web/tests/agent-docs.test.mjs:63` 断言 `AGENTS.md <= 8 * 1024`）：`wc -c AGENTS.md` → **8146** ≤ 8192，且该测试实跑通过（§7.5 行 2）。
+
+### 7.5 遗留 3-3：`PLAN_HISTORY.md` 归档判据指路改准
+
+- 现 `docs/plans/PLAN_HISTORY.md:168`：「发布 tag `v0.5.7-2000`（归档判据见**上方快照小节末的「归档判据（2026-11-07 机器核对）」条**），或计划自身已标记为完成/提案。」
+- 被指向的判据实存于 `:90`（位于 `## Active 条目执行记录（非状态来源）` 小节末）：「归档判据（2026-11-07 机器核对）：一条计划移入下方历史表的条件是它的**实现提交已落在已发布的 tag 里**」。判定 **PASS**。
+
+### 7.6 第二轮复跑的门禁与自洽检查（HEAD `be18d731`）
+
+| # | 命令 | 退出码 | 关键输出 |
+|---|---|---|---|
+| 1 | `make check-upstream` | 0 | `✓ 全部通过：3241 个 delta 文件被 514 组完整覆盖`（本轮只改已登记的 5 个文件，delta 计数不变，未新增 yaml 点名） |
+| 2 | `cd web && npx vitest run tests/agent-docs.test.mjs tests/agent-docs-contract.test.mjs` | 0 | `Test Files 2 passed (2)` / `Tests 6 passed (6)`（含 §7-4 的 AGENTS.md ≤8 KiB 断言） |
+| 3 | `go run ./scripts/scope-id check` | 0 | `✓ 全部通过：514 个组号唯一，计划引用全部已登记`（TODO.md 新增的文档链接里的组号引用不受影响） |
+| 4 | `cd web && npx tsc --noEmit` | 0 | 日志仅 1 行 npm `allow-scripts` 警告，无 TS 报错 |
+| 5 | 行数机械核对（§3-7 脚本） | 0 | `Go files >500: 0`、`web files >500: 0`；软线块 `checked=22 mismatch=0`；`pool.go 286`、`proxy.go 478` |
+| 6 | 相对链接检查（§3-6 脚本） | 0 | `files: 87 links: 225 broken: 0` —— 含 §7-2 新加的 `docs/agent/rules/backend/TODO.md → ../../../plans/2026-12-04-docs-audit-verification.md` |
+
+第二轮新查出的存量问题（§4-6）的量化证据：
+
+```bash
+# TODO.md 第二个软线块（标题行 138，下一标题 265）
+# checked=120 mismatch=65 missing=0，示例：
+#   145 server/internal/channels/feishu/intake_store.go  文档 341  实测 392
+#   147 server/internal/kanban/service.go                文档 496  实测 301
+#   156 server/internal/api/usecase/session.go           文档 470  实测 353
+grep -n "快照：2026-11-22" docs/agent/rules/backend/TODO.md
+# 140:> 快照：2026-11-22 复核。…
+```
+
+### 7.7 记录提交后复核（HEAD `7825972d`）
+
+§7.6 的门禁取值于记录提交**之前**。本记录更新提交（只含 `docs/plans/2026-12-04-docs-audit-verification.md` 一个 pathspec，120 insertions / 13 deletions）之后全部重跑，退出码都是 0：
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `make check-upstream` | 0 | `✓ 全部通过：3241 个 delta 文件被 514 组完整覆盖` —— 本轮没有新增 delta 文件，`docs/upstream-customizations.yaml` 未再改动 |
+| `go run ./scripts/scope-id check` | 0 | `✓ 全部通过：514 个组号唯一，计划引用全部已登记` |
+| `cd web && npx vitest run tests/agent-docs.test.mjs tests/agent-docs-contract.test.mjs` | 0 | `Test Files 2 passed (2)` / `Tests 6 passed (6)` |
+| `cd web && npx tsc --noEmit` | 0 | 除 npm 的 `allow-scripts` 警告外 0 行输出 |
+| 行数机械核对 + 相对链接检查（同一脚本串跑） | 0 | `Go files >500: 0`、`web files >500: 0`、软线块 `85-137 checked=22 mismatch=0 已达标但>300=0`、`pool.go 286` / `proxy.go 478`、`LINKCHECK files: 87 links: 225 broken: 0`、`AGENTS.md bytes: 8146` |
+| `git status --porcelain` | 0 | 空 |
+
