@@ -1,6 +1,6 @@
 # Router 运行时事实与投递合同
 
-> Scope IDs: G-VZ / G-WA / G-WB / G-WC / G-WD
+> Scope IDs: G-VZ / G-WA / G-WC / G-WD
 
 Active. 2026-12-05。
 
