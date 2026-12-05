@@ -40,6 +40,12 @@ type TokenEditorProps = {
   topInset?: number;
   bottomInset?: number;
   fillHeight?: boolean;
+  /**
+   * 单行高度 44px 起、随内容自然增高（不锁死高度、也不预留底部空白）。
+   * 任务留言输入栏把工具条放到编辑区下方的独立行时用它：
+   * 控件不再叠在正文上，正文也就不需要为控件预留底部内边距。
+   */
+  autoGrow?: boolean;
   onChange: (payload: BridgeOnChangePayload) => void;
   onFocusChange?: (focused: boolean) => void;
   onPointerDown?: () => void;
@@ -117,6 +123,7 @@ const TokenEditor = forwardRef<TokenEditorHandle, TokenEditorProps>(function Tok
     topInset = 0,
     bottomInset = 12,
     fillHeight = false,
+    autoGrow = false,
     onChange,
     onFocusChange,
     onPointerDown,
@@ -133,7 +140,9 @@ const TokenEditor = forwardRef<TokenEditorHandle, TokenEditorProps>(function Tok
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isEmpty, setIsEmpty] = useState(true);
   const [isFocused, setIsFocused] = useState(false);
-  const isSingleLine = bottomInset <= 12;
+  // autoGrow 走「单行高度 44px + 高度随内容增长」，但不锁死高度；
+  // 因此它不能落到 isSingleLine 的固定 44px 分支。
+  const isSingleLine = bottomInset <= 12 && !autoGrow;
 
   const initialConfig = useMemo(
     () => ({
@@ -385,13 +394,14 @@ const TokenEditor = forwardRef<TokenEditorHandle, TokenEditorProps>(function Tok
               onCompositionEnd={onCompositionEnd}
               style={{
                 width: "100%",
-                minHeight: fillHeight ? "100%" : isSingleLine ? "44px" : "20px",
+                minHeight: fillHeight ? "100%" : isSingleLine || autoGrow ? "44px" : "20px",
                 height: fillHeight ? "100%" : isSingleLine ? "44px" : "auto",
                 maxHeight: fillHeight ? "none" : "240px",
                 overflowY: "auto",
-                padding: isSingleLine
-                  ? `${12 + topInset}px ${rightInset}px 12px 14px`
-                  : `${8 + topInset}px ${rightInset}px ${bottomInset}px 14px`,
+                padding:
+                  isSingleLine || autoGrow
+                    ? `${12 + topInset}px ${rightInset}px 12px 14px`
+                    : `${8 + topInset}px ${rightInset}px ${bottomInset}px 14px`,
                 outline: "none",
                 fontSize: `${EDITOR_FONT_SIZE}px`,
                 lineHeight: `${EDITOR_LINE_HEIGHT}px`,
