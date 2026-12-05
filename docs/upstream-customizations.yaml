@@ -21378,13 +21378,33 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-VZ
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: Router 工具同轮形状约束与 Brief 投递事实
+    kind: fix
+    symptom: "Router 把 ask_user 和 message_agent/run_workflow 放进同一轮时整轮被 rejected，用户只看到一句 say、实际执行全部丢失；Brief 的 waiting_user_nodes 把上一轮停住的节点和这一轮已失败的节点同时列出来；运行中但还没建会话的节点被报成「没有活动执行」；「max_actions」被误读成任务级预算。"
+    why: "必须保留：① ask_user 的组合约束在工具调用时就返回错误，模型同一回合内改口，而不是回合结束整轮 rejected；silent 仍按快照归一丢弃，避免丢业务动作。② max_actions 字段保留一版兼容，新增 max_actions_per_turn，错误文案写明「本回合/下一回合」。③ waiting / failed 节点按每个节点的最新一次尝试计算，不能把历史行全部收集；latest_run.outcome 是 Run 自己的结果，与 task.status 分开。④ 运行中无会话的 Agent 仍列入 current_nodes 并标 session_present=false，delivery / 工具闸门据此拒绝投递；清空 current_nodes 会让 Router 误以为没有活动执行而新开一轮。⑤ delivery 由服务端按最新事实算出 deliver/answer/retry/wait/none，避免模型自己拼三份互相矛盾的状态。"
+    boundary: "只改 Router 的工具闸门、Brief 组装与提示词；不改 WorkflowRun/NodeRun 的落库语义，不改 outbox 结算，不改任务状态投影。silent 归一既有的行为不变；HumanGate 仍只能由人审批。"
+    files:
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_prompt.md
+      - docs/superpowers/plans/2026-12-05-router-delivery-contract.md
+    tests:
+      - server/internal/kanban/router_tools_shape_test.go
+      - server/internal/kanban/router_brief_delivery_test.go
+    anchors:
+      - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
+      - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
+      - 'server/internal/kanban/router_tools.go:if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {'
+      - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
+      - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
+      - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
+      - 'server/internal/kanban/router_brief_views.go:Outcome:            ProjectStatusFromRun(&projected),'
+      - 'server/internal/kanban/router_brief_views.go:func briefDelivery(brief *SituationBrief) *RouterBriefDelivery'
+      - 'server/internal/kanban/router_tools_delivery.go:"无法转交：活动 Agent 节点还没有会话'
+      - 'server/internal/kanban/router_tools_shape_test.go:func TestRouterCollectorRejectsAskUserWithExecution'
+      - 'server/internal/kanban/router_brief_delivery_test.go:func TestBriefWaitingNodesUseLatestAttempt'
   - id: G-WA
     title: 完成契约零缺口时复核 uncertain 按 contract_unknown 收尾
     kind: fix

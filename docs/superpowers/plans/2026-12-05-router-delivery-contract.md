@@ -1,0 +1,29 @@
+# Router 运行时事实与投递合同
+
+> Scope IDs: G-VZ / G-WA / G-WB（claimed 2026-12-05T14:40Z）
+
+Active. 2026-12-05。
+
+## 背景
+
+Router 的 Situation Brief 把「每个节点所有历史尝试」当成等待列表、把没有会话的运行中节点
+报成「没有活动执行」，而留言投递（`deliver_to_active_run` / `answer_waiting_node`）只在
+节点本轮结束后才结算：成功转成下一轮，失败/取消变成 `blocked` 且不再通知。结果是
+Router 看到的事实互相矛盾，模型据此选错动作，用户留言被静默丢掉。
+
+## 范围
+
+1. 工具层约束：`ask_user` 与其他执行动作同轮时立即报错；`max_actions` 写明是每回合预算。
+2. 完成门：证据门 `uncertain` + 零缺口时按 `contract_unknown` 收尾，不再输出「还有 0 项」。
+3. Brief 事实：等待/失败节点按最新一次尝试；`latest_run.outcome` 与 `task.status` 分开；
+   没有会话的运行中节点如实上报；服务端给出 `delivery` 建议。
+4. 投递单一引擎：`OutboxService` 负责排队与结算；节点失败/取消转 `needs_user` 并出卡，
+   重试携带已排队留言；pending 阶段的留言绑定下一轮 Run。
+5. 启动恢复：回收 stale `applying` 决策与悬空引用。
+6. worktree 重建：prepare 阶段自动重建已删除的 worktree，并核对登记表。
+7. `message_agent` 默认投给最近一轮 workflow 的节点会话，而不是只找任务主会话。
+
+## 非目标
+
+- 不处理 `step_observed` 事件噪声与传输层重试（下一轮）。
+- 不改多账户安全边界，不改控制面/数据面划分。

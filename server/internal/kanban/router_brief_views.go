@@ -82,7 +82,6 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 		return nil
 	}
 	summary := map[string]int{"total": 0, "success": 0, "running": 0, "pending": 0, "failed": 0, "waiting_user": 0, "cancelled": 0, "unknown": 0}
-	waiting := make([]string, 0)
 	for _, status := range run.NodeStates {
 		summary["total"]++
 		if bucket := briefRunBucket(status); bucket != "" {
@@ -93,11 +92,6 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 	if nodeRuns == nil && store != nil {
 		nodeRuns, _ = store.ListWorkflowNodeRuns(ctx, run.ID)
 	}
-	for _, nodeRun := range nodeRuns {
-		if nodeRun.Status == NodeRunWaitingUser {
-			waiting = append(waiting, nodeRun.NodeID)
-		}
-	}
 	for nodeID, status := range latestNodeRunStatus(nodeRuns) {
 		if _, ok := run.NodeStates[nodeID]; ok {
 			continue
@@ -107,13 +101,41 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 			summary[bucket]++
 		}
 	}
+	// waiting / failed 必须按**每个节点的最新一次尝试**算。按全部历史行收集会
+	// 把「上一轮停在 waiting_user、这一轮已失败」的节点同时报成等待中（#155
+	// 03:15:08Z：waiting_user_nodes=['fix']，node_summary.waiting_user=0，
+	// fix.status=fail）。有效的状态与卡片同一口径：投影优先、行补齐。
+	latest := latestNodeRunStatus(nodeRuns)
+	effective := make(map[string]string, len(run.Graph.Nodes))
+	waiting := make([]string, 0)
+	failed := make([]string, 0)
+	for _, node := range run.Graph.Nodes {
+		status := run.NodeStates[node.ID]
+		if status == "" {
+			status = latest[node.ID]
+		}
+		if status == "" {
+			status = NodeRunPending
+		}
+		effective[node.ID] = status
+		switch status {
+		case NodeRunWaitingUser:
+			waiting = append(waiting, node.ID)
+		case NodeRunFail:
+			failed = append(failed, node.ID)
+		}
+	}
+	projected := *run
+	projected.NodeStates = effective
 	cards, truncated := briefNodeCards(run, nodeRuns)
 	return &RouterBriefRun{
 		ID:                 run.ID,
+		Outcome:            ProjectStatusFromRun(&projected),
 		Status:             briefTaskStatus(run, task),
 		Version:            run.Version,
 		NodeSummary:        summary,
 		WaitingUserNodes:   waiting,
+		FailedNodes:        failed,
 		Nodes:              cards,
 		NodeCardsTruncated: truncated,
 	}
@@ -140,6 +162,7 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 		status  string
 		attempt int
 		summary string
+		session bool
 	}
 	rows := make(map[string]latest, len(nodeRuns))
 	for _, nodeRun := range nodeRuns {
@@ -153,7 +176,10 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 			continue
 		}
 		summary := nodeRunText(nodeRun, "summary", "reason", "error")
-		rows[nodeRun.NodeID] = latest{status: nodeRun.Status, attempt: nodeRun.Attempt, summary: summary}
+		rows[nodeRun.NodeID] = latest{
+			status: nodeRun.Status, attempt: nodeRun.Attempt, summary: summary,
+			session: strings.TrimSpace(nodeRun.SessionKey) != "",
+		}
 	}
 	cards := make([]RouterBriefNode, 0, len(run.Graph.Nodes))
 	truncated := 0
@@ -176,9 +202,12 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 			Name:    node.Name,
 			Status:  status,
 			Attempt: row.attempt,
-			Model:   graphNodeModel(node),
-			Summary: truncateRouterText(row.summary, routerBriefNodeExcerpt),
-			Actions: briefNodeActions(node, status),
+			// 只有 agent 节点靠会话接收回复；notify 等节点没有会话是正常的，
+			// 卡片不为它们编一个 session_present。
+			SessionPresent: node.Kind == NodeKindAgent && row.session,
+			Model:          graphNodeModel(node),
+			Summary:        truncateRouterText(row.summary, routerBriefNodeExcerpt),
+			Actions:        briefNodeActions(node, status),
 		})
 	}
 	if len(cards) == 0 {
@@ -237,6 +266,50 @@ func briefRunBucket(status string) string {
 
 // latestNodeRunStatus 取每个节点最新一次尝试的状态。行只是投影的补充证据：
 // 投影里有的节点以投影为准，这里只用来补投影还没写到的节点。
+// briefDelivery 把「留言现在能投给谁」算成一个结论。Router 不需要自己把
+// waiting_user_nodes / active_execution / failed_nodes 拼起来判断；三处各读
+// 一份事实正是 #155/#158 里回答与执行互相打架的来源。
+//
+// 优先级：停住且能答复的节点 > 在跑的节点 > 已失败可重试 > 无目标。
+func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
+	if brief == nil || brief.LatestRun == nil {
+		return &RouterBriefDelivery{Recommended: "none"}
+	}
+	answerable := make([]string, 0, len(brief.LatestRun.WaitingUserNodes))
+	for _, card := range brief.LatestRun.Nodes {
+		// HumanGate 只能由人批准/驳回，Router 代答是越权。
+		if card.Status == NodeRunWaitingUser && card.Kind != NodeKindHumanGate && card.SessionPresent {
+			answerable = append(answerable, card.NodeID)
+		}
+	}
+	if len(answerable) > 0 {
+		return &RouterBriefDelivery{Recommended: "answer", Nodes: answerable}
+	}
+	if active := brief.ActiveExecution; active != nil && len(active.CurrentNodes) > 0 {
+		withSession := make([]string, 0, len(active.CurrentNodes))
+		for _, node := range active.CurrentNodes {
+			if node.SessionPresent {
+				withSession = append(withSession, node.NodeID)
+			}
+		}
+		switch {
+		case len(active.CurrentNodes) == 1 && len(withSession) == 1:
+			return &RouterBriefDelivery{Recommended: "deliver", Nodes: withSession}
+		case len(withSession) == 0:
+			return &RouterBriefDelivery{Recommended: "wait", Reason: "节点在跑但还没有会话，留言暂时投不出去"}
+		default:
+			return &RouterBriefDelivery{Recommended: "wait", Reason: "有多个节点在跑，无法确定投递目标"}
+		}
+	}
+	if len(brief.LatestRun.WaitingUserNodes) > 0 {
+		return &RouterBriefDelivery{Recommended: "wait", Reason: "节点停在等待用户，但还没有会话可以答复"}
+	}
+	if len(brief.LatestRun.FailedNodes) > 0 {
+		return &RouterBriefDelivery{Recommended: "retry", Nodes: brief.LatestRun.FailedNodes}
+	}
+	return &RouterBriefDelivery{Recommended: "none"}
+}
+
 func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {
 	out := make(map[string]string, len(nodeRuns))
 	attempts := make(map[string]int, len(nodeRuns))
@@ -272,17 +345,16 @@ func briefActiveExecution(ctx context.Context, store *TaskStore, run *WorkflowRu
 		if kinds[nodeRun.NodeID] != NodeKindAgent || nodeRun.Status != NodeRunRunning {
 			continue
 		}
-		// A running Agent without a session still counts towards store uniqueness.
-		// Even another, bound Agent cannot accept implicit delivery in that case.
-		if strings.TrimSpace(nodeRun.SessionKey) == "" {
-			execution.CurrentNodes = nil
-			return execution
-		}
+		// 没有会话的运行中 Agent 仍然是一条活动执行：它占用执行唯一性，且
+		// Router 不能把留言「绕过它」投给别人。别把 current_nodes 清空 ——
+		// 清空会让 brief 看起来「没有活动执行」，Router 于是新开一轮（进程
+		// 重启后节点还没来得及绑定会话就是这个现场）。改为如实报出来，
+		// session_present=false，由 delivery / 工具闸门决定能不能投。
 		execution.CurrentNodes = append(execution.CurrentNodes, RouterBriefNode{
 			NodeID:         nodeRun.NodeID,
 			Name:           nodeRun.NodeID,
 			Status:         nodeRun.Status,
-			SessionPresent: true,
+			SessionPresent: strings.TrimSpace(nodeRun.SessionKey) != "",
 		})
 	}
 	return execution
