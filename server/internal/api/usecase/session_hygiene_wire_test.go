@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"mindfs/server/internal/agent"
+	agenttypes "mindfs/server/internal/agent/types"
 	rootfs "mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
@@ -43,21 +45,42 @@ func TestMarkCompactedClearsStaleCompactError(t *testing.T) {
 	}
 }
 
-// 只有自带本地压缩命令的 harness 才允许收 /compact；写错一个名字就会把
-// "/compact" 当成普通提问发给 agent。
+// 只有真正带本地压缩能力的 harness 才允许收 /compact：原生两家的通路写死在
+// 适配器里；ACP 这类由 agent 通过 available_commands_update 自报 compact。
 func TestHygieneAutoCompactSupportedHarnesses(t *testing.T) {
-	cases := map[string]bool{
-		"claude":      true,
-		"codex":       true,
-		" Codex ":     true,
-		"codex-acp":   false,
-		"antigravity": false,
-		"shell":       false,
-		"":            false,
+	native := map[string]bool{
+		"claude":    true,
+		"codex":     true,
+		" Codex ":   true,
+		"codex-acp": false,
+		"shell":     false,
+		"":          false,
 	}
-	for harness, want := range cases {
-		if got := hygieneAutoCompactSupported(harness); got != want {
-			t.Fatalf("supported(%q) = %v, want %v", harness, got, want)
+	for harness, want := range native {
+		if got := nativeCompactHarness(harness); got != want {
+			t.Fatalf("nativeCompactHarness(%q) = %v, want %v", harness, got, want)
+		}
+	}
+
+	withCompact := agent.Status{Commands: []agenttypes.CommandInfo{{Name: "compact"}}}
+	withoutCompact := agent.Status{Commands: []agenttypes.CommandInfo{{Name: "goal"}}}
+	cases := []struct {
+		name    string
+		harness string
+		status  agent.Status
+		known   bool
+		want    bool
+	}{
+		{"antigravity advertises compact", "antigravity", withCompact, true, true},
+		{"antigravity advertises Compact", "antigravity", agent.Status{Commands: []agenttypes.CommandInfo{{Name: " Compact "}}}, true, true},
+		{"antigravity without compact", "antigravity", withoutCompact, true, false},
+		{"antigravity unknown status", "antigravity", agent.Status{}, false, false},
+		{"native without status", "codex", agent.Status{}, false, true},
+		{"other acp advertises compact", "dsh", withCompact, true, true},
+	}
+	for _, tc := range cases {
+		if got := compactSupported(tc.harness, tc.status, tc.known); got != tc.want {
+			t.Fatalf("%s: compactSupported(%q) = %v, want %v", tc.name, tc.harness, got, tc.want)
 		}
 	}
 }

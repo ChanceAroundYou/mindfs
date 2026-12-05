@@ -12,6 +12,8 @@ TODOs or baselines.
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
+- [Antigravity 内置命令接入与 compact 通道](../superpowers/plans/2026-12-05-agy-builtin-commands.md) — Plan 2026-12-05，Scope: G-VX。用户要求：定位 agy 内置命令（尤其 compact）没接进 MindFS 的根因并修复。根因是 ACP 探测会话无订阅者时提前返回、命令表异步到达而探测立刻读缓存、压缩能力写死 claude/codex、ACP 无 compact 事件。修复把命令表缓存与订阅者解耦、`ListCommands` 有界等待首份通知、按「原生通道 OR agent 自报 compact」判能力、`/compact` 成功收尾时补发归一化 compact 事件。定向 Go 测试通过；隔离实例中 antigravity 命令表 77 条、`POST /compact` 由 400 变 202 且压缩事件落地；未 push、未部署、未重启。
+
 - [任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择](../superpowers/plans/2026-12-04-task-panel-composer-controls.md) — Plan 2026-12-04，Scope: G-VU。用户要求：① 输入栏底部胶囊合并成执行详情/监管记录两颗，完成证据并入执行详情；② 首行输入不再因控件行出现而布局跳变；③ 顶部控制栏提供 Router 会话直达入口，仍走普通会话视图且不改动权限/列表过滤；④ 任务顶栏不再重复显示状态；⑤ 输入栏复用 AgentSelector，并把本轮 Agent 选择写入留言 payload 后沿 direct/workflow fallback/监管重试传递。定向 Go/前端测试通过；未 push、未部署、未重启。
 
 - [活动流一致性：回复展示稳定、排序统一、结算与体检修正](../superpowers/plans/2026-12-04-activity-stream-consistency.md) — Plan 2026-12-04，Scope: G-VO / G-VP / G-VQ / G-VR / G-VS。用户批准范围 3：① 直连完成回复正文固定为原文，压缩摘要只进任务卡；② 新增 `completed_at` 统一前后端活动排序；③ 修复直连无 Run 时 record_acceptance 报错；④ 健康提示改为「未观察到新输出」；⑤ step_observed 作为已知非调度事件消费。实施完成：`go test ./server/internal/kanban/` 全量通过，`web` 测试与 `tsc` 通过，`go run ./scripts/check-upstream` 通过；未 push、未部署、未重启。

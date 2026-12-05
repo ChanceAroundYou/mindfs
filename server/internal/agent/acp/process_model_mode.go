@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	types "mindfs/server/internal/agent/types"
 
@@ -227,6 +228,20 @@ func (p *Process) SessionCommands(sessionKey string) []acp.AvailableCommand {
 		return nil
 	}
 	return sess.getCommands()
+}
+
+// acpCommandsWaitCap 是等待第一份 available_commands_update 的兜底时限。
+// agy 在 session/new 后约 3 秒广告 77 条命令；合规的 ACP server 都会发这条通知
+// （哪怕是空表）。超过这个时限仍没收到就按「没有内置命令」返回，不让探测长时间挂住。
+const acpCommandsWaitCap = 10 * time.Second
+
+// WaitSessionCommands 等待该会话收到第一份命令表；已有缓存或 ctx 先到则立即返回。
+func (p *Process) WaitSessionCommands(ctx context.Context, sessionKey string) {
+	sess := p.getSessionByKey(sessionKey)
+	if sess == nil {
+		return
+	}
+	sess.waitCommands(ctx, acpCommandsWaitCap)
 }
 
 func (p *Process) SessionContextWindow(sessionKey string) types.ContextWindow {

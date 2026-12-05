@@ -117,7 +117,7 @@ func (s *Service) ensureOverflowCompact(in sendFailureContext) bool {
 		return false
 	}
 	harness := hygieneHarnessForSession(in.Current)
-	if !hygieneAppliesToSession(in.Current) || !hygieneAutoCompactSupported(harness) {
+	if !hygieneAppliesToSession(in.Current) || !s.hygieneAutoCompactSupported(harness) {
 		return false
 	}
 	tracker := s.hygieneTracker()

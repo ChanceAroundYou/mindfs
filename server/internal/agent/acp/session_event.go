@@ -95,6 +95,12 @@ func convertEvent(update SessionUpdate, onAskUser func(callID string, questions 
 	}
 	raw := update.Raw
 	switch update.Type {
+	case UpdateTypeCompact:
+		if update.Notice != nil {
+			ev.Data = *update.Notice
+		} else {
+			logUnhandledConvertEvent(update, "compact_notice")
+		}
 	case UpdateTypeMessageChunk:
 		if raw.AgentMessageChunk != nil && raw.AgentMessageChunk.Content.Text != nil {
 			ev.Data = types.MessageChunk{
