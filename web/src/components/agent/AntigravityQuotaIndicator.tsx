@@ -30,7 +30,7 @@ export function AntigravityQuotaIndicator(props: AntigravityQuotaIndicatorProps)
         ? "··"
         : "—"
       : `${tightest.remaining}%`;
-  const chipName = tightest ? `${tightest.bucket} ${tightest.label}` : "";
+  const chipName = tightest ? tightest.label : "";
   const chipSummary = tightest
     ? tightest.resetText
       ? t("codexLimit.limitValueWithReset", { name: chipName, percent: chipPercent, time: tightest.resetText })

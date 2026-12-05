@@ -21261,7 +21261,7 @@ groups:
     title: Antigravity 输入区余额（限额）复刻
     kind: feature
     symptom: "Antigravity 会话的输入区没有余额提示：Codex 有周限/5 小时限胶囊，Antigravity 用户只能跑 `agy -p /quota` 才知道 Gemini 与 Claude/GPT 两组模型的剩余额度和重置时间。"
-    why: "必须保留：Antigravity 官方 CLI 把账户限额只暴露为本地 `/quota` 斜杠命令（ACP 的 initialize/session-new 只给 tier，没有 quota 字段），没有 HTTP 接口可复用；把 `agy -p /quota` 的输出解析成与 Codex 同形状的窗口数据，前端才能复用现有徽标与详情模式。上游若覆盖 pool_config、路由或 ComposerTopChips，会同时丢掉该入口，用户不会再看到 Antigravity 余额。"
+    why: "必须保留：Antigravity 官方 CLI 把账户限额只暴露为本地 `/quota` 斜杠命令（ACP 的 initialize/session-new 只给 tier，没有 quota 字段），没有 HTTP 接口可复用；把 `agy -p /quota` 的输出解析成与 Codex 同形状的窗口数据，前端才能复用现有徽标与详情模式。胶囊只写窗口名（周 / 5 小时）不加模型族前缀：上游桶名是变长英文串（Gemini Models、Claude and GPT models），塞进胶囊会让两个 agent 的徽标宽窄不一，而桶名在详情分组里已经出现，同一个窗口 id 在两个桶下各有一条、必须靠它区分。上游若覆盖 pool_config、路由或 ComposerTopChips，会同时丢掉该入口，用户不会再看到 Antigravity 余额。"
     files:
       - server/internal/agent/antigravity/quota.go
       - server/internal/agent/pool.go
@@ -21290,6 +21290,7 @@ groups:
       - 'web/src/services/agent/antigravityQuota.ts:/api/agents/antigravity/quota'
       - 'web/src/components/action/ComposerTopChips.tsx:<AntigravityQuotaIndicator agent={agent}'
       - 'web/src/components/agent/AntigravityQuotaIndicator.tsx:if (agent !== "antigravity") return null'
+      - 'web/src/components/agent/AntigravityQuotaIndicator.tsx:const chipName = tightest ? tightest.label : "";'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
