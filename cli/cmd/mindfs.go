@@ -225,11 +225,12 @@ func main() {
 			nodeName, _ = os.Hostname()
 		}
 		if err := runDesktopShell(desktopShellConfig{
-			Addr:     cmdAddr,
-			UseTLS:   cmdTLS,
-			NodeName: nodeName,
-			StateDir: stateDir,
-			LogPath:  logPath,
+			Addr:       cmdAddr,
+			UseTLS:     cmdTLS,
+			NodeName:   nodeName,
+			StateDir:   stateDir,
+			LogPath:    logPath,
+			ConfigPath: effectiveConfigPath(*configFlag),
 		}); err != nil {
 			fmt.Fprintln(os.Stderr, err.Error())
 			os.Exit(1)

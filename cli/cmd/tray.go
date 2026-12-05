@@ -19,10 +19,8 @@ const (
 	menuOpenDataDirID = 105
 	menuUninstallID   = 106
 	menuOpenConsoleID = 107
+	menuSetAddrID     = 108
 )
-
-// winuser.h: MF_GRAYED。角色说明是只读菜单标题，不该像个可点的动作。
-const mfGrayed = 0x00000001
 
 // trayOptions 是壳进程提供的动作集合。托盘本身不实现任何业务，
 // 只负责把点击转给这些回调 —— 这样 tray_windows.go 不必知道 WebView2 或安装器。
@@ -31,12 +29,14 @@ type trayOptions struct {
 	UseTLS      bool
 	Label       string // 节点名；悬停提示里显示为「产品名 · 节点名 · 地址」
 	Role        string // /health 的 role；未知或取不到时为空，托盘不显示角色
+	ConfigPath  string // config.json 路径；设置监听地址后写入此文件
 	OpenWindow  func()
 	OpenBrowser func()
 	OpenConsole func()
 	CheckUpdate func()
 	OpenDataDir func()
 	Uninstall   func()
+	SetAddr     func() // 弹原生对话框改 host/port，写 config 并重启本机服务
 	Quit        func() // 退出壳进程；不停止服务
 }
 
@@ -75,9 +75,11 @@ func trayIconFlags() uint32 {
 }
 
 type trayMenuItem struct {
-	ID       uint32
-	Label    string
-	Disabled bool
+	ID        uint32
+	Label     string
+	Disabled  bool
+	Separator bool
+	Default   bool
 }
 
 // 顺序就是菜单顺序。角色未知时连只读标题都不放，避免一台还没就绪的机器
@@ -86,14 +88,14 @@ func trayMenuItems(opts trayOptions) []trayMenuItem {
 	items := []trayMenuItem{}
 	if role := trayRoleLabel(opts.Role); role != "" {
 		items = append(items, trayMenuItem{Label: "角色：" + role, Disabled: true})
+		items = append(items, trayMenuItem{Separator: true})
 	}
 	return append(items,
-		trayMenuItem{ID: menuOpenWindowID, Label: "打开主界面"},
-		trayMenuItem{ID: menuOpenConsoleID, Label: "打开身份控制台"},
+		trayMenuItem{ID: menuOpenWindowID, Label: "打开 " + brand.Name(), Default: true},
 		trayMenuItem{ID: menuOpenBrowserID, Label: "在浏览器中打开"},
+		trayMenuItem{ID: menuSetAddrID, Label: "设置监听地址…"},
+		trayMenuItem{Separator: true},
 		trayMenuItem{ID: menuCheckUpdateID, Label: "检查更新"},
-		trayMenuItem{ID: menuOpenDataDirID, Label: "打开数据目录"},
-		trayMenuItem{ID: menuUninstallID, Label: "卸载 " + brand.Name()},
 		trayMenuItem{ID: menuQuitID, Label: "退出"},
 	)
 }

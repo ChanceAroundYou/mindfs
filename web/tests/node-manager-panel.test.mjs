@@ -123,16 +123,10 @@ assert.match(panel, /if \(role === "edge"\) return \{ text: t\("nodeManager\.rol
 assert.match(panel, /if \(role === "worker"\) return \{ text: t\("nodeManager\.workerNode"\)/, "worker 必须渲染角色标签");
 assert.match(panel, /isWorkerNodeRole/, "worker 才隐藏前端入口的规则必须由归一角色驱动，edge 照常显示");
 
-// ——— 本机身份区：挂在节点列表上方 ———
+// ——— 本机身份区：挂在节点列表上方（摘要 + /local/ 入口） ———
+// profile 切换/重启/交接统一在 /local/ 回环控制台，避免与 React 设置页两套并存。
 assert.match(panel, /import \{ LocalIdentitySection \} from "\.\/LocalIdentitySection"/, "面板必须引用 LocalIdentitySection");
 assert.match(panel, /<LocalIdentitySection \/>/, "本机身份区必须挂载在面板内");
-assert.match(panel, /appPath\("\/local\/api\/status"\)/, "必须读取本机状态");
-assert.match(panel, /appPath\("\/local\/api\/profiles"\)/, "必须读取配置档列表");
-assert.match(panel, /appPath\("\/local\/api\/profiles\/activate"\)/, "切换配置档必须走 activate 接口");
-assert.match(panel, /appPath\("\/local\/api\/restart"\)/, "必须提供本机重启入口");
-assert.match(panel, /"X-MindFS-Local": "1"/, "本地写操作必须带 X-MindFS-Local 头");
-assert.match(panel, /403\/404/, "403/404 分支必须明确处理（远程访问 / 旧版本）");
-assert.match(panel, /setPhase\("hidden"\)/, "403/404 或网络失败必须静默隐藏整段");
 
 // ——— i18n：角色与身份区键两侧都有 ———
 const zhWorkspace = read("src/i18n/locales/zh-CN-workspace.ts") + read("src/i18n/locales/zh-CN-nodes.ts");

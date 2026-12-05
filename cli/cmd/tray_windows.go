@@ -31,6 +31,7 @@ var (
 	trayNotifyProc      = trayShell32.NewProc("Shell_NotifyIconW")
 	trayMenuProc        = trayUser32.NewProc("CreatePopupMenu")
 	trayDestroyMenuProc = trayUser32.NewProc("DestroyMenu")
+	trayDefaultProc     = trayUser32.NewProc("SetMenuDefaultItem")
 	trayAppendProc      = trayUser32.NewProc("AppendMenuW")
 	trayTrackProc       = trayUser32.NewProc("TrackPopupMenu")
 	trayForegroundProc  = trayUser32.NewProc("SetForegroundWindow")
@@ -93,21 +94,15 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		case menuOpenWindowID:
 			log.Printf("[tray] open window from menu")
 			runTrayAction(trayState.options.OpenWindow)
-		case menuOpenConsoleID:
-			log.Printf("[tray] open local console from menu")
-			runTrayAction(trayState.options.OpenConsole)
 		case menuOpenBrowserID:
 			log.Printf("[tray] open browser from menu")
 			runTrayAction(trayState.options.OpenBrowser)
+		case menuSetAddrID:
+			log.Printf("[tray] set listen addr from menu")
+			runTrayAction(trayState.options.SetAddr)
 		case menuCheckUpdateID:
 			log.Printf("[tray] check update from menu")
 			runTrayAction(trayState.options.CheckUpdate)
-		case menuOpenDataDirID:
-			log.Printf("[tray] open data dir from menu")
-			runTrayAction(trayState.options.OpenDataDir)
-		case menuUninstallID:
-			log.Printf("[tray] uninstall from menu")
-			runTrayAction(trayState.options.Uninstall)
 		case menuQuitID:
 			log.Printf("[tray] quit from menu")
 			removeTrayIcon()
@@ -129,12 +124,19 @@ func showTrayMenu(hwnd uintptr) {
 	defer trayDestroyMenuProc.Call(menu)
 
 	for _, item := range trayMenuItems(trayState.options) {
+		if item.Separator {
+			trayAppendProc.Call(menu, mfSeparator, 0, 0)
+			continue
+		}
 		label := windows.StringToUTF16Ptr(item.Label)
 		flags := uintptr(mfString)
 		if item.Disabled {
 			flags |= mfGrayed
 		}
 		trayAppendProc.Call(menu, flags, uintptr(item.ID), uintptr(unsafe.Pointer(label)))
+		if item.Default {
+			trayDefaultProc.Call(menu, uintptr(item.ID), 0) // FALSE=by command
+		}
 	}
 
 	var point trayPoint

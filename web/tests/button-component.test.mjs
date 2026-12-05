@@ -44,7 +44,12 @@ test("button-component", () => {
   );
   assert.match(
     identity,
-    /panel\.profiles\.filter\(\(profile\) => !profile\.active\)/,
-    "当前配置档只出现一次，切换列表不重复列出自己",
+    /window\.open\(panel\.consoleHref/,
+    "身份区只保留 /local/ 管理页入口，切换/重启/交接不在设置页重复实现",
+  );
+  assert.doesNotMatch(
+    identity,
+    /panel\.profiles\.filter\(/,
+    "设置页不再渲染 profile 切换列表（避免与 /local/ 两套并存）",
   );
 });

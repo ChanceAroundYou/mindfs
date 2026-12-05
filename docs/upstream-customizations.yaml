@@ -18967,6 +18967,8 @@ groups:
       - 'cli/cmd/tray.go'
       - 'cli/cmd/tray_windows.go'
       - 'cli/cmd/tray_test.go'
+      - 'cli/cmd/addr_dialog_windows.go'
+      - 'cli/cmd/addr_dialog_action_windows.go'
       - 'cli/cmd/desktop.go'
       - 'cli/cmd/desktop_windows.go'
       - 'cli/cmd/desktop_test.go'
