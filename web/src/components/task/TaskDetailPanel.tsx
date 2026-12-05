@@ -12,6 +12,7 @@ import type { AgentStatus } from "../../shared/agentTypes";
 import { TASK_CONTROL_GAP, taskActionIconStyle } from "./taskStyles";
 import { TASK_ACTION_BUTTON_META, taskActionButtons, type TaskActionButtonKey } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
+import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { useTaskDetailPanel } from "./useTaskDetailPanel";
 
 export type TaskDetailPanelProps = {
@@ -145,7 +146,9 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
         // 键间距也取同一条 TASK_CONTROL_GAP（移动端换行时行距一并跟随）。
         <div data-testid="task-detail-actions" style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: TASK_CONTROL_GAP }}>
           {/* Router 会话是任务的隐藏控制面会话：不出现在会话列表里，只能从这里进入。
-              点了走 onOpenSession，视图与普通会话完全一致（不另做只读面板）。 */}
+              点了走 onOpenSession，视图与普通会话完全一致（不另做只读面板）。
+              入口用会话列表同款「会话跳转」图标（SessionTypeIcon），不写文字；
+              title / aria-label 保留可读文案。 */}
           <button
             type="button"
             data-testid="task-router-session"
@@ -157,21 +160,12 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
               if (key) onOpenSession(key);
             }}
             style={{
-              height: "22px",
-              padding: "0 8px",
-              borderRadius: "999px",
-              border: "1px solid var(--border-color)",
-              background: "transparent",
-              color: "var(--text-secondary)",
-              fontSize: "11px",
-              fontWeight: 600,
-              lineHeight: 1,
-              whiteSpace: "nowrap",
+              ...taskActionIconStyle("default"),
+              opacity: routerSession.session?.key ? 1 : 0.4,
               cursor: routerSession.session?.key ? "pointer" : "not-allowed",
-              opacity: routerSession.session?.key ? 1 : 0.5,
             }}
           >
-            {t("task.routerSession.label")}
+            <SessionTypeIcon type="task" agent={routerSession.session?.agent || ""} />
           </button>
           {actions.map((action) => (
             <button

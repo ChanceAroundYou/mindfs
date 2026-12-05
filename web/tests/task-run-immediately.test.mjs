@@ -65,11 +65,11 @@ test("新建面板：开关 + 选择工作流同在控件行，详情面板只�
   assert.doesNotMatch(panel, /type="checkbox"/);
 
   // 详情面板：发送框不带「立即执行」，但有 Agent 选择器 + 选择工作流。
-  // AgentSelector 比工作流胶囊更宽，所以控件行给出额外留位。
+  // 控件行在编辑区下方独立一行（controlRowBelow），正文整宽、不需要额外留位。
   assert.doesNotMatch(input, /RunImmediatelyControl/);
   assert.match(input, /<AgentSelector/);
   assert.match(input, /<WorkflowSelector/);
-  assert.match(input, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
+  assert.match(input, /controlRowBelow/);
 });
 
 test("排队留言的派发入口在气泡页脚，不在发送框", () => {

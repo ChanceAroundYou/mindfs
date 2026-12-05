@@ -40,13 +40,13 @@ export type PromptEditorProps = {
    */
   extraControlsExtraInset?: number;
   /**
-   * 从第一行起就按多行布局预留底部控件条高度。
+   * 控件行（agent/工作流选择器 + 附件 + 发送）放到编辑区下方独立一行。
    *
-   * 任务面板的控件行（agent/工作流选择器 + 附件 + 发送）始终显示在输入框底部；
-   * 如果等折行后才切到「底部 44px 留位」的单行布局，第一行看起来会少一截、
-   * 到第二行才补齐。开启后 editor 的 padding 与容器 inset 不再随折行切换。
+   * 不叠在正文底部：正文不再需要预留 44px 底部内边距，所以单行仍是 44px、
+   * 逐行自然增高，不会出现「至少两行」或底部常驻空行；控件行位置只随内容
+   * 增长整体下移，不随行数切换重排。任务面板开启它，其他用法保持原样。
    */
-  reserveControlRow?: boolean;
+  controlRowBelow?: boolean;
   /** 测试/定位用：挂在最外层容器上。 */
   containerTestId?: string;
   /** 测试/定位用：挂在发送按钮上。 */
@@ -79,7 +79,7 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
     accentColor,
     extraControls,
     extraControlsExtraInset = 0,
-    reserveControlRow = false,
+    controlRowBelow = false,
     containerTestId,
     sendTestId,
     sendLabel,
@@ -122,11 +122,13 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
   }, [value, resetKey, syncEditorHeight]);
 
   const canSend = !sending && !sendDisabled;
-  // 右侧控件行多一个按钮时把单行留位加宽，否则文字会压在控件上。
-  // 任务面板把控件行固定在底部（reserveControlRow），从第一行就用多行布局，
-  // 首行与折行后的 box 高度一致，不会「第二行才补齐」。
-  const multilineLayout = reserveControlRow || isMultiLine;
-  const insets = composerEditorInsets(multilineLayout, (extraControls ? 132 : 96) + extraControlsExtraInset);
+  // 控件行叠在正文右下角（默认布局）时，多一个按钮就把单行右侧留位加宽，
+  // 否则文字会压在控件上；控件行放到下方独立一行时正文整宽可用，
+  // 不需要右侧/底部留位。
+  const multilineLayout = !controlRowBelow && isMultiLine;
+  const insets = controlRowBelow
+    ? { rightInset: 14, topInset: 0, bottomInset: 12 }
+    : composerEditorInsets(multilineLayout, (extraControls ? 132 : 96) + extraControlsExtraInset);
 
   // 发送入口同步从编辑器读最新文本：内容经 onChange 异步进父 state，
   // 快打后立刻发送时父 value 还是旧值。按钮点击与回车共用这一条。
@@ -152,6 +154,40 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
     return true;
   };
 
+  const actionButtons = (
+    <>
+      {onAttach ? (
+        <button
+          type="button"
+          title={t("task.addAttachment")}
+          aria-label={t("task.addAttachment")}
+          disabled={!!sending}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onAttach}
+          style={composerIconButtonStyle({ enabled: !sending })}
+        >
+          <PlusIcon />
+        </button>
+      ) : null}
+      {onSend ? (
+        <button
+          type="button"
+          data-testid={sendTestId}
+          disabled={!canSend}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            if (canSend) flushAndSend();
+          }}
+          title={sendLabel || t("common.save")}
+          aria-label={sendLabel || t("common.save")}
+          style={composerSendButtonStyle({ enabled: canSend, variant: "panel", accent: accentColor })}
+        >
+          <SendIcon />
+        </button>
+      ) : null}
+    </>
+  );
+
   return (
     <div data-testid={containerTestId} style={composerContainerStyle("var(--input-bg)")}>
       {/* 刻意**不传** fillHeight：那条路径把 contentEditable 设成 height:100% /
@@ -167,6 +203,7 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
         rightInset={insets.rightInset}
         topInset={insets.topInset}
         bottomInset={insets.bottomInset}
+        autoGrow={controlRowBelow}
         onEnter={handleEnter}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -180,38 +217,24 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
           requestAnimationFrame(syncEditorHeight);
         }}
       />
-      <div style={{ position: "absolute", right: "6px", bottom: "6px", display: "flex", alignItems: "center", gap: "2px", zIndex: 3 }}>
-        {extraControls}
-        {onAttach ? (
-          <button
-            type="button"
-            title={t("task.addAttachment")}
-            aria-label={t("task.addAttachment")}
-            disabled={!!sending}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onAttach}
-            style={composerIconButtonStyle({ enabled: !sending })}
-          >
-            <PlusIcon />
-          </button>
-        ) : null}
-        {onSend ? (
-          <button
-            type="button"
-            data-testid={sendTestId}
-            disabled={!canSend}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (canSend) flushAndSend();
-            }}
-            title={sendLabel || t("common.save")}
-            aria-label={sendLabel || t("common.save")}
-            style={composerSendButtonStyle({ enabled: canSend, variant: "panel", accent: accentColor })}
-          >
-            <SendIcon />
-          </button>
-        ) : null}
-      </div>
+      {controlRowBelow ? (
+        <div
+          data-testid="composer-control-row"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", padding: "0 6px 6px 6px" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "2px", minWidth: 0, overflow: "hidden" }}>
+            {extraControls}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "2px", flexShrink: 0 }}>
+            {actionButtons}
+          </div>
+        </div>
+      ) : (
+        <div style={{ position: "absolute", right: "6px", bottom: "6px", display: "flex", alignItems: "center", gap: "2px", zIndex: 3 }}>
+          {extraControls}
+          {actionButtons}
+        </div>
+      )}
     </div>
   );
 });
