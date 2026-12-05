@@ -2,6 +2,7 @@ import React from "react";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { CodexRateLimitIndicator } from "../agent/CodexRateLimitIndicator";
+import { AntigravityQuotaIndicator } from "../agent/AntigravityQuotaIndicator";
 import { ContextSavingIndicator } from "../agent/ContextSavingIndicator";
 import { AgentMemoryIndicator } from "../agent/AgentMemoryIndicator";
 import { useI18n } from "../../i18n";
@@ -113,7 +114,10 @@ export function ComposerTopChips({
             </>
           ) : null}
           {mode !== "command" ? (
-            <CodexRateLimitIndicator agent={agent} refreshToken={codexRateLimitsRefreshToken} nodeId={rootNodeId} />
+            <>
+              <CodexRateLimitIndicator agent={agent} refreshToken={codexRateLimitsRefreshToken} nodeId={rootNodeId} />
+              <AntigravityQuotaIndicator agent={agent} refreshToken={codexRateLimitsRefreshToken} nodeId={rootNodeId} />
+            </>
           ) : null}
           {hasBoundSession && mode !== "command" ? (
             <ContextSavingIndicator

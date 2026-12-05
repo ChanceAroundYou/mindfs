@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"mindfs/server/internal/agent/antigravity"
 	"mindfs/server/internal/agent/codex"
 	agenttypes "mindfs/server/internal/agent/types"
 )
@@ -30,6 +33,75 @@ func (p *Pool) ConsumeCodexRateLimitReset(ctx context.Context, agentName, idempo
 		return codex.ConsumeRateLimitResetResult{}, err
 	}
 	return p.codex.ConsumeRateLimitReset(ctx, opts, idempotencyKey, creditID)
+}
+
+// antigravityQuotaCacheTTL keeps the 6-second CLI probe off the hot path when
+// the UI refreshes after every turn while still reflecting quota changes.
+const antigravityQuotaCacheTTL = 30 * time.Second
+
+type antigravityQuotaCacheEntry struct {
+	fetchedAt time.Time
+	quota     antigravity.Quota
+}
+
+// AntigravityQuota reads the account quota from `agy -p /quota`.
+func (p *Pool) AntigravityQuota(ctx context.Context, agentName string) (antigravity.Quota, error) {
+	opts, err := p.antigravityQuotaOptions(agentName)
+	if err != nil {
+		return antigravity.Quota{}, err
+	}
+	agentName = strings.TrimSpace(agentName)
+	p.quotaMu.Lock()
+	if entry, ok := p.antigravityQuota[agentName]; ok && time.Since(entry.fetchedAt) < antigravityQuotaCacheTTL {
+		p.quotaMu.Unlock()
+		return entry.quota, nil
+	}
+	p.quotaMu.Unlock()
+
+	quota, err := antigravity.FetchQuota(ctx, opts)
+	if err != nil {
+		return antigravity.Quota{}, err
+	}
+	p.quotaMu.Lock()
+	if p.antigravityQuota == nil {
+		p.antigravityQuota = make(map[string]antigravityQuotaCacheEntry)
+	}
+	p.antigravityQuota[agentName] = antigravityQuotaCacheEntry{fetchedAt: time.Now(), quota: quota}
+	p.quotaMu.Unlock()
+	return quota, nil
+}
+
+func (p *Pool) antigravityQuotaOptions(agentName string) (antigravity.Options, error) {
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" {
+		return antigravity.Options{}, errors.New("agent required")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return antigravity.Options{}, errors.New("agent pool closed")
+	}
+	def, ok := p.cfg.GetAgent(agentName)
+	if !ok {
+		return antigravity.Options{}, errors.New("agent not configured: " + agentName)
+	}
+	protocol := def.Protocol
+	if protocol == "" {
+		protocol = DefaultProtocol(agentName)
+	}
+	command := strings.TrimSpace(def.Command)
+	if command == "" {
+		command = "agy"
+	}
+	base := strings.ToLower(filepath.Base(command))
+	if protocol != ProtocolACP || (base != "agy" && base != "agy.exe") {
+		return antigravity.Options{}, errors.New("agent does not expose antigravity quota: " + agentName)
+	}
+	return antigravity.Options{
+		AgentName: agentName,
+		Command:   command,
+		Env:       cloneEnv(def.Env),
+	}, nil
 }
 
 func (p *Pool) codexRuntimeOptions(agentName string) (codex.OpenOptions, error) {

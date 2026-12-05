@@ -21253,3 +21253,37 @@ groups:
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) CreateUserActivityWithAgent('
       - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithAgent('
       - 'server/internal/api/appcontext_activity.go:func (s *AppContext) agentUsable('
+
+  - id: G-VV
+    title: Antigravity 输入区余额（限额）复刻
+    kind: feature
+    symptom: "Antigravity 会话的输入区没有余额提示：Codex 有周限/5 小时限胶囊，Antigravity 用户只能跑 `agy -p /quota` 才知道 Gemini 与 Claude/GPT 两组模型的剩余额度和重置时间。"
+    why: "必须保留：Antigravity 官方 CLI 把账户限额只暴露为本地 `/quota` 斜杠命令（ACP 的 initialize/session-new 只给 tier，没有 quota 字段），没有 HTTP 接口可复用；把 `agy -p /quota` 的输出解析成与 Codex 同形状的窗口数据，前端才能复用现有徽标与详情模式。上游若覆盖 pool_config、路由或 ComposerTopChips，会同时丢掉该入口，用户不会再看到 Antigravity 余额。"
+    files:
+      - server/internal/agent/antigravity/quota.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_config.go
+      - server/internal/api/http_antigravity_quota.go
+      - server/internal/api/http_routes.go
+      - web/src/components/agent/AntigravityQuotaIndicator.tsx
+      - web/src/components/agent/quotaFormat.ts
+      - web/src/components/agent/useAntigravityQuota.ts
+      - web/src/components/agent/useCodexRateLimit.ts
+      - web/src/components/action/ComposerTopChips.tsx
+      - web/src/services/agent/antigravityQuota.ts
+      - web/src/services/antigravityQuota.ts
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-agents.ts
+      - docs/superpowers/plans/2026-12-05-antigravity-quota.md
+    tests:
+      - server/internal/agent/antigravity/quota_test.go
+      - server/internal/agent/pool_config_antigravity_test.go
+      - web/tests/antigravity-quota.test.mjs
+    anchors:
+      - 'server/internal/agent/antigravity/quota.go:exec.CommandContext(runCtx, command, "-p", "/quota")'
+      - 'server/internal/agent/antigravity/quota.go:func ParseQuotaOutput(raw string) Quota'
+      - 'server/internal/agent/pool_config.go:func (p *Pool) AntigravityQuota('
+      - 'server/internal/api/http_routes.go:/api/agents/antigravity/quota'
+      - 'web/src/services/agent/antigravityQuota.ts:/api/agents/antigravity/quota'
+      - 'web/src/components/action/ComposerTopChips.tsx:<AntigravityQuotaIndicator agent={agent}'
+      - 'web/src/components/agent/AntigravityQuotaIndicator.tsx:if (agent !== "antigravity") return null'

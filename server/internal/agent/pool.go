@@ -38,6 +38,8 @@ type Pool struct {
 	compactProxy       *proxy.Server // nil if startup failed (non-fatal)
 	processGuard       processGuard
 	pendingProxyTokens map[string]string // sessionKey → proxy token, cleared on session creation
+	quotaMu            sync.Mutex
+	antigravityQuota   map[string]antigravityQuotaCacheEntry
 }
 
 type sessionEntry struct {
