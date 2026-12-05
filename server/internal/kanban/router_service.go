@@ -77,6 +77,17 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 		} else if n > 0 {
 			log.Printf("[router] recover.applying root=%s count=%d", rootID, n)
 		}
+		// 上面只处理了用户留言那一类；startup_reconcile 等事件决策可能停在
+		// applying 且对应事件已经被清掉（#158），replay 永远不会来。给 5 分钟
+		// 宽限期，让启动时仍在飞的回合落定，再回收确定没有 replay 的行。
+		if mode == RouterModeCoordinate {
+			deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")
+			if err != nil {
+				log.Printf("[router] recover.sweep.error root=%s err=%v", rootID, err)
+			} else if deleted > 0 || failed > 0 {
+				log.Printf("[router] recover.sweep root=%s deleted=%d failed=%d", rootID, deleted, failed)
+			}
+		}
 		cancel()
 	}
 	if mode == RouterModeCoordinate {
