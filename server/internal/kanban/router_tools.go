@@ -77,6 +77,8 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 				asks++
 			case RouterActionSay:
 				says++
+			case RouterActionSilent:
+				// silent 与其它动作同轮时会在快照里被丢弃，不算组合冲突。
 			default:
 				return fmt.Errorf("ask_user can only be combined with one say, not %s", existing.Kind)
 			}
@@ -101,6 +103,10 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 			return errors.New("ask_user can only be combined with one say")
 		}
 	default:
+		if action.Kind == RouterActionSilent {
+			// silent 之后还有别的动作时它会被归一丢弃，不构成冲突。
+			return nil
+		}
 		for _, existing := range c.actions {
 			if existing.Kind == RouterActionAskUser {
 				return fmt.Errorf("ask_user can only be combined with one say, not %s", action.Kind)
