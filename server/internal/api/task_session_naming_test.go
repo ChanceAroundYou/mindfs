@@ -45,7 +45,7 @@ func TestEnsureDirectSessionNamesSessionAfterTaskName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	key, _, err := app.ensureDirectSession(ctx, detail.Task, "")
+	key, _, _, err := app.ensureDirectSession(ctx, detail.Task, "")
 	if err != nil {
 		t.Fatalf("ensureDirectSession: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestEnsureDirectSessionFallsBackToTaskNumber(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	key, _, err := app.ensureDirectSession(ctx, detail.Task, "")
+	key, _, _, err := app.ensureDirectSession(ctx, detail.Task, "")
 	if err != nil {
 		t.Fatalf("ensureDirectSession: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestBindTaskSessionNamesKeepsNumberSuffix(t *testing.T) {
 	if created.Task.TaskNumber <= 0 {
 		t.Fatalf("task_number = %d, want a positive number to build the suffix from", created.Task.TaskNumber)
 	}
-	key, _, err := app.ensureDirectSession(ctx, created.Task, "")
+	key, _, _, err := app.ensureDirectSession(ctx, created.Task, "")
 	if err != nil {
 		t.Fatalf("ensureDirectSession: %v", err)
 	}
