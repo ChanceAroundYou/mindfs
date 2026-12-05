@@ -21393,6 +21393,7 @@ groups:
     tests:
       - server/internal/kanban/router_tools_shape_test.go
       - server/internal/kanban/router_brief_delivery_test.go
+      - server/internal/kanban/router_r0_guard_test.go
     anchors:
       - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
       - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
@@ -21431,3 +21432,47 @@ groups:
     files: []
     tests: []
     anchors: []
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WC
+    title: 任务 worktree 目录丢失时在 prepare 阶段自动重建
+    kind: fix
+    symptom: "任务勾了 worktree，目录被外部清掉后，首页/节点一执行就报「worktree 目录已不存在，点重建」；Router 与自动化路径没有这个按钮，任务因此无法继续。活库 55 条 active 登记里只有 task-135 的目录还在。"
+    why: "必须保留：① prepare（ensureTaskWorktreeReady）遇到路径不可用就自动重建，不再要求用户点按钮；② 不替用户丢代码——先 git worktree prune 清掉陈旧登记，再尝试认领仍存在的同名分支（内容留在分支上），只有分支确实没了才按原建树语义新建；③ 显式 RebuildTaskWorktree 复用同一 helper，自动/手动行为一致；④ 重建失败时清掉陈旧路径，卡片不再指向已删除目录。"
+    boundary: "只改任务 worktree 的失效重建路径；不碰节点级 worktree、收尾合并与 WorktreeGate。"
+    files:
+      - server/internal/kanban/service_worktree.go
+      - server/internal/gitview/worktree_remove.go
+      - server/internal/api/appcontext_worktree.go
+      - server/internal/kanban/workflow_task_worktree_test.go
+    tests:
+      - server/internal/kanban/service_worktree_autorebuild_test.go
+    anchors:
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) rebuildDeletedTaskWorktree(ctx context.Context, store *TaskStore, task Task) (Task, error)'
+      - 'server/internal/kanban/service_worktree.go:type worktreePruner interface {'
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) commitCreatedTaskWorktree(ctx context.Context, store *TaskStore, task Task, wt WorktreeInfo) (Task, error)'
+      - 'server/internal/gitview/worktree_remove.go:func PruneWorktrees(ctx context.Context, mainDir string) error'
+      - 'server/internal/api/appcontext_worktree.go:func (s *AppContext) PruneTaskWorktrees(ctx context.Context, rootID string) error'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRebuildsDeletedWorktreeOnTheSameBranch'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRecreatesWorktreeWhenBranchWasDeletedToo'
+  - id: G-WD
+    title: 启动时回收没有 replay 的 applying 决策
+    kind: fix
+    symptom: "进程重启后，startup_reconcile 一类决策会永远停在 applying（#158 的 rdec_5e7b4279e477356d 从 2026-12-05T10:59:22Z 起一直是），对应事件已被清掉，replay 永远不会来，界面一直显示「应用中断」。"
+    why: "必须保留：① 启动恢复在 coordinate 模式补一次带 5 分钟宽限的清扫；② 无动作、未推进、无会话的行删掉，删前清 activity 的 router_decision_id，不留悬空引用；③ 有动作的行不删，只有同 turn 没有 pending/claimed 事件时才标 failed——还有事件的行留给 replay，提前判死会丢一次真实推进。"
+    boundary: "只回收 status=applying 且超过宽限期的行；done/failed 行与仍在飞的新行不动。"
+    files:
+      - server/internal/kanban/router_store.go
+      - server/internal/kanban/router_service.go
+    tests:
+      - server/internal/kanban/router_decision_sweep_test.go
+    anchors:
+      - 'server/internal/kanban/router_store.go:func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderThan time.Duration, reason string) (deleted, failed int64, err error)'
+      - 'server/internal/kanban/router_store.go:func (s *RouterStore) hasReplayableEvent(ctx context.Context, taskID, turnID string) (bool, error)'
+      - 'server/internal/kanban/router_store.go:func (s *RouterStore) deleteDecisionClearingActivities(ctx context.Context, id string) (bool, error)'
+      - 'server/internal/kanban/router_service.go:deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepDeletesOrphanedEmptyApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepMarksOrphanedActionDecisionFailed'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepLeavesReplayableApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepIgnoresRecentApplyingDecision'
