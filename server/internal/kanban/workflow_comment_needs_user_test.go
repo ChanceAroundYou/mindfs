@@ -1,0 +1,99 @@
+package kanban
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// 节点失败/取消时，绑在它上面的留言不能静默变成 blocked。
+//
+// 现场：用户留言经 deliver_to_active_run 排队，节点随后失败；旧实现把留言标
+// blocked，既不通知用户也不出卡，留言看起来「消失」。新行为是 needs_user：
+// 出 needs_you 卡片，并说明重试节点会带着留言继续。
+
+func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-fail-task", "wf-fail-run", workflowCommentTestGraph)
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	postTestComment(t, store, run.TaskID, "c1", "补充：先跑集成测试", "")
+
+	node, _ := workflowNodeByID(run.Graph, "build")
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, NodeRunFail, WorkflowEventNodeFailed,
+		map[string]any{"error": "compile failed"}, "compile failed"); err != nil {
+		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+	}
+
+	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("requests = %#v err=%v", reqs, err)
+	}
+	if reqs[0].Status != ContinueRequestNeedsUser {
+		t.Fatalf("status = %q, want %q (silent blocked loses the comment)", reqs[0].Status, ContinueRequestNeedsUser)
+	}
+	var card *TaskActivity
+	acts, err := store.ListActivities(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListActivities: %v", err)
+	}
+	for i := range acts {
+		if acts[i].Type == ActivityTypeAttention && acts[i].Class == ActivityClassNeedsYou && acts[i].NodeRunID == build.ID {
+			card = &acts[i]
+		}
+	}
+	if card == nil {
+		t.Fatalf("no needs_you attention card for the failed node: %#v", acts)
+	}
+	if !strings.Contains(card.Body, "重试") || !strings.Contains(card.Body, "1 条留言") {
+		t.Fatalf("card body = %q, want it to count the stuck comments and point at retry", card.Body)
+	}
+}
+
+func TestPendingPhaseCommentBindsWhenNextNodeGetsSession(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-phase-bind-task", "wf-phase-bind-run", workflowCommentTestGraph)
+	req := postTestComment(t, store, run.TaskID, "c1", "空闲时发的留言", "")
+	if req.Status != ContinueRequestPendingPhase {
+		t.Fatalf("precondition: status = %q, want pending_phase", req.Status)
+	}
+	// 下一轮节点真正拿到会话时才绑定，避免抢跑绑到还没启动的节点上。
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	if err := svc.attachCommentsToStartedAttempt(ctx, store, run.TaskID, build, "sess-build"); err != nil {
+		t.Fatalf("attachCommentsToStartedAttempt: %v", err)
+	}
+	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("requests = %#v err=%v", reqs, err)
+	}
+	if reqs[0].Status != ContinueRequestQueued || reqs[0].NodeRunID != build.ID {
+		t.Fatalf("pending_phase comment = %#v, want queued on the next started node", reqs[0])
+	}
+}
+
+func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-rebind-task", "wf-rebind-run", workflowCommentTestGraph)
+	first := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	postTestComment(t, store, run.TaskID, "c1", "这条要跟着重试", "")
+	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, "c1", ContinueRequestNeedsUser, first.ID, first.SessionKey); err != nil {
+		t.Fatalf("mark needs_user: %v", err)
+	}
+	retry, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
+	if err != nil {
+		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
+	}
+	if err := svc.rebindNeedsUserCommentsToAttempt(ctx, store, run.TaskID, retry, "sess-retry"); err != nil {
+		t.Fatalf("rebindNeedsUserCommentsToAttempt: %v", err)
+	}
+	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil || len(reqs) != 1 {
+		t.Fatalf("requests = %#v err=%v", reqs, err)
+	}
+	if reqs[0].Status != ContinueRequestQueued || reqs[0].NodeRunID != retry.ID || reqs[0].SessionKey != "sess-retry" {
+		t.Fatalf("request after rebind = %#v, want queued on the retry attempt", reqs[0])
+	}
+	items, err := (&OutboxService{Store: store}).ListPending(ctx, run.TaskID)
+	if err != nil || len(items) != 1 || items[0].NodeRunID != retry.ID || items[0].SessionKey != "sess-retry" {
+		t.Fatalf("outbox after rebind = %#v err=%v", items, err)
+	}
+}

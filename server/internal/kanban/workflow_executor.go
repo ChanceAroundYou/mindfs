@@ -125,6 +125,12 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 			return s.failWorkflowNodeAttempt(ctx, store, run, node, nodeRun, err, map[string]any{"error": err.Error()})
 		}
 		nodeRun.SessionKey = key
+		// 空闲阶段的留言跟到这次尝试；上一轮失败/取消留下的 needs_user 留言
+		// 也重新挂上。节点这次成功结束就会按正常 FIFO 投递。
+		if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {
+			lease.Release()
+			return s.failWorkflowNodeAttempt(ctx, store, run, node, nodeRun, err, map[string]any{"error": err.Error()})
+		}
 	}
 
 	result, err := s.RunPreparedWorkflowNode(ctx, exec)
