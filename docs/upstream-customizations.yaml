@@ -8433,6 +8433,7 @@ groups:
       - server/cmd/mindfs-server/main.go
       - server/app/server.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_accessors.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/router_session_store.go
       - server/internal/kanban/router_tools.go
@@ -21454,14 +21455,14 @@ groups:
     why: "必须保留：① 启动恢复在 coordinate 模式补一次带 5 分钟宽限的清扫；② 无动作、未推进、无会话的行删掉，删前清 activity 的 router_decision_id，不留悬空引用；③ 有动作的行不删，只有同 turn 没有 pending/claimed 事件时才标 failed——还有事件的行留给 replay，提前判死会丢一次真实推进。"
     boundary: "只回收 status=applying 且超过宽限期的行；done/failed 行与仍在飞的新行不动。"
     files:
-      - server/internal/kanban/router_store.go
+      - server/internal/kanban/router_store_sweep.go
       - server/internal/kanban/router_service.go
     tests:
       - server/internal/kanban/router_decision_sweep_test.go
     anchors:
-      - 'server/internal/kanban/router_store.go:func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderThan time.Duration, reason string) (deleted, failed int64, err error)'
-      - 'server/internal/kanban/router_store.go:func (s *RouterStore) hasReplayableEvent(ctx context.Context, taskID, turnID string) (bool, error)'
-      - 'server/internal/kanban/router_store.go:func (s *RouterStore) deleteDecisionClearingActivities(ctx context.Context, id string) (bool, error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderThan time.Duration, reason string) (deleted, failed int64, err error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) hasReplayableEvent(ctx context.Context, taskID, turnID string) (bool, error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) deleteDecisionClearingActivities(ctx context.Context, id string) (bool, error)'
       - 'server/internal/kanban/router_service.go:deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")'
       - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepDeletesOrphanedEmptyApplyingDecision'
       - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepMarksOrphanedActionDecisionFailed'
@@ -21479,6 +21480,7 @@ groups:
     files:
       - server/internal/kanban/workflow_comments.go
       - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comment_rebind.go
       - server/internal/kanban/workflow_executor.go
       - server/internal/kanban/types.go
       - server/internal/kanban/task_store_workflow_node_runs.go
@@ -21492,8 +21494,8 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error'
       - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error'
-      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
-      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
       - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {'
       - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
       - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'

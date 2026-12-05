@@ -455,26 +455,6 @@ func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecisio
 	return svc.ApplyRouteActions(ctx, decision)
 }
 
-func (rs *RouterService) agent() RouterAgent {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	rs.service.mu.Lock()
-	defer rs.service.mu.Unlock()
-	return rs.service.routerAgent
-}
-
-func (rs *RouterService) taskStore() *TaskStore {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	store, err := rs.service.taskStore(rs.rootID)
-	if err != nil {
-		return nil
-	}
-	return store
-}
-
 // newRouterToolEnv 装配一轮的工具环境。collector 必须是本轮新建的：写工具只
 // 记录动作，不落副作用，修复回合因此可以安全地换一份 collector 重跑。
 func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *routerTurnCollector) *routerToolEnv {
