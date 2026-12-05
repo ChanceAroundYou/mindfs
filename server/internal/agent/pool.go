@@ -290,6 +290,13 @@ retryExisting:
 		conversationID: conversationID,
 	}
 	delete(p.pendingProxyTokens, in.SessionKey)
+	// Register under the pool lock: a close that took the entry just before
+	// this point has already called UnregisterConversation, and registering
+	// afterwards would leave a mapping nobody owns. With the entry still in
+	// the map, a later close necessarily unregisters what this line creates.
+	if conversationID != "" {
+		p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey, strings.TrimSpace(in.ConfigDir) == "")
+	}
 	p.mu.Unlock()
 	if threadID != "" {
 		p.compactProxy.RegisterThread(threadID, in.SessionKey)
@@ -301,9 +308,6 @@ retryExisting:
 		if codexThreadRethreaded(in.AgentSessionID, threadID) {
 			p.compactProxy.MarkProviderSwitch(threadID)
 		}
-	}
-	if conversationID != "" {
-		p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey, strings.TrimSpace(in.ConfigDir) == "")
 	}
 	return sess, nil
 }
