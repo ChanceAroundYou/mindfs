@@ -28,7 +28,7 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 - 本机没有 user bus：`systemctl --user ...` 报错不代表服务不存在，查 `/proc/$(pgrep -x mindfs)/cgroup`。
 - `/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`。
 - **WSL 与 fn 没有源码库**，永远别在 worker 上编译。唯一分发路径是 `bash scripts/deploy-all.sh`（tar + ssh 安装），**不推 `web/dist`**（worker 是 `role=worker`，`GET /` 403）。
-- pc「装上了」与「在跑」是两件事，`deploy-pcwin.sh` 取不到 PID 就明写「未确认」；自己核对：`ssh pc "netstat -ano | findstr :7331"`。
+- pc「装上了」与「在跑」是两件事，`deploy-pcwin.sh` 取不到 PID 就明写「未确认」；自己核对：`ssh pc "netstat -ano | findstr :7332"`。
 - 判断**本机**是否真的跑着刚装的二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `GET /mindfs/api/app/update` 的 `current_version` 等于安装版本。只比 `--version` 不够（那是磁盘上的文件）。
 
 ## 构建与部署

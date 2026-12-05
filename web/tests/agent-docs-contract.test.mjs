@@ -88,6 +88,6 @@ test("deploy coverage in docs matches the three worker scripts the runner invoke
     "deploy-pcwin.sh 又把进程查询结果丢掉了",
   );
   for (const name of ["AGENTS.md", ".claude/skills/ship/SKILL.md"]) {
-    assert.match(docs[name], /findstr :7331/, `${name} 没写独立核对 pc-win 的判据`);
+    assert.match(docs[name], /findstr :7332/, `${name} 没写独立核对 pc-win 的判据`);
   }
 });
