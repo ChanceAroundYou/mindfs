@@ -188,11 +188,11 @@ func checkNodeName(ctx context.Context, rawName, primaryFlag, configPath string,
 		primary = primaryFromConfig(configPath)
 	}
 	if primary == "" {
-		// 边缘首次安装时还没有主控地址：本地规则通过就算过，重名在配对时判定。
-		result.Available = true
-		result.Deferred = true
-		result.Reason = "尚未配置主控，重名检查将在配对时进行"
-		return result, nodeNameExitOK
+		// 没有主控地址时不能假称「可用」：安装向导在节点名查重前必须先收集主控 URL，
+		// 边控端配对时也必须先有主控。把「未配置」当成不可达，而不是 Deferred 放行。
+		result.Available = false
+		result.Reason = "尚未配置主控，无法查重节点名；请先填写主控地址"
+		return result, nodeNameExitUnreachable
 	}
 	result.Primary = primary
 

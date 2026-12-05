@@ -72,6 +72,8 @@ Var NodeNameInput
 Var NodeName
 Var PrimaryURLInput
 Var PrimaryURL
+Var PortInput
+Var Port
 Var TokenInput
 Var TokenValue
 Var PairingStatus
@@ -207,6 +209,11 @@ Function PairingPageShow
   ${If} $NodeName == ""
     ReadEnvStr $NodeName "COMPUTERNAME"
   ${EndIf}
+  StrCpy $Port "7331"
+  ReadRegStr $0 HKCU "${APP_REG_KEY}" "Port"
+  ${If} $0 != ""
+    StrCpy $Port $0
+  ${EndIf}
 
   !insertmacro MUI_HEADER_TEXT "连接主控" "填写主控地址与配对令牌；验证通过后本机会以 edge 身份接入。"
   nsDialogs::Create 1018
@@ -227,10 +234,14 @@ Function PairingPageShow
   Pop $0
   ${NSD_CreateText} 0 73u 100% 13u "$NodeName"
   Pop $NodeNameInput
-  ${NSD_CreateButton} 0 92u 50u 14u "验证连接"
+  ${NSD_CreateLabel} 0 90u 100% 12u "本机监听端口（默认 7331；边控端需被其它节点访问）"
+  Pop $0
+  ${NSD_CreateText} 0 103u 100% 13u "$Port"
+  Pop $PortInput
+  ${NSD_CreateButton} 0 122u 50u 14u "验证连接"
   Pop $0
   ${NSD_OnClick} $0 PairingVerifyClick
-  ${NSD_CreateLabel} 0 110u 100% 24u ""
+  ${NSD_CreateLabel} 0 140u 100% 24u ""
   Pop $PairingStatus
 
   ${If} $StatePaired == "1"
@@ -270,6 +281,7 @@ Function PairingVerifyClick
   ${NSD_GetText} $PrimaryURLInput $PrimaryURL
   ${NSD_GetText} $TokenInput $TokenValue
   ${NSD_GetText} $NodeNameInput $NodeName
+  ${NSD_GetText} $PortInput $Port
   Call TrimNodeName
 
   ${If} $PrimaryURL == ""
@@ -303,6 +315,7 @@ Function PairingPageLeave
   ${NSD_GetText} $PrimaryURLInput $PrimaryURL
   ${NSD_GetText} $TokenInput $TokenValue
   ${NSD_GetText} $NodeNameInput $NodeName
+  ${NSD_GetText} $PortInput $Port
   Call TrimNodeName
 
   ${If} $NodeName == ""
@@ -360,6 +373,8 @@ Function PairingPageLeave
   Delete "$PLUGINSDIR\pair.token"
   WriteRegStr HKCU "${APP_REG_KEY}" "PrimaryURL" "$PrimaryURL"
   WriteRegStr HKCU "${APP_REG_KEY}" "NodeName" "$NodeName"
+  WriteRegStr HKCU "${APP_REG_KEY}" "Port" "$Port"
+  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --init-config --addr "$Port"'
 
   Call StartServiceTask
 FunctionEnd

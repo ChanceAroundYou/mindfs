@@ -24,8 +24,9 @@ func runInitConfigCommand(args []string) (bool, error) {
 	flags := flag.NewFlagSet("init-config", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	configFlag := flags.String("config", "", "mindfs config.json; defaults to the standard path")
+	addrFlag := flags.String("addr", "", "listen address written into config.addr; empty keeps the default 0.0.0.0:7331")
 	if err := flags.Parse(args[1:]); err != nil {
-		return true, errors.New("usage: mindfs --init-config [--config FILE]")
+		return true, errors.New("usage: mindfs --init-config [--config FILE] [--addr HOST:PORT]")
 	}
 	path := effectiveConfigPath(*configFlag)
 	if path == "" {
@@ -34,7 +35,10 @@ func runInitConfigCommand(args []string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return true, fmt.Errorf("创建配置目录失败: %w", err)
 	}
-	if err := configfile.Update(path, deploy.ApplySetupConfig); err != nil {
+	mutate := func(doc map[string]any) error {
+		return deploy.ApplySetupConfigWithAddr(doc, *addrFlag)
+	}
+	if err := configfile.Update(path, mutate); err != nil {
 		return true, fmt.Errorf("写入 %s 失败: %w", path, err)
 	}
 	return true, nil

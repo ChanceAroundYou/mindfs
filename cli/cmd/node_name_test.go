@@ -61,12 +61,12 @@ func TestJoinPrimaryPathKeepsDeploymentPrefix(t *testing.T) {
 	}
 }
 
-func TestCheckNodeNameDefersWithoutPrimary(t *testing.T) {
+func TestCheckNodeNameRequiresPrimary(t *testing.T) {
 	result, code := checkNodeName(t.Context(), "hasee", "", "", nodeNameClient{})
-	if code != nodeNameExitOK {
+	if code != nodeNameExitUnreachable {
 		t.Fatalf("code = %d", code)
 	}
-	if !result.Valid || !result.Available || !result.Deferred {
+	if !result.Valid || result.Available {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }
@@ -130,9 +130,14 @@ func TestCheckNodeNameInvalidSkipsNetwork(t *testing.T) {
 }
 
 func TestRunCheckNodeNameWritesOutFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"available":true,"reason":"可用"}`))
+	}))
+	defer srv.Close()
+
 	out := filepath.Join(t.TempDir(), "nested", "result.json")
 	var stdout bytes.Buffer
-	err := runCheckNodeName([]string{"--name", "hasee", "--out", out}, &stdout, nodeNameClient{})
+	err := runCheckNodeName([]string{"--name", "hasee", "--primary", srv.URL, "--out", out}, &stdout, nodeNameClient{http: srv.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +149,7 @@ func TestRunCheckNodeNameWritesOutFile(t *testing.T) {
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatalf("out file is not valid JSON: %v", err)
 	}
-	if result.Name != "hasee" || !result.Deferred {
+	if result.Name != "hasee" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }
