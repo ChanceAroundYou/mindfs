@@ -21467,3 +21467,39 @@ groups:
       - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepMarksOrphanedActionDecisionFailed'
       - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepLeavesReplayableApplyingDecision'
       - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepIgnoresRecentApplyingDecision'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WE
+    title: 留言投递失败可见化：needs_user 卡片、重试重绑与空闲阶段绑定
+    kind: fix
+    symptom: "用户留言经 deliver_to_active_run 排队后，绑定的节点失败/取消，留言被静默标成 blocked：没有提示卡，用户以为留言已送达；空闲阶段发在任务上的留言一直 pending_phase，下一轮永远收不到；message_agent 续聊只回任务主会话，丢掉 workflow 节点的上下文与 worktree。"
+    why: "必须保留：① 绑定节点失败/取消时留言转 needs_user，并出一张 needs_you 卡片（含条数与「重试会带走」提示），绝不静默 blocked；② 重试节点真正拿到会话后，把同 run+node 历史尝试上的 needs_user 留言重绑到新尝试，成功结束即按原 FIFO 投递；③ 空闲阶段的 pending_phase 留言在下一节点拿到会话、且同 run 只有一个活动节点时绑定，多个节点并发时不扇出；④ message_agent/直连续聊默认回到最近一次 workflow 节点会话与其 worktree，显式选 Agent 时不劫持。"
+    boundary: "不改 OutboxService.Consume/DrainAfterNodeRun 的既有（无生产调用）代码：它与 workflow_executor 的结算路径重叠，直接接线会双发；排队仍由 continue_requests/outbox_items 的单一写入口负责。"
+    files:
+      - server/internal/kanban/workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/service_workflow_worker.go
+      - server/internal/api/appcontext_activity.go
+    tests:
+      - server/internal/kanban/workflow_comment_needs_user_test.go
+      - server/internal/kanban/workflow_worker_session_test.go
+      - server/internal/api/session_created_broadcast_test.go
+      - server/internal/api/task_session_naming_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error'
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error'
+      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {'
+      - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'
+      - 'server/internal/kanban/service_workflow_worker.go:func (s *Service) LatestWorkflowWorkerSession(ctx context.Context, rootID, taskID string) (sessionKey, worktreePath string, ok bool, err error)'
+      - 'server/internal/api/appcontext_activity.go:if workerKey, workerRoot, ok, werr := s.Kanban.LatestWorkflowWorkerSession(ctx, task.RootID, task.ID); werr == nil && ok {'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestRetryAttemptRebindsNeedsUserComments'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestPendingPhaseCommentBindsWhenNextNodeGetsSession'
+      - 'server/internal/kanban/workflow_worker_session_test.go:func TestLatestWorkflowWorkerSessionFollowsMostRecentNodeAttempt'
