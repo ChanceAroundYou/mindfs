@@ -277,7 +277,7 @@ func TestProxyTokenSharedKeepsSharedProcessTokenAlive(t *testing.T) {
 func TestProxyTokenBoundToLiveProcessNeedsAnACPProcess(t *testing.T) {
 	p := &Pool{
 		pendingProxyTokens:       map[string]string{},
-		antigravityProxyBindings: map[string]antigravityProxyBinding{"antigravity": {token: "tok", owner: "a"}},
+		antigravityProxyBindings: map[string]string{"antigravity": "tok"},
 	}
 	if p.proxyTokenBoundToLiveProcess("antigravity", "tok") {
 		t.Fatal("a binding without a live process must not pin the token")

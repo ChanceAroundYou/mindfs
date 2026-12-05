@@ -258,19 +258,6 @@ func (r *Runtime) ProcessIDs() map[string]int {
 	return out
 }
 
-// LiveSessionCount reports how many sessions the shared process for one agent
-// still tracks. The Pool uses it to tell a process that outlived its
-// conversations (safe to adopt) from one that is genuinely shared.
-func (r *Runtime) LiveSessionCount(agentName string) int {
-	if r == nil {
-		return 0
-	}
-	r.mu.Lock()
-	proc := r.processes[agentName]
-	r.mu.Unlock()
-	return proc.LiveSessionCount()
-}
-
 func (r *Runtime) listProcessesAndReset() []*Process {
 	r.mu.Lock()
 	defer r.mu.Unlock()
