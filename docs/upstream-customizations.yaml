@@ -7426,11 +7426,12 @@ groups:
       - server/internal/api/http_tasks_finish_teardown.go
     tests:
       - server/internal/kanban/service_outbox_test.go
+      - server/internal/kanban/service_outbox_legacy_test.go
       - server/internal/kanban/service_recover_test.go
       - server/internal/kanban/service_recover_startup_test.go
     anchors:
       - 'server/internal/agent/types/session_type.go:type SteerCapability interface'
-      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) RecordComment'
+      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) GetRequest(ctx context.Context, id string) (ContinueRequestRecord, error)'
       - 'server/internal/kanban/service_recover_startup.go:func (s *Service) RecoverOnStartupForRoot'
       - 'server/app/workspace_build.go:services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe)'
   # ── 看板多 worktree WriterGate（WP-04 A4 子 slice，仅 gate）─────────────
@@ -7851,7 +7852,7 @@ groups:
     kind: feature
     symptom: "看板任务迁移到工作流后只有一条 Run：完成/失败后不能重跑或换工作流；同一节点被并发触发时可能启动第二个 agent turn；重启后 NodeRun 的 session 绑定丢失，旧留言绑定的 NodeRun 解析不到。"
     why: "三件必须保留：① NodeRun 唯一键 `(run_id,node_id,loop_path,iteration,attempt)` 的 claim 必须单语句原子（INSERT ... ON CONFLICT DO NOTHING + RowsAffected），输家回读原行，Runner 绝不在事务内调用；② canonical NodeRun 身份是 `workflow_node_runs`，WP-03 的 `node_runs` 影子行只读兜底，`ResolveNodeRun`/`GetNodeRun` 先查 canonical，旧留言与恢复数据不得因新表而读不到；③ D14 用户决策为「保留终态历史、每任务至多一个非终态 Run」，`workflow_runs` 必须去掉 `UNIQUE(task_id)` 并重建迁移，创建新 Run 只有当前绑定 Run 已终态才允许。"
-    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；`TaskStore.PostComment` 与 `OutboxService.RecordComment` 两个 writer 的合并留给留言绑定任务，本组不静默改语义。"
+    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；留言队列已收敛到 `TaskStore.PostComment` 单写入口，`OutboxService.RecordComment` 旧路径已删除，本组不再保留第二套写语义。"
     files:
       - server/internal/kanban/task_store_workflow_runs.go
       - server/internal/kanban/task_store_workflow_node_runs.go
@@ -21475,8 +21476,8 @@ groups:
     title: 留言投递失败可见化：needs_user 卡片、重试重绑与空闲阶段绑定
     kind: fix
     symptom: "用户留言经 deliver_to_active_run 排队后，绑定的节点失败/取消，留言被静默标成 blocked：没有提示卡，用户以为留言已送达；空闲阶段发在任务上的留言一直 pending_phase，下一轮永远收不到；message_agent 续聊只回任务主会话，丢掉 workflow 节点的上下文与 worktree。"
-    why: "必须保留：① 绑定节点失败/取消时留言转 needs_user，并出一张 needs_you 卡片（含条数与「重试会带走」提示），绝不静默 blocked；② 重试节点真正拿到会话后，把同 run+node 历史尝试上的 needs_user 留言重绑到新尝试，成功结束即按原 FIFO 投递；③ 空闲阶段的 pending_phase 留言在下一节点拿到会话、且同 run 只有一个活动节点时绑定，多个节点并发时不扇出；④ message_agent/直连续聊默认回到最近一次 workflow 节点会话与其 worktree，显式选 Agent 时不劫持。"
-    boundary: "不改 OutboxService.Consume/DrainAfterNodeRun 的既有（无生产调用）代码：它与 workflow_executor 的结算路径重叠，直接接线会双发；排队仍由 continue_requests/outbox_items 的单一写入口负责。"
+    why: "必须保留：① 绑定节点失败/取消时留言转 needs_user，并出一张 needs_you 卡片（含条数与「重试会带走」提示），绝不静默 blocked；投递失败区分「未发送」（工作区/写锁不可用，整批 needs_user 可重试）与「结果未知」（Send 报错，仅该条 delivery_failed、不自动重发，其后未尝试的留言仍 needs_user），不能再把没发出去的留言记成投递失败或 blocked；② 重试节点真正拿到会话后，把同 run+node 历史尝试上的 needs_user 留言重绑到新尝试，成功结束即按原 FIFO 投递；③ 空闲阶段的 pending_phase 留言在下一节点拿到会话、且同 run 只有一个活动节点时绑定，多个节点并发时不扇出；④ message_agent/直连续聊默认回到最近一次 workflow 节点会话与其 worktree，显式选 Agent 时不劫持。"
+    boundary: "留言队列只有一个写入口（TaskStore.PostComment）和一个投递实现（workflow_comments.go）；旧的 OutboxService.RecordComment/Consume/DrainAfterNodeRun 与生产路径重叠、接线会双发，已删除，只保留恢复读取。"
     files:
       - server/internal/kanban/workflow_comments.go
       - server/internal/kanban/task_store_workflow_comments.go
@@ -21488,6 +21489,8 @@ groups:
       - server/internal/api/appcontext_activity.go
     tests:
       - server/internal/kanban/workflow_comment_needs_user_test.go
+      - server/internal/kanban/workflow_comments_test.go
+      - server/internal/kanban/workflow_review_fixes_test.go
       - server/internal/kanban/workflow_worker_session_test.go
       - server/internal/api/session_created_broadcast_test.go
       - server/internal/api/task_session_naming_test.go

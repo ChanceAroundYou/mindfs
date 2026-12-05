@@ -122,7 +122,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 	node, _ := workflowNodeByID(run.Graph, nodeRun.NodeID)
 	deliveryPath, deliveryBranch, wsErr := s.workflowCommentDeliveryWorkspace(ctx, task, nodeRun, run)
 	if wsErr != nil {
-		return deliveryFailure(ctx, store, run, nodeRun, toDeliver, 0, wsErr)
+		return deliveryFailure(ctx, store, run, nodeRun, toDeliver, -1, wsErr, deliveryNotSent)
 	}
 	for i, r := range toDeliver {
 		if strings.TrimSpace(r.Body) == "" {
@@ -137,7 +137,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		// 独立树在 merge 后已被拆掉时，投递会回落到主 checkout（见 workspace 解析）。
 		release, gateErr := s.AcquireNodeWriter(ctx, deliveryPath, deliveryBranch)
 		if gateErr != nil {
-			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, gateErr)
+			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, gateErr, deliveryNotSent)
 		}
 		exec := WorkflowNodeExecution{
 			RootID:          task.RootID,
@@ -151,7 +151,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		sendErr := sender.SendWorkflowComment(ctx, exec, r.Body)
 		release()
 		if sendErr != nil {
-			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr)
+			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr, deliveryUncertain)
 		}
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestConsumed, r.NodeRunID, r.SessionKey); err != nil {
 			return err
@@ -194,11 +194,37 @@ func (s *Service) workflowCommentDeliveryWorkspace(ctx context.Context, task Tas
 	return "", "", fmt.Errorf("找不到可用的工作目录投递留言（node run %s）", nodeRun.ID)
 }
 
-// deliveryFailure 把当前及后续留言明确标成投递失败/阻塞，绝不跳过后面的消息。
-func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error) error {
-	if at >= 0 && at < len(toDeliver) {
+// 投递失败分两类，恢复语义完全不同：
+//   - deliveryNotSent：发送还没发生（工作区/写锁不可用），没有任何副作用，
+//     整批标 needs_user，重试节点就能原样带走；
+//   - deliveryUncertain：Send 返回了错误，留言可能已经到达 Agent。绝不自动重发，
+//     这一条记 delivery_failed；它后面的留言一条都没发过，同样标 needs_user。
+type deliveryFailurePhase int
+
+const (
+	deliveryNotSent deliveryFailurePhase = iota
+	deliveryUncertain
+)
+
+// deliveryFailure 把没投递出去的留言落在可恢复状态，绝不跳过后面的消息。
+func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error, phase deliveryFailurePhase) error {
+	start := at
+	if start < 0 {
+		start = 0
+	}
+	if start > len(toDeliver) {
+		start = len(toDeliver)
+	}
+	if phase == deliveryUncertain && at >= 0 && at < len(toDeliver) {
 		r := toDeliver[at]
 		_ = store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestDeliveryFailed, r.NodeRunID, r.SessionKey)
+		pending := len(toDeliver) - at - 1
+		body := "留言投递结果未知：" + cause.Error() + "。这条不会自动重发"
+		if pending > 0 {
+			body += fmt.Sprintf("；后面 %d 条留言仍在等待，重试节点会把它们带过去", pending)
+		} else {
+			body += "。"
+		}
 		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
 			ID:     "wf:" + nodeRun.ID + ":comment:" + r.CommentID + ":delivery_failed",
 			TaskID: run.TaskID,
@@ -208,19 +234,32 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, no
 			// 留言没送达 = 这一轮对话断在半路，需要人重新发：标 error，出卡片。
 			Severity:  ActivitySeverityError,
 			Class:     ActivityClassNeedsYou,
-			Body:      "留言投递失败：" + cause.Error(),
+			Body:      body,
 			RunID:     run.ID,
 			NodeRunID: nodeRun.ID,
 		})
+		start = at + 1
 	}
-	start := at + 1
-	if start < 0 {
-		start = 0
-	}
-	for _, rest := range toDeliver[start:] {
-		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, rest.CommentID, ContinueRequestBlocked, rest.NodeRunID, rest.SessionKey); err != nil {
+	pending := toDeliver[start:]
+	for _, rest := range pending {
+		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, rest.CommentID, ContinueRequestNeedsUser, rest.NodeRunID, rest.SessionKey); err != nil {
 			return err
 		}
+	}
+	if phase == deliveryNotSent && len(pending) > 0 {
+		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
+			ID:     "wf:" + nodeRun.ID + ":comments-not-delivered",
+			TaskID: run.TaskID,
+			Type:   ActivityTypeAttention,
+			Author: "system",
+			Role:   "system",
+			// 一条都没发出去：没有副作用，重试节点即可恢复。
+			Severity:  ActivitySeverityError,
+			Class:     ActivityClassNeedsYou,
+			Body:      fmt.Sprintf("%d 条留言没有投递（%s）。重试节点会把它们一起带过去。", len(pending), cause.Error()),
+			RunID:     run.ID,
+			NodeRunID: nodeRun.ID,
+		})
 	}
 	return nil
 }
