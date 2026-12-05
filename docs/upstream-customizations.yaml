@@ -12442,8 +12442,8 @@ groups:
       ⑥ **成功以 harness 的压缩事件为准**：只有 `onCompactSeen` 被置位才算成功；`EventTypeCompact`
       的处理里调 `MarkCompacted` 清提示与计数、把活跃时长归零并重设观测锚点（「久」从这次压缩重新
       起算），手动与自动一致。
-      ⑦ **只认能本地压缩的 harness**：`claude` / `codex`；`codex-acp` / `gemini` / `shell` 与非 chat
-      会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
+      ⑦ **只认能本地压缩的 harness**：原生通道 `claude` / `codex`，以及探测结果里自报内置 `compact` 的 agent（如 `antigravity`，G-VX）；
+      `codex-acp` / `gemini` / `shell` 与非 chat 会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
       ⑧ **零值是默认而不是关闭**：`session_hygiene.enabled` 用 `*bool` 区分「没写」与「显式 false」，
       数值 0 一律沿用默认；`harness.<name>` 只覆盖写出来的字段。配置只走 `config.json`，不进控制面。
       ⑨ **读口与手动入口共用一套字段**：`HygieneView` 的字段既是胶囊入参也是档位结论来源，
@@ -12528,7 +12528,8 @@ groups:
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) FinishCompact(rootID, sessionKey, errText string) {'
       - 'server/internal/api/usecase/session_hygiene.go:CompactPending bool   `json:"compact_pending"`'
       - 'server/internal/api/usecase/session_hygiene_wire.go:const hygieneCompactCommand = "/compact"'
-      - 'server/internal/api/usecase/session_hygiene_wire.go:func hygieneAutoCompactSupported(harness string) bool {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) hygieneAutoCompactSupported(harness string) bool {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) runHygieneAutoCompact(in SendMessageInput) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) finishHygieneCompact(in SendMessageInput, errText string) {'
@@ -21327,3 +21328,33 @@ groups:
       - 'server/internal/agent/pool_open.go:p.antigravitySessionCount(agentName) == 0'
       - 'server/internal/agent/proxy/register.go:func (s *Server) SetSessionFoldAllowed(token string, allowed bool) bool'
       - 'server/internal/agent/acp/session_runtime.go:func (r *Runtime) LiveSessionCount(agentName string) int'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VX
+    title: Antigravity ACP 内置命令接入与 compact 事件归一化
+    kind: fix
+    symptom: "Antigravity 会话的 slash 候选里看不到 `agy` 广告的 77 条内置命令（含 /compact）；上下文胶囊的「立即压缩」与自动压缩以「this session's agent has no local compaction command」拒绝。手动输入 /compact 能生效，但界面不会记录压缩事件。"
+    why: "必须保留：① 探测会话没有 OnUpdate 订阅者，上游顺序会在注册缓存前提前返回，`agy` 的 available_commands_update 被丢弃，Status.Commands 恒为 0；② 命令表在 session/new 之后异步到达，探测紧跟其后读缓存必然为空，需要一次有界等待；③ 压缩能力门禁写死 claude/codex，而 ACP agent 的 compact 是自报内置命令；④ ACP wire 没有 compact 通知，`agy` 压缩成功后必须由适配器按 CompactEventContract 补发事件，否则会话卫生会把成功压缩记成失败。合上游会整体覆盖这些接线。"
+    files:
+      - server/internal/agent/acp/process.go
+      - server/internal/agent/acp/process_client.go
+      - server/internal/agent/acp/process_lifecycle.go
+      - server/internal/agent/acp/process_model_mode.go
+      - server/internal/agent/acp/process_session_state.go
+      - server/internal/agent/acp/session.go
+      - server/internal/agent/acp/session_event.go
+      - server/internal/api/usecase/session_hygiene_wire.go
+      - server/internal/api/usecase/session_recovery.go
+      - docs/superpowers/plans/2026-12-05-agy-builtin-commands.md
+    tests:
+      - server/internal/agent/acp/commands_compact_test.go
+      - server/internal/api/usecase/session_hygiene_wire_test.go
+    anchors:
+      - 'server/internal/agent/acp/process.go:CUSTOM(G-VX): 会话状态（命令表、模式、配置、用量）'
+      - 'server/internal/agent/acp/process.go:UpdateTypeCompact UpdateType = "compact_notice"'
+      - 'server/internal/agent/acp/process_session_state.go:func (s *sessionState) waitCommands(ctx context.Context, maxWait time.Duration)'
+      - 'server/internal/agent/acp/process_model_mode.go:const acpCommandsWaitCap = 10 * time.Second'
+      - 'server/internal/agent/acp/session.go:s.proc.WaitSessionCommands(ctx, s.sessionKey)'
+      - 'server/internal/agent/acp/process_lifecycle.go:if isCompactSlashCommand(content) && sess.advertisesCommand("compact")'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool'

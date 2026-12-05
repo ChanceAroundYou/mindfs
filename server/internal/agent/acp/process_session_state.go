@@ -1,6 +1,8 @@
 package acp
 
 import (
+	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,8 @@ type sessionState struct {
 	modes                  *acp.SessionModeState
 	configOptions          []acp.SessionConfigOption
 	commands               []acp.AvailableCommand
+	commandsSeen           bool
+	commandsReady          chan struct{}
 	contextWindow          types.ContextWindow
 	contextUsageUpdateSeen bool
 	lastUsage              cumulativeTokenUsage
@@ -106,7 +110,51 @@ func (s *sessionState) setCommands(commands []acp.AvailableCommand) {
 	} else {
 		s.commands = append([]acp.AvailableCommand(nil), commands...)
 	}
+	if !s.commandsSeen {
+		// 第一次命令通知（哪怕广告的是空表）就结束等待：探测不必再等满窗口。
+		s.commandsSeen = true
+		if s.commandsReady == nil {
+			s.commandsReady = make(chan struct{})
+		}
+		close(s.commandsReady)
+	}
 	s.mu.Unlock()
+}
+
+// waitCommands 等到 agent 发来第一份命令表，或 ctx/兜底时限先到。
+// ACP 的 available_commands_update 在 session/new 之后异步到达，探测若立刻读缓存
+// 会必然读到空表；这里只在「还没收到过任何命令通知」时等待。
+func (s *sessionState) waitCommands(ctx context.Context, maxWait time.Duration) {
+	s.mu.Lock()
+	if s.commandsSeen || len(s.commands) > 0 {
+		s.mu.Unlock()
+		return
+	}
+	if s.commandsReady == nil {
+		s.commandsReady = make(chan struct{})
+	}
+	ready := s.commandsReady
+	s.mu.Unlock()
+
+	timer := time.NewTimer(maxWait)
+	defer timer.Stop()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+func (s *sessionState) advertisesCommand(name string) bool {
+	name = strings.TrimSpace(name)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, command := range s.commands {
+		if strings.EqualFold(strings.TrimSpace(command.Name), name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sessionState) getCommands() []acp.AvailableCommand {

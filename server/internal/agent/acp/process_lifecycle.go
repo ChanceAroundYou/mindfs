@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -301,6 +302,23 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 		tokenUsage = sess.tokenUsageForPrompt(p.agentName, resp.Usage)
 	}
 
+	// CUSTOM(G-VX): ACP 的 /compact 是「发给 agent 的普通 prompt，由 agent 自己解析」，
+	// wire 上没有 compact 通知。agent 在 available_commands_update 里广告了 compact
+	// 且本轮成功结束时，按跨 harness 的 CompactEventContract 补发归一化事件，让
+	// UI/会话卫生与 claude/codex 走同一条路径。必须排在 MessageDone 之前。
+	if isCompactSlashCommand(content) && sess.advertisesCommand("compact") {
+		if onUpdate := sess.getOnUpdate(); onUpdate != nil {
+			onUpdate(SessionUpdate{
+				Type:      UpdateTypeCompact,
+				SessionID: string(sess.ID),
+				Notice: &types.CompactNotice{
+					ID:     "acp-compact-" + strconv.FormatInt(start.UnixNano(), 36),
+					Status: "complete",
+				},
+			})
+		}
+	}
+
 	// Signal completion
 	if onUpdate := sess.getOnUpdate(); onUpdate != nil {
 		onUpdate(SessionUpdate{
@@ -312,6 +330,19 @@ func (p *Process) SendMessage(ctx context.Context, sessionKey, content string) e
 	log.Printf("[agent/acp] send.done agent=%s session_key=%s duration_ms=%d", p.agentLabel(), sessionKey, time.Since(start).Milliseconds())
 
 	return nil
+}
+
+// isCompactSlashCommand 判断本轮输入是否是 agent 自带的 /compact（允许带参数）。
+func isCompactSlashCommand(content string) bool {
+	line := strings.TrimSpace(content)
+	if !strings.HasPrefix(line, "/") {
+		return false
+	}
+	name := strings.TrimPrefix(line, "/")
+	if idx := strings.IndexFunc(name, func(r rune) bool { return r == ' ' || r == '\t' }); idx >= 0 {
+		name = name[:idx]
+	}
+	return strings.EqualFold(name, "compact")
 }
 
 func (p *Process) CancelCurrentTurn(sessionKey string) error {

@@ -24,6 +24,8 @@ type SessionUpdate struct {
 	SessionID  string
 	Raw        acp.SessionUpdate
 	TokenUsage *types.TokenUsage
+	// Notice 只用于适配器补发的归一化 compact 事件（UpdateTypeCompact）。
+	Notice *types.CompactNotice
 }
 
 // UpdateType defines the type of session update.

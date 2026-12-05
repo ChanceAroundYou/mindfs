@@ -101,10 +101,13 @@ func (s *session) ListModes(_ context.Context) (types.ModeList, error) {
 	return mapModeState(s.proc.SessionModeState(s.sessionKey)), nil
 }
 
-func (s *session) ListCommands(_ context.Context) (types.CommandList, error) {
+func (s *session) ListCommands(ctx context.Context) (types.CommandList, error) {
 	if s == nil || s.proc == nil {
 		return types.CommandList{}, errors.New("acp session not initialized")
 	}
+	// CUSTOM(G-VX): 命令表由 session/new 之后的 available_commands_update 异步送到。
+	// 探测紧跟着 session/new 调用这里，立刻读缓存会稳定拿到空表；先等第一份通知。
+	s.proc.WaitSessionCommands(ctx, s.sessionKey)
 	return mapCommandState(s.proc.SessionCommands(s.sessionKey)), nil
 }
 

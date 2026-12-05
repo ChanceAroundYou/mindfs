@@ -59,6 +59,9 @@ const (
 	UpdateTypeToolUpdate   UpdateType = "tool_update"
 	UpdateTypePlan         UpdateType = "plan_update"
 	UpdateTypeMessageDone  UpdateType = "message_done"
+	// CUSTOM(G-VX): ACP wire 没有 compact 通知，适配器在 agent 自带 /compact
+	// 回合成功结束时补发归一化事件，与其他 harness 共用 CompactEventContract。
+	UpdateTypeCompact UpdateType = "compact_notice"
 )
 
 // LiveSessionCount 报告该进程当前仍记账在案的会话数。
@@ -85,12 +88,10 @@ func (c *mindfsClient) SessionUpdate(ctx context.Context, params acp.SessionNoti
 	if session == nil {
 		return nil
 	}
-	handler := session.getOnUpdate()
-	if handler == nil {
-		return nil
-	}
-
-	internalUpdate := wrapSessionUpdate(string(params.SessionId), params.Update)
+	// CUSTOM(G-VX): 会话状态（命令表、模式、配置、用量）是 process/session 的事实，
+	// 与有没有 UI 订阅者无关。探测会话从不注册 OnUpdate，旧顺序在 handler==nil
+	// 时提前返回，把 `agy` 的 available_commands_update 一并丢掉，导致
+	// Status.Commands 恒为 0、composer 里看不到任何内置命令。
 	if params.Update.AvailableCommandsUpdate != nil {
 		session.setCommands(params.Update.AvailableCommandsUpdate.AvailableCommands)
 		c.proc.mu.Lock()
@@ -120,6 +121,11 @@ func (c *mindfsClient) SessionUpdate(ctx context.Context, params acp.SessionNoti
 		)
 	}
 
+	handler := session.getOnUpdate()
+	if handler == nil {
+		return nil
+	}
+	internalUpdate := wrapSessionUpdate(string(params.SessionId), params.Update)
 	if internalUpdate.Type != "" {
 		handler(internalUpdate)
 	} else {
