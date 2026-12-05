@@ -38,8 +38,20 @@ type Pool struct {
 	compactProxy       *proxy.Server // nil if startup failed (non-fatal)
 	processGuard       processGuard
 	pendingProxyTokens map[string]string // sessionKey → proxy token, cleared on session creation
-	quotaMu            sync.Mutex
-	antigravityQuota   map[string]antigravityQuotaCacheEntry
+	// antigravityProxyBindings binds one proxy token to the single shared `agy
+	// acp` process per configured agent. The process reads its gateway URL once
+	// at start, so later sessions of the same agent must reuse that token rather
+	// than register one they can never deliver. Guarded by mu.
+	antigravityProxyBindings map[string]antigravityProxyBinding
+	quotaMu                  sync.Mutex
+	antigravityQuota         map[string]antigravityQuotaCacheEntry
+}
+
+// antigravityProxyBinding names the process token and the session that created
+// it. Only that session may fold through it without sharing state.
+type antigravityProxyBinding struct {
+	token string
+	owner string
 }
 
 type sessionEntry struct {
@@ -93,17 +105,18 @@ func NewPool(cfg Config) *Pool {
 func NewPoolWithOptions(cfg Config, opts PoolOptions) *Pool {
 	processCtx, cancel := context.WithCancel(context.Background())
 	p := &Pool{
-		cfg:                cfg,
-		processCtx:         processCtx,
-		cancel:             cancel,
-		sessions:           make(map[string]*sessionEntry),
-		runtimeEnv:         make(map[string]map[string]string),
-		pendingProxyTokens: make(map[string]string),
-		acp:                acp.NewRuntime(processCtx),
-		claude:             claude.NewRuntime(),
-		codex:              codex.NewRuntime(),
-		runtimeLocks:       make(map[runtimeGroup]*runtimeLock),
-		processGuard:       processguard.New(),
+		cfg:                      cfg,
+		processCtx:               processCtx,
+		cancel:                   cancel,
+		sessions:                 make(map[string]*sessionEntry),
+		runtimeEnv:               make(map[string]map[string]string),
+		pendingProxyTokens:       make(map[string]string),
+		antigravityProxyBindings: make(map[string]antigravityProxyBinding),
+		acp:                      acp.NewRuntime(processCtx),
+		claude:                   claude.NewRuntime(),
+		codex:                    codex.NewRuntime(),
+		runtimeLocks:             make(map[runtimeGroup]*runtimeLock),
+		processGuard:             processguard.New(),
 	}
 	if ps, err := proxy.NewServerWithLiveCompact(proxy.LiveCompactConfig{
 		Mode:             opts.LiveCompactMode,

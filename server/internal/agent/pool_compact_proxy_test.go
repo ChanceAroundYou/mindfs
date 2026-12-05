@@ -197,7 +197,7 @@ func TestAntigravityCompactProxyEnvPointsGatewayAtProxy(t *testing.T) {
 		"AGY_LLM_GATEWAY_API_KEY":       "secret",
 		"AGY_LLM_GATEWAY_WIRE_PROTOCOL": "openai",
 	}
-	got := p.antigravityCompactProxyEnv("antigravity-session", env, false)
+	got := p.antigravityCompactProxyEnv("antigravity", "antigravity-session", env, false)
 	if got["AGY_LLM_GATEWAY_URL"] == env["AGY_LLM_GATEWAY_URL"] {
 		t.Fatal("gateway URL was not redirected to the proxy")
 	}
@@ -221,7 +221,7 @@ func TestAntigravityCompactProxyEnvPointsGatewayAtProxy(t *testing.T) {
 		t.Fatal("user antigravity session must be foldable")
 	}
 
-	iso := p.antigravityCompactProxyEnv("antigravity-iso", map[string]string{"AGY_LLM_GATEWAY_URL": "https://gateway.example"}, true)
+	iso := p.antigravityCompactProxyEnv("antigravity", "antigravity-iso", map[string]string{"AGY_LLM_GATEWAY_URL": "https://gateway.example"}, true)
 	tok = p.pendingProxyTokens["antigravity-iso"]
 	if tok == "" || ps.SessionFoldAllowed(tok) {
 		t.Fatalf("isolated antigravity session must be observe-only (token=%q)", tok)
@@ -244,7 +244,7 @@ func TestAntigravityCompactProxyEnvLeavesUnconfiguredGatewayAlone(t *testing.T) 
 		"bad url":    {"AGY_LLM_GATEWAY_URL": "gateway.example/v1"},
 		"corp proxy": {"AGY_LLM_GATEWAY_URL": "https://gateway.example", "AGY_LLM_GATEWAY_PROXY_URL": "http://proxy.example:8080"},
 	} {
-		got := p.antigravityCompactProxyEnv("session-"+name, env, false)
+		got := p.antigravityCompactProxyEnv("antigravity", "session-"+name, env, false)
 		if len(got) != len(env) {
 			t.Fatalf("%s: env changed: %#v", name, got)
 		}
@@ -256,5 +256,30 @@ func TestAntigravityCompactProxyEnvLeavesUnconfiguredGatewayAlone(t *testing.T) 
 	}
 	if len(p.pendingProxyTokens) != 0 {
 		t.Fatalf("pending tokens = %#v, want none", p.pendingProxyTokens)
+	}
+}
+
+func TestProxyTokenSharedKeepsSharedProcessTokenAlive(t *testing.T) {
+	p := &Pool{sessions: map[string]*sessionEntry{
+		"a": {sessionKey: "a", proxyToken: "tok"},
+	}}
+	if !p.proxyTokenShared("tok", "b") {
+		t.Fatal("another live session still uses the token")
+	}
+	if p.proxyTokenShared("tok", "a") {
+		t.Fatal("a session is not its own sharer")
+	}
+	if p.proxyTokenShared("other", "b") {
+		t.Fatal("unrelated token reported as shared")
+	}
+}
+
+func TestProxyTokenBoundToLiveProcessNeedsAnACPProcess(t *testing.T) {
+	p := &Pool{
+		pendingProxyTokens:       map[string]string{},
+		antigravityProxyBindings: map[string]antigravityProxyBinding{"antigravity": {token: "tok", owner: "a"}},
+	}
+	if p.proxyTokenBoundToLiveProcess("antigravity", "tok") {
+		t.Fatal("a binding without a live process must not pin the token")
 	}
 }

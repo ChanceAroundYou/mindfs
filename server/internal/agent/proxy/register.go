@@ -32,3 +32,20 @@ func (s *Server) RegisterSessionWithHarness(token, realBaseURL, sessionKey, harn
 func (s *Server) RegisterSessionObserveOnly(token, realBaseURL, sessionKey string) {
 	s.RegisterSessionWithHarness(token, realBaseURL, sessionKey, harnessClaude, false)
 }
+
+// SetSessionFoldAllowed pauses or resumes folding for an existing token and
+// reports whether the token was known. Antigravity needs this: one `agy acp`
+// process is shared by every session of that agent, so its gateway URL (and
+// therefore the proxy token) is fixed at process start. When a second session
+// joins the shared process the two conversations would otherwise share one
+// fold state and one ledger; pausing folding leaves both on the transparent
+// path until the process is gone.
+func (s *Server) SetSessionFoldAllowed(token string, allowed bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.sessions[token]
+	if ok {
+		st.foldAllowed = allowed
+	}
+	return ok
+}

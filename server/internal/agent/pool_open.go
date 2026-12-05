@@ -96,7 +96,7 @@ func (p *Pool) compactProxyEnv(sessionKey string, def Definition, configDir stri
 // offers. The original URL becomes the proxy's upstream; without one there is
 // no OpenAI-compatible backend to forward to, and the session keeps its normal
 // OAuth path untouched.
-func (p *Pool) antigravityCompactProxyEnv(sessionKey string, env map[string]string, observeOnly bool) map[string]string {
+func (p *Pool) antigravityCompactProxyEnv(agentName, sessionKey string, env map[string]string, observeOnly bool) map[string]string {
 	if p.compactProxy == nil {
 		return env
 	}
@@ -117,23 +117,88 @@ func (p *Pool) antigravityCompactProxyEnv(sessionKey string, env map[string]stri
 		log.Printf("[agent/pool] antigravity.live_compact.skip reason=bad_gateway_url")
 		return env
 	}
+	// `agy acp` keeps one process per configured agent and reads its gateway
+	// URL once, at start. A later session therefore cannot get its own token:
+	// the process keeps sending everything through the first session's URL.
+	if p.antigravityProcessRunning(agentName) {
+		p.mu.Lock()
+		binding := p.antigravityProxyBindings[agentName]
+		if binding.token != "" {
+			p.pendingProxyTokens[sessionKey] = binding.token
+		}
+		p.mu.Unlock()
+		if binding.token == "" {
+			log.Printf("[agent/pool] antigravity.live_compact.skip reason=existing_process_without_binding")
+			return env
+		}
+		if binding.owner == sessionKey {
+			// Same conversation re-opened against the live process: the fold
+			// state and ledger already belong to it.
+			return env
+		}
+		if p.antigravitySessionCount(agentName) == 0 {
+			// The process outlived its sessions and kept the token it read at
+			// start. With no conversation left to protect, hand the token to
+			// this one and reset the per-conversation fold state.
+			p.compactProxy.RegisterSessionWithHarness(binding.token, realBaseURL, sessionKey, "antigravity", !observeOnly)
+			p.mu.Lock()
+			p.antigravityProxyBindings[agentName] = antigravityProxyBinding{token: binding.token, owner: sessionKey}
+			p.mu.Unlock()
+			log.Printf("[agent/pool] antigravity.live_compact.adopt token=%s reason=idle_process", proxy.ShortToken(binding.token))
+			return env
+		}
+		// Two conversations now share one token and one fold state. Folding
+		// either of them would attribute usage to the wrong session and could
+		// fold an isolated-ConfigDir session that cannot read the archive.
+		p.compactProxy.SetSessionFoldAllowed(binding.token, false)
+		log.Printf("[agent/pool] antigravity.live_compact.pause token=%s reason=shared_process", proxy.ShortToken(binding.token))
+		return env
+	}
+
 	token := make([]byte, 8)
 	if _, err := rand.Read(token); err != nil {
 		return env
 	}
 	tok := hex.EncodeToString(token)
 
-	p.compactProxy.RegisterSessionWithHarness(tok, realBaseURL, sessionKey, "antigravity", !observeOnly)
-
+	// A process that is gone leaves its token unregistered by its session's
+	// close; drop any stale binding before publishing the new one.
 	p.mu.Lock()
+	stale := p.antigravityProxyBindings[agentName].token
+	if p.antigravityProxyBindings == nil {
+		p.antigravityProxyBindings = make(map[string]antigravityProxyBinding)
+	}
+	p.antigravityProxyBindings[agentName] = antigravityProxyBinding{token: tok, owner: sessionKey}
 	p.pendingProxyTokens[sessionKey] = tok
 	p.mu.Unlock()
+	if stale != "" {
+		p.compactProxy.UnregisterSession(stale)
+	}
+
+	p.compactProxy.RegisterSessionWithHarness(tok, realBaseURL, sessionKey, "antigravity", !observeOnly)
 
 	out := cloneEnv(env)
 	out["AGY_LLM_GATEWAY_URL"] = fmt.Sprintf("http://127.0.0.1:%d/p/%s", p.compactProxy.Port(), tok)
 	out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"
 	log.Printf("[proxy] session bound token=%s harness=antigravity upstream=%s", proxy.ShortToken(tok), clampUpstreamForLog(realBaseURL))
 	return out
+}
+
+// antigravityProcessRunning reports whether the shared ACP process for this
+// agent is alive. ACP refuses to apply Env to an existing process.
+func (p *Pool) antigravityProcessRunning(agentName string) bool {
+	if p.acp == nil {
+		return false
+	}
+	_, ok := p.acp.ProcessIDs()[agentName]
+	return ok
+}
+
+func (p *Pool) antigravitySessionCount(agentName string) int {
+	if p.acp == nil {
+		return 0
+	}
+	return p.acp.LiveSessionCount(agentName)
 }
 
 // cloneEnv 在空输入时返回 nil，直接写会 panic —— agent 定义没有 env 是常态
@@ -328,7 +393,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 		if strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
 			// Isolated ConfigDir sessions cannot read the user's archive, so they
 			// are measured but never folded — the same rule as Claude.
-			env = p.antigravityCompactProxyEnv(in.SessionKey, env, strings.TrimSpace(in.ConfigDir) != "")
+			env = p.antigravityCompactProxyEnv(in.AgentName, in.SessionKey, env, strings.TrimSpace(in.ConfigDir) != "")
 		}
 		return p.acp.OpenSession(ctx, acp.OpenOptions{
 			AgentName:       in.AgentName,

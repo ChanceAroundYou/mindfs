@@ -21294,7 +21294,7 @@ groups:
     title: Antigravity live compact（OpenAI Chat Completions 网关模式）
     kind: feature
     symptom: "Antigravity 会话的长工具结果不会被折叠，输入区的「上下文节省」没有记录；Claude 与 Codex 都有 live compact，Antigravity 只能等 `agy` 自己压缩整段历史。"
-    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。"
+    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。`agy acp` 每 agent 共用一个进程且启动后不再读 env，因此 pool 还必须按进程固定 token、在第二会话加入时暂停折叠、并在会话关闭时避免注销仍被共享进程使用的 token。"
     files:
       - server/internal/agent/fold/chat/adapter.go
       - server/internal/agent/fold/chat/scan.go
@@ -21305,7 +21305,10 @@ groups:
       - server/internal/agent/proxy/proxy.go
       - server/internal/agent/proxy/live_compact.go
       - server/internal/agent/proxy/usage.go
+      - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
+      - server/internal/agent/pool_sessions.go
+      - server/internal/agent/acp/session_runtime.go
       - docs/superpowers/plans/2026-12-05-antigravity-live-compact.md
     tests:
       - server/internal/agent/fold/chat/chat_test.go
@@ -21321,3 +21324,6 @@ groups:
       - 'server/internal/agent/proxy/usage.go:PromptTokens        int `json:"prompt_tokens"`'
       - 'server/internal/agent/pool_open.go:func (p *Pool) antigravityCompactProxyEnv('
       - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
+      - 'server/internal/agent/pool_open.go:p.antigravitySessionCount(agentName) == 0'
+      - 'server/internal/agent/proxy/register.go:func (s *Server) SetSessionFoldAllowed(token string, allowed bool) bool'
+      - 'server/internal/agent/acp/session_runtime.go:func (r *Runtime) LiveSessionCount(agentName string) int'

@@ -180,13 +180,44 @@ func (p *Pool) closeSessions(entries []*sessionEntry) {
 			continue
 		}
 		_ = entry.session.Close()
-		if entry.proxyToken != "" && p.compactProxy != nil {
+		if entry.proxyToken != "" && p.compactProxy != nil &&
+			!p.proxyTokenShared(entry.proxyToken, entry.sessionKey) &&
+			!p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
 			p.compactProxy.UnregisterSession(entry.proxyToken)
 		}
 		if entry.threadID != "" && p.compactProxy != nil {
 			p.compactProxy.UnregisterThread(entry.threadID)
 		}
 	}
+}
+
+// proxyTokenShared reports whether another live session still routes through
+// this token. Antigravity's shared `agy acp` process hands the same token to
+// every session of that agent; unregistering it when one of them closes would
+// turn the process's next request into an unknown-token 502.
+func (p *Pool) proxyTokenShared(token, exceptSessionKey string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, entry := range p.sessions {
+		if key == exceptSessionKey || entry == nil {
+			continue
+		}
+		if entry.proxyToken == token {
+			return true
+		}
+	}
+	return false
+}
+
+// proxyTokenBoundToLiveProcess reports whether this token still belongs to a
+// live shared ACP process. Such a process outlives its sessions and keeps using
+// its start-time gateway URL, so the token must stay registered until the
+// process is gone.
+func (p *Pool) proxyTokenBoundToLiveProcess(agentName, token string) bool {
+	p.mu.Lock()
+	binding := p.antigravityProxyBindings[agentName]
+	p.mu.Unlock()
+	return binding.token == token && p.antigravityProcessRunning(agentName)
 }
 
 // CloseAll closes all runtime resources.

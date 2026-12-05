@@ -147,3 +147,28 @@ func TestChatProxyLeavesModelsPathAlone(t *testing.T) {
 		t.Fatal("a non-chat path was rewritten")
 	}
 }
+
+// TestSetSessionFoldAllowedPausesSharedProcessFolding pins the control the pool
+// uses when two Antigravity conversations end up behind one shared `agy acp`
+// process: folding must be switchable off on an already-registered token so
+// their fold state and ledger do not mix.
+func TestSetSessionFoldAllowedPausesSharedProcessFolding(t *testing.T) {
+	s, err := NewServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.RegisterSessionWithHarness("tok", "https://example.invalid", "antigravity-a", harnessAntigravity, true)
+	if !s.SessionFoldAllowed("tok") {
+		t.Fatal("registered session should start foldable")
+	}
+	if !s.SetSessionFoldAllowed("tok", false) {
+		t.Fatal("known token should accept the pause")
+	}
+	if s.SessionFoldAllowed("tok") {
+		t.Fatal("folding should be paused")
+	}
+	if s.SetSessionFoldAllowed("unknown", false) {
+		t.Fatal("unknown token must not report success")
+	}
+}
