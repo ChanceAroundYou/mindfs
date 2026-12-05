@@ -441,3 +441,40 @@ func TestVerifierSuccessAfterDeadlineStillAppliesVerdict(t *testing.T) {
 		t.Fatalf("completion = %+v, want completed/pass", c)
 	}
 }
+
+// 复核正常返回「无法判定」且报告里没有可定位缺口时，不能写出「还有 0 项完成
+// 条件不成立」再阻塞（#159 12-05 09:40）。放行收尾，但把 contract_unknown
+// 留在系统行里可审计。读不懂的输出（trusted=false）仍按未完成处理。
+func TestVerifierWellFormedUncertainWithoutGapsCompletes(t *testing.T) {
+	ctx := context.Background()
+	f := newCompletionFixture(t, nil)
+	report := CompletionReport{RunID: f.run.ID}
+	decision := RouterDecision{ID: "dec-verify-unknown", TaskID: f.task.ID, TurnID: "turn-verify"}
+	must(t, f.svc.applyVerifierVerdict(ctx, f.store, f.task, f.run, report, decision, "好了", CompletionVerdictUncertain, nil, true), "applyVerifierVerdict")
+
+	task, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if task.Status != StatusSuccess {
+		t.Fatalf("task status = %q, want success", task.Status)
+	}
+	if completion := completionRecord(t, f); completion.Status != CompletionStatusCompleted {
+		t.Fatalf("completion = %+v, want completed", completion)
+	}
+	rows := completionSystemRows(t, f, "completion-verifier-unknown:dec-verify-unknown")
+	if len(rows) != 1 || !strings.Contains(rows[0].Body, "contract_unknown") {
+		t.Fatalf("contract_unknown row = %+v", rows)
+	}
+}
+
+// 同样的「无法判定」但如果输出是读不懂的（trusted=false），必须继续阻塞。
+func TestVerifierUntrustedUncertainStillBlocks(t *testing.T) {
+	ctx := context.Background()
+	f := newCompletionFixture(t, nil)
+	report := CompletionReport{RunID: f.run.ID}
+	decision := RouterDecision{ID: "dec-verify-garbage", TaskID: f.task.ID, TurnID: "turn-verify"}
+	must(t, f.svc.applyVerifierVerdict(ctx, f.store, f.task, f.run, report, decision, "好了", CompletionVerdictUncertain, nil, false), "applyVerifierVerdict")
+
+	if completion := completionRecord(t, f); completion.Status != CompletionStatusBlocked {
+		t.Fatalf("completion = %+v, want blocked", completion)
+	}
+}

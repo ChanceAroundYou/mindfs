@@ -248,7 +248,7 @@ func TestAcceptanceVerifierPassCommitsAndMarksMet(t *testing.T) {
 		t.Fatal("an item awaiting independent verification must not pass on its own")
 	}
 	decision := RouterDecision{ID: "dec-verify-pass", TaskID: f.task.ID, TurnID: "turn-verify"}
-	must(t, f.svc.applyVerifierVerdict(context.Background(), f.store, f.task, f.run, report, decision, "做完了", CompletionVerdictPass, nil), "applyVerifierVerdict")
+	must(t, f.svc.applyVerifierVerdict(context.Background(), f.store, f.task, f.run, report, decision, "做完了", CompletionVerdictPass, nil, true), "applyVerifierVerdict")
 	stored, err := f.store.GetTask(context.Background(), f.task.ID)
 	must(t, err, "GetTask")
 	if stored.Status != StatusSuccess {

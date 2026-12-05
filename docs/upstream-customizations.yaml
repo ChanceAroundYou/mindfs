@@ -21374,3 +21374,40 @@ groups:
     anchors:
       - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
       - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VZ
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-WA
+    title: 完成契约零缺口时复核 uncertain 按 contract_unknown 收尾
+    kind: fix
+    symptom: "任务所有完成条件都成立，Router 却收到「还有 0 项完成条件不成立」，于是反复让节点补做或把任务交还用户。"
+    why: "必须保留：复核回合正常返回、但结论是 uncertain 且没有任何 findings 与证据缺口时，旧逻辑一律 block。报告里没有缺口，阻塞文案就只剩「还有 0 项」，既自相矛盾又让 Router 无法行动。现在只对 trusted（输出可解析）的不确定结论放行，并以 completion-verifier-unknown:<decision> 系统行留下 contract_unknown 痕迹；读不懂的复核输出保持 fail-closed。"
+    files:
+      - server/internal/kanban/service_completion_verifier_turn.go
+      - server/internal/kanban/acceptance_items_test.go
+    tests:
+      - server/internal/kanban/service_completion_verifier_test.go
+    anchors:
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:if trusted && len(findings) == 0 && len(gaps) == 0 {'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"completion-verifier-unknown:"+decision.ID'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"独立复核无法判定，但没有可定位的证据缺口；按完成收尾（contract_unknown）。"'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierWellFormedUncertainWithoutGapsCompletes'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierUntrustedUncertainStillBlocks'
+  - id: G-WB
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
