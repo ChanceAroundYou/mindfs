@@ -223,3 +223,14 @@ func ClassifyWorktreeRemoveBlockers(ctx context.Context, worktreePath string) (W
 	}
 	return out, nil
 }
+
+// PruneWorktrees 清掉 git 里指向已删除目录的 worktree 登记。
+//
+// 目录被手工删掉（不是 git worktree remove）时，`.git/worktrees/<name>` 还在，
+// 分支仍被标成 checked out：之后 add 同一路径会报 "missing but already
+// registered"，add 同一分支会报 "already checked out"。自动重建前先 prune，
+// 把这类失效登记和现存目录分开。
+func PruneWorktrees(ctx context.Context, mainDir string) error {
+	_, err := runGit(ctx, mainDir, "worktree", "prune")
+	return err
+}

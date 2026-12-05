@@ -261,3 +261,13 @@ func pathInsideDir(path, dir string) bool {
 	}
 	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
+
+// PruneTaskWorktrees 清掉 git 中指向已删除目录的 worktree 登记。供任务
+// prepare 阶段自动重建前调用；与 CreateTaskWorktree 一样只认 rootID。
+func (s *AppContext) PruneTaskWorktrees(ctx context.Context, rootID string) error {
+	root, err := s.GetRoot(rootID)
+	if err != nil {
+		return err
+	}
+	return gitview.PruneWorktrees(ctx, root.RootPath)
+}
