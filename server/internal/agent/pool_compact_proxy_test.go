@@ -183,3 +183,78 @@ func TestMergeCompactProxyEnvHandlesNilBase(t *testing.T) {
 		t.Fatalf("nil binding must not allocate an env map, got %#v", got)
 	}
 }
+
+func TestAntigravityCompactProxyEnvPointsGatewayAtProxy(t *testing.T) {
+	ps, err := proxy.NewServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.Close()
+	p := &Pool{compactProxy: ps, pendingProxyTokens: map[string]string{}}
+
+	env := map[string]string{
+		"AGY_LLM_GATEWAY_URL":           "https://gateway.example/llmux",
+		"AGY_LLM_GATEWAY_API_KEY":       "secret",
+		"AGY_LLM_GATEWAY_WIRE_PROTOCOL": "openai",
+	}
+	got := p.antigravityCompactProxyEnv("antigravity-session", env, false)
+	if got["AGY_LLM_GATEWAY_URL"] == env["AGY_LLM_GATEWAY_URL"] {
+		t.Fatal("gateway URL was not redirected to the proxy")
+	}
+	if !strings.HasPrefix(got["AGY_LLM_GATEWAY_URL"], "http://127.0.0.1:") || !strings.Contains(got["AGY_LLM_GATEWAY_URL"], "/p/") {
+		t.Fatalf("proxy gateway URL = %q", got["AGY_LLM_GATEWAY_URL"])
+	}
+	if got["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] != "openai" {
+		t.Fatalf("wire protocol = %q", got["AGY_LLM_GATEWAY_WIRE_PROTOCOL"])
+	}
+	if got["AGY_LLM_GATEWAY_API_KEY"] != "secret" {
+		t.Fatal("gateway API key must survive the rewrite")
+	}
+	if env["AGY_LLM_GATEWAY_URL"] != "https://gateway.example/llmux" {
+		t.Fatal("caller's env map was mutated")
+	}
+	tok := p.pendingProxyTokens["antigravity-session"]
+	if tok == "" {
+		t.Fatal("proxy token not recorded for cleanup")
+	}
+	if !ps.SessionFoldAllowed(tok) {
+		t.Fatal("user antigravity session must be foldable")
+	}
+
+	iso := p.antigravityCompactProxyEnv("antigravity-iso", map[string]string{"AGY_LLM_GATEWAY_URL": "https://gateway.example"}, true)
+	tok = p.pendingProxyTokens["antigravity-iso"]
+	if tok == "" || ps.SessionFoldAllowed(tok) {
+		t.Fatalf("isolated antigravity session must be observe-only (token=%q)", tok)
+	}
+	if !strings.Contains(iso["AGY_LLM_GATEWAY_URL"], "/p/") {
+		t.Fatal("isolated session should still be measured through the proxy")
+	}
+}
+
+func TestAntigravityCompactProxyEnvLeavesUnconfiguredGatewayAlone(t *testing.T) {
+	ps, err := proxy.NewServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.Close()
+	p := &Pool{compactProxy: ps, pendingProxyTokens: map[string]string{}}
+
+	for name, env := range map[string]map[string]string{
+		"no gateway": {},
+		"bad url":    {"AGY_LLM_GATEWAY_URL": "gateway.example/v1"},
+		"corp proxy": {"AGY_LLM_GATEWAY_URL": "https://gateway.example", "AGY_LLM_GATEWAY_PROXY_URL": "http://proxy.example:8080"},
+	} {
+		got := p.antigravityCompactProxyEnv("session-"+name, env, false)
+		if len(got) != len(env) {
+			t.Fatalf("%s: env changed: %#v", name, got)
+		}
+		for k, v := range env {
+			if got[k] != v {
+				t.Fatalf("%s: %s changed", name, k)
+			}
+		}
+	}
+	if len(p.pendingProxyTokens) != 0 {
+		t.Fatalf("pending tokens = %#v, want none", p.pendingProxyTokens)
+	}
+}

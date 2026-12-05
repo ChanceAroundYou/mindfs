@@ -79,6 +79,15 @@ type usagePayload struct {
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 	OutputTokens             int `json:"output_tokens"`
+
+	// Chat Completions (Antigravity gateway mode). `prompt_tokens` already
+	// includes the cached prefix, so merge() splits it into the disjoint
+	// counters the rest of the ledger expects.
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	PromptTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 const defaultUsageLineLimit = 1 << 20 // 1 MiB
@@ -147,6 +156,28 @@ func (s *usageScanner) merge(payload usagePayload) {
 	}
 	if payload.OutputTokens > 0 {
 		s.totals.OutputTokens = payload.OutputTokens
+	}
+	// Chat Completions reports one input total that already includes the cached
+	// prefix. Normalize it to the same disjoint counters Anthropic uses so the
+	// rail and ledger read the same number from either wire format.
+	if payload.PromptTokens > 0 {
+		cached := 0
+		if payload.PromptTokensDetails != nil {
+			cached = payload.PromptTokensDetails.CachedTokens
+		}
+		if cached < 0 {
+			cached = 0
+		}
+		fresh := payload.PromptTokens - cached
+		if fresh < 0 {
+			fresh = 0
+		}
+		s.totals.InputTokens = fresh
+		s.totals.CacheCreationInputTokens = 0
+		s.totals.CacheReadInputTokens = cached
+	}
+	if payload.CompletionTokens > 0 {
+		s.totals.OutputTokens = payload.CompletionTokens
 	}
 }
 

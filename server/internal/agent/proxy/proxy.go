@@ -211,30 +211,8 @@ func (s *Server) Port() int {
 	return s.listener.Addr().(*net.TCPAddr).Port
 }
 
-// RegisterSession registers a new session token with its real upstream base URL.
-// Called by the Pool when opening a Claude session.
-func (s *Server) RegisterSession(token, realBaseURL string) {
-	s.RegisterSessionWithKey(token, realBaseURL, "")
-}
-
-// RegisterSessionWithKey also records the MindFS session key so live-compact
-// observations can be attributed without exposing the key in logs.
-func (s *Server) RegisterSessionWithKey(token, realBaseURL, sessionKey string) {
-	s.mu.Lock()
-	s.sessions[token] = &sessionState{harness: harnessClaude, realBaseURL: realBaseURL, sessionKey: sessionKey, foldAllowed: true}
-	s.mu.Unlock()
-}
-
-// RegisterSessionObserveOnly registers a session that may be measured but must
-// never be folded. Isolated-ConfigDir sessions (Router, workflow recommenders,
-// result transformers) inherit none of the user's tool permissions, so a
-// pointer to an archive file could be unreadable for them; folding there would
-// silently become lossy.
-func (s *Server) RegisterSessionObserveOnly(token, realBaseURL, sessionKey string) {
-	s.mu.Lock()
-	s.sessions[token] = &sessionState{harness: harnessClaude, realBaseURL: realBaseURL, sessionKey: sessionKey, foldAllowed: false}
-	s.mu.Unlock()
-}
+// RegisterSession and its variants live in register.go: session registration
+// is also where the harness (and therefore the wire adapter) is chosen.
 
 // UnregisterSession removes a session from the proxy state.
 // Called by the Pool when a Claude session is closed.
@@ -314,9 +292,11 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	st, ok := s.sessions[token]
 	realBaseURL := ""
+	harness := harnessClaude
 	firstRequest := false
 	if ok {
 		realBaseURL = st.realBaseURL
+		harness = st.harness
 		st.requests++
 		firstRequest = st.requests == 1
 	}
@@ -383,19 +363,29 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// session). It is not a bug and nothing reads drift but the log; the drift
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
-	if r.Method == http.MethodPost && isMessagesPath(remainder) {
-		// Assign, never declare: `body, _, gate := ...` here would shadow the
-		// outer body inside the if-block and forward the unfolded bytes.
-		var gate liveCompactGate
-		var ledger *foldLedgerPending
-		body, _, ledger, gate = s.foldRequestLedger(token, body)
-		turn = s.observeLiveCompact(token, body, gate)
-		if turn != nil {
-			turn.ledger = ledger
-		} else if ledger != nil {
-			// No observation turn (small body, full queue): the line is still
-			// written, with the rewrite cost unknown.
-			s.writeFoldLedger(token, ledger, usageTotals{})
+	var chatLedger *foldLedgerPending
+	if r.Method == http.MethodPost {
+		switch {
+		case isMessagesPath(remainder):
+			// Assign, never declare: `body, _, gate := ...` here would shadow the
+			// outer body inside the if-block and forward the unfolded bytes.
+			var gate liveCompactGate
+			var ledger *foldLedgerPending
+			body, _, ledger, gate = s.foldRequestLedger(token, body)
+			turn = s.observeLiveCompact(token, body, gate)
+			if turn != nil {
+				turn.ledger = ledger
+			} else if ledger != nil {
+				// No observation turn (small body, full queue): the line is still
+				// written, with the rewrite cost unknown.
+				s.writeFoldLedger(token, ledger, usageTotals{})
+			}
+		case harness == harnessAntigravity && isChatCompletionsPath(remainder):
+			// Antigravity has no observation worker: the Chat Completions body
+			// is folded synchronously and its ledger is written once the response
+			// usage is known. `turn` stays nil so the Messages observer never
+			// parses a chat body.
+			body, _, chatLedger, _ = s.foldRequestLedgerFor(token, adapterChat, body)
 		}
 	}
 
@@ -403,6 +393,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		s.recordLiveCompactUsage(token, turn, usageTotals{})
+		s.writeFoldLedger(token, chatLedger, usageTotals{})
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -412,6 +403,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		s.recordLiveCompactUsage(token, turn, usageTotals{})
+		s.writeFoldLedger(token, chatLedger, usageTotals{})
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -431,7 +423,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// 逐块解压只为观测不值得，宁可把 actual 记成未知。
 	var scanner *usageScanner
 	reader := io.Reader(resp.Body)
-	if turn != nil && resp.Header.Get("Content-Encoding") == "" {
+	if (turn != nil || chatLedger != nil) && resp.Header.Get("Content-Encoding") == "" {
 		scanner = newUsageScanner()
 		reader = io.TeeReader(resp.Body, scanner)
 	}
@@ -445,6 +437,12 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			totals = scanner.Totals()
 		}
 		s.recordLiveCompactUsage(token, turn, totals)
+	} else if chatLedger != nil {
+		var totals usageTotals
+		if scanner != nil {
+			totals = scanner.Totals()
+		}
+		s.writeFoldLedger(token, chatLedger, totals)
 	}
 }
 

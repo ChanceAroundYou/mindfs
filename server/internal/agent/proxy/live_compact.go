@@ -91,6 +91,13 @@ func isMessagesPath(path string) bool {
 	return strings.TrimSuffix(path, "/") == "/v1/messages"
 }
 
+// isChatCompletionsPath reports whether a proxied path is the Chat Completions
+// endpoint. Antigravity's gateway mode sends its whole conversation here; model
+// listing and every other route are forwarded unchanged.
+func isChatCompletionsPath(path string) bool {
+	return strings.TrimSuffix(path, "/") == "/v1/chat/completions"
+}
+
 // liveCompactDisabled checks the emergency brake file. The stat is cached for
 // one second so a hot request path does not pay for it on every turn, while a
 // toggle still takes effect almost immediately.

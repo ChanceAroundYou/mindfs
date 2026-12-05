@@ -7,6 +7,7 @@ import (
 
 	"mindfs/server/internal/agent/fold"
 	"mindfs/server/internal/agent/fold/anthropic"
+	"mindfs/server/internal/agent/fold/chat"
 	"mindfs/server/internal/agent/fold/responses"
 )
 
@@ -15,14 +16,16 @@ import (
 // one archive directory would overwrite each other's commit logs and mix one
 // conversation's savings into the other's chip.
 const (
-	harnessClaude = "claude"
-	harnessCodex  = "codex"
+	harnessClaude      = "claude"
+	harnessCodex       = "codex"
+	harnessAntigravity = "antigravity"
 )
 
 // Wire-format names, used by the fold entry points. One adapter per harness.
 const (
 	adapterAnthropic = "anthropic"
 	adapterResponses = "responses"
+	adapterChat      = "chat"
 )
 
 // harnessForProvider maps a /c/{provider}/ route to a harness. That route only
@@ -31,10 +34,14 @@ func harnessForProvider(string) string { return harnessCodex }
 
 // harnessForAdapter maps a wire format to the harness that uses it.
 func harnessForAdapter(adapter string) string {
-	if adapter == adapterResponses {
+	switch adapter {
+	case adapterResponses:
 		return harnessCodex
+	case adapterChat:
+		return harnessAntigravity
+	default:
+		return harnessClaude
 	}
-	return harnessClaude
 }
 
 // harnessForPoolKey reads the harness off a pool-level session key
@@ -43,8 +50,13 @@ func harnessForAdapter(adapter string) string {
 // same way the write path did.
 func harnessForPoolKey(key string) string {
 	name, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(key)), "-")
-	if ok && name == harnessCodex {
-		return harnessCodex
+	if ok {
+		switch name {
+		case harnessCodex:
+			return harnessCodex
+		case harnessAntigravity:
+			return harnessAntigravity
+		}
 	}
 	return harnessClaude
 }
@@ -104,8 +116,12 @@ func (s *Server) harnessRuntimeFor(harness string) *harnessRuntime {
 }
 
 func adapterForHarness(harness string) fold.Adapter {
-	if harness == harnessCodex {
+	switch harness {
+	case harnessCodex:
 		return responses.New()
+	case harnessAntigravity:
+		return chat.New()
+	default:
+		return anthropic.New()
 	}
-	return anthropic.New()
 }
