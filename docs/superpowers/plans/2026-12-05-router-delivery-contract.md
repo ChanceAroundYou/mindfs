@@ -2,7 +2,14 @@
 
 > Scope IDs: G-VZ / G-WA / G-WC / G-WD / G-WE
 
-Active. 2026-12-05。
+Done. 2026-12-05 实施，2026-12-06 验收。
+
+## 验收记录
+
+- 全量 `go test ./server/internal/kanban -count=1` 通过（348s）；`go test ./server/internal/api ./server/internal/gitview -count=1` 通过。
+- `make check-upstream` 通过（531 组，3294 个 delta 文件）。
+- #158 数据修复：备份后清扫，`remaining applying: 0`、`dangling refs: 0`。
+- 实施提交：G-VZ 工具层、G-WA 完成门、G-VZ brief 事实、G-WC worktree 重建、G-WD 启动清扫、G-WE 投递结算与 worker 会话；文件拆分 `d22d7363`。
 
 ## 背景
 
