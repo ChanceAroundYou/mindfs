@@ -39,6 +39,12 @@ type Service struct {
 	// Workflows is the control-plane WorkflowStore (WP-05). Nil in legacy tests;
 	// HTTP handlers reject with 503 when unavailable.
 	Workflows *WorkflowStore
+	// LocalWorkflows is the worker-local draft store (workflows.local.json).
+	// It is data-plane state: never exported, replicated or captured.
+	LocalWorkflows *WorkflowStore
+	// MirrorWorkflows is the worker read-only copy of published workflows
+	// (workflows.mirror.json). Also data-plane: never exported or replicated.
+	MirrorWorkflows *WorkflowStore
 	// WriterGate 是 app 级共享的物理工作树写互斥（D15）。每账户的 Service 各有一个
 	// 实例，但必须由 app 层注入**同一个** *WriterGate；为 nil 时写节点 fail closed。
 	WriterGate *WriterGate

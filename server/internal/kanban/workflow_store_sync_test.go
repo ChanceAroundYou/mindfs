@@ -175,3 +175,26 @@ func TestApplyVersionForSyncAppendsVersionWithBoundParameters(t *testing.T) {
 		t.Fatalf("版本未落库: count=%d", got)
 	}
 }
+
+// 本地草稿库与镜像库是数据面副本，永远不进控制面的同步投影。
+func TestExportForSyncExcludesLocalAndMirrorStores(t *testing.T) {
+	dir := t.TempDir()
+	control := NewWorkflowStoreFile(dir, "workflows.json")
+	local := NewWorkflowStoreFile(dir, "workflows.local.json")
+	mirror := NewWorkflowStoreFile(dir, "workflows.mirror.json")
+	ctx := context.Background()
+	if _, err := local.CreateDraft(ctx, "local-wf", "", "tester", wfDef(wfNode("a", NodeKindAgent))); err != nil {
+		t.Fatalf("local CreateDraft: %v", err)
+	}
+	if _, err := mirror.CreateDraft(ctx, "mirror-wf", "", "tester", wfDef(wfNode("b", NodeKindAgent))); err != nil {
+		t.Fatalf("mirror CreateDraft: %v", err)
+	}
+
+	state, err := control.ExportForSync()
+	if err != nil {
+		t.Fatalf("ExportForSync: %v", err)
+	}
+	if n := len(state.Metas) + len(state.Drafts) + len(state.Versions); n != 0 {
+		t.Fatalf("local/mirror records leaked into sync export: %#v", state)
+	}
+}

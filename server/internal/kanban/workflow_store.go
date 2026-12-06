@@ -52,16 +52,26 @@ type WorkflowMeta struct {
 	SourcePermissions  []string            `json:"source_permissions,omitempty"`
 }
 
+const defaultWorkflowFileName = "workflows.json"
+
 type WorkflowStore struct {
-	dir string // control-plane dir (main node); tests use temp dir
-	mu  sync.Mutex
-	now func() time.Time
+	dir  string // control-plane dir (main node); tests use temp dir
+	name string // file name inside dir; empty = workflows.json
+	mu   sync.Mutex
+	now  func() time.Time
 }
 
 // NewWorkflowStore returns a control-plane WorkflowStore. dir is the
 // control-plane directory on the main node.
 func NewWorkflowStore(dir string) *WorkflowStore {
-	return &WorkflowStore{dir: dir, now: time.Now}
+	return NewWorkflowStoreFile(dir, defaultWorkflowFileName)
+}
+
+// NewWorkflowStoreFile opens a store backed by dir/name. The control-plane
+// store, the worker-local draft store and the read-only mirror share one
+// directory but must never share a file.
+func NewWorkflowStoreFile(dir, name string) *WorkflowStore {
+	return &WorkflowStore{dir: dir, name: strings.TrimSpace(name), now: time.Now}
 }
 
 // NewWorkflowStoreDefault 按配置目录打开控制面 workflow 库
@@ -71,19 +81,31 @@ func NewWorkflowStoreDefault() (*WorkflowStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &WorkflowStore{dir: dir, now: time.Now}, nil
+	return NewWorkflowStore(dir), nil
 }
 
 // NewWorkflowStoreAt is an alias for tests / explicit dir injection.
 func NewWorkflowStoreAt(dir string) *WorkflowStore {
-	return &WorkflowStore{dir: dir, now: time.Now}
+	return NewWorkflowStore(dir)
+}
+
+// Path is the file this store reads and writes. Exported so tests and
+// callers can prove the three stores never share a file.
+func (s *WorkflowStore) Path() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pathLocked()
 }
 
 func (s *WorkflowStore) pathLocked() string {
 	if s.dir == "" {
 		s.dir = filepath.Join(os.TempDir(), "mindfs-workflows")
 	}
-	return filepath.Join(s.dir, "workflows.json")
+	name := s.name
+	if name == "" {
+		name = defaultWorkflowFileName
+	}
+	return filepath.Join(s.dir, name)
 }
 
 func (s *WorkflowStore) nowT() time.Time {
@@ -305,6 +327,22 @@ func (s *WorkflowStore) GetVersion(ctx context.Context, version string) (Workflo
 // snapshots are data-plane records and must be edited through the task's TaskStore.
 func (s *WorkflowStore) EditRunGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition) error {
 	return errors.New("workflow runs are task-node data-plane records; use TaskStore.EditWorkflowRunGraph")
+}
+
+// hasCatalog reports whether the store holds any draft or version. Used by
+// execution to distinguish "this node has no workflow library at all" from
+// "the requested version is missing".
+func (s *WorkflowStore) hasCatalog() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return false
+	}
+	return len(f.Drafts) > 0 || len(f.Versions) > 0
 }
 
 // ListDrafts returns all drafts sorted by workflow id.
