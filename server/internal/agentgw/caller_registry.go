@@ -1,0 +1,107 @@
+package agentgw
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"sync"
+)
+
+// callerTokenBytes is the entropy carried by each caller token (24 bytes →
+// 32 base64url characters, no padding).
+const callerTokenBytes = 24
+
+// CallerRegistry maps opaque caller tokens to identities. Tokens live only in
+// memory: a daemon restart intentionally invalidates every outstanding token so
+// a resumed session must re-issue one (the gateway reports
+// caller_token_expired).
+//
+// The registry is safe for concurrent use. Identity resolution is indexed by
+// token, and RevokeSession is indexed by session key for O(1) cleanup when a
+// session closes.
+type CallerRegistry struct {
+	mu        sync.RWMutex
+	byToken   map[string]CallerIdentity
+	bySession map[string]map[string]struct{}
+}
+
+// NewCallerRegistry returns an empty registry. A fresh registry rejects every
+// token issued by an earlier instance, which is how restart expiry works.
+func NewCallerRegistry() *CallerRegistry {
+	return &CallerRegistry{
+		byToken:   make(map[string]CallerIdentity),
+		bySession: make(map[string]map[string]struct{}),
+	}
+}
+
+// Issue mints a new token for id and indexes it. A non-empty SessionKey makes
+// the token revocable via RevokeSession.
+func (r *CallerRegistry) Issue(id CallerIdentity) string {
+	token := newCallerToken(r)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.byToken[token] = id
+	if id.SessionKey != "" {
+		tokens, ok := r.bySession[id.SessionKey]
+		if !ok {
+			tokens = make(map[string]struct{})
+			r.bySession[id.SessionKey] = tokens
+		}
+		tokens[token] = struct{}{}
+	}
+	return token
+}
+
+// Resolve returns the identity for token. An unknown token (including one from
+// a previous daemon lifetime) resolves false.
+func (r *CallerRegistry) Resolve(token string) (CallerIdentity, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	id, ok := r.byToken[token]
+	return id, ok
+}
+
+// RevokeSession drops every token issued for sessionKey.
+func (r *CallerRegistry) RevokeSession(sessionKey string) {
+	if sessionKey == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	tokens, ok := r.bySession[sessionKey]
+	if !ok {
+		return
+	}
+	for token := range tokens {
+		delete(r.byToken, token)
+	}
+	delete(r.bySession, sessionKey)
+}
+
+// DeriveRole decides the caller role from the work context: a direct task is a
+// worker, an unattended run is scheduled, everything else is an interactive
+// chat.
+func (r *CallerRegistry) DeriveRole(taskID string, scheduled bool) CallerRole {
+	if taskID != "" {
+		return RoleWorker
+	}
+	if scheduled {
+		return RoleSchedule
+	}
+	return RoleChat
+}
+
+func newCallerToken(r *CallerRegistry) string {
+	for {
+		var raw [callerTokenBytes]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			panic("agentgw: crypto/rand failed: " + err.Error())
+		}
+		token := base64.RawURLEncoding.EncodeToString(raw[:])
+		r.mu.RLock()
+		_, taken := r.byToken[token]
+		r.mu.RUnlock()
+		if !taken {
+			return token
+		}
+	}
+}

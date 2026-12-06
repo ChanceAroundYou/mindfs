@@ -233,7 +233,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `(*agentgw.Router).DoControlPlane(ctx, userID, method, path, body)` / `DoNode(ctx, userID, targetNode, method, path, body)` — on remote node: tries optional direct `url` if non-empty, automatically falls back to mandatory `relayUrl` (`<controller>/relay/<name>`); on `edge`, delegates control-plane calls through existing `ControlProxy` semantics (offline local replica / 409 when frozen; 503 for relay when offline)
   - Loopback endpoints under `/local/api/agent`: `GET /whoami`, `GET /status`, `GET /nodes`, `GET /roots`, `POST /roots`, `DELETE /roots`, plus generic action dispatch seam for Tasks 5–14
 
-- [ ] **Step 1: Write failing unit + HTTP tests (including Review Focus #1 and #2)**
+- [x] **Step 1: Write failing unit + HTTP tests (including Review Focus #1 and #2)**
   - `caller_registry_test.go`:
     - `TestCallerRegistryConcurrentIsolation`: issue tokens for concurrent `chat` (`sess-a`) and `worker` (`sess-b`, `task_1`) sessions; resolve from 16 goroutines; assert zero identity bleed. *(Review Focus #1)*
     - `TestCallerRegistryExpiredAfterRestart`: fresh `NewCallerRegistry()` rejects a token issued by an earlier registry instance (`ok == false` → HTTP `401 caller_token_expired`). *(Review Focus #2)*
@@ -246,16 +246,16 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     - `TestLocalAgentGatewayRequiresLoopbackAndCLIToken`: missing `X-MindFS-Local-CLI-Token` → `403`; stale `X-MindFS-Caller-Token` → `401 caller_token_expired`; valid token → `GET /local/api/agent/whoami` returns exact `CallerIdentity`.
     - `TestLocalAgentGatewayBlockedOverRelay`: `/relay/edge1/local/api/agent/whoami` returns `404` via `NewRelayHandler`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure** *(Observed: `agentgw` package had no non-test files; `api` failed to compile on the missing `CallerRegistry`/gateway symbols.)*
   Run: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway' -v`
   Expected: FAIL (package/files do not exist).
 
-- [ ] **Step 3: Implement `agentgw` types, `CallerRegistry`, `Router`, and `/local/api/agent/*` handlers**
+- [x] **Step 3: Implement `agentgw` types, `CallerRegistry`, `Router`, and `/local/api/agent/*` handlers**
   - `CallerRegistry` uses `crypto/rand` 24-byte base64url tokens guarded by `sync.RWMutex`, indexed by token and `sessionKey` for O(1) revoke on session close.
   - `Router` builds its outbound HTTPS client using the exact TLS + optional `CAFile` helper extracted from `controlproxy.go` (no `InsecureSkipVerify` on controller links), resolves controller URL from `ControlSync.PrimaryURL` or `Relay.PrimaryURL`, caches `/api/nodes` with short TTL (10s) and refreshes on miss.
   - `http_local_agent.go` registers `/local/api/agent` inside `registerLocalRoutes`; requires `localGuard` + constant-time `X-MindFS-Local-CLI-Token` check (on both GET and POST); distinguishes absent `X-MindFS-Caller-Token` (maps to `RoleHeadless` unless `X-MindFS-CLI-TTY: 1` from interactive CLI) from invalid/expired token (`401 caller_token_expired`).
 
-- [ ] **Step 4: Run tests to verify pass and commit**
+- [x] **Step 4: Run tests to verify pass and commit** *(PASS: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway|TestRelay'`; commit `feat(agentgw): 新增本机 Agent 回环网关、调用者令牌注册表与跨节点路由器`.)*
   Run: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway|TestRelay' -v`
   Expected: PASS.
   Commit: `git commit -m "feat(agentgw): 新增本机 Agent 回环网关、调用者令牌注册表与跨节点路由器\n\nScope: <G-XX>"`

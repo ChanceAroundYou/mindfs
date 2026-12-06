@@ -135,6 +135,14 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 		r.Post("/profiles/activate", h.handleLocalActivate)
 		r.Post("/restart", h.handleLocalRestart)
 		r.Post("/transfer/accept", h.handleLocalTransferAccept)
+		r.Route("/agent", func(r chi.Router) {
+			r.Get("/whoami", h.handleLocalAgentWhoami)
+			r.Get("/status", h.handleLocalAgentStatus)
+			r.Get("/nodes", h.handleLocalAgentNodes)
+			r.Get("/roots", h.handleLocalAgentRoots)
+			r.Post("/roots", h.handleLocalAgentRoots)
+			r.Delete("/roots", h.handleLocalAgentRoots)
+		})
 	})
 }
 

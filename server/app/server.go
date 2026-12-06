@@ -13,6 +13,7 @@ import (
 	"mindfs/internal/codexsync"
 	"mindfs/internal/deploy"
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/config"
@@ -239,6 +240,9 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishu:             feishuChannel,
 		feishuRelay:        feishuRelayConfigFromOptions(opts),
 		relayInstanceID:    relayInstanceID(opts.Relay),
+		callerRegistry:     agentgw.NewCallerRegistry(),
+		agentPrimaryURL:    controlPlanePrimaryURL(opts, addr),
+		agentCAFile:        controlPlaneCAFile(opts),
 	})
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
 	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)

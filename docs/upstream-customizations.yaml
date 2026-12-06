@@ -21576,13 +21576,28 @@ groups:
       - server/app/local_admin.go
       - server/app/local_cli_token.go
       - server/app/server.go
+      - server/app/workspace.go
+      - server/app/agent_gateway_wiring.go
+      - server/internal/agentgw/types.go
+      - server/internal/agentgw/caller_registry.go
+      - server/internal/agentgw/router.go
+      - server/internal/api/http.go
+      - server/internal/api/http_local.go
+      - server/internal/api/http_local_agent.go
     tests:
       - cli/cmd/relay_test.go
       - server/app/local_admin_test.go
       - server/app/local_cli_token_test.go
+      - server/internal/agentgw/caller_registry_test.go
+      - server/internal/agentgw/router_test.go
+      - server/internal/api/http_local_agent_test.go
     anchors:
       - 'cli/cmd/relay.go:worker requires relay'
       - 'cli/cmd/relay.go:implicitWorkerRelay'
       - 'server/app/local_admin.go:opts.Relay.PrimaryURL'
       - 'server/app/local_cli_token.go:EnsureLocalCLIEndpoint'
       - 'server/app/server.go:EnsureLocalCLIEndpoint'
+      - 'server/internal/agentgw/caller_registry.go:func (r *CallerRegistry) Resolve'
+      - 'server/internal/agentgw/router.go:func (r *Router) DoNode'
+      - 'server/internal/api/http_local_agent.go:caller_token_expired'
+      - 'server/app/agent_gateway_wiring.go:func (m *workspaceManager) newAgentRouter'

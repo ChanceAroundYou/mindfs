@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
@@ -80,6 +81,15 @@ type sharedServices struct {
 	hygiene            usecase.HygieneConfig
 	worktree           WorktreeOptions
 	sessionMaintenance SessionMaintenanceOptions
+
+	// callerRegistry 把本机 harness 的 caller token 解析成身份；进程级一份，
+	// 让同一账号下的并发会话互不串号。
+	callerRegistry *agentgw.CallerRegistry
+	// agentPrimaryURL 是 Agent 网关出口要打的权威控制面地址；controller 指向
+	// 本机，worker/edge 指向主控。
+	agentPrimaryURL string
+	// agentCAFile 是控制面自签/内网 CA（可选）。
+	agentCAFile string
 }
 
 func (s sharedServices) parallelMainTreeEnabled() bool {
@@ -451,6 +461,15 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 		WorkflowLLM:       api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
 		LocalAdmin:        localAdmin,
 		LocalListenAddr:   localListenAddr,
+	}
+	handler.CallerRegistry = m.shared.callerRegistry
+	if handler.CallerRegistry == nil {
+		handler.CallerRegistry = agentgw.NewCallerRegistry()
+	}
+	if router, err := m.newAgentRouter(ctx); err != nil {
+		log.Printf("[agentgw] router unavailable: %v", err)
+	} else {
+		handler.AgentRouter = router
 	}
 	m.controlSyncWiringOf().applyTo(handler)
 	if strings.TrimSpace(handler.InstanceID) == "" {
