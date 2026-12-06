@@ -3,7 +3,9 @@ package deploy
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -390,8 +392,8 @@ func TestNormalizeListenAddr(t *testing.T) {
 		{name: "ipv4 wildcard kept", in: "0.0.0.0:7331", want: "0.0.0.0:7331"},
 		{name: "ipv4 loopback kept", in: "127.0.0.1:7331", want: "127.0.0.1:7331"},
 		{name: "hostname kept", in: "localhost:7331", want: "localhost:7331"},
-		// 现状：方括号 IPv6 会被去掉方括号，产物 net.Listen 绑不上（见 TestNormalizeListenAddrIPv6DropsBrackets）。
-		{name: "bracketed ipv6 drops brackets", in: "[::1]:7331", want: "::1:7331"},
+		{name: "bracketed ipv6 loopback keeps brackets", in: "[::1]:7331", want: "[::1]:7331"},
+		{name: "bracketed ipv6 wildcard keeps brackets", in: "[::]:7331", want: "[::]:7331"},
 	}
 	for _, c := range cases {
 		got, err := NormalizeListenAddr(c.in)
@@ -416,17 +418,90 @@ func TestNormalizeListenAddrRejectsInvalid(t *testing.T) {
 	}
 }
 
-// 方括号 IPv6 的现状（不是期望语义）：归一化只做 fmt.Sprintf("%s:%d")，
-// 丢掉方括号后 net.Listen 报 "too many colons"。这里锁定现状，避免将来无声改变；
-// 修复需要改实现，另行决定。安装向导只收端口，正常路径不会走到这里。
-func TestNormalizeListenAddrIPv6DropsBrackets(t *testing.T) {
-	got, err := NormalizeListenAddr("[::1]:7331")
+// 方括号 IPv6 必须保留：net.SplitHostPort 会去掉方括号，但 net.Listen 需要
+// host:port 形式，IPv6 host 不补回方括号就会变成 "too many colons in address"。
+// 这里既断言归一化字符串，也真跑 net.Listen 证明产物可用（不占用 7331）。
+func TestNormalizeListenAddrIPv6BracketsPreservedAndListenable(t *testing.T) {
+	// 先在 ::1 上拿一个临时端口（不占用 7331），再用同一端口验证 NormalizeListenAddr
+	// 产出的字符串可直接被 net.Listen 使用。若本机无 IPv6 栈，则回退到 127.0.0.1
+	// 验证归一化产物可 Listen，并记录环境限制。
+	probe, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
-		t.Fatalf("NormalizeListenAddr([::1]:7331): %v", err)
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("probe listen on [::1]:0 failed with format error: %v", err)
+		}
+		// 环境无 IPv6：至少证明归一化后的 IPv6 字符串格式正确，且 IPv4 路径可 Listen。
+		got, nerr := NormalizeListenAddr("[::1]:7331")
+		if nerr != nil {
+			t.Fatalf("NormalizeListenAddr([::1]:7331): %v", nerr)
+		}
+		if got != "[::1]:7331" {
+			t.Fatalf("NormalizeListenAddr([::1]:7331) = %q, want %q", got, "[::1]:7331")
+		}
+		gotW, nerr := NormalizeListenAddr("[::]:7331")
+		if nerr != nil {
+			t.Fatalf("NormalizeListenAddr([::]:7331): %v", nerr)
+		}
+		if gotW != "[::]:7331" {
+			t.Fatalf("NormalizeListenAddr([::]:7331) = %q, want %q", gotW, "[::]:7331")
+		}
+		ln4, err4 := net.Listen("tcp", "127.0.0.1:0")
+		if err4 != nil {
+			t.Fatalf("fallback ipv4 listen failed: %v", err4)
+		}
+		ln4.Close()
+		t.Logf("ipv6 listen unavailable on this host (%v); verified IPv6 bracket format and ipv4 listenability", err)
+		return
 	}
-	if got != "::1:7331" {
-		t.Fatalf("NormalizeListenAddr([::1]:7331) = %q, want current behavior %q", got, "::1:7331")
+	port := probe.Addr().(*net.TCPAddr).Port
+	probe.Close()
+
+	in := fmt.Sprintf("[::1]:%d", port)
+	got, err := NormalizeListenAddr(in)
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr(%s): %v", in, err)
 	}
+	if got != in {
+		t.Fatalf("NormalizeListenAddr(%s) = %q, want %q", in, got, in)
+	}
+
+	ln, err := net.Listen("tcp", got)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("normalized IPv6 addr not listenable (brackets lost): %v", err)
+		}
+		t.Fatalf("net.Listen(%q): %v", got, err)
+	}
+	ln.Close()
+
+	// 也覆盖通配 IPv6（格式断言；listen 可能因环境受限）。
+	gotWildcard, err := NormalizeListenAddr("[::]:7331")
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr([::]:7331): %v", err)
+	}
+	if gotWildcard != "[::]:7331" {
+		t.Fatalf("NormalizeListenAddr([::]:7331) = %q, want %q", gotWildcard, "[::]:7331")
+	}
+	probe2, err := net.Listen("tcp", "[::]:0")
+	if err != nil {
+		t.Logf("wildcard ipv6 listen unavailable on this host (%v); format already asserted", err)
+		return
+	}
+	port2 := probe2.Addr().(*net.TCPAddr).Port
+	probe2.Close()
+	in2 := fmt.Sprintf("[::]:%d", port2)
+	got2, err := NormalizeListenAddr(in2)
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr(%s): %v", in2, err)
+	}
+	ln2, err := net.Listen("tcp", got2)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("normalized wildcard IPv6 addr not listenable (brackets lost): %v", err)
+		}
+		t.Fatalf("net.Listen(%q): %v", got2, err)
+	}
+	ln2.Close()
 }
 
 // 向导显式选了端口：addr 归一化后必须覆盖写入，并带上 role=edge / auto_install=true。

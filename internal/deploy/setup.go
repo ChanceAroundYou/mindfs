@@ -142,9 +142,10 @@ type SetupConfigMutation struct {
 	Path         []string
 	Value        any
 	OnlyIfAbsent bool
-	// Force 为 true 时，即使键已存在也覆盖。安装向导里用户显式选了监听端口，
-	// 第二次 --init-config 就必须用这条把端口真正写进去（Otherwise OnlyIfAbsent
-	// 会让第一次 --init-config 写下的默认值把向导选择静默吃掉）。
+	// Force 是「用户在向导里显式选择」的契约标记，供调用方/测试断言意图；
+	// ApplySetupConfigWithAddr 当前不读取它，实际是否覆盖由 OnlyIfAbsent 决定
+	//（显式路径传 OnlyIfAbsent=false）。保留该字段以免扩大调用面；若未来需要
+	// “即使 OnlyIfAbsent=true 也强制覆盖”的语义，再在 Apply 里消费它。
 	Force bool
 }
 
@@ -223,6 +224,11 @@ func NormalizeListenAddr(raw string) (string, error) {
 		}
 		if strings.TrimSpace(host) == "" {
 			host = "0.0.0.0"
+		}
+		// net.SplitHostPort 去掉了 IPv6 的方括号；net.Listen 需要 host:port，
+		// 所以 IPv6 host 必须补回 [host]，否则 "::1:7331" 会被当成“冒号太多”。
+		if strings.Contains(host, ":") {
+			return fmt.Sprintf("[%s]:%d", host, port), nil
 		}
 		return fmt.Sprintf("%s:%d", host, port), nil
 	}
