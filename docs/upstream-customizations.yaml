@@ -453,16 +453,32 @@ groups:
   - id: G-R
     title: 模型识别与流式透传
     kind: fix
-    symptom: "CC Switch 下显示的是聚合模型的假名而不是真实模型；Claude 的 [1m] 变体被当成不同模型；模型名在流式过程中反复跳动。"
-    why: "分层解析 os.Environ→agents.json→settings 才能拿到 CC Switch 下的真实模型；[1m] 后缀要兼容（strip1MSuffix / isClaudeAliasModelName）；model_display_name 要在流式里贯通并做乐观缓存。"
+    symptom: "CC Switch 下显示的是聚合模型的假名而不是真实模型；Claude 的 [1m] 变体被当成不同模型；模型名在流式过程中反复跳动；模型下拉里出现 op/os/ok/of 缩略名，默认模型落在 opus。"
+    why: "分层解析 os.Environ→agents.json→settings 才能拿到 CC Switch 下的真实模型；[1m] 后缀要兼容（strip1MSuffix / isClaudeAliasModelName）；model_display_name 要在流式里贯通并做乐观缓存。模型档位只认完整家族名 fable/opus/sonnet/haiku：llmux 与 CLI 都接受全名，不再维护 of/os/ok/op 缩略映射，也不做缩略名兜底；Claude 的默认模型固定为 sonnet（未配置或旧值失效时都回退 sonnet，而不是目录首项 opus），目录展示名也强制为全名而不是 provider 配置里的 _MODEL_NAME。"
     files:
       - server/internal/agent/probe.go
       - server/internal/agent/probe_models_test.go
       - server/internal/agent/claude/session.go
       - server/internal/agent/claude/session_test.go
+      - server/internal/agent/claude/session_models.go
+      - server/internal/agent/claude/session_models_helpers.go
+      - server/internal/agent/claude/session_models_test.go
+      - server/internal/agent/claude/session_long_context_env_test.go
       - server/internal/agent/claude/zz_replay_live_test.go
+      - server/internal/agent/pool_claude_long_context_test.go
+      - server/internal/agent/proxy/lcsmoke/main.go
+      - server/internal/preferences/store.go
+      - server/internal/preferences/store_test.go
+      - server/internal/api/usecase/session_model_validation.go
+      - server/internal/api/usecase/session_model_validation_test.go
+      - server/internal/api/usecase/session_long_context_reopen_test.go
+      - server/internal/api/usecase/session_overflow_resume_test.go
+      - server/internal/api/agent_custom_models_test.go
+      - server/internal/api/overflow_resume_test.go
       - web/src/components/AgentSelector.tsx
       - web/src/components/AgentMenuList.tsx
+      - web/src/components/action/modelUtils.ts
+      - web/src/components/agent/agentSelectorUtils.ts
       - server/internal/agent/probe_types.go
       - server/internal/agent/probe_status_query.go
       - server/internal/agent/probe_status_caps.go
@@ -471,8 +487,18 @@ groups:
     tests:
       - server/internal/agent/probe_models_test.go
       - server/internal/agent/claude/session_test.go
+      - server/internal/agent/claude/session_models_test.go
+      - server/internal/preferences/store_test.go
+      - server/internal/api/usecase/session_model_validation_test.go
+      - server/internal/api/usecase/session_long_context_reopen_test.go
       - web/tests/claude-model-1m.test.mjs
       - web/tests/long-context-inheritance.test.mjs
+      - web/tests/session-status-bar.test.mjs
+      - web/tests/session-blocks-render.test.mjs
+    anchors:
+      - server/internal/agent/claude/session_models_helpers.go:func isClaudeAliasModel
+      - server/internal/agent/claude/session_models_helpers.go:func TierKey
+      - server/internal/preferences/store.go:ApplyAgentDefaults
 
   - id: G-AC
     title: ACP 运行时与 agents.json 用户层合并
@@ -21620,3 +21646,35 @@ groups:
       - 'server/internal/api/router_runtime.go:routerToolHandles'
       - 'server/internal/kanban/router_service_sessions.go:turnGate'
       - 'server/internal/kanban/router_service_sessions.go:TryLock'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  # 以下三组先按 docs 登记计划本身；实现提交时把 kind 改成 feature，并补
+  # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
+  - id: G-WJ
+    title: Worker 本地工作流工作区与草稿执行（P1）
+    kind: docs
+    symptom: "worker 上的会话无法创建、修改、删除或执行临时工作流；`/api/workflows` 一律返回 node_is_worker，库为空时留言静默降级成直连回合。"
+    why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。合上游时若丢这两点，worker 会退回「没有工作流库」的旧行为。"
+    files:
+      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+    tests: []
+    anchors: []
+  - id: G-WK
+    title: Worker 向主控发布工作流（relay 鉴权、幂等、墓碑删除）（P2）
+    kind: docs
+    symptom: "worker 只能手工拷贝 workflows.json 才能让主控发布的版本在本机可执行；没有受控的持久化通道，也没有删除已发布工作流的审计路径。"
+    why: "必须保留：已发布库仍是主控唯一真值，worker 只能通过 relay token 认证的开放接口发布/拉取/删除；主控分配版本序号（只追加）、按 request_id 幂等、记录 PublishedBy，删除写墓碑并保留 NextSeq。合上游时丢这些，等于把控制面写权限重新关回主控内部。"
+    files:
+      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+    tests: []
+    anchors: []
+  - id: G-WL
+    title: Worker 按需拉取主控工作流目录与版本（P3）
+    kind: docs
+    symptom: "worker 没有本地库时，指定版本解析失败或静默降级；自动选择看不到主控已发布的工作流。"
+    why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。"
+    files:
+      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+    tests: []
+    anchors: []
