@@ -15,7 +15,7 @@ func TestClaudeSessionEnvAppliesLongContextPolicyLast(t *testing.T) {
 		"ANTHROPIC_BASE_URL":             "https://example.invalid",
 	}}
 
-	env, _ := pool.claudeSessionEnv(def, agenttypes.OpenSessionInput{SessionKey: "s", Model: "ok"})
+	env, _ := pool.claudeSessionEnv(def, agenttypes.OpenSessionInput{SessionKey: "s", Model: "haiku"})
 	if env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] != "1" {
 		t.Fatalf("bare model not gated: %#v", env)
 	}
@@ -24,7 +24,7 @@ func TestClaudeSessionEnvAppliesLongContextPolicyLast(t *testing.T) {
 	}
 
 	// 开 1m 时必须把 agent env 里的残留闸清掉，否则开关按下去仍然是 200k。
-	env, _ = pool.claudeSessionEnv(def, agenttypes.OpenSessionInput{SessionKey: "s", Model: "ok[1m]"})
+	env, _ = pool.claudeSessionEnv(def, agenttypes.OpenSessionInput{SessionKey: "s", Model: "haiku[1m]"})
 	if _, has := env["CLAUDE_CODE_DISABLE_1M_CONTEXT"]; has {
 		t.Fatalf("[1m] model still gated: %#v", env)
 	}

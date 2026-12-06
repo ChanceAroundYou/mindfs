@@ -16,7 +16,7 @@ const useAgentSelector = fs.readFileSync(path.join(root, "src/components/agent/u
 const streamCache = fs.readFileSync(path.join(root, "src/app/useSessionStreamCache.ts"), "utf8");
 
 assert.match(modelUtils, /function modelBaseForAgent\(agentName: string \| undefined, model: string\)/, "modelBaseForAgent must compare Claude aliases on their canonical base");
-assert.match(useActionBar, /modelBaseForAgent\(selectedAgent\.name, item\.id\) === modelBaseForAgent\(selectedAgent\.name, model\)/, "ActionBar must retain of[1m] when the advertised model is fable");
+assert.match(useActionBar, /modelBaseForAgent\(selectedAgent\.name, item\.id\) === modelBaseForAgent\(selectedAgent\.name, model\)/, "ActionBar must retain sonnet[1m] when the advertised model is sonnet");
 assert.match(selectorParts, /function claudeModelBase\(model: string\)/, "AgentSelectorParts must compare Claude aliases on their canonical base");
 // 2026-09-24：这条断言原先要求「选中具体模型就丢掉 1M」，把 bug 当成了契约。
 // 根因是下拉回传的 models[].id 不带 [1m] 后缀，于是 has1MSuffix(explicitModel) 恒为 false，

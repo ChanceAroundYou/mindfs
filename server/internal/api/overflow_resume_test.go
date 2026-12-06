@@ -61,7 +61,7 @@ func TestOverflowResumeJobCarriesTurnIdentity(t *testing.T) {
 		SessionType:     session.TypeChat,
 		SessionName:     "长会话",
 		Agent:           "claude",
-		Model:           "os",
+		Model:           "sonnet",
 		Mode:            "default",
 		Effort:          "high",
 		FastService:     "auto",
@@ -80,7 +80,7 @@ func TestOverflowResumeJobCarriesTurnIdentity(t *testing.T) {
 	if job.ReuseUserTurn == nil || job.ReuseUserTurn.Seq != 12 || job.ReuseUserTurn.TurnID != "turn-12" {
 		t.Fatalf("重发任务没有复用原回合：%#v", job.ReuseUserTurn)
 	}
-	if job.User.Content != "重发我" || job.User.Agent != "claude" || job.User.Model != "os" ||
+	if job.User.Content != "重发我" || job.User.Agent != "claude" || job.User.Model != "sonnet" ||
 		job.User.Mode != "default" || job.User.Effort != "high" || job.User.FastService != "auto" {
 		t.Fatalf("重发任务丢了模型前提：%#v", job.User)
 	}

@@ -109,7 +109,7 @@ type AgentDefaults struct {
 	Effort              string               `json:"effort,omitempty"`
 	FastService         string               `json:"fast_service,omitempty"`
 	LastConfigSelection *LastConfigSelection `json:"last_config_selection,omitempty"`
-	// CustomModels 是用户在界面上为某个 agent 追加的模型 ID（例如给 codex 加 "of"）。
+	// CustomModels 是用户在界面上为某个 agent 追加的模型 ID（例如给 codex 加 "gpt-6-luna"）。
 	// 它们会并入 /api/agents 返回的 models 目录，因此能在会话的模型选择里直接选中。
 	CustomModels []string `json:"custom_models,omitempty"`
 }
@@ -373,9 +373,6 @@ func (s *Store) ApplyAgentDefaults(statuses []agent.Status) []agent.Status {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if len(s.data.Agents) == 0 {
-		return statuses
-	}
 	out := append([]agent.Status(nil), statuses...)
 	for i := range out {
 		defaults := s.data.Agents[strings.TrimSpace(out[i].Name)]
@@ -386,9 +383,14 @@ func (s *Store) ApplyAgentDefaults(statuses []agent.Status) []agent.Status {
 		}
 		if defaults.Model != "" {
 			out[i].DefaultModelID = defaults.Model
-			// 过期默认模型回归：provider 切换（cc-switch）后旧模型（of/os 等）
+			// 过期默认模型回归：provider 切换（cc-switch）后旧模型（如缩略名 op/os）
 			// 不在当前网关目录内，回退到目录模型避免新建会话直接 400。
 			// 存储保留原值，切回原 provider 时自动恢复。
+			out[i] = agent.SanitizeDefaultModelID(out[i])
+		} else if strings.EqualFold(strings.TrimSpace(out[i].Name), "claude") {
+			// Claude 未显式配置默认模型时用 sonnet 兜底，不沿用 last-used
+			// 或目录首项（常是 opus）。
+			out[i].DefaultModelID = "sonnet"
 			out[i] = agent.SanitizeDefaultModelID(out[i])
 		}
 		if defaults.Effort != "" {

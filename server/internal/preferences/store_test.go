@@ -103,13 +103,13 @@ func TestApplyAgentDefaultsStaleModelFallback(t *testing.T) {
 		{ID: "d4p"},
 		{ID: "d4"},
 	}
-	statuses := []agent.Status{{Name: "claude", DefaultModelID: "of", Models: models}}
+	statuses := []agent.Status{{Name: "claude", DefaultModelID: "glm-4", Models: models}}
 
-	// 过期默认模型（of，provider 切换前遗留）回退到目录第一个非 default。
+	// 过期默认模型（glm-4，provider 切换前遗留）回退到目录第一个非 default。
 	store := &Store{
 		path: filepath.Join(t.TempDir(), preferencesFileName),
 		data: UserPreferences{Agents: map[string]AgentDefaults{
-			"claude": {Model: "of"},
+			"claude": {Model: "glm-4"},
 		}},
 	}
 	out := store.ApplyAgentDefaults(statuses)
@@ -130,16 +130,37 @@ func TestApplyAgentDefaultsStaleModelFallback(t *testing.T) {
 	}
 }
 
+func TestApplyAgentDefaultsClaudeDefaultsToSonnet(t *testing.T) {
+	models := []agenttypes.ModelInfo{
+		{ID: "default"},
+		{ID: "opus"},
+		{ID: "sonnet"},
+		{ID: "haiku"},
+	}
+	statuses := []agent.Status{{Name: "claude", CurrentModelID: "opus", Models: models}}
+	store := &Store{
+		path: filepath.Join(t.TempDir(), preferencesFileName),
+		data: UserPreferences{Agents: map[string]AgentDefaults{}},
+	}
+	out := store.ApplyAgentDefaults(statuses)
+	if out[0].DefaultModelID != "sonnet" {
+		t.Fatalf("claude untuned default = %q, want sonnet", out[0].DefaultModelID)
+	}
+	if out[0].CurrentModelID != "opus" {
+		t.Fatalf("current model should stay untouched, got %q", out[0].CurrentModelID)
+	}
+}
+
 func TestAgentCustomModelsPersistAndMergeIntoCatalog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), preferencesFileName)
 	store := &Store{
 		path: path,
 		data: UserPreferences{Agents: map[string]AgentDefaults{}},
 	}
-	if err := store.UpdateAgentCustomModels(" codex ", []string{" of ", "", "of", "gpt-6-luna"}); err != nil {
+	if err := store.UpdateAgentCustomModels(" codex ", []string{" custom-model ", "", "custom-model", "gpt-6-luna"}); err != nil {
 		t.Fatalf("UpdateAgentCustomModels: %v", err)
 	}
-	if got := store.AgentCustomModels("codex"); len(got) != 2 || got[0] != "of" || got[1] != "gpt-6-luna" {
+	if got := store.AgentCustomModels("codex"); len(got) != 2 || got[0] != "custom-model" || got[1] != "gpt-6-luna" {
 		t.Fatalf("custom models = %#v", got)
 	}
 
@@ -147,23 +168,23 @@ func TestAgentCustomModelsPersistAndMergeIntoCatalog(t *testing.T) {
 	if err := reloaded.load(); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if got := reloaded.AgentCustomModels("codex"); len(got) != 2 || got[0] != "of" {
+	if got := reloaded.AgentCustomModels("codex"); len(got) != 2 || got[0] != "custom-model" {
 		t.Fatalf("reloaded custom models = %#v", got)
 	}
 
 	statuses := []agent.Status{{
 		Name:           "codex",
-		DefaultModelID: "of",
+		DefaultModelID: "custom-model",
 		Models:         []agenttypes.ModelInfo{{ID: "gpt-6-luna", Name: "Luna"}},
 	}}
 	out := reloaded.ApplyAgentDefaults(statuses)
-	// gpt-6-luna 既在厂商目录也在自定义列表里，只保留一份；新增的是 of。
-	if len(out[0].Models) != 2 || out[0].Models[1].ID != "of" {
-		t.Fatalf("models = %#v, want built-in + custom of", out[0].Models)
+	// gpt-6-luna 既在厂商目录也在自定义列表里，只保留一份；新增的是 custom-model。
+	if len(out[0].Models) != 2 || out[0].Models[1].ID != "custom-model" {
+		t.Fatalf("models = %#v, want built-in + custom model", out[0].Models)
 	}
 	// 自定义模型必须能在默认模型校验里活下来，否则刚添加就被回退。
-	if out[0].DefaultModelID != "of" {
-		t.Fatalf("default model = %q, want of", out[0].DefaultModelID)
+	if out[0].DefaultModelID != "custom-model" {
+		t.Fatalf("default model = %q, want custom-model", out[0].DefaultModelID)
 	}
 
 	if err := reloaded.UpdateAgentCustomModels("codex", nil); err != nil {

@@ -12,13 +12,13 @@ func TestShouldReopenSessionForLongContext(t *testing.T) {
 		next    string
 		want    bool
 	}{
-		{name: "同名模型不重建", current: "ok", next: "ok"},
-		{name: "同一 1m 状态换模型不重建", current: "os[1m]", next: "op[1m]"},
-		{name: "裸模型之间不重建", current: "os", next: "ok"},
-		{name: "打开 1m 要重建", current: "ok", next: "ok[1m]", want: true},
-		{name: "关闭 1m 要重建", current: "ok[1m]", next: "ok", want: true},
-		{name: "换模型同时开 1m 也要重建", current: "os", next: "op[1m]", want: true},
-		{name: "空模型到 1m 要重建", current: "", next: "ok[1m]", want: true},
+		{name: "同名模型不重建", current: "haiku", next: "haiku"},
+		{name: "同一 1m 状态换模型不重建", current: "sonnet[1m]", next: "opus[1m]"},
+		{name: "裸模型之间不重建", current: "sonnet", next: "haiku"},
+		{name: "打开 1m 要重建", current: "haiku", next: "haiku[1m]", want: true},
+		{name: "关闭 1m 要重建", current: "haiku[1m]", next: "haiku", want: true},
+		{name: "换模型同时开 1m 也要重建", current: "sonnet", next: "opus[1m]", want: true},
+		{name: "空模型到 1m 要重建", current: "", next: "haiku[1m]", want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,11 +38,11 @@ func TestDefaultModelForAgentStripsLongContext(t *testing.T) {
 		model string
 		want  string
 	}{
-		{name: "claude 去掉后缀", agent: "claude", model: "ok[1m]", want: "ok"},
-		{name: "claude 大写去掉后缀", agent: "Claude", model: "os[1M]", want: "os"},
-		{name: "claude 裸模型原样", agent: "claude", model: "ok", want: "ok"},
+		{name: "claude 去掉后缀", agent: "claude", model: "haiku[1m]", want: "haiku"},
+		{name: "claude 大写去掉后缀", agent: "Claude", model: "sonnet[1M]", want: "sonnet"},
+		{name: "claude 裸模型原样", agent: "claude", model: "haiku", want: "haiku"},
 		{name: "非 claude 不动", agent: "codex", model: "gpt-6[1m]", want: "gpt-6[1m]"},
-		{name: "空 agent 不动", agent: "", model: "ok[1m]", want: "ok[1m]"},
+		{name: "空 agent 不动", agent: "", model: "haiku[1m]", want: "haiku[1m]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

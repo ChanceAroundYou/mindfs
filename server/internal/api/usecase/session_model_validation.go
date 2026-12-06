@@ -19,7 +19,7 @@ func isClaudeAliasModelForValidate(model string) bool {
 	}
 	lower := strings.ToLower(strings.TrimSpace(base))
 	switch lower {
-	case "fable", "opus", "sonnet", "haiku", "of", "op", "os", "ok", "default":
+	case "fable", "opus", "sonnet", "haiku", "default":
 		return true
 	default:
 		return false
@@ -43,16 +43,6 @@ func canonicalClaudeModelForValidate(model string) string {
 		base = strings.TrimSpace(trimmed[:len(trimmed)-4])
 	}
 	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "fable":
-		lower = "of"
-	case "opus":
-		lower = "op"
-	case "sonnet":
-		lower = "os"
-	case "haiku":
-		lower = "ok"
-	}
 	if has {
 		return lower + "[1m]"
 	}
@@ -75,18 +65,7 @@ func claudeModelBaseForValidate(model string) string {
 	if !isClaudeAliasModelForValidate(trimmed) {
 		return strings.TrimSpace(base)
 	}
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "fable":
-		lower = "of"
-	case "opus":
-		lower = "op"
-	case "sonnet":
-		lower = "os"
-	case "haiku":
-		lower = "ok"
-	}
-	return lower
+	return strings.ToLower(strings.TrimSpace(base))
 }
 
 func (s *Service) validateAgentModel(agentName, model string) error {

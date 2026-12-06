@@ -7,20 +7,12 @@ export function strip1MSuffix(model: string): string {
 
 export function isClaudeAliasModelName(model: string): boolean {
   const base = strip1MSuffix(model).trim().toLowerCase();
-  return base === "fable" || base === "opus" || base === "sonnet" || base === "haiku" || base === "of" || base === "op" || base === "os" || base === "ok" || base === "default";
+  return base === "fable" || base === "opus" || base === "sonnet" || base === "haiku" || base === "default";
 }
 
 export function claudeModelBase(model: string): string {
   if (!isClaudeAliasModelName(model)) return strip1MSuffix(model);
-  const base = strip1MSuffix(model);
-  switch (base.toLowerCase()) {
-    case "fable": return "of";
-    case "opus": return "op";
-    case "sonnet": return "os";
-    case "haiku": return "ok";
-    case "of": case "op": case "os": case "ok": return base.toLowerCase();
-    default: return base;
-  }
+  return strip1MSuffix(model).trim().toLowerCase();
 }
 
 export function hasAgentOptions(agent?: AgentStatus): boolean {

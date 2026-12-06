@@ -60,20 +60,23 @@ func TestAppendClaudeDeveloperInstructionsUsesCLIAppendSystemPrompt(t *testing.T
 }
 
 func TestClaudeListModelsResolvesOneMModelAlias(t *testing.T) {
-	if got := resolveClaudeBaseAlias(strip1MSuffix("of[1m]")); got != "of" {
-		t.Fatalf("base alias = %q, want of", got)
+	if got := resolveClaudeBaseAlias(strip1MSuffix("sonnet[1m]")); got != "sonnet" {
+		t.Fatalf("base alias = %q, want sonnet", got)
 	}
-	if got := resolveClaudeBaseAlias(strip1MSuffix("fable")); got != "of" {
-		t.Fatalf("advertised alias = %q, want of", got)
+	if got := resolveClaudeBaseAlias(strip1MSuffix("SONNET")); got != "sonnet" {
+		t.Fatalf("advertised alias = %q, want sonnet", got)
+	}
+	if got := resolveClaudeBaseAlias("os"); got != "os" {
+		t.Fatalf("short alias = %q, want passthrough os", got)
 	}
 }
 
 func TestClaudeContextWindowPrefersCurrentModelUsage(t *testing.T) {
-	s := &session{model: "of[1m]"}
+	s := &session{model: "haiku[1m]"}
 
 	s.updateContextWindow(claudeagent.ResultMessage{ModelUsage: map[string]claudeagent.ModelUsage{
-		"of":     {InputTokens: 130053, OutputTokens: 1645, ContextWindow: 200000},
-		"of[1m]": {InputTokens: 66991, OutputTokens: 344, ContextWindow: 1000000},
+		"haiku":     {InputTokens: 130053, OutputTokens: 1645, ContextWindow: 200000},
+		"haiku[1m]": {InputTokens: 66991, OutputTokens: 344, ContextWindow: 1000000},
 	}})
 
 	contextWindow, err := s.ContextWindow(nil)
@@ -205,5 +208,22 @@ func TestAppendClaudeExtraArgsWithoutSettingsOnlyAddsInstructions(t *testing.T) 
 	}
 	if _, ok := options.ExtraArgs["settings"]; ok {
 		t.Fatal("no --settings flag should be added when settingsJSON is empty")
+	}
+}
+
+func TestClaudeModelInfoUsesFullTierNames(t *testing.T) {
+	cases := []struct{ value, display, want string }{
+		{"opus", "op", "opus"},
+		{"sonnet", "os", "sonnet"},
+		{"haiku", "ok", "haiku"},
+		{"fable", "of", "fable"},
+		{"default", "Default (recommended)", "Default (recommended)"},
+		{"deepseek-v4-pro", "DeepSeek V4 Pro", "DeepSeek V4 Pro"},
+	}
+	for _, tc := range cases {
+		got := claudeModelInfo(claudeagent.ModelInfo{Value: tc.value, DisplayName: tc.display})
+		if got.Name != tc.want {
+			t.Fatalf("claudeModelInfo(%q, %q).Name = %q, want %q", tc.value, tc.display, got.Name, tc.want)
+		}
 	}
 }

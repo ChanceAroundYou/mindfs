@@ -102,18 +102,21 @@ func TestClaudeThirdPartyModelPassthrough(t *testing.T) {
 	if got := with1MSuffix("deepseek-v4-pro", false); got != "deepseek-v4-pro" {
 		t.Fatalf("with1M third-party disabled = %q, want deepseek-v4-pro", got)
 	}
-	// alias family still canonicalizes
-	if got := canonicalClaudeModel("fable"); got != "of" {
-		t.Fatalf("canonical fable = %q, want of", got)
+	// alias family canonicalizes to full names
+	if got := canonicalClaudeModel("fable"); got != "fable" {
+		t.Fatalf("canonical fable = %q, want fable", got)
+	}
+	if got := canonicalClaudeModel("OPUS[1M]"); got != "opus[1m]" {
+		t.Fatalf("canonical OPUS[1M] = %q, want opus[1m]", got)
 	}
 	if got := canonicalClaudeModel("of[1m]"); got != "of[1m]" {
-		t.Fatalf("canonical of[1m] = %q, want of[1m]", got)
+		t.Fatalf("canonical of[1m] = %q, want passthrough of[1m]", got)
 	}
-	if got := with1MSuffix("of", true); got != "of[1m]" {
-		t.Fatalf("with1M alias = %q, want of[1m]", got)
+	if got := with1MSuffix("fable", true); got != "fable[1m]" {
+		t.Fatalf("with1M alias = %q, want fable[1m]", got)
 	}
-	if got := with1MSuffix("os[1m]", false); got != "os" {
-		t.Fatalf("with1M strip alias = %q, want os", got)
+	if got := with1MSuffix("sonnet[1m]", false); got != "sonnet" {
+		t.Fatalf("with1M strip alias = %q, want sonnet", got)
 	}
 	if isClaudeAliasModel("deepseek-v4-pro") {
 		t.Fatalf("deepseek should not be alias model")
@@ -133,8 +136,11 @@ func TestClaudeThirdPartyModelPassthrough(t *testing.T) {
 	if got := with1MSuffix("glm-4[1m]", false); got != "glm-4" {
 		t.Fatalf("with1M glm strip = %q, want glm-4", got)
 	}
-	if !isClaudeAliasModel("of") || !isClaudeAliasModel("fable[1m]") {
-		t.Fatalf("alias family should be detected")
+	if !isClaudeAliasModel("fable") || !isClaudeAliasModel("fable[1m]") || !isClaudeAliasModel("OPUS") {
+		t.Fatalf("alias family should be detected by full name")
+	}
+	if isClaudeAliasModel("of") || isClaudeAliasModel("op") || isClaudeAliasModel("os") || isClaudeAliasModel("ok") {
+		t.Fatalf("short aliases must no longer be treated as claude family names")
 	}
 }
 
@@ -145,7 +151,7 @@ func TestResolveClaudeModelArg(t *testing.T) {
 		"ANTHROPIC_MODEL":                "sonnet",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-v4-flash[1M]",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":   "deepseek-v4-pro[1M]",
-		"ANTHROPIC_DEFAULT_FABLE_MODEL":  "of[1M]",
+		"ANTHROPIC_DEFAULT_FABLE_MODEL":  "fable[1M]",
 	}
 
 	cases := []struct {
@@ -155,22 +161,20 @@ func TestResolveClaudeModelArg(t *testing.T) {
 		expect string
 	}{
 		{"empty", "", fullEnv, ""},
-		{"alias no toggle -> env stripped", "os", fullEnv, "deepseek-v4-flash"},
-		{"alias toggle lower -> env as-is", "os[1m]", fullEnv, "deepseek-v4-flash[1M]"},
-		{"alias toggle upper variant -> env as-is", "os[1M]", fullEnv, "deepseek-v4-flash[1M]"},
+		{"alias no toggle -> env stripped", "sonnet", fullEnv, "deepseek-v4-flash"},
+		{"alias toggle lower -> env as-is", "sonnet[1m]", fullEnv, "deepseek-v4-flash[1M]"},
+		{"alias toggle upper variant -> env as-is", "sonnet[1M]", fullEnv, "deepseek-v4-flash[1M]"},
 		{"fable alias -> fable env", "fable", fullEnv, "fable"},
-		{"fable display of -> fable env", "of", fullEnv, "fable"},
-		{"fable display of with 1m -> fable alias with 1m", "of[1m]", fullEnv, "fable[1m]"},
-		{"opus short env pin -> API alias", "op", map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "op[1M]"}, "opus"},
-		{"sonnet short env pin -> API alias", "os", map[string]string{"ANTHROPIC_DEFAULT_SONNET_MODEL": "os"}, "sonnet"},
-		{"haiku short env pin -> API alias", "ok", map[string]string{"ANTHROPIC_DEFAULT_HAIKU_MODEL": "ok"}, "haiku"},
-		{"opus alias -> opus env stripped", "op", fullEnv, "deepseek-v4-pro"},
+		{"opus alias -> opus env stripped", "opus", fullEnv, "deepseek-v4-pro"},
+		{"opus toggle -> opus env as-is", "opus[1m]", fullEnv, "deepseek-v4-pro[1M]"},
+		{"full-name env pin -> env as-is", "opus[1m]", map[string]string{"ANTHROPIC_DEFAULT_OPUS_MODEL": "opus[1M]"}, "opus[1M]"},
+		{"legacy short name is passthrough", "op", fullEnv, "op"},
 		{"default no ANTHROPIC_MODEL -> default", "default", map[string]string{}, "default"},
 		{"default[1m] no env -> default toggle", "default[1m]", map[string]string{}, "default[1m]"},
 		{"default -> recursive env(sonnet) result", "default", fullEnv, "deepseek-v4-flash"},
 		{"default[1m] -> recursive toggle preserved", "default[1m]", fullEnv, "deepseek-v4-flash[1M]"},
-		{"missing env -> fallback tier name", "op", map[string]string{"ANTHROPIC_DEFAULT_SONNET_MODEL": "x"}, "opus"},
-		{"missing env toggle -> tier name toggle", "op[1m]", map[string]string{"ANTHROPIC_DEFAULT_SONNET_MODEL": "x"}, "opus[1m]"},
+		{"missing env -> fallback full name", "opus", map[string]string{"ANTHROPIC_DEFAULT_SONNET_MODEL": "x"}, "opus"},
+		{"missing env toggle -> full name toggle", "opus[1m]", map[string]string{"ANTHROPIC_DEFAULT_SONNET_MODEL": "x"}, "opus[1m]"},
 		{"third-party passthrough", "d4p", fullEnv, "d4p"},
 		{"third-party with toggle -> passthrough", "d4p[1m]", fullEnv, "d4p[1m]"},
 	}

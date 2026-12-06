@@ -69,10 +69,13 @@ func VerifySessionInteraction(ctx context.Context, sess agenttypes.Session) erro
 }
 
 // SanitizeDefaultModelID 修正过期默认模型：不在当前模型目录内（含 [1m]/家族等价）时
-// 回退到目录中第一个非 default 条目。cc-switch 切换 provider 后，旧默认模型（of/os 等）
-// 已不可通，继续使用只会让新建会话直接 400。
+// 回退到目录模型。cc-switch 切换 provider 后，旧默认模型（如缩略名 op/os）已不可通，
+// 继续使用只会让新建会话直接 400。Claude 优先回退到 sonnet（产品默认档）。
 func SanitizeDefaultModelID(status Status) Status {
 	fallback := firstSelectableModelID(status.Models)
+	if preferred := preferredClaudeModelID(status); preferred != "" {
+		fallback = preferred
+	}
 	if fallback == "" {
 		// 目录不可得（探活未完成），保持现状。
 		return status
@@ -83,6 +86,20 @@ func SanitizeDefaultModelID(status Status) Status {
 	}
 	status.DefaultModelID = fallback
 	return status
+}
+
+// preferredClaudeModelID 在 claude 目录里优先取 sonnet；其他 agent 返回空。
+func preferredClaudeModelID(status Status) string {
+	if !strings.EqualFold(strings.TrimSpace(status.Name), "claude") {
+		return ""
+	}
+	for _, model := range status.Models {
+		id := strings.TrimSpace(model.ID)
+		if id != "" && claude.TierKey(id) == "sonnet" {
+			return id
+		}
+	}
+	return ""
 }
 
 func modelInStatusModels(models []agenttypes.ModelInfo, id string) bool {
