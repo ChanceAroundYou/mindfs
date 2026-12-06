@@ -1010,7 +1010,7 @@ groups:
     title: 构建 / 部署 / 收尾流程脚本
     kind: deploy
     symptom: "部署脚本按上游的目录布局删掉整目录的 web 哈希资源，导致过期标签页白屏；两侧（本机 system 单元 / WSL user 单元）编译安装与重启不一致；改了根级文档（AGENTS.md 等）跑完 ship 却没被提交 —— add 白名单够不到仓库根，改动静默留在工作区，版本号挂上 -dirty。另一类症状是**报告与事实不符**：脚本按 WSL/fn 两支写文档，实际覆盖 WSL/fn 与 Windows 边控端，读者以为 Windows 那台不在收尾范围内；而那一步原先自称「已重启」却不校验进程真起（输出被丢弃、失败也 `|| true`），照着它汇报就会把「装了但没跑」说成上线。2026-11-28 又暴露一个换二进制失败：`schtasks /end` 只停 Session 0 的任务实例，Session 1 托盘启动的同名 mindfs.exe 仍锁着 exe，`Remove-Item` 被静默吞掉、`Move-Item` 报 IOException。2026-12-07 再暴露一条同源的：部署脚本写死了 pc 的用户目录与 7331 端口，于是第二台 Windows 边控端 hasee 根本装不上，pc 的健康检查则因为它的计划任务仍带 `--addr 0.0.0.0:7332` 而每次探错端口、打出假的「首页 unreachable」。"
-    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 Windows 边控端（pc / hasee）→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-win.sh 因此在启动后轮询进程 PID 与实际监听端口，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。**部署脚本里不许出现节点专属常量**：pc 与 hasee 共用一支脚本，安装目录从节点的 `HKCU\Software\MindFS` 读、监听端口从进程实读；写死任何一样，加一台就错一台（2026-12-07 之前写死 pc 的用户目录与 7331，hasee 就是这么装不上的）。"
+    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 Windows 边控端（pc / hasee）→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-win.sh 因此在启动后轮询进程 PID 与实际监听端口，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。**部署脚本里不许出现节点专属常量**：pc 与 hasee 共用一支脚本，安装目录从节点的 `HKCU\\Software\\MindFS` 读、监听端口从进程实读；写死任何一样，加一台就错一台（2026-12-07 之前写死 pc 的用户目录与 7331，hasee 就是这么装不上的）。"
     files:
       - Makefile
       - scripts/
@@ -19025,12 +19025,16 @@ groups:
       - 'cli/cmd/addr_dialog.go:func resolveListenAddr(raw string) (string, error) {'
       - 'cli/cmd/addr_dialog.go:return deploy.NormalizeListenAddr(value)'
       - 'scripts/mindfs-profile-e2e.sh:expect_health_role worker'
-      - 'scripts/deploy-all.sh:report_role "wsl" "$WSL_HOST" 7331 worker'
+      - 'scripts/deploy-all.sh:report_role "wsl" "$WSL_HOST" "7331" worker'
+      # Windows 边控端从一台变两台（pc / hasee）后，角色报告必须逐候选端口探测：
+      # 写死 7331 就有一台永远报「取不到」，被当成噪声忽略掉。
+      - 'scripts/deploy-all.sh:MINDFS_WIN_NODES'
       - 'docs/AGENTS.md:# 节点与角色口径'
       - 'docs/multi-node-control-plane.md:# 控制面 / 数据面分离（三角色）'
       - 'docs/agent/rules/frontend/roles.md:# 节点角色（前端）'
       - 'docs/agent/rules/backend/roles.md:# 节点角色（后端）'
-      - 'AGENTS.md:角色能力矩阵与兼容映射见 [`docs/AGENTS.md`](docs/AGENTS.md)。'
+      - 'AGENTS.md:角色矩阵见 [`docs/AGENTS.md`](docs/AGENTS.md)。'
+      - 'AGENTS.md:两台共用 `scripts/deploy-win.sh`'
       - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
       - 'internal/deploy/release_key_test.go:`"role": "controller"`'
 
