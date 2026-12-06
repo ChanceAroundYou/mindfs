@@ -32,13 +32,19 @@ Antigravity CLI 的官方网关模式会把模型请求改成 OpenAI Chat Comple
 
 `agy acp` 每个 agent 配置只起一个进程，网关 URL 在进程启动时读取一次。因此：
 
-- 第一个建立绑定的会话持有 token；进程内出现第二个会话时，代理暂停该 token 的折叠
-  （只观测、不改字节），避免两个会话共用 fold state 与 ledger。
-- 进程在所有会话关闭后仍可能存活（release 有延迟），此时新会话若发现进程零会话，
-  接管该 token 并把 fold state 重置到新会话。
-- 会话关闭时，只要 token 仍被其他会话或仍存活的共享进程持有，就不注销。
-- 已知未覆盖：并发 Antigravity 会话中只有首个会话折叠，其余退化为直连语义；
-  真正的 per-session 折叠需要每个会话独立 `agy acp` 进程（或请求级会话标识）。
+- 进程存活期间所有会话复用同一个 proxy token（token 只承载上游地址与 harness），
+  会话关闭时只要 token 仍被共享进程持有就不注销。
+- 折叠按会话归属，不按 token：每个主请求的系统提示里带
+  `Conversation ID: <uuid>`，该 UUID 等于 ACP `session/new` 返回、`sess.SessionID()`
+  暴露的 sessionId。ACP 会话建立后 Pool 登记 `(token, conversationID) → MindFS
+  sessionKey / foldAllowed`，代理转发前按请求体解析出会话，fold state、
+  calibration、commit log 与 ledger 全部落到该会话自己的状态上。
+- 未登记会话（标题生成请求没有该标记；或登记竞态落在首个请求之后）fail-closed
+  原样转发，不写任何 fold/ledger 状态，日志每个会话只记一次。
+- 隔离 ConfigDir 的会话在登记时 foldAllowed=false，只测量不折叠；同一进程上的
+  普通会话不受影响。
+- 会话关闭（含 idle release）时注销该会话的 conversation state；token 由进程
+  生命周期兜底。
 
 ## 验证
 

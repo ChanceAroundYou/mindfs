@@ -74,27 +74,33 @@ func TestRouterBriefTargetsRespectAgentSessionAndUniqueness(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-target", "run-target", workflowCommentTestGraph)
 	task := Task{ID: run.TaskID, Status: StatusRunning}
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "")
-	check := func(want int) {
+	// 没有会话的节点仍然要报出来（SessionPresent=false），否则 Router 会把
+	// 「节点在跑但还没有会话」误判成「没有活动节点」；能不能投递由 delivery 建议决定。
+	check := func(wantNodes, wantSessions int) {
 		t.Helper()
 		execution := briefActiveExecution(ctx, store, run, task)
-		if execution.RunID != run.ID || len(execution.CurrentNodes) != want {
-			t.Fatalf("execution=%#v, want original run with %d candidates", execution, want)
+		if execution.RunID != run.ID || len(execution.CurrentNodes) != wantNodes {
+			t.Fatalf("execution=%#v, want original run with %d candidates", execution, wantNodes)
 		}
+		sessions := 0
 		for _, node := range execution.CurrentNodes {
-			if !node.SessionPresent {
-				t.Fatalf("advertised node without a session: %#v", node)
+			if node.SessionPresent {
+				sessions++
 			}
 		}
+		if sessions != wantSessions {
+			t.Fatalf("execution=%#v, want %d node(s) with a session", execution, wantSessions)
+		}
 	}
-	check(0)
+	check(1, 0)
 	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
-	// Store requires exactly one active Agent before routing implicitly.
-	// Dropping only the unbound Agent would incorrectly single out "review".
-	check(0)
+	// 只把有会话的 review 列成候选会错误地把它说成唯一目标；两个节点都在跑，
+	// 留言不能扇出，必须都报出来。
+	check(2, 1)
 	if err := store.BindWorkflowNodeSession(ctx, build, "sess-build"); err != nil {
 		t.Fatal(err)
 	}
-	check(2)
+	check(2, 2)
 }
 
 func TestRouterHumanGateBriefRetainsExecutionWithoutDeliveryTarget(t *testing.T) {

@@ -117,6 +117,27 @@ func (s *AppContext) routerToolBindings(rootID, taskID string) *routerToolBindin
 	return bindings
 }
 
+// routerToolHandles 是交给 CLI 注册的那批句柄：元数据取当前表，handler 每次
+// 调用时按 key 重新取表，而不是闭包住某个绑定对象。
+//
+// 绑定表在会话关闭时会被摘掉（idle timeout / 任务删除）。关闭若与回合开始并发
+// ——清扫按上一回合结束时间判空闲，第一轮在长时间空闲后开始时正好命中——会话
+// 实际仍存活，但已注册的句柄闭包着被删掉的旧表；后续轮次给新表 Set 多少次都
+// 到不了它们，写入一直落进旧表的 collector（#152：提问轮之后所有派发被组合
+// 约束拒绝）。按 key 解析后，同一个句柄跨表删除/重建仍落到当前轮。
+func (s *AppContext) routerToolHandles(rootID, taskID string) []kanban.RouterToolSpec {
+	specs := s.routerToolBindings(rootID, taskID).Specs()
+	out := make([]kanban.RouterToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		name := spec.Name
+		spec.Handler = func(ctx context.Context, args json.RawMessage) (string, error) {
+			return s.routerToolBindings(rootID, taskID).call(name, ctx, args)
+		}
+		out = append(out, spec)
+	}
+	return out
+}
+
 func routerToolBindingsKey(rootID, taskID string) string {
 	return strings.TrimSpace(rootID) + "::" + routerSessionKey(taskID)
 }
@@ -183,7 +204,7 @@ func (s *AppContext) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRe
 		// 绑定表，再从中取句柄：新回合（含复用会话）的调用落到本轮 handler。
 		bindings := s.routerToolBindings(rootID, taskID)
 		bindings.Set(req.Tools)
-		tools = routerAgentToolSpecs(bindings.Specs())
+		tools = routerAgentToolSpecs(s.routerToolHandles(rootID, taskID))
 	}
 
 	var text strings.Builder

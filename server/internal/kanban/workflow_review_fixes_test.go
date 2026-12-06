@@ -308,7 +308,7 @@ func TestWorkflowCommentDeliveryFallsBackWhenNodeWorktreeIsGone(t *testing.T) {
 	}
 }
 
-func TestWorkflowCommentDeliveryFallsBackToRootAndFailsClosedWithoutWorkspace(t *testing.T) {
+func TestWorkflowCommentDeliveryFallsBackToRootAndKeepsRetryableWithoutWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-deliver-root-task", "wf-deliver-root-run", workflowCommentTestGraph)
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
@@ -320,7 +320,7 @@ func TestWorkflowCommentDeliveryFallsBackToRootAndFailsClosedWithoutWorkspace(t 
 		t.Fatalf("delivery = %#v, want root fallback %q", sender.execs, root.RootPath)
 	}
 
-	// 没有任何可用工作区：fail closed，不猜路径、不发送。
+	// 没有任何可用工作区：不猜路径、不发送；没有副作用，标 needs_user 让重试可恢复。
 	store2, svc2, run2, _ := newWorkflowCommentFixture(t, "wf-deliver-none-task", "wf-deliver-none-run", workflowCommentTestGraph)
 	build2 := startWorkflowAgentNode(t, store2, run2.ID, "build", "sess-build")
 	postTestComment(t, store2, run2.TaskID, "c1", "继续", "")
@@ -332,12 +332,12 @@ func TestWorkflowCommentDeliveryFallsBackToRootAndFailsClosedWithoutWorkspace(t 
 		t.Fatalf("comment sent without a usable workspace: %#v", sender2.calls)
 	}
 	requests, err := store2.ListContinueRequests(ctx, run2.TaskID)
-	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestDeliveryFailed {
-		t.Fatalf("requests without workspace = %#v err=%v, want delivery_failed", requests, err)
+	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestNeedsUser {
+		t.Fatalf("requests without workspace = %#v err=%v, want needs_user (never sent, retry is safe)", requests, err)
 	}
 }
 
-func TestWorkflowCommentDeliveryFailsClosedWithoutWriterGate(t *testing.T) {
+func TestWorkflowCommentDeliveryWithoutWriterGateKeepsCommentsRetryable(t *testing.T) {
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-deliver-gate-task", "wf-deliver-gate-run", workflowCommentTestGraph)
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 	postTestComment(t, store, run.TaskID, "c1", "继续", "")
@@ -349,8 +349,8 @@ func TestWorkflowCommentDeliveryFailsClosedWithoutWriterGate(t *testing.T) {
 		t.Fatalf("comment sent without a writer gate: %#v", sender.calls)
 	}
 	requests, err := store.ListContinueRequests(context.Background(), run.TaskID)
-	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestDeliveryFailed {
-		t.Fatalf("requests without gate = %#v err=%v, want delivery_failed", requests, err)
+	if err != nil || len(requests) != 1 || requests[0].Status != ContinueRequestNeedsUser {
+		t.Fatalf("requests without gate = %#v err=%v, want needs_user (never sent, retry is safe)", requests, err)
 	}
 }
 

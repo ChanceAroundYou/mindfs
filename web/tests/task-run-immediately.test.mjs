@@ -65,10 +65,11 @@ test("新建面板：开关 + 选择工作流同在控件行，详情面板只�
   assert.doesNotMatch(panel, /type="checkbox"/);
 
   // 详情面板：发送框不带「立即执行」，但有 Agent 选择器 + 选择工作流。
-  // AgentSelector 比工作流胶囊更宽，所以控件行给出额外留位。
+  // 控件组与普通会话同形：绝对定位在右下角、与文本同一行，不是独立控件行。
   assert.doesNotMatch(input, /RunImmediatelyControl/);
   assert.match(input, /<AgentSelector/);
   assert.match(input, /<WorkflowSelector/);
+  assert.doesNotMatch(input, /controlRowBelow/);
   assert.match(input, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/);
 });
 

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mindfs/server/internal/agent"
 	"mindfs/server/internal/session"
 )
 
@@ -76,16 +77,47 @@ func hygieneAppliesToSession(current *session.Session) bool {
 	}
 }
 
-// hygieneAutoCompactSupported 限定在两家有本地 /compact 通道的 harness 上。
-// 往别的 harness 发 "/compact" 只会变成一句普通消息 —— 模型回一句「好的」，
-// 上下文一点没少，还会被记成一次成功回合。
-func hygieneAutoCompactSupported(harness string) bool {
+// nativeCompactHarness 是压缩走各自原生协议通道的两家：通路由适配器实现，
+// 不依赖命令表。其余 harness 以「探测到的内置命令」为准。
+func nativeCompactHarness(harness string) bool {
 	switch strings.ToLower(strings.TrimSpace(harness)) {
 	case "claude", "codex":
 		return true
 	default:
 		return false
 	}
+}
+
+// harnessAdvertisesCompact 判断探测结果里是否广告了内置 /compact。
+func harnessAdvertisesCompact(status agent.Status) bool {
+	for _, command := range status.Commands {
+		if strings.EqualFold(strings.TrimSpace(command.Name), "compact") {
+			return true
+		}
+	}
+	return false
+}
+
+// compactSupported 合并「原生通道」与「agent 自报内置命令」两种能力来源。
+func compactSupported(harness string, status agent.Status, statusKnown bool) bool {
+	if nativeCompactHarness(harness) {
+		return true
+	}
+	return statusKnown && harnessAdvertisesCompact(status)
+}
+
+// hygieneAutoCompactSupported 只对真正有本地 /compact 通道的 harness 放开。
+// 往没有这个能力的 harness 发 "/compact" 只会变成一句普通消息 —— 模型回一句
+// 「好的」，上下文一点没少，还会被记成一次成功回合。
+func (s *Service) hygieneAutoCompactSupported(harness string) bool {
+	var status agent.Status
+	known := false
+	if s != nil && s.Registry != nil {
+		if prober := s.Registry.GetProber(); prober != nil {
+			status, known = prober.GetStatus(strings.TrimSpace(harness))
+		}
+	}
+	return compactSupported(harness, status, known)
 }
 
 // observeHygieneTurnStart 记一次「会话此刻有活动」。观测间隔超过 idle gap 的
@@ -95,7 +127,7 @@ func (s *Service) observeHygieneTurnStart(in SendMessageInput, current *session.
 		return
 	}
 	harness := hygieneHarnessForSession(current)
-	if !hygieneAutoCompactSupported(harness) {
+	if !s.hygieneAutoCompactSupported(harness) {
 		return
 	}
 	s.hygieneTracker().ObserveAt(in.RootID, in.Key, harness, time.Now())
@@ -112,7 +144,7 @@ func (s *Service) finishHygieneTurn(in SendMessageInput, current *session.Sessio
 		return false
 	}
 	harness := hygieneHarnessForSession(current)
-	if !hygieneAutoCompactSupported(harness) {
+	if !s.hygieneAutoCompactSupported(harness) {
 		return false
 	}
 	tracker := s.hygieneTracker()
@@ -284,7 +316,7 @@ func (s *Service) CompactSession(ctx context.Context, in GetSessionContextSaving
 		return err
 	}
 	harness := hygieneHarnessForSession(current)
-	if !hygieneAutoCompactSupported(harness) || !hygieneAppliesToSession(current) {
+	if !s.hygieneAutoCompactSupported(harness) || !hygieneAppliesToSession(current) {
 		return errors.New("this session's agent has no local compaction command")
 	}
 	s.scheduleHygieneAutoCompact(SendMessageInput{RootID: in.RootID, Key: key}, harness)

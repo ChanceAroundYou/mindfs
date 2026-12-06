@@ -31,6 +31,21 @@ test("task router session jump", () => {
   assert.match(panel, /onOpenSession\(key\)/, "jump opens the normal session view by key (与普通会话一模一样)");
   assert.match(panel, /routerSession\.session\?\.key/, "jump reads the router session key");
   assert.match(panel, /useTaskRouterSession\(/, "panel resolves router session key via hook");
+  assert.match(
+    panel,
+    /import \{ SessionTypeIcon \} from "\.\.\/common\/SessionTypeIcon"/,
+    "router jump uses the repo's shared session icon, not a hand-drawn SVG",
+  );
+  assert.match(
+    panel,
+    /<SessionTypeIcon type="task" agent=\{routerSession\.session\?\.agent \|\| ""\} \/>/,
+    "button content is the session jump icon; the readable name stays on title/aria-label",
+  );
+  assert.doesNotMatch(
+    panel,
+    />\s*\{t\("task\.routerSession\.label"\)\}\s*<\/button>/,
+    "button must not render the text label as its content",
+  );
 
   // 状态不在任务顶部控制栏展示：状态数据仍然存在，看板卡片与执行详情继续用它。
   assert.doesNotMatch(panel, /data-testid="task-detail-status"/, "panel header must not render the status pill");

@@ -83,6 +83,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		return err
 	}
 	var toDeliver []workflowCommentRow
+	var needsUser []workflowCommentRow
 	for _, r := range rows {
 		if r.NodeRunID == "" {
 			continue // pending_phase or still waiting for a unique branch
@@ -90,17 +91,22 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		if r.NodeRunID == nodeRun.ID {
 			if status == NodeRunSuccess && strings.TrimSpace(nodeRun.SessionKey) != "" {
 				toDeliver = append(toDeliver, r)
-			} else if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestBlocked, r.NodeRunID, r.SessionKey); err != nil {
-				return err
+			} else {
+				needsUser = append(needsUser, r)
 			}
 			continue
 		}
 		if _, stillActive := containsNodeRun(active, r.NodeRunID); !stillActive {
 			// The bound node ended without this function seeing a deliverable
-			// state (cancel/fail). Never move the comment to a later node.
-			if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestBlocked, r.NodeRunID, r.SessionKey); err != nil {
-				return err
-			}
+			// state (cancel/fail). Never move the comment to a later node, but
+			// don't swallow it either: needs_user keeps it visible and a retry
+			// of that node re-binds it.
+			needsUser = append(needsUser, r)
+		}
+	}
+	if len(needsUser) > 0 {
+		if err := s.markCommentsNeedsUser(ctx, store, run, nodeRun.ID, status, needsUser); err != nil {
+			return err
 		}
 	}
 	if len(toDeliver) == 0 {
@@ -116,7 +122,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 	node, _ := workflowNodeByID(run.Graph, nodeRun.NodeID)
 	deliveryPath, deliveryBranch, wsErr := s.workflowCommentDeliveryWorkspace(ctx, task, nodeRun, run)
 	if wsErr != nil {
-		return deliveryFailure(ctx, store, run, nodeRun, toDeliver, 0, wsErr)
+		return deliveryFailure(ctx, store, run, nodeRun, toDeliver, -1, wsErr, deliveryNotSent)
 	}
 	for i, r := range toDeliver {
 		if strings.TrimSpace(r.Body) == "" {
@@ -131,7 +137,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		// 独立树在 merge 后已被拆掉时，投递会回落到主 checkout（见 workspace 解析）。
 		release, gateErr := s.AcquireNodeWriter(ctx, deliveryPath, deliveryBranch)
 		if gateErr != nil {
-			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, gateErr)
+			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, gateErr, deliveryNotSent)
 		}
 		exec := WorkflowNodeExecution{
 			RootID:          task.RootID,
@@ -145,7 +151,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		sendErr := sender.SendWorkflowComment(ctx, exec, r.Body)
 		release()
 		if sendErr != nil {
-			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr)
+			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr, deliveryUncertain)
 		}
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestConsumed, r.NodeRunID, r.SessionKey); err != nil {
 			return err
@@ -188,11 +194,37 @@ func (s *Service) workflowCommentDeliveryWorkspace(ctx context.Context, task Tas
 	return "", "", fmt.Errorf("找不到可用的工作目录投递留言（node run %s）", nodeRun.ID)
 }
 
-// deliveryFailure 把当前及后续留言明确标成投递失败/阻塞，绝不跳过后面的消息。
-func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error) error {
-	if at >= 0 && at < len(toDeliver) {
+// 投递失败分两类，恢复语义完全不同：
+//   - deliveryNotSent：发送还没发生（工作区/写锁不可用），没有任何副作用，
+//     整批标 needs_user，重试节点就能原样带走；
+//   - deliveryUncertain：Send 返回了错误，留言可能已经到达 Agent。绝不自动重发，
+//     这一条记 delivery_failed；它后面的留言一条都没发过，同样标 needs_user。
+type deliveryFailurePhase int
+
+const (
+	deliveryNotSent deliveryFailurePhase = iota
+	deliveryUncertain
+)
+
+// deliveryFailure 把没投递出去的留言落在可恢复状态，绝不跳过后面的消息。
+func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error, phase deliveryFailurePhase) error {
+	start := at
+	if start < 0 {
+		start = 0
+	}
+	if start > len(toDeliver) {
+		start = len(toDeliver)
+	}
+	if phase == deliveryUncertain && at >= 0 && at < len(toDeliver) {
 		r := toDeliver[at]
 		_ = store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestDeliveryFailed, r.NodeRunID, r.SessionKey)
+		pending := len(toDeliver) - at - 1
+		body := "留言投递结果未知：" + cause.Error() + "。这条不会自动重发"
+		if pending > 0 {
+			body += fmt.Sprintf("；后面 %d 条留言仍在等待，重试节点会把它们带过去", pending)
+		} else {
+			body += "。"
+		}
 		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
 			ID:     "wf:" + nodeRun.ID + ":comment:" + r.CommentID + ":delivery_failed",
 			TaskID: run.TaskID,
@@ -202,21 +234,89 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, no
 			// 留言没送达 = 这一轮对话断在半路，需要人重新发：标 error，出卡片。
 			Severity:  ActivitySeverityError,
 			Class:     ActivityClassNeedsYou,
-			Body:      "留言投递失败：" + cause.Error(),
+			Body:      body,
+			RunID:     run.ID,
+			NodeRunID: nodeRun.ID,
+		})
+		start = at + 1
+	}
+	pending := toDeliver[start:]
+	for _, rest := range pending {
+		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, rest.CommentID, ContinueRequestNeedsUser, rest.NodeRunID, rest.SessionKey); err != nil {
+			return err
+		}
+	}
+	if phase == deliveryNotSent && len(pending) > 0 {
+		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
+			ID:     "wf:" + nodeRun.ID + ":comments-not-delivered",
+			TaskID: run.TaskID,
+			Type:   ActivityTypeAttention,
+			Author: "system",
+			Role:   "system",
+			// 一条都没发出去：没有副作用，重试节点即可恢复。
+			Severity:  ActivitySeverityError,
+			Class:     ActivityClassNeedsYou,
+			Body:      fmt.Sprintf("%d 条留言没有投递（%s）。重试节点会把它们一起带过去。", len(pending), cause.Error()),
 			RunID:     run.ID,
 			NodeRunID: nodeRun.ID,
 		})
 	}
-	start := at + 1
-	if start < 0 {
-		start = 0
-	}
-	for _, rest := range toDeliver[start:] {
-		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, rest.CommentID, ContinueRequestBlocked, rest.NodeRunID, rest.SessionKey); err != nil {
+	return nil
+}
+
+// markCommentsNeedsUser 把「绑定节点已结束、留言没送达」的行标成 needs_user，
+// 并出一张 needs_you 卡片。
+//
+// 不能用 blocked：blocked 没有任何后续路径，用户看不到卡也不会知道留言没送达；
+// needs_user 会被下一次重试重新绑到新尝试（见 rebindNeedsUserCommentsToAttempt），
+// 节点成功后再走正常投递。
+func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error {
+	for _, r := range rows {
+		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestNeedsUser, r.NodeRunID, r.SessionKey); err != nil {
 			return err
 		}
 	}
-	return nil
+	body := fmt.Sprintf("节点 %s 已结束（%s），%d 条留言没有送达；重试该节点会把它们一起带过去。", nodeRunID, status, len(rows))
+	_, err := store.AppendTaskActivity(ctx, TaskActivity{
+		ID:        "wf:" + nodeRunID + ":comments-needs-user",
+		TaskID:    run.TaskID,
+		Type:      ActivityTypeAttention,
+		Author:    "system",
+		Role:      "system",
+		Severity:  ActivitySeverityError,
+		Class:     ActivityClassNeedsYou,
+		Body:      body,
+		RunID:     run.ID,
+		NodeRunID: nodeRunID,
+	})
+	return err
+}
+
+// rebindNeedsUserCommentsToAttempt 在重试节点真正拿到会话后，把待处理留言
+// 绑到新尝试上，让本轮成功结束时按正常 FIFO 投递。
+func (s *Service) rebindNeedsUserCommentsToAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return nil
+	}
+	_, err := store.RebindNeedsUserComments(ctx, taskID, nodeRun.RunID, nodeRun.NodeID, nodeRun.ID, sessionKey)
+	return err
+}
+
+// attachCommentsToStartedAttempt 在节点真正拿到会话后做两件事：
+//   - 空闲阶段（pending_phase）发布的留言挂到这次尝试上；
+//   - 上一次失败/取消留下的 needs_user 留言重新挂到这次重试上。
+//
+// 两件事都以「节点已有会话」为前提，避免把留言绑到还没启动的节点。
+func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return nil
+	}
+	if _, err := store.BindPendingPhaseComments(ctx, taskID, nodeRun.RunID, nodeRun.ID, sessionKey); err != nil {
+		return err
+	}
+	return s.rebindNeedsUserCommentsToAttempt(ctx, store, taskID, nodeRun, sessionKey)
 }
 
 func blockCommentRows(ctx context.Context, store *TaskStore, taskID string, rows []workflowCommentRow) error {

@@ -24,13 +24,13 @@ const en = fs.readFileSync(path.join(root, "src/i18n/locales/en-US.ts"), "utf8")
 // 这些数字以前在 ActionBar 与 PromptEditor 各抄一份，现在统一由 useComposerEditorHeight 给出。
 assert.match(
   promptEditor,
-  /composerEditorInsets\(multilineLayout, \(extraControls \? 132 : 96\) \+ extraControlsExtraInset\)/,
+  /const insets = composerEditorInsets\(isMultiLine, \(extraControls \? 132 : 96\) \+ extraControlsExtraInset\)/,
   "PromptEditor must take its insets from the shared composerEditorInsets helper (wider when extra controls are present)",
 );
-assert.match(
+assert.doesNotMatch(
   promptEditor,
-  /const multilineLayout = reserveControlRow \|\| isMultiLine;/,
-  "任务输入栏从第一行起就按多行布局留出底部控件条（消除首行跳变）",
+  /controlRowBelow|autoGrow/,
+  "the task composer must not grow a second control row or force a minimum of two lines",
 );
 assert.match(
   promptEditor,

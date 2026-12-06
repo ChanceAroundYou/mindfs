@@ -34,8 +34,30 @@ func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID
 	return nr
 }
 
-func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) error {
+// seedBlockedAttempt 在 seedBlockedNodeRun 之上再落一行同节点的后续等待尝试，
+// 复现「历史行永久停在 waiting_user」的线上形态。
+func seedBlockedAttempt(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID, reason string, attempt int, prevID string) NodeRun {
 	t.Helper()
+	node, ok := run.Graph.node(nodeID)
+	if !ok {
+		t.Fatalf("graph has no node %q", nodeID)
+	}
+	nr := workflowAttemptNodeRun(run, node)
+	nr.ID = workflowNodeRunID(run.ID, nodeID, "", 0, attempt)
+	nr.Attempt = attempt
+	nr.PrevAttemptID = prevID
+	nr.Status = NodeRunWaitingUser
+	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
+	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
+		NodeRun: nr, EventType: WorkflowEventNodeBlocked,
+		EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
+	}); err != nil {
+		t.Fatalf("CommitWorkflowNodeTransition(%s#%d): %v", nodeID, attempt, err)
+	}
+	return nr
+}
+
+func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) error {	t.Helper()
 	var spec *RouterToolSpec
 	for _, candidate := range env.tools() {
 		if candidate.Name == "router_answer_waiting_node" {
@@ -133,6 +155,28 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 		actions := env.collector.snapshot()
 		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].Body != "我希望是A" || actions[0].NodeRunID != blocked.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
+		}
+	})
+
+	// 同一节点反复 blocked 时历史行都停在 waiting_user。工具必须绑定该节点的
+	// **最新**尝试：绑定旧行会让服务把每条新答复都当成上一次的重放（#152）。
+	t.Run("repeated_waiting_rows_bind_latest_attempt", func(t *testing.T) {
+		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-repeat", "run-answer-repeat", workflowCommentTestGraph)
+		seedBlockedNodeRun(t, store, run, "build", "先选 A 还是 B")
+		latest := seedBlockedAttempt(t, store, run, "build", "再确认范围", 2, workflowNodeRunID(run.ID, "build", "", 0, 1))
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+			t.Fatalf("UpdateTaskStatus: %v", err)
+		}
+		brief := briefFor(t, store, run.TaskID)
+		for _, name := range []string{"", "build", workflowNodeRunID(run.ID, "build", "", 0, 1)} {
+			env := &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})}
+			if err := answerToolHandler(t, env)(name); err != nil {
+				t.Fatalf("answer target %q: %v", name, err)
+			}
+			actions := env.collector.snapshot()
+			if len(actions) != 1 || actions[0].NodeRunID != latest.ID {
+				t.Fatalf("target %q recorded %#v, want the latest attempt %s", name, actions, latest.ID)
+			}
 		}
 	})
 }

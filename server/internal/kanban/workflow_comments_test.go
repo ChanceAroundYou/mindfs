@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -315,3 +316,87 @@ func TestWorkflowCommentDeliveredWhenFinishingNodeCompletesTask(t *testing.T) {
 // A concurrent graph edit legitimately bumps the run revision between the
 // NodeRun terminal write and the projection write. The projection must reload,
 // reapply only its own node keys, and preserve the other writer's fields.
+
+// 投递前失败（工作目录不可用）没有产生任何副作用，不能记成 delivery_failed：
+// 那条留言一条都没发出去，标 needs_user 才能让重试节点把它们带走。
+func TestWorkflowCommentWorkspaceFailureKeepsCommentsRetryable(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-ws-fail-task", "wf-ws-fail-run", workflowCommentTestGraph)
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	for _, id := range []string{"c1", "c2"} {
+		postTestComment(t, store, run.TaskID, id, "msg-"+id, "")
+	}
+	// 节点树、任务树都为空且 Roots 不可用：workflowCommentDeliveryWorkspace 必然失败。
+	svc.Roots = nil
+	sender := &recordingCommentSender{}
+	svc.SetWorkflowCommentSender(sender)
+
+	node, _ := workflowNodeByID(run.Graph, "build")
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, NodeRunSuccess,
+		WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+	}
+	if len(sender.calls) != 0 {
+		t.Fatalf("sender called %d times, want none", len(sender.calls))
+	}
+	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil || len(reqs) != 2 {
+		t.Fatalf("requests = %#v err=%v", reqs, err)
+	}
+	for _, r := range reqs {
+		if r.Status != ContinueRequestNeedsUser {
+			t.Fatalf("comment %s status = %q, want needs_user (nothing was sent, retry is safe)", r.CommentID, r.Status)
+		}
+	}
+	acts, err := store.ListActivities(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("ListActivities: %v", err)
+	}
+	var card *TaskActivity
+	for i := range acts {
+		if acts[i].Type == ActivityTypeAttention && acts[i].NodeRunID == build.ID {
+			card = &acts[i]
+		}
+	}
+	if card == nil || !strings.Contains(card.Body, "重试") {
+		t.Fatalf("card = %#v, want a needs_you card pointing at retry", card)
+	}
+}
+
+// 发送返回错误时结果未知：这一条可能已经送达，绝不自动重发；后面的留言
+// 一条都没发过，必须保持可重试，而不是被 blocked 永久吞掉。
+func TestWorkflowCommentSendFailureKeepsUntriedCommentsRetryable(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-send-fail-task", "wf-send-fail-run", workflowCommentTestGraph)
+	build := startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	for _, id := range []string{"c1", "c2", "c3"} {
+		postTestComment(t, store, run.TaskID, id, "msg-"+id, "")
+	}
+	sender := &recordingCommentSender{err: errors.New("transport down")}
+	svc.SetWorkflowCommentSender(sender)
+
+	node, _ := workflowNodeByID(run.Graph, "build")
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, NodeRunSuccess,
+		WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+	}
+	if len(sender.calls) != 1 {
+		t.Fatalf("sender called %d times, want one attempt", len(sender.calls))
+	}
+	reqs, err := store.ListContinueRequests(ctx, run.TaskID)
+	if err != nil || len(reqs) != 3 {
+		t.Fatalf("requests = %#v err=%v", reqs, err)
+	}
+	got := map[string]string{}
+	for _, r := range reqs {
+		got[r.CommentID] = r.Status
+	}
+	if got["c1"] != ContinueRequestDeliveryFailed {
+		t.Fatalf("c1 status = %q, want delivery_failed (send outcome unknown)", got["c1"])
+	}
+	for _, id := range []string{"c2", "c3"} {
+		if got[id] != ContinueRequestNeedsUser {
+			t.Fatalf("%s status = %q, want needs_user (never attempted, retry is safe)", id, got[id])
+		}
+	}
+}

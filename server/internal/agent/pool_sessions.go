@@ -180,6 +180,10 @@ func (p *Pool) closeSessions(entries []*sessionEntry) {
 			continue
 		}
 		_ = entry.session.Close()
+		if entry.conversationID != "" && p.compactProxy != nil {
+			// The conversation goes away; the shared process token may stay.
+			p.compactProxy.UnregisterConversation(entry.proxyToken, entry.conversationID)
+		}
 		if entry.proxyToken != "" && p.compactProxy != nil &&
 			!p.proxyTokenShared(entry.proxyToken, entry.sessionKey) &&
 			!p.proxyTokenBoundToLiveProcess(entry.agentName, entry.proxyToken) {
@@ -217,7 +221,7 @@ func (p *Pool) proxyTokenBoundToLiveProcess(agentName, token string) bool {
 	p.mu.Lock()
 	binding := p.antigravityProxyBindings[agentName]
 	p.mu.Unlock()
-	return binding.token == token && p.antigravityProcessRunning(agentName)
+	return binding == token && p.antigravityProcessRunning(agentName)
 }
 
 // CloseAll closes all runtime resources.

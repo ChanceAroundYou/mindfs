@@ -46,6 +46,9 @@ type SituationBrief struct {
 	RecentActivities []RouterBriefActivity `json:"recent_activities,omitempty"`
 	ActiveExecution  *RouterBriefExecution `json:"active_execution,omitempty"`
 	LatestRun        *RouterBriefRun       `json:"latest_run,omitempty"`
+	// Delivery 是服务端算出的「这条留言现在能投给谁」，Router 不需要自己把
+	// active_execution / waiting_user_nodes / failed_nodes 拼起来再做判断。
+	Delivery *RouterBriefDelivery `json:"delivery,omitempty"`
 	Workflows        []RouterBriefWorkflow `json:"workflows,omitempty"`
 	Limits           RouterBriefLimits     `json:"limits"`
 	PolicyHints      []string              `json:"policy_hints,omitempty"`
@@ -118,12 +121,18 @@ type RouterBriefNode struct {
 }
 
 type RouterBriefRun struct {
-	ID               string         `json:"id"`
+	ID string `json:"id"`
+	// Outcome 是**这一轮 Run 自己的结果**（success/fail/waiting_user/running/
+	// pending/cancelled），与 task.status 是两个事实：一轮跑失败后任务仍停在
+	// waiting_user 等用户审核，只读 task.status 会把「失败」读成「待人处理」。
+	Outcome          string         `json:"outcome,omitempty"`
 	Status           string         `json:"status,omitempty"`
 	Version          string         `json:"version,omitempty"`
 	NodeSummary      map[string]int `json:"node_summary,omitempty"`
 	WaitingUserNodes []string       `json:"waiting_user_nodes,omitempty"`
-	ErrorExcerpt     string         `json:"error_excerpt,omitempty"`
+	// FailedNodes 是每个节点**最新一次尝试**失败的名字（按图顺序）。
+	FailedNodes  []string `json:"failed_nodes,omitempty"`
+	ErrorExcerpt string   `json:"error_excerpt,omitempty"`
 	// Nodes 是逐节点卡片（W2 T1）：状态、attempt、上一次产出摘要与当前可用的
 	// 动作。动作表由状态唯一决定，Router 照卡片动手，不用再猜哪个动作合法。
 	Nodes              []RouterBriefNode `json:"nodes,omitempty"`
@@ -133,6 +142,18 @@ type RouterBriefRun struct {
 // briefNodeCardLimit 是单次 brief 携带的节点卡片上限；超出的只报总数，免得
 // 大图把 Router 的上下文挤爆。
 const briefNodeCardLimit = 16
+
+// RouterBriefDelivery 是「这条留言该往哪投」的服务端结论，取值：
+//   - deliver：唯一在跑的 Agent 节点可接收留言（available 的补充，不是替代）；
+//   - answer：有节点停在 waiting_user，且它有会话可答复；
+//   - retry：最近一轮已失败，没有可投递目标；
+//   - wait：节点在跑/停住但还没有会话，留言现在投不出去；
+//   - none：没有可投递目标，也不是失败重试场景。
+type RouterBriefDelivery struct {
+	Recommended string   `json:"recommended"`
+	Nodes       []string `json:"nodes,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+}
 
 type RouterBriefWorkflow struct {
 	ID            string   `json:"id"`
@@ -144,9 +165,12 @@ type RouterBriefWorkflow struct {
 }
 
 type RouterBriefLimits struct {
-	MaxSay     int `json:"max_say"`
-	MaxActions int `json:"max_actions"`
-	DeadlineMS int `json:"deadline_ms"`
+	MaxSay int `json:"max_say"`
+	// MaxActions 是旧字段，保留一版兼容；新客户端读 max_actions_per_turn。
+	// 它一直是**每回合**预算，不是任务级预算。
+	MaxActions        int `json:"max_actions"`
+	MaxActionsPerTurn int `json:"max_actions_per_turn"`
+	DeadlineMS        int `json:"deadline_ms"`
 }
 
 func (b *SituationBrief) Hash() string {
@@ -246,9 +270,10 @@ func buildSituationBrief(
 		},
 		Trigger: RouterBriefTrigger{Kind: kind, Ref: userActivityID},
 		Limits: RouterBriefLimits{
-			MaxSay:     config.MaxSay,
-			MaxActions: config.MaxActions,
-			DeadlineMS: int(config.TurnTimeout.Milliseconds()),
+			MaxSay:            config.MaxSay,
+			MaxActions:        config.MaxActions,
+			MaxActionsPerTurn: config.MaxActions,
+			DeadlineMS:        int(config.TurnTimeout.Milliseconds()),
 		},
 		PolicyHints: []string{
 			"有活动执行时不要新开 Run 或 direct",
@@ -292,6 +317,7 @@ func buildSituationBrief(
 		if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {
 			brief.ActiveExecution = briefActiveExecution(ctx, store, run, task)
 		}
+		brief.Delivery = briefDelivery(brief)
 	}
 	brief.Workflows = briefWorkflows(ctx, workflows)
 	return capSituationBrief(brief), nil

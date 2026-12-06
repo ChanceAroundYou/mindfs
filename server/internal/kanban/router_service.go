@@ -29,6 +29,11 @@ type RouterService struct {
 
 	mu    sync.Mutex
 	lanes map[string]*routerLane
+	// turnGates 把同一任务的回合与空闲清扫互斥。清扫按**回合结束**写入的
+	// LastTurnAt 判空闲：任务空闲数小时后第一轮开始时，清扫正好看到旧时间，
+	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06
+	// 19:18:45）。回合持锁，清扫 TryLock 失败就跳过；任务删除则等回合结束。
+	turnGates map[string]*sync.Mutex
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
 	closed chan struct{}
 	// coordinate 专用：事件领取者标识与循环运行标志。
@@ -76,6 +81,17 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 			log.Printf("[router] recover.applying.error root=%s err=%v", rootID, err)
 		} else if n > 0 {
 			log.Printf("[router] recover.applying root=%s count=%d", rootID, n)
+		}
+		// 上面只处理了用户留言那一类；startup_reconcile 等事件决策可能停在
+		// applying 且对应事件已经被清掉（#158），replay 永远不会来。给 5 分钟
+		// 宽限期，让启动时仍在飞的回合落定，再回收确定没有 replay 的行。
+		if mode == RouterModeCoordinate {
+			deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")
+			if err != nil {
+				log.Printf("[router] recover.sweep.error root=%s err=%v", rootID, err)
+			} else if deleted > 0 || failed > 0 {
+				log.Printf("[router] recover.sweep root=%s deleted=%d failed=%d", rootID, deleted, failed)
+			}
 		}
 		cancel()
 	}
@@ -194,6 +210,11 @@ func (rs *RouterService) CloseTask(ctx context.Context, taskID string) {
 		lane.queue = nil
 		lane.mu.Unlock()
 	}
+	// 删除也等回合结束：会话在回合中途被关会摘掉工具绑定表，让仍在飞的工具
+	// 调用写空。
+	gate := rs.turnGate(taskID)
+	gate.Lock()
+	defer gate.Unlock()
 	rs.closeSession(ctx, taskID, "task deleted")
 }
 
@@ -210,7 +231,7 @@ func (rs *RouterService) Close() {
 	rs.waitCoordinateLoop(routerCoordinateRecoverTimeout)
 }
 
-func (rs *RouterService) runRouterTurn(taskID string, trigger RouterTrigger) {
+func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigger) {
 	if rs.store == nil || rs.service == nil {
 		return
 	}
@@ -442,26 +463,6 @@ func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecisio
 		return fmt.Errorf("activity service: %w", err)
 	}
 	return svc.ApplyRouteActions(ctx, decision)
-}
-
-func (rs *RouterService) agent() RouterAgent {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	rs.service.mu.Lock()
-	defer rs.service.mu.Unlock()
-	return rs.service.routerAgent
-}
-
-func (rs *RouterService) taskStore() *TaskStore {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	store, err := rs.service.taskStore(rs.rootID)
-	if err != nil {
-		return nil
-	}
-	return store
 }
 
 // newRouterToolEnv 装配一轮的工具环境。collector 必须是本轮新建的：写工具只

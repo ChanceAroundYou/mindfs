@@ -52,9 +52,9 @@ export type ActivityInputProps = {
  * 与新建任务面板共用 PromptEditor（Lexical token 编辑器）与附件条：圆角、字号、
  * 回车行为、添加文件按钮、发送键位置都一致；@ 文件 / # 提示词 / / 命令候选与
  * 会话输入框同一套（↑↓ 高亮、Tab/Enter 选中、Esc 关闭），粘贴截图直接进附件条。
- * 工作流选择器与 Agent 选择器作为右下角控件行的按钮挂在编辑器里，不再在下面另起
- * 一行三态面板。控件行从第一行起就保留高度（reserveControlRow），首行与折行后的
- * 高度一致，不会出现「输入到第二行才补齐」的跳变。
+ * 工作流选择器与 Agent 选择器挂在编辑区右下角的控件组里（与附件、发送同组），
+ * 与普通会话输入框同一套布局：单行时控件与文本同一行，正文在右侧让位；折行后
+ * 控件沉到底部，正文整宽、只在底部让出高度。不会出现「至少两行」或底部常驻空行。
  *
  * 视图层不碰 services（仓库硬规则），上传在 useTaskActivities 里做、候选拉取在
  * useComposerCandidates 里做；发送动作通过 onSend 回调交给 hook；禁用条件统一走
@@ -204,7 +204,6 @@ export function ActivityInput({
             </>
           )}
           extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}
-          reserveControlRow
         />
       </div>
 

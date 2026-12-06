@@ -75,6 +75,9 @@ type Server struct {
 	// unknownThreads remembers Codex threads nobody registered, so the log says
 	// so once instead of on every turn. Guarded by mu.
 	unknownThreads map[string]struct{}
+	// unknownConversations does the same for Antigravity conversation ids that
+	// arrive before the pool registers them. Guarded by mu.
+	unknownConversations map[string]struct{}
 	// providerSwitched remembers Codex threads whose history crossed a model
 	// provider switch. Their old `reasoning.encrypted_content` was produced by
 	// the previous provider and cannot be decrypted by the new one, so the
@@ -364,6 +367,13 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	// gate in the design is measured in shadow, where the body is untouched.
 	var turn *liveCompactTurn
 	var chatLedger *foldLedgerPending
+	// chatStateKey is token except for an Antigravity chat request whose
+	// conversation the pool registered. One shared `agy acp` process carries
+	// several conversations on one token, so its fold state and ledger must be
+	// looked up per conversation; an unregistered conversation keeps token and
+	// is forwarded unfolded, because attributing it to the token's owner would
+	// mix two conversations.
+	chatStateKey := token
 	if r.Method == http.MethodPost {
 		switch {
 		case isMessagesPath(remainder):
@@ -385,7 +395,13 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 			// is folded synchronously and its ledger is written once the response
 			// usage is known. `turn` stays nil so the Messages observer never
 			// parses a chat body.
-			body, _, chatLedger, _ = s.foldRequestLedgerFor(token, adapterChat, body)
+			stateKey, conversationID := s.registeredConversationState(token, body)
+			if stateKey == "" {
+				s.noteUnknownConversation(token, conversationID)
+				break
+			}
+			chatStateKey = stateKey
+			body, _, chatLedger, _ = s.foldRequestLedgerFor(chatStateKey, adapterChat, body)
 		}
 	}
 
@@ -393,7 +409,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		s.recordLiveCompactUsage(token, turn, usageTotals{})
-		s.writeFoldLedger(token, chatLedger, usageTotals{})
+		s.writeFoldLedger(chatStateKey, chatLedger, usageTotals{})
 		http.Error(w, "build request", http.StatusInternalServerError)
 		return
 	}
@@ -403,7 +419,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		s.recordLiveCompactUsage(token, turn, usageTotals{})
-		s.writeFoldLedger(token, chatLedger, usageTotals{})
+		s.writeFoldLedger(chatStateKey, chatLedger, usageTotals{})
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -442,7 +458,7 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 		if scanner != nil {
 			totals = scanner.Totals()
 		}
-		s.writeFoldLedger(token, chatLedger, totals)
+		s.writeFoldLedger(chatStateKey, chatLedger, totals)
 	}
 }
 

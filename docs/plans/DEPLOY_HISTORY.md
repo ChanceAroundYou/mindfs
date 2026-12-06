@@ -31,6 +31,14 @@
 
 > 上表只写有 tag、计划记录或本次只读探针支撑的事实；本文件没有逐次记录 v0.5.5-1500 之后的每次四端核对。
 
+### 2026-12-05 v0.5.7-4000 发布与四端部署
+
+- tag `v0.5.7-4000` 与发布说明提交 `f44538b7`；GitHub release 已发布（非 draft），产物含 11 个附件：APK、Windows setup.exe、darwin/linux/windows 各架构包、`android-version.json` 与签名清单。
+- 线上 `releases/latest/download/android-version.json` 的 `version` 为 `v0.5.7-4000`；APK 签名 `CN=MindFS`，sha256 `c63fa88c7ffcfc2782ca1697f04eaac04d749b157f757a3f344cecfde858662d`。
+- `deploy-all.sh` 门禁：`go test`、`tsc`、Vitest 1279 项、`check-upstream` 全绿。wsl 与 fn 安装 `v0.5.7-3000-16-g2801a8cd` 并已重启（health 200 `role=worker`）；pc 边控端同版本，PID 14264，`role=edge`，health 200。
+- pc 的计划任务仍带 `--addr 0.0.0.0:7332`（flag 优先于 `config.addr=7331`），实际监听 7332；Windows 上的 7331 是 WSL 端口转发，`deploy-pcwin.sh` 对 7331 的 health/页面检查因此会命中 pc-wsl，输出 `role=worker` 与首页不可达告警，不代表 pc 故障。
+- 本机已安装同版本二进制但**未重启**服务；运行进程仍是 `v0.5.7-3000-5-g24c40908-dirty`，待用户执行 `sudo systemctl restart mindfs` 后版本一致。
+
 ## 历史快照：2026-11-24 部署状态（原文，不再代表当前状态）
 
 > 原「部署状态（权威…）」块降级为历史快照；其中的「未部署 / 待重启 / `role=worker`」只适用于 2026-11-24 当次。pc 的 `/health` 现报 `role=edge`。

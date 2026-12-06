@@ -65,6 +65,22 @@ test("只对 antigravity 渲染，并接入输入区徽标带", () => {
   assert.doesNotMatch(indicator, /resetCredits/);
 });
 
+test("胶囊文本与 Codex 同构：只报窗口，模型族名留给详情分组", () => {
+  // 上游桶名（"Gemini Models" / "Claude and GPT models"）是变长英文串，塞进胶囊
+  // 会把两边撑得不一样宽；同一个窗口 id 在两个桶下各有一条，桶名只在详情里区分。
+  assert.match(indicator, /const chipName = tightest \? tightest\.label : ""/);
+  assert.doesNotMatch(indicator, /chipName = tightest \? `\$\{tightest\.bucket\}/);
+  const chipStyle = (path) =>
+    (read(path).match(/borderRadius: "999px".*/) || [""])[0];
+  assert.equal(
+    chipStyle("../src/components/agent/AntigravityQuotaIndicator.tsx"),
+    chipStyle("../src/components/agent/CodexRateLimitIndicator.tsx"),
+    "antigravity 胶囊样式必须与 Codex 一致",
+  );
+  // 桶名仍要出现在详情分组，否则两条同名窗口无法区分。
+  assert.match(indicator, /\{row\.bucket\}/);
+});
+
 test("新增文案中英成对", () => {
   for (const key of [
     "antigravityQuota.detailsTitle",

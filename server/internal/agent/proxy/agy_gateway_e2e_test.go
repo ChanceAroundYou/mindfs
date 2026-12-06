@@ -31,11 +31,19 @@ func TestAgyGatewayEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const sessionKey = "antigravity-agy-e2e"
+	const token = "agyee2etoken"
 	var mu sync.Mutex
 	chats := 0
 	var captured [][]byte
+	var s *Server
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		// `agy` names its ACP conversation in the system prompt; the pool knows
+		// that id at session open, and here the test stands in for the pool.
+		if id := antigravityConversationID(body); id != "" {
+			s.RegisterConversation(token, id, sessionKey, true)
+		}
 		mu.Lock()
 		chats++
 		n := chats
@@ -58,7 +66,7 @@ func TestAgyGatewayEndToEnd(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	s, err := NewServerWithLiveCompact(LiveCompactConfig{
+	s, err = NewServerWithLiveCompact(LiveCompactConfig{
 		Mode: LiveCompactOn, KeepRounds: 1, MinBlockTokens: 100, RailTokens: -1,
 		MinBodyBytes: 1, ArchiveDir: t.TempDir(), ArchiveEnabled: true,
 	})
@@ -66,8 +74,6 @@ func TestAgyGatewayEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	const sessionKey = "antigravity-agy-e2e"
-	const token = "agyee2etoken"
 	s.RegisterSessionWithHarness(token, upstream.URL, sessionKey, harnessAntigravity, true)
 
 	cmd := exec.Command(agy, "--dangerously-skip-permissions", "--model", "gemini-3.1-pro-preview", "-p", "read "+big+" then say DONE")
@@ -95,6 +101,7 @@ func TestAgyGatewayEndToEnd(t *testing.T) {
 		}
 		t.Fatalf("second request was not folded: %s", preview)
 	}
+	waitLedgerRequests(t, s, sessionKey, 1)
 	saving := s.SessionContextSaving(sessionKey)
 	if saving.Requests != 1 {
 		t.Fatalf("ledger requests = %d, want 1", saving.Requests)

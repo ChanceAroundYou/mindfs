@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -74,6 +75,31 @@ func (rs *RouterService) closeSession(ctx context.Context, taskID, reason string
 
 // sweepIdleSessions 关闭长时间没有回合的 Router runtime。只关进程内 runtime，
 // 不删 manager 会话行：下次回合仍能 resume，转录也仍可读。
+// turnGate 返回任务级回合锁。turnGates 不像 lanes 那样在 CloseTask 时删除：
+// 锁对象必须全程同一份，否则在跑的回合与正要开始的清扫会各持一把，互斥失效。
+func (rs *RouterService) turnGate(taskID string) *sync.Mutex {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.turnGates == nil {
+		rs.turnGates = make(map[string]*sync.Mutex)
+	}
+	gate := rs.turnGates[taskID]
+	if gate == nil {
+		gate = &sync.Mutex{}
+		rs.turnGates[taskID] = gate
+	}
+	return gate
+}
+
+// runRouterTurn 是回合入口。整个回合持有任务级回合锁：会话打开、工具绑定与
+// 空闲清扫互斥，避免清扫在 OpenSession 中途把会话关掉（#152）。
+func (rs *RouterService) runRouterTurn(taskID string, trigger RouterTrigger) {
+	gate := rs.turnGate(taskID)
+	gate.Lock()
+	defer gate.Unlock()
+	rs.runRouterTurnLocked(taskID, trigger)
+}
+
 func (rs *RouterService) sweepIdleSessions(idleClose time.Duration) {
 	interval := idleClose / 4
 	if interval < 50*time.Millisecond {
@@ -112,6 +138,14 @@ func (rs *RouterService) sweepIdleOnce(idleClose time.Duration) {
 		if now.Sub(record.LastTurnAt) < idleClose {
 			continue
 		}
+		// LastTurnAt 只在回合结束时刷新：空闲数小时后的第一轮一开始，它仍是旧
+		// 值，清扫会把正在 OpenSession 的会话关掉（#152）。TryLock 失败说明
+		// 回合在跑，跳过；回合结束会写新的 LastTurnAt，下一拍再判。
+		gate := rs.turnGate(record.OwnerID)
+		if !gate.TryLock() {
+			continue
+		}
 		rs.closeSession(ctx, record.OwnerID, "idle timeout")
+		gate.Unlock()
 	}
 }

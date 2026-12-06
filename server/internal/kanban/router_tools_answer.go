@@ -69,6 +69,9 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 
 // resolveAnswerTarget 把「用户这句话该回给谁」判成唯一目标，判不出来就给出
 // 可操作的拒绝理由（模型会把它转述给用户）。
+//
+// 历史行会永久停在 waiting_user，所以候选按节点折叠到**最新尝试**：绑定旧行
+// 会让服务把每条新答复都当成上一次的重放（#152，2026-12-06）。
 func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {
 	if e == nil || e.store == nil || e.brief == nil || e.brief.LatestRun == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：当前没有进行中的工作流运行")
@@ -82,7 +85,9 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	if err != nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取节点状态失败")
 	}
-	var waiting []NodeRun
+	// latest 按节点折叠：只保留该节点 attempt 最大的等待行。
+	latest := make(map[string]NodeRun)
+	order := make([]string, 0, len(run.Graph.Nodes))
 	running := 0
 	gate := false
 	for _, nr := range runs {
@@ -102,7 +107,12 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 		case node.Kind == NodeKindHumanGate:
 			gate = true
 		case node.Kind == NodeKindAgent && nr.LoopPath == "":
-			waiting = append(waiting, nr)
+			if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
+				if !ok {
+					order = append(order, nr.NodeID)
+				}
+				latest[nr.NodeID] = nr
+			}
 		}
 	}
 	if running > 0 {
@@ -111,21 +121,34 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	if gate {
 		return answerTarget{}, fmt.Errorf("无法答复：当前工作流正在等待你审批，普通留言不能替代批准/驳回")
 	}
-	if len(waiting) == 0 {
+	if len(latest) == 0 {
 		return answerTarget{}, fmt.Errorf("无法答复：当前没有停住等待你答复的 Agent 节点")
 	}
 	if nodeID == "" {
-		if len(waiting) > 1 {
-			return answerTarget{}, fmt.Errorf("无法答复：有 %d 个停住的 Agent 节点（%s），请在 node_id 指明回给哪一个", len(waiting), strings.Join(nodeRunIDs(waiting), "、"))
+		if len(latest) > 1 {
+			return answerTarget{}, fmt.Errorf("无法答复：有 %d 个停住的 Agent 节点（%s），请在 node_id 指明回给哪一个", len(latest), strings.Join(order, "、"))
 		}
-		return e.answerTargetOf(run, waiting[0]), nil
+		for _, nr := range latest {
+			return e.answerTargetOf(run, nr), nil
+		}
 	}
-	for _, nr := range waiting {
+	for _, id := range order {
+		nr := latest[id]
 		if nr.NodeID == nodeID || nr.ID == nodeID {
 			return e.answerTargetOf(run, nr), nil
 		}
 	}
-	return answerTarget{}, fmt.Errorf("无法答复：节点 %s 不在停住的候选里（%s）", nodeID, strings.Join(nodeRunIDs(waiting), "、"))
+	// 显式给的是历史尝试 ID 时，按它所属的节点绑定该节点的最新尝试；模型从
+	// 旧简报里抄来的 ID 不该让答复落到陈旧行上。
+	for _, nr := range runs {
+		if nr.ID == nodeID {
+			if current, ok := latest[nr.NodeID]; ok {
+				return e.answerTargetOf(run, current), nil
+			}
+			break
+		}
+	}
+	return answerTarget{}, fmt.Errorf("无法答复：节点 %s 不在停住的候选里（%s）", nodeID, strings.Join(order, "、"))
 }
 
 func (e *routerToolEnv) answerTargetOf(run *WorkflowRun, nr NodeRun) answerTarget {

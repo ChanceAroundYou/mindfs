@@ -7426,11 +7426,12 @@ groups:
       - server/internal/api/http_tasks_finish_teardown.go
     tests:
       - server/internal/kanban/service_outbox_test.go
+      - server/internal/kanban/service_outbox_legacy_test.go
       - server/internal/kanban/service_recover_test.go
       - server/internal/kanban/service_recover_startup_test.go
     anchors:
       - 'server/internal/agent/types/session_type.go:type SteerCapability interface'
-      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) RecordComment'
+      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) GetRequest(ctx context.Context, id string) (ContinueRequestRecord, error)'
       - 'server/internal/kanban/service_recover_startup.go:func (s *Service) RecoverOnStartupForRoot'
       - 'server/app/workspace_build.go:services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe)'
   # ── 看板多 worktree WriterGate（WP-04 A4 子 slice，仅 gate）─────────────
@@ -7851,7 +7852,7 @@ groups:
     kind: feature
     symptom: "看板任务迁移到工作流后只有一条 Run：完成/失败后不能重跑或换工作流；同一节点被并发触发时可能启动第二个 agent turn；重启后 NodeRun 的 session 绑定丢失，旧留言绑定的 NodeRun 解析不到。"
     why: "三件必须保留：① NodeRun 唯一键 `(run_id,node_id,loop_path,iteration,attempt)` 的 claim 必须单语句原子（INSERT ... ON CONFLICT DO NOTHING + RowsAffected），输家回读原行，Runner 绝不在事务内调用；② canonical NodeRun 身份是 `workflow_node_runs`，WP-03 的 `node_runs` 影子行只读兜底，`ResolveNodeRun`/`GetNodeRun` 先查 canonical，旧留言与恢复数据不得因新表而读不到；③ D14 用户决策为「保留终态历史、每任务至多一个非终态 Run」，`workflow_runs` 必须去掉 `UNIQUE(task_id)` 并重建迁移，创建新 Run 只有当前绑定 Run 已终态才允许。"
-    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；`TaskStore.PostComment` 与 `OutboxService.RecordComment` 两个 writer 的合并留给留言绑定任务，本组不静默改语义。"
+    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；留言队列已收敛到 `TaskStore.PostComment` 单写入口，`OutboxService.RecordComment` 旧路径已删除，本组不再保留第二套写语义。"
     files:
       - server/internal/kanban/task_store_workflow_runs.go
       - server/internal/kanban/task_store_workflow_node_runs.go
@@ -8433,6 +8434,7 @@ groups:
       - server/cmd/mindfs-server/main.go
       - server/app/server.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_accessors.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/router_session_store.go
       - server/internal/kanban/router_tools.go
@@ -8485,7 +8487,7 @@ groups:
       - cli/cmd/startup_config_test.go
     anchors:
       - server/internal/kanban/router_service.go:Enqueue
-      - server/internal/kanban/router_service.go:func (rs *RouterService) runRouterTurn(
+      - server/internal/kanban/router_service_sessions.go:func (rs *RouterService) runRouterTurn(
       - server/internal/kanban/router_types.go:func (c RouterConfig) Normalized() RouterConfig
       - server/internal/kanban/router_tools.go:const routerActionBodyMaxBytes = 4 * 1024
       - server/internal/kanban/router_brief.go:func buildSituationBrief(
@@ -9890,7 +9892,7 @@ groups:
     title: 用户答复真正落进停住的 Agent 节点（answer_waiting_node = 带答复重跑 + 可见回执）
     kind: feature
     symptom: "线上 task_2ea72d70e560f8e3：节点 `input` 因为「选 A 还是 B」停在 waiting_user，用户回「我希望是A」，Router 回一句「（已转交，无其他动作。）」，此后什么都没有发生。两个结构性缺口叠加：`deliver_to_active_run` 的投递只在节点回合**结束**时由 `reconcileWorkflowCommentsAfterNodeRun` 消费（还要求该行 NodeRunSuccess），停住的节点没有在跑的回合，留言永远等不到投递；`POST .../retry` 能重开 waiting_user 节点但不带任何消息，用户答了也没人看。G-MR 修掉「假动作」之后模型只能诚实地报「无法转交：……请改用 retry / 直接说明」，答复依然进不了节点 —— 这就是用户 2026-11-19 指出的「仍然存在的产品缺口」。"
-    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在 waiting_user，只认 `run.NodeStates[node] == waiting_user` 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等靠 PrevAttemptID 后继行，且这条查找必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在 waiting_user，晚一步判就会报错或建第 3 次尝试。⑤ 可见回执：占位回复原地改写成「已把你的答复交给「X」节点，正在带着答复重跑。」，失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
+    why: "必须保留：① 答复 = attempt+1 的**带消息重跑**，不是投递：新 NodeRun 继承原行的 SessionKey（接得上该节点自己的上下文）并把答复写进 `Input[\"user_answer\"]`（附 `user_answer_activity_id` 溯源），之后走既有生命周期（worktree → 单回合 → envelope → 终态投影 → 下游推进）—— 不新增执行路径，也不绕过引擎。② 目标解析唯一且宁缺毋滥：工具在**当轮**就把 NodeRunID 钉进动作，apply 只认这个 ID（回合之间状态可能已变，到时再挑会挑到别的节点）；多个候选且没给 node_id 时报错列出候选，绝不扇出、绝不猜。③ 「停没停」以 Run 投影为准：NodeRun 重试不改写原行，历史行会永久停在 waiting_user，只认 `run.NodeStates[node] == waiting_user` 才允许答复（否则答复过的节点会被反复当成候选）。④ 幂等必须早于任何「目标还能不能答复」判定 —— apply 成功而游标没推进的重放，原节点已不在 waiting_user，晚一步判就会报错。判据本身见 G-WF：按 `user_answer_activity_id` 判同一答复，`PrevAttemptID` 后继行判据已被证伪（会吞掉新答复）。⑤ 可见回执：占位回复原地改写成「已把你的答复交给「X」节点，正在带着答复重跑。」，失败落 failed 并显示原因 —— 用户抱怨的正是「转交了但什么都没发生」，静默成功与静默失败都不可接受。⑥ 闸门必须在**工具里**：handler 错误以 ErrorResult 回给模型，模型当轮就能改口问用户；而回合后的 `validateRouterActions` 拒绝会触发破坏性的 fallbackRoute（冻结当前 Run）。运行期事件回合在闸门之前短路，让 `validateRuntimeEventActions` 去说「这类回合根本不允许执行类动作」。⑦ HumanGate 不走这条路：审批只能 approve/reject，普通答复不能代替。"
     boundary: "不做「把留言投递进正在运行的回合」（steer 语义未变，deliver 仍只覆盖活动/排队节点）；不覆盖 loop 内部节点（与既有「loop 内 human_gate 拒绝」一致）；不改 retry 端点语义、不改 coordinate 的动作白名单/预算（运行期事件回合明确拒绝该动作）；不新增 HTTP 端点；不改生产 `router.mode`。不宣称答复能让节点必然成功 —— 节点仍可能再次 waiting_user/blocked，答复只是给了它一次带上下文的重跑；也不保证会话上下文完整（SessionKey 沿用原行，若原会话已被清理则退化为新会话）。"
     files:
       - server/internal/kanban/router_types.go
@@ -9925,15 +9927,15 @@ groups:
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
       - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] != NodeRunWaitingUser:'
       - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）'
-      - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error) {'
-      - 'server/internal/kanban/workflow_node_answer.go:if nr.PrevAttemptID == id {'
+      - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {'
+      - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
       - 'server/internal/kanban/workflow_node_answer.go:if state := run.NodeStates[nr.NodeID]; state != NodeRunWaitingUser {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, error) {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)'
       - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {'
-      - 'server/internal/kanban/activity_route_deliver.go:notice := fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
-      - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error)'
+      - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
+      - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
       - 'server/internal/kanban/router_prompt.md:router_answer_waiting_node(body, node_id?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
@@ -11783,6 +11785,7 @@ groups:
       - web/src/components/task/useRunViewEntry.ts
       - web/src/components/task/useSupervisionEntry.ts
       - web/src/components/task/useComposerBottomPin.ts
+      - web/src/components/task/useComposerKeyboardReveal.ts
       - web/src/shared/sendShortcut.ts
       - web/src/hooks/useMobileKeyboard.ts
       - web/src/components/task/conversationScroll.ts
@@ -11879,6 +11882,9 @@ groups:
       - 'web/src/components/task/useComposerBottomPin.ts:export const COMPOSER_PIN_PX = 48;'
       - 'web/src/components/task/useComposerBottomPin.ts:if (!delta || !pinned) return;'
       - 'web/src/components/task/ConversationView.tsx:useComposerBottomPin(composerRef, scrollAnchorRef);'
+      - 'web/src/components/task/useComposerKeyboardReveal.ts:export function useComposerKeyboardReveal('
+      - 'web/src/components/task/useComposerKeyboardReveal.ts:const shrank = height < lastHeight;'
+      - 'web/src/components/task/ConversationView.tsx:useComposerKeyboardReveal(composerRef, scrollAnchorRef);'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<RunImmediatelyControl'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<WorkflowSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:extraControlsExtraInset={128}'
@@ -12442,8 +12448,8 @@ groups:
       ⑥ **成功以 harness 的压缩事件为准**：只有 `onCompactSeen` 被置位才算成功；`EventTypeCompact`
       的处理里调 `MarkCompacted` 清提示与计数、把活跃时长归零并重设观测锚点（「久」从这次压缩重新
       起算），手动与自动一致。
-      ⑦ **只认能本地压缩的 harness**：`claude` / `codex`；`codex-acp` / `gemini` / `shell` 与非 chat
-      会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
+      ⑦ **只认能本地压缩的 harness**：原生通道 `claude` / `codex`，以及探测结果里自报内置 `compact` 的 agent（如 `antigravity`，G-VX）；
+      `codex-acp` / `gemini` / `shell` 与非 chat 会话（命令、router、文件查看）一律跳过，手动入口直接 400 说明原因。
       ⑧ **零值是默认而不是关闭**：`session_hygiene.enabled` 用 `*bool` 区分「没写」与「显式 false」，
       数值 0 一律沿用默认；`harness.<name>` 只覆盖写出来的字段。配置只走 `config.json`，不进控制面。
       ⑨ **读口与手动入口共用一套字段**：`HygieneView` 的字段既是胶囊入参也是档位结论来源，
@@ -12528,7 +12534,8 @@ groups:
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) FinishCompact(rootID, sessionKey, errText string) {'
       - 'server/internal/api/usecase/session_hygiene.go:CompactPending bool   `json:"compact_pending"`'
       - 'server/internal/api/usecase/session_hygiene_wire.go:const hygieneCompactCommand = "/compact"'
-      - 'server/internal/api/usecase/session_hygiene_wire.go:func hygieneAutoCompactSupported(harness string) bool {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) hygieneAutoCompactSupported(harness string) bool {'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) scheduleHygieneAutoCompact(in SendMessageInput, harness string) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) runHygieneAutoCompact(in SendMessageInput) {'
       - 'server/internal/api/usecase/session_hygiene_wire.go:func (s *Service) finishHygieneCompact(in SendMessageInput, errText string) {'
@@ -21241,8 +21248,8 @@ groups:
   - id: G-VU
     title: "任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择"
     kind: feature
-    symptom: "执行详情/监管记录/完成证据三颗胶囊挤占一行；输入首行到第二行布局跳变；Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
-    why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；输入栏单/多行内边距切换会让首行高度塌陷；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
+    symptom: "任务留言输入栏先后试过两种错误布局：预留 44px 底部控件行（单行也至少两行、底部常驻空行），以及把控件放到编辑区下方独立一行（控件与正文分列左右）。普通会话输入框的既有布局是控件组绝对定位在右下角、单行时正文右侧让位、折行后控件沉底。手机软键盘弹起时输入区与下方「执行详情 / 监管记录」还会被键盘盖住。Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
+    why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；任务输入栏必须复用普通会话的同一套 inset 计算（useComposerEditorHeight / composerEditorInsets）与右下角控件组，另造预留行或独立控件行都会破坏单行高度或制造常驻空行；软键盘只改 visualViewport，焦点进入输入区时必须把面板实际底部（输入框 + 胶囊）滚进可视区，不能用固定高度补偿；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
     files:
       - "docs/superpowers/plans/2026-12-04-task-panel-composer-controls.md"
       - server/internal/api/appcontext_activity.go
@@ -21257,6 +21264,7 @@ groups:
       - web/src/app/AppRootView.tsx
       - web/src/components/app/TaskDetailPanelGate.tsx
       - web/src/components/editor/PromptEditor.tsx
+      - web/src/components/editor/TokenEditor.tsx
       - web/src/components/task/ActivityInput.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/TaskDetailPanel.tsx
@@ -21270,9 +21278,9 @@ groups:
     tests:
       # 后端：留言 agent 覆盖落库并传给 direct executor；无 override 保持旧路径；dispatch 从 payload 恢复。
       - server/internal/kanban/activity_agent_override_test.go
-      # 前端：胶囊合并、输入栏首行预留控件行、Router 会话跳转、agent 选择器串线（含既有回归测试同步）。
+      # 前端：胶囊合并、输入栏控件组内联右侧（复用普通会话 inset）、Router 会话跳转、agent 选择器串线（含既有回归测试同步）。
       - web/tests/task-completion-checklist.test.mjs
-      - web/tests/task-composer-reserved-control-row.test.mjs
+      - web/tests/task-composer-inline-controls.test.mjs
       - web/tests/task-router-session-jump.test.mjs
       - web/tests/task-agent-override.test.mjs
       - web/tests/task-activity-composer.test.mjs
@@ -21284,8 +21292,10 @@ groups:
     anchors:
       - 'web/src/components/task/TaskInspectEntries.tsx:const [openSection, setOpenSection] = useState<InspectSection | null>(null);'
       - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
-      - 'web/src/components/editor/PromptEditor.tsx:reserveControlRow?: boolean;'
-      - 'web/src/components/editor/PromptEditor.tsx:const multilineLayout = reserveControlRow || isMultiLine;'
+      - 'web/src/components/editor/PromptEditor.tsx:const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);'
+      - 'web/src/components/editor/PromptEditor.tsx:bottom: isMultiLine ? "6px" : "50%",'
+      - 'web/src/components/task/ActivityInput.tsx:extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}'
+      - 'web/src/components/editor/TokenEditor.tsx:const isSingleLine = bottomInset <= 12;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'
       - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
       - 'web/src/components/task/ConversationView.tsx:agentChoice'
@@ -21300,7 +21310,7 @@ groups:
     title: Antigravity 输入区余额（限额）复刻
     kind: feature
     symptom: "Antigravity 会话的输入区没有余额提示：Codex 有周限/5 小时限胶囊，Antigravity 用户只能跑 `agy -p /quota` 才知道 Gemini 与 Claude/GPT 两组模型的剩余额度和重置时间。"
-    why: "必须保留：Antigravity 官方 CLI 把账户限额只暴露为本地 `/quota` 斜杠命令（ACP 的 initialize/session-new 只给 tier，没有 quota 字段），没有 HTTP 接口可复用；把 `agy -p /quota` 的输出解析成与 Codex 同形状的窗口数据，前端才能复用现有徽标与详情模式。上游若覆盖 pool_config、路由或 ComposerTopChips，会同时丢掉该入口，用户不会再看到 Antigravity 余额。"
+    why: "必须保留：Antigravity 官方 CLI 把账户限额只暴露为本地 `/quota` 斜杠命令（ACP 的 initialize/session-new 只给 tier，没有 quota 字段），没有 HTTP 接口可复用；把 `agy -p /quota` 的输出解析成与 Codex 同形状的窗口数据，前端才能复用现有徽标与详情模式。胶囊只写窗口名（周 / 5 小时）不加模型族前缀：上游桶名是变长英文串（Gemini Models、Claude and GPT models），塞进胶囊会让两个 agent 的徽标宽窄不一，而桶名在详情分组里已经出现，同一个窗口 id 在两个桶下各有一条、必须靠它区分。上游若覆盖 pool_config、路由或 ComposerTopChips，会同时丢掉该入口，用户不会再看到 Antigravity 余额。"
     files:
       - server/internal/agent/antigravity/quota.go
       - server/internal/agent/pool.go
@@ -21329,6 +21339,7 @@ groups:
       - 'web/src/services/agent/antigravityQuota.ts:/api/agents/antigravity/quota'
       - 'web/src/components/action/ComposerTopChips.tsx:<AntigravityQuotaIndicator agent={agent}'
       - 'web/src/components/agent/AntigravityQuotaIndicator.tsx:if (agent !== "antigravity") return null'
+      - 'web/src/components/agent/AntigravityQuotaIndicator.tsx:const chipName = tightest ? tightest.label : "";'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -21336,7 +21347,7 @@ groups:
     title: Antigravity live compact（OpenAI Chat Completions 网关模式）
     kind: feature
     symptom: "Antigravity 会话的长工具结果不会被折叠，输入区的「上下文节省」没有记录；Claude 与 Codex 都有 live compact，Antigravity 只能等 `agy` 自己压缩整段历史。"
-    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。`agy acp` 每 agent 共用一个进程且启动后不再读 env，因此 pool 还必须按进程固定 token、在第二会话加入时暂停折叠、并在会话关闭时避免注销仍被共享进程使用的 token。"
+    why: "必须保留：`agy` 只提供网关模式这一个可拦截的模型入口（AGY_LLM_GATEWAY_URL + AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai），请求体是 Chat Completions。没有 chat 适配器时 proxy 的 harness 映射会把 antigravity 会话当成 claude，既读错账本也可能用 Messages 解析 chat 请求；没有 pool 绑定则网关仍直连，绕过折叠。上游若覆盖 harness/pool_open/proxy 入口，这两段会一起丢失。`agy acp` 每 agent 共用一个进程且启动后不再读 env，因此 pool 按进程固定 token；每个请求再按系统提示里的 Conversation ID（等于 ACP session/new 返回的 sessionId）路由到各自会话的 fold state、calibration 与 ledger，未登记的会话 fail-closed 原样转发。"
     files:
       - server/internal/agent/fold/chat/adapter.go
       - server/internal/agent/fold/chat/scan.go
@@ -21346,11 +21357,11 @@ groups:
       - server/internal/agent/proxy/register.go
       - server/internal/agent/proxy/proxy.go
       - server/internal/agent/proxy/live_compact.go
+      - server/internal/agent/proxy/live_compact_chat_conversation.go
       - server/internal/agent/proxy/usage.go
       - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
       - server/internal/agent/pool_sessions.go
-      - server/internal/agent/acp/session_runtime.go
       - docs/superpowers/plans/2026-12-05-antigravity-live-compact.md
     tests:
       - server/internal/agent/fold/chat/chat_test.go
@@ -21366,6 +21377,231 @@ groups:
       - 'server/internal/agent/proxy/usage.go:PromptTokens        int `json:"prompt_tokens"`'
       - 'server/internal/agent/pool_open.go:func (p *Pool) antigravityCompactProxyEnv('
       - 'server/internal/agent/pool_open.go:out["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"'
-      - 'server/internal/agent/pool_open.go:p.antigravitySessionCount(agentName) == 0'
-      - 'server/internal/agent/proxy/register.go:func (s *Server) SetSessionFoldAllowed(token string, allowed bool) bool'
-      - 'server/internal/agent/acp/session_runtime.go:func (r *Runtime) LiveSessionCount(agentName string) int'
+      - 'server/internal/agent/pool_open.go:p.pendingProxyTokens[sessionKey] = binding'
+      - 'server/internal/agent/proxy/live_compact_chat_conversation.go:func (s *Server) RegisterConversation('
+      - 'server/internal/agent/proxy/proxy.go:stateKey, conversationID := s.registeredConversationState(token, body)'
+      - 'server/internal/agent/pool.go:p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VX
+    title: Antigravity ACP 内置命令接入与 compact 事件归一化
+    kind: fix
+    symptom: "Antigravity 会话的 slash 候选里看不到 `agy` 广告的 77 条内置命令（含 /compact）；上下文胶囊的「立即压缩」与自动压缩以「this session's agent has no local compaction command」拒绝。手动输入 /compact 能生效，但界面不会记录压缩事件。"
+    why: "必须保留：① 探测会话没有 OnUpdate 订阅者，上游顺序会在注册缓存前提前返回，`agy` 的 available_commands_update 被丢弃，Status.Commands 恒为 0；② 命令表在 session/new 之后异步到达，探测紧跟其后读缓存必然为空，需要一次有界等待；③ 压缩能力门禁写死 claude/codex，而 ACP agent 的 compact 是自报内置命令；④ ACP wire 没有 compact 通知，`agy` 压缩成功后必须由适配器按 CompactEventContract 补发事件，否则会话卫生会把成功压缩记成失败。合上游会整体覆盖这些接线。"
+    files:
+      - server/internal/agent/acp/process.go
+      - server/internal/agent/acp/process_client.go
+      - server/internal/agent/acp/process_lifecycle.go
+      - server/internal/agent/acp/process_model_mode.go
+      - server/internal/agent/acp/process_session_state.go
+      - server/internal/agent/acp/session.go
+      - server/internal/agent/acp/session_event.go
+      - server/internal/api/usecase/session_hygiene_wire.go
+      - server/internal/api/usecase/session_recovery.go
+      - docs/superpowers/plans/2026-12-05-agy-builtin-commands.md
+    tests:
+      - server/internal/agent/acp/commands_compact_test.go
+      - server/internal/api/usecase/session_hygiene_wire_test.go
+    anchors:
+      - 'server/internal/agent/acp/process.go:CUSTOM(G-VX): 会话状态（命令表、模式、配置、用量）'
+      - 'server/internal/agent/acp/process.go:UpdateTypeCompact UpdateType = "compact_notice"'
+      - 'server/internal/agent/acp/process_session_state.go:func (s *sessionState) waitCommands(ctx context.Context, maxWait time.Duration)'
+      - 'server/internal/agent/acp/process_model_mode.go:const acpCommandsWaitCap = 10 * time.Second'
+      - 'server/internal/agent/acp/session.go:s.proc.WaitSessionCommands(ctx, s.sessionKey)'
+      - 'server/internal/agent/acp/process_lifecycle.go:if isCompactSlashCommand(content) && sess.advertisesCommand("compact")'
+      - 'server/internal/api/usecase/session_hygiene_wire.go:func compactSupported(harness string, status agent.Status, statusKnown bool) bool'
+  - id: G-VY
+    title: Markdown display math 定界符规范化（`$$内容` 开、`内容$$` 闭）
+    kind: fix
+    symptom: "Antigravity/Gemini 回复里，一条带 cases 公式的消息整段（包括标题与正文）显示成红色的 KaTeX 错误原文，消息后面所有 markdown 都不再渲染。"
+    why: "必须保留：remark-math 的 flow math 只在 `$$` 独占整行时才闭合。模型常把 display math 写成 `$$M=…` 开、`…,$$` 闭（定界符与公式同行）——行首 `$$` 后面的内容被当作 meta 丢掉，闭定界符又闭不上，于是从第一个公式一路吞到下一个独占行的 `$$` 或 EOF，整条消息变成一个 KaTeX 错误节点。`normalizeMarkdownMathDelimiters` 在交给 remark-math 之前把「行首 `$$` 且跨行的配对」规范成独占行 fence，同行 `$$x$$` 与行中的 `$$` 保持原样。"
+    boundary: "只改渲染前的文本预处理：fenced code、行内代码与转义 `\\$$` 不参与；不改 remark/rehype 插件链，不改消息存储与流式拼装。"
+    files:
+      - web/src/components/common/markdownUtils.ts
+    tests:
+      - web/tests/markdown-math-delimiters.test.mjs
+    anchors:
+      - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
+      - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VZ
+    title: Router 工具同轮形状约束与 Brief 投递事实
+    kind: fix
+    symptom: "Router 把 ask_user 和 message_agent/run_workflow 放进同一轮时整轮被 rejected，用户只看到一句 say、实际执行全部丢失；Brief 的 waiting_user_nodes 把上一轮停住的节点和这一轮已失败的节点同时列出来；运行中但还没建会话的节点被报成「没有活动执行」；「max_actions」被误读成任务级预算。"
+    why: "必须保留：① ask_user 的组合约束在工具调用时就返回错误，模型同一回合内改口，而不是回合结束整轮 rejected；silent 仍按快照归一丢弃，避免丢业务动作。② max_actions 字段保留一版兼容，新增 max_actions_per_turn，错误文案写明「本回合/下一回合」。③ waiting / failed 节点按每个节点的最新一次尝试计算，不能把历史行全部收集；latest_run.outcome 是 Run 自己的结果，与 task.status 分开。④ 运行中无会话的 Agent 仍列入 current_nodes 并标 session_present=false，delivery / 工具闸门据此拒绝投递；清空 current_nodes 会让 Router 误以为没有活动执行而新开一轮。⑤ delivery 由服务端按最新事实算出 deliver/answer/retry/wait/none，避免模型自己拼三份互相矛盾的状态。"
+    boundary: "只改 Router 的工具闸门、Brief 组装与提示词；不改 WorkflowRun/NodeRun 的落库语义，不改 outbox 结算，不改任务状态投影。silent 归一既有的行为不变；HumanGate 仍只能由人审批。"
+    files:
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_prompt.md
+      - docs/superpowers/plans/2026-12-05-router-delivery-contract.md
+    tests:
+      - server/internal/kanban/router_tools_shape_test.go
+      - server/internal/kanban/router_brief_delivery_test.go
+      - server/internal/kanban/router_r0_guard_test.go
+    anchors:
+      - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
+      - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
+      - 'server/internal/kanban/router_tools.go:if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {'
+      - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
+      - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
+      - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
+      - 'server/internal/kanban/router_brief_views.go:Outcome:            ProjectStatusFromRun(&projected),'
+      - 'server/internal/kanban/router_brief_views.go:func briefDelivery(brief *SituationBrief) *RouterBriefDelivery'
+      - 'server/internal/kanban/router_tools_delivery.go:"无法转交：活动 Agent 节点还没有会话'
+      - 'server/internal/kanban/router_tools_shape_test.go:func TestRouterCollectorRejectsAskUserWithExecution'
+      - 'server/internal/kanban/router_brief_delivery_test.go:func TestBriefWaitingNodesUseLatestAttempt'
+  - id: G-WA
+    title: 完成契约零缺口时复核 uncertain 按 contract_unknown 收尾
+    kind: fix
+    symptom: "任务所有完成条件都成立，Router 却收到「还有 0 项完成条件不成立」，于是反复让节点补做或把任务交还用户。"
+    why: "必须保留：复核回合正常返回、但结论是 uncertain 且没有任何 findings 与证据缺口时，旧逻辑一律 block。报告里没有缺口，阻塞文案就只剩「还有 0 项」，既自相矛盾又让 Router 无法行动。现在只对 trusted（输出可解析）的不确定结论放行，并以 completion-verifier-unknown:<decision> 系统行留下 contract_unknown 痕迹；读不懂的复核输出保持 fail-closed。"
+    files:
+      - server/internal/kanban/service_completion_verifier_turn.go
+      - server/internal/kanban/acceptance_items_test.go
+    tests:
+      - server/internal/kanban/service_completion_verifier_test.go
+    anchors:
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:if trusted && len(findings) == 0 && len(gaps) == 0 {'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"completion-verifier-unknown:"+decision.ID'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"独立复核无法判定，但没有可定位的证据缺口；按完成收尾（contract_unknown）。"'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierWellFormedUncertainWithoutGapsCompletes'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierUntrustedUncertainStillBlocks'
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WC
+    title: 任务 worktree 目录丢失时在 prepare 阶段自动重建
+    kind: fix
+    symptom: "任务勾了 worktree，目录被外部清掉后，首页/节点一执行就报「worktree 目录已不存在，点重建」；Router 与自动化路径没有这个按钮，任务因此无法继续。活库 55 条 active 登记里只有 task-135 的目录还在。"
+    why: "必须保留：① prepare（ensureTaskWorktreeReady）遇到路径不可用就自动重建，不再要求用户点按钮；② 不替用户丢代码——先 git worktree prune 清掉陈旧登记，再尝试认领仍存在的同名分支（内容留在分支上），只有分支确实没了才按原建树语义新建；③ 显式 RebuildTaskWorktree 复用同一 helper，自动/手动行为一致；④ 重建失败时清掉陈旧路径，卡片不再指向已删除目录。"
+    boundary: "只改任务 worktree 的失效重建路径；不碰节点级 worktree、收尾合并与 WorktreeGate。"
+    files:
+      - server/internal/kanban/service_worktree.go
+      - server/internal/gitview/worktree_remove.go
+      - server/internal/api/appcontext_worktree.go
+      - server/internal/kanban/workflow_task_worktree_test.go
+    tests:
+      - server/internal/kanban/service_worktree_autorebuild_test.go
+    anchors:
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) rebuildDeletedTaskWorktree(ctx context.Context, store *TaskStore, task Task) (Task, error)'
+      - 'server/internal/kanban/service_worktree.go:type worktreePruner interface {'
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) commitCreatedTaskWorktree(ctx context.Context, store *TaskStore, task Task, wt WorktreeInfo) (Task, error)'
+      - 'server/internal/gitview/worktree_remove.go:func PruneWorktrees(ctx context.Context, mainDir string) error'
+      - 'server/internal/api/appcontext_worktree.go:func (s *AppContext) PruneTaskWorktrees(ctx context.Context, rootID string) error'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRebuildsDeletedWorktreeOnTheSameBranch'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRecreatesWorktreeWhenBranchWasDeletedToo'
+  - id: G-WD
+    title: 启动时回收没有 replay 的 applying 决策
+    kind: fix
+    symptom: "进程重启后，startup_reconcile 一类决策会永远停在 applying（#158 的 rdec_5e7b4279e477356d 从 2026-12-05T10:59:22Z 起一直是），对应事件已被清掉，replay 永远不会来，界面一直显示「应用中断」。"
+    why: "必须保留：① 启动恢复在 coordinate 模式补一次带 5 分钟宽限的清扫；② 无动作、未推进、无会话的行删掉，删前清 activity 的 router_decision_id，不留悬空引用；③ 有动作的行不删，只有同 turn 没有 pending/claimed 事件时才标 failed——还有事件的行留给 replay，提前判死会丢一次真实推进。"
+    boundary: "只回收 status=applying 且超过宽限期的行；done/failed 行与仍在飞的新行不动。"
+    files:
+      - server/internal/kanban/router_store_sweep.go
+      - server/internal/kanban/router_service.go
+    tests:
+      - server/internal/kanban/router_decision_sweep_test.go
+    anchors:
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderThan time.Duration, reason string) (deleted, failed int64, err error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) hasReplayableEvent(ctx context.Context, taskID, turnID string) (bool, error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) deleteDecisionClearingActivities(ctx context.Context, id string) (bool, error)'
+      - 'server/internal/kanban/router_service.go:deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepDeletesOrphanedEmptyApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepMarksOrphanedActionDecisionFailed'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepLeavesReplayableApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepIgnoresRecentApplyingDecision'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WE
+    title: 留言投递失败可见化：needs_user 卡片、重试重绑与空闲阶段绑定
+    kind: fix
+    symptom: "用户留言经 deliver_to_active_run 排队后，绑定的节点失败/取消，留言被静默标成 blocked：没有提示卡，用户以为留言已送达；空闲阶段发在任务上的留言一直 pending_phase，下一轮永远收不到；message_agent 续聊只回任务主会话，丢掉 workflow 节点的上下文与 worktree。"
+    why: "必须保留：① 绑定节点失败/取消时留言转 needs_user，并出一张 needs_you 卡片（含条数与「重试会带走」提示），绝不静默 blocked；投递失败区分「未发送」（工作区/写锁不可用，整批 needs_user 可重试）与「结果未知」（Send 报错，仅该条 delivery_failed、不自动重发，其后未尝试的留言仍 needs_user），不能再把没发出去的留言记成投递失败或 blocked；② 重试节点真正拿到会话后，把同 run+node 历史尝试上的 needs_user 留言重绑到新尝试，成功结束即按原 FIFO 投递；③ 空闲阶段的 pending_phase 留言在下一节点拿到会话、且同 run 只有一个活动节点时绑定，多个节点并发时不扇出；④ message_agent/直连续聊默认回到最近一次 workflow 节点会话与其 worktree，显式选 Agent 时不劫持。"
+    boundary: "留言队列只有一个写入口（TaskStore.PostComment）和一个投递实现（workflow_comments.go）；旧的 OutboxService.RecordComment/Consume/DrainAfterNodeRun 与生产路径重叠、接线会双发，已删除，只保留恢复读取。"
+    files:
+      - server/internal/kanban/workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comment_rebind.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/service_workflow_worker.go
+      - server/internal/api/appcontext_activity.go
+    tests:
+      - server/internal/kanban/workflow_comment_needs_user_test.go
+      - server/internal/kanban/workflow_comments_test.go
+      - server/internal/kanban/workflow_review_fixes_test.go
+      - server/internal/kanban/workflow_worker_session_test.go
+      - server/internal/api/session_created_broadcast_test.go
+      - server/internal/api/task_session_naming_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error'
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {'
+      - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'
+      - 'server/internal/kanban/service_workflow_worker.go:func (s *Service) LatestWorkflowWorkerSession(ctx context.Context, rootID, taskID string) (sessionKey, worktreePath string, ok bool, err error)'
+      - 'server/internal/api/appcontext_activity.go:if workerKey, workerRoot, ok, werr := s.Kanban.LatestWorkflowWorkerSession(ctx, task.RootID, task.ID); werr == nil && ok {'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestRetryAttemptRebindsNeedsUserComments'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestPendingPhaseCommentBindsWhenNextNodeGetsSession'
+      - 'server/internal/kanban/workflow_worker_session_test.go:func TestLatestWorkflowWorkerSessionFollowsMostRecentNodeAttempt'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WF
+    title: 答复停住节点：目标解析折叠到最新尝试，幂等按答复活动判重，回执只说事实
+    kind: fix
+    symptom: "线上 kanban #152（task_70b63385ab1806ab / run-fa2cd15a62cdea74）：`execute` 节点两次 blocked 停在 waiting_user。用户两次在任务里给出新指令，Router 各产出一条 `answer_waiting_node` 决策、记为 applied，会话里还出现「已把你的答复交给「execute」节点，正在带着答复重跑。」，但节点没有第三次尝试、没有任何新回合。rdec_38981f52f1280b40（12-05T07:05Z）与 rdec_3b18f21f9ee1945d（12-06T05:32Z）都把 node_run_id 钉在陈旧行 …:execute::0:1。task_45be4eeb3c90c809 的同形数据说明这不是孤例。"
+    why: "必须保留：① Router 工具与 apply 端口解析答复目标时，历史等待行会永久停在 waiting_user，必须按节点折叠到 attempt 最大的当前尝试；绑定旧行会让服务把每条新答复当成上一次的重放。② 幂等只认 `input.user_answer_activity_id == activityID`：G-MT 引入的 `PrevAttemptID == nodeRunID` 快捷判据本意是 apply 重放，但当工具递来陈旧 ID 时，它与「新答复」不可区分，会静默吞掉用户指令。③ 新尝试永远从当前最新尝试派生（会话、输入继承），陈旧显式 ID 在该节点投影仍 waiting_user 时向前解析；投影已离开 waiting_user 才明确失败。④ 回执只有 created=true 才说「正在带着答复重跑」，重放必须说「此前已交过」。合上游若覆盖这几处，答复会再次被静默吞掉或产生假回执。"
+    files:
+      - server/internal/kanban/router_tools_answer.go
+      - server/internal/kanban/router_tools_answer_test.go
+      - server/internal/kanban/workflow_node_answer.go
+      - server/internal/kanban/workflow_node_answer_test.go
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/activity_route_answer_test.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+    tests:
+      - server/internal/kanban/workflow_node_answer_test.go
+      - server/internal/kanban/router_tools_answer_test.go
+      - server/internal/kanban/activity_route_answer_test.go
+    anchors:
+      - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]NodeRun)'
+      - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
+      - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
+      - 'server/internal/kanban/activity_route_deliver.go:此前已交过，重跑正在进行，无需重复提交。'
+      - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt'
+      - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
+      - 'server/internal/kanban/router_tools_answer_test.go:repeated_waiting_rows_bind_latest_attempt'
+      - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WG
+    title: Router 回合与空闲清扫互斥；工具句柄按任务解析当前绑定表
+    kind: fix
+    symptom: "提问轮之后，所有派发（say / message_agent / run_workflow）都被 ask_user 组合约束拒绝；答疑卡一直挂着，合并与部署永远不开始。"
+    why: "必须保留：① 清扫按「回合结束」写入的 LastTurnAt 判空闲，任务空闲数小时后第一轮开始时会把正在 OpenSession 的会话关掉（#152 19:18:45）；关闭用任务级 turnGate 与回合互斥，清扫 TryLock 失败跳过，CloseTask 等回合结束，锁对象不随任务删除（否则并发双方各持一把）。② Router 会话跨轮复用、工具句柄只在首次 OpenSession 注册一次；handle 若闭包绑定对象，表被摘掉后新轮 Set 的新表永远到不了它，写入落进旧轮 collector（提问轮的 ask_user+say 已满），表现为所有派发被组合约束拒绝。句柄必须每次调用按 (rootID, taskID) 重新解析当前表；无表时明确报错，不静默跑旧轮。"
+    files:
+      - server/internal/api/router_runtime.go
+      - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_sessions.go
+    tests:
+      - server/internal/api/router_runtime_bindings_test.go
+      - server/internal/kanban/router_session_close_test.go
+    anchors:
+      - 'server/internal/api/router_runtime.go:routerToolHandles'
+      - 'server/internal/kanban/router_service_sessions.go:turnGate'
+      - 'server/internal/kanban/router_service_sessions.go:TryLock'

@@ -18,7 +18,11 @@ test("task agent override wiring", () => {
 
   assert.match(input, /AgentSelector/, "ActivityInput must reuse the existing AgentSelector");
   assert.match(input, /onAgentChange=\{\(next\) => onAgentChange\(next\)\}/, "agent selection is lifted out of ActivityInput");
-  assert.match(input, /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/, "agent selector widens the control row");
+  assert.match(
+    input,
+    /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/,
+    "the agent selector joins the inline right-side control group, so single-line text reserves extra width",
+  );
 
   assert.match(conv, /const \[agentChoice, setAgentChoice\] = useState\(""\);/, "conversation owns agent choice state");
   assert.match(conv, /send\(text, choice, versionId, pendingAttachments, agentChoice\)/, "send passes agent choice");

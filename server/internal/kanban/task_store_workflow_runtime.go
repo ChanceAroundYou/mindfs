@@ -155,9 +155,12 @@ func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Workflo
 // 答复不能只放在一条 comment/outbox 行里：那个通道只在节点回合**结束**时被消费，
 // 而停住的节点没有在跑的回合。写进 NodeRun.Input 才能保证下一次 prepare 一定能
 // 看到它（并且随行持久化，进程重启也不丢）。
-func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, error) {
+//
+// created=false 表示该 (node, attempt+1) 已被并发调用建好；此时返回的是既有行，
+// 调用方必须自己核对是不是自己的答复，不能假装成功。
+func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
-		return NodeRun{}, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
+		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
 	input := cloneWorkflowOutput(original.Input)
 	if input == nil {
@@ -183,11 +186,7 @@ func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *Work
 		Status:          NodeRunQueued,
 		PrevAttemptID:   original.ID,
 	}
-	claimed, _, err := s.ClaimWorkflowNodeRun(ctx, next)
-	if err != nil {
-		return NodeRun{}, err
-	}
-	return claimed, nil
+	return s.ClaimWorkflowNodeRun(ctx, next)
 }
 
 func cloneWorkflowOutput(in map[string]any) map[string]any {

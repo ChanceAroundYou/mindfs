@@ -118,40 +118,21 @@ func (p *Pool) antigravityCompactProxyEnv(agentName, sessionKey string, env map[
 		return env
 	}
 	// `agy acp` keeps one process per configured agent and reads its gateway
-	// URL once, at start. A later session therefore cannot get its own token:
-	// the process keeps sending everything through the first session's URL.
+	// URL once, at start. Every session on a live process therefore reuses the
+	// token that URL carries; folding is attributed per conversation from the
+	// request body, so a second conversation does not have to give up its fold
+	// state.
 	if p.antigravityProcessRunning(agentName) {
 		p.mu.Lock()
 		binding := p.antigravityProxyBindings[agentName]
-		if binding.token != "" {
-			p.pendingProxyTokens[sessionKey] = binding.token
+		if binding != "" {
+			p.pendingProxyTokens[sessionKey] = binding
 		}
 		p.mu.Unlock()
-		if binding.token == "" {
+		if binding == "" {
 			log.Printf("[agent/pool] antigravity.live_compact.skip reason=existing_process_without_binding")
 			return env
 		}
-		if binding.owner == sessionKey {
-			// Same conversation re-opened against the live process: the fold
-			// state and ledger already belong to it.
-			return env
-		}
-		if p.antigravitySessionCount(agentName) == 0 {
-			// The process outlived its sessions and kept the token it read at
-			// start. With no conversation left to protect, hand the token to
-			// this one and reset the per-conversation fold state.
-			p.compactProxy.RegisterSessionWithHarness(binding.token, realBaseURL, sessionKey, "antigravity", !observeOnly)
-			p.mu.Lock()
-			p.antigravityProxyBindings[agentName] = antigravityProxyBinding{token: binding.token, owner: sessionKey}
-			p.mu.Unlock()
-			log.Printf("[agent/pool] antigravity.live_compact.adopt token=%s reason=idle_process", proxy.ShortToken(binding.token))
-			return env
-		}
-		// Two conversations now share one token and one fold state. Folding
-		// either of them would attribute usage to the wrong session and could
-		// fold an isolated-ConfigDir session that cannot read the archive.
-		p.compactProxy.SetSessionFoldAllowed(binding.token, false)
-		log.Printf("[agent/pool] antigravity.live_compact.pause token=%s reason=shared_process", proxy.ShortToken(binding.token))
 		return env
 	}
 
@@ -164,11 +145,11 @@ func (p *Pool) antigravityCompactProxyEnv(agentName, sessionKey string, env map[
 	// A process that is gone leaves its token unregistered by its session's
 	// close; drop any stale binding before publishing the new one.
 	p.mu.Lock()
-	stale := p.antigravityProxyBindings[agentName].token
+	stale := p.antigravityProxyBindings[agentName]
 	if p.antigravityProxyBindings == nil {
-		p.antigravityProxyBindings = make(map[string]antigravityProxyBinding)
+		p.antigravityProxyBindings = make(map[string]string)
 	}
-	p.antigravityProxyBindings[agentName] = antigravityProxyBinding{token: tok, owner: sessionKey}
+	p.antigravityProxyBindings[agentName] = tok
 	p.pendingProxyTokens[sessionKey] = tok
 	p.mu.Unlock()
 	if stale != "" {
@@ -192,13 +173,6 @@ func (p *Pool) antigravityProcessRunning(agentName string) bool {
 	}
 	_, ok := p.acp.ProcessIDs()[agentName]
 	return ok
-}
-
-func (p *Pool) antigravitySessionCount(agentName string) int {
-	if p.acp == nil {
-		return 0
-	}
-	return p.acp.LiveSessionCount(agentName)
 }
 
 // cloneEnv 在空输入时返回 nil，直接写会 panic —— agent 定义没有 env 是常态

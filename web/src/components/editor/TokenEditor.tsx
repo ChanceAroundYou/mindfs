@@ -389,9 +389,10 @@ const TokenEditor = forwardRef<TokenEditorHandle, TokenEditorProps>(function Tok
                 height: fillHeight ? "100%" : isSingleLine ? "44px" : "auto",
                 maxHeight: fillHeight ? "none" : "240px",
                 overflowY: "auto",
-                padding: isSingleLine
-                  ? `${12 + topInset}px ${rightInset}px 12px 14px`
-                  : `${8 + topInset}px ${rightInset}px ${bottomInset}px 14px`,
+                padding:
+                  isSingleLine
+                    ? `${12 + topInset}px ${rightInset}px 12px 14px`
+                    : `${8 + topInset}px ${rightInset}px ${bottomInset}px 14px`,
                 outline: "none",
                 fontSize: `${EDITOR_FONT_SIZE}px`,
                 lineHeight: `${EDITOR_LINE_HEIGHT}px`,

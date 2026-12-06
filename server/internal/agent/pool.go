@@ -40,9 +40,10 @@ type Pool struct {
 	pendingProxyTokens map[string]string // sessionKey → proxy token, cleared on session creation
 	// antigravityProxyBindings binds one proxy token to the single shared `agy
 	// acp` process per configured agent. The process reads its gateway URL once
-	// at start, so later sessions of the same agent must reuse that token rather
-	// than register one they can never deliver. Guarded by mu.
-	antigravityProxyBindings map[string]antigravityProxyBinding
+	// at start, so every later session of the same agent reuses that token
+	// rather than registering one the process can never deliver. Folding is
+	// attributed per conversation, not per token. Guarded by mu.
+	antigravityProxyBindings map[string]string
 	quotaMu                  sync.Mutex
 	antigravityQuota         map[string]antigravityQuotaCacheEntry
 }
@@ -65,6 +66,10 @@ type sessionEntry struct {
 	closeDone  chan struct{}
 	proxyToken string // set when session routes through compactProxy
 	threadID   string // set for Codex sessions routed through compactProxy
+	// conversationID is the ACP session id for an Antigravity session. The
+	// gateway repeats it in every request body, which is how a shared `agy acp`
+	// process's traffic is attributed to the right conversation.
+	conversationID string
 }
 
 // PoolOptions carries node-local feature configuration that is not part of the
@@ -111,7 +116,7 @@ func NewPoolWithOptions(cfg Config, opts PoolOptions) *Pool {
 		sessions:                 make(map[string]*sessionEntry),
 		runtimeEnv:               make(map[string]map[string]string),
 		pendingProxyTokens:       make(map[string]string),
-		antigravityProxyBindings: make(map[string]antigravityProxyBinding),
+		antigravityProxyBindings: make(map[string]string),
 		acp:                      acp.NewRuntime(processCtx),
 		claude:                   claude.NewRuntime(),
 		codex:                    codex.NewRuntime(),
@@ -262,19 +267,36 @@ retryExisting:
 	// Registration happens after the entry is kept, so a session that lost the
 	// create race never leaves a mapping behind.
 	threadID := ""
+	conversationID := ""
+	proxyToken := p.pendingProxyTokens[in.SessionKey]
 	if protocol == ProtocolCodexSDK && p.compactProxy != nil {
 		threadID = strings.TrimSpace(sess.SessionID())
 	}
+	// Antigravity repeats the ACP session id in every gateway request body as
+	// the conversation id. The process is shared, so this mapping — not the
+	// token — is what tells the proxy whose traffic this is.
+	if protocol == ProtocolACP && p.compactProxy != nil && proxyToken != "" &&
+		strings.EqualFold(strings.TrimSpace(in.AgentName), "antigravity") {
+		conversationID = strings.TrimSpace(sess.SessionID())
+	}
 	p.sessions[in.SessionKey] = &sessionEntry{
-		agentName:  in.AgentName,
-		sessionKey: in.SessionKey,
-		protocol:   protocol,
-		session:    sess,
-		lastUsedAt: time.Now(),
-		proxyToken: p.pendingProxyTokens[in.SessionKey],
-		threadID:   threadID,
+		agentName:      in.AgentName,
+		sessionKey:     in.SessionKey,
+		protocol:       protocol,
+		session:        sess,
+		lastUsedAt:     time.Now(),
+		proxyToken:     proxyToken,
+		threadID:       threadID,
+		conversationID: conversationID,
 	}
 	delete(p.pendingProxyTokens, in.SessionKey)
+	// Register under the pool lock: a close that took the entry just before
+	// this point has already called UnregisterConversation, and registering
+	// afterwards would leave a mapping nobody owns. With the entry still in
+	// the map, a later close necessarily unregisters what this line creates.
+	if conversationID != "" {
+		p.compactProxy.RegisterConversation(proxyToken, conversationID, in.SessionKey, strings.TrimSpace(in.ConfigDir) == "")
+	}
 	p.mu.Unlock()
 	if threadID != "" {
 		p.compactProxy.RegisterThread(threadID, in.SessionKey)

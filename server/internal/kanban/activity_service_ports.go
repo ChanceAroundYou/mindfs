@@ -54,9 +54,10 @@ type ActivityRunLifecycle interface {
 }
 
 // ActivityNodeAnswerer 是「把用户答复交回停住的节点」的执行端口：重开一次
-// 尝试、带着答复重跑，并返回新的 NodeRun（成功回执要说出答到了哪个节点）。
+// 尝试、带着答复重跑，并返回新的 NodeRun。created=false 表示这条答复此前
+// 已经交过（同一答复活动的重放），回执不能声称又重跑了一次。
 type ActivityNodeAnswerer interface {
-	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error)
+	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)
 }
 
 type ActivityService struct {

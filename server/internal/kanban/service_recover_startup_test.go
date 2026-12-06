@@ -41,7 +41,7 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	o := &OutboxService{Store: store}
-	rec, err := o.RecordComment(ctx, ContinueRequestRecord{
+	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-ok", TaskID: detail.Task.ID, CommentID: "c-ok",
 		NodeRunID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
 	})
@@ -99,7 +99,7 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 		t.Fatalf("taskStore: %v", err)
 	}
 	o := &OutboxService{Store: store}
-	rec, err := o.RecordComment(ctx, ContinueRequestRecord{
+	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-unknown", TaskID: detail.Task.ID, CommentID: "c-unknown",
 		NodeRunID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
 	})
@@ -160,7 +160,7 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 		t.Fatalf("taskStore: %v", err)
 	}
 	o := &OutboxService{Store: store}
-	rec, err := o.RecordComment(ctx, ContinueRequestRecord{
+	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-cancel", TaskID: detail.Task.ID, CommentID: "c-cancel",
 		NodeRunID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
 	})
@@ -234,7 +234,7 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 			t.Fatalf("taskStore(%s): %v", name, err)
 		}
 		o := &OutboxService{Store: store}
-		if _, err := o.RecordComment(ctx, ContinueRequestRecord{
+		if _, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 			ID: "cr-" + name, TaskID: detail.Task.ID, CommentID: "c-" + name,
 			NodeRunID: "nr-" + name, SessionKey: "sess-" + name, Message: "继续", Author: "user",
 		}); err != nil {
