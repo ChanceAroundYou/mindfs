@@ -101,6 +101,7 @@ func TestAgyGatewayEndToEnd(t *testing.T) {
 		}
 		t.Fatalf("second request was not folded: %s", preview)
 	}
+	waitLedgerRequests(t, s, sessionKey, 1)
 	saving := s.SessionContextSaving(sessionKey)
 	if saving.Requests != 1 {
 		t.Fatalf("ledger requests = %d, want 1", saving.Requests)

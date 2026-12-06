@@ -10,11 +10,32 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // testConversationID is the ACP session id the fake gateway repeats in the
 // system prompt, the same shape `agy acp` emits.
 const testConversationID = "7d276f37-859b-48e2-a6a4-cb666f543587"
+
+// waitLedgerRequests 等待 chat ledger 的异步结算行出现。
+//
+// 代理把上游响应完整转发给客户端之后才写 ledger（诊断数据不能挡住这一轮）；
+// 客户端读到 EOF 可能早于 handler 写完。全量 go test ./... 并行跑包时机器
+// 负载会放大这个窗口，所以断言正数时必须轮询，不能立刻读取。
+func waitLedgerRequests(t *testing.T, s *Server, key string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if got := s.SessionContextSaving(key); got.Requests >= want {
+			return
+		}
+		if time.Now().After(deadline) {
+			got := s.SessionContextSaving(key)
+			t.Fatalf("ledger %s requests = %d, want %d", key, got.Requests, want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
 
 // chatFoldBody builds a Chat Completions history with `rounds` answered tool
 // calls, each carrying a result of `size` bytes in its `output` field.
@@ -114,6 +135,7 @@ func TestChatProxyFoldsAnsweredToolResults(t *testing.T) {
 
 	// The chat ledger is written after the response usage arrives, so the
 	// context-saving chip has a row without an observation worker.
+	waitLedgerRequests(t, s, "antigravity-session", 1)
 	saving := s.SessionContextSaving("antigravity-session")
 	if saving.Requests != 1 {
 		t.Fatalf("ledger requests = %d, want 1", saving.Requests)
@@ -221,9 +243,7 @@ func TestChatProxyRoutesFoldingPerConversation(t *testing.T) {
 		t.Fatal("conversation B was not folded")
 	}
 	for key, want := range map[string]int{"antigravity-a": 1, "antigravity-b": 1} {
-		if saving := s.SessionContextSaving(key); saving.Requests != want {
-			t.Fatalf("ledger %s requests = %d, want %d", key, saving.Requests, want)
-		}
+		waitLedgerRequests(t, s, key, want)
 	}
 }
 
