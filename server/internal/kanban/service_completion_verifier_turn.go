@@ -99,7 +99,7 @@ func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskSt
 		}
 		if existing.VerifierKey == key && existing.VerifierVerdict != "" {
 			// 同一缺口已经有结论：不再问一次模型，直接按结论办。
-			return s.applyVerifierVerdict(ctx, store, task, run, report, decision, summary, existing.VerifierVerdict, nil)
+			return s.applyVerifierVerdict(ctx, store, task, run, report, decision, summary, existing.VerifierVerdict, nil, false)
 		}
 	}
 	if err := store.UpsertTaskCompletion(ctx, TaskCompletion{
@@ -214,14 +214,14 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 	}); err != nil {
 		return err
 	}
-	return s.applyVerifierVerdict(settleCtx, store, task, run, report, decision, summary, verdict, findings)
+	return s.applyVerifierVerdict(settleCtx, store, task, run, report, decision, summary, verdict, findings, parseErr == nil)
 }
 
 // applyVerifierVerdict 把结论变成事实：pass 收尾，fail/uncertain 按未完成处理。
 //
 // 复核是后台回合，可能跑上一分钟：结论回来时任务可能已被用户取消、被重开、
 // 或已经起了新一轮执行。那时结论不再描述任何现存的执行，只能留痕、不能改状态。
-func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string) error {
+func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error {
 	if reason, err := s.completionVerifierStaleReason(ctx, store, task, run); err != nil {
 		return err
 	} else if reason != "" {
@@ -232,23 +232,38 @@ func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, ta
 	case CompletionVerdictPass:
 		// 等复核的验收项以这条结论为准（W1 T3）：复核说做完了，它们就算达成。
 		return s.commitCompletion(ctx, store, task, run, markAcceptanceVerified(report), verifierSummary(summary, findings), decision.ID)
-	case CompletionVerdictFail, CompletionVerdictUncertain:
-		label := "未完成"
-		if verdict == CompletionVerdictUncertain {
-			label = "无法判定"
+	case CompletionVerdictUncertain:
+		// 复核正常返回「无法判定」，且报告里没有任何可定位的证据缺口：继续
+		// 阻塞只会写出「还有 0 项完成条件不成立」（#159）。放行收尾，但把
+		// contract_unknown 留痕，事后仍可审计。
+		//
+		// 读不懂的输出（trusted=false）不走这条路：那可能是复核没跑对，
+		// 不能当成「没有缺口」。
+		gaps := completionGapLines(report)
+		if trusted && len(findings) == 0 && len(gaps) == 0 {
+			s.noteCompletionSystemRow(ctx, store, task, "completion-verifier-unknown:"+decision.ID,
+				"独立复核无法判定，但没有可定位的证据缺口；按完成收尾（contract_unknown）。",
+				decision.ID, ActivitySeverityWarning, ActivityClassDiagnostic)
+			return s.commitCompletion(ctx, store, task, run, report, verifierSummary(summary, findings), decision.ID)
 		}
-		body := "独立复核判定" + label
-		if len(findings) > 0 {
-			body += "：" + strings.Join(findings, "；")
-		}
-		s.noteCompletionSystemRow(ctx, store, task, "completion-verifier:"+decision.ID, body, decision.ID, ActivitySeverityWarning, ActivityClassDiagnostic)
-		// 复核说没做完：任务不能继续显示「进行中」。停在 waiting_user 让人看得见，
-		// Router 仍可以在这个状态上继续补做（waiting_user 不算活动执行）。
-		s.parkForUser(ctx, store, task)
-		return s.blockCompletion(ctx, store, task, run, report, decision)
+		return s.blockVerifierVerdict(ctx, store, task, run, report, decision, "无法判定", findings)
+	case CompletionVerdictFail:
+		return s.blockVerifierVerdict(ctx, store, task, run, report, decision, "未完成", findings)
 	default:
 		return fmt.Errorf("复核结论 %q 不认识", verdict)
 	}
+}
+
+func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error {
+	body := "独立复核判定" + label
+	if len(findings) > 0 {
+		body += "：" + strings.Join(findings, "；")
+	}
+	s.noteCompletionSystemRow(ctx, store, task, "completion-verifier:"+decision.ID, body, decision.ID, ActivitySeverityWarning, ActivityClassDiagnostic)
+	// 复核说没做完：任务不能继续显示「进行中」。停在 waiting_user 让人看得见，
+	// Router 仍可以在这个状态上继续补做（waiting_user 不算活动执行）。
+	s.parkForUser(ctx, store, task)
+	return s.blockCompletion(ctx, store, task, run, report, decision)
 }
 
 // completionVerifierStaleReason 判断复核结论回来时这一轮执行还在不在。

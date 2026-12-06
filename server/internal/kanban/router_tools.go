@@ -37,7 +37,13 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 		return RouterAction{}, c.err
 	}
 	if len(c.actions) >= c.config.MaxActions {
-		return RouterAction{}, fmt.Errorf("too many actions: max %d", c.config.MaxActions)
+		return RouterAction{}, fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", c.config.MaxActions)
+	}
+	// 形状冲突在工具调用时就拒绝，让模型在同一回合内改口。等到回合结束再
+	// 整轮 rejected，模型已经没有机会补发被丢掉的执行动作（#158 现场：用户
+	// 看到 say 文本，实际什么都没发生）。
+	if err := c.checkSingleTurnShape(action); err != nil {
+		return RouterAction{}, err
 	}
 	if action.Kind == RouterActionSay {
 		says := 0
@@ -53,6 +59,61 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 	action.Seq = len(c.actions)
 	c.actions = append(c.actions, action)
 	return action, nil
+}
+
+// checkSingleTurnShape 在记录动作前检查 ask_user 的组合约束。约束本身与
+// validateSingleTurnAction 一致，区别是这里返回给模型，模型当轮就能改成
+// 「先提问，下一轮再执行」；后者只作为回合结束的兜底。
+//
+// silent 仍走快照时的归一（与其它动作同轮时丢弃），不在这里报错：丢弃
+// silent 不丢业务动作，报错反而会浪费一次模型回合。
+func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
+	switch action.Kind {
+	case RouterActionAskUser:
+		asks, says := 0, 0
+		for _, existing := range c.actions {
+			switch existing.Kind {
+			case RouterActionAskUser:
+				asks++
+			case RouterActionSay:
+				says++
+			case RouterActionSilent:
+				// silent 与其它动作同轮时会在快照里被丢弃，不算组合冲突。
+			default:
+				return fmt.Errorf("ask_user can only be combined with one say, not %s", existing.Kind)
+			}
+		}
+		if asks > 0 {
+			return errors.New("ask_user must appear once per turn")
+		}
+		if says > 1 {
+			return errors.New("ask_user can only be combined with one say")
+		}
+	case RouterActionSay:
+		asks, says := 0, 0
+		for _, existing := range c.actions {
+			switch existing.Kind {
+			case RouterActionAskUser:
+				asks++
+			case RouterActionSay:
+				says++
+			}
+		}
+		if asks > 0 && says >= 1 {
+			return errors.New("ask_user can only be combined with one say")
+		}
+	default:
+		if action.Kind == RouterActionSilent {
+			// silent 之后还有别的动作时它会被归一丢弃，不构成冲突。
+			return nil
+		}
+		for _, existing := range c.actions {
+			if existing.Kind == RouterActionAskUser {
+				return fmt.Errorf("ask_user can only be combined with one say, not %s", action.Kind)
+			}
+		}
+	}
+	return nil
 }
 
 func (c *routerTurnCollector) snapshot() []RouterAction {
@@ -90,7 +151,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		return errors.New("router produced no actions")
 	}
 	if len(actions) > config.MaxActions {
-		return fmt.Errorf("too many actions: %d > %d", len(actions), config.MaxActions)
+		return fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", config.MaxActions)
 	}
 	says := 0
 	executions := 0
@@ -280,8 +341,15 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if action.Kind == RouterActionRunWorkflow || action.Kind == RouterActionMessageAgent {
 				return fmt.Errorf("%s is not allowed while an execution is active", action.Kind)
 			}
-			if action.Kind == RouterActionDeliver && len(brief.ActiveExecution.CurrentNodes) != 1 {
-				return fmt.Errorf("deliver requires exactly one active node, got %d", len(brief.ActiveExecution.CurrentNodes))
+			if action.Kind == RouterActionDeliver {
+				if len(brief.ActiveExecution.CurrentNodes) != 1 {
+					return fmt.Errorf("deliver requires exactly one active node, got %d", len(brief.ActiveExecution.CurrentNodes))
+				}
+				// 决策可能被重启后重放，绕过工具层闸门；落库的动作必须自己
+				// 站得住：没有会话的节点收不到留言。
+				if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {
+					return errors.New("deliver target node has no session")
+				}
 			}
 			// waiting_user 的任务同样挂着 ActiveExecution，只是 CurrentNodes 为空；
 			// 只有真的有节点在跑时答复才和「先等这一轮结束」冲突。

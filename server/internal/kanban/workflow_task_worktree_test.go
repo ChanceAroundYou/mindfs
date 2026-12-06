@@ -30,6 +30,10 @@ func (r *gitWorkflowRunner) CreateTaskWorktreeFrom(ctx context.Context, rootID, 
 	return WorktreeInfo{RootID: rootID, Path: target}, nil
 }
 
+func (r *gitWorkflowRunner) PruneTaskWorktrees(ctx context.Context, rootID string) error {
+	return gitview.PruneWorktrees(ctx, r.rootPath)
+}
+
 func newTaskWorktreeService(t *testing.T, mainDir string) (*Service, fs.RootInfo, *TaskStore) {
 	t.Helper()
 	root := fs.NewRootInfo("wt-root", "wt-root", mainDir)

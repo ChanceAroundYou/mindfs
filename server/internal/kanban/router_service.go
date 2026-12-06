@@ -77,6 +77,17 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 		} else if n > 0 {
 			log.Printf("[router] recover.applying root=%s count=%d", rootID, n)
 		}
+		// 上面只处理了用户留言那一类；startup_reconcile 等事件决策可能停在
+		// applying 且对应事件已经被清掉（#158），replay 永远不会来。给 5 分钟
+		// 宽限期，让启动时仍在飞的回合落定，再回收确定没有 replay 的行。
+		if mode == RouterModeCoordinate {
+			deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")
+			if err != nil {
+				log.Printf("[router] recover.sweep.error root=%s err=%v", rootID, err)
+			} else if deleted > 0 || failed > 0 {
+				log.Printf("[router] recover.sweep root=%s deleted=%d failed=%d", rootID, deleted, failed)
+			}
+		}
 		cancel()
 	}
 	if mode == RouterModeCoordinate {
@@ -442,26 +453,6 @@ func (rs *RouterService) applyRoute(ctx context.Context, decision *RouterDecisio
 		return fmt.Errorf("activity service: %w", err)
 	}
 	return svc.ApplyRouteActions(ctx, decision)
-}
-
-func (rs *RouterService) agent() RouterAgent {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	rs.service.mu.Lock()
-	defer rs.service.mu.Unlock()
-	return rs.service.routerAgent
-}
-
-func (rs *RouterService) taskStore() *TaskStore {
-	if rs == nil || rs.service == nil {
-		return nil
-	}
-	store, err := rs.service.taskStore(rs.rootID)
-	if err != nil {
-		return nil
-	}
-	return store
 }
 
 // newRouterToolEnv 装配一轮的工具环境。collector 必须是本轮新建的：写工具只

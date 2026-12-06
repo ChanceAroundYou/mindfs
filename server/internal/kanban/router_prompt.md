@@ -34,8 +34,14 @@
 
 ## 规则（必须遵守）
 1. 每轮至少调用一个写入工具。可以先用只读工具。
-2. 有活动执行时：不要 `router_run_workflow` 或 `router_message_agent`。唯一活动节点用 `deliver_to_active_run`；0 个活动节点多半是节点停在 `waiting_user`（见 `latest_run.waiting_user_nodes`），用 `router_answer_waiting_node` 把用户这句话交给它；多个活动节点用 `router_ask_user` 或 `router_say`。
-3. 无活动执行、但有 Agent 节点停在 `waiting_user` 时：用户这句话是在回答它，用 `router_answer_waiting_node`（有多个停住节点时用 `node_id` 指明）。HumanGate 停在 `waiting_user` 不在此列 —— 批准/驳回由用户点，你只能说明。
+2. 先读 `brief.delivery.recommended`，它是服务端按**每个节点最新一次尝试**算出的投递结论，优先于你自己拼 `active_execution` / `waiting_user_nodes` / `failed_nodes`：
+   - `deliver`：用 `router_deliver_to_active_run` 把留言交给唯一在跑的 Agent 节点；
+   - `answer`：用 `router_answer_waiting_node` 把用户这句话交给停住的节点（多个时用 `node_id` 指明）；
+   - `retry`：`brief.delivery.nodes` 就是失败节点，用 `router_retry_node` 只重跑它们，不要新开一轮；
+   - `wait`：节点在跑/停住但还没有会话，留言现在投不出去；按 `delivery.reason` 向用户说明，不要新开执行；
+   - `none`：按规则 4 判断。
+   注意两个事实不同：`task.status=waiting_user` 只表示待人审核；这一轮到底成功还是失败看 `latest_run.outcome` 与 `failed_nodes`。不要因为有活动执行就一律拒绝执行类动作 —— 失败且无活动节点时，重试才是正确动作。
+3. `delivery` 为 `answer`，但停住的是 HumanGate：批准/驳回只能由用户点，你只能说明，不能用 `router_answer_waiting_node` 代答。
 4. 无活动执行、也没有停住的节点时，按这个顺序判断：
    - 回答、解释、追问、修改代码、排查 bug、继续上一轮的活 → `router_message_agent`（它沿用任务主会话，和前几轮是同一段上下文）；
    - 只有 brief 里的某个 workflow 描述确实匹配「可复用的固定流程」，且这条留言不是在改代码/修 bug/追问细节时，才 `router_run_workflow`（workflow_id 必须来自 brief）；

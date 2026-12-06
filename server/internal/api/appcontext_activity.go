@@ -36,13 +36,13 @@ func (s *AppContext) RunDirectActivityWithAgent(ctx context.Context, task kanban
 	if body == "" {
 		return "", errors.New("message body required")
 	}
-	key, agentName, err := s.ensureDirectSession(ctx, task, agentOverride)
+	key, agentName, runtimeRoot, err := s.ensureDirectSession(ctx, task, agentOverride)
 	if err != nil {
 		return "", err
 	}
 	req := workflowTurnRequest{
 		RootID:          task.RootID,
-		RuntimeRootPath: strings.TrimSpace(task.WorktreePath),
+		RuntimeRootPath: runtimeRoot,
 		SessionKey:      key,
 		SessionName:     s.sessionTitle(task.RootID, key),
 		Agent:           agentName,
@@ -138,12 +138,31 @@ func (s *AppContext) taskModelFor(agentName string) string {
 // Agent（换 Agent 会丢上下文连续性），新会话才按默认值选。
 //
 // 会话建不出来时这一轮显式失败，绝不静默吞掉用户的留言。
-func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, agentOverride string) (string, string, error) {
+func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, agentOverride string) (string, string, string, error) {
 	override := strings.TrimSpace(agentOverride)
 	if override != "" && !s.agentUsable(override) {
-		return "", "", fmt.Errorf("Agent %q 不可用，请先在「Agent 配置」里安装并启用", override)
+		return "", "", "", fmt.Errorf("Agent %q 不可用，请先在「Agent 配置」里安装并启用", override)
 	}
 	uc := &usecase.Service{Registry: s}
+	runtimeRoot := strings.TrimSpace(task.WorktreePath)
+	// 最近一轮 workflow 的节点会话优先：节点各自绑着工作目录，续聊回到主会话
+	// 会同时丢掉上下文和 worktree。显式选择 Agent 时尊重显式选择，不劫持。
+	if override == "" && s.Kanban != nil {
+		if workerKey, workerRoot, ok, werr := s.Kanban.LatestWorkflowWorkerSession(ctx, task.RootID, task.ID); werr == nil && ok {
+			if existing, _, gerr := uc.GetSession(ctx, usecase.GetSessionInput{RootID: task.RootID, Key: workerKey}); gerr == nil && existing != nil {
+				agentName := strings.TrimSpace(session.InferAgentFromSession(existing))
+				if agentName == "" {
+					agentName = s.defaultAgent()
+				}
+				if agentName != "" {
+					if workerRoot == "" {
+						workerRoot = runtimeRoot
+					}
+					return workerKey, agentName, workerRoot, nil
+				}
+			}
+		}
+	}
 	key := strings.TrimSpace(task.MainSessionKey)
 	if key != "" {
 		if existing, _, err := uc.GetSession(ctx, usecase.GetSessionInput{RootID: task.RootID, Key: key}); err == nil && existing != nil {
@@ -157,9 +176,9 @@ func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, 
 				agentName = s.defaultAgent()
 			}
 			if agentName == "" {
-				return "", "", errNoDirectAgent
+				return "", "", "", errNoDirectAgent
 			}
-			return key, agentName, nil
+			return key, agentName, runtimeRoot, nil
 		}
 	}
 	agentName := override
@@ -167,7 +186,7 @@ func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, 
 		agentName = s.defaultAgent()
 	}
 	if agentName == "" {
-		return "", "", errNoDirectAgent
+		return "", "", "", errNoDirectAgent
 	}
 	name := strings.TrimSpace(task.Name)
 	if name == "" {
@@ -184,12 +203,12 @@ func (s *AppContext) ensureDirectSession(ctx context.Context, task kanban.Task, 
 		},
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	s.BroadcastSessionMetaUpdated(task.RootID, created)
 	s.BroadcastSessionCreated(task.RootID, created)
 	if err := s.Kanban.SetTaskMainSessionKey(ctx, task.RootID, task.ID, created.Key); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return created.Key, agentName, nil
+	return created.Key, agentName, runtimeRoot, nil
 }

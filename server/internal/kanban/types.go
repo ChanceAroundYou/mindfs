@@ -264,6 +264,9 @@ const (
 	ContinueRequestQueued   = "queued"
 	ContinueRequestBlocked  = "blocked"
 	ContinueRequestConsumed = "consumed"
+	// ContinueRequestNeedsUser：留言绑定的节点失败/取消，留言没送达但也没有
+	// 被吞掉。卡片会提示用户；重试该节点时重新绑到新尝试，成功后再投递。
+	ContinueRequestNeedsUser = "needs_user"
 	// ContinueRequestPendingPhase：留言到达时该任务已绑定 WorkflowRun，但当前
 	// 没有任何活动的 Agent NodeRun。D3 规定这种留言开启新的执行阶段；新阶段的
 	// 触发不在 comment binding 这一包里实现，所以先显式停在 pending_phase，

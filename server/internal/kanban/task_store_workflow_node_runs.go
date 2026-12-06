@@ -67,6 +67,28 @@ func (s *TaskStore) SetWorkflowNodeRunNotBefore(ctx context.Context, id, notBefo
 	return err
 }
 
+// LatestWorkflowWorkerSession 找这个任务最近一次真正跑过 Agent 的节点会话。
+//
+// message_agent 默认投给它：节点各有 worktree，续聊必须回到那个会话与目录，
+// 只投任务主会话会让上下文与工作目录都断掉。没有带会话的节点时返回 ok=false，
+// 调用方回落到任务主会话。
+func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error) {
+	node, err := scanWorkflowNodeRun(s.db.QueryRowContext(ctx,
+		`SELECT `+workflowNodeRunColumnsQualified+`
+		 FROM workflow_node_runs nr
+		 JOIN workflow_runs wr ON wr.id = nr.run_id
+		 WHERE wr.task_id = ? AND nr.session_key <> ''
+		 ORDER BY nr.updated_at DESC, nr.id DESC LIMIT 1`,
+		strings.TrimSpace(taskID)))
+	if err != nil {
+		if errors.Is(err, ErrWorkflowNodeRunNotFound) {
+			return NodeRun{}, false, nil
+		}
+		return NodeRun{}, false, err
+	}
+	return *node, true, nil
+}
+
 // WorkflowNodeRunBySessionKey 找这个任务下某会话当前绑定的活动 NodeRun。
 // ask_user 事件只带 session_key；工作流节点的提问卡要靠它绑定 run/node 证据。
 func (s *TaskStore) WorkflowNodeRunBySessionKey(ctx context.Context, taskID, sessionKey string) (NodeRun, error) {

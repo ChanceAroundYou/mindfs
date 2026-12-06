@@ -266,7 +266,7 @@ func TestWorkflowRuntimeExplicitRetryLinksNewAttemptWithoutMutatingEvidence(t *t
 		t.Fatalf("original status = %q, want fail", orig.Status)
 	}
 	originalOutput := orig.Output["error"]
-	if _, err := (&OutboxService{Store: store}).RecordComment(ctx, ContinueRequestRecord{
+	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-retry", TaskID: task.ID, CommentID: "c-orig", RootID: root.ID,
 		NodeRunID: orig.ID, SessionKey: orig.SessionKey, Message: "原始留言", Author: "user",
 	}); err != nil {

@@ -65,7 +65,7 @@ func TestResolveNodeRunKeepsLegacyOutboxRowsReadable(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	outbox := &OutboxService{Store: store}
-	req, err := outbox.RecordComment(ctx, ContinueRequestRecord{
+	req, err := outbox.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		TaskID: "resolve-legacy-task", CommentID: "c-legacy", RootID: root.ID,
 		NodeRunID: "nr-legacy", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
 	})
@@ -109,7 +109,7 @@ func TestResolveNodeRunPrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 		TaskEvent{ID: "resolve-collide-event", TaskID: "resolve-collide-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if _, err := (&OutboxService{Store: store}).RecordComment(ctx, ContinueRequestRecord{
+	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		TaskID: "resolve-collide-task", CommentID: "c-collide", RootID: root.ID,
 		NodeRunID: "nr-collide", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
 	}); err != nil {

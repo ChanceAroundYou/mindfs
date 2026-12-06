@@ -7426,11 +7426,12 @@ groups:
       - server/internal/api/http_tasks_finish_teardown.go
     tests:
       - server/internal/kanban/service_outbox_test.go
+      - server/internal/kanban/service_outbox_legacy_test.go
       - server/internal/kanban/service_recover_test.go
       - server/internal/kanban/service_recover_startup_test.go
     anchors:
       - 'server/internal/agent/types/session_type.go:type SteerCapability interface'
-      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) RecordComment'
+      - 'server/internal/kanban/service_outbox.go:func (o *OutboxService) GetRequest(ctx context.Context, id string) (ContinueRequestRecord, error)'
       - 'server/internal/kanban/service_recover_startup.go:func (s *Service) RecoverOnStartupForRoot'
       - 'server/app/workspace_build.go:services.Kanban.RecoverOnStartupForRoot(m.ctx, root.ID, probe)'
   # ── 看板多 worktree WriterGate（WP-04 A4 子 slice，仅 gate）─────────────
@@ -7851,7 +7852,7 @@ groups:
     kind: feature
     symptom: "看板任务迁移到工作流后只有一条 Run：完成/失败后不能重跑或换工作流；同一节点被并发触发时可能启动第二个 agent turn；重启后 NodeRun 的 session 绑定丢失，旧留言绑定的 NodeRun 解析不到。"
     why: "三件必须保留：① NodeRun 唯一键 `(run_id,node_id,loop_path,iteration,attempt)` 的 claim 必须单语句原子（INSERT ... ON CONFLICT DO NOTHING + RowsAffected），输家回读原行，Runner 绝不在事务内调用；② canonical NodeRun 身份是 `workflow_node_runs`，WP-03 的 `node_runs` 影子行只读兜底，`ResolveNodeRun`/`GetNodeRun` 先查 canonical，旧留言与恢复数据不得因新表而读不到；③ D14 用户决策为「保留终态历史、每任务至多一个非终态 Run」，`workflow_runs` 必须去掉 `UNIQUE(task_id)` 并重建迁移，创建新 Run 只有当前绑定 Run 已终态才允许。"
-    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；`TaskStore.PostComment` 与 `OutboxService.RecordComment` 两个 writer 的合并留给留言绑定任务，本组不静默改语义。"
+    boundary: "只覆盖 Workflow Runtime 的持久层（claim、NodeRun 身份解析、Run 历史迁移）。Agent 节点执行器见 G-LD；driver 触发/取消、Condition/Loop/HumanGate 调度、HumanGate 留言绑定在本组后续实现完成前不声明；留言队列已收敛到 `TaskStore.PostComment` 单写入口，`OutboxService.RecordComment` 旧路径已删除，本组不再保留第二套写语义。"
     files:
       - server/internal/kanban/task_store_workflow_runs.go
       - server/internal/kanban/task_store_workflow_node_runs.go
@@ -8433,6 +8434,7 @@ groups:
       - server/cmd/mindfs-server/main.go
       - server/app/server.go
       - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_accessors.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/router_session_store.go
       - server/internal/kanban/router_tools.go
@@ -21375,3 +21377,135 @@ groups:
     anchors:
       - 'web/src/components/common/markdownUtils.ts:function normalizeDisplayMathDelimiters'
       - 'web/src/components/common/markdownUtils.ts:return normalizeDisplayMathDelimiters(rewritten)'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-VZ
+    title: Router 工具同轮形状约束与 Brief 投递事实
+    kind: fix
+    symptom: "Router 把 ask_user 和 message_agent/run_workflow 放进同一轮时整轮被 rejected，用户只看到一句 say、实际执行全部丢失；Brief 的 waiting_user_nodes 把上一轮停住的节点和这一轮已失败的节点同时列出来；运行中但还没建会话的节点被报成「没有活动执行」；「max_actions」被误读成任务级预算。"
+    why: "必须保留：① ask_user 的组合约束在工具调用时就返回错误，模型同一回合内改口，而不是回合结束整轮 rejected；silent 仍按快照归一丢弃，避免丢业务动作。② max_actions 字段保留一版兼容，新增 max_actions_per_turn，错误文案写明「本回合/下一回合」。③ waiting / failed 节点按每个节点的最新一次尝试计算，不能把历史行全部收集；latest_run.outcome 是 Run 自己的结果，与 task.status 分开。④ 运行中无会话的 Agent 仍列入 current_nodes 并标 session_present=false，delivery / 工具闸门据此拒绝投递；清空 current_nodes 会让 Router 误以为没有活动执行而新开一轮。⑤ delivery 由服务端按最新事实算出 deliver/answer/retry/wait/none，避免模型自己拼三份互相矛盾的状态。"
+    boundary: "只改 Router 的工具闸门、Brief 组装与提示词；不改 WorkflowRun/NodeRun 的落库语义，不改 outbox 结算，不改任务状态投影。silent 归一既有的行为不变；HumanGate 仍只能由人审批。"
+    files:
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_prompt.md
+      - docs/superpowers/plans/2026-12-05-router-delivery-contract.md
+    tests:
+      - server/internal/kanban/router_tools_shape_test.go
+      - server/internal/kanban/router_brief_delivery_test.go
+      - server/internal/kanban/router_r0_guard_test.go
+    anchors:
+      - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
+      - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
+      - 'server/internal/kanban/router_tools.go:if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {'
+      - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
+      - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
+      - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
+      - 'server/internal/kanban/router_brief_views.go:Outcome:            ProjectStatusFromRun(&projected),'
+      - 'server/internal/kanban/router_brief_views.go:func briefDelivery(brief *SituationBrief) *RouterBriefDelivery'
+      - 'server/internal/kanban/router_tools_delivery.go:"无法转交：活动 Agent 节点还没有会话'
+      - 'server/internal/kanban/router_tools_shape_test.go:func TestRouterCollectorRejectsAskUserWithExecution'
+      - 'server/internal/kanban/router_brief_delivery_test.go:func TestBriefWaitingNodesUseLatestAttempt'
+  - id: G-WA
+    title: 完成契约零缺口时复核 uncertain 按 contract_unknown 收尾
+    kind: fix
+    symptom: "任务所有完成条件都成立，Router 却收到「还有 0 项完成条件不成立」，于是反复让节点补做或把任务交还用户。"
+    why: "必须保留：复核回合正常返回、但结论是 uncertain 且没有任何 findings 与证据缺口时，旧逻辑一律 block。报告里没有缺口，阻塞文案就只剩「还有 0 项」，既自相矛盾又让 Router 无法行动。现在只对 trusted（输出可解析）的不确定结论放行，并以 completion-verifier-unknown:<decision> 系统行留下 contract_unknown 痕迹；读不懂的复核输出保持 fail-closed。"
+    files:
+      - server/internal/kanban/service_completion_verifier_turn.go
+      - server/internal/kanban/acceptance_items_test.go
+    tests:
+      - server/internal/kanban/service_completion_verifier_test.go
+    anchors:
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, summary, verdict string, findings []string, trusted bool) error'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:if trusted && len(findings) == 0 && len(gaps) == 0 {'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"completion-verifier-unknown:"+decision.ID'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:"独立复核无法判定，但没有可定位的证据缺口；按完成收尾（contract_unknown）。"'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierWellFormedUncertainWithoutGapsCompletes'
+      - 'server/internal/kanban/service_completion_verifier_test.go:func TestVerifierUntrustedUncertainStillBlocks'
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WC
+    title: 任务 worktree 目录丢失时在 prepare 阶段自动重建
+    kind: fix
+    symptom: "任务勾了 worktree，目录被外部清掉后，首页/节点一执行就报「worktree 目录已不存在，点重建」；Router 与自动化路径没有这个按钮，任务因此无法继续。活库 55 条 active 登记里只有 task-135 的目录还在。"
+    why: "必须保留：① prepare（ensureTaskWorktreeReady）遇到路径不可用就自动重建，不再要求用户点按钮；② 不替用户丢代码——先 git worktree prune 清掉陈旧登记，再尝试认领仍存在的同名分支（内容留在分支上），只有分支确实没了才按原建树语义新建；③ 显式 RebuildTaskWorktree 复用同一 helper，自动/手动行为一致；④ 重建失败时清掉陈旧路径，卡片不再指向已删除目录。"
+    boundary: "只改任务 worktree 的失效重建路径；不碰节点级 worktree、收尾合并与 WorktreeGate。"
+    files:
+      - server/internal/kanban/service_worktree.go
+      - server/internal/gitview/worktree_remove.go
+      - server/internal/api/appcontext_worktree.go
+      - server/internal/kanban/workflow_task_worktree_test.go
+    tests:
+      - server/internal/kanban/service_worktree_autorebuild_test.go
+    anchors:
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) rebuildDeletedTaskWorktree(ctx context.Context, store *TaskStore, task Task) (Task, error)'
+      - 'server/internal/kanban/service_worktree.go:type worktreePruner interface {'
+      - 'server/internal/kanban/service_worktree.go:func (s *Service) commitCreatedTaskWorktree(ctx context.Context, store *TaskStore, task Task, wt WorktreeInfo) (Task, error)'
+      - 'server/internal/gitview/worktree_remove.go:func PruneWorktrees(ctx context.Context, mainDir string) error'
+      - 'server/internal/api/appcontext_worktree.go:func (s *AppContext) PruneTaskWorktrees(ctx context.Context, rootID string) error'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRebuildsDeletedWorktreeOnTheSameBranch'
+      - 'server/internal/kanban/service_worktree_autorebuild_test.go:func TestPrepareRecreatesWorktreeWhenBranchWasDeletedToo'
+  - id: G-WD
+    title: 启动时回收没有 replay 的 applying 决策
+    kind: fix
+    symptom: "进程重启后，startup_reconcile 一类决策会永远停在 applying（#158 的 rdec_5e7b4279e477356d 从 2026-12-05T10:59:22Z 起一直是），对应事件已被清掉，replay 永远不会来，界面一直显示「应用中断」。"
+    why: "必须保留：① 启动恢复在 coordinate 模式补一次带 5 分钟宽限的清扫；② 无动作、未推进、无会话的行删掉，删前清 activity 的 router_decision_id，不留悬空引用；③ 有动作的行不删，只有同 turn 没有 pending/claimed 事件时才标 failed——还有事件的行留给 replay，提前判死会丢一次真实推进。"
+    boundary: "只回收 status=applying 且超过宽限期的行；done/failed 行与仍在飞的新行不动。"
+    files:
+      - server/internal/kanban/router_store_sweep.go
+      - server/internal/kanban/router_service.go
+    tests:
+      - server/internal/kanban/router_decision_sweep_test.go
+    anchors:
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) SweepStaleInterruptedDecisions(ctx context.Context, olderThan time.Duration, reason string) (deleted, failed int64, err error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) hasReplayableEvent(ctx context.Context, taskID, turnID string) (bool, error)'
+      - 'server/internal/kanban/router_store_sweep.go:func (s *RouterStore) deleteDecisionClearingActivities(ctx context.Context, id string) (bool, error)'
+      - 'server/internal/kanban/router_service.go:deleted, failed, err := rs.store.SweepStaleInterruptedDecisions(ctx, 5*time.Minute, "interrupted: no replayable event")'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepDeletesOrphanedEmptyApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepMarksOrphanedActionDecisionFailed'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepLeavesReplayableApplyingDecision'
+      - 'server/internal/kanban/router_decision_sweep_test.go:func TestStartupSweepIgnoresRecentApplyingDecision'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WE
+    title: 留言投递失败可见化：needs_user 卡片、重试重绑与空闲阶段绑定
+    kind: fix
+    symptom: "用户留言经 deliver_to_active_run 排队后，绑定的节点失败/取消，留言被静默标成 blocked：没有提示卡，用户以为留言已送达；空闲阶段发在任务上的留言一直 pending_phase，下一轮永远收不到；message_agent 续聊只回任务主会话，丢掉 workflow 节点的上下文与 worktree。"
+    why: "必须保留：① 绑定节点失败/取消时留言转 needs_user，并出一张 needs_you 卡片（含条数与「重试会带走」提示），绝不静默 blocked；投递失败区分「未发送」（工作区/写锁不可用，整批 needs_user 可重试）与「结果未知」（Send 报错，仅该条 delivery_failed、不自动重发，其后未尝试的留言仍 needs_user），不能再把没发出去的留言记成投递失败或 blocked；② 重试节点真正拿到会话后，把同 run+node 历史尝试上的 needs_user 留言重绑到新尝试，成功结束即按原 FIFO 投递；③ 空闲阶段的 pending_phase 留言在下一节点拿到会话、且同 run 只有一个活动节点时绑定，多个节点并发时不扇出；④ message_agent/直连续聊默认回到最近一次 workflow 节点会话与其 worktree，显式选 Agent 时不劫持。"
+    boundary: "留言队列只有一个写入口（TaskStore.PostComment）和一个投递实现（workflow_comments.go）；旧的 OutboxService.RecordComment/Consume/DrainAfterNodeRun 与生产路径重叠、接线会双发，已删除，只保留恢复读取。"
+    files:
+      - server/internal/kanban/workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/task_store_workflow_comment_rebind.go
+      - server/internal/kanban/workflow_executor.go
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/service_workflow_worker.go
+      - server/internal/api/appcontext_activity.go
+    tests:
+      - server/internal/kanban/workflow_comment_needs_user_test.go
+      - server/internal/kanban/workflow_comments_test.go
+      - server/internal/kanban/workflow_review_fixes_test.go
+      - server/internal/kanban/workflow_worker_session_test.go
+      - server/internal/api/session_created_broadcast_test.go
+      - server/internal/api/task_session_naming_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error'
+      - 'server/internal/kanban/workflow_comments.go:func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *TaskStore, taskID string, nodeRun NodeRun, sessionKey string) error'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/task_store_workflow_comment_rebind.go:func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error)'
+      - 'server/internal/kanban/workflow_executor.go:if err := s.attachCommentsToStartedAttempt(ctx, store, run.TaskID, nodeRun, key); err != nil {'
+      - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'
+      - 'server/internal/kanban/service_workflow_worker.go:func (s *Service) LatestWorkflowWorkerSession(ctx context.Context, rootID, taskID string) (sessionKey, worktreePath string, ok bool, err error)'
+      - 'server/internal/api/appcontext_activity.go:if workerKey, workerRoot, ok, werr := s.Kanban.LatestWorkflowWorkerSession(ctx, task.RootID, task.ID); werr == nil && ok {'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestRetryAttemptRebindsNeedsUserComments'
+      - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestPendingPhaseCommentBindsWhenNextNodeGetsSession'
+      - 'server/internal/kanban/workflow_worker_session_test.go:func TestLatestWorkflowWorkerSessionFollowsMostRecentNodeAttempt'

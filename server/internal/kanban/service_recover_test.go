@@ -13,7 +13,7 @@ func (f fakeSessionProbe) Probe(sessionKey string) (bool, bool) { return f.found
 func TestRecover_DeterminableResumesOriginalSession(t *testing.T) {
 	store, o := newOutbox(t)
 	ctx := context.Background()
-	if _, err := o.RecordComment(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"}); err != nil {
+	if _, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"}); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := RecoverOnStartup(ctx, store, fakeSessionProbe{found: true, resumable: true})
@@ -32,7 +32,7 @@ func TestRecover_DeterminableResumesOriginalSession(t *testing.T) {
 func TestRecover_UndeterminableMarksUnknownNoReplay(t *testing.T) {
 	store, o := newOutbox(t)
 	ctx := context.Background()
-	rec, _ := o.RecordComment(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
+	rec, _ := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
 	plan, err := RecoverOnStartup(ctx, store, fakeSessionProbe{found: true, resumable: false})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestRecover_UndeterminableMarksUnknownNoReplay(t *testing.T) {
 	}
 	// 无探针时同样 unknown。
 	store2, o2 := newOutbox(t)
-	rec2, _ := o2.RecordComment(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
+	rec2, _ := o2.recordLegacyCommentForTest(ctx, ContinueRequestRecord{ID: "cr1", TaskID: "t1", CommentID: "c1", NodeRunID: "nr1", SessionKey: "sess1", Message: "hello", Author: "user"})
 	plan2, err := RecoverOnStartup(ctx, store2, nil)
 	if err != nil {
 		t.Fatal(err)
