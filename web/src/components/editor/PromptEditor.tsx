@@ -39,14 +39,6 @@ export type PromptEditorProps = {
    * 单行状态下正文要把这块让出来，否则字会压在控件上；多行本来就走整宽。
    */
   extraControlsExtraInset?: number;
-  /**
-   * 控件行（agent/工作流选择器 + 附件 + 发送）放到编辑区下方独立一行。
-   *
-   * 不叠在正文底部：正文不再需要预留 44px 底部内边距，所以单行仍是 44px、
-   * 逐行自然增高，不会出现「至少两行」或底部常驻空行；控件行位置只随内容
-   * 增长整体下移，不随行数切换重排。任务面板开启它，其他用法保持原样。
-   */
-  controlRowBelow?: boolean;
   /** 测试/定位用：挂在最外层容器上。 */
   containerTestId?: string;
   /** 测试/定位用：挂在发送按钮上。 */
@@ -79,7 +71,6 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
     accentColor,
     extraControls,
     extraControlsExtraInset = 0,
-    controlRowBelow = false,
     containerTestId,
     sendTestId,
     sendLabel,
@@ -122,13 +113,11 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
   }, [value, resetKey, syncEditorHeight]);
 
   const canSend = !sending && !sendDisabled;
-  // 控件行叠在正文右下角（默认布局）时，多一个按钮就把单行右侧留位加宽，
-  // 否则文字会压在控件上；控件行放到下方独立一行时正文整宽可用，
-  // 不需要右侧/底部留位。
-  const multilineLayout = !controlRowBelow && isMultiLine;
-  const insets = controlRowBelow
-    ? { rightInset: 14, topInset: 0, bottomInset: 12 }
-    : composerEditorInsets(multilineLayout, (extraControls ? 132 : 96) + extraControlsExtraInset);
+  // 与对话输入框同一套布局：控件集合绝对定位在右下角，单行时正文在右侧让出
+  // 控件宽度（rightInset 大、bottomInset 小）；一旦折行控件沉到底部，正文改为
+  // 整宽、只在底部让出控件高度。多一个按钮就加宽单行右侧留位，否则文字会压在
+  // 控件上。inset 数值只从 useComposerEditorHeight 取，不在两处各抄一份。
+  const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);
 
   // 发送入口同步从编辑器读最新文本：内容经 onChange 异步进父 state，
   // 快打后立刻发送时父 value 还是旧值。按钮点击与回车共用这一条。
@@ -203,7 +192,6 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
         rightInset={insets.rightInset}
         topInset={insets.topInset}
         bottomInset={insets.bottomInset}
-        autoGrow={controlRowBelow}
         onEnter={handleEnter}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -217,24 +205,25 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
           requestAnimationFrame(syncEditorHeight);
         }}
       />
-      {controlRowBelow ? (
-        <div
-          data-testid="composer-control-row"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", padding: "0 6px 6px 6px" }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "2px", minWidth: 0, overflow: "hidden" }}>
-            {extraControls}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "2px", flexShrink: 0 }}>
-            {actionButtons}
-          </div>
-        </div>
-      ) : (
-        <div style={{ position: "absolute", right: "6px", bottom: "6px", display: "flex", alignItems: "center", gap: "2px", zIndex: 3 }}>
-          {extraControls}
-          {actionButtons}
-        </div>
-      )}
+      {/* 控件集合与对话输入框同形：绝对定位在容器右侧，单行时垂直居中于文本行，
+          折行后沉到底部。右侧留位由 rightInset 让出，底部留位由 bottomInset 让出
+          —— 没有独立控件行，也没有常驻空行。 */}
+      <div
+        style={{
+          position: "absolute",
+          right: "6px",
+          bottom: isMultiLine ? "6px" : "50%",
+          transform: isMultiLine ? "none" : "translateY(50%)",
+          display: "flex",
+          alignItems: "center",
+          gap: "2px",
+          zIndex: 3,
+          transition: "all 0.2s cubic-bezier(0.4, 0, 0, 2, 1)",
+        }}
+      >
+        {extraControls}
+        {actionButtons}
+      </div>
     </div>
   );
 });

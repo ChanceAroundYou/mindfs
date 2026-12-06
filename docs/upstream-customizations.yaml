@@ -11785,6 +11785,7 @@ groups:
       - web/src/components/task/useRunViewEntry.ts
       - web/src/components/task/useSupervisionEntry.ts
       - web/src/components/task/useComposerBottomPin.ts
+      - web/src/components/task/useComposerKeyboardReveal.ts
       - web/src/shared/sendShortcut.ts
       - web/src/hooks/useMobileKeyboard.ts
       - web/src/components/task/conversationScroll.ts
@@ -11881,6 +11882,9 @@ groups:
       - 'web/src/components/task/useComposerBottomPin.ts:export const COMPOSER_PIN_PX = 48;'
       - 'web/src/components/task/useComposerBottomPin.ts:if (!delta || !pinned) return;'
       - 'web/src/components/task/ConversationView.tsx:useComposerBottomPin(composerRef, scrollAnchorRef);'
+      - 'web/src/components/task/useComposerKeyboardReveal.ts:export function useComposerKeyboardReveal('
+      - 'web/src/components/task/useComposerKeyboardReveal.ts:const shrank = height < lastHeight;'
+      - 'web/src/components/task/ConversationView.tsx:useComposerKeyboardReveal(composerRef, scrollAnchorRef);'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<RunImmediatelyControl'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<WorkflowSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:extraControlsExtraInset={128}'
@@ -21202,8 +21206,8 @@ groups:
   - id: G-VU
     title: "任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择"
     kind: feature
-    symptom: "任务留言输入栏的控件行叠在正文右下角，单行→折行时正文内边距切换导致布局跳变；若改为预留控件行高度则输入框至少两行、底部常驻空行。Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
-    why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；输入栏单/多行内边距切换会让首行高度塌陷；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
+    symptom: "任务留言输入栏先后试过两种错误布局：预留 44px 底部控件行（单行也至少两行、底部常驻空行），以及把控件放到编辑区下方独立一行（控件与正文分列左右）。普通会话输入框的既有布局是控件组绝对定位在右下角、单行时正文右侧让位、折行后控件沉底。手机软键盘弹起时输入区与下方「执行详情 / 监管记录」还会被键盘盖住。Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
+    why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；任务输入栏必须复用普通会话的同一套 inset 计算（useComposerEditorHeight / composerEditorInsets）与右下角控件组，另造预留行或独立控件行都会破坏单行高度或制造常驻空行；软键盘只改 visualViewport，焦点进入输入区时必须把面板实际底部（输入框 + 胶囊）滚进可视区，不能用固定高度补偿；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
     files:
       - "docs/superpowers/plans/2026-12-04-task-panel-composer-controls.md"
       - server/internal/api/appcontext_activity.go
@@ -21232,9 +21236,9 @@ groups:
     tests:
       # 后端：留言 agent 覆盖落库并传给 direct executor；无 override 保持旧路径；dispatch 从 payload 恢复。
       - server/internal/kanban/activity_agent_override_test.go
-      # 前端：胶囊合并、输入栏控件行常驻下方独立行、Router 会话跳转、agent 选择器串线（含既有回归测试同步）。
+      # 前端：胶囊合并、输入栏控件组内联右侧（复用普通会话 inset）、Router 会话跳转、agent 选择器串线（含既有回归测试同步）。
       - web/tests/task-completion-checklist.test.mjs
-      - web/tests/task-composer-control-row-below.test.mjs
+      - web/tests/task-composer-inline-controls.test.mjs
       - web/tests/task-router-session-jump.test.mjs
       - web/tests/task-agent-override.test.mjs
       - web/tests/task-activity-composer.test.mjs
@@ -21246,9 +21250,10 @@ groups:
     anchors:
       - 'web/src/components/task/TaskInspectEntries.tsx:const [openSection, setOpenSection] = useState<InspectSection | null>(null);'
       - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
-      - 'web/src/components/editor/PromptEditor.tsx:controlRowBelow?: boolean;'
-      - 'web/src/components/editor/PromptEditor.tsx:data-testid="composer-control-row"'
-      - 'web/src/components/editor/TokenEditor.tsx:autoGrow?: boolean;'
+      - 'web/src/components/editor/PromptEditor.tsx:const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);'
+      - 'web/src/components/editor/PromptEditor.tsx:bottom: isMultiLine ? "6px" : "50%",'
+      - 'web/src/components/task/ActivityInput.tsx:extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}'
+      - 'web/src/components/editor/TokenEditor.tsx:const isSingleLine = bottomInset <= 12;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'
       - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
       - 'web/src/components/task/ConversationView.tsx:agentChoice'

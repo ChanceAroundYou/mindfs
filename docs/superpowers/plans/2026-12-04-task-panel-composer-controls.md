@@ -18,11 +18,12 @@
 1. `TaskInspectEntries`：去掉「完成证据」胶囊；展开「执行详情」时在其内容末尾
    追加完成证据清单（仍以 `loaded && present` 为条件）。`InspectSection` 收敛为
    `run | supervision`。
-2. 任务输入栏（`PromptEditor` 的 `controlRowBelow` + `TokenEditor` 的 `autoGrow`）：
-   控件行（Agent + 工作流 + 附件 + 发送）放到编辑区下方独立一行。正文整宽、
-   单行 44px 起随内容自然增高，不预留底部空白，编辑区内部不再叠控件。
-   首版用「从第一行起预留 44px 控件条」**已废弃**：输入框变成至少两行、底部
-   常驻空行。其它使用 PromptEditor 的入口保持原布局。
+2. 任务输入栏复用普通会话输入框的布局（`useComposerEditorHeight` /
+   `composerEditorInsets`）：控件组（Agent + 工作流 + 附件 + 发送）绝对定位在
+   编辑区右下角，单行时与文本同一行、正文在右侧让出控件宽度；折行后控件沉底，
+   正文整宽、只在底部让出高度。单行仍是 44px，没有常驻空行。
+   前两版「从第一行起预留 44px 控件条」与「控件行放编辑区下方独立一行」**均已
+   废弃**：前者让输入框至少两行，后者把控件与正文分列左右，都不是普通会话的形态。
 3. `TaskDetailPanel` 顶栏加 Router 会话入口：点按 `GET /api/tasks/{id}/router-session`
    取 key，再走既有 `onOpenSession`，视图与普通会话一致；无 Router 会话时按钮
    置灰。入口用会话列表同款 `SessionTypeIcon`（不写文字、不自绘 SVG），可读名称
@@ -34,6 +35,10 @@
    HTTP body → `CreateUserActivityWithAgent` → 用户活动 payload 存储 →
    `beginDirectAgent` / `applyRouteMessageAgent` → `RunDirectActivity`。
    不可用的 agent 显式失败，不静默换人。
+6. 手机软键盘遮挡：`useComposerKeyboardReveal` 在输入区获得焦点、且软键盘让
+   `visualViewport` 变矮时，连续多帧调用 `alignPanelToBottom`，把输入框与下方
+   「执行详情 / 监管记录」一起滚进可视区。只用 visualViewport + 容器实际
+   scrollHeight/clientHeight，不做固定高度补偿。
 
 ## 针对性测试
 
@@ -41,7 +46,8 @@
 |------|----------|
 | `task-completion-checklist.test.mjs` | 完成证据不再单独占胶囊，跟随执行详情展开；无记录不渲染 |
 | `task-supervision-entry.test.mjs` | 始终只有两颗胶囊、同排、互斥 |
-| `task-composer-control-row-below.test.mjs` | 控件行在编辑区下方独立一行；正文不预留底部空白、单行 44px 起自然增高 |
+| `task-composer-inline-controls.test.mjs` | 控件组与普通会话同形：绝对定位右下角、单行 44px、正文右侧让位；无独立控件行 / autoGrow |
+| `composer-bottom-pin.test.mjs` | 输入区聚焦与 visualViewport 变矮时对齐到面板真实底部（输入框 + 胶囊） |
 | `task-router-session-jump.test.mjs` | 顶栏按钮取 key 后复用 onOpenSession；无会话禁用 |
 | `task-agent-override.test.mjs` | 选择透传链路与后端 override 语义 |
 | `activity-service*_test.go` | agent override 进入直接执行 port；空 override 行为不变 |
@@ -49,6 +55,8 @@
 ## 验证
 
 - `make test-web`、`make test`。
-- 手工：任务面板输入单行时编辑区高度与普通输入框一致、随行数自然增高，
-  下方工具条始终独立一行且无空白占位；展开执行详情能看到验收项；
-  Router 入口是会话跳转图标，点开普通会话视图；选择 agent 后发送，活动记录带 agent。
+- 手工：任务面板输入单行时编辑区高度与普通输入框一致、控件与文本同一行；
+  文字排到右半侧时折行、控件沉底且正文不再被遮挡；输入框底部没有常驻空行。
+  手机聚焦输入框、软键盘弹起后，输入框与执行详情/监管记录胶囊都完整可见。
+  展开执行详情能看到验收项；Router 入口是会话跳转图标，点开普通会话视图；
+  选择 agent 后发送，活动记录带 agent。

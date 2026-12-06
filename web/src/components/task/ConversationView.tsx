@@ -11,6 +11,7 @@ import { ScrollToBottomButton } from "../common/ScrollToBottomButton";
 import { alignPanelToBottom, findScrollableAncestor } from "./conversationScroll";
 import { useConversationJumpToLatest } from "./useConversationJumpToLatest";
 import { useComposerBottomPin } from "./useComposerBottomPin";
+import { useComposerKeyboardReveal } from "./useComposerKeyboardReveal";
 import { useWorkflowNames } from "./useWorkflowNames";
 
 export type ConversationMessagesProps = {
@@ -235,6 +236,9 @@ export function ConversationView({
   const composerRef = useRef<HTMLDivElement>(null);
   // 输入区长高时把面板底部钉住：对话内容往上顶，下方胶囊与收尾区不掉出视口。
   useComposerBottomPin(composerRef, scrollAnchorRef);
+  // 手机软键盘只压 visualViewport：焦点进入输入区或键盘弹起时把面板底部
+  // （输入框 + 执行详情/监管记录胶囊）一起滚进可视区，避免被键盘盖住。
+  useComposerKeyboardReveal(composerRef, scrollAnchorRef);
   const initialScrollKeyRef = useRef("");
   // 用户上翻后才出现的「回到底部」：显隐与收敛复用会话时间线那一份。
   const { visible: jumpVisible, jumpToLatest } = useConversationJumpToLatest(scrollAnchorRef, taskId);

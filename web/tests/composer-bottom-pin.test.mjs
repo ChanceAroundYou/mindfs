@@ -57,6 +57,29 @@ test("输入区与胶囊的层级：胶囊排在对话之后，不被输入区�
   assert.doesNotMatch(styles, /\.task-detail-execution\s*\{[^}]*\bposition\s*:/);
 });
 
+test("软键盘弹起时把输入区与下方胶囊一起滚进可视区", () => {
+  const hook = read("../src/components/task/useComposerKeyboardReveal.ts");
+  const view = read("../src/components/task/ConversationView.tsx");
+
+  // 焦点进入输入区（含 Agent / 工作流选择器）就对齐到面板底部。
+  assert.match(hook, /composer\.addEventListener\("focusin", onFocusIn\)/);
+  // 键盘只改 visualViewport：弹起表现为视口变矮，收起时不抢滚动。
+  assert.match(hook, /window\.visualViewport/);
+  assert.match(hook, /const shrank = height < lastHeight;/);
+  assert.match(hook, /if \(focused && shrank\) reveal\(\);/);
+  // 目标是面板容器底部（输入框 + 执行详情/监管记录 + 收尾区），不是只看编辑器。
+  assert.match(hook, /alignPanelToBottom\(anchor\)/);
+  // 键盘动画期间多帧对齐；面板高度稳定后 alignPanelToBottom 是幂等的。
+  assert.match(hook, /export const KEYBOARD_REVEAL_FRAMES = (\d+);/);
+  assert.match(hook, /window\.requestAnimationFrame\(step\)/);
+  // 不做固定高度硬补：几何全部来自容器实际 scrollHeight / clientHeight。
+  assert.doesNotMatch(hook, /\d+px/);
+  // 接线与清理：任务切换后旧输入区不得继续拽滚动条。
+  assert.match(view, /useComposerKeyboardReveal\(composerRef, scrollAnchorRef\);/);
+  assert.match(hook, /view\?\.removeEventListener\("resize", onViewportResize\)/);
+  assert.match(hook, /composer\.removeEventListener\("focusin", onFocusIn\)/);
+});
+
 test("对话面板固定高度 + 居中：打开第一帧就是最终尺寸，不再贴底向上长", () => {
   const shell = read("../src/components/shell/PanelShell.tsx");
   // 旧的贴底锚点（align="end" + 移动端 flex-end 覆盖）已整体删除，
