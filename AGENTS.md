@@ -54,7 +54,7 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test` 
 2. **Interrupt 必须加超时**：SDK 内部用 `context.Background()`，调用方必须包超时。
 3. **静态资源不 embed**：`make install` 拷到 `~/.local/share/mindfs/web/`，改前端需 `make build-web && make install`。
 4. **多账户是配置档，不是安全边界**：API 层不鉴权（用户决策）；`user=` 只分项目/会话/任务库，其余全共享；共享必须用同一份实例（不是同一文件两份实例）；`MetaDir()` 账户私有 vs `SharedMetaDir()` 不看账户。见 `docs/multi-user-prd.md`。
-5. **控制面只在主节点**：账户表/偏好/节点表等在主节点；数据面（项目/会话/任务/文件/agent 池）各机器自有。前端控制面请求用 `controlPath`（不接受 nodeId），数据面用 `appPath/appURL + nodeId`。见 `docs/multi-node-control-plane.md`。
+5. **控制面只在主节点**：账户表/偏好/节点表等在主节点；数据面（项目/会话/任务/文件/agent 池）各机器自有。前端控制面请求用 `controlPath`（不接受 nodeId），数据面用 `appPath/appURL + nodeId`。worker 的本地工作流工作区（`workflows.local.json` + `workflows.mirror.json`）是数据面，不改变控制面唯一真值：`workflows.json` 仍只由主控权威持有，本地/镜像记录永不进入同步、副本应用或 capture。见 `docs/multi-node-control-plane.md`。
 6. **旁路状态逐节点拉，合并只能增量**：`appPath` 不传 `nodeId` 静默打激活节点；合并不能整体替换（节点失败会误清他人状态）。见 `web/tests/cross-node-replying-state.test.mjs`。
 7. **看板任务是对话模型**：新建任务只含一条用户留言，每轮由 Router 决定走 workflow 还是直连 `RunDirectActivity`；阶段/模板概念已删除，冻结列是只读证据。见 `docs/migration/stages-to-conversation.md`。
 8. **worktree 会话 repoint**：转录在 `--worktree-*` slug 下才走 `POST /api/sessions/{key}/repoint`；已在主 slug 时只清 `related_worktree`。四步顺序不可换：Close → 搬文件 → 换绑定+推进游标（事务） → 清归属。

@@ -21653,13 +21653,56 @@ groups:
   # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
   - id: G-WJ
     title: Worker 本地工作流工作区与草稿执行（P1）
-    kind: docs
+    kind: feature
     symptom: "worker 上的会话无法创建、修改、删除或执行临时工作流；`/api/workflows` 一律返回 node_is_worker，库为空时留言静默降级成直连回合。"
-    why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。合上游时若丢这两点，worker 会退回「没有工作流库」的旧行为。"
+    why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。specified 解析失败必须可见失败，只有 empty 选择才允许降级直连。合上游时若丢这些，worker 会退回「没有工作流库」的旧行为。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - docs/multi-node-control-plane.md
+      - AGENTS.md
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_task.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/kanban/activity_service.go
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/kanban/workflow_store.go
+    # 针对性测试：见下方「测试 → 钉住什么」。
+    tests:
+      - server/internal/kanban/workflow_local_store_test.go
+      - server/internal/kanban/workflow_local_draft_dispatch_test.go
+      - server/internal/kanban/workflow_store_sync_test.go
+      - server/internal/kanban/activity_service_worker_fallback_test.go
+      - server/internal/api/http_workflows_worker_test.go
+    anchors:
+      - server/internal/kanban/workflow_store.go:func NewWorkflowStoreFile
+      - server/internal/kanban/activity_service_workflow.go:func DraftWorkflowVersion
+      - server/internal/kanban/activity_service_workflow.go:parseDraftVersionRef
+      - server/internal/kanban/activity_service_turns.go:ensureWorkflowCatalog
+      - server/internal/api/http_nodes.go:isWorkerLocalWorkflowPath
+      - server/internal/api/http_workflows_worker.go:workerAvailableMetas
+      - server/internal/kanban/service.go:LocalWorkflows
+      - server/app/server.go:workflows.local.json
+    # 针对性测试 → 钉住什么：
+    #   TestWorkflowStoreFileSeparatesStores：同名目录下 workflows.json / .local.json / .mirror.json 各自独立，写入互不可见。
+    #   TestWorkflowLocalDraftCRUD：本地草稿库 Create/Get/Update/Delete 全链路可用，草稿推进只动本地文件。
+    #   TestWorkflowDefaultStorePathUnchanged：缺省构造仍落到 workflows.json（主控控制面库路径不变）。
+    #   TestDraftVersionDispatchSnapshotsGraph：<id>:draft-rN 命中本地草稿并把草稿图快照进 run.graph_json。
+    #   TestDraftVersionRefFailsAfterDraftAdvances：草稿修订推进后旧 draft 引用报 ErrVersionNotFound，不会误跑新图。
+    #   TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect：specified 版本解析失败可见失败，不降级直连。
+    #   TestActivityService_NoWorkflowsFailsForSpecifiedChoice：库为空 + specified 选择时直接执行器不被调用。
+    #   TestExportForSyncExcludesLocalAndMirrorStores：ExportForSync 只导出控制面库，本地/镜像记录永不外泄。
+    #   TestWorkerWorkflowCRUDWritesOnlyLocalStore：worker 的 CRUD 只写 workflows.local.json，控制面库不被触碰。
+    #   TestWorkerWorkflowMetaUpdateWritesLocalStore：worker 改名只改本地草稿元数据，控制面库不变；publish 仍 403。
+    #   TestControllerWorkflowCRUDWritesControlStore：controller CRUD 仍写控制面 workflows.json，行为不变。
+    #   TestEdgeWorkflowCRUDKeepsControlStore：edge CRUD 仍写控制面库（控制面副本语义），行为不变。
   - id: G-WK
     title: Worker 向主控发布工作流（relay 鉴权、幂等、墓碑删除）（P2）
     kind: docs

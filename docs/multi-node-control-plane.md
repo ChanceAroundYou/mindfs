@@ -64,6 +64,24 @@ worker 也能用；relay 隧道明确拒绝 `/local` 前缀。worker 没有 `sta
   误清别人的状态（`web/tests/cross-node-replying-state.test.mjs`）。
 - 前缀用 `nodeinfo.IsControlPlanePath()` 的逐段匹配，`/localized` 这类路径不会被误伤。
 
+## 工作流：本地工作区 + 主控发布库
+
+工作流不是一刀切的控制面：**发布库仍是控制面唯一真值，创作与草稿是数据面**。
+
+- 主控 `workflows.json`（`WorkflowStore`）持有权威发布版本，是控制面同步 / 副本 / capture
+  的唯一来源。controller 与 edge 的 `/api/workflows` 读写照旧走它，行为不变。
+- worker 另有两份同目录、不同文件的数据面库：
+  - `workflows.local.json`（本地草稿工作区）— worker 的 `/api/workflows` CRUD **只写这里**，
+    `<id>:draft-rN` 引用按它解析。
+  - `workflows.mirror.json`（只读镜像）— worker 缓存的已发布版本，供离线预览 / 执行回退。
+- worker 上的版本解析顺序：不可变版本 `control → mirror`，草稿引用 `local`。草稿命中后把
+  草稿图**快照进 run 的 `graph_json`**，之后草稿推进不影响已在跑的历史运行。
+- `specified` 版本解析失败**必须可见地失败**（`ErrVersionNotFound`，判失败而不是直连）；
+  只有 `workflow_choice=empty`（空选择）且三份库都没有可用工作流时，才允许降级直连
+  `RunDirectActivity`。
+- 隔离保证：`local` / `mirror` 两个 store **不进入** `controlSyncStores.workflows`，因此
+  永不外泄到 `ExportForSync`、replica apply 或 capture（见 `workflow_store_sync_test.go`）。
+
 ## worker relay 与账户级绑定
 
 - worker 通过 `enrollment.controller_url` / `enrollment.instance_id` / `enrollment.relay`
