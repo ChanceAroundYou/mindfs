@@ -1,5 +1,7 @@
 # MindFS Meta-Harness Implementation Plan
 
+> Scope IDs: G-WI（claimed 2026-12-06T15:26Z）
+
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
 **Goal:** Turn MindFS into a transparent Meta-Harness where every managed harness (Claude Code, Codex, Antigravity/ACP) knows its runtime identity, accesses all MindFS capabilities (cross-node agent conversation, tasks, workflows, schedules, topology) through a single `mindfs` CLI backed by an authoritative local-daemon gateway + embedded Skills, and enforces 3-tier worker / 2-tier daily-agent governance.
@@ -183,7 +185,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `app.LocalCLIEndpoint{Addr, Prefix, NodeName string; Token string; TLS bool}` + `app.EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string, error)` + `app.ReadLocalCLIEndpoint(addr string) (app.LocalCLIEndpoint, error)` (keeps `EnsureLocalCLIToken`/`ReadLocalCLIToken` wrappers backward compatible)
   - `localAdmin.Status` returns `ControllerURL` from `opts.ControlSync.PrimaryURL` fallback `opts.Relay.PrimaryURL`
 
-- [ ] **Step 1: Write failing tests for worker relay enforcement, `LocalStatus.ControllerURL`, and token metadata**
+- [x] **Step 1: Write failing tests for worker relay enforcement, `LocalStatus.ControllerURL`, and token metadata**
   - `cli/cmd/relay_test.go`:
     - `TestRelayOptionsWorkerRejectsDisabledRelay`: `role="worker"` with `enrollment.relay.enabled=false` returns error containing `"worker requires relay"`.
     - `TestRelayOptionsWorkerDefaultsNameToNodeName`: `role="worker"` with `node.name="pc-wsl"` and empty `enrollment.relay.name` yields `opts.Name == "pc-wsl"` and `opts.Enabled == true`.
@@ -192,19 +194,19 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `server/app/local_cli_token_test.go`:
     - `TestLocalCLIEndpointStoresPrefixAndNodeName`: `EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false)` round-trips `Prefix == "/mindfs"`, `NodeName == "home"`, non-empty `Token`, and `ReadLocalCLIToken` still returns the same token.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure** *(Observed: disabled worker relay returned `<nil>`/`nil`; implicit relay returned `<nil>`; `server/app` failed to compile on undefined `EnsureLocalCLIEndpoint`/`ReadLocalCLIEndpoint`.)*
   Run: `go test ./cli/cmd -run 'TestRelayOptionsWorker' -v && go test ./server/app -run 'TestLocalAdminStatusControllerURLFromWorkerRelay|TestLocalCLIEndpointStoresPrefixAndNodeName' -v`
   Expected: FAIL (missing error on disabled worker relay, empty `ControllerURL`, undefined `EnsureLocalCLIEndpoint`).
 
-- [ ] **Step 3: Implement worker relay validation, `LocalStatus.ControllerURL` fallback, and endpoint metadata**
+- [x] **Step 3: Implement worker relay validation, `LocalStatus.ControllerURL` fallback, and endpoint metadata**
   - `cli/cmd/relay.go`: in `relayOptions`, when `role == "worker"` and `cfg.Enrollment != nil && cfg.Enrollment.Relay != nil && cfg.Enrollment.Relay.Enabled != nil && !*cfg.Enrollment.Relay.Enabled`, return `errors.New("worker requires relay enabled (direct URL is optional)")`; when `role == "worker"` and `cfg.Enrollment != nil && cfg.Enrollment.ControllerURL != nil && cfg.Enrollment.Relay == nil`, treat relay as implicitly enabled using `node.name` and default `<token_dir>/relay.token` if present.
   - `server/app/local_admin.go`: fall back `controllerURL` to `strings.TrimSpace(opts.Relay.PrimaryURL)` when `ControlSync` has none.
   - `server/app/local_cli_token.go`: extend `localCLITokenStore` with `Prefixes map[string]string` and `NodeNames map[string]string` (omitted when empty for legacy compatibility) + wire `EnsureLocalCLIEndpoint` in `server/app/server.go`.
 
-- [ ] **Step 4: Audit live worker configs (`pc-wsl`, `fn`, `pc`) for node-name relay compliance**
+- [x] **Step 4: Audit live worker configs (`pc-wsl`, `fn`, `pc`) for node-name relay compliance** *(Verified in `lead_kickoff`, Scope `G-WI`: active `~/.config/mindfs/profiles/default/config.json` on `pc-wsl` & `fn` both have `enrollment.relay.enabled=true` with node names `pc-wsl` / `fn`, and `/mindfs/relay/{pc-wsl,fn,pc}/health` all return `200 OK`; no live patching required.)*
   - Verify `GET /mindfs/api/nodes` + `ssh wsl` / `ssh fn` config files have `enrollment.relay` enabled with relay names `pc-wsl` and `fn`; if any worker lacks relay enrollment or uses non-node-name relay, generate enrollment token and patch its config (user approval if any disruptive restart is needed on controller; `wsl`/`fn` user units may be restarted per `AGENTS.md`).
 
-- [ ] **Step 5: Run tests to verify pass and commit**
+- [x] **Step 5: Run tests to verify pass and commit** *(PASS: `go test ./cli/cmd ./server/app -run 'TestRelay|TestLocalAdmin|TestLocalCLI'`; commit `feat(relay): 强制 worker 默认启用节点名 relay 并补全本地端点元数据`.)*
   Run: `go test ./cli/cmd ./server/app -v -run 'TestRelay|TestLocalAdmin|TestLocalCLI'`
   Expected: PASS.
   Commit: `git commit -m "feat(relay): 强制 worker 默认启用节点名 relay 并补全本地端点元数据\n\nScope: <G-XX>"`

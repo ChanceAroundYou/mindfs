@@ -21563,3 +21563,26 @@ groups:
       - 'server/internal/api/router_runtime.go:routerToolHandles'
       - 'server/internal/kanban/router_service_sessions.go:turnGate'
       - 'server/internal/kanban/router_service_sessions.go:TryLock'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WI
+    title: Meta-Harness M1：worker 强制 relay、本机 Agent 网关与运行时注入
+    kind: feature
+    symptom: "worker 只配 controller_url 却漏了 enrollment.relay 时会静默不拨中继，NAT 后不可达；LocalStatus.ControllerURL 为空，本机 CLI token 不携带部署前缀/节点名，按前缀构建时嵌入式 harness 找不到本地网关。"
+    why: "必须保留：Meta-Harness M1 的底座。① worker relay 是强制项（Amendment #1），direct url 可选、失败回退 relayUrl；② 边缘/前端要能从 LocalStatus 拿到可达的主控 URL；③ 本机 token 文件必须记录部署前缀与节点名，否则 /mindfs 等前缀构建下的 Claude/Codex/ACP 注入会指向错误路径。合上游时丢失会导致 worker 不可达、跨节点路由与 Skill 注入整体失效。"
+    files:
+      - cli/cmd/relay.go
+      - server/app/local_admin.go
+      - server/app/local_cli_token.go
+      - server/app/server.go
+    tests:
+      - cli/cmd/relay_test.go
+      - server/app/local_admin_test.go
+      - server/app/local_cli_token_test.go
+    anchors:
+      - 'cli/cmd/relay.go:worker requires relay'
+      - 'cli/cmd/relay.go:implicitWorkerRelay'
+      - 'server/app/local_admin.go:opts.Relay.PrimaryURL'
+      - 'server/app/local_cli_token.go:EnsureLocalCLIEndpoint'
+      - 'server/app/server.go:EnsureLocalCLIEndpoint'

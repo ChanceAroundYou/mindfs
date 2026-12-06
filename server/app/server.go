@@ -264,7 +264,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 	// 上游的 kanban.Start(ctx) 走并发调度器，本地已删（AGENTS.md 事实 13：无并发调度），
 	// 看板实例由每账户 AppContext 惰性构建（app/workspace.go）。
-	localCLIToken, err := EnsureLocalCLIToken(addr, opts.UseTLS)
+	nodeID, nodeName := resolveNodeIdentity(opts)
+	localCLIToken, err := EnsureLocalCLIEndpoint(addr, deploy.NormalizedPrefix(), nodeName, opts.UseTLS)
 	if err != nil {
 		return err
 	}
@@ -276,7 +277,6 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		staticDir = resolveStaticDir()
 	}
 	workspaces.SetRole(role)
-	nodeID, nodeName := resolveNodeIdentity(opts)
 	workspaces.SetNodeIdentity(nodeID, nodeName)
 	workspaces.SetHandlerDefaults(staticDir, func() string { return localCLIToken })
 	workspaces.SetControlSync(controlSync)
