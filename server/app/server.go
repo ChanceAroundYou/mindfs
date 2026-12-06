@@ -135,6 +135,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	if err != nil {
 		return err
 	}
+	// Worker 本地工作区与只读镜像与控制面库同目录、不同文件。只有控制面库
+	// 进入 control-sync；这两个是数据面，永不导出/复制。
+	sharedLocalWorkflows := kanban.NewWorkflowStoreFile(configDir, "workflows.local.json")
+	sharedMirrorWorkflows := kanban.NewWorkflowStoreFile(configDir, "workflows.mirror.json")
 	// 控制面同步：默认关闭（opts.ControlSync == nil / Enabled=false）。
 	// 开启后 store 建不出来、配置不完整一律启动失败 —— 半份副本比没有副本更危险。
 	if opts.ControlSync != nil {
@@ -226,6 +230,8 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		nodes:              sharedNodes,
 		webPush:            sharedWebPush,
 		workflows:          sharedWorkflows,
+		localWorkflows:     sharedLocalWorkflows,
+		mirrorWorkflows:    sharedMirrorWorkflows,
 		pool:               sharedPool,
 		prober:             sharedProber,
 		writerGate:         kanban.NewWriterGate(),

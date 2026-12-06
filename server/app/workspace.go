@@ -47,7 +47,12 @@ type sharedServices struct {
 	nodes     *nodes.Store
 	webPush   *webpush.Service
 	workflows *kanban.WorkflowStore
-	pool      *agent.Pool
+	// localWorkflows / mirrorWorkflows are the worker data-plane stores in the
+	// same config dir. They are never registered with control-sync: local drafts
+	// and pulled mirrors must not leak into export, replica apply or capture.
+	localWorkflows  *kanban.WorkflowStore
+	mirrorWorkflows *kanban.WorkflowStore
+	pool            *agent.Pool
 	prober    *agent.Prober
 	// writerGate 是 D15 的 app 级共享物理工作树写互斥。每账户的 Kanban Service
 	// 各有一个实例，但必须拿到**同一个** gate，否则两个账户同时命中同一物理

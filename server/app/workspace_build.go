@@ -150,6 +150,10 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 工作流库属共享控制面数据（主节点一份），每账户的 Kanban 实例共用同一份；
 	// 不接的话 /api/workflows 一律 503，迁移入口也就无从谈起。
 	services.Kanban.Workflows = m.shared.workflows
+	// worker 的数据面工作区：本地草稿 + 只读镜像。controller/edge 不写它们；
+	// 版本解析按 control → mirror、草稿引用按 local 的顺序回退。
+	services.Kanban.LocalWorkflows = m.shared.localWorkflows
+	services.Kanban.MirrorWorkflows = m.shared.mirrorWorkflows
 	services.Scheduled.SetWorkflowRunner(services)
 	// 对话式活动流事件走本账户的 WS hub（Task 7）：hub 每账户独立，跨账户不能泄漏。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))
