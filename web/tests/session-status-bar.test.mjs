@@ -62,10 +62,10 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
   const { formatModelMeta } = await import(
     "../src/components/session/sessionViewerFormat.ts"
   );
-  assert.equal(formatModelMeta({ modelDisplayName: "haiku", effort: "max" }), "haiku·max");
+  assert.equal(formatModelMeta({ modelDisplayName: "ok", effort: "max" }), "ok·max");
   assert.equal(
-    formatModelMeta({ modelDisplayName: "haiku", effort: "max", fastService: "on" }),
-    "haiku·max·fast",
+    formatModelMeta({ modelDisplayName: "ok", effort: "max", fastService: "on" }),
+    "ok·max·fast",
     "fast 与 effort 同样不加空格",
   );
 
@@ -80,8 +80,8 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
         {
           role: "agent",
           agent: "claude",
-          model: "haiku",
-          model_display_name: "haiku",
+          model: "ok",
+          model_display_name: "ok",
           effort: "max",
           context_window: { totalTokens: 92_500, modelContextWindow: 200_000 },
           token_usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 96 },
@@ -91,7 +91,7 @@ test("尾行文案紧凑：模型·effort、上下文无 ·used、用量分子�
       themeColor: "#000",
     }),
   );
-  assert.match(html, /haiku·max/);
+  assert.match(html, /ok·max/);
   // 去掉 SSR 的注释分隔符和标签，断言用户真正看到的连续文案。
   const visible = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
   assert.match(visible, /46%\(93\/200K\)/, "分子不重复 K，分母保留 K");

@@ -141,7 +141,7 @@ func TestReplayDoesNotReplayStreamActiveOnlyTail(t *testing.T) {
 func TestReplayAfterClearedTurnIgnoresLateStreamEvents(t *testing.T) {
 	hub := NewStreamHub()
 	_, turnID := hub.SetPendingUserAt(
-		"root-1", "sess-1", "", "claude", "sonnet", "", "", "", "", false, "继续", time.Now().UTC(), 1,
+		"root-1", "sess-1", "", "claude", "os", "", "", "", "", false, "继续", time.Now().UTC(), 1,
 	)
 	hub.AppendReplyEvent("sess-1", StreamEvent{
 		Type: string(agenttypes.EventTypeMessageChunk),
@@ -162,7 +162,7 @@ func TestReplayAfterClearedTurnIgnoresLateStreamEvents(t *testing.T) {
 func TestReplayKeepsTurnIdentityForActiveTurn(t *testing.T) {
 	hub := NewStreamHub()
 	_, turnID := hub.SetPendingUserAt(
-		"root-1", "sess-1", "", "claude", "sonnet", "", "", "", "", false, "继续", time.Now().UTC(), 1,
+		"root-1", "sess-1", "", "claude", "os", "", "", "", "", false, "继续", time.Now().UTC(), 1,
 	)
 	if turnID == "" {
 		t.Fatal("SetPendingUserAt 必须返回回合身份")

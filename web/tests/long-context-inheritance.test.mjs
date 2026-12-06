@@ -9,8 +9,8 @@ test("long-context-inheritance", async () => {
 // 换模型时 1M / effort 被悄悄重置的回归守卫。
 //
 // 复现路径：模型下拉的 onSelect 传的是 models[].id，而探测端给的 id **不带 [1m] 后缀**
-// （见 AgentSelector 的 submenuSelectedModel 注释）。所以「sonnet[1m] → opus」时 nextModel 是裸 "opus"，
-// 旧代码 has1MSuffix("opus") === false → 1M 被判成用户主动关掉 → 勾选框消失且不再补后缀，
+// （见 AgentSelector 的 submenuSelectedModel 注释）。所以「of[1m] → os」时 nextModel 是裸 "os"，
+// 旧代码 has1MSuffix("os") === false → 1M 被判成用户主动关掉 → 勾选框消失且不再补后缀，
 // 实际请求退回普通上下文触发压缩。界面上说一套、实际做另一套。
 //
 // 用真编译器跑 modelUtils（与 dialog-lifecycle.test.mjs 同款做法），不是读源码文本 ——
@@ -33,16 +33,16 @@ const {
   with1MSuffix,
 } = sandbox.exports;
 
-// —— 用户报告的那个场景：sonnet[1m] → opus，勾选框明明还亮着 ——
+// —— 用户报告的那个场景：of[1m] → os，勾选框明明还亮着 ——
 assert.equal(
-  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "opus", prevLongContext: true }),
+  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "os", prevLongContext: true }),
   true,
-  "sonnet[1m] 切到 opus 必须保留 1M（下拉回传的是裸 id，不能据此判定用户关了）",
+  "of[1m] 切到 os 必须保留 1M（下拉回传的是裸 id，不能据此判定用户关了）",
 );
 
 // 同族别名互切也要保留
-for (const from of ["fable", "sonnet", "opus", "haiku"]) {
-  for (const to of ["fable", "sonnet", "opus", "haiku"]) {
+for (const from of ["of", "os", "op", "ok"]) {
+  for (const to of ["of", "os", "op", "ok"]) {
     assert.equal(
       resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: to, prevLongContext: true }),
       true,
@@ -53,7 +53,7 @@ for (const from of ["fable", "sonnet", "opus", "haiku"]) {
 
 // 本来就没开 1M 的，切完还是没开
 assert.equal(
-  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "opus", prevLongContext: false }),
+  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "os", prevLongContext: false }),
   false,
   "未开启 1M 时不应凭空打开",
 );
@@ -67,15 +67,15 @@ assert.equal(
 
 // 切回 claude 时若之前是关的，仍保持关 —— 不擅自打开
 assert.equal(
-  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "opus", prevLongContext: false }),
+  resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: "os", prevLongContext: false }),
   false,
-  "从 codex 切回 claude 不应自动打开 1M",
+  "从 codex 切回 claaude 不应自动打开 1M",
 );
 
 // —— effort 继承 ——
 assert.equal(
   resolveEffortOnSwitch({
-    nextAgent: "claude", nextModel: "opus", prevEffort: "high",
+    nextAgent: "claude", nextModel: "os", prevEffort: "high",
     defaultEffort: "medium", availableEfforts: ["low", "medium", "high"],
   }),
   "high",
@@ -83,7 +83,7 @@ assert.equal(
 );
 assert.equal(
   resolveEffortOnSwitch({
-    nextAgent: "claude", nextModel: "opus", prevEffort: "xhigh",
+    nextAgent: "claude", nextModel: "os", prevEffort: "xhigh",
     defaultEffort: "medium", availableEfforts: ["low", "medium"],
   }),
   "medium",
@@ -99,7 +99,7 @@ assert.equal(
 );
 assert.equal(
   resolveEffortOnSwitch({
-    nextAgent: "claude", nextModel: "opus", prevEffort: "",
+    nextAgent: "claude", nextModel: "os", prevEffort: "",
     defaultEffort: "medium", availableEfforts: ["medium"],
   }),
   "medium",
@@ -107,7 +107,7 @@ assert.equal(
 );
 
 // —— 端到端一致性：勾选框状态与实际发送的 model 串必须一致 ——
-for (const [prevModel, nextBase] of [["sonnet[1m]", "opus"], ["opus[1m]", "sonnet"], ["sonnet", "fable"]]) {
+for (const [prevModel, nextBase] of [["of[1m]", "os"], ["os[1m]", "op"], ["os", "of"]]) {
   const kept = resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: nextBase, prevLongContext: has1MSuffix(prevModel) });
   const sent = with1MSuffix(nextBase, kept);
   assert.equal(

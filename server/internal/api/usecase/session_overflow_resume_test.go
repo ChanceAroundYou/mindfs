@@ -48,7 +48,7 @@ func overflowResumeFailureContext(sess *session.Session) sendFailureContext {
 		RootID:        "root",
 		SessionKey:    "chat",
 		AgentName:     "claude",
-		Model:         "sonnet",
+		Model:         "os",
 		Mode:          "default",
 		Effort:        "high",
 		FastService:   "auto",
@@ -83,7 +83,7 @@ func TestOverflowFailureArmsResumeWithOriginalTurn(t *testing.T) {
 	if spec.Content != in.Content || spec.TurnID != "turn-41" || spec.TurnSeq != 41 {
 		t.Fatalf("待办没有复用原回合：%#v", spec)
 	}
-	if spec.Agent != "claude" || spec.Model != "sonnet" || spec.Effort != "high" || spec.Mode != "default" {
+	if spec.Agent != "claude" || spec.Model != "os" || spec.Effort != "high" || spec.Mode != "default" {
 		t.Fatalf("待办丢了模型前提：%#v", spec)
 	}
 	if spec.PlanMode == nil || !*spec.PlanMode {

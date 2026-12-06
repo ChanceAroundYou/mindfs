@@ -11,20 +11,17 @@ import (
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
 )
 
-// isClaudeAliasModel 只认 Claude 的完整家族名（大小写不敏感）。
-// 历史上的 of/os/ok/op 缩略名已移除：llmux 与 CLI 都接受全名，不再做映射兜底。
 func isClaudeAliasModel(model string) bool {
 	base := strip1MSuffix(model)
 	lower := strings.ToLower(strings.TrimSpace(base))
 	switch lower {
-	case "fable", "opus", "sonnet", "haiku", "default":
+	case "fable", "opus", "sonnet", "haiku", "of", "op", "os", "ok", "default":
 		return true
 	default:
 		return false
 	}
 }
 
-// resolveClaudeBaseAlias 把 Claude 家族名归一为小写全名；第三方模型名原样返回。
 func resolveClaudeBaseAlias(base string) string {
 	trimmed := strings.TrimSpace(base)
 	if trimmed == "" {
@@ -32,7 +29,15 @@ func resolveClaudeBaseAlias(base string) string {
 	}
 	lower := strings.ToLower(trimmed)
 	switch lower {
-	case "fable", "opus", "sonnet", "haiku", "default":
+	case "fable":
+		return "of"
+	case "opus":
+		return "op"
+	case "sonnet":
+		return "os"
+	case "haiku":
+		return "ok"
+	case "of", "op", "os", "ok":
 		return lower
 	default:
 		return trimmed
@@ -111,11 +116,26 @@ func WithLongContextPolicy(env map[string]string, model string) map[string]strin
 	return env
 }
 
-// TierKey 将模型名归一并忽略 [1m]/[1M] 后缀；Claude 家族名统一为小写全名
-// （fable/opus/sonnet/haiku）。用于探测目录去重与默认模型归属比对，
-// 避免 sonnet[1m] 与 sonnet 被误判为不同模型。
+// TierKey 将模型名归一并忽略 [1m]/[1M] 后缀，映射到 Anthropic 家族短 key
+// （fable/of→of、opus/op→op、sonnet/os→os、haiku/ok→ok，其余小写原样）。
+// 用于探测目录去重与默认模型归属比对，避免 os[1m] 与 os 被误判为不同模型。
 func TierKey(id string) string {
-	return strings.ToLower(strings.TrimSpace(strip1MSuffix(id)))
+	base := strip1MSuffix(id)
+	lower := strings.ToLower(strings.TrimSpace(base))
+	switch lower {
+	case "fable":
+		return "of"
+	case "opus":
+		return "op"
+	case "sonnet":
+		return "os"
+	case "haiku":
+		return "ok"
+	case "of", "op", "os", "ok":
+		return lower
+	default:
+		return strings.ToLower(strings.TrimSpace(base))
+	}
 }
 
 // ClaudeSettingsPath 返回 Claude Code 的 settings.json 路径（cc-switch 的 provider
@@ -224,6 +244,42 @@ func claudeEffectiveEnv(baseEnv map[string]string, rootDir string) map[string]st
 	return merged
 }
 
+// displayToTier 将 display 短名映射回 CLI 内建 tier 名：
+// of→fable、op→opus、os→sonnet、ok→haiku，其余原样（小写）。
+func displayToTier(display string) string {
+	lower := strings.ToLower(strings.TrimSpace(display))
+	switch lower {
+	case "of":
+		return "fable"
+	case "op":
+		return "opus"
+	case "os":
+		return "sonnet"
+	case "ok":
+		return "haiku"
+	default:
+		return lower
+	}
+}
+
+// claudeModelAliasForCLI converts MindFS's internal family IDs to Claude Code's
+// accepted family aliases. Those short IDs can appear in model-pin env vars when
+// MindFS IDs were copied into Claude settings (for example of[1M]); they are not
+// model IDs that Claude Code can validate with the provider.
+func claudeModelAliasForCLI(model string) string {
+	model = strings.TrimSpace(model)
+	has := has1MSuffix(model)
+	base := strip1MSuffix(model)
+	if !isClaudeAliasModel(base) || strings.EqualFold(base, "default") {
+		return model
+	}
+	alias := displayToTier(base)
+	if has {
+		return alias + "[1m]"
+	}
+	return alias
+}
+
 // applyToggle 按 has 标志返回模型名：开则保留/追加 [1m]，关则剥后缀。
 func applyToggle(value string, has bool) string {
 	value = strings.TrimSpace(value)
@@ -240,14 +296,14 @@ func applyToggle(value string, has bool) string {
 	return stripped
 }
 
-// ResolveClaudeModelArg 是发送边界的单一模型名解析器：把存储用的家族名
-// （sonnet[1m]/opus 等）在 spawn CLI 时解析成 env 里的真实模型名。
+// ResolveClaudeModelArg 是发送边界的单一模型名解析器：把存储用的 display 短名
+// （os[1m]/d4p 等）在 spawn CLI 时解析成 env 里的真实模型名。
 //   - model=="" → ""（OpenSession 不附加 --model）
 //   - 剥 [1m]（EqualFold 识别 [1M]），记录 toggle
 //   - default：查 ANTHROPIC_MODEL；空→带 toggle 的 default；alias→递归一次并透传 toggle；
 //     否则（如 deepseek-v4-pro）按 toggle 返回原样/剥后缀。防止 default→default 死循环。
-//   - alias（fable/opus/sonnet/haiku）：查 ANTHROPIC_DEFAULT_<TIER>_MODEL；
-//     env 有值按 toggle 返回（含其后缀），无值回退全名本身带 toggle。
+//   - alias（of/fable/...）：displayToTier→查 ANTHROPIC_DEFAULT_<TIER>_MODEL；
+//     env 有值按 toggle 返回（含其后缀），无值回退 tier 名本身带 toggle。
 //   - 非 alias（第三方如 d4p/deepseek-v4-pro）：按 toggle 透传。
 //   - env 查找 key 大写，比较用归一小写，返回 env 值保持原样（不 lowercase）。
 func ResolveClaudeModelArg(model string, env map[string]string) string {
@@ -281,11 +337,11 @@ func resolveClaudeModelArg(base string, env map[string]string, has bool) string 
 	}
 
 	if isClaudeAliasModel(base) {
-		tier := resolveClaudeBaseAlias(base) // fable/opus/sonnet/haiku
+		tier := displayToTier(base) // fable/opus/sonnet/haiku
 		envKey := "ANTHROPIC_DEFAULT_" + strings.ToUpper(tier) + "_MODEL"
 		envVal := strings.TrimSpace(envLookup(env, envKey))
 		if envVal != "" {
-			return applyToggle(envVal, has)
+			return applyToggle(claudeModelAliasForCLI(envVal), has)
 		}
 		return applyToggle(tier, has)
 	}
@@ -320,10 +376,6 @@ func claudeModelInfo(model claudeagent.ModelInfo) types.ModelInfo {
 	name := strings.TrimSpace(model.DisplayName)
 	if name == "" {
 		name = strings.TrimSpace(model.Value)
-	}
-	// 家族档位统一显示全名，不继承 provider 配置里的缩略名（如 op/os/ok/of）。
-	if isClaudeAliasModel(model.Value) && !strings.EqualFold(strings.TrimSpace(model.Value), "default") {
-		name = resolveClaudeBaseAlias(model.Value)
 	}
 	return types.ModelInfo{
 		ID:            model.Value,

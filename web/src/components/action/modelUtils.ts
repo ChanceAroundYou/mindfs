@@ -7,14 +7,18 @@ export function isClaudeAgentName(name?: string | null) {
 export function isClaudeAliasModel(model: string): boolean {
   const base = strip1MSuffix(model);
   const lower = String(base || "").trim().toLowerCase();
-  return lower === "fable" || lower === "opus" || lower === "sonnet" || lower === "haiku" || lower === "default";
+  return lower === "fable" || lower === "opus" || lower === "sonnet" || lower === "haiku" || lower === "of" || lower === "op" || lower === "os" || lower === "ok" || lower === "default";
 }
 
 export function resolveClaudeBaseAlias(base: string): string {
   const trimmed = String(base || "").trim();
   if (!trimmed) return "";
   const lower = trimmed.toLowerCase();
-  if (lower === "fable" || lower === "opus" || lower === "sonnet" || lower === "haiku" || lower === "default") return lower;
+  if (lower === "fable") return "of";
+  if (lower === "opus") return "op";
+  if (lower === "sonnet") return "os";
+  if (lower === "haiku") return "ok";
+  if (lower === "of" || lower === "op" || lower === "os" || lower === "ok") return lower;
   return trimmed;
 }
 
@@ -48,7 +52,7 @@ export function modelBaseForAgent(agentName: string | undefined, model: string):
  * 换模型/换 agent 时决定新的 [1M] 状态。
  *
  * 起因：模型下拉里的 id 是**不带后缀的基础 id**（AgentSelector 的 onSelect 传的就是 item.id），
- * 所以「从 sonnet[1m] 切到 opus」拿到的 nextModel 是裸的 "opus"。旧代码据此把 longContext 判成 false，
+ * 所以「从 of[1m] 切到 os」拿到的 nextModel 是裸的 "os"。旧代码据此把 longContext 判成 false，
  * 于是勾选框里的对勾消失、且 with1MSuffix 不再补后缀 —— 但用户并没有主动关掉它，
  * 实际请求就悄悄退回了普通上下文、触发了压缩。界面与实际不符。
  *

@@ -163,7 +163,7 @@ test("整轮没有任何可渲染条目时不再产出纯页脚行", () => {
   // 纯标点 reasoning 被过滤后，控件行没有锚点；模型/上下文由常驻状态条承载。
   // 旧实现造的 turn_meta 假行正是「同步后底部刷出一堆控件」与跨轮边界的来源。
   const items = buildAssistantTimelineFromBlocks(
-    ex({ model: "haiku", model_display_name: "haiku" }),
+    ex({ model: "ok", model_display_name: "ok" }),
     [block(0, "reasoning", { text: "..." })],
   );
   assert.deepEqual(items, []);

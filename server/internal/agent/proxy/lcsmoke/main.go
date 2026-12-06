@@ -3,7 +3,7 @@
 //
 // Usage, from the repo root:
 //
-//	go run ./server/internal/agent/proxy/lcsmoke -model haiku
+//	go run ./server/internal/agent/proxy/lcsmoke -model ok
 //
 // It starts an in-process proxy, points a child `claude -p` session at it, and
 // prints one [live-compact] line per observed request. The prompt makes the
@@ -46,7 +46,7 @@ func userUpstream() string {
 }
 
 func main() {
-	model := flag.String("model", "haiku", "Claude model alias to drive the smoke session")
+	model := flag.String("model", "ok", "Claude model alias to drive the smoke session")
 	dir := flag.String("dir", "", "working directory for the child session (default: current directory)")
 	minBody := flag.Int("min-body", 2048, "min_body_bytes for the probe proxy")
 	keep := flag.Int("keep", 3, "keep_rounds for the probe proxy")
