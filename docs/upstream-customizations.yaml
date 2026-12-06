@@ -475,6 +475,7 @@ groups:
       - server/internal/api/usecase/session_overflow_resume_test.go
       - server/internal/api/agent_custom_models_test.go
       - server/internal/api/overflow_resume_test.go
+      - server/internal/api/stream_hub_stream_active_test.go
       - web/src/components/AgentSelector.tsx
       - web/src/components/AgentMenuList.tsx
       - web/src/components/action/modelUtils.ts

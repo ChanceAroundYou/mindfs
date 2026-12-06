@@ -67,9 +67,9 @@ func TestDecideSessionReopen(t *testing.T) {
 		{name: "都没变就复用", current: "ok", next: "ok", want: sessionReuse},
 		{name: "只换模型仍复用", current: "os", next: "ok", want: sessionReuse},
 		{name: "设置变化就重建", current: "ok", next: "ok", settings: true, want: sessionReopenSettings},
-		{name: "开 1m 优先于设置", current: "ok", next: "ok[1m]", settings: true, want: sessionReopenLongContext},
-		{name: "关 1m 优先于设置", current: "ok[1m]", next: "ok", settings: true, want: sessionReopenLongContext},
-		{name: "只翻转 1m 也重建", current: "os[1m]", next: "os", want: sessionReopenLongContext},
+		{name: "开 1m 优先于设置", current: "haiku", next: "haiku[1m]", settings: true, want: sessionReopenLongContext},
+		{name: "关 1m 优先于设置", current: "haiku[1m]", next: "haiku", settings: true, want: sessionReopenLongContext},
+		{name: "只翻转 1m 也重建", current: "sonnet[1m]", next: "sonnet", want: sessionReopenLongContext},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
