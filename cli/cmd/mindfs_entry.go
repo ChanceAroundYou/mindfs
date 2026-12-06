@@ -74,6 +74,15 @@ func handleCLICommands(args []string) bool {
 		}
 		return true
 	}
+	// Meta-Harness CLI（whoami/status/node/root/skill 与后续域）也是纯命令行入口：
+	// 未识别的首参落回原路径，<rootid> -task <n> 等存量语义不受影响。
+	if handled, err := runAgentCLICommand(args); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(ExitCodeOf(err))
+		}
+		return true
+	}
 	return false
 }
 

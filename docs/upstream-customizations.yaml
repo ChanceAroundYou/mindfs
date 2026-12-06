@@ -21598,8 +21598,21 @@ groups:
       - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
       - server/internal/agent/types/session_type.go
+      - internal/agentskills/embed.go
+      - internal/agentskills/skills/mindfs-core.md
+      - internal/agentskills/skills/mindfs-sessions.md
+      - internal/agentskills/skills/mindfs-tasks.md
+      - internal/agentskills/skills/mindfs-workflows.md
+      - internal/agentskills/skills/mindfs-ops.md
+      - server/app/builtin_skills.go
+      - cli/cmd/agent_cli.go
+      - cli/cmd/agent_cli_core.go
+      - cli/cmd/mindfs_entry.go
     tests:
       - cli/cmd/relay_test.go
+      - internal/agentskills/embed_test.go
+      - cli/cmd/agent_cli_test.go
+      - server/app/builtin_skills_test.go
       - server/app/local_admin_test.go
       - server/app/local_cli_token_test.go
       - server/internal/agentgw/caller_registry_test.go
@@ -21625,3 +21638,8 @@ groups:
       - 'server/internal/api/usecase/session_send.go:UserAgentDeveloperInstructions'
       - 'server/internal/agent/pool_open.go:func (p *Pool) SetManagedEnv'
       - 'server/internal/agent/pool_open.go:MINDFS_CALLER_TOKEN'
+      - 'internal/agentskills/embed.go:func MaterializeTo'
+      - 'server/app/builtin_skills.go:func materializeBuiltInSkills'
+      - 'cli/cmd/agent_cli.go:func exitCodeForError'
+      - 'cli/cmd/agent_cli_core.go:func runAgentCLICommand'
+      - 'cli/cmd/mindfs_entry.go:runAgentCLICommand'

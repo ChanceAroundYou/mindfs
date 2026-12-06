@@ -95,6 +95,10 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	updateSvc := update.NewService(deploy.ReleaseRepo, opts.Version, executable, opts.Args, 10*time.Minute)
 	updateSvc.Start(ctx)
 
+	// 内嵌 Skill 套件在启动时物化到 <install>/skills（运行时上下文公布的
+	// MINDFS_SKILLS_DIR）。版本戳一致就跳过；失败只降级，不阻塞节点启动。
+	materializeBuiltInSkillsLogged(opts.Version)
+
 	// 主页面登录/账户：只用于按账户分区，不参与 API 鉴权。
 	authStore, err := auth.EnsureStore()
 	if err != nil {
