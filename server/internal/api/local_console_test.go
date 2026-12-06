@@ -66,6 +66,91 @@ func TestLocalConsoleServedOnWorkerLoopback(t *testing.T) {
 
 // 三个写动作都会中断当前工作（重启/切换身份/交接），必须有浏览器二次确认；
 // 取消时 confirm 后的 return 保证请求根本不会发出。
+// worker 上「薄壳 + /local/api」必须整套可用。
+//
+// 只钉页面会漏掉最要命的那种坏法：页面 200 返回、脚本里的每个 api 调用都被守卫或
+// LocalAdmin 缺失挡掉，入口看着在、实际点不动。A 方案的价值就是「worker 上这个入口
+// 真能用」，所以页面与 API 要在同一个用例里一起钉。
+// StaticDir 留空是在复现 worker 的真实形态（不带 web/dist）。
+func TestLocalConsoleUsableOnWorker(t *testing.T) {
+	admin := &fakeLocalAdmin{status: LocalStatus{
+		Profile: LocalProfileStatus{Name: "home", Source: "active", ConfigPath: "/home/nnb/.config/mindfs/config.json"},
+		Role:    "worker",
+		Version: "1.2.3",
+		Addr:    "127.0.0.1:7331",
+	}}
+	h := &HTTPHandler{
+		AppContext:      &AppContext{},
+		NodeRole:        nodeinfo.RoleWorker,
+		LocalAdmin:      admin,
+		LocalListenAddr: "127.0.0.1:7331",
+	}
+
+	t.Run("thin shell loads without web/dist", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, localRequest(http.MethodGet, "/local/", ""))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("code = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		// api() 走相对路径（'api/status'），所以带部署前缀的构建也能解析到正确的
+		// /local/api/*；断言相对形式，别把它钉成绝对路径。
+		for _, want := range []string{"<html", "MindFS", "api/status", "X-MindFS-Local"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("thin shell missing %q:\n%s", want, body)
+			}
+		}
+	})
+
+	// 页面里那两个 api 调用必须真的通，否则薄壳只是个会渲染的骨架。
+	t.Run("local api works on worker", func(t *testing.T) {
+		for _, path := range []string{"/local/api/status", "/local/api/profiles"} {
+			rec := httptest.NewRecorder()
+			h.Routes().ServeHTTP(rec, localRequest(http.MethodGet, path, ""))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: code = %d, want 200 (body=%s)", path, rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"name":"home"`) {
+				t.Fatalf("%s: body = %s", path, rec.Body.String())
+			}
+		}
+	})
+
+	// 开薄壳不等于放松守卫：回环 403 与 Host 校验必须原样生效。
+	t.Run("guard still blocks non-loopback", func(t *testing.T) {
+		r := localRequest(http.MethodGet, "/local/api/status", "")
+		r.RemoteAddr = "192.168.1.9:4000"
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, r)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("code = %d, want 403", rec.Code)
+		}
+	})
+
+	t.Run("guard still blocks foreign host", func(t *testing.T) {
+		r := localRequest(http.MethodGet, "/local/api/status", "")
+		r.Host = "evil.example.com"
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, r)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("code = %d, want 403", rec.Code)
+		}
+	})
+
+	// worker 依然不提供完整前端：/local 能开，GET / 必须还是 403 node_is_worker。
+	// 这条钉住「兜底薄壳」没有顺带把 ServesUI 的边界一起放开。
+	t.Run("worker still refuses full frontend", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.Routes().ServeHTTP(rec, localRequest(http.MethodGet, "/", ""))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("code = %d, want 403", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "node_is_worker") {
+			t.Fatalf("body = %s, want node_is_worker", rec.Body.String())
+		}
+	})
+}
+
 func TestLocalConsoleConfirmsDestructiveWrites(t *testing.T) {
 	body := localConsoleHTML
 	if n := strings.Count(body, "if (!window.confirm("); n != 3 {
