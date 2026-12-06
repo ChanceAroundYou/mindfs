@@ -1009,8 +1009,8 @@ groups:
   - id: G-AL
     title: 构建 / 部署 / 收尾流程脚本
     kind: deploy
-    symptom: "部署脚本按上游的目录布局删掉整目录的 web 哈希资源，导致过期标签页白屏；两侧（本机 system 单元 / WSL user 单元）编译安装与重启不一致；改了根级文档（AGENTS.md 等）跑完 ship 却没被提交 —— add 白名单够不到仓库根，改动静默留在工作区，版本号挂上 -dirty。另一类症状是**报告与事实不符**：脚本按 WSL/fn 两支写文档，实际覆盖 WSL/fn/pc-win 三支，读者以为 pc-win 不在收尾范围内；而 pc-win 那一步原先自称「已重启」却不校验进程真起（输出被丢弃、失败也 `|| true`），照着它汇报就会把「装了但没跑」说成上线。2026-11-28 又暴露一个换二进制失败：`schtasks /end` 只停 Session 0 的任务实例，Session 1 托盘启动的同名 mindfs.exe 仍锁着 exe，`Remove-Item` 被静默吞掉、`Move-Item` 报 IOException。"
-    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 pc-win→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-pcwin.sh 因此在启动后轮询进程 PID 与 health，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。"
+    symptom: "部署脚本按上游的目录布局删掉整目录的 web 哈希资源，导致过期标签页白屏；两侧（本机 system 单元 / WSL user 单元）编译安装与重启不一致；改了根级文档（AGENTS.md 等）跑完 ship 却没被提交 —— add 白名单够不到仓库根，改动静默留在工作区，版本号挂上 -dirty。另一类症状是**报告与事实不符**：脚本按 WSL/fn 两支写文档，实际覆盖 WSL/fn 与 Windows 边控端，读者以为 Windows 那台不在收尾范围内；而那一步原先自称「已重启」却不校验进程真起（输出被丢弃、失败也 `|| true`），照着它汇报就会把「装了但没跑」说成上线。2026-11-28 又暴露一个换二进制失败：`schtasks /end` 只停 Session 0 的任务实例，Session 1 托盘启动的同名 mindfs.exe 仍锁着 exe，`Remove-Item` 被静默吞掉、`Move-Item` 报 IOException。2026-12-07 再暴露一条同源的：部署脚本写死了 pc 的用户目录与 7331 端口，于是第二台 Windows 边控端 hasee 根本装不上，pc 的健康检查则因为它的计划任务仍带 `--addr 0.0.0.0:7332` 而每次探错端口、打出假的「首页 unreachable」。"
+    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 Windows 边控端（pc / hasee）→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-win.sh 因此在启动后轮询进程 PID 与实际监听端口，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。**部署脚本里不许出现节点专属常量**：pc 与 hasee 共用一支脚本，安装目录从节点的 `HKCU\Software\MindFS` 读、监听端口从进程实读；写死任何一样，加一台就错一台（2026-12-07 之前写死 pc 的用户目录与 7331，hasee 就是这么装不上的）。"
     files:
       - Makefile
       - scripts/
@@ -1020,15 +1020,20 @@ groups:
       # 部署脚本本身的约定（shell 里，没有编译器看着）：
       # 不得 rm -rf web 目录、TTL 三处一致、WSL 端只收产物不编译。
       - web/tests/deploy-web-assets.test.mjs
-      # 收尾范围与「自称成功 ≠ 上线」这条判据：三支 worker 脚本都要被 deploy-all.sh 调用，
-      # AGENTS.md / ship / commit 规则都要提 pc-win，且文档要留独立核对 pc-win 的那条命令。
+      # 收尾范围与「自称成功 ≠ 上线」这条判据：三支部署脚本都要被 deploy-all.sh 调用，
+      # AGENTS.md / ship / commit 规则都要同时提 pc 与 hasee（只提一台等于把另一台漏出范围），
+      # 且文档要留独立核对 pc 的那条命令。
       - web/tests/agent-docs-contract.test.mjs
-      # pc-win 换二进制前必须按目标路径停掉所有占用者（Session 1 托盘进程不受 schtasks /end 管），
-      # 删除失败不能再用 `|| true` 吞掉。
-      - web/tests/pcwin-helper.test.mjs
+      # Windows 那两台换二进制前必须按目标路径停掉所有占用者（Session 1 托盘进程不受
+      # schtasks /end 管），删除失败不能再用 `|| true` 吞掉；更要紧的是脚本里不许出现
+      # 只对某一台成立的常量（用户目录 / 监听端口），否则第二台装不上或探错端口。
+      - web/tests/win-helper.test.mjs
     anchors:
-      - scripts/deploy-all.sh:deploy-pcwin.sh
-      - scripts/deploy-pcwin.sh:Stop-Process -Id
+      - scripts/deploy-all.sh:deploy-win.sh
+      - scripts/deploy-all.sh:MINDFS_WIN_NODES
+      - scripts/deploy-win.sh:Stop-Process -Id
+      - scripts/deploy-win.sh:INSTALL_SOURCE
+      - scripts/deploy-win.sh:Get-NetTCPConnection
       - Makefile:WEB_ASSET_TTL_DAYS
       # 前端哈希资源由 `make install` 拷进 ~/.local/share/mindfs/web/ 并按 TTL 清理过期文件；
       # 自 2026-10-07 WSL 是纯 worker（GET / 403），不再推 web/dist，所以这里钉 Makefile 而非
@@ -14799,7 +14804,7 @@ groups:
   # 刚分配的 G-QI，同一个理由再改一次 —— 现为 G-QK（`scripts/scope-id next` 发出）。
   # 由此 G-QH / G-QK / G-QJ 在本清单里**不连号**，不是漏号，是两次避让的结果。
   - id: G-QH
-    title: 边控端地基：主控同步默认开 + token 自生成 + 边控端名单（含 pc-win 发布清单公钥）
+    title: 边控端地基：主控同步默认开 + token 自生成 + 边控端名单（含边控端发布清单公钥）
     kind: feature
     symptom: |
       「主控端的同步默认打开，并且能接受边缘控制端的握手、主动发现和同步」这条需求
@@ -14811,10 +14816,11 @@ groups:
       ③ `/api/control-sync/edges` 三条路由（列表 / 踢人 / 恢复）早已落地，但装配层
          从未给 `HTTPHandler.ControlSyncEdges` 赋值，`if h.ControlSyncEdges != nil`
          恒假 → 端点永远 404，且不报任何错。文档里承诺的 curl 全是空门。
-      另有一条同类缺陷：`scripts/deploy-pcwin.sh` 的 ldflags 少了
-      `-X ...update.releaseManifestPublicKey`（`build-all.sh` 一直有），
-      `canAutoUpdate()` 恒 false，pc-win 的 `/api/app/update` 永远回「需要配置公钥」，
-      症状只有「点更新什么都不发生」。
+      另有一条同类缺陷：`scripts/deploy-pcwin.sh`（2026-12-07 改名 `deploy-win.sh`）
+      的 ldflags 少了 `-X ...update.releaseManifestPublicKey`（`build-all.sh` 一直有），
+      `canAutoUpdate()` 恒 false，Windows 边控端的 `/api/app/update` 永远回「需要配置
+      公钥」，症状只有「点更新什么都不发生」。2026-12-07 实测 pc 就停在这个状态：
+      部署 shell 没设 `MINDFS_RELEASE_PUBLIC_KEY`，装完 `auto_update_supported=false`。
     why: |
       三处都按「默认行为要能直接上线」改，不留「请先手动配置」的门槛：
       **① 默认开启只对控制面成立**（`cli/cmd/control_sync.go`）。根 module 不能
@@ -14848,14 +14854,16 @@ groups:
       `control_sync.db` 曾经是别人家的副本。读不出状态时同样拒绝启动（读失败可能
       是「曾是谁的副本」这份事实读不出来，把未知当空正是两个写者的起步方式）。
       出路不是死路：边缘那套 `adopt_primary` 会 `ResetReplicaForAdopt` 清掉这一列。
-      **⑤ pc-win 发布清单公钥**：`scripts/deploy-pcwin.sh` 补齐与 `build-all.sh`
-      同源的 ldflag，另一条编译路径不再静默丢掉自更新能力。
+      **⑤ 边控端发布清单公钥**：`scripts/deploy-win.sh` 补齐与 `build-all.sh`
+      同源的 ldflag，另一条编译路径不再静默丢掉自更新能力；环境变量缺失时回落到
+      `~/.android/keys/mindfs-release.pub`，取不到就**明确告警**而不是静默装出一个
+      不会自更新的产物。
     files:
       - cli/cmd/
       - server/app/
       - server/internal/api/
       - server/internal/controlsync/
-      - scripts/deploy-pcwin.sh
+      - scripts/deploy-win.sh
       - internal/deploy/release_key_test.go
       - docs/multi-node-control-plane.md
     tests:
@@ -17524,7 +17532,7 @@ groups:
       - scripts/install.sh
       - scripts/android-doctor.sh
       - scripts/windows-setup/setup.ps1
-      - scripts/pcwin/codex-switch.ps1
+      - scripts/win/codex-switch.ps1
       - docs/superpowers/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
     tests:
       - internal/brand/brand_test.go
@@ -18624,7 +18632,7 @@ groups:
       - cli/cmd/startup.go
       - cli/cmd/node_name.go
       - scripts/mindfs-iso.sh
-      - scripts/deploy-pcwin.sh
+      - scripts/deploy-win.sh
     tests:
       - server/internal/nodeinfo/role_test.go
       - server/internal/api/http_node_role_test.go
@@ -18982,7 +18990,7 @@ groups:
       - 'cli/cmd/desktop_test.go'
       - 'scripts/mindfs-profile-e2e.sh'
       - 'scripts/deploy-all.sh'
-      - 'scripts/deploy-pcwin.sh'
+      - 'scripts/deploy-win.sh'
       - 'docs/AGENTS.md'
       - 'docs/multi-node-control-plane.md'
       - 'docs/agent/rules/frontend/roles.md'
@@ -20178,7 +20186,7 @@ groups:
       - 'cli/cmd/control_sync.go'
       - 'cli/cmd/node_name.go'
       - 'scripts/windows-installer/mindfs.nsi'
-      - 'scripts/deploy-pcwin.sh'
+      - 'scripts/deploy-win.sh'
     tests:
       - 'internal/deploy/setup_test.go'
       - 'cli/cmd/node_name_test.go'
@@ -20188,7 +20196,7 @@ groups:
       - 'internal/deploy/setup.go:{Path: []string{"addr"}, Value: norm, Force: true}'
       - 'cli/cmd/control_sync.go:"port=" + port,'
       - 'scripts/windows-installer/mindfs.nsi:--init-config --addr "$Port"'
-      - 'scripts/deploy-pcwin.sh:${MIND_FS_BASE:-/mindfs}'
+      - 'scripts/deploy-win.sh:${MIND_FS_BASE:-/mindfs}'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

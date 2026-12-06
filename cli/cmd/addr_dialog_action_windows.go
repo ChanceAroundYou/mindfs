@@ -59,7 +59,7 @@ func restartViaLocalAPI(cfg desktopShellConfig) error {
 }
 
 func restartViaScheduledTask() error {
-	// 与 deploy-pcwin.sh 的约定一致：先停再起；/End 在未运行时会报错，忽略。
+	// 与 deploy-win.sh 的约定一致：先停再起；/End 在未运行时会报错，忽略。
 	_ = exec.Command("schtasks", "/End", "/TN", `\mindfs`).Run()
 	out, err := exec.Command("schtasks", "/Run", "/TN", `\mindfs`).CombinedOutput()
 	if err != nil {
