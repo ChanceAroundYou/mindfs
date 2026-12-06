@@ -453,8 +453,8 @@ groups:
   - id: G-R
     title: 模型识别与流式透传
     kind: fix
-    symptom: "CC Switch 下显示的是聚合模型的假名而不是真实模型；Claude 的 [1m] 变体被当成不同模型；模型名在流式过程中反复跳动；模型下拉里出现 op/os/ok/of 缩略名，默认模型落在 opus。"
-    why: "分层解析 os.Environ→agents.json→settings 才能拿到 CC Switch 下的真实模型；[1m] 后缀要兼容（strip1MSuffix / isClaudeAliasModelName）；model_display_name 要在流式里贯通并做乐观缓存。模型档位只认完整家族名 fable/opus/sonnet/haiku：llmux 与 CLI 都接受全名，不再维护 of/os/ok/op 缩略映射，也不做缩略名兜底；Claude 的默认模型固定为 sonnet（未配置或旧值失效时都回退 sonnet，而不是目录首项 opus），目录展示名也强制为全名而不是 provider 配置里的 _MODEL_NAME。"
+    symptom: "CC Switch 下显示的是聚合模型的假名而不是真实模型；Claude 的 [1m] 变体被当成不同模型；模型名在流式过程中反复跳动。"
+    why: "分层解析 os.Environ→agents.json→settings 才能拿到 CC Switch 下的真实模型；[1m] 后缀要兼容（strip1MSuffix / isClaudeAliasModelName）；model_display_name 要在流式里贯通并做乐观缓存。"
     files:
       - server/internal/agent/probe.go
       - server/internal/agent/probe_models_test.go
