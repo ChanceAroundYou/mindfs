@@ -1,0 +1,177 @@
+package usecase
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/session"
+)
+
+// RuntimeContextConfig is the node-level context every harness needs to reach
+// its own MindFS daemon: where the node is, how the CLI is invoked, where
+// skills live, and the registry that issues per-session caller tokens.
+type RuntimeContextConfig struct {
+	NodeName     string
+	LoopbackAddr string
+	CLIPath      string
+	SkillsDir    string
+	Registry     *agentgw.CallerRegistry
+}
+
+// runtimeContextProvider is implemented by the Registry (AppContext) so every
+// ad-hoc usecase.Service construction picks the node context up without
+// touching its call sites.
+type runtimeContextProvider interface {
+	RuntimeContext() RuntimeContextConfig
+}
+
+// runtimeUserProvider supplies the account id; multi-account is a config profile,
+// not an auth boundary.
+type runtimeUserProvider interface {
+	RuntimeUserID() string
+}
+
+func (s *Service) runtimeContextConfig() RuntimeContextConfig {
+	if s == nil || s.Registry == nil {
+		return RuntimeContextConfig{}
+	}
+	if provider, ok := s.Registry.(runtimeContextProvider); ok {
+		return provider.RuntimeContext()
+	}
+	return RuntimeContextConfig{}
+}
+
+func (s *Service) runtimeUserID() string {
+	if s == nil || s.Registry == nil {
+		return ""
+	}
+	if provider, ok := s.Registry.(runtimeUserProvider); ok {
+		return provider.RuntimeUserID()
+	}
+	return ""
+}
+
+// BuildRuntimePreamble renders the thin runtime contract handed to a harness.
+// It stays deliberately short: transport facts and the one rule that matters
+// for this caller's role. HTTP routes are never embedded — the CLI is the only
+// supported surface.
+func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir string) string {
+	role := id.Role
+	if role == "" {
+		role = agentgw.RoleChat
+	}
+	identity := fmt.Sprintf("node=%s role=%s root_id=%s session_key=%s",
+		id.NodeName, role, id.RootID, id.SessionKey)
+	if id.TaskID != "" {
+		identity += " task_id=" + id.TaskID
+	}
+
+	lines := []string{
+		"[MINDFS_RUNTIME]",
+		identity,
+		"Use the `mindfs` CLI for MindFS operations; never call HTTP endpoints directly.",
+		"Common commands: `mindfs status`, `mindfs nodes`, `mindfs roots list`.",
+	}
+	skillsLine := "Run `mindfs skill list` to discover installed skills and read the matching skill before specialized work."
+	if dir := strings.TrimSpace(skillsDir); dir != "" {
+		skillsLine = fmt.Sprintf("Skills live under %s; run `mindfs skill list` to discover them and read the matching skill before specialized work.", dir)
+	}
+	lines = append(lines, skillsLine)
+	if token := strings.TrimSpace(callerToken); token != "" {
+		lines = append(lines, "CLI auth: pass --caller-token "+token+" when MINDFS_CALLER_TOKEN is not already set.")
+	}
+	if role == agentgw.RoleWorker || role == agentgw.RoleSchedule {
+		lines = append(lines, "Worker rule: you are the task executor; keep changes scoped to the task, run the relevant verification, and leave evidence on the task.")
+	} else {
+		lines = append(lines, "Chat rule: work inside this session's root, keep the conversation as the record, and do not modify unrelated roots.")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// runtimeCallerIdentity assembles the identity behind a session's token.
+func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID string) agentgw.CallerIdentity {
+	cfg := s.runtimeContextConfig()
+	role := agentgw.RoleChat
+	if cfg.Registry != nil {
+		role = cfg.Registry.DeriveRole(taskID, false)
+	} else if taskID != "" {
+		role = agentgw.RoleWorker
+	}
+	return agentgw.CallerIdentity{
+		UserID:     s.runtimeUserID(),
+		NodeName:   cfg.NodeName,
+		RootID:     rootID,
+		SessionKey: sessionKey,
+		TaskID:     taskID,
+		Role:       role,
+	}
+}
+
+// callerTokenFor returns the live token for id, minting one only when the
+// session has none. A daemon restart empties the registry, so the next turn
+// re-issues automatically and the gateway reports caller_token_expired for the
+// stale one.
+func (s *Service) callerTokenFor(id agentgw.CallerIdentity) string {
+	cfg := s.runtimeContextConfig()
+	if cfg.Registry == nil || strings.TrimSpace(id.SessionKey) == "" {
+		return ""
+	}
+	if token, existing, ok := cfg.Registry.TokenForSession(id.SessionKey); ok && sameCallerScope(existing, id) {
+		return token
+	}
+	return cfg.Registry.Issue(id)
+}
+
+func sameCallerScope(a, b agentgw.CallerIdentity) bool {
+	return a.UserID == b.UserID && a.RootID == b.RootID && a.SessionKey == b.SessionKey &&
+		a.TaskID == b.TaskID && a.Role == b.Role
+}
+
+// RuntimePreambleForSession builds the preamble for one session, issuing or
+// reusing its caller token. Empty when no registry is wired (tests, minimal
+// embeds).
+func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string) string {
+	cfg := s.runtimeContextConfig()
+	if cfg.Registry == nil || strings.TrimSpace(sessionKey) == "" {
+		return ""
+	}
+	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID)
+	token := s.callerTokenFor(id)
+	if token == "" {
+		return ""
+	}
+	return BuildRuntimePreamble(id, token, cfg.SkillsDir)
+}
+
+// UserAgentDeveloperInstructions is the developer-instruction body for Claude
+// and Codex on every open/resume: reply tips plus the runtime preamble. Router
+// sessions never use it.
+func (s *Service) UserAgentDeveloperInstructions(sessionKey, rootID, taskID string) string {
+	parts := []string{replyTips}
+	if preamble := s.RuntimePreambleForSession(sessionKey, rootID, taskID); preamble != "" {
+		parts = append(parts, preamble)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// sessionJustCompacted reports whether the most recent exchange carries a
+// compaction notice, i.e. this turn starts from a summarized context. Errors
+// read as "not compacted": a missing aux tail must not block the turn.
+func sessionJustCompacted(ctx context.Context, m *session.Manager, current *session.Session) bool {
+	if m == nil || current == nil || len(current.Exchanges) == 0 {
+		return false
+	}
+	last := current.Exchanges[len(current.Exchanges)-1]
+	auxBySeq, err := m.GetExchangeAux(ctx, current.Key, last.Seq-1)
+	if err != nil {
+		return false
+	}
+	for _, aux := range auxBySeq[last.Seq] {
+		if aux.Compact != nil {
+			return true
+		}
+	}
+	return false
+}

@@ -147,8 +147,10 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		if strings.TrimSpace(developerInstructions) == "" || in.ToolPolicy == nil {
 			return errors.New("router session requires developer instructions and tool policy")
 		}
-	} else if isInitial && agentPool.SupportsDeveloperInstructions(in.Agent) {
-		developerInstructions = replyTips
+	} else if agentPool.SupportsDeveloperInstructions(in.Agent) {
+		// Claude/Codex 的 developer instructions 在 open/resume 时都要带运行时身份：
+		// 只有首轮注入的话，重启或 resume 后 harness 就丢了 node/session 与 caller token。
+		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID)
 		includeReplyTipsInUserMessage = false
 	}
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
@@ -167,6 +169,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		IsInitial:                     isInitial,
 		IncludeReplyTipsInUserMessage: includeReplyTipsInUserMessage,
 		LinesBeforeThisTurn:           &linesBeforeThisTurn,
+		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
+		RuntimeInUserPrompt:           !agentPool.SupportsDeveloperInstructions(in.Agent),
 	})
 	turnState := &turnStreamState{}
 	// tail 在首轮落盘之后安装：它把这之后到达的续跑更新追加进同一轮的块流。

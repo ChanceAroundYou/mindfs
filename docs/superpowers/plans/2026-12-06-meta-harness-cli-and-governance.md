@@ -278,7 +278,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `usecase.BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir string) string` (pinned ≤12 lines, contains `[MINDFS_RUNTIME]`, never hardcodes HTTP routes)
   - `pool.SetManagedEnv(env map[string]string)` — injects node-level `MINDFS_MANAGED=1`, `MINDFS_NODE`, `MINDFS_ADDR`, `MINDFS_CLI`, `MINDFS_SKILLS_DIR` into Claude/Codex/ACP child processes; injects `MINDFS_CALLER_TOKEN` only into Claude per-session processes (never shared Codex/ACP processes)
 
-- [ ] **Step 1: Write failing tests (including Review Focus #1 and #2)**
+- [x] **Step 1: Write failing tests (including Review Focus #1 and #2)**
   - `session_runtime_ctx_test.go`:
     - `TestBuildRuntimePreambleLineLimitAndRoleRules`: output has `<= 12` non-empty lines, includes `node=`, `role=`, `root_id=`, `session_key=`, `--caller-token`, `mindfs skill list`, and distinct `chat` vs `worker` rules; contains zero `/api/` strings.
     - `TestClaudeAndCodexInjectRuntimeContextOnResume`: when `isInitial == false` (resume turn) on Claude or Codex, `DeveloperInstructions` still includes `[MINDFS_RUNTIME]` with a valid token registered in `CallerRegistry` (so daemon restart re-issues a fresh token). *(Review Focus #2)*
@@ -287,18 +287,21 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `pool_open_test.go`:
     - `TestPoolOpenInjectsNodeEnvWithoutLeakingCallerTokenToSharedProcesses`: Claude env includes `MINDFS_MANAGED=1` + `MINDFS_CALLER_TOKEN`; Codex & ACP env include `MINDFS_MANAGED=1`, `MINDFS_NODE`, `MINDFS_ADDR`, `MINDFS_CLI`, `MINDFS_SKILLS_DIR` and NEVER set `MINDFS_CALLER_TOKEN`. *(Review Focus #1)*
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./server/internal/api/usecase -run 'TestBuildRuntimePreamble|TestClaudeAndCodexInject|TestACPInjects|TestRouterSessionDoesNot' -v && go test ./server/internal/agent -run 'TestPoolOpenInjectsNodeEnv' -v`
   Expected: FAIL.
+  Result: usecase failed to build on `RuntimeContextConfig`/`BuildRuntimePreamble`/`UserAgentDeveloperInstructions`/`RuntimeInUserPrompt`/`JustCompacted`; agent package failed on `SetManagedEnv`/`runtimeChildEnv`. Both RED for the expected missing API.
 
-- [ ] **Step 3: Implement runtime context builder, session-lifecycle injection, and process env wiring**
+- [x] **Step 3: Implement runtime context builder, session-lifecycle injection, and process env wiring**
   - Replace the ad-hoc `MindFS context: root_id=...` tail in `session_prompt.go:26-34` with `BuildRuntimePreamble` (for ACP initial/switch/post-compact) and combine `replyTips + "\n\n" + runtimePreamble` in `session_send.go:150-153` for **every** Claude/Codex open/resume (removing the `isInitial`-only restriction on `DeveloperInstructions`).
   - Wire `Registry.Issue(...)` on turn start (reusing existing live token for the session if still valid in registry, re-issuing automatically after daemon restart) and `Registry.RevokeSession(key)` on session close/delete.
+  - Notes: token reuse is `CallerRegistry.TokenForSession` + `callerTokenFor`; `RuntimeContextConfig` reaches every ad-hoc `usecase.Service{Registry: AppContext}` through the optional `RuntimeContext()` provider, so no call site changed. Node env is set on the process-wide pool in `workspace_runtime.go`; `CallerToken` travels on `agenttypes.OpenSessionInput` and the pool only emits `MINDFS_CALLER_TOKEN` for `ProtocolClaudeSDK`.
 
-- [ ] **Step 4: Run tests to verify pass and commit**
+- [x] **Step 4: Run tests to verify pass and commit**
   Run: `go test ./server/internal/api/usecase ./server/internal/agent -v -run 'TestBuildRuntimePreamble|TestClaudeAndCodex|TestACP|TestPoolOpenInjectsNodeEnv|TestBuildPrompt'`
   Expected: PASS.
   Commit: `git commit -m "feat(runtime): 为 Claude/Codex/ACP 注入极薄会话级 MindFS 运行时上下文与令牌\n\nScope: <G-XX>"`
+  Result: PASS (plus `TestRouterSessionDoesNotReceiveUserRuntimePreamble`, `TestBuildPromptDoesNotRecommendRemovedTaskFeatures`); committed as `feat(runtime): ...` with `Scope: G-WI`.
 
 ---
 

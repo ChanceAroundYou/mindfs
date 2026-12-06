@@ -60,6 +60,24 @@ func (r *CallerRegistry) Resolve(token string) (CallerIdentity, bool) {
 	return id, ok
 }
 
+// TokenForSession returns a live token already issued for sessionKey. Callers
+// use it to keep the same token across resume turns instead of minting a new
+// one per prompt. The bool is false when none survives (new session or daemon
+// restart).
+func (r *CallerRegistry) TokenForSession(sessionKey string) (string, CallerIdentity, bool) {
+	if sessionKey == "" {
+		return "", CallerIdentity{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for token := range r.bySession[sessionKey] {
+		if id, ok := r.byToken[token]; ok {
+			return token, id, true
+		}
+	}
+	return "", CallerIdentity{}, false
+}
+
 // RevokeSession drops every token issued for sessionKey.
 func (r *CallerRegistry) RevokeSession(sessionKey string) {
 	if sessionKey == "" {

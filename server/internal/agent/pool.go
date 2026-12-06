@@ -26,6 +26,7 @@ type Pool struct {
 	mu                 sync.Mutex
 	sessions           map[string]*sessionEntry
 	runtimeEnv         map[string]map[string]string
+	managedEnv         map[string]string
 	closed             bool
 	acp                *acp.Runtime
 	claude             *claude.Runtime

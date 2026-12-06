@@ -21570,13 +21570,15 @@ groups:
     title: Meta-Harness M1：worker 强制 relay、本机 Agent 网关与运行时注入
     kind: feature
     symptom: "worker 只配 controller_url 却漏了 enrollment.relay 时会静默不拨中继，NAT 后不可达；LocalStatus.ControllerURL 为空，本机 CLI token 不携带部署前缀/节点名，按前缀构建时嵌入式 harness 找不到本地网关。"
-    why: "必须保留：Meta-Harness M1 的底座。① worker relay 是强制项（Amendment #1），direct url 可选、失败回退 relayUrl；② 边缘/前端要能从 LocalStatus 拿到可达的主控 URL；③ 本机 token 文件必须记录部署前缀与节点名，否则 /mindfs 等前缀构建下的 Claude/Codex/ACP 注入会指向错误路径。合上游时丢失会导致 worker 不可达、跨节点路由与 Skill 注入整体失效。"
+    why: "必须保留：Meta-Harness M1 的底座。① worker relay 是强制项（Amendment #1），direct url 可选、失败回退 relayUrl；② 边缘/前端要能从 LocalStatus 拿到可达的主控 URL；③ 本机 token 文件必须记录部署前缀与节点名，否则 /mindfs 等前缀构建下的 Claude/Codex/ACP 注入会指向错误路径；④ Claude/Codex 每轮 open/resume 的 developer instructions 都要带极薄运行时身份（node/role/root/session + caller token），ACP 则在首轮、切 agent、压缩后写进 user prompt；⑤ 节点级 MINDFS_* env 注入所有 agent 子进程，但 caller token 只能进 Claude 的每会话进程，共享的 Codex/ACP 进程带上它就等于一个令牌放行所有会话。合上游时丢失会导致 worker 不可达、跨节点路由、Skill 注入与会话身份整体失效。"
     files:
       - cli/cmd/relay.go
       - server/app/local_admin.go
       - server/app/local_cli_token.go
       - server/app/server.go
       - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/app/workspace_runtime.go
       - server/app/agent_gateway_wiring.go
       - server/internal/agentgw/types.go
       - server/internal/agentgw/caller_registry.go
@@ -21584,6 +21586,17 @@ groups:
       - server/internal/api/http.go
       - server/internal/api/http_local.go
       - server/internal/api/http_local_agent.go
+      - server/internal/api/appcontext.go
+      - server/internal/api/appcontext_runtime.go
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_prompt.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_agent_open.go
+      - server/internal/api/usecase/session_lifecycle.go
+      - server/internal/agent/pool.go
+      - server/internal/agent/pool_open.go
+      - server/internal/agent/types/session_type.go
     tests:
       - cli/cmd/relay_test.go
       - server/app/local_admin_test.go
@@ -21591,6 +21604,9 @@ groups:
       - server/internal/agentgw/caller_registry_test.go
       - server/internal/agentgw/router_test.go
       - server/internal/api/http_local_agent_test.go
+      - server/internal/api/usecase/session_runtime_ctx_test.go
+      - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
+      - server/internal/agent/pool_open_test.go
     anchors:
       - 'cli/cmd/relay.go:worker requires relay'
       - 'cli/cmd/relay.go:implicitWorkerRelay'
@@ -21598,6 +21614,13 @@ groups:
       - 'server/app/local_cli_token.go:EnsureLocalCLIEndpoint'
       - 'server/app/server.go:EnsureLocalCLIEndpoint'
       - 'server/internal/agentgw/caller_registry.go:func (r *CallerRegistry) Resolve'
+      - 'server/internal/agentgw/caller_registry.go:func (r *CallerRegistry) TokenForSession'
       - 'server/internal/agentgw/router.go:func (r *Router) DoNode'
       - 'server/internal/api/http_local_agent.go:caller_token_expired'
       - 'server/app/agent_gateway_wiring.go:func (m *workspaceManager) newAgentRouter'
+      - 'server/app/workspace_runtime.go:func managedAgentEnv'
+      - 'server/internal/api/usecase/session_runtime_ctx.go:func BuildRuntimePreamble'
+      - 'server/internal/api/usecase/session_runtime_ctx.go:type RuntimeContextConfig'
+      - 'server/internal/api/usecase/session_send.go:UserAgentDeveloperInstructions'
+      - 'server/internal/agent/pool_open.go:func (p *Pool) SetManagedEnv'
+      - 'server/internal/agent/pool_open.go:MINDFS_CALLER_TOKEN'

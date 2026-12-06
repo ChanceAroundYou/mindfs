@@ -264,6 +264,7 @@ func (s *Service) ensureAgentSession(
 		PlanMode:              nextPlanMode,
 		RootPath:              rootAbs,
 		DeveloperInstructions: developerInstructions,
+		CallerToken:           s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID)),
 		ConfigDir:             configDir,
 		Tools:                 tools,
 		ToolPolicy:            toolPolicy,
