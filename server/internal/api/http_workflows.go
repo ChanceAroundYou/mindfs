@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 
 	"mindfs/server/internal/kanban"
@@ -12,6 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// isWorkerNode reports whether this HTTP surface belongs to a data-plane worker.
+// Only workers get the local workflow workspace; controller and edge keep the
+// control-plane store (edge stays a mirror/proxy of it).
 func (h *HTTPHandler) workflowStore(w http.ResponseWriter) (*kanban.WorkflowStore, bool) {
 	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
 		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("app context unavailable"))
@@ -32,9 +37,16 @@ type workflowDraftListItem struct {
 	kanban.WorkflowDraft
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Source marks where a merged worker listing came from: local, mirror or
+	// control. Empty on controller/edge (single-store response).
+	Source string `json:"source,omitempty"`
 }
 
 func (h *HTTPHandler) handleWorkflowsList(w http.ResponseWriter, r *http.Request) {
+	if h.isWorkerNode() {
+		h.handleWorkerWorkflowsList(w, r)
+		return
+	}
 	s, ok := h.workflowStore(w)
 	if !ok {
 		return
@@ -56,10 +68,53 @@ func (h *HTTPHandler) handleWorkflowsList(w http.ResponseWriter, r *http.Request
 	respondJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+// handleWorkerWorkflowsList merges local drafts, the read-only mirror and the
+// control-plane cache. Same id: local wins, then mirror, then control.
+func (h *HTTPHandler) handleWorkerWorkflowsList(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("app context unavailable"))
+		return
+	}
+	type source struct {
+		name  string
+		store *kanban.WorkflowStore
+	}
+	sources := []source{
+		{"local", h.localWorkflowStore()},
+		{"mirror", h.mirrorWorkflowStore()},
+		{"control", h.AppContext.Kanban.Workflows},
+	}
+	items := make([]workflowDraftListItem, 0)
+	seen := map[string]bool{}
+	for _, src := range sources {
+		if src.store == nil {
+			continue
+		}
+		drafts, err := src.store.ListDrafts(r.Context())
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err)
+			return
+		}
+		for _, draft := range drafts {
+			if seen[draft.WorkflowID] {
+				continue
+			}
+			seen[draft.WorkflowID] = true
+			item := workflowDraftListItem{WorkflowDraft: draft, Source: src.name}
+			if meta, metaErr := src.store.GetMeta(r.Context(), draft.WorkflowID); metaErr == nil && meta != nil {
+				item.Name = meta.Name
+				item.Description = meta.Description
+			}
+			items = append(items, item)
+		}
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 // handleWorkflowMetaUpdate 重命名 / 改描述。只写 WorkflowMeta，不推进草稿修订，
 // 因此不影响 CAS、发布版本与历史运行快照。
 func (h *HTTPHandler) handleWorkflowMetaUpdate(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}
@@ -100,6 +155,36 @@ func (h *HTTPHandler) handleWorkflowMetaUpdate(w http.ResponseWriter, r *http.Re
 }
 
 func (h *HTTPHandler) handleWorkflowVersionsList(w http.ResponseWriter, r *http.Request) {
+	if h.isWorkerNode() {
+		if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+			respondError(w, http.StatusServiceUnavailable, errInvalidRequest("app context unavailable"))
+			return
+		}
+		// mirror ∪ control: the mirror is the pulled copy; the control file is
+		// the pre-P3 worker cache. Union keeps manually copied libraries visible.
+		items := make([]kanban.WorkflowVersion, 0)
+		seen := map[string]bool{}
+		for _, store := range []*kanban.WorkflowStore{h.mirrorWorkflowStore(), h.AppContext.Kanban.Workflows} {
+			if store == nil {
+				continue
+			}
+			versions, err := store.ListVersions(r.Context())
+			if err != nil {
+				respondError(w, http.StatusBadRequest, err)
+				return
+			}
+			for _, v := range versions {
+				if seen[v.Version] {
+					continue
+				}
+				seen[v.Version] = true
+				items = append(items, v)
+			}
+		}
+		sort.Slice(items, func(i, j int) bool { return items[i].Version < items[j].Version })
+		respondJSON(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
 	s, ok := h.workflowStore(w)
 	if !ok {
 		return
@@ -134,17 +219,29 @@ type workflowAvailableItem struct {
 }
 
 func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
-	if !ok {
-		return
-	}
-	workflows, err := s.ListAvailable(r.Context())
-	if err != nil {
-		respondError(w, http.StatusBadRequest, err)
-		return
+	var (
+		s         *kanban.WorkflowStore
+		workflows []*kanban.WorkflowMeta
+		err       error
+	)
+	if h.isWorkerNode() {
+		// local drafts + mirror + control cache; same id local wins.
+		s = h.controlWorkflowStore()
+		workflows = h.workerAvailableMetas(r.Context())
+	} else {
+		var ok bool
+		s, ok = h.workflowStore(w)
+		if !ok {
+			return
+		}
+		workflows, err = s.ListAvailable(r.Context())
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	var rec *kanban.WorkflowRecommendation
-	if userInput := strings.TrimSpace(r.URL.Query().Get("user_input")); userInput != "" {
+	if userInput := strings.TrimSpace(r.URL.Query().Get("user_input")); userInput != "" && s != nil {
 		// 推荐失败不阻断列表：端点仍返回可用 workflow，只是没有标记。
 		rec, _ = h.workflowRecommender(s).RecommendWorkflow(r.Context(), userInput)
 	}
@@ -199,21 +296,33 @@ func (h *HTTPHandler) handleWorkflowRecommend(w http.ResponseWriter, r *http.Req
 }
 
 func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}
 	var req struct {
-		WorkflowID string                    `json:"workflow_id"`
-		RootID     string                    `json:"root_id"`
-		Author     string                    `json:"author"`
-		Graph      kanban.WorkflowDefinition `json:"graph"`
+		WorkflowID  string                    `json:"workflow_id"`
+		RootID      string                    `json:"root_id"`
+		Author      string                    `json:"author"`
+		Graph       kanban.WorkflowDefinition `json:"graph"`
+		FromVersion string                    `json:"from_version"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
 		return
 	}
-	d, err := s.CreateDraft(r.Context(), req.WorkflowID, req.RootID, req.Author, req.Graph)
+	graph := req.Graph
+	// from_version forks a new draft from an existing immutable version. It is
+	// a worker affordance; controller keeps the old create-only semantics.
+	if h.isWorkerNode() && strings.TrimSpace(req.FromVersion) != "" {
+		version, found := h.lookupWorkflowVersion(r.Context(), strings.TrimSpace(req.FromVersion))
+		if !found {
+			respondError(w, http.StatusNotFound, kanban.ErrVersionNotFound)
+			return
+		}
+		graph = version.Graph
+	}
+	d, err := s.CreateDraft(r.Context(), req.WorkflowID, req.RootID, req.Author, graph)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return
@@ -221,8 +330,32 @@ func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.R
 	respondJSON(w, http.StatusOK, map[string]any{"draft": d})
 }
 
+// lookupWorkflowVersion resolves an immutable version from the control plane,
+// then the mirror, then the local draft store (draft refs included).
+func (h *HTTPHandler) lookupWorkflowVersion(ctx context.Context, version string) (kanban.WorkflowVersion, bool) {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return kanban.WorkflowVersion{}, false
+	}
+	local := h.localWorkflowStore()
+	if v, ok, err := kanban.DraftWorkflowVersion(ctx, local, version); ok {
+		if err != nil {
+			return kanban.WorkflowVersion{}, false
+		}
+		return v, true
+	}
+	for _, store := range []*kanban.WorkflowStore{h.AppContext.Kanban.Workflows, h.mirrorWorkflowStore()} {
+		if store == nil {
+			continue
+		}
+		if v, err := store.GetVersion(ctx, version); err == nil {
+			return v, true
+		}
+	}
+	return kanban.WorkflowVersion{}, false
+}
+
 func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}
@@ -249,7 +382,7 @@ func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.R
 }
 
 func (h *HTTPHandler) handleWorkflowDraftDelete(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}
@@ -296,178 +429,25 @@ func (h *HTTPHandler) handleWorkflowDraftPublish(w http.ResponseWriter, r *http.
 }
 
 func (h *HTTPHandler) handleWorkflowVersionGet(w http.ResponseWriter, r *http.Request) {
+	version := chi.URLParam(r, "version")
+	if h.isWorkerNode() {
+		// control → mirror → local draft ("<id>:draft-rN").
+		v, found := h.lookupWorkflowVersion(r.Context(), version)
+		if !found {
+			respondError(w, http.StatusNotFound, kanban.ErrVersionNotFound)
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"version": v})
+		return
+	}
 	s, ok := h.workflowStore(w)
 	if !ok {
 		return
 	}
-	version := chi.URLParam(r, "version")
 	v, err := s.GetVersion(r.Context(), version)
 	if err != nil {
 		respondError(w, http.StatusNotFound, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"version": v})
-}
-
-// taskWorkflowStore resolves the root's own task SQLite store. Workflow runtime state is
-// data-plane state and must never use the shared control-plane WorkflowStore.
-func (h *HTTPHandler) taskWorkflowStore(w http.ResponseWriter, r *http.Request) (*kanban.Service, *kanban.TaskStore, string, bool) {
-	svc, ok := h.kanbanService(w)
-	if !ok {
-		return nil, nil, "", false
-	}
-	rootID := strings.TrimSpace(r.URL.Query().Get("root_id"))
-	if rootID == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
-		return nil, nil, "", false
-	}
-	if _, err := svc.Status(r.Context(), rootID, chi.URLParam(r, "id")); err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return nil, nil, "", false
-	}
-	store, err := svc.TaskStoreForRoot(rootID)
-	if err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return nil, nil, "", false
-	}
-	return svc, store, rootID, true
-}
-
-func (h *HTTPHandler) handleTaskWorkflowRunGet(w http.ResponseWriter, r *http.Request) {
-	_, store, _, ok := h.taskWorkflowStore(w, r)
-	if !ok {
-		return
-	}
-	taskID := chi.URLParam(r, "id")
-	engine, err := store.TaskEngine(r.Context(), taskID)
-	if err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return
-	}
-	if engine.Engine != kanban.EngineWorkflow || engine.WorkflowRunID == "" {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
-		return
-	}
-	run, err := store.WorkflowRunByID(r.Context(), engine.WorkflowRunID)
-	if err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"run": run})
-}
-
-func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.Request) {
-	_, store, _, ok := h.taskWorkflowStore(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Revision int                       `json:"revision"`
-		Graph    kanban.WorkflowDefinition `json:"graph"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
-		return
-	}
-	engine, err := store.TaskEngine(r.Context(), chi.URLParam(r, "id"))
-	if err != nil || engine.Engine != kanban.EngineWorkflow {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
-		return
-	}
-	err = store.EditWorkflowRunGraph(r.Context(), engine.WorkflowRunID, req.Revision, req.Graph)
-	if errors.Is(err, kanban.ErrRunConflict) || errors.Is(err, kanban.ErrFrozenNodeEdit) {
-		respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
-		return
-	}
-	if err != nil {
-		respondError(w, http.StatusBadRequest, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// handleTaskWorkflowNodeRunRetry is the explicit D9 recovery action: it creates
-// a new attempt linked to the failed/unknown NodeRun. It never rewrites the
-// original row, its output, or the comment that was bound to it.
-func (h *HTTPHandler) handleTaskWorkflowNodeRunRetry(w http.ResponseWriter, r *http.Request) {
-	svc, ok := h.kanbanService(w)
-	if !ok {
-		return
-	}
-	var req struct {
-		RootID string `json:"root_id"`
-		Reason string `json:"reason"`
-	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
-	if strings.TrimSpace(req.RootID) == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
-		return
-	}
-	nodeRun, err := svc.CreateWorkflowNodeAttempt(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "nodeRunID"), req.Reason)
-	if err != nil {
-		switch {
-		case errors.Is(err, kanban.ErrWorkflowNodeRunNotFound):
-			respondError(w, http.StatusNotFound, err)
-		case errors.Is(err, kanban.ErrWorkflowNodeRunNotActionable):
-			respondError(w, http.StatusConflict, err)
-		default:
-			respondError(w, http.StatusBadRequest, err)
-		}
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"node_run": nodeRun})
-}
-
-// handleTaskMigrateToWorkflow 把一个存量任务显式迁移到 WorkflowRun 引擎。
-//
-// 迁移是单向、显式的用户动作（spec「新旧执行模型互斥」）：成功后该任务的 legacy
-// Stages 引擎不再推进；不带 version 时按任务现有 Stages 生成线性图快照。
-func (h *HTTPHandler) handleTaskMigrateToWorkflow(w http.ResponseWriter, r *http.Request) {
-	svc, ok := h.kanbanService(w)
-	if !ok {
-		return
-	}
-	taskID := chi.URLParam(r, "id")
-	var req struct {
-		RootID  string `json:"root_id"`
-		Version string `json:"version"`
-		Author  string `json:"author"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
-		return
-	}
-	if strings.TrimSpace(req.RootID) == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
-		return
-	}
-	run, engine, err := svc.MigrateTaskToWorkflowRun(r.Context(), req.RootID, taskID, req.Version, req.Author)
-	if err != nil {
-		if errors.Is(err, kanban.ErrTaskAlreadyWorkflow) {
-			respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "engine": engine})
-			return
-		}
-		respondError(w, http.StatusBadRequest, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"run": run, "engine": engine})
-}
-
-// handleTaskEngineGet 返回任务的执行引擎绑定：前端据此决定是否展示运行视图入口。
-func (h *HTTPHandler) handleTaskEngineGet(w http.ResponseWriter, r *http.Request) {
-	svc, ok := h.kanbanService(w)
-	if !ok {
-		return
-	}
-	rootID := strings.TrimSpace(r.URL.Query().Get("root_id"))
-	if rootID == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
-		return
-	}
-	engine, err := svc.TaskEngineFor(r.Context(), rootID, chi.URLParam(r, "id"))
-	if err != nil {
-		respondError(w, http.StatusNotFound, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"engine": engine})
 }
