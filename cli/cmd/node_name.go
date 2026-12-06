@@ -50,9 +50,7 @@ type nodeNameResult struct {
 	Valid     bool   `json:"valid"`
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
-	// Deferred 表示没有可用的主控地址，只做了本地校验 —— 重名留给配对时判定。
-	Deferred bool   `json:"deferred,omitempty"`
-	Primary  string `json:"primary,omitempty"`
+	Primary   string `json:"primary,omitempty"`
 }
 
 // nodeNameClient 是查重的 HTTP 接缝：测试用 httptest，生产用带超时的 client。

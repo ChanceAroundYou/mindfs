@@ -73,6 +73,7 @@ Var NodeName
 Var PrimaryURLInput
 Var PrimaryURL
 Var PortInput
+Var PortFromConfig
 Var Port
 Var TokenInput
 Var TokenValue
@@ -210,9 +211,17 @@ Function PairingPageShow
     ReadEnvStr $NodeName "COMPUTERNAME"
   ${EndIf}
   StrCpy $Port "7331"
-  ReadRegStr $0 HKCU "${APP_REG_KEY}" "Port"
-  ${If} $0 != ""
-    StrCpy $Port $0
+  StrCpy $PortFromConfig ""
+  StrCpy $R9 "port"
+  Call ReadStateValue
+  StrCpy $PortFromConfig $R8
+  ${If} $PortFromConfig != ""
+    StrCpy $Port $PortFromConfig
+  ${Else}
+    ReadRegStr $0 HKCU "${APP_REG_KEY}" "Port"
+    ${If} $0 != ""
+      StrCpy $Port $0
+    ${EndIf}
   ${EndIf}
 
   !insertmacro MUI_HEADER_TEXT "连接主控" "填写主控地址与配对令牌；验证通过后本机会以 edge 身份接入。"
@@ -374,7 +383,15 @@ Function PairingPageLeave
   WriteRegStr HKCU "${APP_REG_KEY}" "PrimaryURL" "$PrimaryURL"
   WriteRegStr HKCU "${APP_REG_KEY}" "NodeName" "$NodeName"
   WriteRegStr HKCU "${APP_REG_KEY}" "Port" "$Port"
-  nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --init-config --addr "$Port"'
+  ${If} $Port != $PortFromConfig
+    nsExec::ExecToStack '"$INSTDIR\bin\${APP_EXE}" --init-config --addr "$Port"'
+    Pop $0
+    Pop $1
+    ${If} $0 != "0"
+      MessageBox MB_ICONSTOP "写入监听端口失败：$\r$\n$1"
+      Abort
+    ${EndIf}
+  ${EndIf}
 
   Call StartServiceTask
 FunctionEnd
