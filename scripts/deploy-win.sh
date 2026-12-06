@@ -55,11 +55,22 @@ fi
 #   ② hasee 的路径含中文，按 ANSI 代码页裸传会散架。
 # 这正是 scripts/win/*.ps1 必须保持纯 ASCII 的镜像约束 —— 那边是**文件**走代码页，
 # 这边是**参数**走编码，两条路都碰不得非 ASCII 的裸传。
+#
+# 回程同样要治，两条都是 2026-12-07 实跑 hasee 时撞出来的：
+#   ③ stdout 必须显式设成 UTF-8。ssh 会话没有控制台，PowerShell 按 OEM 代码页
+#      （这两台是 cp936/GBK）写 stdout，中文路径回来的是 GBK 字节；再拼进下一条
+#      命令就成了谁都不认识的乱码路径，Test-Path 恒 False。
+#   ④ 输出要剥 \r。ssh 过来的是 CRLF，于是每个值都拖着 \r，
+#      `[[ "$x" == "registry" ]]` 这类比较恒假 —— 表现是「注册表里没有 InstallDir」
+#      和「找不到 exe」两条假警报，而节点其实装得好好的。
 ps_run() {
   local enc
-  enc="$(printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+  enc="$(printf '%s\n%s\n' \
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8' "$1" \
+    | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+  # 末尾的 tr 不会吞掉 ssh 的失败：本脚本开着 pipefail。
   ssh "${SSH_OPTS[@]}" "$WIN_HOST" \
-    "powershell -NoProfile -NonInteractive -EncodedCommand $enc"
+    "powershell -NoProfile -NonInteractive -EncodedCommand $enc" | tr -d '\r'
 }
 
 # 事实取回来是 KEY=VALUE 一行一条。只认行首键，路径里的字符混不进来。
@@ -86,7 +97,7 @@ Write-Output "INSTALL_DIR=$install"
 Write-Output "BIN_DIR=$bin"
 Write-Output "EXE=$bin\mindfs.exe"
 Write-Output "WEB=$install\share\mindfs\web"
-Write-Output "EXE_EXISTS=$([bool](Test-Path (Join-Path $bin 'mindfs.exe')))"
+Write-Output "EXE_EXISTS=$([bool](Test-Path -LiteralPath (Join-Path $bin 'mindfs.exe') -PathType Leaf))"
 Write-Output "TASK_EXISTS=$([bool](schtasks /query /tn mindfs 2>$null))"
 exit 0
 PS
@@ -141,7 +152,7 @@ ok "Windows 二进制已构建（$VERSION）"
 # 于是 hasee 的 C:\Users\粘粘包 这个中文路径根本不出现在 scp 参数里。
 # 2026-12-07 实测绝对路径也能过，但少一次踩编码坑的机会总是好的。
 step "推送产物到 $NODE"
-scp "${SSH_OPTS[@]}" "$WIN_EXE" "mindfs-$NODE.exe.new" "$WIN_HOST:mindfs-$NODE.exe.new" >/dev/null 2>&1 \
+scp "${SSH_OPTS[@]}" "$WIN_EXE" "$WIN_HOST:mindfs-$NODE.exe.new" >/dev/null 2>&1 \
   || die "产物传输失败（$WIN_HOST）"
 ok "产物已推送（$WIN_HOST:mindfs-$NODE.exe.new）"
 
@@ -168,26 +179,56 @@ exit 1
 PS
 )" || die "仍有 mindfs 进程占用 $EXE"
 
-# 先删再搬：Move-Item 对已存在的目标会失败，而 `-Force` 在文件被占用时只是把
+# 落地成「一个文件」，而不是「往某个东西里塞一份副本」。
+#
+# 先删再搬是必须的：Move-Item 对已存在的目标会失败，而 `-Force` 在文件被占用时只是把
 # IOException 咽下去 —— 2026-11-28 那次「看着成功、其实还是旧二进制」就是这么来的。
+# 但只删不够：2026-12-07 实跑时目标位置是个**目录**，于是 Move-Item 把新二进制搬进了
+# 那个目录里（`bin\mindfs.exe\mindfs-win-hasee.exe`），真正的 exe 没了、服务再也起不来，
+# 而脚本一路打绿。所以这里三件事缺一不可：
+#   ① 先确认暂存文件在（不在就别碰目标，否则是纯破坏）；
+#   ② 目标是目录就递归清掉，是文件就删掉（staged 每轮都重推，清掉不丢唯一副本）；
+#   ③ 搬完再验一次落地的是**文件**，不是目录。
+# 一律用 -LiteralPath：目标路径来自注册表，含通配字符时位置参数会被当模式匹配。
 ps_run "$(cat <<PS
 \$ErrorActionPreference = 'Stop'
 \$ProgressPreference = 'SilentlyContinue'
-Remove-Item -Force '$EXE' -ErrorAction Stop
-Move-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE.exe.new') '$EXE'
+\$exe = '$EXE'
+\$staged = Join-Path \$env:USERPROFILE 'mindfs-$NODE.exe.new'
+if (-not (Test-Path -LiteralPath \$staged -PathType Leaf)) { exit 2 }
+if ((Get-Item -LiteralPath \$staged).Length -le 0) { exit 3 }
+if (Test-Path -LiteralPath \$exe -PathType Container) {
+  Remove-Item -Recurse -Force -LiteralPath \$exe
+} elseif (Test-Path -LiteralPath \$exe) {
+  Remove-Item -Force -LiteralPath \$exe -ErrorAction Stop
+}
+Move-Item -LiteralPath \$staged -Destination \$exe -Force
+if (-not (Test-Path -LiteralPath \$exe -PathType Leaf)) { exit 4 }
 exit 0
 PS
-)" || die "替换二进制失败（可能被占用）"
+)" || die "替换二进制失败（目标不是文件、或被占用；核对 $EXE）"
 
-# 版本号必须在服务启动前读：start 之后再读，拿到的是「在跑的」还是「磁盘上的」就分不清了。
-new_version="$(ps_run "$(cat <<PS
+# 装对没有，用**字节**判，不用 `--version` 的输出判。
+#
+# 为什么不再读 `mindfs.exe --version`：Windows 目标编成 GUI 子系统（-H windowsgui），
+# main 开头就 attachParentConsole()，只要父进程有控制台就把 os.Stdout 换成 CONOUT$
+# （cli/cmd/console_windows.go:28）。从 ssh 过来时 AttachConsole 恒成功，于是 --version
+# 写进了控制台屏幕缓冲区，脚本这边一个字都收不到 —— 2026-12-07 实测 pc 与 hasee
+# 两台都是空输出。这不是脚本能绕的，别把它「修」回去。
+#
+# 哈希比对是更强的判据，也正是 ship 铁律 6 说的那句「推过去的就是本机那个二进制文件，
+# 必须完全相同」：版本串只能证明 ldflags 编对了，哈希能证明装上去的就是这份文件。
+# 「在跑的是哪个版本」由后面 health 回报的 version 字段回答。
+local_sha="$(sha256sum "$WIN_EXE" | awk '{print $1}')"
+[[ -n "$local_sha" ]] || die "算不出本地产物哈希"
+remote_sha="$(ps_run "$(cat <<PS
 \$ErrorActionPreference = 'Stop'
-& '$EXE' --version
+(Get-FileHash -LiteralPath '$EXE' -Algorithm SHA256).Hash
 PS
-)" 2>&1 | sed -nE 's/^mindfs version: (.*)$/\1/p' | tail -1 || true)"
-[[ -n "$new_version" ]] || die "读不出 $NODE 新二进制的版本号"
-[[ "$new_version" == "$VERSION" ]] || die "版本不一致：$NODE=$new_version 本机=$VERSION"
-ok "$NODE 已安装 $new_version"
+)" 2>/dev/null | tr -d '[:space:]' | tr 'A-Z' 'a-z' || true)"
+[[ "$remote_sha" == "$local_sha" ]] \
+  || die "二进制哈希不一致：$NODE=${remote_sha:-<读不到>} 本机=$local_sha"
+ok "$NODE 已安装 $VERSION（exe sha256 $local_sha，与本机产物逐字相同）"
 
 step "分发 web 静态资源"
 # 只换 exe 会留下旧/缺的前端：index.html 引用的 hash chunk 404，浏览器就是一片白。
@@ -245,8 +286,11 @@ New-Item -ItemType Directory -Force \$bin | Out-Null
 foreach (\$f in @('codex-switch.ps1', 'codex-switch.cmd')) {
   Move-Item -Force (Join-Path \$env:USERPROFILE "mindfs-$NODE-\$f") (Join-Path \$bin \$f)
 }
-# 用 -File 而不是 `-Command -`：后者在 Windows PowerShell 5.1 上对 stdin 静默不执行。
-# bin 目录按节点实读的路径传进去，不靠 LOCALAPPDATA 拼 —— pc 装的是 Programs\\MindFS。
+# 用 -File 而不是 stdin 的 -Command 形式：后者在 Windows PowerShell 5.1 上静默不执行。
+# （这段是 here-doc 里的注释，反引号与美元符都会被 bash 吃掉 —— 2026-12-07 实跑时
+#  一对反引号变成了一次 "-Command: command not found"。here-doc 不引号化时，
+#  美元符、反引号、反斜杠三个字符都要躲。）
+# bin 目录按节点实读的路径传进去，不靠 LOCALAPPDATA 拼 —— pc 装的是 Programs\MindFS。
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path \$env:USERPROFILE 'mindfs-$NODE-register-user-path.ps1') -BinDir \$bin
 if (\$LASTEXITCODE -ne 0) { exit 1 }
 Remove-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE-register-user-path.ps1') -ErrorAction SilentlyContinue
@@ -296,6 +340,7 @@ if [[ -z "$ports" ]]; then
   warn "$NODE: 取不到 mindfs 的监听端口，无法核对 health"
 else
   health=""
+  internal=""
   for port in $ports; do
     code="$(ps_run "$(cat <<PS
 \$ErrorActionPreference = 'SilentlyContinue'
@@ -304,13 +349,19 @@ try {
 } catch { 'unreachable' }
 PS
 )" 2>/dev/null | tr -d '\r\n ' || true)"
-    printf '      端口 %s → %s/health %s\n' "$port" "$PREFIX" "${code:-取不到}"
-    if [[ "$code" == "200" && -z "$health" ]]; then health="$port"; fi
+    if [[ "$code" == "200" && -z "$health" ]]; then health="$port"; else internal="${internal}${internal:+ }$port"; fi
   done
+  # mindfs 不只监听一个端口：实测 hasee 除 7331 外还有一个回环内部端口（2026-12-07，
+  # 127.0.0.1:56533，随重启变）。它不回 $PREFIX/health 是正常的，别为它打一行假的
+  # unreachable —— 那会让人以为服务半死。逐个端口的探测结果只在「一个都没通」时才逐条列出。
   if [[ -z "$health" ]]; then
-    warn "$NODE: 每个监听端口都没回 $PREFIX/health 200 —— 服务可能还在起，或前缀不对"
+    for port in $internal; do
+      printf '      端口 %s → %s/health 未响应\n' "$port" "$PREFIX"
+    done
+    warn "$NODE: 每个监听端口（$(echo "$internal" | tr ' ' '/')）都没回 $PREFIX/health 200 —— 服务可能还在起，或前缀不对"
   else
     ok "$NODE health 200（端口 $health）"
+    [[ -n "$internal" ]] && printf '      （另有内部端口 %s 不回 /health，正常）\n' "$internal"
     page="$(ps_run "$(cat <<PS
 \$ErrorActionPreference = 'SilentlyContinue'
 try {

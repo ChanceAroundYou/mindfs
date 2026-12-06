@@ -1009,8 +1009,8 @@ groups:
   - id: G-AL
     title: 构建 / 部署 / 收尾流程脚本
     kind: deploy
-    symptom: "部署脚本按上游的目录布局删掉整目录的 web 哈希资源，导致过期标签页白屏；两侧（本机 system 单元 / WSL user 单元）编译安装与重启不一致；改了根级文档（AGENTS.md 等）跑完 ship 却没被提交 —— add 白名单够不到仓库根，改动静默留在工作区，版本号挂上 -dirty。另一类症状是**报告与事实不符**：脚本按 WSL/fn 两支写文档，实际覆盖 WSL/fn 与 Windows 边控端，读者以为 Windows 那台不在收尾范围内；而那一步原先自称「已重启」却不校验进程真起（输出被丢弃、失败也 `|| true`），照着它汇报就会把「装了但没跑」说成上线。2026-11-28 又暴露一个换二进制失败：`schtasks /end` 只停 Session 0 的任务实例，Session 1 托盘启动的同名 mindfs.exe 仍锁着 exe，`Remove-Item` 被静默吞掉、`Move-Item` 报 IOException。2026-12-07 再暴露一条同源的：部署脚本写死了 pc 的用户目录与 7331 端口，于是第二台 Windows 边控端 hasee 根本装不上，pc 的健康检查则因为它的计划任务仍带 `--addr 0.0.0.0:7332` 而每次探错端口、打出假的「首页 unreachable」。"
-    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 Windows 边控端（pc / hasee）→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-win.sh 因此在启动后轮询进程 PID 与实际监听端口，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。**部署脚本里不许出现节点专属常量**：pc 与 hasee 共用一支脚本，安装目录从节点的 `HKCU\\Software\\MindFS` 读、监听端口从进程实读；写死任何一样，加一台就错一台（2026-12-07 之前写死 pc 的用户目录与 7331，hasee 就是这么装不上的）。"
+    symptom: "部署脚本按上游的目录布局删掉整目录的 web 哈希资源，导致过期标签页白屏；两侧（本机 system 单元 / WSL user 单元）编译安装与重启不一致；改了根级文档（AGENTS.md 等）跑完 ship 却没被提交 —— add 白名单够不到仓库根，改动静默留在工作区，版本号挂上 -dirty。另一类症状是**报告与事实不符**：脚本按 WSL/fn 两支写文档，实际覆盖 WSL/fn 与 Windows 边控端，读者以为 Windows 那台不在收尾范围内；而那一步原先自称「已重启」却不校验进程真起（输出被丢弃、失败也 `|| true`），照着它汇报就会把「装了但没跑」说成上线。2026-11-28 又暴露一个换二进制失败：`schtasks /end` 只停 Session 0 的任务实例，Session 1 托盘启动的同名 mindfs.exe 仍锁着 exe，`Remove-Item` 被静默吞掉、`Move-Item` 报 IOException。2026-12-07 再暴露一条同源的：部署脚本写死了 pc 的用户目录与 7331 端口，于是第二台 Windows 边控端 hasee 根本装不上，pc 的健康检查则因为它的计划任务仍带 `--addr 0.0.0.0:7332` 而每次探错端口、打出假的「首页 unreachable」。同日实跑参数化脚本又暴露三条只有真机才看得见、且**失败时全部静默**的缺陷：① ssh 回来的 PowerShell 输出带 CRLF、中文路径按 OEM 代码页（cp936）编码，于是每个字符串比较都恒假 —— 脚本把已装好的节点报成「没装过」；② 用 `--version` 当版本门禁在两台机器上**从来就没工作过**（二进制是 `-H windowsgui`，`attachParentConsole` 把 stdout 换成 `CONOUT$`，输出根本进不了 ssh 管道），门禁读到的永远是空串；③ 换二进制那一步在目标变成同名**目录**时会把新 exe 搬进目录里、真 exe 消失，脚本却照常打绿 —— 实测让 hasee 处于无 exe 且服务停摆的状态。"
+    why: "scripts/deploy-all.sh 一条命令完成门禁→提交→本机编译安装→推产物到 WSL 与 fn（重启）→交叉编译装 Windows 边控端（pc / hasee）→版本与 bundle 对账。提交路径是白名单（防 .mindfs/ 运行期数据被卷进提交），所以根级文档要逐个点名；config.json 刻意不在（会被本机改 role/端口，提交等于推本地运行配置）。Windows 那台没有 systemd，进程只能靠计划任务 `\\mindfs` 常驻（登录类型 S4U，跑在 Session 0；2026-11-07 前是 InteractiveToken，从 ssh 触发根本起不来）；deploy-win.sh 因此在启动后轮询进程 PID 与实际监听端口，取不到就写「未确认在跑」而不是「已重启」——「装上了 + 版本一致」与「在跑」永远是两件事。同理，换二进制前按目标 exe 路径停掉全部占用者（包括 Session 1 托盘进程），不能只靠 `schtasks /end`（它只管 Session 0 的任务实例）。**部署脚本里不许出现节点专属常量**：pc 与 hasee 共用一支脚本，安装目录从节点的 `HKCU\\Software\\MindFS` 读、监听端口从进程实读；写死任何一样，加一台就错一台（2026-12-07 之前写死 pc 的用户目录与 7331，hasee 就是这么装不上的）。所以三处判据都必须**从节点自取、且取不到就红**：PowerShell 输出统一走 `-EncodedCommand` 并在脚本开头设 `[Console]::OutputEncoding` 为 UTF-8、回来再 `tr -d '\\r'`（不这么做则所有比较恒假，见 symptom ①）；版本对账比 **sha256 逐字相同**而不是比 `--version` —— GUI 子系统的 stdout 进不了 ssh 管道（见 symptom ②，别把它「修」回去）；换二进制前先确认暂存文件存在且非空、目标是目录就先清掉、换完再确认结果是文件（Leaf），否则一次误操作就能让节点无 exe 可跑而日志全绿（见 symptom ③）。"
     files:
       - Makefile
       - scripts/
@@ -1034,6 +1034,9 @@ groups:
       - scripts/deploy-win.sh:Stop-Process -Id
       - scripts/deploy-win.sh:INSTALL_SOURCE
       - scripts/deploy-win.sh:Get-NetTCPConnection
+      - scripts/deploy-win.sh:OutputEncoding = [System.Text.Encoding]::UTF8
+      - scripts/deploy-win.sh:二进制哈希不一致
+      - scripts/deploy-win.sh:-PathType Leaf
       - Makefile:WEB_ASSET_TTL_DAYS
       # 前端哈希资源由 `make install` 拷进 ~/.local/share/mindfs/web/ 并按 TTL 清理过期文件；
       # 自 2026-10-07 WSL 是纯 worker（GET / 403），不再推 web/dist，所以这里钉 Makefile 而非

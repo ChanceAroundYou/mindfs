@@ -136,3 +136,17 @@ test("deploy-win discovers the listening port from the running process", () => {
   assert.match(deploy, /--addr/, "must warn when the scheduled task still pins --addr");
   assert.match(deploy, /未确认在跑/, "must not claim a restart it could not observe");
 });
+
+// mindfs 除服务端口外还监听一个回环内部端口（实测 hasee 的 127.0.0.1:56533，随重启变），
+// 它不回 /health。逐个端口打 unreachable 会让日志看起来像服务半死。
+test("deploy-win does not report internal listeners as unreachable once one port answers", () => {
+  const deploy = read(DEPLOY);
+  const probe = deploy.slice(
+    deploy.indexOf("Get-NetTCPConnection"),
+    deploy.indexOf("旧安装的计划任务 XML"),
+  );
+  assert.ok(probe.length > 0, "port probe markers moved — update this test");
+  assert.ok(probe.includes("另有内部端口"), "non-answering ports must be collapsed into one note");
+  // 只有「一个都没通」时才逐条列出，那种情况才需要每个端口的细节。
+  assert.match(probe, /health 未响应[\s\S]*都没回/, "per-port detail only in the total-failure branch");
+});
