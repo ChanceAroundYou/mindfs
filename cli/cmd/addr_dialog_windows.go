@@ -3,7 +3,6 @@
 package main
 
 import (
-	"net"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -226,24 +225,24 @@ func utf16FromString(s string) []uint16 {
 }
 
 // desktopSetListenAddrDialog prompts for host:port, writes config.addr, restarts service.
+//
+// 解析/校验/归一化全在 addr_dialog.go 的纯函数里（Linux 上有单测钉住）；这里只负责
+// 原生对话框、落盘与重启请求三件 Windows 侧的事。
 func desktopSetListenAddrDialog(cfg desktopShellConfig) {
-	current := strings.TrimSpace(cfg.Addr)
-	if current == "" {
-		current = "0.0.0.0:7331"
-	}
-	value, ok := showAddrDialog(brand.Name(), "监听地址（host:port），例如 0.0.0.0:7331：", current)
+	value, ok := showAddrDialog(brand.Name(),
+		"监听地址（host:port），例如 0.0.0.0:7331：",
+		listenAddrDialogInitial(cfg.Addr))
 	if !ok {
 		return
 	}
-	value = strings.TrimSpace(value)
-	if value == "" {
-		desktopMessageBox("设置监听地址", "地址不能为空。")
+
+	// 先校验再碰文件：校验失败时 config.json 一个字节都不动，且用户立刻看到具体原因
+	// （空 host / 非数字端口 / 超范围端口在 net.SplitHostPort 眼里全都合法）。
+	if _, err := resolveListenAddr(value); err != nil {
+		desktopMessageBox("设置监听地址", "地址无效，未保存：\n\n"+err.Error())
 		return
 	}
-	if _, _, err := net.SplitHostPort(value); err != nil {
-		desktopMessageBox("设置监听地址", "地址格式无效，请使用 host:port，例如 0.0.0.0:7331。")
-		return
-	}
+
 	configPath := strings.TrimSpace(cfg.ConfigPath)
 	if configPath == "" {
 		configPath = effectiveConfigPath("")
@@ -253,17 +252,19 @@ func desktopSetListenAddrDialog(cfg desktopShellConfig) {
 		return
 	}
 	if err := configfile.Update(configPath, func(doc map[string]any) error {
-		// 显式写入 addr：这是用户在托盘里主动设置的值，不走 OnlyIfAbsent。
-		doc["addr"] = value
+		// 写既有的 addr 键（addrConfigKey），不新开一个：服务/桌面壳/托盘都只读这一处。
+		if _, err := applyListenAddr(doc, value); err != nil {
+			return err
+		}
 		return nil
 	}); err != nil {
 		desktopMessageBox("设置监听地址", "写入配置失败："+err.Error())
 		return
 	}
-	// 写完配置后重启本机服务；计划任务/桌面壳/托盘后续都从 config.addr 读取。
+	// 写完配置后请求重启本机服务；计划任务/桌面壳/托盘后续都从 config.addr 读取。
 	if err := restartLocalManagedService(cfg); err != nil {
-		desktopMessageBox("设置监听地址", "已保存监听地址："+value+"\n\n但重启失败："+err.Error()+"\n\n请手动重启 MindFS 服务。")
+		desktopMessageBox("设置监听地址", "已保存监听地址："+strings.TrimSpace(value)+"\n\n但重启失败："+err.Error()+"\n\n请手动重启 MindFS 服务。")
 		return
 	}
-	desktopMessageBox("设置监听地址", "已保存监听地址："+value+"\n\n本机服务正在重启，新地址稍后生效。")
+	desktopMessageBox("设置监听地址", "已保存监听地址："+strings.TrimSpace(value)+"\n\n本机服务正在重启，新地址稍后生效。")
 }

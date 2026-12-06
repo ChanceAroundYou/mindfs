@@ -18948,7 +18948,7 @@ groups:
     kind: feature
     symptom: "节点管理里分不清 controller/worker/edge；worker 没有前端时无法在本机查看身份、切换 profile 或接受主控交接；Windows 托盘不显示当前身份；文档仍按 role=control + control_sync.role 两轴描述。"
     why: "合上游会删掉角色归一与徽标、本机身份区、/local 回环控制台、托盘角色标识与「打开身份控制台」入口、三角色节点表与规则。后果是 worker/edge 身份不可见，隔离机器上无法切换到继任 profile，交接完成后没有本机入口确认身份，运维按旧两轴配置再次踩兼容坑。"
-    boundary: "前端角色只从 /health.role（含 legacy control→controller）归一，未知值不标角色，禁止用 '/' 403 推断 worker；只有 worker 隐藏前端入口，edge 仍显示。本机身份区走 /local/api/*，403/404 静默隐藏；切换时 force 跟随 busy，写请求带 X-MindFS-Local，结果按 requires_manual 分支提示。回环控制台 /local 与 /local/ 使用相对 api/... 路径（部署前缀无关），仅回环+Host+跨站守卫可访问，页面不含 token，CSP 禁止被 iframe，切换/重启/接受交接均有二次确认。托盘角色取 /health 容错，legacy control 按 controller，未知不显示。部署脚本只做非致命角色报告，不因角色字符串变化中断发布。上游删除项守卫要区分 fork 自 G-TI 恢复的 controller/worker relay 隧道与上游公网 relay/e2ee/token-station；两侧最小配置示例用 controller/edge 新角色字面量，仍要求同一 token_file 与 /head 自检。"
+    boundary: "前端角色只从 /health.role（含 legacy control→controller）归一，未知值不标角色，禁止用 '/' 403 推断 worker；只有 worker 隐藏前端入口，edge 仍显示。本机身份区走 /local/api/*，403/404 静默隐藏；切换时 force 跟随 busy，写请求带 X-MindFS-Local，结果按 requires_manual 分支提示。回环控制台 /local 与 /local/ 使用相对 api/... 路径（部署前缀无关），仅回环+Host+跨站守卫可访问，页面不含 token，CSP 禁止被 iframe，切换/重启/接受交接均有二次确认。托盘角色取 /health 容错，legacy control 按 controller，未知不显示。托盘「设置监听地址…」只写既有的 addr 键（单一来源），host/port 解析校验归一化落在跨平台纯函数 resolveListenAddr/applyListenAddr（deploy.NormalizeListenAddr 负责归一与 IPv6 方括号），空 host / 非数字端口 / 超范围端口在写文件前就被挡掉并弹原生提示；托盘不再暴露旧的身份控制台入口，但 /local 路由本身保留（worker 侧仍用）。部署脚本只做非致命角色报告，不因角色字符串变化中断发布。上游删除项守卫要区分 fork 自 G-TI 恢复的 controller/worker relay 隧道与上游公网 relay/e2ee/token-station；两侧最小配置示例用 controller/edge 新角色字面量，仍要求同一 token_file 与 /head 自检。"
     files:
       - 'web/src/shared/nodeRole.ts'
       - 'web/src/components/account/useNodeManagerPanel.ts'
@@ -18969,6 +18969,7 @@ groups:
       - 'cli/cmd/tray_test.go'
       - 'cli/cmd/addr_dialog_windows.go'
       - 'cli/cmd/addr_dialog_action_windows.go'
+      - 'cli/cmd/addr_dialog.go'
       - 'cli/cmd/desktop.go'
       - 'cli/cmd/desktop_windows.go'
       - 'cli/cmd/desktop_test.go'
@@ -18990,6 +18991,7 @@ groups:
       - 'web/tests/node-manager-panel.test.mjs'
       - 'server/internal/api/local_console_test.go'
       - 'cli/cmd/tray_test.go'
+      - 'cli/cmd/addr_dialog_test.go'
       - 'cli/cmd/desktop_test.go'
       - 'scripts/mindfs-profile-e2e.sh'
       - 'internal/deploy/release_key_test.go'
@@ -19004,6 +19006,9 @@ groups:
       - 'server/internal/api/http_routes.go:r.Get("/local", h.handleLocalConsole)'
       - 'cli/cmd/desktop.go:func fetchDesktopRole(cfg desktopShellConfig) string {'
       - 'cli/cmd/tray.go:Role        string // /health 的 role；未知或取不到时为空，托盘不显示角色'
+      - 'cli/cmd/addr_dialog.go:const addrConfigKey = "addr"'
+      - 'cli/cmd/addr_dialog.go:func resolveListenAddr(raw string) (string, error) {'
+      - 'cli/cmd/addr_dialog.go:return deploy.NormalizeListenAddr(value)'
       - 'scripts/mindfs-profile-e2e.sh:expect_health_role worker'
       - 'scripts/deploy-all.sh:report_role "wsl" "$WSL_HOST" 7331 worker'
       - 'docs/AGENTS.md:# 节点与角色口径'
