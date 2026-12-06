@@ -251,6 +251,11 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	workspaces.SetBaseDir(filepath.Join(configDir, "users"))
 	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)
 	workspaces.SetLocalAdmin(localAdmin, addr)
+	workspaces.SetLocalLoopbackURL(localLoopbackBaseURL(addr, deploy.NormalizedPrefix(), opts.UseTLS))
+	role := effectiveNodeRole(opts)
+	nodeID, nodeName := resolveNodeIdentity(opts)
+	workspaces.SetRole(role)
+	workspaces.SetNodeIdentity(nodeID, nodeName)
 	if feishuChannel != nil {
 		if err := prepareFeishuChannel(feishuChannel, opts.Feishu, FeishuIntakeDeps{
 			ConfigDir: configDir,
@@ -265,27 +270,25 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 		feishuChannel.Start(ctx)
 	}
 
-	// 主账户先建一次：启动期就把配置问题暴露出来，而不是等第一个请求 500
+	// 主账户先建一次：启动期就把配置问题暴露出来，而不是等第一个请求 500。
+	// Role/NodeIdentity/LocalLoopbackURL 已在上方注入，确保主账户与共享 agent
+	// pool 的 MINDFS_NODE / MINDFS_ADDR 一开始就是完整值。
 	primary, err := workspaces.Workspace("")
 	if err != nil {
 		return err
 	}
 	// 上游的 kanban.Start(ctx) 走并发调度器，本地已删（AGENTS.md 事实 13：无并发调度），
 	// 看板实例由每账户 AppContext 惰性构建（app/workspace.go）。
-	nodeID, nodeName := resolveNodeIdentity(opts)
 	localCLIToken, err := EnsureLocalCLIEndpoint(addr, deploy.NormalizedPrefix(), nodeName, opts.UseTLS)
 	if err != nil {
 		return err
 	}
 	// 运行节点不注入静态目录：serveStaticAsset 首行 staticDir == "" 的守卫
 	// 就此关闭前端服务，不需要额外的开关。
-	role := effectiveNodeRole(opts)
 	staticDir := ""
 	if role.Capabilities().ServesUI {
 		staticDir = resolveStaticDir()
 	}
-	workspaces.SetRole(role)
-	workspaces.SetNodeIdentity(nodeID, nodeName)
 	workspaces.SetHandlerDefaults(staticDir, func() string { return localCLIToken })
 	workspaces.SetControlSync(controlSync)
 	// 前端版本在运行期可变：边缘镜像到新构建后立刻出那一版，不需要重启进程

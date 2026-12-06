@@ -233,8 +233,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 节点级运行时上下文在 build 时落到账户的 AppContext：usecase 的临建
 	// Service 都靠它拿到 node/session 身份与 agent pool 的托管 env。
 	_, nodeName := m.NodeIdentity()
-	_, listenAddr := m.localAdminDefaults()
-	m.applyRuntimeContext(services, userID, nodeName, listenAddr)
+	m.applyRuntimeContext(services, userID, nodeName, m.localLoopbackBase())
 
 	log.Printf("[workspace] 已就绪 user=%s primary=%v projects=%s meta=%s",
 		userID, primary, filepath.Dir(registryPath), metaRoot)

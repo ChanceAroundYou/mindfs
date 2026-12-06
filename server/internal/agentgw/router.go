@@ -60,7 +60,7 @@ type Router struct {
 
 // NewRouter validates cfg and builds the outbound client.
 func NewRouter(cfg RouterConfig) (*Router, error) {
-	if cfg.Nodes == nil && strings.TrimSpace(cfg.PrimaryURL) == "" {
+	if cfg.Nodes == nil && cfg.LocalControlPlane == nil && strings.TrimSpace(cfg.PrimaryURL) == "" {
 		return nil, errors.New("agentgw: router needs a node source or primary URL")
 	}
 	client := cfg.HTTPClient
@@ -77,9 +77,10 @@ func NewRouter(cfg RouterConfig) (*Router, error) {
 	return &Router{cfg: cfg, client: client}, nil
 }
 
-// DoControlPlane issues a control-plane request. On an edge it degrades to the
-// local replica while offline (freezing writes during reconciliation) and
-// forwards to the controller when online. Elsewhere it forwards to PrimaryURL.
+// DoControlPlane issues a control-plane request. On a controller with a wired
+// LocalControlPlane it serves in-process; on an edge it degrades to the local
+// replica while offline (freezing writes during reconciliation) and forwards to
+// the controller when online; on a worker it forwards to PrimaryURL.
 func (r *Router) DoControlPlane(ctx context.Context, userID, method, path string, body []byte) (Response, error) {
 	path = normalizePath(path)
 	if r.cfg.Edge {
@@ -93,6 +94,8 @@ func (r *Router) DoControlPlane(ctx context.Context, userID, method, path string
 			}
 			return r.cfg.LocalControlPlane(ctx, userID, method, path, body)
 		}
+	} else if r.cfg.LocalControlPlane != nil {
+		return r.cfg.LocalControlPlane(ctx, userID, method, path, body)
 	}
 	return r.forward(ctx, r.cfg.PrimaryURL, userID, method, path, body)
 }
@@ -106,7 +109,7 @@ func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path st
 		return Response{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"relay unavailable"}`)}, nil
 	}
 
-	node, ok := r.lookupNode(targetNode)
+	node, ok := r.lookupNode(ctx, targetNode)
 	if !ok {
 		return Response{}, fmt.Errorf("agentgw: unknown node %q", targetNode)
 	}
@@ -135,14 +138,23 @@ func (r *Router) mode() controlsync.Mode {
 	return r.cfg.Mode()
 }
 
-func (r *Router) lookupNode(target string) (Node, bool) {
+func (r *Router) lookupNode(ctx context.Context, target string) (Node, bool) {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return Node{}, false
 	}
-	for _, node := range r.nodes() {
+	nodes, fromCache := r.nodes(ctx, false)
+	for _, node := range nodes {
 		if node.ID == target || node.Name == target {
 			return node, true
+		}
+	}
+	if fromCache {
+		refreshed, _ := r.nodes(ctx, true)
+		for _, node := range refreshed {
+			if node.ID == target || node.Name == target {
+				return node, true
+			}
 		}
 	}
 	return Node{}, false
@@ -151,26 +163,29 @@ func (r *Router) lookupNode(target string) (Node, bool) {
 // nodes returns the local node table when supplied. Otherwise it fetches
 // /api/nodes from the controller, caching the result for NodesTTL and
 // refreshing on a miss.
-func (r *Router) nodes() []Node {
+func (r *Router) nodes(ctx context.Context, forceRefresh bool) ([]Node, bool) {
 	if r.cfg.Nodes != nil {
-		return r.cfg.Nodes()
+		return r.cfg.Nodes(), false
 	}
 	r.mu.Lock()
 	cached := r.cached
-	fresh := time.Since(r.cachedAt) < r.cfg.NodesTTL
+	fresh := !forceRefresh && time.Since(r.cachedAt) < r.cfg.NodesTTL
 	r.mu.Unlock()
 	if fresh && cached != nil {
-		return cached
+		return cached, true
 	}
-	fetched, err := r.fetchNodes(context.Background())
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	fetched, err := r.fetchNodes(ctx)
 	if err != nil {
-		return cached
+		return cached, false
 	}
 	r.mu.Lock()
 	r.cached = fetched
 	r.cachedAt = time.Now()
 	r.mu.Unlock()
-	return fetched
+	return fetched, false
 }
 
 func (r *Router) fetchNodes(ctx context.Context) ([]Node, error) {
@@ -239,11 +254,14 @@ func (r *Router) forward(ctx context.Context, base, userID, method, path string,
 func newRouterHTTPClient(caFile string) (*http.Client, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if strings.TrimSpace(caFile) != "" {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
 		pem, err := os.ReadFile(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("agentgw: ca_file %q: %w", caFile, err)
 		}
-		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
 			return nil, fmt.Errorf("agentgw: ca_file %q has no valid certificate", caFile)
 		}

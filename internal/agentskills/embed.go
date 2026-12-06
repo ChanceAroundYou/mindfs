@@ -89,12 +89,13 @@ func MaterializeTo(target, version string) (string, error) {
 	if current, err := os.ReadFile(stampPath); err == nil && strings.TrimSpace(string(current)) == version {
 		return target, nil
 	}
-	// 版本变化（或首次物化）：整体重建，旧二进制留下的文件不配继续被读到。
-	tmp := target + ".tmp"
-	_ = os.RemoveAll(tmp)
-	if err := os.RemoveAll(target); err != nil {
+	// 版本变化（或首次物化）：先在临时目录完整落盘，再替换目标目录，
+	// 避免写入失败时把原有物化目录删空。
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err
 	}
+	tmp := target + ".tmp"
+	_ = os.RemoveAll(tmp)
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return "", err
 	}
@@ -118,6 +119,10 @@ func MaterializeTo(target, version string) (string, error) {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(tmp, ".version"), []byte(version+"\n"), 0o644); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", err
+	}
+	if err := os.RemoveAll(target); err != nil {
 		_ = os.RemoveAll(tmp)
 		return "", err
 	}

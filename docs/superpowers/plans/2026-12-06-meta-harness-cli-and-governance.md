@@ -326,7 +326,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `agentskills.List() []SkillMeta`, `agentskills.Get(name string) (string, error)`, `agentskills.Materialize(dataDir, version string) (string, error)` (atomic stamp file `.version`, overwrites only when version changes), `agentskills.SyncToHarnessDirs(skillsDir string, targets []string) ([]string, error)`
   - `cli/cmd/agent_cli.go`: `type agentCLIClient struct` with `Do(ctx, method, path, body, out) (exitCode int, err error)` and `printCLIOutput(stdout, isTTY, data, tableFn)` reused by Tasks 8, 11, 15b
 
-- [ ] **Step 1: Write failing tests for embedded skills and core CLI subcommands**
+- [x] **Step 1: Write failing tests for embedded skills and core CLI subcommands**
   - `embed_test.go`:
     - `TestEmbeddedSkillsAllPresentAndBounded`: all 5 skills load cleanly, each ≤120 lines, frontmatter has `name` and `description`, zero hardcoded `127.0.0.1` or raw `/api/` curl examples.
     - `TestMaterializeWritesAndUpdatesOnVersionChange`: materializes 5 files + `.version`; skips rewrite on same version; overwrites on bumped version.
@@ -334,15 +334,15 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     - `TestCoreSubcommandsDispatchWithoutBreakingLegacyFlags`: `mindfs whoami`, `mindfs skill list`, `mindfs skill show mindfs-core`, `mindfs node list`, `mindfs root list` route to `runAgentCLICommand`; legacy `mindfs <rootid> -task 12` and `mindfs profile status` remain unhandled by agent CLI and keep working.
     - `TestCLIExitCodeMapping`: HTTP `401` → exit `1` with expiry hint; gateway `action_status="warn_confirm"` → exit `10`; `"escalated"` → exit `11`; `"pending_approval"` → exit `12`; `"rejected"|"fail_closed"|"timeout"` → exit `13`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./internal/agentskills/... ./cli/cmd -run 'TestEmbeddedSkills|TestMaterialize|TestCoreSubcommands|TestCLIExitCode' -v`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement embedded skills package, startup materialization, shared CLI client, and core subcommands**
+- [x] **Step 3: Implement embedded skills package, startup materialization, shared CLI client, and core subcommands**
   - Keep every skill Markdown file concise (≤120 lines), task-focused, citing `mindfs` CLI commands and exit codes only.
   - `agent_cli.go` auto-discovers loopback base URL from `MINDFS_ADDR` → `ReadLocalCLIEndpoint("")`, attaches `X-MindFS-Local-CLI-Token`, `X-MindFS-Local: 1`, `X-MindFS-Caller-Token` (from `--caller-token` or `MINDFS_CALLER_TOKEN`), and `X-MindFS-CLI-TTY: 1` when both stdin & stdout are TTYs; read-only `status`/`node list` honor `--addr` fallback when local daemon is stopped.
 
-- [ ] **Step 4: Run full M1 tests and commit**
+- [x] **Step 4: Run full M1 tests and commit**
   Run: `go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...`
   Expected: PASS.
   Commit: `git commit -m "feat(cli): 新增二进制内嵌 Skill 套件与核心 Meta-Harness CLI 子命令\n\nScope: <G-XX>"`

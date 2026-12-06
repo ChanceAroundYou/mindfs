@@ -67,16 +67,19 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir stri
 	if id.TaskID != "" {
 		identity += " task_id=" + id.TaskID
 	}
+	if id.NodeRunID != "" {
+		identity += " node_run_id=" + id.NodeRunID
+	}
 
 	lines := []string{
 		"[MINDFS_RUNTIME]",
 		identity,
 		"Use the `mindfs` CLI for MindFS operations; never call HTTP endpoints directly.",
-		"Common commands: `mindfs status`, `mindfs nodes`, `mindfs roots list`.",
+		"Common commands: `mindfs whoami`, `mindfs status`, `mindfs node list`, `mindfs root list`.",
 	}
-	skillsLine := "Run `mindfs skill list` to discover installed skills and read the matching skill before specialized work."
+	skillsLine := "Run `mindfs skill list` / `mindfs skill show <name>` before specialized MindFS work."
 	if dir := strings.TrimSpace(skillsDir); dir != "" {
-		skillsLine = fmt.Sprintf("Skills live under %s; run `mindfs skill list` to discover them and read the matching skill before specialized work.", dir)
+		skillsLine = fmt.Sprintf("Skills live under %s; run `mindfs skill list` / `mindfs skill show <name>` before specialized MindFS work.", dir)
 	}
 	lines = append(lines, skillsLine)
 	if token := strings.TrimSpace(callerToken); token != "" {
@@ -127,6 +130,27 @@ func (s *Service) callerTokenFor(id agentgw.CallerIdentity) string {
 func sameCallerScope(a, b agentgw.CallerIdentity) bool {
 	return a.UserID == b.UserID && a.RootID == b.RootID && a.SessionKey == b.SessionKey &&
 		a.TaskID == b.TaskID && a.Role == b.Role
+}
+
+// HasLiveRuntimeToken reports whether sessionKey already holds a live caller
+// token matching the current scope in this daemon's registry. After a daemon
+// restart the registry is empty so this returns false, telling ACP turns to
+// re-inject a fresh token even on non-initial resume turns.
+func (s *Service) HasLiveRuntimeToken(sessionKey, rootID, taskID string) bool {
+	cfg := s.runtimeContextConfig()
+	if cfg.Registry == nil || strings.TrimSpace(sessionKey) == "" {
+		return false
+	}
+	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID)
+	_, existing, ok := cfg.Registry.TokenForSession(id.SessionKey)
+	return ok && sameCallerScope(existing, id)
+}
+
+func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *session.Manager, runtimeInUserPrompt bool) bool {
+	if !runtimeInUserPrompt || current == nil || manager == nil || current.Type == session.TypeRouter {
+		return false
+	}
+	return !s.HasLiveRuntimeToken(current.Key, manager.Root().ID, current.TaskID)
 }
 
 // RuntimePreambleForSession builds the preamble for one session, issuing or

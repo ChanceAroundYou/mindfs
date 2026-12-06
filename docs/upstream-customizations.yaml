@@ -21612,12 +21612,15 @@ groups:
       - cli/cmd/relay_test.go
       - internal/agentskills/embed_test.go
       - cli/cmd/agent_cli_test.go
+      - cli/cmd/agent_cli_commands_test.go
       - server/app/builtin_skills_test.go
       - server/app/local_admin_test.go
       - server/app/local_cli_token_test.go
+      - server/app/agent_gateway_wiring_test.go
       - server/internal/agentgw/caller_registry_test.go
       - server/internal/agentgw/router_test.go
       - server/internal/api/http_local_agent_test.go
+      - server/internal/api/http_local_agent_integration_test.go
       - server/internal/api/usecase/session_runtime_ctx_test.go
       - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
       - server/internal/agent/pool_open_test.go

@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -52,9 +53,16 @@ func (h *HTTPHandler) handleLocalAgentNodes(w http.ResponseWriter, r *http.Reque
 }
 
 // handleLocalAgentRoots lists, registers, or removes roots. The request body for
-// POST and DELETE carries a JSON object with a "root" path.
+// POST and DELETE carries a JSON object with a "root" (or "path") field. When
+// ?node=<name> points at another node, the request is forwarded via AgentRouter.
 func (h *HTTPHandler) handleLocalAgentRoots(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.localAgentCaller(w, r); !ok {
+	identity, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	if targetNode := strings.TrimSpace(r.URL.Query().Get("node")); targetNode != "" &&
+		targetNode != strings.TrimSpace(h.NodeName) && targetNode != strings.TrimSpace(h.NodeID) {
+		h.forwardLocalAgentRoots(w, r, identity, targetNode)
 		return
 	}
 	if h.AppContext == nil || h.AppContext.Dirs == nil {
@@ -67,12 +75,17 @@ func (h *HTTPHandler) handleLocalAgentRoots(w http.ResponseWriter, r *http.Reque
 	case http.MethodPost:
 		var body struct {
 			Root string `json:"root"`
+			Path string `json:"path"`
 		}
 		if err := decodeLocalJSON(w, r, &body); err != nil {
 			respondError(w, http.StatusBadRequest, err)
 			return
 		}
-		info, err := h.AppContext.Dirs.Upsert(strings.TrimSpace(body.Root))
+		target := strings.TrimSpace(body.Root)
+		if target == "" {
+			target = strings.TrimSpace(body.Path)
+		}
+		info, err := h.AppContext.Dirs.Upsert(target)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err)
 			return
@@ -81,12 +94,17 @@ func (h *HTTPHandler) handleLocalAgentRoots(w http.ResponseWriter, r *http.Reque
 	case http.MethodDelete:
 		var body struct {
 			Root string `json:"root"`
+			Path string `json:"path"`
 		}
 		if err := decodeLocalJSON(w, r, &body); err != nil {
 			respondError(w, http.StatusBadRequest, err)
 			return
 		}
-		info, err := h.AppContext.Dirs.Remove(strings.TrimSpace(body.Root))
+		target := strings.TrimSpace(body.Root)
+		if target == "" {
+			target = strings.TrimSpace(body.Path)
+		}
+		info, err := h.AppContext.Dirs.Remove(target)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err)
 			return
@@ -95,6 +113,41 @@ func (h *HTTPHandler) handleLocalAgentRoots(w http.ResponseWriter, r *http.Reque
 	default:
 		respondError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 	}
+}
+
+func (h *HTTPHandler) forwardLocalAgentRoots(w http.ResponseWriter, r *http.Request, identity agentgw.CallerIdentity, targetNode string) {
+	if h.AgentRouter == nil {
+		respondError(w, http.StatusServiceUnavailable, errors.New("agent gateway router not available"))
+		return
+	}
+	var payload []byte
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost, http.MethodDelete:
+		var body struct {
+			Root string `json:"root"`
+			Path string `json:"path"`
+		}
+		if err := decodeLocalJSON(w, r, &body); err != nil {
+			respondError(w, http.StatusBadRequest, err)
+			return
+		}
+		target := strings.TrimSpace(body.Root)
+		if target == "" {
+			target = strings.TrimSpace(body.Path)
+		}
+		encoded, err := json.Marshal(map[string]string{"path": target})
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err)
+			return
+		}
+		payload = encoded
+	default:
+		respondError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+		return
+	}
+	resp, err := h.AgentRouter.DoNode(r.Context(), identity.UserID, targetNode, r.Method, "/api/dirs", payload)
+	h.writeAgentResponse(w, resp, err)
 }
 
 // localAgentCaller enforces the loopback guard plus the local CLI token, then

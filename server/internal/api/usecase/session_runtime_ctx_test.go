@@ -220,3 +220,99 @@ func TestRouterSessionDoesNotReceiveUserRuntimePreamble(t *testing.T) {
 		t.Fatalf("router session must not receive the user runtime preamble:\n%s", got)
 	}
 }
+
+func TestBuildRuntimePreambleIncludesNodeRunIDAndWhoami(t *testing.T) {
+	id := agentgw.CallerIdentity{
+		UserID:     "u1",
+		NodeName:   "home",
+		RootID:     "mindfs",
+		SessionKey: "s-run",
+		TaskID:     "task_42",
+		NodeRunID:  "nr_7",
+		Role:       agentgw.RoleWorker,
+	}
+	got := BuildRuntimePreamble(id, "tok-nr", "/opt/mindfs/skills")
+	if lines := nonEmptyLines(got); len(lines) > 12 {
+		t.Fatalf("preamble has %d lines, want <= 12:\n%s", len(lines), got)
+	}
+	for _, want := range []string{"node_run_id=nr_7", "mindfs whoami", "mindfs skill show"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("preamble missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "/api/") {
+		t.Fatalf("preamble must not embed HTTP routes:\n%s", got)
+	}
+}
+
+func TestACPReinjectsFreshTokenAfterDaemonRestart(t *testing.T) {
+	manager := session.NewManager(fs.NewRootInfo("mindfs", "mindfs", t.TempDir()))
+	current := &session.Session{Key: "acp-long-lived"}
+
+	// Daemon #1: turn 1 issues tok1.
+	reg1 := agentgw.NewCallerRegistry()
+	s1 := newRuntimeTestService(reg1)
+	refreshed1 := !s1.HasLiveRuntimeToken(current.Key, "mindfs", "")
+	p1 := s1.BuildPrompt(BuildPromptInput{
+		Session:               current,
+		Manager:               manager,
+		Agent:                 "antigravity",
+		Message:               "turn 1",
+		IsInitial:             true,
+		RuntimeInUserPrompt:   true,
+		RuntimeTokenRefreshed: refreshed1,
+	})
+	tok1 := tokenAfterCallerFlag(t, p1)
+	if _, ok := reg1.Resolve(tok1); !ok {
+		t.Fatalf("tok1 not registered on daemon #1")
+	}
+
+	// Daemon #1: turn 2 (continuation, live token) must NOT repeat preamble.
+	refreshed2 := !s1.HasLiveRuntimeToken(current.Key, "mindfs", "")
+	if refreshed2 {
+		t.Fatalf("expected live token on turn 2")
+	}
+	p2 := s1.BuildPrompt(BuildPromptInput{
+		Session:               current,
+		Manager:               manager,
+		Agent:                 "antigravity",
+		Message:               "turn 2",
+		IsInitial:             false,
+		RuntimeInUserPrompt:   true,
+		RuntimeTokenRefreshed: refreshed2,
+	})
+	if strings.Contains(p2, "[MINDFS_RUNTIME]") {
+		t.Fatalf("turn 2 with live token unexpectedly repeated preamble:\n%s", p2)
+	}
+
+	// Daemon #2 restarts with fresh empty CallerRegistry: tok1 is stale, and
+	// non-initial resumed ACP turn MUST re-inject a fresh valid token.
+	reg2 := agentgw.NewCallerRegistry()
+	s2 := newRuntimeTestService(reg2)
+	if _, ok := reg2.Resolve(tok1); ok {
+		t.Fatalf("stale tok1 unexpectedly valid after daemon restart")
+	}
+	refreshed3 := !s2.HasLiveRuntimeToken(current.Key, "mindfs", "")
+	if !refreshed3 {
+		t.Fatalf("expected HasLiveRuntimeToken=false after daemon restart")
+	}
+	p3 := s2.BuildPrompt(BuildPromptInput{
+		Session:               current,
+		Manager:               manager,
+		Agent:                 "antigravity",
+		Message:               "turn 3 after restart",
+		IsInitial:             false,
+		RuntimeInUserPrompt:   true,
+		RuntimeTokenRefreshed: refreshed3,
+	})
+	if !strings.Contains(p3, "[MINDFS_RUNTIME]") {
+		t.Fatalf("post-restart resumed ACP turn missing [MINDFS_RUNTIME]:\n%s", p3)
+	}
+	tok2 := tokenAfterCallerFlag(t, p3)
+	if tok2 == tok1 {
+		t.Fatalf("re-issued token matched stale tok1")
+	}
+	if id, ok := reg2.Resolve(tok2); !ok || id.SessionKey != current.Key || id.Role != agentgw.RoleChat {
+		t.Fatalf("fresh tok2 resolve = %+v ok=%v", id, ok)
+	}
+}

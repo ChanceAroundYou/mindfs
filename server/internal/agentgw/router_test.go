@@ -125,3 +125,67 @@ func TestRouterEdgeOnlineForwardsControlPlane(t *testing.T) {
 		t.Fatalf("body = %q, want forwarded controller response", resp.Body)
 	}
 }
+
+func TestRouterLocalControllerUsesLocalControlPlane(t *testing.T) {
+	called := false
+	router := testRouter(t, RouterConfig{
+		PrimaryURL: "http://controller.invalid",
+		Edge:       false,
+		LocalControlPlane: func(_ context.Context, userID, method, path string, _ []byte) (Response, error) {
+			called = true
+			return Response{StatusCode: http.StatusOK, Body: []byte("local:" + userID + ":" + method + ":" + path)}, nil
+		},
+		Nodes: func() []Node { return nil },
+	})
+	resp, err := router.DoControlPlane(context.Background(), "u1", http.MethodGet, "/api/nodes", nil)
+	if err != nil {
+		t.Fatalf("DoControlPlane: %v", err)
+	}
+	if !called {
+		t.Fatal("expected controller DoControlPlane to call LocalControlPlane directly")
+	}
+	if resp.StatusCode != http.StatusOK || string(resp.Body) != "local:u1:GET:/api/nodes" {
+		t.Fatalf("resp = %d %q", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestRouterLookupNodeRefreshesCacheOnMiss(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("reached-after-refresh"))
+	}))
+	defer relay.Close()
+
+	calls := 0
+	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/nodes" {
+			http.NotFound(w, r)
+			return
+		}
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			_, _ = w.Write([]byte(`[{"id":"home","name":"home","role":"controller"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":"home","name":"home","role":"controller"},{"id":"n2","name":"pc-wsl","relayUrl":"` + relay.URL + `","role":"worker"}]`))
+	}))
+	defer controller.Close()
+
+	router := testRouter(t, RouterConfig{
+		PrimaryURL: controller.URL,
+		NodesTTL:   time.Hour,
+	})
+	// Prime the cache with only "home".
+	if _, err := router.DoNode(context.Background(), "u1", "missing", http.MethodGet, "/api/ping", nil); err == nil {
+		t.Fatal("expected error for unknown node")
+	}
+	// Second lookup for newly added "pc-wsl" within NodesTTL must refresh on miss.
+	resp, err := router.DoNode(context.Background(), "u1", "pc-wsl", http.MethodGet, "/api/ping", nil)
+	if err != nil {
+		t.Fatalf("DoNode after cache miss refresh: %v", err)
+	}
+	if string(resp.Body) != "reached-after-refresh" {
+		t.Fatalf("body = %q, want reached-after-refresh", resp.Body)
+	}
+}

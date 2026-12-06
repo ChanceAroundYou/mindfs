@@ -124,6 +124,9 @@ type BuildPromptInput struct {
 	// instructions 的 agent（ACP）走 user prompt 注入，Claude/Codex 则走
 	// developer instructions，避免同一段内容在一轮里出现两次。
 	RuntimeInUserPrompt bool
+	// RuntimeTokenRefreshed 标记本会话在当前守护进程还没有活着的 caller token
+	// （例如守护进程重启后恢复长会话）：ACP 即使不是首轮也必须补注新令牌。
+	RuntimeTokenRefreshed bool
 }
 
 type SendMessageInput struct {
