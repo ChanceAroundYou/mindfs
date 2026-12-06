@@ -8487,7 +8487,7 @@ groups:
       - cli/cmd/startup_config_test.go
     anchors:
       - server/internal/kanban/router_service.go:Enqueue
-      - server/internal/kanban/router_service.go:func (rs *RouterService) runRouterTurn(
+      - server/internal/kanban/router_service_sessions.go:func (rs *RouterService) runRouterTurn(
       - server/internal/kanban/router_types.go:func (c RouterConfig) Normalized() RouterConfig
       - server/internal/kanban/router_tools.go:const routerActionBodyMaxBytes = 4 * 1024
       - server/internal/kanban/router_brief.go:func buildSituationBrief(
@@ -21544,3 +21544,22 @@ groups:
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
       - 'server/internal/kanban/router_tools_answer_test.go:repeated_waiting_rows_bind_latest_attempt'
       - 'server/internal/kanban/activity_route_answer_test.go:func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WG
+    title: Router 回合与空闲清扫互斥；工具句柄按任务解析当前绑定表
+    kind: fix
+    symptom: "提问轮之后，所有派发（say / message_agent / run_workflow）都被 ask_user 组合约束拒绝；答疑卡一直挂着，合并与部署永远不开始。"
+    why: "必须保留：① 清扫按「回合结束」写入的 LastTurnAt 判空闲，任务空闲数小时后第一轮开始时会把正在 OpenSession 的会话关掉（#152 19:18:45）；关闭用任务级 turnGate 与回合互斥，清扫 TryLock 失败跳过，CloseTask 等回合结束，锁对象不随任务删除（否则并发双方各持一把）。② Router 会话跨轮复用、工具句柄只在首次 OpenSession 注册一次；handle 若闭包绑定对象，表被摘掉后新轮 Set 的新表永远到不了它，写入落进旧轮 collector（提问轮的 ask_user+say 已满），表现为所有派发被组合约束拒绝。句柄必须每次调用按 (rootID, taskID) 重新解析当前表；无表时明确报错，不静默跑旧轮。"
+    files:
+      - server/internal/api/router_runtime.go
+      - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_sessions.go
+    tests:
+      - server/internal/api/router_runtime_bindings_test.go
+      - server/internal/kanban/router_session_close_test.go
+    anchors:
+      - 'server/internal/api/router_runtime.go:routerToolHandles'
+      - 'server/internal/kanban/router_service_sessions.go:turnGate'
+      - 'server/internal/kanban/router_service_sessions.go:TryLock'

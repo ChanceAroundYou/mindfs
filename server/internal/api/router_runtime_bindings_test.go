@@ -89,3 +89,41 @@ func TestRouterToolBindingsRejectUnknownTool(t *testing.T) {
 		t.Fatalf("specs after replacing the tool set = %#v", specs)
 	}
 }
+
+// 空闲清扫与回合开始可能并发。线上 #152（2026-12-06 19:18:44–19:18:45）
+// 第一轮刚 Set 完、OpenSession 还没返回，sweeper 按**上一回合结束**的
+// LastTurnAt 判空闲，把会话关了并摘掉绑定表；会话实际仍存活，后续轮次继续
+// 调用最初注册的句柄。新轮建的新绑定表永远到不了这些句柄：它们闭包着被删掉
+// 的旧对象，写入一直落进提问轮的 collector（ask_user+say 已满），三轮派发全被
+// 组合约束拒绝。
+//
+// 交给 CLI 的句柄因此不能闭包绑定对象，必须按 key 在调用时取当前表。
+func TestRouterToolHandlesRebindAfterBindingsDrop(t *testing.T) {
+	ctx := context.Background()
+	s := &AppContext{}
+	const rootID, taskID = "root", "task"
+	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
+		Name: "router_say",
+		Handler: func(context.Context, json.RawMessage) (string, error) {
+			return "turn-1", nil
+		},
+	}})
+	registered := s.routerToolHandles(rootID, taskID)
+
+	// 清扫摘表；此时还没到下一轮，句柄必须明确报错，绝不能静默跑上一轮。
+	s.dropRouterToolBindings(rootID, routerSessionKey(taskID))
+	if got, err := registered[0].Handler(ctx, json.RawMessage(`{}`)); err == nil {
+		t.Fatalf("handle without bindings ran a stale turn: got %q", got)
+	}
+
+	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
+		Name: "router_say",
+		Handler: func(context.Context, json.RawMessage) (string, error) {
+			return "turn-2", nil
+		},
+	}})
+	got, err := registered[0].Handler(ctx, json.RawMessage(`{}`))
+	if err != nil || got != "turn-2" {
+		t.Fatalf("handle bound to the dropped table: got %q err=%v, want turn-2", got, err)
+	}
+}

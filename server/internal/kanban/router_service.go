@@ -29,6 +29,11 @@ type RouterService struct {
 
 	mu    sync.Mutex
 	lanes map[string]*routerLane
+	// turnGates 把同一任务的回合与空闲清扫互斥。清扫按**回合结束**写入的
+	// LastTurnAt 判空闲：任务空闲数小时后第一轮开始时，清扫正好看到旧时间，
+	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06
+	// 19:18:45）。回合持锁，清扫 TryLock 失败就跳过；任务删除则等回合结束。
+	turnGates map[string]*sync.Mutex
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
 	closed chan struct{}
 	// coordinate 专用：事件领取者标识与循环运行标志。
@@ -205,6 +210,11 @@ func (rs *RouterService) CloseTask(ctx context.Context, taskID string) {
 		lane.queue = nil
 		lane.mu.Unlock()
 	}
+	// 删除也等回合结束：会话在回合中途被关会摘掉工具绑定表，让仍在飞的工具
+	// 调用写空。
+	gate := rs.turnGate(taskID)
+	gate.Lock()
+	defer gate.Unlock()
 	rs.closeSession(ctx, taskID, "task deleted")
 }
 
@@ -221,7 +231,7 @@ func (rs *RouterService) Close() {
 	rs.waitCoordinateLoop(routerCoordinateRecoverTimeout)
 }
 
-func (rs *RouterService) runRouterTurn(taskID string, trigger RouterTrigger) {
+func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigger) {
 	if rs.store == nil || rs.service == nil {
 		return
 	}
