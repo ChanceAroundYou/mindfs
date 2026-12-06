@@ -15307,6 +15307,7 @@ groups:
       与新账户可见性都靠它（`server/app/unknown_user_test.go` 钉住）。
     files:
       - server/internal/api/usecase/session_prompt.go
+      - server/internal/api/usecase/session_runtime_ctx.go
       - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_task_create_root_error_test.go
@@ -15316,8 +15317,8 @@ groups:
       - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
       - server/internal/api/http_task_create_root_error_test.go
     anchors:
-      - 'server/internal/api/usecase/session_prompt.go:prompt += ".\n"'
-      - 'server/internal/api/usecase/session_prompt.go:旧文案让 agent 拿不存在的字段'
+      - 'server/internal/api/usecase/session_runtime_ctx.go:func BuildRuntimePreamble'
+      - 'server/internal/api/usecase/session_runtime_ctx.go:Use the `mindfs` CLI for MindFS operations'
       - 'server/internal/api/usecase/session_prompt_no_stale_tasks_test.go:TestBuildPromptDoesNotRecommendRemovedTaskFeatures'
       - 'server/internal/api/http_tasks.go:errText = fmt.Sprintf('
       - 'server/internal/api/http_tasks.go:check ?user= and the target node'
