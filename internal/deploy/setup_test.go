@@ -373,6 +373,169 @@ func TestApplySetupConfigAddr(t *testing.T) {
 	}
 }
 
+// NormalizeListenAddr 把安装向导收集的监听地址归一成 net.Listen 能吃的形式。
+// 裸数字原样写进 config.addr 会让服务启动时报 "missing port in address"，
+// 而安装器本身看起来是成功的 —— 下面每条都是当前实现的实际输出。
+func TestNormalizeListenAddr(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "bare port binds all interfaces", in: "7331", want: "0.0.0.0:7331"},
+		{name: "surrounding whitespace trimmed", in: "  7331  ", want: "0.0.0.0:7331"},
+		{name: "colon port binds all interfaces", in: ":7331", want: "0.0.0.0:7331"},
+		{name: "colon port with whitespace", in: " :7331 ", want: "0.0.0.0:7331"},
+		{name: "empty host falls back to all interfaces", in: "[]:7331", want: "0.0.0.0:7331"},
+		{name: "ipv4 wildcard kept", in: "0.0.0.0:7331", want: "0.0.0.0:7331"},
+		{name: "ipv4 loopback kept", in: "127.0.0.1:7331", want: "127.0.0.1:7331"},
+		{name: "hostname kept", in: "localhost:7331", want: "localhost:7331"},
+		// 现状：方括号 IPv6 会被去掉方括号，产物 net.Listen 绑不上（见 TestNormalizeListenAddrIPv6DropsBrackets）。
+		{name: "bracketed ipv6 drops brackets", in: "[::1]:7331", want: "::1:7331"},
+	}
+	for _, c := range cases {
+		got, err := NormalizeListenAddr(c.in)
+		if err != nil {
+			t.Fatalf("%s: NormalizeListenAddr(%q) returned error %v, want %q", c.name, c.in, err, c.want)
+		}
+		if got != c.want {
+			t.Fatalf("%s: NormalizeListenAddr(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
+// 空的、非数字的、越界的端口和多余冒号必须在写入 config 前拒绝：
+// 放过去就是一份 net.Listen 根本绑不上的配置，失败要等到服务启动才暴露。
+func TestNormalizeListenAddrRejectsInvalid(t *testing.T) {
+	for _, in := range []string{
+		"", "   ", "abc", "70000", "0", ":0", ":70000", "1:2:3", "0.0.0.0:abc", "127.0.0.1:", "::1",
+	} {
+		if got, err := NormalizeListenAddr(in); err == nil {
+			t.Fatalf("NormalizeListenAddr(%q) = %q, want error", in, got)
+		}
+	}
+}
+
+// 方括号 IPv6 的现状（不是期望语义）：归一化只做 fmt.Sprintf("%s:%d")，
+// 丢掉方括号后 net.Listen 报 "too many colons"。这里锁定现状，避免将来无声改变；
+// 修复需要改实现，另行决定。安装向导只收端口，正常路径不会走到这里。
+func TestNormalizeListenAddrIPv6DropsBrackets(t *testing.T) {
+	got, err := NormalizeListenAddr("[::1]:7331")
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr([::1]:7331): %v", err)
+	}
+	if got != "::1:7331" {
+		t.Fatalf("NormalizeListenAddr([::1]:7331) = %q, want current behavior %q", got, "::1:7331")
+	}
+}
+
+// 向导显式选了端口：addr 归一化后必须覆盖写入，并带上 role=edge / auto_install=true。
+// Force 是「显式选择」的契约标记；实际覆盖由 OnlyIfAbsent=false 保证。
+func TestSetupConfigMutationsExplicit(t *testing.T) {
+	mutations, err := SetupConfigMutationsExplicit("7331")
+	if err != nil {
+		t.Fatalf("SetupConfigMutationsExplicit(7331): %v", err)
+	}
+	seen := map[string]bool{}
+	for _, m := range mutations {
+		switch strings.Join(m.Path, ".") {
+		case "control_sync.role":
+			if m.Value != "edge" {
+				t.Fatalf("control_sync.role = %#v, want edge", m.Value)
+			}
+			seen["role"] = true
+		case "update.auto_install":
+			if m.Value != true {
+				t.Fatalf("update.auto_install = %#v, want true", m.Value)
+			}
+			seen["auto_install"] = true
+		case "addr":
+			if m.Value != "0.0.0.0:7331" {
+				t.Fatalf("addr = %#v, want normalized 0.0.0.0:7331", m.Value)
+			}
+			if m.OnlyIfAbsent {
+				t.Fatalf("explicit addr must overwrite an existing value, got OnlyIfAbsent")
+			}
+			if !m.Force {
+				t.Fatalf("explicit addr must carry Force marker")
+			}
+			seen["addr"] = true
+		default:
+			t.Fatalf("unexpected mutation path %v", m.Path)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("explicit mutations missing keys: got %v", seen)
+	}
+
+	if _, err := SetupConfigMutationsExplicit("70000"); err == nil {
+		t.Fatalf("explicit mutations accepted out-of-range port")
+	}
+}
+
+// 向导第二次 --init-config 带 --addr 时必须真正覆盖第一次写下的默认 addr；
+// 这正是「用户选的端口被默认值静默吃掉」的回归保护。
+func TestSetupConfigMutationsExplicitOverwritesExistingAddr(t *testing.T) {
+	doc := map[string]any{"addr": "10.0.0.5:7000"}
+	if err := ApplySetupConfigWithAddr(doc, "7332"); err != nil {
+		t.Fatalf("ApplySetupConfigWithAddr: %v", err)
+	}
+	if doc["addr"] != "0.0.0.0:7332" {
+		t.Fatalf("explicit addr did not overwrite existing: %#v", doc["addr"])
+	}
+
+	// 反向：不带地址的默认路径必须保留用户已改过的值（OnlyIfAbsent）。
+	kept := map[string]any{"addr": "10.0.0.5:7000"}
+	if err := ApplySetupConfigWithAddr(kept, ""); err != nil {
+		t.Fatalf("ApplySetupConfigWithAddr(default): %v", err)
+	}
+	if kept["addr"] != "10.0.0.5:7000" {
+		t.Fatalf("default path overwrote user addr: %#v", kept["addr"])
+	}
+}
+
+// 默认路径（安装器第一次 --init-config、没有 --addr）的契约：
+// addr 默认 0.0.0.0:7331，且 OnlyIfAbsent=true，升级安装不能吃掉用户改过的值。
+func TestSetupConfigMutationsDefaultKeepsExistingAddr(t *testing.T) {
+	mutations := SetupConfigMutations("")
+	seen := map[string]bool{}
+	for _, m := range mutations {
+		switch strings.Join(m.Path, ".") {
+		case "control_sync.role":
+			if m.Value != "edge" {
+				t.Fatalf("control_sync.role = %#v, want edge", m.Value)
+			}
+			seen["role"] = true
+		case "update.auto_install":
+			if m.Value != true {
+				t.Fatalf("update.auto_install = %#v, want true", m.Value)
+			}
+			seen["auto_install"] = true
+		case "addr":
+			if m.Value != "0.0.0.0:7331" {
+				t.Fatalf("default addr = %#v, want 0.0.0.0:7331", m.Value)
+			}
+			if !m.OnlyIfAbsent {
+				t.Fatalf("default addr must be OnlyIfAbsent so upgrades keep user value")
+			}
+			seen["addr"] = true
+		default:
+			t.Fatalf("unexpected mutation path %v", m.Path)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("default mutations missing keys: got %v", seen)
+	}
+
+	fresh := map[string]any{}
+	if err := ApplySetupConfig(fresh); err != nil {
+		t.Fatalf("apply fresh: %v", err)
+	}
+	if fresh["addr"] != "0.0.0.0:7331" {
+		t.Fatalf("fresh install addr = %#v, want 0.0.0.0:7331", fresh["addr"])
+	}
+}
+
 // 自动更新任务和服​​务任务共用 S4U/编码/转义这些坑，但语义相反：
 // 它必须**没有触发器**、只跑一次、失败了不重试。每一条都对应一次真实故障形态。
 func TestBuildUpdateTaskXML(t *testing.T) {
