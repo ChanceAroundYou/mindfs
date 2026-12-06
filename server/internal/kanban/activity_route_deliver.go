@@ -56,11 +56,16 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	if s.nodeAnswerer == nil {
 		return errors.New("node answer port not configured")
 	}
-	answered, err := s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID)
+	answered, created, err := s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID)
 	if err != nil {
 		return err
 	}
-	notice := fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)
+	// 只有真的建了新尝试才说「正在重跑」；同一答复活动的重放必须诚实地说
+	// 它此前已经交过（#152 的回执当年就是无条件声称重跑，而什么都没发生）。
+	notice := fmt.Sprintf("已把你的答复交给「%s」节点，此前已交过，重跑正在进行，无需重复提交。", answered.NodeID)
+	if created {
+		notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)
+	}
 	act := state.take()
 	if act == nil {
 		act = s.newAgentActivity(task, CommentWorkflowChoiceEmpty)

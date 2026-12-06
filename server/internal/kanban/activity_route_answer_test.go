@@ -14,16 +14,17 @@ type fakeNodeAnswerer struct {
 	nodeRunID  string
 	body       string
 	activityID string
+	replay     bool
 	err        error
 }
 
-func (f *fakeNodeAnswerer) AnswerWaitingWorkflowNode(_ context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, error) {
+func (f *fakeNodeAnswerer) AnswerWaitingWorkflowNode(_ context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {
 	f.calls++
 	f.rootID, f.taskID, f.nodeRunID, f.body, f.activityID = rootID, taskID, nodeRunID, body, activityID
 	if f.err != nil {
-		return NodeRun{}, f.err
+		return NodeRun{}, false, f.err
 	}
-	return NodeRun{ID: nodeRunID, NodeID: "build", RunID: "run-route-answer"}, nil
+	return NodeRun{ID: nodeRunID, NodeID: "build", RunID: "run-route-answer"}, !f.replay, nil
 }
 
 func answerDecisionFixture(t *testing.T, taskID, runID, decisionID string) (*TaskStore, *ActivityService, *RouterDecision, *TaskActivity) {
@@ -80,6 +81,31 @@ func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {
 	}
 	if !strings.Contains(got.Body, "答复") || !strings.Contains(got.Body, "build") {
 		t.Fatalf("confirmation body = %q, want the node name and what happened", got.Body)
+	}
+}
+
+// 同一答复活动重放时不能再声称「正在重跑」：什么都没建，回执必须诚实
+// （#152 的假回执正是「说重跑了，实际什么都没发生」）。
+func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
+	ctx := context.Background()
+	store, activity, decision, reply := answerDecisionFixture(t, "task-route-replay", "run-route-replay", "decision-route-replay")
+	answerer := &fakeNodeAnswerer{replay: true}
+	activity.SetNodeAnswerer(answerer)
+	decision.Actions = append(decision.Actions, RouterAction{
+		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", NodeRunID: "run-route-replay:build::0:1",
+	})
+	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
+		t.Fatalf("InsertDecision: %v", err)
+	}
+	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
+		t.Fatalf("ApplyRouteActions: %v", err)
+	}
+	got := reloadTestActivity(t, store, reply.ID)
+	if strings.Contains(got.Body, "正在带着答复重跑") {
+		t.Fatalf("replay receipt claims a fresh rerun: %q", got.Body)
+	}
+	if !strings.Contains(got.Body, "此前已交过") {
+		t.Fatalf("replay receipt = %q, want it to say the answer was already handed over", got.Body)
 	}
 }
 

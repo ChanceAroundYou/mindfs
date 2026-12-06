@@ -12,6 +12,8 @@ TODOs or baselines.
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
+- [答复停住节点：目标解析与幂等收口](../superpowers/plans/2026-12-06-answer-waiting-node-target.md) — Plan 2026-12-06，Scope: G-WF。用户报告：#152 的新指令被完全忽略、没有任何执行。根因是 Router 工具把答复目标绑到陈旧 waiting 行（`:execute::0:1`），而服务用 `PrevAttemptID == nodeRunID` 判重放，于是每条新答复都被当成上一次的重放静默吞掉；回执仍声称「正在重跑」。修复：工具与 apply 端口按节点折叠到最新尝试；幂等改按 `user_answer_activity_id`；陈旧 ID 向前解析；回执只在真的建了新尝试时声称重跑。三条回归测试先红后绿（旧逻辑下分别失败于 created/绑定/回执），定向 Go 测试通过；未 push、未部署、未重启。
+
 - [Antigravity 内置命令接入与 compact 通道](../superpowers/plans/2026-12-05-agy-builtin-commands.md) — Plan 2026-12-05，Scope: G-VX。用户要求：定位 agy 内置命令（尤其 compact）没接进 MindFS 的根因并修复。根因是 ACP 探测会话无订阅者时提前返回、命令表异步到达而探测立刻读缓存、压缩能力写死 claude/codex、ACP 无 compact 事件。修复把命令表缓存与订阅者解耦、`ListCommands` 有界等待首份通知、按「原生通道 OR agent 自报 compact」判能力、`/compact` 成功收尾时补发归一化 compact 事件。定向 Go 测试通过；隔离实例中 antigravity 命令表 77 条、`POST /compact` 由 400 变 202 且压缩事件落地；未 push、未部署、未重启。
 
 - [任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择](../superpowers/plans/2026-12-04-task-panel-composer-controls.md) — Plan 2026-12-04，Scope: G-VU。用户要求：① 输入栏底部胶囊合并成执行详情/监管记录两颗，完成证据并入执行详情；② 首行输入不再因控件行出现而布局跳变；③ 顶部控制栏提供 Router 会话直达入口，仍走普通会话视图且不改动权限/列表过滤；④ 任务顶栏不再重复显示状态；⑤ 输入栏复用 AgentSelector，并把本轮 Agent 选择写入留言 payload 后沿 direct/workflow fallback/监管重试传递。定向 Go/前端测试通过；未 push、未部署、未重启。
