@@ -205,10 +205,22 @@ export const PromptEditor = forwardRef<TokenEditorHandle, PromptEditorProps>(fun
           requestAnimationFrame(syncEditorHeight);
         }}
       />
-      {/* 控件集合与对话输入框同形：绝对定位在容器右下角，不占正文行高。
-          单行时与文本同一行（右侧留位由 rightInset 让出），折行后沉到底部
-          （底部留位由 bottomInset 让出）—— 没有独立控件行，也没有常驻空行。 */}
-      <div style={{ position: "absolute", right: "6px", bottom: "6px", display: "flex", alignItems: "center", gap: "2px", zIndex: 3 }}>
+      {/* 控件集合与对话输入框同形：绝对定位在容器右侧，单行时垂直居中于文本行，
+          折行后沉到底部。右侧留位由 rightInset 让出，底部留位由 bottomInset 让出
+          —— 没有独立控件行，也没有常驻空行。 */}
+      <div
+        style={{
+          position: "absolute",
+          right: "6px",
+          bottom: isMultiLine ? "6px" : "50%",
+          transform: isMultiLine ? "none" : "translateY(50%)",
+          display: "flex",
+          alignItems: "center",
+          gap: "2px",
+          zIndex: 3,
+          transition: "all 0.2s cubic-bezier(0.4, 0, 0, 2, 1)",
+        }}
+      >
         {extraControls}
         {actionButtons}
       </div>

@@ -21251,7 +21251,7 @@ groups:
       - 'web/src/components/task/TaskInspectEntries.tsx:const [openSection, setOpenSection] = useState<InspectSection | null>(null);'
       - 'web/src/components/task/TaskInspectEntries.tsx:<TaskCompletionEntry'
       - 'web/src/components/editor/PromptEditor.tsx:const insets = composerEditorInsets(isMultiLine, (extraControls ? 132 : 96) + extraControlsExtraInset);'
-      - 'web/src/components/editor/PromptEditor.tsx:position: "absolute", right: "6px", bottom: "6px"'
+      - 'web/src/components/editor/PromptEditor.tsx:bottom: isMultiLine ? "6px" : "50%",'
       - 'web/src/components/task/ActivityInput.tsx:extraControlsExtraInset={agents && agents.length > 0 ? 34 : 0}'
       - 'web/src/components/editor/TokenEditor.tsx:const isSingleLine = bottomInset <= 12;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'

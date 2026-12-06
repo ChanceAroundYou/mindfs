@@ -27,11 +27,12 @@ test("task composer keeps the normal conversation inline control group", () => {
   assert.match(heightHook, /rightInset: isMultiLine \? MULTI_LINE_RIGHT_INSET : singleLineRightInset/);
   assert.match(heightHook, /bottomInset: isMultiLine \? MULTI_LINE_BOTTOM_INSET : SINGLE_LINE_BOTTOM_INSET/);
 
-  // 控件组在右下角，与正文同一层；extraControls（Agent/工作流）与附件/发送同组。
+  // 控件组绝对定位在容器右侧：单行时垂直居中于文本行，折行后沉到底部；
+  // extraControls（Agent/工作流）与附件/发送同组。
   assert.match(
     promptEditor,
-    /position: "absolute", right: "6px", bottom: "6px"[\s\S]{0,180}?\{extraControls\}\s*\{actionButtons\}/,
-    "all controls live in one absolutely-positioned right/bottom group",
+    /bottom: isMultiLine \? "6px" : "50%",[\s\S]{0,260}?transform: isMultiLine \? "none" : "translateY\(50%\)"[\s\S]{0,320}?\{extraControls\}\s*\{actionButtons\}/,
+    "all controls live in one absolutely-positioned right-side group (centered on single line, bottom when wrapped)",
   );
 
   // 旧的两套布局都删干净：独立控件行与自动增高都不许回来。
