@@ -19236,7 +19236,8 @@ groups:
       - 'web/src/components/common/Button.tsx:export function IconButton({'
       - 'web/src/styles/buttons.css:.mindfs-button {'
       - 'web/src/components/account/NodeManagerRow.tsx:const statusText = role && status.text === role.text ? t("nodeManager.online") : status.text;'
-      - 'web/src/components/account/LocalIdentitySection.tsx:panel.profiles.filter((profile) => !profile.active)'
+      - 'web/src/components/account/LocalIdentitySection.tsx:{panel.profileName || t("deviceIdentity.unnamed")}'
+      - 'server/internal/api/local_console.go:btn.disabled = !!p.active;'
       - 'web/src/i18n/locales/zh-CN-workspace.ts:"deviceIdentity.restartNeeded": "需手动重启"'
       - 'web/src/i18n/locales/en-US-workspace.ts:"deviceIdentity.restartNeeded": "Manual restart needed"'
 
@@ -20080,7 +20081,9 @@ groups:
       台 Agent 的配置面，切换/备份/同步又都是同一份配置的不同动作，分成多个入口与页签会产生
       重复文案和来回跳转；/api/node-info 与 /local/api 经 nginx 反代后 RemoteAddr 恒为回环，
       不区分直连回环会把主控的进程身份暴露给远端页面；探活不清陈旧的 instanceId 会把远程
-      角色指令发给共用同一实例名的另一台节点。
+      角色指令发给共用同一实例名的另一台节点。前端不再用 isSelfNodeLocal() 自行判定身份区
+      可见性，改由 /local/api 的回环守卫（403/404 即隐藏）与 /api/node-info 的 local 字段
+      （isDirectLoopbackRequest）共同守住同一条边界。
     files:
       - web/src/components/settings/SettingsPage.css
       - web/src/components/settings/AgentSettingsSection.tsx
@@ -20130,7 +20133,8 @@ groups:
       - 'web/src/components/file/useAgentConfigSelection.ts:selectedAgent?.supports_api_provider_switch'
       - 'web/src/components/account/NodeManagerRow.tsx:nodeManager.relayIdentityMissing'
       - 'web/src/components/account/NodeManagerRow.tsx:isSelfNodeLocal()'
-      - 'web/src/components/account/LocalIdentitySection.tsx:!panel.visible || !isSelfNodeLocal()'
+      - 'web/src/components/account/LocalIdentitySection.tsx:if (!panel.visible) return null;'
+      - 'web/src/components/account/useLocalIdentityPanel.ts:if (!cancelled) setPhase("hidden");'
       - 'web/src/components/account/useNodeManagerPanel.ts:forgetNodeInstanceId(n.id)'
       - 'web/src/services/net/nodeRegistry.ts:export function forgetNodeInstanceId'
       - 'web/src/services/net/selfNode.ts:setSelfNodeLocal(body?.local === true)'
@@ -20142,6 +20146,37 @@ groups:
       - 'web/tests/agent-settings-unified-menu.test.mjs:config details expose exactly two tabs'
       - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
       - 'web/tests/settings-page.test.mjs:env\(safe-area-inset-top'
+
+  # ── G-WH：安装端口单一来源 / --init-config 真写 addr / 真校验查重 ──────
+  - id: G-WH
+    title: "安装端口单一来源：config.addr 是唯一监听来源，向导经 --install-state 预填并 Force 写入"
+    kind: fix
+    symptom: >-
+      安装向导收集的监听端口没有落到 config.addr（--init-config 不带 --addr），端口在
+      NSIS、config 与计划任务之间各自硬编码，7331/7332 错位；节点名查重在安装阶段是
+      Deferred 假校验，重名要等配对时才暴露。
+    why: >-
+      合上游会回到端口多处硬编码：向导端口不写 config、旧计划任务钉死 --addr
+      0.0.0.0:7332、桌面壳探测与实际监听不一致；NodeName 的 Deferred 放行也会回来，
+      安装阶段无法证明节点名可用。必须保留 NormalizeListenAddr 归一化、
+      SetupConfigMutationsExplicit 的 Force 写入、--install-state 的 addr=/port= 键，
+      以及 NSIS 唯一一处带 --addr 的 --init-config。
+    files:
+      - 'internal/deploy/setup.go'
+      - 'cli/cmd/control_sync.go'
+      - 'cli/cmd/node_name.go'
+      - 'scripts/windows-installer/mindfs.nsi'
+      - 'scripts/deploy-pcwin.sh'
+    tests:
+      - 'internal/deploy/setup_test.go'
+      - 'cli/cmd/node_name_test.go'
+      - 'server/internal/controlsync/pairing_test.go'
+    anchors:
+      - 'internal/deploy/setup.go:func NormalizeListenAddr(raw string) (string, error) {'
+      - 'internal/deploy/setup.go:{Path: []string{"addr"}, Value: norm, Force: true}'
+      - 'cli/cmd/control_sync.go:"port=" + port,'
+      - 'scripts/windows-installer/mindfs.nsi:--init-config --addr "$Port"'
+      - 'scripts/deploy-pcwin.sh:${MIND_FS_BASE:-/mindfs}'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
