@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"strings"
 	"testing"
 
@@ -108,6 +110,8 @@ func TestRepairEnvelopeRejectsDoneWithoutWrites(t *testing.T) {
 func TestEnvelopeConsistentWithFacts(t *testing.T) {
 	writable := kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent, Params: map[string]any{"writes_workspace": true}}
 	readOnly := kanban.WorkflowNode{ID: "verify", Kind: kanban.NodeKindAgent, Params: map[string]any{"writes_workspace": false}}
+	// 缺省 true 只让节点占 writer gate，不是「本轮必须写文件」的承诺。
+	undeclared := kanban.WorkflowNode{ID: "review", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "看一下"}}
 	cases := []struct {
 		name       string
 		outcome    kanban.WorkflowNodeOutcome
@@ -118,6 +122,8 @@ func TestEnvelopeConsistentWithFacts(t *testing.T) {
 		{"done without writes on a writable node", kanban.WorkflowNodeDone, writable, 0, false},
 		{"done with writes on a writable node", kanban.WorkflowNodeDone, writable, 1, true},
 		{"done without writes on a read-only node", kanban.WorkflowNodeDone, readOnly, 0, true},
+		{"done without writes on a defaulted node", kanban.WorkflowNodeDone, undeclared, 0, true},
+		{"done with writes on a defaulted node", kanban.WorkflowNodeDone, undeclared, 1, true},
 		{"blocked without writes on a writable node", kanban.WorkflowNodeBlocked, writable, 0, true},
 		{"silent without writes on a writable node", kanban.WorkflowNodeSilent, writable, 0, true},
 	}
@@ -126,6 +132,35 @@ func TestEnvelopeConsistentWithFacts(t *testing.T) {
 		if got := envelopeConsistentWithFacts(res, tc.node, tc.toolWrites); got != tc.want {
 			t.Fatalf("%s: consistent = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// 未显式声明写意图的节点零写也保留 done，但日志要说明它按只读完成处理、
+// 需要写就显式声明。
+func TestRepairKeepsDoneForUndeclaredNodeAndHints(t *testing.T) {
+	node := kanban.WorkflowNode{
+		ID: "review", Name: "复核", Kind: kanban.NodeKindAgent,
+		Params: map[string]any{"prompt": "看一下实现"},
+	}
+	exec := workflowAdapterExec("root-undeclared", kanban.Task{ID: "task-undeclared"}, node,
+		kanban.NodeRun{ID: "nr-undeclared", RunID: "run-undeclared", NodeID: "review", Attempt: 1, SessionKey: "sess-undeclared"})
+	app, _ := newWorkflowAdapterTestApp(t)
+	app.SetWorkflowOutputLLM(&fakeWorkflowOutputLLM{responses: []string{
+		"看过了，没问题。",
+		`{"outcome":"done","output":{"summary":"复核通过"}}`,
+	}})
+
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	result := app.normalizeWorkflowNodeOutput(context.Background(), exec, "看过了，没问题。", 0)
+	if result.Outcome != kanban.WorkflowNodeDone {
+		t.Fatalf("outcome = %q, want done for a defaulted node", result.Outcome)
+	}
+	if !strings.Contains(buf.String(), "writes_workspace") {
+		t.Fatalf("log = %q, want an actionable writes_workspace hint", buf.String())
 	}
 }
 

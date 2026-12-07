@@ -223,8 +223,15 @@ func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID strin
 			case nr.Status == NodeRunRunning && strings.TrimSpace(nr.SessionKey) == "":
 				reason = "startup_started_without_session"
 			case nr.Status == NodeRunRunning && probe != nil:
-				if found, resumable := probe.Probe(nr.SessionKey); found && resumable {
+				switch found, resumable := probe.Probe(nr.SessionKey); {
+				case found && resumable:
 					reason = "startup_session_resumable"
+				case !found:
+					// 会话不存在且工作区自 StartedAt 后没被改过：没有副作用可重放。
+					// 扫描失败或拿不准时 known=false，保持 unknown 分支。
+					if wrote, known := s.nodeRunWorkspaceWritesSinceStart(ctx, store, b.taskID, nr); known && !wrote {
+						reason = "startup_no_write_evidence"
+					}
 				}
 			}
 			if reason != "" {

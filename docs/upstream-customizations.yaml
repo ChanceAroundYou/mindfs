@@ -22100,3 +22100,26 @@ groups:
       - 'server/internal/kanban/turn_watermark.go:func (s *Service) FlushQuietSessionTurnWatermarks'
       - 'server/internal/kanban/service_watermark_flusher.go:func (s *Service) StartTurnWatermarkFlusher'
       - 'server/internal/api/appcontext_workflow_steer.go:func (s *AppContext) SteerWorkflowComment'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WT
+    title: 重启恢复按写入证据分类，证据门只对显式 writes_workspace 要求写操作
+    kind: fix
+    symptom: "重启后，明明什么都没发生的节点被挂起：任务停在等待处理，节点标成「结果未知」，用户只能手动重试。另一侧，只读或读多写少的节点跑完却显示失败/阻塞，理由是没有观察到写操作 —— 可它本来就不需要写。"
+    why: "原策略把两种不确定混为一谈：（1）重启恢复对任何「会话不可证明可恢复」的节点一律标 unknown 并挂起任务，但最常见的是会话根本不存在——还没发出 turn 或会话被清理——此时没有任何副作用需要防重放。（2）证据门把 writes_workspace 的缺省 true 当成「本轮必须写文件」的承诺，而缺省值原本只用于 writer gate 互斥。两者都造成用户可见的误伤。现在恢复只在新证据同时满足「会话不存在」与「工作区自 StartedAt 后无文件修改（跳过 .git）」时重排；扫描失败、StartedAt 缺失、会话存在但不可恢复都保持 unknown，永不自动重放。证据门只在节点**显式**写 writes_workspace=true 时要求写证据，缺省零写保留 done 并打一条可操作提示。"
+    boundary: "不改 writes_workspace 缺省值与 writer gate 的互斥语义；不扫描 agent 转录推断写操作，只认文件系统 mtime；unknown 的防重放不变量不放松。"
+    files:
+      - server/internal/api/workflow_output_repair.go
+      - server/internal/kanban/service_workspace_gate.go
+      - server/internal/kanban/workflow_recovery.go
+      - server/internal/kanban/workflow_recovery_write_evidence.go
+    tests:
+      - server/internal/api/workflow_output_repair_test.go
+      - server/internal/kanban/workflow_recovery_write_evidence_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_recovery.go:startup_no_write_evidence'
+      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) nodeRunWorkspaceWritesSinceStart'
+      - 'server/internal/kanban/service_workspace_gate.go:Declared bool'
+      - 'server/internal/api/workflow_output_repair.go:!ws.Declared'
+      - 'server/internal/api/workflow_output_repair.go:writes_workspace=true 或检查执行者'

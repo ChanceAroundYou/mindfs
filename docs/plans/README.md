@@ -18,6 +18,8 @@ TODOs or baselines.
 
 - [留言投递可靠性与会话水位兜底](../superpowers/plans/2026-12-08-delivery-reliability.md) — Plan 2026-12-08，Scope: G-WS。用户反馈问题 3（留言丢了/迟迟不生效）与重启后的时间轴停滞。适配器支持 steer 时在 agent loop 边界直送并立即离开 open 队列；明确 rejected 退回节点收尾 FIFO；回执 unknown / 传输错误标 unknown，永不自动重放，并落一张可见的「未送达」卡片；blocked 留言也补可见卡片，不再静默消失。水位改为帧节流 + 30s 定时兜底补写（诊断与失败重试，不参与投递状态机）。定向 Go 测试通过；当前无适配器实现 steer，端口存在但恒回 rejected，线上行为等同旧路径。未 push、未部署、未重启。
 
+- [重启恢复写入证据与证据门的显式声明](../superpowers/plans/2026-12-08-restart-write-evidence.md) — Plan 2026-12-08，Scope: G-WT。重启恢复不再把所有「会话不可证明可恢复」的节点挂起：只有会话不存在且工作区自 StartedAt 后没有任何文件修改（跳过 `.git`）时才重排，扫描失败/StartedAt 缺失/会话存在但不可恢复仍标 unknown 且永不重放。证据门只在节点显式 `writes_workspace=true` 时要求写操作证据；缺省零写保留 done 并打可操作提示。全量 kanban 测试与定向 api 测试通过；未 push、未部署、未重启。
+
 - [Claude 默认模型：显示真实生效值，只由显式选择写回](../superpowers/plans/2026-12-07-agent-default-model-effective.md) — Plan 2026-12-07，Scope: G-WM。用户拍板：界面「默认」必须是真实生效的默认，而不是最近一次用过的模型。删掉每轮 `UpdateAgentDefaultsIfChanged` 写回；`preferences.json` 只在 UI 显式选择时写（新增 `PUT /api/preferences/agent-defaults`），读取侧用 `model_source` 区分用户设置与配置默认；Claude 探针按 `ANTHROPIC_MODEL`/`ANTHROPIC_DEFAULT_MODEL` 解析出 sonnet。定向 Go/web 测试与 `tsc` 通过；隔离实例跑完 haiku 会话后 default 仍为 sonnet/config，显式选 haiku 变 user，清除后回到 sonnet；未 push、未部署、未重启。
 
 - [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。当前状态：计划已提交，由看板任务经工作流实施，尚未改代码。

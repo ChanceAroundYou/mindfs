@@ -18,6 +18,10 @@ type WorkflowNodeWorkspace struct {
 	// WritesWorkspace 默认 true。解析失败（类型不对）也保持 true：拿不准时
 	// 按写节点处理，宁可多串行一次，也不能把写者当只读放行。
 	WritesWorkspace bool
+	// Declared 表示节点参数里**显式**写了 writes_workspace。缺省的 true 只用于
+	// writer gate 互斥，不构成「本轮必须写文件」的承诺；证据门只对显式声明的
+	// 节点要求写操作证据（见 api.workflow_output_repair）。
+	Declared bool
 	// Independent 表示节点显式声明独立 worktree（D10 opt-in）。
 	Independent bool
 }
@@ -32,6 +36,7 @@ func WorkflowNodeWorkspaceOf(node WorkflowNode) WorkflowNodeWorkspace {
 	ws := WorkflowNodeWorkspace{WritesWorkspace: true}
 	if v, ok := node.Params["writes_workspace"].(bool); ok {
 		ws.WritesWorkspace = v
+		ws.Declared = true
 	}
 	if plan, ok := node.Params["plan_mode"].(bool); ok && plan {
 		ws.WritesWorkspace = false

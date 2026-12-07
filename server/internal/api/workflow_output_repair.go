@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -96,6 +97,10 @@ func buildWorkflowOutputRepairPrompt(exec kanban.WorkflowNodeExecution, raw, bad
 // reconcileWorkflowNodeEnvelope 把修复轮的结果与事实对齐。
 func reconcileWorkflowNodeEnvelope(res kanban.WorkflowNodeResult, node kanban.WorkflowNode, toolWrites int) kanban.WorkflowNodeResult {
 	if envelopeConsistentWithFacts(res, node, toolWrites) {
+		ws := kanban.WorkflowNodeWorkspaceOf(node)
+		if res.Outcome == kanban.WorkflowNodeDone && ws.WritesWorkspace && !ws.Declared && toolWrites == 0 {
+			log.Printf("[workflow] node=%s done，但未显式声明 writes_workspace 且本轮没有写操作；按只读完成处理。若它本应写文件，请显式设置 writes_workspace=true 或检查执行者是否真的改了文件。", node.ID)
+		}
 		return res
 	}
 	return kanban.WorkflowNodeResult{
@@ -106,14 +111,15 @@ func reconcileWorkflowNodeEnvelope(res kanban.WorkflowNodeResult, node kanban.Wo
 }
 
 // envelopeConsistentWithFacts 只回答一件事：修复轮给出的 done 与已经发生的事实
-// 相容吗？节点允许写工作区、而本轮一次写操作都没观察到时，done 只是把话说得
-// 更漂亮，不是把活干了。只读节点（writes_workspace=false）与 blocked/silent 不受
-// 这条约束 —— 它们本来就不承诺写。
+// 相容吗？节点**显式**允许写工作区、而本轮一次写操作都没观察到时，done 只是把
+// 话说得更漂亮，不是把活干了。显式 writes_workspace=false、缺省值（只占 gate
+// 互斥，不承诺写）与 blocked/silent 都不受这条约束。
 func envelopeConsistentWithFacts(res kanban.WorkflowNodeResult, node kanban.WorkflowNode, toolWrites int) bool {
 	if res.Outcome != kanban.WorkflowNodeDone {
 		return true
 	}
-	if !kanban.WorkflowNodeWorkspaceOf(node).WritesWorkspace {
+	ws := kanban.WorkflowNodeWorkspaceOf(node)
+	if !ws.WritesWorkspace || !ws.Declared {
 		return true
 	}
 	return toolWrites > 0
