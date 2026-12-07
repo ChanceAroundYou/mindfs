@@ -136,8 +136,11 @@ func (d *WorkflowsDomain) Apply(ctx context.Context, rec Record) error {
 		return fmt.Errorf("controlsync: unusable workflow id in key %q", rec.Key)
 	}
 	if rec.Deleted {
+		// 只有 meta 墓碑代表整条工作流被删。采集对 draft/version 键也会各产一条
+		// Deleted 记录（它们属于已删工作流的残留），单独一条不算删除，按空操作处理，
+		// 否则整批应用会被一条非 meta 墓碑卡住。
 		if kind != "meta" {
-			return fmt.Errorf("controlsync: workflow version/draft cannot be deleted (%q)", rec.Key)
+			return nil
 		}
 		return d.store.RemoveForSync(id)
 	}

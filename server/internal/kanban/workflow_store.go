@@ -28,6 +28,10 @@ var (
 	ErrDraftNotFound   = errors.New("workflow draft not found")
 	// ErrWorkflowMetaNotFound 表示 id 既没有元数据记录、也不是已存在的 workflow。
 	ErrWorkflowMetaNotFound = errors.New("workflow meta not found")
+	// ErrDeleteConfirmMismatch 表示删除确认串与 workflow id 不一致。
+	ErrDeleteConfirmMismatch = errors.New("delete confirmation does not match workflow id")
+	// ErrDeleteForbidden 表示请求节点不是 latest_version 的发布者。
+	ErrDeleteForbidden = errors.New("only the publishing node may delete this workflow")
 )
 
 // WorkflowMeta 是 workflow 的可读元数据，供自动选择（Task 2 的推荐器）使用。
@@ -52,16 +56,26 @@ type WorkflowMeta struct {
 	SourcePermissions  []string            `json:"source_permissions,omitempty"`
 }
 
+const defaultWorkflowFileName = "workflows.json"
+
 type WorkflowStore struct {
-	dir string // control-plane dir (main node); tests use temp dir
-	mu  sync.Mutex
-	now func() time.Time
+	dir  string // control-plane dir (main node); tests use temp dir
+	name string // file name inside dir; empty = workflows.json
+	mu   sync.Mutex
+	now  func() time.Time
 }
 
 // NewWorkflowStore returns a control-plane WorkflowStore. dir is the
 // control-plane directory on the main node.
 func NewWorkflowStore(dir string) *WorkflowStore {
-	return &WorkflowStore{dir: dir, now: time.Now}
+	return NewWorkflowStoreFile(dir, defaultWorkflowFileName)
+}
+
+// NewWorkflowStoreFile opens a store backed by dir/name. The control-plane
+// store, the worker-local draft store and the read-only mirror share one
+// directory but must never share a file.
+func NewWorkflowStoreFile(dir, name string) *WorkflowStore {
+	return &WorkflowStore{dir: dir, name: strings.TrimSpace(name), now: time.Now}
 }
 
 // NewWorkflowStoreDefault 按配置目录打开控制面 workflow 库
@@ -71,19 +85,31 @@ func NewWorkflowStoreDefault() (*WorkflowStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &WorkflowStore{dir: dir, now: time.Now}, nil
+	return NewWorkflowStore(dir), nil
 }
 
 // NewWorkflowStoreAt is an alias for tests / explicit dir injection.
 func NewWorkflowStoreAt(dir string) *WorkflowStore {
-	return &WorkflowStore{dir: dir, now: time.Now}
+	return NewWorkflowStore(dir)
+}
+
+// Path is the file this store reads and writes. Exported so tests and
+// callers can prove the three stores never share a file.
+func (s *WorkflowStore) Path() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pathLocked()
 }
 
 func (s *WorkflowStore) pathLocked() string {
 	if s.dir == "" {
 		s.dir = filepath.Join(os.TempDir(), "mindfs-workflows")
 	}
-	return filepath.Join(s.dir, "workflows.json")
+	name := s.name
+	if name == "" {
+		name = defaultWorkflowFileName
+	}
+	return filepath.Join(s.dir, name)
 }
 
 func (s *WorkflowStore) nowT() time.Time {
@@ -99,13 +125,15 @@ type workflowFile struct {
 	Proposals map[string]*WorkflowPublishProposal `json:"publish_proposals,omitempty"`
 	Meta      map[string]*WorkflowMeta            `json:"meta,omitempty"`
 	NextSeq   map[string]int                      `json:"next_seq"`
+	// Deleted 是墓碑表：删除只写这里，不删 NextSeq，避免版本号复用。
+	Deleted map[string]*WorkflowTombstone `json:"deleted,omitempty"`
 }
 
 func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 	b, err := os.ReadFile(s.pathLocked())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &workflowFile{Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}}, nil
+			return &workflowFile{Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}, Deleted: map[string]*WorkflowTombstone{}}, nil
 		}
 		return nil, err
 	}
@@ -127,6 +155,9 @@ func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 	}
 	if f.NextSeq == nil {
 		f.NextSeq = map[string]int{}
+	}
+	if f.Deleted == nil {
+		f.Deleted = map[string]*WorkflowTombstone{}
 	}
 	return &f, nil
 }
@@ -307,6 +338,22 @@ func (s *WorkflowStore) EditRunGraph(ctx context.Context, runID string, baseRevi
 	return errors.New("workflow runs are task-node data-plane records; use TaskStore.EditWorkflowRunGraph")
 }
 
+// hasCatalog reports whether the store holds any draft or version. Used by
+// execution to distinguish "this node has no workflow library at all" from
+// "the requested version is missing".
+func (s *WorkflowStore) hasCatalog() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return false
+	}
+	return len(f.Drafts) > 0 || len(f.Versions) > 0
+}
+
 // ListDrafts returns all drafts sorted by workflow id.
 func (s *WorkflowStore) ListDrafts(ctx context.Context) ([]WorkflowDraft, error) {
 	s.mu.Lock()
@@ -321,52 +368,6 @@ func (s *WorkflowStore) ListDrafts(ctx context.Context) ([]WorkflowDraft, error)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].WorkflowID < out[j].WorkflowID })
 	return out, nil
-}
-
-// DeleteWorkflow removes a workflow and everything the control plane stores for
-// it: its draft, published versions, publish proposals and metadata.
-//
-// Published versions are immutable while the workflow exists, but deleting the
-// workflow is an explicit user action. Historical runs keep their own graph
-// snapshots in each task's data-plane database, so they do not depend on the
-// version record remaining here.
-func (s *WorkflowStore) DeleteWorkflow(ctx context.Context, workflowID string) error {
-	workflowID = strings.TrimSpace(workflowID)
-	if workflowID == "" {
-		return errors.New("workflow id required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.loadLocked()
-	if err != nil {
-		return err
-	}
-	found := false
-	if _, ok := f.Drafts[workflowID]; ok {
-		delete(f.Drafts, workflowID)
-		found = true
-	}
-	for id, v := range f.Versions {
-		if v != nil && v.WorkflowID == workflowID {
-			delete(f.Versions, id)
-			found = true
-		}
-	}
-	for id, p := range f.Proposals {
-		if p != nil && p.WorkflowID == workflowID {
-			delete(f.Proposals, id)
-			found = true
-		}
-	}
-	if _, ok := f.Meta[workflowID]; ok {
-		delete(f.Meta, workflowID)
-		found = true
-	}
-	delete(f.NextSeq, workflowID)
-	if !found {
-		return ErrDraftNotFound
-	}
-	return s.saveLocked(f)
 }
 
 // ListVersions returns all published workflow versions sorted by version id.

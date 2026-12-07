@@ -31,12 +31,40 @@ func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler
 			// 目标端要用 relay token POST ready/abort 并轮询 GET transfer；
 			// 端点自身做调用方鉴权，这里不能只按角色挡掉。
 			!isTransferPath(r.URL.Path) &&
+			// worker 的本地工作区：CRUD/列表/版本读取落在 workflows.local.json，
+			// 控制面仍是唯一真值。只放行这几个数据面路径，authoring/publish 等
+			// 仍按控制面挡住。
+			!isWorkerLocalWorkflowPath(r.URL.Path) &&
 			!h.isLocalCLIRequest(r) {
 			respondError(w, http.StatusForbidden, errInvalidRequest("node_is_worker"))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isWorkerLocalWorkflowPath reports the workflow endpoints a worker serves
+// locally. It is deliberately narrow: only the CRUD entry, the two list reads,
+// version reads and a bare /api/workflows/{id} (PUT/DELETE).
+func isWorkerLocalWorkflowPath(path string) bool {
+	switch path {
+	case "/api/workflows", "/api/workflows/published", "/api/workflows/available":
+		return true
+	}
+	if strings.HasPrefix(path, "/api/workflows/versions/") {
+		return true
+	}
+	rest := strings.TrimPrefix(path, "/api/workflows/")
+	if rest == path || rest == "" {
+		return false
+	}
+	if !strings.Contains(rest, "/") {
+		return true
+	}
+	// worker 只能改本地草稿的元数据，或把本地草稿经 relay 发布到主控（P2）。
+	// 其它 authoring 动作仍按控制面挡住。
+	id, sub, ok := strings.Cut(rest, "/")
+	return ok && id != "" && (sub == "meta" || sub == "publish")
 }
 
 // handleNodeInfo 回答「这台机器是谁、什么角色、提不提供前端」。

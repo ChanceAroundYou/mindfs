@@ -7662,6 +7662,7 @@ groups:
       - server/internal/kanban/task_store_migrate.go
       - server/internal/kanban/workflow_store.go
       - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_task.go
       - server/internal/api/http_routes.go
       - server/app/server.go
       - server/app/workspace.go
@@ -7672,7 +7673,7 @@ groups:
       - 'server/internal/kanban/service_engine.go:func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, versionID, author string)'
       - 'server/internal/kanban/service_engine.go:if cur.Engine == EngineWorkflow {'
       - 'server/internal/kanban/service_engine.go:func (s *Service) taskRunsOnWorkflow(ctx context.Context, store *TaskStore, taskID string) bool'
-      - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleTaskMigrateToWorkflow('
+      - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskMigrateToWorkflow('
 
   # ── 运行视图入口（WP-07 收尾）：留言板之下的下钻 ───────────────────────────
   - id: G-KY
@@ -7710,6 +7711,7 @@ groups:
       - server/internal/kanban/task_store_workflow_runs_test.go
       - server/internal/kanban/workflow_store.go
       - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_task.go
       - server/internal/api/http_workflows_test.go
       - server/internal/api/http_routes.go
     tests:
@@ -7719,7 +7721,7 @@ groups:
       - 'web/src/components/task/TaskDetailPanel.tsx:<div className="task-detail-execution">'
       - 'web/src/components/task/useRunViewEntry.ts:engine?.engine === "workflow"'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns('
-      - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleTaskWorkflowRunGet('
+      - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskWorkflowRunGet('
       - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListWorkflowNodeRuns('
 
   # ── 工作流草稿画布（WP-07 画布 tranche）：桌面端可视化编辑 ──────────────────
@@ -7756,6 +7758,7 @@ groups:
       - server/internal/api/http_local_cli.go
       - server/internal/api/http_nodes.go
       - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_remote.go
       - server/internal/api/http_workflows.go
       - server/internal/nodeinfo/role.go
       - server/app/server.go
@@ -7789,7 +7792,7 @@ groups:
       - 'server/internal/api/http_routes.go:r.Put("/api/workflows/{id}/meta", h.handleWorkflowMetaUpdate)'
       - 'web/src/components/task/useWorkflowDraftEditor.ts:deleteConfirm'
       - 'web/src/services/task/workflowDraft.ts:export async function deleteWorkflowDraft('
-      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) DeleteWorkflow('
+      - 'server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) DeleteWorkflow('
       - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleWorkflowDraftDelete('
       - 'server/internal/api/http_routes.go:r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)'
       - 'web/src/components/task/TaskBoardToolbar.tsx:onOpenWorkflowEditor'
@@ -9983,7 +9986,7 @@ groups:
     title: 执行历史审计的四处修复（worker 无 workflow 降级直连、Router 触发留言不截断、删卡级联清数据面、Router 决策结果留日志）
     kind: fix
     symptom: "用户 2026-11-19 要求审计所有执行历史，复现出四类缺陷。① worker 完全不能执行：WSL 上 task_b0d1cc71d3d2a385 的三条留言在 6–13ms 内全部 failed（`no auto-select eligible workflows` / `workflow version not found`）——`/api/workflows` 属于控制面、worker 恒 403，deploy 也不推 workflows.json，于是每条留言都走进 `beginWorkflowRun → resolveWorkflowVersion` 的「没有可用 workflow」分支；pc-win 结构相同（从未有过一条任务）。② Router 把用户需求砍半：`routerBriefActivityExcerpt = 500` 同时套在「最近活动摘录」和 `Trigger.UserMessage.Body` 上，一条 574 字节的需求被截在第 189 个字符（`…5. 移动端下…`），Router 于是 `ask_user` 去问用户第 5 条要什么。③ 删卡留孤儿：`TaskStore.DeleteTask` 手写表名只清 5 张，漏了 `task_activities/continue_requests/outbox_items/node_runs/task_worktrees/task_execution_engines/workflow_runs/workflow_node_runs/workflow_run_events`，WSL 删卡后 6 条活动仍在库里被页面查出。④ Router 决策不可观测：24 小时 17 条决策（含 4 条 90s 超时回落）在 journalctl 里 `[router]` 一行都没有——只有错误路径打日志，「用户看到的结果其实是旧路径跑的」没有任何痕迹。"
-    why: "必须保留：① 无 workflow 库是这台机器的能力缺口，不是用户输入错误：库为空且配了直连执行端口时把这一轮交给直连回合（显式指定版本的留言同样降级，否则界面还选着上次的 workflow 时节点继续 100% 失败）；没有直连端口时保留原来的 `ErrNoAvailableWorkflows` 失败语义，绝不伪装成功。② 触发留言是 Router 唯一的决策输入，改用独立的 8000 字节上限（`routerBriefTriggerBodyLimit`）并保留 24KB 的 `capSituationBrief` 硬上限兜底；最近活动摘录仍是 500 字节，避免同一段正文搬两遍。③ 删卡必须在一张事务里带走任务拥有的全部数据面行；workflow 子表没有 task_id，只能按 `run_id IN (SELECT ...)` 先删子行再删 run。④ fallback 与 applied 各留一行 `[router]`，记 task/decision/latency 与动作种类——「假转交」那次的指纹就是只有一条 say。"
+    why: "必须保留：① 无 workflow 库是这台机器的能力缺口，不是用户输入错误：库为空且配了直连执行端口时把这一轮交给直连回合；没有直连端口时保留原来的 `ErrNoAvailableWorkflows` 失败语义，绝不伪装成功。（G-WJ 起显式指定版本的解析失败必须可见失败，只有 empty 选择才允许降级直连，此条已取代原来的「显式指定同样降级」。）② 触发留言是 Router 唯一的决策输入，改用独立的 8000 字节上限（`routerBriefTriggerBodyLimit`）并保留 24KB 的 `capSituationBrief` 硬上限兜底；最近活动摘录仍是 500 字节，避免同一段正文搬两遍。③ 删卡必须在一张事务里带走任务拥有的全部数据面行；workflow 子表没有 task_id，只能按 `run_id IN (SELECT ...)` 先删子行再删 run。④ fallback 与 applied 各留一行 `[router]`，记 task/decision/latency 与动作种类——「假转交」那次的指纹就是只有一条 say。"
     boundary: "不做「把 workflows.json 单向镜像到 worker」的中期方案（worker 仍不能跑 workflow，只保证留言有回复）；不改 `router.mode`；不改 Router 的模型/超时/预算；不回收 `router_decisions`；不覆盖 kill -9 / SQLite 语句中断（整段删除在一个事务里，失败即整体回滚）；日志只加结果行，不引入采样或结构化日志框架。删卡只删 `task_worktrees` 登记行，不删磁盘上的 worktree 目录（任务已消失，残留目录按 owner 手工清理）；`Service.DeleteTask` 的 `assertNotRunning` 闸门不变，仍在有活动执行时拒绝删除。"
     files:
       - server/internal/kanban/activity_service_turns.go
@@ -9997,8 +10000,8 @@ groups:
       - server/internal/kanban/task_store_delete_cascade_test.go
       - server/internal/kanban/router_observability_test.go
     anchors:
-      - 'server/internal/kanban/activity_service_turns.go:if s.directExecutor != nil && !s.hasWorkflowLibrary(ctx) {'
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) hasWorkflowLibrary(ctx context.Context) bool {'
+      - 'server/internal/kanban/activity_service_turns.go:if s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {'
+      - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog(ctx context.Context) bool {'
       - 'server/internal/kanban/router_brief.go:routerBriefTriggerBodyLimit = 8000'
       - 'server/internal/kanban/router_brief.go:Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
       - 'server/internal/kanban/router_brief_views.go:BodyExcerpt: truncateRouterText(item.Body, routerBriefActivityExcerpt),'
@@ -10007,7 +10010,7 @@ groups:
       - 'server/internal/kanban/router_service_recovery.go:[router] fallback task=%s decision=%s latency_ms=%d route_mode=%v cause=%s'
       - 'server/internal/kanban/router_service.go:[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d'
       - 'server/internal/kanban/router_types.go:func routerActionKinds(actions []RouterAction) string {'
-      - 'server/internal/kanban/activity_service_worker_fallback_test.go:func TestActivityService_NoWorkflowsFallsBackToDirectTurn(t *testing.T) {'
+      - 'server/internal/kanban/activity_service_worker_fallback_test.go:func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {'
       - 'server/internal/kanban/router_brief_trigger_body_test.go:func TestSituationBrief_TriggerUserMessageIsNotCutAtActivityExcerpt(t *testing.T) {'
       - 'server/internal/kanban/task_store_delete_cascade_test.go:func TestDeleteTask_RemovesTaskOwnedRows(t *testing.T) {'
       - 'server/internal/kanban/router_observability_test.go:func TestFinishFallbackLogsOutcome(t *testing.T) {'
@@ -21768,27 +21771,102 @@ groups:
   # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
   - id: G-WJ
     title: Worker 本地工作流工作区与草稿执行（P1）
-    kind: docs
+    kind: feature
     symptom: "worker 上的会话无法创建、修改、删除或执行临时工作流；`/api/workflows` 一律返回 node_is_worker，库为空时留言静默降级成直连回合。"
-    why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。合上游时若丢这两点，worker 会退回「没有工作流库」的旧行为。"
+    why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。specified 解析失败必须可见失败，只有 empty 选择才允许降级直连。合上游时若丢这些，worker 会退回「没有工作流库」的旧行为。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - docs/multi-node-control-plane.md
+      - AGENTS.md
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_task.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/kanban/activity_service.go
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/kanban/workflow_store.go
+    # 针对性测试：见下方「测试 → 钉住什么」。
+    tests:
+      - server/internal/kanban/workflow_local_store_test.go
+      - server/internal/kanban/workflow_local_draft_dispatch_test.go
+      - server/internal/kanban/workflow_store_sync_test.go
+      - server/internal/kanban/activity_service_worker_fallback_test.go
+      - server/internal/api/http_workflows_worker_test.go
+    anchors:
+      - server/internal/kanban/workflow_store.go:func NewWorkflowStoreFile
+      - server/internal/kanban/activity_service_workflow.go:func DraftWorkflowVersion
+      - server/internal/kanban/activity_service_workflow.go:parseDraftVersionRef
+      - server/internal/kanban/activity_service_turns.go:ensureWorkflowCatalog
+      - server/internal/api/http_nodes.go:isWorkerLocalWorkflowPath
+      - server/internal/api/http_workflows_worker.go:workerAvailableMetas
+      - server/internal/kanban/service.go:LocalWorkflows
+      - server/app/server.go:workflows.local.json
+    # 针对性测试 → 钉住什么：
+    #   TestWorkflowStoreFileSeparatesStores：同名目录下 workflows.json / .local.json / .mirror.json 各自独立，写入互不可见。
+    #   TestWorkflowLocalDraftCRUD：本地草稿库 Create/Get/Update/Delete 全链路可用，草稿推进只动本地文件。
+    #   TestWorkflowDefaultStorePathUnchanged：缺省构造仍落到 workflows.json（主控控制面库路径不变）。
+    #   TestDraftVersionDispatchSnapshotsGraph：<id>:draft-rN 命中本地草稿并把草稿图快照进 run.graph_json。
+    #   TestDraftVersionRefFailsAfterDraftAdvances：草稿修订推进后旧 draft 引用报 ErrVersionNotFound，不会误跑新图。
+    #   TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect：specified 版本解析失败可见失败，不降级直连。
+    #   TestActivityService_NoWorkflowsFailsForSpecifiedChoice：库为空 + specified 选择时直接执行器不被调用。
+    #   TestExportForSyncExcludesLocalAndMirrorStores：ExportForSync 只导出控制面库，本地/镜像记录永不外泄。
+    #   TestWorkerWorkflowCRUDWritesOnlyLocalStore：worker 的 CRUD 只写 workflows.local.json，控制面库不被触碰。
+    #   TestWorkerWorkflowMetaUpdateWritesLocalStore：worker 改名只改本地草稿元数据，控制面库不变；publish 仍 403。
+    #   TestControllerWorkflowCRUDWritesControlStore：controller CRUD 仍写控制面 workflows.json，行为不变。
+    #   TestEdgeWorkflowCRUDKeepsControlStore：edge CRUD 仍写控制面库（控制面副本语义），行为不变。
   - id: G-WK
     title: Worker 向主控发布工作流（relay 鉴权、幂等、墓碑删除）（P2）
-    kind: docs
+    kind: feature
     symptom: "worker 只能手工拷贝 workflows.json 才能让主控发布的版本在本机可执行；没有受控的持久化通道，也没有删除已发布工作流的审计路径。"
     why: "必须保留：已发布库仍是主控唯一真值，worker 只能通过 relay token 认证的开放接口发布/拉取/删除；主控分配版本序号（只追加）、按 request_id 幂等、记录 PublishedBy，删除写墓碑并保留 NextSeq。合上游时丢这些，等于把控制面写权限重新关回主控内部。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_workflow_relay.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/controlsync/domain_workflows.go
+      - server/internal/controlsync/workflow_client.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_remote.go
+      - server/internal/kanban/workflow_store_sync.go
+      - server/internal/kanban/workflow_types.go
+      - server/app/server.go
+      - server/app/workflow_relay.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+    tests:
+      - server/internal/kanban/workflow_store_tombstone_test.go
+      - server/internal/api/workflow_relay_publish_test.go
+      - server/internal/api/workflow_relay_delete_test.go
+      - server/internal/api/http_workflows_worker_publish_test.go
+      - server/internal/controlsync/workflow_client_test.go
+      - server/internal/controlsync/domain_workflows_test.go
+    anchors:
+      - server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) AppendPublishedVersion
+      - server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) DeletePublishedWorkflow
+      - server/internal/kanban/workflow_store_remote.go:tombstoneLocked
+      - server/internal/kanban/workflow_store_sync.go:NextSeq 故意保留
+      - server/internal/api/http_workflow_relay.go:requireWorkflowRelayWorker
+      - server/internal/api/http_workflow_relay.go:readVerifiedRelayBody
+      - server/internal/api/http_workflows_relay_publish.go:publishWorkerDraftViaRelay
+      - server/internal/api/http_nodes.go:sub == "meta" || sub == "publish"
+      - server/internal/controlsync/workflow_client.go:body_sha256
+      - server/app/workflow_relay.go:func newWorkflowRelayClient
   - id: G-WL
     title: Worker 按需拉取主控工作流目录与版本（P3）
-    kind: docs
+    kind: feature
     symptom: "worker 没有本地库时，指定版本解析失败或静默降级；自动选择看不到主控已发布的工作流。"
-    why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。"
+    why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。合上游时丢掉拉取路径，worker 就退回「必须手工拷贝 workflows.json」的旧状态。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
     tests: []
@@ -21870,3 +21948,32 @@ groups:
       - web/src/components/task/pendingApprovalModel.ts:export function taskPendingApprovalBadge
       - web/src/components/task/TaskCardRows.tsx:taskPendingApprovalBadge
       - web/src/app/realtimeWsTaskHandlers.ts:playNotificationSound("intervene")
+      - server/internal/kanban/workflow_remote.go
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/api/http_workflow_relay.go
+      - server/internal/controlsync/workflow_client.go
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/app/workflow_relay.go
+    tests:
+      - server/internal/kanban/workflow_pull_through_test.go
+      - server/internal/kanban/workflow_pull_tombstone_test.go
+      - server/internal/api/http_workflows_worker_pull_test.go
+      - server/internal/api/http_workflows_worker_tombstone_test.go
+      - server/internal/controlsync/workflow_client_test.go
+    anchors:
+      - server/internal/kanban/workflow_remote.go:func (p *WorkflowRemotePuller) EnsureCatalog
+      - server/internal/kanban/workflow_remote.go:Deleted
+      - server/internal/kanban/workflow_remote.go:DefaultWorkflowCatalogTTL
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) pullWorkflowCatalog
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog
+      - server/internal/api/http_workflow_relay.go:ListDeleted
+      - server/internal/api/http_workflows_worker.go:refreshWorkerWorkflowCatalog
+      - server/internal/controlsync/workflow_client.go:PullWorkflowCatalog

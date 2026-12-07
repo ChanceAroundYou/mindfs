@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -226,122 +225,6 @@ func (s *ActivityService) insertUserActivity(
 	}
 	s.broadcastCreated(userAct)
 	return userAct, nil
-}
-
-// workflowProgressNode resolves a node's 1-based position and display name.
-// Loop internals are flattened right after their container so nested progress
-// still has a meaningful numerator.
-func workflowProgressNode(run *WorkflowRun, nodeID string) (index, total int, name string, ok bool) {
-	if run == nil {
-		return 0, 0, "", false
-	}
-	nodes := make([]WorkflowNode, 0, len(run.Graph.Nodes))
-	for _, n := range run.Graph.Nodes {
-		nodes = append(nodes, n)
-		if n.Kind != NodeKindLoop {
-			continue
-		}
-		if inner, err := workflowLoopGraph(n); err == nil {
-			nodes = append(nodes, inner.Nodes...)
-		}
-	}
-	for i, n := range nodes {
-		if n.ID != nodeID {
-			continue
-		}
-		name = strings.TrimSpace(n.Name)
-		if name == "" {
-			name = n.ID
-		}
-		return i + 1, len(nodes), name, true
-	}
-	return 0, 0, "", false
-}
-
-// resolveWorkflowVersion picks the immutable version a run snapshots.
-func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput, choice string, versionID *string) (WorkflowVersion, error) {
-	if s.workflows == nil {
-		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
-	}
-	if choice == CommentWorkflowChoiceSpecified {
-		if versionID == nil || strings.TrimSpace(*versionID) == "" {
-			return WorkflowVersion{}, errors.New("workflow_version_id required when workflow_choice=specified")
-		}
-		id := strings.TrimSpace(*versionID)
-		// 选择器列的是 workflow（id+name），只传 workflow id 时解析到最新发布版本；
-		// 传已发布的版本 id 则原样使用。
-		if version, err := s.workflows.GetVersion(ctx, id); err == nil {
-			return version, nil
-		}
-		if latest, ok := s.latestVersion(ctx, id); ok {
-			return s.workflows.GetVersion(ctx, latest)
-		}
-		return WorkflowVersion{}, ErrVersionNotFound
-	}
-	// empty = let the recommender choose. A recommendation failure must not block
-	// the message: fall back to the first available workflow with a live version.
-	if s.recommender != nil {
-		if rec, err := s.recommender.Recommend(ctx, userInput); err == nil && rec != nil {
-			if id, ok := s.latestVersion(ctx, rec.WorkflowID); ok {
-				return s.workflows.GetVersion(ctx, id)
-			}
-		}
-	}
-	id, ok := s.defaultWorkflowVersion(ctx)
-	if !ok {
-		return WorkflowVersion{}, ErrNoAvailableWorkflows
-	}
-	return s.workflows.GetVersion(ctx, id)
-}
-
-// latestVersion returns the highest published sequence for a workflow id.
-func (s *ActivityService) latestVersion(ctx context.Context, workflowID string) (string, bool) {
-	versions, err := s.workflows.ListVersions(ctx)
-	if err != nil {
-		return "", false
-	}
-	best, bestSeq := "", -1
-	for _, v := range versions {
-		if v.WorkflowID != workflowID {
-			continue
-		}
-		seq := workflowVersionSeq(v.Version)
-		if seq > bestSeq {
-			best, bestSeq = v.Version, seq
-		}
-	}
-	return best, best != ""
-}
-
-// defaultWorkflowVersion is the plan's getDefaultWorkflowID: the first
-// auto-select eligible workflow that actually has a published version.
-func (s *ActivityService) defaultWorkflowVersion(ctx context.Context) (string, bool) {
-	available, err := s.workflows.ListAvailable(ctx)
-	if err != nil {
-		return "", false
-	}
-	for _, wf := range available {
-		if wf == nil {
-			continue
-		}
-		if id, ok := s.latestVersion(ctx, wf.ID); ok {
-			return id, true
-		}
-	}
-	return "", false
-}
-
-// workflowVersionSeq parses the ":vN" suffix produced by PublishDraft.
-func workflowVersionSeq(version string) int {
-	idx := strings.LastIndex(version, ":v")
-	if idx < 0 {
-		return 0
-	}
-	n, err := strconv.Atoi(version[idx+2:])
-	if err != nil {
-		return 0
-	}
-	return n
 }
 
 // OnWorkflowRunFailed moves the agent reply linked to runID to failed and keeps

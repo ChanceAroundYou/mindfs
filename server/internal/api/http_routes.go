@@ -235,6 +235,12 @@ func (h *HTTPHandler) Routes() http.Handler {
 	// 快照是显式鉴权的例外：即使没配 legacy control-sync token，继任者也能用
 	// 自己的 relay token + 仍处于 active 的 transfer 来拉快照。
 	r.Get("/api/control-sync/snapshot", h.handleControlSyncSnapshot)
+	// worker → 主控的工作流发布/删除/目录：与 relay 隧道同一信任命名空间，
+	// handler 内用 verifyRelayRequest + role=worker。worker 角色被控制面前缀
+	// 守卫挡在 403，这里的写入路径只有主控可达。
+	r.Get("/api/control-sync/workflows/catalog", h.handleControlSyncWorkflowCatalog)
+	r.Post("/api/control-sync/workflows/publish", h.handleControlSyncWorkflowPublish)
+	r.Post("/api/control-sync/workflows/delete", h.handleControlSyncWorkflowDelete)
 	// 节点登记凭据：控制面独占。worker/edge 上也注册，handler 自己回 403，
 	// 这样「不是主控就不该看到这个能力」在两端都有同样的状态码（而不是 404）。
 	r.Route("/api/enrollment", func(r chi.Router) {

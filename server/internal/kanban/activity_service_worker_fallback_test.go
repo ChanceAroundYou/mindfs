@@ -45,13 +45,12 @@ func TestActivityService_NoWorkflowsFallsBackToDirectTurn(t *testing.T) {
 	}
 }
 
-// 显式指定 workflow 的留言在无工作流库的节点上同样无法执行（版本不存在）。
-// 节点没有任何 workflow 时也按同一降级处理——否则界面上仍选着上一次的 workflow
-// 时，节点会继续 100% 失败。
-func TestActivityService_NoWorkflowsFallsBackForSpecifiedChoice(t *testing.T) {
+// 显式指定 workflow 的留言在无工作流库的节点上必须可见地失败（版本不存在），
+// 不能降级直连。只有 empty（自动选择）才允许在没有工作流库时降级。
+func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {
 	ctx := context.Background()
 	f := setupWorkflowlessActivityService(t)
-	direct := &fakeDirectExecutor{reply: "降级回复", done: make(chan struct{})}
+	direct := &fakeDirectExecutor{reply: "不该出现的降级回复", done: make(chan struct{})}
 	f.service.SetDirectExecutor(direct)
 	version := "workflow-from-control-plane@r1"
 
@@ -59,14 +58,14 @@ func TestActivityService_NoWorkflowsFallsBackForSpecifiedChoice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
+	stored := waitFinishedActivity(t, f.service, agentAct.ID, ActivityStatusFailed)
+	if stored.Summary != ErrVersionNotFound.Error() {
+		t.Fatalf("summary = %q, want %q", stored.Summary, ErrVersionNotFound.Error())
+	}
 	select {
 	case <-direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor was never invoked")
-	}
-	stored := waitFinishedActivity(t, f.service, agentAct.ID, ActivityStatusCompleted)
-	if stored.Body != "降级回复" || stored.RunID != "" {
-		t.Fatalf("activity = %#v, want direct reply without a run", stored)
+		t.Fatal("direct executor must not run when a specified version is missing")
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

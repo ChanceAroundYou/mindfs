@@ -226,12 +226,11 @@ func (s *ActivityService) beginWorkflowRun(
 	if err != nil {
 		return nil, err
 	}
-	// 没有工作流库的节点（worker）不能执行 workflow：`/api/workflows` 属于控制面，
-	// worker 上恒为 403，deploy 也不会推 workflows.json。此时若照常解析版本，每条
-	// 留言都会在毫秒级落 failed（"no auto-select eligible workflows"），节点等于
-	// 完全不能执行。库为空是这台机器的能力缺口，不是用户输入错误——把这一轮交给
-	// 直连回合，至少还能回答与干活。显式指定版本的留言同样满足不了，一并降级。
-	if s.directExecutor != nil && !s.hasWorkflowLibrary(ctx) {
+	// 没有工作流库的节点（worker）不能执行 workflow：这时只有 empty（自动选择）
+	// 允许把这一轮交给直连回合，至少还能回答与干活。显式指定版本的留言必须可见地
+	// 失败：库为空不是吞掉「版本不存在」的理由（控制面缓存/本地草稿/镜像任一非空
+	// 都算有库）。
+	if s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {
 		log.Printf("[workflow] no workflow library on this node, falling back to direct turn task=%s choice=%s", task.ID, choice)
 		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride)
 	}
@@ -248,17 +247,6 @@ func (s *ActivityService) beginWorkflowRun(
 		s.failActivity(ctx, agentAct, err)
 	}
 	return agentAct, nil
-}
-
-// hasWorkflowLibrary 判断这台机器有没有任何已发布的 workflow。worker 的
-// `/api/workflows` 属于控制面且 deploy 不推 workflows.json，库为空是常态；
-// 控制面库读失败也按「没有可执行的 workflow」处理，由调用方降级并打日志。
-func (s *ActivityService) hasWorkflowLibrary(ctx context.Context) bool {
-	if s == nil || s.workflows == nil {
-		return false
-	}
-	versions, err := s.workflows.ListVersions(ctx)
-	return err == nil && len(versions) > 0
 }
 
 // beginWorkflowRunVersion 是 route 的 run_workflow：版本已由决策指定（或已

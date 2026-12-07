@@ -61,9 +61,17 @@ type ActivityNodeAnswerer interface {
 }
 
 type ActivityService struct {
-	tasks          *TaskStore
-	activities     *ActivityStore
-	workflows      *WorkflowStore
+	tasks      *TaskStore
+	activities *ActivityStore
+	workflows  *WorkflowStore
+	// localWorkflows / mirrorWorkflows are the worker data-plane stores used by
+	// version resolution after the control-plane store misses. Nil on
+	// controller/edge and in legacy tests.
+	localWorkflows  *WorkflowStore
+	mirrorWorkflows *WorkflowStore
+	// workflowRemote 在本地解析 miss 时拉取主控目录（TTL 内有缓存）。
+	// 仅 worker 装配；nil 时解析行为与改造前一致。
+	workflowRemote WorkflowCatalogPuller
 	recommender    *WorkflowRecommender
 	broadcaster    ActivityBroadcaster
 	executor       ActivityWorkflowExecutor
@@ -241,6 +249,25 @@ func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
 	if s != nil {
 		s.executor = e
 	}
+}
+
+// SetWorkflowSources 装配 worker 的本地草稿库与镜像库。controller/edge 不调用；
+// 两者都为 nil 时版本解析只在控制面库里找，行为与改造前一致。
+func (s *ActivityService) SetWorkflowSources(local, mirror *WorkflowStore) {
+	if s == nil {
+		return
+	}
+	s.localWorkflows = local
+	s.mirrorWorkflows = mirror
+}
+
+// SetWorkflowRemote 装配主控目录拉取端口。仅 worker 调用；nil 时解析 miss
+// 直接返回可见错误，不发起网络请求。
+func (s *ActivityService) SetWorkflowRemote(p WorkflowCatalogPuller) {
+	if s == nil {
+		return
+	}
+	s.workflowRemote = p
 }
 
 // SetDirectExecutor 装配直连执行端口（workflow_choice=disabled）。

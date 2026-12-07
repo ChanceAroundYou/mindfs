@@ -154,6 +154,27 @@ func TestWorkflowsDomainMetaTombstoneRemovesWorkflow(t *testing.T) {
 	}
 }
 
+// 工作流墓碑在采集时会对 meta/draft/version 三类键各产一条 Deleted 记录
+// （按 key 排序，draft 与 version 先于 meta）。单独一条 draft/version 墓碑
+// 不得删除整个工作流，也不得让整批应用失败 —— 只有 meta 墓碑触发移除。
+func TestWorkflowsDomainDraftAndVersionTombstonesAreNoOps(t *testing.T) {
+	ctx := context.Background()
+	store := newWorkflowSyncStore(t)
+	seedWorkflow(t, store, "wf1", "一号流程")
+	domain := NewWorkflowsDomain(store)
+	for _, rec := range []Record{
+		{Domain: DomainWorkflows, Key: "wf:wf1:draft", Deleted: true},
+		{Domain: DomainWorkflows, Key: "wf:wf1:version:1", Deleted: true},
+	} {
+		if err := domain.Apply(ctx, rec); err != nil {
+			t.Fatalf("Apply(%s): %v", rec.Key, err)
+		}
+	}
+	if _, err := store.GetMeta(ctx, "wf1"); err != nil {
+		t.Fatalf("单个 draft/version 墓碑删掉了工作流: %v", err)
+	}
+}
+
 func TestWorkflowsDomainRejectsBadRecords(t *testing.T) {
 	store := newWorkflowSyncStore(t)
 	domain := NewWorkflowsDomain(store)
@@ -170,8 +191,6 @@ func TestWorkflowsDomainRejectsBadRecords(t *testing.T) {
 		rec  Record
 		want error
 	}{
-		{"版本不能单独删除", Record{Domain: DomainWorkflows, Key: "wf:wf1:version:1", Deleted: true}, nil},
-		{"草稿不能单独删除", Record{Domain: DomainWorkflows, Key: "wf:wf1:draft", Deleted: true}, nil},
 		{"key 与载荷 id 不符", must("wf:wf1:meta", kanban.WorkflowMeta{ID: "wf2"}), errWorkflowKeyMismatch},
 		{"版本号与 key 不符", must("wf:wf1:version:3", kanban.WorkflowVersion{
 			Version: "wf1:v2", WorkflowID: "wf1", Revision: "r2",
