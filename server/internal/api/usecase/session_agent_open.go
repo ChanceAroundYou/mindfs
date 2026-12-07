@@ -254,10 +254,7 @@ func (s *Service) ensureAgentSession(
 		openCtx = ctx
 	}
 
-	callerToken := ""
-	if current != nil && current.Type != session.TypeRouter && manager != nil {
-		callerToken = s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID))
-	}
+	callerToken := s.openSessionCallerToken(current, manager, agentName, pool.SupportsDeveloperInstructions(agentName))
 	openInput := agenttypes.OpenSessionInput{
 		SessionKey:            poolSessionKey,
 		AgentName:             agentName,

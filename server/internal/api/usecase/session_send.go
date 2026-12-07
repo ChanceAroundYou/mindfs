@@ -148,10 +148,10 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 			return errors.New("router session requires developer instructions and tool policy")
 		}
 	} else if supportsDevInstr {
-		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID)
+		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, in.Agent)
 		includeReplyTipsInUserMessage = false
 	}
-	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr)
+	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr, in.Agent)
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
 	if err != nil {
 		return err

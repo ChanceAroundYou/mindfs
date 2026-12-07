@@ -93,8 +93,15 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir stri
 	return strings.Join(lines, "\n")
 }
 
+func firstAgentName(agentName []string) string {
+	if len(agentName) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(agentName[0])
+}
+
 // runtimeCallerIdentity assembles the identity behind a session's token.
-func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID string) agentgw.CallerIdentity {
+func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID, agentName string) agentgw.CallerIdentity {
 	cfg := s.runtimeContextConfig()
 	role := agentgw.RoleChat
 	if cfg.Registry != nil {
@@ -109,59 +116,81 @@ func (s *Service) runtimeCallerIdentity(sessionKey, rootID, taskID string) agent
 		SessionKey: sessionKey,
 		TaskID:     taskID,
 		Role:       role,
+		Agent:      strings.TrimSpace(agentName),
 	}
 }
 
-// callerTokenFor returns the live token for id, minting one only when the
-// session has none. A daemon restart empties the registry, so the next turn
-// re-issues automatically and the gateway reports caller_token_expired for the
-// stale one.
+// callerTokenFor returns the live token for id, minting or replacing one only
+// when the session has none or its scope changed (e.g. agent switch). A daemon
+// restart empties the registry, so the next turn re-issues automatically and
+// the gateway reports caller_token_expired for the stale one.
 func (s *Service) callerTokenFor(id agentgw.CallerIdentity) string {
 	cfg := s.runtimeContextConfig()
 	if cfg.Registry == nil || strings.TrimSpace(id.SessionKey) == "" {
 		return ""
 	}
-	if token, existing, ok := cfg.Registry.TokenForSession(id.SessionKey); ok && sameCallerScope(existing, id) {
-		return token
+	if token, existing, ok := cfg.Registry.TokenForSession(id.SessionKey); ok {
+		if sameCallerScope(existing, id) {
+			return token
+		}
+		return cfg.Registry.ReplaceSessionToken(id)
 	}
 	return cfg.Registry.Issue(id)
 }
 
-func sameCallerScope(a, b agentgw.CallerIdentity) bool {
-	return a.UserID == b.UserID && a.RootID == b.RootID && a.SessionKey == b.SessionKey &&
-		a.TaskID == b.TaskID && a.Role == b.Role
+func sameCallerScope(existing, requested agentgw.CallerIdentity) bool {
+	if existing.UserID != requested.UserID || existing.RootID != requested.RootID ||
+		existing.SessionKey != requested.SessionKey || existing.TaskID != requested.TaskID ||
+		existing.Role != requested.Role {
+		return false
+	}
+	if requested.Agent != "" && existing.Agent != requested.Agent {
+		return false
+	}
+	return true
+}
+
+// openSessionCallerToken returns the caller token to pass on OpenSessionInput.
+// Only harnesses that receive DeveloperInstructions (Claude per-session env)
+// mint here; prompt-injected ACP skips pre-minting so a failed open never
+// suppresses post-restart token re-injection on retry.
+func (s *Service) openSessionCallerToken(current *session.Session, manager *session.Manager, agentName string, supportsDevInstr bool) string {
+	if !supportsDevInstr || current == nil || current.Type == session.TypeRouter || manager == nil {
+		return ""
+	}
+	return s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID, agentName))
 }
 
 // HasLiveRuntimeToken reports whether sessionKey already holds a live caller
 // token matching the current scope in this daemon's registry. After a daemon
 // restart the registry is empty so this returns false, telling ACP turns to
 // re-inject a fresh token even on non-initial resume turns.
-func (s *Service) HasLiveRuntimeToken(sessionKey, rootID, taskID string) bool {
+func (s *Service) HasLiveRuntimeToken(sessionKey, rootID, taskID string, agentName ...string) bool {
 	cfg := s.runtimeContextConfig()
 	if cfg.Registry == nil || strings.TrimSpace(sessionKey) == "" {
 		return false
 	}
-	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID)
+	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID, firstAgentName(agentName))
 	_, existing, ok := cfg.Registry.TokenForSession(id.SessionKey)
 	return ok && sameCallerScope(existing, id)
 }
 
-func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *session.Manager, runtimeInUserPrompt bool) bool {
+func (s *Service) needsRuntimeTokenRefresh(current *session.Session, manager *session.Manager, runtimeInUserPrompt bool, agentName ...string) bool {
 	if !runtimeInUserPrompt || current == nil || manager == nil || current.Type == session.TypeRouter {
 		return false
 	}
-	return !s.HasLiveRuntimeToken(current.Key, manager.Root().ID, current.TaskID)
+	return !s.HasLiveRuntimeToken(current.Key, manager.Root().ID, current.TaskID, firstAgentName(agentName))
 }
 
 // RuntimePreambleForSession builds the preamble for one session, issuing or
 // reusing its caller token. Empty when no registry is wired (tests, minimal
 // embeds).
-func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string) string {
+func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, agentName ...string) string {
 	cfg := s.runtimeContextConfig()
 	if cfg.Registry == nil || strings.TrimSpace(sessionKey) == "" {
 		return ""
 	}
-	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID)
+	id := s.runtimeCallerIdentity(sessionKey, rootID, taskID, firstAgentName(agentName))
 	token := s.callerTokenFor(id)
 	if token == "" {
 		return ""
@@ -172,9 +201,9 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string) s
 // UserAgentDeveloperInstructions is the developer-instruction body for Claude
 // and Codex on every open/resume: reply tips plus the runtime preamble. Router
 // sessions never use it.
-func (s *Service) UserAgentDeveloperInstructions(sessionKey, rootID, taskID string) string {
+func (s *Service) UserAgentDeveloperInstructions(sessionKey, rootID, taskID string, agentName ...string) string {
 	parts := []string{replyTips}
-	if preamble := s.RuntimePreambleForSession(sessionKey, rootID, taskID); preamble != "" {
+	if preamble := s.RuntimePreambleForSession(sessionKey, rootID, taskID, firstAgentName(agentName)); preamble != "" {
 		parts = append(parts, preamble)
 	}
 	return strings.Join(parts, "\n\n")

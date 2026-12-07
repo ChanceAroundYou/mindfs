@@ -53,6 +53,27 @@ func (r *CallerRegistry) Issue(id CallerIdentity) string {
 	return token
 }
 
+// ReplaceSessionToken revokes any prior tokens bound to id.SessionKey (without
+// clearing its active inboundHop) and mints a fresh token for id. Callers use
+// it when a session changes scope (e.g. switches agent) so TokenForSession
+// remains deterministic and stale identities cannot linger.
+func (r *CallerRegistry) ReplaceSessionToken(id CallerIdentity) string {
+	token := newCallerToken(r)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id.SessionKey != "" {
+		if prior, ok := r.bySession[id.SessionKey]; ok {
+			for old := range prior {
+				delete(r.byToken, old)
+			}
+			delete(r.bySession, id.SessionKey)
+		}
+		r.bySession[id.SessionKey] = map[string]struct{}{token: {}}
+	}
+	r.byToken[token] = id
+	return token
+}
+
 // Resolve returns the identity for token. An unknown token (including one from
 // a previous daemon lifetime) resolves false.
 func (r *CallerRegistry) Resolve(token string) (CallerIdentity, bool) {
