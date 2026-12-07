@@ -103,6 +103,9 @@ type ActivityService struct {
 	// sessionTurnCanceller 是「按会话打断当前回合」的端口（人工终止任务用）。
 	// nil（单测 / 老装配）时终止只结算已经无人推进的回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
+	// commentSteerer 是「把留言直接送进运行中会话」的端口（批次 4 / D4）。
+	// nil 或 rejected 时保持既有 FIFO：节点收尾再投递。
+	commentSteerer ActivityCommentSteerer
 	// terminations 是「这一轮是被用户终止的」共享登记簿：终止由 HTTP 侧现建的
 	// 实例写、收尾由跑回合的实例读，所以状态挂在共享对象上（见 TurnTerminations）。
 	terminations *TurnTerminations

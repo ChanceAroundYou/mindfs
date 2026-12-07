@@ -8,7 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
+
+// 中途注入的回执预算。steer 是「顺手提前送」，慢到这个程度时就退回节点收尾投递。
+const workflowCommentSteerTimeout = 10 * time.Second
 
 // applyRouteDeliver 把用户留言绑到当前唯一的活动 Agent NodeRun，并隐藏占位
 // 回复：答复会出现在节点会话里，任务对话流不需要一条空洞的「已转交」。
@@ -22,9 +26,11 @@ func (s *ActivityService) applyRouteDeliver(
 ) error {
 	// 校验阶段已经保证这里最多一个活动执行；没有活动节点时 give up，
 	// 让决策落 failed 而不是把留言静默留在 pending_phase。
-	if _, err := s.tasks.DeliverActivityToActiveNodeRun(ctx, task.ID, userAct.ID, ""); err != nil {
+	req, err := s.tasks.DeliverActivityToActiveNodeRun(ctx, task.ID, userAct.ID, "")
+	if err != nil {
 		return err
 	}
+	s.trySteerComment(ctx, task, userAct, req)
 	if err := s.hideRouteActivity(ctx, state, nil, "delivered"); err != nil {
 		return err
 	}
@@ -33,6 +39,54 @@ func (s *ActivityService) applyRouteDeliver(
 		s.broadcastUpdated(updated, map[string]any{"node_run_id": updated.NodeRunID, "run_id": updated.RunID})
 	}
 	return nil
+}
+
+// trySteerComment 在 agent loop 边界直接投递；失败不阻断路由。
+//
+//   - confirmed/sent：状态离开 open 队列，节点收尾不会再投一次。
+//   - rejected：保持 queued，走既有 FIFO。
+//   - unknown/传输错误：结果不可判定，永不自动重放，落一张可见的未送达卡片。
+func (s *ActivityService) trySteerComment(ctx context.Context, task Task, userAct *TaskActivity, req ContinueRequest) {
+	if s == nil || s.commentSteerer == nil || strings.TrimSpace(req.SessionKey) == "" {
+		return
+	}
+	body := strings.TrimSpace(userAct.Body)
+	if body == "" {
+		return
+	}
+	steerCtx, cancel := context.WithTimeout(ctx, workflowCommentSteerTimeout)
+	defer cancel()
+	receipt, err := s.commentSteerer(steerCtx, WorkflowCommentSteerInput{
+		RootID:     task.RootID,
+		TaskID:     task.ID,
+		NodeRunID:  req.NodeRunID,
+		SessionKey: req.SessionKey,
+		Body:       body,
+	})
+	if err != nil {
+		receipt = WorkflowSteerUnknown
+	}
+	switch receipt {
+	case WorkflowSteerConfirmed:
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxSteerConfirmed, req.NodeRunID, req.SessionKey)
+	case WorkflowSteerSent:
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxSteerSent, req.NodeRunID, req.SessionKey)
+	case WorkflowSteerRejected:
+		// 适配器不支持中途注入：保留 queued，节点收尾按 FIFO 投递。
+	default:
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxUnknown, req.NodeRunID, req.SessionKey)
+		_, _ = s.tasks.AppendTaskActivity(ctx, TaskActivity{
+			ID:        "wf:comment:" + userAct.ID + ":steer-unknown",
+			TaskID:    task.ID,
+			Type:      ActivityTypeAttention,
+			Author:    "system",
+			Role:      "system",
+			Severity:  ActivitySeverityError,
+			Class:     ActivityClassNeedsYou,
+			Body:      "留言投递结果未知：可能已经送到，也可能没有。为避免重复，系统不会自动重发；请确认后再决定是否补发。",
+			NodeRunID: req.NodeRunID,
+		})
+	}
 }
 
 // applyRouteAnswerWaiting 把用户答复真的交回那个停住的节点：服务重开一次带答复

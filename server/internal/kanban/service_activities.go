@@ -67,6 +67,7 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	// 人工「终止」：打断主会话当前回合；终止标记挂在 Service 上，因为本函数每次
 	// 调用都新建实例，而写标记（HTTP 侧）与读标记（跑回合的实例）不是同一个。
 	svc.SetSessionTurnCanceller(s.sessionTurnCancellerFn())
+	svc.SetWorkflowCommentSteerer(s.workflowCommentSteererFn())
 	svc.SetTurnTerminations(s.turnTerminationsRegistry())
 	// 巡检零变化去重（S5）：「这次说的和上次一样」要跨实例可见，同理挂 Service 上。
 	svc.SetInspectionDedupe(s.inspectionDedupeRegistry())

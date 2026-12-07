@@ -192,6 +192,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.WireFoldUsageReader(services.Kanban)
 	// Router 读会话转录（router_read_session）：只读本任务会话的文本块。
 	services.WireRouterTranscriptReader(services.Kanban)
+	// 留言中途注入（批次 4 / D4）：适配器支持 steer 时在 agent loop 边界直送；
+	// 不支持就回 rejected，退回节点收尾的 FIFO。
+	services.Kanban.SetWorkflowCommentSteerer(services.SteerWorkflowComment)
 	// 看板任务归档的会话级联只打标记、不删后代（#86，用户裁定 A）。
 	services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))
 	for _, root := range services.ListRoots() {
@@ -217,6 +220,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 低频是有意的 —— 归档不是实时语义，晚一小时没有可见影响；真写 archived_at
 	// 才能让「取消归档 / 工作台过滤 / 分组」三处只有一个答案。
 	services.Kanban.StartArchiveSweeper(m.ctx)
+	// 会话水位兜底（批次 4）：工具调用间隙没有帧，30s 节流不会触发，定时补写库内副本。
+	services.Kanban.StartTurnWatermarkFlusher(m.ctx)
 	// OOB 会话回合的重启恢复（C2）：超过 30 分钟的标记每分钟扫一次，不再依赖
 	// 「回合结束」回调活到重启之后。
 	services.Kanban.StartOutOfBandRecovery(m.ctx)

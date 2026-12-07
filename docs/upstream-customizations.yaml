@@ -22067,3 +22067,36 @@ groups:
       - server/internal/kanban/router_prompt.md:worker 收尾时给出的选择
       - server/internal/kanban/router_tools_specs.go:worker 收尾时给出的备选要整理成 2–4 个具体 options
       - server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WS
+    title: 留言投递可靠性：中途注入优先、结果不可判定不重放、未送达必须可见、水位兜底落库
+    kind: feature
+    symptom: "任务对话流里发一条留言，要么等了很久才在节点收尾时被看见；要么任务刚结束、留言直接消失，用户只看到自己那句话，没有任何『没送到』的提示；要么留言状态卡在 queued 但节点已经不在跑，反复重试。重启/崩溃后刷新页面，会话时间轴上的最后进展时间可能停在工具调用的间隙，看起来像卡住。"
+    why: "留言的送达路径原本只有一条：绑定运行中的节点，然后在节点收尾时消费。三个缺口各自会造成用户可见的坏结果 ——（1）节点跑很久时留言迟迟不生效，错失介入时机；（2）任务在收尾竞态里结束时，留言被标 blocked，但 blocked 没有任何后续投递路径，界面上不落卡片就等于凭空消失；（3）投递结果不可判定时若自动重发，同一句话会被说两遍，比丢一句更糟。因此实现为：适配器支持 steer 时在 agent loop 边界直送并立即离开 open 队列；明确拒绝则退回既有 FIFO；回执 unknown/传输错误标 unknown，永不自动重放，并落一张可见的『未送达』卡片让用户自己决定补发。水位部分：帧驱动的 30s 节流在工具调用间隙没有新帧可触发，库内诊断副本会落后；定时补写只是诊断与失败重试，不参与投递状态机。"
+    boundary: "只改看板留言的投递路径与水位补写；不改 pool/适配器的 steer 能力（当前无适配器实现，端口存在但恒回 rejected，行为等同旧路径）；不改留言的表结构与既有 open 状态集合；不改 Router 决策与节点收尾的 FIFO 语义。"
+    files:
+      - server/app/workspace_build.go
+      - server/internal/api/appcontext_workflow_steer.go
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/kanban/service_watermark_flusher.go
+      - server/internal/kanban/turn_watermark.go
+      - server/internal/kanban/workflow_comments.go
+      - server/internal/kanban/workflow_comments_steer.go
+    tests:
+      - server/internal/kanban/workflow_comments_steer_test.go
+      - server/internal/kanban/workflow_comments_block_test.go
+      - server/internal/kanban/turn_watermark_test.go
+    anchors:
+      - 'server/internal/kanban/activity_route_deliver.go:func (s *ActivityService) trySteerComment'
+      - 'server/internal/kanban/workflow_comments_steer.go:WorkflowCommentSteerReceipt'
+      - 'server/internal/kanban/workflow_comments.go:func blockCommentRows'
+      - 'server/internal/kanban/workflow_comments.go:wf:comment:'
+      - 'server/internal/kanban/activity_route_deliver.go:steer-unknown'
+      - 'server/internal/kanban/turn_watermark.go:func (s *Service) FlushQuietSessionTurnWatermarks'
+      - 'server/internal/kanban/service_watermark_flusher.go:func (s *Service) StartTurnWatermarkFlusher'
+      - 'server/internal/api/appcontext_workflow_steer.go:func (s *AppContext) SteerWorkflowComment'

@@ -46,7 +46,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return blockCommentRows(ctx, store, run.TaskID, rows)
+		return blockCommentRows(ctx, store, run.TaskID, run.ID, "任务已经结束", rows)
 	}
 
 	finishingIsAgent := false
@@ -117,7 +117,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 	if sender == nil {
 		// No delivery capability: fail closed, keep every message visible, and
 		// do not let later comments jump the queue.
-		return blockCommentRows(ctx, store, run.TaskID, toDeliver)
+		return blockCommentRows(ctx, store, run.TaskID, run.ID, "当前没有可用的投递通道", toDeliver)
 	}
 	node, _ := workflowNodeByID(run.Graph, nodeRun.NodeID)
 	deliveryPath, deliveryBranch, wsErr := s.workflowCommentDeliveryWorkspace(ctx, task, nodeRun, run)
@@ -319,11 +319,25 @@ func (s *Service) attachCommentsToStartedAttempt(ctx context.Context, store *Tas
 	return s.rebindNeedsUserCommentsToAttempt(ctx, store, taskID, nodeRun, sessionKey)
 }
 
-func blockCommentRows(ctx context.Context, store *TaskStore, taskID string, rows []workflowCommentRow) error {
+func blockCommentRows(ctx context.Context, store *TaskStore, taskID, runID, reason string, rows []workflowCommentRow) error {
 	for _, r := range rows {
 		if err := store.SetWorkflowCommentStatus(ctx, taskID, r.CommentID, ContinueRequestBlocked, r.NodeRunID, r.SessionKey); err != nil {
 			return err
 		}
+		// blocked 没有后续投递路径；不落一张可见卡片，用户只会看到留言凭空消失。
+		// ID 以留言为身份，重复 reconcile 不会重复出卡。
+		_, _ = store.AppendTaskActivity(ctx, TaskActivity{
+			ID:        "wf:comment:" + r.CommentID + ":blocked",
+			TaskID:    taskID,
+			Type:      ActivityTypeAttention,
+			Author:    "system",
+			Role:      "system",
+			Severity:  ActivitySeverityError,
+			Class:     ActivityClassNeedsYou,
+			Body:      "留言未送达：" + reason + "。请重新发送，或等任务回到可投递状态后重试。",
+			RunID:     runID,
+			NodeRunID: r.NodeRunID,
+		})
 	}
 	return nil
 }

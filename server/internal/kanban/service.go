@@ -83,6 +83,9 @@ type Service struct {
 	// sessionTurnCanceller 是「终止任务」用的会话打断端口：按 root + 会话 key
 	// 取消此刻在跑的那一轮。nil（单测 / 老装配）时终止只结算回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
+	// workflowCommentSteerer 是「留言直接送进运行中会话」的端口（批次 4 / D4）。
+	// 装配期注入；ActivityServiceForRoot 每次新建的实例都会带上它。
+	workflowCommentSteerer ActivityCommentSteerer
 	// sessionMaintainer 是 Router 的无损会话维护端口；装配期由 api 层注入。
 	sessionMaintainer ActivitySessionMaintainer
 	// sessionRepointer 是 Router 的会话改目录端口；装配期由 app 层注入。
@@ -102,6 +105,8 @@ type Service struct {
 	outOfBandSweepOnce sync.Once
 	// verifierWatchOnce 保证复核超时看门狗只起一个 goroutine。
 	verifierWatchOnce sync.Once
+	// turnWatermarkFlushOnce 保证会话水位兜底扫描只起一个 goroutine。
+	turnWatermarkFlushOnce sync.Once
 	// compressedReplies 记录「哪条回复的 summary 已经是压缩结果」，键为活动 id。
 	// 见 service_activities_summary.go 的 compressedReply；只影响是否重复压缩。
 	compressedReplies map[string]compressedReply

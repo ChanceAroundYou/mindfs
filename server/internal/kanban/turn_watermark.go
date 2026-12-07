@@ -104,6 +104,46 @@ func (s *Service) ClearSessionTurnWatermark(rootID, sessionKey string) {
 	delete(s.turnWatermarks, key)
 }
 
+// FlushQuietSessionTurnWatermarks 定时把「内存里比库新」的水位补写一次。
+//
+// 帧路径的 30s/20 帧节流只在帧到达时求值：工具调用间隙没有帧，内存值已经前进、
+// 库内副本却停在上一拍。这里不推进水位本身（没有内容就不算产出），只补写差额；
+// 写库失败照旧只记日志，下一拍会再试。返回本次实际补写的会话数。
+func (s *Service) FlushQuietSessionTurnWatermarks(ctx context.Context, now time.Time) int {
+	if s == nil {
+		return 0
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	type pending struct {
+		rootID, sessionKey string
+		at                 time.Time
+	}
+	var due []pending
+	s.turnWatermarkMu.Lock()
+	for key, entry := range s.turnWatermarks {
+		if entry == nil || !entry.lastOutput.After(entry.flushedAt) {
+			continue
+		}
+		if !entry.flushedAt.IsZero() && now.Sub(entry.flushedAt) < turnWatermarkFlushInterval {
+			continue
+		}
+		rootID, sessionKey, ok := strings.Cut(key, "\x00")
+		if !ok || sessionKey == "" {
+			continue
+		}
+		due = append(due, pending{rootID: rootID, sessionKey: sessionKey, at: entry.lastOutput})
+		entry.frames = 0
+		entry.flushedAt = now
+	}
+	s.turnWatermarkMu.Unlock()
+	for _, p := range due {
+		s.flushSessionTurnWatermark(ctx, p.rootID, p.sessionKey, p.at)
+	}
+	return len(due)
+}
+
 // flushSessionTurnWatermark 把水位写进这一轮的回复行与运行中的节点行。写库失败只记
 // 日志：水位是诊断与证据，不是状态机的一部分，不能因为它让回合失败。
 func (s *Service) flushSessionTurnWatermark(ctx context.Context, rootID, sessionKey string, at time.Time) {
