@@ -132,26 +132,31 @@ func (s *Service) scheduleReplySummaryCompression(
 	if !ok {
 		return
 	}
+	// 结算写的是结构化兜底，不是原文；CAS 期望值就是这条兜底。
+	want := strings.TrimSpace(activity.Summary)
+	if want == "" {
+		return
+	}
 	s.startReplySummaryCompression(ctx, store, compressor, prompt, replySummaryTarget{
-		rootID:     activity.RootID,
-		activityID: activity.ID,
-		taskID:     run.TaskID,
-		raw:        raw,
-		// 工作流两条写路径都把原文写进 summary，CAS 的期望值就是原文。
-		wantSummary:    raw,
-		wantTaskResult: raw,
+		rootID:         activity.RootID,
+		activityID:     activity.ID,
+		taskID:         run.TaskID,
+		raw:            raw,
+		wantSummary:    want,
+		wantTaskResult: want,
+		failedSummary:  relayFailedSummary(ctx, NewActivityStore(store.db), run.TaskID),
 	})
 }
 
-// directSummaryCompressMinRunes 是直连回合的压缩门槛：短回复本身就是一段总结，
-// 再压一次只会丢信息、白烧一次模型调用。
-const directSummaryCompressMinRunes = 240
+// relayIdentityMaxRunes 是「压缩器原样返回原文」仍可接受的上限：短回答本身
+// 就是转述。超过这个长度仍原样回显，说明压缩没发生，必须按失败处理，否则
+// 原文会借压缩器的手回到任务流。
+const relayIdentityMaxRunes = 200
 
 // scheduleDirectReplySummaryCompression 给直连回合补一张短的任务卡摘要。
 //
-// 直连回复没有 WorkflowRun，正文是 Agent 原样输出。压缩结果**只写任务行**的
-// ResultSummary，供看板卡/工作台卡预览；活动行的对话正文永远保持原文，避免
-// 同一个气泡在完成后从长原文跳变成一段短摘要。
+// 直连回复没有 WorkflowRun；worker 原文只留在会话转录。活动行与任务行先落
+// 结构化兜底，压缩成功后用 CAS 换成转述；失败则换成结构化报错。
 func (s *Service) scheduleDirectReplySummaryCompression(
 	ctx context.Context,
 	store *TaskStore,
@@ -163,10 +168,14 @@ func (s *Service) scheduleDirectReplySummaryCompression(
 		return
 	}
 	raw = strings.TrimSpace(raw)
-	if utf8.RuneCountInString(raw) <= directSummaryCompressMinRunes {
+	if raw == "" {
 		return
 	}
 	if _, ok := s.compressedReplyFor(activity.ID, raw); ok {
+		return
+	}
+	want := strings.TrimSpace(activity.Summary)
+	if want == "" {
 		return
 	}
 	userMessage := s.resolveCompressUserMessage(ctx, store, activity)
@@ -175,29 +184,15 @@ func (s *Service) scheduleDirectReplySummaryCompression(
 		return
 	}
 	s.startReplySummaryCompression(ctx, store, compressor, prompt, replySummaryTarget{
-		rootID:     activity.RootID,
-		activityID: activity.ID,
-		taskID:     activity.TaskID,
-		raw:        raw,
-		// 直连路径不碰活动 summary：对话正文固定为原文，压缩只落到任务行。
-		taskOnly: true,
-		// 直连结算给任务行写的是结构化兜底摘要（不是原文）：期望值只能现读——
-		// 兜底摘要的字数由截断规则决定，猜不出来。
-		wantTaskResult: currentTaskResultSummary(ctx, store, activity.TaskID),
+		rootID:           activity.RootID,
+		activityID:       activity.ID,
+		taskID:           activity.TaskID,
+		raw:              raw,
+		wantSummary:      want,
+		wantTaskResult:   want,
+		identityMaxRunes: relayIdentityMaxRunes,
+		failedSummary:    relayFailedSummary(ctx, NewActivityStore(store.db), activity.TaskID),
 	})
-}
-
-// currentTaskResultSummary 读任务行当前的结果摘要，作为压缩落地的 CAS 期望值。
-// 读不到就当空串：CAS 自然不会命中，宁可保留兜底摘要也不误覆盖。
-func currentTaskResultSummary(ctx context.Context, store *TaskStore, taskID string) string {
-	if store == nil || strings.TrimSpace(taskID) == "" {
-		return ""
-	}
-	task, err := store.GetTask(ctx, taskID)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(task.ResultSummary)
 }
 
 // replySummaryTarget 是压缩落地的坐标：活动行与任务行各自的「读到的旧值」。
@@ -208,9 +203,21 @@ type replySummaryTarget struct {
 	raw            string
 	wantSummary    string
 	wantTaskResult string
-	// taskOnly 表示只更新任务卡摘要，不回写活动 summary（直连回复的对话正文
-	// 固定为原文；摘要只在卡片预览里出现）。
-	taskOnly bool
+	// identityMaxRunes 为 0 时不接受「压缩器原样返回 raw」；短回复路径才放开。
+	identityMaxRunes int
+	// failedSummary 非空时，压缩失败用 CAS 换成这条结构化报错。
+	failedSummary string
+}
+
+// acceptsCompressed 判断压缩结果能否落地：空、超长、未压缩的长原文都拒绝。
+func (t replySummaryTarget) acceptsCompressed(text string) bool {
+	if text == "" || !acceptCompressedSummary(text) {
+		return false
+	}
+	if text != t.raw {
+		return true
+	}
+	return t.identityMaxRunes > 0 && utf8.RuneCountInString(strings.TrimSpace(t.raw)) <= t.identityMaxRunes
 }
 
 func (s *Service) startReplySummaryCompression(
@@ -229,14 +236,14 @@ func (s *Service) startReplySummaryCompression(
 		callCtx, cancel := context.WithTimeout(ctx, runSummaryCompressTimeout)
 		defer cancel()
 		text, err := compressor.Compress(callCtx, prompt)
-		if err != nil {
-			return
+		if err == nil {
+			text = normalizeCompressedSummary(text)
+			if target.acceptsCompressed(text) {
+				s.applyCompressedReplySummary(ctx, store, target, text)
+				return
+			}
 		}
-		text = normalizeCompressedSummary(text)
-		if text == "" || text == target.raw || !acceptCompressedSummary(text) {
-			return
-		}
-		s.applyCompressedReplySummary(ctx, store, target, text)
+		s.applyRelayFailureNotice(ctx, store, target)
 	}()
 }
 
@@ -249,26 +256,47 @@ func (s *Service) applyCompressedReplySummary(
 	text string,
 ) {
 	activities := NewActivityStore(store.db)
-	replaced := true
-	if !target.taskOnly {
-		var err error
-		replaced, err = activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)
-		if err != nil || !replaced {
-			return
-		}
-		s.rememberCompressedReply(target.activityID, target.raw, text)
-		if act, loadErr := activities.Get(ctx, target.activityID); loadErr == nil {
-			// 前端收到这条广播就地把正文换成压缩总结（与结算广播同一套 changes）。
-			s.broadcastActivityUpdated(act, map[string]any{"summary": text})
-		}
-	}
-	ok, err := store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text)
-	if err != nil || !ok {
+	replaced, err := activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)
+	if err != nil || !replaced {
 		return
 	}
-	if target.taskOnly {
-		// 没有写活动行，但同一个去重表仍要记住「这段原文已压过」，重复结算不重烧模型。
-		s.rememberCompressedReply(target.activityID, target.raw, text)
+	s.rememberCompressedReply(target.activityID, target.raw, text)
+	if act, loadErr := activities.Get(ctx, target.activityID); loadErr == nil {
+		// 前端收到这条广播就地把正文换成压缩总结（与结算广播同一套 changes）。
+		s.broadcastActivityUpdated(act, map[string]any{"summary": text})
+	}
+	if ok, err := store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text); err != nil || !ok {
+		return
+	}
+	if s.Runner != nil {
+		if detail, err := store.GetDetail(ctx, target.taskID); err == nil {
+			s.Runner.TaskUpdated(target.rootID, detail)
+		}
+	}
+}
+
+// applyRelayFailureNotice 把结构化报错落上去：压缩失败时用户仍要看到「发生了什么、
+// 原文在哪」，而不是永远停在「摘要尚未生成」。CAS 未命中说明摘要已被 Router 或
+// 后续结算接管，不再改动。
+func (s *Service) applyRelayFailureNotice(
+	ctx context.Context,
+	store *TaskStore,
+	target replySummaryTarget,
+) {
+	notice := strings.TrimSpace(target.failedSummary)
+	if notice == "" {
+		return
+	}
+	activities := NewActivityStore(store.db)
+	replaced, err := activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, notice)
+	if err != nil || !replaced {
+		return
+	}
+	if act, loadErr := activities.Get(ctx, target.activityID); loadErr == nil {
+		s.broadcastActivityUpdated(act, map[string]any{"summary": notice})
+	}
+	if ok, err := store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, notice); err != nil || !ok {
+		return
 	}
 	if s.Runner != nil {
 		if detail, err := store.GetDetail(ctx, target.taskID); err == nil {

@@ -448,6 +448,19 @@ func (s *ActivityStore) ClearBody(ctx context.Context, id string) error {
 	return err
 }
 
+// ClearSummary 让 Router 的收尾转述接管这一行：终态展示回落到正文，迟到的
+// 压缩（以 agent 原文为 CAS 期望值）也无法再把 Router 的转述盖掉。
+func (s *ActivityStore) ClearSummary(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return errors.New("activity id required")
+	}
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE task_activities SET summary = '', updated_at = ? WHERE id = ? AND summary <> ''`,
+		time.Now().UTC().Format(time.RFC3339Nano), id)
+	return err
+}
+
 // ReplaceSummaryIfUnchanged 是异步总结压缩的落地闸门（任务 #87 第 2 条）。
 //
 // 压缩是后台模型调用，落地时这条回复可能已经被操作员改判、被下一轮覆盖，

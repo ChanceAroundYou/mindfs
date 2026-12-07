@@ -21869,8 +21869,35 @@ groups:
     why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。合上游时丢掉拉取路径，worker 就退回「必须手工拷贝 workflows.json」的旧状态。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - server/internal/kanban/workflow_remote.go
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/api/http_workflow_relay.go
+      - server/internal/controlsync/workflow_client.go
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/app/workflow_relay.go
+    tests:
+      - server/internal/kanban/workflow_pull_through_test.go
+      - server/internal/kanban/workflow_pull_tombstone_test.go
+      - server/internal/api/http_workflows_worker_pull_test.go
+      - server/internal/api/http_workflows_worker_tombstone_test.go
+      - server/internal/controlsync/workflow_client_test.go
+    anchors:
+      - server/internal/kanban/workflow_remote.go:func (p *WorkflowRemotePuller) EnsureCatalog
+      - server/internal/kanban/workflow_remote.go:Deleted
+      - server/internal/kanban/workflow_remote.go:DefaultWorkflowCatalogTTL
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) pullWorkflowCatalog
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog
+      - server/internal/api/http_workflow_relay.go:ListDeleted
+      - server/internal/api/http_workflows_worker.go:refreshWorkerWorkflowCatalog
+      - server/internal/controlsync/workflow_client.go:PullWorkflowCatalog
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -21948,32 +21975,61 @@ groups:
       - web/src/components/task/pendingApprovalModel.ts:export function taskPendingApprovalBadge
       - web/src/components/task/TaskCardRows.tsx:taskPendingApprovalBadge
       - web/src/app/realtimeWsTaskHandlers.ts:playNotificationSound("intervene")
-      - server/internal/kanban/workflow_remote.go
-      - server/internal/kanban/activity_service_workflow.go
-      - server/internal/kanban/activity_service_ports.go
-      - server/internal/kanban/service.go
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WP
+    title: worker 原文与任务流彻底隔离（直连 / 工作流只展示转述）
+    kind: feature
+    symptom: "任务流里直接出现 worker 会话的原始长文（直连写 body、工作流结算写 summary + task.result_summary），后面又紧跟一条总结；Router 的收尾转述还会被旧节点原文遮住，前端 completed 态优先显示 summary。"
+    why: "必须保留：agent_reply 活动行 body 永不含 worker 原文，summary 只承载转述——工作流取 Router purpose=summary 发言经 CAS 压缩，直连取压缩器输出；没有转述时落结构化提示（尚未生成 / 生成失败），原文只留在会话转录。迁移期不能回填历史行（用户拍板「只隔离新写入」）。三处关键保护：applyRouteSay 对 purpose=summary 清空旧 summary，让终态回落到 Router 正文；压缩器用 CAS 只替换自己排队的占位，迟到结果不覆盖 Router；settleWorkflowReply 遇到 Purpose=summary 的行只推进状态。回合一直未结束时由 Router 用 router_read_session 简报实际进度（提示词规则 12）。合上游若丢失任何一处，原文会重新泄漏进任务卡或 Router 转述被旧摘要遮住。批次 3–5（ask 沉底、派发时序、重启分类）不在本组。"
+    files:
+      - server/internal/kanban/turn_summary.go
+      - server/internal/kanban/activity_service_turns.go
+      - server/internal/kanban/activity_store.go
+      - server/internal/kanban/activity_route_say.go
       - server/internal/kanban/service_activities.go
-      - server/internal/api/http_workflows.go
-      - server/internal/api/http_workflows_worker.go
-      - server/internal/api/http_workflows_relay_publish.go
-      - server/internal/api/http_workflow_relay.go
-      - server/internal/controlsync/workflow_client.go
-      - server/app/server.go
-      - server/app/workspace.go
-      - server/app/workspace_build.go
-      - server/app/workflow_relay.go
+      - server/internal/kanban/service_activities_summary.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/activity_direct_summary_test.go
+      - server/internal/kanban/activity_service_direct_test.go
+      - server/internal/kanban/activity_agent_override_test.go
+      - server/internal/kanban/activity_service_summary_test.go
+      - server/internal/kanban/activity_service_test.go
+      - server/internal/kanban/activity_service_worker_fallback_test.go
+      - server/internal/kanban/turn_summary_ownership_test.go
+      - server/internal/kanban/service_activity_summary_test.go
+      - server/internal/kanban/activity_worker_raw_isolation_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_r0_apply_guards_test.go
+      - server/internal/kanban/router_supervision_direct_test.go
+      - server/internal/kanban/router_prompt_guidance_test.go
+      - docs/superpowers/plans/2026-12-07-worker-raw-text-isolation.md
+      - docs/plans/README.md
+      - docs/plans/PLAN_HISTORY.md
     tests:
-      - server/internal/kanban/workflow_pull_through_test.go
-      - server/internal/kanban/workflow_pull_tombstone_test.go
-      - server/internal/api/http_workflows_worker_pull_test.go
-      - server/internal/api/http_workflows_worker_tombstone_test.go
-      - server/internal/controlsync/workflow_client_test.go
+      - server/internal/kanban/activity_direct_summary_test.go
+      - server/internal/kanban/activity_worker_raw_isolation_test.go
+      - server/internal/kanban/service_activity_summary_test.go
+      - server/internal/kanban/activity_service_summary_test.go
+      - server/internal/kanban/turn_summary_ownership_test.go
+      - server/internal/kanban/activity_service_direct_test.go
+      - server/internal/kanban/activity_service_test.go
+      - server/internal/kanban/activity_service_worker_fallback_test.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_r0_apply_guards_test.go
+      - server/internal/kanban/router_supervision_direct_test.go
+      - server/internal/kanban/activity_agent_override_test.go
+      - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
-      - server/internal/kanban/workflow_remote.go:func (p *WorkflowRemotePuller) EnsureCatalog
-      - server/internal/kanban/workflow_remote.go:Deleted
-      - server/internal/kanban/workflow_remote.go:DefaultWorkflowCatalogTTL
-      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) pullWorkflowCatalog
-      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog
-      - server/internal/api/http_workflow_relay.go:ListDeleted
-      - server/internal/api/http_workflows_worker.go:refreshWorkerWorkflowCatalog
-      - server/internal/controlsync/workflow_client.go:PullWorkflowCatalog
+      - server/internal/kanban/turn_summary.go:func relayPendingSummary
+      - server/internal/kanban/turn_summary.go:func relayFailedSummary
+      - server/internal/kanban/turn_summary.go:转述摘要尚未生成
+      - server/internal/kanban/turn_summary.go:转述摘要生成失败
+      - server/internal/kanban/activity_store.go:func (s *ActivityStore) ClearSummary
+      - server/internal/kanban/activity_route_say.go:s.activities.ClearSummary(ctx, act.ID)
+      - server/internal/kanban/activity_service_turns.go:relayPendingSummary(ctx, s.activities, task.ID)
+      - server/internal/kanban/service_activities.go:current.Purpose == "summary"
+      - server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed
+      - server/internal/kanban/service_activities_summary.go:relayIdentityMaxRunes
+      - server/internal/kanban/router_prompt.md:router_read_session

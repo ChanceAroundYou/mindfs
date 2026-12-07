@@ -154,14 +154,26 @@ func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *T
 		_ = s.finishActivityByID(ctx, agentAct.ID, ActivityStatusFailed, failure)
 		return
 	}
-	_ = s.activities.UpdateBody(ctx, agentAct.ID, strings.TrimSpace(text))
+	// Router 已经用 purpose=summary 接管了这一行：它的正文就是转述，不能再被
+	// 兜底或 worker 原文覆盖（摘要已被 applyRouteSay 清空，展示回落到正文）。
+	if current, loadErr := s.activities.Get(ctx, agentAct.ID); loadErr == nil && current.Purpose == "summary" {
+		restore()
+		s.markTurnTaskWaitingUser(ctx, task.ID)
+		_ = s.finishActivityByID(ctx, agentAct.ID, ActivityStatusCompleted, "")
+		return
+	}
+	// worker 原文只留在会话转录：活动行与任务行先落结构化兜底，压缩器成功后再
+	// 用 CAS 换成转述。body 绝不写原文。
+	placeholder := relayPendingSummary(ctx, s.activities, task.ID)
+	_ = s.activities.ClearBody(ctx, agentAct.ID)
 	restore()
 	// 直连回合也没有 Run 可投影任务头：回了话就要停在待审核，而不是退回未开始。
 	s.markTurnTaskWaitingUser(ctx, task.ID)
-	s.recordTurnResultSummary(ctx, task.ID, text, turnSummaryFallbackStatus)
-	_ = s.finishActivityByID(ctx, agentAct.ID, ActivityStatusCompleted, "")
-	// 正文已落库，再异步补短总结：直连回合没有 WorkflowRun，不在这条补，
-	// 任务详情就会把 Agent 原始输出整段摊开（工作流回复一直有压缩，直连没有）。
+	s.recordTurnResultSummary(ctx, task.ID, placeholder)
+	_ = s.finishActivityByID(ctx, agentAct.ID, ActivityStatusCompleted, placeholder)
+	agentAct.Summary = placeholder
+	agentAct.Body = ""
+	// 原文只作为压缩器输入；活动行/任务行落在兜底上。
 	if s.replySummarizer != nil {
 		s.replySummarizer(ctx, s.tasks, agentAct, text)
 	}
@@ -193,17 +205,15 @@ func (s *ActivityService) SetReplySummarizer(
 	}
 }
 
-// recordTurnResultSummary 把这一轮的结果写回任务行，供看板卡片展示。直连回合
-// 没有 WorkflowRun 可投影，但也不能把 Agent 的逐字叙述当摘要（#100 的卡片就是
-// 那样变成一屏读不完的原文）：写结构化兜底摘要，等价于「Router 没在收尾回合
-// 给出总结」时的样子，随后由异步压缩总结覆盖。
+// recordTurnResultSummary 把这一轮的结果写回任务行，供看板卡片展示。
+// 直连回合没有 WorkflowRun 可投影，但也不能把 Agent 的逐字叙述当摘要：
+// 写的是转述（或它的结构化兜底），随后由异步压缩覆盖。
 // 回合可能跑几十秒，期间操作员可能已经暂停/完成/取消任务：那条结果更新，不能被
 // 迟到的回复覆盖（与 Router say 共用同一个带状态条件的投影）。
-func (s *ActivityService) recordTurnResultSummary(ctx context.Context, taskID, text, statusLine string) {
+func (s *ActivityService) recordTurnResultSummary(ctx context.Context, taskID, summary string) {
 	if s == nil || s.tasks == nil {
 		return
 	}
-	summary := s.deterministicTurnSummary(ctx, taskID, text, statusLine)
 	_ = s.tasks.recordReplySummaryIfActive(ctx, taskID, summary)
 }
 

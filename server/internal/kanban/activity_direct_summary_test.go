@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+// 批次 2（Scope: G-WP）：worker 原文不得进入任务流。直连回合只展示转述
+// （压缩器输出）；压缩前是结构化兜底，压缩失败是结构化报错。原文只留在会话转录。
+
+// directRawMarker 是埋进 worker 原文的唯一字符串：它出现在活动行/任务行上就是泄漏。
+const directRawMarker = "WORKER-RAW-MARKER-9f1c"
+
 // directStubExecutor 是直连回合的执行端口：把固定文本当成 Agent 输出。
 type directStubExecutor struct {
 	out string
@@ -56,18 +62,13 @@ func directSummaryFixture(t *testing.T, compressor SummaryCompressor) (*activity
 }
 
 func longDirectReply() string {
-	return strings.Repeat("已改完三处并重跑门禁：ws.go 的分发改成 goroutine 派发，", 20)
+	return directRawMarker + "，" + strings.Repeat("已改完三处并重跑门禁：ws.go 的分发改成 goroutine 派发，", 20)
 }
 
-// 直连回复（没有 WorkflowRun）落库后必须补一条压缩总结：这是「回复消息又不压缩
-// 直接传出来」的回归点 —— 压缩只在 settleWorkflowReply 里做过，直连路径没有。
-func TestDirectReplyGetsCompressedSummary(t *testing.T) {
+func runDirectTurn(t *testing.T, f *activityServiceFixture, svc *Service, act *TaskActivity, raw string) *TaskActivity {
+	t.Helper()
 	ctx := context.Background()
-	raw := longDirectReply()
-	compressor := &stubCompressor{out: "三处已改完，门禁全绿。"}
-	f, svc, act := directSummaryFixture(t, compressor)
 	f.service.SetDirectExecutor(directStubExecutor{out: raw})
-
 	task, err := f.tasks.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
@@ -76,25 +77,45 @@ func TestDirectReplyGetsCompressedSummary(t *testing.T) {
 	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
-
 	stored, err := f.service.activities.Get(ctx, act.ID)
 	if err != nil {
-		t.Fatalf("Get: %v", err)
+		t.Fatalf("Get activity: %v", err)
 	}
-	// 直连回复的对话正文固定为原文：压缩摘要只服务任务卡，不能回写活动 summary，
-	// 否则前端完成态按 summary || body 读，会看到长原文突然变短。
-	if stored.Summary != "" {
-		t.Fatalf("activity summary = %q, want empty for direct reply", stored.Summary)
+	return stored
+}
+
+func assertNoRawText(t *testing.T, label, text string) {
+	t.Helper()
+	if strings.Contains(text, directRawMarker) {
+		t.Fatalf("%s leaked worker raw text: %q", label, text)
 	}
-	if stored.Body != raw {
-		t.Fatalf("body was overwritten: %d runes, want %d", len([]rune(stored.Body)), len([]rune(raw)))
+}
+
+// 直连回合完成后：正文为空，活动行与任务行展示压缩后的转述。
+func TestDirectReplyShowsCompressedRelay(t *testing.T) {
+	ctx := context.Background()
+	raw := longDirectReply()
+	compressor := &stubCompressor{out: "三处已改完，门禁全绿。"}
+	f, svc, act := directSummaryFixture(t, compressor)
+
+	stored := runDirectTurn(t, f, svc, act, raw)
+	if stored.Status != ActivityStatusCompleted {
+		t.Fatalf("status = %q, want completed", stored.Status)
 	}
-	loaded, err := f.tasks.GetTask(ctx, "task-1")
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty (raw text must stay in the transcript)", stored.Body)
+	}
+	if stored.Summary != compressor.out {
+		t.Fatalf("activity summary = %q, want the relay", stored.Summary)
+	}
+	assertNoRawText(t, "activity summary", stored.Summary)
+
+	task, err := f.tasks.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask after: %v", err)
 	}
-	if loaded.ResultSummary != "三处已改完，门禁全绿。" {
-		t.Fatalf("task result summary = %q, want compressed text", loaded.ResultSummary)
+	if task.ResultSummary != compressor.out {
+		t.Fatalf("task result summary = %q, want the relay", task.ResultSummary)
 	}
 	prompts := compressor.callsSnapshot()
 	if len(prompts) != 1 || !strings.Contains(prompts[0], "直连对话") {
@@ -102,78 +123,104 @@ func TestDirectReplyGetsCompressedSummary(t *testing.T) {
 	}
 }
 
-// 短回复本身就是一段总结：不调模型、summary 保持空，界面照常显示原文。
-func TestDirectReplyShortTextSkipsCompression(t *testing.T) {
-	ctx := context.Background()
-	raw := "READY"
-	compressor := &stubCompressor{out: "不该被调用"}
+// 短回复（≤ relayIdentityMaxRunes）原样返回就是转述：不需要为了「像摘要」而改写。
+func TestDirectShortReplyAcceptedAsRelay(t *testing.T) {
+	raw := "好的，已处理。"
+	compressor := &stubCompressor{out: raw}
 	f, svc, act := directSummaryFixture(t, compressor)
-	f.service.SetDirectExecutor(directStubExecutor{out: raw})
 
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
+	stored := runDirectTurn(t, f, svc, act, raw)
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty", stored.Body)
 	}
-	f.service.executeDirectActivity(ctx, act, task, "ping", "")
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-	if n := compressor.callCount(); n != 0 {
-		t.Fatalf("compressor called %d times for a short reply, want 0", n)
-	}
-	stored, err := f.service.activities.Get(ctx, act.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if stored.Summary != "" || stored.Body != raw {
-		t.Fatalf("short reply changed: summary=%q body=%q", stored.Summary, stored.Body)
+	if stored.Summary != raw {
+		t.Fatalf("summary = %q, want the short reply accepted verbatim", stored.Summary)
 	}
 }
 
-// 压缩失败只意味着「没压成」：原文仍在，界面照常显示完整结果。
-func TestDirectReplyCompressionFailureKeepsRaw(t *testing.T) {
+// 压缩明确失败：活动行与任务行都换成结构化报错，指向会话转录，且不含原文。
+func TestDirectCompressionFailureShowsStructuredNotice(t *testing.T) {
 	ctx := context.Background()
 	raw := longDirectReply()
-	compressor := &stubCompressor{err: errors.New("model down")}
+	compressor := &stubCompressor{err: errors.New("model unavailable")}
 	f, svc, act := directSummaryFixture(t, compressor)
-	f.service.SetDirectExecutor(directStubExecutor{out: raw})
 
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-	stored, err := f.service.activities.Get(ctx, act.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if stored.Summary != "" || stored.Body != raw {
-		t.Fatalf("failure changed the reply: summary=%q body-len=%d", stored.Summary, len([]rune(stored.Body)))
-	}
+	stored := runDirectTurn(t, f, svc, act, raw)
 	if stored.Status != ActivityStatusCompleted {
 		t.Fatalf("status = %q, want completed", stored.Status)
 	}
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty", stored.Body)
+	}
+	if !strings.Contains(stored.Summary, "转述摘要生成失败") || !strings.Contains(stored.Summary, "会话转录") {
+		t.Fatalf("summary = %q, want the structured failure notice", stored.Summary)
+	}
+	assertNoRawText(t, "activity summary", stored.Summary)
+
+	task, err := f.tasks.GetTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if !strings.Contains(task.ResultSummary, "转述摘要生成失败") {
+		t.Fatalf("task result summary = %q, want the structured failure notice", task.ResultSummary)
+	}
+	assertNoRawText(t, "task result summary", task.ResultSummary)
 }
 
-// 同一段原文只压一次：重复结算（或回合重放）不能重复烧模型调用。
-func TestDirectReplyCompressionIsNotRepeated(t *testing.T) {
-	ctx := context.Background()
+// 长原文被原样回显不算压缩：拒绝落地，按失败处理，绝不借压缩器把原文送回任务流。
+func TestDirectCompressionRejectsLongEcho(t *testing.T) {
 	raw := longDirectReply()
-	compressor := &stubCompressor{out: "三处已改完，门禁全绿。"}
+	compressor := &stubCompressor{out: raw}
 	f, svc, act := directSummaryFixture(t, compressor)
 
-	svc.scheduleDirectReplySummaryCompression(ctx, f.tasks, act, raw)
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
+	stored := runDirectTurn(t, f, svc, act, raw)
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty", stored.Body)
 	}
-	svc.scheduleDirectReplySummaryCompression(ctx, f.tasks, act, raw)
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
+	if strings.Contains(stored.Summary, directRawMarker) {
+		t.Fatalf("activity summary leaked worker raw text: %q", stored.Summary)
 	}
-	if n := compressor.callCount(); n != 1 {
-		t.Fatalf("compressor called %d times, want 1", n)
+	if !strings.Contains(stored.Summary, "转述摘要生成失败") {
+		t.Fatalf("summary = %q, want the structured failure notice", stored.Summary)
+	}
+}
+
+// 没有压缩器时不能把原文摊开：保留「尚未生成」兜底，原文只在会话转录里。
+func TestDirectReplyWithoutCompressorKeepsNotice(t *testing.T) {
+	raw := longDirectReply()
+	f, svc, act := directSummaryFixture(t, nil)
+
+	stored := runDirectTurn(t, f, svc, act, raw)
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty", stored.Body)
+	}
+	if !strings.Contains(stored.Summary, "转述摘要尚未生成") || !strings.Contains(stored.Summary, "会话转录") {
+		t.Fatalf("summary = %q, want the pending notice", stored.Summary)
+	}
+	assertNoRawText(t, "activity summary", stored.Summary)
+}
+
+// Router 已经用 purpose=summary 写过转述：直连收尾只推进状态，不覆盖正文。
+func TestDirectReplyKeepsRouterAuthoredRelay(t *testing.T) {
+	ctx := context.Background()
+	raw := longDirectReply()
+	compressor := &stubCompressor{out: "不该出现的压缩结果"}
+	f, svc, act := directSummaryFixture(t, compressor)
+	if err := f.service.activities.SetRouteFields(ctx, act.ID, "rdec-direct", "", "summary", 1); err != nil {
+		t.Fatalf("SetRouteFields: %v", err)
+	}
+	if err := f.service.activities.UpdateBody(ctx, act.ID, "Router 的转述正文"); err != nil {
+		t.Fatalf("UpdateBody: %v", err)
+	}
+
+	stored := runDirectTurn(t, f, svc, act, raw)
+	if stored.Body != "Router 的转述正文" {
+		t.Fatalf("body = %q, want Router relay kept", stored.Body)
+	}
+	if stored.Summary != "" {
+		t.Fatalf("summary = %q, want empty so the Router body stays visible", stored.Summary)
+	}
+	if n := compressor.callCount(); n != 0 {
+		t.Fatalf("compressor called %d times, want 0 when Router already relayed", n)
 	}
 }

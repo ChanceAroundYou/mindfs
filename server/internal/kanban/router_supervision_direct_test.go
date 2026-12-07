@@ -168,8 +168,11 @@ func TestSupervisionRetryDirectRestartsTurn(t *testing.T) {
 	if retry.RunID != "" {
 		t.Fatalf("retry reply run id = %q, want empty (direct turn)", retry.RunID)
 	}
-	if retry.Body != "直连回复" {
-		t.Fatalf("retry reply body = %q, want the direct executor reply", retry.Body)
+	if retry.Body != "" {
+		t.Fatalf("retry reply body = %q, want empty (direct reply stays in the transcript)", retry.Body)
+	}
+	if strings.Contains(retry.Summary, "直连回复") || !strings.Contains(retry.Summary, "转述摘要尚未生成") {
+		t.Fatalf("retry reply summary = %q, want the structured relay notice", retry.Summary)
 	}
 	select {
 	case <-f.direct.done:

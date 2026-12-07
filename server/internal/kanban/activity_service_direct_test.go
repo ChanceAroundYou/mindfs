@@ -49,19 +49,23 @@ func TestActivityService_CreateUserActivity_Disabled_WithExecutor(t *testing.T) 
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if stored == nil || stored.Status != ActivityStatusCompleted || stored.Body != "好的，已处理" {
-		t.Fatalf("stored activity = %#v, want completed with the reply as body", stored)
+	if stored == nil || stored.Status != ActivityStatusCompleted || stored.Body != "" {
+		t.Fatalf("stored activity = %#v, want completed with an empty body", stored)
+	}
+	if strings.Contains(stored.Summary, "好的，已处理") {
+		t.Fatalf("activity summary = %q, worker raw text must stay in the transcript", stored.Summary)
 	}
 	// 直连回合的回复也要落到任务行上，否则看板卡片只能看到用户原始需求。
-	// 写的是结构化摘要（W1-3），不是回复原文：卡片上那句「本轮未生成总结」+
-	// 用户诉求/最后进展才读得懂；后续压缩总结会覆盖它。
+	// 写的是结构化兜底（转述摘要尚未生成），不是回复原文；后续压缩总结会覆盖它。
 	task, err := f.tasks.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if !strings.Contains(task.ResultSummary, "本轮未生成总结") ||
-		!strings.Contains(task.ResultSummary, "好的，已处理") {
-		t.Fatalf("task result summary = %q, want the structured digest", task.ResultSummary)
+	if !strings.Contains(task.ResultSummary, "转述摘要尚未生成") {
+		t.Fatalf("task result summary = %q, want the structured relay notice", task.ResultSummary)
+	}
+	if strings.Contains(task.ResultSummary, "好的，已处理") {
+		t.Fatalf("task result summary = %q, worker raw text must not reach the card", task.ResultSummary)
 	}
 }
 
@@ -122,7 +126,7 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 		wantInSum      string
 		wantTaskStatus string
 	}{
-		{"success", NodeRunSuccess, NodeRunSuccess, map[string]any{"summary": "改完了"}, ActivityStatusCompleted, "改完了", StatusWaitingUser},
+		{"success", NodeRunSuccess, NodeRunSuccess, map[string]any{"summary": "改完了"}, ActivityStatusCompleted, "转述摘要尚未生成", StatusWaitingUser},
 		// 一轮失败也交回待审核：回复行照实标 failed 并带原因（证据），但任务不封板，
 		// 用户可以接着发消息重试（2026-11-19 用户现场：一次 502 把任务扔进了取消）。
 		{"fail", NodeRunFail, NodeRunFail, map[string]any{"error": "测试没过"}, ActivityStatusFailed, "测试没过", StatusWaitingUser},

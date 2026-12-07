@@ -290,16 +290,36 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 	if status == "" {
 		return
 	}
+	// Router 已经用 purpose=summary 接管了这一行：它的正文就是转述，结算只推进
+	// 状态，不再写兜底、也不再把节点原文带回来。
+	if current, loadErr := activities.Get(ctx, activity.ID); loadErr == nil && current.Purpose == "summary" {
+		if current.Status == status {
+			return
+		}
+		if err := activities.UpdateStatus(ctx, current.ID, status, nil); err != nil {
+			return
+		}
+		current.Status = status
+		if updated, loadErr := activities.Get(ctx, current.ID); loadErr == nil {
+			current = updated
+		}
+		s.broadcastActivityUpdated(current, activityStatusChanges(current, status, current.Summary))
+		return
+	}
 	// 任务 #87 第 2 条：同一条 Run 重复结算（审批继续、启动对账）时，summary 可能
 	// 已经被上一次结算压过。压缩只认「原文 → 压缩结果」这一份记录，识别到就
 	// 沿用它，绝不把压缩结果盖回原文再压一次。
-	// 落库的摘要一律走 maxStoredSummaryRunes（1000 字）上限：#100 的卡片就是把各节点原文直接相接（几千字、
-	// 没有段落），既是「总结」又是「日志」。原文仍完整保留在 raw 里交给异步压缩，
-	// 这里只限制写进活动行/任务行的那一段。
 	raw := summary
-	summary = truncateSummary(strings.TrimSpace(summary))
-	if cached, ok := s.compressedReplyFor(activity.ID, raw); ok {
-		summary = cached
+	// worker 原文只交给异步压缩，绝不写进活动行/任务行：完成态先落结构化兜底，
+	// 压缩成功后用 CAS 换成转述；失败则换成结构化报错。
+	if status == ActivityStatusCompleted {
+		if cached, ok := s.compressedReplyFor(activity.ID, raw); ok {
+			summary = cached
+		} else {
+			summary = relayPendingSummary(ctx, activities, run.TaskID)
+		}
+	} else {
+		summary = truncateSummary(strings.TrimSpace(summary))
 	}
 	activityChanged := !(status == activity.Status && (summary == "" || summary == activity.Summary))
 	if activityChanged {

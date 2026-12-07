@@ -85,8 +85,8 @@ func TestActivityService_CreateUserActivity_AgentOverrideStoredAndPassed(t *test
 	if payload.Agent != "codex" {
 		t.Fatalf("payload agent = %q, want codex", payload.Agent)
 	}
-	if stored := pollAgentReplyCompleted(t, f.service, agentAct.ID); stored.Body != "好的" {
-		t.Fatalf("stored reply = %#v, want body 好的", stored)
+	if stored := pollAgentReplyCompleted(t, f.service, agentAct.ID); stored.Body != "" {
+		t.Fatalf("stored reply = %#v, want empty body (raw stays in the transcript)", stored)
 	}
 }
 
@@ -119,16 +119,16 @@ func TestActivityService_DispatchLegacyDirect_UsesStoredAgentOverride(t *testing
 	// 模拟一条已经落库、带 agent 选择的留言与其占位回复：dispatch 必须从留言
 	// payload 里恢复这个选择，而不是按默认 Agent 派发（Router 改道同理）。
 	userAct := &TaskActivity{
-		ID:            "act-user-agent",
-		TaskID:        "task-1",
-		RootID:        "root-1",
-		Type:          ActivityTypeUserComment,
-		Body:          "用 codex 跑",
-		Status:        ActivityStatusPending,
-		PayloadJSON:   `{"agent":"codex"}`,
+		ID:             "act-user-agent",
+		TaskID:         "task-1",
+		RootID:         "root-1",
+		Type:           ActivityTypeUserComment,
+		Body:           "用 codex 跑",
+		Status:         ActivityStatusPending,
+		PayloadJSON:    `{"agent":"codex"}`,
 		WorkflowChoice: CommentWorkflowChoiceDisabled,
-		Author:        "user",
-		Role:          RoleUser,
+		Author:         "user",
+		Role:           RoleUser,
 	}
 	if err := f.service.activities.Insert(ctx, userAct); err != nil {
 		t.Fatalf("Insert user: %v", err)

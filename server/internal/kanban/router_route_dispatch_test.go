@@ -167,8 +167,13 @@ func TestRouterRouteMessageAgentUsesRouterBody(t *testing.T) {
 	}
 	waitForCondition(t, func() bool {
 		act, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)
-		return err == nil && act.Status == ActivityStatusCompleted && act.Body == "agent 直连回复"
+		return err == nil && act.Status == ActivityStatusCompleted && act.Body == "" &&
+			strings.Contains(act.Summary, "转述摘要尚未生成")
 	})
+	stored := f.reloadActivity(t, placeholder.ID)
+	if strings.Contains(stored.Summary, "agent 直连回复") {
+		t.Fatalf("summary = %q, direct reply must stay in the transcript", stored.Summary)
+	}
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("message_agent must not create a run: %#v", runs)
 	}

@@ -80,7 +80,8 @@ func tailRunes(s string, n int) string {
 	return string(r[len(r)-n:])
 }
 
-// W1-3：直连回合的兜底摘要必须是结构化摘要，不能把整段 Agent 逐字叙述塞进卡片。
+// W1-3 / G-WP：直连回合的兜底摘要必须是结构化文案，不能把整段 Agent 逐字
+// 叙述塞进卡片；压缩失败时落结构化报错，原文只留在会话转录。
 func TestDirectTurnSummaryIsDigestNotRawNarration(t *testing.T) {
 	ctx := context.Background()
 	raw := longDirectReply()
@@ -106,8 +107,11 @@ func TestDirectTurnSummaryIsDigestNotRawNarration(t *testing.T) {
 	if summary == truncateSummary(raw) {
 		t.Fatal("task summary is still the raw narration")
 	}
-	if !strings.Contains(summary, "本轮未生成总结") || !strings.Contains(summary, "用户诉求") {
-		t.Fatalf("summary is not the deterministic digest: %q", summary)
+	if strings.Contains(summary, directRawMarker) {
+		t.Fatalf("task summary leaked worker raw text: %q", summary)
+	}
+	if !strings.Contains(summary, "转述摘要生成失败") || !strings.Contains(summary, "用户诉求") {
+		t.Fatalf("summary is not the structured notice: %q", summary)
 	}
 	if n := len([]rune(summary)); n > maxStoredSummaryRunes {
 		t.Fatalf("digest keeps %d runes, want <= %d", n, maxStoredSummaryRunes)

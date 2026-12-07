@@ -186,8 +186,10 @@ func TestRouterDirectResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 	if err != nil || task.Status != StatusSuccess || task.ResultSummary != summary {
 		t.Errorf("task status=%q summary=%q err=%v, want the terminal summary preserved", task.Status, task.ResultSummary, err)
 	}
-	if got := reloadTestActivity(t, f.store, reply.ID); got.Status != ActivityStatusCompleted || got.Body != "迟到的直连回复" {
-		t.Errorf("direct reply status=%q body=%q", got.Status, got.Body)
+	if got := reloadTestActivity(t, f.store, reply.ID); got.Status != ActivityStatusCompleted || got.Body != "" {
+		t.Errorf("direct reply status=%q body=%q, want completed with an empty body", got.Status, got.Body)
+	} else if !strings.Contains(got.Summary, "转述摘要尚未生成") || strings.Contains(got.Summary, "迟到的直连回复") {
+		t.Errorf("direct reply summary=%q, want the structured relay notice", got.Summary)
 	}
 }
 

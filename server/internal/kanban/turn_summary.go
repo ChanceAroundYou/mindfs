@@ -7,43 +7,42 @@ import (
 	"unicode"
 )
 
-// 直连回合与没有 Run 的结算回合都需要一段「没有 Router 总结时」的兜底摘要。
-// 兜底不是把 Agent 的逐字叙述塞进卡片（那正是 #100 不可读的原因），而是从
-// 用户诉求、最后一段可见进展与终态拼出固定三段。
+// worker 原文只留在会话转录里；任务流只展示转述。转述没产出时给结构化兜底，
+// 而不是把 Agent 的逐字叙述塞进卡片（那正是 #100 不可读的原因）。
 //
 // 只用于成功回合：失败回合的结论就是「没跑成」，兜底写进 result_summary 会把
 // 系统提示当成任务结论（见 executeDirectActivity 的失败分支）。
 const (
-	turnSummaryFallbackHeader  = "本轮未生成总结（Router 未在收尾回合给出）"
-	turnSummaryUserLimit       = 100
-	turnSummaryProgressLimit   = 160
-	turnSummaryReasonLimit     = 120
-	turnSummaryFallbackStatus  = "已完成，等待你审核"
-	turnSummaryProgressMissing = "本轮没有可见产出"
+	turnSummaryUserLimit   = 100
+	turnSummaryReasonLimit = 120
+	// relayPendingNotice 同时覆盖「压缩还在路上」与「压缩器从未配置」：不猜进度。
+	relayPendingNotice = "本轮已完成；转述摘要尚未生成。原始输出可在会话转录中查看。"
+	// relayFailedNotice 是压缩明确失败后的结构化报错。
+	relayFailedNotice = "转述摘要生成失败。原始输出可在会话转录中查看。"
 )
 
-// deterministicTurnSummary 生成结构化兜底摘要。它只使用任务里已有的数据，
-// 不再调模型；Router 随后写出的 purpose=summary 会覆盖它。
-func (s *ActivityService) deterministicTurnSummary(ctx context.Context, taskID, text, statusLine string) string {
+// relayPendingSummary 生成「转述尚未可用」时的兜底文案。
+func relayPendingSummary(ctx context.Context, activities *ActivityStore, taskID string) string {
+	return relaySummaryNotice(ctx, activities, taskID, relayPendingNotice)
+}
+
+// relayFailedSummary 生成压缩失败后的结构化报错文案。
+func relayFailedSummary(ctx context.Context, activities *ActivityStore, taskID string) string {
+	return relaySummaryNotice(ctx, activities, taskID, relayFailedNotice)
+}
+
+// relaySummaryNotice 只使用任务里已有的数据（固定文案 + 用户诉求），绝不读取
+// worker 原文；原文的去处只有会话转录。
+func relaySummaryNotice(ctx context.Context, activities *ActivityStore, taskID, notice string) string {
 	var b strings.Builder
-	b.WriteString(turnSummaryFallbackHeader)
-	if s != nil && s.activities != nil {
-		if user, err := s.activities.PrecedingUserMessage(ctx, taskID, time.Now().UTC().Add(time.Hour), ""); err == nil && user != nil {
+	b.WriteString(notice)
+	if activities != nil {
+		if user, err := activities.PrecedingUserMessage(ctx, taskID, time.Now().UTC().Add(time.Hour), ""); err == nil && user != nil {
 			if request := firstReadableSentence(user.Body, turnSummaryUserLimit); request != "" {
 				b.WriteString("\n· 用户诉求：")
 				b.WriteString(request)
 			}
 		}
-	}
-	progress := firstReadableSentence(text, turnSummaryProgressLimit)
-	if progress == "" {
-		progress = turnSummaryProgressMissing
-	}
-	b.WriteString("\n· 最后进展：")
-	b.WriteString(progress)
-	if line := strings.TrimSpace(statusLine); line != "" {
-		b.WriteString("\n· 状态：")
-		b.WriteString(truncateRunes(line, turnSummaryReasonLimit))
 	}
 	return truncateSummary(b.String())
 }

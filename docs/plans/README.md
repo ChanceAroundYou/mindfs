@@ -12,6 +12,8 @@ TODOs or baselines.
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
+- [worker 原文与任务流彻底隔离](../superpowers/plans/2026-12-07-worker-raw-text-isolation.md) — Plan 2026-12-07，Scope: G-WP。用户拍板：任何会话结果都不直接进任务流，即使直连也必须由 Router 转述；展示只认转述摘要；无内容时 Router 读会话简报进度，有内容但摘要失败则结构化报错；历史数据只隔离新写入。直连成功行不再写 body，工作流结算写结构化占位而非节点原文，Router `purpose=summary` 发言清空旧 summary 并由 CAS 压缩接管；`settleWorkflowReply` 遇到 Router 转述行只推进状态。定向 Go 测试通过；未 push、未部署、未重启。
+
 - [Claude 默认模型：显示真实生效值，只由显式选择写回](../superpowers/plans/2026-12-07-agent-default-model-effective.md) — Plan 2026-12-07，Scope: G-WM。用户拍板：界面「默认」必须是真实生效的默认，而不是最近一次用过的模型。删掉每轮 `UpdateAgentDefaultsIfChanged` 写回；`preferences.json` 只在 UI 显式选择时写（新增 `PUT /api/preferences/agent-defaults`），读取侧用 `model_source` 区分用户设置与配置默认；Claude 探针按 `ANTHROPIC_MODEL`/`ANTHROPIC_DEFAULT_MODEL` 解析出 sonnet。定向 Go/web 测试与 `tsc` 通过；隔离实例跑完 haiku 会话后 default 仍为 sonnet/config，显式选 haiku 变 user，清除后回到 sonnet；未 push、未部署、未重启。
 
 - [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。当前状态：计划已提交，由看板任务经工作流实施，尚未改代码。

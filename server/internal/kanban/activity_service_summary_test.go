@@ -5,6 +5,7 @@ package kanban
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -102,8 +103,9 @@ func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 	}
 }
 
-// 旧版本已经结算过的回复（summary 为空）在升级后打开仍应看到结果，而不是
-// 永远停在「已完成 <workflow>」。启动恢复只补这一类行，且幂等。
+// 旧版本已经结算过的回复（summary 为空）在升级后打开仍应看到结构化提示，
+// 而不是永远停在「已完成 <workflow>」。启动恢复只补这一类行，且幂等；
+// 节点原文不会因为回填重新进入任务流（G-WP）。
 func TestBackfillWorkflowReplySummariesForCompletedRuns(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -127,8 +129,11 @@ func TestBackfillWorkflowReplySummariesForCompletedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if stored.Summary != "• 修复了 A\n• 补了 B" {
-		t.Fatalf("summary = %q, want readable changes", stored.Summary)
+	if !strings.Contains(stored.Summary, "转述摘要尚未生成") {
+		t.Fatalf("summary = %q, want the structured relay notice", stored.Summary)
+	}
+	if strings.Contains(stored.Summary, "修复了 A") {
+		t.Fatalf("summary = %q, node output must not be backfilled into the task stream", stored.Summary)
 	}
 
 	// 二次执行不再改行（幂等）。
@@ -168,8 +173,12 @@ func TestSettleWorkflowReplyClearsStaleProgressBody(t *testing.T) {
 	if stored.Status != ActivityStatusCompleted {
 		t.Fatalf("status = %q, want completed", stored.Status)
 	}
-	if stored.Summary != "已经改好了" {
-		t.Fatalf("summary = %q, want the readable node result", stored.Summary)
+	// G-WP：节点结果只进压缩器，终态落结构化提示；原文不出现在活动行。
+	if !strings.Contains(stored.Summary, "转述摘要尚未生成") {
+		t.Fatalf("summary = %q, want the structured relay notice", stored.Summary)
+	}
+	if strings.Contains(stored.Summary, "已经改好了") {
+		t.Fatalf("summary = %q, node output leaked into the task stream", stored.Summary)
 	}
 	if stored.Body != "" {
 		t.Fatalf("body = %q, want stale progress cleared", stored.Body)

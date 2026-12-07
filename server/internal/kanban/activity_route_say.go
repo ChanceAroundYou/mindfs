@@ -126,6 +126,15 @@ func (s *ActivityService) applyRouteSay(
 		"purpose": fields["purpose"], "ordinal": action.Seq,
 		"reply_to_id": routeUserActivityID(userAct), "router_decision_id": decision.ID,
 	}
+	// Router 的收尾转述接管这一行：清掉旧摘要（可能是结算写的兜底或节点原文），
+	// 终态展示回落到正文；迟到的压缩也会因 CAS 期望值落空而放弃。
+	if strings.TrimSpace(action.Purpose) == "summary" {
+		if err := s.activities.ClearSummary(ctx, act.ID); err != nil {
+			return err
+		}
+		act.Summary = ""
+		changes["summary"] = ""
+	}
 	if hiddenReason != "" {
 		changes["hidden"] = true
 		changes["hidden_reason"] = hiddenReason

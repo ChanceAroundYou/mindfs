@@ -71,3 +71,24 @@ func TestRouterWorkflowGuidanceExplainsDefaultNodeAgent(t *testing.T) {
 		}
 	}
 }
+
+// G-WP：回合没结束但迟迟没有产出时，Router 不能只报「仍在运行」。提示词
+// 要明确允许它读会话转录、用一两句简报实际进度，且仍不得宣告失败。
+func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
+	prompt := RouterDeveloperInstructions()
+	for _, want := range []string{
+		"`router_read_session`",
+		"`direct_stalled` 与 `turn_stalled`",
+		"已经做到哪一步",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("提示词缺少「%s」", want)
+		}
+	}
+	if !strings.Contains(prompt, "不宣告失败") && !strings.Contains(prompt, "同样不宣告失败") {
+		t.Fatal("停滞回合仍不得宣告失败")
+	}
+	if !strings.Contains(prompt, "卡住 / 卡死") {
+		t.Fatal("提示词要禁止把空闲写成「卡住 / 卡死」")
+	}
+}

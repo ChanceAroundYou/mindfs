@@ -9,13 +9,9 @@ import (
 	"time"
 )
 
-// 任务 #87 第 1 条：写进任务详情的总结不得被截断在半句话上。
-//
-// 历史实现把 nodeRunOutputSummary 的每条返回都过了 1200 字硬截断，线上表现是
-// 总结停在一句话中间加「…」。2026-11-22 起上限收到 600 字（摘要就是一屏读完
-// 的东西），但截断必须停在句末标点上。这里用一条远超上限、由完整句子拼成的
-// 总结走真实结算路径，钉住「活动行和任务行都拿到同一段、且都停在句末」。
-func TestSettleWorkflowReplyKeepsLongSummary(t *testing.T) {
+// G-WP：节点输出再长也只在压缩器里流转；没有转述时活动行和任务行落同一条
+// 结构化提示，长度受控且不含原文。
+func TestSettleWorkflowReplyNeverStoresLongNodeOutput(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
@@ -38,13 +34,23 @@ func TestSettleWorkflowReplyKeepsLongSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	assertSummaryIsSentenceBounded(t, "activity", stored.Summary, long)
+	if strings.Contains(stored.Summary, "会话页") {
+		t.Fatalf("activity summary kept node output: %q", stored.Summary)
+	}
+	if !strings.Contains(stored.Summary, "转述摘要尚未生成") {
+		t.Fatalf("activity summary = %q, want the structured relay notice", stored.Summary)
+	}
 
 	task, err := f.tasks.GetTask(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	assertSummaryIsSentenceBounded(t, "task", task.ResultSummary, long)
+	if strings.Contains(task.ResultSummary, "会话页") {
+		t.Fatalf("task summary kept node output: %q", task.ResultSummary)
+	}
+	if !strings.Contains(task.ResultSummary, "转述摘要尚未生成") {
+		t.Fatalf("task summary = %q, want the structured relay notice", task.ResultSummary)
+	}
 }
 
 // assertSummaryIsSentenceBounded 校验一段被截断的摘要是原文前缀、不超上限、
@@ -151,7 +157,8 @@ func waitTurns(t *testing.T, svc *Service) {
 	}
 }
 
-// 任务 #87 第 2 条主路径：结算先写原文，压缩成功后活动行与任务行都换成短总结。
+// 任务 #87 第 2 条主路径：结算先写结构化兜底（不是节点原文），压缩成功后活动行
+// 与任务行都换成短总结。
 func TestSettleWorkflowReplyCompressesSummary(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -182,8 +189,9 @@ func TestSettleWorkflowReplyCompressesSummary(t *testing.T) {
 	}
 }
 
-// 压缩是锦上添花：失败、返回空、或明显是抄写（超过接受上限）时必须保持原文。
-func TestSettleWorkflowReplyKeepsRawWhenCompressionFails(t *testing.T) {
+// 压缩是锦上添花，原文不是兜底：失败、返回空、或明显是抄写（超过接受上限）时
+// 必须落结构化报错，绝不能让节点原文回到任务流。
+func TestSettleWorkflowReplyShowsNoticeWhenCompressionFails(t *testing.T) {
 	raw := "改了 a.txt 与 b.txt，测试通过。"
 	cases := []struct {
 		name string
@@ -209,11 +217,21 @@ func TestSettleWorkflowReplyKeepsRawWhenCompressionFails(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
-			if stored.Summary != raw {
-				t.Fatalf("summary = %q, want raw text kept", stored.Summary)
+			if stored.Summary == raw || strings.Contains(stored.Summary, "改了 a.txt") {
+				t.Fatalf("summary = %q, raw node output must stay out of the task stream", stored.Summary)
+			}
+			if !strings.Contains(stored.Summary, "转述摘要生成失败") {
+				t.Fatalf("summary = %q, want the structured failure notice", stored.Summary)
 			}
 			if stored.Status != ActivityStatusCompleted {
 				t.Fatalf("status = %q, want completed", stored.Status)
+			}
+			task, err := f.tasks.GetTask(ctx, "task-1")
+			if err != nil {
+				t.Fatalf("GetTask: %v", err)
+			}
+			if !strings.Contains(task.ResultSummary, "转述摘要生成失败") {
+				t.Fatalf("task result summary = %q, want the structured failure notice", task.ResultSummary)
 			}
 		})
 	}

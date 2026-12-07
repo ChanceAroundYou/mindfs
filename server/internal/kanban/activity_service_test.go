@@ -380,8 +380,8 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if settled.Status != StatusWaitingUser || !strings.Contains(settled.ResultSummary, "接口已经加好了") {
-		t.Fatalf("settled task = %#v, want waiting_user carrying the result summary", settled)
+	if settled.Status != StatusWaitingUser || !strings.Contains(settled.ResultSummary, "转述摘要尚未生成") {
+		t.Fatalf("settled task = %#v, want waiting_user carrying the relay notice", settled)
 	}
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "再加个测试", CommentWorkflowChoiceEmpty, nil)
@@ -416,8 +416,8 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	if err != nil {
 		t.Fatalf("reload old reply: %v", err)
 	}
-	if stored.Status != ActivityStatusCompleted || !strings.Contains(stored.Summary, "接口已经加好了") {
-		t.Fatalf("old reply = %#v, want the completed result left untouched", stored)
+	if stored.Status != ActivityStatusCompleted || !strings.Contains(stored.Summary, "转述摘要尚未生成") {
+		t.Fatalf("old reply = %#v, want the completed relay notice left untouched", stored)
 	}
 
 	task, err := f.tasks.GetTask(ctx, "task-1")

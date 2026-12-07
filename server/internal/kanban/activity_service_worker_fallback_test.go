@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,8 +35,11 @@ func TestActivityService_NoWorkflowsFallsBackToDirectTurn(t *testing.T) {
 		t.Fatalf("executor body = %q, want the user message", direct.got)
 	}
 	stored := waitFinishedActivity(t, f.service, agentAct.ID, ActivityStatusCompleted)
-	if stored.Body != "直接回复" {
-		t.Fatalf("body = %q, want the direct reply", stored.Body)
+	if stored.Body != "" {
+		t.Fatalf("body = %q, want empty (direct reply stays in the transcript)", stored.Body)
+	}
+	if strings.Contains(stored.Summary, "直接回复") || !strings.Contains(stored.Summary, "转述摘要尚未生成") {
+		t.Fatalf("summary = %q, want the structured relay notice", stored.Summary)
 	}
 	if stored.RunID != "" {
 		t.Fatalf("fallback must not create a workflow run, got run_id=%q", stored.RunID)
