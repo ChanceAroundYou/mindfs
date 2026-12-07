@@ -1,6 +1,6 @@
 # MindFS Meta-Harness Implementation Plan
 
-> Scope IDs: G-WI（claimed 2026-12-06T15:26Z）· M1（KT-1）已完成于 2026-12-07（分支 `task-160`，提交 `b4ae8cce..6ae82b25`）；M2–M4 尚未启动，开工时按 Global Constraints 另取组号。
+> Scope IDs: G-WN（claimed 2026-12-07T04:23Z）
 
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
@@ -493,6 +493,10 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   Run: `go test ./cli/cmd -run 'TestCLISession' -v && (cd web && npx tsc --noEmit) && node --test web/tests/agent-sender-badge.test.mjs`
   Expected: PASS.
   Commit: `git commit -m "feat(cli,web): 新增跨节点 session CLI 子命令与前端 Agent 来源标签\n\nScope: <G-XX>"`
+
+### M2 实施记录
+
+- **2026-12-07（`lead_kickoff`，Scope: `G-WN`）**：确认 `task-161` 与 `main`（`b0792faf`，已合入 M1）齐平并沿用 `G-WN`；完成相关 Go/Web 基线核验（全包通过，另记录 `usecase` 既有 `TestSendMessageRecordsRouterStepsFromRealAgentCallback` 握手卡顿），并将 Task 5–8 锁定接口与 `exec_core`/`exec_surface` 拆分写入 `docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md`。
 
 ---
 

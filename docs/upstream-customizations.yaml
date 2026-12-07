@@ -22036,3 +22036,11 @@ groups:
       - server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed
       - server/internal/kanban/service_activities_summary.go:relayIdentityMaxRunes
       - server/internal/kanban/router_prompt.md:router_read_session
+  - id: G-WN
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
