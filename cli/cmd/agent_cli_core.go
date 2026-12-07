@@ -26,6 +26,7 @@ const agentCLIUsage = `usage:
   mindfs root remove <path>        移除项目根
   mindfs skill list                列出内嵌 Skill
   mindfs skill show <name>         读取内嵌 Skill 全文
+  mindfs session <sub> ...         会话发现/互聊/维护（session --help 看子命令）
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录`
 
 // runAgentCLICommand 把 Meta-Harness CLI 接进 handleCLICommands 的既有约定：
@@ -70,7 +71,7 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 		return "", nil, false
 	}
 	switch args[i] {
-	case "whoami", "status", "skill", "node", "nodes", "root", "roots":
+	case "whoami", "status", "skill", "node", "nodes", "root", "roots", "session":
 		rest = make([]string, 0, len(args)-1)
 		rest = append(rest, args[:i]...)
 		rest = append(rest, args[i+1:]...)
@@ -180,6 +181,8 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 		return agentCLIRoots(verb, rest, client, stdout, stderr), nil
 	case "skill":
 		return agentCLISkill(rest, client.wantsJSON, stdout, stderr), nil
+	case "session":
+		return agentCLISession(rest, client, stdout, stderr), nil
 	default:
 		return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("unknown mindfs command %q\n%s", verb, agentCLIUsage)}), nil
 	}

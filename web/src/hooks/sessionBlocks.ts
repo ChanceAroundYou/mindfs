@@ -55,6 +55,8 @@ export type TimelineItem =
       pendingAck?: boolean;
       seq?: number;
       turnMeta?: TurnMeta;
+      // CUSTOM(G-WN)：跨节点 agent 留言的来源信封；人类消息为 undefined。
+      sender?: import("../shared/sessionTypes").ExchangeSender | null;
     }
   | { id: string; type: "thought"; content: string; turnMeta?: TurnMeta }
   | { id: string; type: "tool"; toolCall: ToolCall; turnMeta?: TurnMeta }

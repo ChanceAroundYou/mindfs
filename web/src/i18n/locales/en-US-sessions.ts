@@ -68,6 +68,7 @@ export const enUSSessions = {
   "externalSession.confirmImport": "Import {count} items",
   "session.askCustomAnswer": "Enter a custom answer...",
   "session.askAnswer": "Enter an answer...",
+  "session.agentSenderFrom": "from {sender}",
   "session.askSubmitted": "Submitted",
   "session.askSubmitting": "Submitting...",
   "session.askSubmit": "Submit answer",

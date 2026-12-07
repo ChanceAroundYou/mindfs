@@ -69,6 +69,19 @@ export type ExchangeAux = {
   compact?: CompactNotice | null;
 };
 
+// CUSTOM(G-WN)：跨节点 agent 消息的来源信封（M2）。服务端 ExchangeSender 的
+// JSON 镜像；人类消息没有该字段（omitempty），前端据此区分「人写的」与「agent 留言」。
+export type ExchangeSender = {
+  from_root_id?: string;
+  from_node?: string;
+  from_session_key?: string;
+  from_agent?: string;
+  from_role?: string;
+  from_task_id?: string;
+  hop_depth?: number;
+  reply_mode?: "async" | "wait";
+};
+
 export type SessionBlock = {
   seq: number;
   pos: number;
@@ -166,6 +179,7 @@ export type Session = {
     planUpdate?: PlanUpdate;
     compactNotice?: CompactNotice;
     pending_ack?: boolean;
+    sender?: ExchangeSender | null;
   }>;
 };
 
