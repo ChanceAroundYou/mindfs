@@ -21762,6 +21762,7 @@ groups:
       - server/internal/api/http_workflows.go
       - server/internal/api/http_workflows_worker.go
       - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/api/http_workflow_relay.go
       - server/internal/controlsync/workflow_client.go
       - server/app/server.go
       - server/app/workspace.go
@@ -21769,12 +21770,16 @@ groups:
       - server/app/workflow_relay.go
     tests:
       - server/internal/kanban/workflow_pull_through_test.go
+      - server/internal/kanban/workflow_pull_tombstone_test.go
       - server/internal/api/http_workflows_worker_pull_test.go
+      - server/internal/api/http_workflows_worker_tombstone_test.go
       - server/internal/controlsync/workflow_client_test.go
     anchors:
       - server/internal/kanban/workflow_remote.go:func (p *WorkflowRemotePuller) EnsureCatalog
+      - server/internal/kanban/workflow_remote.go:Deleted
       - server/internal/kanban/workflow_remote.go:DefaultWorkflowCatalogTTL
       - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) pullWorkflowCatalog
       - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog
+      - server/internal/api/http_workflow_relay.go:ListDeleted
       - server/internal/api/http_workflows_worker.go:refreshWorkerWorkflowCatalog
       - server/internal/controlsync/workflow_client.go:PullWorkflowCatalog
