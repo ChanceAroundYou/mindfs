@@ -118,21 +118,17 @@ func (h *HTTPHandler) writeApprovalRequired(
 		}, body)
 		return
 	}
-	rootID := firstNonEmpty(in.TargetRootID, in.Caller.RootID)
 	taskID := firstNonEmpty(in.TargetTaskID, in.Caller.TaskID)
-	sessionKey := firstNonEmpty(in.TargetSessionKey, in.Caller.SessionKey)
 	approvalID, err := h.ApprovalCreator.CreateTaskApproval(r.Context(), kanban.TaskApprovalRequest{
-		RootID:        rootID,
-		TaskID:        taskID,
-		SessionKey:    sessionKey,
+		UserID:        in.Caller.UserID,
 		OriginNode:    in.Caller.NodeName,
-		OriginRootID:  in.Caller.RootID,
-		OriginTaskID:  in.Caller.TaskID,
-		OriginSession: in.Caller.SessionKey,
+		OriginRootID:  firstNonEmpty(in.TargetRootID, in.Caller.RootID),
+		OriginTaskID:  firstNonEmpty(in.TargetTaskID, in.Caller.TaskID),
+		OriginSession: firstNonEmpty(in.TargetSessionKey, in.Caller.SessionKey),
 		CallerRole:    string(in.Caller.Role),
 		CallerAgent:   in.Caller.Agent,
 		TargetNode:    in.TargetNode,
-		TargetRootID:  in.TargetRootID,
+		TargetRootID:  firstNonEmpty(in.TargetRootID, in.Caller.RootID),
 		ActionKind:    string(in.Action),
 		Summary:       summary,
 		Reason:        in.Reason,

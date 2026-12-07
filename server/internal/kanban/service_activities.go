@@ -70,6 +70,7 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetTurnTerminations(s.turnTerminationsRegistry())
 	// 巡检零变化去重（S5）：「这次说的和上次一样」要跨实例可见，同理挂 Service 上。
 	svc.SetInspectionDedupe(s.inspectionDedupeRegistry())
+	svc.SetApprovalCreator(s.ApprovalCreator())
 	return svc, nil
 }
 

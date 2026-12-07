@@ -168,6 +168,8 @@ const (
 	RouterTriggerTurnHeartbeat RouterTriggerKind = "turn_heartbeat"
 	// W3：任务说自己 running，但既没有 open 节点也没有在回复的会话。
 	RouterTriggerTaskOrphaned RouterTriggerKind = "task_orphaned"
+	// M3：Worker 自认为超出 L2 自管范围的写操作，升级给 Router 裁决。
+	RouterTriggerWorkerRequest RouterTriggerKind = "worker_request"
 )
 
 type RouterTrigger struct {
@@ -243,6 +245,8 @@ const (
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
 	// 供 complete_task 的证据门逐条核对。
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"
+	// M3：Router 把一次需要人确认的 L3 动作落成审批卡，而不是自己直接执行。
+	RouterActionCreateApproval RouterActionKind = "create_approval"
 )
 
 // run_workflow 的会话模式（2026-11-20 用户决策）：默认新开一段会话；
@@ -298,6 +302,11 @@ type RouterAction struct {
 	Severity string `json:"severity,omitempty"`
 	// Items 只对 record_acceptance 有意义：这一轮的验收项（≤8 条）。
 	Items []AcceptanceItemInput `json:"items,omitempty"`
+	// create_approval 的三个字段描述「要人批准什么」：动作、目标、执行参数。
+	// omitempty 兼容存量决策 JSON。
+	ApprovalAction  string         `json:"approval_action,omitempty"`
+	ApprovalTarget  map[string]any `json:"approval_target,omitempty"`
+	ApprovalPayload map[string]any `json:"approval_payload,omitempty"`
 }
 
 // IsExecutionAction 报告动作是否会启动/继续一次执行。用于跨动作校验与

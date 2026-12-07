@@ -44,6 +44,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.sessionMaintenanceTool(),
 		e.repointSessionTool(),
 		e.saveWorkflowTool(),
+		e.createApprovalTool(),
 	}
 	// 监管工具只要实例开着监管就出现，与本轮有没有观测块无关（S1/S2）。
 	return append(tools, e.supervisionTools()...)

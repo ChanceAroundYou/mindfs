@@ -242,6 +242,8 @@ func (s *ActivityService) applyRouteAction(
 		return s.applyRouteSkipNode(ctx, decision, task, action)
 	case RouterActionSaveWorkflow:
 		return s.applyRouteSaveWorkflow(ctx, decision, task, action)
+	case RouterActionCreateApproval:
+		return s.applyRouteCreateApproval(ctx, decision, task, action)
 	default:
 		return fmt.Errorf("unsupported action %q", action.Kind)
 	}

@@ -30,6 +30,11 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 	}
 	meta := parseLocalAgentGovernanceMeta(r, body)
 
+	if taskID != "" && strings.HasSuffix(suffix, "/escalate") {
+		h.serveLocalAgentTaskEscalate(w, r, identity, isLocal, taskID, body)
+		return
+	}
+
 	if r.Method == http.MethodGet && suffix != "" && suffix != "/overview" &&
 		!strings.Contains(strings.Trim(suffix, "/"), "/") {
 		h.serveLocalAgentTaskDetail(w, r, identity, targetNode, isLocal, taskID)

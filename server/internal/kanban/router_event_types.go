@@ -42,6 +42,9 @@ const (
 	// 重启恢复（W3）：重启把在飞回合带走之后补发的事件，W3-3 由
 	// settleOrphanDirectReplies 写入，Router 据此决定重试或告知用户。
 	RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"
+	// M3：Worker 通过 `mindfs task escalate` 请求 Router 决策一次越界写。直连
+	// 任务没有 Run，因此允许 RunID 为空。
+	RouterEventWorkerRequest RouterEventKind = "worker_request"
 )
 
 // RouterStepKind 是事件所属 Step 的类型。空值表示旧事件，不参与 Step 投影。
@@ -201,6 +204,9 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 	case RouterEventTurnInterrupted:
 		// 实例键按回复行，签名里没有这个维度。
 		return "", errors.New("router event turn_interrupted uses routerEventInterruptInstanceKey")
+	case RouterEventWorkerRequest:
+		// 实例键按请求 id，签名里没有这个维度。
+		return "", errors.New("router event worker_request uses RouterEventWorkerRequestInstanceKey")
 	default:
 		return "", fmt.Errorf("unknown router event kind %q", kind)
 	}
@@ -212,7 +218,8 @@ func knownRouterEventKind(kind RouterEventKind) bool {
 	case RouterEventRunSettled, RouterEventRunFailed, RouterEventGateWaiting, RouterEventGateDecided, RouterEventStepObserved,
 		RouterEventRunStalled, RouterEventStartupReconcile, RouterEventDirectStalled,
 		RouterEventCompletionBlocked, RouterEventTurnSettled,
-		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
+		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
+		RouterEventWorkerRequest:
 		return true
 	default:
 		return false

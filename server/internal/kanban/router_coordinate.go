@@ -82,6 +82,8 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 		kind = RouterTriggerTurnInterrupted
 	case RouterEventTaskOrphaned:
 		kind = RouterTriggerTaskOrphaned
+	case RouterEventWorkerRequest:
+		kind = RouterTriggerWorkerRequest
 	default:
 		return RouterTrigger{}, ""
 	}
@@ -98,11 +100,9 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 		// 会话回合没有 Run、也没有卡住的回复行：指向回合 id，便于日志对齐。
 		triggerRef = strings.TrimSpace(ev.TurnID)
 	}
-	if triggerRef == "" && kind == RouterTriggerTaskOrphaned {
-		// 孤儿任务连回复行都没有：指向任务本身。
-		triggerRef = strings.TrimSpace(ev.TaskID)
-	}
-	if triggerRef == "" && kind == RouterTriggerTurnHeartbeat {
+	if triggerRef == "" && (kind == RouterTriggerTaskOrphaned || kind == RouterTriggerTurnHeartbeat ||
+		kind == RouterTriggerWorkerRequest) {
+		// 孤儿/心跳/Worker 升级都可能没有 Run 与回复行：指向任务本身。
 		triggerRef = strings.TrimSpace(ev.TaskID)
 	}
 	event := ev

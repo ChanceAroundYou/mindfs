@@ -119,6 +119,9 @@ type ActivityService struct {
 	// task.activity.*，而看板只认 task.updated；没有这一拍，卡上「等你回答」
 	// 徽标要等下一次别的事件才出现/消失（router ask 不写 aux 标志，尤其明显）。
 	taskCardNotify func(ctx context.Context, rootID, taskID string)
+	// approvalCreator 是 Router create_approval 的 L3 审批落库端口。M4 落库前
+	// 生产未装配，此时动作显式返回 ErrApprovalStoreNotReady。
+	approvalCreator ApprovalCreator
 }
 
 // ActivityWorktreeFinisher 是 Router 的收尾端口，由 kanban.Service 实现并装配期注入。
@@ -248,6 +251,13 @@ func (s *ActivityService) SetBroadcaster(b ActivityBroadcaster) {
 func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
 	if s != nil {
 		s.executor = e
+	}
+}
+
+// SetApprovalCreator 装配 L3 审批落库端口。装配期调用一次。
+func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
+	if s != nil {
+		s.approvalCreator = creator
 	}
 }
 

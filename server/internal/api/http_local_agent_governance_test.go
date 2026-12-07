@@ -155,7 +155,7 @@ func TestGatewayChatL3CreatesApproval(t *testing.T) {
 		t.Fatalf("approval body = %v", body)
 	}
 	call, ok := f.approvals.lastCall()
-	if !ok || call.ActionKind != "task.delete" || call.TaskID != f.taskID {
+	if !ok || call.ActionKind != "task.delete" || call.OriginTaskID != f.taskID {
 		t.Fatalf("approval request = %+v ok=%v", call, ok)
 	}
 }
