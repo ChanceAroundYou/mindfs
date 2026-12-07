@@ -71,11 +71,6 @@ func (h *StreamHub) turnWaitersLocked() map[string]*turnWaitEntry {
 
 // RegisterTurn opens a wait cell for request_id, seeded as queued or running.
 func (h *StreamHub) RegisterTurn(rootID, sessionKey, requestID string, queued bool) {
-	h.RegisterTurnAt(rootID, sessionKey, requestID, queued, time.Now())
-}
-
-// RegisterTurnAt is RegisterTurn with an explicit clock (tests).
-func (h *StreamHub) RegisterTurnAt(rootID, sessionKey, requestID string, queued bool, now time.Time) {
 	if blank(requestID) {
 		return
 	}
