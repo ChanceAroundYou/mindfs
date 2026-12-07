@@ -21707,13 +21707,45 @@ groups:
     #   TestEdgeWorkflowCRUDKeepsControlStore：edge CRUD 仍写控制面库（控制面副本语义），行为不变。
   - id: G-WK
     title: Worker 向主控发布工作流（relay 鉴权、幂等、墓碑删除）（P2）
-    kind: docs
+    kind: feature
     symptom: "worker 只能手工拷贝 workflows.json 才能让主控发布的版本在本机可执行；没有受控的持久化通道，也没有删除已发布工作流的审计路径。"
     why: "必须保留：已发布库仍是主控唯一真值，worker 只能通过 relay token 认证的开放接口发布/拉取/删除；主控分配版本序号（只追加）、按 request_id 幂等、记录 PublishedBy，删除写墓碑并保留 NextSeq。合上游时丢这些，等于把控制面写权限重新关回主控内部。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - server/internal/api/appcontext.go
+      - server/internal/api/http_nodes.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_workflow_relay.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/controlsync/domain_workflows.go
+      - server/internal/controlsync/workflow_client.go
+      - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_remote.go
+      - server/internal/kanban/workflow_store_sync.go
+      - server/internal/kanban/workflow_types.go
+      - server/app/server.go
+      - server/app/workflow_relay.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+    tests:
+      - server/internal/kanban/workflow_store_tombstone_test.go
+      - server/internal/api/workflow_relay_publish_test.go
+      - server/internal/api/workflow_relay_delete_test.go
+      - server/internal/api/http_workflows_worker_publish_test.go
+      - server/internal/controlsync/workflow_client_test.go
+      - server/internal/controlsync/domain_workflows_test.go
+    anchors:
+      - server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) AppendPublishedVersion
+      - server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) DeletePublishedWorkflow
+      - server/internal/kanban/workflow_store_remote.go:tombstoneLocked
+      - server/internal/kanban/workflow_store_sync.go:NextSeq 故意保留
+      - server/internal/api/http_workflow_relay.go:requireWorkflowRelayWorker
+      - server/internal/api/http_workflow_relay.go:readVerifiedRelayBody
+      - server/internal/api/http_workflows_relay_publish.go:publishWorkerDraftViaRelay
+      - server/internal/api/http_nodes.go:sub == "meta" || sub == "publish"
+      - server/internal/controlsync/workflow_client.go:body_sha256
+      - server/app/workflow_relay.go:func workflowRelayClientFor
   - id: G-WL
     title: Worker 按需拉取主控工作流目录与版本（P3）
     kind: docs
