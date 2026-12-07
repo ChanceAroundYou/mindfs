@@ -1,6 +1,6 @@
 # MindFS Meta-Harness Implementation Plan
 
-> Scope IDs: G-WN（claimed 2026-12-07T04:23Z）
+> Scope IDs: G-WQ（claimed 2026-12-07T13:08Z）
 
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
@@ -647,6 +647,10 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   Run: `go test ./server/internal/agentgw/... ./server/internal/kanban/... ./server/internal/api/... ./cli/cmd/...`
   Expected: PASS.
   Commit: `git commit -m "test(agentgw): 补齐 M3 Worker 三层治理与工作流发布端到端集成测试\n\nScope: <G-XX>"`
+
+### M3 实施记录
+
+- **2026-12-07（`lead_kickoff`，Scope: `G-WQ`）**：已将 `task-161`（含 M1 `G-WI` 与 M2 `G-WN`）无冲突 rebase 至 `main`（`4a8a1212`），领取独立组号 `G-WQ` 并完成 M3 关联包基线核验（`agentgw`/`kanban`/`cli/cmd`/`agentskills` 全绿，`api` 记录 `main` 存量 `workspace.go` 506 行超线与 M2 测试一次 TempDir 清理抖动），并将 Task 9–12 锁定接口契约与 `exec_core`/`exec_surface` 拆分写入 `docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md`。
 
 ---
 
