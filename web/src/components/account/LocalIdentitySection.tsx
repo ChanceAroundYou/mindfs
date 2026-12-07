@@ -1,145 +1,81 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
 import { Button } from "../common/Button";
-import { RefreshIcon } from "../file/icons";
+import { normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 import { useLocalIdentityPanel } from "./useLocalIdentityPanel";
-import { isSelfNodeLocal } from "../../shared/selfNodeStore";
 
 /**
- * 本机身份区：显示当前实例的角色 / 配置档，并提供配置档切换与重启。
- *
- * 数据与副作用都在 `useLocalIdentityPanel`；远程访问、跨站请求或旧版本会拿到
- * 403/404，hook 判定不可用后本组件整段返回 null。
+ * 本机身份摘要：/local/api/* 已做回环守卫，能拿到状态就说明在本机页面上。
+ * 这里只展示身份与 /local/ 入口；档位切换、重启、交接统一在 /local/ 回环控制台，
+ * 避免与 React 设置页再维护一套并存逻辑（未配对/待初始化 edge 也不能被误隐藏）。
  */
-
-const SECTION_STYLE: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 6,
-  padding: "10px",
-  borderRadius: 10,
-  border: "1px solid var(--border-color)",
-  background: "var(--surface-subtle, transparent)",
-};
-
-const ROW_STYLE: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6,
-  flexWrap: "wrap",
-  fontSize: 11,
-};
-
-const META_LABEL_STYLE: React.CSSProperties = {
-  color: "var(--text-secondary)",
-};
-
-const TAG_STYLE: React.CSSProperties = {
-  fontSize: 10,
-  lineHeight: "16px",
-  padding: "0 6px",
-  borderRadius: 999,
-  border: "1px solid var(--border-color)",
-  color: "var(--text-secondary)",
-  whiteSpace: "nowrap",
-};
-
-const ROLE_COLORS: Record<string, string> = {
-  controller: "#2563eb",
-  edge: "#7c3aed",
-  worker: "#16a34a",
-};
-
 export function LocalIdentitySection(): React.ReactElement | null {
   const { t } = useI18n();
   const panel = useLocalIdentityPanel();
-  // 远端页面（手机经 nginx 访问主控）不该看到主控进程的本地身份与 127.0.0.1 错误。
-  if (!panel.visible || !isSelfNodeLocal()) return null;
 
-  const roleText =
-    panel.role === "controller"
+  // 403/404/网络失败时 hook 会静默 hidden；不额外依赖 node-info 身份判定门控。
+  if (!panel.visible) return null;
+
+  const role: NormalizedNodeRole = normalizeNodeRole(panel.role);
+  const roleLabel =
+    role === "controller"
       ? t("nodeManager.roleController")
-      : panel.role === "edge"
+      : role === "edge"
         ? t("nodeManager.roleEdge")
-        : panel.role === "worker"
+        : role === "worker"
           ? t("nodeManager.workerNode")
-          : t("deviceIdentity.unavailable");
-  const roleColor = ROLE_COLORS[panel.role] || "var(--border-color)";
-  const otherProfiles = panel.profiles.filter((profile) => !profile.active);
+          : t("nodeManager.online");
 
   return (
-    <div style={SECTION_STYLE}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{t("deviceIdentity.title")}</span>
-        <Button
-          variant="ghost"
-          disabled={panel.pendingAction !== ""}
-          onClick={() => void panel.restart()}
-          icon={<RefreshIcon size={13} />}
+    <div
+      className="mb-4 rounded-lg border p-4"
+      style={{ borderColor: "var(--border-color)", background: "color-mix(in srgb, var(--panel-bg) 82%, var(--text-primary) 3%)" }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{t("deviceIdentity.title")}</div>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>{t("deviceIdentity.subtitle")}</div>
+        </div>
+        <span
+          className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px]"
+          style={{ borderColor: "var(--border-color)", background: "var(--panel-bg)", color: "var(--text-secondary)" }}
         >
-          {t("deviceIdentity.restart")}
-        </Button>
+          {roleLabel}
+        </span>
       </div>
 
-      <div style={ROW_STYLE}>
-        <span style={META_LABEL_STYLE}>{t("deviceIdentity.current")}</span>
-        <span style={{ fontWeight: 600 }}>{panel.profileName || t("deviceIdentity.unavailable")}</span>
-        <span
-          style={{
-            ...TAG_STYLE,
-            color: roleColor,
-            borderColor: roleColor,
-            background: `${roleColor}14`,
-          }}
-        >
-          {roleText}
-        </span>
-        <span style={TAG_STYLE}>{t("deviceIdentity.active")}</span>
-        {panel.explicit ? <span style={TAG_STYLE}>{t("deviceIdentity.explicit")}</span> : null}
-        {panel.busy ? (
-          <span style={{ ...TAG_STYLE, color: "#dc2626", borderColor: "#dc2626" }}>
-            {t("deviceIdentity.busy")}
-          </span>
-        ) : null}
-        {panel.requiresManual ? <span style={TAG_STYLE}>{t("deviceIdentity.restartNeeded")}</span> : null}
+      <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+        <div className="rounded-md border px-3 py-2" style={{ borderColor: "var(--border-color)", background: "var(--panel-bg)" }}>
+          <div className="text-[10px] uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>{t("deviceIdentity.current")}</div>
+          <div className="mt-1 font-medium" style={{ color: "var(--text-primary)" }}>
+            {panel.profileName || t("deviceIdentity.unnamed")}
+          </div>
+        </div>
+        <div className="rounded-md border px-3 py-2" style={{ borderColor: "var(--border-color)", background: "var(--panel-bg)" }}>
+          <div className="text-[10px] uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>{t("deviceIdentity.roleLabel")}</div>
+          <div className="mt-1 font-medium" style={{ color: "var(--text-primary)" }}>{roleLabel}</div>
+        </div>
       </div>
 
       {panel.controllerURL ? (
-        <div style={{ ...ROW_STYLE, ...META_LABEL_STYLE }}>
-          {t("deviceIdentity.controllerUrl", { url: panel.controllerURL })}
+        <div className="mt-3 rounded-md border px-3 py-2 text-xs" style={{ borderColor: "var(--border-color)", background: "var(--panel-bg)" }}>
+          <div className="text-[10px] uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>{t("deviceIdentity.controllerUrl")}</div>
+          <div className="mt-1 break-all" style={{ color: "var(--text-primary)" }}>{panel.controllerURL}</div>
         </div>
       ) : null}
 
-      {panel.lastError ? (
-        <div style={{ ...ROW_STYLE, color: "#dc2626", overflowWrap: "anywhere" }}>
-          {t("deviceIdentity.lastError", { error: panel.lastError })}
-        </div>
-      ) : null}
-
-      {otherProfiles.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          {otherProfiles.map((profile) => (
-            <div key={profile.name} style={ROW_STYLE}>
-              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {profile.name}
-              </span>
-              <span style={{ flex: 1 }} />
-              <Button
-                variant="ghost"
-                disabled={panel.switchingDisabled}
-                onClick={() => void panel.switchProfile(profile.name)}
-              >
-                {panel.pendingAction === profile.name ? "…" : t("deviceIdentity.switch")}
-              </Button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {panel.notice ? <div style={{ fontSize: 11, color: "#16a34a" }}>{panel.notice}</div> : null}
-      {panel.actionError ? (
-        <div style={{ fontSize: 11, color: "#dc2626", overflowWrap: "anywhere" }}>{panel.actionError}</div>
-      ) : null}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            window.open(panel.consoleHref, "_blank", "noopener,noreferrer");
+          }}
+        >
+          {t("deviceIdentity.openConsole")}
+        </Button>
+        <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t("deviceIdentity.openConsoleHint")}</span>
+      </div>
     </div>
   );
 }

@@ -55,15 +55,17 @@ test("ship instructions match the sole frontend test runner", () => {
   assert.doesNotMatch(ship, /node --test|node:test|source-map-hook|ts-module-preload|Node 兼容/);
 });
 
-// 部署收尾范围（G-AL）：deploy-all.sh 实际调三支 worker 部署脚本，文档必须一起说到。
-// 漏写 pc-win 的表现是「有人以为 Windows 那台要手工更新」，或照着脚本自称的「已重启」
+// 部署收尾范围（G-AL / G-WH）：deploy-all.sh 实际调三支部署脚本，文档必须一起说到。
+// 漏写 Windows 边控端的表现是「有人以为那两台要手工更新」，或照着脚本自称的「已重启」
 // 把「装了但没跑」当上线证据汇报。
-test("deploy coverage in docs matches the three worker scripts the runner invokes", () => {
+test("deploy coverage in docs matches the worker scripts the runner invokes", () => {
   const runner = readFileSync(path.join(root, "scripts/deploy-all.sh"), "utf8");
-  for (const script of ["deploy-wsl.sh", "deploy-fn.sh", "deploy-pcwin.sh"]) {
+  for (const script of ["deploy-wsl.sh", "deploy-fn.sh", "deploy-win.sh"]) {
     assert.match(runner, new RegExp(`scripts/${script}`), `deploy-all.sh 未调用 scripts/${script}`);
   }
 
+  // Windows 边控端是**两台**（pc / hasee），共用 deploy-win.sh。文档只提一台就等于
+  // 把另一台漏出收尾范围 —— 2026-12-07 之前所有文档都只说 pc，hasee 装机时无人知道。
   const docs = {
     "AGENTS.md": readFileSync(path.join(root, "AGENTS.md"), "utf8"),
     ".claude/skills/ship/SKILL.md": readFileSync(path.join(root, ".claude/skills/ship/SKILL.md"), "utf8"),
@@ -73,21 +75,23 @@ test("deploy coverage in docs matches the three worker scripts the runner invoke
     ),
   };
   for (const [name, text] of Object.entries(docs)) {
-    assert.match(text, /pc-win/, `${name} 没提 pc-win（收尾范围写漏）`);
+    for (const node of ["pc", "hasee"]) {
+      assert.match(text, new RegExp(`\\b${node}\\b`), `${name} 没提 ${node}（收尾范围写漏）`);
+    }
   }
 
-  // pc-win 的启动必须被核对：脚本要取回进程 PID，取不到要明说「未确认在跑」。
+  // 边控端的启动必须被核对：脚本要取回进程 PID，取不到要明说「未确认在跑」。
   // （2026-11-07 之前它把 schtasks /run 与 Get-Process 的输出一起丢掉、还打「已重启」。）
-  const pcwin = readFileSync(path.join(root, "scripts/deploy-pcwin.sh"), "utf8");
-  assert.match(pcwin, /\$\(ssh[^\n]*Get-Process mindfs/, "deploy-pcwin.sh 没有取回进程 PID");
-  assert.match(pcwin, /未确认在跑/, "deploy-pcwin.sh 启动失败时没有如实说明");
+  const deploy = readFileSync(path.join(root, "scripts/deploy-win.sh"), "utf8");
+  assert.match(deploy, /Get-Process mindfs/, "deploy-win.sh 没有取回进程 PID");
+  assert.match(deploy, /未确认在跑/, "deploy-win.sh 启动失败时没有如实说明");
   // 只禁「丢掉 stdout」：`2>/dev/null` 是 ssh 的 stderr，合法；` >/dev/null` 才是把查询结果扔了。
   assert.doesNotMatch(
-    pcwin,
+    deploy,
     /Get-Process mindfs[^\n]*[^2\d]>\s*\/dev\/null/,
-    "deploy-pcwin.sh 又把进程查询结果丢掉了",
+    "deploy-win.sh 又把进程查询结果丢掉了",
   );
   for (const name of ["AGENTS.md", ".claude/skills/ship/SKILL.md"]) {
-    assert.match(docs[name], /findstr :7332/, `${name} 没写独立核对 pc-win 的判据`);
+    assert.match(docs[name], /findstr :7332/, `${name} 没写独立核对 pc 的判据`);
   }
 });

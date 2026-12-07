@@ -10,13 +10,13 @@ import (
 // update.Service.canAutoUpdate() 读的是 -X mindfs/server/internal/update.releaseManifestPublicKey，
 // 缺了它 canAutoUpdate() 恒 false，/api/app/update 永远返回「需要配置公钥」——
 // 症状只有「点更新什么都不发生」，日志里也只有一行 unsupported。2026-11-23 实测
-// pc-win 一直停在这个状态：deploy-pcwin.sh 的 ldflags 漏了这一行。
+// pc 一直停在这个状态：部署脚本的 ldflags 漏了这一行。
 //
-// 因此要求两条路径同源：build-all.sh 打所有平台的包，deploy-pcwin.sh 单独推 pc-win，
-// 两边都必须能在 MINDFS_RELEASE_PUBLIC_KEY 非空时注入同一个变量。
+// 因此要求两条路径同源：build-all.sh 打所有平台的包，deploy-win.sh 单独推 Windows
+// 边控端（pc / hasee 共用），两边都必须能在 MINDFS_RELEASE_PUBLIC_KEY 非空时注入同一个变量。
 func TestDeployScriptsInjectReleaseManifestKey(t *testing.T) {
 	const ldName = "mindfs/server/internal/update.releaseManifestPublicKey"
-	for _, script := range []string{"scripts/build-all.sh", "scripts/deploy-pcwin.sh"} {
+	for _, script := range []string{"scripts/build-all.sh", "scripts/deploy-win.sh"} {
 		body := readRepoFile(t, script)
 		if !strings.Contains(body, ldName) {
 			t.Fatalf("%s 没有注入 %s：这条路径上的二进制自更新会静默失效", script, ldName)
@@ -32,14 +32,14 @@ func TestDeployScriptsInjectReleaseManifestKey(t *testing.T) {
 	}
 }
 
-// TestWindowsDeployPassesGUIAndVersionFlags 钉 pc-win 交叉编译的两个既有事实：
+// TestWindowsDeployPassesGUIAndVersionFlags 钉 Windows 边控端交叉编译的两个既有事实：
 // Windows 上必须是 GUI 子系统（否则每个节点都挂一个黑框），版本号必须打进去
 // （否则 /api/app/update 拿 "dev" 比版本，永远认为自己是最新的）。
 func TestWindowsDeployPassesGUIAndVersionFlags(t *testing.T) {
-	body := readRepoFile(t, "scripts/deploy-pcwin.sh")
+	body := readRepoFile(t, "scripts/deploy-win.sh")
 	for _, want := range []string{"-H windowsgui", "-X main.version=$VERSION"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("deploy-pcwin.sh 缺少 %q", want)
+			t.Fatalf("deploy-win.sh 缺少 %q", want)
 		}
 	}
 }

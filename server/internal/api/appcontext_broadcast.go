@@ -165,6 +165,7 @@ func (s *AppContext) BroadcastAgentStatusChanged(agentName string) {
 			"current_model_id":                 status.CurrentModelID,
 			"current_mode_id":                  status.CurrentModeID,
 			"default_model_id":                 status.DefaultModelID,
+			"default_model_source":             status.DefaultModelSource,
 			"default_effort":                   status.DefaultEffort,
 			"default_fast_service":             status.DefaultFastService,
 			"supports_api_provider_switch":     status.SupportsAPIProviderSwitch,

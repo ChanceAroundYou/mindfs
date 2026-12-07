@@ -2,29 +2,11 @@ package usecase
 
 import (
 	"context"
-	"log"
-	"strings"
 	"time"
 
 	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/session"
 )
-
-// updateAgentRuntimeDefaults 把本轮最终生效的模型/档位写回 agent 默认值。
-// 只是把 SendMessage 里的内联分支搬出来，判定与日志文案不变。
-func (s *Service) updateAgentRuntimeDefaults(in SendMessageInput, resolvedModel, resolvedEffort, resolvedFastService string) {
-	if prefs := s.Registry.GetPreferences(); prefs != nil {
-		defaultModel := defaultModelForAgent(in.Agent, resolvedModel)
-		if changed, err := prefs.UpdateAgentDefaultsIfChanged(in.Agent, defaultModel, resolvedEffort, resolvedFastService); err != nil {
-			log.Printf("[preferences] agent_defaults.update.error agent=%s err=%v", strings.TrimSpace(in.Agent), err)
-		} else if changed {
-			log.Printf("[preferences] agent_defaults.update.done agent=%s model=%q effort=%q fast_service=%q", strings.TrimSpace(in.Agent), defaultModel, resolvedEffort, resolvedFastService)
-			if in.OnAgentDefaultsChanged != nil {
-				in.OnAgentDefaultsChanged(strings.TrimSpace(in.Agent))
-			}
-		}
-	}
-}
 
 // finishSendTurn 处理回合收尾：运行时成功/失败上报与会话卫生推进。
 func (s *Service) finishSendTurn(in SendMessageInput, current *session.Session, sendErr error, lastContextWindow agenttypes.ContextWindow) error {

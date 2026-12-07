@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -140,6 +142,11 @@ type SetupConfigMutation struct {
 	Path         []string
 	Value        any
 	OnlyIfAbsent bool
+	// Force 是「用户在向导里显式选择」的契约标记，供调用方/测试断言意图；
+	// ApplySetupConfigWithAddr 当前不读取它，实际是否覆盖由 OnlyIfAbsent 决定
+	//（显式路径传 OnlyIfAbsent=false）。保留该字段以免扩大调用面；若未来需要
+	// “即使 OnlyIfAbsent=true 也强制覆盖”的语义，再在 Apply 里消费它。
+	Force bool
 }
 
 // SetupConfigMutations 是安装器要写的全部键。抽成纯数据是为了能在 Linux 上验：
@@ -154,20 +161,103 @@ type SetupConfigMutation struct {
 //   - addr = "0.0.0.0:7331" 是**监听地址的唯一来源**：计划任务不再硬编码 --addr，
 //     服务、桌面壳、托盘都读这份配置。缺省 127.0.0.1:7331 只适合主控/一般 worker，
 //     边控端必须绑全网卡才能被其它节点访问。OnlyIfAbsent：升级时用户改过就保留。
-func SetupConfigMutations() []SetupConfigMutation {
+// SetupConfigMutations 生成安装器要写入的键。
+//
+// addr 是用户在安装向导里选择的本机监听地址；留空时退回到边控端默认 0.0.0.0:7331。
+// OnlyIfAbsent：升级时用户改过就保留。
+func SetupConfigMutations(addr string) []SetupConfigMutation {
+	if strings.TrimSpace(addr) == "" {
+		addr = "0.0.0.0:7331"
+	}
+	// 未显式传地址 = 默认填空位（升级保留用户值）。
 	return []SetupConfigMutation{
 		{Path: []string{"control_sync", "role"}, Value: "edge"},
 		{Path: []string{"update", "auto_install"}, Value: true},
-		{Path: []string{"addr"}, Value: "0.0.0.0:7331", OnlyIfAbsent: true},
+		{Path: []string{"addr"}, Value: addr, OnlyIfAbsent: true},
 	}
 }
 
+// SetupConfigMutationsExplicit 用户在安装向导里显式选择了监听地址：必须覆盖已有值。
+// addr 可以是裸端口（"7331"）或 host:port / :port，最终归一成 net.Listen 能吃的 host:port。
+func SetupConfigMutationsExplicit(addr string) ([]SetupConfigMutation, error) {
+	norm, err := NormalizeListenAddr(addr)
+	if err != nil {
+		return nil, err
+	}
+	return []SetupConfigMutation{
+		{Path: []string{"control_sync", "role"}, Value: "edge"},
+		{Path: []string{"update", "auto_install"}, Value: true},
+		{Path: []string{"addr"}, Value: norm, Force: true},
+	}, nil
+}
+
+// NormalizeListenAddr 把安装期收集的监听地址归一成 net.Listen 能吃的 host:port。
+// NSIS 向导只收集端口，用户也常手输裸数字；Go 侧必须兜底，否则 config.addr
+// 会变成 "7331"，服务 net.Listen("tcp","7331") 直接报 "missing port in address"。
+func NormalizeListenAddr(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("listen address is required")
+	}
+	// 裸数字 → 0.0.0.0:port（边控端必须绑全网卡才能被其它节点访问）
+	if port, err := strconv.Atoi(raw); err == nil {
+		if port <= 0 || port > 65535 {
+			return "", fmt.Errorf("invalid port %d", port)
+		}
+		return fmt.Sprintf("0.0.0.0:%d", port), nil
+	}
+	// :port
+	if strings.HasPrefix(raw, ":") {
+		portStr := strings.TrimPrefix(raw, ":")
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port <= 0 || port > 65535 {
+			return "", fmt.Errorf("invalid listen address %q", raw)
+		}
+		return fmt.Sprintf("0.0.0.0:%d", port), nil
+	}
+	// host:port
+	host, portStr, err := net.SplitHostPort(raw)
+	if err == nil {
+		port, perr := strconv.Atoi(portStr)
+		if perr != nil || port <= 0 || port > 65535 {
+			return "", fmt.Errorf("invalid listen address %q", raw)
+		}
+		if strings.TrimSpace(host) == "" {
+			host = "0.0.0.0"
+		}
+		// net.SplitHostPort 去掉了 IPv6 的方括号；net.Listen 需要 host:port，
+		// 所以 IPv6 host 必须补回 [host]，否则 "::1:7331" 会被当成“冒号太多”。
+		if strings.Contains(host, ":") {
+			return fmt.Sprintf("[%s]:%d", host, port), nil
+		}
+		return fmt.Sprintf("%s:%d", host, port), nil
+	}
+	return "", fmt.Errorf("invalid listen address %q", raw)
+}
+
+// SetupConfigMutations 无参版本，供旧调用方与测试使用（默认地址）。
+func SetupConfigMutationsDefault() []SetupConfigMutation {
+	return SetupConfigMutations("")
+}
+
 // ApplySetupConfig 把上面那组写入落到一个已解析的 JSON 对象上。
-//
-// 中间层不是对象（用户手写成字符串或数组）时**拒绝**而不是覆盖：那是用户自己的
-// 配置，静默改写等于把他的手写内容吞掉；而覆盖之后的下一次启动会静默回默认值。
 func ApplySetupConfig(doc map[string]any) error {
-	for _, m := range SetupConfigMutations() {
+	return ApplySetupConfigWithAddr(doc, "")
+}
+
+// ApplySetupConfigWithAddr 同 ApplySetupConfig，但允许安装器传入用户选择的监听地址。
+func ApplySetupConfigWithAddr(doc map[string]any, addr string) error {
+	var mutations []SetupConfigMutation
+	if strings.TrimSpace(addr) == "" {
+		mutations = SetupConfigMutations("")
+	} else {
+		mx, err := SetupConfigMutationsExplicit(addr)
+		if err != nil {
+			return err
+		}
+		mutations = mx
+	}
+	for _, m := range mutations {
 		if len(m.Path) == 0 {
 			return errors.New("empty config path")
 		}

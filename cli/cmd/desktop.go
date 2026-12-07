@@ -48,11 +48,12 @@ func desktopEntry(goos string, argCount int, desktop, serve, foreground, interna
 const desktopShellInitScript = "window.__MIND_FS_DESKTOP_SHELL__ = true;"
 
 type desktopShellConfig struct {
-	Addr     string
-	UseTLS   bool
-	NodeName string
-	StateDir string // <config-dir>/mindfs：窗口位置写在这里
-	LogPath  string // 服务日志；错误页要把它显示出来
+	Addr       string
+	UseTLS     bool
+	NodeName   string
+	StateDir   string // <config-dir>/mindfs：窗口位置写在这里
+	LogPath    string // 服务日志；错误页要把它显示出来
+	ConfigPath string // config.json；托盘“设置监听地址”写入这里
 }
 
 // title 必须始终包含产品名：Windows 的任务栏/Task View 用窗口标题当条目标签，

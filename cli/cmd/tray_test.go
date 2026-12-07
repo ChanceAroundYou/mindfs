@@ -116,16 +116,16 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 	}
 
 	// 托盘随套壳进程一起搬到登录会话：服务进程在 Session 0，图标根本不可见。
-	// 菜单项顺序固定，退出保持 101 —— 换 ID 等于把行为换到别的项上。
+	// 菜单只保留简单项；退出保持 101，设置监听地址用 108 —— 换 ID 等于把行为换到别的项上。
 	items := trayMenuItems(trayOptions{Role: "worker"})
 	want := []trayMenuItem{
 		{Label: "角色：运行节点", Disabled: true},
-		{ID: menuOpenWindowID, Label: "打开主界面"},
-		{ID: menuOpenConsoleID, Label: "打开身份控制台"},
+		{Separator: true},
+		{ID: menuOpenWindowID, Label: "打开 " + brand.Name(), Default: true},
 		{ID: menuOpenBrowserID, Label: "在浏览器中打开"},
+		{ID: menuSetAddrID, Label: "设置监听地址…"},
+		{Separator: true},
 		{ID: menuCheckUpdateID, Label: "检查更新"},
-		{ID: menuOpenDataDirID, Label: "打开数据目录"},
-		{ID: menuUninstallID, Label: "卸载 " + brand.Name()},
 		{ID: menuQuitID, Label: "退出"},
 	}
 	if len(items) != len(want) {
@@ -136,8 +136,17 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 			t.Fatalf("menu[%d] = %+v, want %+v", i, items[i], want[i])
 		}
 	}
-	if len(trayMenuItems(trayOptions{})) != len(want)-1 {
-		t.Fatal("unknown role must not add a menu label")
+	noRole := trayMenuItems(trayOptions{})
+	if len(noRole) != len(want)-2 {
+		t.Fatalf("unknown role must not add role label/separator, got %d: %v", len(noRole), noRole)
+	}
+	for _, item := range items {
+		if item.ID == menuOpenConsoleID {
+			t.Fatal("tray must not expose the old identity console entry")
+		}
+		if item.ID == menuOpenDataDirID || item.ID == menuUninstallID {
+			t.Fatalf("tray must only keep simple items, got unexpected id %d", item.ID)
+		}
 	}
 	for _, c := range []struct {
 		name string
@@ -151,6 +160,7 @@ func TestTrayMenuBelongsToDesktopShell(t *testing.T) {
 		{"open-data-dir", menuOpenDataDirID, 105},
 		{"uninstall", menuUninstallID, 106},
 		{"open-console", menuOpenConsoleID, 107},
+		{"set-addr", menuSetAddrID, 108},
 	} {
 		if c.got != c.want {
 			t.Fatalf("menu id %s = %d, want %d", c.name, c.got, c.want)

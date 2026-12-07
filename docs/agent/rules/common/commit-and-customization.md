@@ -71,5 +71,5 @@ go run ./scripts/scope-id claim docs/superpowers/plans/YYYY-MM-DD-xxx.md [--coun
 
 ## 收尾
 
-走 `ship` skill（`bash scripts/deploy-all.sh`）：门禁 → 提交推送 → 本机装 → 分发 WSL/fn/pc（Windows 边控端，旧称 pc-win）→ 对账。
+走 `ship` skill（`bash scripts/deploy-all.sh`）：门禁 → 提交推送 → 本机装 → 分发 WSL/fn/pc 与 hasee（两台 Windows 边控端，共用 `scripts/deploy-win.sh`）→ 对账。
 不要手搓 make/ssh 序列。

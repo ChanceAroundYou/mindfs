@@ -10,6 +10,7 @@ export type AgentStatus = {
   current_model_id?: string;
   current_mode_id?: string;
   default_model_id?: string;
+  default_model_source?: "user" | "config" | string;
   default_effort?: string;
   default_fast_service?: string;
   last_config_selection?: AgentLastConfigSelection;

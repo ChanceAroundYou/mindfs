@@ -78,7 +78,7 @@ export function ActionBar(props: ActionBarProps) {
     effort, setEffort,
     fastService, setFastService,
     longContext, setLongContext,
-    agents, setAgents, handleAgentRestart,
+    agents, setAgents, handleAgentRestart, handleExplicitModelSelect,
     shells, setShells,
     shell, setShell,
     serializedInput, setSerializedInput,
@@ -356,6 +356,7 @@ export function ActionBar(props: ActionBarProps) {
                 setLongContext={setLongContext}
                 setAgents={setAgents}
                 onAgentRestart={handleAgentRestart}
+                onExplicitModelSelect={handleExplicitModelSelect}
                 isSelectedAgentUnavailable={isSelectedAgentUnavailable}
                 setAgentSelectorOpen={setAgentSelectorOpen}
                 shell={shell}

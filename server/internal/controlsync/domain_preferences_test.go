@@ -19,8 +19,8 @@ func TestPreferencesDomainSnapshotOneRecordPerField(t *testing.T) {
 	if err := store.UpdateIdleSessionResourceReleaseHours(6); err != nil {
 		t.Fatalf("UpdateIdleSessionResourceReleaseHours: %v", err)
 	}
-	if _, err := store.UpdateAgentDefaultsIfChanged("claude", "sonnet", "low", ""); err != nil {
-		t.Fatalf("UpdateAgentDefaultsIfChanged: %v", err)
+	if err := store.SetAgentDefaultModel("claude", "sonnet"); err != nil {
+		t.Fatalf("SetAgentDefaultModel: %v", err)
 	}
 	recs, err := NewPreferencesDomain(store).Snapshot(context.Background())
 	if err != nil {
@@ -46,8 +46,8 @@ func TestPreferencesDomainApplyKeepsOtherFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStoreAt(source): %v", err)
 	}
-	if _, err := source.UpdateAgentDefaultsIfChanged("claude", "sonnet", "", ""); err != nil {
-		t.Fatalf("UpdateAgentDefaultsIfChanged: %v", err)
+	if err := source.SetAgentDefaultModel("claude", "sonnet"); err != nil {
+		t.Fatalf("SetAgentDefaultModel: %v", err)
 	}
 	target, err := preferences.NewStoreAt(targetDir)
 	if err != nil {

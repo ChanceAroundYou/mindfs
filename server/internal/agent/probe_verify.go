@@ -95,6 +95,11 @@ func modelInStatusModels(models []agenttypes.ModelInfo, id string) bool {
 	return false
 }
 
+// ModelInStatusModels 判断 id 是否在当前模型目录内（含 [1m] / 家族等价）。
+func ModelInStatusModels(status Status, id string) bool {
+	return modelInStatusModels(status.Models, id)
+}
+
 func firstSelectableModelID(models []agenttypes.ModelInfo) string {
 	for _, model := range models {
 		id := strings.TrimSpace(model.ID)

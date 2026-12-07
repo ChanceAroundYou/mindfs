@@ -13,6 +13,26 @@ func (s *session) resolveClaudeModelArg(model string) string {
 	return ResolveClaudeModelArg(model, claudeEffectiveEnv(s.baseEnv, s.rootPath))
 }
 
+// RuntimeDefaults 报告 provider 配置解析出的默认模型：未显式传模型时实际使用的那个。
+// 探针用它填充 status.DefaultModelID，避免把目录第一个模型（opus）当成默认。
+func (s *session) RuntimeDefaults(context.Context) (types.RuntimeDefaults, error) {
+	return types.RuntimeDefaults{Model: s.ConfiguredDefaultModel()}, nil
+}
+
+// ConfiguredDefaultModel 解析当前会话环境下的配置默认模型：
+// ANTHROPIC_MODEL 显式钉住时就是它；否则用 ANTHROPIC_DEFAULT_MODEL；
+// 两者都没有时返回空串，交给目录里的 default 条目表达。
+func (s *session) ConfiguredDefaultModel() string {
+	env := claudeEffectiveEnv(s.baseEnv, s.rootPath)
+	if model := ResolveClaudeModelArg("default", env); model != "" && !strings.EqualFold(model, "default") {
+		return strip1MSuffix(model)
+	}
+	if model := strings.TrimSpace(envLookup(env, "ANTHROPIC_DEFAULT_MODEL")); model != "" {
+		return strip1MSuffix(model)
+	}
+	return ""
+}
+
 func isHiddenClaudeModel(value, displayName, description string) bool {
 	joined := strings.ToLower(strings.TrimSpace(value) + " " + strings.TrimSpace(displayName) + " " + strings.TrimSpace(description))
 	if strings.Contains(joined, "sonnet") && (strings.Contains(joined, "4.5") || strings.Contains(joined, "4-5")) {

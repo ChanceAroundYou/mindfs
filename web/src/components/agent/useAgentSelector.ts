@@ -18,6 +18,8 @@ export type AgentSelectorProps = {
   fastService?: "" | "on" | "off";
   agents: AgentStatus[];
   onAgentChange: (agent: string, model?: string) => void;
+  /** 用户在选择器里显式点选模型（区别于切换 agent 时带上的既有模型）。 */
+  onExplicitModelSelect?: (agent: string, model: string) => void;
   onModeChange?: (mode?: string) => void;
   onEffortChange?: (effort?: string) => void;
   onLongContextChange?: (enabled: boolean) => void;
@@ -43,6 +45,7 @@ export function useAgentSelector({
   fastService = "",
   agents,
   onAgentChange,
+  onExplicitModelSelect,
   onModeChange,
   onEffortChange,
   onLongContextChange,
@@ -280,8 +283,13 @@ export function useAgentSelector({
   ]);
 
   const handleAgentSelect = useCallback(
-    (newAgent: string, nextModel?: string) => {
+    (newAgent: string, nextModel?: string, explicitModel = false) => {
       onAgentChange(newAgent, nextModel);
+      // 只有用户直接点选模型时才把它记为 agent 默认；切 agent 时带上的
+      // 既有模型不是显式选择，不能改写默认。
+      if (explicitModel) {
+        onExplicitModelSelect?.(newAgent, String(nextModel ?? ""));
+      }
       setIsOpen(false);
       setSubmenuAgent(null);
       setErrorAgent(null);
@@ -290,7 +298,7 @@ export function useAgentSelector({
       setEffortSectionExpanded(false);
       setServiceTierSectionExpanded(false);
     },
-    [onAgentChange],
+    [onAgentChange, onExplicitModelSelect],
   );
 
   const handleAgentRowClick = useCallback(

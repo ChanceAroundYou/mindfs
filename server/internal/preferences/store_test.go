@@ -97,36 +97,74 @@ func TestNewProjectMetaLocationDefaultAndPersist(t *testing.T) {
 	}
 }
 
-func TestApplyAgentDefaultsStaleModelFallback(t *testing.T) {
+func TestApplyAgentDefaultsModelSource(t *testing.T) {
 	models := []agenttypes.ModelInfo{
 		{ID: "default"},
-		{ID: "d4p"},
-		{ID: "d4"},
+		{ID: "sonnet"},
+		{ID: "haiku"},
 	}
-	statuses := []agent.Status{{Name: "claude", DefaultModelID: "of", Models: models}}
+	statuses := []agent.Status{{Name: "claude", DefaultModelID: "sonnet", Models: models}}
 
-	// 过期默认模型（of，provider 切换前遗留）回退到目录第一个非 default。
+	// 用户显式选择过的模型覆盖 provider 默认，并标记来源。
 	store := &Store{
 		path: filepath.Join(t.TempDir(), preferencesFileName),
 		data: UserPreferences{Agents: map[string]AgentDefaults{
-			"claude": {Model: "of"},
+			"claude": {Model: "haiku", ModelSource: AgentDefaultSourceUser},
 		}},
 	}
 	out := store.ApplyAgentDefaults(statuses)
-	if out[0].DefaultModelID != "d4p" {
-		t.Fatalf("stale default = %q, want d4p", out[0].DefaultModelID)
+	if out[0].DefaultModelID != "haiku" || out[0].DefaultModelSource != AgentDefaultSourceUser {
+		t.Fatalf("user default = %q/%q, want haiku/user", out[0].DefaultModelID, out[0].DefaultModelSource)
 	}
 
-	// 目录内模型保持，不被回退。
-	validStore := &Store{
+	// 历史版本写入的 Model 没有来源标记，必须忽略，保留 provider 默认。
+	legacyStore := &Store{
 		path: filepath.Join(t.TempDir(), preferencesFileName),
 		data: UserPreferences{Agents: map[string]AgentDefaults{
-			"claude": {Model: "d4p"},
+			"claude": {Model: "haiku"},
 		}},
 	}
-	out = validStore.ApplyAgentDefaults(statuses)
-	if out[0].DefaultModelID != "d4p" {
-		t.Fatalf("valid default = %q, want d4p", out[0].DefaultModelID)
+	out = legacyStore.ApplyAgentDefaults(statuses)
+	if out[0].DefaultModelID != "sonnet" || out[0].DefaultModelSource != AgentDefaultSourceConfig {
+		t.Fatalf("legacy default = %q/%q, want sonnet/config", out[0].DefaultModelID, out[0].DefaultModelSource)
+	}
+
+	// 显式设置但模型已不在当前目录（provider 切换后），回退到目录第一个可选模型。
+	staleStore := &Store{
+		path: filepath.Join(t.TempDir(), preferencesFileName),
+		data: UserPreferences{Agents: map[string]AgentDefaults{
+			"claude": {Model: "of", ModelSource: AgentDefaultSourceUser},
+		}},
+	}
+	out = staleStore.ApplyAgentDefaults(statuses)
+	if out[0].DefaultModelID != "sonnet" {
+		t.Fatalf("stale default = %q, want sonnet", out[0].DefaultModelID)
+	}
+}
+
+func TestSetAgentDefaultModelPersistAndClear(t *testing.T) {
+	path := filepath.Join(t.TempDir(), preferencesFileName)
+	store := &Store{path: path, data: UserPreferences{Agents: map[string]AgentDefaults{}}}
+	if err := store.SetAgentDefaultModel(" claude ", " haiku "); err != nil {
+		t.Fatalf("SetAgentDefaultModel: %v", err)
+	}
+
+	reloaded := &Store{path: path, data: UserPreferences{Agents: map[string]AgentDefaults{}}}
+	if err := reloaded.load(); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	got := reloaded.data.Agents["claude"]
+	if got.Model != "haiku" || got.ModelSource != AgentDefaultSourceUser {
+		t.Fatalf("persisted = %#v, want haiku/user", got)
+	}
+
+	// 空值清除显式选择，来源随之清空。
+	if err := reloaded.SetAgentDefaultModel("claude", ""); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	got = reloaded.data.Agents["claude"]
+	if got.Model != "" || got.ModelSource != "" {
+		t.Fatalf("cleared = %#v, want empty", got)
 	}
 }
 

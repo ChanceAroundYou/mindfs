@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# 代码变更收尾：提交 → 推送 → 本机编译安装 → 推送产物到两个 worker 与 pc 边控端 → 对账。
+# 代码变更收尾：提交 → 推送 → 本机编译安装 → 推送产物到两个 worker 与 Windows 边控端 → 对账。
 #
-# 角色口径（见 docs/AGENTS.md）：本机 controller，wsl/fn worker，pc edge。
+# 角色口径（见 docs/AGENTS.md）：本机 controller，wsl/fn worker，pc 与 hasee edge。
 # 旧的 role=control / control_sync.role=edge 会在启动时归一，不是第二条轴。
 #
 # 用法:
 #   bash scripts/deploy-all.sh                 # 提交已在 main，直接走推送+部署
 #   bash scripts/deploy-all.sh -m "fix: 说明"  # 先把工作区改动提交到 main 再走
 #   bash scripts/deploy-all.sh --no-restart    # 只推产物+安装，不重启 worker
+#
+# 环境变量:
+#   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
 #
 # 分工（见 AGENTS.md）：本机 system 单元，sudo restart 只能由用户执行，脚本只装好并提示；
 # WSL 与 fn 都是 user 单元、**没有源码库**，只接收本机构建好的产物，脚本直接重启它们。
@@ -24,7 +27,7 @@ PC_HOST="${MINDFS_PC_HOST:-pc}"
 STAGE=".mindfs-deploy"   # worker 上的暂存目录（相对 $HOME），装完即删
 
 usage() {
-  sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -136,8 +139,13 @@ bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "WSL 部署失败"
 step "部署 fn"
 bash "$ROOT/scripts/deploy-fn.sh" "$VERSION" || die "fn 部署失败"
 
-step "部署 pc-win"
-bash "$ROOT/scripts/deploy-pcwin.sh" "$VERSION" || die "pc-win 部署失败"
+step "部署 Windows 边控端"
+# pc 与 hasee 共用 scripts/deploy-win.sh，节点由第二个参数区分。
+# 想临时只发一台：MINDFS_WIN_NODES=pc bash scripts/deploy-all.sh
+# 装不上的节点一律 die —— 「有一台没更新」和「全部更新完」在报告里必须分得清。
+for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
+  bash "$ROOT/scripts/deploy-win.sh" "$VERSION" "$win_node" || die "$win_node 部署失败"
+done
 
 # ── 6. 对账：本机服务的 bundle ──
 # WSL 是纯 worker 节点，按设计不提供前端（GET / 是 403，StaticDir 为空），没有 bundle
@@ -156,32 +164,45 @@ else
   echo "    \033[33m! 本机服务的 bundle 与刚装的不一致，刷新页面/稍后重试再确认\033[0m"
 fi
 
-# ── 6b. 角色报告：只读四端 /health，异常只告警 ──
+# ── 6b. 角色报告：只读各端 /health，异常只告警 ──
 # 三角色字符串漂移（旧主控还报 control、worker 漏配）不该让一次发布失败；
 # 失败的判据仍然只有门禁与部署步骤。这里只把实际角色打出来供人工核对。
 step "角色报告（只告警，不阻断）"
 report_role() {
-  local name="$1" host="$2" port="$3" expected="$4" raw role
-  if [[ -n "$host" ]]; then
-    raw="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" \
-      "curl -fsS -m 5 http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
-  else
-    raw="$(curl -fsS -m 5 "http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
-  fi
-  role="$(printf '%s' "$raw" | grep -oE '"role"[[:space:]]*:[[:space:]]*"[^"]+"' \
-    | head -1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
+  local name="$1" host="$2" ports="$3" expected="$4" raw role
+  # ports 是**候选端口列表**而不是单个端口：pc 的计划任务仍带 --addr 0.0.0.0:7332，
+  # hasee 用 config 的 7331。写死一个就会有一台永远报「取不到」——
+  # 2026-12-07 实测 pc 一直如此，被当成「不影响发布」的噪声忽略掉了。
+  for port in $ports; do
+    if [[ -n "$host" ]]; then
+      raw="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" \
+        "curl -fsS -m 5 http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
+    else
+      raw="$(curl -fsS -m 5 "http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
+    fi
+    role="$(printf '%s' "$raw" | grep -oE '"role"[[:space:]]*:[[:space:]]*"[^"]+"' \
+      | head -1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
+    [[ -n "$role" ]] && break
+  done
   if [[ -z "$role" ]]; then
     warn "$name: /health.role 取不到（不影响发布）"
   elif [[ "$role" != "$expected" ]]; then
     warn "$name: role=$role，预期 $expected（不影响发布）"
   else
-    ok "$name: role=$role"
+    ok "$name: role=$role（端口 $port）"
   fi
 }
-report_role "本机" "" 7331 controller
-report_role "wsl" "$WSL_HOST" 7331 worker
-report_role "fn" "$FN_HOST" 7331 worker
-report_role "pc" "$PC_HOST" 7331 edge
+report_role "本机" "" "7331" controller
+report_role "wsl" "$WSL_HOST" "7331" worker
+report_role "fn" "$FN_HOST" "7331" worker
+for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
+  case "$win_node" in
+    pc)    win_host="$PC_HOST" ;;
+    hasee) win_host="${MINDFS_HASEE_HOST:-hasee}" ;;
+    *)     warn "$win_node: 不在节点表里，跳过角色报告"; continue ;;
+  esac
+  report_role "$win_node" "$win_host" "7331 7332" edge
+done
 
 # ── 7. 本机重启：只能由用户执行 ──
 echo

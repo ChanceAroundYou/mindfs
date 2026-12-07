@@ -225,11 +225,12 @@ func main() {
 			nodeName, _ = os.Hostname()
 		}
 		if err := runDesktopShell(desktopShellConfig{
-			Addr:     cmdAddr,
-			UseTLS:   cmdTLS,
-			NodeName: nodeName,
-			StateDir: stateDir,
-			LogPath:  logPath,
+			Addr:       cmdAddr,
+			UseTLS:     cmdTLS,
+			NodeName:   nodeName,
+			StateDir:   stateDir,
+			LogPath:    logPath,
+			ConfigPath: effectiveConfigPath(*configFlag),
 		}); err != nil {
 			fmt.Fprintln(os.Stderr, err.Error())
 			os.Exit(1)
@@ -240,21 +241,7 @@ func main() {
 	if !internalRestart && !*restart && serverRunning(cmdAddr, cmdTLS) {
 		requireReadConfig()
 		fmt.Fprintf(os.Stdout, "server already running on %s, reusing existing process\n", cmdAddr)
-		rootID := ""
-		if hasRootArg {
-			absRoot, err = filepath.Abs(root)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootInfo, err := addManagedDir(cmdAddr, cmdTLS, absRoot)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootID = rootInfo.ID
-			fmt.Fprintln(os.Stdout, "added managed directory:", rootInfo.RootPath)
-		}
+		rootID := resolveManagedRootID(hasRootArg, root, cmdAddr, cmdTLS, nil)
 		if !internalAutoStart {
 			if err := openTarget(cmdAddr, cmdTLS, rootID); err != nil {
 				reportOpenTargetError(os.Stderr, err)
@@ -356,22 +343,8 @@ func main() {
 		if err := waitForServer(*addr, *tlsFlag, 8*time.Second); err != nil {
 			startServiceBootFailure(startupBoot, fmt.Errorf("wait for server: %w", err))
 		}
-		rootID := ""
 		fmt.Fprintln(os.Stdout, "mindfs service started")
-		if hasRootArg {
-			absRoot, err = filepath.Abs(root)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootInfo, err := addManagedDir(*addr, *tlsFlag, absRoot)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err.Error())
-				os.Exit(1)
-			}
-			rootID = rootInfo.ID
-			fmt.Fprintln(os.Stdout, "added managed directory:", rootInfo.RootPath)
-		}
+		rootID := resolveManagedRootID(hasRootArg, root, *addr, *tlsFlag, nil)
 		if err := openTarget(*addr, *tlsFlag, rootID); err != nil {
 			reportOpenTargetError(os.Stderr, err)
 		}
@@ -468,23 +441,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, rollbackStartupFailure(startupBoot, startupReady, err).Error())
 		os.Exit(1)
 	}
-	rootID := ""
-	if hasRootArg {
-		absRoot, err = filepath.Abs(root)
-		if err != nil {
-			cancel()
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		rootInfo, err := addManagedDir(*addr, *tlsFlag, absRoot)
-		if err != nil {
-			cancel()
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
-		rootID = rootInfo.ID
-		fmt.Fprintln(os.Stdout, "added managed directory:", rootInfo.RootPath)
-	}
+	rootID := resolveManagedRootID(hasRootArg, root, *addr, *tlsFlag, cancel)
 
 	if !internalRestart && !internalAutoStart && (*foreground || !daemonMode) {
 		if err := openTarget(*addr, *tlsFlag, rootID); err != nil {

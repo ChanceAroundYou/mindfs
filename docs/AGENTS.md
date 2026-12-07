@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `controller` | 主控 | 权威控制面 + 前端 + 数据面 + relay hub + 节点登记 | **本机**（`home`，127.0.0.1:7331） |
 | `worker` | 运行节点 | 仅数据面、可拨出 relay；控制面与静态资源一律 403 | **wsl / fn**（7331） |
-| `edge` | 边控 | 前端 + 控制面副本/代理 + 数据面、可拨出 relay、可被提升 | **pc**（Windows 边控端，监听 config.addr，缺省 0.0.0.0:7331） |
+| `edge` | 边控 | 前端 + 控制面副本/代理 + 数据面、可拨出 relay、可被提升 | **pc / hasee**（Windows 边控端，缺省 0.0.0.0:7331） |
 
 一个账户最多一台 controller。worker 可拨 relay 收任务，但不因此获得控制面；edge 的副本
 不是第二份真相。前端只读 `/health.role` 判角色，不能用 `GET /` 403 推断。
@@ -22,12 +22,32 @@
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `pc-wsl` | `worker` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `fn` | `worker` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端（旧称 pc-win） | `ssh pc` → 宿主 / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `config.addr`（安装器写 `0.0.0.0:7331`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-pcwin.sh` |
+| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 `小哭包` / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | 计划任务 `--addr 0.0.0.0:7332`（旧注册，压过 config.addr） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-win.sh` |
+| **hasee** | 另一台 Windows 边控端（2026-12-07 装机） | `ssh hasee` → `粘粘包` / `hasee` | `edge` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上；`scripts/deploy-win.sh <VERSION> hasee` |
 
 「本机」不是 PC：**PC = WSL 所在的 Windows 物理机**（`ssh pc` → 宿主；`ssh wsl` → WSL）。
-pc 是边控端，不是 worker：控制面请求经配对通道到主控，但分发路径与两个 worker 相同
-（本机编译产物 + ssh 安装），Windows 上没有源码库。pc「装上了」与「在跑」是两件事，
-`deploy-pcwin.sh` 取不到 PID 就明写「未确认」。
+`/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`。
+pc 与 hasee 是边控端，不是 worker：控制面请求经配对通道到主控，但分发路径与两个 worker
+相同（本机编译产物 + ssh 安装），Windows 上没有源码库。「装上了」与「在跑」是两件事，
+`deploy-win.sh` 取不到 PID 就明写「未确认」。
+
+### Windows 边控端的部署参数化
+
+`scripts/deploy-win.sh [VERSION] [NODE]` 由 pc 与 hasee 共用（旧名 `deploy-pcwin.sh`，
+2026-12-07 改名并参数化）。脚本里**刻意不登记任何节点专属常量**：
+
+- 安装目录从节点自己读 —— `HKCU\Software\MindFS` 的 `InstallDir`（安装器写的），
+  读不到才回落到 `%LOCALAPPDATA%\Programs\mindfs`。pc 装的是 `...\Programs\MindFS`、
+  hasee 是 `...\Programs\mindfs`，拼出来的第三种拼法谁都不认识。
+- 监听端口从进程实读（`Get-NetTCPConnection -State Listen`），不写死。pc 的计划任务
+  还带着 `--addr 0.0.0.0:7332`，flag 压过 config，写死 7331 就永远探错端口、
+  打出假的「首页 unreachable」。
+- 节点表只登记 ssh 别名（`MINDFS_PC_HOST` / `MINDFS_HASEE_HOST` 可覆盖），
+  `deploy-all.sh` 按 `MINDFS_WIN_NODES`（缺省 `pc hasee`）逐台部署。
+
+新增一台 Windows 边控端：先用 `scripts/windows-installer/` 装机并配对，再在
+`deploy-win.sh` 的 `win_node_host` 里加一行别名。`web/tests/win-helper.test.mjs`
+钉住「脚本里没有节点专属常量」这条，加常量会红。
 
 ## 旧配置兼容映射
 
@@ -47,7 +67,7 @@ pc 是边控端，不是 worker：控制面请求经配对通道到主控，但�
 ## 运维要点（未改硬边界）
 
 - 回环身份控制台在 `http://127.0.0.1:<port>/local/`；带部署前缀的构建（生产四端都是 `/mindfs`）是 `http://127.0.0.1:<port>/<prefix>/local/`。worker 也提供，与静态 UI 无关。
-- 本机重启仍**只由用户执行**：`sudo systemctl restart mindfs`。WSL / fn 的 user 单元与 pc 的计划任务可由 Agent 重启。
+- 本机重启仍**只由用户执行**：`sudo systemctl restart mindfs`。WSL / fn 的 user 单元与 pc / hasee 的计划任务可由 Agent 重启。
 - WSL 与 fn 没有源码库，永远别在 worker 上编译；唯一分发路径是 `bash scripts/deploy-all.sh`，不推 `web/dist`。
 - 本机是否真的跑着新二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `/mindfs/api/app/update` 的 `current_version` 一致。
 - 完整能力矩阵、控制面路由、交接状态机与 profile 切换见 [`multi-node-control-plane.md`](multi-node-control-plane.md)。

@@ -55,6 +55,7 @@ export type LocalIdentityPanelState = {
   role: NormalizedNodeRole;
   profileName: string;
   controllerURL: string;
+  consoleHref: string;
   lastError: string;
   explicit: boolean;
   busy: boolean;
@@ -174,6 +175,7 @@ export function useLocalIdentityPanel(): LocalIdentityPanelState {
     role,
     profileName,
     controllerURL,
+    consoleHref: appPath("/local/"),
     lastError,
     explicit,
     busy,

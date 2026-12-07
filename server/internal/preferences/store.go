@@ -104,8 +104,17 @@ type SessionNamingDefaults struct {
 	Disabled bool   `json:"disabled,omitempty"`
 }
 
+const (
+	// AgentDefaultSourceUser 标记 model 来自用户在界面上的显式选择。
+	// 只有这个来源的 model 会覆盖 provider 解析出的默认模型；历史自动写回
+	// （无来源）的值一律忽略，避免「最近一次用过的模型」被当成默认。
+	AgentDefaultSourceUser   = "user"
+	AgentDefaultSourceConfig = "config"
+)
+
 type AgentDefaults struct {
 	Model               string               `json:"model,omitempty"`
+	ModelSource         string               `json:"model_source,omitempty"`
 	Effort              string               `json:"effort,omitempty"`
 	FastService         string               `json:"fast_service,omitempty"`
 	LastConfigSelection *LastConfigSelection `json:"last_config_selection,omitempty"`
@@ -177,17 +186,17 @@ func (s *Store) load() error {
 	return nil
 }
 
-func (s *Store) UpdateAgentDefaultsIfChanged(agentName, model, effort, fastService string) (bool, error) {
+// SetAgentDefaultModel 记录用户在界面上显式选择的模型。
+// model 为空表示清除显式选择，回到 provider 配置解析出的默认。
+func (s *Store) SetAgentDefaultModel(agentName, model string) error {
 	if s == nil {
-		return false, nil
+		return nil
 	}
 	agentName = strings.TrimSpace(agentName)
-	if agentName == "" {
-		return false, nil
-	}
 	model = strings.TrimSpace(model)
-	effort = strings.TrimSpace(effort)
-	fastService = strings.TrimSpace(fastService)
+	if agentName == "" {
+		return errors.New("agent required")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -195,24 +204,17 @@ func (s *Store) UpdateAgentDefaultsIfChanged(agentName, model, effort, fastServi
 		s.data.Agents = map[string]AgentDefaults{}
 	}
 	next := s.data.Agents[agentName]
-	if model != "" {
-		next.Model = model
+	next.Model = model
+	if model == "" {
+		next.ModelSource = ""
+	} else {
+		next.ModelSource = AgentDefaultSourceUser
 	}
-	if effort != "" {
-		next.Effort = effort
-	}
-	if fastService != "" {
-		next.FastService = fastService
-	}
-	current := s.data.Agents[agentName]
-	if current.Model == next.Model && current.Effort == next.Effort && current.FastService == next.FastService {
-		return false, nil
+	if current := s.data.Agents[agentName]; current.Model == next.Model && current.ModelSource == next.ModelSource {
+		return nil
 	}
 	s.data.Agents[agentName] = next
-	if err := s.saveLocked(); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.saveLocked()
 }
 
 func (s *Store) UpdateAgentLastConfigSelection(agentName string, selection LastConfigSelection) error {
@@ -373,9 +375,6 @@ func (s *Store) ApplyAgentDefaults(statuses []agent.Status) []agent.Status {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if len(s.data.Agents) == 0 {
-		return statuses
-	}
 	out := append([]agent.Status(nil), statuses...)
 	for i := range out {
 		defaults := s.data.Agents[strings.TrimSpace(out[i].Name)]
@@ -384,12 +383,14 @@ func (s *Store) ApplyAgentDefaults(statuses []agent.Status) []agent.Status {
 		if len(defaults.CustomModels) > 0 {
 			out[i].Models = mergeCustomModels(out[i].Models, defaults.CustomModels)
 		}
-		if defaults.Model != "" {
-			out[i].DefaultModelID = defaults.Model
-			// 过期默认模型回归：provider 切换（cc-switch）后旧模型（of/os 等）
-			// 不在当前网关目录内，回退到目录模型避免新建会话直接 400。
-			// 存储保留原值，切回原 provider 时自动恢复。
-			out[i] = agent.SanitizeDefaultModelID(out[i])
+		// 只有用户在界面显式选择过的模型才覆盖 provider 解析出的默认。
+		// 历史版本每回合把「最近一次用过的模型」写进 Model（无 ModelSource），
+		// 这类值必须忽略，否则默认模型会随会话漂移。
+		if defaults.ModelSource == AgentDefaultSourceUser {
+			if model := strings.TrimSpace(defaults.Model); model != "" && agent.ModelInStatusModels(out[i], model) {
+				out[i].DefaultModelID = model
+				out[i].DefaultModelSource = AgentDefaultSourceUser
+			}
 		}
 		if defaults.Effort != "" {
 			out[i].DefaultEffort = defaults.Effort
@@ -399,6 +400,13 @@ func (s *Store) ApplyAgentDefaults(statuses []agent.Status) []agent.Status {
 		}
 		if defaults.LastConfigSelection != nil {
 			out[i].LastConfigSelection = *defaults.LastConfigSelection
+		}
+		// 过期默认模型回归：provider 切换（cc-switch）后旧模型（of/os 等）
+		// 不在当前网关目录内，回退到目录模型避免新建会话直接 400。
+		// 用户显式设置的存储保留，切回原 provider 时自动恢复。
+		out[i] = agent.SanitizeDefaultModelID(out[i])
+		if out[i].DefaultModelSource == "" && strings.TrimSpace(out[i].DefaultModelID) != "" {
+			out[i].DefaultModelSource = AgentDefaultSourceConfig
 		}
 	}
 	return out

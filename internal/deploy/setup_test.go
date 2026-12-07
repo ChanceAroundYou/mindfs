@@ -3,7 +3,9 @@ package deploy
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -370,6 +372,242 @@ func TestApplySetupConfigAddr(t *testing.T) {
 	}
 	if upgrade["addr"] != "10.0.0.5:7000" {
 		t.Fatalf("upgrade overwrote user addr: %#v", upgrade["addr"])
+	}
+}
+
+// NormalizeListenAddr 把安装向导收集的监听地址归一成 net.Listen 能吃的形式。
+// 裸数字原样写进 config.addr 会让服务启动时报 "missing port in address"，
+// 而安装器本身看起来是成功的 —— 下面每条都是当前实现的实际输出。
+func TestNormalizeListenAddr(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "bare port binds all interfaces", in: "7331", want: "0.0.0.0:7331"},
+		{name: "surrounding whitespace trimmed", in: "  7331  ", want: "0.0.0.0:7331"},
+		{name: "colon port binds all interfaces", in: ":7331", want: "0.0.0.0:7331"},
+		{name: "colon port with whitespace", in: " :7331 ", want: "0.0.0.0:7331"},
+		{name: "empty host falls back to all interfaces", in: "[]:7331", want: "0.0.0.0:7331"},
+		{name: "ipv4 wildcard kept", in: "0.0.0.0:7331", want: "0.0.0.0:7331"},
+		{name: "ipv4 loopback kept", in: "127.0.0.1:7331", want: "127.0.0.1:7331"},
+		{name: "hostname kept", in: "localhost:7331", want: "localhost:7331"},
+		{name: "bracketed ipv6 loopback keeps brackets", in: "[::1]:7331", want: "[::1]:7331"},
+		{name: "bracketed ipv6 wildcard keeps brackets", in: "[::]:7331", want: "[::]:7331"},
+	}
+	for _, c := range cases {
+		got, err := NormalizeListenAddr(c.in)
+		if err != nil {
+			t.Fatalf("%s: NormalizeListenAddr(%q) returned error %v, want %q", c.name, c.in, err, c.want)
+		}
+		if got != c.want {
+			t.Fatalf("%s: NormalizeListenAddr(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
+// 空的、非数字的、越界的端口和多余冒号必须在写入 config 前拒绝：
+// 放过去就是一份 net.Listen 根本绑不上的配置，失败要等到服务启动才暴露。
+func TestNormalizeListenAddrRejectsInvalid(t *testing.T) {
+	for _, in := range []string{
+		"", "   ", "abc", "70000", "0", ":0", ":70000", "1:2:3", "0.0.0.0:abc", "127.0.0.1:", "::1",
+	} {
+		if got, err := NormalizeListenAddr(in); err == nil {
+			t.Fatalf("NormalizeListenAddr(%q) = %q, want error", in, got)
+		}
+	}
+}
+
+// 方括号 IPv6 必须保留：net.SplitHostPort 会去掉方括号，但 net.Listen 需要
+// host:port 形式，IPv6 host 不补回方括号就会变成 "too many colons in address"。
+// 这里既断言归一化字符串，也真跑 net.Listen 证明产物可用（不占用 7331）。
+func TestNormalizeListenAddrIPv6BracketsPreservedAndListenable(t *testing.T) {
+	// 先在 ::1 上拿一个临时端口（不占用 7331），再用同一端口验证 NormalizeListenAddr
+	// 产出的字符串可直接被 net.Listen 使用。若本机无 IPv6 栈，则回退到 127.0.0.1
+	// 验证归一化产物可 Listen，并记录环境限制。
+	probe, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("probe listen on [::1]:0 failed with format error: %v", err)
+		}
+		// 环境无 IPv6：至少证明归一化后的 IPv6 字符串格式正确，且 IPv4 路径可 Listen。
+		got, nerr := NormalizeListenAddr("[::1]:7331")
+		if nerr != nil {
+			t.Fatalf("NormalizeListenAddr([::1]:7331): %v", nerr)
+		}
+		if got != "[::1]:7331" {
+			t.Fatalf("NormalizeListenAddr([::1]:7331) = %q, want %q", got, "[::1]:7331")
+		}
+		gotW, nerr := NormalizeListenAddr("[::]:7331")
+		if nerr != nil {
+			t.Fatalf("NormalizeListenAddr([::]:7331): %v", nerr)
+		}
+		if gotW != "[::]:7331" {
+			t.Fatalf("NormalizeListenAddr([::]:7331) = %q, want %q", gotW, "[::]:7331")
+		}
+		ln4, err4 := net.Listen("tcp", "127.0.0.1:0")
+		if err4 != nil {
+			t.Fatalf("fallback ipv4 listen failed: %v", err4)
+		}
+		ln4.Close()
+		t.Logf("ipv6 listen unavailable on this host (%v); verified IPv6 bracket format and ipv4 listenability", err)
+		return
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	probe.Close()
+
+	in := fmt.Sprintf("[::1]:%d", port)
+	got, err := NormalizeListenAddr(in)
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr(%s): %v", in, err)
+	}
+	if got != in {
+		t.Fatalf("NormalizeListenAddr(%s) = %q, want %q", in, got, in)
+	}
+
+	ln, err := net.Listen("tcp", got)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("normalized IPv6 addr not listenable (brackets lost): %v", err)
+		}
+		t.Fatalf("net.Listen(%q): %v", got, err)
+	}
+	ln.Close()
+
+	// 也覆盖通配 IPv6（格式断言；listen 可能因环境受限）。
+	gotWildcard, err := NormalizeListenAddr("[::]:7331")
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr([::]:7331): %v", err)
+	}
+	if gotWildcard != "[::]:7331" {
+		t.Fatalf("NormalizeListenAddr([::]:7331) = %q, want %q", gotWildcard, "[::]:7331")
+	}
+	probe2, err := net.Listen("tcp", "[::]:0")
+	if err != nil {
+		t.Logf("wildcard ipv6 listen unavailable on this host (%v); format already asserted", err)
+		return
+	}
+	port2 := probe2.Addr().(*net.TCPAddr).Port
+	probe2.Close()
+	in2 := fmt.Sprintf("[::]:%d", port2)
+	got2, err := NormalizeListenAddr(in2)
+	if err != nil {
+		t.Fatalf("NormalizeListenAddr(%s): %v", in2, err)
+	}
+	ln2, err := net.Listen("tcp", got2)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many colons") {
+			t.Fatalf("normalized wildcard IPv6 addr not listenable (brackets lost): %v", err)
+		}
+		t.Fatalf("net.Listen(%q): %v", got2, err)
+	}
+	ln2.Close()
+}
+
+// 向导显式选了端口：addr 归一化后必须覆盖写入，并带上 role=edge / auto_install=true。
+// Force 是「显式选择」的契约标记；实际覆盖由 OnlyIfAbsent=false 保证。
+func TestSetupConfigMutationsExplicit(t *testing.T) {
+	mutations, err := SetupConfigMutationsExplicit("7331")
+	if err != nil {
+		t.Fatalf("SetupConfigMutationsExplicit(7331): %v", err)
+	}
+	seen := map[string]bool{}
+	for _, m := range mutations {
+		switch strings.Join(m.Path, ".") {
+		case "control_sync.role":
+			if m.Value != "edge" {
+				t.Fatalf("control_sync.role = %#v, want edge", m.Value)
+			}
+			seen["role"] = true
+		case "update.auto_install":
+			if m.Value != true {
+				t.Fatalf("update.auto_install = %#v, want true", m.Value)
+			}
+			seen["auto_install"] = true
+		case "addr":
+			if m.Value != "0.0.0.0:7331" {
+				t.Fatalf("addr = %#v, want normalized 0.0.0.0:7331", m.Value)
+			}
+			if m.OnlyIfAbsent {
+				t.Fatalf("explicit addr must overwrite an existing value, got OnlyIfAbsent")
+			}
+			if !m.Force {
+				t.Fatalf("explicit addr must carry Force marker")
+			}
+			seen["addr"] = true
+		default:
+			t.Fatalf("unexpected mutation path %v", m.Path)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("explicit mutations missing keys: got %v", seen)
+	}
+
+	if _, err := SetupConfigMutationsExplicit("70000"); err == nil {
+		t.Fatalf("explicit mutations accepted out-of-range port")
+	}
+}
+
+// 向导第二次 --init-config 带 --addr 时必须真正覆盖第一次写下的默认 addr；
+// 这正是「用户选的端口被默认值静默吃掉」的回归保护。
+func TestSetupConfigMutationsExplicitOverwritesExistingAddr(t *testing.T) {
+	doc := map[string]any{"addr": "10.0.0.5:7000"}
+	if err := ApplySetupConfigWithAddr(doc, "7332"); err != nil {
+		t.Fatalf("ApplySetupConfigWithAddr: %v", err)
+	}
+	if doc["addr"] != "0.0.0.0:7332" {
+		t.Fatalf("explicit addr did not overwrite existing: %#v", doc["addr"])
+	}
+
+	// 反向：不带地址的默认路径必须保留用户已改过的值（OnlyIfAbsent）。
+	kept := map[string]any{"addr": "10.0.0.5:7000"}
+	if err := ApplySetupConfigWithAddr(kept, ""); err != nil {
+		t.Fatalf("ApplySetupConfigWithAddr(default): %v", err)
+	}
+	if kept["addr"] != "10.0.0.5:7000" {
+		t.Fatalf("default path overwrote user addr: %#v", kept["addr"])
+	}
+}
+
+// 默认路径（安装器第一次 --init-config、没有 --addr）的契约：
+// addr 默认 0.0.0.0:7331，且 OnlyIfAbsent=true，升级安装不能吃掉用户改过的值。
+func TestSetupConfigMutationsDefaultKeepsExistingAddr(t *testing.T) {
+	mutations := SetupConfigMutations("")
+	seen := map[string]bool{}
+	for _, m := range mutations {
+		switch strings.Join(m.Path, ".") {
+		case "control_sync.role":
+			if m.Value != "edge" {
+				t.Fatalf("control_sync.role = %#v, want edge", m.Value)
+			}
+			seen["role"] = true
+		case "update.auto_install":
+			if m.Value != true {
+				t.Fatalf("update.auto_install = %#v, want true", m.Value)
+			}
+			seen["auto_install"] = true
+		case "addr":
+			if m.Value != "0.0.0.0:7331" {
+				t.Fatalf("default addr = %#v, want 0.0.0.0:7331", m.Value)
+			}
+			if !m.OnlyIfAbsent {
+				t.Fatalf("default addr must be OnlyIfAbsent so upgrades keep user value")
+			}
+			seen["addr"] = true
+		default:
+			t.Fatalf("unexpected mutation path %v", m.Path)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("default mutations missing keys: got %v", seen)
+	}
+
+	fresh := map[string]any{}
+	if err := ApplySetupConfig(fresh); err != nil {
+		t.Fatalf("apply fresh: %v", err)
+	}
+	if fresh["addr"] != "0.0.0.0:7331" {
+		t.Fatalf("fresh install addr = %#v, want 0.0.0.0:7331", fresh["addr"])
 	}
 }
 

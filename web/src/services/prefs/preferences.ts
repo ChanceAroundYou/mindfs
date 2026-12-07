@@ -102,6 +102,18 @@ export async function updateIdleSessionResourceReleasePreference(
   );
 }
 
+/**
+ * 记录用户在界面上显式选择的 Agent 默认模型。
+ * 传空字符串表示清除显式选择，回到 provider 配置解析出的默认。
+ */
+export async function updateAgentDefaultModel(agent: string, model: string): Promise<void> {
+  await protectedJSON(controlPath("/api/preferences/agent-defaults"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent, model }),
+  });
+}
+
 export type CORSPreference = { mode: string; allowOrigins: string[] };
 function normalizeCORSPreference(value: unknown): CORSPreference {
   const input = value && typeof value === "object" ? (value as Record<string, unknown>) : {};

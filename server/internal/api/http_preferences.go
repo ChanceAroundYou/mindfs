@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	agentpkg "mindfs/server/internal/agent"
 	"mindfs/server/internal/preferences"
 )
 
@@ -194,4 +195,50 @@ func (h *HTTPHandler) handleCORSPreferencePut(w http.ResponseWriter, r *http.Req
 		"mode":          mode,
 		"allow_origins": prefs.CORSAllowOrigins(),
 	})
+}
+
+type agentDefaultsRequest struct {
+	Agent string `json:"agent"`
+	Model string `json:"model"`
+}
+
+// handleAgentDefaultsPut 写入用户显式选择的默认模型。model 为空（或 default）
+// 表示清除显式设置，让界面回到 provider 解析出的配置默认。
+func (h *HTTPHandler) handleAgentDefaultsPut(w http.ResponseWriter, r *http.Request) {
+	if h.AppContext == nil || h.AppContext.GetPreferences() == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("preferences not configured"))
+		return
+	}
+	var req agentDefaultsRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest(err.Error()))
+		return
+	}
+	agentName := strings.TrimSpace(req.Agent)
+	if agentName == "" {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("agent required"))
+		return
+	}
+	model := strings.TrimSpace(req.Model)
+	if strings.EqualFold(model, "default") {
+		model = ""
+	}
+	prefs := h.AppContext.GetPreferences()
+	if model != "" {
+		if prober := h.AppContext.GetProber(); prober != nil {
+			if status, ok := prober.GetStatus(agentName); ok && len(status.Models) > 0 {
+				statuses := prefs.ApplyAgentDefaults([]agentpkg.Status{status})
+				if !agentpkg.ModelInStatusModels(statuses[0], model) {
+					respondError(w, http.StatusBadRequest, errInvalidRequest("unknown model"))
+					return
+				}
+			}
+		}
+	}
+	if err := prefs.SetAgentDefaultModel(agentName, model); err != nil {
+		respondError(w, http.StatusInternalServerError, errInvalidRequest(err.Error()))
+		return
+	}
+	h.AppContext.BroadcastAgentStatusChanged(agentName)
+	respondJSON(w, http.StatusOK, map[string]any{"agent": agentName, "model": model})
 }

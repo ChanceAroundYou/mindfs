@@ -21,14 +21,14 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6；host `ubuntu`) / `xiaokubao` | `home` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `nnb` | `pc-wsl` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `xiaokubao` | `fn` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端（edge controller，旧称 pc-win） | `ssh pc` → 宿主 / `小哭包` (`C:\Users\10178`) | `pc`（共享节点表 `remote: true`、旧前缀 `/mindfs-win`；`role=edge`，旧配置启动时归一） | 计划任务 `\mindfs`（S4U + Boot/Logon，Session 0） | `config.addr`（安装器写 `0.0.0.0:7331`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；见 `scripts/deploy-pcwin.sh` |
+| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 / `小哭包` | `pc` | 计划任务 `\mindfs`（S4U + Boot/Logon，Session 0） | 任务 `--addr 0.0.0.0:7332`（旧注册，压过 config） | `schtasks /end` → `schtasks /run`；`scripts/deploy-win.sh [V] pc` |
+| **hasee** | 另一台 Windows 边控端 | `ssh hasee` → `粘粘包` | `hasee` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上，`scripts/deploy-win.sh [V] hasee` |
 
-- **pc 是边控端，不是 worker**：`/api/node-info` 报 `role=edge`（旧 `control+edge` 配置启动时归一），控制面请求经配对通道到主控；但分发路径仍与两个 worker 相同（本机编译产物 + ssh 安装），Windows 上没有源码库。角色能力矩阵与兼容映射见 [`docs/AGENTS.md`](docs/AGENTS.md)。
-- **本机不叫 PC**。「PC」= WSL 所在的 Windows 物理机（`ssh pc` → Windows 宿主；`ssh wsl` → WSL）。
+- **pc / hasee 是边控端，不是 worker**：`/api/node-info` 报 `role=edge`，控制面请求经配对通道到主控；分发路径与两个 worker 相同（本机编译产物 + ssh 安装），Windows 上没有源码库。两台共用 `scripts/deploy-win.sh`，安装目录与监听端口逐台自取（脚本里没有节点专属常量）。角色矩阵见 [`docs/AGENTS.md`](docs/AGENTS.md)。
+- **本机不叫 PC**。「PC」= WSL 所在的 Windows 物理机（`ssh pc` 进宿主，`ssh wsl` 进 WSL）。
 - 本机没有 user bus：`systemctl --user ...` 报错不代表服务不存在，查 `/proc/$(pgrep -x mindfs)/cgroup`。
-- `/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`。
 - **WSL 与 fn 没有源码库**，永远别在 worker 上编译。唯一分发路径是 `bash scripts/deploy-all.sh`（tar + ssh 安装），**不推 `web/dist`**（worker 是 `role=worker`，`GET /` 403）。
-- pc「装上了」与「在跑」是两件事，`deploy-pcwin.sh` 取不到 PID 就明写「未确认」；自己核对：`ssh pc "netstat -ano | findstr :7332"`。
+- pc / hasee「装上了」与「在跑」是两件事，`deploy-win.sh` 取不到 PID 就明写「未确认」；自己核对：`ssh pc "netstat -ano | findstr :7332"`。
 - 判断**本机**是否真的跑着刚装的二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `GET /mindfs/api/app/update` 的 `current_version` 等于安装版本。只比 `--version` 不够（那是磁盘上的文件）。
 
 ## 构建与部署

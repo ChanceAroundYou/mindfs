@@ -322,12 +322,11 @@ func runDesktopTray(s *desktopShellState) {
 		UseTLS:      s.cfg.UseTLS,
 		Label:       strings.TrimSpace(s.cfg.NodeName),
 		Role:        fetchDesktopRole(s.cfg),
+		ConfigPath:  s.cfg.ConfigPath,
 		OpenWindow:  s.showWindow,
 		OpenBrowser: func() { _ = openTarget(s.cfg.Addr, s.cfg.UseTLS, "") },
-		OpenConsole: func() { _ = openBrowser(s.cfg.consoleURL()) },
 		CheckUpdate: func() { desktopCheckUpdateDialog(s.cfg) },
-		OpenDataDir: func() { desktopOpenPath(s.cfg.StateDir) },
-		Uninstall:   desktopRunUninstaller,
+		SetAddr:     func() { desktopSetListenAddrDialog(s.cfg) },
 		Quit:        s.quit,
 	})
 	if err != nil {
@@ -393,33 +392,6 @@ func desktopWebView2Dialog() int32 {
 
 func desktopCheckUpdateDialog(cfg desktopShellConfig) {
 	desktopMessageBox("检查更新", postDesktopUpdate(cfg))
-}
-
-func desktopOpenPath(path string) {
-	if strings.TrimSpace(path) == "" {
-		return
-	}
-	_ = windows.ShellExecute(0, strPtr("open"), windows.StringToUTF16Ptr(path), nil, nil, swShow)
-}
-
-func desktopRunUninstaller() {
-	// 卸载注册表键是安装身份，不随展示名变化（见 internal/brand 的边界说明）。
-	const keyPath = `Software\Microsoft\Windows\CurrentVersion\Uninstall\MindFS`
-	title := "卸载 " + brand.Name()
-	key, err := registry.OpenKey(registry.CURRENT_USER, keyPath, registry.QUERY_VALUE)
-	if err != nil {
-		desktopMessageBox(title, "没有找到卸载信息。\n\n如果这是便携运行，直接删除程序目录即可；数据在 %APPDATA%\\mindfs。")
-		return
-	}
-	defer key.Close()
-	command, _, err := key.GetStringValue("UninstallString")
-	if err != nil || strings.TrimSpace(command) == "" {
-		desktopMessageBox(title, "卸载程序未注册（UninstallString 为空）。")
-		return
-	}
-	if err := windows.ShellExecute(0, strPtr("open"), windows.StringToUTF16Ptr(command), nil, nil, swShow); err != nil {
-		desktopMessageBox(title, "无法启动卸载程序："+err.Error())
-	}
 }
 
 func desktopMessageBox(title, text string) {

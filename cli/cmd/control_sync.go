@@ -7,11 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"mindfs/internal/deploy"
 	"mindfs/internal/profile"
 	"mindfs/server/app"
 )
@@ -297,11 +299,25 @@ func runInstallStateCommand(args []string) (bool, error) {
 		}
 	}
 	var primaryURL, nodeName string
+	var addr string
 	if section, ok := doc["control_sync"].(map[string]any); ok {
 		primaryURL, _ = section["primary_url"].(string)
 	}
 	if node, ok := doc["node"].(map[string]any); ok {
 		nodeName, _ = node["name"].(string)
+	}
+	addr, _ = doc["addr"].(string)
+	port := ""
+	if p, err := deploy.NormalizeListenAddr(addr); err == nil {
+		// 提取端口
+		if _, portStr, err := net.SplitHostPort(p); err == nil {
+			port = portStr
+		}
+	} else if addr != "" {
+		port = addr
+	}
+	if port == "" {
+		port = "7331"
 	}
 	hasToken := false
 	if tokenFile, err := installTokenFile(); err == nil {
@@ -315,6 +331,8 @@ func runInstallStateCommand(args []string) (bool, error) {
 		fmt.Sprintf("has_token=%d", boolInt(hasToken)),
 		"primary_url=" + strings.TrimSpace(primaryURL),
 		"node_name=" + strings.TrimSpace(nodeName),
+		"addr=" + strings.TrimSpace(addr),
+		"port=" + port,
 	}
 	text := strings.Join(lines, "\r\n") + "\r\n"
 	if strings.TrimSpace(*out) == "" {

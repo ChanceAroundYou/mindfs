@@ -25,6 +25,8 @@ const (
 	smCxSmIcon          = 49
 	iconResourceVersion = 0x00030000
 	mfString            = 0x0000
+	mfSeparator         = 0x0800
+	mfGrayed            = 0x0001
 	tpmRightButton      = 0x0008
 )
 

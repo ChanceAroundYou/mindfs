@@ -29,30 +29,6 @@ func TestShouldReopenSessionForLongContext(t *testing.T) {
 	}
 }
 
-// defaultModelForAgent：默认档就是 200k，agent 默认值里不能再留下 [1m]，
-// 否则新建会话会以 1M 起步、开关显示与实际窗口对不上。
-func TestDefaultModelForAgentStripsLongContext(t *testing.T) {
-	tests := []struct {
-		name  string
-		agent string
-		model string
-		want  string
-	}{
-		{name: "claude 去掉后缀", agent: "claude", model: "ok[1m]", want: "ok"},
-		{name: "claude 大写去掉后缀", agent: "Claude", model: "os[1M]", want: "os"},
-		{name: "claude 裸模型原样", agent: "claude", model: "ok", want: "ok"},
-		{name: "非 claude 不动", agent: "codex", model: "gpt-6[1m]", want: "gpt-6[1m]"},
-		{name: "空 agent 不动", agent: "", model: "ok[1m]", want: "ok[1m]"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := defaultModelForAgent(tt.agent, tt.model); got != tt.want {
-				t.Fatalf("defaultModelForAgent(%q, %q) = %q, want %q", tt.agent, tt.model, got, tt.want)
-			}
-		})
-	}
-}
-
 // decideSessionReopen 是「复用池会话还是重建 runtime」的唯一闸门。
 // 1M 翻转必须优先于其它设置变化：否则 effort 没变时会走进原地 SetModel，
 // 而窗口策略只在子进程 env 里，开关就永远不生效。

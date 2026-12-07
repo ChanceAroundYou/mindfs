@@ -50,9 +50,7 @@ type nodeNameResult struct {
 	Valid     bool   `json:"valid"`
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
-	// Deferred 表示没有可用的主控地址，只做了本地校验 —— 重名留给配对时判定。
-	Deferred bool   `json:"deferred,omitempty"`
-	Primary  string `json:"primary,omitempty"`
+	Primary   string `json:"primary,omitempty"`
 }
 
 // nodeNameClient 是查重的 HTTP 接缝：测试用 httptest，生产用带超时的 client。
@@ -188,11 +186,11 @@ func checkNodeName(ctx context.Context, rawName, primaryFlag, configPath string,
 		primary = primaryFromConfig(configPath)
 	}
 	if primary == "" {
-		// 边缘首次安装时还没有主控地址：本地规则通过就算过，重名在配对时判定。
-		result.Available = true
-		result.Deferred = true
-		result.Reason = "尚未配置主控，重名检查将在配对时进行"
-		return result, nodeNameExitOK
+		// 没有主控地址时不能假称「可用」：安装向导在节点名查重前必须先收集主控 URL，
+		// 边控端配对时也必须先有主控。把「未配置」当成不可达，而不是 Deferred 放行。
+		result.Available = false
+		result.Reason = "尚未配置主控，无法查重节点名；请先填写主控地址"
+		return result, nodeNameExitUnreachable
 	}
 	result.Primary = primary
 

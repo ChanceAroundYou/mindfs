@@ -24,6 +24,7 @@ type Status struct {
 	CurrentModelID                string                   `json:"current_model_id,omitempty"`
 	CurrentModeID                 string                   `json:"current_mode_id,omitempty"`
 	DefaultModelID                string                   `json:"default_model_id,omitempty"`
+	DefaultModelSource            string                   `json:"default_model_source,omitempty"`
 	DefaultEffort                 string                   `json:"default_effort,omitempty"`
 	DefaultFastService            string                   `json:"default_fast_service,omitempty"`
 	LastConfigSelection           any                      `json:"last_config_selection,omitempty"`

@@ -1,6 +1,9 @@
 export const enUSAgents = {
   "agent.defaultModel": "Default model",
   "agent.defaultModelDescription": "Follow this Agent's current default model",
+  "agent.defaultModelEffective": "Default {model} ({source})",
+  "agent.defaultModelSourceUser": "user set",
+  "agent.defaultModelSourceConfig": "config default",
   "agent.modelSearchPlaceholder": "Search models...",
   "agent.modelNoMatch": "No matching models",
   "agentConfig.chooseBackupAgent": "Choose an agent to back up config",
@@ -17,7 +20,7 @@ export const enUSAgents = {
   "agentConfig.continue": "Continue",
   "agentConfig.addProvider": "Add provider",
   "agentConfig.customModels": "Models",
-  "agentConfig.customModelPlaceholder": "Model ID, e.g. of",
+  "agentConfig.customModelPlaceholder": "Model ID, e.g. sonnet",
   "agentConfig.addModel": "Add",
   "agentConfig.removeModel": "Remove model {name}",
   "agentConfig.customModelsEmpty": "No custom models yet",
