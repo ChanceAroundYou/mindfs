@@ -1,0 +1,260 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/kanban"
+)
+
+// handleLocalAgentTasks is the task-domain gateway. Data-plane calls run
+// in-process locally or through AgentRouter.DoNode on a remote node.
+func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Request) {
+	identity, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	suffix := localAgentTaskSuffix(r)
+	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
+	isLocal := localAgentIsLocalTarget(h, targetNode)
+	taskID := taskIDFromTaskSuffix(suffix)
+
+	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	meta := parseLocalAgentGovernanceMeta(r, body)
+
+	if r.Method == http.MethodGet && suffix != "" && suffix != "/overview" &&
+		!strings.Contains(strings.Trim(suffix, "/"), "/") {
+		h.serveLocalAgentTaskDetail(w, r, identity, targetNode, isLocal, taskID)
+		return
+	}
+
+	action := taskActionFor(r.Method, suffix)
+	pin := agentgw.PolicyInput{
+		Caller:           identity,
+		Action:           action,
+		TargetNode:       targetNode,
+		TargetRootID:     queryOrBodyRoot(r, body, identity.RootID),
+		TargetTaskID:     taskID,
+		TargetSessionKey: identity.SessionKey,
+		Confirm:          meta.Confirm,
+		Reason:           meta.Reason,
+	}
+	summary := "task " + string(action) + " " + taskID
+	if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, summary, map[string]any{"task_id": taskID}); !allowed {
+		return
+	}
+
+	if isLocal {
+		query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, true, identity.RootID, true)
+		if qerr != nil {
+			respondError(w, http.StatusBadRequest, qerr)
+			return
+		}
+		body = defaultTaskBodyRoot(body, identity.RootID)
+		path := "/api/tasks" + suffix
+		if query != "" {
+			path += "?" + query
+		}
+		h.replayLocalAgentRequest(w, r, path, body)
+		return
+	}
+	if h.AgentRouter == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("agent gateway router not available"))
+		return
+	}
+	query, qerr := prepareLocalAgentForwardQuery(r.URL.RawQuery, false, identity.RootID, false)
+	if qerr != nil {
+		respondError(w, http.StatusBadRequest, qerr)
+		return
+	}
+	path := "/api/tasks" + suffix
+	if query != "" {
+		path += "?" + query
+	}
+	resp, rerr := h.AgentRouter.DoNode(r.Context(), identity.UserID, targetNode, r.Method, path, body)
+	h.writeAgentResponse(w, resp, rerr)
+}
+
+func (h *HTTPHandler) serveLocalAgentTaskDetail(
+	w http.ResponseWriter,
+	r *http.Request,
+	identity agentgw.CallerIdentity,
+	targetNode string,
+	isLocal bool,
+	taskRef string,
+) {
+	rootID := firstNonEmpty(r.URL.Query().Get("root"), identity.RootID)
+	detail, found, err := h.localAgentTaskDetail(r, identity.UserID, targetNode, isLocal, rootID, taskRef)
+	if err != nil {
+		respondError(w, http.StatusBadGateway, err)
+		return
+	}
+	if !found {
+		writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": "task not found"})
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, detail)
+}
+
+func (h *HTTPHandler) localAgentTaskDetail(
+	r *http.Request,
+	userID, targetNode string,
+	isLocal bool,
+	rootID, taskRef string,
+) (kanban.TaskDetail, bool, error) {
+	var details []kanban.TaskDetail
+	if isLocal {
+		if h.AppContext == nil || h.AppContext.Kanban == nil {
+			return kanban.TaskDetail{}, false, errInvalidRequest("kanban service not available")
+		}
+		items, err := h.AppContext.Kanban.ListTaskDetails(r.Context(), rootID, kanban.ListTasksOptions{Limit: 500})
+		if err != nil {
+			return kanban.TaskDetail{}, false, err
+		}
+		details = items
+	} else {
+		if h.AgentRouter == nil {
+			return kanban.TaskDetail{}, false, errInvalidRequest("agent gateway router not available")
+		}
+		path := "/api/tasks?root=" + url.QueryEscape(rootID) + "&limit=500"
+		resp, err := h.AgentRouter.DoNode(r.Context(), userID, targetNode, http.MethodGet, path, nil)
+		if err != nil {
+			return kanban.TaskDetail{}, false, err
+		}
+		var payload struct {
+			Items []kanban.TaskDetail `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Body, &payload); err != nil {
+			return kanban.TaskDetail{}, false, err
+		}
+		details = payload.Items
+	}
+	wantID, wantNumber := normalizeTaskRef(taskRef)
+	for _, d := range details {
+		if wantID != "" && d.Task.ID == wantID {
+			return d, true, nil
+		}
+		if wantNumber > 0 && d.Task.TaskNumber == wantNumber {
+			return d, true, nil
+		}
+	}
+	return kanban.TaskDetail{}, false, nil
+}
+
+func normalizeTaskRef(ref string) (string, int) {
+	ref = strings.TrimSpace(ref)
+	if strings.HasPrefix(ref, "#") {
+		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "#")); err == nil {
+			return "", n
+		}
+		return ref, 0
+	}
+	return ref, 0
+}
+
+func taskIDFromTaskSuffix(suffix string) string {
+	trimmed := strings.Trim(strings.TrimSpace(suffix), "/")
+	if trimmed == "" || trimmed == "overview" {
+		return ""
+	}
+	if idx := strings.Index(trimmed, "/"); idx >= 0 {
+		return trimmed[:idx]
+	}
+	return trimmed
+}
+
+func localAgentTaskSuffix(r *http.Request) string {
+	const marker = "/local/api/agent/tasks"
+	rest := strings.TrimPrefix(r.URL.Path, marker)
+	rest = strings.Trim(strings.TrimSpace(rest), "/")
+	if rest == "" {
+		return ""
+	}
+	return "/" + rest
+}
+
+func taskActionFor(method, suffix string) agentgw.ActionKind {
+	if method == http.MethodGet || method == http.MethodHead {
+		return agentgw.ActionRead
+	}
+	if method == http.MethodDelete {
+		return agentgw.ActionTaskDelete
+	}
+	switch {
+	case suffix == "":
+		return agentgw.ActionTaskCreate
+	case strings.HasSuffix(suffix, "/activities"):
+		return agentgw.ActionTaskMessage
+	case strings.HasSuffix(suffix, "/start"):
+		return agentgw.ActionTaskStart
+	case strings.HasSuffix(suffix, "/pause"):
+		return agentgw.ActionTaskPause
+	case strings.HasSuffix(suffix, "/resume"):
+		return agentgw.ActionTaskResume
+	case strings.HasSuffix(suffix, "/complete"):
+		return agentgw.ActionTaskComplete
+	case strings.HasSuffix(suffix, "/cancel"):
+		return agentgw.ActionTaskCancel
+	case strings.HasSuffix(suffix, "/reopen"):
+		return agentgw.ActionTaskReopen
+	case strings.HasSuffix(suffix, "/terminate"):
+		return agentgw.ActionTaskTerminate
+	default:
+		// Unlisted mutations stay L2: chat self-manages, worker needs a human.
+		return agentgw.ActionTaskPause
+	}
+}
+
+func queryOrBodyRoot(r *http.Request, body []byte, fallback string) string {
+	if root := strings.TrimSpace(r.URL.Query().Get("root")); root != "" {
+		return root
+	}
+	if root := strings.TrimSpace(r.URL.Query().Get("root_id")); root != "" {
+		return root
+	}
+	if len(body) > 0 {
+		var payload struct {
+			RootID string `json:"root_id"`
+			Root   string `json:"root"`
+		}
+		if json.Unmarshal(body, &payload) == nil {
+			if payload.RootID != "" {
+				return payload.RootID
+			}
+			if payload.Root != "" {
+				return payload.Root
+			}
+		}
+	}
+	return fallback
+}
+
+func defaultTaskBodyRoot(body []byte, rootID string) []byte {
+	if len(body) == 0 || strings.TrimSpace(rootID) == "" {
+		return body
+	}
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		return body
+	}
+	if _, hasRoot := payload["root_id"]; hasRoot {
+		return body
+	}
+	if _, hasRoot := payload["root"]; hasRoot {
+		return body
+	}
+	payload["root_id"] = rootID
+	updated, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return updated
+}

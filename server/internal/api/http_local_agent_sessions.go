@@ -40,6 +40,28 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusBadRequest, err)
 		return
 	}
+	if action := sessionActionFor(r.Method, suffix); action != agentgw.ActionRead {
+		body, readErr := readLocalAgentBody(r)
+		if readErr != nil {
+			respondError(w, http.StatusBadRequest, readErr)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		meta := parseLocalAgentGovernanceMeta(r, body)
+		pin := agentgw.PolicyInput{
+			Caller:           identity,
+			Action:           action,
+			TargetNode:       targetNode,
+			TargetRootID:     identity.RootID,
+			TargetTaskID:     identity.TaskID,
+			TargetSessionKey: sessionKeyFromSuffix(suffix),
+			Confirm:          meta.Confirm,
+			Reason:           meta.Reason,
+		}
+		if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, "session "+string(action), nil); !allowed {
+			return
+		}
+	}
 	if isLocal {
 		h.serveLocalAgentSessionLocal(w, r, suffix, query, identity)
 		return
@@ -130,6 +152,44 @@ func localAgentSessionSuffix(r *http.Request) string {
 	return "/" + rest
 }
 
+// sessionActionFor classifies a session-domain mutation for governance. GET is
+// L0; unlisted mutations fall back to L2 (chat self-manages, worker confirms).
+func sessionActionFor(method, suffix string) agentgw.ActionKind {
+	if method == http.MethodGet || method == http.MethodHead {
+		return agentgw.ActionRead
+	}
+	if method == http.MethodDelete {
+		return agentgw.ActionSessionDelete
+	}
+	switch {
+	case suffix == "":
+		return agentgw.ActionSessionCreate
+	case strings.HasSuffix(suffix, "/messages"):
+		return agentgw.ActionSessionSend
+	case strings.HasSuffix(suffix, "/repoint"):
+		return agentgw.ActionSessionRepoint
+	case strings.HasSuffix(suffix, "/compact"):
+		return agentgw.ActionSessionCompact
+	case strings.HasSuffix(suffix, "/archive"):
+		return agentgw.ActionSessionArchive
+	case suffix == "/fork":
+		return agentgw.ActionSessionFork
+	default:
+		return agentgw.ActionSessionArchive
+	}
+}
+
+func sessionKeyFromSuffix(suffix string) string {
+	trimmed := strings.Trim(strings.TrimSpace(suffix), "/")
+	if trimmed == "" || trimmed == "fork" {
+		return ""
+	}
+	if idx := strings.Index(trimmed, "/"); idx >= 0 {
+		return trimmed[:idx]
+	}
+	return trimmed
+}
+
 // prepareLocalAgentSessionQuery removes the gateway-only `node` parameter,
 // defaults `root` from identity.RootID on local calls, and clamps wait slice
 // `timeout <= 20s` before forwarding across relay tunnels.
@@ -139,6 +199,8 @@ func prepareLocalAgentSessionQuery(rawQuery, suffix string, isLocal bool, fallba
 		return "", errInvalidRequest("invalid query string")
 	}
 	q.Del("node")
+	q.Del("confirm")
+	q.Del("reason")
 	if isLocal && strings.TrimSpace(q.Get("root")) == "" && strings.TrimSpace(fallbackRoot) != "" {
 		q.Set("root", strings.TrimSpace(fallbackRoot))
 	}
@@ -234,6 +296,7 @@ func (h *HTTPHandler) stampAgentSessionSender(r *http.Request, suffix string, id
 	fields["sender"] = encoded
 	return json.Marshal(fields)
 }
+
 type routeCtxStrip struct{ context.Context }
 
 func (c routeCtxStrip) Value(key any) any {

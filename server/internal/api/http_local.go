@@ -144,6 +144,12 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.Delete("/roots", h.handleLocalAgentRoots)
 			r.HandleFunc("/sessions", h.handleLocalAgentSessions)
 			r.HandleFunc("/sessions/*", h.handleLocalAgentSessions)
+			r.HandleFunc("/tasks", h.handleLocalAgentTasks)
+			r.HandleFunc("/tasks/*", h.handleLocalAgentTasks)
+			r.HandleFunc("/workflows", h.handleLocalAgentWorkflows)
+			r.HandleFunc("/workflows/*", h.handleLocalAgentWorkflows)
+			r.HandleFunc("/schedules", h.handleLocalAgentSchedules)
+			r.HandleFunc("/schedules/*", h.handleLocalAgentSchedules)
 		})
 	})
 }
