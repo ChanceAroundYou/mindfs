@@ -47,7 +47,7 @@ func remoteWorkflowCatalog() kanban.WorkflowRemoteCatalog {
 func TestWorkerAvailableAndPublishedRefreshFromRemote(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	src := &fakeRemoteCatalog{catalog: remoteWorkflowCatalog()}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, time.Minute)
+	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/available", "")
 	if rec.Code != http.StatusOK {
@@ -102,7 +102,7 @@ func TestWorkerAvailableAndPublishedRefreshFromRemote(t *testing.T) {
 func TestWorkerVersionDetailPullsOnMiss(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	src := &fakeRemoteCatalog{catalog: remoteWorkflowCatalog()}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, time.Minute)
+	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/versions/wf-pulled:v1", "")
 	if rec.Code != http.StatusOK {
@@ -117,7 +117,7 @@ func TestWorkerAvailableServesLocalWhenRemoteDown(t *testing.T) {
 	h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
 	seedWorkflowDraft(t, svc.LocalWorkflows, "local-only")
 	src := &fakeRemoteCatalog{err: context.DeadlineExceeded}
-	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, time.Minute)
+	svc.WorkflowRemote = kanban.NewWorkflowRemotePuller(src, svc.MirrorWorkflows, nil, time.Minute)
 
 	rec := doReq(t, h, http.MethodGet, "/api/workflows/available", "")
 	if rec.Code != http.StatusOK {

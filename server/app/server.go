@@ -143,7 +143,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	relayClients := workflowRelayClientsFor(opts)
 	var workflowRemote *kanban.WorkflowRemotePuller
 	if relayClients.remote != nil {
-		workflowRemote = kanban.NewWorkflowRemotePuller(relayClients.remote, sharedMirrorWorkflows, kanban.DefaultWorkflowCatalogTTL)
+		workflowRemote = kanban.NewWorkflowRemotePuller(relayClients.remote, sharedMirrorWorkflows, sharedWorkflows, kanban.DefaultWorkflowCatalogTTL)
 	}
 	// 控制面同步：默认关闭（opts.ControlSync == nil / Enabled=false）。
 	// 开启后 store 建不出来、配置不完整一律启动失败 —— 半份副本比没有副本更危险。

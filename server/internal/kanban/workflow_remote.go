@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,10 +21,12 @@ const DefaultWorkflowRemoteTimeout = 10 * time.Second
 var ErrWorkflowRemoteUnavailable = errors.New("workflow remote source unavailable")
 
 // WorkflowRemoteCatalog 是主控发布库的只读目录。草稿不参与拉取：它们是
-// 主控的作者工作区，worker 只需要元数据与不可变版本。
+// 主控的作者工作区，worker 只需要元数据、不可变版本与墓碑。
+// 墓碑必须随目录下发：否则 worker 的镜像与存量缓存会一直保留已删除的工作流。
 type WorkflowRemoteCatalog struct {
 	Metas    []WorkflowMeta
 	Versions []WorkflowVersion
+	Deleted  []WorkflowTombstone
 }
 
 // WorkflowRemoteSource 是 worker 拉取主控目录的端口。
@@ -39,9 +42,13 @@ type WorkflowCatalogPuller interface {
 
 // WorkflowRemotePuller 给远端目录加 TTL 缓存，并把成功结果写入只读镜像。
 // 失败也记录时间：主控不可达时 60 秒内不重复重试，避免每个回合都等超时。
+//
+// legacy 是 P3 之前 worker 上的 workflows.json 缓存（可能是手工拷贝的存量），
+// 与镜像一起接收墓碑删除，否则 specified 仍能解析到已删除的工作流。
 type WorkflowRemotePuller struct {
 	source  WorkflowRemoteSource
 	mirror  *WorkflowStore
+	legacy  *WorkflowStore
 	ttl     time.Duration
 	timeout time.Duration
 	now     func() time.Time
@@ -52,13 +59,14 @@ type WorkflowRemotePuller struct {
 	lastErr  error
 }
 
-func NewWorkflowRemotePuller(source WorkflowRemoteSource, mirror *WorkflowStore, ttl time.Duration) *WorkflowRemotePuller {
+func NewWorkflowRemotePuller(source WorkflowRemoteSource, mirror, legacy *WorkflowStore, ttl time.Duration) *WorkflowRemotePuller {
 	if ttl <= 0 {
 		ttl = DefaultWorkflowCatalogTTL
 	}
 	return &WorkflowRemotePuller{
 		source:  source,
 		mirror:  mirror,
+		legacy:  legacy,
 		ttl:     ttl,
 		timeout: DefaultWorkflowRemoteTimeout,
 		now:     time.Now,
@@ -102,7 +110,35 @@ func (p *WorkflowRemotePuller) fetch(ctx context.Context) (WorkflowRemoteCatalog
 	return catalog, nil
 }
 
+// apply 先把墓碑清掉再落 metas/versions：同一轮里「删除后重新发布」时，
+// 墓碑后的新版本要能留下。镜像与 legacy 缓存都清，但每个库各自用本库最高
+// 版本判断是否比墓碑新——更新的副本不因旧墓碑被误删。
 func (p *WorkflowRemotePuller) apply(catalog WorkflowRemoteCatalog) error {
+	stores := make([]*WorkflowStore, 0, 2)
+	if p.mirror != nil {
+		stores = append(stores, p.mirror)
+	}
+	if p.legacy != nil && p.legacy != p.mirror {
+		stores = append(stores, p.legacy)
+	}
+	for _, tomb := range catalog.Deleted {
+		id := strings.TrimSpace(tomb.ID)
+		if id == "" {
+			continue
+		}
+		for _, store := range stores {
+			newer, err := storeHasVersionNewerThan(store, id, tomb.LatestVersion)
+			if err != nil {
+				return fmt.Errorf("prune workflow %s: %w", id, err)
+			}
+			if newer {
+				continue
+			}
+			if err := store.RemoveForSync(id); err != nil {
+				return fmt.Errorf("remove workflow %s: %w", id, err)
+			}
+		}
+	}
 	for _, meta := range catalog.Metas {
 		if meta.ID == "" {
 			continue
@@ -120,6 +156,29 @@ func (p *WorkflowRemotePuller) apply(catalog WorkflowRemoteCatalog) error {
 		}
 	}
 	return nil
+}
+
+// storeHasVersionNewerThan 报告 store 里该工作流是否存在版本号高于墓碑记录的
+// latestVersion 的版本；latestVersion 为空按「没有存活版本」处理。
+func storeHasVersionNewerThan(store *WorkflowStore, id, latestVersion string) (bool, error) {
+	tombSeq, err := WorkflowVersionSeq(id, strings.TrimSpace(latestVersion))
+	if err != nil {
+		return false, nil
+	}
+	versions, err := store.ListVersions(context.Background())
+	if err != nil {
+		return false, err
+	}
+	for _, v := range versions {
+		if v.WorkflowID != id {
+			continue
+		}
+		seq, err := WorkflowVersionSeq(id, v.Version)
+		if err == nil && seq > tombSeq {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // EnsureWorkflowCatalog 是 HTTP/装配层触发目录拉取的入口。controller/edge 与

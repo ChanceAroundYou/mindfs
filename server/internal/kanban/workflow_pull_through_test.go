@@ -57,14 +57,14 @@ func newPullThroughActivity(t *testing.T) (*ActivityService, *fakeWorkflowRemote
 	svc := NewActivityService(nil, control, nil)
 	svc.SetWorkflowSources(local, mirror)
 	src := &fakeWorkflowRemote{catalog: remoteCatalog()}
-	svc.SetWorkflowRemote(NewWorkflowRemotePuller(src, mirror, time.Minute))
+	svc.SetWorkflowRemote(NewWorkflowRemotePuller(src, mirror, nil, time.Minute))
 	return svc, src, control, mirror
 }
 
 func TestWorkflowRemotePullerWritesMirrorAndCachesForTTL(t *testing.T) {
 	mirror := NewWorkflowStoreFile(t.TempDir(), "workflows.mirror.json")
 	src := &fakeWorkflowRemote{catalog: remoteCatalog()}
-	puller := NewWorkflowRemotePuller(src, mirror, time.Minute)
+	puller := NewWorkflowRemotePuller(src, mirror, nil, time.Minute)
 	now := time.Unix(1000, 0)
 	puller.now = func() time.Time { return now }
 
@@ -96,7 +96,7 @@ func TestWorkflowRemotePullerWritesMirrorAndCachesForTTL(t *testing.T) {
 func TestWorkflowRemotePullerSurfacesErrorAndCachesIt(t *testing.T) {
 	mirror := NewWorkflowStoreFile(t.TempDir(), "workflows.mirror.json")
 	src := &fakeWorkflowRemote{err: errors.New("controller down")}
-	puller := NewWorkflowRemotePuller(src, mirror, time.Minute)
+	puller := NewWorkflowRemotePuller(src, mirror, nil, time.Minute)
 	now := time.Unix(1000, 0)
 	puller.now = func() time.Time { return now }
 
@@ -181,7 +181,7 @@ func TestEnsureWorkflowCatalogPullsWhenLocalIsEmpty(t *testing.T) {
 	src.err = errors.New("controller down")
 	mirror := NewWorkflowStoreFile(t.TempDir(), "workflows.mirror.json")
 	svc.SetWorkflowSources(NewWorkflowStoreFile(t.TempDir(), "workflows.local.json"), mirror)
-	svc.SetWorkflowRemote(NewWorkflowRemotePuller(src, mirror, time.Minute))
+	svc.SetWorkflowRemote(NewWorkflowRemotePuller(src, mirror, nil, time.Minute))
 	if svc.ensureWorkflowCatalog(context.Background()) {
 		t.Fatal("ensureWorkflowCatalog = true although remote failed and local is empty")
 	}
