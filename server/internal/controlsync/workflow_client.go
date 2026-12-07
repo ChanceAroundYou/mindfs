@@ -36,11 +36,13 @@ type WorkflowDeleteRequest struct {
 	Confirm       string `json:"confirm"`
 }
 
-// WorkflowCatalog 是主控控制面工作流库的只读目录。
+// WorkflowCatalog 是主控控制面工作流库的只读目录。Deleted 是墓碑：
+// worker 拉取后据此清掉镜像与存量缓存里的残留。
 type WorkflowCatalog struct {
-	Metas    []kanban.WorkflowMeta    `json:"metas"`
-	Drafts   []kanban.WorkflowDraft   `json:"drafts"`
-	Versions []kanban.WorkflowVersion `json:"versions"`
+	Metas    []kanban.WorkflowMeta      `json:"metas"`
+	Drafts   []kanban.WorkflowDraft     `json:"drafts"`
+	Versions []kanban.WorkflowVersion   `json:"versions"`
+	Deleted  []kanban.WorkflowTombstone `json:"deleted"`
 }
 
 // WorkflowRelayOptions 是 worker → 主控工作流 relay 客户端的连接参数。
@@ -131,6 +133,7 @@ func (c *WorkflowRelayClient) PullWorkflowCatalog(ctx context.Context) (kanban.W
 	return kanban.WorkflowRemoteCatalog{
 		Metas:    catalog.Metas,
 		Versions: catalog.Versions,
+		Deleted:  catalog.Deleted,
 	}, nil
 }
 

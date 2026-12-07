@@ -120,7 +120,7 @@ func TestWorkflowRelayClientDeleteSignsBodyHash(t *testing.T) {
 func TestWorkflowRelayClientCatalog(t *testing.T) {
 	srv := newWorkflowRelayTestServer(t, "/api/control-sync/workflows/catalog", func(w http.ResponseWriter, _ *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"metas":[{"id":"wf"}],"drafts":[],"versions":[{"version":"wf:v1","workflow_id":"wf"}]}`))
+		_, _ = w.Write([]byte(`{"metas":[{"id":"wf"}],"drafts":[],"versions":[{"version":"wf:v1","workflow_id":"wf"}],"deleted":[{"id":"wf-gone","latest_version":"wf-gone:v1"}]}`))
 	})
 	c := newTestWorkflowRelayClient(t, srv)
 	cat, err := c.Catalog(context.Background())
@@ -142,5 +142,9 @@ func TestWorkflowRelayClientCatalog(t *testing.T) {
 	}
 	if len(remote.Versions) != 1 || remote.Versions[0].Version != "wf:v1" {
 		t.Fatalf("remote versions = %+v", remote.Versions)
+	}
+	// 墓碑必须通过拉取端口透传，否则 worker 拉不到删除证据。
+	if len(remote.Deleted) != 1 || remote.Deleted[0].ID != "wf-gone" || remote.Deleted[0].LatestVersion != "wf-gone:v1" {
+		t.Fatalf("remote deleted = %+v", remote.Deleted)
 	}
 }

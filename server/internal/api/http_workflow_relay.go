@@ -86,10 +86,16 @@ func (h *HTTPHandler) handleControlSyncWorkflowCatalog(w http.ResponseWriter, r 
 		respondError(w, http.StatusInternalServerError, err)
 		return
 	}
+	deleted, err := store.ListDeleted(r.Context())
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err)
+		return
+	}
 	respondJSON(w, http.StatusOK, map[string]any{
 		"metas":    state.Metas,
 		"drafts":   state.Drafts,
 		"versions": state.Versions,
+		"deleted":  deleted,
 	})
 }
 

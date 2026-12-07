@@ -168,7 +168,8 @@ func TestWorkflowRelayCatalogOmitsTombstones(t *testing.T) {
 		t.Fatalf("catalog = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		Metas []kanban.WorkflowMeta `json:"metas"`
+		Metas   []kanban.WorkflowMeta      `json:"metas"`
+		Deleted []kanban.WorkflowTombstone `json:"deleted"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -177,5 +178,15 @@ func TestWorkflowRelayCatalogOmitsTombstones(t *testing.T) {
 		if m.ID == "wf-live" {
 			t.Fatalf("catalog leaked tombstoned workflow: %+v", m)
 		}
+	}
+	// 墓碑必须随目录下发给 worker：否则 worker 镜像与存量缓存永远保留已删除项。
+	found := false
+	for _, tomb := range resp.Deleted {
+		if tomb.ID == "wf-live" && tomb.LatestVersion == "wf-live:v1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("catalog missing tombstone for wf-live: %s", rec.Body.String())
 	}
 }
