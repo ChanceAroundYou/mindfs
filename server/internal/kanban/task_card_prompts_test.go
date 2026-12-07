@@ -182,3 +182,72 @@ func TestTaskStoreCardPromptsDropAnsweredRouterAsk(t *testing.T) {
 		t.Fatalf("router_ask = %+v, want nil after the question is answered", tasks[0].RouterAsk)
 	}
 }
+
+// 工作流 human_gate 的等待审批卡与 Router 提问卡一样，必须让看板卡片知道
+// 「这张卡在等你动手」。router_ask 的口径刻意只认 type=question；审批卡是
+// type=human_gate，需要单独的派生字段，否则看板上只有翻进详情才看得见审批。
+func TestTaskStorePendingApprovalCoversHumanGate(t *testing.T) {
+	svc, root := newTestService(t, nil)
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("task store: %v", err)
+	}
+	ctx := context.Background()
+	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, id := range []string{"task-gate", "task-plain"} {
+		if _, err := store.CreateTask(ctx,
+			Task{ID: id, RootID: root.ID, Name: id, Status: StatusWaitingUser},
+			TaskEvent{ID: id + "-created", TaskID: id, Type: "created"}); err != nil {
+			t.Fatalf("CreateTask(%s): %v", id, err)
+		}
+	}
+	acts := NewActivityStore(store.db)
+	gate := &TaskActivity{
+		ID: "wf-gate", TaskID: "task-gate", RootID: root.ID, Type: ActivityTypeHumanGate,
+		Role: "system", Status: ActivityStatusWaitingUser, Body: "等待你确认：是否发布到 fn？",
+		PayloadJSON: `{"node_id":"publish","node_name":"发布","prompt":"是否发布到 fn？"}`,
+		CreatedAt:   base,
+	}
+	if err := acts.Insert(ctx, gate); err != nil {
+		t.Fatalf("Insert gate: %v", err)
+	}
+	// 已决定的审批不应再进派生字段。
+	decided := &TaskActivity{
+		ID: "wf-gate-old", TaskID: "task-gate", RootID: root.ID, Type: ActivityTypeHumanGate,
+		Role: "system", Status: ActivityStatusCompleted, Body: "已决定", CreatedAt: base.Add(-time.Minute),
+	}
+	if err := acts.Insert(ctx, decided); err != nil {
+		t.Fatalf("Insert decided gate: %v", err)
+	}
+
+	tasks, err := store.ListTasks(ctx, ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	byID := map[string]Task{}
+	for _, task := range tasks {
+		byID[task.ID] = task
+	}
+
+	gateTask := byID["task-gate"]
+	if gateTask.PendingApproval == nil {
+		t.Fatal("waiting human_gate did not produce pending_approval")
+	}
+	if gateTask.PendingApproval.Kind != "gate" || gateTask.PendingApproval.ActivityID != "wf-gate" {
+		t.Fatalf("pending_approval = %+v, want kind gate activity wf-gate", gateTask.PendingApproval)
+	}
+	if gateTask.PendingApproval.NodeName != "发布" {
+		t.Fatalf("pending_approval.node_name = %q, want 发布", gateTask.PendingApproval.NodeName)
+	}
+	if byID["task-plain"].PendingApproval != nil {
+		t.Fatalf("plain task got pending_approval: %+v", byID["task-plain"].PendingApproval)
+	}
+
+	got, err := store.GetTask(ctx, "task-gate")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if got.PendingApproval == nil || got.PendingApproval.ActivityID != "wf-gate" {
+		t.Fatalf("GetTask pending_approval = %+v", got.PendingApproval)
+	}
+}

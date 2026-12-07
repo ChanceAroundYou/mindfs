@@ -195,6 +195,9 @@ export const zhCNTasks = {
   // Router 自己派发的提问；会话 worker 透传的 ask 仍用 task.waitingUser。
   "task.routerAskWaiting": "Router 等你拍板（{count}）",
   "task.routerAskWaitingTitle": "Router 等你拍板：{question}",
+  // 工作流 human_gate 审批：router_ask 只认提问，审批卡靠这个徽标才在卡片上可见。
+  "task.pendingApprovalGate": "有审批等你处理",
+  "task.pendingApprovalGateTitle": "审批等你处理：{node}",
   "task.completion.title": "完成证据",
   "task.completion.repairs": "补做 {used} / {max}",
   "task.completion.allPassed": "全部完成条件成立。",

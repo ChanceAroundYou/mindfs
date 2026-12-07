@@ -72,6 +72,11 @@ type Task struct {
 	// LatestAttention 是该任务最新一条可见提醒（attention），severity 决定卡片
 	// 着色。派生值，不落库；空 severity 由前端按 info 处理，兼容存量行。
 	LatestAttention *TaskLatestAttention `json:"latest_attention,omitempty"`
+	// PendingApproval 是该任务当前等待用户处理的审批/提问卡：工作流 human_gate
+	// 的等待审批，或 Router 自己派发的提问。RouterAsk 的口径只认 type=question，
+	// gate 是 type=human_gate —— 卡片需要两者合一才知道「这张卡在等你动手」。
+	// 派生值，不落库；会话 worker 透传的 ask 仍走 AuxFlags.AskUserWaiting。
+	PendingApproval *TaskPendingApproval `json:"pending_approval,omitempty"`
 	WorktreeRootID  string               `json:"worktree_root_id,omitempty"`
 	WorktreePath    string               `json:"worktree_path,omitempty"`
 	// WorktreeBuilt 报告这个任务**曾经建出过一个 worktree**。

@@ -15,6 +15,7 @@ import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { taskRouterAlertBadge } from "./routerAlertModel";
 import { taskRouterAskBadge } from "./routerAskModel";
+import { taskPendingApprovalBadge } from "./pendingApprovalModel";
 import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMessage";
 import { activityMetaPillStyle } from "./ActivityTypeTag";
 import {
@@ -31,6 +32,7 @@ import {
   taskWorktreeTagStyle,
   type WorktreeTagState,
 } from "./taskIcons";
+import { HumanGateNodeIcon } from "./WorkflowNodeIcons";
 
 /**
  * 「· + 内容」合成一个 flex item。
@@ -105,6 +107,9 @@ export function TaskCardRows({
   // Router 自己派发的提问（与 worker 透传 ask 分源）。两个徽标各有 key 与文案，
   // 同时存在时并列显示，不合并也不互相置位。
   const routerAsk = taskRouterAskBadge(task);
+  // 等待审批/提问（human_gate 与 Router 提问的合一口径）。审批卡是 type=human_gate，
+  // router_ask 看不见它 —— 没有这个徽标，看板只有翻进详情才知道有审批在等。
+  const pendingApproval = taskPendingApprovalBadge(task);
   // 最新一条提醒：沿用详情里“类型胶囊 + 正文”的样式，颜色由 severity 决定。
   const latestAttention = task.latest_attention;
   const latestAttentionText = latestAttention?.body ? summaryPlainText(latestAttention.body) : "";
@@ -114,6 +119,17 @@ export function TaskCardRows({
   const resultSummary = task.result_summary ? summaryPlainText(task.result_summary) : "";
   const auxBadges = [
     auxFlags.ask_user_waiting ? { key: "ask_user", label: t("task.waitingUser"), icon: renderToolIcon("ask_user"), attention: true } : null,
+    // 审批优先：gate 未决时 RouterAsk 也会命中同一张卡，但审批才是用户此刻要处理的事。
+    pendingApproval && pendingApproval.kind === "gate"
+      ? {
+          key: pendingApproval.key,
+          label: pendingApproval.nodeName
+            ? t("task.pendingApprovalGateTitle", { node: pendingApproval.nodeName })
+            : t("task.pendingApprovalGate"),
+          icon: <HumanGateNodeIcon size={15} />,
+          attention: true,
+        }
+      : null,
     routerAsk
       ? {
           key: routerAsk.key,

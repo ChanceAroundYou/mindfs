@@ -95,6 +95,19 @@ export type KanbanTask = {
     severity?: string;
     created_at?: string;
   };
+  /**
+   * 等你在任务里动手的审批/提问（后端派生字段，不落库）。`kind` 为 `gate`
+   * （工作流 human_gate 审批）或 `question`（Router 提问）。`router_ask` 只认
+   * `question`，这张卡是它和 gate 的合一口径；会话 worker 透传的 ask 仍走
+   * `aux_flags.ask_user_waiting`。
+   */
+  pending_approval?: {
+    kind?: string;
+    activity_id?: string;
+    title?: string;
+    node_name?: string;
+    created_at?: string;
+  };
 };
 
 export type TaskEvent = {

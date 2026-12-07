@@ -187,6 +187,10 @@ export const enUSTasks = {
   // Router-dispatched ask; a session worker's pass-through ask keeps task.waitingUser.
   "task.routerAskWaiting": "Router is waiting for your decision ({count})",
   "task.routerAskWaitingTitle": "Router is waiting for your decision: {question}",
+  // Workflow human_gate approval: router_ask only covers questions, so this badge
+  // is the only way a gate is visible on the card.
+  "task.pendingApprovalGate": "Approval waiting for you",
+  "task.pendingApprovalGateTitle": "Approval waiting for you: {node}",
   "task.completion.title": "Completion evidence",
   "task.completion.repairs": "Repairs {used} / {max}",
   "task.completion.allPassed": "Every completion condition holds.",

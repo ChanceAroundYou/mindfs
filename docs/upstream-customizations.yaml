@@ -21839,3 +21839,34 @@ groups:
       - server/internal/agent/claude/session_models.go:ConfiguredDefaultModel
       - server/internal/api/http_preferences.go:handleAgentDefaultsPut
       - web/src/components/action/useActionBar.ts:handleExplicitModelSelect
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WO
+    title: 任务卡待审批角标与看板提示音（human_gate + Router 提问合一口径）
+    kind: feature
+    symptom: "工作流 human_gate 的等待审批在任务卡上完全不可见（卡片只认 RouterAsk 的 type=question），看板前的用户收不到任何提示，也没有提示音；只有在打开会话时靠 ask_user_waiting 才听得到声音。"
+    why: "必须保留：Task.PendingApproval 把 type=human_gate 的等待审批与 Router 自己派发的 type=question 合成为一个卡片口径（gate 优先），派生、不落库、不改 ask/gate 的存储语义；前端任务卡据此显示审批角标，并在 task.updated 推送里 activity_id 从无到有（或换新审批）时复用既有 intervene 提示音——与「需要介入」共用一个开关，不新增设置项。合上游若丢失该字段，看板会重新看不到审批；若丢失 activity_id 跳变去重，同一卡片随 meta 重复下发会不停重响。worker 原文隔离（批次 2）、ask 固定到本消息底部（批次 3）、派发时序与引擎兜底硬失败（批次 4）、重启分类与证据门（批次 5）均不在本组。"
+    files:
+      - server/internal/kanban/types.go
+      - server/internal/kanban/task_card_prompts.go
+      - server/internal/kanban/task_card_prompts_test.go
+      - web/src/shared/taskTypes.ts
+      - web/src/components/task/pendingApprovalModel.ts
+      - web/src/components/task/TaskCardRows.tsx
+      - web/src/app/realtimeWsTaskHandlers.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/tests/task-card-pending-approval.test.mjs
+      - docs/superpowers/plans/2026-12-07-task-card-pending-approval.md
+    tests:
+      - server/internal/kanban/task_card_prompts_test.go
+      - web/tests/task-card-pending-approval.test.mjs
+    anchors:
+      - server/internal/kanban/task_card_prompts.go:type TaskPendingApproval
+      - server/internal/kanban/types.go:PendingApproval *TaskPendingApproval
+      - server/internal/kanban/task_card_prompts.go:func (s *TaskStore) attachPendingApproval
+      - server/internal/kanban/task_card_prompts.go:func humanGateNodeName
+      - web/src/components/task/pendingApprovalModel.ts:export function taskPendingApprovalBadge
+      - web/src/components/task/TaskCardRows.tsx:taskPendingApprovalBadge
+      - web/src/app/realtimeWsTaskHandlers.ts:playNotificationSound("intervene")
