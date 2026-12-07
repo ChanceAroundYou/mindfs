@@ -154,6 +154,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 版本解析按 control → mirror、草稿引用按 local 的顺序回退。
 	services.Kanban.LocalWorkflows = m.shared.localWorkflows
 	services.Kanban.MirrorWorkflows = m.shared.mirrorWorkflows
+	// worker 的发布/删除必须走 relay 到主控；nil 时 handler 明确失败，
+	// 绝不回退到直接写本机控制面副本。
+	services.WorkflowRelay = m.shared.workflowRelay
 	services.Scheduled.SetWorkflowRunner(services)
 	// 对话式活动流事件走本账户的 WS hub（Task 7）：hub 每账户独立，跨账户不能泄漏。
 	services.Kanban.SetActivityBroadcaster(api.NewTaskActivityBroadcaster(services))

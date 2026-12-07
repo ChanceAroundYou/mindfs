@@ -222,6 +222,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	feishuChannel := newFeishuChannel(opts.Feishu, configDir)
 
 	workspaces := newWorkspaceManager(ctx, sharedServices{
+		workflowRelay:      workflowRelayClientFor(opts),
 		agentConfig:        agentConfig,
 		update:             updateSvc,
 		auth:               authStore,

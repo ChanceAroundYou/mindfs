@@ -80,6 +80,9 @@ type sharedServices struct {
 	// control_sync 身份的节点靠它在 /health 里自报身份，远端才知道能不能按
 	// relay 实例下发角色切换等控制指令。
 	relayInstanceID string
+	// workflowRelay 只有 worker 非空：本地草稿的发布/删除经 relay 送到主控。
+	// 与 feishuRelay 一样是进程级一份，不能放进按账户构建的 AppContext。
+	workflowRelay api.WorkflowRelayClient
 	// hygiene 是补全默认值后的会话卫生策略；每账户用自己的 tracker 实例
 	// （作用域键含 session key，账户之间不共享状态）。
 	hygiene            usecase.HygieneConfig
