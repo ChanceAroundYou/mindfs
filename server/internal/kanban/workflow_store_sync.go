@@ -175,6 +175,12 @@ func (s *WorkflowStore) RemoveForSync(id string) error {
 	if err != nil {
 		return err
 	}
+	// 先按现存最高版本推进 NextSeq，再删正文：墓碑之后再次发布不得复用旧版本号。
+	if latest := s.latestVersionLocked(f, id); latest != "" {
+		if seq, err := parseWorkflowVersionSeq(id, latest); err == nil && f.NextSeq[id] <= seq {
+			f.NextSeq[id] = seq + 1
+		}
+	}
 	for version, v := range f.Versions {
 		if v != nil && v.WorkflowID == id {
 			delete(f.Versions, version)
@@ -187,7 +193,7 @@ func (s *WorkflowStore) RemoveForSync(id string) error {
 	}
 	delete(f.Drafts, id)
 	delete(f.Meta, id)
-	delete(f.NextSeq, id)
+	// NextSeq 故意保留：墓碑之后再次发布不得复用旧版本号。
 	return s.saveLocked(f)
 }
 

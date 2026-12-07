@@ -120,6 +120,31 @@ type WorkflowVersion struct {
 	Author      string              `json:"author"`
 	PublishedBy string              `json:"published_by"`
 	PublishedAt time.Time           `json:"published_at"`
+	// RequestID 是 relay 发布的幂等键，作用域限于同一 workflow_id。
+	// 主控发布时写入；人工发布为空。
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// WorkflowVersionAppend 是主控 relay 发布接口的输入。它不经过草稿 CAS：
+// 远端发布只追加不可变版本，绝不覆盖主控人工草稿。
+type WorkflowVersionAppend struct {
+	WorkflowID  string
+	Name        string
+	Description string
+	RootID      string
+	Graph       WorkflowDefinition
+	Parameters  []WorkflowParameter
+	RequestID   string
+}
+
+// WorkflowTombstone 记录已删除工作流的删除证据。墓碑隐藏列表、保留 NextSeq，
+// 并随同步以 remove 记录形式传播。
+type WorkflowTombstone struct {
+	ID            string    `json:"id"`
+	DeletedAt     time.Time `json:"deleted_at"`
+	DeletedBy     string    `json:"deleted_by"`
+	Instance      string    `json:"instance,omitempty"`
+	LatestVersion string    `json:"latest_version,omitempty"`
 }
 
 type WorkflowDraft struct {
