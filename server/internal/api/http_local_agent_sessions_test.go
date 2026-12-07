@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"mindfs/server/internal/agentgw"
@@ -120,4 +122,119 @@ func containsKey(body []byte, key string) bool {
 		}
 	}
 	return false
+}
+
+func TestLocalAgentGatewaySessionsClampsWaitTimeoutAndDefaultsLocalRoot(t *testing.T) {
+	parent := t.TempDir()
+	registry := fs.NewRegistryAt(parent+"/registry.json", "")
+	projectPath := parent + "/project"
+	if err := os.MkdirAll(projectPath, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	dir, err := registry.Upsert(projectPath)
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	app := &AppContext{Dirs: registry, Prober: testProberWithAgents("claude")}
+	manager, err := app.GetSessionManager(dir.ID)
+	if err != nil {
+		t.Fatalf("GetSessionManager: %v", err)
+	}
+	taskSess, err := manager.Create(context.Background(), session.CreateInput{
+		Type: session.TypeChat, Agent: "claude", TaskID: "task_99",
+	})
+	if err != nil {
+		t.Fatalf("Create task session: %v", err)
+	}
+
+	var gotRemoteURL string
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRemoteURL = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"running"}`))
+	}))
+	defer remote.Close()
+
+	router, err := agentgw.NewRouter(agentgw.RouterConfig{
+		Nodes: func() []agentgw.Node {
+			return []agentgw.Node{{ID: "fn", Name: "fn", RelayURL: remote.URL, Role: "worker"}}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	reg := agentgw.NewCallerRegistry()
+	tok := reg.Issue(agentgw.CallerIdentity{
+		UserID: "u1", NodeName: "home", RootID: dir.ID, SessionKey: "caller-s", Role: agentgw.RoleChat, Agent: "antigravity",
+	})
+	h := &HTTPHandler{
+		AppContext:      app,
+		LocalCLIToken:   "local-secret",
+		LocalListenAddr: "127.0.0.1:7331",
+		NodeID:          "node-home-id",
+		NodeName:        "home",
+		CallerRegistry:  reg,
+		AgentRouter:     router,
+	}
+	routes := h.Routes()
+
+	doReq := func(method, target, body string) *httptest.ResponseRecorder {
+		var rdr *strings.Reader
+		var req *http.Request
+		if body != "" {
+			rdr = strings.NewReader(body)
+			req = httptest.NewRequest(method, target, rdr)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(localHeaderName, localHeaderValue)
+		} else {
+			req = httptest.NewRequest(method, target, nil)
+		}
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Host = "127.0.0.1:7331"
+		req.Header.Set(localCLIHeaderName, "local-secret")
+		req.Header.Set(callerTokenHeaderName, tok)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1) Remote wait must clamp timeout=120s down to 20s before forwarding.
+	waitRec := doReq(http.MethodGet, "/local/api/agent/sessions/s1/turns/req-1/wait?node=fn&root=mindfs&timeout=120s", "")
+	if waitRec.Code != http.StatusOK {
+		t.Fatalf("remote wait status = %d, body = %s", waitRec.Code, waitRec.Body.String())
+	}
+	if !hasQueryParam(gotRemoteURL, "timeout", "20s") {
+		t.Fatalf("forwarded remote wait URL = %q, want clamped timeout=20s", gotRemoteURL)
+	}
+
+	// 2) Local POST /local/api/agent/sessions without root_id defaults to identity.RootID.
+	createRec := doReq(http.MethodPost, "/local/api/agent/sessions?node=node-home-id", `{"agent":"claude"}`)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("local create with omitted root_id status = %d, body = %s", createRec.Code, createRec.Body.String())
+	}
+
+	// 3) Trailing slash on /messages/ must still stamp sender and reject task session with 409.
+	msgRec := doReq(http.MethodPost, "/local/api/agent/sessions/"+taskSess.Key+"/messages/", `{"message":"bypass?"}`)
+	if msgRec.Code != http.StatusConflict || !hasCode(msgRec.Body.Bytes(), "target_is_task_session") {
+		t.Fatalf("trailing slash message to task session = %d %s, want 409 target_is_task_session", msgRec.Code, msgRec.Body.String())
+	}
+
+	// 4) /local/api/agent/sessions/diagnose maps to /api/sessions/maintenance/diagnose and defaults root.
+	diagRec := doReq(http.MethodGet, "/local/api/agent/sessions/diagnose", "")
+	if diagRec.Code != http.StatusOK {
+		t.Fatalf("gateway /diagnose status = %d, body = %s", diagRec.Code, diagRec.Body.String())
+	}
+}
+
+func hasQueryParam(rawURL, key, want string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return u.Query().Get(key) == want
+}
+
+func hasCode(body []byte, want string) bool {
+	var m map[string]any
+	return json.Unmarshal(body, &m) == nil && m["code"] == want
 }

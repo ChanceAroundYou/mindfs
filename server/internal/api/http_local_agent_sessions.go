@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -31,9 +32,16 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	}
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
 	suffix := localAgentSessionSuffix(r)
+	isLocal := targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) ||
+		(strings.TrimSpace(h.NodeID) != "" && targetNode == strings.TrimSpace(h.NodeID))
 
-	if targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) {
-		h.serveLocalAgentSessionLocal(w, r, suffix, identity)
+	query, err := prepareLocalAgentSessionQuery(r.URL.RawQuery, suffix, isLocal, identity.RootID)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	if isLocal {
+		h.serveLocalAgentSessionLocal(w, r, suffix, query, identity)
 		return
 	}
 	if h.AgentRouter == nil {
@@ -53,8 +61,8 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	path := "/api/sessions" + suffix
-	if raw := r.URL.RawQuery; raw != "" {
-		path += "?" + stripNodeQuery(raw)
+	if query != "" {
+		path += "?" + query
 	}
 	resp, err := h.AgentRouter.DoNode(r.Context(), identity.UserID, targetNode, r.Method, path, body)
 	h.writeAgentResponse(w, resp, err)
@@ -62,8 +70,13 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 
 // serveLocalAgentSessionLocal replays the request through the in-process router
 // so local and remote dispatches share one code path (the real /api handlers).
-func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http.Request, suffix string, identity agentgw.CallerIdentity) {
+func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http.Request, suffix, query string, identity agentgw.CallerIdentity) {
 	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err = defaultLocalAgentSessionBodyRoot(r, suffix, identity.RootID, body)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return
@@ -74,8 +87,8 @@ func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http
 		return
 	}
 	path := "/api/sessions" + suffix
-	if raw := r.URL.RawQuery; raw != "" {
-		path += "?" + stripNodeQuery(raw)
+	if query != "" {
+		path += "?" + query
 	}
 	req := httptest.NewRequest(r.Method, path, bytes.NewReader(body))
 	req = req.WithContext(withoutChiRouteContext(r.Context()))
@@ -102,14 +115,71 @@ func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http
 
 // localAgentSessionSuffix maps the gateway path back onto the data-plane
 // /api/sessions suffix: "" for the collection and "/<key>/..." for a sub-path.
+// Trailing slashes are stripped so /messages/ cannot bypass sender stamping,
+// and /diagnose aliases /maintenance/diagnose per the gateway contract.
 func localAgentSessionSuffix(r *http.Request) string {
 	const marker = "/local/api/agent/sessions"
 	rest := strings.TrimPrefix(r.URL.Path, marker)
-	rest = strings.TrimSpace(rest)
-	if rest == "" || rest == "/" {
+	rest = strings.Trim(strings.TrimSpace(rest), "/")
+	if rest == "" {
 		return ""
 	}
-	return "/" + strings.TrimPrefix(rest, "/")
+	if rest == "diagnose" {
+		return "/maintenance/diagnose"
+	}
+	return "/" + rest
+}
+
+// prepareLocalAgentSessionQuery removes the gateway-only `node` parameter,
+// defaults `root` from identity.RootID on local calls, and clamps wait slice
+// `timeout <= 20s` before forwarding across relay tunnels.
+func prepareLocalAgentSessionQuery(rawQuery, suffix string, isLocal bool, fallbackRoot string) (string, error) {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", errInvalidRequest("invalid query string")
+	}
+	q.Del("node")
+	if isLocal && strings.TrimSpace(q.Get("root")) == "" && strings.TrimSpace(fallbackRoot) != "" {
+		q.Set("root", strings.TrimSpace(fallbackRoot))
+	}
+	if strings.HasSuffix(suffix, "/wait") {
+		if raw := strings.TrimSpace(q.Get("timeout")); raw != "" {
+			clamped, err := parseTurnWaitTimeout(raw)
+			if err != nil {
+				return "", err
+			}
+			q.Set("timeout", clamped.String())
+		}
+	}
+	return q.Encode(), nil
+}
+
+// defaultLocalAgentSessionBodyRoot fills an omitted root_id in local JSON POST
+// bodies from identity.RootID (create/messages/fork/repoint).
+func defaultLocalAgentSessionBodyRoot(r *http.Request, suffix, fallbackRoot string, body []byte) ([]byte, error) {
+	fallbackRoot = strings.TrimSpace(fallbackRoot)
+	if r.Method != http.MethodPost || fallbackRoot == "" {
+		return body, nil
+	}
+	if suffix != "" && suffix != "/fork" && !strings.HasSuffix(suffix, "/messages") && !strings.HasSuffix(suffix, "/repoint") {
+		return body, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return nil, errInvalidRequest("invalid json body")
+		}
+	}
+	raw := strings.TrimSpace(string(fields["root_id"]))
+	if raw == "" || raw == "null" || raw == `""` {
+		encoded, err := json.Marshal(fallbackRoot)
+		if err != nil {
+			return nil, err
+		}
+		fields["root_id"] = encoded
+		return json.Marshal(fields)
+	}
+	return body, nil
 }
 
 func readLocalAgentBody(r *http.Request) ([]byte, error) {
@@ -178,20 +248,4 @@ func withoutChiRouteContext(ctx context.Context) context.Context {
 		return nil
 	}
 	return routeCtxStrip{ctx}
-}
-
-// stripNodeQuery removes the gateway-only `node` query parameter before the
-// request is forwarded to a data-plane /api/sessions path.
-func stripNodeQuery(raw string) string {
-	parts := strings.Split(raw, "&")
-	out := parts[:0]
-	for _, part := range parts {
-		if strings.HasPrefix(part, "node=") {
-			continue
-		}
-		if part != "" {
-			out = append(out, part)
-		}
-	}
-	return strings.Join(out, "&")
 }

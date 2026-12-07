@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -241,6 +242,9 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	if queue, changed := streamHub.UnfreezeQueuedSessionMessages(job.Key); changed {
 		streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
 	}
+	if job.RequestID != "" {
+		streamHub.MarkTurnRunning(job.RootID, job.Key, job.RequestID)
+	}
 	go h.runSessionMessage(job)
 	return false
 }
@@ -297,6 +301,12 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("[ws] session.message.panic root=%s session=%s request=%s panic=%v", rootID, key, requestID, r)
+			if requestID != "" {
+				streamHub.FinishTurn(rootID, key, requestID, TurnWaitOutcome{
+					Status: TurnWaitFailed,
+					Error:  fmt.Sprintf("turn panic: %v", r),
+				})
+			}
 		}
 		if ok := updateTracker.WaitIdle(msgCtx, sessionDoneSettleWindow, sessionDoneMaxWait); !ok {
 			log.Printf("[ws] session.done.wait_timeout root=%s session=%s request=%s", rootID, key, requestID)

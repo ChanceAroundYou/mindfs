@@ -101,12 +101,14 @@ func (h *StreamHub) MarkTurnRunning(rootID, sessionKey, requestID string) {
 	}, false)
 }
 
-// MarkTurnAwaitingUser wakes an active turn with an ask_user pause.
+// MarkTurnAwaitingUser wakes the actively running turn on (rootID, sessionKey)
+// with an ask_user pause. Queued turns that have not started yet are left
+// untouched so they can still run and report their own outcomes later.
 func (h *StreamHub) MarkTurnAwaitingUser(rootID, sessionKey, questionSummary string) {
 	h.mu.RLock()
 	entries := make([]*turnWaitEntry, 0, 1)
 	for _, entry := range h.turnWaiters {
-		if entry.rootID == rootID && entry.sessionKey == sessionKey && !entry.isSettled() {
+		if entry.rootID == rootID && entry.sessionKey == sessionKey && entry.isRunning() {
 			entries = append(entries, entry)
 		}
 	}
@@ -182,10 +184,10 @@ func (e *turnWaitEntry) snapshot() TurnWaitOutcome {
 	return e.outcome
 }
 
-func (e *turnWaitEntry) isSettled() bool {
+func (e *turnWaitEntry) isRunning() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.done
+	return !e.done && e.outcome.Status == TurnWaitRunning
 }
 
 // WaitTurn waits up to timeout for a terminal outcome. It returns the current

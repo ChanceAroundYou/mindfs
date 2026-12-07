@@ -18,12 +18,13 @@ var (
 	turnWaitMaxTimeout     = 20 * time.Second
 )
 
-// resolveTurnWaitTimeout parses a Go duration or a bare integer of seconds and
-// clamps it into [turnWaitMinTimeout, turnWaitMaxTimeout]. Empty → default.
-func resolveTurnWaitTimeout(raw string) time.Duration {
+// parseTurnWaitTimeout parses a Go duration or bare integer of seconds and
+// clamps it into [turnWaitMinTimeout, turnWaitMaxTimeout]. Empty → default;
+// unparseable non-empty input returns an error (400 Bad Request).
+func parseTurnWaitTimeout(raw string) (time.Duration, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return turnWaitDefaultTimeout
+		return turnWaitDefaultTimeout, nil
 	}
 	var d time.Duration
 	if secs, err := strconv.Atoi(raw); err == nil {
@@ -31,13 +32,23 @@ func resolveTurnWaitTimeout(raw string) time.Duration {
 	} else if parsed, err := time.ParseDuration(raw); err == nil {
 		d = parsed
 	} else {
-		return turnWaitDefaultTimeout
+		return 0, errInvalidRequest("invalid timeout: " + raw)
 	}
 	if d < turnWaitMinTimeout {
-		return turnWaitMinTimeout
+		return turnWaitMinTimeout, nil
 	}
 	if d > turnWaitMaxTimeout {
-		return turnWaitMaxTimeout
+		return turnWaitMaxTimeout, nil
+	}
+	return d, nil
+}
+
+// resolveTurnWaitTimeout parses and clamps timeout, falling back to default on
+// invalid input. Kept for internal helpers and unit tests.
+func resolveTurnWaitTimeout(raw string) time.Duration {
+	d, err := parseTurnWaitTimeout(raw)
+	if err != nil {
+		return turnWaitDefaultTimeout
 	}
 	return d
 }
@@ -47,10 +58,12 @@ func (h *HTTPHandler) handleSessionTurnWait(w http.ResponseWriter, r *http.Reque
 	key := strings.TrimSpace(chi.URLParam(r, "key"))
 	requestID := strings.TrimSpace(chi.URLParam(r, "request_id"))
 	if rootID == "" || key == "" || requestID == "" {
-		respondJSON(w, http.StatusNotFound, map[string]any{
-			"error": "turn not found",
-			"code":  "turn_not_found",
-		})
+		respondError(w, http.StatusBadRequest, errInvalidRequest("root, session key and request_id required"))
+		return
+	}
+	timeout, err := parseTurnWaitTimeout(r.URL.Query().Get("timeout"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
 		return
 	}
 	if h.AppContext == nil {
@@ -60,7 +73,6 @@ func (h *HTTPHandler) handleSessionTurnWait(w http.ResponseWriter, r *http.Reque
 		})
 		return
 	}
-	timeout := resolveTurnWaitTimeout(r.URL.Query().Get("timeout"))
 	start := time.Now()
 	hub := h.AppContext.GetSessionStreamHub()
 	outcome, ok := hub.WaitTurn(r.Context(), rootID, key, requestID, timeout)

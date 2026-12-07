@@ -15,6 +15,8 @@ import (
 )
 
 func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr error) {
+	completion := newTurnCompletion(in)
+	defer func() { completion.finish(retErr) }()
 	if err := s.ensureRegistry(); err != nil {
 		return err
 	}
@@ -34,8 +36,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err != nil {
 		return err
 	}
-	releaseHop, completion := s.bindInboundTurnHop(in.Key, in.Sender), newTurnCompletion(in)
-	defer func() { releaseHop(); completion.finish(retErr) }()
+	defer s.bindInboundTurnHop(in.Key, in.Sender)()
 	s.observeHygieneTurnStart(in, current)
 	if in.PlanMode != nil && current.PlanMode != *in.PlanMode {
 		if err := manager.UpdatePlanMode(ctx, current, *in.PlanMode); err != nil {
@@ -495,6 +496,5 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if err := manager.UpdateAgentState(persistCtx, current, in.Agent, linesBeforeThisTurn+2, sess.SessionID()); err != nil {
 		return err
 	}
-
 	return s.finishSendTurn(in, current, sendErr, lastContextWindow)
 }

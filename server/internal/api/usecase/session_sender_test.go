@@ -125,3 +125,27 @@ func TestFormatAgentMessagePrefix(t *testing.T) {
 		})
 	}
 }
+
+func TestSendMessageFiresOnCompleteOnEarlyError(t *testing.T) {
+	manager := session.NewManager(fs.NewRootInfo("mindfs", "mindfs", t.TempDir()))
+	service := &Service{Registry: &senderTestRegistry{rootID: "mindfs", manager: manager}}
+
+	called := false
+	var got MessageComplete
+	err := service.SendMessage(context.Background(), SendMessageInput{
+		RootID:  "mindfs",
+		Key:     "missing-session-key",
+		Agent:   "claude",
+		Content: "hello",
+		OnComplete: func(c MessageComplete) {
+			called = true
+			got = c
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error for missing session key")
+	}
+	if !called || got.Err == nil {
+		t.Fatalf("OnComplete called=%v err=%v, want called with error so WaitTurn never hangs", called, got.Err)
+	}
+}

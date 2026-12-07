@@ -228,3 +228,44 @@ func TestTurnWaitOverRelaySurvivesMultiSliceWait(t *testing.T) {
 		t.Fatalf("second slice = %d %+v, want completed", second.Code, secondBody)
 	}
 }
+
+func TestMarkTurnAwaitingUserDoesNotSettleQueuedTurns(t *testing.T) {
+	withTurnWaitTimers(t, 1*time.Millisecond, 30*time.Millisecond, 30*time.Millisecond)
+	_, hub, _ := newTurnWaitTestHandler()
+
+	hub.RegisterTurn("root", "sess", "req-run", false)
+	hub.RegisterTurn("root", "sess", "req-queued", true)
+
+	hub.MarkTurnAwaitingUser("root", "sess", "Proceed?")
+
+	runOut, ok := hub.WaitTurn(context.Background(), "root", "sess", "req-run", 50*time.Millisecond)
+	if !ok || runOut.Status != TurnWaitAwaitingUser || runOut.QuestionSummary != "Proceed?" {
+		t.Fatalf("running turn = %+v ok=%v, want awaiting_user 'Proceed?'", runOut, ok)
+	}
+	queuedOut, ok := hub.WaitTurn(context.Background(), "root", "sess", "req-queued", 10*time.Millisecond)
+	if !ok || queuedOut.Status != TurnWaitQueued {
+		t.Fatalf("queued turn = %+v ok=%v, want still queued (not settled by earlier turn's ask_user)", queuedOut, ok)
+	}
+	hub.MarkTurnRunning("root", "sess", "req-queued")
+	hub.FinishTurn("root", "sess", "req-queued", TurnWaitOutcome{
+		Status: TurnWaitCompleted, ReplyText: "queued turn succeeded", ExchangeSeq: 22,
+	})
+	doneOut, ok := hub.WaitTurn(context.Background(), "root", "sess", "req-queued", 50*time.Millisecond)
+	if !ok || doneOut.Status != TurnWaitCompleted || doneOut.ReplyText != "queued turn succeeded" {
+		t.Fatalf("queued turn final = %+v ok=%v, want completed", doneOut, ok)
+	}
+}
+
+func TestTurnWaitRejectsMissingRootOrInvalidTimeout(t *testing.T) {
+	_, hub, router := newTurnWaitTestHandler()
+	hub.RegisterTurn("root", "sess", "req-1", false)
+
+	missingRoot := getTurnWait(router, "/api/sessions/sess/turns/req-1/wait?timeout=2s")
+	if missingRoot.Code != http.StatusBadRequest {
+		t.Fatalf("missing root status = %d, want 400 (%s)", missingRoot.Code, missingRoot.Body.String())
+	}
+	badTimeout := getTurnWait(router, "/api/sessions/sess/turns/req-1/wait?root=root&timeout=notaduration")
+	if badTimeout.Code != http.StatusBadRequest {
+		t.Fatalf("invalid timeout status = %d, want 400 (%s)", badTimeout.Code, badTimeout.Body.String())
+	}
+}
