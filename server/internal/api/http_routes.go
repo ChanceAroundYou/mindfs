@@ -117,6 +117,7 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/sessions", h.handleSessionCreate)
 	r.Get("/api/sessions/{key}/messages", h.handleSessionMessagesGet)
 	r.Post("/api/sessions/{key}/messages", h.handleSessionUserMessage)
+	r.Get("/api/sessions/{key}/turns/{request_id}/wait", h.handleSessionTurnWait)
 	r.Get("/api/sessions/{key}/related-files", h.handleSessionRelatedFilesGet)
 	r.Post("/api/sessions/{key}/pin", h.handleSessionPin)
 	r.Post("/api/sessions/{key}/archive", h.handleSessionArchive)

@@ -226,6 +226,9 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 // context must not cancel the agent turn when the accepted response is sent.
 func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	streamHub := h.AppContext.GetSessionStreamHub()
+	if job.RequestID != "" {
+		streamHub.RegisterTurn(job.RootID, job.Key, job.RequestID, job.SessionType != session.TypeCommand)
+	}
 	if job.SessionType != session.TypeCommand {
 		queue, queued := streamHub.reserveOrQueueSessionMessage(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
 			ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
@@ -342,8 +345,33 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 		OverflowResume:  job.OverflowResume,
 		ReuseUserTurn:   job.ReuseUserTurn,
 		Sender:          job.Sender,
+		OnComplete: func(done usecase.MessageComplete) {
+			if requestID == "" {
+				return
+			}
+			status := TurnWaitCompleted
+			switch {
+			case done.Cancelled:
+				status = TurnWaitCancelled
+			case done.Err != nil:
+				status = TurnWaitFailed
+			}
+			var errMsg string
+			if done.Err != nil {
+				errMsg = done.Err.Error()
+			}
+			streamHub.FinishTurn(rootID, key, requestID, TurnWaitOutcome{
+				Status:      status,
+				ReplyText:   done.ReplyText,
+				ExchangeSeq: done.AgentExchangeSeq,
+				Error:       errMsg,
+			})
+		},
 		OnStart: func(start usecase.MessageStart) {
 			h.AppContext.ClearTaskAuxFlagsForSession(rootID, key)
+			if requestID != "" {
+				streamHub.MarkTurnRunning(rootID, key, requestID)
+			}
 			// W4-2：这一轮是用户在任务绑定的会话里自己推的。任务头 waiting_user →
 			// running，回合结算时再放回 waiting_user 并带 out_of_band=true。
 			if h.AppContext != nil && h.AppContext.Kanban != nil {

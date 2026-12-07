@@ -228,11 +228,29 @@ func (s *AppContext) BroadcastSessionUpdate(rootID, sessionKey string, update ag
 	s.updateTaskAuxFlagsFromEvent(rootID, sessionKey, event)
 	s.updateSessionAwaitingFromEvent(rootID, sessionKey, event)
 	s.notifyAskUserIfNeeded(rootID, sessionKey, event)
+	s.markTurnAwaitingUserFromEvent(rootID, sessionKey, event)
 	s.recordTaskQuestionFromEvent(rootID, sessionKey, event)
 	// 输出水位（W3-1）：这个函数是所有 harness 帧的必经之路，也是唯一能证明
 	// 「这一轮真的还在产出」的地方（会话探针只能证明进程还在回包）。
 	s.noteSessionTurnOutput(rootID, sessionKey)
 	s.GetSessionStreamHub().BroadcastSessionStream(rootID, sessionKey, event)
+}
+
+// markTurnAwaitingUserFromEvent wakes any request_id waiting on this session
+// when an ask_user question arrives, so `session send --wait` returns
+// status:awaiting_user with the question instead of blocking the whole slice.
+func (s *AppContext) markTurnAwaitingUserFromEvent(rootID, sessionKey string, event *StreamEvent) {
+	if s == nil || event == nil {
+		return
+	}
+	toolCall, ok := event.Data.(agenttypes.ToolCall)
+	if !ok || toolCall.Kind != agenttypes.ToolKindAskUser {
+		return
+	}
+	if _, awaiting, ok := askUserStreamEvent(event); !ok || !awaiting {
+		return
+	}
+	s.GetSessionStreamHub().MarkTurnAwaitingUser(rootID, sessionKey, askUserSummary(toolCall))
 }
 
 func (s *AppContext) BroadcastSessionError(rootID, sessionKey, message string) {
