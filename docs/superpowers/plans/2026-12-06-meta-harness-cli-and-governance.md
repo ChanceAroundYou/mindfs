@@ -1,5 +1,7 @@
 # MindFS Meta-Harness Implementation Plan
 
+> Scope IDs: G-WI（claimed 2026-12-06T15:26Z）· M1（KT-1）已完成于 2026-12-07（分支 `task-160`，提交 `b4ae8cce..6ae82b25`）；M2–M4 尚未启动，开工时按 Global Constraints 另取组号。
+
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
 **Goal:** Turn MindFS into a transparent Meta-Harness where every managed harness (Claude Code, Codex, Antigravity/ACP) knows its runtime identity, accesses all MindFS capabilities (cross-node agent conversation, tasks, workflows, schedules, topology) through a single `mindfs` CLI backed by an authoritative local-daemon gateway + embedded Skills, and enforces 3-tier worker / 2-tier daily-agent governance.
@@ -183,7 +185,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `app.LocalCLIEndpoint{Addr, Prefix, NodeName string; Token string; TLS bool}` + `app.EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string, error)` + `app.ReadLocalCLIEndpoint(addr string) (app.LocalCLIEndpoint, error)` (keeps `EnsureLocalCLIToken`/`ReadLocalCLIToken` wrappers backward compatible)
   - `localAdmin.Status` returns `ControllerURL` from `opts.ControlSync.PrimaryURL` fallback `opts.Relay.PrimaryURL`
 
-- [ ] **Step 1: Write failing tests for worker relay enforcement, `LocalStatus.ControllerURL`, and token metadata**
+- [x] **Step 1: Write failing tests for worker relay enforcement, `LocalStatus.ControllerURL`, and token metadata**
   - `cli/cmd/relay_test.go`:
     - `TestRelayOptionsWorkerRejectsDisabledRelay`: `role="worker"` with `enrollment.relay.enabled=false` returns error containing `"worker requires relay"`.
     - `TestRelayOptionsWorkerDefaultsNameToNodeName`: `role="worker"` with `node.name="pc-wsl"` and empty `enrollment.relay.name` yields `opts.Name == "pc-wsl"` and `opts.Enabled == true`.
@@ -192,19 +194,19 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `server/app/local_cli_token_test.go`:
     - `TestLocalCLIEndpointStoresPrefixAndNodeName`: `EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false)` round-trips `Prefix == "/mindfs"`, `NodeName == "home"`, non-empty `Token`, and `ReadLocalCLIToken` still returns the same token.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure** *(Observed: disabled worker relay returned `<nil>`/`nil`; implicit relay returned `<nil>`; `server/app` failed to compile on undefined `EnsureLocalCLIEndpoint`/`ReadLocalCLIEndpoint`.)*
   Run: `go test ./cli/cmd -run 'TestRelayOptionsWorker' -v && go test ./server/app -run 'TestLocalAdminStatusControllerURLFromWorkerRelay|TestLocalCLIEndpointStoresPrefixAndNodeName' -v`
   Expected: FAIL (missing error on disabled worker relay, empty `ControllerURL`, undefined `EnsureLocalCLIEndpoint`).
 
-- [ ] **Step 3: Implement worker relay validation, `LocalStatus.ControllerURL` fallback, and endpoint metadata**
+- [x] **Step 3: Implement worker relay validation, `LocalStatus.ControllerURL` fallback, and endpoint metadata**
   - `cli/cmd/relay.go`: in `relayOptions`, when `role == "worker"` and `cfg.Enrollment != nil && cfg.Enrollment.Relay != nil && cfg.Enrollment.Relay.Enabled != nil && !*cfg.Enrollment.Relay.Enabled`, return `errors.New("worker requires relay enabled (direct URL is optional)")`; when `role == "worker"` and `cfg.Enrollment != nil && cfg.Enrollment.ControllerURL != nil && cfg.Enrollment.Relay == nil`, treat relay as implicitly enabled using `node.name` and default `<token_dir>/relay.token` if present.
   - `server/app/local_admin.go`: fall back `controllerURL` to `strings.TrimSpace(opts.Relay.PrimaryURL)` when `ControlSync` has none.
   - `server/app/local_cli_token.go`: extend `localCLITokenStore` with `Prefixes map[string]string` and `NodeNames map[string]string` (omitted when empty for legacy compatibility) + wire `EnsureLocalCLIEndpoint` in `server/app/server.go`.
 
-- [ ] **Step 4: Audit live worker configs (`pc-wsl`, `fn`, `pc`) for node-name relay compliance**
+- [x] **Step 4: Audit live worker configs (`pc-wsl`, `fn`, `pc`) for node-name relay compliance** *(Verified in `lead_kickoff`, Scope `G-WI`: active `~/.config/mindfs/profiles/default/config.json` on `pc-wsl` & `fn` both have `enrollment.relay.enabled=true` with node names `pc-wsl` / `fn`, and `/mindfs/relay/{pc-wsl,fn,pc}/health` all return `200 OK`; no live patching required.)*
   - Verify `GET /mindfs/api/nodes` + `ssh wsl` / `ssh fn` config files have `enrollment.relay` enabled with relay names `pc-wsl` and `fn`; if any worker lacks relay enrollment or uses non-node-name relay, generate enrollment token and patch its config (user approval if any disruptive restart is needed on controller; `wsl`/`fn` user units may be restarted per `AGENTS.md`).
 
-- [ ] **Step 5: Run tests to verify pass and commit**
+- [x] **Step 5: Run tests to verify pass and commit** *(PASS: `go test ./cli/cmd ./server/app -run 'TestRelay|TestLocalAdmin|TestLocalCLI'`; commit `feat(relay): 强制 worker 默认启用节点名 relay 并补全本地端点元数据`.)*
   Run: `go test ./cli/cmd ./server/app -v -run 'TestRelay|TestLocalAdmin|TestLocalCLI'`
   Expected: PASS.
   Commit: `git commit -m "feat(relay): 强制 worker 默认启用节点名 relay 并补全本地端点元数据\n\nScope: <G-XX>"`
@@ -231,7 +233,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `(*agentgw.Router).DoControlPlane(ctx, userID, method, path, body)` / `DoNode(ctx, userID, targetNode, method, path, body)` — on remote node: tries optional direct `url` if non-empty, automatically falls back to mandatory `relayUrl` (`<controller>/relay/<name>`); on `edge`, delegates control-plane calls through existing `ControlProxy` semantics (offline local replica / 409 when frozen; 503 for relay when offline)
   - Loopback endpoints under `/local/api/agent`: `GET /whoami`, `GET /status`, `GET /nodes`, `GET /roots`, `POST /roots`, `DELETE /roots`, plus generic action dispatch seam for Tasks 5–14
 
-- [ ] **Step 1: Write failing unit + HTTP tests (including Review Focus #1 and #2)**
+- [x] **Step 1: Write failing unit + HTTP tests (including Review Focus #1 and #2)**
   - `caller_registry_test.go`:
     - `TestCallerRegistryConcurrentIsolation`: issue tokens for concurrent `chat` (`sess-a`) and `worker` (`sess-b`, `task_1`) sessions; resolve from 16 goroutines; assert zero identity bleed. *(Review Focus #1)*
     - `TestCallerRegistryExpiredAfterRestart`: fresh `NewCallerRegistry()` rejects a token issued by an earlier registry instance (`ok == false` → HTTP `401 caller_token_expired`). *(Review Focus #2)*
@@ -244,16 +246,16 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     - `TestLocalAgentGatewayRequiresLoopbackAndCLIToken`: missing `X-MindFS-Local-CLI-Token` → `403`; stale `X-MindFS-Caller-Token` → `401 caller_token_expired`; valid token → `GET /local/api/agent/whoami` returns exact `CallerIdentity`.
     - `TestLocalAgentGatewayBlockedOverRelay`: `/relay/edge1/local/api/agent/whoami` returns `404` via `NewRelayHandler`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure** *(Observed: `agentgw` package had no non-test files; `api` failed to compile on the missing `CallerRegistry`/gateway symbols.)*
   Run: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway' -v`
   Expected: FAIL (package/files do not exist).
 
-- [ ] **Step 3: Implement `agentgw` types, `CallerRegistry`, `Router`, and `/local/api/agent/*` handlers**
+- [x] **Step 3: Implement `agentgw` types, `CallerRegistry`, `Router`, and `/local/api/agent/*` handlers**
   - `CallerRegistry` uses `crypto/rand` 24-byte base64url tokens guarded by `sync.RWMutex`, indexed by token and `sessionKey` for O(1) revoke on session close.
   - `Router` builds its outbound HTTPS client using the exact TLS + optional `CAFile` helper extracted from `controlproxy.go` (no `InsecureSkipVerify` on controller links), resolves controller URL from `ControlSync.PrimaryURL` or `Relay.PrimaryURL`, caches `/api/nodes` with short TTL (10s) and refreshes on miss.
   - `http_local_agent.go` registers `/local/api/agent` inside `registerLocalRoutes`; requires `localGuard` + constant-time `X-MindFS-Local-CLI-Token` check (on both GET and POST); distinguishes absent `X-MindFS-Caller-Token` (maps to `RoleHeadless` unless `X-MindFS-CLI-TTY: 1` from interactive CLI) from invalid/expired token (`401 caller_token_expired`).
 
-- [ ] **Step 4: Run tests to verify pass and commit**
+- [x] **Step 4: Run tests to verify pass and commit** *(PASS: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway|TestRelay'`; commit `feat(agentgw): 新增本机 Agent 回环网关、调用者令牌注册表与跨节点路由器`.)*
   Run: `go test ./server/internal/agentgw/... ./server/internal/api -run 'TestLocalAgentGateway|TestRelay' -v`
   Expected: PASS.
   Commit: `git commit -m "feat(agentgw): 新增本机 Agent 回环网关、调用者令牌注册表与跨节点路由器\n\nScope: <G-XX>"`
@@ -276,7 +278,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `usecase.BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir string) string` (pinned ≤12 lines, contains `[MINDFS_RUNTIME]`, never hardcodes HTTP routes)
   - `pool.SetManagedEnv(env map[string]string)` — injects node-level `MINDFS_MANAGED=1`, `MINDFS_NODE`, `MINDFS_ADDR`, `MINDFS_CLI`, `MINDFS_SKILLS_DIR` into Claude/Codex/ACP child processes; injects `MINDFS_CALLER_TOKEN` only into Claude per-session processes (never shared Codex/ACP processes)
 
-- [ ] **Step 1: Write failing tests (including Review Focus #1 and #2)**
+- [x] **Step 1: Write failing tests (including Review Focus #1 and #2)**
   - `session_runtime_ctx_test.go`:
     - `TestBuildRuntimePreambleLineLimitAndRoleRules`: output has `<= 12` non-empty lines, includes `node=`, `role=`, `root_id=`, `session_key=`, `--caller-token`, `mindfs skill list`, and distinct `chat` vs `worker` rules; contains zero `/api/` strings.
     - `TestClaudeAndCodexInjectRuntimeContextOnResume`: when `isInitial == false` (resume turn) on Claude or Codex, `DeveloperInstructions` still includes `[MINDFS_RUNTIME]` with a valid token registered in `CallerRegistry` (so daemon restart re-issues a fresh token). *(Review Focus #2)*
@@ -285,18 +287,21 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `pool_open_test.go`:
     - `TestPoolOpenInjectsNodeEnvWithoutLeakingCallerTokenToSharedProcesses`: Claude env includes `MINDFS_MANAGED=1` + `MINDFS_CALLER_TOKEN`; Codex & ACP env include `MINDFS_MANAGED=1`, `MINDFS_NODE`, `MINDFS_ADDR`, `MINDFS_CLI`, `MINDFS_SKILLS_DIR` and NEVER set `MINDFS_CALLER_TOKEN`. *(Review Focus #1)*
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./server/internal/api/usecase -run 'TestBuildRuntimePreamble|TestClaudeAndCodexInject|TestACPInjects|TestRouterSessionDoesNot' -v && go test ./server/internal/agent -run 'TestPoolOpenInjectsNodeEnv' -v`
   Expected: FAIL.
+  Result: usecase failed to build on `RuntimeContextConfig`/`BuildRuntimePreamble`/`UserAgentDeveloperInstructions`/`RuntimeInUserPrompt`/`JustCompacted`; agent package failed on `SetManagedEnv`/`runtimeChildEnv`. Both RED for the expected missing API.
 
-- [ ] **Step 3: Implement runtime context builder, session-lifecycle injection, and process env wiring**
+- [x] **Step 3: Implement runtime context builder, session-lifecycle injection, and process env wiring**
   - Replace the ad-hoc `MindFS context: root_id=...` tail in `session_prompt.go:26-34` with `BuildRuntimePreamble` (for ACP initial/switch/post-compact) and combine `replyTips + "\n\n" + runtimePreamble` in `session_send.go:150-153` for **every** Claude/Codex open/resume (removing the `isInitial`-only restriction on `DeveloperInstructions`).
   - Wire `Registry.Issue(...)` on turn start (reusing existing live token for the session if still valid in registry, re-issuing automatically after daemon restart) and `Registry.RevokeSession(key)` on session close/delete.
+  - Notes: token reuse is `CallerRegistry.TokenForSession` + `callerTokenFor`; `RuntimeContextConfig` reaches every ad-hoc `usecase.Service{Registry: AppContext}` through the optional `RuntimeContext()` provider, so no call site changed. Node env is set on the process-wide pool in `workspace_runtime.go`; `CallerToken` travels on `agenttypes.OpenSessionInput` and the pool only emits `MINDFS_CALLER_TOKEN` for `ProtocolClaudeSDK`.
 
-- [ ] **Step 4: Run tests to verify pass and commit**
+- [x] **Step 4: Run tests to verify pass and commit**
   Run: `go test ./server/internal/api/usecase ./server/internal/agent -v -run 'TestBuildRuntimePreamble|TestClaudeAndCodex|TestACP|TestPoolOpenInjectsNodeEnv|TestBuildPrompt'`
   Expected: PASS.
   Commit: `git commit -m "feat(runtime): 为 Claude/Codex/ACP 注入极薄会话级 MindFS 运行时上下文与令牌\n\nScope: <G-XX>"`
+  Result: PASS (plus `TestRouterSessionDoesNotReceiveUserRuntimePreamble`, `TestBuildPromptDoesNotRecommendRemovedTaskFeatures`); committed as `feat(runtime): ...` with `Scope: G-WI`.
 
 ---
 
@@ -321,7 +326,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   - `agentskills.List() []SkillMeta`, `agentskills.Get(name string) (string, error)`, `agentskills.Materialize(dataDir, version string) (string, error)` (atomic stamp file `.version`, overwrites only when version changes), `agentskills.SyncToHarnessDirs(skillsDir string, targets []string) ([]string, error)`
   - `cli/cmd/agent_cli.go`: `type agentCLIClient struct` with `Do(ctx, method, path, body, out) (exitCode int, err error)` and `printCLIOutput(stdout, isTTY, data, tableFn)` reused by Tasks 8, 11, 15b
 
-- [ ] **Step 1: Write failing tests for embedded skills and core CLI subcommands**
+- [x] **Step 1: Write failing tests for embedded skills and core CLI subcommands**
   - `embed_test.go`:
     - `TestEmbeddedSkillsAllPresentAndBounded`: all 5 skills load cleanly, each ≤120 lines, frontmatter has `name` and `description`, zero hardcoded `127.0.0.1` or raw `/api/` curl examples.
     - `TestMaterializeWritesAndUpdatesOnVersionChange`: materializes 5 files + `.version`; skips rewrite on same version; overwrites on bumped version.
@@ -329,18 +334,26 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
     - `TestCoreSubcommandsDispatchWithoutBreakingLegacyFlags`: `mindfs whoami`, `mindfs skill list`, `mindfs skill show mindfs-core`, `mindfs node list`, `mindfs root list` route to `runAgentCLICommand`; legacy `mindfs <rootid> -task 12` and `mindfs profile status` remain unhandled by agent CLI and keep working.
     - `TestCLIExitCodeMapping`: HTTP `401` → exit `1` with expiry hint; gateway `action_status="warn_confirm"` → exit `10`; `"escalated"` → exit `11`; `"pending_approval"` → exit `12`; `"rejected"|"fail_closed"|"timeout"` → exit `13`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./internal/agentskills/... ./cli/cmd -run 'TestEmbeddedSkills|TestMaterialize|TestCoreSubcommands|TestCLIExitCode' -v`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement embedded skills package, startup materialization, shared CLI client, and core subcommands**
+- [x] **Step 3: Implement embedded skills package, startup materialization, shared CLI client, and core subcommands**
   - Keep every skill Markdown file concise (≤120 lines), task-focused, citing `mindfs` CLI commands and exit codes only.
   - `agent_cli.go` auto-discovers loopback base URL from `MINDFS_ADDR` → `ReadLocalCLIEndpoint("")`, attaches `X-MindFS-Local-CLI-Token`, `X-MindFS-Local: 1`, `X-MindFS-Caller-Token` (from `--caller-token` or `MINDFS_CALLER_TOKEN`), and `X-MindFS-CLI-TTY: 1` when both stdin & stdout are TTYs; read-only `status`/`node list` honor `--addr` fallback when local daemon is stopped.
 
-- [ ] **Step 4: Run full M1 tests and commit**
+- [x] **Step 4: Run full M1 tests and commit**
   Run: `go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...`
   Expected: PASS.
   Commit: `git commit -m "feat(cli): 新增二进制内嵌 Skill 套件与核心 Meta-Harness CLI 子命令\n\nScope: <G-XX>"`
+  Result: PASS；提交 `29fac676`，`Scope: G-WI`。
+
+### M1 收尾记录（2026-12-07，Scope: G-WI）
+
+- 分支 `task-160` 上 M1 共 6 个提交：`b4ae8cce`（relay 基线）、`891348ec`（agentgw）、`3cb90463`（运行时注入）、`e155a3a9`（G-QL 锚点迁移 + G-WI 补登）、`29fac676`（内嵌 Skill + 核心 CLI）、`6ae82b25`（Review Focus #1/#2 修复与集成测试）。
+- 验证：`go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...` 全绿；`make check-upstream` 通过（534 组 / 3330 个 delta 文件）；`go run ./scripts/scope-id check` 通过；`make build` 通过。M1 未改 `web/`，故无需 `build-web` 单独验证。
+- 登记：G-WI 补齐 `boundary`，并为 35 个改动文件、15 个针对性测试与 56 条锚点做逐条对账（锚点全部避开缩进/对齐空格，防止 gofmt 改动造成假红）。
+- 未做：未 push、未部署、未重启任何节点。本机 `sudo systemctl restart mindfs` 仍只由用户执行；WSL / fn 的 user 单元与 pc 的计划任务可在部署时由 Agent 重启。
 
 ---
 

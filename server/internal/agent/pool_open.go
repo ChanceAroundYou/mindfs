@@ -256,6 +256,42 @@ func (p *Pool) claudeSessionEnv(def Definition, in agenttypes.OpenSessionInput) 
 	return claude.WithLongContextPolicy(env, in.Model), settingsJSON
 }
 
+// SetManagedEnv records node-level env injected into every agent child process.
+// The pool itself is process-wide (shared by accounts), so these are node facts,
+// not per-account values.
+func (p *Pool) SetManagedEnv(env map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.managedEnv = cloneEnv(env)
+}
+
+// runtimeChildEnv overlays the managed node env and, for Claude only, the
+// session's caller token. Claude opens one child process per session; Codex
+// app-server and ACP agents are long-lived processes shared across
+// conversations, so their env must never carry a caller token.
+func (p *Pool) runtimeChildEnv(protocol Protocol, env map[string]string, callerToken string) map[string]string {
+	p.mu.Lock()
+	managed := cloneEnv(p.managedEnv)
+	p.mu.Unlock()
+
+	out := cloneEnv(env)
+	if len(managed) > 0 {
+		if out == nil {
+			out = make(map[string]string, len(managed))
+		}
+		for key, value := range managed {
+			out[key] = value
+		}
+	}
+	if protocol == ProtocolClaudeSDK && strings.TrimSpace(callerToken) != "" {
+		if out == nil {
+			out = make(map[string]string, 1)
+		}
+		out["MINDFS_CALLER_TOKEN"] = callerToken
+	}
+	return out
+}
+
 func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definition, in agenttypes.OpenSessionInput) (agenttypes.Session, error) {
 	// Router 工具只存在于 claude 适配器；codex/acp 拿到工具说明装配错了，
 	// 必须显式失败而不是静默丢掉工具（那会让 Router 以为工具可用）。
@@ -265,6 +301,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 	switch protocol {
 	case ProtocolClaudeSDK:
 		env, settingsJSON := p.claudeSessionEnv(def, in)
+		env = p.runtimeChildEnv(ProtocolClaudeSDK, env, in.CallerToken)
 		return p.claude.OpenSession(ctx, claude.OpenOptions{
 			AgentName:             in.AgentName,
 			SessionKey:            in.SessionKey,
@@ -351,7 +388,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			RootPath:              in.RootPath,
 			Command:               def.Command,
 			Args:                  args,
-			Env:                   codexChildEnv(def),
+			Env:                   p.runtimeChildEnv(ProtocolCodexSDK, codexChildEnv(def), ""),
 			DeveloperInstructions: in.DeveloperInstructions,
 			ResumeSessionID:       in.AgentSessionID,
 			ForkSessionID:         in.ForkPoint.AgentSessionID,
@@ -378,7 +415,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			RootPath:        in.RootPath,
 			Command:         def.Command,
 			Args:            def.BuildArgs(in.RootPath),
-			Env:             env,
+			Env:             p.runtimeChildEnv(ProtocolACP, env, ""),
 			Cwd:             def.ResolveCwd(in.RootPath),
 			ResumeSessionID: in.AgentSessionID,
 		})

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mindfs/server/app"
@@ -75,8 +76,9 @@ func TestRelayOptionsWorkerEnrollment(t *testing.T) {
 	disabled := *cfg.Enrollment.Relay
 	disabled.Enabled = boolptr(false)
 	cfg.Enrollment.Relay = &disabled
-	if got, err := relayOptions(cfg, "worker", nil); err != nil || got != nil {
-		t.Fatalf("disabled relay = %+v, err = %v", got, err)
+	_, err = relayOptions(cfg, "worker", nil)
+	if err == nil || !strings.Contains(err.Error(), "worker requires relay") {
+		t.Fatalf("disabled worker relay err = %v; want \"worker requires relay\"", err)
 	}
 }
 
@@ -119,6 +121,58 @@ func TestRelayOptionsFallsBackToNodeName(t *testing.T) {
 	}
 	if got == nil || got.Name != "pc" {
 		t.Fatalf("enrollment relay 名应回退到节点名：%+v", got)
+	}
+}
+
+func TestRelayOptionsWorkerDefaultsNameToNodeName(t *testing.T) {
+	dir := t.TempDir()
+	tokenPath := filepath.Join(dir, "relay.token")
+	if err := os.WriteFile(tokenPath, []byte("relay-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nodeName := "pc-wsl"
+	cfg := startupConfig{
+		Node: &startupNodeConfig{Name: &nodeName},
+		Enrollment: &startupEnrollmentConfig{
+			ControllerURL: strptr("https://home.xiaokubao.space/mindfs"),
+			Relay:         &startupEnrollmentRelay{TokenFile: strptr(tokenPath)},
+		},
+	}
+	got, err := relayOptions(cfg, "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || !got.Enabled || got.Name != "pc-wsl" {
+		t.Fatalf("worker relay should default name to node.name: %+v", got)
+	}
+}
+
+func TestRelayOptionsWorkerImplicitRelay(t *testing.T) {
+	// An enrolled worker without an explicit relay block still relays when the
+	// profile carries the default relay.token; the relay name defaults to node.name.
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	tokenDir := filepath.Join(configHome, "mindfs", "profiles", "default")
+	if err := os.MkdirAll(tokenDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tokenDir, "relay.token"), []byte("implicit-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nodeName := "pc-wsl"
+	cfg := startupConfig{
+		Node: &startupNodeConfig{Name: &nodeName},
+		Enrollment: &startupEnrollmentConfig{
+			ControllerURL: strptr("https://home.xiaokubao.space/mindfs"),
+			InstanceID:    strptr("pc-wsl-01"),
+		},
+	}
+	got, err := relayOptions(cfg, "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || !got.Enabled || got.Name != "pc-wsl" || got.Token != "implicit-secret" || got.Role != "worker" {
+		t.Fatalf("implicit worker relay = %+v", got)
 	}
 }
 

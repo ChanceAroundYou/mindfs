@@ -16,7 +16,15 @@ TODOs or baselines.
 
 - [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。当前状态：计划已提交，由看板任务经工作流实施，尚未改代码。
 
-- [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：计划已批准，正在启动 M1（KT-1）。
+- [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：**M1（KT-1）已完成**，Scope: G-WI，M2（KT-2）尚未启动。
+
+  M1 完成证据（2026-12-07，分支 `task-160`，6 个提交 `b4ae8cce..6ae82b25`，全部 `Scope: G-WI`）：
+  - **交付面**：worker 强制 relay（`worker requires relay` / `implicitWorkerRelay`）、`LocalStatus.ControllerURL` 回退 `Relay.PrimaryURL`、本机 CLI token 记录部署前缀与节点名、`/local/api/agent/{whoami,status,nodes,roots}` 回环网关、`agentgw.CallerRegistry`（24 字节 base64url、按会话 O(1) 吊销、重启自然失效）、`agentgw.Router`（controller 进程内直调控制面、edge 离线降级、节点缓存 miss 自动刷新、relay 兜底）、Claude/Codex/ACP 极薄 `[MINDFS_RUNTIME]` 注入、5 个内嵌 Skill + `whoami/status/node/root/skill` 核心 CLI。
+  - **Review Focus 已闭环**：#1 共享进程不串号（`TestPoolOpenInjectsNodeEnvWithoutLeakingCallerTokenToSharedProcesses` 钉住 Codex/ACP 永不带 `MINDFS_CALLER_TOKEN`）；#2 重启后 ACP 非首轮自动检测失效令牌并补注（`session_runtime_ctx.go` 的 `needsRuntimeTokenRefresh` / `RuntimeTokenRefreshed`）。
+  - **测试**：`go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...` 全绿；`make check-upstream` 通过（534 组 / 3330 个 delta 文件全覆盖）；`go run ./scripts/scope-id check` 通过；`make build` 通过。
+  - **live relay 审计**：`pc-wsl` / `fn` 生效配置的 `enrollment.relay.enabled=true` 且中继名为节点名，`/mindfs/relay/{pc-wsl,fn,pc}/health` 均 200，无需热补。
+  - **登记**：G-WI 已补齐 `boundary` + 35 个文件 / 15 个针对性测试 / 56 条锚点。
+  - **未做**：未 push、未部署、未重启任何节点（本机 `sudo systemctl restart mindfs` 仍只由用户执行）。
 
 - [答复停住节点：目标解析与幂等收口](../superpowers/plans/2026-12-06-answer-waiting-node-target.md) — Plan 2026-12-06，Scope: G-WF。用户报告：#152 的新指令被完全忽略、没有任何执行。根因是 Router 工具把答复目标绑到陈旧 waiting 行（`:execute::0:1`），而服务用 `PrevAttemptID == nodeRunID` 判重放，于是每条新答复都被当成上一次的重放静默吞掉；回执仍声称「正在重跑」。修复：工具与 apply 端口按节点折叠到最新尝试；幂等改按 `user_answer_activity_id`；陈旧 ID 向前解析；回执只在真的建了新尝试时声称重跑。三条回归测试先红后绿（旧逻辑下分别失败于 created/绑定/回执），定向 Go 测试通过；未 push、未部署、未重启。
 

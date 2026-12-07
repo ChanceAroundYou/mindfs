@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"mindfs/internal/profile"
 	"mindfs/server/app"
 )
 
@@ -60,6 +62,14 @@ func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions
 		return strings.TrimSpace(fallback)
 	}
 	if cfg.Enrollment == nil || cfg.Enrollment.Relay == nil {
+		// A worker that is enrolled but omits the relay block still relays when
+		// the profile carries the conventional relay token. Relay is mandatory
+		// for workers, so an explicit "enabled: false" is rejected below.
+		if role == "worker" && cfg.Enrollment != nil {
+			if opts := implicitWorkerRelay(cfg.Enrollment, cfg, nodeName); opts != nil {
+				return opts, nil
+			}
+		}
 		if cs == nil || !cs.Enabled || !strings.EqualFold(cs.Role, "edge") ||
 			strings.TrimSpace(cs.PrimaryURL) == "" || cs.Token == "" {
 			return nil, nil
@@ -82,6 +92,9 @@ func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions
 		enabled = *r.Enabled
 	}
 	if !enabled {
+		if role == "worker" {
+			return nil, errors.New("worker requires relay enabled (direct URL is optional)")
+		}
 		return nil, nil
 	}
 	if role != "worker" && role != "edge" {
@@ -112,4 +125,59 @@ func relayOptions(cfg startupConfig, nodeRole string, cs *app.ControlSyncOptions
 		CAFile:     strings.TrimSpace(stringValue(r.CAFile)),
 		Role:       role,
 	}, nil
+}
+
+// implicitWorkerRelay enables relay for an enrolled worker that has no explicit
+// enrollment.relay block, provided the profile already carries the conventional
+// <token_dir>/relay.token. It returns nil when that token is absent so legacy
+// configs keep booting.
+func implicitWorkerRelay(en *startupEnrollmentConfig, cfg startupConfig, nodeName string) *app.RelayOptions {
+	primaryURL := strings.TrimSpace(stringValue(en.ControllerURL))
+	if primaryURL == "" {
+		return nil
+	}
+	tokenFile := defaultRelayTokenFile()
+	if tokenFile == "" {
+		return nil
+	}
+	token, err := readSyncToken(tokenFile)
+	if err != nil {
+		return nil
+	}
+	instanceID := strings.TrimSpace(stringValue(en.InstanceID))
+	if instanceID == "" && cfg.Node != nil {
+		instanceID = strings.TrimSpace(stringValue(cfg.Node.ID))
+	}
+	if instanceID == "" {
+		instanceID, _ = os.Hostname()
+	}
+	name := nodeName
+	if name == "" {
+		name = instanceID
+	}
+	return &app.RelayOptions{
+		Enabled:    true,
+		PrimaryURL: primaryURL,
+		Token:      token,
+		InstanceID: instanceID,
+		Name:       name,
+		Role:       "worker",
+	}
+}
+
+// defaultRelayTokenFile resolves <token_dir>/relay.token for the active profile.
+func defaultRelayTokenFile() string {
+	dir, err := autoStartConfigDir()
+	if err != nil {
+		return ""
+	}
+	sel, err := profile.NewStore(dir).Resolve("")
+	if err != nil {
+		return ""
+	}
+	tokenDir := strings.TrimSpace(sel.TokenDir)
+	if tokenDir == "" {
+		return ""
+	}
+	return filepath.Join(tokenDir, "relay.token")
 }

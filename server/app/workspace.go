@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
@@ -80,6 +81,15 @@ type sharedServices struct {
 	hygiene            usecase.HygieneConfig
 	worktree           WorktreeOptions
 	sessionMaintenance SessionMaintenanceOptions
+
+	// callerRegistry 把本机 harness 的 caller token 解析成身份；进程级一份，
+	// 让同一账号下的并发会话互不串号。
+	callerRegistry *agentgw.CallerRegistry
+	// agentPrimaryURL 是 Agent 网关出口要打的权威控制面地址；controller 指向
+	// 本机，worker/edge 指向主控。
+	agentPrimaryURL string
+	// agentCAFile 是控制面自签/内网 CA（可选）。
+	agentCAFile string
 }
 
 func (s sharedServices) parallelMainTreeEnabled() bool {
@@ -153,8 +163,9 @@ type workspaceManager struct {
 	// controlSync 是进程级的控制面同步能力；nil = 未启用（handler 不注册端点）。
 	controlSync *controlSyncWiring
 	// localAdmin 是进程级本地管理面；只注入到本机 handler，不进控制面同步。
-	localAdmin      api.LocalAdmin
-	localListenAddr string
+	localAdmin       api.LocalAdmin
+	localListenAddr  string
+	localLoopbackURL string
 
 	mu      sync.Mutex
 	entries map[string]*workspaceEntry
@@ -190,6 +201,13 @@ func (m *workspaceManager) SetLocalAdmin(admin api.LocalAdmin, listenAddr string
 	defer m.mu.Unlock()
 	m.localAdmin = admin
 	m.localListenAddr = strings.TrimSpace(listenAddr)
+}
+
+// SetLocalLoopbackURL 记录给受管 harness 公布的回环基址（含 scheme 与部署前缀）。
+func (m *workspaceManager) SetLocalLoopbackURL(baseURL string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.localLoopbackURL = strings.TrimSpace(baseURL)
 }
 
 // SetStaticDirProvider 设定「当前该用哪一版前端」。返回空时回落到 staticDir。
@@ -251,6 +269,15 @@ func (m *workspaceManager) localAdminDefaults() (api.LocalAdmin, string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.localAdmin, m.localListenAddr
+}
+
+func (m *workspaceManager) localLoopbackBase() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.localLoopbackURL != "" {
+		return m.localLoopbackURL
+	}
+	return localLoopbackBaseURL(m.localListenAddr, "", false)
 }
 
 // NodeIdentity 返回本机 id/name。空值只该出现在「还没调 SetNodeIdentity 就建 handler」
@@ -451,6 +478,15 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 		WorkflowLLM:       api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
 		LocalAdmin:        localAdmin,
 		LocalListenAddr:   localListenAddr,
+	}
+	handler.CallerRegistry = m.shared.callerRegistry
+	if handler.CallerRegistry == nil {
+		handler.CallerRegistry = agentgw.NewCallerRegistry()
+	}
+	if router, err := m.newAgentRouter(ctx, handler); err != nil {
+		log.Printf("[agentgw] router unavailable: %v", err)
+	} else {
+		handler.AgentRouter = router
 	}
 	m.controlSyncWiringOf().applyTo(handler)
 	if strings.TrimSpace(handler.InstanceID) == "" {

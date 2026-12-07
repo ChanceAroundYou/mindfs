@@ -29,7 +29,18 @@ func (s *Service) CloseSession(ctx context.Context, in CloseSessionInput) (*sess
 		}
 	}
 	s.Registry.ReleaseFileWatcher(in.RootID, in.Key)
+	s.revokeCallerToken(in.Key)
 	return closed, nil
+}
+
+// revokeCallerToken drops the gateway tokens of a closed or deleted session.
+// A still-running harness then gets caller_token_expired and must be re-opened.
+func (s *Service) revokeCallerToken(sessionKey string) {
+	cfg := s.runtimeContextConfig()
+	if cfg.Registry == nil || strings.TrimSpace(sessionKey) == "" {
+		return
+	}
+	cfg.Registry.RevokeSession(sessionKey)
 }
 
 type DeleteSessionInput struct {
@@ -84,6 +95,7 @@ func (s *Service) deleteSessionKeys(
 		}
 		commandexec.CloseSession(root.ID, key)
 		s.Registry.ReleaseFileWatcher(root.ID, key)
+		s.revokeCallerToken(key)
 	}
 	return nil
 }

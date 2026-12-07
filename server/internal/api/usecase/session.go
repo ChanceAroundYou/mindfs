@@ -117,6 +117,16 @@ type BuildPromptInput struct {
 	// 告知「本会话从别处迁移而来，去读你自己的历史文件」，读到的是刚收到的那条消息。
 	// 语义与同结构体的 AgentCtxSeq 一致，nil 即「没传」。
 	LinesBeforeThisTurn *int
+	// JustCompacted 标记上一轮以压缩收尾，本轮从摘要上下文继续。ACP 这类没有
+	// developer instructions 通道的 harness 需要在 prompt 里重新拿到运行时身份。
+	JustCompacted bool
+	// RuntimeInUserPrompt 由 session_send 按协议设置：不支持 developer
+	// instructions 的 agent（ACP）走 user prompt 注入，Claude/Codex 则走
+	// developer instructions，避免同一段内容在一轮里出现两次。
+	RuntimeInUserPrompt bool
+	// RuntimeTokenRefreshed 标记本会话在当前守护进程还没有活着的 caller token
+	// （例如守护进程重启后恢复长会话）：ACP 即使不是首轮也必须补注新令牌。
+	RuntimeTokenRefreshed bool
 }
 
 type SendMessageInput struct {

@@ -50,6 +50,31 @@ func TestLocalCLITokenStoreKeepsTokensByAddress(t *testing.T) {
 	}
 }
 
+func TestLocalCLIEndpointStoresPrefixAndNodeName(t *testing.T) {
+	setTestConfigHome(t, t.TempDir())
+
+	token, err := EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false)
+	if err != nil {
+		t.Fatalf("EnsureLocalCLIEndpoint: %v", err)
+	}
+	if token == "" {
+		t.Fatal("token should not be empty")
+	}
+
+	ep, err := ReadLocalCLIEndpoint(":7331")
+	if err != nil {
+		t.Fatalf("ReadLocalCLIEndpoint: %v", err)
+	}
+	if ep.Addr != "127.0.0.1:7331" || ep.Prefix != "/mindfs" || ep.NodeName != "home" || ep.Token != token || ep.TLS {
+		t.Fatalf("endpoint = %+v", ep)
+	}
+
+	// The token accessor keeps returning the same token for legacy callers.
+	if got, err := ReadLocalCLIToken(":7331"); err != nil || got != token {
+		t.Fatalf("ReadLocalCLIToken = %q, %v; want %q", got, err, token)
+	}
+}
+
 func TestLocalCLITLSLegacyStore(t *testing.T) {
 	setTestConfigHome(t, t.TempDir())
 	path, err := localCLITokenStorePath()

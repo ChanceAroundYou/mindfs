@@ -53,6 +53,11 @@ func newLocalAdmin(configDir, addr string, opts StartOptions, stateDir string, u
 	if opts.ControlSync != nil {
 		controllerURL = strings.TrimSpace(opts.ControlSync.PrimaryURL)
 	}
+	// Workers have no ControlSync block; their relay primary URL is the
+	// controller they can reach, so surface it as the controller URL.
+	if controllerURL == "" && opts.Relay != nil {
+		controllerURL = strings.TrimSpace(opts.Relay.PrimaryURL)
+	}
 	var restartSelf func() (string, error)
 	if updateSvc != nil {
 		restartSelf = updateSvc.RestartSelf

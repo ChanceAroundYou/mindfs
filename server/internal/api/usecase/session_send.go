@@ -138,19 +138,18 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 
 	developerInstructions := ""
 	includeReplyTipsInUserMessage := isInitial
+	supportsDevInstr := agentPool.SupportsDeveloperInstructions(in.Agent)
 	if current != nil && current.Type == session.TypeRouter {
-		// Router 是隐藏控制面：没有「回答提示」这类用户面向的尾巴；它的
-		// 开发者指令必须每轮（含 resume）都带，否则重启后的 Router 会忘记
-		// 自己的角色与工具约束。
 		developerInstructions = in.DeveloperInstructions
 		includeReplyTipsInUserMessage = false
 		if strings.TrimSpace(developerInstructions) == "" || in.ToolPolicy == nil {
 			return errors.New("router session requires developer instructions and tool policy")
 		}
-	} else if isInitial && agentPool.SupportsDeveloperInstructions(in.Agent) {
-		developerInstructions = replyTips
+	} else if supportsDevInstr {
+		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID)
 		includeReplyTipsInUserMessage = false
 	}
+	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr)
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
 	if err != nil {
 		return err
@@ -167,6 +166,9 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		IsInitial:                     isInitial,
 		IncludeReplyTipsInUserMessage: includeReplyTipsInUserMessage,
 		LinesBeforeThisTurn:           &linesBeforeThisTurn,
+		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
+		RuntimeInUserPrompt:           !supportsDevInstr,
+		RuntimeTokenRefreshed:         runtimeTokenRefreshed,
 	})
 	turnState := &turnStreamState{}
 	// tail 在首轮落盘之后安装：它把这之后到达的续跑更新追加进同一轮的块流。

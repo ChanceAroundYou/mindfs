@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"mindfs/server/internal/agentgw"
 	rootfs "mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
@@ -18,12 +19,16 @@ func TestBuildPromptDoesNotRecommendRemovedTaskFeatures(t *testing.T) {
 		t.Fatalf("Create session: %v", err)
 	}
 
-	got := (&Service{}).BuildPrompt(BuildPromptInput{
-		Session:   created,
-		Manager:   manager,
-		Agent:     "claude",
-		Message:   "hi",
-		IsInitial: true,
+	// 身份上下文改由 BuildRuntimePreamble 注入，需要和线上一样有 runtime 配置；
+	// 这里只验证「不再推荐已删除的任务特性」，所以用最小注册表即可。
+	s := newRuntimeTestService(agentgw.NewCallerRegistry())
+	got := s.BuildPrompt(BuildPromptInput{
+		Session:             created,
+		Manager:             manager,
+		Agent:               "claude",
+		Message:             "hi",
+		IsInitial:           true,
+		RuntimeInUserPrompt: true,
 	})
 	for _, banned := range []string{"-orchestration", "task group", "template task", "task_template"} {
 		if strings.Contains(got, banned) {

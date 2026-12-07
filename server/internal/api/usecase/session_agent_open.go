@@ -254,6 +254,10 @@ func (s *Service) ensureAgentSession(
 		openCtx = ctx
 	}
 
+	callerToken := ""
+	if current != nil && current.Type != session.TypeRouter && manager != nil {
+		callerToken = s.callerTokenFor(s.runtimeCallerIdentity(current.Key, manager.Root().ID, current.TaskID))
+	}
 	openInput := agenttypes.OpenSessionInput{
 		SessionKey:            poolSessionKey,
 		AgentName:             agentName,
@@ -264,6 +268,7 @@ func (s *Service) ensureAgentSession(
 		PlanMode:              nextPlanMode,
 		RootPath:              rootAbs,
 		DeveloperInstructions: developerInstructions,
+		CallerToken:           callerToken,
 		ConfigDir:             configDir,
 		Tools:                 tools,
 		ToolPolicy:            toolPolicy,

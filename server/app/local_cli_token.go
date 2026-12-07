@@ -17,11 +17,31 @@ import (
 const localCLITokenBytes = 32
 
 type localCLITokenStore struct {
-	Tokens map[string]string `json:"tokens"`
-	TLS    map[string]bool   `json:"tls,omitempty"`
+	Tokens    map[string]string `json:"tokens"`
+	TLS       map[string]bool   `json:"tls,omitempty"`
+	Prefixes  map[string]string `json:"prefixes,omitempty"`
+	NodeNames map[string]string `json:"node_names,omitempty"`
+}
+
+// LocalCLIEndpoint is the loopback endpoint metadata a managed harness needs to
+// reach this daemon: the TCP address, the deployment path prefix, the node name
+// it is talking to, the bearer token, and whether TLS is in use.
+type LocalCLIEndpoint struct {
+	Addr     string
+	Prefix   string
+	NodeName string
+	Token    string
+	TLS      bool
 }
 
 func EnsureLocalCLIToken(addr string, useTLS bool) (string, error) {
+	return EnsureLocalCLIEndpoint(addr, "", "", useTLS)
+}
+
+// EnsureLocalCLIEndpoint rotates the loopback token for addr and records the
+// deployment prefix and node name alongside it. Empty prefix/nodeName leave any
+// previously recorded value untouched so legacy callers keep working.
+func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string, error) {
 	token, err := newLocalCLIToken()
 	if err != nil {
 		return "", err
@@ -34,11 +54,24 @@ func EnsureLocalCLIToken(addr string, useTLS bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	store.Tokens[localCLITokenKey(addr)] = token
+	key := localCLITokenKey(addr)
+	store.Tokens[key] = token
 	if store.TLS == nil {
 		store.TLS = make(map[string]bool)
 	}
-	store.TLS[localCLITokenKey(addr)] = useTLS
+	store.TLS[key] = useTLS
+	if prefix = strings.TrimSpace(prefix); prefix != "" {
+		if store.Prefixes == nil {
+			store.Prefixes = make(map[string]string)
+		}
+		store.Prefixes[key] = prefix
+	}
+	if nodeName = strings.TrimSpace(nodeName); nodeName != "" {
+		if store.NodeNames == nil {
+			store.NodeNames = make(map[string]string)
+		}
+		store.NodeNames[key] = nodeName
+	}
 	if err := writeLocalCLITokenStore(path, store); err != nil {
 		return "", err
 	}
@@ -60,19 +93,37 @@ func ReadLocalCLITLS(addr string) (bool, error) {
 }
 
 func ReadLocalCLIToken(addr string) (string, error) {
-	path, err := localCLITokenStorePath()
+	ep, err := ReadLocalCLIEndpoint(addr)
 	if err != nil {
 		return "", err
+	}
+	return ep.Token, nil
+}
+
+// ReadLocalCLIEndpoint returns the loopback endpoint metadata recorded for addr.
+// Prefix and NodeName are empty for token stores written before this metadata
+// existed; callers fall back to their own defaults in that case.
+func ReadLocalCLIEndpoint(addr string) (LocalCLIEndpoint, error) {
+	path, err := localCLITokenStorePath()
+	if err != nil {
+		return LocalCLIEndpoint{}, err
 	}
 	store, err := readLocalCLITokenStore(path)
 	if err != nil {
-		return "", err
+		return LocalCLIEndpoint{}, err
 	}
-	token := strings.TrimSpace(store.Tokens[localCLITokenKey(addr)])
+	key := localCLITokenKey(addr)
+	token := strings.TrimSpace(store.Tokens[key])
 	if token == "" {
-		return "", fmt.Errorf("local CLI token not found for %s", addr)
+		return LocalCLIEndpoint{}, fmt.Errorf("local CLI token not found for %s", addr)
 	}
-	return token, nil
+	return LocalCLIEndpoint{
+		Addr:     key,
+		Prefix:   store.Prefixes[key],
+		NodeName: store.NodeNames[key],
+		Token:    token,
+		TLS:      store.TLS[key],
+	}, nil
 }
 
 func readLocalCLITokenStore(path string) (localCLITokenStore, error) {

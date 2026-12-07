@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/channels/feishu"
 	"mindfs/server/internal/controlsync"
@@ -94,6 +95,12 @@ type HTTPHandler struct {
 	LocalAdmin LocalAdmin
 	// LocalListenAddr 是本进程实际监听地址，用于本地管理面 Host 校验。
 	LocalListenAddr string
+
+	// CallerRegistry 把本机 harness 的 caller token 解析成调用者身份。
+	// nil = /local/api/agent 未装配（返回 401/503）。
+	CallerRegistry *agentgw.CallerRegistry
+	// AgentRouter 是本机网关的跨节点/控制面出口。nil = 相关端点返回 503。
+	AgentRouter *agentgw.Router
 
 	// 同步通道的 nonce 缓存：懒初始化，只有配了 token 的节点才会用到。
 	// 单次初始化是为了让 Routes 之外构造的 handler（测试、装配）也共享同一份缓存，

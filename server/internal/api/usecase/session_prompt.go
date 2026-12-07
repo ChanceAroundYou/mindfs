@@ -1,12 +1,10 @@
 package usecase
 
 import (
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"mindfs/internal/brand"
 	"mindfs/server/internal/fs"
 	"mindfs/server/internal/session"
 )
@@ -23,25 +21,25 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 	} else if in.IsInitial && in.IncludeReplyTipsInUserMessage {
 		prompt = appendReplyTips(prompt)
 	}
-	if in.IsInitial && in.Manager != nil && in.Session != nil {
-		prompt += fmt.Sprintf("\n\n%s context: root_id=%s session_key=%s", brand.Name(), in.Manager.Root().ID, in.Session.Key)
-		if in.Session.TaskID != "" {
-			prompt += " task_id=" + in.Session.TaskID
+	if in.RuntimeInUserPrompt && in.Manager != nil && in.Session != nil &&
+		in.Session.Type != session.TypeRouter &&
+		(in.IsInitial || in.JustCompacted || in.RuntimeTokenRefreshed || switchReadLines(in) > 0) {
+		if preamble := s.RuntimePreambleForSession(in.Session.Key, in.Manager.Root().ID, in.Session.TaskID); preamble != "" {
+			prompt += "\n\n" + preamble + "\n"
 		}
-		// 任务组 / 普通模板任务 / orchestration CLI 已在 Phase 3 删除。这里只保留身份上下文：
-		// 旧文案让 agent 拿不存在的字段去打 POST /api/tasks，400 又被误判成 root 路由故障。
-		prompt += ".\n"
 	}
 	return prependSwitchHint(in, prompt)
 }
 
-func prependSwitchHint(in BuildPromptInput, prompt string) string {
+// switchReadLines counts the session lines the current agent has not read yet.
+// Zero when there is no switch to announce (missing manager, agent, or delta).
+func switchReadLines(in BuildPromptInput) int {
 	if in.Session == nil || in.Manager == nil {
-		return prompt
+		return 0
 	}
 	currentAgent := strings.TrimSpace(in.Agent)
 	if currentAgent == "" {
-		return prompt
+		return 0
 	}
 	total := contextLineCount(in.Session.Exchanges)
 	if in.LinesBeforeThisTurn != nil {
@@ -53,7 +51,24 @@ func prependSwitchHint(in BuildPromptInput, prompt string) string {
 	} else {
 		last = in.Session.AgentCtxSeq[currentAgent]
 	}
-	linesToRead := calculateSwitchReadLines(total, last)
+	return calculateSwitchReadLines(total, last)
+}
+
+func prependSwitchHint(in BuildPromptInput, prompt string) string {
+	if in.Session == nil || in.Manager == nil {
+		return prompt
+	}
+	currentAgent := strings.TrimSpace(in.Agent)
+	if currentAgent == "" {
+		return prompt
+	}
+	last := 0
+	if in.AgentCtxSeq != nil {
+		last = *in.AgentCtxSeq
+	} else {
+		last = in.Session.AgentCtxSeq[currentAgent]
+	}
+	linesToRead := switchReadLines(in)
 	if linesToRead <= 0 {
 		return prompt
 	}

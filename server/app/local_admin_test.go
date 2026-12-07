@@ -122,3 +122,19 @@ func TestLocalAdminActivateGuards(t *testing.T) {
 		t.Fatalf("missing err = %v, want ErrLocalProfileNotFound", err)
 	}
 }
+
+func TestLocalAdminStatusControllerURLFromWorkerRelay(t *testing.T) {
+	store, sel := setupLocalAdminStore(t)
+	opts := StartOptions{
+		Profile: sel,
+		Relay:   &RelayOptions{Enabled: true, PrimaryURL: "https://home.xiaokubao.space/mindfs"},
+	}
+	admin := newLocalAdmin(store.Root, "127.0.0.1:7331", opts, store.Root, nil, func() bool { return false })
+	status, err := admin.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.ControllerURL != "https://home.xiaokubao.space/mindfs" {
+		t.Fatalf("controllerURL = %q, want relay primary fallback", status.ControllerURL)
+	}
+}
