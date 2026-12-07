@@ -22059,7 +22059,7 @@ groups:
       - server/internal/kanban/router_prompt_guidance_test.go
       - web/tests/activity-order-consistency.test.mjs
     anchors:
-      - server/internal/kanban/activity_store.go:CASE WHEN type IN ('question', 'human_gate') AND status = 'waiting_user' THEN 1 ELSE 0 END
+      - server/internal/kanban/activity_store.go:CASE WHEN type IN ('question','human_gate') AND status = 'waiting_user' THEN 1 ELSE 0 END
       - server/internal/kanban/activity_store_test.go:func TestActivityStore_ListPinsOpenPromptsToBottom
       - web/src/shared/activityModel.ts:export function activityPinnedToBottom
       - web/src/shared/activityModel.ts:Number(a.pinned) - Number(b.pinned)

@@ -273,13 +273,10 @@ func (s *ActivityStore) ListIncludingHidden(ctx context.Context, taskID string) 
 // 已完成回复排序用 completed_at（终态时刻），不用 updated_at：摘要/正文的异步
 // 写入都会推进 updated_at，用它会让同一气泡在内容更新后再移动一次。历史行
 // completed_at 为空时回落到 created_at（迁移已按旧语义回填，这里兜底）。
-// 打开的提问卡与审批卡排在整个流的最底部：它们常常复用回合开始时的占位回复
-// （created_at 很早），而「先讲解再 ask」要求用户先读解释、最后看到待处理项。
-// 收口后的卡回到正常时间序。
+// 打开的提问/审批卡沉底，「先讲解后 ask」时待处理项总在最后；收口后回到正常时间序。
 const activityOrderBy = ` ORDER BY
-			CASE WHEN type IN ('question', 'human_gate') AND status = 'waiting_user' THEN 1 ELSE 0 END ASC,
-			CASE WHEN type = 'agent_reply' AND status = 'completed'
-			THEN COALESCE(NULLIF(completed_at, ''), created_at) ELSE created_at END ASC, rowid ASC`
+			CASE WHEN type IN ('question','human_gate') AND status = 'waiting_user' THEN 1 ELSE 0 END ASC,
+			CASE WHEN type = 'agent_reply' AND status = 'completed' THEN COALESCE(NULLIF(completed_at, ''), created_at) ELSE created_at END ASC, rowid ASC`
 
 func (s *ActivityStore) list(ctx context.Context, taskID string, includeHidden bool) ([]*TaskActivity, error) {
 	query := `SELECT ` + activitySelectColumns + ` FROM task_activities WHERE task_id = ?`
