@@ -67,7 +67,9 @@ func agentCLISession(args []string, client *agentCLIClient, stdout, stderr io.Wr
 		if len(positional) != 0 {
 			return sessionUsage(stderr, "usage: mindfs session list")
 		}
-		return sessionSimpleRequest(client, http.MethodGet, withQuery(sessionGatewayPath("sessions", "", node), rootQuery(root)), nil, flags, stdout, stderr)
+		q := rootQuery(root)
+		setQuery(q, "limit", flags.limit)
+		return sessionSimpleRequest(client, http.MethodGet, withQuery(sessionGatewayPath("sessions", "", node), q), nil, flags, stdout, stderr)
 	case "get":
 		if len(positional) != 1 {
 			return sessionUsage(stderr, "usage: mindfs session get <key>")
@@ -263,9 +265,10 @@ func sessionSend(positional []string, f sessionCLIFlags, client *agentCLIClient,
 		"message": strings.Join(positional[1:], " "),
 		"sender":  map[string]any{"reply_mode": replyMode},
 	}
+	node := firstNonEmpty(f.node, client.node)
 	var resp map[string]any
 	exit, err := client.Do(context.Background(), http.MethodPost,
-		withQuery(sessionGatewayPath("sessions", positional[0]+"/messages", firstNonEmpty(f.node, client.node)), rootQuery(root)),
+		withQuery(sessionGatewayPath("sessions", positional[0]+"/messages", node), rootQuery(root)),
 		body, &resp)
 	if err != nil {
 		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
@@ -281,7 +284,7 @@ func sessionSend(positional []string, f sessionCLIFlags, client *agentCLIClient,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return waitSessionTurn(ctx, client, positional[0], requestID, root, total, f.json, stdout, stderr)
+	return waitSessionTurn(ctx, client, positional[0], requestID, root, node, total, f.json, stdout, stderr)
 }
 
 func parseSessionWaitTimeout(raw string) (time.Duration, error) {
@@ -302,8 +305,9 @@ func parseSessionWaitTimeout(raw string) (time.Duration, error) {
 // waitSessionTurn 用 sessionWaitSliceDuration 分片轮询 turns/{id}/wait，
 // 适配 relay 30s 响应超时。终态映射：completed→0；failed/cancelled→1；
 // awaiting_user/timeout/预算耗尽→13；ctx 打断→130。
-func waitSessionTurn(ctx context.Context, client *agentCLIClient, key, requestID, root string, total time.Duration, jsonOut bool, stdout, stderr io.Writer) int {
+func waitSessionTurn(ctx context.Context, client *agentCLIClient, key, requestID, root, node string, total time.Duration, jsonOut bool, stdout, stderr io.Writer) int {
 	start := time.Now()
+	targetNode := firstNonEmpty(node, client.node)
 	for {
 		if err := ctx.Err(); err != nil {
 			fmt.Fprintln(stderr, "已中断等待（turn 仍在运行；稍后 mindfs session read 查看）")
@@ -320,9 +324,13 @@ func waitSessionTurn(ctx context.Context, client *agentCLIClient, key, requestID
 		}
 		q := rootQuery(root)
 		setQuery(q, "timeout", strconv.Itoa(max(1, int((slice+500*time.Millisecond).Seconds())))+"s")
-		path := withQuery(sessionGatewayPath("sessions", key+"/turns/"+url.PathEscape(requestID)+"/wait", client.node), q)
+		path := withQuery(sessionGatewayPath("sessions", key+"/turns/"+url.PathEscape(requestID)+"/wait", targetNode), q)
 		var result map[string]any
 		if _, err := client.Do(ctx, http.MethodGet, path, nil, &result); err != nil {
+			if ctx.Err() != nil {
+				fmt.Fprintln(stderr, "已中断等待（turn 仍在运行；稍后 mindfs session read 查看）")
+				return 130
+			}
 			return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
 		}
 		status := strOf(result["status"])
@@ -337,7 +345,7 @@ func waitSessionTurn(ctx context.Context, client *agentCLIClient, key, requestID
 			}
 			return exitOK
 		case "failed", "cancelled":
-			fmt.Fprintf(stderr, "%s: %s\n", status, firstNonEmpty(strOf(result["error_message"]), "no error message"))
+			fmt.Fprintf(stderr, "%s: %s\n", status, firstNonEmpty(strOf(result["error"]), strOf(result["error_message"]), "no error message"))
 			return exitRuntime
 		case "awaiting_user":
 			fmt.Fprintf(stderr, "awaiting_user: %s\n", firstNonEmpty(strOf(result["question_summary"]), "agent is waiting for user input"))
@@ -365,7 +373,7 @@ func sessionSimpleRequest(client *agentCLIClient, method, path string, body any,
 		if err != nil {
 			return agentCLIExitWithError(stderr, err)
 		}
-		fmt.Fprintln(stdout, encoded)
+		fmt.Fprintln(stdout, string(encoded))
 	}
 	return exitOK
 }

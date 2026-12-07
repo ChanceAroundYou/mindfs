@@ -337,7 +337,7 @@ func TestAgentCLISendWaitInterruptStopsLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var stdout, stderr strings.Builder
-	code := waitSessionTurn(ctx, client, "key1", "req-1", "mindfs", time.Minute, false, &stdout, &stderr)
+	code := waitSessionTurn(ctx, client, "key1", "req-1", "mindfs", "", time.Minute, false, &stdout, &stderr)
 	if code != 130 {
 		t.Errorf("exit=%d want 130 (SIGINT/SIGTERM convention)", code)
 	}
@@ -360,5 +360,65 @@ func TestAgentCLIEntryDispatchesSession(t *testing.T) {
 	}
 	if path != "/local/api/agent/sessions" {
 		t.Errorf("path = %q", path)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout.String())), &decoded); err != nil {
+		t.Fatalf("session list stdout is not valid JSON (got %q): %v", stdout.String(), err)
+	}
+}
+
+func TestCLISessionListLimitAndWaitSubcommandNodeErrorAndMidSliceCancel(t *testing.T) {
+	// 1) session list --limit 3 must forward limit=3 and print valid JSON.
+	var listQuery string
+	code, stdout, stderr := runSessionCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		listQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}, "list", "--root", "mindfs", "--limit", "3")
+	if code != exitOK {
+		t.Fatalf("list exit=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(listQuery, "limit=3") {
+		t.Fatalf("list query = %q, want limit=3", listQuery)
+	}
+	if strings.HasPrefix(strings.TrimSpace(stdout), "[123 ") {
+		t.Fatalf("list printed raw byte slice: %q", stdout)
+	}
+
+	// 2) --node passed after `send` must reach BOTH /messages and /turns/{id}/wait,
+	// and TurnWaitOutcome's real JSON field `error` must be printed on failure.
+	var waitQuery string
+	code, _, stderr = runSessionCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/wait") {
+			waitQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"status":"failed","error":"upstream boom"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"root_id":"mindfs","session_key":"key1","request_id":"req-9","turn_seq":1,"queued":false,"hop_depth":1}`))
+	}, "send", "key1", "hi", "--root", "mindfs", "--node", "fn", "--wait")
+	if code != exitRuntime {
+		t.Fatalf("failed wait exit=%d want 1 (stderr=%q)", code, stderr)
+	}
+	if !strings.Contains(waitQuery, "node=fn") {
+		t.Fatalf("wait query = %q, want node=fn propagated from subcommand flag", waitQuery)
+	}
+	if !strings.Contains(stderr, "upstream boom") {
+		t.Fatalf("stderr = %q, want server `error` field 'upstream boom'", stderr)
+	}
+
+	// 3) Canceling ctx mid-slice while the HTTP wait request is in-flight exits 130.
+	started := make(chan struct{})
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}, "fn")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+	var outBuf, errBuf strings.Builder
+	code = waitSessionTurn(ctx, client, "key1", "req-9", "mindfs", "fn", time.Minute, false, &outBuf, &errBuf)
+	if code != 130 {
+		t.Fatalf("mid-slice cancel exit=%d want 130 (stderr=%q)", code, errBuf.String())
 	}
 }
