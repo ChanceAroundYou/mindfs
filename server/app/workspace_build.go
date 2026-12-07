@@ -154,6 +154,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 版本解析按 control → mirror、草稿引用按 local 的顺序回退。
 	services.Kanban.LocalWorkflows = m.shared.localWorkflows
 	services.Kanban.MirrorWorkflows = m.shared.mirrorWorkflows
+	// 按需拉取主控目录（仅 worker 装配）；nil 时解析 miss 不发网络请求。
+	services.Kanban.WorkflowRemote = m.shared.workflowRemote
 	// worker 的发布/删除必须走 relay 到主控；nil 时 handler 明确失败，
 	// 绝不回退到直接写本机控制面副本。
 	services.WorkflowRelay = m.shared.workflowRelay

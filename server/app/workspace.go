@@ -53,7 +53,7 @@ type sharedServices struct {
 	localWorkflows  *kanban.WorkflowStore
 	mirrorWorkflows *kanban.WorkflowStore
 	pool            *agent.Pool
-	prober    *agent.Prober
+	prober          *agent.Prober
 	// writerGate 是 D15 的 app 级共享物理工作树写互斥。每账户的 Kanban Service
 	// 各有一个实例，但必须拿到**同一个** gate，否则两个账户同时命中同一物理
 	// worktree 时互斥失效。只覆盖本进程；跨进程不宣称 durable。
@@ -83,6 +83,8 @@ type sharedServices struct {
 	// workflowRelay 只有 worker 非空：本地草稿的发布/删除经 relay 送到主控。
 	// 与 feishuRelay 一样是进程级一份，不能放进按账户构建的 AppContext。
 	workflowRelay api.WorkflowRelayClient
+	// workflowRemote 只有 worker 非空：解析/列表 miss 时按需拉取主控目录。
+	workflowRemote *kanban.WorkflowRemotePuller
 	// hygiene 是补全默认值后的会话卫生策略；每账户用自己的 tracker 实例
 	// （作用域键含 session key，账户之间不共享状态）。
 	hygiene            usecase.HygieneConfig
