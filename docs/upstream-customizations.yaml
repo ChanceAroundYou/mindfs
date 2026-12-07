@@ -7758,6 +7758,7 @@ groups:
       - server/internal/api/http_local_cli.go
       - server/internal/api/http_nodes.go
       - server/internal/kanban/workflow_store.go
+      - server/internal/kanban/workflow_store_remote.go
       - server/internal/api/http_workflows.go
       - server/internal/nodeinfo/role.go
       - server/app/server.go
@@ -7791,7 +7792,7 @@ groups:
       - 'server/internal/api/http_routes.go:r.Put("/api/workflows/{id}/meta", h.handleWorkflowMetaUpdate)'
       - 'web/src/components/task/useWorkflowDraftEditor.ts:deleteConfirm'
       - 'web/src/services/task/workflowDraft.ts:export async function deleteWorkflowDraft('
-      - 'server/internal/kanban/workflow_store.go:func (s *WorkflowStore) DeleteWorkflow('
+      - 'server/internal/kanban/workflow_store_remote.go:func (s *WorkflowStore) DeleteWorkflow('
       - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleWorkflowDraftDelete('
       - 'server/internal/api/http_routes.go:r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)'
       - 'web/src/components/task/TaskBoardToolbar.tsx:onOpenWorkflowEditor'
