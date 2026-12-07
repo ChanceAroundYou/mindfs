@@ -52,5 +52,7 @@ func (h *HTTPHandler) publishWorkerDraftViaRelay(w http.ResponseWriter, r *http.
 	if mirror := h.mirrorWorkflowStore(); mirror != nil {
 		_ = mirror.ApplyVersionForSync(v)
 	}
+	// 发布后强制刷新目录：其它节点可能也发布了版本，镜像该跟上。
+	_ = h.refreshWorkerWorkflowCatalog(r.Context(), true)
 	respondJSON(w, http.StatusOK, map[string]any{"version": v})
 }

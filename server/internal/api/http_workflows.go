@@ -162,6 +162,8 @@ func (h *HTTPHandler) handleWorkflowVersionsList(w http.ResponseWriter, r *http.
 		}
 		// mirror ∪ control: the mirror is the pulled copy; the control file is
 		// the pre-P3 worker cache. Union keeps manually copied libraries visible.
+		// 先尽力刷新目录；主控不可达时继续服务本地数据。
+		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
 		items := make([]kanban.WorkflowVersion, 0)
 		seen := map[string]bool{}
 		for _, store := range []*kanban.WorkflowStore{h.mirrorWorkflowStore(), h.AppContext.Kanban.Workflows} {
@@ -226,6 +228,8 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 	)
 	if h.isWorkerNode() {
 		// local drafts + mirror + control cache; same id local wins.
+		// 先尽力刷新目录；主控不可达时继续服务本地数据。
+		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
 		s = h.controlWorkflowStore()
 		workflows = h.workerAvailableMetas(r.Context())
 	} else {
@@ -437,6 +441,9 @@ func (h *HTTPHandler) handleWorkflowVersionGet(w http.ResponseWriter, r *http.Re
 	if h.isWorkerNode() {
 		// control → mirror → local draft ("<id>:draft-rN").
 		v, found := h.lookupWorkflowVersion(r.Context(), version)
+		if !found && h.refreshWorkerWorkflowCatalog(r.Context(), false) == nil {
+			v, found = h.lookupWorkflowVersion(r.Context(), version)
+		}
 		if !found {
 			respondError(w, http.StatusNotFound, kanban.ErrVersionNotFound)
 			return

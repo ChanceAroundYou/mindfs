@@ -45,6 +45,15 @@ func (h *HTTPHandler) controlWorkflowStore() *kanban.WorkflowStore {
 	return h.AppContext.Kanban.Workflows
 }
 
+// refreshWorkerWorkflowCatalog 在请求路径上触发一次主控目录拉取（TTL 内命中
+// 缓存）。失败只返回错误；调用方继续服务本地镜像/缓存，不回 5xx。
+func (h *HTTPHandler) refreshWorkerWorkflowCatalog(ctx context.Context, force bool) error {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return kanban.ErrWorkflowRemoteUnavailable
+	}
+	return h.AppContext.Kanban.EnsureWorkflowCatalog(ctx, force)
+}
+
 // workerAvailableMetas merges auto-select metas from local drafts, the mirror
 // and the control cache. Same id: local wins, then mirror, then control.
 func (h *HTTPHandler) workerAvailableMetas(ctx context.Context) []*kanban.WorkflowMeta {
