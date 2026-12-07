@@ -9866,7 +9866,7 @@ groups:
     title: 任务详情面板展示收口（总结不截断、结算由 Router 压缩、运行视图只显示增量信息、会话入口图标化、移动端长面板可滚）
     kind: fix
     symptom: "任务详情面板五处展示问题（用户 2026-11-19 报告，任务 #87）：① 总结被截断 —— 线上 17 条活动行 summary 长度恰好 1201 字符、末尾带「…」，句子停在一半。② 总结与节点原文没有区别 —— 结算文案就是最后一个成功 Agent 节点 output 的原样搬运。③ 运行视图里又是同一段原文 —— 详情去会话里看就好。④ 独立的「工作流会话」文字胶囊多余 —— 运行视图里已有逐节点入口（该独立入口已于 2026-11-19 整体删除，逐节点入口改为会话列表同款图标，见 G-MV）。⑤ 移动端长面板被限制滚动，运行视图在可见区外。另有一处状态回归：一轮回复完成后任务卡片写着「未开始」而不是「待审核」。"
-    why: "必须保留：① 截断只该发生在把正文喂给**模型**的地方（brief 有字节上限），落到任务详情的总结是全文；仅保留 20000 字符的病态输出兜底（单节点吐几 MB 转录时不让一行活动撑爆任务库与 WS 广播）。② 结算先写原文（任何时刻都有可见结果），再由与 Router 同一 agent/model（effort=low）的一次性回合压成 1–3 句，CAS 换掉「还是它读到的那个值」的两行（活动 summary + 任务 result_summary）—— 操作员改判、下一轮结算、暂停/完成一律赢；失败/超时/空/过长/等同原文一律保持原文。重复结算（审批继续、启动对账）按 (activity, raw) 复用压缩结果，绝不把压缩结果盖回原文再压一次。刻意不走 Router 每任务 lane（单飞串行，再排队会和正在跑的回合互等）。提示词里的「用户这一轮的要求」必须回溯到真正的用户留言（Route 路径看 ReplyToID，legacy 路径按列表位置回溯）——结算时回复自己的 body 已被清空。③ 运行视图不再重复展示 summary/result/message/text/title/detail 与字符串 output（那是回复原文），只留 changes 变更清单、verification 等扁平字段、耗时（started_at→finished_at，缺端点/非法/倒挂一律不显示）、第 N 次尝试、错误与 HumanGate 的 prompt（审批问题本身）。④ 运行视图不再重复总结原文，会话入口只留逐节点图标 —— 独立的 WorkflowSessionJump 已在 G-MV 中整体删除，文字只进 title/aria-label。⑤ 移动端卡片高度必须扣掉顶栏 36px 与上下 padding 20px（遮罩从 top:36px 起，旧规则按整屏封顶会让卡片底部 36px+ 露在可见区外），滚动容器加 overscroll-behavior: contain。⑥ 没有 Run 可投影的回合（Router say/ask_user、直连会话）回话后任务头停在 waiting_user（待审核），不能退回 pending —— 暂停与终态不复活。"
+    why: "必须保留：① 截断只该发生在把正文喂给**模型**的地方（brief 有字节上限），落到任务详情的总结是全文；仅保留 20000 字符的病态输出兜底（单节点吐几 MB 转录时不让一行活动撑爆任务库与 WS 广播）。② 结算先写原文（任何时刻都有可见结果），再由与 Router 同一 agent/model（effort=low）的一次性回合压成 1–3 句，CAS 换掉「还是它读到的那个值」的两行（活动 summary + 任务 result_summary）—— 操作员改判、下一轮结算、暂停/完成一律赢；失败/超时/空/过长/等同原文一律落结构化提示，不再写入节点原文（G-WP 收紧：原文不得进入任务流）。重复结算（审批继续、启动对账）按 (activity, raw) 复用压缩结果，绝不把压缩结果盖回原文再压一次。刻意不走 Router 每任务 lane（单飞串行，再排队会和正在跑的回合互等）。提示词里的「用户这一轮的要求」必须回溯到真正的用户留言（Route 路径看 ReplyToID，legacy 路径按列表位置回溯）——结算时回复自己的 body 已被清空。③ 运行视图不再重复展示 summary/result/message/text/title/detail 与字符串 output（那是回复原文），只留 changes 变更清单、verification 等扁平字段、耗时（started_at→finished_at，缺端点/非法/倒挂一律不显示）、第 N 次尝试、错误与 HumanGate 的 prompt（审批问题本身）。④ 运行视图不再重复总结原文，会话入口只留逐节点图标 —— 独立的 WorkflowSessionJump 已在 G-MV 中整体删除，文字只进 title/aria-label。⑤ 移动端卡片高度必须扣掉顶栏 36px 与上下 padding 20px（遮罩从 top:36px 起，旧规则按整屏封顶会让卡片底部 36px+ 露在可见区外），滚动容器加 overscroll-behavior: contain。⑥ 没有 Run 可投影的回合（Router say/ask_user、直连会话）回话后任务头停在 waiting_user（待审核），不能退回 pending —— 暂停与终态不复活。"
     boundary: "只改展示与结算文案：不动 activity/事件/决策的数据模型，不新增 HTTP 端点，不改路由与权限，不改 coordinator（coordinate 模式）的动作白名单/预算/幂等，不改 workflow 引擎的投影语义（有 Run 的回合仍按 taskStatusFromRun 投影）。压缩只影响文案，不宣称提升任务正确性；进程重启后 compressedReplies 丢失，最坏多压一次。移动端修复只针对 PanelShell 的 max-width:640px 分支。"
     files:
       - server/internal/kanban/service_activity_output_text.go
@@ -9901,7 +9901,7 @@ groups:
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) applyCompressedReplySummary('
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) resolveCompressUserMessage('
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) scheduleDirectReplySummaryCompression('
-      - 'server/internal/kanban/service_activities_summary.go:const directSummaryCompressMinRunes = 240'
+      - 'server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed'
       - 'server/internal/kanban/service_activities_summary.go:activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)'
       - 'server/internal/kanban/service_activities_summary.go:store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text)'
       - 'server/internal/kanban/activity_service_ports.go:replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)'
@@ -9920,7 +9920,7 @@ groups:
       - 'web/src/components/task/runTimelinePayload.ts:const PROSE_KEYS = ["summary", "result", "message", "text", "title", "detail"];'
       - 'web/src/components/task/runTimelineModel.ts:export function nodeRunDurationMs('
       - 'web/src/components/shell/PanelShell.tsx:max-height: calc(var(--panel-vh, 100dvh) - 56px) !important;'
-      - 'server/internal/kanban/service_activity_summary_test.go:func TestSettleWorkflowReplyKeepsLongSummary('
+      - 'server/internal/kanban/service_activity_summary_test.go:func TestSettleWorkflowReplyNeverStoresLongNodeOutput('
       - 'server/internal/kanban/service_activity_summary_test.go:func TestSettleWorkflowReplyCompressesSummary('
       - 'web/tests/run-timeline-readable.test.mjs:test("prose output fields are not repeated inside the run view"'
 
@@ -12870,8 +12870,8 @@ groups:
       · TestHarnessErrorTextIsScrubbed —— harness 错误行翻成可读文案，原文不进正文。
       · TestRouterPromptStatesSummaryContract —— 提示词里的 turn_settled / 600 字硬
         上限 / 丢弃 progress 三句。
-      · TestSettleWorkflowReplyKeepsLongSummary —— 结算原文再长，落库摘要仍在 600
-        rune 内且停在句界。
+      · TestSettleWorkflowReplyNeverStoresLongNodeOutput —— 结算原文再长也不落库，
+        活动行与任务行只拿结构化提示（G-WP 收紧后不再截断原文）。
       · TestActivityService_CreateUserActivity_Disabled_WithExecutor —— 直连回合的
         任务摘要形状是结构化 digest。
     files:
@@ -12889,7 +12889,7 @@ groups:
       - server/internal/kanban/service_activity_summary_test.go
       - server/internal/kanban/activity_service_direct_test.go
     anchors:
-      - 'server/internal/kanban/turn_summary.go:func (s *ActivityService) deterministicTurnSummary(ctx context.Context, taskID, text, statusLine string) string {'
+      - 'server/internal/kanban/turn_summary.go:func relayPendingSummary(ctx context.Context, activities *ActivityStore, taskID string) string'
       - 'server/internal/kanban/turn_summary.go:func cutAtSentence(text string, limit int) string {'
       - 'server/internal/kanban/turn_summary.go:func directOutputFailure(text string) string {'
       - 'server/internal/kanban/turn_summary.go:func harnessFailureText(text string) string {'
@@ -12900,9 +12900,9 @@ groups:
       - 'server/internal/kanban/activity_route_reply.go:func summaryTriggerAllowed(kind RouterTriggerKind) bool {'
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
       - 'server/internal/kanban/activity_service_turns.go:if reason := directOutputFailure(text); reason != "" {'
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) recordTurnResultSummary(ctx context.Context, taskID, text, statusLine string) {'
+      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) recordTurnResultSummary(ctx context.Context, taskID, summary string) {'
       - 'server/internal/kanban/service_activities.go:summary = truncateSummary(strings.TrimSpace(summary))'
-      - 'server/internal/kanban/service_activities_summary.go:func currentTaskResultSummary(ctx context.Context, store *TaskStore, taskID string) string {'
+      - 'server/internal/kanban/service_activities_summary.go:func (s *Service) applyRelayFailureNotice('
       - 'server/internal/kanban/router_types.go:RouterTriggerTurnSettled RouterTriggerKind = "turn_settled"'
   - id: G-PM
     title: 会话回合结算事件：任务绑定的任何会话走完一轮都进 Router 账本（turn_settled）
@@ -21131,20 +21131,23 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-VO
-    title: "直连回复对话正文固定为原文，压缩摘要只进任务卡"
+    title: "直连回复只展示转述摘要，原文留在会话转录（2026-12-07 由 G-WP 改判）"
     kind: fix
-    symptom: "直连回合完成后，长回复气泡会从完整原文突然变成一段短摘要，刷新后同样如此；用户读到的内容在同一位置跳变。"
+    symptom: "直连回合完成后，对话气泡里出现 Agent 的完整原文，随后又被异步摘要替换；更严重的是原文本身已经进入任务流（活动 body / 任务卡预览），与「任何会话结果都必须经 Router 转述」相冲突。"
     why: >-
-      用户明确要求取消「先展示原文、再异步替换成摘要」的机制：直连完成回复的
-      对话正文必须固定为 Agent 原文，异步压缩只更新任务卡预览。上游合并若恢复
-      活动 summary 写入，前端完成态按 summary || body 读，跳变会立刻回来。
+      2026-12-07 用户改判：任何会话结果都不得直接丢进任务流，即使直连也必须
+      由 Router 转述；展示口径只认转述摘要。直连成功分支因此不再写 body
+      （必要时 ClearBody），只落结构化占位并由压缩器 CAS 换成转述；失败/空/超长
+      落结构化提示。原文只留在会话转录。上游若恢复「直连正文固定为原文」或活动
+      summary 写入，原文会重新泄漏进任务卡。
     files:
       - "server/internal/kanban/service_activities_summary.go"
+      - "server/internal/kanban/activity_service_turns.go"
     tests:
       - "server/internal/kanban/activity_direct_summary_test.go"
     anchors:
-      - "server/internal/kanban/service_activities_summary.go:taskOnly"
-      - "server/internal/kanban/service_activities_summary.go:直连路径不碰活动 summary"
+      - "server/internal/kanban/activity_service_turns.go:relayPendingSummary(ctx, s.activities, task.ID)"
+      - "server/internal/kanban/activity_service_turns.go:_ = s.activities.ClearBody(ctx, agentAct.ID)"
 
   - id: G-VP
     title: "活动排序合同：completed_at 定格终态位置，前后端同序"
