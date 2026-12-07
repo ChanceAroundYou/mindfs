@@ -22,10 +22,17 @@ description: 多节点拓扑与健康、定时任务 schedule、审批卡查询�
 
 ## 定时任务（schedule）
 
-- `mindfs schedule list` / `create` / `update` / `delete` / `run`：节点级定时 agent 任务。
-- 定时任务触发的会话是 `schedule` 角色：常规动作可用，**L3 高危一律 fail-closed**
-  （退出码 13），这是设计意图，不是故障。
-- 需要人工裁决的定时动作，走审批卡而不是让它硬跑。
+- `mindfs schedule list`：列出定时任务。
+- `mindfs schedule create --name <N> --cron <表达式> --agent <A> --prompt <P> [--model <M>] [--enabled]`：
+  新建（cron 表达式即触发计划）。
+- `mindfs schedule update <id> [--name <N>] [--cron <表达式>] [--agent <A>] [--prompt <P>] [--model <M>] [--enabled]`：
+  改定义。
+- `mindfs schedule delete <id>`：删除。
+- `mindfs schedule run <id>`：立即触发一次。
+- `--node <节点>` 把请求路由到目标节点执行；定时任务按节点登记。
+
+定时任务触发的会话是 `schedule` 角色：常规动作可用，**L3 高危一律 fail-closed**
+（退出码 **13**），这是设计意图，不是故障。需要人工裁决的定时动作，走审批卡而不是让它硬跑。
 
 ## 审批卡（approval）
 

@@ -22048,10 +22048,48 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-WQ
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "Meta-Harness M3：策略引擎、worker 升级通道与 task/workflow/schedule CLI"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "mindfs CLI 没有 task / workflow / schedule 子命令；worker 会话的写操作无法自管确认（confirm+reason），也没有升级给任务 Router 的出口；治理动作（三层策略判定、worker_request 事件、审批卡）没有对应的网关入口与退出码语义。"
+    why: "必须保留：Meta-Harness 三层治理（chat 自管 / worker confirm+escalate / headless fail-closed）依赖这批文件；退出码 10/11/12/13 与 warn_confirm / escalated / pending_approval 的 action_status 语义是 CLI↔网关契约（M3 接口文档 §2.4/§4，docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md）。合上游时丢失这批文件，worker 将退回「无确认、无升级出口」的旧行为，Router 的 fire-and-yield 升级与审批卡链路断裂。"
+    files:
+      - docs/superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md
+      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md
+      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
+      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md
+      - server/internal/agentgw/policy.go
+      - server/internal/agentgw/policy_test.go
+      - server/internal/api/http_local_agent_policy.go
+      - server/internal/api/http_local_agent_governance_test.go
+      - server/internal/kanban/router_event_worker_request.go
+      - server/internal/kanban/router_event_worker_request_test.go
+      - server/internal/kanban/router_tools_approval.go
+      - server/internal/kanban/router_worker_request_test.go
+      - cli/cmd/agent_cli_task.go
+      - cli/cmd/agent_cli_workflow.go
+      - cli/cmd/agent_cli_schedule.go
+      - cli/cmd/agent_cli_kanban_test.go
+    tests:
+      # policy_test.go — 钉住三层策略判定：L1 chat 自管、L2 worker 低风险需 confirm、L3 fail-closed
+      - server/internal/agentgw/policy_test.go
+      # http_local_agent_governance_test.go — 钉住网关治理入口：confirm/reason 解析、warn_confirm(409)、pending_approval 路由
+      - server/internal/api/http_local_agent_governance_test.go
+      # router_event_worker_request_test.go — 钉住 worker_request 持久事件：request_id 幂等键、坐标动作判定、审计落盘
+      - server/internal/kanban/router_event_worker_request_test.go
+      # router_worker_request_test.go — 钉住 Router 侧 create_approval 工具与 worker 升级事件消费
+      - server/internal/kanban/router_worker_request_test.go
+      # agent_cli_kanban_test.go — 钉住 CLI↔网关契约：task/workflow/schedule 路由与 body、confirm/reason 查询串、退出码映射、legacy `-task` 不被劫持
+      - cli/cmd/agent_cli_kanban_test.go
+    anchors:
+      - 'server/internal/agentgw/policy.go:func EvaluatePolicy'
+      - 'server/internal/agentgw/policy.go:func policyLayerFor'
+      - 'server/internal/api/http_local_agent_policy.go:func (h *HTTPHandler) enforceLocalAgentPolicy'
+      - 'server/internal/api/http_local_agent_policy.go:func parseConfirmFlag'
+      - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) AppendWorkerRequestEvent'
+      - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) WorkerEscalationCoordinate'
+      - 'server/internal/kanban/router_tools_approval.go:func (e *routerToolEnv) createApprovalTool'
+      - 'cli/cmd/agent_cli.go:func printGovernanceHint'
+      - 'cli/cmd/agent_cli.go:func appendGovernanceQuery'
+      - 'cli/cmd/agent_cli_task.go:func agentCLITask'
+      - 'cli/cmd/agent_cli_workflow.go:func agentCLIWorkflow'
+      - 'cli/cmd/agent_cli_schedule.go:func agentCLISchedule'

@@ -47,6 +47,8 @@ type agentCLIGlobals struct {
 	addr        string
 	jsonSet     bool
 	jsonVal     bool
+	confirm     bool
+	reason      string
 }
 
 // agentCLIClient 是打本机 /local/api/agent/* 网关的瘦客户端。
@@ -61,16 +63,20 @@ type agentCLIClient struct {
 	tty         bool
 	wantsJSON   bool
 	directAddr  bool
+	confirm     bool
+	reason      string
 	http        *http.Client
 }
 
 type agentGatewayError struct {
-	Status   int
-	Action   string
-	Code     string
-	Message  string
-	ExitCode int
-	Body     json.RawMessage
+	Status     int
+	Action     string
+	Code       string
+	Message    string
+	ExitCode   int
+	EventID    string
+	ApprovalID string
+	Body       json.RawMessage
 }
 
 func (e *agentGatewayError) Error() string {
@@ -172,6 +178,8 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 		tty:         tty,
 		wantsJSON:   wantsJSON,
 		directAddr:  directAddr,
+		confirm:     globals.confirm,
+		reason:      strings.TrimSpace(globals.reason),
 		http:        &http.Client{Timeout: 60 * time.Second},
 	}, nil
 }
@@ -240,6 +248,11 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 		reader = bytes.NewReader(encoded)
 	}
 	fullURL := c.requestURL(path)
+	if method != http.MethodGet && (c.confirm || c.reason != "") {
+		if u, uErr := url.Parse(fullURL); uErr == nil && appendGovernanceQuery(u, c.confirm, c.reason) {
+			fullURL = u.String()
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, reader)
 	if err != nil {
 		return exitRuntime, err
@@ -301,6 +314,25 @@ func (c *agentCLIClient) requestURL(path string) string {
 	return u.String()
 }
 
+// appendGovernanceQuery 给非 GET 请求附带治理参数：--confirm → confirm=1，
+// --reason → reason=<escaped>；URL 已带同名参数时不覆盖。网关会剥掉它们再转发下游。
+func appendGovernanceQuery(u *url.URL, confirm bool, reason string) bool {
+	q := u.Query()
+	changed := false
+	if confirm && q.Get("confirm") == "" {
+		q.Set("confirm", "1")
+		changed = true
+	}
+	if reason != "" && q.Get("reason") == "" {
+		q.Set("reason", reason)
+		changed = true
+	}
+	if changed {
+		u.RawQuery = q.Encode()
+	}
+	return changed
+}
+
 func gatewayActionStatusError(body []byte) error {
 	var payload struct {
 		ActionStatus string `json:"action_status"`
@@ -322,15 +354,19 @@ func gatewayErrorFrom(status int, body []byte) error {
 		Code         string `json:"code"`
 		Message      string `json:"message"`
 		ActionStatus string `json:"action_status"`
+		EventID      string `json:"event_id"`
+		ApprovalID   string `json:"approval_id"`
 	}
 	_ = json.Unmarshal(body, &payload)
 
 	gw := &agentGatewayError{
-		Status:  status,
-		Action:  strings.TrimSpace(payload.ActionStatus),
-		Code:    strings.TrimSpace(payload.Code),
-		Message: strings.TrimSpace(payload.Message),
-		Body:    append(json.RawMessage{}, body...),
+		Status:     status,
+		Action:     strings.TrimSpace(payload.ActionStatus),
+		Code:       strings.TrimSpace(payload.Code),
+		Message:    strings.TrimSpace(payload.Message),
+		EventID:    strings.TrimSpace(payload.EventID),
+		ApprovalID: strings.TrimSpace(payload.ApprovalID),
+		Body:       append(json.RawMessage{}, body...),
 	}
 	if status == http.StatusUnauthorized && strings.TrimSpace(payload.Error) == "caller_token_expired" {
 		gw.Message = strings.TrimSpace(payload.Error)
@@ -401,6 +437,24 @@ func agentCLIExitWithError(stderr io.Writer, err error) int {
 	}
 	_, _ = fmt.Fprintln(stderr, "error:", err.Error())
 	return exitCodeForError(err)
+}
+
+// printGovernanceHint 对治理类 action_status 打明确指引（设计 5.4）：
+// warn_confirm 打重试指引；escalated 打 event_id 与 fire-and-yield 收口提醒；
+// pending_approval 打 approval_id。其他错误不打。
+func printGovernanceHint(stderr io.Writer, err error) {
+	var gw *agentGatewayError
+	if !errors.As(err, &gw) || gw.Action == "" {
+		return
+	}
+	switch gw.Action {
+	case "warn_confirm":
+		_, _ = fmt.Fprintln(stderr, "hint: worker 写操作需带 --confirm --reason <原因>；确需推进请重试，否则用 mindfs task escalate 交 Router 决定")
+	case "escalated":
+		_, _ = fmt.Fprintf(stderr, "escalated: event_id=%s — fire-and-yield：立即结束本回合交还 Router，不要轮询结果、不要重发或绕过\n", gw.EventID)
+	case "pending_approval":
+		_, _ = fmt.Fprintf(stderr, "approval: approval_id=%s（L3 审批卡已创建，等待用户裁决后才执行）\n", gw.ApprovalID)
+	}
 }
 
 func strOf(v any) string {

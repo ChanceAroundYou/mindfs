@@ -1,0 +1,256 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// task 域子命令：看板任务的查询 / 留言 / 推进 / 排障 / escalate。
+// 全部是 /local/api/agent/tasks 网关的薄客户端；治理退出码 10/11/12/13
+// 由网关 action_status 映射（设计 5.4），这里只负责拼参数与打指引。
+
+const agentCLITaskUsage = `usage:
+  mindfs task list [--status <状态>] [--limit <N>] [--task-number <N>]
+  mindfs task get <id>
+  mindfs task overview
+  mindfs task create <输入...> [--name <N>] [--worktree] [--workflow <W>] [--workflow-version-id <V>]
+  mindfs task message <id> <正文...> [--agent <A>] [--workflow <W>] [--workflow-version-id <V>]
+  mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]
+  mindfs task delete <id>
+  mindfs task activities <id>
+  mindfs task decisions <id>
+  mindfs task router-transcript <id>
+  mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
+
+通用标志：--root / --node / --user / --json / --confirm / --reason`
+
+type taskCLIFlags struct {
+	root              string
+	node              string
+	status            string
+	limit             string
+	taskNumber        string
+	name              string
+	workflow          string
+	workflowVersionID string
+	agent             string
+	action            string
+	target            string
+	params            string
+	file              string
+	reason            string
+	confirm           bool
+	worktree          bool
+}
+
+// parseKanbanArgs 是 task / workflow / schedule 三个域共用的标志解析器：
+// 值标志（含 `--flag=value` 形式）与布尔标志之外的位置参数按顺序收集。
+func parseKanbanArgs(args []string, usage string, valueFlags map[string]*string, boolFlags map[string]*bool) ([]string, error) {
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if target, val, ok := splitKanbanKV(arg, valueFlags); ok {
+			*target = val
+			continue
+		}
+		if target, ok := valueFlags[arg]; ok {
+			if i+1 >= len(args) {
+				return nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value\n%s", arg, usage)}
+			}
+			i++
+			*target = args[i]
+			continue
+		}
+		if target, ok := boolFlags[arg]; ok {
+			*target = true
+			continue
+		}
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			return nil, &agentUsageError{err: fmt.Errorf("unknown flag %q\n%s", arg, usage)}
+		}
+		positional = append(positional, arg)
+	}
+	return positional, nil
+}
+
+func splitKanbanKV(arg string, valueFlags map[string]*string) (*string, string, bool) {
+	for key, target := range valueFlags {
+		if strings.HasPrefix(arg, key+"=") {
+			return target, arg[len(key)+1:], true
+		}
+	}
+	return nil, "", false
+}
+
+// kanbanRequest 打一次网关请求：失败时先打治理指引再打错误行；
+// 成功时打印紧凑 JSON（表格投影由后续任务提供）。
+func kanbanRequest(client *agentCLIClient, method, path string, body any, quiet bool, stdout, stderr io.Writer) int {
+	var out map[string]any
+	if _, err := client.Do(context.Background(), method, path, body, &out); err != nil {
+		printGovernanceHint(stderr, err)
+		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
+	}
+	if !quiet {
+		printCLIOutput(stdout, false, out, nil)
+	}
+	return exitOK
+}
+
+func applyKanbanGovernance(client *agentCLIClient, confirm bool, reason string) {
+	if confirm {
+		client.confirm = true
+	}
+	if reason != "" {
+		client.reason = reason
+	}
+}
+
+func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(stderr, agentCLITaskUsage)
+		return exitUsage
+	}
+	sub, rest := args[0], args[1:]
+	if sub == "--help" || sub == "-h" || sub == "help" {
+		_, _ = fmt.Fprint(stdout, agentCLITaskUsage)
+		return exitOK
+	}
+	f, positional, err := parseTaskFlags(rest)
+	if err != nil {
+		return agentCLIExitWithError(stderr, err)
+	}
+	root := firstNonEmpty(f.root, client.root)
+	node := firstNonEmpty(f.node, client.node)
+	applyKanbanGovernance(client, f.confirm, f.reason)
+
+	switch sub {
+	case "list":
+		q := rootQuery(root)
+		setQuery(q, "status", f.status)
+		setQuery(q, "limit", f.limit)
+		setQuery(q, "task_number", f.taskNumber)
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil, false, stdout, stderr)
+	case "get":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0], node), rootQuery(root)), nil, false, stdout, stderr)
+	case "overview":
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "overview", node), rootQuery(root)), nil, false, stdout, stderr)
+	case "create":
+		if len(positional) == 0 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		body := map[string]any{"input": strings.Join(positional, " ")}
+		setQueryBody(body, "root_id", root)
+		setQueryBody(body, "name", f.name)
+		setQueryBody(body, "workflow_choice", f.workflow)
+		setQueryBody(body, "workflow_version_id", f.workflowVersionID)
+		if f.worktree {
+			body["create_worktree"] = true
+		}
+		return kanbanRequest(client, http.MethodPost, withQuery(sessionGatewayPath("tasks", "", node), rootQuery(root)), body, false, stdout, stderr)
+	case "message":
+		if len(positional) < 2 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		body := map[string]any{"root_id": root, "body": strings.Join(positional[1:], " ")}
+		setQueryBody(body, "agent", f.agent)
+		setQueryBody(body, "workflow_choice", f.workflow)
+		setQueryBody(body, "workflow_version_id", f.workflowVersionID)
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/activities", node), body, false, stdout, stderr)
+	case "start", "pause", "resume", "complete", "cancel", "terminate":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		body := map[string]any{}
+		setQueryBody(body, "root_id", root)
+		setQueryBody(body, "reason", f.reason)
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/"+sub, node), body, false, stdout, stderr)
+	case "delete":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodDelete, withQuery(sessionGatewayPath("tasks", positional[0], node), rootQuery(root)), nil, false, stdout, stderr)
+	case "activities":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0]+"/activities", node), rootQuery(root)), nil, false, stdout, stderr)
+	case "decisions":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0]+"/router-decisions", node), rootQuery(root)), nil, false, stdout, stderr)
+	case "router-transcript":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0]+"/router-session/transcript", node), rootQuery(root)), nil, false, stdout, stderr)
+	case "escalate":
+		return taskEscalate(client, positional, f, node, stdout, stderr)
+	default:
+		return usageErr(stderr, agentCLITaskUsage)
+	}
+}
+
+// taskEscalate 是 worker 的唯一升级出口：fire-and-yield（设计 5.3）。
+// 网关 202 escalated → 退 11，指引由 printGovernanceHint 打出。
+func taskEscalate(client *agentCLIClient, positional []string, f *taskCLIFlags, node string, stdout, stderr io.Writer) int {
+	if len(positional) != 1 || f.action == "" || f.reason == "" {
+		return usageErr(stderr, agentCLITaskUsage)
+	}
+	body := map[string]any{"action": f.action, "reason": f.reason}
+	if f.target != "" {
+		target, ok := parseJSONObjectFlag(f.target, "--target")
+		if !ok {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("--target must be a JSON object: %s", f.target)})
+		}
+		body["target"] = target
+	}
+	if f.params != "" {
+		params, ok := parseJSONObjectFlag(f.params, "--params")
+		if !ok {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("--params must be a JSON object: %s", f.params)})
+		}
+		body["params"] = params
+	}
+	if root := firstNonEmpty(f.root, client.root); root != "" {
+		body["root_id"] = root
+	}
+	return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/escalate", node), body, false, stdout, stderr)
+}
+
+func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
+	f := &taskCLIFlags{}
+	positional, err := parseKanbanArgs(args, agentCLITaskUsage,
+		map[string]*string{
+			"--root": &f.root, "--node": &f.node,
+			"--status": &f.status, "--limit": &f.limit, "--task-number": &f.taskNumber,
+			"--name": &f.name, "--workflow": &f.workflow, "--workflow-version-id": &f.workflowVersionID,
+			"--agent": &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
+			"--file": &f.file, "--reason": &f.reason,
+		},
+		map[string]*bool{"--confirm": &f.confirm, "--worktree": &f.worktree})
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, positional, nil
+}
+
+func usageErr(stderr io.Writer, usage string) int {
+	_, _ = fmt.Fprint(stderr, usage)
+	return exitUsage
+}
+
+func parseJSONObjectFlag(raw, name string) (map[string]any, bool) {
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
