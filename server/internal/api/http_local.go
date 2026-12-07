@@ -142,6 +142,8 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.Get("/roots", h.handleLocalAgentRoots)
 			r.Post("/roots", h.handleLocalAgentRoots)
 			r.Delete("/roots", h.handleLocalAgentRoots)
+			r.HandleFunc("/sessions", h.handleLocalAgentSessions)
+			r.HandleFunc("/sessions/*", h.handleLocalAgentSessions)
 		})
 	})
 }

@@ -18,7 +18,7 @@ func (m *Manager) AddExchangeForAgent(ctx context.Context, session *Session, rol
 }
 
 func (m *Manager) AddExchangeForAgentAt(ctx context.Context, session *Session, role, content, agent, mode, effort, fastService string, timestamp time.Time) error {
-	_, err := m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), nil, mode, effort, fastService, timestamp)
+	_, err := m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), exchangeSenderFromContext(ctx), nil, mode, effort, fastService, timestamp)
 	return err
 }
 
@@ -27,7 +27,7 @@ func (m *Manager) AddExchangeForAgentAt(ctx context.Context, session *Session, r
 // blocks or auxiliary data must use this value instead of inspecting a possibly
 // stale caller-owned Session pointer.
 func (m *Manager) AddExchangeForAgentAndGetSeq(ctx context.Context, session *Session, role, content, agent, mode, effort, fastService string) (int, error) {
-	return m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), nil, mode, effort, fastService, time.Time{})
+	return m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), exchangeSenderFromContext(ctx), nil, mode, effort, fastService, time.Time{})
 }
 
 // AddExchangeForAgentAtWithIdentityFactory allocates the row seq under the
@@ -38,10 +38,10 @@ func (m *Manager) AddExchangeForAgentAtWithIdentityFactory(ctx context.Context, 
 	if identityForSeq == nil {
 		return 0, errors.New("exchange identity factory required")
 	}
-	return m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), identityForSeq, mode, effort, fastService, timestamp)
+	return m.addExchangeForAgentAtWithIdentityFactory(session, role, content, agent, exchangeModelDisplayNameFromContext(ctx), exchangeTokenUsageFromContext(ctx), exchangeSourceFromContext(ctx), exchangeIdentityFromContext(ctx), exchangeSenderFromContext(ctx), identityForSeq, mode, effort, fastService, timestamp)
 }
 
-func (m *Manager) addExchangeForAgentAtWithIdentityFactory(session *Session, role, content, agent, modelDisplayName string, tokenUsage *agenttypes.TokenUsage, source string, identity ExchangeIdentity, identityForSeq func(int) ExchangeIdentity, mode, effort, fastService string, timestamp time.Time) (int, error) {
+func (m *Manager) addExchangeForAgentAtWithIdentityFactory(session *Session, role, content, agent, modelDisplayName string, tokenUsage *agenttypes.TokenUsage, source string, identity ExchangeIdentity, sender *ExchangeSender, identityForSeq func(int) ExchangeIdentity, mode, effort, fastService string, timestamp time.Time) (int, error) {
 	if session == nil || strings.TrimSpace(session.Key) == "" {
 		return 0, errors.New("session required")
 	}
@@ -94,6 +94,7 @@ func (m *Manager) addExchangeForAgentAtWithIdentityFactory(session *Session, rol
 		TurnSeq:  identity.TurnSeq,
 		AgentID:  identity.AgentID,
 		Partial:  identity.Partial,
+		Sender:   sender,
 	}
 	if err := m.appendExchange(session.Key, record); err != nil {
 		log.Printf("[session/store] append.error session=%s seq=%d role=%s agent=%s err=%v", session.Key, record.Seq, role, resolvedAgent, err)

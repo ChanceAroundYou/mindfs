@@ -8,6 +8,22 @@ import (
 	agenttypes "mindfs/server/internal/agent/types"
 )
 
+// ExchangeSender 是跨节点 Agent 互聊的来源信封（CUSTOM(M2)）。
+//
+// 人类 UI 写的行**没有**它（nil）；只有经本机回环网关代发的 agent 消息才会带。
+// 落盘随 Exchange 一起走 JSONL，omitempty 保证存量文件逐字节兼容。
+type ExchangeSender struct {
+	FromNode       string `json:"from_node,omitempty"`
+	FromRootID     string `json:"from_root_id,omitempty"`
+	FromSessionKey string `json:"from_session_key,omitempty"`
+	FromAgent      string `json:"from_agent,omitempty"`
+	FromRole       string `json:"from_role,omitempty"`
+	FromTaskID     string `json:"from_task_id,omitempty"`
+	HopDepth       int    `json:"hop_depth,omitempty"`
+	ReplyMode      string `json:"reply_mode,omitempty"`
+}
+
+
 // ExchangeHasLiveSignature 报告这一行是否带「实时路径」独有字段。
 // 老数据（2026-09 之前）没有 source 标注，只能靠这些字段认：转录导入器写行时
 // mode / effort / fast_service 恒为空串、model_display_name 与 token_usage 也不填，
@@ -63,6 +79,8 @@ type Exchange struct {
 	AgentID string `json:"agent_id,omitempty"`
 	// Partial 标记「本轮未收尾」：崩溃 / 中断丢缓冲区时靠 import 补齐（方案 D13）。
 	Partial bool `json:"partial,omitempty"`
+	// Sender 是跨节点 agent 消息的来源信封（CUSTOM(M2)）；人类 UI 写的行为 nil。
+	Sender *ExchangeSender `json:"sender,omitempty"`
 }
 
 // exchangeLegacyAlias 处理老文件里的旧字段名，重命名不丢数据。

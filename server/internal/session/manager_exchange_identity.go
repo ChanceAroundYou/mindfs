@@ -13,6 +13,28 @@ type exchangeModelDisplayNameContextKey struct{}
 type exchangeTokenUsageContextKey struct{}
 type exchangeSourceContextKey struct{}
 type exchangeIdentityContextKey struct{}
+type exchangeSenderContextKey struct{}
+
+// WithExchangeSender 标注这一行是跨节点 agent 消息，落盘时带上来源信封（CUSTOM(M2)）。
+// 与 WithExchangeIdentity 同一套 context 机制：调用点已有多个，不加参数。
+func WithExchangeSender(ctx context.Context, sender *ExchangeSender) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, exchangeSenderContextKey{}, sender)
+}
+
+func exchangeSenderFromContext(ctx context.Context) *ExchangeSender {
+	if ctx == nil {
+		return nil
+	}
+	sender, _ := ctx.Value(exchangeSenderContextKey{}).(*ExchangeSender)
+	if sender == nil {
+		return nil
+	}
+	copy := *sender
+	return &copy
+}
 
 // ExchangeIdentity 是落在 exchange 行上的**轮次**次元数据（方案 §3.1）。
 //

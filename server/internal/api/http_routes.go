@@ -114,6 +114,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)
 	r.Post("/api/sessions/{key}/sync", h.handleSessionSync)
 	r.Get("/api/sessions/{key}", h.handleSessionGet)
+	r.Post("/api/sessions", h.handleSessionCreate)
+	r.Get("/api/sessions/{key}/messages", h.handleSessionMessagesGet)
 	r.Post("/api/sessions/{key}/messages", h.handleSessionUserMessage)
 	r.Get("/api/sessions/{key}/related-files", h.handleSessionRelatedFilesGet)
 	r.Post("/api/sessions/{key}/pin", h.handleSessionPin)
