@@ -89,6 +89,15 @@ func (s *WorkflowStore) ApplyMetaForSync(meta WorkflowMeta) error {
 	if err != nil {
 		return err
 	}
+	if cur, ok := f.Meta[id]; ok && cur != nil {
+		same, err := sameWorkflowJSON(*cur, cp)
+		if err != nil {
+			return err
+		}
+		if same {
+			return nil
+		}
+	}
 	f.Meta[id] = &cp
 	return s.saveLocked(f)
 }
@@ -181,19 +190,33 @@ func (s *WorkflowStore) RemoveForSync(id string) error {
 			f.NextSeq[id] = seq + 1
 		}
 	}
+	changed := false
 	for version, v := range f.Versions {
 		if v != nil && v.WorkflowID == id {
 			delete(f.Versions, version)
+			changed = true
 		}
 	}
 	for proposal, p := range f.Proposals {
 		if p != nil && p.WorkflowID == id {
 			delete(f.Proposals, proposal)
+			changed = true
 		}
 	}
-	delete(f.Drafts, id)
-	delete(f.Meta, id)
+	if _, ok := f.Drafts[id]; ok {
+		delete(f.Drafts, id)
+		changed = true
+	}
+	if _, ok := f.Meta[id]; ok {
+		delete(f.Meta, id)
+		changed = true
+	}
 	// NextSeq 故意保留：墓碑之后再次发布不得复用旧版本号。
+	if !changed {
+		// 墓碑已在库中清干净时不再重写：墓碑永久保留，每次拉取都重写会让
+		// 磁盘代价随删除历史线性增长。
+		return nil
+	}
 	return s.saveLocked(f)
 }
 
@@ -238,4 +261,73 @@ func sameWorkflowJSON(a, b any) (bool, error) {
 		return false, err
 	}
 	return bytes.Equal(ab, bb), nil
+}
+
+// PruneForSync 在同一把锁里按墓碑批量清理：对 id 只做一次 load/save，
+// 且库里存在比墓碑 latestVersion 更新的版本时保留该工作流。
+// latestByID 记录每个墓碑的 latestVersion（缺失按空处理）。
+func (s *WorkflowStore) PruneForSync(ids []string, latestByID map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if s.hasVersionNewerThanLocked(f, id, latestByID[id]) {
+			continue
+		}
+		if latest := s.latestVersionLocked(f, id); latest != "" {
+			if seq, err := parseWorkflowVersionSeq(id, latest); err == nil && f.NextSeq[id] <= seq {
+				f.NextSeq[id] = seq + 1
+			}
+		}
+		for version, v := range f.Versions {
+			if v != nil && v.WorkflowID == id {
+				delete(f.Versions, version)
+				changed = true
+			}
+		}
+		for proposal, p := range f.Proposals {
+			if p != nil && p.WorkflowID == id {
+				delete(f.Proposals, proposal)
+				changed = true
+			}
+		}
+		if _, ok := f.Drafts[id]; ok {
+			delete(f.Drafts, id)
+			changed = true
+		}
+		if _, ok := f.Meta[id]; ok {
+			delete(f.Meta, id)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveLocked(f)
+}
+
+// hasVersionNewerThanLocked 报告库内是否已有该工作流高于墓碑 latestVersion 的版本。
+// latestVersion 为空或解析失败时视为没有存活版本（返回 false）。
+func (s *WorkflowStore) hasVersionNewerThanLocked(f *workflowFile, id, latestVersion string) bool {
+	tombSeq, err := parseWorkflowVersionSeq(id, strings.TrimSpace(latestVersion))
+	if err != nil {
+		return false
+	}
+	for version, v := range f.Versions {
+		if v == nil || v.WorkflowID != id {
+			continue
+		}
+		if seq, err := parseWorkflowVersionSeq(id, version); err == nil && seq > tombSeq {
+			return true
+		}
+	}
+	return false
 }

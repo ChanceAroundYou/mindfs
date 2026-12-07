@@ -112,7 +112,8 @@ func (p *WorkflowRemotePuller) fetch(ctx context.Context) (WorkflowRemoteCatalog
 
 // apply 先把墓碑清掉再落 metas/versions：同一轮里「删除后重新发布」时，
 // 墓碑后的新版本要能留下。镜像与 legacy 缓存都清，但每个库各自用本库最高
-// 版本判断是否比墓碑新——更新的副本不因旧墓碑被误删。
+// 版本判断是否比墓碑新——更新的副本不因旧墓碑被误删。清理按库批量执行：
+// 墓碑永久保留，逐条清理会让磁盘代价随删除历史线性增长。
 func (p *WorkflowRemotePuller) apply(catalog WorkflowRemoteCatalog) error {
 	stores := make([]*WorkflowStore, 0, 2)
 	if p.mirror != nil {
@@ -121,22 +122,19 @@ func (p *WorkflowRemotePuller) apply(catalog WorkflowRemoteCatalog) error {
 	if p.legacy != nil && p.legacy != p.mirror {
 		stores = append(stores, p.legacy)
 	}
+	ids := make([]string, 0, len(catalog.Deleted))
+	latestByID := make(map[string]string, len(catalog.Deleted))
 	for _, tomb := range catalog.Deleted {
 		id := strings.TrimSpace(tomb.ID)
 		if id == "" {
 			continue
 		}
-		for _, store := range stores {
-			newer, err := storeHasVersionNewerThan(store, id, tomb.LatestVersion)
-			if err != nil {
-				return fmt.Errorf("prune workflow %s: %w", id, err)
-			}
-			if newer {
-				continue
-			}
-			if err := store.RemoveForSync(id); err != nil {
-				return fmt.Errorf("remove workflow %s: %w", id, err)
-			}
+		ids = append(ids, id)
+		latestByID[id] = tomb.LatestVersion
+	}
+	for _, store := range stores {
+		if err := store.PruneForSync(ids, latestByID); err != nil {
+			return fmt.Errorf("prune tombstones: %w", err)
 		}
 	}
 	for _, meta := range catalog.Metas {
@@ -156,29 +154,6 @@ func (p *WorkflowRemotePuller) apply(catalog WorkflowRemoteCatalog) error {
 		}
 	}
 	return nil
-}
-
-// storeHasVersionNewerThan 报告 store 里该工作流是否存在版本号高于墓碑记录的
-// latestVersion 的版本；latestVersion 为空按「没有存活版本」处理。
-func storeHasVersionNewerThan(store *WorkflowStore, id, latestVersion string) (bool, error) {
-	tombSeq, err := WorkflowVersionSeq(id, strings.TrimSpace(latestVersion))
-	if err != nil {
-		return false, nil
-	}
-	versions, err := store.ListVersions(context.Background())
-	if err != nil {
-		return false, err
-	}
-	for _, v := range versions {
-		if v.WorkflowID != id {
-			continue
-		}
-		seq, err := WorkflowVersionSeq(id, v.Version)
-		if err == nil && seq > tombSeq {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // EnsureWorkflowCatalog 是 HTTP/装配层触发目录拉取的入口。controller/edge 与

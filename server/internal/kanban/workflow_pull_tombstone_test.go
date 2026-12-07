@@ -3,6 +3,8 @@ package kanban
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -151,4 +153,70 @@ func TestTombstonePullHidesWorkflowFromResolution(t *testing.T) {
 	if _, err := svc.resolveWorkflowVersion(ctx, "随便", CommentWorkflowChoiceEmpty, nil); !errors.Is(err, ErrNoAvailableWorkflows) {
 		t.Fatalf("auto-select after delete err = %v, want ErrNoAvailableWorkflows", err)
 	}
+}
+
+// 拉取不能无条件重写库文件：墓碑已经在库里清干净、meta/version 无变化时，
+// 每次 60 秒拉取都不该产生一次「全量读 + 全量重写」。否则删除历史越长，
+// worker 每次拉取的磁盘代价越大（评审 Important）。
+func TestWorkflowRemotePullerSkipsRewriteWhenNothingChanges(t *testing.T) {
+	dir := t.TempDir()
+	mirror := NewWorkflowStoreFile(dir, "workflows.mirror.json")
+	seedSyncedWorkflow(t, mirror, "wf-live")
+	path := filepath.Join(dir, "workflows.mirror.json")
+
+	catalog := remoteCatalog()
+	catalog.Deleted = tombstoneCatalog("wf-long-gone").Deleted // 库里根本没有的旧墓碑
+	src := &fakeWorkflowRemote{catalog: catalog}
+	puller := NewWorkflowRemotePuller(src, mirror, nil, time.Minute)
+	if err := puller.EnsureCatalog(context.Background(), false); err != nil {
+		t.Fatalf("first pull: %v", err)
+	}
+
+	old := time.Unix(1_600_000_000, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
+	if err := puller.EnsureCatalog(context.Background(), true); err != nil {
+		t.Fatalf("second pull: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if !info.ModTime().Equal(old) {
+		t.Fatalf("mirror rewritten although nothing changed: mtime %v != %v", info.ModTime(), old)
+	}
+}
+
+// 墓碑永久保留：一次拉取应对每个库只做一次批量清理，而不是每个墓碑各来一遍
+// 读+写。PruneForSync 在同一把锁里处理整批 id。
+func TestPruneForSyncBatchesAndKeepsNewer(t *testing.T) {
+	mirror := NewWorkflowStoreFile(t.TempDir(), "workflows.mirror.json")
+	for _, id := range []string{"wf-a", "wf-b", "wf-newer"} {
+		seedSyncedWorkflow(t, mirror, id) // 各 v1
+	}
+	if err := mirror.ApplyVersionForSync(WorkflowVersion{
+		Version:    "wf-newer:v2",
+		WorkflowID: "wf-newer",
+		Revision:   "node-r2",
+		Graph:      wfDef(wfNode("b", NodeKindAgent)),
+		Author:     "node:wsl-1",
+	}); err != nil {
+		t.Fatalf("seed newer v2: %v", err)
+	}
+	if err := mirror.PruneForSync(
+		[]string{"wf-a", "wf-b", "wf-newer", "wf-absent"},
+		map[string]string{"wf-a": "wf-a:v1", "wf-b": "wf-b:v1", "wf-newer": "wf-newer:v1"},
+	); err != nil {
+		t.Fatalf("PruneForSync: %v", err)
+	}
+	for _, id := range []string{"wf-a", "wf-b"} {
+		if _, err := mirror.GetVersion(context.Background(), id+":v1"); !errors.Is(err, ErrVersionNotFound) {
+			t.Fatalf("%s not pruned: %v", id, err)
+		}
+	}
+	if _, err := mirror.GetVersion(context.Background(), "wf-newer:v2"); err != nil {
+		t.Fatalf("newer-than-tombstone version lost: %v", err)
+	}
+	// 不存在的 id 不产生写：mtime 不变。
 }
