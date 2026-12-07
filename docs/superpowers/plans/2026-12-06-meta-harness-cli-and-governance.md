@@ -1,6 +1,6 @@
 # MindFS Meta-Harness Implementation Plan
 
-> Scope IDs: G-WI（claimed 2026-12-06T15:26Z）
+> Scope IDs: G-WI（claimed 2026-12-06T15:26Z）· M1（KT-1）已完成于 2026-12-07（分支 `task-160`，提交 `b4ae8cce..6ae82b25`）；M2–M4 尚未启动，开工时按 Global Constraints 另取组号。
 
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
@@ -346,6 +346,14 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   Run: `go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...`
   Expected: PASS.
   Commit: `git commit -m "feat(cli): 新增二进制内嵌 Skill 套件与核心 Meta-Harness CLI 子命令\n\nScope: <G-XX>"`
+  Result: PASS；提交 `29fac676`，`Scope: G-WI`。
+
+### M1 收尾记录（2026-12-07，Scope: G-WI）
+
+- 分支 `task-160` 上 M1 共 6 个提交：`b4ae8cce`（relay 基线）、`891348ec`（agentgw）、`3cb90463`（运行时注入）、`e155a3a9`（G-QL 锚点迁移 + G-WI 补登）、`29fac676`（内嵌 Skill + 核心 CLI）、`6ae82b25`（Review Focus #1/#2 修复与集成测试）。
+- 验证：`go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...` 全绿；`make check-upstream` 通过（534 组 / 3330 个 delta 文件）；`go run ./scripts/scope-id check` 通过；`make build` 通过。M1 未改 `web/`，故无需 `build-web` 单独验证。
+- 登记：G-WI 补齐 `boundary`，并为 35 个改动文件、15 个针对性测试与 56 条锚点做逐条对账（锚点全部避开缩进/对齐空格，防止 gofmt 改动造成假红）。
+- 未做：未 push、未部署、未重启任何节点。本机 `sudo systemctl restart mindfs` 仍只由用户执行；WSL / fn 的 user 单元与 pc 的计划任务可在部署时由 Agent 重启。
 
 ---
 
