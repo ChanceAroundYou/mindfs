@@ -21746,13 +21746,35 @@ groups:
       - server/internal/api/http_workflows_relay_publish.go:publishWorkerDraftViaRelay
       - server/internal/api/http_nodes.go:sub == "meta" || sub == "publish"
       - server/internal/controlsync/workflow_client.go:body_sha256
-      - server/app/workflow_relay.go:func workflowRelayClientFor
+      - server/app/workflow_relay.go:func newWorkflowRelayClient
   - id: G-WL
     title: Worker 按需拉取主控工作流目录与版本（P3）
-    kind: docs
+    kind: feature
     symptom: "worker 没有本地库时，指定版本解析失败或静默降级；自动选择看不到主控已发布的工作流。"
-    why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。"
+    why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。合上游时丢掉拉取路径，worker 就退回「必须手工拷贝 workflows.json」的旧状态。"
     files:
       - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
-    tests: []
-    anchors: []
+      - server/internal/kanban/workflow_remote.go
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/api/http_workflows.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/api/http_workflows_relay_publish.go
+      - server/internal/controlsync/workflow_client.go
+      - server/app/server.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - server/app/workflow_relay.go
+    tests:
+      - server/internal/kanban/workflow_pull_through_test.go
+      - server/internal/api/http_workflows_worker_pull_test.go
+      - server/internal/controlsync/workflow_client_test.go
+    anchors:
+      - server/internal/kanban/workflow_remote.go:func (p *WorkflowRemotePuller) EnsureCatalog
+      - server/internal/kanban/workflow_remote.go:DefaultWorkflowCatalogTTL
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) pullWorkflowCatalog
+      - server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog
+      - server/internal/api/http_workflows_worker.go:refreshWorkerWorkflowCatalog
+      - server/internal/controlsync/workflow_client.go:PullWorkflowCatalog
