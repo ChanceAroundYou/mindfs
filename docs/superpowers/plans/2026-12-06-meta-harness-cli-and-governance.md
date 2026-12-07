@@ -497,6 +497,22 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 ### M2 实施记录
 
 - **2026-12-07（`lead_kickoff`，Scope: `G-WN`）**：确认 `task-161` 与 `main`（`b0792faf`，已合入 M1）齐平并沿用 `G-WN`；完成相关 Go/Web 基线核验（全包通过，另记录 `usecase` 既有 `TestSendMessageRecordsRouterStepsFromRealAgentCallback` 握手卡顿），并将 Task 5–8 锁定接口与 `exec_core`/`exec_surface` 拆分写入 `docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md`。
+- **2026-12-07（`exec_core` + `exec_surface`，Scope: `G-WN`）**：完成 Task 5–8（提交 `8ac27e61`、`94502cdf`、`4927f508`、`8bc49291`、`08d95fc6`、`46e5b8e3`）。
+
+### M2 复核记录（2026-12-07，antigravity/gemini-4-neon，Scope: G-WN）
+
+审计范围：`b0792faf..46e5b8e3` 全部 M2 提交（`exec_core` 5 笔 + `exec_surface` 1 笔），并复核与 M1 共享进程/ACP 令牌机制的衔接。
+
+- **通过项**：
+  1. **Review Focus #1（共享进程不串号、重启后 ACP 令牌补注）**：Codex/ACP 共享进程仅注节点级 env、绝不写 `MINDFS_CALLER_TOKEN`；并发 `chat`/`worker` 令牌解析与每会话 `inboundHop` 均按 `CallerRegistry` 互斥隔离零串号；重启后旧令牌严格返回 `401 caller_token_expired`（不被 `X-MindFS-CLI-TTY` 静默提权），续跑 ACP 回合通过 `RuntimeTokenRefreshed` 重新注入新令牌。
+  2. **Review Focus #2（task-bound 会话 `409 target_is_task_session`、20s 分片等待不阻塞连接）**：Agent 通道带 `sender` 命中 `TaskID != ""` 会话时返 `409 target_is_task_session` + `mindfs task message` 指引，人类 UI（nil `sender`）不受阻；防环 `hop_depth` 默认上限 5（最大 10）且由网关按 `inboundHop+1` 权威盖章；`GET /api/sessions/{key}/turns/{request_id}/wait` 单片夹紧 `[1s, 20s]`，经 `NewRelayHandler` 多片等答不触发 30s 头超时，快回合命中 30m 终态留存，不阻塞 WS 单读循环；前端 `AgentSenderBadge` 与实时 WS / timeline 透传通过类型检查、单测与架构规则门禁；全仓 `.go` 满足 500 行硬线。
+- **修复项（均严格 TDD，提交 `Scope: G-WN`）**：
+  1. **`ab4614c9`（运行时身份与 ACP 重启补注）**：① `ensureAgentSession` 不再对不支持 `DeveloperInstructions` 的 ACP 预签发令牌，修复重启后首次打开失败导致重试误判「已有活令牌」而跳过 `[MINDFS_RUNTIME]` 补注的隐患；② `runtimeCallerIdentity` 写入 `Agent` 字段，避免网关盖章 `from_agent` 恒空；③ 新增 `CallerRegistry.ReplaceSessionToken` 在切换 agent 时原子撤销旧令牌并保留 `inboundHop`，消除 map 随机遍历导致旧令牌残留。
+  2. **`94eed311`（分片等答生命周期与网关契约）**：① `MarkTurnAwaitingUser` 改为仅唤醒 `running` 回合，修复前序回合 `ask_user` 把同会话排队中 `queued` 回合误结死的问题；② `SendMessage` 入口即 defer `OnComplete`、`runSessionMessage` panic 恢复补调 `FinishTurn`、未排队回合立即标 `running`，杜绝早退/panic 导致 `WaitTurn` 挂死；③ 网关 `/local/api/agent/sessions/*` 补齐 wait `timeout<=20s` 转发前夹紧、本机默认 `identity.RootID`、`NodeID` 判本机、`/diagnose` 别名与尾斜杠归一化（防 `/messages/` 绕过 `sender` 盖章）；④ `handleSessionTurnWait` 缺 `root` 或非法 `timeout` 返 `400`。
+  3. **`e89f0712`（`mindfs session` CLI）**：① `sessionSend` 把子命令级 `--node` 透传给 `waitSessionTurn`（原丢 `--node` 致跨节点 `--wait` 误打本机 404）；② `waitSessionTurn` 优先读取服务端 `TurnWaitOutcome.error` 字段（原错读 `error_message`）；③ 片内 `ctx` 取消统一退 `130`；④ `sessionSimpleRequest` 输出 `string(encoded)` 而非 `[]byte` 数字数组；⑤ `session list` 补传 `--limit`。
+- **遗留项**：
+  - `server/internal/api/usecase` 中既有 `TestSendMessageRecordsRouterStepsFromRealAgentCallback` 的测试握手卡顿为 M2 前存量问题（已在 `lead_kickoff` 基线记录），非本里程碑引入。
+  - `docs/upstream-customizations.yaml` 的 `G-WN` 明细登记与 `make check-upstream` / `make build` 留交后续 `ship_prepare` 节点收尾（本次未 push、未部署、未执行 `sudo systemctl restart mindfs`）。
 
 ---
 
