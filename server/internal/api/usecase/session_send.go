@@ -427,7 +427,6 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	resolvedModel := resolveRuntimeModel(current, sess, in.Model)
 	resolvedEffort := resolveRuntimeEffort(in.Agent, current, in.Effort)
 	resolvedFastService = resolveRuntimeFastService(in.Agent, current, in.FastService)
-	s.updateAgentRuntimeDefaults(in, resolvedModel, resolvedEffort, resolvedFastService)
 	modelDisplayName := s.resolveExchangeModelDisplayName(in.Agent, resolvedModel, rootAbs)
 	exchangeCtx := session.WithExchangeModelDisplayName(persistCtx, modelDisplayName)
 	exchangeCtx = session.WithExchangeSource(exchangeCtx, session.ExchangeSourceLive)

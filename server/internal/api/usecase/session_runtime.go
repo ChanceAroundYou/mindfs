@@ -65,17 +65,6 @@ func shouldReopenSessionForLongContext(currentModel, nextModel string) bool {
 	return claude.Has1MSuffix(currentModel) != claude.Has1MSuffix(nextModel)
 }
 
-// defaultModelForAgent 给出「写进 agent 默认值」的模型名。
-//
-// 默认档就是 200k：默认值里留着 [1m] 会让新建会话一开口就是 1M，
-// 而前端的 1M 勾选来自会话自身的模型名，两边对不上。1M 只是每次会话里的开关。
-func defaultModelForAgent(agentName, model string) string {
-	if !strings.EqualFold(strings.TrimSpace(agentName), "claude") {
-		return model
-	}
-	return claude.Strip1MSuffix(model)
-}
-
 func resolveRuntimeModel(current *session.Session, runtime agenttypes.Session, requested string) string {
 	if model := strings.TrimSpace(requested); model != "" {
 		return model

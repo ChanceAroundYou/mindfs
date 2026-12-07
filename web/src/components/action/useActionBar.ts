@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAgents, fetchShells, restartAgent, type AgentStatus } from "../../services/agents";
 import { getRootNodeId } from "../../services/net/rootNode";
+import { updateAgentDefaultModel } from "../../services/prefs/preferences";
 import type { UploadProgress } from "../../services/upload";
 import type { TokenEditorHandle } from "../../shared/actionBarTypes";
 import { useI18n, type MessageKey } from "../../i18n/index";
@@ -364,6 +365,19 @@ export function useActionBar(props: ActionBarProps) {
     setAgents(nextAgents);
   }, [currentRootId]);
 
+  // 用户在选择器里显式点选模型时才写全局默认；空值/"default" 表示回到配置默认。
+  const handleExplicitModelSelect = useCallback(async (targetAgent: string, nextModel: string) => {
+    const model = nextModel.trim() === "default" ? "" : nextModel.trim();
+    try {
+      await updateAgentDefaultModel(targetAgent, model);
+      const nodeId = getRootNodeId(currentRootId || "");
+      const nextAgents = await fetchAgents(true, nodeId);
+      setAgents(nextAgents);
+    } catch (err) {
+      console.error("Failed to update agent default model:", err);
+    }
+  }, [currentRootId]);
+
   return {
     mode, setMode,
     agent, setAgent,
@@ -374,6 +388,7 @@ export function useActionBar(props: ActionBarProps) {
     longContext, setLongContext,
     agents, setAgents,
     handleAgentRestart,
+    handleExplicitModelSelect,
     shells, setShells,
     shell, setShell,
     serializedInput, setSerializedInput,

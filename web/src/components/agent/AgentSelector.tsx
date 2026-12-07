@@ -9,7 +9,7 @@ import {
   SectionHeader,
   sectionItemStyle,
 } from "./AgentSelectorParts";
-import { hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
+import { agentDefaultModelHint, hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
 import { useAgentSelector } from "./useAgentSelector";
 import type { AgentSelectorProps } from "./useAgentSelector";
 
@@ -78,6 +78,8 @@ export function AgentSelector(props: AgentSelectorProps) {
     menuPlacement,
     t,
   } = useAgentSelector(rest);
+
+  const defaultModelHint = agentDefaultModelHint(submenuAgentStatus, t);
 
   return (
     <div ref={dropdownRef} style={{ position: "relative" }}>
@@ -207,6 +209,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                         : submenuSelectedModel?.id || undefined
                     }
                   />
+                  {defaultModelHint ? <div style={{ padding: "0 12px 6px", fontSize: "11px", lineHeight: 1.35, color: "var(--text-secondary)" }}>{defaultModelHint}</div> : null}
                   {modelSectionExpanded ? (
                     <>
                       {enableModelSearch ? (
@@ -246,7 +249,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                       filteredSubmenuModels.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => handleAgentSelect(submenuAgentStatus.name, "")}
+                          onClick={() => handleAgentSelect(submenuAgentStatus.name, "", true)}
                           style={sectionItemStyle(
                             submenuAgentStatus.name === agent && !model,
                             false,
@@ -256,7 +259,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                             {t("agent.defaultModel")}
                           </span>
                           <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                            {t("agent.defaultModelDescription")}
+                            {defaultModelHint || t("agent.defaultModelDescription")}
                           </span>
                         </button>
                       ) : null}
@@ -285,7 +288,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                                 filteredSubmenuModels.length > 0) ||
                               index > 0
                             }
-                            onSelect={handleAgentSelect}
+                            onSelect={(agentName, modelId) => handleAgentSelect(agentName, modelId, true)}
                             agentName={submenuAgentStatus.name}
                           />
                         ))

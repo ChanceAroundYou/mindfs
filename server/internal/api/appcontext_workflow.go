@@ -351,9 +351,6 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 			}
 			s.BroadcastSessionUpdate(req.RootID, sessionKey, update)
 		},
-		OnAgentDefaultsChanged: func(agentName string) {
-			s.BroadcastAgentStatusChanged(agentName)
-		},
 		OnSubSessionCreated: func(created *session.Session) {
 			s.BroadcastSessionMetaUpdated(req.RootID, created)
 		},

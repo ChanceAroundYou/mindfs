@@ -148,6 +148,11 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 
 	selectedModel := canonicalClaudeModel(opts.Model)
 	if selectedModel == "" && opts.ResumeSessionID == "" {
+		// 未显式指定模型时用 provider 解析出的默认（当前 sonnet），
+		// 而不是目录第一个模型（opus）——后者只是目录顺序，不是默认。
+		selectedModel = canonicalClaudeModel(s.ConfiguredDefaultModel())
+	}
+	if selectedModel == "" && opts.ResumeSessionID == "" {
 		if candidate, ok := claudeFirstAvailableModel(client); ok {
 			selectedModel = canonicalClaudeModel(candidate)
 		}

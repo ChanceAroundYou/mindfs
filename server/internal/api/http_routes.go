@@ -74,6 +74,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Put("/api/preferences/new-project-meta-location", h.handleNewProjectMetaLocationPreferencePut)
 	r.Get("/api/preferences/cors", h.handleCORSPreferenceGet)
 	r.Put("/api/preferences/cors", h.handleCORSPreferencePut)
+	// Agent 默认模型是用户显式选择的结果；写入走控制面，随 /api/preferences 同步到各节点。
+	r.Put("/api/preferences/agent-defaults", h.handleAgentDefaultsPut)
 	// 置顶是控制面：权威在主节点，worker 上 403（nodeinfo 前缀表含 /api/pins）。
 	r.Get("/api/pins", h.handlePinsGet)
 	r.Put("/api/pins/project", h.handlePinsProjectPut)

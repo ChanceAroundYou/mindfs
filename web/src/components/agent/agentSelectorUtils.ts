@@ -23,6 +23,39 @@ export function claudeModelBase(model: string): string {
   }
 }
 
+/** 默认模型的可读名称：优先目录里的 DisplayName，找不到时回退 id。 */
+export function agentDefaultModelLabel(agent?: AgentStatus | null): string {
+  const id = String(agent?.default_model_id || "").trim();
+  if (!id) return "";
+  const models = agent?.models ?? [];
+  const exact = models.find((item) => item.id === id);
+  if (exact) return exact.name || exact.id;
+  if (isClaudeAliasModelName(id)) {
+    const byAlias = models.find(
+      (item) => isClaudeAliasModelName(item.id) && claudeModelBase(item.id) === claudeModelBase(id),
+    );
+    if (byAlias) return byAlias.name || byAlias.id;
+  }
+  return models.find((item) => strip1MSuffix(item.id) === strip1MSuffix(id))?.name || id;
+}
+
+/** 「默认 {model}（用户设置/配置默认）」的完整提示；无法解析来源时返回空串。 */
+export function agentDefaultModelHint(
+  agent: AgentStatus | null | undefined,
+  t: (key: string, vars?: Record<string, unknown>) => string,
+): string {
+  const label = agentDefaultModelLabel(agent);
+  const source = String(agent?.default_model_source || "");
+  const sourceLabel =
+    source === "user"
+      ? t("agent.defaultModelSourceUser")
+      : source === "config"
+        ? t("agent.defaultModelSourceConfig")
+        : "";
+  if (!label || !sourceLabel) return "";
+  return t("agent.defaultModelEffective", { model: label, source: sourceLabel });
+}
+
 export function hasAgentOptions(agent?: AgentStatus): boolean {
   const isClaude = String(agent?.name || "").trim().toLowerCase() === "claude";
   return !!(

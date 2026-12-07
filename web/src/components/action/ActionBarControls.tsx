@@ -47,6 +47,7 @@ export type ActionBarControlsProps = {
   setLongContext: (enabled: boolean) => void;
   setAgents: (agents: AgentStatus[]) => void;
   onAgentRestart: (agent: string) => Promise<void>;
+  onExplicitModelSelect?: (agent: string, model: string) => void | Promise<void>;
   onAgentLogin?: (agent: string) => void | Promise<void>;
   isSelectedAgentUnavailable: boolean;
   setAgentSelectorOpen: (open: boolean) => void;
@@ -102,6 +103,7 @@ export function ActionBarControls(props: ActionBarControlsProps) {
     setLongContext,
     setAgents,
     onAgentRestart,
+    onExplicitModelSelect,
     onAgentLogin,
     isSelectedAgentUnavailable,
     setAgentSelectorOpen,
@@ -186,8 +188,10 @@ export function ActionBarControls(props: ActionBarControlsProps) {
               fastService={fastService}
               onFastServiceChange={(nextFastService) => setFastService(nextFastService || "")}
               onAgentRestart={onAgentRestart}
+              onExplicitModelSelect={onExplicitModelSelect}
               onAgentLogin={onAgentLogin}
               compact={true}
+              allowDefaultModel
               warnUnavailable={isSelectedAgentUnavailable}
               defaultExpandOptions
               viewportMenu
