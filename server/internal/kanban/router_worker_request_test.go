@@ -138,6 +138,19 @@ func TestRouterCreateApprovalToolAppliesAndCallsPort(t *testing.T) {
 	if got.Payload["node_id"] != "verify" {
 		t.Fatalf("approval payload not forwarded: %+v", got.Payload)
 	}
+	activities, err := NewActivityStore(store.db).List(ctx, "task-approval")
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	visible := false
+	for _, act := range activities {
+		if act.Type == ActivityTypeSystemEvent && strings.Contains(act.Body, "待审批") && strings.Contains(act.Body, "appr-test-1") {
+			visible = true
+		}
+	}
+	if !visible {
+		t.Fatalf("approval card activity missing: %+v", activities)
+	}
 
 	noStore := NewActivityService(store, nil, nil)
 	if err := noStore.applyRouteCreateApproval(ctx, &RouterDecision{ID: "dec-2"}, Task{ID: "task-approval", RootID: root.ID}, action); !errors.Is(err, ErrApprovalStoreNotReady) {
