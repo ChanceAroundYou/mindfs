@@ -133,4 +133,14 @@ func TestWorkflowRelayClientCatalog(t *testing.T) {
 	if len(cat.Versions) != 1 || cat.Versions[0].Version != "wf:v1" {
 		t.Fatalf("versions = %+v", cat.Versions)
 	}
+	remote, err := c.PullWorkflowCatalog(context.Background())
+	if err != nil {
+		t.Fatalf("PullWorkflowCatalog: %v", err)
+	}
+	if len(remote.Metas) != 1 || remote.Metas[0].ID != "wf" {
+		t.Fatalf("remote metas = %+v", remote.Metas)
+	}
+	if len(remote.Versions) != 1 || remote.Versions[0].Version != "wf:v1" {
+		t.Fatalf("remote versions = %+v", remote.Versions)
+	}
 }

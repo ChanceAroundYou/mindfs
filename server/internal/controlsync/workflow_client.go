@@ -121,6 +121,21 @@ func (c *WorkflowRelayClient) Catalog(ctx context.Context) (WorkflowCatalog, err
 	return out, nil
 }
 
+// PullWorkflowCatalog 实现 kanban.WorkflowRemoteSource：worker 的解析/列表
+// 路径通过它按需拉取主控目录。草稿属于主控作者工作区，不进入镜像。
+func (c *WorkflowRelayClient) PullWorkflowCatalog(ctx context.Context) (kanban.WorkflowRemoteCatalog, error) {
+	catalog, err := c.Catalog(ctx)
+	if err != nil {
+		return kanban.WorkflowRemoteCatalog{}, err
+	}
+	return kanban.WorkflowRemoteCatalog{
+		Metas:    catalog.Metas,
+		Versions: catalog.Versions,
+	}, nil
+}
+
+var _ kanban.WorkflowRemoteSource = (*WorkflowRelayClient)(nil)
+
 func (c *WorkflowRelayClient) do(ctx context.Context, method, apiPath string, reqBody any, out any) error {
 	var body []byte
 	if reqBody != nil {
