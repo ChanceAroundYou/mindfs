@@ -65,10 +65,22 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 		if latest, ok := s.latestVersion(ctx, id); ok {
 			return s.getVersionInOrder(ctx, latest)
 		}
+		// P3：本地（含镜像）miss 时向主控拉一次目录再重试；拉取失败不改变
+		// specified 的可见错误语义。
+		if s.pullWorkflowCatalog(ctx) {
+			if version, err := s.getVersionInOrder(ctx, id); err == nil {
+				return version, nil
+			}
+			if latest, ok := s.latestVersion(ctx, id); ok {
+				return s.getVersionInOrder(ctx, latest)
+			}
+		}
 		return WorkflowVersion{}, ErrVersionNotFound
 	}
 	// empty = let the recommender choose. A recommendation failure must not block
 	// the message: fall back to the first available workflow with a live version.
+	// 本地还没有任何库时先拉一次主控目录，自动选择才能看到远端 available。
+	s.ensureWorkflowCatalog(ctx)
 	if s.recommender != nil {
 		if rec, err := s.recommender.Recommend(ctx, userInput); err == nil && rec != nil {
 			if id, ok := s.latestVersion(ctx, rec.WorkflowID); ok {
@@ -172,7 +184,27 @@ func (s *ActivityService) ensureWorkflowCatalog(ctx context.Context) bool {
 	if s == nil {
 		return false
 	}
+	if s.hasWorkflowCatalog() {
+		return true
+	}
+	// 本地三库都为空才算「没有库」；worker 先向下拉一次再决定是否降级直连。
+	if !s.pullWorkflowCatalog(ctx) {
+		return false
+	}
+	return s.hasWorkflowCatalog()
+}
+
+func (s *ActivityService) hasWorkflowCatalog() bool {
 	return s.workflows.hasCatalog() || s.localWorkflows.hasCatalog() || s.mirrorWorkflows.hasCatalog()
+}
+
+// pullWorkflowCatalog 触发一次远端拉取（TTL 内是缓存命中）。没有远端来源时
+// 返回 false，调用方按「没有库」处理。
+func (s *ActivityService) pullWorkflowCatalog(ctx context.Context) bool {
+	if s == nil || s.workflowRemote == nil {
+		return false
+	}
+	return s.workflowRemote.EnsureCatalog(ctx, false) == nil
 }
 
 // latestVersion returns the highest published sequence for a workflow id.

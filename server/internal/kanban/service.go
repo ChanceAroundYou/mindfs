@@ -45,6 +45,9 @@ type Service struct {
 	// MirrorWorkflows is the worker read-only copy of published workflows
 	// (workflows.mirror.json). Also data-plane: never exported or replicated.
 	MirrorWorkflows *WorkflowStore
+	// WorkflowRemote pulls the controller catalog on demand (worker only).
+	// Nil on controller/edge and when relay is not configured.
+	WorkflowRemote *WorkflowRemotePuller
 	// WriterGate 是 app 级共享的物理工作树写互斥（D15）。每账户的 Service 各有一个
 	// 实例，但必须由 app 层注入**同一个** *WriterGate；为 nil 时写节点 fail closed。
 	WriterGate *WriterGate

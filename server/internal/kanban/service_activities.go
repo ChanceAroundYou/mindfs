@@ -27,6 +27,7 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	s.mu.Unlock()
 	svc := NewActivityService(store, s.Workflows, NewWorkflowRecommender(s.Workflows, llm))
 	svc.SetWorkflowSources(s.LocalWorkflows, s.MirrorWorkflows)
+	svc.SetWorkflowRemote(s.WorkflowRemote)
 	s.mu.Lock()
 	broadcaster := s.activityBroadcaster
 	s.mu.Unlock()
