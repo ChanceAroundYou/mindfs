@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"mindfs/server/internal/agentgw"
@@ -83,7 +84,7 @@ func TestSessionMessageRejectsTaskSessionFromAgent(t *testing.T) {
 // Task 6: hop_depth = 5 (the default limit) is accepted; hop_depth = 6 is
 // rejected with loop_limit_exceeded.
 func TestSessionMessageEnforcesHopDepthLimit(t *testing.T) {
-	_, router, rootID, manager := newMessageSenderTestHandler(t)
+	h, router, rootID, manager := newMessageSenderTestHandler(t)
 	chat, err := manager.Create(context.Background(), session.CreateInput{Type: session.TypeChat, Agent: "claude"})
 	if err != nil {
 		t.Fatalf("Create chat: %v", err)
@@ -96,6 +97,14 @@ func TestSessionMessageEnforcesHopDepthLimit(t *testing.T) {
 	accepted := doMessageRequest(router, chat.Key, body(5))
 	if accepted.Code != http.StatusAccepted {
 		t.Fatalf("hop 5 status = %d, want 202 (%s)", accepted.Code, accepted.Body.String())
+	}
+	// The turn dispatches asynchronously; wait for it to settle before the test
+	// returns so TempDir cleanup does not race the turn's file writes.
+	var acceptedBody struct {
+		RequestID string `json:"request_id"`
+	}
+	if err := json.Unmarshal(accepted.Body.Bytes(), &acceptedBody); err == nil && acceptedBody.RequestID != "" {
+		h.AppContext.GetSessionStreamHub().WaitTurn(context.Background(), rootID, chat.Key, acceptedBody.RequestID, 2*time.Second)
 	}
 
 	rejected := doMessageRequest(router, chat.Key, body(6))
