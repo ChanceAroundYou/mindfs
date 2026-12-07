@@ -1,5 +1,7 @@
 package agentgw
 
+import "strings"
+
 // DecisionKind classifies the governance verdict for a mutating gateway call.
 type DecisionKind string
 
@@ -93,7 +95,7 @@ const (
 )
 
 // workerLowRiskL2 is the only L2 surface a worker may perform itself (with
-// --confirm --reason). Everything else L2 needs a human.
+// --confirm --reason). Everything else L2 needs a human or the task router.
 func workerLowRiskL2(action ActionKind) bool {
 	switch action {
 	case ActionTaskMessage, ActionWorkflowCreate, ActionWorkflowPatchApply, ActionSessionCompact:
@@ -101,6 +103,35 @@ func workerLowRiskL2(action ActionKind) bool {
 	default:
 		return false
 	}
+}
+
+// workerSchedulingL2W lists regular L2 task mutations that must escalate to the
+// task router when issued by a worker on its own task (Spec §5.6).
+func workerSchedulingL2W(action ActionKind) bool {
+	switch action {
+	case ActionTaskPause, ActionTaskCancel, ActionTaskReopen, ActionTaskCreate:
+		return true
+	default:
+		return false
+	}
+}
+
+func isCrossNode(in PolicyInput) bool {
+	target := strings.TrimSpace(in.TargetNode)
+	caller := strings.TrimSpace(in.Caller.NodeName)
+	return target != "" && caller != "" && target != caller
+}
+
+func isCrossTask(in PolicyInput) bool {
+	target := strings.TrimSpace(in.TargetTaskID)
+	caller := strings.TrimSpace(in.Caller.TaskID)
+	return target != "" && caller != "" && target != caller
+}
+
+func isCrossSession(in PolicyInput) bool {
+	target := strings.TrimSpace(in.TargetSessionKey)
+	caller := strings.TrimSpace(in.Caller.SessionKey)
+	return target != "" && caller != "" && target != caller
 }
 
 func policyLayerFor(in PolicyInput) policyLayer {
@@ -114,10 +145,10 @@ func policyLayerFor(in PolicyInput) policyLayer {
 		ActionWorkflowDelete, ActionScheduleDelete:
 		return layerL3
 	case ActionTaskCancel:
-		if in.TargetRunning {
+		if in.TargetRunning || isCrossNode(in) {
 			return layerL3
 		}
-		return layerL2W
+		return layerL2
 	case ActionTaskRetryNode, ActionTaskSkipNode, ActionTaskCancelNode,
 		ActionTaskPatchRunGraph, ActionTaskSpawn:
 		return layerL2W
@@ -137,7 +168,33 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision {
 	}
 
 	switch role {
-	case RoleHeadless, RoleSchedule:
+	case RoleOperatorTTY:
+		return PolicyDecision{Decision: DecisionAllow}
+	case RoleChat:
+		if layer == layerL3 {
+			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
+				Message: "high-risk action requires user approval"}
+		}
+		return PolicyDecision{Decision: DecisionAllow}
+	case RoleWorker:
+		if layer == layerL3 || isCrossNode(in) || isCrossTask(in) {
+			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
+				Message: "worker action requires user approval"}
+		}
+		if layer == layerL2W || workerSchedulingL2W(in.Action) {
+			return PolicyDecision{Decision: DecisionEscalateRouter, ActionStatus: "escalated", ExitCode: 11,
+				Code: "escalate_to_router_required", Message: "task scheduling changes must be resolved by the task router"}
+		}
+		if !workerLowRiskL2(in.Action) || (in.Action == ActionSessionCompact && isCrossSession(in)) {
+			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
+				Message: "worker action requires user approval"}
+		}
+		if !in.Confirm || strings.TrimSpace(in.Reason) == "" {
+			return PolicyDecision{Decision: DecisionWarnConfirm, ActionStatus: "warn_confirm", ExitCode: 10,
+				Code: "worker_confirm_required", Message: "retry with --confirm --reason <why> to perform this write on your own"}
+		}
+		return PolicyDecision{Decision: DecisionAllow, AuditRequired: true}
+	default: // RoleHeadless, RoleSchedule, or unknown role: fail closed on L2-W and L3.
 		if layer == layerL3 {
 			return PolicyDecision{
 				Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
@@ -149,31 +206,6 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision {
 				Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
 				Code: "headless_l2w_denied", Message: "headless callers may not request task scheduling changes",
 			}
-		}
-		return PolicyDecision{Decision: DecisionAllow}
-	case RoleWorker:
-		switch layer {
-		case layerL3:
-			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
-				Message: "worker action requires user approval"}
-		case layerL2W:
-			return PolicyDecision{Decision: DecisionEscalateRouter, ActionStatus: "escalated", ExitCode: 11,
-				Code: "escalate_to_router_required", Message: "task scheduling changes must be resolved by the task router"}
-		default: // L2
-			if !workerLowRiskL2(in.Action) {
-				return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
-					Message: "worker action requires user approval"}
-			}
-			if !in.Confirm || in.Reason == "" {
-				return PolicyDecision{Decision: DecisionWarnConfirm, ActionStatus: "warn_confirm", ExitCode: 10,
-					Code: "worker_confirm_required", Message: "retry with --confirm --reason <why> to perform this write on your own"}
-			}
-			return PolicyDecision{Decision: DecisionAllow, AuditRequired: true}
-		}
-	default: // chat / operator_tty / unknown
-		if layer == layerL3 {
-			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
-				Message: "high-risk action requires user approval"}
 		}
 		return PolicyDecision{Decision: DecisionAllow}
 	}
