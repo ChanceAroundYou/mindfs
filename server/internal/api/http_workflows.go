@@ -399,10 +399,6 @@ func (h *HTTPHandler) handleWorkflowDraftDelete(w http.ResponseWriter, r *http.R
 }
 
 func (h *HTTPHandler) handleWorkflowDraftPublish(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
-	if !ok {
-		return
-	}
 	id := chi.URLParam(r, "id")
 	var req struct {
 		ConfirmedRevision string `json:"confirmed_revision"`
@@ -414,6 +410,14 @@ func (h *HTTPHandler) handleWorkflowDraftPublish(w http.ResponseWriter, r *http.
 	}
 	if strings.TrimSpace(req.ConfirmedRevision) == "" {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("confirmed_revision required"))
+		return
+	}
+	if h.isWorkerNode() {
+		h.publishWorkerDraftViaRelay(w, r, id, req.ConfirmedRevision)
+		return
+	}
+	s, ok := h.workflowStore(w)
+	if !ok {
 		return
 	}
 	v, err := s.PublishDraft(r.Context(), id, req.ConfirmedRevision, req.PublishedBy)

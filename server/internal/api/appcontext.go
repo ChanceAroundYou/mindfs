@@ -44,6 +44,9 @@ type AppContext struct {
 	Pins      *pins.Store
 	Scheduled *scheduled.Service
 	Kanban    *kanban.Service
+	// WorkflowRelay 只有 worker 非空：把本地草稿的发布/删除送到主控。
+	// nil = 没有 relay 配置，发布按失败处理（绝不回退到直接写控制面库）。
+	WorkflowRelay WorkflowRelayClient
 	// Feishu 是外部通道。nil = 本机没配（缺省），所有外发一律跳过；
 	// 卡片属于哪个账户由实例装配时固定，不在这里再分账户。
 	Feishu *feishu.Service

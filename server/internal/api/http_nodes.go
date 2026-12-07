@@ -61,9 +61,10 @@ func isWorkerLocalWorkflowPath(path string) bool {
 	if !strings.Contains(rest, "/") {
 		return true
 	}
-	// worker 只能改本地草稿的元数据；publish 仍是控制面动作（P2 走 relay）。
+	// worker 只能改本地草稿的元数据，或把本地草稿经 relay 发布到主控（P2）。
+	// 其它 authoring 动作仍按控制面挡住。
 	id, sub, ok := strings.Cut(rest, "/")
-	return ok && id != "" && sub == "meta"
+	return ok && id != "" && (sub == "meta" || sub == "publish")
 }
 
 // handleNodeInfo 回答「这台机器是谁、什么角色、提不提供前端」。
