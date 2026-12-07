@@ -16,9 +16,10 @@ func TestActivityStore_OrdersCompletedRepliesByCompletedAt(t *testing.T) {
 
 	rows := []*TaskActivity{
 		{ID: "user-1", TaskID: "task-1", Type: ActivityTypeUserMessage, Role: RoleUser, Body: "开始", CreatedAt: base},
-		// 回复占位在回合开始时创建，完成时刻晚于中途插入的提问卡。
+		// 回复占位在回合开始时创建；已收口的提问卡按创建时间排在回复的完成时刻之前
+		// （仍打开的提问卡会沉底，见 ListPinsOpenPromptsToBottom）。
 		{ID: "reply-1", TaskID: "task-1", Type: ActivityTypeAgentReply, Role: RoleAgent, Status: ActivityStatusCompleted, Body: "结果", CreatedAt: base.Add(time.Minute), CompletedAt: base.Add(3 * time.Minute)},
-		{ID: "question-1", TaskID: "task-1", Type: ActivityTypeQuestion, Role: RoleAgent, Status: ActivityStatusWaitingUser, Body: "选哪个", CreatedAt: base.Add(2 * time.Minute)},
+		{ID: "question-1", TaskID: "task-1", Type: ActivityTypeQuestion, Role: RoleAgent, Status: ActivityStatusCompleted, Body: "选哪个", CreatedAt: base.Add(2 * time.Minute), CompletedAt: base.Add(2 * time.Minute)},
 	}
 	for _, row := range rows {
 		if err := store.Insert(ctx, row); err != nil {

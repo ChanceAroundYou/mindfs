@@ -262,7 +262,7 @@ func (e *routerToolEnv) messageAgentTool() RouterToolSpec {
 func (e *routerToolEnv) askUserTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_ask_user",
-		Description: "信息不足或有风险时向用户提问。可与一个 router_say 同轮（结论先说，提问在后），不能与执行/监管等其它写入工具同轮。",
+		Description: "信息不足或有风险时向用户提问。可与一个 router_say 同轮（结论先说，提问在后），不能与执行/监管等其它写入工具同轮。worker 收尾时给出的备选要整理成 2–4 个具体 options 转成提问，不能只当陈述转述。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"question": map[string]any{"type": "string", "minLength": 1},

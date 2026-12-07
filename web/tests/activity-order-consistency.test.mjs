@@ -58,7 +58,7 @@ test("live event stream and full reload produce the same order", () => {
 
   assert.deepEqual(
     live.map((activity) => activity.id),
-    ["user-1", "question-1", "reply-1"],
+    ["user-1", "reply-1", "question-1"],
   );
   assert.deepEqual(
     reload.map((activity) => activity.id),
@@ -72,7 +72,23 @@ test("summary landing does not move a completed reply", () => {
   list = sortTaskActivities(list);
   assert.deepEqual(
     list.map((activity) => activity.id),
-    ["user-1", "question-1", "reply-1"],
+    ["user-1", "reply-1", "question-1"],
+  );
+});
+
+test("open prompts sink to the bottom, closed ones keep their slot", () => {
+  const gate = {
+    id: "gate-1",
+    type: "human_gate",
+    role: "agent",
+    status: "waiting_user",
+    created_at: at(1),
+  };
+  const closed = { ...question, status: "completed", completed_at: at(5) };
+  const list = sortTaskActivities([gate, closed, completedReply, user]);
+  assert.deepEqual(
+    list.map((activity) => activity.id),
+    ["user-1", "question-1", "reply-1", "gate-1"],
   );
 });
 

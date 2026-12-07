@@ -52,6 +52,32 @@ func TestRouterPromptTurnsDecisionItemsIntoQuestionCards(t *testing.T) {
 	}
 }
 
+// 用户反馈（2026-12-07，问题 5）：worker 收尾时常常自己列了「要不要 A 还是 B」
+// 这类选择，Router 只把它当陈述转述或干脆丢掉。规则 18 与工具描述必须要求把它
+// 整理成 2–4 个具体选项的提问卡。
+func TestRouterPromptConvertsWorkerClosingChoicesIntoAsk(t *testing.T) {
+	prompt := RouterDeveloperInstructions()
+	for _, want := range []string{
+		"worker 收尾时给出的选择",
+		"回合摘录",
+		"节点 `summary`",
+		"`gate_waiting`",
+		"不得只把它当陈述转述",
+		"替用户选",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("规则 18 缺少 %q", want)
+		}
+	}
+	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
+	tool := toolByName(t, env, "router_ask_user")
+	for _, want := range []string{"worker 收尾", "2–4 个", "options"} {
+		if !strings.Contains(tool.Description, want) {
+			t.Fatalf("router_ask_user 描述缺少 %q：%s", want, tool.Description)
+		}
+	}
+}
+
 // 起草图时只写 prompt 是模型的常态：提示词与两个工具的 graph 描述都必须写明
 // params.agent 可省略、默认 claude。2026-11-21 隔离验收里 Router 起草与固化出的
 // 两张图都没有 agent —— 能校验、能发布，一执行就 "agent required"。

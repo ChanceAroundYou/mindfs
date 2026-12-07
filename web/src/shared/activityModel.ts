@@ -58,6 +58,18 @@ export function activitySortTime(activity: TaskActivity): number {
 }
 
 /**
+ * 待处理的提问卡与审批卡固定沉到时间线底部（与服务端 activityOrderBy 同一
+ * 合同）：它们常复用回合开始的占位行，按创建时间排会被同一回合的解释压在
+ * 下面。收口后回到正常时间序。
+ */
+export function activityPinnedToBottom(activity: TaskActivity): boolean {
+  return (
+    (activity.type === "question" || activity.type === "human_gate") &&
+    normalizeActivityStatus(activity.status) === "waiting_user"
+  );
+}
+
+/**
  * 按服务端合同稳定排序；时间相同时保持传入顺序（对应服务端 rowid 决胜）。
  * 首拉、WS 增量合并、HTTP 乐观合并后都要过这一层，保证实时与刷新同序。
  */
@@ -68,9 +80,13 @@ export function sortTaskActivities(
     .map((activity, index) => ({
       activity,
       index,
+      pinned: activityPinnedToBottom(activity),
       at: activitySortTime(activity),
     }))
-    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .sort(
+      (a, b) =>
+        Number(a.pinned) - Number(b.pinned) || a.at - b.at || a.index - b.index,
+    )
     .map((item) => item.activity);
 }
 

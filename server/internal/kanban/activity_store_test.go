@@ -160,6 +160,45 @@ func TestActivityStore_ListKeepsPendingRepliesAtCreation(t *testing.T) {
 	}
 }
 
+// 打开的提问卡与审批卡必须沉到时间线最底部：提问卡常常复用回合开始时的占位
+// 回复（created_at 很早），按创建时间排会被同一回合后来的解释与状态行压在上面，
+// 用户得上下翻找工作在哪。
+func TestActivityStore_ListPinsOpenPromptsToBottom(t *testing.T) {
+	store := setupActivityStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+
+	for _, activity := range []*TaskActivity{
+		{ID: "user-1", TaskID: "task-1", Type: ActivityTypeUserMessage, Role: RoleUser, CreatedAt: base},
+		{ID: "question-1", TaskID: "task-1", Type: ActivityTypeQuestion, Role: RoleAgent,
+			Status: ActivityStatusWaitingUser, PayloadJSON: "{}", CreatedAt: base.Add(time.Minute)},
+		{ID: "gate-1", TaskID: "task-1", Type: ActivityTypeHumanGate, Role: RoleAgent,
+			Status: ActivityStatusWaitingUser, PayloadJSON: "{}", CreatedAt: base.Add(2 * time.Minute)},
+		{ID: "event-1", TaskID: "task-1", Type: ActivityTypeSystemEvent, Role: "system",
+			CreatedAt: base.Add(3 * time.Minute)},
+		{ID: "reply-1", TaskID: "task-1", Type: ActivityTypeAgentReply, Role: RoleAgent,
+			Status: ActivityStatusCompleted, CreatedAt: base.Add(30 * time.Second),
+			CompletedAt: base.Add(4 * time.Minute)},
+	} {
+		if err := store.Insert(ctx, activity); err != nil {
+			t.Fatalf("Insert(%s): %v", activity.ID, err)
+		}
+	}
+
+	list, err := store.List(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	got := make([]string, 0, len(list))
+	for _, activity := range list {
+		got = append(got, activity.ID)
+	}
+	want := []string{"user-1", "event-1", "reply-1", "question-1", "gate-1"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("List order = %v, want %v", got, want)
+	}
+}
+
 func TestActivityStore_UpdateStatus(t *testing.T) {
 	store := setupActivityStore(t)
 	ctx := context.Background()
