@@ -190,9 +190,9 @@ func (s *AppContext) SetSessionPendingReply(rootID, sessionKey, sessionTitle, mi
 
 // BroadcastSessionUserMessageAt 广播用户消息并置该会话 pending，返回回合 mindfs_id。
 // 与 SetSessionPendingReply 同理：返回的 id 是收尾时唯一能定位「这一轮」的凭据。
-func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string) string {
+func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string, sender ...*session.ExchangeSender) string {
 	s.ClearTaskAuxFlagsForSession(rootID, sessionKey)
-	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false)
+	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false, sender...)
 	subSession, taskSession := s.sessionTurnOrigin(rootID, sessionKey)
 	s.GetSessionStreamHub().SetPendingTurnOrigin(sessionKey, turnID, subSession, taskSession)
 	return turnID

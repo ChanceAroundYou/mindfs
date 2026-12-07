@@ -14,7 +14,7 @@ import (
 	"mindfs/server/internal/session"
 )
 
-func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
+func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr error) {
 	if err := s.ensureRegistry(); err != nil {
 		return err
 	}
@@ -34,6 +34,8 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	if err != nil {
 		return err
 	}
+	releaseHop, completion := s.bindInboundTurnHop(in.Key, in.Sender), newTurnCompletion(in)
+	defer func() { releaseHop(); completion.finish(retErr) }()
 	s.observeHygieneTurnStart(in, current)
 	if in.PlanMode != nil && current.PlanMode != *in.PlanMode {
 		if err := manager.UpdatePlanMode(ctx, current, *in.PlanMode); err != nil {
@@ -82,7 +84,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	if seq, reuseID, ok := reuseUserTurnIdentity(in); ok {
 		userExchangeSeq, turnID = seq, reuseID
 	} else {
-		userExchangeSeq, turnID, err = persistUserTurnExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp)
+		userExchangeSeq, turnID, err = persistUserTurnExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp, in.Sender)
 	}
 	if err != nil {
 		log.Printf("[session] persist.user.error root=%s session=%s agent=%s err=%v", in.RootID, in.Key, in.Agent, err)
@@ -169,6 +171,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
 		RuntimeInUserPrompt:           !supportsDevInstr,
 		RuntimeTokenRefreshed:         runtimeTokenRefreshed,
+		Sender:                        in.Sender,
 	})
 	turnState := &turnStreamState{}
 	// tail 在首轮落盘之后安装：它把这之后到达的续跑更新追加进同一轮的块流。
@@ -463,6 +466,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		return err
 	}
 	turnContent, rawAux := turnState.snapshot()
+	completion.record(agentSeq, turnContent)
 	persistedAux := dedupeExchangeAuxBuffer(rawAux)
 	for i := range persistedAux {
 		persistedAux[i].Seq = agentSeq

@@ -188,7 +188,7 @@ func seedOrphanedLiveTurn(t *testing.T, manager *session.Manager, userText strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := persistUserTurnExchange(ctx, manager, current, userText, "codex", "", "", "", stamp); err != nil {
+	if _, _, err := persistUserTurnExchange(ctx, manager, current, userText, "codex", "", "", "", stamp, nil); err != nil {
 		t.Fatal(err)
 	}
 	current, err = manager.Get(ctx, created.Key, 0)

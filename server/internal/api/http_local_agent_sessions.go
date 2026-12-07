@@ -3,12 +3,16 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/session"
 )
 
 // CUSTOM(M2): /local/api/agent/sessions/* is the loopback gateway seam the mindfs
@@ -29,7 +33,7 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 	suffix := localAgentSessionSuffix(r)
 
 	if targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) {
-		h.serveLocalAgentSessionLocal(w, r, suffix)
+		h.serveLocalAgentSessionLocal(w, r, suffix, identity)
 		return
 	}
 	if h.AgentRouter == nil {
@@ -37,6 +41,13 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	// 出站到远端节点前也要权威盖章：远端 /api handler 会按 sender 做任务会话
+	// 隔离与防环判定，客户端自报的 hop_depth 一律不可信。
+	body, err = h.stampAgentSessionSender(r, suffix, identity, body)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return
@@ -51,8 +62,13 @@ func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Re
 
 // serveLocalAgentSessionLocal replays the request through the in-process router
 // so local and remote dispatches share one code path (the real /api handlers).
-func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http.Request, suffix string) {
+func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http.Request, suffix string, identity agentgw.CallerIdentity) {
 	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err = h.stampAgentSessionSender(r, suffix, identity, body)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return
@@ -103,10 +119,51 @@ func readLocalAgentBody(r *http.Request) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r.Body, localMaxBody))
 }
 
-// routeCtxStrip forwards ctx except chi's RouteCtxKey. Replaying through
-// h.Routes() from inside a live chi request would otherwise hand the inner mux
-// the outer routing context; chi treats any pre-existing RouteCtxKey as "already
-// routed by a parent", skips fresh matching, and reuses the stale outer path.
+// stampAgentSessionSender overwrites the `sender` envelope on a POST
+// /sessions/{key}/messages body with the server-authoritative identity, so a
+// model cannot forge its origin or reset the loop counter. hop_depth is always
+// inboundHop + 1; the caller's reply_mode is preserved (async|wait). Every
+// other gateway path is passed through untouched.
+func (h *HTTPHandler) stampAgentSessionSender(r *http.Request, suffix string, identity agentgw.CallerIdentity, body []byte) ([]byte, error) {
+	if r.Method != http.MethodPost || !strings.HasSuffix(suffix, "/messages") {
+		return body, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return nil, errInvalidRequest("invalid json body")
+		}
+	}
+	replyMode := ""
+	raw := strings.TrimSpace(string(fields["sender"]))
+	if raw != "" && raw != "null" {
+		var prior struct {
+			ReplyMode string `json:"reply_mode"`
+		}
+		_ = json.Unmarshal(fields["sender"], &prior)
+		replyMode = strings.TrimSpace(prior.ReplyMode)
+	}
+	hop := 0
+	if h.CallerRegistry != nil {
+		hop = h.CallerRegistry.SessionInboundHop(identity.SessionKey)
+	}
+	sender := &session.ExchangeSender{
+		FromNode:       strings.TrimSpace(identity.NodeName),
+		FromRootID:     strings.TrimSpace(identity.RootID),
+		FromSessionKey: strings.TrimSpace(identity.SessionKey),
+		FromAgent:      strings.TrimSpace(identity.Agent),
+		FromRole:       string(identity.Role),
+		FromTaskID:     strings.TrimSpace(identity.TaskID),
+		HopDepth:       hop + 1,
+		ReplyMode:      replyMode,
+	}
+	encoded, err := json.Marshal(sender)
+	if err != nil {
+		return nil, err
+	}
+	fields["sender"] = encoded
+	return json.Marshal(fields)
+}
 type routeCtxStrip struct{ context.Context }
 
 func (c routeCtxStrip) Value(key any) any {

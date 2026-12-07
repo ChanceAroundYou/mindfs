@@ -40,6 +40,7 @@ func (h *WSHandler) startNextQueuedSessionMessage(rootID, key string) {
 		RequestID:       item.ID,
 		ClientCtx:       item.ClientCtx,
 		Queued:          true,
+		Sender:          item.PendingUserMessage.Sender,
 	})
 }
 

@@ -19,17 +19,19 @@ const callerTokenBytes = 24
 // token, and RevokeSession is indexed by session key for O(1) cleanup when a
 // session closes.
 type CallerRegistry struct {
-	mu        sync.RWMutex
-	byToken   map[string]CallerIdentity
-	bySession map[string]map[string]struct{}
+	mu         sync.RWMutex
+	byToken    map[string]CallerIdentity
+	bySession  map[string]map[string]struct{}
+	inboundHop map[string]int
 }
 
 // NewCallerRegistry returns an empty registry. A fresh registry rejects every
 // token issued by an earlier instance, which is how restart expiry works.
 func NewCallerRegistry() *CallerRegistry {
 	return &CallerRegistry{
-		byToken:   make(map[string]CallerIdentity),
-		bySession: make(map[string]map[string]struct{}),
+		byToken:    make(map[string]CallerIdentity),
+		bySession:  make(map[string]map[string]struct{}),
+		inboundHop: make(map[string]int),
 	}
 }
 
@@ -85,6 +87,7 @@ func (r *CallerRegistry) RevokeSession(sessionKey string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.inboundHop, sessionKey)
 	tokens, ok := r.bySession[sessionKey]
 	if !ok {
 		return
@@ -93,6 +96,42 @@ func (r *CallerRegistry) RevokeSession(sessionKey string) {
 		delete(r.byToken, token)
 	}
 	delete(r.bySession, sessionKey)
+}
+
+// SetSessionInboundHop records the hop depth of the message a session is
+// currently handling, so its outbound agent messages can be stamped
+// inboundHop+1. A depth <= 0 clears the entry.
+func (r *CallerRegistry) SetSessionInboundHop(sessionKey string, hopDepth int) {
+	if sessionKey == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if hopDepth <= 0 {
+		delete(r.inboundHop, sessionKey)
+		return
+	}
+	r.inboundHop[sessionKey] = hopDepth
+}
+
+// ClearSessionInboundHop forgets the inbound hop depth for sessionKey.
+func (r *CallerRegistry) ClearSessionInboundHop(sessionKey string) {
+	if sessionKey == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.inboundHop, sessionKey)
+}
+
+// SessionInboundHop returns the recorded inbound hop depth, or 0 when absent.
+func (r *CallerRegistry) SessionInboundHop(sessionKey string) int {
+	if sessionKey == "" {
+		return 0
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.inboundHop[sessionKey]
 }
 
 // DeriveRole decides the caller role from the work context: a direct task is a

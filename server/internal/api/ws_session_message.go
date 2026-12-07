@@ -32,6 +32,8 @@ type sessionMessageJob struct {
 	OverflowResume bool
 	// ReuseUserTurn 非空时复用已落盘的用户回合，不新增 user 行。
 	ReuseUserTurn *usecase.UserTurnIdentity
+	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 为 nil。
+	Sender *session.ExchangeSender
 }
 
 func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest) {
@@ -339,6 +341,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 		ClientCtx:       job.ClientCtx,
 		OverflowResume:  job.OverflowResume,
 		ReuseUserTurn:   job.ReuseUserTurn,
+		Sender:          job.Sender,
 		OnStart: func(start usecase.MessageStart) {
 			h.AppContext.ClearTaskAuxFlagsForSession(rootID, key)
 			// W4-2：这一轮是用户在任务绑定的会话里自己推的。任务头 waiting_user →
@@ -352,7 +355,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				turnID = h.AppContext.SetSessionPendingReply(rootID, key, job.SessionName, start.MindFSID)
 				return
 			}
-			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued)
+			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
 		},
 		OnUpdate: func(update agenttypes.Event) {
 			noteAskUserForIdleWatch(updateTracker, update)

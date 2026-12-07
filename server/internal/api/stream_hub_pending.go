@@ -42,14 +42,20 @@ func (h *StreamHub) SetPendingUser(rootID, sessionKey, sessionTitle, agent, mode
 // 调用方必须把这个 id 交给回合终结器（AppContext.EndSessionTurn），
 // 否则终结器无法判定「这条 done 是不是本轮的」。用户发送路径应传入持久化时已定的 id。
 func (h *StreamHub) SetPendingUserAt(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq ...int) (*PendingUserMessage, string) {
+	return h.SetPendingUserAtWithSender(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, nil, userExchangeSeq...)
+}
+
+// SetPendingUserAtWithSender 与 SetPendingUserAt 相同，但接受跨节点 agent 互聊的
+// 来源信封（CUSTOM(M2)）。人类 UI 传 nil。
+func (h *StreamHub) SetPendingUserAtWithSender(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, sender *session.ExchangeSender, userExchangeSeq ...int) (*PendingUserMessage, string) {
 	seq := 0
 	if len(userExchangeSeq) > 0 {
 		seq = userExchangeSeq[0]
 	}
-	return h.setPendingUserAt(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, seq, "")
+	return h.setPendingUserAt(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, seq, "", sender)
 }
 
-func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string) (*PendingUserMessage, string) {
+func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string, sender *session.ExchangeSender) (*PendingUserMessage, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if timestamp.IsZero() {
@@ -84,6 +90,7 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 		PlanMode:         planMode,
 		Content:          content,
 		Timestamp:        timestamp,
+		Sender:           sender,
 	}
 	state.ReplyingList = nil
 	state.BaseExchangeSeq = 0
@@ -112,6 +119,7 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 		PlanMode:         state.User.PlanMode,
 		Content:          state.User.Content,
 		Timestamp:        state.User.Timestamp,
+		Sender:           state.User.Sender,
 	}, turnID
 }
 

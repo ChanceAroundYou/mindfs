@@ -8,14 +8,29 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/session"
 )
 
+// maxSessionMessageHopDepth resolves the effective hop limit: 0 uses the
+// default, anything above the configured ceiling is clamped down.
+func (h *HTTPHandler) maxSessionMessageHopDepth() int {
+	depth := h.MaxHopDepth
+	if depth <= 0 {
+		return agentgw.DefaultMaxHopDepth
+	}
+	if depth > agentgw.MaxConfiguredHopDepth {
+		return agentgw.MaxConfiguredHopDepth
+	}
+	return depth
+}
+
 func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		RootID  string `json:"root_id"`
-		Message string `json:"message"`
+		RootID  string                   `json:"root_id"`
+		Message string                   `json:"message"`
+		Sender  *session.ExchangeSender  `json:"sender"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	decoder.DisallowUnknownFields()
@@ -37,6 +52,30 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 	if err != nil || current == nil {
 		respondError(w, http.StatusNotFound, errInvalidRequest("session not found"))
 		return
+	}
+	// 任务绑定会话不接受 agent 旁路消息：防止绕过 Task Router。人类 UI（nil sender）
+	// 不受此限。
+	if input.Sender != nil && strings.TrimSpace(current.TaskID) != "" {
+		respondJSON(w, http.StatusConflict, map[string]any{
+			"error":   "target session is bound to a kanban task; use mindfs task message instead",
+			"code":    "target_is_task_session",
+			"task_id": current.TaskID,
+			"hint":    "mindfs task message",
+		})
+		return
+	}
+	// 防环：来源跳数超过上限即拒绝。
+	if input.Sender != nil {
+		limit := h.maxSessionMessageHopDepth()
+		if input.Sender.HopDepth > limit {
+			respondJSON(w, http.StatusConflict, map[string]any{
+				"error":         "agent message hop_depth exceeds limit",
+				"code":          "loop_limit_exceeded",
+				"hop_depth":     input.Sender.HopDepth,
+				"max_hop_depth": limit,
+			})
+			return
+		}
 	}
 	agentName := session.InferAgentFromSession(current)
 	if current.Type != session.TypeChat || current.ClosedAt != nil || agentName == "" {
@@ -69,14 +108,31 @@ func (h *HTTPHandler) handleSessionUserMessage(w http.ResponseWriter, r *http.Re
 		RuntimeRootPath: sessionRuntimeRootPath(current),
 		SessionType:     current.Type, SessionName: current.Name,
 		ClientCtx: parseClientContext(nil, input.RootID),
+		Sender:    input.Sender,
 		User: PendingUserMessage{
 			Agent: agentName, Model: current.Model,
 			Mode: session.InferModeFromSession(current), Effort: session.InferEffortFromSession(current),
 			FastService: session.InferFastServiceFromSession(current), PlanMode: current.PlanMode,
-			Content: content, Timestamp: now,
+			Content: content, Timestamp: now, Sender: input.Sender,
 		},
 	})
+	hopDepth := 0
+	if input.Sender != nil {
+		hopDepth = input.Sender.HopDepth
+	}
+	turnSeq := 0
+	if !queued {
+		// The turn is dispatched asynchronously, so this is the next exchange seq
+		// it will most likely land on (max existing + 1), not a confirmed value.
+		for _, exchange := range current.Exchanges {
+			if exchange.Seq > turnSeq {
+				turnSeq = exchange.Seq
+			}
+		}
+		turnSeq++
+	}
 	respondJSON(w, http.StatusAccepted, map[string]any{
-		"root_id": input.RootID, "session_key": key, "request_id": requestID, "queued": queued,
+		"root_id": input.RootID, "session_key": key, "request_id": requestID,
+		"turn_seq": turnSeq, "queued": queued, "hop_depth": hopDepth,
 	})
 }

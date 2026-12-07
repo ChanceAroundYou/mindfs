@@ -127,6 +127,9 @@ type BuildPromptInput struct {
 	// RuntimeTokenRefreshed 标记本会话在当前守护进程还没有活着的 caller token
 	// （例如守护进程重启后恢复长会话）：ACP 即使不是首轮也必须补注新令牌。
 	RuntimeTokenRefreshed bool
+	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 消息为 nil。
+	// 非 nil 时 prompt 以 `[AGENT_MESSAGE from=...]` 前缀标注来源。
+	Sender *session.ExchangeSender
 }
 
 type SendMessageInput struct {
@@ -176,6 +179,21 @@ type SendMessageInput struct {
 	// 「压缩真的发生了」与「命令被当普通消息发出去了」——后者必须按失败处理，
 	// 否则会每轮重发。
 	onCompactSeen func()
+	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 为 nil。
+	// 非 nil 时落盘到 user exchange、以 `[AGENT_MESSAGE from=...]` 前缀进入 prompt，
+	// 并把 InboundHopDepth 绑定到本会话活跃回合用于出站防环。
+	Sender *session.ExchangeSender
+	// OnComplete 在本回合落盘后（成功、失败、取消都算）回调一次，供 waiter 收口。
+	OnComplete func(MessageComplete)
+}
+
+// MessageComplete 是回合落盘后的收口快照（CUSTOM(M2)）。waiter 用它判断
+// completed/failed/cancelled 并取回最终正文。
+type MessageComplete struct {
+	AgentExchangeSeq int
+	ReplyText        string
+	Err              error
+	Cancelled        bool
 }
 
 type MessageStart struct {

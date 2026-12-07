@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"mindfs/server/internal/notify"
+	"mindfs/server/internal/session"
 )
 
 type StreamHub struct {
@@ -395,9 +396,14 @@ func (h *StreamHub) BroadcastSessionUserMessageAt(
 	userTurnID string,
 	excludeClientID string,
 	queued bool,
+	sender ...*session.ExchangeSender,
 ) string {
-	pendingUser, turnID := h.setPendingUserAt(rootID, sessionKey, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID)
-	resp := buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, pendingUser.Timestamp, queued, userExchangeSeq, turnID)
+	var env *session.ExchangeSender
+	if len(sender) > 0 {
+		env = sender[0]
+	}
+	pendingUser, turnID := h.setPendingUserAt(rootID, sessionKey, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, env)
+	resp := buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, pendingUser.Timestamp, queued, userExchangeSeq, turnID, env)
 	for _, clientID := range h.GetSessionClientIDs(sessionKey, false) {
 		if excludeClientID != "" && clientID == excludeClientID {
 			continue

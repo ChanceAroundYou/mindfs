@@ -17,6 +17,15 @@ const (
 	RoleOperatorTTY CallerRole = "operator_tty"
 )
 
+// Anti-loop hop accounting for cross-node agent conversations (CUSTOM(M2)).
+// DefaultMaxHopDepth is the limit an agent message may carry; an inbound turn at
+// depth k makes its outbound messages k+1. MaxConfiguredHopDepth clamps the
+// operator-configurable ceiling.
+const (
+	DefaultMaxHopDepth    = 5
+	MaxConfiguredHopDepth = 10
+)
+
 // CallerIdentity is the resolved identity behind a caller token. SessionKey is
 // the unit of revocation; TaskID/WorkflowRunID/NodeRunID identify the work a
 // worker or scheduled caller belongs to.
@@ -28,6 +37,7 @@ type CallerIdentity struct {
 	TaskID        string     `json:"task_id"`
 	WorkflowRunID string     `json:"workflow_run_id"`
 	NodeRunID     string     `json:"node_run_id"`
+	Agent         string     `json:"agent,omitempty"`
 	Role          CallerRole `json:"role"`
 }
 
