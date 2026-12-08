@@ -1,11 +1,17 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"mindfs/server/internal/fs"
+	"mindfs/server/internal/session"
 )
 
 func TestCompletionRingAppendSinceHead(t *testing.T) {
@@ -262,5 +268,77 @@ func TestReplyingSessionsWaitWakesOnNewCompletion(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"sessionKey":"s-done"`) {
 		t.Fatalf("唤醒后必须带回补发行，得到 %s", w.Body.String())
+	}
+}
+
+// 续轮（ws 发送 / HTTP 跨会话消息）置 pending 时本身不带会话身份，必须由
+// SetSessionTurnOrigin 按 DB 元数据补标；否则子代理的完成会进入账本且不带
+// SubSession，Android 端会当成普通会话弹「… · 会话完成」。
+func TestSetSessionTurnOriginRestoresSubSessionOnContinuation(t *testing.T) {
+	registry := fs.NewRegistry(filepath.Join(t.TempDir(), "registry.json"))
+	root, err := registry.Upsert(t.TempDir())
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	app := &AppContext{Dirs: registry, Prober: testProberWithAgents("claude")}
+	manager, err := app.GetSessionManager(root.ID)
+	if err != nil {
+		t.Fatalf("GetSessionManager: %v", err)
+	}
+	ctx := context.Background()
+	parent, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude"})
+	if err != nil {
+		t.Fatalf("Create parent: %v", err)
+	}
+	child, err := manager.Create(ctx, session.CreateInput{
+		Type: session.TypeChat, Agent: "claude",
+		ParentSessionKey: parent.Key, ParentToolCallID: "call_1", Name: "复核候选",
+	})
+	if err != nil {
+		t.Fatalf("Create child: %v", err)
+	}
+	top, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude"})
+	if err != nil {
+		t.Fatalf("Create top: %v", err)
+	}
+	hub := app.GetSessionStreamHub()
+
+	_, childTurn := hub.SetPendingUserAt(root.ID, child.Key, child.Name, "claude", "op", "Opus", "", "", "", false, "继续", time.Now().UTC())
+	app.SetSessionTurnOrigin(root.ID, child.Key, childTurn)
+	if !hub.PendingSessionSnapshot(child.Key).SubSession {
+		t.Fatal("子会话续轮必须补标 SubSession")
+	}
+	app.EndSessionTurn(root.ID, child.Key, "", childTurn)
+	items, _, _ := hub.CompletionsSince(0)
+	found := false
+	for _, item := range items {
+		if item.SessionKey != child.Key {
+			continue
+		}
+		found = true
+		if !item.SubSession {
+			t.Fatalf("子会话续轮的完成账本行必须带 SubSession：%+v", item)
+		}
+	}
+	if !found {
+		t.Fatal("子会话续轮完成必须进入补发账本")
+	}
+
+	_, topTurn := hub.SetPendingUserAt(root.ID, top.Key, top.Name, "claude", "op", "Opus", "", "", "", false, "你好", time.Now().UTC())
+	app.SetSessionTurnOrigin(root.ID, top.Key, topTurn)
+	if hub.PendingSessionSnapshot(top.Key).SubSession {
+		t.Fatal("顶层会话不能被补标成子会话")
+	}
+}
+
+// ws 发送路径直接调 StreamHub 置 pending，绕过了 AppContext 的包装；两处
+// 置 pending 后都必须补标回合身份，否则上面的补标逻辑在真实入口不生效。
+func TestWSSessionMessageAppliesTurnOrigin(t *testing.T) {
+	raw, err := os.ReadFile("ws_session_message.go")
+	if err != nil {
+		t.Fatalf("read ws_session_message.go: %v", err)
+	}
+	if n := strings.Count(string(raw), "h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)"); n < 2 {
+		t.Fatalf("ws 发送路径置 pending 后必须补标回合身份（普通发送与 overflow 恢复各一处），实际 %d 处", n)
 	}
 }

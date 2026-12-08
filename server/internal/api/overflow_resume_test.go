@@ -157,7 +157,7 @@ func TestOverflowResumeStartHookSkipsUserBubble(t *testing.T) {
 	}
 	body := src[startIdx : startIdx+updateIdx]
 
-	branch := regexp.MustCompile(`(?s)if job\.OverflowResume \{\s*turnID = h\.AppContext\.SetSessionPendingReply\([^)]*start\.MindFSID\)\s*return\s*\}`)
+	branch := regexp.MustCompile(`(?s)if job\.OverflowResume \{\s*turnID = h\.AppContext\.SetSessionPendingReply\([^)]*start\.MindFSID\)\s*h\.AppContext\.SetSessionTurnOrigin\(rootID, key, turnID\)\s*return\s*\}`)
 	if !branch.MatchString(body) {
 		t.Fatal("重发回合没有走「只置 pending、不广播用户气泡」的分支")
 	}

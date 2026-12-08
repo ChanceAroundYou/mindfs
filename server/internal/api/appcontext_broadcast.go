@@ -193,9 +193,16 @@ func (s *AppContext) SetSessionPendingReply(rootID, sessionKey, sessionTitle, mi
 func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string, sender ...*session.ExchangeSender) string {
 	s.ClearTaskAuxFlagsForSession(rootID, sessionKey)
 	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false, sender...)
+	s.SetSessionTurnOrigin(rootID, sessionKey, turnID)
+	return turnID
+}
+
+// SetSessionTurnOrigin 按会话元数据给**当前这一轮**补上「子代理 / 看板任务会话」身份。
+// 所有置入用户留言 pending 的入口都必须调用它：ws 直连发送、HTTP 跨会话消息都
+// 直接走 StreamHub 的置 pending 方法，绕过了 BroadcastSessionUserMessageAt 的补标。
+func (s *AppContext) SetSessionTurnOrigin(rootID, sessionKey, turnID string) {
 	subSession, taskSession := s.sessionTurnOrigin(rootID, sessionKey)
 	s.GetSessionStreamHub().SetPendingTurnOrigin(sessionKey, turnID, subSession, taskSession)
-	return turnID
 }
 
 // sessionTurnOrigin 只从会话元数据取身份：这是**续轮**也能拿到的真值。

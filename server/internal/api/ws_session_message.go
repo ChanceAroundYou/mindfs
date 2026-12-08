@@ -391,9 +391,11 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				// 原消息已经在列表里（第一次发送就已落盘并广播过），重发不能再推一条
 				// user_message —— 只续上同一个回合并把 pending 重新点亮。
 				turnID = h.AppContext.SetSessionPendingReply(rootID, key, job.SessionName, start.MindFSID)
+				h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 				return
 			}
 			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
+			h.AppContext.SetSessionTurnOrigin(rootID, key, turnID)
 		},
 		OnUpdate: func(update agenttypes.Event) {
 			noteAskUserForIdleWatch(updateTracker, update)
