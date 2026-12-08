@@ -87,6 +87,10 @@ type Prober struct {
 	listeners     []func(Status)
 	// claudeSettingsMtimes 记录 ~/.claude/settings.json 的 mtime（cc-switch 改写 detect），mu 保护。
 	claudeSettingsMtimes map[string]time.Time
+	// modelRetryAt 记录「可用但模型表为空」的补探时刻，mu 保护。
+	modelRetryAt map[string]time.Time
+	// reprobe 是补探入口，测试注入；nil 时异步调用 ProbeOne。
+	reprobe func(name string)
 }
 
 func NewProber(cfg *Config, pool *Pool, probeInterval time.Duration) *Prober {
@@ -106,6 +110,7 @@ func NewProber(cfg *Config, pool *Pool, probeInterval time.Duration) *Prober {
 		probeInterval:        probeInterval,
 		stopCh:               make(chan struct{}),
 		claudeSettingsMtimes: make(map[string]time.Time),
+		modelRetryAt:         make(map[string]time.Time),
 	}
 	// Seed configured agents so API can return stable list before first probe completes.
 	if cfg != nil {

@@ -22340,3 +22340,19 @@ groups:
       - 'server/internal/controlsync/relay_conn.go:func (c *wsConn) pump() {'
       - 'server/internal/controlsync/relay_conn.go:func (c *wsConn) SetReadDeadline(t time.Time) error {'
       - 'server/internal/controlsync/relay_conn_test.go:func TestWSConnReadDeadlineDoesNotPoisonConn(t *testing.T) {'
+  - id: G-WW
+    title: "Agent 可用但模型表为空时按冷却时间补探一次"
+    kind: fix
+    symptom: "2026-12-08 用户报告 Antigravity（agy）的模型列表为空。服务启动探测时 agy 拉取 loadCodeAssist 连续失败（当天日志 94 次 Singleflight refresh failed / EOF），agy 只广播 0 个模型；MindFS 把这次快照一直缓存，/api/agents 的 antigravity 条目没有 models，界面模型分区为空，重启前不会恢复。"
+    why: "模型表是探测时对 agent 进程的一次性快照（ACP session/new 或 resume 返回的 models/configOptions）。探测循环只补「命令缺失 / 配置变更」，对 available 但 models 为空的 agent 不再重探，于是 agy 目录拉取的任何一次网络抖动都会永久留空。修法：GET /api/agents 时对 available 且 models 为空的 agent 触发一次异步补探，同一 agent 5 分钟内只补一次；成功后 setStatus 经监听器推 agent.status.changed，前端无需刷新即可拿到模型。"
+    boundary: "只增加空模型补探的触发与冷却，不改探测周期、模型映射、状态合并与前端渲染；只对 available 且 models 为空的 agent 生效，不重探真正不可用的 agent，也不改模型目录内容。"
+    files:
+      - server/internal/agent/probe_status_heal.go
+      - server/internal/agent/probe_status_heal_test.go
+    tests:
+      - server/internal/agent/probe_status_heal_test.go
+    anchors:
+      - 'server/internal/agent/probe_status_heal.go:func (p *Prober) RefreshModelsIfEmpty(name string) bool {'
+      - 'server/internal/agent/probe_status_heal.go:const emptyModelsReprobeCooldown = 5 * time.Minute'
+      - 'server/internal/agent/probe_status_heal_test.go:func TestRefreshModelsIfEmptyReprobesOnlyEmptyAvailableAgents(t *testing.T) {'
+      - 'server/internal/agent/probe_status_heal_test.go:func TestRefreshModelsIfEmptyHonorsCooldown(t *testing.T) {'

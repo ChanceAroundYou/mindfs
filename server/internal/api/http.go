@@ -353,6 +353,12 @@ func (h *HTTPHandler) handleAgentsList(w http.ResponseWriter, r *http.Request) {
 		statuses = prefs.ApplyAgentDefaults(statuses)
 	}
 	statuses = applyAgentAPIProviderCapabilities(statuses)
+	if prober := h.AppContext.GetProber(); prober != nil {
+		// 模型表是探测快照；首次探测赶上网关抖动会一直显示空模型，这里补探。
+		for _, status := range statuses {
+			prober.RefreshModelsIfEmpty(status.Name)
+		}
+	}
 	shells := []agent.ShellStatus{}
 	if pool := h.AppContext.GetAgentPool(); pool != nil {
 		shells = pool.AvailableShells()
