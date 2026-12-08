@@ -22037,13 +22037,79 @@ groups:
       - server/internal/kanban/service_activities_summary.go:relayIdentityMaxRunes
       - server/internal/kanban/router_prompt.md:router_read_session
   - id: G-WN
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "Meta-Harness M2：跨会话消息来源信封、会话互聊 CLI 与分片等答"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "agent 之间、跨节点的会话互聊没有来源标识：收到的留言看不出是哪个节点、哪个会话、哪个 agent 发的；`mindfs session` 缺少跨节点 send/read/wait 子命令，relay 30s 超时会把同步等答打断；可通过 `/api/sessions` 之外没有结构化创建入口；任务会话被 agent 当普通聊天会话留言时不报错，会把留言塞进错误通道。"
+    why: "必须保留：Meta-Harness M2 的跨会话互聊层。① 留言信封（ExchangeSender：node/session/agent/hop）让接收方能识别来源并防环，网关权威改写发送者身份、不信任客户端自报；② 绑定看板任务的会话必须走专属通道，agent 向它发普通消息返回 code=target_is_task_session 409；③ `/local/api/agent/sessions` 回环网关 + CLI `session list/get/read/create/send/diagnose/fork/compact/archive/delete/repoint`；④ 同步等答 `--wait` 用 20s 分片轮询适配 relay 30s 限制，避免长连接被掐；⑤ 前端 AgentSenderBadge 与 i18n 展示「来自 <node>/<key>(<agent>)」来源标签。合上游时丢失会退回「无来源、无防环、任务会话可被普通留言污染」的旧行为，跨节点互聊链路断裂。"
+    boundary: "只做 M2 会话层：会话来源信封与跨节点互聊、任务会话隔离护栏、分片等答接口、会话 CLI 子命令与前端来源标签。不含 M3 三层治理/worker 升级、M4 统一审批账本与前端确认卡；不改 relay 协议本身，不新增对外鉴权。"
+    files:
+      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
+      - internal/agentskills/skills/mindfs-sessions.md
+      - cli/cmd/agent_cli_core.go
+      - cli/cmd/agent_cli_session.go
+      - cli/cmd/agent_cli_session_test.go
+      - server/internal/api/appcontext_broadcast.go
+      - server/internal/api/http.go
+      - server/internal/api/http_local.go
+      - server/internal/api/http_local_agent_sessions.go
+      - server/internal/api/http_local_agent_sessions_test.go
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_session_message.go
+      - server/internal/api/http_session_message_sender_test.go
+      - server/internal/api/http_session_turn_wait.go
+      - server/internal/api/http_session_turn_wait_test.go
+      - server/internal/api/http_sessions_create.go
+      - server/internal/api/http_sessions_create_test.go
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_build.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/stream_hub_turns.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/api/ws_session_message.go
+      - server/internal/api/ws_session_message_queue.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_agent_open.go
+      - server/internal/api/usecase/session_prompt.go
+      - server/internal/api/usecase/session_runtime_ctx.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_sender.go
+      - server/internal/api/usecase/session_turn_identity_persist.go
+      - server/internal/session/manager_exchange_identity.go
+      - server/internal/session/manager_exchange_write.go
+      - server/internal/session/types_exchange.go
+      - web/src/app/appSession.ts
+      - web/src/app/realtimeWsUserMessage.ts
+      - web/src/components/session/AgentSenderBadge.tsx
+      - web/src/components/session/SessionViewerUserMessage.tsx
+      - web/src/hooks/sessionBlocks.ts
+      - web/src/hooks/sessionTimeline.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/shared/sessionTypes.ts
+    tests:
+      # agent_cli_session_test.go — 钉住 CLI session 子命令：usage、缺参、archive/unarchive、异步 request_id、多分片 --wait、退出码、任务会话重定向提示
+      - cli/cmd/agent_cli_session_test.go
+      # http_local_agent_sessions_test.go — 钉住回环网关会话路由（本地/远端）与 wait 超时钳制、默认本地 root
+      - server/internal/api/http_local_agent_sessions_test.go
+      # http_session_message_sender_test.go — 钉住来源信封：任务会话 409、防环跳数上限、网关权威改写发送者并自增 hop
+      - server/internal/api/http_session_message_sender_test.go
+      # http_session_turn_wait_test.go — 钉住 20s 分片等答：超时钳制、完成即返、awaiting_user、跨 relay 多分片
+      - server/internal/api/http_session_turn_wait_test.go
+      # http_sessions_create_test.go — 钉住 POST /api/sessions 与结构化消息读取（角色/来源/正文、字符上限）
+      - server/internal/api/http_sessions_create_test.go
+      # session_sender_test.go — 钉住发送者持久化与 prompt 前缀、早错也触发完成回调
+      - server/internal/api/usecase/session_sender_test.go
+      # agent-sender-badge.test.mjs — 钉住前端来源标签文案与 data-testid
+      - web/tests/agent-sender-badge.test.mjs
+    anchors:
+      - 'cli/cmd/agent_cli_session.go:func agentCLISession'
+      - 'server/internal/api/http_local_agent_sessions.go:func (h *HTTPHandler) handleLocalAgentSessions'
+      - 'server/internal/api/http_session_turn_wait.go:func (h *HTTPHandler) handleSessionTurnWait'
+      - 'server/internal/api/http_sessions_create.go:func (h *HTTPHandler) handleSessionCreate'
+      - 'server/internal/api/http_session_message.go:target_is_task_session'
+      - 'server/internal/api/usecase/session_sender.go:func FormatAgentMessagePrefix'
+      - 'web/src/components/session/AgentSenderBadge.tsx:data-testid="agent-sender-badge"'
+      - 'internal/agentskills/skills/mindfs-sessions.md:name: mindfs-sessions'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -22061,6 +22127,8 @@ groups:
       - server/internal/agentgw/policy_test.go
       - server/internal/api/http_local_agent_policy.go
       - server/internal/api/http_local_agent_governance_test.go
+      - server/internal/api/http_local_agent_escalate.go
+      - server/internal/api/http_local_agent_escalate_test.go
       - server/internal/kanban/router_event_worker_request.go
       - server/internal/kanban/router_event_worker_request_test.go
       - server/internal/kanban/router_tools_approval.go
@@ -22074,6 +22142,8 @@ groups:
       - server/internal/agentgw/policy_test.go
       # http_local_agent_governance_test.go — 钉住网关治理入口：confirm/reason 解析、warn_confirm(409)、pending_approval 路由
       - server/internal/api/http_local_agent_governance_test.go
+      # http_local_agent_escalate_test.go — 钉住 fire-and-yield 升级：coordinate 202 escalated、非 coordinate / supervision 关闭回退 L3 审批、无审批库 501
+      - server/internal/api/http_local_agent_escalate_test.go
       # router_event_worker_request_test.go — 钉住 worker_request 持久事件：request_id 幂等键、坐标动作判定、审计落盘
       - server/internal/kanban/router_event_worker_request_test.go
       # router_worker_request_test.go — 钉住 Router 侧 create_approval 工具与 worker 升级事件消费
@@ -22086,7 +22156,9 @@ groups:
       - 'server/internal/api/http_local_agent_policy.go:func (h *HTTPHandler) enforceLocalAgentPolicy'
       - 'server/internal/api/http_local_agent_policy.go:func parseConfirmFlag'
       - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) AppendWorkerRequestEvent'
+      - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) WorkerEscalationFallbackReason'
       - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) WorkerEscalationCoordinate'
+      - 'server/internal/api/http_local_agent_escalate.go:func (h *HTTPHandler) serveLocalAgentTaskEscalate'
       - 'server/internal/kanban/router_tools_approval.go:func (e *routerToolEnv) createApprovalTool'
       - 'cli/cmd/agent_cli.go:func printGovernanceHint'
       - 'cli/cmd/agent_cli.go:func appendGovernanceQuery'
