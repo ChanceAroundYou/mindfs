@@ -418,6 +418,7 @@ func (p *Pool) openSession(ctx context.Context, protocol Protocol, def Definitio
 			Env:             p.runtimeChildEnv(ProtocolACP, env, ""),
 			Cwd:             def.ResolveCwd(in.RootPath),
 			ResumeSessionID: in.AgentSessionID,
+			RefreshSession:  in.Probe,
 		})
 	}
 }

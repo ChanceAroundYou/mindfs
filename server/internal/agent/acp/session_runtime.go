@@ -24,6 +24,10 @@ type OpenOptions struct {
 	Env             map[string]string
 	Cwd             string
 	ResumeSessionID string
+	// RefreshSession 丢弃进程内缓存的同名会话，强制重新 session/new|resume。
+	// 探测会话（probe-<agent>）专用：agent 不声明 session/close 时 CloseSession
+	// 不会清掉旧会话，复探就会读到上一次探活的模型快照。
+	RefreshSession bool
 }
 
 type Runtime struct {
@@ -98,6 +102,7 @@ func (r *Runtime) NewLoginSession(opts LoginOptions) (types.Session, error) {
 
 // openOnProcess 在已握手的进程上建立 ACP 会话并应用运行参数。
 func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions, onLoginSuccess func(string) error) (types.Session, error) {
+	resetStaleSession(proc, opts.SessionKey, opts.RefreshSession)
 	if strings.TrimSpace(opts.ResumeSessionID) != "" {
 		if err := proc.ResumeSession(ctx, opts.SessionKey, opts.ResumeSessionID, opts.Cwd); err != nil {
 			return nil, err
@@ -134,6 +139,19 @@ func openOnProcess(ctx context.Context, proc *Process, opts OpenOptions, onLogin
 // 还有别的会话挂在这个进程上时不能动它 —— 同 agent 的会话共用一个进程。
 // 并发前提：同一 agent 的 OpenSession 由调用方串行化（Pool.GetOrCreate 全程持有
 // per-agent 运行时锁），所以不存在「刚判定为零、同一刻又挂上新会话」的窗口。
+// resetStaleSession 丢弃进程内缓存的同名会话。
+//
+// 探测会话的进程内缓存可能来自上一次探活的一次性快照（模型目录、命令表都只在
+// session/new|resume 时取一次）。agent 不声明 session/close 时 CloseSession 不会
+// 清掉它，复探的 resume 会在 Process.ResumeSession 里早退，读到的仍是旧目录。
+// 探测会话没有用户状态，直接丢弃后重新建立即可；普通会话不设 RefreshSession。
+func resetStaleSession(proc *Process, sessionKey string, refresh bool) {
+	if proc == nil || !refresh {
+		return
+	}
+	proc.ForgetSession(sessionKey)
+}
+
 func (r *Runtime) releaseUnusedProcess(agentName string) {
 	if strings.TrimSpace(agentName) == "" {
 		return
