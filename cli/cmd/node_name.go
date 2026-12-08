@@ -281,10 +281,27 @@ func joinPrimaryPath(primary, path string) (string, error) {
 	return base.String(), nil
 }
 
+// hostnameDerivedInstanceID 判断 instance_id 是否只是主机名兜底来的缺省值。
+//
+// 空串与「等于本机主机名」都算：它们不是用户选定的身份，改名时应当纠正。
+// 中文主机名尤其重要 —— slug 后为空，relay 名分配只能走哈希兜底。
+func hostnameDerivedInstanceID(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return true
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(id, strings.TrimSpace(host))
+}
+
 // runSetNodeName 把向导里选定的名字落进 config.json。
 //
-// 写两处：node.name 是展示名，control_sync.instance_id 是边缘的同步身份（首次为空时）。
-// 只写 node.name 会让 id 退回主机名，主控上的边缘记录与界面显示就对不上。
+// 写两处：node.name 是展示名，control_sync.instance_id 是边缘的同步身份。
+// 身份只在还没有真身份时写入（空串或主机名兜底值）；用户已经选过的身份不覆盖，
+// 否则一次改名就会把主控上的旧设备记录留成孤儿。
 func runSetNodeName(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("set-node-name", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -320,7 +337,7 @@ func runSetNodeName(args []string, stdout io.Writer) error {
 			cs = map[string]any{}
 			doc["control_sync"] = cs
 		}
-		if existing, _ := cs["instance_id"].(string); strings.TrimSpace(existing) == "" {
+		if existing, _ := cs["instance_id"].(string); hostnameDerivedInstanceID(existing) {
 			cs["instance_id"] = clean
 		}
 		return nil

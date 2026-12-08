@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -319,5 +320,52 @@ func TestVerifyPrimaryWithoutAnyTokenFails(t *testing.T) {
 	err := verifyPrimary(context.Background(), "http://127.0.0.1:1", "", "", "")
 	if err == nil || !strings.Contains(err.Error(), "token") {
 		t.Fatalf("err=%v，缺 token 时应明确报错", err)
+	}
+}
+
+// 配对身份不能退化成主机名：重装时沿用已有身份，首次配对用安装向导里的节点名。
+// 现场故障：hasee 重装后 instance_id 变成中文主机名，主控把它当成新设备，
+// 旧 relay 名被自己占着，最终发布出一个恒 404 的 "relay-" 节点。
+func TestPairInstanceIDPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "config.json")
+	host, _ := os.Hostname()
+	host = strings.TrimSpace(host)
+
+	writeID := func(id string) {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"control_sync": map[string]any{"instance_id": id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeID("edge-01")
+	if got := pairInstanceID("", "hasee", cfg); got != "edge-01" {
+		t.Fatalf("已有身份应被沿用，got %q", got)
+	}
+	if got := pairInstanceID("explicit", "hasee", cfg); got != "explicit" {
+		t.Fatalf("显式 --instance-id 优先，got %q", got)
+	}
+
+	// 主机名兜底值不是真身份：安装向导给了节点名就用它纠正。
+	writeID(host)
+	if got := pairInstanceID("", "hasee", cfg); got != "hasee" {
+		t.Fatalf("主机名兜底值应被节点名替换，got %q", got)
+	}
+
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := pairInstanceID("", "hasee", cfg); got != "hasee" {
+		t.Fatalf("没有配置时用节点名，got %q", got)
+	}
+	if host != "" {
+		if got := pairInstanceID("", "", cfg); got != host {
+			t.Fatalf("没有节点名时才回落到主机名，got %q", got)
+		}
 	}
 }

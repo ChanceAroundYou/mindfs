@@ -209,3 +209,39 @@ func TestRunNodeNameCommandDispatch(t *testing.T) {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
 }
+
+// 主机名只是缺省身份来源，不是用户选定的身份：改名时应当纠正。
+// 中文主机名尤其重要 —— 它 slug 为空，会把 relay 名分配拽进哈希兜底。
+func TestRunSetNodeNameReplacesHostnameInstanceID(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil || strings.TrimSpace(host) == "" {
+		t.Skip("本机没有可用主机名")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	raw, err := json.Marshal(map[string]any{
+		"control_sync": map[string]any{"instance_id": strings.TrimSpace(host)},
+		"node":         map[string]any{"name": "old-name"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSetNodeName([]string{"--name", "hasee", "--config", path}, nil); err != nil {
+		t.Fatalf("runSetNodeName: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := doc["control_sync"].(map[string]any)
+	if got, _ := cs["instance_id"].(string); got != "hasee" {
+		t.Fatalf("instance_id = %q，want hasee（主机名兜底值应被纠正）", got)
+	}
+}
