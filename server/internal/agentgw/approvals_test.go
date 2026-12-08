@@ -291,3 +291,24 @@ func TestApprovalWaitTimeout(t *testing.T) {
 		t.Fatalf("timed-out row = %+v, want pending", got)
 	}
 }
+
+// TestApprovalStoreDecideOnLazilyExpiredRowReturnsExpired 钉住 410 语义：
+// 行已被 Get/List 惰性标成 expired 后，decide 仍必须返回 ErrApprovalExpired，
+// 不能退化成 ErrApprovalAlreadyDecided（浏览器会拿到 409 而不是 410）。
+func TestApprovalStoreDecideOnLazilyExpiredRowReturnsExpired(t *testing.T) {
+	ctx := context.Background()
+	st := newApprovalStore(t)
+	t0 := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	st.now = func() time.Time { return t0 }
+	a, err := st.Create(ctx, ApprovalRequest{OriginNode: "home", ActionKind: "session.delete", TTL: time.Hour})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	st.now = func() time.Time { return t0.Add(2 * time.Hour) }
+	if got, err := st.Get(ctx, "", a.ID); err != nil || got.Status != ApprovalExpired {
+		t.Fatalf("Get = %+v, %v; want expired", got, err)
+	}
+	if _, err := st.Decide(ctx, "", a.ID, true, "", "browser"); !errors.Is(err, ErrApprovalExpired) {
+		t.Fatalf("decide lazily-expired row err = %v, want ErrApprovalExpired", err)
+	}
+}

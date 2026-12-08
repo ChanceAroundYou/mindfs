@@ -22247,7 +22247,7 @@ groups:
       - server/internal/kanban/router_event_worker_request_test.go
       # router_worker_request_test.go — 钉住 Router 侧 create_approval 工具与 worker 升级事件消费
       - server/internal/kanban/router_worker_request_test.go
-      # agent_cli_kanban_test.go — 钉住 CLI↔网关契约：task/workflow/schedule 路由与 body、confirm/reason 查询串、退出码映射、legacy `-task` 不被劫持
+      # agent_cli_kanban_test.go — 钉住 CLI↔网关契约：task/workflow/schedule 路由与 body、confirm/reason 查询串、退出码映射、legacy `-task` 不被劫持、顶层全局解析不吞子命令后的 --reason
       - cli/cmd/agent_cli_kanban_test.go
     anchors:
       - 'server/internal/agentgw/policy.go:func EvaluatePolicy'
@@ -22303,6 +22303,7 @@ groups:
       - cli/cmd/agent_cli_approval.go
       - internal/agentskills/skills/mindfs-ops.md
     tests:
+      # approvals_test.go — 钉住审批账本状态机、过期拒绝执行、惰性过期行 decide 仍映射 ErrApprovalExpired(410)
       - server/internal/agentgw/approvals_test.go
       - server/internal/api/http_approvals_test.go
       - server/internal/api/http_approvals_notify_test.go

@@ -34,6 +34,7 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	store.SetUserID(services.RuntimeUserID())
 	handler.Approvals = store
 	services.Approvals = store
+	handler.ApprovalCreator = approvalCreatorAdapter{store: store}
 	if services.Kanban != nil {
 		services.Kanban.SetApprovalCreator(approvalCreatorAdapter{store: store})
 	}

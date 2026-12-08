@@ -327,6 +327,9 @@ func (s *ApprovalStore) Decide(ctx context.Context, userID, id string, approve b
 	if err != nil {
 		return Approval{}, err
 	}
+	if a.Status == ApprovalExpired {
+		return a, ErrApprovalExpired
+	}
 	if a.Status != ApprovalPending {
 		return a, ErrApprovalAlreadyDecided
 	}

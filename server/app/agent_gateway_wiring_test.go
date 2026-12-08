@@ -167,3 +167,18 @@ func TestNewAgentRouterControllerServesControlPlaneInProcess(t *testing.T) {
 		t.Fatalf("controller DoControlPlane = %d %s", resp.StatusCode, resp.Body)
 	}
 }
+
+// TestWireApprovalLedgerWiresGatewayApprovalCreator 钉住 /local/api/agent 的 L3 审批卡
+// 装配：handler.ApprovalCreator 必须与审批账本一起注入，否则 L3 写操作 fail-closed 501。
+func TestWireApprovalLedgerWiresGatewayApprovalCreator(t *testing.T) {
+	appCtx := &api.AppContext{AccountDir: t.TempDir()}
+	handler := &api.HTTPHandler{}
+	wireApprovalLedger(appCtx, handler)
+	if handler.Approvals == nil || appCtx.Approvals != handler.Approvals {
+		t.Fatalf("approval store not shared: handler=%v appCtx=%v", handler.Approvals, appCtx.Approvals)
+	}
+	defer func() { _ = handler.Approvals.Close() }()
+	if handler.ApprovalCreator == nil {
+		t.Fatal("handler.ApprovalCreator not wired: L3 agent requests would fail_closed 501")
+	}
+}
