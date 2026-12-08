@@ -512,7 +512,8 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   3. **`e89f0712`（`mindfs session` CLI）**：① `sessionSend` 把子命令级 `--node` 透传给 `waitSessionTurn`（原丢 `--node` 致跨节点 `--wait` 误打本机 404）；② `waitSessionTurn` 优先读取服务端 `TurnWaitOutcome.error` 字段（原错读 `error_message`）；③ 片内 `ctx` 取消统一退 `130`；④ `sessionSimpleRequest` 输出 `string(encoded)` 而非 `[]byte` 数字数组；⑤ `session list` 补传 `--limit`。
 - **遗留项**：
   - `server/internal/api/usecase` 中既有 `TestSendMessageRecordsRouterStepsFromRealAgentCallback` 的测试握手卡顿为 M2 前存量问题（已在 `lead_kickoff` 基线记录），非本里程碑引入。
-  - `docs/upstream-customizations.yaml` 的 `G-WN` 明细登记与 `make check-upstream` / `make build` 留交后续 `ship_prepare` 节点收尾（本次未 push、未部署、未执行 `sudo systemctl restart mindfs`）。
+  - `docs/upstream-customizations.yaml` 的 `G-WN` 明细登记与 `make check-upstream` / `make build` 已在 M3 同轮收尾补齐
+    （`7bee1b48` 把空占位补成文件/测试/锚点，`check-upstream` 全绿；本次未 push、未部署、未执行 `sudo systemctl restart mindfs`）。
 
 ---
 
@@ -654,7 +655,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 
 ### M3 复核记录（2026-12-08，Scope: G-WQ）
 
-审计范围：M3 核心 `0f591b9d`、`a11d76a8`、`a37391ca`，表层 `c21fd301`、`817ee26b`，对照 `2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md` 与 §Review Focus 复核 Task 9–11。
+审计范围：M3 核心 `0f591b9d`、`a11d76a8`、`a37391ca`，表层 `c21fd301`、`817ee26b`，后续修复 `b27ade73`、`7bee1b48`，对照 `2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md` 与 §Review Focus 复核 Task 9–11。
 
 - **通过项**：
   1. **策略矩阵（Task 9）**：chat 两层、worker 三层、headless/schedule/未知角色 fail-closed 均已按 §5.6 落地；退出码 10/11/12/13 与 `action_status` 一一对应；worker `--confirm --reason` 审计与跨任务/跨节点/跨会话升级有测试钉住（`agentgw/policy_test.go`）。
@@ -667,7 +668,7 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   3. **worker_request 带 RunID 时丢失节点证据**：`attachRouterEventEvidence` 无条件按「无 Run」处理。改为仅在 `RunID == ""` 时跳过，否则走默认节点证据路径。
   4. **Router 对 worker_request 触发无 Leader 授权**：`RouteDecisionOrigin` 的已知触发集合不含 `RouterTriggerWorkerRequest`，导致 `create_approval` 的 `plan_mutation` 被团队角色门判为 `role="unknown"` 而失败。把 `worker_request` 列为平台触发（等同巡检），Router 以 Leader 身份裁决；工作者诉求本身不构成授权。
 
-- **同轮收尾**：按 `check-upstream` 红项补齐 `docs/upstream-customizations.yaml` 的 `G-WN` 空占位为完整登记（文件/测试/锚点与 M2 交付一致），`make check-upstream` 全绿。
+- **同轮收尾**（`b27ade73` 修复 + `7bee1b48` 登记）：按 `check-upstream` 红项补齐 `docs/upstream-customizations.yaml` 的 `G-WN` 空占位为完整登记（文件/测试/锚点与 M2 交付一致），`make check-upstream` 全绿。
 
 - **存量问题（非本轮引入，未修）**：`server/app/workspace.go` 506 行超 500 硬线（`main` 上 `71225faf` 引入），`api` 包的 `TestAllGoFilesStayBelowTheHardLine` 因此红；`kanban` 全量测试偶发 TempDir/sqlite 抖动，单跑或重跑即过。
 
