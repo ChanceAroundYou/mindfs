@@ -1,9 +1,6 @@
 export const enUSAgents = {
   "agent.defaultModel": "Default model",
   "agent.defaultModelDescription": "Follow this Agent's current default model",
-  "agent.defaultModelEffective": "Default {model} ({source})",
-  "agent.defaultModelSourceUser": "user set",
-  "agent.defaultModelSourceConfig": "config default",
   "agent.modelSearchPlaceholder": "Search models...",
   "agent.modelNoMatch": "No matching models",
   "agentConfig.chooseBackupAgent": "Choose an agent to back up config",

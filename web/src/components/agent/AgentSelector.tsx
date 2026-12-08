@@ -9,7 +9,7 @@ import {
   SectionHeader,
   sectionItemStyle,
 } from "./AgentSelectorParts";
-import { agentDefaultModelHint, hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
+import { hasAgentOptions, parseAgentErrorMessage } from "./agentSelectorUtils";
 import { useAgentSelector } from "./useAgentSelector";
 import type { AgentSelectorProps } from "./useAgentSelector";
 
@@ -41,7 +41,6 @@ export function AgentSelector(props: AgentSelectorProps) {
     displayedEffort,
     fastModeEnabled,
     buttonTitle,
-    menuBodyHeight,
     menuHorizontalOffset,
     viewportMenuPosition,
     dropdownRef,
@@ -67,7 +66,6 @@ export function AgentSelector(props: AgentSelectorProps) {
     setModeSectionExpanded,
     setEffortSectionExpanded,
     setServiceTierSectionExpanded,
-    setMenuBodyHeight,
     setMenuHorizontalOffset,
     setViewportMenuPosition,
     defaultExpandOptions,
@@ -78,8 +76,6 @@ export function AgentSelector(props: AgentSelectorProps) {
     menuPlacement,
     t,
   } = useAgentSelector(rest);
-
-  const defaultModelHint = agentDefaultModelHint(submenuAgentStatus, t);
 
   return (
     <div ref={dropdownRef} style={{ position: "relative" }}>
@@ -106,7 +102,6 @@ export function AgentSelector(props: AgentSelectorProps) {
               setModeSectionExpanded(false);
               setEffortSectionExpanded(false);
               setServiceTierSectionExpanded(false);
-              setMenuBodyHeight(null);
             } else {
               setMenuHorizontalOffset(0);
               setSubmenuAgent(null);
@@ -115,7 +110,6 @@ export function AgentSelector(props: AgentSelectorProps) {
               setModeSectionExpanded(false);
               setEffortSectionExpanded(false);
               setServiceTierSectionExpanded(false);
-              setMenuBodyHeight(null);
             }
             return next;
           });
@@ -150,7 +144,6 @@ export function AgentSelector(props: AgentSelectorProps) {
               padding: "8px 0",
               display: "flex",
               alignItems: "stretch",
-              height: menuBodyHeight ? `${menuBodyHeight + 16}px` : "auto",
               maxHeight: "360px",
               transform:
                 viewportMenu || menuHorizontalOffset === 0
@@ -161,7 +154,7 @@ export function AgentSelector(props: AgentSelectorProps) {
             <AgentSelectorMenuHeader
               agents={rest.agents} agent={agent} agentColumnRef={agentColumnRef} submenuAgent={submenuAgentStatus?.name ?? null}
               submenuAgentStatus={submenuAgentStatus} errorAgent={errorAgentStatus?.name ?? null}
-              errorAgentStatus={errorAgentStatus} menuBodyHeight={menuBodyHeight}
+              errorAgentStatus={errorAgentStatus}
               handleSubmenuToggle={handleSubmenuToggle} handleAgentRowClick={handleAgentRowClick}
               setSubmenuAgent={setSubmenuAgent} setErrorAgent={setErrorAgent}
               setModelSectionExpanded={setModelSectionExpanded} setModeSectionExpanded={setModeSectionExpanded}
@@ -182,7 +175,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                   submenuAgentStatus || errorAgentStatus
                     ? "1px solid var(--menu-divider)"
                     : "none",
-                height: menuBodyHeight ? `${menuBodyHeight}px` : "auto",
+                height: "auto",
                 maxHeight: `${AGENT_MENU_MAX_BODY_HEIGHT}px`,
                 overflowY: "auto",
                 overflowX: "hidden",
@@ -209,7 +202,6 @@ export function AgentSelector(props: AgentSelectorProps) {
                         : submenuSelectedModel?.id || undefined
                     }
                   />
-                  {defaultModelHint ? <div style={{ padding: "0 12px 6px", fontSize: "11px", lineHeight: 1.35, color: "var(--text-secondary)" }}>{defaultModelHint}</div> : null}
                   {modelSectionExpanded ? (
                     <>
                       {enableModelSearch ? (
@@ -259,7 +251,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                             {t("agent.defaultModel")}
                           </span>
                           <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                            {defaultModelHint || t("agent.defaultModelDescription")}
+                            {t("agent.defaultModelDescription")}
                           </span>
                         </button>
                       ) : null}

@@ -17,7 +17,6 @@ export type AgentSelectorMenuHeaderProps = {
   submenuAgentStatus: AgentStatus | null;
   errorAgent: string | null;
   errorAgentStatus: AgentStatus | null;
-  menuBodyHeight: number | null;
   handleSubmenuToggle: (entry: AgentStatus) => void;
   handleAgentRowClick: (entry: AgentStatus) => void;
   setSubmenuAgent: Dispatch<SetStateAction<string | null>>;
@@ -36,7 +35,7 @@ export type AgentSelectorMenuHeaderProps = {
  */
 export function AgentSelectorMenuHeader({
   agents, agent, agentColumnRef, submenuAgent, submenuAgentStatus, errorAgent, errorAgentStatus,
-  menuBodyHeight, handleSubmenuToggle, handleAgentRowClick,
+  handleSubmenuToggle, handleAgentRowClick,
   setSubmenuAgent, setErrorAgent, setModelSectionExpanded, setModeSectionExpanded,
   setEffortSectionExpanded, setServiceTierSectionExpanded, t,
 }: AgentSelectorMenuHeaderProps) {
@@ -50,7 +49,6 @@ export function AgentSelectorMenuHeader({
                 submenuAgentStatus || errorAgentStatus
                   ? "min(44vw, 180px)"
                   : "min(72vw, 180px)",
-              height: menuBodyHeight ? `${menuBodyHeight}px` : "auto",
               maxHeight: `${AGENT_MENU_MAX_BODY_HEIGHT}px`,
               overflowY: "auto",
             }}

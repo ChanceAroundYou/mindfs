@@ -3,8 +3,6 @@ import type { AgentStatus } from "../../services/agents";
 import { filterAgentModels } from "../../shared/modelFiltering";
 import { useI18n } from "../../i18n/index";
 import {
-  AGENT_MENU_MAX_BODY_HEIGHT,
-  AGENT_MENU_MIN_BODY_HEIGHT,
   AGENT_MODEL_SEARCH_THRESHOLD,
 } from "./AgentSelectorParts";
 import { claudeModelBase, isClaudeAliasModelName, strip1MSuffix } from "./agentSelectorUtils";
@@ -71,7 +69,6 @@ export function useAgentSelector({
   const [serviceTierSectionExpanded, setServiceTierSectionExpanded] =
     useState(false);
   const [restartingAgent, setRestartingAgent] = useState<string | null>(null);
-  const [menuBodyHeight, setMenuBodyHeight] = useState<number | null>(null);
   const [modelSearch, setModelSearch] = useState("");
   const [menuHorizontalOffset, setMenuHorizontalOffset] = useState(0);
   const [positionTick, setPositionTick] = useState(0);
@@ -195,7 +192,6 @@ export function useAgentSelector({
         setModeSectionExpanded(false);
         setEffortSectionExpanded(false);
         setServiceTierSectionExpanded(false);
-        setMenuBodyHeight(null);
       }
     };
     if (isOpen) {
@@ -204,22 +200,6 @@ export function useAgentSelector({
         document.removeEventListener("pointerdown", handlePointerOutside);
     }
   }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen || submenuAgent) {
-      return;
-    }
-    const node = agentColumnRef.current;
-    if (!node) {
-      return;
-    }
-    setMenuBodyHeight(
-      Math.min(
-        AGENT_MENU_MAX_BODY_HEIGHT,
-        Math.max(node.scrollHeight, AGENT_MENU_MIN_BODY_HEIGHT),
-      ),
-    );
-  }, [isOpen, submenuAgent, agents.length]);
 
   useLayoutEffect(() => {
     if (!isOpen || !menuRef.current) {
@@ -274,12 +254,17 @@ export function useAgentSelector({
   }, [
     errorAgent,
     isOpen,
-    menuBodyHeight,
     menuHorizontalOffset,
     menuPlacement,
     submenuAgent,
     viewportMenu,
     positionTick,
+    // 收起/展开子菜单会改变菜单高度；不跟着重算会让菜单停在旧位置（收起模型列表后浮在半空）。
+    modelSectionExpanded,
+    modeSectionExpanded,
+    effortSectionExpanded,
+    serviceTierSectionExpanded,
+    modelSearch,
   ]);
 
   const handleAgentSelect = useCallback(
@@ -329,15 +314,6 @@ export function useAgentSelector({
     setModeSectionExpanded(false);
     setEffortSectionExpanded(false);
     setServiceTierSectionExpanded(false);
-    const node = agentColumnRef.current;
-    if (node) {
-      setMenuBodyHeight(
-        Math.min(
-          AGENT_MENU_MAX_BODY_HEIGHT,
-          Math.max(node.scrollHeight, AGENT_MENU_MIN_BODY_HEIGHT),
-        ),
-      );
-    }
     setSubmenuAgent((prev) => (prev === entry.name ? null : entry.name));
   }, []);
 
@@ -351,7 +327,6 @@ export function useAgentSelector({
       setModeSectionExpanded(false);
       setEffortSectionExpanded(false);
       setServiceTierSectionExpanded(false);
-      setMenuBodyHeight(null);
     },
     [onEffortChange],
   );
@@ -366,7 +341,6 @@ export function useAgentSelector({
       setModeSectionExpanded(false);
       setEffortSectionExpanded(false);
       setServiceTierSectionExpanded(false);
-      setMenuBodyHeight(null);
     },
     [onFastServiceChange],
   );
@@ -381,7 +355,6 @@ export function useAgentSelector({
       setModeSectionExpanded(false);
       setEffortSectionExpanded(false);
       setServiceTierSectionExpanded(false);
-      setMenuBodyHeight(null);
     },
     [onModeChange],
   );
@@ -442,7 +415,6 @@ export function useAgentSelector({
     displayedEffort,
     fastModeEnabled,
     buttonTitle,
-    menuBodyHeight,
     menuHorizontalOffset,
     viewportMenuPosition,
     dropdownRef,
@@ -468,7 +440,6 @@ export function useAgentSelector({
     setModeSectionExpanded,
     setEffortSectionExpanded,
     setServiceTierSectionExpanded,
-    setMenuBodyHeight,
     setMenuHorizontalOffset,
     setViewportMenuPosition,
     defaultExpandOptions,

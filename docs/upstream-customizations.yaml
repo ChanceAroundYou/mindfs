@@ -21916,10 +21916,10 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-WM
-    title: Agent 默认模型只由显式选择写回，界面显示真实生效值
+    title: Agent 默认模型只由显式选择写回，界面收敛为单个选项
     kind: feature
     symptom: "界面「默认模型」显示的是最近一次会话用过的模型（sonnet 与 haiku 之间漂移），而不是用户设置或 provider 配置实际生效的默认；会话结束会用本轮临时模型悄悄覆盖全局默认。"
-    why: "必须保留：默认模型是全局偏好，只有用户在界面上显式点选时才写 preferences.json；会话结束不得回写。读取侧区分 model_source=user（用户设置）与 config（provider 配置解析出的默认，当前 sonnet），历史无来源的值视为自动写入并忽略。上游若恢复每轮写回，默认会再次漂移成「最近一次用过的模型」；若丢掉 ConfiguredDefaultModel，未显式传模型的会话会退回目录第一个模型（opus）。"
+    why: "必须保留：默认模型是全局偏好，只有用户在界面上显式点选时才写 preferences.json；会话结束不得回写。读取侧区分 model_source=user（用户设置）与 config（provider 配置解析出的默认，当前 sonnet），历史无来源的值视为自动写入并忽略。界面侧「默认模型」只保留一行选项，不再单列「默认 {model}（用户设置/配置默认）」；菜单左列不再用一次性量出的固定高度，改为内容自适应并在分区收起/展开时重算，否则收起模型列表后菜单会停在旧高度、与触发按钮之间留出空档。上游若恢复每轮写回，默认会再次漂移成「最近一次用过的模型」；若丢掉 ConfiguredDefaultModel，未显式传模型的会话会退回目录第一个模型（opus）。"
     files:
       - server/internal/preferences/store.go
       - server/internal/preferences/store_test.go
@@ -21952,6 +21952,7 @@ groups:
     tests:
       - server/internal/preferences/store_test.go
       - server/internal/agent/claude/session_defaults_test.go
+      - web/tests/agent-selector-menu-layout.test.mjs
     anchors:
       - server/internal/preferences/store.go:SetAgentDefaultModel
       - server/internal/preferences/store.go:AgentDefaultSourceUser

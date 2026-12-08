@@ -1,9 +1,6 @@
 export const zhCNAgents = {
   "agent.defaultModel": "默认模型",
   "agent.defaultModelDescription": "跟随该 agent 当前的默认模型",
-  "agent.defaultModelEffective": "默认 {model}（{source}）",
-  "agent.defaultModelSourceUser": "用户设置",
-  "agent.defaultModelSourceConfig": "配置默认",
   "agent.modelSearchPlaceholder": "搜索模型...",
   "agent.modelNoMatch": "未找到匹配的模型",
   "agentConfig.chooseBackupAgent": "选择要备份配置的 agent",
