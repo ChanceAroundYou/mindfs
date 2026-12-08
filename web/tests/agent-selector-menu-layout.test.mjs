@@ -14,11 +14,20 @@ test("Agent 菜单按内容自适应高度，分区收起后重新定位", () =>
   assert.doesNotMatch(header, /menuBodyHeight/);
   assert.doesNotMatch(selector, /menuBodyHeight/);
 
-  // 定位 effect 依赖分区展开标志与模型搜索，收起/展开后重算菜单位置。
+  // 定位 effect 依赖分区展开标志，收起/展开后重算菜单位置。
   assert.match(
     hook,
-    /modelSectionExpanded,\s*modeSectionExpanded,\s*effortSectionExpanded,\s*serviceTierSectionExpanded,\s*modelSearch,/,
+    /modelSectionExpanded,\s*modeSectionExpanded,\s*effortSectionExpanded,\s*serviceTierSectionExpanded,\s*\]/,
   );
+});
+
+test("模型分区不再提供搜索框，模型列表直接按顺序渲染", () => {
+  const hook = read("../src/components/agent/useAgentSelector.ts");
+  const selector = read("../src/components/agent/AgentSelector.tsx");
+  const parts = read("../src/components/agent/AgentSelectorParts.tsx");
+  assert.doesNotMatch(hook, /modelSearch|filteredSubmenuModels/);
+  assert.doesNotMatch(selector, /modelSearch|filteredSubmenuModels|modelNoMatch/);
+  assert.doesNotMatch(parts, /AGENT_MODEL_SEARCH_THRESHOLD/);
 });
 
 test("默认模型只保留一行选项，不再单列生效值与来源", () => {

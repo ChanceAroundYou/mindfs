@@ -26,10 +26,6 @@ export function AgentSelector(props: AgentSelectorProps) {
     submenuAgentStatus,
     errorAgentStatus,
     submenuModels,
-    filteredSubmenuModels,
-    enableModelSearch,
-    modelSearch,
-    setModelSearch,
     submenuSelectedModel,
     submenuEfforts,
     submenuModes,
@@ -204,41 +200,7 @@ export function AgentSelector(props: AgentSelectorProps) {
                   />
                   {modelSectionExpanded ? (
                     <>
-                      {enableModelSearch ? (
-                        <div
-                          style={{
-                            padding: "2px 10px",
-                            position: "sticky",
-                            top: 0,
-                            zIndex: 1,
-                            background: "var(--menu-bg)",
-                          }}
-                        >
-                          <input
-                            type="text"
-                            value={modelSearch}
-                            onChange={(event) =>
-                              setModelSearch(event.target.value)
-                            }
-                            placeholder={t("agent.modelSearchPlaceholder")}
-                            style={{
-                              display: "block",
-                              width: "100%",
-                              boxSizing: "border-box",
-                              height: "26px",
-                              padding: "0 10px",
-                              border: "1px solid var(--menu-divider)",
-                              borderRadius: "8px",
-                              background: "transparent",
-                              color: "var(--text-primary)",
-                              fontSize: "12px",
-                              outline: "none",
-                            }}
-                          />
-                        </div>
-                      ) : null}
-                      {allowDefaultModel &&
-                      filteredSubmenuModels.length > 0 ? (
+                      {allowDefaultModel && submenuModels.length > 0 ? (
                         <button
                           type="button"
                           onClick={() => handleAgentSelect(submenuAgentStatus.name, "", true)}
@@ -255,36 +217,23 @@ export function AgentSelector(props: AgentSelectorProps) {
                           </span>
                         </button>
                       ) : null}
-                      {filteredSubmenuModels.length === 0 ? (
-                        <div
-                          style={{
-                            padding: "10px 12px",
-                            fontSize: "12px",
-                            color: "var(--text-secondary)",
-                          }}
-                        >
-                          {t("agent.modelNoMatch")}
-                        </div>
-                      ) : (
-                        filteredSubmenuModels.map((item, index) => (
-                          <ModelMenuItem
-                            key={item.id}
-                            item={item}
-                            selected={
-                              submenuAgentStatus.name === agent &&
-                              !!model &&
-                              item.id === (submenuSelectedModel?.id || "")
-                            }
-                            topBorder={
-                              (allowDefaultModel &&
-                                filteredSubmenuModels.length > 0) ||
-                              index > 0
-                            }
-                            onSelect={(agentName, modelId) => handleAgentSelect(agentName, modelId, true)}
-                            agentName={submenuAgentStatus.name}
-                          />
-                        ))
-                      )}
+                      {submenuModels.map((item, index) => (
+                        <ModelMenuItem
+                          key={item.id}
+                          item={item}
+                          selected={
+                            submenuAgentStatus.name === agent &&
+                            !!model &&
+                            item.id === (submenuSelectedModel?.id || "")
+                          }
+                          topBorder={
+                            (allowDefaultModel && submenuModels.length > 0) ||
+                            index > 0
+                          }
+                          onSelect={(agentName, modelId) => handleAgentSelect(agentName, modelId, true)}
+                          agentName={submenuAgentStatus.name}
+                        />
+                      ))}
                     </>
                   ) : null}
                   {submenuModes.length > 0 ? (

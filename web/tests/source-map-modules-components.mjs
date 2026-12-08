@@ -260,7 +260,6 @@ export const COMPONENT_MODULES = {
   "src/components/diagramZoom.ts": ["src/shared/diagramZoom.ts"],
   "src/components/gitDiffModel.ts": ["src/shared/gitDiffModel.ts"],
   "src/components/markdownOutline.ts": ["src/shared/markdownOutline.ts"],
-  "src/components/modelFiltering.ts": ["src/shared/modelFiltering.ts"],
   "src/components/rootBadgeStyle.ts": ["src/shared/rootBadgeStyle.ts"],
   "src/components/sessionOverlay.ts": ["src/shared/sessionOverlay.ts"],
 };

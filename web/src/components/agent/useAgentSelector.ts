@@ -1,10 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { AgentStatus } from "../../services/agents";
-import { filterAgentModels } from "../../shared/modelFiltering";
 import { useI18n } from "../../i18n/index";
-import {
-  AGENT_MODEL_SEARCH_THRESHOLD,
-} from "./AgentSelectorParts";
 import { claudeModelBase, isClaudeAliasModelName, strip1MSuffix } from "./agentSelectorUtils";
 
 export type AgentSelectorProps = {
@@ -69,7 +65,6 @@ export function useAgentSelector({
   const [serviceTierSectionExpanded, setServiceTierSectionExpanded] =
     useState(false);
   const [restartingAgent, setRestartingAgent] = useState<string | null>(null);
-  const [modelSearch, setModelSearch] = useState("");
   const [menuHorizontalOffset, setMenuHorizontalOffset] = useState(0);
   const [positionTick, setPositionTick] = useState(0);
   const [viewportMenuPosition, setViewportMenuPosition] = useState<{
@@ -91,16 +86,6 @@ export function useAgentSelector({
     () => submenuAgentStatus?.models ?? [],
     [submenuAgentStatus],
   );
-  const enableModelSearch = submenuModels.length > AGENT_MODEL_SEARCH_THRESHOLD;
-  const filteredSubmenuModels = useMemo(
-    () => filterAgentModels(submenuModels, modelSearch),
-    [submenuModels, modelSearch],
-  );
-  useEffect(() => {
-    if (!isOpen || !submenuAgent) {
-      setModelSearch("");
-    }
-  }, [isOpen, submenuAgent]);
   const submenuSelectedModel = useMemo(() => {
     if (!submenuAgentStatus) return null;
     const fallbackModel =
@@ -264,7 +249,6 @@ export function useAgentSelector({
     modeSectionExpanded,
     effortSectionExpanded,
     serviceTierSectionExpanded,
-    modelSearch,
   ]);
 
   const handleAgentSelect = useCallback(
@@ -400,10 +384,6 @@ export function useAgentSelector({
     submenuAgentStatus,
     errorAgentStatus,
     submenuModels,
-    filteredSubmenuModels,
-    enableModelSearch,
-    modelSearch,
-    setModelSearch,
     submenuSelectedModel,
     submenuEfforts,
     submenuModes,

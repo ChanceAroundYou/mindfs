@@ -15,8 +15,6 @@ export function AgentMenuPortal({
   return <>{children}</>;
 }
 
-export const AGENT_MODEL_SEARCH_THRESHOLD = 8;
-
 export const AGENT_MENU_MAX_BODY_HEIGHT = 344;
 
 export function SectionHeader({
