@@ -22323,3 +22323,19 @@ groups:
       - 'web/src/services/approvals/approvalStore.ts:export function upsertApproval(list: ActionApproval[], incoming: ActionApproval): ActionApproval[] {'
       - 'web/src/components/session/actionApprovalCardView.ts:export function approvalCardView(status: ApprovalStatus): ApprovalCardView {'
       - 'cli/cmd/agent_cli_approval.go:func agentCLIApproval(args []string, client *agentCLIClient, stdout, stderr io.Writer) int {'
+  - id: G-WV
+    title: "relay 数据通道的 wsConn 读 deadline 只在本层生效，不再毒化 gorilla 连接"
+    kind: fix
+    symptom: "2026-12-08 用户报告 hasee 无法连接和使用、状态灯在黄色和红色之间来回切换。hasee 日志同一秒内 [ws] connected → [ws] read.error ... read tcp ...: i/o timeout → [ws] disconnected，累计 163 次；经主控 /relay/hasee/ws 的探针 0.0–0.1s 即断，而同一时刻直连主控与 fn/pc/pc-wsl 的中继 WS 均长时间存活。"
+    why: "边控端把中继数据通道（一条 WS）包成 net.Conn 交给 net/http。Hijack 时 net/http 先用一个「过去」的读 deadline 打断自己的后台读；原实现把 SetReadDeadline 直接转发给 gorilla，gorilla 在 Conn.readErr 里永久缓存这次读错误，随后的清 deadline 只改 TCP 超时清不掉它，于是该通道上所有后续读都返回 read i/o timeout，被中继的 /ws 立即断开。属竞态：后台读未启动时握手能存活，所以 fn/pc 时好时坏。修法是读侧由独立 pump goroutine 完成、deadline 判定留在 wsConn 层，永不向 gorilla 转发读 deadline（写 deadline 仍转发，写超时不会被缓存）。"
+    boundary: "只改 server/internal/controlsync/relay_conn.go 的 wsConn 读路径与其测试；不改中继协议、通道池（容量/TTL）、控制通道、ReverseProxy 配置与前端。一条 Write 仍是一条 binary 消息、消息边界仍不返回 io.EOF 的语义保持不变；读 deadline 超时返回 os.ErrDeadlineExceeded（实现 net.Error），连接本身与已缓存数据不受影响。生效需要边控端换新二进制（scripts/deploy-win.sh VERSION hasee）。"
+    files:
+      - server/internal/controlsync/relay_conn.go
+      - server/internal/controlsync/relay_conn_test.go
+    tests:
+      - server/internal/controlsync/relay_conn_test.go
+    anchors:
+      - 'server/internal/controlsync/relay_conn.go:func NewWSConn(conn *websocket.Conn) *wsConn {'
+      - 'server/internal/controlsync/relay_conn.go:func (c *wsConn) pump() {'
+      - 'server/internal/controlsync/relay_conn.go:func (c *wsConn) SetReadDeadline(t time.Time) error {'
+      - 'server/internal/controlsync/relay_conn_test.go:func TestWSConnReadDeadlineDoesNotPoisonConn(t *testing.T) {'

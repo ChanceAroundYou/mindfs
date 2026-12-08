@@ -3,10 +3,12 @@ package controlsync
 import (
 	"bytes"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -99,5 +101,68 @@ func TestWSConnWriteIsOneMessage(t *testing.T) {
 	}
 	if typ != websocket.BinaryMessage || string(data) != payload {
 		t.Fatalf("message = (%d, %q)，want (binary, %q)", typ, data, payload)
+	}
+}
+
+// net/http 在 Hijack 前会用「过去」的读 deadline 打断它自己起的后台读。
+// 这个 deadline 若落到 gorilla 上，gorilla 会永久缓存 read timeout，此后
+// 这条中继通道的所有读都失败 —— 现场就是 relayed /ws 立刻断开、状态灯黄⇄红。
+// 这里钉住：过去的读 deadline 只影响当次读，清掉后连接必须还能用。
+func TestWSConnReadDeadlineDoesNotPoisonConn(t *testing.T) {
+	client, server, cleanup := newWSPair(t)
+	defer cleanup()
+	rc := NewWSConn(server)
+
+	type readResult struct {
+		n   int
+		err error
+	}
+	started := make(chan struct{})
+	result := make(chan readResult, 1)
+	go func() {
+		buf := make([]byte, 32)
+		close(started)
+		n, err := rc.Read(buf)
+		result <- readResult{n: n, err: err}
+	}()
+	<-started
+
+	if err := rc.SetReadDeadline(time.Now().Add(-time.Hour)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
+	}
+	select {
+	case r := <-result:
+		if r.err == nil {
+			t.Fatalf("读应当因过去的 deadline 超时，却返回 n=%d", r.n)
+		}
+		ne, ok := r.err.(net.Error)
+		if !ok || !ne.Timeout() {
+			t.Fatalf("读错误 = %v，want timeout", r.err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("过去的读 deadline 没有打断挂起的读")
+	}
+
+	// net/http 随后会把 deadline 清掉再交还连接；此时读必须恢复正常。
+	if err := rc.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatalf("clear read deadline: %v", err)
+	}
+	payload := "GET /api/app/models HTTP/1.1\r\n\r\n"
+	if err := client.WriteMessage(websocket.BinaryMessage, []byte(payload)); err != nil {
+		t.Fatalf("peer write: %v", err)
+	}
+
+	got := make([]byte, 0, len(payload))
+	deadline := time.Now().Add(3 * time.Second)
+	for len(got) < len(payload) && time.Now().Before(deadline) {
+		buf := make([]byte, len(payload)-len(got))
+		n, err := rc.Read(buf)
+		got = append(got, buf[:n]...)
+		if err != nil {
+			t.Fatalf("清掉 deadline 后读失败: %v", err)
+		}
+	}
+	if string(got) != payload {
+		t.Fatalf("清掉 deadline 后读到 %q，want %q", got, payload)
 	}
 }

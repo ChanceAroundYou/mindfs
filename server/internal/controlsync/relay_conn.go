@@ -3,45 +3,103 @@ package controlsync
 import (
 	"io"
 	"net"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-// wsConn 把一条 websocket 当成 net.Conn 用：把二进制的若干条消息拼成一个
-// 连续的字节流。
+// wsConn 把一条 WS 连接伪装成 net.Conn，供 net/http 在其上跑普通 HTTP 服务。
 //
-// 为什么需要它：边控端没有可暴露的入口，主控也没法直连它，所以两边唯一的通道
-// 是边控端主动拨出的 websocket。但真正要跑的是 HTTP（含 WS 升级），而 Go 的
-// net/http 只认 net.Conn —— 有了这一层，边控端可以直接用**本机原来那个
-// http.Handler** 服务隧道来的请求，主控那边也可以交给标准库的 Transport，
-// 两边的路由、鉴权、升级逻辑一行都不用改。
-//
-// 消息边界在这里被抹平：上层按字节流读，读到的内容与对端写入的字节完全一致。
-// 写侧一条 Write 对应一条二进制消息（不额外缓冲：WS 本身的帧开销远小于额外
-// 引入一块缓冲带来的拷贝与延迟）。
+// 读侧必须自己持有 deadline：gorilla 在任何一次读错误后会把该错误永久缓存
+// （Conn.readErr），此后 SetReadDeadline 只改 TCP 超时、不会清掉它。net/http
+// 接管连接（Hijack）时会先给 conn 设一个「过去」的读 deadline 来打断后台读，
+// 若把它转发给 gorilla，这条 relay 通道上的所有后续读都会永久返回
+// `read i/o timeout`，被中继的 /ws 立刻断开——浏览器端就表现为黄⇄红来回跳。
+// 因此读在这里由独立的 pump goroutine 完成，deadline 只在本层生效。
 type wsConn struct {
 	conn *websocket.Conn
+	wmu  sync.Mutex
 
-	rmu sync.Mutex
-	r   io.Reader // 当前消息的读取器；nil 表示需要取下一条消息
+	rmu     sync.Mutex
+	pending []byte
+	readErr error
 
-	wmu sync.Mutex
+	dm       sync.Mutex
+	deadline time.Time
+	wake     chan struct{}
+
+	chunks chan wsChunk
+	done   chan struct{}
+	once   sync.Once
+}
+
+type wsChunk struct {
+	data []byte
+	err  error
 }
 
 func NewWSConn(conn *websocket.Conn) *wsConn {
-	return &wsConn{conn: conn}
+	c := &wsConn{
+		conn:   conn,
+		wake:   make(chan struct{}),
+		chunks: make(chan wsChunk, 1),
+		done:   make(chan struct{}),
+	}
+	go c.pump()
+	return c
 }
 
-// Read 从当前消息里读；一条消息读完就取下一条。
-//
-// **消息边界绝不能返回 io.EOF**：上层是 net/http，它把 net.Conn 上的 EOF
-// 当成「对端关连接」，会在一条消息结束时把整个响应截断（实测 256KB 响应体
-// 读到 14KB 就 unexpected EOF）。所以读完一条消息后释放读取器、阻塞等下一条：
-// 真正的「对端关了」由 NextReader 自己返回 err。
-//
-// 返回 (0, nil) 同样不行（net/http 会把零长度读当异常），所以没有拿到字节时继续循环。
+// pump 是唯一碰 gorilla 读路径的 goroutine。它不设任何 deadline：超时由
+// Read 侧按本层 deadline 判定，避免超时错误落进 gorilla 的 readErr 缓存。
+func (c *wsConn) pump() {
+	buf := make([]byte, 32*1024)
+	for {
+		_, r, err := c.conn.NextReader()
+		if err != nil {
+			c.deliver(wsChunk{err: normalizeWSError(err)})
+			return
+		}
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				data := make([]byte, n)
+				copy(data, buf[:n])
+				if !c.deliver(wsChunk{data: data}) {
+					return
+				}
+			}
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				c.deliver(wsChunk{err: normalizeWSError(err)})
+				return
+			}
+		}
+	}
+}
+
+func (c *wsConn) deliver(chunk wsChunk) bool {
+	select {
+	case c.chunks <- chunk:
+		return true
+	case <-c.done:
+		return false
+	}
+}
+
+func normalizeWSError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+		return io.EOF
+	}
+	return err
+}
+
 func (c *wsConn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -49,29 +107,61 @@ func (c *wsConn) Read(p []byte) (int, error) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	for {
-		if c.r == nil {
-			_, r, err := c.conn.NextReader()
-			if err != nil {
-				return 0, err
-			}
-			c.r = r
+		if len(c.pending) > 0 {
+			n := copy(p, c.pending)
+			c.pending = c.pending[n:]
+			return n, nil
 		}
-		n, err := c.r.Read(p)
-		if err == io.EOF {
-			c.r = nil
-			if n > 0 {
-				return n, nil
-			}
-			continue // 空消息（keepalive 帧之类），取下一条
+		if c.readErr != nil {
+			return 0, c.readErr
 		}
-		return n, err
+		deadline, wake := c.readDeadline()
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			return 0, os.ErrDeadlineExceeded
+		}
+		var timerC <-chan time.Time
+		var timer *time.Timer
+		if !deadline.IsZero() {
+			timer = time.NewTimer(time.Until(deadline))
+			timerC = timer.C
+		}
+		select {
+		case chunk := <-c.chunks:
+			stopTimer(timer)
+			if chunk.err != nil {
+				c.readErr = chunk.err
+				return 0, chunk.err
+			}
+			c.pending = chunk.data
+		case <-wake:
+			stopTimer(timer)
+		case <-c.done:
+			stopTimer(timer)
+			return 0, net.ErrClosed
+		case <-timerC:
+			return 0, os.ErrDeadlineExceeded
+		}
 	}
 }
 
-// Write 把一段字节作为一条二进制消息发出去。
-//
-// 一次 Write 一次 Close：Close 才会把帧刷到对端。中途写失败时也要 Close，
-// 否则那半条消息会一直挂在 gorilla 的内部状态里。
+func stopTimer(t *time.Timer) {
+	if t == nil {
+		return
+	}
+	if !t.Stop() {
+		select {
+		case <-t.C:
+		default:
+		}
+	}
+}
+
+func (c *wsConn) readDeadline() (time.Time, chan struct{}) {
+	c.dm.Lock()
+	defer c.dm.Unlock()
+	return c.deadline, c.wake
+}
+
 func (c *wsConn) Write(p []byte) (int, error) {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
@@ -90,9 +180,29 @@ func (c *wsConn) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c *wsConn) Close() error                       { return c.conn.Close() }
-func (c *wsConn) LocalAddr() net.Addr                { return c.conn.LocalAddr() }
-func (c *wsConn) RemoteAddr() net.Addr               { return c.conn.RemoteAddr() }
-func (c *wsConn) SetDeadline(t time.Time) error      { return c.conn.SetReadDeadline(t) }
-func (c *wsConn) SetReadDeadline(t time.Time) error  { return c.conn.SetReadDeadline(t) }
-func (c *wsConn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
+func (c *wsConn) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return c.conn.Close()
+}
+
+func (c *wsConn) LocalAddr() net.Addr  { return c.conn.LocalAddr() }
+func (c *wsConn) RemoteAddr() net.Addr { return c.conn.RemoteAddr() }
+
+func (c *wsConn) SetDeadline(t time.Time) error {
+	_ = c.SetReadDeadline(t)
+	return c.SetWriteDeadline(t)
+}
+
+// SetReadDeadline 只改本层的读 deadline，绝不转发给 gorilla。
+func (c *wsConn) SetReadDeadline(t time.Time) error {
+	c.dm.Lock()
+	c.deadline = t
+	close(c.wake)
+	c.wake = make(chan struct{})
+	c.dm.Unlock()
+	return nil
+}
+
+func (c *wsConn) SetWriteDeadline(t time.Time) error {
+	return c.conn.SetWriteDeadline(t)
+}
