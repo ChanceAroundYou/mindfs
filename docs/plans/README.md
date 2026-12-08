@@ -26,6 +26,8 @@ TODOs or baselines.
 
 - [Worker 工作流创作网关接线](../superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md) — Plan 2026-12-09，Scope: G-WZ。用户要求 worker 在自己的项目里创建可直接运行的 workflow 并关联 task 启动。CLI 网关自指请求在 worker 上改为本地回放；create 按调用方项目补 `root_id`；发布动作推导与草稿快照读 `workflows.local.json`；worker 本地路径白名单补 `snapshot` / `patch/*`。定向 api 测试通过；未 push、未部署、未重启。
 
+- [`mindfs mcp` 薄壳：worker 侧 task / workflow MCP 工具](mindfs-mcp-thin-server.md) — Plan 2026-12-09，Scope: G-XA。用户裁定在设计「一期不做 MCP server」之上补最小 stdio 薄壳：8 个 task/workflow 工具只做参数映射，复用 CLI 网关与 local token；不暴露 publish/delete/terminate，`pending_approval` 以 `isError` + 完整响应体返回。设计文档 §2.4 已同步。
+
 - [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：**M1（KT-1）已完成**，Scope: G-WI，M2（KT-2）尚未启动。
 
   M1 完成证据（2026-12-07，分支 `task-160`，6 个提交 `b4ae8cce..6ae82b25`，全部 `Scope: G-WI`）：

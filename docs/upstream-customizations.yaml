@@ -22424,3 +22424,35 @@ groups:
       - 'server/internal/api/http_nodes.go:case "meta", "publish", "snapshot", "patch/validate", "patch/apply":'
       - 'server/internal/api/http_local_agent_workflows_worker_test.go:func TestWorkerGatewayCreatesDraftLocally(t *testing.T) {'
       - 'server/internal/api/http_local_agent_workflows_worker_test.go:func TestWorkerGatewayPublishesLocalDraftAsProjectScope(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XA
+    title: "mindfs mcp 薄壳：worker 侧看板任务与 workflow 的 stdio MCP 工具"
+    kind: feature
+    symptom: "worker（wsl / fn）上的普通 harness 会话看不到 MindFS 的看板任务与 workflow 能力：这些能力只经 CLI 与 /local/api/agent/* 网关暴露，而 harness 只按 mcpServers 加载 MCP；agent 只能手拼 curl 或直接说做不了。"
+    why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/terminate/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
+    files:
+      - docs/plans/mindfs-mcp-thin-server.md
+      - docs/plans/README.md
+      - docs/superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md
+      - internal/mcpserver/
+      - cli/cmd/agent_cli_mcp.go
+      - cli/cmd/agent_cli_core.go
+    tests:
+      # mcpserver — 钉住 JSON-RPC 方法集、错误码、通知静默与工具错误映射 isError
+      - internal/mcpserver/server_test.go
+      # agent_cli_mcp_test.go — 钉住 8 个工具的网关路径/查询参数/请求体、治理结果原样透出、必填参数校验
+      - cli/cmd/agent_cli_mcp_test.go
+    anchors:
+      - 'internal/mcpserver/server.go:func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error'
+      - 'internal/mcpserver/server.go:case "tools/call":'
+      - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) tools() []mcpserver.Tool {'
+      - 'cli/cmd/agent_cli_mcp.go:func agentCLIMCP(client *agentCLIClient) int {'
+      - 'cli/cmd/agent_cli_mcp.go:Name:        "task_create",'
+      - 'cli/cmd/agent_cli_mcp.go:Name:        "workflow_available",'
+      - 'cli/cmd/agent_cli_core.go:case "mcp":'
+      - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetTaskCreateAndList(t *testing.T) {'
+      - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetGovernanceErrorSurfaces(t *testing.T) {'
+      - 'internal/mcpserver/server_test.go:func TestServeMalformedLineReturnsParseError(t *testing.T) {'
+

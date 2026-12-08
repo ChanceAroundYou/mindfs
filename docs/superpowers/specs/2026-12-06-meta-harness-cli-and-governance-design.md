@@ -35,11 +35,31 @@ MindFS 的定位是 **harnesses 的 harness（Meta-Harness）**：它同时托�
 - 在**不打破 `G-I`（API 层免鉴权）**的前提下，把治理与审批锁死在工具面和审批端点层：Agent 通过 `mindfs` CLI 与审批接口绝不能自我放行或靠漏传参数提权。
 
 ### 2.2 非目标（Non-Goals）
-- **一期不做 MCP server**（用户裁定聚焦 CLI + 薄注入 + Skill；架构上为未来薄壳 `mindfs mcp` 留好统一网关底座）。
+- **一期不做通用 MCP server**（原裁定聚焦 CLI + 薄注入 + Skill）。**2026-12-09 用户裁定扩展**：新增 `mindfs mcp` 薄壳 stdio MCP server，只暴露 task/workflow 的最小只读与调度工具，见 §2.4；完整能力面仍以 CLI 为准，不复制几十个 tool schema。
 - **不打破 `G-I` API 免鉴权假设**（用户裁定）：不引入新的 Web 登录口令或破坏现有 `/api/*` 调用方；防线定位为**工具面与审批入口护栏**（防模型正常干活时的偷懒、幻觉越权与误删），不防同 OS 用户下恶意进程绕过 CLI 手敲 `curl` 或伪造 PTY。
 - 不改变现有 Web 前端控制面/数据面的直接路由模型（`controlPath` / `appPath`），也不破坏 worker 对外 `/api/*` 拒绝控制面（403）的既有隔离边界。
 - 不替换内部隐藏的 Task Router 工具协议（`router_*`），M3 也不给 Router 扩张跨任务或实时改运行图工具（用户裁定：保持 Router 现有单任务工具边界，只增 `router_create_approval`）。
 - M4 **不做**跨节点全局「待审批收件箱」页面，**不做**飞书卡片直接交互批准/拒绝（用户裁定：无交互会话的无人值守 L3 直接 fail-closed；飞书只发提醒通知跳 Web UI）。
+
+### 2.4 扩展裁定（2026-12-09）：`mindfs mcp` 薄壳
+
+背景：worker 上的普通会话此前完全看不到 MindFS 的看板任务与 workflow 能力——这些能力只经
+CLI 与 HTTP 网关暴露，而多数 harness 侧只认 MCP 配置。用户裁定新增薄壳，同时保留「CLI 是
+唯一执行原语」：MCP 工具只做参数映射，全部落到同一个 `agentCLIClient.Do` 网关调用上，治理、
+审批、跨节点路由与审计逻辑零复制。
+
+- **传输**：stdio，newline-delimited JSON-RPC 2.0，协议版本 `2024-11-05`，方法
+  `initialize` / `ping` / `tools/list` / `tools/call`；只写协议到 stdout。
+- **工具集（8 个，最小面）**：`task_create`、`task_list`、`task_get`、`task_message`、
+  `task_cancel`、`workflow_list`、`workflow_get`、`workflow_available`。
+- **刻意不暴露**：`workflow publish/patch-apply`、`task delete/terminate`、`schedule *` 等
+  治理或破坏性动作——它们需要人工审批语义，MCP 客户端不能绕过 CLI 的确认链。
+- **认证**：不新增密钥。沿用 CLI 已加载的本机 local token（`host:port` 维度）与调用者 token；
+  连接目标仍是本机回环网关，跨节点由网关既有 `node` 参数与 relay 逻辑处理。
+- **治理结果**：`pending_approval` / `escalated` 等不伪装成成功——工具返回 `isError`，
+  文本直接给网关响应体（含 `approval_id`），让模型知道要等人审批。
+- **接入**：harness 的 `mcpServers` 配 `command: "mindfs", args: ["mcp"]` 即可；工具集刻意
+  保持小，避免重蹈「几十个 schema 塞满每轮上下文」的覆辙。
 
 ### 2.3 反目标（Anti-Goals：即使技术上跑通也算失败）
 - **提示词与接口漂移**：重演 `session_prompt.go` 历史教训——在静态提示词里写死 HTTP 字段，后端升级后 Agent 拿旧字段撞 400。

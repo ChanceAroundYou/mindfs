@@ -1,0 +1,303 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"mindfs/internal/mcpserver"
+)
+
+// mcpToolset 把 CLI 已有的 task / workflow 网关调用暴露成 MCP 工具。
+// 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理动作
+// （publish / delete / terminate）留给 CLI，避免 MCP 客户端绕过审批语义。
+type mcpToolset struct {
+	client *agentCLIClient
+	root   string
+	node   string
+}
+
+func newMCPToolset(client *agentCLIClient, root, node string) *mcpToolset {
+	return &mcpToolset{client: client, root: strings.TrimSpace(root), node: strings.TrimSpace(node)}
+}
+
+func (m *mcpToolset) tools() []mcpserver.Tool {
+	return []mcpserver.Tool{
+		{
+			Name:        "task_create",
+			Description: "在看板上创建一个任务；默认在当前节点的默认项目里执行。input 是用户留言正文。",
+			InputSchema: mcpSchema([]string{"input"}, map[string]any{
+				"input":               mcpString("用户留言 / 任务描述"),
+				"name":                mcpString("任务显示名，可选"),
+				"workflow":            mcpString("指定 workflow ID，可选（不填由 Router 决定）"),
+				"workflow_version_id": mcpString("指定 workflow 版本，可选"),
+				"worktree":            map[string]any{"type": "boolean", "description": "是否用独立 worktree 执行"},
+				"root_id":             mcpString("项目根路径，可选，默认取 CLI 配置"),
+				"node":                mcpString("目标节点，可选"),
+			}),
+			Call: m.taskCreate,
+		},
+		{
+			Name:        "task_list",
+			Description: "列出看板任务，可按状态与数量过滤。",
+			InputSchema: mcpSchema(nil, map[string]any{
+				"status":      mcpString("状态过滤，如 pending / running / done / blocked"),
+				"limit":       mcpString("返回条数上限"),
+				"task_number": mcpString("按任务编号精确过滤"),
+				"root_id":     mcpString("项目根路径，可选"),
+				"node":        mcpString("目标节点，可选"),
+			}),
+			Call: m.taskList,
+		},
+		{
+			Name:        "task_get",
+			Description: "查看单个任务的详情（状态、阶段、最近活动摘要）。",
+			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
+				"task_id": mcpString("任务 ID"),
+				"root_id": mcpString("项目根路径，可选"),
+				"node":    mcpString("目标节点，可选"),
+			}),
+			Call: m.taskGet,
+		},
+		{
+			Name:        "task_message",
+			Description: "向任务追加一条用户留言，触发下一轮 Router 决策。",
+			InputSchema: mcpSchema([]string{"task_id", "body"}, map[string]any{
+				"task_id":             mcpString("任务 ID"),
+				"body":                mcpString("留言正文"),
+				"agent":               mcpString("指定 agent，可选"),
+				"workflow":            mcpString("指定 workflow ID，可选"),
+				"workflow_version_id": mcpString("指定 workflow 版本，可选"),
+				"root_id":             mcpString("项目根路径，可选"),
+				"node":                mcpString("目标节点，可选"),
+			}),
+			Call: m.taskMessage,
+		},
+		{
+			Name:        "task_cancel",
+			Description: "取消一个任务。reason 必填，会随审批请求一起落账；worker 上可能返回 pending_approval。",
+			InputSchema: mcpSchema([]string{"task_id", "reason"}, map[string]any{
+				"task_id": mcpString("任务 ID"),
+				"reason":  mcpString("取消原因"),
+				"root_id": mcpString("项目根路径，可选"),
+				"node":    mcpString("目标节点，可选"),
+			}),
+			Call: m.taskCancel,
+		},
+		{
+			Name:        "workflow_list",
+			Description: "列出可用的 workflow 定义。",
+			InputSchema: mcpSchema(nil, map[string]any{
+				"node": mcpString("目标节点，可选"),
+			}),
+			Call: m.workflowList,
+		},
+		{
+			Name:        "workflow_get",
+			Description: "查看单个 workflow 的图与版本信息。",
+			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
+				"workflow_id": mcpString("workflow ID"),
+				"root_id":     mcpString("项目根路径，可选"),
+				"node":        mcpString("目标节点，可选"),
+			}),
+			Call: m.workflowGet,
+		},
+		{
+			Name:        "workflow_available",
+			Description: "按用户输入查询可触发的 workflow 建议（只读）。",
+			InputSchema: mcpSchema([]string{"input"}, map[string]any{
+				"input":   mcpString("用户输入 / 意图描述"),
+				"root_id": mcpString("项目根路径，可选"),
+				"node":    mcpString("目标节点，可选"),
+			}),
+			Call: m.workflowAvailable,
+		},
+	}
+}
+
+func (m *mcpToolset) taskCreate(ctx context.Context, args map[string]any) (any, error) {
+	input, err := mcpRequired(args, "input")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	body := map[string]any{"input": input}
+	setQueryBody(body, "root_id", root)
+	setQueryBody(body, "name", argString(args, "name"))
+	setQueryBody(body, "workflow_choice", argString(args, "workflow"))
+	setQueryBody(body, "workflow_version_id", argString(args, "workflow_version_id"))
+	if argBool(args, "worktree") {
+		body["create_worktree"] = true
+	}
+	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("tasks", "", node), rootQuery(root)), body)
+}
+
+func (m *mcpToolset) taskList(ctx context.Context, args map[string]any) (any, error) {
+	root, node := m.scope(args)
+	q := rootQuery(root)
+	setQuery(q, "status", argString(args, "status"))
+	setQuery(q, "limit", argString(args, "limit"))
+	setQuery(q, "task_number", argString(args, "task_number"))
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil)
+}
+
+func (m *mcpToolset) taskGet(ctx context.Context, args map[string]any) (any, error) {
+	id, err := mcpRequired(args, "task_id")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("tasks", url.PathEscape(id), node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any, error) {
+	id, err := mcpRequired(args, "task_id")
+	if err != nil {
+		return nil, err
+	}
+	text, err := mcpRequired(args, "body")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	body := map[string]any{"body": text}
+	setQueryBody(body, "root_id", root)
+	setQueryBody(body, "agent", argString(args, "agent"))
+	setQueryBody(body, "workflow_choice", argString(args, "workflow"))
+	setQueryBody(body, "workflow_version_id", argString(args, "workflow_version_id"))
+	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/activities", node), body)
+}
+
+func (m *mcpToolset) taskCancel(ctx context.Context, args map[string]any) (any, error) {
+	id, err := mcpRequired(args, "task_id")
+	if err != nil {
+		return nil, err
+	}
+	reason, err := mcpRequired(args, "reason")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	q := url.Values{}
+	setQuery(q, "reason", reason)
+	body := map[string]any{"reason": reason}
+	setQueryBody(body, "root_id", root)
+	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("tasks", url.PathEscape(id)+"/cancel", node), q), body)
+}
+
+func (m *mcpToolset) workflowList(ctx context.Context, args map[string]any) (any, error) {
+	_, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, sessionGatewayPath("workflows", "", node), nil)
+}
+
+func (m *mcpToolset) workflowGet(ctx context.Context, args map[string]any) (any, error) {
+	id, err := mcpRequired(args, "workflow_id")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("workflows", url.PathEscape(id), node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) workflowAvailable(ctx context.Context, args map[string]any) (any, error) {
+	input, err := mcpRequired(args, "input")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	q := rootQuery(root)
+	setQuery(q, "user_input", input)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("workflows", "available", node), q), nil)
+}
+
+func (m *mcpToolset) scope(args map[string]any) (root, node string) {
+	root = strings.TrimSpace(argString(args, "root_id"))
+	if root == "" {
+		root = m.root
+	}
+	node = strings.TrimSpace(argString(args, "node"))
+	if node == "" {
+		node = m.node
+	}
+	return root, node
+}
+
+func (m *mcpToolset) call(ctx context.Context, method, path string, body any) (any, error) {
+	var out map[string]any
+	if _, err := m.client.Do(ctx, method, path, body, &out); err != nil {
+		// 治理结果（pending_approval 等）的完整响应体里带 approval_id，
+		// 直接交给模型，别压成一句 message。
+		var gw *agentGatewayError
+		if errors.As(err, &gw) && len(gw.Body) > 0 {
+			return nil, fmt.Errorf("%s", strings.TrimSpace(string(gw.Body)))
+		}
+		return nil, err
+	}
+	if out == nil {
+		out = map[string]any{"ok": true}
+	}
+	return out, nil
+}
+
+// agentCLIMCP 是 `mindfs mcp` 的入口：stdio MCP 服务，stdout 只走协议消息。
+func agentCLIMCP(client *agentCLIClient) int {
+	srv := &mcpserver.Server{
+		Name:    "mindfs",
+		Version: version,
+		Tools:   newMCPToolset(client, client.root, client.node).tools(),
+	}
+	if err := srv.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "mindfs mcp:", err)
+		return exitRuntime
+	}
+	return exitOK
+}
+
+func mcpString(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+
+func mcpSchema(required []string, props map[string]any) map[string]any {
+	schema := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+
+func mcpRequired(args map[string]any, key string) (string, error) {
+	if v := strings.TrimSpace(argString(args, key)); v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("missing required argument %q", key)
+}
+
+func argString(args map[string]any, key string) string {
+	switch v := args[key].(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(v)
+	default:
+		return ""
+	}
+}
+
+func argBool(args map[string]any, key string) bool {
+	switch v := args[key].(type) {
+	case bool:
+		return v
+	case string:
+		parsed, _ := strconv.ParseBool(strings.TrimSpace(v))
+		return parsed
+	default:
+		return false
+	}
+}
