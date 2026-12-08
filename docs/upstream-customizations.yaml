@@ -5704,7 +5704,7 @@ groups:
       - docs/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/session/SessionViewerTimeline.tsx:useSessionViewerTimelineActions()
-      - web/src/components/session/useSessionViewerTimelineActions.ts:return { isPersistedSeq, savePrompt }
+      - web/src/components/session/useSessionViewerTimelineActions.ts:return { isPersistedSeq, savePrompt, decideApproval }
 
   - id: G-IQ
     title: Session attachment images reuse protected blob hook
