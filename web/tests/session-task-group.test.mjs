@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
+vi.mock("../src/services/dialog", () => ({
+  confirmDialog: vi.fn(async () => true),
+}));
+
+import { archiveTaskGroup } from "../src/components/session/taskGroupActions.ts";
+import { confirmDialog } from "../src/services/dialog";
 import {
   orderTaskGroupedRows,
   rememberTaskSessions,
@@ -375,7 +381,7 @@ test("分组三点菜单：重命名/同步置灰，归档与删除递归全部�
     /disabled[\s\S]{0,120}?sessionList\.taskGroupSyncUnsupported/,
     "同步保留但置灰，并说明原因",
   );
-  assert.match(menu, /void archiveTaskGroup\(\{ members, name, archived, t, onArchive \}\)/, "归档走整组动作");
+  assert.match(menu, /void archiveTaskGroup\(\{ members, name, archived: !archived, t, onArchive \}\)/, "归档走整组动作，当前态取反成目标态");
   assert.match(menu, /void deleteTaskGroup\(\{ members, name, t, onDelete \}\)/, "删除走整组动作");
   assert.match(menu, /\{onDelete \? \(/, "归档视图没有删除入口时不渲染删除项");
   assert.match(menu, /setOpen\(false\)/, "点了任一项都先收起菜单");
@@ -452,4 +458,35 @@ test("多项目侧栏默认展示全部顶层会话，不再有「还有 N 个�
   );
   assert.doesNotMatch(zh, /sessionList\.remainingSessions/);
   assert.doesNotMatch(en, /sessionList\.remainingSessions/);
+});
+
+// archiveTaskGroup 自己按目标态转发：不许在这里再翻一次，否则与调用点双重取反。
+test("任务分组归档把收到的目标态原样传给每条会话", async () => {
+  const calls = [];
+  const onArchive = async (item, target) => {
+    calls.push([item.key, target]);
+    return true;
+  };
+  const t = (key) => key;
+
+  await archiveTaskGroup({
+    members: [session("a"), session("b")],
+    name: "任务 A",
+    archived: true,
+    t,
+    onArchive,
+  });
+  assert.deepEqual(calls, [["a", true], ["b", true]], "目标态 true → 每条会话收到 true");
+  assert.equal(confirmDialog.mock.calls.at(-1)[0].message, "sessionList.confirmArchiveTaskGroup", "确认文案按目标态选");
+
+  calls.length = 0;
+  await archiveTaskGroup({
+    members: [session("c")],
+    name: "任务 A",
+    archived: false,
+    t,
+    onArchive,
+  });
+  assert.deepEqual(calls, [["c", false]], "目标态 false → 每条会话收到 false");
+  assert.equal(confirmDialog.mock.calls.at(-1)[0].message, "sessionList.confirmUnarchiveTaskGroup");
 });

@@ -188,7 +188,7 @@ export function TaskSessionGroupMenu({
               onClick={(event) => {
                 event.stopPropagation();
                 setOpen(false);
-                void archiveTaskGroup({ members, name, archived, t, onArchive });
+                void archiveTaskGroup({ members, name, archived: !archived, t, onArchive });
               }}
               style={{ ...menuItemStyle, color: "var(--text-primary)" }}
             >
