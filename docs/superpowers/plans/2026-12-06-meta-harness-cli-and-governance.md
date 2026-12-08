@@ -843,3 +843,38 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   `TestWorkspaceWorkerDerivesAccountID` 一次 TempDir 清理抖动（单跑 PASS，与 `kanban-gate-flaky-sqlite-io` 同类）；
   `server/internal/api` 仅存量 `TestAllGoFilesStayBelowTheHardLine`（`workspace.go` 506 行，`main` `71225faf`/G-WL）；
   `web` 仅存量 `agent-docs.test.mjs`（`AGENTS.md` 8438 B > 8 KiB，`main` `2ee860f2`/G-WJ）。M4 起点无新增红。
+
+### M4 复核记录（2026-12-08，Scope: G-WU）
+
+审计范围：锁定 `b5b5c7d7`，核心 `b1935917`（Task 13）、`c6dd8ef5` + `8dfc19a9`（Task 14），
+表层 `7e752f05`（Task 15a）、`5c4ec9c2`（Task 15b），对照 `m4-interfaces.md` 与 §Review Focus #5。
+
+**通过项**
+- 账本与端口：`approvals_types.go` 字段/错误名、`ApprovalStore` 七方法、状态机与 TTL 惰性清理与 §2.1/§2.2 一致；
+  `agentgw`↔`kanban` 无交叉 import，装配经 `approval_wiring.go` 同一实例。
+- 路由与形状：浏览器 `/api/approvals` list/get/decide，网关 list/get/cancel/wait，网关 decide→404 `route_not_found`；
+  detail 返回裸 `Approval`，CAS 冲突按锁定 §3.1 走 **200 body**（`code=precondition_failed`），与实施记录一致。
+- Review Focus #5 双防线：令牌（`X-MindFS-Caller-Token`/`X-MindFS-Local-CLI-Token`）先于同源校验，
+  `TestApprovalDecideRejectsAgentAndCLITokens`、`TestApprovalExecutorWorkflowCASConflict` 通过。
+- WS/徽标：`approval.created/updated` 走 `BroadcastAll`，前端按 id 增量 upsert；`aux_flags.approval_waiting` 置/清并广播
+  `session.meta.updated`（`updateSessionAuxFlags`）。
+- 执行器：四类 delete/archive + 两个 workflow publish 的 `action_kind`、目标路径与 `confirmed_revision/published_by`
+  体与 §3.4 一致（服务端按 `string` 解码 revision，匹配）。
+- 治理：M4 新增文件均 < 500 行；`scope-id check`、`check-upstream` 全绿；`workspace.go 506` 与 `AGENTS.md 8438B`
+  为 `main` 存量红，非 M4 引入。
+
+**本轮 TDD 修复**（`9217a050`）
+1. §4.1 错误响应缺 `code`：审批域与网关的 404/409/410/501/400 只回 `error` 文案。新增 `respondApprovalCode`，
+   按 `approval_not_found/already_decided/expired/precondition_failed/unsupported_action_kind/store_not_ready/invalid_request`
+   输出 `{error,code}`；RED `TestApprovalErrorBodiesCarryCode` → GREEN。
+2. §4.2 `wait` 超时未回打最后状态：`--timeout` 用尽只写 stderr。新增 `approvalPrintLastStatus`，超时把最后一片
+   `approval`/status 写 stdout 后退 13；RED `TestCLIApprovalWaitTimeoutPrintsLastStatus` → GREEN。
+
+**记录的接口内部矛盾与残余限制（不改锁定契约）**
+- §3.1 `execution.body`：锁定 §2.1 的 `Approval` 无 body 字段、§2.2 `ExecuteApproved` 只回 `(Approval,error)`，
+  body 无处承载；实现只回 `execution.status`（前端/CLI 均不消费 body）。属接口自相矛盾，按 §2.1/§2.2 落。
+- `updated_at` 目标锚点在 `readTargetUpdatedAt` 恒 fail-closed（无单行 GET 暴露），且现无 creator 写入该锚点；
+  目标时刻 CAS 目前只是 dormant 能力，workflow revision CAS 才可实际触发。
+- `kanban.TaskApprovalRequest` 无 `Precondition` 字段，agent 网关发起的工作流发布审批因 precondition 为空而跳过 CAS
+  （接口允许空锚点放行）；若需对该路径强制 CAS，应在创建侧补快照，属后续增量。
+- `agentCLIApproval`/`wireApprovalLedger` 采用本仓既有函数形态而非 §2.6/§2.7 的伪签名；对外子命令、路由与 JSON 契约不变。
