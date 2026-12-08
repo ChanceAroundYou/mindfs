@@ -22165,3 +22165,21 @@ groups:
       - 'cli/cmd/agent_cli_task.go:func agentCLITask'
       - 'cli/cmd/agent_cli_workflow.go:func agentCLIWorkflow'
       - 'cli/cmd/agent_cli_schedule.go:func agentCLISchedule'
+
+  # ── Meta-Harness M4：统一审批账本与聊天流确认卡 ──────────────────────
+  # 接口锁定节点先按 kind=docs 登记（本节点只新增契约文档，尚无实现与测试）。
+  # Task 13–16 落地后，把 kind 改为 feature，并补 files/tests/anchors：
+  # agentgw/approvals_store.go、approvals_exec.go、api/http_approvals.go、
+  # http_local_agent_approvals.go、web ActionApprovalCard、cli approval 子命令。
+  - id: G-WU
+    title: "Meta-Harness M4 接口契约：action_approvals 账本、CAS、工具面门禁与 approval CLI"
+    kind: docs
+    symptom: "L3 治理动作（跨节点 session/task/schedule 删除、全局工作流发布）没有落地出口：router_create_approval 只产出 pending_approval 退出码，没有持久账本、没有浏览器确认卡、也没有 mindfs approval 命令；agent 拿自己的令牌就能批准自己的动作（工具面自批）。"
+    why: "必须保留：设计 §5.7 的审批闭环（发起端 per-account SQLite 账本、CAS 前置条件、同源浏览器唯一决定权、WS approval.created/updated 增量同步、--wait 分片长轮询、退出码 0/13）是这套治理链路的对外契约。合上游时丢失本文件，Task 13–16 的实施会失去锁定的路由、JSON 字段名、错误码与逐任务拆分依据，各实现会各自漂移；G-WU 的代码登记在实现落地后补入本组。"
+    files:
+      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md
+    tests: []
+    anchors:
+      - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:## 3.2 `decide` 工具面门禁（Review Focus #5）'
+      - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:pending ──approve──▶ approved ──exec ok──▶ executed'
+      - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) (Approval, error)'

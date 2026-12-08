@@ -1,6 +1,6 @@
 # MindFS Meta-Harness Implementation Plan
 
-> Scope IDs: G-WQ（claimed 2026-12-07T13:08Z）
+> Scope IDs: G-WU（claimed 2026-12-08T04:53Z）
 
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
@@ -819,3 +819,27 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 
 - [ ] **Step 4: Commit final documentation & upstream registry**
   Commit: `git commit -m "docs(plan): 收口 Meta-Harness 计划索引、定制清单与实测验证记录\n\nScope: <G-XX>"`
+
+### M4 实施记录
+
+- **2026-12-08 接口锁定（`lead_kickoff`，Scope: `G-WU`）**：领取独占组号 `G-WU`，读设计 §5.7 与主计划 Task 13–16，把 M4 的锁定接口写入
+  [`2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md`](2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md)：
+  - **持久化与状态机**：`action_approvals` 单账户 SQLite（`<MetaDir>/action_approvals.db`，WAL），
+    `pending → approved → executed | failed`、`pending → rejected | cancelled | expired`（TTL 24h 惰性清理）；`failed` 是终态，重试=新卡。
+  - **Go 端口与依赖方向**：`agentgw.ApprovalStore`（Create/List/Get/Decide/Cancel/ExecuteApproved/Wait）与既有
+    `kanban.ApprovalCreator` 由 `server/app/approval_wiring.go` 用同一实例适配；`agentgw`↔`kanban` 保持互不 import；
+    store 未装配时沿用 `ErrApprovalStoreNotReady`→`501`。`server/app/workspace.go`（506 行，`main` 存量超线）**不再改动**，装配落新文件。
+  - **路由与 JSON**：浏览器 `/api/approvals`(list/get/decide) 是**数据面**（不入 `controlPlanePrefixes`，逐节点账本）；
+    CLI `/local/api/agent/approvals*` 增 list/get/cancel/wait，**decide 在网关返 404**；`wait` 单片 ≤ 20s、默认 5m、上限 30m。
+  - **Review Focus #5 双防线**：`/api/approvals/{id}/decide` 拒绝 `X-MindFS-Caller-Token` / `X-MindFS-Local-CLI-Token`（自批 403），
+    并复用 `transferBrowserOriginAllowed` 同源校验；唯一决定权归同源浏览器（保持 G-I 无鉴权）。
+  - **CAS 语义**：`precondition_json`（workflow `base_draft_revision`、目标 `updated_at`）冲突时**在 200 body** 里返回
+    `approval.status=failed` + `code=precondition_failed`，不用 409（409 只留给「已被决定/过期」），避免前端误判重复提交；
+    失败卡置灰并显示 `execution_error`，绝不覆盖新草稿。
+  - **WS 与提醒**：`approval.created/updated` 增量替换（不整体替换，防跨节点误清）；`SessionAuxFlags` 增 `ApprovalWaiting`；
+    WebPush/Feishu 仅只读通知，不注册交互卡片。
+  - **逐任务拆分**：Task 13/14（`exec_core`，sonnet，两提交）→ Task 15a/15b（`exec_surface`，haiku，前端卡 + CLI）→ Task 16（`lead_review_fix`）。
+- **基线（2026-12-08，`task-161` @ `b27ade73`）**：`agentgw` PASS、`cli/cmd` PASS；`server/app` 单测量下全包并发跑
+  `TestWorkspaceWorkerDerivesAccountID` 一次 TempDir 清理抖动（单跑 PASS，与 `kanban-gate-flaky-sqlite-io` 同类）；
+  `server/internal/api` 仅存量 `TestAllGoFilesStayBelowTheHardLine`（`workspace.go` 506 行，`main` `71225faf`/G-WL）；
+  `web` 仅存量 `agent-docs.test.mjs`（`AGENTS.md` 8438 B > 8 KiB，`main` `2ee860f2`/G-WJ）。M4 起点无新增红。
