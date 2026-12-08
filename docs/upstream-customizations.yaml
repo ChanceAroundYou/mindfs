@@ -9300,6 +9300,7 @@ groups:
     files:
       - server/internal/kanban/router_event_sources.go
       - server/internal/kanban/service_activities.go
+      - server/internal/kanban/service_activity_broadcast.go
       - server/internal/kanban/workflow_driver.go
       - server/internal/kanban/workflow_recovery.go
       - server/internal/kanban/workflow_runtime.go
@@ -9313,6 +9314,7 @@ groups:
       - 'server/internal/kanban/router_event_sources.go:routerEventStallMinRuntime = 60 * time.Second'
       - 'server/internal/kanban/router_event_payload.go:return "revt-turn:" + hex.EncodeToString(sum[:8])'
       - 'server/internal/kanban/service_activities.go:s.emitRunTerminalRouterEvent(ctx, store, run)'
+      - 'server/internal/kanban/service_activity_broadcast.go:func (s *Service) broadcastActivityUpdated('
       - 'server/internal/kanban/workflow_driver.go:emitGateWaitingRouterEvent'
       - 'server/internal/kanban/workflow_recovery.go:s.emitStartupReconcileRouterEvent(ctx, store, b.runID'
       - 'server/internal/kanban/workflow_runtime.go:s.emitOperatorOutcomeRouterEvent(ctx, store, run.ID, status)'
@@ -20175,6 +20177,7 @@ groups:
       - server/internal/api/http_control_sync_pair.go
       - server/app/server.go
       - server/app/workspace.go
+      - server/app/workspace_relay_config.go
     tests:
       - server/internal/api/http_local_guard_test.go
       - web/tests/settings-page.test.mjs
@@ -20205,6 +20208,7 @@ groups:
       - 'server/internal/api/http_control_sync_pair.go:func isDirectLoopbackRequest'
       - 'server/internal/api/http_local.go:!isDirectLoopbackRequest(r)'
       - 'server/app/workspace.go:handler.InstanceID = m.shared.relayInstanceID'
+      - 'server/app/workspace_relay_config.go:func relayInstanceID(opts *RelayOptions) string {'
       - 'server/internal/api/http_local_guard_test.go:TestHandleNodeInfoMarksLocalOnlyForDirectLoopback'
       - 'web/tests/agent-settings-unified-menu.test.mjs:config details expose exactly two tabs'
       - 'web/tests/node-takeover-eligibility.test.mjs:不可用原因只放在提示里'
