@@ -109,6 +109,7 @@ func sessionMetaUpsertArgs(session *Session) ([]any, error) {
 		relatedWorktreeJSON,
 		strings.TrimSpace(session.WorkDir),
 		boolToSQLiteInt(session.Aux.AskUserWaiting),
+		boolToSQLiteInt(session.Aux.ApprovalWaiting),
 		boolToSQLiteInt(session.Aux.HasPlan),
 		boolToSQLiteInt(session.Aux.HasTodos),
 		boolToSQLiteInt(session.Aux.HasTask),
@@ -153,6 +154,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		relatedWorktreeJSON string
 		workDir             string
 		auxAskUserWaiting   int
+		auxApprovalWaiting  int
 		auxHasPlan          int
 		auxHasTodos         int
 		auxHasTask          int
@@ -179,6 +181,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		&relatedWorktreeJSON,
 		&workDir,
 		&auxAskUserWaiting,
+		&auxApprovalWaiting,
 		&auxHasPlan,
 		&auxHasTodos,
 		&auxHasTask,
@@ -208,6 +211,7 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		RelatedFiles:     []RelatedFile{},
 		Aux: SessionAuxFlags{
 			AskUserWaiting: auxAskUserWaiting != 0,
+			ApprovalWaiting: auxApprovalWaiting != 0,
 			HasPlan:        auxHasPlan != 0,
 			HasTodos:       auxHasTodos != 0,
 			HasTask:        auxHasTask != 0,

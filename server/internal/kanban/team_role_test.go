@@ -266,6 +266,9 @@ func TestTeamOriginFromRouteDecisionState(t *testing.T) {
 		{"system supervision", nil, RouterTriggerTurnSettled, TeamRoleLeader, "router:decision-1"},
 		{"run event supervision", nil, RouterTriggerRunSettled, TeamRoleLeader, "router:decision-1"},
 		{"startup reconcile", nil, RouterTriggerStartup, TeamRoleLeader, "router:decision-1"},
+		// A worker escalation is a platform event like supervision: the Router
+		// decides it as Leader; the worker's own ask never confers authority.
+		{"worker request escalation", nil, RouterTriggerWorkerRequest, TeamRoleLeader, "router:decision-1"},
 		{"legacy empty trigger", nil, "", TeamRoleLeader, "router:decision-1"},
 		// A persisted trigger token that happens to spell a role name is not a
 		// role: casting it would let a foreign token grant Leader/Teammate.

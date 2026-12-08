@@ -55,7 +55,7 @@ func (m *Manager) UpdateSessionAuxFlags(_ context.Context, key string, patch Ses
 	if key == "" {
 		return errors.New("session key required")
 	}
-	if patch.AskUserWaiting == nil && patch.HasPlan == nil && patch.HasTodos == nil && patch.HasTask == nil && patch.SessionError == nil {
+	if patch.AskUserWaiting == nil && patch.ApprovalWaiting == nil && patch.HasPlan == nil && patch.HasTodos == nil && patch.HasTask == nil && patch.SessionError == nil {
 		return nil
 	}
 	m.mu.Lock()
@@ -66,6 +66,9 @@ func (m *Manager) UpdateSessionAuxFlags(_ context.Context, key string, patch Ses
 	}
 	if patch.AskUserWaiting != nil {
 		session.Aux.AskUserWaiting = *patch.AskUserWaiting
+	}
+	if patch.ApprovalWaiting != nil {
+		session.Aux.ApprovalWaiting = *patch.ApprovalWaiting
 	}
 	if patch.HasPlan != nil {
 		session.Aux.HasPlan = *patch.HasPlan

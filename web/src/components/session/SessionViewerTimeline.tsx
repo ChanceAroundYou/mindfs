@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { TimelineItem } from "../../hooks/useSessionStream";
 import type { TurnMeta } from "../../hooks/sessionBlocks";
@@ -25,6 +25,47 @@ import {
   timelineItemSpacing,
   turnFooterMarginTop,
 } from "./sessionViewerFormat";
+import { ActionApprovalCard } from "./ActionApprovalCard";
+import type { ActionApproval, ApprovalDecision } from "../../shared/approvalTypes";
+
+/** 工具调用如果触发了审批，后端把最新审批卡挂在 toolCall.meta.approval 上。 */
+function approvalFromMeta(meta: Record<string, unknown> | undefined): ActionApproval | null {
+  const raw = meta?.approval;
+  if (raw && typeof raw === "object" && typeof (raw as ActionApproval).id === "string") {
+    return raw as ActionApproval;
+  }
+  return null;
+}
+
+/** 单张审批卡槽：自己持有这一次决策的乐观状态，decide 由时间线 hook 注入服务调用。 */
+function ApprovalCardSlot({
+  approval,
+  decide,
+}: {
+  approval: ActionApproval;
+  decide: (id: string, decision: ApprovalDecision) => Promise<{ approval: ActionApproval }>;
+}) {
+  const [current, setCurrent] = useState(approval);
+  const [deciding, setDeciding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const onDecide = async (decision: ApprovalDecision) => {
+    setDeciding(true);
+    setError(null);
+    try {
+      setCurrent((await decide(current.id, decision)).approval);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeciding(false);
+    }
+  };
+  return (
+    <>
+      <ActionApprovalCard approval={current} deciding={deciding} onDecide={onDecide} />
+      {error ? <div style={{ fontSize: 12, color: "#dc2626", marginTop: 4 }}>{error}</div> : null}
+    </>
+  );
+}
 
 export type SessionViewerTimelineProps = {
   timeline: TimelineItem[];
@@ -77,7 +118,7 @@ export function SessionViewerTimeline({
   userMetaButtonStyle, skipActionsAtIndex = -1, virtual = null, toolViewCache,
 }: SessionViewerTimelineProps) {
   const reportError = useReportError();
-  const { savePrompt } = useSessionViewerTimelineActions();
+  const { savePrompt, decideApproval } = useSessionViewerTimelineActions();
   const turnCopy = useTurnCopyAction({
     copiedMessageKeys,
     copyResetTimersRef,
@@ -130,7 +171,18 @@ export function SessionViewerTimeline({
       return <>{<SessionViewerThoughtItem item={item} timelineItemKey={timelineItemKey} spacing={spacing} />}{actions}</>;
     }
     if (item.type === "tool") {
-      return <>{renderToolTimelineItem({ item, timelineItemKey, spacing, rootId, rootPath, sessionKey, sessionAgent, activeAskUserCallId, onAskUserAnswer, toolViewCache })}{actions}</>;
+      const approval = approvalFromMeta(item.toolCall.meta);
+      return (
+        <>
+          {approval ? (
+            <div key={`${timelineItemKey}-approval`} style={{ marginBottom: spacing }}>
+              <ApprovalCardSlot approval={approval} decide={decideApproval} />
+            </div>
+          ) : null}
+          {renderToolTimelineItem({ item, timelineItemKey, spacing, rootId, rootPath, sessionKey, sessionAgent, activeAskUserCallId, onAskUserAnswer, toolViewCache })}
+          {actions}
+        </>
+      );
     }
     if (item.type === "tool_group" || item.type === "todo" || item.type === "plan" || item.type === "compact") {
       return <>{renderAuxiliaryTimelineItem({ item, timelineItemKey, spacing, rootId, rootPath, sessionKey, toolViewCache })}{actions}</>;

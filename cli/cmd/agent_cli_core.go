@@ -30,6 +30,7 @@ const agentCLIUsage = `usage:
   mindfs task <sub> ...            任务查询/留言/推进/escalate（task --help 看子命令）
   mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
+  mindfs approval <sub> ...        审批卡查询/等待/撤回（approval --help 看子命令）
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录`
 
 // runAgentCLICommand 把 Meta-Harness CLI 接进 handleCLICommands 的既有约定：
@@ -74,7 +75,7 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 		return "", nil, false
 	}
 	switch args[i] {
-	case "whoami", "status", "skill", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule":
+	case "whoami", "status", "skill", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval":
 		rest = make([]string, 0, len(args)-1)
 		rest = append(rest, args[:i]...)
 		rest = append(rest, args[i+1:]...)
@@ -198,6 +199,8 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 		return agentCLIWorkflow(rest, client, stdout, stderr), nil
 	case "schedule":
 		return agentCLISchedule(rest, client, stdout, stderr), nil
+	case "approval":
+		return agentCLIApproval(rest, client, stdout, stderr), nil
 	default:
 		return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("unknown mindfs command %q\n%s", verb, agentCLIUsage)}), nil
 	}

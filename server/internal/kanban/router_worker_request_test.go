@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newWorkerRequestTask(t *testing.T, svc *Service, rootID, taskID string) *TaskStore {
@@ -165,4 +166,97 @@ type recordingKanbanApprovalCreator struct {
 func (r *recordingKanbanApprovalCreator) CreateTaskApproval(_ context.Context, in TaskApprovalRequest) (string, error) {
 	r.requests = append(r.requests, in)
 	return "appr-test-1", nil
+}
+
+func TestWorkerRequestEventConsumedByCoordinateRouterAndCreatesApproval(t *testing.T) {
+	ctx := context.Background()
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+
+	approvals := &recordingKanbanApprovalCreator{}
+	f.svc.SetApprovalCreator(approvals)
+	f.agent.calls = []scriptedRouterCall{{
+		tool: "router_create_approval",
+		args: map[string]any{
+			"action_kind": "task.patch_run_graph",
+			"summary":     "patch running graph",
+			"reason":      "worker needs extra verification node",
+			"target":      map[string]any{"task_id": "task-1"},
+			"payload":     map[string]any{"add": "verify"},
+		},
+	}}
+
+	event, err := f.svc.AppendWorkerRequestEvent(ctx, f.root.ID, "task-1", "", "", WorkerRequestPayload{
+		WorkerSessionKey: "sess-w1",
+		RequestedAction:  "patch_run_graph",
+		Target:           map[string]any{"task_id": "task-1"},
+		Reason:           "need extra verification node",
+	})
+	if err != nil {
+		t.Fatalf("AppendWorkerRequestEvent: %v", err)
+	}
+	if strings.TrimSpace(event.TurnID) == "" {
+		t.Fatalf("worker_request event must carry deterministic TurnID, got empty: %+v", event)
+	}
+	// Drain any background wake goroutine and run ConsumeRouterEvents synchronously.
+	waitRouterLaneIdle(t, f.router, "task-1", false)
+	if stored := f.eventByID(t, "task-1", event.ID); stored.Status == RouterEventPending {
+		res, err := f.router.ConsumeRouterEvents(ctx, time.Now().UTC())
+		if err != nil {
+			t.Fatalf("ConsumeRouterEvents: %v", err)
+		}
+		if res.Skipped != 0 {
+			t.Fatalf("worker_request was skipped: %+v", res)
+		}
+		waitRouterLaneIdle(t, f.router, "task-1", false)
+	}
+
+	stored := f.eventByID(t, "task-1", event.ID)
+	if stored.Status != RouterEventDone {
+		t.Fatalf("event status = %q (err=%q), want done", stored.Status, stored.LastError)
+	}
+	if len(approvals.requests) != 1 || approvals.requests[0].ActionKind != "task.patch_run_graph" {
+		t.Fatalf("approvals = %+v, want 1 task.patch_run_graph request", approvals.requests)
+	}
+}
+
+func TestWorkerEscalationFallbackReasonDistinguishesModeAndSupervision(t *testing.T) {
+	svc, root := newTestService(t, &fakeRunner{})
+	svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
+	if got := svc.WorkerEscalationFallbackReason(root.ID, "skip_node"); got != "router_not_coordinate" {
+		t.Fatalf("mode=off fallback = %q, want router_not_coordinate", got)
+	}
+	svc.SetRouterConfig(RouterConfig{Mode: RouterModeCoordinate, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOff}})
+	if got := svc.WorkerEscalationFallbackReason(root.ID, "skip_node"); got != "" {
+		t.Fatalf("non-supervision action in coordinate mode fallback = %q, want empty", got)
+	}
+	for _, action := range []string{"retry_node", "task.retry_node", "cancel_node", "task.cancel_node"} {
+		if got := svc.WorkerEscalationFallbackReason(root.ID, action); got != "router_supervision_disabled" {
+			t.Fatalf("action %q with supervision=off fallback = %q, want router_supervision_disabled", action, got)
+		}
+	}
+	svc.SetRouterConfig(RouterConfig{Mode: RouterModeCoordinate, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
+	if got := svc.WorkerEscalationFallbackReason(root.ID, "task.retry_node"); got != "" {
+		t.Fatalf("action with supervision=on fallback = %q, want empty", got)
+	}
+}
+
+func TestWorkerRequestEventWithRunIDAttachesNodeEvidence(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterEventFixture(t)
+	run := f.addRun(t, "task-1", "run-1", "worker", map[string]string{"agent-1": string(NodeRunRunning)})
+	f.addNodeRun(t, NodeRun{ID: "nr-verify-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning})
+
+	ev := RouterEvent{
+		ID: "revt-run", RootID: f.root.ID, TaskID: "task-1", RunID: run.ID,
+		Kind: RouterEventWorkerRequest, InstanceKey: "wreq:run-1",
+		PayloadJSON: `{"worker_session_key":"sess-w","requested_action":"skip_node","reason":"blocked"}`,
+	}
+	brief, err := BuildEventSituationBrief(ctx, f.store, ev, RouterConfig{Mode: RouterModeCoordinate}.Normalized())
+	if err != nil {
+		t.Fatalf("BuildEventSituationBrief: %v", err)
+	}
+	if brief.Evidence == nil || len(brief.Evidence.Nodes) == 0 {
+		t.Fatalf("worker_request with RunID must attach run node evidence: %+v", brief.Evidence)
+	}
 }

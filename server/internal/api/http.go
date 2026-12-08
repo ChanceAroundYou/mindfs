@@ -104,6 +104,9 @@ type HTTPHandler struct {
 	// ApprovalCreator 打开 L3 审批卡；nil 时 L3 请求 fail-closed 501。
 	// M3 测试注入 fake；M4 Task 13 接 SQLite ApprovalStore。
 	ApprovalCreator kanban.ApprovalCreator
+	// Approvals 是 per-account 审批账本（M4）。nil → /api/approvals* 与
+	// /local/api/agent/approvals* 一律 501 approval_store_not_ready。
+	Approvals *agentgw.ApprovalStore
 
 	// MaxHopDepth 覆盖跨节点 agent 消息的防环跳数上限（CUSTOM(M2)）。
 	// 0 = 用 agentgw.DefaultMaxHopDepth；超过 MaxConfiguredHopDepth 时夹紧。

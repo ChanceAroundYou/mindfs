@@ -214,7 +214,10 @@ func isRouterTriggerKind(kind string) bool {
 		RouterTriggerTurnInterrupted,
 		RouterTriggerTurnStalled,
 		RouterTriggerTurnHeartbeat,
-		RouterTriggerTaskOrphaned:
+		RouterTriggerTaskOrphaned,
+		// Worker 升级请求是平台事件，等同巡检触发：Router 作为 Leader 裁决，
+		// 工作者的诉求本身不构成 PlanMutation 授权。
+		RouterTriggerWorkerRequest:
 		return true
 	default:
 		return false

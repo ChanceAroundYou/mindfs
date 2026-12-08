@@ -1,6 +1,6 @@
 # MindFS Meta-Harness Implementation Plan
 
-> Scope IDs: G-WQ（claimed 2026-12-07T13:08Z）
+> Scope IDs: G-WU（claimed 2026-12-08T04:53Z）
 
 > **For agentic workers:** Execution uses **MindFS Kanban Tasks + Workflows** (4 sequential Milestone Tasks, each orchestrated by the interleaved `antigravity/gemini-4-neon` + `claude/sonnet` + `claude/haiku` workflow defined in §0 below). Every code task follows strict TDD (RED → GREEN → REFACTOR) and checkbox (`- [ ]`) tracking.
 
@@ -512,7 +512,8 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
   3. **`e89f0712`（`mindfs session` CLI）**：① `sessionSend` 把子命令级 `--node` 透传给 `waitSessionTurn`（原丢 `--node` 致跨节点 `--wait` 误打本机 404）；② `waitSessionTurn` 优先读取服务端 `TurnWaitOutcome.error` 字段（原错读 `error_message`）；③ 片内 `ctx` 取消统一退 `130`；④ `sessionSimpleRequest` 输出 `string(encoded)` 而非 `[]byte` 数字数组；⑤ `session list` 补传 `--limit`。
 - **遗留项**：
   - `server/internal/api/usecase` 中既有 `TestSendMessageRecordsRouterStepsFromRealAgentCallback` 的测试握手卡顿为 M2 前存量问题（已在 `lead_kickoff` 基线记录），非本里程碑引入。
-  - `docs/upstream-customizations.yaml` 的 `G-WN` 明细登记与 `make check-upstream` / `make build` 留交后续 `ship_prepare` 节点收尾（本次未 push、未部署、未执行 `sudo systemctl restart mindfs`）。
+  - `docs/upstream-customizations.yaml` 的 `G-WN` 明细登记与 `make check-upstream` / `make build` 已在 M3 同轮收尾补齐
+    （`7bee1b48` 把空占位补成文件/测试/锚点，`check-upstream` 全绿；本次未 push、未部署、未执行 `sudo systemctl restart mindfs`）。
 
 ---
 
@@ -651,6 +652,25 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 ### M3 实施记录
 
 - **2026-12-07（`lead_kickoff`，Scope: `G-WQ`）**：已将 `task-161`（含 M1 `G-WI` 与 M2 `G-WN`）无冲突 rebase 至 `main`（`4a8a1212`），领取独立组号 `G-WQ` 并完成 M3 关联包基线核验（`agentgw`/`kanban`/`cli/cmd`/`agentskills` 全绿，`api` 记录 `main` 存量 `workspace.go` 506 行超线与 M2 测试一次 TempDir 清理抖动），并将 Task 9–12 锁定接口契约与 `exec_core`/`exec_surface` 拆分写入 `docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md`。
+
+### M3 复核记录（2026-12-08，Scope: G-WQ）
+
+审计范围：M3 核心 `0f591b9d`、`a11d76a8`、`a37391ca`，表层 `c21fd301`、`817ee26b`，后续修复 `b27ade73`、`7bee1b48`，对照 `2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md` 与 §Review Focus 复核 Task 9–11。
+
+- **通过项**：
+  1. **策略矩阵（Task 9）**：chat 两层、worker 三层、headless/schedule/未知角色 fail-closed 均已按 §5.6 落地；退出码 10/11/12/13 与 `action_status` 一一对应；worker `--confirm --reason` 审计与跨任务/跨节点/跨会话升级有测试钉住（`agentgw/policy_test.go`）。
+  2. **Review Focus #4（worker 令牌缺失 → headless fail-closed / 任务会话 409）**：直达网关无令牌返回 401；`session send` 到任务绑定会话返回 `409 target_is_task_session`，由 `http_session_message_sender_test.go` 钉住。
+  3. **CLI（Task 11）**：`task`/`workflow`/`schedule` 子命令与 `--root/--node/--json/--confirm/--reason` 透传正确，治理指引与退出码映射有测试。
+
+- **修复项（均严格 TDD，先观察 RED 再实现）**：
+  1. **`AppendWorkerRequestEvent` 缺确定性 `TurnID`**：`ConsumeRouterEvents` 直接跳过无 turn id 的事件（`router_coordinate.go` 的 `missing deterministic turn id`），fire-and-yield 升级在 coordinate 模式下**从未到达 Router**。修复：按 `requestID` 派生 `routerEventTurnID(requestID, worker_request, instanceKey)`，重试幂等。RED 证据：去掉该字段后消费计数变成 `Skipped:1`。
+  2. **升级回退原因恒为 `router_not_coordinate`**：supervision 关闭时也报错因，误导调用方。新增 `Service.WorkerEscalationFallbackReason(rootID, action)`，区分 `router_not_coordinate` 与 `router_supervision_disabled`，并接受裸动作与 `task.` 前缀两种写法；`WorkerEscalationCoordinate` 委托给它；`/local/api/agent/tasks/{id}/escalate` 的 202 与 501 两个分支都改用真实原因。
+  3. **worker_request 带 RunID 时丢失节点证据**：`attachRouterEventEvidence` 无条件按「无 Run」处理。改为仅在 `RunID == ""` 时跳过，否则走默认节点证据路径。
+  4. **Router 对 worker_request 触发无 Leader 授权**：`RouteDecisionOrigin` 的已知触发集合不含 `RouterTriggerWorkerRequest`，导致 `create_approval` 的 `plan_mutation` 被团队角色门判为 `role="unknown"` 而失败。把 `worker_request` 列为平台触发（等同巡检），Router 以 Leader 身份裁决；工作者诉求本身不构成授权。
+
+- **同轮收尾**（`b27ade73` 修复 + `7bee1b48` 登记）：按 `check-upstream` 红项补齐 `docs/upstream-customizations.yaml` 的 `G-WN` 空占位为完整登记（文件/测试/锚点与 M2 交付一致），`make check-upstream` 全绿。
+
+- **存量问题（非本轮引入，未修）**：`server/app/workspace.go` 506 行超 500 硬线（`main` 上 `71225faf` 引入），`api` 包的 `TestAllGoFilesStayBelowTheHardLine` 因此红；`kanban` 全量测试偶发 TempDir/sqlite 抖动，单跑或重跑即过。
 
 ---
 
@@ -800,3 +820,62 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 
 - [ ] **Step 4: Commit final documentation & upstream registry**
   Commit: `git commit -m "docs(plan): 收口 Meta-Harness 计划索引、定制清单与实测验证记录\n\nScope: <G-XX>"`
+
+### M4 实施记录
+
+- **2026-12-08 接口锁定（`lead_kickoff`，Scope: `G-WU`）**：领取独占组号 `G-WU`，读设计 §5.7 与主计划 Task 13–16，把 M4 的锁定接口写入
+  [`2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md`](2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md)：
+  - **持久化与状态机**：`action_approvals` 单账户 SQLite（`<MetaDir>/action_approvals.db`，WAL），
+    `pending → approved → executed | failed`、`pending → rejected | cancelled | expired`（TTL 24h 惰性清理）；`failed` 是终态，重试=新卡。
+  - **Go 端口与依赖方向**：`agentgw.ApprovalStore`（Create/List/Get/Decide/Cancel/ExecuteApproved/Wait）与既有
+    `kanban.ApprovalCreator` 由 `server/app/approval_wiring.go` 用同一实例适配；`agentgw`↔`kanban` 保持互不 import；
+    store 未装配时沿用 `ErrApprovalStoreNotReady`→`501`。`server/app/workspace.go`（506 行，`main` 存量超线）**不再改动**，装配落新文件。
+  - **路由与 JSON**：浏览器 `/api/approvals`(list/get/decide) 是**数据面**（不入 `controlPlanePrefixes`，逐节点账本）；
+    CLI `/local/api/agent/approvals*` 增 list/get/cancel/wait，**decide 在网关返 404**；`wait` 单片 ≤ 20s、默认 5m、上限 30m。
+  - **Review Focus #5 双防线**：`/api/approvals/{id}/decide` 拒绝 `X-MindFS-Caller-Token` / `X-MindFS-Local-CLI-Token`（自批 403），
+    并复用 `transferBrowserOriginAllowed` 同源校验；唯一决定权归同源浏览器（保持 G-I 无鉴权）。
+  - **CAS 语义**：`precondition_json`（workflow `base_draft_revision`、目标 `updated_at`）冲突时**在 200 body** 里返回
+    `approval.status=failed` + `code=precondition_failed`，不用 409（409 只留给「已被决定/过期」），避免前端误判重复提交；
+    失败卡置灰并显示 `execution_error`，绝不覆盖新草稿。
+  - **WS 与提醒**：`approval.created/updated` 增量替换（不整体替换，防跨节点误清）；`SessionAuxFlags` 增 `ApprovalWaiting`；
+    WebPush/Feishu 仅只读通知，不注册交互卡片。
+  - **逐任务拆分**：Task 13/14（`exec_core`，sonnet，两提交）→ Task 15a/15b（`exec_surface`，haiku，前端卡 + CLI）→ Task 16（`lead_review_fix`）。
+- **基线（2026-12-08，`task-161` @ `b27ade73`）**：`agentgw` PASS、`cli/cmd` PASS；`server/app` 单测量下全包并发跑
+  `TestWorkspaceWorkerDerivesAccountID` 一次 TempDir 清理抖动（单跑 PASS，与 `kanban-gate-flaky-sqlite-io` 同类）；
+  `server/internal/api` 仅存量 `TestAllGoFilesStayBelowTheHardLine`（`workspace.go` 506 行，`main` `71225faf`/G-WL）；
+  `web` 仅存量 `agent-docs.test.mjs`（`AGENTS.md` 8438 B > 8 KiB，`main` `2ee860f2`/G-WJ）。M4 起点无新增红。
+
+### M4 复核记录（2026-12-08，Scope: G-WU）
+
+审计范围：锁定 `b5b5c7d7`，核心 `b1935917`（Task 13）、`c6dd8ef5` + `8dfc19a9`（Task 14），
+表层 `7e752f05`（Task 15a）、`5c4ec9c2`（Task 15b），对照 `m4-interfaces.md` 与 §Review Focus #5。
+
+**通过项**
+- 账本与端口：`approvals_types.go` 字段/错误名、`ApprovalStore` 七方法、状态机与 TTL 惰性清理与 §2.1/§2.2 一致；
+  `agentgw`↔`kanban` 无交叉 import，装配经 `approval_wiring.go` 同一实例。
+- 路由与形状：浏览器 `/api/approvals` list/get/decide，网关 list/get/cancel/wait，网关 decide→404 `route_not_found`；
+  detail 返回裸 `Approval`，CAS 冲突按锁定 §3.1 走 **200 body**（`code=precondition_failed`），与实施记录一致。
+- Review Focus #5 双防线：令牌（`X-MindFS-Caller-Token`/`X-MindFS-Local-CLI-Token`）先于同源校验，
+  `TestApprovalDecideRejectsAgentAndCLITokens`、`TestApprovalExecutorWorkflowCASConflict` 通过。
+- WS/徽标：`approval.created/updated` 走 `BroadcastAll`，前端按 id 增量 upsert；`aux_flags.approval_waiting` 置/清并广播
+  `session.meta.updated`（`updateSessionAuxFlags`）。
+- 执行器：四类 delete/archive + 两个 workflow publish 的 `action_kind`、目标路径与 `confirmed_revision/published_by`
+  体与 §3.4 一致（服务端按 `string` 解码 revision，匹配）。
+- 治理：M4 新增文件均 < 500 行；`scope-id check`、`check-upstream` 全绿；`workspace.go 506` 与 `AGENTS.md 8438B`
+  为 `main` 存量红，非 M4 引入。
+
+**本轮 TDD 修复**（`9217a050`）
+1. §4.1 错误响应缺 `code`：审批域与网关的 404/409/410/501/400 只回 `error` 文案。新增 `respondApprovalCode`，
+   按 `approval_not_found/already_decided/expired/precondition_failed/unsupported_action_kind/store_not_ready/invalid_request`
+   输出 `{error,code}`；RED `TestApprovalErrorBodiesCarryCode` → GREEN。
+2. §4.2 `wait` 超时未回打最后状态：`--timeout` 用尽只写 stderr。新增 `approvalPrintLastStatus`，超时把最后一片
+   `approval`/status 写 stdout 后退 13；RED `TestCLIApprovalWaitTimeoutPrintsLastStatus` → GREEN。
+
+**记录的接口内部矛盾与残余限制（不改锁定契约）**
+- §3.1 `execution.body`：锁定 §2.1 的 `Approval` 无 body 字段、§2.2 `ExecuteApproved` 只回 `(Approval,error)`，
+  body 无处承载；实现只回 `execution.status`（前端/CLI 均不消费 body）。属接口自相矛盾，按 §2.1/§2.2 落。
+- `updated_at` 目标锚点在 `readTargetUpdatedAt` 恒 fail-closed（无单行 GET 暴露），且现无 creator 写入该锚点；
+  目标时刻 CAS 目前只是 dormant 能力，workflow revision CAS 才可实际触发。
+- `kanban.TaskApprovalRequest` 无 `Precondition` 字段，agent 网关发起的工作流发布审批因 precondition 为空而跳过 CAS
+  （接口允许空锚点放行）；若需对该路径强制 CAS，应在创建侧补快照，属后续增量。
+- `agentCLIApproval`/`wireApprovalLedger` 采用本仓既有函数形态而非 §2.6/§2.7 的伪签名；对外子命令、路由与 JSON 契约不变。

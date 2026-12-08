@@ -36,10 +36,10 @@ description: 多节点拓扑与健康、定时任务 schedule、审批卡查询�
 
 ## 审批卡（approval）
 
-- `mindfs approval list`：自己发起的待批动作。
+- `mindfs approval list [--root <R>] [--status <S>]`：自己发起的审批卡（增量，按 updated_at 升序）。
 - `mindfs approval get <id>`：单张卡的详情（目标节点、原因、CAS 细节）。
-- `mindfs approval wait <id>`：阻塞到终态。
-- `mindfs approval cancel <id>`：撤回。
+- `mindfs approval wait <id> [--timeout 5m]`：阻塞到终态；总预算默认 5m、上限 30m，每片最多 20s。
+- `mindfs approval cancel <id>`：撤回自己的 pending 卡。
 
 语义：
 

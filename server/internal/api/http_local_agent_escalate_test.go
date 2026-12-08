@@ -60,6 +60,32 @@ func TestEscalateNonCoordinateFallsBackToApproval(t *testing.T) {
 	}
 }
 
+func TestEscalateSupervisionDisabledFallsBackToApproval(t *testing.T) {
+	f := newGovernanceFixture(t)
+	f.svc.SetRouterConfig(kanban.RouterConfig{
+		Mode:        kanban.RouterModeCoordinate,
+		Supervision: kanban.RouterSupervisionConfig{Mode: kanban.RouterSupervisionOff},
+	})
+
+	for _, action := range []string{"retry_node", "task.retry_node"} {
+		rec := f.do(t, http.MethodPost, escalatePath(f), f.workerTok,
+			`{"action":"`+action+`","target":{"node_id":"verify"},"reason":"fixture unavailable"}`)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("action %q status = %d, want 202: %s", action, rec.Code, rec.Body.String())
+		}
+		body := decodeGovernanceBody(t, rec)
+		if body["action_status"] != "pending_approval" {
+			t.Fatalf("action %q action_status = %v: %s", action, body["action_status"], rec.Body.String())
+		}
+		if body["fallback_reason"] != "router_supervision_disabled" {
+			t.Fatalf("action %q fallback_reason = %v, want router_supervision_disabled", action, body["fallback_reason"])
+		}
+	}
+	if len(f.approvals.calls) != 2 {
+		t.Fatalf("approvals = %d, want 2", len(f.approvals.calls))
+	}
+}
+
 func TestEscalateWithoutApprovalStoreReturns501(t *testing.T) {
 	f := newGovernanceFixture(t)
 	f.handler.ApprovalCreator = nil

@@ -56,6 +56,8 @@ export type SessionAuxFlags = {
   has_todos?: boolean;
   has_task?: boolean;
   session_error?: string;
+  /** M4 审批卡：本会话有待人工裁决的 action_approval。 */
+  approval_waiting?: boolean;
 };
 
 export type ExchangeAux = {

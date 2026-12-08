@@ -54,7 +54,8 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 	}
 	rootID := firstNonEmpty(payload.RootID, payload.Root, r.URL.Query().Get("root"), r.URL.Query().Get("root_id"), identity.RootID)
 
-	if h.AppContext.Kanban.WorkerEscalationCoordinate(rootID, action) {
+	fallbackReason := h.AppContext.Kanban.WorkerEscalationFallbackReason(rootID, action)
+	if fallbackReason == "" {
 		event, err := h.AppContext.Kanban.AppendWorkerRequestEvent(r.Context(), rootID, taskID, "", "",
 			kanban.WorkerRequestPayload{
 				WorkerSessionKey: identity.SessionKey,
@@ -83,9 +84,9 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 		"action_status":    "pending_approval",
 		"task_id":          taskID,
 		"requested_action": action,
-		"fallback_reason":  "router_not_coordinate",
+		"fallback_reason":  fallbackReason,
 		"exit_code":        12,
-		"message":          "router is not in coordinate mode; created L3 user approval instead",
+		"message":          "router cannot take this action; created L3 user approval instead",
 	}
 	if h.ApprovalCreator == nil {
 		writeJSONStatus(w, http.StatusNotImplemented, map[string]any{
@@ -93,9 +94,9 @@ func (h *HTTPHandler) serveLocalAgentTaskEscalate(
 			"action_status":    "fail_closed",
 			"task_id":          taskID,
 			"requested_action": action,
-			"fallback_reason":  "router_not_coordinate",
+			"fallback_reason":  fallbackReason,
 			"exit_code":        13,
-			"message":          "router is not in coordinate mode and approval store is not ready",
+			"message":          "router cannot take this action and approval store is not ready",
 		})
 		return
 	}
