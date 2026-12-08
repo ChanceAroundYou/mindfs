@@ -13,15 +13,45 @@ func (h *HTTPHandler) isWorkerNode() bool {
 	return h != nil && nodeinfo.Normalize(string(h.NodeRole)).IsWorker()
 }
 
+// workflowAuthoringStore is where draft authoring reads and writes land: the
+// worker-local store on workers, the control-plane store everywhere else.
+func (h *HTTPHandler) workflowAuthoringStore() *kanban.WorkflowStore {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return nil
+	}
+	if h.isWorkerNode() && h.AppContext.Kanban.LocalWorkflows != nil {
+		return h.AppContext.Kanban.LocalWorkflows
+	}
+	return h.AppContext.Kanban.Workflows
+}
+
 // workflowWriteStore picks the store CRUD handlers write to. Workers write only
 // workflows.local.json; controller/edge keep the control-plane store.
 func (h *HTTPHandler) workflowWriteStore(w http.ResponseWriter) (*kanban.WorkflowStore, bool) {
-	if h.isWorkerNode() && h.AppContext != nil && h.AppContext.Kanban != nil {
-		if s := h.AppContext.Kanban.LocalWorkflows; s != nil {
-			return s, true
-		}
+	if s := h.workflowAuthoringStore(); s != nil {
+		return s, true
 	}
 	return h.workflowStore(w)
+}
+
+// workflowDraftReadStores is the draft read order. Workers must see their own
+// drafts first (snapshot/patch authoring), then the controller cache and the
+// pulled mirror.
+func (h *HTTPHandler) workflowDraftReadStores() []*kanban.WorkflowStore {
+	if h.isWorkerNode() {
+		return []*kanban.WorkflowStore{h.localWorkflowStore(), h.controlWorkflowStore(), h.mirrorWorkflowStore()}
+	}
+	return []*kanban.WorkflowStore{h.controlWorkflowStore()}
+}
+
+// workflowPublishedStores is where a published version can be found. On workers
+// a relay-published draft lands in the mirror (and may also be cached in the
+// control file).
+func (h *HTTPHandler) workflowPublishedStores() []*kanban.WorkflowStore {
+	if h.isWorkerNode() {
+		return []*kanban.WorkflowStore{h.mirrorWorkflowStore(), h.controlWorkflowStore()}
+	}
+	return []*kanban.WorkflowStore{h.controlWorkflowStore()}
 }
 
 func (h *HTTPHandler) localWorkflowStore() *kanban.WorkflowStore {

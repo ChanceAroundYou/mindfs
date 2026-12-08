@@ -20,16 +20,35 @@ const workflowAgentBodyLimit = 1 << 20
 // handleWorkflowDraftSnapshot is the read-only façade an Agent uses before
 // producing a typed patch. It exposes no credentials and grants no write power.
 func (h *HTTPHandler) handleWorkflowDraftSnapshot(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
-	if !ok {
+	stores := h.workflowDraftReadStores()
+	if len(stores) == 0 || stores[0] == nil {
+		_, ok := h.workflowStore(w)
+		if !ok {
+			return
+		}
+	}
+	var draft kanban.WorkflowDraft
+	found := false
+	for _, s := range stores {
+		if s == nil {
+			continue
+		}
+		d, err := s.GetDraft(r.Context(), chi.URLParam(r, "id"))
+		if err == nil {
+			draft = d
+			found = true
+			break
+		}
+		if !errors.Is(err, kanban.ErrDraftNotFound) {
+			respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
+			return
+		}
+	}
+	if !found {
+		respondWorkflowReadFailure(w, kanban.ErrDraftNotFound, kanban.ErrDraftNotFound)
 		return
 	}
-	d, err := s.GetDraft(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrDraftNotFound)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"draft": d, "limits": workflowPatchLimits()})
+	respondJSON(w, http.StatusOK, map[string]any{"draft": draft, "limits": workflowPatchLimits()})
 }
 
 // respondWorkflowReadFailure distinguishes "absent" from "unreadable". A

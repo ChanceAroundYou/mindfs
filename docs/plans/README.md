@@ -22,7 +22,9 @@ TODOs or baselines.
 
 - [Claude 默认模型：显示真实生效值，只由显式选择写回](../superpowers/plans/2026-12-07-agent-default-model-effective.md) — Plan 2026-12-07，Scope: G-WM。用户拍板：界面「默认」必须是真实生效的默认，而不是最近一次用过的模型。删掉每轮 `UpdateAgentDefaultsIfChanged` 写回；`preferences.json` 只在 UI 显式选择时写（新增 `PUT /api/preferences/agent-defaults`），读取侧用 `model_source` 区分用户设置与配置默认；Claude 探针按 `ANTHROPIC_MODEL`/`ANTHROPIC_DEFAULT_MODEL` 解析出 sonnet。定向 Go/web 测试与 `tsc` 通过；隔离实例跑完 haiku 会话后 default 仍为 sonnet/config，显式选 haiku 变 user，清除后回到 sonnet；未 push、未部署、未重启。
 
-- [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。当前状态：计划已提交，由看板任务经工作流实施，尚未改代码。
+- [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。存储层已完成；让 worker 上的 CLI 真正能建草稿的网关接线见下一条（G-WZ）。
+
+- [Worker 工作流创作网关接线](../superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md) — Plan 2026-12-09，Scope: G-WZ。用户要求 worker 在自己的项目里创建可直接运行的 workflow 并关联 task 启动。CLI 网关自指请求在 worker 上改为本地回放；create 按调用方项目补 `root_id`；发布动作推导与草稿快照读 `workflows.local.json`；worker 本地路径白名单补 `snapshot` / `patch/*`。定向 api 测试通过；未 push、未部署、未重启。
 
 - [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：**M1（KT-1）已完成**，Scope: G-WI，M2（KT-2）尚未启动。
 

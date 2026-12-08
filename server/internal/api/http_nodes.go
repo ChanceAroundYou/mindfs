@@ -62,9 +62,17 @@ func isWorkerLocalWorkflowPath(path string) bool {
 		return true
 	}
 	// worker 只能改本地草稿的元数据，或把本地草稿经 relay 发布到主控（P2）。
-	// 其它 authoring 动作仍按控制面挡住。
+	// snapshot / patch 读写的是同一个 workflows.local.json，是本地草稿的
+	// authoring 面；其它 authoring 动作仍按控制面挡住。
 	id, sub, ok := strings.Cut(rest, "/")
-	return ok && id != "" && (sub == "meta" || sub == "publish")
+	if !ok || id == "" {
+		return false
+	}
+	switch sub {
+	case "meta", "publish", "snapshot", "patch/validate", "patch/apply":
+		return true
+	}
+	return false
 }
 
 // handleNodeInfo 回答「这台机器是谁、什么角色、提不提供前端」。

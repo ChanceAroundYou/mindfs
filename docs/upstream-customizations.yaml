@@ -21876,7 +21876,7 @@ groups:
       - server/internal/api/http_workflow_relay.go:requireWorkflowRelayWorker
       - server/internal/api/http_workflow_relay.go:readVerifiedRelayBody
       - server/internal/api/http_workflows_relay_publish.go:publishWorkerDraftViaRelay
-      - server/internal/api/http_nodes.go:sub == "meta" || sub == "publish"
+      - server/internal/api/http_nodes.go:case "meta", "publish", "snapshot", "patch/validate", "patch/apply":
       - server/internal/controlsync/workflow_client.go:body_sha256
       - server/app/workflow_relay.go:func newWorkflowRelayClient
   - id: G-WL
@@ -22393,3 +22393,30 @@ groups:
       - 'server/internal/agent/acp/session_runtime.go:RefreshSession bool'
       - 'server/internal/agent/pool_open.go:RefreshSession:  in.Probe,'
       - 'server/internal/agent/acp/probe_session_refresh_test.go:func TestResetStaleSessionDropsOnlyOnRefresh(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WZ
+    title: "Worker 工作流创作网关接线：本机草稿可建、可跑、可提升"
+    kind: fix
+    symptom: "2026-12-09 用户要求在 worker（pc-wsl）自己的项目里创建可直接运行的 workflow 并关联 task 启动。存储层（G-WJ/G-WK/G-WL）已经支持，但 worker 上的 CLI 网关把 authoring 请求转发给主控：create 被控制面前缀门挡成 403，publish 动作推导读错库导致本地草稿查不到，snapshot/patch 也不在白名单里。结果 worker 上『建 workflow』永远失败，agent 只能反复说做不了。"
+    why: "必须保留：worker 的草稿工作区是数据面（workflows.local.json），authoring 必须在本机落盘、本机回放；发布仍经 relay 交给主控，保持控制面唯一真值。若合上游时丢掉这段接线，worker 只能读镜像、不能创作，用户只能回到主控上建流程再指定版本。三处判定缺一不可：isLocal 必须包含 worker；create 必须按调用方项目补 root_id（否则草稿被判 global、发布进 L3 审批）；发布动作推导与 snapshot 必须读 workflows.local.json。edge 不在此列——它没有数据面工作流库，仍转发。"
+    files:
+      - docs/superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md
+      - docs/plans/README.md
+      - server/internal/api/http_local_agent_workflows.go
+      - server/internal/api/http_workflows_worker.go
+      - server/internal/api/http_workflow_agent.go
+      - server/internal/api/http_nodes.go
+    tests:
+      - server/internal/api/http_local_agent_workflows_worker_test.go
+    anchors:
+      - 'server/internal/api/http_local_agent_workflows.go:isLocal := localAgentIsLocalTarget(h, targetNode) && (h.localAgentIsController() || h.isWorkerNode())'
+      - 'server/internal/api/http_local_agent_workflows.go:body = defaultWorkflowCreateRoot(body, h.isWorkerNode(), identity.RootID)'
+      - 'server/internal/api/http_local_agent_workflows.go:func defaultWorkflowCreateRoot(body []byte, worker bool, rootID string) []byte {'
+      - 'server/internal/api/http_workflows_worker.go:func (h *HTTPHandler) workflowAuthoringStore() *kanban.WorkflowStore {'
+      - 'server/internal/api/http_workflows_worker.go:func (h *HTTPHandler) workflowDraftReadStores() []*kanban.WorkflowStore {'
+      - 'server/internal/api/http_workflow_agent.go:stores := h.workflowDraftReadStores()'
+      - 'server/internal/api/http_nodes.go:case "meta", "publish", "snapshot", "patch/validate", "patch/apply":'
+      - 'server/internal/api/http_local_agent_workflows_worker_test.go:func TestWorkerGatewayCreatesDraftLocally(t *testing.T) {'
+      - 'server/internal/api/http_local_agent_workflows_worker_test.go:func TestWorkerGatewayPublishesLocalDraftAsProjectScope(t *testing.T) {'

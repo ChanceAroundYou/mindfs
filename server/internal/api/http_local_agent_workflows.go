@@ -25,7 +25,13 @@ func (h *HTTPHandler) handleLocalAgentWorkflows(w http.ResponseWriter, r *http.R
 	}
 	meta := parseLocalAgentGovernanceMeta(r, body)
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
-	isLocal := localAgentIsLocalTarget(h, targetNode) && h.localAgentIsController()
+	// Workers author into their own workflows.local.json (publish relays to the
+	// controller), so a self-targeted call must replay locally there too. Edges
+	// keep forwarding: they own no data-plane workflow store.
+	isLocal := localAgentIsLocalTarget(h, targetNode) && (h.localAgentIsController() || h.isWorkerNode())
+	if isLocal && r.Method == http.MethodPost && strings.TrimSpace(suffix) == "" {
+		body = defaultWorkflowCreateRoot(body, h.isWorkerNode(), identity.RootID)
+	}
 
 	action := workflowActionFor(r.Method, suffix)
 	if action == agentgw.ActionWorkflowPublish {
@@ -98,10 +104,11 @@ func (h *HTTPHandler) resolveWorkflowPublishAction(
 
 func (h *HTTPHandler) loadWorkflowDraft(r *http.Request, isLocal bool, targetNode, userID, workflowID string) (*kanban.WorkflowDraft, error) {
 	if isLocal {
-		if h.AppContext == nil || h.AppContext.Kanban == nil || h.AppContext.Kanban.Workflows == nil {
+		s := h.workflowAuthoringStore()
+		if s == nil {
 			return nil, errInvalidRequest("workflow store unavailable")
 		}
-		draft, err := h.AppContext.Kanban.Workflows.GetDraft(r.Context(), workflowID)
+		draft, err := s.GetDraft(r.Context(), workflowID)
 		if err != nil {
 			return nil, err
 		}
@@ -125,10 +132,19 @@ func (h *HTTPHandler) loadWorkflowDraft(r *http.Request, isLocal bool, targetNod
 
 func (h *HTTPHandler) workflowHasPublishedVersions(r *http.Request, isLocal bool, targetNode, userID, workflowID string) (bool, error) {
 	if isLocal {
-		if h.AppContext == nil || h.AppContext.Kanban == nil || h.AppContext.Kanban.Workflows == nil {
-			return false, errInvalidRequest("workflow store unavailable")
+		for _, s := range h.workflowPublishedStores() {
+			if s == nil {
+				continue
+			}
+			has, err := s.HasPublishedVersions(r.Context(), workflowID)
+			if err != nil {
+				return false, err
+			}
+			if has {
+				return true, nil
+			}
 		}
-		return h.AppContext.Kanban.Workflows.HasPublishedVersions(r.Context(), workflowID)
+		return false, nil
 	}
 	if h.AgentRouter == nil {
 		return false, errInvalidRequest("agent gateway router not available")
@@ -149,6 +165,30 @@ func (h *HTTPHandler) workflowHasPublishedVersions(r *http.Request, isLocal bool
 		}
 	}
 	return false, nil
+}
+
+// defaultWorkflowCreateRoot fills root_id from the caller's project when the
+// caller lives in one. Only workers default it: their drafts must be project
+// scoped, otherwise every publish is misclassified as global and needs L3
+// approval. An operator without a project context keeps omitting it.
+func defaultWorkflowCreateRoot(body []byte, worker bool, rootID string) []byte {
+	rootID = strings.TrimSpace(rootID)
+	if !worker || rootID == "" {
+		return body
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return body
+	}
+	if current, _ := payload["root_id"].(string); strings.TrimSpace(current) != "" {
+		return body
+	}
+	payload["root_id"] = rootID
+	updated, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return updated
 }
 
 func workflowPublishScope(draft *kanban.WorkflowDraft, body []byte) string {
