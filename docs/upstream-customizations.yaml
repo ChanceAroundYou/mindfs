@@ -21876,7 +21876,7 @@ groups:
       - server/internal/api/http_workflow_relay.go:requireWorkflowRelayWorker
       - server/internal/api/http_workflow_relay.go:readVerifiedRelayBody
       - server/internal/api/http_workflows_relay_publish.go:publishWorkerDraftViaRelay
-      - server/internal/api/http_nodes.go:case "meta", "publish", "snapshot", "patch/validate", "patch/apply":
+      - 'server/internal/api/http_nodes.go:case "meta", "publish", "snapshot", "patch/validate", "patch/apply":'
       - server/internal/controlsync/workflow_client.go:body_sha256
       - server/app/workflow_relay.go:func newWorkflowRelayClient
   - id: G-WL
