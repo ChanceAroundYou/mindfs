@@ -102,11 +102,20 @@ func TestSendMessageRecordsRouterStepsFromRealAgentCallback(t *testing.T) {
 	cli := filepath.Join(t.TempDir(), "claude-stub.sh")
 	const callID = "toolu_router_callback_42"
 	const target = "src/router-step.txt"
+	// 应答任意数量的 control_request（init、set_model 等），首个其他行视为 prompt；
+	// 环境里配了默认模型时 SDK 会在打开会话时追加 set_model，只答首个请求会永久挂起。
 	script := `#!/bin/sh
-IFS= read -r init
-request_id=$(printf '%s' "$init" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
-printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$request_id"
-IFS= read -r prompt
+i=0
+while IFS= read -r line && [ "$i" -lt 20 ]; do
+  case "$line" in
+    *'"type":"control_request"'*)
+      request_id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$request_id"
+      ;;
+    *) break ;;
+  esac
+  i=$((i+1))
+done
 `
 	script += fmt.Sprintf("printf '%%s\\n' '%s'\n", `{"type":"assistant","message":{"id":"msg-tool","content":[{"type":"tool_use","id":"`+callID+`","name":"Edit","input":{"file_path":"`+target+`","new_string":"changed"}}],"model":"claude-test"}}`)
 	script += fmt.Sprintf("printf '%%s\\n' '%s'\n", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"`+callID+`","content":"updated","is_error":false}]},"parent_tool_use_id":"`+callID+`","tool_use_result":{"content":"updated","is_error":false}}`)
