@@ -137,6 +137,7 @@ func approvalGatewayPath(id, suffix, node string) string {
 // executed→0；rejected/failed/cancelled/expired→13；预算耗尽→13；ctx 打断→130。
 func waitApproval(ctx context.Context, client *agentCLIClient, id, node string, total time.Duration, jsonOut bool, stdout, stderr io.Writer) int {
 	start := time.Now()
+	var lastApproval map[string]any
 	for {
 		if err := ctx.Err(); err != nil {
 			fmt.Fprintln(stderr, "已中断等待（审批卡仍在；稍后 mindfs approval get 查看）")
@@ -144,6 +145,8 @@ func waitApproval(ctx context.Context, client *agentCLIClient, id, node string, 
 		}
 		remaining := total - time.Since(start)
 		if remaining <= 0 {
+			// §4.2：超时退出码 13 且 stdout 打最后一行状态，让调用方知道卡在哪。
+			approvalPrintLastStatus(stdout, jsonOut, lastApproval)
 			fmt.Fprintln(stderr, "等待超时：审批卡仍在 pending；稍后 mindfs approval get 查看")
 			return exitDenied
 		}
@@ -162,10 +165,13 @@ func waitApproval(ctx context.Context, client *agentCLIClient, id, node string, 
 			}
 			return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
 		}
+		approval, _ := result["approval"].(map[string]any)
+		if approval != nil {
+			lastApproval = approval
+		}
 		if timedOut, _ := result["timed_out"].(bool); timedOut {
 			continue
 		}
-		approval, _ := result["approval"].(map[string]any)
 		status := strOf(approval["status"])
 		switch status {
 		case "executed":
@@ -181,6 +187,18 @@ func waitApproval(ctx context.Context, client *agentCLIClient, id, node string, 
 			// pending / approved（执行器未落地）：预算内继续下一片。
 		}
 	}
+}
+
+// approvalPrintLastStatus 在 --timeout 用尽时把最后一片看到的状态写到 stdout。
+func approvalPrintLastStatus(stdout io.Writer, jsonOut bool, approval map[string]any) {
+	if approval == nil {
+		return
+	}
+	if jsonOut {
+		printCLIOutput(stdout, false, map[string]any{"approval": approval}, nil)
+		return
+	}
+	fmt.Fprintln(stdout, firstNonEmpty(strOf(approval["status"]), "pending"))
 }
 
 func approvalSimpleRequest(client *agentCLIClient, method, path string, node string, jsonOut bool, stdout, stderr io.Writer) int {

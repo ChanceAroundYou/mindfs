@@ -33,7 +33,7 @@ func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.R
 		return
 	}
 	if h.Approvals == nil {
-		respondError(w, http.StatusNotImplemented, agentgw.ErrApprovalStoreNotReady)
+		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
 		return
 	}
 	const marker = "/local/api/agent/approvals"
@@ -57,7 +57,7 @@ func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.R
 		action = strings.TrimSpace(parts[1])
 	}
 	if id == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("missing approval id"))
+		respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 
@@ -110,7 +110,7 @@ func (h *HTTPHandler) localAgentApprovalsList(w http.ResponseWriter, r *http.Req
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, errInvalidRequest("invalid limit"))
+			respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
 		opts.Limit = n
@@ -131,7 +131,7 @@ func (h *HTTPHandler) localAgentApprovalsWait(w http.ResponseWriter, r *http.Req
 	if raw := strings.TrimSpace(r.URL.Query().Get("timeout")); raw != "" {
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, errInvalidRequest("invalid timeout"))
+			respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
 		requested = d

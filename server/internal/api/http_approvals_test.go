@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -253,13 +254,70 @@ func TestApprovalResponseShapesLocked(t *testing.T) {
 }
 
 type shapedDecideResponse struct {
-	Approval  agentgw.Approval   `json:"approval"`
-	Execution *shapedExecution   `json:"execution"`
-	Error     string             `json:"error"`
-	Code      string             `json:"code"`
-	Detail    string             `json:"detail"`
+	Approval  agentgw.Approval `json:"approval"`
+	Execution *shapedExecution `json:"execution"`
+	Error     string           `json:"error"`
+	Code      string           `json:"code"`
+	Detail    string           `json:"detail"`
 }
 
 type shapedExecution struct {
 	Status int `json:"status"`
+}
+
+// TestApprovalErrorBodiesCarryCode 钉住 §4.1：审批错误响应必须带 code 字段
+// （前端/CLI 按 code 判语义，不靠 error 文案）。
+func TestApprovalErrorBodiesCarryCode(t *testing.T) {
+	assertCode := func(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+		t.Helper()
+		if rec.Code != wantStatus {
+			t.Fatalf("status = %d, want %d (body=%s)", rec.Code, wantStatus, rec.Body.String())
+		}
+		var body struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v (body=%s)", err, rec.Body.String())
+		}
+		if body.Code != wantCode {
+			t.Fatalf("code = %q, want %q (body=%s)", body.Code, wantCode, rec.Body.String())
+		}
+	}
+
+	h, store, _ := newApprovalTestHandler(t)
+
+	// 404 approval_not_found：不存在的 id。
+	req := httptest.NewRequest(http.MethodGet, "/api/approvals/appr_missing", nil)
+	req.Host = "127.0.0.1:7433"
+	rec := httptest.NewRecorder()
+	h.handleApprovalDetail(rec, withApprovalID(req, "appr_missing"))
+	assertCode(t, rec, http.StatusNotFound, "approval_not_found")
+
+	// 400 invalid_request：decision 非 approve|reject。
+	a, err := store.Create(context.Background(), agentgw.ApprovalRequest{
+		OriginNode: "home", TargetNode: "home", ActionKind: "session.delete",
+		Payload: map[string]any{"session_key": "sess1"}, TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/approvals/"+a.ID+"/decide", decisionBody(t, "maybe", ""))
+	req.Host = "127.0.0.1:7433"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:7433")
+	rec = httptest.NewRecorder()
+	h.handleApprovalDecide(rec, withApprovalID(req, a.ID))
+	assertCode(t, rec, http.StatusBadRequest, "invalid_request")
+
+	// 网关 404 approval_not_found。
+	srv, _ := newLocalAgentApprovalServer(t)
+	resp, err := http.DefaultClient.Do(localAgentApprovalReq(t, srv, http.MethodGet, "/local/api/agent/approvals/appr_missing", nil))
+	if err != nil {
+		t.Fatalf("gateway do: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(raw), `"code":"approval_not_found"`) {
+		t.Fatalf("gateway status=%d body=%s, want 404 code=approval_not_found", resp.StatusCode, string(raw))
+	}
 }

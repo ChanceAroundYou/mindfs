@@ -17,7 +17,7 @@ import (
 // handleApprovalsList 返回本账户审批卡的增量列表（浏览器侧，只读）。
 func (h *HTTPHandler) handleApprovalsList(w http.ResponseWriter, r *http.Request) {
 	if h.Approvals == nil {
-		respondError(w, http.StatusNotImplemented, agentgw.ErrApprovalStoreNotReady)
+		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
 		return
 	}
 	opts := agentgw.ApprovalListOptions{
@@ -29,7 +29,7 @@ func (h *HTTPHandler) handleApprovalsList(w http.ResponseWriter, r *http.Request
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, errInvalidRequest("invalid limit"))
+			respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
 		opts.Limit = n
@@ -48,12 +48,12 @@ func (h *HTTPHandler) handleApprovalsList(w http.ResponseWriter, r *http.Request
 // handleApprovalDetail 返回单卡（浏览器侧，只读）。
 func (h *HTTPHandler) handleApprovalDetail(w http.ResponseWriter, r *http.Request) {
 	if h.Approvals == nil {
-		respondError(w, http.StatusNotImplemented, agentgw.ErrApprovalStoreNotReady)
+		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
 		return
 	}
 	id := strings.TrimSpace(chi.URLParam(r, "id"))
 	if id == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("missing approval id"))
+		respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	a, err := h.Approvals.Get(r.Context(), h.approvalUserID(), id)
@@ -76,12 +76,12 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if h.Approvals == nil {
-		respondError(w, http.StatusNotImplemented, agentgw.ErrApprovalStoreNotReady)
+		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
 		return
 	}
 	id := strings.TrimSpace(chi.URLParam(r, "id"))
 	if id == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("missing approval id"))
+		respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	var body struct {
@@ -89,12 +89,12 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 		Note     string `json:"note"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid body"))
+		respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	decision := strings.ToLower(strings.TrimSpace(body.Decision))
 	if decision != "approve" && decision != "reject" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("decision must be approve or reject"))
+		respondApprovalCode(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	approve := decision == "approve"
@@ -166,20 +166,26 @@ func (h *HTTPHandler) notifyApprovalSettled(a agentgw.Approval) {
 	}
 }
 
+// respondApprovalCode 写 §4.1 约定的 {error, code} 形状：前端/CLI 按 code 判语义，
+// 不依赖 error 文案。审批域的所有错误响应都必须带 code。
+func respondApprovalCode(w http.ResponseWriter, status int, code string) {
+	respondJSON(w, status, map[string]any{"error": code, "code": code})
+}
+
 func respondApprovalError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, agentgw.ErrApprovalStoreNotReady):
-		respondError(w, http.StatusNotImplemented, err)
+		respondApprovalCode(w, http.StatusNotImplemented, "approval_store_not_ready")
 	case errors.Is(err, agentgw.ErrApprovalNotFound):
-		respondError(w, http.StatusNotFound, err)
+		respondApprovalCode(w, http.StatusNotFound, "approval_not_found")
 	case errors.Is(err, agentgw.ErrApprovalAlreadyDecided):
-		respondError(w, http.StatusConflict, err)
+		respondApprovalCode(w, http.StatusConflict, "approval_already_decided")
 	case errors.Is(err, agentgw.ErrApprovalExpired):
-		respondError(w, http.StatusGone, err)
+		respondApprovalCode(w, http.StatusGone, "approval_expired")
 	case errors.Is(err, agentgw.ErrPreconditionFailed):
-		respondError(w, http.StatusConflict, err)
+		respondApprovalCode(w, http.StatusConflict, "precondition_failed")
 	case errors.Is(err, agentgw.ErrUnsupportedActionKind):
-		respondError(w, http.StatusUnprocessableEntity, err)
+		respondApprovalCode(w, http.StatusUnprocessableEntity, "unsupported_action_kind")
 	default:
 		respondError(w, http.StatusInternalServerError, err)
 	}

@@ -67,6 +67,27 @@ func TestCLIApprovalListGetCancel(t *testing.T) {
 	}
 }
 
+func TestCLIApprovalWaitTimeoutPrintsLastStatus(t *testing.T) {
+	prev := approvalWaitSliceDuration
+	approvalWaitSliceDuration = 5 * time.Millisecond
+	t.Cleanup(func() { approvalWaitSliceDuration = prev })
+
+	h := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"approval":{"id":"a","status":"pending"},"timed_out":true}`))
+	}
+	client := newSessionTestClient(t, h, "")
+	var so, se strings.Builder
+	code := agentCLIApproval([]string{"wait", "a", "--timeout", "20ms"}, client, &so, &se)
+	if code != exitDenied {
+		t.Fatalf("code = %d, want %d (stderr=%s)", code, exitDenied, se.String())
+	}
+	// §4.2：超时退出码 13 且 stdout 打最后一行状态，让调用方知道卡在哪。
+	if !strings.Contains(so.String(), "pending") {
+		t.Fatalf("timeout must print last status to stdout, got %q", so.String())
+	}
+}
+
 func TestCLIApprovalWait(t *testing.T) {
 	prev := approvalWaitSliceDuration
 	approvalWaitSliceDuration = 5 * time.Millisecond
