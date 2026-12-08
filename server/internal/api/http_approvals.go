@@ -61,7 +61,7 @@ func (h *HTTPHandler) handleApprovalDetail(w http.ResponseWriter, r *http.Reques
 		respondApprovalError(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]any{"approval": a})
+	respondJSON(w, http.StatusOK, a)
 }
 
 // handleApprovalDecide 是决定入口：只接受同源浏览器。决定权来自「有浏览器页面」，
@@ -107,10 +107,22 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 	}
 	if approve {
 		executed, execErr := h.Approvals.ExecuteApproved(r.Context(), userID, id)
-		// 执行失败（含 CAS 前置条件不满足）不升级为 HTTP 错误：行内已是 failed。
-		_ = execErr
 		h.notifyApprovalSettled(executed)
-		respondJSON(w, http.StatusOK, map[string]any{"approval": executed})
+		// CAS 冲突（前置条件不再满足）在 200 里显式报错，卡本身已落 failed。
+		if errors.Is(execErr, agentgw.ErrPreconditionFailed) {
+			respondJSON(w, http.StatusOK, map[string]any{
+				"error":    "precondition_failed",
+				"code":     "precondition_failed",
+				"detail":   executed.ExecutionError,
+				"approval": executed,
+			})
+			return
+		}
+		// 目标节点错误不升级为 HTTP 错误：行内已是 failed，execution 带 HTTP 状态。
+		respondJSON(w, http.StatusOK, map[string]any{
+			"approval":  executed,
+			"execution": map[string]any{"status": executed.ExecutionStatus},
+		})
 		return
 	}
 	h.notifyApprovalSettled(decided)

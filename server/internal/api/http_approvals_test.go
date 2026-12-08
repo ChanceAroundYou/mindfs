@@ -169,3 +169,97 @@ func TestApprovalStoreNotReadyReturns501(t *testing.T) {
 		t.Fatalf("body = %s, want approval_store_not_ready", rec.Body.String())
 	}
 }
+
+// TestApprovalResponseShapesLocked 钉住 §3.1/§3.3 的响应形状：
+//   - GET /api/approvals/{id} 返回裸 Approval；
+//   - decide 成功带 execution.status；
+//   - decide 的 CAS 冲突在 200 里返回 error/code/detail + approval.status=failed；
+//   - 网关 decide 是 404 route_not_found。
+func TestApprovalResponseShapesLocked(t *testing.T) {
+	// detail: 裸 Approval
+	h, store, _ := newApprovalTestHandler(t)
+	a, err := store.Create(context.Background(), agentgw.ApprovalRequest{
+		OriginNode: "home", TargetNode: "home", ActionKind: "session.delete",
+		Payload: map[string]any{"session_key": "sess1"}, TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/approvals/"+a.ID, nil)
+	req.Host = "127.0.0.1:7433"
+	rec := httptest.NewRecorder()
+	h.handleApprovalDetail(rec, withApprovalID(req, a.ID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail status = %d, want 200", rec.Code)
+	}
+	var bare agentgw.Approval
+	if err := json.Unmarshal(rec.Body.Bytes(), &bare); err != nil {
+		t.Fatalf("detail decode bare Approval: %v (body=%s)", err, rec.Body.String())
+	}
+	if bare.ID != a.ID {
+		t.Fatalf("detail id = %q, want %q", bare.ID, a.ID)
+	}
+
+	// decide 成功带 execution.status
+	req = httptest.NewRequest(http.MethodPost, "/api/approvals/"+a.ID+"/decide", decisionBody(t, "approve", ""))
+	req.Host = "127.0.0.1:7433"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:7433")
+	rec = httptest.NewRecorder()
+	h.handleApprovalDecide(rec, withApprovalID(req, a.ID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("decide status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var ok shapedDecideResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &ok); err != nil {
+		t.Fatalf("decide decode: %v", err)
+	}
+	if ok.Approval.Status != agentgw.ApprovalExecuted || ok.Execution == nil || ok.Execution.Status != 200 {
+		t.Fatalf("decide response = %s, want executed + execution.status=200", rec.Body.String())
+	}
+
+	// CAS 冲突：unknown anchor → ErrPreconditionFailed，200 + error 体
+	h2, store2, target2 := newApprovalTestHandler(t)
+	ca, err := store2.Create(context.Background(), agentgw.ApprovalRequest{
+		OriginNode: "home", TargetNode: "home", ActionKind: "session.delete",
+		Precondition: map[string]any{"updated_at": "2026-01-01T00:00:00Z"},
+		Payload:      map[string]any{"session_key": "sess1"}, TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create CAS: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/approvals/"+ca.ID+"/decide", decisionBody(t, "approve", ""))
+	req.Host = "127.0.0.1:7433"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:7433")
+	rec = httptest.NewRecorder()
+	h2.handleApprovalDecide(rec, withApprovalID(req, ca.ID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("CAS decide status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var cas shapedDecideResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &cas); err != nil {
+		t.Fatalf("CAS decode: %v", err)
+	}
+	if cas.Error != "precondition_failed" || cas.Code != "precondition_failed" || cas.Detail == "" {
+		t.Fatalf("CAS body = %s, want error/code/detail", rec.Body.String())
+	}
+	if cas.Approval.Status != agentgw.ApprovalFailed {
+		t.Fatalf("CAS approval status = %q, want failed", cas.Approval.Status)
+	}
+	if len(target2.snapshot()) != 0 {
+		t.Fatalf("target hit despite CAS failure: %v", target2.snapshot())
+	}
+}
+
+type shapedDecideResponse struct {
+	Approval  agentgw.Approval   `json:"approval"`
+	Execution *shapedExecution   `json:"execution"`
+	Error     string             `json:"error"`
+	Code      string             `json:"code"`
+	Detail    string             `json:"detail"`
+}
+
+type shapedExecution struct {
+	Status int `json:"status"`
+}

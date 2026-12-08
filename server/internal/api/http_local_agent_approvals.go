@@ -72,7 +72,7 @@ func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.R
 			respondApprovalError(w, err)
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"approval": a})
+		respondJSON(w, http.StatusOK, a)
 	case "wait":
 		if r.Method != http.MethodGet {
 			respondError(w, http.StatusNotFound, errors.New("not found"))
@@ -92,8 +92,11 @@ func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.R
 		h.notifyApprovalSettled(a)
 		respondJSON(w, http.StatusOK, map[string]any{"approval": a})
 	default:
-		// decide 及任何未知子路径一律 404：工具面不暴露决定权。
-		respondError(w, http.StatusNotFound, errors.New("not found"))
+		// decide 及任何未知子路径一律 404 route_not_found：工具面不暴露决定权。
+		respondJSON(w, http.StatusNotFound, map[string]any{
+			"error": "route_not_found",
+			"code":  "route_not_found",
+		})
 	}
 }
 
