@@ -89,6 +89,30 @@ export function SessionCardTopBadges({
           <span style={taskAuxIconScaleStyle()}>{renderToolIcon("ask_user")}</span>
         </span>
       ) : null}
+      {session.aux_flags?.approval_waiting ? (
+        <span
+          aria-label={t("task.approval.badge")}
+          title={t("task.approval.badge")}
+          style={{ ...taskAuxBadgeStyle(true), pointerEvents: "auto" }}
+        >
+          <span style={taskAuxIconScaleStyle()}>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+              <polyline points="9 12 11 14 15 10" />
+            </svg>
+          </span>
+        </span>
+      ) : null}
       <SessionStatusBadges auxFlags={session.aux_flags} nodeColor={nodeColor} />
     </span>
   );
@@ -109,6 +133,9 @@ export function hasSessionTopBadges(session: SessionItem, isSubagent: boolean, u
     return true;
   }
   if (session.aux_flags?.ask_user_waiting) {
+    return true;
+  }
+  if (session.aux_flags?.approval_waiting) {
     return true;
   }
   return hasSessionStatusBadges(session.aux_flags);

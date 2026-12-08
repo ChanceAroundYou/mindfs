@@ -22189,11 +22189,27 @@ groups:
       - server/internal/session/manager_repoint.go
       - server/internal/session/manager_sql_statements.go
       - server/internal/session/manager_sqlite.go
+      - web/src/components/session/ActionApprovalCard.tsx
+      - web/src/components/session/actionApprovalCardView.ts
+      - web/src/components/session/useSessionViewerTimelineActions.ts
+      - web/src/services/approvals/approvalApi.ts
+      - web/src/services/approvals/approvalStore.ts
+      - web/src/app/realtimeWsApprovalHandlers.ts
+      - web/src/components/session/SessionViewerTimeline.tsx
+      - web/src/components/session/SessionCardTopBadges.tsx
+      - web/src/shared/approvalTypes.ts
+      - web/src/shared/sessionTypes.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - cli/cmd/agent_cli_approval.go
+      - internal/agentskills/skills/mindfs-ops.md
     tests:
       - server/internal/agentgw/approvals_test.go
       - server/internal/api/http_approvals_test.go
       - server/internal/api/http_approvals_notify_test.go
       - server/internal/api/http_local_agent_approvals_test.go
+      - web/tests/action-approval-card.test.mjs
+      - cli/cmd/agent_cli_approval_test.go
     anchors:
       - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:## 3.2 `decide` 工具面门禁（Review Focus #5）'
       - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:pending ──approve──▶ approved ──exec ok──▶ executed'
@@ -22204,3 +22220,7 @@ groups:
       - 'server/internal/api/http_local_agent_approvals.go:func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.Request)'
       - 'server/internal/api/appcontext_approvals.go:func (s *AppContext) notifyApprovalCreated(ctx context.Context, a agentgw.Approval) error'
       - 'server/app/approval_wiring.go:func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler)'
+      - 'web/src/services/approvals/approvalApi.ts:export function decideApproval('
+      - 'web/src/services/approvals/approvalStore.ts:export function upsertApproval(list: ActionApproval[], incoming: ActionApproval): ActionApproval[] {'
+      - 'web/src/components/session/actionApprovalCardView.ts:export function approvalCardView(status: ApprovalStatus): ApprovalCardView {'
+      - 'cli/cmd/agent_cli_approval.go:func agentCLIApproval(args []string, client *agentCLIClient, stdout, stderr io.Writer) int {'
