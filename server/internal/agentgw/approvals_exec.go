@@ -169,6 +169,23 @@ func (s *ApprovalStore) executeAction(ctx context.Context, a Approval) (int, []b
 		}
 		body, _ := json.Marshal(map[string]any{"archived": boolOf(a.Payload["archived"])})
 		return s.doNode(ctx, a, http.MethodPost, "/api/sessions/"+url.PathEscape(key)+"/archive", body)
+	case "task.cancel":
+		id := strings.TrimSpace(strOf(a.Payload["task_id"]))
+		if id == "" {
+			id = strings.TrimSpace(a.OriginTaskID)
+		}
+		if id == "" {
+			return 0, nil, errors.New("task.cancel: missing task_id")
+		}
+		rootID := strings.TrimSpace(a.TargetRootID)
+		if rootID == "" {
+			rootID = strings.TrimSpace(a.OriginRootID)
+		}
+		body, _ := json.Marshal(map[string]any{
+			"root_id": rootID,
+			"reason":  strings.TrimSpace(a.Reason),
+		})
+		return s.doNode(ctx, a, http.MethodPost, "/api/tasks/"+url.PathEscape(id)+"/cancel", body)
 	case "workflow.publish_project", "workflow.publish_global":
 		return s.doWorkflowPublish(ctx, a)
 	default:

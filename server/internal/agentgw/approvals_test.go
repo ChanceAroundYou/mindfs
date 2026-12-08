@@ -202,6 +202,52 @@ func TestApprovalExecutorCrossNodeSessionDelete(t *testing.T) {
 	}
 }
 
+// TestApprovalExecutorTaskCancel 钉住 escalate 回退路径可达的 task.cancel：
+// 批准后执行器必须 POST /api/tasks/{id}/cancel，并带上 root_id 与审批原因；
+// 任务 id 优先取 payload.task_id，缺省回退 OriginTaskID。
+func TestApprovalExecutorTaskCancel(t *testing.T) {
+	ctx := context.Background()
+	var calls []string
+	var gotBody map[string]any
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer node.Close()
+
+	st := newApprovalStore(t)
+	st.SetRouter(testRouter(t, RouterConfig{
+		PrimaryURL: "http://controller.invalid",
+		Nodes:      func() []Node { return []Node{{Name: "pc-wsl", URL: node.URL}} },
+	}))
+	a, err := st.Create(ctx, ApprovalRequest{
+		OriginNode: "home", OriginTaskID: "task_9", OriginRootID: "mindfs", TargetNode: "pc-wsl",
+		ActionKind: "task.cancel", Reason: "stop it", TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := st.Decide(ctx, "", a.ID, true, "", "browser"); err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	got, err := st.ExecuteApproved(ctx, "", a.ID)
+	if err != nil {
+		t.Fatalf("ExecuteApproved: %v", err)
+	}
+	if got.Status != ApprovalExecuted {
+		t.Fatalf("status = %q, want executed", got.Status)
+	}
+	if len(calls) != 1 || calls[0] != "POST /api/tasks/task_9/cancel" {
+		t.Fatalf("target calls = %v, want one POST /api/tasks/task_9/cancel", calls)
+	}
+	if gotBody["root_id"] != "mindfs" || gotBody["reason"] != "stop it" {
+		t.Fatalf("cancel body = %v, want root_id=mindfs reason=stop it", gotBody)
+	}
+}
+
 // TestApprovalExecutorRejectsUnknownActionKind 钉住 fail-closed：未知 action_kind
 // 不触达任何目标，直接 failed + ErrUnsupportedActionKind。
 func TestApprovalExecutorRejectsUnknownActionKind(t *testing.T) {

@@ -22302,7 +22302,7 @@ groups:
       - cli/cmd/agent_cli_approval.go
       - internal/agentskills/skills/mindfs-ops.md
     tests:
-      # approvals_test.go — 钉住审批账本状态机、过期拒绝执行、惰性过期行 decide 仍映射 ErrApprovalExpired(410)
+      # approvals_test.go — 钉住审批账本状态机、过期拒绝执行、惰性过期行 decide 仍映射 ErrApprovalExpired(410)、task.cancel 执行器（POST /api/tasks/{id}/cancel，task_id/root_id 回退 Origin）
       - server/internal/agentgw/approvals_test.go
       - server/internal/api/http_approvals_test.go
       - server/internal/api/http_approvals_notify_test.go
