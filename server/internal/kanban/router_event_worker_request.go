@@ -54,13 +54,17 @@ func (s *Service) AppendWorkerRequestEvent(
 		requestID = newID("wreq")
 	}
 	now := time.Now().UTC()
+	instanceKey := RouterEventWorkerRequestInstanceKey(requestID)
 	event, inserted, err := NewRouterStore(store.db).InsertEvent(ctx, RouterEvent{
-		ID:             newID("revt"),
-		RootID:         rootID,
-		TaskID:         taskID,
-		RunID:          strings.TrimSpace(runID),
-		Kind:           RouterEventWorkerRequest,
-		InstanceKey:    RouterEventWorkerRequestInstanceKey(requestID),
+		ID:          newID("revt"),
+		RootID:      rootID,
+		TaskID:      taskID,
+		RunID:       strings.TrimSpace(runID),
+		Kind:        RouterEventWorkerRequest,
+		InstanceKey: instanceKey,
+		// ConsumeRouterEvents 会跳过没有确定性 turn id 的事件；缺了它整条
+		// fire-and-yield 升级在协调模式下静默丢失。用 requestID 派生，重试幂等。
+		TurnID:         routerEventTurnID(requestID, RouterEventWorkerRequest, instanceKey),
 		UserActivityID: strings.TrimSpace(userActivityID),
 		PayloadJSON:    string(raw),
 		Status:         RouterEventPending,
@@ -93,21 +97,36 @@ func (s *Service) AppendWorkerRequestEvent(
 	return event, nil
 }
 
+// WorkerEscalationFallbackReason reports why a worker request cannot be handed
+// to the coordinate router; empty means it can. The gateway may pass either the
+// bare router action ("retry_node") or its namespaced form
+// ("task.retry_node").
+func (s *Service) WorkerEscalationFallbackReason(rootID, requestedAction string) string {
+	if s == nil {
+		return "router_not_coordinate"
+	}
+	config := s.RouterConfig()
+	if config.ModeForRoot(rootID) != RouterModeCoordinate {
+		return "router_not_coordinate"
+	}
+	if supervisionIsWriteAction(workerEscalationRouterAction(requestedAction)) &&
+		config.Supervision.Normalized().Mode != RouterSupervisionOn {
+		return "router_supervision_disabled"
+	}
+	return ""
+}
+
 // WorkerEscalationCoordinate reports whether this worker request can be handed
 // to the coordinate router: the root must be in coordinate mode, and actions
 // that need supervision additionally require supervision to be on.
 func (s *Service) WorkerEscalationCoordinate(rootID, requestedAction string) bool {
-	if s == nil {
-		return false
-	}
-	config := s.RouterConfig()
-	if config.ModeForRoot(rootID) != RouterModeCoordinate {
-		return false
-	}
-	if supervisionIsWriteAction(RouterActionKind(strings.TrimSpace(requestedAction))) {
-		return config.Supervision.Normalized().Mode == RouterSupervisionOn
-	}
-	return true
+	return s.WorkerEscalationFallbackReason(rootID, requestedAction) == ""
+}
+
+// workerEscalationRouterAction accepts both "retry_node" and the gateway's
+// "task.retry_node" spelling and returns the router action kind.
+func workerEscalationRouterAction(requestedAction string) RouterActionKind {
+	return RouterActionKind(strings.TrimPrefix(strings.TrimSpace(requestedAction), "task."))
 }
 
 // wakeWorkerRequestRouter hands the request to this root's coordinate router.

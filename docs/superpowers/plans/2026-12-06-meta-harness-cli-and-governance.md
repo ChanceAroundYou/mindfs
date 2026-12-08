@@ -652,6 +652,25 @@ Validated against `ValidateWorkflowDefinitionForAuthoring` (`server/internal/kan
 
 - **2026-12-07（`lead_kickoff`，Scope: `G-WQ`）**：已将 `task-161`（含 M1 `G-WI` 与 M2 `G-WN`）无冲突 rebase 至 `main`（`4a8a1212`），领取独立组号 `G-WQ` 并完成 M3 关联包基线核验（`agentgw`/`kanban`/`cli/cmd`/`agentskills` 全绿，`api` 记录 `main` 存量 `workspace.go` 506 行超线与 M2 测试一次 TempDir 清理抖动），并将 Task 9–12 锁定接口契约与 `exec_core`/`exec_surface` 拆分写入 `docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md`。
 
+### M3 复核记录（2026-12-08，Scope: G-WQ）
+
+审计范围：M3 核心 `0f591b9d`、`a11d76a8`、`a37391ca`，表层 `c21fd301`、`817ee26b`，对照 `2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md` 与 §Review Focus 复核 Task 9–11。
+
+- **通过项**：
+  1. **策略矩阵（Task 9）**：chat 两层、worker 三层、headless/schedule/未知角色 fail-closed 均已按 §5.6 落地；退出码 10/11/12/13 与 `action_status` 一一对应；worker `--confirm --reason` 审计与跨任务/跨节点/跨会话升级有测试钉住（`agentgw/policy_test.go`）。
+  2. **Review Focus #4（worker 令牌缺失 → headless fail-closed / 任务会话 409）**：直达网关无令牌返回 401；`session send` 到任务绑定会话返回 `409 target_is_task_session`，由 `http_session_message_sender_test.go` 钉住。
+  3. **CLI（Task 11）**：`task`/`workflow`/`schedule` 子命令与 `--root/--node/--json/--confirm/--reason` 透传正确，治理指引与退出码映射有测试。
+
+- **修复项（均严格 TDD，先观察 RED 再实现）**：
+  1. **`AppendWorkerRequestEvent` 缺确定性 `TurnID`**：`ConsumeRouterEvents` 直接跳过无 turn id 的事件（`router_coordinate.go` 的 `missing deterministic turn id`），fire-and-yield 升级在 coordinate 模式下**从未到达 Router**。修复：按 `requestID` 派生 `routerEventTurnID(requestID, worker_request, instanceKey)`，重试幂等。RED 证据：去掉该字段后消费计数变成 `Skipped:1`。
+  2. **升级回退原因恒为 `router_not_coordinate`**：supervision 关闭时也报错因，误导调用方。新增 `Service.WorkerEscalationFallbackReason(rootID, action)`，区分 `router_not_coordinate` 与 `router_supervision_disabled`，并接受裸动作与 `task.` 前缀两种写法；`WorkerEscalationCoordinate` 委托给它；`/local/api/agent/tasks/{id}/escalate` 的 202 与 501 两个分支都改用真实原因。
+  3. **worker_request 带 RunID 时丢失节点证据**：`attachRouterEventEvidence` 无条件按「无 Run」处理。改为仅在 `RunID == ""` 时跳过，否则走默认节点证据路径。
+  4. **Router 对 worker_request 触发无 Leader 授权**：`RouteDecisionOrigin` 的已知触发集合不含 `RouterTriggerWorkerRequest`，导致 `create_approval` 的 `plan_mutation` 被团队角色门判为 `role="unknown"` 而失败。把 `worker_request` 列为平台触发（等同巡检），Router 以 Leader 身份裁决；工作者诉求本身不构成授权。
+
+- **同轮收尾**：按 `check-upstream` 红项补齐 `docs/upstream-customizations.yaml` 的 `G-WN` 空占位为完整登记（文件/测试/锚点与 M2 交付一致），`make check-upstream` 全绿。
+
+- **存量问题（非本轮引入，未修）**：`server/app/workspace.go` 506 行超 500 硬线（`main` 上 `71225faf` 引入），`api` 包的 `TestAllGoFilesStayBelowTheHardLine` 因此红；`kanban` 全量测试偶发 TempDir/sqlite 抖动，单跑或重跑即过。
+
 ---
 
 ## Milestone 4: Unified Action Approval Ledger & Frontend Chat Confirmation Card (KT-4)
