@@ -26,6 +26,10 @@ const agentCLIUsage = `usage:
   mindfs root remove <path>        移除项目根
   mindfs skill list                列出内嵌 Skill
   mindfs skill show <name>         读取内嵌 Skill 全文
+  mindfs session <sub> ...         会话发现/互聊/维护（session --help 看子命令）
+  mindfs task <sub> ...            任务查询/留言/推进/escalate（task --help 看子命令）
+  mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）
+  mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录`
 
 // runAgentCLICommand 把 Meta-Harness CLI 接进 handleCLICommands 的既有约定：
@@ -70,7 +74,7 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 		return "", nil, false
 	}
 	switch args[i] {
-	case "whoami", "status", "skill", "node", "nodes", "root", "roots":
+	case "whoami", "status", "skill", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule":
 		rest = make([]string, 0, len(args)-1)
 		rest = append(rest, args[:i]...)
 		rest = append(rest, args[i+1:]...)
@@ -85,13 +89,15 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 	switch arg {
 	case "--json", "--json=true", "--json=false":
 		return i + 1, true
-	case "--node", "--root", "--user", "--caller-token", "--addr":
+	case "--confirm":
+		return i + 1, true
+	case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
 		if i+1 < len(args) {
 			return i + 2, true
 		}
 		return i, false
 	}
-	for _, prefix := range []string{"--node=", "--root=", "--user=", "--caller-token=", "--addr="} {
+	for _, prefix := range []string{"--node=", "--root=", "--user=", "--caller-token=", "--addr=", "--reason="} {
 		if strings.HasPrefix(arg, prefix) {
 			return i + 1, true
 		}
@@ -115,7 +121,9 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 			g.jsonSet, g.jsonVal = true, true
 		case "--json=false":
 			g.jsonSet, g.jsonVal = true, false
-		case "--node", "--root", "--user", "--caller-token", "--addr":
+		case "--confirm":
+			g.confirm = true
+		case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
 			if i+1 >= len(args) {
 				return g, nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value", arg)}
 			}
@@ -133,7 +141,7 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 }
 
 func splitLongFlagKV(arg string) (string, string, bool) {
-	for _, key := range []string{"--node", "--root", "--user", "--caller-token", "--addr"} {
+	for _, key := range []string{"--node", "--root", "--user", "--caller-token", "--addr", "--reason"} {
 		if strings.HasPrefix(arg, key+"=") {
 			return key, arg[len(key)+1:], true
 		}
@@ -153,6 +161,8 @@ func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
 		g.callerToken = val
 	case "--addr":
 		g.addr = val
+	case "--reason":
+		g.reason = val
 	}
 }
 
@@ -180,6 +190,14 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 		return agentCLIRoots(verb, rest, client, stdout, stderr), nil
 	case "skill":
 		return agentCLISkill(rest, client.wantsJSON, stdout, stderr), nil
+	case "session":
+		return agentCLISession(rest, client, stdout, stderr), nil
+	case "task":
+		return agentCLITask(rest, client, stdout, stderr), nil
+	case "workflow":
+		return agentCLIWorkflow(rest, client, stdout, stderr), nil
+	case "schedule":
+		return agentCLISchedule(rest, client, stdout, stderr), nil
 	default:
 		return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("unknown mindfs command %q\n%s", verb, agentCLIUsage)}), nil
 	}

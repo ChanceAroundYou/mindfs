@@ -176,6 +176,10 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if err := validateSingleTurnAction(actions, action.Kind); err != nil {
 				return err
 			}
+		case RouterActionCreateApproval:
+			if err := validateCreateApprovalAction(brief, action); err != nil {
+				return err
+			}
 		case RouterActionFinishWorktree:
 			switch action.FinishMode {
 			case "begin", "teardown":

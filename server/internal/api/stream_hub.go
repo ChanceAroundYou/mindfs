@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"mindfs/server/internal/notify"
+	"mindfs/server/internal/session"
 )
 
 type StreamHub struct {
@@ -23,7 +24,13 @@ type StreamHub struct {
 	// completions 是完成补发账本（见 stream_hub_completions.go）。它不参与 pending 状态，
 	// 只是「已经跑完的会话」的短历史，用来给长时间离线的客户端补提醒。
 	completions *completionRing
+	// turnWaiters 是按 request_id 索引的回合等答单元（见 stream_hub_turns.go）。
+	turnWaiters map[string]*turnWaitEntry
 }
+
+// turnWaitTTL 是终态结果在内存里保留的时长：快回合可能在调用方开始轮询前就已
+// 结束，保留窗口让迟到的 waiter 仍能命中结果。
+const turnWaitTTL = 30 * time.Minute
 
 func NewStreamHub() *StreamHub {
 	return &StreamHub{
@@ -34,6 +41,7 @@ func NewStreamHub() *StreamHub {
 		pendingSessions: make(map[string]*SessionPendingState),
 		replayStates:    make(map[string]*ClientReplayState),
 		completions:     newCompletionRing(),
+		turnWaiters:     make(map[string]*turnWaitEntry),
 	}
 }
 
@@ -395,9 +403,14 @@ func (h *StreamHub) BroadcastSessionUserMessageAt(
 	userTurnID string,
 	excludeClientID string,
 	queued bool,
+	sender ...*session.ExchangeSender,
 ) string {
-	pendingUser, turnID := h.setPendingUserAt(rootID, sessionKey, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID)
-	resp := buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, pendingUser.Timestamp, queued, userExchangeSeq, turnID)
+	var env *session.ExchangeSender
+	if len(sender) > 0 {
+		env = sender[0]
+	}
+	pendingUser, turnID := h.setPendingUserAt(rootID, sessionKey, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, env)
+	resp := buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, pendingUser.Timestamp, queued, userExchangeSeq, turnID, env)
 	for _, clientID := range h.GetSessionClientIDs(sessionKey, false) {
 		if excludeClientID != "" && clientID == excludeClientID {
 			continue

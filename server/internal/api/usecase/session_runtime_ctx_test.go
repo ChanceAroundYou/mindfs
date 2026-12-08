@@ -316,3 +316,69 @@ func TestACPReinjectsFreshTokenAfterDaemonRestart(t *testing.T) {
 		t.Fatalf("fresh tok2 resolve = %+v ok=%v", id, ok)
 	}
 }
+
+func TestRuntimeCallerIdentityPopulatesAgentAndReplacesOnSwitch(t *testing.T) {
+	reg := agentgw.NewCallerRegistry()
+	s := newRuntimeTestService(reg)
+	manager := session.NewManager(fs.NewRootInfo("mindfs", "mindfs", t.TempDir()))
+	current := &session.Session{Key: "sess-switch"}
+
+	// First turn on codex stamps Agent="codex" into CallerIdentity.
+	instr := s.UserAgentDeveloperInstructions(current.Key, "mindfs", "", "codex")
+	codexTok := tokenAfterCallerFlag(t, instr)
+	id1, ok := reg.Resolve(codexTok)
+	if !ok || id1.Agent != "codex" {
+		t.Fatalf("codex identity = %+v ok=%v, want Agent=codex", id1, ok)
+	}
+
+	// Switching the session to ACP (antigravity) must replace the stale codex
+	// token deterministically and stamp Agent="antigravity" into the new token.
+	reg.SetSessionInboundHop(current.Key, 2)
+	prompt := s.BuildPrompt(BuildPromptInput{
+		Session:               current,
+		Manager:               manager,
+		Agent:                 "antigravity",
+		Message:               "switch turn",
+		RuntimeInUserPrompt:   true,
+		RuntimeTokenRefreshed: !s.HasLiveRuntimeToken(current.Key, "mindfs", "", "antigravity"),
+	})
+	acpTok := tokenAfterCallerFlag(t, prompt)
+	if acpTok == codexTok {
+		t.Fatalf("agent switch reused stale codex token")
+	}
+	if _, ok := reg.Resolve(codexTok); ok {
+		t.Fatalf("stale codex token still resolves after agent switch")
+	}
+	id2, ok := reg.Resolve(acpTok)
+	if !ok || id2.Agent != "antigravity" {
+		t.Fatalf("acp identity = %+v ok=%v, want Agent=antigravity", id2, ok)
+	}
+	if hop := reg.SessionInboundHop(current.Key); hop != 2 {
+		t.Fatalf("inbound hop = %d, want 2 preserved", hop)
+	}
+	if !s.HasLiveRuntimeToken(current.Key, "mindfs", "", "antigravity") {
+		t.Fatalf("HasLiveRuntimeToken should be true for antigravity after switch")
+	}
+}
+
+func TestEnsureAgentSessionSkipsPremintForPromptInjectedACP(t *testing.T) {
+	reg := agentgw.NewCallerRegistry()
+	s := newRuntimeTestService(reg)
+	manager := session.NewManager(fs.NewRootInfo("mindfs", "mindfs", t.TempDir()))
+	current := &session.Session{Key: "acp-retry"}
+
+	// ACP does not support DeveloperInstructions (supportsDevInstr == false),
+	// so ensureAgentSession must NOT pre-mint a caller token before BuildPrompt
+	// runs; otherwise a failed open would suppress post-restart re-injection.
+	if tok := s.openSessionCallerToken(current, manager, "antigravity", false); tok != "" {
+		t.Fatalf("openSessionCallerToken(supportsDevInstr=false) = %q, want empty", tok)
+	}
+	if s.HasLiveRuntimeToken(current.Key, "mindfs", "", "antigravity") {
+		t.Fatalf("ACP open must not pre-populate registry before BuildPrompt")
+	}
+	// Claude/Codex (supportsDevInstr == true) still receives a token with Agent set.
+	claudeTok := s.openSessionCallerToken(current, manager, "claude", true)
+	if id, ok := reg.Resolve(claudeTok); !ok || id.Agent != "claude" {
+		t.Fatalf("openSessionCallerToken(claude) resolved = %+v ok=%v, want Agent=claude", id, ok)
+	}
+}

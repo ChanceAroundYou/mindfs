@@ -19,3 +19,23 @@ func (rs *RouterService) taskStore() *TaskStore {
 	}
 	return store
 }
+
+// SetApprovalCreator 装配 L3 审批落库端口（生产在 M4 Task 13 接入）。
+func (s *Service) SetApprovalCreator(creator ApprovalCreator) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.approvalCreator = creator
+	s.mu.Unlock()
+}
+
+// ApprovalCreator 返回已装配的 L3 审批落库端口；nil 表示尚未接入。
+func (s *Service) ApprovalCreator() ApprovalCreator {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.approvalCreator
+}

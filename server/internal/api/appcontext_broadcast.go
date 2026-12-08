@@ -190,9 +190,9 @@ func (s *AppContext) SetSessionPendingReply(rootID, sessionKey, sessionTitle, mi
 
 // BroadcastSessionUserMessageAt 广播用户消息并置该会话 pending，返回回合 mindfs_id。
 // 与 SetSessionPendingReply 同理：返回的 id 是收尾时唯一能定位「这一轮」的凭据。
-func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string) string {
+func (s *AppContext) BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, userExchangeSeq int, userTurnID string, sender ...*session.ExchangeSender) string {
 	s.ClearTaskAuxFlagsForSession(rootID, sessionKey)
-	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false)
+	turnID := s.GetSessionStreamHub().BroadcastSessionUserMessageAt(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService, planMode, content, timestamp, userExchangeSeq, userTurnID, "", false, sender...)
 	subSession, taskSession := s.sessionTurnOrigin(rootID, sessionKey)
 	s.GetSessionStreamHub().SetPendingTurnOrigin(sessionKey, turnID, subSession, taskSession)
 	return turnID
@@ -228,11 +228,29 @@ func (s *AppContext) BroadcastSessionUpdate(rootID, sessionKey string, update ag
 	s.updateTaskAuxFlagsFromEvent(rootID, sessionKey, event)
 	s.updateSessionAwaitingFromEvent(rootID, sessionKey, event)
 	s.notifyAskUserIfNeeded(rootID, sessionKey, event)
+	s.markTurnAwaitingUserFromEvent(rootID, sessionKey, event)
 	s.recordTaskQuestionFromEvent(rootID, sessionKey, event)
 	// 输出水位（W3-1）：这个函数是所有 harness 帧的必经之路，也是唯一能证明
 	// 「这一轮真的还在产出」的地方（会话探针只能证明进程还在回包）。
 	s.noteSessionTurnOutput(rootID, sessionKey)
 	s.GetSessionStreamHub().BroadcastSessionStream(rootID, sessionKey, event)
+}
+
+// markTurnAwaitingUserFromEvent wakes any request_id waiting on this session
+// when an ask_user question arrives, so `session send --wait` returns
+// status:awaiting_user with the question instead of blocking the whole slice.
+func (s *AppContext) markTurnAwaitingUserFromEvent(rootID, sessionKey string, event *StreamEvent) {
+	if s == nil || event == nil {
+		return
+	}
+	toolCall, ok := event.Data.(agenttypes.ToolCall)
+	if !ok || toolCall.Kind != agenttypes.ToolKindAskUser {
+		return
+	}
+	if _, awaiting, ok := askUserStreamEvent(event); !ok || !awaiting {
+		return
+	}
+	s.GetSessionStreamHub().MarkTurnAwaitingUser(rootID, sessionKey, askUserSummary(toolCall))
 }
 
 func (s *AppContext) BroadcastSessionError(rootID, sessionKey, message string) {

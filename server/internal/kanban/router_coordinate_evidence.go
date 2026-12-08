@@ -13,9 +13,17 @@ import (
 // 只读工具（如 router_inspect_run）不在 actions 里，保持可用。
 func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	for _, action := range actions {
+		if brief != nil && brief.Trigger.Kind == RouterTriggerWorkerRequest {
+			// worker_request 就是 Worker 请 Router 裁决这类越界写；其它运行期
+			// 事件仍按原白名单拒绝。
+			switch action.Kind {
+			case RouterActionDeliver, RouterActionSaveWorkflow, RouterActionSkipNode, RouterActionSetNodeModel:
+				continue
+			}
+		}
 		switch action.Kind {
 		case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,
-			RouterActionRecordAcceptance:
+			RouterActionRecordAcceptance, RouterActionCreateApproval:
 			// complete_task / record_acceptance 不属于监管动作：事件回合（例如
 			// run_settled / completion_blocked）本来就是收尾时机，不该要求
 			// supervision 观测块。

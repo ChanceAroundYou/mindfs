@@ -87,3 +87,24 @@ func TestCallerRegistryRevokeSession(t *testing.T) {
 		t.Fatal("token should be gone after RevokeSession")
 	}
 }
+
+func TestCallerRegistryReplaceSessionTokenPreservesInboundHop(t *testing.T) {
+	reg := NewCallerRegistry()
+	oldTok := reg.Issue(CallerIdentity{UserID: "u1", SessionKey: "sess-a", Role: RoleChat, Agent: "claude"})
+	reg.SetSessionInboundHop("sess-a", 3)
+
+	newTok := reg.ReplaceSessionToken(CallerIdentity{UserID: "u1", SessionKey: "sess-a", Role: RoleChat, Agent: "antigravity"})
+	if newTok == "" || newTok == oldTok {
+		t.Fatalf("ReplaceSessionToken = %q, want fresh token != %q", newTok, oldTok)
+	}
+	if _, ok := reg.Resolve(oldTok); ok {
+		t.Fatal("old token must be revoked after ReplaceSessionToken")
+	}
+	gotTok, gotID, ok := reg.TokenForSession("sess-a")
+	if !ok || gotTok != newTok || gotID.Agent != "antigravity" {
+		t.Fatalf("TokenForSession = (%q, %+v, %v), want (%q, agent=antigravity, true)", gotTok, gotID, ok, newTok)
+	}
+	if hop := reg.SessionInboundHop("sess-a"); hop != 3 {
+		t.Fatalf("SessionInboundHop = %d, want 3 preserved across token replace", hop)
+	}
+}

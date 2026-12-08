@@ -14,7 +14,9 @@ import (
 	"mindfs/server/internal/session"
 )
 
-func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
+func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr error) {
+	completion := newTurnCompletion(in)
+	defer func() { completion.finish(retErr) }()
 	if err := s.ensureRegistry(); err != nil {
 		return err
 	}
@@ -34,6 +36,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	if err != nil {
 		return err
 	}
+	defer s.bindInboundTurnHop(in.Key, in.Sender)()
 	s.observeHygieneTurnStart(in, current)
 	if in.PlanMode != nil && current.PlanMode != *in.PlanMode {
 		if err := manager.UpdatePlanMode(ctx, current, *in.PlanMode); err != nil {
@@ -82,7 +85,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	if seq, reuseID, ok := reuseUserTurnIdentity(in); ok {
 		userExchangeSeq, turnID = seq, reuseID
 	} else {
-		userExchangeSeq, turnID, err = persistUserTurnExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp)
+		userExchangeSeq, turnID, err = persistUserTurnExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp, in.Sender)
 	}
 	if err != nil {
 		log.Printf("[session] persist.user.error root=%s session=%s agent=%s err=%v", in.RootID, in.Key, in.Agent, err)
@@ -146,10 +149,10 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 			return errors.New("router session requires developer instructions and tool policy")
 		}
 	} else if supportsDevInstr {
-		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID)
+		developerInstructions = s.UserAgentDeveloperInstructions(current.Key, manager.Root().ID, current.TaskID, in.Agent)
 		includeReplyTipsInUserMessage = false
 	}
-	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr)
+	runtimeTokenRefreshed := s.needsRuntimeTokenRefresh(current, manager, !supportsDevInstr, in.Agent)
 	sess, agentCtxSeq, err := s.ensureAgentSession(turnCtx, agentPool, manager, current, in.Agent, in.Model, in.Mode, in.Effort, in.FastService, rootAbs, developerInstructions, in.ConfigDir, in.Tools, in.ToolPolicy)
 	if err != nil {
 		return err
@@ -169,6 +172,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		JustCompacted:                 sessionJustCompacted(turnCtx, manager, current),
 		RuntimeInUserPrompt:           !supportsDevInstr,
 		RuntimeTokenRefreshed:         runtimeTokenRefreshed,
+		Sender:                        in.Sender,
 	})
 	turnState := &turnStreamState{}
 	// tail 在首轮落盘之后安装：它把这之后到达的续跑更新追加进同一轮的块流。
@@ -463,6 +467,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 		return err
 	}
 	turnContent, rawAux := turnState.snapshot()
+	completion.record(agentSeq, turnContent)
 	persistedAux := dedupeExchangeAuxBuffer(rawAux)
 	for i := range persistedAux {
 		persistedAux[i].Seq = agentSeq
@@ -491,6 +496,5 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) error {
 	if err := manager.UpdateAgentState(persistCtx, current, in.Agent, linesBeforeThisTurn+2, sess.SessionID()); err != nil {
 		return err
 	}
-
 	return s.finishSendTurn(in, current, sendErr, lastContextWindow)
 }

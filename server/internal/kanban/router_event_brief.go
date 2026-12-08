@@ -55,6 +55,9 @@ var routerEventBriefPayloadKeys = []string{
 	// 任务级巡检（turn_stalled / task_orphaned）与重启恢复（turn_interrupted）：
 	// 现场事实 —— 停滞了多久、最后一次产出是什么时候、探针是否仍报在回复。
 	"last_output_at", "stalled_for_ms", "replying", "open_nodes",
+	// Worker 升级（worker_request）：哪个 Worker 会话、要做什么、目标与参数。
+	// 缺了这些键，正常升级会被误标 truncated: true。
+	"worker_session_key", "requested_action", "target", "params",
 }
 
 // routerEventBriefProducerKeys 是生产端自己写进事件载荷、但不进 brief 的键：
@@ -378,6 +381,9 @@ func routerEventRunStatus(kind RouterEventKind) string {
 		return "turn_heartbeat"
 	case RouterEventTurnInterrupted:
 		return "turn_interrupted"
+	case RouterEventWorkerRequest:
+		// Worker 升级不属于任何 Run；独立取值，避免被读成缺失 Run。
+		return "worker_request"
 	case RouterEventTaskOrphaned:
 		return "orphaned"
 	default:

@@ -101,6 +101,13 @@ type HTTPHandler struct {
 	CallerRegistry *agentgw.CallerRegistry
 	// AgentRouter 是本机网关的跨节点/控制面出口。nil = 相关端点返回 503。
 	AgentRouter *agentgw.Router
+	// ApprovalCreator 打开 L3 审批卡；nil 时 L3 请求 fail-closed 501。
+	// M3 测试注入 fake；M4 Task 13 接 SQLite ApprovalStore。
+	ApprovalCreator kanban.ApprovalCreator
+
+	// MaxHopDepth 覆盖跨节点 agent 消息的防环跳数上限（CUSTOM(M2)）。
+	// 0 = 用 agentgw.DefaultMaxHopDepth；超过 MaxConfiguredHopDepth 时夹紧。
+	MaxHopDepth int
 
 	// 同步通道的 nonce 缓存：懒初始化，只有配了 token 的节点才会用到。
 	// 单次初始化是为了让 Routes 之外构造的 handler（测试、装配）也共享同一份缓存，

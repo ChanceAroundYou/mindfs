@@ -3,6 +3,8 @@ package api
 import (
 	"strings"
 	"time"
+
+	"mindfs/server/internal/session"
 )
 
 func buildSessionStreamResponse(rootID, sessionKey string, event *StreamEvent) WSResponse {
@@ -98,7 +100,7 @@ func buildSlashCommandDoneResponse(rootID, sessionKey, command, requestID string
 	}
 }
 
-func buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, queued bool, userExchangeSeq int, mindfsID string) WSResponse {
+func buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionName, agentName, model, modelDisplayName, mode, effort, fastService string, planMode bool, content string, timestamp time.Time, queued bool, userExchangeSeq int, mindfsID string, sender ...*session.ExchangeSender) WSResponse {
 	queueState := "active"
 	if queued {
 		queueState = "dequeued"
@@ -140,6 +142,10 @@ func buildSessionUserMessageResponse(rootID, sessionKey, sessionType, sessionNam
 	}
 	if strings.TrimSpace(mindfsID) != "" {
 		exchangePayload["mindfs_id"] = strings.TrimSpace(mindfsID)
+	}
+	// 跨节点 agent 互聊来源信封（CUSTOM(M2)）：人类 UI 无 sender，不下发。
+	if len(sender) > 0 && sender[0] != nil {
+		exchangePayload["sender"] = sender[0]
 	}
 	return WSResponse{
 		Type: "session.user_message",

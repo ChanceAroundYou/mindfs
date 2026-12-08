@@ -17,15 +17,16 @@ description: 会话发现、创建与跨节点互聊：--wait 语义、任务会
 - `mindfs session send <key> <message>`：给会话留言。
 - `mindfs session diagnose <key>`：会话卡住 / 无响应时的取证。
 
-维护动作：`fork`、`compact`、`archive`、`delete`、`repoint`——都会打印影响面，
-删除类高危动作默认进用户确认卡（退出码 12）。
+维护动作：`fork`（要 `--seq N`）、`compact`、`archive`（`--unarchive` 取消）、
+`delete`、`repoint`。`delete` / `archive` 影响共享状态：执行前先向用户确认。
 
 ## 跨节点互聊
 
 - 目标在别的节点：`mindfs --node <name> session send <key> "..."`。
 - 异步（默认）：立即返回 `request_id`，退出码 0；对方稍后处理。
-- 同步：加 `--wait`（默认 5m，上限 30m）阻塞到对方终态。
-  - `status:"running"` 继续等；`completed` 带 `reply_text`；
+- 同步：加 `--wait`（`--timeout` 默认 5m，上限 30m）阻塞到对方终态。
+  - `status:"running"` 继续等（CLI 按 20s 分片轮询）；`completed` 带 `reply_text`，退 0；
+  - `failed` / `cancelled` 退 1；总预算耗尽退 13；
   - `awaiting_user` 退出码 13：对方在等你，把问题带回用户。
 - 来源会标注成 `[AGENT_MESSAGE from=<node>/<session>]`，对方能看到你是谁。
 

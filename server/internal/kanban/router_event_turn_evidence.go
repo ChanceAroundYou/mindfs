@@ -24,6 +24,9 @@ func attachRouterEventEvidence(ctx context.Context, store *TaskStore, evidence *
 	case routerEventHealthKind(event.Kind):
 		// 巡检/恢复事件同样没有 Run：证据是载荷里的水位与会话状态。
 		evidence.Unverified = append(evidence.Unverified, routerEventHealthUnverified(event)...)
+	case event.Kind == RouterEventWorkerRequest:
+		// Worker 升级没有 Run：动作/目标/理由都在事件载荷里，节点段留空，
+		// 不写「run 不存在」这种误导项。
 	default:
 		run, err := store.WorkflowRunByID(ctx, event.RunID)
 		if err != nil || run == nil {

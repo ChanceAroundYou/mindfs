@@ -1,5 +1,6 @@
 import React from "react";
 import { AttachmentImage } from "./AttachmentImage";
+import { AgentSenderBadge } from "./AgentSenderBadge";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { renderToolIcon } from "../stream/toolCallIcons";
 
@@ -22,6 +23,8 @@ export function SessionViewerUserMessage(props: any) {
     minWidth: 0,
   }}
 >
+  {/* CUSTOM(G-WN)：跨节点 agent 留言的来源徽标；人类消息无 sender，不渲染。 */}
+  {item?.sender ? <AgentSenderBadge sender={item.sender} /> : null}
   {hasRichUserAttachments ? (
     <div
       style={{

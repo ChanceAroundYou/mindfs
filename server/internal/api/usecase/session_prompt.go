@@ -24,11 +24,11 @@ func (s *Service) BuildPrompt(in BuildPromptInput) string {
 	if in.RuntimeInUserPrompt && in.Manager != nil && in.Session != nil &&
 		in.Session.Type != session.TypeRouter &&
 		(in.IsInitial || in.JustCompacted || in.RuntimeTokenRefreshed || switchReadLines(in) > 0) {
-		if preamble := s.RuntimePreambleForSession(in.Session.Key, in.Manager.Root().ID, in.Session.TaskID); preamble != "" {
+		if preamble := s.RuntimePreambleForSession(in.Session.Key, in.Manager.Root().ID, in.Session.TaskID, in.Agent); preamble != "" {
 			prompt += "\n\n" + preamble + "\n"
 		}
 	}
-	return prependSwitchHint(in, prompt)
+	return prependAgentSenderPrefix(prependSwitchHint(in, prompt), in.Sender)
 }
 
 // switchReadLines counts the session lines the current agent has not read yet.

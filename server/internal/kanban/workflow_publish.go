@@ -111,8 +111,29 @@ func (s *WorkflowStore) WorkflowExists(ctx context.Context, workflowID string) (
 	return workflowKnownLocked(f, workflowID), nil
 }
 
-// workflowPublishNeedsApproval 是两档判据的唯一实现：目录里已有的条目（改已有）
-// 与全局条目都要人批准；只有「项目级 + 新条目」可以自由固化。
+// HasPublishedVersions 报告该 workflow 是否已有任一已发布版本。草稿不算：
+// draft-first 发布流程里，Agent 先落草稿，项目级首发仍然是免批的。
+func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID string) (bool, error) {
+	workflowID = strings.TrimSpace(workflowID)
+	if workflowID == "" {
+		return false, errors.New("workflow id required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return false, err
+	}
+	for _, v := range f.Versions {
+		if v != nil && v.WorkflowID == workflowID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// workflowPublishNeedsApproval 是两档判据的唯一实现：全局条目与「已有发布版本
+// 的覆盖发布」都要人批准；项目级首发（即使草稿已存在）可以自由固化。
 func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {
 	if store == nil {
 		return false, errors.New("workflow control-plane store unavailable")
@@ -120,7 +141,7 @@ func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req
 	if req.Scope == WorkflowScopeGlobal {
 		return true, nil
 	}
-	return store.WorkflowExists(ctx, req.WorkflowID)
+	return store.HasPublishedVersions(ctx, req.WorkflowID)
 }
 
 // commitWorkflowPublish 真正写控制面：CAS 住请求时看到的草稿 revision，写图，

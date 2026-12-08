@@ -32,7 +32,8 @@ func RouterEventTurnInstanceKey(turnID string) string {
 func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
 	case RouterEventDirectStalled, RouterEventCompletionBlocked, RouterEventTurnSettled,
-		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted:
+		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
+		RouterEventWorkerRequest:
 		return true
 	default:
 		return false
@@ -353,6 +354,9 @@ func eventTurnBudgetSkip(ctx context.Context, store *TaskStore, event RouterEven
 		// 的事故，算进去会让「入口 1 轮 + 自动重开 3 次」的第 3 次被静默跳过，
 		// 用户看到的仍是「跑了一半就没了」且没有任何解释。
 		return "", nil
+	case RouterEventWorkerRequest:
+		// Worker 升级不挤占用户留言的 3 回合预算。
+		return "", nil
 	}
 	turns, err := countUserTurnDecisions(ctx, store.db, event.TaskID, userActivityID)
 	if err != nil {
@@ -378,13 +382,20 @@ func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind) bool {
 	switch action {
 	case RouterActionSay, RouterActionAskUser, RouterActionSilent,
-		RouterActionNotifyUser, RouterActionEscalate:
+		RouterActionNotifyUser, RouterActionEscalate, RouterActionCreateApproval:
 		return true
 	case RouterActionMessageAgent, RouterActionRunWorkflow:
 		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
-	default:
-		return false
 	}
+	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
+		switch action {
+		case RouterActionDeliver, RouterActionSaveWorkflow, RouterActionSkipNode,
+			RouterActionSetNodeModel, RouterActionRetryNode, RouterActionCancelNode,
+			RouterActionCancelRun, RouterActionCancelTask:
+			return true
+		}
+	}
+	return false
 }
 
 func routerTurnAllowsContinuation(kind RouterTriggerKind) bool {
@@ -401,7 +412,7 @@ func routerTurnAllowsNoUserActivity(kind string) bool {
 	switch kind {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
 		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
-		string(RouterEventTurnHeartbeat):
+		string(RouterEventTurnHeartbeat), string(RouterEventWorkerRequest):
 		return true
 	default:
 		return false

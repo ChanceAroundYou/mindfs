@@ -69,6 +69,7 @@ export const zhCNSessions = {
   "externalSession.selectAll": "全选",
   "externalSession.importing": "导入中...",
   "externalSession.confirmImport": "确认导入 {count} 项",
+  "session.agentSenderFrom": "来自 {sender}",
   "session.askCustomAnswer": "输入自定义回答...",
   "session.askAnswer": "输入回答...",
   "session.askSubmitted": "已提交",

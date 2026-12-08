@@ -5,18 +5,20 @@ import (
 	"time"
 
 	"mindfs/server/internal/api/usecase"
+	"mindfs/server/internal/session"
 )
 
 type PendingUserMessage struct {
-	Agent            string    `json:"agent,omitempty"`
-	Model            string    `json:"model,omitempty"`
-	ModelDisplayName string    `json:"model_display_name,omitempty"`
-	Mode             string    `json:"mode,omitempty"`
-	Effort           string    `json:"effort,omitempty"`
-	FastService      string    `json:"fast_service,omitempty"`
-	PlanMode         bool      `json:"plan_mode,omitempty"`
-	Content          string    `json:"content"`
-	Timestamp        time.Time `json:"timestamp"`
+	Agent            string                   `json:"agent,omitempty"`
+	Model            string                   `json:"model,omitempty"`
+	ModelDisplayName string                   `json:"model_display_name,omitempty"`
+	Mode             string                   `json:"mode,omitempty"`
+	Effort           string                   `json:"effort,omitempty"`
+	FastService      string                   `json:"fast_service,omitempty"`
+	PlanMode         bool                     `json:"plan_mode,omitempty"`
+	Content          string                   `json:"content"`
+	Timestamp        time.Time                `json:"timestamp"`
+	Sender           *session.ExchangeSender  `json:"sender,omitempty"`
 }
 
 type QueuedUserMessage struct {

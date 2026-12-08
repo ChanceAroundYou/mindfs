@@ -141,6 +141,8 @@ export function handleSessionUserMessage(
       timestamp:
         exchange?.timestamp || new Date().toISOString(),
       pending_ack: false,
+      // CUSTOM(G-WN)：跨节点 agent 留言的来源信封随 WS 事件进缓存；人类消息无。
+      ...(exchange?.sender ? { sender: exchange.sender } : {}),
       ...(incomingMindFSID ? { mindfs_id: incomingMindFSID } : {}),
       ...(incomingUserSeq > 0 ? { seq: incomingUserSeq } : {}),
     } as Exchange;
@@ -165,6 +167,7 @@ export function handleSessionUserMessage(
                 exchange?.fast_service ||
                 prevExchanges[mergeIndex].fast_service,
               pending_ack: false,
+              ...(exchange?.sender ? { sender: exchange.sender } : {}),
             },
             ...prevExchanges.slice(mergeIndex + 1),
           ]

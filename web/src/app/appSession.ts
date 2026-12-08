@@ -9,7 +9,7 @@ import { normalizeFastService } from "./appTask";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { sessionKeyNodeId, scopeSessionKey } from "../shared/scope";
 import type { SessionPresence } from "../shared/sessionPresence";
-import type { SessionAuxFlags } from "../shared/sessionTypes";
+import type { ExchangeSender, SessionAuxFlags } from "../shared/sessionTypes";
 import {  QueuedUserMessage ,  RelatedFile ,  RelatedWorktree ,  Session ,  TokenUsage  } from "../services/session";
 
 export type SessionMode = "chat" | "plugin" | "command";
@@ -84,6 +84,7 @@ export type SessionItem = {
       modelContextWindow: number;
     };
     token_usage?: TokenUsage;
+    sender?: ExchangeSender | null;
   }>;
   pending?: boolean;
   /** 派生四态（自有 pending / 等回答 / 后代在跑 / 全闲），由列表一次性盖上，见 shared/sessionPresence */

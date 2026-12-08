@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -32,6 +33,8 @@ type sessionMessageJob struct {
 	OverflowResume bool
 	// ReuseUserTurn 非空时复用已落盘的用户回合，不新增 user 行。
 	ReuseUserTurn *usecase.UserTurnIdentity
+	// Sender 是跨节点 agent 互聊的来源信封（CUSTOM(M2)）；人类 UI 为 nil。
+	Sender *session.ExchangeSender
 }
 
 func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Conn, clientID string, req WSRequest) {
@@ -224,6 +227,9 @@ func (h *WSHandler) handleSessionMessage(ctx context.Context, conn *websocket.Co
 // context must not cancel the agent turn when the accepted response is sent.
 func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	streamHub := h.AppContext.GetSessionStreamHub()
+	if job.RequestID != "" {
+		streamHub.RegisterTurn(job.RootID, job.Key, job.RequestID, job.SessionType != session.TypeCommand)
+	}
 	if job.SessionType != session.TypeCommand {
 		queue, queued := streamHub.reserveOrQueueSessionMessage(job.RootID, job.Key, job.SessionName, QueuedUserMessage{
 			ID: job.RequestID, PendingUserMessage: job.User, ClientCtx: job.ClientCtx,
@@ -235,6 +241,9 @@ func (h *WSHandler) submitSessionMessage(job sessionMessageJob) bool {
 	}
 	if queue, changed := streamHub.UnfreezeQueuedSessionMessages(job.Key); changed {
 		streamHub.BroadcastSessionQueueUpdated(job.RootID, job.Key, queue)
+	}
+	if job.RequestID != "" {
+		streamHub.MarkTurnRunning(job.RootID, job.Key, job.RequestID)
 	}
 	go h.runSessionMessage(job)
 	return false
@@ -292,6 +301,12 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("[ws] session.message.panic root=%s session=%s request=%s panic=%v", rootID, key, requestID, r)
+			if requestID != "" {
+				streamHub.FinishTurn(rootID, key, requestID, TurnWaitOutcome{
+					Status: TurnWaitFailed,
+					Error:  fmt.Sprintf("turn panic: %v", r),
+				})
+			}
 		}
 		if ok := updateTracker.WaitIdle(msgCtx, sessionDoneSettleWindow, sessionDoneMaxWait); !ok {
 			log.Printf("[ws] session.done.wait_timeout root=%s session=%s request=%s", rootID, key, requestID)
@@ -339,8 +354,34 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 		ClientCtx:       job.ClientCtx,
 		OverflowResume:  job.OverflowResume,
 		ReuseUserTurn:   job.ReuseUserTurn,
+		Sender:          job.Sender,
+		OnComplete: func(done usecase.MessageComplete) {
+			if requestID == "" {
+				return
+			}
+			status := TurnWaitCompleted
+			switch {
+			case done.Cancelled:
+				status = TurnWaitCancelled
+			case done.Err != nil:
+				status = TurnWaitFailed
+			}
+			var errMsg string
+			if done.Err != nil {
+				errMsg = done.Err.Error()
+			}
+			streamHub.FinishTurn(rootID, key, requestID, TurnWaitOutcome{
+				Status:      status,
+				ReplyText:   done.ReplyText,
+				ExchangeSeq: done.AgentExchangeSeq,
+				Error:       errMsg,
+			})
+		},
 		OnStart: func(start usecase.MessageStart) {
 			h.AppContext.ClearTaskAuxFlagsForSession(rootID, key)
+			if requestID != "" {
+				streamHub.MarkTurnRunning(rootID, key, requestID)
+			}
 			// W4-2：这一轮是用户在任务绑定的会话里自己推的。任务头 waiting_user →
 			// running，回合结算时再放回 waiting_user 并带 out_of_band=true。
 			if h.AppContext != nil && h.AppContext.Kanban != nil {
@@ -352,7 +393,7 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 				turnID = h.AppContext.SetSessionPendingReply(rootID, key, job.SessionName, start.MindFSID)
 				return
 			}
-			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued)
+			turnID = streamHub.BroadcastSessionUserMessageAt(rootID, key, job.SessionType, job.SessionName, job.User.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, job.User.PlanMode, job.User.Content, job.User.Timestamp, start.UserExchangeSeq, start.MindFSID, job.ExcludeClientID, job.Queued, job.Sender)
 		},
 		OnUpdate: func(update agenttypes.Event) {
 			noteAskUserForIdleWatch(updateTracker, update)

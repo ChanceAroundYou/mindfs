@@ -13,6 +13,7 @@
   - `router_run_workflow(workflow_id?, version_id?, graph?, session_mode?, reason?)`：开一次 workflow 执行。`workflow_id` 来自 brief；也可以给 `graph` 当场起草一张临时 workflow（`workflow_id` 与 `graph` 二选一）。`session_mode=new`（默认）新开一段会话，`continue` 接续任务最近实际在用的会话。
   - `router_save_workflow(workflow_id, graph?|base_workflow_id?, scope?, name?, reason?)`：把一张 workflow 固化进目录。项目级新条目直接发布；全局条目或改已有条目会落一张待批准卡。
   - `router_message_agent(body, reason?)`：把任务交给任务主会话的普通 agent 回合。
+  - `router_create_approval(action_kind, summary, reason, target?, payload?)`：你自己不能执行、必须由用户确认的 L3 动作（越界写、跨项目发布、删除等）落一张审批卡。`target.task_id` 只能是当前任务；落卡不等于做成，不要汇报「已经执行」。
   - `router_ask_user(question, options?)`：信息不足，问用户。
   - `router_silent(reason?)`：确实无需回复。
   - `router_deliver_to_active_run(body, reason?)`：把留言转交给唯一**正在执行**的活动节点。

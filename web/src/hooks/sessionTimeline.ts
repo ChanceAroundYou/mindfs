@@ -41,6 +41,8 @@ export type ExchangeLike = {
   planUpdate?: PlanUpdate;
   compactNotice?: CompactNotice;
   pending_ack?: boolean;
+  // CUSTOM(G-WN)：跨节点 agent 留言的来源信封（人类消息无）。
+  sender?: import("../shared/sessionTypes").ExchangeSender | null;
 };
 
 export type ExchangeAuxMapLike = Record<string, ExchangeAux[]>;
@@ -286,6 +288,7 @@ export function buildTimelineItems(
         agent: ex.agent,
         pendingAck: ex.pending_ack === true,
         seq: seq || undefined,
+        sender: ex.sender ?? undefined,
       });
       continue;
     }

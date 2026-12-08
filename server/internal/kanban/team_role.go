@@ -131,7 +131,7 @@ func TeamCapabilityForRouterAction(kind RouterActionKind) (TeamCapability, bool)
 		// Launching or saving a plan is what creates the Agent nodes that run
 		// as Teammates.
 		return TeamCapCreateTeammate, true
-	case RouterActionSkipNode:
+	case RouterActionSkipNode, RouterActionCreateApproval:
 		return TeamCapPlanMutation, true
 	case RouterActionSetNodeModel:
 		return TeamCapConnectorSelection, true

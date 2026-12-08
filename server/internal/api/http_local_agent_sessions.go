@@ -1,0 +1,314 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/session"
+)
+
+// CUSTOM(M2): /local/api/agent/sessions/* is the loopback gateway seam the mindfs
+// CLI uses to reach session operations on this node or, with ?node=<name>, on a
+// remote node through AgentRouter.DoNode. It never touches the external /api/*
+// 403 boundary: every path is loopback-guarded + CLI-token-gated like the rest
+// of /local/api/agent.
+
+// handleLocalAgentSessions dispatches a session-domain request to the local
+// in-process router or a remote node. Task 6 layers server-authoritative `sender`
+// stamping and the 409 task-session guard onto the message POST here.
+func (h *HTTPHandler) handleLocalAgentSessions(w http.ResponseWriter, r *http.Request) {
+	identity, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
+	suffix := localAgentSessionSuffix(r)
+	isLocal := targetNode == "" || targetNode == strings.TrimSpace(h.NodeName) ||
+		(strings.TrimSpace(h.NodeID) != "" && targetNode == strings.TrimSpace(h.NodeID))
+
+	query, err := prepareLocalAgentSessionQuery(r.URL.RawQuery, suffix, isLocal, identity.RootID)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	if action := sessionActionFor(r.Method, suffix); action != agentgw.ActionRead {
+		body, readErr := readLocalAgentBody(r)
+		if readErr != nil {
+			respondError(w, http.StatusBadRequest, readErr)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		meta := parseLocalAgentGovernanceMeta(r, body)
+		pin := agentgw.PolicyInput{
+			Caller:           identity,
+			Action:           action,
+			TargetNode:       targetNode,
+			TargetRootID:     identity.RootID,
+			TargetTaskID:     identity.TaskID,
+			TargetSessionKey: sessionKeyFromSuffix(suffix),
+			Confirm:          meta.Confirm,
+			Reason:           meta.Reason,
+		}
+		if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, "session "+string(action), nil); !allowed {
+			return
+		}
+	}
+	if isLocal {
+		h.serveLocalAgentSessionLocal(w, r, suffix, query, identity)
+		return
+	}
+	if h.AgentRouter == nil {
+		respondError(w, http.StatusServiceUnavailable, errInvalidRequest("agent gateway router not available"))
+		return
+	}
+	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	// 出站到远端节点前也要权威盖章：远端 /api handler 会按 sender 做任务会话
+	// 隔离与防环判定，客户端自报的 hop_depth 一律不可信。
+	body, err = h.stampAgentSessionSender(r, suffix, identity, body)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	path := "/api/sessions" + suffix
+	if query != "" {
+		path += "?" + query
+	}
+	resp, err := h.AgentRouter.DoNode(r.Context(), identity.UserID, targetNode, r.Method, path, body)
+	h.writeAgentResponse(w, resp, err)
+}
+
+// serveLocalAgentSessionLocal replays the request through the in-process router
+// so local and remote dispatches share one code path (the real /api handlers).
+func (h *HTTPHandler) serveLocalAgentSessionLocal(w http.ResponseWriter, r *http.Request, suffix, query string, identity agentgw.CallerIdentity) {
+	body, err := readLocalAgentBody(r)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err = defaultLocalAgentSessionBodyRoot(r, suffix, identity.RootID, body)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err = h.stampAgentSessionSender(r, suffix, identity, body)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err)
+		return
+	}
+	path := "/api/sessions" + suffix
+	if query != "" {
+		path += "?" + query
+	}
+	req := httptest.NewRequest(r.Method, path, bytes.NewReader(body))
+	req = req.WithContext(withoutChiRouteContext(r.Context()))
+	req.RemoteAddr = r.RemoteAddr
+	req.Host = r.Host
+	for key, values := range r.Header {
+		if strings.EqualFold(key, localCLIHeaderName) || strings.EqualFold(key, callerTokenHeaderName) {
+			continue
+		}
+		for _, v := range values {
+			req.Header.Add(key, v)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, req)
+	for key, values := range rec.Header() {
+		for _, v := range values {
+			w.Header().Add(key, v)
+		}
+	}
+	w.WriteHeader(rec.Code)
+	_, _ = w.Write(rec.Body.Bytes())
+}
+
+// localAgentSessionSuffix maps the gateway path back onto the data-plane
+// /api/sessions suffix: "" for the collection and "/<key>/..." for a sub-path.
+// Trailing slashes are stripped so /messages/ cannot bypass sender stamping,
+// and /diagnose aliases /maintenance/diagnose per the gateway contract.
+func localAgentSessionSuffix(r *http.Request) string {
+	const marker = "/local/api/agent/sessions"
+	rest := strings.TrimPrefix(r.URL.Path, marker)
+	rest = strings.Trim(strings.TrimSpace(rest), "/")
+	if rest == "" {
+		return ""
+	}
+	if rest == "diagnose" {
+		return "/maintenance/diagnose"
+	}
+	return "/" + rest
+}
+
+// sessionActionFor classifies a session-domain mutation for governance. GET is
+// L0; unlisted mutations fall back to L2 (chat self-manages, worker confirms).
+func sessionActionFor(method, suffix string) agentgw.ActionKind {
+	if method == http.MethodGet || method == http.MethodHead {
+		return agentgw.ActionRead
+	}
+	if method == http.MethodDelete {
+		return agentgw.ActionSessionDelete
+	}
+	switch {
+	case suffix == "":
+		return agentgw.ActionSessionCreate
+	case strings.HasSuffix(suffix, "/messages"):
+		return agentgw.ActionSessionSend
+	case strings.HasSuffix(suffix, "/repoint"):
+		return agentgw.ActionSessionRepoint
+	case strings.HasSuffix(suffix, "/compact"):
+		return agentgw.ActionSessionCompact
+	case strings.HasSuffix(suffix, "/archive"):
+		return agentgw.ActionSessionArchive
+	case suffix == "/fork":
+		return agentgw.ActionSessionFork
+	default:
+		return agentgw.ActionSessionArchive
+	}
+}
+
+func sessionKeyFromSuffix(suffix string) string {
+	trimmed := strings.Trim(strings.TrimSpace(suffix), "/")
+	if trimmed == "" || trimmed == "fork" {
+		return ""
+	}
+	if idx := strings.Index(trimmed, "/"); idx >= 0 {
+		return trimmed[:idx]
+	}
+	return trimmed
+}
+
+// prepareLocalAgentSessionQuery removes the gateway-only `node` parameter,
+// defaults `root` from identity.RootID on local calls, and clamps wait slice
+// `timeout <= 20s` before forwarding across relay tunnels.
+func prepareLocalAgentSessionQuery(rawQuery, suffix string, isLocal bool, fallbackRoot string) (string, error) {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", errInvalidRequest("invalid query string")
+	}
+	q.Del("node")
+	q.Del("confirm")
+	q.Del("reason")
+	if isLocal && strings.TrimSpace(q.Get("root")) == "" && strings.TrimSpace(fallbackRoot) != "" {
+		q.Set("root", strings.TrimSpace(fallbackRoot))
+	}
+	if strings.HasSuffix(suffix, "/wait") {
+		if raw := strings.TrimSpace(q.Get("timeout")); raw != "" {
+			clamped, err := parseTurnWaitTimeout(raw)
+			if err != nil {
+				return "", err
+			}
+			q.Set("timeout", clamped.String())
+		}
+	}
+	return q.Encode(), nil
+}
+
+// defaultLocalAgentSessionBodyRoot fills an omitted root_id in local JSON POST
+// bodies from identity.RootID (create/messages/fork/repoint).
+func defaultLocalAgentSessionBodyRoot(r *http.Request, suffix, fallbackRoot string, body []byte) ([]byte, error) {
+	fallbackRoot = strings.TrimSpace(fallbackRoot)
+	if r.Method != http.MethodPost || fallbackRoot == "" {
+		return body, nil
+	}
+	if suffix != "" && suffix != "/fork" && !strings.HasSuffix(suffix, "/messages") && !strings.HasSuffix(suffix, "/repoint") {
+		return body, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return nil, errInvalidRequest("invalid json body")
+		}
+	}
+	raw := strings.TrimSpace(string(fields["root_id"]))
+	if raw == "" || raw == "null" || raw == `""` {
+		encoded, err := json.Marshal(fallbackRoot)
+		if err != nil {
+			return nil, err
+		}
+		fields["root_id"] = encoded
+		return json.Marshal(fields)
+	}
+	return body, nil
+}
+
+func readLocalAgentBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil {
+		return nil, nil
+	}
+	return io.ReadAll(io.LimitReader(r.Body, localMaxBody))
+}
+
+// stampAgentSessionSender overwrites the `sender` envelope on a POST
+// /sessions/{key}/messages body with the server-authoritative identity, so a
+// model cannot forge its origin or reset the loop counter. hop_depth is always
+// inboundHop + 1; the caller's reply_mode is preserved (async|wait). Every
+// other gateway path is passed through untouched.
+func (h *HTTPHandler) stampAgentSessionSender(r *http.Request, suffix string, identity agentgw.CallerIdentity, body []byte) ([]byte, error) {
+	if r.Method != http.MethodPost || !strings.HasSuffix(suffix, "/messages") {
+		return body, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(body)) > 0 {
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return nil, errInvalidRequest("invalid json body")
+		}
+	}
+	replyMode := ""
+	raw := strings.TrimSpace(string(fields["sender"]))
+	if raw != "" && raw != "null" {
+		var prior struct {
+			ReplyMode string `json:"reply_mode"`
+		}
+		_ = json.Unmarshal(fields["sender"], &prior)
+		replyMode = strings.TrimSpace(prior.ReplyMode)
+	}
+	hop := 0
+	if h.CallerRegistry != nil {
+		hop = h.CallerRegistry.SessionInboundHop(identity.SessionKey)
+	}
+	sender := &session.ExchangeSender{
+		FromNode:       strings.TrimSpace(identity.NodeName),
+		FromRootID:     strings.TrimSpace(identity.RootID),
+		FromSessionKey: strings.TrimSpace(identity.SessionKey),
+		FromAgent:      strings.TrimSpace(identity.Agent),
+		FromRole:       string(identity.Role),
+		FromTaskID:     strings.TrimSpace(identity.TaskID),
+		HopDepth:       hop + 1,
+		ReplyMode:      replyMode,
+	}
+	encoded, err := json.Marshal(sender)
+	if err != nil {
+		return nil, err
+	}
+	fields["sender"] = encoded
+	return json.Marshal(fields)
+}
+
+type routeCtxStrip struct{ context.Context }
+
+func (c routeCtxStrip) Value(key any) any {
+	if key == chi.RouteCtxKey {
+		return nil
+	}
+	return c.Context.Value(key)
+}
+
+func withoutChiRouteContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return nil
+	}
+	return routeCtxStrip{ctx}
+}

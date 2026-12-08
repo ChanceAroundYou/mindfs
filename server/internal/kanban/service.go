@@ -163,6 +163,8 @@ type Service struct {
 	// routers 按 root 缓存 RouterService。必须挂在长生命周期 Service 上，
 	// 不能放在每次新建的 ActivityService 里，否则每回合都丢 lane。
 	routers map[string]*RouterService
+	// approvalCreator 是 L3 审批落库端口；nil 时 create_approval 显式失败。
+	approvalCreator ApprovalCreator
 	// routerBroadcaster 广播决策落库/状态变化；nil 时静默（单测/老装配）。
 	routerBroadcaster RouterDecisionBroadcaster
 	// routerTranscripts 是 Router 读会话转录的端口（router_read_session）。nil 时
