@@ -10,6 +10,89 @@ import (
 	"mindfs/server/internal/controlsync"
 )
 
+// TestRouterResolvesLocalNodeByIdentity 钉住审批执行器的自目标解析：审批卡里
+// 存的是本机身份（主控首页是「主控」，worker 是主机名），而节点表里主控行可能
+// 叫「home」。DoNode 必须先认本机 ID/显示名，再查节点表，否则本机审批永远
+// unknown node，跨节点能力反而把本机动作挡死。
+func TestRouterResolvesLocalNodeByIdentity(t *testing.T) {
+	var got string
+	router := testRouter(t, RouterConfig{
+		PrimaryURL:    "http://controller.invalid",
+		LocalNodeID:   "home",
+		LocalNodeName: "主控",
+		LocalControlPlane: func(_ context.Context, userID, method, path string, _ []byte) (Response, error) {
+			got = userID + " " + method + " " + path
+			return Response{StatusCode: http.StatusOK, Body: []byte("local")}, nil
+		},
+		Nodes: func() []Node { return []Node{{ID: "home", Name: "home"}} },
+	})
+	for _, target := range []string{"home", "主控"} {
+		got = ""
+		resp, err := router.DoNode(context.Background(), "u1", target, http.MethodPost, "/api/tasks/t1/cancel", []byte(`{}`))
+		if err != nil {
+			t.Fatalf("DoNode(%q): %v", target, err)
+		}
+		if resp.StatusCode != http.StatusOK || string(resp.Body) != "local" {
+			t.Fatalf("DoNode(%q) = %d %q, want via local control plane", target, resp.StatusCode, resp.Body)
+		}
+		if got != "u1 POST /api/tasks/t1/cancel" {
+			t.Fatalf("local dispatch target %q got %q", target, got)
+		}
+	}
+}
+
+// TestRouterResolvesLocalNodeViaLoopback 钉住 worker 的自目标解析：worker 没有
+// LocalControlPlane，只能靠本机回环地址自调；节点表里没有本机显示名也要能通。
+func TestRouterResolvesLocalNodeViaLoopback(t *testing.T) {
+	var seen string
+	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Method + " " + r.URL.Path + "?user=" + r.URL.Query().Get("user")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("loopback"))
+	}))
+	defer loop.Close()
+
+	router := testRouter(t, RouterConfig{
+		PrimaryURL:    "http://controller.invalid",
+		LocalNodeID:   "721372d9",
+		LocalNodeName: "localhost",
+		LocalBaseURL:  loop.URL,
+		Nodes:         func() []Node { return []Node{{ID: "home", Name: "home"}} },
+	})
+	resp, err := router.DoNode(context.Background(), "u1", "localhost", http.MethodPost, "/api/tasks/t1/cancel", []byte(`{}`))
+	if err != nil {
+		t.Fatalf("DoNode: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || string(resp.Body) != "loopback" {
+		t.Fatalf("DoNode = %d %q, want loopback", resp.StatusCode, resp.Body)
+	}
+	if seen != "POST /api/tasks/t1/cancel?user=u1" {
+		t.Fatalf("loopback saw %q", seen)
+	}
+}
+
+// TestRouterLocalTargetIgnoresEdgeOffline 钉住 edge 离线的自目标：本机动作不
+// 依赖 relay，离线时也不能被 503 挡掉。
+func TestRouterLocalTargetIgnoresEdgeOffline(t *testing.T) {
+	router := testRouter(t, RouterConfig{
+		PrimaryURL:    "http://controller.invalid",
+		Edge:          true,
+		Mode:          func() controlsync.Mode { return controlsync.ModeOfflineLocal },
+		LocalNodeID:   "pc",
+		LocalNodeName: "pc",
+		LocalControlPlane: func(_ context.Context, _, _, _ string, _ []byte) (Response, error) {
+			return Response{StatusCode: http.StatusOK, Body: []byte("local")}, nil
+		},
+	})
+	resp, err := router.DoNode(context.Background(), "u1", "pc", http.MethodPost, "/api/tasks/t1/cancel", nil)
+	if err != nil {
+		t.Fatalf("DoNode: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || string(resp.Body) != "local" {
+		t.Fatalf("DoNode = %d %q, want local dispatch", resp.StatusCode, resp.Body)
+	}
+}
+
 func testRouter(t *testing.T, cfg RouterConfig) *Router {
 	t.Helper()
 	if cfg.HTTPClient == nil {

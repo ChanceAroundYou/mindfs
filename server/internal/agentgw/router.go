@@ -40,6 +40,15 @@ type RouterConfig struct {
 	// LocalControlPlane serves control-plane requests from the edge's local
 	// replica while offline or reconciling. Required for edge degradation.
 	LocalControlPlane func(ctx context.Context, userID, method, path string, body []byte) (Response, error)
+	// LocalNodeID/LocalNodeName are this daemon's own identity aliases. DoNode
+	// resolves them before the node table: approval cards store the display name
+	// (主控 / worker hostname), while the controller row in nodes.json can carry
+	// a different name (home), so a table-only lookup rejects local targets.
+	LocalNodeID   string
+	LocalNodeName string
+	// LocalBaseURL is the loopback base URL used to dispatch self-targets when
+	// LocalControlPlane is unavailable (workers, which have no control replica).
+	LocalBaseURL string
 	// NodesTTL overrides the /api/nodes cache TTL (tests).
 	NodesTTL time.Duration
 	// HTTPClient overrides the outbound client (tests). When nil, a client is
@@ -105,6 +114,17 @@ func (r *Router) DoControlPlane(ctx context.Context, userID, method, path string
 // edge is offline, relay calls return 503 because the tunnel is down.
 func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path string, body []byte) (Response, error) {
 	path = normalizePath(path)
+
+	// 本机目标不经节点表、也不受 edge 离线影响：数据本来就在本进程。
+	if r.isLocalTarget(targetNode) {
+		if r.cfg.LocalControlPlane != nil {
+			return r.cfg.LocalControlPlane(ctx, userID, method, path, body)
+		}
+		if base := strings.TrimSpace(r.cfg.LocalBaseURL); base != "" {
+			return r.forward(ctx, base, userID, method, path, body)
+		}
+	}
+
 	if r.cfg.Edge && r.mode() != controlsync.ModeOnline {
 		return Response{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"relay unavailable"}`)}, nil
 	}
@@ -136,6 +156,15 @@ func (r *Router) mode() controlsync.Mode {
 		return controlsync.ModeOnline
 	}
 	return r.cfg.Mode()
+}
+
+func (r *Router) isLocalTarget(target string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false
+	}
+	return (r.cfg.LocalNodeID != "" && target == r.cfg.LocalNodeID) ||
+		(r.cfg.LocalNodeName != "" && target == r.cfg.LocalNodeName)
 }
 
 func (r *Router) lookupNode(ctx context.Context, target string) (Node, bool) {

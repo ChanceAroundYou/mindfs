@@ -43,6 +43,13 @@ func (m *workspaceManager) newAgentRouterWithMode(ctx *api.AppContext, localHand
 		Edge:       role == nodeinfo.RoleEdge,
 		Mode:       modeFn,
 	}
+	// 审批卡存的是本机显示名（主控 / worker 主机名），节点表里主控行可能叫
+	// home；先把本机身份认出来，本机动作才不会在 DoNode 处被 unknown node 挡死。
+	if id, name := m.NodeIdentity(); strings.TrimSpace(id) != "" || strings.TrimSpace(name) != "" {
+		cfg.LocalNodeID = strings.TrimSpace(id)
+		cfg.LocalNodeName = strings.TrimSpace(name)
+		cfg.LocalBaseURL = m.localLoopbackBase()
+	}
 	if caps.AuthoritativeControlPlane && ctx != nil && ctx.Nodes != nil {
 		store := ctx.Nodes
 		cfg.Nodes = func() []agentgw.Node {
