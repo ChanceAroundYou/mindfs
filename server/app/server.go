@@ -314,7 +314,9 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 
 	httpRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
-		return workspaces.NewHTTPHandler(appCtx, opts.Version).Routes()
+		handler := workspaces.NewHTTPHandler(appCtx, opts.Version)
+		wireApprovalLedger(appCtx, handler)
+		return handler.Routes()
 	})
 	wsRoutes := api.NewScopedRouter(workspaces, func(appCtx *api.AppContext) http.Handler {
 		return &api.WSHandler{AppContext: appCtx}

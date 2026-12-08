@@ -6,6 +6,7 @@ import (
 
 	"mindfs/server/internal/agent"
 	agenttypes "mindfs/server/internal/agent/types"
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/auth"
 	"mindfs/server/internal/channels/feishu"
@@ -44,6 +45,9 @@ type AppContext struct {
 	Pins      *pins.Store
 	Scheduled *scheduled.Service
 	Kanban    *kanban.Service
+	// Approvals 是 per-account 审批账本（M4）。与 Kanban 同属一个账户实例；
+	// nil = 未装配，端点回 501 approval_store_not_ready。
+	Approvals *agentgw.ApprovalStore
 	// WorkflowRelay 只有 worker 非空：把本地草稿的发布/删除送到主控。
 	// nil = 没有 relay 配置，发布按失败处理（绝不回退到直接写控制面库）。
 	WorkflowRelay WorkflowRelayClient
