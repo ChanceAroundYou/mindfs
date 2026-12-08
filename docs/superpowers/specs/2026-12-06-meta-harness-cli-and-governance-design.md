@@ -58,6 +58,9 @@ CLI 与 HTTP 网关暴露，而多数 harness 侧只认 MCP 配置。用户裁�
   连接目标仍是本机回环网关，跨节点由网关既有 `node` 参数与 relay 逻辑处理。
 - **治理结果**：`pending_approval` / `escalated` 等不伪装成成功——工具返回 `isError`，
   文本直接给网关响应体（含 `approval_id`），让模型知道要等人审批。
+- **worker 本地 workflow**：MCP 能看到本机草稿（`workflows.local.json`，版本 `<id>:draft-rN`），
+  并以 `workflow: "specified"` + `workflow_version_id` 关联任务启动；草稿创建与发布仍在
+  CLI（首次项目级发布 L2 免审批，global 走审批），MCP 不暴露 publish。
 - **接入**：harness 的 `mcpServers` 配 `command: "mindfs", args: ["mcp"]` 即可；工具集刻意
   保持小，避免重蹈「几十个 schema 塞满每轮上下文」的覆辙。
 

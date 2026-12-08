@@ -30,6 +30,20 @@ Workflow 是可复用的任务执行图。它的结构变更（typed patch、发
   未执行；拿 approval_id 等用户裁决，结果 **0**（批准并执行）或 **13**（拒绝 / fail-closed / 过期）。
 - 调度类变更优先升级任务 Router（见 `mindfs-tasks`），而不是直接改图。
 
+## worker 本地草稿
+
+worker 节点（wsl / fn）没有源码库，但可以在**自己的项目**里直接建 workflow：
+
+- `workflow create` 的 `root_id` 省略时按调用方项目自动补齐，草稿落在该节点的
+  `workflows.local.json`，不写控制面库，也不会因为缺 root 被误判成 global 而进 L3 审批。
+- 草稿版本形如 `<id>:draft-rN`，可直接关联任务启动，不必先发布：
+  `task create "…" --workflow specified --workflow-version-id <id>:draft-rN`。
+- `workflow list` / `get` 在 worker 上会读到本机草稿与已发布版本。
+- 发布：首次**项目级**发布（带 root）是 L2，免审批；`--scope global` 或覆盖别人的仍走
+  审批卡（12/13）。
+- MCP 薄壳（`mindfs mcp`）能看到本地草稿并用 `task_create` / `task_message`
+  （`workflow: "specified"` + `workflow_version_id`）触发；草稿创建与发布仍在 CLI。
+
 ## 推荐顺序
 
 1. `workflow list` / `get <id>` 看现状。

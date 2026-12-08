@@ -30,7 +30,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 	return []mcpserver.Tool{
 		{
 			Name:        "task_create",
-			Description: "在看板上创建一个任务；默认在当前节点的默认项目里执行。input 是用户留言正文。",
+			Description: "在看板上创建一个任务；默认在当前节点的默认项目里执行。input 是用户留言正文。worker 上可直接用本地草稿 workflow 启动：workflow=\"specified\" + workflow_version_id=\"<id>:draft-rN\"（草稿存于 worker 的 workflows.local.json，无需先发布）；发布仍走 CLI，MCP 不提供 publish。",
 			InputSchema: mcpSchema([]string{"input"}, map[string]any{
 				"input":               mcpString("用户留言 / 任务描述"),
 				"name":                mcpString("任务显示名，可选"),
@@ -91,7 +91,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_list",
-			Description: "列出可用的 workflow 定义。",
+			Description: "列出可用的 workflow 定义。worker 上包含本机草稿（workflows.local.json），草稿版本形如 <id>:draft-rN，可直接被 task_create/task_message 以 specified 引用。",
 			InputSchema: mcpSchema(nil, map[string]any{
 				"node": mcpString("目标节点，可选"),
 			}),
@@ -99,7 +99,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_get",
-			Description: "查看单个 workflow 的图与版本信息。",
+			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；首次项目级发布是 L2（免审批），global 发布走审批，发布只在 CLI。",
 			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
 				"workflow_id": mcpString("workflow ID"),
 				"root_id":     mcpString("项目根路径，可选"),

@@ -16,6 +16,8 @@ description: 看板任务：创建、留言、推进、Router 决策与转录排
   新任务（只含一条用户留言）。
 - `mindfs task message <id> <正文...> [--agent <A>] [--workflow <W>] [--workflow-version-id <V>]`：
   给任务留言（聊天会话的替代通道）。
+- 想指定具体工作流时用 `--workflow specified --workflow-version-id <id>:draft-rN`：
+  worker 本地草稿（`workflows.local.json`）可直接启动，无需先发布。
 - 生命周期：`mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]`、
   `mindfs task delete <id>`。
 - `mindfs task activities <id>`：执行活动流。
