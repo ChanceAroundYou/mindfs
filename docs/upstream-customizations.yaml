@@ -15996,7 +15996,7 @@ groups:
     title: "边控端反向接入：主控 /relay/<edge-name>/ 经长连接承载边缘 HTTP 面"
     kind: feature
     symptom: "没有公网域名/端口的边缘控制端（hasee，办公室 NAT 后）在主控上无法被其他设备访问；其他设备的节点表里也没有它的可达地址。2026-11-26 追加症状：relay 接通后共享节点表多出 `relay:pc` 行，同一台 WSL 边缘在界面上变成两个节点（直连 `pc-wsl` + `relay:pc`），且只配 relay 的边控端在前端被当成「没有地址」。"
-    why: "用户场景：hasee 在办公室、主控在家（外网可达）、手机在任何地方，只要连上主控就要能用 hasee。上游没有任何 relay/反向隧道实现；合上游时丢掉这套，边缘就只剩「同一局域网内直连」一种用法。实现刻意不加 relay 侧鉴权（用户裁定「完全按主控」）：relay 只透传主控本就匿名可达的 API 暴露面，引入第二套凭据反而制造假边界。名字由主控分配并唯一落库（`edges.relay_name`），因为地址会进其他设备的节点表，重连/重启都不能变；握手复用既有 HMAC 同步签名。数据通道的寿命由主控借出、控制通道断开和空闲 TTL 决定：边控端不在空闲通道上设读超时（空闲等待是正常状态），主控池满时在 WS 升级**之前**回 429，边控端对「没服务过请求的通道」指数退避（上限 5s）。三条一起才是防热循环的完整闭环——只补其中一条，2026-11-25 实测的每秒 460→833 次握手风暴照样复现。2026-12-01 追加：数据通道可能先于控制通道单独死掉（网络抖动/休眠），主控不读空闲通道就收不到关闭，死连接会一直占池并让后续请求 502；主控因此给空闲通道加 2 分钟 TTL，Acquire 丢弃过期连接，边控端随即重拨。 **2026-11-26 relay 是通道不是节点**：一台边缘设备 = 一个节点；直连可选、填了就优先，不填则 relay 兜底。`OnTunnelUp` 不再无条件 Upsert `relay:<slug>` 行，而是按设备身份（`control_sync.instance_id`）合并：命中既有行就只写 `relayUrl`、保留直连 `url` 与名字，未命中才建一条 `{ID: instance_id, RelayURL, Remote}`。`NodeConnection` 因此增 `relayUrl`（兜底基址）与 `instanceId`（配对键），存储加载时清掉遗留 `relay:*` 行并按 instanceId 合并同机多行；前端基址统一走 `url || relayUrl`，启动同步后与节点面板探活时各从 `/health` 的 `instanceId` 自动学一次设备身份写回节点行（relay 只知道 instance_id，手工行是随机 id，不学就永远配不上）。`relayUrl` 只能作辅助字段：控制面同步的键仍是 `NodeBaseKey(RouteBase())`，同一个 ID 不能对应第二个同步键。"
+    why: "用户场景：hasee 在办公室、主控在家（外网可达）、手机在任何地方，只要连上主控就要能用 hasee。上游没有任何 relay/反向隧道实现；合上游时丢掉这套，边缘就只剩「同一局域网内直连」一种用法。实现刻意不加 relay 侧鉴权（用户裁定「完全按主控」）：relay 只透传主控本就匿名可达的 API 暴露面，引入第二套凭据反而制造假边界。名字由主控分配并唯一落库（`edges.relay_name`），因为地址会进其他设备的节点表，重连/重启都不能变；握手复用既有 HMAC 同步签名。数据通道的寿命由主控借出、控制通道断开和空闲 TTL 决定：边控端不在空闲通道上设读超时（空闲等待是正常状态），主控池满时在 WS 升级**之前**回 429，边控端对「没服务过请求的通道」指数退避（上限 5s）。三条一起才是防热循环的完整闭环——只补其中一条，2026-11-25 实测的每秒 460→833 次握手风暴照样复现。2026-12-01 追加：数据通道可能先于控制通道单独死掉（网络抖动/休眠），主控不读空闲通道就收不到关闭，死连接会一直占池并让后续请求 502；主控因此给空闲通道加 2 分钟 TTL，Acquire 丢弃过期连接，边控端随即重拨。 **2026-11-26 relay 是通道不是节点**：一台边缘设备 = 一个节点；直连可选、填了就优先，不填则 relay 兜底。`OnTunnelUp` 不再无条件 Upsert `relay:<slug>` 行，而是按设备身份（`control_sync.instance_id`）合并：命中既有行就只写 `relayUrl`、保留直连 `url` 与名字，未命中才建一条 `{ID: instance_id, RelayURL, Remote}`。`NodeConnection` 因此增 `relayUrl`（兜底基址）与 `instanceId`（配对键），存储加载时清掉遗留 `relay:*` 行并按 instanceId 合并同机多行；前端基址统一走 `url || relayUrl`，启动同步后与节点面板探活时各从 `/health` 的 `instanceId` 自动学一次设备身份写回节点行（relay 只知道 instance_id，手工行是随机 id，不学就永远配不上）。`relayUrl` 只能作辅助字段：控制面同步的键仍是 `NodeBaseKey(RouteBase())`，同一个 ID 不能对应第二个同步键。 2026-12-08 追加：relay 名分配的兜底必须永远合法。中文主机名 slug 后为空，旧兜底把名字拼成 `relay-`（尾部连字符），主控照样落库并发布，`splitRelayPath` 拒绝解析，节点从其他设备看永远 404/离线（hasee 重装后实测）。现在短后缀为空时改由 instance id 的 SHA-256 前缀提供，兜底逐级加长直至不撞；`SetRelayName` 落库前再校验一次 `ValidRelayName`，非法名字直接拒绝（隧道握手 503），不再发布死地址。配对身份另由 `pairInstanceID` 固定：显式 flag → 已有非主机名身份 → 节点名 → 主机名。"
     files:
       - server/internal/controlsync/relay_hub.go
       - server/internal/controlsync/relay_conn.go
@@ -16053,6 +16053,9 @@ groups:
       - 'web/src/app/nodeIdentitySync.ts:export async function learnNodeIdentitiesOnce('
       - 'web/src/services/platform/runtime.ts:const base = nodeRouteBase(node);'
       - 'server/internal/controlsync/relay_hub.go:func AssignRelayName(existing, candidate, instanceID string, taken map[string]string) string {'
+      - 'server/internal/controlsync/relay_hub.go:func instanceHash(instanceID string) string {'
+      - 'server/internal/controlsync/store_edges.go:if !ValidRelayName(name) {'
+      - 'cli/cmd/control_sync.go:func pairInstanceID(flagValue, nodeName, configPath string) string {'
       - 'server/internal/controlsync/relay_hub.go:func ValidRelayName(name string) bool {'
       - 'server/internal/controlsync/relay_conn.go:func NewWSConn('
       - 'server/internal/controlsync/relay_tunnel_channel.go:func channelWorkers(idle, max int) int {'
@@ -17062,7 +17065,9 @@ groups:
       **与「去 local」的分工**：身份自报与 `home/主控` 缺省规则在 G-RN（`resolveNodeIdentity`），
       本组只负责「安装时问名字、把名字落到配置」。`--set-node-name` 写进
       `control_sync.instance_id`，配对表单预填的就是向导里输入的名字；重名检查与设置页共用
-      `POST /api/nodes/validate-name`。
+      `POST /api/nodes/validate-name`。2026-12-08 追加：主机名兜底值不算用户选定的身份 ——
+      `--set-node-name` 除空串外，`instance_id` 等于本机主机名时也一并改写，否则中文主机名会
+      一直把 relay 名派生拽向无字可 slug 的哈希兜底，重装后主控把同一台机器当成新设备。
     files:
       - scripts/windows-installer/mindfs.nsi
       - scripts/build-windows-installer.sh
@@ -17107,6 +17112,8 @@ groups:
       - 'cli/cmd/node_name.go:nodeNameExitTaken       = 10'
       - 'cli/cmd/node_name.go:func checkNodeName(ctx context.Context, rawName, primaryFlag, configPath string, client nodeNameClient) (nodeNameResult, int) {'
       - 'cli/cmd/node_name.go:func primaryFromConfig(configPath string) string {'
+      - 'cli/cmd/node_name.go:func hostnameDerivedInstanceID(id string) bool {'
+      - 'cli/cmd/node_name.go:if existing, _ := cs["instance_id"].(string); hostnameDerivedInstanceID(existing) {'
       - 'cli/cmd/init_config.go:func runInitConfigCommand(args []string) (bool, error) {'
       - 'cli/cmd/service_task_windows.go:func runServiceTaskCommand(args []string) (bool, error) {'
       - 'cli/cmd/mindfs_entry.go:if handled, err := runNodeNameCommand(args); handled {'

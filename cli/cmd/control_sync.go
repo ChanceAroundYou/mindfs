@@ -44,6 +44,48 @@ func effectiveConfigPath(explicit string) string {
 	return sel.ConfigPath
 }
 
+// pairInstanceID 决定配对写回的同步身份。
+//
+// 优先级：显式 --instance-id → 配置里已有的 instance_id（重装/升级必须保持身份，
+// 否则主控会把同一台机器当成新设备、旧 relay 名也被自己占着）→ 安装向导里的节点名
+// → 主机名。
+//
+// 「已有 instance_id 等于主机名」不算真身份：它只是过去从主机名兜底来的缺省值。
+// Windows 中文主机名在这一档会一路退化：relay 名 slug 为空，主控只能走哈希兜底。
+// 所以在能拿到用户选的节点名时，用它纠正，而不是继续沿用主机名。
+func pairInstanceID(flagValue, nodeName, configPath string) string {
+	if id := strings.TrimSpace(flagValue); id != "" {
+		return id
+	}
+	host, _ := os.Hostname()
+	host = strings.TrimSpace(host)
+	if id := syncInstanceIDFromConfig(configPath); id != "" && !strings.EqualFold(id, host) {
+		return id
+	}
+	if name := strings.TrimSpace(nodeName); name != "" {
+		return name
+	}
+	return host
+}
+
+// syncInstanceIDFromConfig 读 config.json 里已有的同步身份；读不到返回空串。
+func syncInstanceIDFromConfig(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+		return ""
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	section, _ := doc["control_sync"].(map[string]any)
+	if section == nil {
+		return ""
+	}
+	id, _ := section["instance_id"].(string)
+	return strings.TrimSpace(id)
+}
+
 // controlSyncOptions 把 config.json 的 control_sync 段翻成启动参数。
 //
 // 两条默认行为（用户裁定）：
@@ -390,12 +432,7 @@ func runApplyPairingCommand(args []string) (bool, error) {
 		}
 		return true, err
 	}
-	instID := strings.TrimSpace(*instanceID)
-	if instID == "" {
-		if host, err := os.Hostname(); err == nil {
-			instID = strings.TrimSpace(host)
-		}
-	}
+	instID := pairInstanceID(*instanceID, *nodeName, path)
 	if instID == "" {
 		return true, errors.New("无法确定 instance_id：主机名为空，请用 --instance-id 指定")
 	}

@@ -2,6 +2,8 @@ package controlsync
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -359,7 +361,10 @@ func SlugRelayName(raw string) string {
 //     主控重启、边控端重连都不该让其他设备手里的地址失效。
 //  2. 候选名空闲 → 用它。
 //  3. 被另一台机器占着 → 追加 -<instance 前 4 位>。撞两次才会走到下面。
-//  4. 仍然撞 → 继续加长后缀，最后兜底成 relay-<instance 前 8 位>。
+//  4. 仍然撞 → 继续加长后缀，最后兜底成 relay-<instance 的哈希前缀>。
+//
+// 返回值必须永远通过 ValidRelayName：名字会被拼进对外地址，非法名字换来的
+// 是一个恒 404 的节点（现场：中文主机名 slug 为空，兜底拼成 "relay-"）。
 //
 // taken 是「名字 → instance id」的现有占用表。
 func AssignRelayName(existing, candidate, instanceID string, taken map[string]string) string {
@@ -379,18 +384,40 @@ func AssignRelayName(existing, candidate, instanceID string, taken map[string]st
 	if owner, ok := taken[base]; !ok || owner == instanceID {
 		return base
 	}
-	short := shortID(instanceID, 4)
-	for _, suffix := range []string{short, shortID(instanceID, 8)} {
+	hash := instanceHash(instanceID)
+	suffixes := []string{shortID(instanceID, 4), shortID(instanceID, 8)}
+	if suffixes[0] == "" && suffixes[1] == "" {
+		// instance id 没有可 slug 的字符（中文主机名、emoji、纯符号）：
+		// 短后缀只能来自哈希，绝不能留空 —— 空后缀会把名字拼成 "xxx-"。
+		suffixes = []string{hash[:8], hash[:16]}
+	}
+	for _, suffix := range suffixes {
 		if suffix == "" {
 			continue
 		}
 		cand := truncateName(base, 32-len(suffix)-1) + "-" + suffix
+		if !ValidRelayName(cand) {
+			continue
+		}
 		if owner, ok := taken[cand]; !ok || owner == instanceID {
 			return cand
 		}
 	}
-	// 兜底：一定会成功，因为 instance id 唯一。
-	return "relay-" + shortID(instanceID, 8)
+	// 兜底：instance id 唯一，但 slug/哈希前缀仍可能被占；加长哈希直到不撞。
+	// "relay-" 占 6 个字符，32 字符上限只剩 26 个十六进制位。
+	for n := 8; n <= 26; n += 6 {
+		cand := "relay-" + hash[:n]
+		if owner, ok := taken[cand]; !ok || owner == instanceID {
+			return cand
+		}
+	}
+	return "relay-" + hash[:26]
+}
+
+// instanceHash 是 instance id 的稳定十六进制摘要，供 slug 派生不出字符时使用。
+func instanceHash(instanceID string) string {
+	sum := sha256.Sum256([]byte(instanceID))
+	return hex.EncodeToString(sum[:])
 }
 
 // shortID 取实例 id 的前 n 个合法字符。id 里可能有冒号、斜杠，先 slug 一遍。

@@ -206,6 +206,11 @@ func (s *Store) SetRelayName(ctx context.Context, instanceID, name string) error
 	if instanceID == "" || name == "" {
 		return errors.New("controlsync: instance id and relay name required")
 	}
+	// 名字是外部可达的 URL 段：非法名字能写进去，换来的只是一条恒 404 的节点，
+	// 而且会一直占着这个拼错的名字。分配器的兜底已经保证合法，这里是最后一道闸。
+	if !ValidRelayName(name) {
+		return fmt.Errorf("%w: %q", ErrRelayNameInvalid, name)
+	}
 	if _, err := s.EdgeByID(ctx, instanceID); err != nil {
 		return err
 	}

@@ -185,3 +185,25 @@ func TestSetRelayNameConflictIsTyped(t *testing.T) {
 		t.Fatalf("冲突后归属被改了：edge=%+v err=%v", edge, err)
 	}
 }
+
+// 非法名字不能落库：它会被拼进对外地址，写进去只会得到一条永远 404 的节点，
+// 还长期占着这个拼错的名字。分配器的兜底已经保证合法，这条是最后一道闸。
+func TestSetRelayNameRejectsInvalidName(t *testing.T) {
+	store := newEdgeStore(t)
+	ctx := context.Background()
+	if _, err := store.ObserveEdge(ctx, "hasee", time.Now()); err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	for _, name := range []string{"relay-", "-relay", "Relay", "中文", "a.b"} {
+		if err := store.SetRelayName(ctx, "hasee", name); !errors.Is(err, ErrRelayNameInvalid) {
+			t.Fatalf("SetRelayName(%q) err = %v，want ErrRelayNameInvalid", name, err)
+		}
+	}
+	edge, err := store.EdgeByID(ctx, "hasee")
+	if err != nil {
+		t.Fatalf("EdgeByID: %v", err)
+	}
+	if edge.RelayName != "" {
+		t.Fatalf("非法名字写进去了：relay_name = %q", edge.RelayName)
+	}
+}

@@ -315,3 +315,39 @@ func TestAssignRelayNameIsIdempotentForSameInstance(t *testing.T) {
 		}
 	}
 }
+
+// 中文主机名（slug 为空）且候选名被占时，兜底名必须仍然合法。
+//
+// 现场故障：hasee 重装后 instance_id 变成中文主机名，候选名 hasee 被旧 edges
+// 记录占着，兜底拼出 "relay-"（尾部连字符）——非法名字被发布成节点地址，
+// splitRelayPath 拒绝解析，所有经主控转发的请求恒 404。
+func TestAssignRelayNameFallbackIsValidForNonASCIIInstanceID(t *testing.T) {
+	const instanceID = "粘粘包的大贼船"
+	if got := SlugRelayName(instanceID); got != "" {
+		t.Fatalf("前提变了：中文主机名的 slug 不再是空串（%q）", got)
+	}
+	taken := map[string]string{"hasee": "hasee", "pc": "pc", "edge": "pc-wsl", "relay-": "old"}
+	got := AssignRelayName("", "hasee", instanceID, taken)
+	if !ValidRelayName(got) {
+		t.Fatalf("兜底名字非法：%q", got)
+	}
+	if owner, ok := taken[got]; ok && owner != instanceID {
+		t.Fatalf("分配到了别人占用的名字 %q（owner=%s）", got, owner)
+	}
+	taken[got] = instanceID
+	if again := AssignRelayName(got, "hasee", instanceID, taken); again != got {
+		t.Fatalf("重复分配漂移：%q → %q", got, again)
+	}
+}
+
+// 候选名本身 slug 后也只剩空（中文节点名）时，后缀仍然要来自哈希且合法。
+func TestAssignRelayNameNonASCIICandidateFallsBackToValidName(t *testing.T) {
+	taken := map[string]string{"edge": "pc-wsl"}
+	got := AssignRelayName("", "粘粘包的大贼船", "粘粘包的大贼船", taken)
+	if !ValidRelayName(got) {
+		t.Fatalf("候选名与 instance id 都不可 slug 时返回了非法名字：%q", got)
+	}
+	if got == "edge" {
+		t.Fatalf("edge 已被占用，不该返回 %q", got)
+	}
+}
