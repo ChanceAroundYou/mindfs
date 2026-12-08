@@ -2925,7 +2925,7 @@ groups:
   - id: G-CN
     title: Frontend Vitest runner and reusable primitive coverage
     kind: arch
-    symptom: "Frontend rules specify Vitest while the package runner used something else, and reusable model filtering and common icon semantics lacked focused tests."
+    symptom: "Frontend rules specify Vitest while the package runner used something else, and common primitives lacked focused tests."
     why: "The unified npm test and deploy gate must run Vitest on the existing frontend toolchain, with direct tests for the reusable primitives."
     boundary: "The package test command runs Vitest for both .test.ts and .test.mjs files; source contract tests use a shared logical-source reader and there is no Node test lane."
     tests:
@@ -2937,7 +2937,6 @@ groups:
       - web/vitest.config.ts
       - web/tests/reusable-primitives.test.ts
       - web/tests/deploy-web-assets.test.mjs
-      - web/src/shared/modelFiltering.ts
       - scripts/deploy-all.sh
       - .claude/skills/ship/SKILL.md
       - docs/agent/rules/frontend/TODO.md
