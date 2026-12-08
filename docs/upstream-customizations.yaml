@@ -22355,3 +22355,20 @@ groups:
       - 'server/internal/agent/probe_status_heal.go:const emptyModelsReprobeCooldown = 5 * time.Minute'
       - 'server/internal/agent/probe_status_heal_test.go:func TestRefreshModelsIfEmptyReprobesOnlyEmptyAvailableAgents(t *testing.T) {'
       - 'server/internal/agent/probe_status_heal_test.go:func TestRefreshModelsIfEmptyHonorsCooldown(t *testing.T) {'
+  - id: G-WX
+    title: "Windows 上把 antigravity 的默认命令指向官方安装器落地的 agy.exe"
+    kind: fix
+    symptom: "2026-12-08 hasee（Windows 边控端）装了 Antigravity 桌面版，但 MindFS 的 agent 列表里没有 antigravity。实测官方 CLI 安装器把 agy.exe 放在 %LOCALAPPDATA%\\agy\\bin，并写 HKCU PATH；而 mindfs 由 S4U 计划任务以 Session 0 启动，进程 PATH 是启动时快照，exec.LookPath(\"agy\") 找不到它，探针判定未安装，列表里整个消失。"
+    why: "与 claude 完全同因：用户级安装目录只在 HKCU PATH 里，S4U 计划任务不继承（或只在任务重启后继承）。用绝对路径代替 PATH 查找，安装后无需依赖任务重启时序，也不会因为会话 PATH 快照过期而再次消失。官方安装脚本的 TARGET_DIR 固定是 %LOCALAPPDATA%\\agy\\bin，路径稳定；agy 自更新在原地替换，仍命中同一路径。"
+    boundary: "只在 windows 上生效；只改 antigravity 的默认写法（空 / agy / agy.exe），显式配置的命令不动；安装位置不存在时原样保留 PATH 写法。不涉及桌面版应用本身、不调用 language_server/agentapi、不改 ACP 协议与登录流程。"
+    files:
+      - server/internal/agent/config_antigravity_user_local.go
+      - server/internal/agent/config_antigravity_user_local_test.go
+      - server/internal/agent/config_codex_desktop.go
+    tests:
+      - server/internal/agent/config_antigravity_user_local_test.go
+    anchors:
+      - 'server/internal/agent/config_antigravity_user_local.go:func preferWindowsUserLocalAntigravity(cfg *Config, goos, localAppData string) {'
+      - 'server/internal/agent/config_antigravity_user_local.go:func installedAntigravityPath(localAppData string) string {'
+      - 'server/internal/agent/config_codex_desktop.go:preferWindowsUserLocalAntigravity(&cfg, agentRuntimeGOOS, localAppDataDir())'
+      - 'server/internal/agent/config_antigravity_user_local_test.go:func TestPreferWindowsUserLocalAntigravityFindsInstallerBinary(t *testing.T) {'

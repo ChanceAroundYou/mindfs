@@ -81,5 +81,6 @@ var agentRuntimeGOOS = runtime.GOOS
 func finalizeAgentConfig(cfg Config) Config {
 	preferWindowsDesktopCodex(&cfg, agentRuntimeGOOS, programFilesDir())
 	preferWindowsUserLocalClaude(&cfg, agentRuntimeGOOS, userProfileDir())
+	preferWindowsUserLocalAntigravity(&cfg, agentRuntimeGOOS, localAppDataDir())
 	return cfg
 }
