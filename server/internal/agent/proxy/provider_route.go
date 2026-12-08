@@ -87,9 +87,14 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		targetURL.RawQuery = r.URL.RawQuery
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+	body, oversize, err := readProxyBody(r.Body)
 	if err != nil {
 		http.Error(w, "read body", http.StatusInternalServerError)
+		return
+	}
+	if oversize {
+		log.Printf("[proxy] body-too-large route=responses token=%s limit=%d", ShortToken(providerThreadID(r)), maxProxyBodyBytes)
+		writeBodyTooLarge(w)
 		return
 	}
 
@@ -189,6 +194,11 @@ func (s *Server) handleProvider(w http.ResponseWriter, r *http.Request) {
 		resp = s.recoverUnresolvableItemID(resp, r, targetURL, threadID, body)
 	}
 	defer resp.Body.Close()
+	logToken := key
+	if logToken == "" {
+		logToken = threadID
+	}
+	logUpstreamError("responses", logToken, resp.StatusCode, body, resp.Header)
 
 	for k, vv := range resp.Header {
 		for _, v := range vv {

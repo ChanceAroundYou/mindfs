@@ -52,6 +52,12 @@ func (s *Server) foldRequestLedgerFor(token, adapter string, body []byte) ([]byt
 	growth := s.noteRequestEstimate(token, est)
 	actual, forwardEst := s.sessionCalibration(token)
 	measured := liveCompactGate{est: est, growth: growth}
+	// Every path that returns `measured` forwards the body untouched (brake,
+	// observe-only, scan failure). Report its real size instead of zeroed plan
+	// stats so the log can tell "too large / unparsable to scan" apart from
+	// "scanned, but nothing to fold".
+	measured.plan.BodyBytes = len(body)
+	measured.plan.ResultBytes = len(body)
 	// The brake must stop the rewrite, not just the measurement. It is the only
 	// way an operator can turn folding off without restarting the service, and
 	// on this node the service restart is user-only.

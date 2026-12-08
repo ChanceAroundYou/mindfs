@@ -327,9 +327,14 @@ func (s *Server) handleProxied(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Read request body.
-	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+	body, oversize, err := readProxyBody(r.Body)
 	if err != nil {
 		http.Error(w, "read body", http.StatusInternalServerError)
+		return
+	}
+	if oversize {
+		log.Printf("[proxy] body-too-large route=messages token=%s limit=%d", ShortToken(token), maxProxyBodyBytes)
+		writeBodyTooLarge(w)
 		return
 	}
 
