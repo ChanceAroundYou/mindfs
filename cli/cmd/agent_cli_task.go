@@ -126,6 +126,11 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 	root := firstNonEmpty(f.root, client.root)
 	node := firstNonEmpty(f.node, client.node)
 	applyKanbanGovernance(client, f.confirm, f.reason)
+	// 顶层分发会把子命令之后的 --reason 当全局剥离（client.reason），
+	// 子命令这边必须回退读回，否则 escalate 的必填 reason 会退 2 usage。
+	if f.reason == "" {
+		f.reason = client.reason
+	}
 
 	switch sub {
 	case "list":
