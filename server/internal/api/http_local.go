@@ -150,6 +150,8 @@ func (h *HTTPHandler) registerLocalRoutes(r chi.Router) {
 			r.HandleFunc("/workflows/*", h.handleLocalAgentWorkflows)
 			r.HandleFunc("/schedules", h.handleLocalAgentSchedules)
 			r.HandleFunc("/schedules/*", h.handleLocalAgentSchedules)
+			r.HandleFunc("/approvals", h.handleLocalAgentApprovals)
+			r.HandleFunc("/approvals/*", h.handleLocalAgentApprovals)
 		})
 	})
 }

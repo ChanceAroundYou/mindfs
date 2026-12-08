@@ -29,22 +29,24 @@ type RelatedWorktree struct {
 // 与任务行的 kanban.TaskAuxFlags 同名同义，但按会话落盘 —— 无 task_id 的普通聊天
 // 会话也有这份数据（任务行 aux 只写给有 task_id 的会话，所以不能复用那张表）。
 type SessionAuxFlags struct {
-	AskUserWaiting bool   `json:"ask_user_waiting"`
-	HasPlan        bool   `json:"has_plan"`
-	HasTodos       bool   `json:"has_todos"`
-	HasTask        bool   `json:"has_task"`
-	SessionError   string `json:"session_error,omitempty"`
+	AskUserWaiting  bool   `json:"ask_user_waiting"`
+	ApprovalWaiting bool   `json:"approval_waiting"`
+	HasPlan         bool   `json:"has_plan"`
+	HasTodos        bool   `json:"has_todos"`
+	HasTask         bool   `json:"has_task"`
+	SessionError    string `json:"session_error,omitempty"`
 }
 
 // SessionAuxFlagsPatch 是 UpdateSessionAuxFlags 的部分更新：nil = 不动。
 // 与 kanban.TaskAuxFlagsPatch 同构（跨域同义不同包，usecase 禁直调别域存储，
 // 所以镜像一份而不是 import kanban —— 见 layering.md 分层铁律）。
 type SessionAuxFlagsPatch struct {
-	AskUserWaiting *bool
-	HasPlan        *bool
-	HasTodos       *bool
-	HasTask        *bool
-	SessionError   *string
+	AskUserWaiting  *bool
+	ApprovalWaiting *bool
+	HasPlan         *bool
+	HasTodos        *bool
+	HasTask         *bool
+	SessionError    *string
 }
 
 // AuxFlagsPayload 是 session.Aux 的列表/广播 payload 形状（G-AD）。
@@ -53,6 +55,7 @@ type SessionAuxFlagsPatch struct {
 func (f SessionAuxFlags) AuxFlagsPayload() map[string]any {
 	return map[string]any{
 		"ask_user_waiting": f.AskUserWaiting,
+		"approval_waiting": f.ApprovalWaiting,
 		"has_plan":         f.HasPlan,
 		"has_todos":        f.HasTodos,
 		"has_task":         f.HasTask,

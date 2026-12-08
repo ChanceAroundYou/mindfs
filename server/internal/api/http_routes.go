@@ -64,6 +64,10 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/prompts", h.handlePromptSave)
 	r.Delete("/api/prompts", h.handlePromptDelete)
 	r.Get("/api/sessions", h.handleSessions)
+	// 审批账本（M4）：列表/单卡只读；决定权只在同源浏览器（工具面 403）。
+	r.Get("/api/approvals", h.handleApprovalsList)
+	r.Get("/api/approvals/{id}", h.handleApprovalDetail)
+	r.Post("/api/approvals/{id}/decide", h.handleApprovalDecide)
 	r.Get("/api/preferences/session-naming", h.handleSessionNamingPreferenceGet)
 	r.Put("/api/preferences/session-naming", h.handleSessionNamingPreferencePut)
 	r.Get("/api/preferences/idle-session-resource-release", h.handleIdleSessionResourceReleasePreferenceGet)
