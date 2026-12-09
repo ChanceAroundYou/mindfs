@@ -71,7 +71,7 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 	p := WorkflowNodeAgentProfile{
 		Agent:       str("agent"),
 		Harness:     str("harness"),
-		Model:       str("model"),
+		Model:       normalizeTaskModel(str("model")),
 		Mode:        str("mode"),
 		Effort:      str("effort"),
 		FastService: str("fast_service"),

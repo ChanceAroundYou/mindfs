@@ -102,18 +102,18 @@ func TestClaudeThirdPartyModelPassthrough(t *testing.T) {
 	if got := with1MSuffix("deepseek-v4-pro", false); got != "deepseek-v4-pro" {
 		t.Fatalf("with1M third-party disabled = %q, want deepseek-v4-pro", got)
 	}
-	// alias family still canonicalizes
-	if got := canonicalClaudeModel("fable"); got != "of" {
-		t.Fatalf("canonical fable = %q, want of", got)
+	// alias family canonicalizes to the full CLI tier name, legacy short ids included
+	if got := canonicalClaudeModel("fable"); got != "fable" {
+		t.Fatalf("canonical fable = %q, want fable", got)
 	}
-	if got := canonicalClaudeModel("of[1m]"); got != "of[1m]" {
-		t.Fatalf("canonical of[1m] = %q, want of[1m]", got)
+	if got := canonicalClaudeModel("of[1m]"); got != "fable[1m]" {
+		t.Fatalf("canonical of[1m] = %q, want fable[1m]", got)
 	}
-	if got := with1MSuffix("of", true); got != "of[1m]" {
-		t.Fatalf("with1M alias = %q, want of[1m]", got)
+	if got := with1MSuffix("of", true); got != "fable[1m]" {
+		t.Fatalf("with1M alias = %q, want fable[1m]", got)
 	}
-	if got := with1MSuffix("os[1m]", false); got != "os" {
-		t.Fatalf("with1M strip alias = %q, want os", got)
+	if got := with1MSuffix("os[1m]", false); got != "sonnet" {
+		t.Fatalf("with1M strip alias = %q, want sonnet", got)
 	}
 	if isClaudeAliasModel("deepseek-v4-pro") {
 		t.Fatalf("deepseek should not be alias model")

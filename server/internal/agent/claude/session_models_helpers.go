@@ -22,6 +22,9 @@ func isClaudeAliasModel(model string) bool {
 	}
 }
 
+// resolveClaudeBaseAlias 把家族名统一成 CLI 全名（sonnet/opus/haiku/fable）。
+// 历史短名（os/op/ok/of）只作为输入兼容，永远不再作为输出：MindFS 内部、
+// 落盘记录和前端展示只认全名。
 func resolveClaudeBaseAlias(base string) string {
 	trimmed := strings.TrimSpace(base)
 	if trimmed == "" {
@@ -29,20 +32,22 @@ func resolveClaudeBaseAlias(base string) string {
 	}
 	lower := strings.ToLower(trimmed)
 	switch lower {
-	case "fable":
-		return "of"
-	case "opus":
-		return "op"
-	case "sonnet":
-		return "os"
-	case "haiku":
-		return "ok"
-	case "of", "op", "os", "ok":
-		return lower
+	case "fable", "of":
+		return "fable"
+	case "opus", "op":
+		return "opus"
+	case "sonnet", "os":
+		return "sonnet"
+	case "haiku", "ok":
+		return "haiku"
 	default:
 		return trimmed
 	}
 }
+
+// CanonicalModel 是模型名的对外归一入口：短别名（of/op/os/ok）映射成全名，
+// 全名保持不变，[1m] 后缀原样保留，非 Claude 家族模型原样返回。
+func CanonicalModel(model string) string { return canonicalClaudeModel(model) }
 
 func canonicalClaudeModel(model string) string {
 	trimmed := strings.TrimSpace(model)
@@ -116,25 +121,23 @@ func WithLongContextPolicy(env map[string]string, model string) map[string]strin
 	return env
 }
 
-// TierKey 将模型名归一并忽略 [1m]/[1M] 后缀，映射到 Anthropic 家族短 key
-// （fable/of→of、opus/op→op、sonnet/os→os、haiku/ok→ok，其余小写原样）。
-// 用于探测目录去重与默认模型归属比对，避免 os[1m] 与 os 被误判为不同模型。
+// TierKey 将模型名归一并忽略 [1m]/[1M] 后缀，映射到 Anthropic 家族全名
+// （fable/of→fable、opus/op→opus、sonnet/os→sonnet、haiku/ok→haiku，其余小写原样）。
+// 用于探测目录去重与默认模型归属比对，避免 sonnet[1m] 与 sonnet 被误判为不同模型。
 func TierKey(id string) string {
 	base := strip1MSuffix(id)
 	lower := strings.ToLower(strings.TrimSpace(base))
 	switch lower {
-	case "fable":
-		return "of"
-	case "opus":
-		return "op"
-	case "sonnet":
-		return "os"
-	case "haiku":
-		return "ok"
-	case "of", "op", "os", "ok":
-		return lower
+	case "fable", "of":
+		return "fable"
+	case "opus", "op":
+		return "opus"
+	case "sonnet", "os":
+		return "sonnet"
+	case "haiku", "ok":
+		return "haiku"
 	default:
-		return strings.ToLower(strings.TrimSpace(base))
+		return lower
 	}
 }
 
@@ -249,23 +252,21 @@ func claudeEffectiveEnv(baseEnv map[string]string, rootDir string) map[string]st
 func displayToTier(display string) string {
 	lower := strings.ToLower(strings.TrimSpace(display))
 	switch lower {
-	case "of":
+	case "fable", "of":
 		return "fable"
-	case "op":
+	case "opus", "op":
 		return "opus"
-	case "os":
+	case "sonnet", "os":
 		return "sonnet"
-	case "ok":
+	case "haiku", "ok":
 		return "haiku"
 	default:
 		return lower
 	}
 }
 
-// claudeModelAliasForCLI converts MindFS's internal family IDs to Claude Code's
-// accepted family aliases. Those short IDs can appear in model-pin env vars when
-// MindFS IDs were copied into Claude settings (for example of[1M]); they are not
-// model IDs that Claude Code can validate with the provider.
+// claudeModelAliasForCLI 把模型钉住 env 里的家族名统一成 Claude Code 可校验的
+// 全名。历史配置可能写入短名（如 os[1M]），这里只做输入兼容，输出恒为全名。
 func claudeModelAliasForCLI(model string) string {
 	model = strings.TrimSpace(model)
 	has := has1MSuffix(model)
@@ -302,8 +303,8 @@ func applyToggle(value string, has bool) string {
 //   - 剥 [1m]（EqualFold 识别 [1M]），记录 toggle
 //   - default：查 ANTHROPIC_MODEL；空→带 toggle 的 default；alias→递归一次并透传 toggle；
 //     否则（如 deepseek-v4-pro）按 toggle 返回原样/剥后缀。防止 default→default 死循环。
-//   - alias（of/fable/...）：displayToTier→查 ANTHROPIC_DEFAULT_<TIER>_MODEL；
-//     env 有值按 toggle 返回（含其后缀），无值回退 tier 名本身带 toggle。
+//   - alias（sonnet/fable/...，兼容旧短名 os/of/...）：displayToTier→查 ANTHROPIC_DEFAULT_<TIER>_MODEL；
+//     env 有值按 toggle 返回（含其后缀），无值回退全名本身带 toggle。
 //   - 非 alias（第三方如 d4p/deepseek-v4-pro）：按 toggle 透传。
 //   - env 查找 key 大写，比较用归一小写，返回 env 值保持原样（不 lowercase）。
 func ResolveClaudeModelArg(model string, env map[string]string) string {
@@ -373,12 +374,18 @@ func cloneEnv(env map[string]string) map[string]string {
 // resolveClaudeModelArg 用本会话的 rootPath/baseEnv 构造有效 env 后解析模型名。
 
 func claudeModelInfo(model claudeagent.ModelInfo) types.ModelInfo {
+	// 目录项对前端是「可发送的模型 id」，历史探针可能给短名；统一成全名，
+	// 让 UI 选中值、发送值和落盘值从源头就是同一个全名。
+	id := canonicalClaudeModel(model.Value)
 	name := strings.TrimSpace(model.DisplayName)
 	if name == "" {
 		name = strings.TrimSpace(model.Value)
 	}
+	if isClaudeAliasModel(name) {
+		name = canonicalClaudeModel(name)
+	}
 	return types.ModelInfo{
-		ID:            model.Value,
+		ID:            id,
 		Name:          name,
 		Description:   model.Description,
 		SupportEffort: true,

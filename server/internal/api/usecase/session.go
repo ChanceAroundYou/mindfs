@@ -243,7 +243,13 @@ func applyMessageRuntimeDefaultsFromStatus(
 }
 
 func (s *Service) applyMessageRuntimeDefaults(in *SendMessageInput) {
-	if in == nil || strings.TrimSpace(in.Model) != "" {
+	if in == nil {
+		return
+	}
+	// 模型来源有显式、探测器、偏好三条，归一放在唯一出口做一次，
+	// 下面各分支就不用各自处理。
+	defer func() { in.Model = normalizeAgentModel(in.Agent, in.Model) }()
+	if strings.TrimSpace(in.Model) != "" {
 		return
 	}
 	if s == nil || s.Registry == nil || s.Registry.GetProber() == nil {

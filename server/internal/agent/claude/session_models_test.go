@@ -60,11 +60,14 @@ func TestAppendClaudeDeveloperInstructionsUsesCLIAppendSystemPrompt(t *testing.T
 }
 
 func TestClaudeListModelsResolvesOneMModelAlias(t *testing.T) {
-	if got := resolveClaudeBaseAlias(strip1MSuffix("of[1m]")); got != "of" {
-		t.Fatalf("base alias = %q, want of", got)
+	if got := resolveClaudeBaseAlias(strip1MSuffix("of[1m]")); got != "fable" {
+		t.Fatalf("base alias = %q, want fable", got)
 	}
-	if got := resolveClaudeBaseAlias(strip1MSuffix("fable")); got != "of" {
-		t.Fatalf("advertised alias = %q, want of", got)
+	if got := resolveClaudeBaseAlias(strip1MSuffix("fable")); got != "fable" {
+		t.Fatalf("advertised alias = %q, want fable", got)
+	}
+	if got := resolveClaudeBaseAlias(strip1MSuffix("os")); got != "sonnet" {
+		t.Fatalf("legacy short alias = %q, want sonnet", got)
 	}
 }
 

@@ -1,4 +1,5 @@
 import type { Session } from "../services/session";
+import { canonicalModelForAgent } from "../shared/modelName";
 import { isPlanCommand } from "../shared/planCommand";
 import { normalizeMode, type SessionMode } from "./appSession";
 import { resolveLockedSessionKey } from "../services/session/sessionLock";
@@ -140,6 +141,7 @@ export function prepareSendMessageTarget(
     effectiveModel =
       model ||
       (effectiveAgent === previousAgent ? session.model || "" : "");
+    effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);
     effectiveAgentMode =
       agentMode ||
       (effectiveAgent === previousAgent ? (session as any).mode || "" : "");
@@ -197,6 +199,7 @@ export function prepareSendMessageTarget(
         });
       }
       sendSessionKey = undefined;
+      effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);
       const tempKey = `pending-${Date.now()}`;
       session = {
         key: tempKey,

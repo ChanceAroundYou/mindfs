@@ -24,3 +24,25 @@ func TestTaskConfigFromOptionsHonorsExplicitValues(t *testing.T) {
 		t.Fatalf("只配 Agent 时 = %+v, want codex + 空模型", cfg)
 	}
 }
+
+// 设备 config.json 里的旧短名（router.model=ok）在启动归一成全名；
+// 非 Claude agent 的模型 id 不能被动。
+func TestModelConfigCanonicalizesClaudeAliasesOnly(t *testing.T) {
+	for _, tc := range []struct{ agent, model, want string }{
+		{"claude", "ok", "haiku"},
+		{"claude", "os", "sonnet"},
+		{"claude", "op[1m]", "opus[1m]"},
+		{"claude", "sonnet", "sonnet"},
+		{"codex", "os", "os"},
+		{"codex", "gpt-6.1-terra", "gpt-6.1-terra"},
+	} {
+		cfg := taskConfigFromOptions(StartOptions{TaskAgent: tc.agent, TaskModel: tc.model})
+		if cfg.Model != tc.want {
+			t.Fatalf("task model %s/%s = %q, want %q", tc.agent, tc.model, cfg.Model, tc.want)
+		}
+	}
+	router := routerConfigFromOptions(StartOptions{RouterMode: "on", RouterModel: "ok"})
+	if router.Model != "haiku" {
+		t.Fatalf("router model = %q, want haiku", router.Model)
+	}
+}

@@ -430,7 +430,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	// 事件就是这样被吞的）。落盘用自己的短上限，与模型调用解耦。
 	persistCtx, persistCancel := turnPersistenceContext(ctx)
 	defer persistCancel()
-	resolvedModel := resolveRuntimeModel(current, sess, in.Model)
+	resolvedModel := normalizeAgentModel(in.Agent, resolveRuntimeModel(current, sess, in.Model))
 	resolvedEffort := resolveRuntimeEffort(in.Agent, current, in.Effort)
 	resolvedFastService = resolveRuntimeFastService(in.Agent, current, in.FastService)
 	modelDisplayName := s.resolveExchangeModelDisplayName(in.Agent, resolvedModel, rootAbs)

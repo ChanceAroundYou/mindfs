@@ -1,58 +1,36 @@
 import { type AgentStatus } from "../../services/agents";
+import {
+  canonicalClaudeModel,
+  canonicalModelForAgent,
+  claudeModelBase,
+  has1MSuffix,
+  isClaudeAgentName,
+  isClaudeAliasModelName,
+  modelBaseForAgent,
+  resolveClaudeBaseAlias,
+  strip1MSuffix,
+  with1MSuffix,
+} from "../../shared/modelName";
 
-export function isClaudeAgentName(name?: string | null) {
-  return String(name || "").trim().toLowerCase() === "claude";
-}
+export {
+  canonicalClaudeModel,
+  canonicalModelForAgent,
+  has1MSuffix,
+  isClaudeAgentName,
+  modelBaseForAgent,
+  resolveClaudeBaseAlias,
+  strip1MSuffix,
+  with1MSuffix,
+};
 
-export function isClaudeAliasModel(model: string): boolean {
-  const base = strip1MSuffix(model);
-  const lower = String(base || "").trim().toLowerCase();
-  return lower === "fable" || lower === "opus" || lower === "sonnet" || lower === "haiku" || lower === "of" || lower === "op" || lower === "os" || lower === "ok" || lower === "default";
-}
-
-export function resolveClaudeBaseAlias(base: string): string {
-  const trimmed = String(base || "").trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-  if (lower === "fable") return "of";
-  if (lower === "opus") return "op";
-  if (lower === "sonnet") return "os";
-  if (lower === "haiku") return "ok";
-  if (lower === "of" || lower === "op" || lower === "os" || lower === "ok") return lower;
-  return trimmed;
-}
-
-export function strip1MSuffix(model: string): string {
-  const trimmed = String(model || "").trim();
-  return trimmed.toLowerCase().endsWith("[1m]") ? trimmed.slice(0, -4).trim() : trimmed;
-}
-
-export function has1MSuffix(model: string): boolean {
-  return String(model || "").trim().toLowerCase().endsWith("[1m]");
-}
-
-export function with1MSuffix(model: string, enabled: boolean): string {
-  const base = strip1MSuffix(model);
-  if (!base) return "";
-  if (isClaudeAliasModel(base)) {
-    const alias = resolveClaudeBaseAlias(base);
-    if (!alias) return "";
-    return enabled ? `${alias}[1m]` : alias;
-  }
-  return enabled ? `${base}[1m]` : base;
-}
-
-export function modelBaseForAgent(agentName: string | undefined, model: string): string {
-  const base = strip1MSuffix(model);
-  if (!isClaudeAgentName(agentName) || !isClaudeAliasModel(base)) return base;
-  return resolveClaudeBaseAlias(base);
-}
+export const isClaudeAliasModel = isClaudeAliasModelName;
+export { claudeModelBase };
 
 /**
  * 换模型/换 agent 时决定新的 [1M] 状态。
  *
  * 起因：模型下拉里的 id 是**不带后缀的基础 id**（AgentSelector 的 onSelect 传的就是 item.id），
- * 所以「从 of[1m] 切到 os」拿到的 nextModel 是裸的 "os"。旧代码据此把 longContext 判成 false，
+ * 所以「从 sonnet[1m] 切到 haiku」拿到的 nextModel 是裸的 "haiku"。旧代码据此把 longContext 判成 false，
  * 于是勾选框里的对勾消失、且 with1MSuffix 不再补后缀 —— 但用户并没有主动关掉它，
  * 实际请求就悄悄退回了普通上下文、触发了压缩。界面与实际不符。
  *

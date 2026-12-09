@@ -18,15 +18,20 @@ func TestSanitizeDefaultModelID(t *testing.T) {
 	if st.DefaultModelID != "d4p" {
 		t.Fatalf("valid default = %q, want d4p", st.DefaultModelID)
 	}
-	// 家族长名（opus）与目录短名（op）等价，保留。
+	// 家族长名（opus）与目录短名（op）等价，保留目录 id。
 	st = SanitizeDefaultModelID(Status{DefaultModelID: "opus", Models: []agenttypes.ModelInfo{{ID: "op"}, {ID: "d4p"}}})
 	if st.DefaultModelID != "opus" {
 		t.Fatalf("family default = %q, want opus", st.DefaultModelID)
 	}
-	// [1m] 后缀不影响归属：os[1m] 与目录短名 os 等价，保留（修复误重置为 opus 的 bug）。
+	// 旧短名默认模型要写回目录里的全名，短名不再继续落盘。
+	st = SanitizeDefaultModelID(Status{DefaultModelID: "os[1m]", Models: []agenttypes.ModelInfo{{ID: "sonnet"}, {ID: "d4p"}}})
+	if st.DefaultModelID != "sonnet" {
+		t.Fatalf("legacy short default = %q, want sonnet", st.DefaultModelID)
+	}
+	// [1m] 后缀不影响归属：os[1m] 与目录全名 sonnet 等价，写回时去掉后缀。
 	st = SanitizeDefaultModelID(Status{DefaultModelID: "os[1m]", Models: []agenttypes.ModelInfo{{ID: "os"}, {ID: "d4p"}}})
-	if st.DefaultModelID != "os[1m]" {
-		t.Fatalf("1m default = %q, want os[1m]", st.DefaultModelID)
+	if st.DefaultModelID != "os" {
+		t.Fatalf("legacy catalog 1m default = %q, want os", st.DefaultModelID)
 	}
 	// 无目录（探活未完成）保持现状。
 	st = SanitizeDefaultModelID(Status{DefaultModelID: "of"})

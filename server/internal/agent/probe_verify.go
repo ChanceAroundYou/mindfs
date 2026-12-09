@@ -79,6 +79,17 @@ func SanitizeDefaultModelID(status Status) Status {
 	}
 	id := strings.TrimSpace(status.DefaultModelID)
 	if id != "" && modelInStatusModels(status.Models, id) {
+		// 旧配置里的家族短名（os/ok/op/of）换成目录里的全名 id，避免
+		// 默认模型继续以短名写回会话与前端。
+		if canonical := claude.CanonicalModel(id); canonical != id {
+			key := claude.TierKey(id)
+			for _, model := range status.Models {
+				if claude.TierKey(model.ID) == key {
+					status.DefaultModelID = strings.TrimSpace(model.ID)
+					break
+				}
+			}
+		}
 		return status
 	}
 	status.DefaultModelID = fallback

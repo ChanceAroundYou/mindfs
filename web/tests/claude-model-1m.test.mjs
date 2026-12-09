@@ -10,14 +10,16 @@ const actionBar = fs.readFileSync(path.join(root, "src/components/action/ActionB
 const useActionBar = fs.readFileSync(path.join(root, "src/components/action/useActionBar.ts"), "utf8");
 const actionBarControls = fs.readFileSync(path.join(root, "src/components/action/ActionBarControls.tsx"), "utf8");
 const modelUtils = fs.readFileSync(path.join(root, "src/components/action/modelUtils.ts"), "utf8");
+// 2026-12-09：模型名归一与别名判断收口到 shared/modelName（app 层不能 import components）。
+const modelName = fs.readFileSync(path.join(root, "src/shared/modelName.ts"), "utf8");
 const selector = fs.readFileSync(path.join(root, "src/components/agent/AgentSelector.tsx"), "utf8");
 const selectorParts = fs.readFileSync(path.join(root, "src/components/agent/agentSelectorUtils.ts"), "utf8");
 const useAgentSelector = fs.readFileSync(path.join(root, "src/components/agent/useAgentSelector.ts"), "utf8");
 const streamCache = fs.readFileSync(path.join(root, "src/app/useSessionStreamCache.ts"), "utf8");
 
-assert.match(modelUtils, /function modelBaseForAgent\(agentName: string \| undefined, model: string\)/, "modelBaseForAgent must compare Claude aliases on their canonical base");
+assert.match(modelName, /function modelBaseForAgent\(agentName: string \| undefined, model: string\)/, "modelBaseForAgent must compare Claude aliases on their canonical base");
 assert.match(useActionBar, /modelBaseForAgent\(selectedAgent\.name, item\.id\) === modelBaseForAgent\(selectedAgent\.name, model\)/, "ActionBar must retain of[1m] when the advertised model is fable");
-assert.match(selectorParts, /function claudeModelBase\(model: string\)/, "AgentSelectorParts must compare Claude aliases on their canonical base");
+assert.match(modelName, /function claudeModelBase\(model: string\)/, "AgentSelectorParts must compare Claude aliases on their canonical base");
 // 2026-09-24：这条断言原先要求「选中具体模型就丢掉 1M」，把 bug 当成了契约。
 // 根因是下拉回传的 models[].id 不带 [1m] 后缀，于是 has1MSuffix(explicitModel) 恒为 false，
 // 切一次模型就静默清掉 1M（勾选框还亮着、实际请求已退回普通上下文并触发压缩）。
@@ -30,11 +32,11 @@ assert.doesNotMatch(useActionBar, /setLongContext\(isClaudeAgentName\(nextAgent\
 console.log("claude-model-1m.test.mjs: OK");
 
 // Third-party / generic models must NOT be rewritten to op/os alias, but MUST support generic [1m].
-assert.match(modelUtils, /function isClaudeAliasModel\(model: string\)/, "modelUtils must guard alias family");
-assert.match(modelUtils, /if \(isClaudeAliasModel\(base\)\) \{/, "with1MSuffix must be generic (alias branch + generic branch)");
-assert.match(modelUtils, /return enabled \? `\$\{base\}\[1m\]` : base;/, "with1MSuffix must append [1m] for generic models");
-assert.match(selectorParts, /function isClaudeAliasModelName\(model: string\)/, "AgentSelectorParts must guard alias family");
-assert.match(selectorParts, /if \(!isClaudeAliasModelName\(model\)\) return strip1MSuffix\(model\);/, "AgentSelectorParts claudeModelBase must passthrough non-alias models");
+assert.match(modelName, /function isClaudeAliasModelName\(model: string\)/, "modelUtils must guard alias family");
+assert.match(modelName, /if \(isClaudeAliasModelName\(base\)\) \{/, "with1MSuffix must be generic (alias branch + generic branch)");
+assert.match(modelName, /return enabled \? `\$\{base\}\[1m\]` : base;/, "with1MSuffix must append [1m] for generic models");
+assert.match(modelName, /function isClaudeAliasModelName\(model: string\)/, "AgentSelectorParts must guard alias family");
+assert.match(modelName, /if \(!isClaudeAliasModelName\(model\)\) return strip1MSuffix\(model\);/, "AgentSelectorParts claudeModelBase must passthrough non-alias models");
 assert.match(useAgentSelector, /if \(isClaudeAliasModelName\(targetModel\)\)/, "AgentSelector submenu fallback must only alias-match inside family");
 assert.match(useAgentSelector, /strip1MSuffix\(item\.id\) === strip1MSuffix\(targetModel\)/, "AgentSelector must handle generic [1m] fallback");
 

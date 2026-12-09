@@ -171,7 +171,7 @@ func (s *Service) ensureAgentSession(
 	toolPolicy *agenttypes.ToolPolicy,
 ) (agenttypes.Session, *int, error) {
 	poolSessionKey := agentPoolSessionKey(current.Key, agentName)
-	nextModel := resolveRuntimeModel(current, nil, model)
+	nextModel := normalizeAgentModel(agentName, resolveRuntimeModel(current, nil, model))
 	nextMode := resolveRuntimeMode(current, mode)
 	nextEffort := resolveRuntimeEffort(agentName, current, effort)
 	nextFastService := resolveRuntimeFastService(agentName, current, fastService)

@@ -1,27 +1,11 @@
 import type { AgentStatus } from "../../shared/agentTypes";
+import {
+  claudeModelBase,
+  isClaudeAliasModelName,
+  strip1MSuffix,
+} from "../../shared/modelName";
 
-export function strip1MSuffix(model: string): string {
-  const trimmed = String(model || "").trim();
-  return trimmed.toLowerCase().endsWith("[1m]") ? trimmed.slice(0, -4).trim() : trimmed;
-}
-
-export function isClaudeAliasModelName(model: string): boolean {
-  const base = strip1MSuffix(model).trim().toLowerCase();
-  return base === "fable" || base === "opus" || base === "sonnet" || base === "haiku" || base === "of" || base === "op" || base === "os" || base === "ok" || base === "default";
-}
-
-export function claudeModelBase(model: string): string {
-  if (!isClaudeAliasModelName(model)) return strip1MSuffix(model);
-  const base = strip1MSuffix(model);
-  switch (base.toLowerCase()) {
-    case "fable": return "of";
-    case "opus": return "op";
-    case "sonnet": return "os";
-    case "haiku": return "ok";
-    case "of": case "op": case "os": case "ok": return base.toLowerCase();
-    default: return base;
-  }
-}
+export { claudeModelBase, isClaudeAliasModelName, strip1MSuffix };
 
 export function hasAgentOptions(agent?: AgentStatus): boolean {
   const isClaude = String(agent?.name || "").trim().toLowerCase() === "claude";

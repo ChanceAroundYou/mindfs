@@ -19,6 +19,7 @@ func (s *Service) CreateSession(ctx context.Context, in CreateSessionInput) (*se
 	if err != nil {
 		return nil, err
 	}
+	in.Input.Model = normalizeAgentModel(in.Input.Agent, in.Input.Model)
 	return manager.Create(ctx, in.Input)
 }
 

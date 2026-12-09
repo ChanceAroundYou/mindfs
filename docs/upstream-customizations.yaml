@@ -22483,3 +22483,62 @@ groups:
       - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetGovernanceErrorSurfaces(t *testing.T) {'
       - 'internal/mcpserver/server_test.go:func TestServeMalformedLineReturnsParseError(t *testing.T) {'
 
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XC
+    title: 模型档位全名化：从源头去掉 of/op/os/ok 短别名
+    kind: fix
+    symptom: "会话状态条运行期显示 os/ok，回合结束后才恢复成 sonnet/haiku；继续旧会话、Router 任务与工作流节点的模型记录里也会出现短别名。"
+    why: "必须保留：短别名最初为 CC Switch 切换上游而引入（af0a37fc），只是 MindFS 自己的档位内部 id；全名 fable/opus/sonnet/haiku 可以承担同样的间接，短名不应再进入运行时与落盘记录。修复方式是把短名当历史输入兼容、输出恒为全名，而不是在展示层兜底。合上游时丢掉这层归一，os/ok 会重新出现在会话、router_events 与节点参数里。"
+    files:
+      - docs/superpowers/plans/2026-12-09-model-full-name-source.md
+      - server/internal/agent/claude/session_models_helpers.go
+      - server/internal/agent/claude/session_models.go
+      - server/internal/agent/probe_verify.go
+      - server/internal/api/usecase/session_runtime.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_fork.go
+      - server/internal/api/usecase/session_agent_open.go
+      - server/internal/api/usecase/session_model_validation.go
+      - server/app/server.go
+      - server/internal/kanban/model_alias.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/activity_route_node_admin.go
+      - web/src/components/action/modelUtils.ts
+      - web/src/components/agent/agentSelectorUtils.ts
+      - web/src/shared/modelName.ts
+      - web/src/app/prepareSendMessageTarget.ts
+    tests:
+      # 短名输入→全名输出；非 Claude 模型原样透传
+      - web/tests/model-alias-canonical.test.mjs
+      - server/internal/api/usecase/session_model_canonical_test.go
+      # 长上下文后缀补在全名之后
+      - web/tests/long-context-inheritance.test.mjs
+      - web/tests/claude-model-1m.test.mjs
+      # 别名归一与默认模型写回目录全名
+      - server/internal/agent/claude/session_models_test.go
+      - server/internal/agent/claude/session_test.go
+      - server/internal/agent/probe_models_test.go
+      - server/app/task_dispatch_defaults_test.go
+    anchors:
+      - 'server/internal/agent/claude/session_models_helpers.go:func resolveClaudeBaseAlias(base string) string {'
+      - 'server/internal/agent/claude/session_models_helpers.go:func CanonicalModel(model string) string { return canonicalClaudeModel(model) }'
+      - 'server/internal/agent/claude/session_models_helpers.go:func TierKey(id string) string {'
+      - 'server/internal/agent/claude/session_models_helpers.go:func displayToTier(display string) string {'
+      - 'server/internal/agent/claude/session_models_helpers.go:func claudeModelInfo(model claudeagent.ModelInfo) types.ModelInfo {'
+      - 'server/internal/api/usecase/session_runtime.go:func normalizeAgentModel(agentName, model string) string {'
+      - 'server/internal/api/usecase/session.go:defer func() { in.Model = normalizeAgentModel(in.Agent, in.Model) }()'
+      - 'server/internal/api/usecase/session_send.go:resolvedModel := normalizeAgentModel(in.Agent, resolveRuntimeModel(current, sess, in.Model))'
+      - 'server/internal/api/usecase/session_fork.go:in.Input.Model = normalizeAgentModel(in.Input.Agent, in.Input.Model)'
+      - 'server/internal/agent/probe_verify.go:if canonical := claude.CanonicalModel(id); canonical != id {'
+      - 'server/app/server.go:func canonicalModelForAgent(agent, model string) string {'
+      - 'server/internal/kanban/model_alias.go:func normalizeTaskModel(model string) string {'
+      - 'web/src/shared/modelName.ts:export function resolveClaudeBaseAlias(base: string): string {'
+      - 'web/src/shared/modelName.ts:export function canonicalClaudeModel(model: string): string {'
+      - 'web/src/shared/modelName.ts:export function canonicalModelForAgent(agentName: string | undefined, model: string): string {'
+      - 'web/src/shared/modelName.ts:export function claudeModelBase(model: string): string {'
+      - 'web/src/components/action/modelUtils.ts:export const isClaudeAliasModel = isClaudeAliasModelName;'
+      - 'web/src/components/agent/agentSelectorUtils.ts:export { claudeModelBase, isClaudeAliasModelName, strip1MSuffix };'
+      - 'web/src/app/prepareSendMessageTarget.ts:effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);'

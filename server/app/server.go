@@ -13,6 +13,7 @@ import (
 	"mindfs/internal/codexsync"
 	"mindfs/internal/deploy"
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/auth"
@@ -41,7 +42,18 @@ func taskConfigFromOptions(opts StartOptions) taskConfig {
 			model = "sonnet"
 		}
 	}
-	return taskConfig{Agent: agent, Model: model}
+	return taskConfig{Agent: agent, Model: canonicalModelForAgent(agent, model)}
+}
+
+// canonicalModelForAgent 只对 Claude 的家族短名（of/op/os/ok）归一成全名；
+// 其他 agent 或第三方模型 id 原样保留。配置在启动时归一，避免短名进入
+// 会话、router_events 与任务记录。
+func canonicalModelForAgent(agent, model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" || !strings.EqualFold(strings.TrimSpace(agent), "claude") {
+		return model
+	}
+	return claude.CanonicalModel(model)
 }
 
 // routerConfigFromOptions 是 string -> kanban.RouterConfig 的唯一转换点。
@@ -51,10 +63,14 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 	for rootID, mode := range opts.RouterRoots {
 		roots[rootID] = kanban.RouterMode(mode)
 	}
+	routerAgent := strings.TrimSpace(opts.RouterAgent)
+	if routerAgent == "" {
+		routerAgent = "claude"
+	}
 	return kanban.RouterConfig{
 		Mode:        kanban.RouterMode(opts.RouterMode),
-		Agent:       opts.RouterAgent,
-		Model:       opts.RouterModel,
+		Agent:       routerAgent,
+		Model:       canonicalModelForAgent(routerAgent, opts.RouterModel),
 		Effort:      opts.RouterEffort,
 		TurnTimeout: opts.RouterTurnTimeout,
 		IdleClose:   opts.RouterIdleClose,

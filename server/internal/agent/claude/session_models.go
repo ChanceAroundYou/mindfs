@@ -25,10 +25,10 @@ func (s *session) RuntimeDefaults(context.Context) (types.RuntimeDefaults, error
 func (s *session) ConfiguredDefaultModel() string {
 	env := claudeEffectiveEnv(s.baseEnv, s.rootPath)
 	if model := ResolveClaudeModelArg("default", env); model != "" && !strings.EqualFold(model, "default") {
-		return strip1MSuffix(model)
+		return canonicalClaudeModel(strip1MSuffix(model))
 	}
 	if model := strings.TrimSpace(envLookup(env, "ANTHROPIC_DEFAULT_MODEL")); model != "" {
-		return strip1MSuffix(model)
+		return canonicalClaudeModel(strip1MSuffix(model))
 	}
 	return ""
 }

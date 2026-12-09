@@ -22,7 +22,15 @@ const source = fs.readFileSync(sourcePath, "utf8");
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
-const sandbox = { exports: {}, module: { exports: {} } };
+const realShared = await import("../src/shared/modelName.ts");
+const sandbox = {
+  exports: {},
+  module: { exports: {} },
+  require(spec) {
+    if (spec === "../../shared/modelName") return realShared;
+    throw new Error(`Unexpected module import: ${spec}`);
+  },
+};
 vm.runInNewContext(compiled, sandbox, { filename: sourcePath });
 
 const {
@@ -107,7 +115,7 @@ assert.equal(
 );
 
 // —— 端到端一致性：勾选框状态与实际发送的 model 串必须一致 ——
-for (const [prevModel, nextBase] of [["of[1m]", "os"], ["os[1m]", "op"], ["os", "of"]]) {
+for (const [prevModel, nextBase] of [["fable[1m]", "sonnet"], ["sonnet[1m]", "opus"], ["sonnet", "fable"]]) {
   const kept = resolveLongContextOnSwitch({ nextAgent: "claude", nextModel: nextBase, prevLongContext: has1MSuffix(prevModel) });
   const sent = with1MSuffix(nextBase, kept);
   assert.equal(

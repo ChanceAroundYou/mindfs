@@ -65,6 +65,17 @@ func shouldReopenSessionForLongContext(currentModel, nextModel string) bool {
 	return claude.Has1MSuffix(currentModel) != claude.Has1MSuffix(nextModel)
 }
 
+// normalizeAgentModel 把进入运行时与落盘记录的模型名统一成规范全名。
+// Claude 的历史短名（of/op/os/ok）在这里归一为 fable/opus/sonnet/haiku；
+// 其他 agent 的模型 id（含第三方带上游前缀的 id）原样返回。
+func normalizeAgentModel(agentName, model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" || !strings.EqualFold(strings.TrimSpace(agentName), "claude") {
+		return model
+	}
+	return claude.CanonicalModel(model)
+}
+
 func resolveRuntimeModel(current *session.Session, runtime agenttypes.Session, requested string) string {
 	if model := strings.TrimSpace(requested); model != "" {
 		return model

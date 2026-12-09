@@ -29,7 +29,7 @@ func (s *ActivityService) applyRouteSetNodeModel(ctx context.Context, decision *
 		return errors.New("set_node_model is not available: node admin not configured")
 	}
 	nodeID := strings.TrimSpace(action.NodeID)
-	model := strings.TrimSpace(action.Model)
+	model := normalizeTaskModel(action.Model)
 	if nodeID == "" || model == "" {
 		return errors.New("set_node_model: node_id and model required")
 	}

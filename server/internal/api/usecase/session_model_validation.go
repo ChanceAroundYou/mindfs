@@ -44,14 +44,14 @@ func canonicalClaudeModelForValidate(model string) string {
 	}
 	lower := strings.ToLower(strings.TrimSpace(base))
 	switch lower {
-	case "fable":
-		lower = "of"
-	case "opus":
-		lower = "op"
-	case "sonnet":
-		lower = "os"
-	case "haiku":
-		lower = "ok"
+	case "of":
+		lower = "fable"
+	case "op":
+		lower = "opus"
+	case "os":
+		lower = "sonnet"
+	case "ok":
+		lower = "haiku"
 	}
 	if has {
 		return lower + "[1m]"
@@ -77,14 +77,14 @@ func claudeModelBaseForValidate(model string) string {
 	}
 	lower := strings.ToLower(strings.TrimSpace(base))
 	switch lower {
-	case "fable":
-		lower = "of"
-	case "opus":
-		lower = "op"
-	case "sonnet":
-		lower = "os"
-	case "haiku":
-		lower = "ok"
+	case "of":
+		lower = "fable"
+	case "op":
+		lower = "opus"
+	case "os":
+		lower = "sonnet"
+	case "ok":
+		lower = "haiku"
 	}
 	return lower
 }
