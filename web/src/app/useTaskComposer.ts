@@ -47,6 +47,7 @@ export interface UseTaskComposerParams {
   getNodeIdForRoot: (rootId: string) => string | undefined;
   t: ReturnType<typeof useI18n>["t"];
   applyTaskDetails: (rootId: string, details: import("../services/tasks").TaskDetail[], persist?: boolean) => void;
+  refreshWorkspaceBoard: () => void;
 }
 
 export function useTaskComposer(params: UseTaskComposerParams) {
@@ -76,6 +77,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
     getNodeIdForRoot,
     t,
     applyTaskDetails,
+    refreshWorkspaceBoard,
   } = params;
 
   const loadTaskWorktreeBranches = useCallback(async (rootId: string, nodeId?: string) => {
@@ -416,6 +418,10 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
       applyTaskDetails(rootId, [detail]);
 
+      // 新任务还不在这轮扇出快照里，applyTaskDetails 只能更新已在板上的卡；
+      // 显式失效一次，打开的跨项目工作台才会把新卡补进来（未打开时是空操作）。
+      refreshWorkspaceBoard();
+
       if (detail.task.worktree_path) {
 
         void refreshTaskWorktreeRef.current?.(rootId, detail.task.worktree_path, true, nodeId);
@@ -443,7 +449,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
     }
 
-  }, [applyTaskDetails, closeTaskEditDialog, getNodeIdForRoot, taskInlineEdit, t, refreshTaskWorktreeRef]);
+  }, [applyTaskDetails, closeTaskEditDialog, getNodeIdForRoot, taskInlineEdit, t, refreshTaskWorktreeRef, refreshWorkspaceBoard]);
 
 
   return {

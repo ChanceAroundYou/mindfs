@@ -143,5 +143,15 @@ assert.match(
   "the hook call site must pass getLiveTask through",
 );
 
+// 8) 新建任务后，新卡的 id 还没落进工作台的扇出快照 —— applyTaskDetails 只能更新
+//    「已经在板上」的卡，补不进一个新 id。创建路径必须显式失效一次，否则工作台要等
+//    手动刷新（或下一次结构性事件）才看得到刚建的任务。
+const composer = readFileSync(new URL("../src/app/useTaskComposer.ts", import.meta.url), "utf8");
+assert.match(
+  composer,
+  /applyTaskDetails\(rootId, \[detail\]\);[\s\S]{0,400}?refreshWorkspaceBoard\(\);/,
+  "creating a task must invalidate the workspace board so the new card appears without a manual refresh",
+);
+
 console.log("workspace-realtime-freshness.test.mjs: OK");
 });

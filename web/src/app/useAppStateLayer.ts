@@ -166,6 +166,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     taskInlineCandidateItemRefs,
     refreshTaskWorktreeRef,
     taskWorktreeBranchRequestRef,
+    refreshWorkspaceBoard,
     setTaskInlineEdit,
     setTaskInlineActiveToken,
     setTaskInlineCandidates,
