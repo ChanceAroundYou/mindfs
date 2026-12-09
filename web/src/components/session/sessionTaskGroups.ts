@@ -1,3 +1,5 @@
+import { getNodes } from "../../services/net/nodeRegistry";
+import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
 import type { SessionItem } from "./sessionListTypes";
 
 /** 一个任务至少要有这么多条顶层会话才值得分组 —— 单条会话套一层分组头只是多一行噪音。 */
@@ -268,4 +270,36 @@ export function taskSessionMemberLabel(fullName: string, groupLabel: string): st
   if (rest) return rest;
   if (number) return `#${number[1]}`;
   return name;
+}
+
+/**
+ * 分组头图标与指示灯的颜色：显式 nodeColor → 成员自带的 _nodeColor →
+ * 成员节点 id 经节点表解析 → 主题色。
+ *
+ * 放在这里而不是组件里：视图层不直接 import services（架构门禁），
+ * 同目录的 useSessionCard 等 .ts 钩子也走这条口子。
+ */
+export function taskGroupAccentColor(
+  nodeColor: string | undefined,
+  members: readonly SessionItem[],
+): string {
+  const explicit = String(nodeColor || "").trim();
+  if (explicit) return explicit;
+  for (const member of members) {
+    const own = String((member as any)?._nodeColor || "").trim();
+    if (own) return own;
+  }
+  const nodes = getNodes();
+  for (const member of members) {
+    const hit = resolveGroupColor(
+      {
+        rootId: String((member as any)?.root_id || ""),
+        _nodeId: String((member as any)?._nodeId || ""),
+      },
+      {},
+      nodes as any,
+    );
+    if (hit) return hit;
+  }
+  return "var(--accent-color)";
 }

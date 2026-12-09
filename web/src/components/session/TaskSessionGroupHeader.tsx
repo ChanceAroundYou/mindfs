@@ -1,12 +1,10 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
-import { getNodes } from "../../services/net/nodeRegistry";
-import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { TaskSessionErrorIcon, taskAuxBadgeStyle, taskAuxIconScaleStyle } from "../task/taskIcons";
 import { formatTime } from "./sessionCardHelpers";
 import type { SessionItem } from "./sessionListTypes";
-import { taskGroupAggregateState, taskSessionGroupHeading } from "./sessionTaskGroups";
+import { taskGroupAccentColor, taskGroupAggregateState, taskSessionGroupHeading } from "./sessionTaskGroups";
 import { TaskSessionGroupMenu } from "./TaskSessionGroupMenu";
 
 /**
@@ -55,27 +53,10 @@ export function TaskSessionGroupHeader({
   const heading = taskSessionGroupHeading(label, number, t("sessionList.taskGroupFallback"));
   const [hovered, setHovered] = React.useState(false);
   const aggregate = taskGroupAggregateState(members);
-  const accentColor = React.useMemo(() => {
-    const explicit = String(nodeColor || "").trim();
-    if (explicit) return explicit;
-    for (const member of members) {
-      const own = String((member as any)?._nodeColor || "").trim();
-      if (own) return own;
-    }
-    const nodes = getNodes();
-    for (const member of members) {
-      const hit = resolveGroupColor(
-        {
-          rootId: String((member as any)?.root_id || ""),
-          _nodeId: String((member as any)?._nodeId || ""),
-        },
-        {},
-        nodes as any,
-      );
-      if (hit) return hit;
-    }
-    return "var(--accent-color)";
-  }, [nodeColor, members]);
+  const accentColor = React.useMemo(
+    () => taskGroupAccentColor(nodeColor, members),
+    [nodeColor, members],
+  );
   // 有在跑 → 空心灯（用户原话「有在跑则空心灯」）；只是等着你回答时同一颗灯、
   // 换一句文案 —— 两档含义不同，混成一句两边都会误读（与 SessionCard 同一取舍）。
   const activeLabel = aggregate.running
