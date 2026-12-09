@@ -4,8 +4,8 @@ import fs from "./source-map-fs.mjs";
 import path from "node:path";
 
 // 新建任务面板 = 一条留言 + 可选的 worktree 配置 + 「立即执行」开关。
-// 任务的第一轮由后端 router 决定走直连会话还是某个 workflow，所以面板上没有
-// 阶段、agent/model/effort；「立即执行」只决定建完要不要马上派发首条留言。
+// 首条留言可显式选 Agent 与 workflow（与任务详情输入框同一套控件）；不填任务名时
+// 用时间戳生成默认名。「立即执行」只决定建完要不要马上派发首条留言。
 
 const root = path.resolve(import.meta.dirname, "..");
 const promptEditor = fs.readFileSync(path.join(root, "src/components/editor/PromptEditor.tsx"), "utf8");
@@ -16,6 +16,7 @@ const composerIcons = fs.readFileSync(path.join(root, "src/components/action/com
 const composerHeight = fs.readFileSync(path.join(root, "src/components/action/useComposerEditorHeight.ts"), "utf8");
 const tasks = fs.readFileSync(path.join(root, "src/services/task/crud.ts"), "utf8");
 const inlinePanel = fs.readFileSync(path.join(root, "src/components/app/TaskInlineEditPanel.tsx"), "utf8");
+const appTask = fs.readFileSync(path.join(root, "src/app/appTask.ts"), "utf8");
 const appView = fs.readFileSync(path.join(root, "src/components/app/TaskDetailPanelGate.tsx"), "utf8");
 const zh = fs.readFileSync(path.join(root, "src/i18n/locales/zh-CN.ts"), "utf8");
 const en = fs.readFileSync(path.join(root, "src/i18n/locales/en-US.ts"), "utf8");
@@ -101,10 +102,14 @@ assert.match(
   "the create dialog must focus its editor explicitly now that setText no longer steals focus",
 );
 
-// 新建面板只有一条留言 + 附件；不得再出现阶段编辑器、agent 选择器或 agent/model overrides。
+// 新建面板只有一条留言 + 附件；Agent 选择器与任务详情输入框共用同一个组件。
 assert.match(inlinePanel, /<PromptEditor/, "the create panel renders the shared PromptEditor");
 assert.doesNotMatch(inlinePanel, /<StageEditor\b/, "the create panel must not render a stage editor");
-assert.doesNotMatch(inlinePanel, /<AgentSelector\b/, "agent choice belongs to the router, not the create panel");
+assert.match(
+  inlinePanel,
+  /<AgentSelector[\s\S]{0,320}?onAgentChange=\{\(next\) => setTaskInlineEdit/,
+  "the create panel must reuse the in-task AgentSelector and store the choice",
+);
 assert.doesNotMatch(inlinePanel, /DEFAULT_TASK_MODEL|inheritAgentStage|<StageOptionsBar\b/, "stage options must be gone from the create panel");
 // 「立即执行」在对话模型里只剩一个含义：建完立刻派发首条留言（默认勾上）。
 // 位置在输入框右下角的控件行，与「选择工作流」并排；详情面板的发送框里没有它。
@@ -120,15 +125,30 @@ assert.match(
   /<WorkflowSelector[\s\S]{0,320}?choice=\{taskInlineEdit\.workflowChoice\}/,
   "the create panel must let the first message pick a workflow",
 );
-assert.match(inlinePanel, /extraControlsExtraInset=\{128\}/, "两个控件都比单颗胶囊宽，正文要让出位置");
+assert.match(
+  inlinePanel,
+  /extraControlsExtraInset=\{128 \+ \(agents\.length > 0 \? 34 : 0\)\}/,
+  "正文要为「立即执行 + Agent + 工作流」整行让出位置",
+);
 assert.doesNotMatch(inlinePanel, /type="checkbox"/, "面板自己不再手搓一个勾选框");
 assert.match(tasks, /start_immediately: options\?\.startImmediately \?\? true/, "createTask must send start_immediately and default it to true");
 assert.match(tasks, /workflow_choice: options\.workflowChoice/, "createTask must forward the picked workflow_choice");
 assert.match(tasks, /workflow_version_id: options\.workflowVersionId/, "createTask must forward the picked workflow version");
+assert.match(tasks, /agent: options\.agent/, "createTask must forward the picked agent");
 assert.match(
   fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8"),
   /workflowChoice: edit\.workflowChoice/,
   "the create dialog must pass its workflow choice into createTask",
+);
+assert.match(
+  fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8"),
+  /name: edit\.name\?\.trim\(\) \|\| defaultTaskName\(t\("task\.defaultTitle"\)\)/,
+  "an unnamed task must fall back to the generated default name",
+);
+assert.match(
+  appTask,
+  /formatCompactTime\(now\.toISOString\(\)\)/,
+  "the default task name must reuse the compact timestamp convention",
 );
 assert.match(tasks, /export async function runTaskNow\(/, "the queued message needs a run-now service call");
 assert.match(

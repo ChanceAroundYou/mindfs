@@ -8881,10 +8881,10 @@ groups:
 
   # ── 新建任务「立即执行」开关与排队留言派发 ───────────────────────────────
   - id: G-LZ
-    title: 新建任务可勾掉「立即执行」，首条留言先排队再手动派发
+    title: 新建任务可勾掉「立即执行」，可显式选 Agent/工作流并自动生成默认名
     kind: feature
     symptom: "新建任务面板少了「立即执行」开关：勾掉后任务只落卡，首条留言停在「待执行」，等用户点对话里的「立即执行」再交给 Router。默认勾选时与改造前一致——建完立刻派发首条留言。"
-    why: "用户 2026-11-17 明确要求把立即执行加回来且默认选中、勾掉可不立刻执行。必须保留：① `start_immediately` 缺省（nil）按 true 处理，老调用方/老客户端不传字段行为不变；② 勾掉时首条留言以 `queued` 状态落库且**不触发** Router（不建 Run、不发 agent 回合），任务停在待开始，`queued` 只属于用户留言，agent 回复不会使用；③ 派发入口唯一：`DispatchQueuedUserActivity` 由 RunNow 与 Resume（暂停中的排队任务）调用，先原子 claim 最早一条（`UPDATE ... WHERE status='queued'` + RowsAffected）再走 `dispatchUserActivity`，双击/重复 RunNow 幂等，绝不重复开一轮；④ 不复制分发逻辑：`CreateUserActivity` 与排队派发共用 `insertUserActivity`/`dispatchUserActivity`，Router shadow 快照仍严格早于 legacy 分发；⑤ 前端「立即执行」只在**新建任务面板**的控件行里，且只留图标（28×28、8px 圆角，与发送键同款；文案走 `aria-label`/`title`）；任务详情输入框**没有**这个开关——留言一律立刻发出，派发入口搬到排队留言气泡的页脚（`data-testid` 为 `activity-run-queued`），只在真的存在 queued 用户留言时出现（终态任务不给入口）；排队留言气泡只留「待执行」徽标，点完乐观清 queued 并刷新任务头；⑥ 工作流选择随首条留言一起落库（`workflow_choice` / `workflow_version_id`，语义与 `POST /api/tasks/{id}/activities` 同名字段一致），排队路径在 `DispatchQueuedUserActivity` 里从留言行恢复版本再派发；`specified` 不带版本在建卡时就 400（`normalizeCreateTaskWorkflow`），不留一张每次点「立即执行」都报同一句错、用户无从修起的卡。"
+    why: "用户 2026-11-17 明确要求把立即执行加回来且默认选中、勾掉可不立刻执行。必须保留：① `start_immediately` 缺省（nil）按 true 处理，老调用方/老客户端不传字段行为不变；② 勾掉时首条留言以 `queued` 状态落库且**不触发** Router（不建 Run、不发 agent 回合），任务停在待开始，`queued` 只属于用户留言，agent 回复不会使用；③ 派发入口唯一：`DispatchQueuedUserActivity` 由 RunNow 与 Resume（暂停中的排队任务）调用，先原子 claim 最早一条（`UPDATE ... WHERE status='queued'` + RowsAffected）再走 `dispatchUserActivity`，双击/重复 RunNow 幂等，绝不重复开一轮；④ 不复制分发逻辑：`CreateUserActivity` 与排队派发共用 `insertUserActivity`/`dispatchUserActivity`，Router shadow 快照仍严格早于 legacy 分发；⑤ 前端「立即执行」只在**新建任务面板**的控件行里，且只留图标（28×28、8px 圆角，与发送键同款；文案走 `aria-label`/`title`）；任务详情输入框**没有**这个开关——留言一律立刻发出，派发入口搬到排队留言气泡的页脚（`data-testid` 为 `activity-run-queued`），只在真的存在 queued 用户留言时出现（终态任务不给入口）；排队留言气泡只留「待执行」徽标，点完乐观清 queued 并刷新任务头；⑥ 工作流选择随首条留言一起落库（`workflow_choice` / `workflow_version_id`，语义与 `POST /api/tasks/{id}/activities` 同名字段一致），排队路径在 `DispatchQueuedUserActivity` 里从留言行恢复版本再派发；`specified` 不带版本在建卡时就 400（`normalizeCreateTaskWorkflow`），不留一张每次点「立即执行」都报同一句错、用户无从修起的卡；⑦ 新建面板复用任务详情输入框的 `AgentSelector`（同一套 `compact` / `allowDefaultModel` / `menuPlacement=\"top\"` / `viewportMenu` 约定），选中值经 `createTask` 的 `agent` 字段进入首条留言 payload_json，排队与立即执行两条路径都保留，空值不带字段、沿用主会话默认；⑧ 用户不填任务名时用 `defaultTaskName` 生成 `任务 MM-DD HH:mm`（复用 `formatCompactTime` 的同年/跨年口径），建卡即带名字，不落到「未命名任务」。"
     boundary: "只改新建任务的立即执行开关、用户留言的 queued 状态与派发路径；不改 Router 决策语义（G-LP）、不改一轮结束后的任务状态投影与结果摘要（G-LX）、不改 workflow 引擎/DAG，也不引入后台定时派发——排队留言只能由 RunNow/Resume 显式派发。"
     files:
       - server/internal/kanban/types.go
@@ -8932,6 +8932,14 @@ groups:
       - 'web/src/app/useTaskComposer.ts:workflowChoice: edit.workflowChoice,'
       - 'web/src/services/task/crud.ts:workflow_choice: options.workflowChoice'
       - 'web/src/services/task/crud.ts:start_immediately: options?.startImmediately ?? true'
+      - 'server/internal/kanban/service.go:Agent              string'
+      - 'server/internal/api/http_tasks.go:Agent              string `json:"agent"`'
+      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithAgent(ctx context.Context, taskID, body, choice string, versionID *string, agent string) (*TaskActivity, error) {'
+      - 'server/internal/kanban/service_tasks.go:QueueUserActivityWithAgent(ctx, taskID, input, choice, versionID, in.Agent)'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:<AgentSelector'
+      - 'web/src/app/appTask.ts:export function defaultTaskName(title: string, now: Date = new Date()): string {'
+      - 'web/src/app/useTaskComposer.ts:defaultTaskName(t("task.defaultTitle"))'
+      - 'web/src/services/task/crud.ts:agent: options.agent'
 
   # ── 拖选复制只认聊天正文 ─────────────────────────────────────────────
   - id: G-MA
@@ -11933,7 +11941,7 @@ groups:
       - 'web/src/components/task/ConversationView.tsx:useComposerKeyboardReveal(composerRef, scrollAnchorRef);'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<RunImmediatelyControl'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<WorkflowSelector'
-      - 'web/src/components/app/TaskInlineEditPanel.tsx:extraControlsExtraInset={128}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:extraControlsExtraInset={128 + (agents.length > 0 ? 34 : 0)}'
       - 'web/src/components/shell/PanelShell.tsx:fixedHeight = false,'
       - 'web/src/components/shell/PanelShell.tsx:alignItems: "center",'
       - 'web/src/components/shell/PanelShell.tsx:.mindfs-panel-dialog[data-fixed-height="true"] {'

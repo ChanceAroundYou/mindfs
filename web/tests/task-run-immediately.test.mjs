@@ -60,7 +60,7 @@ test("新建面板：开关 + 选择工作流同在控件行，详情面板只�
   assert.match(panel, /<RunImmediatelyControl[\s\S]{0,300}?active=\{taskInlineEdit\.startImmediately\}/);
   assert.match(panel, /onToggle=\{\(next\) => setTaskInlineEdit/);
   assert.match(panel, /<WorkflowSelector[\s\S]{0,300}?choice=\{taskInlineEdit\.workflowChoice\}/);
-  assert.match(panel, /extraControlsExtraInset=\{128\}/);
+  assert.match(panel, /extraControlsExtraInset=\{128 \+ \(agents\.length > 0 \? 34 : 0\)\}/);
   // 名字那一行只剩输入框：旧的内联 checkbox 已删。
   assert.doesNotMatch(panel, /type="checkbox"/);
 

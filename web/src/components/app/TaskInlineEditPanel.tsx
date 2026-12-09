@@ -1,7 +1,7 @@
 // 从 App.tsx 抽出的渲染区域（机械搬移，JSX 逐字未改）。
 import { PanelShell } from "../shell/PanelShell";
 import { composerInputStyle } from "../action/composerStyles";
-import { findTaskProjectRoot, taskProjectScopeKey } from "../../app/appTask";
+import { findTaskProjectRoot, taskProjectScopeKey, DEFAULT_TASK_AGENT } from "../../app/appTask";
 import { WorktreeBranchSelector } from "../task/WorktreeBranchSelector";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { PromptEditor } from "../editor/PromptEditor";
@@ -16,11 +16,13 @@ import type { TokenEditorHandle } from "../editor/TokenEditor";
 import type { CandidateItem } from "../../shared/candidateTypes";
 import type { GitBranchesPayload } from "../../shared/gitTypes";
 import type { UploadProgress } from "../../shared/uploadTypes";
+import type { AgentStatus } from "../../shared/agentTypes";
 import { ManagedRootPayload } from "../../app/appMisc";
 import { TaskInlineEditState } from "../../app/appTask";
 import { TaskInlineCandidateMenu } from "./TaskInlineCandidateMenu";
 import { RunImmediatelyControl } from "../task/RunImmediatelyControl";
 import { WorkflowSelector } from "../task/WorkflowSelector";
+import { AgentSelector } from "../agent/AgentSelector";
 
 export interface TaskInlineEditPanelProps {
   PanelShell: any;
@@ -55,13 +57,15 @@ export interface TaskInlineEditPanelProps {
   taskInlineUploadAbortRef: RefObject<AbortController | null>;
   taskInlineUploadProgress: UploadProgress | null;
   taskWorktreeBranches: GitBranchesPayload;
+  /** Agent 目录，给面板输入框的 AgentSelector 用（与任务内输入框同一套）。 */
+  agents: AgentStatus[];
 }
 
 /**
  * 新建任务面板 = 一条留言 + 可选的 worktree 配置 + 「立即执行」开关。
  *
- * 不再有阶段编辑：任务的第一轮由后端 router 决定走直连回话还是某个 workflow，
- * 面板上没有 agent/model/effort 可选。唯一的机械开关是「立即执行」（默认勾上）：
+ * 首条留言的 Agent 与工作流选择与任务详情输入框同一套控件/取值：Agent 只影响
+ * 直连回话那一轮，工作流选择交给 Router。唯一的机械开关是「立即执行」（默认勾上）：
  * 勾掉时首条留言先排队，任务停在「待开始」，之后在对话流里点「立即执行」再开跑。
  */
 export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
@@ -96,6 +100,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
   const taskInlineUploadAbortRef = props.taskInlineUploadAbortRef;
   const taskInlineUploadProgress = props.taskInlineUploadProgress;
   const taskWorktreeBranches = props.taskWorktreeBranches;
+  const agents = props.agents;
 
   // 打开面板时把光标放进编辑区：TokenEditor 不会自动聚焦，以前这一步挂在
   // 任务模板状态 hook 上（按 templateId 触发），模板下线后挪到这里，用
@@ -278,6 +283,17 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                             disabled={taskInlineSaving}
                             onToggle={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, startImmediately: next } : prev)}
                           />
+                          {agents.length > 0 ? (
+                            <AgentSelector
+                              agent={taskInlineEdit.agent || DEFAULT_TASK_AGENT}
+                              agents={agents}
+                              onAgentChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, agent: next } : prev)}
+                              compact
+                              allowDefaultModel
+                              menuPlacement="top"
+                              viewportMenu
+                            />
+                          ) : null}
                           <WorkflowSelector
                             choice={taskInlineEdit.workflowChoice}
                             versionId={taskInlineEdit.workflowVersionId}
@@ -289,7 +305,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                           />
                         </>
                       )}
-                      extraControlsExtraInset={128}
+                      extraControlsExtraInset={128 + (agents.length > 0 ? 34 : 0)}
                     />
                   </div>
                   <ComposerAttachmentStrip

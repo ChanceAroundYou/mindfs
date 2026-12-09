@@ -261,9 +261,11 @@ func (s *Service) lockWorkflowRunSession(runID string) func() {
 }
 
 type CreateTaskInput struct {
-	RootID             string
-	Input              string // 首轮用户输入（同时落成第一条 user_message）
-	Name               string // 可选：任务名；缺省时前端用输入首行回退
+	RootID string
+	Input  string // 首轮用户输入（同时落成第一条 user_message）
+	Name   string // 可选：任务名；缺省时前端用默认名回退
+	// Agent 是首条留言显式选择的 Agent；空值沿用主会话默认。
+	Agent              string
 	CreateWorktree     bool
 	WorktreeBranchMode string
 	WorktreeBranch     string

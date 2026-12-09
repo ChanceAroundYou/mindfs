@@ -15,7 +15,7 @@ import { fetchGitBranches, type GitBranchesPayload } from "../services/git";
 import { createTask } from "../services/tasks";
 import { uploadFiles, formatFileToken, fileTokenPath, isUploadAbortError } from "../services/upload";
 import { reportError } from "../services/net/error";
-import { findTaskProjectRoot, parseTaskProjectScopeKey, taskProjectScopeKey, type TaskInlineEditState } from "./appTask";
+import { findTaskProjectRoot, parseTaskProjectScopeKey, taskProjectScopeKey, defaultTaskName, type TaskInlineEditState } from "./appTask";
 import { loadTaskCreateWorktreePreference, saveTaskCreateWorktreePreference } from "./appStorage";
 import { buildPendingAttachment } from "../components/action/modelUtils";
 import type { CandidateItem } from "../services/candidates";
@@ -178,6 +178,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 	      },
 
 	      name: "",
+	      agent: "",
 	      // 「立即执行」默认勾上：建完就交给 Router。勾掉则留言排队，等用户在
 	      // 对话流里点「立即执行」再派发。
 	      startImmediately: true,
@@ -399,13 +400,15 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
         {
 
-          ...(edit.name?.trim() ? { name: edit.name.trim() } : {}),
+          name: edit.name?.trim() || defaultTaskName(t("task.defaultTitle")),
 
           startImmediately: edit.startImmediately,
 
           workflowChoice: edit.workflowChoice,
 
           workflowVersionId: edit.workflowVersionId,
+
+          agent: edit.agent,
 
         },
 

@@ -8,14 +8,22 @@ import type { MessageKey, MessageParams } from "../i18n";
 import type { KanbanTask, TaskDetail } from "../services/tasks";
 import type { WorkflowChoice } from "../shared/taskComments";
 import { scopeKey } from "../shared/scope";
+import { formatCompactTime } from "../shared/datetime";
 
 /**
- * 任务内联编辑器取 @文件 / /命令 候选时用的 agent。
- *
- * 建任务本身不再携带 agent/model —— 任务的第一轮由 router 决定走哪条执行路径，
- * 这里只影响候选列表从哪个 agent 拿（不同 harness 的候选集不同）。
+ * 任务内联编辑器取 @文件 / /命令 候选时用的 agent，也是新建任务面板 selector
+ * 未显式选择时展示的默认值。选中的 agent 随首条留言一起落库；任务的第一轮仍由
+ * router 决定走哪条执行路径。
  */
 export const DEFAULT_TASK_AGENT = "claude";
+
+/**
+ * 新建任务没填名字时的默认名，风格与列表里的紧凑时间一致：
+ * `任务 12-09 14:30`（跨年时退回 `任务 2025-12-09`）。
+ */
+export function defaultTaskName(title: string, now: Date = new Date()): string {
+  return [title.trim(), formatCompactTime(now.toISOString())].filter(Boolean).join(" ");
+}
 
 export function taskProjectScopeKey(rootId: string, nodeId?: string | null): string {
   return scopeKey(nodeId || "", rootId);
@@ -165,6 +173,8 @@ export type TaskInlineEditState = {
   createWorktreePerRoot?: Record<string, { createWorktree: boolean; worktreeBranchMode: "new" | "existing"; worktreeBranch: string }>;
   /** 新建时的任务名 */
   name?: string;
+  /** 首条留言显式选择的 agent；空表示交给主会话默认。 */
+  agent?: string;
   /**
    * 建完是否立刻开跑。默认 true：首条留言马上交给 Router（和改造前一致）。
    * 勾掉时任务只落卡、留言以 queued 进对话流，等用户在对话里点「立即执行」。
