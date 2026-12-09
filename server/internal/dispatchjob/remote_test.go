@@ -153,6 +153,32 @@ func TestRunRemotePollTimeout(t *testing.T) {
 	}
 }
 
+func TestRunLocalReturnsTargetVerdict(t *testing.T) {
+	svc := NewService(Options{Registry: map[string]dispatch.Adapter{"fake": &fakeAdapter{name: "fake", model: "fake-model"}}})
+	got := RunLocal(context.Background(), svc, RemoteRequest{
+		Node:   "home",
+		Origin: "主控",
+		Body:   Request{Harness: "fake", Model: "fake-model", Prompt: "pong"},
+	})
+	if intOf(got["exit_code"]) != dispatch.ExitOK {
+		t.Fatalf("exit = %v (%v)", got["exit_code"], got["error"])
+	}
+	if got["executed_on"] != "home" || got["origin_node"] != "主控" || got["transport"] != "node" {
+		t.Fatalf("metadata missing: %+v", got)
+	}
+}
+
+func TestRunLocalUnknownHarnessIsExitThree(t *testing.T) {
+	svc := NewService(Options{Registry: map[string]dispatch.Adapter{"fake": &fakeAdapter{name: "fake", model: "fake-model"}}})
+	got := RunLocal(context.Background(), svc, RemoteRequest{
+		Node: "home",
+		Body: Request{Harness: "nope", Model: "m", Prompt: "p"},
+	})
+	if intOf(got["exit_code"]) != dispatch.ExitUnknownHarness {
+		t.Fatalf("exit = %v, want 3", got["exit_code"])
+	}
+}
+
 func intOf(v any) int {
 	switch n := v.(type) {
 	case int:

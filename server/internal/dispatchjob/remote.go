@@ -97,6 +97,37 @@ func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr Remote
 	}
 }
 
+// RunLocal executes a dispatch against this process's own job service. It is the
+// `--node <self>` path: it must not go through the remote router, which on a
+// controller only exposes the control plane.
+func RunLocal(ctx context.Context, svc *Service, rr RemoteRequest) map[string]any {
+	if svc == nil {
+		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "local dispatch service unavailable", rr.Node, rr.Origin, "")
+	}
+	view, err := svc.Submit(rr.Body)
+	if err != nil {
+		return originReceipt(dispatch.ExitPreflightFailed, "preflight_failed", err.Error(), rr.Node, rr.Origin, "")
+	}
+	deadline := nowFunc().Add(pollBudget(rr.Body.Timeout))
+	for {
+		got, ok := svc.Get(view.JobID, PollSlice)
+		if !ok {
+			return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "local dispatch job disappeared", rr.Node, rr.Origin, view.JobID)
+		}
+		if got.Status == "completed" {
+			return completedReceipt(got, rr.Node, rr.Origin)
+		}
+		if nowFunc().After(deadline) {
+			return originReceipt(dispatch.ExitNodeUnreachable, "poll_timeout", "dispatch job did not finish before the deadline", rr.Node, rr.Origin, view.JobID)
+		}
+		select {
+		case <-ctx.Done():
+			return originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", ctx.Err().Error(), rr.Node, rr.Origin, view.JobID)
+		default:
+		}
+	}
+}
+
 func pollOnce(ctx context.Context, doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string) (JobView, bool, error) {
 	path := "/api/dispatch/jobs/" + jobID + "?wait=" + PollSlice.String()
 	status, body, err := doer.DoNodeHeaders(ctx, rr.User, rr.Node, http.MethodGet, path, nil, headers)

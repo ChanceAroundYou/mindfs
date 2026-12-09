@@ -31,13 +31,13 @@ func (h *HTTPHandler) handleLocalAgentDispatch(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	if h.AgentRouter == nil {
-		respondError(w, http.StatusServiceUnavailable, errors.New("agent router unavailable on this node"))
-		return
-	}
 	node := strings.TrimSpace(r.URL.Query().Get("node"))
 	if node == "" {
 		respondError(w, http.StatusBadRequest, errors.New("node query parameter is required"))
+		return
+	}
+	if h.AgentRouter == nil && !h.isLocalDispatchNode(node) {
+		respondError(w, http.StatusServiceUnavailable, errors.New("agent router unavailable on this node"))
 		return
 	}
 	var req dispatchjob.Request
@@ -50,13 +50,32 @@ func (h *HTTPHandler) handleLocalAgentDispatch(w http.ResponseWriter, r *http.Re
 	if origin == "" {
 		origin = strings.TrimSpace(h.NodeID)
 	}
-	receipt := dispatchjob.RunRemote(r.Context(), routerNodeDoer{router: h.AgentRouter}, dispatchjob.RemoteOptions{
-		NodeToken: h.DispatchNodeToken,
-	}, dispatchjob.RemoteRequest{
+	rr := dispatchjob.RemoteRequest{
 		Node:   node,
 		User:   identity.UserID,
 		Origin: origin,
 		Body:   req,
-	})
+	}
+	if h.isLocalDispatchNode(node) {
+		respondJSON(w, http.StatusOK, dispatchjob.RunLocal(r.Context(), h.DispatchJobs, rr))
+		return
+	}
+	receipt := dispatchjob.RunRemote(r.Context(), routerNodeDoer{router: h.AgentRouter}, dispatchjob.RemoteOptions{
+		NodeToken: h.DispatchNodeToken,
+	}, rr)
 	respondJSON(w, http.StatusOK, receipt)
+}
+
+// isLocalDispatchNode reports whether a --node target is this node. The daemon
+// resolves this because the CLI cannot know node names offline.
+func (h *HTTPHandler) isLocalDispatchNode(node string) bool {
+	node = strings.TrimSpace(node)
+	if node == "" {
+		return false
+	}
+	if strings.EqualFold(node, "local") {
+		return true
+	}
+	return (h.NodeID != "" && strings.EqualFold(node, h.NodeID)) ||
+		(h.NodeName != "" && strings.EqualFold(node, h.NodeName))
 }
