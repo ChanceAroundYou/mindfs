@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -292,5 +294,74 @@ func TestMCPToolsetDispatchRequiresPrompt(t *testing.T) {
 	result, _ := mcpTextContent(t, replies[0])
 	if result["isError"] != true {
 		t.Fatalf("missing prompt must be isError: %v", replies[0])
+	}
+}
+
+func writeMCPClaudeStub(t *testing.T, initModel, assistantModel string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "claude")
+	script := `#!/bin/sh
+set -eu
+if [ "$1" = "--version" ]; then echo "2.1.283 (Claude Code)"; exit 0; fi
+if [ "$1" = "--help" ]; then echo "--model <model>"; echo "-p, --print"; exit 0; fi
+cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-mcp","model":"` + initModel + `"}'
+echo '{"type":"assistant","message":{"model":"` + assistantModel + `"}}'
+echo '{"type":"result","result":"pong"}'
+`
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+	return path
+}
+
+func mcpDispatchReceipt(t *testing.T, initModel, assistantModel string) map[string]any {
+	t.Helper()
+	t.Setenv("MINDFS_DISPATCH_CLAUDE_BIN", writeMCPClaudeStub(t, initModel, assistantModel))
+	t.Setenv("ANTHROPIC_API_KEY", "test-token")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", t.TempDir())
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("dispatch must not go through the gateway client: %s", r.URL.Path)
+	}, "")
+	replies, err := runMCPToolset(t, client, mcpCall(1, "dispatch", map[string]any{
+		"harness": "claude", "model": "haiku", "prompt": "ping",
+	}))
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	result, text := mcpTextContent(t, replies[0])
+	if result["isError"] == true {
+		t.Fatalf("receipt must be returned as data, not isError: %s", text)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal([]byte(text), &receipt); err != nil {
+		t.Fatalf("receipt is not JSON: %q: %v", text, err)
+	}
+	return receipt
+}
+
+func TestMCPToolsetDispatchSelectorIgnoredReturnsExitSix(t *testing.T) {
+	receipt := mcpDispatchReceipt(t, "other-model", "other-model")
+	if receipt["exit_code"] != float64(6) || receipt["status"] != "model_mismatch" {
+		t.Fatalf("receipt = %v", receipt)
+	}
+	if receipt["selected_model"] != "other-model" || receipt["gateway_alias"] == true {
+		t.Fatalf("receipt = %v", receipt)
+	}
+	if _, ok := receipt["stderr"]; !ok {
+		t.Fatalf("failure receipt must carry stderr: %v", receipt)
+	}
+}
+
+func TestMCPToolsetDispatchGatewayAliasSucceeds(t *testing.T) {
+	receipt := mcpDispatchReceipt(t, "haiku", "Qwen4-35B-A3B")
+	if receipt["exit_code"] != float64(0) || receipt["status"] != "ok" {
+		t.Fatalf("receipt = %v", receipt)
+	}
+	if receipt["selected_model"] != "haiku" || receipt["reported_model"] != "Qwen4-35B-A3B" || receipt["gateway_alias"] != true {
+		t.Fatalf("receipt = %v", receipt)
 	}
 }
