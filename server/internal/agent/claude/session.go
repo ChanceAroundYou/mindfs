@@ -193,15 +193,22 @@ func (s *session) CancelCurrentTurn() error {
 		s.turn.Cancel()
 		return nil
 	}
+	// 取消决定做出即武装：被取消的那一代无论 origin 是什么，它的 result 到达时都要
+	// 收口当前回合（见 handleResultMessage）。必须在发 interrupt 之前置位 —— interrupt
+	// 的 ACK 与 result 走 SDK 两条通道，顺序不定，等 ACK 回来再武装会被 result 抢先
+	// （2026-12-09 pc-wsl 实测：result.ignored origin=task-notification、回合永不收口）。
+	// completeTurn 会消费该标志，不会残留到下一轮。
+	s.markTurnInterrupted()
 	// Interrupt 会阻塞等待 CLI 确认（SDK 内部用 Background ctx，无超时）。
 	// 若 CLI 正卡在长工具调用里迟迟不 ack，这里会永久挂起，卡死整个会话。
 	// 用短超时包住，3s 没确认就退化为取消 turn 上下文（结束本轮）。
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := s.stream.Interrupt(ctx); err == nil {
-		s.markTurnInterrupted()
+		log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_ack", s.sessionKey)
 		return nil
 	}
+	log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_timeout_fallback", s.sessionKey)
 	s.turn.Cancel()
 	return nil
 }

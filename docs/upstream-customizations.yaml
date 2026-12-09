@@ -7030,7 +7030,7 @@ groups:
     tests:
       - server/internal/agent/claude/session_result_origin_test.go
     anchors:
-      - 'server/internal/agent/claude/session_message_loop.go:			s.handleResultMessage(m, raw)'
+      - 'server/internal/agent/claude/session_message_loop.go:		s.handleResultMessage(m, raw)'
       - 'server/internal/agent/claude/session_message_loop.go:func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte) {'
       - 'server/internal/agent/claude/session_message_loop.go:	if !isTurnBoundaryResult(msg) {'
       - 'server/internal/agent/claude/session_message_loop.go:		log.Printf("[agent/claude] result.ignored session=%s origin=%q subtype=%q result_len=%d",'
@@ -22555,3 +22555,24 @@ groups:
       - 'web/src/components/action/modelUtils.ts:export const isClaudeAliasModel = isClaudeAliasModelName;'
       - 'web/src/components/agent/agentSelectorUtils.ts:export { claudeModelBase, isClaudeAliasModelName, strip1MSuffix };'
       - 'web/src/app/prepareSendMessageTarget.ts:effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);'
+
+  - id: G-XD
+    title: 取消的回合必须由被取消那一代的 ResultMessage 收口（取消即武装 + 收口可观测）
+    kind: fix
+    symptom: "按停止后「停止不掉」：停止请求到达 worker、interrupt 在 CLI 侧生效（转录写入 [Request interrupted by user]），但 pending 灯常亮，之后每次停止都打在同一个死 target_turn 上；用过后台任务的会话最容易出现（CLI 会把 origin=task-notification 的 ResultMessage 插进同一条流）。"
+    why: "必须保留的判据：interrupt 的 ACK 与被中断那一代的 ResultMessage 走 SDK 的两条不同通道（pendingReqs channel vs msgCh），到达顺序不定。CancelCurrentTurn 若在发 interrupt 之后才武装 turnInterrupted，result 先到达时标志未置位，会被 G-KG 白名单当幽灵忽略 —— 回合 waiter 永不收口，pending 灯常亮，后续每次 cancel 都命中同一个死目标（2026-12-09 pc-wsl 实测：result.ignored origin=task-notification、回合 100 永不收口）。若合上游时丢掉「取消即武装」，上述症状原样复发。武装是一次性、被 completeTurn 消费：收口后到达的非边界 result 仍被忽略，不回退 G-KG 的幽灵回合问题。可观测部分同样必须保留：interrupt 成功/超时回退各一条 outcome 日志，result.ignored 带 origin/subtype/result_len（原始日志在 1024 字节处截断，origin 序列化在 JSON 末尾，看不到）。"
+    boundary: "只改 claude adapter 的取消路径与 result 分流：CancelCurrentTurn 在发 interrupt 前 markTurnInterrupted，interrupt 用 3s 超时包住、超时退化为 turn.Cancel 并记 fallback 日志；handleResultMessage 的非边界分支先查武装标志，武装则 completeTurn(\"turn canceled\") 收口（不补正文、不发 MessageDone、不推进 context window），未武装仍按 G-KG 忽略。不改 isTurnBoundaryResult 白名单判定、不改 staleCancelTarget 取消闸门、不杀进程、不改 WS 帧与前端。dispatchMessage 的抽取只为让竞态回归测试驱动真实分发路径，行为不变。"
+    files:
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_message_loop.go
+      - server/internal/agent/claude/session_cancel_converge_test.go
+      - docs/superpowers/plans/2026-12-09-cancel-turn-converge.md
+    tests:
+      - server/internal/agent/claude/session_cancel_converge_test.go
+    anchors:
+      - 'server/internal/agent/claude/session.go:	s.markTurnInterrupted()'
+      - 'server/internal/agent/claude/session.go:log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_ack", s.sessionKey)'
+      - 'server/internal/agent/claude/session.go:log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_timeout_fallback", s.sessionKey)'
+      - 'server/internal/agent/claude/session_message_loop.go:armed := s.turnInterrupted'
+      - 'server/internal/agent/claude/session_message_loop.go:log.Printf("[agent/claude] turn.cancel_converged session=%s origin=%q subtype=%q",'
+      - 'server/internal/agent/claude/session_cancel_converge_test.go:func TestCancelArmsBeforeInterruptACKRace(t *testing.T) {'
