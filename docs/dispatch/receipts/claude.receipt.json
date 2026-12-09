@@ -1,0 +1,27 @@
+{
+  "harness": "claude",
+  "requested_model": "haiku",
+  "requested_model_input": "haiku",
+  "selected_model": "haiku",
+  "selected_model_source": "claude.stream_json.system.init.model",
+  "reported_model": "Qwen4-35B-A3B",
+  "reported_model_source": "claude.stream_json.assistant.message.model",
+  "gateway_alias": true,
+  "child_session_id": "07062828-e6e4-46ed-ad1a-5a52f5308ee3",
+  "underlying_agent": "claude",
+  "adapter_version": "2.1.283 (Claude Code)",
+  "capabilities_probe": [
+    "/home/xiaokubao/.local/bin/claude --version",
+    "/home/xiaokubao/.local/bin/claude --help"
+  ],
+  "catalog_probe": "none (claude --help exposes no model catalog command; explicit manifest is the allowlist)",
+  "credentials_source": "env:ANTHROPIC_AUTH_TOKEN",
+  "dispatch_invocation": "/home/xiaokubao/.local/bin/claude -p --model haiku --output-format stream-json --verbose \u003cstdin\u003e",
+  "started_at": "2026-12-09T11:31:33.045341356Z",
+  "ended_at": "2026-12-09T11:31:40.005082529Z",
+  "exit_code": 0,
+  "prompt_sha256": "ded05bacd075965812dbcd875be28ebb4a90b45039b5d14e14fc3a01a5a90e22",
+  "model_match_reason": "exact",
+  "status": "ok",
+  "reply_text": "pong"
+}

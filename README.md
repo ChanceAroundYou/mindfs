@@ -288,6 +288,44 @@ mindfs -agent-config /path/to/agents.json
 | `-cert string` | empty | TLS certificate file in PEM format. Used with `-tls`; auto-generated when empty. |
 | `-key string` | empty | TLS private key file in PEM format. Used with `-tls`; auto-generated when empty. |
 
+#### Validated Dispatch
+
+`mindfs dispatch <harness> <model> <prompt>` runs one prompt on exactly one harness with an explicit model. The command is fail-closed: argument count, harness lookup, model allowlist, executable/endpoint probes and credential presence are checked before any child process or MindFS session exists. A missing model can never fall through to a harness default.
+
+```bash
+mindfs dispatch claude claude-sonnet-5 "summarize this diff"
+printf 'summarize this diff' | mindfs dispatch codex gpt-6.2-sol -
+mindfs dispatch --root mindfs mindfs haiku "list open tasks"
+```
+
+`<prompt>` is literal text, or `-` to read stdin (bounded to 8 MiB). Flags: `--receipt <path>` writes the same JSON receipt to a file; `--timeout <duration>` caps the dispatch (default `10m`, minimum `1s`). Global flags `--root`, `--addr` and `--caller-token` are shared with the rest of the Meta-Harness CLI, and `--root` selects the MindFS project root for the `mindfs` harness.
+
+Every attempt that reaches execution prints one JSON receipt on stdout with the harness, requested model, child-reported model and its source, child session/agent id, adapter version, probe/catalog evidence, invocation, timestamps, exit code and prompt SHA-256.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Dispatch succeeded and the child reported the requested model |
+| `1` | Dispatch failed (child error, non-zero exit, timeout, MindFS turn failure) |
+| `2` | Usage error: wrong number of positional arguments or malformed flags; nothing was started |
+| `3` | Unknown harness |
+| `4` | Model is empty, implicit (`default`/`auto`), a wildcard, outside the harness manifest, or absent from the live catalog |
+| `5` | Preflight probe failed: harness binary/endpoint, health check, or provider credentials missing |
+| `6` | The harness itself did not honor the explicit model selector (`model_mismatch: true`); never reported as success. A gateway alias is recorded, not a failure |
+
+| Harness | Explicit selector | Live catalog | Selector acknowledgment | Reported model |
+|---------|-------------------|--------------|-------------------------|----------------|
+| `claude` | `claude -p --model <model> --output-format stream-json --verbose` | `--help` must expose `--model <` and `-p, --print` | init event `system.init.model` | assistant `message.model`, fallback `result.modelUsage` |
+| `codex` | `codex exec -m <model> --json --skip-git-repo-check -- <prompt>` | `codex debug models` | rollout `payload.base_instructions.provenance.model` | stream `event.model`, fallback the rollout model |
+| `mindfs` | `POST /api/sessions` with `agent`, `model`, `root_id`, then message + turn wait | `/health` and `/api/agents` (installed, available, models) | session detail `model` | session detail `model` |
+
+Success means the harness received and acknowledged the explicit selector. The receipt proves the invocation contained the exact model (argv or API payload) and records the harness's own acknowledgment as `selected_model`; a different acknowledgment exits `6`. The downstream provider model is recorded separately as `reported_model`. When it differs from the selected model — for example a gateway rewrote the `haiku` alias to another provider's model — the receipt sets `gateway_alias: true` and still exits `0`: the downstream route is the user's configuration, not a selector failure.
+
+The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`) plus full IDs; the `[1m]` long-context suffix is accepted for Claude-backed entries. Codex uses the slugs printed by `codex debug models`. The `mindfs` harness unions both and picks the underlying agent from the model entry. For `mindfs`, the acknowledgment is the session's own `model` field — the model the harness applied — not the underlying agent's provider model; the receipt records the underlying agent so the two layers stay distinguishable.
+
+Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in the live catalog (`codex debug models`, `/api/agents`). Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness), register it in `dispatch.Registry()`, and document the selector, acknowledgment and reported-model sources here.
+
+The ACP evaluation and its decision are in [docs/dispatch-acp-decision.md](./docs/dispatch-acp-decision.md).
+
 ---
 
 ## Contributing

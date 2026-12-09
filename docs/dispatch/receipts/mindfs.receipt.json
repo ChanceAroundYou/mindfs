@@ -1,0 +1,25 @@
+{
+  "harness": "mindfs",
+  "requested_model": "haiku",
+  "requested_model_input": "haiku",
+  "selected_model": "haiku",
+  "selected_model_source": "mindfs.session.model",
+  "reported_model": "haiku",
+  "reported_model_source": "mindfs.session.model",
+  "child_session_id": "1796815913-a4e03d4fa73a",
+  "underlying_agent": "claude",
+  "adapter_version": "v0.5.7-4000-150-g168da6e5",
+  "capabilities_probe": [
+    "GET http://127.0.0.1:7331/mindfs/health"
+  ],
+  "catalog_probe": "GET http://127.0.0.1:7331/mindfs/api/agents",
+  "credentials_source": "mindfs.agent.claude.available",
+  "dispatch_invocation": "POST http://127.0.0.1:7331/mindfs/api/sessions {\"root_id\":\"mindfs\",\"agent\":\"claude\",\"model\":\"haiku\",\"name\":\"dispatch-20261209T113153Z\"}; POST http://127.0.0.1:7331/mindfs/api/sessions/1796815913-a4e03d4fa73a/messages",
+  "started_at": "2026-12-09T11:31:53.220147454Z",
+  "ended_at": "2026-12-09T11:32:02.275119638Z",
+  "exit_code": 0,
+  "prompt_sha256": "ded05bacd075965812dbcd875be28ebb4a90b45039b5d14e14fc3a01a5a90e22",
+  "model_match_reason": "exact",
+  "status": "ok",
+  "reply_text": "pong"
+}

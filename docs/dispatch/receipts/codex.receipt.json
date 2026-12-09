@@ -1,0 +1,26 @@
+{
+  "harness": "codex",
+  "requested_model": "gpt-6.2-sol",
+  "requested_model_input": "gpt-6.2-sol",
+  "selected_model": "gpt-6.2-sol",
+  "selected_model_source": "codex.rollout.session_meta.base_instructions.provenance.model",
+  "reported_model": "gpt-6.2-sol",
+  "reported_model_source": "codex.rollout.session_meta.base_instructions.provenance.model",
+  "child_session_id": "01a25a92-d6b7-7e42-940b-e771e6cd38c4",
+  "underlying_agent": "codex",
+  "adapter_version": "codex-cli 0.172.0",
+  "capabilities_probe": [
+    "/home/xiaokubao/.local/bin/codex --version",
+    "/home/xiaokubao/.local/bin/codex exec --help"
+  ],
+  "catalog_probe": "/home/xiaokubao/.local/bin/codex debug models",
+  "credentials_source": "file:~/.codex/auth.json",
+  "dispatch_invocation": "/home/xiaokubao/.local/bin/codex exec -m gpt-6.2-sol --json --skip-git-repo-check -- \u003cprompt\u003e",
+  "started_at": "2026-12-09T11:31:42.084653987Z",
+  "ended_at": "2026-12-09T11:31:53.195224409Z",
+  "exit_code": 0,
+  "prompt_sha256": "ded05bacd075965812dbcd875be28ebb4a90b45039b5d14e14fc3a01a5a90e22",
+  "model_match_reason": "exact",
+  "status": "ok",
+  "reply_text": "pong"
+}

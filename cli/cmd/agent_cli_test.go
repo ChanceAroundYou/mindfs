@@ -14,6 +14,22 @@ import (
 	"time"
 )
 
+// dispatch 是本地校验入口：用法错误必须在构造 gateway client 之前返回退出码 2，
+// 即使 --addr 指向一个不可达端口也不能变成连接错误。
+func TestDispatchVerbRejectsUsageBeforeDaemonClient(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	handled, err := runAgentCLICommandWithStreams([]string{"dispatch", "claude", "haiku"}, &stdout, &stderr, "127.0.0.1:1", "", "", false)
+	if !handled {
+		t.Fatal("dispatch must be handled by the agent CLI")
+	}
+	if code := ExitCodeOf(err); code != 2 {
+		t.Fatalf("exit=%d want 2 (err=%v stderr=%s)", code, err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "Usage: mindfs dispatch") {
+		t.Fatalf("stderr=%q missing dispatch usage", stderr.String())
+	}
+}
+
 // 新 CLI verb 必须全部路由到 runAgentCLICommand，且不得吞掉存量入口：
 // 位置参数 <rootid>、legacy `<rootid> -task <n>`、-status、profile 都必须保持未处理。
 func TestCoreSubcommandsDispatchWithoutBreakingLegacyFlags(t *testing.T) {
@@ -27,6 +43,7 @@ func TestCoreSubcommandsDispatchWithoutBreakingLegacyFlags(t *testing.T) {
 		{"skill", "list"},
 		{"skill", "show", "mindfs-core"},
 		{"status"},
+		{"dispatch", "claude", "haiku", "hi"},
 	} {
 		verb, rest, handled := splitAgentCLIVerb(args)
 		if !handled {
