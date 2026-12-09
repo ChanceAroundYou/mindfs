@@ -31,7 +31,7 @@ const agentCLIUsage = `usage:
   mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
   mindfs approval <sub> ...        审批卡查询/等待/撤回（approval --help 看子命令）
-  mindfs mcp                       stdio MCP server：暴露看板任务与 workflow 工具
+  mindfs mcp                       stdio MCP server：暴露看板任务、workflow 与 dispatch 工具
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录
   mindfs dispatch <harness> <model> <prompt>  带显式模型的一次性校验分发`
 
