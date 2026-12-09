@@ -1,0 +1,11 @@
+{
+  "harness": "codex",
+  "requested_model": "gpt-6.2-sol",
+  "requested_model_input": "gpt-6.2-sol",
+  "started_at": "2026-12-09T13:05:13.2067013Z",
+  "ended_at": "2026-12-09T13:05:13.2188373Z",
+  "exit_code": 5,
+  "prompt_sha256": "d3095709824fd03717f9acbf760869b25c212b3de60fe5c67b7ac3a02a8fcf3a",
+  "status": "unsupported_on_node",
+  "error": "codex binary not found; install Codex or set MINDFS_DISPATCH_CODEX_BIN: exec: \"codex\": executable file not found in %PATH%"
+}

@@ -1,0 +1,26 @@
+{
+  "harness": "claude",
+  "requested_model": "haiku",
+  "requested_model_input": "haiku",
+  "selected_model": "haiku",
+  "selected_model_source": "claude.stream_json.system.init.model",
+  "reported_model": "\u003csynthetic\u003e",
+  "reported_model_source": "claude.stream_json.assistant.message.model",
+  "child_session_id": "d6cb167c-8c5d-4ee5-8a8d-e7f57d31ca2e",
+  "underlying_agent": "claude",
+  "adapter_version": "2.1.332 (Claude Code)",
+  "capabilities_probe": [
+    "C:\\Users\\10178\\.local\\bin\\claude.exe --version",
+    "C:\\Users\\10178\\.local\\bin\\claude.exe --help"
+  ],
+  "catalog_probe": "none (claude --help exposes no model catalog command; explicit manifest is the allowlist)",
+  "credentials_source": "file:~\\.claude\\settings.json#env.ANTHROPIC_*",
+  "dispatch_invocation": "C:\\Users\\10178\\.local\\bin\\claude.exe -p --model haiku --output-format stream-json --verbose \u003cstdin\u003e",
+  "started_at": "2026-12-09T13:04:18.4243371Z",
+  "ended_at": "2026-12-09T13:04:43.4592476Z",
+  "exit_code": 1,
+  "prompt_sha256": "d3095709824fd03717f9acbf760869b25c212b3de60fe5c67b7ac3a02a8fcf3a",
+  "status": "dispatch_failed",
+  "reply_text": "API Error: The response stream was malformed. The response above may be incomplete.",
+  "error": "claude exited with code 1"
+}

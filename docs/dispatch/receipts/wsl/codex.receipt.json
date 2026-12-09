@@ -1,0 +1,26 @@
+{
+  "harness": "codex",
+  "requested_model": "gpt-6.2-sol",
+  "requested_model_input": "gpt-6.2-sol",
+  "selected_model": "gpt-6.2-sol",
+  "selected_model_source": "codex.rollout.session_meta.base_instructions.provenance.model",
+  "reported_model": "gpt-6.2-sol",
+  "reported_model_source": "codex.rollout.session_meta.base_instructions.provenance.model",
+  "child_session_id": "01a25ae0-a97a-7b03-9fbc-8ae0d5eb54e9",
+  "underlying_agent": "codex",
+  "adapter_version": "codex-cli 0.172.0",
+  "capabilities_probe": [
+    "/home/nnb/.local/bin/codex --version",
+    "/home/nnb/.local/bin/codex exec --help"
+  ],
+  "catalog_probe": "/home/nnb/.local/bin/codex debug models",
+  "credentials_source": "file:~/.codex/auth.json",
+  "dispatch_invocation": "/home/nnb/.local/bin/codex exec -m gpt-6.2-sol --json --skip-git-repo-check -- \u003cprompt\u003e",
+  "started_at": "2026-12-09T12:56:42.327309994Z",
+  "ended_at": "2026-12-09T12:57:55.411909802Z",
+  "exit_code": 0,
+  "prompt_sha256": "d3095709824fd03717f9acbf760869b25c212b3de60fe5c67b7ac3a02a8fcf3a",
+  "model_match_reason": "exact",
+  "status": "ok",
+  "reply_text": "pong"
+}

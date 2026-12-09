@@ -1,0 +1,25 @@
+{
+  "harness": "mindfs",
+  "requested_model": "haiku",
+  "requested_model_input": "haiku",
+  "selected_model": "haiku",
+  "selected_model_source": "mindfs.session.model",
+  "reported_model": "haiku",
+  "reported_model_source": "mindfs.session.model",
+  "child_session_id": "1796821084-8499b5f056b8",
+  "underlying_agent": "claude",
+  "adapter_version": "v0.5.7-4000-150-g168da6e5",
+  "capabilities_probe": [
+    "GET http://127.0.0.1:7331/mindfs/health"
+  ],
+  "catalog_probe": "GET http://127.0.0.1:7331/mindfs/api/agents",
+  "credentials_source": "mindfs.agent.claude.available",
+  "dispatch_invocation": "POST http://127.0.0.1:7331/mindfs/api/sessions {\"root_id\":\"llm-deploy\",\"agent\":\"claude\",\"model\":\"haiku\",\"name\":\"dispatch-20261209T125804Z\"}; POST http://127.0.0.1:7331/mindfs/api/sessions/1796821084-8499b5f056b8/messages",
+  "started_at": "2026-12-09T12:58:04.399660298Z",
+  "ended_at": "2026-12-09T12:58:13.156114718Z",
+  "exit_code": 0,
+  "prompt_sha256": "d3095709824fd03717f9acbf760869b25c212b3de60fe5c67b7ac3a02a8fcf3a",
+  "model_match_reason": "exact",
+  "status": "ok",
+  "reply_text": "pong"
+}
