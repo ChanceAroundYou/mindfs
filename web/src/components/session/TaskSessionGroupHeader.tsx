@@ -1,5 +1,7 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
+import { getNodes } from "../../services/net/nodeRegistry";
+import { resolveGroupColor } from "../../shared/sessionGroupDisplay";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { TaskSessionErrorIcon, taskAuxBadgeStyle, taskAuxIconScaleStyle } from "../task/taskIcons";
 import { formatTime } from "./sessionCardHelpers";
@@ -33,6 +35,7 @@ export function TaskSessionGroupHeader({
   expanded,
   onToggle,
   members,
+  nodeColor,
   onPin,
   onArchive,
   onDelete,
@@ -43,6 +46,7 @@ export function TaskSessionGroupHeader({
   expanded: boolean;
   onToggle: () => void;
   members: SessionItem[];
+  nodeColor?: string;
   onPin?: (session: SessionItem, pinned: boolean) => Promise<boolean> | boolean;
   onArchive?: (session: SessionItem, archived: boolean) => Promise<boolean> | boolean;
   onDelete?: (session: SessionItem, options?: { confirm?: boolean }) => Promise<void> | void;
@@ -51,6 +55,27 @@ export function TaskSessionGroupHeader({
   const heading = taskSessionGroupHeading(label, number, t("sessionList.taskGroupFallback"));
   const [hovered, setHovered] = React.useState(false);
   const aggregate = taskGroupAggregateState(members);
+  const accentColor = React.useMemo(() => {
+    const explicit = String(nodeColor || "").trim();
+    if (explicit) return explicit;
+    for (const member of members) {
+      const own = String((member as any)?._nodeColor || "").trim();
+      if (own) return own;
+    }
+    const nodes = getNodes();
+    for (const member of members) {
+      const hit = resolveGroupColor(
+        {
+          rootId: String((member as any)?.root_id || ""),
+          _nodeId: String((member as any)?._nodeId || ""),
+        },
+        {},
+        nodes as any,
+      );
+      if (hit) return hit;
+    }
+    return "var(--accent-color)";
+  }, [nodeColor, members]);
   // 有在跑 → 空心灯（用户原话「有在跑则空心灯」）；只是等着你回答时同一颗灯、
   // 换一句文案 —— 两档含义不同，混成一句两边都会误读（与 SessionCard 同一取舍）。
   const activeLabel = aggregate.running
@@ -105,9 +130,9 @@ export function TaskSessionGroupHeader({
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            // 分组图标跟随主题色（用户 2026-11-20）：它是容器不是会话，
-            // 但也不该灰到看不见 —— 主题色一眼能把「一个任务」从会话堆里分出来。
-            color: "var(--accent-color)",
+            // 分组图标跟随节点色，无节点色时回退主题色（用户 2026-12-09）：
+            // 它是容器不是会话，但同一节点下的任务组应与会话保持同一种颜色。
+            color: accentColor,
             // 固定用放大后的尺寸（用户要求）：不再随悬停变宽/缩回，
             // 一行里的视觉宽度保持稳定；整行的悬停底色仍保留可点击反馈。
             opacity: 1,
@@ -190,7 +215,7 @@ export function TaskSessionGroupHeader({
               borderRadius: "999px",
               flexShrink: 0,
               boxSizing: "border-box",
-              border: "1.5px solid var(--accent-color)",
+              border: `1.5px solid ${accentColor}`,
               background: "transparent",
               animation: "mindfs-hollow-pulse 2.2s ease-in-out infinite",
             }}
