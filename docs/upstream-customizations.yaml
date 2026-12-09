@@ -631,13 +631,15 @@ groups:
     title: 跨项目工作台
     kind: feature
     symptom: "没有选中项目时任务视图空白（应渲染跨项目工作台）；工作台卡片操作发到错误的节点；实时刷新不及时。另有：点卡片左下角会话图标 → 跳到「当前项目」下的同名空白会话（请求打到错误 root → 404），只有首点是对的。"
-    why: "无项目时用 GET /api/tasks/overview 汇总各项目（单项目失败跳过），卡片操作按卡片自带 root_id 派发，详情要先切项目再选中任务。跳会话：会话窗口/列表回包不带 root_id，前端必须在写缓存时把请求根补上，并在读端用 buildSessionJumpTarget 强制以卡片 root 为准 —— 缺任一半，二次跳转就会命中「无主」缓存对象。agent 徽标：卡片角上读的必须是 boardSessionByKey（工作台列的任务大多不属于当前项目），另一半在服务端（见 G-Q）。"
+    why: "无项目时用 GET /api/tasks/overview 汇总各项目（单项目失败跳过），卡片操作按卡片自带 root_id 派发，详情要先切项目再选中任务。跳会话：会话窗口/列表回包不带 root_id，前端必须在写缓存时把请求根补上，并在读端用 buildSessionJumpTarget 强制以卡片 root 为准 —— 缺任一半，二次跳转就会命中「无主」缓存对象。agent 徽标：卡片角上读的必须是 boardSessionByKey（工作台列的任务大多不属于当前项目），另一半在服务端（见 G-Q）。实时更新：卡片内容（状态、等你回答徽标）靠 task.updated → applyTaskDetails → getLiveTask 就地合并；但新建任务的新 id 还不在扇出快照里，applyTaskDetails 补不进去，创建路径必须显式 refreshWorkspaceBoard() 失效一次，否则工作台要等手动刷新才看得到新卡。"
     anchors:
       - 'web/src/app/sessionJump.ts:export function buildSessionJumpTarget'
       - 'web/src/app/useAppSessionSnapshots.ts:const boardSessionByKey = useMemo'
       # 2026-10-08 App.tsx 深度拆分：这段代码搬到 app/useAppTaskDrawer.ts，
       # 锚点必须跟着走，否则合上游时这一组会被判成「已被冲掉」。
       - 'web/src/app/useAppTaskDrawer.ts:CUSTOM(G-Z)'
+      # 新建任务后新卡补进工作台：applyTaskDetails 只能更新已在板上的卡。
+      - 'web/src/app/useTaskComposer.ts:refreshWorkspaceBoard();'
     files:
       - web/src/App.tsx
       - web/src/app/sessionJump.ts
@@ -650,6 +652,9 @@ groups:
       - web/tests/workspace-board.test.mjs
       - web/tests/workspace-node-fanout.test.mjs
       - web/tests/workspace-realtime-freshness.test.mjs
+      # 工作台实时更新：既钉「task.updated 就地合并、不整包重拉」，也钉
+      # 「新建任务后创建路径必须显式失效板子，新卡无需手动刷新即出现」。
+      # 真实浏览器端到端（隔离实例）：e2e/test_workspace_realtime.py
 
   # ── 前端：架构与基础设施 ────────────────────────────────────────
   - id: G-J
