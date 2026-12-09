@@ -17000,12 +17000,17 @@ groups:
       WebView2 也装不了 PWA，点下去只会提示去地址栏安装。现在套壳在任何导航前注入
       `__MIND_FS_DESKTOP_SHELL__`，前端同时认 WebView2 自带的 `window.chrome.webview`
       （旧套壳二进制不必同升），据此不渲染安装入口；普通浏览器里照常显示。
+      另有一类平台缺陷：套壳进程原先没有声明 DPI 感知，Windows 会按 96-DPI 虚拟化整个
+      进程，150%/200% 缩放下把 WebView2 的整块内容位图拉伸，字体糊成一团（用户报告
+      「Edge Windows 端字体非常模糊、分辨率极差」）。现在建窗口前先声明 Per-Monitor V2
+      DPI 感知（老系统逐级回退到 Per-Monitor / 系统级），窗口几何按系统缩放换算物理像素。
     why: |
       必须保留：这是本 fork 的边缘端安装体验基线（标准桌面软件形态），依赖单 exe 三入口
       与登录会话/服务会话分离。合上游若恢复「起服务 + 浏览器」或把托盘放回服务进程，
       托盘会在 Session 0 不可见、关窗即失去入口、更新后窗口不会重连；`--desktop`/`--serve`
       的参数语义一旦被上游覆盖，计划任务与快捷方式会互相误判（服务在 Session 0 里开一个
-      看不见的窗口然后退出）。
+      看不见的窗口然后退出）。DPI 感知同样要保留：上游若没有 `enableDpiAwareness`，高分屏
+      上套壳窗口会重新变成位图拉伸的糊字。
     boundary: |
       只新增套壳入口与窗口/托盘/健康监督，不改服务端行为、日志、端口与前缀；
       `desktop.go` 与平台无关（URL、窗口位置、健康轮询、等待/错误页），
@@ -17028,6 +17033,8 @@ groups:
     tests:
       # 入口判据（双击 vs 计划任务/脚本）、URL 前缀、窗口位置合法性、健康轮询、页面转义、
       # 节点名与更新文案；托盘菜单项与 ID 也在其中。
+      # TestDesktopBoundsScaleRoundtrip 钉住：DPI 逻辑单位↔物理像素双向往返可逆，
+      # 启用 DPI 感知后窗口尺寸/位置不会逐次漂移。
       - cli/cmd/desktop_test.go
       - cli/cmd/tray_test.go
       # 套壳注入的全局名与前端读取一致、注入先于导航、安装入口三处判定都被关掉。
@@ -17036,6 +17043,8 @@ groups:
       - 'cli/cmd/desktop.go:func desktopEntry(goos string, argCount int, desktop, serve, foreground, internalAutoStart, internalRestart, daemon bool) bool {'
       - 'cli/cmd/desktop.go:func (c desktopShellConfig) appURL() string {'
       - 'cli/cmd/desktop_windows.go:func runDesktopShell(cfg desktopShellConfig) error {'
+      - 'cli/cmd/desktop_windows.go:func enableDpiAwareness() {'
+      - 'cli/cmd/desktop.go:func boundsToPhysical(b desktopBounds, scale float64) desktopBounds {'
       - 'cli/cmd/desktop.go:const desktopShellInitScript = "window.__MIND_FS_DESKTOP_SHELL__ = true;"'
       - 'web/src/services/platform/runtime.ts:export function isDesktopShellRuntime(): boolean {'
       - 'cli/cmd/tray.go:func trayMenuItems(opts trayOptions) []trayMenuItem {'

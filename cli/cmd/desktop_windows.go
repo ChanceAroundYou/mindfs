@@ -48,6 +48,14 @@ const (
 
 	mbYes = 6
 	mbNo  = 7
+
+	// 窗口几何 API 收发的都是物理像素（进程声明 Per-Monitor DPI 感知后）。
+	logPixelsX = 88 // gdi32 LOGPIXELSX
+
+	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 在 winuser.h 里是 (HANDLE)-4，
+	// 与 gwlpWndProc 一样用取反表达同一个位模式。
+	dpiAwarenessContextPerMonitorAwareV2 = ^uintptr(3)
+	processPerMonitorDpiAware            = 2 // shcore PROCESS_PER_MONITOR_DPI_AWARE
 )
 
 // x/sys/windows 只封装了 MessageBox/ShellExecute，窗口过程与位置读写仍要直接取 user32。
@@ -66,6 +74,16 @@ var (
 	deskSetForeground     = deskUser32.NewProc("SetForegroundWindow")
 	deskGetWindowRect     = deskUser32.NewProc("GetWindowRect")
 	deskSetWindowPos      = deskUser32.NewProc("SetWindowPos")
+	deskGetDC             = deskUser32.NewProc("GetDC")
+	deskReleaseDC         = deskUser32.NewProc("ReleaseDC")
+
+	// DPI 感知相关：user32 的 V2/Vista 档 + shcore 的 8.1 档 + gdi32 读 DPI。
+	deskShcore                        = windows.NewLazySystemDLL("shcore.dll")
+	deskGdi32                         = windows.NewLazySystemDLL("gdi32.dll")
+	deskSetProcessDpiAwarenessContext = deskUser32.NewProc("SetProcessDpiAwarenessContext")
+	deskSetProcessDpiAwareness        = deskShcore.NewProc("SetProcessDpiAwareness")
+	deskSetProcessDPIAware            = deskUser32.NewProc("SetProcessDPIAware")
+	deskGetDeviceCaps                 = deskGdi32.NewProc("GetDeviceCaps")
 
 	desktopMutex  windows.Handle
 	desktopActive *desktopShellState
@@ -80,7 +98,43 @@ type desktopShellState struct {
 	wv       webview2.WebView
 	hwnd     uintptr
 	oldProc  uintptr
+	dpiScale float64
 	quitting atomic.Bool
+}
+
+// enableDpiAwareness 必须在创建任何窗口（包括 showWebView2RuntimeDialog 的对话框）
+// 之前调用。不声明 DPI 感知时 Windows 会按 96-DPI 虚拟化整个进程，150%/200% 缩放下
+// 窗口内容被整块位图拉伸，WebView2 里的字体就糊成一片。
+// 老系统逐级回退：10 1703 之前没有 V2，8.1 之前没有 Per-Monitor，只能退到系统级。
+func enableDpiAwareness() {
+	if err := deskSetProcessDpiAwarenessContext.Find(); err == nil {
+		if ok, _, _ := deskSetProcessDpiAwarenessContext.Call(dpiAwarenessContextPerMonitorAwareV2); ok != 0 {
+			return
+		}
+	}
+	if err := deskSetProcessDpiAwareness.Find(); err == nil {
+		if hr, _, _ := deskSetProcessDpiAwareness.Call(processPerMonitorDpiAware); hr == 0 {
+			return
+		}
+	}
+	if err := deskSetProcessDPIAware.Find(); err == nil {
+		deskSetProcessDPIAware.Call()
+	}
+}
+
+// desktopDPIScale 是系统缩放（96 DPI 记为 1.0）。必须在 enableDpiAwareness 之后取：
+// DPI 不感知的进程只会读到 96。
+func desktopDPIScale() float64 {
+	hdc, _, _ := deskGetDC.Call(0)
+	if hdc == 0 {
+		return 1
+	}
+	dpi, _, _ := deskGetDeviceCaps.Call(hdc, logPixelsX)
+	deskReleaseDC.Call(0, hdc)
+	if dpi == 0 {
+		return 1
+	}
+	return float64(dpi) / desktopBaseDPI
 }
 
 // desktopWndProc 在 WebView2 自己的窗口过程前面加一层：
@@ -104,6 +158,10 @@ func desktopWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 }
 
 func runDesktopShell(cfg desktopShellConfig) error {
+	// 建窗口前先声明 DPI 感知，顺序不能挪到 ensureWebView2Runtime 之后：
+	// 它的对话框也是窗口，建了之后再改 DPI 感知会失败。
+	enableDpiAwareness()
+
 	// 单实例：.exe 被双击两次时第二个进程只负责把已有窗口叫到前台。
 	// 句柄必须活到进程结束 —— 提前 CloseHandle 会让互斥体消失，下一句又变成「首个实例」。
 	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(desktopMutexName))
@@ -128,10 +186,13 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	scale := desktopDPIScale()
 	bounds, hasBounds := loadDesktopBounds(cfg.boundsPath())
-	width, height := desktopDefaultWidth, desktopDefaultHeight
+	width := scaleDesktopLength(desktopDefaultWidth, scale)
+	height := scaleDesktopLength(desktopDefaultHeight, scale)
 	if hasBounds {
-		width, height = bounds.Width, bounds.Height
+		physical := boundsToPhysical(bounds, scale)
+		width, height = physical.Width, physical.Height
 	}
 
 	wv := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -150,7 +211,7 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	// 必须在任何导航之前注册：AddScriptToExecuteOnDocumentCreated 只对新文档生效。
 	wv.Init(desktopShellInitScript)
 
-	state := &desktopShellState{cfg: cfg, wv: wv, hwnd: uintptr(wv.Window())}
+	state := &desktopShellState{cfg: cfg, wv: wv, hwnd: uintptr(wv.Window()), dpiScale: scale}
 	desktopActive = state
 	state.subclass()
 	if hasBounds {
@@ -176,9 +237,10 @@ func (s *desktopShellState) subclass() {
 }
 
 func (s *desktopShellState) restoreBounds(b desktopBounds) {
+	physical := boundsToPhysical(b, s.dpiScale)
 	deskSetWindowPos.Call(
 		s.hwnd, 0,
-		uintptr(b.X), uintptr(b.Y), uintptr(b.Width), uintptr(b.Height),
+		uintptr(physical.X), uintptr(physical.Y), uintptr(physical.Width), uintptr(physical.Height),
 		swpNoZOrder|swpNoActivate,
 	)
 }
@@ -202,6 +264,7 @@ func (s *desktopShellState) saveBounds() {
 		Width:  int(rect.Right - rect.Left),
 		Height: int(rect.Bottom - rect.Top),
 	}
+	b = boundsToLogical(b, s.dpiScale)
 	if err := saveDesktopBounds(s.cfg.boundsPath(), b); err != nil {
 		log.Printf("[desktop] save window bounds: %v", err)
 	}

@@ -127,6 +127,32 @@ func TestDesktopBoundsValidationRejectsUnusableGeometry(t *testing.T) {
 	}
 }
 
+func TestScaleDesktopLengthHandlesBadScale(t *testing.T) {
+	if got := scaleDesktopLength(1280, 0); got != 1280 {
+		t.Fatalf("scale 0 = %d, want 1280", got)
+	}
+	if got := scaleDesktopLength(1280, -1); got != 1280 {
+		t.Fatalf("negative scale = %d, want 1280", got)
+	}
+	if got := scaleDesktopLength(100, 1.5); got != 150 {
+		t.Fatalf("1.5x = %d, want 150", got)
+	}
+}
+
+// 逻辑单位 ↔ 物理像素必须双向可逆，否则启用 DPI 感知后窗口位置/尺寸会逐次漂移。
+func TestDesktopBoundsScaleRoundtrip(t *testing.T) {
+	logical := desktopBounds{X: 100, Y: 60, Width: 1280, Height: 860}
+	for _, scale := range []float64{1, 1.25, 1.5, 2} {
+		physical := boundsToPhysical(logical, scale)
+		if physical.Width != scaleDesktopLength(logical.Width, scale) {
+			t.Fatalf("scale %v: width = %d, want %d", scale, physical.Width, scaleDesktopLength(logical.Width, scale))
+		}
+		if back := boundsToLogical(physical, scale); back != logical {
+			t.Fatalf("scale %v roundtrip = %+v, want %+v", scale, back, logical)
+		}
+	}
+}
+
 func TestDesktopBoundsRoundtrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "desktop-window.json")
 	if _, ok := loadDesktopBounds(path); ok {
