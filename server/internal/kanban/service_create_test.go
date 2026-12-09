@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 )
 
@@ -190,6 +191,39 @@ func TestCreateTaskQueuedFirstMessageKeepsWorkflowChoice(t *testing.T) {
 	}
 	if act.WorkflowVersionID != "workflow-debug:v1" {
 		t.Fatalf("workflow version=%q, want workflow-debug:v1", act.WorkflowVersionID)
+	}
+}
+
+// 新建面板选中的 Agent 要随首条留言一起落库。排队路径尤其重要：勾掉「立即执行」
+// 时派发要等用户之后点按钮，Agent 只能从留言行里恢复。
+func TestCreateTaskForwardsAgentToFirstActivity(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, &fakeRunner{})
+	start := false
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{
+		RootID:           root.ID,
+		Input:            "用 codex 跑",
+		StartImmediately: &start,
+		Agent:            "codex",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	activities, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("ListTaskActivities: %v", err)
+	}
+	if len(activities) != 1 {
+		t.Fatalf("activities = %d, want 1", len(activities))
+	}
+	var payload struct {
+		Agent string `json:"agent"`
+	}
+	if err := json.Unmarshal([]byte(activities[0].PayloadJSON), &payload); err != nil {
+		t.Fatalf("payload json: %v (%q)", err, activities[0].PayloadJSON)
+	}
+	if payload.Agent != "codex" {
+		t.Fatalf("payload agent = %q, want codex", payload.Agent)
 	}
 }
 

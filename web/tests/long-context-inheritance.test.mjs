@@ -151,8 +151,9 @@ for (const [rel, label] of callSites) {
   );
 }
 
-// 阶段模型已整体删除，任务面板不再编辑 agent/model；聊天输入框（ActionBar）
-// 是唯一带 AgentSelector 的书写入口。
+// 阶段模型已整体删除，任务详情面板不再编辑 agent/model；任务详情输入框与
+// 新建任务面板共用 ActivityInput 里的 AgentSelector，聊天输入框（ActionBar）也是带
+// AgentSelector 的书写入口。
 const detailPanelSrc = fs.readFileSync(path.join(root, "src/components/TaskDetailPanel.tsx"), "utf8");
 assert.doesNotMatch(
   detailPanelSrc,
@@ -161,10 +162,10 @@ assert.doesNotMatch(
 );
 const inlinePanelSrc = fs.readFileSync(path.join(root, "src/components/app/TaskInlineEditPanel.tsx"), "utf8");
 assert.doesNotMatch(inlinePanelSrc, /<StageEditor\b/, "阶段编辑器已删除，新建任务面板不得再渲染它");
-assert.doesNotMatch(
+assert.match(
   inlinePanelSrc,
   /<AgentSelector\b/,
-  "新建任务面板(components/app/TaskInlineEditPanel.tsx) 不应再直接挂 AgentSelector（改 agent 的语义只在 StageEditor 里一份）",
+  "新建任务面板复用任务详情输入框的 AgentSelector，首条留言可显式选 Agent",
 );
 
 // 唯一一处「只设 agent+model、不带 1M/effort」的调用点是给会话起名的，

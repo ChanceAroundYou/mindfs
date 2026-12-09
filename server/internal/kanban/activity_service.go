@@ -141,6 +141,11 @@ func (s *ActivityService) CreateUserReply(
 // 与 CreateUserActivity 的区别只在**不派发**：留言以 queued 状态进入对话流，
 // 任务停在「待开始」；之后 RunNow 调 DispatchQueuedUserActivity 再交给 Router。
 func (s *ActivityService) QueueUserActivity(ctx context.Context, taskID, body, choice string, versionID *string) (*TaskActivity, error) {
+	return s.QueueUserActivityWithAgent(ctx, taskID, body, choice, versionID, "")
+}
+
+// QueueUserActivityWithAgent 带「本轮显式选择的 Agent」；新建任务面板传值时走这里。
+func (s *ActivityService) QueueUserActivityWithAgent(ctx context.Context, taskID, body, choice string, versionID *string, agent string) (*TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, errors.New("activity service not configured")
 	}
@@ -155,7 +160,7 @@ func (s *ActivityService) QueueUserActivity(ctx context.Context, taskID, body, c
 	if err != nil {
 		return nil, err
 	}
-	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, "")
+	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, agent)
 }
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。

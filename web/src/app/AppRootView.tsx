@@ -403,6 +403,7 @@ drawer={<
       taskInlineUploadAbortRef={taskInlineUploadAbortRef}
       taskInlineUploadProgress={taskInlineUploadProgress}
       taskWorktreeBranches={taskWorktreeBranches}
+      agents={availableAgents}
       />
 <TaskSessionErrorDialog
       setTaskSessionErrorDialog={setTaskSessionErrorDialog}

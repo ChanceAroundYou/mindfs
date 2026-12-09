@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "vitest";
 
 // 两张面板深度统一：任务详情 / 新建任务都只有一条对话流 + 一个输入框，
-// 共用 PanelShell。阶段编辑器、agent 覆盖、阶段选项条都已随会话模型删除。
+// 共用 PanelShell。阶段编辑器、阶段选项条已随会话模型删除；Agent 选择器两张面板共用。
 // 字段说明与交互细节见 task-panel-options；状态色见 task-card-status。
 
 test("task-panel-unification", async () => {
@@ -33,11 +33,12 @@ assert.doesNotMatch(panel, /function buttonStyle/, "the duplicate buttonStyle in
 assert.match(panelShell, /export function panelButtonStyle/, "PanelShell owns the shared button style");
 assert.match(panelShell, /zIndex: 90/, "PanelShell must pin one z-index for all panels");
 
-// 3) 新建面板 = PromptEditor + 附件。没有阶段编辑器 / agent 选择器 / 角色开关。
+// 3) 新建面板 = PromptEditor + 附件。阶段编辑器 / 角色开关已删除；Agent 选择器与
+// 任务详情输入框共用同一组件，首条留言可显式选择 Agent。
 assert.match(inlinePanel, /<PromptEditor/, "the create-task panel renders the shared PromptEditor");
 assert.doesNotMatch(inlinePanel, /<StageEditor\b/, "the create-task panel must not render a StageEditor");
 assert.doesNotMatch(inlinePanel, /<StageOptionsBar\b/, "stage options are gone");
-assert.doesNotMatch(inlinePanel, /<AgentSelector\b/, "agent choice belongs to the router");
+assert.match(inlinePanel, /<AgentSelector\b/, "the create panel reuses the in-task agent selector");
 for (const key of ["agentOverride", "modelOverride", "effortOverride", "start_immediately", "defaultTaskFlowStages"]) {
   assert.doesNotMatch(inlinePanel, new RegExp(key), `the create panel must not carry ${key}`);
 }
