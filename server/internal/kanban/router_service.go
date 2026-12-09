@@ -242,7 +242,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		return
 	}
 	ctx := context.Background()
-	config := rs.service.RouterConfig().Normalized()
+	config := rs.service.RouterConfig().Normalized().WithAgentOverride(trigger.Agent)
 	// applyMode = 这一轮的动作真的会落可见副作用（route 与 coordinate 留言）。
 	applyMode := trigger.Mode == RouterModeRoute || trigger.Mode == RouterModeCoordinate
 	started := time.Now()

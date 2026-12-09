@@ -98,6 +98,19 @@ func (c RouterConfig) Normalized() RouterConfig {
 	return c
 }
 
+// WithAgentOverride 返回本轮实际使用的 Router 配置。显式选择 Agent 时以它为准；
+// 换到另一个 Agent 时清空 Model/Effort，避免把默认 Agent 的模型档套过去。
+func (c RouterConfig) WithAgentOverride(agent string) RouterConfig {
+	agent = strings.TrimSpace(agent)
+	if agent == "" || agent == c.Agent {
+		return c
+	}
+	c.Agent = agent
+	c.Model = ""
+	c.Effort = ""
+	return c
+}
+
 // ModeForRoot 先查 RootModes，再回落 Mode，最后回落 off。
 func (c RouterConfig) ModeForRoot(rootID string) RouterMode {
 	rootID = strings.TrimSpace(rootID)
@@ -183,7 +196,9 @@ type RouterTrigger struct {
 	TurnID string
 	// Mode 是入队时的 Router 模式（shadow 只观察，route 真正应用动作）。
 	// 为空时按 shadow 处理，保持老调用方语义。
-	Mode         RouterMode
+	Mode RouterMode
+	// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。
+	Agent        string
 	Brief        *SituationBrief     // shadow: legacy 分发前快照；route 在消费时重新构建
 	LegacyAction *RouterLegacyAction // shadow only
 	// Event 非 nil 即 coordinate 运行期事件回合；用户留言恒为 nil。

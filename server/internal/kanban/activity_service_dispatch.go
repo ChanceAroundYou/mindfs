@@ -59,6 +59,7 @@ func (s *ActivityService) dispatchUserActivity(
 			PlaceholderID:  activityIDOf(agentAct),
 			TurnID:         "msg:" + userAct.ID,
 			Mode:           RouterModeShadow,
+			Agent:          activityTurnAgent(userAct),
 			Brief:          brief,
 			LegacyAction:   legacy,
 		})
@@ -85,6 +86,7 @@ func (s *ActivityService) dispatchRoutedUserActivity(ctx context.Context, task T
 		PlaceholderID:  placeholder.ID,
 		TurnID:         "msg:" + userAct.ID,
 		Mode:           mode,
+		Agent:          activityTurnAgent(userAct),
 	})
 	return userAct, placeholder, nil
 }

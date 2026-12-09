@@ -31,6 +31,10 @@ type scriptedRouterAgent struct {
 	err      error
 	final    string
 	sessions []string
+	// 每次回合实际透传给 Router 的 Agent/Model/Effort，用于验证按轮 override。
+	agents  []string
+	models  []string
+	efforts []string
 	// sessionKeys 非空时按回合返回不同的会话键（用于验证修复回合换了会话后的回写）。
 	sessionKeys []string
 }
@@ -49,6 +53,9 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	err := a.err
 	final := a.final
 	a.sessions = append(a.sessions, req.SessionKey)
+	a.agents = append(a.agents, req.Agent)
+	a.models = append(a.models, req.Model)
+	a.efforts = append(a.efforts, req.Effort)
 	a.mu.Unlock()
 	if err != nil {
 		return RouterAgentResult{}, err
@@ -83,6 +90,16 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 }
 
 func (a *scriptedRouterAgent) CloseRouterSession(context.Context, string, string) error { return nil }
+
+func (a *scriptedRouterAgent) lastTurnConfig() (agent, model, effort string, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := len(a.agents)
+	if n == 0 {
+		return "", "", "", false
+	}
+	return a.agents[n-1], a.models[n-1], a.efforts[n-1], true
+}
 
 type routeFixture struct {
 	svc        *Service
