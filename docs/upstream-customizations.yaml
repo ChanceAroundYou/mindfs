@@ -22543,3 +22543,43 @@ groups:
       - 'web/src/components/action/modelUtils.ts:export const isClaudeAliasModel = isClaudeAliasModelName;'
       - 'web/src/components/agent/agentSelectorUtils.ts:export { claudeModelBase, isClaudeAliasModelName, strip1MSuffix };'
       - 'web/src/app/prepareSendMessageTarget.ts:effectiveModel = canonicalModelForAgent(effectiveAgent, effectiveModel);'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XE
+    title: "带显式模型的一次性校验分发入口（mindfs dispatch）"
+    kind: feature
+    symptom: "没有 mindfs dispatch 入口；直接调用 claude/codex 时模型可能落到 harness 默认值，失败时也没有可核对的回执。"
+    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；回执记录 requested 与 child self-reported model，不一致即退出 6，不报成功。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执。"
+    files:
+      - cli/cmd/agent_cli_core.go
+      - cli/cmd/agent_cli_dispatch.go
+      - cli/cmd/agent_cli_test.go
+      - internal/dispatch/types.go
+      - internal/dispatch/dispatch.go
+      - internal/dispatch/manifest.go
+      - internal/dispatch/probe.go
+      - internal/dispatch/runner.go
+      - internal/dispatch/adapter_claude.go
+      - internal/dispatch/adapter_codex.go
+      - internal/dispatch/adapter_mindfs.go
+      - internal/dispatch/dispatch_test.go
+      - scripts/dispatch-live-smoke.sh
+      - docs/dispatch-acp-decision.md
+      - docs/superpowers/plans/2026-12-09-validated-dispatch.md
+      - docs/dispatch/receipts/claude.receipt.json
+      - docs/dispatch/receipts/codex.receipt.json
+      - docs/dispatch/receipts/mindfs.receipt.json
+      - README.md
+    tests:
+      - internal/dispatch/dispatch_test.go
+      - cli/cmd/agent_cli_test.go
+    anchors:
+      - 'cli/cmd/agent_cli_core.go:if verb == "dispatch" {'
+      - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":'
+      - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
+      - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
+      - 'internal/dispatch/manifest.go:func manifestFor(harness string) (Manifest, bool) {'
+      - 'internal/dispatch/adapter_claude.go:func (a *ClaudeAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
+      - 'internal/dispatch/adapter_codex.go:func (a *CodexAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
+      - 'internal/dispatch/adapter_mindfs.go:func (a *MindFSAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'

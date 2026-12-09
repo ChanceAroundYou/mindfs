@@ -32,7 +32,8 @@ const agentCLIUsage = `usage:
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
   mindfs approval <sub> ...        审批卡查询/等待/撤回（approval --help 看子命令）
   mindfs mcp                       stdio MCP server：暴露看板任务与 workflow 工具
-  mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录`
+  mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录
+  mindfs dispatch <harness> <model> <prompt>  带显式模型的一次性校验分发`
 
 // runAgentCLICommand 把 Meta-Harness CLI 接进 handleCLICommands 的既有约定：
 // 返回 (handled bool, err error)。handled=false 表示这不是 CLI 域，
@@ -76,7 +77,7 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 		return "", nil, false
 	}
 	switch args[i] {
-	case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval":
+	case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":
 		rest = make([]string, 0, len(args)-1)
 		rest = append(rest, args[:i]...)
 		rest = append(rest, args[i+1:]...)
@@ -176,6 +177,11 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	globals, rest, err := extractAgentCLIGlobals(rawRest)
 	if err != nil {
 		return agentCLIExitWithError(stderr, err), nil
+	}
+	// dispatch is a local validated entry: it must work for claude/codex even
+	// when no MindFS daemon is running, so it bypasses the gateway client.
+	if verb == "dispatch" {
+		return agentCLIRunDispatch(globals, rest, stdout, stderr, callerToken), nil
 	}
 	client, err := newAgentCLIClient(addrOverride, localToken, callerToken, tty, globals)
 	if err != nil {
