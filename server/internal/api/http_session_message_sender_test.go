@@ -48,7 +48,7 @@ func doMessageRequest(router *chi.Mux, key, body string) *httptest.ResponseRecor
 // task-bound session; it is redirected to `mindfs task message`. The human UI
 // (nil sender) keeps its out-of-band behaviour.
 func TestSessionMessageRejectsTaskSessionFromAgent(t *testing.T) {
-	_, router, rootID, manager := newMessageSenderTestHandler(t)
+	h, router, rootID, manager := newMessageSenderTestHandler(t)
 	taskSession, err := manager.Create(context.Background(), session.CreateInput{
 		Type: session.TypeChat, Agent: "claude", TaskID: "task_1",
 	})
@@ -73,11 +73,18 @@ func TestSessionMessageRejectsTaskSessionFromAgent(t *testing.T) {
 	}
 
 	// Human UI (nil sender) into the same task session is not blocked by the
-	// agent guard.
+	// agent guard. The turn dispatches asynchronously; wait for it to settle so
+	// TempDir cleanup does not race the turn's file writes.
 	humanBody := `{"root_id":"` + rootID + `","message":"human note"}`
 	human := doMessageRequest(router, taskSession.Key, humanBody)
 	if human.Code == http.StatusConflict && strings.Contains(human.Body.String(), "target_is_task_session") {
 		t.Fatalf("nil sender must not be rejected as target_is_task_session: %s", human.Body.String())
+	}
+	var humanBodyResp struct {
+		RequestID string `json:"request_id"`
+	}
+	if err := json.Unmarshal(human.Body.Bytes(), &humanBodyResp); err == nil && humanBodyResp.RequestID != "" {
+		h.AppContext.GetSessionStreamHub().WaitTurn(context.Background(), rootID, taskSession.Key, humanBodyResp.RequestID, 2*time.Second)
 	}
 }
 
