@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把运行节点（WSL）独有的控制面数据并进主节点（本机）。
+# 把运行节点（pc-wsl）独有的控制面数据并进主节点（本机）。
 #
 # 背景见 docs/multi-node-control-plane.md：控制面只有一份真相，在主节点上。
 # 提示词库今天每台机器各一份且已经漂移，本脚本把 PC 独有的条目按值并集进本机。
@@ -18,7 +18,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 APPLY=0
-REMOTE_HOST="${MINDFS_WSL_HOST:-wsl}"
+REMOTE_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 LOCAL_CFG="${MINDFS_CONFIG_DIR:-$HOME/.config/mindfs}"
 # 远端配置目录必须在**远端**展开。这里的 $HOME 是本机的（/home/xiaokubao），
 # 直接拿它拼路径会去读本机目录 —— 脚本会安静地「迁移」了 0 条，看起来还成功了。

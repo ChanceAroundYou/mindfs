@@ -42,7 +42,7 @@
 | 设备 | 事实 | 对设计的影响 |
 |---|---|---|
 | home | claude / codex / mindfs 三路 exit 0 | 本地基线 |
-| wsl | 三路 exit 0；已安装二进制**没有** dispatch；codex 需要 `LLMUX_API_KEY` | 旧二进制会 404 → 必须能识别“目标不支持”，并给出升级提示 |
+| pc-wsl | 三路 exit 0；已安装二进制**没有** dispatch；codex 需要 `LLMUX_API_KEY` | 旧二进制会 404 → 必须能识别“目标不支持”，并给出升级提示 |
 | fn | 三路 exit 0；同样是旧二进制 | 同上；`root` id 可能以 `-` 开头，远端参数不能被本机 shell 解释 |
 | pc | claude 被网关 `malformed stream` 打成 exit 1；codex CLI 不存在（daemon 走 codex-sdk）；mindfs exit 0 | 目标端真实失败必须原样回传；`unsupported_on_node` 是正常结果，不是传输失败 |
 | hasee | SSH banner exchange 超时，不可达 | 跨节点调用要有明确的 `node_unreachable`，不得静默回落本地 |
@@ -87,7 +87,7 @@ SSH 方案在本次实测里证明可行，但依赖发起端持有目标机的 
 CLI / MCP
    │  (loopback, caller token)
    ▼
-发起端 daemon  /local/api/agent/dispatch?node=wsl
+发起端 daemon  /local/api/agent/dispatch?node=pc-wsl
    │  参数校验；解析节点；不判断目标 harness/模型
    │  POST /api/dispatch/jobs        （AgentRouter.DoNode，直连→relay）
    ▼
@@ -145,7 +145,7 @@ CLI / MCP 返回回执；退出码 = 目标回执 exit_code
 ### 2.6 可达性与能力探测
 
 - 不为每次 dispatch 增加独立 `/health` 握手：直接提交 job，按错误分类。
-- `404` / `405` → `node_incompatible`，提示目标节点升级（wsl / fn 当前就是这种状态）。
+- `404` / `405` → `node_incompatible`，提示目标节点升级（pc-wsl / fn 当前就是这种状态）。
 - 连接拒绝、DNS、TLS、relay 503 → `node_unreachable`。
 - 401 / 403 → `node_incompatible` + `error=auth_rejected`。
 - 目标返回 200 但 job 一直 running 到总预算 → exit 7 `node_unreachable`
@@ -278,9 +278,9 @@ CLI / MCP 返回回执；退出码 = 目标回执 exit_code
 2. **再做 H1 产品化**：把会话消息包装成显式的 agent-to-agent 调用，复用 identity 盖章、
    hop depth、20s 切片与 409/13 语义。
 3. 最后评估 **D**（控制面 job 历史/取消/配额）与 H2 的递归 fan-out。
-4. 跨节点验收矩阵沿用本轮实测：home / wsl / fn 三路成功；pc 的 claude 目标端失败要
+4. 跨节点验收矩阵沿用本轮实测：home / pc-wsl / fn 三路成功；pc 的 claude 目标端失败要
    原样回传 exit 1；pc codex 记 `unsupported_on_node`；hasee 记 `node_unreachable`；
-   wsl / fn 旧二进制先得到 `node_incompatible`，升级后重跑。
+   pc-wsl / fn 旧二进制先得到 `node_incompatible`，升级后重跑。
 
 ## 6. 实现状态（方案 C 最小闭环）
 

@@ -26,7 +26,7 @@ agent 池/定时任务）天然按机器分片。把两类职责混在每台机�
 | 装配 control_sync | ✓ | ✓ | ✗ |
 | 可提升为 controller | ✗ | ✓ | ✓（须先拉快照） |
 
-本机是 controller，wsl/fn 是 worker，pc 是 edge。一个账户最多一台 controller。
+本机是 controller，pc-wsl/fn 是 worker，pc 是 edge。一个账户最多一台 controller。
 `CanServeControlPlane()` 对 controller/edge 为真；worker 上 `/api/control-plane*` 等前缀
 由中间件整体 fail-closed（403），而不是逐个 handler 自己判断。`api/enrollment` 在三类
 节点上都注册、由 handler 自己回 403，保证状态字一致。

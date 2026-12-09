@@ -19113,7 +19113,7 @@ groups:
       - 'cli/cmd/addr_dialog.go:func resolveListenAddr(raw string) (string, error) {'
       - 'cli/cmd/addr_dialog.go:return deploy.NormalizeListenAddr(value)'
       - 'scripts/mindfs-profile-e2e.sh:expect_health_role worker'
-      - 'scripts/deploy-all.sh:report_role "wsl" "$WSL_HOST" "7331" worker'
+      - 'scripts/deploy-all.sh:report_role "pc-wsl" "$WSL_HOST" "7331" worker'
       # Windows 边控端从一台变两台（pc / hasee）后，角色报告必须逐候选端口探测：
       # 写死 7331 就有一台永远报「取不到」，被当成噪声忽略掉。
       - 'scripts/deploy-all.sh:MINDFS_WIN_NODES'

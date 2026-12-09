@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 代码变更收尾：提交 → 推送 → 本机编译安装 → 推送产物到两个 worker 与 Windows 边控端 → 对账。
 #
-# 角色口径（见 docs/AGENTS.md）：本机 controller，wsl/fn worker，pc 与 hasee edge。
+# 角色口径（见 docs/AGENTS.md）：本机 controller，pc-wsl/fn worker，pc 与 hasee edge。
 # 旧的 role=control / control_sync.role=edge 会在启动时归一，不是第二条轴。
 #
 # 用法:
@@ -11,9 +11,10 @@
 #
 # 环境变量:
 #   MINDFS_WIN_NODES   要部署的 Windows 边控端列表（缺省 "pc hasee"）
+#   MINDFS_PCWSL_HOST  覆盖 pc-wsl 的 ssh 别名（缺省 pc-wsl，兼容旧 MINDFS_WSL_HOST）
 #
 # 分工（见 AGENTS.md）：本机 system 单元，sudo restart 只能由用户执行，脚本只装好并提示；
-# WSL 与 fn 都是 user 单元、**没有源码库**，只接收本机构建好的产物，脚本直接重启它们。
+# pc-wsl 与 fn 都是 user 单元、**没有源码库**，只接收本机构建好的产物，脚本直接重启它们。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.."; pwd)"
@@ -21,7 +22,7 @@ cd "$ROOT"
 
 MESSAGE=""
 DO_RESTART=1
-WSL_HOST="${MINDFS_WSL_HOST:-wsl}"
+WSL_HOST="${MINDFS_PCWSL_HOST:-${MINDFS_WSL_HOST:-pc-wsl}}"
 FN_HOST="${MINDFS_FN_HOST:-fn}"
 PC_HOST="${MINDFS_PC_HOST:-pc}"
 STAGE=".mindfs-deploy"   # worker 上的暂存目录（相对 $HOME），装完即删
@@ -118,7 +119,7 @@ make install >>/tmp/mindfs-build.log 2>&1 || { tail -30 /tmp/mindfs-build.log >&
 # 最近的一个 tag 要是叫 backup-pre-v0.5.5（备份 tag），describe 就返回
 # backup-pre-v0.5.5-41-gd1d0df2。老的 `version=v[0-9]` 匹配不上，grep 退出码非 0，
 # 在 set -euo pipefail 下直接把脚本打死在本机装完之后 —— 表现是「推到 origin 了、
-# 本机也装上了，然后没声没响地没了」，WSL 根本没部署。这里匹配 -X main.version= 后面
+# 本机也装上了，然后没声没响地没了」，pc-wsl 根本没部署。这里匹配 -X main.version= 后面
 # 的整个词，再把尾部引号剥掉。
 VERSION="$(sed -nE 's/.*-X main\.version=([^ "]+).*/\1/p' /tmp/mindfs-build.log | tail -1)"
 [[ -n "$VERSION" ]] || die "从构建日志里读不出版本号（/tmp/mindfs-build.log）"
@@ -133,8 +134,8 @@ if [[ "$VERSION" == *-dirty ]]; then
 fi
 
 # ── 5. worker 端：调用独立部署脚本（各自可单独运行/测试） ──
-step "部署 WSL"
-bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "WSL 部署失败"
+step "部署 pc-wsl"
+bash "$ROOT/scripts/deploy-wsl.sh" "$VERSION" || die "pc-wsl 部署失败"
 
 step "部署 fn"
 bash "$ROOT/scripts/deploy-fn.sh" "$VERSION" || die "fn 部署失败"
@@ -148,7 +149,7 @@ for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
 done
 
 # ── 6. 对账：本机服务的 bundle ──
-# WSL 是纯 worker 节点，按设计不提供前端（GET / 是 403，StaticDir 为空），没有 bundle
+# pc-wsl 是纯 worker 节点，按设计不提供前端（GET / 是 403，StaticDir 为空），没有 bundle
 # 可对 —— 前端只装在本机。这里只报本机那份，并核对它就是刚装进去的那一版。
 step "对账本机服务"
 bundle_of() { curl -s -m 20 "$1/" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true; }
@@ -193,7 +194,7 @@ report_role() {
   fi
 }
 report_role "本机" "" "7331" controller
-report_role "wsl" "$WSL_HOST" "7331" worker
+report_role "pc-wsl" "$WSL_HOST" "7331" worker
 report_role "fn" "$FN_HOST" "7331" worker
 for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
   case "$win_node" in

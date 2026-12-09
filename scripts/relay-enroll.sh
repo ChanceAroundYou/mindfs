@@ -2,7 +2,7 @@
 # 给 worker 节点签发 relay token，并把 enrollment 配置写进它的有效 profile。
 #
 # 用法:
-#   bash scripts/relay-enroll.sh --node pc-wsl --host wsl [--restart] [--disable-agent-sync]
+#   bash scripts/relay-enroll.sh --node pc-wsl --host pc-wsl [--restart] [--disable-agent-sync]
 #
 # 前置：本机 controller 在跑（默认 http://127.0.0.1:7331），控制面 token 可读，
 #   nodes.json 里已有同名节点行（instance_id 取该行 ID，避免与同主机名的边控行撞车）。
