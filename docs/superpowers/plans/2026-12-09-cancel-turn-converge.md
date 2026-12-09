@@ -28,3 +28,15 @@
 - 新增针对性测试：取消武装后，非边界 origin（task-notification）的 ResultMessage 收口回合（waiter 收到 `turn canceled`），且武装标志被清除、不残留到下一轮。
 - 回归：G-KG 的 `TestResultOriginNonBoundaryIsIgnored`（无武装时非边界 result 仍忽略）保持绿。
 - `make check-upstream` 绿（定制已登记、测试已列）。
+
+## 完成状态（2026-12-09）
+
+验收全达标，提交 `8e0b4a81`（Scope: G-XD）：
+
+- 4 个定向测试绿；竞态测试 `TestCancelArmsBeforeInterruptACKRace` 经假 transport
+  （SDK `WithTransport`）驱动真实 `CancelCurrentTurn → Stream.Interrupt`，重放生产顺序
+  （result 先于 ACK）。变异验证：删掉取消即武装 → 该测试红，日志复现生产症状
+  （`result.ignored origin="task-notification"`、回合不收口）；恢复后绿。
+- G-KG 回归 `TestResultOriginNonBoundaryIsIgnored` 绿；`go build ./...` 与 claude 包全量测试绿；
+  `make check-upstream` 绿（555 组，G-KG 锚点随 `dispatchMessage` 抽取同提交更新到新位置）。
+- 未 push、未部署、未重启；Fix 3（杀进程）/ Fix 4（Stop hook）按范围不做。
