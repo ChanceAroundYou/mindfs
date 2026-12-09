@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mindfs/internal/dispatch"
 	"mindfs/internal/mcpserver"
 )
 
@@ -117,6 +120,18 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			}),
 			Call: m.workflowAvailable,
 		},
+		{
+			Name:        "dispatch",
+			Description: "在当前节点用显式模型执行一次性分发，走与 `mindfs dispatch` 相同的 fail-closed 校验（harness、模型清单、预检、凭据）。harness 支持 claude / codex / mindfs；返回回执 JSON，其中 exit_code 0 表示成功，3=未知 harness，4=模型不在清单，5=预检失败，6=harness 未接受显式模型。网关把别名改写成别的上游模型时记为 gateway_alias，不算失败。",
+			InputSchema: mcpSchema([]string{"harness", "model", "prompt"}, map[string]any{
+				"harness": mcpString("执行 harness：claude / codex / mindfs"),
+				"model":   mcpString("显式模型 ID，必须在该 harness 的清单里"),
+				"prompt":  mcpString("一次性提示词正文"),
+				"root_id": mcpString("项目根路径，可选，默认取 CLI 配置"),
+				"timeout": mcpString("超时，Go duration 格式（如 2m），默认 10m"),
+			}),
+			Call: m.dispatchOnce,
+		},
 	}
 }
 
@@ -213,6 +228,61 @@ func (m *mcpToolset) workflowAvailable(ctx context.Context, args map[string]any)
 	q := rootQuery(root)
 	setQuery(q, "user_input", input)
 	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("workflows", "available", node), q), nil)
+}
+
+func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any, error) {
+	harness, err := mcpRequired(args, "harness")
+	if err != nil {
+		return nil, err
+	}
+	model, err := mcpRequired(args, "model")
+	if err != nil {
+		return nil, err
+	}
+	prompt, _ := args["prompt"].(string)
+	if strings.TrimSpace(prompt) == "" {
+		return nil, fmt.Errorf("missing required argument %q", "prompt")
+	}
+	root, _ := m.scope(args)
+	argv := []string{harness, model, prompt}
+	if timeout := strings.TrimSpace(argString(args, "timeout")); timeout != "" {
+		argv = append(argv, "--timeout="+timeout)
+	}
+	// Dispatch always runs on this node: the harness binary and credentials
+	// are local. A remote `node` argument would be a lie, so it is ignored.
+	baseURL, localToken := resolveMindFSDispatchEndpoint(agentCLIGlobals{root: root})
+	workDir, _ := os.Getwd()
+	var stdout, stderr bytes.Buffer
+	code := dispatch.Run(ctx, dispatch.Options{
+		Args:   argv,
+		Stdin:  strings.NewReader(""),
+		Stdout: &stdout,
+		Stderr: &stderr,
+		Globals: dispatch.Globals{
+			Root:        root,
+			CallerToken: m.client.callerToken,
+		},
+		Env: dispatch.DefaultEnv(),
+		Adapter: dispatch.AdapterOptions{
+			MindFSBaseURL: baseURL,
+			MindFSRoot:    root,
+			MindFSToken:   localToken,
+			CallerToken:   m.client.callerToken,
+			WorkDir:       workDir,
+		},
+	})
+	stderrText := strings.TrimSpace(stderr.String())
+	if code == dispatch.ExitUsage {
+		return nil, fmt.Errorf("dispatch usage error: %s", stderrText)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &receipt); err != nil {
+		return nil, fmt.Errorf("dispatch did not return a receipt (exit %d): %s", code, stderrText)
+	}
+	if code != dispatch.ExitOK && stderrText != "" {
+		receipt["stderr"] = stderrText
+	}
+	return receipt, nil
 }
 
 func (m *mcpToolset) scope(args map[string]any) (root, node string) {

@@ -300,7 +300,7 @@ mindfs dispatch --root mindfs mindfs haiku "list open tasks"
 
 `<prompt>` is literal text, or `-` to read stdin (bounded to 8 MiB). Flags: `--receipt <path>` writes the same JSON receipt to a file; `--timeout <duration>` caps the dispatch (default `10m`, minimum `1s`). Global flags `--root`, `--addr` and `--caller-token` are shared with the rest of the Meta-Harness CLI, and `--root` selects the MindFS project root for the `mindfs` harness.
 
-Every attempt that reaches execution prints one JSON receipt on stdout with the harness, requested model, child-reported model and its source, child session/agent id, adapter version, probe/catalog evidence, invocation, timestamps, exit code and prompt SHA-256.
+Every attempt that reaches execution prints one JSON receipt on stdout with the harness, requested model, child-reported model and its source, child session/agent id, adapter version, probe/catalog evidence, invocation, timestamps, exit code and prompt SHA-256. The same entry is exposed to MCP clients as the `dispatch` tool (`harness`, `model`, `prompt`, optional `root_id` / `timeout`): it runs on the node hosting the MCP server, reuses the identical fail-closed pipeline, and returns the receipt JSON as the tool result. A non-zero `exit_code` is reported inside the receipt; usage errors surface as tool errors.
 
 | Exit | Meaning |
 |------|---------|

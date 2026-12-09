@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -173,5 +174,123 @@ func TestMCPToolsetRequiresArguments(t *testing.T) {
 	result, _ := replies[0]["result"].(map[string]any)
 	if result["isError"] != true {
 		t.Fatalf("missing input must be isError: %v", replies[0])
+	}
+}
+
+func newMCPDispatchFixture(t *testing.T) *httptest.Server {
+	t.Helper()
+	rootPath := t.TempDir()
+	rootJSON, _ := json.Marshal(rootPath)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,"version":"v-fake"}`))
+	})
+	mux.HandleFunc("/api/agents", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"agents":[{"name":"claude","installed":true,"available":true,"models":[{"id":"haiku"}]}]}`))
+	})
+	mux.HandleFunc("/api/dirs", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":"proj","root_path":` + string(rootJSON) + `}]`))
+	})
+	mux.HandleFunc("/api/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"session_key":"sess-1","agent":"claude","model":"haiku"}`))
+	})
+	mux.HandleFunc("/api/sessions/sess-1/messages", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"session_key":"sess-1","request_id":"req-1"}`))
+	})
+	mux.HandleFunc("/api/sessions/sess-1/turns/req-1/wait", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"completed","reply_text":"pong"}`))
+	})
+	mux.HandleFunc("/api/sessions/sess-1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"haiku"}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func mcpTextContent(t *testing.T, reply map[string]any) (map[string]any, string) {
+	t.Helper()
+	result, _ := reply["result"].(map[string]any)
+	if result == nil {
+		t.Fatalf("no result: %v", reply)
+	}
+	content, _ := result["content"].([]any)
+	block, _ := content[0].(map[string]any)
+	text, _ := block["text"].(string)
+	return result, text
+}
+
+func TestMCPToolsetDispatchReturnsReceipt(t *testing.T) {
+	srv := newMCPDispatchFixture(t)
+	t.Setenv("MINDFS_DISPATCH_BASE_URL", srv.URL)
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("dispatch must not go through the gateway client: %s %s", r.Method, r.URL.Path)
+	}, "")
+
+	replies, err := runMCPToolset(t, client, mcpCall(1, "dispatch", map[string]any{
+		"harness": "mindfs", "model": "haiku", "prompt": "ping",
+	}))
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	result, text := mcpTextContent(t, replies[0])
+	if result["isError"] == true {
+		t.Fatalf("dispatch isError: %s", text)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal([]byte(text), &receipt); err != nil {
+		t.Fatalf("receipt is not JSON: %q: %v", text, err)
+	}
+	if receipt["status"] != "ok" || receipt["exit_code"] != float64(0) {
+		t.Fatalf("receipt = %v", receipt)
+	}
+	if receipt["requested_model"] != "haiku" || receipt["selected_model"] != "haiku" || receipt["reported_model"] != "haiku" {
+		t.Fatalf("receipt models = %v", receipt)
+	}
+	if receipt["child_session_id"] != "sess-1" || receipt["reply_text"] != "pong" {
+		t.Fatalf("receipt = %v", receipt)
+	}
+}
+
+func TestMCPToolsetDispatchUnknownHarnessFailsClosed(t *testing.T) {
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unknown harness must not reach the gateway: %s", r.URL.Path)
+	}, "")
+
+	replies, err := runMCPToolset(t, client, mcpCall(1, "dispatch", map[string]any{
+		"harness": "definitely-not-a-harness", "model": "x", "prompt": "hello",
+	}))
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	result, text := mcpTextContent(t, replies[0])
+	if result["isError"] == true {
+		t.Fatalf("a receipt is returned even on failure: %s", text)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal([]byte(text), &receipt); err != nil {
+		t.Fatalf("receipt is not JSON: %q: %v", text, err)
+	}
+	if receipt["status"] != "unknown_harness" || receipt["exit_code"] != float64(3) {
+		t.Fatalf("receipt = %v", receipt)
+	}
+}
+
+func TestMCPToolsetDispatchRequiresPrompt(t *testing.T) {
+	client := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {}, "")
+	replies, err := runMCPToolset(t, client, mcpCall(1, "dispatch", map[string]any{
+		"harness": "claude", "model": "haiku",
+	}))
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	result, _ := mcpTextContent(t, replies[0])
+	if result["isError"] != true {
+		t.Fatalf("missing prompt must be isError: %v", replies[0])
 	}
 }

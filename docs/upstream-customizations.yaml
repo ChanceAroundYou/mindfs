@@ -22586,7 +22586,9 @@ groups:
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli_dispatch.go
+      - cli/cmd/agent_cli_mcp.go
       - cli/cmd/agent_cli_test.go
+      - cli/cmd/agent_cli_mcp_test.go
       - internal/dispatch/types.go
       - internal/dispatch/dispatch.go
       - internal/dispatch/manifest.go
@@ -22606,8 +22608,11 @@ groups:
     tests:
       - internal/dispatch/dispatch_test.go
       - cli/cmd/agent_cli_test.go
+      - cli/cmd/agent_cli_mcp_test.go
     anchors:
       - 'cli/cmd/agent_cli_core.go:if verb == "dispatch" {'
+      - 'cli/cmd/agent_cli_mcp.go:Name:        "dispatch",'
+      - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any, error) {'
       - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":'
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
       - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
