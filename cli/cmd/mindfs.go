@@ -417,6 +417,7 @@ func main() {
 			LiveCompactCacheTTLSeconds:         liveCompactCacheTTLSeconds,
 			ControlSync:                        controlSyncCfg,
 			Relay:                              relayCfg,
+			DispatchRemote:                     dispatchRemoteOptions(&startupCfg),
 			SessionHygiene:                     sessionHygieneOptions(startupCfg),
 			Worktree:                           worktreeOptions(startupCfg),
 			SessionMaintenance:                 sessionMaintenanceOptions(startupCfg),

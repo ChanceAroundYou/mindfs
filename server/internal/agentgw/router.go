@@ -106,13 +106,24 @@ func (r *Router) DoControlPlane(ctx context.Context, userID, method, path string
 	} else if r.cfg.LocalControlPlane != nil {
 		return r.cfg.LocalControlPlane(ctx, userID, method, path, body)
 	}
-	return r.forward(ctx, r.cfg.PrimaryURL, userID, method, path, body)
+	return r.forward(ctx, r.cfg.PrimaryURL, userID, method, path, body, nil)
 }
 
 // DoNode issues a request to another node. A non-empty direct URL is tried
 // first; a transport failure falls back to the mandatory relay URL. While an
 // edge is offline, relay calls return 503 because the tunnel is down.
 func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path string, body []byte) (Response, error) {
+	return r.doNode(ctx, userID, targetNode, method, path, body, nil)
+}
+
+// DoNodeHeaders is DoNode with caller-supplied headers. Cross-node dispatch uses
+// it to carry the node link token; a local (in-process) target ignores headers
+// because it is already inside the trust boundary.
+func (r *Router) DoNodeHeaders(ctx context.Context, userID, targetNode, method, path string, body []byte, headers map[string]string) (Response, error) {
+	return r.doNode(ctx, userID, targetNode, method, path, body, headers)
+}
+
+func (r *Router) doNode(ctx context.Context, userID, targetNode, method, path string, body []byte, headers map[string]string) (Response, error) {
 	path = normalizePath(path)
 
 	// 本机目标不经节点表、也不受 edge 离线影响：数据本来就在本进程。
@@ -121,7 +132,7 @@ func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path st
 			return r.cfg.LocalControlPlane(ctx, userID, method, path, body)
 		}
 		if base := strings.TrimSpace(r.cfg.LocalBaseURL); base != "" {
-			return r.forward(ctx, base, userID, method, path, body)
+			return r.forward(ctx, base, userID, method, path, body, headers)
 		}
 	}
 
@@ -136,7 +147,7 @@ func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path st
 
 	var directErr error
 	if strings.TrimSpace(node.URL) != "" {
-		resp, err := r.forward(ctx, node.URL, userID, method, path, body)
+		resp, err := r.forward(ctx, node.URL, userID, method, path, body, headers)
 		if err == nil {
 			return resp, nil
 		}
@@ -148,7 +159,7 @@ func (r *Router) DoNode(ctx context.Context, userID, targetNode, method, path st
 		}
 		return Response{}, fmt.Errorf("agentgw: node %q has no reachable URL", targetNode)
 	}
-	return r.forward(ctx, node.RelayURL, userID, method, path, body)
+	return r.forward(ctx, node.RelayURL, userID, method, path, body, headers)
 }
 
 func (r *Router) mode() controlsync.Mode {
@@ -218,7 +229,7 @@ func (r *Router) nodes(ctx context.Context, forceRefresh bool) ([]Node, bool) {
 }
 
 func (r *Router) fetchNodes(ctx context.Context) ([]Node, error) {
-	resp, err := r.forward(ctx, r.cfg.PrimaryURL, "", http.MethodGet, "/api/nodes", nil)
+	resp, err := r.forward(ctx, r.cfg.PrimaryURL, "", http.MethodGet, "/api/nodes", nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +253,7 @@ func (r *Router) fetchNodes(ctx context.Context) ([]Node, error) {
 	return out, nil
 }
 
-func (r *Router) forward(ctx context.Context, base, userID, method, path string, body []byte) (Response, error) {
+func (r *Router) forward(ctx context.Context, base, userID, method, path string, body []byte, headers map[string]string) (Response, error) {
 	base = strings.TrimSpace(base)
 	if base == "" {
 		return Response{}, errors.New("agentgw: empty base URL")
@@ -267,6 +278,11 @@ func (r *Router) forward(ctx context.Context, base, userID, method, path string,
 	}
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range headers {
+		if value != "" {
+			req.Header.Set(key, value)
+		}
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {

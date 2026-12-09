@@ -48,6 +48,8 @@ type startupConfig struct {
 	// ControlSync 是控制面同步（离线优先本地控制面）。不配置 = 默认启用（只对
 	// control 节点成立；worker 整段跳过），见 controlSyncOptions。
 	ControlSync *startupControlSyncConfig `json:"control_sync"`
+	// Dispatch 是跨节点派发（方案 C）的本机配置。不配置 = 执行端点关闭。
+	Dispatch *startupDispatchConfig `json:"dispatch"`
 	// Enrollment 是节点向 controller 登记/拨中继的独立配置段。
 	// worker 用它拨 relay 而不装配控制面；edge 用它替代从 control_sync 派生。
 	Enrollment *startupEnrollmentConfig `json:"enrollment"`
@@ -146,6 +148,17 @@ type startupSessionMaintenanceConfig struct {
 // 杀掉正在跑的 claude 子进程。详见 server/internal/update/auto_install.go。
 type startupUpdateConfig struct {
 	AutoInstall *bool `json:"auto_install"`
+}
+
+// startupDispatchConfig 是跨节点派发（方案 C）的本机配置。不配置 = 关闭：
+// 目标端执行端点默认不暴露，行为与旧二进制一致。
+type startupDispatchConfig struct {
+	Remote *startupDispatchRemoteConfig `json:"remote"`
+}
+
+type startupDispatchRemoteConfig struct {
+	Enabled       *bool   `json:"enabled"`
+	NodeTokenFile *string `json:"node_token_file"`
 }
 
 // startupSessionHygieneConfig 只影响本机。它是少数「不配置也生效」的特性：

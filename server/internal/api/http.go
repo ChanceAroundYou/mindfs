@@ -16,6 +16,7 @@ import (
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/channels/feishu"
 	"mindfs/server/internal/controlsync"
+	"mindfs/server/internal/dispatchjob"
 	"mindfs/server/internal/githubimport"
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/nodeinfo"
@@ -41,6 +42,12 @@ type HTTPHandler struct {
 	// NodeID 参与 scope 键：空值只在老进程里出现，归一成 home/主控由上层保证。
 	NodeID   string
 	NodeName string
+	// DispatchJobs 是跨节点派发的目标端 job store；nil 表示本节点不承载执行面。
+	DispatchJobs *dispatchjob.Service
+	// DispatchRemoteEnabled 是 dispatch.remote.enabled；关闭时执行端点按 404 处理。
+	DispatchRemoteEnabled bool
+	// DispatchNodeToken 是节点链路令牌，只来自配置文件，永不写入回执或日志。
+	DispatchNodeToken string
 	// InstanceID 是本机在控制面同步里的稳定身份（control_sync.instance_id）。
 	// 只有 edge 有值；主控/worker 为空。/health 会带上它，供前端把 relay 通道
 	// 按设备身份并回已有节点行（见 nodes.Store.SetRelay）。

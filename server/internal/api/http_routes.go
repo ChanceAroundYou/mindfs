@@ -64,6 +64,9 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/prompts", h.handlePromptSave)
 	r.Delete("/api/prompts", h.handlePromptDelete)
 	r.Get("/api/sessions", h.handleSessions)
+	// 跨节点派发（方案 C 最小闭环）：默认关闭，未启用时按 404 处理，与旧二进制一致。
+	r.Post("/api/dispatch/jobs", h.handleDispatchJobSubmit)
+	r.Get("/api/dispatch/jobs/{job}", h.handleDispatchJobGet)
 	// 审批账本（M4）：列表/单卡只读；决定权只在同源浏览器（工具面 403）。
 	r.Get("/api/approvals", h.handleApprovalsList)
 	r.Get("/api/approvals/{id}", h.handleApprovalDetail)

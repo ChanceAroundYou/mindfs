@@ -282,6 +282,17 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	localAdmin := newLocalAdmin(configDir, addr, opts, stateDir, updateSvc, sharedPool.HasAnyActiveUse)
 	workspaces.SetLocalAdmin(localAdmin, addr)
 	workspaces.SetLocalLoopbackURL(localLoopbackBaseURL(addr, deploy.NormalizedPrefix(), opts.UseTLS))
+	if opts.DispatchRemote != nil {
+		nodeToken := ""
+		if file := strings.TrimSpace(opts.DispatchRemote.NodeTokenFile); file != "" {
+			if data, err := os.ReadFile(file); err != nil {
+				log.Printf("[dispatch] node token file unreadable: %v", err)
+			} else {
+				nodeToken = strings.TrimSpace(string(data))
+			}
+		}
+		workspaces.SetDispatchRemote(opts.DispatchRemote.Enabled, nodeToken)
+	}
 	role := effectiveNodeRole(opts)
 	nodeID, nodeName := resolveNodeIdentity(opts)
 	workspaces.SetRole(role)

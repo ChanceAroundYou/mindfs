@@ -21,6 +21,15 @@ type RelayOptions struct {
 	MaxChannels  int
 }
 
+// DispatchRemoteOptions configures cross-node dispatch (design scheme C).
+type DispatchRemoteOptions struct {
+	// Enabled exposes the target-side execution endpoint. Default false.
+	Enabled bool
+	// NodeTokenFile is the shared node link token file. Empty means the target
+	// accepts only direct loopback callers and the origin sends no token.
+	NodeTokenFile string
+}
+
 type StartOptions struct {
 	Version string
 	Args    []string
@@ -120,6 +129,9 @@ type StartOptions struct {
 	// Relay 是独立的中继拨出配置（worker/edge）；与 ControlSync 解耦，
 	// 两者都为 nil 时机器保持改造前行为。
 	Relay *RelayOptions
+	// DispatchRemote 是跨节点派发的本节点配置。nil / Enabled=false 时目标端执行
+	// 端点按 404 处理，行为与旧二进制一致。
+	DispatchRemote *DispatchRemoteOptions
 	// SessionHygiene 是会话卫生策略（config.json 的 session_hygiene）。零值 =
 	// 默认策略（开启），见 sessionHygieneConfigFromOptions。
 	SessionHygiene SessionHygieneOptions

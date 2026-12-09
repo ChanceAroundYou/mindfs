@@ -300,7 +300,15 @@ mindfs dispatch --root mindfs mindfs haiku "list open tasks"
 
 `<prompt>` is literal text, or `-` to read stdin (bounded to 8 MiB). Flags: `--receipt <path>` writes the same JSON receipt to a file; `--timeout <duration>` caps the dispatch (default `10m`, minimum `1s`). Global flags `--root`, `--addr` and `--caller-token` are shared with the rest of the Meta-Harness CLI, and `--root` selects the MindFS project root for the `mindfs` harness.
 
-Every attempt that reaches execution prints one JSON receipt on stdout with the harness, requested model, child-reported model and its source, child session/agent id, adapter version, probe/catalog evidence, invocation, timestamps, exit code and prompt SHA-256. The same entry is exposed to MCP clients as the `dispatch` tool (`harness`, `model`, `prompt`, optional `root_id` / `timeout`): it runs on the node hosting the MCP server, reuses the identical fail-closed pipeline, and returns the receipt JSON as the tool result. A non-zero `exit_code` is reported inside the receipt; usage errors surface as tool errors.
+Every attempt that reaches execution prints one JSON receipt on stdout with the harness, requested model, child-reported model and its source, child session/agent id, adapter version, probe/catalog evidence, invocation, timestamps, exit code and prompt SHA-256. The same entry is exposed to MCP clients as the `dispatch` tool (`harness`, `model`, `prompt`, optional `root_id` / `timeout` / `node`): without `node` it runs on the node hosting the MCP server, reuses the identical fail-closed pipeline, and returns the receipt JSON as the tool result. A non-zero `exit_code` is reported inside the receipt; usage errors surface as tool errors.
+
+#### Cross-node dispatch
+
+`mindfs dispatch --node <name> <harness> <model> <prompt>` runs the same validated dispatch on another node. The request goes through the local daemon (`/local/api/agent/dispatch`), never directly to the target, so the daemon owns the node table and the link token. `--node` absent or `local` keeps the pure-local path and does not need a running daemon.
+
+The target owns preflight, credentials and the receipt. It runs an asynchronous job (`POST /api/dispatch/jobs`, polled with `GET /api/dispatch/jobs/{id}?wait=20s`); the origin only adds `executed_on`, `origin_node`, `transport` and `job_id`. The target verdict (exit `0`–`6`) is returned verbatim. Two origin-only codes describe the trip: `7` `node_unreachable` and `8` `node_incompatible`; there is no silent fallback to local.
+
+The execution surface is closed by default. Set `dispatch.remote.enabled=true` in the target's `config.json` to expose it; with `dispatch.remote.node_token_file` it requires that shared token in `X-MindFS-Node-Token`, and without a token it accepts only direct loopback callers, never relayed requests. Tokens are read from the file only — never logged or echoed into receipts. See [docs/dispatch/cross-node-design.md](./docs/dispatch/cross-node-design.md) for the full contract and what remains for schemes D and H1/H2.
 
 | Exit | Meaning |
 |------|---------|
@@ -311,6 +319,8 @@ Every attempt that reaches execution prints one JSON receipt on stdout with the 
 | `4` | Model is empty, implicit (`default`/`auto`), a wildcard, outside the harness manifest, or absent from the live catalog |
 | `5` | Preflight probe failed: harness binary/endpoint, health check, or provider credentials missing |
 | `6` | The harness itself did not honor the explicit model selector (`model_mismatch: true`); never reported as success. A gateway alias is recorded, not a failure |
+| `7` | Cross-node only: the target node was unreachable, or the poll deadline expired; the target may still be running |
+| `8` | Cross-node only: the target does not expose dispatch, rejected the link token, or returned an unusable response |
 
 | Harness | Explicit selector | Live catalog | Selector acknowledgment | Reported model |
 |---------|-------------------|--------------|-------------------------|----------------|

@@ -2,22 +2,29 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
-
-	"io"
 
 	"mindfs/internal/dispatch"
 	"mindfs/server/app"
 )
 
 // agentCLIRunDispatch is the thin CLI seam for the validated dispatch entry.
-// It deliberately does not construct the agent gateway client: a claude or
-// codex dispatch must work without a running MindFS daemon. The MindFS
-// adapter resolves the loopback base URL from the local daemon store.
-func agentCLIRunDispatch(globals agentCLIGlobals, rest []string, stdout, stderr io.Writer, callerToken string) int {
-	baseURL, localToken := resolveMindFSDispatchEndpoint(globals)
+//
+// Without --node (or with --node local) it runs locally and never touches the
+// daemon: a claude or codex dispatch must work even when MindFS is not running.
+// With --node <name> it hands the request to this node's own daemon gateway,
+// which owns the node table and the link token.
+func agentCLIRunDispatch(globals agentCLIGlobals, rest []string, addrOverride, localToken, callerToken string, tty bool, stdout, stderr io.Writer) int {
+	if node := strings.TrimSpace(globals.node); node != "" && !strings.EqualFold(node, "local") {
+		return agentCLIRunDispatchRemote(globals, node, rest, addrOverride, localToken, callerToken, tty, stdout, stderr)
+	}
+	baseURL, endpointToken := resolveMindFSDispatchEndpoint(globals)
 	if callerToken == "" {
 		callerToken = globals.callerToken
 	}
@@ -36,11 +43,47 @@ func agentCLIRunDispatch(globals agentCLIGlobals, rest []string, stdout, stderr 
 		Adapter: dispatch.AdapterOptions{
 			MindFSBaseURL: baseURL,
 			MindFSRoot:    globals.root,
-			MindFSToken:   localToken,
+			MindFSToken:   endpointToken,
 			CallerToken:   callerToken,
 			WorkDir:       workDir,
 		},
 	})
+}
+
+func agentCLIRunDispatchRemote(globals agentCLIGlobals, node string, rest []string, addrOverride, localToken, callerToken string, tty bool, stdout, stderr io.Writer) int {
+	inv, err := dispatch.Parse(rest, os.Stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, "dispatch:", err.Error())
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, dispatch.Usage)
+		return dispatch.CodeOf(err)
+	}
+	client, err := newAgentCLIClient(addrOverride, localToken, callerToken, tty, globals)
+	if err != nil {
+		return agentCLIExitWithError(stderr, err)
+	}
+	body := map[string]any{
+		"harness": inv.Harness,
+		"model":   inv.Model,
+		"prompt":  inv.Prompt,
+	}
+	if globals.root != "" {
+		body["root_id"] = globals.root
+	}
+	if inv.Timeout > 0 {
+		body["timeout"] = inv.Timeout.String()
+	}
+	path := "/local/api/agent/dispatch?node=" + url.QueryEscape(node)
+	var receipt map[string]any
+	if _, err := client.Do(context.Background(), http.MethodPost, path, body, &receipt); err != nil {
+		return agentCLIExitWithError(stderr, wrapCallerTokenHint(err))
+	}
+	if payload, err := json.MarshalIndent(receipt, "", "  "); err == nil {
+		fmt.Fprintln(stdout, string(payload))
+	} else {
+		return agentCLIExitWithError(stderr, err)
+	}
+	return intOf(receipt["exit_code"])
 }
 
 // resolveMindFSDispatchEndpoint mirrors the agent CLI's endpoint resolution.

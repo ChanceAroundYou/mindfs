@@ -122,13 +122,14 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "dispatch",
-			Description: "在当前节点用显式模型执行一次性分发，走与 `mindfs dispatch` 相同的 fail-closed 校验（harness、模型清单、预检、凭据）。harness 支持 claude / codex / mindfs；返回回执 JSON，其中 exit_code 0 表示成功，3=未知 harness，4=模型不在清单，5=预检失败，6=harness 未接受显式模型。网关把别名改写成别的上游模型时记为 gateway_alias，不算失败。",
+			Description: "用显式模型执行一次性分发，走与 `mindfs dispatch` 相同的 fail-closed 校验（harness、模型清单、预检、凭据）。harness 支持 claude / codex / mindfs。指定 node 时由本机守护进程跨节点执行，目标节点的预检与回执为准；不指定时在本节点执行。返回回执 JSON，其中 exit_code 0 表示成功，3=未知 harness，4=模型不在清单，5=预检失败，6=harness 未接受显式模型，7=目标节点不可达，8=目标节点不兼容。网关把别名改写成别的上游模型时记为 gateway_alias，不算失败。",
 			InputSchema: mcpSchema([]string{"harness", "model", "prompt"}, map[string]any{
 				"harness": mcpString("执行 harness：claude / codex / mindfs"),
 				"model":   mcpString("显式模型 ID，必须在该 harness 的清单里"),
 				"prompt":  mcpString("一次性提示词正文"),
 				"root_id": mcpString("项目根路径，可选，默认取 CLI 配置"),
 				"timeout": mcpString("超时，Go duration 格式（如 2m），默认 10m"),
+				"node":    mcpString("目标节点，可选；不填或 local 表示本节点"),
 			}),
 			Call: m.dispatchOnce,
 		},
@@ -243,13 +244,16 @@ func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any
 	if strings.TrimSpace(prompt) == "" {
 		return nil, fmt.Errorf("missing required argument %q", "prompt")
 	}
-	root, _ := m.scope(args)
+	root, node := m.scope(args)
+	if strings.TrimSpace(node) != "" && !strings.EqualFold(strings.TrimSpace(node), "local") {
+		return m.dispatchRemoteOnce(ctx, node, harness, model, prompt, root, strings.TrimSpace(argString(args, "timeout")))
+	}
 	argv := []string{harness, model, prompt}
 	if timeout := strings.TrimSpace(argString(args, "timeout")); timeout != "" {
 		argv = append(argv, "--timeout="+timeout)
 	}
-	// Dispatch always runs on this node: the harness binary and credentials
-	// are local. A remote `node` argument would be a lie, so it is ignored.
+	// Dispatch always runs on this node: the harness binary and credentials are
+	// local. A cross-node request goes through the daemon, not this process.
 	baseURL, localToken := resolveMindFSDispatchEndpoint(agentCLIGlobals{root: root})
 	workDir, _ := os.Getwd()
 	var stdout, stderr bytes.Buffer
@@ -281,6 +285,28 @@ func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any
 	}
 	if code != dispatch.ExitOK && stderrText != "" {
 		receipt["stderr"] = stderrText
+	}
+	return receipt, nil
+}
+
+// dispatchRemoteOnce hands the request to this node's daemon, which owns the
+// node table and link token. The target verdict is returned verbatim.
+func (m *mcpToolset) dispatchRemoteOnce(ctx context.Context, node, harness, model, prompt, root, timeout string) (any, error) {
+	body := map[string]any{
+		"harness": harness,
+		"model":   model,
+		"prompt":  prompt,
+	}
+	if root != "" {
+		body["root_id"] = root
+	}
+	if timeout != "" {
+		body["timeout"] = timeout
+	}
+	path := "/local/api/agent/dispatch?node=" + url.QueryEscape(strings.TrimSpace(node))
+	var receipt map[string]any
+	if _, err := m.client.Do(ctx, http.MethodPost, path, body, &receipt); err != nil {
+		return nil, err
 	}
 	return receipt, nil
 }

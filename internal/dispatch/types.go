@@ -27,6 +27,10 @@ const (
 	ExitUnsupportedModel = 4
 	ExitPreflightFailed  = 5
 	ExitModelMismatch    = 6
+	// 7 and 8 are origin-side only: they describe the trip to the target node,
+	// never the target's own verdict. The target still reports 0-6.
+	ExitNodeUnreachable  = 7
+	ExitNodeIncompatible = 8
 )
 
 // DefaultTimeout caps a single dispatch. Preflight probes use shorter,

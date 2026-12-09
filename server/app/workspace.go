@@ -152,6 +152,11 @@ type workspaceManager struct {
 	localListenAddr  string
 	localLoopbackURL string
 
+	// dispatchRemoteEnabled / dispatchNodeToken 来自 dispatch.remote 配置，
+	// 同时用于目标端鉴权和发起端附带的节点链路令牌。
+	dispatchRemoteEnabled bool
+	dispatchNodeToken     string
+
 	mu      sync.Mutex
 	entries map[string]*workspaceEntry
 }
@@ -445,25 +450,30 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	staticDir, staticDirProvider, cliToken, role := m.handlerDefaults()
 	localAdmin, localListenAddr := m.localAdminDefaults()
 	nodeID, nodeName := m.NodeIdentity()
+	dispatchEnabled, dispatchToken := m.dispatchRemoteDefaults()
+	loopbackBase := m.localLoopbackBase()
 	token := ""
 	if cliToken != nil {
 		token = cliToken()
 	}
 	handler := &api.HTTPHandler{
-		AppContext:        ctx,
-		StaticDir:         staticDir,
-		StaticDirProvider: staticDirProvider,
-		Version:           version,
-		LocalCLIToken:     token,
-		NodeRole:          role,
-		NodeID:            nodeID,
-		NodeName:          nodeName,
-		FeishuRelayToken:  m.shared.feishuRelay.Token,
-		FeishuNodeID:      m.shared.feishuRelay.NodeID,
-		WorkflowLLM:       api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
-		LocalAdmin:        localAdmin,
-		LocalListenAddr:   localListenAddr,
+		AppContext:            ctx,
+		StaticDir:             staticDir,
+		StaticDirProvider:     staticDirProvider,
+		Version:               version,
+		LocalCLIToken:         token,
+		NodeRole:              role,
+		NodeID:                nodeID,
+		NodeName:              nodeName,
+		FeishuRelayToken:      m.shared.feishuRelay.Token,
+		FeishuNodeID:          m.shared.feishuRelay.NodeID,
+		WorkflowLLM:           api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
+		LocalAdmin:            localAdmin,
+		LocalListenAddr:       localListenAddr,
+		DispatchRemoteEnabled: dispatchEnabled,
+		DispatchNodeToken:     dispatchToken,
 	}
+	handler.DispatchJobs = newDispatchJobs(ctx, loopbackBase, token)
 	handler.CallerRegistry = m.shared.callerRegistry
 	if handler.CallerRegistry == nil {
 		handler.CallerRegistry = agentgw.NewCallerRegistry()

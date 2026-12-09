@@ -1,6 +1,6 @@
 # 跨节点派发与 harness 间通信：设计方案
 
-- 状态：**设计草案，未实现、未部署、未改变现有行为**
+- 状态：**方案 C 最小闭环已实现（未部署）**。本地默认行为不变；目标端执行端点默认关闭。harness 互调（H1/H2）仍是设计。
 - 日期：2026-12-09
 - 范围：`mindfs dispatch` 的跨节点执行；一个 harness 调用另一个 harness
 - 非目标：不改 proxy / 模型映射 / 全局路由；不向任何节点部署；不替换现有节点二进制
@@ -282,7 +282,33 @@ CLI / MCP 返回回执；退出码 = 目标回执 exit_code
    原样回传 exit 1；pc codex 记 `unsupported_on_node`；hasee 记 `node_unreachable`；
    wsl / fn 旧二进制先得到 `node_incompatible`，升级后重跑。
 
-## 6. 待决问题
+## 6. 实现状态（方案 C 最小闭环）
+
+本轮落地的是「能跑通的跨节点单跳」，刻意不含 D 与 H2：
+
+**已实现**
+
+- 目标端 job store：`server/internal/dispatchjob`。内存 TTL（10 分钟、上限 100 个），
+  异步执行 `dispatch.Run`，预检/模型清单/凭据全部在目标进程内完成。
+- 目标端端点：`POST /api/dispatch/jobs`、`GET /api/dispatch/jobs/{id}?wait=20s`。
+  默认 `dispatch.remote.enabled=false` → 404，与旧二进制一致。
+- 鉴权：启用后优先要求 `X-MindFS-Node-Token`（常量时间比较）；未配置令牌时只接受
+  直连回环且非 relay 的请求（`X-MindFS-Relay-Edge` 为空），relay 一律拒绝。
+- 发起端编排：CLI/MCP → 本机 `/local/api/agent/dispatch?node=<name>` → `AgentRouter.DoNodeHeaders`
+  → 目标 job → 20s 时间片轮询。`--node` 缺省或 `local` 仍走原有本地路径，不依赖守护进程。
+- 回执：目标回执为权威，原样返回 0–6；发起端只追加 `executed_on` / `origin_node` /
+  `transport` / `job_id`。新增退出码 7 `node_unreachable`、8 `node_incompatible`，
+  传输失败不伪造目标字段，也不静默回落本地。
+- 配置：`config.json` 的 `dispatch.remote.enabled` 与 `dispatch.remote.node_token_file`；
+  令牌只从文件读取，不进日志、不进回执。
+
+**未实现（后续方案）**
+
+- 方案 D：跨重启的持久 job 历史、显式取消、配额与并发上限。
+- H2：harness 递归 fan-out 与 hop 预算；当前只做「一个调用方派发一个目标」。
+- 每目标独立令牌：当前是所有参与节点共享一个链路令牌文件，配对/轮换生命周期待定。
+
+## 7. 待决问题
 
 - 节点链路 token 复用 control-sync 配对 token，还是单独生成？前者改动小，但 token 生命周期
   与权限范围需要确认。

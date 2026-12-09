@@ -474,3 +474,24 @@ func strOf(v any) string {
 		return fmt.Sprintf("%v", value)
 	}
 }
+
+func intOf(v any) int {
+	switch value := v.(type) {
+	case float64:
+		return int(value)
+	case int:
+		return value
+	case int64:
+		return int(value)
+	case json.Number:
+		if n, err := value.Int64(); err == nil {
+			return int(n)
+		}
+	case string:
+		var n int
+		if _, err := fmt.Sscanf(value, "%d", &n); err == nil {
+			return n
+		}
+	}
+	return 0
+}
