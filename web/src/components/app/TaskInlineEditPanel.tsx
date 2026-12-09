@@ -290,7 +290,7 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                               onAgentChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, agent: next } : prev)}
                               compact
                               allowDefaultModel
-                              menuPlacement="top"
+                              menuPlacement="bottom"
                               viewportMenu
                             />
                           ) : null}

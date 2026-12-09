@@ -16,6 +16,7 @@ const composerIcons = fs.readFileSync(path.join(root, "src/components/action/com
 const composerHeight = fs.readFileSync(path.join(root, "src/components/action/useComposerEditorHeight.ts"), "utf8");
 const tasks = fs.readFileSync(path.join(root, "src/services/task/crud.ts"), "utf8");
 const inlinePanel = fs.readFileSync(path.join(root, "src/components/app/TaskInlineEditPanel.tsx"), "utf8");
+const detailComposer = fs.readFileSync(path.join(root, "src/components/task/ActivityInput.tsx"), "utf8");
 const appTask = fs.readFileSync(path.join(root, "src/app/appTask.ts"), "utf8");
 const appView = fs.readFileSync(path.join(root, "src/components/app/TaskDetailPanelGate.tsx"), "utf8");
 const zh = fs.readFileSync(path.join(root, "src/i18n/locales/zh-CN.ts"), "utf8");
@@ -109,6 +110,18 @@ assert.match(
   inlinePanel,
   /<AgentSelector[\s\S]{0,320}?onAgentChange=\{\(next\) => setTaskInlineEdit/,
   "the create panel must reuse the in-task AgentSelector and store the choice",
+);
+// 菜单位置跟着触发器走：新建面板的 selector 在输入框上方，菜单向下开；
+// 任务详情输入框的 selector 在面板底部，菜单向上开。两者共用同一个 viewport 回退。
+assert.match(
+  inlinePanel,
+  /<AgentSelector[\s\S]{0,400}?menuPlacement="bottom"/,
+  "the create-panel selector sits above the input, so its menu must open downward",
+);
+assert.match(
+  detailComposer,
+  /<AgentSelector[\s\S]{0,400}?menuPlacement="top"/,
+  "the in-task selector sits at the bottom, so its menu must open upward",
 );
 assert.doesNotMatch(inlinePanel, /DEFAULT_TASK_MODEL|inheritAgentStage|<StageOptionsBar\b/, "stage options must be gone from the create panel");
 // 「立即执行」在对话模型里只剩一个含义：建完立刻派发首条留言（默认勾上）。
