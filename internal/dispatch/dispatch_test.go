@@ -633,3 +633,109 @@ func TestClaudeFamilyMatchAcceptsCanonicalFullID(t *testing.T) {
 		t.Fatalf("matched=%v reason=%q", matched, reason)
 	}
 }
+
+func TestTimeoutBoundsAreEnforced(t *testing.T) {
+	args := func(v string) []string {
+		return []string{"claude", "haiku", "hello", "--timeout", v}
+	}
+	for _, v := range []string{"1s", "120", "6h", "2m"} {
+		inv, err := Parse(args(v), strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("timeout %q rejected: %v", v, err)
+		}
+		if inv.Timeout <= 0 {
+			t.Fatalf("timeout %q parsed as %v", v, inv.Timeout)
+		}
+	}
+	for _, v := range []string{"", "999ms", "0s", "6h1s", "-1s", "abc"} {
+		if _, err := Parse(args(v), strings.NewReader("")); err == nil {
+			t.Fatalf("timeout %q must be rejected", v)
+		} else if CodeOf(err) != ExitUsage {
+			t.Fatalf("timeout %q exit=%d want %d", v, CodeOf(err), ExitUsage)
+		}
+	}
+}
+
+func TestReceiptFieldsCoverTheContract(t *testing.T) {
+	dir := t.TempDir()
+	bin := writeScript(t, dir, "claude", `
+if [ "$1" = "--version" ]; then echo "2.1.283 (Claude Code)"; exit 0; fi
+if [ "$1" = "--help" ]; then echo "--model <model>"; echo "-p, --print"; exit 0; fi
+cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-fields","model":"haiku"}'
+echo '{"type":"assistant","message":{"model":"haiku"}}'
+echo '{"type":"result","result":"pong"}'
+`)
+	t.Setenv("MINDFS_DISPATCH_CLAUDE_BIN", bin)
+	t.Setenv("ANTHROPIC_API_KEY", "test-token")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", t.TempDir())
+
+	prompt := "hello receipt"
+	code, receipt, stderr := runForTest(t, []string{"claude", "haiku", prompt}, "", Env{}, AdapterOptions{})
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	required := map[string]string{
+		"harness":               receipt.Harness,
+		"requested_model":       receipt.RequestedModel,
+		"selected_model":        receipt.SelectedModel,
+		"selected_model_source": receipt.SelectedModelSource,
+		"reported_model":        receipt.ReportedModel,
+		"reported_model_source": receipt.ReportedModelSource,
+		"child_session_id":      receipt.ChildSessionID,
+		"adapter_version":       receipt.AdapterVersion,
+		"dispatch_invocation":   receipt.DispatchInvocation,
+		"prompt_sha256":         receipt.PromptSHA256,
+		"status":                receipt.Status,
+	}
+	for field, value := range required {
+		if strings.TrimSpace(value) == "" {
+			t.Errorf("receipt field %s is empty", field)
+		}
+	}
+	if receipt.ExitCode != ExitOK {
+		t.Fatalf("exit=%d", receipt.ExitCode)
+	}
+	started, err := time.Parse(time.RFC3339Nano, receipt.StartedAt)
+	if err != nil {
+		t.Fatalf("started_at %q: %v", receipt.StartedAt, err)
+	}
+	ended, err := time.Parse(time.RFC3339Nano, receipt.EndedAt)
+	if err != nil {
+		t.Fatalf("ended_at %q: %v", receipt.EndedAt, err)
+	}
+	if ended.Before(started) {
+		t.Fatalf("ended_at %v before started_at %v", ended, started)
+	}
+	if len(receipt.CapabilitiesProbe) < 2 || len(receipt.CredentialsSource) == 0 {
+		t.Fatalf("probe=%v credentials=%q", receipt.CapabilitiesProbe, receipt.CredentialsSource)
+	}
+	sum := sha256.Sum256([]byte(prompt))
+	if receipt.PromptSHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("prompt_sha256 = %q", receipt.PromptSHA256)
+	}
+	if receipt.ReplyText != "pong" || receipt.SelectedModel != "haiku" || receipt.ReportedModel != "haiku" || receipt.GatewayAlias {
+		t.Fatalf("receipt = %+v", receipt)
+	}
+}
+
+func TestClaudeCredentialSettingsAcceptsUTF8BOM(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"token"}}`)...)
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{
+		Getenv:  func(string) string { return "" },
+		HomeDir: func() (string, error) { return home, nil },
+	}
+	source, ok := claudeCredentials(env)
+	if !ok || source != "file:~/.claude/settings.json#env.ANTHROPIC_*" {
+		t.Fatalf("source=%q ok=%v", source, ok)
+	}
+}

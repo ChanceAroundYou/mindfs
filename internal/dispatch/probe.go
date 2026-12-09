@@ -111,6 +111,8 @@ func settingsHasClaudeToken(path string) bool {
 	var settings struct {
 		Env map[string]string `json:"env"`
 	}
+	// Windows tools commonly write UTF-8 with a BOM; json.Unmarshal rejects it.
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	if json.Unmarshal(data, &settings) != nil {
 		return false
 	}
