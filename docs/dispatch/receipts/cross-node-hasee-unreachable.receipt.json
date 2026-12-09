@@ -1,0 +1,9 @@
+{
+  "status": "node_unreachable",
+  "exit_code": 7,
+  "executed_on": "hasee",
+  "transport": "node",
+  "origin_node": "主控",
+  "error": "agentgw: node \"hasee\" unreachable and has no relay: Post \"http://127.0.0.1:9/mindfs/api/dispatch/jobs\": dial tcp 127.0.0.1:9: connect: connection refused",
+  "note": "hasee real node unreachable (ssh timeout); simulated here via unreachable node URL to record exit-7 node_unreachable mapping on the new binary"
+}

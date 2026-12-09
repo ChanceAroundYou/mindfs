@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "exit_code": 0,
+  "executed_on": "pc-wsl",
+  "transport": "node",
+  "origin_node": "主控",
+  "harness": "claude",
+  "selected_model": "sonnet",
+  "reported_model": "deepseek-v4.1-flash-1017",
+  "child_session_id": "f6c75d7c-e14e-4958-972e-f4668e1289c8",
+  "reply_text": "PONG",
+  "job_id": "a393b9c04bad0c5dc885def3f3cb676d",
+  "started_at": "2026-12-09T15:30:55.441628032Z",
+  "ended_at": "2026-12-09T15:31:01.666805802Z",
+  "note": "isolated loopback instance, real new-binary origin->target gateway; logical node name pc-wsl; not the production daemon"
+}
