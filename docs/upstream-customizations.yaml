@@ -17398,8 +17398,11 @@ groups:
       Router ask 的生命周期只广播活动事件，而 worker ask 走 UpdateTaskAuxFlags
       会广播 —— 两个入口看到的状态因此不一致。提问卡必须在「出现/作答/收口」
       三个时刻各触发一次 task.updated，收口时同时清 aux 标志，才能让标记与
-      活动行同拍。合上游若把通知端口或清位覆盖掉，用户会重新看到「卡上没标记，
-      要刷新才有」和「答完了红标还在」。
+      活动行同拍。作答这一拍只 notify 不够：任务头还停在上一轮遗留的 waiting_user，
+      广播出去的仍是「等你回答」；必须先 markTurnTaskRunning 把它推回 running 再
+      通知，否则卡片要等 Router 真正跑起来或 30s 巡检兜底才翻牌。合上游若把通知
+      端口、running 提升或清位覆盖掉，用户会重新看到「卡上没标记，要刷新才有」和
+      「答完了红标还在」。
     boundary: |
       只补提问卡生命周期的刷新与状态呈现，不改看板/活动模型，也不改 Router
       LLM 回合时长（13–28 s 是模型推理时间，不在本次范围）。通知失败静默跳过，
@@ -17433,6 +17436,7 @@ groups:
       - 'server/internal/kanban/service_state_moves.go:func (s *Service) NotifyTaskCardChanged(ctx context.Context, rootID, taskID string) {'
       - 'server/internal/kanban/activity_route_apply.go:s.notifyTaskCard(ctx, task.ID)'
       - 'server/internal/kanban/activity_router_questions.go:s.notifyTaskCard(ctx, taskID)'
+      - 'server/internal/kanban/activity_router_questions.go:s.markTurnTaskRunning(ctx, taskID)'
       - 'server/internal/kanban/service_task_prompts.go:for taskID := range touched {'
       - 'server/internal/api/appcontext_task_prompt.go:kanban.TaskAuxFlagsPatch{AskUserWaiting: &no}'
       - 'web/src/components/session/AskUserQuestionCard.tsx:data-testid="ask-user-state"'

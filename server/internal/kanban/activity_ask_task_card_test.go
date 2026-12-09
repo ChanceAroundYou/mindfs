@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -62,6 +63,45 @@ func TestAnswerQuestionCardNotifiesTaskCard(t *testing.T) {
 	default:
 		t.Fatal("AnswerQuestionCard did not notify the task card")
 	}
+}
+
+// 回答 Router 提问卡后，任务头必须离开等待态并以 running 广播出去。只发一条
+// task.updated 但带着上一轮遗留的 waiting_user 等于没更新：看板卡片会一直显示
+// 「等你回答」，直到 Router 真正跑起工作流/会话、或 30s 巡检兜底才翻牌。
+func TestAnswerQuestionCardBroadcastsRunning(t *testing.T) {
+	h := newAskHarness(t)
+	runner, ok := h.f.svc.Runner.(*fakeRunner)
+	if !ok {
+		t.Fatalf("runner type = %T", h.f.svc.Runner)
+	}
+	// 把作答后的第二次 Router 回合打成错误：它异步无害，但会干扰「作答这一拍
+	// 到底广播了什么状态」的判定，让断言聚焦在 AnswerQuestionCard 内部。
+	h.f.agent.err = errors.New("test: stop second turn")
+
+	runner.mu.Lock()
+	for _, s := range runner.taskUpdateStatuses {
+		if s == StatusRunning {
+			runner.mu.Unlock()
+			t.Fatalf("task broadcast running before answering: %v", runner.taskUpdateStatuses)
+		}
+	}
+	runner.mu.Unlock()
+
+	ctx := context.Background()
+	if _, _, err := h.f.activity.AnswerQuestionCard(ctx, "task-1", h.question.ID, map[string]string{"q_0": "A"}); err != nil {
+		t.Fatalf("AnswerQuestionCard: %v", err)
+	}
+
+	runner.mu.Lock()
+	statuses := append([]string(nil), runner.taskUpdateStatuses...)
+	runner.mu.Unlock()
+
+	for _, s := range statuses {
+		if s == StatusRunning {
+			return
+		}
+	}
+	t.Fatalf("answering a router question card must broadcast task.updated with %q; got %v", StatusRunning, statuses)
 }
 
 func TestCloseOpenTaskQuestionsNotifiesTaskCard(t *testing.T) {
