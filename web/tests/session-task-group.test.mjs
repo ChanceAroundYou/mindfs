@@ -163,7 +163,8 @@ test("分组头文案 = 任务名 + 任务号，和会话名同一行字", () =>
   assert.doesNotMatch(header, /taskGroupCount/, "分组头不再渲染成员计数胶囊");
   assert.doesNotMatch(header, /个会话/, "分组头文案里不出现成员条数");
   assert.match(header, /data-task-group=/, "分组头的定位属性保持不变");
-  assert.match(header, /var\(--accent-color\)/, "分组图标跟随主题色");
+  assert.match(header, /accentColor/, "分组图标与指示灯跟随节点色");
+  assert.match(header, /var\(--accent-color\)/, "没有节点色时回退主题色");
   assert.match(header, /aria-expanded=\{expanded\}/, "分组头是展开/收起的开关");
   // 用户 2026-11-20：不要下展开箭头，图标自己就是开关，且比会话行的圆大一号。
   assert.doesNotMatch(header, /rotate\(90deg\)/, "不再单独画展开箭头");
@@ -489,4 +490,45 @@ test("任务分组归档把收到的目标态原样传给每条会话", async ()
   });
   assert.deepEqual(calls, [["c", false]], "目标态 false → 每条会话收到 false");
   assert.equal(confirmDialog.mock.calls.at(-1)[0].message, "sessionList.confirmUnarchiveTaskGroup");
+});
+
+// 用户 2026-12-09：任务组图标和运行指示灯必须跟随节点色，和同节点下的会话行一致。
+test("任务组图标与指示灯跟随节点色，无节点色回退主题色", async () => {
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const { I18nProvider } = await import("../src/i18n/index.tsx");
+  const { TaskSessionGroupHeader } = await import(
+    "../src/components/session/TaskSessionGroupHeader.tsx"
+  );
+  const member = {
+    key: "s1",
+    name: "任务 A · run",
+    presence: "running",
+    updated_at: "2026-12-09T00:00:00Z",
+  };
+  const render = (props) =>
+    renderToString(
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(TaskSessionGroupHeader, {
+          taskId: "t1",
+          label: "任务 A",
+          number: "",
+          expanded: true,
+          onToggle() {},
+          ...props,
+        }),
+      ),
+    );
+
+  const fromMember = render({ members: [{ ...member, _nodeColor: "#ff8c00" }] });
+  assert.match(fromMember, /color:\s*#ff8c00/i, "成员节点色透传到图标");
+  assert.match(fromMember, /1\.5px solid #ff8c00/i, "运行指示灯同用节点色");
+
+  const fromProp = render({ members: [member], nodeColor: "#00aa88" });
+  assert.match(fromProp, /#00aa88/i, "显式 nodeColor 优先");
+
+  const fallback = render({ members: [member] });
+  assert.match(fallback, /var\(--accent-color\)/, "无节点色时回退主题色");
 });

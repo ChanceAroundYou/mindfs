@@ -133,7 +133,7 @@ export function MultiProjectSessionList({
               const groupKey = groupScopeKey(group);
               const expanded = expandedProjects[groupKey] ?? groupDefaultExpanded(group);
               const pinned = !!pinnedProjects[groupKey];
-              const groupColor = String((group as any)._nodeColor || resolveGroupColor(group as any, {}, nodes as any) || PALETTE[0]);
+              const projectNodeColor = String((group as any)._nodeColor || resolveGroupColor(group as any, {}, nodes as any) || PALETTE[0]);
               const sessions = expanded ? group.sessions : [];
               const rows = buildRows(sessions, group.rootId, groupNodeId);
               const groupUnreachable = (group as any)._unreachable === true;
@@ -141,7 +141,7 @@ export function MultiProjectSessionList({
                 <section key={groupKey} style={{ minWidth: 0 }}>
                   <div style={{ position: "relative" }}>
                     <NodeBadgeHeader
-                      color={groupColor}
+                      color={projectNodeColor}
                       label={group.rootName || group.rootId}
                       collapsed={!expanded}
                       onClick={() => handleProjectHeaderToggle(group)}
@@ -163,7 +163,7 @@ export function MultiProjectSessionList({
                         borderRadius: "6px",
                         padding: 0,
                         background: "transparent",
-                        color: pinned ? groupColor : "var(--text-secondary)",
+                        color: pinned ? projectNodeColor : "var(--text-secondary)",
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -199,6 +199,7 @@ export function MultiProjectSessionList({
                             number={row.number}
                             expanded={row.expanded}
                             onToggle={() => toggleTaskGroup(row.taskId)}
+                            nodeColor={projectNodeColor}
                             // 多项目分组里的会话条目不一定带 root_id（项目号在 group 上），
                             // 而归档/删除的出口用它定位项目库；不补这一层，整组操作会
                             // 落到「当前选中项目」上。和下面会话卡同一个 overlay 口径。
