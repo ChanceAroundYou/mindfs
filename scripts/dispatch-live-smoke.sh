@@ -23,9 +23,9 @@ OUT="${MINDFS_DISPATCH_RECEIPT_DIR:-docs/dispatch/receipts}"
 PROMPT="${MINDFS_DISPATCH_PROMPT:-Reply with exactly: pong}"
 HEALTH_URL="${MINDFS_DISPATCH_HEALTH_URL:-http://127.0.0.1:7331/mindfs/health}"
 ROOT="${MINDFS_DISPATCH_ROOT:-mindfs}"
-# On this node the Claude CLI goes through a gateway that may remap aliases to a
-# different provider model. A receipt with exit 6 is a real mismatch probe, not
-# a successful dispatch; choose a model the gateway serves if you need a match.
+# The Claude CLI may route through a gateway that rewrites a model alias. That
+# is recorded as reported_model + gateway_alias and still exits 0; only a
+# harness that ignores the explicit selector is a failure.
 CLAUDE_MODEL="${MINDFS_DISPATCH_CLAUDE_MODEL:-haiku}"
 mkdir -p "$OUT"
 

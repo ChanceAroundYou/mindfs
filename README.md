@@ -310,17 +310,19 @@ Every attempt that reaches execution prints one JSON receipt on stdout with the 
 | `3` | Unknown harness |
 | `4` | Model is empty, implicit (`default`/`auto`), a wildcard, outside the harness manifest, or absent from the live catalog |
 | `5` | Preflight probe failed: harness binary/endpoint, health check, or provider credentials missing |
-| `6` | Child self-reported a different model than requested (`model_mismatch: true`); never reported as success |
+| `6` | The harness itself did not honor the explicit model selector (`model_mismatch: true`); never reported as success. A gateway alias is recorded, not a failure |
 
-| Harness | Explicit selector | Live catalog | Child self-report |
-|---------|-------------------|--------------|-------------------|
-| `claude` | `claude -p --model <model> --output-format stream-json --verbose` | `--help` must expose `--model <` and `-p, --print` | assistant `message.model`, fallback `result.modelUsage` |
-| `codex` | `codex exec -m <model> --json --skip-git-repo-check -- <prompt>` | `codex debug models` | rollout `payload.base_instructions.provenance.model` for the `thread.started` id |
-| `mindfs` | `POST /api/sessions` with `agent`, `model`, `root_id`, then message + turn wait | `/health` and `/api/agents` (installed, available, models) | session detail `model` |
+| Harness | Explicit selector | Live catalog | Selector acknowledgment | Reported model |
+|---------|-------------------|--------------|-------------------------|----------------|
+| `claude` | `claude -p --model <model> --output-format stream-json --verbose` | `--help` must expose `--model <` and `-p, --print` | init event `system.init.model` | assistant `message.model`, fallback `result.modelUsage` |
+| `codex` | `codex exec -m <model> --json --skip-git-repo-check -- <prompt>` | `codex debug models` | rollout `payload.base_instructions.provenance.model` | stream `event.model`, fallback the rollout model |
+| `mindfs` | `POST /api/sessions` with `agent`, `model`, `root_id`, then message + turn wait | `/health` and `/api/agents` (installed, available, models) | session detail `model` | session detail `model` |
 
-The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`) plus full IDs; the `[1m]` long-context suffix is accepted for Claude-backed entries. Codex uses the slugs printed by `codex debug models`. The `mindfs` harness unions both and picks the underlying agent from the model entry. For `mindfs`, the child self-report is the session's own `model` field — the model the harness applied — not the underlying provider model; the receipt records the underlying agent so the two layers stay distinguishable.
+Success means the harness received and acknowledged the explicit selector. The receipt proves the invocation contained the exact model (argv or API payload) and records the harness's own acknowledgment as `selected_model`; a different acknowledgment exits `6`. The downstream provider model is recorded separately as `reported_model`. When it differs from the selected model — for example a gateway rewrote the `haiku` alias to another provider's model — the receipt sets `gateway_alias: true` and still exits `0`: the downstream route is the user's configuration, not a selector failure.
 
-Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in the live catalog (`codex debug models`, `/api/agents`). Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness), register it in `dispatch.Registry()`, and document the selector and self-report source here.
+The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`) plus full IDs; the `[1m]` long-context suffix is accepted for Claude-backed entries. Codex uses the slugs printed by `codex debug models`. The `mindfs` harness unions both and picks the underlying agent from the model entry. For `mindfs`, the acknowledgment is the session's own `model` field — the model the harness applied — not the underlying agent's provider model; the receipt records the underlying agent so the two layers stay distinguishable.
+
+Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in the live catalog (`codex debug models`, `/api/agents`). Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness), register it in `dispatch.Registry()`, and document the selector, acknowledgment and reported-model sources here.
 
 The ACP evaluation and its decision are in [docs/dispatch-acp-decision.md](./docs/dispatch-acp-decision.md).
 

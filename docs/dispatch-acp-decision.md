@@ -54,7 +54,8 @@ The two ACP adapter binaries are not installed. MindFS itself exposes HTTP and i
 ACP client, not an ACP server: there is no endpoint an external ACP client could use
 to drive the `mindfs` harness.
 
-The native CLIs do expose the selector and the self-report the contract needs:
+The native CLIs do expose the selector acknowledgment and the downstream model the
+contract needs:
 
 ```text
 $ claude --help | grep -E -- "--model|-p, --print"
@@ -68,10 +69,12 @@ $ codex debug models
 {"models":[{"slug":"gpt-6.2-sol", ...}]}
 ```
 
-Claude's `stream-json` output reports `session_id` and the API model in
-`assistant.message.model`; Codex's `exec --json` reports `thread_id`, and the rollout
-file records `payload.base_instructions.provenance.model`. Both are stronger
-self-reports than echoing a config-option selection back from a client.
+Claude's `stream-json` output reports `session_id`, the model the CLI accepted in the
+init event (`system.init.model`), and the API model in `assistant.message.model`.
+Codex's `exec --json` reports `thread_id`, and the rollout file records the `-m` value
+in `payload.base_instructions.provenance.model`. The split between "what the harness
+accepted" and "what the provider reported" is exactly what distinguishes a harness
+that ignored the selector from a gateway that rewrote an alias.
 
 ## Decision
 
@@ -88,10 +91,12 @@ Reasons:
    authenticate, create a session, enumerate config options, set the model, send a
    prompt, stream updates, cancel. The native CLIs already expose a non-interactive
    mode with an explicit model flag and machine-readable output.
-3. **Model verification.** The contract requires the child's self-reported model to
-   match the request. Native output carries model provenance (`message.model`,
-   `base_instructions.provenance.model`, session detail `model`). An ACP client would
-   see the adapter's selected option, not necessarily the provider's actual model.
+3. **Selector evidence.** Success is defined as the harness receiving and
+   acknowledging the explicit selector; the downstream provider model is recorded,
+   not enforced. Native output carries that acknowledgment (Claude init model, Codex
+   rollout provenance, MindFS session model) alongside the provider's reported model.
+   An ACP client would see only the adapter's selected option, and would not separate
+   a gateway alias from a selector failure.
 4. **Versioning.** ACP adapter versions and native CLI versions move independently.
    Adding ACP would add a second version surface per harness and a second auth path,
    while the native path is already probed for `--version` and capabilities.
@@ -100,7 +105,8 @@ Reasons:
 
 - ACP model options are adapter-defined display IDs mapped to provider models; the
   mapping can change between adapter releases. The native adapters face the same
-  mapping problem at the CLI/provider boundary, but the self-report makes it visible.
+  mapping problem at the CLI/provider boundary, but the acknowledgment/reported split
+  makes it visible and keeps a gateway rewrite out of the failure path.
 - A future generic ACP harness adapter is a reasonable extension once
   `claude-agent-acp` / `codex-acp` are installed and a stable non-interactive
   handshake is available. It would be a fourth entry in the adapter registry, not a

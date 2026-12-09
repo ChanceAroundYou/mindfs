@@ -6,7 +6,7 @@
 
 一次 audit 子代理没有带模型选择器，harness 的默认模型胜出，实际跑错模型。缺的是两件事：
 (a) 调用点没有强制显式模型；(b) dispatch 之前没有预检。现有 Meta-Harness CLI 有
-`session` / `task` 等网关命令，但没有一次性、带回执、可验证子进程自报模型的 dispatch。
+`session` / `task` 等网关命令，但没有一次性、带回执、可验证显式模型选择的 dispatch。
 
 ## 目标
 
@@ -18,8 +18,10 @@
   再做 live probe、provider 凭据在场（只查存在性）。
 - 通过 harness 自己的模型选择器显式传模型：Claude `--model`、Codex `-m`、MindFS
   session `model` 字段；非交互、带超时。
-- 回执 JSON 含请求模型、子进程自报模型、child session id、adapter 版本、时间戳、
-  exit code、prompt SHA-256；自报模型不匹配 exit 6。
+- 回执 JSON 含请求模型、harness 承认的 selected model、下游 reported model、child
+  session id、adapter 版本、时间戳、exit code、prompt SHA-256。成功判据是 harness
+  实际收到并承认显式选择器；harness 忽略选择器 exit 6。网关把别名路由到另一模型属于
+  用户既有配置，只在回执记 `reported_model` + `gateway_alias`，不判失败。
 - 测试用 stub 证明非法情形零子进程调用；每个本机可用 harness 做一次真实 smoke，
   回执落盘；不可用 harness 明确记 `unsupported_on_node`。
 
@@ -40,7 +42,8 @@
 ## 验收
 
 - 缺模型/多余参数 exit 2 且 stub 记录零次调用；未知 harness exit 3；模型不在 manifest
-  exit 4；mismatch fixture exit 6。
+  exit 4；selector-ignored fixture exit 6；gateway-alias fixture exit 0 且回执记录
+  `reported_model` 与 `gateway_alias: true`。
 - 假可执行 + catalog probe 通过，dispatch argv / API payload 含确切模型。
 - `go test ./...` 通过；`make check-upstream` 通过（本计划组已登记）。
 - live smoke 回执保存；最终报告列出改动文件、命令/结果、回执、unsupported harness、

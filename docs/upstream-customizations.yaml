@@ -22550,7 +22550,7 @@ groups:
     title: "带显式模型的一次性校验分发入口（mindfs dispatch）"
     kind: feature
     symptom: "没有 mindfs dispatch 入口；直接调用 claude/codex 时模型可能落到 harness 默认值，失败时也没有可核对的回执。"
-    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；回执记录 requested 与 child self-reported model，不一致即退出 6，不报成功。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执。"
+    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执。"
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli_dispatch.go

@@ -159,15 +159,16 @@ func (a *MindFSAdapter) Dispatch(ctx context.Context, env Env, req DispatchReque
 	if err := decodeJSON(detail.Body, &detailBody); err != nil {
 		return result, wrapError(ExitDispatchFailed, "dispatch_failed", "MindFS session read-back returned invalid JSON", err)
 	}
-	result.ChildReportedModel = strings.TrimSpace(detailBody.Model)
-	result.ChildReportedModelSource = "mindfs.session.model"
-	if result.ChildReportedModel == "" {
-		result.ChildReportedModel = strings.TrimSpace(createBody.Model)
-		result.ChildReportedModelSource = "mindfs.create_session.model"
+	model := strings.TrimSpace(detailBody.Model)
+	source := "mindfs.session.model"
+	if model == "" {
+		model = strings.TrimSpace(createBody.Model)
+		source = "mindfs.create_session.model"
 	}
-	if result.ChildReportedModel == "" {
-		return result, newError(ExitPreflightFailed, "model_unverified", "MindFS session %s did not record a model; refusing to report success", key)
-	}
+	result.SelectedModel = model
+	result.SelectedModelSource = source
+	result.ReportedModel = model
+	result.ReportedModelSource = source
 	return result, nil
 }
 

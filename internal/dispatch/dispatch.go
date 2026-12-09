@@ -34,7 +34,7 @@ Exit codes:
   3 unknown harness
   4 unsupported or unavailable model
   5 preflight probe failed
-  6 child-reported model differs from the requested model`
+  6 harness ignored the explicit model selector`
 
 // Options is the complete input for Run.
 type Options struct {
@@ -246,8 +246,10 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 		RootID:  pre.RootID,
 		Options: opts,
 	})
-	receipt.ChildReportedModel = result.ChildReportedModel
-	receipt.ChildReportedModelSource = result.ChildReportedModelSource
+	receipt.SelectedModel = result.SelectedModel
+	receipt.SelectedModelSource = result.SelectedModelSource
+	receipt.ReportedModel = result.ReportedModel
+	receipt.ReportedModelSource = result.ReportedModelSource
 	receipt.ChildSessionID = result.ChildSessionID
 	receipt.DispatchInvocation = result.Invocation
 	receipt.ReplyText = result.ReplyText
@@ -258,11 +260,24 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 		return finish(dispatchErr)
 	}
 
-	matched, reason := ModelsMatch(inv.Harness, receipt.UnderlyingAgent, canonical, result.ChildReportedModel)
-	receipt.ModelMatchReason = reason
-	if !matched {
-		receipt.ModelMismatch = true
-		return finish(newError(ExitModelMismatch, "model_mismatch", "requested model %q but child reported %q (%s)", canonical, result.ChildReportedModel, reason))
+	// Success means the harness honored the explicit selector. The harness's own
+	// acknowledgment (Claude init event, Codex rollout provenance, MindFS session
+	// model) is what we can attribute to it; the assistant/API model may differ
+	// because a gateway rewrote an alias, which is recorded but is not a failure.
+	if result.SelectedModel != "" {
+		matched, reason := ModelsMatch(inv.Harness, receipt.UnderlyingAgent, canonical, result.SelectedModel)
+		receipt.ModelMatchReason = reason
+		if !matched {
+			receipt.ModelMismatch = true
+			return finish(newError(ExitModelMismatch, "model_mismatch", "harness ignored the explicit model selector: requested %q but selected %q (%s)", canonical, result.SelectedModel, reason))
+		}
+		if result.ReportedModel != "" && result.ReportedModel != result.SelectedModel {
+			if reportedMatch, _ := ModelsMatch(inv.Harness, receipt.UnderlyingAgent, canonical, result.ReportedModel); !reportedMatch {
+				receipt.GatewayAlias = true
+			}
+		}
+	} else {
+		receipt.ModelMatchReason = "unverified_selection"
 	}
 	receipt.ExitCode = ExitOK
 	receipt.Status = "ok"

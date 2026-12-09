@@ -92,27 +92,30 @@ func wrapError(code int, status, msg string, err error) *Error {
 // Every dispatch attempt that reaches Execute produces one, including
 // preflight failures and model mismatches.
 type Receipt struct {
-	Harness                  string   `json:"harness"`
-	RequestedModel           string   `json:"requested_model"`
-	RequestedModelInput      string   `json:"requested_model_input,omitempty"`
-	ChildReportedModel       string   `json:"child_reported_model,omitempty"`
-	ChildReportedModelSource string   `json:"child_reported_model_source,omitempty"`
-	ChildSessionID           string   `json:"child_session_id,omitempty"`
-	UnderlyingAgent          string   `json:"underlying_agent,omitempty"`
-	AdapterVersion           string   `json:"adapter_version,omitempty"`
-	CapabilitiesProbe        []string `json:"capabilities_probe,omitempty"`
-	CatalogProbe             string   `json:"catalog_probe,omitempty"`
-	CredentialsSource        string   `json:"credentials_source,omitempty"`
-	DispatchInvocation       string   `json:"dispatch_invocation,omitempty"`
-	StartedAt                string   `json:"started_at"`
-	EndedAt                  string   `json:"ended_at"`
-	ExitCode                 int      `json:"exit_code"`
-	PromptSHA256             string   `json:"prompt_sha256"`
-	ModelMismatch            bool     `json:"model_mismatch,omitempty"`
-	ModelMatchReason         string   `json:"model_match_reason,omitempty"`
-	Status                   string   `json:"status"`
-	ReplyText                string   `json:"reply_text,omitempty"`
-	Error                    string   `json:"error,omitempty"`
+	Harness             string   `json:"harness"`
+	RequestedModel      string   `json:"requested_model"`
+	RequestedModelInput string   `json:"requested_model_input,omitempty"`
+	SelectedModel       string   `json:"selected_model,omitempty"`
+	SelectedModelSource string   `json:"selected_model_source,omitempty"`
+	ReportedModel       string   `json:"reported_model,omitempty"`
+	ReportedModelSource string   `json:"reported_model_source,omitempty"`
+	GatewayAlias        bool     `json:"gateway_alias,omitempty"`
+	ChildSessionID      string   `json:"child_session_id,omitempty"`
+	UnderlyingAgent     string   `json:"underlying_agent,omitempty"`
+	AdapterVersion      string   `json:"adapter_version,omitempty"`
+	CapabilitiesProbe   []string `json:"capabilities_probe,omitempty"`
+	CatalogProbe        string   `json:"catalog_probe,omitempty"`
+	CredentialsSource   string   `json:"credentials_source,omitempty"`
+	DispatchInvocation  string   `json:"dispatch_invocation,omitempty"`
+	StartedAt           string   `json:"started_at"`
+	EndedAt             string   `json:"ended_at"`
+	ExitCode            int      `json:"exit_code"`
+	PromptSHA256        string   `json:"prompt_sha256"`
+	ModelMismatch       bool     `json:"model_mismatch,omitempty"`
+	ModelMatchReason    string   `json:"model_match_reason,omitempty"`
+	Status              string   `json:"status"`
+	ReplyText           string   `json:"reply_text,omitempty"`
+	Error               string   `json:"error,omitempty"`
 }
 
 // Invocation is the parsed CLI contract.
@@ -234,15 +237,19 @@ type DispatchRequest struct {
 	Options AdapterOptions
 }
 
-// DispatchResult is the child's self-report after a successful dispatch.
+// DispatchResult is what the harness acknowledged and reported after dispatch.
+// SelectedModel is the harness's own record of the model selector it received;
+// ReportedModel is the downstream model the provider/API actually reported.
 type DispatchResult struct {
-	ChildReportedModel       string
-	ChildReportedModelSource string
-	ChildSessionID           string
-	Agent                    string
-	Invocation               string
-	ExitCode                 int
-	ReplyText                string
+	SelectedModel       string
+	SelectedModelSource string
+	ReportedModel       string
+	ReportedModelSource string
+	ChildSessionID      string
+	Agent               string
+	Invocation          string
+	ExitCode            int
+	ReplyText           string
 }
 
 // Adapter is one harness integration. Preflight must never create a child

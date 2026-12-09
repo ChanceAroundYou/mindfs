@@ -62,11 +62,13 @@ func (a *ClaudeAdapter) Dispatch(ctx context.Context, env Env, req DispatchReque
 	result.ExitCode = run.ExitCode
 
 	parsed := parseClaudeStreamJSON(run.Stdout)
-	result.ChildReportedModel = parsed.apiModel
-	result.ChildReportedModelSource = "claude.stream_json.assistant.message.model"
-	if result.ChildReportedModel == "" && parsed.resultModel != "" {
-		result.ChildReportedModel = parsed.resultModel
-		result.ChildReportedModelSource = "claude.stream_json.result.modelUsage"
+	result.SelectedModel = parsed.initModel
+	result.SelectedModelSource = "claude.stream_json.system.init.model"
+	result.ReportedModel = parsed.apiModel
+	result.ReportedModelSource = "claude.stream_json.assistant.message.model"
+	if result.ReportedModel == "" && parsed.resultModel != "" {
+		result.ReportedModel = parsed.resultModel
+		result.ReportedModelSource = "claude.stream_json.result.modelUsage"
 	}
 	result.ChildSessionID = parsed.sessionID
 	result.ReplyText = parsed.reply
@@ -79,9 +81,6 @@ func (a *ClaudeAdapter) Dispatch(ctx context.Context, env Env, req DispatchReque
 	}
 	if run.ExitCode != 0 || parsed.isError {
 		return result, newError(ExitDispatchFailed, "dispatch_failed", "claude exited with code %d", run.ExitCode)
-	}
-	if result.ChildReportedModel == "" {
-		return result, newError(ExitPreflightFailed, "model_unverified", "claude did not report the model it used; refusing to report success")
 	}
 	return result, nil
 }

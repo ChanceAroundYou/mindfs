@@ -147,8 +147,8 @@ esac
 	if code != ExitOK {
 		t.Fatalf("code=%d want 0; receipt=%+v stderr=%s", code, receipt, stderr)
 	}
-	if receipt.RequestedModel != "haiku" || receipt.ChildReportedModel != "haiku" {
-		t.Fatalf("requested=%q child=%q", receipt.RequestedModel, receipt.ChildReportedModel)
+	if receipt.RequestedModel != "haiku" || receipt.SelectedModel != "haiku" || receipt.ReportedModel != "haiku" {
+		t.Fatalf("requested=%q selected=%q reported=%q", receipt.RequestedModel, receipt.SelectedModel, receipt.ReportedModel)
 	}
 	if receipt.ChildSessionID != "fake-claude-session" {
 		t.Fatalf("child session=%q", receipt.ChildSessionID)
@@ -171,10 +171,10 @@ esac
 	}
 }
 
-func TestClaudeModelMismatchExitsSix(t *testing.T) {
+func TestClaudeGatewayAliasIsRecordedButSucceeds(t *testing.T) {
 	dir := t.TempDir()
 	argvLog := filepath.Join(dir, "argv.log")
-	script := writeScript(t, dir, "claude-mismatch", `
+	script := writeScript(t, dir, "claude-alias", `
 printf '%s\n' "$*" >> "$ARGV_LOG"
 case "$1" in
   --version) echo "9.9.9 (fake)";;
@@ -185,8 +185,46 @@ case "$1" in
   -p)
     model="$3"
     printf '%s\n' "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"fake-session\",\"model\":\"$model\"}"
-    printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"model\":\"someone-else\",\"content\":[]}}"
-    printf '%s\n' "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"fake-session\",\"is_error\":false,\"modelUsage\":{\"$model\":{}}}"
+    printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"model\":\"gateway-model\",\"content\":[]}}"
+    ;;
+esac
+`)
+	t.Setenv("ARGV_LOG", argvLog)
+	t.Setenv("MINDFS_DISPATCH_CLAUDE_BIN", script)
+	t.Setenv("ANTHROPIC_API_KEY", "test-token")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", t.TempDir())
+
+	code, receipt, _ := runForTest(t, []string{"claude", "haiku", "hello"}, "", Env{}, AdapterOptions{})
+	if code != ExitOK {
+		t.Fatalf("code=%d want 0; receipt=%+v", code, receipt)
+	}
+	if receipt.Status != "ok" || receipt.ModelMismatch {
+		t.Fatalf("receipt=%+v", receipt)
+	}
+	if !receipt.GatewayAlias {
+		t.Fatalf("gateway_alias=false; receipt=%+v", receipt)
+	}
+	if receipt.RequestedModel != "haiku" || receipt.SelectedModel != "haiku" || receipt.ReportedModel != "gateway-model" {
+		t.Fatalf("requested=%q selected=%q reported=%q", receipt.RequestedModel, receipt.SelectedModel, receipt.ReportedModel)
+	}
+}
+
+func TestClaudeSelectorIgnoredExitsSix(t *testing.T) {
+	dir := t.TempDir()
+	argvLog := filepath.Join(dir, "argv.log")
+	script := writeScript(t, dir, "claude-ignored", `
+printf '%s\n' "$*" >> "$ARGV_LOG"
+case "$1" in
+  --version) echo "9.9.9 (fake)";;
+  --help)
+    echo "  --model <model>"
+    echo "  -p, --print"
+    ;;
+  -p)
+    printf '%s\n' "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"fake-session\",\"model\":\"some-default\"}"
+    printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"model\":\"some-default\",\"content\":[]}}"
     ;;
 esac
 `)
@@ -204,8 +242,8 @@ esac
 	if !receipt.ModelMismatch || receipt.Status != "model_mismatch" {
 		t.Fatalf("receipt=%+v", receipt)
 	}
-	if receipt.RequestedModel != "haiku" || receipt.ChildReportedModel != "someone-else" {
-		t.Fatalf("requested=%q child=%q", receipt.RequestedModel, receipt.ChildReportedModel)
+	if receipt.SelectedModel != "some-default" || receipt.GatewayAlias {
+		t.Fatalf("selected=%q gateway_alias=%v", receipt.SelectedModel, receipt.GatewayAlias)
 	}
 }
 
@@ -292,18 +330,56 @@ esac
 	if code != ExitOK {
 		t.Fatalf("code=%d want 0; receipt=%+v stderr=%s", code, receipt, stderr)
 	}
-	if receipt.RequestedModel != "gpt-6.2-sol" || receipt.ChildReportedModel != "gpt-6.2-sol" {
-		t.Fatalf("requested=%q child=%q", receipt.RequestedModel, receipt.ChildReportedModel)
+	if receipt.RequestedModel != "gpt-6.2-sol" || receipt.SelectedModel != "gpt-6.2-sol" || receipt.ReportedModel != "gpt-6.2-sol" {
+		t.Fatalf("requested=%q selected=%q reported=%q", receipt.RequestedModel, receipt.SelectedModel, receipt.ReportedModel)
 	}
 	if receipt.ChildSessionID != "fake-thread-1" {
 		t.Fatalf("child session=%q", receipt.ChildSessionID)
 	}
-	if !strings.Contains(receipt.ChildReportedModelSource, "provenance.model") {
-		t.Fatalf("source=%q", receipt.ChildReportedModelSource)
+	if !strings.Contains(receipt.SelectedModelSource, "provenance.model") {
+		t.Fatalf("source=%q", receipt.SelectedModelSource)
 	}
 	log, _ := os.ReadFile(argvLog)
 	if !strings.Contains(string(log), "exec -m gpt-6.2-sol") {
 		t.Fatalf("dispatch argv does not contain the exact model:\n%s", log)
+	}
+}
+
+func TestCodexSelectorIgnoredExitsSix(t *testing.T) {
+	dir := t.TempDir()
+	argvLog := filepath.Join(dir, "argv.log")
+	codexHome := t.TempDir()
+	script := writeScript(t, dir, "codex-ignored", `
+printf '%s\n' "$*" >> "$ARGV_LOG"
+case "$1" in
+  --version) echo "codex-cli 9.9.9";;
+  exec)
+    if [ "${2:-}" = "--help" ]; then echo "  -m, --model <MODEL>"; exit 0; fi
+    tid="fake-thread-2"
+    mkdir -p "$CODEX_HOME/sessions/2026/01/01"
+    printf '%s\n' "{\"type\":\"session_meta\",\"payload\":{\"base_instructions\":{\"provenance\":{\"model\":\"ignored-model\"}}}}" > "$CODEX_HOME/sessions/2026/01/01/rollout-2026-01-01T00-00-00-$tid.jsonl"
+    printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"$tid\"}"
+    printf '%s\n' "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"OK\"}}"
+    ;;
+  debug)
+    if [ "${2:-}" = "models" ]; then printf '%s\n' '{"models":[{"slug":"gpt-6.2-sol"}]}'; exit 0; fi
+    ;;
+esac
+`)
+	t.Setenv("ARGV_LOG", argvLog)
+	t.Setenv("MINDFS_DISPATCH_CODEX_BIN", script)
+	t.Setenv("CODEX_HOME", codexHome)
+	t.Setenv("OPENAI_API_KEY", "test-token")
+
+	code, receipt, _ := runForTest(t, []string{"codex", "gpt-6.2-sol", "hello"}, "", Env{}, AdapterOptions{})
+	if code != ExitModelMismatch {
+		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitModelMismatch, receipt)
+	}
+	if !receipt.ModelMismatch || receipt.Status != "model_mismatch" {
+		t.Fatalf("receipt=%+v", receipt)
+	}
+	if receipt.SelectedModel != "ignored-model" || receipt.GatewayAlias {
+		t.Fatalf("selected=%q gateway_alias=%v", receipt.SelectedModel, receipt.GatewayAlias)
 	}
 }
 
@@ -414,8 +490,8 @@ func TestMindFSDispatchSendsExplicitModelInAPIPayload(t *testing.T) {
 	if f.createBodies[0]["model"] != "haiku" || f.createBodies[0]["agent"] != "claude" {
 		t.Fatalf("create body=%v", f.createBodies[0])
 	}
-	if receipt.RequestedModel != "haiku" || receipt.ChildReportedModel != "haiku" {
-		t.Fatalf("requested=%q child=%q", receipt.RequestedModel, receipt.ChildReportedModel)
+	if receipt.RequestedModel != "haiku" || receipt.SelectedModel != "haiku" || receipt.ReportedModel != "haiku" {
+		t.Fatalf("requested=%q selected=%q reported=%q", receipt.RequestedModel, receipt.SelectedModel, receipt.ReportedModel)
 	}
 	if receipt.ChildSessionID != "sess-1" || receipt.AdapterVersion != "v-fake" {
 		t.Fatalf("receipt=%+v", receipt)

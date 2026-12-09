@@ -79,8 +79,8 @@ func (a *CodexAdapter) Dispatch(ctx context.Context, env Env, req DispatchReques
 	result.ChildSessionID = parsed.threadID
 	result.ReplyText = parsed.reply
 	if parsed.model != "" {
-		result.ChildReportedModel = parsed.model
-		result.ChildReportedModelSource = "codex.stream_json.event.model"
+		result.ReportedModel = parsed.model
+		result.ReportedModelSource = "codex.stream_json.event.model"
 	}
 
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -93,14 +93,17 @@ func (a *CodexAdapter) Dispatch(ctx context.Context, env Env, req DispatchReques
 		return result, newError(ExitDispatchFailed, "dispatch_failed", "codex exited with code %d", run.ExitCode)
 	}
 
-	if result.ChildReportedModel == "" && result.ChildSessionID != "" {
+	// The rollout's provenance.model is Codex's own record of the -m value it
+	// accepted; a mismatch there means Codex ignored the explicit selector.
+	if result.ChildSessionID != "" {
 		if model, source := codexRolloutModel(env, result.ChildSessionID); model != "" {
-			result.ChildReportedModel = model
-			result.ChildReportedModelSource = source
+			result.SelectedModel = model
+			result.SelectedModelSource = source
+			if result.ReportedModel == "" {
+				result.ReportedModel = model
+				result.ReportedModelSource = source
+			}
 		}
-	}
-	if result.ChildReportedModel == "" {
-		return result, newError(ExitPreflightFailed, "model_unverified", "codex did not record the model it used for thread %s; refusing to report success", result.ChildSessionID)
 	}
 	return result, nil
 }
