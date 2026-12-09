@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,44 @@ func (b desktopBounds) valid() bool {
 	return b.Width >= desktopMinWidth && b.Height >= desktopMinHeight &&
 		b.Width <= 16000 && b.Height <= 16000 &&
 		b.X > -20000 && b.X < 20000 && b.Y > -20000 && b.Y < 20000
+}
+
+// desktopBaseDPI 是逻辑单位对应的基准 DPI。
+const desktopBaseDPI = 96.0
+
+// scaleDesktopLength 把 96-DPI 逻辑长度换算成当前缩放下要传给窗口 API 的物理像素。
+func scaleDesktopLength(logical int, scale float64) int {
+	if scale <= 0 {
+		scale = 1
+	}
+	return int(math.Round(float64(logical) * scale))
+}
+
+// boundsToPhysical / boundsToLogical 在逻辑单位和物理像素之间换算。
+// 套壳是 Per-Monitor DPI 感知的，GetWindowRect/SetWindowPos 收发的是物理像素，
+// 默认尺寸和持久化则用逻辑单位 —— 这样换缩放比例或换机器时窗口纸面尺寸不变。
+func boundsToPhysical(b desktopBounds, scale float64) desktopBounds {
+	if scale <= 0 {
+		scale = 1
+	}
+	return desktopBounds{
+		X:      int(math.Round(float64(b.X) * scale)),
+		Y:      int(math.Round(float64(b.Y) * scale)),
+		Width:  int(math.Round(float64(b.Width) * scale)),
+		Height: int(math.Round(float64(b.Height) * scale)),
+	}
+}
+
+func boundsToLogical(b desktopBounds, scale float64) desktopBounds {
+	if scale <= 0 {
+		scale = 1
+	}
+	return desktopBounds{
+		X:      int(math.Round(float64(b.X) / scale)),
+		Y:      int(math.Round(float64(b.Y) / scale)),
+		Width:  int(math.Round(float64(b.Width) / scale)),
+		Height: int(math.Round(float64(b.Height) / scale)),
+	}
 }
 
 func loadDesktopBounds(path string) (desktopBounds, bool) {
