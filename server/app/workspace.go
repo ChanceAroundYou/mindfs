@@ -457,22 +457,22 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 		token = cliToken()
 	}
 	handler := &api.HTTPHandler{
-		AppContext:            ctx,
-		StaticDir:             staticDir,
-		StaticDirProvider:     staticDirProvider,
-		Version:               version,
-		LocalCLIToken:         token,
-		NodeRole:              role,
-		NodeID:                nodeID,
-		NodeName:              nodeName,
-		FeishuRelayToken:      m.shared.feishuRelay.Token,
-		FeishuNodeID:          m.shared.feishuRelay.NodeID,
-		WorkflowLLM:           api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
-		LocalAdmin:            localAdmin,
-		LocalListenAddr:       localListenAddr,
-		DispatchRemoteEnabled: dispatchEnabled,
-		DispatchNodeToken:     dispatchToken,
+		AppContext:        ctx,
+		StaticDir:         staticDir,
+		StaticDirProvider: staticDirProvider,
+		Version:           version,
+		LocalCLIToken:     token,
+		NodeRole:          role,
+		NodeID:            nodeID,
+		NodeName:          nodeName,
+		FeishuRelayToken:  m.shared.feishuRelay.Token,
+		FeishuNodeID:      m.shared.feishuRelay.NodeID,
+		WorkflowLLM:       api.NewWorkflowLLMClient(ctx, m.shared.routerConfig.Agent, m.shared.routerConfig.Model),
+		LocalAdmin:        localAdmin,
+		LocalListenAddr:   localListenAddr,
 	}
+	handler.DispatchRemoteEnabled = dispatchEnabled
+	handler.DispatchNodeToken = dispatchToken
 	handler.DispatchJobs = newDispatchJobs(ctx, loopbackBase, token)
 	handler.CallerRegistry = m.shared.callerRegistry
 	if handler.CallerRegistry == nil {
