@@ -23,10 +23,10 @@ func (b *blockingAdapter) Name() string { return "block" }
 func (b *blockingAdapter) Manifest() dispatch.Manifest {
 	return dispatch.Manifest{Harness: "block", Entries: map[string]dispatch.ManifestEntry{"slow-model": {ID: "slow-model"}}}
 }
-func (b *blockingAdapter) Preflight(context.Context, dispatch.Env, string, dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
+func (b *blockingAdapter) Preflight(context.Context, string, dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
 	return dispatch.PreflightInfo{Version: "t", Binary: "/bin/fake", Agent: "block"}, nil
 }
-func (b *blockingAdapter) Dispatch(ctx context.Context, _ dispatch.Env, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
+func (b *blockingAdapter) Dispatch(ctx context.Context, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
 	b.once.Do(func() { close(b.started) })
 	<-ctx.Done()
 	status := "dispatch_failed"

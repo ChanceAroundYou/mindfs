@@ -11,9 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"os"
-	"strings"
 	"time"
 )
 
@@ -132,91 +129,9 @@ type Invocation struct {
 	PromptSHA256 string
 }
 
-// Globals carries the Meta-Harness CLI global flags that dispatch reuses.
-type Globals struct {
-	Root        string
-	Addr        string
-	CallerToken string
-}
-
-// AdapterOptions carries environment-specific adapter settings. The CLI
-// wrapper resolves the MindFS loopback endpoint from the local daemon store.
+// AdapterOptions carries environment-specific adapter settings.
 type AdapterOptions struct {
-	MindFSBaseURL string
-	MindFSRoot    string
-	MindFSToken   string
-	CallerToken   string
-	WorkDir       string
-}
-
-// Env is the injectable process/network environment used by adapters. Tests
-// replace Runner and HTTPClient to prove that rejected invocations never
-// start a child process.
-type Env struct {
-	Runner     Runner
-	HTTPClient *http.Client
-	Getenv     func(string) string
-	LookupEnv  func(string) (string, bool)
-	HomeDir    func() (string, error)
-	Now        func() time.Time
-}
-
-// DefaultEnv returns the real process environment.
-func DefaultEnv() Env {
-	return Env{
-		Runner:     ExecRunner{},
-		HTTPClient: &http.Client{},
-		Getenv:     os.Getenv,
-		LookupEnv:  os.LookupEnv,
-		HomeDir:    os.UserHomeDir,
-		Now:        time.Now,
-	}
-}
-
-func (e Env) normalized() Env {
-	d := DefaultEnv()
-	if e.Runner == nil {
-		e.Runner = d.Runner
-	}
-	if e.HTTPClient == nil {
-		e.HTTPClient = d.HTTPClient
-	}
-	if e.Getenv == nil {
-		e.Getenv = d.Getenv
-	}
-	if e.LookupEnv == nil {
-		e.LookupEnv = d.LookupEnv
-	}
-	if e.HomeDir == nil {
-		e.HomeDir = d.HomeDir
-	}
-	if e.Now == nil {
-		e.Now = d.Now
-	}
-	return e
-}
-
-// RunSpec is one child process invocation.
-type RunSpec struct {
-	Path  string
-	Args  []string
-	Dir   string
-	Stdin string
-	Env   []string
-}
-
-// RunResult is the captured result of a child process.
-type RunResult struct {
-	Stdout   []byte
-	Stderr   []byte
-	ExitCode int
-	Err      error
-}
-
-// Runner runs a child process. The stub runner used in tests records calls and
-// returns fixtures without starting anything.
-type Runner interface {
-	Run(ctx context.Context, spec RunSpec) RunResult
+	WorkDir string
 }
 
 // PreflightInfo is the auditable evidence gathered before dispatch.
@@ -261,32 +176,6 @@ type DispatchResult struct {
 type Adapter interface {
 	Name() string
 	Manifest() Manifest
-	Preflight(ctx context.Context, env Env, model string, opts AdapterOptions) (PreflightInfo, error)
-	Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error)
-}
-
-// Registry returns the supported harness adapters. This is the only place
-// harness names are resolved; unknown names exit 3 before any probe.
-func Registry() map[string]Adapter {
-	return map[string]Adapter{
-		"claude": &ClaudeAdapter{},
-		"codex":  &CodexAdapter{},
-		"mindfs": &MindFSAdapter{},
-	}
-}
-
-// truncateForError keeps child stderr out of receipts by default. Only the
-// first line and a bounded length are returned for diagnostics.
-func truncateForError(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if s == "" {
-		return ""
-	}
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	if len(s) > 300 {
-		s = s[:300] + "…"
-	}
-	return s
+	Preflight(ctx context.Context, model string, opts AdapterOptions) (PreflightInfo, error)
+	Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error)
 }

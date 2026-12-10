@@ -26,14 +26,14 @@ func (f *fakeAdapter) Manifest() dispatch.Manifest {
 	}
 }
 
-func (f *fakeAdapter) Preflight(_ context.Context, _ dispatch.Env, _ string, _ dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
+func (f *fakeAdapter) Preflight(_ context.Context, _ string, _ dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
 	if f.preflightErr != nil {
 		return dispatch.PreflightInfo{}, f.preflightErr
 	}
 	return dispatch.PreflightInfo{Version: "test", Binary: "/bin/fake", Agent: f.name}, nil
 }
 
-func (f *fakeAdapter) Dispatch(_ context.Context, _ dispatch.Env, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
+func (f *fakeAdapter) Dispatch(_ context.Context, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
 	res := f.result
 	if res.SelectedModel == "" {
 		res.SelectedModel = req.Model

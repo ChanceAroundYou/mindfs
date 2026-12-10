@@ -35,6 +35,9 @@ type Request struct {
 	Model   string `json:"model"`
 	Prompt  string `json:"prompt"`
 	RootID  string `json:"root_id,omitempty"`
+	// WorkDir is the origin's working directory for local dispatch. It is used
+	// only when RootID is empty; cross-node callers leave it unset.
+	WorkDir string `json:"work_dir,omitempty"`
 	// Timeout is parsed from the request body as a Go duration string; it is
 	// never echoed back in the receipt.
 	Timeout string `json:"timeout,omitempty"`
@@ -43,15 +46,11 @@ type Request struct {
 }
 
 type Options struct {
-	MindFSBaseURL string
-	MindFSToken   string
-	CallerToken   string
 	// RootPath maps a target-side root id to its absolute path for the harness
 	// working directory. nil means no root lookup is available.
 	RootPath func(id string) (string, bool)
-	// Registry overrides the harness adapters; nil uses dispatch.Registry(). The
-	// in-process turn engine swaps the mindfs adapter here, and tests use it as
-	// their seam.
+	// Registry holds the per-harness TurnAdapters. Required: dispatch on a node
+	// without an engine fails closed in dispatch.Execute.
 	Registry map[string]dispatch.Adapter
 	Now      func() time.Time
 }
@@ -155,6 +154,8 @@ func (s *Service) Submit(req Request) (JobView, error) {
 			return JobView{}, fmt.Errorf("root %q is not registered on this node", req.RootID)
 		}
 		workDir = path
+	} else if work := strings.TrimSpace(req.WorkDir); work != "" {
+		workDir = work
 	}
 
 	id := s.newID()
@@ -231,17 +232,8 @@ func (s *Service) run(ctx context.Context, j *job, req Request, timeout time.Dur
 		Stdin:  strings.NewReader(""),
 		Stdout: &stdout,
 		Stderr: &stderr,
-		Globals: dispatch.Globals{
-			Root:        req.RootID,
-			CallerToken: s.opts.CallerToken,
-		},
-		Env: dispatch.DefaultEnv(),
 		Adapter: dispatch.AdapterOptions{
-			MindFSBaseURL: s.opts.MindFSBaseURL,
-			MindFSRoot:    req.RootID,
-			MindFSToken:   s.opts.MindFSToken,
-			CallerToken:   s.opts.CallerToken,
-			WorkDir:       workDir,
+			WorkDir: workDir,
 		},
 		Registry: s.opts.Registry,
 	})

@@ -19,10 +19,10 @@ func (apiFakeAdapter) Name() string { return "fake" }
 func (apiFakeAdapter) Manifest() dispatch.Manifest {
 	return dispatch.Manifest{Harness: "fake", Entries: map[string]dispatch.ManifestEntry{"fake-model": {ID: "fake-model"}}}
 }
-func (apiFakeAdapter) Preflight(context.Context, dispatch.Env, string, dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
+func (apiFakeAdapter) Preflight(context.Context, string, dispatch.AdapterOptions) (dispatch.PreflightInfo, error) {
 	return dispatch.PreflightInfo{Version: "t", Binary: "/bin/fake", Agent: "fake"}, nil
 }
-func (apiFakeAdapter) Dispatch(_ context.Context, _ dispatch.Env, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
+func (apiFakeAdapter) Dispatch(_ context.Context, req dispatch.DispatchRequest) (dispatch.DispatchResult, error) {
 	return dispatch.DispatchResult{SelectedModel: req.Model, ReplyText: req.Prompt}, nil
 }
 

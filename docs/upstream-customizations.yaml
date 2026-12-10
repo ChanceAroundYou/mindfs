@@ -22594,7 +22594,7 @@ groups:
     title: "带显式模型的一次性校验分发入口（mindfs dispatch）"
     kind: feature
     symptom: "没有 mindfs dispatch 入口；直接调用 claude/codex 时模型可能落到 harness 默认值，失败时也没有可核对的回执；需要跨节点执行时只能各设备手工登录。"
-    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。Turn 执行路径同样要把 harness 自报模型带进回执（否则网关改写被会话记录值抹掉、gateway_alias 永远为 false），并在远程请求不带 workdir 时回退默认根策略（否则 --node 免 --root 用法失效）。"
+    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。Turn 执行路径同样要把 harness 自报模型带进回执（否则网关改写被会话记录值抹掉、gateway_alias 永远为 false），并在远程请求不带 workdir 时回退默认根策略（否则 --node 免 --root 用法失效）。路线 D 已最终收口：三个 harness 只保留 TurnAdapter，旧 argv/HTTP adapter、dispatch.Registry() 与 MINDFS_DISPATCH_ENGINE 回退开关已删除；CLI/MCP 的本地 dispatch 也改走本机守护进程 /local/api/agent/dispatch?node=local（请求体可带 work_dir），不再有进程内执行路径。"
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli.go
@@ -22609,11 +22609,6 @@ groups:
       - internal/dispatch/types.go
       - internal/dispatch/dispatch.go
       - internal/dispatch/manifest.go
-      - internal/dispatch/probe.go
-      - internal/dispatch/runner.go
-      - internal/dispatch/adapter_claude.go
-      - internal/dispatch/adapter_codex.go
-      - internal/dispatch/adapter_mindfs.go
       - internal/dispatch/turn.go
       - internal/dispatch/adapter_turn.go
       - internal/dispatch/adapter_turn_test.go
@@ -22669,20 +22664,18 @@ groups:
       - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":'
       - 'internal/dispatch/types.go:ExitNodeUnreachable  = 7'
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
-      - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
+      - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
       - 'internal/dispatch/manifest.go:func manifestFor(harness string) (Manifest, bool) {'
       - 'internal/dispatch/manifest.go:func CanonicalAlias(base string) string {'
+      - 'internal/dispatch/adapter_turn.go:func (a *TurnAdapter) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {'
       - 'server/internal/agent/claude/session_models_helpers.go:func resolveClaudeBaseAlias(base string) string {'
-      - 'internal/dispatch/adapter_claude.go:func (a *ClaudeAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
-      - 'internal/dispatch/adapter_codex.go:func (a *CodexAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
-      - 'internal/dispatch/adapter_mindfs.go:func (a *MindFSAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
       - 'server/internal/agentgw/router.go:func (r *Router) DoNodeHeaders(ctx context.Context, userID, targetNode, method, path string, body []byte, headers map[string]string) (Response, error) {'
       - 'server/internal/api/http_dispatch_jobs.go:func (h *HTTPHandler) dispatchRemoteGate(w http.ResponseWriter, r *http.Request) bool {'
       - 'server/internal/api/http_local_agent_dispatch.go:func (h *HTTPHandler) handleLocalAgentDispatch(w http.ResponseWriter, r *http.Request) {'
       - 'server/internal/api/http_routes.go:r.Post("/api/dispatch/jobs", h.handleDispatchJobSubmit)'
       - 'server/internal/dispatchjob/service.go:func (s *Service) Submit(req Request) (JobView, error) {'
       - 'server/internal/dispatchjob/remote.go:func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest) map[string]any {'
-      - 'server/app/dispatch_jobs.go:func newDispatchJobs(ctx *api.AppContext, baseURL, localToken string) *dispatchjob.Service {'
+      - 'server/app/dispatch_jobs.go:func newDispatchJobs(ctx *api.AppContext) *dispatchjob.Service {'
       - 'server/app/turn_runner.go:func applyReceiptModel(result *dispatch.TurnResult, harness, recorded string, report agenttypes.ModelReport) {'
       - 'server/app/turn_runner.go:func resolveTurnRoot(ctx *api.AppContext, harness, want, workDir string) (string, string, error) {'
       - 'server/internal/agent/types/model_report.go:type ModelReporter interface {'

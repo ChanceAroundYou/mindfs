@@ -13,31 +13,7 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-func TestDispatchTurnEngineEnabledSwitch(t *testing.T) {
-	cases := []struct {
-		value string
-		want  bool
-	}{
-		{"", true},
-		{"turn", true},
-		{"anything", true},
-		{"legacy", false},
-		{"http", false},
-		{"off", false},
-		{" LEGACY ", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.value, func(t *testing.T) {
-			t.Setenv("MINDFS_DISPATCH_ENGINE", tc.value)
-			if got := dispatchTurnEngineEnabled(); got != tc.want {
-				t.Fatalf("dispatchTurnEngineEnabled(%q)=%v want %v", tc.value, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestDispatchRegistryNeedsWorkspace(t *testing.T) {
-	t.Setenv("MINDFS_DISPATCH_ENGINE", "")
 	if got := dispatchRegistry(nil); got != nil {
 		t.Fatalf("nil context registry = %#v", got)
 	}
@@ -46,8 +22,7 @@ func TestDispatchRegistryNeedsWorkspace(t *testing.T) {
 	}
 }
 
-func TestDispatchRegistrySwapsAllHarnessesToTurn(t *testing.T) {
-	t.Setenv("MINDFS_DISPATCH_ENGINE", "")
+func TestDispatchRegistryUsesTurnForAllHarnesses(t *testing.T) {
 	ctx := &api.AppContext{Dirs: fs.NewRegistry("")}
 	registry := dispatchRegistry(ctx)
 	if registry == nil {
@@ -68,11 +43,6 @@ func TestDispatchRegistrySwapsAllHarnessesToTurn(t *testing.T) {
 		if turn.Runner == nil {
 			t.Fatalf("%s adapter has no runner", harness)
 		}
-	}
-
-	t.Setenv("MINDFS_DISPATCH_ENGINE", "legacy")
-	if got := dispatchRegistry(ctx); got != nil {
-		t.Fatalf("legacy switch should keep the default registry, got %#v", got)
 	}
 }
 

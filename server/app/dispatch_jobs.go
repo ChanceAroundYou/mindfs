@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"strings"
 
 	"mindfs/internal/dispatch"
@@ -27,7 +26,7 @@ func (m *workspaceManager) dispatchRemoteDefaults() (bool, string) {
 // newDispatchJobs builds the per-account target-side job service. Root ids are
 // account-scoped (ctx.Dirs is this workspace's registry), so the service must be
 // built from the handler's own AppContext rather than a process-wide singleton.
-func newDispatchJobs(ctx *api.AppContext, baseURL, localToken string) *dispatchjob.Service {
+func newDispatchJobs(ctx *api.AppContext) *dispatchjob.Service {
 	var dirs *fs.Registry
 	if ctx != nil {
 		dirs = ctx.Dirs
@@ -43,36 +42,22 @@ func newDispatchJobs(ctx *api.AppContext, baseURL, localToken string) *dispatchj
 		return info.RootPath, true
 	}
 	return dispatchjob.NewService(dispatchjob.Options{
-		MindFSBaseURL: baseURL,
-		MindFSToken:   localToken,
-		CallerToken:   localToken,
-		RootPath:      rootPath,
-		Registry:      dispatchRegistry(ctx),
+		RootPath: rootPath,
+		Registry: dispatchRegistry(ctx),
 	})
 }
 
-// dispatchRegistry selects the target-side harness adapters. Every harness
-// (claude, codex, mindfs) runs on the in-process Turn engine whenever a
-// workspace is available. MINDFS_DISPATCH_ENGINE=legacy|http|off reverts the
-// whole registry to the legacy argv/HTTP adapters, so the switch is
-// process-wide, needs no config migration and keeps the old path comparable.
+// dispatchRegistry builds the target-side harness adapters. Every harness
+// (claude, codex, mindfs) runs on the in-process Turn engine; a node without a
+// workspace has no registry and fails closed in dispatch.Execute.
 func dispatchRegistry(ctx *api.AppContext) map[string]dispatch.Adapter {
-	if ctx == nil || ctx.Dirs == nil || !dispatchTurnEngineEnabled() {
+	if ctx == nil || ctx.Dirs == nil {
 		return nil
 	}
 	runner := &appTurnRunner{ctx: ctx}
-	registry := dispatch.Registry()
+	registry := make(map[string]dispatch.Adapter, 3)
 	for _, harness := range []string{"claude", "codex", "mindfs"} {
 		registry[harness] = &dispatch.TurnAdapter{Harness: harness, Runner: runner}
 	}
 	return registry
-}
-
-func dispatchTurnEngineEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MINDFS_DISPATCH_ENGINE"))) {
-	case "legacy", "http", "off":
-		return false
-	default:
-		return true
-	}
 }

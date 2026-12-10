@@ -9,10 +9,6 @@ import (
 // TurnAdapter runs a harness through the in-process session engine instead of
 // its own argv/HTTP client. The registry key stays the harness name so the
 // external contract, manifest and exit codes do not change.
-//
-// The legacy adapters (ClaudeAdapter, CodexAdapter, MindFSAdapter) remain the
-// fallback for processes without an engine, for MINDFS_DISPATCH_ENGINE rollback
-// and for the CLI's daemon-less path.
 type TurnAdapter struct {
 	Harness string
 	Runner  TurnRunner
@@ -27,7 +23,7 @@ func (a *TurnAdapter) Manifest() Manifest {
 	return Manifest{Harness: a.harness()}
 }
 
-func (a *TurnAdapter) Preflight(ctx context.Context, _ Env, model string, opts AdapterOptions) (PreflightInfo, error) {
+func (a *TurnAdapter) Preflight(ctx context.Context, model string, opts AdapterOptions) (PreflightInfo, error) {
 	if a == nil || a.Runner == nil {
 		return PreflightInfo{}, NewTurnError(ExitPreflightFailed, "preflight_failed",
 			a.harness()+" turn engine is not available in this process")
@@ -42,7 +38,7 @@ func (a *TurnAdapter) Preflight(ctx context.Context, _ Env, model string, opts A
 	return info, nil
 }
 
-func (a *TurnAdapter) Dispatch(ctx context.Context, _ Env, req DispatchRequest) (DispatchResult, error) {
+func (a *TurnAdapter) Dispatch(ctx context.Context, req DispatchRequest) (DispatchResult, error) {
 	result := DispatchResult{Agent: req.Agent}
 	if a == nil || a.Runner == nil {
 		return result, NewTurnError(ExitDispatchFailed, "dispatch_failed",

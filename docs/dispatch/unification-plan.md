@@ -1,6 +1,6 @@
 # Dispatch 与 Session 统一收束方案
 
-> 状态：路线 D 已落地 P1–P4（旧 adapter 与回退开关保留，见 4.3）
+> 状态：路线 D 已最终收口（P1–P6）。三个 harness 只保留 Turn 执行路径，旧 argv/HTTP adapter 与 `MINDFS_DISPATCH_ENGINE` 回退开关已删除，见 4.3.6。
 > 日期：2026-12-10
 > 证据基线：`ec29d96a`（含 P0 显式模型校验）
 > 范围：`internal/dispatch`、`server/internal/dispatchjob`、session/turn 层（`server/internal/api/usecase`、`server/internal/api/appcontext_workflow.go`、`server/internal/session`）、workflow 引擎（`server/internal/kanban`）、CLI/MCP 入口
@@ -145,8 +145,8 @@ CLI / MCP / 跨节点 job / workflow 节点
 | P4（已完成，见 4.3.4） | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
 
 - **跨节点 job 归到哪**：归 Turn 的「排队一次性会话」形态；`dispatchjob` 仍是节点间的传输与鉴权边界，不合并进引擎。
-- **CLI 离线模式**：`mindfs dispatch` 在守护进程未运行时必须仍可用。优先在 CLI 进程内启动轻量 app 实例执行 Turn（`cli/cmd` 本就链接 `server/app`）；若实测启动成本不可接受，则起一个内嵌短生命周期守护进程，**不恢复第二套执行实现**。
-- **回退**：P1/P2/P3 各自独立可回退（旧 adapter 未删，`MINDFS_DISPATCH_ENGINE=legacy|http|off` 回到旧注册表）；删除旧实现的提交推迟到回退开关不再需要时，另行确认。
+- **CLI 离线模式（最终决定）**：`mindfs dispatch` 不再在 CLI 进程内执行 harness，而是把请求交给本机守护进程的 `/local/api/agent/dispatch?node=local`，由 Turn 引擎执行；MCP 的本地 dispatch 走同一路径。代价是 dispatch 现在要求守护进程在运行（此前无守护进程时走旧 argv/HTTP adapter）。CLI 的 cwd 通过请求体的 `work_dir` 传给守护进程，保持「在用户当前目录执行」的语义；跨节点请求不带 `work_dir`。未采用计划原文的「CLI 进程内起轻量 app 实例」。
+- **回退**：已无。旧 adapter、`dispatch.Registry()` 与 `MINDFS_DISPATCH_ENGINE` 开关在 P6 删除。
 
 #### 4.3.1 P1 实施记录与实际偏差
 
@@ -219,6 +219,8 @@ CLI / MCP / 跨节点 job / workflow 节点
 
 验证：`internal/dispatch/dispatch_test.go` 钉住 `CanonicalAlias` / `IsModelAlias` 的映射与大小写语义；`server/internal/agent/claude/session_models_test.go` 钉住会话归一（`CanonicalModel` / `TierKey` / `displayToTier` / `isClaudeAliasModel`）与 dispatch 表逐项一致；`make check-upstream` 绿。
 
+> 上两条在本轮 P6 收口时解除：旧 adapter 已删除，CLI 无守护进程路径改走本机守护进程的 Turn 引擎（见 4.3.6）。
+
 #### 4.3.5 P3/P4 升级后发现的跨节点差异与修复
 
 P4 后把 pc-wsl/fn 升到同版并做跨节点冒烟，发现 Turn 路径与旧 adapter 有两处行为差异（均已修复）：
@@ -227,6 +229,14 @@ P4 后把 pc-wsl/fn 升到同版并做跨节点冒烟，发现 Turn 路径与旧
 - **远程免 `--root` 失败**：远程请求不带 workdir 时，Turn 预检要求 daemon cwd 精确命中注册根，`mindfs dispatch --node <n> …` 因此退出 5。现在 claude/codex 在无显式 root 时回退旧 adapter 的默认根策略：cwd 精确命中 → 最近祖先根 → 首个注册根，harness 仍在 daemon cwd 运行（`RuntimeRootPath`）；带 `--root` 行为不变；mindfs harness 仍要求目标端已注册 root（与 `cross-node-design.md` 一致）。
 
 验证：`server/internal/agent/claude/session_model_report_test.go`、`server/internal/agent/codex/session_model_report_test.go`（自报模型来源与兜底）、`server/app/dispatch_jobs_test.go` 的 `TestApplyReceiptModelRestoresHarnessSemantics`（gateway_alias 回执映射）与 `TestResolveTurnRoot`（免 root 回退、mindfs 严格、显式 root 不变）。
+
+#### 4.3.6 P6 最终收口：删除旧实现
+
+- **删除**：`internal/dispatch/adapter_claude.go`、`adapter_codex.go`、`adapter_mindfs.go`（argv/HTTP 旧 adapter）、`probe.go`（旧 ingest 探针）、`runner.go`（`ExecRunner`），以及只服务旧路径的 `Env`/`DefaultEnv`/`Runner`/`RunSpec`/`RunResult`、`Globals`、`AdapterOptions` 的 MindFS/凭据字段与 `dispatch.Registry()`。
+- **注册表固定 Turn**：`server/app/dispatch_jobs.go::dispatchRegistry` 直接构造 `claude`/`codex`/`mindfs` 三个 `TurnAdapter`，不再调用 `dispatch.Registry()`；`MINDFS_DISPATCH_ENGINE` 解析删除。无 workspace（`ctx.Dirs == nil`）时注册表为 nil，`dispatch.Execute` 以 `preflight_failed`（退出 5）fail-closed，而不是回退旧实现。
+- **CLI/MCP 本地路径**：见 4.3「CLI 离线模式（最终决定）」——统一走本机守护进程 `/local/api/agent/dispatch?node=local`，请求体新增可选 `work_dir`（仅 `RootID` 为空时使用），跨节点请求不带。
+- **测试**：`internal/dispatch` 保留并重写 Turn 路径用例（回执契约、manifest 校验、gateway_alias、模型不匹配退出 6、超时/取消状态、免 root、无注册表 fail-closed）；`server/app/dispatch_jobs_test.go` 删除回退开关用例，钉住三键均为 `TurnAdapter`；CLI/MCP 测试改为钉住 `node=local`、`work_dir` 与目标裁决透传。
+- **验证**：`go build ./...`；`go test ./internal/dispatch/... ./server/internal/dispatchjob/... ./server/app/... ./server/internal/api/... ./cli/cmd/...`；`make check-upstream` 绿。
 
 ### 4.4 风险与对策
 
@@ -268,6 +278,6 @@ P4 后把 pc-wsl/fn 升到同版并做跨节点冒烟，发现 Turn 路径与旧
 1. 批准路线 D 与 P1–P4 范围。
 2. P1 先做端口与一次性隐藏会话，旧 adapter 并行对照，不改任何外部契约。
 3. P2 切默认并补 job Cancel；跨节点隔离实例 smoke 通过后再进 P3。
-4. P3 把 claude/codex 切到 Turn，旧 adapter 留作回退；旧实现的删除另行确认。P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。**P3、P4 已完成；旧 adapter 删除与 CLI 离线 Turn 留待后续单独确认。**
+4. P3 把 claude/codex 切到 Turn，旧 adapter 留作回退；P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。**P3、P4 已完成。** P6 删除旧 adapter、`dispatch.Registry()` 与 `MINDFS_DISPATCH_ENGINE` 回退开关，CLI 本地 dispatch 改走本机守护进程（4.3.6）。
 
 本文件只定方向与阶段，不包含实现；每阶段的提交按 Conventional Commits 拆分，`Scope: G-XE`。

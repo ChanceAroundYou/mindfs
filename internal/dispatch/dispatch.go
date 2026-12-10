@@ -42,10 +42,8 @@ type Options struct {
 	Stdin    io.Reader
 	Stdout   io.Writer
 	Stderr   io.Writer
-	Globals  Globals
-	Env      Env
 	Adapter  AdapterOptions
-	Registry map[string]Adapter // test override; nil uses Registry()
+	Registry map[string]Adapter // harness -> TurnAdapter; required
 }
 
 // Run parses, validates and dispatches. It returns the process exit code.
@@ -65,12 +63,11 @@ func Run(ctx context.Context, opts Options) int {
 		fmt.Fprintln(opts.Stderr, Usage)
 		return ExitUsage
 	}
-	env := opts.Env.normalized()
 	adapterOpts := opts.Adapter
 	if adapterOpts.WorkDir == "" {
 		adapterOpts.WorkDir, _ = os.Getwd()
 	}
-	receipt, execErr := Execute(ctx, inv, env, adapterOpts, opts.Registry)
+	receipt, execErr := Execute(ctx, inv, adapterOpts, opts.Registry)
 	if receipt != nil {
 		payload, marshalErr := json.MarshalIndent(receipt, "", "  ")
 		if marshalErr != nil {
@@ -189,13 +186,13 @@ func usageError(format string, args ...any) *Error {
 
 // Execute performs the fail-closed pipeline: harness lookup, explicit model
 // allowlist, preflight, dispatch, and child-reported model verification.
-func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {
+func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {
 	if inv.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, inv.Timeout)
 		defer cancel()
 	}
-	started := env.Now().UTC()
+	started := time.Now().UTC()
 	receipt := &Receipt{
 		Harness:             inv.Harness,
 		RequestedModel:      inv.Model,
@@ -205,7 +202,7 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 		ExitCode:            ExitDispatchFailed,
 	}
 	finish := func(err error) (*Receipt, error) {
-		receipt.EndedAt = env.Now().UTC().Format(time.RFC3339Nano)
+		receipt.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		if err != nil {
 			receipt.ExitCode = CodeOf(err)
 			receipt.Status = StatusOf(err)
@@ -214,8 +211,8 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 		return receipt, err
 	}
 
-	if registry == nil {
-		registry = Registry()
+	if len(registry) == 0 {
+		return finish(newError(ExitPreflightFailed, "preflight_failed", "dispatch engine is not available on this node"))
 	}
 	adapter, ok := registry[inv.Harness]
 	if !ok {
@@ -229,7 +226,7 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 	}
 	receipt.RequestedModel = canonical
 
-	pre, preflightErr := adapter.Preflight(ctx, env, canonical, opts)
+	pre, preflightErr := adapter.Preflight(ctx, canonical, opts)
 	receipt.AdapterVersion = pre.Version
 	receipt.CapabilitiesProbe = pre.CapabilitiesProbe
 	receipt.CatalogProbe = pre.CatalogProbe
@@ -239,7 +236,7 @@ func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, 
 		return finish(preflightErr)
 	}
 
-	result, dispatchErr := adapter.Dispatch(ctx, env, DispatchRequest{
+	result, dispatchErr := adapter.Dispatch(ctx, DispatchRequest{
 		Model:   canonical,
 		Prompt:  inv.Prompt,
 		Agent:   pre.Agent,

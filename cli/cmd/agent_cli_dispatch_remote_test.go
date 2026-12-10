@@ -58,3 +58,34 @@ func TestDispatchRemoteUsageErrorDoesNotCallDaemon(t *testing.T) {
 		t.Fatalf("usage not printed: %s", stderr.String())
 	}
 }
+
+func TestDispatchWithoutNodeUsesLocalDaemon(t *testing.T) {
+	var gotNode string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotNode = r.URL.Query().Get("node")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"exit_code":0,"status":"ok","harness":"mindfs"}`))
+	}))
+	defer srv.Close()
+
+	var stdout, stderr bytes.Buffer
+	code := agentCLIRunDispatch(agentCLIGlobals{}, []string{"mindfs", "haiku", "hello"},
+		srv.URL, "", "", false, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 (stderr %s)", code, stderr.String())
+	}
+	if gotNode != "local" {
+		t.Fatalf("node = %q, want local", gotNode)
+	}
+	if wd, _ := gotBody["work_dir"].(string); strings.TrimSpace(wd) == "" {
+		t.Fatalf("local dispatch must carry the working directory: %+v", gotBody)
+	}
+	if gotBody["harness"] != "mindfs" || gotBody["model"] != "haiku" || gotBody["prompt"] != "hello" {
+		t.Fatalf("unexpected body: %+v", gotBody)
+	}
+	if !strings.Contains(stdout.String(), `"ok"`) {
+		t.Fatalf("receipt not printed: %s", stdout.String())
+	}
+}

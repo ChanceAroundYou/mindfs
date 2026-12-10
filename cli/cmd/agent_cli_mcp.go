@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"mindfs/internal/dispatch"
 	"mindfs/internal/mcpserver"
 )
 
@@ -245,53 +242,21 @@ func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any
 		return nil, fmt.Errorf("missing required argument %q", "prompt")
 	}
 	root, node := m.scope(args)
-	if strings.TrimSpace(node) != "" && !strings.EqualFold(strings.TrimSpace(node), "local") {
-		return m.dispatchRemoteOnce(ctx, node, harness, model, prompt, root, strings.TrimSpace(argString(args, "timeout")))
+	timeout := strings.TrimSpace(argString(args, "timeout"))
+	node = strings.TrimSpace(node)
+	if node != "" && !strings.EqualFold(node, "local") {
+		return m.dispatchRemoteOnce(ctx, node, harness, model, prompt, root, timeout, "")
 	}
-	argv := []string{harness, model, prompt}
-	if timeout := strings.TrimSpace(argString(args, "timeout")); timeout != "" {
-		argv = append(argv, "--timeout="+timeout)
-	}
-	// Dispatch always runs on this node: the harness binary and credentials are
-	// local. A cross-node request goes through the daemon, not this process.
-	baseURL, localToken := resolveMindFSDispatchEndpoint(agentCLIGlobals{root: root})
+	// Dispatch always runs on this node's daemon: the harness binary and
+	// credentials are local. The daemon's Turn engine owns execution, so the
+	// CLI process no longer runs the harness itself.
 	workDir, _ := os.Getwd()
-	var stdout, stderr bytes.Buffer
-	code := dispatch.Run(ctx, dispatch.Options{
-		Args:   argv,
-		Stdin:  strings.NewReader(""),
-		Stdout: &stdout,
-		Stderr: &stderr,
-		Globals: dispatch.Globals{
-			Root:        root,
-			CallerToken: m.client.callerToken,
-		},
-		Env: dispatch.DefaultEnv(),
-		Adapter: dispatch.AdapterOptions{
-			MindFSBaseURL: baseURL,
-			MindFSRoot:    root,
-			MindFSToken:   localToken,
-			CallerToken:   m.client.callerToken,
-			WorkDir:       workDir,
-		},
-	})
-	stderrText := strings.TrimSpace(stderr.String())
-	if code == dispatch.ExitUsage {
-		return nil, fmt.Errorf("dispatch usage error: %s", stderrText)
-	}
-	var receipt map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &receipt); err != nil {
-		return nil, fmt.Errorf("dispatch did not return a receipt (exit %d): %s", code, stderrText)
-	}
-	if code != dispatch.ExitOK && stderrText != "" {
-		receipt["stderr"] = stderrText
-	}
-	return receipt, nil
+	return m.dispatchRemoteOnce(ctx, "local", harness, model, prompt, root, timeout, workDir)
 }
 
 // dispatchRemoteOnce hands the request to this node's daemon, which owns the
 // node table and link token. The target verdict is returned verbatim.
-func (m *mcpToolset) dispatchRemoteOnce(ctx context.Context, node, harness, model, prompt, root, timeout string) (any, error) {
+func (m *mcpToolset) dispatchRemoteOnce(ctx context.Context, node, harness, model, prompt, root, timeout, workDir string) (any, error) {
 	body := map[string]any{
 		"harness": harness,
 		"model":   model,
@@ -302,6 +267,9 @@ func (m *mcpToolset) dispatchRemoteOnce(ctx context.Context, node, harness, mode
 	}
 	if timeout != "" {
 		body["timeout"] = timeout
+	}
+	if strings.TrimSpace(workDir) != "" {
+		body["work_dir"] = workDir
 	}
 	path := "/local/api/agent/dispatch?node=" + url.QueryEscape(strings.TrimSpace(node))
 	var receipt map[string]any

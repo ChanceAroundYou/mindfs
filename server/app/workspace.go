@@ -457,7 +457,6 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	localAdmin, localListenAddr := m.localAdminDefaults()
 	nodeID, nodeName := m.NodeIdentity()
 	dispatchEnabled, dispatchToken := m.dispatchRemoteDefaults()
-	loopbackBase := m.localLoopbackBase()
 	token := ""
 	if cliToken != nil {
 		token = cliToken()
@@ -479,7 +478,7 @@ func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *
 	}
 	handler.DispatchRemoteEnabled = dispatchEnabled
 	handler.DispatchNodeToken = dispatchToken
-	handler.DispatchJobs = newDispatchJobs(ctx, loopbackBase, token)
+	handler.DispatchJobs = newDispatchJobs(ctx)
 	handler.CallerRegistry = m.shared.callerRegistry
 	if handler.CallerRegistry == nil {
 		handler.CallerRegistry = agentgw.NewCallerRegistry()
