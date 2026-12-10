@@ -151,6 +151,13 @@ def backend(
         env=env,
         check=True,
     )
+    # 随二进制分发的 agents.json：隔离实例也要能读到 installCommands/updateCommands，
+    # 否则设置页的安装/更新按钮全是禁用态，生命周期流程无从验证。
+    source_catalog = REPO / "agents.json"
+    if source_catalog.is_file():
+        (config_dir / "agents.json").write_text(
+            source_catalog.read_text(encoding="utf-8"), encoding="utf-8"
+        )
     proc = subprocess.Popen(
         [str(binary), "-addr", f"127.0.0.1:{backend_port}"],
         cwd=REPO,

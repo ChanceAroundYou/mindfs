@@ -8,7 +8,7 @@ const runAgentLifecycleCommand = React.useCallback(async (agent: AgentStatus, ac
   const commands = action === "install" ? agent.install_commands || [] : agent.update_commands || [];
   if (commands.length === 0) {
     setAgentLifecycleError(t("agentConfig.noCommand"));
-    return;
+    return false;
   }
   setAgentLifecycleBusy(true);
   setAgentLifecycleRunningAgent(agent.name);
@@ -16,8 +16,10 @@ const runAgentLifecycleCommand = React.useCallback(async (agent: AgentStatus, ac
   try {
     await onRunAgentLifecycleCommand?.(agent.name, action, commands);
     closeAgentLifecycleFlow();
+    return true;
   } catch (error) {
     setAgentLifecycleError(error instanceof Error ? error.message : t("agentConfig.commandStartFailed"));
+    return false;
   } finally {
     setAgentLifecycleBusy(false);
     setAgentLifecycleRunningAgent("");

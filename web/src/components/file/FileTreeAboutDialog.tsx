@@ -6,6 +6,7 @@ import { useNativeShellAppVersion } from "../../hooks/useNativeShellAppVersion";
 import { useShellRefresh } from "../../hooks/useShellRefresh";
 import { useTestNativeReplyAlert } from "../../hooks/useTestNativeReplyAlert";
 import { useI18n } from "../../i18n/index";
+import { Z_LAYER } from "../../shared/layers";
 import { BRAND } from "../../shared/brand";
 import { AboutClientVersions } from "./AboutClientVersions";
 
@@ -86,7 +87,7 @@ export function AboutSettingsSection({ isNativeApp }: { isNativeApp?: boolean })
 export function FileTreeAboutDialog({ open, isNativeApp, onClose }: FileTreeAboutDialogProps) {
   if (!open) return null;
   return createPortal(
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: Z_LAYER.dialog }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--panel-bg)", color: "var(--text-primary)", borderRadius: "12px", padding: "16px", width: "min(360px, 90vw)" }}>
         <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>关于 {BRAND.name}</h3>
         <div style={{ marginBottom: "12px" }}>

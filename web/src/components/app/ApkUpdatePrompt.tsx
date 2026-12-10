@@ -1,6 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { useApkAutoUpdate } from "../../hooks/useApkAutoUpdate";
+import { Z_LAYER } from "../../shared/layers";
 
 // 自动检查到新版本时的全局弹窗。挂到 document.body，避免被侧栏/主区的
 // 层叠上下文裁切（关于弹窗踩过同一个坑）。
@@ -10,7 +11,7 @@ export function ApkUpdatePrompt() {
   return createPortal(
     <div
       onClick={later}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1001 }}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: Z_LAYER.dialog }}
     >
       <div
         onClick={(e) => e.stopPropagation()}

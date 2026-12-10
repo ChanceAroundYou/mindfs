@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useDialogHost } from "../../hooks/useDialogHost";
 import { useI18n } from "../../i18n/index";
+import { Z_LAYER } from "../../shared/layers";
 
 /**
  * 渲染 dialogService 的当前弹窗（确认 / 输入 / 提示）。
@@ -12,7 +13,7 @@ import { useI18n } from "../../i18n/index";
 const overlayStyle: React.CSSProperties = {
   position: "fixed",
   inset: 0,
-  zIndex: 1001,
+  zIndex: Z_LAYER.dialog,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
