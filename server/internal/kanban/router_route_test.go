@@ -37,6 +37,8 @@ type scriptedRouterAgent struct {
 	efforts []string
 	// sessionKeys 非空时按回合返回不同的会话键（用于验证修复回合换了会话后的回写）。
 	sessionKeys []string
+	// prompts 记录每轮实际下发的 brief JSON，用于断言 payload 里有什么/没有什么。
+	prompts []string
 }
 
 func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequest) (RouterAgentResult, error) {
@@ -56,6 +58,7 @@ func (a *scriptedRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgent
 	a.agents = append(a.agents, req.Agent)
 	a.models = append(a.models, req.Model)
 	a.efforts = append(a.efforts, req.Effort)
+	a.prompts = append(a.prompts, req.Prompt)
 	a.mu.Unlock()
 	if err != nil {
 		return RouterAgentResult{}, err
@@ -99,6 +102,16 @@ func (a *scriptedRouterAgent) lastTurnConfig() (agent, model, effort string, ok 
 		return "", "", "", false
 	}
 	return a.agents[n-1], a.models[n-1], a.efforts[n-1], true
+}
+
+func (a *scriptedRouterAgent) lastPrompt() (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := len(a.prompts)
+	if n == 0 {
+		return "", false
+	}
+	return a.prompts[n-1], true
 }
 
 type routeFixture struct {

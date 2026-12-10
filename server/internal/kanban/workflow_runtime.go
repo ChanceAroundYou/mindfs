@@ -367,8 +367,11 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	if original.RunID != run.ID || original.LoopPath != "" {
 		return NodeRun{}, fmt.Errorf("%w: only a top-level node of this run can be retried", ErrWorkflowNodeRunNotActionable)
 	}
+	// 可重试性由原 NodeRun 的状态决定，而不是任务当前的终态。Cancelled 也在内：
+	// 进程重启时未知节点之外的节点会被投影成 cancelled，用户明确要求继续时它们
+	// 必须能重新排上（否则「让这一轮跑完」永远只能逐个新开）。
 	switch original.Status {
-	case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser:
+	case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:
 	default:
 		return NodeRun{}, fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeRunNotActionable, original.ID, original.Status)
 	}

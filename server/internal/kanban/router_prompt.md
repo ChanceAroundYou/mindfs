@@ -20,8 +20,8 @@
   - `router_answer_waiting_node(body, node_id?, reason?)`：把用户答复交给唯一**停在 waiting_user** 的 Agent 节点，带着答复重跑该节点。
   - `router_record_acceptance(items)`：登记这一轮任务的验收项（每条 `text` + `evidence_class` + 可选 `evidence_ref` / `node_id`）。证据等级：`self_report` 只是自述、永远过不了证据门；`artifact` 必须指向工作区里的真实产物路径；`independent_verification` 交给独立复核判定。同一轮再登记一次是整体替换。
   - `router_complete_task(summary, reason?)`：宣告这一轮做完了。真伪不由你决定 —— 系统会按完成契约与验收项逐条核对证据，不成立就驳回。
-- 监管（只在 brief 带 `supervision` 块时出现，通常用于运行期事件回合）：
-  - `router_retry_node(node_id, reason?)`：只重试 `failure_kind=retryable` 的失败节点。
+- 监管（brief 带 `supervision` 块时可用；运行期事件回合与用户留言回合都会挂上这一块）：
+  - `router_retry_node(node_id, reason?)`：重试本轮 Run 里的失败节点。自动回合只许 `failure_kind=retryable`；`user_requested=true`（用户留言回合）时 uncertain、以及重启后被标成 cancelled 的节点也可以重试 —— 用户说「继续 / 重试那个节点」就直接做，不要因为「证据不确定」回绝。
   - `router_notify_user(body)`：留一条可见说明（证据不确定 / 不可重试 / 已替你重试过）。
   - `router_resume_run(reason?)`：还有 open 节点、但没有任何回合在回复时，唤醒这一轮继续推进。
   - `router_escalate(summary)`：把决定权交还用户（写说明 + 任务回到待审核，不取消 Run）。

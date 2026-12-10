@@ -60,14 +60,20 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			switch target.FailureKind {
 			case SupervisionFailureRetryable, SupervisionFailureQuota:
 			case SupervisionFailureUncertain:
-				return fmt.Errorf("retry of node %s is not allowed: failure evidence is uncertain; use router_notify_user instead", target.NodeID)
+				if !obs.UserRequested {
+					return fmt.Errorf("retry of node %s is not allowed: failure evidence is uncertain; use router_notify_user instead", target.NodeID)
+				}
 			case SupervisionFailureEvidenceFailed:
 				// 补做预算由契约的 MaxRepairs 把关（超出预算时压根不会有本事件），
 				// 不能再叠一层每节点重试预算 —— 那两个数字量的不是同一件事。
 			default:
-				return fmt.Errorf("retry of node %s is not allowed: failure is %s; use router_notify_user instead", target.NodeID, target.FailureKind)
+				if !obs.UserRequested {
+					return fmt.Errorf("retry of node %s is not allowed: failure is %s; use router_notify_user instead", target.NodeID, target.FailureKind)
+				}
 			}
-			if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {
+			// 每节点预算管的是自动重试；用户明确要求重试时只受按 Run / 按小时的动作
+			// 预算约束（下面的统一记账），否则「让这个节点继续」会被旧账直接挡回。
+			if !obs.UserRequested && target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {
 				return &supervisionBudgetError{reason: fmt.Sprintf(
 					"supervision retry budget exhausted for node %s (%d/%d)", target.NodeID, target.RetriesUsed, cfg.MaxRetriesPerNode)}
 			}
@@ -82,10 +88,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
 			}
-			// 证据不明时唤醒等于替用户赌一把：先让 notify/escalate 说清情况。
-			for _, node := range obs.FailedNodes {
-				if node.FailureKind == SupervisionFailureUncertain {
-					return fmt.Errorf("resume_run is not allowed: failure evidence for node %s is uncertain; use router_notify_user instead", node.NodeID)
+			// 证据不明时唤醒等于替用户赌一把：自动回合先让 notify/escalate 说清情况。
+			// 用户明确要求「继续」时这条让位 —— 重启冻结的 Run 正是要人去续的场合。
+			if !obs.UserRequested {
+				for _, node := range obs.FailedNodes {
+					if node.FailureKind == SupervisionFailureUncertain {
+						return fmt.Errorf("resume_run is not allowed: failure evidence for node %s is uncertain; use router_notify_user instead", node.NodeID)
+					}
 				}
 			}
 			if len(obs.OpenNodes) == 0 {

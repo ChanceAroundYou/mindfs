@@ -122,7 +122,11 @@ type SupervisionNodeState struct {
 // SupervisionObservation 是事件 payload 里的 supervision 块。它只含计数与节点水位，
 // 刻意不带会话键/转录：事件 payload 的既有约束是「不泄漏 session」。
 type SupervisionObservation struct {
-	Mode              RouterSupervisionMode  `json:"mode"`
+	Mode RouterSupervisionMode `json:"mode"`
+	// UserRequested 标记这个监管块来自用户留言回合。用户的明确指令是比自动巡检
+	// 更强的授权：uncertain / non_retryable（含重启冻结的 cancelled）节点可以显式
+	// 重试，且不受每节点自动重试预算限制；事件回合仍按证据分级。
+	UserRequested     bool                   `json:"user_requested,omitempty"`
 	RunID             string                 `json:"run_id"`
 	TaskID            string                 `json:"task_id"`
 	TaskStatus        string                 `json:"task_status,omitempty"`

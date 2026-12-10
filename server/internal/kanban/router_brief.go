@@ -48,10 +48,10 @@ type SituationBrief struct {
 	LatestRun        *RouterBriefRun       `json:"latest_run,omitempty"`
 	// Delivery 是服务端算出的「这条留言现在能投给谁」，Router 不需要自己把
 	// active_execution / waiting_user_nodes / failed_nodes 拼起来再做判断。
-	Delivery *RouterBriefDelivery `json:"delivery,omitempty"`
-	Workflows        []RouterBriefWorkflow `json:"workflows,omitempty"`
-	Limits           RouterBriefLimits     `json:"limits"`
-	PolicyHints      []string              `json:"policy_hints,omitempty"`
+	Delivery    *RouterBriefDelivery  `json:"delivery,omitempty"`
+	Workflows   []RouterBriefWorkflow `json:"workflows,omitempty"`
+	Limits      RouterBriefLimits     `json:"limits"`
+	PolicyHints []string              `json:"policy_hints,omitempty"`
 	// 运行期事件回合的三段证据（Plan 2026-11-18，R1 T8）。用户留言回合保持 nil。
 	Event    *RouterBriefEvent    `json:"event,omitempty"`
 	Evidence *RouterBriefEvidence `json:"evidence,omitempty"`
@@ -240,6 +240,17 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 			rs.attachCompletionBrief(ctx, store, brief, *trigger.Event)
 		}
 		brief = capSituationBrief(brief)
+	} else if trigger.Kind == RouterTriggerUserMessage && config.Supervision.Normalized().Mode != RouterSupervisionOff {
+		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位，并标记
+		// UserRequested。用户的明确指令可以重试 uncertain / 被重启冻结的 cancelled
+		// 节点；没有这一块，router_retry_node 会以「本回合没有监管块」直接拒绝。
+		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
+			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
+				obs.UserRequested = true
+				brief.Supervision = obs
+				brief = capSituationBrief(brief)
+			}
+		}
 	}
 	return brief, nil
 }
