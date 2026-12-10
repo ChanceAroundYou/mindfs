@@ -161,13 +161,18 @@ func humanGateNodeName(payloadJSON string) string {
 // attachLatestAttention 取每个任务最新一条非 hidden、需要用户动作的提醒。
 // 存量行没有 severity，原样透传空串，让前端唯一的归一口径（attentionSeverityColor）
 // 决定颜色；class 为空也按 needs_you 处理。诊断层只进详情页折叠，不出卡片。
+//
+// 完成证据行（completionEvidenceIDPrefix）即使存量数据里 class 为空也一律跳过：
+// 它的正文带着完整 result_summary，而卡片已由 result_summary 呈现同一段摘要。
+// 这里只改默认投影，不改写、不迁移历史行。
 func (s *TaskStore) attachLatestAttention(ctx context.Context, tasks []Task) {
-	index, placeholders, args := taskPlaceholders(tasks, 1)
-	args = append(args, ActivityTypeAttention, ActivityClassNeedsYou)
+	index, placeholders, args := taskPlaceholders(tasks, 3)
+	args = append(args, ActivityTypeAttention, ActivityClassNeedsYou, completionEvidenceIDPrefix+"%")
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, body, severity, created_at FROM task_activities
 		 WHERE task_id IN (`+strings.Join(placeholders, ",")+`)
 		   AND type = ? AND hidden = 0 AND (class = '' OR class = ?)
+		   AND id NOT LIKE ?
 		 ORDER BY created_at DESC, rowid DESC`, args...)
 	if err != nil {
 		log.Printf("[kanban] attach latest attention: %v", err)

@@ -177,6 +177,8 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 			if s.taskRuntimeLive(ctx, store, task.ID, "") {
 				s.markTaskRuntimeRunning(ctx, store, task.ID)
 			}
+			// 现场已恢复：清掉上一轮停摆的退避，下一次中断重新从基础间隔开始。
+			_ = routerStore.clearRouterHealthProbesForTask(ctx, rootID, task.ID)
 			continue
 		case taskHealthStalledTurn:
 			kind = RouterEventTurnStalled
@@ -207,6 +209,9 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 				payload["last_report_at"] = in.LastReportAt.UTC().Format(routerTimeLayout)
 			}
 		default:
+			// 健康/终态/水位未知：停摆现场已解除（或从来不是可证实的停摆），
+			// 清掉退避，避免下一次独立中断被旧的退避窗口推迟。
+			_ = routerStore.clearRouterHealthProbesForTask(ctx, rootID, task.ID)
 			continue
 		}
 		raw, err := json.Marshal(payload)
@@ -219,6 +224,23 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 		}
 		if runID, _ := payload["run_id"].(string); strings.TrimSpace(runID) != "" {
 			ref = runID
+		}
+		// 巡检事件是「只读核查」的投影：同一中断按持久化退避重复核查，不每拍
+		// 都写一条新状态。心跳有自己的固定锚点，不参与退避。
+		var probe routerProbeState
+		probeGated := kind == RouterEventTurnStalled || kind == RouterEventTaskOrphaned
+		if probeGated {
+			state, due, err := routerStore.routerProbeDue(ctx, rootID, routerProbeKeyHealth(kind, ref), now)
+			if err != nil {
+				return produced, err
+			}
+			if !due {
+				continue
+			}
+			state.TaskID = task.ID
+			state.Kind = string(kind)
+			state.TargetRef = ref
+			probe = state
 		}
 		instanceKey := routerEventHealthInstanceKey(kind, ref, now)
 		if kind == RouterEventTurnHeartbeat {
@@ -240,6 +262,11 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 		}
 		if inserted {
 			produced = append(produced, event)
+			if probeGated {
+				if err := routerStore.recordRouterProbe(ctx, probe, now); err != nil {
+					return produced, err
+				}
+			}
 		}
 	}
 	return produced, nil

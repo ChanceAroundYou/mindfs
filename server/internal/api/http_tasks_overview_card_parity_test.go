@@ -34,9 +34,10 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		filepath.Join("..", "..", "..", "web", "src", "components", "task", "TaskCardRows.tsx"),
 		filepath.Join("..", "..", "..", "web", "src", "app", "appTask.ts"),
 		filepath.Join("..", "..", "..", "web", "src", "components", "task", "taskCardActions.ts"),
-		// Router 提问角标的字段读取在纯函数模型里（与 routerAlertModel 同构），
-		// 卡片只调函数，不直接写 task.router_ask。
+		// Router 角标的字段读取在纯函数模型里（与 routerAlertModel 同构），
+		// 卡片只调函数，不直接写 task.router_ask / task.latest_attention。
 		filepath.Join("..", "..", "..", "web", "src", "components", "task", "routerAskModel.ts"),
+		filepath.Join("..", "..", "..", "web", "src", "components", "task", "taskTodoModel.ts"),
 	}
 	srcs := make([]string, 0, len(sources))
 	for _, path := range sources {
@@ -90,6 +91,7 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		WorkflowRetryable: true,
 		CreatedAt:         time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 		UpdatedAt:         time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
+		CompletedAt: "2026-10-03T00:00:00Z",
 		ArchivedAt:    "2026-11-18T00:00:00Z",
 		WorktreeBuilt: true,
 		WorktreePath:  "/tmp/worktree/task_parity",

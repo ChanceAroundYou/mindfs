@@ -190,6 +190,17 @@ func (c *WorkflowRelayClient) Delete(ctx, WorkflowDeleteRequest) error
 go test ./server/internal/kanban/... ./server/internal/api/...
 ```
 
+**实现状态（2026-12-10 独立复核）**：已实现。三库分离与同步隔离有测试钉住
+（`TestExportForSyncExcludesLocalAndMirrorStores`）；worker 本地 CRUD 只写
+`workflows.local.json`；`draft-rN` 执行与降级条件符合计划。
+
+复核发现的偏差（已修，Scope: G-WJ）：G-WZ 把 `patch/validate`、`patch/apply` 加入
+worker 本地路径白名单时，两个 handler 仍用 `workflowStore`（控制面库），worker 上表现为
+本地草稿 404、`patch/apply` 反而写控制面 `workflows.json`。改为 `workflowWriteStore`，
+新增 `TestWorkerWorkflowPatchValidateReadsLocalDraft`、
+`TestWorkerWorkflowPatchApplyWritesLocalDraft`（RED: 404 / 未落到 local；GREEN: 422 校验路径
+与 local r1→r2，且控制面文件字节不变）。
+
 ## Task 2（P2）：主控发布接口 + 审计 + 墓碑删除
 
 **范围**：relay 鉴权的发布/删除/目录接口；主控 `AppendPublishedVersion`（幂等）；
@@ -223,6 +234,26 @@ go test ./server/internal/kanban/... ./server/internal/api/...
 go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
 ```
 
+**实现状态（2026-12-10 独立复核）**：已实现。relay 四要素（role/token/签名/nonce）由
+`verifyRelayRequest` + 按实例 token 校验；`body_sha256` 与消息体比对；实例头只作索引。
+`AppendPublishedVersion` 按 `(WorkflowID, RequestID)` 幂等，超时重试不会追加第二个版本；
+远端发布不触碰主控人工草稿（`TestAppendPublishedVersionDoesNotOverwriteManualDraft`）。
+
+复核发现的偏差（已修，Scope: G-WK）：
+
+1. `DeletePublishedWorkflow` 只校验请求节点是请求里点名版本的发布者，未校验该版本是当前
+   最新版本：发布过旧版本的节点可以点名自己的旧版，删掉后来接手节点的新版本。增加
+   `latestVersionLocked` 比较，测试 `TestWorkflowRelayDeleteRejectsStaleLatestVersion`
+   （RED: 200 且 :v2 被删；GREEN: 403 且 :v2 保留）。
+2. `CreateDraft` 无条件把 `NextSeq[id]` 置 1，墓碑后以同 id 重建草稿会把版本号复位到 `:v1`，
+   与「`NextSeq` 只前进、编号不复用」冲突。改为仅在 `< 1` 时初始化；测试
+   `TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing`
+   （RED: 重建后发布得 `:v1`；GREEN: 得 `:v2`）。
+
+未修（非本次 diff，记录备查）：`activity_route_reply.go` 的 `resolveRouteWorkflowVersion`
+在同时给出 `workflow_id` 与不存在的 `version_id` 时会静默回落到最新版本，与 P3 的
+specified 失败语义不一致；该函数自规划提交以来未被本分支修改，不在 G-WJ/WK/WL 范围。
+
 ## Task 3（P3）：按需拉取 + 自动选择
 
 **范围**：`WorkflowRemoteSource` 端口；目录拉取（60s TTL）；版本/可用列表 miss 时拉取；
@@ -248,6 +279,14 @@ go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal
 go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
 make check-upstream
 ```
+
+**实现状态（2026-12-10 独立复核）**：已实现，未发现偏差。空库 + 假远端的拉取、TTL、
+`available` 自动选择、`specified` 可见失败、`empty` 仅在没有库时降级直连均有测试
+（`workflow_pull_through_test.go`）；镜像记录不进入 `ExportForSync`。
+
+`make check-upstream` 在本次复核工作区因另一份计划的未提交占位组 G-XN
+（`~/.claude/plans/expressive-puzzling-nova.md`，与本计划无关）而变红；
+G-WJ/G-WK/G-WL 三组的 files/tests/anchors 均完整，锚点在修复后仍可命中。
 
 ## 非目标（P4 另排）
 
@@ -277,3 +316,109 @@ make check-upstream
 6. 降级语义：specified 失败是否可见；empty 降级是否只发生在确实没有库时。
 7. 删除：确认、权限、墓碑、`NextSeq`、同步 remove 是否闭环。
 8. 回滚面：worker 上旧的手工 `workflows.json` 是否仍可执行；主控既有 API 是否零行为变化。
+
+## 实施记录（2026-12-10 收尾）
+
+**结论**：P1–P3 已实现并完成独立复核，三处缺陷按 RED→GREEN 修复并补测试。已提交态
+（HEAD `99cd41bd`）通过 `go test` 三包与 `check-upstream` 门禁；未 push、未部署、未重启。
+当前共享工作区另有在飞计划的未提交改动，直跑门禁会红，与本计划无关（见「测试结果」）。
+
+### 改动文件
+
+按 Scope 归并（含测试）：
+
+- **kanban（P1/P2/P3）**：`activity_service.go`、`activity_service_ports.go`、
+  `activity_service_turns.go`、`activity_service_workflow.go`、`service.go`、
+  `service_activities.go`、`service_activity_broadcast.go`、`workflow_remote.go`、
+  `workflow_store.go`、`workflow_store_remote.go`、`workflow_store_sync.go`、
+  `workflow_types.go`；测试 `activity_service_worker_fallback_test.go`、
+  `workflow_local_draft_dispatch_test.go`、`workflow_local_store_test.go`、
+  `workflow_pull_through_test.go`、`workflow_pull_tombstone_test.go`、
+  `workflow_store_sync_test.go`、`workflow_store_tombstone_test.go`。
+- **api（P1/P2/P3）**：`appcontext.go`、`http_nodes.go`、`http_routes.go`、
+  `http_workflow_agent.go`、`http_workflow_relay.go`、`http_workflows.go`、
+  `http_workflows_relay_publish.go`、`http_workflows_task.go`、
+  `http_workflows_worker.go`；测试 `http_workflows_worker_patch_test.go`、
+  `http_workflows_worker_pull_test.go`、`http_workflows_worker_test.go`、
+  `http_workflows_worker_tombstone_test.go`、`http_workflows_worker_publish_test.go`、
+  `workflow_relay_publish_test.go`、`workflow_relay_delete_test.go`。
+- **controlsync（P2/P3）**：`domain_workflows.go`、`workflow_client.go`；测试
+  `domain_workflows_test.go`、`workflow_client_test.go`。
+- **app（P1/P2/P3）**：`server.go`、`workspace.go`、`workspace_build.go`、
+  `workspace_relay_config.go`、`workflow_relay.go`。
+- **docs / 登记**：`AGENTS.md`、`docs/multi-node-control-plane.md`、
+  `docs/plans/README.md`、`docs/upstream-customizations.yaml`、本计划。
+
+### 三组 Scope 的提交
+
+- **G-WJ（P1）**：`e3215aba` feat(kanban) 本地工作流存储与草稿执行；`de2be429` feat(api)
+  本地 CRUD 与草稿版本解析；`9119282f` feat(app) 装配本地 store；`2ee860f2` docs 两层说明
+  与登记；`0315c5a9` docs 锚点对齐；复核修复 `ca695a8b` fix(api) patch 校验/应用改用本地库；
+  收口 `99cd41bd`。
+- **G-WK（P2）**：`2762008e` feat(kanban) 远端发布追加版本与墓碑删除；`a8580ed4`
+  feat(controlsync) relay 客户端与墓碑同步；`41cf4c65` feat(api) relay 发布/删除接口与
+  worker 转发；`ee925678` feat(app) 装配 relay 客户端；`435b46f7`、`69218364` docs
+  登记/锚点；复核修复 `b8444cf1` fix(kanban) 墓碑后 `NextSeq` 不回退、`aa0051b6`
+  fix(kanban) 删除只允许当前最新版本发布者。
+- **G-WL（P3）**：`6ee6836a` feat(kanban) 按需拉取与 miss 回源；`2bd7d965`
+  feat(controlsync) 拉取端口；`f469480f` feat(api) 列表/版本详情 miss 回源；`70f46b1d`
+  feat(app) 装配拉取器；`b500abc2` docs 登记/锚点；`86700733` feat(kanban) 应用墓碑并清理
+  镜像/存量缓存；`24c00b20` feat(api) 主控目录下发墓碑；`143aa0b7` perf(kanban) 墓碑清理
+  按库批量；`ed7a701e` fix(go) 500 行硬线拆分。
+
+### 测试结果（真实输出）
+
+在 HEAD `99cd41bd` 的独立 worktree 重跑：
+
+```bash
+go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
+# ok   mindfs/server/internal/kanban          385.273s   （整包重跑；首次合跑有两例抖动）
+# ok   mindfs/server/internal/api              72.320s
+# ok   mindfs/server/internal/api/usecase      34.357s
+# ok   mindfs/server/internal/controlsync     （cached）
+go run ./scripts/check-upstream
+# ✓ 全部通过：3524 个 delta 文件被 562 组完整覆盖
+git diff --check
+# exit 0
+```
+
+首次整包运行时 `TestRecoveryDelayedOldRunEventKeepsNewRun` 与
+`TestRouterRouteRunWorkflowStartsRunWithPlaceholder` 失败；两例单跑均通过，随后整包重跑
+通过。符合既有 sqlite/TempDir 合跑抖动的已知现象。
+
+在共享工作区 `task-182`（含另一份计划的未提交改动）直跑时：
+
+- `go test ...`：`kanban`（388.898s）、`api/usecase`、`controlsync` 通过；
+  `server/internal/api` 红于 `TestAllGoFilesStayBelowTheHardLine` ——
+  `server/app/workspace.go` 为 506 行（HEAD 为 491 行），超出部分来自未提交的
+  `parallelBranchLimit` 接线。
+- `go run ./scripts/check-upstream`：8 处红 —— 5 个未提交占位组
+  `G-XN/G-XS/G-XT/G-XU/G-XV`（「WIP — 待填写」），3 个锚点失配
+  `G-MB/G-NF/G-PG`（`server/app/server.go` 新增字段触发 gofmt 对齐，锚点空格多一位）。
+  同一 HEAD 上述门禁全部通过。
+- `git diff --check`：exit 0。
+
+### 计划偏差
+
+1. **G-WJ**：worker 的 `patch/validate|apply` 曾取控制面库，worker 上本地草稿 404、
+   `patch/apply` 反而写 `workflows.json`。已改为 `workflowWriteStore`；测试
+   `TestWorkerWorkflowPatchValidateReadsLocalDraft`、
+   `TestWorkerWorkflowPatchApplyWritesLocalDraft`（RED: 404／未落到 local；GREEN: 422
+   校验路径与 local r1→r2，且控制面文件字节不变）。
+2. **G-WK**：`DeletePublishedWorkflow` 曾只校验请求节点是点名版本的发布者，旧版发布者可
+   删掉别人接手的最新版。已增加与 `latestVersionLocked` 的一致校验；测试
+   `TestWorkflowRelayDeleteRejectsStaleLatestVersion`（RED: 200 且 `:v2` 被删；GREEN: 403
+   且 `:v2` 保留）。
+3. **G-WK**：`CreateDraft` 曾无条件把 `NextSeq` 置 1，墓碑后以同 id 重建草稿会回到 `:v1`。
+   已改为仅 `< 1` 时初始化；测试 `TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing`
+   （RED: 重建后发布得 `:v1`；GREEN: 得 `:v2`）。
+4. **P3**：未发现偏差。
+
+### 未覆盖项
+
+- P4（worker 网页本地草稿管理 UI、控制面到 worker 的后台增量复制、worker 间协作、
+  账户级隔离）按计划非目标。
+- `server/internal/kanban/activity_route_reply.go` 的 `resolveRouteWorkflowVersion` 在同时
+  给出 `workflow_id` 与不存在的 `version_id` 时会静默回落到最新版本，与 P3 的 specified
+  失败语义不一致；该文件自规划提交以来未被本分支修改，不属于 G-WJ/WK/WL，记录备查。
+- 未 push、未部署、未重启；线上与多节点行为未验证。

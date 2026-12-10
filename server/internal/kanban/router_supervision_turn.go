@@ -4,15 +4,20 @@ import (
 	"context"
 	"log"
 	"strings"
+	"time"
 )
 
-// stopSupervisionForUser 是「监管预算用尽」的收场动作（2026-11-20 用户裁定：
-// 停 waiting_user，由用户接手）。它做三件事，缺一不可：
-//   - 决策标 rejected 并带上原因（账本里能查到为什么没重试）；
-//   - 写一条可见系统行，让用户看到「机器已经停手」而不是任务无声停在失败态；
-//   - 把仍停在失败态的任务放回 waiting_user（取消/已完成不复活）。
+// stopSupervisionForUser 是「监管写动作预算用尽」的内部收场动作（名字沿用历史锚点；
+// T2 起语义已改为「内部暂停」）。它只做两件事：
+//   - 决策标 rejected 并带上原因（账本里能查到为什么没执行写动作）；
+//   - 把「预算暂停」这一事实落库（同任务幂等去重），供跨重启恢复与重复耗尽去重。
 //
-// 事件标 done 而不是 failed：预算用尽是一次正常的收尾，不是执行失败；failed
+// 它**不再**把任务投影成 waiting_user、不再写 attention/ask、不再请求用户批准：
+// 预算用尽是资源保护，不是业务决定，也不是模型犯错。任务保持既有管理状态，继续由
+// 低频只读核查观察；预算窗口恢复后回到既有授权与幂等路径重新评估，不扩权。
+// 写动作上限、direct retry cap、quota hold 等保护都在校验侧独立生效，与此处无关。
+//
+// 事件标 done 而不是 failed：预算用尽是一次正常的内部暂停，不是执行失败；failed
 // 会让启动对账/重扫把它当成「这一轮没处理完」再拉起来。
 func (rs *RouterService) stopSupervisionForUser(ctx context.Context, decision *RouterDecision, eventID, reason string) {
 	if rs == nil || rs.store == nil || decision == nil {
@@ -26,32 +31,15 @@ func (rs *RouterService) stopSupervisionForUser(ctx context.Context, decision *R
 	rs.broadcast(decision)
 
 	reason = strings.TrimSpace(reason)
-	activity := &TaskActivity{
-		ID: "supervision-budget:" + decision.ID, TaskID: decision.TaskID, RootID: decision.RootID,
-		Type: ActivityTypeAttention, Author: "system", Role: "system",
-		Status: ActivityStatusCompleted,
-		// 预算用尽只是停止自动重试，任务仍可手动继续：warning。
-		Severity: ActivitySeverityWarning,
-		Body:     "监管动作预算已用尽（" + reason + "）。这一轮不再自动重试，任务停在待审核；确认后可以手动重试节点或结束任务。",
+	pause := supervisionBudgetPause{
+		RootID:   decision.RootID,
+		TaskID:   decision.TaskID,
+		PauseKey: supervisionBudgetPauseKey(decision.TaskID),
+		Kind:     string(decision.TriggerKind),
+		Reason:   reason,
 	}
-	store := rs.taskStore()
-	if store != nil {
-		created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, activity)
-		if err != nil {
-			log.Printf("[router/coordinate] supervision.notice.error task=%s err=%v", decision.TaskID, err)
-		} else if created {
-			rs.service.broadcastWorkflowActivity(ctx, store, activity, true, nil)
-		}
-		if task, err := store.GetTask(ctx, decision.TaskID); err == nil {
-			switch task.Status {
-			case StatusWaitingUser, StatusCancelled, StatusSuccess:
-				// 已是待审核 / 终态：不改任务行。
-			default:
-				if err := store.UpdateTaskStatus(ctx, decision.TaskID, StatusWaitingUser, false); err != nil {
-					log.Printf("[router/coordinate] supervision.waiting_user.error task=%s err=%v", decision.TaskID, err)
-				}
-			}
-		}
+	if err := rs.store.recordSupervisionBudgetPause(ctx, pause, time.Now().UTC()); err != nil {
+		log.Printf("[router/coordinate] supervision.budget_pause.error task=%s err=%v", decision.TaskID, err)
 	}
 	rs.completeCoordinatedEvent(ctx, eventID, RouterEventDone, "supervision_budget_exhausted: "+reason)
 }

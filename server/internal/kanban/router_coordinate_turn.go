@@ -408,7 +408,7 @@ func (rs *RouterService) finishCoordinateEventTurn(
 		}
 		rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
 		if isSupervisionBudgetError(validationErr) {
-			// 预算用尽不是模型犯错：停手、告知用户、把任务放回待审核。
+			// 预算用尽是一次内部暂停，不是业务决策：记录可恢复状态，不产生用户待办。
 			rs.stopSupervisionForUser(ctx, decision, event.ID, errText)
 			return
 		}

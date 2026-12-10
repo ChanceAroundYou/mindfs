@@ -144,6 +144,38 @@ func TestDeletePublishedWorkflowRequiresConfirmAndOwner(t *testing.T) {
 	}
 }
 
+// 删除写墓碑后，重新建草稿再发布不得复用旧版本号：墓碑保留 NextSeq 的
+// 唯一意义就在这里。CreateDraft 不能把这个游标重置回 1。
+func TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing(t *testing.T) {
+	ctx := context.Background()
+	s := newWorkflowStore(t.TempDir())
+	draft, err := s.CreateDraft(ctx, "wf-reuse", "", "human", wfDef(wfNode("a", NodeKindAgent)))
+	if err != nil {
+		t.Fatalf("CreateDraft: %v", err)
+	}
+	first, err := s.PublishDraft(ctx, "wf-reuse", draft.Revision, "human")
+	if err != nil {
+		t.Fatalf("PublishDraft: %v", err)
+	}
+	if first.Version != "wf-reuse:v1" {
+		t.Fatalf("first publish = %q, want wf-reuse:v1", first.Version)
+	}
+	if err := s.DeleteWorkflow(ctx, "wf-reuse"); err != nil {
+		t.Fatalf("DeleteWorkflow: %v", err)
+	}
+	again, err := s.CreateDraft(ctx, "wf-reuse", "", "human", wfDef(wfNode("a", NodeKindAgent)))
+	if err != nil {
+		t.Fatalf("re-create draft: %v", err)
+	}
+	second, err := s.PublishDraft(ctx, "wf-reuse", again.Revision, "human")
+	if err != nil {
+		t.Fatalf("re-publish: %v", err)
+	}
+	if second.Version != "wf-reuse:v2" {
+		t.Fatalf("re-publish version = %q, want wf-reuse:v2 (NextSeq must not reset)", second.Version)
+	}
+}
+
 func TestRemoveForSyncPreservesNextSeq(t *testing.T) {
 	ctx := context.Background()
 	s := newWorkflowStore(t.TempDir())

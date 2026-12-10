@@ -203,7 +203,10 @@ func (s *WorkflowStore) CreateDraft(ctx context.Context, workflowID, rootID, aut
 	graph.RootID = rootID
 	d := &WorkflowDraft{WorkflowID: workflowID, Revision: "r1", Graph: graph, Author: author, UpdatedAt: s.nowT()}
 	f.Drafts[workflowID] = d
-	f.NextSeq[workflowID] = 1
+	// NextSeq 只前进：墓碑删除后重建同 id 草稿时，版本号不得回退复用。
+	if f.NextSeq[workflowID] < 1 {
+		f.NextSeq[workflowID] = 1
+	}
 	if err := s.saveLocked(f); err != nil {
 		return WorkflowDraft{}, err
 	}

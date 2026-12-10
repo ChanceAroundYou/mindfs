@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+// completionEvidenceIDPrefix 标记「完成证据」系统行的确定性 ID 前缀。
+// 该行正文里带着完整 result_summary，只作为详情页/审计证据折叠展示；
+// 默认卡片投影（latest_attention）必须跳过它，避免同一段摘要出现两次。
+const completionEvidenceIDPrefix = "completion-evidence:"
+
 // complete_task 的应用路径（Plan 2026-11-20 Task 5）。
 //
 // Router 的 complete_task 只是意图；这里在应用阶段重新求值完成契约：
@@ -146,7 +151,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 		body = "任务收尾：" + summary
 	}
 	row := &TaskActivity{
-		ID:               "completion-evidence:" + decisionID,
+		ID:               completionEvidenceIDPrefix + decisionID,
 		TaskID:           task.ID,
 		RootID:           task.RootID,
 		Type:             ActivityTypeAttention,
@@ -154,6 +159,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 		Role:             "system",
 		Status:           ActivityStatusCompleted,
 		Severity:         ActivitySeverityInfo,
+		Class:            ActivityClassDiagnostic,
 		Body:             body,
 		RouterDecisionID: decisionID,
 	}

@@ -164,3 +164,82 @@ func TestStartupRecoveryRequeueKeepsReplyRunning(t *testing.T) {
 		t.Fatalf("这一轮还会继续跑，回复不能被结算，got %q", activity.Status)
 	}
 }
+
+// 已被启动对账标成 unknown 的节点不能被自动扫描重放：重启后唯一允许的动作是
+// 按持久化退避做只读核查（事件表/回复/工作区证据），间隔逐步拉长，重启不重置。
+func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-probe-unknown", "run-probe-unknown", WorkflowDefinition{
+		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
+	})
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-probe-unknown")
+	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	fresh, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	if err != nil {
+		t.Fatalf("WorkflowNodeRunByID: %v", err)
+	}
+	if fresh.Status != NodeRunUnknown {
+		t.Fatalf("node run status = %q, want unknown", fresh.Status)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	probeKey := routerProbeKeyUnknownNode(nr.ID)
+	attempts := func(s *TaskStore) int {
+		t.Helper()
+		st, _, err := NewRouterStore(s.db).routerProbeDue(ctx, root.ID, probeKey, time.Time{})
+		if err != nil {
+			t.Fatalf("routerProbeDue: %v", err)
+		}
+		return st.Attempts
+	}
+	assertStillUnknown := func(s *TaskStore) {
+		t.Helper()
+		rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+		if err != nil {
+			t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		}
+		if len(rows) != 1 || rows[0].Status != NodeRunUnknown {
+			t.Fatalf("自动核查不得重放/新增节点：%+v", rows)
+		}
+	}
+
+	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now); err != nil {
+		t.Fatalf("recheck: %v", err)
+	}
+	if got := attempts(store); got != 1 {
+		t.Fatalf("attempts after first recheck = %d, want 1", got)
+	}
+	assertStillUnknown(store)
+
+	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(time.Minute)); err != nil {
+		t.Fatalf("recheck inside window: %v", err)
+	}
+	if got := attempts(store); got != 1 {
+		t.Fatalf("attempts inside the first window = %d, want 1 (backoff)", got)
+	}
+
+	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(6*time.Minute)); err != nil {
+		t.Fatalf("recheck at next-check: %v", err)
+	}
+	if got := attempts(store); got != 2 {
+		t.Fatalf("attempts after second window = %d, want 2", got)
+	}
+	assertStillUnknown(store)
+
+	// 重启：退避来自库，新 Service 不能在窗口内重置并再核查一次。
+	svc2 := NewService(testRoots{root: root})
+	store2, err := svc2.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("restart task store: %v", err)
+	}
+	t.Cleanup(func() { _ = store2.Close() })
+	if err := svc2.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(7*time.Minute)); err != nil {
+		t.Fatalf("recheck after restart: %v", err)
+	}
+	if got := attempts(store2); got != 2 {
+		t.Fatalf("attempts after restart = %d, want 2 (backoff must persist)", got)
+	}
+	assertStillUnknown(store2)
+}

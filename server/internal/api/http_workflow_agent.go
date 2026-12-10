@@ -130,7 +130,7 @@ func respondWorkflowRunConflict(w http.ResponseWriter, revision int) {
 }
 
 func (h *HTTPHandler) handleWorkflowDraftPatchValidate(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}
@@ -168,7 +168,7 @@ func (h *HTTPHandler) handleWorkflowDraftPatchValidate(w http.ResponseWriter, r 
 }
 
 func (h *HTTPHandler) handleWorkflowDraftPatchApply(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
+	s, ok := h.workflowWriteStore(w)
 	if !ok {
 		return
 	}

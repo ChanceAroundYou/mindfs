@@ -138,8 +138,10 @@ func TestSupervisionOnRefusesRetryForUncertainFailure(t *testing.T) {
 	}
 }
 
-// 行为：预算用尽不再重试，任务停在 waiting_user 并留一条可见系统说明。
-func TestSupervisionOnBudgetExhaustedStopsAtWaitingUser(t *testing.T) {
+// 行为（T2）：预算用尽不再自动重试，也**不再**把任务投影成 waiting_user 或写
+// attention/ask。任务保持既有失败态（这里是真实业务失败），写动作保护仍生效
+// （不产生 attempt 4），暂停事实落库供重启恢复与重复耗尽去重。
+func TestSupervisionOnBudgetExhaustedPausesInternally(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
 		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"error": "503 Service Unavailable"}})
@@ -160,19 +162,26 @@ func TestSupervisionOnBudgetExhaustedStopsAtWaitingUser(t *testing.T) {
 		t.Fatal("budget-exhausted turn still created attempt 4")
 	}
 	task := f.task(t, "task-1")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	if task.Status == StatusWaitingUser {
+		t.Fatal("budget exhaustion must NOT project the task into waiting_user")
+	}
+	if task.Status != StatusFail {
+		t.Fatalf("task status = %q, want the pre-existing fail state preserved", task.Status)
 	}
 	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
 	must(t, err, "List activities")
-	found := false
 	for _, act := range acts {
-		if act.Role == "system" && strings.Contains(act.Body, "监管") {
-			found = true
+		if act.Type == ActivityTypeAttention && (strings.Contains(act.Body, "监管") || strings.Contains(act.Body, "预算")) {
+			t.Fatalf("budget exhaustion wrote a user-visible attention line: %+v", act)
 		}
 	}
-	if !found {
-		t.Fatalf("no visible system row explaining the exhausted budget: %+v", acts)
+	active, err := NewRouterStore(f.store.db).supervisionBudgetPauseActive(
+		context.Background(), f.root.ID, supervisionBudgetPauseKey("task-1"))
+	if err != nil {
+		t.Fatalf("supervisionBudgetPauseActive: %v", err)
+	}
+	if !active {
+		t.Fatal("run budget pause fact was not persisted")
 	}
 }
 
