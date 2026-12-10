@@ -271,9 +271,9 @@ func TestRouterValidateMatrix(t *testing.T) {
 		})
 	}
 
-	// deliver 只在唯一活动节点下合法。
+	// 多个活动节点时 deliver 必须显式指定目标或广播，不做隐式选择。
 	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "n1"}, {NodeID: "n2"}}
-	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "exactly one active node") {
+	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionDeliver, Body: "x", Seq: 0}}, config); err == nil || !strings.Contains(err.Error(), "node_id or broadcast") {
 		t.Fatalf("deliver with two active nodes: %v", err)
 	}
 }

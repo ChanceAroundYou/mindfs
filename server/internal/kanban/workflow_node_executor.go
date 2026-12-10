@@ -76,6 +76,9 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 		Effort:      str("effort"),
 		FastService: str("fast_service"),
 	}
+	if isWorkflowHarnessDefault(p.Model) {
+		p.Model = workflowModelDefault
+	}
 	if plan, ok := node.Params["plan_mode"].(bool); ok {
 		p.PlanMode = plan
 	}

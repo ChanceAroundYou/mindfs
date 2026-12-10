@@ -126,15 +126,18 @@ export function WorkflowNodeInspector({
         {selected.kind === "agent" && agents.length > 0 ? (
           <AgentSelector
             agent={String(selected.params?.agent ?? "claude")}
-            model={String(selected.params?.model ?? "sonnet")}
+            model={String(selected.params?.model ?? "")}
             mode=""
             effort=""
             fastService=""
             agents={agents}
             compact
+            allowDefaultModel
             onAgentChange={(agent, model) => {
               const updates: Record<string, any> = { agent };
-              if (model) updates.model = model;
+              // 选择器用空串表示「默认模型」；写回时必须落成显式哨兵，
+              // 否则空值会被执行层读成「继承 workflow 默认模型」。
+              updates.model = model || "default";
               patchSelected({ params: { ...selected.params, ...updates } });
             }}
             onModeChange={() => {}}

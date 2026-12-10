@@ -136,6 +136,11 @@ func withCustomModels(models []agenttypes.ModelInfo, custom []string) []agenttyp
 }
 
 func validateModelAgainstModels(agentName, model string, models []agenttypes.ModelInfo) error {
+	// default 是「交给 harness 自动选」的通用哨兵，不是具体模型；目录里没有
+	// 对应条目并不代表 harness 不支持它。
+	if strings.EqualFold(strings.TrimSpace(model), "default") {
+		return nil
+	}
 	isClaude := strings.EqualFold(agentName, "claude")
 	if isClaude {
 		model = canonicalClaudeModelForValidate(model)

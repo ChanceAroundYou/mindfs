@@ -172,7 +172,7 @@ func TestDeliverTargetRejectsRunningNodeWithoutSession(t *testing.T) {
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	env := &routerToolEnv{brief: brief, store: store}
-	err := env.deliverTargetError()
+	err := env.deliverTargetError("", false)
 	if err == nil || !strings.Contains(err.Error(), "还没有会话") {
 		t.Fatalf("deliverTargetError = %v, want a clear no-session refusal", err)
 	}

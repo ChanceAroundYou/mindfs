@@ -352,7 +352,7 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
       </div>
 
       {openLoop ? (
-        <WorkflowLoopCanvas loop={openLoop} onChange={replaceNode} onBack={() => setOpenLoopId("")} />
+        <WorkflowLoopCanvas loop={openLoop} agents={agents} onChange={replaceNode} onBack={() => setOpenLoopId("")} />
       ) : (
         <>
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

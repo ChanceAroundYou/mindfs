@@ -18,6 +18,25 @@ func TestWorkflowAgentProfileNodeModelWinsOverDefaults(t *testing.T) {
 	}
 }
 
+// 显式 default 必须压过 workflow 固定默认：它表示交给 harness 自动选，
+// 不是继承 defaults.model。
+func TestWorkflowAgentProfileExplicitDefaultOverridesWorkflowDefault(t *testing.T) {
+	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}}
+	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"model": "default"}}
+	if got := def.AgentProfileFor(node).Model; got != workflowModelDefault {
+		t.Fatalf("model = %q, want the explicit harness default to win", got)
+	}
+}
+
+// 大小写与空白变体统一成同一个哨兵，避免 UI 传出 "Default" 时被当成未知模型。
+func TestWorkflowAgentProfileNormalizesDefaultSentinel(t *testing.T) {
+	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}}
+	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"model": " Default "}}
+	if got := def.AgentProfileFor(node).Model; got != workflowModelDefault {
+		t.Fatalf("model = %q, want %q", got, workflowModelDefault)
+	}
+}
+
 func TestWorkflowAgentProfileFallsBackToWorkflowDefault(t *testing.T) {
 	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}}
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}}
@@ -145,6 +164,68 @@ func TestRunWorkflowNodeAttemptKeepsNodeModelOnTheRow(t *testing.T) {
 	}
 	if final.Model != "opus" {
 		t.Fatalf("node run model = %q, want the node param", final.Model)
+	}
+}
+
+// 显式 default 表示「交给 harness 自动选」：既不被 workflow 默认覆盖，
+// 落行也保留哨兵，运行视图与 Router 看到的是同一个决定。
+func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-model-sentinel-task", "wf-model-sentinel-run")
+	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
+	run.Graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
+	node.Params["model"] = "default"
+	run.Graph.Nodes = []WorkflowNode{node}
+
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
+	}
+	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 1, 1)
+	if err != nil {
+		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+	}
+	if final.Model != workflowModelDefault {
+		t.Fatalf("node run model = %q, want %q", final.Model, workflowModelDefault)
+	}
+}
+
+// 两档都没设时按 harness 全局默认执行：默认模型现在是合法执行档，
+// 不再被 guard 当成「缺数据」拒绝。
+func TestRunWorkflowNodeAttemptAllowsHarnessDefaultWithoutAnyTier(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-model-none-task", "wf-model-none-run")
+	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
+	run.Graph.Defaults = nil
+	run.Graph.Nodes = []WorkflowNode{node}
+
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+		t.Fatalf("RunWorkflowNodeAttempt with harness default: %v", err)
+	}
+}
+
+// Router 运行期 set_node_model 同样接受 default：落进图参数的是哨兵，下一次
+// attempt 按 harness 自动默认执行，而不是被旧 guard 拒绝。
+func TestSetWorkflowNodeModelForRouterAcceptsHarnessDefault(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-default", "run-model-default", twoAgentGraph())
+	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	}
+	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "default", "交给 harness"); err != nil {
+		t.Fatalf("SetWorkflowNodeModelForRouter(default): %v", err)
+	}
+	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("WorkflowRunByID: %v", err)
+	}
+	node, ok := fresh.Graph.node("execute")
+	if !ok {
+		t.Fatal("execute node missing")
+	}
+	if model, _ := node.Params["model"].(string); model != workflowModelDefault {
+		t.Fatalf("model param = %q, want %q", model, workflowModelDefault)
 	}
 }
 

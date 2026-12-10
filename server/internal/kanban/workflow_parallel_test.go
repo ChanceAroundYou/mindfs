@@ -314,3 +314,83 @@ func assertNodeStates(t *testing.T, store *TaskStore, run *WorkflowRun, want map
 		}
 	}
 }
+
+// forkManyGraph 构造 start -> 每个子节点 -> join 的扇出图，用来测并发上限。
+// 子节点按传入顺序排布，就绪前沿也按图序返回（EngineReadyNodes 按 Nodes 迭代）。
+func forkManyGraph(children ...WorkflowNode) ([]WorkflowNode, []WorkflowEdge) {
+	start := WorkflowNode{ID: "start", Kind: NodeKindNotify, Params: map[string]any{"message": "开工"}}
+	join := WorkflowNode{ID: "join", Kind: NodeKindNotify, Params: map[string]any{"message": "汇合"}}
+	nodes := make([]WorkflowNode, 0, len(children)+2)
+	edges := make([]WorkflowEdge, 0, len(children)*2)
+	nodes = append(nodes, start)
+	for _, child := range children {
+		nodes = append(nodes, child)
+		edges = append(edges, WorkflowEdge{From: "start", To: child.ID}, WorkflowEdge{From: child.ID, To: "join"})
+	}
+	nodes = append(nodes, join)
+	return nodes, edges
+}
+
+func readOnlyBranches(ids ...string) []WorkflowNode {
+	nodes := make([]WorkflowNode, len(ids))
+	for i, id := range ids {
+		nodes[i] = readOnlyBranch(id)
+	}
+	return nodes
+}
+
+// assertReadyBatch 直接驱动 parallelReadyNodes，断言挑出的批次（按图序）。
+// 比端到端重叠计时更稳定：批次选取本身不依赖 goroutine 启动时序。
+func assertReadyBatch(t *testing.T, svc *Service, run *WorkflowRun, ready, want []string) {
+	t.Helper()
+	batch := svc.parallelReadyNodes(run, ready)
+	got := make([]string, len(batch))
+	for i, node := range batch {
+		got[i] = node.ID
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("batch = %v, want %v", got, want)
+	}
+}
+
+// 未显式配置上限时按默认值 4 取批：6 个只读就绪分支只取前 4 个。
+func TestParallelBranchesDefaultLimitCapsAtFour(t *testing.T) {
+	ready := []string{"a", "b", "c", "d", "e", "f"}
+	nodes, edges := forkManyGraph(readOnlyBranches(ready...)...)
+	_, svc, run := parallelBranchFixture(t, "wf-default-limit-task", "wf-default-limit-run", nodes, edges)
+	svc.SetParallelBranches(true)
+	assertReadyBatch(t, svc, run, ready, []string{"a", "b", "c", "d"})
+}
+
+// 显式配置大于 4 的上限时整批放行：6 个只读分支同批。
+func TestParallelBranchesConfiguredLimitAboveFour(t *testing.T) {
+	ready := []string{"a", "b", "c", "d", "e", "f"}
+	nodes, edges := forkManyGraph(readOnlyBranches(ready...)...)
+	_, svc, run := parallelBranchFixture(t, "wf-config-limit-task", "wf-config-limit-run", nodes, edges)
+	svc.SetParallelBranches(true)
+	svc.SetParallelBranchLimit(6)
+	assertReadyBatch(t, svc, run, ready, ready)
+}
+
+// 上限 0 表示不额外限流：整个就绪前沿同批取走。
+func TestParallelBranchesZeroLimitIsUncapped(t *testing.T) {
+	ready := []string{"a", "b", "c", "d", "e", "f"}
+	nodes, edges := forkManyGraph(readOnlyBranches(ready...)...)
+	_, svc, run := parallelBranchFixture(t, "wf-zero-limit-task", "wf-zero-limit-run", nodes, edges)
+	svc.SetParallelBranches(true)
+	svc.SetParallelBranchLimit(0)
+	assertReadyBatch(t, svc, run, ready, ready)
+}
+
+// 前沿里混入写节点时不取批（返回 nil），整批退回串行——即使上限调得很大。
+func TestParallelBranchesWriterFrontierStaysSerial(t *testing.T) {
+	children := append(readOnlyBranches("a", "b", "c", "d", "e"),
+		WorkflowNode{ID: "w", Kind: NodeKindAgent, Params: map[string]any{"prompt": "写 W"}})
+	nodes, edges := forkManyGraph(children...)
+	_, svc, run := parallelBranchFixture(t, "wf-writer-high-limit-task", "wf-writer-high-limit-run", nodes, edges)
+	svc.SetParallelBranches(true)
+	svc.SetParallelBranchLimit(8)
+	if batch := svc.parallelReadyNodes(run, []string{"a", "b", "c", "d", "e", "w"}); len(batch) != 0 {
+		t.Fatalf("batch = %v, writer frontier must stay serial", batch)
+	}
+}

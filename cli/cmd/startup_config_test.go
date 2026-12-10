@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
 )
 
 // writeConfig 在临时的 XDG 配置目录里放一份 config.json。
@@ -274,6 +273,44 @@ func TestWorkflowParallelBranchesConfigPrecedence(t *testing.T) {
 	}
 	if enabled {
 		t.Fatal("显式 flag（未打开）应胜出，却被文件里的 true 覆盖")
+	}
+}
+
+// 只读分支并发上限：config.json 覆盖默认 4；显式 flag 胜出；0 原样保留为不限流。
+func TestWorkflowParallelBranchLimitConfigPrecedence(t *testing.T) {
+	writeConfig(t, `{"workflow":{"parallel_branch_limit":8}}`)
+
+	cfg, err := loadStartupConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := 4
+	if err := applyStartupConfig(cfg, map[string]bool{}, startupFlags{WorkflowParallelBranchLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	if limit != 8 {
+		t.Fatalf("workflow.parallel_branch_limit=8 没有落到 flag 变量上，got %d", limit)
+	}
+
+	limit = 4
+	if err := applyStartupConfig(cfg, map[string]bool{"workflow-parallel-branch-limit": true}, startupFlags{WorkflowParallelBranchLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	if limit != 4 {
+		t.Fatalf("显式 flag 应胜出，却被文件里的 8 覆盖，got %d", limit)
+	}
+
+	writeConfig(t, `{"workflow":{"parallel_branch_limit":0}}`)
+	cfg, err = loadStartupConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit = 4
+	if err := applyStartupConfig(cfg, map[string]bool{}, startupFlags{WorkflowParallelBranchLimit: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	if limit != 0 {
+		t.Fatalf("workflow.parallel_branch_limit=0 应原样保留为不限流，got %d", limit)
 	}
 }
 

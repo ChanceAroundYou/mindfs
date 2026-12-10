@@ -5,15 +5,42 @@ import (
 	"sync"
 )
 
-// workflowParallelBranchLimit 是一批并发推进的只读节点上限。只读 Agent 节点
-// 不写工作树，并发的主要成本是上游模型额度与事件流；上限保持小而有界。
+// workflowParallelBranchLimit 是一批并发推进的只读节点上限的默认值。只读 Agent
+// 节点不写工作树，并发的主要成本是上游模型额度与事件流；上限保持小而有界。
+// 运行时上限可由 SetParallelBranchLimit 覆盖，默认值保持 4。
 const workflowParallelBranchLimit = 4
 
+// SetParallelBranchLimit 配置一批并发推进的只读节点上限。limit = 0 表示不额外
+// 限流：就绪前沿里所有只读分支同批并发。未调用时沿用默认
+// workflowParallelBranchLimit。装配期调一次。
+func (s *Service) SetParallelBranchLimit(limit int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.parallelBranchLimit = &limit
+	s.mu.Unlock()
+}
+
+// ParallelBranchLimit 报告当前生效的只读分支并发上限。未配置时返回默认值；
+// 0 表示不额外限流。
+func (s *Service) ParallelBranchLimit() int {
+	if s == nil {
+		return workflowParallelBranchLimit
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.parallelBranchLimit == nil {
+		return workflowParallelBranchLimit
+	}
+	return *s.parallelBranchLimit
+}
+
 // parallelReadyNodes 从当前就绪前沿里挑出可以同批推进的节点：全部是只读 Agent
-// 节点时最多并发 workflowParallelBranchLimit 个。写节点（writes_workspace 默认
-// 为 true）不参与并发——共享主树上的写必须串行，独立 worktree 的合并也由
-// writer gate 串行化；混合前沿（含写节点、条件或人工门）保持原串行顺序。
-// loop 正在迭代时整批让路。
+// 节点时最多并发 ParallelBranchLimit() 个（0 表示不限流，取整个前沿）。写节点
+// （writes_workspace 默认为 true）不参与并发——共享主树上的写必须串行，独立
+// worktree 的合并也由 writer gate 串行化；混合前沿（含写节点、条件或人工门）
+// 保持原串行顺序。loop 正在迭代时整批让路。
 func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []WorkflowNode {
 	if s == nil || run == nil || !s.ParallelBranches() || len(ready) < 2 {
 		return nil
@@ -21,6 +48,7 @@ func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []Workflo
 	if _, ok := runningWorkflowLoopNode(run); ok {
 		return nil
 	}
+	limit := s.ParallelBranchLimit()
 	batch := make([]WorkflowNode, 0, len(ready))
 	for _, id := range ready {
 		node, ok := run.Graph.node(id)
@@ -32,7 +60,7 @@ func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []Workflo
 			return nil
 		}
 		batch = append(batch, node)
-		if len(batch) >= workflowParallelBranchLimit {
+		if limit > 0 && len(batch) >= limit {
 			break
 		}
 	}

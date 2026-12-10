@@ -90,8 +90,18 @@ type WorkflowDefaults struct {
 	Model string `json:"model,omitempty"`
 }
 
+// workflowModelDefault 是显式选择「交给 harness 自动选默认模型」的哨兵。
+// 它和缺省不同：缺省（空串）在解析时会继承 workflow defaults.model，而显式
+// default 必须压过这一档，直接表示 harness 全局默认。
+const workflowModelDefault = "default"
+
+func isWorkflowHarnessDefault(model string) bool {
+	return strings.EqualFold(strings.TrimSpace(model), workflowModelDefault)
+}
+
 // AgentProfileFor 解析一个节点的实际执行档：节点 params 优先，缺省时继承
 // workflow 的 defaults.model，两处都没有就留空（harness 全局默认）。
+// 显式 default 不是缺省：它不参与继承，直接表示 harness 全局默认。
 // 只在落 exec 时算一次，运行期不再重新解释。
 func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {
 	profile := WorkflowNodeAgentProfileOf(node)

@@ -275,10 +275,18 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				}
 			}
 			action.Scope = scope
-		case RouterActionMessageAgent, RouterActionDeliver:
+		case RouterActionMessageAgent:
 			executions++
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
+			}
+		case RouterActionDeliver:
+			executions++
+			if strings.TrimSpace(action.Body) == "" {
+				return fmt.Errorf("%s body required", action.Kind)
+			}
+			if err := validateDeliverRecipient(brief, action); err != nil {
+				return err
 			}
 		case RouterActionAnswerWaiting:
 			// 答复停住的节点同样会起一次执行：与 run_workflow / message_agent
@@ -365,16 +373,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		for _, action := range actions {
 			if action.Kind == RouterActionRunWorkflow || action.Kind == RouterActionMessageAgent {
 				return fmt.Errorf("%s is not allowed while an execution is active", action.Kind)
-			}
-			if action.Kind == RouterActionDeliver {
-				if len(brief.ActiveExecution.CurrentNodes) != 1 {
-					return fmt.Errorf("deliver requires exactly one active node, got %d", len(brief.ActiveExecution.CurrentNodes))
-				}
-				// 决策可能被重启后重放，绕过工具层闸门；落库的动作必须自己
-				// 站得住：没有会话的节点收不到留言。
-				if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {
-					return errors.New("deliver target node has no session")
-				}
 			}
 			// waiting_user 的任务同样挂着 ActiveExecution，只是 CurrentNodes 为空；
 			// 只有真的有节点在跑时答复才和「先等这一轮结束」冲突。

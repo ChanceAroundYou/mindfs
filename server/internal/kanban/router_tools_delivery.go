@@ -3,10 +3,11 @@ package kanban
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
-// deliverTargetError 是 deliver_to_active_run 的**前置**闸门：只有唯一活动
-// Agent 节点可投递。
+// deliverTargetError 是 deliver_to_active_run 的**前置**闸门。单活动节点时兼容
+// 旧行为；多个活动节点时必须显式给 node_id 或 broadcast，不再隐式挑一个。
 //
 // 为什么必须在这里、而不是只靠回合结束后的 validateRouterActions：
 // 校验拒绝是整个决策 rejected，随后 fallbackRoute 回落旧路径 —— 而旧路径会
@@ -21,31 +22,60 @@ import (
 //   - HumanGate：批准/驳回是专用动作（D4），普通留言不能绕过；
 //   - Agent 节点以 blocked/silent 停住：模型声称需要用户拍板，重试该节点才会
 //     带着答复重跑。
-func (e *routerToolEnv) deliverTargetError() error {
+func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {
 	// 运行期事件回合根本不允许执行类动作。那是「类别被禁止」，与「这一轮没
 	// 有可投递目标」是两回事：报成后者会让模型以为换个时机就能投递，还会把
 	// 白名单的明确拒绝（spec：只允许 say/ask_user/silent）掩盖掉。
 	if isRuntimeEventBrief(e.brief) {
 		return nil
 	}
-	nodes := 0
-	session := false
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID != "" && broadcast {
+		return fmt.Errorf("无法转交：node_id 与 broadcast 只能二选一 —— 指定单个节点，或显式广播给全部活动节点（消息不会被投递）")
+	}
+	var current []RouterBriefNode
 	if e != nil && e.brief != nil && e.brief.ActiveExecution != nil {
-		nodes = len(e.brief.ActiveExecution.CurrentNodes)
-		for _, node := range e.brief.ActiveExecution.CurrentNodes {
+		current = e.brief.ActiveExecution.CurrentNodes
+	}
+	if nodeID != "" {
+		for _, node := range current {
+			if node.NodeID != nodeID {
+				continue
+			}
 			if node.SessionPresent {
-				session = true
+				return nil
+			}
+			return fmt.Errorf("无法转交：节点 %q 还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_retry_node（消息不会被投递）", nodeID)
+		}
+		ids := make([]string, 0, len(current))
+		for _, node := range current {
+			ids = append(ids, node.NodeID)
+		}
+		return fmt.Errorf("无法转交：节点 %q 不是当前活动的 Agent 节点（当前活动节点：%s），请改用其中的 node_id（消息不会被投递）", nodeID, strings.Join(ids, "、"))
+	}
+	if broadcast {
+		if len(current) == 0 {
+			return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，broadcast 没有投递目标（消息不会被投递）")
+		}
+		for _, node := range current {
+			if !node.SessionPresent {
+				return fmt.Errorf("无法转交：活动节点 %q 还没有会话，broadcast 要求每个活动节点都可投递（消息不会被投递）", node.NodeID)
 			}
 		}
+		return nil
 	}
-	if nodes == 1 {
-		if session {
+	if len(current) == 1 {
+		if current[0].SessionPresent {
 			return nil
 		}
 		return fmt.Errorf("无法转交：活动 Agent 节点还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_retry_node（消息不会被投递）")
 	}
-	if nodes > 1 {
-		return fmt.Errorf("无法转交：当前有 %d 个活动 Agent 节点，留言不能扇出（消息不会被投递）", nodes)
+	if len(current) > 1 {
+		ids := make([]string, 0, len(current))
+		for _, node := range current {
+			ids = append(ids, node.NodeID)
+		}
+		return fmt.Errorf("无法转交：当前有 %d 个活动 Agent 节点（%s），留言不会隐式扇出；请用 node_id 指定目标，或设置 broadcast=true 显式广播（消息不会被投递）", len(current), strings.Join(ids, "、"))
 	}
 	switch stop := e.waitingStop(); stop {
 	case "human_gate":
@@ -110,4 +140,67 @@ func (e *routerToolEnv) waitingStop() string {
 		return "agent_blocked"
 	}
 	return ""
+}
+
+// validateDeliverRecipient 在回合结束的重放校验里复刻工具层的目标语义：
+// 显式 node_id 必须命中当前活动 Agent 节点，broadcast 要求每个目标都有会话；
+// 两者都不写时只兼容恰好一个活动节点，绝不再隐式扇出。
+func validateDeliverRecipient(brief *SituationBrief, action RouterAction) error {
+	// 运行期事件回合由 validateRuntimeEventActions 整体拒绝 deliver；这里先放行，
+	// 否则「活动节点不够」会掩盖那条上位规则给出的拒绝理由。
+	if isRuntimeEventBrief(brief) {
+		return nil
+	}
+	nodeID := strings.TrimSpace(action.NodeID)
+	if nodeID != "" && action.Broadcast {
+		return fmt.Errorf("deliver takes node_id or broadcast, not both")
+	}
+	var current []RouterBriefNode
+	if brief != nil && brief.ActiveExecution != nil {
+		current = brief.ActiveExecution.CurrentNodes
+	}
+	nodeIDs := func() string {
+		ids := make([]string, 0, len(current))
+		for _, node := range current {
+			ids = append(ids, node.NodeID)
+		}
+		return strings.Join(ids, ", ")
+	}
+	if nodeID != "" {
+		for _, node := range current {
+			if node.NodeID != nodeID {
+				continue
+			}
+			if !node.SessionPresent {
+				return fmt.Errorf("deliver target %q has no session yet", nodeID)
+			}
+			return nil
+		}
+		return fmt.Errorf("deliver target %q is not an active agent node (active: %s); use node_id or broadcast=true", nodeID, nodeIDs())
+	}
+	if action.Broadcast {
+		if len(current) == 0 {
+			return fmt.Errorf("deliver broadcast needs at least one active agent node")
+		}
+		var missing []string
+		for _, node := range current {
+			if !node.SessionPresent {
+				missing = append(missing, node.NodeID)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("deliver broadcast target %q has no session; every active node must be deliverable", strings.Join(missing, ", "))
+		}
+		return nil
+	}
+	if len(current) == 0 {
+		return fmt.Errorf("deliver needs an active agent node")
+	}
+	if len(current) > 1 {
+		return fmt.Errorf("%d active agent nodes (%s); deliver needs node_id or broadcast=true", len(current), nodeIDs())
+	}
+	if !current[0].SessionPresent {
+		return fmt.Errorf("deliver target %q has no session yet", current[0].NodeID)
+	}
+	return nil
 }

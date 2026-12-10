@@ -288,8 +288,11 @@ type RouterAction struct {
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
 	NodeRunID string `json:"node_run_id,omitempty"`
-	// NodeID 是 set_node_model / skip_node 的目标节点（图里的节点 ID）。
+	// NodeID 是 set_node_model / skip_node / deliver 的目标节点（图里的节点 ID）。
 	NodeID string `json:"node_id,omitempty"`
+	// Broadcast 只对 deliver 有意义：显式把留言投给当轮全部活动 Agent 节点。
+	// 为空时 NodeID 必须唯一指向一个节点；两者都不写只兼容「恰好一个活动节点」。
+	Broadcast bool `json:"broadcast,omitempty"`
 	// Model 只对 set_node_model 有意义：写进节点 params.model 的模型档。
 	Model string `json:"model,omitempty"`
 	// SessionMode 只对 run_workflow 有意义：new（默认）= 这一轮开一段新会话，

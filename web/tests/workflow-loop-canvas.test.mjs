@@ -125,3 +125,15 @@ test("the top canvas enters the Loop inspector and edits exit expression and bou
   assert.match(inspector, /exit_expression/, "exit expression is written to Loop params");
   assert.match(inspector, /max_iterations/, "iteration bound stays editable");
 });
+test("Agent/model editing is the same control at top level and inside a Loop", () => {
+  const inspector = read("src/components/task/WorkflowNodeInspector.tsx");
+  const loop = read("src/components/task/workflowAuthoring/WorkflowLoopCanvas.tsx");
+  // 同一套选择器：两处都不再手搓 agent/model 输入作为首选路径。
+  assert.match(inspector, /allowDefaultModel/, "the top inspector offers the harness default");
+  assert.match(loop, /AgentSelector/, "the Loop inspector reuses the shared selector");
+  assert.match(loop, /agents=\{agents\}/, "the Loop editor receives the agent catalog");
+  // 「默认」必须落成显式哨兵：空串会退化成「继承 workflow 默认模型」。
+  assert.match(inspector, /model \|\| "default"/, "picking default writes the explicit sentinel");
+  assert.match(loop, /model \|\| "default"/, "picking default inside a Loop writes the explicit sentinel");
+  assert.doesNotMatch(inspector, /params\?\.model \?\? "sonnet"/, "an unset model is never faked as sonnet");
+});

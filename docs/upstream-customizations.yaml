@@ -9033,7 +9033,7 @@ groups:
       - 'server/internal/kanban/service_workflow_workspace.go:release, err = s.AcquireWorkflowSharedTreeWriter(ctx, task.ID, node, lease.RootPath, branch)'
       - 'cli/cmd/mindfs.go:flag.Bool("workflow-parallel-main-tree", true,'
       - 'server/app/workspace.go:func (s sharedServices) parallelMainTreeEnabled() bool {'
-      - 'server/app/server.go:parallelMainTree:   &opts.WorkflowParallelMainTree'
+      - 'server/app/server.go:&opts.WorkflowParallelMainTree'
 
   # ── Router route 模式：真正接管任务回合 ─────────────────────────────────
   - id: G-MC
@@ -9878,7 +9878,7 @@ groups:
     title: Router 工具句柄按轮路由 + deliver_to_active_run 前置目标闸门
     kind: fix
     symptom: "用户在任务里回答停住的节点，Router 回一句「（已转交，无其他动作。）」，但没有任何动作：`continue_requests` 与 `outbox_items` 零行，被投递的节点从未被唤醒。两个独立根因叠加：① Router 会话在 agent pool 里按 `router-<taskID>` 长期存活，CLI 只在 OpenSession 时注册一次进程内 MCP 工具；把本轮的 routerToolEnv（collector + brief）直接闭包进注册的 handler，第二轮起所有工具调用都写进第一轮的 collector —— 本轮 collector 永远为空，`synthesizeActions` 只能把最终文本合成一条 say，deliver 从未被校验也从未被应用；决策 seq 跨轮累加（0；1,2；3,4,5）是它的指纹，同一原因让 `router_inspect_run` 恒报 no workflow run。② 即便句柄正确，`deliver_to_active_run` 在 0 个活动节点时也无脑回 recorded，回合末尾 `validateRouterActions` 以「deliver requires exactly one active node, got 0」把整条决策 rejected → `fallbackRoute` 回落旧路径 → `PrepareNewUserTurn(supersede=true)` 冻结当前 Run（线上 `run-be0aa7f7228a67a7` 四个节点全 cancelled，用户 04:16 的整轮勘察结论连同节点一起作废），用户看到的是「回答被吞 + 任务被重开」。"
-    why: "用户 2026-11-19 直接要求修掉「转交了什么？我没有看到任何动作」。必须保留：① 注册给 CLI 的句柄只认工具名，调用时现查**本轮**实现（`routerToolBindings`，按 root+`router-<taskID>` 缓存在 AppContext，`RunRouterTurn` 每轮 `Set`，`CloseRouterSession` 摘表）；会话复用与工具注册次数都不变，只把「实现」与「句柄」分开。② deliver 的目标闸门必须在**工具里**、不能在回合结束后的校验里：`session_open.go` 把 handler 错误作为 `ErrorResult` 回给模型，模型当轮就能改口成 `router_say`/`router_ask_user`；而校验拒绝发生在回合之后，只会触发破坏性的 fallbackRoute。闸门口径与 spec 一致（「活动执行状态与可投递目标分别表达，0/多目标需明确说明」）：唯一活动节点放行；多节点明确报「不能扇出」；0 节点再分辨是停在 HumanGate（报「普通留言不能替代批准/驳回」）还是停在 blocked 的 Agent 节点（报「重试该节点才会把答复带进去」）。③ 运行期事件回合必须在闸门之前短路：那是「这类回合根本不允许执行类动作」，与「这一轮没有投递目标」是两回事，报成后者会掩盖运行期动作白名单的明确拒绝。"
+    why: "用户 2026-11-19 直接要求修掉「转交了什么？我没有看到任何动作」。必须保留：① 注册给 CLI 的句柄只认工具名，调用时现查**本轮**实现（`routerToolBindings`，按 root+`router-<taskID>` 缓存在 AppContext，`RunRouterTurn` 每轮 `Set`，`CloseRouterSession` 摘表）；会话复用与工具注册次数都不变，只把「实现」与「句柄」分开。② deliver 的目标闸门必须在**工具里**、不能在回合结束后的校验里：`session_open.go` 把 handler 错误作为 `ErrorResult` 回给模型，模型当轮就能改口成 `router_say`/`router_ask_user`；而校验拒绝发生在回合之后，只会触发破坏性的 fallbackRoute。闸门口径与 spec 一致（「活动执行状态与可投递目标分别表达，0/多目标需明确说明」）：唯一活动节点放行；多节点要求显式 node_id 或 broadcast（G-XV 扩展；本组落地时先报「不能扇出」）；0 节点再分辨是停在 HumanGate（报「普通留言不能替代批准/驳回」）还是停在 blocked 的 Agent 节点（报「重试该节点才会把答复带进去」）。③ 运行期事件回合必须在闸门之前短路：那是「这类回合根本不允许执行类动作」，与「这一轮没有投递目标」是两回事，报成后者会掩盖运行期动作白名单的明确拒绝。"
     boundary: "只修「假动作」与「破坏性回落」两处，不实现「把留言投递到 waiting_user 的 Agent 节点」（D3/D4 冻结的投递语义只覆盖活动/排队节点；让答复真正进入停住的节点需要 retry-with-message，是新的产品语义）。不改 `validateRouterActions` 的既有判据（它仍是最后一道闸），不改 coordinate 的动作白名单/预算/幂等，不动 `router_prompt.md`，不新增 HTTP 端点，不改生产 `router.mode`。"
     files:
       - server/internal/api/router_runtime.go
@@ -9894,8 +9894,8 @@ groups:
       - 'server/internal/api/router_runtime.go:bindings.Set(req.Tools)'
       - 'server/internal/api/router_runtime.go:s.dropRouterToolBindings(rootID, sessionKey)'
       - 'server/internal/api/appcontext.go:routerTools map[string]*routerToolBindings'
-      - 'server/internal/kanban/router_tools_specs.go:if err := e.deliverTargetError(); err != nil {'
-      - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError() error {'
+      - 'server/internal/kanban/router_tools_specs.go:e.deliverTargetError(args.NodeID, args.Broadcast)'
+      - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {'
       - 'server/internal/kanban/router_tools_delivery.go:if isRuntimeEventBrief(e.brief) {'
       - 'server/internal/kanban/router_tools_delivery.go:return "agent_blocked"'
       - 'server/internal/api/router_runtime_bindings_test.go:func TestRouterToolBindingsFollowCurrentTurn('
@@ -10530,7 +10530,7 @@ groups:
       - 'server/internal/api/appcontext_activity.go:Model:           s.taskModelFor(agentName),'
       - 'server/internal/api/appcontext_activity.go:func (s *AppContext) taskModelFor(agentName string) string {'
       - 'server/app/server.go:func taskConfigFromOptions(opts StartOptions) taskConfig {'
-      - 'server/app/server.go:taskConfig:         taskConfigFromOptions(opts),'
+      - 'server/app/server.go:taskConfigFromOptions(opts),'
       - 'server/app/workspace_build.go:TaskModel: m.shared.taskConfig.Model,'
       - 'cli/cmd/startup.go:Task     *startupTaskConfig     `json:"task"`'
       - 'cli/cmd/mindfs.go:TaskModel:                          taskModel,'
@@ -12633,7 +12633,7 @@ groups:
       - 'server/internal/api/http_routes.go:r.Post("/api/sessions/{key}/compact", h.handleSessionCompact)'
       - 'server/internal/api/appcontext.go:func (s *AppContext) SessionHygiene() *usecase.HygieneTracker {'
       - 'server/app/session_hygiene.go:func sessionHygieneConfigFromOptions(opts SessionHygieneOptions) usecase.HygieneConfig {'
-      - 'server/app/server.go:hygiene:            sessionHygieneConfigFromOptions(opts.SessionHygiene),'
+      - 'server/app/server.go:sessionHygieneConfigFromOptions(opts.SessionHygiene),'
       - 'cli/cmd/startup_options.go:func sessionHygieneOptions(cfg startupConfig) app.SessionHygieneOptions {'
       - 'web/src/services/agent/contextSaving.ts:export type SessionHygiene = {'
       - 'web/src/services/agent/contextSaving.ts:export async function compactSession('
@@ -21562,7 +21562,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
       - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
-      - 'server/internal/kanban/router_tools.go:if !brief.ActiveExecution.CurrentNodes[0].SessionPresent {'
+      - 'server/internal/kanban/router_tools_delivery.go:func validateDeliverRecipient(brief *SituationBrief, action RouterAction) error {'
       - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
       - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
       - 'server/internal/kanban/router_brief_views.go:// waiting / failed 必须按**每个节点的最新一次尝试**算'
@@ -23068,3 +23068,107 @@ groups:
       - 'third_party/go-webview2/pkg/edge/chromium.go:func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {'
       - 'third_party/go-webview2/pkg/edge/chromium.go:func (e *Chromium) Init(script string) {'
       - 'cli/cmd/webview2_vendor_test.go:func TestVendoredGoWebview2GuardsNilCallbacks(t *testing.T) {'
+
+  - id: G-XS
+    title: "工作流模型档：default 表示交给 harness 自动选，空值仍继承 workflow 默认"
+    kind: feature
+    symptom: "节点模型选「默认」后模型 guard 报 harness defaults not allowed，Codex 还会把 default 当成未知模型拒绝；用户无法表达「这个节点让 CLI 自己选」，只能被迫填一个具体模型，从而覆盖 workflow 默认。"
+    why: "必须保留：default 是执行语义而不是展示文案——它必须压过 workflow defaults.model，并在 Claude/Codex 两侧正确翻译（Claude 保留别名，Codex 翻成不指定模型）。显式具体模型仍 fail-closed 校验，legacy 空值继续继承 workflow 默认。合上游若丢失，节点模型编辑会退回「只能选具体模型」。"
+    files:
+      - server/internal/kanban/workflow_types.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_model_guard.go
+      - server/internal/kanban/workflow_default_model_test.go
+      - server/internal/kanban/workflow_model_guard_test.go
+      - server/internal/api/usecase/session_model_validation.go
+      - server/internal/api/usecase/session_model_validation_test.go
+      - server/internal/agent/codex/session_models.go
+      - server/internal/agent/codex/session_open.go
+      - server/internal/agent/codex/session_model_default_test.go
+    tests:
+      - server/internal/kanban/workflow_default_model_test.go
+      - server/internal/kanban/workflow_model_guard_test.go
+      - server/internal/api/usecase/session_model_validation_test.go
+      - server/internal/agent/codex/session_model_default_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_types.go:func isWorkflowHarnessDefault(model string) bool {'
+      - 'server/internal/kanban/workflow_model_guard.go:func validateWorkflowNodeModel(profile WorkflowNodeAgentProfile, basis, nodeID string) error {'
+      - 'server/internal/kanban/workflow_default_model_test.go:func TestRunWorkflowNodeAttemptRecordsExplicitDefaultSentinel(t *testing.T) {'
+      - 'server/internal/api/usecase/session_model_validation.go:func validateModelAgainstModels(agentName, model string, models []agenttypes.ModelInfo) error {'
+      - 'server/internal/agent/codex/session_models.go:func harnessModelArg(model string) string {'
+      - 'server/internal/agent/codex/session_model_default_test.go:func TestHarnessModelArgTranslatesDefaultSentinel(t *testing.T) {'
+
+  - id: G-XT
+    title: "工作流编辑器：顶层与 Loop 内共用 Agent/模型选择器，默认落成显式哨兵"
+    kind: feature
+    symptom: "顶层 Agent 节点用 AgentSelector，Loop 内部却是裸 agent/model 文本框；顶层把未设置模型假显示成 sonnet，且选「默认」时旧模型不会被写回，保存后语义与界面不一致。"
+    why: "必须保留：同一张 workflow 里两套编辑行为会让用户以为 Loop 节点不支持 default。选择器空串代表默认模型，写回时必须落成 default 哨兵，否则执行层会读成继承 workflow 默认。catalog 不可用时仍保留手工输入作为 fallback。合上游若丢失，Loop 节点会退回裸文本框并再次假显示 sonnet。"
+    files:
+      - web/src/components/task/WorkflowNodeInspector.tsx
+      - web/src/components/task/workflowAuthoring/WorkflowLoopCanvas.tsx
+      - web/src/components/task/WorkflowCanvas.tsx
+      - web/src/i18n/locales/zh-CN-agents.ts
+      - web/src/i18n/locales/en-US-agents.ts
+      - web/tests/workflow-loop-canvas.test.mjs
+    tests:
+      - web/tests/workflow-loop-canvas.test.mjs
+    anchors:
+      - 'web/src/components/task/WorkflowNodeInspector.tsx:updates.model = model || "default";'
+      - 'web/src/components/task/workflowAuthoring/WorkflowLoopCanvas.tsx:patchSelected({ params: { ...selected.params, agent, model: model || "default" } })'
+      - 'web/tests/workflow-loop-canvas.test.mjs:test("Agent/model editing is the same control at top level and inside a Loop", () => {'
+
+  - id: G-XU
+    title: "只读分支并发上限可配置：默认 4，0 表示不额外限流"
+    kind: feature
+    symptom: "只读 Agent 分支的批次上限写死为 4；用户把并发开关打开也只能同时推进 4 个节点，无法按机器能力调高。"
+    why: "必须保留：上限来自 workflow.parallel_branch_limit / -workflow-parallel-branch-limit，flag 优先于 config；0 只取消批次裁剪，不改变「仅只读 Agent 分支可并发、写节点仍串行」的隔离。合上游若丢失，上限会被重新写死，0 也会退化成默认值。"
+    files:
+      - server/internal/kanban/workflow_parallel.go
+      - server/internal/kanban/workflow_parallel_test.go
+      - server/internal/kanban/service.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/app/workspace.go
+      - server/app/workspace_build.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_apply.go
+      - cli/cmd/startup_flags.go
+      - cli/cmd/startup_config_test.go
+    tests:
+      - server/internal/kanban/workflow_parallel_test.go
+      - cli/cmd/startup_config_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_parallel.go:func (s *Service) SetParallelBranchLimit(limit int) {'
+      - 'cli/cmd/startup_flags.go:var workflowParallelBranchLimitFlag = flag.Int("workflow-parallel-branch-limit", 4, "max read-only agent branches run concurrently when workflow parallel branches is enabled (0 = no extra cap)")'
+      - 'cli/cmd/startup_config_test.go:func TestWorkflowParallelBranchLimitConfigPrecedence(t *testing.T) {'
+      - 'server/internal/kanban/workflow_parallel_test.go:func TestParallelBranchesConfiguredLimitAboveFour(t *testing.T) {'
+
+  - id: G-XV
+    title: "Router 留言显式目标或广播：多活动节点不再整体拒绝，也不隐式扇出"
+    kind: feature
+    symptom: "两个节点同时活动时 router_deliver_to_active_run 一律报错，Router 失去给节点留言的能力；用户想同时通知两个分支也没有合法动作。"
+    why: "必须保留：deliver 支持 node_id（单个活动节点）与 broadcast=true（显式全体），都不写只兼容恰好一个活动节点；目标必须在当前 run 活动且有会话，广播在写任何一条之前完成全体校验。广播为每个目标生成隐藏副本（continue_requests 主键不允许一行绑两次），源留言标记 consumed，重放只回放既有副本。合上游若丢失，多活动节点期间投递会再次变成不可用或隐式广播。"
+    files:
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_specs.go
+      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/router_deliver_targets_test.go
+      - server/internal/kanban/router_tools_delivery_test.go
+      - server/internal/kanban/router_brief_delivery_test.go
+      - server/internal/kanban/router_shadow_test.go
+    tests:
+      - server/internal/kanban/router_deliver_targets_test.go
+      - server/internal/kanban/router_tools_delivery_test.go
+      - server/internal/kanban/router_brief_delivery_test.go
+      - server/internal/kanban/router_shadow_test.go
+    anchors:
+      - 'server/internal/kanban/router_types.go:Broadcast bool `json:"broadcast,omitempty"`'
+      - 'server/internal/kanban/router_tools_delivery.go:func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {'
+      - 'server/internal/kanban/task_store_workflow_comments.go:func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {'
+      - 'server/internal/kanban/router_deliver_targets_test.go:func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T) {'
+

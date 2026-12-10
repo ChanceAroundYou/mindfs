@@ -318,16 +318,20 @@ func (e *routerToolEnv) silentTool() RouterToolSpec {
 func (e *routerToolEnv) deliverTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_deliver_to_active_run",
-		Description: "把用户留言转交给唯一的活动 Agent 节点；由运行层在该节点回合结束后按 FIFO 投递。",
+		Description: "把用户留言转交给活动 Agent 节点；由运行层在该节点回合结束后按 FIFO 投递。多个节点同时活动时必须用 node_id 指定一个目标，或 broadcast=true 显式广播；不写目标只兼容恰好一个活动节点的情形。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"body":   map[string]any{"type": "string", "minLength": 1},
-			"reason": map[string]any{"type": "string"},
+			"body":      map[string]any{"type": "string", "minLength": 1},
+			"reason":    map[string]any{"type": "string"},
+			"node_id":   map[string]any{"type": "string", "description": "目标节点的图内 ID；只能选当前活动 Agent 节点之一"},
+			"broadcast": map[string]any{"type": "boolean", "description": "显式投递给全部活动 Agent 节点；与 node_id 互斥"},
 		}, []string{"body"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				Body   string `json:"body"`
-				Reason string `json:"reason"`
+				Body      string `json:"body"`
+				Reason    string `json:"reason"`
+				NodeID    string `json:"node_id"`
+				Broadcast bool   `json:"broadcast"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
@@ -336,13 +340,15 @@ func (e *routerToolEnv) deliverTool() RouterToolSpec {
 			if body == "" {
 				return "", errors.New("body required")
 			}
-			if err := e.deliverTargetError(); err != nil {
+			if err := e.deliverTargetError(args.NodeID, args.Broadcast); err != nil {
 				return "", err
 			}
 			return e.record(RouterAction{
-				Kind:   RouterActionDeliver,
-				Body:   body,
-				Reason: truncateRouterText(args.Reason, 500),
+				Kind:      RouterActionDeliver,
+				Body:      body,
+				NodeID:    strings.TrimSpace(args.NodeID),
+				Broadcast: args.Broadcast,
+				Reason:    truncateRouterText(args.Reason, 500),
 			})
 		},
 	}

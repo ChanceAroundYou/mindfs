@@ -44,3 +44,16 @@ func TestWithCustomModelsKeepsClaudeAliasCanonicalization(t *testing.T) {
 		t.Fatalf("claude alias should canonicalize against custom entries: %v", err)
 	}
 }
+
+// default 是 harness 自动默认的通用哨兵，不是具体模型；任何 harness 都不该
+// 因为目录里没有一条 "default" 记录而拒绝它。
+func TestValidateModelAgainstModelsAcceptsHarnessDefaultSentinel(t *testing.T) {
+	models := []agenttypes.ModelInfo{{ID: "gpt-6-luna"}}
+	for _, model := range []string{"default", " Default "} {
+		for _, agent := range []string{"codex", "claude"} {
+			if err := validateModelAgainstModels(agent, model, models); err != nil {
+				t.Fatalf("%s default sentinel %q rejected: %v", agent, model, err)
+			}
+		}
+	}
+}

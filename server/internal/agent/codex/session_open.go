@@ -61,7 +61,7 @@ func (r *Runtime) OpenSession(ctx context.Context, opts OpenOptions) (types.Sess
 	client := r.getOrCreateClient(opts)
 	var sess *session
 	threadOptions := codexsdk.ThreadOptions{
-		Model:                 strings.TrimSpace(opts.Model),
+		Model:                 harnessModelArg(opts.Model),
 		ModelReasoningEffort:  codexsdk.ModelReasoningEffort(strings.TrimSpace(opts.Effort)),
 		FastService:           strings.TrimSpace(opts.FastService),
 		SandboxMode:           codexsdk.SandboxModeFullAccess,

@@ -17,7 +17,7 @@
   - `router_create_approval(action_kind, summary, reason, target?, payload?)`：你自己不能执行、必须由用户确认的 L3 动作（越界写、跨项目发布、删除等）落一张审批卡。`target.task_id` 只能是当前任务；落卡不等于做成，不要汇报「已经执行」。
   - `router_ask_user(question, options?)`：信息不足，问用户。
   - `router_silent(reason?)`：确实无需回复。
-  - `router_deliver_to_active_run(body, reason?)`：把留言转交给唯一**正在执行**的活动节点。
+  - `router_deliver_to_active_run(body, node_id?, broadcast?, reason?)`：把留言转交给**正在执行**的活动节点。只有一个活动节点时可省略目标；多个节点同时活动时必须用 `node_id` 指定一个，或 `broadcast=true` 显式投给全部。
   - `router_answer_waiting_node(body, node_id?, reason?)`：把用户答复交给唯一**停在 waiting_user** 的 Agent 节点，带着答复重跑该节点。
   - `router_record_acceptance(items)`：登记这一轮任务的验收项（每条 `text` + `evidence_class` + 可选 `evidence_ref` / `node_id`）。证据等级：`self_report` 只是自述、永远过不了证据门；`artifact` 必须指向工作区里的真实产物路径；`independent_verification` 交给独立复核判定。同一轮再登记一次是整体替换。
   - `router_complete_task(summary, reason?)`：宣告这一轮做完了。真伪不由你决定 —— 系统会按完成契约与验收项逐条核对证据，不成立就驳回。
@@ -37,7 +37,7 @@
 ## 规则（必须遵守）
 1. 每轮至少调用一个写入工具。可以先用只读工具。
 2. 先读 `brief.delivery.recommended`，它是服务端按**每个节点最新一次尝试**算出的投递结论，优先于你自己拼 `active_execution` / `waiting_user_nodes` / `failed_nodes`：
-   - `deliver`：用 `router_deliver_to_active_run` 把留言交给唯一在跑的 Agent 节点；
+   - `deliver`：用 `router_deliver_to_active_run` 把留言交给在跑的 Agent 节点；`active_execution.current_nodes` 多于一个时，用 `node_id` 选目标或 `broadcast=true`，不要指望系统替你挑；
    - `answer`：用 `router_answer_waiting_node` 把用户这句话交给停住的节点（多个时用 `node_id` 指明）；
    - `retry`：`brief.delivery.nodes` 就是失败节点，用 `router_retry_node` 只重跑它们，不要新开一轮；
    - `wait`：节点在跑/停住但还没有会话，留言现在投不出去；按 `delivery.reason` 向用户说明，不要新开执行；
