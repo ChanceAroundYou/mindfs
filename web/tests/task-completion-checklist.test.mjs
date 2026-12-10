@@ -12,8 +12,9 @@ import {
   completionVerdictKey,
 } from "../src/components/task/taskCompletionModel.ts";
 
-// 完成证据清单：回答「这一轮还差什么」。它是只读证据（清单 + 复核结论），
-// 不提供任何操作。2026-11-25 起它默认收起在「完成证据」胶囊里，不再常驻展开。
+// 完成证据：只读区域，展示状态词与复核结论，不提供任何操作。
+// 2026-11-25 起默认收起在「完成证据」胶囊里，不再常驻展开；
+// 2026-12-10 起逐条缺口也下线（用户：「这些内容也没必要呈现」）。
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -68,15 +69,34 @@ test("verifier verdicts are labelled and unknown statuses stay honest", () => {
   assert.equal(completionStatusKey("weird"), null);
 });
 
-test("checklist renders numbered failures with their detail, and hides when empty", () => {
+// 2026-12-10 用户截图：「这些内容也没必要呈现」—— 逐条缺口从展示层下线，
+// 只留状态词。数据仍在快照里（completionRows 照旧可用），这里只钉展示层。
+test("checklist shows the status word and does not list gaps", () => {
   assert.equal(render(null), "");
   const html = render(blocked);
-  assert.match(html, /构建通过/, "the failing item label must be visible");
-  assert.match(html, /<li[^>]*value="1"/, "failing items keep the report order as list numbering");
-  assert.ok(!html.includes("全部节点收尾"), "passing items are not listed as gaps");
-  assert.match(html, /节点没有产出 build 键/, "the detail explains what is missing");
+  assert.ok(html.includes(translateNow("task.completion.status.blocked")), "状态词仍在");
+  assert.doesNotMatch(html, /构建通过/, "缺口标签不再列出");
+  assert.doesNotMatch(html, /节点没有产出 build 键/, "缺口明细不再列出");
+  assert.doesNotMatch(html, /task-completion-items/, "清单容器应当整块消失");
+  assert.doesNotMatch(html, /<li/, "不再有逐条列表");
   assert.ok(!html.includes("1 / 2"), "repairs budget is an internal detail and stays out of the UI");
   assert.ok(!html.includes(translateNow("task.completion.modelVerdict")), "a contract failure is not a model verdict");
+});
+
+test("all-passed says so again; needs-user stays a single tag beside the status", () => {
+  const passed = render({
+    ...blocked,
+    status: "completed",
+    passed: true,
+    items: [{ index: 0, id: "ok", label: "构建通过", kind: "node_output", pass: true, detail: "" }],
+  });
+  assert.ok(passed.includes(translateNow("task.completion.allPassed")), "全通过时仍要有一句明确的结论");
+  assert.doesNotMatch(passed, /构建通过/, "全通过时不列条目");
+
+  const needsUser = render({ ...blocked, status: "needs_you", needs_user: true });
+  assert.match(needsUser, /data-testid="task-completion-needs-user"/, "「待你确认」信号必须保留");
+  assert.ok(needsUser.includes(translateNow("task.completion.needsUser")));
+  assert.ok(!render(blocked).includes("task-completion-needs-user"), "没有待确认项时不画标签");
 });
 
 test("the entry stays collapsed until the capsule is opened, and only exists with a record", () => {
@@ -86,7 +106,8 @@ test("the entry stays collapsed until the capsule is opened, and only exists wit
   assert.equal(renderEntry({ completion: blocked, loaded: false }), "", "not loaded yet: no panel");
   const html = renderEntry({ completion: blocked });
   assert.match(html, /data-testid="task-completion-entry"/);
-  assert.match(html, /构建通过/);
+  assert.ok(html.includes(translateNow("task.completion.status.blocked")));
+  assert.doesNotMatch(html, /构建通过/, "展开后也不再铺验收项");
 });
 
 test("a verifier verdict is rendered with the model-judgement label", () => {

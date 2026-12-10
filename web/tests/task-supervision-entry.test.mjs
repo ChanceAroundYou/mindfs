@@ -186,7 +186,7 @@ test("完成判定行渲染摘要与可展开清单", () => {
   );
   assert.ok(html.includes(translateNow("task.supervision.completionDetails")), "details summary label");
   assert.match(html, /<details/, "completion checklist is collapsible, not a wall of text");
-  assert.ok(html.includes("diff reviewed"), "failed item label comes from the completion snapshot");
+  assert.ok(!html.includes("diff reviewed"), "逐条缺口已下线（2026-12-10），详情里只剩状态与结论");
 });
 
 test("完成判定与空态文案两种语言都齐", () => {

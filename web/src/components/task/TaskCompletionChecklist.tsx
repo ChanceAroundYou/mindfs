@@ -9,8 +9,11 @@ import { completionRows, completionStatusKey, completionVerdictKey } from "./tas
 // 「模型判定」，不能让它看起来和机检一样可信。
 //
 // 只在胶囊展开后渲染（见 TaskCompletionEntry）。所以这里不再重复「完成证据」
-// 标题 —— 胶囊已经写着；正文只留状态与失败项。补做预算属于内部治理细节，
-// 展示层不画（数据仍在 completion 快照里，后端行为不变）。
+// 标题 —— 胶囊已经写着；正文只留状态与复核结论。
+//
+// 2026-12-10 用户截图：「这些内容也没必要呈现」—— 逐条缺口（哪一项没过、卡在哪）
+// 从展示层下线。它是排障细节，长任务会把详情页底部铺成一堵清单；数据仍在
+// completion 快照里，后端判定与补做行为不变。
 export function TaskCompletionChecklist({ completion }: { completion: TaskCompletionView | null }) {
   const { t } = useI18n();
   if (!completion || !completion.present) return null;
@@ -18,7 +21,7 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
   const rows = completionRows(completion);
   const statusKey = completionStatusKey(completion.status);
   const verdictKey = completionVerdictKey(completion.verifier_verdict);
-  const failed = rows.filter((row) => !row.pass);
+  const nothingFailed = rows.every((row) => row.pass);
 
   return (
     <div
@@ -27,29 +30,15 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
     >
       <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" }}>
         <span style={{ fontWeight: 600 }}>{statusKey ? t(statusKey) : completion.status}</span>
+        {completion.needs_user ? (
+          <span data-testid="task-completion-needs-user" style={needsUserTagStyle}>
+            {t("task.completion.needsUser")}
+          </span>
+        ) : null}
       </div>
-      {failed.length === 0 ? (
+      {nothingFailed ? (
         <div style={{ color: "var(--text-secondary)" }}>{t("task.completion.allPassed")}</div>
-      ) : (
-        <ol
-          data-testid="task-completion-items"
-          style={{ margin: 0, paddingLeft: "18px", display: "flex", flexDirection: "column", gap: "6px" }}
-        >
-          {failed.map((row) => (
-            <li key={row.id} value={row.number} data-testid={`task-completion-item-${row.id}`} style={{ minWidth: 0 }}>
-              <div style={{ lineHeight: 1.45, display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
-                <span>{row.label}</span>
-                {row.needsUser ? (
-                  <span data-testid="task-completion-needs-user" style={needsUserTagStyle}>
-                    {t("task.completion.needsUser")}
-                  </span>
-                ) : null}
-              </div>
-              {row.detail ? <div style={detailStyle}>{row.detail}</div> : null}
-            </li>
-          ))}
-        </ol>
-      )}
+      ) : null}
       {verdictKey ? (
         <div
           data-testid="task-completion-verdict"
@@ -72,14 +61,6 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
     </div>
   );
 }
-
-// 明细独占一行：以前是「标签：明细」inline 排，一条验收项的几百字长句会把整段
-// 挤成三种字号混排的砖块。长 URL / 长 token 在卡片内折行，不撑出横向滚动。
-const detailStyle: React.CSSProperties = {
-  color: "var(--text-secondary)",
-  lineHeight: 1.5,
-  overflowWrap: "anywhere",
-};
 
 // 「待你确认」是中性标签：缺口不是失败，不能画成告警色。
 const needsUserTagStyle: React.CSSProperties = {

@@ -1,18 +1,19 @@
-"""移动端任务详情：完成证据是胶囊，不是铺满底部的清单（Playwright + pytest）。
+"""移动端任务详情：完成证据只给结论，不铺验收清单（Playwright + pytest）。
 
 跑法（与其它 e2e 一样，刻意不进常规门禁）：
 
     .venv/bin/python -m pytest e2e/test_task_completion_capsule.py -v -s -p no:cacheprovider
 
-对应反馈（2026-11-25）：「详情页底下这一堆是啥 太丑了 调整掉」。
-当时「完成证据」常驻展开挂在胶囊行下面：5 条长验收项从输入框一直铺到屏幕底边。
-现在它是同一行的第三个胶囊，默认收起，点开才显示清单。
+对应反馈：
+- 2026-11-25「详情页底下这一堆是啥 太丑了 调整掉」—— 完成证据默认收起。
+- 2026-12-04 并入「执行详情」胶囊，不再是第三个独立胶囊。
+- 2026-12-10「这些内容也没必要呈现」—— 逐条缺口从展示层下线，只留状态词。
 
 完成记录由 `page.route` 造：清单只在「这一轮落过完成报告」时出现，让隔离实例真跑
 一轮工作流才能自然产生，代价与稳定性都不划算（本套件既有的做法，见
 test_workflow_authoring.py）。读口本身由后端测试与 web 单测覆盖。
 
-注意：e2e 夹具跑英文 locale，胶囊标题是 "Completion evidence · Not finished"。
+注意：e2e 夹具跑英文 locale，状态词是 "Not finished"。
 """
 
 from __future__ import annotations
@@ -118,7 +119,7 @@ def _open_task(page: Page) -> None:
     page.wait_for_timeout(1_500)
 
 
-def test_completion_evidence_is_a_capsule_not_a_wall(
+def test_completion_evidence_shows_status_only(
     authed_page: Page, api_url: str, user_query: str, project: dict
 ) -> None:
     _create_task(api_url, user_query, str(project["id"]))
@@ -135,36 +136,33 @@ def test_completion_evidence_is_a_capsule_not_a_wall(
     )
     _open_task(page)
 
-    toggle = page.locator('[data-testid="completion-toggle"]')
-    toggle.wait_for(state="visible", timeout=10_000)
-    label = toggle.inner_text()
-    print("capsule label:", label)
-    # e2e 夹具跑英文 locale
-    assert "Completion evidence" in label, label
-    assert "Not finished" in label, f"状态词要进胶囊标题：{label}"
-
+    # 执行详情未展开：完成证据不渲染。
     before = page.evaluate(GEOM_JS)
     print("collapsed geom:", json.dumps(before, ensure_ascii=False))
-    assert before["completionEntry"] is None, "默认收起时不许再渲染清单面板"
+    assert before["completionEntry"] is None, "收起时不渲染完成证据"
     assert before["items"] == 0
     assert before["overflowX"] <= 0, f"出现横向滚动：{before['overflowX']}"
-    # 打开就落在真正的底部，且正文的最后一块就是胶囊行（下面不再挂一墙文字）。
-    assert abs(before["scroll"]["top"] - (before["scroll"]["height"] - before["scroll"]["client"])) <= 2, before["scroll"]
-    assert before["row"]["bottom"] <= before["body"]["bottom"] + 1, before
-    assert before["body"]["bottom"] - before["row"]["bottom"] <= 48, before
-    page.screenshot(path="/tmp/completion-collapsed.png")
 
-    toggle.click()
-    page.wait_for_selector('[data-testid="task-completion-entry"]', timeout=10_000)
+    page.locator('[data-testid="run-view-toggle"]').click()
+    entry = page.locator('[data-testid="task-completion-entry"]')
+    entry.wait_for(state="visible", timeout=10_000)
     page.wait_for_timeout(400)
+
+    # 展开后只有状态词，不列逐条缺口（2026-12-10）。
+    label = entry.inner_text()
+    print("completion block:", label)
+    assert "Not finished" in label, label
+    assert page.locator('[data-testid="task-completion-items"]').count() == 0, "逐条缺口必须下线"
+    assert "工作流未声明完成证据" not in label, label
+    assert "验收项1" not in label, label
+
     after = page.evaluate(GEOM_JS)
     print("expanded geom:", json.dumps(after, ensure_ascii=False))
-    assert after["items"] == 5, f"展开后应列出 5 条未通过项：{after['items']}"
+    assert after["items"] == 0
     assert after["overflowX"] <= 0
     page.screenshot(path="/tmp/completion-expanded.png")
 
-    # 展开互斥：点开执行详情，完成证据面板收起。
-    page.locator('[data-testid="run-view-toggle"]').click()
+    # 互斥：点开监管记录，执行详情（连同完成证据）收起。
+    page.locator('[data-testid="supervision-toggle"]').click()
     page.wait_for_timeout(400)
     assert page.locator('[data-testid="task-completion-entry"]').count() == 0, "两个面板不许同时展开"
-    assert page.locator('[data-testid="completion-toggle"]').get_attribute("data-open") == "false"
