@@ -193,7 +193,6 @@ export const enUSTasks = {
   "task.pendingApprovalGate": "Approval waiting for you",
   "task.pendingApprovalGateTitle": "Approval waiting for you: {node}",
   "task.completion.title": "Completion evidence",
-  "task.completion.repairs": "Repairs {used} / {max}",
   "task.completion.allPassed": "Every completion condition holds.",
   "task.completion.modelVerdict": "Model verdict",
   "task.completion.verdict.pass": "Review passed",

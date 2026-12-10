@@ -75,7 +75,7 @@ test("checklist renders numbered failures with their detail, and hides when empt
   assert.match(html, /<li[^>]*value="1"/, "failing items keep the report order as list numbering");
   assert.ok(!html.includes("全部节点收尾"), "passing items are not listed as gaps");
   assert.match(html, /节点没有产出 build 键/, "the detail explains what is missing");
-  assert.match(html, /1 \/ 2/, "repairs budget is shown as used / max");
+  assert.ok(!html.includes("1 / 2"), "repairs budget is an internal detail and stays out of the UI");
   assert.ok(!html.includes(translateNow("task.completion.modelVerdict")), "a contract failure is not a model verdict");
 });
 

@@ -9,7 +9,8 @@ import { completionRows, completionStatusKey, completionVerdictKey } from "./tas
 // 「模型判定」，不能让它看起来和机检一样可信。
 //
 // 只在胶囊展开后渲染（见 TaskCompletionEntry）。所以这里不再重复「完成证据」
-// 标题 —— 胶囊已经写着；正文只留状态、补做预算与失败项。
+// 标题 —— 胶囊已经写着；正文只留状态与失败项。补做预算属于内部治理细节，
+// 展示层不画（数据仍在 completion 快照里，后端行为不变）。
 export function TaskCompletionChecklist({ completion }: { completion: TaskCompletionView | null }) {
   const { t } = useI18n();
   if (!completion || !completion.present) return null;
@@ -26,9 +27,6 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
     >
       <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" }}>
         <span style={{ fontWeight: 600 }}>{statusKey ? t(statusKey) : completion.status}</span>
-        <span style={{ color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
-          {t("task.completion.repairs", { used: completion.repairs_used, max: completion.repairs_max })}
-        </span>
       </div>
       {failed.length === 0 ? (
         <div style={{ color: "var(--text-secondary)" }}>{t("task.completion.allPassed")}</div>

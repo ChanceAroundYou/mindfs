@@ -199,7 +199,6 @@ export const zhCNTasks = {
   "task.pendingApprovalGate": "有审批等你处理",
   "task.pendingApprovalGateTitle": "审批等你处理：{node}",
   "task.completion.title": "完成证据",
-  "task.completion.repairs": "补做 {used} / {max}",
   "task.completion.allPassed": "全部完成条件成立。",
   "task.completion.modelVerdict": "模型判定",
   "task.completion.verdict.pass": "复核通过",
