@@ -17,10 +17,25 @@ import { formatCompactTime } from "../shared/datetime";
  */
 export const DEFAULT_TASK_AGENT = "claude";
 
-const TASK_TITLE_MAX_CHARS = 30;
-const TASK_TITLE_MIN_CHARS = 12;
+// 默认标题是「浓缩摘要」，不是截取开头：中文按字、连续英文/数字按 1 个字计，
+// 保证 worktree/workflow 这类术语不会一个词吃掉整条预算。
+const TASK_TITLE_MAX_UNITS = 10;
+const TASK_TITLE_MIN_UNITS = 3;
 const TASK_TITLE_TRIVIAL = /^(?:你好|您好|hi|hello|hey|请|麻烦|帮忙|帮我|please|thanks|thank you|help)[\s,，。.!！?？、]*$/iu;
 const TASK_TITLE_TOKEN = /\[(?:file|read file|use skill):[^\]]*\]/giu;
+const TASK_TITLE_CLAUSE_SPLIT = /[，,。；;！!？?]|\s*(?:然后|接着|之后|另外|同时|并且|而且|最后|改完后|完成后|做完后)\s*/u;
+const TASK_TITLE_REQUEST_LEAD =
+  /^(?:(?:请|麻烦|劳驾|拜托)(?:你|您)?(?:帮我|帮忙)?|帮我|帮忙|能否|可否|能不能|可不可以|是否可以|是否能|可以(?:帮我|帮忙)?|你能|你可以|我想|我要|我需要|需要你|想要|希望你)[\s:：]*/u;
+const TASK_TITLE_OBJECT_MARKER = /^(?:把|将|给|让|对)\s*/u;
+const TASK_TITLE_SCAFFOLD_LEAD =
+  /^(?:加上|加|处理|检查|看一下|看看|落地|应用|搞|弄|做个|做|写个|写)\s*/u;
+const TASK_TITLE_ACTION_LEAD =
+  /^(?:实现|支持|修复|修正|调整|优化|改造|重构|新增|添加|改成|改为|换成|换为|去掉|删除|移除|接入|补上|补齐|完善|整理|拆分|合并|统一|更新|修改|编辑|打开|关闭|显示|隐藏)\s*/u;
+const TASK_TITLE_ACTION_INFIX = /(?:改成|改为|换成|换为|调整为|变为|变成|挪到|移到|挪至|移至|放到|放在|挂到|放置到)/u;
+const TASK_TITLE_PREPOSITION_LEAD = /^(?:按|用|从|以|通过|基于|针对)\s*/u;
+const TASK_TITLE_PARTICLES = /(?:的|地|得|了|着|一下|一个|这个|那个|这些|那些)/gu;
+const TASK_TITLE_GENERIC =
+  /^(?:改完|做完|完成|最后|然后|之后|另外|同时|并且|而且|落地|前端|后端|验证|测试|检查|执行|处理|继续|记得|注意|一下|再|也|就|都|先|后|完)+$/u;
 
 function normalizeTaskTitleLine(raw: string): string {
   return raw
@@ -35,18 +50,83 @@ function normalizeTaskTitleLine(raw: string): string {
     .trim();
 }
 
-function compactTaskTitle(line: string): string {
-  let title = "";
-  for (const clause of line.split(/[。！？!?；;，,]/u).map((part) => part.trim()).filter(Boolean)) {
-    title = title ? `${title}，${clause}` : clause;
-    if (Array.from(title).length >= TASK_TITLE_MIN_CHARS) break;
+function condenseTaskTitle(line: string): string {
+  const clauses = line
+    .split(TASK_TITLE_CLAUSE_SPLIT)
+    .map((part) => stripTaskTitleNoise(part))
+    .filter((part) => part.length > 0 && !TASK_TITLE_GENERIC.test(part));
+  const source = clauses.length > 0 ? clauses : [stripTaskTitleNoise(line)].filter(Boolean);
+  if (source.length === 0) return "";
+
+  let title = fitTaskTitle(source[0]);
+  // 第一个分句不足以自成标题时，向后拼接；仍然不越过 10 个字的预算。
+  for (let i = 1; i < source.length && taskTitleUnits(title) < TASK_TITLE_MIN_UNITS; i++) {
+    const joined = `${title}，${source[i]}`;
+    if (taskTitleUnits(joined) > TASK_TITLE_MAX_UNITS) break;
+    title = joined;
   }
-  const chars = Array.from(title);
-  if (chars.length <= TASK_TITLE_MAX_CHARS) return title;
-  let cut = chars.slice(0, TASK_TITLE_MAX_CHARS).join("");
-  const lastSpace = cut.lastIndexOf(" ");
-  if (lastSpace >= Math.floor(TASK_TITLE_MAX_CHARS * 0.4)) cut = cut.slice(0, lastSpace);
-  return `${cut.trimEnd()}…`;
+  return title;
+}
+
+// 去掉请求口吻与不承载信息的虚词；这些词删掉不改变语义，只占预算。
+function stripTaskTitleNoise(clause: string): string {
+  let out = clause.trim().replace(TASK_TITLE_REQUEST_LEAD, "");
+  out = out.replace(TASK_TITLE_OBJECT_MARKER, "").replace(TASK_TITLE_SCAFFOLD_LEAD, "");
+  out = out
+    .replace(/([A-Za-z0-9])级/gu, "$1")
+    .replace(TASK_TITLE_PARTICLES, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return out;
+}
+
+// 超预算时优先保留「改成了什么」：取动作动词之后的部分（例如「改成按工作流
+// 折叠展示」→「工作流折叠展示」），这比继续截前半句更接近概括。
+function fitTaskTitle(clause: string): string {
+  if (taskTitleUnits(clause) <= TASK_TITLE_MAX_UNITS) return clause;
+
+  const action = TASK_TITLE_ACTION_INFIX.exec(clause);
+  if (action) {
+    const head = stripTaskTitleNoise(clause.slice(0, action.index)).replace(TASK_TITLE_ACTION_LEAD, "");
+    const tail = stripTaskTitleNoise(clause.slice(action.index + action[0].length))
+      .replace(TASK_TITLE_PREPOSITION_LEAD, "")
+      .trim();
+    const tailUnits = taskTitleUnits(tail);
+    if (tailUnits >= 2 && tailUnits <= TASK_TITLE_MAX_UNITS) {
+      const headUnits = taskTitleUnits(head);
+      if (headUnits >= 2 && headUnits + tailUnits <= TASK_TITLE_MAX_UNITS) return `${head}${tail}`;
+      return tail;
+    }
+  }
+
+  const stripped = stripTaskTitleNoise(clause.replace(TASK_TITLE_ACTION_LEAD, ""));
+  if (taskTitleUnits(stripped) >= 2 && taskTitleUnits(stripped) <= TASK_TITLE_MAX_UNITS) {
+    return stripped;
+  }
+
+  return trimTaskTitleToUnits(stripped || clause, TASK_TITLE_MAX_UNITS);
+}
+
+// 中文按字计；连续的英文/数字（如 worktree、d8b70f6c）按 1 个字计。
+export function taskTitleUnits(text: string): number {
+  return taskTitleTokens(text).length;
+}
+
+function trimTaskTitleToUnits(text: string, max: number): string {
+  const tokens = taskTitleTokens(text);
+  if (tokens.length <= max) return text;
+  // 尽量从语义边界之后开始截，避免把「登录页的问题」切成「跳回登」。
+  const boundaries = [...text.matchAll(/[的候后时]/gu)];
+  for (let i = boundaries.length - 1; i >= 0; i--) {
+    const tail = text.slice(boundaries[i].index + 1).trim();
+    const units = taskTitleUnits(tail);
+    if (units >= 3 && units <= max) return tail;
+  }
+  return tokens.slice(0, max).join("").trim();
+}
+
+function taskTitleTokens(text: string): string[] {
+  return text.match(/[A-Za-z0-9][A-Za-z0-9_.+#-]*|[㐀-鿿豈-﫿]|[^\s]/gu) ?? [];
 }
 
 /**
@@ -63,7 +143,7 @@ export function taskTitleFromPrompt(prompt: string): string {
     if (inFence) continue;
     const line = normalizeTaskTitleLine(raw);
     if (!line || TASK_TITLE_TRIVIAL.test(line) || !/[\p{L}\p{N}]/u.test(line)) continue;
-    return compactTaskTitle(line);
+    return condenseTaskTitle(line);
   }
   return "";
 }
