@@ -12,7 +12,7 @@
 一轮工作流才能自然产生，代价与稳定性都不划算（本套件既有的做法，见
 test_workflow_authoring.py）。读口本身由后端测试与 web 单测覆盖。
 
-注意：e2e 夹具跑英文 locale，胶囊标题是 "Completion evidence · Awaiting repair"。
+注意：e2e 夹具跑英文 locale，胶囊标题是 "Completion evidence · Not finished"。
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def test_completion_evidence_is_a_capsule_not_a_wall(
     print("capsule label:", label)
     # e2e 夹具跑英文 locale
     assert "Completion evidence" in label, label
-    assert "Awaiting repair" in label, f"状态词要进胶囊标题：{label}"
+    assert "Not finished" in label, f"状态词要进胶囊标题：{label}"
 
     before = page.evaluate(GEOM_JS)
     print("collapsed geom:", json.dumps(before, ensure_ascii=False))

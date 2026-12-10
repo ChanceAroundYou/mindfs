@@ -211,15 +211,15 @@ test("运行视图表头不再出现轮次号、节点计数和耗时", () => {
       ),
     );
 
-  for (const expanded of [false, true]) {
-    const html = render(expanded);
-    assert.match(html, /风电世界模型/, "workflow name stays in the header");
-    assert.match(html, /v1/, "version chip stays in the header");
-    assert.doesNotMatch(html, /\d+\/\d+ ?(节点完成|nodes done)/, "no node progress anywhere in the header");
-    assert.doesNotMatch(html, /\d+ ?(秒|分|小时|s|m|h)\b/, "no duration anywhere in the header");
-    assert.doesNotMatch(html, /(路并行|in parallel)/, "no parallel width");
-  }
+  const collapsed = render(false);
+  assert.match(collapsed, /风电世界模型/, "workflow name stays in the header");
+  assert.match(collapsed, /v1/, "version chip stays in the header");
+  assert.doesNotMatch(collapsed, /\d+\/\d+ ?(节点完成|nodes done)/, "collapsed carries no node progress");
+  assert.doesNotMatch(collapsed, /\d+ ?(秒|分|小时|s|m|h)\b/, "collapsed carries no duration");
+  assert.doesNotMatch(collapsed, /预检|分发/, "collapsed hides the graph");
 
-  assert.doesNotMatch(render(false), /预检|分发/, "collapsed hides the graph");
-  assert.match(render(true), /预检|分发/, "expanded still shows the node graph");
+  const expanded = render(true);
+  assert.match(expanded, /0\/2 (节点完成|nodes done)/, "expanded restores the exact node progress");
+  assert.match(expanded, /1 ?(秒|s)\b/, "expanded restores the exact duration");
+  assert.match(expanded, /预检|分发/, "expanded shows the node graph");
 });

@@ -1,17 +1,23 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
-import { nodeRunStatusColor } from "./runTimelineModel";
-import { runAggregateStatus, runVersionLabel } from "./runGraphModel";
+import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
+import {
+  buildRunGraphLayout,
+  runAggregateStatus,
+  runDoneCount,
+  runDurationMs,
+  runVersionLabel,
+} from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
 import { ChevronDownSmallIcon } from "./taskIcons";
 
 // 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
 //
-// 表头只留工作流名、版本与状态。轮次号、节点计数与耗时不再出现在这一层：
-// 状态已经说明结果，进度与耗时是展开后看图才有意义的细节。
+// 表头常显工作流名、版本与状态；节点进度、并行宽度与耗时只在展开时出现——
+// 收起态是逐轮扫读，只回答「哪个工作流、成了没有」。
 // 状态是「这一轮」的结论而非任务级结论：任务可能多轮，也可能在会话里被继续
 // 推进到完成，所以 cancelled/unknown 不能读成「任务失败/未完成」。
 
@@ -61,6 +67,16 @@ export function RunGroupView({
   const identity = versionIdentity(run.version);
   const workflowID = (run.workflow_id ?? "").trim() || identity.id;
   const source = (run.workflow_source ?? "").trim() || identity.source;
+  const { done, total } = runDoneCount(run.graph, run.node_states, nodeRuns);
+  const durationMs = runDurationMs(run, nodeRuns);
+  const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
+  const metaParts: string[] = [];
+  if (expanded) {
+    if (total > 0) metaParts.push(t("task.runView.summary", { done, total }));
+    if (parallelism > 1) metaParts.push(t("task.runView.parallel", { n: parallelism }));
+    if (durationMs !== null) metaParts.push(formatNodeRunDuration(durationMs, t));
+  }
+  const metaText = metaParts.join(" · ");
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const taskDone = taskStatus === "success" || taskStatus === "approved";
   const roundUnfinished =
@@ -92,6 +108,8 @@ export function RunGroupView({
           {statusLabel}
         </span>
       </button>
+
+      {metaText ? <div style={metaStyle}>{metaText}</div> : null}
 
       {expanded ? (
         <>
@@ -219,6 +237,11 @@ const statusStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
+
+const metaStyle: React.CSSProperties = {
+  fontSize: 10,
+  color: "var(--text-secondary)",
+};
 
 const hintStyle: React.CSSProperties = {
   fontSize: 10,

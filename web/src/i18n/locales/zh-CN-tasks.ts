@@ -120,6 +120,8 @@ export const zhCNTasks = {
   "task.runTimeline.step.reply": "回复",
   "task.runTimeline.step.unknown": "步骤",
   // 运行视图默认看执行图：表头回答「用了哪个工作流」，图只到节点级。
+  "task.runView.summary": "{done}/{total} 节点完成",
+  "task.runView.parallel": "{n} 路并行",
   "task.runView.source.published": "已发布",
   "task.runView.adhocWorkflow": "临时工作流",
   "task.runView.unknownWorkflow": "未记录工作流",
@@ -205,7 +207,7 @@ export const zhCNTasks = {
   "task.completion.verdict.fail": "复核未通过",
   "task.completion.verdict.uncertain": "复核结论不明确",
   "task.completion.status.verifying": "复核中",
-  "task.completion.status.blocked": "待补做",
+  "task.completion.status.blocked": "未收尾",
   "task.completion.status.completed": "已收尾",
   "task.completion.status.needsYou": "待你确认",
   "task.completion.needsUser": "待确认",

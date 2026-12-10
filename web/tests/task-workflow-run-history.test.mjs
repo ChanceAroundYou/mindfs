@@ -193,17 +193,15 @@ test("没有会话键的节点不渲染入口", () => {
   assert.doesNotMatch(html, /open-session-nr-2/, "a node without a session must not offer a jump");
 });
 
-test("i18n：轮次标签与摘要文案已删除，会话入口文案保留", () => {
+test("i18n：轮次标签已删除，摘要与展开态统计文案保留", () => {
   const zh = read("../src/i18n/locales/zh-CN-tasks.ts");
   const en = read("../src/i18n/locales/en-US-tasks.ts");
-  for (const key of ["task.runTimeline.openSession"]) {
+  for (const key of ["task.runTimeline.openSession", "task.runView.summary", "task.runView.parallel"]) {
     assert.ok(zh.includes(`"${key}"`), `zh-CN must define ${key}`);
     assert.ok(en.includes(`"${key}"`), `en-US must define ${key}`);
   }
   for (const key of [
     "task.runTimeline.roundLabel",
-    "task.runView.summary",
-    "task.runView.parallel",
     "task.runTimeline.openWorkflowSession",
     "task.runTimeline.noWorkflowSession",
   ]) {

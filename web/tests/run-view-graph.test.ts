@@ -67,9 +67,11 @@ test("run group shows workflow identity and the node-level execution graph", () 
     html.includes(translateNow("task.runView.roundStatus.running")),
     "round status must be visible and round-scoped",
   );
-  assert.doesNotMatch(html, /\d+\/\d+/, "node counts are noise in the header: the graph draws them");
-  assert.doesNotMatch(html, /(路并行|in parallel)/, "parallel width is a graph detail, not header text");
-  assert.doesNotMatch(html, /data-testid="run-round-meta"/, "no separate summary line exists");
+  assert.ok(
+    html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
+    "expanded rows show the exact node progress",
+  );
+  assert.ok(html.includes(translateNow("task.runView.parallel", { n: 2 })), "parallel width is visible when expanded");
   assert.match(html, /data-testid="run-graph"/, "graph is the run view");
   assert.match(html, /data-testid="run-graph-node-b"/, "both parallel branches must be drawn");
   assert.match(html, /data-testid="run-graph-node-c"/, "both parallel branches must be drawn");
@@ -323,8 +325,8 @@ test("only the latest run group expands by default, user toggles win", () => {
   assert.equal(isRunGroupExpanded({}, "", ""), false, "no run, nothing expanded");
 });
 
-// 展开态的图只留判断需要的信息：agent 节点不再每条重复「执行」。
-test("expanded rounds drop the repeated agent kind", () => {
+// 展开态给精确信息：耗时按小时收敛，agent 节点不再每条重复「执行」。
+test("expanded rounds show the exact duration and drop the repeated agent kind", () => {
   const html = renderGroup({
     run: {
       id: "run-compact",
@@ -356,10 +358,9 @@ test("expanded rounds drop the repeated agent kind", () => {
     round: 1,
   });
 
-  assert.doesNotMatch(
-    html,
-    new RegExp(translateNow("task.runTimeline.durationHoursOnly", { h: 10 })),
-    "the expanded header does not repeat the round duration",
+  assert.ok(
+    html.includes(translateNow("task.runTimeline.durationHoursOnly", { h: 10 })),
+    "an expanded 10-hour round reads as 10 小时",
   );
   assert.ok(
     html.includes(translateNow("task.runTimeline.nodeKind.notify")),
