@@ -29,7 +29,7 @@ const (
 				AND siblings.task_id = sessions.task_id
 				AND siblings.parent_session_key = ''
 				AND siblings.archived_at IS NULL
-				AND siblings.type <> '` + TypeRouter + `') AS task_session_count
+				AND siblings.type NOT IN (` + HiddenSessionTypesSQL + `)) AS task_session_count
 	FROM sessions`
 	deleteSessionSQL = `
 DELETE FROM sessions

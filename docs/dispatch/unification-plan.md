@@ -139,7 +139,7 @@ CLI / MCP / 跨节点 job / workflow 节点
 | 阶段 | 内容 | 兼容性 | 验收 |
 |---|---|---|---|
 | P0（已完成，`ec29d96a`） | workflow 节点显式模型校验 | 行为收紧不影响既有合法运行 | 单测 + 全量 `go test ./...` |
-| P1 | 定义 Turn 端口；引擎实现一次性隐藏会话；claude/codex 经 Turn 执行（与旧 adapter 并行跑对照） | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 模型对照 |
+| P1（已完成，见 4.3.1） | 定义 Turn 端口；引擎实现一次性隐藏会话；mindfs harness 与旧 adapter 并行对照 | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 回执对照测试 |
 | P2 | 切换默认到 Turn；`dispatchjob` 提交 Turn 并补 Cancel | 跨节点接口与状态字符串不变 | 隔离实例跨节点 smoke |
 | P3 | 删除 claude/codex/mindfs 旧 adapter 执行路径 | 仅剩一套实现 | 全量测试 + live smoke |
 | P4 | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
@@ -147,6 +147,25 @@ CLI / MCP / 跨节点 job / workflow 节点
 - **跨节点 job 归到哪**：归 Turn 的「排队一次性会话」形态；`dispatchjob` 仍是节点间的传输与鉴权边界，不合并进引擎。
 - **CLI 离线模式**：`mindfs dispatch` 在守护进程未运行时必须仍可用。优先在 CLI 进程内启动轻量 app 实例执行 Turn（`cli/cmd` 本就链接 `server/app`）；若实测启动成本不可接受，则起一个内嵌短生命周期守护进程，**不恢复第二套执行实现**。
 - **回退**：P1/P2 各自独立可回退（旧 adapter 未删）；P3 是唯一的删除型提交，放在对照通过之后。
+
+#### 4.3.1 P1 实施记录与实际偏差
+
+落地内容：
+
+- **Turn 端口**：`internal/dispatch/turn.go` 定义 `TurnRequest` / `TurnResult` / `TurnRunner` 与 `NewTurnError`。端口只含 socket，不依赖 `server/*`。
+- **引擎实现**：`server/app/turn_runner.go` 用本进程已链接的 `usecase.Service`（`Registry: ctx`）建一次性会话、同步 `SendMessage`、回读会话记录模型；`PreflightTurn` 复用 prober 的 agent 状态与 manifest 解析。
+- **适配器**：`internal/dispatch/adapter_turn.go` 的 `MindFSTurnAdapter` 保持注册表键 `"mindfs"`、manifest、退出码与状态 token 不变；注册表注入点仍是 `dispatchjob.Options.Registry`。
+- **一次性隐藏会话**：新增 `session.TypeDispatch`，与 `TypeRouter` 一起由 `session.Hidden()` 和 `HiddenSessionTypesSQL` 统一排除出列表/计数/元数据/搜索/广播；按 key 的 `Get` 仍可读，回执靠它核对子会话。
+- **开关**：`server/app/dispatch_jobs.go` 在有 `AppContext` 时把 `"mindfs"` 换成 Turn adapter；`MINDFS_DISPATCH_ENGINE=legacy|http|off` 让整个注册表回到旧 HTTP 路径，无配置迁移。
+
+与计划的偏差（均为 P1 范围内的收窄，不改外部契约）：
+
+- **P1 只切换 mindfs harness**。计划原文写 claude/codex 也经 Turn，实际它们保留原生二进制 adapter，P2 再切。原因：用户 P1 指令明确针对 mindfs adapter，且 claude/codex 的 Turn 化需要各自处理 harness 启动参数与模型目录，放入 P2 和默认切换一起做。
+- **默认路径按进程能力选择**，而非全局默认 Turn：有进程内引擎（守护进程/目标节点侧）时 mindfs 走 Turn；没有引擎的 CLI 进程自动落回旧 HTTP adapter。`legacy` 开关可强制全量回退。
+- **隐藏会话暂未做 TTL 回收**，只做可见性隔离；DB 里会留存到常规清理。P2 与 job 生命周期一起补。
+- **取消/超时语义**：Turn 路径把 `DeadlineExceeded` 映射为退出码 1 + `dispatch_timeout`，`Canceled` 映射为退出码 1 + `dispatch_failed`，与旧 adapter 一致；旧 dispatch 本身仍无主动取消入口。
+
+验证（均为 `go test` 覆盖）：`internal/dispatch/adapter_turn_test.go` 做新旧回执逐字段对照（模型字段、`underlying_agent`、`gateway_alias`、退出码、状态）、无 HTTP 运行、超时/取消、模型不匹配、无引擎 preflight 失败；`server/internal/session/manager_dispatch_visibility_test.go` 钉住隐藏会话不出现在列表/计数/元数据/搜索；`server/app/dispatch_jobs_test.go` 钉住开关解析、注册表注入与 root 解析；`server/internal/dispatchjob` 既有测试覆盖跨节点 job 路径（默认 nil 注册表 = 旧路径）。
 
 ### 4.4 风险与对策
 

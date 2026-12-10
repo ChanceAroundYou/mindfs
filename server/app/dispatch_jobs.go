@@ -1,8 +1,10 @@
 package app
 
 import (
+	"os"
 	"strings"
 
+	"mindfs/internal/dispatch"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/dispatchjob"
 	"mindfs/server/internal/fs"
@@ -45,5 +47,29 @@ func newDispatchJobs(ctx *api.AppContext, baseURL, localToken string) *dispatchj
 		MindFSToken:   localToken,
 		CallerToken:   localToken,
 		RootPath:      rootPath,
+		Registry:      dispatchRegistry(ctx),
 	})
+}
+
+// dispatchRegistry selects the target-side harness adapters. The mindfs harness
+// runs on the in-process Turn engine whenever a workspace is available;
+// claude/codex keep their legacy adapters in P1. MINDFS_DISPATCH_ENGINE=legacy
+// reverts the whole registry to the legacy HTTP path, so the switch is
+// process-wide and needs no config migration.
+func dispatchRegistry(ctx *api.AppContext) map[string]dispatch.Adapter {
+	if ctx == nil || ctx.Dirs == nil || !dispatchTurnEngineEnabled() {
+		return nil
+	}
+	registry := dispatch.Registry()
+	registry["mindfs"] = &dispatch.MindFSTurnAdapter{Runner: &appTurnRunner{ctx: ctx}}
+	return registry
+}
+
+func dispatchTurnEngineEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MINDFS_DISPATCH_ENGINE"))) {
+	case "legacy", "http", "off":
+		return false
+	default:
+		return true
+	}
 }

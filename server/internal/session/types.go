@@ -14,7 +14,22 @@ const (
 	// 安全边界：所有列表/计数/搜索/最近时间/WS 事件都必须排除它，用户不能在
 	// 会话侧栏看到或直接和它聊天。GetByKey 仍可读，供「调度记录」下钻。
 	TypeRouter = "router"
+	// TypeDispatch 是 dispatch 一次性执行的隐藏会话（P1 Turn 引擎）。语义同
+	// TypeRouter：不出现在列表/计数/搜索/WS 推送里，但 GetByKey 仍可读，供回执
+	// 的 child_session_id 下钻。区别是它由 dispatch 自动创建、不复用。
+	TypeDispatch = "dispatch"
 )
+
+// HiddenSessionTypesSQL is the SQL list literal for session types that must
+// never appear in visible lists, counts or search. Keep it in sync with
+// Hidden().
+const HiddenSessionTypesSQL = "'" + TypeRouter + "','" + TypeDispatch + "'"
+
+// Hidden reports whether a session type is a control-plane/one-shot session
+// that must be excluded from everything user-visible.
+func Hidden(typeName string) bool {
+	return typeName == TypeRouter || typeName == TypeDispatch
+}
 
 // Exchange.Source 取值：谁写的这一行。
 // 实时路径（MindFS 自己在驱动会话）写 live，转录导入器写 import；老数据为空。

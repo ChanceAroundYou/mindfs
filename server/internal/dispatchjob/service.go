@@ -49,7 +49,9 @@ type Options struct {
 	// RootPath maps a target-side root id to its absolute path for the harness
 	// working directory. nil means no root lookup is available.
 	RootPath func(id string) (string, bool)
-	// Registry is a test seam; nil uses dispatch.Registry().
+	// Registry overrides the harness adapters; nil uses dispatch.Registry(). The
+	// in-process turn engine swaps the mindfs adapter here, and tests use it as
+	// their seam.
 	Registry map[string]dispatch.Adapter
 	Now      func() time.Time
 }

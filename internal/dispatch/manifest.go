@@ -210,6 +210,13 @@ func ValidateModel(harness, model string) (string, error) {
 	return canonical, nil
 }
 
+// ResolveMindFSModel maps a mindfs harness model selector to its manifest
+// entry, including the underlying agent. Exported for the in-process turn
+// engine so it selects agents exactly like the legacy HTTP adapter does.
+func ResolveMindFSModel(model string) (ManifestEntry, bool) {
+	return mindfsManifestEntry(model)
+}
+
 func (m Manifest) String() string {
 	return fmt.Sprintf("%s manifest (%d models)", m.Harness, len(m.Entries))
 }
