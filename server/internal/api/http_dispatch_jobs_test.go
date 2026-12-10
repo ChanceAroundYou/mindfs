@@ -151,3 +151,34 @@ func jobIDFrom(t *testing.T, body []byte) string {
 	}
 	return string(rest[:end])
 }
+func TestDispatchJobCancelEndpoint(t *testing.T) {
+	h := dispatchTestHandler(true, "")
+	rec := httptest.NewRecorder()
+	h.handleDispatchJobSubmit(rec, submitRequest("127.0.0.1:5000", `{"harness":"fake","model":"fake-model","prompt":"x"}`, nil))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("submit status = %d", rec.Code)
+	}
+	jobID := jobIDFrom(t, rec.Body.Bytes())
+
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("job", jobID)
+	cancelReq := httptest.NewRequest(http.MethodPost, "/api/dispatch/jobs/"+jobID+"/cancel", nil)
+	cancelReq.RemoteAddr = "127.0.0.1:5000"
+	cancelReq = cancelReq.WithContext(context.WithValue(cancelReq.Context(), chi.RouteCtxKey, rctx))
+	cancelRec := httptest.NewRecorder()
+	h.handleDispatchJobCancel(cancelRec, cancelReq)
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("cancel status = %d body=%s", cancelRec.Code, cancelRec.Body.String())
+	}
+
+	missingCtx := chi.NewRouteContext()
+	missingCtx.URLParams.Add("job", "missing")
+	missingReq := httptest.NewRequest(http.MethodPost, "/api/dispatch/jobs/missing/cancel", nil)
+	missingReq.RemoteAddr = "127.0.0.1:5000"
+	missingReq = missingReq.WithContext(context.WithValue(missingReq.Context(), chi.RouteCtxKey, missingCtx))
+	missingRec := httptest.NewRecorder()
+	h.handleDispatchJobCancel(missingRec, missingReq)
+	if missingRec.Code != http.StatusNotFound {
+		t.Fatalf("missing cancel status = %d", missingRec.Code)
+	}
+}

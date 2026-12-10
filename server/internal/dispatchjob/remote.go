@@ -78,6 +78,17 @@ func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr Remote
 	if err := json.Unmarshal(body, &submitted); err != nil || strings.TrimSpace(submitted.JobID) == "" {
 		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target returned no job id", node, rr.Origin, "")
 	}
+	// A canceled origin (Ctrl-C, caller deadline) must cancel the target job,
+	// otherwise it keeps a harness turn running with nobody polling the result.
+	stopCancel := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			cancelRemoteJob(doer, rr, headers, submitted.JobID)
+		case <-stopCancel:
+		}
+	}()
+	defer close(stopCancel)
 
 	deadline := nowFunc().Add(pollBudget(rr.Body.Timeout))
 	for {
@@ -94,6 +105,11 @@ func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr Remote
 		if nowFunc().After(deadline) {
 			return originReceipt(dispatch.ExitNodeUnreachable, "poll_timeout", "dispatch job did not finish before the deadline", node, rr.Origin, submitted.JobID)
 		}
+		select {
+		case <-ctx.Done():
+			return originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", ctx.Err().Error(), node, rr.Origin, submitted.JobID)
+		default:
+		}
 	}
 }
 
@@ -108,6 +124,16 @@ func RunLocal(ctx context.Context, svc *Service, rr RemoteRequest) map[string]an
 	if err != nil {
 		return originReceipt(dispatch.ExitPreflightFailed, "preflight_failed", err.Error(), rr.Node, rr.Origin, "")
 	}
+	stopCancel := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			svc.Cancel(view.JobID)
+		case <-stopCancel:
+		}
+	}()
+	defer close(stopCancel)
+
 	deadline := nowFunc().Add(pollBudget(rr.Body.Timeout))
 	for {
 		got, ok := svc.Get(view.JobID, PollSlice)
@@ -126,6 +152,15 @@ func RunLocal(ctx context.Context, svc *Service, rr RemoteRequest) map[string]an
 		default:
 		}
 	}
+}
+
+func cancelRemoteJob(doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	path := "/api/dispatch/jobs/" + jobID + "/cancel"
+	// Best effort: the origin is already aborting, a failed cancel only leaves
+	// the target to finish on its own timeout.
+	_, _, _ = doer.DoNodeHeaders(ctx, rr.User, rr.Node, http.MethodPost, path, nil, headers)
 }
 
 func pollOnce(ctx context.Context, doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string) (JobView, bool, error) {

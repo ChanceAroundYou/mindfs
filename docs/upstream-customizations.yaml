@@ -22615,6 +22615,8 @@ groups:
       - internal/dispatch/dispatch_test.go
       - server/internal/dispatchjob/
       - server/internal/session/manager_dispatch_visibility_test.go
+      - server/internal/session/manager_purge.go
+      - server/internal/session/manager_purge_test.go
       - server/internal/agentgw/router.go
       - server/internal/api/http.go
       - server/internal/api/http_local.go
@@ -22628,6 +22630,8 @@ groups:
       - server/app/dispatch_jobs.go
       - server/app/turn_runner.go
       - server/app/dispatch_jobs_test.go
+      - server/app/dispatch_session_sweeper.go
+      - server/app/dispatch_session_sweeper_test.go
       - scripts/dispatch-live-smoke.sh
       - docs/dispatch-acp-decision.md
       - docs/dispatch/cross-node-design.md

@@ -62,9 +62,15 @@ type JobView struct {
 	ExitCode  int             `json:"exit_code"`
 	Receipt   json.RawMessage `json:"receipt,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	Canceled  bool            `json:"canceled,omitempty"`
 	StartedAt string          `json:"started_at,omitempty"`
 	EndedAt   string          `json:"ended_at,omitempty"`
 }
+
+// reclaimGrace is how long a running job may exceed its own timeout before the
+// store reclaims it. Executions normally end at the timeout themselves; this is
+// the backstop for an adapter that ignores its context.
+const reclaimGrace = 30 * time.Second
 
 type job struct {
 	id        string
@@ -75,6 +81,12 @@ type job struct {
 	startedAt time.Time
 	endedAt   time.Time
 	done      chan struct{}
+	doneOnce  sync.Once
+
+	cancel    context.CancelFunc
+	timeout   time.Duration
+	canceled  bool
+	finalized bool
 }
 
 type Service struct {
@@ -146,12 +158,25 @@ func (s *Service) Submit(req Request) (JobView, error) {
 	}
 
 	id := s.newID()
-	j := &job{id: id, status: "running", startedAt: s.now(), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	j := &job{
+		id:        id,
+		status:    "running",
+		startedAt: s.now(),
+		done:      make(chan struct{}),
+		cancel:    cancel,
+		timeout:   timeout,
+	}
 	s.mu.Lock()
-	s.evictLocked()
+	s.maintainLocked()
+	if len(s.jobs) >= s.max {
+		s.mu.Unlock()
+		cancel()
+		return JobView{}, fmt.Errorf("dispatch job limit reached (%d running or recent); retry after they finish", s.max)
+	}
 	s.jobs[id] = j
 	s.mu.Unlock()
-	go s.run(j, req, timeout, workDir)
+	go s.run(ctx, j, req, timeout, workDir)
 	return s.view(j), nil
 }
 
@@ -159,6 +184,7 @@ func (s *Service) Submit(req Request) (JobView, error) {
 func (s *Service) Get(id string, wait time.Duration) (JobView, bool) {
 	id = strings.TrimSpace(id)
 	s.mu.Lock()
+	s.maintainLocked()
 	j, ok := s.jobs[id]
 	s.mu.Unlock()
 	if !ok {
@@ -176,11 +202,31 @@ func (s *Service) Get(id string, wait time.Duration) (JobView, bool) {
 	return s.view(j), true
 }
 
-func (s *Service) run(j *job, req Request, timeout time.Duration, workDir string) {
-	defer close(j.done)
+// Cancel asks a running job to stop. The context reaches the adapter (and from
+// there the harness turn); the job still finishes through the normal path, so a
+// canceled job keeps its receipt and exit code and stays a terminal "completed"
+// job for clients. Cancel is a no-op for a finished job.
+func (s *Service) Cancel(id string) (JobView, bool) {
+	id = strings.TrimSpace(id)
+	s.mu.Lock()
+	j, ok := s.jobs[id]
+	if ok && !j.finalized {
+		j.canceled = true
+		if j.cancel != nil {
+			j.cancel()
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		return JobView{}, false
+	}
+	return s.view(j), true
+}
+
+func (s *Service) run(ctx context.Context, j *job, req Request, timeout time.Duration, workDir string) {
 	args := []string{req.Harness, req.Model, req.Prompt, "--timeout=" + timeout.String()}
 	var stdout, stderr bytes.Buffer
-	code := dispatch.Run(context.Background(), dispatch.Options{
+	code := dispatch.Run(ctx, dispatch.Options{
 		Args:   args,
 		Stdin:  strings.NewReader(""),
 		Stdout: &stdout,
@@ -209,14 +255,28 @@ func (s *Service) run(j *job, req Request, timeout time.Duration, workDir string
 	if receipt == nil && errText == "" {
 		errText = "dispatch returned no receipt"
 	}
+	s.finish(j, code, receipt, errText)
+}
 
+// finish moves a job to its terminal state exactly once. A reclaimed orphan and
+// its adapter's late return race here; the first one wins.
+func (s *Service) finish(j *job, code int, receipt json.RawMessage, errText string) {
 	s.mu.Lock()
+	if j.finalized {
+		s.mu.Unlock()
+		return
+	}
+	j.finalized = true
 	j.status = "completed"
 	j.exitCode = code
 	j.receipt = receipt
+	if errText == "" && j.canceled {
+		errText = "dispatch job canceled by caller"
+	}
 	j.errText = errText
 	j.endedAt = s.now()
 	s.mu.Unlock()
+	j.doneOnce.Do(func() { close(j.done) })
 }
 
 func (s *Service) rootPath(id string) (string, bool) {
@@ -235,17 +295,35 @@ func (s *Service) view(j *job) JobView {
 		ExitCode:  j.exitCode,
 		Receipt:   append(json.RawMessage(nil), j.receipt...),
 		Error:     j.errText,
+		Canceled:  j.canceled,
 		StartedAt: j.startedAt.UTC().Format(time.RFC3339Nano),
 		EndedAt:   formatOptional(j.endedAt),
 	}
 }
 
-func (s *Service) evictLocked() {
-	cutoff := s.now().Add(-s.ttl)
+// maintainLocked drops expired completed jobs and reclaims running jobs that
+// outlived their timeout by more than reclaimGrace. The store is bounded; a
+// hung execution must not pin an entry forever.
+func (s *Service) maintainLocked() {
+	now := s.now()
+	cutoff := now.Add(-s.ttl)
 	for id, j := range s.jobs {
 		if !j.endedAt.IsZero() && j.endedAt.Before(cutoff) {
 			delete(s.jobs, id)
 		}
+	}
+	for _, j := range s.jobs {
+		if j.finalized || j.status != "running" || j.timeout <= 0 {
+			continue
+		}
+		if now.Before(j.startedAt.Add(j.timeout + reclaimGrace)) {
+			continue
+		}
+		if j.cancel != nil {
+			j.cancel()
+		}
+		// finish() takes the lock itself, so collect and finish after the loop.
+		s.finishLocked(j)
 	}
 	for len(s.jobs) >= s.max {
 		var oldestID string
@@ -263,6 +341,19 @@ func (s *Service) evictLocked() {
 		}
 		delete(s.jobs, oldestID)
 	}
+}
+
+// finishLocked finalizes a reclaimed job. The caller holds s.mu.
+func (s *Service) finishLocked(j *job) {
+	if j.finalized {
+		return
+	}
+	j.finalized = true
+	j.status = "completed"
+	j.exitCode = dispatch.ExitDispatchFailed
+	j.errText = "dispatch job exceeded its timeout and was reclaimed"
+	j.endedAt = s.now()
+	j.doneOnce.Do(func() { close(j.done) })
 }
 
 func formatOptional(t time.Time) string {

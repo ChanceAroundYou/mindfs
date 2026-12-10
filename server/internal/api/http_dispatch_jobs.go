@@ -86,6 +86,19 @@ func (h *HTTPHandler) handleDispatchJobGet(w http.ResponseWriter, r *http.Reques
 	respondJSON(w, http.StatusOK, view)
 }
 
+func (h *HTTPHandler) handleDispatchJobCancel(w http.ResponseWriter, r *http.Request) {
+	if !h.dispatchRemoteGate(w, r) {
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "job"))
+	view, ok := h.DispatchJobs.Cancel(id)
+	if !ok {
+		respondError(w, http.StatusNotFound, errors.New("dispatch job not found"))
+		return
+	}
+	respondJSON(w, http.StatusOK, view)
+}
+
 func requestFromLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {

@@ -140,7 +140,7 @@ CLI / MCP / 跨节点 job / workflow 节点
 |---|---|---|---|
 | P0（已完成，`ec29d96a`） | workflow 节点显式模型校验 | 行为收紧不影响既有合法运行 | 单测 + 全量 `go test ./...` |
 | P1（已完成，见 4.3.1） | 定义 Turn 端口；引擎实现一次性隐藏会话；mindfs harness 与旧 adapter 并行对照 | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 回执对照测试 |
-| P2 | 切换默认到 Turn；`dispatchjob` 提交 Turn 并补 Cancel | 跨节点接口与状态字符串不变 | 隔离实例跨节点 smoke |
+| P2（已完成，见 4.3.2） | 默认切换确认；dispatchjob 提交 Turn + Cancel + 运行中回收；隐藏会话 TTL | 跨节点接口与状态字符串不变 | 取消/超时/回收单测 + 既有跨节点测试 |
 | P3 | 删除 claude/codex/mindfs 旧 adapter 执行路径 | 仅剩一套实现 | 全量测试 + live smoke |
 | P4 | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
 
@@ -166,6 +166,24 @@ CLI / MCP / 跨节点 job / workflow 节点
 - **取消/超时语义**：Turn 路径把 `DeadlineExceeded` 映射为退出码 1 + `dispatch_timeout`，`Canceled` 映射为退出码 1 + `dispatch_failed`，与旧 adapter 一致；旧 dispatch 本身仍无主动取消入口。
 
 验证（均为 `go test` 覆盖）：`internal/dispatch/adapter_turn_test.go` 做新旧回执逐字段对照（模型字段、`underlying_agent`、`gateway_alias`、退出码、状态）、无 HTTP 运行、超时/取消、模型不匹配、无引擎 preflight 失败；`server/internal/session/manager_dispatch_visibility_test.go` 钉住隐藏会话不出现在列表/计数/元数据/搜索；`server/app/dispatch_jobs_test.go` 钉住开关解析、注册表注入与 root 解析；`server/internal/dispatchjob` 既有测试覆盖跨节点 job 路径（默认 nil 注册表 = 旧路径）。
+
+#### 4.3.2 P2 实施记录与实际偏差
+
+落地内容：
+
+- **默认切换**：mindfs harness 在有进程内引擎时默认走 Turn 已在 P1 生效，P2 用 `server/app/dispatch_jobs_test.go` 与 `internal/dispatch/adapter_turn_test.go` 把「默认 Turn / `MINDFS_DISPATCH_ENGINE=legacy|http|off` 回退 / 回执字段一致」锁死，未再改默认路径。
+- **dispatchjob Cancel**：`dispatchjob.Service.Cancel(job)` 取消 job context 并标记 `canceled`；`POST /api/dispatch/jobs/{job}/cancel` 暴露给节点间调用；取消后的 job 仍走正常收口（`status=completed`、`canceled=true`、回执状态 `dispatch_failed`），`JobView` 只新增可选 `canceled` 字段，既有状态字符串不变。
+- **取消向下传导**：`server/app/turn_runner.go` 监听 Turn context，取消/超时时调用 `usecase.CancelSessionTurn` 中断底层回合，不再只关读循环；origin 侧 `dispatchjob.RunLocal/RunRemote` 在 ctx 结束时分别调用 `Service.Cancel` 与目标节点 cancel 端点，Ctrl-C 不再留下无人查询的远端 turn。
+- **运行中回收**：`Service` 的维护逻辑（Submit/Get 时触发）回收超过 `job timeout + 30s` 仍在跑的 job（取消 context、按失败收口、不伪造回执）；存储满且全是运行中 job 时拒绝新提交，不再无限增长。
+- **隐藏会话 TTL**：`server/app/dispatch_session_sweeper.go` 每 5 分钟扫描一次（首轮 1 分钟），按 `dispatchjob.DefaultTTL`（10 分钟）删除过期的 `TypeDispatch` 会话；本节点有任意回合在跑时跳过整轮，避免删到正在写入的转录。进程重启遗留的孤儿 dispatch 会话走同一路径回收。`session.Manager.PurgeByTypeBefore` 复用正常删除路径（转录、aux、块流、绑定一起清）。
+
+与计划的偏差：
+
+- **claude/codex 仍未切 Turn**：P1 记录里写「P2 再切」，实际 P2 未做。原因：两者 manifest 条目不带 `Agent`，且短名与 prober 目录的对应关系需要单独的 Turn 预检/模型校验层；放进删除旧 adapter 的 P3 一起验证更稳。P2 的默认切换仅覆盖 mindfs harness。
+- **P2 没有做隔离实例跨节点 smoke**：验收改为服务层与 HTTP 层单测（取消、超时、回收、TTL、origin 取消传导）。跨节点真实链路留到 P3/P4 之后按既有 `deploy-all` 流程验证，避免 P2 触碰线上进程。
+- **TTL 与 job 生命周期是「同窗同值」而非共享状态**：会话清理与 job 淘汰各自独立触发，只共用 `DefaultTTL` 这个常量；这样进程重启后孤儿 job 消失但隐藏会话仍能被扫掉。
+
+验证：`server/internal/dispatchjob/service_cancel_test.go`（Cancel、超时映射 `dispatch_timeout`、孤儿运行中回收、容量拒绝、RunLocal/RunRemote ctx 取消传导）、`server/internal/api/http_dispatch_jobs_test.go`（cancel 端点 200/404）、`server/internal/session/manager_purge_test.go`（只删过期 dispatch、skip 生效、可见会话不动）、`server/app/dispatch_session_sweeper_test.go`（TTL 清理与空 context）。
 
 ### 4.4 风险与对策
 

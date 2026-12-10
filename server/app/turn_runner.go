@@ -99,6 +99,18 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 
 	var start usecase.MessageStart
 	var complete usecase.MessageComplete
+	// Canceling the turn context must also interrupt the harness turn: SendMessage
+	// only closes its own read loop, the agent would keep generating otherwise.
+	stopWatch := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			cancelCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = uc.CancelSessionTurn(cancelCtx, usecase.CancelSessionTurnInput{RootID: rootID, Key: created.Key})
+		case <-stopWatch:
+		}
+	}()
 	sendErr := uc.SendMessage(ctx, usecase.SendMessageInput{
 		RootID:          rootID,
 		RuntimeRootPath: root.RootPath,
@@ -109,6 +121,7 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 		OnStart:         func(s usecase.MessageStart) { start = s },
 		OnComplete:      func(c usecase.MessageComplete) { complete = c },
 	})
+	close(stopWatch)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return result, dispatch.NewTurnError(dispatch.ExitDispatchFailed, "dispatch_timeout",

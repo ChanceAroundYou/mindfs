@@ -238,6 +238,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		}
 		return ids
 	}, m.shared.worktree, m.shared.sessionMaintenance, primary)
+	// 一次性 dispatch 会话是隐藏控制面，按 job TTL 回收，与 job 生命周期同窗。
+	startDispatchSessionSweeper(m.ctx, services)
 	githubImportSvc, err := githubimport.NewService(services)
 	if err != nil {
 		return nil, err

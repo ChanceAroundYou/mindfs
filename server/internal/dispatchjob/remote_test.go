@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +14,17 @@ import (
 type fakeDoer struct {
 	post    func() (int, []byte, error)
 	get     func(path string) (int, []byte, error)
+	cancel  func(path string)
 	headers map[string]string
 }
 
 func (d *fakeDoer) DoNodeHeaders(_ context.Context, _, _, method, path string, _ []byte, headers map[string]string) (int, []byte, error) {
+	if method == http.MethodPost && strings.HasSuffix(path, "/cancel") {
+		if d.cancel != nil {
+			d.cancel(path)
+		}
+		return http.StatusOK, []byte(`{"status":"completed","canceled":true}`), nil
+	}
 	if method == http.MethodPost {
 		d.headers = headers
 		return d.post()
