@@ -312,3 +312,12 @@ func withoutChiRouteContext(ctx context.Context) context.Context {
 	}
 	return routeCtxStrip{ctx}
 }
+
+// WithoutChiRouteContext strips any chi routing context from ctx. Callers that
+// re-enter a chi router (for example the agent gateway's in-process control-plane
+// dispatcher serving h.Routes()) must use this: chi skips route matching when a
+// RouteCtxKey is already present, so a leaked parent route would 404 the inner
+// request instead of matching its own path.
+func WithoutChiRouteContext(ctx context.Context) context.Context {
+	return withoutChiRouteContext(ctx)
+}

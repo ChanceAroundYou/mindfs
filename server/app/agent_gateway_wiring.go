@@ -89,7 +89,12 @@ func localControlPlaneDispatcher(h *api.HTTPHandler) func(ctx context.Context, u
 		if len(body) > 0 {
 			reader = bytes.NewReader(body)
 		}
-		req, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1"+target, reader)
+		// Strip the caller's chi route context: this runs in-process, so the
+		// outer request already carries a RouteCtxKey whose matched RoutePath
+		// would leak into h.Routes() and 404 the inner path (chi skips routing
+		// when a route context is present). replayLocalAgentRequest does the
+		// same for the direct-replay paths.
+		req, err := http.NewRequestWithContext(api.WithoutChiRouteContext(ctx), method, "http://127.0.0.1"+target, reader)
 		if err != nil {
 			return agentgw.Response{}, err
 		}

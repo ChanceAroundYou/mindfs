@@ -168,6 +168,59 @@ func TestNewAgentRouterControllerServesControlPlaneInProcess(t *testing.T) {
 	}
 }
 
+// TestControllerLocalAgentNodesServesThroughRealRoutes pins the controller-local
+// /local/api/agent/nodes path end to end: it enters through the real chi router,
+// then routes through AgentRouter.DoControlPlane into the in-process
+// LocalControlPlane dispatcher, which must strip the outer chi route context
+// before re-entering h.Routes(). Without the strip, chi reuses the leaked
+// RouteCtxKey (matched RoutePath "/nodes") and 404s /api/nodes even though the
+// route exists — the "mindfs nodes returns 404 on the controller" regression.
+func TestControllerLocalAgentNodesServesThroughRealRoutes(t *testing.T) {
+	store, err := nodes.NewStoreAt(t.TempDir() + "/nodes.json")
+	if err != nil {
+		t.Fatalf("nodes store: %v", err)
+	}
+	if err := store.Replace([]nodes.NodeConnection{
+		{ID: "home", Name: "home", URL: "https://home.example/mindfs", Role: "controller"},
+	}); err != nil {
+		t.Fatalf("seed nodes: %v", err)
+	}
+	wm := newWorkspaceManager(context.Background(), sharedServices{
+		agentPrimaryURL: "http://controller.invalid",
+	})
+	wm.SetRole(nodeinfo.RoleController)
+	wm.SetNodeIdentity("home", "home")
+	appCtx := &api.AppContext{Nodes: store}
+	localHandler := &api.HTTPHandler{
+		AppContext:      appCtx,
+		NodeRole:        nodeinfo.RoleController,
+		NodeID:          "home",
+		NodeName:        "home",
+		LocalCLIToken:   "local-secret",
+		LocalListenAddr: "127.0.0.1:7331",
+	}
+	router, err := wm.newAgentRouter(appCtx, localHandler)
+	if err != nil {
+		t.Fatalf("newAgentRouter(controller): %v", err)
+	}
+	localHandler.AgentRouter = router
+
+	req := httptest.NewRequest(http.MethodGet, "/local/api/agent/nodes", nil)
+	req.RemoteAddr = "127.0.0.1:50000"
+	req.Host = "127.0.0.1:7331"
+	req.Header.Set("X-MindFS-Local-CLI-Token", "local-secret")
+	rec := httptest.NewRecorder()
+	localHandler.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("controller /local/api/agent/nodes = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"home"`) {
+		t.Fatalf("unexpected node table: %s", body)
+	}
+}
+
 // TestWireApprovalLedgerWiresGatewayApprovalCreator 钉住 /local/api/agent 的 L3 审批卡
 // 装配：handler.ApprovalCreator 必须与审批账本一起注入，否则 L3 写操作 fail-closed 501。
 func TestWireApprovalLedgerWiresGatewayApprovalCreator(t *testing.T) {
