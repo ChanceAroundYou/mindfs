@@ -475,7 +475,7 @@ export function SettingsPage({
             {activeSection === "agent" ? (
               <div className="settings-section">
                 <SectionTitle title={t("settings.agent")} description={t("settings.agentDescription")} />
-                {ctx ? <AgentSettingsSection ctx={ctx} t={t} /> : null}
+                {ctx ? <AgentSettingsSection ctx={ctx} t={t} onClose={onClose} /> : null}
               </div>
             ) : null}
 

@@ -22711,3 +22711,38 @@ groups:
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesCancelledNodesToContinueChain(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryUncertainOnlyWhenUserRequested(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XG
+    title: "设置页浮层层级：弹窗 / toast / 通知压过整页设置页；Agent 命令派发后收起设置页"
+    kind: fix
+    symptom: "设置页打开时，由它生成的确认框、toast、更新提示被整页遮罩盖住，用户必须关掉设置页才能看到或点到弹窗；安装 / 更新 Agent 后后台已经开了终端抽屉，设置页仍压在最上层，用户不知道命令是否执行。"
+    why: "fork 定制把设置提到 document.body 的整页浮层（1100），上游的确认框 / 提示 / 更新弹窗都在它之下，合并或回退会重新出现遮挡。body 级浮层只能靠 z-index 排序，且 #root 的 isolation 会把未 portal 的 toast 锁在应用壳里，所以集中到 Z_LAYER 一张表；终端抽屉挂在 app 壳内，层级上永远压不过 body 整页浮层，只能由命令派发成功后主动收起设置页。"
+    files:
+      - web/src/shared/layers.ts
+      - web/src/components/shell/DialogHost.tsx
+      - web/src/components/shell/ToastContainer.tsx
+      - web/src/components/app/ControlModeNotices.tsx
+      - web/src/components/app/ApkUpdatePrompt.tsx
+      - web/src/components/file/FileTreeAboutDialog.tsx
+      - web/src/components/file/useAgentLifecycleActions.ts
+      - web/src/components/settings/AgentSettingsSection.tsx
+      - web/src/components/settings/SettingsPage.tsx
+      - web/tests/overlay-layers.test.mjs
+      - web/tests/dialog-host-hook.test.mjs
+      - e2e/test_settings_overlay_layers.py
+      - e2e/conftest.py
+      - docs/superpowers/plans/2026-12-10-settings-overlay-layers.md
+    tests:
+      - web/tests/overlay-layers.test.mjs
+      - web/tests/dialog-host-hook.test.mjs
+      - e2e/test_settings_overlay_layers.py
+    anchors:
+      - 'web/src/shared/layers.ts:settings: 1100'
+      - 'web/src/shared/layers.ts:dialog: 1200'
+      - 'web/src/components/settings/SettingsPageShell.css:z-index: 1100;'
+      - 'web/src/components/shell/ToastContainer.tsx:document.body'
+      - 'web/src/components/file/useAgentLifecycleActions.ts:return true;'
+      - 'web/src/components/settings/AgentSettingsSection.tsx:if (started) onClose?.()'
+      - 'e2e/test_settings_overlay_layers.py:action.click(trial=True'

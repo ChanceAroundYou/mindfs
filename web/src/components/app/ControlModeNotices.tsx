@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n";
 import type { ControlBannerAction } from "../../shared/controlMode";
 import type { ControlSyncValue } from "../../app/ControlSyncProvider";
+import { Z_LAYER } from "../../shared/layers";
 
 const TONE_COLOR: Record<string, string> = {
   online: "var(--text-secondary, #888)",
@@ -21,7 +22,7 @@ const STACK_STYLE: React.CSSProperties = {
   top: 8,
   left: "50%",
   transform: "translateX(-50%)",
-  zIndex: 1000,
+  zIndex: Z_LAYER.notice,
   display: "flex",
   flexDirection: "column",
   gap: 6,

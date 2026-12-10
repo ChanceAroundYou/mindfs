@@ -1,7 +1,9 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import type { AppError } from "../../shared/errorTypes";
 import { useI18n } from "../../i18n/index";
 import { useToastErrors } from "../../hooks/useToastErrors";
+import { Z_LAYER } from "../../shared/layers";
 
 type ToastItem = {
   id: string;
@@ -14,7 +16,9 @@ export function ToastContainer(): React.ReactElement {
 
   if (toasts.length === 0) return <></>;
 
-  return (
+  // portal 到 body：main 的 contain: paint 会把 fixed 的包含块改到 main 上，
+  // 且 #root 的 isolation 会把层级封在应用壳内，toast 就压不到设置页等多层浮层上。
+  return createPortal(
     <div
       style={{
         position: "fixed",
@@ -24,7 +28,7 @@ export function ToastContainer(): React.ReactElement {
         display: "flex",
         flexDirection: "column",
         gap: "8px",
-        zIndex: 1000,
+        zIndex: Z_LAYER.toast,
         maxWidth: "640px",
         width: "100%",
         padding: "0 16px",
@@ -38,7 +42,8 @@ export function ToastContainer(): React.ReactElement {
           onRetry={toast.error.recoverable ? () => handleRetry(toast) : undefined}
         />
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
