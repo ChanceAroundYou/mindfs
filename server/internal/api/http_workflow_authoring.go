@@ -98,7 +98,7 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 // untriggered future subgraph may be proposed, and frozen history is checked by
 // the same engine the apply path uses.
 func (h *HTTPHandler) handleTaskWorkflowRunAuthoringProposal(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -274,18 +275,18 @@ func (h *HTTPHandler) handleWorkflowDryRun(w http.ResponseWriter, r *http.Reques
 
 // taskWorkflowRunTarget resolves the task's current run without trusting the
 // caller's root_id beyond the existing task ownership check.
-func (h *HTTPHandler) taskWorkflowRunTarget(w http.ResponseWriter, r *http.Request) (*kanban.TaskStore, string, bool) {
-	_, store, _, ok := h.taskWorkflowStore(w, r)
+func (h *HTTPHandler) taskWorkflowRunTarget(w http.ResponseWriter, r *http.Request) (*kanban.Service, *kanban.TaskStore, string, string, bool) {
+	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
-		return nil, "", false
+		return nil, nil, "", "", false
 	}
 	taskID := chi.URLParam(r, "id")
 	engine, err := store.TaskEngine(r.Context(), taskID)
 	if err != nil || engine.Engine != kanban.EngineWorkflow || engine.WorkflowRunID == "" {
 		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
-		return nil, "", false
+		return nil, nil, "", "", false
 	}
-	return store, engine.WorkflowRunID, true
+	return svc, store, rootID, engine.WorkflowRunID, true
 }
 
 func workflowPatchRevision(patch kanban.WorkflowPatch) (int, bool) {
@@ -294,7 +295,7 @@ func workflowPatchRevision(patch kanban.WorkflowPatch) (int, bool) {
 }
 
 func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}
@@ -342,7 +343,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, 
 }
 
 func (h *HTTPHandler) handleTaskWorkflowRunPatchApply(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	svc, store, rootID, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}
@@ -366,6 +367,9 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchApply(w http.ResponseWriter, r *
 		respondWorkflowPatchFailure(w, err)
 		return
 	}
+	if err := svc.WakeWorkflowRun(r.Context(), rootID, chi.URLParam(r, "id"), "run_patch"); err != nil {
+		log.Printf("[workflow-run] wake after patch apply failed: %v", err)
+	}
 	respondJSON(w, http.StatusOK, map[string]any{"run": run, "diff": diff})
 }
 
@@ -373,7 +377,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchApply(w http.ResponseWriter, r *
 // data. It never publishes: the UI/user must create a draft (or use the existing
 // publish path) and confirm the exact revision explicitly.
 func (h *HTTPHandler) handleTaskWorkflowRunSuggestion(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}
@@ -392,7 +396,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunSuggestion(w http.ResponseWriter, r *
 // handleTaskWorkflowRunDryRun simulates the current run graph only. It writes no
 // node state, no activity and no session; supplied outputs stand in for Agents.
 func (h *HTTPHandler) handleTaskWorkflowRunDryRun(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}
