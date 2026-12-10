@@ -133,12 +133,12 @@ test("独立的「工作流会话」入口已彻底删除", () => {
   assert.doesNotMatch(read("../src/components/task/runTimelineModel.ts"), /pickWorkflowSessionKey/);
 });
 
-test("运行视图逐轮渲染，多轮时带轮次标签", () => {
+test("运行视图逐轮渲染，但不给轮次编号", () => {
   const entry = read("../src/components/task/RunViewEntry.tsx");
   assert.match(entry, /runHistoryGroups\(runs\)/, "the view must be driven by the pure grouping rule");
   assert.match(entry, /groups\.map\(/, "every round must get its own block");
   assert.match(entry, /run-round-\$\{group\.round\}/, "each block must be identifiable by round");
-  assert.match(entry, /task\.runTimeline\.roundLabel/, "multi-round blocks must say which round they are");
+  assert.doesNotMatch(entry, /roundLabel/, "round numbers are noise; the block is identified by its workflow");
   assert.match(entry, /<RunGroupView[\s\S]*group=\{group\}/, "each round passes its data to the run group view");
   const groupView = read("../src/components/task/RunGroupView.tsx");
   assert.match(groupView, /trajectory=\{group\.trajectory\}/, "each round passes its trajectory to RunTimeline");
@@ -193,14 +193,20 @@ test("没有会话键的节点不渲染入口", () => {
   assert.doesNotMatch(html, /open-session-nr-2/, "a node without a session must not offer a jump");
 });
 
-test("i18n：轮次标签在，删除的按钮文案不在", () => {
+test("i18n：轮次标签与摘要文案已删除，会话入口文案保留", () => {
   const zh = read("../src/i18n/locales/zh-CN-tasks.ts");
   const en = read("../src/i18n/locales/en-US-tasks.ts");
-  for (const key of ["task.runTimeline.roundLabel", "task.runTimeline.openSession"]) {
+  for (const key of ["task.runTimeline.openSession"]) {
     assert.ok(zh.includes(`"${key}"`), `zh-CN must define ${key}`);
     assert.ok(en.includes(`"${key}"`), `en-US must define ${key}`);
   }
-  for (const key of ["task.runTimeline.openWorkflowSession", "task.runTimeline.noWorkflowSession"]) {
+  for (const key of [
+    "task.runTimeline.roundLabel",
+    "task.runView.summary",
+    "task.runView.parallel",
+    "task.runTimeline.openWorkflowSession",
+    "task.runTimeline.noWorkflowSession",
+  ]) {
     assert.ok(!zh.includes(`"${key}"`), `zh-CN must drop ${key}`);
     assert.ok(!en.includes(`"${key}"`), `en-US must drop ${key}`);
   }

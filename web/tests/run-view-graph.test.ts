@@ -67,11 +67,9 @@ test("run group shows workflow identity and the node-level execution graph", () 
     html.includes(translateNow("task.runView.roundStatus.running")),
     "round status must be visible and round-scoped",
   );
-  assert.ok(
-    html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
-    "progress must be visible",
-  );
-  assert.ok(html.includes(translateNow("task.runView.parallel", { n: 2 })), "parallel width must be visible");
+  assert.doesNotMatch(html, /\d+\/\d+/, "node counts are noise in the header: the graph draws them");
+  assert.doesNotMatch(html, /(路并行|in parallel)/, "parallel width is a graph detail, not header text");
+  assert.doesNotMatch(html, /data-testid="run-round-meta"/, "no separate summary line exists");
   assert.match(html, /data-testid="run-graph"/, "graph is the run view");
   assert.match(html, /data-testid="run-graph-node-b"/, "both parallel branches must be drawn");
   assert.match(html, /data-testid="run-graph-node-c"/, "both parallel branches must be drawn");
@@ -263,20 +261,13 @@ test("collapsed run group keeps the header and hides its content", () => {
   assert.match(html, /aria-expanded="false"/);
   assert.doesNotMatch(html, /data-testid="run-graph"/, "graph is hidden while collapsed");
   assert.doesNotMatch(html, /data-testid="run-timeline"/, "timeline fallback is hidden too");
-  assert.ok(
-    html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
-    "the one-line progress summary is still readable while collapsed",
-  );
-  assert.doesNotMatch(
-    html,
-    new RegExp(translateNow("task.runView.parallel", { n: 2 })),
-    "parallel width is a structure detail; it belongs to the expanded graph, not the collapsed row",
-  );
+  assert.doesNotMatch(html, /\d+\/\d+/, "collapsed rows carry no node counts");
+  assert.doesNotMatch(html, /(路并行|in parallel)/, "collapsed rows carry no parallel width");
 });
 
-// 收起态的摘要行是逐轮扫读用的：状态已经说明结果，就别再重复「N/N 节点完成」，
-// 跨小时的耗时收敛到小时，不再给分钟。
-test("collapsed rounds keep the summary line down to outcome and rough duration", () => {
+// 收起行只回答「用了哪个工作流、这一轮成了没有」：节点计数与耗时都属于展开后
+// 的图，扫读列表时不需要。
+test("collapsed rows show only identity and outcome", () => {
   const html = renderGroup(
     {
       run: {
@@ -311,19 +302,16 @@ test("collapsed rounds keep the summary line down to outcome and rough duration"
     html.includes(translateNow("task.runView.roundStatus.success")),
     "the round outcome stays visible",
   );
+  assert.doesNotMatch(html, /\d+\/\d+/, "a finished round must not repeat status as a node count");
   assert.doesNotMatch(
     html,
-    new RegExp(translateNow("task.runView.summary", { done: 4, total: 4 })),
-    "a finished round must not repeat its own status as a node count",
-  );
-  assert.ok(
-    html.includes(translateNow("task.runTimeline.durationHoursOnly", { h: 6 })),
-    "the collapsed row only needs the order of magnitude: 6 小时, not 6 小时 1 分",
+    new RegExp(translateNow("task.runTimeline.durationHoursOnly", { h: 6 })),
+    "no duration in the collapsed row",
   );
   assert.doesNotMatch(
     html,
     new RegExp(translateNow("task.runTimeline.durationHours", { h: 6, m: 1 })),
-    "minutes are not worth showing until the round is expanded",
+    "no duration in the collapsed row",
   );
 });
 
@@ -335,8 +323,8 @@ test("only the latest run group expands by default, user toggles win", () => {
   assert.equal(isRunGroupExpanded({}, "", ""), false, "no run, nothing expanded");
 });
 
-// 展开态只留判断需要的信息：耗时按小时收敛，agent 节点不再每条重复「执行」。
-test("expanded rounds collapse long durations and drop the repeated agent kind", () => {
+// 展开态的图只留判断需要的信息：agent 节点不再每条重复「执行」。
+test("expanded rounds drop the repeated agent kind", () => {
   const html = renderGroup({
     run: {
       id: "run-compact",
@@ -368,9 +356,10 @@ test("expanded rounds collapse long durations and drop the repeated agent kind",
     round: 1,
   });
 
-  assert.ok(
-    html.includes(translateNow("task.runTimeline.durationHoursOnly", { h: 10 })),
-    "a 10-hour round reads as 10 小时, not 600 分 0 秒",
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runTimeline.durationHoursOnly", { h: 10 })),
+    "the expanded header does not repeat the round duration",
   );
   assert.ok(
     html.includes(translateNow("task.runTimeline.nodeKind.notify")),

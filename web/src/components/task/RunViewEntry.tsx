@@ -13,7 +13,7 @@ import { useRunViewEntry } from "./useRunViewEntry";
 //
 // 一个任务可能跑过很多轮（每条留言在 Router 决定走 workflow 后都可能新建一条
 // WorkflowRun），而引擎只绑定最新一条。所以这里按轮次逐块展示，旧的在前；
-// 只有一轮时不打「第 N 轮」标签，免得单轮任务凭空多一行标题。
+// 轮次不再编号——每块靠工作流名与状态识别，重复的「第 N 轮」只是噪音。
 //
 // 直连对话任务没有 WorkflowRun，但直连本身就是一种节点：这里按同样的节点行
 // 展示「直连对话」及其任务状态，会话入口跳任务主会话，不额外写提示文案。
@@ -109,11 +109,6 @@ export function RunViewEntry({
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             {groups.map((group, index) => (
               <div key={group.run.id} data-testid={`run-round-${group.round}`}>
-                {groups.length > 1 ? (
-                  <div style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 2 }}>
-                    {t("task.runTimeline.roundLabel", { n: group.round })}
-                  </div>
-                ) : null}
                 <RunGroupView
                   group={group}
                   taskStatus={taskStatus}

@@ -7683,8 +7683,8 @@ groups:
   - id: G-KY
     title: 运行视图入口 RunViewEntry：挂在对话流之后，仅 workflow 引擎任务可见；按工作流轮级展开/收起
     kind: feature
-    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起但仍显示工作流名、版本、状态与一行摘要，点标题即可逐轮展开/收起。收起态的行是逐轮扫读用的：完成的轮次只留「状态 + 耗时量级」（如「完成 · 6 小时」），不重复节点计数；没走完的轮次才补进度（如「8/16 节点完成 · 11 小时」）；并行宽度与「已发布」标签不上收起行；收起态耗时跨小时收敛到整小时、小时以内按整分钟（不出现秒）；状态文案不带「本轮」前缀（完成/失败/已中止），轮次身份由上方的「第 N 轮」标签承担。展开态只留判断需要的信息：耗时按秒/分/小时收敛（分钟级不再带秒，小时级给「N 小时 M 分」、整点只给小时），节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
-    why: "约定七件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥收起态的摘要行只回答「成了没有、量级多久」：成功/待运行轮次不重复「N/N 节点完成」（状态标签已经说过），进度只留给未走完的轮次；耗时走 formatRunSummaryDuration，跨小时一律收敛到整小时、小时以内按整分钟，秒只出现在展开态（几秒结束的轮次收起读作「1 分」）；并行宽度留在展开后的图里；「已发布」是绝大多数轮次的默认值，不再逐轮贴标签。⑦展开态是给人判断「这一轮做了什么」用的：耗时统一走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟），节点卡片的类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
+    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起；每个块头只显示工作流名、版本与状态，不显示轮次号、节点计数与耗时——这三样在扫读列表时都是噪音。状态文案不带「本轮」前缀（完成/失败/已中止）。展开后是执行图，节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
+    why: "约定七件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥表头层只回答「用了哪个工作流、这一轮成了没有」：轮次号、节点计数、耗时都不渲染（状态标签已经说明结果，进度与耗时属于展开后的图）；「已发布」是绝大多数轮次的默认值，不再逐轮贴标签。⑦展开态是给人判断「这一轮做了什么」用的：执行图按节点画状态，节点卡片自己的耗时文案走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟），类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
     boundary: "只做只读运行视图入口与 run/node-run 读取出口；不做画布编辑；节点执行器由工作流 runtime 另行负责（G-KV 等）。"
     files:
       - web/src/components/task/RunViewEntry.tsx
@@ -7733,7 +7733,6 @@ groups:
       - 'web/src/components/task/RunGroupView.tsx:aria-expanded={expanded}'
       - 'web/src/components/task/runTimelineModel.ts:export function isRunGroupExpanded('
       - 'web/src/components/task/runTimelineModel.ts:export function formatNodeRunDuration('
-      - 'web/src/components/task/runTimelineModel.ts:export function formatRunSummaryDuration('
       - 'web/src/components/task/RunGraphView.tsx:node.kind !== "agent"'
       - 'web/src/components/task/useRunViewEntry.ts:engine?.engine === "workflow"'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns('
@@ -10061,7 +10060,7 @@ groups:
     title: 运行视图逐轮展示全部历史、逐节点会话入口改为会话列表图标、worker 会话名带上节点与触发留言
     kind: fix
     symptom: "用户 2026-11-19 报告（任务 #87）：① 明明多轮执行了，运行视图里只有一个块、一直在覆盖 —— `GET /api/tasks/{id}/workflow-run/nodes` 只回引擎绑定的最新一条 WorkflowRun（D14 一个任务一次只绑定一条非终态 Run），前几轮整块消失。② 运行视图展开按钮旁边的工作流会话按钮多余；逐节点的「打开会话」是文字按钮且图标语义是「工作流」，用户要求改成右侧会话列表那种「跳转到会话」的图标。③ 同一条任务每开一轮 worker 会话，标题都是「任务名 / #N」，会话列表里一排同名项，分不出哪条是哪一轮。"
-    why: "必须保留：① 端点按 Run 分组返回任务的全部轮次（`runs`，旧的在前，因为 `ListWorkflowRunsForTask` 是新的在前、运行视图按对话顺序展示）；平铺 `node_runs` 形状继续保留（既有调用方、重试端点与「取最近一次执行」的语义都用它）。② 视图逐轮渲染，每轮用**自己**的 graph 快照取节点名与节点类型（不同轮的图可能不同）；只有一轮时不打「第 N 轮」标签；没有节点行的轮次不占块，轮次号在可见轮次之间连续编号；展开时才取数，refreshKey 变化时重取（新 Run 与 session_key 都是回合中途才出现的）。③ 独立的 WorkflowSessionJump 组件与 `pickWorkflowSessionKey` 整体删除；逐节点入口改用会话列表同款图标（`ModeIcon type=\"task\"` + `AgentIcon` 角标），文字只留 title/aria-label，`data-testid=\"open-session-{id}\"` 不变。④ worker 会话名 = `任务名 / #N · 节点名 · [第N轮] [第N次] · 触发留言首行`，由纯函数 `WorkflowNodeSessionName` 拼接：留言只取第一行、按 rune 截断到 20 字符加省略号；base 与节点名相同时不重复；没有留言时退化为 `base · 节点名`；`WorkflowNodeRunMarker` 给重试（attempt>1 → `第N次`）与循环迭代（iteration>1 → `第N轮`）补短标记，首次尝试/首轮不带噪音 —— 这两条路径的节点名与触发留言逐字相同，只有标记能把它们分开。⑤ 侧栏名字是 260px 下的单行截断，长名字后半段（正是区分轮次的部分）被省略号吃掉，所以名字 span 带 `title={shownName}`（分组内的会话是剥掉共享前缀后的名字，见 G-NG；非分组会话 `shownName === displayName`），悬停可见全名；布局不变（仍 nowrap + ellipsis，不加行高）。"
+    why: "必须保留：① 端点按 Run 分组返回任务的全部轮次（`runs`，旧的在前，因为 `ListWorkflowRunsForTask` 是新的在前、运行视图按对话顺序展示）；平铺 `node_runs` 形状继续保留（既有调用方、重试端点与「取最近一次执行」的语义都用它）。② 视图逐轮渲染，每轮用**自己**的 graph 快照取节点名与节点类型（不同轮的图可能不同）；不给轮次编号——每个块靠工作流名与状态识别；没有节点行的轮次不占块；展开时才取数，refreshKey 变化时重取（新 Run 与 session_key 都是回合中途才出现的）。③ 独立的 WorkflowSessionJump 组件与 `pickWorkflowSessionKey` 整体删除；逐节点入口改用会话列表同款图标（`ModeIcon type=\"task\"` + `AgentIcon` 角标），文字只留 title/aria-label，`data-testid=\"open-session-{id}\"` 不变。④ worker 会话名 = `任务名 / #N · 节点名 · [第N轮] [第N次] · 触发留言首行`，由纯函数 `WorkflowNodeSessionName` 拼接：留言只取第一行、按 rune 截断到 20 字符加省略号；base 与节点名相同时不重复；没有留言时退化为 `base · 节点名`；`WorkflowNodeRunMarker` 给重试（attempt>1 → `第N次`）与循环迭代（iteration>1 → `第N轮`）补短标记，首次尝试/首轮不带噪音 —— 这两条路径的节点名与触发留言逐字相同，只有标记能把它们分开。⑤ 侧栏名字是 260px 下的单行截断，长名字后半段（正是区分轮次的部分）被省略号吃掉，所以名字 span 带 `title={shownName}`（分组内的会话是剥掉共享前缀后的名字，见 G-NG；非分组会话 `shownName === displayName`），悬停可见全名；布局不变（仍 nowrap + ellipsis，不加行高）。"
     boundary: "只改展示与命名：不改 Router 决策、不改 Run 生命周期与引擎绑定（一个任务仍一次只绑定一条非终态 Run）；不引入会话名去重查询 —— 同一 NodeRun 的 resume/re-claim 复用原会话，不产生第二个名字；重试与循环由 attempt/iteration 标记区分，不保证「同一条留言、同一节点、同一 attempt」在人为重建数据后仍不同名；不动任务改名链路（`bindTaskSessionNames` 只改 MainSessionKey，worker 会话名不会被任务改名覆盖）；不新增写路径，端点只读。"
     files:
       - server/internal/api/http_workflows.go
@@ -10099,11 +10098,9 @@ groups:
       - 'web/src/components/task/runTimelineModel.ts:export function runHistoryGroups('
       - 'web/src/components/task/runTimelineModel.ts:export function runNodeNames(graph: RunGraphLike): Record<string, string> {'
       - 'web/src/components/task/RunViewEntry.tsx:runHistoryGroups(runs)'
-      - 'web/src/components/task/RunViewEntry.tsx:t("task.runTimeline.roundLabel", { n: group.round })'
       - 'web/src/components/task/RunNodeRunRow.tsx:<SessionTypeIcon type="task" agent={nodeRun.agent || ""} />'
       - 'web/src/components/common/SessionTypeIcon.tsx:export function SessionTypeIcon({ type, agent, shellLabel, shellTitle, color }: SessionTypeIconProps) {'
       - 'web/src/components/task/runTimelineModel.ts:export function legacyRunsFromNodeRuns('
-      - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.runTimeline.roundLabel": "第 {n} 轮",'
       - 'server/internal/api/http_workflow_node_runs_test.go:func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {'
       - 'server/internal/api/appcontext_workflow_test.go:func TestWorkflowNodeAdapterSessionNamesDifferPerRound(t *testing.T) {'
       - 'server/internal/kanban/workflow_session_name_test.go:func TestWorkflowNodeSessionNameDiffersAcrossRounds(t *testing.T) {'

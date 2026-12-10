@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { RunTimeline } from "../src/components/task/RunTimeline.tsx";
 import { RunGroupView } from "../src/components/task/RunGroupView.tsx";
-import { nodeRunDurationMs, formatNodeRunDuration, formatRunSummaryDuration, runHistoryGroups } from "../src/components/task/runTimelineModel.ts";
+import { nodeRunDurationMs, formatNodeRunDuration, runHistoryGroups } from "../src/components/task/runTimelineModel.ts";
 
 function renderTimeline(props) {
   return renderToString(
@@ -171,32 +171,10 @@ test("formatNodeRunDuration collapses seconds and folds long runs into hours", (
   assert.equal(formatNodeRunDuration(3_900_000, t), `task.runTimeline.durationHours:{"h":1,"m":5}`);
 });
 
-test("the collapsed round summary only needs the order of magnitude", () => {
-  const t = (key, params) => `${key}:${JSON.stringify(params ?? null)}`;
-  assert.equal(
-    formatRunSummaryDuration(1_000, t),
-    `task.runTimeline.durationMinutes:{"m":1}`,
-    "a few seconds reads as 1 分 while collapsed, never seconds",
-  );
-  assert.equal(formatRunSummaryDuration(42_000, t), `task.runTimeline.durationMinutes:{"m":1}`);
-  assert.equal(formatRunSummaryDuration(3_599_000, t), `task.runTimeline.durationMinutes:{"m":59}`);
-  assert.equal(
-    formatRunSummaryDuration(3_660_000, t),
-    `task.runTimeline.durationHoursOnly:{"h":1}`,
-    "1 小时 1 分 reads as 1 小时 while collapsed",
-  );
-  for (const ms of [0, 1_000, 42_000, 125_000, 3_599_000]) {
-    assert.ok(
-      !formatRunSummaryDuration(ms, t).includes("durationSeconds"),
-      `collapsed summary must never print seconds (${ms}ms)`,
-    );
-  }
-});
-
-// 用户截图（2026-12-10）第 4 轮：`0/2 节点完成 · 1 秒` —— 收起态的轮摘要仍然
-// 出现了秒。这里直接渲染截图里的那个组件（RunGroupView，收起态），钉住
-// 「收起不出现秒、展开才给到秒」这条边界，而不是只测纯函数。
-test("收起态轮摘要渲染路径不出现秒", () => {
+// 用户截图（2026-12-10）：轮次号、进度计数、耗时都不该出现在运行视图的表头层。
+// 直接渲染截图里的那个组件（RunGroupView），钉住「表头只留工作流名/版本/状态」，
+// 进度与耗时只活在展开后的执行图里。
+test("运行视图表头不再出现轮次号、节点计数和耗时", () => {
   const base = Date.parse("2026-12-10T04:45:00Z");
   const groups = runHistoryGroups([
     {
@@ -233,14 +211,15 @@ test("收起态轮摘要渲染路径不出现秒", () => {
       ),
     );
 
-  const metaOf = (html) => html.match(/<div style="font-size:10px[^"]*">([^<]*)<\/div>/)?.[1] ?? "";
+  for (const expanded of [false, true]) {
+    const html = render(expanded);
+    assert.match(html, /风电世界模型/, "workflow name stays in the header");
+    assert.match(html, /v1/, "version chip stays in the header");
+    assert.doesNotMatch(html, /\d+\/\d+ ?(节点完成|nodes done)/, "no node progress anywhere in the header");
+    assert.doesNotMatch(html, /\d+ ?(秒|分|小时|s|m|h)\b/, "no duration anywhere in the header");
+    assert.doesNotMatch(html, /(路并行|in parallel)/, "no parallel width");
+  }
 
-  const collapsed = render(false);
-  const collapsedMeta = metaOf(collapsed);
-  assert.match(collapsedMeta, /0\/2 (节点完成|nodes done)/, "failed round keeps its progress while collapsed");
-  assert.ok(!/[秒]|\d+s\b/.test(collapsedMeta), `collapsed summary must not print seconds: ${collapsedMeta}`);
-  assert.match(collapsedMeta, /1 ?(分|m)$/, `a 1s round reads as one minute while collapsed: ${collapsedMeta}`);
-
-  const expanded = render(true);
-  assert.match(metaOf(expanded), /1 ?(秒|s)$/, "expanded keeps the finer-grained duration");
+  assert.doesNotMatch(render(false), /预检|分发/, "collapsed hides the graph");
+  assert.match(render(true), /预检|分发/, "expanded still shows the node graph");
 });

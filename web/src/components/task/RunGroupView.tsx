@@ -1,24 +1,19 @@
-import React, { useMemo } from "react";
+import React from "react";
 import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
-import { formatNodeRunDuration, formatRunSummaryDuration, nodeRunStatusColor } from "./runTimelineModel";
-import {
-  buildRunGraphLayout,
-  runAggregateStatus,
-  runDoneCount,
-  runDurationMs,
-  runVersionLabel,
-} from "./runGraphModel";
+import { nodeRunStatusColor } from "./runTimelineModel";
+import { runAggregateStatus, runVersionLabel } from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
 import { ChevronDownSmallIcon } from "./taskIcons";
 
 // 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
 //
-// 这里的措辞是「本轮」而不是任务级状态：任务可以有多轮，也可能在会话里被继续
-// 推进到完成，所以一轮的 cancelled/unknown 不能读成「任务失败/未完成」。
-// 只有旧运行没有图快照时才退回时间线 —— 没有图可画时它是唯一的证据。
+// 表头只留工作流名、版本与状态。轮次号、节点计数与耗时不再出现在这一层：
+// 状态已经说明结果，进度与耗时是展开后看图才有意义的细节。
+// 状态是「这一轮」的结论而非任务级结论：任务可能多轮，也可能在会话里被继续
+// 推进到完成，所以 cancelled/unknown 不能读成「任务失败/未完成」。
 
 export type RunGroupViewProps = {
   group: RunHistoryGroup;
@@ -60,34 +55,16 @@ export function RunGroupView({
   const statusColor = nodeRunStatusColor(status);
   const statusKey = ROUND_STATUS_LABELS[status];
   const statusLabel = statusKey ? t(statusKey) : status;
-  const { done, total } = runDoneCount(run.graph, run.node_states, nodeRuns);
   const version = runVersionLabel(run.version);
   // 后端会解析工作流身份，但旧后端/边控副本可能还没有这两个字段；版本 id
   // 本身就带 workflow id，前端按同一约定回退，前端不必等版本升级才能显示。
   const identity = versionIdentity(run.version);
   const workflowID = (run.workflow_id ?? "").trim() || identity.id;
   const source = (run.workflow_source ?? "").trim() || identity.source;
-  const durationMs = runDurationMs(run, nodeRuns);
-  const durationText =
-    durationMs === null
-      ? ""
-      : expanded
-        ? formatNodeRunDuration(durationMs, t)
-        : formatRunSummaryDuration(durationMs, t);
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
-  const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
   const taskDone = taskStatus === "success" || taskStatus === "approved";
   const roundUnfinished =
     status === "fail" || status === "cancelled" || status === "unknown" || status === "pending";
-  // 收起态的一行摘要只回答「这一轮成了没有、跑了多久」：状态标签已经说明了
-  // 结果，成功的轮次不再重复「N/N 节点完成」；并行宽度是展开后看图才关心的
-  // 结构信息，未走完的轮次则要留下进度。
-  const showProgress = total > 0 && (expanded || (status !== "success" && status !== "pending"));
-  const metaParts: string[] = [];
-  if (showProgress) metaParts.push(t("task.runView.summary", { done, total }));
-  if (expanded && parallelism > 1) metaParts.push(t("task.runView.parallel", { n: parallelism }));
-  if (durationText) metaParts.push(durationText);
-  const metaText = metaParts.join(" · ");
 
   return (
     <div data-testid={`run-group-${run.id}`} style={containerStyle}>
@@ -115,10 +92,6 @@ export function RunGroupView({
           {statusLabel}
         </span>
       </button>
-
-      {metaText ? (
-        <div style={metaStyle}>{metaText}</div>
-      ) : null}
 
       {expanded ? (
         <>
@@ -246,10 +219,6 @@ const statusStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
-const metaStyle: React.CSSProperties = {
-  fontSize: 10,
-  color: "var(--text-secondary)",
-};
 
 const hintStyle: React.CSSProperties = {
   fontSize: 10,

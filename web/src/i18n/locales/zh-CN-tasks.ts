@@ -119,11 +119,7 @@ export const zhCNTasks = {
   "task.runTimeline.step.gate": "审批",
   "task.runTimeline.step.reply": "回复",
   "task.runTimeline.step.unknown": "步骤",
-  // 一个任务可能跑过多轮运行；多轮时按轮次分块展示，这是块标题。
-  "task.runTimeline.roundLabel": "第 {n} 轮",
   // 运行视图默认看执行图：表头回答「用了哪个工作流」，图只到节点级。
-  "task.runView.summary": "{done}/{total} 节点完成",
-  "task.runView.parallel": "{n} 路并行",
   "task.runView.source.published": "已发布",
   "task.runView.adhocWorkflow": "临时工作流",
   "task.runView.unknownWorkflow": "未记录工作流",
