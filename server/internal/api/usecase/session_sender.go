@@ -79,16 +79,13 @@ func newTurnCompletion(in SendMessageInput) *turnCompletion {
 }
 
 // record captures the assistant exchange seq and final reply text once the turn
-// is persisted, so the eventual OnComplete carries real values.
-func (c *turnCompletion) record(agentSeq int, replyText string) {
+// is persisted, so the eventual OnComplete carries real values. It also captures
+// the harness's own model account when the session supports it (sessions
+// without it leave the report empty).
+func (c *turnCompletion) record(agentSeq int, replyText string, sess agenttypes.Session) {
 	c.agentSeq = agentSeq
 	c.replyText = replyText
-}
-
-// recordModelReport captures the harness's own model account when the session
-// supports it; sessions without it leave the report empty.
-func (c *turnCompletion) recordModelReport(sess agenttypes.Session) {
-	if c == nil || sess == nil {
+	if sess == nil {
 		return
 	}
 	if reporter, ok := sess.(agenttypes.ModelReporter); ok {
