@@ -210,6 +210,70 @@ func TestRelayHubUnregisterRemovesLiveEdge(t *testing.T) {
 	}
 }
 
+// 池子满了但里面全是过期通道时，HasRoom 必须先把它们清掉再回答，而不是让
+// 边控端的重拨一直撞 429。2026-12-10 的现场：nginx 在附着后整 60 分钟掐断
+// 空闲数据通道，主控收不到关闭事件，8 条死连接占满池子两小时，边控端每 5 秒
+// 重拨 8 次，全部 429。
+func TestRelayHubHasRoomPrunesExpiredFullPool(t *testing.T) {
+	h := NewRelayHub()
+	edge := h.seedEdgeForTest("hasee", 2)
+	a, b := &fakeConn{}, &fakeConn{}
+	edge.idle <- relayIdleConn{conn: a, since: time.Now().Add(-2 * time.Hour)}
+	edge.idle <- relayIdleConn{conn: b, since: time.Now().Add(-2 * time.Hour)}
+	if !h.HasRoom("hasee") {
+		t.Fatal("过期通道清掉后应报告有空位")
+	}
+	if !a.closed || !b.closed {
+		t.Fatal("过期通道没有被关闭")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := h.Acquire(ctx, "hasee"); err == nil {
+		t.Fatal("过期通道被当作可用通道借出去了")
+	}
+}
+
+// 清扫不能误伤还新鲜的通道：池满时若把健康的也一起换掉，边控端会周期性
+// 重拨，重新引入握手风暴。
+func TestRelayHubHasRoomKeepsFreshConnsWhenPruning(t *testing.T) {
+	h := NewRelayHub()
+	edge := h.seedEdgeForTest("hasee", 2)
+	stale, fresh := &fakeConn{}, &fakeConn{}
+	edge.idle <- relayIdleConn{conn: stale, since: time.Now().Add(-2 * time.Hour)}
+	edge.idle <- relayIdleConn{conn: fresh, since: time.Now()}
+	if !h.HasRoom("hasee") {
+		t.Fatal("清掉过期通道后应报告有空位")
+	}
+	if !stale.closed {
+		t.Fatal("过期通道没有关闭")
+	}
+	if fresh.closed {
+		t.Fatal("新鲜通道被误关，清扫范围过大")
+	}
+	got, err := h.Acquire(context.Background(), "hasee")
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	if got != fresh {
+		t.Fatal("借到的不是保留下来的新鲜通道")
+	}
+}
+
+// seedEdgeForTest 直接登记一条隧道并塞入指定容量的空池，绕开真实的
+// WebSocket 升级。时间戳由调用方给，避免用 sleep 制造过期状态。
+func (h *RelayHub) seedEdgeForTest(instanceID string, capacity int) *relayEdge {
+	edge := &relayEdge{
+		instanceID: instanceID,
+		name:       instanceID,
+		idle:       make(chan relayIdleConn, capacity),
+		tunnelAt:   time.Now(),
+		idleTTL:    defaultRelayIdleTTL,
+		commands:   newRelayCommands(),
+	}
+	h.edges[instanceID] = edge
+	return edge
+}
+
 // 没登记就 Attach 必须失败：否则一条数据通道会挂在无处可用的池子里。
 func TestRelayHubAttachBeforeRegisterFails(t *testing.T) {
 	h := NewRelayHub()

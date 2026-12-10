@@ -233,6 +233,9 @@ func (h *StreamHub) ListReplyingSessions() []ReplyingSessionState {
 //
 // 排空循环本身保留：`GetSessionClientIDs(liveOnly=true)` 会跳过 replay 状态的客户端，
 // 所以「取快照 → 排空期间新到的事件 → 切 live」之间不丢事件、不插序。
+//
+// 空闲会话（没有在途回合、没有待重放事件）不发 reset 帧：这类重连没有内容需要
+// 重建，发了只会让客户端清一次瞬时尾巴，表现为界面闪烁。
 func (h *StreamHub) ReplayPending(rootID, clientID, sessionKey string) {
 	h.mu.Lock()
 	h.replayStates[pendingClientKey(clientID, sessionKey)] = &ClientReplayState{
@@ -245,9 +248,13 @@ func (h *StreamHub) ReplayPending(rootID, clientID, sessionKey string) {
 	for {
 		step := h.collectReplayStep(clientID, sessionKey)
 		if first {
-			// 首帧**恒发**（events 可空）且带 reset：让「ready 之后尾巴 = 服务端 buffer」
-			// 无条件成立，而不是「buffer 恰好非空时才成立」。
-			h.SendToClient(clientID, buildSessionStreamBatchResponse(rootID, sessionKey, step.events, true))
+			// 首帧带 reset，让「ready 之后尾巴 = 服务端 buffer」无条件成立。
+			// 但没有任何在途回合、也没有待重放事件时（最常见的就是空闲会话上的
+			// 一次 WS 重连），这一帧只有 reset 标志、没有内容：发出去只会让客户端
+			// 白白清一次瞬时尾巴再重建，表现为界面闪一下。这种空转不发。
+			if !step.live || len(step.events) > 0 {
+				h.SendToClient(clientID, buildSessionStreamBatchResponse(rootID, sessionKey, step.events, true))
+			}
 			first = false
 		} else {
 			h.replayStepToClient(rootID, clientID, sessionKey, step.events)

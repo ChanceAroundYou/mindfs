@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
 import { ManagedRootPayload } from "./appMisc";
 import { mergeReplyingStateByNode, MultiProjectSessionGroup } from "./appSession";
-import { protectedJSON as apiProtectedJSON, withNodeRetry } from "../services/net/api";
+import { APIError, protectedJSON as apiProtectedJSON, withNodeRetry } from "../services/net/api";
 import { appPath } from "../services/net/base";
 import { getActiveNodeId, getNodes } from "../services/net/nodeRegistry";
 import { parseSessionScopeKey, scopeSessionKey } from "../shared/scope";
@@ -137,6 +137,12 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
    */
   const subSessionKeysRef = useRef<Set<string>>(new Set());
 
+  // 长轮询（/wait）只用在「当前没有任何会话在跑」的空闲态：此时 25 秒内多数回合
+  // 不会变化，一条阻塞请求顶掉 5 条 5 秒轮询，过 relay 时也少占 4 次数据通道。
+  // 一旦有会话在跑就切回 5 秒轮询 —— 跨节点的完成/蓝灯要及时。
+  const waitUnsupportedRef = useRef<Set<string>>(new Set());
+  const replyRefreshInFlightRef = useRef(false);
+
   /**
    * 「正在回复」是独立于会话列表数据的旁路状态（SessionItem 没有 running 字段，
    * 蓝灯只由 session.pending 决定），所以必须自己按节点去问。
@@ -146,20 +152,39 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
    * 会话列表本身早就是多节点正确的（loadMultiProjectSessionGroups 逐节点遍历），
    * 这里补上同一个对称：逐节点拉、逐节点建键。
    */
-  const refreshMultiProjectReplyingSessions = useCallback(async () => {
+  const refreshReplyingOnce = useCallback(async () => {
     const nodeIds = multiProjectReplyNodeIdsRef.current();
     const okNodeIds = new Set<string>();
     const freshPending: Record<string, boolean> = {};
     const freshAwaiting: Record<string, boolean> = {};
+    // 空闲态才用长轮询：有会话在跑时 5 秒轮询才能及时拿到跨节点的完成/蓝灯。
+    const anyActive =
+      Object.keys(multiProjectPendingRef.current).length > 0 ||
+      Object.keys(multiProjectAwaitingRef.current).length > 0;
     // 本轮快照里显式标了 subSession（子会话）或 silent（任务内部步骤）的键。
     // 两者的完成音都要跳过，所以合在一张「静默表」里。
     const freshSubSessions = new Set<string>();
     await Promise.all(
       nodeIds.map(async (nid) => {
+        const plainURL = appPath("/api/replying-sessions", nid);
+        const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
         try {
-          const payload = await withNodeRetry(() =>
-            apiProtectedJSON<any>(appPath("/api/replying-sessions", nid)),
-          );
+          let payload: any;
+          if (useWait) {
+            // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
+            // deadline 会先把一条正常的长轮询掐掉。
+            const waitURL = appPath("/api/replying-sessions/wait?timeout=25", nid);
+            try {
+              payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}, 30000));
+            } catch (error) {
+              if (!(error instanceof APIError) || error.status !== 404) throw error;
+              // 旧版节点没有 /wait：记住，之后这个节点回落到 5 秒轮询。
+              waitUnsupportedRef.current.add(nid);
+              payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
+            }
+          } else {
+            payload = await withNodeRetry(() => apiProtectedJSON<any>(plainURL));
+          }
           const items = Array.isArray(payload?.sessions) ? payload.sessions : [];
           for (const item of items) {
             const rootID = String(item?.rootId || item?.root_id || "");
@@ -258,6 +283,23 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     // 不会再有它的 subSession 字段可读）。失败的节点由 nextPending 的增量合并保住。
     subSessionKeysRef.current = carrySubSessionKeys(subSessions, freshSubSessions, nextPending);
   }, [applyPendingToMultiProjectGroups, currentRootNodeIdRef, selectedSessionRef]);
+
+  /**
+   * 单飞护栏：空闲态的 /wait 最长阻塞 25 秒，5 秒定时器会在它返回前又打进来三四次。
+   * 不拦的话每次都要再排一条长轮询，等于把「省请求」又变成并发挤占。
+   * 跳过的那几轮没有信息损失 —— 在途这条返回时拿到的就是最新快照。
+   */
+  const refreshMultiProjectReplyingSessions = useCallback(async () => {
+    if (replyRefreshInFlightRef.current) {
+      return;
+    }
+    replyRefreshInFlightRef.current = true;
+    try {
+      await refreshReplyingOnce();
+    } finally {
+      replyRefreshInFlightRef.current = false;
+    }
+  }, [refreshReplyingOnce]);
 
   useEffect(() => {
     if (!multiProjectSessionsEnabled) {

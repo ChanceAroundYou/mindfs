@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
 import {
+  OPEN_SESSION_WINDOW_REUSE_MS,
   SESSION_WINDOW_SIZE,
   clearWindowedView,
   getSessionWindow,
@@ -117,6 +118,9 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
   // 初始化：会话切换时拉取尾部窗口，复位置底；拉取失败回退到 props 传入的全量/窗口。
   useEffect(() => {
     let cancelled = false;
+    // 刷新（refreshToken 变化）时不要无条件拉回底部：用户可能正停在历史里。
+    // 只有首次挂载/切换会话（reseed）或原本就跟随底部时才继续跟随。
+    const wasStuck = shouldStickToBottomRef.current;
     const identity = `${String(rootId || "")}|${sessionKey}`;
     const reseed = initIdentityRef.current !== identity;
     initIdentityRef.current = identity;
@@ -162,11 +166,16 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
       // 窗口态按会话重建。留着上一个会话的 meta 会让 `applyWindow(keepOlder)` 取
       // `min(旧 minSeq, 新 minSeq)` —— 旧值更小时 `minSeq` 被永久钉小，`loadMore` 于是
       // 反复请求「比本会话所有历史都老」的一段，服务端回空、`res` 为 null 直接返回，
-      // **上翻一页也加载不出来**（2026-10-27 由分页 fixture 暴露：从 seq 起于 1 的会话
-      // 切到起于 233 的会话，`beforeSeq=1` 恒空）。
+      // **上翻一页也加载不出来**（2026-10-27 分页 fixture：seq 起于 233 的会话恒发 beforeSeq=1）。
       setWindowMeta({ total: 0, hasMore: false, minSeq: 0, maxSeq: 0 });
     }
-    getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE, nodeId: sessionNodeId })
+    getSessionWindow(rootId || "", sessionKey, { latest: SESSION_WINDOW_SIZE,
+      nodeId: sessionNodeId,
+      // CUSTOM(G-JU): 打开会话时 App 的 restoreActiveSession 已经拉过同参数窗口，
+      // 并把结果留了 2 秒。这里不声明复用就会紧接着再发一次（跨节点一次可达
+      // 数百 KB）。翻页/重锚定仍走默认的「每次重新发」。
+      reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,
+    })
       .then((res) => {
         if (cancelled) return;
         // keepOlder：窗口只覆盖 [minSeq, maxSeq]，比 minSeq 更老的条目是首帧种子
@@ -174,9 +183,11 @@ export function useSessionWindowing(ctx: SessionWindowingCtx) {
         // 闪一下又没了」。合并后可见集单调增长，切换会话不再回缩。
         applyWindow(res, { keepOlder: true });
         if (res) {
-          shouldStickToBottomRef.current = true;
-          setShowJumpToLatest(false);
-          window.requestAnimationFrame(() => stickSessionToBottom("auto"));
+          if (reseed || wasStuck) {
+            shouldStickToBottomRef.current = true;
+            setShowJumpToLatest(false);
+            window.requestAnimationFrame(() => stickSessionToBottom("auto"));
+          }
         }
       })
       .catch(() => {});

@@ -183,9 +183,10 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       }
       return Array.from(keys);
     };
-    const replayTargetsForAllRoots = () => {
+    const replayTargetsForAllRoots = (onlyRootID?: string | null) => {
       const replayCacheKeys = new Set<string>();
-      for (const rootID of managedRootIdsRef.current) {
+      const roots = onlyRootID ? [onlyRootID] : managedRootIdsRef.current;
+      for (const rootID of roots) {
         if (!rootID) continue;
         const replayTargets = getReplayTargetsForRoot(rootID);
         for (const sessionKey of replayTargets) {
@@ -193,20 +194,24 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
           void reloadSessionForReplay(rootID, sessionKey);
         }
       }
-      for (const cacheKey of Object.keys(sessionCacheRef.current)) {
-        if (replayCacheKeys.has(cacheKey)) {
-          continue;
+      // 只重连当前 root 时，其余 root 的缓存留给下一次真正切过去时再拉；
+      // 这里标 stale 只是为了让切换路径知道它可能落后了。
+      if (!onlyRootID) {
+        for (const cacheKey of Object.keys(sessionCacheRef.current)) {
+          if (replayCacheKeys.has(cacheKey)) {
+            continue;
+          }
+          const separator = cacheKey.indexOf("::");
+          if (separator <= 0) {
+            continue;
+          }
+          const rootID = cacheKey.slice(0, separator);
+          const sessionKey = cacheKey.slice(separator + 2);
+          if (!rootID || !sessionKey || !hasSessionExchanges(sessionCacheRef.current[cacheKey])) {
+            continue;
+          }
+          markSessionStale(rootID, sessionKey);
         }
-        const separator = cacheKey.indexOf("::");
-        if (separator <= 0) {
-          continue;
-        }
-        const rootID = cacheKey.slice(0, separator);
-        const sessionKey = cacheKey.slice(separator + 2);
-        if (!rootID || !sessionKey || !hasSessionExchanges(sessionCacheRef.current[cacheKey])) {
-          continue;
-        }
-        markSessionStale(rootID, sessionKey);
       }
     };
     const refreshSessionRelatedFiles = (

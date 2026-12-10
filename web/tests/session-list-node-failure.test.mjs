@@ -156,9 +156,11 @@ for (const fn of ["protectedFetch", "protectedJSON"]) {
   //
   // 窗口放宽到 1500：protectedJSON 里加了「取 method / 补 If-None-Match /
   // 处理 304」这几步之后，deadline 调用已经不在开头了 —— 但仍然必须存在。
+  // 第三个参数是调用方显式给的 deadline（长轮询要比默认的跨节点 10s 长），
+  // 允许存在但不再强制。
   assert.match(
     api.slice(start, start + 1500),
-    /fetchWithDeadline\(input, (init|requestInit)\)/,
+    /fetchWithDeadline\(input, (init|requestInit)(, [A-Za-z0-9_.]+)?\)/,
     `${fn} must fetch through the deadline wrapper`,
   );
 }

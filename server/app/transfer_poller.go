@@ -12,8 +12,10 @@ import (
 )
 
 // transferPollInterval 是 worker/edge 查询「有没有指定我继任」的间隔。
-// 交接是低频操作，5 秒足够让主控面板及时看到 ready，又不给主控加轮询压力。
-const transferPollInterval = 5 * time.Second
+// 交接是低频、人驱动的操作（主控面板上发起，用户不会盯着秒表），15 秒的
+// 发现延迟无感；5 秒会让每台从节点每天多打 ~1.7 万次空请求，过 relay 还各占
+// 一条数据通道。真正需要毫秒级的 ready/commit 阶段由交接流程自己的短轮询负责。
+const transferPollInterval = 15 * time.Second
 
 // startTransferPoller 让没有前端的 worker 也能接受主控交接。
 // 它只用已有的 relay 凭据向主控查询，不开放 /local/api/* 给 relay 调用。

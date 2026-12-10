@@ -20,9 +20,15 @@ const (
 )
 
 // 边缘节奏的默认值。全部可由 config.json 覆盖（测试里给 0 = 每拍都跑）。
+//
+// ReplicaInterval 是边缘拉 /changes 的周期：稳态下每次都是「没变更」的空回包
+// （304/空列表），5s 一条在公网上是纯心跳开销（每节点 ~17k 请求/天）。控制面
+// 数据（账户、偏好、提示词、节点表）不是用户可见的实时流，10s 的追平延迟无感。
+// 探活的 10s→30s 同理：代价是主节点失联后切换本地模式晚 ≤30s，换掉的是
+// 每节点 ~3.5k 请求/天。
 const (
 	DefaultPushInterval    = 10 * time.Second
-	DefaultReplicaInterval = 5 * time.Second
+	DefaultReplicaInterval = 10 * time.Second
 	DefaultTickInterval    = time.Second
 	DefaultPushBatch       = 100
 	// pushDrainRounds 是单拍最多连推几批。被拒的 pending 会一直留在库里，
