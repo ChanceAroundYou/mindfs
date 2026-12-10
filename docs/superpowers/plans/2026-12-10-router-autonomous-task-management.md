@@ -1,6 +1,6 @@
 # Router 自主任务管理：实施任务与验收
 
-> Scope IDs: G-XI / G-XJ / G-XK（claimed 2026-12-10T09:30Z）
+> Scope IDs: G-XI / G-XJ / G-XK / G-XM（claimed 2026-12-10T09:30Z；G-XM 2026-12-10T11:42Z）
 
 ## Context
 
