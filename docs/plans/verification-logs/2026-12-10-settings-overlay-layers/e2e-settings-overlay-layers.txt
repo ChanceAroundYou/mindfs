@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.12, pytest-9.1.1, pluggy-1.7.0 -- /home/xiaokubao/projects/mindfs/.venv/bin/python
+rootdir: /home/xiaokubao/projects/mindfs
+collecting ... collected 3 items
+
+e2e/test_settings_overlay_layers.py::test_settings_confirm_dialog_is_above_settings[desktop] PASSED [ 33%]
+e2e/test_settings_overlay_layers.py::test_settings_confirm_dialog_is_above_settings[mobile] PASSED [ 66%]
+e2e/test_settings_overlay_layers.py::test_agent_install_closes_settings PASSED [100%]
+
+======================== 3 passed in 106.13s (0:01:46) =========================

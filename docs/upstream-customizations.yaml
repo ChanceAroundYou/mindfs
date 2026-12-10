@@ -22735,6 +22735,9 @@ groups:
       - e2e/test_settings_overlay_layers.py
       - e2e/conftest.py
       - docs/superpowers/plans/2026-12-10-settings-overlay-layers.md
+      - docs/plans/2026-12-10-settings-overlay-layers-verification.md
+      - docs/plans/verification-logs/2026-12-10-settings-overlay-layers/npm-test.txt
+      - docs/plans/verification-logs/2026-12-10-settings-overlay-layers/e2e-settings-overlay-layers.txt
     tests:
       - web/tests/overlay-layers.test.mjs
       - web/tests/dialog-host-hook.test.mjs

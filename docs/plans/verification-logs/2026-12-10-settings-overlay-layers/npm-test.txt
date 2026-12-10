@@ -1,0 +1,725 @@
+npm warn Unknown user config "allow-scripts". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> mindfs-web@0.1.0 test
+> vitest run --config ./vitest.config.ts
+
+
+ RUN  v2.1.9 /home/xiaokubao/projects/mindfs/web
+
+ ✓ tests/session-worktree-panel.test.mjs (16 tests) 50ms
+ ✓ tests/session-task-group.test.mjs (21 tests) 26ms
+stdout | tests/workspace-board.test.mjs > workspace-board
+workspace-board.test.mjs: OK
+
+ ✓ tests/workspace-board.test.mjs (1 test) 44ms
+ ✓ tests/archived-panel.test.mjs (24 tests) 150ms
+ ✓ tests/message-mechanism-merges.test.mjs (15 tests) 2770ms
+   ✓ 【红·⑥】乐观回声的两条判据各只能有一处实现 395ms
+   ✓ 【红·⑫】服务端发出的 WS 帧必须都有前端消费者 1522ms
+stdout | tests/worktree-finish.test.mjs
+worktree-finish.test.mjs: OK
+
+ ✓ tests/worktree-finish.test.mjs (1 test) 60ms
+ ✓ tests/session-status-badges.test.mjs (2 tests) 1410ms
+   ✓ session-status-badges 1401ms
+stdout | tests/task-board-view.test.mjs > task-board-view
+task-board-view.test.mjs: OK
+
+ ✓ tests/task-board-view.test.mjs (1 test) 35ms
+ ✓ tests/context-saving-chip.test.mjs (28 tests) 113ms
+stdout | tests/session-viewer-scroll-split.test.mjs > session-viewer-scroll-split
+session-viewer-scroll-split.test.mjs: OK
+
+ ✓ tests/session-viewer-scroll-split.test.mjs (1 test) 52ms
+stdout | tests/session-window-merge.test.mjs > session-window-merge
+session-window-merge.test.mjs: OK
+
+ ✓ tests/session-window-merge.test.mjs (1 test) 188ms
+ ✓ tests/notification-sound-and-unread.test.mjs (9 tests) 2576ms
+   ✓ 未读键带节点与项目，跨节点同名会话不互相点亮 445ms
+   ✓ 三类事件各有独立音型：完成上行、介入双击、出错下行 353ms
+   ✓ session.done：非当前会话 → 完成音 + 未读点 1015ms
+stdout | tests/upstream-removals.test.mjs > upstream-removals
+✓ 上游裁剪面完整：43 个被删文件未复活、无悬空引用、替代实现在位
+
+ ✓ tests/upstream-removals.test.mjs (1 test) 643ms
+   ✓ upstream-removals 641ms
+ ✓ tests/session-blocks-render.test.mjs (18 tests) 859ms
+   ✓ SessionViewerTurnActions 使用调用方给的控件行外边距 713ms
+stdout | tests/session-window.test.mjs > session-window
+session-window.test.mjs: OK
+
+ ✓ tests/session-window.test.mjs (1 test) 35ms
+ ✓ tests/conversation-view.test.mjs (32 tests) 764ms
+   ✓ listActivities scopes the request to the root and forwards the node 306ms
+stdout | tests/worktree-badge.test.mjs
+worktree-badge.test.mjs: OK
+
+ ✓ tests/worktree-badge.test.mjs (8 tests) 11ms
+ ✓ tests/session-core-unit.test.mjs (16 tests) 15ms
+ ✓ tests/session-bottom-bar.test.mjs (10 tests) 534ms
+   ✓ 没有可接管的尾轮时只渲染状态条，不搬历史轮控件 516ms
+ ✓ tests/control-mode-banner.test.mjs (15 tests) 15ms
+ ✓ tests/task-card-parity.test.mjs (1 test) 14ms
+stdout | tests/session-list-node-failure.test.mjs > session-list-node-failure
+session-list-node-failure.test.mjs: OK
+
+ ✓ tests/session-list-node-failure.test.mjs (1 test) 78ms
+stdout | tests/task-create-panel.test.mjs
+task-create-panel.test.mjs: OK
+
+ ✓ tests/task-create-panel.test.mjs (1 test) 23ms
+stdout | tests/upstream-restore.test.mjs > upstream-restore
+upstream restore contracts OK
+
+ ✓ tests/upstream-restore.test.mjs (1 test) 166ms
+ ✓ tests/run-view-graph.test.ts (10 tests) 146ms
+stdout | tests/pins-authority.test.mjs > pins-authority
+pins contract ok
+
+ ✓ tests/pins-authority.test.mjs (1 test) 438ms
+   ✓ pins-authority 435ms
+ ✓ tests/workflow-editor-mobile.test.ts (11 tests) 14ms
+ ✓ tests/workflow-selector.test.mjs (13 tests) 290ms
+ ✓ tests/workflow-agent-authoring-e2e.test.mjs (11 tests) 22ms
+ ↓ tests/e2e-message-behavior.test.mjs (1 test | 1 skipped)
+ ✓ tests/task-supervision-entry.test.mjs (12 tests) 94ms
+ ✓ tests/session-maintenance.test.mjs (15 tests) 22ms
+stdout | tests/multi-account-partition.test.mjs > multi-account-partition
+multi-account-partition: ok
+
+ ✓ tests/multi-account-partition.test.mjs (1 test) 29ms
+stdout | tests/task-card-status.test.mjs > task-card-status
+task-card-status.test.mjs: OK
+
+ ✓ tests/task-card-status.test.mjs (1 test) 59ms
+ ✓ tests/session-tail-dedup.test.mjs (10 tests) 33ms
+ ✓ tests/session-list-merge.test.mjs (1 test) 509ms
+   ✓ session-list-merge 507ms
+stdout | tests/conditional-request.test.mjs > conditional-request
+conditional-request.test.mjs: OK
+
+ ✓ tests/conditional-request.test.mjs (1 test) 104ms
+ ✓ tests/run-timeline-drill-in.test.ts (2 tests) 91ms
+stdout | tests/pending-single-source.test.mjs > pending-single-source
+pending-single-source.test.mjs: OK
+
+ ✓ tests/pending-single-source.test.mjs (1 test) 55ms
+stdout | tests/session-window-cache.test.mjs > session-window-cache
+session-window-cache.test.mjs: OK
+
+ ✓ tests/session-window-cache.test.mjs (1 test) 77ms
+ ✓ tests/workflow-inspector-placement.test.ts (14 tests) 23ms
+ ✓ tests/android-background-poller-liveness.test.mjs (7 tests) 16ms
+ ✓ tests/project-identity.test.mjs (14 tests) 31ms
+ ✓ tests/codex-rate-limit-windows.test.mjs (12 tests) 19ms
+stdout | tests/agent9-traces.test.mjs > agent9-traces
+✓ 身份单源、更新通道走常量、无 agent9 痕迹、版本公式一处定义
+
+ ✓ tests/agent9-traces.test.mjs (1 test) 1227ms
+   ✓ agent9-traces 1225ms
+ ✓ tests/session-presence.test.mjs (12 tests) 530ms
+stdout | tests/realtime-session-stream-handler.test.mjs > realtime-session-stream-handler
+[session/ws] accepted {
+  requestId: 'msg-1',
+  rootId: 'root',
+  sessionKey: null,
+  tempKey: 'pending-1'
+}
+realtime-session-stream-handler.test.mjs: OK
+
+stderr | tests/realtime-session-stream-handler.test.mjs > realtime-session-stream-handler
+[session/ws] accepted_without_pending { requestId: 'unknown-req', payloadSessionKey: 's-stray' }
+
+ ✓ tests/realtime-session-stream-handler.test.mjs (1 test) 621ms
+   ✓ realtime-session-stream-handler 614ms
+ ✓ tests/main-content-view-memory.test.mjs (1 test) 41ms
+ ✓ tests/node-health.test.mjs (13 tests) 23ms
+ ✓ tests/task-workflow-run-history.test.mjs (14 tests) 47ms
+ ✓ tests/sync-conflict-panel.test.mjs (11 tests) 31ms
+ ✓ tests/task-detail-scroll-and-tags.test.mjs (9 tests) 164ms
+ ✓ tests/workflow-agent-authoring-review.test.mjs (15 tests) 38ms
+ ✓ tests/apk-self-update.test.mjs (7 tests) 23ms
+stdout | tests/task-button-gates.test.mjs
+task-button-gates.test.mjs: OK
+
+ ✓ tests/task-button-gates.test.mjs (11 tests) 24ms
+ ✓ tests/thinking-tail-completion-reanchor.test.mjs (6 tests) 14ms
+stdout | tests/node-manager-panel.test.mjs > node-manager-panel
+node-manager-panel.test.mjs: OK
+
+ ✓ tests/node-manager-panel.test.mjs (1 test) 49ms
+ ✓ tests/session-overlay-unit.test.mjs (12 tests) 12ms
+ ↓ tests/e2e-pending-indicators.test.mjs (2 tests | 2 skipped)
+stdout | tests/node-url-normalize.test.mjs > node-url-normalize
+node-url-normalize.test.mjs: OK
+
+ ✓ tests/node-url-normalize.test.mjs (1 test) 144ms
+stdout | tests/project-tree-tab-and-root-toggle.test.mjs > project-tree-tab-and-root-toggle
+project-tree-tab-and-root-toggle.test.mjs: OK
+
+ ✓ tests/project-tree-tab-and-root-toggle.test.mjs (1 test) 378ms
+   ✓ project-tree-tab-and-root-toggle 374ms
+ ✓ tests/node-registry-self-unification.test.ts (8 tests) 542ms
+ ✓ tests/stream-activity-veto.test.mjs (4 tests) 807ms
+   ✓ 流 handler：活事件刷新活动时钟，重放快照与终止事件不刷新 333ms
+ ✓ tests/win-helper.test.mjs (10 tests) 27ms
+stdout | tests/back-navigation.test.mjs > back-navigation
+back-navigation.test.mjs: OK
+
+ ✓ tests/back-navigation.test.mjs (1 test) 53ms
+stdout | tests/task-panel-options.test.mjs > task-panel-options
+task-panel-options.test.mjs: OK
+
+ ✓ tests/task-panel-options.test.mjs (1 test) 163ms
+ ✓ tests/session-worktree-merge-and-directory.test.mjs (8 tests) 13ms
+stdout | tests/cross-node-replying-state.test.mjs > cross-node-replying-state
+cross-node-replying-state.test.mjs ok
+
+ ✓ tests/cross-node-replying-state.test.mjs (1 test) 703ms
+   ✓ cross-node-replying-state 698ms
+ ✓ tests/control-pairing.test.mjs (10 tests) 28ms
+ ✓ tests/use-session-stream.test.mjs (2 tests) 372ms
+ ✓ tests/ios-shell.test.mjs (5 tests) 14ms
+ ✓ tests/task-detail-header.test.mjs (4 tests) 11ms
+ ✓ tests/agent-settings-unified-menu.test.mjs (9 tests) 14ms
+ ✓ tests/selection-containment.test.mjs (9 tests) 10ms
+ ✓ tests/workflow-canvas.test.ts (8 tests) 12ms
+ ✓ tests/workflow-agent-authoring-state.test.mjs (16 tests) 15ms
+ ✓ tests/reply-poller-notification-click.test.mjs (5 tests) 25ms
+ ✓ tests/run-timeline-readable.test.mjs (8 tests) 38ms
+ ✓ tests/run-timeline-human-gate.test.mjs (7 tests) 37ms
+ ✓ tests/task-run-immediately.test.mjs (6 tests) 178ms
+ ✓ tests/session-status-bar.test.mjs (6 tests) 178ms
+ ↓ tests/e2e-pending-signal.test.mjs (1 test | 1 skipped)
+stdout | tests/workspace-realtime-freshness.test.mjs > workspace-realtime-freshness
+workspace-realtime-freshness.test.mjs: OK
+
+ ✓ tests/workspace-realtime-freshness.test.mjs (1 test) 28ms
+stdout | tests/task-card-actions.test.mjs
+task-card-actions.test.mjs: OK
+
+ ✓ tests/task-card-actions.test.mjs (12 tests) 40ms
+ ✓ tests/composer-bottom-pin.test.mjs (5 tests) 13ms
+stdout | tests/long-context-inheritance.test.mjs > long-context-inheritance
+long-context-inheritance.test.mjs: OK
+
+ ✓ tests/long-context-inheritance.test.mjs (1 test) 327ms
+   ✓ long-context-inheritance 324ms
+ ✓ tests/node-colors-and-workspace-preferences.test.mjs (1 test) 29ms
+ ✓ tests/run-graph-model.test.ts (9 tests) 22ms
+stdout | tests/deploy-web-assets.test.mjs > deploy-web-assets
+✓ 部署脚本不变量成立：无 rm -rf web、TTL 三处一致(1d)、WSL 只收产物且不收 dist、add 白名单含根级文档
+
+ ✓ tests/deploy-web-assets.test.mjs (1 test) 28ms
+ ✓ tests/pwa-install-flicker.test.mjs (1 test) 9ms
+ ✓ tests/session-queue-background-clear.test.mjs (3 tests) 10ms
+ ✓ tests/new-session-auto-select.test.mjs (1 test) 418ms
+   ✓ new-session-auto-select 416ms
+ ✓ tests/session-write-owner.test.mjs (8 tests) 615ms
+ ✓ tests/project-tree-refresh.test.mjs (1 test) 25ms
+ ✓ tests/workflow-loop-canvas.test.mjs (10 tests) 40ms
+ ✓ tests/task-prompt-cards.test.mjs (9 tests) 111ms
+ ✓ tests/task-archive-incremental-sync.test.mjs (5 tests) 256ms
+ ✓ tests/task-archive.test.mjs (4 tests) 183ms
+ ✓ tests/task-card-wrap.test.mjs (1 test) 8ms
+ ✓ tests/apk-update-manifest.test.ts (7 tests) 26ms
+ ✓ tests/session-archive.test.mjs (11 tests) 102ms
+ ✓ tests/session-load-storm.test.mjs (1 test) 36ms
+stdout | tests/workspace-node-fanout.test.mjs > workspace-node-fanout
+workspace-node-fanout.test.mjs: OK
+
+ ✓ tests/workspace-node-fanout.test.mjs (1 test) 24ms
+ ✓ tests/session-presence-awaiting.test.mjs (7 tests) 441ms
+   ✓ awaiting-presence: getSessionPresence 四态优先级 334ms
+ ✓ tests/task-composer-mention-image.test.mjs (8 tests) 11ms
+ ✓ tests/task-completion-checklist.test.mjs (6 tests) 34ms
+ ✓ tests/pending-queue-owner.test.mjs (4 tests) 202ms
+stdout | tests/task-session-jump-root.test.mjs > task-session-jump-root
+task-session-jump-root.test.mjs ok
+
+ ✓ tests/task-session-jump-root.test.mjs (1 test) 366ms
+   ✓ task-session-jump-root 359ms
+ ✓ tests/stream-event-coalescing.test.mjs (4 tests) 811ms
+   ✓ 同一帧内多条文本 chunk 合流成一次写入，文本逐字一致 542ms
+ ✓ tests/reply-poller-wait-url.test.mjs (4 tests) 19ms
+stdout | tests/tool-card-grouping.test.mjs > tool-card-grouping
+tool-card-grouping: ok
+
+ ✓ tests/tool-card-grouping.test.mjs (1 test) 1069ms
+   ✓ tool-card-grouping 1065ms
+ ✓ tests/session-list-time-refresh.test.mjs (1 test) 348ms
+   ✓ session-list-time-refresh 339ms
+ ✓ tests/naming-convention.test.mjs (8 tests) 7055ms
+   ✓ .ts files contain no JSX 2622ms
+   ✓ .tsx files contain JSX 2207ms
+   ✓ standalone component entries use the exported component name 1793ms
+ ✓ tests/web-push-presence.test.mjs (5 tests) 26ms
+ ✓ tests/node-relay-channel.test.mjs (5 tests) 345ms
+ ✓ tests/activity-meta-pill-unify.test.mjs (5 tests) 226ms
+ ✓ tests/task-ghost-card.test.mjs (1 test) 151ms
+ ✓ tests/thought-placeholder-filter.test.mjs (7 tests) 29ms
+ ✓ tests/action-approval-card.test.mjs (6 tests) 25ms
+stdout | tests/task-cache-eviction.test.mjs > task-cache-eviction
+task-cache-eviction.test.mjs: OK
+
+ ✓ tests/task-cache-eviction.test.mjs (1 test) 69ms
+ ✓ tests/activity-reports-inline.test.mjs (6 tests) 221ms
+ ✓ tests/task-card-pending-approval.test.mjs (4 tests) 275ms
+ ✓ tests/router-run-step-rendering.test.mjs (5 tests) 10ms
+ ✓ tests/node-takeover-eligibility.test.mjs (1 test) 6ms
+ ✓ tests/activity-attention-inline.test.mjs (4 tests) 17ms
+ ✓ tests/session-done-replay-no-reanchor.test.mjs (1 test) 13ms
+stdout | tests/ask-user-badge-live.test.mjs > ask-user-badge-live
+ask-user-badge-live.test.mjs: OK
+
+ ✓ tests/ask-user-badge-live.test.mjs (1 test) 482ms
+   ✓ ask-user-badge-live 480ms
+stdout | tests/replay-snapshot-no-pending.test.mjs > replay-snapshot-no-pending
+replay-snapshot-no-pending.test.mjs: OK
+
+ ✓ tests/replay-snapshot-no-pending.test.mjs (1 test) 680ms
+   ✓ replay-snapshot-no-pending 679ms
+ ✓ tests/task-archive-prunes-sessions.test.mjs (2 tests) 185ms
+ ✓ tests/send-target-display-fallback.test.mjs (7 tests) 19ms
+stdout | tests/claude-model-1m.test.mjs > claude-model-1m
+claude-model-1m.test.mjs: OK
+claude-model-1m-realtime-display.test.mjs: OK
+
+ ✓ tests/claude-model-1m.test.mjs (1 test) 10ms
+ ✓ tests/reload-observer.test.mjs (7 tests) 15ms
+ ↓ tests/e2e-stream-ownership.test.mjs (1 test | 1 skipped)
+ ✓ tests/node-identity-migration.test.ts (4 tests) 8ms
+stdout | tests/node-role-switch.test.mjs > node-role-switch
+node-role-switch.test.mjs: OK
+
+ ✓ tests/node-role-switch.test.mjs (1 test) 14ms
+ ✓ tests/gate-waiting-consistency.test.mjs (6 tests) 112ms
+ ✓ tests/session-switch-flicker.test.mjs (5 tests) 11ms
+stderr | tests/node-table-unreachable.test.mjs > 节点表拉不到：记成 offline，不能说「拉到了」
+[nodes] failed to sync server nodes Error: connect ECONNREFUSED 192.168.1.6:443
+    at globalThis.fetch (/home/xiaokubao/projects/mindfs/web/tests/node-table-unreachable.test.mjs:39:11)
+    at /home/xiaokubao/projects/mindfs/web/src/services/net/nodeRegistry.ts:128:25
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Module.syncNodeTableHealth (/home/xiaokubao/projects/mindfs/web/src/app/managedRootNodeHealth.ts:30:19)
+    at /home/xiaokubao/projects/mindfs/web/tests/node-table-unreachable.test.mjs:43:3
+    at file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:533:5
+    at runTest (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1056:11)
+    at runSuite (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1271:3)
+
+stderr | tests/node-table-unreachable.test.mjs > 节点表拉不到时 HTTP 500 也算失败，不能只认抛异常
+[nodes] failed to sync server nodes Error: fetch nodes failed: 500
+    at /home/xiaokubao/projects/mindfs/web/src/services/net/nodeRegistry.ts:129:26
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Module.syncNodeTableHealth (/home/xiaokubao/projects/mindfs/web/src/app/managedRootNodeHealth.ts:30:19)
+    at /home/xiaokubao/projects/mindfs/web/tests/node-table-unreachable.test.mjs:69:3
+    at file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:533:5
+    at runTest (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1056:11)
+    at runSuite (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1205:15)
+    at runFiles (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1262:5)
+    at startTests (file:///home/xiaokubao/projects/mindfs/web/node_modules/@vitest/runner/dist/index.js:1271:3)
+    at file:///home/xiaokubao/projects/mindfs/web/node_modules/vitest/dist/chunks/runBaseTests.3qpJUEJM.js:126:11
+
+ ✓ tests/workflow-agent-authoring-service.test.mjs (2 tests) 12ms
+ ✓ tests/node-table-unreachable.test.mjs (6 tests) 315ms
+stdout | tests/task-panel-unification.test.mjs > task-panel-unification
+task-panel-unification.test.mjs: OK
+
+ ✓ tests/task-panel-unification.test.mjs (1 test) 7ms
+ ✓ tests/session-timeline-virtualization.test.mjs (6 tests) 6ms
+ ✓ tests/node-unreachable-baseline.test.mjs (6 tests) 7ms
+ ✓ tests/user-message-persist-timing.test.mjs (1 test) 12ms
+ ✓ tests/frontend-split.test.mjs (4 tests) 8ms
+ ✓ tests/task-card-router-marks.test.mjs (3 tests) 75ms
+ ✓ tests/settings-page.test.mjs (1 test) 11ms
+ ✓ tests/agent-docs-contract.test.mjs (3 tests) 19ms
+ ✓ tests/mobile-ui-polish.test.mjs (8 tests) 16ms
+ ✓ tests/agent-docs.test.mjs (3 tests) 17ms
+ ✓ tests/conversation-auto-scroll.test.mjs (3 tests) 18ms
+ ✓ tests/session-header-menu.test.mjs (1 test) 18ms
+ ✓ tests/git-diff-viewer.test.mjs (1 test) 42ms
+ ✓ tests/composer-chips-layout.test.mjs (5 tests) 16ms
+ ✓ tests/session-child-tree.test.mjs (7 tests) 7ms
+stdout | tests/anchored-menu-position.test.mjs
+anchored-menu-position.test.mjs: OK
+
+ ✓ tests/anchored-menu-position.test.mjs (10 tests) 10ms
+ ✓ tests/image-zoom-ui.test.mjs (3 tests) 6ms
+ ✓ tests/session-tree.test.mjs (10 tests) 19ms
+ ✓ tests/queued-overlay-and-copy.test.mjs (4 tests) 7ms
+ ✓ tests/antigravity-quota.test.mjs (6 tests) 11ms
+ ✓ tests/task-human-gate-card.test.mjs (6 tests) 101ms
+ ✓ tests/agent-login-input.test.mjs (2 tests) 8ms
+ ✓ tests/agent-config-custom-codex.test.ts (3 tests) 32ms
+stdout | tests/task-detail-open-session-closes-panel.test.mjs > task-detail-open-session-closes-panel
+task-detail-open-session-closes-panel.test.mjs ok
+
+ ✓ tests/task-detail-open-session-closes-panel.test.mjs (1 test) 7ms
+stdout | tests/session-timeline-seq.test.mjs > session-timeline-seq
+session timeline seq: ok
+
+ ✓ tests/session-timeline-seq.test.mjs (1 test) 64ms
+ ✓ tests/shared-send-shortcut.test.mjs (5 tests) 12ms
+stdout | tests/session-window-dedup.test.mjs > session-window-dedup
+session-window-dedup: ok
+
+ ✓ tests/session-window-dedup.test.mjs (1 test) 2706ms
+   ✓ session-window-dedup 2703ms
+ ✓ tests/scheduled-workflow-contract.test.mjs (6 tests) 39ms
+ ✓ tests/workspace-duplicate-root-routing.test.mjs (1 test) 255ms
+ ✓ tests/self-node-identity.test.ts (4 tests) 174ms
+stdout | tests/control-plane-routing.test.mjs > control-plane-routing
+control-plane-routing.test.mjs: OK
+
+ ✓ tests/control-plane-routing.test.mjs (1 test) 16ms
+ ✓ tests/session-viewer-ask-active.test.mjs (5 tests) 234ms
+ ✓ tests/task-router-alert.test.mjs (4 tests) 38ms
+ ✓ tests/task-workflow-publish-card.test.mjs (6 tests) 26ms
+ ✓ tests/pending-completion-sub-session.test.mjs (1 test) 193ms
+ ✓ tests/task-create-panel-editor-bounds.test.mjs (1 test) 6ms
+ ✓ tests/file-auto-refresh.test.mjs (3 tests) 18ms
+ ✓ tests/desktop-shell-install-cta.test.mjs (1 test) 9ms
+ ✓ tests/task-activity-composer.test.mjs (5 tests) 88ms
+ ✓ tests/background-reply-push.test.mjs (4 tests) 34ms
+ ✓ tests/session-ring-gesture.test.mjs (1 test) 28ms
+ ✓ tests/html-preview-runtime.test.mjs (5 tests) 9ms
+stdout | tests/related-file-stats-batch.test.mjs > related-file-stats-batch
+related-file-stats-batch.test.mjs: OK
+
+ ✓ tests/related-file-stats-batch.test.mjs (1 test) 9ms
+ ✓ tests/file-tree-agent-config-flow.test.mjs (4 tests) 8ms
+ ✓ tests/task-node-tag-carry.test.mjs (5 tests) 13ms
+stdout | tests/dialog-lifecycle.test.mjs > dialog-lifecycle
+dialog lifecycle OK
+
+ ✓ tests/dialog-lifecycle.test.mjs (1 test) 158ms
+ ✓ tests/workflow-editor-board-entry.test.mjs (1 test) 6ms
+stdout | tests/session-lock.test.mjs > session-lock
+session-lock source contracts OK
+
+ ✓ tests/session-lock.test.mjs (1 test) 136ms
+ ✓ tests/summary-text.test.mjs (6 tests) 11ms
+ ✓ tests/session-timeline-incremental-id.test.mjs (4 tests) 14ms
+stdout | tests/file-entry-row-menu.test.mjs
+file-entry-row-menu.test.mjs: OK
+
+ ✓ tests/file-entry-row-menu.test.mjs (4 tests) 12ms
+ ✓ tests/file-blob-versioning.test.mjs (3 tests) 7ms
+ ✓ tests/css-entry-hub.test.mjs (4 tests) 2510ms
+   ✓ index.css 拆分后选择器集合与 HEAD 逐字节一致 1220ms
+   ✓ SettingsPage.css 拆分后选择器集合与 HEAD 逐字节一致 1278ms
+ ✓ tests/pending-draft-recovery.test.mjs (5 tests) 12ms
+ ✓ tests/template-ui-hidden.test.mjs (6 tests) 208ms
+stdout | tests/media-preview.test.mjs > media-preview
+media-preview: ok
+
+ ✓ tests/media-preview.test.mjs (1 test) 11ms
+ ✓ tests/task-router-question-card.test.mjs (3 tests) 45ms
+ ✓ tests/edge-relay-direct-dedup.test.ts (6 tests) 11ms
+ ✓ tests/task-router-session-jump.test.mjs (1 test) 14ms
+ ✓ tests/reviewer-architecture-rules.test.mjs (3 tests) 258ms
+ ✓ tests/about-client-updates.test.mjs (1 test) 6ms
+stdout | tests/code-editor.test.mjs > code-editor
+CodeMirror language and editing state tests passed
+
+ ✓ tests/code-editor.test.mjs (1 test) 89ms
+stdout | tests/session-window-overlay-dedup.test.mjs > session-window-overlay-dedup
+session-window-overlay-dedup: ok
+
+ ✓ tests/session-window-overlay-dedup.test.mjs (1 test) 14ms
+ ✓ tests/agent-lifecycle-restart.test.mjs (1 test) 51ms
+ ✓ tests/agent-sender-badge.test.mjs (7 tests) 97ms
+ ✓ tests/shell-update.test.mjs (4 tests) 12ms
+ ✓ tests/activity-order-consistency.test.mjs (5 tests) 14ms
+ ✓ tests/session-duration.test.mjs (1 test) 182ms
+ ✓ tests/action-bar-layering.test.mjs (3 tests) 7ms
+ ✓ tests/project-add-types.test.mjs (3 tests) 18ms
+stdout | tests/git-cache-bounds.test.mjs > git-cache-bounds
+git-cache-bounds.test.mjs: OK
+
+ ✓ tests/git-cache-bounds.test.mjs (1 test) 13ms
+ ✓ tests/session-tail-auto-refresh.test.mjs (1 test) 10ms
+stdout | tests/node-relay-name.test.mjs > node-relay-name
+node-relay-name.test.mjs: OK
+
+ ✓ tests/node-relay-name.test.mjs (1 test) 7ms
+stdout | tests/document-preview.test.mjs > document-preview
+document-preview: ok
+
+ ✓ tests/document-preview.test.mjs (1 test) 6ms
+ ✓ tests/session-timeline-chunk-cache-hit.test.mjs (4 tests) 8ms
+stdout | tests/scope-keys.test.mjs > scope-keys
+scope-keys.test.mjs ok
+
+ ✓ tests/scope-keys.test.mjs (1 test) 153ms
+stdout | tests/css-variable-aliases.test.mjs > css-variable-aliases
+css-variable-aliases.test.mjs: OK
+
+ ✓ tests/css-variable-aliases.test.mjs (1 test) 185ms
+ ✓ tests/task-composer-inline-controls.test.mjs (1 test) 10ms
+ ✓ tests/stale-asset-recovery.test.mjs (5 tests) 10ms
+stdout | tests/tool-view-cache.test.mjs > tool-view-cache
+tool-view-cache.test.mjs: OK
+
+ ✓ tests/tool-view-cache.test.mjs (1 test) 8ms
+ ✓ tests/overlay-layers.test.mjs (3 tests) 11ms
+ ✓ tests/session-card-overflow-menu.test.mjs (2 tests) 8ms
+ ✓ tests/task-board-view-layering.test.mjs (3 tests) 8ms
+stdout | tests/local-identity-panel.test.mjs > local-identity-panel
+local-identity-panel.test.mjs: OK
+
+ ✓ tests/local-identity-panel.test.mjs (1 test) 12ms
+ ✓ tests/send-shortcut.test.mjs (1 test) 26ms
+stdout | tests/deploy-prefix.test.mjs > deploy-prefix
+deploy-prefix.test.mjs: OK
+
+ ✓ tests/deploy-prefix.test.mjs (1 test) 6ms
+ ✓ tests/session-fork-confirm.test.mjs (3 tests) 7ms
+stdout | tests/bottom-sheet-model.test.mjs > bottom-sheet-model
+bottom-sheet-model source contracts OK
+drawer scroll handoff contracts OK
+
+ ✓ tests/bottom-sheet-model.test.mjs (1 test) 205ms
+ ✓ tests/keyboard-no-white-flash.test.mjs (1 test) 9ms
+stdout | tests/file-view-create-folder.test.mjs
+file-view-create-folder.test.mjs: OK
+
+ ✓ tests/file-view-create-folder.test.mjs (4 tests) 8ms
+stdout | tests/file-editing.test.mjs > file-editing
+file editing state tests passed
+
+ ✓ tests/file-editing.test.mjs (1 test) 7ms
+stdout | tests/intl-formatter-cache.test.mjs > intl-formatter-cache
+intl-formatter-cache.test.mjs: OK
+
+ ✓ tests/intl-formatter-cache.test.mjs (1 test) 6ms
+ ✓ tests/session-empty-turn-placeholder.test.ts (4 tests) 13ms
+ ✓ tests/agent-login-actions.test.mjs (1 test) 7ms
+stdout | tests/project-add-new-folder.test.mjs > project-add new folder
+project-add-new-folder ok
+
+ ✓ tests/project-add-new-folder.test.mjs (1 test) 11ms
+stdout | tests/pins-refresh-dedup.test.mjs > pins-refresh-dedup
+pins-refresh-dedup: ok
+
+ ✓ tests/pins-refresh-dedup.test.mjs (1 test) 420ms
+   ✓ pins-refresh-dedup 416ms
+ ✓ tests/update-button-flicker.test.mjs (1 test) 21ms
+ ✓ tests/source-map.test.mjs (1 test) 18ms
+ ✓ tests/keyboard-pan-lock.test.mjs (8 tests) 24ms
+ ✓ tests/task-agent-override.test.mjs (1 test) 6ms
+ ✓ tests/task-worktree-node-scope.test.mjs (3 tests) 10ms
+stdout | tests/external-session-import-deadline.test.mjs > external-session-import-deadline
+external-session-import-deadline.test.mjs: OK
+
+ ✓ tests/external-session-import-deadline.test.mjs (1 test) 13ms
+ ✓ tests/relay-path-same-server.test.mjs (6 tests) 8ms
+ ✓ tests/sync-preserves-pending-ask-card.test.mjs (1 test) 9ms
+ ✓ tests/task-default-name.test.mjs (4 tests) 14ms
+stdout | tests/related-files-debounce.test.mjs > related-files-debounce
+related-files-debounce: ok
+
+ ✓ tests/related-files-debounce.test.mjs (1 test) 15ms
+ ✓ tests/workspace-project-toggle.test.ts (2 tests) 105ms
+ ✓ tests/overlay-scrollbar.test.mjs (4 tests) 13ms
+ ✓ tests/session-window-fetch-reuse.test.mjs (3 tests) 12ms
+ ✓ tests/file-tree-service-boundaries.test.mjs (1 test) 8ms
+ ✓ tests/task-inline-candidate-menu.test.mjs (2 tests) 18ms
+ ✓ tests/app-root-view-props-budget.test.mjs (3 tests) 12238ms
+   ✓ AppRootView 直接 props 字段数 ≤100 12235ms
+ ✓ tests/button-component.test.mjs (1 test) 9ms
+ ✓ tests/root-node-scope-stability.test.mjs (3 tests) 13ms
+ ✓ tests/session-history-menu.test.mjs (1 test) 12ms
+ ✓ tests/session-cache-strips-anchor-bookkeeping.test.mjs (1 test) 5ms
+ ✓ tests/markdown-math-delimiters.test.mjs (4 tests) 7ms
+ ✓ tests/session-child-tree-mode.test.mjs (2 tests) 6ms
+ ✓ tests/task-ask-state.test.mjs (3 tests) 39ms
+ ✓ tests/node-promote-ui.test.mjs (1 test) 8ms
+ ✓ tests/legacy-flow-render.test.mjs (4 tests) 12ms
+ ✓ tests/activity-quiet-default.test.mjs (3 tests) 6ms
+stdout | tests/no-system-dialogs.test.mjs > no-system-dialogs
+no-system-dialogs source contracts OK
+
+ ✓ tests/no-system-dialogs.test.mjs (1 test) 227ms
+ ✓ tests/shared-directory-sort.test.mjs (2 tests) 20ms
+ ✓ tests/composer-send-flush.test.mjs (3 tests) 4ms
+ ↓ tests/multi-node-root-routing.test.mjs (1 test | 1 skipped)
+ ✓ tests/onboarding-removed.test.mjs (1 test) 160ms
+ ✓ tests/switch-no-flash.test.mjs (2 tests) 5ms
+ ✓ tests/agent-catalog-antigravity.test.mjs (1 test) 6ms
+ ✓ tests/brand-single-source.test.mjs (3 tests) 248ms
+ ✓ tests/workflow-ui-style.test.mjs (1 test) 7ms
+ ✓ tests/live-env-ignored.test.mjs (1 test) 16ms
+stdout | tests/app-view-composition-split.test.mjs > app-view-composition-split
+app-view-composition-split.test.mjs: OK
+
+ ✓ tests/app-view-composition-split.test.mjs (1 test) 17ms
+stdout | tests/project-add-path-browse.test.mjs > project-add-path-browse
+project-add-path-browse ok
+
+ ✓ tests/project-add-path-browse.test.mjs (1 test) 6ms
+ ✓ tests/sync-preserves-live-transient-text.test.mjs (1 test) 30ms
+ ✓ tests/agent-selector-menu-layout.test.mjs (3 tests) 9ms
+ ✓ tests/document-preview-view-split.test.mjs (1 test) 10ms
+ ✓ tests/font-size-preferences.test.mjs (1 test) 26ms
+ ✓ tests/session-sync-window-refresh.test.mjs (3 tests) 5ms
+ ✓ tests/session-card-name-tooltip.test.ts (1 test) 60ms
+ ✓ tests/activity-model-updates.test.mjs (3 tests) 8ms
+ ✓ tests/worktree-shared-refs.test.mjs (1 test) 5ms
+ ✓ tests/task-card-result.test.mjs (2 tests) 29ms
+ ✓ tests/app-state-domains-split.test.mjs (1 test) 5ms
+stdout | tests/session-stream-cache-split.test.mjs > session-stream-cache-split
+session-stream-cache-split.test.mjs: OK
+
+ ✓ tests/session-stream-cache-split.test.mjs (1 test) 6ms
+ ✓ tests/model-alias-canonical.test.mjs (3 tests) 9ms
+stdout | tests/session-stream-timeline-split.test.mjs > session-stream-timeline-split
+session-stream-timeline-split.test.mjs: OK
+
+ ✓ tests/session-stream-timeline-split.test.mjs (1 test) 11ms
+ ✓ tests/plugin-trust.test.mjs (1 test) 23ms
+ ✓ tests/app-root-selection-split.test.mjs (1 test) 5ms
+ ✓ tests/plan-command.test.mjs (2 tests) 10ms
+stdout | tests/inline-component-styles.test.mjs > inline-component-styles
+inline-component-styles.test.mjs: OK
+
+ ✓ tests/inline-component-styles.test.mjs (1 test) 7ms
+ ✓ tests/session-worktree-workdir.test.mjs (3 tests) 5ms
+stdout | tests/session-connection-outbound-split.test.mjs > session-connection-outbound-split
+session-connection-outbound-split.test.mjs: OK
+
+ ✓ tests/session-connection-outbound-split.test.mjs (1 test) 12ms
+ ✓ tests/send-message-split.test.mjs (1 test) 7ms
+ ✓ tests/activity-placeholder-hide.test.mjs (2 tests) 127ms
+ ✓ tests/session-task-group-node-color.test.mjs (1 test) 561ms
+   ✓ 任务组图标与指示灯跟随节点色，无节点色回退主题色 556ms
+ ✓ tests/root-node-map-owner.test.mjs (2 tests) 100ms
+ ✓ tests/file-navigation.test.mjs (1 test) 5ms
+ ✓ tests/app-domain-layer-split.test.mjs (1 test) 19ms
+ ✓ tests/task-detail-order.test.mjs (1 test) 204ms
+ ✓ tests/task-icons-inventory.test.mjs (1 test) 9ms
+stdout | tests/fork-session-name.test.mjs > fork-session-name
+fork session names passed
+
+ ✓ tests/fork-session-name.test.mjs (1 test) 347ms
+   ✓ fork-session-name 345ms
+ ✓ tests/session-lifecycle-split.test.mjs (1 test) 5ms
+ ✓ tests/quick-switch.test.mjs (1 test) 7ms
+stdout | tests/session-pane-split.test.mjs > session-pane-split
+session-pane-split.test.mjs: OK
+
+ ✓ tests/session-pane-split.test.mjs (1 test) 6ms
+ ✓ tests/node-role-relay-regression.test.ts (2 tests) 9ms
+stdout | tests/action-handlers-split.test.mjs > action-handlers-split
+action-handlers-split.test.mjs: OK
+
+ ✓ tests/action-handlers-split.test.mjs (1 test) 6ms
+ ✓ tests/session-deep-link-node-preserve.test.mjs (3 tests) 6ms
+ ✓ tests/app-session-layer-split.test.mjs (1 test) 24ms
+ ✓ tests/session-card-hover-residue.test.mjs (2 tests) 7ms
+stdout | tests/realtime-ws-task-handlers-split.test.mjs > realtime-ws-task-handlers-split
+realtime-ws-task-handlers-split.test.mjs: OK
+
+ ✓ tests/realtime-ws-task-handlers-split.test.mjs (1 test) 8ms
+ ✓ tests/shared-font-size.test.mjs (2 tests) 6ms
+ ✓ tests/app-file-workspace-state.test.mjs (1 test) 7ms
+ ✓ tests/session-group-display.test.ts (2 tests) 9ms
+ ✓ tests/managed-roots-split.test.mjs (1 test) 6ms
+ ✓ tests/file-session-service-boundaries.test.mjs (1 test) 8ms
+stdout | tests/markdown-viewer-split.test.mjs > markdown-viewer-split
+markdown-viewer-split.test.mjs: OK
+
+ ✓ tests/markdown-viewer-split.test.mjs (1 test) 7ms
+ ✓ tests/release-notes-contract.test.mjs (2 tests) 36ms
+ ✓ tests/node-role.test.ts (4 tests) 7ms
+ ✓ tests/async-state-message.test.mjs (2 tests) 5ms
+ ✓ tests/worktree-lifecycle-overlays.test.mjs (1 test) 8ms
+ ✓ tests/keyboard-viewport-height.test.mjs (1 test) 10ms
+stdout | tests/realtime-file-change-handlers.test.mjs > realtime-file-change-handlers
+realtime-file-change-handlers.test.mjs: OK
+
+ ✓ tests/realtime-file-change-handlers.test.mjs (1 test) 29ms
+ ✓ tests/input-session.test.mjs (1 test) 5ms
+stdout | tests/agent-icon-hook.test.mjs > agent-icon-hook
+agent icon hook contract ok
+
+ ✓ tests/agent-icon-hook.test.mjs (1 test) 17ms
+ ✓ tests/node-role-capsule-regression.test.mjs (1 test) 24ms
+ ✓ tests/app-state-refs-split.test.mjs (1 test) 5ms
+ ✓ tests/file-tree-header-overlays.test.mjs (1 test) 5ms
+stdout | tests/dialog-host-hook.test.mjs > dialog-host-hook
+dialog host hook contract ok
+
+ ✓ tests/dialog-host-hook.test.mjs (1 test) 6ms
+stdout | tests/auth-gate-hook.test.mjs > auth-gate-hook
+auth gate hook contract ok
+
+ ✓ tests/auth-gate-hook.test.mjs (1 test) 5ms
+ ✓ tests/task-related-files.test.mjs (1 test) 7ms
+ ✓ tests/zoom-transform.test.mjs (1 test) 8ms
+ ✓ tests/file-tree-appearance-action.test.mjs (1 test) 11ms
+ ✓ tests/shared-hex-to-rgba.test.mjs (2 tests) 10ms
+ ✓ tests/session-maintenance-timeout.test.mjs (2 tests) 7ms
+stdout | tests/realtime-slash-command-handlers.test.mjs > realtime-slash-command-handlers
+realtime-slash-command-handlers.test.mjs: OK
+
+ ✓ tests/realtime-slash-command-handlers.test.mjs (1 test) 8ms
+stdout | tests/file-operation-hooks.test.mjs > file-operation-hooks
+file operation hooks contract ok
+
+ ✓ tests/file-operation-hooks.test.mjs (1 test) 7ms
+ ✓ tests/service-domain-facades.test.mjs (1 test) 5ms
+ ✓ tests/agent-config-lifecycle-split.test.mjs (1 test) 19ms
+stdout | tests/session-viewer-timeline-actions.test.mjs > session-viewer-timeline-actions
+session viewer timeline actions contract ok
+
+ ✓ tests/session-viewer-timeline-actions.test.mjs (1 test) 13ms
+stdout | tests/account-panel-actions.test.mjs > account-panel-actions
+account panel actions contract ok
+
+ ✓ tests/account-panel-actions.test.mjs (1 test) 17ms
+ ✓ tests/agent-selector-trigger.test.mjs (1 test) 12ms
+stdout | tests/task-panel-service-boundaries.test.mjs > task-panel-service-boundaries
+task panel service boundary contracts ok
+
+ ✓ tests/task-panel-service-boundaries.test.mjs (1 test) 7ms
+stdout | tests/candidate-prompt-actions-contract.test.mjs > candidate-prompt-actions-contract
+candidate prompt actions contract ok
+
+ ✓ tests/candidate-prompt-actions-contract.test.mjs (1 test) 7ms
+ ✓ tests/markdown-outline.test.mjs (2 tests) 9ms
+ ✓ tests/diagram-zoom.test.mjs (1 test) 6ms
+ ✓ tests/project-add-node-boundary.test.mjs (1 test) 17ms
+ ✓ tests/file-tree-meta-location-action.test.mjs (1 test) 4ms
+ ✓ tests/agent-config-agent-step.test.mjs (1 test) 12ms
+stdout | tests/pending-recovery-on-resume.test.mjs > pending-recovery-on-resume
+pending-recovery-on-resume.test.mjs ok
+
+ ✓ tests/pending-recovery-on-resume.test.mjs (1 test) 6ms
+ ✓ tests/git-branch-selector.test.mjs (1 test) 5ms
+ ✓ tests/reusable-primitives.test.ts (2 tests) 20ms
+ ✓ tests/tool-card-interrupted.test.mjs (1 test) 8ms
+stdout | tests/git-status-discard-hook.test.mjs > git-status-discard-hook
+git status discard hook contract ok
+
+ ✓ tests/git-status-discard-hook.test.mjs (1 test) 12ms
+ ✓ tests/directory-sort-menu.test.mjs (1 test) 5ms
+stdout | tests/toast-errors-hook.test.mjs > toast-errors-hook
+toast errors hook contract ok
+
+ ✓ tests/toast-errors-hook.test.mjs (1 test) 5ms
+ ✓ tests/token-amount.test.mjs (2 tests) 5ms
+ ✓ tests/login-update-notes.test.mjs (1 test) 5ms
+stdout | tests/report-error-hook.test.mjs > report-error-hook
+report error hook contract ok
+
+ ✓ tests/report-error-hook.test.mjs (1 test) 11ms
+ ✓ tests/git-commit-ime.test.mjs (1 test) 4ms
+
+ Test Files  354 passed | 5 skipped (359)
+      Tests  1321 passed | 6 skipped (1327)
+   Start at  11:56:21
+   Duration  146.07s (transform 13.38s, setup 0ms, collect 134.29s, tests 60.40s, environment 245ms, prepare 77.18s)
+
