@@ -106,3 +106,21 @@ func TestWorkflowRelayDeleteTombstonesAndRepublishAdvances(t *testing.T) {
 		t.Fatalf("republish version = %q, want wf-del:v2", next.Version)
 	}
 }
+
+// Only the publisher of the *current* latest version may delete. A node that
+// published an older version must not be able to tombstone a workflow a newer
+// node has taken over just by naming its own stale version in latest_version.
+func TestWorkflowRelayDeleteRejectsStaleLatestVersion(t *testing.T) {
+	ctx := context.Background()
+	h, store := workflowRelayHandler(t)
+	seedRemoteVersion(t, store, "wf-shared", "req-v1", "node:wsl-1")
+	seedRemoteVersion(t, store, "wf-shared", "req-v2", "node:fn-1")
+
+	rec := doRelayDelete(t, h, deleteBody("wf-shared", "wf-shared:v1", "wf-shared"))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("stale-version delete = %d, want 403 body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := store.GetVersion(ctx, "wf-shared:v2"); err != nil {
+		t.Fatalf("stale delete removed the newer version: %v", err)
+	}
+}

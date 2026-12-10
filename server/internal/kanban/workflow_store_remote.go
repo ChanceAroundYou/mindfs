@@ -132,6 +132,11 @@ func (s *WorkflowStore) DeletePublishedWorkflow(ctx context.Context, workflowID,
 	if strings.TrimSpace(byNode) == "" || v.PublishedBy != strings.TrimSpace(byNode) {
 		return ErrDeleteForbidden
 	}
+	// 只有当前最新版本的发布者才能删除。否则一个发布过旧版本的节点只要在请求里
+	// 塞上自己那版，就能把后来接手的节点发布的新版本一起删掉。
+	if current := s.latestVersionLocked(f, workflowID); current != strings.TrimSpace(latestVersion) {
+		return ErrDeleteForbidden
+	}
 	if err := s.tombstoneLocked(f, workflowID, latestVersion, byNode, nodeInstance(byNode)); err != nil {
 		return err
 	}
