@@ -79,6 +79,8 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 				says++
 			case RouterActionSilent:
 				// silent 与其它动作同轮时会在快照里被丢弃，不算组合冲突。
+			case RouterActionRenameTask:
+				// 命名是元数据，不占执行/提问的口径。
 			default:
 				return fmt.Errorf("ask_user can only be combined with one say, not %s", existing.Kind)
 			}
@@ -105,6 +107,10 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 	default:
 		if action.Kind == RouterActionSilent {
 			// silent 之后还有别的动作时它会被归一丢弃，不构成冲突。
+			return nil
+		}
+		if action.Kind == RouterActionRenameTask {
+			// 命名是元数据，可以和提问/执行同轮。
 			return nil
 		}
 		for _, existing := range c.actions {
@@ -157,6 +163,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	executions := 0
 	completions := 0
 	repoints := 0
+	renames := 0
 	totalBytes := 0
 	for index, action := range actions {
 		if action.Seq != index {
@@ -175,6 +182,17 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionAskUser, RouterActionSilent:
 			if err := validateSingleTurnAction(actions, action.Kind); err != nil {
 				return err
+			}
+		case RouterActionRenameTask:
+			// 命名是元数据动作，可以和同轮的执行动作共存；名字本身必须站得住，
+			// 因为决策落库后可能被重放。
+			renames++
+			name := normalizeRouterTaskName(action.TaskName)
+			if name == "" {
+				return errors.New("rename_task name required")
+			}
+			if units := routerTaskNameUnits(name); units > routerTaskNameMaxUnits {
+				return fmt.Errorf("rename_task name has %d units, max %d", units, routerTaskNameMaxUnits)
 			}
 		case RouterActionCreateApproval:
 			if err := validateCreateApprovalAction(brief, action); err != nil {
@@ -336,6 +354,9 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	}
 	if repoints > 0 && completions > 0 {
 		return errors.New("repoint_session cannot be combined with complete_task")
+	}
+	if renames > 1 {
+		return errors.New("at most one rename_task per turn")
 	}
 	if err := validateSupervisionActions(brief, actions, config); err != nil {
 		return err

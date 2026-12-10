@@ -198,6 +198,8 @@ func (s *ActivityService) applyRouteAction(
 	switch action.Kind {
 	case RouterActionSay:
 		return s.applyRouteSay(ctx, decision, task, userAct, state, action)
+	case RouterActionRenameTask:
+		return s.applyRouteRenameTask(ctx, task, action)
 	case RouterActionAskUser:
 		return s.applyRouteAskUser(ctx, decision, task, userAct, state, action)
 	case RouterActionMessageAgent:
@@ -247,6 +249,42 @@ func (s *ActivityService) applyRouteAction(
 	default:
 		return fmt.Errorf("unsupported action %q", action.Kind)
 	}
+}
+
+// applyRouteRenameTask 把 Router 概括的首条留言写成任务名。
+//
+// 命名是元数据，不是执行：已有名字（用户起过，或前面某轮已经命名）直接跳过；
+// 任何失败只记日志、返回 nil —— 一个名字失败不能让同轮的执行动作一起失败。
+func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {
+	name := normalizeRouterTaskName(action.TaskName)
+	if name == "" || routerTaskNameUnits(name) > routerTaskNameMaxUnits {
+		log.Printf("[kanban] rename_task skipped for %s: invalid name %q", task.ID, action.TaskName)
+		return nil
+	}
+	if s.tasks == nil {
+		return nil
+	}
+	current, err := s.tasks.GetTask(ctx, task.ID)
+	if err != nil {
+		log.Printf("[kanban] rename_task: load task %s: %v", task.ID, err)
+		return nil
+	}
+	if strings.TrimSpace(current.Name) != "" {
+		return nil
+	}
+	name = TrimTaskSessionNameSuffix(name, current.TaskNumber)
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	current.Name = name
+	current.UpdatedAt = time.Now().UTC()
+	if err := s.tasks.UpdateTask(ctx, current); err != nil {
+		log.Printf("[kanban] rename_task: update task %s: %v", task.ID, err)
+		return nil
+	}
+	// 看板卡片从任务详情取名字；不通知的话要等下一次整包刷新才看到。
+	s.notifyTaskCard(ctx, task.ID)
+	return nil
 }
 
 // applyRouteComplete 把 Router 的收尾意图交给服务层求值：证据成立才收尾，

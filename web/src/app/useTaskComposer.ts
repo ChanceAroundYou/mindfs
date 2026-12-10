@@ -15,7 +15,7 @@ import { fetchGitBranches, type GitBranchesPayload } from "../services/git";
 import { createTask } from "../services/tasks";
 import { uploadFiles, formatFileToken, fileTokenPath, isUploadAbortError } from "../services/upload";
 import { reportError } from "../services/net/error";
-import { findTaskProjectRoot, parseTaskProjectScopeKey, taskProjectScopeKey, defaultTaskName, type TaskInlineEditState } from "./appTask";
+import { findTaskProjectRoot, parseTaskProjectScopeKey, taskProjectScopeKey, type TaskInlineEditState } from "./appTask";
 import { loadTaskCreateWorktreePreference, saveTaskCreateWorktreePreference } from "./appStorage";
 import { buildPendingAttachment } from "../components/action/modelUtils";
 import type { CandidateItem } from "../services/candidates";
@@ -402,7 +402,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
         {
 
-          name: edit.name?.trim() || defaultTaskName(t("task.defaultTitle"), prompt),
+          name: edit.name?.trim(),
 
           startImmediately: edit.startImmediately,
 

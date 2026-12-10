@@ -30,6 +30,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.inspectRunTool(),
 		e.readSessionTool(),
 		e.sayTool(),
+		e.renameTaskTool(),
 		e.runWorkflowTool(),
 		e.messageAgentTool(),
 		e.askUserTool(),

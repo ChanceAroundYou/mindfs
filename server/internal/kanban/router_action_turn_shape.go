@@ -32,6 +32,8 @@ func validateSingleTurnAction(actions []RouterAction, kind RouterActionKind) err
 			asks++
 		case RouterActionSay:
 			says++
+		case RouterActionRenameTask:
+			// 命名是元数据，不占执行/提问的口径。
 		default:
 			return fmt.Errorf("%s can only be combined with one say, not %s", kind, action.Kind)
 		}

@@ -262,6 +262,9 @@ const (
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"
 	// M3：Router 把一次需要人确认的 L3 动作落成审批卡，而不是自己直接执行。
 	RouterActionCreateApproval RouterActionKind = "create_approval"
+	// rename_task 是任务元数据动作：把首条留言概括成任务名。只在任务还没有
+	// 名字时生效（用户起过的名字永远不覆盖），失败不影响同轮的执行动作。
+	RouterActionRenameTask RouterActionKind = "rename_task"
 )
 
 // run_workflow 的会话模式（2026-11-20 用户决策）：默认新开一段会话；
@@ -300,6 +303,8 @@ type RouterAction struct {
 	// TargetPath 只对 repoint_session 有意义：目标工作目录，留空表示项目主 checkout。
 	// 路径合法性由 usecase 在 apply 阶段判定，决策落库时不做文件系统检查。
 	TargetPath string `json:"target_path,omitempty"`
+	// TaskName 只对 rename_task 有意义：首条留言的概括名（≤10 个显示单位）。
+	TaskName string `json:"task_name,omitempty"`
 	// Scope / WorkflowName / DerivedFrom 只对 save_workflow 有意义：目标是哪个
 	// 目录条目、叫什么、从哪一版派生（派生只记录来源，不复制版本链）。
 	Scope        string `json:"scope,omitempty"`
