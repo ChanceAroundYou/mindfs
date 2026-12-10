@@ -3,28 +3,36 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
-// MindFSTurnAdapter runs the mindfs harness through the in-process session
-// engine instead of its own HTTP client. The registry key stays "mindfs" so the
-// external harness contract, manifest and exit codes do not change.
+// TurnAdapter runs a harness through the in-process session engine instead of
+// its own argv/HTTP client. The registry key stays the harness name so the
+// external contract, manifest and exit codes do not change.
 //
-// The legacy MindFSAdapter remains the fallback for processes without an
-// engine (the CLI dispatching without a daemon in-process).
-type MindFSTurnAdapter struct {
-	Runner TurnRunner
+// The legacy adapters (ClaudeAdapter, CodexAdapter, MindFSAdapter) remain the
+// fallback for processes without an engine, for MINDFS_DISPATCH_ENGINE rollback
+// and for the CLI's daemon-less path.
+type TurnAdapter struct {
+	Harness string
+	Runner  TurnRunner
 }
 
-func (a *MindFSTurnAdapter) Name() string { return "mindfs" }
+func (a *TurnAdapter) Name() string { return a.harness() }
 
-func (a *MindFSTurnAdapter) Manifest() Manifest { return mindfsManifest }
+func (a *TurnAdapter) Manifest() Manifest {
+	if m, ok := manifestFor(a.harness()); ok {
+		return m
+	}
+	return Manifest{Harness: a.harness()}
+}
 
-func (a *MindFSTurnAdapter) Preflight(ctx context.Context, _ Env, model string, opts AdapterOptions) (PreflightInfo, error) {
+func (a *TurnAdapter) Preflight(ctx context.Context, _ Env, model string, opts AdapterOptions) (PreflightInfo, error) {
 	if a == nil || a.Runner == nil {
 		return PreflightInfo{}, NewTurnError(ExitPreflightFailed, "preflight_failed",
-			"mindfs turn engine is not available in this process")
+			a.harness()+" turn engine is not available in this process")
 	}
-	info, err := a.Runner.PreflightTurn(ctx, TurnRequest{Harness: "mindfs", Model: model, WorkDir: opts.WorkDir})
+	info, err := a.Runner.PreflightTurn(ctx, TurnRequest{Harness: a.harness(), Model: model, WorkDir: opts.WorkDir})
 	if err != nil {
 		return info, err
 	}
@@ -34,14 +42,15 @@ func (a *MindFSTurnAdapter) Preflight(ctx context.Context, _ Env, model string, 
 	return info, nil
 }
 
-func (a *MindFSTurnAdapter) Dispatch(ctx context.Context, _ Env, req DispatchRequest) (DispatchResult, error) {
+func (a *TurnAdapter) Dispatch(ctx context.Context, _ Env, req DispatchRequest) (DispatchResult, error) {
 	result := DispatchResult{Agent: req.Agent}
 	if a == nil || a.Runner == nil {
 		return result, NewTurnError(ExitDispatchFailed, "dispatch_failed",
-			"mindfs turn engine is not available in this process")
+			a.harness()+" turn engine is not available in this process")
 	}
+	harness := a.harness()
 	turn, err := a.Runner.RunTurn(ctx, TurnRequest{
-		Harness: "mindfs",
+		Harness: harness,
 		Model:   req.Model,
 		Prompt:  req.Prompt,
 		Agent:   req.Agent,
@@ -58,16 +67,23 @@ func (a *MindFSTurnAdapter) Dispatch(ctx context.Context, _ Env, req DispatchReq
 		result.Agent = turn.Agent
 	}
 	if turn.ChildSessionID != "" {
-		result.Invocation = "turn://mindfs/" + turn.ChildSessionID
+		result.Invocation = "turn://" + harness + "/" + turn.ChildSessionID
 	} else {
-		result.Invocation = "turn://mindfs"
+		result.Invocation = "turn://" + harness
 	}
 	if err != nil {
 		return result, err
 	}
 	if turn.Status != "" && turn.Status != "ok" {
 		return result, NewTurnError(ExitDispatchFailed, "dispatch_failed",
-			fmt.Sprintf("mindfs turn finished with status %q", turn.Status))
+			fmt.Sprintf("%s turn finished with status %q", harness, turn.Status))
 	}
 	return result, nil
+}
+
+func (a *TurnAdapter) harness() string {
+	if a == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(a.Harness))
 }

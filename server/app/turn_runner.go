@@ -12,6 +12,7 @@ import (
 
 	"mindfs/internal/dispatch"
 	"mindfs/server/internal/agent"
+	"mindfs/server/internal/agent/claude"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
@@ -31,10 +32,10 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "preflight_failed", "turn engine is not available")
 	}
 	_ = ctx
-	entry, ok := dispatch.ResolveMindFSModel(req.Model)
+	entry, ok := dispatch.ResolveHarnessModel(req.Harness, req.Model)
 	if !ok {
 		return info, dispatch.NewTurnError(dispatch.ExitUnsupportedModel, "unsupported_model",
-			fmt.Sprintf("model %q is not in the mindfs manifest", req.Model))
+			fmt.Sprintf("model %q is not in the %s manifest", req.Model, req.Harness))
 	}
 	info.Agent = entry.Agent
 	rootID, err := resolveTurnRoot(r.ctx, req.RootID, req.WorkDir)
@@ -45,15 +46,15 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 	status, ok := r.agentStatus(entry.Agent)
 	if !ok {
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "unsupported_on_node",
-			fmt.Sprintf("MindFS agent %q is not registered on this node", entry.Agent))
+			fmt.Sprintf("agent %q is not registered on this node", entry.Agent))
 	}
 	if !status.Installed || !status.Available {
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "unsupported_on_node",
-			fmt.Sprintf("MindFS agent %q is installed=%v available=%v on this node", entry.Agent, status.Installed, status.Available))
+			fmt.Sprintf("agent %q is installed=%v available=%v on this node", entry.Agent, status.Installed, status.Available))
 	}
-	if !agentHasModel(status, req.Model) {
+	if !catalogAllowsModel(req.Harness, entry.Agent, status, req.Model) {
 		return info, dispatch.NewTurnError(dispatch.ExitUnsupportedModel, "unsupported_model",
-			fmt.Sprintf("model %q is not in the live catalog of MindFS agent %q", req.Model, entry.Agent))
+			fmt.Sprintf("model %q is not in the live catalog of agent %q", req.Model, entry.Agent))
 	}
 	info.Version = status.Version
 	info.CapabilitiesProbe = []string{"prober:agent:" + entry.Agent}
@@ -63,7 +64,15 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 }
 
 func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (dispatch.TurnResult, error) {
-	result := dispatch.TurnResult{Agent: req.Agent}
+	agentName := strings.TrimSpace(req.Agent)
+	if agentName == "" {
+		// Direct RunTurn callers skip PreflightTurn; resolve the agent from the
+		// harness manifest so the session never opens with an empty agent.
+		if entry, ok := dispatch.ResolveHarnessModel(req.Harness, req.Model); ok {
+			agentName = entry.Agent
+		}
+	}
+	result := dispatch.TurnResult{Agent: agentName}
 	if r == nil || r.ctx == nil {
 		return result, dispatch.NewTurnError(dispatch.ExitDispatchFailed, "dispatch_failed", "turn engine is not available")
 	}
@@ -83,7 +92,7 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 		Input: session.CreateInput{
 			Type:  session.TypeDispatch,
 			Name:  "dispatch-" + time.Now().UTC().Format("20060102T150405Z"),
-			Agent: req.Agent,
+			Agent: agentName,
 			Model: req.Model,
 		},
 	})
@@ -191,6 +200,31 @@ func (r *appTurnRunner) agentStatus(name string) (agent.Status, bool) {
 func agentHasModel(status agent.Status, model string) bool {
 	for _, m := range status.Models {
 		if m.ID == model {
+			return true
+		}
+	}
+	return false
+}
+
+// catalogAllowsModel mirrors each legacy adapter's preflight model check.
+// codex and mindfs require an exact live-catalog entry. The claude CLI has no
+// catalog command, so its manifest stays the allowlist and the live probe is
+// consulted only when it advertises models; that check accepts both the family
+// match (sonnet ↔ claude-sonnet-5) and the legacy short aliases (os/ok/op/of)
+// the probe used to advertise, mirroring how the session engine resolves them.
+func catalogAllowsModel(harness, agentName string, status agent.Status, model string) bool {
+	if harness != "claude" {
+		return agentHasModel(status, model)
+	}
+	if len(status.Models) == 0 {
+		return true
+	}
+	want := claude.TierKey(model)
+	for _, m := range status.Models {
+		if matched, _ := dispatch.ModelsMatch(harness, agentName, model, m.ID); matched {
+			return true
+		}
+		if claude.TierKey(m.ID) == want {
 			return true
 		}
 	}

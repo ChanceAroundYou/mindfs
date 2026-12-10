@@ -141,12 +141,12 @@ CLI / MCP / 跨节点 job / workflow 节点
 | P0（已完成，`ec29d96a`） | workflow 节点显式模型校验 | 行为收紧不影响既有合法运行 | 单测 + 全量 `go test ./...` |
 | P1（已完成，见 4.3.1） | 定义 Turn 端口；引擎实现一次性隐藏会话；mindfs harness 与旧 adapter 并行对照 | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 回执对照测试 |
 | P2（已完成，见 4.3.2） | 默认切换确认；dispatchjob 提交 Turn + Cancel + 运行中回收；隐藏会话 TTL | 跨节点接口与状态字符串不变 | 取消/超时/回收单测 + 既有跨节点测试 |
-| P3 | 删除 claude/codex/mindfs 旧 adapter 执行路径 | 仅剩一套实现 | 全量测试 + live smoke |
+| P3（已完成，见 4.3.3） | claude/codex 切到 Turn；旧 adapter 保留为回退 | 注册表键/退出码/manifest 不变；回执语义字段一致 | 三 harness 回执对照 + 开关/注册表/预检测试 |
 | P4 | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
 
 - **跨节点 job 归到哪**：归 Turn 的「排队一次性会话」形态；`dispatchjob` 仍是节点间的传输与鉴权边界，不合并进引擎。
 - **CLI 离线模式**：`mindfs dispatch` 在守护进程未运行时必须仍可用。优先在 CLI 进程内启动轻量 app 实例执行 Turn（`cli/cmd` 本就链接 `server/app`）；若实测启动成本不可接受，则起一个内嵌短生命周期守护进程，**不恢复第二套执行实现**。
-- **回退**：P1/P2 各自独立可回退（旧 adapter 未删）；P3 是唯一的删除型提交，放在对照通过之后。
+- **回退**：P1/P2/P3 各自独立可回退（旧 adapter 未删，`MINDFS_DISPATCH_ENGINE=legacy|http|off` 回到旧注册表）；删除旧实现的提交推迟到回退开关不再需要时，另行确认。
 
 #### 4.3.1 P1 实施记录与实际偏差
 
@@ -184,6 +184,24 @@ CLI / MCP / 跨节点 job / workflow 节点
 - **TTL 与 job 生命周期是「同窗同值」而非共享状态**：会话清理与 job 淘汰各自独立触发，只共用 `DefaultTTL` 这个常量；这样进程重启后孤儿 job 消失但隐藏会话仍能被扫掉。
 
 验证：`server/internal/dispatchjob/service_cancel_test.go`（Cancel、超时映射 `dispatch_timeout`、孤儿运行中回收、容量拒绝、RunLocal/RunRemote ctx 取消传导）、`server/internal/api/http_dispatch_jobs_test.go`（cancel 端点 200/404）、`server/internal/session/manager_purge_test.go`（只删过期 dispatch、skip 生效、可见会话不动）、`server/app/dispatch_session_sweeper_test.go`（TTL 清理与空 context）。
+
+#### 4.3.3 P3 实施记录与实际偏差
+
+落地内容：
+
+- **三个 harness 默认走 Turn**：`server/app/dispatch_jobs.go` 的 `dispatchRegistry` 把 `claude`、`codex`、`mindfs` 三个注册表键都替换为 `dispatch.TurnAdapter`；`MINDFS_DISPATCH_ENGINE=legacy|http|off` 仍返回 nil，让 `dispatchjob.NewService` 落回 `dispatch.Registry()` 的旧 argv/HTTP adapter，旧路径可对照。
+- **通用 Turn adapter**：P1 的 `MindFSTurnAdapter` 泛化为 `TurnAdapter{Harness, Runner}`；`Name()` / `Manifest()` / `Preflight` / `Dispatch` 都按 Harness 取 manifest 与错误文案，`dispatch_invocation` 变为 `turn://<harness>/<session>`。注册表键、退出码、回执字段名不变。
+- **manifest 带 Agent**：`claudeManifest` 每条补上 `Agent: "claude"`（codex/mindfs 原本就有），并新增 `dispatch.ResolveHarnessModel(harness, model)` 统一解析条目的底层 agent；P1 的 `ResolveMindFSModel` 由其取代并删除。
+- **harness 预检层**：`server/app/turn_runner.go` 的 `PreflightTurn` 按 `TurnRequest.Harness` 解析 manifest、选 agent、查 prober 状态；`RunTurn` 在 `Agent` 为空时也从 manifest 反解，避免直接调用者打开空 agent 的会话。
+- **模型可用性策略对齐旧 adapter**：`catalogAllowsModel` 对 codex/mindfs 要求 prober 目录精确命中（等价旧 `codex debug models` / mindfs HTTP 预检）；claude CLI 没有目录命令，manifest 即白名单，仅在 prober 有模型列表时做家族容错检查（`sonnet ↔ claude-sonnet-5`），目录为空时交运行时判定，与旧 adapter 的「先执行、后核对 self-report」一致。
+
+与计划的偏差：
+
+- **没有删除旧 adapter**：计划原文把 P3 定为「删除 claude/codex/mindfs 旧 adapter 执行路径」，本轮按用户指令保留 `MINDFS_DISPATCH_ENGINE` 回退与旧路径对照，删除推迟到回退开关不再需要时另行确认。`dispatch.Registry()` 仍是旧实现，供回退与 CLI 使用。
+- **CLI 无守护进程路径仍用旧 adapter**：`mindfs dispatch` 在本地（`--node local` 或无守护进程）直接调用 `dispatch.Run` 且不注入注册表，走旧 argv/HTTP adapter；计划里的「CLI 进程内起轻量 app 实例执行 Turn」未在本轮落地，守护进程/目标节点侧已全部是 Turn。
+- **回执的传输类字段按引擎记录**：`dispatch_invocation`（`turn://…`）、`selected_model_source` / `reported_model_source`（引擎会话记录来源）、`credentials_source`（`mindfs.agent.<agent>.available`）、`catalog_probe`（prober 路径）与旧 argv adapter 的对应字段文本不同；模型、agent、版本、状态、退出码、`gateway_alias` 等判定字段逐字段一致。预检失败时引擎用 `unsupported_on_node`（未安装/不可用）与 `unsupported_model`（不在目录），旧 argv adapter 的凭据缺失用 `preflight_failed`；退出码相同（5/4），状态 token 文本不完全逐字一致。
+
+验证：`internal/dispatch/adapter_turn_test.go` 新增 claude/codex 的旧–新回执对照（模型/agent/版本/状态/退出码/`gateway_alias`）、`dispatch_invocation`、按 harness 的 manifest 拒绝（claude 拒 codex 模型、codex 拒 claude 别名、mindfs 拒 claude 全名）与 `ResolveHarnessModel` 的 agent 映射；`server/app/dispatch_jobs_test.go` 钉住三 harness 都换成 `*dispatch.TurnAdapter`、legacy 开关仍回退整体注册表，并覆盖 `catalogAllowsModel` 的 claude 家族容错 / codex、mindfs 精确命中策略。
 
 ### 4.4 风险与对策
 
@@ -225,6 +243,6 @@ CLI / MCP / 跨节点 job / workflow 节点
 1. 批准路线 D 与 P1–P4 范围。
 2. P1 先做端口与一次性隐藏会话，旧 adapter 并行对照，不改任何外部契约。
 3. P2 切默认并补 job Cancel；跨节点隔离实例 smoke 通过后再进 P3。
-4. P3 删除旧 adapter；P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。
+4. P3 把 claude/codex 切到 Turn，旧 adapter 留作回退；旧实现的删除另行确认。P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。
 
 本文件只定方向与阶段，不包含实现；每阶段的提交按 Conventional Commits 拆分，`Scope: G-XE`。

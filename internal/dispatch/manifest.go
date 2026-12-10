@@ -101,16 +101,18 @@ func canonicalAlias(base string) string {
 // Claude aliases plus the current full model IDs. The Claude CLI exposes no
 // model catalog command (verified against claude --help), so this explicit
 // manifest is the allowlist; the dispatch self-report is the live check.
+// Every entry names the agent so the turn engine can select it without a
+// second harness-to-agent table.
 var claudeManifest = newManifest("claude", true, map[string]ManifestEntry{
-	"fable":                     {ID: "fable", AllowLongContext: true},
-	"opus":                      {ID: "opus", AllowLongContext: true},
-	"sonnet":                    {ID: "sonnet", AllowLongContext: true},
-	"haiku":                     {ID: "haiku", AllowLongContext: true},
-	"claude-fable-5-1":          {ID: "claude-fable-5-1"},
-	"claude-opus-5-5":           {ID: "claude-opus-5-5"},
-	"claude-sonnet-5":           {ID: "claude-sonnet-5"},
-	"claude-haiku-4-5":          {ID: "claude-haiku-4-5"},
-	"claude-haiku-4-5-20251001": {ID: "claude-haiku-4-5-20251001"},
+	"fable":                     {ID: "fable", Agent: "claude", AllowLongContext: true},
+	"opus":                      {ID: "opus", Agent: "claude", AllowLongContext: true},
+	"sonnet":                    {ID: "sonnet", Agent: "claude", AllowLongContext: true},
+	"haiku":                     {ID: "haiku", Agent: "claude", AllowLongContext: true},
+	"claude-fable-5-1":          {ID: "claude-fable-5-1", Agent: "claude"},
+	"claude-opus-5-5":           {ID: "claude-opus-5-5", Agent: "claude"},
+	"claude-sonnet-5":           {ID: "claude-sonnet-5", Agent: "claude"},
+	"claude-haiku-4-5":          {ID: "claude-haiku-4-5", Agent: "claude"},
+	"claude-haiku-4-5-20251001": {ID: "claude-haiku-4-5-20251001", Agent: "claude"},
 })
 
 // Codex model slugs currently listed by `codex debug models` on the supported
@@ -210,11 +212,17 @@ func ValidateModel(harness, model string) (string, error) {
 	return canonical, nil
 }
 
-// ResolveMindFSModel maps a mindfs harness model selector to its manifest
-// entry, including the underlying agent. Exported for the in-process turn
-// engine so it selects agents exactly like the legacy HTTP adapter does.
-func ResolveMindFSModel(model string) (ManifestEntry, bool) {
-	return mindfsManifestEntry(model)
+// ResolveHarnessModel maps a canonical model selector to the manifest entry of
+// its harness, including the agent a turn engine must launch. Unknown harness
+// or model fails closed.
+func ResolveHarnessModel(harness, model string) (ManifestEntry, bool) {
+	m, ok := manifestFor(strings.ToLower(strings.TrimSpace(harness)))
+	if !ok {
+		return ManifestEntry{}, false
+	}
+	base, _ := splitLongContext(strings.TrimSpace(model))
+	entry, ok := m.Entries[canonicalAlias(base)]
+	return entry, ok
 }
 
 func (m Manifest) String() string {
