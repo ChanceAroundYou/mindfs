@@ -83,6 +83,27 @@ test("checklist shows the status word and does not list gaps", () => {
   assert.ok(!html.includes(translateNow("task.completion.modelVerdict")), "a contract failure is not a model verdict");
 });
 
+// 截图原文（2026-12-10）：8 个节点没有执行记录时，首项 detail 会拼出整串节点名。
+// 这类内容同样不该进入 DOM。
+test("screenshot gaps never reach the DOM", () => {
+  const html = render({
+    ...blocked,
+    items: [
+      {
+        index: 0,
+        id: "concluded",
+        label: "结论齐全",
+        kind: "all_nodes_concluded",
+        pass: false,
+        detail: "这些节点还没有结论: distribution, calibration, observation_contract",
+      },
+      { index: 1, id: "n1", label: "节点没有执行记录", kind: "node_output", pass: false, detail: "smoke_queue" },
+    ],
+  });
+  assert.doesNotMatch(html, /这些节点还没有结论/);
+  assert.doesNotMatch(html, /节点没有执行记录/);
+});
+
 test("all-passed says so again; needs-user stays a single tag beside the status", () => {
   const passed = render({
     ...blocked,
