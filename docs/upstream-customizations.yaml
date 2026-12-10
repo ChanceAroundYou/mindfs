@@ -22847,4 +22847,4 @@ groups:
       - 'web/src/app/useReplyingSessionPoll.ts:if (replyRefreshInFlightRef.current) {'
       - 'web/src/services/net/api.ts:export async function protectedJSON<T>('
       - 'server/internal/controlsync/runtime.go:DefaultReplicaInterval = 10 * time.Second'
-        - 'server/app/transfer_poller.go:const transferPollInterval = 15 * time.Second'
+      - 'server/app/transfer_poller.go:const transferPollInterval = 15 * time.Second'
