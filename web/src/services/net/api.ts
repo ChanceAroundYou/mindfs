@@ -76,11 +76,14 @@ function requestTimeoutMs(input: RequestInfo | URL): number {
 function withRequestDeadline(
   input: RequestInfo | URL,
   init: RequestInit,
+  deadlineOverrideMs = 0,
 ): { init: RequestInit; timeoutMs: number; timer: ReturnType<typeof setTimeout> | null; expired: () => boolean } {
   const timeoutMs =
     typeof AbortController === "undefined" || init.signal
       ? 0
-      : requestTimeoutMs(input);
+      : deadlineOverrideMs > 0
+        ? deadlineOverrideMs
+        : requestTimeoutMs(input);
   if (timeoutMs <= 0) {
     return { init, timeoutMs: 0, timer: null, expired: () => false };
   }
@@ -115,8 +118,8 @@ function normalizeAbortError(err: unknown, timeoutMs: number, expired: boolean):
 }
 
 /** fetch 的统一入口：所有 protected 系列最终都过这里，deadline 只需要挂一次 */
-async function fetchWithDeadline(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
-  const deadline = withRequestDeadline(input, init);
+async function fetchWithDeadline(input: RequestInfo | URL, init: RequestInit, deadlineOverrideMs = 0): Promise<Response> {
+  const deadline = withRequestDeadline(input, init, deadlineOverrideMs);
   try {
     return await fetch(input, deadline.init);
   } catch (err) {
@@ -267,7 +270,11 @@ function forgetConditionalResponse(url: string): void {
   conditionalPayloadByURL.delete(url);
 }
 
-export async function protectedJSON<T>(input: RequestInfo | URL, init: RequestInit = {}): Promise<T> {
+export async function protectedJSON<T>(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  deadlineOverrideMs = 0,
+): Promise<T> {
   if (!protectedAPIReady()) {
     throw new Error("api_not_ready");
   }
@@ -285,7 +292,7 @@ export async function protectedJSON<T>(input: RequestInfo | URL, init: RequestIn
     }
   }
 
-  const response = await fetchWithDeadline(input, requestInit);
+  const response = await fetchWithDeadline(input, requestInit, deadlineOverrideMs);
 
   if (cacheable && response.status === 304) {
     const cached = conditionalPayloadByURL.get(url);

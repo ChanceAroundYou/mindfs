@@ -22826,3 +22826,23 @@ groups:
       - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
       - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
       - 'server/internal/api/stream_hub.go:if !step.live || len(step.events) > 0 {'
+  - id: G-XQ
+    title: 空闲态 replying-sessions 改用长轮询，控制面追平周期放缓
+    kind: perf
+    symptom: "外网使用时流量偏大：页面空闲时浏览器仍每 5 秒轮询一次 replying-sessions（跨节点经 relay 逐条占数据通道），控制面边缘每 5 秒拉一次 /changes（稳态全是空回包），WS 应用层每 3 秒一个 ping 帧。改为空闲态 25 秒长轮询、追平 10 秒一次、应用层 ping 30 秒一次。"
+    why: "这些请求在空闲时没有任何信息增量：/changes 稳态 304/空列表，replying-sessions 的空闲快照每次完全相同。长轮询只在「当前没有任何会话在跑」时启用，有会话在跑立刻回到 5 秒轮询保证完成/蓝灯及时；单飞护栏防止 5 秒定时器在 25 秒长轮询在途时再叠一条；旧节点没有 /wait 时 404 回落并记忆。protectedJSON 需要支持显式 deadline，否则跨节点 10 秒 deadline 会掐断正常的长轮询。"
+    boundary: "不改 replying-sessions 的载荷形状与合并语义（逐节点增量合并不变），不改控制面同步协议与探活节奏（10s 探活是 ≤30s 切本地模式的时延预算），不改服务端 30s 协议 ping 与连接存活判定。"
+    files:
+      - web/src/app/useReplyingSessionPoll.ts
+      - web/src/services/net/api.ts
+      - server/internal/controlsync/runtime.go
+      - web/tests/session-list-node-failure.test.mjs
+      - web/tests/idle-traffic-regressions.test.mjs
+    tests:
+      - web/tests/idle-traffic-regressions.test.mjs
+      - web/tests/session-list-node-failure.test.mjs
+    anchors:
+      - 'web/src/app/useReplyingSessionPoll.ts:/api/replying-sessions/wait?timeout=25'
+      - 'web/src/app/useReplyingSessionPoll.ts:if (replyRefreshInFlightRef.current) {'
+      - 'web/src/services/net/api.ts:export async function protectedJSON<T>('
+      - 'server/internal/controlsync/runtime.go:DefaultReplicaInterval = 10 * time.Second'
