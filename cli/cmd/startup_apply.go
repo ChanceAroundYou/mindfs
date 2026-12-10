@@ -65,6 +65,10 @@ func applyStartupConfig(cfg startupConfig, explicit map[string]bool, flags start
 		cfg.Workflow != nil && cfg.Workflow.ParallelBranches != nil {
 		*flags.WorkflowParallelBranches = *cfg.Workflow.ParallelBranches
 	}
+	if flags.WorkflowParallelBranchLimit != nil && !explicit["workflow-parallel-branch-limit"] &&
+		cfg.Workflow != nil && cfg.Workflow.ParallelBranchLimit != nil {
+		*flags.WorkflowParallelBranchLimit = *cfg.Workflow.ParallelBranchLimit
+	}
 	if live := cfg.LiveCompact; live != nil {
 		if flags.LiveCompactMode != nil && live.Mode != nil && !explicit["live-compact-mode"] {
 			*flags.LiveCompactMode = strings.TrimSpace(*live.Mode)

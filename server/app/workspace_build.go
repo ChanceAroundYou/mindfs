@@ -172,6 +172,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Kanban.SetWriterGate(m.shared.writerGate)
 	services.Kanban.SetParallelMainTree(m.shared.parallelMainTreeEnabled())
 	services.Kanban.SetParallelBranches(m.shared.parallelBranchesEnabled())
+	if limit, ok := m.shared.parallelBranchLimitValue(); ok {
+		services.Kanban.SetParallelBranchLimit(limit)
+	}
 	services.Kanban.SetRouterConfig(m.shared.routerConfig)
 	// 自动选择 workflow 用与 Router 同一套 agent/model；model 由 config 指定
 	// （生产用 ok 这类便宜模型）。未配置 agent 时返回 nil，保持旧回退。

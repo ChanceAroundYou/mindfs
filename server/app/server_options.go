@@ -95,6 +95,9 @@ type StartOptions struct {
 	// WorkflowParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。
 	// 入口 flag 与 workflow.parallel_branches 均默认关闭。
 	WorkflowParallelBranches bool
+	// WorkflowParallelBranchLimit 是只读分支并发开启时一批最多推进的节点数。
+	// 入口 flag 默认 4；0 表示不额外限流（整个就绪前沿同批并发）。
+	WorkflowParallelBranchLimit int
 	// LiveCompact 是节点本地的上下文活压缩配置。空值 = off。
 	// 入口传字符串/整数，app 再转成 proxy.LiveCompactConfig，原因同 Router。
 	LiveCompactMode             string

@@ -71,6 +71,9 @@ type sharedServices struct {
 	// parallelBranches 是同一轮 Run 内只读分支并发开关（nil/false = 关闭）。
 	// 每账户的 Kanban 实例必须拿到同一个值。
 	parallelBranches *bool
+	// parallelBranchLimit 是只读分支并发上限（nil = 默认值，0 = 不额外限流）。
+	// 每账户的 Kanban 实例必须拿到同一个值。
+	parallelBranchLimit *int
 	// feishu 是外部通道（nil = 未配置）。整个进程一份：卡片状态与点击监听都只有
 	// 一份，账户靠卡片里的 AccountID 区分。
 	feishu *feishu.Service
@@ -108,6 +111,15 @@ func (s sharedServices) parallelMainTreeEnabled() bool {
 
 func (s sharedServices) parallelBranchesEnabled() bool {
 	return s.parallelBranches != nil && *s.parallelBranches
+}
+
+// parallelBranchLimitValue 返回只读分支并发上限。未注入时返回 ok=false，调用方
+// 跳过设置，让 kanban 沿用自身默认值；已注入时 0 表示不额外限流。
+func (s sharedServices) parallelBranchLimitValue() (int, bool) {
+	if s.parallelBranchLimit == nil {
+		return 0, false
+	}
+	return *s.parallelBranchLimit, true
 }
 
 type workspaceEntry struct {
@@ -425,6 +437,9 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 	services.Kanban.SetWriterGate(m.shared.writerGate)
 	services.Kanban.SetParallelMainTree(m.shared.parallelMainTreeEnabled())
 	services.Kanban.SetParallelBranches(m.shared.parallelBranchesEnabled())
+	if limit, ok := m.shared.parallelBranchLimitValue(); ok {
+		services.Kanban.SetParallelBranchLimit(limit)
+	}
 	services.Kanban.SetRouterConfig(m.shared.routerConfig)
 	// 自动选择 workflow 与 Router 共用 agent/model；未配置 agent 时保持旧回退。
 	services.Kanban.SetWorkflowLLM(api.NewWorkflowLLMClient(services, m.shared.routerConfig.Agent, m.shared.routerConfig.Model))

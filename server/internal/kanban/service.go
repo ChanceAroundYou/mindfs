@@ -58,6 +58,10 @@ type Service struct {
 	// parallelBranches 控制同一轮 Run 内多个就绪的只读分支是否并发执行。
 	// nil / false = 默认关闭：driver 一轮只推进一个节点。
 	parallelBranches *bool
+	// parallelBranchLimit 是同一批并发推进的只读分支上限。nil = 用默认值
+	// （workflowParallelBranchLimit，当前 4）；显式设为 0 表示不额外限流，
+	// 就绪前沿里所有只读分支同批并发。
+	parallelBranchLimit *int
 
 	mu     sync.Mutex
 	stores map[string]*TaskStore
