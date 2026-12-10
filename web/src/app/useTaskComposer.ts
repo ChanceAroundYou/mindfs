@@ -402,7 +402,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
         {
 
-          name: edit.name?.trim() || defaultTaskName(t("task.defaultTitle")),
+          name: edit.name?.trim() || defaultTaskName(t("task.defaultTitle"), prompt),
 
           startImmediately: edit.startImmediately,
 

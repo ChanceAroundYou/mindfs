@@ -5,7 +5,8 @@ import path from "node:path";
 
 // 新建任务面板 = 一条留言 + 可选的 worktree 配置 + 「立即执行」开关。
 // 首条留言可显式选 Agent 与 workflow（与任务详情输入框同一套控件）；不填任务名时
-// 用时间戳生成默认名。「立即执行」只决定建完要不要马上派发首条留言。
+// 从首条留言生成短标题，留言无文本时才退回时间戳默认名。「立即执行」只决定建完
+// 要不要马上派发首条留言。
 
 const root = path.resolve(import.meta.dirname, "..");
 const promptEditor = fs.readFileSync(path.join(root, "src/components/editor/PromptEditor.tsx"), "utf8");
@@ -155,13 +156,18 @@ assert.match(
 );
 assert.match(
   fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8"),
-  /name: edit\.name\?\.trim\(\) \|\| defaultTaskName\(t\("task\.defaultTitle"\)\)/,
-  "an unnamed task must fall back to the generated default name",
+  /name: edit\.name\?\.trim\(\) \|\| defaultTaskName\(t\("task\.defaultTitle"\), prompt\)/,
+  "an unnamed task must derive its default name from the first message",
+);
+assert.match(
+  appTask,
+  /taskTitleFromPrompt\(prompt\)/,
+  "the default task name must derive a short title from the first message",
 );
 assert.match(
   appTask,
   /formatCompactTime\(now\.toISOString\(\)\)/,
-  "the default task name must reuse the compact timestamp convention",
+  "prompts without usable text must keep the compact timestamp fallback",
 );
 assert.match(tasks, /export async function runTaskNow\(/, "the queued message needs a run-now service call");
 assert.match(

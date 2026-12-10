@@ -17,12 +17,65 @@ import { formatCompactTime } from "../shared/datetime";
  */
 export const DEFAULT_TASK_AGENT = "claude";
 
+const TASK_TITLE_MAX_CHARS = 30;
+const TASK_TITLE_MIN_CHARS = 12;
+const TASK_TITLE_TRIVIAL = /^(?:你好|您好|hi|hello|hey|请|麻烦|帮忙|帮我|please|thanks|thank you|help)[\s,，。.!！?？、]*$/iu;
+const TASK_TITLE_TOKEN = /\[(?:file|read file|use skill):[^\]]*\]/giu;
+
+function normalizeTaskTitleLine(raw: string): string {
+  return raw
+    .replace(TASK_TITLE_TOKEN, " ")
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/^\s*>\s*/, "")
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, "")
+    .replace(/^\s*[-*+]\s+/, "")
+    .replace(/^\s*\d+[.)、]\s+/, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function compactTaskTitle(line: string): string {
+  let title = "";
+  for (const clause of line.split(/[。！？!?；;，,]/u).map((part) => part.trim()).filter(Boolean)) {
+    title = title ? `${title}，${clause}` : clause;
+    if (Array.from(title).length >= TASK_TITLE_MIN_CHARS) break;
+  }
+  const chars = Array.from(title);
+  if (chars.length <= TASK_TITLE_MAX_CHARS) return title;
+  let cut = chars.slice(0, TASK_TITLE_MAX_CHARS).join("");
+  const lastSpace = cut.lastIndexOf(" ");
+  if (lastSpace >= Math.floor(TASK_TITLE_MAX_CHARS * 0.4)) cut = cut.slice(0, lastSpace);
+  return `${cut.trimEnd()}…`;
+}
+
 /**
- * 新建任务没填名字时的默认名，风格与列表里的紧凑时间一致：
- * `任务 12-09 14:30`（跨年时退回 `任务 2025-12-09`）。
+ * 从首条留言取一个短标题：跳过围栏代码、文件/skill token 与纯问候，
+ * 取第一个有正文的行，按标点聚合成不少于 12 字的标题，最长 30 字。
  */
-export function defaultTaskName(title: string, now: Date = new Date()): string {
-  return [title.trim(), formatCompactTime(now.toISOString())].filter(Boolean).join(" ");
+export function taskTitleFromPrompt(prompt: string): string {
+  let inFence = false;
+  for (const raw of String(prompt || "").split(/\r?\n/)) {
+    if (/^\s*```/.test(raw)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const line = normalizeTaskTitleLine(raw);
+    if (!line || TASK_TITLE_TRIVIAL.test(line) || !/[\p{L}\p{N}]/u.test(line)) continue;
+    return compactTaskTitle(line);
+  }
+  return "";
+}
+
+/**
+ * 默认任务名：优先用首条留言生成的短标题；留言没有可用文本时退回
+ * `任务 12-09 14:30`（跨年时 `任务 2025-12-09`）。
+ */
+export function defaultTaskName(fallbackTitle: string, prompt = "", now: Date = new Date()): string {
+  const fromPrompt = taskTitleFromPrompt(prompt);
+  if (fromPrompt) return fromPrompt;
+  return [fallbackTitle.trim(), formatCompactTime(now.toISOString())].filter(Boolean).join(" ");
 }
 
 export function taskProjectScopeKey(rootId: string, nodeId?: string | null): string {
