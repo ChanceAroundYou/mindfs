@@ -4,7 +4,8 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { RunTimeline } from "../src/components/task/RunTimeline.tsx";
-import { nodeRunDurationMs, formatNodeRunDuration, formatRunSummaryDuration } from "../src/components/task/runTimelineModel.ts";
+import { RunGroupView } from "../src/components/task/RunGroupView.tsx";
+import { nodeRunDurationMs, formatNodeRunDuration, formatRunSummaryDuration, runHistoryGroups } from "../src/components/task/runTimelineModel.ts";
 
 function renderTimeline(props) {
   return renderToString(
@@ -172,11 +173,74 @@ test("formatNodeRunDuration collapses seconds and folds long runs into hours", (
 
 test("the collapsed round summary only needs the order of magnitude", () => {
   const t = (key, params) => `${key}:${JSON.stringify(params ?? null)}`;
-  assert.equal(formatRunSummaryDuration(42_000, t), `task.runTimeline.durationSeconds:{"n":42}`);
+  assert.equal(
+    formatRunSummaryDuration(1_000, t),
+    `task.runTimeline.durationMinutes:{"m":1}`,
+    "a few seconds reads as 1 分 while collapsed, never seconds",
+  );
+  assert.equal(formatRunSummaryDuration(42_000, t), `task.runTimeline.durationMinutes:{"m":1}`);
   assert.equal(formatRunSummaryDuration(3_599_000, t), `task.runTimeline.durationMinutes:{"m":59}`);
   assert.equal(
     formatRunSummaryDuration(3_660_000, t),
     `task.runTimeline.durationHoursOnly:{"h":1}`,
     "1 小时 1 分 reads as 1 小时 while collapsed",
   );
+  for (const ms of [0, 1_000, 42_000, 125_000, 3_599_000]) {
+    assert.ok(
+      !formatRunSummaryDuration(ms, t).includes("durationSeconds"),
+      `collapsed summary must never print seconds (${ms}ms)`,
+    );
+  }
+});
+
+// 用户截图（2026-12-10）第 4 轮：`0/2 节点完成 · 1 秒` —— 收起态的轮摘要仍然
+// 出现了秒。这里直接渲染截图里的那个组件（RunGroupView，收起态），钉住
+// 「收起不出现秒、展开才给到秒」这条边界，而不是只测纯函数。
+test("收起态轮摘要渲染路径不出现秒", () => {
+  const base = Date.parse("2026-12-10T04:45:00Z");
+  const groups = runHistoryGroups([
+    {
+      id: "run-4",
+      task_id: "task-1",
+      revision: 1,
+      workflow_name: "风电世界模型",
+      version: "wf4:v1",
+      graph: {
+        nodes: [
+          { id: "n1", name: "预检", kind: "agent" },
+          { id: "n2", name: "分发", kind: "agent" },
+        ],
+        edges: [],
+      },
+      node_runs: [
+        { id: "nr-1", run_id: "run-4", node_id: "n1", attempt: 1, status: "fail",
+          started_at: new Date(base).toISOString(),
+          finished_at: new Date(base + 1_000).toISOString() },
+        { id: "nr-2", run_id: "run-4", node_id: "n2", attempt: 1, status: "fail",
+          started_at: new Date(base + 1_000).toISOString(),
+          finished_at: new Date(base + 1_000).toISOString() },
+      ],
+    },
+  ]);
+  assert.equal(groups.length, 1);
+
+  const render = (expanded) =>
+    renderToString(
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(RunGroupView, { group: groups[0], expanded, onToggleExpanded: () => {} }),
+      ),
+    );
+
+  const metaOf = (html) => html.match(/<div style="font-size:10px[^"]*">([^<]*)<\/div>/)?.[1] ?? "";
+
+  const collapsed = render(false);
+  const collapsedMeta = metaOf(collapsed);
+  assert.match(collapsedMeta, /0\/2 (节点完成|nodes done)/, "failed round keeps its progress while collapsed");
+  assert.ok(!/[秒]|\d+s\b/.test(collapsedMeta), `collapsed summary must not print seconds: ${collapsedMeta}`);
+  assert.match(collapsedMeta, /1 ?(分|m)$/, `a 1s round reads as one minute while collapsed: ${collapsedMeta}`);
+
+  const expanded = render(true);
+  assert.match(metaOf(expanded), /1 ?(秒|s)$/, "expanded keeps the finer-grained duration");
 });

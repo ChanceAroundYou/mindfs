@@ -178,12 +178,14 @@ export function formatNodeRunDuration(
 }
 
 // 收起态的轮摘要只回答量级：「6 小时 1 分」与「6 小时 40 分」对判断
-// 「这一轮跑了小半天」没有区别，分钟在这里是噪音；小时以内仍按分钟给。
+// 「这一轮跑了小半天」没有区别，分钟在这里是噪音；小时以内按整分钟给，
+// 秒同样不出现 —— 几秒就结束的轮次收起时读作「1 分」，展开态才看细粒度。
 export function formatRunSummaryDuration(
   ms: number,
   t: (key: MessageKey, params?: MessageParams) => string,
 ): string {
   const hours = Math.floor(ms / 3_600_000);
   if (hours >= 1) return t("task.runTimeline.durationHoursOnly", { h: hours });
-  return formatNodeRunDuration(ms, t);
+  const minutes = Math.max(1, Math.floor(ms / 60_000));
+  return t("task.runTimeline.durationMinutes", { m: minutes });
 }
