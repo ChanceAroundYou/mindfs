@@ -173,6 +173,11 @@ func (h *RelayHub) OnlineNames() []string {
 // 必须在 WebSocket 升级**之前**问：先升级再 Attach 失败，边控端看到的是一条刚
 // 建好就被关掉的连接，它分不清「主控没有空位」和「网络抖了一下」，于是立刻重拨。
 // 池满时这会变成每秒上千次带签名的握手，而每次握手都白吃一次跨网 TLS。
+//
+// 池满时先清一遍过期通道再回答。主控不读空闲通道，收不到对端关闭；中间层
+// （nginx / NAT）把空闲连接掐掉后，死连接会一直占着池位。只有边控端发现连接
+// 断了并重拨时才会走到这里，所以这次清扫恰好发生在「池子里混着死连接」的时刻，
+// 不会在正常空闲时无端换掉健康通道。
 func (h *RelayHub) HasRoom(instanceID string) bool {
 	if h == nil {
 		return false
@@ -220,22 +225,61 @@ func (h *RelayHub) Acquire(ctx context.Context, instanceID string) (net.Conn, er
 }
 
 func (e *relayEdge) hasRoom() bool {
-	e.mu.Lock()
-	closed := e.closed
-	e.mu.Unlock()
-	if closed {
-		return false
+	if e.roomAvailable() {
+		return true
 	}
-	return len(e.idle) < cap(e.idle)
+	e.pruneStale()
+	return e.roomAvailable()
+}
+
+func (e *relayEdge) roomAvailable() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.closed && len(e.idle) < cap(e.idle)
+}
+
+// pruneStale 把池子里超过 idleTTL 的空闲连接摘出来关掉，其余原样放回。
+//
+// 池满本来该拒绝新连接，但主控从不读空闲通道、感知不到对端关闭（见 hasRoom 注释）：
+// 死连接占满池后，边控端每次重拨都撞 429，而唯一检查 idleTTL 的 Acquire 在没有
+// 页面请求时根本不会执行。清扫只在「池满且有人重拨」时跑，换来池子几秒内自愈。
+func (e *relayEdge) pruneStale() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	live := make([]relayIdleConn, 0, cap(e.idle))
+	for {
+		select {
+		case item := <-e.idle:
+			if item.conn == nil {
+				continue
+			}
+			if e.idleTTL > 0 && time.Since(item.since) >= e.idleTTL {
+				_ = item.conn.Close()
+				continue
+			}
+			live = append(live, item)
+		default:
+			for _, item := range live {
+				select {
+				case e.idle <- item:
+				default:
+					_ = item.conn.Close()
+				}
+			}
+			return
+		}
+	}
 }
 
 func (e *relayEdge) attach(conn net.Conn) bool {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed {
-		e.mu.Unlock()
 		return false
 	}
-	e.mu.Unlock()
 	select {
 	case e.idle <- relayIdleConn{conn: conn, since: time.Now()}:
 		return true
@@ -281,7 +325,8 @@ func (e *relayEdge) close() {
 		return
 	}
 	e.closed = true
-	e.mu.Unlock()
+	// 排空期间持锁：pruneStale 会把取出的连接放回池子，若不互斥，它可能在
+	// closed=true 之后把连接重新入池，那几条就再也没人关了。
 	for {
 		select {
 		case item := <-e.idle:
@@ -289,6 +334,7 @@ func (e *relayEdge) close() {
 				_ = item.conn.Close()
 			}
 		default:
+			e.mu.Unlock()
 			return
 		}
 	}

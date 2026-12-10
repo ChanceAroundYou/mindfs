@@ -22784,3 +22784,21 @@ groups:
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {'
       - 'server/internal/kanban/router_prompt.md:22. **给任务起名（`router_rename_task`）**'
       - 'web/src/app/useTaskComposer.ts:name: edit.name?.trim(),'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XO
+    title: relay 空闲池在池满时先清扫过期连接，429 风暴自愈
+    kind: fix
+    symptom: "空闲节点（没有页面请求）的 8 条 relay 数据通道被中间层按空闲超时整点掐断后，主控池子里留下死连接并一直判满；边控端每 5 秒重拨 8 次全部 429，页面反复闪烁、跨节点请求失败，直到重启服务。修复后池满时自动清掉超过 idleTTL 的空闲连接，几秒内恢复。"
+    why: "主控从不读空闲数据通道，gorilla 感知不到对端 FIN；`idleTTL` 原本只在 `Acquire`（借通道服务一次页面请求）里检查，而空闲节点永远不会走到那里 —— 死连接占满池后没有任何路径能再释放它（2026-12-10 实测：18:22 附着、19:22 首次 429，恰好 60 分钟；同机 hasee 因有数据请求触发 Acquire 而不受影响）。必须保留 hasRoom 里的 pruneStale：清扫只在「池满且有人重拨」时跑，不动正常空闲通道；attach/close 持同一把锁，防止清扫与排空竞态。"
+    boundary: "只改池满判定；不改隧道协议、通道数量上限、idleTTL 取值，也不改 Acquire 既有语义。nginx 的空闲超时属部署配置，不在本组。"
+    files:
+      - server/internal/controlsync/relay_hub.go
+      - server/internal/controlsync/relay_hub_test.go
+      - docs/plans/2026-12-10-relay-idle-selfheal-and-flicker.md
+    tests:
+      - server/internal/controlsync/relay_hub_test.go
+    anchors:
+      - 'server/internal/controlsync/relay_hub.go:func (e *relayEdge) pruneStale() {'
+      - 'server/internal/controlsync/relay_hub.go:e.pruneStale()'
