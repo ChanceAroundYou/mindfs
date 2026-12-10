@@ -95,6 +95,18 @@ export type RunHistoryGroup = {
   round: number;
 };
 
+// 工作流级展开状态：用户手动切换优先，否则只默认展开最新一轮（列表按旧到新，
+// 最后一条即最新）。用覆盖表而不是单个 id，多轮可以各自独立展开。
+export function isRunGroupExpanded(
+  overrides: Readonly<Record<string, boolean>>,
+  runId: string,
+  latestRunId: string,
+): boolean {
+  const explicit = overrides[runId];
+  if (typeof explicit === "boolean") return explicit;
+  return runId !== "" && runId === latestRunId;
+}
+
 // 没有节点执行行的轮次不占位：Run 刚建好、节点还没物化时它什么也画不出来，
 // 留一个空块只会让人以为执行丢了。空轮次跳过，轮次号在可见轮次间连续编号。
 export function runHistoryGroups(

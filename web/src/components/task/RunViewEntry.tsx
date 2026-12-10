@@ -1,10 +1,10 @@
-import React from "react";
+import React, { useState } from "react";
 import { taskStatusColor, taskStatusLabel } from "../../app/appTask";
 import { useI18n } from "../../i18n/index";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
 import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
-import { runHistoryGroups } from "./runTimelineModel";
+import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { useRunViewEntry } from "./useRunViewEntry";
 
 // 执行详情面板：由 TaskInspectEntries 的胶囊按钮展开，本身不再画按钮。
@@ -46,6 +46,8 @@ export function RunViewEntry({
   const { t } = useI18n();
   const { runId, engineReady, runs, loading, error, gateError, decidingNodeRunId, decideGate } =
     useRunViewEntry(rootId, taskId, nodeId, refreshKey, open);
+  // 工作流级展开覆盖表：用户点过的那一条按手动值，其余按「只展开最新一轮」。
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
 
   if (!open) return null;
 
@@ -90,6 +92,7 @@ export function RunViewEntry({
   }
 
   const groups = runHistoryGroups(runs);
+  const latestRunId = groups.length > 0 ? groups[groups.length - 1].run.id : "";
 
   return (
     <div id="task-run-panel" data-testid="run-view-entry" style={panelStyle}>
@@ -115,6 +118,13 @@ export function RunViewEntry({
                   group={group}
                   taskStatus={taskStatus}
                   isLatest={index === groups.length - 1}
+                  expanded={isRunGroupExpanded(expandedOverrides, group.run.id, latestRunId)}
+                  onToggleExpanded={() =>
+                    setExpandedOverrides((prev) => ({
+                      ...prev,
+                      [group.run.id]: !isRunGroupExpanded(prev, group.run.id, latestRunId),
+                    }))
+                  }
                   onOpenSession={onOpenSession}
                   decidingNodeRunId={decidingNodeRunId}
                   onDecideGate={(nodeRun, decision) => void decideGate(nodeRun, decision)}

@@ -138,6 +138,8 @@ export const enUSTasks = {
   "task.runView.hint.unknown": "No final result was recorded for this node in this round (common when the service restarts mid-run); check the session for what actually happened",
   "task.runView.hint.cancelled": "This round did not continue this node — usually superseded by a newer round or closed out by the task",
   "task.runView.openSession": "Open session",
+  "task.runView.expandWorkflow": "Expand workflow",
+  "task.runView.collapseWorkflow": "Collapse workflow",
   "task.runView.noSession": "This node has no bound session",
   "task.runView.sharedSession": "Same session also used by {nodes}",
   "task.runTimeline.nodeKind.agent": "Agent",

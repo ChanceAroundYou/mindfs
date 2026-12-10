@@ -12,6 +12,7 @@ import {
   runVersionLabel,
 } from "./runGraphModel";
 import type { RunHistoryGroup } from "./runTimelineModel";
+import { ChevronDownSmallIcon } from "./taskIcons";
 
 // 运行视图里的一轮：表头先回答「用了哪个工作流、这一轮走到哪」，下面给执行图。
 //
@@ -28,6 +29,9 @@ export type RunGroupViewProps = {
   onOpenSession?: (sessionKey: string) => void;
   onDecideGate?: (nodeRun: RunHistoryGroup["nodeRuns"][number], decision: "approve" | "reject") => void;
   decidingNodeRunId?: string;
+  /** 工作流级展开状态；未传时保持展开（单独渲染的旧调用方 / 快照测试）。 */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 };
 
 const ROUND_STATUS_LABELS: Record<string, MessageKey> = {
@@ -47,6 +51,8 @@ export function RunGroupView({
   onOpenSession,
   onDecideGate,
   decidingNodeRunId,
+  expanded = true,
+  onToggleExpanded,
 }: RunGroupViewProps) {
   const { t } = useI18n();
   const { run, nodeRuns, nodeNames, nodeKinds } = group;
@@ -71,7 +77,21 @@ export function RunGroupView({
 
   return (
     <div data-testid={`run-group-${run.id}`} style={containerStyle}>
-      <div style={headerStyle}>
+      <button
+        type="button"
+        data-testid={`run-group-toggle-${run.id}`}
+        aria-expanded={expanded}
+        aria-label={t(expanded ? "task.runView.collapseWorkflow" : "task.runView.expandWorkflow")}
+        title={t(expanded ? "task.runView.collapseWorkflow" : "task.runView.expandWorkflow")}
+        onClick={onToggleExpanded}
+        style={{ ...headerStyle, ...headerButtonStyle }}
+      >
+        <span
+          style={{ ...chevronStyle, transform: expanded ? "rotate(0deg)" : "rotate(-90deg)" }}
+          aria-hidden
+        >
+          <ChevronDownSmallIcon />
+        </span>
         <span style={{ ...dotStyle, background: statusColor }} aria-hidden />
         <span data-testid="run-workflow-name" style={titleStyle}>
           {workflowName(run.workflow_name, workflowID, source, t)}
@@ -83,7 +103,7 @@ export function RunGroupView({
         <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
           {statusLabel}
         </span>
-      </div>
+      </button>
 
       <div style={metaStyle}>
         {total > 0 ? t("task.runView.summary", { done, total }) : null}
@@ -91,34 +111,38 @@ export function RunGroupView({
         {durationText ? ` · ${durationText}` : null}
       </div>
 
-      {isLatest && taskDone && roundUnfinished ? (
-        <div data-testid="run-round-note" style={hintStyle}>
-          {t("task.runView.taskDoneRoundUnfinished")}
-        </div>
-      ) : null}
+      {expanded ? (
+        <>
+          {isLatest && taskDone && roundUnfinished ? (
+            <div data-testid="run-round-note" style={hintStyle}>
+              {t("task.runView.taskDoneRoundUnfinished")}
+            </div>
+          ) : null}
 
-      {hasGraph ? (
-        <RunGraphView
-          graph={run.graph}
-          nodeStates={run.node_states}
-          nodeRuns={nodeRuns}
-          nodeNames={nodeNames}
-          nodeKinds={nodeKinds}
-          onOpenSession={onOpenSession}
-          onDecideGate={onDecideGate}
-          decidingNodeRunId={decidingNodeRunId}
-        />
-      ) : (
-        <RunTimeline
-          nodeRuns={nodeRuns}
-          nodeNames={nodeNames}
-          nodeKinds={nodeKinds}
-          trajectory={group.trajectory}
-          onOpenSession={onOpenSession}
-          decidingNodeRunId={decidingNodeRunId}
-          onDecideGate={onDecideGate}
-        />
-      )}
+          {hasGraph ? (
+            <RunGraphView
+              graph={run.graph}
+              nodeStates={run.node_states}
+              nodeRuns={nodeRuns}
+              nodeNames={nodeNames}
+              nodeKinds={nodeKinds}
+              onOpenSession={onOpenSession}
+              onDecideGate={onDecideGate}
+              decidingNodeRunId={decidingNodeRunId}
+            />
+          ) : (
+            <RunTimeline
+              nodeRuns={nodeRuns}
+              nodeNames={nodeNames}
+              nodeKinds={nodeKinds}
+              trajectory={group.trajectory}
+              onOpenSession={onOpenSession}
+              decidingNodeRunId={decidingNodeRunId}
+              onDecideGate={onDecideGate}
+            />
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -165,6 +189,25 @@ const headerStyle: React.CSSProperties = {
   alignItems: "center",
   gap: 6,
   minWidth: 0,
+};
+
+const headerButtonStyle: React.CSSProperties = {
+  width: "100%",
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  font: "inherit",
+  color: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
+};
+
+const chevronStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  color: "var(--text-secondary)",
+  flexShrink: 0,
+  transition: "transform 120ms ease",
 };
 
 const dotStyle: React.CSSProperties = {

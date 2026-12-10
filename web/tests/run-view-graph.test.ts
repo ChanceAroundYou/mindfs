@@ -4,6 +4,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { I18nProvider, translateNow } from "../src/i18n/index.tsx";
 import { RunGroupView } from "../src/components/task/RunGroupView.tsx";
+import { isRunGroupExpanded } from "../src/components/task/runTimelineModel.ts";
 
 function renderGroup(group, extra = {}) {
   return renderToString(
@@ -208,4 +209,62 @@ test("legacy run without graph falls back to the timeline and says so", () => {
   assert.doesNotMatch(html, /data-testid="run-graph"/, "no graph snapshot, no graph");
   assert.doesNotMatch(html, /run-view-tab/, "no view switcher");
   assert.match(html, /data-testid="run-timeline"/, "timeline is the only available view");
+});
+
+test("run group is expanded by default", () => {
+  const html = renderGroup({
+    run: {
+      id: "run-default",
+      task_id: "task-1",
+      graph: diamondGraph,
+      node_states: { a: "success" },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:20Z",
+    },
+    nodeRuns,
+    nodeNames: {},
+    nodeKinds: {},
+    round: 1,
+  });
+
+  assert.match(html, /aria-expanded="true"/, "standalone rendering stays expanded");
+  assert.match(html, /data-testid="run-graph"/, "expanded content is rendered");
+});
+
+test("collapsed run group keeps the header and hides its content", () => {
+  const html = renderGroup(
+    {
+      run: {
+        id: "run-collapsed",
+        task_id: "task-1",
+        workflow_name: "并行审查",
+        graph: diamondGraph,
+        node_states: { a: "success" },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:20Z",
+      },
+      nodeRuns,
+      nodeNames: {},
+      nodeKinds: {},
+      round: 1,
+    },
+    { expanded: false, onToggleExpanded: () => {} },
+  );
+
+  assert.match(html, /data-testid="run-workflow-name"/, "the workflow header stays visible");
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /data-testid="run-graph"/, "graph is hidden while collapsed");
+  assert.doesNotMatch(html, /data-testid="run-timeline"/, "timeline fallback is hidden too");
+  assert.ok(
+    html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
+    "the one-line progress summary is still readable while collapsed",
+  );
+});
+
+test("only the latest run group expands by default, user toggles win", () => {
+  assert.equal(isRunGroupExpanded({}, "run-1", "run-2"), false, "older rounds start collapsed");
+  assert.equal(isRunGroupExpanded({}, "run-2", "run-2"), true, "the latest round starts expanded");
+  assert.equal(isRunGroupExpanded({ "run-1": true }, "run-1", "run-2"), true, "manual expand wins");
+  assert.equal(isRunGroupExpanded({ "run-2": false }, "run-2", "run-2"), false, "manual collapse wins");
+  assert.equal(isRunGroupExpanded({}, "", ""), false, "no run, nothing expanded");
 });

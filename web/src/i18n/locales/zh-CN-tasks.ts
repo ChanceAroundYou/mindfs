@@ -143,6 +143,8 @@ export const zhCNTasks = {
   "task.runView.hint.unknown": "这一轮没有记录到节点的最终结果（常见于执行中服务重启），实际过程以会话为准",
   "task.runView.hint.cancelled": "这一轮没有继续执行该节点，通常表示已被新一轮取代或任务已收尾",
   "task.runView.openSession": "打开会话",
+  "task.runView.expandWorkflow": "展开工作流",
+  "task.runView.collapseWorkflow": "收起工作流",
   "task.runView.noSession": "该节点没有绑定会话",
   "task.runView.sharedSession": "同一会话也用于：{nodes}",
   "task.runTimeline.nodeKind.agent": "执行",
