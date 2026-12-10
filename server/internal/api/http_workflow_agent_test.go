@@ -155,6 +155,11 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
+	// patch/apply 成功后会唤醒 driver；把任务停在 paused 让 driver 直接返回，
+	// 本测试只覆盖 patch/dry-run 的 API 语义（唤醒行为由 run-edit 测试覆盖）。
+	if err := store.UpdateTaskStatus(context.Background(), detail.Task.ID, kanban.StatusPaused, false); err != nil {
+		t.Fatal(err)
+	}
 	base := "/api/tasks/" + detail.Task.ID + "/workflow-run"
 	frozen := `{"base_revision":"1","operations":[{"id":"op-frozen","op":"remove_future_edge","edge":{"from":"a","to":"b"}}]}`
 	rec := doReq(t, h, http.MethodPost, base+"/patch/apply?root_id="+rootID, frozen)
@@ -168,6 +173,9 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 	}
 	if rev := decodeBody(t, rec)["run"].(map[string]any)["revision"]; rev != float64(2) {
 		t.Fatalf("applied revision = %v, want 2", rev)
+	}
+	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+		t.Fatalf("wait idle: %v", err)
 	}
 	rec = doReq(t, h, http.MethodPost, base+"/patch/validate?root_id="+rootID, future)
 	if rec.Code != http.StatusConflict {
