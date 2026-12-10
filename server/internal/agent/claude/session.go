@@ -187,6 +187,12 @@ func (s *session) ContextWindow(_ context.Context) (types.ContextWindow, error) 
 	return s.context, nil
 }
 
+// cancelConvergeTimeout 是「interrupt 已 ACK 但无 result 到达」的兜底收口窗口。
+// 只在用户显式取消后启用：健康 generation 被 interrupt 后通常 1–2s 内就会产出
+// result（G-XD 路径收口），兜底不会触发；只有 CLI 空闲、interrupt 为 no-op 时才
+// 等满该窗口再强制收口（G-XL 停滞子情形）。
+var cancelConvergeTimeout = 8 * time.Second
+
 func (s *session) CancelCurrentTurn() error {
 	s.cancelPendingQuestions(errors.New("turn canceled"))
 	if s.stream == nil {
@@ -206,6 +212,11 @@ func (s *session) CancelCurrentTurn() error {
 	defer cancel()
 	if err := s.stream.Interrupt(ctx); err == nil {
 		log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_ack", s.sessionKey)
+		// interrupt ACK 在 CLI 空闲时只是 no-op：不会有 result 到达，G-XD 的“武装后由
+		// result 收口”路径永远等不到信号（2026-12-10 pc-wsl 停滞回合：generation 已结束、
+		// 只剩 task-notification result 被忽略，5 次取消全 ACK 但回合 4 小时不收口）。
+		// 兜底：ACK 后若 waiter 仍未被 result 收口，按“已取消”强制收口。
+		s.armCancelWatchdog(s.currentTurnWaiter())
 		return nil
 	}
 	log.Printf("[agent/claude] turn.cancel session=%s outcome=interrupt_timeout_fallback", s.sessionKey)

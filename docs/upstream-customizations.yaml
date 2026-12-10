@@ -22784,3 +22784,19 @@ groups:
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) applyRouteRenameTask(ctx context.Context, task Task, action RouterAction) error {'
       - 'server/internal/kanban/router_prompt.md:22. **给任务起名（`router_rename_task`）**'
       - 'web/src/app/useTaskComposer.ts:name: edit.name?.trim(),'
+
+  - id: G-XL
+    title: 取消回合的收口兜底：interrupt 已 ACK 但无 result 时强制收口
+    kind: fix
+    symptom: "用过后台任务的会话，回合 generation 结束后只剩 origin=task-notification 的 ResultMessage（被 G-KG 白名单忽略），服务端 waiter 永挂、pending 灯常亮；此后每次按停止，interrupt 在空闲 CLI 上只是 no-op ACK，G-XD 的「武装后由 result 收口」路径永远等不到信号 —— 停止不掉，直到重启服务（2026-12-10 pc-wsl 生产数据会话：回合 53 挂 4 小时，5 次取消全 ACK 无效）。"
+    why: "必须保留的判据：G-XD 只覆盖「取消后仍有一条 result 到达」的顺序竞态；当回合的 generation 已经结束、CLI 空闲时，interrupt 是 no-op，不产生 result，waiter 挂死。CancelCurrentTurn 在 interrupt ACK 成功后必须武装兜底：cancelConvergeTimeout 内 waiter 仍未被任何 result 收口（且取消标志仍武装、waiter 仍在队列）时，直接以 turn canceled 强制收口。只挂在 ACK 成功分支；超时回退分支走 turn.Cancel() → turnCtx 取消 → SendMessage 收口，不需要兜底。兜底按「捕获具体 waiter + 已武装 + 仍在队列」三重判定，避免与 result / 其他取消路径竞争时误收后续回合。不回退 G-KG：非边界 result 在未取消时仍被忽略；兜底只在用户显式取消且无 result 时收口。若合上游时丢掉兜底，上述「停止不掉」症状原样复发。"
+    boundary: "只改 claude adapter 的取消路径：CancelCurrentTurn 在 interrupt ACK 成功后 armCancelWatchdog；session_turn.go 新增 currentTurnWaiter / armCancelWatchdog / forceCompleteStalledTurn 与 cancelConvergeTimeout（缺省 8s）。不改 isTurnBoundaryResult 白名单、不改 staleCancelTarget 取消闸门、不杀进程、不改 codex/acp/antigravity 取消路径、不改 WS 帧与前端。不做「无取消的停滞自动收口」—— 那违反 G-KG「宁可让回合继续跑也不要假 done」的判据。"
+    files:
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_turn.go
+    tests:
+      - server/internal/agent/claude/session_cancel_stalled_test.go
+    anchors:
+      - 'server/internal/agent/claude/session.go:s.armCancelWatchdog(s.currentTurnWaiter())'
+      - 'server/internal/agent/claude/session_turn.go:func (s *session) forceCompleteStalledTurn(waiter chan error) {'
+      - 'server/internal/agent/claude/session_cancel_stalled_test.go:func TestCancelStalledTurnConvergesWithoutResult(t *testing.T) {'

@@ -33,6 +33,8 @@ TODOs or baselines.
 
 - [取消回合后状态收口：interrupt 武装先行 + 收口可观测](../superpowers/plans/2026-12-09-cancel-turn-converge.md) — Plan 2026-12-09，Scope: G-XD。「停止不掉」根因：interrupt 的 ACK 与被取消那一代的 ResultMessage 走 SDK 两条通道、顺序不定，result 先到达时被 G-KG 白名单忽略 → 回合 waiter 永不收口，后续取消全打在同一个死 target_turn 上。改为取消决定做出即武装：非边界 result 武装时收口、未武装仍忽略；补 interrupt 成功/超时与 result.ignored 分级日志。竞态回归测试经假 transport 驱动真实 `CancelCurrentTurn`，变异验证（删武装 → 红）已做；验收全达标（提交 `8e0b4a81`）；未 push、未部署、未重启。
 
+- [取消回合的收口兜底：interrupt 已 ACK 但无 result 时强制收口](../superpowers/plans/2026-12-10-cancel-stalled-turn-watchdog.md) — Plan 2026-12-10，Scope: G-XL。G-XD 覆盖不到的停滞子情形（2026-12-10 pc-wsl 生产数据会话）：回合 generation 结束后只剩 origin=task-notification 的 result（被 G-KG 忽略），waiter 永挂；此后取消的 interrupt 在空闲 CLI 上只是 no-op ACK，没有 result 可收口 → 停止不掉。修复：CancelCurrentTurn 在 interrupt ACK 成功后武装兜底，`cancelConvergeTimeout`（8s）内 waiter 仍未被收口且取消标志仍武装时强制收口；按「捕获具体 waiter + 已武装 + 仍在队列」三重判定防误收。定向测试经假 transport 驱动真实 `CancelCurrentTurn`，变异验证（删兜底 → 红）已做；门禁全绿；未 push、未部署、未重启。
+
 - [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：**M1（KT-1）已完成**，Scope: G-WI，M2（KT-2）尚未启动。
 
   M1 完成证据（2026-12-07，分支 `task-160`，6 个提交 `b4ae8cce..6ae82b25`，全部 `Scope: G-WI`）：

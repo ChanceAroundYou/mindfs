@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
 
@@ -159,4 +160,54 @@ func isTurnCanceledError(err error) bool {
 	}
 	value := strings.ToLower(strings.TrimSpace(err.Error()))
 	return value == "turn canceled" || value == "turn cancelled" || strings.Contains(value, "context canceled")
+}
+
+// currentTurnWaiter 返回当前排队中的 waiter（sendMu 保证至多一个）。
+func (s *session) currentTurnWaiter() chan error {
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	if len(s.turns) == 0 {
+		return nil
+	}
+	return s.turns[0]
+}
+
+// armCancelWatchdog 在 interrupt ACK 之后兜底：若 waiter 在 cancelConvergeTimeout 内
+// 仍没被任何 result 收口（CLI 空闲、interrupt 为 no-op），直接以「turn canceled」收口。
+// 显式捕获 waiter channel 并核对它是否仍在队列，避免与任何收口路径竞争时误收别的回合。
+func (s *session) armCancelWatchdog(waiter chan error) {
+	if waiter == nil {
+		return
+	}
+	time.AfterFunc(cancelConvergeTimeout, func() {
+		s.forceCompleteStalledTurn(waiter)
+	})
+}
+
+func (s *session) forceCompleteStalledTurn(waiter chan error) {
+	s.turnMu.Lock()
+	if !s.turnInterrupted {
+		// 取消标志已被 result / 其他取消路径消费：这一轮已经按正常路径收口过，
+		// 兜底不再动作，避免误收后续排队的回合。
+		s.turnMu.Unlock()
+		return
+	}
+	idx := -1
+	for i, ch := range s.turns {
+		if ch == waiter {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.turnMu.Unlock()
+		return
+	}
+	s.turns = append(s.turns[:idx], s.turns[idx+1:]...)
+	if len(s.turns) == 0 {
+		s.turnInterrupted = false
+	}
+	s.turnMu.Unlock()
+	log.Printf("[agent/claude] turn.cancel_converged session=%s outcome=watchdog_no_result", s.sessionKey)
+	waiter <- errors.New("turn canceled")
 }
