@@ -69,6 +69,18 @@ func loadTrayIcon() (uintptr, error) {
 	return icon, nil
 }
 
+// trayWindowClassName 是托盘消息窗口的类名。第二个实例靠它找到托盘进程，
+// 不能按窗口标题找 —— 页面加载后标题会变成服务端节点名。
+const trayWindowClassName = "mindfs.tray"
+
+// trayShowMessage 是「请把窗口叫到前台」的跨进程消息。名字一注册，同一会话内
+// 所有进程拿到同一个 id；前台权由发送方转交（AllowSetForegroundWindow）。
+var trayShowMessage = func() uint32 {
+	name := windows.StringToUTF16Ptr("MindFS.ShowDesktopWindow")
+	id, _, _ := trayRegisterMsgProc.Call(uintptr(unsafe.Pointer(name)))
+	return uint32(id)
+}()
+
 // LazyProc.Call 的 error 是 GetLastError，只有 API 自己置错时才有意义。所以下面一律看返回值。
 func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	if trayState.taskbarCreated != 0 && msg == uintptr(trayState.taskbarCreated) {
@@ -78,6 +90,10 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	}
+	if trayShowMessage != 0 && msg == uintptr(trayShowMessage) {
+		runTrayAction(trayState.options.OpenWindow)
+		return 0
+	}
 	switch msg {
 	case trayCallbackMessage:
 		// 没调 NIM_SETVERSION，lparam 就是鼠标消息本身（经典回调语义）。
@@ -85,7 +101,7 @@ func trayWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		case wmRButtonUp, wmContextMenu:
 			log.Printf("[tray] menu requested")
 			showTrayMenu(hwnd)
-		case wmLButtonDoubleClick:
+		case wmLButtonUp, wmLButtonDoubleClick:
 			runTrayAction(trayState.options.OpenWindow)
 		}
 		return 0
@@ -179,7 +195,7 @@ func runTray(opts trayOptions) error {
 
 	trayState.options = opts
 
-	className := windows.StringToUTF16Ptr("mindfs.tray")
+	className := windows.StringToUTF16Ptr(trayWindowClassName)
 	class := trayWindowClass{
 		WndProc:   syscall.NewCallback(trayWndProc),
 		ClassName: className,

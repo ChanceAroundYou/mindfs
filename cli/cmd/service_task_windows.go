@@ -35,6 +35,8 @@ func runServiceTaskCommand(args []string) (bool, error) {
 	switch args[0] {
 	case "--register-service":
 		return true, runRegisterService(args[1:])
+	case "--register-tray":
+		return true, runRegisterTray(args[1:])
 	case "--unregister-service":
 		return true, runUnregisterService(args[1:])
 	default:
@@ -74,6 +76,25 @@ func runRegisterService(args []string) error {
 	return nil
 }
 
+func runRegisterTray(args []string) error {
+	flags := flag.NewFlagSet("register-tray", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	resultFlag := flags.String("result", "", "write the JSON result to this file")
+	if err := flags.Parse(args); err != nil {
+		return errors.New("usage: mindfs --register-tray [--result FILE]")
+	}
+	result := serviceTaskResult{Task: deploy.SetupTrayTaskName}
+	tasks, err := registerTrayTask()
+	result.Tasks = tasks
+	if err != nil {
+		result.Error = err.Error()
+	} else {
+		result.OK = true
+	}
+	writeServiceTaskResult(strings.TrimSpace(*resultFlag), result)
+	return err
+}
+
 func runUnregisterService(args []string) error {
 	flags := flag.NewFlagSet("unregister-service", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -83,7 +104,7 @@ func runUnregisterService(args []string) error {
 	}
 	result := serviceTaskResult{Task: deploy.SetupTaskName}
 	var firstErr error
-	for _, name := range []string{deploy.SetupUpdateTaskName, deploy.SetupTaskName} {
+	for _, name := range []string{deploy.SetupTrayTaskName, deploy.SetupUpdateTaskName, deploy.SetupTaskName} {
 		out, err := exec.Command("schtasks.exe", "/delete", "/tn", name, "/f").CombinedOutput()
 		text := strings.TrimSpace(string(out))
 		result.Output = text
@@ -140,7 +161,47 @@ func registerServiceTasks(addr string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	trayXML, err := deploy.BuildTrayTaskXML(deploy.SetupTaskOptions{
+		TaskName: deploy.SetupTrayTaskName,
+		UserSID:  sid,
+		Binary:   self,
+	})
+	if err != nil {
+		return nil, err
+	}
 
+	return createScheduledTasks([]struct{ name, xml string }{
+		{deploy.SetupTaskName, serviceXML},
+		{deploy.SetupUpdateTaskName, updateXML},
+		{deploy.SetupTrayTaskName, trayXML},
+	})
+}
+
+// registerTrayTask 只补登录托盘任务。已装机器的部署脚本用它补注册，
+// 不必重写正在运行的 \mindfs 服务任务。
+func registerTrayTask() ([]string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("cannot locate mindfs.exe: %w", err)
+	}
+	sid, err := currentProcessUserSID()
+	if err != nil {
+		return nil, fmt.Errorf("cannot determine the current user SID: %w", err)
+	}
+	trayXML, err := deploy.BuildTrayTaskXML(deploy.SetupTaskOptions{
+		TaskName: deploy.SetupTrayTaskName,
+		UserSID:  sid,
+		Binary:   self,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return createScheduledTasks([]struct{ name, xml string }{
+		{deploy.SetupTrayTaskName, trayXML},
+	})
+}
+
+func createScheduledTasks(tasks []struct{ name, xml string }) ([]string, error) {
 	dir, err := os.MkdirTemp("", "mindfs-task-*")
 	if err != nil {
 		return nil, err
@@ -148,10 +209,7 @@ func registerServiceTasks(addr string) ([]string, error) {
 	defer os.RemoveAll(dir)
 
 	var created []string
-	for _, task := range []struct{ name, xml string }{
-		{deploy.SetupTaskName, serviceXML},
-		{deploy.SetupUpdateTaskName, updateXML},
-	} {
+	for _, task := range tasks {
 		xmlPath := filepath.Join(dir, task.name+".xml")
 		if err := os.WriteFile(xmlPath, deploy.EncodeUTF16LEFile(task.xml), 0o600); err != nil {
 			return created, err

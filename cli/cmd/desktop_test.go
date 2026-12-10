@@ -19,24 +19,26 @@ import (
 // 这条错了的后果不是少个窗口，而是计划任务里的服务进程在 Session 0 里建窗然后退出。
 func TestDesktopEntryOnlyForBareWindowsDoubleClick(t *testing.T) {
 	for _, c := range []struct {
-		name                                  string
-		goos                                  string
-		args                                  int
-		desktop, serve, fg, auto, restart, dm bool
-		want                                  bool
+		name                                        string
+		goos                                        string
+		args                                        int
+		desktop, tray, serve, fg, auto, restart, dm bool
+		want                                        bool
 	}{
-		{"windows 双击", "windows", 1, false, false, false, false, false, false, true},
-		{"linux 双击不开窗", "linux", 1, false, false, false, false, false, false, false},
-		{"显式 --desktop 任何平台都认", "linux", 2, true, false, false, false, false, false, true},
-		{"计划任务 --serve", "windows", 2, false, true, false, false, false, false, false},
-		{"前台调试 --foreground", "windows", 2, false, false, true, false, false, false, false},
-		{"--internal-autostart", "windows", 2, false, false, false, true, false, false, false},
-		{"内部重启", "windows", 3, false, false, false, false, true, false, false},
-		{"daemon 环境继承", "windows", 1, false, false, false, false, false, true, false},
-		{"带位置参数（老快捷方式）", "windows", 2, false, false, false, false, false, false, false},
-		{"显式 --desktop 优先于其它 flag", "windows", 2, true, false, false, false, false, true, true},
+		{"windows 双击", "windows", 1, false, false, false, false, false, false, false, true},
+		{"linux 双击不开窗", "linux", 1, false, false, false, false, false, false, false, false},
+		{"显式 --desktop 任何平台都认", "linux", 2, true, false, false, false, false, false, false, true},
+		{"登录任务 --desktop-tray", "windows", 2, false, true, false, false, false, false, false, true},
+		{"--desktop-tray 只在 Windows 认", "linux", 2, false, true, false, false, false, false, false, false},
+		{"计划任务 --serve", "windows", 2, false, false, true, false, false, false, false, false},
+		{"前台调试 --foreground", "windows", 2, false, false, false, true, false, false, false, false},
+		{"--internal-autostart", "windows", 2, false, false, false, false, true, false, false, false},
+		{"内部重启", "windows", 3, false, false, false, false, false, true, false, false},
+		{"daemon 环境继承", "windows", 1, false, false, false, false, false, false, true, false},
+		{"带位置参数（老快捷方式）", "windows", 2, false, false, false, false, false, false, false, false},
+		{"显式 --desktop 优先于其它 flag", "windows", 2, true, false, false, false, false, false, true, true},
 	} {
-		got := desktopEntry(c.goos, c.args, c.desktop, c.serve, c.fg, c.auto, c.restart, c.dm)
+		got := desktopEntry(c.goos, c.args, c.desktop, c.tray, c.serve, c.fg, c.auto, c.restart, c.dm)
 		if got != c.want {
 			t.Errorf("%s: desktopEntry = %v, want %v", c.name, got, c.want)
 		}

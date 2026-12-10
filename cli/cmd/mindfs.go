@@ -33,6 +33,7 @@ func main() {
 	webPushFlag := flag.Bool("web-push", true, "enable PWA Web Push notifications")
 	foreground := flag.Bool("foreground", false, "run in the foreground instead of as a background service")
 	desktopFlag := flag.Bool("desktop", false, "open the desktop window (the default when started without arguments on Windows)")
+	desktopTrayFlag := flag.Bool("desktop-tray", false, "start the desktop shell hidden in the tray (used by the logon autostart task)")
 	serveFlag := flag.Bool("serve", false, "run the HTTP service in this process (used by the desktop shell and the scheduled task)")
 	autoStart := flag.Bool("autostart", false, "register or refresh automatic startup for this user")
 	internalAutoStartFlag := flag.Bool("internal-autostart", false, "internal flag used by the automatic startup entry")
@@ -216,7 +217,7 @@ func main() {
 
 	// 套壳模式：Windows 下双击（无参数）/ 显式 --desktop 都走这里。
 	// 显式带其它 flag 或位置参数时保持旧行为（起服务 + 浏览器），脚本与老快捷方式不受影响。
-	desktopMode := desktopEntry(runtime.GOOS, len(os.Args), *desktopFlag, *serveFlag, cmdForeground,
+	desktopMode := desktopEntry(runtime.GOOS, len(os.Args), *desktopFlag, *desktopTrayFlag, *serveFlag, cmdForeground,
 		internalAutoStart, internalRestart, daemonMode)
 	if desktopMode {
 		requireReadConfig()
@@ -225,12 +226,13 @@ func main() {
 			nodeName, _ = os.Hostname()
 		}
 		if err := runDesktopShell(desktopShellConfig{
-			Addr:       cmdAddr,
-			UseTLS:     cmdTLS,
-			NodeName:   nodeName,
-			StateDir:   stateDir,
-			LogPath:    logPath,
-			ConfigPath: effectiveConfigPath(*configFlag),
+			Addr:        cmdAddr,
+			UseTLS:      cmdTLS,
+			NodeName:    nodeName,
+			StateDir:    stateDir,
+			LogPath:     logPath,
+			ConfigPath:  effectiveConfigPath(*configFlag),
+			StartHidden: *desktopTrayFlag,
 		}); err != nil {
 			fmt.Fprintln(os.Stderr, err.Error())
 			os.Exit(1)

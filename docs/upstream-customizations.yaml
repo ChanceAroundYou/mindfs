@@ -22848,3 +22848,37 @@ groups:
       - 'web/src/services/net/api.ts:export async function protectedJSON<T>('
       - 'server/internal/controlsync/runtime.go:DefaultReplicaInterval = 10 * time.Second'
       - 'server/app/transfer_poller.go:const transferPollInterval = 15 * time.Second'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XW
+    title: "Windows 边控端托盘：登录会话可见、单击唤回窗口"
+    kind: feature
+    symptom: "计划任务拉起的边控端在托盘里没有图标；托盘已有图标时点 Start Menu 图标毫无反应（标题在页面加载后变成节点名，按标题找不到窗口）。"
+    why: "S4U 服务任务在 Session 0，没有 shell 可以挂托盘；用户双击/单击入口应当打开或唤回已有窗口，而不是静默退出。上游没有桌面套壳与 Windows 计划任务，这一段只在 fork 存在。"
+    files:
+      - cli/cmd/desktop.go
+      - cli/cmd/desktop_windows.go
+      - cli/cmd/desktop_focus_windows.go
+      - cli/cmd/desktop_test.go
+      - cli/cmd/desktop_tray_test.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/service_task_windows.go
+      - cli/cmd/tray_types.go
+      - cli/cmd/tray_windows.go
+      - internal/deploy/setup.go
+      - internal/deploy/setup_test.go
+      - scripts/deploy-win.sh
+      - scripts/windows-setup/setup.ps1
+      - docs/plans/2026-12-10-windows-tray-logon-and-focus.md
+    tests:
+      - cli/cmd/desktop_test.go
+      - cli/cmd/desktop_tray_test.go
+      - internal/deploy/setup_test.go
+    anchors:
+      - 'cli/cmd/desktop_windows.go:if !cfg.StartHidden {'
+      - 'cli/cmd/desktop_windows.go:deskShowWindow.Call(state.hwnd, swHide)'
+      - 'cli/cmd/desktop_focus_windows.go:deskAllowSetForegroundWindow.Call'
+      - 'cli/cmd/tray_windows.go:case wmLButtonUp, wmLButtonDoubleClick:'
+      - 'cli/cmd/service_task_windows.go:deploy.SetupTrayTaskName'
+      - 'internal/deploy/setup.go:const SetupTrayTaskName = "mindfs-tray"'

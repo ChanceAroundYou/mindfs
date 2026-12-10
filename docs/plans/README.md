@@ -9,6 +9,8 @@ TODOs or baselines.
 
 ## Active
 
+- [Windows 边控端托盘：登录可见与单击唤回](2026-12-10-windows-tray-logon-and-focus.md) — Plan 2026-12-10，Scope: G-XW。计划任务拉起的边控端在 Session 0 没有 shell，托盘图标不出现；按标题找窗口在页面加载后失效，点图标毫无反应。新增 `--desktop-tray` 与登录任务 `\mindfs-tray`（InteractiveToken，只在登录会话跑），第二个实例改按固定托盘窗口类名转交前台权。定向 Go 测试与 Windows 交叉编译通过；未 push、未部署。
+
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 

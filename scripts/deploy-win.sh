@@ -324,6 +324,19 @@ if [[ -z "$pid" ]]; then
 fi
 ok "$NODE 已启动：PID ${pid}（Session 0，由计划任务启动）"
 
+# 登录托盘任务：服务在 Session 0 没有 shell，托盘只能由登录会话里的壳来挂。
+# 旧装机没有这条任务，这里幂等补注册；随后如果用户已登录，把壳拉起来让托盘立刻出现。
+ps_run "$(cat <<PS
+\$ErrorActionPreference = 'SilentlyContinue'
+\$ProgressPreference = 'SilentlyContinue'
+\$p = Start-Process -Wait -PassThru -FilePath '$EXE' -ArgumentList '--register-tray'
+exit \$p.ExitCode
+PS
+)" >/dev/null 2>&1 || warn "$NODE 托盘任务注册失败（不影响服务；手动：$EXE --register-tray）"
+ssh "${SSH_OPTS[@]}" "$WIN_HOST" 'schtasks /run /tn mindfs-tray' >/dev/null 2>&1 \
+  && ok "$NODE 托盘壳已拉起（登录会话）" \
+  || warn "$NODE 当前没有交互登录会话，托盘会在下次登录时出现"
+
 # 监听端口**从进程实读**，不在脚本里写死：pc 的计划任务还带着 `--addr 0.0.0.0:7332`
 # （flag 优先于 config），hasee 用 config 的 7331。写死一个必然探错另一台，
 # 打出假的 unreachable —— 2026-12-07 之前的 7331 就是这么来的。

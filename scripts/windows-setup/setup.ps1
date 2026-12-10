@@ -203,5 +203,15 @@ Register-ScheduledTask $TaskName
 Add-UserPath $BinDir
 Start-AndWait $TaskName $Addr
 
+# The tray shell lives in the interactive logon session, not in Session 0, so it
+# is a separate task. Register it here (idempotent) and start it right away so
+# the icon shows up without waiting for the next logon.
+$tray = Start-Process -Wait -PassThru -FilePath $Binary -ArgumentList '--register-tray'
+if ($tray.ExitCode -ne 0) {
+    Write-Warning "tray task registration failed; run: $Binary --register-tray"
+} else {
+    & schtasks.exe /run /tn mindfs-tray 2>$null | Out-Null
+}
+
 Write-Host ''
 Write-Host 'Done. Open http://127.0.0.1:7331/mindfs/ and pair with your primary.'

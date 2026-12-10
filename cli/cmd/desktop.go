@@ -27,14 +27,18 @@ const (
 	desktopBoundsFile    = "desktop-window.json"
 )
 
-// desktopEntry 决定本次启动是否走套壳。两种命中方式：
+// desktopEntry 决定本次启动是否走套壳。三种命中方式：
 //   - 显式 --desktop：任何平台都认，便于调试，具体行为由平台实现决定；
+//   - --desktop-tray：登录任务用它只把托盘挂起来，窗口默认隐藏；
 //   - Windows 上「无参数双击」：安装器建的就是这个快捷方式。
 //
 // 只要带了别的入口参数（--serve、--foreground、内部重启/自启、daemon 环境）
 // 就保持旧语义 —— 计划任务、脚本和托盘更新都靠这些参数起服务进程，
 // 一旦被当成套壳，服务会在 Session 0 里开一个看不见的窗口然后退出。
-func desktopEntry(goos string, argCount int, desktop, serve, foreground, internalAutoStart, internalRestart, daemon bool) bool {
+func desktopEntry(goos string, argCount int, desktop, tray, serve, foreground, internalAutoStart, internalRestart, daemon bool) bool {
+	if tray {
+		return goos == "windows"
+	}
 	if desktop {
 		return true
 	}
@@ -49,12 +53,13 @@ func desktopEntry(goos string, argCount int, desktop, serve, foreground, interna
 const desktopShellInitScript = "window.__MIND_FS_DESKTOP_SHELL__ = true;"
 
 type desktopShellConfig struct {
-	Addr       string
-	UseTLS     bool
-	NodeName   string
-	StateDir   string // <config-dir>/mindfs：窗口位置写在这里
-	LogPath    string // 服务日志；错误页要把它显示出来
-	ConfigPath string // config.json；托盘“设置监听地址”写入这里
+	Addr        string
+	UseTLS      bool
+	NodeName    string
+	StateDir    string // <config-dir>/mindfs：窗口位置写在这里
+	LogPath     string // 服务日志；错误页要把它显示出来
+	ConfigPath  string // config.json；托盘“设置监听地址”写入这里
+	StartHidden bool   // 登录任务拉起时只挂托盘，等用户点击再显示窗口
 }
 
 // title 必须始终包含产品名：Windows 的任务栏/Task View 用窗口标题当条目标签，
