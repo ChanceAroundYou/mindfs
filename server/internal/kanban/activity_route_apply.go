@@ -240,6 +240,8 @@ func (s *ActivityService) applyRouteAction(
 		return s.applyRouteSetNodeModel(ctx, decision, task, action)
 	case RouterActionSkipNode:
 		return s.applyRouteSkipNode(ctx, decision, task, action)
+	case RouterActionPatchRun:
+		return s.applyRoutePatchRun(ctx, decision, task, action)
 	case RouterActionSaveWorkflow:
 		return s.applyRouteSaveWorkflow(ctx, decision, task, action)
 	case RouterActionCreateApproval:

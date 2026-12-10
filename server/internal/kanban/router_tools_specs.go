@@ -28,6 +28,7 @@ type routerToolEnv struct {
 func (e *routerToolEnv) tools() []RouterToolSpec {
 	tools := []RouterToolSpec{
 		e.inspectRunTool(),
+		e.inspectRunGraphTool(),
 		e.readSessionTool(),
 		e.sayTool(),
 		e.runWorkflowTool(),
@@ -40,6 +41,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.recordAcceptanceTool(),
 		e.setNodeModelTool(),
 		e.skipNodeTool(),
+		e.routerPatchRunTool(),
 		e.finishWorktreeTool(),
 		e.sessionMaintenanceTool(),
 		e.repointSessionTool(),

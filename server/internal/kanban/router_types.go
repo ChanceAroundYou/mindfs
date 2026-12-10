@@ -242,6 +242,10 @@ const (
 	// NodeRun 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
 	RouterActionSetNodeModel RouterActionKind = "set_node_model"
 	RouterActionSkipNode     RouterActionKind = "skip_node"
+	// RouterActionPatchRun 直接编辑当前 Run 的未触发子图（节点、边、prompt、
+	// harness、model）。用户已裁定「全部直接应用」，但它只在用户消息 / 节点卡片
+	// 回合可用；runtime-event 回合继续拒绝。
+	RouterActionPatchRun RouterActionKind = "patch_run"
 	// W3：把 Router 起草的 workflow 固化进目录。项目级新条目直接发布；全局条目
 	// 与「改已有」落一张待批准卡，人在任务详情里批准后才写控制面。
 	RouterActionSaveWorkflow RouterActionKind = "save_workflow"
@@ -311,8 +315,11 @@ type RouterAction struct {
 	// Graph 只对 run_workflow / save_workflow 有意义：Router 当场起草的临时 workflow（项目级
 	// 免批）。与 WorkflowID / VersionID 互斥 —— 给了图就是这一次 Run 自己的
 	// 快照，不进控制面目录。scope 由 apply 阶段按任务所在 root 填上。
-	Graph  *WorkflowDefinition `json:"graph,omitempty"`
-	Reason string              `json:"reason,omitempty"`
+	Graph *WorkflowDefinition `json:"graph,omitempty"`
+	// Patch 只对 patch_run 有意义：对当前 Run 快照的 typed patch。工具在当轮
+	// 展开成完整节点并校验，apply 阶段直接落库（revision CAS + frozen 检查）。
+	Patch  *WorkflowPatch `json:"patch,omitempty"`
+	Reason string         `json:"reason,omitempty"`
 	// Summary 是 complete_task 写给用户看的结果一句话（≤500 字节）。
 	Summary string `json:"summary,omitempty"`
 	// Severity 只对 notify_user 有意义：这条提醒的紧急程度（info/warning/error）。

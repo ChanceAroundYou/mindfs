@@ -71,6 +71,50 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	return ErrRunConflict
 }
 
+// PatchWorkflowRunForRouter 直接把 Router 的 typed patch 落到当前 Run 快照。
+// 历史节点由存储层冻结检查负责；revision 冲突时用补丁后置条件判定是否为
+// 「写成功了但游标没推进」的重放，避免同一条决策被改成冲突或重复改图。
+func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
+	if s == nil {
+		return errors.New("kanban service not configured")
+	}
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	if isTerminalStatus(task.Status) {
+		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+	}
+	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	if err != nil {
+		return err
+	}
+	if !found || run == nil {
+		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+	}
+	if strings.TrimSpace(runID) == "" || run.ID != strings.TrimSpace(runID) {
+		return fmt.Errorf("%w: run %s is not the current run", ErrWorkflowNodeRunNotActionable, runID)
+	}
+	if err := validateRouterPatchNodeProfiles(run.Graph, patch); err != nil {
+		return err
+	}
+	if _, _, err := store.ApplyWorkflowRunPatch(ctx, task.ID, run.ID, baseRevision, patch); err != nil {
+		if errors.Is(err, ErrRunConflict) {
+			fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+			if loadErr == nil && WorkflowPatchSatisfied(fresh.Graph, patch) {
+				log.Printf("[kanban/router] patch replay already satisfied task=%s run=%s reason=%q", task.ID, run.ID, reason)
+				return nil
+			}
+		}
+		return err
+	}
+	log.Printf("[kanban/router] run patched task=%s run=%s ops=%d reason=%q", task.ID, run.ID, len(patch.Operations), reason)
+	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_patch_run"); err != nil {
+		log.Printf("[kanban/router] wake after patch failed task=%s run=%s err=%v", task.ID, run.ID, err)
+	}
+	return nil
+}
+
 // SkipWorkflowNodeForRouter 跳过一个还没跑过的节点：写一行 skipped、投影同步
 // 收尾，然后唤醒 driver 让下游继续（与条件节点未选中时的跳过语义一致）。
 func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error {

@@ -122,6 +122,9 @@ type RouterBriefNode struct {
 
 type RouterBriefRun struct {
 	ID string `json:"id"`
+	// Revision 是 Run 快照的 CAS revision；patch_run 必须原样带回，否则会被
+	// 当成 stale 写入拒绝。
+	Revision int `json:"revision"`
 	// Outcome 是**这一轮 Run 自己的结果**（success/fail/waiting_user/running/
 	// pending/cancelled），与 task.status 是两个事实：一轮跑失败后任务仍停在
 	// waiting_user 等用户审核，只读 task.status 会把「失败」读成「待人处理」。

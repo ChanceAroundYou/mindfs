@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,9 @@ import (
 type ActivityNodeAdmin interface {
 	SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error
 	SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error
+	// PatchWorkflowRunForRouter 直接修改当前 Run 的未触发子图。revision CAS
+	// 冲突时，若补丁后置条件已经成立则视为成功（重放安全）。
+	PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error
 }
 
 // SetNodeAdmin 装配节点级管理端口。装配期调用一次。
@@ -53,6 +57,30 @@ func (s *ActivityService) applyRouteSkipNode(ctx context.Context, decision *Rout
 	}
 	return s.recordNodeAdminNote(ctx, decision, task, "route-skip:"+decision.ID+":"+strconv.Itoa(action.Seq),
 		"已跳过节点「"+nodeID+"」，下游继续执行。")
+}
+
+func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.nodeAdmin == nil {
+		return errors.New("patch_run is not available: node admin not configured")
+	}
+	if action.Patch == nil || len(action.Patch.Operations) == 0 {
+		return errors.New("patch_run: patch required")
+	}
+	if strings.TrimSpace(action.RunID) == "" {
+		return errors.New("patch_run: run_id required")
+	}
+	baseRevision, err := strconv.Atoi(strings.TrimSpace(action.Patch.BaseRevision))
+	if err != nil {
+		return errors.New("patch_run: base_revision must be the run revision integer")
+	}
+	if err := s.nodeAdmin.PatchWorkflowRunForRouter(ctx, task.RootID, decision.TaskID, action.RunID, baseRevision, *action.Patch, action.Reason); err != nil {
+		return err
+	}
+	body := fmt.Sprintf("已直接修改运行中的 workflow（%d 个操作）", len(action.Patch.Operations))
+	if reason := strings.TrimSpace(action.Reason); reason != "" {
+		body += "：" + reason
+	}
+	return s.recordNodeAdminNote(ctx, decision, task, "route-patch:"+decision.ID+":"+strconv.Itoa(action.Seq), body)
 }
 
 // recordNodeAdminNote 落一条确定性的系统行：节点级动作改的是执行路线，用户要在
