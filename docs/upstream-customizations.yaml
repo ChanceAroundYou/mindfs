@@ -7813,7 +7813,7 @@ groups:
       - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleWorkflowDraftDelete('
       - 'server/internal/api/http_routes.go:r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)'
       - 'web/src/components/task/TaskBoardToolbar.tsx:onOpenWorkflowEditor'
-      - 'web/src/app/useAppKanbanTaskPanel.tsx:<WorkflowDraftEditor onClose='
+      - 'web/src/app/useAppKanbanTaskPanel.tsx:<WorkflowDraftEditor'
 
   # ── 任务模板功能下线（Phase 1）：看板/工作台/新建面板不再依赖模板库 ──────────
   - id: G-LJ
