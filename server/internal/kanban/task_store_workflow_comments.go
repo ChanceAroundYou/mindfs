@@ -295,6 +295,249 @@ func (s *TaskStore) BindCommentToActiveNodeRun(ctx context.Context, taskID, comm
 	}, nil
 }
 
+// DeliverActivityToActiveNodes 把一条用户留言投给显式节点集合（nodeIDs）或当前
+// 全部活动 Agent 节点（broadcast）。单目标沿用源留言的绑定；多目标时为每个目标
+// 生成一条隐藏副本 —— continue_requests 的主键（request_id = comment_id）不允许
+// 同一行绑两次。所有校验与写入在同一事务里：任一目标不合法则整体不写。
+func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, activityID string, nodeIDs []string, broadcast bool) ([]ContinueRequest, error) {
+	taskID = strings.TrimSpace(taskID)
+	activityID = strings.TrimSpace(activityID)
+	if taskID == "" || activityID == "" {
+		return nil, errors.New("task id and activity id required")
+	}
+	if broadcast && len(nodeIDs) > 0 {
+		return nil, errors.New("deliver target and broadcast are mutually exclusive")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var body, author, taskStatus, actType, role, choice, version string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT a.body, a.author, a.type, a.role, a.workflow_choice, a.workflow_version_id, t.status
+		 FROM task_activities a JOIN tasks t ON t.id=a.task_id
+		 WHERE a.task_id=? AND a.id=?`, taskID, activityID).
+		Scan(&body, &author, &actType, &role, &choice, &version, &taskStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrActivityNotFound
+		}
+		return nil, err
+	}
+	if err := routeTaskStatusError(taskStatus); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(author) == "" {
+		author = "user"
+	}
+	now := s.now().UTC().Format(time.RFC3339Nano)
+
+	var exists int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM continue_requests WHERE task_id=? AND comment_id=?`,
+		taskID, activityID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		if err := insertContinueReq(ctx, tx, taskID, activityID, ContinueRequestQueued, body, author, now); err != nil {
+			return nil, err
+		}
+		if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestQueued, "", "", now); err != nil {
+			return nil, err
+		}
+	}
+
+	// 已经广播过就只回放既有副本：重放不能因为活动节点集合变了而多出一份投递。
+	var srcStatus string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT status FROM continue_requests WHERE task_id=? AND comment_id=?`,
+		taskID, activityID).Scan(&srcStatus); err != nil {
+		return nil, err
+	}
+	if srcStatus == ContinueRequestConsumed {
+		reqs, err := fanoutRequestsTx(ctx, tx, taskID, activityID)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return reqs, nil
+	}
+
+	runID, err := workflowRunIDForTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	active, err := activeWorkflowAgentNodesTx(ctx, tx, runID)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := resolveDeliveryTargets(active, nodeIDs, broadcast)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(targets) == 1 {
+		b, err := s.bindCommentInTx(ctx, tx, taskID, activityID, targets[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		if b.Status != ContinueRequestQueued || b.NodeRunID == "" {
+			return nil, errors.New("no active agent node run to deliver to")
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return []ContinueRequest{continueRequestFromBinding(taskID, activityID, b, s.now().UTC())}, nil
+	}
+
+	reqs := make([]ContinueRequest, 0, len(targets))
+	for _, target := range targets {
+		copyID := activityID + "@fanout@" + target.ID
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO task_activities
+			 (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, hidden, created_at, updated_at)
+			 VALUES (?,?,?,?,?,?,?,?,1,?,?)`,
+			copyID, taskID, actType, author, role, body, choice, version, now, now); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO continue_requests (request_id, task_id, comment_id, status, message, author, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			copyID, taskID, copyID, ContinueRequestQueued, body, author, now, now); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE continue_requests SET node_run_id=?, session_key=?, status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
+			target.ID, target.SessionKey, ContinueRequestQueued, now, taskID, copyID); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
+			runID, target.ID, taskID, copyID); err != nil {
+			return nil, err
+		}
+		if err := upsertCommentOutbox(ctx, tx, taskID, copyID, ContinueRequestQueued, target.ID, target.SessionKey, now); err != nil {
+			return nil, err
+		}
+		reqs = append(reqs, ContinueRequest{
+			RequestID: copyID, TaskID: taskID, CommentID: copyID,
+			Status: ContinueRequestQueued, NodeRunID: target.ID, SessionKey: target.SessionKey,
+			CreatedAt: s.now().UTC(), UpdatedAt: s.now().UTC(),
+		})
+	}
+
+	// 源留言本身不再等待投递：内容已经通过副本送达全部目标。
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE continue_requests SET node_run_id='', session_key='', status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
+		ContinueRequestConsumed, now, taskID, activityID); err != nil {
+		return nil, err
+	}
+	if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestConsumed, "", "", now); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return reqs, nil
+}
+
+// resolveDeliveryTargets 在事务内的活动节点快照上解析投递目标。广播要求每个活动
+// 节点都已有会话：部分可达的广播等于静默丢消息。
+func resolveDeliveryTargets(active []NodeRun, nodeIDs []string, broadcast bool) ([]NodeRun, error) {
+	requireSession := func(n NodeRun) error {
+		if strings.TrimSpace(n.SessionKey) == "" {
+			return fmt.Errorf("%w: node %q has no session yet", ErrCommentTargetNotActive, n.NodeID)
+		}
+		return nil
+	}
+	if broadcast {
+		if len(active) == 0 {
+			return nil, ErrCommentTargetNotActive
+		}
+		for _, n := range active {
+			if err := requireSession(n); err != nil {
+				return nil, err
+			}
+		}
+		return active, nil
+	}
+	if len(nodeIDs) > 0 {
+		seen := make(map[string]struct{}, len(nodeIDs))
+		out := make([]NodeRun, 0, len(nodeIDs))
+		for _, id := range nodeIDs {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			found := false
+			for _, n := range active {
+				if n.NodeID != id {
+					continue
+				}
+				if err := requireSession(n); err != nil {
+					return nil, err
+				}
+				seen[id] = struct{}{}
+				out = append(out, n)
+				found = true
+				break
+			}
+			if !found {
+				return nil, fmt.Errorf("%w: node %q", ErrCommentTargetNotActive, id)
+			}
+		}
+		if len(out) == 0 {
+			return nil, ErrCommentTargetNotActive
+		}
+		return out, nil
+	}
+	if len(active) != 1 {
+		return nil, fmt.Errorf("%w: %d active agent nodes, deliver needs node_id or broadcast", ErrCommentTargetNotActive, len(active))
+	}
+	if err := requireSession(active[0]); err != nil {
+		return nil, err
+	}
+	return active[:1], nil
+}
+
+func continueRequestFromBinding(taskID, commentID string, b workflowCommentBinding, now time.Time) ContinueRequest {
+	return ContinueRequest{
+		RequestID: commentID, TaskID: taskID, CommentID: commentID,
+		Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey,
+		CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func fanoutRequestsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string) ([]ContinueRequest, error) {
+	prefix := activityID + "@fanout@"
+	rows, err := tx.QueryContext(ctx,
+		`SELECT request_id, task_id, comment_id, status, node_run_id, session_key, created_at, updated_at
+		 FROM continue_requests WHERE task_id=? AND substr(comment_id, 1, ?)=? ORDER BY rowid`,
+		taskID, len(prefix), prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ContinueRequest
+	for rows.Next() {
+		var req ContinueRequest
+		var created, updated string
+		if err := rows.Scan(&req.RequestID, &req.TaskID, &req.CommentID, &req.Status, &req.NodeRunID, &req.SessionKey, &created, &updated); err != nil {
+			return nil, err
+		}
+		req.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		req.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+		out = append(out, req)
+	}
+	return out, rows.Err()
+}
+
 // DeliverActivityToActiveNodeRun 把一条已落库的用户留言作为「运行中补充消息」
 // 交给当前唯一的活动 Agent NodeRun。route 模式的 deliver_to_active_run 用它：
 // continue_requests 与 outbox 在同一事务内写好，绑定按 D3 冻结；回复会出现在

@@ -14,8 +14,9 @@ import (
 // 中途注入的回执预算。steer 是「顺手提前送」，慢到这个程度时就退回节点收尾投递。
 const workflowCommentSteerTimeout = 10 * time.Second
 
-// applyRouteDeliver 把用户留言绑到当前唯一的活动 Agent NodeRun，并隐藏占位
-// 回复：答复会出现在节点会话里，任务对话流不需要一条空洞的「已转交」。
+// applyRouteDeliver 把用户留言交给活动 Agent NodeRun：显式 node_id 只投一个，
+// broadcast 投给全部（每个目标一条隐藏副本），都不写只兼容恰好一个活动节点。
+// 节点会话里的答复就是回执，任务对话流里的占位回复会被隐藏。
 func (s *ActivityService) applyRouteDeliver(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -24,13 +25,30 @@ func (s *ActivityService) applyRouteDeliver(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
-	// 校验阶段已经保证这里最多一个活动执行；没有活动节点时 give up，
-	// 让决策落 failed 而不是把留言静默留在 pending_phase。
-	req, err := s.tasks.DeliverActivityToActiveNodeRun(ctx, task.ID, userAct.ID, "")
-	if err != nil {
-		return err
+	// 校验阶段已经保证目标合法；没有活动节点时 give up，让决策落 failed 而不是
+	// 把留言静默留在 pending_phase。广播/显式目标走同一入口，由 store 在一个事务
+	// 里完成全体校验与写入。
+	var reqs []ContinueRequest
+	if action.Broadcast || strings.TrimSpace(action.NodeID) != "" {
+		var nodeIDs []string
+		if !action.Broadcast {
+			nodeIDs = []string{strings.TrimSpace(action.NodeID)}
+		}
+		delivered, err := s.tasks.DeliverActivityToActiveNodes(ctx, task.ID, userAct.ID, nodeIDs, action.Broadcast)
+		if err != nil {
+			return err
+		}
+		reqs = delivered
+	} else {
+		req, err := s.tasks.DeliverActivityToActiveNodeRun(ctx, task.ID, userAct.ID, "")
+		if err != nil {
+			return err
+		}
+		reqs = []ContinueRequest{req}
 	}
-	s.trySteerComment(ctx, task, userAct, req)
+	for _, req := range reqs {
+		s.trySteerComment(ctx, task, req.CommentID, userAct.Body, req)
+	}
 	if err := s.hideRouteActivity(ctx, state, nil, "delivered"); err != nil {
 		return err
 	}
@@ -46,12 +64,13 @@ func (s *ActivityService) applyRouteDeliver(
 //   - confirmed/sent：状态离开 open 队列，节点收尾不会再投一次。
 //   - rejected：保持 queued，走既有 FIFO。
 //   - unknown/传输错误：结果不可判定，永不自动重放，落一张可见的未送达卡片。
-func (s *ActivityService) trySteerComment(ctx context.Context, task Task, userAct *TaskActivity, req ContinueRequest) {
+func (s *ActivityService) trySteerComment(ctx context.Context, task Task, commentID, body string, req ContinueRequest) {
 	if s == nil || s.commentSteerer == nil || strings.TrimSpace(req.SessionKey) == "" {
 		return
 	}
-	body := strings.TrimSpace(userAct.Body)
-	if body == "" {
+	commentID = strings.TrimSpace(commentID)
+	body = strings.TrimSpace(body)
+	if commentID == "" || body == "" {
 		return
 	}
 	steerCtx, cancel := context.WithTimeout(ctx, workflowCommentSteerTimeout)
@@ -68,15 +87,15 @@ func (s *ActivityService) trySteerComment(ctx context.Context, task Task, userAc
 	}
 	switch receipt {
 	case WorkflowSteerConfirmed:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxSteerConfirmed, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerConfirmed, req.NodeRunID, req.SessionKey)
 	case WorkflowSteerSent:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxSteerSent, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerSent, req.NodeRunID, req.SessionKey)
 	case WorkflowSteerRejected:
 		// 适配器不支持中途注入：保留 queued，节点收尾按 FIFO 投递。
 	default:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, userAct.ID, OutboxUnknown, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxUnknown, req.NodeRunID, req.SessionKey)
 		_, _ = s.tasks.AppendTaskActivity(ctx, TaskActivity{
-			ID:        "wf:comment:" + userAct.ID + ":steer-unknown",
+			ID:        "wf:comment:" + commentID + ":steer-unknown",
 			TaskID:    task.ID,
 			Type:      ActivityTypeAttention,
 			Author:    "system",
