@@ -12396,7 +12396,7 @@ groups:
       - 'server/internal/kanban/router_tools_inspect.go:func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (string, error) {'
       - 'server/internal/kanban/router_types.go:RouterActionSetNodeModel RouterActionKind = "set_node_model"'
       - 'server/internal/kanban/router_types.go:RouterActionSkipNode     RouterActionKind = "skip_node"'
-      - 'server/internal/kanban/router_prompt.md:20. **节点级管理（`router_set_node_model` / `router_skip_node`）**'
+      - 'server/internal/kanban/router_prompt.md:20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_patch_run`）**'
 
   - id: G-PE
     title: Super agent 自设计 workflow W3：临时图直接跑（不进目录）+ 固化分两档（项目级新条目免批、全局/改已有需人批准）+ 模型档并入 workflow（节点 > workflow 默认 > harness 全局）
@@ -12487,7 +12487,7 @@ groups:
       - 'server/internal/kanban/workflow_publish.go:	fillDefaultNodeAgent(graph.Nodes)'
       - 'server/internal/kanban/activity_route_workflow_publish.go:		fillDefaultNodeAgent(req.Graph.Nodes)'
       - 'server/internal/kanban/router_workflow_graph.go:func inlineGraphEdgeCount(graph WorkflowDefinition) int {'
-      - 'server/internal/kanban/router_types.go:	Graph  *WorkflowDefinition `json:"graph,omitempty"`'
+      - 'server/internal/kanban/router_types.go:	Graph *WorkflowDefinition `json:"graph,omitempty"`'
       - 'server/internal/kanban/router_tools_specs.go:func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools.go:				if _, err := sanitizeRouterGraph(action.Graph); err != nil {'
       - 'server/internal/kanban/activity_route_reply.go:func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task Task, action RouterAction) (WorkflowVersion, error) {'
@@ -23036,12 +23036,15 @@ groups:
       - server/internal/api/http_workflow_authoring.go
       - server/internal/api/http_workflows_task.go
       - server/internal/api/http_workflow_run_edit_test.go
+      - server/internal/api/workflow_authoring_prompt_test.go
     tests:
       - server/internal/api/http_workflow_run_edit_test.go
+      - server/internal/api/workflow_authoring_prompt_test.go
     anchors:
       - 'server/internal/api/http_workflow_agent.go:svc.WakeWorkflowRun(r.Context(), rootID, chi.URLParam(r, "id"), "run_patch")'
-      - 'server/internal/api/http_workflows_task.go:"current_revision": run.Revision'
+      - 'server/internal/api/http_workflows_task.go:payload["current_revision"] = run.Revision'
       - 'server/internal/api/http_workflow_run_edit_test.go:func TestWorkflowRunEditWakesDriverForAddedNode(t *testing.T) {'
+      - 'server/internal/api/http_workflow_authoring.go:"To add, update, or remove something inside a Loop, set parent_id to that Loop node''s id on the operation.",'
 
   - id: G-YC
     title: "WIP — 待填写（scope-id claim 占位）"
