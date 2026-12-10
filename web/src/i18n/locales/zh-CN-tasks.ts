@@ -130,8 +130,8 @@ export const zhCNTasks = {
   "task.runView.graphUnavailable": "这一轮没有图快照，只能看时间线",
   "task.runView.nodePending": "该节点尚未执行",
   "task.runView.selectNode": "点击节点查看详情",
-  // 一轮的状态一律带「本轮」前缀：任务可以有多轮，也可能在会话里被继续推进到完成，
-  // 一轮的 cancelled/unknown 不是任务级失败。
+  // 轮状态只给结论，不带「本轮」前缀：任务可以有多轮，也可能在会话里被继续推进到
+  // 完成，一轮的 cancelled/unknown 不是任务级失败。上下文由运行视图的轮标题承担。
   "task.runView.roundStatus.success": "完成",
   "task.runView.roundStatus.running": "进行中",
   "task.runView.roundStatus.waiting": "等待处理",
