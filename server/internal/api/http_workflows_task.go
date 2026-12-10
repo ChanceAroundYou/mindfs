@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -60,7 +61,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunGet(w http.ResponseWriter, r *http.Re
 }
 
 func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.Request) {
-	_, store, _, ok := h.taskWorkflowStore(w, r)
+	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return
 	}
@@ -72,19 +73,27 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
 		return
 	}
-	engine, err := store.TaskEngine(r.Context(), chi.URLParam(r, "id"))
+	taskID := chi.URLParam(r, "id")
+	engine, err := store.TaskEngine(r.Context(), taskID)
 	if err != nil || engine.Engine != kanban.EngineWorkflow {
 		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
 		return
 	}
 	err = store.EditWorkflowRunGraph(r.Context(), engine.WorkflowRunID, req.Revision, req.Graph)
 	if errors.Is(err, kanban.ErrRunConflict) || errors.Is(err, kanban.ErrFrozenNodeEdit) {
-		respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		payload := map[string]any{"error": err.Error()}
+		if run, readErr := store.WorkflowRunByID(r.Context(), engine.WorkflowRunID); readErr == nil {
+			payload["current_revision"] = run.Revision
+		}
+		respondJSON(w, http.StatusConflict, payload)
 		return
 	}
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return
+	}
+	if err := svc.WakeWorkflowRun(r.Context(), rootID, taskID, "run_graph_edit"); err != nil {
+		log.Printf("[workflow-run] wake after graph edit failed: %v", err)
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

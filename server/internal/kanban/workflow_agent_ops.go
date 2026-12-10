@@ -27,6 +27,10 @@ type WorkflowPatchOperation struct {
 	Node   *WorkflowNode `json:"node,omitempty"`
 	NodeID string        `json:"node_id,omitempty"`
 	Edge   *WorkflowEdge `json:"edge,omitempty"`
+	// ParentID scopes an operation to one loop's inner graph. Empty targets the
+	// top-level graph. Inner operations are only allowed while the loop container
+	// itself is still untriggered (no NodeRun and no non-pending state).
+	ParentID string `json:"parent_id,omitempty"`
 }
 
 type WorkflowPatch struct {
@@ -60,6 +64,7 @@ func (e *WorkflowPatchError) Unwrap() error { return ErrWorkflowPatchInvalid }
 type WorkflowDiffOperation struct {
 	OperationID string        `json:"operation_id"`
 	Op          string        `json:"op"`
+	ParentID    string        `json:"parent_id,omitempty"`
 	NodeID      string        `json:"node_id,omitempty"`
 	Edge        *WorkflowEdge `json:"edge,omitempty"`
 	Before      *WorkflowNode `json:"before,omitempty"`
@@ -143,20 +148,143 @@ func ApplyWorkflowPatchToGraph(base WorkflowDefinition, patch WorkflowPatch, fro
 }
 
 func applyWorkflowPatchOperation(graph *WorkflowDefinition, diff *WorkflowDiff, opID string, op WorkflowPatchOperation, frozen map[string]bool) (bool, []WorkflowPatchIssue) {
+	scope, commit, issue := patchOperationScope(graph, op.ParentID, frozen, opID)
+	if issue != nil {
+		return false, []WorkflowPatchIssue{*issue}
+	}
+	diffStart := len(diff.Operations)
+	var changed bool
+	var issues []WorkflowPatchIssue
 	switch op.Op {
 	case "add_node":
-		return patchAddNode(graph, diff, opID, op, frozen)
+		changed, issues = patchAddNode(scope, diff, opID, op, frozen)
 	case "update_future_node":
-		return patchUpdateNode(graph, diff, opID, op, frozen)
+		changed, issues = patchUpdateNode(scope, diff, opID, op, frozen)
 	case "remove_future_node":
-		return patchRemoveNode(graph, diff, opID, op, frozen)
+		changed, issues = patchRemoveNode(scope, diff, opID, op, frozen)
 	case "add_edge":
-		return patchAddEdge(graph, diff, opID, op, frozen)
+		changed, issues = patchAddEdge(scope, diff, opID, op, frozen)
 	case "remove_future_edge":
-		return patchRemoveEdge(graph, diff, opID, op, frozen)
+		changed, issues = patchRemoveEdge(scope, diff, opID, op, frozen)
 	default:
 		return false, []WorkflowPatchIssue{{OperationID: opID, Field: "op", Message: fmt.Sprintf("unknown operation %q", op.Op)}}
 	}
+	if len(issues) == 0 && changed {
+		if commit != nil {
+			commit()
+		}
+		parentID := strings.TrimSpace(op.ParentID)
+		for i := diffStart; i < len(diff.Operations); i++ {
+			diff.Operations[i].ParentID = parentID
+		}
+	}
+	return changed, issues
+}
+
+// WorkflowPatchSatisfied reports whether every operation's postcondition
+// already holds on graph. It is the replay check used when a run revision moved
+// past the action's base revision: a crash after the DB write but before the
+// decision cursor advanced must not turn into "patch again" or "conflict".
+//
+// Ops are judged independently and in the same whole-node semantic as apply:
+// add/update require the node to exist with the exact desired content; remove
+// requires absence; edges likewise. Patches that both remove and re-add the same
+// id cannot be judged this way, so callers should emit minimal, idempotent ops.
+func WorkflowPatchSatisfied(graph WorkflowDefinition, patch WorkflowPatch) bool {
+	if len(patch.Operations) == 0 {
+		return false
+	}
+	for _, op := range patch.Operations {
+		scope, _, issue := patchOperationScope(&graph, op.ParentID, nil, op.ID)
+		if issue != nil {
+			return false
+		}
+		switch op.Op {
+		case "add_node", "update_future_node":
+			if op.Node == nil {
+				return false
+			}
+			existing, ok := scope.node(op.Node.ID)
+			if !ok || !workflowNodeJSONEqual(existing, *op.Node) {
+				return false
+			}
+		case "remove_future_node":
+			id := strings.TrimSpace(op.NodeID)
+			if id == "" && op.Node != nil {
+				id = strings.TrimSpace(op.Node.ID)
+			}
+			if _, ok := scope.node(id); ok {
+				return false
+			}
+		case "add_edge":
+			if op.Edge == nil || !workflowEdgePresent(scope.Edges, *op.Edge) {
+				return false
+			}
+		case "remove_future_edge":
+			if op.Edge == nil || workflowEdgePresent(scope.Edges, *op.Edge) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func workflowNodeJSONEqual(a, b WorkflowNode) bool {
+	left := cloneWorkflowNode(a)
+	right := cloneWorkflowNode(b)
+	lb, err := json.Marshal(left)
+	if err != nil {
+		return false
+	}
+	rb, err := json.Marshal(right)
+	if err != nil {
+		return false
+	}
+	return string(lb) == string(rb)
+}
+
+func workflowEdgePresent(edges []WorkflowEdge, target WorkflowEdge) bool {
+	for _, e := range edges {
+		if e == target {
+			return true
+		}
+	}
+	return false
+}
+
+func patchOperationScope(graph *WorkflowDefinition, parentID string, frozen map[string]bool, opID string) (*WorkflowDefinition, func(), *WorkflowPatchIssue) {
+	parentID = strings.TrimSpace(parentID)
+	if parentID == "" {
+		return graph, nil, nil
+	}
+	for i := range graph.Nodes {
+		if graph.Nodes[i].ID != parentID {
+			continue
+		}
+		if graph.Nodes[i].Kind != NodeKindLoop {
+			return nil, nil, &WorkflowPatchIssue{OperationID: opID, Field: "parent_id", Message: fmt.Sprintf("node %q is a %s, not a loop", parentID, graph.Nodes[i].Kind)}
+		}
+		if frozen[parentID] {
+			return nil, nil, &WorkflowPatchIssue{OperationID: opID, Field: "parent_id", Message: fmt.Sprintf("loop %q is frozen: it already started an iteration", parentID)}
+		}
+		inner, err := workflowLoopGraph(graph.Nodes[i])
+		if err != nil {
+			return nil, nil, &WorkflowPatchIssue{OperationID: opID, Field: "parent_id", Message: err.Error()}
+		}
+		idx := i
+		commit := func() {
+			params := make(map[string]any, len(graph.Nodes[idx].Params)+1)
+			for k, v := range graph.Nodes[idx].Params {
+				params[k] = v
+			}
+			params["graph"] = inner
+			graph.Nodes[idx].Params = params
+		}
+		return &inner, commit, nil
+	}
+	return nil, nil, &WorkflowPatchIssue{OperationID: opID, Field: "parent_id", Message: fmt.Sprintf("loop %q not found", parentID)}
 }
 
 func patchAddNode(graph *WorkflowDefinition, diff *WorkflowDiff, opID string, op WorkflowPatchOperation, frozen map[string]bool) (bool, []WorkflowPatchIssue) {

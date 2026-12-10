@@ -130,6 +130,7 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 	cards, truncated := briefNodeCards(run, nodeRuns)
 	return &RouterBriefRun{
 		ID:                 run.ID,
+		Revision:           run.Revision,
 		Outcome:            ProjectStatusFromRun(&projected),
 		Status:             briefTaskStatus(run, task),
 		Version:            run.Version,

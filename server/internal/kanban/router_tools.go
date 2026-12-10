@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -326,6 +327,19 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionSkipNode:
 			if err := validateNodeAdminAction(brief, action); err != nil {
 				return err
+			}
+		case RouterActionPatchRun:
+			if brief == nil || brief.LatestRun == nil {
+				return errors.New("patch_run requires a current run")
+			}
+			if strings.TrimSpace(action.RunID) == "" || action.RunID != brief.LatestRun.ID {
+				return fmt.Errorf("patch_run run_id %q does not match the current run %q", action.RunID, brief.LatestRun.ID)
+			}
+			if action.Patch == nil || len(action.Patch.Operations) == 0 {
+				return errors.New("patch_run requires a non-empty patch")
+			}
+			if _, err := strconv.Atoi(strings.TrimSpace(action.Patch.BaseRevision)); err != nil {
+				return errors.New("patch_run base_revision must be the run revision integer")
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:

@@ -98,7 +98,7 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 // untriggered future subgraph may be proposed, and frozen history is checked by
 // the same engine the apply path uses.
 func (h *HTTPHandler) handleTaskWorkflowRunAuthoringProposal(w http.ResponseWriter, r *http.Request) {
-	store, runID, ok := h.taskWorkflowRunTarget(w, r)
+	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
 	if !ok {
 		return
 	}
@@ -338,6 +338,7 @@ func buildWorkflowAuthoringPrompt(scope, revision string, graph kanban.WorkflowD
 		"Allowed operations: add_node, update_future_node, remove_future_node, add_edge, remove_future_edge.",
 		"Operation ids must be unique. Keep the graph valid: every edge endpoint must exist.",
 		"Loop nodes use params.max_iterations (1-20), params.exit_expression, and params.graph.",
+		"To add, update, or remove something inside a Loop, set parent_id to that Loop node's id on the operation.",
 		"Nested Loop nodes and human_gate nodes inside a Loop are not supported.",
 		// 让生成的图真的能把上游结果交给下游：{previous_output} 在运行时替换成
 		// 直接上游节点的产出；{previous_input} 才是触发这一轮的用户留言。

@@ -262,6 +262,7 @@ func TestValidateRouterActionsRejectsRunningNodeCard(t *testing.T) {
 type stubNodeAdmin struct {
 	modelCalls []string
 	skipCalls  []string
+	patchCalls []string
 }
 
 func (s *stubNodeAdmin) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error {
@@ -271,6 +272,11 @@ func (s *stubNodeAdmin) SetWorkflowNodeModelForRouter(ctx context.Context, rootI
 
 func (s *stubNodeAdmin) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error {
 	s.skipCalls = append(s.skipCalls, taskID+"/"+nodeID)
+	return nil
+}
+
+func (s *stubNodeAdmin) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
+	s.patchCalls = append(s.patchCalls, taskID+"/"+runID)
 	return nil
 }
 
