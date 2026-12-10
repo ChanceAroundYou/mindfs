@@ -58,7 +58,11 @@ test("run group shows workflow identity and the node-level execution graph", () 
 
   assert.match(html, /并行审查/, "workflow name must be visible");
   assert.match(html, /v2/, "published revision must be visible");
-  assert.ok(html.includes(translateNow("task.runView.source.published")), "published source must be visible");
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runView.source.published")),
+    "nearly every round is published; the chip repeated on every round is noise",
+  );
   assert.ok(
     html.includes(translateNow("task.runView.roundStatus.running")),
     "round status must be visible and round-scoped",
@@ -185,7 +189,11 @@ test("workflow identity falls back to the version id when the backend does not s
 
   assert.match(html, />mesh</, "workflow id is readable after stripping the generic prefix");
   assert.match(html, /v3/);
-  assert.ok(html.includes(translateNow("task.runView.source.published")), "a version id means published");
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runView.source.published")),
+    "the version id already means published; no chip needed",
+  );
   assert.doesNotMatch(html, new RegExp(translateNow("task.runView.unknownWorkflow")));
 });
 
@@ -258,6 +266,64 @@ test("collapsed run group keeps the header and hides its content", () => {
   assert.ok(
     html.includes(translateNow("task.runView.summary", { done: 2, total: 4 })),
     "the one-line progress summary is still readable while collapsed",
+  );
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runView.parallel", { n: 2 })),
+    "parallel width is a structure detail; it belongs to the expanded graph, not the collapsed row",
+  );
+});
+
+// 收起态的摘要行是逐轮扫读用的：状态已经说明结果，就别再重复「N/N 节点完成」，
+// 跨小时的耗时收敛到小时，不再给分钟。
+test("collapsed rounds keep the summary line down to outcome and rough duration", () => {
+  const html = renderGroup(
+    {
+      run: {
+        id: "run-tight",
+        task_id: "task-1",
+        version: "workflow-new-feature:v1",
+        workflow_name: "新功能开发",
+        graph: diamondGraph,
+        node_states: { a: "success", b: "success", c: "success", d: "success" },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T06:01:00Z",
+      },
+      nodeRuns: [
+        {
+          id: "nr-tight",
+          run_id: "run-tight",
+          node_id: "a",
+          attempt: 1,
+          status: "success",
+          started_at: "2026-01-01T00:00:00Z",
+          finished_at: "2026-01-01T06:01:00Z",
+        },
+      ],
+      nodeNames: {},
+      nodeKinds: {},
+      round: 1,
+    },
+    { expanded: false, onToggleExpanded: () => {} },
+  );
+
+  assert.ok(
+    html.includes(translateNow("task.runView.roundStatus.success")),
+    "the round outcome stays visible",
+  );
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runView.summary", { done: 4, total: 4 })),
+    "a finished round must not repeat its own status as a node count",
+  );
+  assert.ok(
+    html.includes(translateNow("task.runTimeline.durationHoursOnly", { h: 6 })),
+    "the collapsed row only needs the order of magnitude: 6 小时, not 6 小时 1 分",
+  );
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runTimeline.durationHours", { h: 6, m: 1 })),
+    "minutes are not worth showing until the round is expanded",
   );
 });
 

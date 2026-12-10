@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
-import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
+import { formatNodeRunDuration, formatRunSummaryDuration, nodeRunStatusColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
   runAggregateStatus,
@@ -68,12 +68,26 @@ export function RunGroupView({
   const workflowID = (run.workflow_id ?? "").trim() || identity.id;
   const source = (run.workflow_source ?? "").trim() || identity.source;
   const durationMs = runDurationMs(run, nodeRuns);
-  const durationText = durationMs === null ? "" : formatNodeRunDuration(durationMs, t);
+  const durationText =
+    durationMs === null
+      ? ""
+      : expanded
+        ? formatNodeRunDuration(durationMs, t)
+        : formatRunSummaryDuration(durationMs, t);
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
   const taskDone = taskStatus === "success" || taskStatus === "approved";
   const roundUnfinished =
     status === "fail" || status === "cancelled" || status === "unknown" || status === "pending";
+  // 收起态的一行摘要只回答「这一轮成了没有、跑了多久」：状态标签已经说明了
+  // 结果，成功的轮次不再重复「N/N 节点完成」；并行宽度是展开后看图才关心的
+  // 结构信息，未走完的轮次则要留下进度。
+  const showProgress = total > 0 && (expanded || (status !== "success" && status !== "pending"));
+  const metaParts: string[] = [];
+  if (showProgress) metaParts.push(t("task.runView.summary", { done, total }));
+  if (expanded && parallelism > 1) metaParts.push(t("task.runView.parallel", { n: parallelism }));
+  if (durationText) metaParts.push(durationText);
+  const metaText = metaParts.join(" · ");
 
   return (
     <div data-testid={`run-group-${run.id}`} style={containerStyle}>
@@ -97,19 +111,14 @@ export function RunGroupView({
           {workflowName(run.workflow_name, workflowID, source, t)}
         </span>
         {version ? <span style={chipStyle}>{version}</span> : null}
-        {source === "published" ? (
-          <span style={chipStyle}>{t("task.runView.source.published")}</span>
-        ) : null}
         <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
           {statusLabel}
         </span>
       </button>
 
-      <div style={metaStyle}>
-        {total > 0 ? t("task.runView.summary", { done, total }) : null}
-        {parallelism > 1 ? ` · ${t("task.runView.parallel", { n: parallelism })}` : null}
-        {durationText ? ` · ${durationText}` : null}
-      </div>
+      {metaText ? (
+        <div style={metaStyle}>{metaText}</div>
+      ) : null}
 
       {expanded ? (
         <>

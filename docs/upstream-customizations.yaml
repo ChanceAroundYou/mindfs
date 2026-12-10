@@ -7684,8 +7684,8 @@ groups:
   - id: G-KY
     title: 运行视图入口 RunViewEntry：挂在对话流之后，仅 workflow 引擎任务可见；按工作流轮级展开/收起
     kind: feature
-    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起但仍显示工作流名、版本、状态与一行进度摘要，点标题即可逐轮展开/收起。展开态只留判断需要的信息：耗时按秒/分/小时收敛（分钟级不再带秒，小时级给「N 小时 M 分」、整点只给小时），节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
-    why: "约定六件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态/一行摘要）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥展开态是给人判断「这一轮做了什么」用的：耗时统一走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟），节点卡片的类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
+    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起但仍显示工作流名、版本、状态与一行摘要，点标题即可逐轮展开/收起。收起态的行是逐轮扫读用的：完成的轮次只留「状态 + 耗时量级」（如「本轮完成 · 6 小时」），不重复节点计数；没走完的轮次才补进度（如「8/16 节点完成 · 11 小时」）；并行宽度与「已发布」标签不上收起行。展开态只留判断需要的信息：耗时按秒/分/小时收敛（分钟级不再带秒，小时级给「N 小时 M 分」、整点只给小时），节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
+    why: "约定七件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥收起态的摘要行只回答「成了没有、量级多久」：成功/待运行轮次不重复「N/N 节点完成」（状态标签已经说过），进度只留给未走完的轮次；耗时走 formatRunSummaryDuration，跨小时一律收敛到整小时；并行宽度留在展开后的图里；「已发布」是绝大多数轮次的默认值，不再逐轮贴标签。⑦展开态是给人判断「这一轮做了什么」用的：耗时统一走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟），节点卡片的类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
     boundary: "只做只读运行视图入口与 run/node-run 读取出口；不做画布编辑；节点执行器由工作流 runtime 另行负责（G-KV 等）。"
     files:
       - web/src/components/task/RunViewEntry.tsx
@@ -7734,6 +7734,7 @@ groups:
       - 'web/src/components/task/RunGroupView.tsx:aria-expanded={expanded}'
       - 'web/src/components/task/runTimelineModel.ts:export function isRunGroupExpanded('
       - 'web/src/components/task/runTimelineModel.ts:export function formatNodeRunDuration('
+      - 'web/src/components/task/runTimelineModel.ts:export function formatRunSummaryDuration('
       - 'web/src/components/task/RunGraphView.tsx:node.kind !== "agent"'
       - 'web/src/components/task/useRunViewEntry.ts:engine?.engine === "workflow"'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns('

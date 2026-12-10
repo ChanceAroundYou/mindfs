@@ -4,7 +4,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { RunTimeline } from "../src/components/task/RunTimeline.tsx";
-import { nodeRunDurationMs, formatNodeRunDuration } from "../src/components/task/runTimelineModel.ts";
+import { nodeRunDurationMs, formatNodeRunDuration, formatRunSummaryDuration } from "../src/components/task/runTimelineModel.ts";
 
 function renderTimeline(props) {
   return renderToString(
@@ -168,4 +168,15 @@ test("formatNodeRunDuration collapses seconds and folds long runs into hours", (
   assert.equal(formatNodeRunDuration(125_000, t), `task.runTimeline.durationMinutes:{"m":2}`);
   assert.equal(formatNodeRunDuration(3_600_000, t), `task.runTimeline.durationHoursOnly:{"h":1}`);
   assert.equal(formatNodeRunDuration(3_900_000, t), `task.runTimeline.durationHours:{"h":1,"m":5}`);
+});
+
+test("the collapsed round summary only needs the order of magnitude", () => {
+  const t = (key, params) => `${key}:${JSON.stringify(params ?? null)}`;
+  assert.equal(formatRunSummaryDuration(42_000, t), `task.runTimeline.durationSeconds:{"n":42}`);
+  assert.equal(formatRunSummaryDuration(3_599_000, t), `task.runTimeline.durationMinutes:{"m":59}`);
+  assert.equal(
+    formatRunSummaryDuration(3_660_000, t),
+    `task.runTimeline.durationHoursOnly:{"h":1}`,
+    "1 小时 1 分 reads as 1 小时 while collapsed",
+  );
 });
