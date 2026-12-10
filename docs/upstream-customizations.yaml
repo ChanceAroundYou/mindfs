@@ -17060,7 +17060,7 @@ groups:
       # 套壳注入的全局名与前端读取一致、注入先于导航、安装入口三处判定都被关掉。
       - web/tests/desktop-shell-install-cta.test.mjs
     anchors:
-      - 'cli/cmd/desktop.go:func desktopEntry(goos string, argCount int, desktop, serve, foreground, internalAutoStart, internalRestart, daemon bool) bool {'
+      - 'cli/cmd/desktop.go:func desktopEntry(goos string, argCount int, desktop, tray, serve, foreground, internalAutoStart, internalRestart, daemon bool) bool {'
       - 'cli/cmd/desktop.go:func (c desktopShellConfig) appURL() string {'
       - 'cli/cmd/desktop_windows.go:func runDesktopShell(cfg desktopShellConfig) error {'
       - 'cli/cmd/desktop_windows.go:func enableDpiAwareness() {'
