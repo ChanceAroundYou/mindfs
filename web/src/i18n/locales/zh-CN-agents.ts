@@ -1,6 +1,6 @@
 export const zhCNAgents = {
   "agent.defaultModel": "默认模型",
-  "agent.defaultModelDescription": "跟随该 agent 当前的默认模型",
+  "agent.defaultModelDescription": "交给 harness 自动选择；不写这条设置时才继承 workflow 默认模型",
   "agentConfig.chooseBackupAgent": "选择要备份配置的 agent",
   "agentConfig.chooseSwitchAgent": "选择要切换配置的 agent",
   "agentConfig.chooseConfigAgent": "选择 Agent 配置",

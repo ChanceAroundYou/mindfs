@@ -1,6 +1,6 @@
 export const enUSAgents = {
   "agent.defaultModel": "Default model",
-  "agent.defaultModelDescription": "Follow this Agent's current default model",
+  "agent.defaultModelDescription": "Let the harness pick its default; only an unset model inherits the workflow default",
   "agentConfig.chooseBackupAgent": "Choose an agent to back up config",
   "agentConfig.chooseSwitchAgent": "Choose an agent to switch config",
   "agentConfig.chooseConfigAgent": "Choose Agent config",

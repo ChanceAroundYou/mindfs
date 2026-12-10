@@ -22,6 +22,8 @@ import {
   type WorkflowNodeKind,
 } from "../../../shared/workflowModel";
 import { flowEdges, flowNodes, graphFrom } from "./flowGraph";
+import { AgentSelector } from "../../agent/AgentSelector";
+import type { AgentStatus } from "../../../shared/agentTypes";
 
 // Loop 内部图编辑器：独立子画布，但仍写回同一个 `params.graph`。
 // 只渲染内部节点，因此连线不可能跨容器；嵌套 Loop 与人工确认节点不提供入口，
@@ -31,11 +33,12 @@ const INNER_KINDS: WorkflowNodeKind[] = ["agent", "condition", "notify"];
 
 export type WorkflowLoopCanvasProps = {
   loop: WorkflowNodeDef;
+  agents?: AgentStatus[];
   onChange: (next: WorkflowNodeDef) => void;
   onBack: () => void;
 };
 
-export function WorkflowLoopCanvas({ loop, onChange, onBack }: WorkflowLoopCanvasProps) {
+export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: WorkflowLoopCanvasProps) {
   const { t } = useI18n();
   const { fitView } = useReactFlow();
   const inner = useMemo<WorkflowGraph>(() => loopInnerGraph(loop) ?? { nodes: [], edges: [] }, [loop]);
@@ -190,17 +193,39 @@ export function WorkflowLoopCanvas({ loop, onChange, onBack }: WorkflowLoopCanva
           {selected.kind === "agent" ? (
             <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
               <span>{t("task.workflowCanvas.agent")}</span>
-              <input
-                value={String(selected.params?.agent ?? "")}
-                onChange={(e) => patchSelected({ params: { ...selected.params, agent: e.target.value } })}
-                style={{ ...panelInputStyle(), flex: 1 }}
-              />
-              <span>{t("task.workflowCanvas.model")}</span>
-              <input
-                value={String(selected.params?.model ?? "")}
-                onChange={(e) => patchSelected({ params: { ...selected.params, model: e.target.value } })}
-                style={{ ...panelInputStyle(), flex: 1 }}
-              />
+              {agents.length > 0 ? (
+                <AgentSelector
+                  agent={String(selected.params?.agent ?? "claude")}
+                  model={String(selected.params?.model ?? "")}
+                  mode=""
+                  effort=""
+                  fastService=""
+                  agents={agents}
+                  compact
+                  allowDefaultModel
+                  onAgentChange={(agent, model) =>
+                    patchSelected({ params: { ...selected.params, agent, model: model || "default" } })
+                  }
+                  onModeChange={() => {}}
+                  onEffortChange={() => {}}
+                  onFastServiceChange={() => {}}
+                  onLongContextChange={() => {}}
+                />
+              ) : (
+                <>
+                  <input
+                    value={String(selected.params?.agent ?? "")}
+                    onChange={(e) => patchSelected({ params: { ...selected.params, agent: e.target.value } })}
+                    style={{ ...panelInputStyle(), flex: 1 }}
+                  />
+                  <span>{t("task.workflowCanvas.model")}</span>
+                  <input
+                    value={String(selected.params?.model ?? "")}
+                    onChange={(e) => patchSelected({ params: { ...selected.params, model: e.target.value } })}
+                    style={{ ...panelInputStyle(), flex: 1 }}
+                  />
+                </>
+              )}
             </div>
           ) : null}
           {selected.kind === "condition" ? (
