@@ -7811,7 +7811,7 @@ groups:
       - 'server/internal/api/http_workflows.go:func (h *HTTPHandler) handleWorkflowDraftDelete('
       - 'server/internal/api/http_routes.go:r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)'
       - 'web/src/components/task/TaskBoardToolbar.tsx:onOpenWorkflowEditor'
-      - 'web/src/app/useAppKanbanTaskPanel.tsx:<WorkflowDraftEditor onClose='
+      - 'web/src/app/useAppKanbanTaskPanel.tsx:<WorkflowDraftEditor'
 
   # ── 任务模板功能下线（Phase 1）：看板/工作台/新建面板不再依赖模板库 ──────────
   - id: G-LJ
@@ -23245,10 +23245,37 @@ groups:
       - 'server/internal/api/http_workflow_authoring.go:"To add, update, or remove something inside a Loop, set parent_id to that Loop node''s id on the operation.",'
 
   - id: G-YC
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "运行中 workflow 的 run 编辑前端：全屏编辑器、冻结节点只读与 revision CAS 保存"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "任务运行中无法编辑 workflow：RunView 只有时间线，用户不能增删改未触发节点。本组落地后：RunView 出现「编辑未执行节点」入口，打开全屏 run 编辑器；已触发节点（含所在 Loop 已冻结的内层节点）带锁徽章、画布不可拖/删/连线、inspector 只读；未触发节点可编辑；保存走 PUT workflow-run 的 revision CAS，409 冲突时保留本地编辑并提示服务端 current_revision，可直接重试。"
+    why: "必须保留：run 模式的写路径只有 putWorkflowRunGraph 的整数 revision CAS（草稿 API 不适用于运行中 workflow）；冻结口径由 runFrozen 客户端镜像服务端 WorkflowRun.FrozenNodeIDs（node_states 非 pending、本轮 NodeRun 的 node_id/loop_path、冻结 Loop 递归内层），丢了会让前端与服务端权威漂移、把已触发节点变得可编辑；flowGraph 的锁补丁只补状态不重建画布（重建会重置用户拖拽位置）；WorkflowRunEditorContext 是看板深处 RunViewEntry 到编辑器的唯一启动通道。合上游若丢失，用户失去运行中编辑能力，或冻结节点可被改坏正在运行的 run。"
+    files:
+      - web/src/app/useAppKanbanTaskPanel.tsx
+      - web/src/components/task/RunViewEntry.tsx
+      - web/src/components/task/WorkflowCanvas.tsx
+      - web/src/components/task/WorkflowDraftEditor.tsx
+      - web/src/components/task/WorkflowNode.tsx
+      - web/src/components/task/WorkflowNodeInspector.tsx
+      - web/src/components/task/WorkflowRunEditorContext.tsx
+      - web/src/components/task/WorkflowRunEditorView.tsx
+      - web/src/components/task/useWorkflowRunEditor.ts
+      - web/src/components/task/workflowAuthoring/WorkflowLoopCanvas.tsx
+      - web/src/components/task/workflowAuthoring/flowGraph.ts
+      - web/src/components/task/workflowAuthoring/runFrozen.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/services/task/runView.ts
+      - web/src/shared/taskComments.ts
+    tests:
+      - web/tests/workflow-canvas-locked.test.mjs
+      - web/tests/workflow-run-edit-service.test.mjs
+      - web/tests/workflow-run-editor-save.test.ts
+      - web/tests/workflow-run-editor-wiring.test.mjs
+      - web/tests/workflow-run-frozen.test.ts
+    anchors:
+      - 'web/src/components/task/workflowAuthoring/runFrozen.ts:export function workflowRunFrozenNodeIDs('
+      - 'web/src/services/task/runView.ts:export class WorkflowRunEditConflictError extends Error {'
+      - 'web/src/services/task/runView.ts:export async function putWorkflowRunGraph('
+      - 'web/src/components/task/WorkflowRunEditorContext.tsx:export function useWorkflowRunEditorLauncher(): WorkflowRunEditorLauncher | null {'
+      - 'web/src/components/task/useWorkflowRunEditor.ts:export function useWorkflowRunEditor(target: WorkflowRunEditorTarget): WorkflowRunEditor {'
+      - 'web/src/components/task/WorkflowDraftEditor.tsx:if (props.runContext) return <WorkflowRunEditorView runContext={props.runContext} onClose={props.onClose} agents={props.agents} />;'

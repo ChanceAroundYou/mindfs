@@ -6,6 +6,7 @@ import { RunGroupView } from "./RunGroupView";
 import { RunTimeline } from "./RunTimeline";
 import { isRunGroupExpanded, runHistoryGroups } from "./runTimelineModel";
 import { useRunViewEntry } from "./useRunViewEntry";
+import { useWorkflowRunEditorLauncher } from "./WorkflowRunEditorContext";
 
 // 执行详情面板：由 TaskInspectEntries 的胶囊按钮展开，本身不再画按钮。
 //
@@ -46,6 +47,8 @@ export function RunViewEntry({
   const { t } = useI18n();
   const { runId, engineReady, runs, loading, error, gateError, decidingNodeRunId, decideGate } =
     useRunViewEntry(rootId, taskId, nodeId, refreshKey, open);
+  // 看板内才有 launcher；看板外（理论到不了）不渲染 run 编辑入口。
+  const launchRunEditor = useWorkflowRunEditorLauncher();
   // 工作流级展开覆盖表：用户点过的那一条按手动值，其余按「只展开最新一轮」。
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
 
@@ -96,6 +99,17 @@ export function RunViewEntry({
 
   return (
     <div id="task-run-panel" data-testid="run-view-entry" style={panelStyle}>
+      {launchRunEditor ? (
+        <button
+          type="button"
+          data-testid="run-view-edit-untriggered"
+          onClick={() => launchRunEditor({ rootId, taskId, nodeId })}
+          style={editButtonStyle}
+          title={t("task.runView.editUntriggered")}
+        >
+          {t("task.runView.editUntriggered")}
+        </button>
+      ) : null}
       {error ? <div style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }}>{error}</div> : null}
       {gateError ? (
         <div data-testid="human-gate-error" role="alert" style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }}>
@@ -193,4 +207,15 @@ const sessionButtonStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   flexShrink: 0,
+};
+
+const editButtonStyle: React.CSSProperties = {
+  alignSelf: "flex-start",
+  border: "1px solid var(--border-color)",
+  background: "transparent",
+  borderRadius: 6,
+  padding: "3px 10px",
+  fontSize: 11,
+  cursor: "pointer",
+  color: "var(--accent-color)",
 };

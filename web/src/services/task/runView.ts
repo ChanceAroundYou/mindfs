@@ -8,6 +8,7 @@ import type {
   WorkflowRunNodeRuns,
   WorkflowRunPayload,
 } from "../../shared/taskComments";
+import type { WorkflowGraph } from "../../shared/workflowModel";
 
 export type { NodeRunPayload, TaskActivity, TaskExecutionEngine, WorkflowChoice, WorkflowRunNodeRuns, WorkflowRunPayload };
 
@@ -44,4 +45,61 @@ export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, node
     nodeRuns: Array.isArray(payload?.node_runs) ? payload.node_runs : [],
     runs: Array.isArray(payload?.runs) ? payload.runs : null,
   };
+}
+
+/**
+ * PUT /api/tasks/{id}/workflow-run 的 409：本地 revision 落后，或编辑触碰了冻结节点。
+ * current_revision 由服务端在冲突体里带上（后端并行改动）；缺失时调用方回退到重新拉取。
+ */
+export class WorkflowRunEditConflictError extends Error {
+  currentRevision?: number;
+  constructor(message: string, currentRevision?: number) {
+    super(message);
+    this.name = "WorkflowRunEditConflictError";
+    this.currentRevision = currentRevision;
+  }
+}
+
+/** 冲突体里的 current_revision（数字或数字字符串）；缺失或非法时 undefined。 */
+export function workflowRunEditConflictRevision(error: unknown): number | undefined {
+  const payload = (error as { payload?: { current_revision?: unknown } })?.payload;
+  const revision = payload?.current_revision;
+  if (typeof revision === "number" && Number.isFinite(revision)) return revision;
+  if (typeof revision === "string" && revision.trim() !== "") {
+    const parsed = Number(revision);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+/**
+ * 以 CAS 保存运行中 workflow 的图快照（run 模式编辑的唯一写路径）。
+ * revision 用 GET workflow-run 拿到的整数 revision；服务端校验 frozen 节点后整体替换。
+ */
+export async function putWorkflowRunGraph(
+  rootId: string,
+  taskId: string,
+  revision: number,
+  graph: WorkflowGraph,
+  nodeId?: string,
+): Promise<void> {
+  const params = new URLSearchParams({ root_id: rootId });
+  try {
+    await protectedJSON<{ ok?: boolean }>(
+      appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run`, params, nodeId),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision, graph }),
+      },
+    );
+  } catch (error) {
+    if ((error as { status?: number })?.status === 409) {
+      throw new WorkflowRunEditConflictError(
+        error instanceof Error ? error.message : "workflow run revision conflict",
+        workflowRunEditConflictRevision(error),
+      );
+    }
+    throw error;
+  }
 }

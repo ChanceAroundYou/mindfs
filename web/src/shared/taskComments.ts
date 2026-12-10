@@ -5,6 +5,7 @@
 // 带副作用的取数留在 services/task/runView.ts。
 
 import type { I18nContextValue } from "../i18n/types";
+import type { WorkflowGraph } from "./workflowModel";
 
 export type WorkflowChoice = "specified" | "disabled" | "empty";
 
@@ -67,10 +68,12 @@ export type WorkflowRunPayload = {
   task_id: string;
   version?: string;
   revision: number;
-  graph?: {
-    nodes?: Array<{ id: string; name?: string; kind?: string }>;
-    edges?: Array<{ from?: string; to?: string; route?: string }>;
-  };
+  /**
+   * 运行快照里的完整 WorkflowDefinition：节点带 params（Loop 的内层图就在
+   * node.params.graph 里），画布与 inspector 可直接消费。只读展示层（运行视图
+   * 时间线）仍按结构子集读取，不受影响。
+   */
+  graph?: WorkflowGraph;
   node_states?: Record<string, string>;
   node_outputs?: Record<string, Record<string, unknown>>;
   /** 运行视图表头：这一轮用的是哪个工作流（后端解析版本 id 得到）。 */
