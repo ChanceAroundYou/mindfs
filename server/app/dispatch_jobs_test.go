@@ -98,24 +98,67 @@ func TestResolveTurnRoot(t *testing.T) {
 	rootPath := t.TempDir()
 	ctx := &api.AppContext{Dirs: newTurnRootRegistry(t, rootPath)}
 	other := t.TempDir()
+	child := filepath.Join(rootPath, "sub", "dir")
 
-	if got, err := resolveTurnRoot(ctx, "proj", ""); err != nil || got != "proj" {
-		t.Fatalf("by id = %q, %v", got, err)
+	if got, runtimeRoot, err := resolveTurnRoot(ctx, "claude", "proj", ""); err != nil || got != "proj" || runtimeRoot != rootPath {
+		t.Fatalf("by id = %q, %q, %v", got, runtimeRoot, err)
 	}
-	if got, err := resolveTurnRoot(ctx, rootPath, ""); err != nil || got != "proj" {
+	if got, _, err := resolveTurnRoot(ctx, "claude", rootPath, ""); err != nil || got != "proj" {
 		t.Fatalf("by path = %q, %v", got, err)
 	}
-	if _, err := resolveTurnRoot(ctx, "missing", ""); err == nil {
+	if _, _, err := resolveTurnRoot(ctx, "claude", "missing", ""); err == nil {
 		t.Fatal("unknown root should fail")
 	}
-	if got, err := resolveTurnRoot(ctx, "", rootPath); err != nil || got != "proj" {
-		t.Fatalf("by workdir = %q, %v", got, err)
+	if got, runtimeRoot, err := resolveTurnRoot(ctx, "claude", "", rootPath); err != nil || got != "proj" || runtimeRoot != rootPath {
+		t.Fatalf("by workdir = %q, %q, %v", got, runtimeRoot, err)
 	}
-	if _, err := resolveTurnRoot(ctx, "", other); err == nil {
-		t.Fatal("unregistered workdir should fail")
+	if got, runtimeRoot, err := resolveTurnRoot(ctx, "claude", "", child); err != nil || got != "proj" || runtimeRoot != child {
+		t.Fatalf("claude ancestor fallback = %q, %q, %v", got, runtimeRoot, err)
 	}
-	if _, err := resolveTurnRoot(nil, "proj", ""); err == nil {
+	if got, runtimeRoot, err := resolveTurnRoot(ctx, "codex", "", other); err != nil || got != "proj" || runtimeRoot != other {
+		t.Fatalf("codex first-root fallback = %q, %q, %v", got, runtimeRoot, err)
+	}
+	if _, _, err := resolveTurnRoot(ctx, "mindfs", "", child); err == nil {
+		t.Fatal("mindfs requires a registered workdir")
+	}
+	if _, _, err := resolveTurnRoot(ctx, "mindfs", "", other); err == nil {
+		t.Fatal("mindfs must not guess a root")
+	}
+	if _, _, err := resolveTurnRoot(nil, "claude", "proj", ""); err == nil {
 		t.Fatal("nil context should fail")
+	}
+}
+
+// The turn engine used to hand back the recorded session model for every
+// harness, which erased gateway rewrites from the receipt. claude/codex must
+// again report what the harness said it ran; mindfs keeps the recorded model.
+func TestApplyReceiptModelRestoresHarnessSemantics(t *testing.T) {
+	claudeReport := agenttypes.ModelReport{
+		SelectedModel:       "sonnet",
+		SelectedModelSource: "claude.stream_json.system.init.model",
+		ReportedModel:       "deepseek/deepseek-v4.1-flash-1017",
+		ReportedModelSource: "claude.stream_json.assistant.message.model",
+	}
+	result := dispatch.TurnResult{}
+	applyReceiptModel(&result, "claude", "sonnet", claudeReport)
+	if result.SelectedModel != "sonnet" || result.SelectedModelSource != "claude.stream_json.system.init.model" {
+		t.Fatalf("claude selected = %q/%q", result.SelectedModel, result.SelectedModelSource)
+	}
+	if result.ReportedModel != "deepseek/deepseek-v4.1-flash-1017" || result.ReportedModelSource != "claude.stream_json.assistant.message.model" {
+		t.Fatalf("claude reported = %q/%q", result.ReportedModel, result.ReportedModelSource)
+	}
+
+	mindfs := dispatch.TurnResult{}
+	applyReceiptModel(&mindfs, "mindfs", "sonnet", claudeReport)
+	if mindfs.SelectedModel != "sonnet" || mindfs.ReportedModel != "sonnet" ||
+		mindfs.SelectedModelSource != "mindfs.session.model" {
+		t.Fatalf("mindfs receipt must stay recorded: %+v", mindfs)
+	}
+
+	fallback := dispatch.TurnResult{}
+	applyReceiptModel(&fallback, "codex", "gpt-6.2-sol", agenttypes.ModelReport{})
+	if fallback.SelectedModel != "gpt-6.2-sol" || fallback.ReportedModel != "gpt-6.2-sol" {
+		t.Fatalf("empty report must fall back to recorded: %+v", fallback)
 	}
 }
 

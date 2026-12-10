@@ -3,6 +3,7 @@ package usecase
 import (
 	"strings"
 
+	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/session"
 )
 
@@ -69,6 +70,7 @@ type turnCompletion struct {
 	onComplete func(MessageComplete)
 	agentSeq   int
 	replyText  string
+	model      agenttypes.ModelReport
 	fired      bool
 }
 
@@ -81,6 +83,17 @@ func newTurnCompletion(in SendMessageInput) *turnCompletion {
 func (c *turnCompletion) record(agentSeq int, replyText string) {
 	c.agentSeq = agentSeq
 	c.replyText = replyText
+}
+
+// recordModelReport captures the harness's own model account when the session
+// supports it; sessions without it leave the report empty.
+func (c *turnCompletion) recordModelReport(sess agenttypes.Session) {
+	if c == nil || sess == nil {
+		return
+	}
+	if reporter, ok := sess.(agenttypes.ModelReporter); ok {
+		c.model = reporter.ModelReport()
+	}
 }
 
 // finish fires OnComplete exactly once, regardless of which exit path the turn
@@ -96,6 +109,7 @@ func (c *turnCompletion) finish(turnErr error) {
 		ReplyText:        c.replyText,
 		Err:              turnErr,
 		Cancelled:        isCanceledTurnError(turnErr),
+		ModelReport:      c.model,
 	})
 }
 

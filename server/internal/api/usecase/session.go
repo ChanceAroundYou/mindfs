@@ -194,6 +194,10 @@ type MessageComplete struct {
 	ReplyText        string
 	Err              error
 	Cancelled        bool
+	// ModelReport is the harness's own account of the turn's models, when the
+	// session implements agenttypes.ModelReporter. One-shot dispatch uses it to
+	// restore the legacy receipt (selected vs. reported, gateway_alias).
+	ModelReport agenttypes.ModelReport
 }
 
 type MessageStart struct {

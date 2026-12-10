@@ -13,6 +13,7 @@ import (
 	"mindfs/internal/dispatch"
 	"mindfs/server/internal/agent"
 	"mindfs/server/internal/agent/claude"
+	agenttypes "mindfs/server/internal/agent/types"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/api/usecase"
 	"mindfs/server/internal/fs"
@@ -38,7 +39,7 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 			fmt.Sprintf("model %q is not in the %s manifest", req.Model, req.Harness))
 	}
 	info.Agent = entry.Agent
-	rootID, err := resolveTurnRoot(r.ctx, req.RootID, req.WorkDir)
+	rootID, _, err := resolveTurnRoot(r.ctx, req.Harness, req.RootID, req.WorkDir)
 	if err != nil {
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "preflight_failed", err.Error())
 	}
@@ -76,7 +77,7 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 	if r == nil || r.ctx == nil {
 		return result, dispatch.NewTurnError(dispatch.ExitDispatchFailed, "dispatch_failed", "turn engine is not available")
 	}
-	rootID, err := resolveTurnRoot(r.ctx, req.RootID, req.WorkDir)
+	rootID, runtimeRoot, err := resolveTurnRoot(r.ctx, req.Harness, req.RootID, req.WorkDir)
 	if err != nil {
 		return result, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "preflight_failed", err.Error())
 	}
@@ -84,6 +85,9 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 	if !ok {
 		return result, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "preflight_failed",
 			fmt.Sprintf("root %q is not registered", rootID))
+	}
+	if runtimeRoot == "" {
+		runtimeRoot = root.RootPath
 	}
 
 	uc := &usecase.Service{Registry: r.ctx}
@@ -122,7 +126,7 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 	}()
 	sendErr := uc.SendMessage(ctx, usecase.SendMessageInput{
 		RootID:          rootID,
-		RuntimeRootPath: root.RootPath,
+		RuntimeRootPath: runtimeRoot,
 		Key:             created.Key,
 		Agent:           result.Agent,
 		Model:           model,
@@ -158,14 +162,31 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 	if recorded == "" {
 		recorded = model
 	}
-	result.SelectedModel = recorded
-	result.SelectedModelSource = "mindfs.session.model"
-	result.ReportedModel = recorded
-	result.ReportedModelSource = "mindfs.session.model"
+	applyReceiptModel(&result, req.Harness, recorded, complete.ModelReport)
 	result.TurnID = start.MindFSID
 	result.ReplyText = complete.ReplyText
 	result.Status = "ok"
 	return result, nil
+}
+
+// applyReceiptModel fills the receipt model fields. The mindfs harness keeps the
+// recorded-session semantics (its reply is itself a MindFS session), while
+// claude/codex restore the legacy adapter semantics: selected = what the
+// harness acknowledged, reported = what the provider/gateway actually served.
+// A gateway rewrite then surfaces as reported != requested with
+// gateway_alias=true instead of being silently recorded as the request value.
+func applyReceiptModel(result *dispatch.TurnResult, harness, recorded string, report agenttypes.ModelReport) {
+	if harness != "mindfs" && (report.SelectedModel != "" || report.ReportedModel != "") {
+		result.SelectedModel = report.SelectedModel
+		result.SelectedModelSource = report.SelectedModelSource
+		result.ReportedModel = report.ReportedModel
+		result.ReportedModelSource = report.ReportedModelSource
+		return
+	}
+	result.SelectedModel = recorded
+	result.SelectedModelSource = "mindfs.session.model"
+	result.ReportedModel = recorded
+	result.ReportedModelSource = "mindfs.session.model"
 }
 
 func (r *appTurnRunner) sessionModel(ctx context.Context, rootID, key string) string {
@@ -233,20 +254,28 @@ func catalogAllowsModel(harness, agentName string, status agent.Status, model st
 
 // resolveTurnRoot mirrors the legacy HTTP adapter's /api/dirs resolution:
 // an explicit root id or path wins; otherwise the working directory must match
-// a registered root. It never guesses a single root.
-func resolveTurnRoot(ctx *api.AppContext, want, workDir string) (string, error) {
+// a registered root. It returns both the root that hosts the session record and
+// the runtime working directory handed to the harness.
+//
+// The legacy claude/codex adapters ran the harness in the daemon's working
+// directory and never required a registered root. Remote dispatches carry no
+// workdir, so the turn still needs *some* root to host the session; for those
+// harnesses the nearest ancestor root is used (first root as last resort) while
+// the harness keeps running in workDir, restoring the old cwd semantics. The
+// mindfs harness genuinely needs its target root registered, so it stays strict.
+func resolveTurnRoot(ctx *api.AppContext, harness, want, workDir string) (string, string, error) {
 	if ctx == nil || ctx.Dirs == nil {
-		return "", errors.New("no project registry available")
+		return "", "", errors.New("no project registry available")
 	}
 	dirs := ctx.Dirs.List()
 	want = strings.TrimSpace(want)
 	if want != "" {
 		for _, dir := range dirs {
 			if dir.ID == want || sameTurnPath(dir.RootPath, want) {
-				return dir.ID, nil
+				return dir.ID, dir.RootPath, nil
 			}
 		}
-		return "", fmt.Errorf("root %q is not registered; known ids: %s", want, turnRootIDs(dirs))
+		return "", "", fmt.Errorf("root %q is not registered; known ids: %s", want, turnRootIDs(dirs))
 	}
 	if strings.TrimSpace(workDir) == "" {
 		workDir, _ = os.Getwd()
@@ -254,10 +283,46 @@ func resolveTurnRoot(ctx *api.AppContext, want, workDir string) (string, error) 
 	workDir, _ = filepath.Abs(workDir)
 	for _, dir := range dirs {
 		if sameTurnPath(dir.RootPath, workDir) {
-			return dir.ID, nil
+			return dir.ID, workDir, nil
 		}
 	}
-	return "", fmt.Errorf("working directory %q is not a registered MindFS root; pass --root (known ids: %s)", workDir, turnRootIDs(dirs))
+	if harness == "mindfs" {
+		return "", "", fmt.Errorf("working directory %q is not a registered MindFS root; pass --root (known ids: %s)", workDir, turnRootIDs(dirs))
+	}
+	host, found := fs.RootInfo{}, false
+	for _, dir := range dirs {
+		if dir.RootPath == "" || !turnPathWithin(dir.RootPath, workDir) {
+			continue
+		}
+		if !found || len(dir.RootPath) > len(host.RootPath) {
+			host, found = dir, true
+		}
+	}
+	if !found && len(dirs) > 0 {
+		host, found = dirs[0], true
+	}
+	if found && host.ID != "" {
+		return host.ID, workDir, nil
+	}
+	return "", "", fmt.Errorf("working directory %q is not a registered MindFS root; pass --root (known ids: %s)", workDir, turnRootIDs(dirs))
+}
+
+// turnPathWithin reports whether workDir is rootPath itself or lives under it.
+func turnPathWithin(rootPath, workDir string) bool {
+	rootAbs, errA := filepath.Abs(filepath.Clean(rootPath))
+	workAbs, errB := filepath.Abs(filepath.Clean(workDir))
+	if errA != nil || errB != nil {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		rootAbs = strings.ToLower(rootAbs)
+		workAbs = strings.ToLower(workAbs)
+	}
+	if sameTurnPath(rootAbs, workAbs) {
+		return true
+	}
+	sep := string(filepath.Separator)
+	return strings.HasPrefix(workAbs, strings.TrimRight(rootAbs, sep)+sep)
 }
 
 func turnRootIDs(dirs []fs.RootInfo) string {

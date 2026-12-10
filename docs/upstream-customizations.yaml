@@ -22590,7 +22590,7 @@ groups:
     title: "带显式模型的一次性校验分发入口（mindfs dispatch）"
     kind: feature
     symptom: "没有 mindfs dispatch 入口；直接调用 claude/codex 时模型可能落到 harness 默认值，失败时也没有可核对的回执；需要跨节点执行时只能各设备手工登录。"
-    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。"
+    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。Turn 执行路径同样要把 harness 自报模型带进回执（否则网关改写被会话记录值抹掉、gateway_alias 永远为 false），并在远程请求不带 workdir 时回退默认根策略（否则 --node 免 --root 用法失效）。"
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli.go
@@ -22632,6 +22632,9 @@ groups:
       - server/app/dispatch_jobs.go
       - server/app/turn_runner.go
       - server/app/dispatch_jobs_test.go
+      - server/internal/agent/types/model_report.go
+      - server/internal/agent/claude/session_model_report.go
+      - server/internal/agent/codex/session_model_report.go
       - server/app/dispatch_session_sweeper.go
       - server/app/dispatch_session_sweeper_test.go
       - scripts/dispatch-live-smoke.sh
@@ -22651,6 +22654,8 @@ groups:
       - server/internal/dispatchjob/service_test.go
       - server/internal/dispatchjob/remote_test.go
       - server/internal/agent/claude/session_models_test.go
+      - server/internal/agent/claude/session_model_report_test.go
+      - server/internal/agent/codex/session_model_report_test.go
     anchors:
       - 'cli/cmd/agent_cli_core.go:if verb == "dispatch" {'
       - 'cli/cmd/agent_cli_dispatch.go:func agentCLIRunDispatchRemote(globals agentCLIGlobals, node string, rest []string, addrOverride, localToken, callerToken string, tty bool, stdout, stderr io.Writer) int {'
@@ -22674,6 +22679,11 @@ groups:
       - 'server/internal/dispatchjob/service.go:func (s *Service) Submit(req Request) (JobView, error) {'
       - 'server/internal/dispatchjob/remote.go:func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest) map[string]any {'
       - 'server/app/dispatch_jobs.go:func newDispatchJobs(ctx *api.AppContext, baseURL, localToken string) *dispatchjob.Service {'
+      - 'server/app/turn_runner.go:func applyReceiptModel(result *dispatch.TurnResult, harness, recorded string, report agenttypes.ModelReport) {'
+      - 'server/app/turn_runner.go:func resolveTurnRoot(ctx *api.AppContext, harness, want, workDir string) (string, string, error) {'
+      - 'server/internal/agent/types/model_report.go:type ModelReporter interface {'
+      - 'server/internal/agent/claude/session_model_report.go:func (s *session) ModelReport() types.ModelReport {'
+      - 'server/internal/agent/codex/session_model_report.go:func (s *session) ModelReport() types.ModelReport {'
       - 'server/app/server_options.go:type DispatchRemoteOptions struct {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────

@@ -219,6 +219,15 @@ CLI / MCP / 跨节点 job / workflow 节点
 
 验证：`internal/dispatch/dispatch_test.go` 钉住 `CanonicalAlias` / `IsModelAlias` 的映射与大小写语义；`server/internal/agent/claude/session_models_test.go` 钉住会话归一（`CanonicalModel` / `TierKey` / `displayToTier` / `isClaudeAliasModel`）与 dispatch 表逐项一致；`make check-upstream` 绿。
 
+#### 4.3.5 P3/P4 升级后发现的跨节点差异与修复
+
+P4 后把 pc-wsl/fn 升到同版并做跨节点冒烟，发现 Turn 路径与旧 adapter 有两处行为差异（均已修复）：
+
+- **回执语义丢失**：Turn 路径原先对所有 harness 都回填会话记录值（`mindfs.session.model`），网关改写请求模型时回执会把它抹成请求值，`gateway_alias` 永远为 false。现在 claude/codex 的会话把 harness 自报模型经 `MessageComplete.ModelReport` 带出（claude：init 选择器 + 转录 `assistant.message.model`，兜底 `result.modelUsage`；codex：rollout `provenance.model`），Turn 用它们组装 selected/reported；mindfs harness 维持记录值语义。回执比对仍在 `dispatch.Execute` 完成：harness 忽略选择器 → 退出 6，网关改写 → `gateway_alias: true` 且退出 0。
+- **远程免 `--root` 失败**：远程请求不带 workdir 时，Turn 预检要求 daemon cwd 精确命中注册根，`mindfs dispatch --node <n> …` 因此退出 5。现在 claude/codex 在无显式 root 时回退旧 adapter 的默认根策略：cwd 精确命中 → 最近祖先根 → 首个注册根，harness 仍在 daemon cwd 运行（`RuntimeRootPath`）；带 `--root` 行为不变；mindfs harness 仍要求目标端已注册 root（与 `cross-node-design.md` 一致）。
+
+验证：`server/internal/agent/claude/session_model_report_test.go`、`server/internal/agent/codex/session_model_report_test.go`（自报模型来源与兜底）、`server/app/dispatch_jobs_test.go` 的 `TestApplyReceiptModelRestoresHarnessSemantics`（gateway_alias 回执映射）与 `TestResolveTurnRoot`（免 root 回退、mindfs 严格、显式 root 不变）。
+
 ### 4.4 风险与对策
 
 | 风险 | 对策 |

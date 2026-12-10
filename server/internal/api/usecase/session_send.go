@@ -468,6 +468,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	}
 	turnContent, rawAux := turnState.snapshot()
 	completion.record(agentSeq, turnContent)
+	completion.recordModelReport(sess)
 	persistedAux := dedupeExchangeAuxBuffer(rawAux)
 	for i := range persistedAux {
 		persistedAux[i].Seq = agentSeq

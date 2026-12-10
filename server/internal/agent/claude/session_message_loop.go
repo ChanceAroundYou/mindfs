@@ -92,6 +92,15 @@ func (s *session) dispatchMessage(msg claudeagent.Message) {
 		// Live estimate for redacted thinking token progress. It is useful
 		// telemetry for clients that render token counters, but MindFS does
 		// not currently expose it in the session timeline.
+	case claudeagent.SystemMessage:
+		// init 消息的 model 是 CLI 实际接受的选择器；一次性派发的回执拿它当
+		// selected_model（与旧 adapter 的 system.init.model 同源）。
+		s.logRawMessage(raw)
+		if model := strings.TrimSpace(m.Model); model != "" {
+			s.mu.Lock()
+			s.initModel = model
+			s.mu.Unlock()
+		}
 	case claudeagent.ResultMessage:
 		s.handleResultMessage(m, raw)
 	default:
@@ -113,6 +122,18 @@ func (s *session) dispatchMessage(msg claudeagent.Message) {
 // 黑名单只挡今天碰巧出现的那一个，下一种 kind 一出现就原样复发。
 func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte) {
 	s.logRawMessage(raw)
+	// result 的 modelUsage 是自报模型的兜底来源：单模型回合里它的 key 就是 CLI
+	// 实际计费的模型（网关改写后是改写名，未改写时是 canonical 名）。一次性派发的
+	// 回执照旧 adapter 的口径优先读转录里的 assistant.message.model，读不到才用它。
+	if len(msg.ModelUsage) == 1 {
+		for name := range msg.ModelUsage {
+			if name = strings.TrimSpace(name); name != "" {
+				s.mu.Lock()
+				s.resultModel = name
+				s.mu.Unlock()
+			}
+		}
+	}
 	origin := ""
 	if msg.Origin != nil {
 		origin = string(msg.Origin.Kind)
