@@ -23042,3 +23042,29 @@ groups:
       - 'server/internal/api/http_tasks_overview_card_parity_test.go:func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {'
       - 'server/internal/api/http_tasks_overview_card_parity_test.go:filepath.Join("..", "..", "..", "web", "src", "components", "task", "taskTodoModel.ts"),'
       - 'server/internal/api/workspace_test.go:func TestAllGoFilesStayBelowTheHardLine(t *testing.T) {'
+  - id: G-XY
+    title: "vendored go-webview2：COM 回调 nil 判空 + 本地 replace"
+    kind: feature
+    symptom: |
+      pc/hasee 上套壳（--desktop-tray）直接启动时 panic：
+      github.com/jchv/go-webview2/pkg/edge.(*Chromium).CreateCoreWebView2ControllerCompleted
+      收到 res>=0 但 controller=nil，无判空直接解引用 controller.vtbl.AddRef
+      （chromium.go:190）；EnvironmentCompleted 对 env 同样裸解引用。上游 master 未修。
+      两台 WebView2 运行时本身健康（pc 探测 pv 160.0.4443.8），失败发生在库的错误路径。
+      panic 发生在 NewWithOptions 返回之前，desktop_windows.go 的 if wv == nil 兜底永不触发，
+      进程直接死：托盘图标不出现、无窗口、三种点击行为全部不可测。
+    why: |
+      必须保留：这是托盘任务在 pc/hasee 上能跑起来的前提。go 的 replace 只能整包替换，
+      补丁包进 third_party/ 后交叉编译（deploy-win.sh 的 GOOS=windows 构建）自动应用
+      go.mod 的本地 replace，无需改部署脚本。合上游若恢复裸解引用，pc/hasee 的套壳会
+      重新 panic，托盘图标与三种点击行为再次全部失效。
+    files:
+      - third_party/go-webview2/
+      - go.mod
+    tests:
+      - cli/cmd/webview2_vendor_test.go
+    anchors:
+      - 'third_party/go-webview2/pkg/edge/chromium.go:func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environment) uintptr {'
+      - 'third_party/go-webview2/pkg/edge/chromium.go:func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {'
+      - 'third_party/go-webview2/pkg/edge/chromium.go:func (e *Chromium) Init(script string) {'
+      - 'cli/cmd/webview2_vendor_test.go:func TestVendoredGoWebview2GuardsNilCallbacks(t *testing.T) {'

@@ -1,6 +1,8 @@
 # Windows 边控端托盘：登录可见与单击唤回
+> Scope IDs: G-XY
 
-> Scope IDs: G-XW（claimed 2026-12-10T14:50Z）
+
+
 
 状态：Active
 日期：2026-12-10
