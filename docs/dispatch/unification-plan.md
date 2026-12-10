@@ -162,7 +162,7 @@ CLI / MCP / 跨节点 job / workflow 节点
 
 - **P1 只切换 mindfs harness**。计划原文写 claude/codex 也经 Turn，实际它们保留原生二进制 adapter，P2 再切。原因：用户 P1 指令明确针对 mindfs adapter，且 claude/codex 的 Turn 化需要各自处理 harness 启动参数与模型目录，放入 P2 和默认切换一起做。
 - **默认路径按进程能力选择**，而非全局默认 Turn：有进程内引擎（守护进程/目标节点侧）时 mindfs 走 Turn；没有引擎的 CLI 进程自动落回旧 HTTP adapter。`legacy` 开关可强制全量回退。
-- **隐藏会话暂未做 TTL 回收**，只做可见性隔离；DB 里会留存到常规清理。P2 与 job 生命周期一起补。
+- **隐藏会话暂未做 TTL 回收**，只做可见性隔离；DB 里会留存到常规清理。P2 与 job 生命周期一起补。（P2 已补，见 4.3.2）
 - **取消/超时语义**：Turn 路径把 `DeadlineExceeded` 映射为退出码 1 + `dispatch_timeout`，`Canceled` 映射为退出码 1 + `dispatch_failed`，与旧 adapter 一致；旧 dispatch 本身仍无主动取消入口。
 
 验证（均为 `go test` 覆盖）：`internal/dispatch/adapter_turn_test.go` 做新旧回执逐字段对照（模型字段、`underlying_agent`、`gateway_alias`、退出码、状态）、无 HTTP 运行、超时/取消、模型不匹配、无引擎 preflight 失败；`server/internal/session/manager_dispatch_visibility_test.go` 钉住隐藏会话不出现在列表/计数/元数据/搜索；`server/app/dispatch_jobs_test.go` 钉住开关解析、注册表注入与 root 解析；`server/internal/dispatchjob` 既有测试覆盖跨节点 job 路径（默认 nil 注册表 = 旧路径）。
