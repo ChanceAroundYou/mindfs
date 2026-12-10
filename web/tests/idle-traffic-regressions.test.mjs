@@ -14,6 +14,7 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const poll = read("src/app/useReplyingSessionPoll.ts");
 const syncRuntime = read("../server/internal/controlsync/runtime.go");
 const syncMode = read("../server/internal/controlsync/mode.go");
+const transferPoller = read("../server/app/transfer_poller.go");
 
 test("replying-sessions polling uses the long poll when idle, with a single flight", () => {
   assert.match(poll, /\/api\/replying-sessions\/wait\?timeout=25/);
@@ -36,4 +37,6 @@ test("control-plane replica polling is slowed to 10s", () => {
   // 的时延预算，不能为了省请求去动它。
   assert.match(syncRuntime, /DefaultReplicaInterval = 10 \* time\.Second/);
   assert.match(syncMode, /ProbeInterval\s+= 10 \* time\.Second/);
+  // 交接查询是「有没有指定我继任」，人驱动、低频；5s 是每节点每天 ~1.7 万次空请求。
+  assert.match(transferPoller, /const transferPollInterval = 15 \* time\.Second/);
 });
