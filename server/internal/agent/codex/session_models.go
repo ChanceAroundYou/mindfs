@@ -20,6 +20,16 @@ func (s *session) CurrentModel() string {
 	return strings.TrimSpace(s.threadOpts.Model)
 }
 
+// harnessModelArg 把通用 "default" 哨兵翻成「不指定模型」：Codex 没有名为
+// default 的模型，空模型才会让 CLI 用自己配置里的默认模型。具体模型原样透传。
+func harnessModelArg(model string) string {
+	trimmed := strings.TrimSpace(model)
+	if strings.EqualFold(trimmed, "default") {
+		return ""
+	}
+	return trimmed
+}
+
 func (s *session) SetModel(ctx context.Context, model string) error {
 	if s == nil || s.client == nil {
 		return errors.New("codex session not initialized")
@@ -36,7 +46,7 @@ func (s *session) SetModel(ctx context.Context, model string) error {
 		return errors.New("codex thread id unavailable")
 	}
 	opts := s.threadOpts
-	opts.Model = strings.TrimSpace(model)
+	opts.Model = harnessModelArg(model)
 	opts.CollaborationMode = codexCollaborationMode(s.planMode)
 	thread := s.client.ResumeThread(threadID, opts)
 	s.mu.Lock()

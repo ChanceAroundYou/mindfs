@@ -14,14 +14,14 @@ func TestValidateWorkflowNodeModel(t *testing.T) {
 		wantErr string // substring expected in the error; empty means no error
 	}{
 		{
-			name:    "empty model rejected",
+			// 两档都没写 = harness 全局默认；这是允许的执行档，不再是缺数据。
+			name:    "empty model means harness default",
 			profile: WorkflowNodeAgentProfile{Agent: "claude"},
-			wantErr: "no explicit model",
 		},
 		{
-			name:    "implicit default rejected",
+			// 显式 default 是用户选择的 harness 自动默认，不查 allowlist。
+			name:    "explicit default sentinel passes",
 			profile: WorkflowNodeAgentProfile{Agent: "claude", Model: "default"},
-			wantErr: "rejected",
 		},
 		{
 			name:    "model not in allowlist rejected",
