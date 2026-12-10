@@ -8,6 +8,7 @@ import (
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
 
+	"mindfs/internal/dispatch"
 	"mindfs/server/internal/agent/types"
 )
 
@@ -208,5 +209,42 @@ func TestAppendClaudeExtraArgsWithoutSettingsOnlyAddsInstructions(t *testing.T) 
 	}
 	if _, ok := options.ExtraArgs["settings"]; ok {
 		t.Fatal("no --settings flag should be added when settingsJSON is empty")
+	}
+}
+
+// 会话侧归一必须与 dispatch manifest 共用同一张别名表：两张表一旦分叉，
+// 同一个模型会在白名单与运行时记录里得到不同名字。
+func TestSessionNormalizationSharesDispatchAliasTable(t *testing.T) {
+	cases := []struct{ in, canonical, tier string }{
+		{"of", "fable", "fable"},
+		{"op", "opus", "opus"},
+		{"os[1m]", "sonnet[1m]", "sonnet"},
+		{"ok", "haiku", "haiku"},
+		{"OS", "sonnet", "sonnet"},
+		{"claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5"},
+		{"gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol"},
+		{"default", "default", "default"},
+	}
+	for _, tc := range cases {
+		if got := CanonicalModel(tc.in); got != tc.canonical {
+			t.Errorf("CanonicalModel(%q)=%q want %q", tc.in, got, tc.canonical)
+		}
+		if got := TierKey(tc.in); got != tc.tier {
+			t.Errorf("TierKey(%q)=%q want %q", tc.in, got, tc.tier)
+		}
+	}
+
+	names := []string{"of", "op", "os", "ok", "fable", "opus", "sonnet", "haiku", "default", "", "sonnet[1m]", "gpt-6.2-sol"}
+	for _, name := range names {
+		if got, want := resolveClaudeBaseAlias(name), dispatch.CanonicalAlias(name); got != want {
+			t.Errorf("resolveClaudeBaseAlias(%q)=%q dispatch=%q", name, got, want)
+		}
+		if got, want := displayToTier(name), strings.ToLower(dispatch.CanonicalAlias(name)); got != want {
+			t.Errorf("displayToTier(%q)=%q want %q", name, got, want)
+		}
+		wantAlias := dispatch.IsModelAlias(strip1MSuffix(name)) || strings.EqualFold(strings.TrimSpace(name), "default")
+		if got := isClaudeAliasModel(name); got != wantAlias {
+			t.Errorf("isClaudeAliasModel(%q)=%v want %v", name, got, wantAlias)
+		}
 	}
 }

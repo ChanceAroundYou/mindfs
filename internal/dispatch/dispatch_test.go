@@ -739,3 +739,33 @@ func TestClaudeCredentialSettingsAcceptsUTF8BOM(t *testing.T) {
 		t.Fatalf("source=%q ok=%v", source, ok)
 	}
 }
+
+func TestCanonicalAliasMapsShortNamesOnly(t *testing.T) {
+	cases := map[string]string{
+		"of": "fable", "op": "opus", "os": "sonnet", "ok": "haiku",
+		"fable": "fable", "opus": "opus", "sonnet": "sonnet", "haiku": "haiku",
+		"OS": "sonnet", " Sonnet ": "sonnet",
+		"claude-sonnet-5": "claude-sonnet-5",
+		"gpt-6.2-sol":     "gpt-6.2-sol",
+		"":                "",
+		"default":         "default",
+	}
+	for in, want := range cases {
+		if got := CanonicalAlias(in); got != want {
+			t.Errorf("CanonicalAlias(%q)=%q want %q", in, got, want)
+		}
+	}
+}
+
+func TestIsModelAliasCoversFamilyNamesOnly(t *testing.T) {
+	for _, name := range []string{"fable", "opus", "sonnet", "haiku", "of", "op", "os", "ok", "OS", " Sonnet "} {
+		if !IsModelAlias(name) {
+			t.Errorf("IsModelAlias(%q)=false", name)
+		}
+	}
+	for _, name := range []string{"", "default", "claude-sonnet-5", "gpt-6.2-sol"} {
+		if IsModelAlias(name) {
+			t.Errorf("IsModelAlias(%q)=true", name)
+		}
+	}
+}

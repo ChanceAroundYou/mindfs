@@ -213,7 +213,7 @@ func parseMindFSAgents(body []byte) (map[string]mindfsAgent, error) {
 
 func mindfsManifestEntry(model string) (ManifestEntry, bool) {
 	base, _ := splitLongContext(strings.TrimSpace(model))
-	entry, ok := mindfsManifest.Entries[canonicalAlias(base)]
+	entry, ok := mindfsManifest.Entries[CanonicalAlias(base)]
 	return entry, ok
 }
 

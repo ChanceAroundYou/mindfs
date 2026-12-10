@@ -50,7 +50,7 @@ func (m Manifest) Validate(model string) (string, ManifestEntry, error) {
 	if isImplicitModel(base) {
 		return "", ManifestEntry{}, newError(ExitUnsupportedModel, "unsupported_model", "implicit/default model %q is not allowed; pass an explicit model from the %s manifest", raw, m.Harness)
 	}
-	canonicalBase := canonicalAlias(base)
+	canonicalBase := CanonicalAlias(base)
 	entry, ok := m.Entries[canonicalBase]
 	if !ok {
 		return "", ManifestEntry{}, newError(ExitUnsupportedModel, "unsupported_model", "model %q is not in the %s manifest (allowed: %s)", raw, m.Harness, strings.Join(m.sortedIDs(), ", "))
@@ -79,10 +79,15 @@ func isImplicitModel(model string) bool {
 	return false
 }
 
-// canonicalAlias maps the historical short aliases to the full family names.
+// CanonicalAlias maps the historical short aliases to the full family names.
 // The mapping mirrors the fork's model-name normalization (G-XC): short names
-// stay input-compatible but never reach the harness or a receipt.
-func canonicalAlias(base string) string {
+// stay input-compatible but never reach the harness or a receipt. Any other
+// selector is returned trimmed but otherwise unchanged.
+//
+// This is the only alias table: the dispatch manifests and the session-side
+// normalization both call it, so the allowlist and the runtime lookup cannot
+// disagree about which names denote the same model.
+func CanonicalAlias(base string) string {
 	trimmed := strings.TrimSpace(base)
 	switch strings.ToLower(trimmed) {
 	case "fable", "of":
@@ -95,6 +100,18 @@ func canonicalAlias(base string) string {
 		return "haiku"
 	default:
 		return trimmed
+	}
+}
+
+// IsModelAlias reports whether name is a Claude family selector: either a full
+// family name or one of the of/op/os/ok short aliases. "default" is excluded on
+// purpose; callers that accept it as a pass-through handle it themselves.
+func IsModelAlias(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "fable", "of", "opus", "op", "sonnet", "os", "haiku", "ok":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -221,7 +238,7 @@ func ResolveHarnessModel(harness, model string) (ManifestEntry, bool) {
 		return ManifestEntry{}, false
 	}
 	base, _ := splitLongContext(strings.TrimSpace(model))
-	entry, ok := m.Entries[canonicalAlias(base)]
+	entry, ok := m.Entries[CanonicalAlias(base)]
 	return entry, ok
 }
 

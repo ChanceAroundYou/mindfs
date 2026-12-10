@@ -22618,6 +22618,7 @@ groups:
       - server/internal/session/manager_dispatch_visibility_test.go
       - server/internal/session/manager_purge.go
       - server/internal/session/manager_purge_test.go
+      - server/internal/agent/claude/session_models_helpers.go
       - server/internal/agentgw/router.go
       - server/internal/api/http.go
       - server/internal/api/http_local.go
@@ -22649,6 +22650,7 @@ groups:
       - server/internal/api/http_dispatch_jobs_test.go
       - server/internal/dispatchjob/service_test.go
       - server/internal/dispatchjob/remote_test.go
+      - server/internal/agent/claude/session_models_test.go
     anchors:
       - 'cli/cmd/agent_cli_core.go:if verb == "dispatch" {'
       - 'cli/cmd/agent_cli_dispatch.go:func agentCLIRunDispatchRemote(globals agentCLIGlobals, node string, rest []string, addrOverride, localToken, callerToken string, tty bool, stdout, stderr io.Writer) int {'
@@ -22660,6 +22662,8 @@ groups:
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
       - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, env Env, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
       - 'internal/dispatch/manifest.go:func manifestFor(harness string) (Manifest, bool) {'
+      - 'internal/dispatch/manifest.go:func CanonicalAlias(base string) string {'
+      - 'server/internal/agent/claude/session_models_helpers.go:func resolveClaudeBaseAlias(base string) string {'
       - 'internal/dispatch/adapter_claude.go:func (a *ClaudeAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
       - 'internal/dispatch/adapter_codex.go:func (a *CodexAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'
       - 'internal/dispatch/adapter_mindfs.go:func (a *MindFSAdapter) Dispatch(ctx context.Context, env Env, req DispatchRequest) (DispatchResult, error) {'

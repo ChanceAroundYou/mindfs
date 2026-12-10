@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mindfs/internal/dispatch"
 	types "mindfs/server/internal/agent/types"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
@@ -13,36 +14,18 @@ import (
 
 func isClaudeAliasModel(model string) bool {
 	base := strip1MSuffix(model)
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "fable", "opus", "sonnet", "haiku", "of", "op", "os", "ok", "default":
+	if strings.EqualFold(strings.TrimSpace(base), "default") {
 		return true
-	default:
-		return false
 	}
+	return dispatch.IsModelAlias(base)
 }
 
 // resolveClaudeBaseAlias 把家族名统一成 CLI 全名（sonnet/opus/haiku/fable）。
 // 历史短名（os/op/ok/of）只作为输入兼容，永远不再作为输出：MindFS 内部、
-// 落盘记录和前端展示只认全名。
+// 落盘记录和前端展示只认全名。别名表由 dispatch.CanonicalAlias 独家提供，
+// 会话侧不再维护第二份。
 func resolveClaudeBaseAlias(base string) string {
-	trimmed := strings.TrimSpace(base)
-	if trimmed == "" {
-		return ""
-	}
-	lower := strings.ToLower(trimmed)
-	switch lower {
-	case "fable", "of":
-		return "fable"
-	case "opus", "op":
-		return "opus"
-	case "sonnet", "os":
-		return "sonnet"
-	case "haiku", "ok":
-		return "haiku"
-	default:
-		return trimmed
-	}
+	return dispatch.CanonicalAlias(base)
 }
 
 // CanonicalModel 是模型名的对外归一入口：短别名（of/op/os/ok）映射成全名，
@@ -125,20 +108,7 @@ func WithLongContextPolicy(env map[string]string, model string) map[string]strin
 // （fable/of→fable、opus/op→opus、sonnet/os→sonnet、haiku/ok→haiku，其余小写原样）。
 // 用于探测目录去重与默认模型归属比对，避免 sonnet[1m] 与 sonnet 被误判为不同模型。
 func TierKey(id string) string {
-	base := strip1MSuffix(id)
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "fable", "of":
-		return "fable"
-	case "opus", "op":
-		return "opus"
-	case "sonnet", "os":
-		return "sonnet"
-	case "haiku", "ok":
-		return "haiku"
-	default:
-		return lower
-	}
+	return strings.ToLower(dispatch.CanonicalAlias(strip1MSuffix(id)))
 }
 
 // ClaudeSettingsPath 返回 Claude Code 的 settings.json 路径（cc-switch 的 provider
@@ -250,19 +220,7 @@ func claudeEffectiveEnv(baseEnv map[string]string, rootDir string) map[string]st
 // displayToTier 将 display 短名映射回 CLI 内建 tier 名：
 // of→fable、op→opus、os→sonnet、ok→haiku，其余原样（小写）。
 func displayToTier(display string) string {
-	lower := strings.ToLower(strings.TrimSpace(display))
-	switch lower {
-	case "fable", "of":
-		return "fable"
-	case "opus", "op":
-		return "opus"
-	case "sonnet", "os":
-		return "sonnet"
-	case "haiku", "ok":
-		return "haiku"
-	default:
-		return lower
-	}
+	return strings.ToLower(dispatch.CanonicalAlias(display))
 }
 
 // claudeModelAliasForCLI 把模型钉住 env 里的家族名统一成 Claude Code 可校验的

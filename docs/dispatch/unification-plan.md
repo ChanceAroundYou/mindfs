@@ -1,6 +1,6 @@
 # Dispatch 与 Session 统一收束方案
 
-> 状态：方案稿（只做决策，不含收束重构）
+> 状态：路线 D 已落地 P1–P4（旧 adapter 与回退开关保留，见 4.3）
 > 日期：2026-12-10
 > 证据基线：`ec29d96a`（含 P0 显式模型校验）
 > 范围：`internal/dispatch`、`server/internal/dispatchjob`、session/turn 层（`server/internal/api/usecase`、`server/internal/api/appcontext_workflow.go`、`server/internal/session`）、workflow 引擎（`server/internal/kanban`）、CLI/MCP 入口
@@ -142,7 +142,7 @@ CLI / MCP / 跨节点 job / workflow 节点
 | P1（已完成，见 4.3.1） | 定义 Turn 端口；引擎实现一次性隐藏会话；mindfs harness 与旧 adapter 并行对照 | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 回执对照测试 |
 | P2（已完成，见 4.3.2） | 默认切换确认；dispatchjob 提交 Turn + Cancel + 运行中回收；隐藏会话 TTL | 跨节点接口与状态字符串不变 | 取消/超时/回收单测 + 既有跨节点测试 |
 | P3（已完成，见 4.3.3） | claude/codex 切到 Turn；旧 adapter 保留为回退 | 注册表键/退出码/manifest 不变；回执语义字段一致 | 三 harness 回执对照 + 开关/注册表/预检测试 |
-| P4 | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
+| P4（已完成，见 4.3.4） | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
 
 - **跨节点 job 归到哪**：归 Turn 的「排队一次性会话」形态；`dispatchjob` 仍是节点间的传输与鉴权边界，不合并进引擎。
 - **CLI 离线模式**：`mindfs dispatch` 在守护进程未运行时必须仍可用。优先在 CLI 进程内启动轻量 app 实例执行 Turn（`cli/cmd` 本就链接 `server/app`）；若实测启动成本不可接受，则起一个内嵌短生命周期守护进程，**不恢复第二套执行实现**。
@@ -203,6 +203,22 @@ CLI / MCP / 跨节点 job / workflow 节点
 
 验证：`internal/dispatch/adapter_turn_test.go` 新增 claude/codex 的旧–新回执对照（模型/agent/版本/状态/退出码/`gateway_alias`）、`dispatch_invocation`、按 harness 的 manifest 拒绝（claude 拒 codex 模型、codex 拒 claude 别名、mindfs 拒 claude 全名）与 `ResolveHarnessModel` 的 agent 映射；`server/app/dispatch_jobs_test.go` 钉住三 harness 都换成 `*dispatch.TurnAdapter`、legacy 开关仍回退整体注册表，并覆盖 `catalogAllowsModel` 的 claude 家族容错 / codex、mindfs 精确命中策略。
 
+#### 4.3.4 P4 实施记录与实际偏差
+
+落地内容：
+
+- **唯一别名表**：`internal/dispatch/manifest.go` 导出 `CanonicalAlias` 与 `IsModelAlias`；manifest 校验（`Validate`、`ResolveHarnessModel`）与 `adapter_mindfs.go` 都改为调用它，包内不再有第二份 of/op/os/ok 映射。
+- **会话归一复用同一张表**：`server/internal/agent/claude` 的 `resolveClaudeBaseAlias`、`TierKey`、`displayToTier`、`isClaudeAliasModel` 不再各自维护 switch，改为委托 `dispatch.CanonicalAlias` / `dispatch.IsModelAlias`；`TierKey` / `displayToTier` 保留小写化，`isClaudeAliasModel` 保留 `[1m]` 剥离与 `default` 放行。workflow 节点校验在 P0 已调用 `dispatch.ValidateModel`，本轮无需再改，P4 后 workflow 与会话两条路径读的是同一张表。
+- **文档与登记**：本文件补 P4 状态与本节；`docs/upstream-customizations.yaml` 的 G-XE 组补登本轮新增的 dispatch 导出函数锚点与跨包复用测试。
+
+与计划的偏差：
+
+- **无行为变化**：别名映射、大小写与 `[1m]` 处理与既有实现完全一致，测试逐项对照；唯一的差异是代码里只剩一份表。
+- **没有删除旧 adapter**：与 P3 相同的边界，删除仍以回退开关不再需要为前提另行确认。
+- **CLI 无守护进程路径维持旧 adapter**：P3 记录的偏差继续成立，不在 P4 范围。
+
+验证：`internal/dispatch/dispatch_test.go` 钉住 `CanonicalAlias` / `IsModelAlias` 的映射与大小写语义；`server/internal/agent/claude/session_models_test.go` 钉住会话归一（`CanonicalModel` / `TierKey` / `displayToTier` / `isClaudeAliasModel`）与 dispatch 表逐项一致；`make check-upstream` 绿。
+
 ### 4.4 风险与对策
 
 | 风险 | 对策 |
@@ -243,6 +259,6 @@ CLI / MCP / 跨节点 job / workflow 节点
 1. 批准路线 D 与 P1–P4 范围。
 2. P1 先做端口与一次性隐藏会话，旧 adapter 并行对照，不改任何外部契约。
 3. P2 切默认并补 job Cancel；跨节点隔离实例 smoke 通过后再进 P3。
-4. P3 把 claude/codex 切到 Turn，旧 adapter 留作回退；旧实现的删除另行确认。P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。
+4. P3 把 claude/codex 切到 Turn，旧 adapter 留作回退；旧实现的删除另行确认。P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。**P3、P4 已完成；旧 adapter 删除与 CLI 离线 Turn 留待后续单独确认。**
 
 本文件只定方向与阶段，不包含实现；每阶段的提交按 Conventional Commits 拆分，`Scope: G-XE`。
