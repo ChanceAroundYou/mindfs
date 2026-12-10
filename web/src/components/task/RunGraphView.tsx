@@ -139,8 +139,9 @@ export function RunGraphView({
                 <span style={{ ...dotStyle, background: color }} aria-hidden />
                 <span style={nameStyle}>{name}</span>
                 <span style={metaStyle}>
-                  {kindKey ? t(kindKey) : node.kind || ""}
-                  {node.kind ? " · " : ""}
+                  {/* 绝大多数节点是 agent；「执行」在每张卡片上重复一遍没有信息量，
+                      只在审批/通知这类非默认类型前保留类型名。 */}
+                  {node.kind && node.kind !== "agent" ? `${kindKey ? t(kindKey) : node.kind} · ` : ""}
                   <span style={{ color }}>{nodeRunStatusLabel(status, t)}</span>
                 </span>
               </button>

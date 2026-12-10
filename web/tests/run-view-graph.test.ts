@@ -268,3 +268,51 @@ test("only the latest run group expands by default, user toggles win", () => {
   assert.equal(isRunGroupExpanded({ "run-2": false }, "run-2", "run-2"), false, "manual collapse wins");
   assert.equal(isRunGroupExpanded({}, "", ""), false, "no run, nothing expanded");
 });
+
+// 展开态只留判断需要的信息：耗时按小时收敛，agent 节点不再每条重复「执行」。
+test("expanded rounds collapse long durations and drop the repeated agent kind", () => {
+  const html = renderGroup({
+    run: {
+      id: "run-compact",
+      task_id: "task-1",
+      graph: {
+        nodes: [
+          { id: "a", name: "分析", kind: "agent" },
+          { id: "d", name: "汇总", kind: "notify" },
+        ],
+        edges: [{ from: "a", to: "d" }],
+      },
+      node_states: { a: "success", d: "pending" },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T10:00:00Z",
+    },
+    nodeRuns: [
+      {
+        id: "nr-a",
+        run_id: "run-compact",
+        node_id: "a",
+        attempt: 1,
+        status: "success",
+        started_at: "2026-01-01T00:00:00Z",
+        finished_at: "2026-01-01T10:00:00Z",
+      },
+    ],
+    nodeNames: { a: "分析", d: "汇总" },
+    nodeKinds: { a: "agent", d: "notify" },
+    round: 1,
+  });
+
+  assert.ok(
+    html.includes(translateNow("task.runTimeline.durationHoursOnly", { h: 10 })),
+    "a 10-hour round reads as 10 小时, not 600 分 0 秒",
+  );
+  assert.ok(
+    html.includes(translateNow("task.runTimeline.nodeKind.notify")),
+    "non-default node kinds stay visible",
+  );
+  assert.doesNotMatch(
+    html,
+    new RegExp(translateNow("task.runTimeline.nodeKind.agent")),
+    "agent is the default kind; repeating 执行 on every node is noise",
+  );
+});

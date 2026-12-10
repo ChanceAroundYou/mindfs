@@ -7684,12 +7684,14 @@ groups:
   - id: G-KY
     title: 运行视图入口 RunViewEntry：挂在对话流之后，仅 workflow 引擎任务可见；按工作流轮级展开/收起
     kind: feature
-    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起但仍显示工作流名、版本、状态与一行进度摘要，点标题即可逐轮展开/收起。"
-    why: "约定五件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态/一行摘要）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。"
+    symptom: "迁移到工作流的任务，在对话流下方出现「查看运行视图」；展开后是只读节点时间线（含每个节点 run 的 agent/model/状态/输入输出），可返回对话流、点节点跳会话；legacy 任务完全看不到这个入口。多轮运行时每轮是独立可展开的工作流块：默认只展开最新一轮，其余收起但仍显示工作流名、版本、状态与一行进度摘要，点标题即可逐轮展开/收起。展开态只留判断需要的信息：耗时按秒/分/小时收敛（分钟级不再带秒，小时级给「N 小时 M 分」、整点只给小时），节点卡片不再每条重复默认的「执行」类型名（审批/通知等非默认类型仍保留）。"
+    why: "约定六件：①入口渲染在对话流之后（同一层级的折叠下钻，不是平级 tab，测试钉住 DOM 顺序）；②是否出现由后端 /api/tasks/{id}/engine 的引擎绑定决定，legacy 不渲染；③所有取数显式传 nodeId（跨节点铁律：不传会静默打激活节点）；④run 快照与 NodeRun 落**任务节点**的 SQLite（数据面），控制面 WorkflowStore 只留 Draft/Version，绝不把运行态写回主节点。出口：GET /api/tasks/{id}/workflow-run、GET /api/tasks/{id}/workflow-run/nodes、GET /api/tasks/{id}/engine。⑤运行视图按工作流轮级折叠：表头（工作流名/版本/状态/一行摘要）常显，执行图与时间线只在展开时渲染；默认只展开最新一轮，用户点过的轮次各自保持手动状态。⑥展开态是给人判断「这一轮做了什么」用的：耗时统一走 formatNodeRunDuration（<1 分按秒、<1 小时只给分钟、≥1 小时给「小时 分钟」、整点省略分钟），节点卡片的类型名只在非默认 kind（human_gate/notify）前显示，避免每个节点重复「执行」这类零信息量文字。"
     boundary: "只做只读运行视图入口与 run/node-run 读取出口；不做画布编辑；节点执行器由工作流 runtime 另行负责（G-KV 等）。"
     files:
       - web/src/components/task/RunViewEntry.tsx
       - web/src/components/task/RunGroupView.tsx
+      # 展开态节点卡片：默认 kind（agent）不重复显示，类型名只留给审批/通知。
+      - web/src/components/task/RunGraphView.tsx
       - web/src/components/task/runTimelineModel.ts
       - web/src/components/task/useRunViewEntry.ts
       - web/src/components/task/TaskDetailPanel.tsx
@@ -7724,11 +7726,15 @@ groups:
     tests:
       - web/tests/run-timeline-drill-in.test.ts
       - web/tests/run-view-graph.test.ts
+      # 展开态精简：耗时折叠到分/小时，agent 类型名不重复。
+      - web/tests/run-timeline-readable.test.mjs
       - server/internal/kanban/task_store_workflow_runs_test.go
     anchors:
       - 'web/src/components/task/TaskDetailPanel.tsx:<div className="task-detail-execution">'
       - 'web/src/components/task/RunGroupView.tsx:aria-expanded={expanded}'
       - 'web/src/components/task/runTimelineModel.ts:export function isRunGroupExpanded('
+      - 'web/src/components/task/runTimelineModel.ts:export function formatNodeRunDuration('
+      - 'web/src/components/task/RunGraphView.tsx:node.kind !== "agent"'
       - 'web/src/components/task/useRunViewEntry.ts:engine?.engine === "workflow"'
       - 'web/src/components/task/useRunViewEntry.ts:fetchWorkflowNodeRuns('
       - 'server/internal/api/http_workflows_task.go:func (h *HTTPHandler) handleTaskWorkflowRunGet('

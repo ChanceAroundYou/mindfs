@@ -141,7 +141,7 @@ test("run node shows duration and retry attempt instead of echoing the reply", (
     ],
   });
   assert.match(html, /data-testid="node-run-duration-nr-timed"/, "duration must be rendered");
-  assert.match(html, /7 分 5 秒|7m 5s/, "duration must be human readable");
+  assert.match(html, /7 分|7m/, "duration must be human readable; seconds at this scale are noise");
   assert.match(html, /data-testid="node-run-attempt-nr-timed"/, "a retried node must say which attempt it is");
   assert.match(html, /第 3 次尝试|attempt 3/);
 });
@@ -161,9 +161,11 @@ test("nodeRunDurationMs rejects missing, malformed and inverted timestamps", () 
   );
 });
 
-test("formatNodeRunDuration switches to minutes past the minute mark", () => {
+test("formatNodeRunDuration collapses seconds and folds long runs into hours", () => {
   const t = (key, params) => `${key}:${JSON.stringify(params ?? null)}`;
   assert.equal(formatNodeRunDuration(0, t), `task.runTimeline.durationSeconds:{"n":1}`);
   assert.equal(formatNodeRunDuration(42_000, t), `task.runTimeline.durationSeconds:{"n":42}`);
-  assert.equal(formatNodeRunDuration(125_000, t), `task.runTimeline.durationMinutes:{"m":2,"s":5}`);
+  assert.equal(formatNodeRunDuration(125_000, t), `task.runTimeline.durationMinutes:{"m":2}`);
+  assert.equal(formatNodeRunDuration(3_600_000, t), `task.runTimeline.durationHoursOnly:{"h":1}`);
+  assert.equal(formatNodeRunDuration(3_900_000, t), `task.runTimeline.durationHours:{"h":1,"m":5}`);
 });

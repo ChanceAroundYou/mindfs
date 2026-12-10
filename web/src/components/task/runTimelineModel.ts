@@ -161,15 +161,18 @@ export function nodeRunDurationMs(nodeRun: {
   return end - start;
 }
 
-// 耗时的展示文案：一分钟以内按秒，超过按「分 秒」。文案走 i18n，不在这里硬编码。
+// 耗时的展示文案：一分钟以内按秒；一小时以内只给分钟（这个尺度上秒是噪音）；
+// 超过一小时给「小时 分钟」，整点省略分钟。文案走 i18n，不在这里硬编码。
 export function formatNodeRunDuration(
   ms: number,
   t: (key: MessageKey, params?: MessageParams) => string,
 ): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
   if (seconds < 60) return t("task.runTimeline.durationSeconds", { n: seconds });
-  return t("task.runTimeline.durationMinutes", {
-    m: Math.floor(seconds / 60),
-    s: seconds % 60,
-  });
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t("task.runTimeline.durationMinutes", { m: minutes });
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (rest === 0) return t("task.runTimeline.durationHoursOnly", { h: hours });
+  return t("task.runTimeline.durationHours", { h: hours, m: rest });
 }

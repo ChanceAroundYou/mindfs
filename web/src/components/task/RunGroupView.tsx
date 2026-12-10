@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/index";
 import type { I18nContextValue, MessageKey } from "../../i18n";
 import { RunGraphView } from "./RunGraphView";
 import { RunTimeline } from "./RunTimeline";
-import { nodeRunStatusColor } from "./runTimelineModel";
+import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
   runAggregateStatus,
@@ -68,7 +68,7 @@ export function RunGroupView({
   const workflowID = (run.workflow_id ?? "").trim() || identity.id;
   const source = (run.workflow_source ?? "").trim() || identity.source;
   const durationMs = runDurationMs(run, nodeRuns);
-  const durationText = durationMs === null ? "" : formatDuration(durationMs, t);
+  const durationText = durationMs === null ? "" : formatNodeRunDuration(durationMs, t);
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
   const taskDone = taskStatus === "success" || taskStatus === "approved";
@@ -169,12 +169,6 @@ function versionIdentity(version: string | undefined): { id: string; source: str
   if (raw.startsWith("adhoc:")) return { id: "adhoc", source: "adhoc" };
   const idx = raw.lastIndexOf(":");
   return { id: idx > 0 ? raw.slice(0, idx) : raw, source: "published" };
-}
-
-function formatDuration(ms: number, t: I18nContextValue["t"]): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return t("task.runTimeline.durationSeconds", { n: seconds });
-  return t("task.runTimeline.durationMinutes", { m: Math.floor(seconds / 60), s: seconds % 60 });
 }
 
 const containerStyle: React.CSSProperties = {
