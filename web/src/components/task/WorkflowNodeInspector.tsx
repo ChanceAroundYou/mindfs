@@ -72,6 +72,8 @@ export type WorkflowNodeInspectorProps = {
   onClose: () => void;
   onPatch: (patch: Partial<WorkflowNodeDef>) => void;
   onOpenLoop: () => void;
+  /** run 模式：冻结节点（已触发）→ 只读视图，不渲染任何可编辑字段。 */
+  locked?: boolean;
 };
 
 export function WorkflowNodeInspector({
@@ -85,8 +87,49 @@ export function WorkflowNodeInspector({
   onClose,
   onPatch: patchSelected,
   onOpenLoop,
+  locked,
 }: WorkflowNodeInspectorProps) {
   const { t } = useI18n();
+
+  // 冻结节点的只读卡片：只报节点类型与「只读」提示。不渲染编辑字段，
+  // 也就不存在「改了但不该保存」的路径；草稿模式的字段与测试钉住的 testid 不受影响。
+  if (locked) {
+    return (
+      <div
+        ref={inspectorRef}
+        data-testid="workflow-canvas-inspector"
+        data-layout={layout}
+        data-frozen="true"
+        style={{
+          position: "fixed",
+          ...inspectorFrame(layout, position),
+          zIndex: 1000,
+          ...panelSurfaceStyle(),
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          fontSize: "12px",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
+          border: "2px solid var(--accent-color, #3b82f6)",
+          padding: "10px",
+        }}
+      >
+        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+          <WorkflowNodeIcon kind={selected.kind} size={18} />
+          <span style={{ fontWeight: 600, color: "var(--accent-color)" }}>{labels[selected.kind] || selected.kind}</span>
+        </div>
+        <div style={{ opacity: 0.75 }}>{t("task.workflowCanvas.readOnlyHint")}</div>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{ ...panelButtonStyle("secondary"), padding: "4px 10px", minWidth: "unset", fontSize: "14px", display: "flex", alignItems: "center", alignSelf: "flex-end" }}
+          title="关闭 (Esc)"
+        >
+          <CloseIcon size={14} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div

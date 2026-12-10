@@ -8,6 +8,8 @@ import { PlusIcon } from "../action/composerIcons";
 import { DeleteIcon, EditPencilIcon } from "./taskIcons";
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowAuthoringPanel } from "./WorkflowAuthoringPanel";
+import { WorkflowRunEditorView } from "./WorkflowRunEditorView";
+import type { WorkflowRunEditorTarget } from "./useWorkflowRunEditor";
 import { useWorkflowAuthoring } from "./useWorkflowAuthoring";
 import { useWorkflowAuthoringReview } from "./useWorkflowAuthoringReview";
 import { useWorkflowDraftEditor } from "./useWorkflowDraftEditor";
@@ -46,11 +48,18 @@ export type WorkflowDraftEditorProps = {
   onClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   agents?: AgentStatus[];
+  /** run 模式坐标：带它时编辑器槽位渲染运行中 workflow 的 run 编辑页（独立页面，草稿列表/新建不挂载）。 */
+  runContext?: WorkflowRunEditorTarget;
 };
+
+export function WorkflowDraftEditor(props: WorkflowDraftEditorProps) {
+  if (props.runContext) return <WorkflowRunEditorView runContext={props.runContext} onClose={props.onClose} agents={props.agents} />;
+  return <WorkflowDraftEditorImpl {...props} />;
+}
 
 // 独立于任务详情的 Draft 编辑页；从看板工具栏进入。
 // 取数与写操作都在 useWorkflowDraftEditor（.ts，允许 import services）；本视图只管渲染。
-export function WorkflowDraftEditor({ onClose, onDirtyChange, agents = [] }: WorkflowDraftEditorProps) {
+function WorkflowDraftEditorImpl({ onClose, onDirtyChange, agents = [] }: WorkflowDraftEditorProps) {
   const { t } = useI18n();
   const { isMobile } = useResponsive();
   const e = useWorkflowDraftEditor(onDirtyChange);

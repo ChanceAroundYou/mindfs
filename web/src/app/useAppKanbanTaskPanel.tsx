@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TaskBoardView } from "../components/task/TaskBoardView";
 import { WorkflowDraftEditor } from "../components/task/WorkflowDraftEditor";
+import { WorkflowRunEditorProvider, type WorkflowRunEditorLaunchTarget } from "../components/task/WorkflowRunEditorContext";
 import type { SessionItem } from "./appSession";
 import type { KanbanTask } from "../services/tasks";
 import type { WorkspaceBoard, WorkspaceBoardFilter } from "./useWorkspaceBoard";
@@ -68,6 +69,8 @@ export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
   // 工作流草稿编辑器是独立页（listWorkflowDrafts 走控制面），盖掉看板本身；
   // 看板状态都住在 app 层 hook 里，来回切换不会丢数据。
   const [workflowEditorOpen, setWorkflowEditorOpen] = useState(false);
+  // run 模式坐标（RunViewEntry 经 context 上抛）：非空时编辑器槽位渲染 run 模式。
+  const [workflowEditorRun, setWorkflowEditorRun] = useState<WorkflowRunEditorLaunchTarget | null>(null);
 
   /* 编辑器只属于看板这一次停留。看板面板在 files/chat 态根本不渲染（DefaultListView
      的 topContent 是条件渲染），但 open 标记住在这一层，会活过整段离开——用户切去
@@ -76,12 +79,27 @@ export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
   const boardVisible = boardKeepsWorkflowEditor(mainView);
   useEffect(() => {
     if (!boardVisible) setWorkflowEditorOpen(false);
+    // run 坐标与 open 标记同生命周期：离开看板一并清掉，回来不会停在 run 编辑器。
+    if (!boardVisible) setWorkflowEditorRun(null);
   }, [boardVisible]);
 
   const kanbanTaskPanel = workflowEditorOpen ? (
-    <WorkflowDraftEditor onClose={() => setWorkflowEditorOpen(false)} agents={agents} />
+    <WorkflowDraftEditor
+      onClose={() => {
+        setWorkflowEditorOpen(false);
+        setWorkflowEditorRun(null);
+      }}
+      agents={agents}
+      runContext={workflowEditorRun ?? undefined}
+    />
   ) : (
-    <TaskBoardView
+    <WorkflowRunEditorProvider
+      onLaunch={(target) => {
+        setWorkflowEditorRun(target);
+        setWorkflowEditorOpen(true);
+      }}
+    >
+      <TaskBoardView
       workspaceOpen={workspaceOpen}
       currentRootId={currentRootId}
       currentRootIdRef={currentRootIdRef}
@@ -117,7 +135,8 @@ export function useAppKanbanTaskPanel(params: UseAppKanbanTaskPanelParams) {
       setTaskSessionErrorDialog={setTaskSessionErrorDialog}
       loadKanbanTasks={loadKanbanTasks}
       onOpenWorkflowEditor={() => setWorkflowEditorOpen(true)}
-    />
+      />
+    </WorkflowRunEditorProvider>
   );
 
   return {

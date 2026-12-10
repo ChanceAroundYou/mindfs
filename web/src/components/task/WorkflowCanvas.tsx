@@ -26,7 +26,7 @@ import {
   type WorkflowNodeDef,
   type WorkflowNodeKind,
 } from "../../shared/workflowModel";
-import { flowEdges, flowNodes, graphFrom } from "./workflowAuthoring/flowGraph";
+import { flowEdges, flowNodes, graphFrom, patchFlowEdgeLock, patchFlowNodeLock } from "./workflowAuthoring/flowGraph";
 import { WorkflowLoopCanvas } from "./workflowAuthoring/WorkflowLoopCanvas";
 import type { AgentStatus } from "../../shared/agentTypes";
 import { nodeTypes } from "./WorkflowNode";
@@ -55,6 +55,8 @@ export type WorkflowCanvasProps = {
   /** 父层权威脏状态；缺省用内部编辑计数。 */
   dirty?: boolean;
   readOnly?: boolean;
+  /** run 模式冻结集合（已触发节点）：只读、不可删、不可连线。冻结 Loop 的内层展开由 runFrozen 负责。 */
+  lockedNodeIDs?: ReadonlySet<string>;
   /** Agent 状态列表，用于 AgentSelector */
   agents?: AgentStatus[];
   /** 标题行右侧的动作按钮（编辑器把「保存 / 还原」放在这里）。 */
@@ -76,7 +78,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
   );
 }
 
-function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents = [], actions }: WorkflowCanvasProps) {
+function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, lockedNodeIDs, agents = [], actions }: WorkflowCanvasProps) {
   const { t } = useI18n();
   const { fitView } = useReactFlow();
   // 断点判定必须跟着 resize 走：只取一次快照的话，窄窗口打开后再放大，
@@ -109,8 +111,8 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
     return out;
   }, [t]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(flowNodes(graph, labels));
-  const [edges, setEdges, onEdgesChange] = useEdgesState(flowEdges(graph));
+  const [nodes, setNodes, onNodesChange] = useNodesState(flowNodes(graph, labels, { lockedNodeIDs }));
+  const [edges, setEdges, onEdgesChange] = useEdgesState(flowEdges(graph, { lockedNodeIDs }));
 
   // 只有外部 graph 的结构（节点/边 id 集合与参数）变了才重建 flow 状态，
   // 否则每次 onChange 回灌都会把用户正在拖的位置重置。
@@ -119,10 +121,19 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
     [graph],
   );
   useEffect(() => {
-    setNodes(flowNodes(graph, labels));
-    setEdges(flowEdges(graph));
+    setNodes(flowNodes(graph, labels, { lockedNodeIDs }));
+    setEdges(flowEdges(graph, { lockedNodeIDs }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey]);
+
+  // 冻结集合单独变化（节点刚触发、冲突刷新）时只补锁状态，不重建——重建会把
+  // 用户正在拖的位置重置回 graph 里的旧坐标。
+  const lockedSig = useMemo(() => [...(lockedNodeIDs ?? [])].sort().join(","), [lockedNodeIDs]);
+  useEffect(() => {
+    setNodes((ns) => ns.map((n) => patchFlowNodeLock(n, lockedNodeIDs?.has(n.id) ?? false)));
+    setEdges((es) => es.map((e) => patchFlowEdgeLock(e, Boolean(lockedNodeIDs && (lockedNodeIDs.has(e.source) || lockedNodeIDs.has(e.target))))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedSig]);
 
   const dirtyNow = dirty ?? touched;
 
@@ -174,13 +185,14 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
   // 依赖数组与 Delete 分支都引用它，放到后面会用到未初始化的 const。
   const removeSelected = useCallback(() => {
     if (!selectedId) return;
+    if (lockedNodeIDs?.has(selectedId)) return; // 冻结节点不可删（含其关联边）
     const nextNodes = nodes.filter((n) => n.id !== selectedId);
     const nextEdges = edges.filter((e) => e.source !== selectedId && e.target !== selectedId);
     setNodes(nextNodes);
     setEdges(nextEdges);
     setSelectedId("");
     emit(nextNodes, nextEdges);
-  }, [selectedId, nodes, edges, emit, setNodes, setEdges]);
+  }, [selectedId, nodes, edges, emit, setNodes, setEdges, lockedNodeIDs]);
 
   // 点画布外部只关卡片，**不清选中**。清选中会让「删除选中节点」按钮在
   // mousedown 与 mouseup 之间变成 disabled，浏览器随后就不再派发 click ——
@@ -238,13 +250,15 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
 
   const onConnect = useCallback(
     (c: Connection) => {
+      // 冻结节点不能做新边的端点（交互层 connectable:false 已挡拖拽，这里挡程序路径）。
+      if (lockedNodeIDs && (lockedNodeIDs.has(c.source) || lockedNodeIDs.has(c.target))) return;
       setEdges((es) => {
         const next = addEdge(c, es);
         emit(nodes, next);
         return next;
       });
     },
-    [emit, nodes, setEdges],
+    [emit, nodes, setEdges, lockedNodeIDs],
   );
 
   const addNode = useCallback(
@@ -272,6 +286,7 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
 
   const errors = useMemo(() => validateWorkflowGraph(graph), [graph]);
   const selected = (graph.nodes || []).find((n) => n.id === selectedId) || null;
+  const canRemove = Boolean(selectedId) && !lockedNodeIDs?.has(selectedId);
   // 子画布只对仍然存在的 Loop 生效；节点被删除或改类型后自动回到顶层图。
   const openLoop = openLoopId
     ? (graph.nodes || []).find((n) => n.id === openLoopId && n.kind === "loop") || null
@@ -352,7 +367,7 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
       </div>
 
       {openLoop ? (
-        <WorkflowLoopCanvas loop={openLoop} agents={agents} onChange={replaceNode} onBack={() => setOpenLoopId("")} />
+        <WorkflowLoopCanvas loop={openLoop} agents={agents} onChange={replaceNode} lockedNodeIDs={lockedNodeIDs} onBack={() => setOpenLoopId("")} />
       ) : (
         <>
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -383,9 +398,9 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
         })}
         <button
           type="button"
-          disabled={!selectedId}
+          disabled={!canRemove}
           onClick={removeSelected}
-          style={{ ...panelButtonStyle("danger"), opacity: selectedId ? 1 : 0.45, cursor: selectedId ? "pointer" : "not-allowed" }}
+          style={{ ...panelButtonStyle("danger"), opacity: canRemove ? 1 : 0.45, cursor: canRemove ? "pointer" : "not-allowed" }}
         >
           {t("task.workflowCanvas.removeNode")}
         </button>
@@ -404,7 +419,10 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
           onNodeClick={handleNodeClick}
           onNodeDoubleClick={handleNodeDoubleClick}
           onMove={handleViewportMove}
-          onNodesDelete={(deleted) => emit(nodes.filter((n) => !deleted.some((d) => d.id === n.id)), edges)}
+          onNodesDelete={(deleted) => {
+            if (lockedNodeIDs && deleted.some((d) => lockedNodeIDs.has(d.id))) return; // 冻结节点走不了键盘/批量删除
+            emit(nodes.filter((n) => !deleted.some((d) => d.id === n.id)), edges);
+          }}
           nodeTypes={nodeTypes}
           defaultEdgeOptions={{
             style: { stroke: "var(--accent-color, #3b82f6)", strokeWidth: 2 },
@@ -439,6 +457,7 @@ function WorkflowCanvasInner({ draftId, graph, onChange, dirty, readOnly, agents
         ? createPortal(
             <WorkflowNodeInspector
               node={selected}
+              locked={lockedNodeIDs?.has(selected.id) ?? false}
               position={inspectorPosition}
               layout={narrow ? "sheet" : "anchored"}
               inspectorRef={inspectorRef}

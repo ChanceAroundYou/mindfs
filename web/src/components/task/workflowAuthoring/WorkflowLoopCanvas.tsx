@@ -21,7 +21,7 @@ import {
   type WorkflowNodeDef,
   type WorkflowNodeKind,
 } from "../../../shared/workflowModel";
-import { flowEdges, flowNodes, graphFrom } from "./flowGraph";
+import { flowEdges, flowNodes, graphFrom, patchFlowEdgeLock, patchFlowNodeLock } from "./flowGraph";
 import { AgentSelector } from "../../agent/AgentSelector";
 import type { AgentStatus } from "../../../shared/agentTypes";
 
@@ -35,10 +35,12 @@ export type WorkflowLoopCanvasProps = {
   loop: WorkflowNodeDef;
   agents?: AgentStatus[];
   onChange: (next: WorkflowNodeDef) => void;
+  /** run 模式冻结集合；Loop 容器本身被冻结时内层全部只读。 */
+  lockedNodeIDs?: ReadonlySet<string>;
   onBack: () => void;
 };
 
-export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: WorkflowLoopCanvasProps) {
+export function WorkflowLoopCanvas({ loop, agents = [], onChange, lockedNodeIDs, onBack }: WorkflowLoopCanvasProps) {
   const { t } = useI18n();
   const { fitView } = useReactFlow();
   const inner = useMemo<WorkflowGraph>(() => loopInnerGraph(loop) ?? { nodes: [], edges: [] }, [loop]);
@@ -48,8 +50,14 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
     return out;
   }, [t]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(flowNodes(inner, labels));
-  const [edges, setEdges, onEdgesChange] = useEdgesState(flowEdges(inner));
+  // 容器冻结 ⇒ 整个内层只读。runFrozen 展开时内层已进集合，这里再兜底合并一次。
+  const lockedSet = useMemo(() => {
+    if (!lockedNodeIDs) return undefined;
+    return lockedNodeIDs.has(loop.id) ? new Set([...lockedNodeIDs, ...inner.nodes.map((n) => n.id)]) : lockedNodeIDs;
+  }, [lockedNodeIDs, loop.id, inner]);
+
+  const [nodes, setNodes, onNodesChange] = useNodesState(flowNodes(inner, labels, { lockedNodeIDs: lockedSet }));
+  const [edges, setEdges, onEdgesChange] = useEdgesState(flowEdges(inner, { lockedNodeIDs: lockedSet }));
   const [selectedId, setSelectedId] = useState("");
 
   const structureKey = useMemo(
@@ -57,10 +65,18 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
     [loop.id, inner],
   );
   useEffect(() => {
-    setNodes(flowNodes(inner, labels));
-    setEdges(flowEdges(inner));
+    setNodes(flowNodes(inner, labels, { lockedNodeIDs: lockedSet }));
+    setEdges(flowEdges(inner, { lockedNodeIDs: lockedSet }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey]);
+
+  // 冻结集合单独变化时只补锁状态，不重建——重建会重置用户正在拖的位置。
+  const lockedSig = useMemo(() => [...(lockedSet ?? [])].sort().join(","), [lockedSet]);
+  useEffect(() => {
+    setNodes((ns) => ns.map((n) => patchFlowNodeLock(n, lockedSet?.has(n.id) ?? false)));
+    setEdges((es) => es.map((e) => patchFlowEdgeLock(e, Boolean(lockedSet && (lockedSet.has(e.source) || lockedSet.has(e.target))))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedSig]);
 
   const emit = useCallback(
     (nextNodes: Node[], nextEdges: Edge[], prev: WorkflowGraph = inner) => {
@@ -71,13 +87,15 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
 
   const onConnect = useCallback(
     (c: Connection) => {
+      // 冻结节点不能做新边的端点。
+      if (lockedSet && (lockedSet.has(c.source) || lockedSet.has(c.target))) return;
       setEdges((es) => {
         const next = addEdge(c, es);
         emit(nodes, next);
         return next;
       });
     },
-    [emit, nodes, setEdges],
+    [emit, nodes, setEdges, lockedSet],
   );
 
   const addNode = useCallback(
@@ -105,15 +123,17 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
 
   const removeSelected = useCallback(() => {
     if (!selectedId) return;
+    if (lockedSet?.has(selectedId)) return; // 冻结节点不可删（含其关联边）
     const nextNodes = nodes.filter((n) => n.id !== selectedId);
     const nextEdges = edges.filter((e) => e.source !== selectedId && e.target !== selectedId);
     setNodes(nextNodes);
     setEdges(nextEdges);
     setSelectedId("");
     emit(nextNodes, nextEdges);
-  }, [selectedId, nodes, edges, emit, setNodes, setEdges]);
+  }, [selectedId, nodes, edges, emit, setNodes, setEdges, lockedSet]);
 
   const selected = inner.nodes.find((n) => n.id === selectedId) || null;
+  const selectedLocked = Boolean(selectedId && lockedSet?.has(selectedId));
 
   const patchSelected = useCallback(
     (patch: Partial<WorkflowNodeDef>) => {
@@ -155,9 +175,9 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
         </div>
         <button
           type="button"
-          disabled={!selectedId}
+          disabled={!selectedId || selectedLocked}
           onClick={removeSelected}
-          style={{ ...panelButtonStyle("danger"), opacity: selectedId ? 1 : 0.45, cursor: selectedId ? "pointer" : "not-allowed" }}
+          style={{ ...panelButtonStyle("danger"), opacity: !selectedId || selectedLocked ? 0.45 : 1, cursor: !selectedId || selectedLocked ? "not-allowed" : "pointer" }}
         >
           {t("task.workflowCanvas.removeNode")}
         </button>
@@ -172,7 +192,10 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           onNodeClick={(_, n) => setSelectedId(n.id)}
-          onNodesDelete={(deleted) => emit(nodes.filter((n) => !deleted.some((d) => d.id === n.id)), edges)}
+          onNodesDelete={(deleted) => {
+            if (lockedSet && deleted.some((d) => lockedSet.has(d.id))) return; // 冻结节点走不了键盘/批量删除
+            emit(nodes.filter((n) => !deleted.some((d) => d.id === n.id)), edges);
+          }}
           fitView
         >
           <Background />
@@ -180,7 +203,12 @@ export function WorkflowLoopCanvas({ loop, agents = [], onChange, onBack }: Work
         </ReactFlow>
       </div>
 
-      {selected ? (
+      {selected && selectedLocked ? (
+        <div data-testid="workflow-loop-inspector" data-frozen="true" style={{ ...panelSurfaceStyle(), display: "flex", gap: "8px", alignItems: "center", fontSize: "12px" }}>
+          <span style={{ fontWeight: 600 }}>{selected.name || labels[selected.kind] || selected.kind}</span>
+          <span style={{ opacity: 0.75 }}>{t("task.workflowCanvas.readOnlyHint")}</span>
+        </div>
+      ) : selected ? (
         <div data-testid="workflow-loop-inspector" style={{ ...panelSurfaceStyle(), display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px" }}>
           <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
             <span>{t("task.workflowCanvas.name")}</span>

@@ -130,6 +130,7 @@ export const zhCNTasks = {
   "task.runView.graphUnavailable": "这一轮没有图快照，只能看时间线",
   "task.runView.nodePending": "该节点尚未执行",
   "task.runView.selectNode": "点击节点查看详情",
+  "task.runView.editUntriggered": "编辑未执行节点",
   // 轮状态只给结论，不带「本轮」前缀：任务可以有多轮，也可能在会话里被继续推进到
   // 完成，一轮的 cancelled/unknown 不是任务级失败。上下文由运行视图的轮标题承担。
   "task.runView.roundStatus.success": "完成",
@@ -300,6 +301,9 @@ export const zhCNTasks = {
   "task.workflowEditor.saving": "保存中…",
   "task.workflowEditor.revert": "还原",
   "task.workflowEditor.close": "关闭",
+  "task.workflowRunEditor.title": "编辑运行中的工作流",
+  "task.workflowRunEditor.frozenHint": "带锁的节点已触发、只读；未执行节点可以编辑，保存后从下一个节点继续执行。",
+  "task.workflowRunEditor.conflict": "保存冲突：服务端已到修订 {revision}。你的编辑已保留，可直接重试保存。",
   "task.workflowEditor.firstNode": "开始",
   "task.workflowEditor.discardConfirm": "有未保存的改动，切换草稿会丢弃它们。继续？",
   "task.workflowEditor.leaveConfirm": "有未保存的改动，离开会丢弃它们。继续？",
