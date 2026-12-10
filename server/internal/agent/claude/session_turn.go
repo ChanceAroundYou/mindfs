@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
@@ -22,6 +23,9 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 	turnCtx, turnID := s.turn.Begin(ctx)
 	defer s.turn.End(turnID)
 	s.sawMessageText = false
+	// 新回合开始即清尾：判据 A 只认「本轮流出的正文」。带着上一轮的尾进新回合，
+	// 会让上一轮的收尾 result 在新回合开头被误认成边界（幽灵回合）。
+	s.turnText.reset()
 	log.Printf("[agent/claude] input session=%s content=%q", s.sessionKey, preview(content))
 
 	waiter := make(chan error, 1)
@@ -83,11 +87,13 @@ func (s *session) completeTurn(err error) {
 	interrupted := s.consumeTurnInterruptedLocked()
 	if len(s.turns) == 0 {
 		s.turnMu.Unlock()
+		s.turnText.reset()
 		return
 	}
 	waiter := s.turns[0]
 	s.turns = s.turns[1:]
 	s.turnMu.Unlock()
+	s.turnText.reset()
 
 	if interrupted && err != nil {
 		err = errors.New("turn canceled")
@@ -152,6 +158,64 @@ func isTurnBoundaryResult(msg claudeagent.ResultMessage) bool {
 		return true
 	}
 	return strings.EqualFold(strings.TrimSpace(string(msg.Origin.Kind)), string(claudeagent.MessageOriginKindHuman))
+}
+
+// turnTextTailLimit 是本轮正文尾部缓存的上限。终结 result 的正文是这一轮的收尾回答，
+// 实测最长的命中样本 1538 字节；留 64KiB 覆盖绝大多数收尾正文，同时不让长回合把
+// 整轮正文都攒在内存里。
+const turnTextTailLimit = 64 * 1024
+
+// turnTextTail 是回合级正文尾部缓存。写方是消息循环 goroutine（emitMessageChunkWithMeta），
+// 清方是 SendMessage 与 completeTurn —— 不同 goroutine，必须自带锁。
+type turnTextTail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *turnTextTail) reset() {
+	t.mu.Lock()
+	t.buf = t.buf[:0]
+	t.mu.Unlock()
+}
+
+func (t *turnTextTail) append(chunk string) {
+	if chunk == "" {
+		return
+	}
+	t.mu.Lock()
+	t.buf = append(t.buf, chunk...)
+	if len(t.buf) > turnTextTailLimit {
+		// 重新分配：t.buf[n:] 与原数组共享底层内存，不复制会让后续 append 反复覆写。
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-turnTextTailLimit:]...)
+	}
+	t.mu.Unlock()
+}
+
+// matchesResultText 是**判据 A**：非人类来源的 result 若正文与本轮已流出的助手正文
+// 尾部逐字节一致，它就是这一轮的终结 result。
+//
+// 为什么不能只看 origin：result 的 origin 抄的是**驱动这次 generation 的命令**
+// （CLI 里 `origin:A.origin`，而 `commandMode==="task-notification"` 的入队命令一律被
+// 打上 task-notification）。用户消息在 CLI 忙时会被 `absorbed_mid_turn` 折叠进正在跑的
+// generation，于是人类回合也能以 task-notification origin 收尾（2026-12-10 pc-wsl
+// 实测：result_len=1538 与助手收尾正文逐字节相同，白名单拒收 ⇒ 回合不收口，
+// pending 灯亮 31 分 46 秒直到 30 分钟空闲看门狗兜底）。
+//
+// 判据选**内容**而非时间：origin 回答「谁喂了这次 generation」，不回答「用户这一轮
+// 结束了没有」；静默时长则要把常数选错就会误杀长工具。内容比对只在「正文确实已经
+// 流出且逐字对得上」时收口，判据失效时退回现状（继续等），不会更差。
+func (t *turnTextTail) matchesResultText(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.buf) == 0 {
+		return false
+	}
+	tail := strings.TrimRight(string(t.buf), " \t\r\n")
+	return strings.HasSuffix(tail, trimmed)
 }
 
 func isTurnCanceledError(err error) bool {

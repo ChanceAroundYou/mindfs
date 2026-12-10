@@ -22810,3 +22810,21 @@ groups:
       - 'server/internal/agent/claude/session.go:s.armCancelWatchdog(s.currentTurnWaiter())'
       - 'server/internal/agent/claude/session_turn.go:func (s *session) forceCompleteStalledTurn(waiter chan error) {'
       - 'server/internal/agent/claude/session_cancel_stalled_test.go:func TestCancelStalledTurnConvergesWithoutResult(t *testing.T) {'
+
+  - id: G-XR
+    title: 回合边界的内容判据：非人类来源 result 按收尾正文收口
+    kind: fix
+    symptom: "用过后台任务的会话，任务实际已跑完但前端一直显示「运行中」：用户消息在 CLI 忙时被折叠进正在跑的 generation（转录 `queue-operation remove reason=\"absorbed_mid_turn\"`），那次 generation 由后台任务通知驱动，收尾 result 因此带 origin.kind=task-notification，被 G-KG 白名单拒收 ⇒ 服务端 waiter 永挂、pending 灯常亮，直到 30 分钟空闲看门狗兜底。2026-12-10 pc-wsl 会话 1795153550-b2ba5c5c4723（llm-deploy / local llm）：任务 19:23:43 停，显示亮到 19:55:29，多亮 31 分 46 秒；该会话当天 result.ignored origin=task-notification 26 条，另两个「停不掉」会话各 4 / 3 条，其余会话 0 条。"
+    why: "必须保留：result 的 origin 抄的是**驱动这次 generation 的命令**（CLI bundle 2.1.283 实测 `origin:A.origin`，且 `dut(e)=e.origin ?? (e.commandMode===\"task-notification\"?bA:void 0)`），不是「这条 result 属于谁」。所以 origin 回答「谁喂了这次 generation」，不回答「用户这一轮结束了没有」—— 人类回合完全可以以 task-notification origin 收尾。G-KG 白名单只认 nil/human，会把这种收尾 result 当幽灵忽略。判据 A 用**内容**补盲区：本轮已流出的助手正文尾部与 result 正文逐字节一致 ⇒ 收口。实测命中样本 result_len=1538 与助手收尾回答的 856 个汉字逐字节相同。该会话 74% 的入队命令是后台任务通知（task-notification 377 / prompt 130），普通会话「发一条→等一个 result」永远带人类 origin，所以只有子代理密集型会话会踩。判据失效（正文对不上）时退回现状继续等，不会比修之前更差；这也是不选「静默 N 分钟」的原因——常数选不好会误杀长工具调用。不回退 G-KG：正文对不上的通知 result 仍被忽略。"
+    boundary: "只补 G-KG 白名单的盲区：新增回合级正文尾部缓存 turnTextTail（emitMessageChunkWithMeta 累积主回合正文，子代理正文不进比对尾，上界 64KiB），SendMessage 与 completeTurn 各清一次尾；handleResultMessage 在非边界分支加内容比对。不改 isTurnBoundaryResult 白名单本体（仍是第一判据）、不改 G-XD 取消即武装、不改 G-XL 取消兜底、不缩短 sessionTurnIdleTimeout、不动 codex/acp/antigravity 收口路径、不改 WS 帧与前端。"
+    files:
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_turn.go
+      - server/internal/agent/claude/session_message_loop.go
+      - server/internal/agent/claude/session_message_loop_helpers.go
+    tests:
+      - server/internal/agent/claude/session_result_boundary_content_test.go
+    anchors:
+      - 'server/internal/agent/claude/session_turn.go:func (t *turnTextTail) matchesResultText(text string) bool {'
+      - 'server/internal/agent/claude/session_message_loop.go:if s.turnText.matchesResultText(msg.Result) {'
+      - 'server/internal/agent/claude/session_result_boundary_content_test.go:func TestResultBoundaryByContentConvergesTurn(t *testing.T) {'

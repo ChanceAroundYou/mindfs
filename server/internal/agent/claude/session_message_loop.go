@@ -160,16 +160,33 @@ func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte)
 			s.completeTurn(errors.New("turn canceled"))
 			return
 		}
-		// 非边界且未取消：不补正文、不发 MessageDone、不推进 context window、不结束本轮。
-		// 子任务输出本来就走 TaskNotificationMessage → tool_call_update 卡片；
-		// 当正文润出去会被 persistTurnBlocks 落成孤立句并插进用户这一轮的回答里。
-		// 也不动 sawDelta/sawMessageText —— 否则真回合结束时会被误判成「已出过正文」。
+		// 判据 A（内容比对）：非人类来源的 result 若正文与本轮已流出的助手正文尾部
+		// 逐字节一致，它就是这一轮的终结 result。
 		//
-		// 定向日志：logRawMessage 在 1024 字节处截断，而 origin 序列化在 JSON 末尾，
-		// 实测 987/1103 条 result 的 origin 在日志里根本看不到。
-		log.Printf("[agent/claude] result.ignored session=%s origin=%q subtype=%q result_len=%d",
-			s.sessionKey, origin, msg.Subtype, len(msg.Result))
-		return
+		// 为什么 origin 不够：result 的 origin 抄的是**驱动这次 generation 的命令**
+		// （CLI 的 `origin:A.origin`；`commandMode==="task-notification"` 的入队命令
+		// 一律被 `dut()` 打上 task-notification）。用户消息在 CLI 忙时会被
+		// `absorbed_mid_turn` 折叠进正在跑的 generation，人类回合因此也能以
+		// task-notification origin 收尾 —— 2026-12-10 pc-wsl 实测 result_len=1538
+		// 与助手收尾正文逐字节相同，白名单拒收 ⇒ 回合不收口，pending 灯亮 31 分 46 秒。
+		//
+		// 只在「正文确实已流出且逐字对得上」时收口；对不上就退回现状（继续等），
+		// 判据失效不会比修之前更差。
+		if s.turnText.matchesResultText(msg.Result) {
+			log.Printf("[agent/claude] turn.boundary_by_content session=%s origin=%q subtype=%q result_len=%d",
+				s.sessionKey, origin, msg.Subtype, len(msg.Result))
+		} else {
+			// 非边界且未取消：不补正文、不发 MessageDone、不推进 context window、不结束本轮。
+			// 子任务输出本来就走 TaskNotificationMessage → tool_call_update 卡片；
+			// 当正文润出去会被 persistTurnBlocks 落成孤立句并插进用户这一轮的回答里。
+			// 也不动 sawDelta/sawMessageText —— 否则真回合结束时会被误判成「已出过正文」。
+			//
+			// 定向日志：logRawMessage 在 1024 字节处截断，而 origin 序列化在 JSON 末尾，
+			// 实测 987/1103 条 result 的 origin 在日志里根本看不到。
+			log.Printf("[agent/claude] result.ignored session=%s origin=%q subtype=%q result_len=%d",
+				s.sessionKey, origin, msg.Subtype, len(msg.Result))
+			return
+		}
 	}
 	// 回合边界。Claude may place the final text here when no incremental tokens
 	// were streamed, so emit it as a last fallback —— 只在**成功**回合发。

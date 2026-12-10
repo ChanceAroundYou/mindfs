@@ -17,6 +17,9 @@ func (s *session) emitMessageChunk(content string) {
 func (s *session) emitMessageChunkWithMeta(content string, meta subagentMeta) {
 	if strings.TrimSpace(content) != "" && !meta.hasSubagentRef() {
 		s.sawMessageText = true
+		// 攒本轮收尾正文的比对尾（判据 A，见 session_turn.go）。只攒主回合正文：
+		// 子代理正文走独立卡片，不是这一轮的收尾回答。
+		s.turnText.append(content)
 	}
 	s.emit(types.Event{
 		Type:      types.EventTypeMessageChunk,

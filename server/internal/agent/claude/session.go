@@ -81,6 +81,10 @@ type session struct {
 	pendingText     strings.Builder
 	pendingThinking strings.Builder
 
+	// turnText 累积**本轮**已流出的助手正文尾部，供 isTurnBoundaryResult 的内容判据
+	// 比对（见 session_turn.go）。只留尾部：终结 result 的正文就是这一轮的收尾正文。
+	turnText turnTextTail
+
 	pendingToolMu    sync.Mutex
 	pendingToolCalls map[string]types.ToolCall
 	taskInfos        map[string]claudeTaskInfo
