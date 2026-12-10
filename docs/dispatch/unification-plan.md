@@ -1,0 +1,193 @@
+# Dispatch 与 Session 统一收束方案
+
+> 状态：方案稿（只做决策，不含收束重构）
+> 日期：2026-12-10
+> 证据基线：`ec29d96a`（含 P0 显式模型校验）
+> 范围：`internal/dispatch`、`server/internal/dispatchjob`、session/turn 层（`server/internal/api/usecase`、`server/internal/api/appcontext_workflow.go`、`server/internal/session`）、workflow 引擎（`server/internal/kanban`）、CLI/MCP 入口
+
+## 0. 结论先行
+
+**推荐路线 D：dispatch 调用 session 能力。** session/turn 层作为唯一执行引擎；`internal/dispatch` 退化为协议外壳（解析、模型目录、预检、回执、退出码），执行统一委托给 Turn 原语。一次性 dispatch、跨节点 job、workflow 节点、MCP 调用都只是 Turn 的不同使用方式，不再各有一套执行实现和模型表。
+
+不选路线 S（session 基于 dispatch）的理由不是方向错误，而是代价与收益不匹配：那要求把全系统最重、最耦合的状态子系统（会话持久化、流式事件、pending/身份、取消、子代理）搬进一个给 CLI 复用的包，为 CLI/MCP 并不需要的会话语义付出 2 倍以上工作量和最高风险面。
+
+也不保留 `foundation-assessment.md` 的方案 B（分层共存）：B 下三条执行路径继续各自演化，模型回落只是已经暴露的症状；每新增一项能力（取消、回执、worktree、流式）都要实现两到三遍，漂移是结构性的，不是偶发的。
+
+## 1. 现状：三层执行面与已发生的漂移
+
+### 1.1 session/turn 层（事实上的核心）
+
+| 能力 | 证据 |
+|---|---|
+| 会话持久化（SQLite WAL）、流式事件、pending/turn 身份 | `server/internal/api/usecase/session_send.go:17` `SendMessage` |
+| 会话内工作目录（worktree 等外部准备好的运行时根） | `SendMessageInput.RuntimeRootPath`（`usecase/session.go:137`） |
+| 取消，超时由会话层自带 | `usecase/session.go:320` `CancelSessionTurn` |
+| workflow 节点绑定会话、执行回合、取消 | `server/internal/api/appcontext_workflow.go:57/158/247` |
+| 模型归一（短名 → 规范名） | 会话/任务侧复用 `claude.CanonicalModel` |
+
+workflow 引擎不导入 `internal/dispatch`（P0 之前），通过 `RunWorkflowNodeAttempt`（`server/internal/kanban/workflow_executor.go:17`）→ `AppContext.RunWorkflowNode` → `SendMessage` 使用这一层。worktree 生命周期、验收门、DAG 驱动都在 kanban，不在执行引擎里。
+
+### 1.2 `internal/dispatch`（一次性执行 + harness 适配器）
+
+- 契约：`types.go` 定义退出码 0–8、`Receipt`、`Invocation`；`dispatch.go:192` `Execute`。
+- 三个适配器：`claude`/`codex` 直接起子进程；**`mindfs` 适配器已经是「dispatch 调 session」**——它走 HTTP 调 `/api/sessions`、`/sessions/{key}/messages`、`/turns/{id}/wait`、会话详情读回模型（`adapter_mindfs.go:95/123/290/148`）。
+- 无会话延续、无取消（一次性同步等待，`DefaultTimeout` 10 分钟）、回执由适配器解析 harness 输出拼装。
+
+### 1.3 `server/internal/dispatchjob`（跨节点 job）
+
+- 目标节点持有 harness、凭据与模型目录，因此预检和执行都在目标端；job 异步、内存态、TTL 回收、长轮询。
+- 目标端执行仍调用 `dispatch.Execute`（`RunLocal` → `Service.Submit`）。
+- 无 Cancel；在跑 job 使用 `context.Background()`，节点重启即丢（现状，非本方案新增问题）。
+
+### 1.4 漂移证据（为什么必须收束，而不是再打补丁）
+
+1. workflow 节点空模型静默回落 harness 默认，直到 P0（`ec29d96a`）才在节点边缘拦住。这是「执行引擎有两套、模型解析有三套」的症状：同一语义要在 dispatch 白名单、workflow 默认档、会话模型归一各实现一遍。
+2. 取消、回执、流式在 session 层有、dispatch 层没有；跨节点 job 又各自补了一半。任何能力缺口都只能逐层补，无法一次生效。
+3. P0 的 guard 是边缘校验：它挡住了本次症状，但下一次新增执行入口仍会绕开。
+
+## 2. 目标原语：Turn
+
+收束后的唯一执行单元。一次性与有状态只是它的两种使用方式。
+
+| 字段 | 语义 |
+|---|---|
+| root / runtime root | 项目根与本次实际工作目录（worktree 由调用方准备） |
+| session key | 可选；缺省为一次性隐藏会话 |
+| agent / harness | 必需 |
+| model | **必需且必须在白名单内**，解析走唯一模型目录 |
+| prompt / 附件 | 本次回合输入 |
+| timeout / cancel | 每次回合可取消，超时由引擎有界执行 |
+| sender / effort / fast | 与现有 `SendMessageInput` 对齐 |
+
+| 输出 | 语义 |
+|---|---|
+| status | `ok` / `fail` / `canceled` / `unknown` |
+| reply text | 最终文本 |
+| reported model + usage | 实际送达模型与用量（回执据此生成） |
+| turn id / session key | 可追踪身份 |
+
+使用方式：
+
+| 入口 | Turn 形态 | 外层职责 |
+|---|---|---|
+| `mindfs dispatch`（CLI） | 一次性隐藏会话 | 解析、预检、回执、退出码 |
+| MCP 工具调用 | 一次性或绑定已有会话 | 工具契约、参数校验 |
+| workflow 节点 | 持久会话（NodeRun 绑定） | worktree、验收门、DAG、重试 |
+| 跨节点 job | 排队的一次性会话 | job store、长轮询、节点鉴权、TTL |
+
+## 3. 路线 S：session 基于 dispatch
+
+把会话建模为 dispatch 的有状态形态：会话延续、流式、取消、pending 都进 `internal/dispatch`（或拆出的 `internal/agentrun`），server 只做适配。
+
+### 3.1 改造点（按模块）
+
+| 模块 | 改动 |
+|---|---|
+| `internal/dispatch` | 新增会话存储、事件流、pending/turn 身份、取消与超时、子代理管理；`Execute` 扩展为 RunTurn |
+| `server/internal/session` | 会话管理/持久化下沉到 dispatch 或改为 dispatch 的存储实现 |
+| `server/internal/api`（WS、HTTP） | 全部 handler 改为消费 dispatch 会话事件；turn 身份与前端状态映射 |
+| `server/internal/api/usecase` | SendMessage 变为 dispatch.RunTurn 的薄包装 |
+| `server/internal/kanban` | 不变（worktree/验收仍在外层） |
+| `server/internal/dispatchjob` | 改为 dispatch 会话的排队形态 |
+| CLI/MCP | 直接获得完整会话语义（但当前并不需要） |
+
+### 3.2 迁移与风险
+
+- 迁移路径：先双写事件（dispatch 事件 = 现有 WS 事件），再切读，再删旧路径。切换窗口内两套状态必须一致，WS 协议不能变。
+- 主要风险：会话子系统承载 UI 状态、子代理、pending 灯、SQLite 迁移与恢复逻辑；下沉会触碰主产品路径上最多的回归面。依赖方向没问题（根 `internal` 可被 server 导入），但代码搬移规模大、review 面广。
+- 回退：按阶段可回退，但切开读/写的那一刻回退要同时回滚数据形态，成本高。
+- **工作量估计：40–55 人日（单人，含测试与回归）**；收益是 CLI/MCP 原生会话，而它们当前不需要。
+
+## 4. 路线 D：dispatch 调用 session 能力（推荐）
+
+### 4.1 目标形态
+
+```
+CLI / MCP / 跨节点 job / workflow 节点
+                │
+     dispatch 协议外壳（parse / 模型目录 / preflight / receipt / 退出码）
+                │  TurnRequest
+          Turn 引擎（唯一执行实现）
+                │
+   session manager（持久化、流式、取消、身份）
+                │
+        agent pool → claude / codex / mindfs 会话
+```
+
+- **一套执行实现**：只有 session/turn 引擎真正启动 harness。
+- **一套模型目录**：`internal/dispatch/manifest.go` 作为唯一 allowlist；会话归一函数复用同一张表；P0 的 workflow 节点校验改为调用引擎的同一个解析器（保留「节点执行前失败」的时机，去掉第二张规则表）。
+- **`internal/dispatch` 保留**：CLI 的退出码与回执是外部契约，且跨节点要传递目标端裁决，这层协议外壳不能塞进会话层。被删掉的是 adapter 里的第二套执行与模型解析，不是契约本身。
+- **`dispatchjob` 保留**：它是跨节点传输/排队层，不是执行引擎别名；工作单元从 `dispatch.Execute` 改为 Turn。
+
+### 4.2 改造点清单（按模块）
+
+| 模块 | 改动 | 说明 |
+|---|---|---|
+| `internal/dispatch/types.go` | 新增 `TurnRunner` 端口与 `TurnRequest/TurnResult` | 纯接口，禁止导入 `server/*`；用注入避免反向依赖 |
+| `internal/dispatch/dispatch.go` | `Execute` 改为「预检 → TurnRunner → 拼回执」 | 退出码/回执 JSON 不变 |
+| `internal/dispatch/adapter_claude.go` / `adapter_codex.go` | 删除直接起子进程的执行 | harness 输出解析（reported model）迁入引擎侧适配 |
+| `internal/dispatch/adapter_mindfs.go` | 收敛为「引擎的 HTTP 传输」或直接删除 | 其行为已是 Turn 的远端形态 |
+| `server/internal/api`（turn 层） | 新增一次性隐藏会话模式；实现 `TurnRunner` | 复用 SendMessage/CancelSessionTurn；隐藏会话不进 UI 列表、按 TTL 回收 |
+| `server/app` | 构造并用真实引擎注入 dispatch | `cli/cmd` 已导入 `mindfs/server/app`（`startup.go:11`），CLI 进程内可拿到同一引擎 |
+| `server/internal/dispatchjob` | `Submit` 改为提交 Turn；新增 Cancel；job 状态由 turn 状态投影 | 长轮询、节点令牌、TTL 语义不变；`context.Background()` 换成 job 可取消 ctx |
+| `cli/cmd/agent_cli_dispatch.go` / `agent_cli_mcp.go` | 只保留解析与输出 | 外部 flag、退出码、回执字段不变 |
+| `server/internal/kanban` | 模型解析改调唯一目录 | worktree/验收/DAG 不动；P0 guard 保留位置、换数据源 |
+| 测试 | 新增「dispatch 回执 × 引擎模型」对照矩阵 | 复用现有 `dispatch_test.go` 场景 |
+
+### 4.3 迁移与兼容策略
+
+| 阶段 | 内容 | 兼容性 | 验收 |
+|---|---|---|---|
+| P0（已完成，`ec29d96a`） | workflow 节点显式模型校验 | 行为收紧不影响既有合法运行 | 单测 + 全量 `go test ./...` |
+| P1 | 定义 Turn 端口；引擎实现一次性隐藏会话；claude/codex 经 Turn 执行（与旧 adapter 并行跑对照） | CLI/MCP 契约不变；两实现回执逐字段对比 | 现有 dispatch 测试矩阵 + 模型对照 |
+| P2 | 切换默认到 Turn；`dispatchjob` 提交 Turn 并补 Cancel | 跨节点接口与状态字符串不变 | 隔离实例跨节点 smoke |
+| P3 | 删除 claude/codex/mindfs 旧 adapter 执行路径 | 仅剩一套实现 | 全量测试 + live smoke |
+| P4 | workflow/会话共用唯一模型目录；文档与 `Scope: G-XE` 登记 | 无行为变化 | `make check-upstream` |
+
+- **跨节点 job 归到哪**：归 Turn 的「排队一次性会话」形态；`dispatchjob` 仍是节点间的传输与鉴权边界，不合并进引擎。
+- **CLI 离线模式**：`mindfs dispatch` 在守护进程未运行时必须仍可用。优先在 CLI 进程内启动轻量 app 实例执行 Turn（`cli/cmd` 本就链接 `server/app`）；若实测启动成本不可接受，则起一个内嵌短生命周期守护进程，**不恢复第二套执行实现**。
+- **回退**：P1/P2 各自独立可回退（旧 adapter 未删）；P3 是唯一的删除型提交，放在对照通过之后。
+
+### 4.4 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 一次性 dispatch 多出引擎启动/DB 成本 | 隐藏会话默认不落历史、按 TTL 回收；测量 P1 冷启动，必要时进程内复用 app 实例 |
+| 回执字段与旧 adapter 不一致 | 保留 harness 侧 reported model/usage 解析；P1 做逐字段对照，差异作为门禁 |
+| 取消语义新增（旧 dispatch 无取消） | 纯增量；CLI 保持同步等待，job 增加 Cancel 端点 |
+| 隐藏会话与用户会话冲突 | 独立 session type + 保留键前缀，不进入会话列表/推送 |
+| workflow 回归 | worktree、验收、DAG 留在 kanban；引擎只换执行与模型解析 |
+| 依赖方向反转 | `internal/dispatch` 只依赖注入的 `TurnRunner` 接口；加导入守卫测试禁止 `server/*` |
+| 节点重启丢在跑 job | 现状保持（内存态 TTL），收束不扩大也不修复该边界 |
+
+- **工作量估计：18–24 人日（单人，含测试与回归）**；P1 约 6–8，P2 约 4–5，P3 约 3–4，P4 约 2–3，加对照与 live 验证 3–4。
+
+## 5. 路线对比与推荐理由
+
+| 维度 | 路线 S（session 基于 dispatch） | 路线 D（dispatch 调 session，推荐） |
+|---|---|---|
+| 唯一执行实现 | 是 | 是 |
+| 唯一模型目录 | 是 | 是 |
+| 搬动主产品路径 | 会话/WS/持久化整体下沉 | 不动，只在引擎上开一次性入口 |
+| CLI/MCP 外部契约 | 需重新映射 | 原样保留 |
+| 回归面 | 最大（UI、pending、子代理、DB） | 集中在 dispatch 与 job |
+| 工作量 | 40–55 人日 | 18–24 人日 |
+| 回退成本 | 高（数据形态切换） | 低（阶段独立） |
+
+**推荐 D**：
+
+1. session/turn 层已经是唯一同时具备连续性、取消、流式、身份的引擎，主产品路径全靠它；收束应以它为核心，而不是把它搬走。
+2. `mindfs` adapter 已经证明「dispatch 经会话执行」可行且有现成协议面；这是把偶发桥接变成唯一路径，不是新造。
+3. `cli/cmd` 已链接 `server/app`，进程内可得引擎，不存在依赖方向或打包上的阻碍。
+4. 路线 S 的唯一净收益是 CLI 原生会话，而 CLI/MCP 的契约是一次性回执，不需要会话语义。
+
+「一套、无别名」落地为：**一套执行实现（Turn 引擎）+ 一张模型目录；dispatch 保留为协议外壳，dispatchjob 保留为跨节点排队层。** 删除的是重复的执行器与模型表，不是 CLI 契约。
+
+## 6. 落地顺序（待拍板）
+
+1. 批准路线 D 与 P1–P4 范围。
+2. P1 先做端口与一次性隐藏会话，旧 adapter 并行对照，不改任何外部契约。
+3. P2 切默认并补 job Cancel；跨节点隔离实例 smoke 通过后再进 P3。
+4. P3 删除旧 adapter；P4 收敛模型目录并补 `docs/upstream-customizations.yaml` 登记。
+
+本文件只定方向与阶段，不包含实现；每阶段的提交按 Conventional Commits 拆分，`Scope: G-XE`。
