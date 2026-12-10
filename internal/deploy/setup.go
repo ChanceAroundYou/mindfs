@@ -30,6 +30,13 @@ const SetupTrailerSize = 12
 // SetupTaskName 是计划任务名，也是托盘「重启以应用配对」里写死的那个。
 const SetupTaskName = "mindfs"
 
+// SetupTrayTaskName 是登录时拉起托盘壳的任务名。
+//
+// 服务任务是 S4U（Session 0），那里没有 shell，托盘图标只能由**登录会话**里的
+// 进程来挂。这条任务用 InteractiveToken，只在用户登录后跑，作用是让边控端
+// 一登录就有托盘入口；退出登录即结束，不影响 Session 0 里的服务。
+const SetupTrayTaskName = "mindfs-tray"
+
 // AppendSetupPayload 把 [桩程序][载荷][长度+魔数] 拼成一个自解包 exe。
 //
 // 为什么用「追加」而不是往 PE 的某个段里塞：PE 加载器只按头部描述的节读，
@@ -161,6 +168,7 @@ type SetupConfigMutation struct {
 //   - addr = "0.0.0.0:7331" 是**监听地址的唯一来源**：计划任务不再硬编码 --addr，
 //     服务、桌面壳、托盘都读这份配置。缺省 127.0.0.1:7331 只适合主控/一般 worker，
 //     边控端必须绑全网卡才能被其它节点访问。OnlyIfAbsent：升级时用户改过就保留。
+//
 // SetupConfigMutations 生成安装器要写入的键。
 //
 // addr 是用户在安装向导里选择的本机监听地址；留空时退回到边控端默认 0.0.0.0:7331。
@@ -369,6 +377,67 @@ func BuildSetupTaskXML(opt SetupTaskOptions) (string, error) {
 		`    <Exec>`,
 		`      <Command>` + esc(bin) + `</Command>`,
 		`      <Arguments>` + arguments + `</Arguments>`,
+		`    </Exec>`,
+		`  </Actions>`,
+		`</Task>`,
+		``,
+	}, "\r\n"), nil
+}
+
+// BuildTrayTaskXML 生成登录托盘任务的 XML。
+//
+// 与服务的 S4U 任务刻意不同：
+//   - **InteractiveToken**：只有用户登录后才有交互桌面，托盘图标必须挂在
+//     登录会话里。服务任务仍留在 Session 0，两者互不替代。
+//   - **LogonTrigger + Delay**：开机任务先把服务拉起来，壳晚一点再连，
+//     避免登录瞬间和服务启动抢同一个端口/健康窗口。
+//   - **隐藏窗口启动**：动作是 `--desktop-tray`，壳建好窗口立刻收起，只留托盘。
+//   - **MultipleInstancesPolicy IgnoreNew**：重复登录/重跑不会叠出第二个托盘。
+func BuildTrayTaskXML(opt SetupTaskOptions) (string, error) {
+	name := strings.TrimSpace(opt.TaskName)
+	if name == "" {
+		name = SetupTrayTaskName
+	}
+	sid := strings.TrimSpace(opt.UserSID)
+	if sid == "" {
+		return "", errors.New("task XML needs the current user SID")
+	}
+	bin := strings.TrimSpace(opt.Binary)
+	if bin == "" {
+		return "", errors.New("task XML needs the binary path")
+	}
+	esc := func(s string) string { return escapeXMLText(s) }
+	return strings.Join([]string{
+		`<?xml version="1.0" encoding="UTF-16"?>`,
+		`<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">`,
+		`  <RegistrationInfo>`,
+		`    <URI>\` + esc(name) + `</URI>`,
+		`  </RegistrationInfo>`,
+		`  <Principals>`,
+		`    <Principal id="Author">`,
+		`      <UserId>` + esc(sid) + `</UserId>`,
+		`      <LogonType>InteractiveToken</LogonType>`,
+		`      <RunLevel>LeastPrivilege</RunLevel>`,
+		`    </Principal>`,
+		`  </Principals>`,
+		`  <Settings>`,
+		`    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>`,
+		`    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`,
+		`    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>`,
+		`    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
+		`    <Hidden>true</Hidden>`,
+		`    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>`,
+		`  </Settings>`,
+		`  <Triggers>`,
+		`    <LogonTrigger>`,
+		`      <Enabled>true</Enabled>`,
+		`      <Delay>PT15S</Delay>`,
+		`    </LogonTrigger>`,
+		`  </Triggers>`,
+		`  <Actions Context="Author">`,
+		`    <Exec>`,
+		`      <Command>` + esc(bin) + `</Command>`,
+		`      <Arguments>--desktop-tray</Arguments>`,
 		`    </Exec>`,
 		`  </Actions>`,
 		`</Task>`,

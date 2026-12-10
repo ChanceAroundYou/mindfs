@@ -176,6 +176,39 @@ func TestBuildSetupTaskXMLCarriesRealMachineShape(t *testing.T) {
 	}
 }
 
+func TestBuildTrayTaskXMLKeepsInteractiveLogonShape(t *testing.T) {
+	// 托盘任务和服务任务必须分开：
+	//   - InteractiveToken：只在登录会话里跑，托盘图标才有地方挂；
+	//     写成 S4U 就又回到 Session 0，图标不出现。
+	//   - LogonTrigger：托盘是给登录用户看的，开机触发没有意义。
+	//   - --desktop-tray：壳建窗口后立刻收起，只留托盘。
+	xml, err := BuildTrayTaskXML(SetupTaskOptions{
+		UserSID: "S-1-5-21-1-2-3-1001",
+		Binary:  `C:\Users\u\AppData\Local\Programs\mindfs\bin\mindfs.exe`,
+	})
+	if err != nil {
+		t.Fatalf("xml: %v", err)
+	}
+	for _, want := range []string{
+		`<URI>\mindfs-tray</URI>`,
+		`<UserId>S-1-5-21-1-2-3-1001</UserId>`,
+		`<LogonType>InteractiveToken</LogonType>`,
+		`<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
+		`<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>`,
+		`<LogonTrigger>`,
+		`<Arguments>--desktop-tray</Arguments>`,
+	} {
+		if !strings.Contains(xml, want) {
+			t.Fatalf("tray task XML missing %q\n%s", want, xml)
+		}
+	}
+	for _, forbidden := range []string{"<LogonType>S4U</LogonType>", "<BootTrigger", "--internal-autostart"} {
+		if strings.Contains(xml, forbidden) {
+			t.Fatalf("tray task XML must not contain %q\n%s", forbidden, xml)
+		}
+	}
+}
+
 func TestBuildSetupTaskXMLRequiresInputs(t *testing.T) {
 	for _, c := range []SetupTaskOptions{
 		{UserSID: "", Binary: `C:\x\mindfs.exe`},

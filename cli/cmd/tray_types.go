@@ -19,6 +19,7 @@ const (
 	wmCommand            = 0x0111 // WM_COMMAND
 	wmContextMenu        = 0x007B // WM_CONTEXTMENU：键盘唤起菜单（菜单键 / Shift+F10）
 	wmRButtonUp          = 0x0205 // WM_RBUTTONUP
+	wmLButtonUp          = 0x0202 // WM_LBUTTONUP
 	wmLButtonDoubleClick = 0x0203 // WM_LBUTTONDBLCLK
 
 	wmNull              = 0x0000

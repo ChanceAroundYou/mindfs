@@ -42,9 +42,13 @@ const (
 	// Win32 常量：x/sys/windows 没有导出这几个，值按 winuser.h 抄。
 	swHide        = 0
 	swShow        = 5
+	swRestore     = 9
 	wmClose       = 0x0010
 	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
+	swpNoSize     = 0x0001
+	swpNoMove     = 0x0002
+	hwndTop       = 0
 
 	mbYes = 6
 	mbNo  = 7
@@ -76,6 +80,11 @@ var (
 	deskSetWindowPos      = deskUser32.NewProc("SetWindowPos")
 	deskGetDC             = deskUser32.NewProc("GetDC")
 	deskReleaseDC         = deskUser32.NewProc("ReleaseDC")
+
+	// 第二个实例把前台权转交给已有窗口所属进程，再请它自己显示窗口：
+	// 跨进程 SetForegroundWindow 受前台锁限制，由窗口自己的进程调用才可靠。
+	deskGetWindowThreadProcessID = deskUser32.NewProc("GetWindowThreadProcessId")
+	deskAllowSetForegroundWindow = deskUser32.NewProc("AllowSetForegroundWindow")
 
 	// DPI 感知相关：user32 的 V2/Vista 档 + shcore 的 8.1 档 + gdi32 读 DPI。
 	deskShcore                        = windows.NewLazySystemDLL("shcore.dll")
@@ -166,7 +175,10 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	// 句柄必须活到进程结束 —— 提前 CloseHandle 会让互斥体消失，下一句又变成「首个实例」。
 	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(desktopMutexName))
 	if err == windows.ERROR_ALREADY_EXISTS {
-		focusDesktopWindow(cfg.title())
+		// 登录任务重复触发时只是确认托盘还在，不该把用户已经收起的窗口再弹出来。
+		if !cfg.StartHidden {
+			focusDesktopWindow(cfg.title())
+		}
 		return nil
 	}
 	if err != nil {
@@ -175,6 +187,10 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	desktopMutex = mutex
 
 	if !ensureWebView2Runtime() {
+		// 登录任务在用户点图标之前不该弹浏览器。
+		if cfg.StartHidden {
+			return nil
+		}
 		// 用户选了「用浏览器打开」或者关掉了下载页：套壳开不了，但功能不中断。
 		if err := openTarget(cfg.Addr, cfg.UseTLS, ""); err != nil {
 			return fmt.Errorf("WebView2 运行时不可用，且无法打开浏览器: %w", err)
@@ -216,6 +232,10 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	state.subclass()
 	if hasBounds {
 		state.restoreBounds(bounds)
+	}
+	if cfg.StartHidden {
+		// 登录任务只挂托盘：窗口建好立刻收起，等用户点托盘图标或快捷方式再显示。
+		deskShowWindow.Call(state.hwnd, swHide)
 	}
 
 	// 窗口先出来，再用等待页顶上：用户看到的是「正在启动」，不是白屏或黑框。
@@ -271,7 +291,9 @@ func (s *desktopShellState) saveBounds() {
 }
 
 func (s *desktopShellState) showWindow() {
-	deskShowWindow.Call(s.hwnd, swShow)
+	// SW_RESTORE 同时覆盖「被收进托盘」和「最小化」两种状态；再置顶并抢前台。
+	deskShowWindow.Call(s.hwnd, swRestore)
+	deskSetWindowPos.Call(s.hwnd, hwndTop, 0, 0, 0, 0, swpNoMove|swpNoSize)
 	deskSetForeground.Call(s.hwnd)
 }
 
@@ -367,16 +389,6 @@ func startServeProcess(logPath string) error {
 		return err
 	}
 	return logFile.Close()
-}
-
-func focusDesktopWindow(title string) {
-	name := windows.StringToUTF16Ptr(title)
-	hwnd, _, _ := deskFindWindowW.Call(0, uintptr(unsafe.Pointer(name)))
-	if hwnd == 0 {
-		return
-	}
-	deskShowWindow.Call(hwnd, swShow)
-	deskSetForeground.Call(hwnd)
 }
 
 func runDesktopTray(s *desktopShellState) {
