@@ -195,6 +195,8 @@ export const enUSTasks = {
   // is the only way a gate is visible on the card.
   "task.pendingApprovalGate": "Approval waiting for you",
   "task.pendingApprovalGateTitle": "Approval waiting for you: {node}",
+  // Archived cards stay compact: terminal state + completion time only.
+  "task.archivedCompletedAt": "Completed {time}",
   "task.completion.title": "Completion evidence",
   "task.completion.repairs": "Repairs {used} / {max}",
   "task.completion.allPassed": "Every completion condition holds.",

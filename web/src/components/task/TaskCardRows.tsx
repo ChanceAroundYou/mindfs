@@ -6,6 +6,7 @@ import { ModeIcon } from "../agent/ModeIcon";
 import { NoWorktreeIcon } from "../common/NoWorktreeIcon";
 import { renderToolIcon } from "../stream/toolCallIcons";
 import { summaryPlainText } from "../../shared/summaryText";
+import { formatCompactTime } from "../../shared/datetime";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import type { TaskCardAction, TaskSessionErrorDialog } from "./taskBoardTypes";
@@ -13,9 +14,7 @@ export type { TaskCardAction, TaskSessionErrorDialog } from "./taskBoardTypes";
 import { TaskCardFinishButton } from "./TaskCardFinishButton";
 import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
-import { taskRouterAlertBadge } from "./routerAlertModel";
-import { taskRouterAskBadge } from "./routerAskModel";
-import { taskPendingApprovalBadge } from "./pendingApprovalModel";
+import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
 import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMessage";
 import { activityMetaPillStyle } from "./ActivityTypeTag";
 import {
@@ -101,57 +100,64 @@ export function TaskCardRows({
   const auxFlags = task.aux_flags || {};
   const sessionError = parseTaskSessionErrorMessage(auxFlags.session_error);
   const sessionErrorDetails = parseTaskSessionErrorDetails(auxFlags.session_error);
-  // Router 角标（W3-4）：健康事件还没被 Router 处理时点亮，处理完服务端就
-  // 不再下发 router_alert，卡片随之恢复干净 —— 语义在服务端，这里只负责画。
-  const routerAlert = taskRouterAlertBadge(task);
-  // Router 自己派发的提问（与 worker 透传 ask 分源）。两个徽标各有 key 与文案，
-  // 同时存在时并列显示，不合并也不互相置位。
-  const routerAsk = taskRouterAskBadge(task);
-  // 等待审批/提问（human_gate 与 Router 提问的合一口径）。审批卡是 type=human_gate，
-  // router_ask 看不见它 —— 没有这个徽标，看板只有翻进详情才知道有审批在等。
-  const pendingApproval = taskPendingApprovalBadge(task);
-  // 最新一条提醒：沿用详情里“类型胶囊 + 正文”的样式，颜色由 severity 决定。
-  const latestAttention = task.latest_attention;
-  const latestAttentionText = latestAttention?.body ? summaryPlainText(latestAttention.body) : "";
-  const latestAttentionTone = attentionSeverityColor(latestAttention?.severity);
+  // 统一待办/提醒入口：所有来源先归一到稳定活动/目标 ID，再按固定优先级去重。
+  // 语义仍在服务端；这里只决定「画几个入口、按什么顺序」，不按标题/正文合并。
+  const todoEntries = taskTodoEntries(task);
+  // 归档卡默认紧凑：长 attention 不进入默认视图（详情里仍完整保留）。
+  const archived = Boolean(task.archived_at);
+  const completedAtRaw = task.completed_at || task.updated_at || "";
+  const completedAtText = formatCompactTime(completedAtRaw);
+  const attentionEntry = archived ? null : todoEntries.find((entry) => entry.kind === "attention") || null;
+  const latestAttentionText = attentionEntry?.body ? summaryPlainText(attentionEntry.body) : "";
+  const latestAttentionTone = attentionSeverityColor(attentionEntry?.severity);
+  const latestAttentionSeverity = normalizeAttentionSeverity(attentionEntry?.severity);
   // 摘要按纯文本渲染（S8）：卡片没有 Markdown 解析器，`**结论**`、反引号与表格
   // 原样显示就是一串符号。title 与正文同源，悬停看到的与卡片上的一致。
   const resultSummary = task.result_summary ? summaryPlainText(task.result_summary) : "";
-  const auxBadges = [
-    auxFlags.ask_user_waiting ? { key: "ask_user", label: t("task.waitingUser"), icon: renderToolIcon("ask_user"), attention: true } : null,
-    // 审批优先：gate 未决时 RouterAsk 也会命中同一张卡，但审批才是用户此刻要处理的事。
-    pendingApproval && pendingApproval.kind === "gate"
-      ? {
-          key: pendingApproval.key,
-          label: pendingApproval.nodeName
-            ? t("task.pendingApprovalGateTitle", { node: pendingApproval.nodeName })
+  const reminderBadge = (
+    entry: TaskTodoEntry,
+  ): { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } | null => {
+    switch (entry.kind) {
+      case "worker_ask":
+        return { id: entry.id, key: "ask_user", label: t("task.waitingUser"), icon: renderToolIcon("ask_user"), attention: entry.attention };
+      case "gate":
+        return {
+          id: entry.id,
+          key: "human_gate",
+          label: entry.nodeName
+            ? t("task.pendingApprovalGateTitle", { node: entry.nodeName })
             : t("task.pendingApprovalGate"),
           icon: <HumanGateNodeIcon size={15} />,
-          attention: true,
-        }
-      : null,
-    routerAsk
-      ? {
-          key: routerAsk.key,
-          label: routerAsk.question
-            ? t("task.routerAskWaitingTitle", { question: routerAsk.question })
-            : t("task.routerAskWaiting", { count: String(routerAsk.count) }),
+          attention: entry.attention,
+        };
+      case "router_question":
+        return {
+          id: entry.id,
+          key: "router_ask",
+          label: entry.question
+            ? t("task.routerAskWaitingTitle", { question: entry.question })
+            : t("task.routerAskWaiting", { count: String(entry.count || 1) }),
           icon: <TaskRouterAskIcon />,
-          attention: routerAsk.attention,
-        }
-      : null,
-    routerAlert
-      ? {
-          key: routerAlert.key,
-          label: t(routerAlert.labelKey, { count: String(routerAlert.count) }),
-          icon: <TaskRouterAlertIcon color={routerAlert.key === "router_interrupted" ? "#ef4444" : undefined} />,
-          attention: routerAlert.attention,
-        }
-      : null,
-    auxFlags.has_plan ? { key: "plan", label: t("task.hasPlan"), icon: <TaskPlanAuxIcon color={nodeColor || undefined} />, attention: false } : null,
-    auxFlags.has_todos ? { key: "todos", label: t("task.hasTodos"), icon: renderToolIcon("todo"), attention: false } : null,
-    auxFlags.has_task ? { key: "task", label: t("task.hasTask"), icon: renderToolIcon("task"), attention: false } : null,
-  ].filter((item): item is { key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item));
+          attention: entry.attention,
+        };
+      case "router_alert":
+        return {
+          id: entry.id,
+          key: entry.key || "router_interrupted",
+          label: t(entry.labelKey || "task.routerAlertInterrupted", { count: String(entry.count || 1) }),
+          icon: <TaskRouterAlertIcon color={entry.key === "router_interrupted" ? "#ef4444" : undefined} />,
+          attention: entry.attention,
+        };
+      default:
+        return null;
+    }
+  };
+  const auxBadges = [
+    ...todoEntries.map(reminderBadge),
+    auxFlags.has_plan ? { id: "aux:plan", key: "plan", label: t("task.hasPlan"), icon: <TaskPlanAuxIcon color={nodeColor || undefined} />, attention: false } : null,
+    auxFlags.has_todos ? { id: "aux:todos", key: "todos", label: t("task.hasTodos"), icon: renderToolIcon("todo"), attention: false } : null,
+    auxFlags.has_task ? { id: "aux:task", key: "task", label: t("task.hasTask"), icon: renderToolIcon("task"), attention: false } : null,
+  ].filter((item): item is { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } => Boolean(item));
   const statusText = taskStatusLabel(task.status || "", t);
   // 徽标说的是「**现在**有没有 worktree」，不是「当初要不要建树」。create_worktree
   // 是创建时的配置，永久为 true；收尾之后它一点没变，于是徽标照样显示绿色 worktree，
@@ -270,6 +276,17 @@ export function TaskCardRows({
             ) : null}
           </>
         ) : null}
+        {/* 归档卡默认紧凑：只补完成时间，不重复过程信息。 */}
+        {archived && completedAtText ? (
+          <span
+            data-testid="task-card-completed-at"
+            data-completed-at={completedAtRaw}
+            title={t("task.archivedCompletedAt", { time: completedAtText })}
+            style={{ ...taskMetaPairStyle, flex: "0 0 auto", color: "var(--text-secondary)" }}
+          >
+            {t("task.archivedCompletedAt", { time: completedAtText })}
+          </span>
+        ) : null}
         <span
           title={worktreeTagTitle}
           aria-label={worktreeTagTitle}
@@ -279,11 +296,12 @@ export function TaskCardRows({
           {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
         </span>
       </div>
-      {children}
+      {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。 */}
+      {archived ? null : children}
       {latestAttentionText ? (
         <div
           data-testid="task-card-attention"
-          data-severity={normalizeAttentionSeverity(latestAttention?.severity)}
+          data-severity={latestAttentionSeverity}
           title={latestAttentionText}
           style={{
             marginTop: "6px",
@@ -323,8 +341,9 @@ export function TaskCardRows({
             lineHeight: "16px",
             color: "var(--text-secondary)",
             // 看板卡与工作台卡宽度都窄；3 行足够看出「做到了什么」，全文点进详情。
+            // 归档卡更紧凑：只留 2 行简短摘要，收尾长文本去详情看。
             display: "-webkit-box",
-            WebkitLineClamp: 3,
+            WebkitLineClamp: archived ? 2 : 3,
             WebkitBoxOrient: "vertical",
             overflow: "hidden",
             wordBreak: "break-word",
@@ -407,7 +426,9 @@ export function TaskCardRows({
             <div style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
               {auxBadges.map((badge) => (
                 <span
-                  key={badge.key}
+                  key={badge.id}
+                  data-badge-key={badge.key}
+                  data-todo-id={badge.id}
                   title={badge.label}
                   aria-label={badge.label}
                   style={taskAuxBadgeStyle(badge.attention)}

@@ -202,6 +202,8 @@ export const zhCNTasks = {
   // 工作流 human_gate 审批：router_ask 只认提问，审批卡靠这个徽标才在卡片上可见。
   "task.pendingApprovalGate": "有审批等你处理",
   "task.pendingApprovalGateTitle": "审批等你处理：{node}",
+  // 归档卡默认紧凑：只保留终态与完成时间，长正文/过程记录去详情看。
+  "task.archivedCompletedAt": "完成于 {time}",
   "task.completion.title": "完成证据",
   "task.completion.repairs": "补做 {used} / {max}",
   "task.completion.allPassed": "全部完成条件成立。",
