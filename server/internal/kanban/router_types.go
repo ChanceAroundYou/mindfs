@@ -7,9 +7,8 @@ import (
 	"time"
 )
 
-// Task Router (Plan 2026-11-14). P0 only records decisions (shadow); applying
-// actions is P1. The types here are the shared surface between the Router
-// service, the per-account AppContext runtime adapter and the HTTP layer.
+// Task Router (Plan 2026-11-14). P0 only records decisions (shadow); applying actions is P1.
+// The types here are the shared surface between the Router service, the runtime adapter and HTTP.
 
 // ---- 配置 ----
 
@@ -242,9 +241,8 @@ const (
 	// NodeRun 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
 	RouterActionSetNodeModel RouterActionKind = "set_node_model"
 	RouterActionSkipNode     RouterActionKind = "skip_node"
-	// RouterActionPatchRun 直接编辑当前 Run 的未触发子图（节点、边、prompt、
-	// harness、model）。用户已裁定「全部直接应用」，但它只在用户消息 / 节点卡片
-	// 回合可用；runtime-event 回合继续拒绝。
+	// RouterActionPatchRun 直接编辑当前 Run 的未触发子图（节点、边、prompt、harness、model）。
+	// 用户已裁定「全部直接应用」，但它只在用户消息 / 节点卡片回合可用；runtime-event 回合继续拒绝。
 	RouterActionPatchRun RouterActionKind = "patch_run"
 	// W3：把 Router 起草的 workflow 固化进目录。项目级新条目直接发布；全局条目
 	// 与「改已有」落一张待批准卡，人在任务详情里批准后才写控制面。
@@ -253,11 +251,9 @@ const (
 	// pathspec 的收尾回合（commit/merge 在回合里发生，没有单独的 commit 按钮），
 	// teardown 只做机械清场。status 是只读，不落 action。
 	RouterActionFinishWorktree RouterActionKind = "finish_worktree"
-	// session_maintenance 只做无损维护：诊断 / 清死 PID 锁 / 清图片 / 删空会话。
-	// 后两项会改历史，purge_empty 必须显式确认；不碰思考与工具负载。
+	// session_maintenance 只做无损维护：诊断 / 清死 PID 锁 / 清图片 / 删空会话；后两项改历史，purge_empty 需确认。
 	RouterActionSessionMaintenance RouterActionKind = "session_maintenance"
-	// repoint_session 把当前任务的一条会话搬到指定目录（留空 = 项目主 checkout）。
-	// 它会关掉 agent pool、搬/切换转录并推进游标，属于写动作，不能与同轮执行/收尾并排。
+	// repoint_session 把当前任务的一条会话搬到指定目录（留空 = 项目主 checkout）；属写动作（关 agent pool、搬转录、推进游标），不能与同轮执行/收尾并排。
 	RouterActionRepointSession RouterActionKind = "repoint_session"
 	RouterActionCancelRun      RouterActionKind = "cancel_run"
 	RouterActionCancelTask     RouterActionKind = "cancel_task"
@@ -317,9 +313,8 @@ type RouterAction struct {
 	Scope        string `json:"scope,omitempty"`
 	WorkflowName string `json:"workflow_name,omitempty"`
 	DerivedFrom  string `json:"derived_from,omitempty"`
-	// Graph 只对 run_workflow / save_workflow 有意义：Router 当场起草的临时 workflow（项目级
-	// 免批）。与 WorkflowID / VersionID 互斥 —— 给了图就是这一次 Run 自己的
-	// 快照，不进控制面目录。scope 由 apply 阶段按任务所在 root 填上。
+	// Graph 只对 run_workflow / save_workflow 有意义：Router 当场起草的临时 workflow（项目级免批）。
+	// 与 WorkflowID / VersionID 互斥 —— 给了图就是这一次 Run 自己的快照，scope 由 apply 阶段按任务 root 填。
 	Graph *WorkflowDefinition `json:"graph,omitempty"`
 	// Patch 只对 patch_run 有意义：对当前 Run 快照的 typed patch。工具在当轮
 	// 展开成完整节点并校验，apply 阶段直接落库（revision CAS + frozen 检查）。

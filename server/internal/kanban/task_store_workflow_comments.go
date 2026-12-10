@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -42,16 +41,6 @@ type workflowCommentRow struct {
 	SessionKey string
 	Body       string
 	CreatedAt  time.Time
-}
-
-func parseDBTime(s string) time.Time {
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t
-	}
-	return time.Time{}
 }
 
 // workflowRunIDForTaskTx returns the workflow run bound to the task, or empty
@@ -444,100 +433,6 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 	return reqs, nil
 }
 
-// resolveDeliveryTargets 在事务内的活动节点快照上解析投递目标。广播要求每个活动
-// 节点都已有会话：部分可达的广播等于静默丢消息。
-func resolveDeliveryTargets(active []NodeRun, nodeIDs []string, broadcast bool) ([]NodeRun, error) {
-	requireSession := func(n NodeRun) error {
-		if strings.TrimSpace(n.SessionKey) == "" {
-			return fmt.Errorf("%w: node %q has no session yet", ErrCommentTargetNotActive, n.NodeID)
-		}
-		return nil
-	}
-	if broadcast {
-		if len(active) == 0 {
-			return nil, ErrCommentTargetNotActive
-		}
-		for _, n := range active {
-			if err := requireSession(n); err != nil {
-				return nil, err
-			}
-		}
-		return active, nil
-	}
-	if len(nodeIDs) > 0 {
-		seen := make(map[string]struct{}, len(nodeIDs))
-		out := make([]NodeRun, 0, len(nodeIDs))
-		for _, id := range nodeIDs {
-			id = strings.TrimSpace(id)
-			if id == "" {
-				continue
-			}
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			found := false
-			for _, n := range active {
-				if n.NodeID != id {
-					continue
-				}
-				if err := requireSession(n); err != nil {
-					return nil, err
-				}
-				seen[id] = struct{}{}
-				out = append(out, n)
-				found = true
-				break
-			}
-			if !found {
-				return nil, fmt.Errorf("%w: node %q", ErrCommentTargetNotActive, id)
-			}
-		}
-		if len(out) == 0 {
-			return nil, ErrCommentTargetNotActive
-		}
-		return out, nil
-	}
-	if len(active) != 1 {
-		return nil, fmt.Errorf("%w: %d active agent nodes, deliver needs node_id or broadcast", ErrCommentTargetNotActive, len(active))
-	}
-	if err := requireSession(active[0]); err != nil {
-		return nil, err
-	}
-	return active[:1], nil
-}
-
-func continueRequestFromBinding(taskID, commentID string, b workflowCommentBinding, now time.Time) ContinueRequest {
-	return ContinueRequest{
-		RequestID: commentID, TaskID: taskID, CommentID: commentID,
-		Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey,
-		CreatedAt: now, UpdatedAt: now,
-	}
-}
-
-func fanoutRequestsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string) ([]ContinueRequest, error) {
-	prefix := activityID + "@fanout@"
-	rows, err := tx.QueryContext(ctx,
-		`SELECT request_id, task_id, comment_id, status, node_run_id, session_key, created_at, updated_at
-		 FROM continue_requests WHERE task_id=? AND substr(comment_id, 1, ?)=? ORDER BY rowid`,
-		taskID, len(prefix), prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ContinueRequest
-	for rows.Next() {
-		var req ContinueRequest
-		var created, updated string
-		if err := rows.Scan(&req.RequestID, &req.TaskID, &req.CommentID, &req.Status, &req.NodeRunID, &req.SessionKey, &created, &updated); err != nil {
-			return nil, err
-		}
-		req.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
-		req.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
-		out = append(out, req)
-	}
-	return out, rows.Err()
-}
-
 // DeliverActivityToActiveNodeRun 把一条已落库的用户留言作为「运行中补充消息」
 // 交给当前唯一的活动 Agent NodeRun。route 模式的 deliver_to_active_run 用它：
 // continue_requests 与 outbox 在同一事务内写好，绑定按 D3 冻结；回复会出现在
@@ -600,92 +495,4 @@ func (s *TaskStore) DeliverActivityToActiveNodeRun(ctx context.Context, taskID, 
 		Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey,
 		CreatedAt: s.now().UTC(), UpdatedAt: s.now().UTC(),
 	}, nil
-}
-
-func scanContinueRequest(row interface{ Scan(...any) error }) (ContinueRequest, error) {
-	var r ContinueRequest
-	var created, updated string
-	if err := row.Scan(&r.RequestID, &r.TaskID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &created, &updated); err != nil {
-		return ContinueRequest{}, err
-	}
-	r.CreatedAt = parseDBTime(created)
-	r.UpdatedAt = parseDBTime(updated)
-	return r, nil
-}
-
-// ListOpenWorkflowComments returns undelivered comments in FIFO order. Bound
-// rows carry the exact node/session they must go to; pending_phase rows are
-// visible but never delivered by convergence.
-func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string) ([]workflowCommentRow, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT cr.request_id, cr.comment_id, cr.status, cr.node_run_id, cr.session_key,
-		        COALESCE((SELECT a.body FROM task_activities a WHERE a.task_id=cr.task_id AND a.id=cr.comment_id), ''),
-		        cr.created_at
-		 FROM continue_requests cr
-		 WHERE cr.task_id=? AND cr.status IN (?,?)
-		 ORDER BY cr.created_at ASC, cr.request_id ASC`,
-		strings.TrimSpace(taskID), ContinueRequestQueued, ContinueRequestPendingPhase)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []workflowCommentRow
-	for rows.Next() {
-		var r workflowCommentRow
-		var created string
-		if err := rows.Scan(&r.RequestID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &r.Body, &created); err != nil {
-			return nil, err
-		}
-		r.CreatedAt = parseDBTime(created)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// SetWorkflowCommentStatus updates both the canonical ContinueRequest and its
-// outbox projection. Optionally (re)binds node/session in the same statement.
-func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commentID, status, nodeRunID, sessionKey string) error {
-	taskID = strings.TrimSpace(taskID)
-	commentID = strings.TrimSpace(commentID)
-	now := s.now().UTC().Format(time.RFC3339Nano)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE continue_requests SET status=?, node_run_id=?, session_key=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-		status, nodeRunID, sessionKey, now, taskID, commentID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
-		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
-		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, nodeRunID, sessionKey, taskID, commentID, status, now, now); err != nil {
-		return err
-	}
-	if nodeRunID != "" {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET node_run_id=? WHERE task_id=? AND id=?`, nodeRunID, taskID, commentID); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// BlockWorkflowCommentQueue marks every undelivered comment blocked. It never
-// deletes rows: the activity stream keeps the user's message and the status
-// says the system did not deliver it.
-func (s *TaskStore) BlockWorkflowCommentQueue(ctx context.Context, taskID string) error {
-	rows, err := s.ListOpenWorkflowComments(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		if err := s.SetWorkflowCommentStatus(ctx, taskID, r.CommentID, ContinueRequestBlocked, r.NodeRunID, r.SessionKey); err != nil {
-			return fmt.Errorf("block comment %s: %w", r.CommentID, err)
-		}
-	}
-	return nil
 }
