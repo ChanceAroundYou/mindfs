@@ -388,7 +388,8 @@ git diff --check
 
 在共享工作区 `task-182`（含另一份计划的未提交改动）直跑时：
 
-- `go test ...`：`server/internal/api` 红于 `TestAllGoFilesStayBelowTheHardLine` ——
+- `go test ...`：`kanban`（388.898s）、`api/usecase`、`controlsync` 通过；
+  `server/internal/api` 红于 `TestAllGoFilesStayBelowTheHardLine` ——
   `server/app/workspace.go` 为 506 行（HEAD 为 491 行），超出部分来自未提交的
   `parallelBranchLimit` 接线。
 - `go run ./scripts/check-upstream`：8 处红 —— 5 个未提交占位组
