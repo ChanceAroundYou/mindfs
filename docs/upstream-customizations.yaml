@@ -22628,6 +22628,7 @@ groups:
       - scripts/dispatch-live-smoke.sh
       - docs/dispatch-acp-decision.md
       - docs/dispatch/cross-node-design.md
+      - docs/dispatch/foundation-assessment.md
       - docs/superpowers/plans/2026-12-09-validated-dispatch.md
       - docs/dispatch/receipts/
       - README.md
