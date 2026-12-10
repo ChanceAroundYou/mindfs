@@ -22802,3 +22802,27 @@ groups:
     anchors:
       - 'server/internal/controlsync/relay_hub.go:func (e *relayEdge) pruneStale() {'
       - 'server/internal/controlsync/relay_hub.go:e.pruneStale()'
+  - id: G-XP
+    title: WS 重连走指数退避、只做增量恢复，空闲重放不再发空 reset 帧
+    kind: fix
+    symptom: "网络抖动或通道被掐后，页面每几秒断开重连一次并整屏刷新：重连退避被 onclose 反复刷新成「立即重拨」，每次重连都按首次连接做全量重拉（所有 root 的会话窗口 + 全量列表），空闲会话还会收到一帧只有 reset 的空流事件，丢掉瞬时尾巴再重建。"
+    why: "`fastReconnectUntil` 以 onclose 时刻为锚、`reconnectNow` 又直接重置退避，指数重连从未生效；3 秒看门狗和焦点/可见性事件还会抢跑已排队的重连。ws.connected 与 ws.reconnected 原先完全同路径，一次抖动 = 每个 root 几百 KB 的窗口重拉。空闲会话的 ReplayPending 无条件先发 reset 帧，客户端据此清尾巴 —— 这就是白闪。必须保留：快车道只服务「刚打开就断」；已排队重连不被生命周期事件抢跑；connect() 在 OPEN 且节点未变时只在 root 变化时 emit；reconnected 只补当前 root（项目表仍重拉）；空闲重放不发首帧。"
+    boundary: "只改客户端重连/恢复策略与空闲重放的首帧；不改 WS 协议、事件类型集合、回放快照的重建规则（reset 语义本身不变），也不改服务端广播路径。"
+    files:
+      - web/src/services/session/sessionConnectionManager.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/components/session/useSessionWindowing.ts
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_replay_idle_test.go
+      - web/tests/reconnect-flicker-regressions.test.mjs
+    tests:
+      - web/tests/reconnect-flicker-regressions.test.mjs
+      - server/internal/api/stream_hub_replay_idle_test.go
+    anchors:
+      - 'web/src/services/session/sessionConnectionManager.ts:this.fastReconnectUntil = this.lastOpenAt + this.fastReconnectWindowMs;'
+      - 'web/src/services/session/sessionConnectionManager.ts:const rootChanged = rootId !== this.rootId;'
+      - 'web/src/app/realtimeWsHandlers.ts:"ws.reconnected": (event: any, payload: any) => {'
+      - 'web/src/app/useRealtimeEvents.ts:const replayTargetsForAllRoots = (onlyRootID?: string | null) => {'
+      - 'web/src/components/session/useSessionWindowing.ts:reuseWithinMs: OPEN_SESSION_WINDOW_REUSE_MS,'
+      - 'server/internal/api/stream_hub.go:if !step.live || len(step.events) > 0 {'

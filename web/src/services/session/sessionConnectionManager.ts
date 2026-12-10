@@ -31,6 +31,8 @@ export class SessionConnectionManager {
   private openingSocket = false;
   private reconnectDelayMs = 1000;
   private fastReconnectUntil = 0;
+  private lastOpenAt = 0;
+  private lastProbeAt = 0;
   private rootId: string | null = null;
   nodeId: string | null = null;
   private hasConnected = false;
@@ -42,6 +44,7 @@ export class SessionConnectionManager {
   private readonly lifecycleCheckDelayMs = 750;
   private readonly maxConsecutiveProbeFailures = 2;
   private readonly reconnectWatchdogMs = 3000;
+  private readonly appProbeIntervalMs = 30000;
 
   private readonly clientId: string;
   private readonly contextCache: Map<string, { selectionKey: string }>;
@@ -87,11 +90,17 @@ export class SessionConnectionManager {
   connect(rootId: string, nodeId?: string) {
     const nextNodeId = nodeId !== undefined ? (nodeId || null) : this.nodeId;
     const nodeIdChanged = nextNodeId !== this.nodeId;
+    const rootChanged = rootId !== this.rootId;
     this.rootId = rootId;
     if (nodeId !== undefined) this.nodeId = nextNodeId;
     if (this.ws?.readyState === WebSocket.OPEN) {
       if (!nodeIdChanged) {
-        this.handlers.emit({ type: this.hasConnected ? "ws.reconnected" : "ws.connected" });
+        // 同一条连接上的重复 connect 是幂等的：只有 root 真的变了才需要通知
+        // 上层重新加载数据。无条件 emit ws.reconnected 会让每次重复调用都跑一遍
+        // 全量回放（列表重载 + 逐 root 重拉会话窗口），这是「闪一下」的来源之一。
+        if (rootChanged) {
+          this.handlers.emit({ type: this.hasConnected ? "ws.reconnected" : "ws.connected" });
+        }
         this.hasConnected = true;
         return;
       }
@@ -158,6 +167,7 @@ export class SessionConnectionManager {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.lastOpenAt = Date.now();
       this.clearConnectTimeout();
       this.clearProbe();
       this.reconnectDelayMs = 1000;
@@ -200,7 +210,10 @@ export class SessionConnectionManager {
           was_clean: event.wasClean,
         },
       });
-      this.fastReconnectUntil = Date.now() + this.fastReconnectWindowMs;
+      // 只有「刚连上就断」才值得立刻重拨。把窗口从 close 时刻往后推会让每次
+      // 断开都落进快路径，指数退避（maxReconnectDelayMs）永远不生效 —— 手机端
+      // 网络持续抖动时会变成每秒一次重连，每次都带上整套回放。
+      this.fastReconnectUntil = this.lastOpenAt + this.fastReconnectWindowMs;
       this.scheduleReconnect();
     };
 
@@ -277,6 +290,9 @@ export class SessionConnectionManager {
   private ensureConnection() {
     if (!this.rootId) return;
     if (!this.ws || this.ws.readyState >= WebSocket.CLOSING) {
+      // 与 ensureReconnectLoop 同一条规则：已排队的重连就等它，否则焦点/可见性
+      // 事件会把指数退避抢跑成「立即重拨」。
+      if (this.reconnectTimer !== null) return;
       this.reconnectNow();
       return;
     }
@@ -289,12 +305,15 @@ export class SessionConnectionManager {
       }
       return;
     }
+    if (Date.now() - this.lastProbeAt < this.appProbeIntervalMs) return;
     this.probeConnection();
   }
 
   private ensureReconnectLoop() {
     if (!this.rootId) return;
     if (!this.ws || this.ws.readyState >= WebSocket.CLOSING) {
+      // 已经安排了重连就等它，别让看门狗把退避时间抢跑成 0。
+      if (this.reconnectTimer !== null) return;
       this.reconnectNow();
       return;
     }
@@ -304,7 +323,11 @@ export class SessionConnectionManager {
       Date.now() - this.connectingStartedAt > this.connectTimeoutMs
     ) {
       this.reconnectNow();
+      return;
     }
+    // 服务端每 30 秒发一次协议级 ping，应用层 ping 只用于发现「半开连接」，
+    // 不需要 3 秒一次。3 秒一个帧在移动网络上是纯浪费。
+    if (Date.now() - this.lastProbeAt < this.appProbeIntervalMs) return;
     this.probeConnection();
   }
 
@@ -316,7 +339,6 @@ export class SessionConnectionManager {
     this.clearProbe();
     this.closeSocket();
     this.reconnectDelayMs = 1000;
-    this.fastReconnectUntil = Date.now() + this.fastReconnectWindowMs;
     this.connect(rootId, nodeId);
   }
 
@@ -326,6 +348,7 @@ export class SessionConnectionManager {
       return;
     }
     if (this.activeProbeId) return;
+    this.lastProbeAt = Date.now();
     const probeId = createRequestId("ping");
     this.activeProbeId = probeId;
     void this.sendWSMessage({
