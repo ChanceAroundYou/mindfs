@@ -422,3 +422,29 @@ git diff --check
   给出 `workflow_id` 与不存在的 `version_id` 时会静默回落到最新版本，与 P3 的 specified
   失败语义不一致；该文件自规划提交以来未被本分支修改，不属于 G-WJ/WK/WL，记录备查。
 - 未 push、未部署、未重启；线上与多节点行为未验证。
+
+### 2026-12-10 补充验收证据（由用户确认后补齐）
+
+**三处修复测试重跑（main 合并态）：**
+
+- `TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing`（kanban）：PASS。
+- `TestWorkflowRelayDeleteRejectsStaleLatestVersion`（api）：PASS。
+- `TestWorkerWorkflowPatchValidateReadsLocalDraft`（api）：PASS。
+- `TestWorkerWorkflowPatchApplyWritesLocalDraft`（api）：PASS。
+
+**合并态验收：**
+
+- `go test ./server/internal/kanban/... ./server/internal/api/...`：`api` 与 `api/usecase`
+  通过；`kanban` 整包单次运行时
+  `TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch` 失败，单跑该用例 PASS——
+  属已知合跑抖动，非本计划缺陷。
+- `go run ./scripts/check-upstream`：已提交态 `1f72ca19` 上 569 组 / 3552 delta 全绿；
+  当前工作区唯一红点为 `G-XY third_party/go-webview2/`，来自另一会话未提交的
+  `third_party/go-webview2`（已 staged、未 commit），非本计划。
+
+**合并与索引：**
+
+- 合并提交 `1f72ca19`（`Merge task worktree 'task-182' into 'main'`，父提交
+  `bca507fb` + `656fa911`）。
+- `docs/plans/README.md` 同时含「Router 自主任务管理」与「Worker 本地工作流创作 + 主控持久化」
+  两条 Active 条目，无冲突标记。
