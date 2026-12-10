@@ -47,6 +47,7 @@ groups:
       - docs/session-blocks-plan.md
       - docs/multi-node-control-plane.md
       - docs/multi-user-prd.md
+      - docs/plans/2026-12-10-task-default-name-verification.md
       - docs/plans/worktree-finish-stage-plan.md
       - docs/plans/frontend-split-refactor.md
       - docs/plans/app-tsx-split-lessons-and-next-plan.md
