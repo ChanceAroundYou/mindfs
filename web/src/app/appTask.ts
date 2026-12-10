@@ -131,7 +131,8 @@ function taskTitleTokens(text: string): string[] {
 
 /**
  * 从首条留言取一个短标题：跳过围栏代码、文件/skill token 与纯问候，
- * 取第一个有正文的行，按标点聚合成不少于 12 字的标题，最长 30 字。
+ * 取第一个有正文的分句，按语义精简到 10 个显示单位以内（中文按字，
+ * 连续英文/数字按 1 个字计），不加省略号。
  */
 export function taskTitleFromPrompt(prompt: string): string {
   let inFence = false;
