@@ -22750,3 +22750,97 @@ groups:
       - 'web/src/components/file/useAgentLifecycleActions.ts:return true;'
       - 'web/src/components/settings/AgentSettingsSection.tsx:if (started) onClose?.()'
       - 'e2e/test_settings_overlay_layers.py:action.click(trial=True'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-XI
+    title: "Router 自主核查退避、通信恢复先对账与预算耗尽内部恢复"
+    kind: fix
+    symptom: "通信断连或直连停摆时，Router 每 30 秒重复投影同一提醒，甚至把通信错误当成执行失败或等待用户；服务重启后核查进度丢失。监管动作或直连重试预算耗尽时，任务被置为 waiting_user 并弹出「等你决定」，把资源保护误当成业务决策。"
+    why: "用户要求 Router 在既定目标与授权内自主闭环，只在业务选择缺失或必须取得新授权时打断。通信异常不等同任务失败；恢复后必须先拉取权威 task/run/node/session/工作区证据再决定是否重试；副作用仍不明时不得重放。预算耗尽属于内部资源状态，不应变成 ask/attention。合上游丢失后会退回重复提醒、把 unknown 当安全重放、或把预算耗尽当成用户决策的旧行为；写动作预算、quota hold 与 unknown 不重放的保护必须保留。"
+    files:
+      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/plans/README.md
+      - server/internal/kanban/router_coordinate.go
+      - server/internal/kanban/router_event_direct.go
+      - server/internal/kanban/router_task_health.go
+      - server/internal/kanban/router_probe_state.go
+      - server/internal/kanban/workflow_recovery_recheck.go
+      - server/internal/kanban/router_supervision_turn.go
+      - server/internal/kanban/router_supervision_budget_state.go
+      - server/internal/kanban/router_probe_backoff_test.go
+      - server/internal/kanban/workflow_recovery_unknown_settled_test.go
+      - server/internal/kanban/router_task_health_test.go
+      - server/internal/kanban/router_supervision_budget_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_supervision_direct_test.go
+    tests:
+      - server/internal/kanban/router_probe_backoff_test.go
+      - server/internal/kanban/workflow_recovery_unknown_settled_test.go
+      - server/internal/kanban/router_task_health_test.go
+      - server/internal/kanban/router_supervision_budget_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_supervision_direct_test.go
+    anchors:
+      - 'server/internal/kanban/router_probe_state.go:CREATE TABLE IF NOT EXISTS router_probe_state'
+      - 'server/internal/kanban/router_probe_state.go:func routerProbeBackoff(attempts int) time.Duration {'
+      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns'
+      - 'server/internal/kanban/router_coordinate.go:recheckRecoveredWorkflowRuns(ctx, rs.rootID, now)'
+      - 'server/internal/kanban/router_event_direct.go:routerStore.clearRouterProbe(ctx, rootID, probe.ProbeKey)'
+      - 'server/internal/kanban/router_task_health.go:routerStore.clearRouterHealthProbesForTask(ctx, rootID, task.ID)'
+      - 'server/internal/kanban/router_supervision_turn.go:recordSupervisionBudgetPause(ctx, pause, time.Now().UTC())'
+      - 'server/internal/kanban/router_supervision_budget_state.go:func (s *RouterStore) recheckSupervisionBudgetPauses'
+      - 'server/internal/kanban/router_probe_backoff_test.go:func TestTaskHealthStallBackoffGrowsAndSurvivesRestart(t *testing.T) {'
+      - 'server/internal/kanban/router_supervision_budget_test.go:func TestSupervisionRunBudgetExhaustedPausesInternally(t *testing.T) {'
+      - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {'
+  - id: G-XJ
+    title: "完成任务卡摘要只呈现一次：result_summary 权威、completion evidence 留详情"
+    kind: fix
+    symptom: "新完成的任务卡同时出现 result_summary 与 completion evidence attention 的同一长摘要，归档默认视图也重复铺开；用户难以判断哪条才是最终收尾。"
+    why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：证据行标为 diagnostic 并排除 completion-evidence 前缀，result_summary 保持权威。合上游丢失会恢复双写展示与长文本噪声。"
+    files:
+      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/plans/README.md
+      - server/internal/kanban/service_completion.go
+      - server/internal/kanban/task_card_prompts.go
+      - server/internal/kanban/service_completion_summary_test.go
+    tests:
+      - server/internal/kanban/service_completion_summary_test.go
+    anchors:
+      - 'server/internal/kanban/service_completion.go:const completionEvidenceIDPrefix = "completion-evidence:"'
+      - 'server/internal/kanban/service_completion.go:Class:            ActivityClassDiagnostic,'
+      - 'server/internal/kanban/task_card_prompts.go:AND id NOT LIKE ?'
+      - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {'
+      - 'server/internal/kanban/service_completion_summary_test.go:func TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary(t *testing.T) {'
+      - 'server/internal/kanban/service_completion_summary_test.go:func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {'
+  - id: G-XK
+    title: "任务待办按稳定 ID 合并；归档卡片默认紧凑但详情完整"
+    kind: feat
+    symptom: "同一 Router 提问在卡片上出现两个待办徽标（pending_approval 的 question 与 router_ask）；归档卡片默认铺开首条正文与长摘要，列表噪声大，用户难以快速扫到终态。"
+    why: "待办应统一入口并按稳定 activity/target ID 合并，不能按标题或正文相似度猜测；question、human_gate 与受保护操作 approval 必须继续由各自组件承接、绑定原动作与回调，普通待办不得接管授权路径。归档只改默认投影：默认显示标题、终态、完成时间与短摘要，长 attention/正文去详情看；不迁移或删除历史，详情中的活动、结构化证据与审批记录保持完整。合上游丢失会恢复重复徽标、臃肿归档卡或把三类决策混成普通待办。"
+    files:
+      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/plans/README.md
+      - web/src/components/task/taskTodoModel.ts
+      - web/src/components/task/TaskCardRows.tsx
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
+      - web/tests/task-todo-merge.test.mjs
+      - web/tests/task-decision-surfaces.test.mjs
+      - web/tests/task-archived-compact.test.mjs
+    tests:
+      - web/tests/task-todo-merge.test.mjs
+      - web/tests/task-decision-surfaces.test.mjs
+      - web/tests/task-archived-compact.test.mjs
+    anchors:
+      - 'web/src/components/task/taskTodoModel.ts:export function dedupeTaskTodoEntries(entries: readonly TaskTodoEntry[]): TaskTodoEntry[] {'
+      - 'web/src/components/task/taskTodoModel.ts:export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntry[] {'
+      - 'web/src/components/task/taskTodoModel.ts:const pendingQuestion = pending && pending.kind === "question" ? pending : null;'
+      - 'web/src/components/task/TaskCardRows.tsx:{archived ? null : children}'
+      - 'web/src/components/task/TaskCardRows.tsx:title={t("task.archivedCompletedAt", { time: completedAtText })}'
+      - 'web/tests/task-todo-merge.test.mjs:test("同一 Router 提问的两种投影只产出一个入口，稳定 ID 用活动 ID", () => {'
+      - 'web/tests/task-todo-merge.test.mjs:test("不同活动/目标各自保留入口，即使文案完全相同", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("question 活动仍渲染答题卡，并绑定原回答回调", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 活动仍渲染审批卡，并绑定原审批回调", () => {'
+      - 'web/tests/task-decision-surfaces.test.mjs:test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {'
+      - 'web/tests/task-archived-compact.test.mjs:test("归档卡默认紧凑：长 attention 收起，保留标题/终态/完成时间/摘要", () => {'

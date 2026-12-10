@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mindfs/server/internal/fs"
 )
 
 // W3-2：任务级巡检。
@@ -95,6 +97,7 @@ func TestClassifyTaskHealth(t *testing.T) {
 type taskHealthFixture struct {
 	svc    *Service
 	store  *TaskStore
+	root   fs.RootInfo
 	rootID string
 	taskID string
 }
@@ -111,7 +114,7 @@ func newTaskHealthFixture(t *testing.T, taskID, status, mainSession string) *tas
 		TaskEvent{ID: taskID + "-created", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	return &taskHealthFixture{svc: svc, store: store, rootID: root.ID, taskID: taskID}
+	return &taskHealthFixture{svc: svc, store: store, root: root, rootID: root.ID, taskID: taskID}
 }
 
 func (f *taskHealthFixture) insertRunningReply(t *testing.T, id, sessionKey string, at time.Time) {

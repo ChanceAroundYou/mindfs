@@ -51,6 +51,7 @@ func (s *Service) scanDirectStalledEvents(ctx context.Context, store *TaskStore,
 		return nil, nil, nil
 	}
 	activities := NewActivityStore(store.db)
+	routerStore := NewRouterStore(store.db)
 	replies, err := activities.ListOrphanDirectReplies(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -77,8 +78,11 @@ func (s *Service) scanDirectStalledEvents(ctx context.Context, store *TaskStore,
 			continue
 		}
 		observationKey := "direct:" + reply.ID
+		probeKey := routerProbeKeyDirect(reply.ID)
 		if s.sessionRunning(sessionKey) {
+			// 会话恢复先对账：现场已不在停摆，清掉观测与退避，下一次中断从头算。
 			s.clearRouterStallObservation(observationKey)
+			_ = routerStore.clearRouterProbe(ctx, store.root.ID, probeKey)
 			continue
 		}
 		if now.Sub(reply.CreatedAt) < routerEventStallMinRuntime {
@@ -89,6 +93,17 @@ func (s *Service) scanDirectStalledEvents(ctx context.Context, store *TaskStore,
 		if !s.confirmRouterStallObservation(observationKey, now) {
 			continue
 		}
+		// 同一中断按持久化退避重复核查；窗口内不重复投影。
+		probe, due, err := routerStore.routerProbeDue(ctx, store.root.ID, probeKey, now)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !due {
+			continue
+		}
+		probe.TaskID = task.ID
+		probe.Kind = string(RouterEventDirectStalled)
+		probe.TargetRef = reply.ID
 		instanceKey, err := RouterEventDirectInstanceKey(reply.ID, now)
 		if err != nil {
 			return nil, nil, err
@@ -127,9 +142,43 @@ func (s *Service) scanDirectStalledEvents(ctx context.Context, store *TaskStore,
 		}
 		if inserted {
 			produced = append(produced, ev)
+			if err := routerStore.recordRouterProbe(ctx, probe, now); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
+	s.clearResolvedDirectProbes(ctx, routerStore, activities, store.root.ID)
 	return produced, notes, nil
+}
+
+// clearResolvedDirectProbes 清掉已经不属于「停在 pending/running 的直连回复」
+// 的退避行。扫描只看 orphan 回复，已结算/已删除的回复不会再进循环；不清掉的话
+// 退避行会一直留着，下一次同 ID 复用时继承旧窗口。
+func (s *Service) clearResolvedDirectProbes(ctx context.Context, routerStore *RouterStore, activities *ActivityStore, rootID string) {
+	if routerStore == nil || activities == nil {
+		return
+	}
+	probes, err := routerStore.listRouterProbes(ctx, rootID, "direct:", routerEventDirectScanLimit)
+	if err != nil {
+		return
+	}
+	for _, probe := range probes {
+		activityID := routerProbeDirectActivityID(probe.ProbeKey)
+		if activityID == "" {
+			continue
+		}
+		reply, err := activities.Get(ctx, activityID)
+		if errors.Is(err, ErrActivityNotFound) || (err == nil && reply == nil) {
+			_ = routerStore.clearRouterProbe(ctx, rootID, probe.ProbeKey)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if reply.Status != ActivityStatusPending && reply.Status != ActivityStatusRunning {
+			_ = routerStore.clearRouterProbe(ctx, rootID, probe.ProbeKey)
+		}
+	}
 }
 
 // directTurnUserActivity 找这条回复对应的原始用户留言：优先显式 ReplyToID，

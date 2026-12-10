@@ -268,6 +268,21 @@ func (rs *RouterService) coordinateTick() {
 	} else if len(produced) > 0 {
 		log.Printf("[router/coordinate] health.produced root=%s count=%d", rs.rootID, len(produced))
 	}
+	// unknown 节点的持续只读核查：按持久化退避确认现场是否已被别的路径解决，
+	// 不重放、不产生事件。资源上限在 recheckRecoveredWorkflowRuns 内部。
+	if err := rs.service.recheckRecoveredWorkflowRuns(ctx, rs.rootID, now); err != nil {
+		log.Printf("[router/coordinate] recheck.unknown.error root=%s err=%v", rs.rootID, err)
+	}
+	// 预算用尽是内部暂停而不是用户决定：过期的暂停记录按窗口清掉，让预算恢复后
+	// 能在既有决策/动作校验上重新评估（不设永久停止门，也不在这里触发任何写动作；
+	// 写动作重试只走既有事件/决策路径，绝不塞进只读核查）。
+	if rs.store != nil {
+		if cleared, err := rs.store.recheckSupervisionBudgetPauses(ctx, rs.rootID, now); err != nil {
+			log.Printf("[router/coordinate] budget_pause.recheck.error root=%s err=%v", rs.rootID, err)
+		} else if cleared > 0 {
+			log.Printf("[router/coordinate] budget_pause.recheck root=%s cleared=%d", rs.rootID, cleared)
+		}
+	}
 	if _, err := rs.ConsumeRouterEvents(ctx, now); err != nil {
 		log.Printf("[router/coordinate] consume.error root=%s err=%v", rs.rootID, err)
 	}

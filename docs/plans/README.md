@@ -12,6 +12,7 @@ TODOs or baselines.
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
+- [Router 自主任务管理：实施任务与验收](../superpowers/plans/2026-12-10-router-autonomous-task-management.md) — Plan 2026-12-10，Scope: G-XI / G-XJ / G-XK。按用户批准方案在独立 worktree 实现：只读核查持久退避、通信恢复先对账、预算耗尽内部恢复、完成摘要只呈现一次、待办按稳定 ID 合并与归档卡紧凑展示；保留 question / human_gate / 受保护审批语义、写动作预算与 unknown 不重放保护。执行协调 Opus，后端 Terra/Sonnet，前端 Luna/Sonnet，最终独立审查 Opus。
 - [Router 在用户留言回合管理 workflow 节点](../superpowers/plans/2026-12-10-router-user-turn-node-management.md) — Plan 2026-12-10，Scope: G-XF。用户反馈「router 不应该有这么复杂的限制，连 task 的 workflow 节点都不能正常管理」：用户留言回合原本没有 supervision 块，`router_retry_node` 直接以「本回合没有监管块」拒绝；重启后 unknown（uncertain）与投影成 cancelled（non_retryable）的节点也一律不可重试。改为用户留言回合挂 `UserRequested` 观测块，明确指令可重试 uncertain / cancelled 节点、不受每节点自动重试预算限制（每 Run / 每小时动作预算仍生效），`resume_run` 的 uncertain 拦截同样让位；`createWorkflowNodeAttempt` 接受 `NodeRunCancelled`。事件回合的证据分级原样保留。定向 Go 测试与全量 kanban 测试通过；未 push、未部署、未重启。
 - [worker 原文与任务流彻底隔离](../superpowers/plans/2026-12-07-worker-raw-text-isolation.md) — Plan 2026-12-07，Scope: G-WP。用户拍板：任何会话结果都不直接进任务流，即使直连也必须由 Router 转述；展示只认转述摘要；无内容时 Router 读会话简报进度，有内容但摘要失败则结构化报错；历史数据只隔离新写入。直连成功行不再写 body，工作流结算写结构化占位而非节点原文，Router `purpose=summary` 发言清空旧 summary 并由 CAS 压缩接管；`settleWorkflowReply` 遇到 Router 转述行只推进状态。定向 Go 测试通过；未 push、未部署、未重启。
 

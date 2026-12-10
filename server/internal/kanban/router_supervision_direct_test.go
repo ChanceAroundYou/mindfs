@@ -208,10 +208,14 @@ func TestSupervisionRetryDirectRefusedWhileReplying(t *testing.T) {
 	}
 }
 
-// 行为：同一轮直连已经重开过一次 → 预算用尽不是模型犯错，任务停在
-// waiting_user 并留一条可见系统说明，不再产生第二次重开。
-func TestSupervisionRetryDirectBudgetExhaustedStopsAtWaitingUser(t *testing.T) {
+// 行为（T2）：同一轮直连已经重开过一次 → 预算用尽不是模型犯错，也不再是用户决定。
+// 不把任务投影成 waiting_user、不写 attention/ask/请求批准；任务保持可内部管理的
+// 状态，暂停事实落库，且不产生第二次重开（写动作保护仍然有效）。
+func TestSupervisionRetryDirectBudgetExhaustedPausesInternally(t *testing.T) {
 	f, _ := directStalledFixture(t, RouterSupervisionOn)
+	// fixture 默认把任务停在 waiting_user 防止后台巡检抢断言；真实场景里带在飞
+	// 直连回复的任务是 running。预算用尽必须保持它 running，而不是投影成 waiting_user。
+	f.setTaskStatus(t, "task-1", StatusRunning)
 	must(t, NewRouterStore(f.store.db).InsertDecision(context.Background(), &RouterDecision{
 		ID: "rdec-prior", TaskID: "task-1", RootID: f.root.ID, Scope: RouterScopeTask, OwnerID: "task-1",
 		UserActivityID: "uact-direct", TriggerKind: RouterTriggerDirectStalled, TurnID: "prior-direct-retry",
@@ -235,19 +239,26 @@ func TestSupervisionRetryDirectBudgetExhaustedStopsAtWaitingUser(t *testing.T) {
 	if old := f.activityByID(t, "act-stalled"); old.Status != ActivityStatusRunning {
 		t.Fatalf("stalled reply status = %q, want untouched running", old.Status)
 	}
-	if task := f.task(t, "task-1"); task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	if task := f.task(t, "task-1"); task.Status == StatusWaitingUser {
+		t.Fatal("budget exhaustion must NOT project the task into waiting_user")
+	}
+	if task := f.task(t, "task-1"); task.Status != StatusRunning {
+		t.Fatalf("task status = %q, want it left running (internally managed)", task.Status)
 	}
 	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
 	must(t, err, "List activities")
-	found := false
 	for _, act := range acts {
-		if act.Role == "system" && strings.Contains(act.Body, "监管") {
-			found = true
+		if act.Type == ActivityTypeAttention && (strings.Contains(act.Body, "监管") || strings.Contains(act.Body, "预算")) {
+			t.Fatalf("budget exhaustion wrote a user-visible attention line: %+v", act)
 		}
 	}
-	if !found {
-		t.Fatalf("no visible system row explaining the exhausted budget: %+v", acts)
+	active, err := NewRouterStore(f.store.db).supervisionBudgetPauseActive(
+		context.Background(), f.root.ID, supervisionBudgetPauseKey("task-1"))
+	if err != nil {
+		t.Fatalf("supervisionBudgetPauseActive: %v", err)
+	}
+	if !active {
+		t.Fatal("direct-retry budget pause fact was not persisted")
 	}
 	select {
 	case <-f.direct.done:
