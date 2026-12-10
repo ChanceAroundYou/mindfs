@@ -57,7 +57,10 @@ func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, 
 	}
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}}
 	run := &WorkflowRun{ID: runID, TaskID: taskID, Revision: 1,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}}}
+		Graph: WorkflowDefinition{
+			Defaults: &WorkflowDefaults{Model: "sonnet"},
+			Nodes:    []WorkflowNode{node},
+		}}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
 	}

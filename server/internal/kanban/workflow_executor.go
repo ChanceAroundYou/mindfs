@@ -88,6 +88,14 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	// 显示待处理直到下一个终态投影。
 	s.markTaskRuntimeRunning(ctx, store, run.TaskID)
 
+	// Dispatch-aligned explicit-model gate: fail here — before any workspace is
+	// prepared — instead of silently running on a harness default. Validate the
+	// effective profile (graph params plus frozen connector), not just the row.
+	effectiveProfile := workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun)
+	if err := validateWorkflowNodeModel(effectiveProfile, nodeRun.CapabilityBasis, nodeRun.NodeID); err != nil {
+		return s.failWorkflowNodeAttempt(ctx, store, run, node, nodeRun, err, map[string]any{"error": err.Error()})
+	}
+
 	// 先确定物理 workspace 再起外部回合：没有可得目录/写权限时绝不调用 Agent。
 	// 独立树在这一步创建并由 NodeRun 持久认领；Task 2 阶段所有终态都保留树，
 	// merge/close 由 Task 3 接管。

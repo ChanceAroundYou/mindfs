@@ -29,6 +29,9 @@ func newLoopFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition
 	t.Helper()
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
+	if graph.Defaults == nil {
+		graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
+	}
 	run.Graph = graph
 	if err := store.SaveWorkflowRun(ctx, run); err != nil {
 		t.Fatalf("SaveWorkflowRun: %v", err)

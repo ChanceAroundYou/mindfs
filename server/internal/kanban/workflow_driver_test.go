@@ -11,6 +11,7 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-advance-task", "wf-advance-run")
 	// 换成 notify -> agent -> notify 的线性图。
 	run.Graph = WorkflowDefinition{
+		Defaults: &WorkflowDefaults{Model: "sonnet"},
 		Nodes: []WorkflowNode{
 			{ID: "start", Kind: NodeKindNotify, Params: map[string]any{"message": "开工"}},
 			{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}},
@@ -74,6 +75,7 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-task", "wf-cond-run")
 	run.Graph = WorkflowDefinition{
+		Defaults: &WorkflowDefaults{Model: "sonnet"},
 		Nodes: []WorkflowNode{
 			{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}},
 			{ID: "c", Kind: NodeKindCondition, Params: map[string]any{"expression": "build.output.files > 0", "routes": []any{"pass", "fail"}}},
@@ -150,6 +152,7 @@ func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-bad-task", "wf-cond-bad-run")
 	run.Graph = WorkflowDefinition{
+		Defaults: &WorkflowDefaults{Model: "sonnet"},
 		Nodes: []WorkflowNode{
 			{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}},
 			{ID: "c", Kind: NodeKindCondition, Params: map[string]any{"expression": "build.output.missing > 0", "routes": []any{"pass", "fail"}}},

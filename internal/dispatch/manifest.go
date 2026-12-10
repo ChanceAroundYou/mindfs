@@ -193,6 +193,23 @@ func manifestFor(harness string) (Manifest, bool) {
 	}
 }
 
+// ValidateModel enforces the explicit-model contract against a harness manifest.
+// It canonicalizes the model and rejects empty, implicit, wildcard and unknown
+// models. Exported so non-dispatch callers (the workflow engine) can require the
+// same allowlist instead of silently falling back to a harness default. Unknown
+// harnesses carry no allowlist, so they fail closed.
+func ValidateModel(harness, model string) (string, error) {
+	m, ok := manifestFor(strings.ToLower(strings.TrimSpace(harness)))
+	if !ok {
+		return "", fmt.Errorf("unknown harness %q: no model allowlist", harness)
+	}
+	canonical, _, err := m.Validate(model)
+	if err != nil {
+		return "", err
+	}
+	return canonical, nil
+}
+
 func (m Manifest) String() string {
 	return fmt.Sprintf("%s manifest (%d models)", m.Harness, len(m.Entries))
 }

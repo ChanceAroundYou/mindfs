@@ -44,6 +44,7 @@ func calledActions(t *testing.T, env *routerToolEnv) []RouterAction {
 
 func twoAgentGraph() WorkflowDefinition {
 	return WorkflowDefinition{
+		Defaults: &WorkflowDefaults{Model: "sonnet"},
 		Nodes: []WorkflowNode{
 			{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "改代码"}},
 			{ID: "verify", Kind: NodeKindAgent, Params: map[string]any{"prompt": "验证"}},

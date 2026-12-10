@@ -225,7 +225,7 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 	}}
 	run := &WorkflowRun{
 		ID: "run-nested", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
+		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
@@ -336,7 +336,7 @@ func TestIndependentNodeWithoutCommitsStillDeletesBranch(t *testing.T) {
 	}}
 	run := &WorkflowRun{
 		ID: "run-no-commit", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
+		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)

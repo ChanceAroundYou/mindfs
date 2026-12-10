@@ -47,6 +47,9 @@ func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph Workflo
 		TaskEvent{ID: taskID + "-event", TaskID: taskID, Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
+	if graph.Defaults == nil {
+		graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
+	}
 	run := &WorkflowRun{ID: runID, TaskID: taskID, Revision: 1, Graph: graph}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)

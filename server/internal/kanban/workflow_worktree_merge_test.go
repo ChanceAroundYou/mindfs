@@ -57,7 +57,7 @@ func newGitWorkflowFixture(t *testing.T, mainDir, taskID, runID, integration str
 	}}
 	run := &WorkflowRun{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: integration,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
+		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)

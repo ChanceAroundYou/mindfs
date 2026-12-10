@@ -11,6 +11,7 @@ import (
 // 才会为 review 建树（PrepareWorkflowNodeWorktree 见 WorktreePath 为空）。
 func workflowAutoFinishTwoNodeGraph() WorkflowDefinition {
 	return WorkflowDefinition{
+		Defaults: &WorkflowDefaults{Model: "sonnet"},
 		Nodes: []WorkflowNode{
 			{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}},
 			{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查"}},

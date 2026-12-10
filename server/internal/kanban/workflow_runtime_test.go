@@ -117,7 +117,7 @@ func agentGraph(ids ...string) WorkflowDefinition {
 			edges = append(edges, WorkflowEdge{From: ids[i-1], To: id})
 		}
 	}
-	return WorkflowDefinition{Nodes: nodes, Edges: edges}
+	return WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: nodes, Edges: edges}
 }
 
 // newRuntimeHarness creates a conversation task plus an explicit workflow run

@@ -142,6 +142,7 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 	for _, id := range []string{"workflow-debug", "workflow-feature"} {
 		node := wfNode("agent-1", NodeKindAgent)
 		node.Params["prompt"] = "执行任务"
+		node.Params["model"] = "sonnet"
 		if _, err := workflows.CreateDraft(ctx, id, "", "tester", wfDef(node)); err != nil {
 			t.Fatalf("CreateDraft(%s): %v", id, err)
 		}

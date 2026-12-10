@@ -24,7 +24,7 @@ func workflowsHandler(t *testing.T) (http.Handler, *kanban.Service, string) {
 	return (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes(), svc, root.ID
 }
 
-const wfGraphJSON = `{"nodes":[{"id":"a","name":"a","kind":"agent","params":{"prompt":"do it"}}]}`
+const wfGraphJSON = `{"defaults":{"model":"sonnet"},"nodes":[{"id":"a","name":"a","kind":"agent","params":{"prompt":"do it"}}]}`
 
 // 阶段移除后，migrate-workflow 不再能从「任务里剩下的阶段」推导图谱，必须显式给版本。
 // 这两个生命周期用例只需要一个「迁移后停在等人」的局面，所以发布一张 gate → notify 的图。

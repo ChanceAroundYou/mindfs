@@ -232,7 +232,7 @@ func newWorkflowWorktreeFixture(t *testing.T, taskID, runID string, independent 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: params}
 	run := &WorkflowRun{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: integration,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
+		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)

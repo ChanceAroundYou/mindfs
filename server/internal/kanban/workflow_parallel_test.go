@@ -50,7 +50,7 @@ func (r *overlapWorkflowRunner) snapshot() (maxActive, calls int) {
 func parallelBranchFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge) (*TaskStore, *Service, *WorkflowRun) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
-	run.Graph = WorkflowDefinition{Nodes: nodes, Edges: edges}
+	run.Graph = WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: nodes, Edges: edges}
 	if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
 		t.Fatalf("SaveWorkflowRun: %v", err)
 	}
