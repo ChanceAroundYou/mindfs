@@ -8554,7 +8554,7 @@ groups:
       - server/internal/agent/claude/session_ask_user.go:func (s *session) handleCanUseTool(
       - server/internal/agent/pool_open.go:router tools require claude protocol
       - server/internal/session/types.go:TypeRouter = "router"
-      - server/internal/session/manager_session_list.go:TypeRouter
+      - server/internal/session/manager_session_list.go:HiddenSessionTypesSQL
       - server/app/server.go:RouterMode
       - cli/cmd/startup.go:router
       - server/scripts/router_shadow_report/main.go:// Command router_shadow_report
