@@ -190,6 +190,17 @@ func (c *WorkflowRelayClient) Delete(ctx, WorkflowDeleteRequest) error
 go test ./server/internal/kanban/... ./server/internal/api/...
 ```
 
+**实现状态（2026-12-10 独立复核）**：已实现。三库分离与同步隔离有测试钉住
+（`TestExportForSyncExcludesLocalAndMirrorStores`）；worker 本地 CRUD 只写
+`workflows.local.json`；`draft-rN` 执行与降级条件符合计划。
+
+复核发现的偏差（已修，Scope: G-WJ）：G-WZ 把 `patch/validate`、`patch/apply` 加入
+worker 本地路径白名单时，两个 handler 仍用 `workflowStore`（控制面库），worker 上表现为
+本地草稿 404、`patch/apply` 反而写控制面 `workflows.json`。改为 `workflowWriteStore`，
+新增 `TestWorkerWorkflowPatchValidateReadsLocalDraft`、
+`TestWorkerWorkflowPatchApplyWritesLocalDraft`（RED: 404 / 未落到 local；GREEN: 422 校验路径
+与 local r1→r2，且控制面文件字节不变）。
+
 ## Task 2（P2）：主控发布接口 + 审计 + 墓碑删除
 
 **范围**：relay 鉴权的发布/删除/目录接口；主控 `AppendPublishedVersion`（幂等）；
@@ -223,6 +234,26 @@ go test ./server/internal/kanban/... ./server/internal/api/...
 go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
 ```
 
+**实现状态（2026-12-10 独立复核）**：已实现。relay 四要素（role/token/签名/nonce）由
+`verifyRelayRequest` + 按实例 token 校验；`body_sha256` 与消息体比对；实例头只作索引。
+`AppendPublishedVersion` 按 `(WorkflowID, RequestID)` 幂等，超时重试不会追加第二个版本；
+远端发布不触碰主控人工草稿（`TestAppendPublishedVersionDoesNotOverwriteManualDraft`）。
+
+复核发现的偏差（已修，Scope: G-WK）：
+
+1. `DeletePublishedWorkflow` 只校验请求节点是请求里点名版本的发布者，未校验该版本是当前
+   最新版本：发布过旧版本的节点可以点名自己的旧版，删掉后来接手节点的新版本。增加
+   `latestVersionLocked` 比较，测试 `TestWorkflowRelayDeleteRejectsStaleLatestVersion`
+   （RED: 200 且 :v2 被删；GREEN: 403 且 :v2 保留）。
+2. `CreateDraft` 无条件把 `NextSeq[id]` 置 1，墓碑后以同 id 重建草稿会把版本号复位到 `:v1`，
+   与「`NextSeq` 只前进、编号不复用」冲突。改为仅在 `< 1` 时初始化；测试
+   `TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing`
+   （RED: 重建后发布得 `:v1`；GREEN: 得 `:v2`）。
+
+未修（非本次 diff，记录备查）：`activity_route_reply.go` 的 `resolveRouteWorkflowVersion`
+在同时给出 `workflow_id` 与不存在的 `version_id` 时会静默回落到最新版本，与 P3 的
+specified 失败语义不一致；该函数自规划提交以来未被本分支修改，不在 G-WJ/WK/WL 范围。
+
 ## Task 3（P3）：按需拉取 + 自动选择
 
 **范围**：`WorkflowRemoteSource` 端口；目录拉取（60s TTL）；版本/可用列表 miss 时拉取；
@@ -248,6 +279,14 @@ go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal
 go test ./server/internal/kanban/... ./server/internal/api/... ./server/internal/controlsync/...
 make check-upstream
 ```
+
+**实现状态（2026-12-10 独立复核）**：已实现，未发现偏差。空库 + 假远端的拉取、TTL、
+`available` 自动选择、`specified` 可见失败、`empty` 仅在没有库时降级直连均有测试
+（`workflow_pull_through_test.go`）；镜像记录不进入 `ExportForSync`。
+
+`make check-upstream` 在本次复核工作区因另一份计划的未提交占位组 G-XN
+（`~/.claude/plans/expressive-puzzling-nova.md`，与本计划无关）而变红；
+G-WJ/G-WK/G-WL 三组的 files/tests/anchors 均完整，锚点在修复后仍可命中。
 
 ## 非目标（P4 另排）
 
