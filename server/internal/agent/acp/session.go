@@ -57,7 +57,7 @@ func (s *session) CurrentModel() string {
 	if s == nil || s.proc == nil {
 		return ""
 	}
-	if current := strings.TrimSpace(mapModelConfigOptions(s.proc.SessionConfigOptions(s.sessionKey)).CurrentModelID); current != "" {
+	if current := strings.TrimSpace(mapModelConfigOptions(s.proc.SessionConfigOptions(s.sessionKey), nil).CurrentModelID); current != "" {
 		return current
 	}
 	return strings.TrimSpace(mapModelState(s.proc.SessionModelState(s.sessionKey)).CurrentModelID)
@@ -70,11 +70,23 @@ func (s *session) SetModel(ctx context.Context, model string) error {
 	return s.proc.SetModel(ctx, s.sessionKey, model)
 }
 
+// SetThoughtLevel 在已打开的 ACP 会话上原地改档位。
+//
+// ACP 的 thought_level 是运行期可改的 session config option，不需要像 codex/
+// claude 那样重开进程；之前只有打开会话时应用，运行中改档位被静默丢弃。
+func (s *session) SetThoughtLevel(ctx context.Context, effort string) error {
+	if s == nil || s.proc == nil {
+		return errors.New("acp session not initialized")
+	}
+	return s.proc.SetThoughtLevel(ctx, s.sessionKey, effort)
+}
+
 func (s *session) ListModels(_ context.Context) (types.ModelList, error) {
 	if s == nil || s.proc == nil {
 		return types.ModelList{}, errors.New("acp session not initialized")
 	}
-	if models := mapModelConfigOptions(s.proc.SessionConfigOptions(s.sessionKey)); len(models.Models) > 0 || models.CurrentModelID != "" {
+	tierTiers := modelTierEfforts(s.proc.SessionModelState(s.sessionKey))
+	if models := mapModelConfigOptions(s.proc.SessionConfigOptions(s.sessionKey), tierTiers); len(models.Models) > 0 || models.CurrentModelID != "" {
 		return models, nil
 	}
 	return mapModelState(s.proc.SessionModelState(s.sessionKey)), nil

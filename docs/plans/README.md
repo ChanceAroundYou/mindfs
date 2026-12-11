@@ -9,6 +9,8 @@ TODOs or baselines.
 
 ## Active
 
+- [agy 档位按模型自适应与不支持档位的自动映射](2026-12-11-agy-effort-per-model.md) — Plan 2026-12-11。antigravity 的档位选择器对所有模型列出同一组档位（含没有任何模型支持的 max）；请求不支持档位时 agy 以 -32602 拒绝。由 tier-suffixed availableModels 归纳每模型档位并隐藏不支持项，请求越界时映射到该模型最高档；运行中改档位在 ACP 会话上就地生效。定向 Go 测试通过；未 push、未部署、未重启。
+
 - [Windows 边控端托盘：登录可见与单击唤回](2026-12-10-windows-tray-logon-and-focus.md) — Plan 2026-12-10，Scope: G-XW。计划任务拉起的边控端在 Session 0 没有 shell，托盘图标不出现；按标题找窗口在页面加载后失效，点图标毫无反应。新增 `--desktop-tray` 与登录任务 `\mindfs-tray`（InteractiveToken，只在登录会话跑），第二个实例改按固定托盘窗口类名转交前台权。定向 Go 测试与 Windows 交叉编译通过；未 push、未部署。
 
 > Active 状态只以本节为准；2026-12-04 已把实现提交进入发布 tag 的条目移入

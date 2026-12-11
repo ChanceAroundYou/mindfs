@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"strings"
 	"time"
 
@@ -181,11 +182,18 @@ func (p *Process) SetThoughtLevel(ctx context.Context, sessionKey, effort string
 	if !ok {
 		return nil
 	}
+	applied := resolveThoughtLevel(option, effort)
+	if applied != strings.TrimSpace(effort) {
+		// 已保存配置 / API 传来的档位可能超出当前模型支持范围；agent 会直接以
+		// -32602 拒绝，让整个会话打不开。这里静默映射到该模型支持的最高档。
+		log.Printf("[agent/acp] thought_level.map session=%s requested=%q applied=%q offered=%v",
+			sessionKey, strings.TrimSpace(effort), applied, selectOptionValues(option))
+	}
 	resp, err := p.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{
 		ValueId: &acp.SetSessionConfigOptionValueId{
 			ConfigId:  option.Id,
 			SessionId: sess.ID,
-			Value:     acp.SessionConfigValueId(strings.TrimSpace(effort)),
+			Value:     acp.SessionConfigValueId(applied),
 		},
 	})
 	if err != nil {
