@@ -208,6 +208,9 @@ func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {
 	if err := ValidateWorkflowDefinition(d); err != nil {
 		return err
 	}
+	if err := validateAgentPrompts(d); err != nil {
+		return err
+	}
 	outgoing := make(map[string]bool, len(d.Edges))
 	for _, e := range d.Edges {
 		outgoing[e.From] = true
@@ -217,6 +220,30 @@ func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {
 			continue
 		}
 		return fmt.Errorf("human_gate %q cannot be the last node: add a node after it; a gate with no downstream has nothing to approve", n.ID)
+	}
+	return nil
+}
+
+// validateAgentPrompts 把运行期硬错误提前到作者态：WorkflowNodePrompt 要求
+// agent 节点必须有 params.prompt，缺了会在 Run 启动后立刻失败。loop 子图同样
+// 属于可执行图，必须一起检查。
+func validateAgentPrompts(d WorkflowDefinition) error {
+	for _, n := range d.Nodes {
+		switch n.Kind {
+		case NodeKindAgent:
+			prompt, _ := n.Params["prompt"].(string)
+			if strings.TrimSpace(prompt) == "" {
+				return fmt.Errorf("agent node %q requires params.prompt", n.ID)
+			}
+		case NodeKindLoop:
+			cfg, err := parseWorkflowLoopConfig(n)
+			if err != nil {
+				return err
+			}
+			if err := validateAgentPrompts(cfg.Inner); err != nil {
+				return fmt.Errorf("loop node %q: %w", n.ID, err)
+			}
+		}
 	}
 	return nil
 }
