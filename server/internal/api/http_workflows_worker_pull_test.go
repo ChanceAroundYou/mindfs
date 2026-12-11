@@ -37,7 +37,7 @@ func remoteWorkflowCatalog() kanban.WorkflowRemoteCatalog {
 			WorkflowID: "wf-pulled",
 			Revision:   "r1",
 			Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-				ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{},
+				ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 			}}},
 			Author: "node:wsl-1",
 		}},

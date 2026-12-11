@@ -75,7 +75,7 @@ func (f *workerGatewayFixture) do(t *testing.T, method, target, token, body stri
 func seedScopedDraft(t *testing.T, store *kanban.WorkflowStore, id, rootID string) kanban.WorkflowDraft {
 	t.Helper()
 	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{},
+		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
 	d, err := store.CreateDraft(context.Background(), id, rootID, "seed", graph)
 	if err != nil {

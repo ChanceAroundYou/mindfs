@@ -31,7 +31,7 @@ func workflowStoresHandler(t *testing.T, role nodeinfo.Role) (http.Handler, *kan
 func seedWorkflowDraft(t *testing.T, store *kanban.WorkflowStore, id string) {
 	t.Helper()
 	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{},
+		ID: "seed", Name: "seed", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
 	if _, err := store.CreateDraft(context.Background(), id, "", "seed", graph); err != nil {
 		t.Fatalf("seed draft %s: %v", id, err)
