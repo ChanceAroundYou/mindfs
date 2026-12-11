@@ -17,8 +17,8 @@ const agentCLITaskUsage = `usage:
   mindfs task list [--status <状态>] [--limit <N>] [--task-number <N>]
   mindfs task get <id>
   mindfs task overview
-  mindfs task create <输入...> [--name <N>] [--worktree] [--workflow <W>] [--workflow-version-id <V>]
-  mindfs task message <id> <正文...> [--agent <A>] [--workflow <W>] [--workflow-version-id <V>]
+  mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
+  mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]
   mindfs task delete <id>
   mindfs task activities <id>
@@ -26,7 +26,10 @@ const agentCLITaskUsage = `usage:
   mindfs task router-transcript <id>
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
-通用标志：--root / --node / --user / --json / --confirm / --reason`
+通用标志：--root / --node / --user / --json / --confirm / --reason
+--workflow-choice 取 empty|specified|disabled（--workflow 为别名）；
+指定本地草稿：--workflow-choice specified --workflow-version-id <id>:draft-rN。
+也可直接写 --workflow-choice <id>:draft-rN（自动补成 specified）。`
 
 type taskCLIFlags struct {
 	root              string
@@ -151,10 +154,14 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 			return usageErr(stderr, agentCLITaskUsage)
 		}
 		body := map[string]any{"input": strings.Join(positional, " ")}
+		choice, versionID, err := normalizeWorkflowSelection(f.workflow, f.workflowVersionID)
+		if err != nil {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: err})
+		}
 		setQueryBody(body, "root_id", root)
 		setQueryBody(body, "name", f.name)
-		setQueryBody(body, "workflow_choice", f.workflow)
-		setQueryBody(body, "workflow_version_id", f.workflowVersionID)
+		setQueryBody(body, "workflow_choice", choice)
+		setQueryBody(body, "workflow_version_id", versionID)
 		if f.worktree {
 			body["create_worktree"] = true
 		}
@@ -164,9 +171,13 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 			return usageErr(stderr, agentCLITaskUsage)
 		}
 		body := map[string]any{"root_id": root, "body": strings.Join(positional[1:], " ")}
+		choice, versionID, err := normalizeWorkflowSelection(f.workflow, f.workflowVersionID)
+		if err != nil {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: err})
+		}
 		setQueryBody(body, "agent", f.agent)
-		setQueryBody(body, "workflow_choice", f.workflow)
-		setQueryBody(body, "workflow_version_id", f.workflowVersionID)
+		setQueryBody(body, "workflow_choice", choice)
+		setQueryBody(body, "workflow_version_id", versionID)
 		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/activities", node), body, false, stdout, stderr)
 	case "start", "pause", "resume", "complete", "cancel", "terminate":
 		if len(positional) != 1 {
@@ -236,8 +247,9 @@ func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
 		map[string]*string{
 			"--root": &f.root, "--node": &f.node,
 			"--status": &f.status, "--limit": &f.limit, "--task-number": &f.taskNumber,
-			"--name": &f.name, "--workflow": &f.workflow, "--workflow-version-id": &f.workflowVersionID,
-			"--agent": &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
+			"--name": &f.name, "--workflow": &f.workflow, "--workflow-choice": &f.workflow,
+			"--workflow-version-id": &f.workflowVersionID,
+			"--agent":               &f.agent, "--action": &f.action, "--target": &f.target, "--params": &f.params,
 			"--file": &f.file, "--reason": &f.reason,
 		},
 		map[string]*bool{"--confirm": &f.confirm, "--worktree": &f.worktree})
@@ -258,4 +270,27 @@ func parseJSONObjectFlag(raw, name string) (map[string]any, bool) {
 		return nil, false
 	}
 	return out, true
+}
+
+// normalizeWorkflowSelection maps the CLI surface onto the server enum.
+// --workflow is a choice ("empty"/"specified"/"disabled"), not a workflow id;
+// accepting <id>:draft-rN (or <id>:vN) directly avoids the most common mistake
+// while keeping the explicit two-flag form working.
+func normalizeWorkflowSelection(workflow, versionID string) (string, string, error) {
+	workflow = strings.TrimSpace(workflow)
+	versionID = strings.TrimSpace(versionID)
+	switch workflow {
+	case "", "empty", "specified", "disabled":
+		if workflow == "" && versionID != "" {
+			return "specified", versionID, nil
+		}
+		return workflow, versionID, nil
+	}
+	if strings.Contains(workflow, ":") {
+		if versionID != "" && versionID != workflow {
+			return "", "", fmt.Errorf("--workflow-choice %q conflicts with --workflow-version-id %q", workflow, versionID)
+		}
+		return "specified", workflow, nil
+	}
+	return "", "", fmt.Errorf("--workflow-choice expects empty|specified|disabled or <id>:draft-rN / <id>:vN; got %q (a bare workflow id has no version; use --workflow-version-id <id>:draft-rN)", workflow)
 }
