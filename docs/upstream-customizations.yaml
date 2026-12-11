@@ -23329,10 +23329,10 @@ groups:
       - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {'
       - 'server/internal/kanban/router_timeout_salvage_test.go:func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {'
   - id: G-YK
-    title: "任务/工作流收尾与移除流程取消模态确认，只保留轻提示"
+    title: "收尾失败通知与任务卡会话错误改走 toast，移除 TaskSessionErrorDialog 模态"
     kind: fix
-    symptom: "任务收尾、worktree 收尾、删除会话、移除项目/worktree、归档与删除任务分组、工作流草稿删除/切换这些流程都会弹出必须点按钮的模态确认框；其中「worktree 还有未提交改动 / 主 checkout 脏 / worktree 里还有用户文件未提交」的报错也走模态框。这些确认和通知打断操作，收尾失败信息也被藏在一层点击之后。"
-    why: "产品决定（2026-12-11）：这类收尾/移除/工作流流程不再弹模态对话框。可逆或用户已显式发起的动作直接执行；确需传达的信息（收尾冲突、脏 checkout、worktree 里还有用户改动等）改用 toast 轻提示，自动消失、不拦路。「标题 + 说明 + 文件清单」这类多行信息由新增的 reportTaskNotice（toast, warning 级）承载。节点/账户/文件等其它确认弹窗不在本组范围内，保持原样。"
+    symptom: "worktree 收尾失败（合并冲突 / 主 checkout 有未提交改动 / worktree 里还有用户未提交的文件）以及任务卡上的「会话错误」详情，原来都弹必须点按钮的模态对话框（TaskSessionErrorDialog）。收尾失败的文件清单被塞进一句长文案，任务卡的错误详情也要点一下才关，打断用户。"
+    why: "产品决定（2026-12-11）：这类**信息性**通知不打断用户 —— 「标题 + 说明 + 文件清单」的多行信息改走 toast（新增 reportTaskNotice，warning 级，自动消失），TaskSessionErrorDialog 组件随之移除。破坏性操作的确认弹窗（删除任务/会话、移除项目/worktree、工作流草稿删除与离开、任务分组批量归档/删除、worktree 收尾）不在本组范围，仍走统一 confirmDialog。"
     files:
       - web/src/app/taskNotice.ts
       - web/src/app/useTaskBoard.ts
@@ -23375,5 +23375,6 @@ groups:
       - 'web/src/app/realtimeWsTaskHandlers.ts:reportTaskNotice(t("task.finishWorktreeDirty"), t("task.finishWorktreeDirtyHint"), dirtyFiles);'
       - 'web/src/app/useTaskBoard.ts:await deleteTask(rootId, task.id, nodeId);'
       - 'web/src/app/useAppProjectRemoval.ts:await removeGitWorktree(rootID);'
-      - 'web/src/components/task/useWorkflowDraftEditor.ts:const confirmLeave = useCallback(async () => true, []);'
+      - 'web/src/components/task/useWorkflowDraftEditor.ts:const confirmLeave = useCallback(async () => {'
+      - 'web/src/components/task/TaskCardRows.tsx:reportTaskNotice(title, sessionError, sessionErrorDetails);'
       - 'web/tests/worktree-finish.test.mjs:surface a conflict'
