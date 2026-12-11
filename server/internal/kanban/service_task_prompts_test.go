@@ -261,12 +261,18 @@ func TestCloseOpenTaskQuestionsClosesOnlyWaitingCardsForSession(t *testing.T) {
 	}
 }
 
-// W4-1：用户真的回答了提问卡时，任务对话里要留下一条 user_answer 用户活动。
-// Router 的 brief 只读任务对话；没有这条，它只能看到「提问卡 completion」，
-// 看不见用户答了什么、会话又继续了。
-func TestMarkTaskQuestionAnsweredRecordsUserAnswerActivity(t *testing.T) {
+// 用户回答提问卡时，答案只写进提问卡 payload；对话里不再补一条 user_answer
+// 镜像行（卡片自己就显示「你的答复」，多一行等于多弹一条消息）。
+//
+// 同一张卡收口后还必须通知看板重拉：pending_approval / router_ask 是从活动
+// 派生的字段，活动更新只喂对话流，不推 task.updated 的话卡上的问号会一直亮着。
+func TestMarkTaskQuestionAnsweredUpdatesCardWithoutMirrorRow(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
+	var notified []string
+	f.service.SetTaskCardNotifier(func(_ context.Context, _, taskID string) {
+		notified = append(notified, taskID)
+	})
 	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
 		TaskID: "task-1", SessionKey: "sess-1", ToolUseID: "tool-1",
 		Body: "需要确认", PayloadJSON: `{"questions":[{"question":"继续吗？"}]}`,
@@ -279,53 +285,36 @@ func TestMarkTaskQuestionAnsweredRecordsUserAnswerActivity(t *testing.T) {
 	} else if !changed {
 		t.Fatal("first answer did not change the question card")
 	}
-
-	list, err := NewActivityStore(f.tasks.db).List(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("List: %v", err)
+	if len(notified) != 1 || notified[0] != "task-1" {
+		t.Fatalf("task card notifications = %v, want [task-1]", notified)
 	}
-	var answers []*TaskActivity
-	for _, item := range list {
-		if item.Type == ActivityTypeUserAnswer {
-			answers = append(answers, item)
+
+	assertNoMirrorRow := func(step string) {
+		t.Helper()
+		list, err := NewActivityStore(f.tasks.db).List(ctx, "task-1")
+		if err != nil {
+			t.Fatalf("List (%s): %v", step, err)
+		}
+		for _, item := range list {
+			if item.Type == ActivityTypeUserAnswer {
+				t.Fatalf("%s created a user_answer mirror row: %#v", step, item)
+			}
 		}
 	}
-	if len(answers) != 1 {
-		t.Fatalf("user_answer activities = %d, want 1", len(answers))
-	}
-	got := answers[0]
-	if got.Role != RoleUser {
-		t.Fatalf("user_answer role = %q, want %q", got.Role, RoleUser)
-	}
-	if got.SessionKey != "sess-1" {
-		t.Fatalf("user_answer session = %q, want sess-1", got.SessionKey)
-	}
-	if !strings.Contains(got.Body, "继续，按方案二改") {
-		t.Fatalf("user_answer body = %q, want the answer text", got.Body)
-	}
+	assertNoMirrorRow("answer")
 
-	// 重放同一个答案不能长出第二条：活动 id 由提问卡确定性派生。
+	// 重放同一个答案不会二次收口，也不会通知两次。
 	if _, changed, err := f.service.MarkTaskQuestionAnswered(ctx, "sess-1", "tool-1",
 		map[string]string{"继续吗？": "继续，按方案二改"}); err != nil {
 		t.Fatalf("replay: %v", err)
 	} else if changed {
 		t.Fatal("replayed answer reported a change")
 	}
-	list, err = NewActivityStore(f.tasks.db).List(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("List after replay: %v", err)
-	}
-	replayed := 0
-	for _, item := range list {
-		if item.Type == ActivityTypeUserAnswer {
-			replayed++
-		}
-	}
-	if replayed != 1 {
-		t.Fatalf("user_answer activities after replay = %d, want 1", replayed)
+	if len(notified) != 1 {
+		t.Fatalf("replay notified the card again: %v", notified)
 	}
 
-	// 只收口（空答案）不是「用户答了」，不该留下 user_answer。
+	// 只收口（空答案）同样不产生镜像行。
 	if _, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
 		TaskID: "task-1", SessionKey: "sess-1", ToolUseID: "tool-2",
 		Body: "再确认", PayloadJSON: `{"questions":[{"question":"还好吗？"}]}`,
@@ -337,19 +326,7 @@ func TestMarkTaskQuestionAnsweredRecordsUserAnswerActivity(t *testing.T) {
 	} else if !changed {
 		t.Fatal("empty answers did not close the card")
 	}
-	list, err = NewActivityStore(f.tasks.db).List(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("List after empty answer: %v", err)
-	}
-	empty := 0
-	for _, item := range list {
-		if item.Type == ActivityTypeUserAnswer {
-			empty++
-		}
-	}
-	if empty != 1 {
-		t.Fatalf("user_answer activities after empty close = %d, want 1", empty)
-	}
+	assertNoMirrorRow("empty close")
 }
 
 // 同一会话里新插一张等待卡时，更早那张必须退出等待态。

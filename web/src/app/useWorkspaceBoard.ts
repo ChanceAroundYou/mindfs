@@ -195,16 +195,20 @@ export function useWorkspaceBoard(params: {
   const refresh = useCallback(() => setLocalToken((n) => n + 1), []);
 
   /**
-   * 卡片挂哪个 task 版本：taskDetailsById 优先，但要按 updated_at 单单调，
+   * 卡片挂哪个 task 版本：taskDetailsById 优先，但要按 updated_at 单调，
    * 否则一张迟到的扇出快照会把刚点完的状态又盖回去（与 applyTaskDetails
    * 里的 shouldApplyTaskDetail 同一口径 —— 那个护栏管写，这里管读）。
+   *
+   * 相等时也用 live：提问卡收口这类变化只是派生字段（pending_approval /
+   * router_ask）变了，tasks.updated_at 不会动。若这里写成严格大于，task.updated
+   * 送来的新投影会被同版本的扇出快照挡掉，卡上的问号/等待提示永远不消失。
    * 没有更版本时原样返回扇出那份：纯远端任务永远走这条。
    */
   const liveVersion = useCallback(
     (item: WorkspaceTaskItem): WorkspaceTaskItem => {
       const live = getLiveTask(String(item?.task?.id || ""));
       if (!live) return item;
-      if (!(String(live.updated_at || "") > String(item.task.updated_at || ""))) return item;
+      if (!(String(live.updated_at || "") >= String(item.task.updated_at || ""))) return item;
       // 换上的这份来自 taskDetailsById，未必带 _nodeId（详情面板灌进来的就没打标）。
       // 卡片动作按它选节点，丢了就等于退回「按 rootId 反查」那条错派路径。
       const nodeId = String((live as any)?._nodeId || "").trim()
