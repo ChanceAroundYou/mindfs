@@ -46,6 +46,9 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		case RouterActionFinishWorktree:
 			// 任务结算回合本身就是收尾时机，不需要监管观测块。
 			continue
+		case RouterActionRepointSession:
+			// 运行期回合允许 router 自救 repoint；跨动作约束由 validateRouterActions 前置强制。
+			continue
 		case RouterActionSessionMaintenance:
 			// 会话维护是用户主动要求或巡检触发的无损动作，不要求监管水位。
 			continue

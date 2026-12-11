@@ -112,10 +112,13 @@ func TestValidateRouterActionsRepoint(t *testing.T) {
 		})
 	}
 
-	// 运行期事件回合默认拒绝：巡检/结算没有用户留言锚点，不能自动搬会话。
-	err := validateRuntimeEventActions(brief, []RouterAction{repoint(0)}, RouterConfig{})
-	if err == nil || !strings.Contains(err.Error(), "not allowed for runtime event turns") {
-		t.Fatalf("runtime event validation err = %v", err)
+	// 运行期事件回合允许 repoint：会话被删 worktree 孤儿化后，completion_blocked /
+	// turn_settled 这类回合是 router 自救的唯一窗口。不让它搬会话就只能等用户留言，
+	// 正是治理原则要减少的人工介入。跨动作约束（每轮 1 次、不与执行/收尾并排、
+	// session_key 必填）仍由 validateRouterActions 在调用 validateRuntimeEventActions
+	// 之前统一强制（router_coordinate_turn.go:380-382）。
+	if err := validateRuntimeEventActions(brief, []RouterAction{repoint(0)}, RouterConfig{}); err != nil {
+		t.Fatalf("runtime event validation err = %v, want nil", err)
 	}
 }
 
