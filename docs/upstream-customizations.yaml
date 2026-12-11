@@ -23309,7 +23309,7 @@ groups:
       - 'server/internal/kanban/task_store_workflow_comments.go:if errors.Is(err, ErrCommentTargetNotActive) && strings.TrimSpace(expected) != "" {'
   - id: G-YD
     title: "模型来源链：重试/答复新尝试从当前 Run 图取模型，冻结 Connector 与历史行不变"
-    kind: bugfix
+    kind: fix
     symptom: "Router 对停住/失败节点 set_node_model 改档后 retry 或答复重跑，新 NodeRun 仍执行改前的模型：新行复制了旧行的 Model，模型档看似写入成功却永远不生效。"
     why: "必须保留：历史 NodeRun 是不可变证据（Agent/Harness/CapabilityBasis/Input/SessionKey 全部冻结），但新尝试的模型档属于当前 Run 图，必须重新沿 params.model → workflow defaults → harness 默认 取值；当冻结 Connector 由能力回退而来时，不能把另一 harness 的模型选择器带过去。会话侧模型校验同时与 dispatch manifest 统一别名归一和 full Claude ID 的 [1m] 规则，否则界面能选的模型会在 workflow guard 处被拒。合上游若丢失，set_node_model 对重试/答复无效，三处校验对同一模型名再次分叉。"
     files:
