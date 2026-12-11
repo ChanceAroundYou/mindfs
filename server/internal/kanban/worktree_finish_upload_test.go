@@ -20,8 +20,9 @@ func TestFinishTaskWorktreeRemovesTheWholeDirectoryIncludingToolState(t *testing
 	t.Run("live worktree with tool state inside", func(t *testing.T) {
 		svc, root, _, worktreePath := finishFixture(t, "from worktree\n")
 		taskID := mustTaskID(t, svc, root.ID)
-		// 收尾段跑完留下的工具状态目录（真实现场里就是这三个）。
-		for _, name := range []string{".mindfs", ".omc", ".claude"} {
+		// 收尾段跑完留下的工具状态目录。.evidence/ 是 2026-12-11 现场卡死的那一个：
+		// 它当时不在白名单里，被算成用户未提交改动，收尾在同一道闸门连续中止 7 次。
+		for _, name := range []string{".mindfs", ".omc", ".claude", ".evidence"} {
 			if err := os.MkdirAll(filepath.Join(worktreePath, name), 0o755); err != nil {
 				t.Fatalf("seed %s: %v", name, err)
 			}
