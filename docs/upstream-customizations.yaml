@@ -23279,3 +23279,31 @@ groups:
       - 'web/src/components/task/WorkflowRunEditorContext.tsx:export function useWorkflowRunEditorLauncher(): WorkflowRunEditorLauncher | null {'
       - 'web/src/components/task/useWorkflowRunEditor.ts:export function useWorkflowRunEditor(target: WorkflowRunEditorTarget): WorkflowRunEditor {'
       - 'web/src/components/task/WorkflowDraftEditor.tsx:if (props.runContext) return <WorkflowRunEditorView runContext={props.runContext} onClose={props.onClose} agents={props.agents} />;'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YE
+    title: "等待节点留言投递：显式目标与幂等收口"
+    kind: fix
+    symptom: >-
+      工作流停在 waiting_user 的 Agent 节点时，用户留言只有 Router 的
+      router_answer_waiting_node 一条路；TaskStore.PostComment 的显式目标入口把
+      waiting_user 当成「非活动节点」，返回 ErrCommentTargetNotActive，调用方无法
+      把一条明确指向该节点的留言作为答复投进去，也没有可重试的状态收口。
+    why: >-
+      waiting_user 的会话已经收尾，普通会话消息不会让节点重开，留言必须变成节点的
+      下一尝试才真正送达。保留这组改动：显式目标可以解析到最新一次 waiting_user
+      的 Agent 尝试，并用 CommentID 幂等重开；成功落 consumed、失败落 needs_user，
+      重复提交不会开第二个尝试。丢了会退回「等待节点只能由 Router 代办、外部
+      调用方无法显式投递」的状态。HumanGate 仍不可由留言代答。
+    files:
+      - docs/superpowers/plans/2026-12-11-waiting-node-comment-delivery.md
+      - server/internal/kanban/service_comments.go
+      - server/internal/kanban/task_store_workflow_comments.go
+      - server/internal/kanban/workflow_comments_waiting_delivery_test.go
+    tests:
+      - server/internal/kanban/workflow_comments_waiting_delivery_test.go
+    anchors:
+      - 'server/internal/kanban/service_comments.go:if delivered, derr := s.deliverToWaitingNode(ctx, store, in, &req); delivered {'
+      - 'server/internal/kanban/task_store_workflow_comments.go:func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (NodeRun, bool, error) {'
+      - 'server/internal/kanban/task_store_workflow_comments.go:if errors.Is(err, ErrCommentTargetNotActive) && strings.TrimSpace(expected) != "" {'
