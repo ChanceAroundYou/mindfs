@@ -136,10 +136,7 @@ export function useTaskDetailPanel({
 
   const finishWorktree = async () => {
     if (!task) return;
-    // 收尾是破坏性动作（合并 + 删分支 + 删 worktree），先确认再动。
-    if (!await confirmDialog({ message: t("task.finishWorktreeConfirm"), confirmLabel: t("task.finishWorktree"), danger: true })) {
-      return;
-    }
+    // 收尾不可逆，但按产品决定不弹确认：点击即执行，结论用 toast / WS 回执说明。
     try {
       setSaving(true);
       const res = await beginTaskFinishWorktree(task.root_id, task.id, nodeId);
