@@ -23328,6 +23328,7 @@ groups:
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/workflow_model_chain_test.go:func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
+      - 'server/internal/kanban/workflow_model_chain_test.go:func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
       - 'server/internal/api/usecase/session_model_validation.go:func claudeLongContextNotAllowed(model string) bool {'
       - 'server/internal/api/usecase/session_model_validation_test.go:func TestClaudeModelValidationAgreesWithDispatchManifest(t *testing.T) {'
   - id: G-YG

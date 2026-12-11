@@ -132,6 +132,77 @@ func TestAnsweredNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	}
 }
 
+// waiting_user is the normal answer target: a node that stopped to ask the user
+// is not a failed attempt, so the answered rerun must be pinned through the
+// same chain. The new attempt takes the *current* Run graph model (set_node_model
+// edits that graph after the waiting row was created) while keeping the frozen
+// connector and its CapabilityBasis.
+func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "wf-chain-wait-task", "wf-chain-wait-run", modelChainGraph())
+	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{
+		outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeBlocked, Reason: "需要用户选择方案"}},
+	})
+	node, ok := run.Graph.node("execute")
+	if !ok {
+		t.Fatal("execute node missing")
+	}
+	nr := NodeRun{
+		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
+		Iteration: 0, Attempt: 1, Status: NodeRunQueued,
+	}
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err != nil {
+		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
+	}
+	waiting, err := store.WorkflowNodeRunByKey(ctx, run.ID, "execute", "", 0, 1)
+	if err != nil {
+		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+	}
+	if waiting.Status != NodeRunWaitingUser {
+		t.Fatalf("original status = %q, want waiting_user", waiting.Status)
+	}
+	if waiting.Model != "sonnet" || waiting.CapabilityBasis == "" {
+		t.Fatalf("waiting row did not freeze connector/model: %#v", waiting)
+	}
+	if waiting.SessionKey != "wf-attempt-session" {
+		t.Fatalf("waiting session = %q, want the bound attempt session", waiting.SessionKey)
+	}
+
+	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "haiku", "换模型验链"); err != nil {
+		t.Fatalf("SetWorkflowNodeModelForRouter: %v", err)
+	}
+	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("WorkflowRunByID: %v", err)
+	}
+	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, fresh, waiting, "按 B 方案", "activity-wait-1")
+	if err != nil {
+		t.Fatalf("CreateAnsweredWorkflowNodeRun: %v", err)
+	}
+	if !created {
+		t.Fatal("answered attempt was not created")
+	}
+	if answered.Model != "haiku" {
+		t.Fatalf("answered model = %q, want haiku from the current Run graph", answered.Model)
+	}
+	if answered.Agent != waiting.Agent || answered.Harness != waiting.Harness || answered.CapabilityBasis != waiting.CapabilityBasis {
+		t.Fatalf("answered connector/basis = %#v, want frozen %#v", answered, waiting)
+	}
+	if answered.SessionKey != waiting.SessionKey {
+		t.Fatalf("answered session = %q, want continuation %q", answered.SessionKey, waiting.SessionKey)
+	}
+	if got, _ := answered.Input["user_answer"].(string); got != "按 B 方案" {
+		t.Fatalf("answered input user_answer = %q", got)
+	}
+	unchanged, err := store.WorkflowNodeRunByKey(ctx, run.ID, "execute", "", 0, 1)
+	if err != nil {
+		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+	}
+	if unchanged.Model != "sonnet" || unchanged.Status != NodeRunWaitingUser {
+		t.Fatalf("historical waiting attempt mutated: %#v", unchanged)
+	}
+}
+
 // A connector chosen by capability fallback cannot serve the graph model that
 // belongs to the preferred harness. The retry keeps the frozen connector and
 // the dropped model instead of handing a Claude alias to Codex.
