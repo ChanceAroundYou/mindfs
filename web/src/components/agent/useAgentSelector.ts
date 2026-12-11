@@ -251,6 +251,37 @@ export function useAgentSelector({
     serviceTierSectionExpanded,
   ]);
 
+  // 菜单尺寸会随异步内容变化（例如重试后 agent 错误清空、横幅卸载、模型列表
+  // 加载），这些变化不经过上面 deps 里的状态，光靠 deps 抓不到，固定定位会停在
+  // 按旧高度算出的 top 上，底边缩回上方、浮在半空。这里直接观察菜单尺寸，尺寸
+  // 一变就通过 positionTick 触发上面的重算。
+  const lastMenuSizeRef = useRef<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!isOpen || !viewportMenu) {
+      lastMenuSizeRef.current = null;
+      return;
+    }
+    const menu = menuRef.current;
+    if (!menu || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      const rect = menu.getBoundingClientRect();
+      const last = lastMenuSizeRef.current;
+      if (
+        last &&
+        Math.abs(last.width - rect.width) < 0.5 &&
+        Math.abs(last.height - rect.height) < 0.5
+      ) {
+        return;
+      }
+      lastMenuSizeRef.current = { width: rect.width, height: rect.height };
+      setPositionTick((tick) => tick + 1);
+    });
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, [isOpen, viewportMenu]);
+
   const handleAgentSelect = useCallback(
     (newAgent: string, nextModel?: string, explicitModel = false) => {
       onAgentChange(newAgent, nextModel);
