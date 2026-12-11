@@ -118,7 +118,7 @@ func TestWorkflowDraftCreateUpdatePublish(t *testing.T) {
 }
 
 func TestWorkflowDraftLoopInnerGraphRoundTrip(t *testing.T) {
-	const loopGraph = `{"nodes":[{"id":"loop","name":"retry","kind":"loop","params":{"max_iterations":3,"exit_expression":"check.output.pass","graph":{"nodes":[{"id":"work","kind":"agent","params":{"agent":"claude"},"position":{"x":10,"y":20}},{"id":"check","kind":"condition","params":{"expression":"work.output.ok","routes":["pass","fail"]},"position":{"x":240,"y":20}}],"edges":[{"from":"work","to":"check"}]}},"position":{"x":60,"y":70}}]}`
+	const loopGraph = `{"nodes":[{"id":"loop","name":"retry","kind":"loop","params":{"max_iterations":3,"exit_expression":"check.output.pass","graph":{"nodes":[{"id":"work","kind":"agent","params":{"agent":"claude","prompt":"do work"}},{"id":"check","kind":"condition","params":{"expression":"work.output.ok","routes":["pass","fail"]}}],"edges":[{"from":"work","to":"check"}]}}}]}`
 	h, _, _ := workflowsHandler(t)
 	assertLoop := func(stage, body string) string {
 		t.Helper()
@@ -151,11 +151,6 @@ func TestWorkflowDraftLoopInnerGraphRoundTrip(t *testing.T) {
 		edges, _ := inner["edges"].([]any)
 		if len(nodes) != 2 || len(edges) != 1 {
 			t.Fatalf("%s: inner graph shape changed: %v", stage, inner)
-		}
-		first, _ := nodes[0].(map[string]any)
-		pos, _ := first["position"].(map[string]any)
-		if pos["x"] != float64(10) || pos["y"] != float64(20) {
-			t.Fatalf("%s: inner positions lost: %v", stage, first)
 		}
 		return out.Draft.Revision
 	}

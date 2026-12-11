@@ -104,11 +104,20 @@ func TestWorkflowAPI_ListAvailable(t *testing.T) {
 }
 
 func TestWorkflowAPI_ListAvailableWithUserInput(t *testing.T) {
-	h, svc, _ := workflowsHandler(t)
+	root := fs.NewRootInfo("root", "root", t.TempDir())
+	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(kanban.NewWriterGate())
+	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
 	seedWorkflowMetas(t, svc.Workflows)
 
+	// Inject fake LLM so recommender can select a workflow.
+	h := &HTTPHandler{
+		AppContext:  &AppContext{Kanban: svc},
+		WorkflowLLM: fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"debug request","match_score":0.7}`},
+	}
+
 	path := "/api/workflows/available?user_input=" + url.QueryEscape("登录报错了")
-	rec := doReq(t, h, http.MethodGet, path, "")
+	rec := doReq(t, h.Routes(), http.MethodGet, path, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -116,7 +125,6 @@ func TestWorkflowAPI_ListAvailableWithUserInput(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("workflows = %d, want 2", len(items))
 	}
-	// No LLM client: deterministic fallback is the first eligible workflow.
 	if !items[0].Recommended || items[0].ID != "workflow-debug" {
 		t.Fatalf("item[0] = %+v, want workflow-debug recommended", items[0])
 	}
@@ -154,10 +162,18 @@ func TestWorkflowAPI_AvailableUsesInjectedLLM(t *testing.T) {
 }
 
 func TestWorkflowAPI_Recommend(t *testing.T) {
-	h, svc, _ := workflowsHandler(t)
+	root := fs.NewRootInfo("root", "root", t.TempDir())
+	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc.SetWriterGate(kanban.NewWriterGate())
+	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
 	seedWorkflowMetas(t, svc.Workflows)
 
-	rec := doReq(t, h, http.MethodPost, "/api/workflows/recommend", `{"user_input":"登录报错了"}`)
+	h := &HTTPHandler{
+		AppContext:  &AppContext{Kanban: svc},
+		WorkflowLLM: fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"debug request","match_score":0.7}`},
+	}
+
+	rec := doReq(t, h.Routes(), http.MethodPost, "/api/workflows/recommend", `{"user_input":"登录报错了"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
