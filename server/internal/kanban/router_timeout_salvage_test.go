@@ -123,32 +123,42 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	}
 }
 
-func TestRouterRouteTimeoutWithoutActionsNotifiesAndFallsBack(t *testing.T) {
+func TestRouterRouteTimeoutWithoutActionsStaysPutWithoutDispatch(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{cause: wrappedDeadline()})
 	ctx := context.Background()
 
-	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil)
+	userAct, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我看下这个报错", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	f.waitDecision(t, RouterDecisionFallback)
-	var runs []*WorkflowRun
+	decision := f.waitDecision(t, RouterDecisionFailed)
+	if !isRouterTurnTimeout(errors.New(decision.Error)) && !strings.Contains(decision.Error, "deadline") {
+		t.Fatalf("failure error = %q, want the timeout cause", decision.Error)
+	}
+	// 失败路径必须同步收口，绝不能异步改派一个 workflow。
+	time.Sleep(100 * time.Millisecond)
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("timeout started %d workflow run(s); want none", len(runs))
+	}
+	if act := f.reloadActivity(t, userAct.ID); act.Hidden || act.Body != "帮我看下这个报错" {
+		t.Fatalf("original message must stay visible: %#v", act)
+	}
+	var act *TaskActivity
 	waitForCondition(t, func() bool {
-		runs = f.runs(t)
-		return len(runs) == 1
+		act = f.reloadActivity(t, placeholder.ID)
+		return act.Status == ActivityStatusFailed
 	})
-	act := f.reloadActivity(t, placeholder.ID)
-	if act.RunID != runs[0].ID {
-		t.Fatalf("fallback must reuse the placeholder: run id %q want %q", act.RunID, runs[0].ID)
+	if !strings.Contains(act.Summary, "没有启动") {
+		t.Fatalf("failed placeholder summary = %q", act.Summary)
 	}
-	notice := waitTimeoutNotice(t, f, ctx)
-	if !strings.Contains(notice.Body, "已改由原执行路径") {
-		t.Fatalf("notice body = %q, want to say the legacy path took over", notice.Body)
+	notice := f.waitNoDispatchNotice(t, ctx, decision.ID)
+	if !strings.Contains(notice.Body, "超时") {
+		t.Fatalf("timeout no-dispatch notice body = %q", notice.Body)
 	}
-	// 回落分发是异步的；不等它收尾，TempDir 清理会和驱动写库赛跑成偶发失败。
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	// 没有动作可救回时不应再写「已保留并执行」的超时告知行。
+	if stale := findTimeoutNotice(t, f, ctx); stale != nil {
+		t.Fatalf("timeout without actions wrote a salvage notice: %#v", stale)
 	}
 }
 
@@ -190,9 +200,9 @@ func TestRouterRouteNonTimeoutSalvageKeepsActionsWithoutTimeoutNotice(t *testing
 	}
 }
 
-// 非超时失败（例如 CLI 崩溃）不写系统行：回落本身就会给出一条旧路径回复，
-// 再插一行只是噪声。这条钉住「只对超时可见告知」的范围，防止下一个人顺手放宽。
-func TestRouterRouteNonTimeoutFailureWritesNoNotice(t *testing.T) {
+// 非超时失败（例如 CLI 崩溃）不再回落旧路径，因此必须留一条可见的失败原因；
+// 但它不是超时，不能冒充「超过 90 秒」。
+func TestRouterRouteNonTimeoutFailureWritesVisibleFailureWithoutDispatch(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{cause: errors.New("router cli crashed")})
 	ctx := context.Background()
@@ -200,12 +210,17 @@ func TestRouterRouteNonTimeoutFailureWritesNoNotice(t *testing.T) {
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	f.waitDecision(t, RouterDecisionFallback)
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	decision := f.waitDecision(t, RouterDecisionFailed)
+	time.Sleep(100 * time.Millisecond)
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("non-timeout failure started %d workflow run(s); want none", len(runs))
 	}
-	if notice := findTimeoutNotice(t, f, ctx); notice != nil {
-		t.Fatalf("non-timeout failure wrote a timeout notice: %#v", notice)
+	notice := f.waitNoDispatchNotice(t, ctx, decision.ID)
+	if !strings.Contains(notice.Body, "router cli crashed") {
+		t.Fatalf("failure notice body = %q, want the cause", notice.Body)
+	}
+	if stale := findTimeoutNotice(t, f, ctx); stale != nil {
+		t.Fatalf("non-timeout failure wrote a timeout notice: %#v", stale)
 	}
 }
 

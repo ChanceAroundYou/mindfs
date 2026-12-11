@@ -37,11 +37,8 @@ func (rs *RouterService) finishTurnFailure(
 		return
 	}
 	rs.finishFallback(ctx, decision, started, cause, routeMode)
-	// 只有超时需要额外告知：其它失败本来就会回落成一条旧路径回复，再插一行系统
-	// 消息只是噪声。空回合（显式无决策）同理。
-	if routeMode && isRouterTurnTimeout(cause) {
-		rs.notifyRouterTurnTimeout(config, decision, len(actions))
-	}
+	// 失败告知由 finishFallback 统一写：不再回落旧路径，用户必须能看到「这一轮
+	// 没有执行」的原因，而不是一条凭空出现的旧路径回复。
 }
 
 // salvageRouteActions 把回合失败前已经记录的动作按正常 route 路径应用。
@@ -164,16 +161,79 @@ func isRouterTurnTimeout(err error) bool {
 	return strings.Contains(err.Error(), "deadline exceeded")
 }
 
-// fallbackRoute 在 Router 不可用/拒绝时把这一轮交回旧路径。占位回复复用，
-// 不新增一条；旧路径的失败会写回占位回复。
-func (rs *RouterService) fallbackRoute(ctx context.Context, decision *RouterDecision) {
-	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
-	if err != nil {
-		log.Printf("[router] fallback.unavailable task=%s err=%v", decision.TaskID, err)
+// fallbackRoute 收口一个没能拿到可执行决策的用户留言回合。
+//
+// 名字保留历史语义，但行为已经改掉：它**不再把回合交回旧路径**。旧路径对
+// workflow_choice=empty 的留言会跑 recommender，从用户原话里挑一个已发布
+// workflow 起 Run；Router 被拒/超时/空回合/agent 不可用时，用户看到的是
+// 「一个没人选过的工作流突然开跑」。现在失败留在原地：占位标 failed、原留言
+// 与已记录动作照旧保留，不启动任何 Run。
+func (rs *RouterService) fallbackRoute(ctx context.Context, decision *RouterDecision, cause error) {
+	rs.failUserTurnWithoutDispatch(ctx, decision, cause)
+}
+
+// failUserTurnWithoutDispatch 收口一个没能拿到可执行决策的用户留言回合，绝不回落。
+func (rs *RouterService) failUserTurnWithoutDispatch(ctx context.Context, decision *RouterDecision, cause error) {
+	if rs == nil || rs.service == nil || decision == nil {
 		return
 	}
-	if err := svc.FallbackRoute(ctx, decision.TaskID, decision.UserActivityID, decision.PlaceholderActivityID); err != nil {
-		log.Printf("[router] fallback.error task=%s err=%v", decision.TaskID, err)
+	reason := "Router 回合失败；本轮没有执行任何动作，也没有启动 workflow。"
+	if cause != nil {
+		reason = "Router 回合失败：" + cause.Error() + "；本轮没有执行任何动作，也没有启动 workflow。"
+	}
+	if isRouterTurnTimeout(cause) {
+		reason = "调度回合超时；本轮没有执行任何动作，也没有启动 workflow。"
+	}
+	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
+	if err != nil {
+		log.Printf("[router] fail.no-dispatch.unavailable task=%s err=%v", decision.TaskID, err)
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.failUnusedRoutePlaceholder(writeCtx, decision, reason); err != nil {
+		log.Printf("[router] fail.no-dispatch.placeholder.error task=%s err=%v", decision.TaskID, err)
+	}
+	rs.notifyUserTurnNotExecuted(decision, cause)
+}
+
+// notifyUserTurnNotExecuted 写一条用户可见系统行，说明这一轮留言没有被自动执行。
+// ID 由决策派生，重放/重启不会写出第二行（InsertOrIgnore）。
+func (rs *RouterService) notifyUserTurnNotExecuted(decision *RouterDecision, cause error) {
+	if rs == nil || rs.service == nil || decision == nil {
+		return
+	}
+	store := rs.taskStore()
+	if store == nil {
+		return
+	}
+	body := "Router 回合失败；这条留言已保留，本轮没有执行任何动作，也没有启动任何 workflow。请重试或在任务里再说明一次。"
+	if cause != nil {
+		body = "Router 回合失败（" + cause.Error() + "）；这条留言已保留，本轮没有执行任何动作，也没有启动任何 workflow。请重试或在任务里再说明一次。"
+	}
+	if isRouterTurnTimeout(cause) {
+		body = "调度回合超时；这条留言已保留，本轮没有执行任何动作，也没有启动任何 workflow。请稍后重试或在任务里再说明一次。"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	activity := &TaskActivity{
+		ID:       "router-turn-not-run:" + decision.ID,
+		TaskID:   decision.TaskID,
+		RootID:   decision.RootID,
+		Type:     ActivityTypeAttention,
+		Author:   "system",
+		Role:     "system",
+		Status:   ActivityStatusCompleted,
+		Severity: ActivitySeverityWarning,
+		Body:     body,
+	}
+	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, activity)
+	if err != nil {
+		log.Printf("[router] fail.notice.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
+		return
+	}
+	if created {
+		rs.service.broadcastWorkflowActivity(ctx, store, activity, true, nil)
 	}
 }
 
@@ -193,19 +253,23 @@ func (rs *RouterService) finishFallback(ctx context.Context, decision *RouterDec
 	if cause != nil {
 		errText = cause.Error()
 	}
-	if err := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionFallback, nil, "", RouterAgreementUnknown, errText, latency, 0, 0); err != nil {
+	status := RouterDecisionFallback
+	if routeMode {
+		// route/coordinate 的用户留言没有安全的旧路径可交：改为 failed 并留在原地。
+		status = RouterDecisionFailed
+	}
+	if err := rs.store.UpdateDecisionResult(ctx, decision.ID, status, nil, "", RouterAgreementUnknown, errText, latency, 0, 0); err != nil {
 		log.Printf("[router] decision.fallback.error id=%s err=%v", decision.ID, err)
 	}
-	// 回落是「用户看到的结果其实是旧路径跑的」的唯一线索。没有这一行，
-	// 线上只能看到一条 90s 后出现的普通回复，分不清是 Router 超时还是模型故意沉默。
 	log.Printf("[router] fallback task=%s decision=%s latency_ms=%d route_mode=%v cause=%s",
 		decision.TaskID, decision.ID, latency, routeMode, errText)
-	decision.Status = RouterDecisionFallback
+	decision.Status = status
 	decision.Error = errText
 	decision.Agreement = RouterAgreementUnknown
 	decision.LatencyMS = latency
 	rs.broadcast(decision)
 	if routeMode {
-		rs.fallbackRoute(ctx, decision)
+		log.Printf("[router] fallback.no-dispatch task=%s decision=%s status=%s", decision.TaskID, decision.ID, status)
+		rs.fallbackRoute(ctx, decision, cause)
 	}
 }

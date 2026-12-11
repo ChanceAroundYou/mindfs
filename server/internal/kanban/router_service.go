@@ -386,8 +386,9 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	rs.broadcast(decision)
 }
 
-// finishRouteTurn 是 route 模式的后半程：校验失败 → rejected 并回落旧路径；
-// 校验通过 → 先持久化 actions（applying），再按 seq 应用，最后 applied/failed。
+// finishRouteTurn 是 route 模式的后半程：校验失败 → rejected，保留纯文本、
+// 不执行有副作用的动作、也绝不回落；校验通过 → 先持久化 actions（applying），
+// 再按 seq 应用，最后 applied/failed。
 func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfig, promptHash string, brief *SituationBrief, decision *RouterDecision, result RouterAgentResult, actions []RouterAction, latency int) {
 	ctx = context.Background()
 	now := func(status RouterDecisionStatus, errText string) {
@@ -420,15 +421,13 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 		decision.Actions = actions
 		rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
 		now(RouterDecisionRejected, errText)
-		// 用户留言回合有旧路径可回落：FallbackRoute 按那条留言重新路由。
-		// 其它触发（没有 Event 的运行期 kind，正常生产都带 Event 走 finishCoordinateEventTurn）
-		// 没有「那条留言」可回落，整轮拒掉会让模型写下的结论一起消失；正常运行期事件
-		// 回合的同一处理见 finishCoordinateEventTurn。
+		// 拒绝后不再交给旧路径：旧路径会用 recommender 从留言里挑一个 workflow
+		// 静默改派，和 Router 的真实判断无关。保留模型已写下的纯文本结论，其余
+		// 动作一个都不执行；用户留言的同步占位由 salvageRejectedTurnText 收口，
+		// 绝不另起 Run。运行期事件回合的同一处理见 finishCoordinateEventTurn。
 		if shouldSalvageRejectedTurn(decision) {
 			rs.salvageRejectedTurnText(ctx, decision, actions, errText)
-			return
 		}
-		rs.fallbackRoute(ctx, decision)
 		return
 	}
 	if updateErr := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionApplying, actions, decision.RouterSessionKey, RouterAgreementNoRouter, "",

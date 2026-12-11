@@ -121,9 +121,8 @@ func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {
 	}
 }
 
-// 判据是触发类不是留言 ID：运行期事件决策同样带 UserActivityID（线上 20 条
-// rejected 全部如此），按 ID 判空会把生产主路径整条漏掉；而用户留言回合有
-// FallbackRoute 可落，两条路径都写会让同一段结论出现两次。
+// 判据现在对所有被拒回合都成立：拒绝不再回落旧路径，用户留言与运行期事件
+// 一律只保留纯文本结论。nil 决策没有可保留的东西。
 func TestShouldSalvageRejectedTurnKeysOnTriggerKind(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -131,7 +130,7 @@ func TestShouldSalvageRejectedTurnKeysOnTriggerKind(t *testing.T) {
 		wantSalved bool
 	}{
 		{name: "nil", decision: nil, wantSalved: false},
-		{name: "user message", decision: &RouterDecision{TriggerKind: RouterTriggerUserMessage, UserActivityID: "uact-1"}, wantSalved: false},
+		{name: "user message", decision: &RouterDecision{TriggerKind: RouterTriggerUserMessage, UserActivityID: "uact-1"}, wantSalved: true},
 		{name: "turn settled with user activity", decision: &RouterDecision{TriggerKind: RouterTriggerTurnSettled, UserActivityID: "uact-1"}, wantSalved: true},
 		{name: "task orphaned", decision: &RouterDecision{TriggerKind: RouterTriggerTaskOrphaned}, wantSalved: true},
 	}
