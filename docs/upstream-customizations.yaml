@@ -23329,3 +23329,53 @@ groups:
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) failRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) {'
       - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {'
       - 'server/internal/kanban/router_timeout_salvage_test.go:func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {'
+  - id: G-YK
+    title: "任务/工作流收尾与移除流程取消模态确认，只保留轻提示"
+    kind: fix
+    symptom: "任务收尾、worktree 收尾、删除会话、移除项目/worktree、归档与删除任务分组、工作流草稿删除/切换这些流程都会弹出必须点按钮的模态确认框；其中「worktree 还有未提交改动 / 主 checkout 脏 / worktree 里还有用户文件未提交」的报错也走模态框。这些确认和通知打断操作，收尾失败信息也被藏在一层点击之后。"
+    why: "产品决定（2026-12-11）：这类收尾/移除/工作流流程不再弹模态对话框。可逆或用户已显式发起的动作直接执行；确需传达的信息（收尾冲突、脏 checkout、worktree 里还有用户改动等）改用 toast 轻提示，自动消失、不拦路。「标题 + 说明 + 文件清单」这类多行信息由新增的 reportTaskNotice（toast, warning 级）承载。节点/账户/文件等其它确认弹窗不在本组范围内，保持原样。"
+    files:
+      - web/src/app/taskNotice.ts
+      - web/src/app/useTaskBoard.ts
+      - web/src/app/realtimeWsTaskHandlers.ts
+      - web/src/app/useAppProjectRemoval.ts
+      - web/src/app/useSessionArchive.ts
+      - web/src/app/useTaskWorkspaceState.ts
+      - web/src/app/useAppStateLayer.ts
+      - web/src/app/useAppDomainLayer.ts
+      - web/src/app/useAppDomainLayerTypes.ts
+      - web/src/app/useAppViewComposition.ts
+      - web/src/app/useAppViewCompositionTypes.ts
+      - web/src/app/useAppProjectManagement.ts
+      - web/src/app/useAppKanbanTaskPanel.tsx
+      - web/src/app/useRealtimeEvents.ts
+      - web/src/app/useRealtimeEventsContext.ts
+      - web/src/app/AppRootView.tsx
+      - web/src/components/task/TaskCardRows.tsx
+      - web/src/components/task/TaskBoardView.tsx
+      - web/src/components/task/taskBoardTypes.ts
+      - web/src/components/task/useTaskDetailPanel.ts
+      - web/src/components/task/useWorkflowDraftEditor.ts
+      - web/src/components/session/taskGroupActions.ts
+      - web/src/components/workspace/WorkspaceBoard.tsx
+      - web/src/components/workspace/WorkspaceProjectRow.tsx
+      - web/src/components/workspace/WorkspaceTaskRow.tsx
+      - web/src/components/app/TaskSessionErrorDialog.tsx
+      - web/src/i18n/locales/zh-CN-sessions.ts
+      - web/src/i18n/locales/en-US-sessions.ts
+      - web/tests/source-map-modules-app.mjs
+    tests:
+      - web/tests/worktree-badge.test.mjs
+      - web/tests/worktree-finish.test.mjs
+      - web/tests/session-task-group.test.mjs
+      - web/tests/session-archive.test.mjs
+      - web/tests/task-card-parity.test.mjs
+      - web/tests/task-board-view-layering.test.mjs
+      - web/tests/workflow-editor-board-entry.test.mjs
+    anchors:
+      - 'web/src/app/taskNotice.ts:export function reportTaskNotice(title: string, message: string, details: readonly string[] = []): void {'
+      - 'web/src/app/realtimeWsTaskHandlers.ts:reportTaskNotice(t("task.finishWorktreeDirty"), t("task.finishWorktreeDirtyHint"), dirtyFiles);'
+      - 'web/src/app/useTaskBoard.ts:await deleteTask(rootId, task.id, nodeId);'
+      - 'web/src/app/useAppProjectRemoval.ts:await removeGitWorktree(rootID);'
+      - 'web/src/components/task/useWorkflowDraftEditor.ts:const confirmLeave = useCallback(async () => true, []);'
+      - 'web/tests/worktree-finish.test.mjs:surface a conflict'

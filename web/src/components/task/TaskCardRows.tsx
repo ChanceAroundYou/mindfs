@@ -9,8 +9,9 @@ import { summaryPlainText } from "../../shared/summaryText";
 import { formatCompactTime } from "../../shared/datetime";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
-import type { TaskCardAction, TaskSessionErrorDialog } from "./taskBoardTypes";
-export type { TaskCardAction, TaskSessionErrorDialog } from "./taskBoardTypes";
+import type { TaskCardAction } from "./taskBoardTypes";
+export type { TaskCardAction } from "./taskBoardTypes";
+import { reportTaskNotice } from "../../app/taskNotice";
 import { TaskCardFinishButton } from "./TaskCardFinishButton";
 import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
@@ -63,7 +64,6 @@ export type TaskCardRowsProps = {
   /** 没有就传 0/空串 —— 看板的「跳到这一列」是它自己的滚动行为 */
   onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
   onMove: (task: KanbanTask, action: TaskCardAction) => void;
-  onShowSessionError: (payload: TaskSessionErrorDialog) => void;
   /** 状态文字是否带色显示在工作台上 */
   showStatus?: boolean;
   /** fail 状态已由状态文字表达时，别再在操作行重复一个错误入口 */
@@ -90,7 +90,6 @@ export function TaskCardRows({
   getNodeColor,
   onOpenSession,
   onMove,
-  onShowSessionError,
   showStatus = false,
   hideSessionError = false,
 }: TaskCardRowsProps) {
@@ -267,7 +266,7 @@ export function TaskCardRows({
                 aria-label={t("task.viewTaskError")}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onShowSessionError({ title, message: sessionError, details: sessionErrorDetails });
+                  reportTaskNotice(title, sessionError, sessionErrorDetails);
                 }}
                 style={{ ...taskCardIconButtonStyle("warning"), width: "16px", height: "16px" }}
               >
@@ -415,7 +414,7 @@ export function TaskCardRows({
               aria-label={t("task.viewTaskSessionError")}
               onClick={(event) => {
                 event.stopPropagation();
-                onShowSessionError({ title, message: sessionError, details: sessionErrorDetails });
+                reportTaskNotice(title, sessionError, sessionErrorDetails);
               }}
               style={taskCardIconButtonStyle("warning")}
             >

@@ -4,7 +4,7 @@ import { useRefreshSpin } from "../../hooks";
 import { useResponsive } from "../../app/appMisc";
 import { SyncIcon } from "../task/taskIcons";
 import type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceTaskItem } from "../../shared/workspaceBoardTypes";
-import type { TaskCardAction, TaskSessionErrorDialog } from "../task/TaskCardRows";
+import type { TaskCardAction } from "../task/TaskCardRows";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 import { WorkspaceQuickLaunch } from "./WorkspaceQuickLaunch";
@@ -40,8 +40,6 @@ export type WorkspaceBoardProps = {
   onMoveTask: (item: WorkspaceTaskItem, action: TaskCardAction) => void;
   /** 卡片里的会话 chip 要跳会话，跨项目所以必须带 root 过去 */
   onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
-  /** 卡片上的会话错误入口要弹同一个错误面板（App 层那个） */
-  onShowSessionError: (payload: TaskSessionErrorDialog) => void;
   taskSessionKeysById: Record<string, string[]>;
   sessionByKey: Record<string, SessionPresentationSummary>;
   /** 新建任务：直接打开新建任务面板（面板自带「项目」下拉），不自己挑完再转一手 */
@@ -51,7 +49,7 @@ export type WorkspaceBoardProps = {
 
 export function WorkspaceBoard({
   board, filter, onFilterChange, collapsedKeys, onToggleProject, getNodeColor,
-  onOpenProject, onOpenTask, onMoveTask, onOpenSession, onShowSessionError,
+  onOpenProject, onOpenTask, onMoveTask, onOpenSession,
   taskSessionKeysById, sessionByKey, onCreateTask, onRefresh,
 }: WorkspaceBoardProps) {
   const { t } = useI18n();
@@ -147,7 +145,6 @@ export function WorkspaceBoard({
             getNodeColor={getNodeColor}
             onMoveTask={onMoveTask}
             onOpenSession={onOpenSession}
-            onShowSessionError={onShowSessionError}
           />
         ))
       )}

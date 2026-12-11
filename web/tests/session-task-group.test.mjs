@@ -371,7 +371,7 @@ test("分组菜单保留置顶，整组生效", () => {
 });
 
 // 用户 2026-11-20：「禁用掉重命名和同步功能，归档和删除会递归操作全部，有额外的提示」。
-test("分组三点菜单：重命名/同步置灰，归档与删除递归全部成员且先确认一次", () => {
+test("分组三点菜单：重命名/同步置灰，归档与删除递归全部成员", () => {
   const menu = read("components/session/TaskSessionGroupMenu.tsx");
   assert.match(
     menu,
@@ -389,22 +389,17 @@ test("分组三点菜单：重命名/同步置灰，归档与删除递归全部�
   assert.match(menu, /setOpen\(false\)/, "点了任一项都先收起菜单");
 
   const actions = read("components/session/taskGroupActions.ts");
-  assert.match(actions, /count: targets\.length/, "确认框写明影响条数（组内顶层成员数）");
-  assert.match(actions, /sessionList\.confirmArchiveTaskGroup/);
-  assert.match(actions, /sessionList\.confirmUnarchiveTaskGroup/);
-  assert.match(actions, /sessionList\.confirmDeleteTaskGroup/);
-  assert.match(actions, /danger: true/, "删除确认是危险样式");
-  assert.match(actions, /onDelete\(session, \{ confirm: false \}\)/, "整组只确认一次，逐条不再弹框");
+  assert.doesNotMatch(actions, /confirmDialog/, "整组动作不再弹模态确认");
   assert.match(
     actions,
     /for \(const session of targets\) \{[\s\S]{0,120}?await /,
     "逐条串行执行，避免 N 份列表状态并发互相覆盖",
   );
 
-  // confirm:false 只在整组删除这一条路径上出现；单条删除仍必须自己确认。
+  // 单条删除也不再弹模态确认：点击即执行。
   const archive = read("app/useSessionArchive.ts");
-  assert.match(archive, /options\?\.confirm !== false/, "唯一删除出口要认整组确认过的标记");
-  assert.match(archive, /sessionList\.confirmDeleteSession/, "单条删除的确认不能丢");
+  assert.doesNotMatch(archive, /confirmDialog/, "单条删除不再弹模态确认");
+  assert.match(archive, /sessionService\.deleteSession\(/, "删除仍走唯一出口");
 });
 
 test("分组行把成员带到两条侧栏，菜单动作接到会话归档/删除出口", () => {
@@ -479,7 +474,6 @@ test("任务分组归档把收到的目标态原样传给每条会话", async ()
     onArchive,
   });
   assert.deepEqual(calls, [["a", true], ["b", true]], "目标态 true → 每条会话收到 true");
-  assert.equal(confirmDialog.mock.calls.at(-1)[0].message, "sessionList.confirmArchiveTaskGroup", "确认文案按目标态选");
 
   calls.length = 0;
   await archiveTaskGroup({
@@ -490,6 +484,5 @@ test("任务分组归档把收到的目标态原样传给每条会话", async ()
     onArchive,
   });
   assert.deepEqual(calls, [["c", false]], "目标态 false → 每条会话收到 false");
-  assert.equal(confirmDialog.mock.calls.at(-1)[0].message, "sessionList.confirmUnarchiveTaskGroup");
 });
 

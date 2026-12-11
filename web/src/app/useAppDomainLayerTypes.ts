@@ -192,7 +192,6 @@ export type UseAppDomainLayerParams = {
   setSlashCommandResults: React.Dispatch<React.SetStateAction<Record<string, SlashCommandResult>>>;
   setStatus: React.Dispatch<React.SetStateAction<WSStatus>>;
   setTaskRelatedFilesById: React.Dispatch<React.SetStateAction<Record<string, RelatedFile[]>>>;
-  setTaskSessionErrorDialog: React.Dispatch<React.SetStateAction<{ title: string; message: string; details: string[]; } | null>>;
   setUpdateState: React.Dispatch<React.SetStateAction<UpdateState>>;
   setViewerSelection: React.Dispatch<React.SetStateAction<ViewerSelection | null>>;
   showHiddenFiles: true;

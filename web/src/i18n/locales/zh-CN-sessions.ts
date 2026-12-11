@@ -29,10 +29,6 @@ export const zhCNSessions = {
   "sessionList.taskGroupError": "组内有 {count} 条会话出错",
   "sessionList.taskGroupRenameUnsupported": "任务分组不支持重命名，请展开后重命名单条会话",
   "sessionList.taskGroupSyncUnsupported": "任务分组不支持同步，请展开后同步单条会话",
-  // 分组操作覆盖全部成员及其子会话，确认框要说清影响面（用户 2026-11-20）。
-  "sessionList.confirmArchiveTaskGroup": "归档任务「{name}」下的 {count} 条会话及其全部子会话？归档后可在「已归档对话」里找回。",
-  "sessionList.confirmUnarchiveTaskGroup": "取消归档任务「{name}」下的 {count} 条会话？",
-  "sessionList.confirmDeleteTaskGroup": "删除任务「{name}」下的 {count} 条会话及其全部子会话？该操作不可撤销。",
   "sessionList.nodeUnreachable": "节点连不上，显示的是上次拉到的内容",
   "sessionList.pinProject": "置顶项目",
   "sessionList.unpinProject": "取消置顶项目",
@@ -44,7 +40,6 @@ export const zhCNSessions = {
   "sessionList.archivedPanel.title": "已归档对话",
   "sessionList.archivedPanel.collapse": "收起已归档对话",
   "sessionList.archivedPanel.empty": "还没有归档的对话",
-  "sessionList.confirmDeleteSession": "删除会话「{name}」及其全部子会话？该操作不可撤销。",
   "sessionList.childCount": "{count} 个子会话",
   "sessionList.confirmRename": "确认重命名",
   "sessionList.cancelRename": "取消重命名",

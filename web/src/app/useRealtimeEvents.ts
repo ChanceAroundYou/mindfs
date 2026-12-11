@@ -68,7 +68,6 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
       setSelectedSession,
       sessionWrites,
       setStatus,
-      setTaskSessionErrorDialog,
       setUpdateState,
     },
     actions: {

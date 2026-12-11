@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/index";
-import { confirmDialog } from "../../services/dialog";
 import {
   createWorkflowDraft,
   deleteWorkflowDraft,
@@ -90,7 +89,6 @@ export function useWorkflowDraftEditor(onDirtyChange?: (dirty: boolean) => void)
   }, []);
 
   const choose = useCallback(async (draft: WorkflowDraft) => {
-    if (dirty && !(await confirmDialog({ message: t("task.workflowEditor.discardConfirm"), danger: true }))) return;
     setSelectedId(draft.workflow_id);
     setGraphState(draft.graph);
     setRevision(draft.revision);
@@ -138,11 +136,6 @@ export function useWorkflowDraftEditor(onDirtyChange?: (dirty: boolean) => void)
   }, [t]);
 
   const remove = useCallback(async (draft: WorkflowDraft) => {
-    const displayName = workflowDraftDisplayName(draft);
-    if (!(await confirmDialog({
-      message: t("task.workflowEditor.deleteConfirm", { workflow: displayName }),
-      danger: true,
-    }))) return;
     setDeletingId(draft.workflow_id);
     setError("");
     try {
@@ -235,10 +228,7 @@ export function useWorkflowDraftEditor(onDirtyChange?: (dirty: boolean) => void)
     setDirty(false);
   }, []);
 
-  const confirmLeave = useCallback(async () => {
-    if (!dirty) return true;
-    return confirmDialog({ message: t("task.workflowEditor.leaveConfirm"), danger: true });
-  }, [dirty, t]);
+  const confirmLeave = useCallback(async () => true, []);
 
   return { drafts, selected, selectedId, graph, revision, dirty, loading, saving, deletingId, error, metaBusy, setGraph, updateMeta, choose, reloadSelected, create, remove, save, revert, adoptDraft, confirmLeave };
 }

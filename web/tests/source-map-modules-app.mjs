@@ -99,7 +99,6 @@ export const APP_MODULES = {
     "src/app/usePluginHandlers.ts",
     "src/app/useFileRefresh.ts",
     "src/app/useRelatedFileDiff.ts",
-    "src/components/app/TaskSessionErrorDialog.tsx",
     "src/components/app/TaskDetailPanelGate.tsx",
     "src/components/app/TaskInlineEditPanel.tsx",
     "src/components/app/TaskInlineCandidateMenu.tsx",

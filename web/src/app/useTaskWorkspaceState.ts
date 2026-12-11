@@ -29,7 +29,6 @@ const [collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups] = useSta
 // 看板列折叠（移动端多列换行后空间宝贵，长列默认可收起只留表头）。
 const [collapsedKanbanColumns, setCollapsedKanbanColumns] = useState<Set<string>>(() => new Set());
 const [taskInlineEdit, setTaskInlineEdit] = useState<TaskInlineEditState | null>(null);
-const [taskSessionErrorDialog, setTaskSessionErrorDialog] = useState<{ title: string; message: string; details: string[] } | null>(null);
 const [taskInlineActiveToken, setTaskInlineActiveToken] = useState<{ type: "file" | "slash" | "prompt" | "command"; query: string } | null>(null);
 const [taskInlineCandidates, setTaskInlineCandidates] = useState<CandidateItem[]>([]);
 const [taskInlineCandidateIndex, setTaskInlineCandidateIndex] = useState(0);
@@ -94,8 +93,6 @@ const knownTaskWorktreePathsRef = useRef<Set<string>>(new Set());
     setCollapsedKanbanColumns,
     taskInlineEdit,
     setTaskInlineEdit,
-    taskSessionErrorDialog,
-    setTaskSessionErrorDialog,
     taskInlineActiveToken,
     setTaskInlineActiveToken,
     taskInlineCandidates,
