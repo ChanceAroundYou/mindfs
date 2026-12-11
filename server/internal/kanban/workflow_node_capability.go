@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"mindfs/internal/dispatch"
 )
 
 // Task 9（2026-11-30）：节点 Connector 能力兼容回退。
@@ -176,6 +178,41 @@ func workflowPreferredConnector(profile WorkflowNodeAgentProfile) string {
 		return name
 	}
 	return strings.ToLower(strings.TrimSpace(profile.Harness))
+}
+
+// workflowRunNodeModelForAttempt derives the model a NEW retry or answered
+// attempt must execute with from the *current* Run graph. set_node_model edits
+// the graph, so copying the previous row's Model would pin every later attempt
+// to the pre-edit value.
+//
+// The frozen connector on the row still decides which harness runs the attempt:
+// a graph model that harness cannot serve (e.g. a Claude alias after a Codex
+// capability fallback) keeps the frozen, already-dropped model instead of
+// leaking a selector across harnesses. Legacy rows without CapabilityBasis use
+// the graph profile directly at execution, so the graph model is returned as is.
+func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {
+	if run == nil {
+		return original.Model
+	}
+	node, ok := run.Graph.node(original.NodeID)
+	if !ok {
+		return original.Model
+	}
+	model := strings.TrimSpace(run.Graph.AgentProfileFor(node).Model)
+	if model == "" || isWorkflowHarnessDefault(model) || strings.TrimSpace(original.CapabilityBasis) == "" {
+		return model
+	}
+	harness := strings.TrimSpace(original.Harness)
+	if harness == "" {
+		harness = strings.TrimSpace(original.Agent)
+	}
+	if harness == "" {
+		return model
+	}
+	if _, err := dispatch.ValidateModel(harness, model); err != nil {
+		return original.Model
+	}
+	return model
 }
 
 func marshalWorkflowConnectorBasis(basis workflowConnectorCapabilityBasis) (string, error) {

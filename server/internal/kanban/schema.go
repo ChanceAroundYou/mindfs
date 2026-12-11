@@ -167,6 +167,16 @@ CREATE TABLE IF NOT EXISTS task_acceptance_items (
 	updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_acceptance_task_run ON task_acceptance_items(task_id, run_id, seq);
+-- 用户对 needs_user 完成缺口的确认。它是证据状态，不是聊天记录：完成门每次
+-- 求值都读它，命中的缺口按已确认放行。run_id 为空表示直连任务。
+CREATE TABLE IF NOT EXISTS task_completion_confirmations (
+	task_id TEXT NOT NULL,
+	run_id TEXT NOT NULL DEFAULT '',
+	item_id TEXT NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	confirmed_at TEXT NOT NULL,
+	PRIMARY KEY (task_id, run_id, item_id)
+);
 `
 
 // 活动流（含运行关联与提示词回查索引）。这是唯一一份 task_activities 建表；

@@ -135,6 +135,34 @@ func TestSupervisionRefusesCancelOfGateWaitingNode(t *testing.T) {
 	}
 }
 
+// 行为：cancel_run 的保护边界必须与 cancel_node 一致 —— 实现只取消 queued/running
+// 行，等待审批的节点不会被取消，所以只要 Run 里还有这种节点，cancel_run 就不可能
+// 真正把 Run 冻结。此时必须拒绝，而不是先报「已取消本轮」再把 gate 留在原地。
+func TestSupervisionRefusesCancelRunWhileGateWaiting(t *testing.T) {
+	brief := &SituationBrief{Supervision: &SupervisionObservation{
+		Mode: RouterSupervisionOn,
+		OpenNodes: []SupervisionNodeState{
+			{
+				NodeID: "gate-1", NodeRunID: "nr-gate", NodeKind: NodeKindHumanGate,
+				Status: NodeRunWaitingUser,
+			},
+			{
+				NodeID: "agent-1", NodeRunID: "nr-agent", NodeKind: NodeKindAgent,
+				Status: NodeRunRunning,
+			},
+		},
+	}}
+	err := validateSupervisionActions(brief, []RouterAction{{
+		Kind: RouterActionCancelRun, Reason: "这一轮卡死了",
+	}}, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
+	if err == nil {
+		t.Fatal("cancel_run with a node waiting for approval must be refused")
+	}
+	if !strings.Contains(err.Error(), "approval") {
+		t.Fatalf("error = %v, want it to name the approval gate", err)
+	}
+}
+
 // 行为：取消是收口动作，不能与重试/开工同轮 —— 一轮里既取消又开工，等于把
 // 没解释清楚的现场留给下一条执行。
 func TestSupervisionRejectsCancelCombinedWithOtherWrites(t *testing.T) {

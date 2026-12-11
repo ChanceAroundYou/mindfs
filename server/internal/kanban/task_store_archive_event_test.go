@@ -62,3 +62,34 @@ func TestSetTaskArchivedDoesNotLogNoopEvents(t *testing.T) {
 		t.Fatalf("archived 事件 = %d 条，want 1（幂等调用不应重复记账）", count)
 	}
 }
+
+// completed_at 与归档标记同一条口径：任何把任务拉回非终态的写入都意味着「这条
+// 任务又没完成了」，旧封板时间必须清掉。显式重试（createWorkflowNodeAttempt）正是
+// 用 UpdateTaskStatus 把 fail/cancelled 任务复活成 running，而不是走 ReopenTask；
+// 不清 completed_at 会让卡片继续带着上一轮的完成时间。
+func TestUpdateTaskStatusClearsCompletedAtWhenLeavingTerminal(t *testing.T) {
+	ctx := context.Background()
+	store, _, _ := newDirectReplyRecoveryFixture(t, "task-completed-at", "sess-completed-at", StatusRunning)
+
+	if err := store.UpdateTaskStatus(ctx, "task-completed-at", StatusSuccess, true); err != nil {
+		t.Fatalf("UpdateTaskStatus(success): %v", err)
+	}
+	done, err := store.GetTask(ctx, "task-completed-at")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if done.CompletedAt == "" {
+		t.Fatal("fixture: terminal status must record completed_at")
+	}
+
+	if err := store.UpdateTaskStatus(ctx, "task-completed-at", StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus(running): %v", err)
+	}
+	live, err := store.GetTask(ctx, "task-completed-at")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if live.CompletedAt != "" {
+		t.Fatalf("completed_at = %q after moving back to running, want empty", live.CompletedAt)
+	}
+}

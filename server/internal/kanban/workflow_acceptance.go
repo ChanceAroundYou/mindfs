@@ -32,6 +32,9 @@ const (
 	AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"
 	AcceptanceArtifact                AcceptanceEvidenceClass = "artifact"
 	AcceptanceIndependentVerification AcceptanceEvidenceClass = "independent_verification"
+	// AcceptanceUserConfirmed 是「只能由人确认」的证据类：登记后一直算 needs_user，
+	// 直到用户在完成证据里确认。确认记录由完成门消费，不依赖聊天记录。
+	AcceptanceUserConfirmed AcceptanceEvidenceClass = "user_confirmed"
 )
 
 const (
@@ -82,7 +85,7 @@ func normalizeAcceptanceItems(items []AcceptanceItemInput) ([]AcceptanceItemInpu
 		}
 		class := AcceptanceEvidenceClass(strings.ToLower(strings.TrimSpace(string(item.EvidenceClass))))
 		switch class {
-		case AcceptanceSelfReport, AcceptanceArtifact, AcceptanceIndependentVerification:
+		case AcceptanceSelfReport, AcceptanceArtifact, AcceptanceIndependentVerification, AcceptanceUserConfirmed:
 		default:
 			return nil, fmt.Errorf("acceptance item %d: unknown evidence_class %q", index+1, item.EvidenceClass)
 		}
@@ -90,8 +93,8 @@ func normalizeAcceptanceItems(items []AcceptanceItemInput) ([]AcceptanceItemInpu
 		if class == AcceptanceArtifact && ref == "" {
 			return nil, fmt.Errorf("acceptance item %d: artifact requires evidence_ref (a workspace path)", index+1)
 		}
-		if class == AcceptanceSelfReport {
-			// 自述不需要产物路径；带了也不当证据，直接清掉免得误导读者。
+		if class == AcceptanceSelfReport || class == AcceptanceUserConfirmed {
+			// 自述和用户确认都不需要产物路径；带了也不当证据，直接清掉免得误导读者。
 			ref = ""
 		}
 		out = append(out, AcceptanceItemInput{
@@ -152,6 +155,9 @@ func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, 
 		case AcceptanceIndependentVerification:
 			needsVerification = true
 			status.Detail = "等待独立复核结论"
+		case AcceptanceUserConfirmed:
+			status.NeedsUser = true
+			status.Detail = "等待用户确认：" + item.Text
 		default:
 			status.Detail = fmt.Sprintf("未知证据等级 %q", item.EvidenceClass)
 		}
@@ -202,12 +208,9 @@ func appendAcceptanceItems(report CompletionReport, items []CompletionItemStatus
 	}
 	report.Items = append(report.Items, items...)
 	report.AcceptanceNeedsVerification = needsVerification
-	report.Passed = true
-	for _, item := range report.Items {
-		if !item.Pass {
-			report.Passed = false
-		}
-	}
+	// 验收项也可能只差人确认（user_confirmed）；汇总必须同时重算 needsUser，
+	// 否则完成门会把「等用户」当成硬失败。
+	report.Passed, report.NeedsUser = completionItemSummary(report.Items)
 	return report
 }
 

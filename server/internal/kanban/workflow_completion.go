@@ -52,6 +52,10 @@ type CompletionItemStatus struct {
 	// 要拿它去定位最新 attempt，所以必须进落库的报告。
 	NodeID string `json:"node_id,omitempty"`
 	Pass   bool   `json:"pass"`
+	// UserConfirmed 表示这条 needs_user 缺口已有持久化的用户确认。
+	// 只有 NeedsUser 的条目能被确认；硬失败永远保持失败。
+	UserConfirmed     bool   `json:"user_confirmed,omitempty"`
+	UserConfirmedNote string `json:"user_confirmed_note,omitempty"`
 	// NeedsUser 表示这条证据机器判不了、只能由人确认（未验证的 done、结果没
 	// 落定、人工门待批）。它不是失败：不触发补做，也不让任务判失败。
 	NeedsUser bool   `json:"needs_user,omitempty"`
@@ -128,11 +132,68 @@ func completionContractOfGraphJSON(raw string) *CompletionContract {
 	return graph.Completion
 }
 
-// EvaluateCompletion 逐条核对完成契约。run 为 nil 时按直连任务求值。
-//
-// 读库失败之类的求值错误一律落到对应 item 的 Pass=false + Detail：收尾判定
-// 必须 fail-closed，而且要把「为什么判不了」写给用户看，不能静默通过。
+// EvaluateCompletion 逐条核对完成契约，并叠加已持久化的用户确认。
+// run 为 nil 时按直连任务求值。
 func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
+	report, err := s.evaluateCompletionReport(ctx, store, task, run)
+	if err != nil {
+		return report, err
+	}
+	return s.applyCompletionConfirmations(ctx, store, task, run, report), nil
+}
+
+// applyCompletionConfirmations 把用户确认变成完成证据：只有 NeedsUser 的缺口
+// 能被确认放行，硬失败保持失败。读确认失败是系统故障，写成硬缺口，不能退回
+// 「等用户决定」。
+func (s *Service) applyCompletionConfirmations(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport) CompletionReport {
+	confirmations, err := store.ListCompletionConfirmations(ctx, task.ID, runIDOf(run))
+	if err != nil {
+		report.Items = append(report.Items, CompletionItemStatus{
+			ID:     "user-confirmations",
+			Label:  "用户确认记录",
+			Kind:   "user_confirmation",
+			Detail: "读取用户确认失败（系统故障）：" + err.Error(),
+		})
+		report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+		return report
+	}
+	if len(confirmations) == 0 {
+		return report
+	}
+	confirmed := make(map[string]CompletionConfirmation, len(confirmations))
+	for _, confirmation := range confirmations {
+		confirmed[confirmation.ItemID] = confirmation
+	}
+	changed := false
+	for i := range report.Items {
+		item := &report.Items[i]
+		confirmation, ok := confirmed[item.ID]
+		if !ok {
+			continue
+		}
+		item.UserConfirmed = true
+		item.UserConfirmedNote = confirmation.Note
+		if item.Pass || !item.NeedsUser {
+			continue
+		}
+		item.Pass = true
+		item.NeedsUser = false
+		if note := strings.TrimSpace(confirmation.Note); note != "" {
+			item.Detail = "用户已确认（" + note + "）：" + item.Detail
+		} else {
+			item.Detail = "用户已确认：" + item.Detail
+		}
+		changed = true
+	}
+	if changed {
+		report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+	}
+	return report
+}
+
+// evaluateCompletionReport 是未叠加用户确认的原始求值。对外统一走
+// EvaluateCompletion，避免确认状态在不同调用点表现不一致。
+func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
 	if store == nil {
 		return CompletionReport{}, errors.New("task store required")
 	}

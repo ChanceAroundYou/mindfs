@@ -96,10 +96,25 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if current, getErr := store.GetTask(ctx, taskID); getErr == nil && isTerminalStatus(current.Status) {
-		// 状态没变（已经是终态了），刻意不播：推一条与现状相同的 task.updated
-		// 只会让每个客户端白做一次重渲染。
-		return store.GetDetail(ctx, current.ID)
+	existingSummary := ""
+	if current, getErr := store.GetTask(ctx, taskID); getErr == nil {
+		existingSummary = strings.TrimSpace(current.ResultSummary)
+		if isTerminalStatus(current.Status) {
+			// 状态没变（已经是终态了），刻意不播：推一条与现状相同的 task.updated
+			// 只会让每个客户端白做一次重渲染。
+			return store.GetDetail(ctx, current.ID)
+		}
+	}
+	// 先写摘要、再落终态：终态一旦提交，重试会在上面的守卫处直接返回，
+	// 摘要或事件永远补不上。摘要失败时任务必须仍是可重试的非终态。
+	if terminal {
+		// 终态必须覆盖上一轮留下的「等你决定」摘要：卡片最显眼的位置不能
+		// 继续描述一个已经不存在的下一步。
+		if summary := terminalResultSummary(status, reason, existingSummary); summary != "" {
+			if err := store.UpdateTaskResultSummary(ctx, taskID, summary); err != nil {
+				return TaskDetail{}, err
+			}
+		}
 	}
 	if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
 		return TaskDetail{}, err
@@ -132,6 +147,28 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 		s.maybeAutoFinishWorktree(ctx, rootID, taskID)
 	}
 	return detail, err
+}
+
+// terminalResultSummary 给终态一个可读结论：操作员给了原因就用原因；
+// 完成是操作员对结果的断言，已写好的摘要比通用文案有信息量，保留；
+// 失败/取消则是打断，旧回合的「等你决定」摘要必须换成终态。
+func terminalResultSummary(status, reason, existing string) string {
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		return trimmed
+	}
+	if status == StatusSuccess && existing != "" {
+		return existing
+	}
+	switch status {
+	case StatusSuccess:
+		return "任务已完成"
+	case StatusFail:
+		return "任务失败"
+	case StatusCancelled:
+		return "任务已取消"
+	default:
+		return ""
+	}
 }
 
 // recordTaskError 把一条错误写到任务的 aux_flags.session_error 上并广播。

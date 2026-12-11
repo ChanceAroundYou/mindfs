@@ -4,89 +4,57 @@ import (
 	"fmt"
 	"strings"
 
+	"mindfs/internal/dispatch"
 	agenttypes "mindfs/server/internal/agent/types"
 )
 
-func isClaudeAliasModelForValidate(model string) bool {
+// claudeValidationModelParts splits the optional [1m] suffix off a selector.
+// Alias canonicalization itself is delegated to dispatch.CanonicalAlias, the
+// single alias table shared with the dispatch manifests; the session side must
+// not keep a second copy.
+func claudeValidationModelParts(model string) (base string, longContext bool) {
 	trimmed := strings.TrimSpace(model)
-	if trimmed == "" {
-		return false
+	if len(trimmed) >= 4 && strings.EqualFold(trimmed[len(trimmed)-4:], "[1m]") {
+		return strings.TrimSpace(trimmed[:len(trimmed)-4]), true
 	}
-	has := len(trimmed) >= 4 && strings.EqualFold(trimmed[len(trimmed)-4:], "[1m]")
-	base := trimmed
-	if has {
-		base = strings.TrimSpace(trimmed[:len(trimmed)-4])
-	}
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "fable", "opus", "sonnet", "haiku", "of", "op", "os", "ok", "default":
-		return true
-	default:
-		return false
-	}
+	return trimmed, false
 }
 
 func canonicalClaudeModelForValidate(model string) string {
-	trimmed := strings.TrimSpace(model)
-	if trimmed == "" {
+	base, longContext := claudeValidationModelParts(model)
+	if base == "" {
 		return ""
 	}
-	if strings.EqualFold(trimmed, "default") {
-		return trimmed
+	canonical := dispatch.CanonicalAlias(base)
+	if longContext {
+		return canonical + "[1m]"
 	}
-	if !isClaudeAliasModelForValidate(trimmed) {
-		return trimmed
-	}
-	has := len(trimmed) >= 4 && strings.EqualFold(trimmed[len(trimmed)-4:], "[1m]")
-	base := trimmed
-	if has {
-		base = strings.TrimSpace(trimmed[:len(trimmed)-4])
-	}
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "of":
-		lower = "fable"
-	case "op":
-		lower = "opus"
-	case "os":
-		lower = "sonnet"
-	case "ok":
-		lower = "haiku"
-	}
-	if has {
-		return lower + "[1m]"
-	}
-	return lower
+	return canonical
 }
 
 func claudeModelBaseForValidate(model string) string {
-	trimmed := strings.TrimSpace(model)
-	if trimmed == "" {
+	base, _ := claudeValidationModelParts(model)
+	if base == "" {
 		return ""
 	}
-	if strings.EqualFold(trimmed, "default") {
+	if strings.EqualFold(base, "default") {
 		return "default"
 	}
-	has := len(trimmed) >= 4 && strings.EqualFold(trimmed[len(trimmed)-4:], "[1m]")
-	base := trimmed
-	if has {
-		base = strings.TrimSpace(trimmed[:len(trimmed)-4])
+	return dispatch.CanonicalAlias(base)
+}
+
+// claudeLongContextNotAllowed mirrors the per-entry AllowLongContext flag of the
+// dispatch claude manifest. Family aliases support [1m]; a full id the manifest
+// marks short-context only must be rejected here as well, otherwise the session
+// accepts a model the workflow/dispatch guard refuses to run. Unknown ids
+// (custom models) keep the provider's own contract.
+func claudeLongContextNotAllowed(model string) bool {
+	base, longContext := claudeValidationModelParts(model)
+	if !longContext || dispatch.IsModelAlias(base) {
+		return false
 	}
-	if !isClaudeAliasModelForValidate(trimmed) {
-		return strings.TrimSpace(base)
-	}
-	lower := strings.ToLower(strings.TrimSpace(base))
-	switch lower {
-	case "of":
-		lower = "fable"
-	case "op":
-		lower = "opus"
-	case "os":
-		lower = "sonnet"
-	case "ok":
-		lower = "haiku"
-	}
-	return lower
+	entry, ok := dispatch.ResolveHarnessModel("claude", base)
+	return ok && !entry.AllowLongContext
 }
 
 func (s *Service) validateAgentModel(agentName, model string) error {
@@ -151,12 +119,16 @@ func validateModelAgainstModels(agentName, model string, models []agenttypes.Mod
 			candidate = canonicalClaudeModelForValidate(candidate)
 		}
 		if candidate == model {
+			if isClaude && claudeLongContextNotAllowed(model) {
+				continue
+			}
 			return nil
 		}
 		// 1M suffix is an explicit user toggle, not a separate model entry.
 		// Prober advertises base ids without [1m] (both Anthropic aliases and generic provider ids like glm-*/deepseek-*),
-		// so base and base[1m] are the same model.
-		if isClaude && claudeModelBaseForValidate(candidate) != "" && claudeModelBaseForValidate(candidate) == claudeModelBaseForValidate(model) {
+		// so base and base[1m] are the same model — except for a manifest entry
+		// that does not allow the long-context suffix.
+		if isClaude && claudeModelBaseForValidate(candidate) != "" && claudeModelBaseForValidate(candidate) == claudeModelBaseForValidate(model) && !claudeLongContextNotAllowed(model) {
 			return nil
 		}
 	}

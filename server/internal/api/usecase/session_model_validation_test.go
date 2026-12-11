@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mindfs/internal/dispatch"
 	agenttypes "mindfs/server/internal/agent/types"
 )
 
@@ -54,6 +55,55 @@ func TestValidateModelAgainstModelsAcceptsHarnessDefaultSentinel(t *testing.T) {
 			if err := validateModelAgainstModels(agent, model, models); err != nil {
 				t.Fatalf("%s default sentinel %q rejected: %v", agent, model, err)
 			}
+		}
+	}
+}
+
+// The dispatch manifest is the single source of truth for Claude aliases and its
+// per-entry long-context rule. The session-side check must agree with it for
+// every model name it can resolve; only live catalog membership itself stays a
+// separate source (Claude exposes no CLI model-catalog command to unify it).
+func TestClaudeModelValidationAgreesWithDispatchManifest(t *testing.T) {
+	catalog := []agenttypes.ModelInfo{
+		{ID: "fable"}, {ID: "opus"}, {ID: "sonnet"}, {ID: "haiku"},
+		{ID: "claude-fable-5-1"}, {ID: "claude-opus-5-5"}, {ID: "claude-sonnet-5"},
+		{ID: "claude-haiku-4-5"}, {ID: "claude-haiku-4-5-20251001"},
+	}
+	models := []string{
+		"of", "op", "os", "ok", "fable", "opus", "sonnet", "haiku",
+		"opus[1m]", "OP[1M]",
+		"claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5",
+		"claude-haiku-4-5", "claude-haiku-4-5-20251001",
+		"claude-fable-5-1[1m]", "claude-opus-5-5[1m]", "claude-sonnet-5[1m]",
+		"claude-haiku-4-5[1m]", "claude-haiku-4-5-20251001[1m]",
+	}
+	for _, model := range models {
+		sessionErr := validateModelAgainstModels("claude", model, catalog)
+		_, dispatchErr := dispatch.ValidateModel("claude", model)
+		if (sessionErr == nil) != (dispatchErr == nil) {
+			t.Errorf("model %q: session err=%v, dispatch err=%v", model, sessionErr, dispatchErr)
+		}
+	}
+}
+
+// The alias table itself is not duplicated here: canonicalization must match the
+// dispatch source for short aliases, full names and [1m] variants.
+func TestSessionValidationAliasCanonicalizationComesFromDispatch(t *testing.T) {
+	cases := []struct{ in, want, base string }{
+		{"of", "fable", "fable"},
+		{"OP[1M]", "opus[1m]", "opus"},
+		{"os", "sonnet", "sonnet"},
+		{"ok[1m]", "haiku[1m]", "haiku"},
+		{"Sonnet", "sonnet", "sonnet"},
+		{"claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-5"},
+		{"claude-opus-5-5[1m]", "claude-opus-5-5[1m]", "claude-opus-5-5"},
+	}
+	for _, tc := range cases {
+		if got := canonicalClaudeModelForValidate(tc.in); got != tc.want {
+			t.Errorf("canonical(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		if got := claudeModelBaseForValidate(tc.in); got != tc.base {
+			t.Errorf("base(%q) = %q, want %q", tc.in, got, tc.base)
 		}
 	}
 }

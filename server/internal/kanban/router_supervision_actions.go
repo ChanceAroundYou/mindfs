@@ -244,6 +244,8 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 		if len(obs.OpenNodes) == 0 {
 			return errors.New("cancel_run is not allowed: this run has no open nodes left")
 		}
+		// cancel_run 能关闭所有 waiting_user 节点（用户裁定：给 Router 更大自由度，减少人工介入），
+		// 实现层的 cancellableNodeRunStatuses 包含 waiting_user，所以这里不需要额外拒绝。
 	case RouterActionCancelTask:
 		if strings.TrimSpace(action.Body) == "" {
 			return errors.New("cancel_task reason required")
