@@ -38,7 +38,7 @@ import {
 } from "../services/tasks";
 import { protectedAPIReady } from "../services/net/api";
 import { reportError } from "../services/net/error";
-import { promptDialog } from "../services/dialog";
+import { confirmDialog, promptDialog } from "../services/dialog";
 import { reportTaskNotice } from "./taskNotice";
 import { firstTaskInputFromDetail, taskSessionKeysFromDetail } from "./appTask";
 import { type ManagedRootPayload } from "./appMisc";
@@ -348,11 +348,16 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     const nodeId = taskActionNodeId(task, rootId, getNodeIdForRoot);
     try {
       // 删除任务卡：只删卡片，worktree / 分支 / 会话都不动 —— 所以它跟「取消」
-      // 不是一回事（那个只改状态，卡片还在）。不可逆，但按产品决定不再弹模态
-      // 确认：点击即执行，卡片消失本身就是结果，信息提示走 toast。
+      // 不是一回事（那个只改状态，卡片还在）。不可逆，点删除前先确认。
       // 删完卡片就从板上消失了，applyTaskDetails 那套「换掉这张卡的内容」帮不上忙，
       // 得让板子重拉一次（服务端还会广播 task.deleted，别的客户端也同步）。
       if (action === "delete-task") {
+        const ok = await confirmDialog({
+          message: t("task.deleteTaskConfirm"),
+          confirmLabel: t("common.delete"),
+          danger: true,
+        });
+        if (!ok) return;
         await deleteTask(rootId, task.id, nodeId);
         refreshWorkspaceBoard();
         return;
@@ -368,7 +373,14 @@ export function useTaskBoard(params: UseTaskBoardParams) {
       }
       if (action === "finish-worktree") {
         // 收尾是不可逆的：合回主干 + 拆目录 + 删分支 + 搬会话，没有撤销。
-        // 按产品决定不再弹模态确认 —— 点击即开始，结论用 toast / WS 回执说明。
+        // 而它就长在执行键旁边，位置一撞就点得到 —— 确认弹窗是唯一的闸门。
+        // 用 info 而不是 danger：这不是「删掉就没了」，走完的分支都已并进主干。
+        const ok = await confirmDialog({
+          message: t("task.finishWorktreeConfirm"),
+          confirmLabel: t("task.finishWorktree"),
+          danger: true,
+        });
+        if (!ok) return;
         // 服务端按真实状态分流，前端只把结论说清楚 —— 见 BeginFinishAction。
         const res = await beginTaskFinishWorktree(rootId, task.id, nodeId);
         if (res.detail) {

@@ -233,13 +233,14 @@ assert.match(
   "a merge conflict must surface the file list via toast, not a blocking modal",
 );
 
-// 按产品决定：收尾不再弹模态确认，点击即开始（结论走 toast / WS 回执）。
+// 收尾按钮点下去要先确认：它不可逆（合回主干 + 拆目录 + 删分支 + 搬会话），
+// 而它就长在执行键旁边。
 const finishBranch = app.slice(app.indexOf('action === "finish-worktree"'), app.indexOf('action === "rebuild-worktree"'));
 assert.ok(finishBranch.length > 0, "the finish-worktree branch must exist");
-assert.doesNotMatch(
+assert.match(
   finishBranch,
-  /confirmDialog\(/,
-  "finish must fire directly, no blocking confirm modal",
+  /await confirmDialog\(\{[\s\S]{0,240}?t\("task\.finishWorktreeConfirm"\)[\s\S]{0,240}?danger: true[\s\S]{0,200}?if \(!ok\) return;/,
+  "an irreversible teardown must confirm first and abort on cancel",
 );
 assert.match(
   finishBranch,

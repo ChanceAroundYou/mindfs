@@ -1,3 +1,4 @@
+import { confirmDialog } from "../../services/dialog";
 import type { MessageKey, MessageParams } from "../../i18n/types";
 import type { SessionItem } from "./sessionListTypes";
 
@@ -52,6 +53,13 @@ export async function archiveTaskGroup(params: {
   const { members, name, archived, t, onArchive } = params;
   const targets = groupTargets(members);
   if (!onArchive || targets.length === 0) return;
+  const ok = await confirmDialog({
+    message: t(
+      archived ? "sessionList.confirmArchiveTaskGroup" : "sessionList.confirmUnarchiveTaskGroup",
+      { name, count: targets.length },
+    ),
+  });
+  if (!ok) return;
   for (const session of targets) {
     await onArchive(session, archived);
   }
@@ -66,7 +74,12 @@ export async function deleteTaskGroup(params: {
   const { members, name, t, onDelete } = params;
   const targets = groupTargets(members);
   if (!onDelete || targets.length === 0) return;
-  // confirm:false —— 不再弹模态确认；逐条删除直接执行。
+  const ok = await confirmDialog({
+    message: t("sessionList.confirmDeleteTaskGroup", { name, count: targets.length }),
+    danger: true,
+  });
+  if (!ok) return;
+  // confirm:false —— 上面已经确认过整组，逐条再弹一次就是 N 个框。
   for (const session of targets) {
     await onDelete(session, { confirm: false });
   }

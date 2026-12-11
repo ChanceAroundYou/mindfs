@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useI18n } from "../../i18n/index";
+import { confirmDialog } from "../../services/dialog";
 import {
   archiveTask,
   beginTaskFinishWorktree,
@@ -136,6 +136,10 @@ export function useTaskDetailPanel({
 
   const finishWorktree = async () => {
     if (!task) return;
+    // 收尾是破坏性动作（合并 + 删分支 + 删 worktree），先确认再动。
+    if (!await confirmDialog({ message: t("task.finishWorktreeConfirm"), confirmLabel: t("task.finishWorktree"), danger: true })) {
+      return;
+    }
     try {
       setSaving(true);
       const res = await beginTaskFinishWorktree(task.root_id, task.id, nodeId);
@@ -224,6 +228,9 @@ export function useTaskDetailPanel({
 
   const deleteTaskCard = async () => {
     if (!task) return;
+    if (!await confirmDialog({ message: t("task.deleteTaskConfirm"), confirmLabel: t("common.delete"), danger: true })) {
+      return;
+    }
     try {
       setSaving(true);
       await deleteTask(task.root_id, task.id, nodeId);

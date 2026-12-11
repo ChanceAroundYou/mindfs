@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { appURL } from "../services/net/base";
 import { protectedJSON as apiProtectedJSON } from "../services/net/api";
+import { confirmDialog } from "../services/dialog";
 import { reportError } from "../services/net/error";
 import { removeGitWorktree } from "../services/git";
 import type { ManagedRootPayload } from "./appMisc";
@@ -81,6 +82,9 @@ export function useAppProjectRemoval(params: UseAppProjectRemovalParams) {
       reportError("root.delete_failed", t("root.missingPathRemove"));
       return;
     }
+    if (!await confirmDialog({ message: t("root.confirmRemove", { name: rootID }), danger: true })) {
+      return;
+    }
     try {
       await apiProtectedJSON<any>(
         appURL("/api/dirs", new URLSearchParams({ path: rootPath }), getNodeIdForRoot(rootID)),
@@ -101,6 +105,9 @@ export function useAppProjectRemoval(params: UseAppProjectRemovalParams) {
   const handleRemoveCurrentWorktree = useCallback(async () => {
     const rootID = currentRootIdRef.current;
     if (!rootID) {
+      return;
+    }
+    if (!await confirmDialog({ message: t("worktree.confirmRemove", { name: rootID }), danger: true })) {
       return;
     }
     try {

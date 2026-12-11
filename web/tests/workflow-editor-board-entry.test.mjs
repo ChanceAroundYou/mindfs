@@ -25,12 +25,12 @@ test("workflow-editor-board-entry", () => {
   assert.match(workflowService, /deleteWorkflowDraft\([\s\S]{0,200}?controlPath\(/, "deleting a workflow must use control-plane routing");
   assert.match(editorState, /deleteWorkflowDraft\(/, "editor deletes a workflow through the control-plane store");
   assert.match(editor, /workflow-draft-delete/, "editor renders a per-workflow delete control");
-  assert.doesNotMatch(editorState, /deleteConfirm/, "workflow deletion fires directly, no confirm");
+  assert.match(editorState, /deleteConfirm/, "workflow deletion asks for explicit confirmation");
   assert.match(editorState, /updateWorkflowDraft\(/, "editor saves with Draft CAS");
   assert.match(editorState, /publishWorkflowDraft\(/, "editor publishes only after explicit revision confirmation");
   assert.match(editorState, /beforeunload/, "dirty Draft warns on page exit");
   assert.match(editor, /WorkflowCanvas/, "editor mounts visual canvas");
-  assert.doesNotMatch(editorState, /confirmDialog/, "leaving/removing no longer blocks on a modal dialog");
+  assert.match(editorState, /confirmDialog/, "leaving editor uses the in-app dialog, not window.confirm");
   assert.doesNotMatch(editor, /window\.(confirm|alert|prompt)\s*\(/, "no system dialogs in the editor view");
   assert.match(editorState, /baseRevision/, "Draft save carries base_revision CAS");
   assert.match(editorState, /revision/, "publish carries confirmed_revision");
