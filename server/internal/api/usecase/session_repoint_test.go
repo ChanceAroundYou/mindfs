@@ -366,39 +366,34 @@ func rootfsRoot(t *testing.T, s Service) (string, string) {
 	return dir, root.ID
 }
 
-// 目标目录就是当前目录时必须 no-op 成功。
-//
-// 收尾会自动重试搬移、Router 也会重放同一条决策（2026-12-11 现场：一次
-// repoint_session 因为「已经在这个目录里」报错，整条决策变成 failed，本来该交给
-// agent 的问题反而没人处理）。幂等是调用方能安全重试的前提。
-func TestRepointSessionAtTargetIsNoop(t *testing.T) {
+// TestRepointSessionAlreadyInTargetDirReturnsSentinel 钉住「会话已在目标目录」走哨兵错误：
+// 调用方（router 端口）据此视作 no-op 成功，而不是让整条决策 failed。错误文本保留原文，
+// 用户路径（ws.go 直接返回 err）仍能拿到可读提示。
+func TestRepointSessionAlreadyInTargetDirReturnsSentinel(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	service, manager := newRepointService(t)
 	ctx := context.Background()
-	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "codex", Name: "N"})
+	rootPath, _ := rootfsRoot(t, service)
+	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude", Name: "R"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	const agentID = "6cfeb5a2-7b0f-4f69-90dd-9df2269a6956"
 	if err := manager.UpsertAgentBinding(ctx, session.AgentBinding{
-		SessionKey: created.Key, Agent: "codex", AgentSessionID: "codex-thread-noop",
+		SessionKey: created.Key, Agent: "claude", AgentSessionID: agentID,
 	}); err != nil {
-		t.Fatalf("bind codex: %v", err)
+		t.Fatalf("bind: %v", err)
 	}
-
-	out, err := service.RepointSession(ctx, RepointSessionInput{RootID: "mindfs", Key: created.Key})
-	if err != nil {
-		t.Fatalf("repoint at target must be a no-op success, got error: %v", err)
+	// 把 WorkDir 钉到主 checkout：currentDir 与 targetAbs 相等，命中「已在目录里」。
+	if _, err := manager.SetWorkDir(ctx, created.Key, rootPath); err != nil {
+		t.Fatalf("set workdir: %v", err)
 	}
-	if !out.AlreadyAtTarget {
-		t.Fatalf("out.AlreadyAtTarget = false, want true: %+v", out)
-	}
-	if out.SessionKey != created.Key || out.Agent != "codex" {
-		t.Fatalf("out = %+v, want session/agent echoed back", out)
-	}
-	binding, err := manager.FindAgentBinding(ctx, created.Key, "codex")
-	if err != nil {
-		t.Fatalf("find binding: %v", err)
-	}
-	if binding == nil || binding.AgentSessionID != "codex-thread-noop" {
-		t.Fatalf("binding = %+v, want unchanged agent session id", binding)
+	_, err = service.RepointSession(ctx, RepointSessionInput{
+		RootID:         "mindfs",
+		AgentSessionID: agentID,
+		TargetPath:     rootPath,
+	})
+	if !errors.Is(err, ErrSessionAlreadyInTargetDir) {
+		t.Fatalf("err = %v, want ErrSessionAlreadyInTargetDir", err)
 	}
 }

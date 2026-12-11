@@ -29,10 +29,16 @@ func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, nodeRun k
 	return c.svc.CancelWorkflowNode(ctx, c.rootID, nodeRun)
 }
 
+// repointSessionService 是 usecase.Service.RepointSession 的最小切片，
+// 让 app 测试能注入桩而无需构造真实 Service。
+type repointSessionService interface {
+	RepointSession(ctx context.Context, in usecase.RepointSessionInput) (usecase.RepointSessionOutput, error)
+}
+
 // kanbanSessionRepointer 让 Kanban 复用 usecase 的 repoint：参数与副作用都留在
 // usecase，Kanban 侧只拿到一个 error，由 Router 的 coordinate 链路决定状态。
 type kanbanSessionRepointer struct {
-	svc *usecase.Service
+	svc repointSessionService
 }
 
 var _ kanban.ActivitySessionRepointer = kanbanSessionRepointer{}
@@ -43,6 +49,11 @@ func (a kanbanSessionRepointer) RepointSessionForRouter(ctx context.Context, in 
 		Key:        in.SessionKey,
 		TargetPath: in.TargetPath,
 	})
+	// 「会话已在目标目录」是 no-op：目标已达成，router 不该把它当成失败决策
+	// （task 185 的 10:22 失败决策就是这条错误把自救回合打成 failed）。
+	if errors.Is(err, usecase.ErrSessionAlreadyInTargetDir) {
+		return nil
+	}
 	return err
 }
 
