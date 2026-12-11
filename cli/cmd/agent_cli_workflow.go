@@ -18,12 +18,15 @@ const agentCLIWorkflowUsage = `usage:
   mindfs workflow get <id>
   mindfs workflow available [--input <text>]
   mindfs workflow create <id> --file <path|-> [--author <A>]
+  mindfs workflow replace <id> --file <path|-> --revision <R> [--author <A>]
   mindfs workflow patch-validate <id> --file <path|->
   mindfs workflow patch-apply <id> --file <path|->
   mindfs workflow dry-run --file <path|->
   mindfs workflow publish <id> [--scope project|global] [--revision <R>] [--by <who>]
   mindfs workflow proposals <id>
 
+replace 是整图替换（CAS：--revision 必须是 workflow get 返回的当前 rN），
+适合 patch 写不出来时使用；它仍走 authoring 校验，不会绕过。
 --file - 表示从标准输入读 JSON；--reason / --confirm 为治理标志（见 task 域）。`
 
 // workflowStdin 让测试注入 --file - 的标准输入；默认接 os.Stdin。
@@ -89,6 +92,20 @@ func agentCLIWorkflow(args []string, client *agentCLIClient, stdout, stderr io.W
 		setQueryBody(body, "root_id", root)
 		setQueryBody(body, "author", f.author)
 		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("workflows", "", node), body, false, stdout, stderr)
+	case "replace":
+		if len(positional) != 1 {
+			return usageErr(stderr, agentCLIWorkflowUsage)
+		}
+		if strings.TrimSpace(f.revision) == "" {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("--revision is required for replace (current draft revision from `mindfs workflow get <id>`)")})
+		}
+		graph, err := readWorkflowJSON(f.file)
+		if err != nil {
+			return agentCLIExitWithError(stderr, err)
+		}
+		body := map[string]any{"base_revision": f.revision, "graph": graph}
+		setQueryBody(body, "author", f.author)
+		return kanbanRequest(client, http.MethodPut, sessionGatewayPath("workflows", positional[0], node), body, false, stdout, stderr)
 	case "patch-validate", "patch-apply":
 		if len(positional) != 1 {
 			return usageErr(stderr, agentCLIWorkflowUsage)
@@ -107,6 +124,14 @@ func agentCLIWorkflow(args []string, client *agentCLIClient, stdout, stderr io.W
 		input, err := readWorkflowJSON(f.file)
 		if err != nil {
 			return agentCLIExitWithError(stderr, err)
+		}
+		// The endpoint takes {"graph":...}; a bare graph file is the common
+		// authoring input, so wrap it unless the caller already sent an envelope.
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(input, &obj) == nil {
+			if _, ok := obj["graph"]; !ok {
+				input = json.RawMessage(`{"graph":` + string(input) + `}`)
+			}
 		}
 		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("workflows", "dry-run", node), input, false, stdout, stderr)
 	case "publish":

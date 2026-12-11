@@ -315,9 +315,21 @@ func agentCLINodes(verb string, rest []string, client *agentCLIClient, stdout, s
 	return exit
 }
 
+const agentCLIRootUsage = `usage:
+  mindfs root list
+  mindfs root add <path>
+  mindfs root remove <path>
+
+<path> 是目录路径，不是 id；add 返回的 id 才是 task create --root 要用的值。`
+
 func agentCLIRoots(verb string, rest []string, client *agentCLIClient, stdout, stderr io.Writer) int {
 	sub := "list"
 	if len(rest) > 0 {
+		switch rest[0] {
+		case "-h", "--help", "help":
+			_, _ = fmt.Fprint(stdout, agentCLIRootUsage)
+			return exitOK
+		}
 		sub = rest[0]
 	}
 	path := "/local/api/agent/roots"
@@ -361,6 +373,9 @@ func agentCLIRoots(verb string, rest []string, client *agentCLIClient, stdout, s
 		}
 		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" {
 			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("usage: mindfs root %s <path>", sub)})
+		}
+		if strings.HasPrefix(strings.TrimSpace(rest[1]), "-") {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: fmt.Errorf("root %s expects a directory path, got %q\n%s", sub, rest[1], agentCLIRootUsage)})
 		}
 		method := http.MethodPost
 		if sub == "remove" {

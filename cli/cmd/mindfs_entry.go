@@ -112,6 +112,14 @@ func printUsage() {
 	fmt.Fprintf(out, "  mindfs -remove /path/to/project\n")
 	fmt.Fprintf(out, "  mindfs <rootid> -task 12\n")
 	fmt.Fprintf(out, "  mindfs <rootid> -task 12 -next\n")
+	fmt.Fprintf(out, "\nAgent CLI (node / session / task / workflow):\n")
+	fmt.Fprintf(out, "  mindfs whoami | status | node list | root list\n")
+	fmt.Fprintf(out, "  mindfs root add <path>            # returns the root id used below\n")
+	fmt.Fprintf(out, "  mindfs task create \"...\" --root <id>\n")
+	fmt.Fprintf(out, "  mindfs task create \"...\" --root <id> --workflow-choice specified --workflow-version-id <id>:draft-rN\n")
+	fmt.Fprintf(out, "  mindfs workflow list | get <id> | create <id> --file <graph.json>\n")
+	fmt.Fprintf(out, "  mindfs workflow replace <id> --file <graph.json> --revision <rN>\n")
+	fmt.Fprintf(out, "\nBefore specialized MindFS work run `mindfs skill list` and `mindfs skill show <name>`.\n")
 }
 
 // prepareAutoStart 判断本次进程是否由开机自启拉起，并在是的情况下恢复登录环境。
