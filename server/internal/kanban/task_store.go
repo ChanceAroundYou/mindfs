@@ -212,7 +212,7 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	// archive_dismissed_at 一起清：那是针对旧一轮终态的取舍，新一轮开始后自动归档
 	// 应该重新按新的完成时间正常生效。
 	if !isTerminalStatus(strings.TrimSpace(status)) {
-		set = append(set, "archived_at = ''", "archive_dismissed_at = ''")
+		set = append(set, "archived_at = ''", "archive_dismissed_at = ''", "completed_at = ''")
 	}
 	args = append(args, strings.TrimSpace(taskID))
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET `+strings.Join(set, ", ")+` WHERE id = ?`, args...)
@@ -222,8 +222,9 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 // ReopenTask 把终态任务放回「待审核」。只动状态与 completed_at：
 // 上一轮的 Run、回复、结果摘要都是证据，重开不该抹掉它们。
 //
-// 单独的 SQL 而不是复用 UpdateTaskStatus：后者只会在 completed=true 时写
-// completed_at，没有清空分支，而 redo 一个已完成任务必须把封板时间清掉。
+// 单独的 SQL 而不是复用 UpdateTaskStatus：UpdateTaskStatus 只在目标状态非终态时
+// 顺手清 completed_at，调用方仍需自己决定目标状态；ReopenTask 固定回到
+// waiting_user，只动状态与封板/归档标记，语义更窄，不容易被误用。
 func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	// archived_at = ''：重开后任务回到活动列，归档标记必须一起清掉（归档只属于终态）。
