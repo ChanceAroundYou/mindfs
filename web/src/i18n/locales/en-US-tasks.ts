@@ -59,7 +59,6 @@ export const enUSTasks = {
   "task.worktreeFinishedLabel": "finished",
   "task.rebuildWorktree": "Rebuild worktree",
   "task.finishWorktree": "Finish worktree",
-  "task.finishWorktreeConfirm": "Finishing asks the agent to commit this worktree's changes and merge them into the mainline; once that succeeds the worktree and branch are removed and the session moves back to the main checkout.\n\nThis cannot be undone. Continue?",
   "task.finishWorktreeStarted": "Finish started: the agent is committing and merging; cleanup follows automatically",
   "task.finishWorktreeSessionRunning": "The agent is replying — wait for it to stop before finishing",
   "task.finishWorktreeDone": "Worktree finished: branch merged into the mainline",

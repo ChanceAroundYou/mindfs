@@ -372,15 +372,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
         return;
       }
       if (action === "finish-worktree") {
-        // 收尾是不可逆的：合回主干 + 拆目录 + 删分支 + 搬会话，没有撤销。
-        // 而它就长在执行键旁边，位置一撞就点得到 —— 确认弹窗是唯一的闸门。
-        // 用 info 而不是 danger：这不是「删掉就没了」，走完的分支都已并进主干。
-        const ok = await confirmDialog({
-          message: t("task.finishWorktreeConfirm"),
-          confirmLabel: t("task.finishWorktree"),
-          danger: true,
-        });
-        if (!ok) return;
+        // 收尾不可逆，但按产品决定不弹确认：点击即执行，结论用 toast / WS 回执说明。
         // 服务端按真实状态分流，前端只把结论说清楚 —— 见 BeginFinishAction。
         const res = await beginTaskFinishWorktree(rootId, task.id, nodeId);
         if (res.detail) {

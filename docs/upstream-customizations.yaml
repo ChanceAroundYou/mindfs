@@ -23329,10 +23329,10 @@ groups:
       - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {'
       - 'server/internal/kanban/router_timeout_salvage_test.go:func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {'
   - id: G-YK
-    title: "收尾失败通知与任务卡会话错误改走 toast，移除 TaskSessionErrorDialog 模态"
+    title: "收尾失败通知改走 toast、移除 TaskSessionErrorDialog、worktree 收尾去确认"
     kind: fix
-    symptom: "worktree 收尾失败（合并冲突 / 主 checkout 有未提交改动 / worktree 里还有用户未提交的文件）以及任务卡上的「会话错误」详情，原来都弹必须点按钮的模态对话框（TaskSessionErrorDialog）。收尾失败的文件清单被塞进一句长文案，任务卡的错误详情也要点一下才关，打断用户。"
-    why: "产品决定（2026-12-11）：这类**信息性**通知不打断用户 —— 「标题 + 说明 + 文件清单」的多行信息改走 toast（新增 reportTaskNotice，warning 级，自动消失），TaskSessionErrorDialog 组件随之移除。破坏性操作的确认弹窗（删除任务/会话、移除项目/worktree、工作流草稿删除与离开、任务分组批量归档/删除、worktree 收尾）不在本组范围，仍走统一 confirmDialog。"
+    symptom: "worktree 收尾失败（合并冲突 / 主 checkout 有未提交改动 / worktree 里还有用户未提交的文件）以及任务卡上的「会话错误」详情，原来都弹必须点按钮的模态对话框（TaskSessionErrorDialog）。收尾失败的文件清单被塞进一句长文案，任务卡的错误详情也要点一下才关，打断用户。此外 worktree 收尾本身原有一个不可逆确认弹窗。"
+    why: "产品决定（2026-12-11）：这类**信息性**通知不打断用户 —— 「标题 + 说明 + 文件清单」的多行信息改走 toast（新增 reportTaskNotice，warning 级，自动消失），TaskSessionErrorDialog 组件随之移除。破坏性操作的确认弹窗（删除任务/会话、移除项目/worktree、工作流草稿删除与离开、任务分组批量归档/删除）不在本组范围，仍走统一 confirmDialog；按产品决定 worktree 收尾也不弹确认，点击即执行，结果用 toast / WS 回执通知（原 task.finishWorktreeConfirm 文案随之移除）。"
     files:
       - web/src/app/taskNotice.ts
       - web/src/app/useTaskBoard.ts
@@ -23361,6 +23361,8 @@ groups:
       - web/src/components/workspace/WorkspaceTaskRow.tsx
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/i18n/locales/en-US-sessions.ts
+      - web/src/i18n/locales/zh-CN-tasks.ts
+      - web/src/i18n/locales/en-US-tasks.ts
       - web/tests/source-map-modules-app.mjs
     tests:
       - web/tests/worktree-badge.test.mjs

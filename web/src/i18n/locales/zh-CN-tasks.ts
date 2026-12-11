@@ -58,7 +58,6 @@ export const zhCNTasks = {
   "task.worktreeFinishedLabel": "已收尾",
   "task.rebuildWorktree": "重建 worktree",
   "task.finishWorktree": "收尾 worktree",
-  "task.finishWorktreeConfirm": "收尾会让 agent 提交本 worktree 里的改动、合并回主干，成功后拆掉 worktree 和分支、并把会话搬回主 checkout。\n\n没有撤销。确认继续？",
   "task.finishWorktreeStarted": "收尾已发起：agent 正在提交并合并，完成后自动清场",
   "task.finishWorktreeSessionRunning": "agent 正在回复中，等它停下再收尾",
   "task.finishWorktreeDone": "worktree 已收尾：分支已合回主干",
