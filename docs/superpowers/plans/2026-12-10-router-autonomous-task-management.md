@@ -108,3 +108,37 @@
 - 待办：重复入口按稳定 ID 合并；业务决定、human gate、受保护授权语义与审计不变。
 - 完成/归档：新完成卡片不重复摘要；归档默认精简但完整历史和结构化证据仍可访问。
 - 全流程不改授权边界、不碰生产服务/数据、不覆盖共享工作区改动。
+
+## 验收结果（2026-12-11）
+
+**状态**：T1–T4 与 G-XM 门禁修复已合入 `main`。最终完成由用户人工确认（任务 #182 的 `Complete` 是人工断言）；任务证据门保留 `task_completion=needs_you` 作为 handoff 节点自述未验证的历史，未改写为 `completed`。
+
+**基线与提交**
+- worktree 基点：`e0560d04bc621db037ae7548d789483f7bdec7d4`
+- Router 实现：`cbc0bc27`（T1 退避/对账、T2 预算内部恢复）、`e8619603`（T3 完成摘要去重）、`cf0cf3f9`（T4 待办合并/归档紧凑）
+- 门禁修复：`ec30e236`（G-XM）
+- 合并：`1f72ca19`、`4b2a768d`、`3adaf985`、`731c6139`（分支尖端 `d01a5969`；以上均为 `main` 祖先）
+
+**逐项验收（本轮实跑）**
+
+| 项 | 产物 | 验证 | 结果 |
+|---|---|---|---|
+| T1 退避与恢复对账 | `server/internal/kanban/router_probe_state.go`、`router_probe_backoff_test.go`、`workflow_recovery_recheck.go` | `go test ./server/internal/kanban -run 'TestTaskHealthStallBackoffGrowsAndSurvivesRestart\|TestDirectStalledBackoffGrowsAndSurvivesRestart' -count=1` | PASS |
+| T2 预算耗尽内部恢复 | `server/internal/kanban/router_supervision_budget_state.go`、`router_supervision_budget_test.go` | 预算定向用例（Run/Hour/豁免/真实 ask）`-count=1` | PASS |
+| T3 完成摘要只呈现一次 | `server/internal/kanban/service_completion.go`、`service_completion_summary_test.go` | `-run 'TestCompleteTaskCardShowsCompletionSummaryOnce\|TestLegacyCompletionEvidenceDoesNotDuplicateCardSummary\|TestCompleteTaskReplayKeepsSingleSummaryEntry\|TestCompletionSystemRowsAreDecisionScopedNotTextMerged'` | PASS |
+| T4 待办合并与归档紧凑 | `web/src/components/task/taskTodoModel.ts`、`TaskCardRows.tsx` | `cd web && npx vitest run tests/task-todo-merge.test.mjs tests/task-archived-compact.test.mjs tests/task-decision-surfaces.test.mjs` | 13 tests PASS |
+| G-XM 门禁回归 | `ec30e236` | 文件行数、卡片字段守卫、upstream 锚点 | 提交已合入 |
+| 合并与清理 | 4 个合并提交 | `git merge-base --is-ancestor`、`git branch --list task-182`、worktree 目录检查 | PASS |
+
+**关联修复（worker 本地工作流 P1–P3）**
+- `b8444cf1` 墓碑后重建草稿版本号推进；`aa0051b6` relay 删除只允许当前最新版本发布者；`ca695a8b` worker patch 校验/应用读写本地库。
+- 定向测试 PASS：`TestCreateDraftAfterTombstoneKeepsVersionNumberAdvancing`、`TestWorkflowRelayDeleteRejectsStaleLatestVersion`、`TestWorkerWorkflowPatchValidateReadsLocalDraft`、`TestWorkerWorkflowPatchApplyWritesLocalDraft`。
+
+**门禁**
+- `go build ./...`：PASS
+- `npm run typecheck`（web）：PASS
+- `make check-upstream`：3623 delta / 578 组，PASS
+
+**偏差与遗留**
+- `handoff` 节点输出带 `unverified: true`，完成声明因此驻留 `needs_you`；用户通过 `Complete` 人工确认完成，未重开任务重走证据门。
+- 全量 `go test ./server/... -count=1`：本轮收口时执行；并发测试环境下若出现既有 sqlite/TempDir 抖动，按单包重跑记录，不修改测试。

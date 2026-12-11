@@ -15,7 +15,6 @@ TODOs or baselines.
 > [PLAN_HISTORY.md](PLAN_HISTORY.md)。
 
 - [Router 负责任务命名](../superpowers/plans/2026-12-10-router-task-naming.md) — Plan 2026-12-10，Scope: G-XH。用户否掉前端启发式命名，要求由 Router 概括首条留言生成任务名并彻底删除自动命名脚本。新增 `router_rename_task` 元数据动作，复用已有的用户留言回合（不新增 LLM 调用）；≤10 个显示单位，只在任务名为空且是首条留言时生效，apply 失败不连累同轮执行；前端新建任务不再生成默认名。定向 Go/web 测试、`tsc`、全量 kanban 测试通过；未 push、未部署、未重启。
-- [Router 自主任务管理：实施任务与验收](../superpowers/plans/2026-12-10-router-autonomous-task-management.md) — Plan 2026-12-10，Scope: G-XI / G-XJ / G-XK。按用户批准方案在独立 worktree 实现：只读核查持久退避、通信恢复先对账、预算耗尽内部恢复、完成摘要只呈现一次、待办按稳定 ID 合并与归档卡紧凑展示；保留 question / human_gate / 受保护审批语义、写动作预算与 unknown 不重放保护。执行协调 Opus，后端 Terra/Sonnet，前端 Luna/Sonnet，最终独立审查 Opus。
 - [Router 在用户留言回合管理 workflow 节点](../superpowers/plans/2026-12-10-router-user-turn-node-management.md) — Plan 2026-12-10，Scope: G-XF。用户反馈「router 不应该有这么复杂的限制，连 task 的 workflow 节点都不能正常管理」：用户留言回合原本没有 supervision 块，`router_retry_node` 直接以「本回合没有监管块」拒绝；重启后 unknown（uncertain）与投影成 cancelled（non_retryable）的节点也一律不可重试。改为用户留言回合挂 `UserRequested` 观测块，明确指令可重试 uncertain / cancelled 节点、不受每节点自动重试预算限制（每 Run / 每小时动作预算仍生效），`resume_run` 的 uncertain 拦截同样让位；`createWorkflowNodeAttempt` 接受 `NodeRunCancelled`。事件回合的证据分级原样保留。定向 Go 测试与全量 kanban 测试通过；未 push、未部署、未重启。
 - [worker 原文与任务流彻底隔离](../superpowers/plans/2026-12-07-worker-raw-text-isolation.md) — Plan 2026-12-07，Scope: G-WP。用户拍板：任何会话结果都不直接进任务流，即使直连也必须由 Router 转述；展示只认转述摘要；无内容时 Router 读会话简报进度，有内容但摘要失败则结构化报错；历史数据只隔离新写入。直连成功行不再写 body，工作流结算写结构化占位而非节点原文，Router `purpose=summary` 发言清空旧 summary 并由 CAS 压缩接管；`settleWorkflowReply` 遇到 Router 转述行只推进状态。定向 Go 测试通过；未 push、未部署、未重启。
 
@@ -27,7 +26,6 @@ TODOs or baselines.
 
 - [Claude 默认模型：显示真实生效值，只由显式选择写回](../superpowers/plans/2026-12-07-agent-default-model-effective.md) — Plan 2026-12-07，Scope: G-WM。用户拍板：界面「默认」必须是真实生效的默认，而不是最近一次用过的模型。删掉每轮 `UpdateAgentDefaultsIfChanged` 写回；`preferences.json` 只在 UI 显式选择时写（新增 `PUT /api/preferences/agent-defaults`），读取侧用 `model_source` 区分用户设置与配置默认；Claude 探针按 `ANTHROPIC_MODEL`/`ANTHROPIC_DEFAULT_MODEL` 解析出 sonnet。定向 Go/web 测试与 `tsc` 通过；隔离实例跑完 haiku 会话后 default 仍为 sonnet/config，显式选 haiku 变 user，清除后回到 sonnet；未 push、未部署、未重启。
 
-- [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ（P1）/ G-WK（P2）/ G-WL（P3）。用户批准的架构：worker 本地草稿随便增删改（数据面），需要持久化时通过主控开放接口发布，主控保持唯一真值。P1 本地工作区 + `draft-rN` 执行；P2 relay 鉴权发布 / 幂等 / 墓碑删除；P3 按需拉取与自动选择。P4（节点级 UI）非目标。存储层已完成；让 worker 上的 CLI 真正能建草稿的网关接线见下一条（G-WZ）。2026-12-10 独立复核与收尾：P1–P3 逐条核验通过，三处缺陷已按 RED→GREEN 修复并补测试（worker `patch/validate|apply` 读写本地库、relay 删除只允许当前最新版本发布者、墓碑后 `NextSeq` 不回退）；已提交态 HEAD `99cd41bd` 上 `go test` 三包与 `check-upstream`（562 组 / 3524 delta）通过（合跑偶发 sqlite/TempDir 抖动，单跑通过）。当前共享工作区直跑会因另一份在飞计划的未提交改动而红（`workspace.go` 超 500 行、占位组、`server.go` 锚点空格），与本计划无关。P1–P3 已交付、无待执行 TODO；P4 非本计划。未 push、未部署、未重启。
 
 - [Worker 工作流创作网关接线](../superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md) — Plan 2026-12-09，Scope: G-WZ。用户要求 worker 在自己的项目里创建可直接运行的 workflow 并关联 task 启动。CLI 网关自指请求在 worker 上改为本地回放；create 按调用方项目补 `root_id`；发布动作推导与草稿快照读 `workflows.local.json`；worker 本地路径白名单补 `snapshot` / `patch/*`。定向 api 测试通过；未 push、未部署、未重启。
 
@@ -71,6 +69,8 @@ TODOs or baselines.
 
 - [PLAN_HISTORY.md](PLAN_HISTORY.md) — Completed/superseded execution records, including the entries moved out of this index on 2026-12-04.
 - [DEPLOY_HISTORY.md](DEPLOY_HISTORY.md) — Deployment and release history; the current deployment status is at the top.
+- [Router 自主任务管理：实施任务与验收](../superpowers/plans/2026-12-10-router-autonomous-task-management.md) — Plan 2026-12-10，Scope: G-XI / G-XJ / G-XK / G-XM。已完成并合入 main（`1f72ca19` / `4b2a768d` / `3adaf985` / `731c6139`）；T1–T4 定向测试与 `check-upstream` 实跑通过。最终状态由用户人工确认完成；证据门保留 handoff 自述未验证的 `needs_you` 历史。完整执行记录见 `PLAN_HISTORY.md`。
+- [Worker 本地工作流创作 + 主控持久化](../superpowers/plans/2026-12-07-worker-local-workflow-authoring.md) — Plan 2026-12-07，Scope: G-WJ / G-WK / G-WL。P1–P3 已完成并合入 main，三处缺陷修复测试通过；P4 非目标。完整执行记录见 `PLAN_HISTORY.md`。
 
 ## Plan rules
 
