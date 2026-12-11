@@ -23480,6 +23480,7 @@ groups:
       - server/internal/agent/acp/session.go
       - server/internal/agent/acp/process_model_mode.go
       - server/internal/api/usecase/session_agent_open.go
+      - docs/plans/2026-12-11-agy-effort-per-model.md
     tests:
       - server/internal/agent/acp/config_options_tiers_test.go
     anchors:
