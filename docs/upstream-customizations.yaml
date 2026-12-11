@@ -23511,6 +23511,7 @@ groups:
     why: "用户 2026-12-12 裁定彻底去掉发布审批，worker 必须能自由新建/修改/发布 workflow，不需要人工批准。合上游若恢复「全局/覆盖要批准」的两档判据，worker 会话又会卡在批准卡上。保留待批准卡的解析路径只为兼容历史遗留卡。"
     files:
       - server/internal/kanban/workflow_publish.go
+      - docs/plans/worker-workflow-open.md
     tests:
       - server/internal/kanban/workflow_publish_test.go
       - server/internal/kanban/router_workflow_publish_test.go
