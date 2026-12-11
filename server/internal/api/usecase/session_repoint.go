@@ -35,6 +35,10 @@ type RepointSessionOutput struct {
 	WorktreeCleared        bool   `json:"worktree_cleared"`
 }
 
+// ErrSessionAlreadyInTargetDir 表示会话的工作目录已经等于目标目录，搬移是 no-op。
+// 用户路径仍拿到原文错误；router 端口据此视作成功（目标已达成，不该让决策 failed）。
+var ErrSessionAlreadyInTargetDir = errors.New("会话已经在这个目录里")
+
 // RepointSession 把一个绑定了工作树的会话彻底搬回主 checkout：转录复制并换 id、
 // 落到主 slug 目录、解除 worktree 归属、游标推进到新转录末尾。
 //
@@ -146,8 +150,9 @@ func (s *Service) RepointSession(ctx context.Context, in RepointSessionInput) (R
 	}
 	// 已经在目标目录里就什么都不做。继续往下走会 fork 出一份新转录、换掉 agent session id、
 	// 清掉工作树归属 —— 全是副作用，而用户看到的目录一个字都没变。宁可直说。
+	// 哨兵让 router 端口把这当作 no-op 成功（目标已达成），用户路径仍拿原文提示。
 	if filepath.Clean(targetAbs) == filepath.Clean(currentDir) {
-		return out, fmt.Errorf("会话已经在这个目录里：%s", filepath.Clean(currentDir))
+		return out, fmt.Errorf("%w：%s", ErrSessionAlreadyInTargetDir, filepath.Clean(currentDir))
 	}
 
 	// 掐断活进程之前先做 harness 自己的预检。claude 要确认转录还在（RepointTranscript
