@@ -23507,7 +23507,7 @@ groups:
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YO
     title: "旧 `mindfs <rootid> -task` 委托统一网关，CLI/Web 共用 /api/tasks"
-    kind: refactor
+    kind: arch
     symptom: "同一条任务有两种 CLI 查询入口：新 `mindfs task get` 走 /local/api/agent/tasks 网关，旧 `<rootid> -task <n>` 另起一条 /api/tasks 直读；错误处理、root/节点解析与输出路径各写一份。"
     why: "产品决定（2026-12-12）：CLI 任务面板只保留一套入口。旧 `<rootid> -task` 必须委托 `mindfs task get` 的同一网关，网关本地回放与 Web 看板相同的 /api/tasks handler；直读只作为 `--addr` 直连且无本地令牌时的兜底。合上游后若丢失，CLI 会重新分叉，Web/CLI 的取数语义不再由同一契约钉住。"
     files:
