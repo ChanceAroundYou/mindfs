@@ -134,6 +134,14 @@ type Service struct {
 	// finishTurnDone 是「收尾回合跑完之后」的回调，由 api 层在装配时挂上。
 	// 见 worktree_finish.go 的 notifyFinishTurnOutcome。
 	finishTurnDone func(rootID, taskID string, succeeded bool)
+	// worktreeSessionsMover 把任务相关会话搬回主 checkout，由 api 层在装配时挂上。
+	//
+	// 为什么是回调而不是 kanban 自己搬：repoint 要 fork 转录、换 agent session id、
+	// 依赖 session manager 与 harness adapter，那些都在 api/usecase 一层。kanban 只认识
+	// 「目录已经被拆了，该搬了」这个事实，具体怎么搬由装配方决定。
+	//
+	// nil 时（单测、未装配）跳过搬移：清场本身仍然成立。
+	worktreeSessionsMover func(ctx context.Context, rootID, taskID, worktreePath string) (moved int, warnings []string)
 	// sessionRunningProbe 报某个会话此刻是不是在回复中，由 api 层在装配时挂上
 	// （StreamHub.IsSessionReplying）。
 	//
@@ -183,7 +191,7 @@ type Service struct {
 // finishToken 是一次收尾的锁凭证。见 acquireTaskFinish。
 type finishToken struct{}
 
-var errTaskFinishing = errors.New("该任务正在收尾 worktree，稍后再执行")
+var ErrTaskFinishing = errors.New("该任务正在收尾 worktree，稍后再执行")
 
 // ErrTaskSessionRunning 表示任务关联的会话此刻正在回复 —— 收尾必须等它停下。
 // 导出是因为 api 层要按它区分「agent 在动，什么都不做只回一句」和「其它拒绝（409）」。

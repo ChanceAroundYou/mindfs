@@ -208,8 +208,8 @@ func TestFinishTaskWorktreeRefusesASecondConcurrentFinish(t *testing.T) {
 	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
 	if _, err := svc.BeginFinishWorktree(context.Background(), BeginFinishInput{
 		RootID: root.ID, TaskID: taskID,
-	}); !errors.Is(err, errTaskFinishing) {
-		t.Fatalf("BeginFinishWorktree during finish = %v, want errTaskFinishing", err)
+	}); !errors.Is(err, ErrTaskFinishing) {
+		t.Fatalf("BeginFinishWorktree during finish = %v, want ErrTaskFinishing", err)
 	}
 
 	// 关键的一条：先完成的那个 release 不能放开锁。

@@ -33,6 +33,10 @@ type RepointSessionOutput struct {
 	AgentSessionID         string `json:"agent_session_id"`
 	TranscriptPath         string `json:"transcript_path"`
 	WorktreeCleared        bool   `json:"worktree_cleared"`
+	// AlreadyAtTarget 表示会话本来就在目标目录，这次是 no-op：没有任何副作用。
+	// 幂等是收尾与 Router 重试的前提 —— 调用方不该把「已经在原地」当失败，
+	// 否则一次多节点重放就会让整条决策失败。
+	AlreadyAtTarget bool `json:"already_at_target,omitempty"`
 }
 
 // RepointSession 把一个绑定了工作树的会话彻底搬回主 checkout：转录复制并换 id、
@@ -145,9 +149,15 @@ func (s *Service) RepointSession(ctx context.Context, in RepointSessionInput) (R
 		return out, errors.New("project root path unavailable")
 	}
 	// 已经在目标目录里就什么都不做。继续往下走会 fork 出一份新转录、换掉 agent session id、
-	// 清掉工作树归属 —— 全是副作用，而用户看到的目录一个字都没变。宁可直说。
+	// 清掉工作树归属 —— 全是副作用，而用户看到的目录一个字都没变。
+	//
+	// 返回成功而不是报错：收尾会自动重试搬移、Router 也可能重放同一条决策，而「已经在
+	// 原地」是目标态而不是失败。把 no-op 报成错误会让整条决策失败，问题反而没人处理。
 	if filepath.Clean(targetAbs) == filepath.Clean(currentDir) {
-		return out, fmt.Errorf("会话已经在这个目录里：%s", filepath.Clean(currentDir))
+		out.SessionKey = key
+		out.Agent = agentName
+		out.AlreadyAtTarget = true
+		return out, nil
 	}
 
 	// 掐断活进程之前先做 harness 自己的预检。claude 要确认转录还在（RepointTranscript

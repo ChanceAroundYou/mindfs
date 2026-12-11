@@ -89,6 +89,13 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 	// session.done 来源。如果先清再广播，清卡住时广播永远发不出去。
 	hub.broadcastSessionDone(rootID, sessionKey, requestID, pending.SilentCompletion)
 	hub.ClearSessionPending(sessionKey, turnID)
+	// 收尾回合撞上冲突时会停下来等人（提示词要求不输出完成标记）。用户把冲突解掉、
+	// 或无冲突地提交残留改动之后，下一轮对话结算时自动补做机械收尾 —— 不能再让用户
+	// 必须记得「再点一次收尾」。必须放在清 pending 之后：TaskBusy 读的就是这个活跃位，
+	// 提前调用会把这一轮误判成「agent 还在跑」而永远跳过。
+	if svc, err := s.GetKanbanService(); err == nil && svc != nil {
+		svc.ResumeBlockedWorktreeFinish(rootID, sessionKey)
+	}
 	// 回合结束时把 updated_at 推进到当前时刻并落库，避免刷新后回落到上一条消息的时间。
 	if manager, err := s.GetSessionManager(rootID); err == nil && manager != nil {
 		_ = manager.TouchUpdatedAt(context.Background(), sessionKey, time.Now())

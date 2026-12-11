@@ -174,3 +174,35 @@ func TestMigrateWorktreeUploadsKeepsExistingTargets(t *testing.T) {
 		t.Fatalf("target was overwritten: %q", got)
 	}
 }
+
+// 工具状态目录不是任务成品。
+//
+// 收尾回合把验收证据写进 .evidence/（未跟踪）。它一旦被算成「用户未提交改动」，
+// 合并成功后拆目录会被 git 拒绝，收尾在同一个闸门反复中止 —— 2026-12-11 现场
+// 连续 7 次。.claude/ .omc/ .mindfs/ 同理。
+func TestClassifyWorktreeRemoveBlockersIgnoresToolStateDirs(t *testing.T) {
+	main := newMainRepo(t)
+	wt := filepath.Join(main, ".worktree", "task-tools")
+	runTestGit(t, main, "worktree", "add", "-q", "-b", "task-tools", wt)
+	for _, dir := range []string{".claude", ".omc", ".evidence", ".mindfs"} {
+		writeTestFile(t, wt, filepath.Join(dir, "state.txt"), "state")
+	}
+
+	blockers, err := ClassifyWorktreeRemoveBlockers(context.Background(), wt)
+	if err != nil {
+		t.Fatalf("ClassifyWorktreeRemoveBlockers: %v", err)
+	}
+	if len(blockers.UserChanges) != 0 {
+		t.Fatalf("tool state dirs must not count as user changes, got %v", blockers.UserChanges)
+	}
+
+	// 用户真的留下的东西仍然要挡住拆除 —— 白名单不能宽到把成品也放过。
+	writeTestFile(t, wt, "note.txt", "uncommitted work")
+	blockers, err = ClassifyWorktreeRemoveBlockers(context.Background(), wt)
+	if err != nil {
+		t.Fatalf("ClassifyWorktreeRemoveBlockers: %v", err)
+	}
+	if len(blockers.UserChanges) != 1 || !strings.Contains(blockers.UserChanges[0], "note.txt") {
+		t.Fatalf("user changes = %v, want note.txt", blockers.UserChanges)
+	}
+}

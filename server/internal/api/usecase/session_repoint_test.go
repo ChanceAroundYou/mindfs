@@ -365,3 +365,40 @@ func rootfsRoot(t *testing.T, s Service) (string, string) {
 	}
 	return dir, root.ID
 }
+
+// 目标目录就是当前目录时必须 no-op 成功。
+//
+// 收尾会自动重试搬移、Router 也会重放同一条决策（2026-12-11 现场：一次
+// repoint_session 因为「已经在这个目录里」报错，整条决策变成 failed，本来该交给
+// agent 的问题反而没人处理）。幂等是调用方能安全重试的前提。
+func TestRepointSessionAtTargetIsNoop(t *testing.T) {
+	service, manager := newRepointService(t)
+	ctx := context.Background()
+	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "codex", Name: "N"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := manager.UpsertAgentBinding(ctx, session.AgentBinding{
+		SessionKey: created.Key, Agent: "codex", AgentSessionID: "codex-thread-noop",
+	}); err != nil {
+		t.Fatalf("bind codex: %v", err)
+	}
+
+	out, err := service.RepointSession(ctx, RepointSessionInput{RootID: "mindfs", Key: created.Key})
+	if err != nil {
+		t.Fatalf("repoint at target must be a no-op success, got error: %v", err)
+	}
+	if !out.AlreadyAtTarget {
+		t.Fatalf("out.AlreadyAtTarget = false, want true: %+v", out)
+	}
+	if out.SessionKey != created.Key || out.Agent != "codex" {
+		t.Fatalf("out = %+v, want session/agent echoed back", out)
+	}
+	binding, err := manager.FindAgentBinding(ctx, created.Key, "codex")
+	if err != nil {
+		t.Fatalf("find binding: %v", err)
+	}
+	if binding == nil || binding.AgentSessionID != "codex-thread-noop" {
+		t.Fatalf("binding = %+v, want unchanged agent session id", binding)
+	}
+}

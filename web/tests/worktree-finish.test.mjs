@@ -296,10 +296,12 @@ assert.doesNotMatch(
 // 换来的是必须补上「有 agent 段」这道门：收尾段继承上一段的 agent/模型，
 // 没有可继承的服务端会 409 —— 给一个必然失败的按钮比不给更糟。
 //
-// **收尾中也不拦截**（2026-10-05 用户要求）：按钮必须一直可点且幂等。agent 那半
-// 跑完却卡住时，再点一次让服务端直接做机械清场（后端按「分支是否已合进主干」分流，
-// 见 handleKanbanTaskBeginFinish）；换成转圈等于把唯一的出路藏起来，任务就此永远
-// 转下去 —— 用户实测的「收尾一直转、点不动、也结束不了」就是这个形状。
+// **收尾中也不拦截**（2026-10-05 用户要求）：按钮必须一直可点且幂等。
+// 点击后服务端按真实状态分流：agent 真的在回复 → 200 session_running（正常等待，
+// 什么都不做）；已经空闲 → 重新判定并直接补做机械清场。把按钮换成转圈等于把唯一的
+// 出路藏起来，任务就此永远转下去 —— 用户实测的「收尾一直转、点不动、也结束不了」
+// 就是这个形状。清场失败现在还会写 finish_teardown_failed 并由下一轮对话自动续跑，
+// 按钮仍是最后的手工逃生口。
 // 2026-11-22 起这项判据只写在 taskCardActions.ts（卡片与详情菜单同源），
 // 收尾动作本身仍由 hook 的 beginTaskFinishWorktree 发出。
 const cardActions = read("src/components/task/taskCardActions.ts");
@@ -407,6 +409,11 @@ assert.match(
   worktreeService,
   /plan\?: FinishPlan/,
   "begin-finish must return the plan so the UI can explain the decision",
+);
+assert.match(
+  worktreeService,
+  /payload\?\.report\?\.\[key\]/,
+  "begin-finish 409 nests conflict_files/dirty_files/user_changes under report; the parser must read both shapes or the file list is lost",
 );
 assert.match(
   read("src/app/realtimeWsHandlers.ts"),

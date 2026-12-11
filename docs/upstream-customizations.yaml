@@ -1250,6 +1250,7 @@ groups:
       - server/internal/kanban/service.go
       - server/internal/kanban/worktree_finish.go
       - server/internal/kanban/worktree_finish_turn.go
+      - server/internal/kanban/service_finish_outcome.go
       - server/internal/gitview/worktree_finish.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_tasks_finish_teardown.go
@@ -1266,6 +1267,7 @@ groups:
       - server/internal/kanban/worktree_finish_dispatch_test.go
       - server/internal/kanban/worktree_finish_test.go
       - server/internal/kanban/worktree_finish_guard_test.go
+      - server/internal/kanban/service_finish_outcome_test.go
       - server/internal/gitview/worktree_finish_test.go
       - server/internal/api/http_tasks_begin_finish_test.go
       - web/tests/worktree-badge.test.mjs
@@ -1274,6 +1276,9 @@ groups:
       - web/tests/task-board-view.test.mjs
     anchors:
       - server/internal/kanban/worktree_finish.go:func (s *Service) FinishTaskWorktree
+      - server/internal/kanban/service_finish_outcome.go:func (s *Service) RecordFinishOutcome
+      - server/internal/kanban/service_finish_outcome.go:func (s *Service) ResumeBlockedWorktreeFinish
+      - server/internal/api/appcontext_task_flags.go:svc.ResumeBlockedWorktreeFinish(rootID, sessionKey)
       - server/internal/kanban/worktree_finish_status.go:func (s *Service) PlanFinishWorktree
       - server/internal/kanban/worktree_finish_status.go:func (s *Service) TaskBusy
       - server/internal/kanban/worktree_finish_status.go:func (s *Service) TaskSessionRunning

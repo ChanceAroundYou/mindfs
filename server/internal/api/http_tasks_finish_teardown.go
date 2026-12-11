@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 
@@ -36,16 +37,12 @@ func (s *AppContext) FinishWorktreeAndRepoint(rootID, taskID string) FinishTeard
 		report.Error = err.Error()
 		return report
 	}
-	// 搬会话要在清场**之前**把 key 读出来：清场第 4 步 ClearWorktreeRefs 会清 worktree
-	// 归属。key 读不出来也不要紧 —— 那意味着没有会话可搬，清场照做，最后报一句。
 	detail, err := svc.GetTask(context.Background(), rootID, taskID)
-	var sessionKey string
 	alreadyFinished := false
 	if err == nil {
-		sessionKey = strings.TrimSpace(detail.Task.MainSessionKey)
 		// 「建过树、路径已清」= 清场第 4 步 ClearWorktreeRefs 已经跑过 —— 这次是重复
 		// 收尾。跳过清场（下层对空路径是严格报错的，那是为了守住「先清归属再拆目录」
-		// 的顺序不变量），但**仍然往下走搬会话**：会话可能还钉着那个已经不存在的目录。
+		// 的顺序不变量），但仍然要搬会话：会话可能还钉着那个已经不存在的目录。
 		alreadyFinished = detail.Task.CreateWorktree &&
 			detail.Task.WorktreeBuilt &&
 			strings.TrimSpace(detail.Task.WorktreePath) == ""
@@ -63,50 +60,111 @@ func (s *AppContext) FinishWorktreeAndRepoint(rootID, taskID string) FinishTeard
 		})
 		report.Result = &result
 		if finishErr != nil {
-			var conflict *kanban.FinishWorktreeConflict
-			if errors.As(finishErr, &conflict) {
-				report.ConflictFiles = conflict.ConflictFiles
-				report.Output = conflict.Output
+			if errors.Is(finishErr, kanban.ErrWorktreeAbsent) {
+				// 另一个收尾流程（回合结束后的自动续跑）刚清完归属：这次是幂等
+				// 重复，按已收尾处理，继续把还钉在旧目录上的会话搬走。
+				alreadyFinished = true
+				report.Result = nil
+				report.Note = "该任务已经收过尾，本次没有可清场的活"
+			} else if errors.Is(finishErr, kanban.ErrTaskFinishing) {
+				// 另一个收尾流程持有收尾权，它会在自己结束时落账。这里不能写结果，
+				// 否则会把对方尚未完成的收尾提前标成成功或失败。
+				report.Deferred = true
+				report.Note = "另一个收尾流程正在进行，结果由它落账"
+				return report
+			} else {
+				var conflict *kanban.FinishWorktreeConflict
+				if errors.As(finishErr, &conflict) {
+					report.ConflictFiles = conflict.ConflictFiles
+					report.Output = conflict.Output
+				}
+				var dirty *kanban.FinishWorktreeDirty
+				if errors.As(finishErr, &dirty) {
+					report.DirtyFiles = dirty.Files
+				}
+				var blocked *kanban.FinishWorktreeUserChanges
+				if errors.As(finishErr, &blocked) {
+					report.UserChanges = blocked.Files
+				}
+				report.Error = finishErr.Error()
+				// 清场失败（典型是 worktree 里有未提交改动、git 拒绝拆）时**不搬会话**：
+				// 目录还在、会话就该留在那儿，硬搬过去会让用户在一个还在变化的工作树上继续聊。
+				return report
 			}
-			var dirty *kanban.FinishWorktreeDirty
-			if errors.As(finishErr, &dirty) {
-				report.DirtyFiles = dirty.Files
-			}
-			var blocked *kanban.FinishWorktreeUserChanges
-			if errors.As(finishErr, &blocked) {
-				report.UserChanges = blocked.Files
-			}
-			report.Error = finishErr.Error()
-			// 清场失败（典型是 worktree 里有未提交改动、git 拒绝拆）时**不搬会话**：
-			// 目录还在、会话就该留在那儿，硬搬过去会让用户在一个还在变化的工作树上继续聊。
-			return report
 		}
-		if result.ReferenceReleased {
-			// 共享 worktree 只解绑、没拆目录，会话不必搬：搬移的用途是救那些 cwd
-			// 已经消失的会话，而这里目录还活着、兄弟任务正在里面干活。硬搬只会把
-			// 还在用的那棵树的上下文拆散到主 slug 去。
-			report.SessionNote = "worktree 仍被其它任务使用，会话留在原处"
+		if !alreadyFinished {
+			if result.ReferenceReleased {
+				// 共享 worktree 只解绑、没拆目录，会话不必搬：搬移的用途是救那些 cwd
+				// 已经消失的会话，而这里目录还活着、兄弟任务正在里面干活。
+				report.SessionNote = "worktree 仍被其它任务使用，会话留在原处"
+				return report
+			}
+			// 清场内部已经通过 worktreeSessionsMover 搬过会话（覆盖自动 / Router /
+			// 直接接口 / 回合四条路径），这里只把结果翻译给前端。
+			report.SessionWarning = strings.Join(result.SessionWarnings, "；")
+			if result.SessionsMoved > 0 {
+				report.SessionNote = fmt.Sprintf("已把 %d 个相关会话搬回主 checkout", result.SessionsMoved)
+			}
 			return report
 		}
 	}
 
-	// ── 搬会话 ──
-	// 没有会话、或会话本来就不在 worktree 上：都不是错误。重复收尾必然走到这里。
-	if sessionKey == "" {
-		report.SessionNote = "该任务没有绑定会话，无需搬移"
-		return report
-	}
-	uc := &usecase.Service{Registry: s}
-	if _, repointErr := uc.RepointSession(context.Background(), usecase.RepointSessionInput{
-		RootID: rootID,
-		Key:    sessionKey,
-	}); repointErr != nil {
-		// 搬不动会话**不**回滚已经完成的清场：活已经合进主干、目录已经拆掉了，
-		// 这时把会话搬回去是锦上添花，搬不过去也不该把成果变成错误。
-		// 提示用户就行 —— 转录还在原处，可以单独再试一次 repoint。
-		report.SessionWarning = repointErr.Error()
+	// ── 搬会话（重复收尾） ──
+	moved, warnings := s.moveTaskSessionsAfterWorktreeFinish(context.Background(), rootID, taskID, "")
+	report.SessionWarning = strings.Join(warnings, "；")
+	switch {
+	case moved > 0:
+		report.SessionNote = fmt.Sprintf("已把 %d 个相关会话搬回主 checkout", moved)
+	case report.SessionWarning == "":
+		report.SessionNote = "该任务没有需要搬移的会话"
 	}
 	return report
+}
+
+// moveTaskSessionsAfterWorktreeFinish 把任务相关会话搬回主 checkout。
+//
+// 只在清场成功后调用（或重复收尾时补搬）：目录已经删了，会话再留在那里就是死 cwd。
+// 枚举用 TaskStore.TaskRelatedSessionKeys（主会话 + Run 会话 + 节点会话 + 活动会话），
+// 不在这里重新拼一套 —— 那正是以前「只搬主会话、workflow 节点会话全指向已删目录」
+// 的来源。
+//
+// 单个会话搬不动只记 warning，不阻断：代码已经合进主干、目录已经拆掉，这时把一次
+// 成功的收尾报成失败是更坏的结果。
+func (s *AppContext) moveTaskSessionsAfterWorktreeFinish(ctx context.Context, rootID, taskID, worktreePath string) (int, []string) {
+	svc, err := s.GetKanbanService()
+	if err != nil {
+		return 0, []string{"搬移会话失败：" + err.Error()}
+	}
+	store, err := svc.TaskStoreForRoot(rootID)
+	if err != nil {
+		return 0, []string{"搬移会话失败：" + err.Error()}
+	}
+	keys, err := store.TaskRelatedSessionKeys(ctx, taskID)
+	if err != nil {
+		return 0, []string{"读取相关会话失败：" + err.Error()}
+	}
+	uc := &usecase.Service{Registry: s}
+	moved := 0
+	var warnings []string
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		out, repointErr := uc.RepointSession(ctx, usecase.RepointSessionInput{RootID: rootID, Key: key})
+		if repointErr != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %v", key, repointErr))
+			continue
+		}
+		if !out.AlreadyAtTarget {
+			moved++
+		}
+	}
+	if len(warnings) > 0 {
+		log.Printf("[kanban/finish] moved %d/%d sessions back from %s root=%s task=%s warnings=%d",
+			moved, len(keys), worktreePath, rootID, taskID, len(warnings))
+	}
+	return moved, warnings
 }
 
 // FinishTeardownReport 是收尾段跑完之后清场的结果。
@@ -131,6 +189,9 @@ type FinishTeardownReport struct {
 	// SessionNote / SessionWarning 是搬会话的结果说明。Warning 不阻断清场。
 	SessionNote    string `json:"session_note,omitempty"`
 	SessionWarning string `json:"session_warning,omitempty"`
+	// Deferred = 另一个收尾流程持有收尾权，结果由它落账。此时本报告只是中间态，
+	// 不能拿 Error=="" 去写成功事件。
+	Deferred bool `json:"-"`
 }
 
 // BroadcastTaskFinishTeardown 把清场结论播给前端。
@@ -234,6 +295,9 @@ func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
 	if svc == nil {
 		return
 	}
+	// 清场成功后把会话搬回主 checkout。挂在 Service 上而不是某条 HTTP 路径上：
+	// 自动收尾、Router 收尾、直接收尾接口都走 FinishTaskWorktree，只有这里能全覆盖。
+	svc.SetWorktreeSessionsMover(s.moveTaskSessionsAfterWorktreeFinish)
 	svc.SetFinishTurnDone(func(rootID, taskID string, succeeded bool) {
 		if !succeeded {
 			// 受阻 / 静默：什么都不做，让任务停在待审核等人处理。
@@ -250,6 +314,8 @@ func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
 		// 一次「已完成 / 出错了」的反馈。
 		s.BroadcastTaskFinishTeardown(rootID, report)
 		switch {
+		case report.Deferred:
+			log.Printf("[kanban/finish] teardown deferred to the other finish flow root=%s task=%s", rootID, taskID)
 		case report.Error != "":
 			log.Printf("[kanban/finish] teardown failed root=%s task=%s err=%s", rootID, taskID, report.Error)
 		case report.SessionWarning != "":
@@ -257,6 +323,13 @@ func (s *AppContext) WireFinishTeardown(svc *kanban.Service) {
 				rootID, taskID, report.SessionWarning)
 		default:
 			log.Printf("[kanban/finish] teardown done root=%s task=%s", rootID, taskID)
+		}
+		// 收尾第二段（机械清场）此刻才真正结束，成败在这里落账。回合成功时
+		// runFinishTurn **不**写 finish_finished，就是为了等这一行：
+		// 清场失败必须回退到 waiting_user + finish_teardown_failed，不能显示「已完成」。
+		// Deferred = 结果由另一个收尾流程落账，这里写会把尚未完成的收尾提前标成成功。
+		if !report.Deferred {
+			svc.RecordFinishOutcome(context.Background(), rootID, taskID, report.Error == "", report.Error)
 		}
 	})
 }
