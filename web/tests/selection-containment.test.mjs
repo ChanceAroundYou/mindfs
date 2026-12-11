@@ -160,6 +160,24 @@ test("两端都在容器外：不属于本容器，一律不碰", () => {
   assert.equal(selection.calls.removed, 0);
 });
 
+test("全选整页且手势从正文发起：两端虽在容器外也拉回整个容器", () => {
+  const first = textNode("第一段");
+  const last = textNode("最后一段");
+  const root = rootWithOwnerDocument(elementNode([first, elementNode([last])]));
+  const outer = elementNode([root]);
+  // 原生「全选」：start 落在正文之前的标题、end 落到正文之后的输入框。
+  const range = new FakeRange(textNode("页面标题"), 0, textNode("输入框"), 3);
+  range.commonAncestorOverride = outer;
+  const selection = fakeSelection(range);
+
+  assert.equal(clampSelectionToRoot(root, selection, { claimCoversRoot: true }), true);
+  const next = selection.calls.added[0];
+  assert.equal(next.startContainer, first);
+  assert.equal(next.startOffset, 0);
+  assert.equal(next.endContainer, last);
+  assert.equal(next.endOffset, 4);
+});
+
 test("折叠选区、空选区、空容器都不动手", () => {
   const a = textNode("第一段");
   const root = rootWithOwnerDocument(elementNode([a]));
@@ -168,10 +186,11 @@ test("折叠选区、空选区、空容器都不动手", () => {
   assert.equal(clampSelectionToRoot(null, fakeSelection(new FakeRange(a, 0, a, 1))), false);
 });
 
-test("会话正文与面板正文都挂上了选区钳制，标题栏不可选", () => {
+test("会话正文、面板正文与文件正文都挂上了选区钳制，标题栏不可选", () => {
   const viewer = rawReadFileSync(new URL("../src/components/session/SessionViewer.tsx", import.meta.url), "utf8");
   const header = rawReadFileSync(new URL("../src/components/session/SessionViewerHeader.tsx", import.meta.url), "utf8");
   const panel = rawReadFileSync(new URL("../src/components/shell/PanelShell.tsx", import.meta.url), "utf8");
+  const fileViewer = rawReadFileSync(new URL("../src/components/file/FileViewer.tsx", import.meta.url), "utf8");
   const hook = rawReadFileSync(new URL("../src/hooks/useSelectionContainment.ts", import.meta.url), "utf8");
 
   // 会话滚动容器与面板正文各自钳制自己的选区；多视图并存时互不抢。
@@ -180,6 +199,11 @@ test("会话正文与面板正文都挂上了选区钳制，标题栏不可选",
   assert.match(viewer, /userSelect: "text"/);
   assert.match(panel, /useSelectionContainment\(bodyRef\)/);
   assert.match(panel, /<div ref=\{bodyRef\} className="mindfs-panel-body"/);
+
+  // 文件正文（Markdown 文档壳 / 代码 <code>）也钳制：全选只覆盖文件内容。
+  assert.match(fileViewer, /import \{ useSelectionContainment \} from "\.\.\/\.\.\/hooks\/useSelectionContainment"/);
+  assert.match(fileViewer, /const selectionRootRef = usesMarkdownViewer \? contentRootRef : codeContentRef/);
+  assert.match(fileViewer, /useSelectionContainment\(selectionRootRef\)/);
 
   // 标题栏里**一处** user-select:none 都不能有：只要拖选路径上有不可选区域，
   // Chromium 在「向上拖选 + 自动滚动」时会静默清空整个选区（实测 582 字 → 0，
@@ -190,7 +214,9 @@ test("会话正文与面板正文都挂上了选区钳制，标题栏不可选",
   // 监听挂在 document 的 selectionchange 上，卸载时摘掉。
   assert.match(hook, /document\.addEventListener\("selectionchange", clampSelection\)/);
   assert.match(hook, /document\.removeEventListener\("selectionchange", clampSelection\)/);
-  assert.match(hook, /clampSelectionToRoot\(ref\.current, document\.getSelection\(\)\)/);
+  assert.match(hook, /clampSelectionToRoot\(ref\.current, document\.getSelection\(\), \{ claimCoversRoot: downInsideRoot \}\)/);
+  // 原生全选没有新的 pointerdown，只能按手势起点是否在本容器内判断它是否由正文发起。
+  assert.match(hook, /downInsideRoot = !!root && !!target && root\.contains\(target\)/);
   // 拖选进行中不改写选区（会与浏览器的拖选状态打架，实测最终选区被清空）。
   assert.match(hook, /if \(pointerDown\) return;/);
   assert.match(hook, /document\.addEventListener\("pointerup", handlePointerRelease, true\)/);

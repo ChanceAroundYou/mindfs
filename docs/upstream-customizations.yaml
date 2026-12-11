@@ -8980,8 +8980,8 @@ groups:
   - id: G-MA
     title: 拖选复制正文时选区不越出聊天区（抬手时把越界选区钳制回正文）
     kind: fix
-    symptom: "长会话里向下滚动后再拖选正文，选区会沿着自动滚动一路扩到会话标题栏：标题、header 和上方全部正文一起被选中，用户只想复制一段正文，复制出来却是整篇。"
-    why: "用户 2026-11-17 要求「复制正文只会选中聊天正文，不会跳出去」。必须保留：① 越界选区由 `clampSelectionToRoot` 在抬手时拉回容器边界：一端在正文内、另一端被拖到正文外就改写到容器边界，不依赖每个 chrome 都记得配样式；② 正文容器显式 `user-select: text`；③ 拖选进行中不改写选区（浏览器每次 mousemove 都会把末端重新放到指针位置，这时改选区会互相打架、实测最终选区被清空），只在 `pointerup`/`pointercancel`/`blur` 与**非拖选**的 `selectionchange` 上收紧；④ 两端都在容器外（侧栏里选会话名之类）一律不碰，多个会话视图并存时不互相抢选区；⑤ 会话滚动容器与面板正文各挂各的 ref，互不干扰；⑥ **标题栏里一处 `user-select: none` 都不能有**——2026-11-17 实测：拖选路径上有不可选区域时，Chromium 在「向上拖选 + 自动滚动」中会静默清空整个选区（最后一次 mousemove 还有 582 字，抬手时已是 0，且不发 selectionchange；`e2e/live/selection_scope.py` 判据从「标题栏不可选」改回「松手后选区仍在正文里」就是这条）。代价是拖选过程中标题可能短暂高亮，松手后选区与复制结果只剩正文。"
+    symptom: "长会话里向下滚动后再拖选正文，选区会沿着自动滚动一路扩到会话标题栏：标题、header 和上方全部正文一起被选中，用户只想复制一段正文，复制出来却是整篇；原生「全选」（Android 长按 → 全选、桌面 Ctrl+A）还会把页面标题、下方输入框、侧栏等区域外元素一起选中。"
+    why: "用户 2026-11-17 要求「复制正文只会选中聊天正文，不会跳出去」。必须保留：① 越界选区由 `clampSelectionToRoot` 在抬手时拉回容器边界：一端在正文内、另一端被拖到正文外就改写到容器边界，不依赖每个 chrome 都记得配样式；② 正文容器显式 `user-select: text`；③ 拖选进行中不改写选区（浏览器每次 mousemove 都会把末端重新放到指针位置，这时改选区会互相打架、实测最终选区被清空），只在 `pointerup`/`pointercancel`/`blur` 与**非拖选**的 `selectionchange` 上收紧；④ 两端都在容器外时默认视为别处发起的选区（侧栏里选会话名之类）不碰；⑤ 会话滚动容器与面板正文各挂各的 ref，互不干扰；⑥ **标题栏里一处 `user-select: none` 都不能有**——2026-11-17 实测：拖选路径上有不可选区域时，Chromium 在「向上拖选 + 自动滚动」中会静默清空整个选区（最后一次 mousemove 还有 582 字，抬手时已是 0，且不发 selectionchange；`e2e/live/selection_scope.py` 判据从「标题栏不可选」改回「松手后选区仍在正文里」就是这条）。代价是拖选过程中标题可能短暂高亮，松手后选区与复制结果只剩正文。⑦ 例外是原生「全选」：它把区间落成整个文档的起止，两端都在正文外，但实际覆盖了正文，必须拉回而非放行。`useSelectionContainment` 记手势起点是否落在容器内，`clampSelectionToRoot` 据此用 `claimCoversRoot` 认领整页选区（2026-12-11，Android 长按全选尤其明显）；起点在别处时仍不碰。"
     boundary: "只改前端选区行为（抓选区钳制 + 正文可选样式）；不改消息渲染、时间线虚拟化、滚动跟随与分页、复制按钮与「复制整段」入口，也不改拖选时的浏览器自动滚动（向上拖到容器外仍会滚到更早的消息，这是用户选定的范围）。"
     files:
       - web/src/shared/selectionClamp.ts
@@ -8989,19 +8989,23 @@ groups:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/SessionViewerHeader.tsx
       - web/src/components/shell/PanelShell.tsx
+      - web/src/components/file/FileViewer.tsx
       - web/tests/selection-containment.test.mjs
       - e2e/live/selection_scope.py
     tests:
       - web/tests/selection-containment.test.mjs
       - e2e/live/selection_scope.py
     anchors:
-      - 'web/src/shared/selectionClamp.ts:export function clampSelectionToRoot(root: Element | null, selection: Selection | null): boolean {'
-      - 'web/src/shared/selectionClamp.ts:if (startInside === endInside) return false;'
+      - 'web/src/shared/selectionClamp.ts:export function clampSelectionToRoot('
+      - 'web/src/shared/selectionClamp.ts:if (!startInside && !endInside) {'
+      - 'web/src/shared/selectionClamp.ts:if (!options.claimCoversRoot) return false;'
       - 'web/src/hooks/useSelectionContainment.ts:document.addEventListener("selectionchange", clampSelection);'
       - 'web/src/hooks/useSelectionContainment.ts:if (pointerDown) return;'
+      - 'web/src/hooks/useSelectionContainment.ts:downInsideRoot = !!root && !!target && root.contains(target);'
       - 'web/src/components/session/SessionViewer.tsx:useSelectionContainment(scrollRef);'
       - 'web/src/components/session/SessionViewerHeader.tsx:CUSTOM(G-MA)：标题栏**不要**设 user-select:none'
       - 'web/src/components/shell/PanelShell.tsx:useSelectionContainment(bodyRef);'
+      - 'web/src/components/file/FileViewer.tsx:useSelectionContainment(selectionRootRef);'
       - 'e2e/live/selection_scope.py:def main() -> int:'
 
   # ── 共享主树多任务并行（默认开 + 总开关） ─────────────────────────────
