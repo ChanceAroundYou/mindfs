@@ -420,15 +420,11 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 		decision.Actions = actions
 		rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
 		now(RouterDecisionRejected, errText)
-		// 用户留言回合有旧路径可回落：FallbackRoute 按那条留言重新路由。
-		// 其它触发（没有 Event 的运行期 kind，正常生产都带 Event 走 finishCoordinateEventTurn）
-		// 没有「那条留言」可回落，整轮拒掉会让模型写下的结论一起消失；正常运行期事件
-		// 回合的同一处理见 finishCoordinateEventTurn。
-		if shouldSalvageRejectedTurn(decision) {
-			rs.salvageRejectedTurnText(ctx, decision, actions, errText)
-			return
-		}
-		rs.fallbackRoute(ctx, decision)
+		// 被拒回合不再回落旧路径：fallback 会按留言文本让 recommender 另挑
+		// 一张已发布 workflow，用户明确的选择会被静默替换。保留模型已写下的
+		// 纯文本结论，并把占位回复标成失败，让「这一轮没执行」可见。
+		rs.salvageRejectedTurnText(ctx, decision, actions, errText)
+		rs.failRoutePlaceholder(ctx, decision, "Router 拒绝了这一轮决策，未执行")
 		return
 	}
 	if updateErr := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionApplying, actions, decision.RouterSessionKey, RouterAgreementNoRouter, "",

@@ -13,8 +13,28 @@ import (
 // their live turns, then marks them cancelled while they are still open. Doing
 // the marking before the driver context is cancelled is deliberate: a finishing
 // callback must lose the CAS and preserve the operator's terminal state.
+// Run-level cancellation also closes waiting_user rows: parking on an
+// approval/question must not survive a whole-run stop.
 func (s *Service) cancelOpenWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
-	open, err := store.ListOpenWorkflowNodeRuns(ctx, runID)
+	return s.cancelWorkflowNodeRuns(ctx, rootID, store, runID, reason, true)
+}
+
+// cancelOpenAgentWorkflowNodeRuns is the operator Complete/Fail variant: it
+// stops queued/running agent turns but leaves an undecided human gate as
+// historical waiting_user evidence. Completing a task must not rewrite the
+// record of what was still awaiting a human decision.
+func (s *Service) cancelOpenAgentWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
+	return s.cancelWorkflowNodeRuns(ctx, rootID, store, runID, reason, false)
+}
+
+func (s *Service) cancelWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string, includeWaitingUser bool) error {
+	var open []NodeRun
+	var err error
+	if includeWaitingUser {
+		open, err = store.ListCancellableWorkflowNodeRuns(ctx, runID)
+	} else {
+		open, err = store.ListOpenWorkflowNodeRuns(ctx, runID)
+	}
 	if err != nil {
 		return err
 	}

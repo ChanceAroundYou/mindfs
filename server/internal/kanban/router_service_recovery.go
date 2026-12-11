@@ -18,8 +18,9 @@ import (
 // {"status":"recorded"} —— 已经发生的决定被整轮丢弃，用户什么也看不到，旧路径
 // 还另起了一条 Run。写工具返回 recorded 就是已发生的事实，后置失败不能把它抹掉。
 
-// finishTurnFailure 是 runRouterTurn 的错误分支：先尝试救回已记录的动作，救不
-// 回来才回落旧路径；超时（且是真正执行这一轮的模式）还要留一条可见告知。
+// finishTurnFailure 是 runRouterTurn 的错误分支：先尝试救回已记录的动作，
+// 救不回来才回落旧路径；超时不再回落 —— 回合已经失败，再让旧路径按留言文本
+// 挑一张 workflow 起跑，等于把一次超时换成一次无人确认的执行。
 func (rs *RouterService) finishTurnFailure(
 	ctx context.Context,
 	config RouterConfig,
@@ -36,12 +37,13 @@ func (rs *RouterService) finishTurnFailure(
 	if routeMode && len(actions) > 0 && rs.salvageRouteActions(config, decision, brief, actions, cause, started) {
 		return
 	}
-	rs.finishFallback(ctx, decision, started, cause, routeMode)
-	// 只有超时需要额外告知：其它失败本来就会回落成一条旧路径回复，再插一行系统
-	// 消息只是噪声。空回合（显式无决策）同理。
 	if routeMode && isRouterTurnTimeout(cause) {
-		rs.notifyRouterTurnTimeout(config, decision, len(actions))
+		rs.finishFallback(ctx, decision, started, cause, false)
+		rs.notifyRouterTurnTimeout(config, decision, 0)
+		rs.failRoutePlaceholder(ctx, decision, "Router 回合超时，这一轮没有执行")
+		return
 	}
+	rs.finishFallback(ctx, decision, started, cause, routeMode)
 }
 
 // salvageRouteActions 把回合失败前已经记录的动作按正常 route 路径应用。
@@ -104,6 +106,23 @@ func (rs *RouterService) salvageRouteActions(
 	return true
 }
 
+// failRoutePlaceholder settles the pending user-message placeholder when a turn
+// ends without applying actions. Without it a rejected or timed-out turn leaves
+// a "thinking" row that never finishes.
+func (rs *RouterService) failRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) {
+	if rs == nil || rs.service == nil || decision == nil {
+		return
+	}
+	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
+	if err != nil {
+		log.Printf("[router] placeholder.fail.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
+		return
+	}
+	if err := svc.failUnusedRoutePlaceholder(ctx, decision, reason); err != nil {
+		log.Printf("[router] placeholder.fail.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
+	}
+}
+
 // notifyRouterTurnTimeout 写一条用户可见的系统行：调度回合超时了。
 //
 // 没有这一行，线上表现只是「90 秒后突然出现一条旧路径回复」，用户无法分辨是
@@ -126,7 +145,7 @@ func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *
 	if salvaged > 0 {
 		body = fmt.Sprintf("调度回合超过 %d 秒未完成，已保留并执行此前记录的 %d 个动作；其余决策未能执行。", seconds, salvaged)
 	} else {
-		body = fmt.Sprintf("调度回合超过 %d 秒未完成，这条留言已改由原执行路径继续处理。", seconds)
+		body = fmt.Sprintf("调度回合超过 %d 秒未完成；这一轮没有自动改走其它 workflow，请重新发送或明确选择要执行的内容。", seconds)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -138,7 +157,7 @@ func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *
 		Author: "system",
 		Role:   "system",
 		Status: ActivityStatusCompleted,
-		// 超时但已由原路径继续，属于降级不是失败：标 warning。
+		// 超时且没有自动改走其它路径：这一轮就是失败，标 warning 提醒用户重发。
 		Severity: ActivitySeverityWarning,
 		Body:     body,
 	}
@@ -164,8 +183,9 @@ func isRouterTurnTimeout(err error) bool {
 	return strings.Contains(err.Error(), "deadline exceeded")
 }
 
-// fallbackRoute 在 Router 不可用/拒绝时把这一轮交回旧路径。占位回复复用，
-// 不新增一条；旧路径的失败会写回占位回复。
+// fallbackRoute 只在 Router 完全不可用时把这一轮交回旧路径。被拒或超时的回合
+// 不走这里：那条路会按留言文本让 recommender 另挑 workflow，静默替换用户的
+// 明确选择。占位回复复用，不新增一条；旧路径的失败会写回占位回复。
 func (rs *RouterService) fallbackRoute(ctx context.Context, decision *RouterDecision) {
 	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
 	if err != nil {

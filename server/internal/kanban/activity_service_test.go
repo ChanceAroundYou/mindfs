@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -217,6 +218,20 @@ func TestActivityService_CreateUserActivity_SpecifiedByWorkflowID(t *testing.T) 
 	}
 	if agentAct.Status != ActivityStatusPending {
 		t.Fatalf("agent status = %q, want pending with a persisted run", agentAct.Status)
+	}
+}
+
+func TestResolveRouteWorkflowVersionRejectsMissingSpecifiedVersion(t *testing.T) {
+	f := setupActivityService(t)
+	task := Task{ID: "task-1", RootID: f.root.ID}
+
+	_, err := f.service.resolveRouteWorkflowVersion(context.Background(), task, RouterAction{
+		Kind:       RouterActionRunWorkflow,
+		WorkflowID: "workflow-feature",
+		VersionID:  "workflow-feature:v9",
+	})
+	if !errors.Is(err, ErrVersionNotFound) {
+		t.Fatalf("err = %v, want ErrVersionNotFound; an explicit missing version must not fall back to latest", err)
 	}
 }
 

@@ -123,7 +123,7 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	}
 }
 
-func TestRouterRouteTimeoutWithoutActionsNotifiesAndFallsBack(t *testing.T) {
+func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{cause: wrappedDeadline()})
 	ctx := context.Background()
@@ -133,22 +133,21 @@ func TestRouterRouteTimeoutWithoutActionsNotifiesAndFallsBack(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.waitDecision(t, RouterDecisionFallback)
-	var runs []*WorkflowRun
-	waitForCondition(t, func() bool {
-		runs = f.runs(t)
-		return len(runs) == 1
-	})
-	act := f.reloadActivity(t, placeholder.ID)
-	if act.RunID != runs[0].ID {
-		t.Fatalf("fallback must reuse the placeholder: run id %q want %q", act.RunID, runs[0].ID)
+	// 超时不再把留言交给旧路径按文本挑 workflow；这条留言明确失败，等人重发。
+	time.Sleep(100 * time.Millisecond)
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("timed-out turn must not fall back to a run: %#v", runs)
 	}
 	notice := waitTimeoutNotice(t, f, ctx)
-	if !strings.Contains(notice.Body, "已改由原执行路径") {
-		t.Fatalf("notice body = %q, want to say the legacy path took over", notice.Body)
+	if !strings.Contains(notice.Body, "没有自动改走") {
+		t.Fatalf("notice body = %q, want it to say no legacy workflow was started", notice.Body)
 	}
-	// 回落分发是异步的；不等它收尾，TempDir 清理会和驱动写库赛跑成偶发失败。
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	act := f.reloadActivity(t, placeholder.ID)
+	if act.Status != ActivityStatusFailed {
+		t.Fatalf("placeholder status = %q, want failed", act.Status)
+	}
+	if !strings.Contains(act.Summary, "超时") {
+		t.Fatalf("placeholder summary = %q, want the timeout reason", act.Summary)
 	}
 }
 

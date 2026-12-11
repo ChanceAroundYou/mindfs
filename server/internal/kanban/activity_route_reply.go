@@ -196,9 +196,13 @@ func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task 
 		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
 	}
 	if id := strings.TrimSpace(action.VersionID); id != "" {
-		if version, err := s.workflows.GetVersion(ctx, id); err == nil {
-			return version, nil
+		// 显式版本是精确引用：找不到就是失败，不能退到 workflow 的最新版 ——
+		// 那会把用户/Router 指定的旧版本静默换掉。
+		version, err := s.getVersionInOrder(ctx, id)
+		if err != nil {
+			return WorkflowVersion{}, ErrVersionNotFound
 		}
+		return version, nil
 	}
 	workflowID := strings.TrimSpace(action.WorkflowID)
 	if workflowID == "" {

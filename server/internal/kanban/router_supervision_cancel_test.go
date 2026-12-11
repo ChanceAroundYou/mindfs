@@ -77,6 +77,43 @@ func TestSupervisionCancelRunParksTaskAtWaitingUser(t *testing.T) {
 	}
 }
 
+// cancel_run 是整轮收口：停在 waiting_user 的节点也必须一起关掉，否则
+// 校验按 OpenNodes 放行、执行却只取消 queued/running，任务会停在半取消状态。
+func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
+	f := stalledRunFixture(t, RouterSupervisionOn)
+	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunRunning, "gate-1": NodeRunWaitingUser})
+	f.addNodeRun(t, NodeRun{
+		ID: "nr-gate", RunID: "run-1", NodeID: "gate-1", Attempt: 1,
+		Status: NodeRunWaitingUser, StartedAt: time.Now().Add(-time.Minute),
+	})
+	f.agent.calls = []scriptedRouterCall{{
+		tool: "router_cancel_run",
+		args: map[string]any{"reason": "整轮停止，审批节点也不再等待"},
+	}}
+	ev := f.runStalledEvent(t, "cancel-run-with-gate")
+	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatalf("ConsumeRouterEvents: %v", err)
+	}
+	f.waitEvent(t, ev.ID, RouterEventDone)
+
+	run := f.runByID(t, "run-1")
+	if run == nil {
+		t.Fatal("run missing after cancel_run")
+	}
+	if state := run.NodeStates["gate-1"]; state != NodeRunCancelled {
+		t.Fatalf("run projection gate-1 = %q, want cancelled", state)
+	}
+	nodes, err := f.store.ListWorkflowNodeRuns(context.Background(), "run-1")
+	if err != nil {
+		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+	}
+	for _, nr := range nodes {
+		if nr.ID == "nr-gate" && nr.Status != NodeRunCancelled {
+			t.Fatalf("waiting_user node run = %q, want cancelled", nr.Status)
+		}
+	}
+}
+
 // 行为：审批等待中的 gate 节点不允许被 cancel_node 收掉 —— 用户裁定「不自动取消
 // 等待审批的节点」，审批只能由人批准或驳回。
 func TestSupervisionRefusesCancelOfGateWaitingNode(t *testing.T) {

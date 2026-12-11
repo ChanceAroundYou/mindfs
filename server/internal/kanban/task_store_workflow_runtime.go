@@ -49,7 +49,34 @@ func (s *TaskStore) ListOpenWorkflowNodeRuns(ctx context.Context, runID string) 
 	return out, rows.Err()
 }
 
-func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, to, eventType string, payload map[string]any, resetStart bool) (bool, error) {
+// ListCancellableWorkflowNodeRuns includes waiting_user rows. cancel_run closes
+// the whole run, so a node parked on an approval/question must become cancelled
+// together with queued/running rows. Single-node cancel still refuses
+// waiting_user in CancelWorkflowNodeForRouter; only run-level cancellation
+// widens the set.
+func (s *TaskStore) ListCancellableWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND status IN (?,?,?) ORDER BY created_at,id`,
+		runID, NodeRunQueued, NodeRunRunning, NodeRunWaitingUser)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NodeRun{}
+	for rows.Next() {
+		n, err := scanWorkflowNodeRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *n)
+	}
+	return out, rows.Err()
+}
+
+func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, from []string, to, eventType string, payload map[string]any, resetStart bool) (bool, error) {
+	if len(from) == 0 {
+		return false, errors.New("workflow node transition requires a source status")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -68,12 +95,12 @@ func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, to
 	var res sql.Result
 	if resetStart {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status=?, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
-			to, outputJSON, stamp, n.ID, NodeRunQueued, NodeRunRunning)
+			`UPDATE workflow_node_runs SET status=?, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			append([]any{to, outputJSON, stamp, n.ID}, statusArgs(from)...)...)
 	} else {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
-			to, stamp, outputJSON, stamp, n.ID, NodeRunQueued, NodeRunRunning)
+			`UPDATE workflow_node_runs SET status=?, finished_at=?, output_json=?, updated_at=? WHERE id=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			append([]any{to, stamp, outputJSON, stamp, n.ID}, statusArgs(from)...)...)
 	}
 	if err != nil {
 		return false, err
@@ -97,22 +124,39 @@ func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, to
 	return true, nil
 }
 
+func sqlPlaceholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+var (
+	activeNodeRunStatuses      = []string{NodeRunQueued, NodeRunRunning}
+	cancellableNodeRunStatuses = []string{NodeRunQueued, NodeRunRunning, NodeRunWaitingUser}
+)
+
+func statusArgs(statuses []string) []any {
+	out := make([]any, len(statuses))
+	for i, status := range statuses {
+		out[i] = status
+	}
+	return out
+}
+
 // RequeueWorkflowNodeRun is only for evidence-backed restart (queued-not-sent
 // or a running row whose session is known resumable). It keeps the session
 // binding and attempt identity; the original claim/start events stay in the
 // ledger, so the retry is auditable.
 func (s *TaskStore) RequeueWorkflowNodeRun(ctx context.Context, n NodeRun, reason string) (bool, error) {
-	return s.transitionWorkflowNodeRun(ctx, n, NodeRunQueued, WorkflowEventNodeRequeued,
+	return s.transitionWorkflowNodeRun(ctx, n, activeNodeRunStatuses, NodeRunQueued, WorkflowEventNodeRequeued,
 		map[string]any{"reason": reason}, true)
 }
 
 func (s *TaskStore) CancelWorkflowNodeRun(ctx context.Context, n NodeRun, reason string) (bool, error) {
-	return s.transitionWorkflowNodeRun(ctx, n, NodeRunCancelled, WorkflowEventNodeCancelled,
+	return s.transitionWorkflowNodeRun(ctx, n, cancellableNodeRunStatuses, NodeRunCancelled, WorkflowEventNodeCancelled,
 		map[string]any{"reason": reason}, false)
 }
 
 func (s *TaskStore) MarkWorkflowNodeRunUnknown(ctx context.Context, n NodeRun, reason string) (bool, error) {
-	return s.transitionWorkflowNodeRun(ctx, n, NodeRunUnknown, WorkflowEventNodeUnknown,
+	return s.transitionWorkflowNodeRun(ctx, n, activeNodeRunStatuses, NodeRunUnknown, WorkflowEventNodeUnknown,
 		map[string]any{"reason": reason}, false)
 }
 

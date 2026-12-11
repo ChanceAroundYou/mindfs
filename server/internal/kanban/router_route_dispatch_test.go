@@ -299,7 +299,7 @@ func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent(t *testing.T) {
 	}
 }
 
-func TestRouterRouteInvalidActionsRejectAndFallBack(t *testing.T) {
+func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_message_agent", args: map[string]any{"body": "直连"}},
@@ -307,7 +307,7 @@ func TestRouterRouteInvalidActionsRejectAndFallBack(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
+	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -315,17 +315,30 @@ func TestRouterRouteInvalidActionsRejectAndFallBack(t *testing.T) {
 	if !strings.Contains(decision.Error, "at most one execution") {
 		t.Fatalf("rejected error = %q", decision.Error)
 	}
-	waitForCondition(t, func() bool { return len(f.runs(t)) == 1 })
-	// 用户留言回合走 fallbackRoute：同一条回复由旧路径写，救回再写一遍会出现两次。
-	// 判据是触发类而不是留言 ID —— 运行期事件决策同样带 UserActivityID。
+	// 被拒回合不能再按留言文本让 recommender 挑一张已发布 workflow 静默起跑。
+	time.Sleep(100 * time.Millisecond)
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("rejected turn must not fall back to a run: %#v", runs)
+	}
 	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	if err != nil {
 		t.Fatalf("ListIncludingHidden: %v", err)
 	}
-	for _, act := range all {
-		if strings.HasPrefix(act.ID, "route-rejected:") {
-			t.Fatalf("user-message turn must fall back, not salvage: %#v", act)
+	var notice *TaskActivity
+	for i := range all {
+		if strings.HasPrefix(all[i].ID, "route-rejected:") {
+			notice = all[i]
 		}
+	}
+	if notice == nil {
+		t.Fatal("rejected user turn must leave a visible route-rejected notice")
+	}
+	act := f.reloadActivity(t, placeholder.ID)
+	if act.Status != ActivityStatusFailed {
+		t.Fatalf("placeholder status = %q, want failed", act.Status)
+	}
+	if !strings.Contains(act.Summary, "未执行") {
+		t.Fatalf("placeholder summary = %q, want the rejection reason", act.Summary)
 	}
 }
 

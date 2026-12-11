@@ -276,13 +276,13 @@ func (s *Service) finishWorkflowRunByOperator(ctx context.Context, rootID, taskI
 	if !found {
 		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
 	}
-	if err := s.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
+	if err := s.cancelOpenAgentWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
 		return TaskDetail{}, err
 	}
 	s.stopWorkflowDriver(rootID, task.ID)
 	// Same post-stop re-scan as CancelWorkflowRun: a claim that committed in the
 	// cancellation window must not survive the operator's terminal outcome.
-	if err := s.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
+	if err := s.cancelOpenAgentWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
 		return TaskDetail{}, err
 	}
 	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{

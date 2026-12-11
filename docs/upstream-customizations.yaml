@@ -16338,8 +16338,9 @@ groups:
       一个）：它是修饰语而非决策，丢弃不损失任何用户可见输出，真正的转交/提问
       必须留下；校验仍保持 `silent must be the only action` 作为兜底。合上游丢了
       会回到「结论和提问二选一」「被拒即静默」和「silent 拖垮同轮动作」。
-      判据用 TriggerKind 而不是 UserActivityID：运行期事件决策同样带留言 ID
-      （线上 20 条 rejected 全部如此），按 ID 判空会把生产主路径整条漏掉。
+      被拒回合一律救回纯文本，不再按 TriggerKind 区分：用户留言被拒时同样保留
+      模型写下的结论与 route-rejected 说明，不再回落到 fallbackRoute 另挑一张
+      workflow（那条约束见 G-YJ）。
     boundary: |
       只放宽「汇报类动作的共存」，并丢弃同轮的 silent 修饰语；执行类
       （run_workflow / message_agent / deliver / answer_waiting_node）与监管写入
@@ -16361,17 +16362,17 @@ groups:
       # TestRouterRouteAllowsSayBeforeAskUser → 钉住 [say, ask_user] 与 [ask_user, say] 都应用成功、顺序归一成 say 在前（占位回复 ordinal 0 是 chat，提问卡 ordinal 1）。
       # TestNormalizeRouterActionDropsRedundantSilent → 钉住同轮 silent 被丢弃、真正动作保留、多个 silent 收敛成一个、独占 silent 仍是合法决策、Seq 连续。
       - server/internal/kanban/router_action_turn_shape_test.go
-      # TestCoordinatorRejectedTurnKeepsVisibleSay → 钉住被拒回合仍落一条 purpose=summary 的 say、任务摘要被它覆盖、并写 route-rejected 说明；TestCoordinatorRejectedTurnWithoutTextStillNotices → 钉住没有纯文本时仍留可见说明；TestShouldSalvageRejectedTurnKeysOnTriggerKind → 钉住判据是触发类而不是留言 ID。
+      # TestCoordinatorRejectedTurnKeepsVisibleSay → 钉住被拒回合仍落一条 purpose=summary 的 say、任务摘要被它覆盖、并写 route-rejected 说明；TestCoordinatorRejectedTurnWithoutTextStillNotices → 钉住没有纯文本时仍留可见说明。
       - server/internal/kanban/router_rejected_salvage_test.go
       # TestRouterValidateMatrix → 钉住 silent 仍独占、say+ask_user 的上限与各自错误串。
       - server/internal/kanban/router_shadow_test.go
-      # TestRouterRouteInvalidActionsRejectAndFallBack → 钉住用户留言回合仍走 fallbackRoute（不产生 route-rejected 行、不复制正文明）；把判据放宽成「永远救回」时这条用例超时打红。
       # TestRouterRouteMessageAgentWithSilentStillApplies → 钉住 message_agent+silent 仍启动 direct 执行器并送达留言；TestRouterRouteAskUserWithSilentStillApplies → 钉住 say+silent+ask_user 仍落 say 占位与 waiting_user 提问卡。
       - server/internal/kanban/router_route_test.go
+      # TestRouterRouteInvalidActionsRejectWithoutFallback → 钉住被拒回合不起 Run、写 route-rejected 说明、占位回复标 failed（用户留言被拒不再回落 fallbackRoute）。
+      - server/internal/kanban/router_route_dispatch_test.go
     anchors:
       - 'server/internal/kanban/router_action_turn_shape.go:func validateSingleTurnAction(actions []RouterAction, kind RouterActionKind) error {'
       - 'server/internal/kanban/router_action_turn_shape.go:func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {'
-      - 'server/internal/kanban/router_rejected_salvage.go:func shouldSalvageRejectedTurn(decision *RouterDecision) bool {'
       - 'server/internal/kanban/router_rejected_salvage.go:picked.Purpose = "summary"'
       - 'server/internal/kanban/router_rejected_salvage.go:"route-rejected:" + decision.ID'
       - 'server/internal/kanban/router_service.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
@@ -16382,7 +16383,6 @@ groups:
       - 'server/internal/kanban/router_action_turn_shape_test.go:func TestNormalizeRouterActionDropsRedundantSilent(t *testing.T) {'
       - 'server/internal/kanban/router_rejected_salvage_test.go:func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {'
       - 'server/internal/kanban/router_rejected_salvage_test.go:func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {'
-      - 'server/internal/kanban/router_rejected_salvage_test.go:func TestShouldSalvageRejectedTurnKeysOnTriggerKind(t *testing.T) {'
       - 'docs/superpowers/plans/2026-11-24-router-summary-fidelity-and-turn-output.md:# Router 总结可信化与回合输出收口'
   - id: G-RJ
     title: "总结截断按结构边界、巡检去重、结算总结只在有实质变化时覆盖卡片"
@@ -23273,3 +23273,56 @@ groups:
       - 'web/src/components/task/WorkflowRunEditorContext.tsx:export function useWorkflowRunEditorLauncher(): WorkflowRunEditorLauncher | null {'
       - 'web/src/components/task/useWorkflowRunEditor.ts:export function useWorkflowRunEditor(target: WorkflowRunEditorTarget): WorkflowRunEditor {'
       - 'web/src/components/task/WorkflowDraftEditor.tsx:if (props.runContext) return <WorkflowRunEditorView runContext={props.runContext} onClose={props.onClose} agents={props.agents} />;'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YH
+    title: "Router run_workflow 的显式 version_id 不静默回落最新版"
+    kind: fix
+    symptom: "Router 决策里 workflow_id 与一个已删除/写错的 version_id 同时出现时，任务实际跑的是该 workflow 的最新发布版；用户或 Router 指定的版本被静默替换，运行图、节点与产出都不是预期那一版。"
+    why: "显式版本是精确引用。回落只对没有 version_id 的请求成立；保留回落会把版本选择变成概率行为，且出问题时没有任何报错线索。"
+    files:
+      - server/internal/kanban/activity_route_reply.go
+      - server/internal/kanban/activity_service_test.go
+    tests:
+      - server/internal/kanban/activity_service_test.go
+    anchors:
+      - 'server/internal/kanban/activity_route_reply.go:func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task Task, action RouterAction) (WorkflowVersion, error) {'
+      - 'server/internal/kanban/activity_service_test.go:func TestResolveRouteWorkflowVersionRejectsMissingSpecifiedVersion(t *testing.T) {'
+  - id: G-YI
+    title: "run 级取消同时关闭 waiting_user 节点"
+    kind: fix
+    symptom: "工作流停在人工审批/待答复节点时执行 cancel_run：校验把 waiting_user 算作 open node 放行，运行时却只取消 queued/running，节点与 Run 停在等待状态，看起来「取消没生效」。"
+    why: "校验与执行必须对同一集合收口。run 级取消要关闭整条 Run；但人工 Complete/Fail 是任务终态断言，不能改写未决审批 gate 的历史 waiting_user 证据，因此两种路径必须分开。"
+    files:
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/workflow_runtime_cancel.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/router_supervision_cancel_test.go
+    tests:
+      - server/internal/kanban/router_supervision_cancel_test.go
+      - server/internal/kanban/workflow_runtime_test.go
+    anchors:
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ListCancellableWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {'
+      - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenAgentWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {'
+      - 'server/internal/kanban/router_supervision_cancel_test.go:func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {'
+  - id: G-YJ
+    title: "被拒或超时的 Router 回合不再静默换 workflow"
+    kind: fix
+    symptom: "用户留言的 Router 决策被判 rejected，或回合超时且没有救回动作时，旧路径按留言文本让 recommender 另挑一张已发布 workflow 起跑；用户看到的是另一条工作流的输出，自己明确选择的内容没有被执行，也没有说明。"
+    why: "fallbackRoute 只应在 Router 完全不可用时兜底。被拒/超时是「这一轮没执行」的事实，必须保留模型已写的结论并显式失败；静默换一张 workflow 会把一次失败变成一次无人确认的执行。"
+    files:
+      - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_service_recovery.go
+      - server/internal/kanban/router_rejected_salvage.go
+      - server/internal/kanban/router_tools_delivery.go
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_timeout_salvage_test.go
+      - server/internal/kanban/router_rejected_salvage_test.go
+    tests:
+      - server/internal/kanban/router_route_dispatch_test.go
+      - server/internal/kanban/router_timeout_salvage_test.go
+    anchors:
+      - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) failRoutePlaceholder(ctx context.Context, decision *RouterDecision, reason string) {'
+      - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {'
+      - 'server/internal/kanban/router_timeout_salvage_test.go:func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {'

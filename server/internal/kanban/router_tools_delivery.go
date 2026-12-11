@@ -10,10 +10,10 @@ import (
 // 旧行为；多个活动节点时必须显式给 node_id 或 broadcast，不再隐式挑一个。
 //
 // 为什么必须在这里、而不是只靠回合结束后的 validateRouterActions：
-// 校验拒绝是整个决策 rejected，随后 fallbackRoute 回落旧路径 —— 而旧路径会
-// 冻结当前 Run 另起一条。用户明明只是回答了一个停住的节点，看到的却是整轮
-// 勘察被作废（2026-11-19 task_2ea72d70e560f8e3：`input` 停在 waiting_user，
-// 留言「我希望是A」被判 rejected 后 `run-be0aa…` 全 cancelled）。工具错误会
+// 校验拒绝会让整轮动作作废（早先还会回落旧路径另起一条 Run）—— 用户明明只是
+// 回答了一个停住的节点，看到的却是整轮勘察被作废（2026-11-19
+// task_2ea72d70e560f8e3：`input` 停在 waiting_user，留言「我希望是A」被判
+// rejected 后 `run-be0aa…` 全 cancelled）。工具错误会
 // 直接回给模型（session_open.go 的 ErrorResult 分支），模型当轮就能改口成
 // say/ask_user，仍是一条正常决策。
 //

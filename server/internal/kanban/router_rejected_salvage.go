@@ -14,17 +14,9 @@ import (
 // `ask_user must be the only action` 全是没有来源留言的结算回合，旧路径无处
 // 回落，用户侧因此零可见：模型写得再准也跟着动作一起消失。
 //
-// 调用边界：用户留言回合仍走 fallbackRoute（按留言重新路由，同一条回复不能被两
-// 条路径各写一遍），只有「没有留言可回落」的回合才调这里 —— 结算/巡检回合在
-// route 模式下没有占位可复用，运行期事件回合则干脆没有旧路径。
-
-// shouldSalvageRejectedTurn 判定被拒回合走「保留正文」还是「回落旧路径」。
-// 判据是触发类而不是 UserActivityID：运行期事件（turn_settled 等）也会带上它
-// 记录的那条留言 ID（线上 20 条 rejected 全是这样），按 ID 是否为空判断会把
-// 生产上的主路径漏掉。用户留言回合才有「那条留言」可供 FallbackRoute 重新路由。
-func shouldSalvageRejectedTurn(decision *RouterDecision) bool {
-	return decision != nil && decision.TriggerKind != RouterTriggerUserMessage
-}
+// 调用边界：所有被拒回合都走这里。用户留言也不再用 fallbackRoute —— 回落会按
+// 留言文本让 recommender 另挑一张已发布 workflow，把用户明确的选择静默替换；
+// 纯文本结论保留，占位回复由调用方标成失败，让「没执行」可见。
 
 // salvageRejectedTurnText 把被整轮拒绝的决策里那段纯文本 say 按正常回复应用，
 // 再写一条确定 ID 的系统说明解释「为什么这一轮只留下结论」。
