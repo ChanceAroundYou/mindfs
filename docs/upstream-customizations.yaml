@@ -23502,3 +23502,29 @@ groups:
       - 'server/internal/agent/acp/session.go:func (s *session) SetThoughtLevel(ctx context.Context, effort string) error {'
       - 'server/internal/agent/acp/process_model_mode.go:applied := resolveThoughtLevel(option, effort)'
       - 'server/internal/api/usecase/session_agent_open.go:if setter, ok := existing.(interface {'
+
+  # ── worker workflow 自由创建与发布审批移除（2026-12-12 用户裁定）──────
+  - id: G-YM
+    title: "workflow 发布审批移除：worker 自由发布"
+    kind: feature
+    symptom: "worker 新建/修改 workflow 时，全局 scope 或覆盖已有版本会落一张待批准卡（waiting_user），创建/发布被挡在卡外，表现为失败或卡死。"
+    why: "用户 2026-12-12 裁定彻底去掉发布审批，worker 必须能自由新建/修改/发布 workflow，不需要人工批准。合上游若恢复「全局/覆盖要批准」的两档判据，worker 会话又会卡在批准卡上。保留待批准卡的解析路径只为兼容历史遗留卡。"
+    files:
+      - server/internal/kanban/workflow_publish.go
+    tests:
+      - server/internal/kanban/workflow_publish_test.go
+      - server/internal/kanban/router_workflow_publish_test.go
+      - server/internal/kanban/router_workflow_publish_fixtures_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_publish.go:func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {'
+  - id: G-YN
+    title: "运行期事件回合放开 workflow 新建/修改"
+    kind: feature
+    symptom: "Router 在运行期事件回合（run_settled / turn_settled / completion_blocked 等）发 save_workflow / patch_run 被白名单拒绝，worker 无法在自动回合固化或改 workflow。"
+    why: "用户 2026-12-12 裁定彻底放开 workflow 新建/修改；save_workflow / patch_run 不再只限 worker_request 回合。合上游若恢复白名单限制，自动回合又会拒绝 workflow 作者动作。"
+    files:
+      - server/internal/kanban/router_coordinate_evidence.go
+    tests:
+      - server/internal/kanban/router_continuation_test.go
+    anchors:
+      - 'server/internal/kanban/router_coordinate_evidence.go:RouterActionSaveWorkflow, RouterActionPatchRun:'

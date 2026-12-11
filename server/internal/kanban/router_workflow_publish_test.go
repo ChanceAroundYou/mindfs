@@ -61,8 +61,8 @@ func TestApplySaveWorkflowProjectScopePublishesImmediately(t *testing.T) {
 	}
 }
 
-// 提升到全局：一张待批准卡，目录里什么都不写。
-func TestApplySaveWorkflowGlobalScopeRequiresApproval(t *testing.T) {
+// 用户裁定（2026-12-12）：彻底去掉发布审批。全局 scope 也直接发布，不再落卡。
+func TestApplySaveWorkflowGlobalScopePublishesImmediately(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	decision := &RouterDecision{ID: "dec-publish-2", TaskID: task.ID, RootID: task.RootID}
 	activity := publishActivityService(t, svc, task.RootID)
@@ -70,45 +70,23 @@ func TestApplySaveWorkflowGlobalScopeRequiresApproval(t *testing.T) {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
 
-	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 0 {
-		t.Fatalf("global scope must not publish before approval, got %d versions", len(versions))
+	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
+		t.Fatalf("global save_workflow must not create an approval card, got %d", len(cards))
 	}
-	if exists, err := workflows.WorkflowExists(context.Background(), "wf-review"); err != nil || exists {
-		t.Fatalf("catalog must stay untouched, exists=%v err=%v", exists, err)
+	versions := versionsOf(t, workflows, "wf-review")
+	if len(versions) != 1 {
+		t.Fatalf("global save_workflow must publish directly, got %d versions", len(versions))
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 {
-		t.Fatalf("want exactly 1 approval card, got %d", len(cards))
+	if exists, err := workflows.WorkflowExists(context.Background(), "wf-review"); err != nil || !exists {
+		t.Fatalf("catalog must contain the published workflow, exists=%v err=%v", exists, err)
 	}
-	if cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("card status = %q, want %q", cards[0].Status, ActivityStatusWaitingUser)
-	}
-	var card workflowPublishCard
-	if err := json.Unmarshal([]byte(cards[0].PayloadJSON), &card); err != nil {
-		t.Fatalf("card payload: %v", err)
-	}
-	if card.Request.Scope != WorkflowScopeGlobal || len(card.Request.Graph.Nodes) != 2 {
-		t.Fatalf("card payload lost the request: %+v", card.Request)
-	}
-	if card.Request.SourceRunID != "run-publish" {
-		t.Fatalf("card payload source run = %q, want run-publish", card.Request.SourceRunID)
-	}
-	if !strings.Contains(cards[0].Body, "run-publish") {
-		t.Fatalf("approval card body omits source run: %s", cards[0].Body)
-	}
-	// 卡片里的图就是批准后要发布的图：批准之前就得是能跑的。
-	for _, n := range card.Request.Graph.Nodes {
-		if got, _ := n.Params["agent"].(string); strings.TrimSpace(got) == "" {
-			t.Fatalf("card node %q has no agent: %+v", n.ID, n.Params)
-		}
-	}
-	if card.Request.BaseDraftRevision != "" {
-		t.Fatalf("a brand-new workflow has no base revision, got %q", card.Request.BaseDraftRevision)
+	if versions[0].Graph.RootID != "" {
+		t.Fatalf("published graph must be normalized, root_id=%q", versions[0].Graph.RootID)
 	}
 }
 
-// 「改已有」一律要批准 —— 哪怕是项目级。
-func TestApplySaveWorkflowExistingIDRequiresApproval(t *testing.T) {
+// 用户裁定（2026-12-12）：改已有也直接发布，不再落卡 —— 哪怕是项目级。
+func TestApplySaveWorkflowExistingIDPublishesImmediately(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	graph := publishGraph()
@@ -122,19 +100,11 @@ func TestApplySaveWorkflowExistingIDRequiresApproval(t *testing.T) {
 	if err := activity.applyRouteSaveWorkflow(ctx, decision, task, publishAction(WorkflowScopeProject)); err != nil {
 		t.Fatalf("applyRouteSaveWorkflow: %v", err)
 	}
-	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 1 {
-		t.Fatalf("modifying an existing workflow must not publish before approval, got %d versions", len(versions))
+	if cards := publishCards(t, store, task.ID); len(cards) != 0 {
+		t.Fatalf("modify request must not create an approval card, got %d", len(cards))
 	}
-	cards := publishCards(t, store, task.ID)
-	if len(cards) != 1 || cards[0].Status != ActivityStatusWaitingUser {
-		t.Fatalf("want 1 waiting card for a modify request, got %+v", cards)
-	}
-	var card workflowPublishCard
-	if err := json.Unmarshal([]byte(cards[0].PayloadJSON), &card); err != nil {
-		t.Fatalf("card payload: %v", err)
-	}
-	if card.Request.BaseDraftRevision == "" {
-		t.Fatal("modify request must pin the draft revision it was written against")
+	if versions := versionsOf(t, workflows, "wf-review"); len(versions) != 2 {
+		t.Fatalf("modifying an existing workflow must publish a new version directly, got %d versions", len(versions))
 	}
 }
 
@@ -176,13 +146,21 @@ func TestResolveWorkflowPublishFillsAgentOnLegacyCard(t *testing.T) {
 	}
 }
 
-// 批准：真正写控制面，全局条目的 root 为空，卡片转 completed。
+// 批准（legacy 卡路径）：真正写控制面，全局条目的 root 为空，卡片转 completed。
+// 新请求不再落卡，这里用 recordWorkflowPublishRequest 模拟一张已存在的待批准卡。
 func TestResolveWorkflowPublishApprovePublishesGlobal(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	decision := &RouterDecision{ID: "dec-publish-4", TaskID: task.ID, RootID: task.RootID}
-	if err := publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(ctx, decision, task, publishAction(WorkflowScopeGlobal)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeGlobal,
+		Graph: publishGraph(), Reason: "全局条目批准路径", SourceRunID: "run-publish",
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
 	cards := publishCards(t, store, task.ID)
 	if len(cards) != 1 {
@@ -212,13 +190,20 @@ func TestResolveWorkflowPublishApprovePublishesGlobal(t *testing.T) {
 	}
 }
 
-// 驳回：卡片转 cancelled，目录一个字节都不写。
+// 驳回（legacy 卡路径）：卡片转 cancelled，目录一个字节都不写。
 func TestResolveWorkflowPublishRejectWritesNothing(t *testing.T) {
 	store, svc, task, workflows := newPublishFixture(t)
 	ctx := context.Background()
 	decision := &RouterDecision{ID: "dec-publish-5", TaskID: task.ID, RootID: task.RootID}
-	if err := publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(ctx, decision, task, publishAction(WorkflowScopeGlobal)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeGlobal,
+		Graph: publishGraph(), Reason: "驳回路径",
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
 	cards := publishCards(t, store, task.ID)
 	act, err := svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, cards[0].ID, "reject", "先不要固化")
@@ -247,8 +232,19 @@ func TestResolveWorkflowPublishStaleDraftFails(t *testing.T) {
 		t.Fatalf("seed publish: %v", err)
 	}
 	decision := &RouterDecision{ID: "dec-publish-6", TaskID: task.ID, RootID: task.RootID}
-	if err := publishActivityService(t, svc, task.RootID).applyRouteSaveWorkflow(ctx, decision, task, publishAction(WorkflowScopeProject)); err != nil {
-		t.Fatalf("applyRouteSaveWorkflow: %v", err)
+	seedDraft, err := workflows.GetDraft(ctx, "wf-review")
+	if err != nil {
+		t.Fatalf("GetDraft: %v", err)
+	}
+	req, err := WorkflowPublishRequest{
+		WorkflowID: "wf-review", Name: "代码复查", Scope: WorkflowScopeProject,
+		Graph: publishGraph(), Reason: "stale 路径", BaseDraftRevision: seedDraft.Revision,
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if err := publishActivityService(t, svc, task.RootID).recordWorkflowPublishRequest(ctx, decision, task, req); err != nil {
+		t.Fatalf("recordWorkflowPublishRequest: %v", err)
 	}
 	// 等待期间有人（例如另一个会话）改了草稿。
 	draft, err := workflows.GetDraft(ctx, "wf-review")

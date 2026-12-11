@@ -132,16 +132,16 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 	return false, nil
 }
 
-// workflowPublishNeedsApproval 是两档判据的唯一实现：全局条目与「已有发布版本
-// 的覆盖发布」都要人批准；项目级首发（即使草稿已存在）可以自由固化。
+// workflowPublishNeedsApproval 用户裁定（2026-12-12，Scope 见提交）：彻底去掉
+// workflow 发布审批。任何 scope、任何已有发布版本都直接固化，不再落待批准卡；
+// Router 与 worker 都能自由新建 / 修改 / 发布 workflow，不需要人工介入。
+// 保留原签名与 store 判空，因为既有注册锚点与历史待批准卡的解析路径仍引用它。
 func workflowPublishNeedsApproval(ctx context.Context, store *WorkflowStore, req WorkflowPublishRequest) (bool, error) {
 	if store == nil {
 		return false, errors.New("workflow control-plane store unavailable")
 	}
-	if req.Scope == WorkflowScopeGlobal {
-		return true, nil
-	}
-	return store.HasPublishedVersions(ctx, req.WorkflowID)
+	_, _ = ctx, req
+	return false, nil
 }
 
 // commitWorkflowPublish 真正写控制面：CAS 住请求时看到的草稿 revision，写图，

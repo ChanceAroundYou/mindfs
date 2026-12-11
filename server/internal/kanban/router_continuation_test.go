@@ -2,6 +2,25 @@ package kanban
 
 import "testing"
 
+// 用户裁定（2026-12-12）：彻底放开 workflow 新建/修改。save_workflow 与
+// patch_run 不再只限 worker_request 回合，任何运行期事件回合都能直接发。
+func TestRuntimeEventAllowsWorkflowAuthoring(t *testing.T) {
+	base := &SituationBrief{
+		Task:    RouterBriefTask{Status: StatusWaitingUser},
+		Trigger: RouterBriefTrigger{Kind: RouterTriggerRunSettled},
+		Event:   &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
+		LatestRun: &RouterBriefRun{ID: "run-1"},
+	}
+	for _, action := range []RouterAction{
+		{Kind: RouterActionSaveWorkflow, WorkflowID: "wf-1"},
+		{Kind: RouterActionPatchRun, RunID: "run-1"},
+	} {
+		if err := validateRuntimeEventActions(base, []RouterAction{action}, RouterConfig{}); err != nil {
+			t.Fatalf("%s rejected on run_settled: %v", action.Kind, err)
+		}
+	}
+}
+
 func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
 	base := &SituationBrief{
 		Task:    RouterBriefTask{Status: StatusWaitingUser},

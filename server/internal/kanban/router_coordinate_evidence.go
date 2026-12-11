@@ -14,19 +14,22 @@ import (
 func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	for _, action := range actions {
 		if brief != nil && brief.Trigger.Kind == RouterTriggerWorkerRequest {
-			// worker_request 就是 Worker 请 Router 裁决这类越界写；其它运行期
-			// 事件仍按原白名单拒绝。
+			// worker_request 是 Worker 请 Router 裁决的越界写；节点管理动作在这里
+			// 额外放行（save_workflow / patch_run 已进通用白名单，见下）。
 			switch action.Kind {
-			case RouterActionDeliver, RouterActionSaveWorkflow, RouterActionSkipNode, RouterActionSetNodeModel:
+			case RouterActionDeliver, RouterActionSkipNode, RouterActionSetNodeModel:
 				continue
 			}
 		}
 		switch action.Kind {
 		case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,
-			RouterActionRecordAcceptance, RouterActionCreateApproval:
+			RouterActionRecordAcceptance, RouterActionCreateApproval,
+			RouterActionSaveWorkflow, RouterActionPatchRun:
 			// complete_task / record_acceptance 不属于监管动作：事件回合（例如
 			// run_settled / completion_blocked）本来就是收尾时机，不该要求
 			// supervision 观测块。
+			// save_workflow / patch_run：用户裁定（2026-12-12）彻底放开 workflow
+			// 新建/修改，运行期事件回合也能直接发，不再只限 worker_request。
 			continue
 		case RouterActionMessageAgent, RouterActionRunWorkflow:
 			if brief == nil || !routerTurnAllowsContinuation(brief.Trigger.Kind) {

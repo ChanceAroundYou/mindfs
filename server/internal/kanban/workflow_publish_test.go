@@ -62,12 +62,14 @@ func TestWorkflowPublishNeedsApprovalDraftFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("needs approval after publish: %v", err)
 	}
-	if !needs {
-		t.Fatal("republishing an already-published workflow must require approval")
+	if needs {
+		t.Fatal("republishing must also publish directly without approval")
 	}
 }
 
-func TestWorkflowPublishNeedsApprovalGlobalAlways(t *testing.T) {
+// 用户裁定（2026-12-12）：彻底去掉 workflow 发布审批。任何 scope、任何已有版本
+// 都直接发布，不再落待批准卡。
+func TestWorkflowPublishNeedsApprovalGlobalNeverNeedsApproval(t *testing.T) {
 	ctx := context.Background()
 	store := newWorkflowStore(t.TempDir())
 	if _, err := store.CreateDraft(ctx, "wf-global", "", "agent", wfDef(wfNode("a", NodeKindAgent))); err != nil {
@@ -77,7 +79,7 @@ func TestWorkflowPublishNeedsApprovalGlobalAlways(t *testing.T) {
 	if err != nil {
 		t.Fatalf("needs approval: %v", err)
 	}
-	if !needs {
-		t.Fatal("global scope must always require approval")
+	if needs {
+		t.Fatal("global scope must publish directly without approval")
 	}
 }
