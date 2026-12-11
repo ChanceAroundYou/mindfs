@@ -105,9 +105,8 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 			return store.GetDetail(ctx, current.ID)
 		}
 	}
-	if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
-		return TaskDetail{}, err
-	}
+	// 先写摘要、再落终态：终态一旦提交，重试会在上面的守卫处直接返回，
+	// 摘要或事件永远补不上。摘要失败时任务必须仍是可重试的非终态。
 	if terminal {
 		// 终态必须覆盖上一轮留下的「等你决定」摘要：卡片最显眼的位置不能
 		// 继续描述一个已经不存在的下一步。
@@ -116,6 +115,9 @@ func (s *Service) setTaskStatus(ctx context.Context, rootID, taskID, status, eve
 				return TaskDetail{}, err
 			}
 		}
+	}
+	if err := store.UpdateTaskStatus(ctx, taskID, status, terminal); err != nil {
+		return TaskDetail{}, err
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID:        newID("event"),
