@@ -58,6 +58,41 @@ func (h *askReplyHarness) answerQuestion(t *testing.T) {
 	}
 }
 
+// 作答回显只是把答案交回 Router 的载体，不是用户可见的对话气泡：提问卡答复后
+// 自己已经展示「你的答复：…」，这条留言落库后必须 hidden —— 默认活动流看不到它，
+// 但 include_hidden 审计与按 id 派发仍然查得到。
+func TestCreateUserReplyHidesEchoFromVisibleStream(t *testing.T) {
+	ctx := context.Background()
+	h := newAskHarness(t)
+	userAct, _, err := h.f.activity.CreateUserReply(ctx, "task-1", "先做 A", h.question.ID)
+	if err != nil {
+		t.Fatalf("CreateUserReply: %v", err)
+	}
+	if !userAct.Hidden {
+		t.Fatalf("reply echo should be hidden: %+v", userAct)
+	}
+	store := NewActivityStore(h.f.store.db)
+	visible, err := store.List(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, act := range visible {
+		if act.ID == userAct.ID {
+			t.Fatal("hidden reply echo leaked into the visible activity stream")
+		}
+	}
+	all, err := store.ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
+	for _, act := range all {
+		if act.ID == userAct.ID {
+			return
+		}
+	}
+	t.Fatal("hidden reply echo must stay queryable for audit and dispatch")
+}
+
 // A card answer must become a real user message bound to the question, and it
 // must re-enter the same dispatch path a typed message takes — otherwise the
 // answer is recorded but nothing continues.
