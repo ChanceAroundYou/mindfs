@@ -105,6 +105,11 @@ func TestAnswerQuestionCardCreatesUserReplyAndClosesCard(t *testing.T) {
 	if userAct.ReplyToID != h.question.ID {
 		t.Fatalf("answer reply_to = %q, want the question card", userAct.ReplyToID)
 	}
+	// 卡片答复后自己已经显示「你的答复：…」；这条留言只是投递载体，不能作为
+	// 用户气泡重复出现（否则就是截图里「问题 → 答案」那一行）。
+	if !userAct.Hidden {
+		t.Fatal("answer echo must be hidden from the visible conversation stream")
+	}
 	card := reloadTestActivity(t, h.f.store, h.question.ID)
 	if card.Status != ActivityStatusCompleted {
 		t.Fatalf("card status = %q, want completed", card.Status)
