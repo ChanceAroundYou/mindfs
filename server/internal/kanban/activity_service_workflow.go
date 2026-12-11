@@ -83,10 +83,17 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 	// 本地还没有任何库时先拉一次主控目录，自动选择才能看到远端 available。
 	s.ensureWorkflowCatalog(ctx)
 	if s.recommender != nil {
-		if rec, err := s.recommender.Recommend(ctx, userInput); err == nil && rec != nil {
+		rec, recErr := s.recommender.Recommend(ctx, userInput)
+		if recErr == nil && rec != nil {
 			if id, ok := s.latestVersion(ctx, rec.WorkflowID); ok {
 				return s.getVersionInOrder(ctx, id)
 			}
+		}
+		// 没有任何可自动选择的 workflow 是「库空」，要与「有库但无法推荐」区分：
+		// worker 无库回落直连（ErrNoAvailableWorkflows），有库但不该乱选
+		// （ErrNoRecommendation）。
+		if errors.Is(recErr, ErrNoAvailableWorkflows) {
+			return WorkflowVersion{}, ErrNoAvailableWorkflows
 		}
 	}
 	return WorkflowVersion{}, ErrNoRecommendation
