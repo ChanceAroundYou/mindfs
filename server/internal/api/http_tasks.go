@@ -89,7 +89,9 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 			}
 		}
 		if !valid {
-			respondError(w, http.StatusBadRequest, errInvalidRequest("invalid workflow_choice"))
+			respondError(w, http.StatusBadRequest, errInvalidRequest(fmt.Sprintf(
+				"invalid workflow_choice %q (allowed: %s; a local draft needs workflow_choice=specified and workflow_version_id=<id>:draft-rN)",
+				choice, strings.Join(activityWorkflowChoices, ", "))))
 			return
 		}
 	}
@@ -111,8 +113,20 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		if strings.Contains(errText, "root not found") {
 			// 账户只在本节点数据面解析：陌生 user= 会得到空注册表，接着 root 查不到。
 			// 原文案只说 root not found，调用方误以为路由/编码坏了，实际要先核对 user。
-			errText = fmt.Sprintf("%s (root_id=%s, user=%s; check ?user= and the target node)",
-				errText, req.RootID, r.URL.Query().Get(userQueryParam))
+			ids := make([]string, 0, 8)
+			if h.AppContext != nil {
+				for _, root := range h.AppContext.ListRoots() {
+					if id := strings.TrimSpace(root.ID); id != "" {
+						ids = append(ids, id)
+					}
+				}
+			}
+			hint := "no roots registered on this node; run `mindfs root add <path>`"
+			if len(ids) > 0 {
+				hint = "registered roots: " + strings.Join(ids, ", ")
+			}
+			errText = fmt.Sprintf("%s (root_id=%s, user=%s; %s; check ?user= and the target node)",
+				errText, req.RootID, r.URL.Query().Get(userQueryParam), hint)
 		}
 		respondError(w, http.StatusBadRequest, errors.New(errText))
 		return
