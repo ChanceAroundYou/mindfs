@@ -1283,6 +1283,7 @@ groups:
       - server/internal/gitview/worktree_cleanup.go:func RemoveWorktreeDir
       - server/internal/gitview/worktree_cleanup.go:func RemoveToolStateOnlyOrphanDirs
       - server/internal/gitview/worktree_remove.go:func trackedDirtyPaths
+      - 'server/internal/gitview/worktree_remove.go:var toolStateDirNames = []string{".mindfs", ".omc", ".claude", ".evidence"}'
       - server/internal/gitview/worktree_merge.go:func MergeBranch
       - server/internal/api/http_task_begin_finish.go:func (h *HTTPHandler) handleKanbanTaskBeginFinish
       - server/internal/api/http_task_begin_finish.go:func agentFallbackPlan
