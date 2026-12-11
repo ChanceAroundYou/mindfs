@@ -2,6 +2,15 @@
 
 > 原文搬移，未改写事实。plans 索引不再自动注入这段历史；按需读取本文件即可。本文件是历史记录，当前状态看下方「2026-12-04 只读复核」。
 
+## 2026-12-11 本机 nginx：relay 数据面保留 Origin（修 PC 边控端「hasee 连不上」）
+
+- 现象：PC 边控端镜像（页面 origin `https://pc.xiaokubao.space`）的工作台一直显示「节点「hasee」暂时连不上」，同时 hasee 在线、主控 web 端正常。
+- 根因：hasee 是节点表里唯一只有 relay、没有直连 `url` 的节点，浏览器只能走 `https://home.xiaokubao.space/mindfs/relay/hasee/...`。home vhost 的通用 `location /mindfs/` 里有 `proxy_set_header Origin ""`（为 WS 升级而设），relay 数据请求也落进这条，Origin 被清掉 → hasee 的 CORS 中间件不回 `Access-Control-Allow-Origin` → 浏览器拒读响应 → 前端把 hasee 判为不可达。主控页面与 relay 同源，所以从 web 端看不出问题。
+- 证据：Chromium 在 PC 边控端 origin 下 fetch `…/relay/hasee/api/tasks/overview`，改前 `TypeError: Failed to fetch`、改后 200；同一请求从 `https://home.xiaokubao.space` 一直 200。绕过 nginx 直连 `127.0.0.1:7331/mindfs/relay/hasee/...` 并带 Origin，GET 与 OPTIONS 都正常回 ACAO，说明 relay 链路与 hasee 本身没问题。
+- 变更：`/home/xiaokubao/docker/nginx/conf.d/home/mindfs-locations.inc` 新增 `location ~* ^/mindfs/relay/`（不写 `proxy_set_header Origin ""`，其余与通用 `/mindfs/` 一致），`nginx -t` 通过后 `nginx -s reload`。备份在 `backups/mindfs-locations.inc.bak-20261211`。
+- 影响面：只覆盖 `/mindfs/relay/<name>/...`；`/mindfs/ws` 与 control-sync 隧道的 Origin 仍然清空。
+- 重装容器 / 换机器：这条 location 不在 mindfs 仓库里，重建 nginx 容器后按本条目重新应用。
+
 ## 当前部署状态（2026-12-04 只读复核）
 
 本轮只做只读核对，未部署、未重启、未 push。
