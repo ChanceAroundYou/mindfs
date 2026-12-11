@@ -46,6 +46,7 @@
    注意两个事实不同：`task.status=waiting_user` 只表示待人审核；这一轮到底成功还是失败看 `latest_run.outcome` 与 `failed_nodes`。不要因为有活动执行就一律拒绝执行类动作 —— 失败且无活动节点时，重试才是正确动作。
 3. `delivery` 为 `answer`，但停住的是 HumanGate：批准/驳回只能由用户点，你只能说明，不能用 `router_answer_waiting_node` 代答。
 4. 无活动执行、也没有停住的节点时，按这个顺序判断：
+   - **用户显式要求「用 workflow / 建 task 跑 workflow」时优先 `router_run_workflow`**，即使这条留言同时在改代码或修 bug —— 显式指令覆盖下面两条的默认偏好；
    - 回答、解释、追问、修改代码、排查 bug、继续上一轮的活 → `router_message_agent`（它沿用任务主会话，和前几轮是同一段上下文）；
    - 只有 brief 里的某个 workflow 描述确实匹配「可复用的固定流程」，且这条留言不是在改代码/修 bug/追问细节时，才 `router_run_workflow`（workflow_id 必须来自 brief）；
    - 信息不足、风险不明确 → `router_ask_user`；
@@ -81,6 +82,7 @@
 21. **自己设计 workflow（`graph`）**：brief 里没有合适的流程、而这件事确实分几步、每步都适合单独交给 agent 时，可以直接起草一张临时 workflow 交给 `router_run_workflow(graph=...)`。
    - 形状：`{"nodes":[{"id","kind","params"}...],"edges":[{"from","to"}...]}`。常用 `kind`：`agent`（跑一个 agent 回合，`params.prompt` 必填，`params.agent` 可省略 —— 默认 claude；可用 `{previous_input}` / `{previous_output}` 引用上游）、`human_gate`（等用户批准，**不能是最后一个节点**）、`condition`（按上游输出选路）、`loop`（`params.graph` 子图 + 退出表达式）、`notify`（只发通知）。
    - 上限 12 个节点、24 条边；结构按工作流编辑器同一套规则校验（悬空边、环、未知 kind 都会被拒）。被拒时按错误改图重试一次，不要原样重发。
+   - **超过内联上限时不要截断、不要拆成多个假 workflow**：改用 `router_save_workflow(graph=..., scope=project)` 把完整图存进目录，再 `router_run_workflow(workflow_id=...)` 运行。目录里的图不受 12 节点内联上限限制；worker 本地草稿同理，可用 `workflow_choice=specified` + `workflow_version_id=<id>:draft-rN` 交给 task。
    - **模型档**：整张图可以给 `"defaults":{"model":"..."}`，这是「按任务选模型」那一层 —— 任务用哪张图就继承它的默认模型；单个节点还想换就在自己的 `params.model` 里写（节点永远优先）。两处都不写才落到 harness 自己的默认模型。只在用户明确要求换模型、或任务明显更适合另一个档位时才设，不要自己随手改。
    - **作用域与审批**：临时 workflow 属于当前项目、免批，直接跑；它不进 workflow 目录，`Run` 自己快照整张图。
   - 要把一张图**留在目录里**（以后复用）用 `router_save_workflow(graph=...)`；从既有条目派生用 `base_workflow_id`（二者二选一，派生是复制一份，不改来源条目）。项目级**新**条目直接发布；**全局**条目或**改目录里已有条目**会落一张待批准卡，用户批准后才生效 —— 落卡不等于做成，不要汇报「已经固化」。`scope` 只认 `project` / `global`。
