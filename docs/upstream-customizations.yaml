@@ -23285,12 +23285,12 @@ groups:
     why: "显式版本是精确引用。回落只对没有 version_id 的请求成立；保留回落会把版本选择变成概率行为，且出问题时没有任何报错线索。"
     files:
       - server/internal/kanban/activity_route_reply.go
-      - server/internal/kanban/activity_service_test.go
+      - server/internal/kanban/activity_service_router_test.go
     tests:
-      - server/internal/kanban/activity_service_test.go
+      - server/internal/kanban/activity_service_router_test.go
     anchors:
       - 'server/internal/kanban/activity_route_reply.go:func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task Task, action RouterAction) (WorkflowVersion, error) {'
-      - 'server/internal/kanban/activity_service_test.go:func TestResolveRouteWorkflowVersionRejectsMissingSpecifiedVersion(t *testing.T) {'
+      - 'server/internal/kanban/activity_service_router_test.go:func TestResolveRouteWorkflowVersionRejectsMissingSpecifiedVersion(t *testing.T) {'
   - id: G-YI
     title: "run 级取消同时关闭 waiting_user 节点"
     kind: fix
