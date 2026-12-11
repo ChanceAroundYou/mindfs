@@ -244,8 +244,16 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 		if len(obs.OpenNodes) == 0 {
 			return errors.New("cancel_run is not allowed: this run has no open nodes left")
 		}
-		// cancel_run 能关闭所有 waiting_user 节点（用户裁定：给 Router 更大自由度，减少人工介入），
-		// 实现层的 cancellableNodeRunStatuses 包含 waiting_user，所以这里不需要额外拒绝。
+		// 用户裁定：cancel_run 能关闭 waiting_user 节点（给 Router 更大自由度，减少
+		// 人工介入），实现层 cancellableNodeRunStatuses 含 waiting_user。但 human_gate
+		// 也停在 waiting_user —— 审批只能由人批准或驳回，不能被自动收口，所以这里
+		// 显式拒绝，与 cancel_node 的保护边界一致。
+		for _, node := range obs.OpenNodes {
+			if node.NodeKind == NodeKindHumanGate && node.Status == NodeRunWaitingUser {
+				return fmt.Errorf("cancel_run is not allowed: node %s (%s) is waiting for approval and can only be approved or rejected by the user",
+					node.NodeID, node.NodeKind)
+			}
+		}
 	case RouterActionCancelTask:
 		if strings.TrimSpace(action.Body) == "" {
 			return errors.New("cancel_task reason required")

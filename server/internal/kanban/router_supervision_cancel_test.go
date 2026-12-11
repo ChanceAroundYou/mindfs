@@ -77,20 +77,22 @@ func TestSupervisionCancelRunParksTaskAtWaitingUser(t *testing.T) {
 	}
 }
 
-// cancel_run 是整轮收口：停在 waiting_user 的节点也必须一起关掉，否则
+// cancel_run 是整轮收口：停在 waiting_user 的普通节点也必须一起关掉，否则
 // 校验按 OpenNodes 放行、执行却只取消 queued/running，任务会停在半取消状态。
+// human_gate 的 waiting_user 不在此列 —— 审批只能由人批准或驳回（见
+// TestSupervisionRefusesCancelRunWhileGateWaiting）。
 func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunRunning, "gate-1": NodeRunWaitingUser})
+	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunRunning, "agent-2": NodeRunWaitingUser})
 	f.addNodeRun(t, NodeRun{
-		ID: "nr-gate", RunID: "run-1", NodeID: "gate-1", Attempt: 1,
+		ID: "nr-wait", RunID: "run-1", NodeID: "agent-2", Attempt: 1,
 		Status: NodeRunWaitingUser, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_cancel_run",
-		args: map[string]any{"reason": "整轮停止，审批节点也不再等待"},
+		args: map[string]any{"reason": "整轮停止，等待中的节点也不再等待"},
 	}}
-	ev := f.runStalledEvent(t, "cancel-run-with-gate")
+	ev := f.runStalledEvent(t, "cancel-run-with-waiting")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
@@ -100,15 +102,15 @@ func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
 	if run == nil {
 		t.Fatal("run missing after cancel_run")
 	}
-	if state := run.NodeStates["gate-1"]; state != NodeRunCancelled {
-		t.Fatalf("run projection gate-1 = %q, want cancelled", state)
+	if state := run.NodeStates["agent-2"]; state != NodeRunCancelled {
+		t.Fatalf("run projection agent-2 = %q, want cancelled", state)
 	}
 	nodes, err := f.store.ListWorkflowNodeRuns(context.Background(), "run-1")
 	if err != nil {
 		t.Fatalf("ListWorkflowNodeRuns: %v", err)
 	}
 	for _, nr := range nodes {
-		if nr.ID == "nr-gate" && nr.Status != NodeRunCancelled {
+		if nr.ID == "nr-wait" && nr.Status != NodeRunCancelled {
 			t.Fatalf("waiting_user node run = %q, want cancelled", nr.Status)
 		}
 	}
