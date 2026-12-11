@@ -141,4 +141,4 @@
 
 **偏差与遗留**
 - `handoff` 节点输出带 `unverified: true`，完成声明因此驻留 `needs_you`；用户通过 `Complete` 人工确认完成，未重开任务重走证据门。
-- 全量 `go test ./server/... -count=1`：本轮收口时执行；并发测试环境下若出现既有 sqlite/TempDir 抖动，按单包重跑记录，不修改测试。
+- 全量 `go test ./server/... -count=1`：仅 `server/internal/kanban` 在并发测试争用下于 600s 超时，其余包通过；单包复跑 `go test ./server/internal/kanban -count=1 -timeout=25m` 通过（`ok 449.655s`）。未修改测试。
