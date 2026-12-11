@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -15,7 +16,7 @@ import (
 
 const agentCLITaskUsage = `usage:
   mindfs task list [--status <状态>] [--limit <N>] [--task-number <N>]
-  mindfs task get <id>
+  mindfs task get <id|#N> [--task-number <N>]
   mindfs task overview
   mindfs task create <输入...> [--name <N>] [--worktree] [--workflow <W>] [--workflow-version-id <V>]
   mindfs task message <id> <正文...> [--agent <A>] [--workflow <W>] [--workflow-version-id <V>]
@@ -140,10 +141,24 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQuery(q, "task_number", f.taskNumber)
 		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil, false, stdout, stderr)
 	case "get":
-		if len(positional) != 1 {
+		ref := ""
+		switch {
+		case len(positional) == 1:
+			ref = positional[0]
+		case len(positional) == 0 && strings.TrimSpace(f.taskNumber) != "":
+			ref = "#" + strings.TrimPrefix(strings.TrimSpace(f.taskNumber), "#")
+		default:
 			return usageErr(stderr, agentCLITaskUsage)
 		}
-		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", positional[0], node), rootQuery(root)), nil, false, stdout, stderr)
+		if n, ok := taskNumberRef(ref); ok {
+			detail, err := taskDetailByNumber(client, root, node, n)
+			if err != nil {
+				return agentCLIExitWithError(stderr, err)
+			}
+			printCLIOutput(stdout, false, detail, nil)
+			return exitOK
+		}
+		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", ref, node), rootQuery(root)), nil, false, stdout, stderr)
 	case "overview":
 		return kanbanRequest(client, http.MethodGet, withQuery(sessionGatewayPath("tasks", "overview", node), rootQuery(root)), nil, false, stdout, stderr)
 	case "create":
@@ -245,6 +260,38 @@ func parseTaskFlags(args []string) (*taskCLIFlags, []string, error) {
 		return nil, nil, err
 	}
 	return f, positional, nil
+}
+
+// taskNumberRef 识别 "#N" 形式的任务编号引用。
+func taskNumberRef(ref string) (int, bool) {
+	ref = strings.TrimSpace(ref)
+	if !strings.HasPrefix(ref, "#") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// taskDetailByNumber 经 /local/api/agent/tasks 网关按编号取任务详情。
+// 网关本地回放与 Web 看板相同的 /api/tasks handler，因此这是两端唯一的取数入口。
+// 返回原始 detail，调用方可保留既有 JSON 输出格式。
+func taskDetailByNumber(client *agentCLIClient, root, node string, n int) (json.RawMessage, error) {
+	q := rootQuery(root)
+	q.Set("task_number", strconv.Itoa(n))
+	q.Set("limit", "1")
+	var list struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if _, err := client.Do(context.Background(), http.MethodGet, withQuery(sessionGatewayPath("tasks", "", node), q), nil, &list); err != nil {
+		return nil, err
+	}
+	if len(list.Items) == 0 {
+		return nil, fmt.Errorf("task #%d not found", n)
+	}
+	return list.Items[0], nil
 }
 
 func usageErr(stderr io.Writer, usage string) int {

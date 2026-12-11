@@ -45,8 +45,15 @@ type taskCLIDetailHeader struct {
 	} `json:"task"`
 }
 
-// handleTaskCommand 只读：打印指定编号的任务详情。阶段推进/暂停一律走面板。
+// handleTaskCommand 只读：打印指定编号的任务详情。
+// 主路径委托给统一入口 mindfs task get（/local/api/agent/tasks 网关，
+// 网关本地回放与 Web 看板相同的 /api/tasks handler）；仅在网关不可用
+// （例如只带 --addr 直连、没有本地 CLI 令牌）时回退到原直读路径。
 func handleTaskCommand(addr string, useTLS bool, rootID, taskNumberRaw string) error {
+	return handleTaskCommandWithClient(nil, addr, useTLS, rootID, taskNumberRaw, os.Stdout)
+}
+
+func handleTaskCommandWithClient(client *agentCLIClient, addr string, useTLS bool, rootID, taskNumberRaw string, stdout io.Writer) error {
 	rootID = strings.TrimSpace(rootID)
 	taskNumberRaw = strings.TrimSpace(strings.TrimPrefix(taskNumberRaw, "#"))
 	if rootID == "" {
@@ -56,18 +63,51 @@ func handleTaskCommand(addr string, useTLS bool, rootID, taskNumberRaw string) e
 	if err != nil || taskNumber <= 0 {
 		return errors.New("task number must be a positive integer")
 	}
-	token, err := app.ReadLocalCLIToken(addr)
-	if err != nil {
-		return err
+
+	var gatewayErr error
+	if client == nil {
+		client, gatewayErr = legacyTaskAgentClient(addr, useTLS, rootID)
+	}
+	if client != nil {
+		if detail, derr := taskDetailByNumber(client, rootID, "", taskNumber); derr == nil {
+			_, werr := stdout.Write(detail)
+			if werr == nil {
+				_, werr = fmt.Fprintln(stdout)
+			}
+			return werr
+		} else {
+			gatewayErr = derr
+		}
+	}
+
+	token, tokenErr := app.ReadLocalCLIToken(addr)
+	if tokenErr != nil {
+		if gatewayErr != nil {
+			return gatewayErr
+		}
+		return tokenErr
 	}
 	_, detail, err := fetchTaskDetailByNumber(addr, useTLS, token, rootID, taskNumber)
 	if err != nil {
 		return err
 	}
-	if _, err = os.Stdout.Write(detail); err == nil {
-		fmt.Fprintln(os.Stdout)
+	if _, err = stdout.Write(detail); err == nil {
+		fmt.Fprintln(stdout)
 	}
 	return err
+}
+
+// legacyTaskAgentClient 用旧 --addr/-task 的地址与 TLS 选项构造统一网关客户端。
+func legacyTaskAgentClient(addr string, useTLS bool, rootID string) (*agentCLIClient, error) {
+	target := strings.TrimSpace(addr)
+	if target != "" && !strings.Contains(target, "://") {
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		target = scheme + "://" + target
+	}
+	return newAgentCLIClient(target, "", "", false, agentCLIGlobals{root: rootID})
 }
 
 func fetchTaskDetailByNumber(addr string, useTLS bool, token, rootID string, taskNumber int) (string, json.RawMessage, error) {
