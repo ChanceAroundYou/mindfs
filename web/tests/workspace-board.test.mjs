@@ -313,8 +313,8 @@ assert.match(
 );
 assert.match(
   hook,
-  /String\(live\.updated_at \|\| ""\) > String\(item\.task\.updated_at \|\| ""\)/,
-  "the live version must win only when it is strictly newer, so a late fan-out response cannot revert a fresh card",
+  /String\(live\.updated_at \|\| ""\) >= String\(item\.task\.updated_at \|\| ""\)/,
+  "the live version must win when it is at least as new: answering a question changes derived badges (pending_approval/router_ask) without bumping tasks.updated_at, so a strict > leaves the waiting badge on the card",
 );
 // 卡片动作与收尾要能触发结构重拉（卡片还在不在、worktree 徽标），转发 ref 为空即跳过。
 // 回到待处理同样要重拉：它把卡片从「完成/失败」列搬回「待处理」列，只改详情搬不动卡。

@@ -263,19 +263,14 @@ func TestMarkTaskQuestionAnsweredUpdatesTaskCard(t *testing.T) {
 		t.Fatalf("answered question = status %q payload %q", question.Status, question.PayloadJSON)
 	}
 
-	// W4-1：答案也要在任务对话里留一条 user_answer 用户行，并让随后的一轮结算
-	// 带上 answered_question —— Router 才知道「用户答复了，会话继续了」。
-	answerRows := 0
+	// 答案只落在提问卡的 payload 里（卡片自己展示「你的答复」），不再补一条
+	// user_answer 镜像行 —— 那条行与卡片内容重复，现场看起来像多弹了一条消息。
+	// 随后的一轮结算仍要带 answered_question，Router 才知道「用户答复了」；
+	// 这个标记走内存信号，不依赖镜像行。
 	for _, activity := range activities {
 		if activity.Type == kanban.ActivityTypeUserAnswer {
-			answerRows++
-			if activity.Role != kanban.RoleUser || !strings.Contains(activity.Body, "继续") {
-				t.Fatalf("user_answer activity = role %q body %q", activity.Role, activity.Body)
-			}
+			t.Fatalf("user_answer mirror activity must not be created: %#v", activity)
 		}
-	}
-	if answerRows != 1 {
-		t.Fatalf("user_answer activities = %d, want 1", answerRows)
 	}
 	if _, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
 		SessionKey: created.Key, TurnID: "turn-answer", Excerpt: "按你的选择继续完成了。",
