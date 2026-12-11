@@ -9,8 +9,6 @@ export type KanbanColumn = {
   groups?: Array<{ key: string; name: string; tone: "success" | "danger" | "muted"; tasks: KanbanTask[] }>;
 };
 
-export type TaskSessionErrorDialog = { title: string; message: string; details: string[] };
-
 export type TaskCardAction =
   | "start"
   | "terminate"

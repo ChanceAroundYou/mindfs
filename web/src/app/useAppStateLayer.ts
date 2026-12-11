@@ -75,7 +75,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
   } = useAppSessionListState();
   const [availableAgents, setAvailableAgents] = useState<AgentStatus[]>([]);
   const [scheduledAgentDialogOpen, setScheduledAgentDialogOpen] = useState(false);
-  const { kanbanTasks, setKanbanTasks, kanbanTaskCountItems, setKanbanTaskCountItems, taskDetailsById, setTaskDetailsById, taskFirstInputById, setTaskFirstInputById, taskSessionKeysById, setTaskSessionKeysById, taskRelatedFilesById, setTaskRelatedFilesById, taskDetailsByIdRef, workspaceBoardRefreshRef, taskSessionKeysByIdRef, selectedKanbanTaskId, setSelectedKanbanTaskId, expandedTaskInputIds, setExpandedTaskInputIds, overflowingTaskInputs, setOverflowingTaskInputs, collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns, taskInlineEdit, setTaskInlineEdit, taskSessionErrorDialog, setTaskSessionErrorDialog, taskInlineActiveToken, setTaskInlineActiveToken, taskInlineCandidates, setTaskInlineCandidates, taskInlineCandidateIndex, setTaskInlineCandidateIndex, taskInlineSaving, setTaskInlineSaving, taskInlineUploadProgress, setTaskInlineUploadProgress, directoryUploadProgress, setDirectoryUploadProgress, taskWorktreeBranches, setTaskWorktreeBranches, taskWorktreeBranchesLoading, setTaskWorktreeBranchesLoading, taskWorktreeBranchError, setTaskWorktreeBranchError, kanbanTasksLoading, setKanbanTasksLoading, kanbanLoadSeqRef, kanbanAbortRef, refreshTaskWorktreeRef, taskWorktreeBranchRequestRef, sessionListLoadSeqRef, sessionListAbortRef, listLoadErrorAtRef, taskInlineEditorRef, taskInlineCandidateItemRefs, taskInlineAttachmentInputRef, taskInlineUploadAbortRef, directoryUploadAbortRef, knownTaskWorktreePathsRef } = useTaskWorkspaceState();
+  const { kanbanTasks, setKanbanTasks, kanbanTaskCountItems, setKanbanTaskCountItems, taskDetailsById, setTaskDetailsById, taskFirstInputById, setTaskFirstInputById, taskSessionKeysById, setTaskSessionKeysById, taskRelatedFilesById, setTaskRelatedFilesById, taskDetailsByIdRef, workspaceBoardRefreshRef, taskSessionKeysByIdRef, selectedKanbanTaskId, setSelectedKanbanTaskId, expandedTaskInputIds, setExpandedTaskInputIds, overflowingTaskInputs, setOverflowingTaskInputs, collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns, taskInlineEdit, setTaskInlineEdit, taskInlineActiveToken, setTaskInlineActiveToken, taskInlineCandidates, setTaskInlineCandidates, taskInlineCandidateIndex, setTaskInlineCandidateIndex, taskInlineSaving, setTaskInlineSaving, taskInlineUploadProgress, setTaskInlineUploadProgress, directoryUploadProgress, setDirectoryUploadProgress, taskWorktreeBranches, setTaskWorktreeBranches, taskWorktreeBranchesLoading, setTaskWorktreeBranchesLoading, taskWorktreeBranchError, setTaskWorktreeBranchError, kanbanTasksLoading, setKanbanTasksLoading, kanbanLoadSeqRef, kanbanAbortRef, refreshTaskWorktreeRef, taskWorktreeBranchRequestRef, sessionListLoadSeqRef, sessionListAbortRef, listLoadErrorAtRef, taskInlineEditorRef, taskInlineCandidateItemRefs, taskInlineAttachmentInputRef, taskInlineUploadAbortRef, directoryUploadAbortRef, knownTaskWorktreePathsRef } = useTaskWorkspaceState();
   const {
     selectedSession, setSelectedSession, selectedSessionLoading, setSelectedSessionLoading,
     drawerLoadingSessionByRoot, setDrawerLoadingSessionByRoot, activeBoundSessionKey,
@@ -137,7 +137,6 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     setKanbanTasks,
     setKanbanTasksLoading,
     setSelectedKanbanTaskId,
-    setTaskSessionErrorDialog,
     getNodeIdForRoot,
     t,
   });
@@ -460,7 +459,6 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     sessionWrites, setSidebarsSwapped, setSlashCommandResults, setStatus,
     setSyncingSessionKeys, setTaskInlineActiveToken, setTaskInlineCandidateIndex,
     setTaskInlineCandidates, setTaskInlineEdit, setTaskRelatedFilesById,
-    setTaskSessionErrorDialog,
     setTreeSortMode, setUpdateState, setUpdateSubmitting, setViewerSelection,
     showHiddenFiles, showSessionPane, sidebarsSwapped, slashCommandResults,
     slashCopyResetTimersRef, staleSessionKeysRef, status, suppressedAutoBindSessionByRootRef,
@@ -469,7 +467,7 @@ export function useAppStateLayer(params: UseAppStateLayerParams) {
     taskDetailsByIdRef, taskFirstInputById, taskInlineActiveToken, taskInlineAttachmentInputRef,
     taskInlineCandidateIndex, taskInlineCandidateItemRefs, taskInlineCandidates, taskInlineEdit,
     taskInlineEditorRef, taskInlineSaving, taskInlineUploadAbortRef,
-    taskInlineUploadProgress, taskRelatedFilesById, taskSessionErrorDialog, taskSessionKeysById,
+    taskInlineUploadProgress, taskRelatedFilesById, taskSessionKeysById,
     taskSessionKeysByIdRef, taskWorktreeBranches,
     toggleProjectTreeWorktree, treeFetchSeqRef, treeSortMode, updateState,
     updateSubmitting, viewerSelection, viewerSelectionRef, workspaceBoardRefreshRef,

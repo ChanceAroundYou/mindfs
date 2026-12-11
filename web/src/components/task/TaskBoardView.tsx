@@ -4,8 +4,8 @@ import { useResponsive } from "../../hooks/useResponsive";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { WorkspaceBoard as WorkspaceBoardData, WorkspaceBoardFilter } from "../../shared/workspaceBoardTypes";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
-import type { KanbanColumn, MoveKanbanAction, TaskSessionErrorDialog } from "./taskBoardTypes";
-export type { KanbanColumn, TaskSessionErrorDialog } from "./taskBoardTypes";
+import type { KanbanColumn, MoveKanbanAction } from "./taskBoardTypes";
+export type { KanbanColumn } from "./taskBoardTypes";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { FloatingScroll } from "../common/FloatingScroll";
 import { TaskCardRows } from "./TaskCardRows";
@@ -57,7 +57,6 @@ export function TaskBoardView({
   handleMoveKanbanTask,
   openTaskCreateDialog,
   handleTaskSessionDrawerOpen,
-  setTaskSessionErrorDialog,
   loadKanbanTasks,
   onOpenWorkflowEditor,
 }: {
@@ -93,7 +92,6 @@ export function TaskBoardView({
   handleMoveKanbanTask: (task: KanbanTask, action: MoveKanbanAction) => Promise<void>;
   openTaskCreateDialog: (targetRootId?: string) => void;
   handleTaskSessionDrawerOpen: (sessionKey: string, rootOverride?: string | null, taskId?: string) => boolean;
-  setTaskSessionErrorDialog: React.Dispatch<React.SetStateAction<TaskSessionErrorDialog | null>>;
   loadKanbanTasks: (rootId?: string | null, force?: boolean) => Promise<void>;
   onOpenWorkflowEditor: () => void;
 }) {
@@ -114,7 +112,6 @@ export function TaskBoardView({
       onOpenSession={(sessionKey, rootId, taskId) => {
         handleTaskSessionDrawerOpen(sessionKey, rootId, taskId);
       }}
-      onShowSessionError={setTaskSessionErrorDialog}
       taskSessionKeysById={taskSessionKeysById}
       sessionByKey={sessionByKey}
       onCreateTask={handleWorkspaceCreateTask}
@@ -306,7 +303,6 @@ export function TaskBoardView({
                           handleTaskSessionDrawerOpen(sessionKey, rootId || currentRootIdRef.current, taskId);
                         }}
                         onMove={(cardTask, action) => { void handleMoveKanbanTask(cardTask, action); }}
-                        onShowSessionError={(payload) => { setTaskSessionErrorDialog(payload); }}
                         showStatus={showTaskStatus}
                         hideSessionError={showTaskStatus && task.status === "fail"}
                       >

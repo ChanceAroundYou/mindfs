@@ -1,11 +1,11 @@
 import type { KanbanTask, TaskDetail } from "../services/tasks";
 import { reportError } from "../services/net/error";
 import type { RealtimeEventsContext } from "./useRealtimeEventsContext";
+import { reportTaskNotice } from "./taskNotice";
 
 export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
   const {
     refs: { currentRootIdRef, currentRootNodeIdRef, taskDetailsByIdRef, workspaceOpenRef },
-    setters: { setTaskSessionErrorDialog },
     actions: {
       applyTaskDetails, pruneTaskDetails, refreshTaskWorktree, refreshWorkspaceBoard,
       playNotificationSound,
@@ -118,27 +118,15 @@ export function createRealtimeWsTaskHandlers(ctx: RealtimeEventsContext) {
             // 合并撞上冲突：仓库停在 MERGE_HEAD，worktree 和分支都还在、代码没丢，
             // 但要人工解 —— 列出文件，别只丢一句「合并失败」。
             if (conflicts.length > 0) {
-              setTaskSessionErrorDialog({
-                title: t("task.finishWorktreeConflict"),
-                message: String(payload.error),
-                details: conflicts,
-              });
+              reportTaskNotice(t("task.finishWorktreeConflict"), String(payload.error), conflicts);
             } else if (dirtyFiles.length > 0) {
               // 主 checkout 有未提交改动：那不是「收尾炸了」，是「你自己的活还没收」。
               // 同样要列文件 —— 用户得知道是哪几个，才能去提交或暂存。
-              setTaskSessionErrorDialog({
-                title: t("task.finishWorktreeDirty"),
-                message: t("task.finishWorktreeDirtyHint"),
-                details: dirtyFiles,
-              });
+              reportTaskNotice(t("task.finishWorktreeDirty"), t("task.finishWorktreeDirtyHint"), dirtyFiles);
             } else if (userChanges.length > 0) {
               // worktree 里还有没提交的东西：合并**已经成功了**，只是目录拆不掉。
               // 这条最容易让人误判成「白干了一场」—— 所以文案必须点明「合并已成功」。
-              setTaskSessionErrorDialog({
-                title: t("task.finishWorktreeUserChanges"),
-                message: t("task.finishWorktreeUserChangesHint"),
-                details: userChanges,
-              });
+              reportTaskNotice(t("task.finishWorktreeUserChanges"), t("task.finishWorktreeUserChangesHint"), userChanges);
             } else {
               reportError("task.action_failed", String(payload.error), { severity: "error", recoverable: true });
             }

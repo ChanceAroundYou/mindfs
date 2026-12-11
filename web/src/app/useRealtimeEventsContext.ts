@@ -70,9 +70,6 @@ export type RealtimeEventsContext = {
     sessionWrites: SessionListWrites;
     setSlashCommandResults: Dispatch<SetStateAction<Record<string, SlashCommandResult>>>;
     setStatus: Dispatch<SetStateAction<WSStatus>>;
-    // 「标题 + 正文 + 详情清单」那个弹窗。收尾撞上冲突要走它：仓库停在 MERGE_HEAD，
-    // 得把冲突文件逐条列出来，toast 里塞不下、也不会自己消失。
-    setTaskSessionErrorDialog: Dispatch<SetStateAction<{ title: string; message: string; details: string[] } | null>>;
     setUpdateState: Dispatch<SetStateAction<UpdateState>>;
   };
   /** App 的回调与动作 */

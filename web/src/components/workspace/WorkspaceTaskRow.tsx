@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { taskCardSurfaceStyle } from "../task/taskIcons";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import type { KanbanTask } from "../../shared/taskTypes";
-import { TaskCardRows, type TaskCardAction, type TaskSessionErrorDialog } from "../task/TaskCardRows";
+import { TaskCardRows, type TaskCardAction } from "../task/TaskCardRows";
 import type { WorkspaceTaskItem } from "../../app/useWorkspaceBoard";
 
 /**
@@ -26,7 +26,6 @@ export function WorkspaceTaskRow({
   onOpen,
   onMove,
   onOpenSession,
-  onShowSessionError,
 }: {
   item: WorkspaceTaskItem;
   sessionKeysById: Record<string, string[]>;
@@ -35,7 +34,6 @@ export function WorkspaceTaskRow({
   onOpen: (item: WorkspaceTaskItem) => void;
   onMove: (item: WorkspaceTaskItem, action: TaskCardAction) => void;
   onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
-  onShowSessionError: (payload: TaskSessionErrorDialog) => void;
 }) {
   const { t } = useI18n();
   const task: KanbanTask = item.task;
@@ -62,7 +60,6 @@ export function WorkspaceTaskRow({
         getNodeColor={getNodeColor}
         onOpenSession={onOpenSession}
         onMove={(_cardTask, action) => onMove(item, action)}
-        onShowSessionError={onShowSessionError}
         showStatus
         // 工作台恒显示状态文字（看板只有「已结束」列才显示），所以失败任务的
         // 红色错误图标会被画两次 —— 一次在状态文字里，一次在 aux 徽章里。

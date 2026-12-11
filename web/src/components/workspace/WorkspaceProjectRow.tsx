@@ -4,7 +4,7 @@ import { useResponsive } from "../../hooks/useResponsive";
 import { TaskGroupChevronIcon } from "../task/taskIcons";
 import type { SessionPresentationSummary } from "../../shared/sessionPresentationTypes";
 import type { WorkspaceProjectGroup, WorkspaceTaskItem } from "../../app/useWorkspaceBoard";
-import type { TaskCardAction, TaskSessionErrorDialog } from "../task/TaskCardRows";
+import type { TaskCardAction } from "../task/TaskCardRows";
 import { WorkspaceTaskRow } from "./WorkspaceTaskRow";
 import {
   workspaceCountBadgeStyle,
@@ -39,7 +39,6 @@ export function WorkspaceProjectRow({
   getNodeColor,
   onMoveTask,
   onOpenSession,
-  onShowSessionError,
 }: {
   group: WorkspaceProjectGroup;
   collapsed: boolean;
@@ -51,7 +50,6 @@ export function WorkspaceProjectRow({
   getNodeColor: (rootId: string) => string | null;
   onMoveTask: (item: WorkspaceTaskItem, action: TaskCardAction) => void;
   onOpenSession: (sessionKey: string, rootId: string, taskId: string) => void;
-  onShowSessionError: (payload: TaskSessionErrorDialog) => void;
 }) {
   const { t } = useI18n();
   // 卡片列数跟着看板对齐：移动端一排 2 张、桌面 4 张。放在本组件里就地取，
@@ -95,7 +93,6 @@ export function WorkspaceProjectRow({
               onOpen={onOpenTask}
               onMove={onMoveTask}
               onOpenSession={onOpenSession}
-              onShowSessionError={onShowSessionError}
             />
           ))}
         </div>

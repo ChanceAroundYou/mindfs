@@ -78,7 +78,7 @@ test("删除会话走应用内确认弹窗，且挡在 deleteSession 之前", ()
   const appSrc = read("src/App.tsx");
   const start = appSrc.indexOf("const handleDeleteSession = useCallback(");
   assert.ok(start >= 0, "App.tsx 应有 handleDeleteSession");
-  const body = appSrc.slice(start, appSrc.indexOf("const handleRenameSession = useCallback(", start));
+  const body = appSrc.slice(start, appSrc.indexOf("const handleArchiveSession = useCallback(", start));
   const confirmAt = body.indexOf("confirmDialog(");
   const deleteAt = body.indexOf("sessionService.deleteSession(");
   assert.ok(confirmAt >= 0, "删除会话前应有确认弹窗");

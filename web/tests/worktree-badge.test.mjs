@@ -225,11 +225,12 @@ for (const field of ["worktree_removed", "branch_deleted"]) {
   assert.ok(teardownHandler.includes(`result?.${field}`), `the success receipt must report ${field}`);
 }
 assert.match(teardownHandler, /result\?\.branch_skip_reason/, "a skipped branch delete needs its own message");
-// 合并冲突不是 toast 承载得了的：仓库停在 MERGE_HEAD，得列出文件。
+// 合并冲突要列出文件：仓库停在 MERGE_HEAD，得让用户知道是哪几个。
+// 按产品决定不再弹打断式模态框 —— 改用轻量 toast 承载「标题 + 文件清单」。
 assert.match(
   teardownHandler,
-  /setTaskSessionErrorDialog\(\{/,
-  "a merge conflict must open the file list, not a 3-second toast",
+  /reportTaskNotice\([\s\S]{0,160}?task\.finishWorktreeConflict[\s\S]{0,160}?conflicts/,
+  "a merge conflict must surface the file list via toast, not a blocking modal",
 );
 
 // 收尾按钮点下去要先确认：它不可逆（合回主干 + 拆目录 + 删分支 + 搬会话），

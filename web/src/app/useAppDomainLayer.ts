@@ -94,7 +94,7 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
     setPluginQuery, setPluginVersion, setQueueVersion, setRelatedSelectedFileKey,
     setRootEntries, setSelectedDir, setSelectedDirKey, setSelectedKanbanTaskId,
     setSelectedSession, setSelectedSessionLoading, setSessionListMode, sessionWrites, setSlashCommandResults, setStatus, setTaskRelatedFilesById,
-    setTaskSessionErrorDialog, setUpdateState, setViewerSelection, showHiddenFiles,
+    setUpdateState, setViewerSelection, showHiddenFiles,
     staleSessionKeysRef, suppressedAutoBindSessionByRootRef, switchMainView, t,
     taskDetailsById, taskDetailsByIdRef, taskSessionKeysById, taskSessionKeysByIdRef,
     treeCacheKey, tryShowBoundSessionForRoot, updateSessionAgentForKey, updateSessionRelatedFilesForKey,
@@ -329,7 +329,6 @@ export function useAppDomainLayer(params: UseAppDomainLayerParams) {
       sessionWrites,
       setSlashCommandResults,
       setStatus,
-      setTaskSessionErrorDialog,
       setUpdateState,
     },
     actions: { // App 的动作

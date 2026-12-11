@@ -136,6 +136,7 @@ export function useTaskDetailPanel({
 
   const finishWorktree = async () => {
     if (!task) return;
+    // 收尾是破坏性动作（合并 + 删分支 + 删 worktree），先确认再动。
     if (!await confirmDialog({ message: t("task.finishWorktreeConfirm"), confirmLabel: t("task.finishWorktree"), danger: true })) {
       return;
     }

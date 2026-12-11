@@ -276,8 +276,8 @@ assert.ok(uncommittedAt > 0 && feasibilityAt > uncommittedAt,
 // 面板也早就把上下文丢了。于是分流点从「catch 里 instanceof」移到了 WS 处理器。
 assert.match(
   read("src/app/useRealtimeEvents.ts"),
-  /if \(payload\.error\) \{[\s\S]{0,400}details: conflicts/,
-  "the teardown receipt must surface a conflict as a titled dialog listing the files, not a toast",
+  /if \(payload\.error\) \{[\s\S]{0,400}reportTaskNotice\([\s\S]{0,200}?conflicts/,
+  "the teardown receipt must surface a conflict's file list via toast, not a blocking modal",
 );
 assert.doesNotMatch(
   panel,

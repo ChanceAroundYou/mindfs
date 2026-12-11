@@ -39,6 +39,7 @@ import {
 import { protectedAPIReady } from "../services/net/api";
 import { reportError } from "../services/net/error";
 import { confirmDialog, promptDialog } from "../services/dialog";
+import { reportTaskNotice } from "./taskNotice";
 import { firstTaskInputFromDetail, taskSessionKeysFromDetail } from "./appTask";
 import { type ManagedRootPayload } from "./appMisc";
 import type { MoveKanbanAction } from "../components/task/taskBoardTypes";
@@ -67,7 +68,6 @@ export interface UseTaskBoardParams {
   setKanbanTasks: Dispatch<SetStateAction<KanbanTask[]>>;
   setKanbanTasksLoading: Dispatch<SetStateAction<boolean>>;
   setSelectedKanbanTaskId: Dispatch<SetStateAction<string>>;
-  setTaskSessionErrorDialog: Dispatch<SetStateAction<{ title: string; message: string; details: string[] } | null>>;
   getNodeIdForRoot: (rootId: string) => string | undefined;
   t: ReturnType<typeof useI18n>["t"];
 }
@@ -95,7 +95,6 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     setKanbanTasks,
     setKanbanTasksLoading,
     setSelectedKanbanTaskId,
-    setTaskSessionErrorDialog,
     getNodeIdForRoot,
     t,
   } = params;
@@ -349,7 +348,7 @@ export function useTaskBoard(params: UseTaskBoardParams) {
     const nodeId = taskActionNodeId(task, rootId, getNodeIdForRoot);
     try {
       // 删除任务卡：只删卡片，worktree / 分支 / 会话都不动 —— 所以它跟「取消」
-      // 不是一回事（那个只改状态，卡片还在）。不可逆，先弹窗确认。
+      // 不是一回事（那个只改状态，卡片还在）。不可逆，点删除前先确认。
       // 删完卡片就从板上消失了，applyTaskDetails 那套「换掉这张卡的内容」帮不上忙，
       // 得让板子重拉一次（服务端还会广播 task.deleted，别的客户端也同步）。
       if (action === "delete-task") {
@@ -438,35 +437,23 @@ export function useTaskBoard(params: UseTaskBoardParams) {
         reportError("task.action_failed", t("task.goneRemoved"), { severity: "info", recoverable: false });
         return;
       }
-      // 冲突要列出文件清单，不能只 toast 一句：仓库现在停在 MERGE_HEAD，
-      // 用户得知道具体是哪些文件、然后自己去解。taskSessionErrorDialog 已经是
-      // 「标题 + 详情列表」这个形状，直接复用而不是再造一个弹窗。
+      // 冲突要列出文件清单，不能只丢一句：仓库现在停在 MERGE_HEAD，
+      // 用户得知道具体是哪些文件、然后自己去解。用轻量 toast 承载「标题 + 文件清单」，
+      // 不再弹打断式模态框。
       if (err instanceof FinishWorktreeConflict) {
-        setTaskSessionErrorDialog({
-          title: t("task.finishWorktreeConflict"),
-          message: err.message,
-          details: err.conflictFiles,
-        });
+        reportTaskNotice(t("task.finishWorktreeConflict"), err.message, err.conflictFiles);
         return;
       }
       // 主 checkout 不干净：和冲突一样要列出文件清单 —— 那是「你自己的活还没收」，
       // 用户得知道具体是哪几个文件、然后自己去提交或暂存。
       if (err instanceof FinishWorktreeDirty) {
-        setTaskSessionErrorDialog({
-          title: t("task.finishWorktreeDirty"),
-          message: t("task.finishWorktreeDirtyHint"),
-          details: err.files,
-        });
+        reportTaskNotice(t("task.finishWorktreeDirty"), t("task.finishWorktreeDirtyHint"), err.files);
         return;
       }
       // worktree 里还有没提交的东西：合并**已经成功了**，只是目录拆不掉。
       // 同样要列文件 —— 而且要让用户知道「活已经合了」，否则他会以为白干一场。
       if (err instanceof FinishWorktreeUserChanges) {
-        setTaskSessionErrorDialog({
-          title: t("task.finishWorktreeUserChanges"),
-          message: t("task.finishWorktreeUserChangesHint"),
-          details: err.files,
-        });
+        reportTaskNotice(t("task.finishWorktreeUserChanges"), t("task.finishWorktreeUserChangesHint"), err.files);
         return;
       }
       reportError("task.action_failed", String((err as Error)?.message || t("task.actionFailed")));

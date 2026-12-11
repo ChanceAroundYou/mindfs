@@ -213,15 +213,16 @@ func TestFinishTaskWorktreePrunesOnlyToolStateOrphanDirs(t *testing.T) {
 }
 
 // 收尾不能被**自己产生的**未跟踪目录挡住：agent 在收尾段跑完，worktree 里会留下
-// .claude/ 和 .omc/，而服务端下一步就是拆这个目录。2026-10-02 端到端实测撞的就是
-// 这个 —— git 报「contains modified or untracked files」，收尾卡住，活其实早就
-// 并回主干了。
+// .claude/、.omc/、.evidence/，而服务端下一步就是拆这个目录。2026-10-02 端到端实测
+// 撞的就是这个 —— git 报「contains modified or untracked files」，收尾卡住，活其实
+// 早就并回主干了。2026-12-11 又撞一次：`.evidence/`（验收证据）没在白名单里，被判
+// 成「用户还有没提交的改动」，弹出「合并已成功，但 worktree 里还有没提交的东西」。
 func TestFinishTearsDownDespiteTheStateDirsTheAgentLeftBehind(t *testing.T) {
 	svc, root, mainDir, worktreePath := finishFixture(t, "work")
 	task := parkAtWaitingUser(t, svc, root.ID, finishTaskID(t, svc, root.ID))
 	_ = task
 	// 造出「收尾段跑完的现场」：工具状态目录，未跟踪。
-	for _, name := range []string{".claude", ".omc"} {
+	for _, name := range []string{".claude", ".omc", ".evidence"} {
 		dir := filepath.Join(worktreePath, name)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", name, err)

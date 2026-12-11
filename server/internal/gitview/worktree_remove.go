@@ -135,7 +135,7 @@ func dirtyPaths(ctx context.Context, dir string, trackedOnly bool) ([]string, er
 // 不会有我们的 .gitignore 条目。所以这个判据必须长在收尾这一侧。
 type WorktreeRemoveBlockers struct {
 	// AgentLeftovers 是工具/编排自己留在 worktree 里的状态目录（.mindfs/、.omc/、
-	// .claude/）。收尾可以安全清掉：它们不属于这个任务该交付的东西，而且正是
+	// .claude/、.evidence/）。收尾可以安全清掉：它们不属于这个任务该交付的东西，而且正是
 	// 它们挡住拆除。删不掉不报错（可能有正在跑的会话在写）。
 	AgentLeftovers []string `json:"agent_leftovers"`
 	// UserChanges 是**用户的活**：被跟踪文件的未提交改动，加上非状态目录的未跟踪
@@ -169,8 +169,13 @@ func CleanupAgentLeftovers(worktreePath string, names []string) []string {
 // toolStateDirNames 是「工具自己会在项目里留下」的目录名（相对 worktree 根）。
 //
 // 与本文件里 PruneOrphanDirs 的注释保持一致：`.mindfs/` 是会话库、`.omc/` 是编排
-// 状态、`.claude/` 是 agent 的本地配置目录。三者都不是任务成品。
-var toolStateDirNames = []string{".mindfs", ".omc", ".claude"}
+// 状态、`.claude/` 是 agent 的本地配置目录、`.evidence/` 是 agent 产出的验证证据。
+// 四者都不是任务成品。
+//
+// `.evidence/` 是 2026-12-11 现场加的：收尾会话把验收证据写进 `.evidence/`，它没在
+// 白名单里，就被判成「用户还有没提交的改动」，收尾时弹出「合并已成功，但 worktree
+// 里还有没提交的东西」。那不是用户的活，和 .mindfs/.omc/.claude 同类。
+var toolStateDirNames = []string{".mindfs", ".omc", ".claude", ".evidence"}
 
 // ClassifyWorktreeRemoveBlockers 列出挡住 `git worktree remove` 的东西，分成
 // 「工具产物」和「用户的活」两类。

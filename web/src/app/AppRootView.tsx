@@ -37,8 +37,7 @@ import { getDirectorySortKey, normalizeComparableRootPath, normalizeTreeResponse
 import { hasSessionExchanges, isSessionShownInMain, isTopLevelSessionItem, normalizeMode, relatedFileSelectionKey, sessionInputHistory, shouldAutoSelectNewSession, toSessionItem } from "../app/appSession";
 import { accountScopedKey, loadGitDiffSideBySide, loadLastRootId, loadLastRootNodeId, loadMobileEnterKeySends, loadPersistedFileScrollPositions, loadPersistedPluginQuery, loadSidebarsSwapped, loadTaskCreateWorktreePreference, persistFileScrollPositions, persistPluginQuery, removeLocalStorageByPrefix, saveTaskCreateWorktreePreference } from "../app/appStorage";
 import { firstTaskInputFromDetail, isTerminalKanbanTask, normalizeFastService, parseTaskSessionErrorDetails, parseTaskSessionErrorMessage, taskSessionKeysFromDetail, taskStatusLabel } from "../app/appTask";
-import { CheckIconSmall, PlusSmallIcon, taskCardIconButtonStyle } from "../components/task/taskIcons";
-import { TaskSessionErrorDialog } from "../components/app/TaskSessionErrorDialog";
+import { CheckIconSmall, PlusSmallIcon } from "../components/task/taskIcons";
 import { TaskDetailPanelGate } from "../components/app/TaskDetailPanelGate";
 import { TaskInlineEditPanel } from "../components/app/TaskInlineEditPanel";
 import { SessionSheet } from "../components/app/SessionSheet";
@@ -98,13 +97,13 @@ export function AppRootView(props: AppRootViewProps) {
     setIsRightOpen, setMobileEnterKeySends,
     setPluginBypass, setProjectTreeTab, setScheduledAgentDialogOpen, setSelectedKanbanTaskId,
     setSendShortcut, setSidebarsSwapped, setTaskInlineActiveToken, setTaskInlineCandidateIndex,
-    setTaskInlineCandidates, setTaskInlineEdit, setTaskSessionErrorDialog,
+    setTaskInlineCandidates, setTaskInlineEdit,
     setTreeSortMode, showHiddenFiles, showSessionPane,
     sidebarsSwapped, slashCopyResetTimersRef, status, switchMainView,
     switchTaskInlineEditProject, t, taskCreateProjectOptions, taskDetailsById,
     taskInlineActiveToken, taskInlineAttachmentInputRef, taskInlineCandidateIndex, taskInlineCandidateItemRefs,
     taskInlineCandidates, taskInlineEdit, taskInlineEditorRef,
-    taskInlineSaving, taskInlineUploadAbortRef, taskInlineUploadProgress, taskSessionErrorDialog,
+    taskInlineSaving, taskInlineUploadAbortRef, taskInlineUploadProgress,
     taskWorktreeBranches,
     treeSortMode, workspaceOpen,
   } = state;
@@ -404,12 +403,6 @@ drawer={<
       taskInlineUploadProgress={taskInlineUploadProgress}
       taskWorktreeBranches={taskWorktreeBranches}
       agents={availableAgents}
-      />
-<TaskSessionErrorDialog
-      setTaskSessionErrorDialog={setTaskSessionErrorDialog}
-      t={t}
-      taskCardIconButtonStyle={taskCardIconButtonStyle}
-      taskSessionErrorDialog={taskSessionErrorDialog}
       />
       <ScheduledAgentTaskDialog
         open={scheduledAgentDialogOpen}

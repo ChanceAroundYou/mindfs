@@ -173,7 +173,6 @@ export type UseAppViewCompositionParams = {
   setPluginBypass: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedKanbanTaskId: React.Dispatch<React.SetStateAction<string>>;
   setTaskRelatedFilesById: React.Dispatch<React.SetStateAction<Record<string, RelatedFile[]>>>;
-  setTaskSessionErrorDialog: React.Dispatch<React.SetStateAction<{ title: string; message: string; details: string[]; } | null>>;
   slashCommandResults: Record<string, SlashCommandResult>;
   switchGitBranch: (rootID: string, branch: string) => Promise<void>;
   switchMainView: (mode: MainViewMode) => void;

@@ -85,7 +85,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     setExpanded, setExpandedTaskInputIds, setExternalFilterBound, setExternalImportAgent,
     setExternalSelectedKey, setGitHistoryExpandedByRoot, setGitStatusExpandedByRoot, setImportMenuOpen,
     setInteractionMode, setPluginBypass, setSelectedKanbanTaskId,
-    setTaskRelatedFilesById, setTaskSessionErrorDialog, slashCommandResults, switchGitBranch, switchMainView,
+    setTaskRelatedFilesById, slashCommandResults, switchGitBranch, switchMainView,
     syncingSessionKeys, t, taskDetailsById, taskFirstInputById, taskRelatedFilesById, taskSessionKeysById,
     taskSessionKeysByIdRef, toggleAllExternalImportSelection, toggleExternalImportSelection, toggleProjectTreeWorktree,
     toggleSessionSearch, treeSortMode, updateSessionRelatedFilesForKey, updateState,
@@ -349,7 +349,7 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     collapsedTaskCompletionGroups, setCollapsedTaskCompletionGroups, collapsedKanbanColumns, setCollapsedKanbanColumns,
     taskFirstInputById, taskSessionKeysById, boardSessionByKey, getDisplayNodeColor,
     handleSelectKanbanTask, handleMoveKanbanTask, openTaskCreateDialog, handleTaskSessionDrawerOpen,
-    setTaskSessionErrorDialog, loadKanbanTasks, agents: availableAgents,
+    loadKanbanTasks, agents: availableAgents,
   });
 
 

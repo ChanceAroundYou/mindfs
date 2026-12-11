@@ -220,11 +220,11 @@ assert.doesNotMatch(
 // task.finish_teardown 搬进 realtimeWsHandlers.ts —— 断言跟着实现走。
 const taskBoard = readFileSync(new URL("../src/app/useTaskBoard.ts", import.meta.url), "utf8");
 const realtime = readFileSync(new URL("../src/app/realtimeWsHandlers.ts", import.meta.url), "utf8");
-// 同步那条路（点收尾 → HTTP 409）必须弹同一个弹窗，而不是只 toast 一句。
+// 同步那条路（点收尾 → HTTP 409）必须把文件清单带出来 —— 现在走 toast。
 assert.match(
   taskBoard,
   /FinishWorktreeDirty[\s\S]{0,200}?task\.finishWorktreeDirty/,
-  "the sync finish path must open the dirty-main dialog, not just toast",
+  "the sync finish path must surface the dirty-main file list in a toast",
 );
 assert.match(
   realtime,
@@ -234,15 +234,15 @@ assert.match(
 assert.match(
   realtime,
   /task\.finishWorktreeDirty/,
-  "async dirty-main failures get the same dialog as synchronous ones",
+  "async dirty-main failures surface the same file list as synchronous ones",
 );
 // 异步那条路同样要认得 user_changes —— 清单丢了就只能报一句没有清单的错。
-// 两条分开钉：清单字段要认得，文案键要在。合起来才弹得出那个弹窗。
+// 两条分开钉：清单字段要认得，文案键要在。合起来 toast 才带得出文件清单。
 assert.match(realtime, /payload\.user_changes/, "the finish_teardown handler must read user_changes");
 assert.match(
   realtime,
   /task\.finishWorktreeUserChanges/,
-  "async worktree-blocked failures get the same dialog as synchronous ones",
+  "async worktree-blocked failures surface the same file list as synchronous ones",
 );
 // begin-finish 的 409 也要还原成类型化错误（③.5 分支的清场是同步做的）。
 // 两条分开钉：函数体里要认得 user_changes，也要抛对应的类型。
