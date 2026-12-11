@@ -94,43 +94,9 @@ const (
 	layerL3
 )
 
-// workerLowRiskL2 is the only L2 surface a worker may perform itself (with
-// --confirm --reason). Everything else L2 needs a human or the task router.
-func workerLowRiskL2(action ActionKind) bool {
-	switch action {
-	case ActionTaskMessage, ActionWorkflowCreate, ActionWorkflowPatchApply, ActionSessionCompact:
-		return true
-	default:
-		return false
-	}
-}
-
-// workerSchedulingL2W lists regular L2 task mutations that must escalate to the
-// task router when issued by a worker on its own task (Spec §5.6).
-func workerSchedulingL2W(action ActionKind) bool {
-	switch action {
-	case ActionTaskPause, ActionTaskCancel, ActionTaskReopen, ActionTaskCreate:
-		return true
-	default:
-		return false
-	}
-}
-
 func isCrossNode(in PolicyInput) bool {
 	target := strings.TrimSpace(in.TargetNode)
 	caller := strings.TrimSpace(in.Caller.NodeName)
-	return target != "" && caller != "" && target != caller
-}
-
-func isCrossTask(in PolicyInput) bool {
-	target := strings.TrimSpace(in.TargetTaskID)
-	caller := strings.TrimSpace(in.Caller.TaskID)
-	return target != "" && caller != "" && target != caller
-}
-
-func isCrossSession(in PolicyInput) bool {
-	target := strings.TrimSpace(in.TargetSessionKey)
-	caller := strings.TrimSpace(in.Caller.SessionKey)
 	return target != "" && caller != "" && target != caller
 }
 
@@ -177,34 +143,14 @@ func EvaluatePolicy(in PolicyInput) PolicyDecision {
 		}
 		return PolicyDecision{Decision: DecisionAllow}
 	case RoleWorker:
-		if layer == layerL3 || isCrossNode(in) || isCrossTask(in) {
-			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
-				Message: "worker action requires user approval"}
-		}
-		if layer == layerL2W || workerSchedulingL2W(in.Action) {
-			return PolicyDecision{Decision: DecisionEscalateRouter, ActionStatus: "escalated", ExitCode: 11,
-				Code: "escalate_to_router_required", Message: "task scheduling changes must be resolved by the task router"}
-		}
-		if !workerLowRiskL2(in.Action) || (in.Action == ActionSessionCompact && isCrossSession(in)) {
-			return PolicyDecision{Decision: DecisionRequireApproval, ActionStatus: "pending_approval", ExitCode: 12,
-				Message: "worker action requires user approval"}
-		}
-		if !in.Confirm || strings.TrimSpace(in.Reason) == "" {
-			return PolicyDecision{Decision: DecisionWarnConfirm, ActionStatus: "warn_confirm", ExitCode: 10,
-				Code: "worker_confirm_required", Message: "retry with --confirm --reason <why> to perform this write on your own"}
-		}
+		// 用户裁定（2026-12-12）：worker 彻底免审批。worker 的任何变更操作直接放行，
+		// 不再落审批卡、不再要求 --confirm/--reason、不再升级 router；保留审计标记。
 		return PolicyDecision{Decision: DecisionAllow, AuditRequired: true}
-	default: // RoleHeadless, RoleSchedule, or unknown role: fail closed on L2-W and L3.
+	default: // RoleHeadless, RoleSchedule, or unknown role: L3 fails closed; L2/L2-W allowed.
 		if layer == layerL3 {
 			return PolicyDecision{
 				Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
 				Code: "headless_l3_denied", Message: "headless callers may not perform L3 actions",
-			}
-		}
-		if layer == layerL2W {
-			return PolicyDecision{
-				Decision: DecisionFailClosed, ActionStatus: "fail_closed", ExitCode: 13,
-				Code: "headless_l2w_denied", Message: "headless callers may not request task scheduling changes",
 			}
 		}
 		return PolicyDecision{Decision: DecisionAllow}

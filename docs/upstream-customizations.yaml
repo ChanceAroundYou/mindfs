@@ -21847,7 +21847,7 @@ groups:
       - 'internal/agentskills/embed.go:func MaterializeTo'
       - 'internal/agentskills/embed.go:func SyncToHarnessDirs'
       - 'server/app/builtin_skills.go:func materializeBuiltInSkills'
-      - 'cli/cmd/agent_cli.go:func exitCodeForError'
+      - 'cli/cmd/agent_cli_gateway_errors.go:func exitCodeForError'
       - 'cli/cmd/agent_cli.go:func ExitCodeOf'
       - 'cli/cmd/agent_cli_core.go:func runAgentCLICommand'
       - 'cli/cmd/agent_cli_core.go:func agentCLISkillSync'
@@ -22289,7 +22289,7 @@ groups:
     title: "Meta-Harness M3：策略引擎、worker 升级通道与 task/workflow/schedule CLI"
     kind: feature
     symptom: "mindfs CLI 没有 task / workflow / schedule 子命令；worker 会话的写操作无法自管确认（confirm+reason），也没有升级给任务 Router 的出口；治理动作（三层策略判定、worker_request 事件、审批卡）没有对应的网关入口与退出码语义。"
-    why: "必须保留：Meta-Harness 三层治理（chat 自管 / worker confirm+escalate / headless fail-closed）依赖这批文件；退出码 10/11/12/13 与 warn_confirm / escalated / pending_approval 的 action_status 语义是 CLI↔网关契约（M3 接口文档 §2.4/§4，docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md）。合上游时丢失这批文件，worker 将退回「无确认、无升级出口」的旧行为，Router 的 fire-and-yield 升级与审批卡链路断裂。"
+    why: "必须保留：Meta-Harness 三层治理（chat 自管 / worker confirm+escalate / headless fail-closed）依赖这批文件；退出码 10/11/12/13 与 warn_confirm / escalated / pending_approval 的 action_status 语义是 CLI↔网关契约（M3 接口文档 §2.4/§4，docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md）。合上游时丢失这批文件，worker 将退回「无确认、无升级出口」的旧行为，Router 的 fire-and-yield 升级与审批卡链路断裂。2026-12-12 用户裁定「彻底去掉所有审批」：CLI 的 `mindfs approval` 子命令（agent_cli_approval.go / _test.go）已整体移除，worker 变更直接放行、不再走 confirm/escalate；账本与 decide 端点、web 卡保留给 chat L3 的浏览器 decide 流程，账本仍是契约。合上游不得恢复 `mindfs approval` 子命令或 worker 的 confirm/escalate 治理。"
     files:
       - docs/superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md
       - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md
@@ -22310,9 +22310,9 @@ groups:
       - cli/cmd/agent_cli_schedule.go
       - cli/cmd/agent_cli_kanban_test.go
     tests:
-      # policy_test.go — 钉住三层策略判定：L1 chat 自管、L2 worker 低风险需 confirm、L3 fail-closed
+      # policy_test.go — 钉住治理判定：chat 自管/L3 审批、worker 全放行（2026-12-12 彻底免审批）、headless/schedule/未知角色 L2/L2-W 放行、L3 fail-closed
       - server/internal/agentgw/policy_test.go
-      # http_local_agent_governance_test.go — 钉住网关治理入口：confirm/reason 解析、warn_confirm(409)、pending_approval 路由
+      # http_local_agent_governance_test.go — 钉住网关治理入口：worker 免 confirm 直接放行且留审计、chat L3 pending_approval 路由、headless L3 fail-closed
       - server/internal/api/http_local_agent_governance_test.go
       # http_local_agent_escalate_test.go — 钉住 fire-and-yield 升级：coordinate 202 escalated、非 coordinate / supervision 关闭回退 L3 审批、无审批库 501
       - server/internal/api/http_local_agent_escalate_test.go
@@ -22325,6 +22325,8 @@ groups:
     anchors:
       - 'server/internal/agentgw/policy.go:func EvaluatePolicy'
       - 'server/internal/agentgw/policy.go:func policyLayerFor'
+      - 'server/internal/agentgw/policy.go:return PolicyDecision{Decision: DecisionAllow, AuditRequired: true}'
+      - 'server/internal/agentgw/policy.go:Code: "headless_l3_denied"'
       - 'server/internal/api/http_local_agent_policy.go:func (h *HTTPHandler) enforceLocalAgentPolicy'
       - 'server/internal/api/http_local_agent_policy.go:func parseConfirmFlag'
       - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) AppendWorkerRequestEvent'
@@ -22373,7 +22375,6 @@ groups:
       - web/src/shared/sessionTypes.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
-      - cli/cmd/agent_cli_approval.go
       - internal/agentskills/skills/mindfs-ops.md
     tests:
       # approvals_test.go — 钉住审批账本状态机、过期拒绝执行、惰性过期行 decide 仍映射 ErrApprovalExpired(410)、task.cancel 执行器（POST /api/tasks/{id}/cancel，task_id/root_id 回退 Origin）
@@ -22382,7 +22383,6 @@ groups:
       - server/internal/api/http_approvals_notify_test.go
       - server/internal/api/http_local_agent_approvals_test.go
       - web/tests/action-approval-card.test.mjs
-      - cli/cmd/agent_cli_approval_test.go
     anchors:
       - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:## 3.2 `decide` 工具面门禁（Review Focus #5）'
       - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:pending ──approve──▶ approved ──exec ok──▶ executed'
@@ -22396,7 +22396,6 @@ groups:
       - 'web/src/services/approvals/approvalApi.ts:export function decideApproval('
       - 'web/src/services/approvals/approvalStore.ts:export function upsertApproval(list: ActionApproval[], incoming: ActionApproval): ActionApproval[] {'
       - 'web/src/components/session/actionApprovalCardView.ts:export function approvalCardView(status: ApprovalStatus): ApprovalCardView {'
-      - 'cli/cmd/agent_cli_approval.go:func agentCLIApproval(args []string, client *agentCLIClient, stdout, stderr io.Writer) int {'
   - id: G-WV
     title: "relay 数据通道的 wsConn 读 deadline 只在本层生效，不再毒化 gorilla 连接"
     kind: fix
@@ -22675,7 +22674,7 @@ groups:
       - 'cli/cmd/dispatch_remote.go:func dispatchRemoteOptions(cfg *startupConfig) *app.DispatchRemoteOptions {'
       - 'cli/cmd/agent_cli_mcp.go:Name:        "dispatch",'
       - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any, error) {'
-      - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":'
+      - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "dispatch":'
       - 'internal/dispatch/types.go:ExitNodeUnreachable  = 7'
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
       - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'

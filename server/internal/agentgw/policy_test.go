@@ -58,85 +58,47 @@ func TestPolicyChatCrossNodeCancelRequiresApproval(t *testing.T) {
 	}
 }
 
-func TestPolicyWorkerWarnConfirmAuditsOnlyWithReason(t *testing.T) {
+// 用户裁定（2026-12-12）：worker 彻底免审批。worker 的任何变更操作都直接放行，
+// 不再落审批卡、不再要求 --confirm/--reason、不再升级 router；保留审计标记。
+func TestPolicyWorkerFullyAllowed(t *testing.T) {
 	worker := CallerIdentity{Role: RoleWorker, NodeName: "home", TaskID: "task_1", SessionKey: "sess_1"}
 
-	got := EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_1"})
-	if got.Decision != DecisionWarnConfirm || got.ExitCode != 10 || got.Code != "worker_confirm_required" || got.ActionStatus != "warn_confirm" {
-		t.Fatalf("worker L2 without confirm must warn: %+v", got)
+	// L2 低风险（任务内）无需 --confirm/--reason 直接放行，但仍留审计。
+	if got := EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_1"}); got.Decision != DecisionAllow || !got.AuditRequired {
+		t.Fatalf("worker L2 must be allowed and audited without confirm: %+v", got)
 	}
-
-	got = EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_1", Confirm: true, Reason: "   "})
-	if got.Decision != DecisionWarnConfirm {
-		t.Fatalf("confirm with blank/whitespace reason must still warn: %+v", got)
+	// 跨任务 / 跨节点 / 跨会话 / L2-W 调度 / L3：worker 一律放行并审计。
+	inputs := []PolicyInput{
+		{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_2"},
+		{Caller: worker, Action: ActionTaskPause, TargetTaskID: "task_2"},
+		{Caller: worker, Action: ActionTaskMessage, TargetNode: "pc-wsl", TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionSessionCompact, TargetSessionKey: "sess_other"},
+		{Caller: worker, Action: ActionSessionFork},
+		{Caller: worker, Action: ActionWorkflowCreate},
+		{Caller: worker, Action: ActionWorkflowPatchApply},
+		{Caller: worker, Action: ActionTaskRetryNode, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskSkipNode, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskCancelNode, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskPatchRunGraph, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskSpawn, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskCancel, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskReopen, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskCreate, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionTaskDelete, TargetTaskID: "task_1"},
+		{Caller: worker, Action: ActionWorkflowPublishGlobal},
+		{Caller: worker, Action: ActionWorkflowPublishOverwrite},
+		{Caller: worker, Action: ActionSessionDelete},
 	}
-
-	got = EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_1", Confirm: true, Reason: "within my task"})
-	if got.Decision != DecisionAllow || !got.AuditRequired {
-		t.Fatalf("worker L2 with confirm+reason must allow and audit: %+v", got)
-	}
-}
-
-func TestPolicyWorkerCrossScopeAndNodeEscalateToL3(t *testing.T) {
-	worker := CallerIdentity{Role: RoleWorker, NodeName: "home", TaskID: "task_1", SessionKey: "sess_1"}
-
-	// Cross-task L2 write (even with confirm+reason) must require L3 approval.
-	if got := EvaluatePolicy(PolicyInput{
-		Caller: worker, Action: ActionTaskMessage, TargetTaskID: "task_2", Confirm: true, Reason: "poke other",
-	}); got.Decision != DecisionRequireApproval || got.ExitCode != 12 {
-		t.Fatalf("cross-task worker L2 must require approval: %+v", got)
-	}
-	// Cross-task L2-W must require L3 approval (not Router escalate).
-	if got := EvaluatePolicy(PolicyInput{
-		Caller: worker, Action: ActionTaskPause, TargetTaskID: "task_2",
-	}); got.Decision != DecisionRequireApproval || got.ExitCode != 12 {
-		t.Fatalf("cross-task worker L2-W must require approval: %+v", got)
-	}
-	// Cross-node worker write must require L3 approval.
-	if got := EvaluatePolicy(PolicyInput{
-		Caller: worker, Action: ActionTaskMessage, TargetNode: "pc-wsl", TargetTaskID: "task_1", Confirm: true, Reason: "remote",
-	}); got.Decision != DecisionRequireApproval || got.ExitCode != 12 {
-		t.Fatalf("cross-node worker write must require approval: %+v", got)
-	}
-	// Cross-session compact by worker must require L3 approval.
-	if got := EvaluatePolicy(PolicyInput{
-		Caller: worker, Action: ActionSessionCompact, TargetSessionKey: "sess_other", Confirm: true, Reason: "other",
-	}); got.Decision != DecisionRequireApproval || got.ExitCode != 12 {
-		t.Fatalf("cross-session worker compact must require approval: %+v", got)
-	}
-}
-
-func TestPolicyWorkerLowRiskAllowList(t *testing.T) {
-	worker := CallerIdentity{Role: RoleWorker, TaskID: "task_1"}
-	for _, action := range []ActionKind{ActionWorkflowCreate, ActionWorkflowPatchApply, ActionSessionCompact} {
-		got := EvaluatePolicy(PolicyInput{Caller: worker, Action: action})
-		if got.Decision != DecisionWarnConfirm {
-			t.Fatalf("%s must be worker low-risk L2: %+v", action, got)
+	for _, in := range inputs {
+		if got := EvaluatePolicy(in); got.Decision != DecisionAllow || !got.AuditRequired {
+			t.Fatalf("worker %s must be allowed and audited: %+v", in.Action, got)
 		}
 	}
-	// Regular L2 outside the low-risk allow-list needs a human.
-	if got := EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionSessionFork}); got.Decision != DecisionRequireApproval {
-		t.Fatalf("worker non-low-risk L2 must require approval: %+v", got)
-	}
 }
 
-func TestPolicyWorkerSchedulingWritesEscalate(t *testing.T) {
-	worker := CallerIdentity{Role: RoleWorker, NodeName: "home", TaskID: "task_1"}
-	for _, action := range []ActionKind{
-		ActionTaskRetryNode, ActionTaskSkipNode, ActionTaskCancelNode, ActionTaskPatchRunGraph, ActionTaskSpawn,
-		ActionTaskPause, ActionTaskCancel, ActionTaskReopen, ActionTaskCreate,
-	} {
-		got := EvaluatePolicy(PolicyInput{Caller: worker, Action: action, TargetTaskID: "task_1"})
-		if got.Decision != DecisionEscalateRouter || got.ExitCode != 11 || got.Code != "escalate_to_router_required" || got.ActionStatus != "escalated" {
-			t.Fatalf("%s must escalate to router: %+v", action, got)
-		}
-	}
-	if got := EvaluatePolicy(PolicyInput{Caller: worker, Action: ActionTaskDelete, TargetTaskID: "task_1"}); got.Decision != DecisionRequireApproval {
-		t.Fatalf("worker L3 must require approval: %+v", got)
-	}
-}
-
-func TestPolicyHeadlessScheduleAndUnknownFailClosed(t *testing.T) {
+// 用户裁定（2026-12-12）：headless / schedule / 未知角色的 L2-W 调度硬拒绝
+// （headless_l2w_denied）一并去掉，调度操作放行；L3 仍 fail-closed。
+func TestPolicyHeadlessSchedulingAllowedL3FailClosed(t *testing.T) {
 	for _, role := range []CallerRole{RoleHeadless, RoleSchedule, "", CallerRole("bogus")} {
 		caller := CallerIdentity{Role: role, NodeName: "home"}
 		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskCreate}); got.Decision != DecisionAllow {
@@ -148,8 +110,8 @@ func TestPolicyHeadlessScheduleAndUnknownFailClosed(t *testing.T) {
 		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskCancel, TargetRunning: true}); got.Decision != DecisionFailClosed || got.ExitCode != 13 {
 			t.Fatalf("%q running cancel must fail closed: %+v", role, got)
 		}
-		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskSkipNode}); got.Decision != DecisionFailClosed || got.ExitCode != 13 {
-			t.Fatalf("%q L2-W must fail closed: %+v", role, got)
+		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskSkipNode}); got.Decision != DecisionAllow {
+			t.Fatalf("%q L2-W scheduling must now be allowed: %+v", role, got)
 		}
 		got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskDelete})
 		if got.Decision != DecisionFailClosed || got.ExitCode != 13 || got.Code != "headless_l3_denied" || got.ActionStatus != "fail_closed" {

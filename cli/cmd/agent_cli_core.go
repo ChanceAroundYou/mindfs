@@ -30,7 +30,6 @@ const agentCLIUsage = `usage:
   mindfs task <sub> ...            任务查询/留言/推进/escalate（task --help 看子命令）
   mindfs workflow <sub> ...        工作流查询/patch/发布（workflow --help 看子命令）
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
-  mindfs approval <sub> ...        审批卡查询/等待/撤回（approval --help 看子命令）
   mindfs mcp                       stdio MCP server：暴露看板任务、workflow 与 dispatch 工具
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录
   mindfs dispatch [--node <name>] <harness> <model> <prompt>  带显式模型的一次性校验分发（默认本节点）`
@@ -77,7 +76,7 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 		return "", nil, false
 	}
 	switch args[i] {
-	case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "approval", "dispatch":
+	case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "dispatch":
 		rest = make([]string, 0, len(args)-1)
 		rest = append(rest, args[:i]...)
 		rest = append(rest, args[i+1:]...)
@@ -206,8 +205,6 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 		return agentCLIWorkflow(rest, client, stdout, stderr), nil
 	case "schedule":
 		return agentCLISchedule(rest, client, stdout, stderr), nil
-	case "approval":
-		return agentCLIApproval(rest, client, stdout, stderr), nil
 	case "mcp":
 		return agentCLIMCP(client), nil
 	default:

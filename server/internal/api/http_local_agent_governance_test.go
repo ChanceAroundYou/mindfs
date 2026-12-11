@@ -116,25 +116,19 @@ func decodeGovernanceBody(t *testing.T, rec *httptest.ResponseRecorder) map[stri
 	return out
 }
 
-func TestGatewayWorkerL2WriteNeedsConfirmThenAudits(t *testing.T) {
+// 用户裁定（2026-12-12）：worker 彻底免审批。worker 的 L2 变更操作不再需要
+// --confirm/--reason（原先退 409 warn_confirm），直接放行且保留审计标记。
+func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 	f := newGovernanceFixture(t)
-	target := "/local/api/agent/tasks/" + f.taskID + "/activities"
+	target := "/local/api/agent/tasks/" + f.taskID + "/activities?reason=" + url.QueryEscape("progressing my own task")
 
+	// 无 --confirm 也直接放行（原先退 409 warn_confirm / worker_confirm_required）。
 	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("without confirm status = %d, want 409: %s", rec.Code, rec.Body.String())
-	}
-	body := decodeGovernanceBody(t, rec)
-	if body["action_status"] != "warn_confirm" || body["code"] != "worker_confirm_required" {
-		t.Fatalf("warn_confirm body = %v", body)
-	}
-
-	target += "?confirm=1&reason=" + url.QueryEscape("progressing my own task")
-	rec = f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("with confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
+		t.Fatalf("worker write without confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 
+	// 审计标记保留：worker 自管操作仍落进任务活动流。
 	list := f.do(t, http.MethodGet, "/local/api/agent/tasks/"+f.taskID+"/activities?root_id="+f.root.ID, f.chatTok, "")
 	if list.Code != http.StatusOK {
 		t.Fatalf("list activities status = %d: %s", list.Code, list.Body.String())
