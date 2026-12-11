@@ -3,6 +3,8 @@ package kanban
 import (
 	"strings"
 	"testing"
+
+	"mindfs/internal/dispatch"
 )
 
 func TestValidateWorkflowNodeModel(t *testing.T) {
@@ -82,5 +84,31 @@ func TestValidateWorkflowNodeModel(t *testing.T) {
 				t.Fatalf("error %q missing substring %q", err.Error(), tc.wantErr)
 			}
 		})
+	}
+}
+
+// The workflow guard must enforce exactly the dispatch manifest for concrete
+// Claude models: short aliases, family names, full ids and the per-entry [1m]
+// rule. Empty/default are the only deliberate divergence — the guard treats
+// them as "let the harness choose" before any allowlist lookup.
+func TestValidateWorkflowNodeModelAgreesWithDispatchManifest(t *testing.T) {
+	models := []string{
+		"of", "op", "os", "ok", "fable", "opus", "sonnet", "haiku", "OP[1M]",
+		"claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5",
+		"claude-haiku-4-5", "claude-haiku-4-5-20251001",
+		"claude-opus-5-5[1m]", "claude-haiku-4-5-20251001[1m]",
+		"gpt-6.2-sol", "gpt-4o",
+	}
+	for _, model := range models {
+		guardErr := validateWorkflowNodeModel(WorkflowNodeAgentProfile{Agent: "claude", Model: model}, "", "n1")
+		_, dispatchErr := dispatch.ValidateModel("claude", model)
+		if (guardErr == nil) != (dispatchErr == nil) {
+			t.Errorf("model %q: guard err=%v, dispatch err=%v", model, guardErr, dispatchErr)
+		}
+	}
+	for _, model := range []string{"", "default", " Default "} {
+		if err := validateWorkflowNodeModel(WorkflowNodeAgentProfile{Agent: "claude", Model: model}, "", "n1"); err != nil {
+			t.Errorf("harness default %q rejected: %v", model, err)
+		}
 	}
 }

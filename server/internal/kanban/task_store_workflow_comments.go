@@ -43,111 +43,13 @@ type workflowCommentRow struct {
 	CreatedAt  time.Time
 }
 
-// workflowRunIDForTaskTx returns the workflow run bound to the task, or empty
-// for a legacy task. Only the explicit engine binding counts: a historical run
-// row must never resurrect a task that is not running on the workflow engine.
-func workflowRunIDForTaskTx(ctx context.Context, tx *sql.Tx, taskID string) (string, error) {
-	var engine, runID string
-	err := tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if engine != EngineWorkflow {
-		return "", nil
-	}
-	return strings.TrimSpace(runID), nil
-}
-
-// activeWorkflowAgentNodesTx lists agent NodeRuns currently running for a run.
-// A node whose session is not bound yet is still active (it is between claim
-// and the external turn), so callers must not treat "one active, no session"
-// as "zero active": that would start a new phase while a turn is being set up.
-func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) ([]NodeRun, error) {
-	if strings.TrimSpace(runID) == "" {
-		return nil, nil
-	}
-	var graphJSON string
-	if err := tx.QueryRowContext(ctx, `SELECT graph_json FROM workflow_runs WHERE id=?`, runID).Scan(&graphJSON); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	graph, err := unmarshalWorkflowJSON[WorkflowDefinition](graphJSON)
-	if err != nil {
-		return nil, err
-	}
-	agentIDs := workflowAgentNodeIDs(graph)
-	rows, err := tx.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
-		runID, NodeRunRunning)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []NodeRun
-	for rows.Next() {
-		var n NodeRun
-		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
-			return nil, err
-		}
-		if !agentIDs[n.NodeID] {
-			continue
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
-}
-
-func containsNodeRun(nodes []NodeRun, id string) (NodeRun, bool) {
-	for _, n := range nodes {
-		if n.ID == id {
-			return n, true
-		}
-	}
-	return NodeRun{}, false
-}
-
-// ActiveWorkflowAgentNodeRuns is the read-side view used by the post-node
-// convergence check. Same filtering rule as the transaction helper: running,
-// kind=agent. Session binding may still be empty.
-func (s *TaskStore) ActiveWorkflowAgentNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
-	if strings.TrimSpace(runID) == "" {
-		return nil, nil
-	}
-	run, err := s.WorkflowRunByID(ctx, runID)
-	if err != nil {
-		return nil, err
-	}
-	agentIDs := workflowAgentNodeIDs(run.Graph)
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
-		runID, NodeRunRunning)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []NodeRun
-	for rows.Next() {
-		var n NodeRun
-		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
-			return nil, err
-		}
-		if !agentIDs[n.NodeID] {
-			continue
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
-}
-
 // decideCommentBinding applies D3 to one comment.
 //
 // Precedence:
 //  1. an explicit target must be an active agent node of the current run;
+//     1b. an explicit target may instead be an Agent node currently waiting_user:
+//     the comment is a user answer and is bound queued so the service can open
+//     the next attempt with it. HumanGate/other kinds stay non-actionable.
 //  2. exactly one active node and it has a session → bind immediately;
 //  3. several active nodes → queued until branches converge;
 //  4. no active node → pending_phase (a new execution phase, never auto-bound
@@ -182,6 +84,59 @@ func decideCommentBinding(runID string, active []NodeRun, expected string) (work
 		b.Status = ContinueRequestQueued
 	}
 	return b, nil
+}
+
+// waitingCommentTargetTx resolves an explicit comment target to the Agent
+// NodeRun that is really waiting for a user answer in this run. Historical
+// waiting_user rows are evidence only: the run projection must still point at
+// waiting_user for the same node/candidate, mirroring the router answer tool.
+func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (NodeRun, bool, error) {
+	runID = strings.TrimSpace(runID)
+	expected = strings.TrimSpace(expected)
+	if runID == "" || expected == "" {
+		return NodeRun{}, false, nil
+	}
+	var graphJSON, statesJSON string
+	if err := tx.QueryRowContext(ctx, `SELECT graph_json, node_states_json FROM workflow_runs WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return NodeRun{}, false, nil
+		}
+		return NodeRun{}, false, err
+	}
+	graph, err := unmarshalWorkflowJSON[WorkflowDefinition](graphJSON)
+	if err != nil {
+		return NodeRun{}, false, err
+	}
+	states, err := unmarshalWorkflowJSON[map[string]string](statesJSON)
+	if err != nil {
+		return NodeRun{}, false, err
+	}
+	var n NodeRun
+	if err := tx.QueryRowContext(ctx,
+		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE id=? AND run_id=?`,
+		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return NodeRun{}, false, nil
+		}
+		return NodeRun{}, false, err
+	}
+	if n.Status != NodeRunWaitingUser || n.LoopPath != "" || states[n.NodeID] != NodeRunWaitingUser {
+		return NodeRun{}, false, nil
+	}
+	var newer int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND attempt>?`,
+		runID, n.NodeID, n.LoopPath, n.Attempt).Scan(&newer); err != nil {
+		return NodeRun{}, false, err
+	}
+	if newer > 0 {
+		return NodeRun{}, false, nil // a later attempt is the live waiting candidate
+	}
+	node, ok := workflowNodeByID(graph, n.NodeID)
+	if !ok || node.Kind != NodeKindAgent {
+		return NodeRun{}, false, nil
+	}
+	return n, true, nil
 }
 
 func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, taskID, commentID string, b workflowCommentBinding, now string) error {
@@ -233,6 +188,16 @@ func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, com
 		return workflowCommentBinding{}, err
 	}
 	b, err := decideCommentBinding(runID, active, expected)
+	if errors.Is(err, ErrCommentTargetNotActive) && strings.TrimSpace(expected) != "" {
+		target, ok, terr := waitingCommentTargetTx(ctx, tx, runID, expected)
+		if terr != nil {
+			return workflowCommentBinding{}, terr
+		}
+		if ok {
+			b = workflowCommentBinding{RunID: runID, NodeRunID: target.ID, SessionKey: target.SessionKey, Status: ContinueRequestQueued}
+			err = nil
+		}
+	}
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}

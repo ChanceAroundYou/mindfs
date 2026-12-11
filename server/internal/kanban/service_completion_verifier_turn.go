@@ -188,7 +188,7 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 		fallbackCtx, cancelFallback := completionVerifierFallbackContext(ctx)
 		defer cancelFallback()
 		s.noteCompletionSystemRow(fallbackCtx, store, task, "completion-verifier-unavailable:"+decision.ID,
-			"独立复核不可用（"+turnErr.Error()+"），按未完成处理：需要你确认这一轮是否真的做完了。",
+			"独立复核不可用（"+turnErr.Error()+"）：这是系统故障，不是待用户判断的完成证据；按未完成处理，请重试核对。",
 			decision.ID, ActivitySeverityError, ActivityClassDiagnostic)
 		s.parkForUser(fallbackCtx, store, task)
 		return s.blockCompletion(fallbackCtx, store, task, run, report, decision)

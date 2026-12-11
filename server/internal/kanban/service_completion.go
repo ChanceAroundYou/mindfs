@@ -209,6 +209,59 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 // 每拒绝一次算用掉一轮自动补做（repairs_used+1）。还有余额就落一条去重的
 // completion_blocked 事件让 Router 补做；余额用尽就写一条可见系统行、把任务
 // 停在 waiting_user，不再产生同缺口的事件 —— 补做不是无限循环。
+// ConfirmCompletion 把用户对 needs_user 完成缺口的确认落库，并返回叠加确认后
+// 的报告。只有当前报告里确实处于 needs_user 的条目才能被确认；硬失败、未知条目
+// 一律拒绝 —— 用户确认不能替代证据。内部读写失败按系统故障返回错误。
+func (s *Service) ConfirmCompletion(ctx context.Context, rootID, taskID string, itemIDs []string, note string) (CompletionReport, error) {
+	store, err := s.taskStore(rootID)
+	if err != nil {
+		return CompletionReport{}, err
+	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		return CompletionReport{}, err
+	}
+	run, _, err := s.workflowRunForTask(ctx, store, task.ID)
+	if err != nil {
+		return CompletionReport{}, err
+	}
+	report, err := s.evaluateCompletionReport(ctx, store, task, run)
+	if err != nil {
+		return report, err
+	}
+	byID := make(map[string]CompletionItemStatus, len(report.Items))
+	for _, item := range report.Items {
+		byID[item.ID] = item
+	}
+	seen := make(map[string]bool, len(itemIDs))
+	var confirmed []string
+	for _, raw := range itemIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		item, ok := byID[id]
+		if !ok {
+			return report, fmt.Errorf("completion item %q not found", id)
+		}
+		if !item.NeedsUser {
+			return report, fmt.Errorf("completion item %q is not waiting for user confirmation", id)
+		}
+		seen[id] = true
+		confirmed = append(confirmed, id)
+	}
+	if len(confirmed) == 0 {
+		return report, errors.New("no completion item to confirm")
+	}
+	runID := runIDOf(run)
+	for _, id := range confirmed {
+		if err := store.UpsertCompletionConfirmation(ctx, task.ID, runID, id, strings.TrimSpace(note)); err != nil {
+			return report, err
+		}
+	}
+	return s.EvaluateCompletion(ctx, store, task, run)
+}
+
 // parkCompletionNeedsUser 处理「只差人确认」的收尾：不补做、不驳回，记
 // needs_you，留一条中性说明并把任务停回待审核（S4 三态里的中间态）。
 func (s *Service) parkCompletionNeedsUser(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
