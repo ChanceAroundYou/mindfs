@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -65,7 +66,9 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		choice = kanban.CommentWorkflowChoiceEmpty
 	}
 	if !slices.Contains(activityWorkflowChoices, choice) {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid workflow_choice"))
+		respondError(w, http.StatusBadRequest, errInvalidRequest(fmt.Sprintf(
+			"invalid workflow_choice %q (allowed: %s; a local draft needs workflow_choice=specified and workflow_version_id=<id>:draft-rN)",
+			choice, strings.Join(activityWorkflowChoices, ", "))))
 		return
 	}
 	rootID := strings.TrimSpace(req.RootID)

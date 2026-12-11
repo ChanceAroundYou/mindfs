@@ -13,7 +13,13 @@ import (
 // RED tests for WP-05/06 — written first, implementation follows.
 
 func wfNode(id, kind string) WorkflowNode {
-	return WorkflowNode{ID: id, Name: id, Kind: kind, Params: map[string]any{}}
+	params := map[string]any{}
+	// Authoring requires agent prompts; tests that need a different prompt
+	// overwrite Params explicitly.
+	if kind == NodeKindAgent {
+		params["prompt"] = "do the step"
+	}
+	return WorkflowNode{ID: id, Name: id, Kind: kind, Params: params}
 }
 
 func wfDef(nodes ...WorkflowNode) WorkflowDefinition {

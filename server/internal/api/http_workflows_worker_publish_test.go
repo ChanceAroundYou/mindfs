@@ -48,7 +48,7 @@ func workerPublishHandler(t *testing.T, relay WorkflowRelayClient) (*HTTPHandler
 func TestWorkerPublishCallsRelayInsteadOfControlStore(t *testing.T) {
 	ctx := context.Background()
 	graph := kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-		ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{},
+		ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 	}}}
 	relay := &fakeWorkflowRelay{version: kanban.WorkflowVersion{
 		Version: "worker-wf:v1", WorkflowID: "worker-wf", Revision: "r1",

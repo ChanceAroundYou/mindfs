@@ -37,6 +37,15 @@ func activitiesHandler(t *testing.T) (http.Handler, *kanban.Service, string, str
 	if _, err := svc.Workflows.PublishDraft(ctx, "workflow-1", "r1", "tester"); err != nil {
 		t.Fatalf("PublishDraft: %v", err)
 	}
+	// Add metadata and fake LLM so the recommender can select workflow-1.
+	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &kanban.WorkflowMeta{
+		Name:              "Test workflow",
+		Description:       "Simple test workflow",
+		AutoSelectEnabled: true,
+	}); err != nil {
+		t.Fatalf("UpdateMeta: %v", err)
+	}
+	svc.SetWorkflowLLM(fakeWorkflowRecommenderLLM{workflowID: "workflow-1"})
 
 	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{
 		RootID: root.ID, Input: "", // empty to avoid triggering background activity goroutine

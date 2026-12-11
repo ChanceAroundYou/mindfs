@@ -28,6 +28,15 @@ func (fakeActivityWorkflowExecutor) ExecuteActivityWorkflow(context.Context, kan
 	return nil
 }
 
+// fakeWorkflowRecommenderLLM always recommends the specified workflow ID.
+type fakeWorkflowRecommenderLLM struct {
+	workflowID string
+}
+
+func (f fakeWorkflowRecommenderLLM) Call(ctx context.Context, prompt string) (string, error) {
+	return `{"workflow_id":"` + f.workflowID + `","reason":"test"}`, nil
+}
+
 // newActivityWSFixture builds the real per-root kanban wiring (same shape as
 // activitiesHandler) plus an AppContext whose hub is the broadcast target.
 func newActivityWSFixture(t *testing.T) (*AppContext, *kanban.Service, string, string) {
@@ -48,6 +57,18 @@ func newActivityWSFixture(t *testing.T) (*AppContext, *kanban.Service, string, s
 	if _, err := svc.Workflows.PublishDraft(ctx, "workflow-1", "r1", "tester"); err != nil {
 		t.Fatalf("PublishDraft: %v", err)
 	}
+	// Add metadata so the recommender considers workflow-1 as a candidate.
+	if err := svc.Workflows.UpdateMeta(ctx, "workflow-1", &kanban.WorkflowMeta{
+		Name:              "Test workflow",
+		Description:       "Simple two-step test workflow",
+		AutoSelectEnabled: true,
+	}); err != nil {
+		t.Fatalf("UpdateMeta: %v", err)
+	}
+
+	// Inject a fake LLM that always recommends workflow-1, so the recommender
+	// returns it instead of ErrNoRecommendation.
+	svc.SetWorkflowLLM(fakeWorkflowRecommenderLLM{workflowID: "workflow-1"})
 
 	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{
 		RootID: root.ID, Input: "", // empty to avoid triggering background activity goroutine
@@ -55,6 +76,7 @@ func newActivityWSFixture(t *testing.T) (*AppContext, *kanban.Service, string, s
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
+
 	// 活动创建会异步启动回合；回合再唤醒 workflow driver。两条都是后台
 	// goroutine，测试断言完就拆 TempDir 会撞上「driver 还在写库」。先等回合退出
 	// （此时 driver 一定已注册），再等 driver 空闲。

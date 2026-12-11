@@ -12,22 +12,19 @@ import (
 // Task 2 (Phase 1): workflow recommendation.
 //
 // The recommender turns a free-form user request into one of the auto-select
-// eligible workflows returned by WorkflowStore.ListAvailable. It is deliberately
-// tolerant: a missing LLM client, a transport error, or a malformed response all
-// degrade to a deterministic default (the first available workflow) instead of
-// blocking task creation.
+// eligible workflows returned by WorkflowStore.ListAvailable. It only considers
+// workflows with human-authored metadata: an id-only entry carries no signal,
+// and picking the first one silently is how a one-off plan workflow gets run
+// against an unrelated request. When no recommendation can be made the caller
+// must degrade explicitly (direct agent turn), not to an arbitrary workflow.
 
 var (
 	// ErrNoAvailableWorkflows 表示没有任何可自动选择的 workflow。
 	ErrNoAvailableWorkflows = errors.New("no auto-select eligible workflows")
+	// ErrNoRecommendation 表示有可选项，但没有足够元数据或模型可用性来做选择。
+	ErrNoRecommendation = errors.New("no workflow recommendation available")
 	// errInvalidRecommendation 是 LLM 返回内容不可用时的内部错误。
 	errInvalidRecommendation = errors.New("invalid workflow recommendation")
-)
-
-const (
-	defaultMatchScore = 0.5
-	defaultReason     = "LLM unavailable, using default"
-	invalidReason     = "invalid LLM recommendation, using default"
 )
 
 // WorkflowRecommendation is the result of RecommendWorkflow.
@@ -49,14 +46,15 @@ type WorkflowRecommender struct {
 	llmClient LLMClient
 }
 
-// NewWorkflowRecommender builds a recommender. llmClient may be nil, in which
-// case recommendations fall back to the first available workflow.
+// NewWorkflowRecommender builds a recommender. llmClient may be nil; in that
+// case the recommender declines rather than guessing.
 func NewWorkflowRecommender(store *WorkflowStore, llmClient LLMClient) *WorkflowRecommender {
 	return &WorkflowRecommender{store: store, llmClient: llmClient}
 }
 
 // RecommendWorkflow returns the best workflow for userInput. Failures listing
-// workflows are surfaced; every LLM failure degrades to the default workflow.
+// workflows are surfaced; a missing client, transport error, or malformed
+// response yields ErrNoRecommendation so the caller can fall back explicitly.
 func (r *WorkflowRecommender) RecommendWorkflow(ctx context.Context, userInput string) (*WorkflowRecommendation, error) {
 	if r == nil || r.store == nil {
 		return nil, errors.New("workflow recommender: store required")
@@ -68,18 +66,41 @@ func (r *WorkflowRecommender) RecommendWorkflow(ctx context.Context, userInput s
 	if len(workflows) == 0 {
 		return nil, ErrNoAvailableWorkflows
 	}
+	candidates := recommendationCandidates(workflows)
+	if len(candidates) == 0 {
+		return nil, ErrNoRecommendation
+	}
 	if r.llmClient == nil {
-		return defaultRecommendation(workflows, defaultReason), nil
+		return nil, ErrNoRecommendation
 	}
-	response, err := r.llmClient.Call(ctx, r.buildPrompt(userInput, workflows))
+	response, err := r.llmClient.Call(ctx, r.buildPrompt(userInput, candidates))
 	if err != nil {
-		return defaultRecommendation(workflows, defaultReason), nil
+		return nil, fmt.Errorf("%w: %v", ErrNoRecommendation, err)
 	}
-	rec, err := parseWorkflowRecommendation(response, workflows)
+	rec, err := parseWorkflowRecommendation(response, candidates)
 	if err != nil {
-		return defaultRecommendation(workflows, invalidReason), nil
+		return nil, fmt.Errorf("%w: %v", ErrNoRecommendation, err)
 	}
 	return rec, nil
+}
+
+// recommendationCandidates keeps entries with authored metadata. defaultWorkflowMeta
+// leaves name == id and an empty description; that is a placeholder, not a
+// description a selector can use.
+func recommendationCandidates(workflows []*WorkflowMeta) []*WorkflowMeta {
+	out := make([]*WorkflowMeta, 0, len(workflows))
+	for _, wf := range workflows {
+		if wf == nil {
+			continue
+		}
+		labeled := strings.TrimSpace(wf.Description) != "" ||
+			len(wf.UseCases) > 0 || len(wf.Tags) > 0 ||
+			strings.TrimSpace(wf.Name) != wf.ID
+		if labeled {
+			out = append(out, wf)
+		}
+	}
+	return out
 }
 
 // Recommend is the method name used in the implementation plan's sketch. It
@@ -166,12 +187,4 @@ func extractJSONObject(raw string) (string, error) {
 		return "", fmt.Errorf("%w: no JSON object in response", errInvalidRecommendation)
 	}
 	return s[start : end+1], nil
-}
-
-func defaultRecommendation(workflows []*WorkflowMeta, reason string) *WorkflowRecommendation {
-	return &WorkflowRecommendation{
-		WorkflowID: workflows[0].ID,
-		Reason:     reason,
-		MatchScore: defaultMatchScore,
-	}
 }

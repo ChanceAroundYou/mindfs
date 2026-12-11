@@ -36,7 +36,10 @@ func (h *HTTPHandler) rejectControlPlaneOnWorker(next http.Handler) http.Handler
 			// 仍按控制面挡住。
 			!isWorkerLocalWorkflowPath(r.URL.Path) &&
 			!h.isLocalCLIRequest(r) {
-			respondError(w, http.StatusForbidden, errInvalidRequest("node_is_worker"))
+			respondError(w, http.StatusForbidden, errInvalidRequest(
+				"node_is_worker: "+r.URL.Path+" is control-plane only (nodes/config/publishing). "+
+					"Author workflows as local drafts (`mindfs workflow create <id> --file <graph.json>`, run with "+
+					"--workflow-choice specified --workflow-version-id <id>:draft-rN) or retry against the controller node."))
 			return
 		}
 		next.ServeHTTP(w, r)

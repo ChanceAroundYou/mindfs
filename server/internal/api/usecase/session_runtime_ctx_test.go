@@ -55,6 +55,21 @@ func tokenAfterCallerFlag(t *testing.T, s string) string {
 	return strings.TrimRight(fields[0], ".,;:`")
 }
 
+func TestBuildRuntimePreambleAddsWorkerNodeRules(t *testing.T) {
+	id := agentgw.CallerIdentity{
+		NodeName:   "fn",
+		RootID:     "local-rag",
+		SessionKey: "s1",
+		Role:       agentgw.RoleChat,
+	}
+	got := BuildRuntimePreamble(id, "tok", "/opt/mindfs/skills", "worker")
+	for _, want := range []string{"node_role=worker", "control plane lives on the controller", "draft-rN"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("preamble missing %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestBuildRuntimePreambleLineLimitAndRoleRules(t *testing.T) {
 	chatID := agentgw.CallerIdentity{
 		UserID:     "u1",
@@ -63,7 +78,7 @@ func TestBuildRuntimePreambleLineLimitAndRoleRules(t *testing.T) {
 		SessionKey: "s1",
 		Role:       agentgw.RoleChat,
 	}
-	chat := BuildRuntimePreamble(chatID, "tok-chat", "/opt/mindfs/skills")
+	chat := BuildRuntimePreamble(chatID, "tok-chat", "/opt/mindfs/skills", "")
 	if lines := nonEmptyLines(chat); len(lines) > 12 {
 		t.Fatalf("preamble has %d non-empty lines, want <= 12:\n%s", len(lines), chat)
 	}
@@ -88,7 +103,7 @@ func TestBuildRuntimePreambleLineLimitAndRoleRules(t *testing.T) {
 	workerID := chatID
 	workerID.TaskID = "task_1"
 	workerID.Role = agentgw.RoleWorker
-	worker := BuildRuntimePreamble(workerID, "tok-worker", "/opt/mindfs/skills")
+	worker := BuildRuntimePreamble(workerID, "tok-worker", "/opt/mindfs/skills", "")
 	if !strings.Contains(worker, "Worker rule:") {
 		t.Fatalf("worker preamble missing worker rule:\n%s", worker)
 	}
@@ -231,7 +246,7 @@ func TestBuildRuntimePreambleIncludesNodeRunIDAndWhoami(t *testing.T) {
 		NodeRunID:  "nr_7",
 		Role:       agentgw.RoleWorker,
 	}
-	got := BuildRuntimePreamble(id, "tok-nr", "/opt/mindfs/skills")
+	got := BuildRuntimePreamble(id, "tok-nr", "/opt/mindfs/skills", "")
 	if lines := nonEmptyLines(got); len(lines) > 12 {
 		t.Fatalf("preamble has %d lines, want <= 12:\n%s", len(lines), got)
 	}

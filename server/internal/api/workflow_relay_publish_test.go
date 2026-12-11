@@ -153,7 +153,7 @@ func TestWorkflowRelayCatalogOmitsTombstones(t *testing.T) {
 	ctx := context.Background()
 	h, store := workflowRelayHandler(t)
 	if _, err := store.AppendPublishedVersion(ctx, kanban.WorkflowVersionAppend{
-		WorkflowID: "wf-live", Name: "live", Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{}}}},
+		WorkflowID: "wf-live", Name: "live", Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
 		RequestID: "req-live",
 	}, "node:wsl-1"); err != nil {
 		t.Fatalf("seed: %v", err)

@@ -16,7 +16,7 @@ func seedRemoteVersion(t *testing.T, store *kanban.WorkflowStore, id, requestID,
 		WorkflowID: id,
 		Name:       id,
 		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{
-			ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{},
+			ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"},
 		}}},
 		RequestID: requestID,
 	}, publishedBy)
@@ -97,7 +97,7 @@ func TestWorkflowRelayDeleteTombstonesAndRepublishAdvances(t *testing.T) {
 	// 再次发布得到 :v2，序号不复用。
 	next, err := store.AppendPublishedVersion(ctx, kanban.WorkflowVersionAppend{
 		WorkflowID: "wf-del", Name: "again", RequestID: "req-again",
-		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "b", Name: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{}}}},
+		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "b", Name: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}}},
 	}, "node:wsl-1")
 	if err != nil {
 		t.Fatalf("republish: %v", err)

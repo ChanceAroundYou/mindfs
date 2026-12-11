@@ -250,6 +250,12 @@ func (s *ActivityService) beginWorkflowRun(
 		return agentAct, nil
 	}
 	version, err := s.resolveWorkflowVersion(ctx, userInput, choice, versionID)
+	if errors.Is(err, ErrNoRecommendation) && s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty {
+		// No usable recommendation and the user did not name a workflow: run a
+		// direct agent turn instead of silently picking an arbitrary workflow.
+		log.Printf("[workflow] no recommendation, falling back to direct turn task=%s", task.ID)
+		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride)
+	}
 	if err == nil {
 		_, err = s.persistWorkflowRun(ctx, task, version, userActivityID, agentAct, "")
 	}

@@ -189,7 +189,7 @@ func TestGatewayWorkflowPublishDraftFirstThenApproval(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
 	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-gw", f.root.ID, "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{}}},
+		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestGatewayGlobalWorkflowPublishRequiresApproval(t *testing.T) {
 	ctx := context.Background()
 	f := newGovernanceFixture(t)
 	if _, err := f.svc.Workflows.CreateDraft(ctx, "wf-global", "", "agent", kanban.WorkflowDefinition{
-		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{}}},
+		Nodes: []kanban.WorkflowNode{{ID: "a", Name: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "seed"}}},
 	}); err != nil {
 		t.Fatalf("create draft: %v", err)
 	}

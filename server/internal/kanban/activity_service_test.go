@@ -61,8 +61,9 @@ type activityServiceFixture struct {
 }
 
 // setupActivityService builds a task node with one task ("task-1") and two
-// published workflows ("workflow-debug", "workflow-feature"). With a nil LLM the
-// recommender deterministically picks "workflow-debug" (lowest id).
+// published workflows ("workflow-debug", "workflow-feature"). Both carry
+// authored metadata so the recommender considers them candidates; the fake LLM
+// deterministically picks "workflow-debug".
 func setupActivityService(t *testing.T) *activityServiceFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -87,9 +88,17 @@ func setupActivityService(t *testing.T) *activityServiceFixture {
 		if _, err := workflows.PublishDraft(ctx, id, "r1", "tester"); err != nil {
 			t.Fatalf("PublishDraft(%s): %v", id, err)
 		}
+		if err := workflows.UpdateMeta(ctx, id, &WorkflowMeta{
+			Name:              id + " 名称",
+			Description:       "测试用 workflow",
+			AutoSelectEnabled: true,
+		}); err != nil {
+			t.Fatalf("UpdateMeta(%s): %v", id, err)
+		}
 	}
 
-	svc := NewActivityService(tasks, workflows, NewWorkflowRecommender(workflows, nil))
+	llm := fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试默认","match_score":0.8}`}
+	svc := NewActivityService(tasks, workflows, NewWorkflowRecommender(workflows, llm))
 	broadcast := &recordingActivityBroadcaster{}
 	svc.SetBroadcaster(broadcast)
 	return &activityServiceFixture{service: svc, tasks: tasks, workflows: workflows, root: root, broadcast: broadcast}
