@@ -143,7 +143,15 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 // 完成判据是「没有报错 + 末尾有完成标记」：撞冲突时 agent 被要求停下来问人，
 // 那一轮同样正常结束，只看 err 会把中途停下当成成功。
 func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, release func()) {
-	defer release()
+	released := false
+	releaseFinish := func() {
+		if released {
+			return
+		}
+		released = true
+		release()
+	}
+	defer releaseFinish()
 	text, err := s.directExecutor.RunDirectActivity(ctx, task, finishTurnPromptTemplate)
 	succeeded := err == nil && strings.Contains(text, finishTurnDoneMarker)
 
@@ -157,8 +165,14 @@ func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, r
 			autoReason = "收尾回合没有回报完成标记，需要你确认：" + firstLine(text)
 			_ = s.recordTaskError(ctx, store, task, autoReason)
 		}
-		if !isTerminalStatus(task.Status) {
-			_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, "finish_finished", "", false)
+		if !succeeded {
+			// 回合没成功时写 finish_turn_failed，而不是 finish_finished：
+			//   - 任务卡不能显示「收尾完成」（活还没合完）；
+			//   - 这条失败事件是 ResumeBlockedWorktreeFinish 的续跑判据：用户把冲突
+			//     解掉后的下一轮对话会自动补做机械收尾，不用再点一次按钮。
+			if !isTerminalStatus(task.Status) {
+				_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, "finish_turn_failed", autoReason, false)
+			}
 		}
 	}
 	if !succeeded {
@@ -173,10 +187,18 @@ func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, r
 	fn := s.finishTurnDone
 	s.mu.Unlock()
 	if fn == nil {
+		// 未装配清场回调（单测、老装配）：至少把任务从 running 收口，别永远挂着。
+		s.RecordFinishOutcome(ctx, rootID, task.ID, true, "")
 		return
 	}
 	// 回调要跑 git merge / worktree remove / pool.Close，几秒起步，绝不能挡在
-	// 回合收尾路径上。
+	// 回合收尾路径上。成功与否由回调里的 RecordFinishOutcome 落账，这里不写
+	// finish_finished —— 收尾的第二段（机械清场）那一刻还没开始。
+	//
+	// 先把收尾权还回去再起 goroutine：清场入口自己会 acquireTaskFinish，令牌还
+	// 攥在这里时 goroutine 若先被调度到，会拿到 ErrTaskFinishing，把一次正常收尾
+	// 记成「正在收尾」失败。
+	releaseFinish()
 	go fn(rootID, task.ID, true)
 }
 
@@ -205,7 +227,7 @@ func (s *Service) acquireTaskFinish(rootID, taskID string) (func(), error) {
 	}
 	if _, busy := s.taskFinish[key]; busy {
 		s.mu.Unlock()
-		return nil, errTaskFinishing
+		return nil, ErrTaskFinishing
 	}
 	s.taskFinish[key] = &finishToken{}
 	s.mu.Unlock()
@@ -235,5 +257,18 @@ func (s *Service) SetFinishTurnDone(fn func(rootID, taskID string, succeeded boo
 	}
 	s.mu.Lock()
 	s.finishTurnDone = fn
+	s.mu.Unlock()
+}
+
+// SetWorktreeSessionsMover 挂上「worktree 拆掉之后把相关会话搬回主 checkout」的回调。
+//
+// 与 SetFinishTurnDone 分开：这个由清场本身在**每条成功路径**上调用（直接收尾接口、
+// 自动收尾、Router 收尾、回合收尾），不是回合结束才发生。
+func (s *Service) SetWorktreeSessionsMover(fn func(ctx context.Context, rootID, taskID, worktreePath string) (int, []string)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.worktreeSessionsMover = fn
 	s.mu.Unlock()
 }

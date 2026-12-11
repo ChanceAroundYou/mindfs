@@ -123,6 +123,25 @@ export class FinishWorktreeUserChanges extends Error {
 }
 
 /**
+ * 从 409 payload 里取文件清单。
+ *
+ * `finish-worktree` 把清单放在顶层（conflict_files / dirty_files / user_changes）；
+ * `begin-finish` 的同步清场失败则把它们包在 `report` 下（外层只有 error 与 report）。
+ * 两处都认，否则 begin-finish 撞冲突时清单会整个丢掉，用户只看到一句报错，
+ * 不知道仓库停在 MERGE_HEAD、更不知道是哪些文件。
+ */
+function payloadFileList(payload: any, key: string): string[] {
+  for (const value of [payload?.[key], payload?.report?.[key]]) {
+    if (Array.isArray(value)) return value.map(String);
+  }
+  return [];
+}
+
+function payloadText(payload: any, key: string): string {
+  return String(payload?.[key] || payload?.report?.[key] || "");
+}
+
+/**
  * 收尾任务在 worktree 里的活：合回主 checkout → 拆 worktree → 删分支 → 列残留。
  *
  * 撞上冲突时 reject 一个 FinishWorktreeConflict（带文件清单）；主 checkout 不干净时
@@ -150,15 +169,15 @@ export async function finishTaskWorktree(
     );
   } catch (error) {
     if (error instanceof APIError && error.status === 409) {
-      const conflictFiles = Array.isArray(error.payload?.conflict_files) ? error.payload.conflict_files.map(String) : [];
+      const conflictFiles = payloadFileList(error.payload, "conflict_files");
       if (conflictFiles.length > 0) {
-        throw new FinishWorktreeConflict(error.message, conflictFiles, String(error.payload?.output || ""));
+        throw new FinishWorktreeConflict(error.message, conflictFiles, payloadText(error.payload, "output"));
       }
-      const dirtyFiles = Array.isArray(error.payload?.dirty_files) ? error.payload.dirty_files.map(String) : [];
+      const dirtyFiles = payloadFileList(error.payload, "dirty_files");
       if (dirtyFiles.length > 0) {
         throw new FinishWorktreeDirty(error.message, dirtyFiles);
       }
-      const userChanges = Array.isArray(error.payload?.user_changes) ? error.payload.user_changes.map(String) : [];
+      const userChanges = payloadFileList(error.payload, "user_changes");
       if (userChanges.length > 0) {
         throw new FinishWorktreeUserChanges(error.message, userChanges);
       }
@@ -227,15 +246,15 @@ export async function beginTaskFinishWorktree(rootId: string, taskId: string, no
     });
   } catch (error) {
     if (error instanceof APIError && error.status === 409) {
-      const conflictFiles = Array.isArray(error.payload?.conflict_files) ? error.payload.conflict_files.map(String) : [];
+      const conflictFiles = payloadFileList(error.payload, "conflict_files");
       if (conflictFiles.length > 0) {
-        throw new FinishWorktreeConflict(error.message, conflictFiles, String(error.payload?.output || ""));
+        throw new FinishWorktreeConflict(error.message, conflictFiles, payloadText(error.payload, "output"));
       }
-      const dirtyFiles = Array.isArray(error.payload?.dirty_files) ? error.payload.dirty_files.map(String) : [];
+      const dirtyFiles = payloadFileList(error.payload, "dirty_files");
       if (dirtyFiles.length > 0) {
         throw new FinishWorktreeDirty(error.message, dirtyFiles);
       }
-      const userChanges = Array.isArray(error.payload?.user_changes) ? error.payload.user_changes.map(String) : [];
+      const userChanges = payloadFileList(error.payload, "user_changes");
       if (userChanges.length > 0) {
         throw new FinishWorktreeUserChanges(error.message, userChanges);
       }

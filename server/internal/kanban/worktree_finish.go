@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -127,7 +128,19 @@ type FinishWorktreeResult struct {
 	ReferenceReleased bool `json:"reference_released,omitempty"`
 	// RemainingReferences 是解绑后还剩几个任务钉在那棵树上（ReferenceReleased 时才非零）。
 	RemainingReferences int `json:"remaining_references,omitempty"`
+	// SessionsMoved 是收尾成功后搬回主 checkout 的相关会话数。
+	// 收尾把 worktree 目录删了，会话的 cwd 也就没了：不搬走，下一次对话就是
+	// 「invalid working directory」。所有成功路径都该搬，不能只在某一条 HTTP 路径上搬。
+	SessionsMoved int `json:"sessions_moved,omitempty"`
+	// SessionWarnings 是搬不动的会话及原因。搬移不阻断清场（代码已经在主干里了），
+	// 但必须报出来，否则用户只会看到会话莫名其妙用不了。
+	SessionWarnings []string `json:"session_warnings,omitempty"`
 }
+
+// ErrWorktreeAbsent 表示任务记录的 worktree 路径已经为空：要么从没建过，
+// 要么另一个收尾流程已经清完了归属。对「收尾」这个语义来说后者是成功而不是失败，
+// 调用方要靠 errors.Is 把它与真正的收尾失败区分开。
+var ErrWorktreeAbsent = errors.New("该任务还没有 worktree")
 
 // FinishTaskWorktree 收尾一个任务在 worktree 里的活：搬走附件 → 合回主 checkout →
 // 拆 worktree → 删目录本体 → 删分支 → 清残留。
@@ -146,7 +159,7 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 	worktreePath := strings.TrimSpace(task.WorktreePath)
 	if worktreePath == "" {
 		// 还没建树（首段还是 user 段时路径本来就空），不是失效状态。
-		return FinishWorktreeResult{}, errors.New("该任务还没有 worktree")
+		return FinishWorktreeResult{}, ErrWorktreeAbsent
 	}
 	// 正在跑的段必须在**动 git 之前**拦下。这是收尾里唯一会改写历史 + 删目录的动作，
 	// 而 agent 的 cwd 就在那个 worktree 里：合到一半把目录拆了，agent 后续的
@@ -313,6 +326,23 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 		result.DirRemoveReason = dirErr.Error()
 	} else if removedDir {
 		result.WorktreeDirRemoved = true
+	}
+
+	// ── 2c. 把相关会话搬回主 checkout ──
+	// 目录已经拆了，会话的 cwd 随之消失；不搬走，下一轮对话就是
+	// 「invalid working directory」。这一步必须在这里做而不是某一条 HTTP 路径上：
+	// 自动收尾、Router 收尾、直接收尾接口都走 FinishTaskWorktree，只有这里能覆盖全部。
+	// 搬移失败不阻断清场（代码已经在主干里了），但要报出来。
+	s.mu.Lock()
+	mover := s.worktreeSessionsMover
+	s.mu.Unlock()
+	if mover != nil {
+		moved, warnings := mover(ctx, in.RootID, task.ID, worktreePath)
+		result.SessionsMoved = moved
+		result.SessionWarnings = warnings
+		for _, warning := range warnings {
+			log.Printf("[kanban/finish] session move warning root=%s task=%s: %s", in.RootID, task.ID, warning)
+		}
 	}
 
 	// ── 3. 删分支 ──

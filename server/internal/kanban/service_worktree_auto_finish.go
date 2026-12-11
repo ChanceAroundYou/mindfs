@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -111,8 +112,17 @@ func (s *Service) maybeAutoFinishWorktree(ctx context.Context, rootID, taskID st
 			if _, err := s.FinishTaskWorktree(bgCtx, FinishWorktreeInput{
 				RootID: rootID, TaskID: taskID, DeleteBranch: true, PruneOrphans: true,
 			}); err != nil {
+				if errors.Is(err, ErrWorktreeAbsent) {
+					// 另一个收尾流程刚清完归属：终态任务的收尾已经完成。
+					s.RecordFinishOutcome(bgCtx, rootID, taskID, true, "")
+					return
+				}
 				s.failAutoFinish(bgCtx, rootID, taskID, "自动清场失败", err)
+				return
 			}
+			// 终态任务不改状态，但成功事件必须落：它是此前失败留下的 pending 的
+			// 结算点，也是下一次自动收尾去重判据的一部分。
+			s.RecordFinishOutcome(bgCtx, rootID, taskID, true, "")
 			return
 		}
 		if _, err := s.BeginFinishWorktree(bgCtx, BeginFinishInput{RootID: rootID, TaskID: taskID}); err != nil {
