@@ -11628,6 +11628,8 @@ groups:
       绝不把通道故障变成任务失败（`notifyCard` 只记日志）。④ 飞书上的回答走
       `ActivityService.CreateUserReply` —— 与网页打字是同一条 `dispatchUserActivity` 链路，
       不是第二条写入路径；提问已被网页答过时返回 `ErrQuestionAlreadyAnswered`，迟到的点击不会写重。
+      这条作答回显是投递给 Router 的载体、不是用户气泡：落库即标 hidden，提问卡自己显示「你的答复：…」，
+      默认活动流不再重复显示它（`activity_service_reply_test.go` 的 hidden 用例钉住；派发按 id 取用不受影响）。
       ⑤ 三个创建点（gate `gate-<nodeRunID>`、ask `ask-<activityID>`、终态 `notice-<taskID>-<status>-<nano>`）
       之外，取消与 gate 驳回这两条绕开 `setTaskStatus` 的终态路径各自补一张卡片，否则在飞书上点「驳回」
       或叫停任务的人只会看到卡片变成「已处理」，不知道任务已经停了。⑥ 定时任务结果用

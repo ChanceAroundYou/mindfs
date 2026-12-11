@@ -131,8 +131,16 @@ func (s *ActivityService) CreateUserReply(
 	if err := s.activities.SetReplyTo(ctx, userAct.ID, replyToID); err != nil {
 		return nil, nil, err
 	}
+	// 这条留言只是把答案交回 Router 的投递载体：提问卡本身答复后已经显示
+	// 「你的答复：…」，再作为用户气泡落进对话就是重复回显。标记 hidden 后
+	// 默认活动流（list 的 hidden=0 过滤、前端 hidden 更新帧）都不再显示它，
+	// 但 Router 按 id 取用、include_hidden 审计回看、幂等查询都不受影响。
+	if err := s.activities.SetHidden(ctx, userAct.ID, true); err != nil {
+		return nil, nil, err
+	}
 	userAct.ReplyToID = replyToID
-	s.broadcastUpdated(userAct, map[string]any{"reply_to_id": replyToID})
+	userAct.Hidden = true
+	s.broadcastUpdated(userAct, map[string]any{"reply_to_id": replyToID, "hidden": true})
 	return s.dispatchUserActivity(ctx, task, userAct, nil)
 }
 
