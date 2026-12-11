@@ -111,7 +111,7 @@ func TestWorkflowRecommender_RecommendParsesFencedJSON(t *testing.T) {
 	}
 }
 
-func TestWorkflowRecommender_FallsBackWhenLLMUnavailable(t *testing.T) {
+func TestWorkflowRecommender_DeclinesWhenLLMUnavailable(t *testing.T) {
 	store := seedRecommenderStore(t)
 
 	for name, client := range map[string]LLMClient{
@@ -122,19 +122,27 @@ func TestWorkflowRecommender_FallsBackWhenLLMUnavailable(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec, err := NewWorkflowRecommender(store, client).RecommendWorkflow(context.Background(), "登录报错了")
-			if err != nil {
-				t.Fatalf("RecommendWorkflow: %v", err)
+			if !errors.Is(err, ErrNoRecommendation) {
+				t.Fatalf("error = %v, want ErrNoRecommendation", err)
 			}
-			if rec.WorkflowID != "workflow-debug" {
-				t.Fatalf("fallback workflow_id = %q, want workflow-debug", rec.WorkflowID)
-			}
-			if rec.MatchScore <= 0 {
-				t.Fatalf("fallback match_score = %v, want > 0", rec.MatchScore)
-			}
-			if rec.Reason == "" {
-				t.Fatal("fallback reason must not be empty")
+			if rec != nil {
+				t.Fatalf("recommendation = %+v, want nil", rec)
 			}
 		})
+	}
+}
+
+func TestWorkflowRecommender_SkipsUnlabeledWorkflows(t *testing.T) {
+	ctx := context.Background()
+	store := newWorkflowStore(t.TempDir())
+	// defaultWorkflowMeta for a draft: name == id, no description/use_cases/tags.
+	if _, err := store.CreateDraft(ctx, "worker-local-workflow-authoring", "", "tester",
+		wfDef(wfNodeWithParams("a", NodeKindAgent, map[string]any{"prompt": "do it"}))); err != nil {
+		t.Fatalf("CreateDraft: %v", err)
+	}
+	_, err := NewWorkflowRecommender(store, &fakeLLMClient{response: `{"workflow_id":"worker-local-workflow-authoring","reason":"x","match_score":0.9}`}).RecommendWorkflow(ctx, "随便做点什么")
+	if !errors.Is(err, ErrNoRecommendation) {
+		t.Fatalf("error = %v, want ErrNoRecommendation (unlabeled workflow must not be auto-selected)", err)
 	}
 }
 
@@ -148,11 +156,7 @@ func TestWorkflowRecommender_NoAvailableWorkflows(t *testing.T) {
 
 func TestWorkflowRecommender_RecommendAlias(t *testing.T) {
 	store := seedRecommenderStore(t)
-	rec, err := NewWorkflowRecommender(store, nil).Recommend(context.Background(), "登录报错了")
-	if err != nil {
-		t.Fatalf("Recommend: %v", err)
-	}
-	if rec.WorkflowID != "workflow-debug" {
-		t.Fatalf("workflow_id = %q, want workflow-debug", rec.WorkflowID)
+	if _, err := NewWorkflowRecommender(store, nil).Recommend(context.Background(), "登录报错了"); !errors.Is(err, ErrNoRecommendation) {
+		t.Fatalf("error = %v, want ErrNoRecommendation", err)
 	}
 }

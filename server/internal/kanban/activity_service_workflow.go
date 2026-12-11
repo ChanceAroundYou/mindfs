@@ -77,8 +77,9 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 		}
 		return WorkflowVersion{}, ErrVersionNotFound
 	}
-	// empty = let the recommender choose. A recommendation failure must not block
-	// the message: fall back to the first available workflow with a live version.
+	// empty = let the recommender choose. A recommendation failure must not pick
+	// an arbitrary workflow: the caller turns ErrNoRecommendation into a direct
+	// agent turn (the same behavior as "no catalog"), never a silent wrong plan.
 	// 本地还没有任何库时先拉一次主控目录，自动选择才能看到远端 available。
 	s.ensureWorkflowCatalog(ctx)
 	if s.recommender != nil {
@@ -88,11 +89,7 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 			}
 		}
 	}
-	id, ok := s.defaultWorkflowVersion(ctx)
-	if !ok {
-		return WorkflowVersion{}, ErrNoAvailableWorkflows
-	}
-	return s.getVersionInOrder(ctx, id)
+	return WorkflowVersion{}, ErrNoRecommendation
 }
 
 // publishedStores returns the stores that hold immutable published versions,
@@ -226,26 +223,6 @@ func (s *ActivityService) latestVersion(ctx context.Context, workflowID string) 
 		}
 	}
 	return best, best != ""
-}
-
-// defaultWorkflowVersion is the plan's getDefaultWorkflowID: the first
-// auto-select eligible workflow that actually has a published version.
-func (s *ActivityService) defaultWorkflowVersion(ctx context.Context) (string, bool) {
-	for _, store := range s.publishedStores() {
-		available, err := store.ListAvailable(ctx)
-		if err != nil {
-			continue
-		}
-		for _, wf := range available {
-			if wf == nil {
-				continue
-			}
-			if id, ok := s.latestVersion(ctx, wf.ID); ok {
-				return id, true
-			}
-		}
-	}
-	return "", false
 }
 
 // workflowVersionSeq parses the ":vN" suffix produced by PublishDraft.
