@@ -313,6 +313,48 @@ func TestCLIWorkflowPatchValidateDryRunAndPublish(t *testing.T) {
 	}
 }
 
+func TestCLIWorkflowReplace(t *testing.T) {
+	// replace 是 CAS 整图替换：PUT /workflows/{id}，body 带 base_revision + graph。
+	graphFile := filepath.Join(t.TempDir(), "graph.json")
+	graphJSON := `{"nodes":[{"id":"a","kind":"agent","params":{"prompt":"go"}}]}`
+	if err := os.WriteFile(graphFile, []byte(graphJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var hits []kanbanHit
+	h := recordKanbanHits(&hits, http.StatusOK, `{"revision":"r4"}`)
+	client := newSessionTestClient(t, h, "")
+	run := func(args ...string) int {
+		var stdout, stderr strings.Builder
+		return agentCLIWorkflow(args, client, &stdout, &stderr)
+	}
+	if code := run("replace", "wf1", "--file", graphFile, "--revision", "r3", "--author", "agent"); code != exitOK {
+		t.Fatalf("replace exit=%d", code)
+	}
+	if hits[0].method != http.MethodPut || hits[0].path != "/local/api/agent/workflows/wf1" {
+		t.Fatalf("replace hit=%v want PUT /workflows/wf1", hits[0])
+	}
+	if hits[0].body["base_revision"] != "r3" {
+		t.Errorf("replace body base_revision=%v want r3", hits[0].body["base_revision"])
+	}
+	if _, ok := hits[0].body["graph"]; !ok {
+		t.Errorf("replace body must forward graph, got %v", hits[0].body)
+	}
+	if hits[0].body["author"] != "agent" {
+		t.Errorf("replace body author=%v want agent", hits[0].body["author"])
+	}
+
+	// 缺 --revision → 用法错误退 2，不打网关（整图替换必须带 CAS 基线）。
+	{
+		var stdout, stderr strings.Builder
+		dead := newSessionTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			t.Error("gateway must not be called without --revision")
+		}, "")
+		if code := agentCLIWorkflow([]string{"replace", "wf1", "--file", graphFile}, dead, &stdout, &stderr); code != exitUsage {
+			t.Errorf("replace without revision exit=%d want %d", code, exitUsage)
+		}
+	}
+}
+
 func TestCLIScheduleCRUDAndRun(t *testing.T) {
 	var hits []kanbanHit
 	h := recordKanbanHits(&hits, http.StatusOK, `{"tasks":[]}`)
