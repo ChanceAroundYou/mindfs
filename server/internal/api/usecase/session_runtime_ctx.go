@@ -14,6 +14,7 @@ import (
 // skills live, and the registry that issues per-session caller tokens.
 type RuntimeContextConfig struct {
 	NodeName     string
+	NodeRole     string
 	LoopbackAddr string
 	CLIPath      string
 	SkillsDir    string
@@ -57,13 +58,16 @@ func (s *Service) runtimeUserID() string {
 // It stays deliberately short: transport facts and the one rule that matters
 // for this caller's role. HTTP routes are never embedded — the CLI is the only
 // supported surface.
-func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir string) string {
+func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir, nodeRole string) string {
 	role := id.Role
 	if role == "" {
 		role = agentgw.RoleChat
 	}
 	identity := fmt.Sprintf("node=%s role=%s root_id=%s session_key=%s",
 		id.NodeName, role, id.RootID, id.SessionKey)
+	if nodeRole = strings.TrimSpace(nodeRole); nodeRole != "" {
+		identity += " node_role=" + nodeRole
+	}
 	if id.TaskID != "" {
 		identity += " task_id=" + id.TaskID
 	}
@@ -89,6 +93,9 @@ func BuildRuntimePreamble(id agentgw.CallerIdentity, callerToken, skillsDir stri
 		lines = append(lines, "Worker rule: you are the task executor; keep changes scoped to the task, run the relevant verification, and leave evidence on the task.")
 	} else {
 		lines = append(lines, "Chat rule: work inside this session's root, keep the conversation as the record, and do not modify unrelated roots.")
+	}
+	if nodeRole == "worker" || nodeRole == "edge" {
+		lines = append(lines, "Node rule: this is a "+nodeRole+" node; the control plane lives on the controller. Author workflows as local drafts (`mindfs workflow create <id> --file <graph.json>`) and run them with `--workflow-choice specified --workflow-version-id <id>:draft-rN`.")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -195,7 +202,7 @@ func (s *Service) RuntimePreambleForSession(sessionKey, rootID, taskID string, a
 	if token == "" {
 		return ""
 	}
-	return BuildRuntimePreamble(id, token, cfg.SkillsDir)
+	return BuildRuntimePreamble(id, token, cfg.SkillsDir, cfg.NodeRole)
 }
 
 // UserAgentDeveloperInstructions is the developer-instruction body for Claude

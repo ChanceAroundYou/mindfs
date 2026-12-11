@@ -25,6 +25,7 @@ func (m *workspaceManager) applyRuntimeContext(ctx *api.AppContext, userID, node
 	}
 	cfg := usecase.RuntimeContextConfig{
 		NodeName:     strings.TrimSpace(nodeName),
+		NodeRole:     string(m.role),
 		LoopbackAddr: strings.TrimSpace(listenAddr),
 		CLIPath:      strings.TrimSpace(cliPath),
 		SkillsDir:    strings.TrimSpace(skillsDir),
