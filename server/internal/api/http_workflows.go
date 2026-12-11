@@ -120,11 +120,12 @@ func (h *HTTPHandler) handleWorkflowMetaUpdate(w http.ResponseWriter, r *http.Re
 	}
 	id := chi.URLParam(r, "id")
 	var req struct {
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
+		Name              *string `json:"name"`
+		Description       *string `json:"description"`
+		AutoSelectEnabled *bool   `json:"auto_select_enabled"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
+	if err := decodeStrictJSON(r, &req, 1<<20); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body: "+err.Error()))
 		return
 	}
 	meta, err := s.GetMeta(r.Context(), id)
@@ -146,6 +147,9 @@ func (h *HTTPHandler) handleWorkflowMetaUpdate(w http.ResponseWriter, r *http.Re
 	}
 	if req.Description != nil {
 		meta.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.AutoSelectEnabled != nil {
+		meta.AutoSelectEnabled = *req.AutoSelectEnabled
 	}
 	if err := s.UpdateMeta(r.Context(), id, meta); err != nil {
 		respondError(w, http.StatusBadRequest, err)
@@ -299,6 +303,16 @@ func (h *HTTPHandler) handleWorkflowRecommend(w http.ResponseWriter, r *http.Req
 	respondJSON(w, http.StatusOK, map[string]any{"recommended": rec})
 }
 
+// decodeStrictJSON rejects unknown fields at every nesting level. Draft graphs
+// are authored by agents, and a silently dropped field (for example an agent
+// node's top-level "input") produces a graph that validates but fails at run
+// time. Failing the request is cheaper than debugging the run.
+func decodeStrictJSON(r *http.Request, dst any, limit int64) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
 func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.workflowWriteStore(w)
 	if !ok {
@@ -311,8 +325,8 @@ func (h *HTTPHandler) handleWorkflowDraftCreate(w http.ResponseWriter, r *http.R
 		Graph       kanban.WorkflowDefinition `json:"graph"`
 		FromVersion string                    `json:"from_version"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
+	if err := decodeStrictJSON(r, &req, 2<<20); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body: "+err.Error()))
 		return
 	}
 	graph := req.Graph
@@ -369,8 +383,8 @@ func (h *HTTPHandler) handleWorkflowDraftUpdate(w http.ResponseWriter, r *http.R
 		Author       string                    `json:"author"`
 		Graph        kanban.WorkflowDefinition `json:"graph"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
+	if err := decodeStrictJSON(r, &req, 2<<20); err != nil {
+		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body: "+err.Error()))
 		return
 	}
 	d, err := s.UpdateDraft(r.Context(), id, req.BaseRevision, req.Author, req.Graph)
