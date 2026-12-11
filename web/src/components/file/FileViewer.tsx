@@ -15,6 +15,7 @@ import { FileEditor } from "./FileEditor";
 import { FileOperationItems, FileMenuIcon, fileMenuItemStyle, MoreMenuButton, moreMenuPopoverStyle, menuOverlayStyle, MoveFilePopover } from "./FileOperations";
 import { RefreshIcon } from "./icons";
 import { useFileViewer, type FileViewerProps } from "./useFileViewer";
+import { useSelectionContainment } from "../../hooks/useSelectionContainment";
 
 function FileViewerMenu({ root, rootPath, path, downloading, onDownload, onEdit, onComplete }: {
   root: string; rootPath?: string; path: string; downloading: boolean; onDownload: () => void;
@@ -110,6 +111,11 @@ export function FileViewer(props: FileViewerProps) {
     relatedSessions,
     visibleRelatedSessions,
   } = useFileViewer(props);
+
+  // 正文根（Markdown 文档壳 / 代码 <code>）：原生「全选」只覆盖文件内容，
+  // 不把上面的面包屑标题等 chrome 带进选区。
+  const selectionRootRef = usesMarkdownViewer ? contentRootRef : codeContentRef;
+  useSelectionContainment(selectionRootRef);
 
   const { file, rootPath, rootDisplayName, rootColor, onSessionClick, onPathClick, onFileClick, onFileOperationComplete, onFileUpdated, onFileSaved, editStore, isVisible = true, onReloadFile, reloadingFile = false } = props;
 
