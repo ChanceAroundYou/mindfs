@@ -117,10 +117,10 @@ assert.match(
 );
 assert.match(
   serviceSrc,
-  /if _, busy := s\.taskFinish\[key\]; busy \{\s*s\.mu\.Unlock\(\)\s*return nil, errTaskFinishing/,
+  /if _, busy := s\.taskFinish\[key\]; busy \{\s*s\.mu\.Unlock\(\)\s*return nil, ErrTaskFinishing/,
   "a second concurrent finish must be refused loudly with the sentinel, not run alongside the first",
 );
-assert.match(serviceSrc, /errTaskFinishing = errors\.New\(/, "the refusal must be a sentinel error the HTTP layer can map");
+assert.match(serviceSrc, /ErrTaskFinishing = errors\.New\(/, "the refusal must be a sentinel error the HTTP layer can map");
 // 锁在回合开始前拿到、回合结束才释放 —— 中间隔着 git merge / worktree remove，
 // 期间任何新的执行体都能看到 Finishing() 为真。
 assert.match(
@@ -130,8 +130,15 @@ assert.match(
 );
 assert.match(
   serviceSrc,
-  /func \(s \*Service\) runFinishTurn\([\s\S]{0,200}?defer release\(\)/,
+  /func \(s \*Service\) runFinishTurn\([\s\S]{0,300}?defer releaseFinish\(\)/,
   "the finish turn must release the lock on every exit path",
+);
+// 清场 goroutine 自己会再拿一次锁（FinishTaskWorktree 的入口）；回合这边必须先还锁
+// 再起 goroutine，否则对方可能先被调度到、拿到 ErrTaskFinishing，把一次正常收尾记成失败。
+assert.match(
+  serviceSrc,
+  /releaseFinish\(\)\s*go fn\(rootID, task\.ID, true\)/,
+  "runFinishTurn must release the finish lock before handing off to the teardown callback",
 );
 assert.match(
   serviceSrc,
