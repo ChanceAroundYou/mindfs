@@ -16,9 +16,6 @@ TODOs or baselines.
 
 - [Router 负责任务命名](../superpowers/plans/2026-12-10-router-task-naming.md) — Plan 2026-12-10，Scope: G-XH。用户否掉前端启发式命名，要求由 Router 概括首条留言生成任务名并彻底删除自动命名脚本。新增 `router_rename_task` 元数据动作，复用已有的用户留言回合（不新增 LLM 调用）；≤10 个显示单位，只在任务名为空且是首条留言时生效，apply 失败不连累同轮执行；前端新建任务不再生成默认名。定向 Go/web 测试、`tsc`、全量 kanban 测试通过；未 push、未部署、未重启。
 - [Router 在用户留言回合管理 workflow 节点](../superpowers/plans/2026-12-10-router-user-turn-node-management.md) — Plan 2026-12-10，Scope: G-XF。用户反馈「router 不应该有这么复杂的限制，连 task 的 workflow 节点都不能正常管理」：用户留言回合原本没有 supervision 块，`router_retry_node` 直接以「本回合没有监管块」拒绝；重启后 unknown（uncertain）与投影成 cancelled（non_retryable）的节点也一律不可重试。改为用户留言回合挂 `UserRequested` 观测块，明确指令可重试 uncertain / cancelled 节点、不受每节点自动重试预算限制（每 Run / 每小时动作预算仍生效），`resume_run` 的 uncertain 拦截同样让位；`createWorkflowNodeAttempt` 接受 `NodeRunCancelled`。事件回合的证据分级原样保留。定向 Go 测试与全量 kanban 测试通过；未 push、未部署、未重启。
-- [worker 原文与任务流彻底隔离](../superpowers/plans/2026-12-07-worker-raw-text-isolation.md) — Plan 2026-12-07，Scope: G-WP。用户拍板：任何会话结果都不直接进任务流，即使直连也必须由 Router 转述；展示只认转述摘要；无内容时 Router 读会话简报进度，有内容但摘要失败则结构化报错；历史数据只隔离新写入。直连成功行不再写 body，工作流结算写结构化占位而非节点原文，Router `purpose=summary` 发言清空旧 summary 并由 CAS 压缩接管；`settleWorkflowReply` 遇到 Router 转述行只推进状态。定向 Go 测试通过；未 push、未部署、未重启。
-
-- [审批/提问沉底与 worker 收尾选择转提问](../superpowers/plans/2026-12-07-ask-bottom-and-gate-choices.md) — Plan 2026-12-07，Scope: G-WR。用户反馈问题 2/5：审批/ask 必须沉底且先讲解后提问；worker 收尾给出的选择要由 Router 转成提问。服务端与前端排序共用同一合同：打开的 question/human_gate 排最后，收口后回到正常时间序；提示词规则 18 与 `router_ask_user` 描述要求把回合摘录 / 节点 summary / gate 原因里的备选整理成 2–4 个选项。定向 Go/web 测试通过；未 push、未部署、未重启。
 
 - [留言投递可靠性与会话水位兜底](../superpowers/plans/2026-12-08-delivery-reliability.md) — Plan 2026-12-08，Scope: G-WS。用户反馈问题 3（留言丢了/迟迟不生效）与重启后的时间轴停滞。适配器支持 steer 时在 agent loop 边界直送并立即离开 open 队列；明确 rejected 退回节点收尾 FIFO；回执 unknown / 传输错误标 unknown，永不自动重放，并落一张可见的「未送达」卡片；blocked 留言也补可见卡片，不再静默消失。水位改为帧节流 + 30s 定时兜底补写（诊断与失败重试，不参与投递状态机）。定向 Go 测试通过；当前无适配器实现 steer，端口存在但恒回 rejected，线上行为等同旧路径。未 push、未部署、未重启。
 
@@ -27,23 +24,12 @@ TODOs or baselines.
 - [Claude 默认模型：显示真实生效值，只由显式选择写回](../superpowers/plans/2026-12-07-agent-default-model-effective.md) — Plan 2026-12-07，Scope: G-WM。用户拍板：界面「默认」必须是真实生效的默认，而不是最近一次用过的模型。删掉每轮 `UpdateAgentDefaultsIfChanged` 写回；`preferences.json` 只在 UI 显式选择时写（新增 `PUT /api/preferences/agent-defaults`），读取侧用 `model_source` 区分用户设置与配置默认；Claude 探针按 `ANTHROPIC_MODEL`/`ANTHROPIC_DEFAULT_MODEL` 解析出 sonnet。定向 Go/web 测试与 `tsc` 通过；隔离实例跑完 haiku 会话后 default 仍为 sonnet/config，显式选 haiku 变 user，清除后回到 sonnet；未 push、未部署、未重启。
 
 
-- [Worker 工作流创作网关接线](../superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md) — Plan 2026-12-09，Scope: G-WZ。用户要求 worker 在自己的项目里创建可直接运行的 workflow 并关联 task 启动。CLI 网关自指请求在 worker 上改为本地回放；create 按调用方项目补 `root_id`；发布动作推导与草稿快照读 `workflows.local.json`；worker 本地路径白名单补 `snapshot` / `patch/*`。定向 api 测试通过；未 push、未部署、未重启。
-
 - [`mindfs mcp` 薄壳：worker 侧 task / workflow MCP 工具](mindfs-mcp-thin-server.md) — Plan 2026-12-09，Scope: G-XA。用户裁定在设计「一期不做 MCP server」之上补最小 stdio 薄壳：8 个 task/workflow 工具只做参数映射，复用 CLI 网关与 local token；不暴露 publish/delete/terminate，`pending_approval` 以 `isError` + 完整响应体返回。设计文档 §2.4 已同步。
 
 - [取消回合后状态收口：interrupt 武装先行 + 收口可观测](../superpowers/plans/2026-12-09-cancel-turn-converge.md) — Plan 2026-12-09，Scope: G-XD。「停止不掉」根因：interrupt 的 ACK 与被取消那一代的 ResultMessage 走 SDK 两条通道、顺序不定，result 先到达时被 G-KG 白名单忽略 → 回合 waiter 永不收口，后续取消全打在同一个死 target_turn 上。改为取消决定做出即武装：非边界 result 武装时收口、未武装仍忽略；补 interrupt 成功/超时与 result.ignored 分级日志。竞态回归测试经假 transport 驱动真实 `CancelCurrentTurn`，变异验证（删武装 → 红）已做；验收全达标（提交 `8e0b4a81`）；未 push、未部署、未重启。
 
 - [取消回合的收口兜底：interrupt 已 ACK 但无 result 时强制收口](../superpowers/plans/2026-12-10-cancel-stalled-turn-watchdog.md) — Plan 2026-12-10，Scope: G-XL。G-XD 覆盖不到的停滞子情形（2026-12-10 pc-wsl 生产数据会话）：回合 generation 结束后只剩 origin=task-notification 的 result（被 G-KG 忽略），waiter 永挂；此后取消的 interrupt 在空闲 CLI 上只是 no-op ACK，没有 result 可收口 → 停止不掉。修复：CancelCurrentTurn 在 interrupt ACK 成功后武装兜底，`cancelConvergeTimeout`（8s）内 waiter 仍未被收口且取消标志仍武装时强制收口；按「捕获具体 waiter + 已武装 + 仍在队列」三重判定防误收。定向测试经假 transport 驱动真实 `CancelCurrentTurn`，变异验证（删兜底 → 红）已做；门禁全绿；未 push、未部署、未重启。
 
-- [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，设计见 [2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md)。按 M1–M4 四个看板任务 + 项目级工作流 `meta-harness-milestone-delivery`（`antigravity/gemini-4-neon` 主导 + `claude/sonnet` / `claude/haiku` 执行）顺序推进；当前状态：**M1（KT-1）已完成**，Scope: G-WI，M2（KT-2）尚未启动。
-
-  M1 完成证据（2026-12-07，分支 `task-160`，6 个提交 `b4ae8cce..6ae82b25`，全部 `Scope: G-WI`）：
-  - **交付面**：worker 强制 relay（`worker requires relay` / `implicitWorkerRelay`）、`LocalStatus.ControllerURL` 回退 `Relay.PrimaryURL`、本机 CLI token 记录部署前缀与节点名、`/local/api/agent/{whoami,status,nodes,roots}` 回环网关、`agentgw.CallerRegistry`（24 字节 base64url、按会话 O(1) 吊销、重启自然失效）、`agentgw.Router`（controller 进程内直调控制面、edge 离线降级、节点缓存 miss 自动刷新、relay 兜底）、Claude/Codex/ACP 极薄 `[MINDFS_RUNTIME]` 注入、5 个内嵌 Skill + `whoami/status/node/root/skill` 核心 CLI。
-  - **Review Focus 已闭环**：#1 共享进程不串号（`TestPoolOpenInjectsNodeEnvWithoutLeakingCallerTokenToSharedProcesses` 钉住 Codex/ACP 永不带 `MINDFS_CALLER_TOKEN`）；#2 重启后 ACP 非首轮自动检测失效令牌并补注（`session_runtime_ctx.go` 的 `needsRuntimeTokenRefresh` / `RuntimeTokenRefreshed`）。
-  - **测试**：`go test ./internal/agentskills/... ./server/internal/agentgw/... ./server/internal/api/... ./server/app/... ./cli/cmd/...` 全绿；`make check-upstream` 通过（534 组 / 3330 个 delta 文件全覆盖）；`go run ./scripts/scope-id check` 通过；`make build` 通过。
-  - **live relay 审计**：`pc-wsl` / `fn` 生效配置的 `enrollment.relay.enabled=true` 且中继名为节点名，`/mindfs/relay/{pc-wsl,fn,pc}/health` 均 200，无需热补。
-  - **登记**：G-WI 已补齐 `boundary` + 35 个文件 / 15 个针对性测试 / 56 条锚点。
-  - **未做**：未 push、未部署、未重启任何节点（本机 `sudo systemctl restart mindfs` 仍只由用户执行）。
 
 - [答复停住节点：目标解析与幂等收口](../superpowers/plans/2026-12-06-answer-waiting-node-target.md) — Plan 2026-12-06，Scope: G-WF。用户报告：#152 的新指令被完全忽略、没有任何执行。根因是 Router 工具把答复目标绑到陈旧 waiting 行（`:execute::0:1`），而服务用 `PrevAttemptID == nodeRunID` 判重放，于是每条新答复都被当成上一次的重放静默吞掉；回执仍声称「正在重跑」。修复：工具与 apply 端口按节点折叠到最新尝试；幂等改按 `user_answer_activity_id`；陈旧 ID 向前解析；回执只在真的建了新尝试时声称重跑。三条回归测试先红后绿（旧逻辑下分别失败于 created/绑定/回执），定向 Go 测试通过；未 push、未部署、未重启。
 

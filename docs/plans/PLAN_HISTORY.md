@@ -89,6 +89,16 @@
 
 
 
+- [MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理](../superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md) — Plan 2026-12-06，Scope: G-WI / G-WN / G-WQ / G-WU。**M1–M4 全部交付并合入 main**：M1 运行时身份、强制 worker relay、回环网关与 `agentgw` 路由（`b4ae8cce..6ae82b25`，G-WI 登记 35 文件 / 15 测试 / 56 锚点）；M2 `exec_core` / `exec_surface` 与执行审批链（`8ac27e61`、`94502cdf`、`4927f508`、`8bc49291`、`08d95fc6`、`46e5b8e3`，G-WN，含独立复核记录）；M3 worker 升级链路四处断点（`b27ade73`，G-WQ）；M4 L3 审批卡装配、`task.cancel` 与自目标解析（Scope: G-WU，含 M4 复核记录）。已知残余限制（计划内已记录，未改锁定契约）：`execution.body` 无承载字段、`updated_at` 目标锚点目前 dormant、`TaskApprovalRequest` 无 `Precondition`。未部署、未重启。
+
+- [worker 原文与任务流彻底隔离](../superpowers/plans/2026-12-07-worker-raw-text-isolation.md) — Plan 2026-12-07，Scope: G-WP。用户拍板：任何会话结果都不直接进任务流，即使直连也必须由 Router 转述；展示只认转述摘要；无内容时 Router 读会话简报进度，有内容但摘要失败则结构化报错；历史数据只隔离新写入。直连成功行不再写 body，工作流结算写结构化占位而非节点原文，Router `purpose=summary` 发言清空旧 summary 并由 CAS 压缩接管；`settleWorkflowReply` 遇到 Router 转述行只推进状态。已实现并合入 main（`69aff093`，锚点同步 `4a8a1212`），定向 Go 测试通过。
+
+- [审批/提问沉底与 worker 收尾选择转提问](../superpowers/plans/2026-12-07-ask-bottom-and-gate-choices.md) — Plan 2026-12-07，Scope: G-WR。用户反馈问题 2/5：审批/ask 必须沉底且先讲解后提问；worker 收尾给出的选择要由 Router 转成提问。服务端与前端排序共用同一合同：打开的 question/human_gate 排最后，收口后回到正常时间序；提示词规则 18 与 `router_ask_user` 描述要求把回合摘录 / 节点 summary / gate 原因里的备选整理成 2–4 个选项。已实现并合入 main（`c1ce4a99`，行数硬线 `de4c7780`），定向 Go/web 测试通过。
+
+- [Worker 工作流创作网关接线](../superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md) — Plan 2026-12-09，Scope: G-WZ。用户要求 worker 在自己的项目里创建可直接运行的 workflow 并关联 task 启动。CLI 网关自指请求在 worker 上改为本地回放；create 按调用方项目补 `root_id`；发布动作推导与草稿快照读 `workflows.local.json`；worker 本地路径白名单补 `snapshot` / `patch/*`。已实现并合入 main（`5b66a605`，修复 `ca695a8b`、`225522b5`），两台 worker 运行的 `32079bd9` 已包含这些提交；定向 api 测试通过。
+
+- [Router / 取消路径完整性修复](../superpowers/plans/2026-12-11-route-integrity-fixes.md) — Plan 2026-12-11，Scope: G-YH / G-YI / G-YJ。修复三处已登记但未实施的缺陷：① `run_workflow` 的显式 `version_id` 找不到时返回 `ErrVersionNotFound`，不再静默换最新版；② run 级取消同时关闭 `waiting_user` 行，人工 Complete/Fail 仍保留未决 gate 作为历史证据；③ 被拒或超时的 Router 回合保留纯文本、把占位回复标失败并说明「这一轮没有执行」，不再回落 `fallbackRoute` 另挑 workflow。定向用例、相关 Router/Supervision/Workflow 回归组、全量 `go test ./server/internal/kanban -count=1`（331.8s）、`go build ./...` 与 `make check-upstream` 均通过。未部署、未重启。
+
 > 归档判据（2026-11-07 机器核对）：一条计划移入下方历史表的条件是它的**实现提交已落在已发布的 tag 里**，
 > 而不只是文档提交存在。做法：`git log -1 --format=%h -- docs/plans/<plan>.md` 取该计划最后一次记录提交，
 > 再用 `git merge-base --is-ancestor <sha> <tag>` 判它是否在其中；实现提交另按 `git log --grep='Scope: G-X'` 抽查。
