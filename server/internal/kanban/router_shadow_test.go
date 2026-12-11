@@ -115,7 +115,7 @@ func TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch(t *testing.T) 
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// 复用同一批 workflow 数据：借助 ActivityService fixture 的 store 让推荐器有货。
-	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, nil))
+	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`}))
 	agent := &fakeRouterAgent{}
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeShadow, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
@@ -130,9 +130,11 @@ func TestRouterShadowDoesNotMutateAndSnapshotsBriefBeforeDispatch(t *testing.T) 
 	if agentAct == nil || agentAct.RunID == "" {
 		t.Fatalf("legacy dispatch did not create a run: %#v", agentAct)
 	}
+	// 行是 shadow 状态先插入、模型回合再把 Actions 写回；只等行数会在重负载下
+	// 抢到「刚插入、Actions 还没落盘」的中间态，必须等到动作真正写完。
 	waitForCondition(t, func() bool {
 		decisions, err := NewRouterStore(store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-		return err == nil && len(decisions) == 1
+		return err == nil && len(decisions) == 1 && len(decisions[0].Actions) == 1
 	})
 	decisions, err := NewRouterStore(store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
 	if err != nil {
@@ -210,7 +212,7 @@ func TestRouterModeOffDoesNotTouchRouterTables(t *testing.T) {
 	if _, err := store.CreateTask(ctx, Task{ID: "task-1", RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "e1", TaskID: "task-1", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, nil))
+	activitySvc := NewActivityService(store, f.workflows, NewWorkflowRecommender(f.workflows, fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`}))
 	if router := svc.RouterServiceForRoot(root.ID); router != nil {
 		t.Fatalf("mode=off must not create a Router lane: %#v", router)
 	}

@@ -54,7 +54,11 @@ func newPullThroughActivity(t *testing.T) (*ActivityService, *fakeWorkflowRemote
 	control := newWorkflowStore(t.TempDir())
 	local := NewWorkflowStoreFile(dir, "workflows.local.json")
 	mirror := NewWorkflowStoreFile(dir, "workflows.mirror.json")
-	svc := NewActivityService(nil, control, nil)
+	// 生产装配（ActivityServiceForRoot）会带上推荐器；空的候选库要靠它区分
+	// 「库空→ErrNoAvailableWorkflows」与「有库但无法推荐→ErrNoRecommendation」。
+	// 推荐器读镜像库，拉取落盘后即可看到远端 available。
+	recommender := NewWorkflowRecommender(mirror, fakeWorkflowLLM{response: `{"workflow_id":"wf-remote","reason":"远端","match_score":0.9}`})
+	svc := NewActivityService(nil, control, recommender)
 	svc.SetWorkflowSources(local, mirror)
 	src := &fakeWorkflowRemote{catalog: remoteCatalog()}
 	svc.SetWorkflowRemote(NewWorkflowRemotePuller(src, mirror, nil, time.Minute))

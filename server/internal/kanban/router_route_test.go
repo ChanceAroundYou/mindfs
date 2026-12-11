@@ -149,8 +149,18 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 		if _, err := workflows.PublishDraft(ctx, id, "r1", "tester"); err != nil {
 			t.Fatalf("PublishDraft(%s): %v", id, err)
 		}
+		// 生产装配会带上作者元数据；不带标签的 workflow 永远进不了推荐候选，
+		// 旧路径回落就会被误判成「没有可自动选择的库」而直连。
+		if err := workflows.UpdateMeta(ctx, id, &WorkflowMeta{
+			Name:              id + " 名称",
+			Description:       "测试用 workflow",
+			AutoSelectEnabled: true,
+		}); err != nil {
+			t.Fatalf("UpdateMeta(%s): %v", id, err)
+		}
 	}
 	svc.Workflows = workflows
+	svc.SetWorkflowLLM(fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`})
 	agent := &scriptedRouterAgent{}
 	direct := &fakeDirectExecutor{reply: "agent 直连回复", done: make(chan struct{})}
 	nodeRunner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone}}}
