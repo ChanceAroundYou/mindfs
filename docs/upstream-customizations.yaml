@@ -23468,3 +23468,26 @@ groups:
       - 'web/src/components/task/useWorkflowDraftEditor.ts:const confirmLeave = useCallback(async () => {'
       - 'web/src/components/task/TaskCardRows.tsx:reportTaskNotice(title, sessionError, sessionErrorDetails);'
       - 'web/tests/worktree-finish.test.mjs:surface a conflict'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YL
+    title: "agy 档位按模型自适应、不支持档位自动映射到该模型最高档"
+    kind: fix
+    symptom: "antigravity（agy）harness 下档位选择器对每个模型都列出同一组档位（含 max，实际没有任何模型支持 max；claude-opus-5-5 / claude-sonnet-5-5 连 xhigh 都不支持）。选到不支持的档位时 agy 以 JSON-RPC -32602「Thinking level ... is not offered for model ...」拒绝；打开会话时带这类已保存/API 传入的档位会让整次开会话失败。运行中改档位在 ACP 会话上被静默丢弃。"
+    why: "agy 把档位编进 availableModels 的变体 id（claude-opus-5-5-high），但 configOptions 的 model 选项只暴露基名、thought_level 只反映当前模型。上游映射不填 per-model Efforts，前端只能回退到 agent 级全量档位。必须保留：由 tier-suffixed availableModels 归纳每模型档位、把越界档位映射到该模型最高档（而不是让 agent 拒绝）、并在 ACP 复用会话上就地应用 thought_level。合上游后这些映射与运行时改档位路径会丢，档位选择又会退回「所有模型同一组档位 + 越界报错」。"
+    files:
+      - server/internal/agent/acp/config_options.go
+      - server/internal/agent/acp/session.go
+      - server/internal/agent/acp/process_model_mode.go
+      - server/internal/api/usecase/session_agent_open.go
+      - docs/plans/2026-12-11-agy-effort-per-model.md
+    tests:
+      - server/internal/agent/acp/config_options_tiers_test.go
+    anchors:
+      - 'server/internal/agent/acp/config_options.go:func mapModelConfigOptions(options []acpsdk.SessionConfigOption, tierTiers map[string][]string) types.ModelList {'
+      - 'server/internal/agent/acp/config_options.go:func resolveThoughtLevel(option acpsdk.SessionConfigOptionSelect, requested string) string {'
+      - 'server/internal/agent/acp/config_options.go:func modelTierEfforts(state *acpsdk.SessionModelState) map[string][]string {'
+      - 'server/internal/agent/acp/session.go:func (s *session) SetThoughtLevel(ctx context.Context, effort string) error {'
+      - 'server/internal/agent/acp/process_model_mode.go:applied := resolveThoughtLevel(option, effort)'
+      - 'server/internal/api/usecase/session_agent_open.go:if setter, ok := existing.(interface {'

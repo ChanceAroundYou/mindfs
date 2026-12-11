@@ -212,6 +212,24 @@ func (s *Service) ensureAgentSession(
 				}
 				log.Printf("[session/model] switch.done session=%s agent=%s model=%q pool_session=%s", current.Key, agentName, nextModel, poolSessionKey)
 			}
+			// ACP 的档位是运行期可改的 session config option，重开进程不是前提；
+			// 只有 codex/claude 因 effort 变了必须重开（走 reopen 分支），到不了这里。
+			// 尽力应用：失败只记一次运行期故障，不回滚整个请求。
+			if current != nil && currentEffort != nextEffort && strings.TrimSpace(nextEffort) != "" {
+				if setter, ok := existing.(interface {
+					SetThoughtLevel(context.Context, string) error
+				}); ok {
+					log.Printf("[session/effort] switch.detected session=%s agent=%s from=%q to=%q action=set_runtime_effort", current.Key, agentName, currentEffort, nextEffort)
+					if err := setter.SetThoughtLevel(ctx, nextEffort); err != nil {
+						if prober := s.Registry.GetProber(); prober != nil {
+							prober.ReportRuntimeFailure(agentName, err)
+						}
+						log.Printf("[session/effort] switch.error session=%s agent=%s effort=%q pool_session=%s err=%v", current.Key, agentName, nextEffort, poolSessionKey, err)
+					} else {
+						log.Printf("[session/effort] switch.done session=%s agent=%s effort=%q pool_session=%s", current.Key, agentName, nextEffort, poolSessionKey)
+					}
+				}
+			}
 			if current != nil && currentMode != nextMode {
 				log.Printf("[session/mode] switch.detected session=%s agent=%s from=%q to=%q action=set_runtime_mode", current.Key, agentName, currentMode, nextMode)
 				if err := existing.SetMode(ctx, nextMode); err != nil {
