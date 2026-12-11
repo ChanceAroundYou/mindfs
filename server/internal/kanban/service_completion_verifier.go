@@ -80,14 +80,14 @@ func (s *Service) reconcileVerifyingCompletions(ctx context.Context, store *Task
 		if completionVerificationAbandoned(row, now) {
 			if err := s.settleVerifyingCompletion(ctx, store, task, row,
 				"completion-verifier-timeout:"+row.TaskID,
-				fmt.Sprintf("复核早已超时未收口（最后一次进展距今超过 %d 分钟），本次启动只是补做对账：按未完成处理，需要你确认是否真的做完了。", completionVerifierStaleMinutes), ActivitySeverityWarning); err != nil {
+				fmt.Sprintf("复核早已超时未收口（最后一次进展距今超过 %d 分钟），本次启动只是补做对账：这是系统故障，不是待你判断的完成状态；按未完成处理，请排查复核会话后重试。", completionVerifierStaleMinutes), ActivitySeverityWarning); err != nil {
 				log.Printf("[completion-verifier] reconcile task=%s: %v", row.TaskID, err)
 			}
 			continue
 		}
 		if err := s.settleVerifyingCompletion(ctx, store, task, row,
 			"completion-verifier-interrupted:"+row.TaskID,
-			"复核被重启打断：这一轮还没有复核结论，按未完成处理。需要你确认是否真的做完了。", ActivitySeverityWarning); err != nil {
+			"复核被重启打断：这是系统故障，本轮没有复核结论；按未完成处理，请排查复核会话后重试。", ActivitySeverityWarning); err != nil {
 			log.Printf("[completion-verifier] reconcile task=%s: %v", row.TaskID, err)
 		}
 	}
@@ -198,7 +198,7 @@ func (s *Service) SweepStaleCompletionVerifications(ctx context.Context) int {
 			}
 			if err := s.settleVerifyingCompletion(ctx, store, task, row,
 				"completion-verifier-timeout:"+row.TaskID,
-				fmt.Sprintf("复核长时间没有结论（超过 %d 分钟没有收口），按未完成处理：需要你确认这一轮是否真的做完了。", completionVerifierStaleMinutes), ActivitySeverityWarning); err != nil {
+				fmt.Sprintf("复核长时间没有结论（超过 %d 分钟没有收口）：这是系统故障；按未完成处理，请排查复核会话后重试。", completionVerifierStaleMinutes), ActivitySeverityWarning); err != nil {
 				log.Printf("[completion-verifier] watchdog task=%s timeout settle: %v", row.TaskID, err)
 				continue
 			}

@@ -17,7 +17,11 @@ type CompletionItemView struct {
 	Kind      string `json:"kind"`
 	Pass      bool   `json:"pass"`
 	NeedsUser bool   `json:"needs_user,omitempty"`
-	Detail    string `json:"detail"`
+	// UserConfirmed / UserConfirmedNote 来自持久化的用户确认记录；即使报告
+	// 还是被驳回时的快照，也要让界面看到「这一条已经由人确认」。
+	UserConfirmed     bool   `json:"user_confirmed,omitempty"`
+	UserConfirmedNote string `json:"user_confirmed_note,omitempty"`
+	Detail            string `json:"detail"`
 }
 
 type TaskCompletionView struct {
@@ -31,6 +35,9 @@ type TaskCompletionView struct {
 	RepairsMax      int                  `json:"repairs_max"`
 	VerifierVerdict string               `json:"verifier_verdict"`
 	UpdatedAt       string               `json:"updated_at"`
+	// UserConfirmationError 记录确认记录读取失败（系统故障），与「没有确认」
+	// 区分开，避免把故障投影成用户尚未确认。
+	UserConfirmationError string `json:"user_confirmation_error,omitempty"`
 	// Usage 是这一轮 Run 的用量差分（Task 13）。读不到时是 null —— 不是 0。
 	Usage *CompletionUsage `json:"usage"`
 }
@@ -72,6 +79,21 @@ func (s *Service) TaskCompletionStatus(ctx context.Context, rootID, taskID strin
 				NeedsUser: item.NeedsUser,
 				Detail:    item.Detail,
 			})
+		}
+		confirmations, confirmErr := store.ListCompletionConfirmations(ctx, taskID, row.RunID)
+		if confirmErr != nil {
+			view.UserConfirmationError = "读取用户确认失败（系统故障）：" + confirmErr.Error()
+		} else if len(confirmations) > 0 {
+			byID := make(map[string]CompletionConfirmation, len(confirmations))
+			for _, confirmation := range confirmations {
+				byID[confirmation.ItemID] = confirmation
+			}
+			for i := range view.Items {
+				if confirmation, ok := byID[view.Items[i].ID]; ok {
+					view.Items[i].UserConfirmed = true
+					view.Items[i].UserConfirmedNote = confirmation.Note
+				}
+			}
 		}
 	}
 	// 预算上限跟着那一轮 Run 的契约走；Run 读不到时退回默认值，界面才不会显示 0/0。

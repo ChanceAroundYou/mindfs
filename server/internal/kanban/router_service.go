@@ -472,6 +472,7 @@ func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *rout
 		brief:             brief,
 		collector:         collector,
 		transcripts:       rs.service.routerTranscriptReader(),
+		toolReplay:        rs.service.routerToolCallReplayReader(),
 		worktreeFinisher:  rs.service,
 		sessionMaintainer: rs.service.sessionMaintainer,
 		sessionRepointer:  rs.service.sessionRepointer,

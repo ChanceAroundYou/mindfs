@@ -180,11 +180,71 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 		"text_blocks": len(texts),
 		"offset":      offset,
 		"blocks":      payload,
+		"progress":    e.sessionProgress(ctx, sessionKey),
 	})
 	if err != nil {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+// routerSessionProgress 是 Router 的进展视图：有工具调用/有输出才算「在推进」。
+// 读取失败会带 error，不能伪装成「没有进展」。
+type routerSessionProgress struct {
+	ToolCalls    int    `json:"tool_calls"`
+	LastOutputAt string `json:"last_output_at,omitempty"`
+	HasProgress  bool   `json:"has_progress"`
+	Error        string `json:"error,omitempty"`
+}
+
+func (e *routerToolEnv) sessionProgress(ctx context.Context, sessionKey string) routerSessionProgress {
+	var progress routerSessionProgress
+	if e.store != nil {
+		stamp, err := e.store.RouterSessionLastOutputAt(ctx, sessionKey)
+		if err != nil {
+			progress.appendError("读取输出水位失败：" + err.Error())
+		} else {
+			progress.LastOutputAt = stamp
+		}
+	}
+	if e.toolReplay != nil && e.brief != nil {
+		calls, err := e.toolReplay.ReadCompletedToolCalls(ctx, e.brief.Task.RootID, sessionKey)
+		if err != nil {
+			progress.appendError("读取工具调用失败：" + err.Error())
+		} else {
+			progress.ToolCalls = len(calls)
+		}
+	}
+	progress.HasProgress = progress.ToolCalls > 0 || progress.LastOutputAt != ""
+	return progress
+}
+
+func (p *routerSessionProgress) appendError(message string) {
+	if p.Error != "" {
+		p.Error += "；"
+	}
+	p.Error += message
+}
+
+// RouterSessionLastOutputAt 返回会话最近一次输出水位。节点运行和任务活动
+// 两个来源都看，取较新的一条；没有水位时返回空串（不是错误）。
+func (s *TaskStore) RouterSessionLastOutputAt(ctx context.Context, sessionKey string) (string, error) {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return "", nil
+	}
+	var stamp string
+	err := s.db.QueryRowContext(ctx, `
+SELECT COALESCE((
+	SELECT stamp FROM (
+		SELECT last_output_at AS stamp FROM workflow_node_runs
+		WHERE session_key = ? AND last_output_at != ''
+		UNION ALL
+		SELECT last_output_at AS stamp FROM task_activities
+		WHERE session_key = ? AND last_output_at != ''
+	) ORDER BY julianday(stamp) DESC LIMIT 1
+), '')`, sessionKey, sessionKey).Scan(&stamp)
+	return strings.TrimSpace(stamp), err
 }
 
 // defaultReadSessionKey 缺省读「本任务最近一次节点执行的会话」：节点结果就写在

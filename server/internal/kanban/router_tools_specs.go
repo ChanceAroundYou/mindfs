@@ -14,6 +14,9 @@ type routerToolEnv struct {
 	collector *routerTurnCollector
 	// transcripts 是 router_read_session 的读端口；nil 时该工具显式报错。
 	transcripts RouterTranscriptReader
+	// toolReplay 给 router_read_session 的进度视图提供已完成工具调用；
+	// nil 时只报输出水位，不把「读不到工具」伪装成「没有工具」。
+	toolReplay RouterToolCallReplayReader
 	// worktreeFinisher 是收尾端口；nil 时 finish_worktree 显式报错。
 	worktreeFinisher ActivityWorktreeFinisher
 	// sessionMaintainer 是无损会话维护端口；nil 时相关工具显式报错。

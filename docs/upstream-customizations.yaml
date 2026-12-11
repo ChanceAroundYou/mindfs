@@ -23330,3 +23330,41 @@ groups:
       - 'server/internal/kanban/workflow_model_chain_test.go:func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
       - 'server/internal/api/usecase/session_model_validation.go:func claudeLongContextNotAllowed(model string) bool {'
       - 'server/internal/api/usecase/session_model_validation_test.go:func TestClaudeModelValidationAgreesWithDispatchManifest(t *testing.T) {'
+  - id: G-YG
+    title: "完成证据可观测性：进度摘要、用户确认与终态摘要"
+    kind: fix
+    symptom: >-
+      Router 的 read_session 只回 blocks，分不清「会话没有活跃」与「有工具调用但没正文」，
+      容易把「在推进」误判成「没进展」；复核超时/不可用被写成「需要你确认是否真的完成了」，
+      把系统故障投影成用户决策；任务进入终态后卡片仍显示上一轮的「等你决定」摘要；
+      只能由人判断的完成缺口没有持久化确认入口，重启后确认记录或缺口状态会丢失。
+    why: >-
+      progress 摘要必须包含已完成的工具调用数与最后输出时间，回放读取失败要显式报错，
+      否则故障会伪装成「没有进展」。user_confirmed 证据类在登记后必须一直算 needs_user，
+      直到 task_completion_confirmations 里有持久化确认；完成报告与完成状态视图都要叠加确认，
+      且硬失败（fail）不能被确认放行。任务进入终态时必须刷新 ResultSummary，
+      复核系统故障的文案必须说明是系统故障。合上游丢失这些，会让系统故障再次被当成用户决策。
+    files:
+      - docs/superpowers/plans/2026-12-11-evidence-observability.md
+      - server/internal/kanban/completion_confirmation_store.go
+      - server/internal/kanban/router_read_session.go
+      - server/internal/kanban/router_service.go
+      - server/internal/kanban/router_tools_specs.go
+      - server/internal/kanban/schema.go
+      - server/internal/kanban/service_completion.go
+      - server/internal/kanban/service_completion_status.go
+      - server/internal/kanban/service_completion_verifier.go
+      - server/internal/kanban/service_completion_verifier_turn.go
+      - server/internal/kanban/service_state_moves.go
+      - server/internal/kanban/workflow_acceptance.go
+      - server/internal/kanban/workflow_completion.go
+    tests:
+      - server/internal/kanban/completion_confirmation_test.go
+      - server/internal/kanban/router_progress_observability_test.go
+      - server/internal/kanban/service_terminal_summary_test.go
+    anchors:
+      - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) sessionProgress(ctx context.Context, sessionKey string) routerSessionProgress {'
+      - 'server/internal/kanban/completion_confirmation_store.go:func (s *TaskStore) UpsertCompletionConfirmation(ctx context.Context, taskID, runID, itemID, note string) error {'
+      - 'server/internal/kanban/service_completion.go:func (s *Service) ConfirmCompletion(ctx context.Context, rootID, taskID string, itemIDs []string, note string) (CompletionReport, error) {'
+      - 'server/internal/kanban/workflow_completion.go:func (s *Service) applyCompletionConfirmations(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport) CompletionReport {'
+      - 'server/internal/kanban/service_state_moves.go:func terminalResultSummary(status, reason, existing string) string {'
