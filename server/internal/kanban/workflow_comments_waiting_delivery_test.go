@@ -104,3 +104,33 @@ func TestPostCommentRejectsUnknownExplicitTarget(t *testing.T) {
 		t.Fatalf("unknown target error = %v, want ErrCommentTargetNotActive", err)
 	}
 }
+
+// A lookup failure while settling an explicit waiting-node answer is a system
+// error, not "this comment is not an explicit answer". Swallowing it as
+// handled=false makes PostComment report success while the answer was never
+// delivered.
+func TestDeliverToWaitingNodePropagatesLookupError(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "wf-wait-dberr-task", "wf-wait-dberr-run", workflowCommentTestGraph)
+
+	in := PostCommentServiceInput{
+		RootID: root.ID, TaskID: run.TaskID, CommentID: "c-dberr",
+		Author: "user", Role: RoleUser, Body: "answer",
+		ExpectedNodeRunID: "nr-dberr",
+	}
+	req := ContinueRequest{
+		RequestID: "c-dberr", TaskID: run.TaskID, CommentID: "c-dberr",
+		Status: ContinueRequestQueued, NodeRunID: "nr-dberr", SessionKey: "sess-dberr",
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	handled, err := svc.deliverToWaitingNode(ctx, store, in, &req)
+	if !handled {
+		t.Fatal("handled=false: explicit waiting-node lookup error was swallowed as 'not an explicit answer'")
+	}
+	if err == nil {
+		t.Fatal("err=nil: lookup failure must surface instead of reporting the answer as handled")
+	}
+}

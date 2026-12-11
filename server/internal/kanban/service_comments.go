@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
@@ -59,7 +60,17 @@ func (s *Service) deliverToWaitingNode(ctx context.Context, store *TaskStore, in
 		return false, nil
 	}
 	nr, err := store.WorkflowNodeRunByID(ctx, req.NodeRunID)
-	if err != nil || nr.Status != NodeRunWaitingUser {
+	if err != nil {
+		// A missing row means this was not an explicit waiting-node answer.
+		// Any other lookup failure is a system error: reporting it as
+		// handled=false would let the caller return success with the comment
+		// still undelivered.
+		if errors.Is(err, ErrWorkflowNodeRunNotFound) {
+			return false, nil
+		}
+		return true, err
+	}
+	if nr.Status != NodeRunWaitingUser {
 		return false, nil
 	}
 	_, _, aerr := s.AnswerWaitingWorkflowNode(ctx, in.RootID, in.TaskID, nr.ID, strings.TrimSpace(in.Body), in.CommentID)
