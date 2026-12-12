@@ -1,0 +1,50 @@
+package testutil
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// 钉住测试分层门禁的接线：Makefile 三档 target 与 scripts/test.sh 的慢包默认 / 档位。
+// 上游合并若把 Makefile 或 scripts/test.sh 覆盖回去，这里会变红——这就是它能当
+// docs/upstream-customizations.yaml 里 groups[].tests 的原因。
+func TestTestTieringWiring(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+
+	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		t.Fatalf("读 Makefile: %v", err)
+	}
+	mk := string(makefile)
+	for _, want := range []string{
+		"test-fast:",
+		"test-kanban:",
+		"test-changed test-affected:",
+		// 全量门禁必须仍是 `go test ./...`，分层不能悄悄降级发布保护。
+		"$(GO) test ./...",
+	} {
+		if !strings.Contains(mk, want) {
+			t.Errorf("Makefile 缺少 %q（测试分层 target 被覆盖或删掉了）", want)
+		}
+	}
+
+	script, err := os.ReadFile(filepath.Join(root, "scripts", "test.sh"))
+	if err != nil {
+		t.Fatalf("读 scripts/test.sh: %v", err)
+	}
+	sh := string(script)
+	for _, want := range []string{
+		"MINDFS_TEST_SLOW_PKGS",
+		"internal/kanban",
+		"fast)",
+		"kanban)",
+		"changed|affected)",
+		"full)",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Errorf("scripts/test.sh 缺少 %q（分层入口被覆盖或删掉了）", want)
+		}
+	}
+}

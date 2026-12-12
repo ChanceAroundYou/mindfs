@@ -23550,3 +23550,20 @@ groups:
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Request) {'
       - 'cli/cmd/agent_cli_task_unified_test.go:func TestCLITaskGetByNumberUsesUnifiedGateway(t *testing.T) {'
       - 'server/internal/api/http_local_agent_governance_test.go:func TestAgentTaskGatewayReplaysWebTaskList(t *testing.T) {'
+
+  - id: G-YU
+    title: 测试分层门禁：快反馈 / 影响面触发 / 全量发布门禁
+    kind: perf
+    symptom: "每次 go test ./... 约 7min，其中 server/internal/kanban 单包 245 文件 / 1220 用例约 390s（每例 ~0.3s 花在建临时任务库与 schema 迁移，包内 0 个 t.Parallel），把与 kanban 无关的迭代也一起拖慢；过去没有快/慢档位，也没有按改动触发的入口。"
+    why: "把慢包从默认开发循环移到按需/全量阶段。入口是 scripts/test.sh：fast 跑除慢包外的全部包（~1-1.5min），changed 只跑改动文件所在包，kanban 单独跑慢包，full 与 make test 等价；Makefile 暴露 test-fast/test-kanban/test-changed 三个 target。发布保护不降级——make test 与 ship / deploy-all 仍是全量 go test ./...。慢包清单用 MINDFS_TEST_SLOW_PKGS 可调（默认 internal/kanban）。docs/agent/rules/backend/testing.md 记录策略，以及「把 TMPDIR 指到 tmpfs 可提速 6-7 倍但会确定性触发 kanban 时序敏感用例」这一暂不采用的取舍。"
+    files:
+      - Makefile
+      - docs/agent/rules/backend/testing.md
+    tests:
+      - server/internal/testutil/tiering_test.go
+    anchors:
+      - Makefile:test-fast
+      - Makefile:test-kanban
+      - Makefile:test-changed test-affected
+      - docs/agent/rules/backend/testing.md:分层运行
+      - scripts/test.sh:MINDFS_TEST_SLOW_PKGS
