@@ -1,15 +1,47 @@
 # 后端测试规范（长期规则）
 
+> Scope IDs: G-YU（claimed 2026-12-12T08:30Z）
+
 - 位置：与被测文件同目录 `xxx_test.go`；契约测试（如 `workspace_test.go` 的共享实例/分区断言）
   是防退化的另一半，删测试即删约束。
-- 命令：`make test`（Go 全量）。改 `ws.go` handler 后必跑对应包测试 + 手查 goroutine 派发。
+- 命令：迭代时用 `make test-changed` 或 `make test-fast`；发布门禁用 `make test`（Go 全量，
+  语义不变）。改 `ws.go` handler 后必跑对应包测试 + 手查 goroutine 派发。
 - 新增 handler/usecase 必须同批加测试；`role_test.go`（控制面表）、`workspace_test.go`
   （账户分区）、`startup_config_test.go`（启动配置）三类契约测试不许降级为跳过。
 
 ```bash
-make test                 # Go 全量
-go test ./server/internal/api/...   # 单包
+make test-changed                  # 只跑 git 改动波及的包（默认基线 origin/main）
+make test-fast                     # 除慢包外的全部 Go 包（约 1-1.5min）
+make test                          # Go 全量（发布门禁）
+make test-kanban                   # 只跑 internal/kanban（慢，按需）
+go test ./server/internal/api/...  # 单包
 ```
+
+## 分层运行：快反馈 / 影响面触发 / 全量门禁
+
+`server/internal/kanban` 是单包内 245 个测试文件、1220 个用例、约 390s 的重灾区：每个用例
+~0.3s 几乎全花在建临时任务库、跑 schema 迁移和清理夹具上，包内没有 `t.Parallel`，只能串行。
+它占 `go test ./...` 的绝大部分，是「每次测试都等很久」的主因。因此分三档：
+
+| 档位 | 命令 | 何时跑 | 覆盖 |
+|---|---|---|---|
+| 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/usecase），**不含 kanban** |
+| 影响面触发 | `make test-changed` | 想更省时 | 只跑改动文件所在的包；改了 kanban 才会跑 kanban |
+| 慢包（按需） | `make test-kanban` | 动了 kanban / 提交前自检 | `internal/kanban` 全量 |
+| 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
+
+- **`make test` 与 ship / `scripts/deploy-all.sh` 的全量门禁保持不变**：分层只服务开发内循环，
+  不削弱发布保护。慢包从「每次迭代默认跑」移到「按需 / 全量阶段跑」，这是本次唯一的触发
+  规则调整。
+- `make test-fast` / `make test-changed` 依赖 Go 自带测试结果缓存：没改的包命中 `(cached)`，
+  重复跑很快。变异验证仍要 `-count=1`（见下节）。
+- `make test-changed` 只覆盖直接改动的包，**不含反向依赖**；改动 `go.mod/go.sum` 或根目录
+  Go 文件时自动退回全量。发布前以 `make test` 为准。
+- 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。
+- 曾有把 `TMPDIR` 指到 tmpfs 让 kanban 快 6-7 倍的思路（实测 390s→~52s），但会**确定性地**
+  触发 kanban 里对时序敏感的用例（如 crash-replay 的 `model calls = 1, want 0`，以及后台
+  goroutine 的 `readonly database (DBMOVED)`）：这些是先于本改动存在的时序脆弱点，被提速
+  暴露出来。在修掉这些时序假设前，不把 tmpfs 设为默认。
 
 ## 验证测试守得住：变异必须因正确原因变红
 

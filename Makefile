@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-web brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-affected test-web brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -32,7 +32,10 @@ help:
 		"  make dist-clean   # remove dist/ directory" \
 		"  make start        # run mindfs on $(ADDR) with built static assets" \
 		"  make start-server # backend entrypoint serving built static assets" \
-		"  make test         # run Go tests" \
+		"  make test         # run Go tests (full, release gate)" \
+		"  make test-fast    # 开发快反馈：除慢包(默认 internal/kanban)外的全部 Go 包" \
+		"  make test-kanban  # 只跑 internal/kanban（慢，约 6-7min，按需）" \
+		"  make test-changed # 只跑 git 改动波及的包（BASE=origin/main 可改基线）" \
 		"  make test-web     # run web source-guard tests" \
 		"  make check-upstream  # fork 定制覆盖率门禁（需 upstream ref）" \
 		"  make mutate       # 变异账本：注入已知错误改法，确认有测试守得住" \
@@ -99,6 +102,18 @@ start-server:
 
 test:
 	$(GO) test ./...
+
+# 分层测试（见 docs/agent/rules/backend/testing.md）。
+# test 是发布门禁（全量），下面三档是开发快反馈，不让慢包拖住每次迭代。
+# 慢包默认 internal/kanban（单包 ~390s）；用 MINDFS_TEST_SLOW_PKGS 可改。
+test-fast:
+	@bash scripts/test.sh fast
+
+test-kanban:
+	@bash scripts/test.sh kanban
+
+test-changed test-affected:
+	@bash scripts/test.sh changed $(BASE)
 
 # web 契约测试：源码守卫（tests/*.test.mjs），不需要浏览器。
 # 先 typecheck 再跑测试 —— vite build 用 esbuild 不做类型检查，import 改错的唯一
