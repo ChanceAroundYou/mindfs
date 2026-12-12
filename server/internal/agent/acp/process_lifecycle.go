@@ -56,6 +56,8 @@ func Start(ctx context.Context, agentName, command string, args []string, cwd st
 	proc := &Process{
 		agentName:              agentName,
 		cmd:                    cmd,
+		mcpAddr:                strings.TrimSpace(env["MINDFS_ADDR"]),
+		mcpCommand:             strings.TrimSpace(env["MINDFS_CLI"]),
 		sessions:               make(map[string]*sessionState),
 		sessionsByID:           make(map[string]*sessionState),
 		waitCh:                 make(chan error, 1),
@@ -147,7 +149,7 @@ func (p *Process) NewSession(ctx context.Context, sessionKey, cwd string) error 
 
 	resp, err := p.conn.NewSession(ctx, acp.NewSessionRequest{
 		Cwd:        cwd,
-		McpServers: []acp.McpServer{},
+		McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand),
 	})
 	if err != nil {
 		return err
@@ -189,7 +191,7 @@ func (p *Process) ResumeSession(ctx context.Context, sessionKey, sessionID, cwd 
 
 	resp, err := p.conn.ResumeSession(ctx, acp.ResumeSessionRequest{
 		Cwd:        cwd,
-		McpServers: []acp.McpServer{},
+		McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand),
 		SessionId:  acp.SessionId(strings.TrimSpace(sessionID)),
 	})
 	if err != nil {

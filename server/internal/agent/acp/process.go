@@ -22,6 +22,11 @@ import (
 type Process struct {
 	agentName string
 	cmd       *exec.Cmd
+	// mcpAddr / mcpCommand feed buildMindFSMCPServers at session/new time. They
+	// come from the managed env (MINDFS_ADDR / MINDFS_CLI) and are immutable
+	// once the process starts; empty addr means no MCP injection.
+	mcpAddr    string
+	mcpCommand string
 	conn      *acp.ClientSideConnection
 	client    *mindfsClient
 	waitCh    chan error
