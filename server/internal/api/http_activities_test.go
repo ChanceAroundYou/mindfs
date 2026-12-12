@@ -124,36 +124,100 @@ func TestActivityAPI_Create_EmptyBody(t *testing.T) {
 }
 
 func TestActivityAPI_List(t *testing.T) {
-	h, _, rootID, taskID := activitiesHandler(t)
+	h, svc, rootID, taskID := activitiesHandler(t)
 
 	body := `{"root_id":"` + rootID + `","body":"hello","workflow_choice":"empty"}`
 	if rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body); rec.Code != http.StatusOK {
 		t.Fatalf("seed create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	// 留言会异步派发回合，回合再唤醒 workflow driver；两次 GET 之间若正好追加系统
+	// 事件，root= 与 root_id= 就不是同一快照（并行跑包时必现）。先等回合退出（此时
+	// driver 已注册）再等 driver 空闲，和 fixture 的 Cleanup 同一顺序。
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.WaitActivityTurnsIdle(waitCtx); err != nil {
+		t.Fatalf("wait activity turns idle: %v", err)
+	}
+	if err := svc.WaitWorkflowRunIdle(waitCtx, rootID, taskID); err != nil {
+		t.Fatalf("wait workflow run idle: %v", err)
+	}
+
 	rec := doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/activities?root="+rootID, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	out := decodeBody(t, rec)
-	items, ok := out["activities"].([]any)
-	if !ok || len(items) != 2 {
-		t.Fatalf("activities = %v, want 2", out["activities"])
+	rootItems := activityItems(t, decodeBody(t, rec))
+	if !containsActivityBody(rootItems, "hello") {
+		t.Fatalf("列表里找不到种子留言 hello: %+v", rootItems)
 	}
-	first, _ := items[0].(map[string]any)
-	if first["body"] != "hello" {
-		t.Fatalf("first activity = %+v", first)
-	}
-	// root_id alias must work too (comments endpoint convention).
+
+	// root_id 是 comments 端点的别名约定：必须和 root= 命中同一批活动。
 	rec = doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/activities?root_id="+rootID, "")
-	if rec.Code != http.StatusOK || len(decodeBody(t, rec)["activities"].([]any)) != 2 {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("root_id alias status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	aliasItems := activityItems(t, decodeBody(t, rec))
+	if !sameActivityIDs(rootItems, aliasItems) {
+		t.Fatalf("root_id 别名结果与 root= 不一致: root=%v alias=%v",
+			activityIDs(rootItems), activityIDs(aliasItems))
+	}
+
 	// Without a root the activities cannot be scoped to a task store.
 	rec = doReq(t, h, http.MethodGet, "/api/tasks/"+taskID+"/activities", "")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing root status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
+}
+
+func activityItems(t *testing.T, out map[string]any) []any {
+	t.Helper()
+	items, ok := out["activities"].([]any)
+	if !ok {
+		t.Fatalf("activities = %v, want array", out["activities"])
+	}
+	return items
+}
+
+func containsActivityBody(items []any, body string) bool {
+	for _, it := range items {
+		if m, ok := it.(map[string]any); ok && m["body"] == body {
+			return true
+		}
+	}
+	return false
+}
+
+func activityIDs(items []any) []string {
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		if m, ok := it.(map[string]any); ok {
+			if id, ok := m["id"].(string); ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+func sameActivityIDs(a, b []any) bool {
+	as := make(map[string]struct{}, len(a))
+	for _, id := range activityIDs(a) {
+		as[id] = struct{}{}
+	}
+	bs := make(map[string]struct{}, len(b))
+	for _, id := range activityIDs(b) {
+		bs[id] = struct{}{}
+	}
+	if len(as) != len(bs) {
+		return false
+	}
+	for id := range as {
+		if _, ok := bs[id]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func TestActivityAPI_Get(t *testing.T) {
