@@ -71,7 +71,9 @@ test("session 服务根路径只保留 facade，领域实现归入 session/", as
   for (const name of moved) {
     const expected = name === "sessionConnectionManager"
       ? ["src/services/session/sessionConnectionManager.ts", "src/services/session/sessionConnectionOutbound.ts"]
-      : [`src/services/session/${name}.ts`];
+      : name === "sessionApi"
+        ? ["src/services/session/sessionApi.ts", "src/services/session/sessionExternalApi.ts"]
+        : [`src/services/session/${name}.ts`];
     assert.deepEqual(MODULES[`src/services/${name}.ts`], expected, `${name} source-map path`);
   }
 

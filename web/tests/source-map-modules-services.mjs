@@ -19,6 +19,7 @@ export const SERVICE_MODULES = {
     "src/services/session/sessionDispatcher.ts",
     "src/services/session/sessionDuration.ts",
     "src/services/session/sessionExchangeMerge.ts",
+    "src/services/session/sessionExternalApi.ts",
     "src/services/session/sessionGroupDisplay.ts",
     "src/services/session/sessionIdentifiers.ts",
     "src/services/session/sessionIndexedDb.ts",
@@ -50,7 +51,10 @@ export const SERVICE_MODULES = {
   "src/services/sessionTypes.ts": ["src/services/session/sessionTypes.ts"],
   "src/services/sessionDispatcher.ts": ["src/services/session/sessionDispatcher.ts"],
   "src/services/sessionOutbound.ts": ["src/services/session/sessionOutbound.ts"],
-  "src/services/sessionApi.ts": ["src/services/session/sessionApi.ts"],
+  "src/services/sessionApi.ts": [
+    "src/services/session/sessionApi.ts",
+    "src/services/session/sessionExternalApi.ts",
+  ],
   "src/services/sessionConnectionManager.ts": [
     "src/services/session/sessionConnectionManager.ts",
     "src/services/session/sessionConnectionOutbound.ts",

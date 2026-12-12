@@ -18,7 +18,7 @@ test("external-session-import-deadline", async () => {
 
 // read: web/ 相对（import.meta.dirname 是 web/tests）
 const read = (rel) => fs.readFileSync(path.resolve(import.meta.dirname, "..", rel), "utf8");
-const sessionApi = read("src/services/session/sessionApi.ts");
+const sessionImportApi = read("src/services/session/sessionExternalApi.ts");
 const netApi = read("src/services/net/api.ts");
 
 // 逃生口本身必须在：调用方自带 signal 时，withRequestDeadline 不挂自己的 deadline。
@@ -30,7 +30,7 @@ assert.match(
 );
 
 // 导入的超时必须是自己的具名常量，且量级是分钟而不是 10 秒。
-const importTimeout = sessionApi.match(/const IMPORT_REQUEST_TIMEOUT_MS = ([^;]+);/);
+const importTimeout = sessionImportApi.match(/const IMPORT_REQUEST_TIMEOUT_MS = ([^;]+);/);
 assert.ok(importTimeout, "the import deadline must be a named constant");
 assert.match(
   importTimeout[1],
@@ -40,10 +40,10 @@ assert.match(
 
 // 两个导入端点都要自带 signal。只修一个会留下另一半照旧误报。
 for (const endpoint of ["/api/sessions/import", "/api/sessions/import/batch"]) {
-  const at = sessionApi.indexOf(`appURL("${endpoint}"`);
+  const at = sessionImportApi.indexOf(`appURL("${endpoint}"`);
   assert.ok(at > 0, `${endpoint} must be called through appURL`);
   assert.match(
-    sessionApi.slice(at, at + 600),
+    sessionImportApi.slice(at, at + 600),
     /signal: AbortSignal\.timeout\(IMPORT_REQUEST_TIMEOUT_MS\)/,
     `${endpoint} must carry its own deadline, or the node-liveness budget reports a false failure`,
   );

@@ -6,15 +6,12 @@ import { protectedFetch, protectedJSON, withNodeRetry } from "../net/api";
 import {
   deleteSession,
   fetchChildSessions,
-  fetchExternalSessions,
   fetchMultiRootSessions,
   fetchSessions,
   forkSession,
   getSession,
   getSessionRelatedFiles,
   getToolCall,
-  importExternalSession,
-  importExternalSessionsBatch,
   markCompletionRead,
   removeSessionRelatedFile,
   renameSession,
@@ -22,6 +19,11 @@ import {
   setSessionArchived,
   syncExternalSession,
 } from "./sessionApi";
+import {
+  fetchExternalSessions,
+  importExternalSession,
+  importExternalSessionsBatch,
+} from "./sessionExternalApi";
 import { repointSession } from "./sessionRepointApi";
 import { compactContext } from "./sessionContext";
 import {

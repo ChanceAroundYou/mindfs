@@ -675,6 +675,7 @@ groups:
       - web/src/app/useAppSessionCore.ts
       - web/src/services/base.ts
       - web/src/services/session/sessionApi.ts
+      - web/src/services/session/sessionExternalApi.ts
       - web/src/main.tsx
     tests:
       - web/tests/node-manager-panel.test.mjs
