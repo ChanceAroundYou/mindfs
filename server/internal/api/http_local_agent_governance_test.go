@@ -220,6 +220,59 @@ func TestGatewayGlobalWorkflowPublishRequiresApproval(t *testing.T) {
 	}
 }
 
+// TestAgentTaskGatewayReplaysWebTaskList 钉住 CLI 网关与 Web 看板是同一后端：
+// /local/api/agent/tasks 在本地节点回放到 /api/tasks handler，同一 root 下
+// 按编号查询必须返回同一个任务。
+func TestAgentTaskGatewayReplaysWebTaskList(t *testing.T) {
+	f := newGovernanceFixture(t)
+	r := chi.NewRouter()
+	f.handler.registerLocalRoutes(r)
+	r.Get("/api/tasks", f.handler.handleKanbanTasksList)
+
+	target := "?root=" + url.QueryEscape(f.root.ID) + "&task_number=1&limit=1"
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path+target, nil)
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Host = "127.0.0.1:7433"
+		req.Header.Set(localCLIHeaderName, f.handler.LocalCLIToken)
+		req.Header.Set(localHeaderName, localHeaderValue)
+		req.Header.Set(callerTokenHeaderName, f.chatTok)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	gateway := get("/local/api/agent/tasks")
+	web := get("/api/tasks")
+	if gateway.Code != http.StatusOK || web.Code != http.StatusOK {
+		t.Fatalf("gateway=%d %s web=%d %s", gateway.Code, gateway.Body.String(), web.Code, web.Body.String())
+	}
+
+	type taskRef struct {
+		ID         string `json:"id"`
+		TaskNumber int    `json:"task_number"`
+	}
+	type listBody struct {
+		Items []struct {
+			Task taskRef `json:"task"`
+		} `json:"items"`
+	}
+	decode := func(rec *httptest.ResponseRecorder) taskRef {
+		var body listBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode %s: %v", rec.Body.String(), err)
+		}
+		if len(body.Items) != 1 {
+			t.Fatalf("items=%d body=%s", len(body.Items), rec.Body.String())
+		}
+		return body.Items[0].Task
+	}
+	gwTask, webTask := decode(gateway), decode(web)
+	if gwTask.ID == "" || gwTask.ID != webTask.ID || gwTask.TaskNumber != webTask.TaskNumber {
+		t.Fatalf("gateway task=%+v web task=%+v", gwTask, webTask)
+	}
+}
+
 func TestGatewayReadAllowedForEveryRole(t *testing.T) {
 	f := newGovernanceFixture(t)
 	for _, tok := range []string{f.chatTok, f.workerTok, f.headless} {
