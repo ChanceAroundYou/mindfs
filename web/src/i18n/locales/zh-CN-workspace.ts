@@ -202,6 +202,8 @@ export const zhCNWorkspace = {
   "clientUpdate.unreachable": "不可达",
   "clientUpdate.unknownVersion": "版本未知",
   "clientUpdate.upToDate": "已是最新",
+  "clientUpdate.behind": "落后于最新（v{version}）",
+  "clientUpdate.diverged": "版本不一致",
   "clientUpdate.available": "可更新到 v{version}",
   "clientUpdate.install": "更新到 v{version}",
   "clientUpdate.installing": "更新中…",

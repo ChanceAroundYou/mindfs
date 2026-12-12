@@ -9,7 +9,12 @@ import { appPath } from "../net/base";
 import { getNodes } from "../net/nodeRegistry";
 import { isSelfNodeConnection } from "../../shared/selfNodeStore";
 import { normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
-import { isNewerVersion, normalizeVersionLabel } from "./appVersion";
+import {
+  isNewerVersion,
+  normalizeVersionLabel,
+  resolveBuildDrift,
+  type BuildDrift,
+} from "./appVersion";
 import type { UpdateState } from "./update";
 
 export type ClientVersionRow = {
@@ -21,8 +26,12 @@ export type ClientVersionRow = {
   hasUpdate: boolean;
   /** 该节点支持本机在线安装（auto_update_supported）。 */
   canInstall: boolean;
-  /** 拿到过 /api/app/update 的状态；false 表示只展示了版本。 */
+  /** 成功拿到过最新发布版本；false 表示没有检查结论，不能显示「已是最新」。 */
   checked: boolean;
+  /** 与可达节点里最新构建的差距；不可达行不参与比较。 */
+  drift: BuildDrift;
+  /** 可达节点里最新的构建版本（drift=behind 时展示）。 */
+  newestVersion: string;
   reachable: boolean;
   self: boolean;
 };
@@ -46,8 +55,8 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs = NODE_PROBE_TIMEOUT_MS):
 
 export async function fetchClientVersionRows(): Promise<ClientVersionRow[]> {
   const nodes = getNodes();
-  return Promise.all(
-    nodes.map(async (node) => {
+  const rows = await Promise.all(
+    nodes.map(async (node): Promise<ClientVersionRow> => {
       const nodeId = String(node.id || "");
       const name = String(node.name || nodeId);
       let role: NormalizedNodeRole = "";
@@ -84,14 +93,28 @@ export async function fetchClientVersionRows(): Promise<ClientVersionRow[]> {
         latestVersion,
         hasUpdate,
         canInstall: status?.auto_update_supported === true,
-        // 没拿到 current_version 说明更新服务没配好（例如返回 {status:"idle"}），
-        // 这时不能把行显示成「已是最新」——没有检查过，就只是没有结论。
-        checked: status !== null && !!normalizeVersionLabel(status.current_version || ""),
+        // current_version 在服务创建时就写好了，检查失败也会有；只有拿到
+        // latest_version 才说明发布检查真的成功过，否则没有结论。
+        checked: !!latestVersion,
+        drift: "unknown",
+        newestVersion: "",
         reachable,
         self: isSelfNodeConnection(node),
       };
     }),
   );
+
+  // 每个节点各自与 GitHub 发布比只能回答「有没有更新发布」：同一 tag 下的
+  // 两个本机构建（0.5.7-4000-314-g… / 0.5.7-4000-287-g…）发布身份相同，
+  // 都会得出「已是最新」。节点之间谁最新要按完整构建比较。
+  const fleet = rows.filter((row) => row.reachable && row.version).map((row) => row.version);
+  return rows.map((row) => {
+    if (!row.reachable || !row.version) {
+      return row;
+    }
+    const { drift, newest } = resolveBuildDrift(row.version, fleet);
+    return { ...row, drift, newestVersion: newest };
+  });
 }
 
 /** 在目标节点上执行在线更新；成功后该节点会自行重启。 */

@@ -202,6 +202,8 @@ export const enUSWorkspace = {
   "clientUpdate.unreachable": "Unreachable",
   "clientUpdate.unknownVersion": "Version unknown",
   "clientUpdate.upToDate": "Up to date",
+  "clientUpdate.behind": "Behind latest (v{version})",
+  "clientUpdate.diverged": "Version mismatch",
   "clientUpdate.available": "v{version} available",
   "clientUpdate.install": "Update to v{version}",
   "clientUpdate.installing": "Updating...",

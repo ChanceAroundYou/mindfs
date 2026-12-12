@@ -20079,30 +20079,36 @@ groups:
   - id: G-UK
     title: "关于页按节点列出各客户端版本与更新入口，/health 公开 version"
     kind: feature
-    symptom: "关于页只显示本机版本和安卓「检查更新」；edge、worker 等各客户端跑的是哪一版、有没有新版本都看不到，也没法在页面上给单个节点发起更新。"
-    why: "版本走每个节点的 /health（worker 的控制面被 403，只有 /health 是所有角色都回得出来的公开端点）；更新状态只在 controller/edge 问本机 /api/app/update（它在控制面守卫内，但也是 edge 的本地前缀——升级是各机器自己的事，worker 由主控统一分发）。合上游后若丢了 /health.version 或这套逐节点探测，关于页会退回只看本机，四端版本差异重新变成只能 SSH 逐台核对。"
+    symptom: "关于页只显示本机版本和安卓「检查更新」；edge、worker 等各客户端跑的是哪一版、有没有新版本都看不到，也没法在页面上给单个节点发起更新。另：两个 edge 内容不同（0.5.7-4000-314-g… / 0.5.7-4000-287-g…）却都显示「已是最新」——各自与发布 tag 比只能得到「没有更新发布」，节点之间的构建差异被抹平。"
+    why: "版本走每个节点的 /health（worker 的控制面被 403，只有 /health 是所有角色都回得出来的公开端点）；更新状态只在 controller/edge 问本机 /api/app/update（它在控制面守卫内，但也是 edge 的本地前缀——升级是各机器自己的事，worker 由主控统一分发）。合上游后若丢了 /health.version 或这套逐节点探测，关于页会退回只看本机，四端版本差异重新变成只能 SSH 逐台核对。「最新」必须按完整 git describe 在可达节点间比较：发布身份（versionParts）会剥掉 -<提交数>-g<hash>，同一 tag 的两个本机构建发布身份相同，只靠发布检查会把不同内容都判成最新。"
     files:
       - server/internal/api/http_frontend.go
       - server/internal/api/http_node_role_test.go
       - web/src/services/update/clientUpdates.ts
+      - web/src/services/update/appVersion.ts
       - web/src/hooks/useClientUpdates.ts
       - web/src/components/file/AboutClientVersions.tsx
       - web/src/components/file/FileTreeAboutDialog.tsx
       - web/src/i18n/locales/zh-CN-workspace.ts
       - web/src/i18n/locales/en-US-workspace.ts
       - web/tests/about-client-updates.test.mjs
+      - web/tests/client-build-drift.test.ts
     tests:
       - server/internal/api/http_node_role_test.go
       - web/tests/about-client-updates.test.mjs
+      - web/tests/client-build-drift.test.ts
     anchors:
       - 'server/internal/api/http_frontend.go:body["version"] = v'
       - 'server/internal/api/http_node_role_test.go:TestHealthReportsVersionForClientUpdates'
       - 'web/src/services/update/clientUpdates.ts:appPath("/health", nodeId)'
       - 'web/src/services/update/clientUpdates.ts:role === "controller" || role === "edge"'
+      - 'web/src/services/update/clientUpdates.ts:resolveBuildDrift(row.version, fleet)'
+      - 'web/src/services/update/appVersion.ts:export function resolveBuildDrift('
       - 'web/src/hooks/useClientUpdates.ts:t("update.confirmInstall"'
       - 'web/src/components/file/AboutClientVersions.tsx:t("clientUpdate.install"'
       - 'web/src/components/file/FileTreeAboutDialog.tsx:<AboutClientVersions'
       - 'web/tests/about-client-updates.test.mjs:about lists each client version with per-node updates'
+      - 'web/tests/client-build-drift.test.ts:同 tag 的两个 edge 只能有一个是最新'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
