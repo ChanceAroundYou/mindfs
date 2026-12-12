@@ -39,8 +39,10 @@ function ClientRow({ row, busy, onInstall }: ClientRowProps) {
   let status = t("clientUpdate.unreachable");
   if (row.reachable) {
     if (row.hasUpdate) status = row.canInstall ? "" : t("clientUpdate.available", { version: row.latestVersion });
-    else if (row.checked) status = t("clientUpdate.upToDate");
     else if (row.role === "worker") status = t("clientUpdate.workerManaged");
+    else if (row.drift === "behind") status = t("clientUpdate.behind", { version: row.newestVersion });
+    else if (row.drift === "diverged") status = t("clientUpdate.diverged");
+    else if (row.checked && row.drift === "current") status = t("clientUpdate.upToDate");
     else status = "";
   }
   const showInstall = row.hasUpdate && row.canInstall;

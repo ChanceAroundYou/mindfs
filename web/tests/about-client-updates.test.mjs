@@ -30,6 +30,11 @@ test("about lists each client version with per-node updates", async () => {
   // 探测有独立超时，离线节点不能拖住整个列表。
   assert.match(service, /NODE_PROBE_TIMEOUT_MS/);
 
+  // 「最新」按完整构建比较（同 tag 的两个本机构建不能都算最新），
+  // 且只有真的拿到 latest_version 才允许显示「已是最新」。
+  assert.ok(service.includes("resolveBuildDrift"));
+  assert.match(service, /checked: !!latestVersion/);
+
   // hook 负责确认对话框与 busy 状态。
   assert.ok(hook.includes("confirmDialog"), "install must confirm first");
   assert.ok(hook.includes('t("update.confirmInstall"'));
@@ -53,6 +58,8 @@ test("about lists each client version with per-node updates", async () => {
     "clientUpdate.unreachable",
     "clientUpdate.unknownVersion",
     "clientUpdate.upToDate",
+    "clientUpdate.behind",
+    "clientUpdate.diverged",
     "clientUpdate.available",
     "clientUpdate.install",
     "clientUpdate.installing",
