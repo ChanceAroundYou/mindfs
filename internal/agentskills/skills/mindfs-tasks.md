@@ -16,11 +16,14 @@ description: 看板任务：创建、留言、推进、Router 决策与转录排
   新任务（只含一条用户留言）。
 - `mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]`：
   给任务留言（聊天会话的替代通道）。
-- `--workflow-choice` 是选择枚举，不是 workflow id：`empty`（默认，交给推荐器）/
+- `--workflow-choice` 是选择枚举，不是 workflow 身份：`empty`（默认，交给推荐器）/
   `specified` / `disabled`（直连 agent）。`--workflow` 是它的旧别名。
-- 想指定具体工作流时用 `--workflow-choice specified --workflow-version-id <id>:draft-rN`：
-  worker 本地草稿（`workflows.local.json`）可直接启动，无需先发布；也可以直接写
-  `--workflow-choice <id>:draft-rN`，CLI 会自动补成 specified。
+- `--workflow <id>` 传裸 id 即可：后端解析为最新发布版本；没有任何发布版本时回落到
+  worker 本地草稿（`workflows.local.json`），无需先发布。临时工作流只要出现在可用目录里
+  就能这样启动。
+- 需要钉住确切版本时写显式引用 `--workflow <id>:draft-rN`（本地草稿）或
+  `--workflow <id>:vN`（已发布版本），CLI 会自动补成 specified；也可以沿用
+  `--workflow-choice specified --workflow-version-id <引用>` 的两标志写法。
 - 用户没指定 workflow 且推荐器无法给出可用建议时，系统会回落到直连 agent 回合，
   不会静默挑一个 workflow 运行。
 - 生命周期：`mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]`、
