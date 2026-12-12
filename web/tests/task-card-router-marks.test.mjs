@@ -8,7 +8,8 @@ import { taskRouterAskBadge } from "../src/components/task/routerAskModel.ts";
 
 // 任务卡上的两类 Router 来源标记：
 //   1. router_ask —— Router 自己派发的提问（session_key 为空的 waiting_user 卡）；
-//      会话 worker 透传的 ask 仍走 aux_flags.ask_user_waiting，两者必须分得开。
+//      会话 worker 透传的 ask 仍走 aux_flags.ask_user_waiting，两者来源分得开。
+//      两者同时存在时只画第一个问号（worker ask），不在同一张卡上并排两个问号。
 //   2. latest_attention —— 最新一条提醒，按 severity（info/warning/error）着色。
 
 const baseTask = {
@@ -74,15 +75,16 @@ test("Router ask 与 worker ask 的徽标 key/文案/图标互不混用", () => 
   assert.ok(routerOnly.includes('stroke="#ef4444"'), "Router ask 图标与会话 ask 同为红色");
   assert.ok(!routerOnly.includes(workerLabel), "Router ask 不得复用 worker 文案");
 
-  // 两者同时存在：各画各的，不合并、不互相吞掉。
+  // 两者同时存在：只画第一个问号（worker ask），Router ask 不再重复，
+  // 卡片上不会并排两个红色问号。
   const both = cardHtml({
     ...baseTask,
     aux_flags: { ask_user_waiting: true },
     router_ask: { count: 2, question: "走哪个？" },
   });
-  assert.ok(both.includes(workerLabel));
-  assert.ok(both.includes(routerLabel));
-  assert.ok(both.includes('stroke="#ef4444"'));
+  assert.ok(both.includes(workerLabel), "保留第一个问号：worker ask");
+  assert.ok(!both.includes(routerLabel), "Router ask 问号不再重复出现");
+  assert.ok(!both.includes('stroke="#ef4444"'), "不画第二个（Router）问号图标");
 });
 
 test("最新提醒沿用类型胶囊 + 正文，按 severity 着色并可回退 info", () => {

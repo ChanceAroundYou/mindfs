@@ -16820,7 +16820,7 @@ groups:
       这是 MindFS 对话式看板的产品语义：卡片要能一眼看出「谁在等你回答」以及最新
       提醒的级别。上游没有 Router ask 与 worker ask 的分源判据，也没有卡片级提醒，
       合上游时若把派生字段或卡片渲染覆盖掉，用户会重新变成「Only 会话卡有问号，
-      Router 提问和提醒静默」。
+      Router 提问和提醒静默」。两种问号同时命中时只画第一个（worker ask），卡片上不再并排两个红色问号。
     files:
       - server/internal/kanban/types.go
       - server/internal/kanban/task_card_prompts.go
@@ -23003,7 +23003,7 @@ groups:
     title: "任务待办按稳定 ID 合并；归档卡片默认紧凑但详情完整"
     kind: feature
     symptom: "同一 Router 提问在卡片上出现两个待办徽标（pending_approval 的 question 与 router_ask）；归档卡片默认铺开首条正文与长摘要，列表噪声大，用户难以快速扫到终态。"
-    why: "待办应统一入口并按稳定 activity/target ID 合并，不能按标题或正文相似度猜测；question、human_gate 与受保护操作 approval 必须继续由各自组件承接、绑定原动作与回调，普通待办不得接管授权路径。归档只改默认投影：默认显示标题、终态、完成时间与短摘要，长 attention/正文去详情看；不迁移或删除历史，详情中的活动、结构化证据与审批记录保持完整。合上游丢失会恢复重复徽标、臃肿归档卡或把三类决策混成普通待办。"
+    why: "待办应统一入口并按稳定 activity/target ID 合并，不能按标题或正文相似度猜测；question、human_gate 与受保护操作 approval 必须继续由各自组件承接、绑定原动作与回调，普通待办不得接管授权路径。归档只改默认投影：默认显示标题、终态、完成时间与短摘要，长 attention/正文去详情看；不迁移或删除历史，详情中的活动、结构化证据与审批记录保持完整。合上游丢失会恢复重复徽标、臃肿归档卡或把三类决策混成普通待办。问号类入口（worker ask 与 Router ask）同时命中时只画第一个（worker ask），合上游丢失会让卡片并排两个红色问号。"
     files:
       - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
@@ -23020,12 +23020,14 @@ groups:
       - web/tests/task-archived-compact.test.mjs
     anchors:
       - 'web/src/components/task/taskTodoModel.ts:export function dedupeTaskTodoEntries(entries: readonly TaskTodoEntry[]): TaskTodoEntry[] {'
+      - 'web/src/components/task/taskTodoModel.ts:export function keepFirstQuestionMark(entries: readonly TaskTodoEntry[]): TaskTodoEntry[] {'
       - 'web/src/components/task/taskTodoModel.ts:export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntry[] {'
       - 'web/src/components/task/taskTodoModel.ts:const pendingQuestion = pending && pending.kind === "question" ? pending : null;'
       - 'web/src/components/task/TaskCardRows.tsx:{archived ? null : children}'
       - 'web/src/components/task/TaskCardRows.tsx:title={t("task.archivedCompletedAt", { time: completedAtText })}'
       - 'web/tests/task-todo-merge.test.mjs:test("同一 Router 提问的两种投影只产出一个入口，稳定 ID 用活动 ID", () => {'
-      - 'web/tests/task-todo-merge.test.mjs:test("不同活动/目标各自保留入口，即使文案完全相同", () => {'
+      - 'web/tests/task-todo-merge.test.mjs:test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同", () => {'
+      - 'web/tests/task-todo-merge.test.mjs:test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {'
       - 'web/tests/task-decision-surfaces.test.mjs:test("question 活动仍渲染答题卡，并绑定原回答回调", () => {'
       - 'web/tests/task-decision-surfaces.test.mjs:test("human_gate 活动仍渲染审批卡，并绑定原审批回调", () => {'
       - 'web/tests/task-decision-surfaces.test.mjs:test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {'

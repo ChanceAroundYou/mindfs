@@ -2,8 +2,9 @@
 //
 // 后端会把同一条 Router 提问投影成两份派生字段（`pending_approval` 的
 // question 与 `router_ask`）。卡片上只能出现一个入口；合并必须按稳定的
-// 活动/目标 ID，不能按标题或正文相似度。不同活动（worker ask / gate /
-// router question / router alert）即使文案相同也必须各自保留。
+// 活动/目标 ID，不能按标题或正文相似度。不同活动（gate / router question /
+// router alert）即使文案相同也必须各自保留；但问号类入口（worker ask 与
+// router ask）在卡片上是同一个红色问号信号，同时命中时只留排在前面的那个。
 
 import assert from "node:assert/strict";
 import { test } from "vitest";
@@ -49,9 +50,8 @@ test("同一 Router 提问的两种投影只产出一个入口，稳定 ID 用�
   assert.equal(questions[0].count, 2, "合并后保留 Router ask 的聚合条数");
 });
 
-test("不同活动/目标各自保留入口，即使文案完全相同", () => {
+test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同", () => {
   const entries = taskTodoEntries({
-    aux_flags: { ask_user_waiting: true },
     pending_approval: { kind: "gate", activity_id: "gate-1", title: "同一段标题", node_name: "发布" },
     router_ask: { count: 1, since: "2026-12-10T02:00:00Z", question: "同一段标题" },
     router_alert: { kind: "turn_interrupted", count: 1, since: "2026-12-10T03:00:00Z" },
@@ -60,8 +60,20 @@ test("不同活动/目标各自保留入口，即使文案完全相同", () => {
   assert.equal(new Set(ids).size, ids.length, "入口 ID 必须互不相同");
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["worker_ask", "gate", "router_question", "router_alert"],
+    ["gate", "router_question", "router_alert"],
     "固定优先级排序，跨刷新稳定",
+  );
+});
+
+test("worker ask 与 Router ask 同时存在时只留第一个问号", () => {
+  const entries = taskTodoEntries({
+    aux_flags: { ask_user_waiting: true },
+    router_ask: { count: 2, question: "走哪个？" },
+  });
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["worker_ask"],
+    "两个问号合并成一个，保留排在前面的 worker ask",
   );
 });
 
