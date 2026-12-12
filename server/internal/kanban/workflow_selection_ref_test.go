@@ -13,6 +13,10 @@ import (
 func TestResolveWorkflowVersionBareIDUsesLatestDraft(t *testing.T) {
 	ctx := context.Background()
 	f, local := setupLocalDraftActivityService(t)
+	// 控制面草稿库同 ID 也有一份 r1：本地库必须压过它（本地排第一）。
+	if _, err := f.workflows.CreateDraft(ctx, "wf-local", "", "tester", wfDef(wfNode("control-r1", NodeKindAgent))); err != nil {
+		t.Fatalf("control CreateDraft: %v", err)
+	}
 	if _, err := local.CreateDraft(ctx, "wf-local", "", "tester", wfDef(wfNode("draft-r1", NodeKindAgent))); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
 	}
@@ -33,6 +37,49 @@ func TestResolveWorkflowVersionBareIDUsesLatestDraft(t *testing.T) {
 	}
 	if len(v.Graph.Nodes) != 1 || v.Graph.Nodes[0].ID != "draft-r2" {
 		t.Fatalf("resolved graph = %#v, want latest draft snapshot", v.Graph)
+	}
+}
+
+// controller/edge 上草稿只存在于控制面库：显式 "<id>:draft-rN" 必须回退到
+// 控制面草稿库（与 API 的 workflowDraftReadStores 读序一致），而不是只认本地库。
+func TestResolveWorkflowVersionExplicitDraftFallsBackToControlStore(t *testing.T) {
+	ctx := context.Background()
+	f, _ := setupLocalDraftActivityService(t)
+	if _, err := f.workflows.CreateDraft(ctx, "wf-control", "", "tester", wfDef(wfNode("control-r1", NodeKindAgent))); err != nil {
+		t.Fatalf("control CreateDraft: %v", err)
+	}
+
+	ref := "wf-control:draft-r1"
+	v, err := f.service.resolveWorkflowVersion(ctx, "跑控制面草稿", CommentWorkflowChoiceSpecified, &ref)
+	if err != nil {
+		t.Fatalf("resolve explicit control draft: %v", err)
+	}
+	if v.Version != ref || v.WorkflowID != "wf-control" || v.Revision != "r1" {
+		t.Fatalf("resolved = %+v, want %s wf-control r1", v, ref)
+	}
+	if len(v.Graph.Nodes) != 1 || v.Graph.Nodes[0].ID != "control-r1" {
+		t.Fatalf("resolved graph = %#v, want control draft snapshot", v.Graph)
+	}
+}
+
+// 没有任何发布版本、本地库为空时，裸 ID 必须回退到控制面草稿库的最新草案。
+func TestResolveWorkflowVersionBareIDFallsBackToControlStoreDraft(t *testing.T) {
+	ctx := context.Background()
+	f, _ := setupLocalDraftActivityService(t)
+	if _, err := f.workflows.CreateDraft(ctx, "wf-control", "", "tester", wfDef(wfNode("control-r1", NodeKindAgent))); err != nil {
+		t.Fatalf("control CreateDraft: %v", err)
+	}
+
+	id := "wf-control"
+	v, err := f.service.resolveWorkflowVersion(ctx, "跑控制面草稿", CommentWorkflowChoiceSpecified, &id)
+	if err != nil {
+		t.Fatalf("resolve bare control draft: %v", err)
+	}
+	if v.Version != "wf-control:draft-r1" || v.WorkflowID != "wf-control" || v.Revision != "r1" {
+		t.Fatalf("resolved = %+v, want wf-control:draft-r1", v)
+	}
+	if len(v.Graph.Nodes) != 1 || v.Graph.Nodes[0].ID != "control-r1" {
+		t.Fatalf("resolved graph = %#v, want control draft snapshot", v.Graph)
 	}
 }
 
@@ -96,8 +143,9 @@ func TestResolveWorkflowVersionExplicitDraftReferenceStaysPinned(t *testing.T) {
 		t.Fatalf("explicit draft graph = %#v, want draft-r2", v.Graph)
 	}
 
-	// 已经推进到 r2 之后，显式 r1 引用仍按过期处理，不得回落到发布版本。
-	stale := "wf-pin:draft-r1"
+	// 本地推进到 r2、控制面停在 r1 之后，显式 r2 命中本地草稿；两边都不存在的
+	// 修订（r9）仍按过期处理，不得回落到发布版本。
+	stale := "wf-pin:draft-r9"
 	if _, err := f.service.resolveWorkflowVersion(ctx, "跑旧草稿", CommentWorkflowChoiceSpecified, &stale); !errors.Is(err, ErrVersionNotFound) {
 		t.Fatalf("stale explicit draft err = %v, want ErrVersionNotFound", err)
 	}
