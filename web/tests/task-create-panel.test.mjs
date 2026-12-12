@@ -139,6 +139,23 @@ assert.match(
   /<WorkflowSelector[\s\S]{0,320}?choice=\{taskInlineEdit\.workflowChoice\}/,
   "the create panel must let the first message pick a workflow",
 );
+// 选中工作流后：工作流 id 仍是展示/选中身份（workflowChoice=specified），
+// workflowVersionId 存可执行引用（临时工作流 = <id>:draft-rN），提交时原样带给后端。
+assert.match(
+  inlinePanel,
+  /<WorkflowSelector[\s\S]{0,320}?versionId=\{taskInlineEdit\.workflowVersionId\}/,
+  "the create panel binds workflowVersionId as the selected execution reference",
+);
+assert.match(
+  inlinePanel,
+  /onChange=\{\(choice, versionId\) => setTaskInlineEdit[\s\S]{0,200}?workflowChoice: choice[\s\S]{0,120}?workflowVersionId: versionId/,
+  "picking a workflow must keep the choice and store the execution reference",
+);
+assert.match(
+  tasks,
+  /workflow_version_id: options\.workflowVersionId/,
+  "createTask must submit the execution reference, not the bare id",
+);
 assert.match(
   inlinePanel,
   /extraControlsExtraInset=\{128 \+ \(agents\.length > 0 \? 34 : 0\)\}/,
@@ -232,6 +249,32 @@ test("the panel's complete gate is non-terminal and not running", () => {
   assert.equal(gate(false, false), true);
   assert.equal(gate(false, true), false);
   assert.equal(gate(true, false), false);
+});
+
+test("draft workflows submit latest_ref and show a badge without leaking the reference", () => {
+  const list = fs.readFileSync(path.join(root, "src/components/task/WorkflowOptionList.tsx"), "utf8");
+  assert.match(
+    list,
+    /onSelect\(workflow\.id, workflow\.name \|\| workflow\.id, executionRef\)/,
+    "the list must pass the execution reference to the selector",
+  );
+  assert.match(list, /workflow\.latest_ref_kind === "draft"/, "only draft-only workflows get the badge");
+  assert.match(list, /data-testid="workflow-draft-badge"/);
+  assert.match(list, /临时/);
+  // 引用串只作为提交参数，不能渲染成用户可见/可编辑文本。
+  assert.doesNotMatch(list, /\{workflow\.latest_ref\}/, "the reference must not be rendered as text");
+  const selector = fs.readFileSync(path.join(root, "src/components/task/WorkflowSelector.tsx"), "utf8");
+  assert.match(
+    selector,
+    /onChange\(["']specified["'],\s*executionRef\)/,
+    "the selector must hand the execution reference to the panel",
+  );
+  const composer = fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8");
+  assert.match(
+    composer,
+    /workflowVersionId: edit\.workflowVersionId/,
+    "the create dialog must forward the stored execution reference",
+  );
 });
 
 console.log("task-create-panel.test.mjs: OK");

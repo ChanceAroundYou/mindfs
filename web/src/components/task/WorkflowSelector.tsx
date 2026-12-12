@@ -26,10 +26,11 @@ export function WorkflowSelector({ choice, versionId, onChange }: WorkflowSelect
   const { t } = useI18n();
   const [manualOpen, setManualOpen] = useState(choice === "specified");
   const { triggerRef, menuRef, menuStyle, open, setOpen } = useWorkflowSelectorMenu(manualOpen);
-  // 选择器提交的是 workflow id，但回显要给用户看名字：名字只在 id 仍然对得上时生效。
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  // 选中身份是 workflow id，但提交给后端的是可执行引用（`<id>:vN` / `<id>:draft-rN`）。
+  // 名字只在引用仍对得上时回显，避免外部改写后展示过期选择。
+  const [picked, setPicked] = useState<{ id: string; name: string; ref: string } | null>(null);
 
-  const pickedName = picked && picked.id === versionId ? picked.name : "";
+  const pickedName = picked && picked.ref === versionId ? picked.name : "";
   const triggerLabel =
     choice === "specified"
       ? pickedName || t("task.workflowChoice.manual")
@@ -78,9 +79,9 @@ export function WorkflowSelector({ choice, versionId, onChange }: WorkflowSelect
                   close();
                 }}
                 onPickManual={() => setManualOpen((value) => !value)}
-                onPickWorkflow={(id, name) => {
-                  setPicked({ id, name });
-                  onChange("specified", id);
+                onPickWorkflow={(id, name, executionRef) => {
+                  setPicked({ id, name, ref: executionRef });
+                  onChange("specified", executionRef);
                   close();
                 }}
               />
@@ -100,7 +101,7 @@ export type WorkflowMenuProps = {
   onPickAuto: () => void;
   onPickDisabled: () => void;
   onPickManual: () => void;
-  onPickWorkflow: (id: string, name: string) => void;
+  onPickWorkflow: (id: string, name: string, executionRef: string) => void;
 };
 
 /** 一级三态 + 二级工作流列表。单独导出便于在 node 环境直接渲染测试。 */

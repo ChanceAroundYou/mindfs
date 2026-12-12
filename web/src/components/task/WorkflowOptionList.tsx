@@ -1,13 +1,13 @@
 import type React from "react";
 import { useI18n } from "../../i18n/index";
-import type { WorkflowMeta } from "../../shared/workflowModel";
+import { workflowExecutionRef, type WorkflowMeta } from "../../shared/workflowModel";
 import { useWorkflowPicker } from "./useWorkflowPicker";
 
 export type WorkflowOptionListProps = {
   workflows: WorkflowMeta[];
   selected: string;
-  /** 传 (id, 显示名)：id 用于提交，name 用于选择器上的回显。 */
-  onSelect: (id: string, name: string) => void;
+  /** 传 (id, 显示名, 执行引用)：id/name 用于选中与回显，executionRef 用于提交。 */
+  onSelect: (id: string, name: string, executionRef: string) => void;
 };
 
 /** 纯展示的 workflow 列表；加载/错误分支由容器决定。 */
@@ -15,7 +15,9 @@ export function WorkflowOptionList({ workflows, selected, onSelect }: WorkflowOp
   return (
     <div role="list" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
       {workflows.map((workflow) => {
-        const active = workflow.id === selected;
+        // 选中态存的是执行引用（`<id>:vN` / `<id>:draft-rN`）；兼容只有裸 id 的旧状态。
+        const executionRef = workflowExecutionRef(workflow);
+        const active = executionRef === selected || workflow.id === selected;
         return (
           <button
             key={workflow.id}
@@ -24,10 +26,17 @@ export function WorkflowOptionList({ workflows, selected, onSelect }: WorkflowOp
             aria-checked={active}
             data-workflow-id={workflow.id}
             title={workflow.description || undefined}
-            onClick={() => onSelect(workflow.id, workflow.name || workflow.id)}
+            onClick={() => onSelect(workflow.id, workflow.name || workflow.id, executionRef)}
             style={optionStyle(active)}
           >
-            <span style={nameStyle}>{workflow.name || workflow.id}</span>
+            <span style={nameRowStyle}>
+              <span style={nameStyle}>{workflow.name || workflow.id}</span>
+              {workflow.latest_ref_kind === "draft" ? (
+                <span data-testid="workflow-draft-badge" style={draftBadgeStyle}>
+                  临时
+                </span>
+              ) : null}
+            </span>
             {workflow.description ? <span style={descriptionStyle}>{workflow.description}</span> : null}
           </button>
         );
@@ -38,7 +47,7 @@ export function WorkflowOptionList({ workflows, selected, onSelect }: WorkflowOp
 
 export type WorkflowManualPanelProps = {
   selected: string;
-  onSelect: (id: string, name: string) => void;
+  onSelect: (id: string, name: string, executionRef: string) => void;
 };
 
 /**
@@ -73,12 +82,29 @@ function optionStyle(active: boolean): React.CSSProperties {
   };
 }
 
+const nameRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  maxWidth: "100%",
+};
+
 const nameStyle: React.CSSProperties = {
   fontWeight: 600,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   maxWidth: "100%",
+};
+
+const draftBadgeStyle: React.CSSProperties = {
+  flexShrink: 0,
+  padding: "0 5px",
+  borderRadius: 4,
+  border: "1px solid var(--accent-color)",
+  color: "var(--accent-color)",
+  fontSize: 10,
+  lineHeight: "16px",
 };
 
 const descriptionStyle: React.CSSProperties = {

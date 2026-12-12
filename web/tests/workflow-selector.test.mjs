@@ -9,6 +9,7 @@ import { test } from "vitest";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { WorkflowMenu, WorkflowSelector } from "../src/components/task/WorkflowSelector.tsx";
 import { WorkflowOptionList } from "../src/components/task/WorkflowOptionList.tsx";
+import { workflowExecutionRef } from "../src/shared/workflowModel.ts";
 import { zhCN } from "../src/i18n/locales/zh-CN.ts";
 import { enUS } from "../src/i18n/locales/en-US.ts";
 
@@ -58,7 +59,16 @@ test("listAvailableWorkflows uses the control plane and normalizes the payload",
   const { service, calls } = loadWorkflowService({
     workflows: [
       { id: "wf-1", name: "WF 1" },
-      { id: "wf-2", name: "WF 2", use_cases: ["debug"], tags: ["bug"], recommended: true, match_score: 0.9 },
+      {
+        id: "wf-2",
+        name: "WF 2",
+        use_cases: ["debug"],
+        tags: ["bug"],
+        recommended: true,
+        match_score: 0.9,
+        latest_ref: "wf-2:draft-r3",
+        latest_ref_kind: "draft",
+      },
     ],
   });
 
@@ -75,6 +85,26 @@ test("listAvailableWorkflows uses the control plane and normalizes the payload",
   assert.equal(JSON.stringify(items[1].use_cases), JSON.stringify(["debug"]));
   assert.equal(items[1].recommended, true);
   assert.equal(items[1].match_score, 0.9);
+  // 可执行引用必须原样保留：任务面板提交的就是它，不能退回裸 id。
+  assert.equal(items[1].latest_ref, "wf-2:draft-r3");
+  assert.equal(items[1].latest_ref_kind, "draft");
+  // 没有引用时保持缺省，提交侧会退回裸 id（后端解析到最新已发布版本）。
+  assert.equal(items[0].latest_ref, undefined);
+  assert.equal(items[0].latest_ref_kind, undefined);
+});
+
+test("listAvailableWorkflows drops empty refs and unknown ref kinds", async () => {
+  const { service } = loadWorkflowService({
+    workflows: [
+      { id: "wf-1", latest_ref: "   ", latest_ref_kind: "draft" },
+      { id: "wf-2", latest_ref: "wf-2:v4", latest_ref_kind: "bogus" },
+    ],
+  });
+  const [empty, bogus] = await service.listAvailableWorkflows();
+  assert.equal(empty.latest_ref, undefined);
+  assert.equal(empty.latest_ref_kind, undefined);
+  assert.equal(bogus.latest_ref, "wf-2:v4");
+  assert.equal(bogus.latest_ref_kind, undefined);
 });
 
 test("listAvailableWorkflows forwards a trimmed user_input as a query param", async () => {
@@ -179,6 +209,81 @@ test("WorkflowOptionList renders names, descriptions and the selected marker wit
   assert.doesNotMatch(html, />wf-debug<|>wf-new</);
 });
 
+test("workflowExecutionRef submits latest_ref and falls back to the bare id", () => {
+  assert.equal(
+    workflowExecutionRef({ id: "wf-draft", latest_ref: "wf-draft:draft-r4" }),
+    "wf-draft:draft-r4",
+  );
+  assert.equal(workflowExecutionRef({ id: "wf-pub", latest_ref: "wf-pub:v3" }), "wf-pub:v3");
+  // 没有引用时不猜版本：交给后端把裸 id 解析到最新已发布版本。
+  assert.equal(workflowExecutionRef({ id: "wf-bare" }), "wf-bare");
+  assert.equal(workflowExecutionRef({ id: "wf-blank", latest_ref: "   " }), "wf-blank");
+});
+
+test("WorkflowOptionList emits the execution reference, not the bare id", () => {
+  const calls = [];
+  const tree = WorkflowOptionList({
+    workflows: [
+      {
+        id: "wf-draft",
+        name: "草稿流程",
+        description: "",
+        use_cases: [],
+        tags: [],
+        latest_ref: "wf-draft:draft-r4",
+        latest_ref_kind: "draft",
+      },
+      { id: "wf-bare", name: "无引用流程", description: "", use_cases: [], tags: [] },
+    ],
+    selected: "",
+    onSelect: (...args) => calls.push(args),
+  });
+  const buttons = React.Children.toArray(tree.props.children);
+  buttons[0].props.onClick();
+  buttons[1].props.onClick();
+  assert.deepEqual(calls[0], ["wf-draft", "草稿流程", "wf-draft:draft-r4"]);
+  assert.deepEqual(calls[1], ["wf-bare", "无引用流程", "wf-bare"]);
+});
+
+test("WorkflowOptionList badges draft-only workflows and hides the reference text", () => {
+  const html = render(
+    React.createElement(WorkflowOptionList, {
+      workflows: [
+        {
+          id: "wf-pub",
+          name: "已发布流程",
+          description: "",
+          use_cases: [],
+          tags: [],
+          latest_ref: "wf-pub:v3",
+          latest_ref_kind: "published",
+        },
+        {
+          id: "wf-draft",
+          name: "草稿流程",
+          description: "",
+          use_cases: [],
+          tags: [],
+          latest_ref: "wf-draft:draft-r2",
+          latest_ref_kind: "draft",
+        },
+      ],
+      // 选中态现在存的是可执行引用，也要能标出来。
+      selected: "wf-draft:draft-r2",
+      onSelect: () => {},
+    }),
+  );
+  assert.equal((html.match(/data-testid="workflow-draft-badge"/g) || []).length, 1);
+  const items = html.split("<button").slice(1);
+  const draft = items.find((item) => item.includes("草稿流程"));
+  const published = items.find((item) => item.includes("已发布流程"));
+  assert.match(draft, /临时/);
+  assert.doesNotMatch(published, /临时/);
+  assert.match(draft, /aria-checked="true"/);
+  // 引用串只用于提交，不能作为用户可编辑文本出现在列表里。
+  assert.doesNotMatch(html, /wf-draft:draft-r2|wf-pub:v3/);
+});
+
 // Node 环境下没有 DOM，点击由浏览器验证；这里钉住每项接到哪个动作，
 // 以及「手动选择」走二级展开而不是直接提交空 id。
 test("WorkflowSelector wires each mode to its action", () => {
@@ -186,7 +291,7 @@ test("WorkflowSelector wires each mode to its action", () => {
   assert.match(source, /onChange\(["']empty["'],\s*["']["']\)/);
   assert.match(source, /onChange\(["']disabled["'],\s*["']["']\)/);
   assert.match(source, /onPickManual=\{\(\) => setManualOpen\(/);
-  assert.match(source, /onChange\(["']specified["'],\s*id\)/);
+  assert.match(source, /onChange\(["']specified["'],\s*executionRef\)/);
   assert.match(source, /useState\(choice === "specified"\)/);
   assert.match(source, /<WorkflowManualPanel/);
   // 菜单 portal 到 body：面板正文是滚动容器，内联绝对定位会被裁掉。
@@ -200,12 +305,16 @@ test("WorkflowSelector wires each mode to its action", () => {
 // 名字只在 id 仍对得上时生效：外部改写 versionId 后回退到通用「手动选择」。
 test("WorkflowSelector shows the picked workflow name with no version-id fallback", () => {
   const source = read("components/task/WorkflowSelector.tsx");
-  assert.match(source, /setPicked\(\{\s*id,\s*name\s*\}\)/);
-  assert.match(source, /picked && picked\.id === versionId \? picked\.name : ""/);
+  // 选中态绑定可执行引用（workflowVersionId 现在存 ref），展示仍用名字。
+  assert.match(source, /setPicked\(\{\s*id,\s*name,\s*ref:\s*executionRef\s*\}\)/);
+  assert.match(source, /picked && picked\.ref === versionId \? picked\.name : ""/);
   assert.match(source, /pickedName \|\| t\("task\.workflowChoice\.manual"\)/);
   assert.doesNotMatch(source, /\? picked\.name : versionId/);
   const list = read("components/task/WorkflowOptionList.tsx");
-  assert.match(list, /onSelect\(workflow\.id, workflow\.name \|\| workflow\.id\)/);
+  assert.match(
+    list,
+    /onSelect\(workflow\.id, workflow\.name \|\| workflow\.id, executionRef\)/,
+  );
 });
 
 test("WorkflowSelector keeps the view free of direct service imports", () => {
