@@ -12,6 +12,7 @@ type fakeDirectExecutorWithAgent struct {
 	err   error
 	body  string
 	agent string
+	model string
 	calls int
 	done  chan struct{}
 }
@@ -20,6 +21,7 @@ func (f *fakeDirectExecutorWithAgent) RunDirectActivity(_ context.Context, _ Tas
 	f.calls++
 	f.body = body
 	f.agent = ""
+	f.model = ""
 	f.done <- struct{}{}
 	return f.reply, f.err
 }
@@ -28,6 +30,16 @@ func (f *fakeDirectExecutorWithAgent) RunDirectActivityWithAgent(_ context.Conte
 	f.calls++
 	f.body = body
 	f.agent = agent
+	f.model = ""
+	f.done <- struct{}{}
+	return f.reply, f.err
+}
+
+func (f *fakeDirectExecutorWithAgent) RunDirectActivityWithSelection(_ context.Context, _ Task, body, agent, model string) (string, error) {
+	f.calls++
+	f.body = body
+	f.agent = agent
+	f.model = model
 	f.done <- struct{}{}
 	return f.reply, f.err
 }
@@ -88,6 +100,70 @@ func TestActivityService_CreateUserActivity_AgentOverrideStoredAndPassed(t *test
 	if stored := pollAgentReplyCompleted(t, f.service, agentAct.ID); stored.Body != "" {
 		t.Fatalf("stored reply = %#v, want empty body (raw stays in the transcript)", stored)
 	}
+}
+
+func TestActivityService_CreateUserActivity_ModelOverrideStoredAndPassed(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	direct := &fakeDirectExecutorWithAgent{reply: "好的", done: make(chan struct{}, 1)}
+	f.service.SetDirectExecutor(direct)
+
+	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个模型", CommentWorkflowChoiceDisabled, nil, "codex", "sonnet")
+	if err != nil {
+		t.Fatalf("CreateUserActivityWithSelection: %v", err)
+	}
+	waitDirectCall(t, direct)
+	if direct.agent != "codex" || direct.model != "sonnet" {
+		t.Fatalf("direct executor got agent=%q model=%q, want codex/sonnet", direct.agent, direct.model)
+	}
+
+	storedUser, err := f.service.activities.Get(ctx, userAct.ID)
+	if err != nil {
+		t.Fatalf("Get user: %v", err)
+	}
+	var payload struct {
+		Agent string `json:"agent"`
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal([]byte(storedUser.PayloadJSON), &payload); err != nil {
+		t.Fatalf("payload json: %v (%q)", err, storedUser.PayloadJSON)
+	}
+	if payload.Agent != "codex" || payload.Model != "sonnet" {
+		t.Fatalf("payload = %#v, want agent=codex model=sonnet", payload)
+	}
+}
+
+func TestActivityService_DispatchLegacyDirect_UsesStoredModelOverride(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	userAct := &TaskActivity{
+		ID:             "act-user-model",
+		TaskID:         "task-1",
+		RootID:         f.root.ID,
+		Type:           ActivityTypeUserMessage,
+		Body:           "用 sonnet 跑",
+		Status:         ActivityStatusPending,
+		PayloadJSON:    `{"agent":"codex","model":"sonnet"}`,
+		WorkflowChoice: CommentWorkflowChoiceDisabled,
+		Author:         "user",
+		Role:           RoleUser,
+	}
+	if err := f.service.activities.Insert(ctx, userAct); err != nil {
+		t.Fatalf("Insert user: %v", err)
+	}
+
+	direct := &fakeDirectExecutorWithAgent{reply: "完成", done: make(chan struct{}, 1)}
+	f.service.SetDirectExecutor(direct)
+
+	agentAct, err := f.service.dispatchLegacyActivity(ctx, Task{ID: "task-1", RootID: f.root.ID}, userAct, nil, nil)
+	if err != nil {
+		t.Fatalf("dispatchLegacyActivity: %v", err)
+	}
+	waitDirectCall(t, direct)
+	if direct.agent != "codex" || direct.model != "sonnet" {
+		t.Fatalf("dispatch should restore the stored selection, got %q/%q", direct.agent, direct.model)
+	}
+	pollAgentReplyCompleted(t, f.service, agentAct.ID)
 }
 
 func TestActivityService_CreateUserActivity_NoAgentOverrideKeepsLegacyPath(t *testing.T) {

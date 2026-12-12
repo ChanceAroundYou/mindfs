@@ -38,6 +38,12 @@ type ActivityDirectExecutorWithAgent interface {
 	RunDirectActivityWithAgent(ctx context.Context, task Task, body, agent string) (string, error)
 }
 
+// ActivityDirectExecutorWithSelection 在按轮覆盖 Agent 之外再带模型。只在用户
+// 显式选了模型时使用；生产实现是 api.AppContext。
+type ActivityDirectExecutorWithSelection interface {
+	RunDirectActivityWithSelection(ctx context.Context, task Task, body, agent, model string) (string, error)
+}
+
 // ActivityBranchResolver 在创建 Run 前解析合并目标分支（D11：运行期绝不隐式
 // 回落 main）。生产装配指向 Service.snapshotRunIntegrationBranch；nil 时留空，
 // 只对不需要独立 worktree 的图安全。

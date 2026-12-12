@@ -45,6 +45,8 @@ export type UseTaskActivitiesResult = {
     attachments?: ComposerAttachment[],
     /** 本轮显式选择的 Agent；空值表示沿用主会话既有 Agent。 */
     agent?: string,
+    /** 本轮显式选择的模型；空值表示沿用 Agent / Router 默认。 */
+    model?: string,
   ) => Promise<void>;
   sending: boolean;
   sendError: string | null;
@@ -157,6 +159,7 @@ export function useTaskActivities(
       workflowVersionId?: string,
       attachments: ComposerAttachment[] = [],
       agent?: string,
+      model?: string,
     ) => {
       try {
         setSending(true);
@@ -190,6 +193,7 @@ export function useTaskActivities(
             workflow_choice: workflowChoice,
             workflow_version_id: workflowVersionId,
             ...(agent ? { agent } : {}),
+            ...(model ? { model } : {}),
           },
           nodeId,
         );

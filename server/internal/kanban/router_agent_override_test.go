@@ -23,6 +23,49 @@ func TestRouterConfigWithAgentOverride(t *testing.T) {
 	}
 }
 
+func TestRouterConfigWithModelOverride(t *testing.T) {
+	base := RouterConfig{Mode: RouterModeRoute, Agent: "claude", Model: "opus", Effort: "high"}.Normalized()
+
+	sameAgent := base.WithSelection("claude", "sonnet")
+	if sameAgent.Agent != "claude" || sameAgent.Model != "sonnet" || sameAgent.Effort != "" {
+		t.Fatalf("same-agent model override = %q/%q/%q, want claude/sonnet with default effort", sameAgent.Agent, sameAgent.Model, sameAgent.Effort)
+	}
+	otherAgent := base.WithSelection("codex", "gpt-5")
+	if otherAgent.Agent != "codex" || otherAgent.Model != "gpt-5" || otherAgent.Effort != "" {
+		t.Fatalf("cross-agent model override = %q/%q/%q, want codex/gpt-5 with default effort", otherAgent.Agent, otherAgent.Model, otherAgent.Effort)
+	}
+	emptyModel := base.WithSelection("claude", "")
+	if emptyModel.Agent != "claude" || emptyModel.Model != "opus" || emptyModel.Effort != "high" {
+		t.Fatalf("empty model override = %q/%q/%q, want claude/opus/high", emptyModel.Agent, emptyModel.Model, emptyModel.Effort)
+	}
+}
+
+func TestRouteTurnUsesExplicitModelOverride(t *testing.T) {
+	f := newRouteFixture(t, RouterModeRoute)
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, Agent: "claude", Model: "opus", Effort: "high", IdleClose: time.Hour})
+
+	if _, _, err := f.activity.CreateUserActivityWithSelection(
+		context.Background(), "task-1", "同一个 agent 换个模型", CommentWorkflowChoiceEmpty, nil, "claude", "sonnet",
+	); err != nil {
+		t.Fatalf("CreateUserActivityWithSelection: %v", err)
+	}
+	assertRouterTurnConfig(t, f.agent, "claude", "sonnet", "")
+}
+
+func TestQueuedRouteTurnUsesExplicitModelOverride(t *testing.T) {
+	f := newRouteFixture(t, RouterModeRoute)
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, Agent: "claude", Model: "opus", Effort: "high", IdleClose: time.Hour})
+
+	ctx := context.Background()
+	if _, err := f.activity.QueueUserActivityWithSelection(ctx, "task-1", "排队后换模型", CommentWorkflowChoiceEmpty, nil, "claude", "sonnet"); err != nil {
+		t.Fatalf("QueueUserActivityWithSelection: %v", err)
+	}
+	if _, _, err := f.activity.DispatchQueuedUserActivity(ctx, "task-1"); err != nil {
+		t.Fatalf("DispatchQueuedUserActivity: %v", err)
+	}
+	assertRouterTurnConfig(t, f.agent, "claude", "sonnet", "")
+}
+
 func TestRouteTurnUsesExplicitAgentOverride(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, Agent: "claude", Model: "opus", Effort: "high", IdleClose: time.Hour})

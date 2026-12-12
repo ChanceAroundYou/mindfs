@@ -181,6 +181,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 
 	      name: "",
 	      agent: "",
+	      model: "",
 	      // 「立即执行」默认勾上：建完就交给 Router。勾掉则留言排队，等用户在
 	      // 对话流里点「立即执行」再派发。
 	      startImmediately: true,
@@ -411,6 +412,7 @@ export function useTaskComposer(params: UseTaskComposerParams) {
           workflowVersionId: edit.workflowVersionId,
 
           agent: edit.agent,
+          model: edit.model,
 
         },
 

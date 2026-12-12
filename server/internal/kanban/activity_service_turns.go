@@ -55,7 +55,7 @@ func (s *ActivityService) ensureAgentActivity(ctx context.Context, task Task, ch
 // beginDirectAgent 是「纯对话模式」的一轮：占位回复已落库（或新插），把这一轮
 // 交给直连执行端口。没有端口就显式失败，绝不留下永久 pending。
 // agentOverride 是用户在输入栏显式选择的 Agent；空值沿用主会话既有绑定。
-func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body string, placeholder *TaskActivity, choice, agentOverride string) (*TaskActivity, error) {
+func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body string, placeholder *TaskActivity, choice, agentOverride, modelOverride string) (*TaskActivity, error) {
 	agentAct, err := s.ensureAgentActivity(ctx, task, choice, placeholder)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (s *ActivityService) beginDirectAgent(ctx context.Context, task Task, body 
 		return agentAct, nil
 	}
 	s.runTurn(ctx, func(ctx context.Context) {
-		s.executeDirectActivity(ctx, agentAct, task, body, agentOverride)
+		s.executeDirectActivityWithSelection(ctx, agentAct, task, body, agentOverride, modelOverride)
 	})
 	return agentAct, nil
 }
@@ -115,13 +115,17 @@ func (s *ActivityService) prepareUserTurn(ctx context.Context, task Task, supers
 // pending，界面左上角就会「明明在执行还是待开始」。回合开始时把任务投影为
 // running，结束后恢复空闲（pending / 原来的 waiting_user）。
 func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *TaskActivity, task Task, body, agentOverride string) {
+	s.executeDirectActivityWithSelection(ctx, agentAct, task, body, agentOverride, "")
+}
+
+func (s *ActivityService) executeDirectActivityWithSelection(ctx context.Context, agentAct *TaskActivity, task Task, body, agentOverride, modelOverride string) {
 	restore := s.beginTurnTaskStatus(ctx, task.ID)
 	defer restore()
 
 	_ = s.activities.UpdateStatus(ctx, agentAct.ID, ActivityStatusRunning, nil)
 	s.broadcastUpdatedByID(ctx, agentAct.ID, map[string]any{"status": ActivityStatusRunning})
 
-	text, err := runDirectActivity(ctx, s.directExecutor, task, body, agentOverride)
+	text, err := runDirectActivity(ctx, s.directExecutor, task, body, agentOverride, modelOverride)
 	if err == nil {
 		// 「成功但什么都没说」不是完成：用户看到的是一条空回复。harness 的错误行
 		// （Prompt is too long 之类）也一样——它是故障，不是这一轮的答案。
@@ -179,13 +183,21 @@ func (s *ActivityService) executeDirectActivity(ctx context.Context, agentAct *T
 	}
 }
 
-// runDirectActivity 调直连端口。显式选择了 Agent 时要求端口支持按轮覆盖；
-// 不支持就明确失败，避免「用户选了 codex、实际还是 claude」的静默换人。
-func runDirectActivity(ctx context.Context, executor ActivityDirectExecutor, task Task, body, agentOverride string) (string, error) {
+// runDirectActivity 调直连端口。显式选择了 Agent / 模型时要求端口支持按轮覆盖；
+// 不支持就明确失败，避免「用户选了 codex/sonnet、实际还是旧配置」的静默换人。
+func runDirectActivity(ctx context.Context, executor ActivityDirectExecutor, task Task, body, agentOverride, modelOverride string) (string, error) {
 	if executor == nil {
 		return "", errors.New("direct executor not configured")
 	}
 	agent := strings.TrimSpace(agentOverride)
+	model := strings.TrimSpace(modelOverride)
+	if model != "" {
+		withSelection, ok := executor.(ActivityDirectExecutorWithSelection)
+		if !ok {
+			return "", errors.New("direct executor does not support a model override")
+		}
+		return withSelection.RunDirectActivityWithSelection(ctx, task, body, agent, model)
+	}
 	if agent == "" {
 		return executor.RunDirectActivity(ctx, task, body)
 	}
@@ -231,6 +243,7 @@ func (s *ActivityService) beginWorkflowRun(
 	userActivityID string,
 	placeholder *TaskActivity,
 	agentOverride string,
+	modelOverride string,
 ) (*TaskActivity, error) {
 	agentAct, err := s.ensureAgentActivity(ctx, task, choice, placeholder)
 	if err != nil {
@@ -242,7 +255,7 @@ func (s *ActivityService) beginWorkflowRun(
 	// 都算有库）。
 	if s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {
 		log.Printf("[workflow] no workflow library on this node, falling back to direct turn task=%s choice=%s", task.ID, choice)
-		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride)
+		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride, modelOverride)
 	}
 	// workflow 回合除了守 D3，还要把停在 waiting_user 的旧 Run 冻结掉：
 	// 否则新建 Run 会被绑定守卫拒绝，或者建成一条 driver 永不推进的僵尸 Run。
@@ -254,7 +267,7 @@ func (s *ActivityService) beginWorkflowRun(
 		// No usable recommendation and the user did not name a workflow: run a
 		// direct agent turn instead of silently picking an arbitrary workflow.
 		log.Printf("[workflow] no recommendation, falling back to direct turn task=%s", task.ID)
-		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride)
+		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, agentOverride, modelOverride)
 	}
 	if err == nil {
 		_, err = s.persistWorkflowRun(ctx, task, version, userActivityID, agentAct, "")

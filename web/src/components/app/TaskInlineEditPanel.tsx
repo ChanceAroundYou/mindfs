@@ -286,8 +286,9 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                           {agents.length > 0 ? (
                             <AgentSelector
                               agent={taskInlineEdit.agent || DEFAULT_TASK_AGENT}
+                              model={taskInlineEdit.model}
                               agents={agents}
-                              onAgentChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, agent: next } : prev)}
+                              onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? { ...prev, agent: next, model: nextModel ?? "" } : prev)}
                               compact
                               allowDefaultModel
                               menuPlacement="bottom"

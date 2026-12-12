@@ -213,6 +213,7 @@ export function ConversationView({
   const [composerResetKey, setComposerResetKey] = useState(0);
   // 本轮显式选择的 Agent；空串表示沿用主会话既有 Agent（不改变默认行为）。
   const [agentChoice, setAgentChoice] = useState("");
+  const [modelChoice, setModelChoice] = useState("");
   const {
     pendingAttachments,
     appendPendingAttachments,
@@ -302,7 +303,7 @@ export function ConversationView({
 
   const handleSend = async (text: string) => {
     try {
-      await send(text, choice, versionId, pendingAttachments, agentChoice);
+      await send(text, choice, versionId, pendingAttachments, agentChoice, modelChoice);
       setBody("");
       setChoice("empty");
       setVersionId("");
@@ -427,7 +428,11 @@ export function ConversationView({
             resetKey={composerResetKey}
             agents={agents}
             agent={agentChoice}
-            onAgentChange={setAgentChoice}
+            model={modelChoice}
+            onAgentChange={(next, nextModel) => {
+              setAgentChoice(next);
+              setModelChoice(nextModel ?? "");
+            }}
             attachments={pendingAttachments}
             onAttachFiles={appendPendingAttachments}
             onRemoveAttachment={removePendingAttachment}

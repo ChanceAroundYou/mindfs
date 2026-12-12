@@ -29,6 +29,12 @@ func (s *AppContext) RunDirectActivity(ctx context.Context, task kanban.Task, bo
 // Agent（输入栏的 AgentSelector）。空值沿用主会话既有绑定；显式选择按轮生效，
 // 由 SendMessage 在回合结束时把会话绑定切到所选 Agent。
 func (s *AppContext) RunDirectActivityWithAgent(ctx context.Context, task kanban.Task, body, agentOverride string) (string, error) {
+	return s.RunDirectActivityWithSelection(ctx, task, body, agentOverride, "")
+}
+
+// RunDirectActivityWithSelection 在显式 Agent 之外再允许本轮选择模型。模型为空
+// 时沿用任务默认模型；非空时按轮透传，SendMessage 会在回合结束时同步会话绑定。
+func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body, agentOverride, modelOverride string) (string, error) {
 	if strings.TrimSpace(task.ID) == "" || strings.TrimSpace(task.RootID) == "" {
 		return "", errors.New("task required")
 	}
@@ -40,13 +46,17 @@ func (s *AppContext) RunDirectActivityWithAgent(ctx context.Context, task kanban
 	if err != nil {
 		return "", err
 	}
+	model := strings.TrimSpace(modelOverride)
+	if model == "" {
+		model = s.taskModelFor(agentName)
+	}
 	req := workflowTurnRequest{
 		RootID:          task.RootID,
 		RuntimeRootPath: runtimeRoot,
 		SessionKey:      key,
 		SessionName:     s.sessionTitle(task.RootID, key),
 		Agent:           agentName,
-		Model:           s.taskModelFor(agentName),
+		Model:           model,
 		Prompt:          body,
 	}
 	return s.runWorkflowTurn(ctx, req)

@@ -65,8 +65,9 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		RootID string `json:"root_id"`
 		Input  string `json:"input"`
 		Name   string `json:"name"`
-		// 首条留言显式选择的 Agent；空值沿用主会话默认。
+		// 首条留言显式选择的 Agent / 模型；空值沿用主会话默认。
 		Agent              string `json:"agent"`
+		Model              string `json:"model"`
 		CreateWorktree     bool   `json:"create_worktree"`
 		WorktreeBranchMode string `json:"worktree_branch_mode"`
 		WorktreeBranch     string `json:"worktree_branch"`
@@ -100,6 +101,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 		Input:              req.Input,
 		Name:               req.Name,
 		Agent:              req.Agent,
+		Model:              req.Model,
 		CreateWorktree:     req.CreateWorktree,
 		WorktreeBranchMode: req.WorktreeBranchMode,
 		WorktreeBranch:     req.WorktreeBranch,

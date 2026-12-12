@@ -31,7 +31,9 @@ export type ActivityInputProps = {
   agents?: AgentStatus[];
   /** 当前选择的 Agent；空串表示未显式选择，执行侧沿用主会话 Agent。 */
   agent?: string;
-  onAgentChange?: (agent: string) => void;
+  /** 当前选择的模型；空串表示沿用 Agent / Router 默认。 */
+  model?: string;
+  onAgentChange?: (agent: string, model?: string) => void;
   /** 待发送附件（与新建任务面板同一份模型）。 */
   attachments?: ComposerAttachment[];
   onAttachFiles?: (files: File[]) => void;
@@ -70,6 +72,7 @@ export function ActivityInput({
   onWorkflowChange,
   agents,
   agent = "",
+  model = "",
   onAgentChange,
   attachments = [],
   onAttachFiles,
@@ -188,8 +191,9 @@ export function ActivityInput({
               {agents && agents.length > 0 && onAgentChange ? (
                 <AgentSelector
                   agent={agent || DEFAULT_TASK_AGENT}
+                  model={model}
                   agents={agents}
-                  onAgentChange={(next) => onAgentChange(next)}
+                  onAgentChange={(next, nextModel) => onAgentChange(next, nextModel)}
                   compact
                   allowDefaultModel
                   menuPlacement="top"

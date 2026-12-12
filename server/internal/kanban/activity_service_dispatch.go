@@ -60,6 +60,7 @@ func (s *ActivityService) dispatchUserActivity(
 			TurnID:         "msg:" + userAct.ID,
 			Mode:           RouterModeShadow,
 			Agent:          activityTurnAgent(userAct),
+			Model:          activityTurnModel(userAct),
 			Brief:          brief,
 			LegacyAction:   legacy,
 		})
@@ -87,6 +88,7 @@ func (s *ActivityService) dispatchRoutedUserActivity(ctx context.Context, task T
 		TurnID:         "msg:" + userAct.ID,
 		Mode:           mode,
 		Agent:          activityTurnAgent(userAct),
+		Model:          activityTurnModel(userAct),
 	})
 	return userAct, placeholder, nil
 }
@@ -101,24 +103,37 @@ func (s *ActivityService) dispatchLegacyActivity(
 	placeholder *TaskActivity,
 ) (*TaskActivity, error) {
 	if userAct.WorkflowChoice == CommentWorkflowChoiceDisabled {
-		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, activityTurnAgent(userAct))
+		agent, model := activityTurnSelection(userAct)
+		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, agent, model)
 	}
-	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnAgent(userAct))
+	agent, model := activityTurnSelection(userAct)
+	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, agent, model)
 }
 
-// activityTurnAgent 读取用户在一条留言上显式选择的执行 Agent。
+// activityTurnSelection 读取用户在一条留言上显式选择的执行 Agent / 模型。
 // 存在 payload_json 里（随留言落库），Router 后台改道时仍能拿到同一个选择。
-func activityTurnAgent(act *TaskActivity) string {
+func activityTurnSelection(act *TaskActivity) (agent, model string) {
 	if act == nil || strings.TrimSpace(act.PayloadJSON) == "" {
-		return ""
+		return "", ""
 	}
 	var payload struct {
 		Agent string `json:"agent"`
+		Model string `json:"model"`
 	}
 	if err := json.Unmarshal([]byte(act.PayloadJSON), &payload); err != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(payload.Agent)
+	return strings.TrimSpace(payload.Agent), strings.TrimSpace(payload.Model)
+}
+
+func activityTurnAgent(act *TaskActivity) string {
+	agent, _ := activityTurnSelection(act)
+	return agent
+}
+
+func activityTurnModel(act *TaskActivity) string {
+	_, model := activityTurnSelection(act)
+	return model
 }
 
 func legacyActionOf(task Task, userAct *TaskActivity, agentAct *TaskActivity) *RouterLegacyAction {

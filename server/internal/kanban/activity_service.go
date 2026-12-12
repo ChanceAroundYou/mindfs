@@ -55,6 +55,21 @@ func (s *ActivityService) CreateUserActivityWithAgent(
 	workflowVersionID *string,
 	agent string,
 ) (*TaskActivity, *TaskActivity, error) {
+	return s.CreateUserActivityWithSelection(ctx, taskID, body, workflowChoice, workflowVersionID, agent, "")
+}
+
+// CreateUserActivityWithSelection 同时记录本轮显式选择的 Agent 与模型。两者都
+// 跟着留言落到 payload_json：Router 后台改道、排队留言稍后派发时仍能拿到同一份
+// 选择；空值表示沿用 RouterConfig / 主会话既有配置。
+func (s *ActivityService) CreateUserActivityWithSelection(
+	ctx context.Context,
+	taskID string,
+	body string,
+	workflowChoice string,
+	workflowVersionID *string,
+	agent string,
+	model string,
+) (*TaskActivity, *TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, nil, errors.New("activity service not configured")
 	}
@@ -69,7 +84,7 @@ func (s *ActivityService) CreateUserActivityWithAgent(
 	if err != nil {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", agent)
+	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", agent, model)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -124,7 +139,7 @@ func (s *ActivityService) CreateUserReply(
 	} else if !errors.Is(err, ErrActivityNotFound) {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", "")
+	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", "", "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -154,6 +169,12 @@ func (s *ActivityService) QueueUserActivity(ctx context.Context, taskID, body, c
 
 // QueueUserActivityWithAgent 带「本轮显式选择的 Agent」；新建任务面板传值时走这里。
 func (s *ActivityService) QueueUserActivityWithAgent(ctx context.Context, taskID, body, choice string, versionID *string, agent string) (*TaskActivity, error) {
+	return s.QueueUserActivityWithSelection(ctx, taskID, body, choice, versionID, agent, "")
+}
+
+// QueueUserActivityWithSelection 带「本轮显式选择的 Agent / 模型」；新建任务
+// 面板传值时走这里。选择随 queued 留言落库，RunNow 派发时从 payload 恢复。
+func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, agent, model string) (*TaskActivity, error) {
 	if s == nil || s.tasks == nil || s.activities == nil {
 		return nil, errors.New("activity service not configured")
 	}
@@ -168,7 +189,7 @@ func (s *ActivityService) QueueUserActivityWithAgent(ctx context.Context, taskID
 	if err != nil {
 		return nil, err
 	}
-	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, agent)
+	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, agent, model)
 }
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。
@@ -210,6 +231,7 @@ func (s *ActivityService) insertUserActivity(
 	versionID string,
 	status string,
 	agent string,
+	model string,
 ) (*TaskActivity, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -226,10 +248,17 @@ func (s *ActivityService) insertUserActivity(
 		WorkflowVersionID: versionID,
 		Status:            status,
 	}
-	// 显式 Agent 选择存在 payload_json：它跟着留言走，Router 改道后仍能读到。
+	// 显式 Agent / 模型选择存在 payload_json：它跟着留言走，Router 改道后仍能读到。
 	// 没有选择就不写，保持普通留言的 payload 为空。
+	payload := map[string]string{}
 	if agent = strings.TrimSpace(agent); agent != "" {
-		if encoded, err := json.Marshal(map[string]string{"agent": agent}); err == nil {
+		payload["agent"] = agent
+	}
+	if model = strings.TrimSpace(model); model != "" {
+		payload["model"] = model
+	}
+	if len(payload) > 0 {
+		if encoded, err := json.Marshal(payload); err == nil {
 			userAct.PayloadJSON = string(encoded)
 		}
 	}

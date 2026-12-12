@@ -50,6 +50,8 @@ export async function createTask(
     workflowVersionId?: string;
     /** 首条留言显式选择的 agent；缺省交给主会话默认。 */
     agent?: string;
+    /** 首条留言显式选择的模型；缺省沿用 agent / Router 默认。 */
+    model?: string;
   },
 ): Promise<TaskDetail> {
   nodeId = nodeId || getRootNodeId(rootId);
@@ -67,6 +69,7 @@ export async function createTask(
       ...(options?.workflowVersionId ? { workflow_version_id: options.workflowVersionId } : {}),
       ...(options?.name ? { name: options.name } : {}),
       ...(options?.agent ? { agent: options.agent } : {}),
+      ...(options?.model ? { model: options.model } : {}),
     }),
   });
 }

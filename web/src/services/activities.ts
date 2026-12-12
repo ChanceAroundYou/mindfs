@@ -2,9 +2,9 @@
 //
 // 后端契约（server/internal/api/http_activities.go）：
 //   GET  /api/tasks/{id}/activities?root_id=...
-//   POST /api/tasks/{id}/activities   { root_id, body, workflow_choice, workflow_version_id?, agent? }
+//   POST /api/tasks/{id}/activities   { root_id, body, workflow_choice, workflow_version_id?, agent?, model? }
 //
-// agent 是这一轮显式选择的执行 Agent；缺省时服务端沿用主会话既有 Agent。
+// agent/model 是这一轮显式选择；缺省时服务端沿用主会话 / Router 既有配置。
 //
 // root_id 是必需参数：活动库按项目（root）分片，缺了后端直接 400。这里提前拦住，
 // 让调用方拿到明确错误，而不是把空 root 发出去再解析 400。
@@ -20,6 +20,8 @@ export type CreateActivityRequest = {
   workflow_version_id?: string;
   /** 本轮显式选择的 Agent；缺省沿用主会话 Agent。 */
   agent?: string;
+  /** 本轮显式选择的模型；缺省沿用 Agent / Router 默认。 */
+  model?: string;
 };
 
 export type CreateActivityResponse = {
@@ -68,6 +70,8 @@ export async function createActivity(
   }
   const agent = String(req.agent || "").trim();
   if (agent) body.agent = agent;
+  const model = String(req.model || "").trim();
+  if (model) body.model = model;
   return protectedJSON<CreateActivityResponse>(
     appURL(`/api/tasks/${encodeURIComponent(taskId)}/activities`, undefined, nodeId),
     {

@@ -100,12 +100,26 @@ func (c RouterConfig) Normalized() RouterConfig {
 // WithAgentOverride 返回本轮实际使用的 Router 配置。显式选择 Agent 时以它为准；
 // 换到另一个 Agent 时清空 Model/Effort，避免把默认 Agent 的模型档套过去。
 func (c RouterConfig) WithAgentOverride(agent string) RouterConfig {
+	return c.WithSelection(agent, "")
+}
+
+// WithSelection 在 Agent 之外再应用本轮显式选择的模型。同 Agent 换模型也必须
+// 生效（这正是「只切模型没效果」的根因）；模型变化时清空 Effort，避免把旧模型
+// 的档位套到新模型上。空模型表示沿用当前配置。
+func (c RouterConfig) WithSelection(agent, model string) RouterConfig {
 	agent = strings.TrimSpace(agent)
+	model = strings.TrimSpace(model)
+	if model != "" && model != c.Model {
+		c.Model = model
+		c.Effort = ""
+	}
 	if agent == "" || agent == c.Agent {
 		return c
 	}
 	c.Agent = agent
-	c.Model = ""
+	if model == "" {
+		c.Model = ""
+	}
 	c.Effort = ""
 	return c
 }
@@ -197,7 +211,9 @@ type RouterTrigger struct {
 	// 为空时按 shadow 处理，保持老调用方语义。
 	Mode RouterMode
 	// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。
-	Agent        string
+	Agent string
+	// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。
+	Model        string
 	Brief        *SituationBrief     // shadow: legacy 分发前快照；route 在消费时重新构建
 	LegacyAction *RouterLegacyAction // shadow only
 	// Event 非 nil 即 coordinate 运行期事件回合；用户留言恒为 nil。
