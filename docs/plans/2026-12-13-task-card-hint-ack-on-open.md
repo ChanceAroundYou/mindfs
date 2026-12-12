@@ -25,3 +25,6 @@
 - 单测 `web/tests/task-card-hint-ack.test.mjs`：行为层（ack/filter/isResultAcked/持久化）
   + 集成层（TaskCardRows 各提示以 ack 为门、两条开卡路径都 ack）。
 - 真实浏览器（agent-browser）点击真实 `TaskCardRows`：四类提示 1 → 0，reload 后仍为 0。
+- 整站 e2e `e2e/test_kanban_task_hint_ack.py`（真实浏览器 + 后端种子数据 + 真实看板页面）：
+  四类提示首次打开后消失、卡结构仍在；新提问/审批/attention/结果变化刷新后重新亮起，
+  正文预览保持已读；结果文本未变不重亮。变异验证：禁用 `ackTaskCard` 后该 e2e 变红。

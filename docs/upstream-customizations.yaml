@@ -23709,8 +23709,10 @@ groups:
       - web/src/components/task/TaskCardRows.tsx
       - web/src/app/useAppTaskDrawer.ts
       - web/src/app/useAppViewComposition.ts
+      - e2e/test_kanban_task_hint_ack.py
     tests:
       - web/tests/task-card-hint-ack.test.mjs
+      - e2e/test_kanban_task_hint_ack.py
     anchors:
       - 'web/src/components/task/taskCardAck.ts:export function ackTaskCard(task: KanbanTask | null | undefined): void {'
       - 'web/src/components/task/taskCardAck.ts:export function filterUnseenTodoEntries('
