@@ -86,7 +86,7 @@ fi
 
 # ── 2. 门禁：推送前跑测试 ──
 step "门禁：Go 测试 + web 类型检查 + web 测试"
-( cd server && go test ./... ) >/tmp/mindfs-go-test.log 2>&1 \
+( go test ./... ) >/tmp/mindfs-go-test.log 2>&1 \
   || { tail -30 /tmp/mindfs-go-test.log >&2; die "go test 失败，见 /tmp/mindfs-go-test.log"; }
 ok "go test 通过"
 
