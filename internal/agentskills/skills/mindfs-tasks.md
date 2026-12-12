@@ -11,7 +11,7 @@ description: 看板任务：创建、留言、推进、Router 决策与转录排
 ## 常用命令
 
 - `mindfs task list [--status <状态>] [--limit <N>] [--task-number <N>]`：列表查询。
-- `mindfs task get <id>` / `mindfs task overview`：单任务与总览。
+- `mindfs task get <id|#N> [--task-number <N>]` / `mindfs task overview`：单任务与总览；`#N` 按任务编号取详情。
 - `mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]`：
   新任务（只含一条用户留言）。
 - `mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]`：
