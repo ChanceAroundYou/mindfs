@@ -48,4 +48,15 @@ public class ResidentAlertNotificationsTest {
         assertEquals(Integer.valueOf(4), tracker.add(8).get(0));
         assertEquals(Arrays.asList(2, 5, 6, 7, 8), tracker.snapshot());
     }
+
+    @Test
+    public void removeDropsOneWithoutEvictingOthers() {
+        ResidentAlertNotifications tracker = new ResidentAlertNotifications();
+        tracker.add(1);
+        tracker.add(2);
+        tracker.remove(1);
+        assertEquals(Arrays.asList(2), tracker.snapshot());
+        tracker.remove(99); // 不存在时也必须安全
+        assertEquals(Arrays.asList(2), tracker.snapshot());
+    }
 }

@@ -94,17 +94,17 @@ test("未读增删会持久化并通知订阅者", () => {
   ui.unreadCompletedAdd("pc::proj::s1");
   assert.deepEqual([...seen.at(-1)], ["pc::proj::s1"], "订阅者必须立刻收到新增");
   assert.deepEqual(
-    JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v2")),
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
     ["pc::proj::s1"],
-    "状态落在前端 localStorage",
+    "状态落在前端 localStorage（v3 是 key→时间戳，供 6 小时过期）",
   );
 
   ui.unreadCompletedRemove("pc::proj::s1");
   assert.deepEqual([...seen.at(-1)], [], "点开即灭");
 
   // 另一个标签页改了 → storage 事件是唯一的跨标签页同步信号
-  localStorage.setItem("mindfs.unreadCompleted.v2", JSON.stringify(["fn::proj::s9"]));
-  windowStub.emit("storage", { key: "mindfs.unreadCompleted.v2" });
+  localStorage.setItem("mindfs.unreadCompleted.v3", JSON.stringify({ "fn::proj::s9": Date.now() }));
+  windowStub.emit("storage", { key: "mindfs.unreadCompleted.v3" });
   assert.deepEqual([...seen.at(-1)], ["fn::proj::s9"]);
 
   off();
@@ -122,6 +122,60 @@ test("v1 未读键（只按 sessionKey）直接丢弃，不做迁移", () => {
     localStorage.getItem("mindfs.unreadCompleted"),
     null,
     "v1 无从推断节点/项目，迁移等于把误标带过来",
+  );
+});
+
+test("v2 无时间戳数组迁移到 v3，并按迁移时刻起算过期", () => {
+  const localStorage = makeStorage();
+  localStorage.setItem("mindfs.unreadCompleted.v2", JSON.stringify(["pc::proj::s1", "fn::proj::s2"]));
+  const ui = loadUnread(localStorage, makeWindowStub());
+  const stored = JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"));
+  assert.deepEqual(Object.keys(stored), ["pc::proj::s1", "fn::proj::s2"]);
+  assert.ok(Object.values(stored).every((at) => typeof at === "number" && at > 0));
+  assert.equal(localStorage.getItem("mindfs.unreadCompleted.v2"), null, "迁移后清掉旧键");
+  const seen = [];
+  ui.unreadCompletedSubscribe((s) => seen.push([...s]));
+  assert.deepEqual(seen.at(-1), ["pc::proj::s1", "fn::proj::s2"], "迁移项立即可见");
+});
+
+test("完成提示超过 6 小时自动消失", () => {
+  const localStorage = makeStorage();
+  const ui = loadUnread(localStorage, makeWindowStub());
+  const now = Date.now();
+  ui.unreadCompletedAdd("pc::proj::stale", now - 7 * 60 * 60 * 1000);
+  ui.unreadCompletedAdd("pc::proj::fresh", now - 60 * 1000);
+  const seen = [];
+  ui.unreadCompletedSubscribe((s) => seen.push([...s]));
+  assert.deepEqual(seen.at(-1), ["pc::proj::fresh"], "超过 6 小时的提示必须消失");
+
+  ui.unreadCompletedPrune(now);
+  assert.deepEqual(
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
+    ["pc::proj::fresh"],
+    "修剪必须写回存储，刷新后也不会复活",
+  );
+});
+
+test("已读回执只撤它之前那次完成，不吞同会话的新完成", () => {
+  const localStorage = makeStorage();
+  const ui = loadUnread(localStorage, makeWindowStub());
+  const readAt = Date.now();
+  ui.unreadCompletedAdd("pc::proj::old", readAt - 1000);
+  ui.unreadCompletedAdd("pc::proj::new", readAt + 1000);
+
+  ui.unreadCompletedRemoveBefore("pc::proj::old", readAt);
+  ui.unreadCompletedRemoveBefore("pc::proj::new", readAt);
+  assert.deepEqual(
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
+    ["pc::proj::new"],
+    "回执时刻之前那次完成撤掉，之后那次保留",
+  );
+
+  ui.unreadCompletedRemoveBefore("pc::proj::new", Number.NaN);
+  assert.deepEqual(
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
+    [],
+    "回执时间不可解析时退回无条件删除，避免幽灵徽标",
   );
 });
 
@@ -261,7 +315,7 @@ const NOOP_LOCAL = {
   handleFileChangedBatch: () => {},
 };
 
-function loadWsHandlers(localStorage, windowStub, unread) {
+function loadWsHandlers(localStorage, windowStub, unread, readCalls = []) {
   const { sourcePath, code } = transpile("src/app/realtimeWsHandlers.ts");
   const sandbox = {
     exports: {},
@@ -282,19 +336,24 @@ function loadWsHandlers(localStorage, windowStub, unread) {
       if (id.includes("appPath")) return { rootNodeKey: (...p) => p.join("::") };
       if (id.includes("appTask")) return { normalizeFastService: (v) => v };
       if (id.includes("appSession")) return { normalizeMode: (v) => v };
-      if (id.includes("services/session")) return { dropTransientExchanges: (s) => s, isSamePendingEcho: () => false };
+      if (id.includes("services/session")) return {
+        dropTransientExchanges: (s) => s,
+        isSamePendingEcho: () => false,
+        sessionService: { markCompletionRead: async (...args) => readCalls.push(args) },
+      };
       return {};
     },
   };
   vm.runInNewContext(code, sandbox, { filename: sourcePath });
-  return { factory: sandbox.exports.createRealtimeWsHandlers, document: sandbox.document };
+  return { factory: sandbox.exports.createRealtimeWsHandlers, document: sandbox.document, readCalls };
 }
 
 test("session.done：非当前会话 → 完成音 + 未读点", () => {
   const localStorage = makeStorage();
   const sound = [];
   const unread = loadUnread(localStorage, makeWindowStub());
-  const { factory, document } = loadWsHandlers(localStorage, makeWindowStub(), unread);
+  const readCalls = [];
+  const { factory, document } = loadWsHandlers(localStorage, makeWindowStub(), unread, readCalls);
   const ctx = {
     refs: {
       currentRootIdRef: { current: "proj" },
@@ -337,7 +396,7 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   handlers["session.done"]({}, { root_id: "proj", session_key: "s1" });
   assert.deepEqual(sound, ["complete"], "任务完成必须响完成音");
   assert.deepEqual(
-    JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v2")),
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
     ["pc::proj::s1"],
     "没在看的会话完成 → 标未读（这就是「灭灯 + 未读点」里的未读点）",
   );
@@ -349,16 +408,17 @@ sessionWrites: createSessionWrites({ read: () => [], write: () => {} }),
   handlers["session.done"]({}, { root_id: "proj", session_key: "s2" });
   assert.deepEqual(sound, ["complete"]);
   assert.deepEqual(
-    JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v2")),
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))),
     ["pc::proj::s1"],
     "正在看的会话不标未读",
   );
+  assert.deepEqual(readCalls, [["proj", "s2", "pc"]], "正在看的完成要上报已读回执给其他设备");
 
   // 页面在后台：即使「选中」还是它，人也看不见 —— 必须标未读。
   document.visibilityState = "hidden";
   handlers["session.done"]({}, { root_id: "proj", session_key: "s2" });
   assert.ok(
-    JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v2")).includes("pc::proj::s2"),
+    Object.keys(JSON.parse(localStorage.getItem("mindfs.unreadCompleted.v3"))).includes("pc::proj::s2"),
     "后台标签页里完成的会话必须标未读",
   );
 });

@@ -32,6 +32,7 @@ import { reportError } from "../services/net/error";
 import { type Session, deleteCachedSession, deleteCachedSessionLists, sessionService } from "../services/session";
 import { mergeSessionItems } from "../services/session/sessionListMerge";
 import { type SessionTreeItem, collectSessionSubtreeKeys } from "../shared/sessionTree";
+import { unreadCompletedRemove, unreadKey } from "../shared/unreadCompleted";
 import type { SessionListWrites } from "./appSessionWrites";
 
 export type UseSessionArchiveParams = {
@@ -139,7 +140,8 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
         }
       }
 
-      const deleted = await sessionService.deleteSession(rootID, sessionKey, String((session as any)?._nodeId || "") || getNodeIdForRoot(rootID));
+      const sessionNodeId = String((session as any)?._nodeId || "") || getNodeIdForRoot(rootID) || "";
+      const deleted = await sessionService.deleteSession(rootID, sessionKey, sessionNodeId);
       if (!deleted) {
         reportError("session.delete_failed", t("session.deleteFailed"));
         return;
@@ -201,6 +203,8 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
       );
       for (const deletedKey of deletedKeys) {
         setMultiProjectSessionPending(rootID, deletedKey, false);
+        // 删除的会话不再有完成提示，本地徽标立即撤掉（服务端回执会覆盖其他设备）。
+        unreadCompletedRemove(unreadKey(sessionNodeId, rootID, deletedKey));
       }
 
       const selectedKey =
@@ -264,6 +268,12 @@ export function useSessionArchive(params: UseSessionArchiveParams) {
         sessionKey,
         sessionNodeId,
       );
+      if (archived) {
+        // 归档（及其被真删的子会话）不再保留任何完成提示；服务端回执会同步到其他设备。
+        for (const affectedKey of affected) {
+          unreadCompletedRemove(unreadKey(sessionNodeId, rootID, affectedKey));
+        }
+      }
       if (!archived) {
         // 只把这个会话放回主列表：归档时它的子会话已经被真删掉了，
         // 连后代一起恢复会凭空造出一批服务端不存在的行（它们早就没有正文了）。

@@ -201,6 +201,9 @@ func (h *HTTPHandler) handleSessionDelete(w http.ResponseWriter, r *http.Request
 		hub := h.AppContext.GetSessionStreamHub()
 		for _, dk := range deletedKeys {
 			hub.ClearSessionPending(dk, "")
+			// 删掉的会话不该再留完成提示：已出现的撤掉，还在跑的也不再入账。
+			hub.MarkCompletionRead(rootID, dk)
+			hub.SuppressCompletion(rootID, dk)
 		}
 	}
 	// 会话没了，任务里指向它的链接必须一并清掉，否则任务点进去是空白。
@@ -246,6 +249,15 @@ func (h *HTTPHandler) handleSessionArchive(w http.ResponseWriter, r *http.Reques
 		hub := h.AppContext.GetSessionStreamHub()
 		for _, dk := range out.DeletedKeys {
 			hub.ClearSessionPending(dk, "")
+			hub.MarkCompletionRead(rootID, dk)
+			hub.SuppressCompletion(rootID, dk)
+		}
+		// 归档本身不删会话，但它同样不该再有任何完成提示；取消归档时恢复。
+		if req.Archived {
+			hub.MarkCompletionRead(rootID, key)
+			hub.SuppressCompletion(rootID, key)
+		} else {
+			hub.UnsuppressCompletion(rootID, key)
 		}
 	}
 	if h.AppContext != nil {

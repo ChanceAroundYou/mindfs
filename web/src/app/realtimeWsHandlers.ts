@@ -410,6 +410,10 @@ export function createRealtimeWsHandlers(
               document.visibilityState === "visible" &&
               String(selectedSessionRef.current?.key || selectedSessionRef.current?.session_key || "") === sessionKey;
             if (!viewing) unreadCompletedAdd(unreadKey(nodeId, rootID, sessionKey));
+            if (viewing && !isChildSession && !isSilentTurn) {
+              // 正看着这条完成 = 已读；其他设备靠既有轮询收到回执后撤掉提示。
+              void sessionService.markCompletionRead(rootID, sessionKey, nodeId);
+            }
             setMultiProjectSessionPending(rootID, sessionKey, false);
             // 重锚定已并入这次收尾（handleSessionStreamDone 内部按 replay 目标判断），
             // 不再在这里单独猜一遍「此刻还在不在流」—— 那个时序代理在监听者里恒为

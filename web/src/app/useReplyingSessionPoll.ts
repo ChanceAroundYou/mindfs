@@ -26,7 +26,14 @@ import {
   pruneStreamActivity,
   streamActiveRecently,
 } from "../shared/streamActivity";
-import { unreadCompletedAdd, unreadKey } from "../shared/unreadCompleted";
+import {
+  unreadCompletedAdd,
+  unreadCompletedPrune,
+  unreadCompletedRemoveBefore,
+  unreadKey,
+} from "../shared/unreadCompleted";
+import { dismissNativeReplyNotification } from "../services/net/replyPoller";
+import { sessionService } from "../services/session";
 
 /** 跨节点回复状态轮询周期（固定 5s + visible-only）。 */
 const REMOTE_REPLY_POLL_MS = 5000;
@@ -141,6 +148,9 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
   // 不会变化，一条阻塞请求顶掉 5 条 5 秒轮询，过 relay 时也少占 4 次数据通道。
   // 一旦有会话在跑就切回 5 秒轮询 —— 跨节点的完成/蓝灯要及时。
   const waitUnsupportedRef = useRef<Set<string>>(new Set());
+  // 已读回执游标按节点分开：每个节点有自己的完成账本与 readSeq。首次为 0，
+  // 表示这次轮询要拉回最近 6 小时内所有已读回执（幂等地撤掉本地残留徽标）。
+  const completionReadCursorRef = useRef<Record<string, { seq: number; epoch: string }>>({});
   const replyRefreshInFlightRef = useRef(false);
 
   /**
@@ -157,6 +167,9 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     const okNodeIds = new Set<string>();
     const freshPending: Record<string, boolean> = {};
     const freshAwaiting: Record<string, boolean> = {};
+    // 其他设备读过的完成提示：在与「新增未读」同一帧里先撤掉，再按差分补新的，
+    // 这样「读后又有新完成」不会被旧回执误伤。
+    const freshReads: Array<{ nodeId: string; rootId: string; sessionKey: string; readAt: number }> = [];
     // 空闲态才用长轮询：有会话在跑时 5 秒轮询才能及时拿到跨节点的完成/蓝灯。
     const anyActive =
       Object.keys(multiProjectPendingRef.current).length > 0 ||
@@ -166,14 +179,20 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     const freshSubSessions = new Set<string>();
     await Promise.all(
       nodeIds.map(async (nid) => {
-        const plainURL = appPath("/api/replying-sessions", nid);
+        const plainURL = appPath(
+          `/api/replying-sessions?completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+          nid,
+        );
         const useWait = !anyActive && !waitUnsupportedRef.current.has(nid);
         try {
           let payload: any;
           if (useWait) {
             // 客户端 deadline 要比服务端 timeout（25s）长，否则 10s 的跨节点
             // deadline 会先把一条正常的长轮询掐掉。
-            const waitURL = appPath("/api/replying-sessions/wait?timeout=25", nid);
+            const waitURL = appPath(
+              `/api/replying-sessions/wait?timeout=25&completed_read_since=${completionReadCursorRef.current[nid]?.seq || 0}`,
+              nid,
+            );
             try {
               payload = await withNodeRetry(() => apiProtectedJSON<any>(waitURL, {}, 30000));
             } catch (error) {
@@ -205,6 +224,27 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
                 item?.awaiting_answer === true || item?.awaitingAnswer === true;
             }
           }
+          const readRows = Array.isArray(payload?.completedRead) ? payload.completedRead : [];
+          for (const row of readRows) {
+            const rootId = String(row?.rootId || row?.root_id || "");
+            const sessionKey = String(row?.sessionKey || row?.session_key || "");
+            const readAt = Date.parse(String(row?.readAt || ""));
+            if (rootId && sessionKey) freshReads.push({ nodeId: nid, rootId, sessionKey, readAt });
+          }
+          const readHeadSeq = Number(payload?.completedReadSeq);
+          const readHeadEpoch = String(payload?.completedReadEpoch || "");
+          if (readHeadEpoch) {
+            const previous = completionReadCursorRef.current[nid];
+            if (previous?.epoch && previous.epoch !== readHeadEpoch) {
+              // 节点重启过，旧游标作废；下一帧从 0 拉回新账本里的回执。
+              completionReadCursorRef.current[nid] = { seq: 0, epoch: readHeadEpoch };
+            } else {
+              const nextSeq = Number.isFinite(readHeadSeq)
+                ? Math.max(previous?.seq || 0, readHeadSeq)
+                : previous?.seq || 0;
+              completionReadCursorRef.current[nid] = { seq: nextSeq, epoch: readHeadEpoch };
+            }
+          }
           okNodeIds.add(nid);
         } catch (error) {
           console.warn("[multi-project-sessions] sidecar refresh failed", nid, error);
@@ -220,6 +260,16 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
     // 否则每轮轮询都会重锚一次，界面随活事件和重放来回跳。TTL 见 streamActivity.ts。
     const now = Date.now();
     pruneStreamActivity(now);
+    // 已读回执先于「新增未读」处理：另一台设备读过的提示要撤掉；同一帧里刚完成的
+    // 新提示会在下面重新标上，不会被旧回执吞掉。
+    for (const read of freshReads) {
+      // 另一台设备读过的提示要在本机撤掉；只撤回执时刻之前那次完成，
+      // 避免首次连上拉回的历史回执把刚到的同会话新完成一起吞掉。
+      unreadCompletedRemoveBefore(unreadKey(read.nodeId, read.rootId, read.sessionKey), read.readAt);
+      void dismissNativeReplyNotification(read.nodeId, read.rootId, read.sessionKey);
+    }
+    // 完成提示只保留 6 小时：轮询每帧修剪一次，过期项无需等用户再操作。
+    unreadCompletedPrune(now);
     const nextPending = retainRecentlyActivePending(
       previousPending,
       mergeReplyingStateByNode(multiProjectPendingRef.current, freshPending, okNodeIds),
@@ -275,7 +325,11 @@ export function useReplyingSessionPoll(params: UseReplyingSessionPollParams) {
       const visible = typeof document === "undefined" || document.visibilityState === "visible";
       for (const key of completed) {
         const { nodeId, rootId, sessionKey } = parseSessionScopeKey(key);
-        if (visible && selectedKey && selectedKey === sessionKey) continue;
+        if (visible && selectedKey && selectedKey === sessionKey) {
+          // 正在看的会话不需要徽标，但用户确实看到了完成；补一条已读回执给其他设备。
+          void sessionService.markCompletionRead(rootId, sessionKey, nodeId);
+          continue;
+        }
         unreadCompletedAdd(unreadKey(nodeId, rootId, sessionKey));
       }
     }

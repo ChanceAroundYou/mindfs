@@ -101,6 +101,9 @@ public class ReplyPollerService extends Service {
     private static final String PREF_VIEWING = "viewing";
     // 每节点一份「完成补发游标」（epoch␟seq）。每个节点是独立进程、独立账本，不能共用。
     private static final String PREF_COMPLETION_CURSOR_PREFIX = "completion_cursor_";
+    private static final String PREF_COMPLETION_READ_CURSOR_PREFIX = "completion_read_cursor_";
+    // 完成提示 6 小时后自动从通知栏消失，与服务端账本 TTL 一致。
+    private static final long COMPLETION_ALERT_TTL_MS = 6L * 60L * 60L * 1000L;
     private static final String E2EE_HEADER = "X-MindFS-E2EE";
     private static final String CLIENT_ID_HEADER = "X-MindFS-Client-ID";
     private static final String PROOF_HEADER = "X-MindFS-Proof";
@@ -155,6 +158,10 @@ public class ReplyPollerService extends Service {
     private final Map<String, Long> nodeLastSuccessAt = new ConcurrentHashMap<>();
     // 完成补发游标的内存副本（持久化在 SharedPreferences，键按节点分）。读多写少。
     private final Map<String, ReplyCompletionFeed.Cursor> completionCursors = new ConcurrentHashMap<>();
+    // 已读回执游标：另一台设备读过提醒后，靠它把撤销事件消费掉并撤掉本机通知。
+    private final Map<String, ReplyCompletionFeed.Cursor> completionReadCursors = new ConcurrentHashMap<>();
+    // 每个会话最近一次入账的完成 seq：旧回执不能撤掉之后才完成的新通知。
+    private final Map<String, Long> lastCompletionSeq = new ConcurrentHashMap<>();
     // 停服时主动 disconnect，别让阻塞中的等待请求拖住线程直到读超时。
     private final Set<HttpURLConnection> openConnections =
         Collections.synchronizedSet(new HashSet<HttpURLConnection>());
@@ -768,6 +775,9 @@ public class ReplyPollerService extends Service {
         final List<ReplyCompletionFeed.Completion> completions = new ArrayList<>();
         String completedEpoch = "";
         long completedSeq = 0L;
+        final List<ReplyCompletionFeed.ReadReceipt> completionReads = new ArrayList<>();
+        String completedReadEpoch = "";
+        long completedReadSeq = 0L;
         // 服务端带账本时才为真：老服务端没有完成补发能力，只能退回边沿检测。
         boolean hasFeed = false;
     }
@@ -804,6 +814,16 @@ public class ReplyPollerService extends Service {
         return urlString + (urlString.contains("?") ? "&" : "?") + "completed_since=" + cursor.seq;
     }
 
+    // 已读回执与完成补发共用同一次轮询。未播种时也带 0：新装/重装客户端要拉回
+    // 最近 6 小时内的回执，把本地可能残留的旧提醒清掉。
+    private static String withCompletedReadSince(String urlString, ReplyCompletionFeed.Cursor cursor) {
+        long seq = cursor == null ? 0L : Math.max(0L, cursor.seq);
+        if (urlString.matches(".*[?&]completed_read_since=.*")) {
+            return urlString;
+        }
+        return urlString + (urlString.contains("?") ? "&" : "?") + "completed_read_since=" + seq;
+    }
+
     private ReplyCompletionFeed.Cursor completionCursor(NodeTarget target) {
         String key = diagnosticKey(target);
         ReplyCompletionFeed.Cursor cached = completionCursors.get(key);
@@ -825,6 +845,29 @@ public class ReplyPollerService extends Service {
         completionCursors.put(key, cursor);
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putString(PREF_COMPLETION_CURSOR_PREFIX + key, cursor.encode()).apply();
+    }
+
+    private ReplyCompletionFeed.Cursor completionReadCursor(NodeTarget target) {
+        String key = diagnosticKey(target);
+        ReplyCompletionFeed.Cursor cached = completionReadCursors.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        ReplyCompletionFeed.Cursor loaded = ReplyCompletionFeed.Cursor.decode(
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getString(PREF_COMPLETION_READ_CURSOR_PREFIX + key, ""));
+        completionReadCursors.put(key, loaded);
+        return loaded;
+    }
+
+    private void saveCompletionReadCursor(NodeTarget target, ReplyCompletionFeed.Cursor cursor) {
+        if (cursor == null) {
+            return;
+        }
+        String key = diagnosticKey(target);
+        completionReadCursors.put(key, cursor);
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PREF_COMPLETION_READ_CURSOR_PREFIX + key, cursor.encode()).apply();
     }
 
     // Retry-After 只按「秒数」解析（服务端发的就是 3）。HTTP-date 形态解析不了时回落默认，
@@ -948,7 +991,9 @@ public class ReplyPollerService extends Service {
     // 一次长轮询。返回 200（新快照）/304（未变）/404/405（端点不存在）；其他状态码抛异常走失败路径。
     private WaitResult fetchWait(NodeTarget target, String etag, ReplyCompletionFeed.Cursor cursor) throws Exception {
         HttpURLConnection conn = openConnection(target,
-            withCompletedSince(withWaitTimeout(target.waitUrl), cursor));
+            withCompletedReadSince(
+                withCompletedSince(withWaitTimeout(target.waitUrl), cursor),
+                completionReadCursor(target)));
         try {
             // 服务端最多等 timeout，客户端晚 10s 才判超时，避免把正常的空等当成失败。
             conn.setReadTimeout(WAIT_READ_TIMEOUT_MS);
@@ -989,7 +1034,8 @@ public class ReplyPollerService extends Service {
 
     private ParsedSnapshot fetchReplyingSessions(NodeTarget target) throws Exception {
         ReplyCompletionFeed.Cursor cursor = completionCursor(target);
-        HttpURLConnection conn = openConnection(target, withCompletedSince(target.url, cursor));
+        HttpURLConnection conn = openConnection(target,
+            withCompletedReadSince(withCompletedSince(target.url, cursor), completionReadCursor(target)));
         try {
             int status = conn.getResponseCode();
             InputStream stream = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
@@ -1061,7 +1107,24 @@ public class ReplyPollerService extends Service {
                     item.optBoolean("subSession", false),
                     item.optBoolean("silent", false),
                     item.optBoolean("taskSession", false),
-                    item.optString("kind", "")));
+                    item.optString("kind", ""),
+                    item.optBoolean("read", false)));
+            }
+        }
+        snapshot.completedReadEpoch = safe(root.optString("completedReadEpoch", ""));
+        snapshot.completedReadSeq = Math.max(0L, root.optLong("completedReadSeq", 0L));
+        JSONArray completedRead = root.optJSONArray("completedRead");
+        if (completedRead != null) {
+            for (int i = 0; i < completedRead.length(); i++) {
+                JSONObject item = completedRead.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                snapshot.completionReads.add(new ReplyCompletionFeed.ReadReceipt(
+                    item.optLong("seq", 0L),
+                    item.optLong("completionSeq", 0L),
+                    item.optString("rootId", ""),
+                    item.optString("sessionKey", "")));
             }
         }
         return snapshot;
@@ -1199,6 +1262,10 @@ public class ReplyPollerService extends Service {
             } else {
                 applyCompletionFeedLocked(target, snapshot);
             }
+            // 其他设备读过的提醒要在这一帧撤掉；与完成补发同一次轮询，不新增通道。
+            if (snapshot != null) {
+                applyCompletionReadsLocked(target, snapshot);
+            }
 
             // 2. awaiting 生命周期：只看新鲜的合并视图（不可信节点的会话不提醒）。
             //    planner 的键是 nodeId␟rootId，复合后与 Entry.key() 一致。
@@ -1248,6 +1315,12 @@ public class ReplyPollerService extends Service {
     // 只能在 applyLock 内调用。把服务端账本里「本机还没消费的完成」变成提醒。
     // 游标按节点持久化：每个节点是独立进程、独立账本，epoch/seq 不能混用。
     private void applyCompletionFeedLocked(NodeTarget target, ParsedSnapshot snapshot) {
+        // 先记下每个会话的最新完成 seq：已读回执若指向更旧的一次完成，
+        // 就不能撤掉之后才贴出的新通知。
+        for (ReplyCompletionFeed.Completion completion : snapshot.completions) {
+            lastCompletionSeq.merge(completionKey(target.id, completion.rootId, completion.sessionKey),
+                completion.seq, Math::max);
+        }
         ReplyCompletionFeed.Cursor cursor = completionCursor(target);
         ReplyCompletionFeed.Decision decision = ReplyCompletionFeed.decide(
             cursor, snapshot.completedEpoch, snapshot.completedSeq, snapshot.completions);
@@ -1273,6 +1346,31 @@ public class ReplyPollerService extends Service {
         if (!decision.next.sameAs(cursor)) {
             saveCompletionCursor(target, decision.next);
         }
+    }
+
+    // 已读回执：设备 A 上读过提醒后，服务端把回执放进同一次轮询响应；
+    // 这里据此撤掉本机通知，不额外增加任何轮询或推送通道。
+    private void applyCompletionReadsLocked(NodeTarget target, ParsedSnapshot snapshot) {
+        ReplyCompletionFeed.Cursor current = completionReadCursor(target);
+        ReplyCompletionFeed.ReadDecision decision = ReplyCompletionFeed.decideReads(
+            current, snapshot.completedReadEpoch, snapshot.completedReadSeq, snapshot.completionReads);
+        for (ReplyCompletionFeed.ReadReceipt receipt : decision.dismissals) {
+            Long last = lastCompletionSeq.get(completionKey(target.id, receipt.rootId, receipt.sessionKey));
+            if (last != null && receipt.completionSeq < last) {
+                continue;
+            }
+            int id = notificationIdFor(target.id, receipt.rootId, receipt.sessionKey);
+            notificationManager.cancel(id);
+            alertNotifications.remove(id);
+            notificationSignatures.remove(id);
+        }
+        if (!decision.next.sameAs(current)) {
+            saveCompletionReadCursor(target, decision.next);
+        }
+    }
+
+    private static String completionKey(String nodeId, String rootId, String sessionKey) {
+        return safe(nodeId) + "\u001f" + safe(rootId) + "\u001f" + safe(sessionKey);
     }
 
     // 304：快照内容没变，但这也是「节点还活着」的证据 —— 原样回填一次，刷新新鲜度。
@@ -1605,6 +1703,10 @@ public class ReplyPollerService extends Service {
         if (!TextUtils.isEmpty(text)) b.setTicker(text);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             b.setSound(replyAlertSoundUri(this));
+        }
+        if ("done".equals(kind) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // 完成提示 6 小时后自动从通知栏消失（等待回答类提醒不设，仍需用户处理）。
+            b.setTimeoutAfter(COMPLETION_ALERT_TTL_MS);
         }
         notificationManager.notify(id, b.build());
     }

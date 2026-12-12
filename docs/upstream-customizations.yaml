@@ -10144,11 +10144,11 @@ groups:
 
   # ── 子任务完成静默 + 安卓后台完成补发（服务端完成账本） ──────────────
   - id: G-MX
-    title: 子会话完成不再提醒；安卓后台提醒改为服务端完成账本补发 + 前台服务存活性修复
+    title: 子会话完成不再提醒；安卓后台提醒改为服务端完成账本补发 + 前台服务存活性修复；完成提醒跨设备已读回执 + 6 小时自动过期 + 归档/删除抑制
     kind: fix
-    symptom: "用户 2026-11-19 报告两件事：① 子任务（Claude Code Task 子代理 / 看板节点 attach 出来的子会话）跑完也会弹提醒，一次对话里响个不停 —— 父会话那一轮明明还在跑；② 安卓 App 后台时间一长就完全没有提醒，v0.5.5-1120（已换 specialUse 前台服务）装完仍然复现。第二件的根因有两层：（a）完成判定是纯客户端边沿检测（上一帧 replying=true、这一帧消失），手机在后台被冻结/被 ROM 清掉进程的那段时间里跑完的回合，客户端从头到尾没看见过 —— 醒来后 pending 表里根本没有这条，也就永远补不出来；（b）存活链本身断着：`ACTION_CONFIGURE` 返回 START_NOT_STICKY，而切后台时最后送达的命令恰好就是它（MainActivity.onStop → configure），等于在最需要自动重启的时刻把它关掉；15 分钟兜底闹钟用 `PendingIntent.getService`，Android 8+ 后台根本起不来服务（唯一需要它的场景 100% 失效）；没有 onTaskRemoved；`configure()` 在 running=false 时只写配置不建循环（半死服务永不自愈）；onStop 路径上 `startForegroundService`/`startService` 未捕获异常，抛出去就是进程崩溃、连轮询一起带走。第三层（2026-11-19 晚，1121 装后仍复现）：兜底唤醒用的是 inexact 的 `setAndAllowWhileIdle`，在 ROM 省电模式里被无限推迟 —— nginx 8 小时日志里原生 `/wait`（Dalvik UA）与 WebView 轮询**在同一分钟一起消失、一起恢复**（六段静默 110 / 63 / 158 / 54 / 22 分钟，每段都以「用户打开 App」结束），没有一分钟是「App 在后台且原生轮询还活着」，15 分钟一次的闹钟一次都没响；同时完成账本在本机还是旧进程（`/proc/<pid>/exe` 已 deleted，`/api/replying-sessions` 没有 `completedEpoch`），补发也没有生效。"
-    why: "必须保留：① 子会话标记在**唯一源头**置位 —— `SetPendingReply` 的所有调用点都是 `OnSubAgentAttached`，因此该处直接写 `state.SubSession = true`，一路带到 `/api/replying-sessions` 载荷（`subSession`）、Web Push（`shouldNotifySessionDone` 直接不推）、完成账本行；客户端据此只跳提醒、照样标未读。② 完成账本（`stream_hub_completions.go`）：进程内单调 `seq` + `epoch`（进程身份，重启即变），256 条 / 24h 环形缓冲；`EndSessionTurn` 在 pending 回合闸门之后、清 pending 之前写一条（`RootID` 为空的弃掉 —— 那种回合从没在列表里出现过，记进去只会补出一条没有项目名的空提醒）；`/api/replying-sessions` 与 `/wait` 共用同一份 `replyingPayload`，`completed_since=<seq>` 带游标才回 `completed[]`，不带只回 `completedSeq/completedEpoch`（新装客户端不该被历史完成刷屏）；长轮询额外用 `HasCompletionsSince(since)` 提前唤醒 —— 子会话完成完全可能不改变形状指纹，只靠签名会一直等到超时。③ 客户端 `ReplyCompletionFeed`（纯 JVM 类，8 条 JUnit 用例）：未播种/epoch 变化/head 回退一律静默重播种，只在 `base.seq < seq <= head` 区间发提醒、跳过 `subSession`、一次最多补最新 8 条（防倒灌刷屏），游标按节点持久化；老服务端没有 `completedEpoch` 时自动退回边沿检测（`hasFeed` 判定）。④ 存活链：CONFIGURE 返回 START_STICKY；`onTaskRemoved` 把兜底闹钟提前到 1 分钟；兜底唤醒改走广播接收器 `ReplyPollerWatchdogReceiver`（它可以申请前台服务，`PendingIntent.getService` 不行），每次先排下一次再尝试拉起，失败只记日志；`configure()` 在 running=true 时补 `ensureNodeLoops()`；MainActivity 与插件侧的所有服务启动统一包 try/catch。⑤ 网页侧同一语义：`alertableCompletedKeys` 把子会话从「该响提示音」里剔掉（未读徽标照标），`carrySubSessionKeys` 跨帧保留子会话标记 —— 完成是靠「从 pending 表消失」差分出来的，判完成那一帧已经读不到 `subSession` 字段，不跨帧就永远命中不了。⑥ 兜底唤醒从 `setAndAllowWhileIdle`（inexact）改为精确闹钟 `setExactAndAllowWhileIdle`（**不用** `setAlarmClock`：后者会被系统当成「用户设的闹钟」，状态栏常驻闹钟图标，用户明确不要；前者的代价只是 Doze 深度睡眠下约 9 分钟限频，而本 App 在电池优化豁免名单里，那条限频不生效）；它和 `setExact*` 一样受 `SCHEDULE_EXACT_ALARM` 约束（Android 12+ / targetSdk>=31），因此 manifest 补声明该权限，`canScheduleExactAlarms()` 为假时退回 inexact 并在诊断串报「精确闹钟=未授权」，收到 `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`（授予时系统会删掉先前排不上的闹钟）时重排；间隔 15 分钟 → 3 分钟（`WATCHDOG_INTERVAL_MS`），接收器直接取同一个常量，不再写字面量；`onTaskRemoved` 提前到 10 秒；以 以精确闹钟送达的广播本身带「允许启动前台服务」豁免。为了能证明闹钟真的响了，`ACTION_WATCHDOG` 分支写 `PREF_LAST_WAKE`，诊断串增加「巡检=每 3 分钟 · 最近唤醒=…」—— 时间戳不前进即说明 ROM 直接 force-stop 并取消了闹钟，那时唯一的出路是厂商白名单（自启动 / 后台无限制 / 锁定后台），不是继续改代码。"
-    boundary: "不做 FCM/APNs，不引入服务端主动推送新通道（只扩既有长轮询载荷）；账本是**进程内**的，进程重启即丢（客户端按 epoch 静默重播种，宁可少补也不弹旧提醒），不落库、不做多节点共享；不做「每条完成都必达」的承诺 —— 客户端一次最多补 8 条、超过 24h 或 256 条的旧完成不再补；不改 Router/看板执行语义，不改 `router.mode`；不动前台 WS 的 `parent_session_key` 判定（网页实时路径本来就是对的，这次只是把轮询路径对齐）；不解决「进程被 ROM 杀死后再也起不来」这一物理限制 —— 2026-11-19 起兜底闹钟改为 `setExactAndAllowWhileIdle`（3 分钟、不占状态栏），但 ROM 若把 App **force-stop**（划卡后「清理全部」/省电策略）系统会把闹钟一起取消；这一点可从诊断串的「最近唤醒」时间戳是否前进直接判断，处理方式是厂商白名单（自启动 / 后台无限制 / 锁定后台）而不是再改代码；启动前台服务被拒时只记日志，等下一次闹钟/开机/用户打开 App。另：JUnit 用例（`ReplyCompletionFeedTest` / `ReplyStateMergerTest`）不列在 tests —— check-upstream 只认 `*_test.go` 或 web 运行器 glob，改为在 anchors 里钉类名，由 `make test-android` 执行。**⑫ 2026-11-20 真机实测补口（用户「缺口可以加上」）**：ColorOS 的进程冻结与闹钟推迟在 AOSP 电池优化豁免之外 —— 实测该机 deviceidle 白名单已放行、standby bucket=EXEMPTED、`RUN_ANY_IN_BACKGROUND=allow`、前台服务在跑，切后台约 2 分钟后 `cgroup.freeze=1`、CPU tick 归零、长轮询读超时永不触发，闹钟 `adjustment=+2d23h`；用户在「电池 → 应用耗电管理 → MindFS → 允许后台运行」放行后，同一实验 25 分钟（含 15 分钟熄屏）`freeze` 恒 0、`/wait` 约 5 秒一发、watchdog 每 3 分钟真唤醒，且后台期间真实弹出过完成提醒。该名单没有任何公开 API 可读可写，只能把用户送到页面：插件新增 `openAppBatterySettings`，依次尝试 ColorOS 的 `com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerConsumptionActivity` → `ACTION_APPLICATION_DETAILS_SETTINGS`（带包名）→ `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`，回包带实际打开的页面标识；关于弹窗新增「系统电池设置」按钮，**不绑 AOSP 豁免状态**（出问题的那台机器恰恰是已豁免的），未升级的老 APK 上该方法不存在时降级为文案提示。"
+    symptom: "用户 2026-11-19 报告两件事：① 子任务（Claude Code Task 子代理 / 看板节点 attach 出来的子会话）跑完也会弹提醒，一次对话里响个不停 —— 父会话那一轮明明还在跑；② 安卓 App 后台时间一长就完全没有提醒，v0.5.5-1120（已换 specialUse 前台服务）装完仍然复现。第二件的根因有两层：（a）完成判定是纯客户端边沿检测（上一帧 replying=true、这一帧消失），手机在后台被冻结/被 ROM 清掉进程的那段时间里跑完的回合，客户端从头到尾没看见过 —— 醒来后 pending 表里根本没有这条，也就永远补不出来；（b）存活链本身断着：`ACTION_CONFIGURE` 返回 START_NOT_STICKY，而切后台时最后送达的命令恰好就是它（MainActivity.onStop → configure），等于在最需要自动重启的时刻把它关掉；15 分钟兜底闹钟用 `PendingIntent.getService`，Android 8+ 后台根本起不来服务（唯一需要它的场景 100% 失效）；没有 onTaskRemoved；`configure()` 在 running=false 时只写配置不建循环（半死服务永不自愈）；onStop 路径上 `startForegroundService`/`startService` 未捕获异常，抛出去就是进程崩溃、连轮询一起带走。第三层（2026-11-19 晚，1121 装后仍复现）：兜底唤醒用的是 inexact 的 `setAndAllowWhileIdle`，在 ROM 省电模式里被无限推迟 —— nginx 8 小时日志里原生 `/wait`（Dalvik UA）与 WebView 轮询**在同一分钟一起消失、一起恢复**（六段静默 110 / 63 / 158 / 54 / 22 分钟，每段都以「用户打开 App」结束），没有一分钟是「App 在后台且原生轮询还活着」，15 分钟一次的闹钟一次都没响；同时完成账本在本机还是旧进程（`/proc/<pid>/exe` 已 deleted，`/api/replying-sessions` 没有 `completedEpoch`），补发也没有生效。用户 2026-12-12 追加三项：③ 已归档/删除的会话仍会留下完成提示；④ 完成提示没有自动消失机制，几天前的完成还挂在列表与通知栏；⑤ 在一台设备上看过某条完成提示后，其他设备的同一条提示仍不消失。"
+    why: "必须保留：① 子会话标记在**唯一源头**置位 —— `SetPendingReply` 的所有调用点都是 `OnSubAgentAttached`，因此该处直接写 `state.SubSession = true`，一路带到 `/api/replying-sessions` 载荷（`subSession`）、Web Push（`shouldNotifySessionDone` 直接不推）、完成账本行；客户端据此只跳提醒、照样标未读。② 完成账本（`stream_hub_completions.go`）：进程内单调 `seq` + `epoch`（进程身份，重启即变），256 条 / 24h 环形缓冲；`EndSessionTurn` 在 pending 回合闸门之后、清 pending 之前写一条（`RootID` 为空的弃掉 —— 那种回合从没在列表里出现过，记进去只会补出一条没有项目名的空提醒）；`/api/replying-sessions` 与 `/wait` 共用同一份 `replyingPayload`，`completed_since=<seq>` 带游标才回 `completed[]`，不带只回 `completedSeq/completedEpoch`（新装客户端不该被历史完成刷屏）；长轮询额外用 `HasCompletionsSince(since)` 提前唤醒 —— 子会话完成完全可能不改变形状指纹，只靠签名会一直等到超时。③ 客户端 `ReplyCompletionFeed`（纯 JVM 类，8 条 JUnit 用例）：未播种/epoch 变化/head 回退一律静默重播种，只在 `base.seq < seq <= head` 区间发提醒、跳过 `subSession`、一次最多补最新 8 条（防倒灌刷屏），游标按节点持久化；老服务端没有 `completedEpoch` 时自动退回边沿检测（`hasFeed` 判定）。④ 存活链：CONFIGURE 返回 START_STICKY；`onTaskRemoved` 把兜底闹钟提前到 1 分钟；兜底唤醒改走广播接收器 `ReplyPollerWatchdogReceiver`（它可以申请前台服务，`PendingIntent.getService` 不行），每次先排下一次再尝试拉起，失败只记日志；`configure()` 在 running=true 时补 `ensureNodeLoops()`；MainActivity 与插件侧的所有服务启动统一包 try/catch。⑤ 网页侧同一语义：`alertableCompletedKeys` 把子会话从「该响提示音」里剔掉（未读徽标照标），`carrySubSessionKeys` 跨帧保留子会话标记 —— 完成是靠「从 pending 表消失」差分出来的，判完成那一帧已经读不到 `subSession` 字段，不跨帧就永远命中不了。⑥ 兜底唤醒从 `setAndAllowWhileIdle`（inexact）改为精确闹钟 `setExactAndAllowWhileIdle`（**不用** `setAlarmClock`：后者会被系统当成「用户设的闹钟」，状态栏常驻闹钟图标，用户明确不要；前者的代价只是 Doze 深度睡眠下约 9 分钟限频，而本 App 在电池优化豁免名单里，那条限频不生效）；它和 `setExact*` 一样受 `SCHEDULE_EXACT_ALARM` 约束（Android 12+ / targetSdk>=31），因此 manifest 补声明该权限，`canScheduleExactAlarms()` 为假时退回 inexact 并在诊断串报「精确闹钟=未授权」，收到 `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`（授予时系统会删掉先前排不上的闹钟）时重排；间隔 15 分钟 → 3 分钟（`WATCHDOG_INTERVAL_MS`），接收器直接取同一个常量，不再写字面量；`onTaskRemoved` 提前到 10 秒；以 以精确闹钟送达的广播本身带「允许启动前台服务」豁免。为了能证明闹钟真的响了，`ACTION_WATCHDOG` 分支写 `PREF_LAST_WAKE`，诊断串增加「巡检=每 3 分钟 · 最近唤醒=…」—— 时间戳不前进即说明 ROM 直接 force-stop 并取消了闹钟，那时唯一的出路是厂商白名单（自启动 / 后台无限制 / 锁定后台），不是继续改代码。⑦ 已读回执是**第二本独立账本**（`readSeq` 单调，`CompletionRead{seq, completionSeq, rootId, sessionKey, readAt}`）：完成行的 seq 只能前进，读发生在完成之后，若原地把完成标成已读，已经越过该 seq 的设备永远收不到撤销；因此已读单独编号，完成行另带 `read:true` 供「补发时只推游标、不再弹」。回执搭既有轮询下发 —— `/api/replying-sessions` 与 `/wait` 共用 `completed_read_since=<readSeq>`，不带游标只回 `completedReadSeq/completedReadEpoch` 播种，**不新增任何轮询通道**；长轮询用 `HasCompletionReadsSince` 提前唤醒。⑧ 三个「看过了」入口都上报：点开会话（`useSessionSelection`，列表点击 / 深链恢复 / 看板跳转都汇聚到这里）、当前正看着该会话且它完成（`realtimeWsHandlers`）、轮询补发时它正被选中（`useReplyingSessionPoll`，此时不标徽标而是直接上报已读）；服务端入口 `POST /api/replying-sessions/completions/read` → `MarkCompletionRead`。归档/删除除 `MarkCompletionRead` 清掉现有提示外，还 `SuppressCompletion` 6 小时，堵住「归档后仍在跑的回合补出一条」的竞态；取消归档 `UnsuppressCompletion`。客户端在同一帧里**先撤已读回执、再加新徽标**，避免旧回执误撤新完成；安卓用 `lastCompletionSeq` 挡掉早于本地已见完成的迟到回执，并在补发时跳过 `read:true` 行。⑨ 6 小时 TTL 三处一致：服务端完成环 / 已读环 / 抑制表共用 `completionRingTTL`，Web 徽标 `mindfs.unreadCompleted.v3` 改存时间戳并每帧 `unreadCompletedPrune`，安卓 `postAlert` 对 `done` 通知 `setTimeoutAfter(6h)`；v2 数组按迁移时的 `Date.now()` 补齐时间戳，不丢当前未读。"
+    boundary: "不做 FCM/APNs，不引入服务端主动推送新通道（只扩既有长轮询载荷）；账本是**进程内**的，进程重启即丢（客户端按 epoch 静默重播种，宁可少补也不弹旧提醒），不落库、不做多节点共享；不做「每条完成都必达」的承诺 —— 客户端一次最多补 8 条、超过 24h 或 256 条的旧完成不再补；不改 Router/看板执行语义，不改 `router.mode`；不动前台 WS 的 `parent_session_key` 判定（网页实时路径本来就是对的，这次只是把轮询路径对齐）；不解决「进程被 ROM 杀死后再也起不来」这一物理限制 —— 2026-11-19 起兜底闹钟改为 `setExactAndAllowWhileIdle`（3 分钟、不占状态栏），但 ROM 若把 App **force-stop**（划卡后「清理全部」/省电策略）系统会把闹钟一起取消；这一点可从诊断串的「最近唤醒」时间戳是否前进直接判断，处理方式是厂商白名单（自启动 / 后台无限制 / 锁定后台）而不是再改代码；启动前台服务被拒时只记日志，等下一次闹钟/开机/用户打开 App。另：JUnit 用例（`ReplyCompletionFeedTest` / `ReplyStateMergerTest`）不列在 tests —— check-upstream 只认 `*_test.go` 或 web 运行器 glob，改为在 anchors 里钉类名，由 `make test-android` 执行。**⑫ 2026-11-20 真机实测补口（用户「缺口可以加上」）**：ColorOS 的进程冻结与闹钟推迟在 AOSP 电池优化豁免之外 —— 实测该机 deviceidle 白名单已放行、standby bucket=EXEMPTED、`RUN_ANY_IN_BACKGROUND=allow`、前台服务在跑，切后台约 2 分钟后 `cgroup.freeze=1`、CPU tick 归零、长轮询读超时永不触发，闹钟 `adjustment=+2d23h`；用户在「电池 → 应用耗电管理 → MindFS → 允许后台运行」放行后，同一实验 25 分钟（含 15 分钟熄屏）`freeze` 恒 0、`/wait` 约 5 秒一发、watchdog 每 3 分钟真唤醒，且后台期间真实弹出过完成提醒。该名单没有任何公开 API 可读可写，只能把用户送到页面：插件新增 `openAppBatterySettings`，依次尝试 ColorOS 的 `com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerConsumptionActivity` → `ACTION_APPLICATION_DETAILS_SETTINGS`（带包名）→ `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`，回包带实际打开的页面标识；关于弹窗新增「系统电池设置」按钮，**不绑 AOSP 豁免状态**（出问题的那台机器恰恰是已豁免的），未升级的老 APK 上该方法不存在时降级为文案提示。已读回执与抑制同样是进程内账本，不落库、不跨节点、不跨进程；进程重启按 epoch 重播种，不补历史已读；归档/删除抑制只保留 6 小时，更久之后同名会话重新出现不再抑制；只上报「这个会话的完成已看过」，不上报滚动位置、不做逐条消息已读；不为已读另开轮询，也不引入 FCM/APNs；6 小时是产品口径，不做用户可配。"
     files:
       - server/internal/api/stream_hub_types.go
       - server/internal/api/stream_hub_pending.go
@@ -10158,7 +10158,16 @@ groups:
       - server/internal/api/appcontext_notify.go
       - server/internal/api/http_sessions_list.go
       - server/internal/api/http_sessions_replying_wait.go
+      - server/internal/api/http_sessions_actions.go
+      - server/internal/api/http_sessions_completion_read.go
+      - server/internal/api/http_routes.go
       - web/src/app/useReplyingSessionPoll.ts
+      - web/src/app/realtimeWsHandlers.ts
+      - web/src/app/useSessionArchive.ts
+      - web/src/app/useSessionSelection.ts
+      - web/src/services/session/sessionApi.ts
+      - web/src/services/session/sessionService.ts
+      - web/src/shared/unreadCompleted.ts
       - web/src/shared/pendingCompletion.ts
       - web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java
       - web/android/app/src/main/java/com/mindfs/app/ReplyPollerWatchdogReceiver.java
@@ -10166,10 +10175,14 @@ groups:
       - web/android/app/src/main/java/com/mindfs/app/ReplyStateMerger.java
       - web/android/app/src/main/java/com/mindfs/app/ReplyPollerPlugin.java
       - web/android/app/src/main/java/com/mindfs/app/MainActivity.java
+      - web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java
       - web/android/app/src/main/AndroidManifest.xml
     tests:
       - server/internal/api/stream_hub_completions_test.go
+      - server/internal/api/stream_hub_completion_read_test.go
       - web/tests/pending-completion-sub-session.test.mjs
+      - web/tests/notification-sound-and-unread.test.mjs
+      - web/tests/completion-read-receipts.test.mjs
       - web/tests/apk-self-update.test.mjs
       - web/tests/conditional-request.test.mjs
     anchors:
@@ -10187,7 +10200,7 @@ groups:
       - 'web/src/app/useReplyingSessionPoll.ts:const alertable = alertableCompletedKeys(completed, subSessions);'
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:static Decision decide(Cursor current, String headEpoch, long headSeq, List<Completion> backlog) {'
-      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read) {'
       - 'web/android/app/src/test/java/com/mindfs/app/ReplyCompletionFeedTest.java:class ReplyCompletionFeedTest'
       - 'web/android/app/src/test/java/com/mindfs/app/ReplyStateMergerTest.java:public void subSessionFlagSurvivesIntoCompletedEntry()'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyStateMerger.java:boolean subSession = false;'
@@ -10215,6 +10228,31 @@ groups:
       - 'web/src/hooks/useTestNativeReplyAlert.ts:const openBatterySettings = useCallback(async () => {'
       - 'web/src/components/file/FileTreeAboutDialog.tsx:系统电池设置'
       - 'web/tests/android-background-poller-liveness.test.mjs:国产 ROM 的独立后台限制：一键跳到系统电池页并说明'
+      - 'server/internal/api/stream_hub_completions.go:func (r *completionRing) MarkRead(rootID, sessionKey string, now time.Time) int {'
+      - 'server/internal/api/stream_hub_completions.go:func (r *completionRing) ReadsSince(cursor uint64) ([]CompletionRead, uint64, string) {'
+      - 'server/internal/api/stream_hub_completions.go:completionSuppressTTL = 6 * time.Hour'
+      - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) MarkCompletionRead(rootID, sessionKey string) int {'
+      - 'server/internal/api/stream_hub_completions.go:func (h *StreamHub) SuppressCompletion(rootID, sessionKey string) {'
+      - 'server/internal/api/http_sessions_completion_read.go:func (h *HTTPHandler) handleCompletionRead(w http.ResponseWriter, r *http.Request) {'
+      - 'server/internal/api/http_sessions_actions.go:hub.MarkCompletionRead(rootID, dk)'
+      - 'server/internal/api/http_sessions_actions.go:hub.SuppressCompletion(rootID, dk)'
+      - 'server/internal/api/http_sessions_actions.go:hub.UnsuppressCompletion(rootID, key)'
+      - 'server/internal/api/http_sessions_list.go:resp["completedReadSeq"] = seq'
+      - 'server/internal/api/http_sessions_replying_wait.go:readSince'
+      - 'web/src/app/useReplyingSessionPoll.ts:completed_read_since='
+      - 'web/src/app/useReplyingSessionPoll.ts:unreadCompletedPrune(now)'
+      - 'web/src/app/useReplyingSessionPoll.ts:unreadCompletedRemoveBefore(unreadKey(read.nodeId, read.rootId, read.sessionKey), read.readAt);'
+      - 'web/src/shared/unreadCompleted.ts:export function unreadCompletedRemoveBefore(key: string, readAtMs: number) {'
+      - 'web/src/app/useReplyingSessionPoll.ts:void sessionService.markCompletionRead(rootId, sessionKey, nodeId);'
+      - 'web/src/app/useSessionSelection.ts:void sessionService.markCompletionRead(targetRoot, key, nextNode);'
+      - 'web/src/app/realtimeWsHandlers.ts:void sessionService.markCompletionRead(rootID, sessionKey, nodeId);'
+      - 'web/src/app/useSessionArchive.ts:unreadCompletedRemove(unreadKey(sessionNodeId, rootID, deletedKey));'
+      - 'web/src/shared/unreadCompleted.ts:export const UNREAD_COMPLETION_TTL_MS = 6 * 60 * 60 * 1000;'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:static ReadDecision decideReads(Cursor current, String headEpoch, long headSeq, List<ReadReceipt> backlog) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:COMPLETION_ALERT_TTL_MS = 6L * 60L * 60L * 1000L'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:private void applyCompletionReadsLocked('
+      - 'web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java:void remove(int id) {'
+      - 'web/tests/completion-read-receipts.test.mjs:已读回执搭现有轮询'
 
   # ── 审批收尾：末端 gate 禁定义 + 审批卡可读化 + 附言交给 Router ─────────
   - id: G-MY
@@ -12159,7 +12197,7 @@ groups:
       - 'web/src/app/realtimeWsHandlers.ts:const isSilentTurn = (payload as any)?.silent === true;'
       - 'web/src/app/useReplyingSessionPoll.ts:if (item?.subSession === true || item?.silent === true) {'
       - 'web/vite.config.ts:const title = payload.title || "提醒";'
-      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent) {'
+      - 'web/android/app/src/main/java/com/mindfs/app/ReplyCompletionFeed.java:if (completion.subSession || completion.silent || completion.read) {'
       - 'web/android/app/src/main/java/com/mindfs/app/ReplyPollerService.java:if (entry.subSession || entry.silent) {'
 
   - id: G-PB

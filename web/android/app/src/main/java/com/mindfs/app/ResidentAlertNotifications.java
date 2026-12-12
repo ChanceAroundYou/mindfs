@@ -55,6 +55,11 @@ final class ResidentAlertNotifications {
         return ids.isEmpty();
     }
 
+    /** 另一台设备读过这条提醒后，把它从常驻集合里摘掉。 */
+    void remove(int id) {
+        ids.remove(id);
+    }
+
     List<Integer> snapshot() {
         return new ArrayList<>(ids);
     }

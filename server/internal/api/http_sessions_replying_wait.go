@@ -68,6 +68,7 @@ func (h *HTTPHandler) handleReplyingSessionsWait(w http.ResponseWriter, r *http.
 	lastRefresh := start
 	// 完成账本游标（客户端上次消费到哪一条）。缺省 = 首次播种，不补发。
 	since, hasSince := parseCompletedSince(r.URL.Query().Get("completed_since"))
+	readSince, hasReadSince := parseCompletedSince(r.URL.Query().Get("completed_read_since"))
 
 	// 基线取自**请求到达时**的纯内存快照。两个签名都不碰 GetRoot/GetMeta，
 	// 所以每轮比对是常数级开销。
@@ -93,6 +94,12 @@ func (h *HTTPHandler) handleReplyingSessionsWait(w http.ResponseWriter, r *http.
 		// 条目本来就不在列表里），只靠形状指纹会一直等到超时，补发就晚了。
 		if hasSince && h.AppContext != nil {
 			if hub := h.AppContext.GetSessionStreamHub(); hub != nil && hub.HasCompletionsSince(since) {
+				break
+			}
+		}
+		// 已读回执同样可能不改变形状：其他设备撤掉的提醒要尽快送到。
+		if hasReadSince && h.AppContext != nil {
+			if hub := h.AppContext.GetSessionStreamHub(); hub != nil && hub.HasCompletionReadsSince(readSince) {
 				break
 			}
 		}
