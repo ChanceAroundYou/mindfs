@@ -23550,3 +23550,38 @@ groups:
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Request) {'
       - 'cli/cmd/agent_cli_task_unified_test.go:func TestCLITaskGetByNumberUsesUnifiedGateway(t *testing.T) {'
       - 'server/internal/api/http_local_agent_governance_test.go:func TestAgentTaskGatewayReplaysWebTaskList(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YQ
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-YR
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-YS
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+  - id: G-YT
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
