@@ -23651,7 +23651,6 @@ groups:
       - web/src/components/task/WorkflowOptionList.tsx
       - web/src/components/task/WorkflowSelector.tsx
       - cli/cmd/agent_cli_task.go
-      - internal/agentskills/skills/mindfs-tasks.md
     tests:
       - server/internal/kanban/workflow_selection_ref_test.go
       - server/internal/api/http_workflow_available_ref_test.go
