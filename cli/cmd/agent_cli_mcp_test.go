@@ -354,3 +354,54 @@ func TestMCPToolsetDispatchRequiresPrompt(t *testing.T) {
 		t.Fatalf("missing prompt must be isError: %v", replies[0])
 	}
 }
+
+func TestMCPToolsetSessionScheduleNodeRootTools(t *testing.T) {
+	var calls []string
+	var bodies []map[string]any
+	h := func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		bodies = append(bodies, body)
+		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}
+	client := newSessionTestClient(t, h, "")
+
+	input := mcpCall(1, "session_list", map[string]any{"node": "pc-wsl"}) +
+		mcpCall(2, "session_get", map[string]any{"session_id": "s1"}) +
+		mcpCall(3, "session_send", map[string]any{"session_id": "s1", "message": "hi"}) +
+		mcpCall(4, "schedule_list", map[string]any{}) +
+		mcpCall(5, "schedule_run", map[string]any{"schedule_id": "sch1"}) +
+		mcpCall(6, "node_list", map[string]any{}) +
+		mcpCall(7, "root_list", map[string]any{})
+	replies, err := runMCPToolset(t, client, input)
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	if len(replies) != 7 {
+		t.Fatalf("replies = %d, want 7: %v", len(replies), replies)
+	}
+	want := []string{
+		"GET /local/api/agent/sessions?node=pc-wsl&root=proj",
+		"GET /local/api/agent/sessions/s1?root=proj",
+		"POST /local/api/agent/sessions/s1/messages?root=proj",
+		"GET /local/api/agent/schedules?root=proj",
+		"POST /local/api/agent/schedules/sch1/run?root=proj",
+		"GET /local/api/agent/nodes?",
+		"GET /local/api/agent/roots?",
+	}
+	for i, w := range want {
+		if calls[i] != w {
+			t.Fatalf("call %d = %q, want %q", i, calls[i], w)
+		}
+	}
+	if bodies[2]["message"] != "hi" || bodies[2]["root_id"] != "proj" {
+		t.Fatalf("session_send body = %v", bodies[2])
+	}
+	sender, _ := bodies[2]["sender"].(map[string]any)
+	if sender == nil || sender["reply_mode"] != "async" {
+		t.Fatalf("session_send sender = %v", bodies[2]["sender"])
+	}
+}

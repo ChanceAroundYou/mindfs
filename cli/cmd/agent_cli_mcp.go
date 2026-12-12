@@ -130,6 +130,64 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			}),
 			Call: m.dispatchOnce,
 		},
+		{
+			Name:        "session_list",
+			Description: "列出本 root 的会话（key、标题、最近活动）。可选 node 过滤目标节点。",
+			InputSchema: mcpSchema(nil, map[string]any{
+				"node": mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.sessionList,
+		},
+		{
+			Name:        "session_get",
+			Description: "查看一个会话的详情。",
+			InputSchema: mcpSchema([]string{"session_id"}, map[string]any{
+				"session_id": mcpString("会话 key"),
+				"node":       mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.sessionGet,
+		},
+		{
+			Name:        "session_send",
+			Description: "向一个会话留言（异步投递，不等待回复）。",
+			InputSchema: mcpSchema([]string{"session_id", "message"}, map[string]any{
+				"session_id": mcpString("会话 key"),
+				"message":    mcpString("留言内容"),
+				"node":       mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.sessionSend,
+		},
+		{
+			Name:        "schedule_list",
+			Description: "列出定时任务。",
+			InputSchema: mcpSchema(nil, map[string]any{
+				"node": mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.scheduleList,
+		},
+		{
+			Name:        "schedule_run",
+			Description: "立即运行一个定时任务。",
+			InputSchema: mcpSchema([]string{"schedule_id"}, map[string]any{
+				"schedule_id": mcpString("定时任务 id"),
+				"node":        mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.scheduleRun,
+		},
+		{
+			Name:        "node_list",
+			Description: "列出节点表（在线态与角色）。",
+			InputSchema: mcpSchema(nil, nil),
+			Call:        m.nodeList,
+		},
+		{
+			Name:        "root_list",
+			Description: "列出项目根登记。可选 node 过滤。",
+			InputSchema: mcpSchema(nil, map[string]any{
+				"node": mcpString("目标节点，可选；不填或 local 表示本节点"),
+			}),
+			Call: m.rootList,
+		},
 	}
 }
 
@@ -370,4 +428,65 @@ func argBool(args map[string]any, key string) bool {
 	default:
 		return false
 	}
+}
+
+// session / schedule / node / root 工具是网关端点的薄映射，镜像各自 CLI 子命令
+// 打的确切 path/method/body（session_send 与 `mindfs session send` 同端点同 body）。
+
+func (m *mcpToolset) sessionList(ctx context.Context, args map[string]any) (any, error) {
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("sessions", "", node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) sessionGet(ctx context.Context, args map[string]any) (any, error) {
+	sessionID, err := mcpRequired(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("sessions", sessionID, node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {
+	sessionID, err := mcpRequired(args, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	message, err := mcpRequired(args, "message")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	body := map[string]any{
+		"root_id": root,
+		"message": message,
+		"sender":  map[string]any{"reply_mode": "async"},
+	}
+	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("sessions", sessionID+"/messages", node), rootQuery(root)), body)
+}
+
+func (m *mcpToolset) scheduleList(ctx context.Context, args map[string]any) (any, error) {
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodGet, withQuery(sessionGatewayPath("schedules", "", node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) scheduleRun(ctx context.Context, args map[string]any) (any, error) {
+	scheduleID, err := mcpRequired(args, "schedule_id")
+	if err != nil {
+		return nil, err
+	}
+	root, node := m.scope(args)
+	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("schedules", scheduleID+"/run", node), rootQuery(root)), nil)
+}
+
+func (m *mcpToolset) nodeList(ctx context.Context, args map[string]any) (any, error) {
+	return m.call(ctx, http.MethodGet, "/local/api/agent/nodes", nil)
+}
+
+func (m *mcpToolset) rootList(ctx context.Context, args map[string]any) (any, error) {
+	path := "/local/api/agent/roots"
+	if node := strings.TrimSpace(argString(args, "node")); node != "" && node != "local" {
+		path += "?node=" + url.QueryEscape(node)
+	}
+	return m.call(ctx, http.MethodGet, path, nil)
 }
