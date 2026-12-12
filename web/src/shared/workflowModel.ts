@@ -185,6 +185,13 @@ export function workflowExecutionRef(workflow: Pick<WorkflowMeta, "id" | "latest
   return String(workflow.latest_ref || "").trim() || workflow.id;
 }
 
+/** 执行引用里的 workflow id 部分（`<id>:vN` / `<id>:draft-rN` → `<id>`）。 */
+export function workflowRefId(ref: string): string {
+  const trimmed = String(ref || "").trim();
+  const index = trimmed.indexOf(":");
+  return index > 0 ? trimmed.slice(0, index) : trimmed;
+}
+
 /** Loop 的内部图；`params.graph` 是与后端 workflow_engine.go 约定的唯一持久化键。 */
 export function loopInnerGraph(node: WorkflowNodeDef | null | undefined): WorkflowGraph | undefined {
   const raw = node?.params?.graph;

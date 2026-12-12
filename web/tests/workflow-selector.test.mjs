@@ -9,7 +9,7 @@ import { test } from "vitest";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { WorkflowMenu, WorkflowSelector } from "../src/components/task/WorkflowSelector.tsx";
 import { WorkflowOptionList } from "../src/components/task/WorkflowOptionList.tsx";
-import { workflowExecutionRef } from "../src/shared/workflowModel.ts";
+import { workflowExecutionRef, workflowRefId } from "../src/shared/workflowModel.ts";
 import { zhCN } from "../src/i18n/locales/zh-CN.ts";
 import { enUS } from "../src/i18n/locales/en-US.ts";
 
@@ -220,6 +220,43 @@ test("workflowExecutionRef submits latest_ref and falls back to the bare id", ()
   assert.equal(workflowExecutionRef({ id: "wf-blank", latest_ref: "   " }), "wf-blank");
 });
 
+test("workflowRefId strips the version suffix", () => {
+  assert.equal(workflowRefId("wf-1:v3"), "wf-1");
+  assert.equal(workflowRefId("wf-1:draft-r4"), "wf-1");
+  assert.equal(workflowRefId("wf-1"), "wf-1");
+  assert.equal(workflowRefId(""), "");
+});
+
+test("WorkflowOptionList keeps the item selected when the latest ref advances", () => {
+  const renderItem = (latestRef) =>
+    render(
+      React.createElement(WorkflowOptionList, {
+        workflows: [
+          { id: "wf-1", name: "流程一", description: "", use_cases: [], tags: [], latest_ref: latestRef },
+        ],
+        // 旧选择仍是 v3；后端 latest_ref 已前进到 v4。
+        selected: "wf-1:v3",
+        onSelect: () => {},
+      }),
+    );
+  assert.match(renderItem("wf-1:v3"), /aria-checked="true"/);
+  assert.match(renderItem("wf-1:v4"), /aria-checked="true"/);
+  // 别的 workflow 不能被误标。
+  const other = render(
+    React.createElement(WorkflowOptionList, {
+      workflows: [
+        { id: "wf-1", name: "流程一", description: "", use_cases: [], tags: [], latest_ref: "wf-1:v4" },
+        { id: "wf-10", name: "流程十", description: "", use_cases: [], tags: [], latest_ref: "wf-10:v1" },
+      ],
+      selected: "wf-1:v3",
+      onSelect: () => {},
+    }),
+  );
+  const items = other.split("<button").slice(1);
+  assert.match(items.find((item) => item.includes("流程一")), /aria-checked="true"/);
+  assert.match(items.find((item) => item.includes("流程十")), /aria-checked="false"/);
+});
+
 test("WorkflowOptionList emits the execution reference, not the bare id", () => {
   const calls = [];
   const tree = WorkflowOptionList({
@@ -306,7 +343,7 @@ test("WorkflowSelector wires each mode to its action", () => {
 test("WorkflowSelector shows the picked workflow name with no version-id fallback", () => {
   const source = read("components/task/WorkflowSelector.tsx");
   // 选中态绑定可执行引用（workflowVersionId 现在存 ref），展示仍用名字。
-  assert.match(source, /setPicked\(\{\s*id,\s*name,\s*ref:\s*executionRef\s*\}\)/);
+  assert.match(source, /setPicked\(\{\s*name,\s*ref:\s*executionRef\s*\}\)/);
   assert.match(source, /picked && picked\.ref === versionId \? picked\.name : ""/);
   assert.match(source, /pickedName \|\| t\("task\.workflowChoice\.manual"\)/);
   assert.doesNotMatch(source, /\? picked\.name : versionId/);

@@ -1,6 +1,6 @@
 import type React from "react";
 import { useI18n } from "../../i18n/index";
-import { workflowExecutionRef, type WorkflowMeta } from "../../shared/workflowModel";
+import { workflowExecutionRef, workflowRefId, type WorkflowMeta } from "../../shared/workflowModel";
 import { useWorkflowPicker } from "./useWorkflowPicker";
 
 export type WorkflowOptionListProps = {
@@ -15,9 +15,11 @@ export function WorkflowOptionList({ workflows, selected, onSelect }: WorkflowOp
   return (
     <div role="list" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
       {workflows.map((workflow) => {
-        // 选中态存的是执行引用（`<id>:vN` / `<id>:draft-rN`）；兼容只有裸 id 的旧状态。
+        // 选中态存的是执行引用（`<id>:vN` / `<id>:draft-rN`）。精确引用命中就标；
+        // 后端 latest_ref 前进后（v3 → v4）仍按 workflow id 保持选中，不能因版本
+        // 后缀不同就丢失标记。
         const executionRef = workflowExecutionRef(workflow);
-        const active = executionRef === selected || workflow.id === selected;
+        const active = executionRef === selected || workflowRefId(selected) === workflow.id;
         return (
           <button
             key={workflow.id}

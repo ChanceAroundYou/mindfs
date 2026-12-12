@@ -28,7 +28,7 @@ export function WorkflowSelector({ choice, versionId, onChange }: WorkflowSelect
   const { triggerRef, menuRef, menuStyle, open, setOpen } = useWorkflowSelectorMenu(manualOpen);
   // 选中身份是 workflow id，但提交给后端的是可执行引用（`<id>:vN` / `<id>:draft-rN`）。
   // 名字只在引用仍对得上时回显，避免外部改写后展示过期选择。
-  const [picked, setPicked] = useState<{ id: string; name: string; ref: string } | null>(null);
+  const [picked, setPicked] = useState<{ name: string; ref: string } | null>(null);
 
   const pickedName = picked && picked.ref === versionId ? picked.name : "";
   const triggerLabel =
@@ -80,7 +80,7 @@ export function WorkflowSelector({ choice, versionId, onChange }: WorkflowSelect
                 }}
                 onPickManual={() => setManualOpen((value) => !value)}
                 onPickWorkflow={(id, name, executionRef) => {
-                  setPicked({ id, name, ref: executionRef });
+                  setPicked({ name, ref: executionRef });
                   onChange("specified", executionRef);
                   close();
                 }}
