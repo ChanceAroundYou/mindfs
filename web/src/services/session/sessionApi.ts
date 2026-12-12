@@ -316,6 +316,27 @@ export async function deleteSession(rootId: string, sessionKey: string, nodeId?:
   }
 }
 
+/**
+ * 上报一条「完成提示已读」。其他设备通过既有的 /api/replying-sessions 轮询收到回执
+ * 并撤掉提示，不需要额外轮询；失败不抛给调用方（已读是尽力而为）。
+ */
+export async function markCompletionRead(rootId: string, sessionKey: string, nodeId?: string): Promise<void> {
+  try {
+    nodeId = nodeId || getRootNodeId(rootId);
+    const params = new URLSearchParams({ root: rootId });
+    await protectedFetch(
+      appURL("/api/replying-sessions/completions/read", params, nodeId),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ root_id: rootId, session_key: sessionKey }),
+      },
+    );
+  } catch (err) {
+    console.debug("[Session] Failed to report completion read:", err);
+  }
+}
+
 export async function renameSession(
   rootId: string,
   sessionKey: string,

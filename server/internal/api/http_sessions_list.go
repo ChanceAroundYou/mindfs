@@ -181,13 +181,40 @@ func (h *HTTPHandler) replyingPayload(r *http.Request, items []ReplyingSessionSt
 		seq, epoch := hub.CompletionHead()
 		resp["completedSeq"] = seq
 		resp["completedEpoch"] = epoch
-		return resp
+	} else {
+		completed, seq, epoch := hub.CompletionsSince(since)
+		resp["completed"] = h.replyingCompletionsPayload(r, completed)
+		resp["completedSeq"] = seq
+		resp["completedEpoch"] = epoch
 	}
-	completed, seq, epoch := hub.CompletionsSince(since)
-	resp["completed"] = h.replyingCompletionsPayload(r, completed)
-	resp["completedSeq"] = seq
-	resp["completedEpoch"] = epoch
+	// 已读回执与完成补发共用同一次轮询：设备 A 看过提醒后，其他设备在下一帧
+	// 收到对应回执并撤掉提示，不需要额外开一条轮询。
+	readSince, hasReadSince := parseCompletedSince(r.URL.Query().Get("completed_read_since"))
+	if !hasReadSince {
+		seq, epoch := hub.CompletionReadHead()
+		resp["completedReadSeq"] = seq
+		resp["completedReadEpoch"] = epoch
+	} else {
+		reads, seq, epoch := hub.CompletionReadsSince(readSince)
+		resp["completedRead"] = completionReadsPayload(reads)
+		resp["completedReadSeq"] = seq
+		resp["completedReadEpoch"] = epoch
+	}
 	return resp
+}
+
+func completionReadsPayload(items []CompletionRead) []map[string]any {
+	payload := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		payload = append(payload, map[string]any{
+			"seq":           item.Seq,
+			"completionSeq": item.CompletionSeq,
+			"rootId":        item.RootID,
+			"sessionKey":    item.SessionKey,
+			"readAt":        item.ReadAt,
+		})
+	}
+	return payload
 }
 
 // parseCompletedSince 解析客户端的消费游标。缺省/非法一律按「没有游标」处理 ——
@@ -245,6 +272,10 @@ func (h *HTTPHandler) replyingCompletionsPayload(r *http.Request, items []Sessio
 		if item.Silent {
 			// 任务内部步骤的回合（工作流节点）：客户端只推进状态，不弹完成提醒。
 			payloadItem["silent"] = true
+		}
+		if item.Read {
+			// 已被某台设备看过：离线客户端补发时只推进游标，不再弹提醒。
+			payloadItem["read"] = true
 		}
 		payload = append(payload, payloadItem)
 	}

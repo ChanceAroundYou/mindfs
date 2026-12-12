@@ -15,6 +15,7 @@ import {
   getToolCall,
   importExternalSession,
   importExternalSessionsBatch,
+  markCompletionRead,
   removeSessionRelatedFile,
   renameSession,
   searchSessions,
@@ -360,6 +361,10 @@ class SessionService {
 
   async deleteSession(rootId: string, sessionKey: string, nodeId?: string): Promise<boolean> {
     return deleteSession(rootId, sessionKey, nodeId);
+  }
+
+  async markCompletionRead(rootId: string, sessionKey: string, nodeId?: string): Promise<void> {
+    return markCompletionRead(rootId, sessionKey, nodeId);
   }
 
   async renameSession(

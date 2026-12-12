@@ -88,9 +88,17 @@ final class ReplyCompletionFeed {
         final boolean silent;
         /** "task" = 看板任务终态；空 = 普通会话回合。 */
         final String kind;
+        /** 已在某台设备上读过：离线补发时只推进游标，不再弹提醒。 */
+        final boolean read;
 
         Completion(long seq, String rootId, String rootTitle, String sessionKey, String sessionTitle,
                    String summary, boolean subSession, boolean silent, boolean taskSession, String kind) {
+            this(seq, rootId, rootTitle, sessionKey, sessionTitle, summary, subSession, silent, taskSession, kind, false);
+        }
+
+        Completion(long seq, String rootId, String rootTitle, String sessionKey, String sessionTitle,
+                   String summary, boolean subSession, boolean silent, boolean taskSession, String kind,
+                   boolean read) {
             this.seq = seq;
             this.rootId = safe(rootId);
             this.rootTitle = safe(rootTitle);
@@ -101,7 +109,31 @@ final class ReplyCompletionFeed {
             this.silent = silent;
             this.taskSession = taskSession;
             this.kind = safe(kind);
+            this.read = read;
         }
+    }
+
+    /** One "this completion was read on another device" receipt. */
+    static final class ReadReceipt {
+        final long seq;
+        final long completionSeq;
+        final String rootId;
+        final String sessionKey;
+
+        ReadReceipt(long seq, long completionSeq, String rootId, String sessionKey) {
+            this.seq = Math.max(0L, seq);
+            this.completionSeq = Math.max(0L, completionSeq);
+            this.rootId = safe(rootId);
+            this.sessionKey = safe(sessionKey);
+        }
+    }
+
+    /** Which notifications to cancel now and where the read cursor goes afterwards. */
+    static final class ReadDecision {
+        final List<ReadReceipt> dismissals = new ArrayList<>();
+        final Cursor next = new Cursor();
+        boolean seeded;
+        boolean reset;
     }
 
     /** What to alert now and where the cursor must be persisted afterwards. */
@@ -145,8 +177,9 @@ final class ReplyCompletionFeed {
                 if (completion == null || completion.seq <= base.seq || completion.seq > head) {
                     continue;
                 }
-                if (completion.subSession || completion.silent) {
-                    // 子任务 / 任务内部步骤跑完不提醒：用户要的是「活干完了」。
+                if (completion.subSession || completion.silent || completion.read) {
+                    // 子任务 / 任务内部步骤 / 已在别处读过的完成都不提醒：
+                    // 前两者不该打扰，后者用户在另一台设备上看过了。
                     continue;
                 }
                 fresh.add(completion);
@@ -154,6 +187,44 @@ final class ReplyCompletionFeed {
         }
         int from = Math.max(0, fresh.size() - MAX_ALERTS);
         decision.alerts.addAll(fresh.subList(from, fresh.size()));
+        decision.next.epoch = epoch;
+        decision.next.seq = head;
+        return decision;
+    }
+
+    /**
+     * 已读回执的消费：返回需要撤掉的通知。游标语义与完成账本一致 ——
+     * epoch 变了或 seq 倒退就只重设游标（旧进程账本已经没了），不误撤新通知。
+     *
+     * @param current 上次消费到的已读回执位置
+     * @param backlog 本次响应里的回执行，按 seq 升序（可为 null）
+     */
+    static ReadDecision decideReads(Cursor current, String headEpoch, long headSeq, List<ReadReceipt> backlog) {
+        ReadDecision decision = new ReadDecision();
+        Cursor base = current == null ? new Cursor() : current;
+        String epoch = safe(headEpoch);
+        long head = Math.max(0L, headSeq);
+        if (epoch.isEmpty()) {
+            decision.next.epoch = base.epoch;
+            decision.next.seq = base.seq;
+            return decision;
+        }
+        boolean resync = !base.seeded() || !epoch.equals(base.epoch) || head < base.seq;
+        if (resync) {
+            decision.reset = base.seeded() && !epoch.equals(base.epoch);
+            decision.seeded = true;
+            decision.next.epoch = epoch;
+            decision.next.seq = head;
+            return decision;
+        }
+        if (backlog != null) {
+            for (ReadReceipt receipt : backlog) {
+                if (receipt == null || receipt.seq <= base.seq || receipt.seq > head) {
+                    continue;
+                }
+                decision.dismissals.add(receipt);
+            }
+        }
         decision.next.epoch = epoch;
         decision.next.seq = head;
         return decision;
