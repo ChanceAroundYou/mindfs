@@ -23644,3 +23644,26 @@ groups:
       - 'server/internal/api/http_workflows_available.go:type workflowAvailableItem struct {'
       - 'web/src/components/task/WorkflowOptionList.tsx:export type WorkflowOptionListProps = {'
       - 'cli/cmd/agent_cli_task.go:func normalizeWorkflowSelection(workflow, versionID string) (string, string, error) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YV
+    title: "停止按钮覆盖 CLI 自发代次（后台流回合）"
+    kind: fix
+    symptom: "2026-12-12 本机会话 1796806404-7a217d95b820：用户回合已在 17:20:14 正常结束（session.done），但 CLI 继续处理 task-notification / 后台 Task 子代理回执并产出流事件，界面一直显示「生成中」。17:38 用户连点三次停止，全部 session.cancel 且 target_turn=0：activeTurns 里没有登记回合，CancelSessionTurn 静默 return nil，interrupt 从未送进 CLI；停止之后仍有事件在流。pc-wsl 的 llm-deploy 会话是另一形态（有回合、取消不收敛），不属于本组。"
+    why: "取消只认 SendMessage 登记的回合，而 CLI 自发代次不经过 SendMessage；灯只认用户回合的 session.done，自发代次没有 waiter、不会产生 done，只能靠 StreamHub 的 StreamActive 90s 窗口和前端 15s retention 撑着。合上游后若不保留：WS 取消在 target_turn=0 时仍静默 no-op，用户看到的「停止」对后台代次完全无效。修法：ws.handleSessionCancel 在 target_turn=0 且 hub 报 SessionStreamActive 时，经 usecase.InterruptSessionWithoutTurn 从 agent pool 取活 claude 会话发 InterruptBackgroundTurn（只发 interrupt，不武装 turnInterrupted/看门狗，避免污染下一轮的非边界 result），成功后用 ClearStreamActivePending 丢弃只有流事件撑着的投影；若代次没真停下，后续事件会惰性重建、界面自纠偏。codex/acp 不实现该可选接口，行为不变。"
+    files:
+      - server/internal/api/ws.go
+      - server/internal/api/stream_hub_stream_active.go
+      - server/internal/api/usecase/session.go
+      - server/internal/agent/claude/session.go
+    tests:
+      - server/internal/api/stream_hub_stream_active_test.go
+      - server/internal/api/usecase/session_interrupt_background_test.go
+      - server/internal/agent/claude/session_interrupt_background_test.go
+    anchors:
+      - 'server/internal/api/stream_hub_stream_active.go:func (h *StreamHub) SessionStreamActive(sessionKey string) bool {'
+      - 'server/internal/api/stream_hub_stream_active.go:func (h *StreamHub) ClearStreamActivePending(sessionKey string) bool {'
+      - 'server/internal/api/usecase/session.go:func (s *Service) InterruptSessionWithoutTurn(ctx context.Context, rootID, sessionKey string) (bool, error) {'
+      - 'server/internal/agent/claude/session.go:func (s *session) InterruptBackgroundTurn() error {'
+      - 'server/internal/api/ws.go:func (h *WSHandler) interruptStreamActiveSession(ctx context.Context, rootID, sessionKey, requestID string) bool {'

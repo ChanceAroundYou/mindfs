@@ -388,3 +388,62 @@ func (s *Service) CancelSessionTurn(ctx context.Context, in CancelSessionTurnInp
 	active.cancel()
 	return nil
 }
+
+// backgroundTurnInterrupter 是可选 agent 能力：中断「没有登记回合」的 CLI 自发代次。
+// 目前只有 claude 实现；codex/acp 不参与，调用方按未实现处理。
+type backgroundTurnInterrupter interface {
+	InterruptBackgroundTurn() error
+}
+
+// InterruptSessionWithoutTurn 把用户的停止意图送给没有登记回合、但仍在出流的会话。
+//
+// 背景：CLI 自发代次（task-notification / 后台子代理回执 / 自动压缩后续跑）不经过
+// SendMessage，activeTurns 里没有条目，CancelSessionTurn 的旧行为是静默 no-op ——
+// 用户点了停止，interrupt 从未送进 CLI（2026-12-12 本机会话现场）。
+//
+// 返回是否真的把 interrupt 送给了活会话；找不到活会话或 agent 不支持时返回
+// (false, nil)，让调用方自己决定要不要收灯。
+func (s *Service) InterruptSessionWithoutTurn(ctx context.Context, rootID, sessionKey string) (bool, error) {
+	if err := s.ensureRegistry(); err != nil {
+		return false, err
+	}
+	key := strings.TrimSpace(sessionKey)
+	if key == "" {
+		return false, errors.New("session key required")
+	}
+	manager, err := s.Registry.GetSessionManager(rootID)
+	if err != nil {
+		return false, err
+	}
+	current, err := manager.Get(ctx, key, 0)
+	if err != nil || current == nil {
+		return false, err
+	}
+	agentName := strings.TrimSpace(session.InferAgentFromSession(current))
+	if agentName == "" {
+		return false, nil
+	}
+	pool := s.Registry.GetAgentPool()
+	if pool == nil {
+		return false, nil
+	}
+	live, ok := pool.Get(agentPoolSessionKey(current.Key, agentName))
+	if !ok || live == nil {
+		return false, nil
+	}
+	interrupter, ok := live.(backgroundTurnInterrupter)
+	if !ok {
+		return false, nil
+	}
+	// 最后一刻复查：期间若已有新回合登记，interrupt 会打到用户/别的客户端刚起的
+	// 那一轮上（stale cancel 语义）。这里放弃，让正常取消路径去处理。
+	if ActiveTurnID(rootID, current.Key) != 0 {
+		return false, nil
+	}
+	if err := interrupter.InterruptBackgroundTurn(); err != nil {
+		log.Printf("[session] turn.cancel.orphan_interrupt.error root=%s session=%s agent=%s err=%v", rootID, current.Key, agentName, err)
+		return false, err
+	}
+	log.Printf("[session] turn.cancel.orphan_interrupt root=%s session=%s agent=%s outcome=sent", rootID, current.Key, agentName)
+	return true, nil
+}

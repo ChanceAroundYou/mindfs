@@ -196,6 +196,11 @@ func (h *WSHandler) handleSessionCancel(ctx context.Context, conn *websocket.Con
 	if h.reconcileOrphanedSubSessionPending(rootID, key, req.ID) {
 		return
 	}
+	// 顶层会话的同类兜底：CLI 自发代次没有登记回合，取消请求落到 active==nil 静默
+	// 丢弃，而流事件还在点亮 StreamActive 窗口 —— 用户看到「生成中」，点停止毫无效果。
+	if targetTurnID == 0 && h.interruptStreamActiveSession(ctx, rootID, key, req.ID) {
+		return
+	}
 }
 
 // reconcileOrphanedSubSessionPending 收敛「没有活跃轮、却还挂着 pending」的子会话，
@@ -221,6 +226,41 @@ func (h *WSHandler) reconcileOrphanedSubSessionPending(rootID, sessionKey, reque
 	}
 	log.Printf("[ws] session.cancel.orphan_pending root=%s session=%s request=%s turn=%s", rootID, sessionKey, requestID, pending.MindFSID)
 	h.AppContext.EndSessionTurn(rootID, sessionKey, requestID, pending.MindFSID)
+	return true
+}
+
+// interruptStreamActiveSession 给「没有登记回合、但仍在出流」的会话补上停止语义，
+// 返回是否真的把 interrupt 送进了 CLI 并处理了流活动投影。
+//
+// 这类代次（task-notification / 后台子代理回执 / 自动压缩后续跑）不经过 SendMessage，
+// activeTurns 里没有条目；旧行为是取消静默 no-op，而流事件还在点亮 90s 的
+// StreamActive 窗口 —— 用户看到「生成中」，点停止毫无效果（2026-12-12 现场：
+// 三次 target_turn=0，interrupt 从未送达）。
+//
+// 顺序与 reconcileOrphanedSubSessionPending 一致：先取流活动证据，再复查活跃轮，
+// 期间若新回合已登记就让位给正常取消路径。interrupt 成功后丢弃这条只有流事件
+// 撑着的投影；若代次没真停下，后续事件会惰性重建条目，界面自纠偏。
+func (h *WSHandler) interruptStreamActiveSession(ctx context.Context, rootID, sessionKey, requestID string) bool {
+	if h == nil || h.AppContext == nil {
+		return false
+	}
+	hub := h.AppContext.GetSessionStreamHub()
+	if !hub.SessionStreamActive(sessionKey) {
+		return false
+	}
+	if usecase.ActiveTurnID(rootID, sessionKey) != 0 {
+		return false
+	}
+	interrupted, err := (&usecase.Service{Registry: h.AppContext}).InterruptSessionWithoutTurn(ctx, rootID, sessionKey)
+	if err != nil {
+		log.Printf("[ws] session.cancel.background_interrupt.error root=%s session=%s request=%s err=%v", rootID, sessionKey, requestID, err)
+		return false
+	}
+	if !interrupted {
+		return false
+	}
+	cleared := hub.ClearStreamActivePending(sessionKey)
+	log.Printf("[ws] session.cancel.background_interrupt root=%s session=%s request=%s cleared=%v", rootID, sessionKey, requestID, cleared)
 	return true
 }
 

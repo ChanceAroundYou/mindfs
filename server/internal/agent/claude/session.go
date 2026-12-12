@@ -201,6 +201,26 @@ func (s *session) ContextWindow(_ context.Context) (types.ContextWindow, error) 
 // 等满该窗口再强制收口（G-XL 停滞子情形）。
 var cancelConvergeTimeout = 8 * time.Second
 
+// InterruptBackgroundTurn 停掉「没有登记回合」的 CLI 自发代次（task-notification /
+// 后台子代理回执 / 自动压缩后的续跑）。
+//
+// 与 CancelCurrentTurn 只差一处：**不武装** turnInterrupted、不武装看门狗。这些
+// 代次没有 MindFS waiter 可收口，武装只会把取消标志留给下一个不相干的 result ——
+// 后果是下一轮用户回合里任意一条非边界 result 被误判成「已取消」而提前收口。
+// interrupt 在 CLI 空闲时本来就是 no-op（G-XL 已覆盖），不需要额外护栏。
+func (s *session) InterruptBackgroundTurn() error {
+	if s.stream == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.stream.Interrupt(ctx); err != nil {
+		return err
+	}
+	log.Printf("[agent/claude] turn.cancel session=%s outcome=background_interrupt_ack", s.sessionKey)
+	return nil
+}
+
 func (s *session) CancelCurrentTurn() error {
 	s.cancelPendingQuestions(errors.New("turn canceled"))
 	if s.stream == nil {

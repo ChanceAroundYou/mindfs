@@ -76,6 +76,64 @@ func TestTerminalStreamEventClearsStreamActive(t *testing.T) {
 	}
 }
 
+// 无登记回合但仍在出流 = 用户能看见「生成中」、停止按钮却够不着的状态。
+// SessionStreamActive 就是这个状态的唯一判据；ClearStreamActivePending 是停止
+// 之后收灯的落点。
+func TestSessionStreamActiveWindowAndClear(t *testing.T) {
+	hub := NewStreamHub()
+	if hub.SessionStreamActive("") || hub.SessionStreamActive("sess-1") {
+		t.Fatal("空 key / 无条目不得报流活跃")
+	}
+	hub.BroadcastSessionStream("root-1", "sess-1", &StreamEvent{
+		Type: string(agenttypes.EventTypeToolCall),
+		Data: agenttypes.ToolCall{CallID: "call-1"},
+	})
+	if !hub.SessionStreamActive("sess-1") {
+		t.Fatal("窗口内的后台流必须报流活跃")
+	}
+	if !hub.ClearStreamActivePending("sess-1") {
+		t.Fatal("只有流事件撑着的投影应被清除")
+	}
+	if hub.pendingSessions["sess-1"] != nil {
+		t.Fatal("清除后条目必须消失")
+	}
+	if hub.SessionStreamActive("sess-1") {
+		t.Fatal("清除后不得再报流活跃")
+	}
+
+	// 真实回合（Active）不能被这条清理路径删掉。
+	hub.mu.Lock()
+	hub.pendingSessions["sess-turn"] = &SessionPendingState{
+		RootID: "root-1", Active: true, MindFSID: "turn-1", UpdatedAt: time.Now().UTC(),
+	}
+	hub.mu.Unlock()
+	if hub.SessionStreamActive("sess-turn") {
+		t.Fatal("真实回合不属于流活跃")
+	}
+	if hub.ClearStreamActivePending("sess-turn") {
+		t.Fatal("真实回合的条目不得被流活跃清理删掉")
+	}
+}
+
+func TestClearStreamActivePendingKeepsAwaitingAndQueue(t *testing.T) {
+	hub := NewStreamHub()
+	hub.mu.Lock()
+	hub.pendingSessions["sess-await"] = &SessionPendingState{
+		RootID: "root-1", StreamActive: true, AwaitingAnswer: true, UpdatedAt: time.Now().UTC(),
+	}
+	hub.pendingSessions["sess-queue"] = &SessionPendingState{
+		RootID: "root-1", StreamActive: true, UpdatedAt: time.Now().UTC(),
+		Queue: []QueuedUserMessage{{ID: "q-1"}},
+	}
+	hub.mu.Unlock()
+	if hub.ClearStreamActivePending("sess-await") {
+		t.Fatal("等待回答的条目不得被清理")
+	}
+	if hub.ClearStreamActivePending("sess-queue") {
+		t.Fatal("带排队留言的条目不得被清理")
+	}
+}
+
 func TestRealTurnNotDowngradedBySilence(t *testing.T) {
 	hub := NewStreamHub()
 	_, turnID := hub.SetPendingUserAt("root-1", "sess-1", "title", "claude", "", "", "", "", "", false, "hi",
