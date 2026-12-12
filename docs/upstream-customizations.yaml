@@ -21772,10 +21772,6 @@ groups:
       - server/internal/agent/types/session_type.go
       - internal/agentskills/embed.go
       - internal/agentskills/skills/mindfs-core.md
-      - internal/agentskills/skills/mindfs-sessions.md
-      - internal/agentskills/skills/mindfs-tasks.md
-      - internal/agentskills/skills/mindfs-workflows.md
-      - internal/agentskills/skills/mindfs-ops.md
       - server/app/builtin_skills.go
       - cli/cmd/agent_cli.go
       - cli/cmd/agent_cli_core.go
@@ -22217,7 +22213,6 @@ groups:
     boundary: "只做 M2 会话层：会话来源信封与跨节点互聊、任务会话隔离护栏、分片等答接口、会话 CLI 子命令与前端来源标签。不含 M3 三层治理/worker 升级、M4 统一审批账本与前端确认卡；不改 relay 协议本身，不新增对外鉴权。"
     files:
       - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
-      - internal/agentskills/skills/mindfs-sessions.md
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli_session.go
       - cli/cmd/agent_cli_session_test.go
@@ -22282,7 +22277,6 @@ groups:
       - 'server/internal/api/http_session_message.go:target_is_task_session'
       - 'server/internal/api/usecase/session_sender.go:func FormatAgentMessagePrefix'
       - 'web/src/components/session/AgentSenderBadge.tsx:data-testid="agent-sender-badge"'
-      - 'internal/agentskills/skills/mindfs-sessions.md:name: mindfs-sessions'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -22378,7 +22372,6 @@ groups:
       - web/src/shared/sessionTypes.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
-      - internal/agentskills/skills/mindfs-ops.md
     tests:
       # approvals_test.go — 钉住审批账本状态机、过期拒绝执行、惰性过期行 decide 仍映射 ErrApprovalExpired(410)、task.cancel 执行器（POST /api/tasks/{id}/cancel，task_id/root_id 回退 Origin）
       - server/internal/agentgw/approvals_test.go
@@ -22677,7 +22670,7 @@ groups:
       - 'cli/cmd/dispatch_remote.go:func dispatchRemoteOptions(cfg *startupConfig) *app.DispatchRemoteOptions {'
       - 'cli/cmd/agent_cli_mcp.go:Name:        "dispatch",'
       - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) dispatchOnce(ctx context.Context, args map[string]any) (any, error) {'
-      - 'cli/cmd/agent_cli_core.go:case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "dispatch":'
+      - 'cli/cmd/agent_cli_core.go:if !slices.Contains(agentCLIVerbs, args[i]) {'
       - 'internal/dispatch/types.go:ExitNodeUnreachable  = 7'
       - 'internal/dispatch/dispatch.go:func Parse(args []string, stdin io.Reader) (Invocation, error) {'
       - 'internal/dispatch/dispatch.go:func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry map[string]Adapter) (*Receipt, error) {'
@@ -23554,34 +23547,62 @@ groups:
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YQ
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "ACP 会话自动接入 mindfs MCP stdio server"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "Claude/Codex 的 ACP 会话启动后 McpServers 是空数组，agent 工具列表里没有 mindfs 的 task_*/session_* 等 MCP 工具，只能退回 CLI；用户明确要求必须自动接，不能做成 opt-in 或留空。"
+    why: "MindFS 定制：session/new 与 resume 时由 buildMindFSMCPServers 把本节点 mindfs mcp 作为 stdio MCP server 自动注入 ACP McpServers，地址经 MINDFS_ADDR/MINDFS_CLI 从 managed env 传入，子进程复用本地 local-cli-tokens。上游没有这条注入、McpServers 为空；合上游若按上游覆盖，ACP 会话就失去整条 MCP 工具面，自动接入回退成空或手动配置。"
+    files:
+      - server/internal/agent/acp/mcp_autowire.go
+      - server/internal/agent/acp/process.go
+      - server/internal/agent/acp/process_lifecycle.go
+      - docs/superpowers/plans/2026-12-12-mcp-unification-and-doc-gate.md
+    tests:
+      - server/internal/agent/acp/mcp_autowire_test.go
+    anchors:
+      - 'server/internal/agent/acp/mcp_autowire.go:func buildMindFSMCPServers(addr, command string) []acp.McpServer {'
+      - 'server/internal/agent/acp/process_lifecycle.go:McpServers: buildMindFSMCPServers(p.mcpAddr, p.mcpCommand),'
+      - 'server/internal/agent/acp/process_lifecycle.go:strings.TrimSpace(env["MINDFS_ADDR"])'
   - id: G-YR
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "MCP 精选最小工具集：session/schedule/node/root，澄清 cancel 与 terminate 分工"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "MCP 工具面只有任务与 workflow，查不了会话、发不了会话消息、列不了或触发不了定时任务、看不到节点与项目根；task_cancel 描述把 cancel 与 terminate 混在一起，agent 容易把「只停当前这轮」误当成「取消整个任务」。"
+    why: "MindFS 精选最小 MCP 工具集：在 task_*/workflow_*/dispatch 之外补 session_list/get/send、schedule_list/run、node_list、root_list，全部走本地 /local/api/agent 网关并带 root/node 作用域；同时在 task_cancel 工具描述与 CLI usage 写清 cancel（任务收成终态 cancelled，已结束不可继续）与 terminate（只停当前轮、任务回 waiting_user 等用户接话、旧现场保留为证据）的分工。二者不是重复定义、不能合并。合上游若丢这些工具、或把 cancel/terminate 当冗余合并，MCP 能力面与 agent 的取消判断都会回退。"
+    files:
+      - cli/cmd/agent_cli_mcp.go
+      - cli/cmd/agent_cli_task.go
+    tests:
+      - cli/cmd/agent_cli_mcp_test.go
+    anchors:
+      - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {'
+      - 'cli/cmd/agent_cli_task.go:cancel 与 terminate 不同：cancel 把任务收成终态 cancelled'
   - id: G-YS
-    title: "WIP — 待填写（scope-id claim 占位）"
-    kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    title: "内嵌 Skill 收敛到 mindfs-core，删除 4 个域 skill"
+    kind: trim
+    symptom: "内嵌 5 个 skill（core + sessions/tasks/workflows/ops）内容与 MCP 工具面重复、容易漂移；用户决定只留 mindfs-core，域知识改由 MCP 工具与 CLI --help 自描述，不再维护四份 per-domain skill。"
+    why: "MindFS 定制：能力面统一到 MCP 后，删除 mindfs-sessions/tasks/workflows/ops 四个 skill，把「能力面在哪」（MCP 工具清单 + mindfs <cmd> --help）并入唯一保留的 mindfs-core；embed 测试与 skill 子命令测试从 5 份收敛到 1 份。合上游若按上游恢复这 4 个文件、或把 skill 数断言改回 5，会重新引入重复且会漂移的域文档，与「留 core、删域 skill」的明确决策相悖。"
+    files:
+      - internal/agentskills/skills/mindfs-core.md
+      - internal/agentskills/embed_test.go
+      - cli/cmd/agent_cli_test.go
+    tests:
+      - internal/agentskills/embed_test.go
+      - cli/cmd/agent_cli_test.go
+    anchors:
+      - 'internal/agentskills/embed_test.go:want := map[string]bool{'
+      - 'internal/agentskills/skills/mindfs-core.md:## 能力面在哪'
+      - 'cli/cmd/agent_cli_test.go:for _, name := range []string{"mindfs-core"} {'
   - id: G-YT
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "能力面快照门禁：MCP 工具/CLI 动词/内嵌 skill 与 golden 联动"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "增删 MCP 工具、CLI 动词或内嵌 skill 后，文档与 golden 清单不会自动跟着改，能力面和 usage/skill 文档容易漂移；用户要求把「改功能必须联动更新文档」变成明确门禁。"
+    why: "MindFS 定制：新增 TestSurfaceInventoryMatchesGolden，从代码派生当前 MCP 工具名、CLI 动词（agentCLIVerbs 单一来源）、内嵌 skill 名，与 testdata/surface_inventory.json golden 比对，不一致即红，强制同步 golden 与 usage/mindfs-core 文档；AGENTS.md 开发注意写明这条联动要求。合上游若丢门禁、golden 或 agentCLIVerbs 单一来源，能力面与文档会重新失去同步约束。"
+    files:
+      - cli/cmd/surface_inventory_test.go
+      - cli/cmd/testdata/surface_inventory.json
+      - cli/cmd/agent_cli_core.go
+      - AGENTS.md
+    tests:
+      - cli/cmd/surface_inventory_test.go
+    anchors:
+      - 'cli/cmd/surface_inventory_test.go:func TestSurfaceInventoryMatchesGolden(t *testing.T) {'
+      - 'cli/cmd/agent_cli_core.go:var agentCLIVerbs = []string{'
