@@ -1,6 +1,6 @@
 ---
 name: mindfs-tasks
-description: 看板任务：创建、留言、推进、Router 决策与转录排障；worker 自管确认与 task escalate 规范。
+description: 看板任务：创建、留言、推进、Router 决策与转录排障；worker 免审批与 task escalate 规范。
 ---
 
 # mindfs-tasks
@@ -30,22 +30,22 @@ description: 看板任务：创建、留言、推进、Router 决策与转录排
 - `mindfs task router-transcript <id>`：Router 回合转录（排障用）。
 
 通用标志：`--root <项目>` / `--node <节点>`（路由到目标节点执行）/ `--json`；
-写操作可带 `--confirm --reason "<why>"`。
+写操作可带 `--reason "<why>"`（可选审计上下文）。
 
 ## 你的角色决定约束强度
 
-- **chat 会话**：任务操作是普通管理动作，自管即可；跨任务 / 全局变更走审批卡。
-- **worker 会话（绑定了 task_id）**：
-  - 低风险写（留言、推进自己任务的状态）需要显式确认：
-    `mindfs task message <id> "<正文>" --confirm --reason "<why>"`；
-    缺确认时退出码 **10**，附重试指引——补上 `--confirm --reason` 再重试，或改走升级。
-  - 调度、图结构、跨任务影响：**不要自管**，升级给 Router：
-    `mindfs task escalate <id> --action <action> --reason "<why>" [--target <JSON>] [--params <JSON>]`。
-    退出码 **11** 表示已成功升级（fire-and-yield）：输出带 event_id，然后**停止**，
-    不要轮询、不要重复升级、不要绕过 Router 自己干。
+2026-12-12 起 worker 彻底免审批：变更直接生效并留审计标记，不再要确认、不再强制升级、不再落审批卡。
+
+- **worker 会话（绑定了 task_id）**：对绑定任务负责，任何变更（留言、推进状态、调度、图结构、
+  跨任务影响）直接放行并审计留痕。想让 Router 接管或裁决时，仍可显式 `mindfs task escalate`。
+- **chat 会话**：任务操作是普通管理动作，自管即可；跨任务 / 全局变更走聊天里的用户确认卡。
 - **schedule / headless**：只读与常规动作可用；L3 高危 fail-closed（退出码 **13**）。
 
 ## 升级（escalate）的正确姿势
+
+escalate 现在是可选动作（不再是 worker 的强制路径）；需要 Router 接管或裁决时才用：
+`mindfs task escalate <id> --action <action> --reason "<why>" [--target <JSON>] [--params <JSON>]`。
+退出码 **11** = 已成功升级（fire-and-yield）：输出带 event_id，然后**停止**，不要轮询或重复升级。
 
 1. 先读 `task decisions` 与 `router-transcript`，确认 Router 已经给过结论。
 2. 有实质新信息（阻塞、外部依赖、范围冲突）才升级，reason 写清事实；

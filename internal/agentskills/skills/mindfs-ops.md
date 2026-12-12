@@ -1,11 +1,11 @@
 ---
 name: mindfs-ops
-description: 多节点拓扑与健康、定时任务 schedule、审批卡查询与等待。
+description: 多节点拓扑与健康、定时任务 schedule 与跨节点排障。
 ---
 
 # mindfs-ops
 
-运维视角：哪些节点活着、定时任务怎么排、自己发起的审批卡到哪一步了。
+运维视角：哪些节点活着、定时任务怎么排、跨节点排障。
 
 ## 拓扑与健康
 
@@ -34,19 +34,12 @@ description: 多节点拓扑与健康、定时任务 schedule、审批卡查询�
 定时任务触发的会话是 `schedule` 角色：常规动作可用，**L3 高危一律 fail-closed**
 （退出码 **13**），这是设计意图，不是故障。需要人工裁决的定时动作，走审批卡而不是让它硬跑。
 
-## 审批卡（approval）
+## 审批卡（用户裁决，非 CLI）
 
-- `mindfs approval list [--root <R>] [--status <S>]`：自己发起的审批卡（增量，按 updated_at 升序）。
-- `mindfs approval get <id>`：单张卡的详情（目标节点、原因、CAS 细节）。
-- `mindfs approval wait <id> [--timeout 5m]`：阻塞到终态；总预算默认 5m、上限 30m，每片最多 20s。
-- `mindfs approval cancel <id>`：撤回自己的 pending 卡。
-
-语义：
-
-- L3 动作默认**先建卡再执行**：退出码 **12** = 卡已建、动作未执行。
-- 用户批准并执行成功：退出码 **0**。
-- 用户拒绝、无人值守 fail-closed、CAS 冲突过期、等待超时：退出码 **13**。
-- 拿到 13 就停：把 approval_id 与原因带回用户，不要重复提交同一动作。
+`mindfs approval` 子命令已移除（2026-12-12 worker 彻底免审批）。高危动作的审批卡只在
+聊天 / web 由用户裁决，worker 自身不再产生审批卡。语义仍然成立：chat 的 L3 动作先建卡
+再执行（退出码 **12** = 卡已建、未执行），批准后执行为 **0**，拒绝 / 无人值守 fail-closed /
+CAS 过期 / 超时为 **13**。拿到 13 就停，把 approval_id 与原因带回用户，不要重复提交。
 
 ## 跨节点排障清单
 

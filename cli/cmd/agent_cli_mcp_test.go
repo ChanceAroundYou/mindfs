@@ -109,6 +109,29 @@ func TestMCPToolsetTaskGetMessageCancel(t *testing.T) {
 	}
 }
 
+func TestMCPToolsetTaskCancelReasonOptional(t *testing.T) {
+	var calls []string
+	h := func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}
+	client := newSessionTestClient(t, h, "")
+
+	// worker 彻底免审批后，cancel 的 reason 只是可选审计上下文，MCP 工具层不再强制必填。
+	input := mcpCall(1, "task_cancel", map[string]any{"task_id": "task_1"})
+	replies, err := runMCPToolset(t, client, input)
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("cancel without reason did not reach server, calls=%v replies=%v", calls, replies)
+	}
+	if want := "POST /local/api/agent/tasks/task_1/cancel?"; calls[0] != want {
+		t.Fatalf("call = %q, want %q（reason 应可省略）", calls[0], want)
+	}
+}
+
 func TestMCPToolsetWorkflowTools(t *testing.T) {
 	var calls []string
 	h := func(w http.ResponseWriter, r *http.Request) {

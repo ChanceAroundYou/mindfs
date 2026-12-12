@@ -23,7 +23,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - 所有 MindFS 管理都走 `mindfs` CLI；**不要**直连内部 HTTP 端点，也不要 curl `/api/*`。
 - 跨节点操作加 `--node <name>`；默认打本机。
 - 机器消费用 `--json`；人类阅读用默认表格。
-- 通用标志：`--node`、`--root`、`--user`、`--json`、`--caller-token`、`--confirm`、`--reason`、
+- 通用标志：`--node`、`--root`、`--user`、`--json`、`--caller-token`、`--reason`、
   `--wait`、`--timeout`。
 
 ## 退出码速查
@@ -33,17 +33,17 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 | 0 | 成功 | 继续 |
 | 1 | 运行时 / 网络 / 远端节点错误 | 读 stderr，必要时 `mindfs status` 排查 |
 | 2 | 参数或用法错误 | 修命令，不要重试同一形式 |
-| 10 | Worker 自管软闸 | 加 `--confirm --reason "<why>"` 重试，或改走升级 |
-| 11 | 已升级交任务 Router 裁决 | fire-and-yield：汇报 event_id 后停止，不轮询 |
-| 12 | 已创建待用户确认卡 | 汇报 approval_id；需要结果时加 `--wait` |
+| 11 | 已升级交任务 Router 裁决（显式 `task escalate`） | fire-and-yield：汇报 event_id 后停止，不轮询 |
+| 12 | 已创建待用户确认卡（chat 高危动作） | 汇报 approval_id；需要结果时加 `--wait` |
 | 13 | 用户拒绝 / 无人值守 fail-closed / CAS 过期 / 超时 | 停止，向用户或 Router 说明 |
 
 ## 治理速查
 
-- **chat 会话（两层）**：日常自管；高危 / 全局动作走聊天里的用户确认卡。
-- **worker 会话（三层）**：只对绑定任务负责。低风险写要 `--confirm --reason`；
-  调度 / 图变更升级到任务 Router（`mindfs task escalate`，fire-and-yield）；
-  全局或跨任务变更一律走用户审批。
+2026-12-12 起 worker 彻底免审批：变更直接生效并留审计标记，不再要确认、不再强制升级、不再落审批卡。
+
+- **worker 会话**：对绑定任务负责，任何变更（含调度 / 图 / 跨任务 / 跨节点）直接放行并审计留痕。
+  想让 Router 接管或裁决时，仍可显式 `mindfs task escalate`（退出码 11，fire-and-yield）。
+- **chat 会话**：日常自管；高危 / 全局动作（删除、终止、全局发布等 L3）走聊天里的用户确认卡（退出码 12）。
 - **schedule / headless**：常规动作可用，L3 高危一律 fail-closed（退出码 13）。
 
 ## 下一步读哪份
@@ -51,4 +51,4 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - 跨会话 / 跨节点互聊：`mindfs skill show mindfs-sessions`
 - 看板任务与升级：`mindfs skill show mindfs-tasks`
 - 工作流：`mindfs skill show mindfs-workflows`
-- 拓扑、定时任务与审批：`mindfs skill show mindfs-ops`
+- 拓扑与定时任务：`mindfs skill show mindfs-ops`

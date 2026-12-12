@@ -52,7 +52,7 @@ type agentCLIGlobals struct {
 }
 
 // agentCLIClient 是打本机 /local/api/agent/* 网关的瘦客户端。
-// 后续 session / task / workflow / schedule / approval 子命令都复用它。
+// 后续 session / task / workflow / schedule 子命令都复用它。
 type agentCLIClient struct {
 	baseURL     string
 	localToken  string

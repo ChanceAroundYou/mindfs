@@ -1,12 +1,12 @@
 ---
 name: mindfs-workflows
-description: 工作流：目录查询、草稿创建、typed patch 校验、dry-run 与发布审批边界。
+description: 工作流：目录查询、草稿创建、typed patch 校验、dry-run 与发布治理边界（worker 免审批）。
 ---
 
 # mindfs-workflows
 
-Workflow 是可复用的任务执行图。它的结构变更（typed patch、发布）受治理约束：
-项目内自管可以，全局或覆盖别人的一律走审批。
+Workflow 是可复用的任务执行图。它的结构变更（typed patch、发布）按角色治理：
+worker 直接放行并审计留痕，chat 的全局或覆盖发布走用户确认卡，headless/schedule 的高危动作被拒。
 
 ## 常用命令
 
@@ -71,10 +71,13 @@ Workflow 是可复用的任务执行图。它的结构变更（typed patch、发
 
 ## 边界
 
-- **项目级（`--scope project`）**：改自己的 workflow 可以直接 publish。
-- **全局 / 覆盖别人的 / 影响调度**：publish 走审批卡，退出码 **12** 表示卡已建、
-  未执行；拿 approval_id 等用户裁决，结果 **0**（批准并执行）或 **13**（拒绝 / fail-closed / 过期）。
-- 调度类变更优先升级任务 Router（见 `mindfs-tasks`），而不是直接改图。
+发布 scope 决定治理路径：
+
+- **项目级（`--scope project`）**：改自己的 workflow，各角色直接 publish。
+- **全局 / 覆盖别人的 / 影响调度**：属 L3，按角色治理——worker 直接放行（审计留痕），
+  chat 走审批卡（退出码 **12** = 卡已建、未执行；结果 **0** 批准执行或 **13** 拒绝 / fail-closed / 过期），
+  headless / schedule 被拒（**13**）。
+- 调度类变更：worker 可直接改图并审计留痕；想让 Router 接管或裁决时仍可显式 `task escalate`（见 `mindfs-tasks`）。
 
 ## worker 本地草稿
 
@@ -88,8 +91,8 @@ worker 节点（wsl / fn）没有源码库，但可以在**自己的项目**里�
 - worker 上不要试图把控制面端点（发布审批、节点表）当本地 API 用；`node_is_worker`
   说明该路径只在主控存在，本地等价路径是草稿 + `specified` 运行。
 - `workflow list` / `get` 在 worker 上会读到本机草稿与已发布版本。
-- 发布：首次**项目级**发布（带 root）是 L2，免审批；`--scope global` 或覆盖别人的仍走
-  审批卡（12/13）。
+- 发布：首次**项目级**发布（带 root）是 L2，各角色免审批；`--scope global` 或覆盖别人的属 L3，
+  worker 直接放行（审计留痕），chat 走审批卡（12/13），headless/schedule 被拒（13）。
 - MCP 薄壳（`mindfs mcp`）能看到本地草稿并用 `task_create` / `task_message`
   （`workflow: "specified"` + `workflow_version_id`）触发；草稿创建与发布仍在 CLI。
 

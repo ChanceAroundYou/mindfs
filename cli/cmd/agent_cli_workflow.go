@@ -27,7 +27,7 @@ const agentCLIWorkflowUsage = `usage:
 
 replace 是整图替换（CAS：--revision 必须是 workflow get 返回的当前 rN），
 适合 patch 写不出来时使用；它仍走 authoring 校验，不会绕过。
---file - 表示从标准输入读 JSON；--reason / --confirm 为治理标志（见 task 域）。`
+--file - 表示从标准输入读 JSON；--reason 为可选审计 / 升级上下文（worker 已免审批，无需 --confirm）。`
 
 // workflowStdin 让测试注入 --file - 的标准输入；默认接 os.Stdin。
 var workflowStdin io.Reader = os.Stdin

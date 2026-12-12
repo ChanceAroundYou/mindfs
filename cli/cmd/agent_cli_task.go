@@ -27,7 +27,7 @@ const agentCLITaskUsage = `usage:
   mindfs task router-transcript <id>
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
-通用标志：--root / --node / --user / --json / --confirm / --reason
+通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled（--workflow 为别名）；
 指定本地草稿：--workflow-choice specified --workflow-version-id <id>:draft-rN。
 也可直接写 --workflow-choice <id>:draft-rN（自动补成 specified）。`

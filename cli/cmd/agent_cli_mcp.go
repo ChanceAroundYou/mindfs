@@ -15,7 +15,7 @@ import (
 
 // mcpToolset 把 CLI 已有的 task / workflow 网关调用暴露成 MCP 工具。
 // 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理动作
-// （publish / delete / terminate）留给 CLI，避免 MCP 客户端绕过审批语义。
+// （publish / delete / terminate）留给 CLI，避免 MCP 客户端绕过治理语义。
 type mcpToolset struct {
 	client *agentCLIClient
 	root   string
@@ -80,10 +80,10 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_cancel",
-			Description: "取消一个任务。reason 必填，会随审批请求一起落账；worker 上可能返回 pending_approval。",
-			InputSchema: mcpSchema([]string{"task_id", "reason"}, map[string]any{
+			Description: "取消一个任务。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
+			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
-				"reason":  mcpString("取消原因"),
+				"reason":  mcpString("取消原因，可选"),
 				"root_id": mcpString("项目根路径，可选"),
 				"node":    mcpString("目标节点，可选"),
 			}),
@@ -99,7 +99,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_get",
-			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；首次项目级发布是 L2（免审批），global 发布走审批，发布只在 CLI。",
+			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡，headless 被拒。",
 			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
 				"workflow_id": mcpString("workflow ID"),
 				"root_id":     mcpString("项目根路径，可选"),
@@ -191,14 +191,12 @@ func (m *mcpToolset) taskCancel(ctx context.Context, args map[string]any) (any, 
 	if err != nil {
 		return nil, err
 	}
-	reason, err := mcpRequired(args, "reason")
-	if err != nil {
-		return nil, err
-	}
+	reason := argString(args, "reason")
 	root, node := m.scope(args)
 	q := url.Values{}
 	setQuery(q, "reason", reason)
-	body := map[string]any{"reason": reason}
+	body := map[string]any{}
+	setQueryBody(body, "reason", reason)
 	setQueryBody(body, "root_id", root)
 	return m.call(ctx, http.MethodPost, withQuery(sessionGatewayPath("tasks", url.PathEscape(id)+"/cancel", node), q), body)
 }

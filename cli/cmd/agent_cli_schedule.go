@@ -17,7 +17,7 @@ const agentCLIScheduleUsage = `usage:
   mindfs schedule delete <id>
   mindfs schedule run <id>
 
---reason / --confirm 为治理标志（见 task 域）；--root / --node / --user / --json 为全局标志。`
+--reason 为可选审计 / 升级上下文（worker 已免审批，无需 --confirm）；--root / --node / --user / --json 为全局标志。`
 
 type scheduleCLIFlags struct {
 	root    string
