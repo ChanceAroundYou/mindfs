@@ -23605,6 +23605,8 @@ groups:
     files:
       - Makefile
       - docs/agent/rules/backend/testing.md
+      - scripts/test.sh
+      - docs/upstream-customizations.yaml
     tests:
       - server/internal/testutil/tiering_test.go
     anchors:
