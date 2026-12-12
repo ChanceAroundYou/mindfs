@@ -27,6 +27,9 @@ const agentCLITaskUsage = `usage:
   mindfs task router-transcript <id>
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
+cancel 与 terminate 不同：cancel 把任务收成终态 cancelled（已结束，不再可继续）；
+terminate 只停当前这轮，任务回到 waiting_user 等用户接话，旧现场保留为证据。
+
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled（--workflow 为别名）；
 指定本地草稿：--workflow-choice specified --workflow-version-id <id>:draft-rN。

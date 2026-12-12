@@ -80,7 +80,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_cancel",
-			Description: "取消一个任务。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
+			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续。若只想停当前这轮、让任务回到待处理等用户接话，用 CLI `mindfs task terminate`（MCP 最小集不暴露它）。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
 				"reason":  mcpString("取消原因，可选"),
