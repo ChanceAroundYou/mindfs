@@ -27,9 +27,9 @@ type workflowAvailableItem struct {
 	LatestRefKind string `json:"latest_ref_kind,omitempty"`
 }
 
-// workflowAvailableEntry pairs a listed meta with the store that supplied it.
-// The runnable reference must be resolved from that same store: on a worker a
-// local draft may have no matching version in the control cache.
+// workflowAvailableEntry pairs a listed meta with the store that listed it
+// (provenance: local, mirror, or control cache). Latest refs are not resolved
+// per entry; see latestWorkflowRef.
 type workflowAvailableEntry struct {
 	meta  *kanban.WorkflowMeta
 	store *kanban.WorkflowStore
@@ -37,14 +37,16 @@ type workflowAvailableEntry struct {
 
 func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Request) {
 	var (
-		s       *kanban.WorkflowStore
-		entries []workflowAvailableEntry
+		s          *kanban.WorkflowStore
+		draftStore *kanban.WorkflowStore
+		entries    []workflowAvailableEntry
 	)
 	if h.isWorkerNode() {
 		// local drafts + mirror + control cache; same id local wins.
 		// 先尽力刷新目录；主控不可达时继续服务本地数据。
 		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
 		s = h.controlWorkflowStore()
+		draftStore = h.localWorkflowStore()
 		entries = h.workerAvailableEntries(r.Context())
 	} else {
 		var ok bool
@@ -52,6 +54,7 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 		if !ok {
 			return
 		}
+		draftStore = s
 		workflows, err := s.ListAvailable(r.Context())
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err)
@@ -81,7 +84,7 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 			Tags:              wf.Tags,
 			AutoSelectEnabled: wf.AutoSelectEnabled,
 		}
-		item.LatestRef, item.LatestRefKind = latestWorkflowRef(r.Context(), entry.store, wf.ID)
+		item.LatestRef, item.LatestRefKind = h.latestWorkflowRef(r.Context(), draftStore, wf.ID)
 		if rec != nil && rec.WorkflowID == wf.ID {
 			item.Recommended = true
 			item.MatchScore = rec.MatchScore
@@ -91,36 +94,44 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 	respondJSON(w, http.StatusOK, map[string]any{"workflows": items})
 }
 
-// latestWorkflowRef picks the reference a new task should execute: the latest
-// published version of the workflow in the store that supplied the meta, or
-// that store's draft when it has no published version. A resolution failure
+// latestWorkflowRef picks the reference a new task should execute, matching
+// what resolveWorkflowVersion does with a bare workflow id: the numerically
+// greatest published version across every published store (control and mirror;
+// a worker's local draft never shadows a published version), and only when no
+// published version exists anywhere does it fall back to the role's draft store
+// (worker: local drafts; controller: control store). A resolution failure
 // degrades to an empty ref so the catalog still renders; it never hides a meta.
-func latestWorkflowRef(ctx context.Context, store *kanban.WorkflowStore, workflowID string) (ref, kind string) {
-	if store == nil {
-		return "", ""
-	}
-	versions, err := store.ListVersions(ctx)
-	if err != nil {
-		return "", ""
-	}
+func (h *HTTPHandler) latestWorkflowRef(ctx context.Context, draftStore *kanban.WorkflowStore, workflowID string) (ref, kind string) {
 	bestSeq := 0
-	for _, v := range versions {
-		if v.WorkflowID != workflowID {
+	for _, store := range h.workflowPublishedStores() {
+		if store == nil {
 			continue
 		}
-		// "Latest" is the numerically greatest sequence: v10 is newer than v9
-		// even though "v10" sorts before "v9" lexically.
-		seq, err := kanban.WorkflowVersionSeq(workflowID, v.Version)
-		if err != nil || seq <= bestSeq {
+		versions, err := store.ListVersions(ctx)
+		if err != nil {
 			continue
 		}
-		bestSeq = seq
-		ref = v.Version
+		for _, v := range versions {
+			if v.WorkflowID != workflowID {
+				continue
+			}
+			// "Latest" is the numerically greatest sequence: v10 is newer than v9
+			// even though "v10" sorts before "v9" lexically.
+			seq, err := kanban.WorkflowVersionSeq(workflowID, v.Version)
+			if err != nil || seq <= bestSeq {
+				continue
+			}
+			bestSeq = seq
+			ref = v.Version
+		}
 	}
 	if ref != "" {
 		return ref, "published"
 	}
-	draft, err := store.GetDraft(ctx, workflowID)
+	if draftStore == nil {
+		return "", ""
+	}
+	draft, err := draftStore.GetDraft(ctx, workflowID)
 	if err != nil {
 		return "", ""
 	}

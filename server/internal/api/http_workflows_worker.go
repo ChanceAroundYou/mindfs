@@ -86,8 +86,7 @@ func (h *HTTPHandler) refreshWorkerWorkflowCatalog(ctx context.Context, force bo
 
 // workerAvailableEntries merges auto-select metas from local drafts, the mirror
 // and the control cache, keeping the source store with each meta. Same id:
-// local wins, then mirror, then control. The source store is what the caller
-// must use to resolve the workflow's runnable reference.
+// local wins, then mirror, then control.
 func (h *HTTPHandler) workerAvailableEntries(ctx context.Context) []workflowAvailableEntry {
 	out := make([]workflowAvailableEntry, 0)
 	seen := map[string]bool{}
@@ -108,5 +107,17 @@ func (h *HTTPHandler) workerAvailableEntries(ctx context.Context) []workflowAvai
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].meta.ID < out[j].meta.ID })
+	return out
+}
+
+// workerAvailableMetas is the G-WJ fork anchor: the catalog list without the
+// per-entry store provenance. Keep this shape; the upstream customization
+// registry resolves against it.
+func (h *HTTPHandler) workerAvailableMetas(ctx context.Context) []*kanban.WorkflowMeta {
+	entries := h.workerAvailableEntries(ctx)
+	out := make([]*kanban.WorkflowMeta, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, entry.meta)
+	}
 	return out
 }
