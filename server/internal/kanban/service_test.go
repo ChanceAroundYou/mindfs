@@ -131,13 +131,15 @@ func newTestService(t *testing.T, runner *fakeRunner) (*Service, fs.RootInfo) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	svc := NewService(testRoots{root: root})
-	// 异步对话回合会在 TempDir 拆掉后继续写任务库（见 WaitActivityTurnsIdle 的注释），
-	// 每个测试收尾统一先等它们退出，避免 RemoveAll 与建库目录竞争。
+	// 异步对话回合与 workflow driver 会在 TempDir 拆掉后继续写任务库（见
+	// WaitActivityTurnsIdle 的注释），每个测试收尾统一先排空它们，避免 RemoveAll
+	// 与建库目录竞争。driver 必须显式取消：它只认自己的 ctx，任务进入终态也可能
+	// 被收尾回调再次唤醒。
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-			t.Errorf("wait activity turns idle: %v", err)
+		if err := svc.waitAsyncWorkQuiet(ctx); err != nil {
+			t.Errorf("wait async work quiet: %v", err)
 		}
 	})
 	// 写节点在缺 gate 时按设计 fail closed；测试组合不注入就会把「没有共享 gate」
@@ -212,6 +214,63 @@ func setupTestDBTemplate() {
 func realMigrate(t *testing.T) {
 	t.Helper()
 	t.Setenv(TestDBTemplateEnv, "")
+}
+
+// waitAsyncWorkQuiet 在删临时目录前排空后台异步写入。顺序是「取消所有 workflow
+// driver → 等活动回合退出 → 确认没有新 driver 被收尾回调唤醒」，任一环节又有
+// 新 driver 就再来一轮。只等待不取消的话，任务终态后仍可能被收尾回调唤醒的
+// driver 会在 TempDir 删除后写库，偶发 `directory not empty` / `readonly database`。
+func (s *Service) waitAsyncWorkQuiet(ctx context.Context) error {
+	sawDrive := false
+	for {
+		drives := s.cancelWorkflowDrives()
+		if len(drives) > 0 {
+			sawDrive = true
+		}
+		for _, d := range drives {
+			select {
+			case <-d.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		if err := s.WaitActivityTurnsIdle(ctx); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		remaining := len(s.workflowDrives)
+		s.mu.Unlock()
+		if remaining > 0 {
+			continue
+		}
+		if !sawDrive {
+			return nil
+		}
+		// 给收尾回调一拍，确认没有在途唤醒再返回。
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		s.mu.Lock()
+		remaining = len(s.workflowDrives)
+		s.mu.Unlock()
+		if remaining == 0 {
+			return nil
+		}
+	}
+}
+
+// cancelWorkflowDrives 取消当前所有 driver 并返回它们，供等待 done 使用。
+func (s *Service) cancelWorkflowDrives() []*workflowDrive {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	drives := make([]*workflowDrive, 0, len(s.workflowDrives))
+	for _, d := range s.workflowDrives {
+		d.cancel()
+		drives = append(drives, d)
+	}
+	return drives
 }
 
 // ── worktree 目录消失后的行为 ─────────────────────────────────────
