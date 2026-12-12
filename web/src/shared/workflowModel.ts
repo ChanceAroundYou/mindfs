@@ -172,7 +172,25 @@ export type WorkflowMeta = {
   auto_select_enabled?: boolean;
   recommended?: boolean;
   match_score?: number;
+  /**
+   * 可直接提交的执行引用：已发布工作流为 `<id>:vN`，仅有草稿时为 `<id>:draft-rN`。
+   * 后端按它解析到具体版本；缺失时提交裸 `id`（后端解析到最新已发布版本）。
+   */
+  latest_ref?: string;
+  latest_ref_kind?: "draft" | "published";
 };
+
+/** 提交给后端的执行引用；没有引用时退回裸 id，不猜版本。 */
+export function workflowExecutionRef(workflow: Pick<WorkflowMeta, "id" | "latest_ref">): string {
+  return String(workflow.latest_ref || "").trim() || workflow.id;
+}
+
+/** 执行引用里的 workflow id 部分（`<id>:vN` / `<id>:draft-rN` → `<id>`）。 */
+export function workflowRefId(ref: string): string {
+  const trimmed = String(ref || "").trim();
+  const index = trimmed.indexOf(":");
+  return index > 0 ? trimmed.slice(0, index) : trimmed;
+}
 
 /** Loop 的内部图；`params.graph` 是与后端 workflow_engine.go 约定的唯一持久化键。 */
 export function loopInnerGraph(node: WorkflowNodeDef | null | undefined): WorkflowGraph | undefined {

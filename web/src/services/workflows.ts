@@ -33,6 +33,13 @@ function normalizeWorkflowMeta(value: unknown): WorkflowMeta {
   if (typeof record.match_score === "number" && Number.isFinite(record.match_score)) {
     meta.match_score = record.match_score;
   }
+  // 可执行引用原样保留；空串/未知 kind 一律当作缺失，提交侧退回裸 id。
+  if (typeof record.latest_ref === "string" && record.latest_ref.trim()) {
+    meta.latest_ref = record.latest_ref.trim();
+    if (record.latest_ref_kind === "draft" || record.latest_ref_kind === "published") {
+      meta.latest_ref_kind = record.latest_ref_kind;
+    }
+  }
   return meta;
 }
 

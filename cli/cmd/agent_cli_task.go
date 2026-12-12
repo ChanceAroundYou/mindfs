@@ -28,9 +28,9 @@ const agentCLITaskUsage = `usage:
   mindfs task escalate <id> --action <A> --reason <W> [--target <JSON>] [--params <JSON>]
 
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
---workflow-choice 取 empty|specified|disabled（--workflow 为别名）；
-指定本地草稿：--workflow-choice specified --workflow-version-id <id>:draft-rN。
-也可直接写 --workflow-choice <id>:draft-rN（自动补成 specified）。`
+--workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
+--workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；
+显式钉版本写 --workflow <id>:draft-rN 或 <id>:vN（自动补成 specified）。`
 
 type taskCLIFlags struct {
 	root              string
@@ -320,9 +320,11 @@ func parseJSONObjectFlag(raw, name string) (map[string]any, bool) {
 }
 
 // normalizeWorkflowSelection maps the CLI surface onto the server enum.
-// --workflow is a choice ("empty"/"specified"/"disabled"), not a workflow id;
-// accepting <id>:draft-rN (or <id>:vN) directly avoids the most common mistake
-// while keeping the explicit two-flag form working.
+// --workflow is a choice ("empty"/"specified"/"disabled") or a workflow
+// reference: a bare id (resolved server-side to the latest published version,
+// or to the local draft when nothing is published) or <id>:draft-rN / <id>:vN
+// (pinning that exact version). An explicit --workflow-version-id wins over a
+// bare id and must agree with a full reference.
 func normalizeWorkflowSelection(workflow, versionID string) (string, string, error) {
 	workflow = strings.TrimSpace(workflow)
 	versionID = strings.TrimSpace(versionID)
@@ -339,5 +341,8 @@ func normalizeWorkflowSelection(workflow, versionID string) (string, string, err
 		}
 		return "specified", workflow, nil
 	}
-	return "", "", fmt.Errorf("--workflow-choice expects empty|specified|disabled or <id>:draft-rN / <id>:vN; got %q (a bare workflow id has no version; use --workflow-version-id <id>:draft-rN)", workflow)
+	if versionID != "" {
+		return "specified", versionID, nil
+	}
+	return "specified", workflow, nil
 }

@@ -39,9 +39,10 @@ func workflowProgressNode(run *WorkflowRun, nodeID string) (index, total int, na
 
 // resolveWorkflowVersion picks the immutable version a run snapshots.
 //
-// Resolution order follows the worker/local design: an explicit
-// "<id>:draft-rN" reference resolves against the local draft store; otherwise
-// the control-plane store wins, then the read-only mirror.
+// Resolution order follows the API's workflowDraftReadStores: draft references
+// are matched against the local data plane first (workers), then the control
+// store (controller/edge authoring), then the pulled mirror; published versions
+// resolve against the control plane and mirror.
 func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput, choice string, versionID *string) (WorkflowVersion, error) {
 	if s.workflows == nil && s.localWorkflows == nil && s.mirrorWorkflows == nil {
 		return WorkflowVersion{}, errors.New("workflow control-plane store unavailable")
@@ -74,6 +75,15 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 			if latest, ok := s.latestVersion(ctx, id); ok {
 				return s.getVersionInOrder(ctx, latest)
 			}
+		}
+		// 裸 ID（只回传 workflow id，不带 :vN/:draft-rN）走到这里说明任何发布库
+		// 都没有该 workflow 的版本：只有此时才退回本地草稿库的最新草案，让 worker
+		// 上的临时 workflow 可以直接被选择。显式版本/草稿引用不做此回退。
+		if draft, ok, err := s.bareDraftVersion(ctx, id); ok {
+			if err != nil {
+				return WorkflowVersion{}, err
+			}
+			return draft, nil
 		}
 		return WorkflowVersion{}, ErrVersionNotFound
 	}
@@ -122,12 +132,73 @@ func (s *ActivityService) getVersionInOrder(ctx context.Context, version string)
 	return WorkflowVersion{}, ErrVersionNotFound
 }
 
-// draftVersion resolves "<workflowID>:draft-rN" against the local draft store.
-// The boolean reports whether ref looked like a draft reference at all; when it
-// did, a missing/stale draft is a visible ErrVersionNotFound, not a miss that
-// falls through to published stores.
+// draftReadStores is the ordered draft read path. It mirrors the API's
+// workflowDraftReadStores: local data plane (workers) first, then the control
+// store (the authoring store on controller/edge), then the pulled mirror. Nil
+// and duplicate stores are skipped.
+func (s *ActivityService) draftReadStores() []*WorkflowStore {
+	out := make([]*WorkflowStore, 0, 3)
+	seen := make(map[*WorkflowStore]bool, 3)
+	for _, store := range []*WorkflowStore{s.localWorkflows, s.workflows, s.mirrorWorkflows} {
+		if store == nil || seen[store] {
+			continue
+		}
+		seen[store] = true
+		out = append(out, store)
+	}
+	return out
+}
+
+// draftVersion resolves "<workflowID>:draft-rN" against the ordered draft
+// stores. The boolean reports whether ref looked like a draft reference at all;
+// when it did, a missing/stale draft is a visible ErrVersionNotFound, not a miss
+// that falls through to published stores. A store that holds the draft at a
+// different revision is skipped so a later store can still match.
 func (s *ActivityService) draftVersion(ctx context.Context, ref string) (WorkflowVersion, bool, error) {
-	return DraftWorkflowVersion(ctx, s.localWorkflows, ref)
+	workflowID, revision, isDraft := parseDraftVersionRef(ref)
+	if !isDraft {
+		return WorkflowVersion{}, false, nil
+	}
+	for _, store := range s.draftReadStores() {
+		draft, err := store.GetDraft(ctx, workflowID)
+		if err != nil {
+			if errors.Is(err, ErrDraftNotFound) {
+				continue
+			}
+			// ok=true：store 故障必须可见，不能被后续 store 的成功掩盖。
+			return WorkflowVersion{}, true, err
+		}
+		if draft.Revision != revision {
+			continue
+		}
+		return draftSnapshot(ref, draft), true, nil
+	}
+	return WorkflowVersion{}, true, ErrVersionNotFound
+}
+
+// bareDraftVersion resolves a bare workflow id to the latest draft in the
+// ordered draft stores; the first store that holds the draft wins. It is the
+// draft-only fallback: callers invoke it only after every published store
+// (including a pull-through retry) missed, so a workflow with a published
+// version anywhere keeps resolving to that version. Explicit references that
+// contain a colon are never rewritten to a draft.
+func (s *ActivityService) bareDraftVersion(ctx context.Context, workflowID string) (WorkflowVersion, bool, error) {
+	if strings.Contains(workflowID, ":") {
+		return WorkflowVersion{}, false, nil
+	}
+	for _, store := range s.draftReadStores() {
+		draft, err := store.GetDraft(ctx, workflowID)
+		if err != nil {
+			if errors.Is(err, ErrDraftNotFound) {
+				continue
+			}
+			// ok=true 与显式草稿引用一致：store 故障必须可见，不能被当成
+			// ErrVersionNotFound 静默吞掉。
+			return WorkflowVersion{}, true, err
+		}
+		return draftSnapshot(workflowID+":draft-"+draft.Revision, draft), true, nil
+	}
+	return WorkflowVersion{}, false, nil
 }
 
 // DraftWorkflowVersion synthesizes the immutable snapshot for
@@ -151,6 +222,11 @@ func DraftWorkflowVersion(ctx context.Context, store *WorkflowStore, ref string)
 	if draft.Revision != revision {
 		return WorkflowVersion{}, true, ErrVersionNotFound
 	}
+	return draftSnapshot(ref, draft), true, nil
+}
+
+// draftSnapshot builds the immutable version snapshot for a draft reference.
+func draftSnapshot(ref string, draft WorkflowDraft) WorkflowVersion {
 	return WorkflowVersion{
 		Version:     ref,
 		WorkflowID:  draft.WorkflowID,
@@ -159,7 +235,7 @@ func DraftWorkflowVersion(ctx context.Context, store *WorkflowStore, ref string)
 		Parameters:  draft.Parameters,
 		Author:      draft.Author,
 		PublishedAt: draft.UpdatedAt,
-	}, true, nil
+	}
 }
 
 // parseDraftVersionRef splits "<workflowID>:draft-rN" into the workflow id and
