@@ -23080,7 +23080,7 @@ groups:
       - 'web/src/components/task/taskTodoModel.ts:export function keepFirstQuestionMark(entries: readonly TaskTodoEntry[]): TaskTodoEntry[] {'
       - 'web/src/components/task/taskTodoModel.ts:export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntry[] {'
       - 'web/src/components/task/taskTodoModel.ts:const pendingQuestion = pending && pending.kind === "question" ? pending : null;'
-      - 'web/src/components/task/TaskCardRows.tsx:{archived ? null : children}'
+      - 'web/src/components/task/TaskCardRows.tsx:{archived || cardAck?.body ? null : children}'
       - 'web/src/components/task/TaskCardRows.tsx:title={t("task.archivedCompletedAt", { time: completedAtText })}'
       - 'web/tests/task-todo-merge.test.mjs:test("同一 Router 提问的两种投影只产出一个入口，稳定 ID 用活动 ID", () => {'
       - 'web/tests/task-todo-merge.test.mjs:test("不同来源的入口按稳定 ID 各自保留，即使文案完全相同", () => {'
@@ -23704,6 +23704,7 @@ groups:
     why: "必须保留：任务卡提示是「看过卡面就不再挡视线」的呈现偏好，上游没有这套逐卡已读机制。开卡即把当前仍存在的稳定 todo 入口 id、结果文本框、正文布尔并入 localStorage 账本；TaskCardRows 按账本过滤后才渲染徽标/attention/正文/结果。语义按稳定身份记账——新的提问/审批/attention 拿到新 id、结果更新为不同文本都会重新亮起；结构类徽标（has_plan/has_todos/has_task）与状态色块不属提示，保持常显。合上游若丢失，用户会重新看到「点开过还在反复提示」的原始抱怨。"
     boundary: "仅当前浏览器 localStorage 生效，不落服务端、不跨设备、不跨节点（与 #196 的跨设备完成回执刻意区分）。账本按 task id 记，30 天 TTL 惰性清理；本地存储损坏/被拒时退化为无账本（提示照常显示）不影响渲染。不改服务端派生字段（pending_approval/router_ask/latest_attention/result_summary 仍由服务端权威计算），不改任务详情面板内容，不改归档卡既有紧凑规则。"
     files:
+      - docs/plans/2026-12-13-task-card-hint-ack-on-open.md
       - web/src/components/task/taskCardAck.ts
       - web/src/components/task/TaskCardRows.tsx
       - web/src/app/useAppTaskDrawer.ts
