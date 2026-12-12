@@ -75,6 +75,15 @@ func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput,
 				return s.getVersionInOrder(ctx, latest)
 			}
 		}
+		// 裸 ID（只回传 workflow id，不带 :vN/:draft-rN）走到这里说明任何发布库
+		// 都没有该 workflow 的版本：只有此时才退回本地草稿库的最新草案，让 worker
+		// 上的临时 workflow 可以直接被选择。显式版本/草稿引用不做此回退。
+		if draft, ok, err := s.bareDraftVersion(ctx, id); ok {
+			if err != nil {
+				return WorkflowVersion{}, err
+			}
+			return draft, nil
+		}
 		return WorkflowVersion{}, ErrVersionNotFound
 	}
 	// empty = let the recommender choose. A recommendation failure must not pick
@@ -130,6 +139,25 @@ func (s *ActivityService) draftVersion(ctx context.Context, ref string) (Workflo
 	return DraftWorkflowVersion(ctx, s.localWorkflows, ref)
 }
 
+// bareDraftVersion resolves a bare workflow id to its latest local draft. It is
+// the draft-only fallback: callers invoke it only after every published store
+// (including a pull-through retry) missed, so a workflow with a published
+// version anywhere keeps resolving to that version. Explicit references that
+// contain a colon are never rewritten to a draft.
+func (s *ActivityService) bareDraftVersion(ctx context.Context, workflowID string) (WorkflowVersion, bool, error) {
+	if s.localWorkflows == nil || strings.Contains(workflowID, ":") {
+		return WorkflowVersion{}, false, nil
+	}
+	draft, err := s.localWorkflows.GetDraft(ctx, workflowID)
+	if err != nil {
+		if errors.Is(err, ErrDraftNotFound) {
+			return WorkflowVersion{}, false, nil
+		}
+		return WorkflowVersion{}, false, err
+	}
+	return draftSnapshot(workflowID+":draft-"+draft.Revision, draft), true, nil
+}
+
 // DraftWorkflowVersion synthesizes the immutable snapshot for
 // "<workflowID>:draft-rN". ok=false means ref is not a draft reference at all;
 // when store is nil or the draft/revision is gone, the error is visible.
@@ -151,6 +179,11 @@ func DraftWorkflowVersion(ctx context.Context, store *WorkflowStore, ref string)
 	if draft.Revision != revision {
 		return WorkflowVersion{}, true, ErrVersionNotFound
 	}
+	return draftSnapshot(ref, draft), true, nil
+}
+
+// draftSnapshot builds the immutable version snapshot for a draft reference.
+func draftSnapshot(ref string, draft WorkflowDraft) WorkflowVersion {
 	return WorkflowVersion{
 		Version:     ref,
 		WorkflowID:  draft.WorkflowID,
@@ -159,7 +192,7 @@ func DraftWorkflowVersion(ctx context.Context, store *WorkflowStore, ref string)
 		Parameters:  draft.Parameters,
 		Author:      draft.Author,
 		PublishedAt: draft.UpdatedAt,
-	}, true, nil
+	}
 }
 
 // parseDraftVersionRef splits "<workflowID>:draft-rN" into the workflow id and
