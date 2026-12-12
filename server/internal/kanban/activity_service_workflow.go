@@ -153,7 +153,9 @@ func (s *ActivityService) bareDraftVersion(ctx context.Context, workflowID strin
 		if errors.Is(err, ErrDraftNotFound) {
 			return WorkflowVersion{}, false, nil
 		}
-		return WorkflowVersion{}, false, err
+		// ok=true 与显式草稿引用一致：store 故障必须可见，不能被当成
+		// ErrVersionNotFound 静默吞掉。
+		return WorkflowVersion{}, true, err
 	}
 	return draftSnapshot(workflowID+":draft-"+draft.Revision, draft), true, nil
 }
