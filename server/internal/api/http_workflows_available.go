@@ -29,7 +29,7 @@ type workflowAvailableItem struct {
 
 // workflowAvailableEntry pairs a listed meta with the store that listed it
 // (provenance: local, mirror, or control cache). Latest refs are not resolved
-// per entry; see latestWorkflowRef.
+// per entry; see latestWorkflowRefs.
 type workflowAvailableEntry struct {
 	meta  *kanban.WorkflowMeta
 	store *kanban.WorkflowStore
