@@ -8667,6 +8667,7 @@ groups:
       - server/internal/kanban/service_task_prompts_test.go
       - server/internal/kanban/activity_store_test.go
       - server/internal/kanban/activity_service_test.go
+      - server/internal/kanban/activity_service_human_gate_test.go
       - server/internal/kanban/workflow_lifecycle_guards_test.go
       - web/tests/task-prompt-cards.test.mjs
     anchors:
@@ -22322,6 +22323,8 @@ groups:
       - server/internal/kanban/router_worker_request_test.go
       # agent_cli_kanban_test.go — 钉住 CLI↔网关契约：task/workflow/schedule 路由与 body、confirm/reason 查询串、退出码映射、legacy `-task` 不被劫持、顶层全局解析不吞子命令后的 --reason
       - cli/cmd/agent_cli_kanban_test.go
+      # agent_cli_dispatch_reason_test.go — 钉住顶层分发下的全局 --reason 透传到 escalate 子命令（自 agent_cli_kanban_test.go 拆出，500 行棘轮）
+      - cli/cmd/agent_cli_dispatch_reason_test.go
     anchors:
       - 'server/internal/agentgw/policy.go:func EvaluatePolicy'
       - 'server/internal/agentgw/policy.go:func policyLayerFor'
