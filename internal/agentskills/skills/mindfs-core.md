@@ -46,9 +46,16 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 - **chat 会话**：日常自管；高危 / 全局动作（删除、终止、全局发布等 L3）走聊天里的用户确认卡（退出码 12）。
 - **schedule / headless**：常规动作可用，L3 高危一律 fail-closed（退出码 13）。
 
-## 下一步读哪份
+## 能力面在哪
 
-- 跨会话 / 跨节点互聊：`mindfs skill show mindfs-sessions`
-- 看板任务与升级：`mindfs skill show mindfs-tasks`
-- 工作流：`mindfs skill show mindfs-workflows`
-- 拓扑与定时任务：`mindfs skill show mindfs-ops`
+会话内能力面 = **`mindfs mcp` 工具** + **`mindfs <cmd> --help`**，不再有分域 Skill：
+
+- 任务 / 工作流：`task_create` / `task_list` / `task_get` / `task_message` / `task_cancel`、`workflow_list` / `workflow_get` / `workflow_available`
+- 会话：`session_list` / `session_get` / `session_send`
+- 定时任务：`schedule_list` / `schedule_run`
+- 拓扑与根：`node_list` / `root_list`
+- 直跑 agent：`dispatch`
+- 命令行同构：`mindfs task|session|schedule|node|root|workflow ... --help`
+
+跨会话 / 跨节点互聊、看板任务、工作流编排、拓扑与定时的用法都收敛到上面这些工具与 CLI；
+`mindfs skill show mindfs-core` 与 `mindfs --help` 是唯一入口。
