@@ -23550,3 +23550,29 @@ groups:
       - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Request) {'
       - 'cli/cmd/agent_cli_task_unified_test.go:func TestCLITaskGetByNumberUsesUnifiedGateway(t *testing.T) {'
       - 'server/internal/api/http_local_agent_governance_test.go:func TestAgentTaskGatewayReplaysWebTaskList(t *testing.T) {'
+
+  - id: G-YP
+    title: "任务面板与 CLI 共用临时工作流的可执行引用"
+    kind: feature
+    symptom: "Web 面板能从可用目录看到工作流，但只提交 workflow id；临时草稿没有已发布版本时后端解析失败。CLI 能看到本地草稿，却因 --workflow 只接受 :draft-rN/:vN 而不能直接传 id。两个入口因此使用不同的可运行语义。"
+    why: "产品决定（2026-12-12）：统一任务创建体验，不新增第二套任务 API。目录继续用 workflow id 表示身份，但必须同时返回可执行引用；面板提交该引用，CLI 允许裸 id 并由同一后端解析。否则临时工作流会在可见与可运行之间分裂，合上游后该不一致会重新出现。自动推荐仍只选已发布版本，避免静默执行正在编辑的草稿。"
+    files:
+      - server/internal/kanban/activity_service_workflow.go
+      - server/internal/api/http_workflows.go
+      - web/src/shared/workflowModel.ts
+      - web/src/services/workflows.ts
+      - web/src/components/task/WorkflowOptionList.tsx
+      - web/src/components/task/WorkflowSelector.tsx
+      - cli/cmd/agent_cli_task.go
+      - internal/agentskills/skills/mindfs-tasks.md
+    tests:
+      - server/internal/kanban/workflow_selection_ref_test.go
+      - server/internal/api/http_workflow_available_ref_test.go
+      - web/tests/workflow-selector.test.mjs
+      - web/tests/task-create-panel.test.mjs
+      - cli/cmd/agent_cli_task_workflow_ref_test.go
+    anchors:
+      - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput, choice string, versionID *string) (WorkflowVersion, error) {'
+      - 'server/internal/api/http_workflows.go:type workflowAvailableItem struct {'
+      - 'web/src/components/task/WorkflowOptionList.tsx:export type WorkflowOptionListProps = {'
+      - 'cli/cmd/agent_cli_task.go:func normalizeWorkflowSelection(workflow, versionID string) (string, string, error) {'
