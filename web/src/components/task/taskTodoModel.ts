@@ -17,6 +17,10 @@ import { taskRouterAskBadge } from "./routerAskModel";
  *
  * 这里只做投影合并，不接管任何决策：question / human_gate / 受保护动作
  * approval 的交互与提交路径仍在各自的卡片组件里。
+ *
+ * 问号类入口（worker_ask 与 router_question）在卡片上都画成同一个红色问号；
+ * 两者同时命中时并排出现两个问号、语义重复，所以只留排在前面的那个
+ * （顺序见下方优先级，worker_ask 排最前）。见 `keepFirstQuestionMark`。
  */
 export type TaskTodoKind = "worker_ask" | "gate" | "router_question" | "router_alert" | "attention";
 
@@ -51,6 +55,28 @@ export function dedupeTaskTodoEntries(entries: readonly TaskTodoEntry[]): TaskTo
   for (const entry of entries) {
     if (seen.has(entry.id)) continue;
     seen.add(entry.id);
+    out.push(entry);
+  }
+  return out;
+}
+
+/** 画成问号的入口：会话 worker 透传 ask 与 Router 自己派发的提问。 */
+const QUESTION_MARK_KINDS = new Set<TaskTodoKind>(["worker_ask", "router_question"]);
+
+/**
+ * 问号类入口最多留一个。
+ *
+ * worker ask 与 Router ask 都渲染成红色问号，同时命中时卡片上并排两个问号。
+ * 按固定优先级保留排在前面的那个（worker ask），后续问号入口丢弃。
+ */
+export function keepFirstQuestionMark(entries: readonly TaskTodoEntry[]): TaskTodoEntry[] {
+  let kept = false;
+  const out: TaskTodoEntry[] = [];
+  for (const entry of entries) {
+    if (QUESTION_MARK_KINDS.has(entry.kind)) {
+      if (kept) continue;
+      kept = true;
+    }
     out.push(entry);
   }
   return out;
@@ -121,5 +147,7 @@ export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntr
     });
   }
 
-  return dedupeTaskTodoEntries(raw);
+  const deduped = dedupeTaskTodoEntries(raw);
+  // 问号类入口去重：worker_ask 与 router_question 同时存在时只留第一个。
+  return keepFirstQuestionMark(deduped);
 }
