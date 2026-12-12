@@ -9,20 +9,16 @@ import (
 )
 
 // 内嵌 Skill 套件的钉住项：
-// - 5 个聚焦 Skill 必须全部存在、非空、≤120 行；
+// - 收敛后只剩 1 个聚焦 Skill（mindfs-core），必须存在、非空、≤120 行；
 // - frontmatter 必须带 name 与 description；
 // - 文档里不得硬编码回环地址，也不得写裸 /api/ 调用示例（CLI 是唯一支持面）。
 func TestEmbeddedSkillsAllPresentAndBounded(t *testing.T) {
 	skills := List()
-	if len(skills) != 5 {
-		t.Fatalf("List() = %d skills, want 5", len(skills))
+	if len(skills) != 1 {
+		t.Fatalf("List() = %d skills, want 1", len(skills))
 	}
 	want := map[string]bool{
-		"mindfs-core":      false,
-		"mindfs-sessions":  false,
-		"mindfs-tasks":     false,
-		"mindfs-workflows": false,
-		"mindfs-ops":       false,
+		"mindfs-core": false,
 	}
 	for _, meta := range skills {
 		if _, ok := want[meta.Name]; !ok {
@@ -72,7 +68,7 @@ func TestGetUnknownSkill(t *testing.T) {
 }
 
 // Materialize 的原子性与版本语义：
-// - 首次物化写 5 个文件 + .version；
+// - 首次物化写全部 Skill 文件 + .version；
 // - 同版本重复物化不重写（mtime 不变）；
 // - 版本变化时覆盖；
 // - 残留的旧文件必须被清掉（物化目录是二进制的专属投影）。
