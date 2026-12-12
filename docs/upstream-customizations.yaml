@@ -23562,6 +23562,7 @@ groups:
       - server/internal/api/http_workflows_available.go
       - server/internal/api/http_workflows_worker.go
       - web/src/shared/workflowModel.ts
+      - web/src/shared/workflowDisplay.ts
       - web/src/services/workflows.ts
       - web/src/components/task/WorkflowOptionList.tsx
       - web/src/components/task/WorkflowSelector.tsx
@@ -23572,6 +23573,7 @@ groups:
       - server/internal/api/http_workflow_available_ref_test.go
       - web/tests/workflow-selector.test.mjs
       - web/tests/task-create-panel.test.mjs
+      - web/tests/conversation-view.test.mjs
       - cli/cmd/agent_cli_task_workflow_ref_test.go
     anchors:
       - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) resolveWorkflowVersion(ctx context.Context, userInput, choice string, versionID *string) (WorkflowVersion, error) {'

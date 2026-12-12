@@ -118,4 +118,35 @@ func TestWorkflowsAvailableReturnsLatestRunnableReference(t *testing.T) {
 			t.Fatalf("worker published item = %+v, want latest_ref=worker-published:v10 kind=published (local draft must not shadow)", got)
 		}
 	})
+
+	t.Run("worker draft ref resolves through the control cache when local and mirror have none", func(t *testing.T) {
+		h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
+		// The control cache carries a workflow this worker never authored locally
+		// and has no published version anywhere. Bare-id execution resolves the
+		// draft from the control store, so the catalog must advertise that same
+		// reference instead of falling back to a bare id.
+		seedWorkflowDraft(t, svc.Workflows, "worker-control-draft")
+
+		items := decodeAvailableRefs(t, doReq(t, h, http.MethodGet, "/api/workflows/available", ""))
+		if got := items["worker-control-draft"]; got.LatestRef != "worker-control-draft:draft-r1" || got.LatestRefKind != "draft" {
+			t.Fatalf("worker control-cache draft item = %+v, want latest_ref=worker-control-draft:draft-r1 kind=draft", got)
+		}
+	})
+
+	t.Run("worker published ref wins over drafts in every store", func(t *testing.T) {
+		h, svc, _ := workflowStoresHandler(t, nodeinfo.RoleWorker)
+		// The same id has a draft in the local store, the control cache and the
+		// mirror, plus a published version in the mirror. Published wins, and the
+		// per-request index must keep the numerically greatest version.
+		seedWorkflowDraft(t, svc.LocalWorkflows, "worker-mixed")
+		seedWorkflowDraft(t, svc.Workflows, "worker-mixed")
+		mirror := seedAvailableGraphDraft(t, svc.MirrorWorkflows, "worker-mixed")
+		seedAvailableVersions(t, svc.MirrorWorkflows, "worker-mixed", mirror.Revision, mirror.Graph,
+			"worker-mixed:v3", "worker-mixed:v11")
+
+		items := decodeAvailableRefs(t, doReq(t, h, http.MethodGet, "/api/workflows/available", ""))
+		if got := items["worker-mixed"]; got.LatestRef != "worker-mixed:v11" || got.LatestRefKind != "published" {
+			t.Fatalf("worker mixed-store item = %+v, want latest_ref=worker-mixed:v11 kind=published", got)
+		}
+	})
 }

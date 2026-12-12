@@ -37,16 +37,14 @@ type workflowAvailableEntry struct {
 
 func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Request) {
 	var (
-		s          *kanban.WorkflowStore
-		draftStore *kanban.WorkflowStore
-		entries    []workflowAvailableEntry
+		s       *kanban.WorkflowStore
+		entries []workflowAvailableEntry
 	)
 	if h.isWorkerNode() {
 		// local drafts + mirror + control cache; same id local wins.
 		// 先尽力刷新目录；主控不可达时继续服务本地数据。
 		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
 		s = h.controlWorkflowStore()
-		draftStore = h.localWorkflowStore()
 		entries = h.workerAvailableEntries(r.Context())
 	} else {
 		var ok bool
@@ -54,7 +52,6 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 		if !ok {
 			return
 		}
-		draftStore = s
 		workflows, err := s.ListAvailable(r.Context())
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err)
@@ -70,6 +67,9 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 		// 推荐失败不阻断列表：端点仍返回可用 workflow，只是没有标记。
 		rec, _ = h.workflowRecommender(s).RecommendWorkflow(r.Context(), userInput)
 	}
+	// Index the runnable reference once per request: each store is read once,
+	// not once per catalog item.
+	latestRefs := h.latestWorkflowRefs(r.Context())
 	items := make([]workflowAvailableItem, 0, len(entries))
 	for _, entry := range entries {
 		wf := entry.meta
@@ -84,7 +84,9 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 			Tags:              wf.Tags,
 			AutoSelectEnabled: wf.AutoSelectEnabled,
 		}
-		item.LatestRef, item.LatestRefKind = h.latestWorkflowRef(r.Context(), draftStore, wf.ID)
+		if ref, ok := latestRefs[wf.ID]; ok {
+			item.LatestRef, item.LatestRefKind = ref.ref, ref.kind
+		}
 		if rec != nil && rec.WorkflowID == wf.ID {
 			item.Recommended = true
 			item.MatchScore = rec.MatchScore
@@ -94,15 +96,24 @@ func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Re
 	respondJSON(w, http.StatusOK, map[string]any{"workflows": items})
 }
 
-// latestWorkflowRef picks the reference a new task should execute, matching
-// what resolveWorkflowVersion does with a bare workflow id: the numerically
-// greatest published version across every published store (control and mirror;
-// a worker's local draft never shadows a published version), and only when no
-// published version exists anywhere does it fall back to the role's draft store
-// (worker: local drafts; controller: control store). A resolution failure
-// degrades to an empty ref so the catalog still renders; it never hides a meta.
-func (h *HTTPHandler) latestWorkflowRef(ctx context.Context, draftStore *kanban.WorkflowStore, workflowID string) (ref, kind string) {
-	bestSeq := 0
+// workflowLatestRef is the runnable reference advertised for one workflow id.
+type workflowLatestRef struct {
+	ref  string
+	kind string
+}
+
+// latestWorkflowRefs indexes the reference a new task should execute for every
+// workflow id in the catalog, matching what resolveWorkflowVersion does with a
+// bare workflow id. Published versions win: the numerically greatest ":vN"
+// across every published store (control and mirror; a worker's local draft never
+// shadows a published version). Only ids without a published version fall back
+// to the first draft store holding them (local -> control -> mirror, the
+// resolver's order). One store read per source per request, not per item. A
+// store read failure degrades that source (no published data, or drafts skipped)
+// so the catalog still renders; it never hides a meta.
+func (h *HTTPHandler) latestWorkflowRefs(ctx context.Context) map[string]workflowLatestRef {
+	out := make(map[string]workflowLatestRef)
+	bestSeq := make(map[string]int)
 	for _, store := range h.workflowPublishedStores() {
 		if store == nil {
 			continue
@@ -112,28 +123,44 @@ func (h *HTTPHandler) latestWorkflowRef(ctx context.Context, draftStore *kanban.
 			continue
 		}
 		for _, v := range versions {
-			if v.WorkflowID != workflowID {
-				continue
-			}
 			// "Latest" is the numerically greatest sequence: v10 is newer than v9
 			// even though "v10" sorts before "v9" lexically.
-			seq, err := kanban.WorkflowVersionSeq(workflowID, v.Version)
-			if err != nil || seq <= bestSeq {
+			seq, err := kanban.WorkflowVersionSeq(v.WorkflowID, v.Version)
+			if err != nil || seq <= bestSeq[v.WorkflowID] {
 				continue
 			}
-			bestSeq = seq
-			ref = v.Version
+			bestSeq[v.WorkflowID] = seq
+			out[v.WorkflowID] = workflowLatestRef{ref: v.Version, kind: "published"}
 		}
 	}
-	if ref != "" {
-		return ref, "published"
+	for _, store := range h.workflowDraftResolverStores() {
+		drafts, err := store.ListDrafts(ctx)
+		if err != nil {
+			continue
+		}
+		for _, draft := range drafts {
+			if _, ok := out[draft.WorkflowID]; ok {
+				continue
+			}
+			out[draft.WorkflowID] = workflowLatestRef{ref: draft.WorkflowID + ":draft-" + draft.Revision, kind: "draft"}
+		}
 	}
-	if draftStore == nil {
-		return "", ""
+	return out
+}
+
+// workflowDraftResolverStores is the draft read order used by the catalog,
+// mirroring ActivityService.draftReadStores: local data plane (workers) first,
+// then the control store (controller/edge authoring), then the pulled mirror.
+// Nil and duplicate stores are skipped.
+func (h *HTTPHandler) workflowDraftResolverStores() []*kanban.WorkflowStore {
+	out := make([]*kanban.WorkflowStore, 0, 3)
+	seen := make(map[*kanban.WorkflowStore]bool, 3)
+	for _, store := range []*kanban.WorkflowStore{h.localWorkflowStore(), h.controlWorkflowStore(), h.mirrorWorkflowStore()} {
+		if store == nil || seen[store] {
+			continue
+		}
+		seen[store] = true
+		out = append(out, store)
 	}
-	draft, err := draftStore.GetDraft(ctx, workflowID)
-	if err != nil {
-		return "", ""
-	}
-	return workflowID + ":draft-" + draft.Revision, "draft"
+	return out
 }

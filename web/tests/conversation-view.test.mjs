@@ -167,7 +167,11 @@ test("normalizeActivityStatus defaults unknown/empty to pending", () => {
 test("workflowDisplayName resolves the friendly name and never leaks the version id", () => {
   assert.equal(workflowDisplayName("workflow-blank:v1", { "workflow-blank": "空白执行" }), "空白执行");
   assert.equal(workflowDisplayName("workflow-blank:v12", { "workflow-blank": "空白执行" }), "空白执行");
+  // Task 3 stores draft refs on activities too; the name must still resolve.
+  assert.equal(workflowDisplayName("wf-1:draft-r2", { "wf-1": "X" }), "X");
+  assert.equal(workflowDisplayName("wf-1:draft-r12", { "wf-1": "X" }), "X");
   assert.equal(workflowDisplayName("wf-feature:v3", {}), "");
+  assert.equal(workflowDisplayName("wf-feature:draft-r1", {}), "");
   assert.equal(workflowDisplayName("", { "workflow-blank": "空白执行" }), "");
 });
 
