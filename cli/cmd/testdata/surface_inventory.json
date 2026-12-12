@@ -1,0 +1,38 @@
+{
+  "mcp_tools": [
+    "dispatch",
+    "node_list",
+    "root_list",
+    "schedule_list",
+    "schedule_run",
+    "session_get",
+    "session_list",
+    "session_send",
+    "task_cancel",
+    "task_create",
+    "task_get",
+    "task_list",
+    "task_message",
+    "workflow_available",
+    "workflow_get",
+    "workflow_list"
+  ],
+  "cli_verbs": [
+    "dispatch",
+    "mcp",
+    "node",
+    "nodes",
+    "root",
+    "roots",
+    "schedule",
+    "session",
+    "skill",
+    "status",
+    "task",
+    "whoami",
+    "workflow"
+  ],
+  "skills": [
+    "mindfs-core"
+  ]
+}

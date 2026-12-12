@@ -8,10 +8,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"mindfs/internal/agentskills"
 )
+
+// agentCLIVerbs 是 Meta-Harness CLI 的动词单一来源：splitAgentCLIVerb 用它判定
+// 命中，surface_inventory 门禁用它派生「当前 CLI 面」。加 verb 必须同步 golden。
+var agentCLIVerbs = []string{
+	"whoami", "status", "skill", "mcp", "node", "nodes",
+	"root", "roots", "session", "task", "workflow", "schedule", "dispatch",
+}
 
 // agentCLICore 是 Meta-Harness 核心子命令的单一落点：whoami / status / node / root / skill。
 // 会话、任务、工作流、定时任务与审批域由后续任务在各自文件里注册到同一个分发器。
@@ -75,15 +83,13 @@ func splitAgentCLIVerb(args []string) (verb string, rest []string, handled bool)
 	if i >= len(args) {
 		return "", nil, false
 	}
-	switch args[i] {
-	case "whoami", "status", "skill", "mcp", "node", "nodes", "root", "roots", "session", "task", "workflow", "schedule", "dispatch":
-		rest = make([]string, 0, len(args)-1)
-		rest = append(rest, args[:i]...)
-		rest = append(rest, args[i+1:]...)
-		return args[i], rest, true
-	default:
+	if !slices.Contains(agentCLIVerbs, args[i]) {
 		return "", nil, false
 	}
+	rest = make([]string, 0, len(args)-1)
+	rest = append(rest, args[:i]...)
+	rest = append(rest, args[i+1:]...)
+	return args[i], rest, true
 }
 
 func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
