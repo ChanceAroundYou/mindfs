@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-affected test-web brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
+.PHONY: help dev dev-backend dev-web build-web build build-android build-ios install uninstall build-all start start-server test test-fast test-kanban test-changed test-web brand-sync brand-check check-upstream mutate dist-clean publish-release-notes verify-release release tag
 
 GO ?= go
 NPM ?= npm
@@ -112,7 +112,7 @@ test-fast:
 test-kanban:
 	@bash scripts/test.sh kanban
 
-test-changed test-affected:
+test-changed:
 	@bash scripts/test.sh changed $(BASE)
 
 # web 契约测试：源码守卫（tests/*.test.mjs），不需要浏览器。

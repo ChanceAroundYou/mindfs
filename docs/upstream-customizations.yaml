@@ -23613,7 +23613,7 @@ groups:
     anchors:
       - Makefile:test-fast
       - Makefile:test-kanban
-      - Makefile:test-changed test-affected
+      - "Makefile:test-changed:"
       - docs/agent/rules/backend/testing.md:分层运行
       - scripts/test.sh:MINDFS_TEST_SLOW_PKGS
   - id: G-YP

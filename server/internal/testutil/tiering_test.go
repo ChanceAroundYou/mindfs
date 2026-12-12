@@ -21,7 +21,7 @@ func TestTestTieringWiring(t *testing.T) {
 	for _, want := range []string{
 		"test-fast:",
 		"test-kanban:",
-		"test-changed test-affected:",
+		"test-changed:",
 		// 全量门禁必须仍是 `go test ./...`，分层不能悄悄降级发布保护。
 		"$(GO) test ./...",
 	} {
@@ -40,7 +40,7 @@ func TestTestTieringWiring(t *testing.T) {
 		"internal/kanban",
 		"fast)",
 		"kanban)",
-		"changed|affected)",
+		"changed)",
 		"full)",
 	} {
 		if !strings.Contains(sh, want) {

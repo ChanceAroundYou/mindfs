@@ -62,7 +62,7 @@ case "$cmd" in
     "$GO" test ./...
     ;;
 
-  changed|affected)
+  changed)
     base="${2:-}"
     if [[ -z "$base" ]]; then
       if git rev-parse --verify -q origin/main >/dev/null 2>&1; then
