@@ -52,7 +52,7 @@ func TestMCPToolsetTaskCreateAndList(t *testing.T) {
 	}
 	client := newSessionTestClient(t, h, "")
 
-	input := mcpCall(1, "task_create", map[string]any{"input": "fix bug", "workflow": "wf_1"}) +
+	input := mcpCall(1, "task_create", map[string]any{"input": "fix bug", "workflow": "wf_1:draft-r1"}) +
 		mcpCall(2, "task_list", map[string]any{"status": "pending", "limit": 5})
 	replies, err := runMCPToolset(t, client, input)
 	if err != nil {
@@ -64,7 +64,7 @@ func TestMCPToolsetTaskCreateAndList(t *testing.T) {
 	if calls[0] != "POST /local/api/agent/tasks?root=proj" {
 		t.Fatalf("task_create call = %q", calls[0])
 	}
-	if bodies[0]["input"] != "fix bug" || bodies[0]["workflow_choice"] != "wf_1" || bodies[0]["root_id"] != "proj" {
+	if bodies[0]["input"] != "fix bug" || bodies[0]["workflow_choice"] != "specified" || bodies[0]["workflow_version_id"] != "wf_1:draft-r1" || bodies[0]["root_id"] != "proj" {
 		t.Fatalf("task_create body = %v", bodies[0])
 	}
 	if calls[1] != "GET /local/api/agent/tasks?limit=5&root=proj&status=pending" {
@@ -74,6 +74,48 @@ func TestMCPToolsetTaskCreateAndList(t *testing.T) {
 		result, _ := reply["result"].(map[string]any)
 		if result["isError"] == true {
 			t.Fatalf("reply %d isError: %v", i, reply)
+		}
+	}
+}
+
+func TestMCPToolsetTaskWorkflowSelectionNormalized(t *testing.T) {
+	var bodies []map[string]any
+	h := func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}
+	client := newSessionTestClient(t, h, "")
+
+	input := mcpCall(1, "task_message", map[string]any{"task_id": "task_1", "body": "go", "workflow": "wf_2:draft-r3"}) +
+		mcpCall(2, "task_create", map[string]any{"input": "run", "workflow": "specified", "workflow_version_id": "wf_3:v7"}) +
+		mcpCall(3, "task_create", map[string]any{"input": "run2", "workflow_version_id": "wf_4:draft-r1"})
+	replies, err := runMCPToolset(t, client, input)
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	if len(replies) != 3 || len(bodies) != 3 {
+		t.Fatalf("replies=%v bodies=%v", replies, bodies)
+	}
+	for i, reply := range replies {
+		result, _ := reply["result"].(map[string]any)
+		if result["isError"] == true {
+			t.Fatalf("reply %d isError: %v", i, reply)
+		}
+	}
+	want := []map[string]any{
+		{"workflow_choice": "specified", "workflow_version_id": "wf_2:draft-r3"},
+		{"workflow_choice": "specified", "workflow_version_id": "wf_3:v7"},
+		{"workflow_choice": "specified", "workflow_version_id": "wf_4:draft-r1"},
+	}
+	for i, w := range want {
+		for k, v := range w {
+			if bodies[i][k] != v {
+				t.Fatalf("call %d body[%s]=%v want %v (full %v)", i, k, bodies[i][k], v, bodies[i])
+			}
 		}
 	}
 }

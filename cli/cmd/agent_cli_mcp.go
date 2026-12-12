@@ -34,8 +34,8 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 			InputSchema: mcpSchema([]string{"input"}, map[string]any{
 				"input":               mcpString("用户留言 / 任务描述"),
 				"name":                mcpString("任务显示名，可选"),
-				"workflow":            mcpString("指定 workflow ID，可选（不填由 Router 决定）"),
-				"workflow_version_id": mcpString("指定 workflow 版本，可选"),
+				"workflow":            mcpString("workflow 选择：empty|specified|disabled，或版本引用 <id>:draft-rN / <id>:vN（自动补 specified）；不填由 Router 决定"),
+				"workflow_version_id": mcpString("workflow 版本引用 <id>:draft-rN / <id>:vN；workflow=specified 时指定"),
 				"worktree":            map[string]any{"type": "boolean", "description": "是否用独立 worktree 执行"},
 				"root_id":             mcpString("项目根路径，可选，默认取 CLI 配置"),
 				"node":                mcpString("目标节点，可选"),
@@ -71,8 +71,8 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 				"task_id":             mcpString("任务 ID"),
 				"body":                mcpString("留言正文"),
 				"agent":               mcpString("指定 agent，可选"),
-				"workflow":            mcpString("指定 workflow ID，可选"),
-				"workflow_version_id": mcpString("指定 workflow 版本，可选"),
+				"workflow":            mcpString("workflow 选择：empty|specified|disabled，或版本引用 <id>:draft-rN / <id>:vN（自动补 specified）"),
+				"workflow_version_id": mcpString("workflow 版本引用 <id>:draft-rN / <id>:vN；workflow=specified 时指定"),
 				"root_id":             mcpString("项目根路径，可选"),
 				"node":                mcpString("目标节点，可选"),
 			}),
@@ -138,12 +138,16 @@ func (m *mcpToolset) taskCreate(ctx context.Context, args map[string]any) (any, 
 	if err != nil {
 		return nil, err
 	}
+	choice, versionID, err := normalizeWorkflowSelection(argString(args, "workflow"), argString(args, "workflow_version_id"))
+	if err != nil {
+		return nil, err
+	}
 	root, node := m.scope(args)
 	body := map[string]any{"input": input}
 	setQueryBody(body, "root_id", root)
 	setQueryBody(body, "name", argString(args, "name"))
-	setQueryBody(body, "workflow_choice", argString(args, "workflow"))
-	setQueryBody(body, "workflow_version_id", argString(args, "workflow_version_id"))
+	setQueryBody(body, "workflow_choice", choice)
+	setQueryBody(body, "workflow_version_id", versionID)
 	if argBool(args, "worktree") {
 		body["create_worktree"] = true
 	}
@@ -177,12 +181,16 @@ func (m *mcpToolset) taskMessage(ctx context.Context, args map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
+	choice, versionID, err := normalizeWorkflowSelection(argString(args, "workflow"), argString(args, "workflow_version_id"))
+	if err != nil {
+		return nil, err
+	}
 	root, node := m.scope(args)
 	body := map[string]any{"body": text}
 	setQueryBody(body, "root_id", root)
 	setQueryBody(body, "agent", argString(args, "agent"))
-	setQueryBody(body, "workflow_choice", argString(args, "workflow"))
-	setQueryBody(body, "workflow_version_id", argString(args, "workflow_version_id"))
+	setQueryBody(body, "workflow_choice", choice)
+	setQueryBody(body, "workflow_version_id", versionID)
 	return m.call(ctx, http.MethodPost, sessionGatewayPath("tasks", url.PathEscape(id)+"/activities", node), body)
 }
 
