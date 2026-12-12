@@ -12,6 +12,7 @@ import (
 // 行为 3：关闭 TaskStore 后重开（新连接、再次启动迁移）事件仍在、状态不变；
 // 迁移再跑一次不改历史行。
 func TestRouterEventSurvivesReopenAndMigrationRerun(t *testing.T) {
+	realMigrate(t)
 	dir := t.TempDir()
 	root := fs.NewRootInfo("root", "root", dir)
 	ctx := context.Background()
@@ -73,6 +74,7 @@ func TestRouterEventSurvivesReopenAndMigrationRerun(t *testing.T) {
 // 旧库用一个裸 sql.DB 建模：TaskStore 打开时就会跑 migrateSchema（含本迁移），
 // 那样已经证明不了「旧库首次迁移」这条路径。
 func TestRouterEventMigrationRepeatableOnOldDatabase(t *testing.T) {
+	realMigrate(t)
 	db, err := sql.Open("sqlite", t.TempDir()+"/old.db")
 	if err != nil {
 		t.Fatalf("open raw db: %v", err)
@@ -103,6 +105,7 @@ func TestRouterEventMigrationRepeatableOnOldDatabase(t *testing.T) {
 
 // 行为 N：旧行落库时的空信封保持原样，所有读路径按 Kind 补回 schema/category/subtype。
 func TestRouterEventLegacyRowsGetEnvelopeDefaultsOnRead(t *testing.T) {
+	realMigrate(t)
 	store := newRouterEventStore(t)
 	ctx := context.Background()
 	kinds := []RouterEventKind{RouterEventTurnSettled, RouterEventRunFailed}

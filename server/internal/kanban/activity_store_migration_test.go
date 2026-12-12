@@ -40,6 +40,7 @@ CREATE TABLE task_activities (
 );`
 
 func TestMigration006TaskActivities(t *testing.T) {
+	realMigrate(t)
 	db, err := sql.Open("sqlite", t.TempDir()+"/legacy.db")
 	if err != nil {
 		t.Fatalf("open legacy db: %v", err)

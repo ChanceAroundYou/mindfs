@@ -23602,22 +23602,34 @@ groups:
     title: 测试分层门禁：快反馈 / 影响面触发 / 全量发布门禁
     kind: perf
     symptom: "每次 go test ./... 约 7min，其中 server/internal/kanban 单包 245 文件 / 1220 用例约 390s（每例 ~0.3s 花在建临时任务库与 schema 迁移，包内 0 个 t.Parallel），把与 kanban 无关的迭代也一起拖慢；过去没有快/慢档位，也没有按改动触发的入口。"
-    why: "把慢包从默认开发循环移到按需/全量阶段。入口是 scripts/test.sh：fast 跑除慢包外的全部包（~1-1.5min），changed 跑改动包及其反向依赖（影响面过半退回全量），kanban 单独跑慢包，full 与 make test 等价；Makefile 暴露 test-fast/test-kanban/test-changed 三个 target。发布保护不降级——make test 与 ship / deploy-all 仍是全量 go test ./...。慢包清单用 MINDFS_TEST_SLOW_PKGS 可调（默认 internal/kanban）。docs/agent/rules/backend/testing.md 记录策略，以及「把 TMPDIR 指到 tmpfs 可提速 6-7 倍但会确定性触发 kanban 时序敏感用例」这一暂不采用的取舍。"
+    why: "把慢包从默认开发循环移到按需/全量阶段。入口是 scripts/test.sh：fast 跑除慢包外的全部包（~1-1.5min），changed 跑改动包及其反向依赖（影响面过半退回全量），kanban 单独跑慢包，full 与 make test 等价；Makefile 暴露 test-fast/test-kanban/test-changed 三个 target。发布保护不降级——make test 与 ship / deploy-all 仍是全量 go test ./...。慢包清单用 MINDFS_TEST_SLOW_PKGS 可调（默认 internal/kanban）。docs/agent/rules/backend/testing.md 记录策略，以及「把 TMPDIR 指到 tmpfs 可提速 6-7 倍但会确定性触发 kanban 时序敏感用例」这一暂不采用的取舍。另用模板库消除逐例建库开销：NewTaskStore 在目标库不存在时从一次真实迁移生成的空库模板复制（checkpoint 后只拷主文件），省掉每例重跑整套 DDL 的 fsync；迁移语义专测显式退回真实 migrate。"
     files:
       - Makefile
       - docs/agent/rules/backend/testing.md
       - scripts/test.sh
       - scripts/deploy-all.sh
       - docs/upstream-customizations.yaml
+      - server/internal/kanban/task_store_migrate.go
+      - server/internal/testutil/kanbantemplate.go
     tests:
       - server/internal/testutil/tiering_test.go
       - server/internal/api/http_activities_test.go
+      - server/internal/kanban/service_test.go
+      - server/internal/kanban/schema_test.go
+      - server/internal/kanban/activity_store_migration_test.go
+      - server/internal/kanban/router_event_store_migration_test.go
+      - server/internal/kanban/task_store_queued_migration_test.go
+      - server/internal/api/kanban_template_test.go
+      - server/app/kanban_template_test.go
     anchors:
       - Makefile:test-fast
       - Makefile:test-kanban
       - "Makefile:test-changed:"
       - docs/agent/rules/backend/testing.md:分层运行
       - scripts/test.sh:MINDFS_TEST_SLOW_PKGS
+      - server/internal/kanban/task_store_migrate.go:MINDFS_KANBAN_TEMPLATE_DB
+      - server/internal/testutil/kanbantemplate.go:func EnableKanbanTemplateDB()
+      - server/internal/kanban/service_test.go:func setupTestDBTemplate()
   - id: G-YP
     title: "任务面板与 CLI 共用临时工作流的可执行引用"
     kind: feature

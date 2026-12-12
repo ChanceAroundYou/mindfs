@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -16,6 +17,30 @@ import (
 
 const taskDBMetaPath = "tasks/task-kanban.db"
 
+// TestDBTemplateEnv 仅测试使用：设置后 NewTaskStore 在目标库尚不存在时，先从一个
+// 已由真实迁移生成的空库模板复制一份，省掉每个用例重跑整套 DDL 的 fsync 开销。
+// 生产环境不设置该变量，行为完全不变。
+const TestDBTemplateEnv = "MINDFS_KANBAN_TEMPLATE_DB"
+
+// seedTaskDBFromTemplate 只在目标不存在时复制模板。已存在的库（重开、存量库、
+// 迁移专测预置的旧库）一律不覆盖 —— 新建的空库不可能带存量数据，因此跳过的只是
+// 「建空 schema」，不会改变任何迁移语义。
+func seedTaskDBFromTemplate(dst, tpl string) error {
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	data, err := os.ReadFile(tpl)
+	if err != nil {
+		return fmt.Errorf("read kanban test db template %q: %w", tpl, err)
+	}
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return fmt.Errorf("seed kanban test db %q: %w", dst, err)
+	}
+	return nil
+}
+
 // scheduler_admitted 已退役（本模型无调度器），不再读也不再写；
 // 列保留在表里不做破坏性迁移，恒为默认值。
 const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at"
@@ -27,6 +52,11 @@ func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
+	}
+	if tpl := os.Getenv(TestDBTemplateEnv); tpl != "" {
+		if err := seedTaskDBFromTemplate(path, tpl); err != nil {
+			return nil, err
+		}
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

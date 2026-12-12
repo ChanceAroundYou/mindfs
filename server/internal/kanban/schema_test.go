@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS continue_requests (
 // 再靠 ALTER 补齐另一份的列；只要执行顺序被重排就会得到不同的库。这个测试让
 // 顺序无关性变成可验证的性质，而不是注释里的承诺。
 func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
+	realMigrate(t)
 	fresh := openSchemaTestDB(t, filepath.Join(t.TempDir(), "fresh.db"))
 	legacy := openSchemaTestDB(t, filepath.Join(t.TempDir(), "legacy.db"))
 	// 模拟线上库存量：A1 的窄 task_activities 与窄 continue_requests。
@@ -83,6 +84,7 @@ func TestSchemaMigrationConvergesLegacyAndFresh(t *testing.T) {
 // TestCanonicalTablesKeepEveryHistoricColumn 防止「统一建表」时静默丢列：
 // 旧窄 DDL 补出来的每一列都必须仍在 canonical 表里。
 func TestCanonicalTablesKeepEveryHistoricColumn(t *testing.T) {
+	realMigrate(t)
 	db := openSchemaTestDB(t, filepath.Join(t.TempDir(), "schema.db"))
 	for _, stmt := range []string{legacyTaskActivitiesDDL, legacyContinueRequestsDDL} {
 		if _, err := db.Exec(stmt); err != nil {

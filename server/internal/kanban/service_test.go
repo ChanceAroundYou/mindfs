@@ -173,7 +173,45 @@ func waitForCondition(t *testing.T, cond func() bool) {
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC
+	setupTestDBTemplate()
 	os.Exit(m.Run())
+}
+
+// setupTestDBTemplate 在测试进程内用真实迁移建一次空任务库，之后每个 NewTaskStore
+// 通过 TestDBTemplateEnv 复制它，省掉逐例重跑整套 DDL 的 fsync 开销。
+func setupTestDBTemplate() {
+	if os.Getenv(TestDBTemplateEnv) != "" {
+		return
+	}
+	dir, err := os.MkdirTemp("", "mindfs-kanban-template-")
+	if err != nil {
+		panic(fmt.Sprintf("kanban test template dir: %v", err))
+	}
+	root := fs.NewRootInfo("root", "root", dir)
+	store, err := NewTaskStore(root) // 模板变量尚未设置 → 走真实迁移
+	if err != nil {
+		panic(fmt.Sprintf("kanban test template migrate: %v", err))
+	}
+	// 把 WAL 内容并回主库，保证只拷主文件即可自洽（默认回滚日志模式下为空操作）。
+	if _, err := store.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		panic(fmt.Sprintf("kanban test template checkpoint: %v", err))
+	}
+	if err := store.Close(); err != nil {
+		panic(fmt.Sprintf("kanban test template close: %v", err))
+	}
+	tpl, err := taskDBPath(root)
+	if err != nil {
+		panic(fmt.Sprintf("kanban test template path: %v", err))
+	}
+	if err := os.Setenv(TestDBTemplateEnv, tpl); err != nil {
+		panic(fmt.Sprintf("kanban test template env: %v", err))
+	}
+}
+
+// realMigrate 让迁移语义专测退回真实迁移，不复用模板库（模板只有空 schema）。
+func realMigrate(t *testing.T) {
+	t.Helper()
+	t.Setenv(TestDBTemplateEnv, "")
 }
 
 // ── worktree 目录消失后的行为 ─────────────────────────────────────

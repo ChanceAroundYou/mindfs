@@ -21,6 +21,7 @@ import (
 // （这正是退役的证据）。用字面量是刻意的 —— 模拟的是旧版本写进库里的历史值，
 // 不是当前词表里的东西。
 func TestMigrateFoldsQueuedIntoPending(t *testing.T) {
+	realMigrate(t)
 	ctx := context.Background()
 	store, err := NewTaskStore(rootfs.NewRootInfo("test", "test", t.TempDir()))
 	if err != nil {
