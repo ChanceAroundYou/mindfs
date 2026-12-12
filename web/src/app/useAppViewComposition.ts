@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from "react";
 import { fetchTaskDetails } from "../services/tasks";
+import { ackTaskCard } from "../components/task/taskCardAck";
 import { useAppKanbanTaskPanel } from "./useAppKanbanTaskPanel";
 import { useAppRootContentRenderers } from "./useAppRootContentRenderers";
 import { useAppSessionView } from "./useAppSessionView";
@@ -329,6 +330,8 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     const rootId = item.root_id;
     const taskNumber = Number(item.task?.task_number || 0);
     if (!rootId || !item.task?.id) return;
+    // 点开这张卡即把卡面当前提示记为已读，卡面不再重复显示（呈现层，不写服务端）。
+    ackTaskCard(item.task);
     // 先选中，卡片立刻有选中态；详情随后补上。面板此时短暂显示 overview 那份基础信息。
     setSelectedKanbanTaskId(item.task.id);
     const details = await fetchTaskDetails(rootId, { taskNumber }, item.nodeId).catch(() => [] as TaskDetail[]);

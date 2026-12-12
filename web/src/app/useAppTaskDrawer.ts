@@ -5,6 +5,7 @@ import type { FilePayload } from "../services/file";
 import type { SessionItem } from "./appSession";
 import type { KanbanTask, TaskDetail } from "../services/tasks";
 import { buildSessionJumpTarget, resolveSessionJumpRoot } from "./sessionJump";
+import { ackTaskCard } from "../components/task/taskCardAck";
 
 /**
  * 看板任务 ↔ 会话抽屉的双向跳转，以及任务关联文件的刷新。
@@ -137,6 +138,8 @@ export function useAppTaskDrawer(params: UseAppTaskDrawerParams) {
 	  const handleSelectKanbanTask = useCallback((task: KanbanTask) => {
 	    const taskId = String(task.id || "");
 	    if (!taskId) return;
+	    // 点开这张卡即把卡面当前提示记为已读，卡面不再重复显示（呈现层，不写服务端）。
+	    ackTaskCard(task);
 	    setSelectedKanbanTaskId((prev) => prev === taskId ? "" : taskId);
 	    const root = task.root_id || currentRootIdRef.current || "";
 	    const sessionKeys = Array.from(new Set(

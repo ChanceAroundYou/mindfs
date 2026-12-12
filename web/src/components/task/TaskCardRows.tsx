@@ -16,6 +16,7 @@ import { TaskCardFinishButton } from "./TaskCardFinishButton";
 import { TASK_ACTION_BUTTON_META, taskActionButtons } from "./taskCardActions";
 import { taskActionIcons } from "./taskActionIcons";
 import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
+import { filterUnseenTodoEntries, isResultAcked, useTaskCardAck } from "./taskCardAck";
 import { attentionSeverityColor, normalizeAttentionSeverity } from "./ActivityMessage";
 import { activityMetaPillStyle } from "./ActivityTypeTag";
 import {
@@ -101,7 +102,9 @@ export function TaskCardRows({
   const sessionErrorDetails = parseTaskSessionErrorDetails(auxFlags.session_error);
   // 统一待办/提醒入口：所有来源先归一到稳定活动/目标 ID，再按固定优先级去重。
   // 语义仍在服务端；这里只决定「画几个入口、按什么顺序」，不按标题/正文合并。
-  const todoEntries = taskTodoEntries(task);
+  // 打开即已读：过滤掉这张卡看过的稳定 todo 入口；换新 id 的提示仍会亮起。
+  const cardAck = useTaskCardAck(String(task.id || ""));
+  const todoEntries = filterUnseenTodoEntries(taskTodoEntries(task), cardAck);
   // 归档卡默认紧凑：长 attention 不进入默认视图（详情里仍完整保留）。
   const archived = Boolean(task.archived_at);
   const completedAtRaw = task.completed_at || task.updated_at || "";
@@ -113,6 +116,8 @@ export function TaskCardRows({
   // 摘要按纯文本渲染（S8）：卡片没有 Markdown 解析器，`**结论**`、反引号与表格
   // 原样显示就是一串符号。title 与正文同源，悬停看到的与卡片上的一致。
   const resultSummary = task.result_summary ? summaryPlainText(task.result_summary) : "";
+  // 已看过且文本未变的结果不再显示；新一轮结果（文本变化）重新亮起。
+  const resultAcked = isResultAcked(cardAck, task.result_summary);
   const reminderBadge = (
     entry: TaskTodoEntry,
   ): { id: string; key: string; label: string; icon: React.ReactNode; attention: boolean } | null => {
@@ -295,8 +300,8 @@ export function TaskCardRows({
           {worktreeTagState === "finished" ? t("task.worktreeFinishedLabel") : "worktree"}
         </span>
       </div>
-      {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。 */}
-      {archived ? null : children}
+      {/* 归档卡默认紧凑：正文与过程细节留在详情里，不在卡面重复。打开过的卡同理。 */}
+      {archived || cardAck?.body ? null : children}
       {latestAttentionText ? (
         <div
           data-testid="task-card-attention"
@@ -330,7 +335,7 @@ export function TaskCardRows({
           </span>
         </div>
       ) : null}
-      {resultSummary ? (
+      {resultSummary && !resultAcked ? (
         <div
           data-testid="task-card-result"
           title={resultSummary}
