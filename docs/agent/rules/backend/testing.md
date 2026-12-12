@@ -25,8 +25,8 @@ go test ./server/internal/api/...  # 单包
 
 | 档位 | 命令 | 何时跑 | 覆盖 |
 |---|---|---|---|
-| 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/usecase），**不含 kanban** |
-| 影响面触发 | `make test-changed` | 想更省时 | 只跑改动文件所在的包；改了 kanban 才会跑 kanban |
+| 快反馈（每次改完） | `make test-fast` | 默认迭代 | 除慢包外全部包（含 api/controlsync/app），**不含 kanban** |
+| 影响面触发 | `make test-changed` | 想更省时 | 改动包 + 反向依赖（依赖它们的包）；影响面过半自动退回全量 |
 | 慢包（按需） | `make test-kanban` | 动了 kanban / 提交前自检 | `internal/kanban` 全量 |
 | 全量门禁 | `make test`（= `go test ./...`） | 发布 / ship / 合并前 | 全部包，**不降级** |
 
@@ -35,8 +35,9 @@ go test ./server/internal/api/...  # 单包
   规则调整。
 - `make test-fast` / `make test-changed` 依赖 Go 自带测试结果缓存：没改的包命中 `(cached)`，
   重复跑很快。变异验证仍要 `-count=1`（见下节）。
-- `make test-changed` 只覆盖直接改动的包，**不含反向依赖**；改动 `go.mod/go.sum` 或根目录
-  Go 文件时自动退回全量。发布前以 `make test` 为准。
+- `make test-changed` 覆盖改动包及其反向依赖（用 `go list` 的传递依赖反查，改共享包时会
+  连带跑调用方）；`go.mod/go.sum` 或根目录 Go 文件变化、依赖图不可得、或影响面超过仓库一半时
+  退回全量。发布前以 `make test` 为准。
 - 慢包清单用 `MINDFS_TEST_SLOW_PKGS` 可调（逗号分隔正则），默认 `internal/kanban`。
 - 曾有把 `TMPDIR` 指到 tmpfs 让 kanban 快 6-7 倍的思路（实测 390s→~52s），但会**确定性地**
   触发 kanban 里对时序敏感的用例（如 crash-replay 的 `model calls = 1, want 0`，以及后台

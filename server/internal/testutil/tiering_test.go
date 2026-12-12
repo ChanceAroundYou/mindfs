@@ -42,6 +42,10 @@ func TestTestTieringWiring(t *testing.T) {
 		"kanban)",
 		"changed)",
 		"full)",
+		// test-changed 要含反向依赖，影响面过大时退回全量。
+		"反向依赖",
+		".Deps",
+		"退回全量",
 	} {
 		if !strings.Contains(sh, want) {
 			t.Errorf("scripts/test.sh 缺少 %q（分层入口被覆盖或删掉了）", want)

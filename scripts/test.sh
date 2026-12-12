@@ -109,10 +109,41 @@ case "$cmd" in
       exit 0
     fi
 
-    mapfile -t pkgs < <(printf '%s\n' "${!dirs[@]}" | sort)
-    log "相对 $base 受影响包："$'\n'"$(printf '  %s\n' "${pkgs[@]}")"
-    log "注意：只覆盖直接改动的包，不含反向依赖；发布前请跑 make test（全量）"
-    run_pkgs "${pkgs[@]}"
+    mapfile -t dir_pkgs < <(printf '%s\n' "${!dirs[@]}" | sort)
+
+    # 改动目录 → 完整 import path。
+    mapfile -t seed < <(printf '%s\n' "${dir_pkgs[@]}" | xargs -r "$GO" list 2>/dev/null | sort -u)
+    if ((${#seed[@]} == 0)); then
+      log "无法解析改动包 → 退回全量"
+      exec bash "$0" full
+    fi
+
+    # 反向依赖：只跑改动包会漏掉依赖它的调用方（改共享包时尤其明显）。用 go list 的
+    # 传递依赖（.Deps）反查，把「依赖了任一改动包」的本模块包一并纳入。
+    deps_out="$("$GO" list -f '{{.ImportPath}} {{join .Deps " "}}' ./... 2>/dev/null)" || true
+    if [[ -z "$deps_out" ]]; then
+      log "无法解析依赖图 → 退回全量"
+      exec bash "$0" full
+    fi
+    mapfile -t affected < <(
+      {
+        printf '%s\n' "${seed[@]}"
+        awk -v seeds="$(printf '%s ' "${seed[@]}")" '
+          BEGIN { n = split(seeds, a, " "); for (i = 1; i <= n; i++) if (a[i] != "") want[a[i]] = 1 }
+          { if ($1 in want) next; for (i = 2; i <= NF; i++) if ($i in want) { print $1; next } }
+        ' <<<"$deps_out"
+      } | sort -u
+    )
+
+    # 共享底座（如 fs/config）会牵动大半仓库：逐个挑包已无意义，直接全量更稳妥。
+    total="$("$GO" list ./... 2>/dev/null | wc -l)"
+    if ((total > 0 && ${#affected[@]} * 2 >= total)); then
+      log "反向依赖把影响面扩到 ${#affected[@]}/$total 个包 → 退回全量更稳妥"
+      exec bash "$0" full
+    fi
+
+    log "相对 $base 受影响包（含反向依赖）："$'\n'"$(printf '  %s\n' "${affected[@]}")"
+    run_pkgs "${affected[@]}"
     ;;
 
   *)
