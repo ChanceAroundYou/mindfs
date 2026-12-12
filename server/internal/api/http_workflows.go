@@ -210,68 +210,6 @@ func (h *HTTPHandler) workflowRecommender(s *kanban.WorkflowStore) *kanban.Workf
 	return kanban.NewWorkflowRecommender(s, h.WorkflowLLM)
 }
 
-// workflowAvailableItem is the response shape for /api/workflows/available. The
-// recommendation hints are transient response fields; they never reach the
-// persisted WorkflowMeta.
-type workflowAvailableItem struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	Description       string   `json:"description"`
-	UseCases          []string `json:"use_cases"`
-	Tags              []string `json:"tags"`
-	AutoSelectEnabled bool     `json:"auto_select_enabled"`
-	Recommended       bool     `json:"recommended,omitempty"`
-	MatchScore        float64  `json:"match_score,omitempty"`
-}
-
-func (h *HTTPHandler) handleWorkflowsAvailable(w http.ResponseWriter, r *http.Request) {
-	var (
-		s         *kanban.WorkflowStore
-		workflows []*kanban.WorkflowMeta
-		err       error
-	)
-	if h.isWorkerNode() {
-		// local drafts + mirror + control cache; same id local wins.
-		// 先尽力刷新目录；主控不可达时继续服务本地数据。
-		_ = h.refreshWorkerWorkflowCatalog(r.Context(), false)
-		s = h.controlWorkflowStore()
-		workflows = h.workerAvailableMetas(r.Context())
-	} else {
-		var ok bool
-		s, ok = h.workflowStore(w)
-		if !ok {
-			return
-		}
-		workflows, err = s.ListAvailable(r.Context())
-		if err != nil {
-			respondError(w, http.StatusBadRequest, err)
-			return
-		}
-	}
-	var rec *kanban.WorkflowRecommendation
-	if userInput := strings.TrimSpace(r.URL.Query().Get("user_input")); userInput != "" && s != nil {
-		// 推荐失败不阻断列表：端点仍返回可用 workflow，只是没有标记。
-		rec, _ = h.workflowRecommender(s).RecommendWorkflow(r.Context(), userInput)
-	}
-	items := make([]workflowAvailableItem, 0, len(workflows))
-	for _, wf := range workflows {
-		item := workflowAvailableItem{
-			ID:                wf.ID,
-			Name:              wf.Name,
-			Description:       wf.Description,
-			UseCases:          wf.UseCases,
-			Tags:              wf.Tags,
-			AutoSelectEnabled: wf.AutoSelectEnabled,
-		}
-		if rec != nil && rec.WorkflowID == wf.ID {
-			item.Recommended = true
-			item.MatchScore = rec.MatchScore
-		}
-		items = append(items, item)
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"workflows": items})
-}
-
 func (h *HTTPHandler) handleWorkflowRecommend(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.workflowStore(w)
 	if !ok {
