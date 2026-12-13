@@ -22,6 +22,7 @@ import { TaskInlineEditState } from "../../app/appTask";
 import { TaskInlineCandidateMenu } from "./TaskInlineCandidateMenu";
 import { RunImmediatelyControl } from "../task/RunImmediatelyControl";
 import { WorkflowSelector } from "../task/WorkflowSelector";
+import { switchTaskAgent, toggleTaskLongContext } from "../task/taskTurnSelection";
 import { AgentSelector } from "../agent/AgentSelector";
 
 export interface TaskInlineEditPanelProps {
@@ -287,8 +288,16 @@ export function TaskInlineEditPanel(props: TaskInlineEditPanelProps) {
                             <AgentSelector
                               agent={taskInlineEdit.agent || DEFAULT_TASK_AGENT}
                               model={taskInlineEdit.model}
+                              effort={taskInlineEdit.effort}
+                              longContext={taskInlineEdit.longContext}
+                              fastService={taskInlineEdit.fastService}
+                              mode={taskInlineEdit.mode}
                               agents={agents}
-                              onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? { ...prev, agent: next, model: nextModel ?? "" } : prev)}
+                              onAgentChange={(next, nextModel) => setTaskInlineEdit((prev) => prev ? switchTaskAgent(prev, next, nextModel, agents) : prev)}
+                              onEffortChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, effort: next || "" } : prev)}
+                              onLongContextChange={(next) => setTaskInlineEdit((prev) => prev ? toggleTaskLongContext(prev, next, agents) : prev)}
+                              onFastServiceChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, fastService: next || "" } : prev)}
+                              onModeChange={(next) => setTaskInlineEdit((prev) => prev ? { ...prev, mode: next || "" } : prev)}
                               compact
                               allowDefaultModel
                               menuPlacement="bottom"

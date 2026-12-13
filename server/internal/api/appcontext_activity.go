@@ -29,12 +29,12 @@ func (s *AppContext) RunDirectActivity(ctx context.Context, task kanban.Task, bo
 // Agent（输入栏的 AgentSelector）。空值沿用主会话既有绑定；显式选择按轮生效，
 // 由 SendMessage 在回合结束时把会话绑定切到所选 Agent。
 func (s *AppContext) RunDirectActivityWithAgent(ctx context.Context, task kanban.Task, body, agentOverride string) (string, error) {
-	return s.RunDirectActivityWithSelection(ctx, task, body, agentOverride, "")
+	return s.RunDirectActivityWithSelection(ctx, task, body, kanban.TurnSelection{Agent: agentOverride})
 }
 
-// RunDirectActivityWithSelection 在显式 Agent 之外再允许本轮选择模型。模型为空
-// 时沿用任务默认模型；非空时按轮透传，SendMessage 会在回合结束时同步会话绑定。
-func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body, agentOverride, modelOverride string) (string, error) {
+// RunDirectActivityWithSelection 在显式 Agent 之外再允许本轮选择模型与执行档位。
+// 模型为空时沿用任务默认模型；档位为空时交给 SendMessage 按 Agent 状态补默认。
+func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body string, selection kanban.TurnSelection) (string, error) {
 	if strings.TrimSpace(task.ID) == "" || strings.TrimSpace(task.RootID) == "" {
 		return "", errors.New("task required")
 	}
@@ -42,11 +42,11 @@ func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task ka
 	if body == "" {
 		return "", errors.New("message body required")
 	}
-	key, agentName, runtimeRoot, err := s.ensureDirectSession(ctx, task, agentOverride)
+	key, agentName, runtimeRoot, err := s.ensureDirectSession(ctx, task, selection.Agent)
 	if err != nil {
 		return "", err
 	}
-	model := strings.TrimSpace(modelOverride)
+	model := strings.TrimSpace(selection.Model)
 	if model == "" {
 		model = s.taskModelFor(agentName)
 	}
@@ -57,6 +57,9 @@ func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task ka
 		SessionName:     s.sessionTitle(task.RootID, key),
 		Agent:           agentName,
 		Model:           model,
+		Mode:            strings.TrimSpace(selection.Mode),
+		Effort:          strings.TrimSpace(selection.Effort),
+		FastService:     strings.TrimSpace(selection.FastService),
 		Prompt:          body,
 	}
 	return s.runWorkflowTurn(ctx, req)

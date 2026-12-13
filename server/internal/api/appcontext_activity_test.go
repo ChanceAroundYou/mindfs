@@ -304,6 +304,54 @@ func TestRunDirectActivityUsesTaskDefaultsForNewMainSession(t *testing.T) {
 	}
 }
 
+// 用户在同一 Agent 下选择的 effort / fast_service / mode 必须原样进入这一轮。
+func TestRunDirectActivityWithSelectionCarriesExecutionTiers(t *testing.T) {
+	ctx := context.Background()
+	app, rootID := newWorkflowAdapterTestApp(t)
+	app.Prober = testProberWithAgents("claude")
+	app.TaskAgent = "claude"
+
+	root, err := app.GetRoot(rootID)
+	if err != nil {
+		t.Fatalf("GetRoot: %v", err)
+	}
+	store, err := kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if _, err := store.CreateTask(ctx,
+		kanban.Task{ID: "task-tiers", RootID: rootID, TaskNumber: 7, Name: "档位", Status: kanban.StatusPending},
+		kanban.TaskEvent{ID: "ev-tiers", TaskID: "task-tiers", Type: "created"},
+	); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	app.Kanban = kanban.NewService(app)
+
+	var captured workflowTurnRequest
+	app.workflowTurnOverride = func(_ context.Context, req workflowTurnRequest) (string, error) {
+		captured = req
+		return "好的", nil
+	}
+	task, err := store.GetTask(ctx, "task-tiers")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if _, err := app.RunDirectActivityWithSelection(ctx, task, "换个档位", kanban.TurnSelection{
+		Agent:       "claude",
+		Model:       "sonnet[1m]",
+		Effort:      "high",
+		FastService: "on",
+		Mode:        "acceptEdits",
+	}); err != nil {
+		t.Fatalf("RunDirectActivityWithSelection: %v", err)
+	}
+	if captured.Model != "sonnet[1m]" || captured.Effort != "high" || captured.FastService != "on" || captured.Mode != "acceptEdits" {
+		t.Fatalf("turn model/effort/fast/mode = %q/%q/%q/%q, want sonnet[1m]/high/on/acceptEdits",
+			captured.Model, captured.Effort, captured.FastService, captured.Mode)
+	}
+}
+
 // 任务默认模型只属于任务默认 Agent：别的 Agent 的会话（例如修复前建的 codex
 // 主会话）绝不能被塞进 claude 的模型名，那会在发送边界直接报错。
 func TestRunDirectActivityDoesNotApplyTaskModelToOtherAgents(t *testing.T) {

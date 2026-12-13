@@ -279,7 +279,11 @@ type CreateTaskInput struct {
 	// Agent 是首条留言显式选择的 Agent；空值沿用主会话默认。
 	Agent string
 	// Model 是首条留言显式选择的模型；空值沿用 Router / 主会话配置。
-	Model              string
+	Model string
+	// Effort / FastService / Mode 是首条留言显式选择的执行档位；空值沿用默认。
+	Effort             string
+	FastService        string
+	Mode               string
 	CreateWorktree     bool
 	WorktreeBranchMode string
 	WorktreeBranch     string

@@ -33,7 +33,16 @@ export type ActivityInputProps = {
   agent?: string;
   /** 当前选择的模型；空串表示沿用 Agent / Router 默认。 */
   model?: string;
+  /** 其余执行档位；空值 / false 表示沿用默认。 */
+  effort?: string;
+  longContext?: boolean;
+  fastService?: "" | "on" | "off";
+  mode?: string;
   onAgentChange?: (agent: string, model?: string) => void;
+  onEffortChange?: (effort?: string) => void;
+  onLongContextChange?: (enabled: boolean) => void;
+  onFastServiceChange?: (fastService?: "" | "on" | "off") => void;
+  onModeChange?: (mode?: string) => void;
   /** 待发送附件（与新建任务面板同一份模型）。 */
   attachments?: ComposerAttachment[];
   onAttachFiles?: (files: File[]) => void;
@@ -73,7 +82,15 @@ export function ActivityInput({
   agents,
   agent = "",
   model = "",
+  effort = "",
+  longContext = false,
+  fastService = "",
+  mode = "",
   onAgentChange,
+  onEffortChange,
+  onLongContextChange,
+  onFastServiceChange,
+  onModeChange,
   attachments = [],
   onAttachFiles,
   onRemoveAttachment,
@@ -192,8 +209,16 @@ export function ActivityInput({
                 <AgentSelector
                   agent={agent || DEFAULT_TASK_AGENT}
                   model={model}
+                  mode={mode}
+                  effort={effort}
+                  longContext={longContext}
+                  fastService={fastService}
                   agents={agents}
                   onAgentChange={(next, nextModel) => onAgentChange(next, nextModel)}
+                  onModeChange={onModeChange}
+                  onEffortChange={onEffortChange}
+                  onLongContextChange={onLongContextChange}
+                  onFastServiceChange={onFastServiceChange}
                   compact
                   allowDefaultModel
                   menuPlacement="top"

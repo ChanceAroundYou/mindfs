@@ -22,6 +22,12 @@ export type CreateActivityRequest = {
   agent?: string;
   /** 本轮显式选择的模型；缺省沿用 Agent / Router 默认。 */
   model?: string;
+  /** 本轮显式选择的推理档位；缺省沿用 Agent 默认。 */
+  effort?: string;
+  /** 本轮显式选择的快速服务开关；缺省沿用 Agent 默认。 */
+  fast_service?: "" | "on" | "off";
+  /** 本轮显式选择的 Agent 模式；缺省沿用 Agent 默认。 */
+  agent_mode?: string;
 };
 
 export type CreateActivityResponse = {
@@ -72,6 +78,12 @@ export async function createActivity(
   if (agent) body.agent = agent;
   const model = String(req.model || "").trim();
   if (model) body.model = model;
+  const effort = String(req.effort || "").trim();
+  if (effort) body.effort = effort;
+  const fastService = String(req.fast_service || "").trim();
+  if (fastService) body.fast_service = fastService;
+  const agentMode = String(req.agent_mode || "").trim();
+  if (agentMode) body.agent_mode = agentMode;
   return protectedJSON<CreateActivityResponse>(
     appURL(`/api/tasks/${encodeURIComponent(taskId)}/activities`, undefined, nodeId),
     {

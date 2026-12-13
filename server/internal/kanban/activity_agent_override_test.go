@@ -8,13 +8,16 @@ import (
 )
 
 type fakeDirectExecutorWithAgent struct {
-	reply string
-	err   error
-	body  string
-	agent string
-	model string
-	calls int
-	done  chan struct{}
+	reply  string
+	err    error
+	body   string
+	agent  string
+	model  string
+	effort string
+	fast   string
+	mode   string
+	calls  int
+	done   chan struct{}
 }
 
 func (f *fakeDirectExecutorWithAgent) RunDirectActivity(_ context.Context, _ Task, body string) (string, error) {
@@ -35,11 +38,14 @@ func (f *fakeDirectExecutorWithAgent) RunDirectActivityWithAgent(_ context.Conte
 	return f.reply, f.err
 }
 
-func (f *fakeDirectExecutorWithAgent) RunDirectActivityWithSelection(_ context.Context, _ Task, body, agent, model string) (string, error) {
+func (f *fakeDirectExecutorWithAgent) RunDirectActivityWithSelection(_ context.Context, _ Task, body string, selection TurnSelection) (string, error) {
 	f.calls++
 	f.body = body
-	f.agent = agent
-	f.model = model
+	f.agent = selection.Agent
+	f.model = selection.Model
+	f.effort = selection.Effort
+	f.fast = selection.FastService
+	f.mode = selection.Mode
 	f.done <- struct{}{}
 	return f.reply, f.err
 }
@@ -108,7 +114,7 @@ func TestActivityService_CreateUserActivity_ModelOverrideStoredAndPassed(t *test
 	direct := &fakeDirectExecutorWithAgent{reply: "好的", done: make(chan struct{}, 1)}
 	f.service.SetDirectExecutor(direct)
 
-	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个模型", CommentWorkflowChoiceDisabled, nil, "codex", "sonnet")
+	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个模型", CommentWorkflowChoiceDisabled, nil, TurnSelection{Agent: "codex", Model: "sonnet"})
 	if err != nil {
 		t.Fatalf("CreateUserActivityWithSelection: %v", err)
 	}
@@ -130,6 +136,45 @@ func TestActivityService_CreateUserActivity_ModelOverrideStoredAndPassed(t *test
 	}
 	if payload.Agent != "codex" || payload.Model != "sonnet" {
 		t.Fatalf("payload = %#v, want agent=codex model=sonnet", payload)
+	}
+}
+
+func TestActivityService_CreateUserActivity_EffortFastModeStoredAndPassed(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	direct := &fakeDirectExecutorWithAgent{reply: "好的", done: make(chan struct{}, 1)}
+	f.service.SetDirectExecutor(direct)
+
+	userAct, _, err := f.service.CreateUserActivityWithSelection(ctx, "task-1", "换个档位", CommentWorkflowChoiceDisabled, nil, TurnSelection{
+		Agent:       "codex",
+		Model:       "sonnet[1m]",
+		Effort:      "high",
+		FastService: "on",
+		Mode:        "acceptEdits",
+	})
+	if err != nil {
+		t.Fatalf("CreateUserActivityWithSelection: %v", err)
+	}
+	waitDirectCall(t, direct)
+	if direct.effort != "high" || direct.fast != "on" || direct.mode != "acceptEdits" {
+		t.Fatalf("direct executor got effort=%q fast=%q mode=%q, want high/on/acceptEdits", direct.effort, direct.fast, direct.mode)
+	}
+
+	storedUser, err := f.service.activities.Get(ctx, userAct.ID)
+	if err != nil {
+		t.Fatalf("Get user: %v", err)
+	}
+	var payload struct {
+		Model       string `json:"model"`
+		Effort      string `json:"effort"`
+		FastService string `json:"fast_service"`
+		Mode        string `json:"mode"`
+	}
+	if err := json.Unmarshal([]byte(storedUser.PayloadJSON), &payload); err != nil {
+		t.Fatalf("payload json: %v (%q)", err, storedUser.PayloadJSON)
+	}
+	if payload.Model != "sonnet[1m]" || payload.Effort != "high" || payload.FastService != "on" || payload.Mode != "acceptEdits" {
+		t.Fatalf("payload = %#v, want all explicit tiers stored", payload)
 	}
 }
 

@@ -8914,7 +8914,7 @@ groups:
     title: 新建任务可勾掉「立即执行」，可显式选 Agent/工作流
     kind: feature
     symptom: "新建任务面板少了「立即执行」开关：勾掉后任务只落卡，首条留言停在「待执行」，等用户点对话里的「立即执行」再交给 Router。默认勾选时与改造前一致——建完立刻派发首条留言。"
-    why: "用户 2026-11-17 明确要求把立即执行加回来且默认选中、勾掉可不立刻执行。必须保留：① `start_immediately` 缺省（nil）按 true 处理，老调用方/老客户端不传字段行为不变；② 勾掉时首条留言以 `queued` 状态落库且**不触发** Router（不建 Run、不发 agent 回合），任务停在待开始，`queued` 只属于用户留言，agent 回复不会使用；③ 派发入口唯一：`DispatchQueuedUserActivity` 由 RunNow 与 Resume（暂停中的排队任务）调用，先原子 claim 最早一条（`UPDATE ... WHERE status='queued'` + RowsAffected）再走 `dispatchUserActivity`，双击/重复 RunNow 幂等，绝不重复开一轮；④ 不复制分发逻辑：`CreateUserActivity` 与排队派发共用 `insertUserActivity`/`dispatchUserActivity`，Router shadow 快照仍严格早于 legacy 分发；⑤ 前端「立即执行」只在**新建任务面板**的控件行里，且只留图标（28×28、8px 圆角，与发送键同款；文案走 `aria-label`/`title`）；任务详情输入框**没有**这个开关——留言一律立刻发出，派发入口搬到排队留言气泡的页脚（`data-testid` 为 `activity-run-queued`），只在真的存在 queued 用户留言时出现（终态任务不给入口）；排队留言气泡只留「待执行」徽标，点完乐观清 queued 并刷新任务头；⑥ 工作流选择随首条留言一起落库（`workflow_choice` / `workflow_version_id`，语义与 `POST /api/tasks/{id}/activities` 同名字段一致），排队路径在 `DispatchQueuedUserActivity` 里从留言行恢复版本再派发；`specified` 不带版本在建卡时就 400（`normalizeCreateTaskWorkflow`），不留一张每次点「立即执行」都报同一句错、用户无从修起的卡；⑦ 新建面板复用任务详情输入框的 `AgentSelector`（同一套 `compact` / `allowDefaultModel` / `viewportMenu` 约定，菜单位置按触发器所在边选方向：新建面板在输入框上方用 `menuPlacement=\"bottom\"` 向下开、不遮输入框，任务详情输入框在底部用 `\"top\"` 向上开，viewport 不够时由同一套逻辑回退），选中值经 `createTask` 的 `agent` 字段进入首条留言 payload_json，排队与立即执行两条路径都保留；派发时 `activityTurnAgent` 把该值同时挂到 `RouterTrigger.Agent`，Router 用 `RouterConfig.WithAgentOverride` 生成本轮 effective config：选择与默认 Agent 不同时以所选 Agent 为准并清空 Model/Effort，避免跨 Agent 套档位，未选择或与默认相同时完全沿用 RouterConfig；`message_agent` 回落到主会话时同一选择仍按原路径传给直连回合，workflow 节点的 connector 不受影响；⑧ 用户不填任务名时任务保持未命名，由 Router 在第一轮把首条留言概括成任务名（见 G-XH），前端不再生成默认名。"
+    why: "用户 2026-11-17 明确要求把立即执行加回来且默认选中、勾掉可不立刻执行。必须保留：① `start_immediately` 缺省（nil）按 true 处理，老调用方/老客户端不传字段行为不变；② 勾掉时首条留言以 `queued` 状态落库且**不触发** Router（不建 Run、不发 agent 回合），任务停在待开始，`queued` 只属于用户留言，agent 回复不会使用；③ 派发入口唯一：`DispatchQueuedUserActivity` 由 RunNow 与 Resume（暂停中的排队任务）调用，先原子 claim 最早一条（`UPDATE ... WHERE status='queued'` + RowsAffected）再走 `dispatchUserActivity`，双击/重复 RunNow 幂等，绝不重复开一轮；④ 不复制分发逻辑：`CreateUserActivity` 与排队派发共用 `insertUserActivity`/`dispatchUserActivity`，Router shadow 快照仍严格早于 legacy 分发；⑤ 前端「立即执行」只在**新建任务面板**的控件行里，且只留图标（28×28、8px 圆角，与发送键同款；文案走 `aria-label`/`title`）；任务详情输入框**没有**这个开关——留言一律立刻发出，派发入口搬到排队留言气泡的页脚（`data-testid` 为 `activity-run-queued`），只在真的存在 queued 用户留言时出现（终态任务不给入口）；排队留言气泡只留「待执行」徽标，点完乐观清 queued 并刷新任务头；⑥ 工作流选择随首条留言一起落库（`workflow_choice` / `workflow_version_id`，语义与 `POST /api/tasks/{id}/activities` 同名字段一致），排队路径在 `DispatchQueuedUserActivity` 里从留言行恢复版本再派发；`specified` 不带版本在建卡时就 400（`normalizeCreateTaskWorkflow`），不留一张每次点「立即执行」都报同一句错、用户无从修起的卡；⑦ 新建面板复用任务详情输入框的 `AgentSelector`（同一套 `compact` / `allowDefaultModel` / `viewportMenu` 约定，菜单位置按触发器所在边选方向：新建面板在输入框上方用 `menuPlacement=\"bottom\"` 向下开、不遮输入框，任务详情输入框在底部用 `\"top\"` 向上开，viewport 不够时由同一套逻辑回退），选中值经 `createTask` 的 `agent` / `model` / `effort` / `fast_service` / `agent_mode` 字段进入首条留言 payload_json（模型带 `[1m]` 后缀，1M 开关因此在没有显式模型时也会落到该 Agent 的默认模型上），排队与立即执行两条路径都保留；派发时 `activityTurnSelection` 把整份选择同时挂到 `RouterTrigger.Agent/Model/Effort`，Router 用 `RouterConfig.WithSelection` 生成本轮 effective config：同 Agent 换模型或 effort 也生效，跨 Agent 时先清空旧档位再套显式值，未选择或与默认相同时完全沿用 RouterConfig；`message_agent` 回落到主会话时同一份选择（含 mode / fast_service）仍按原路径传给直连回合，workflow 节点的 connector 不受影响；⑧ 用户不填任务名时任务保持未命名，由 Router 在第一轮把首条留言概括成任务名（见 G-XH），前端不再生成默认名。"
     boundary: "只改新建任务的立即执行开关、用户留言的 queued 状态与派发路径，以及 Router 每轮 Agent override 的输入；不改 Router 的模式/动作白名单/apply 语义（G-LP）、不改 workflow 节点的 connector 选择、不改一轮结束后的任务状态投影与结果摘要（G-LX）、不改 workflow 引擎/DAG，也不引入后台定时派发——排队留言只能由 RunNow/Resume 显式派发。"
     files:
       - server/internal/kanban/types.go
@@ -8937,11 +8937,13 @@ groups:
       - web/src/components/task/RunImmediatelyControl.tsx
       - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
+      - web/src/components/task/taskTurnSelection.ts
       - web/src/hooks/useTaskActivities.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/services/task/crud.ts
       - web/tests/task-create-panel.test.mjs
+      - web/tests/task-agent-model-selection.test.mjs
       - web/tests/task-panel-unification.test.mjs
     tests:
       - server/internal/kanban/service_create_test.go
@@ -8949,6 +8951,7 @@ groups:
       - server/internal/kanban/router_route_test.go
       - server/internal/api/http_task_create_workflow_test.go
       - web/tests/task-create-panel.test.mjs
+      - web/tests/task-agent-model-selection.test.mjs
       - web/tests/task-panel-unification.test.mjs
     anchors:
       - 'server/internal/kanban/types.go:ActivityStatusQueued = "queued"'
@@ -8970,22 +8973,43 @@ groups:
       - 'web/src/services/task/crud.ts:workflow_choice: options.workflowChoice'
       - 'web/src/services/task/crud.ts:start_immediately: options?.startImmediately ?? true'
       - 'server/internal/kanban/service.go:Agent string'
-      - 'server/internal/kanban/service.go:Model              string'
+      - 'server/internal/kanban/service.go:Model string'
+      - 'server/internal/kanban/service.go:Effort             string'
       - 'server/internal/api/http_tasks.go:Agent              string `json:"agent"`'
       - 'server/internal/api/http_tasks.go:Model              string `json:"model"`'
-      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, agent, model string) (*TaskActivity, error) {'
-      - 'server/internal/kanban/service_tasks.go:QueueUserActivityWithSelection(ctx, taskID, input, choice, versionID, in.Agent, in.Model)'
+      - 'server/internal/api/http_tasks.go:Effort             string `json:"effort"`'
+      - 'server/internal/api/http_tasks.go:FastService        string `json:"fast_service"`'
+      - 'server/internal/api/http_tasks.go:AgentMode          string `json:"agent_mode"`'
+      - 'server/internal/kanban/activity_service_ports.go:type TurnSelection struct {'
+      - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, taskID, body, choice string, versionID *string, selection TurnSelection) (*TaskActivity, error) {'
+      - 'server/internal/kanban/service_tasks.go:selection := TurnSelection{'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:<AgentSelector'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:model={taskInlineEdit.model}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:effort={taskInlineEdit.effort}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:longContext={taskInlineEdit.longContext}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:fastService={taskInlineEdit.fastService}'
+      - 'web/src/components/app/TaskInlineEditPanel.tsx:mode={taskInlineEdit.mode}'
       - 'web/src/components/app/TaskInlineEditPanel.tsx:menuPlacement="bottom"'
       - 'web/src/services/task/crud.ts:agent: options.agent'
       - 'web/src/services/task/crud.ts:model: options.model'
-      - 'server/internal/kanban/activity_service_dispatch.go:Agent:          activityTurnAgent(userAct),'
-      - 'server/internal/kanban/activity_service_dispatch.go:Model:          activityTurnModel(userAct),'
+      - 'web/src/services/task/crud.ts:{ effort: options.effort }'
+      - 'web/src/services/task/crud.ts:{ fast_service: options.fastService }'
+      - 'web/src/services/task/crud.ts:{ agent_mode: options.mode }'
+      - 'web/src/app/appTask.ts:effort?: string;'
+      - 'web/src/app/appTask.ts:longContext?: boolean;'
+      - 'web/src/app/appTask.ts:fastService?: "" | "on" | "off";'
+      - 'web/src/app/appTask.ts:mode?: string;'
+      - 'web/src/app/useTaskComposer.ts:model: with1MSuffix(edit.model || "", !!edit.longContext)'
+      - 'server/internal/kanban/activity_service_dispatch.go:selection := activityTurnSelection(userAct)'
+      - 'server/internal/kanban/activity_service_dispatch.go:Agent:          selection.Agent,'
+      - 'server/internal/kanban/activity_service_dispatch.go:Model:          selection.Model,'
+      - 'server/internal/kanban/activity_service_dispatch.go:Effort:         selection.Effort,'
       - 'server/internal/kanban/router_types.go:// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。'
       - 'server/internal/kanban/router_types.go:// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。'
-      - 'server/internal/kanban/router_types.go:func (c RouterConfig) WithSelection(agent, model string) RouterConfig {'
-      - 'server/internal/kanban/router_service.go:config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model)'
+      - 'server/internal/kanban/router_types.go:func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {'
+      - 'server/internal/kanban/router_service.go:config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)'
+      - 'server/internal/kanban/activity_service_ports.go:RunDirectActivityWithSelection(ctx context.Context, task Task, body string, selection TurnSelection) (string, error)'
+      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body string, selection kanban.TurnSelection) (string, error) {'
       - 'server/internal/kanban/router_agent_override_test.go:func TestRouteTurnUsesExplicitAgentOverride(t *testing.T) {'
 
   # ── 拖选复制只认聊天正文 ─────────────────────────────────────────────
@@ -9239,10 +9263,24 @@ groups:
       - 'web/src/hooks/useTaskActivities.ts:const payload = [body.trim(), attachmentTokens].filter(Boolean).join("\n");'
       - 'web/src/hooks/useTaskActivities.ts:if (!isUploadAbortError(err)) setSendError(errorMessage(err));'
       - 'web/src/hooks/useTaskActivities.ts:model?: string,'
+      - 'web/src/hooks/useTaskActivities.ts:effort?: string,'
+      - 'web/src/hooks/useTaskActivities.ts:fastService?: "" | "on" | "off",'
+      - 'web/src/hooks/useTaskActivities.ts:mode?: string,'
       - 'web/src/hooks/useTaskActivities.ts:...(model ? { model } : {}),'
-      - 'web/src/components/task/ConversationView.tsx:const [modelChoice, setModelChoice] = useState("");'
-      - 'web/src/components/task/ConversationView.tsx:await send(text, choice, versionId, pendingAttachments, agentChoice, modelChoice);'
+      - 'web/src/hooks/useTaskActivities.ts:...(effort ? { effort } : {}),'
+      - 'web/src/hooks/useTaskActivities.ts:...(fastService ? { fast_service: fastService } : {}),'
+      - 'web/src/hooks/useTaskActivities.ts:...(mode ? { agent_mode: mode } : {}),'
+      - 'web/src/components/task/ConversationView.tsx:const [turn, setTurn] = useState<TaskTurnChoice>'
+      - 'web/src/components/task/ConversationView.tsx:effort={turn.effort || ""}'
+      - 'web/src/components/task/ConversationView.tsx:longContext={!!turn.longContext}'
+      - 'web/src/components/task/ConversationView.tsx:fastService={turn.fastService || ""}'
+      - 'web/src/components/task/ConversationView.tsx:mode={turn.mode || ""}'
+      - 'web/src/components/task/ConversationView.tsx:await send(text, choice, versionId, pendingAttachments, turn.agent, effectiveModel, turn.effort, turn.fastService, turn.mode);'
       - 'web/src/components/task/ActivityInput.tsx:model?: string;'
+      - 'web/src/components/task/ActivityInput.tsx:effort?: string;'
+      - 'web/src/components/task/ActivityInput.tsx:longContext?: boolean;'
+      - 'web/src/components/task/ActivityInput.tsx:fastService?: "" | "on" | "off";'
+      - 'web/src/components/task/ActivityInput.tsx:mode?: string;'
       - 'web/src/components/task/ActivityInput.tsx:model={model}'
       - 'web/src/shared/uploadTypes.ts:export type ComposerAttachment = {'
       - 'web/src/components/task/taskIcons.tsx:export function WorkflowIcon({ size = 13 }: { size?: number })'
@@ -10594,7 +10632,10 @@ groups:
     anchors:
       - 'server/internal/api/appcontext_activity.go:func pickAgent(statuses []agent.Status, preferred string) string {'
       - 'server/internal/api/appcontext_activity.go:if status.Available || status.Installed {'
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body, agentOverride, modelOverride string) (string, error) {'
+      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body string, selection kanban.TurnSelection) (string, error) {'
+      - 'server/internal/api/appcontext_activity.go:Mode:            strings.TrimSpace(selection.Mode),'
+      - 'server/internal/api/appcontext_activity.go:Effort:          strings.TrimSpace(selection.Effort),'
+      - 'server/internal/api/appcontext_activity.go:FastService:     strings.TrimSpace(selection.FastService),'
       - 'server/internal/api/appcontext_activity.go:model = s.taskModelFor(agentName)'
       - 'server/internal/api/appcontext_activity.go:func (s *AppContext) taskModelFor(agentName string) string {'
       - 'server/app/server.go:func taskConfigFromOptions(opts StartOptions) taskConfig {'
@@ -21499,7 +21540,7 @@ groups:
       - 'web/src/components/editor/TokenEditor.tsx:const isSingleLine = bottomInset <= 12;'
       - 'web/src/components/task/TaskDetailPanel.tsx:data-testid="task-router-session"'
       - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
-      - 'web/src/components/task/ConversationView.tsx:agentChoice'
+      - 'web/src/components/task/taskTurnSelection.ts:export function switchTaskAgent<T extends TaskTurnChoice>'
       - 'web/src/hooks/useTaskActivities.ts:agent?: string'
       - 'server/internal/kanban/activity_service_ports.go:RunDirectActivityWithAgent('
       - 'server/internal/kanban/activity_service_turns.go:func runDirectActivity('

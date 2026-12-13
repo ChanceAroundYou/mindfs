@@ -28,11 +28,12 @@ test("task agent override wiring", () => {
     "the agent selector joins the inline right-side control group, so single-line text reserves extra width",
   );
 
-  assert.match(conv, /const \[agentChoice, setAgentChoice\] = useState\(""\);/, "conversation owns agent choice state");
-  assert.match(conv, /const \[modelChoice, setModelChoice\] = useState\(""\);/, "conversation owns model choice state");
-  assert.match(conv, /send\(text, choice, versionId, pendingAttachments, agentChoice, modelChoice\)/, "send passes agent and model choice");
-  assert.match(conv, /agent=\{agentChoice\}/, "input receives controlled agent value");
-  assert.match(conv, /model=\{modelChoice\}/, "input receives controlled model value");
+  assert.match(conv, /const \[turn, setTurn\] = useState<TaskTurnChoice>/, "conversation owns the whole turn selection");
+  assert.match(conv, /send\(text, choice, versionId, pendingAttachments, turn\.agent, effectiveModel, turn\.effort, turn\.fastService, turn\.mode\)/, "send passes agent, model and tiers");
+  assert.match(conv, /agent=\{turn\.agent \|\| ""\}/, "input receives controlled agent value");
+  assert.match(conv, /model=\{turn\.model \|\| ""\}/, "input receives controlled model value");
+  assert.match(conv, /effort=\{turn\.effort \|\| ""\}/, "input receives controlled effort value");
+  assert.match(conv, /longContext=\{!!turn\.longContext\}/, "input receives controlled 1m value");
 
   assert.match(hook, /agent\?: string/, "useTaskActivities send signature accepts agent");
   assert.match(hook, /model\?: string/, "useTaskActivities send signature accepts model");

@@ -47,6 +47,10 @@ export type UseTaskActivitiesResult = {
     agent?: string,
     /** 本轮显式选择的模型；空值表示沿用 Agent / Router 默认。 */
     model?: string,
+    /** 本轮显式选择的执行档位；空值表示沿用默认。 */
+    effort?: string,
+    fastService?: "" | "on" | "off",
+    mode?: string,
   ) => Promise<void>;
   sending: boolean;
   sendError: string | null;
@@ -160,6 +164,9 @@ export function useTaskActivities(
       attachments: ComposerAttachment[] = [],
       agent?: string,
       model?: string,
+      effort?: string,
+      fastService?: "" | "on" | "off",
+      mode?: string,
     ) => {
       try {
         setSending(true);
@@ -194,6 +201,9 @@ export function useTaskActivities(
             workflow_version_id: workflowVersionId,
             ...(agent ? { agent } : {}),
             ...(model ? { model } : {}),
+            ...(effort ? { effort } : {}),
+            ...(fastService ? { fast_service: fastService } : {}),
+            ...(mode ? { agent_mode: mode } : {}),
           },
           nodeId,
         );

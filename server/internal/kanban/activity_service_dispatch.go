@@ -51,6 +51,7 @@ func (s *ActivityService) dispatchUserActivity(
 		legacy = &RouterLegacyAction{Kind: "failed", Error: strings.TrimSpace(err.Error())}
 	}
 	if router != nil && brief != nil {
+		selection := activityTurnSelection(userAct)
 		router.Enqueue(RouterTrigger{
 			Kind:           RouterTriggerUserMessage,
 			TaskID:         task.ID,
@@ -59,8 +60,9 @@ func (s *ActivityService) dispatchUserActivity(
 			PlaceholderID:  activityIDOf(agentAct),
 			TurnID:         "msg:" + userAct.ID,
 			Mode:           RouterModeShadow,
-			Agent:          activityTurnAgent(userAct),
-			Model:          activityTurnModel(userAct),
+			Agent:          selection.Agent,
+			Model:          selection.Model,
+			Effort:         selection.Effort,
 			Brief:          brief,
 			LegacyAction:   legacy,
 		})
@@ -79,6 +81,7 @@ func (s *ActivityService) dispatchRoutedUserActivity(ctx context.Context, task T
 	if err := s.prepareRouterTurn(ctx, task, placeholder); err != nil {
 		return userAct, placeholder, nil
 	}
+	selection := activityTurnSelection(userAct)
 	s.router.Enqueue(RouterTrigger{
 		Kind:           RouterTriggerUserMessage,
 		TaskID:         task.ID,
@@ -87,8 +90,9 @@ func (s *ActivityService) dispatchRoutedUserActivity(ctx context.Context, task T
 		PlaceholderID:  placeholder.ID,
 		TurnID:         "msg:" + userAct.ID,
 		Mode:           mode,
-		Agent:          activityTurnAgent(userAct),
-		Model:          activityTurnModel(userAct),
+		Agent:          selection.Agent,
+		Model:          selection.Model,
+		Effort:         selection.Effort,
 	})
 	return userAct, placeholder, nil
 }
@@ -103,37 +107,42 @@ func (s *ActivityService) dispatchLegacyActivity(
 	placeholder *TaskActivity,
 ) (*TaskActivity, error) {
 	if userAct.WorkflowChoice == CommentWorkflowChoiceDisabled {
-		agent, model := activityTurnSelection(userAct)
-		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, agent, model)
+		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	}
-	agent, model := activityTurnSelection(userAct)
-	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, agent, model)
+	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
 }
 
-// activityTurnSelection 读取用户在一条留言上显式选择的执行 Agent / 模型。
+// activityTurnSelection 读取用户在一条留言上显式选择的执行档位。
 // 存在 payload_json 里（随留言落库），Router 后台改道时仍能拿到同一个选择。
-func activityTurnSelection(act *TaskActivity) (agent, model string) {
+func activityTurnSelection(act *TaskActivity) TurnSelection {
 	if act == nil || strings.TrimSpace(act.PayloadJSON) == "" {
-		return "", ""
+		return TurnSelection{}
 	}
 	var payload struct {
-		Agent string `json:"agent"`
-		Model string `json:"model"`
+		Agent       string `json:"agent"`
+		Model       string `json:"model"`
+		Effort      string `json:"effort"`
+		FastService string `json:"fast_service"`
+		Mode        string `json:"mode"`
 	}
 	if err := json.Unmarshal([]byte(act.PayloadJSON), &payload); err != nil {
-		return "", ""
+		return TurnSelection{}
 	}
-	return strings.TrimSpace(payload.Agent), strings.TrimSpace(payload.Model)
+	return TurnSelection{
+		Agent:       payload.Agent,
+		Model:       payload.Model,
+		Effort:      payload.Effort,
+		FastService: payload.FastService,
+		Mode:        payload.Mode,
+	}.normalized()
 }
 
 func activityTurnAgent(act *TaskActivity) string {
-	agent, _ := activityTurnSelection(act)
-	return agent
+	return activityTurnSelection(act).Agent
 }
 
 func activityTurnModel(act *TaskActivity) string {
-	_, model := activityTurnSelection(act)
-	return model
+	return activityTurnSelection(act).Model
 }
 
 func legacyActionOf(task Task, userAct *TaskActivity, agentAct *TaskActivity) *RouterLegacyAction {

@@ -3,61 +3,106 @@ import { test } from "vitest";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
 
-// AgentSelector 的回调是 (agent, model?)：两处任务入口（新建面板、任务详情输入框）
-// 都必须把第二个参数一起存下来并发给后端。只存 agent 会让「切换模型」看起来没有
-// 任何效果——之前正是这样丢掉了 model。
+// AgentSelector 的回调是 (agent, model?)，外加 mode / effort / longContext /
+// fastService 四个档位回调。两处任务入口（新建面板、任务详情输入框）都必须把
+// 这些选择存下来并发给后端；只存 agent 会让「切换模型/档位」看起来没有任何效果。
 const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
-test("task detail composer forwards agent and model", () => {
+test("task detail composer forwards agent, model and execution tiers", () => {
   const input = read("src/components/task/ActivityInput.tsx");
   assert.match(input, /onAgentChange\?: \(agent: string, model\?: string\) => void;/);
   assert.match(input, /model=\{model\}/, "the selector must render the stored model");
+  for (const prop of ["effort", "longContext", "fastService", "mode"]) {
+    assert.match(input, new RegExp(`${prop}=\\{${prop}\\}`), `ActivityInput must render ${prop}`);
+  }
   assert.match(
     input,
     /onAgentChange=\{\(next, nextModel\) => onAgentChange\(next, nextModel\)\}/,
     "ActivityInput must not drop the selector's second argument",
   );
+  assert.match(input, /onEffortChange=\{onEffortChange\}/);
+  assert.match(input, /onLongContextChange=\{onLongContextChange\}/);
+  assert.match(input, /onFastServiceChange=\{onFastServiceChange\}/);
+  assert.match(input, /onModeChange=\{onModeChange\}/);
 
   const view = read("src/components/task/ConversationView.tsx");
-  assert.match(view, /const \[modelChoice, setModelChoice\] = useState\(""\);/);
+  assert.match(view, /const \[turn, setTurn\] = useState<TaskTurnChoice>/);
+  assert.match(view, /onAgentChange=\{handleAgentSwitch\}/);
   assert.match(
     view,
-    /onAgentChange=\{\(next, nextModel\) => \{[\s\S]{0,160}?setModelChoice\(nextModel \?\? ""\)/,
-    "ConversationView must persist the model half of the selection",
+    /setTurn\(\(prev\) => switchTaskAgent\(prev, nextAgent, nextModel, agents\)\)/,
+    "ConversationView must persist the whole agent/model/tier selection",
   );
   assert.match(
     view,
-    /send\(text, choice, versionId, pendingAttachments, agentChoice, modelChoice\)/,
-    "the next task turn must carry the selected model",
+    /send\(text, choice, versionId, pendingAttachments, turn\.agent, effectiveModel, turn\.effort, turn\.fastService, turn\.mode\)/,
+    "the next task turn must carry the whole selection",
   );
+  const helper = read("src/components/task/taskTurnSelection.ts");
+  assert.match(helper, /export function switchTaskAgent<T extends TaskTurnChoice>/);
+  assert.match(helper, /model: nextLongContext \? with1MSuffix\(modelBase, true\) : strip1MSuffix\(modelBase\)/);
+  assert.match(helper, /export function toggleTaskLongContext<T extends TaskTurnChoice>/);
 });
 
-test("task activity request carries model", () => {
+test("task activity request carries model and execution tiers", () => {
   const hook = read("src/hooks/useTaskActivities.ts");
   assert.match(hook, /model\?: string,/);
+  assert.match(hook, /effort\?: string,/);
+  assert.match(hook, /fastService\?: "" \| "on" \| "off",/);
+  assert.match(hook, /mode\?: string,/);
   assert.match(hook, /\.\.\.\(model \? \{ model \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(effort \? \{ effort \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(fastService \? \{ fast_service: fastService \} : \{\}\),/);
+  assert.match(hook, /\.\.\.\(mode \? \{ agent_mode: mode \} : \{\}\),/);
 
   const activities = read("src/services/activities.ts");
   assert.match(activities, /model\?: string;/);
+  assert.match(activities, /effort\?: string;/);
+  assert.match(activities, /fast_service\?: "" \| "on" \| "off";/);
+  assert.match(activities, /agent_mode\?: string;/);
   assert.match(activities, /if \(model\) body\.model = model;/);
+  assert.match(activities, /if \(effort\) body\.effort = effort;/);
+  assert.match(activities, /if \(fastService\) body\.fast_service = fastService;/);
+  assert.match(activities, /if \(agentMode\) body\.agent_mode = agentMode;/);
 });
 
-test("create panel and createTask carry model", () => {
+test("create panel and createTask carry model and execution tiers", () => {
   const panel = read("src/components/app/TaskInlineEditPanel.tsx");
   assert.match(panel, /model=\{taskInlineEdit\.model\}/);
+  assert.match(panel, /effort=\{taskInlineEdit\.effort\}/);
+  assert.match(panel, /longContext=\{taskInlineEdit\.longContext\}/);
+  assert.match(panel, /fastService=\{taskInlineEdit\.fastService\}/);
+  assert.match(panel, /mode=\{taskInlineEdit\.mode\}/);
   assert.match(
     panel,
-    /onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit\([\s\S]{0,200}?agent: next, model: nextModel \?\? ""/,
-    "the create panel must store the model together with the agent",
+    /onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit\(\(prev\) => prev \? switchTaskAgent\(prev, next, nextModel, agents\) : prev\)\}/,
+    "the create panel must store the whole selection",
   );
+  assert.match(panel, /onEffortChange=/);
+  assert.match(panel, /onLongContextChange=/);
+  assert.match(panel, /onFastServiceChange=/);
+  assert.match(panel, /onModeChange=/);
 
   const appTask = read("src/app/appTask.ts");
   assert.match(appTask, /model\?: string;/);
+  assert.match(appTask, /effort\?: string;/);
+  assert.match(appTask, /longContext\?: boolean;/);
+  assert.match(appTask, /fastService\?: "" \| "on" \| "off";/);
+  assert.match(appTask, /mode\?: string;/);
   const composer = read("src/app/useTaskComposer.ts");
   assert.match(composer, /model: "",/);
-  assert.match(composer, /model: edit\.model,/);
+  assert.match(composer, /model: with1MSuffix\(edit\.model \|\| "", !!edit\.longContext\)/);
+  assert.match(composer, /effort: edit\.effort,/);
+  assert.match(composer, /fastService: edit\.fastService,/);
+  assert.match(composer, /mode: edit\.mode,/);
   const crud = read("src/services/task/crud.ts");
   assert.match(crud, /model\?: string;/);
+  assert.match(crud, /effort\?: string;/);
+  assert.match(crud, /fastService\?: "" \| "on" \| "off";/);
+  assert.match(crud, /mode\?: string;/);
   assert.match(crud, /\.\.\.\(options\?\.model \? \{ model: options\.model \} : \{\}\),/);
+  assert.match(crud, /\.\.\.\(options\?\.effort \? \{ effort: options\.effort \} : \{\}\),/);
+  assert.match(crud, /\.\.\.\(options\?\.fastService \? \{ fast_service: options\.fastService \} : \{\}\),/);
+  assert.match(crud, /\.\.\.\(options\?\.mode \? \{ agent_mode: options\.mode \} : \{\}\),/);
 });

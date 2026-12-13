@@ -52,6 +52,10 @@ export async function createTask(
     agent?: string;
     /** 首条留言显式选择的模型；缺省沿用 agent / Router 默认。 */
     model?: string;
+    /** 首条留言显式选择的执行档位；缺省沿用默认。 */
+    effort?: string;
+    fastService?: "" | "on" | "off";
+    mode?: string;
   },
 ): Promise<TaskDetail> {
   nodeId = nodeId || getRootNodeId(rootId);
@@ -70,6 +74,9 @@ export async function createTask(
       ...(options?.name ? { name: options.name } : {}),
       ...(options?.agent ? { agent: options.agent } : {}),
       ...(options?.model ? { model: options.model } : {}),
+      ...(options?.effort ? { effort: options.effort } : {}),
+      ...(options?.fastService ? { fast_service: options.fastService } : {}),
+      ...(options?.mode ? { agent_mode: options.mode } : {}),
     }),
   });
 }

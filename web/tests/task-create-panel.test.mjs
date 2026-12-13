@@ -109,19 +109,19 @@ assert.match(inlinePanel, /<PromptEditor/, "the create panel renders the shared 
 assert.doesNotMatch(inlinePanel, /<StageEditor\b/, "the create panel must not render a stage editor");
 assert.match(
   inlinePanel,
-  /<AgentSelector[\s\S]{0,320}?onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit/,
+  /<AgentSelector[\s\S]{0,1200}?onAgentChange=\{\(next, nextModel\) => setTaskInlineEdit/,
   "the create panel must reuse the in-task AgentSelector and store the agent + model choice",
 );
 // 菜单位置跟着触发器走：新建面板的 selector 在输入框上方，菜单向下开；
 // 任务详情输入框的 selector 在面板底部，菜单向上开。两者共用同一个 viewport 回退。
 assert.match(
   inlinePanel,
-  /<AgentSelector[\s\S]{0,520}?menuPlacement="bottom"/,
+  /<AgentSelector[\s\S]*?menuPlacement="bottom"/,
   "the create-panel selector sits above the input, so its menu must open downward",
 );
 assert.match(
   detailComposer,
-  /<AgentSelector[\s\S]{0,400}?menuPlacement="top"/,
+  /<AgentSelector[\s\S]*?menuPlacement="top"/,
   "the in-task selector sits at the bottom, so its menu must open upward",
 );
 assert.doesNotMatch(inlinePanel, /DEFAULT_TASK_MODEL|inheritAgentStage|<StageOptionsBar\b/, "stage options must be gone from the create panel");
@@ -169,8 +169,8 @@ assert.match(tasks, /agent: options\.agent/, "createTask must forward the picked
 assert.match(tasks, /model: options\.model/, "createTask must forward the picked model");
 assert.match(
   fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8"),
-  /model: edit\.model/,
-  "the create dialog must pass its model choice into createTask",
+  /model: with1MSuffix\(edit\.model \|\| "", !!edit\.longContext\)/,
+  "the create dialog must pass its model + 1m choice into createTask",
 );
 assert.match(
   fs.readFileSync(path.join(root, "src/app/useTaskComposer.ts"), "utf8"),

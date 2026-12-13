@@ -168,6 +168,11 @@ export type TaskInlineEditState = {
   agent?: string;
   /** 首条留言显式选择的模型；空表示沿用 agent / Router 默认。 */
   model?: string;
+  /** 首条留言显式选择的执行档位；空 / false 表示沿用默认。 */
+  effort?: string;
+  longContext?: boolean;
+  fastService?: "" | "on" | "off";
+  mode?: string;
   /**
    * 建完是否立刻开跑。默认 true：首条留言马上交给 Router（和改造前一致）。
    * 勾掉时任务只落卡、留言以 queued 进对话流，等用户在对话里点「立即执行」。

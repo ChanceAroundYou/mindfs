@@ -63,11 +63,18 @@ func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetai
 			var choice string
 			var versionID *string
 			choice, versionID, actErr = normalizeCreateTaskWorkflow(in.WorkflowChoice, in.WorkflowVersionID)
+			selection := TurnSelection{
+				Agent:       in.Agent,
+				Model:       in.Model,
+				Effort:      in.Effort,
+				FastService: in.FastService,
+				Mode:        in.Mode,
+			}
 			if actErr == nil {
 				if in.StartImmediately != nil && !*in.StartImmediately {
-					_, actErr = activitySvc.QueueUserActivityWithSelection(ctx, taskID, input, choice, versionID, in.Agent, in.Model)
+					_, actErr = activitySvc.QueueUserActivityWithSelection(ctx, taskID, input, choice, versionID, selection)
 				} else {
-					_, _, actErr = activitySvc.CreateUserActivityWithSelection(ctx, taskID, input, choice, versionID, in.Agent, in.Model)
+					_, _, actErr = activitySvc.CreateUserActivityWithSelection(ctx, taskID, input, choice, versionID, selection)
 				}
 			}
 		}

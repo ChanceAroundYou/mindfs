@@ -47,9 +47,12 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		Body              string  `json:"body"`
 		WorkflowChoice    string  `json:"workflow_choice"`
 		WorkflowVersionID *string `json:"workflow_version_id"`
-		// 本轮显式选择的执行 Agent / 模型；缺省沿用主会话 / Router 既有配置。
-		Agent string `json:"agent"`
-		Model string `json:"model"`
+		// 本轮显式选择的执行 Agent / 模型 / 档位；缺省沿用主会话 / Router 既有配置。
+		Agent       string `json:"agent"`
+		Model       string `json:"model"`
+		Effort      string `json:"effort"`
+		FastService string `json:"fast_service"`
+		AgentMode   string `json:"agent_mode"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxActivityRequestBytes)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -78,7 +81,13 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		return
 	}
 
-	userAct, agentAct, err := svc.CreateUserActivityWithSelection(r.Context(), rootID, taskID, req.Body, choice, req.WorkflowVersionID, strings.TrimSpace(req.Agent), strings.TrimSpace(req.Model))
+	userAct, agentAct, err := svc.CreateUserActivityWithSelection(r.Context(), rootID, taskID, req.Body, choice, req.WorkflowVersionID, kanban.TurnSelection{
+		Agent:       strings.TrimSpace(req.Agent),
+		Model:       strings.TrimSpace(req.Model),
+		Effort:      strings.TrimSpace(req.Effort),
+		FastService: strings.TrimSpace(req.FastService),
+		Mode:        strings.TrimSpace(req.AgentMode),
+	})
 	if err != nil {
 		respondActivityError(w, err)
 		return

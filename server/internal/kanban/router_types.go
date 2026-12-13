@@ -99,27 +99,31 @@ func (c RouterConfig) Normalized() RouterConfig {
 // WithAgentOverride 返回本轮实际使用的 Router 配置。显式选择 Agent 时以它为准；
 // 换到另一个 Agent 时清空 Model/Effort，避免把默认 Agent 的模型档套过去。
 func (c RouterConfig) WithAgentOverride(agent string) RouterConfig {
-	return c.WithSelection(agent, "")
+	return c.WithSelection(agent, "", "")
 }
 
-// WithSelection 在 Agent 之外再应用本轮显式选择的模型。同 Agent 换模型也必须
-// 生效（这正是「只切模型没效果」的根因）；模型变化时清空 Effort，避免把旧模型
-// 的档位套到新模型上。空模型表示沿用当前配置。
-func (c RouterConfig) WithSelection(agent, model string) RouterConfig {
+// WithSelection 应用本轮显式选择的 Agent / 模型 / Effort。同 Agent 换模型或
+// 换 Effort 都必须生效（这正是「只切一个档位没效果」的根因）；模型或 Agent
+// 变化时先清空旧的 Effort，再让显式 Effort 覆盖，避免把旧档位套到新目标上。
+// 空字段表示沿用当前配置。
+func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {
 	agent = strings.TrimSpace(agent)
 	model = strings.TrimSpace(model)
+	effort = strings.TrimSpace(effort)
 	if model != "" && model != c.Model {
 		c.Model = model
 		c.Effort = ""
 	}
-	if agent == "" || agent == c.Agent {
-		return c
+	if agent != "" && agent != c.Agent {
+		c.Agent = agent
+		if model == "" {
+			c.Model = ""
+		}
+		c.Effort = ""
 	}
-	c.Agent = agent
-	if model == "" {
-		c.Model = ""
+	if effort != "" {
+		c.Effort = effort
 	}
-	c.Effort = ""
 	return c
 }
 
@@ -212,7 +216,9 @@ type RouterTrigger struct {
 	// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。
 	Agent string
 	// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。
-	Model        string
+	Model string
+	// Effort 是本轮用户显式选择的推理档位；空值沿用 RouterConfig.Effort。
+	Effort       string
 	Brief        *SituationBrief     // shadow: legacy 分发前快照；route 在消费时重新构建
 	LegacyAction *RouterLegacyAction // shadow only
 	// Event 非 nil 即 coordinate 运行期事件回合；用户留言恒为 nil。

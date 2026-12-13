@@ -166,21 +166,21 @@ func (s *Service) CreateUserActivityWithAgent(
 	workflowVersionID *string,
 	agent string,
 ) (*TaskActivity, *TaskActivity, error) {
-	return s.CreateUserActivityWithSelection(ctx, rootID, taskID, body, workflowChoice, workflowVersionID, agent, "")
+	return s.CreateUserActivityWithSelection(ctx, rootID, taskID, body, workflowChoice, workflowVersionID, TurnSelection{Agent: agent})
 }
 
-// CreateUserActivityWithSelection 同时带本轮显式选择的 Agent 与模型。
+// CreateUserActivityWithSelection 同时带本轮显式选择的 Agent、模型与执行档位。
 func (s *Service) CreateUserActivityWithSelection(
 	ctx context.Context,
 	rootID, taskID, body, workflowChoice string,
 	workflowVersionID *string,
-	agent, model string,
+	selection TurnSelection,
 ) (*TaskActivity, *TaskActivity, error) {
 	activityService, err := s.ActivityServiceForRoot(rootID)
 	if err != nil {
 		return nil, nil, err
 	}
-	return activityService.CreateUserActivityWithSelection(ctx, taskID, body, workflowChoice, workflowVersionID, agent, model)
+	return activityService.CreateUserActivityWithSelection(ctx, taskID, body, workflowChoice, workflowVersionID, selection)
 }
 
 // ListTaskActivities returns the conversation stream for one task. ActivityStore

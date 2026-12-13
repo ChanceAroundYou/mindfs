@@ -5,7 +5,13 @@ import { usePendingAttachments } from "../action/usePendingAttachments";
 import type { TaskActivity, WorkflowChoice } from "../../shared/taskComments";
 import type { AgentStatus } from "../../shared/agentTypes";
 import { pendingTaskPrompt, queuedUserActivity, splitConversationActivities } from "../../shared/activityModel";
+import { with1MSuffix } from "../../shared/modelName";
 import { ActivityInput } from "./ActivityInput";
+import {
+  switchTaskAgent,
+  toggleTaskLongContext,
+  type TaskTurnChoice,
+} from "./taskTurnSelection";
 import { ActivityMessage } from "./ActivityMessage";
 import { ScrollToBottomButton } from "../common/ScrollToBottomButton";
 import { alignPanelToBottom, findScrollableAncestor } from "./conversationScroll";
@@ -211,9 +217,9 @@ export function ConversationView({
   const [choice, setChoice] = useState<WorkflowChoice>("empty");
   const [versionId, setVersionId] = useState("");
   const [composerResetKey, setComposerResetKey] = useState(0);
-  // 本轮显式选择的 Agent；空串表示沿用主会话既有 Agent（不改变默认行为）。
-  const [agentChoice, setAgentChoice] = useState("");
-  const [modelChoice, setModelChoice] = useState("");
+  // 本轮显式选择；空值表示沿用主会话 / Agent 默认。Agent、model、effort、1m、
+// fast service、mode 都跟着这条留言落到 payload，排队后派发也能恢复。
+  const [turn, setTurn] = useState<TaskTurnChoice>({ agent: "", model: "" });
   const {
     pendingAttachments,
     appendPendingAttachments,
@@ -301,9 +307,18 @@ export function ConversationView({
     };
   }, [taskId, loading, activities]);
 
+  const handleAgentSwitch = (nextAgent: string, nextModel?: string) => {
+    setTurn((prev) => switchTaskAgent(prev, nextAgent, nextModel, agents));
+  };
+
+  const handleLongContextChange = (next: boolean) => {
+    setTurn((prev) => toggleTaskLongContext(prev, next, agents));
+  };
+
   const handleSend = async (text: string) => {
+    const effectiveModel = with1MSuffix(turn.model || "", !!turn.longContext);
     try {
-      await send(text, choice, versionId, pendingAttachments, agentChoice, modelChoice);
+      await send(text, choice, versionId, pendingAttachments, turn.agent, effectiveModel, turn.effort, turn.fastService, turn.mode);
       setBody("");
       setChoice("empty");
       setVersionId("");
@@ -427,12 +442,17 @@ export function ConversationView({
             error={sendError}
             resetKey={composerResetKey}
             agents={agents}
-            agent={agentChoice}
-            model={modelChoice}
-            onAgentChange={(next, nextModel) => {
-              setAgentChoice(next);
-              setModelChoice(nextModel ?? "");
-            }}
+            agent={turn.agent || ""}
+            model={turn.model || ""}
+            effort={turn.effort || ""}
+            longContext={!!turn.longContext}
+            fastService={turn.fastService || ""}
+            mode={turn.mode || ""}
+            onAgentChange={handleAgentSwitch}
+            onEffortChange={(next) => setTurn((prev) => ({ ...prev, effort: next || "" }))}
+            onLongContextChange={handleLongContextChange}
+            onFastServiceChange={(next) => setTurn((prev) => ({ ...prev, fastService: next || "" }))}
+            onModeChange={(next) => setTurn((prev) => ({ ...prev, mode: next || "" }))}
             attachments={pendingAttachments}
             onAttachFiles={appendPendingAttachments}
             onRemoveAttachment={removePendingAttachment}

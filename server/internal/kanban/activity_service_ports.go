@@ -38,10 +38,33 @@ type ActivityDirectExecutorWithAgent interface {
 	RunDirectActivityWithAgent(ctx context.Context, task Task, body, agent string) (string, error)
 }
 
+// TurnSelection 是一条用户留言上显式选择的执行档位。空字段表示沿用会话 /
+// Router 的既有默认，而不是「显式选择空值」。
+type TurnSelection struct {
+	Agent       string
+	Model       string
+	Effort      string
+	FastService string
+	Mode        string
+}
+
+func (s TurnSelection) normalized() TurnSelection {
+	s.Agent = strings.TrimSpace(s.Agent)
+	s.Model = strings.TrimSpace(s.Model)
+	s.Effort = strings.TrimSpace(s.Effort)
+	s.FastService = strings.TrimSpace(s.FastService)
+	s.Mode = strings.TrimSpace(s.Mode)
+	return s
+}
+
+func (s TurnSelection) empty() bool {
+	return s.Agent == "" && s.Model == "" && s.Effort == "" && s.FastService == "" && s.Mode == ""
+}
+
 // ActivityDirectExecutorWithSelection 在按轮覆盖 Agent 之外再带模型。只在用户
 // 显式选了模型时使用；生产实现是 api.AppContext。
 type ActivityDirectExecutorWithSelection interface {
-	RunDirectActivityWithSelection(ctx context.Context, task Task, body, agent, model string) (string, error)
+	RunDirectActivityWithSelection(ctx context.Context, task Task, body string, selection TurnSelection) (string, error)
 }
 
 // ActivityBranchResolver 在创建 Run 前解析合并目标分支（D11：运行期绝不隐式

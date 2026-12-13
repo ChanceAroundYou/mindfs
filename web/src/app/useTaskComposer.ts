@@ -18,6 +18,7 @@ import { reportError } from "../services/net/error";
 import { findTaskProjectRoot, parseTaskProjectScopeKey, taskProjectScopeKey, type TaskInlineEditState } from "./appTask";
 import { loadTaskCreateWorktreePreference, saveTaskCreateWorktreePreference } from "./appStorage";
 import { buildPendingAttachment } from "../components/action/modelUtils";
+import { with1MSuffix } from "../shared/modelName";
 import type { CandidateItem } from "../services/candidates";
 
 export interface UseTaskComposerParams {
@@ -182,6 +183,10 @@ export function useTaskComposer(params: UseTaskComposerParams) {
 	      name: "",
 	      agent: "",
 	      model: "",
+	      effort: "",
+	      longContext: false,
+	      fastService: "",
+	      mode: "",
 	      // 「立即执行」默认勾上：建完就交给 Router。勾掉则留言排队，等用户在
 	      // 对话流里点「立即执行」再派发。
 	      startImmediately: true,
@@ -412,7 +417,10 @@ export function useTaskComposer(params: UseTaskComposerParams) {
           workflowVersionId: edit.workflowVersionId,
 
           agent: edit.agent,
-          model: edit.model,
+          model: with1MSuffix(edit.model || "", !!edit.longContext),
+          effort: edit.effort,
+          fastService: edit.fastService,
+          mode: edit.mode,
 
         },
 
