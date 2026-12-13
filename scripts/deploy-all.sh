@@ -170,39 +170,47 @@ fi
 # 失败的判据仍然只有门禁与部署步骤。这里只把实际角色打出来供人工核对。
 step "角色报告（只告警，不阻断）"
 report_role() {
-  local name="$1" host="$2" ports="$3" expected="$4" raw role
+  local name="$1" host="$2" ports="$3" expected="$4" remote_curl="$5" raw role port seen=""
   # ports 是**候选端口列表**而不是单个端口：pc 的计划任务仍带 --addr 0.0.0.0:7332，
   # hasee 用 config 的 7331。写死一个就会有一台永远报「取不到」——
   # 2026-12-07 实测 pc 一直如此，被当成「不影响发布」的噪声忽略掉了。
+  # remote_curl 由调用方给：Windows 节点的 ssh 默认 shell 可能是 PowerShell，
+  # `curl` 会被别名成 Invoke-WebRequest，-fsS/-m 直接报参数绑定失败（假阴性）；
+  # 必须传 `curl.exe`。不在函数里认节点名 —— 加一台 Windows 节点不该改这里。
+  # 候选端口逐个试、**按预期角色认领**而不是取第一个响应者：pc 的 7331 是 WSL
+  # 端口转发（回的是 pc-wsl 的 worker），先试它就永远认领错实例（2026-12-13 实测）。
   for port in $ports; do
     if [[ -n "$host" ]]; then
       raw="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" \
-        "curl -fsS -m 5 http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
+        "$remote_curl -fsS -m 5 http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
     else
       raw="$(curl -fsS -m 5 "http://127.0.0.1:${port}/mindfs/health" 2>/dev/null || true)"
     fi
     role="$(printf '%s' "$raw" | grep -oE '"role"[[:space:]]*:[[:space:]]*"[^"]+"' \
       | head -1 | sed -E 's/.*"([^"]+)"$/\1/' || true)"
-    [[ -n "$role" ]] && break
+    [[ -z "$role" ]] && continue
+    if [[ "$role" == "$expected" ]]; then
+      ok "$name: role=$role（端口 $port）"
+      return
+    fi
+    seen="${seen:+$seen, }$role@$port"
   done
-  if [[ -z "$role" ]]; then
-    warn "$name: /health.role 取不到（不影响发布）"
-  elif [[ "$role" != "$expected" ]]; then
-    warn "$name: role=$role，预期 $expected（不影响发布）"
+  if [[ -n "$seen" ]]; then
+    warn "$name: 探到 $seen，预期 $expected（不影响发布）"
   else
-    ok "$name: role=$role（端口 $port）"
+    warn "$name: /health.role 取不到（不影响发布）"
   fi
 }
-report_role "本机" "" "7331" controller
-report_role "pc-wsl" "$WSL_HOST" "7331" worker
-report_role "fn" "$FN_HOST" "7331" worker
+report_role "本机" "" "7331" controller curl
+report_role "pc-wsl" "$WSL_HOST" "7331" worker curl
+report_role "fn" "$FN_HOST" "7331" worker curl
 for win_node in ${MINDFS_WIN_NODES:-pc hasee}; do
   case "$win_node" in
     pc)    win_host="$PC_HOST" ;;
     hasee) win_host="${MINDFS_HASEE_HOST:-hasee}" ;;
     *)     warn "$win_node: 不在节点表里，跳过角色报告"; continue ;;
   esac
-  report_role "$win_node" "$win_host" "7331 7332" edge
+  report_role "$win_node" "$win_host" "7331 7332" edge curl.exe
 done
 
 # ── 7. 本机重启：只能由用户执行 ──

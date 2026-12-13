@@ -111,5 +111,15 @@ for (const f of ["AGENTS.md", "README.md", "README.zh.md", "release-notes.md"]) 
 }
 assert.ok(!addCmd.includes("config.json"), "config.json 不该进白名单（会被本机改 role，提交等于推本地配置）");
 
-console.log("✓ 部署脚本不变量成立：无 rm -rf web、TTL 三处一致(" + ttl + "d)、WSL 只收产物且不收 dist、add 白名单含根级文档");
+// 5) 角色报告的 Windows 探测必须走 curl.exe。pc 的 ssh 默认 shell 是 PowerShell，
+//    那里 `curl` 是 Invoke-WebRequest 的别名，-fsS/-m 直接参数绑定失败 ——
+//    role 永远取不到是假阴性（2026-12-13 实测，曾被当噪声忽略）。探测命令由调用方
+//    传入，函数体不认节点名：加一台 Windows 节点不该改函数（节点专属常量禁令）。
+assert.match(
+  deploy,
+  /report_role "\$win_node" "\$win_host" "7331 7332" edge curl\.exe/,
+  "Windows 节点的角色探测必须传 curl.exe（PowerShell 的 curl 别名是假阴性）",
+);
+
+console.log("✓ 部署脚本不变量成立：无 rm -rf web、TTL 三处一致(" + ttl + "d)、WSL 只收产物且不收 dist、add 白名单含根级文档、Windows 角色探测走 curl.exe");
 });
