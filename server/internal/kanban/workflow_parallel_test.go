@@ -132,7 +132,7 @@ func TestParallelBranchesRunsReadOnlyNodesConcurrently(t *testing.T) {
 	}
 }
 
-// 写节点永远不进并发批：共享主树与合并都由 writer gate 串行化。
+// 写节点可以进并发批，但同一物理 workspace 由运行时 writer gate 串行化。
 func TestParallelBranchesKeepWriterNodesSerial(t *testing.T) {
 	ctx := context.Background()
 	writerA := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "写 A"}}
@@ -382,15 +382,17 @@ func TestParallelBranchesZeroLimitIsUncapped(t *testing.T) {
 	assertReadyBatch(t, svc, run, ready, ready)
 }
 
-// 前沿里混入写节点时不取批（返回 nil），整批退回串行——即使上限调得很大。
-func TestParallelBranchesWriterFrontierStaysSerial(t *testing.T) {
+// 前沿里混入写节点时仍可取批：同 workspace 由运行时锁串行，不同 workspace
+// 并行；调度层不再按 writes_workspace 整体排除。
+func TestParallelBranchesWriterFrontierAdmittedForRuntimeLock(t *testing.T) {
 	children := append(readOnlyBranches("a", "b", "c", "d", "e"),
 		WorkflowNode{ID: "w", Kind: NodeKindAgent, Params: map[string]any{"prompt": "写 W"}})
 	nodes, edges := forkManyGraph(children...)
 	_, svc, run := parallelBranchFixture(t, "wf-writer-high-limit-task", "wf-writer-high-limit-run", nodes, edges)
 	svc.SetParallelBranches(true)
 	svc.SetParallelBranchLimit(8)
-	if batch := svc.parallelReadyNodes(run, []string{"a", "b", "c", "d", "e", "w"}); len(batch) != 0 {
-		t.Fatalf("batch = %v, writer frontier must stay serial", batch)
+	batch := svc.parallelReadyNodes(run, []string{"a", "b", "c", "d", "e", "w"})
+	if len(batch) != 6 {
+		t.Fatalf("batch = %v, writer frontier must be admitted for runtime locking", batch)
 	}
 }

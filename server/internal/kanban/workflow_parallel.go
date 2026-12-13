@@ -5,13 +5,13 @@ import (
 	"sync"
 )
 
-// workflowParallelBranchLimit 是一批并发推进的只读节点上限的默认值。只读 Agent
-// 节点不写工作树，并发的主要成本是上游模型额度与事件流；上限保持小而有界。
-// 运行时上限可由 SetParallelBranchLimit 覆盖，默认值保持 4。
+// workflowParallelBranchLimit 是一批并发推进的 Agent 节点上限的默认值。并发
+// 的主要成本是上游模型额度与事件流；写节点另有运行时 workspace 锁兜底，
+// 因此上限保持小而有界。运行时上限可由 SetParallelBranchLimit 覆盖，默认 4。
 const workflowParallelBranchLimit = 4
 
-// SetParallelBranchLimit 配置一批并发推进的只读节点上限。limit = 0 表示不额外
-// 限流：就绪前沿里所有只读分支同批并发。未调用时沿用默认
+// SetParallelBranchLimit 配置一批并发推进的 Agent 节点上限。limit = 0 表示不
+// 额外限流：就绪前沿里所有 Agent 分支同批并发。未调用时沿用默认
 // workflowParallelBranchLimit。装配期调一次。
 func (s *Service) SetParallelBranchLimit(limit int) {
 	if s == nil {
@@ -36,11 +36,11 @@ func (s *Service) ParallelBranchLimit() int {
 	return *s.parallelBranchLimit
 }
 
-// parallelReadyNodes 从当前就绪前沿里挑出可以同批推进的节点：全部是只读 Agent
-// 节点时最多并发 ParallelBranchLimit() 个（0 表示不限流，取整个前沿）。写节点
-// （writes_workspace 默认为 true）不参与并发——共享主树上的写必须串行，独立
-// worktree 的合并也由 writer gate 串行化；混合前沿（含写节点、条件或人工门）
-// 保持原串行顺序。loop 正在迭代时整批让路。
+// parallelReadyNodes 从当前就绪前沿里挑出可以同批推进的 Agent 节点：最多并发
+// ParallelBranchLimit() 个（0 表示不限流，取整个前沿）。写节点不再被调度层排除：
+// 同一物理 workspace 的写由运行时 writer gate 串行化（共享主树按任务串行，
+// 独立 worktree 按树独占），不同 workspace 可以真正并行。混合前沿里有条件或
+// 人工门等非 Agent 节点时保持原串行顺序。loop 正在迭代时整批让路。
 func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []WorkflowNode {
 	if s == nil || run == nil || !s.ParallelBranches() || len(ready) < 2 {
 		return nil
@@ -53,10 +53,6 @@ func (s *Service) parallelReadyNodes(run *WorkflowRun, ready []string) []Workflo
 	for _, id := range ready {
 		node, ok := run.Graph.node(id)
 		if !ok || node.Kind != NodeKindAgent {
-			return nil
-		}
-		// 混合前沿（含写节点、条件或人工门）保持原串行顺序，不改变既有语义。
-		if WorkflowNodeWorkspaceOf(node).WritesWorkspace {
 			return nil
 		}
 		batch = append(batch, node)
@@ -84,7 +80,7 @@ func workflowBatchProjectionDeferred(ctx context.Context) bool {
 	return deferred
 }
 
-// runReadyNodeBatch 并发执行一批只读 Agent 节点。每个 goroutine 持有独立的
+// runReadyNodeBatch 并发执行一批 Agent 节点。每个 goroutine 持有独立的
 // Run 快照：节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会在并行时
 // 数据竞争。各节点只写自己的 NodeRun 与自己的状态键，冲突重试后收敛。
 //
