@@ -83,8 +83,9 @@ func TestSupervisionResumeRunWakesStalledRun(t *testing.T) {
 	}
 }
 
-// 行为：还有节点在回复时不许「唤醒」——那会把真的在跑的回合和新 driver 撞在一起。
-func TestSupervisionResumeRunRefusesWhileNodeReplying(t *testing.T) {
+// 行为：节点在回复时也允许「唤醒」—— 自由度改造后由 Router 自行决定是否继续，
+// 不再以会话空闲为门槛。
+func TestSupervisionResumeRunAllowedWhileNodeReplying(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-idle" })
 	resumer := &fakeRunResumer{}
@@ -96,17 +97,15 @@ func TestSupervisionResumeRunRefusesWhileNodeReplying(t *testing.T) {
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
-	got := f.waitEvent(t, ev.ID, RouterEventFailed)
-	if !strings.Contains(got.LastError, "replying") {
-		t.Fatalf("event reason = %q, want mention of replying", got.LastError)
-	}
-	if calls := resumer.snapshot(); len(calls) != 0 {
-		t.Fatalf("wake calls = %v, want none", calls)
+	f.waitEvent(t, ev.ID, RouterEventDone)
+	calls := resumer.snapshot()
+	if len(calls) != 1 || calls[0] != f.root.ID+"/task-1/"+supervisionResumeReason {
+		t.Fatalf("wake calls = %v, want exactly one wake", calls)
 	}
 }
 
-// 行为：证据不确定（unknown）时 resume 不碰 Run —— 与 retry_node 同一条边界。
-func TestSupervisionResumeRunRefusesUncertainFailure(t *testing.T) {
+// 行为：证据不确定（unknown）时 resume 也允许 —— 确认门槛已移除，唤醒由 Router 决定。
+func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
@@ -126,12 +125,10 @@ func TestSupervisionResumeRunRefusesUncertainFailure(t *testing.T) {
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
-	got := f.waitEvent(t, ev.ID, RouterEventFailed)
-	if !strings.Contains(got.LastError, "uncertain") {
-		t.Fatalf("event reason = %q, want mention of uncertain", got.LastError)
-	}
-	if calls := resumer.snapshot(); len(calls) != 0 {
-		t.Fatalf("wake calls = %v, want none", calls)
+	f.waitEvent(t, ev.ID, RouterEventDone)
+	calls := resumer.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("wake calls = %v, want exactly one wake", calls)
 	}
 }
 
@@ -196,21 +193,10 @@ func TestSupervisionResumeValidationGuards(t *testing.T) {
 			want:  "requires a supervision block",
 		},
 		{
-			name: "all open nodes replying",
-			brief: &SituationBrief{Supervision: &SupervisionObservation{
-				OpenNodes: []SupervisionNodeState{{NodeID: "a", Replying: true}},
-			}},
-			act:  RouterAction{Kind: RouterActionResumeRun},
-			want: "still replying",
-		},
-		{
-			name: "uncertain failure",
-			brief: &SituationBrief{Supervision: &SupervisionObservation{
-				OpenNodes:   []SupervisionNodeState{{NodeID: "a"}},
-				FailedNodes: []SupervisionNodeState{{NodeID: "b", FailureKind: SupervisionFailureUncertain}},
-			}},
-			act:  RouterAction{Kind: RouterActionResumeRun},
-			want: "uncertain",
+			name:  "no open nodes",
+			brief: &SituationBrief{Supervision: &SupervisionObservation{}},
+			act:   RouterAction{Kind: RouterActionResumeRun},
+			want:  "no open nodes",
 		},
 		{
 			name:  "escalate needs a summary",

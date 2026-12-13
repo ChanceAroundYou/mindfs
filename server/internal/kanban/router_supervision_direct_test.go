@@ -185,8 +185,9 @@ func TestSupervisionRetryDirectRestartsTurn(t *testing.T) {
 	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
 }
 
-// 行为：决策时会话又忙起来了 —— 校验拒绝，旧回复不动，不产生新回合。
-func TestSupervisionRetryDirectRefusedWhileReplying(t *testing.T) {
+// 行为：决策时会话又忙起来了 —— Replying 门槛已移除，retry_direct 仍然结算旧
+// 回复并重开一轮，由 Router 自行决定。
+func TestSupervisionRetryDirectProceedsWhileReplying(t *testing.T) {
 	f, _ := directStalledFixture(t, RouterSupervisionOn)
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-main" })
 	f.agent.calls = []scriptedRouterCall{
@@ -194,17 +195,26 @@ func TestSupervisionRetryDirectRefusedWhileReplying(t *testing.T) {
 	}
 	ev := f.insertDirectStalledEvent(t, "direct-busy-turn")
 	f.consumeEvents(t)
-	got := f.waitEvent(t, ev.ID, RouterEventFailed)
-	if !strings.Contains(got.LastError, "replying") {
-		t.Fatalf("event reason = %q, want mention of replying", got.LastError)
+	f.waitEvent(t, ev.ID, RouterEventDone)
+
+	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "direct-busy-turn")
+	must(t, err, "DecisionByTurn")
+	if decision.Status != RouterDecisionApplied {
+		t.Fatalf("decision status = %q, want applied (err=%s)", decision.Status, decision.Error)
 	}
-	if old := f.activityByID(t, "act-stalled"); old.Status != ActivityStatusRunning {
-		t.Fatalf("stalled reply status = %q, want untouched running", old.Status)
+	old := f.activityByID(t, "act-stalled")
+	if old.Status != ActivityStatusCancelled {
+		t.Fatalf("stalled reply status = %q, want cancelled", old.Status)
 	}
+	retryID := "direct-retry:" + decision.ID
+	waitForCondition(t, func() bool {
+		act, loadErr := NewActivityStore(f.store.db).Get(context.Background(), retryID)
+		return loadErr == nil && act.Status == ActivityStatusCompleted
+	})
 	select {
 	case <-f.direct.done:
-		t.Fatal("direct executor ran despite the busy session")
 	default:
+		t.Fatal("direct executor was never invoked")
 	}
 }
 

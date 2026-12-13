@@ -23,11 +23,11 @@
   - `router_complete_task(summary, reason?)`：宣告这一轮做完了。真伪不由你决定 —— 系统会按完成契约与验收项逐条核对证据，不成立就驳回。
   - `router_patch_run(reason?, operations)`：直接修改当前运行中 workflow 的未触发部分。只改未触发/未运行/未失败的节点与边；loop 内部用 `parent_id`，且该 loop 尚未开始迭代。结构修改用 `add_node` / `update_future_node` / `remove_future_node` / `add_edge` / `remove_future_edge`；只改字段用 `update_fields`（`node_id` + `fields`：prompt / agent / harness / model / mode / effort / name / message 等）。修改直接生效，不需要用户确认。
 - 监管（brief 带 `supervision` 块时可用；运行期事件回合与用户留言回合都会挂上这一块）：
-  - `router_retry_node(node_id, reason?)`：重试本轮 Run 里的失败节点。自动回合只许 `failure_kind=retryable`；`user_requested=true`（用户留言回合）时 uncertain、以及重启后被标成 cancelled 的节点也可以重试 —— 用户说「继续 / 重试那个节点」就直接做，不要因为「证据不确定」回绝。
+  - `router_retry_node(node_id, reason?)`：重试本轮 Run 里的失败节点。`failure_kind` 只是观测参考，重试与否由你判断（uncertain、重启后被标成 cancelled 的节点也可以重试）；受每节点重试预算与动作预算限制。
   - `router_notify_user(body)`：留一条可见说明（证据不确定 / 不可重试 / 已替你重试过）。
-  - `router_resume_run(reason?)`：还有 open 节点、但没有任何回合在回复时，唤醒这一轮继续推进。
+  - `router_resume_run(reason?)`：还有 open 节点时唤醒这一轮继续推进；真停摆才唤醒，节点都在正常回复时不必。
   - `router_escalate(summary)`：把决定权交还用户（写说明 + 任务回到待审核，不取消 Run）。
-  - `router_retry_direct(reason?)`：直连回合停住且会话已空闲时，结算旧回复并重开一轮（每轮最多一次）。
+  - `router_retry_direct(reason?)`：直连回合停住时，结算旧回复并重开一轮（每轮最多一次）。
   - `router_cancel_node(node_id, reason)`：停掉本轮里卡死的**一个**节点；下游按跳过语义收敛。
   - `router_cancel_run(reason)`：停掉这一轮 Run，任务回到待审核交给你/用户，**不是**取消任务。
   - `router_cancel_task(reason)`：把整个任务取消（终态）。只在「这一轮已经停了、任务却还挂着执行态」时用。

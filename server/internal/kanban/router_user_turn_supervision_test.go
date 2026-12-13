@@ -55,8 +55,11 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	if !ok {
 		t.Fatal("router turn did not record a prompt")
 	}
-	if !strings.Contains(prompt, `"user_requested":true`) {
-		t.Fatalf("brief did not mark user_requested: %s", prompt)
+	if !strings.Contains(prompt, `"failed_nodes"`) {
+		t.Fatalf("user-turn brief lost the supervision block: %s", prompt)
+	}
+	if strings.Contains(prompt, "user_requested") {
+		t.Fatalf("brief still carries the removed user_requested marker: %s", prompt)
 	}
 }
 
@@ -82,7 +85,27 @@ func TestUserTurnRetriesCancelledNodesToContinueChain(t *testing.T) {
 	}
 }
 
-func TestValidateSupervisionRetryUncertainOnlyWhenUserRequested(t *testing.T) {
+func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {
+	cfg := RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn, MaxRetriesPerNode: 1}}
+	for _, kind := range []SupervisionFailureKind{
+		SupervisionFailureUncertain,
+		SupervisionFailureNonRetryable,
+	} {
+		brief := &SituationBrief{Supervision: &SupervisionObservation{
+			Mode: RouterSupervisionOn,
+			FailedNodes: []SupervisionNodeState{{
+				NodeID: "agent-1", NodeRunID: "nr-1", FailureKind: kind,
+				Status: NodeRunUnknown, Attempt: 6, RetriesUsed: 0,
+			}},
+		}}
+		action := RouterAction{Kind: RouterActionRetryNode, NodeRunID: "nr-1", Reason: "agent-1"}
+		if err := validateSupervisionActions(brief, []RouterAction{action}, cfg); err != nil {
+			t.Errorf("retry of %s node refused without user request: %v", kind, err)
+		}
+	}
+}
+
+func TestValidateSupervisionRetryStillEnforcesPerNodeBudget(t *testing.T) {
 	cfg := RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn, MaxRetriesPerNode: 1}}
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
@@ -92,12 +115,8 @@ func TestValidateSupervisionRetryUncertainOnlyWhenUserRequested(t *testing.T) {
 		}},
 	}}
 	action := RouterAction{Kind: RouterActionRetryNode, NodeRunID: "nr-1", Reason: "agent-1"}
-
-	if err := validateSupervisionActions(brief, []RouterAction{action}, cfg); err == nil {
-		t.Fatal("event turn retried an uncertain node")
-	}
-	brief.Supervision.UserRequested = true
-	if err := validateSupervisionActions(brief, []RouterAction{action}, cfg); err != nil {
-		t.Fatalf("user-requested retry of uncertain node was refused: %v", err)
+	err := validateSupervisionActions(brief, []RouterAction{action}, cfg)
+	if err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatalf("budget-exhausted retry err = %v, want budget error", err)
 	}
 }

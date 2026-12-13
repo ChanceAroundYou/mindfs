@@ -116,7 +116,9 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 }
 
 // 行为：证据不确定（unknown + worktree_error）一律拒绝自动重试。
-func TestSupervisionOnRefusesRetryForUncertainFailure(t *testing.T) {
+// 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定；
+// 每节点预算仍生效（见 budget 用例）。
+func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown})
 	f.addNodeRun(t, NodeRun{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: NodeRunUnknown,
@@ -128,13 +130,10 @@ func TestSupervisionOnRefusesRetryForUncertainFailure(t *testing.T) {
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
-	got := f.waitEvent(t, ev.ID, RouterEventFailed)
-	if !strings.Contains(got.LastError, "uncertain") {
-		t.Fatalf("event reason = %q, want mention of uncertain", got.LastError)
-	}
+	f.waitEvent(t, ev.ID, RouterEventDone)
 	// attempt 2 是本用例自己造的 unknown 行；重试会再开 attempt 3。
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 3); err == nil {
-		t.Fatal("uncertain failure was retried")
+	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 3); err != nil {
+		t.Fatalf("uncertain failure was not retried: %v", err)
 	}
 }
 

@@ -8,7 +8,9 @@ import (
 
 // 主动监管的写入动作（S1 影子 / S2 有限执行）。它们只在带 supervision 块的
 // 运行期事件回合可用：观测（S0）给出「哪些节点失败、失败属于哪一类、预算还剩
-// 多少」，这里把观测变成动作，并守住预算与证据边界。
+// 多少」，这里把观测变成动作。自由度改造后不再按「是否用户留言」设确认门槛：
+// 失败分级只作观测事实，重试/唤醒由 Router 决定；每节点重试预算、按 Run / 按
+// 小时的动作预算与取消类一致性保护继续生效。
 
 const (
 	supervisionRetryReason  = "supervisor_retry"
@@ -57,23 +59,10 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 				return fmt.Errorf("retry_node targets an unknown failed node (node_run_id=%q): %s",
 					action.NodeRunID, supervisionFailedNodeList(obs))
 			}
-			switch target.FailureKind {
-			case SupervisionFailureRetryable, SupervisionFailureQuota:
-			case SupervisionFailureUncertain:
-				if !obs.UserRequested {
-					return fmt.Errorf("retry of node %s is not allowed: failure evidence is uncertain; use router_notify_user instead", target.NodeID)
-				}
-			case SupervisionFailureEvidenceFailed:
-				// 补做预算由契约的 MaxRepairs 把关（超出预算时压根不会有本事件），
-				// 不能再叠一层每节点重试预算 —— 那两个数字量的不是同一件事。
-			default:
-				if !obs.UserRequested {
-					return fmt.Errorf("retry of node %s is not allowed: failure is %s; use router_notify_user instead", target.NodeID, target.FailureKind)
-				}
-			}
-			// 每节点预算管的是自动重试；用户明确要求重试时只受按 Run / 按小时的动作
-			// 预算约束（下面的统一记账），否则「让这个节点继续」会被旧账直接挡回。
-			if !obs.UserRequested && target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {
+			// 失败分级不再挡重试（确认门槛已移除）；每节点预算对 evidence_failed
+			// 之外的档位一致生效 —— evidence_failed 的补做次数由契约的 MaxRepairs
+			// 把关，不再叠一层每节点预算（那两个数字量的不是同一件事）。
+			if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {
 				return &supervisionBudgetError{reason: fmt.Sprintf(
 					"supervision retry budget exhausted for node %s (%d/%d)", target.NodeID, target.RetriesUsed, cfg.MaxRetriesPerNode)}
 			}
@@ -88,26 +77,8 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
 			}
-			// 证据不明时唤醒等于替用户赌一把：自动回合先让 notify/escalate 说清情况。
-			// 用户明确要求「继续」时这条让位 —— 重启冻结的 Run 正是要人去续的场合。
-			if !obs.UserRequested {
-				for _, node := range obs.FailedNodes {
-					if node.FailureKind == SupervisionFailureUncertain {
-						return fmt.Errorf("resume_run is not allowed: failure evidence for node %s is uncertain; use router_notify_user instead", node.NodeID)
-					}
-				}
-			}
 			if len(obs.OpenNodes) == 0 {
 				return errors.New("resume_run is not allowed: this run has no open nodes left")
-			}
-			idle := 0
-			for _, node := range obs.OpenNodes {
-				if !node.Replying {
-					idle++
-				}
-			}
-			if idle == 0 {
-				return errors.New("resume_run is not allowed: every open node is still replying")
 			}
 		case RouterActionRetryDirect:
 			if obs == nil || obs.Direct == nil {
@@ -125,10 +96,6 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			} else {
 				if obs.Direct.Status != ActivityStatusPending && obs.Direct.Status != ActivityStatusRunning {
 					return fmt.Errorf("retry_direct is not allowed: reply %s is %s, not pending/running", activityID, obs.Direct.Status)
-				}
-				// 水位停滞时探针可能仍报 replying —— 那正是这一档存在的理由。
-				if obs.Direct.Replying && !obs.Direct.StalledByWatermark {
-					return errors.New("retry_direct is not allowed: the task session is still replying")
 				}
 			}
 			limit := obs.Direct.MaxRetries

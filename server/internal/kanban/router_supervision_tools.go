@@ -51,13 +51,8 @@ func errNoSupervisionTurn(name string) error {
 }
 
 func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "重试本轮 Run 里一个失败节点（attempt+1，沿用原节点的输入）。只能用于 failure_kind=retryable 的节点；" +
-		"uncertain/non_retryable 一律改用 router_notify_user 说明情况。受每节点重试次数与每小时动作预算限制。"
-	if obs != nil && obs.UserRequested {
-		description = "重试本轮 Run 里的一个节点（attempt+1，沿用原节点的输入）。用户本轮明确要求继续：" +
-			"failure_kind 为 uncertain / non_retryable（含重启后被标成 cancelled 的节点）也可以重试；" +
-			"每节点自动重试预算不适用，但每 Run / 每小时的动作预算仍生效。"
-	}
+	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。failure_kind 只作观测参考，" +
+		"重试与否由你判断；受每节点重试预算与每 Run / 每小时动作预算限制。"
 	return RouterToolSpec{
 		Name:        "router_retry_node",
 		Description: description,
@@ -238,9 +233,8 @@ func (e *routerToolEnv) retryDirectTool(obs *SupervisionObservation) RouterToolS
 func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
 		Name: "router_resume_run",
-		Description: "唤醒这一轮 Run：让驱动重新检查并推进 ready 节点。只用于「还有节点没结束、但没有任何回合在回复」的停摆；" +
-			"有节点正在回复时不要调用。自动回合里证据不确定（uncertain）时改用 router_notify_user；" +
-			"用户明确要求继续时不适用这条限制。注意：所有节点都已 cancelled 的 Run 没有可推进的节点，此时应逐个 router_retry_node。",
+		Description: "唤醒这一轮 Run：让驱动重新检查并推进 ready 节点。用于还有节点没结束的停摆；" +
+			"是否唤醒由你判断。注意：所有节点都已 cancelled 的 Run 没有可推进的节点，此时应逐个 router_retry_node。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string", "description": "可选；写进唤醒原因"},
@@ -255,14 +249,8 @@ func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpe
 			if obs == nil {
 				return "", errNoSupervisionTurn("router_resume_run")
 			}
-			idle := 0
-			for _, node := range obs.OpenNodes {
-				if !node.Replying {
-					idle++
-				}
-			}
-			if len(obs.OpenNodes) == 0 || idle == 0 {
-				return "", fmt.Errorf("resume_run needs at least one open node that is not replying; open nodes: %d, idle: %d", len(obs.OpenNodes), idle)
+			if len(obs.OpenNodes) == 0 {
+				return "", fmt.Errorf("resume_run needs at least one open node; open nodes: 0")
 			}
 			return e.record(RouterAction{
 				Kind: RouterActionResumeRun,

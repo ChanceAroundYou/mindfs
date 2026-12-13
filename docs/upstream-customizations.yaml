@@ -23799,3 +23799,48 @@ groups:
     anchors:
       - 'cli/cmd/surface_inventory_test.go:func TestSurfaceInventoryMatchesGolden(t *testing.T) {'
       - 'cli/cmd/agent_cli_core.go:var agentCLIVerbs = []string{'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-YX
+    title: "自由度改造：移除监管 retry_node / resume_run / retry_direct 的确认门槛"
+    kind: feature
+    symptom: "自动巡检回合里 Router 想重试证据不确定（uncertain）/ 不可重试（non_retryable）的节点、在有节点回复中唤醒 Run、或在会话仍忙时重开直连回合时，会被 UserRequested/Replying 门槛拒绝，只能 notify_user 等用户拍板；用户看到「证据不明，先通知」而不是 Router 自行收口。"
+    why: "2026-12-14 用户批准的 Workflow/Router 自由度改造（看板 #200）：失败分级降级为观测事实，重试/唤醒/重开由 Router 自行决定。必须保留的新口径是「无门槛 + 预算仍生效」：每节点重试预算（evidence_failed 除外，归 MaxRepairs）、按 Run / 每小时动作预算、取消类一致性保护（human_gate 审批保护、单一取消、取消不可与其他动作混合）全部保留；resume_run 仍需有 open 节点，retry_direct 仍校验目标回复与状态。合上游若把 UserRequested 字段或 Replying 拒绝分支带回来，自动回合又会把可自愈的停摆推回用户；历史事件 payload 里残留的 user_requested 键会被忽略，不影响读取。"
+    files:
+      - server/internal/kanban/router_supervision.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_prompt.md
+    tests:
+      - server/internal/kanban/router_user_turn_supervision_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_supervision_s3_test.go
+      - server/internal/kanban/router_supervision_direct_test.go
+    anchors:
+      - 'server/internal/kanban/router_supervision_actions.go:func validateSupervisionActions('
+      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind('
+      - 'server/internal/kanban/router_supervision_s3_test.go:func TestSupervisionResumeRunAllowedWhileNodeReplying('
+      - 'server/internal/kanban/router_supervision_direct_test.go:func TestSupervisionRetryDirectProceedsWhileReplying('
+  - id: G-YY
+    title: "自由度改造：只读节点并行默认开启"
+    kind: feature
+    symptom: "同一轮 Run 内多个就绪只读节点默认串行推进；只有显式加 --workflow-parallel-branches 或写 config.json workflow.parallel_branches=true 才并发，未配置的用户拿不到并行收益。"
+    why: "2026-12-14 用户批准的自由度改造（看板 #200）：只读分支并发是安全默认（写节点仍由 writer gate 串行、混合前沿仍串行、loop 迭代整批让路），缺省应为开；显式 flag 或 config 仍可关回串行。合上游若把缺省改回 false，未显式配置的节点又会全部串行。"
+    files:
+      - cli/cmd/startup_flags.go
+      - cli/cmd/startup.go
+      - server/app/server_options.go
+    tests:
+      - cli/cmd/startup_flags_test.go
+    anchors:
+      - 'cli/cmd/startup_flags.go:var workflowParallelBranchesFlag'
+  - id: G-YZ
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
