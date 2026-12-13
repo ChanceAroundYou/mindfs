@@ -57,11 +57,7 @@ export function activitySortTime(activity: TaskActivity): number {
   return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
 }
 
-/**
- * 待处理的提问卡与审批卡固定沉到时间线底部（与服务端 activityOrderBy 同一
- * 合同）：它们常复用回合开始的占位行，按创建时间排会被同一回合的解释压在
- * 下面。收口后回到正常时间序。
- */
+/** 待处理的提问卡与审批卡：还没被回答/审批，不能按普通时间序落位。 */
 export function activityPinnedToBottom(activity: TaskActivity): boolean {
   return (
     (activity.type === "question" || activity.type === "human_gate") &&
@@ -70,22 +66,58 @@ export function activityPinnedToBottom(activity: TaskActivity): boolean {
 }
 
 /**
+ * 等待卡所属「消息段落」的归属键：优先 Router 归属（触发它的用户留言，
+ * reply_to_id），其次工作流 run。两者都空（历史数据/无归属行）时返回空串，
+ * 调用方按全局钉底兜底。
+ */
+export function activitySegmentKey(activity: TaskActivity): string {
+  return (activity.reply_to_id || "").trim() || (activity.run_id || "").trim();
+}
+
+/**
  * 按服务端合同稳定排序；时间相同时保持传入顺序（对应服务端 rowid 决胜）。
  * 首拉、WS 增量合并、HTTP 乐观合并后都要过这一层，保证实时与刷新同序。
+ *
+ * 等待卡（question / human_gate）常复用回合开始的占位行，按创建时间排会被
+ * 同一回合的解释压在下面 —— 但它们只钉到**自己段落的末尾**（同 reply_to_id /
+ * run_id 一组里时间最晚的位置），不再沉到整个对话流底部：后续新段落时间更晚，
+ * 天然排在等待卡之后，把卡顶回它所属的段落。收口后回到正常时间序。
+ * 无归属键的历史行仍全局沉底，与服务端 activityOrderBy 的粗排序兼容。
  */
 export function sortTaskActivities(
   activities: TaskActivity[],
 ): TaskActivity[] {
-  return activities
-    .map((activity, index) => ({
-      activity,
-      index,
-      pinned: activityPinnedToBottom(activity),
-      at: activitySortTime(activity),
+  const rows = activities.map((activity, index) => ({
+    activity,
+    index,
+    segment: activitySegmentKey(activity),
+    pinned: activityPinnedToBottom(activity),
+    at: activitySortTime(activity),
+  }));
+  // 每个段落内最晚的排序时刻；等待卡钉到这个时刻（不早于自身时间）。
+  const segmentEnd = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.segment) continue;
+    const prev = segmentEnd.get(row.segment);
+    if (prev === undefined || row.at > prev) segmentEnd.set(row.segment, row.at);
+  }
+  return rows
+    .map((row) => ({
+      ...row,
+      // 无归属键的等待卡：仍全局沉底（历史兜底）。
+      globalPin: row.pinned && !row.segment,
+      // 段内钉底：同刻时排在同段落非等待成员之后（解释文字在前、卡在段尾）。
+      segmentPin: row.pinned && !!row.segment,
+      at: row.pinned && row.segment
+        ? Math.max(row.at, segmentEnd.get(row.segment) as number)
+        : row.at,
     }))
     .sort(
       (a, b) =>
-        Number(a.pinned) - Number(b.pinned) || a.at - b.at || a.index - b.index,
+        Number(a.globalPin) - Number(b.globalPin) ||
+        a.at - b.at ||
+        Number(a.segmentPin) - Number(b.segmentPin) ||
+        a.index - b.index,
     )
     .map((item) => item.activity);
 }
