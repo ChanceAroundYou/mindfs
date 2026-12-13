@@ -64,6 +64,10 @@ type fakeRunner struct {
 	dirSeq      int
 	// taskUpdates 记 TaskUpdated 的每次调用：广播是「状态变了界面才知道」的唯一通道。
 	taskUpdates []string
+	// taskUpdateStatuses 与 taskUpdates 一一对应，记每次广播时任务头携带的 status。
+	// 「回答提问卡 → 卡片即时更新」的回归要点是这次广播必须带 running 而不是旧
+	// 的 waiting_user，只看 store 事后状态抓不到「拿旧状态广播」这种 bug。
+	taskUpdateStatuses []string
 }
 
 // recordTaskUpdate 记一次广播（任务 id），供测试断言「该播的播了、不该播的没播」。
@@ -124,6 +128,9 @@ func (r *fakeRunner) CreateTaskWorktree(ctx context.Context, rootID, name, branc
 
 func (r *fakeRunner) TaskUpdated(rootID string, detail TaskDetail) {
 	r.recordTaskUpdate(detail.Task.ID)
+	r.mu.Lock()
+	r.taskUpdateStatuses = append(r.taskUpdateStatuses, detail.Task.Status)
+	r.mu.Unlock()
 }
 
 // newTestService 是常见测试组合：干净的任务库 + fakeRunner。
