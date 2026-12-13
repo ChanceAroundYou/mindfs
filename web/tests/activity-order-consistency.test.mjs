@@ -110,3 +110,86 @@ test("activitySortTime only prefers completed_at for completed agent replies", (
     activitySortTime({ ...question, completed_at: at(5) }),
   );
 });
+
+// ── 段落级钉底：等待卡只沉到所属消息段落的末尾，不越出该段落 ──────────────
+// 场景 1：卡在段尾（同段解释在前）；场景 2：后续新段落把卡顶上去。
+
+test("waiting question sinks to the end of its own segment, not the whole flow", () => {
+  // 提问卡复用回合占位行：created_at 在回合开始，比同段解释更早。
+  const routedQuestion = { ...question, reply_to_id: "user-1", ordinal: 1 };
+  const laterExplanation = {
+    id: "reply-2",
+    type: "agent_reply",
+    role: "agent",
+    status: "completed",
+    body: "同段的后续解释",
+    reply_to_id: "user-1",
+    ordinal: 2,
+    created_at: at(2),
+    completed_at: at(4),
+  };
+  // 后续新段落：另一条留言与它的回复，时间都晚于提问卡。
+  const nextUser = { ...user, id: "user-2", body: "继续", created_at: at(5) };
+  const nextReply = {
+    ...completedReply,
+    id: "reply-3",
+    reply_to_id: "user-2",
+    created_at: at(5),
+    completed_at: at(6),
+  };
+
+  const list = sortTaskActivities([user, routedQuestion, laterExplanation, nextUser, nextReply]);
+  assert.deepEqual(
+    list.map((activity) => activity.id),
+    // 提问卡钉到所属段落（reply_to_id=user-1）的末尾，落在同段解释之后；
+    // 不再穿越到 user-2 段落之后沉在全流底部。
+    ["user-1", "reply-2", "question-1", "user-2", "reply-3"],
+  );
+});
+
+test("gate pinned to its run segment keeps later segments below it", () => {
+  const routedGate = {
+    id: "gate-2",
+    type: "human_gate",
+    role: "system",
+    status: "waiting_user",
+    run_id: "run-1",
+    created_at: at(1),
+  };
+  const runReply = {
+    ...completedReply,
+    id: "reply-4",
+    run_id: "run-1",
+    created_at: at(1),
+    completed_at: at(3),
+  };
+  const laterUser = { ...user, id: "user-2", body: "继续", created_at: at(4) };
+
+  const list = sortTaskActivities([user, routedGate, runReply, laterUser]);
+  assert.deepEqual(
+    list.map((activity) => activity.id),
+    ["user-1", "reply-4", "gate-2", "user-2"],
+  );
+});
+
+test("segment pin survives reload: live stream and full fetch agree", () => {
+  const routedQuestion = { ...question, reply_to_id: "user-1" };
+  const laterExplanation = {
+    id: "reply-2",
+    type: "agent_reply",
+    role: "agent",
+    status: "completed",
+    body: "同段的后续解释",
+    reply_to_id: "user-1",
+    created_at: at(2),
+    completed_at: at(4),
+  };
+  const live = sortTaskActivities([user, routedQuestion, laterExplanation]);
+  // 服务端粗排序把 waiting 卡沉底，但前端整表重排后必须与实时流同序。
+  const reload = sortTaskActivities([user, laterExplanation, routedQuestion]);
+  assert.deepEqual(
+    live.map((activity) => activity.id),
+    reload.map((activity) => activity.id),
+  );
+  assert.deepEqual(live.map((activity) => activity.id), ["user-1", "reply-2", "question-1"]);
+});
