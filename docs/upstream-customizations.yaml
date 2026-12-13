@@ -7625,7 +7625,7 @@ groups:
     kind: fix
     symptom: "用内置 workflow（新功能/debug/空白）建的任务，Agent 节点能看到用户真正写下的需求；此前节点 prompt 里的 {previous_input} 被原样发给模型，用户留言从没到过 agent，agent 对着字面量自行发挥。没有可用用户输入时节点直接报错并点名占位符，而不是发出一条没有需求的 prompt。"
     why: "必须保留：① 替换只发生在 prepareWorkflowNodeAt 一处，值来自 run.ActivityID 指向的用户活动（不是留言触发的 run 取最近一条用户输入）；② 占位符名字与 legacy BuildAgentPrompt 的 values 完全一致（previous_input / task_initial_input / task_number），同一个占位符不能有两条执行路径两种解释；③ 未解析的 {previous_*} 在替换前判失败 —— 空值会被静默替换掉，等于让 agent 收到一条空需求；替换只发生在做替换的那一趟，结果文本不再二次扫描，用户内容里恰好出现的字面量不会被误判成占位符。"
-    boundary: "只管 agent 节点 prompt 的 {previous_*} 占位符取值与替换。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。跨节点上下文传递由 G-NK 的 {previous_output} 负责（同一个 WorkflowPromptPlaceholders 表里新增的键），本组仍只负责 previous_input 的取值语义。与 G-UC 共用 workflow_node_executor.go：本组负责 {previous_*} 运行期取值，G-UC 负责 {param.*} 的绑定与执行期守卫。"
+    boundary: "只管 agent 节点 prompt 的 {previous_*} 占位符取值与替换（previous_input / task_initial_input / task_number）。跨节点上下文传递已由 G-ZA 改为运行时注入 + params.context_in，不在这张占位符表里。不改 JSON 输出契约（D5）、不改会话复用策略（D2）。与 G-UC 共用 workflow_node_executor.go：本组负责 {previous_*} 运行期取值，G-UC 负责 {param.*} 的绑定与执行期守卫。"
     files:
       - server/internal/kanban/workflow_node_executor.go
     tests:
@@ -7633,7 +7633,7 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[string]string, strictParameterGuard bool) (string, error) {'
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowPromptValues('
-      - 'server/internal/kanban/workflow_node_executor.go:var WorkflowPromptPlaceholders = []string{"previous_input", "previous_output", "task_initial_input", "task_number"}'
+      - 'server/internal/kanban/workflow_node_executor.go:var WorkflowPromptPlaceholders = []string{"previous_input", "task_initial_input", "task_number"}'
       - 'server/internal/kanban/workflow_node_prompt_test.go:func TestWorkflowNodeAttemptSendsResolvedPromptToRunner('
   # ── 留言板下钻只读运行视图（WP-07）：RunTimeline standalone 组件 ───────
   - id: G-KW
