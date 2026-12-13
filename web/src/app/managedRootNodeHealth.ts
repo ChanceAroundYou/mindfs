@@ -14,6 +14,27 @@ import type { ManagedRootPayload } from "./appMisc";
 export type NodeLoadFailure = { id: string; name: string };
 
 /**
+ * 一轮托管根拉取结束后的失败收尾：清掉已恢复节点的提示记录、提示仍失败的节点，
+ * 并在仍有失败时安排退避重拉。恢复后重拉成功会把节点健康改回在线，界面上的
+ * 「连不上」随之消失 —— 不排重拉的话那条提示会一直挂着。
+ */
+export function reportNodeLoadFailures(
+  failures: NodeLoadFailure[],
+  notified: Set<string>,
+  notify: (node: NodeLoadFailure) => void,
+  retry: { schedule: (run: () => void) => void; reset: () => void },
+  reload: () => void,
+): void {
+  const failedIds = new Set(failures.map((f) => f.id));
+  for (const id of Array.from(notified)) {
+    if (!failedIds.has(id)) notified.delete(id);
+  }
+  for (const failed of failures) notify(failed);
+  if (failures.length > 0) retry.schedule(reload);
+  else retry.reset();
+}
+
+/**
  * 节点表（主节点上的 `nodes.json`）同步一次。
  *
  * 失败不再静默吞掉：这份清单在主节点上，拉不到意味着屏幕上的节点列表可能不是最新

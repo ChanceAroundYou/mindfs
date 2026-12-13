@@ -28,9 +28,14 @@ test("单节点失败：提示照旧，且同时记进节点健康表", () => {
     "失败分支的形状变了：健康记录与可见提示必须都还在",
   );
   assert.match(
-    managedRoots,
-    /for \(const failed of nodeLoadFailuresRef\.current\) \{\s*notifyNodeLoadFailedRef\.current\(failed\);/,
+    nodeHealthIo,
+    /for \(const failed of failures\) notify\(failed\);/,
     "失败节点不再弹提示：用户会把「连不上」看成「没有项目」",
+  );
+  assert.match(
+    managedRoots,
+    /reportNodeLoadFailures\(\s*nodeLoadFailuresRef\.current, notifiedNodeFailuresRef\.current, notifyNodeLoadFailedRef\.current,/,
+    "失败提示的通路没接上（失败收尾已抽到 managedRootNodeHealth）",
   );
 });
 

@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getNodes } from "../services/net/nodeRegistry";
+import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
 import { fetchTasksOverview, type KanbanTask, type TaskOverviewItem } from "../services/tasks";
 import type { WorkspaceBoard, WorkspaceBoardFilter, WorkspaceProjectGroup, WorkspaceTaskItem } from "../shared/workspaceBoardTypes";
@@ -114,6 +115,8 @@ export function useWorkspaceBoard(params: {
   // 这些每渲染都会新造一份，塞进依赖会把 effect 抖成死循环 —— 用 ref 读最新值
   const cfgRef = useRef(params);
   cfgRef.current = params;
+  // 有节点拉失败时按退避节奏自动重跑扇出；成功即停，标记随之消失。
+  const nodeRetry = useNodeRetry();
 
   // enabled 从 false 翻到 true 的那一次渲染，本地节点可能还没进 getNodes()/managedRootIds。
   // 若 effect 只认依赖值、而那些值此时恰好没变化，切到工作台就会看到一台节点都不扇出。
@@ -187,6 +190,11 @@ export function useWorkspaceBoard(params: {
           .filter((n): n is any => !!n)
           .map((n: any) => ({ id: String(n.id), name: String(n.name || n.id) })),
       );
+      if (failedNodeIds.length > 0) {
+        nodeRetry.schedule(() => setLocalToken((n) => n + 1));
+      } else {
+        nodeRetry.reset();
+      }
       setLoading(false);
     })();
     return () => { cancelled = true; };

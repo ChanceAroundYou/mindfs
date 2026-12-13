@@ -6,7 +6,7 @@
  * 做法：hook，参数面 UseMultiProjectSessionsParams 即完整契约；函数体逐字搬入
  * （保持源码正则断言可命中，配合 source-map 注册）。
  */
-import { useCallback, useMemo, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useMemo, useRef, type MutableRefObject, type Dispatch, type SetStateAction } from "react";
 import { ManagedRootPayload, useResponsive } from "./appMisc";
 import { rootNodeKey } from "./appPath";
 import { Exchange, MultiProjectSessionGroup, SessionItem, toSessionItem } from "./appSession";
@@ -25,6 +25,7 @@ import { useSessionSidebarView } from "./useSessionSidebarView";
 import { useSessionStreamCache } from "./useSessionStreamCache";
 import { useI18n } from "../i18n";
 import { protectedAPIReady } from "../services/net/api";
+import { useNodeRetry } from "../hooks/useNodeRetry";
 import { getActiveNode, getNodeById, getNodes } from "../services/net/nodeRegistry";
 import { type MultiRootSessionGroup, type Session, sessionService } from "../services/session";
 import { resolveGroupColor } from "../shared/sessionGroupDisplay";
@@ -99,6 +100,10 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
     setSelectedSession,
     sessionWrites,
   } = params;
+
+  // 节点拉失败后按退避节奏自动重拉会话组，恢复后「连不上」标记自动消失。
+  const nodeRetry = useNodeRetry();
+  const loadMultiProjectSessionGroupsRef = useRef<() => Promise<void>>(async () => {});
 
   const promotePendingSessionForRoot = useCallback(
     (
@@ -394,12 +399,18 @@ export function useMultiProjectSessions(params: UseMultiProjectSessionsParams) {
         }
         return applyPendingToMultiProjectGroups(merged, multiProjectPendingRef.current);
       });
+      if (failedNids.size > 0) {
+        nodeRetry.schedule(() => { void loadMultiProjectSessionGroupsRef.current(); });
+      } else {
+        nodeRetry.reset();
+      }
     } finally {
       if (seq === multiProjectLoadSeqRef.current) {
         setMultiProjectSessionsLoading(false);
       }
     }
   }, [applyPendingToMultiProjectGroups, multiProjectSessionsEnabled]);
+  loadMultiProjectSessionGroupsRef.current = loadMultiProjectSessionGroups;
 
   return {
     promotePendingSessionForRoot,

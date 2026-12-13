@@ -13866,6 +13866,10 @@ groups:
       行内点击与 hover 直接收口（点了只会再失败一次）。**发出请求与记录健康必须成对**，
       所以抽成 `app/managedRootNodeHealth.ts` 一个函数（也顺带把协调器压回 500 行硬线内）。
       节点面板的探活结果同样并进这张表（面板自己的 checking 三态保留）。
+      **恢复要靠真实请求自己发生**：`services/net/nodeRetry` 的 `NodeRetryTimer` 在仍有失败时
+      按 5s→10s→20s→40s 退避重拉，成功即 reset；工作台扇出、托管根、多项目会话组、节点面板
+      探活四处共用 `hooks/useNodeRetry`（卸载即清计时器）。只靠手动刷新或 WS 事件会让
+      「连不上」在节点恢复后继续挂着 —— 安卓端「一直提示 hasee 不在线」就是这条。
       ⑤ P2 起新增 `server/internal/controlsync` 包（新目录，上游没有对应实现）：记录模型与
       sqlite 索引库。三条必须保留的语义 —— hash 只覆盖 `Payload`（墓碑保留最后内容 hash）、
       `CanonicalJSON` 走 `UseNumber` 否则大整数被舍入成不同 hash、`rev` 在 `_txlock=immediate`
@@ -14160,6 +14164,10 @@ groups:
       - web/src/i18n/locales/zh-CN-workspace.ts
       - web/src/i18n/locales/en-US-workspace.ts
       - web/src/services/net/nodeHealth.ts
+      - web/src/services/net/nodeRetry.ts
+      - web/src/hooks/useNodeRetry.ts
+      - web/src/app/useWorkspaceBoard.ts
+      - web/src/app/useMultiProjectSessions.ts
       - web/src/shared/nodeAvailability.ts
       - web/src/hooks/useNodeHealth.ts
       - web/src/app/managedRootNodeHealth.ts
@@ -14193,6 +14201,8 @@ groups:
       - server/app/control_plane_isolation_test.go
       - internal/deploy/install_script_test.go
       - web/tests/node-unreachable-baseline.test.mjs
+      - web/tests/node-recovery-retry.test.mjs
+      - web/tests/node-unreachable-auto-retry.test.mjs
       - web/tests/node-health.test.mjs
       - web/tests/node-table-unreachable.test.mjs
       - server/internal/controlsync/record_test.go
@@ -14372,6 +14382,11 @@ groups:
       - 'web/tests/node-health.test.mjs:test("节点健康表：状态没变就不 bump 版本，快照引用保持不变", () => {'
       - 'web/tests/node-health.test.mjs:test("分组：只标记连不上的那台，其它组不受影响", () => {'
       - 'web/src/services/net/nodeHealth.ts:export function markNodeUnreachable(nodeId: unknown, detail: unknown = "", at: number = Date.now()): void {'
+      - 'web/src/services/net/nodeRetry.ts:export class NodeRetryTimer {'
+      - 'web/src/hooks/useNodeRetry.ts:export function useNodeRetry(): { schedule: (run: () => void) => void; reset: () => void } {'
+      - 'web/src/app/managedRootNodeHealth.ts:export function reportNodeLoadFailures('
+      - 'web/tests/node-recovery-retry.test.mjs:test("失败后按退避节奏自动重试，上限 40s", () => {'
+      - 'web/tests/node-unreachable-auto-retry.test.mjs:test("工作台扇出失败后自动重试，成功即清", () => {'
       - 'web/src/shared/nodeAvailability.ts:export function classifyNodesAvailability(input: NodesAvailabilityInput): NodesAvailability {'
       - 'web/src/app/managedRootNodeHealth.ts:export async function syncNodeTableHealth(_force?: boolean): Promise<void> {'
       - 'web/src/services/net/nodeRegistry.ts:export type NodesSyncOutcome = {'

@@ -4,6 +4,7 @@ import { appPath } from "../../services/net/base";
 import { protectedJSON } from "../../services/net/api";
 import { isWorkerNodeRole, normalizeNodeRole, type NormalizedNodeRole } from "../../shared/nodeRole";
 import { useRefreshSpin } from "../../hooks/useRefreshSpin";
+import { useNodeRetry } from "../../hooks/useNodeRetry";
 import { confirmDialog } from "../../services/dialog";
 import {
   addNode,
@@ -127,13 +128,18 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
   const [roleSwitch, setRoleSwitch] = React.useState<{ nodeId: string; busy: boolean; message: string; error: string } | null>(null);
   const [error, setError] = React.useState("");
 
+  const nodeRetry = useNodeRetry();
+  const runProbeRef = React.useRef<() => Promise<void>>(async () => {});
+
   const runProbe = React.useCallback(async () => {
     const list = getNodes();
     setProbeStatus(Object.fromEntries(list.map((n) => [n.id, "checking" as ProbeStatus])));
+    let anyOffline = false;
     // 并发探测、逐个回填，不等全部完成
     await Promise.all(
       list.map(async (n) => {
         const [status, info] = await Promise.all([probeNode(n.id), fetchNodeRole(n.id)]);
+        if (status === "offline") anyOffline = true;
         setProbeStatus((prev) => ({ ...prev, [n.id]: status }));
         // 探活顺带学到设备身份：主控用 relay 只知道 instance_id，节点行只有靠这条
         // 才能跟 relay 通道对上号。只在值变化时整表写回一次（每次探活都会走到这里）。
@@ -155,7 +161,11 @@ export function useNodeManagerPanel({ onClose, onRefreshAll, embedded = false }:
         setNodeRoles((prev) => (prev[n.id] === normalized ? prev : { ...prev, [n.id]: normalized }));
       }),
     );
+    // 仍有节点离线时按退避重探：节点恢复后「离线」标记自动消失，不必等用户手动刷新。
+    if (anyOffline) nodeRetry.schedule(() => { void runProbeRef.current(); });
+    else nodeRetry.reset();
   }, []);
+  runProbeRef.current = runProbe;
 
   // 接管资格由服务端按与 transfer create 相同的校验回答；前端自己只看得到
   // role/instanceId，无法知道 relay 凭据是否仍有效。拉取失败时保留空表，

@@ -2,7 +2,7 @@
  * 托管根读取/刷新协调器；根作用域清理与载荷并发请求仍在此，根 ID 重映射由 useManagedRootRename 负责。
  * `UseManagedRootsParams` 保持 App project-management 层的共享参数契约。
  */
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { ManagedRootPayload, indexManagedRoots, managedDirAddErrorMessage, managedRootsForIds, mapManagedRootsToEntries, useResponsive } from "./appMisc";
 import { URLState, comparableManagedRootPath, readURLState, rootNodeKey } from "./appPath";
 import { MultiProjectSessionGroup, PendingSend, SessionItem, SessionQueueItem, SlashCommandResult } from "./appSession";
@@ -16,7 +16,7 @@ import { useMultiProjectSessions } from "./useMultiProjectSessions";
 import { useProjectLifecycle } from "./useProjectLifecycle";
 import { useProjectTreeWorktrees } from "./useProjectTreeWorktrees";
 import { useSendMessage } from "./useSendMessage";
-import { loadNodeManagedRoots, syncNodeTableHealth, type NodeLoadFailure } from "./managedRootNodeHealth";
+import { loadNodeManagedRoots, reportNodeLoadFailures, syncNodeTableHealth, type NodeLoadFailure } from "./managedRootNodeHealth";
 import { useSessionArchive } from "./useSessionArchive";
 import { useSessionCache } from "./useSessionCache";
 import { useSessionLifecycle } from "./useSessionLifecycle";
@@ -34,6 +34,7 @@ import { getNodes, migrateLegacySingleBase } from "../services/net/nodeRegistry"
 import { publishRootNodeMap } from "./rootNodeMapOwner";
 import { type FileEntry } from "../services/prefs/directorySort";
 import { clearCachedSessionsForRoot } from "../services/session";
+import { useNodeRetry } from "../hooks/useNodeRetry";
 import { scopeKey } from "../shared/scope";
 import { useManagedRootRename } from "./useManagedRootRename";
 import type { UseManagedRootsParams } from "./useManagedRootsTypes";
@@ -107,6 +108,10 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     staleSessionKeysRef,
     suppressedAutoBindSessionByRootRef,
   } = params;
+
+  // 节点拉取失败后按退避节奏自动重跑，恢复后离线标记随之清掉；只在仍有失败时排期。
+  const nodeRetry = useNodeRetry();
+  const refreshManagedRootsRef = useRef<() => Promise<void>>(async () => {});
 
   const clearRootScopedClientState = useCallback((rootID: string, options?: { removeLastRoot?: boolean }) => {
     const root = String(rootID || "").trim();
@@ -284,13 +289,10 @@ export function useManagedRoots(params: UseManagedRootsParams) {
       return;
     }
     // 抓取失败的节点：提示 + 给重试入口。恢复后清掉记录，下次再失败能重新提示。
-    const failedNodeIds = new Set(nodeLoadFailuresRef.current.map((f) => f.id));
-    for (const id of Array.from(notifiedNodeFailuresRef.current)) {
-      if (!failedNodeIds.has(id)) notifiedNodeFailuresRef.current.delete(id);
-    }
-    for (const failed of nodeLoadFailuresRef.current) {
-      notifyNodeLoadFailedRef.current(failed);
-    }
+    reportNodeLoadFailures(
+      nodeLoadFailuresRef.current, notifiedNodeFailuresRef.current, notifyNodeLoadFailedRef.current,
+      nodeRetry, () => { void refreshManagedRootsRef.current(); },
+    );
     const nextDirs = Array.isArray(dirs) ? dirs : [];
     const nextRootIds = nextDirs.map((dir) => dir.id).filter(Boolean);
     const nextRootIdSet = new Set(nextRootIds);
@@ -483,6 +485,8 @@ export function useManagedRoots(params: UseManagedRootsParams) {
     },
     [applyManagedRootRename, t],
   );
+
+  refreshManagedRootsRef.current = refreshManagedRoots;
 
   return {
     clearRootScopedClientState,
