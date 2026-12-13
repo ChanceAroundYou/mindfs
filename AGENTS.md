@@ -76,6 +76,7 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test` 
 - 前端改完：`make build-web && make install`。
 - 发版走 `apk-release` skill；`GH_REPO` 必须显式指定，私钥只走 `MINDFS_RELEASE_PRIVATE_KEY_FILE`。
 - 验线上行为用 `e2e/live/`（凭证在 `.env`），不能用 `e2e/`（隔离实例）替代。
+- **改能力面必须联动文档**：增删 MCP 工具 / CLI 动词 / 内嵌 skill 时，必须同步更新 golden 清单 `cli/cmd/testdata/surface_inventory.json` 与对应文档（usage / `mindfs-core` skill）。门禁 `TestSurfaceInventoryMatchesGolden` 比对当前能力面与 golden，不同步即红。
 
 ## fork 定制与上游合并（必守）
 

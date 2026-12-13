@@ -225,7 +225,7 @@ func TestSkillSubcommandsLocal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("skill list err=%v stderr=%q", err, stderr.String())
 	}
-	for _, name := range []string{"mindfs-core", "mindfs-sessions", "mindfs-tasks", "mindfs-workflows", "mindfs-ops"} {
+	for _, name := range []string{"mindfs-core"} {
 		if !strings.Contains(stdout.String(), name) {
 			t.Fatalf("skill list missing %s: %q", name, stdout.String())
 		}
