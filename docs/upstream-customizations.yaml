@@ -23708,7 +23708,7 @@ groups:
     title: 任务卡提示首次打开即已读（看板/工作台卡片：徽标、attention、正文预览、结果摘要）
     kind: fix
     symptom: "用户反馈（task-197）：任务卡上的各类提示应在首次点击打开后自动消失；此前修过一次（#196 fa49d04f）但问题仍在 —— 因为那次只改了会话列表的完成提示，看板任务卡从未纳入。实际现象：点开某张任务卡后，它的待办/提醒徽标（ask/gate/question/alert）、attention 提示、正文预览气泡、结果摘要再次加载/导航时全部原样重现。"
-    why: "必须保留：任务卡提示是「看过卡面就不再挡视线」的呈现偏好，上游没有这套逐卡已读机制。开卡即把当前仍存在的稳定 todo 入口 id、结果文本框、正文布尔并入 localStorage 账本；TaskCardRows 按账本过滤后才渲染徽标/attention/正文/结果。语义按稳定身份记账——新的提问/审批/attention 拿到新 id、结果更新为不同文本都会重新亮起；结构类徽标（has_plan/has_todos/has_task）与状态色块不属提示，保持常显。合上游若丢失，用户会重新看到「点开过还在反复提示」的原始抱怨。"
+    why: "必须保留：任务卡提示是「看过卡面就不再挡视线」的呈现偏好，上游没有这套逐卡已读机制。开卡即把当前仍存在的稳定 todo 入口 id、结果文本框、正文布尔并入 localStorage 账本；TaskCardRows 按账本过滤后才渲染徽标/attention/正文/结果。语义按稳定身份记账——新的提问/审批/attention 拿到新 id、结果更新为不同文本都会重新亮起；但问号类提问（worker_ask/router_question）例外——不参与开卡已读（打开≠回复），只随服务端 answered/ask 解除退场；结构类徽标（has_plan/has_todos/has_task）与状态色块不属提示，保持常显。合上游若丢失，用户会重新看到「点开过还在反复提示」的原始抱怨。"
     boundary: "仅当前浏览器 localStorage 生效，不落服务端、不跨设备、不跨节点（与 #196 的跨设备完成回执刻意区分）。账本按 task id 记，30 天 TTL 惰性清理；本地存储损坏/被拒时退化为无账本（提示照常显示）不影响渲染。不改服务端派生字段（pending_approval/router_ask/latest_attention/result_summary 仍由服务端权威计算），不改任务详情面板内容，不改归档卡既有紧凑规则。"
     files:
       - docs/plans/2026-12-13-task-card-hint-ack-on-open.md

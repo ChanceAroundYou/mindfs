@@ -9,15 +9,16 @@
 
 覆盖：
 
-1. 任务卡四类提示——待办/提醒徽标（worker_ask）、attention 提醒、正文预览、结果
-   摘要——在首次点击打开后从卡面消失，而任务卡本体（结构）仍在。
-2. 之后写入新的提问（router_ask）、新的审批（human_gate）、新的 attention、变化后
-   的结果摘要：刷新后这些提示重新亮起；正文预览保持已读，不再出现。
+1. attention 提醒、正文预览、结果摘要——首次点击打开后从卡面消失，而任务卡本体
+   （结构）仍在；问号类提问（worker_ask / router_question）**不因打开退场**，打开
+   不等于回复。
+2. 服务端把提问置为 answered / ask_user_waiting 解除后问号才退场；之后写入新的提问
+   （router_ask）、新的审批（human_gate）、新的 attention、变化后的结果摘要，刷新后
+   重新亮起；正文预览保持已读，不再出现。
 3. 结果文本未变不重亮、变了才重亮；提示按稳定 id 记账，新活动=新 id。
 
-已知边界：worker_ask 的 todo id 是常量 ``"worker_ask"``（见 taskTodoModel），同一
-任务上读过一次就不再出现。本测试以「取消 ask_user_waiting 后不再出现」验证其消失，
-不强求它在同一任务上复亮；有唯一 id 的 router_ask/gate/attention 才验复亮。
+问号语义（用户裁决）：worker_ask / router_question 只随服务端派生状态消失，不参与
+「开卡即已读」；本测试分别在「打开后仍在」与「answered / ask 解除后消失」两侧钉住。
 """
 from __future__ import annotations
 
@@ -170,14 +171,25 @@ def _show_board(page: Page) -> None:
     expect(page.get_by_role("button", name=REFRESH_BTN).first).to_be_visible(timeout=20_000)
 
 
-def _reload_board(page: Page) -> None:
-    """整页重载后回到看板：确定性拉取服务端新数据，且顺带验证已读账本跨刷新存活。
+def _refresh_until(page: Page, predicate, timeout_ms: int = 20_000) -> None:
+    """点看板刷新按钮，直到 predicate 成立（绕开 useRefreshSpin 的 450ms 防抖冷却）。
 
-    不走刷新按钮是因为 useRefreshSpin 有防抖冷却，连续操作时点击会被丢弃（首跑
-    就因此漏掉过一次服务端更新）。
+    整页 reload/goto 在本机隔离实例下会被导航前的时序（残留详情路由/遮罩、SW）拖到超时，
+    所以改走应用内刷新：loadKanbanTasks(force) 会重新拉任务详情（含服务端派生的提示），
+    且不清 localStorage 已读账本。两次点击间隔 700ms > 450ms，避免点击被 refreshing 吞掉。
     """
-    page.reload(wait_until="domcontentloaded")
-    _show_board(page)
+    deadline = time.time() + timeout_ms / 1000
+    last: AssertionError | None = None
+    while time.time() < deadline:
+        page.get_by_role("button", name=REFRESH_BTN).first.click()
+        try:
+            predicate()
+            return
+        except AssertionError as exc:
+            last = exc
+            page.wait_for_timeout(700)
+    if last is not None:
+        raise last
 
 
 def _card(page: Page, name: str):
@@ -232,21 +244,24 @@ def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page
     _set_task(db, tid, result=R0, ask=True, updated_at=_ts(10))
     _insert_activity(db, tid, "attn0", "attention", A0, _ts(11), severity="high", klass="needs_you")
 
-    _reload_board(page)
+    _show_board(page)
     card = _card(page, name)
+    # 刷新到种子数据出现（看板可能在登录时已挂载、缓存着旧数据）
+    _refresh_until(
+        page, lambda: expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(1, timeout=1200)
+    )
     expect(card).to_be_visible(timeout=20_000)
     # 结构：任务卡本体与名字常显（提示只是卡面附加信息）
     expect(card.get_by_text(name, exact=True)).to_be_visible()
     # 四类提示都在
-    expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(1, timeout=20_000)
     expect(card.get_by_test_id("task-card-attention")).to_contain_text(A0)
     expect(card.get_by_test_id("task-card-result")).to_contain_text(R0)
     expect(card).to_contain_text(preview)
 
-    # ── 阶段 1：首次点开 → 四类提示消失，卡仍在 ──
+    # ── 阶段 1：首次点开 → attention/正文/结果消失；问号提问仍亮，卡仍在 ──
     _open_card(page, card, name)
     _close_panel(page)
-    expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(0)
+    expect(card.locator('[data-todo-id="worker_ask"]')).to_have_count(1)  # 打开≠回复，问号不退场
     expect(card.get_by_test_id("task-card-attention")).to_have_count(0)
     expect(card.get_by_test_id("task-card-result")).to_have_count(0)
     expect(card).not_to_contain_text(preview)
@@ -257,8 +272,10 @@ def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page
     _set_task(db, tid, result=R1, ask=False, updated_at=_ts(100))
     _insert_activity(db, tid, "q1", "question", "Q-MARK-1", _ts(101), status="waiting_user", session_key="")
     _insert_activity(db, tid, "attn1", "attention", A1, _ts(102), severity="warning", klass="needs_you")
-    _reload_board(page)
-    expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(1, timeout=20_000)
+    _refresh_until(
+        page,
+        lambda: expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(1, timeout=1200),
+    )
     expect(card.get_by_test_id("task-card-attention")).to_contain_text(A1)
     expect(card.get_by_test_id("task-card-result")).to_contain_text(R1)
     expect(card).not_to_contain_text(preview)  # 正文预览保持已读
@@ -266,7 +283,7 @@ def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page
 
     _open_card(page, card, name)
     _close_panel(page)
-    expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(0)
+    expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(1)  # 未回复，问号仍亮
     expect(card.get_by_test_id("task-card-attention")).to_have_count(0)
     expect(card.get_by_test_id("task-card-result")).to_have_count(0)
 
@@ -288,8 +305,10 @@ def test_task_card_hints_dismiss_and_reappear(hint_task: dict, authed_page: Page
         payload_json=json.dumps({"node_name": "人工审批"}),
     )
     _insert_activity(db, tid, "attn2", "attention", A2, _ts(202), severity="high", klass="needs_you")
-    _reload_board(page)
-    expect(card.locator('[data-badge-key="human_gate"]')).to_have_count(1, timeout=20_000)
+    _refresh_until(
+        page,
+        lambda: expect(card.locator('[data-badge-key="human_gate"]')).to_have_count(1, timeout=1200),
+    )
     expect(card.locator('[data-badge-key="router_ask"]')).to_have_count(0)  # 旧提问已答，不再亮
     expect(card.get_by_test_id("task-card-attention")).to_contain_text(A2)
     expect(card.get_by_test_id("task-card-result")).to_contain_text(R2)

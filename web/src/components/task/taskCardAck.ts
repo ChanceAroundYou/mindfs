@@ -10,6 +10,10 @@ import { taskTodoEntries, type TaskTodoEntry } from "./taskTodoModel";
  * 身份记账：待办徽标记稳定 todo id、结果记当时文本、正文记一次布尔。任务出现
  * 新的提问/审批/attention 会被赋予新的 id，于是重新亮起，直到再次打开。
  *
+ * 例外（用户裁决）：问号类提问（worker_ask / router_question）不因「打开过卡片」
+ * 退场——打开不等于回复。它们只随服务端派生状态消失（aux ask 解除 / question 置
+ * answered / 换新 id），见 filterUnseenTodoEntries。
+ *
  * 与 #196（fa49d04f，会话列表完成提示跨设备已读）不同：这本账只在当前浏览器
  * 生效，不落服务端，也不跨设备同步。任务卡提示是「看过卡面就不再挡视线」的
  * 呈现偏好，不是需要跨端一致的完成回执。
@@ -134,7 +138,16 @@ export function useTaskCardAck(taskId: string): TaskCardAck | undefined {
   );
 }
 
-/** 过滤掉已读过的稳定 todo 入口，只留下首次出现（或换新 id）的提示。 */
+/**
+ * 问号类提问：只随服务端状态退场，不因开卡已读隐藏。
+ *
+ * 用户裁决（task-197 语义调整）：打开任务卡不等于回复了提问，问号必须一直亮着，
+ * 直到服务端不再派生出这条入口（ask_user_waiting 解除 / question 置 answered /
+ * 换新 id）。其余提示类型仍按「开卡即已读」隐藏。
+ */
+const ALWAYS_VISIBLE_TODO_KINDS = new Set<string>(["worker_ask", "router_question"]);
+
+/** 过滤掉已读过的稳定 todo 入口，只留下首次出现（或换新 id）的提示；问号类提问恒保留。 */
 export function filterUnseenTodoEntries(
   entries: TaskTodoEntry[],
   ack: TaskCardAck | undefined,
@@ -142,7 +155,9 @@ export function filterUnseenTodoEntries(
   const seen = ack?.seenTodoIds;
   if (!seen || seen.length === 0) return entries;
   const seenSet = new Set(seen);
-  return entries.filter((entry) => !seenSet.has(entry.id));
+  return entries.filter(
+    (entry) => ALWAYS_VISIBLE_TODO_KINDS.has(entry.kind) || !seenSet.has(entry.id),
+  );
 }
 
 /** 结果摘要是否已被看过且文本未变；变了（新一轮结果）就重新显示。 */

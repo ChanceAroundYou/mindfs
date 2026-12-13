@@ -19,6 +19,9 @@
 - `TaskCardRows` 按账本过滤：待办/提醒徽标、attention、正文预览、结果摘要都以 ack 为门。
 - 语义：新的提问/审批/attention 会拿到新 id，因而重新亮起；结果文本变化也重新亮起；
   仅当前浏览器生效，不落服务端、不跨设备（与 #196 的完成回执区分）。
+- 例外（用户裁决）：问号类提问（worker_ask / router_question）不因「打开过卡片」退场——
+  打开不等于回复。它们只随服务端派生状态消失（ask_user_waiting 解除 / question 置
+  answered / 换新 id）。其余提示（attention、正文预览、结果摘要、审批/alert 徽标）仍开卡即已读。
 
 ## 验收
 

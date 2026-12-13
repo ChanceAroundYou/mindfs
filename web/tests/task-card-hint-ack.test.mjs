@@ -4,7 +4,8 @@ import { test, vi } from "vitest";
 
 // 任务卡「打开即已读」（Scope: G-YW）：
 //   1) 行为层：ackTaskCard/filterUnseenTodoEntries/isResultAcked 真的按稳定 id/文本
-//      记账，并且能把已读提示藏起来、把换新 id 的提示留下。
+//      记账，把已读的非问号提示藏起来、把换新 id 的提示留下；问号类提问（worker_ask /
+//      router_question）不因开卡退场，只随服务端 answered/ask 解除退场。
 //   2) 集成层：TaskCardRows 的每一处提示都以 ack 为门；两条开卡路径都调 ackTaskCard。
 // 行为层用真实 localStorage mock + 每次重载模块拿干净账本，避免模块级 cache 串测试。
 
@@ -36,7 +37,7 @@ function makeTask(overrides = {}) {
   return {
     id: "t1",
     aux_flags: { ask_user_waiting: true },
-    latest_attention: { body: "注意", severity: "info", createdAt: "2026-01-01T00:00:00Z" },
+    latest_attention: { body: "注意", severity: "info", created_at: "2026-01-01T00:00:00Z" },
     result_summary: "done",
     ...overrides,
   };
@@ -58,17 +59,46 @@ test("ackTaskCard 记录稳定 todo id、结果文本与正文标记", async () 
   assert.equal(ack.body, true);
 });
 
-test("filterUnseenTodoEntries 藏掉看过的 id，留下换新 id 的提示", async () => {
+test("filterUnseenTodoEntries 藏掉已读的非问号提示，留下换新 id 的提示", async () => {
   installLocalStorage();
   const { ackTaskCard, getTaskCardAck, filterUnseenTodoEntries } = await loadModule();
   ackTaskCard(makeTask());
   const ack = getTaskCardAck("t1");
   const entries = [
-    { id: "worker_ask", kind: "worker_ask" },
-    { id: "activity:new", kind: "attention" },
+    { id: "attention:2026-01-01T00:00:00Z", kind: "attention" }, // 已读 → 隐藏
+    { id: "attention:new", kind: "attention" }, // 新 id → 显示
   ];
   const visible = filterUnseenTodoEntries(entries, ack).map((entry) => entry.id);
-  assert.deepEqual(visible, ["activity:new"], "看过的藏起来，新提示仍显示");
+  assert.deepEqual(visible, ["attention:new"], "看过的藏起来，新提示仍显示");
+});
+
+test("问号类提问（worker_ask / router_question）不因开卡已读而退场", async () => {
+  installLocalStorage();
+  // 直接预置账本：worker_ask 与 activity:q1 都被记过「已读」，attention 也被记过。
+  globalThis.localStorage.setItem(
+    "mindfs.taskCardAck.v1",
+    JSON.stringify({
+      t1: {
+        seenTodoIds: ["worker_ask", "activity:q1", "attention:old"],
+        result: "",
+        body: false,
+        updatedAt: Date.now(),
+      },
+    }),
+  );
+  const { getTaskCardAck, filterUnseenTodoEntries } = await loadModule();
+  const ack = getTaskCardAck("t1");
+  const entries = [
+    { id: "worker_ask", kind: "worker_ask" },
+    { id: "activity:q1", kind: "router_question" },
+    { id: "attention:old", kind: "attention" },
+  ];
+  const visible = filterUnseenTodoEntries(entries, ack).map((entry) => entry.id);
+  assert.deepEqual(
+    visible,
+    ["worker_ask", "activity:q1"],
+    "问号提问即使被记过已读也恒留；普通已读 attention 照常隐藏",
+  );
 });
 
 test("isResultAcked 只在结果文本未变时为真", async () => {
@@ -88,7 +118,7 @@ test("再次打开把新出现的提示并进已读集合（并集，不覆盖�
   ackTaskCard(
     makeTask({
       aux_flags: { ask_user_waiting: false },
-      latest_attention: { body: "第二次", severity: "warning", createdAt: "2026-01-02T00:00:00Z" },
+      latest_attention: { body: "第二次", severity: "warning", created_at: "2026-01-02T00:00:00Z" },
       result_summary: "done",
     }),
   );
