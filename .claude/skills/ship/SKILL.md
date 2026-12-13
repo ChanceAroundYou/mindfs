@@ -50,7 +50,7 @@ bash scripts/deploy-all.sh --no-restart     # 只推产物+安装，不重启 wo
 | **本机** | Proxmox VM，Ubuntu 26.04 | **system** | `127.0.0.1:7331` | 有（`~/projects/mindfs`） | 编译安装，**不重启**（留给用户） |
 | **pc-wsl** | PC 上的 WSL，Ubuntu 24.04 | **user** | `127.0.0.1:7331` | **无** | 收产物 + 安装 + 直接重启 |
 | **fn** | fnOS，`fn.xiaokubao.space` | **user** | `0.0.0.0:7331` | **无** | 收产物 + 安装 + 直接重启 |
-| **pc** | 同台物理 PC 上的 Windows 边控端（`ssh pc` → 宿主 `小哭包`；旧配置写 `role=control` + `control_sync.role=edge`，启动时归一） | **无 systemd**（计划任务 `\mindfs`，登录类型 S4U → Session 0） | 计划任务 `--addr 0.0.0.0:7332`（旧注册，压过 config 的 7331） | **无** | `scripts/deploy-win.sh <V> pc`：换二进制 + web + 辅助脚本 + `schtasks /run`；轮询 **PID + health** 并回报，取不到写「未确认在跑」（见铁律 7） |
+| **pc** | 同台物理 PC 上的 Windows 边控端（`ssh pc` → 宿主 `小哭包`；旧配置写 `role=control` + `control_sync.role=edge`，启动时归一） | **无 systemd**（计划任务 `\mindfs`，登录类型 S4U → Session 0） | `config.addr`（`0.0.0.0:7332`；2026-12-13 前任务里还硬编码 `--addr 0.0.0.0:7332`，已提权重注册清掉） | **无** | `scripts/deploy-win.sh <V> pc`：换二进制 + web + 辅助脚本 + `schtasks /run`；轮询 **PID + health** 并回报，取不到写「未确认在跑」（见铁律 7） |
 | **hasee** | 另一台 Windows 边控端（`ssh hasee` → `粘粘包`；2026-12-07 装机） | **无 systemd**（计划任务 `\mindfs`，S4U → Session 0） | `config.addr`（`0.0.0.0:7331`） | **无** | `scripts/deploy-win.sh <V> hasee`，同上 |
 
 ssh 别名是 `pc-wsl`（→ `pc.xiaokubao.space`，user `nnb`）、`fn`（→ `fn.xiaokubao.space`，user `xiaokubao`）、`pc` 与 `hasee`（两台 Windows 边控端）。分别用 `MINDFS_PCWSL_HOST`（默认 `pc-wsl`，兼容旧 `MINDFS_WSL_HOST`）、`MINDFS_FN_HOST`、`MINDFS_PC_HOST`、`MINDFS_HASEE_HOST` 覆盖；要改部署哪几台 Windows 用 `MINDFS_WIN_NODES`。

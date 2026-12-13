@@ -22,7 +22,7 @@
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6) / `home` | `controller` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **pc-wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `pc-wsl` | `worker` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh pc-wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `fn` | `worker` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 `小哭包` / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | 计划任务 `--addr 0.0.0.0:7332`（旧注册，压过 config.addr） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-win.sh` |
+| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 `小哭包` / `pc`（旧直连前缀 `/mindfs-win`） | `edge` | 计划任务 `\mindfs`（S4U + Boot/Logon 触发，Session 0） | `config.addr`（`0.0.0.0:7332`） | `schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；完整序列见 `scripts/deploy-win.sh` |
 | **hasee** | 另一台 Windows 边控端（2026-12-07 装机） | `ssh hasee` → `粘粘包` / `hasee` | `edge` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上；`scripts/deploy-win.sh <VERSION> hasee` |
 
 「本机」不是 PC：**PC = WSL 所在的 Windows 物理机**（`ssh pc` → 宿主；`ssh pc-wsl` → WSL）。
@@ -39,8 +39,9 @@ pc 与 hasee 是边控端，不是 worker：控制面请求经配对通道到主
 - 安装目录从节点自己读 —— `HKCU\Software\MindFS` 的 `InstallDir`（安装器写的），
   读不到才回落到 `%LOCALAPPDATA%\Programs\mindfs`。pc 装的是 `...\Programs\MindFS`、
   hasee 是 `...\Programs\mindfs`，拼出来的第三种拼法谁都不认识。
-- 监听端口从进程实读（`Get-NetTCPConnection -State Listen`），不写死。pc 的计划任务
-  还带着 `--addr 0.0.0.0:7332`，flag 压过 config，写死 7331 就永远探错端口、
+- 监听端口从进程实读（`Get-NetTCPConnection -State Listen`），不写死。pc 的
+  `config.addr` 是 `0.0.0.0:7332`（2026-12-13 起计划任务不再带 `--addr`，旧安装的
+  `--addr 0.0.0.0:7332` 已被提权重注册清掉）；写死 7331 就永远探错端口、
   打出假的「首页 unreachable」。
 - 节点表只登记 ssh 别名（`MINDFS_PC_HOST` / `MINDFS_HASEE_HOST` 可覆盖），
   `deploy-all.sh` 按 `MINDFS_WIN_NODES`（缺省 `pc hasee`）逐台部署。

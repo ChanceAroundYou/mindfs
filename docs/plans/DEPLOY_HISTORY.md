@@ -11,6 +11,14 @@
 - 影响面：只覆盖 `/mindfs/relay/<name>/...`；`/mindfs/ws` 与 control-sync 隧道的 Origin 仍然清空。
 - 重装容器 / 换机器：这条 location 不在 mindfs 仓库里，重建 nginx 容器后按本条目重新应用。
 
+## 2026-12-13 pc 计划任务去掉 `--addr`；hasee「不在线」证据
+
+- 变更：在 pc 上用已提权的 ssh 会话执行 `mindfs.exe --register-service`，`\mindfs` / `\mindfs-update` / `\mindfs-tray` 三个任务就地重注册。任务动作从 `--internal-autostart --addr 0.0.0.0:7332` 变为 `--internal-autostart`，S4U、`BootTrigger`、`LogonTrigger` 不变；`%APPDATA%\mindfs\config.json` 的 `addr` 本来就是 `0.0.0.0:7332`，端口不变。
+- 之前为什么一直没迁：安装器的 `EnsureServiceTask` 只在**非静默**安装里检测旧 `--addr` 并提权重注册；`\mindfs-update` 走的是 `mindfs-setup.exe /S`（静默），按设计跳过这一步，所以每次自动更新后旧参数都还在。
+- 验证：重启后 PID 24592 监听 `0.0.0.0:7332`；`/mindfs/health` 返回 `{"instanceId":"pc","ok":true,"role":"edge","version":"v0.5.7-5000"}`（10:55 自动更新到最新 release 后任务 XML 仍是 `--internal-autostart`，说明迁移能扛住静默更新）。顺带发现：静默更新用 `taskkill /f /im mindfs.exe` 会连同托盘一起杀掉，托盘要等下次登录由 `\mindfs-tray` 拉起。
+- hasee「安卓端一直提示不在线」：不是 relay 或主控问题。统计主控日志，hasee 的 relay 请求在 2026-12-09 全天、12-10 上午、12-12 17:00–22:00、12-13 08:00–09:56 出现成片 503（`relay: edge offline`）。hasee 自己日志同段时间全是 `tunnel dial: dial tcp: lookup home.xiaokubao.space: ... no such host`（局域网 DNS `192.168.1.2` 解析失败），而同一时段主控能正常访问 hasee（433 条 `remote=192.168.1.6` 请求），说明本机网络可达、只是出站域名解析坏了；DNS 恢复后隧道在 ≤30 秒内自动重连（12-13 09:56:44）。
+- 结论：这是 hasee 笔记本侧的 DNS/Wi-Fi 抖动，不是代码缺陷；每次 Windows 自动更新重启还会有约 15 秒的 relay 空窗。可选改进（未做）：在 hasee 的 hosts 里把 `home.xiaokubao.space` 钉到 `192.168.1.6`，让隧道不依赖域名解析。
+
 ## 当前部署状态（2026-12-04 只读复核）
 
 本轮只做只读核对，未部署、未重启、未 push。

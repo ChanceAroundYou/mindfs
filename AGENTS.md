@@ -21,7 +21,7 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 | **本机** | Proxmox VM Ubuntu 26.04 | `home.xiaokubao.space` (192.168.1.6；host `ubuntu`) / `xiaokubao` | `home` | system `/etc/systemd/system/mindfs.service` | `127.0.0.1:7331` | `sudo systemctl restart mindfs`，**仅用户执行** |
 | **pc-wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `nnb` | `pc-wsl` | user `~/.config/systemd/user/mindfs.service` | `127.0.0.1:7331` | `ssh pc-wsl 'systemctl --user restart mindfs'`，Agent 可执行 |
 | **fn** | fnOS | `fn.xiaokubao.space` / `xiaokubao` | `fn` | user `~/.config/systemd/user/mindfs.service` | `0.0.0.0:7331` | `ssh fn 'systemctl --user restart mindfs'`，Agent 可执行 |
-| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 / `小哭包` | `pc` | 计划任务 `\mindfs`（S4U + Boot/Logon，Session 0） | 任务 `--addr 0.0.0.0:7332`（旧注册，压过 config） | `schtasks /end` → `schtasks /run`；`scripts/deploy-win.sh [V] pc` |
+| **pc** | 同台物理 PC 的 Windows 边控端 | `ssh pc` → 宿主 / `小哭包` | `pc` | 计划任务 `\mindfs`（S4U + Boot/Logon，Session 0） | `config.addr`（`0.0.0.0:7332`） | `schtasks /end` → `schtasks /run`；`scripts/deploy-win.sh [V] pc` |
 | **hasee** | 另一台 Windows 边控端 | `ssh hasee` → `粘粘包` | `hasee` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上，`scripts/deploy-win.sh [V] hasee` |
 
 - **pc / hasee 是边控端，不是 worker**：`/api/node-info` 报 `role=edge`，控制面请求经配对通道到主控；分发路径与两个 worker 相同（本机编译产物 + ssh 安装），Windows 上没有源码库。两台共用 `scripts/deploy-win.sh`，安装目录与监听端口逐台自取。角色矩阵见 [`docs/AGENTS.md`](docs/AGENTS.md)。
