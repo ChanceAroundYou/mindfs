@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
+import {
+  switchTaskAgent,
+  toggleTaskLongContext,
+} from "../src/components/task/taskTurnSelection.ts";
 
 // AgentSelector 的回调是 (agent, model?)，外加 mode / effort / longContext /
 // fastService 四个档位回调。两处任务入口（新建面板、任务详情输入框）都必须把
@@ -105,4 +109,33 @@ test("create panel and createTask carry model and execution tiers", () => {
   assert.match(crud, /\.\.\.\(options\?\.effort \? \{ effort: options\.effort \} : \{\}\),/);
   assert.match(crud, /\.\.\.\(options\?\.fastService \? \{ fast_service: options\.fastService \} : \{\}\),/);
   assert.match(crud, /\.\.\.\(options\?\.mode \? \{ agent_mode: options\.mode \} : \{\}\),/);
+});
+test("turn selection preserves 1m across model switches and toggles it explicitly", () => {
+  const agents = [
+    {
+      name: "claude",
+      default_model_id: "sonnet",
+      default_effort: "medium",
+      models: [
+        { id: "sonnet", efforts: ["low", "medium", "high"], supportEffort: true },
+        { id: "haiku", efforts: ["low", "medium"], supportEffort: true },
+      ],
+    },
+    { name: "codex", default_model_id: "gpt-5", models: [] },
+  ];
+  const prev = { agent: "claude", model: "sonnet[1m]", longContext: true, effort: "high" };
+  const switched = switchTaskAgent(prev, "claude", "haiku", agents);
+  assert.equal(switched.model, "haiku[1m]", "switching model under claude keeps 1m");
+  assert.equal(switched.longContext, true);
+  const crossAgent = switchTaskAgent(prev, "codex", undefined, agents);
+  assert.equal(crossAgent.longContext, false, "non-claude agent drops 1m");
+  assert.doesNotMatch(crossAgent.model, /\[1m\]$/);
+  assert.equal(
+    toggleTaskLongContext({ agent: "claude", model: "sonnet" }, true, agents).model,
+    "sonnet[1m]",
+  );
+  assert.equal(
+    toggleTaskLongContext({ agent: "claude", model: "sonnet[1m]" }, false, agents).model,
+    "sonnet",
+  );
 });
