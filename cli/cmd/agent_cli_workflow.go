@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// workflow 域子命令：目录查询 / 草稿创建 / typed patch 校验与应用 / dry-run / 发布审批。
+// workflow 域子命令：目录查询 / 草稿创建 / typed patch 校验与应用 / dry-run / 发布 / 历史提案查询。
 // 全部打 /local/api/agent/workflows 网关（设计 5.6）；L2 发布与 L3 治理动作的
 // 退出码 12/13 由网关 action_status 映射，本文件只拼参数与转发 JSON。
 
@@ -23,7 +23,7 @@ const agentCLIWorkflowUsage = `usage:
   mindfs workflow patch-apply <id> --file <path|->
   mindfs workflow dry-run --file <path|->
   mindfs workflow publish <id> [--scope project|global] [--revision <R>] [--by <who>]
-  mindfs workflow proposals <id>
+  mindfs workflow proposals <id>   # 只读历史提案
 
 replace 是整图替换（CAS：--revision 必须是 workflow get 返回的当前 rN），
 适合 patch 写不出来时使用；它仍走 authoring 校验，不会绕过。
