@@ -79,17 +79,21 @@ func TestRouterPatchRunToolRejectsInvalidModel(t *testing.T) {
 	}
 }
 
-func TestRouterPatchRunToolRejectsRuntimeEventTurn(t *testing.T) {
+func TestRouterPatchRunToolAllowsRuntimeEventTurn(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-event", "run-patch-event", twoAgentGraph())
 	env := patchRunToolEnv(t, store, run.TaskID)
 	env.brief.Event = &RouterBriefEvent{}
 	tool := toolByName(t, env, "router_patch_run")
-	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"verify","fields":{"prompt":"事件回合"}}]}`)
-	if _, err := tool.Handler(context.Background(), raw); err == nil {
-		t.Fatal("runtime-event turn accepted patch_run")
+	raw := json.RawMessage(`{"reason":"事件回合改图","operations":[{"op":"update_fields","node_id":"verify","fields":{"prompt":"事件回合"}}]}`)
+	if _, err := tool.Handler(context.Background(), raw); err != nil {
+		t.Fatalf("runtime-event turn must allow patch_run: %v", err)
 	}
-	if actions := calledActions(t, env); len(actions) != 0 {
+	actions := calledActions(t, env)
+	if len(actions) != 1 || actions[0].Kind != RouterActionPatchRun {
 		t.Fatalf("actions = %+v", actions)
+	}
+	if actions[0].Patch == nil || actions[0].Patch.BaseRevision != "1" {
+		t.Fatalf("patch = %+v", actions[0].Patch)
 	}
 }
 

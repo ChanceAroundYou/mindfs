@@ -68,9 +68,6 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 			},
 		}, []string{"operations"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			if isRuntimeEventBrief(e.brief) {
-				return "", errors.New("运行期事件回合不能直接改图：请在用户消息回合处理")
-			}
 			var args struct {
 				Reason     string                    `json:"reason"`
 				Operations []routerPatchRunOperation `json:"operations"`
