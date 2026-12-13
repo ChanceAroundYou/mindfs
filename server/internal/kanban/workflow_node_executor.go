@@ -104,9 +104,9 @@ type WorkflowNodeRunner interface {
 	RunWorkflowNode(ctx context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error)
 }
 
-// WorkflowNodeSessionPolicy reads the node param. 默认是 run（2026-11-20 用户
-// 决策）：一轮 Run 的所有节点共用一条会话，一次工作流就是一段对话；节点显式
-// 写 always_new / per_node 才单独开会话，task_main 则并入任务主会话。
+// WorkflowNodeSessionPolicy reads the node param. 默认是 per_node（自由度改造）：
+// 每个节点实例用自己的会话，避免并行推进的节点抢同一条会话；显式 run 才回到
+// 「一轮 Run 共用一条会话」，task_main 则并入任务主会话。
 func WorkflowNodeSessionPolicy(node WorkflowNode) string {
 	// 独立树节点的会话绝不能跨 workspace 复用：agent 池里的 CLI 进程在会话打开
 	// 那一刻就固定了 cwd（隔离实例 7434 实测），沿用一个在任务树里打开的 Run 会话
@@ -120,7 +120,7 @@ func WorkflowNodeSessionPolicy(node WorkflowNode) string {
 	case SessionReuseTaskMain, SessionReuseSameStage, SessionReuseAlwaysNew, SessionReusePerNode, SessionReuseRun:
 		return p
 	default:
-		return SessionReuseRun
+		return SessionReusePerNode
 	}
 }
 

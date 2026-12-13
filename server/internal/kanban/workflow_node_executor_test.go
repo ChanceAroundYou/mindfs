@@ -40,7 +40,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	run := &WorkflowRun{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}}}}}
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页", "session_reuse_policy": "run"}}}}}
 	// session_reuse_policy=run 的「先到先得」要写回 workflow_runs.session_key，
 	// 所以 Run 必须是持久化的行——生产路径里它本来就由 driver 从库里读出来。
 	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
@@ -77,20 +77,20 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 }
 
-func TestWorkflowNodeSessionPolicyDefaultsToRun(t *testing.T) {
+func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
 	cases := []struct {
 		param string
 		want  string
 	}{
-		// 2026-11-20 用户决策：一轮 Run 一条会话，缺省即 run；旧的 per_node 仍是
-		// 显式可选项。
-		{"", SessionReuseRun},
+		// 自由度改造（看板 #200）：节点默认各自独立会话，避免并行节点抢同一会话；
+		// 显式 run / task_main / same_stage / always_new 仍按原语义复用。
+		{"", SessionReusePerNode},
 		{"run", SessionReuseRun},
 		{"per_node", SessionReusePerNode},
 		{"task_main", SessionReuseTaskMain},
 		{"same_stage", SessionReuseSameStage},
 		{"always_new", SessionReuseAlwaysNew},
-		{"something_else", SessionReuseRun},
+		{"something_else", SessionReusePerNode},
 	}
 	for _, tc := range cases {
 		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_reuse_policy": tc.param}}
@@ -213,9 +213,9 @@ func TestWorkflowNodeSessionPolicyIndependentWorktreeAlwaysNew(t *testing.T) {
 			t.Fatalf("independent node policy(%q) = %q, want %q", param, got, SessionReuseAlwaysNew)
 		}
 	}
-	// 共享节点不受影响：缺省仍是一轮 Run 一条会话。
+	// 共享节点不受影响：缺省仍是每个节点自己的会话。
 	shared := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{}}
-	if got := WorkflowNodeSessionPolicy(shared); got != SessionReuseRun {
-		t.Fatalf("shared node default policy = %q, want %q", got, SessionReuseRun)
+	if got := WorkflowNodeSessionPolicy(shared); got != SessionReusePerNode {
+		t.Fatalf("shared node default policy = %q, want %q", got, SessionReusePerNode)
 	}
 }
