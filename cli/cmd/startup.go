@@ -242,7 +242,7 @@ type startupLiveCompactHarnessConfig struct {
 type startupWorkflowConfig struct {
 	// ParallelMainTree 控制没有独立 worktree 的任务是否共用主树并行写。
 	ParallelMainTree *bool `json:"parallel_main_tree"`
-	// ParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。默认关闭。
+	// ParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。默认开启。
 	ParallelBranches *bool `json:"parallel_branches"`
 	// ParallelBranchLimit 是只读分支并发开启时一批最多推进的节点数。默认 4；
 	// 0 表示不额外限流。

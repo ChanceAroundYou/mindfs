@@ -93,7 +93,7 @@ type StartOptions struct {
 	// 入口 flag 默认 true；config.json 的 workflow.parallel_main_tree 可关闭。
 	WorkflowParallelMainTree bool
 	// WorkflowParallelBranches 控制同一轮 Run 内只读 Agent 分支是否并发执行。
-	// 入口 flag 与 workflow.parallel_branches 均默认关闭。
+	// 入口 flag 与 workflow.parallel_branches 均默认开启。
 	WorkflowParallelBranches bool
 	// WorkflowParallelBranchLimit 是只读分支并发开启时一批最多推进的节点数。
 	// 入口 flag 默认 4；0 表示不额外限流（整个就绪前沿同批并发）。
