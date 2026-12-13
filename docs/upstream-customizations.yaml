@@ -23837,10 +23837,15 @@ groups:
     anchors:
       - 'cli/cmd/startup_flags.go:var workflowParallelBranchesFlag'
   - id: G-YZ
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "自由度改造：清理发布审批活跃写面（publish proposals）"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
+    symptom: "POST /api/workflows/{id}/publish-proposals 与 POST /api/workflows/publish-proposals/{id}/confirm 仍然活跃：外部调用方可创建 pending proposal 并经 confirm 发布版本；而审批唯一真值已是 action_approvals（router_create_approval），这条旧链路属残留双账本。"
+    why: "2026-12-14 用户批准的自由度改造（看板 #200）：清理活跃写面，保留历史读取兼容 —— GET 列表端点、CLI proposals 动词、workflows.json 的 Proposals 解析、store 层 Propose/Confirm 方法（作为历史种子与读取基础）全部保留。合上游若把两个写端点带回来，会出现第二本审批账本并绕过 action_approvals 唯一真值。"
+    files:
+      - server/internal/api/http_routes.go
+      - server/internal/api/http_workflow_agent.go
+    tests:
+      - server/internal/api/http_workflow_agent_test.go
+      - server/internal/api/http_workflow_authoring_e2e_test.go
+    anchors:
+      - 'server/internal/api/http_workflow_agent.go:func (h *HTTPHandler) handleWorkflowPublishProposalList('

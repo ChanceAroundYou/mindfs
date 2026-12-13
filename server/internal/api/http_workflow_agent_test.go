@@ -75,59 +75,31 @@ func TestWorkflowDraftAgentSnapshotPatchAndProposal(t *testing.T) {
 		t.Fatalf("stale draft apply current_revision = %v, want r2 (%s)", got, rec.Body.String())
 	}
 
+	// 发布审批清理：publish-proposals 的创建/确认端点已移除；历史读取
+	// （GET 列表）保持兼容。
 	rec = doReq(t, h, http.MethodPost, "/api/workflows/agent-wf/publish-proposals", `{"revision":"r2","proposer":"agent"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("propose status=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code == http.StatusOK {
+		t.Fatalf("proposal create endpoint still live: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	proposalID := decodeBody(t, rec)["proposal"].(map[string]any)["id"].(string)
+	// 历史 proposal 仍可读：经 store 种一条，再走 GET 列表。
+	proposal, perr := svc.Workflows.ProposeWorkflowPublish(context.Background(), "agent-wf", "r2", "agent")
+	if perr != nil {
+		t.Fatalf("seed historical proposal: %v", perr)
+	}
 	rec = doReq(t, h, http.MethodGet, "/api/workflows/agent-wf/publish-proposals", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("proposal list status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	items := decodeBody(t, rec)["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["id"] != proposalID || items[0].(map[string]any)["status"] != kanban.PublishProposalPending {
-		t.Fatalf("proposal list = %+v", items)
+	if len(items) != 1 || items[0].(map[string]any)["id"] != proposal.ID {
+		t.Fatalf("historical proposal list = %+v", items)
 	}
-	// The proposal is pinned at r2; after the earlier apply next-seq is 2, so a
-	// premature write would land at :v2. Proposing must write neither.
-	for _, vid := range []string{"agent-wf:v1", "agent-wf:v2"} {
-		if _, err := svc.Workflows.GetVersion(context.Background(), vid); err == nil {
-			t.Fatalf("proposal published %s without confirmation", vid)
-		}
+	rec = doReq(t, h, http.MethodPost, "/api/workflows/publish-proposals/"+proposal.ID+"/confirm", `{"published_by":"user"}`)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("proposal confirm endpoint still live: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	// Move the draft; the old proposal must not publish the new revision.
-	if rec := doReq(t, h, http.MethodPut, "/api/workflows/agent-wf", `{"base_revision":"r2","author":"user","graph":`+wfGraphJSON+`}`); rec.Code != http.StatusOK {
-		t.Fatalf("move draft status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/publish-proposals/"+proposalID+"/confirm", `{"published_by":"user"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("stale confirm status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/agent-wf/publish-proposals", `{"revision":"r3","proposer":"agent"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("re-propose status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	proposalID = decodeBody(t, rec)["proposal"].(map[string]any)["id"].(string)
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/agent-wf/publish-proposals", `{"revision":"r3","proposer":"agent-2"}`)
-	if rec.Code != http.StatusOK || decodeBody(t, rec)["proposal"].(map[string]any)["id"] != proposalID {
-		t.Fatalf("duplicate proposal status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/publish-proposals/"+proposalID+"/confirm", `{"published_by":"user"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("confirm status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	version := decodeBody(t, rec)["version"].(map[string]any)["version"].(string)
-	if _, err := svc.Workflows.GetVersion(context.Background(), version); err != nil {
-		t.Fatalf("confirmed version %q not stored: %v", version, err)
-	}
-	rec = doReq(t, h, http.MethodGet, "/api/workflows/agent-wf/publish-proposals", "")
-	items = decodeBody(t, rec)["items"].([]any)
-	statuses := map[string]int{}
-	for _, item := range items {
-		statuses[item.(map[string]any)["status"].(string)]++
-	}
-	if len(items) != 2 || statuses[kanban.PublishProposalStale] != 1 || statuses[kanban.PublishProposalPublished] != 1 {
-		t.Fatalf("proposal list after confirm = %+v", items)
+	if _, err := svc.Workflows.GetVersion(context.Background(), "agent-wf:v2"); err == nil {
+		t.Fatal("removed confirm endpoint still published a version")
 	}
 	rec = doReq(t, h, http.MethodGet, "/api/workflows/missing/publish-proposals", "")
 	if rec.Code != http.StatusNotFound {

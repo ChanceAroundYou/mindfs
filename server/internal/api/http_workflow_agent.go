@@ -193,51 +193,8 @@ func (h *HTTPHandler) handleWorkflowDraftPatchApply(w http.ResponseWriter, r *ht
 	respondJSON(w, http.StatusOK, map[string]any{"draft": d, "diff": diff})
 }
 
-// handleWorkflowPublishProposal creates a reviewable proposal only. It never
-// publishes; confirmation is a separate human action.
-func (h *HTTPHandler) handleWorkflowPublishProposal(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
-	if !ok {
-		return
-	}
-	var req struct {
-		Revision string `json:"revision"`
-		Proposer string `json:"proposer"`
-	}
-	if !decodeWorkflowAgentJSON(w, r, &req, false) {
-		return
-	}
-	if strings.TrimSpace(req.Revision) == "" {
-		respondError(w, http.StatusBadRequest, errInvalidRequest("revision required"))
-		return
-	}
-	p, err := s.ProposeWorkflowPublish(r.Context(), chi.URLParam(r, "id"), req.Revision, req.Proposer)
-	if err != nil {
-		respondWorkflowPatchFailure(w, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"proposal": p})
-}
-
-func (h *HTTPHandler) handleWorkflowPublishProposalConfirm(w http.ResponseWriter, r *http.Request) {
-	s, ok := h.workflowStore(w)
-	if !ok {
-		return
-	}
-	var req struct {
-		PublishedBy string `json:"published_by"`
-	}
-	if !decodeWorkflowAgentJSON(w, r, &req, true) {
-		return
-	}
-	v, p, err := s.ConfirmWorkflowPublishProposal(r.Context(), chi.URLParam(r, "proposalID"), req.PublishedBy)
-	if err != nil {
-		respondWorkflowPatchFailure(w, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, map[string]any{"version": v, "proposal": p})
-}
-
+// handleWorkflowPublishProposalList 只读历史 proposal（写端点已随发布审批
+// 清理移除；保留读取是为了旧记录仍可见）。
 func (h *HTTPHandler) handleWorkflowPublishProposalList(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.workflowStore(w)
 	if !ok {

@@ -85,23 +85,14 @@ func TestWorkflowAgentAuthoringReviewApplyPublishE2E(t *testing.T) {
 		t.Fatalf("stale apply current_revision = %v, want r2 (%s)", got, rec.Body.String())
 	}
 
-	// Publishing is a separate proposal + explicit confirmation.
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/e2e-wf/publish-proposals", `{"revision":"r2","proposer":"user"}`)
+	// 发布审批清理后，发布走带 confirmed_revision 的直接发布端点。
+	rec = doReq(t, h, http.MethodPost, "/api/workflows/e2e-wf/publish", `{"confirmed_revision":"r2","published_by":"user"}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("propose publish status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	proposalID := decodeBody(t, rec)["proposal"].(map[string]any)["id"].(string)
-	rec = doReq(t, h, http.MethodGet, "/api/workflows/versions/e2e-wf:v2", "")
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("proposal alone published a version: %d %s", rec.Code, rec.Body.String())
-	}
-	rec = doReq(t, h, http.MethodPost, "/api/workflows/publish-proposals/"+proposalID+"/confirm", `{"published_by":"user"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("confirm publish status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("publish status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	rec = doReq(t, h, http.MethodGet, "/api/workflows/versions/e2e-wf:v2", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("confirmed version missing: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("published version missing: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
