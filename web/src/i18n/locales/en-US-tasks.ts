@@ -50,7 +50,7 @@ export const enUSTasks = {
   "task.group.cancelled": "Cancelled",
   "task.group.archived": "Archived",
   "task.prompt": "Prompt",
-  "task.promptInfo": "Submitted to the Agent when the node starts. Supports {previous_input}, {previous_output}, {task_initial_input}, and {task_number}. {previous_output} is the upstream node's result in this run.",
+  "task.promptInfo": "Submitted to the Agent when the node starts. Supports {previous_input}, {task_initial_input}, and {task_number}. Upstream output is injected automatically; use params.context_in to select structured fields.",
   "task.legacyFlowFromTemplate": "From template {name}",
   "task.worktreeTitle": "Worktree enabled",
   "task.noWorktreeTitle": "No worktree",

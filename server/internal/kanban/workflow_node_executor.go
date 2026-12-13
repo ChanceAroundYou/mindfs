@@ -140,14 +140,12 @@ func WorkflowNodePrompt(node WorkflowNode) (string, error) {
 // params.prompt. They deliberately reuse the legacy stage template names: the
 // built-in workflows ship `{"prompt":"{previous_input}"}`, and one placeholder
 // must never mean two things depending on which execution path ran it.
-// previous_output 读上游节点在本轮 Run 的产出（见 workflow_node_previous_output.go）。
-var WorkflowPromptPlaceholders = []string{"previous_input", "previous_output", "task_initial_input", "task_number"}
+// 节点间上下文不再走占位符：运行时隐式注入上游摘要，结构化字段用 params.context_in
+// 选择（见 workflow_node_context.go）。
+var WorkflowPromptPlaceholders = []string{"previous_input", "task_initial_input", "task_number"}
 
 // workflowPromptPlaceholderReason 说明某个占位符为什么解析不出来。
 func workflowPromptPlaceholderReason(key string) string {
-	if key == "previous_output" {
-		return "上游节点还没有可用的产出"
-	}
 	return "该任务没有可用的用户输入"
 }
 
@@ -297,15 +295,6 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		return WorkflowNodeExecution{}, err
 	}
 	values := WorkflowPromptValues(ctx, store, run, task)
-	// {previous_output} 依赖图与上游 NodeRun，只有这里拿得到 node/nodeRun。
-	// 只有 prompt 真的用了它才解析：老工作流不为一个没写的占位符多查一次库。
-	if strings.Contains(rawPrompt, "{previous_output}") {
-		output, err := workflowPreviousOutputPrompt(ctx, store, run, node, nodeRun)
-		if err != nil {
-			return WorkflowNodeExecution{}, err
-		}
-		values["previous_output"] = output
-	}
 	// 已发布版本的 Run 在创建点已 fail-closed 绑定完全部 {param.*}，执行期不再
 	// 扫描（也不查控制面 store）：残留占位符是内容。ad-hoc Run 没有绑定步骤，
 	// 仍需严格守卫。
@@ -314,6 +303,8 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		return WorkflowNodeExecution{}, err
 	}
 	prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)
+	// 节点间上下文由运行时隐式注入：默认直接上游摘要，context_in 可选结构化字段。
+	prompt = withWorkflowNodeContext(ctx, store, run, node, nodeRun, prompt)
 	rootPath := strings.TrimSpace(runtimeRoot)
 	if rootPath == "" {
 		rootPath = strings.TrimSpace(task.WorktreePath)

@@ -182,10 +182,11 @@ test("属性面板把 Plan 模式写进节点参数，而不是全局配置", ()
   assert.match(en, /"task\.workflowCanvas\.planModeHint"/);
 });
 
-test("提示词占位符说明里列出 {previous_output}", () => {
+test("提示词占位符说明列出 context_in 且不再提已移除的 {previous_output}", () => {
   const zh = read("../src/i18n/locales/zh-CN-tasks.ts");
   const en = read("../src/i18n/locales/en-US-tasks.ts");
   for (const locale of [zh, en]) {
-    assert.match(locale, /"task\.promptInfo": "[^"]*\{previous_output\}/, "面板提示必须告诉用户这个占位符存在");
+    assert.match(locale, /"task\.promptInfo": "[^"]*context_in/, "面板提示必须告诉用户用 context_in 选择上游字段");
+    assert.doesNotMatch(locale, /"task\.promptInfo": "[^"]*\{previous_output\}/, "面板提示不能宣传已移除的 previous_output");
   }
 });

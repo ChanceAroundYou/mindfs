@@ -38,7 +38,7 @@ func publishGraph() WorkflowDefinition {
 	return WorkflowDefinition{
 		Nodes: []WorkflowNode{
 			{ID: "locate", Name: "定位", Kind: NodeKindAgent, Params: map[string]any{"prompt": "找到问题"}},
-			{ID: "fix", Name: "修复", Kind: NodeKindAgent, Params: map[string]any{"prompt": "{previous_output}"}},
+			{ID: "fix", Name: "修复", Kind: NodeKindAgent, Params: map[string]any{"prompt": "{previous_input}"}},
 		},
 		Edges: []WorkflowEdge{{From: "locate", To: "fix"}},
 	}

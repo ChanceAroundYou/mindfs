@@ -134,7 +134,7 @@ func workflowParameterPlaceholders(graph WorkflowDefinition) (names []string, ma
 	return scanWorkflowParameterPlaceholders(string(payload))
 }
 
-// scanWorkflowParameterPlaceholders 只认 {param. 前缀；{previous_output} 这类
+// scanWorkflowParameterPlaceholders 只认 {param. 前缀；{previous_input} 这类
 // Router 运行期占位符不在此列，避免运行/发布守卫误伤它们。
 func scanWorkflowParameterPlaceholders(text string) (names []string, malformed []string) {
 	seen := map[string]bool{}

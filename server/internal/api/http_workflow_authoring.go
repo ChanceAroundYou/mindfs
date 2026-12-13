@@ -340,10 +340,11 @@ func buildWorkflowAuthoringPrompt(scope, revision string, graph kanban.WorkflowD
 		"Loop nodes use params.max_iterations (1-20), params.exit_expression, and params.graph.",
 		"To add, update, or remove something inside a Loop, set parent_id to that Loop node's id on the operation.",
 		"Nested Loop nodes and human_gate nodes inside a Loop are not supported.",
-		// 让生成的图真的能把上游结果交给下游：{previous_output} 在运行时替换成
-		// 直接上游节点的产出；{previous_input} 才是触发这一轮的用户留言。
-		"Agent prompts may use {previous_input}, {previous_output}, {task_initial_input}, {task_number}.",
-		"{previous_output} is replaced with the upstream nodes' output from this run; the first node has none, so never use it there.",
+		// 节点间上下文由运行时隐式注入：下游默认拿到直接上游的简化产出，
+		// 需要结构化字段时用 params.context_in 选择；{previous_input} 才是
+		// 触发这一轮的用户留言。
+		"Agent prompts may use {previous_input}, {task_initial_input}, {task_number}.",
+		"Upstream context is injected automatically: each node receives its direct upstream nodes' summaries. To select structured fields, set params.context_in to [{\"from\":\"<node id>\",\"select\":[\"<dotted.path>\"]}]. Do not write {previous_output}; it no longer exists.",
 		"Design/planning nodes should set params.plan_mode=true (read-only planning); implementation nodes leave it off.",
 		fmt.Sprintf("Patch limits: %d operations, %d nodes, %d bytes per node.", kanban.WorkflowPatchMaxOperations, kanban.WorkflowPatchMaxNodes, kanban.WorkflowPatchMaxNodeBytes),
 		fmt.Sprintf("Scope: %s. Current revision: %s.", scope, revision),

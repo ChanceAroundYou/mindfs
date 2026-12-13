@@ -235,6 +235,9 @@ func validateAgentPrompts(d WorkflowDefinition) error {
 			if strings.TrimSpace(prompt) == "" {
 				return fmt.Errorf("agent node %q requires params.prompt", n.ID)
 			}
+			if strings.Contains(prompt, "{previous_output}") {
+				return fmt.Errorf("agent node %q uses removed placeholder {previous_output}; use params.context_in to select upstream fields", n.ID)
+			}
 		case NodeKindLoop:
 			cfg, err := parseWorkflowLoopConfig(n)
 			if err != nil {

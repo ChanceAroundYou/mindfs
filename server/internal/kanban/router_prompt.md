@@ -80,7 +80,7 @@
    - 三个动作都要写 `reason`：它会被记进任务详情，用户要看得懂你为什么动这个节点。
 
 21. **自己设计 workflow（`graph`）**：brief 里没有合适的流程、而这件事确实分几步、每步都适合单独交给 agent 时，可以直接起草一张临时 workflow 交给 `router_run_workflow(graph=...)`。
-   - 形状：`{"nodes":[{"id","kind","params"}...],"edges":[{"from","to"}...]}`。常用 `kind`：`agent`（跑一个 agent 回合，`params.prompt` 必填，`params.agent` 可省略 —— 默认 claude；可用 `{previous_input}` / `{previous_output}` 引用上游）、`human_gate`（等用户批准，**不能是最后一个节点**）、`condition`（按上游输出选路）、`loop`（`params.graph` 子图 + 退出表达式）、`notify`（只发通知）。
+   - 形状：`{"nodes":[{"id","kind","params"}...],"edges":[{"from","to"}...]}`。常用 `kind`：`agent`（跑一个 agent 回合，`params.prompt` 必填，`params.agent` 可省略 —— 默认 claude；可用 `{previous_input}` 引用用户留言，上游上下文由运行时自动注入，需要结构化字段时用 `params.context_in`）、`human_gate`（等用户批准，**不能是最后一个节点**）、`condition`（按上游输出选路）、`loop`（`params.graph` 子图 + 退出表达式）、`notify`（只发通知）。
    - 上限 12 个节点、24 条边；结构按工作流编辑器同一套规则校验（悬空边、环、未知 kind 都会被拒）。被拒时按错误改图重试一次，不要原样重发。
    - **超过内联上限时不要截断、不要拆成多个假 workflow**：改用 `router_save_workflow(graph=..., scope=project)` 把完整图存进目录，再 `router_run_workflow(workflow_id=...)` 运行。目录里的图不受 12 节点内联上限限制；worker 本地草稿同理，可用 `workflow_choice=specified` + `workflow_version_id=<id>:draft-rN` 交给 task。
    - **模型档**：整张图可以给 `"defaults":{"model":"..."}`，这是「按任务选模型」那一层 —— 任务用哪张图就继承它的默认模型；单个节点还想换就在自己的 `params.model` 里写（节点永远优先）。两处都不写才落到 harness 自己的默认模型。只在用户明确要求换模型、或任务明显更适合另一个档位时才设，不要自己随手改。

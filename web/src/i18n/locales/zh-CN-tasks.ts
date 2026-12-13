@@ -49,7 +49,7 @@ export const zhCNTasks = {
   "task.group.cancelled": "取消",
   "task.group.archived": "归档",
   "task.prompt": "Prompt",
-  "task.promptInfo": "节点开始时提交给 Agent，可用 {previous_input}、{previous_output}、{task_initial_input}、{task_number}。{previous_output} 是上游节点这一轮的产出。",
+  "task.promptInfo": "节点开始时提交给 Agent，可用 {previous_input}、{task_initial_input}、{task_number}。上游节点的产出由运行时自动注入；需要结构化字段时用 params.context_in 指定。",
   "task.legacyFlowFromTemplate": "来自模板 {name}",
   "task.worktreeTitle": "已开启worktree",
   "task.noWorktreeTitle": "未开启worktree",

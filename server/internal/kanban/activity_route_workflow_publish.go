@@ -104,7 +104,7 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 		return errors.New("workflow control-plane store unavailable")
 	}
 	// 在落卡/写目录之前就把没有值的 {param.*} 和畸形占位符挡下来；只校验
-	// {param.*}，{previous_output} 等 Router 运行期占位符不受影响。
+	// {param.*}，{previous_input} 等 Router 运行期占位符不受影响。
 	if err := validateWorkflowParameterBindings(req.Graph, req.Parameters, "save_workflow "+req.WorkflowID); err != nil {
 		return err
 	}

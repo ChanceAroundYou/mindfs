@@ -28,7 +28,7 @@ func TestPublishDraftRejectsUnresolvedParameterPlaceholder(t *testing.T) {
 }
 
 // 畸形占位符（空名、非法字符、未闭合）同样在发布前拒绝，且不能误伤
-// {previous_output} 这类 Router 占位符。
+// {previous_input} 这类 Router 占位符。
 func TestPublishDraftRejectsMalformedParameterPlaceholder(t *testing.T) {
 	store := newWorkflowStore(t.TempDir())
 	ctx := context.Background()
@@ -59,7 +59,7 @@ func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters(t *testing.T) {
 	store := newWorkflowStore(t.TempDir())
 	ctx := context.Background()
 	graph := wfDef(wfNodeWithParams("n1", NodeKindAgent, map[string]any{
-		"prompt": "continue from {previous_output}",
+		"prompt": "continue from {previous_input}",
 	}))
 	if _, err := store.CreateDraft(ctx, "wf-router-placeholder", "", "agent", graph); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
@@ -78,7 +78,6 @@ func TestPublishDraftAllowsRouterPlaceholdersWithoutParameters(t *testing.T) {
 func TestResolveWorkflowNodePromptRejectsUnboundParameterPlaceholder(t *testing.T) {
 	_, err := resolveWorkflowNodePrompt(WorkflowNode{ID: "n1"}, "run in {param.project_path}", map[string]string{
 		"previous_input":     "fix login",
-		"previous_output":    "",
 		"task_initial_input": "fix login",
 		"task_number":        "1",
 	}, true)
@@ -149,21 +148,20 @@ func TestExtractWorkflowParametersBranchBoundaryAndContext(t *testing.T) {
 	}
 }
 
-// 已发布版本的 Run 在创建点已经绑定完成，执行期不再扫描 {param.*}：上游节点
-// 产出或用户输入里出现字面量 {param.foo} 时，那是被代入的内容，不是未绑定参数。
+// 已发布版本的 Run 在创建点已经绑定完成，执行期不再扫描 {param.*}：用户输入
+// 里出现字面量 {param.foo} 时，那是被代入的内容，不是未绑定参数。
 func TestResolveWorkflowNodePromptIgnoresPlaceholderLiteralsFromUserContent(t *testing.T) {
 	values := map[string]string{
-		"previous_input":     "需求正文",
-		"previous_output":    "上游输出里提到 {param.foo} 字面量",
+		"previous_input":     "用户输入里提到 {param.foo} 字面量",
 		"task_initial_input": "需求正文",
 		"task_number":        "1",
 	}
-	resolved, err := resolveWorkflowNodePrompt(WorkflowNode{ID: "n1"}, "上游结论：{previous_output}", values, false)
+	resolved, err := resolveWorkflowNodePrompt(WorkflowNode{ID: "n1"}, "用户要求：{previous_input}", values, false)
 	if err != nil {
 		t.Fatalf("published run content should not be scanned for placeholders: %v", err)
 	}
 	if !strings.Contains(resolved, "{param.foo}") {
-		t.Fatalf("resolved prompt %q should preserve upstream literal {param.foo}", resolved)
+		t.Fatalf("resolved prompt %q should preserve user-content literal {param.foo}", resolved)
 	}
 }
 
@@ -188,7 +186,6 @@ func TestResolveWorkflowNodePromptKeepsInputParameterLiteralPlaceholder(t *testi
 	values := map[string]string{
 		"input":              userInput,
 		"previous_input":     userInput,
-		"previous_output":    "",
 		"task_initial_input": userInput,
 		"task_number":        "1",
 	}
@@ -217,7 +214,6 @@ func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue(t 
 		boundPrompt, _ := bound.Nodes[0].Params["prompt"].(string)
 		resolved, err := resolveWorkflowNodePrompt(WorkflowNode{ID: "n1"}, boundPrompt, map[string]string{
 			"previous_input":     userInput,
-			"previous_output":    "",
 			"task_initial_input": userInput,
 			"task_number":        "1",
 		}, false)
@@ -236,7 +232,6 @@ func TestResolveWorkflowNodePromptIgnoresMalformedPlaceholderInsideBoundValue(t 
 func TestResolveWorkflowNodePromptStrictWhenRunDeclaresNoParameters(t *testing.T) {
 	values := map[string]string{
 		"previous_input":     "需求",
-		"previous_output":    "",
 		"task_initial_input": "需求",
 		"task_number":        "1",
 	}
@@ -299,7 +294,6 @@ func TestResolveWorkflowNodePromptSkipsParameterScanForPublishedRunWithoutVersio
 func TestResolveWorkflowNodePromptAllowsDeclaredNameLiteralFromUserContent(t *testing.T) {
 	values := map[string]string{
 		"previous_input":     "用户提到 {param.branch}",
-		"previous_output":    "",
 		"task_initial_input": "用户提到 {param.branch}",
 		"task_number":        "1",
 	}
