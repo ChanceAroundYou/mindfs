@@ -68,9 +68,12 @@ func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
 	node := kanban.WorkflowNode{ID: "build", Name: "实现", Kind: kanban.NodeKindAgent}
 	nodeRun := kanban.NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1}
 
-	// 默认策略是 run（2026-11-20）：一轮 Run 一条会话。首次没有 Run 会话时建
-	// 一条 —— 名字不带节点名，它不属于某个节点，只带这轮留言片段。
-	runExec := workflowAdapterExec(rootID, task, node, nodeRun)
+	// 显式 run 策略：一轮 Run 一条会话。首次没有 Run 会话时建一条 —— 名字不带
+	// 节点名，它不属于某个节点，只带这轮留言片段。（默认策略自 2026-12-13 起
+	// 是 per_node，共享 Run 会话必须显式声明。）
+	runNode := node
+	runNode.Params = map[string]any{"session_reuse_policy": kanban.SessionReuseRun}
+	runExec := workflowAdapterExec(rootID, task, runNode, nodeRun)
 	runExec.UserInput = "把这轮做完"
 	first, err := app.EnsureWorkflowNodeSession(ctx, runExec)
 	if err != nil {
@@ -80,7 +83,7 @@ func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
 		t.Fatalf("run session name = %q, want 工作流任务 / #7 · 把这轮做完", got)
 	}
 	// 同一轮 Run 的另一个节点拿到的是同一条会话（prepare 已把 key 写回 Run）。
-	second := workflowAdapterExec(rootID, task, node, kanban.NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "review", Attempt: 1})
+	second := workflowAdapterExec(rootID, task, runNode, kanban.NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "review", Attempt: 1})
 	second.RunSessionKey = first
 	got, err := app.EnsureWorkflowNodeSession(ctx, second)
 	if err != nil || got != first {
@@ -88,7 +91,7 @@ func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
 	}
 	// 升级前的 Run 没有共享会话，但节点已绑过会话：恢复时必须继续它，不能被
 	// 切到一段新对话。
-	legacy := workflowAdapterExec(rootID, task, node, kanban.NodeRun{ID: "nr-legacy", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: first})
+	legacy := workflowAdapterExec(rootID, task, runNode, kanban.NodeRun{ID: "nr-legacy", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: first})
 	got, err = app.EnsureWorkflowNodeSession(ctx, legacy)
 	if err != nil || got != first {
 		t.Fatalf("run legacy resume = %q err=%v, want %q", got, err, first)
