@@ -632,7 +632,7 @@ groups:
     title: 跨项目工作台
     kind: feature
     symptom: "没有选中项目时任务视图空白（应渲染跨项目工作台）；工作台卡片操作发到错误的节点；实时刷新不及时。另有：点卡片左下角会话图标 → 跳到「当前项目」下的同名空白会话（请求打到错误 root → 404），只有首点是对的。"
-    why: "无项目时用 GET /api/tasks/overview 汇总各项目（单项目失败跳过），卡片操作按卡片自带 root_id 派发，详情要先切项目再选中任务。跳会话：会话窗口/列表回包不带 root_id，前端必须在写缓存时把请求根补上，并在读端用 buildSessionJumpTarget 强制以卡片 root 为准 —— 缺任一半，二次跳转就会命中「无主」缓存对象。agent 徽标：卡片角上读的必须是 boardSessionByKey（工作台列的任务大多不属于当前项目），另一半在服务端（见 G-Q）。实时更新：卡片内容（状态、等你回答徽标）靠 task.updated → applyTaskDetails → getLiveTask 就地合并（updated_at 单调、**相等时也用 live**：提问卡收口只改派生徽标 pending_approval/router_ask，不动 tasks.updated_at，严格大于会把新投影挡掉、问号留在卡上）；但新建任务的新 id 还不在扇出快照里，applyTaskDetails 补不进去，创建路径必须显式 refreshWorkspaceBoard() 失效一次，否则工作台要等手动刷新才看得到新卡。"
+    why: "无项目时用 GET /api/tasks/overview 汇总各项目（单项目失败跳过），卡片操作按卡片自带 root_id 派发，详情要先切项目再选中任务。跳会话：会话窗口/列表回包不带 root_id，前端必须在写缓存时把请求根补上，并在读端用 buildSessionJumpTarget 强制以卡片 root 为准 —— 缺任一半，二次跳转就会命中「无主」缓存对象。agent 徽标：卡片角上读的必须是 boardSessionByKey（工作台列的任务大多不属于当前项目），另一半在服务端（见 G-Q）。实时更新：卡片内容（状态、等你回答徽标）靠 task.updated → applyTaskDetails → getLiveTask 就地合并（updated_at 单调、**相等时也用 live**：提问卡收口只改派生徽标 pending_approval/router_ask，不动 tasks.updated_at，严格大于会把新投影挡掉、问号留在卡上）；但新建任务的新 id 还不在扇出快照里，applyTaskDetails 补不进去，创建路径必须显式 refreshWorkspaceBoard() 失效一次，否则工作台要等手动刷新才看得到新卡。筛选口径：「全部」排除 cancelled —— 取消是明确终止，工作台只回答「各项目现在在干什么」；已取消的卡仍留在项目看板的「已结束 → 取消」子组，只是工作台不收。"
     anchors:
       - 'web/src/app/sessionJump.ts:export function buildSessionJumpTarget'
       - 'web/src/app/useAppSessionSnapshots.ts:const boardSessionByKey = useMemo'
@@ -643,6 +643,8 @@ groups:
       - 'web/src/app/useAppTaskDrawer.ts:CUSTOM(G-Z)'
       # 新建任务后新卡补进工作台：applyTaskDetails 只能更新已在板上的卡。
       - 'web/src/app/useTaskComposer.ts:refreshWorkspaceBoard();'
+      # 「全部」筛选不收已取消的任务：取消是明确终止，工作台只回答「各项目现在在干什么」。
+      - 'web/src/app/useWorkspaceBoard.ts:return task.status !== "cancelled";'
     files:
       - web/src/App.tsx
       - web/src/app/sessionJump.ts

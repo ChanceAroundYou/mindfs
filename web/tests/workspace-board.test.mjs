@@ -140,6 +140,8 @@ assert.match(
   "the active filter must mean running + waiting-for-you, nothing else",
 );
 assert.match(hook, /if \(filter === "blocked"\) return isBlockedTask\(task\);/, "the blocked filter is waiting_user + pending");
+// 「全部」不再收已取消的任务：取消是明确终止，工作台只回答「各项目现在在干什么」。
+assert.match(hook, /return task\.status !== "cancelled";/, "the all filter must exclude cancelled tasks");
 assert.match(hook, /tasks: bucket\.filter\(\(item\) => matchesFilter\(item\.task, filter\)\)/, "the row list must be exactly what the filter matched");
 assert.doesNotMatch(projectRow, /\[\.\.\.group\.active, \.\.\.group\.ended\]/, "ended tasks must not be appended under any filter");
 

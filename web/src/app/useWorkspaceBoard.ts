@@ -265,5 +265,7 @@ export function isBlockedTask(task: KanbanTask): boolean {
 function matchesFilter(task: KanbanTask, filter: WorkspaceBoardFilter): boolean {
   if (filter === "active") return task.status === "running" || isBlockedTask(task);
   if (filter === "blocked") return isBlockedTask(task);
-  return true;
+  // 「全部」不显示已取消的任务：取消是明确的终止，工作台只回答「各项目现在在干什么」。
+  // 已取消的卡仍留在项目看板的「已结束 → 取消」子组里，这里只是工作台不收。
+  return task.status !== "cancelled";
 }
