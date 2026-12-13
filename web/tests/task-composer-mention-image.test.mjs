@@ -72,7 +72,7 @@ test("task detail input fetches candidates and accepts pasted images", () => {
   // 候选按任务所属项目 + 节点拉，跨节点任务不会拿到激活节点的候选。
   const view = read("components/task/ConversationView.tsx");
   assert.match(view, /agentChoice/);
-  assert.match(view, /send\(text, choice, versionId, pendingAttachments, agentChoice\)/);
+  assert.match(view, /send\(text, choice, versionId, pendingAttachments, agentChoice, modelChoice\)/);
   assert.match(view, /<ActivityInput[\s\S]{0,200}rootId=\{rootId\}[\s\S]{0,120}nodeId=\{nodeId\}/);
 });
 

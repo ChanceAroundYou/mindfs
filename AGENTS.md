@@ -10,8 +10,8 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 @docs/agent/rules/README.md
 
 - 不要新增 `CLAUDE.md` / `GEMINI.md` 这类空壳——存在时会遮住本文件的自动发现（`web/tests/agent-docs.test.mjs` 钉住）。
-- 代码规范：[docs/agent/rules/README.md](docs/agent/rules/README.md)；执行计划：[docs/plans/README.md](docs/plans/README.md)，只有标为 Active 的可执行；发布 / 部署历史：[docs/plans/DEPLOY_HISTORY.md](docs/plans/DEPLOY_HISTORY.md)，计划执行记录：[docs/plans/PLAN_HISTORY.md](docs/plans/PLAN_HISTORY.md)，均按需读取。
-- `@import` 会在 `session_start` 全部展开；plans 索引随发版增长，内联会顶爆本地预检预算，因此只保留规则索引，plans / 部署史按需读取。
+- 执行计划：[docs/plans/README.md](docs/plans/README.md)，只有标为 Active 的可执行；部署史 [DEPLOY_HISTORY.md](docs/plans/DEPLOY_HISTORY.md)、计划记录 [PLAN_HISTORY.md](docs/plans/PLAN_HISTORY.md)，均按需读取。
+- `@import` 在 `session_start` 全部展开，plans 索引随发版增长会顶爆预检预算；只内联规则索引。
 - 若规则冲突：平台/用户要求优先；安全、权限、节点/部署边界以本文件为准；语言/模块约束以 `docs/agent/rules/` 为准；任务范围以 Active 计划为准。
 
 ## 节点表（别叫错）
@@ -71,9 +71,6 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test` 
 ## 开发注意
 
 - 提交用 Conventional Commits（中文描述）。
-- 改 ws.go handler：确认在 goroutine 内派发。
-- 改 agent session：Interrupt/Cancel 必须有超时，不能裸用 `context.Background()`。
-- 前端改完：`make build-web && make install`。
 - 发版走 `apk-release` skill；`GH_REPO` 必须显式指定，私钥只走 `MINDFS_RELEASE_PRIVATE_KEY_FILE`。
 - 验线上行为用 `e2e/live/`（凭证在 `.env`），不能用 `e2e/`（隔离实例）替代。
 - **改能力面必须联动文档**：增删 MCP 工具 / CLI 动词 / 内嵌 skill 时，必须同步更新 golden 清单 `cli/cmd/testdata/surface_inventory.json` 与对应文档（usage / `mindfs-core` skill）。门禁 `TestSurfaceInventoryMatchesGolden` 比对当前能力面与 golden，不同步即红。

@@ -17,7 +17,11 @@ test("task agent override wiring", () => {
   const app = fs.readFileSync(path.join(root, "src/app/AppRootView.tsx"), "utf8");
 
   assert.match(input, /AgentSelector/, "ActivityInput must reuse the existing AgentSelector");
-  assert.match(input, /onAgentChange=\{\(next\) => onAgentChange\(next\)\}/, "agent selection is lifted out of ActivityInput");
+  assert.match(
+    input,
+    /onAgentChange=\{\(next, nextModel\) => onAgentChange\(next, nextModel\)\}/,
+    "agent/model selection is lifted out of ActivityInput",
+  );
   assert.match(
     input,
     /extraControlsExtraInset=\{agents && agents\.length > 0 \? 34 : 0\}/,
@@ -25,15 +29,21 @@ test("task agent override wiring", () => {
   );
 
   assert.match(conv, /const \[agentChoice, setAgentChoice\] = useState\(""\);/, "conversation owns agent choice state");
-  assert.match(conv, /send\(text, choice, versionId, pendingAttachments, agentChoice\)/, "send passes agent choice");
+  assert.match(conv, /const \[modelChoice, setModelChoice\] = useState\(""\);/, "conversation owns model choice state");
+  assert.match(conv, /send\(text, choice, versionId, pendingAttachments, agentChoice, modelChoice\)/, "send passes agent and model choice");
   assert.match(conv, /agent=\{agentChoice\}/, "input receives controlled agent value");
+  assert.match(conv, /model=\{modelChoice\}/, "input receives controlled model value");
 
   assert.match(hook, /agent\?: string/, "useTaskActivities send signature accepts agent");
+  assert.match(hook, /model\?: string/, "useTaskActivities send signature accepts model");
   assert.match(hook, /\.\.\.\(agent \? \{ agent \} : \{\}\)/, "hook forwards agent only when set");
+  assert.match(hook, /\.\.\.\(model \? \{ model \} : \{\}\)/, "hook forwards model only when set");
 
   assert.match(service, /agent\?: string/, "createActivity service accepts agent");
   assert.match(service, /const agent = String\(req\.agent \|\| ""\)\.trim\(\);/, "service trims agent");
   assert.match(service, /if \(agent\) body\.agent = agent;/, "service omits agent when empty (keep default behavior)");
+  assert.match(service, /const model = String\(req\.model \|\| ""\)\.trim\(\);/, "service trims model");
+  assert.match(service, /if \(model\) body\.model = model;/, "service omits model when empty (keep default behavior)");
 
   assert.match(panel, /agents\?: AgentStatus\[\]/, "TaskDetailPanel accepts agents");
   assert.match(panel, /agents=\{agents\}/, "TaskDetailPanel passes agents to ConversationView");

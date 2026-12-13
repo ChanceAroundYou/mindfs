@@ -15,7 +15,9 @@ function gitShow(repoRelativePath) {
   // 拆分提交本身已是 hub，之后任何提交的 HEAD~1 也会是 hub，所以不能只看 HEAD/HEAD~1。
   // 沿主干（--first-parent）往前找最近一份「拆分前」的单文件：合并进来的任务分支
   // 也可能带着更晚日期的 hub 版本，按日期顺序取第一个会拿到错误基线。
-  const revs = execFileSync("git", ["rev-list", "--first-parent", "--max-count=200", "HEAD"], {
+  // 用 pathspec 过滤只保留改过该文件的提交：候选通常只有几十个，
+  // 不会因为主干合并变长而被固定窗口截断（曾用 --max-count=200 被合并推出窗口）。
+  const revs = execFileSync("git", ["rev-list", "--first-parent", "HEAD", "--", repoRelativePath], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   })
