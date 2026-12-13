@@ -463,25 +463,7 @@ func workflowReplySummary(ctx context.Context, store *TaskStore, run *WorkflowRu
 	return ""
 }
 
-// workflowNodeKinds 展开顶层节点与 Loop 内部节点，供按类型挑节点用。
-func workflowNodeKinds(run *WorkflowRun) map[string]string {
-	kinds := map[string]string{}
-	if run == nil {
-		return kinds
-	}
-	for _, node := range run.Graph.Nodes {
-		kinds[node.ID] = node.Kind
-		if node.Kind != NodeKindLoop {
-			continue
-		}
-		if inner, err := workflowLoopGraph(node); err == nil {
-			for _, innerNode := range inner.Nodes {
-				kinds[innerNode.ID] = innerNode.Kind
-			}
-		}
-	}
-	return kinds
-}
+// workflowNodeKinds 在 service_activities_node_kinds.go（500 行硬线拆分）。
 
 // workflowReplyReason 取最近一条非成功节点留下的可读原因（纯原因，不加前缀
 // 或冒号）。NodeRun 本身不存 reason 列；能读的是节点输出里的 reason/prompt/summary。
