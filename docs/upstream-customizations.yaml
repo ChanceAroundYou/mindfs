@@ -8164,7 +8164,6 @@ groups:
       - 'server/internal/kanban/workflow_agent_dryrun.go:NodeStates     map[string]string'
       - 'server/internal/api/http_workflow_agent.go:func (h *HTTPHandler) handleWorkflowDraftSnapshot('
       - 'server/internal/api/http_workflow_agent.go:func (h *HTTPHandler) handleTaskWorkflowRunPatchApply('
-      - 'server/internal/api/http_workflow_agent.go:func (h *HTTPHandler) handleWorkflowPublishProposalConfirm('
       - 'server/internal/api/http_workflow_agent.go:func (h *HTTPHandler) handleWorkflowPublishProposalList('
       - 'server/internal/api/http_workflow_agent.go:func decodeWorkflowAgentJSON('
       - 'server/internal/kanban/workflow_authoring.go:var workflowAuthoringOps = map[string]bool'
@@ -11217,7 +11216,7 @@ groups:
       - 'server/internal/kanban/service_router.go:SupervisionActionsLastHour int'
       - 'server/internal/kanban/router_supervision_direct.go:const supervisionDirectMaxRetries = 1'
       - 'server/internal/kanban/router_supervision_actions.go:case RouterActionRetryDirect:'
-      - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Replying && !obs.Direct.StalledByWatermark {'
+      - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Status != ActivityStatusPending && obs.Direct.Status != ActivityStatusRunning {'
       - 'server/internal/kanban/router_supervision_tools.go:e.supervisionMode != RouterSupervisionOn && e.supervisionMode != RouterSupervisionShadow'
       - 'server/internal/kanban/router_event_direct.go:func (s *Service) scanDirectStalledEvents('
       - 'server/internal/kanban/router_event_store.go:if ev.RunID == "" && !routerEventAllowsEmptyRun(ev.Kind) {'
@@ -11448,7 +11447,7 @@ groups:
       - 'server/internal/kanban/service_completion_event.go:func supervisionEvidenceFailedNodes('
       - 'server/internal/kanban/router_supervision.go:SupervisionFailureEvidenceFailed SupervisionFailureKind = "evidence_failed"'
       - 'server/internal/kanban/router_supervision.go:EvidenceFailedNodes []SupervisionNodeState'
-      - 'server/internal/kanban/router_supervision_actions.go:case SupervisionFailureEvidenceFailed:'
+      - 'server/internal/kanban/router_supervision_actions.go:if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {'
       - 'server/internal/kanban/router_coordinate_turn.go:skipReason, budgetErr := eventTurnBudgetSkip('
       - 'server/internal/kanban/service_completion.go:return s.emitCompletionBlockedEvent('
       - 'server/internal/kanban/service_completion.go:if completionNeedsVerifier(run, report) || (run == nil && !report.Contract) {'
@@ -22787,9 +22786,9 @@ groups:
       用户明确指令是比自动巡检更强的授权：重试 unknown / cancelled 节点不会增加新的风险类别，
       只是把「人已经决定继续」这件事交给引擎执行。若合上游时丢了这组改动，用户留言回合会
       重新退化为「只能看、不能管」，重启后的任务只能靠新开一轮继续。
-      本组取代 G-NQ boundary 里「用户留言回合仍不产生 supervision 块」的口径：自动回合的
-      证据分级原样保留（uncertain / non_retryable 仍只许 notify_user），只有 UserRequested
-      才放宽到可重试。
+      本组取代 G-NQ boundary 里「用户留言回合仍不产生 supervision 块」的口径。注意：
+      「只有 UserRequested 才放宽到可重试」已被 G-YX（2026-12-14 自由度改造）取代：
+      UserRequested / Replying 确认门槛已移除，失败分级只作观测参考，预算保留。
     files:
       - docs/superpowers/plans/2026-12-10-router-user-turn-node-management.md
       - docs/plans/README.md
@@ -22806,14 +22805,14 @@ groups:
       - server/internal/kanban/router_route_test.go
     anchors:
       - 'server/internal/kanban/router_brief.go:trigger.Kind == RouterTriggerUserMessage && config.Supervision.Normalized().Mode != RouterSupervisionOff'
-      - 'server/internal/kanban/router_supervision.go:UserRequested 标记这个监管块来自用户留言回合'
-      - 'server/internal/kanban/router_supervision_actions.go:if !obs.UserRequested {'
+      - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
+      - 'server/internal/kanban/router_supervision_actions.go:// 失败分级不再挡重试（确认门槛已移除）；'
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
-      - 'server/internal/kanban/router_supervision_tools.go:if obs != nil && obs.UserRequested {'
-      - 'server/internal/kanban/router_prompt.md:user_requested=true'
+      - 'server/internal/kanban/router_supervision_tools.go:description := "重试本轮 Run 里的一个失败节点'
+      - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesCancelledNodesToContinueChain(t *testing.T) {'
-      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryUncertainOnlyWhenUserRequested(t *testing.T) {'
+      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
