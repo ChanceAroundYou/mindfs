@@ -25,7 +25,6 @@ import { AppShell } from "../layout/AppShell";
 import { ControlSyncProvider } from "./ControlSyncProvider";
 import { ApkUpdatePrompt } from "../components/app/ApkUpdatePrompt";
 import { SyncConflictPanel } from "../components/app/SyncConflictPanel";
-import { SessionHealthPanel } from "../components/app/SessionHealthPanel";
 import { SessionMaintenancePanel } from "../components/session/SessionMaintenancePanel";
 import { ToastContainer } from "../components/shell/ToastContainer";
 import { DialogHost } from "../components/shell/DialogHost";
@@ -424,7 +423,6 @@ drawer={<
       />
       <ApkUpdatePrompt />
       <SyncConflictPanel />
-      <SessionHealthPanel />
       <SessionMaintenancePanel />
       <ToastContainer />
       <DialogHost />

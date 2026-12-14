@@ -2,7 +2,7 @@
 //
 // 放在 shared 的理由和 syncConflicts.ts 相同：视图不能 import services，而「当前会话
 // 是什么状态」「清理前后怎么算」「事件从哪来」既是渲染依据、也是用例钉的对象，必须
-// 是纯函数。维护/体检只处理当前会话，所以这里没有跨会话合并、排序或筛选。
+// 是纯函数。维护只处理当前会话，所以这里没有跨会话合并、排序或筛选。
 import type { MessageKey } from "../i18n";
 
 /** 与后端 sessionmaintenance.SessionReport 一一对应。 */
@@ -64,7 +64,6 @@ export type MaintenanceRestoreResult = {
 };
 
 export const SESSION_MAINTENANCE_EVENT = "mindfs:session-maintenance";
-export const SESSION_HEALTH_EVENT = "mindfs:session-health";
 
 export type SessionMaintenanceTarget = {
   sessionKey: string;

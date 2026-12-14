@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/index";
 import { copyText } from "../../platform/clipboard";
-import { SESSION_HEALTH_EVENT, SESSION_MAINTENANCE_EVENT, shortSessionKey } from "../../shared/sessionMaintenance";
+import { SESSION_MAINTENANCE_EVENT, shortSessionKey } from "../../shared/sessionMaintenance";
 import { menuItemStyle } from "../../shared/styles";
 
 /**
- * 会话标题栏右侧的 ⋯ 菜单（会话信息 / 体检 / 重命名 / 维护 / 归档 / 删除）。
+ * 会话标题栏右侧的 ⋯ 菜单（会话信息 / 重命名 / 维护 / 归档 / 删除）。
  *
  * 「修改目录」已迁到标题栏的工作区按钮（SessionWorktreeButton → SessionWorktreePanel），
  * 这里只留会话级的管理动作。「会话维护」仍只发事件，面板由 AppRootView 挂载，菜单不碰 services。
@@ -193,27 +193,6 @@ export function SessionHeaderMenu({
               <circle cx="12" cy="12" r="3" />
             </svg>
             {t("sessionMaintenance.menu")}
-          </button>
-          <button
-            type="button"
-            disabled={!sessionKey}
-            onClick={() => {
-              closeMenu();
-              // 体检只看当前会话：没有会话身份就无法开面板，入口随之禁用。
-              window.dispatchEvent(
-                new CustomEvent(SESSION_HEALTH_EVENT, {
-                  detail: sessionKey
-                    ? { sessionKey, rootId: rootId ?? undefined, nodeId, agent, running, projectName, sessionName }
-                    : undefined,
-                }),
-              );
-            }}
-            style={menuItemStyle}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2-7 4 14 2-7h6" />
-            </svg>
-            {t("sessionHealth.menu")}
           </button>
           <button
             type="button"

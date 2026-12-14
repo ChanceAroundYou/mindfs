@@ -248,11 +248,6 @@ export const enUSSessions = {
   "sessionMaintenance.rescue.restored": "Restored {size} from backup",
   "sessionMaintenance.rescue.backupAvailable": "A .bak backup exists and can be restored.",
   "sessionMaintenance.actions.title": "Other maintenance actions",
-  "sessionHealth.menu": "Session health",
-  "sessionHealth.title": "Session health",
-  "sessionHealth.reload": "Re-check",
-  "sessionHealth.runtimeMissing": "Runtime path is missing: {path}",
-  "sessionHealth.reclaimable": "Rescuable content: {size}",
   "sessionHealth.identity": "Session info",
   "sessionHealth.identityNode": "Node",
   "sessionHealth.identityProject": "Project",
@@ -260,5 +255,4 @@ export const enUSSessions = {
   "sessionHealth.identityNumber": "Session ID",
   "sessionHealth.copyIdentity": "Copy session info",
   "sessionHealth.copied": "Copied",
-  "sessionHealth.openMaintenance": "Open maintenance",
 } as const;

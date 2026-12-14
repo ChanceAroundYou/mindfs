@@ -1,11 +1,10 @@
 // 会话维护的状态与副作用。视图只调用这里，不碰 services（仓库三层边界）。
 //
-// 维护与体检都只处理当前会话：打开时必须带 sessionKey，诊断只读这一条会话的转录，
+// 维护只处理当前会话：打开时必须带 sessionKey，诊断只读这一条会话的转录，
 // 不再扫描项目或全库的其它会话。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../services/session/sessionMaintenanceApi";
 import {
-  SESSION_HEALTH_EVENT,
   SESSION_MAINTENANCE_EVENT,
   type MaintenanceCleanResult,
   type MaintenanceReport,
@@ -15,12 +14,6 @@ import {
   type SessionMaintenanceTarget,
 } from "../shared/sessionMaintenance";
 
-export type SessionMaintenanceMode = "session" | "health";
-
-export type SessionMaintenanceOptions = {
-  mode?: SessionMaintenanceMode;
-};
-
 type BusyKind = "diagnose" | "images" | "purge" | "rescue" | "restore" | null;
 
 function errorText(error: unknown): string {
@@ -28,8 +21,7 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
-  const mode = options.mode ?? "session";
+export function useSessionMaintenance() {
 
   const [target, setTarget] = useState<SessionMaintenanceTarget | null>(null);
   const [report, setReport] = useState<MaintenanceReport | null>(null);
@@ -40,9 +32,8 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
   const [busy, setBusy] = useState<BusyKind>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // 两个入口都以事件通知，detail 必须带当前会话身份；没有身份就不开面板。
+  // 打开面板靠事件通知，detail 必须带当前会话身份；没有身份就不开面板。
   useEffect(() => {
-    const eventName = mode === "session" ? SESSION_MAINTENANCE_EVENT : SESSION_HEALTH_EVENT;
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<SessionMaintenanceTarget>).detail;
       if (!detail?.sessionKey) return;
@@ -54,9 +45,9 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
       setRestoreResult(null);
       setError(null);
     };
-    window.addEventListener(eventName, onOpen);
-    return () => window.removeEventListener(eventName, onOpen);
-  }, [mode]);
+    window.addEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
+    return () => window.removeEventListener(SESSION_MAINTENANCE_EVENT, onOpen);
+  }, []);
 
   const reload = useCallback(async () => {
     if (!target?.sessionKey) return;
@@ -194,7 +185,6 @@ export function useSessionMaintenance(options: SessionMaintenanceOptions = {}) {
   const canRepoint = useMemo(() => api.canRepointSession(target), [target]);
 
   return {
-    mode,
     open: !!target,
     target,
     report,

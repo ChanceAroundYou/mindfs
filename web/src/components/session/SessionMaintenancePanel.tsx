@@ -129,7 +129,7 @@ function SessionIdentity({ entry, running }: { entry: MaintenanceEntry; running:
 }
 
 export function SessionMaintenancePanel() {
-  const control = useSessionMaintenance({ mode: "session" });
+  const control = useSessionMaintenance();
   const { t } = useI18n();
   const [confirmImages, setConfirmImages] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
