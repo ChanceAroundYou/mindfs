@@ -44,39 +44,9 @@ const PollSlice = 20 * time.Second
 // receipt that never fabricates target fields.
 func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest) map[string]any {
 	node := strings.TrimSpace(rr.Node)
-	if node == "" {
-		return originReceipt(dispatch.ExitUsage, "usage", "a target node is required", node, rr.Origin, "")
-	}
-	if _, err := NormalizeTimeout(rr.Body.Timeout); err != nil {
-		return originReceipt(dispatch.ExitUsage, "usage", err.Error(), node, rr.Origin, "")
-	}
-	payload, err := json.Marshal(rr.Body)
-	if err != nil {
-		return originReceipt(dispatch.ExitUsage, "usage", "encode request: "+err.Error(), node, rr.Origin, "")
-	}
-	headers := map[string]string{}
-	if tok := strings.TrimSpace(opts.NodeToken); tok != "" {
-		headers[nodeTokenHeader] = tok
-	}
-
-	status, body, err := doer.DoNodeHeaders(ctx, rr.User, node, http.MethodPost, "/api/dispatch/jobs", payload, headers)
-	if err != nil {
-		return originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", err.Error(), node, rr.Origin, "")
-	}
-	switch {
-	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
-		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target does not expose cross-node dispatch", node, rr.Origin, "")
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", fmt.Sprintf("target rejected the node token (HTTP %d)", status), node, rr.Origin, "")
-	case status == http.StatusBadRequest:
-		return originReceipt(dispatch.ExitPreflightFailed, "preflight_failed", snippet(body), node, rr.Origin, "")
-	case status < 200 || status >= 300:
-		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", fmt.Sprintf("target dispatch submit failed (HTTP %d): %s", status, snippet(body)), node, rr.Origin, "")
-	}
-
-	var submitted JobView
-	if err := json.Unmarshal(body, &submitted); err != nil || strings.TrimSpace(submitted.JobID) == "" {
-		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target returned no job id", node, rr.Origin, "")
+	submitted, headers, failure := submitRemoteJob(ctx, doer, opts, rr)
+	if failure != nil {
+		return failure
 	}
 	// A canceled origin (Ctrl-C, caller deadline) must cancel the target job,
 	// otherwise it keeps a harness turn running with nobody polling the result.
@@ -92,7 +62,7 @@ func RunRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr Remote
 
 	deadline := nowFunc().Add(pollBudget(rr.Body.Timeout))
 	for {
-		view, ok, pollErr := pollOnce(ctx, doer, rr, headers, submitted.JobID)
+		view, ok, pollErr := pollOnce(ctx, doer, rr, headers, submitted.JobID, PollSlice)
 		if pollErr != nil {
 			return originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", pollErr.Error(), node, rr.Origin, submitted.JobID)
 		}
@@ -154,6 +124,124 @@ func RunLocal(ctx context.Context, svc *Service, rr RemoteRequest) map[string]an
 	}
 }
 
+// SubmitLocal submits a dispatch against this process's own job service and
+// returns the immediate running receipt. Nothing here waits for the harness to
+// finish; the caller polls PollLocal with the returned job id.
+func SubmitLocal(svc *Service, rr RemoteRequest) map[string]any {
+	if svc == nil {
+		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "local dispatch service unavailable", rr.Node, rr.Origin, "")
+	}
+	view, err := svc.Submit(rr.Body)
+	if err != nil {
+		return originReceipt(dispatch.ExitPreflightFailed, "preflight_failed", err.Error(), rr.Node, rr.Origin, "")
+	}
+	return runningReceipt(view.JobID, strings.TrimSpace(rr.Node), rr.Origin)
+}
+
+// PollLocal long-polls this node's job service for one slice and returns either
+// the running receipt or the final completed receipt. Polling never cancels the
+// job, so a caller that gives up leaves it running to its own timeout.
+func PollLocal(svc *Service, rr RemoteRequest, jobID string, wait time.Duration) map[string]any {
+	if svc == nil {
+		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "local dispatch service unavailable", rr.Node, rr.Origin, jobID)
+	}
+	got, ok := svc.Get(jobID, wait)
+	if !ok {
+		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "local dispatch job disappeared", rr.Node, rr.Origin, jobID)
+	}
+	if got.Status == "completed" {
+		return completedReceipt(got, strings.TrimSpace(rr.Node), rr.Origin)
+	}
+	return runningReceipt(got.JobID, strings.TrimSpace(rr.Node), rr.Origin)
+}
+
+// SubmitRemote posts a dispatch submit to the target and returns the immediate
+// running receipt. Nothing here waits for the harness to finish, so a dispatch
+// that outlives any client HTTP timeout still runs to completion on the target.
+func SubmitRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest) map[string]any {
+	submitted, _, failure := submitRemoteJob(ctx, doer, opts, rr)
+	if failure != nil {
+		return failure
+	}
+	return runningReceipt(submitted.JobID, strings.TrimSpace(rr.Node), rr.Origin)
+}
+
+// PollRemote long-polls the target for one slice and returns either the running
+// receipt or the final completed receipt. A transport failure is reported as a
+// terminal origin receipt; the job itself is left untouched.
+func PollRemote(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest, jobID string, wait time.Duration) map[string]any {
+	node := strings.TrimSpace(rr.Node)
+	view, ok, err := pollOnce(ctx, doer, rr, remoteHeaders(opts), jobID, wait)
+	if err != nil {
+		return originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", err.Error(), node, rr.Origin, jobID)
+	}
+	if !ok {
+		return originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target lost the dispatch job", node, rr.Origin, jobID)
+	}
+	if view.Status == "completed" {
+		return completedReceipt(view, node, rr.Origin)
+	}
+	return runningReceipt(view.JobID, node, rr.Origin)
+}
+
+// submitRemoteJob validates and posts a dispatch submit to the target. On
+// success it returns the accepted job and the headers needed to poll it; on
+// failure it returns an origin receipt so the caller never fabricates the
+// target's fields.
+func submitRemoteJob(ctx context.Context, doer NodeDoer, opts RemoteOptions, rr RemoteRequest) (JobView, map[string]string, map[string]any) {
+	node := strings.TrimSpace(rr.Node)
+	if node == "" {
+		return JobView{}, nil, originReceipt(dispatch.ExitUsage, "usage", "a target node is required", node, rr.Origin, "")
+	}
+	if _, err := NormalizeTimeout(rr.Body.Timeout); err != nil {
+		return JobView{}, nil, originReceipt(dispatch.ExitUsage, "usage", err.Error(), node, rr.Origin, "")
+	}
+	payload, err := json.Marshal(rr.Body)
+	if err != nil {
+		return JobView{}, nil, originReceipt(dispatch.ExitUsage, "usage", "encode request: "+err.Error(), node, rr.Origin, "")
+	}
+	headers := remoteHeaders(opts)
+	status, body, err := doer.DoNodeHeaders(ctx, rr.User, node, http.MethodPost, "/api/dispatch/jobs", payload, headers)
+	if err != nil {
+		return JobView{}, nil, originReceipt(dispatch.ExitNodeUnreachable, "node_unreachable", err.Error(), node, rr.Origin, "")
+	}
+	switch {
+	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
+		return JobView{}, nil, originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target does not expose cross-node dispatch", node, rr.Origin, "")
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return JobView{}, nil, originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", fmt.Sprintf("target rejected the node token (HTTP %d)", status), node, rr.Origin, "")
+	case status == http.StatusBadRequest:
+		return JobView{}, nil, originReceipt(dispatch.ExitPreflightFailed, "preflight_failed", snippet(body), node, rr.Origin, "")
+	case status < 200 || status >= 300:
+		return JobView{}, nil, originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", fmt.Sprintf("target dispatch submit failed (HTTP %d): %s", status, snippet(body)), node, rr.Origin, "")
+	}
+	var submitted JobView
+	if err := json.Unmarshal(body, &submitted); err != nil || strings.TrimSpace(submitted.JobID) == "" {
+		return JobView{}, nil, originReceipt(dispatch.ExitNodeIncompatible, "node_incompatible", "target returned no job id", node, rr.Origin, "")
+	}
+	return submitted, headers, nil
+}
+
+func remoteHeaders(opts RemoteOptions) map[string]string {
+	headers := map[string]string{}
+	if tok := strings.TrimSpace(opts.NodeToken); tok != "" {
+		headers[nodeTokenHeader] = tok
+	}
+	return headers
+}
+
+// runningReceipt is the immediate reply to a submit: the job exists but the
+// harness has not finished. Callers poll by job_id until status leaves running.
+func runningReceipt(jobID, node, origin string) map[string]any {
+	return map[string]any{
+		"job_id":      jobID,
+		"status":      "running",
+		"executed_on": node,
+		"origin_node": origin,
+		"transport":   "node",
+	}
+}
+
 func cancelRemoteJob(doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -163,8 +251,11 @@ func cancelRemoteJob(doer NodeDoer, rr RemoteRequest, headers map[string]string,
 	_, _, _ = doer.DoNodeHeaders(ctx, rr.User, rr.Node, http.MethodPost, path, nil, headers)
 }
 
-func pollOnce(ctx context.Context, doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string) (JobView, bool, error) {
-	path := "/api/dispatch/jobs/" + jobID + "?wait=" + PollSlice.String()
+func pollOnce(ctx context.Context, doer NodeDoer, rr RemoteRequest, headers map[string]string, jobID string, wait time.Duration) (JobView, bool, error) {
+	if wait < 0 || wait > PollSlice {
+		wait = PollSlice
+	}
+	path := "/api/dispatch/jobs/" + jobID + "?wait=" + wait.String()
 	status, body, err := doer.DoNodeHeaders(ctx, rr.User, rr.Node, http.MethodGet, path, nil, headers)
 	if err != nil {
 		return JobView{}, false, err

@@ -184,7 +184,9 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 		directAddr:  directAddr,
 		confirm:     globals.confirm,
 		reason:      strings.TrimSpace(globals.reason),
-		http:        &http.Client{Timeout: 60 * time.Second},
+		// 超时只覆盖单次 HTTP 往返：dispatch 这类长任务改为 202 回执 + 20s
+		// 分片轮询，单次请求远低于 60s；同步端点也借此在守护进程卡死时兜底。
+		http: &http.Client{Timeout: 60 * time.Second},
 	}, nil
 }
 
@@ -336,7 +338,6 @@ func appendGovernanceQuery(u *url.URL, confirm bool, reason string) bool {
 	}
 	return changed
 }
-
 
 func wrapCallerTokenHint(err error) error {
 	var gw *agentGatewayError
