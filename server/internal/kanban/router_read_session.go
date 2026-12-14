@@ -190,12 +190,19 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 
 // routerSessionProgress 是 Router 的进展视图：有工具调用/有输出才算「在推进」。
 // 读取失败会带 error，不能伪装成「没有进展」。
+// Calls 是最近若干次工具调用的摘要（名称+状态+路径），无最终回复时 Router
+// 靠它分辨 worker 在推进、卡在哪一步还是没动静；计数仍用 ToolCalls 全量。
 type routerSessionProgress struct {
-	ToolCalls    int    `json:"tool_calls"`
+	ToolCalls    int      `json:"tool_calls"`
+	Calls        []string `json:"calls,omitempty"`
+	LatestTitle  string   `json:"latest_title,omitempty"`
 	LastOutputAt string `json:"last_output_at,omitempty"`
-	HasProgress  bool   `json:"has_progress"`
-	Error        string `json:"error,omitempty"`
+	HasProgress  bool     `json:"has_progress"`
+	Error        string   `json:"error,omitempty"`
 }
+
+// routerProgressCallLimit 是进度摘要保留的最近调用条数；更早的只进计数。
+const routerProgressCallLimit = 5
 
 func (e *routerToolEnv) sessionProgress(ctx context.Context, sessionKey string) routerSessionProgress {
 	var progress routerSessionProgress
@@ -213,10 +220,34 @@ func (e *routerToolEnv) sessionProgress(ctx context.Context, sessionKey string) 
 			progress.appendError("读取工具调用失败：" + err.Error())
 		} else {
 			progress.ToolCalls = len(calls)
+			progress.Calls, progress.LatestTitle = recentCallSummaries(calls, routerProgressCallLimit)
 		}
 	}
 	progress.HasProgress = progress.ToolCalls > 0 || progress.LastOutputAt != ""
 	return progress
+}
+
+// recentCallSummaries 把最近 limit 次工具调用压成「名称 状态 路径」摘要。
+func recentCallSummaries(calls []RouterToolCallBlock, limit int) ([]string, string) {
+	if len(calls) == 0 || limit <= 0 {
+		return nil, ""
+	}
+	start := len(calls) - limit
+	if start < 0 {
+		start = 0
+	}
+	out := make([]string, 0, len(calls)-start)
+	for _, call := range calls[start:] {
+		summary := strings.TrimSpace(call.Title)
+		if status := strings.TrimSpace(call.Status); status != "" {
+			summary += " " + status
+		}
+		if len(call.Paths) > 0 {
+			summary += " " + strings.Join(call.Paths, ",")
+		}
+		out = append(out, summary)
+	}
+	return out, strings.TrimSpace(calls[len(calls)-1].Title)
 }
 
 func (p *routerSessionProgress) appendError(message string) {

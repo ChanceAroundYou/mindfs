@@ -315,7 +315,7 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 	t.Run("settled reply with no live reply and no open run passes", func(t *testing.T) {
 		f := newDirectCompletionFixture(t)
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
-		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
+		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已完成", ReplyToID: "msg-1"})
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
 		if err != nil {
 			t.Fatalf("evaluateDirectCompletion: %v", err)
@@ -351,7 +351,7 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		// 复审 Important 4：只看到「有条旧回复已完成」不算答复了最新留言。
 		f := newDirectCompletionFixture(t)
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
-		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
+		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已完成", ReplyToID: "msg-1"})
 		f.addActivity(t, TaskActivity{ID: "msg-2", Type: ActivityTypeUserMessage, Body: "那这个呢"})
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
 		if err != nil {
@@ -368,9 +368,9 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 	t.Run("a reply to the newest message still passes", func(t *testing.T) {
 		f := newDirectCompletionFixture(t)
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
-		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
+		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已完成", ReplyToID: "msg-1"})
 		f.addActivity(t, TaskActivity{ID: "msg-2", Type: ActivityTypeUserMessage, Body: "那这个呢"})
-		f.addActivity(t, TaskActivity{ID: "reply-2", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-2"})
+		f.addActivity(t, TaskActivity{ID: "reply-2", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已回答", ReplyToID: "msg-2"})
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
 		if err != nil {
 			t.Fatalf("evaluateDirectCompletion: %v", err)
@@ -380,10 +380,32 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		}
 	})
 
+	t.Run("blank or failed replies do not settle the latest message", func(t *testing.T) {
+		for _, reply := range []TaskActivity{
+			{ID: "reply-blank", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "  ", ReplyToID: "msg-1"},
+			{ID: "reply-failed", Type: ActivityTypeAgentReply, Status: ActivityStatusFailed, Body: "本轮没有输出", ReplyToID: "msg-1"},
+			{ID: "reply-cancelled", Type: ActivityTypeAgentReply, Status: ActivityStatusCancelled, Body: "已取消", ReplyToID: "msg-1"},
+		} {
+			f := newDirectCompletionFixture(t)
+			f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
+			f.addActivity(t, reply)
+			report, err := evaluateDirectCompletion(ctx, f.store, f.task)
+			if err != nil {
+				t.Fatalf("evaluateDirectCompletion: %v", err)
+			}
+			if report.Passed {
+				t.Fatalf("report = %+v, an invalid reply %q must not settle completion", report, reply.ID)
+			}
+			if item := completionItem(t, report, "reply_settled"); item.Pass {
+				t.Fatalf("reply_settled = %+v, want fail for %q", item, reply.ID)
+			}
+		}
+	})
+
 	t.Run("open run fails no_open_run", func(t *testing.T) {
 		f := newDirectCompletionFixture(t)
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
-		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
+		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已完成", ReplyToID: "msg-1"})
 		graph := wfDef(wfNode("build", NodeKindAgent))
 		run := &WorkflowRun{ID: "run-open", TaskID: f.task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
 		must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, run), "CreateWorkflowRunAndSetEngine")

@@ -245,6 +245,10 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 
 // evaluateDirectCompletion 是直连任务（没有 Run）的机检项：三条固定规则，
 // 不读契约。它们只回答「对话是否收干净了」，因为直连回合没有可声明的产出证据。
+func completionReplyIsValid(reply *TaskActivity) bool {
+	return reply != nil && reply.Status == ActivityStatusCompleted && strings.TrimSpace(reply.Body) != ""
+}
+
 func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) (CompletionReport, error) {
 	if store == nil {
 		return CompletionReport{}, errors.New("task store required")
@@ -279,6 +283,8 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 			settled.Detail = "最新一条留言还没有回复"
 		case latestReply.Status != ActivityStatusCompleted:
 			settled.Detail = fmt.Sprintf("最新一条回复还是 %s，没有收尾", strings.TrimSpace(latestReply.Status))
+		case strings.TrimSpace(latestReply.Body) == "":
+			settled.Detail = "最新一条回复正文为空，不能视为已完成"
 		// 老数据没有 reply_to_id，只能按顺序判：「最新的回复」必须晚于「最新的留言」。
 		case latestReply.ReplyToID != "" && latestReply.ReplyToID != list[latestUserIdx].ID:
 			settled.Detail = "最新一条回复答复的是更早的留言，最新留言还没有人接"
