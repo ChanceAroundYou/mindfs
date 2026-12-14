@@ -28,11 +28,17 @@ assert.match(
 );
 
 // 2) 注入必须发生在任何导航之前：AddScriptToExecuteOnDocumentCreated 只对新文档生效。
+// 套壳重构后 Navigate 在 desktop_service_windows.go 的闭包里（接收者改名成 wv），
+// 探针改成「wv.Navigate(」；顺序断言仍在 Init 所在的窗口创建文件内做：
+// Init 必须先于 startServiceAndWait 派发（后者才负责导航），否则首屏拿不到标记。
 const initIdx = goShell.indexOf("wv.Init(desktopShellInitScript)");
-const navIdx = goShell.indexOf("s.wv.Navigate(");
+const navIdx = goShell.indexOf("wv.Navigate(");
 assert.ok(initIdx >= 0, "套壳必须在创建 WebView2 后调用 wv.Init(desktopShellInitScript)");
 assert.ok(navIdx >= 0, "套壳仍应通过 Navigate 打开页面");
-assert.ok(initIdx < navIdx, "注入必须先于 Navigate，否则首屏拿不到标记");
+const createIdx = goShell.indexOf("wv.Init(desktopShellInitScript)");
+const launchIdx = goShell.indexOf("state.startServiceAndWait(gen)");
+assert.ok(launchIdx >= 0, "窗口创建后必须派发 startServiceAndWait 负责打开页面");
+assert.ok(createIdx < launchIdx, "注入必须先于 startServiceAndWait（导航在其中发起）");
 
 // 3) 前端有独立的判定函数，且不顺带改变原生壳定义。
 assert.match(runtime, /export function isDesktopShellRuntime\(\): boolean \{/, "应导出 isDesktopShellRuntime()");
