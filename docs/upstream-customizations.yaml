@@ -23885,7 +23885,7 @@ groups:
   - id: G-ZA
     title: "节点间上下文：context_in 结构化宽松读取 + 移除 {previous_output} 运行时语法"
     kind: feature
-    symptom: "改造前节点间只能靠 {previous_output} 占位符传上游产出，且上游缺失/畸形会失败并触发节点重跑；改造后 Agent 节点默认由运行时注入直接上游的简化产出（summary），需要结构化字段时在 params.context_in 声明 from + select 点分路径。context_in 解析失败、字段缺失、上游无产出都只降级（回落默认摘要或给「暂无产出」提示），绝不把上下文选择失败变成节点硬错误。{previous_output} 不再是运行时占位符：历史 prompt 里的字面量按普通文本保留；作者态新建/更新含它的图会被拒绝并提示改用 context_in。"
+    symptom: "改造前节点间只能靠 {previous_output} 占位符传上游产出，且上游缺失/畸形会失败并触发节点重跑；改造后 Agent 节点默认由运行时注入直接上游的简化产出（summary），需要结构化字段时在 params.context_in 声明 from + select 点分路径。context_in 解析失败、字段缺失、上游无产出都只降级（回落默认摘要或给「暂无产出」提示），绝不把上下文选择失败变成节点硬错误。默认摘要与显式 select 字段都受单上游 12k / 合计 24k 字节上限约束，超限以省略号截断。{previous_output} 不再是运行时占位符：历史 prompt 里的字面量按普通文本保留；作者态新建/更新含它的图会被拒绝并提示改用 context_in。"
     why: "2026-12-13 用户批准的自由度改造（看板 #200 第 1、2 项）。合上游若恢复 {previous_output} 替换或让上下文解析失败冒泡成节点错误，会出现「上游没产出就整节点重跑」和两套上下文来源；若丢掉 context_in，结构化字段无法按需传递，又会退回整段摘要。"
     files:
       - server/internal/kanban/workflow_node_context.go
@@ -23904,6 +23904,7 @@ groups:
       - 'server/internal/kanban/workflow_node_context.go:func withWorkflowNodeContext('
       - 'server/internal/kanban/workflow_node_context.go:func parseWorkflowContextIn('
       - 'server/internal/kanban/workflow_node_context.go:workflowContextTotalLimit = 24000'
+      - 'server/internal/kanban/workflow_node_context.go:body := truncateRouterText(strings.Join(fields, "\n"), budget)'
       - 'server/internal/kanban/workflow_node_executor.go:var WorkflowPromptPlaceholders = []string{"previous_input", "task_initial_input", "task_number"}'
       - 'server/internal/kanban/workflow_validate.go:uses removed placeholder {previous_output}'
       - 'server/internal/kanban/workflow_node_context_test.go:func TestWorkflowNodeContextInMalformedDegradesToDefault(t *testing.T) {'
