@@ -153,3 +153,10 @@ test("两条开卡路径都把当前提示记为已读", () => {
   assert.match(drawer, /ackTaskCard\(task\)/, "项目看板开卡记为已读");
   assert.match(composition, /ackTaskCard\(item\.task\)/, "工作台开卡记为已读");
 });
+test("工作台开卡先把 overview 任务灌进 taskDetailsById 再选中（第一击即开面板）", () => {
+  const composition = readFileSync(new URL("../src/app/useAppViewComposition.ts", import.meta.url), "utf8");
+  const seed = composition.indexOf("applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);");
+  const select = composition.indexOf("setSelectedKanbanTaskId(item.task.id);");
+  assert.ok(seed >= 0, "工作台开卡应先灌入 overview 任务（不落缓存）");
+  assert.ok(select > seed, "灌入必须在选中之前，否则选中守卫会先把选中清掉、第一击只清提醒不开面板");
+});
