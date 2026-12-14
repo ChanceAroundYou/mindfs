@@ -99,6 +99,69 @@ func TestWorkflowNodeContextInSkipsMissingSelectField(t *testing.T) {
 	}
 }
 
+// 显式 select 选中的大字段与默认 summary 一样走字节截断：超过单个上游上限时
+// 截断并以省略号结尾，不能把整段大字段原样注入下游 prompt。
+func TestWorkflowNodeContextInTruncatesOversizedSelectedField(t *testing.T) {
+	huge := strings.Repeat("A", workflowContextPerParentLimit+2000) + "TAIL_MARKER"
+	plan := WorkflowNode{ID: "plan", Name: "设计", Kind: NodeKindAgent, Params: map[string]any{"prompt": "出方案"}}
+	build := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt":     "照着做",
+		"context_in": map[string]any{"from": "plan", "select": []any{"summary"}},
+	}}
+	store, svc, run, node, nodeRun := contextFixture(t, "ctx-trunc-task", "ctx-trunc-run",
+		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build",
+		map[string]map[string]any{"plan": {"summary": huge}})
+	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	if strings.Contains(prompt, huge) {
+		t.Fatalf("prompt injected the oversized selected field verbatim, want byte truncation")
+	}
+	if !strings.Contains(prompt, "…") {
+		t.Fatalf("prompt = %q, want truncation ellipsis for oversized selected field", prompt)
+	}
+	if strings.Contains(prompt, "TAIL_MARKER") {
+		t.Fatalf("prompt = %q, content past the per-parent byte limit must be dropped", prompt)
+	}
+}
+
+// 多个上游的选中字段共享总字节预算：累计超限时后续内容按剩余预算截断，
+// 不让总注入量突破总量上限。
+func TestWorkflowNodeContextInRespectsTotalByteBudget(t *testing.T) {
+	perNode := workflowContextPerParentLimit - 2000
+	aText := strings.Repeat("A", perNode)
+	bText := strings.Repeat("B", perNode)
+	cText := strings.Repeat("C", perNode) + "TAIL_C_MARKER"
+	a := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{"prompt": "a"}}
+	b := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{"prompt": "b"}}
+	c := WorkflowNode{ID: "c", Name: "C", Kind: NodeKindAgent, Params: map[string]any{"prompt": "c"}}
+	build := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "收",
+		"context_in": []any{
+			map[string]any{"from": "a", "select": []any{"summary"}},
+			map[string]any{"from": "b", "select": []any{"summary"}},
+			map[string]any{"from": "c", "select": []any{"summary"}},
+		},
+	}}
+	store, svc, run, node, nodeRun := contextFixture(t, "ctx-total-task", "ctx-total-run",
+		[]WorkflowNode{a, b, c, build}, nil, "build",
+		map[string]map[string]any{
+			"a": {"summary": aText},
+			"b": {"summary": bText},
+			"c": {"summary": cText},
+		})
+	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	for _, want := range []string{aText, bText} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing an in-budget upstream field %q", want[:8])
+		}
+	}
+	if strings.Contains(prompt, "TAIL_C_MARKER") {
+		t.Fatalf("prompt = %q, third upstream must be cut once the total byte budget is spent", prompt)
+	}
+	if !strings.Contains(prompt, "…") {
+		t.Fatalf("prompt = %q, want ellipsis where the total budget cut the later upstream", prompt)
+	}
+}
+
 // context_in 指向一个没有产出的上游时给简短提示，不报错。
 func TestWorkflowNodeContextInMissingUpstreamDegrades(t *testing.T) {
 	build := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
