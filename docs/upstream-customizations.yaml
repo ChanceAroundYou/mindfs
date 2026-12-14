@@ -24039,3 +24039,20 @@ groups:
       - 'server/internal/api/stream_hub_pending.go:if state.AwaitingCallID != "" && state.AwaitingCallID != callID {'
       - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() && (stillWaiting == nil || stillWaiting()) {'
   # ── 本次任务组结束 ───────────────────────────────────────────────────
+
+  - id: G-ZH
+    title: 任务详情跳转到底部按钮跟随内容增长显隐
+    kind: fix
+    symptom: '任务详情面板停在底部时，后续活动异步增长但 scrollTop 不变；离底部已超过阈值，按钮仍隐藏，用户无法点击跳回最新内容。'
+    why: '必须保留：按钮显隐原先只在 scroll 事件时重算，而内容增长并不必然产生 scroll 事件。隔离 Chromium 桌面视口复现确认内容增长 305px 后 distance=305、按钮隐藏，微滚后按钮才出现。若合上游丢掉尺寸观察，任务活动追加、Markdown/附件内容展开时会再次出现按钮失效。'
+    files:
+      - web/src/components/task/useConversationJumpToLatest.ts
+      - web/tests/task-detail-scroll-and-tags.test.mjs
+      - docs/plans/2026-12-14-task-jump-visible-on-content-growth.md
+    tests:
+      - web/tests/task-detail-scroll-and-tags.test.mjs
+    anchors:
+      - 'web/src/components/task/useConversationJumpToLatest.ts:const resizeObserver = new ResizeObserver(update);'
+      - 'web/src/components/task/useConversationJumpToLatest.ts:resizeObserver.observe(anchor.parentElement ?? scroller);'
+      - 'web/src/components/task/useConversationJumpToLatest.ts:resizeObserver.observe(scroller);'
+      - 'web/tests/task-detail-scroll-and-tags.test.mjs:assert.match(hook, /new ResizeObserver\\(update\\)/);'

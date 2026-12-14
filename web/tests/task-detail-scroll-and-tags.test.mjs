@@ -134,6 +134,11 @@ test("显隐阈值与逐帧收敛与会话共用同一份实现", () => {
   // 显隐阈值任务侧单独一档（输入框在滚动流里），但仍用共享的 distanceFromBottom 口径。
   assert.match(hook, /export const JUMP_VISIBLE_PX = 200;/);
   assert.match(hook, /distanceFromBottom\(scroller\) > JUMP_VISIBLE_PX/);
+  // Layout growth can change bottom distance without dispatching scroll.
+  assert.match(hook, /new ResizeObserver\(update\)/);
+  assert.match(hook, /resizeObserver\.observe\(anchor\.parentElement \?\? scroller\)/);
+  assert.match(hook, /resizeObserver\.observe\(scroller\)/);
+  assert.match(hook, /resizeObserver\.disconnect\(\)/);
   // 刚打开、刚自动落底时不该亮着：底部内边距/收尾区只有几十像素。
   assert.ok(200 > 46, "阈值必须高于面板底部收尾区，否则打开即显示");
   assert.match(hook, /convergeScrollToBottom\(scroller\)/);
