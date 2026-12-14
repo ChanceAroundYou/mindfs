@@ -23772,6 +23772,7 @@ groups:
       - 'web/src/components/task/TaskCardRows.tsx:{resultSummary && !resultAcked ? ('
       - 'web/src/app/useAppTaskDrawer.ts:ackTaskCard(task);'
       - 'web/src/app/useAppViewComposition.ts:ackTaskCard(item.task);'
+      - 'web/src/app/useAppViewComposition.ts:applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);'
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YQ

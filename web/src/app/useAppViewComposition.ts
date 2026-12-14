@@ -332,7 +332,11 @@ export function useAppViewComposition(params: UseAppViewCompositionParams) {
     if (!rootId || !item.task?.id) return;
     // 点开这张卡即把卡面当前提示记为已读，卡面不再重复显示（呈现层，不写服务端）。
     ackTaskCard(item.task);
-    // 先选中，卡片立刻有选中态；详情随后补上。面板此时短暂显示 overview 那份基础信息。
+    // 先把 overview 那份任务灌进 taskDetailsById 再选中：面板门槛读的是
+    // taskDetailsById[选中]，选中守卫也只认这里有条目。若先选中、详情还没落地，
+    // 守卫会立刻把选中清掉，第一击只剩 ack、面板要第二击才开（视频复现）。
+    // 详情随后拉到会以新版本覆盖这条（shouldApplyTaskDetail 按 updated_at 把关）。
+    applyTaskDetails(rootId, [{ task: item.task, events: [] }], false);
     setSelectedKanbanTaskId(item.task.id);
     const details = await fetchTaskDetails(rootId, { taskNumber }, item.nodeId).catch(() => [] as TaskDetail[]);
     const detail = details.find((entry) => entry.task?.id === item.task.id) || details[0];
