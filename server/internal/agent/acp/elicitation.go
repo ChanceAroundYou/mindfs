@@ -247,7 +247,7 @@ func (p *Process) waitPermissionAskUser(ctx context.Context, callID string, opti
 			}
 		}
 		p.logElicitation("permission_unmatched", sessionKey, callID, "answer=", answer)
-		return acpsdk.RequestPermissionResponse{Outcome: acpsdk.RequestPermissionOutcome{Selected: &acpsdk.RequestPermissionOutcomeSelected{OptionId: acpsdk.PermissionOptionId(""), Outcome: "selected"}}}
+		return cancelled
 	case <-ctx.Done():
 		p.logElicitation("permission_context_done", sessionKey, callID)
 		return cancelled
