@@ -1,6 +1,6 @@
 # Router 输出收敛与收尾门修复
 
-> Scope IDs: G-ZL（claimed 2026-12-14T23:15Z）
+> Scope IDs: G-ZK（claimed 2026-12-14T18:12Z）, G-ZL（claimed 2026-12-14T23:15Z）
 
 > 本计划为 2026-12-15 批准的收敛版：输出减法、三档进度读、统一 Ask、完成门、Router 消息队列、CLI token 独立删除、路径只读诊断。
 
