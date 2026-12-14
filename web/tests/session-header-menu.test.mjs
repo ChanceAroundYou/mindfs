@@ -38,7 +38,11 @@ test("session-header-menu", async () => {
   assert.ok(menu.includes("SESSION_MAINTENANCE_EVENT"));
   assert.ok(sessionView.includes('sessionKey: selectedSessionSnapshot.key || selectedSessionSnapshot.session_key || ""'));
 
-  // 会话信息（节点 / 项目 / 会话名 / 编号 + 一键复制）与体检入口都在这个菜单里
+  // 「会话体检」已删：菜单只剩「会话维护」，体检事件名不再出现
+  assert.ok(!menu.includes("SESSION_HEALTH_EVENT"), "会话体检入口已删除");
+  assert.ok(!menu.includes("sessionHealth.menu"), "会话体检菜单项已删除");
+
+  // 会话信息（节点 / 项目 / 会话名 / 编号 + 一键复制）还在这个菜单里
   for (const field of ["nodeLabel", "projectName", "sessionName"]) {
     assert.ok(sessionView.includes(`headerMenu${field.charAt(0).toUpperCase()}${field.slice(1)}`), `sessionView must derive ${field}`);
     assert.ok(menu.includes(`${field}?:`), `menu props must accept ${field}`);
@@ -46,7 +50,6 @@ test("session-header-menu", async () => {
   assert.ok(menu.includes('t("sessionHealth.identity")'));
   assert.ok(menu.includes("copyText(identityText)"));
   assert.ok(menu.includes('t("sessionHealth.copyIdentity")'));
-  assert.ok(menu.includes("SESSION_HEALTH_EVENT"));
 
   // 旧入口（左侧文件树 ⋯）必须已经移除
   const fileOverlays = readFileSync(new URL("../src/components/file/FileTreeHeaderOverlays.tsx", import.meta.url), "utf8");

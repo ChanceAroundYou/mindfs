@@ -16331,7 +16331,6 @@ groups:
       - "server/internal/sessionmaintenance/types.go"
       - "web/src/app/AppRootView.tsx"
       - "web/src/app/useAppSessionView.tsx"
-      - "web/src/components/app/SessionHealthPanel.tsx"
       - "web/src/components/file/FileTreeHeaderOverlays.tsx"
       - "web/src/components/session/SessionHeaderMenu.tsx"
       - "web/src/components/session/SessionMaintenancePanel.tsx"
@@ -16392,7 +16391,6 @@ groups:
       - "web/src/shared/sessionMaintenance.ts:export function maintenanceStatus"
       - "web/src/components/session/SessionMaintenancePanel.tsx:sessionMaintenance.rescue.title"
       - "web/src/components/session/SessionMaintenancePanel.tsx:export function SessionMaintenancePanel"
-      - "web/src/components/app/SessionHealthPanel.tsx:export function SessionHealthPanel"
       - "docs/superpowers/plans/2026-11-24-worktree-finish-and-session-maintenance.md:## 执行记录"
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
@@ -20137,11 +20135,10 @@ groups:
       - 'web/src/services/session/sessionMaintenanceApi.ts:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
       - 'web/src/components/session/SessionHeaderMenu.tsx:t("sessionHealth.identity")'
       - 'web/src/components/session/SessionHeaderMenu.tsx:copyText(identityText)'
-      - 'web/src/components/session/SessionHeaderMenu.tsx:SESSION_HEALTH_EVENT'
       - 'web/src/app/useAppSessionView.tsx:headerMenuNodeLabel'
       - 'web/tests/session-maintenance-timeout.test.mjs:const MAINTENANCE_REQUEST_TIMEOUT_MS = 60_000;'
       - 'web/tests/session-maintenance-timeout.test.mjs:transcript diagnosis compares bytes'
-      - 'web/tests/session-maintenance.test.mjs:会话体检入口已迁到会话标题栏'
+      - 'web/tests/session-maintenance.test.mjs:会话体检事件已删除'
       - 'web/tests/session-header-menu.test.mjs:menu props must accept'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -21258,7 +21255,6 @@ groups:
       - "server/internal/api/http_session_maintenance_test.go"
       - "server/internal/api/usecase/session_maintenance.go"
       - "web/src/app/AppRootView.tsx"
-      - "web/src/components/app/SessionHealthPanel.tsx"
       - "web/src/components/session/SessionHeaderMenu.tsx"
       - "web/src/components/session/SessionMaintenancePanel.tsx"
       - "web/src/hooks/useSessionMaintenance.ts"
@@ -21277,11 +21273,8 @@ groups:
       - "server/internal/api/usecase/session_maintenance.go:func (s *Service) sessionMaintenanceEntryByKey"
       - "server/internal/api/http_session_maintenance.go:r.URL.Query().Get(\"session\")"
       - "web/src/hooks/useSessionMaintenance.ts:if (!detail?.sessionKey) return;"
-      - "web/src/components/app/SessionHealthPanel.tsx:control.report?.sessions.find"
-      - "web/src/components/app/SessionHealthPanel.tsx:padding: \"12px 14px 16px\""
       - "web/src/components/session/SessionMaintenancePanel.tsx:padding: \"12px 14px 16px\""
       - "web/src/components/session/SessionHeaderMenu.tsx:top: 8,"
-      - "web/src/i18n/locales/zh-CN-sessions.ts:sessionHealth.runtimeMissing"
   - id: G-VL
     title: "看板对话流：系统行左对齐、空回复不占位、Router 派发前先回复"
     kind: fix
@@ -24040,3 +24033,29 @@ groups:
       - 'server/internal/api/stream_hub_pending.go:if state.AwaitingCallID != "" && state.AwaitingCallID != callID {'
       - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() && (stillWaiting == nil || stillWaiting()) {'
   # ── 本次任务组结束 ───────────────────────────────────────────────────
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZG
+    title: "删除「会话体检」菜单入口，只保留「会话维护」"
+    kind: feature
+    symptom: "会话页右上角 ⋯ 菜单里「会话体检」与「会话维护」功能重复，两者都只诊断当前会话且救援/清图/删空会话能力一致。"
+    why: "用户裁定的产品决定：维护入口只保留一个，重复入口只会让用户困惑该点哪个。合上游时若恢复双入口，等于违背这条产品边界。"
+    files:
+      - "docs/plans/2026-12-14-remove-session-health-entry.md"
+      - "web/src/app/AppRootView.tsx"
+      - "web/src/components/session/SessionHeaderMenu.tsx"
+      - "web/src/components/session/SessionMaintenancePanel.tsx"
+      - "web/src/hooks/useSessionMaintenance.ts"
+      - "web/src/i18n/locales/en-US-sessions.ts"
+      - "web/src/i18n/locales/zh-CN-sessions.ts"
+      - "web/src/shared/sessionMaintenance.ts"
+      - "web/tests/session-header-menu.test.mjs"
+      - "web/tests/session-maintenance.test.mjs"
+    tests:
+      - "web/tests/session-header-menu.test.mjs"
+      - "web/tests/session-maintenance.test.mjs"
+    anchors:
+      - "web/tests/session-maintenance.test.mjs:SessionHealthPanel 组件已删除"
+      - "web/tests/session-maintenance.test.mjs:会话体检事件已删除"
+      - "web/tests/session-header-menu.test.mjs:会话体检入口已删除"

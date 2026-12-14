@@ -251,11 +251,6 @@ export const zhCNSessions = {
   "sessionMaintenance.rescue.restored": "已从备份恢复 {size}",
   "sessionMaintenance.rescue.backupAvailable": "已有 .bak 备份，可直接恢复。",
   "sessionMaintenance.actions.title": "其他维护动作",
-  "sessionHealth.menu": "会话体检",
-  "sessionHealth.title": "会话体检",
-  "sessionHealth.reload": "重新检查",
-  "sessionHealth.runtimeMissing": "运行时路径已不存在：{path}",
-  "sessionHealth.reclaimable": "可救援内容合计 {size}",
   "sessionHealth.identity": "会话信息",
   "sessionHealth.identityNode": "节点",
   "sessionHealth.identityProject": "项目",
@@ -263,5 +258,4 @@ export const zhCNSessions = {
   "sessionHealth.identityNumber": "会话编号",
   "sessionHealth.copyIdentity": "复制会话信息",
   "sessionHealth.copied": "已复制",
-  "sessionHealth.openMaintenance": "打开维护",
 } as const;
