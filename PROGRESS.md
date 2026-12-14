@@ -75,8 +75,8 @@ ok  	mindfs/server/internal/api	19.714s
 在 `TempDir RemoveAll cleanup: ... tasks: directory not empty` 处红（已知清理竞态，与本
 改动无关）；该用例单跑 `-count=3` EXIT=0，全量重跑 EXIT=0、52 个 `ok`、无 FAIL。
 
-`make check-upstream`：EXIT=0，`✓ 全部通过：3688 个 delta 文件被 606 组完整覆盖`
-（G-ZF 已登记；顺带修正被本改动移动的 G-TE / G-XL 陈旧锚点）。
+`make check-upstream`：EXIT=0，`✓ 全部通过：3693 个 delta 文件被 606 组完整覆盖`
+（G-ZF 已登记，计划/进度文件也已纳入 files；顺带修正被本改动移动的 G-TE / G-XL 陈旧锚点）。
 
 `git diff --check`：EXIT=0（无空白错误）。
 
