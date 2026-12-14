@@ -17,6 +17,11 @@ import (
 //
 // 顺序即优先级：主会话 → 本轮 Run 的共享会话 → 节点会话 → 活动行。多条命中时
 // 取新建时间最晚的那条（最可能是这一轮真正的归属）。找不到返回空串，不报错。
+//
+// G-YQ 设备单库：第一条带 root_id 条件（main_session_key 理论上可被另一 root
+// 的同名 key 撞）。其余三条的 session_key 在库内事实唯一（时间戳+随机后缀、
+// 不跨设备复用），且命中的 task_id 必属其会话所在 root 的任务，裸查不串 root；
+// 若未来 session key 命名改成可碰撞的形式，这三条要一起补 root 条件。
 func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (string, error) {
 	if s == nil {
 		return "", nil
@@ -25,16 +30,24 @@ func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (st
 	if sessionKey == "" {
 		return "", nil
 	}
-	queries := []string{
-		`SELECT id FROM tasks WHERE main_session_key = ? LIMIT 1`,
-		`SELECT task_id FROM workflow_runs WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
-		`SELECT r.task_id FROM workflow_node_runs n JOIN workflow_runs r ON r.id = n.run_id
-		 WHERE n.session_key = ? ORDER BY n.created_at DESC LIMIT 1`,
-		`SELECT task_id FROM task_activities WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
+	type lookup struct {
+		query string
+		args  []any
 	}
-	for _, query := range queries {
+	lookups := []lookup{
+		{`SELECT id FROM tasks WHERE main_session_key = ? AND root_id = ? LIMIT 1`,
+			[]any{sessionKey, strings.TrimSpace(s.root.ID)}},
+		{`SELECT task_id FROM workflow_runs WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
+			[]any{sessionKey}},
+		{`SELECT r.task_id FROM workflow_node_runs n JOIN workflow_runs r ON r.id = n.run_id
+		 WHERE n.session_key = ? ORDER BY n.created_at DESC LIMIT 1`,
+			[]any{sessionKey}},
+		{`SELECT task_id FROM task_activities WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
+			[]any{sessionKey}},
+	}
+	for _, lk := range lookups {
 		var taskID string
-		err := s.db.QueryRowContext(ctx, query, sessionKey).Scan(&taskID)
+		err := s.db.QueryRowContext(ctx, lk.query, lk.args...).Scan(&taskID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

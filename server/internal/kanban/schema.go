@@ -139,6 +139,9 @@ CREATE TABLE IF NOT EXISTS task_events (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status_created ON tasks(status, created_at);
+-- G-YQ 设备单库：编号按 root 独立，唯一性由 (root_id, task_number) 兜底；
+-- 跨 root 同号合法（历史库单 root 时该索引等价于 task_number 全局唯一）。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_root_number ON tasks(root_id, task_number);
 CREATE INDEX IF NOT EXISTS idx_stage_runs_task_stage ON stage_runs(task_id, stage_index, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_events_task_created ON task_events(task_id, created_at);
 CREATE TABLE IF NOT EXISTS task_completion (

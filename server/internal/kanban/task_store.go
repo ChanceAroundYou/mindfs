@@ -43,8 +43,10 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 	}
 	defer tx.Rollback()
 	if task.TaskNumber <= 0 {
+		// G-YQ：编号按 root 独立取号（设备单库后同库多 root 并存，
+		// (root_id, task_number) 唯一索引兜底）。
 		var maxNumber int
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(task_number), 0) FROM tasks`).Scan(&maxNumber); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(task_number), 0) FROM tasks WHERE root_id = ?`, task.RootID).Scan(&maxNumber); err != nil {
 			return Task{}, err
 		}
 		task.TaskNumber = maxNumber + 1
@@ -62,8 +64,10 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 }
 
 func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Task, error) {
-	where := []string{"1=1"}
-	args := []any{}
+	// G-YQ 设备单库后同库多 root 并存：Store 按构造的 root 钉死过滤，
+	// 调用方不再需要（也不能）靠单库物理隔离兜底。
+	where := []string{"root_id = ?"}
+	args := []any{strings.TrimSpace(s.root.ID)}
 	if strings.TrimSpace(opts.Status) != "" {
 		where = append(where, "status = ?")
 		args = append(args, strings.TrimSpace(opts.Status))
@@ -160,8 +164,8 @@ func (s *TaskStore) GetTask(ctx context.Context, id string) (Task, error) {
 // TaskIDForMainSession 反查绑定了该会话的任务（main_session_key 匹配）；无则返回空串。
 func (s *TaskStore) TaskIDForMainSession(ctx context.Context, sessionKey string) (string, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM tasks WHERE main_session_key = ? LIMIT 1`,
-		strings.TrimSpace(sessionKey)).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM tasks WHERE main_session_key = ? AND root_id = ? LIMIT 1`,
+		strings.TrimSpace(sessionKey), strings.TrimSpace(s.root.ID)).Scan(&id)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}

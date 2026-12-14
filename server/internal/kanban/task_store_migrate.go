@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -16,6 +17,43 @@ import (
 )
 
 const taskDBMetaPath = "tasks/task-kanban.db"
+
+// taskDBLinkExt 是设备单库链接文件的后缀（G-YQ）：文件内容是绝对路径的
+// 目标数据库。与会话库的 sessionDBLinkExt 同一口径。
+const taskDBLinkExt = ".link"
+
+// readTaskDBLink 读取 link 文件；不存在返回 ok=false。目标必须是绝对路径——
+// 相对路径意味着有人手写错了链接，拒绝比猜更安全（与会话库同一纪律）。
+func readTaskDBLink(linkFile string) (string, bool, error) {
+	payload, err := os.ReadFile(linkFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	dbFile := strings.TrimSpace(string(payload))
+	if dbFile == "" {
+		return "", false, fmt.Errorf("empty task db link: %s", linkFile)
+	}
+	if !filepath.IsAbs(dbFile) {
+		return "", false, fmt.Errorf("task db link must be absolute: %s", linkFile)
+	}
+	return dbFile, true, nil
+}
+
+func writeTaskDBLink(linkFile, dbFile string) error {
+	if strings.TrimSpace(dbFile) == "" {
+		return errors.New("task db link target required")
+	}
+	if !filepath.IsAbs(dbFile) {
+		return errors.New("task db link target must be absolute")
+	}
+	if err := os.MkdirAll(filepath.Dir(linkFile), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(linkFile, []byte(dbFile+"\n"), 0o644)
+}
 
 // TestDBTemplateEnv 仅测试使用：设置后 NewTaskStore 在目标库尚不存在时，先从一个
 // 已由真实迁移生成的空库模板复制一份，省掉每个用例重跑整套 DDL 的 fsync 开销。
@@ -76,7 +114,23 @@ func taskDBPath(root fs.RootInfo) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(meta, filepath.FromSlash(taskDBMetaPath)), nil
+	legacy := filepath.Join(meta, filepath.FromSlash(taskDBMetaPath))
+	// G-YQ 设备单库：link 优先。link 存在时其目标就是权威库——目标打不开
+	// 由 NewTaskStore 的 sql.Open/migrate 报错，绝不静默回退到 legacy 或新建
+	// 空库冒充恢复（与会话库 ensureSessionMetaDBUnsafe 同一纪律）。
+	// link 不存在 → legacy 路径（现状不变）；迁移脚本合并完成后才写 link。
+	linkFile := legacy + taskDBLinkExt
+	if target, ok, err := readTaskDBLink(linkFile); err != nil {
+		return "", err
+	} else if ok {
+		// link 目标不存在 = 设备库被删/损坏：拒绝而不是让 sql.Open 静默新建
+		// 空库冒充恢复（legacy 库还在，操作者删 link 即可回滚）。
+		if _, serr := os.Stat(target); serr != nil {
+			return "", fmt.Errorf("task db link target missing: %s: %w", target, serr)
+		}
+		return target, nil
+	}
+	return legacy, nil
 }
 
 func (s *TaskStore) Close() error {
@@ -270,7 +324,10 @@ func (s *TaskStore) migrateSchema() error {
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
-	rows, err := s.db.Query(`SELECT id FROM tasks WHERE task_number = 0 ORDER BY created_at ASC`)
+	// G-YQ：回填按 root 独立取号——单库多 root 时全表 MAX 会把另一 root 的
+	// 进度算进来甚至撞唯一索引。只处理本 Store 的 root（存量单库等价旧行为）。
+	rootID := strings.TrimSpace(s.root.ID)
+	rows, err := s.db.Query(`SELECT id FROM tasks WHERE task_number = 0 AND root_id = ? ORDER BY created_at ASC`, rootID)
 	if err != nil {
 		return err
 	}
@@ -290,7 +347,7 @@ func (s *TaskStore) backfillTaskNumbers() error {
 		return nil
 	}
 	var maxNumber int
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(task_number), 0) FROM tasks`).Scan(&maxNumber); err != nil {
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(task_number), 0) FROM tasks WHERE root_id = ?`, rootID).Scan(&maxNumber); err != nil {
 		return err
 	}
 	tx, err := s.db.Begin()

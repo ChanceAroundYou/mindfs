@@ -24211,3 +24211,28 @@ groups:
       - 'server/internal/kanban/router_route_intent_test.go:TestUserMessageLaunchUsesDurableIntentLedger'
       - 'server/internal/api/http_local_cli_token_removal_test.go:TestLocalAgentEndpointsDoNotRequireCLIToken'
       - 'server/app/local_cli_token.go:rotating local CLI token'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZL
+    title: "设备单库：taskDBPath 的 .link 解析与根隔离"
+    kind: feature
+    symptom: "每台设备多个 root 各一份 task-kanban.db，用户找「任务去哪了」要在各项目根路径之间猜；菜单/文件夹语义的路径不一致体感源于此。单库后一份 ~/.config/mindfs/task-kanban.db，按 root_id 列隔离，路径只读一个地方。"
+    why: "改为设备单库后任务号按 root 独立取号、(root_id, task_number) 唯一索引兜底、ListTasks/归档扫描/会话反查按 root 过滤；.link 不存在时走 legacy（存量零回归），link 存在时其目标是权威库，目标缺失拒绝静默新建空库冒充恢复（与会话库同一纪律）。合上游若把 taskDBPath 改回单一 legacy 路径，设备库与 legacy 并存会分叉，任务在 UI 上「消失」一半。迁移脚本（server/scripts/migrate_task_db_to_home）是一次性合并工具：ATTACH 全表导入、冲突整批回滚、最后才写 link，legacy 不删，回滚删 link。"
+    files:
+      - server/internal/kanban/task_store_migrate.go
+      - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_archive.go
+      - server/internal/kanban/task_store_session_lookup.go
+      - server/internal/kanban/schema.go
+      - server/internal/kanban/task_store_device_db_test.go
+      - server/scripts/migrate_task_db_to_home/main.go
+    tests:
+      - server/internal/kanban/task_store_device_db_test.go
+    anchors:
+      - 'server/internal/kanban/task_store_migrate.go:G-YQ 设备单库'
+      - 'server/internal/kanban/task_store_migrate.go:func readTaskDBLink'
+      - 'server/internal/kanban/task_store.go:编号按 root 独立取号'
+      - 'server/internal/kanban/schema.go:idx_tasks_root_number'
+      - 'server/internal/kanban/task_store_device_db_test.go:TestTaskDBLinkSharedDeviceDBIsolatesRoots'
+      - 'server/scripts/migrate_task_db_to_home/main.go:G-YQ'

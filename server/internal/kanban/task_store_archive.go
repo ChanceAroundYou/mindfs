@@ -105,12 +105,14 @@ func (s *TaskStore) ListTasksDueForArchive(ctx context.Context, cutoff time.Time
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+taskSelectColumns+` FROM tasks
-		  WHERE archived_at = ''
+		  WHERE root_id = ?
+		    AND archived_at = ''
 		    AND archive_dismissed_at = ''
 		    AND status IN (?, ?, ?)
 		    AND COALESCE(NULLIF(completed_at, ''), updated_at) < ?
 		  ORDER BY updated_at ASC
 		  LIMIT ?`,
+		strings.TrimSpace(s.root.ID),
 		StatusSuccess, StatusFail, StatusCancelled,
 		cutoff.UTC().Format(time.RFC3339Nano), limit)
 	if err != nil {
