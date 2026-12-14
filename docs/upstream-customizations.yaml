@@ -17672,6 +17672,8 @@ groups:
       - cli/cmd/desktop_icon.go
       - cli/cmd/desktop_icon_test.go
       - cli/cmd/desktop_test.go
+      - cli/cmd/desktop_webview_windows.go
+      - cli/cmd/desktop_service_windows.go
       - cli/cmd/tray.go
       - cli/cmd/tray_test.go
       - docs/superpowers/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
@@ -17681,9 +17683,9 @@ groups:
       - cli/cmd/tray_test.go
     anchors:
       - 'cli/cmd/desktop_icon.go:const desktopIconResourceID = 1'
-      - 'cli/cmd/desktop_windows.go:IconId: desktopIconResourceID,'
+      - 'cli/cmd/desktop_webview_windows.go:IconId: desktopIconResourceID,'
       - 'cli/cmd/desktop.go:return brand.Title(c.NodeName)'
-      - 'cli/cmd/desktop_windows.go:s.wv.SetTitle(brand.Title(name))'
+      - 'cli/cmd/desktop_service_windows.go:wv.SetTitle(brand.Title(name))'
       - 'cli/cmd/desktop_windows.go:Label:       strings.TrimSpace(s.cfg.NodeName),'
       - 'cli/cmd/desktop_icon_test.go:func TestDesktopIconResourceIDMatchesWindowsResources(t *testing.T) {'
   - id: G-SG
@@ -23037,7 +23039,7 @@ groups:
       - internal/deploy/setup_test.go
     anchors:
       - 'cli/cmd/desktop_windows.go:if !cfg.StartHidden {'
-      - 'cli/cmd/desktop_windows.go:deskShowWindow.Call(state.hwnd, swHide)'
+      - 'cli/cmd/desktop_webview_windows.go:deskShowWindow.Call(uintptr(wv.Window()), swHide)'
       - 'cli/cmd/desktop_focus_windows.go:deskAllowSetForegroundWindow.Call'
       - 'cli/cmd/tray_windows.go:case wmLButtonUp, wmLButtonDoubleClick:'
       - 'cli/cmd/service_task_windows.go:deploy.SetupTrayTaskName'
@@ -23949,3 +23951,49 @@ groups:
     anchors:
       - 'server/internal/kanban/router_run_patch.go:expanded := make([]WorkflowPatchOperation, 0, len(args.Operations))'
       - 'server/internal/kanban/router_run_patch_test.go:func TestRouterPatchRunToolAllowsRuntimeEventTurn(t *testing.T) {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZE
+    title: 套壳白屏自愈：WebView2 浏览器进程退出后自动重建窗口
+    kind: fix
+    symptom: '2026-12-14 pc 上 mindfs.exe --desktop-tray 的窗口只剩系统标题栏，内容区纯白，页面不加载也不轮询。
+
+      排查：套壳进程存活，但它拉起的 msedgewebview2.exe 子进程全部消失（profile 最后写入停在故障时刻），
+
+      本地边控端仍能返回正确的 index.html 与当前 bundle（全部 200，index 是 no-cache、产物名带 hash），
+
+      全新 profile 的 headless Edge 渲染同一地址正常 —— 不是 JS/CSS/构建目标兼容性，也不是资源缓存过期。
+
+      '
+    why: '必须保留：WebView2 浏览器进程退出后宿主窗口只剩空壳，页面脚本随渲染进程一起消失，页面侧没有任何自救机会；
+
+      原实现只在服务健康从断到通时重新导航，浏览器进程一死就永久白屏，直到用户手动重启套壳。
+
+      合上游后若丢失：任何导致 WebView2 进程退出的环境事件（运行时维护、OOM、被结束）都会再次留下永久白屏窗口。
+
+      修法：每 5s 检查本进程是否还有 msedgewebview2.exe 子进程，启动宽限 15s，连续 3 次（15s）看不到就判定浏览器进程已退出；
+
+      在同一个锁定的 OS 线程上销毁旧窗口、清掉销毁时残留的 WM_QUIT，再重建窗口并重新导航；重建有次数上限，
+
+      运行时本身起不来时退出而不是无限重启。旧页面代的异步动作（等服务、健康监视、导航）用 generation 作废。
+
+      '
+    files:
+      - cli/cmd/desktop_windows.go
+      - cli/cmd/desktop_webview_windows.go
+      - cli/cmd/desktop_service_windows.go
+      - cli/cmd/desktop_watchdog.go
+      - cli/cmd/desktop_watchdog_test.go
+      - cli/cmd/desktop_icon_test.go
+      - cli/cmd/desktop_tray_test.go
+      - docs/plans/2026-12-10-windows-tray-logon-and-focus.md
+    tests:
+      - cli/cmd/desktop_watchdog_test.go
+      - cli/cmd/desktop_icon_test.go
+    anchors:
+      - 'cli/cmd/desktop_webview_windows.go:func desktopBrowserProcessAlive(self uint32) bool {'
+      - 'cli/cmd/desktop_webview_windows.go:if !state.restart.Swap(false) {'
+      - 'cli/cmd/desktop_webview_windows.go:func drainDesktopThreadMessages() {'
+      - 'cli/cmd/desktop_windows.go:func (s *desktopShellState) attachWebView(wv webview2.WebView) uint64 {'
+      - 'cli/cmd/desktop_watchdog.go:func watchWebViewTicks(probe func() bool'

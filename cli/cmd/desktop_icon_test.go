@@ -11,7 +11,7 @@ import (
 // Windows 任务栏图标曾经是整个空白方块：go-webview2 在 IconId 未设置时加载
 // IDI_APPLICATION(32512)，而 rsrc_windows_*.syso 里只有 ID 1 的 RT_GROUP_ICON，
 // LoadImageW 失败后窗口类拿到 NULL 图标。这里钉住「常量 = .syso 里的组图标 ID」，
-// 以及 desktop_windows.go 真的把常量传给了 WindowOptions.IconId。
+// 以及建窗代码真的把常量传给了 WindowOptions.IconId。
 func TestDesktopIconResourceIDMatchesWindowsResources(t *testing.T) {
 	for _, name := range []string{"rsrc_windows_amd64.syso", "rsrc_windows_arm64.syso"} {
 		ids := peGroupIconIDs(t, name)
@@ -21,12 +21,12 @@ func TestDesktopIconResourceIDMatchesWindowsResources(t *testing.T) {
 		}
 	}
 
-	src, err := os.ReadFile("desktop_windows.go")
+	src, err := os.ReadFile("desktop_webview_windows.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(src), "IconId: desktopIconResourceID") {
-		t.Fatal("desktop_windows.go 必须把 desktopIconResourceID 传给 webview2.WindowOptions.IconId")
+		t.Fatal("desktop_webview_windows.go 必须把 desktopIconResourceID 传给 webview2.WindowOptions.IconId")
 	}
 }
 
