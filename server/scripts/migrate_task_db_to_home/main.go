@@ -175,11 +175,20 @@ func merge(target string, srcs srcList, dryRun bool) ([]string, error) {
 			total += n
 		}
 		// schema_migrations 并集：id 是步号，INSERT OR IGNORE 已天然去重。
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO schema_migrations (id, applied_at)
-			SELECT id, applied_at FROM srcdb.schema_migrations`); err != nil {
+		// 源库可能没有该表（极老库只有三张表）——先探存在再拷。
+		var smExists int
+		if err := tx.QueryRow(`SELECT count(*) FROM srcdb.sqlite_master WHERE type='table' AND name='schema_migrations'`).Scan(&smExists); err != nil {
 			tx.Rollback()
 			db.Exec(`DETACH DATABASE srcdb`)
-			return nil, fmt.Errorf("root %s schema_migrations: %w", src.root, err)
+			return nil, fmt.Errorf("root %s schema_migrations probe: %w", src.root, err)
+		}
+		if smExists > 0 {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO schema_migrations (id, applied_at)
+				SELECT id, applied_at FROM srcdb.schema_migrations`); err != nil {
+				tx.Rollback()
+				db.Exec(`DETACH DATABASE srcdb`)
+				return nil, fmt.Errorf("root %s schema_migrations: %w", src.root, err)
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			db.Exec(`DETACH DATABASE srcdb`)
