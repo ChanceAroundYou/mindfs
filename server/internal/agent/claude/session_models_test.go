@@ -1,9 +1,12 @@
 package claude
 
 import (
+	"context"
 	"encoding/json"
+	"iter"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	claudeagent "github.com/roasbeef/claude-agent-sdk-go"
@@ -246,5 +249,98 @@ func TestSessionNormalizationSharesDispatchAliasTable(t *testing.T) {
 		if got := isClaudeAliasModel(name); got != wantAlias {
 			t.Errorf("isClaudeAliasModel(%q)=%v want %v", name, got, wantAlias)
 		}
+	}
+}
+
+// modelsFakeTransport 只在 initialize 应答里带上目录；驱动真实的
+// Connect → SupportedModelsFromInit → ListModels 链路。
+type modelsFakeTransport struct {
+	inbound chan claudeagent.Message
+	once    sync.Once
+	closed  chan struct{}
+	models  []interface{}
+}
+
+func (f *modelsFakeTransport) Connect(context.Context) error { return nil }
+
+func (f *modelsFakeTransport) Write(_ context.Context, msg claudeagent.Message) error {
+	req, ok := msg.(claudeagent.SDKControlRequest)
+	if !ok || req.Request.Subtype != "initialize" {
+		return nil
+	}
+	select {
+	case f.inbound <- claudeagent.SDKControlResponse{
+		Type: "control_response",
+		Response: claudeagent.SDKControlResponseBody{
+			Subtype:   "success",
+			RequestID: req.RequestID,
+			Response:  map[string]interface{}{"models": f.models},
+		},
+	}:
+	default:
+	}
+	return nil
+}
+
+func (f *modelsFakeTransport) ReadMessages(ctx context.Context) iter.Seq2[claudeagent.Message, error] {
+	return func(yield func(claudeagent.Message, error) bool) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-f.closed:
+				return
+			case msg := <-f.inbound:
+				if !yield(msg, nil) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (f *modelsFakeTransport) EndInput() error { return nil }
+
+func (f *modelsFakeTransport) Close() error {
+	f.once.Do(func() { close(f.closed) })
+	return nil
+}
+
+func (f *modelsFakeTransport) IsReady() bool { return true }
+
+// 选择器里只允许出现 MindFS 的「默认模型」行；CLI 目录自带的字面量 default
+// 条目必须被过滤掉，否则同一个语义出现两个选项。发送侧的 "default" 哨兵
+// 不依赖目录条目，这条过滤不影响校验与 workflow 参数。
+func TestClaudeListModelsDropsLiteralDefaultCatalogEntry(t *testing.T) {
+	fake := &modelsFakeTransport{
+		inbound: make(chan claudeagent.Message, 8),
+		closed:  make(chan struct{}),
+		models: []interface{}{
+			map[string]interface{}{"value": "default", "displayName": "Default", "description": "Default model"},
+			map[string]interface{}{"value": "sonnet", "displayName": "Sonnet"},
+			map[string]interface{}{"value": "haiku", "displayName": "Haiku"},
+		},
+	}
+	client, err := claudeagent.NewClient(claudeagent.WithTransport(fake))
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	if _, err := client.Stream(context.Background()); err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	s := &session{client: client}
+	list, err := s.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range list.Models {
+		if strings.EqualFold(strings.TrimSpace(item.ID), "default") {
+			t.Fatalf("catalog default entry leaked into selector: %#v", item)
+		}
+	}
+	if len(list.Models) != 2 || list.Models[0].ID != "sonnet" || list.Models[1].ID != "haiku" {
+		t.Fatalf("models = %+v, want sonnet and haiku only", list.Models)
 	}
 }
