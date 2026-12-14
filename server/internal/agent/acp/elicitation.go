@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 // dshUserQuestionsMetaKey 是 openma 适配器在 elicitation/create 的 _meta 里携带题目的键名。
@@ -36,6 +37,13 @@ type pendingAskUser struct {
 	questions  []elicitationQuestion
 	waiter     chan elicitationResult
 	bound      bool
+	// CUSTOM(G-ZJ): antigravity 没有 elicitation 通道，ask_question 走
+	// session/request_permission 挂起。answerViaPermission 非 nil 时，waiter
+	// 收到的是前端自由答案（q_<i> → label），由 permission handler 翻译成
+	// agy 的 optionId 再应答；dsh 路径保持 elicitationResult.content。
+	permissionOptions []acpsdk.PermissionOption
+	permissionCtxDone <-chan struct{}
+	permissionDone    chan struct{}
 }
 
 // elicitationQuestion 是归一化后的题目。Options 只存 Label，下标即 option_<j> 的 j。
@@ -52,6 +60,9 @@ func (q elicitationQuestion) hasOptions() bool { return len(q.Options) > 0 }
 // elicitationResult 是答案或取消。content 为空表示 decline / cancel。
 type elicitationResult struct {
 	content map[string]any
+	// CUSTOM(G-ZJ): 前端原始答案（q_<i> → label）。permission 路径靠它选 optionId；
+	// elicitation 路径不用（content 已是编码好的表单）。
+	answers map[string]string
 }
 
 // dshUserQuestionsPayload 是 _meta["dsh.userQuestions"] 的形状。
@@ -194,6 +205,55 @@ func elicitationQuestionsMatch(a, b []elicitationQuestion) bool {
 	return true
 }
 
+// CUSTOM(G-ZJ): antigravity 的 ask_question 没有 elicitation 通道，它在
+// session/request_permission 里挂起，等客户端选中一个 permission option 后
+// 才继续（optionId 即答案序号的载体，name 是选项原文）。这里把 permission
+// 请求绑到工具卡登记的 pending 条目上，真正的答案等 AnswerElicitation 到达
+// 后再翻译：答案不在选项里则 reject，ctx 结束则 cancel，两条都让 agy 收尾
+// 而不是挂死。
+func (p *Process) waitPermissionAskUser(ctx context.Context, callID string, options []acpsdk.PermissionOption) acpsdk.RequestPermissionResponse {
+	cancelled := acpsdk.RequestPermissionResponse{Outcome: acpsdk.RequestPermissionOutcome{Cancelled: &acpsdk.RequestPermissionOutcomeCancelled{}}}
+	p.elicitationMu.Lock()
+	entry, ok := p.pendingAskUserByCallID[callID]
+	if !ok {
+		p.elicitationMu.Unlock()
+		return cancelled
+	}
+	entry.permissionOptions = options
+	entry.permissionCtxDone = ctx.Done()
+	closeOnce := make(chan struct{})
+	entry.permissionDone = closeOnce
+	sessionKey := entry.sessionKey
+	p.elicitationMu.Unlock()
+	defer func() {
+		p.elicitationMu.Lock()
+		cur := p.pendingAskUserByCallID[callID]
+		if cur == entry {
+			cur.permissionOptions = nil
+			cur.permissionCtxDone = nil
+			cur.permissionDone = nil
+		}
+		p.elicitationMu.Unlock()
+		close(closeOnce)
+	}()
+	p.logElicitation("permission_bind", sessionKey, callID)
+
+	select {
+	case res := <-entry.waiter:
+		answer := res.answers["q_0"]
+		for _, opt := range options {
+			if opt.Name == answer && (opt.Kind == acpsdk.PermissionOptionKindAllowOnce || opt.Kind == acpsdk.PermissionOptionKindAllowAlways) {
+				return acpsdk.RequestPermissionResponse{Outcome: acpsdk.RequestPermissionOutcome{Selected: &acpsdk.RequestPermissionOutcomeSelected{OptionId: opt.OptionId, Outcome: "selected"}}}
+			}
+		}
+		p.logElicitation("permission_unmatched", sessionKey, callID, "answer=", answer)
+		return cancelled
+	case <-ctx.Done():
+		p.logElicitation("permission_context_done", sessionKey, callID)
+		return cancelled
+	}
+}
+
 // AnswerElicitation 把前端提交的答案编码成 elicitation content，投递给挂起的提问。
 func (p *Process) AnswerElicitation(ctx context.Context, callID string, answers map[string]string) error {
 	callID = strings.TrimSpace(callID)
@@ -219,11 +279,14 @@ func (p *Process) AnswerElicitation(ctx context.Context, callID string, answers 
 	}
 	p.elicitationMu.Unlock()
 	if !ok {
+		// CUSTOM(G-ZJ): permission 绑定期间条目被 waitPermissionAskUser
+		// 的 defer 影子引用持有者仍在表里等 waiter —— 删表条目后 waiter
+		// 仍可达，答案能送达正在挂起的 permission handler。
 		return fmt.Errorf("question is not pending: %s", callID)
 	}
 
 	select {
-	case entry.waiter <- elicitationResult{content: elicitationContent(entry.questions, normalized)}:
+	case entry.waiter <- elicitationResult{content: elicitationContent(entry.questions, normalized), answers: normalized}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

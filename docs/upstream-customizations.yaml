@@ -24110,3 +24110,23 @@ groups:
       - 'server/internal/api/http_task_list_root_error_test.go:TestTaskListRootNotFoundIs404WithAccountHints'
       - 'server/internal/api/http_task_list_root_error_test.go:TestTaskListInvalidLimitStays400'
       - 'docs/plans/2026-12-15-task-list-root-error-diagnostics.md:G-ZI'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZJ
+    title: "Antigravity ask_question 渲染成可答的提问卡并经 permission 通道回答案"
+    kind: fix
+    symptom: "agy 1.5.30 的 ask_question 以纯文本「你希望… - [1] …」挤在正文里，没有可点选/可提交的提问卡，用户无法结构化回答（2026-12-15 截图）。根因：agy 的 rawInput 是 options 字符串数组 + is_multi_select，与适配器只认的 {label,description}+multi_select 不符，未被重标 ask_user；且 agy 没有 elicitation 通道，提问走 session/request_permission 挂起，MindFS 的 permission handler 自动选第一个 allow_once，根本没等用户。"
+    why: "acpAskUserQuestions 放宽认纯字符串选项与 is_multi_select；RequestPermission 对 antigravity 的提问绑回 pending 表挂起等卡片答案，答案按 label 匹配 permission option 的 name 选中对应 optionId；未绑定的提问直接 cancel 让 agy 收尾。合上游若丢了，agy 提问回落纯文本平铺且被自动放行第一个选项，等于替用户乱答。agy 的答案载体是 permission optionId，不是 elicitation content（实测：应答 selected+optionId 后 agy 以 end_turn 收尾）。注意 pending 条目在 permission 挂起期间由 handler 持有，AnswerElicitation 删表条目后仍能经 waiter 送达，这条链不能改回「删了表就找不到」。"
+    files:
+      - server/internal/agent/acp/elicitation.go
+      - server/internal/agent/acp/elicitation_questions.go
+      - server/internal/agent/acp/process_client.go
+    tests:
+      - server/internal/agent/acp/agy_ask_question_test.go
+      - server/internal/agent/acp/elicitation_test.go
+      - server/internal/agent/acp/session_event_test.go
+    anchors:
+      - 'server/internal/agent/acp/elicitation_questions.go:CUSTOM(G-ZJ)'
+      - 'server/internal/agent/acp/elicitation.go:CUSTOM(G-ZJ)'
+      - 'server/internal/agent/acp/process_client.go:CUSTOM(G-ZJ)'

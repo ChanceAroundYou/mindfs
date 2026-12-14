@@ -70,6 +70,14 @@ func (c *mindfsClient) RequestPermission(ctx context.Context, params acp.Request
 			})
 		}
 	}
+	// CUSTOM(G-ZJ): antigravity 的 ask_question 用 request_permission 挂起等答案，
+	// 不是普通工具的 allow/reject。先把这类提问绑回 pending 表挂起等用户在卡片上作答，
+	// 未绑定的（比如 unknown call）直接取消，让 agy 收尾而不是自动选第一个选项。
+	if c.proc != nil && c.proc.agentName == "antigravity" {
+		if questions := acpAskUserQuestions(params.ToolCall.RawInput); len(questions) > 0 {
+			return c.proc.waitPermissionAskUser(ctx, string(params.ToolCall.ToolCallId), params.Options), nil
+		}
+	}
 	// TODO: Forward to frontend for user approval
 	// For now, auto-approve with first allow option
 	for _, opt := range params.Options {
