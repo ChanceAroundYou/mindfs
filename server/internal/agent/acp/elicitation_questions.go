@@ -33,6 +33,14 @@ func acpAskUserQuestions(rawInput any) []elicitationQuestion {
 		var options []string
 		if rawOptions, ok := item["options"].([]any); ok {
 			for _, rawOption := range rawOptions {
+				// CUSTOM(G-ZJ): agy 的 ask_question 把选项写成纯字符串（实测 1.5.30 流），
+				// dsh 写成 {label, description} 对象。两种都认，只留 label。
+				if label, ok := rawOption.(string); ok {
+					if strings.TrimSpace(label) != "" {
+						options = append(options, strings.TrimSpace(label))
+					}
+					continue
+				}
 				option, ok := rawOption.(map[string]any)
 				if !ok {
 					continue
@@ -44,7 +52,11 @@ func acpAskUserQuestions(rawInput any) []elicitationQuestion {
 				options = append(options, label)
 			}
 		}
+		// CUSTOM(G-ZJ): dsh 用 multi_select，agy 用 is_multi_select，任一为 true 即多选。
 		multiSelect, _ := item["multi_select"].(bool)
+		if !multiSelect {
+			multiSelect, _ = item["is_multi_select"].(bool)
+		}
 		questions = append(questions, elicitationQuestion{
 			ID:          strings.TrimSpace(id),
 			Question:    strings.TrimSpace(question),
