@@ -26,7 +26,17 @@ type StreamHub struct {
 	completions *completionRing
 	// turnWaiters 是按 request_id 索引的回合等答单元（见 stream_hub_turns.go）。
 	turnWaiters map[string]*turnWaitEntry
+	// closedAskCalls 是按 session 记录的「已收口 ask_user call ID」集合（见
+	// MarkSessionAwaiting）。它与 pending 条目解耦：条目在回合收尾时会被删除，但已收口
+	// 的 call 仍要记住 —— 否则迟到/重复的 created 事件会把历史 complete 重新点亮。
+	// 每会话上限 closedAskCallsPerSession，全局上限 closedAskCallSessions 防无界增长。
+	closedAskCalls map[string]map[string]struct{}
 }
+
+const (
+	closedAskCallsPerSession = 64
+	closedAskCallSessions    = 4096
+)
 
 // turnWaitTTL 是终态结果在内存里保留的时长：快回合可能在调用方开始轮询前就已
 // 结束，保留窗口让迟到的 waiter 仍能命中结果。
@@ -42,6 +52,7 @@ func NewStreamHub() *StreamHub {
 		replayStates:    make(map[string]*ClientReplayState),
 		completions:     newCompletionRing(),
 		turnWaiters:     make(map[string]*turnWaitEntry),
+		closedAskCalls:  make(map[string]map[string]struct{}),
 	}
 }
 

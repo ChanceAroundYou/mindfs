@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -78,6 +79,7 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 	state.StreamActive = false
 	// 新的一轮开始了 ⇒ 上一轮的「等你回答」到此为止（用户已经在输入框回了，或者
 	// 卡片回答走了 ws 那条清位）。不清的话本轮 done 时会退化成"又一条在等回答"。
+	h.markAskCallClosedLocked(sessionKey, state.AwaitingCallID)
 	state.AwaitingAnswer = false
 	state.AwaitingCallID = ""
 	state.User = &PendingUserMessage{
@@ -142,10 +144,16 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 	if blank(sessionKey) {
 		return
 	}
+	callID = strings.TrimSpace(callID)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state := h.pendingSessions[sessionKey]
 	if awaiting {
+		// 已收口的提问：迟到/重复的 created 事件不得重新点亮（历史 complete 不复活）。
+		if callID != "" && h.isClosedAskCallLocked(sessionKey, callID) {
+			log.Printf("[stream] ask.await.revive_ignored session=%s call=%s", sessionKey, callID)
+			return
+		}
+		state := h.pendingSessions[sessionKey]
 		if state == nil {
 			// 提问事件理论上总在某一轮的 pending 条目里到达（回合先置 pending 才有
 			// stream），这里仍然兜一手：条目缺失时自建，RootID 留空即不进
@@ -155,11 +163,25 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 			state.UpdatedAt = time.Now().UTC()
 		}
 		state.AwaitingAnswer = true
-		state.AwaitingCallID = strings.TrimSpace(callID)
+		state.AwaitingCallID = callID
 		return
 	}
+	state := h.pendingSessions[sessionKey]
 	if state == nil {
+		// 条目已随回合收尾删除，但这次 callID 收口仍要记住，防止随后迟到的 created 复活。
+		h.markAskCallClosedLocked(sessionKey, callID)
 		return
+	}
+	// 先记下当前正在等的提问已收口（空 ID 由 helper 忽略）。
+	h.markAskCallClosedLocked(sessionKey, state.AwaitingCallID)
+	if callID != "" {
+		h.markAskCallClosedLocked(sessionKey, callID)
+		// 错 ID / 历史终态：这条终态属于另一条提问，不能清掉当前正在等的那条。
+		if state.AwaitingCallID != "" && state.AwaitingCallID != callID {
+			log.Printf("[stream] ask.close.wrong_id session=%s live=%s got=%s",
+				sessionKey, state.AwaitingCallID, callID)
+			return
+		}
 	}
 	state.AwaitingAnswer = false
 	state.AwaitingCallID = ""
@@ -169,6 +191,36 @@ func (h *StreamHub) MarkSessionAwaiting(rootID, sessionKey, callID string, await
 		delete(h.pendingSessions, sessionKey)
 		h.clearReplayStatesForSessionLocked(sessionKey)
 	}
+}
+
+// markAskCallClosedLocked 把 callID 记入「已收口」集合（调用方须持 h.mu）。空 ID 忽略。
+// 每会话与全局都有上限：极端长会话/海量会话时整体重置，只损失远古 call 的复活保护。
+func (h *StreamHub) markAskCallClosedLocked(sessionKey, callID string) {
+	if callID == "" {
+		return
+	}
+	set := h.closedAskCalls[sessionKey]
+	if set == nil {
+		if len(h.closedAskCalls) >= closedAskCallSessions {
+			h.closedAskCalls = make(map[string]map[string]struct{})
+		}
+		set = make(map[string]struct{})
+		h.closedAskCalls[sessionKey] = set
+	}
+	if len(set) >= closedAskCallsPerSession {
+		set = make(map[string]struct{})
+		h.closedAskCalls[sessionKey] = set
+	}
+	set[callID] = struct{}{}
+}
+
+func (h *StreamHub) isClosedAskCallLocked(sessionKey, callID string) bool {
+	set := h.closedAskCalls[sessionKey]
+	if set == nil || callID == "" {
+		return false
+	}
+	_, ok := set[callID]
+	return ok
 }
 
 // AwaitingAnswer 报告这条会话是否在等用户回答（前端空心灯的唯一读数）。
@@ -209,6 +261,7 @@ func (h *StreamHub) SetPendingReply(rootID, sessionKey, sessionTitle string, min
 	// 客户端提醒都靠这一位决定「静默完成」。
 	state.SubSession = true
 	// 同 setPendingUserAt：新回合开始即终结上一轮的"等回答"。
+	h.markAskCallClosedLocked(sessionKey, state.AwaitingCallID)
 	state.AwaitingAnswer = false
 	state.AwaitingCallID = ""
 	if state.UpdatedAt.IsZero() {

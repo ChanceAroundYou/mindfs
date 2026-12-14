@@ -18685,7 +18685,7 @@ groups:
       - server/internal/api/ws_session_turn_watchdog_test.go
       - web/tests/session-viewer-ask-active.test.mjs
     anchors:
-      - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() {'
+      - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() && (stillWaiting == nil || stillWaiting()) {'
       - 'server/internal/api/ws_turn_tracker.go:waitingForUser bool'
       - 'server/internal/api/ws_session_message.go:noteAskUserForIdleWatch(updateTracker, update)'
       - 'web/src/components/session/sessionViewerAskUser.ts:findActiveAskUserCallId(timeline: TimelineItem[]): string'
@@ -22927,7 +22927,7 @@ groups:
       - server/internal/agent/claude/session_cancel_stalled_test.go
     anchors:
       - 'server/internal/agent/claude/session.go:s.armCancelWatchdog(s.currentTurnWaiter())'
-      - 'server/internal/agent/claude/session_turn.go:func (s *session) forceCompleteStalledTurn(waiter chan error) {'
+      - 'server/internal/agent/claude/session_turn.go:func (s *session) forceCompleteStalledTurn(waiter chan error, outcome string) {'
       - 'server/internal/agent/claude/session_cancel_stalled_test.go:func TestCancelStalledTurnConvergesWithoutResult(t *testing.T) {'
 
   - id: G-XR
@@ -23997,3 +23997,40 @@ groups:
       - 'cli/cmd/desktop_webview_windows.go:func drainDesktopThreadMessages() {'
       - 'cli/cmd/desktop_windows.go:func (s *desktopShellState) attachWebView(wv webview2.WebView) uint64 {'
       - 'cli/cmd/desktop_watchdog.go:func watchWebViewTicks(probe func() bool'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZF
+    title: 长驻 Claude 会话的可靠回合收口（turn/generation/AskUser 生命周期解耦）
+    kind: fix
+    symptom: '后台 task-notification 收尾 result 被忽略时回合永不收口：灯一直亮、停止无效；
+      提问卡的 awaiting 不按 call ID 关联，错 ID 终态会误清活提问、已收口卡可能被迟到事件复活；
+      空闲看门狗的 WaitingForUser 可无限豁免（答已提交、tool terminal 丢失时故障永不收敛）。'
+    why: '必须保留：久驻 Claude CLI 会话里后台通知 result 混在回合流中，origin 与内容判据双 miss 时
+      不能永久 ignored。ignored result 给当前 generation 的 waiter 武装有限窗口，真实进展续窗、
+      反复 ignored 不续、无挂起提问/工具时经既有 forceCompleteStalledTurn 收口（outcome=
+      unknown_result_terminal），把“永久 ignored”收敛成“有限窗口后收口”。
+      AskUser 必须按 call ID 关联：重复答案不覆盖、终态后迟到 answer 不复活、取消/重启清态；
+      hub 的 awaiting 错 ID 终态不清活提问。看门狗只豁免“hub 仍确认在等答案”的正常等待，
+      答已提交（hub 已清）后不再豁免，超时走既有取消收口。合上游若丢掉这组，上述三种永久
+      滞收会原样复发。'
+    files:
+      - server/internal/agent/claude/session.go
+      - server/internal/agent/claude/session_turn.go
+      - server/internal/agent/claude/session_message_loop.go
+      - server/internal/agent/claude/session_tool_pending.go
+      - server/internal/api/stream_hub.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/ws_session_turn_watchdog.go
+      - server/internal/api/ws_session_message.go
+    tests:
+      - server/internal/agent/claude/session_unknown_result_converge_test.go
+      - server/internal/agent/claude/session_ask_lifecycle_test.go
+      - server/internal/api/stream_hub_awaiting_callid_test.go
+      - server/internal/api/ws_session_turn_watchdog_test.go
+    anchors:
+      - 'server/internal/agent/claude/session_message_loop.go:s.armUnknownResultConvergence(s.currentTurnWaiter())'
+      - 'server/internal/agent/claude/session_turn.go:func (s *session) unknownResultFire(waiter chan error) {'
+      - 'server/internal/api/stream_hub_pending.go:if state.AwaitingCallID != "" && state.AwaitingCallID != callID {'
+      - 'server/internal/api/ws_session_turn_watchdog.go:if tracker.WaitingForUser() && (stillWaiting == nil || stillWaiting()) {'
+  # ── 本次任务组结束 ───────────────────────────────────────────────────

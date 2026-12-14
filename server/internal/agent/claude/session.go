@@ -65,6 +65,20 @@ type session struct {
 	turns           []chan error
 	turnInterrupted bool
 
+	// turnGen 是本地回合/generation 关联计数器：每次 enqueueTurn 单调 +1。无法关联到
+	// 当前 generation 的 result 不能永久 ignored —— 由 unknownTimer 在有限窗口后经既有
+	// 取消收口状态机兜底收口（见 session_turn.go 的 armUnknownResultConvergence）。
+	// 以下字段均由 turnMu 保护。
+	turnGen             uint64
+	unknownTimer        *time.Timer
+	unknownTimerWaiter  chan error
+	unknownTimerGen     uint64
+	unknownLastActivity time.Time
+	// unknownConvergeGrace 是测试用覆盖；0 表示用包级默认 unknownResultConvergeGrace。
+	// unknownGrace 是本次武装实际使用的窗口（真实运行读它，避免与测试共享包级变量竞态）。
+	unknownConvergeGrace time.Duration
+	unknownGrace         time.Duration
+
 	closeOnce sync.Once
 	turn      types.TurnCanceler
 
@@ -200,6 +214,15 @@ func (s *session) ContextWindow(_ context.Context) (types.ContextWindow, error) 
 // result（G-XD 路径收口），兜底不会触发；只有 CLI 空闲、interrupt 为 no-op 时才
 // 等满该窗口再强制收口（G-XL 停滞子情形）。
 var cancelConvergeTimeout = 8 * time.Second
+
+// unknownResultConvergeGrace 是「无法关联到当前 generation 的 result」的兜底收口窗口。
+//
+// 后台 task-notification 收尾 result 的 origin 常常是 task-notification、内容又可能与已
+// 流出正文对不上，会落入 result.ignored（G-KG/G-XR）。健康回合里它只是中途插入的通知，
+// 助手仍在产出 —— delta/工具/进度会重置本窗口；只有当它其实是这一代的收尾、此后彻底静默
+// 且无挂起工具/提问时，才在窗口耗尽后经既有取消收口状态机强制收口，把「永久 ignored」
+// 收敛成「有限窗口后收口」。窗口取得比 cancelConvergeTimeout 宽，避免误杀长静默工具调用。
+var unknownResultConvergeGrace = 2 * time.Minute
 
 // InterruptBackgroundTurn 停掉「没有登记回合」的 CLI 自发代次（task-notification /
 // 后台子代理回执 / 自动压缩后的续跑）。

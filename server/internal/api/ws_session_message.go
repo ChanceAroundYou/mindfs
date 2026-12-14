@@ -331,9 +331,13 @@ func (h *WSHandler) runSessionMessage(job sessionMessageJob) {
 
 	// 回合空闲看门狗：Prompt 没有死线，卡住的回合会让「运行中」一直亮。
 	// 连续空闲超过阈值就取消回合 ctx，走既有的取消收尾路径。
+	// stillWaiting 以 hub 的会话级 awaiting 为权威读数：只有真在等用户回答才豁免空闲计时。
+	stillWaiting := func() bool {
+		return h.AppContext.GetSessionStreamHub().AwaitingAnswer(key)
+	}
 	watchdogDone := make(chan struct{})
 	go watchSessionTurnIdle(msgCtx, cancel, updateTracker,
-		sessionTurnIdleTimeout, sessionTurnIdlePoll, rootID, key, requestID, watchdogDone)
+		sessionTurnIdleTimeout, sessionTurnIdlePoll, rootID, key, requestID, watchdogDone, stillWaiting)
 	defer close(watchdogDone)
 
 	err := uc.SendMessage(msgCtx, usecase.SendMessageInput{

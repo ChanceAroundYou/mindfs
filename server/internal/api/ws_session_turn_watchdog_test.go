@@ -20,7 +20,7 @@ func TestSessionTurnWatchdogCancelsStalledTurn(t *testing.T) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
-		watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done)
+		watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, nil)
 		close(finished)
 	}()
 	select {
@@ -36,7 +36,7 @@ func TestSessionTurnWatchdogKeepsActiveTurn(t *testing.T) {
 	defer cancel()
 	tracker := newTurnUpdateTracker()
 	done := make(chan struct{})
-	go watchSessionTurnIdle(ctx, cancel, tracker, 200*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done)
+	go watchSessionTurnIdle(ctx, cancel, tracker, 200*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, nil)
 
 	// 持续有更新：每次都在阈值内刷新 lastActivity。
 	for i := 0; i < 20; i++ {
@@ -59,7 +59,7 @@ func TestSessionTurnWatchdogStopsWhenTurnEnds(t *testing.T) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
-		watchSessionTurnIdle(ctx, cancel, tracker, time.Hour, 5*time.Millisecond, "root", "key", "req", done)
+		watchSessionTurnIdle(ctx, cancel, tracker, time.Hour, 5*time.Millisecond, "root", "key", "req", done, nil)
 		close(finished)
 	}()
 	close(done)
@@ -83,7 +83,7 @@ func TestSessionTurnWatchdogDoesNotCancelWhileAskWaiting(t *testing.T) {
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
-		watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done)
+		watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, nil)
 		close(finished)
 	}()
 
@@ -100,6 +100,52 @@ func TestSessionTurnWatchdogDoesNotCancelWhileAskWaiting(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Fatal("ask 等待期间不得被取消")
+	}
+}
+
+// 需求 4：只有「hub 仍认为在等答案」才豁免空闲计时。用户已提交答案（hub 已清
+// awaiting）、但 tool terminal 丢失导致 tracker 仍停在 waiting 时，不得无限豁免；
+// 超时即走既有取消收口 —— 故障收敛不被「正常等待」的豁免永久阻塞。
+func TestSessionTurnWatchdogConvergesWhenAnswerAlreadySubmitted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tracker := newTurnUpdateTracker()
+	tracker.SetWaitingForUser(true) // tracker 仍停留在等待
+	notWaiting := func() bool { return false } // 但 hub 已清 awaiting（答案已提交）
+	done := make(chan struct{})
+	go watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, notWaiting)
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("答案已提交但 tool terminal 丢失时，看门狗被无限豁免、故障永不收敛")
+	}
+}
+
+// 对照：tracker 等待且 hub 也确认真在等答案时，仍必须豁免（正常等待不误杀）。
+func TestSessionTurnWatchdogExemptsWhenHubStillAwaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tracker := newTurnUpdateTracker()
+	tracker.SetWaitingForUser(true)
+	stillWaiting := func() bool { return true }
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, stillWaiting)
+		close(finished)
+	}()
+
+	select {
+	case <-ctx.Done():
+		t.Fatal("hub 仍确认在等答案时，看门狗不得取消回合")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(done)
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("回合收尾后看门狗没有退出")
 	}
 }
 

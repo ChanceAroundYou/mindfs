@@ -33,6 +33,14 @@ func (s *session) hasPendingToolCall(callID string) bool {
 	return ok
 }
 
+// hasAnyPendingToolCall 报告是否还有未收口的工具调用。未知-result 兜底收口据此把
+// 「工具在途」判为合法等待，避免把长静默工具误收口。
+func (s *session) hasAnyPendingToolCall() bool {
+	s.pendingToolMu.Lock()
+	defer s.pendingToolMu.Unlock()
+	return len(s.pendingToolCalls) > 0
+}
+
 func (s *session) cancelPendingToolCall(callID, reason string) (types.ToolCall, bool) {
 	callID = strings.TrimSpace(callID)
 	if callID == "" {

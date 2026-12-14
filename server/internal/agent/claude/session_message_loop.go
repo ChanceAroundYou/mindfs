@@ -41,6 +41,18 @@ func (s *session) consumeMessages() {
 func (s *session) dispatchMessage(msg claudeagent.Message) {
 	raw, _ := json.Marshal(msg)
 	s.updateSessionID(msg)
+	// 助手真实进展顺延「未知-result 兜底收口」窗口。后台任务族与 result 本身不算这一代
+	// 的进展 —— 尤其被忽略的后台收尾 result 不能用于无限续命。
+	switch msg.(type) {
+	case claudeagent.ResultMessage,
+		claudeagent.TaskNotificationMessage,
+		claudeagent.TaskProgressMessage,
+		claudeagent.TaskUpdatedMessage,
+		claudeagent.TaskStartedMessage,
+		claudeagent.SubagentResultMessage:
+	default:
+		s.touchTurnActivity()
+	}
 
 	switch m := msg.(type) {
 	case claudeagent.PartialAssistantMessage:
@@ -185,6 +197,10 @@ func (s *session) handleResultMessage(msg claudeagent.ResultMessage, raw []byte)
 			// 实测 987/1103 条 result 的 origin 在日志里根本看不到。
 			log.Printf("[agent/claude] result.ignored session=%s origin=%q subtype=%q result_len=%d",
 				s.sessionKey, origin, msg.Subtype, len(msg.Result))
+			// 不能永久 ignored：为当前 generation 的 waiter 武装有限兜底收口。健康回合里
+			// 助手随后继续产出会顺延窗口；只有当这条 result 其实是这一代的收尾、此后彻底
+			// 静默且无在途工具/提问时，兜底才会经取消收口状态机把它收掉。
+			s.armUnknownResultConvergence(s.currentTurnWaiter())
 			return
 		}
 	}

@@ -52,6 +52,7 @@ func (s *session) SendMessage(ctx context.Context, content string) error {
 func (s *session) enqueueTurn(waiter chan error) {
 	s.turnMu.Lock()
 	s.turns = append(s.turns, waiter)
+	s.turnGen++
 	s.turnMu.Unlock()
 }
 
@@ -75,6 +76,9 @@ func (s *session) dequeueTurn(waiter chan error) {
 			continue
 		}
 		s.turns = append(s.turns[:i], s.turns[i+1:]...)
+		if s.unknownTimerWaiter == waiter {
+			s.disarmUnknownTimerLocked()
+		}
 		if len(s.turns) == 0 {
 			s.turnInterrupted = false
 		}
@@ -86,12 +90,16 @@ func (s *session) completeTurn(err error) {
 	s.turnMu.Lock()
 	interrupted := s.consumeTurnInterruptedLocked()
 	if len(s.turns) == 0 {
+		s.disarmUnknownTimerLocked()
 		s.turnMu.Unlock()
 		s.turnText.reset()
 		return
 	}
 	waiter := s.turns[0]
 	s.turns = s.turns[1:]
+	if s.unknownTimerWaiter == waiter {
+		s.disarmUnknownTimerLocked()
+	}
 	s.turnMu.Unlock()
 	s.turnText.reset()
 
@@ -106,6 +114,7 @@ func (s *session) failPendingTurns(err error) {
 	pending := s.turns
 	s.turns = nil
 	s.turnInterrupted = false
+	s.disarmUnknownTimerLocked()
 	s.turnMu.Unlock()
 	for _, ch := range pending {
 		ch <- err
@@ -244,11 +253,14 @@ func (s *session) armCancelWatchdog(waiter chan error) {
 		return
 	}
 	time.AfterFunc(cancelConvergeTimeout, func() {
-		s.forceCompleteStalledTurn(waiter)
+		s.forceCompleteStalledTurn(waiter, "watchdog_no_result")
 	})
 }
 
-func (s *session) forceCompleteStalledTurn(waiter chan error) {
+// forceCompleteStalledTurn 是共享的「强制收口」终态：显式移除指定 waiter，避免与任何
+// 收口路径竞争时误收别的回合。调用方负责先把 turnInterrupted 置位（显式取消经
+// markTurnInterrupted，未知-result 兜底在定时器里置位）。outcome 只用于日志判别。
+func (s *session) forceCompleteStalledTurn(waiter chan error, outcome string) {
 	s.turnMu.Lock()
 	if !s.turnInterrupted {
 		// 取消标志已被 result / 其他取消路径消费：这一轮已经按正常路径收口过，
@@ -268,10 +280,112 @@ func (s *session) forceCompleteStalledTurn(waiter chan error) {
 		return
 	}
 	s.turns = append(s.turns[:idx], s.turns[idx+1:]...)
+	if s.unknownTimerWaiter == waiter {
+		s.disarmUnknownTimerLocked()
+	}
 	if len(s.turns) == 0 {
 		s.turnInterrupted = false
 	}
 	s.turnMu.Unlock()
-	log.Printf("[agent/claude] turn.cancel_converged session=%s outcome=watchdog_no_result", s.sessionKey)
+	log.Printf("[agent/claude] turn.cancel_converged session=%s outcome=%s", s.sessionKey, outcome)
 	waiter <- errors.New("turn canceled")
+}
+
+// disarmUnknownTimerLocked 停掉未知-result 兜底定时器（调用方须持 turnMu）。
+func (s *session) disarmUnknownTimerLocked() {
+	if s.unknownTimer != nil {
+		s.unknownTimer.Stop()
+	}
+	s.unknownTimer = nil
+	s.unknownTimerWaiter = nil
+	s.unknownTimerGen = 0
+}
+
+// armUnknownResultConvergence 为「无法关联到当前 generation 的 result」武装有限兜底收口。
+//
+// 只在 result 落入 result.ignored 时调用：此时既不是边界 result、内容判据也没命中，当前
+// 回合的 waiter 仍在队首。此后若助手继续产出（touchTurnActivity 顺延窗口）或仍有挂起工具/
+// 提问，定时器不会收口；只有彻底静默且无在途工作时，才判定为「这一代已被忽略的收尾」，
+// 经取消收口状态机把 waiter 收掉 —— 把「永久 ignored」收敛成「有限窗口后收口」。
+//
+// 同一回合反复到达的 ignored result 不重复武装、也不顺延窗口 —— 后台通知不能无限续命。
+func (s *session) armUnknownResultConvergence(waiter chan error) {
+	if waiter == nil {
+		return
+	}
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	if s.turnInterrupted {
+		return // 已武装取消：收口归 CancelCurrentTurn / armCancelWatchdog
+	}
+	if s.unknownTimer != nil && s.unknownTimerWaiter == waiter {
+		return // 本回合已武装
+	}
+	s.disarmUnknownTimerLocked()
+	s.unknownTimerWaiter = waiter
+	s.unknownTimerGen = s.turnGen
+	s.unknownLastActivity = time.Now()
+	grace := unknownResultConvergeGrace
+	if s.unknownConvergeGrace > 0 {
+		grace = s.unknownConvergeGrace
+	}
+	s.unknownGrace = grace
+	s.unknownTimer = time.AfterFunc(grace, func() { s.unknownResultFire(waiter) })
+	log.Printf("[agent/claude] turn.unknown_result_armed session=%s gen=%d grace=%s", s.sessionKey, s.turnGen, grace)
+}
+
+// touchTurnActivity 记录一次助手真实进展（正文/工具/进度），顺延兜底收口窗口。
+// 后台通知 result 不调用它 —— 它们不属于当前 generation 的进展，不能用来续命。
+func (s *session) touchTurnActivity() {
+	s.turnMu.Lock()
+	s.unknownLastActivity = time.Now()
+	if s.unknownTimer != nil {
+		grace := s.unknownGrace
+		if grace <= 0 {
+			grace = unknownResultConvergeGrace
+		}
+		s.unknownTimer.Reset(grace)
+	}
+	s.turnMu.Unlock()
+}
+
+// unknownResultFire 是兜底定时器回调：只有在目标 waiter 仍待收口、未武装取消、无挂起
+// 工具/提问、且自上次真实进展起静默满一个窗口时，才判定为「被忽略的收尾 result」并强制收口。
+func (s *session) unknownResultFire(waiter chan error) {
+	// 先读各自带锁的「是否仍在合法等待」，避免在 turnMu 下嵌套其它锁。
+	legitWait := s.HasPendingQuestion() || s.hasAnyPendingToolCall()
+
+	s.turnMu.Lock()
+	idx := -1
+	for i, w := range s.turns {
+		if w == waiter {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || s.turnInterrupted {
+		s.disarmUnknownTimerLocked()
+		s.turnMu.Unlock()
+		return
+	}
+	if legitWait || time.Since(s.unknownLastActivity) < s.unknownGrace {
+		// 合法等待（提问/工具在途）或窗口内还有进展：顺延再观察。
+		s.unknownLastActivity = time.Now()
+		if s.unknownTimer != nil {
+			grace := s.unknownGrace
+			if grace <= 0 {
+				grace = unknownResultConvergeGrace
+			}
+			s.unknownTimer.Reset(grace)
+		}
+		s.turnMu.Unlock()
+		return
+	}
+	gen := s.unknownTimerGen
+	s.disarmUnknownTimerLocked()
+	// 复用取消收口状态机：置武装后由共享的 forceCompleteStalledTurn 收掉这个 waiter。
+	s.turnInterrupted = true
+	s.turnMu.Unlock()
+	log.Printf("[agent/claude] turn.cancel_converged session=%s gen=%d outcome=unknown_result_terminal", s.sessionKey, gen)
+	s.forceCompleteStalledTurn(waiter, "unknown_result_terminal")
 }
