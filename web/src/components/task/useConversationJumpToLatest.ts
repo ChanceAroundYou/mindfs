@@ -53,6 +53,11 @@ export function useConversationJumpToLatest(
     };
 
     scroller.addEventListener("scroll", update, { passive: true });
+    // The scroller's own box is fixed while its scrollable content grows. Observe the
+    // anchor's content wrapper, whose box tracks that growth, then recompute the distance.
+    const resizeObserver = new ResizeObserver(update);
+    resizeObserver.observe(anchor.parentElement ?? scroller);
+    resizeObserver.observe(scroller);
     scroller.addEventListener("wheel", onWheel, { passive: true });
     scroller.addEventListener("touchmove", cancelScroll, { passive: true });
     scroller.addEventListener("keydown", onKeyDown);
@@ -63,6 +68,7 @@ export function useConversationJumpToLatest(
       cancelRef.current = null;
       scrollerRef.current = null;
       scroller.removeEventListener("scroll", update);
+      resizeObserver.disconnect();
       scroller.removeEventListener("wheel", onWheel);
       scroller.removeEventListener("touchmove", cancelScroll);
       scroller.removeEventListener("keydown", onKeyDown);
