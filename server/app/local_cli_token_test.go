@@ -8,34 +8,17 @@ import (
 	"mindfs/server/internal/testutil"
 )
 
-func TestLocalCLITokenStoreKeepsTokensByAddress(t *testing.T) {
+// G-ZK batch 6：rotating local CLI token 已删除；端点文件只保留发现元数据
+// （addr/prefix/node/tls），Token 恒空，旧 tokens 条目在 Ensure 时清除。
+
+func TestLocalCLIEndpointKeepsTLSByAddress(t *testing.T) {
 	setTestConfigHome(t, t.TempDir())
 
-	first, err := EnsureLocalCLIToken("127.0.0.1:7331", true)
-	if err != nil {
+	if _, err := EnsureLocalCLIToken("127.0.0.1:7331", true); err != nil {
 		t.Fatalf("EnsureLocalCLIToken first: %v", err)
 	}
-	second, err := EnsureLocalCLIToken("127.0.0.1:9000", false)
-	if err != nil {
+	if _, err := EnsureLocalCLIToken("127.0.0.1:9000", false); err != nil {
 		t.Fatalf("EnsureLocalCLIToken second: %v", err)
-	}
-	if first == second {
-		t.Fatal("expected different tokens for different addresses")
-	}
-
-	gotFirst, err := ReadLocalCLIToken(":7331")
-	if err != nil {
-		t.Fatalf("ReadLocalCLIToken first: %v", err)
-	}
-	if gotFirst != first {
-		t.Fatalf("first token = %q, want %q", gotFirst, first)
-	}
-	gotSecond, err := ReadLocalCLIToken("127.0.0.1:9000")
-	if err != nil {
-		t.Fatalf("ReadLocalCLIToken second: %v", err)
-	}
-	if gotSecond != second {
-		t.Fatalf("second token = %q, want %q", gotSecond, second)
 	}
 	for addr, want := range map[string]bool{":7331": true, "127.0.0.1:9000": false} {
 		if got, err := ReadLocalCLITLS(addr); err != nil || got != want {
@@ -48,30 +31,24 @@ func TestLocalCLITokenStoreKeepsTokensByAddress(t *testing.T) {
 	if got, err := ReadLocalCLITLS(":7331"); err != nil || got {
 		t.Fatalf("TLS after HTTP restart = %v, %v", got, err)
 	}
+	if tok, err := ReadLocalCLIToken(":7331"); err != nil || tok != "" {
+		t.Fatalf("ReadLocalCLIToken = %q, %v; want empty (token removed)", tok, err)
+	}
 }
 
 func TestLocalCLIEndpointStoresPrefixAndNodeName(t *testing.T) {
 	setTestConfigHome(t, t.TempDir())
 
-	token, err := EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false)
-	if err != nil {
-		t.Fatalf("EnsureLocalCLIEndpoint: %v", err)
-	}
-	if token == "" {
-		t.Fatal("token should not be empty")
+	if tok, err := EnsureLocalCLIEndpoint("127.0.0.1:7331", "/mindfs", "home", false); err != nil || tok != "" {
+		t.Fatalf("EnsureLocalCLIEndpoint = %q, %v; want empty token slot", tok, err)
 	}
 
 	ep, err := ReadLocalCLIEndpoint(":7331")
 	if err != nil {
 		t.Fatalf("ReadLocalCLIEndpoint: %v", err)
 	}
-	if ep.Addr != "127.0.0.1:7331" || ep.Prefix != "/mindfs" || ep.NodeName != "home" || ep.Token != token || ep.TLS {
+	if ep.Addr != "127.0.0.1:7331" || ep.Prefix != "/mindfs" || ep.NodeName != "home" || ep.Token != "" || ep.TLS {
 		t.Fatalf("endpoint = %+v", ep)
-	}
-
-	// The token accessor keeps returning the same token for legacy callers.
-	if got, err := ReadLocalCLIToken(":7331"); err != nil || got != token {
-		t.Fatalf("ReadLocalCLIToken = %q, %v; want %q", got, err, token)
 	}
 }
 
@@ -87,12 +64,27 @@ func TestLocalCLITLSLegacyStore(t *testing.T) {
 	if got, err := ReadLocalCLITLS(":7331"); err != nil || got {
 		t.Fatalf("legacy TLS = %v, %v", got, err)
 	}
-	if token, err := ReadLocalCLIToken(":7331"); err != nil || token != "legacy" {
-		t.Fatalf("legacy token = %q, %v", token, err)
+	if token, err := ReadLocalCLIToken(":7331"); err != nil || token != "" {
+		t.Fatalf("legacy token = %q, %v; want empty (removed)", token, err)
+	}
+	// Ensure clears stale token material from legacy stores.
+	if _, err := EnsureLocalCLIToken(":7331", false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var store localCLITokenStore
+	if err := json.Unmarshal(raw, &store); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Tokens["127.0.0.1:7331"]; ok {
+		t.Fatal("legacy token entry must be cleared on ensure")
 	}
 }
 
-func TestLocalCLITokenStoreWritesSinglePrivateFile(t *testing.T) {
+func TestLocalCLIEndpointStoreWritesSinglePrivateFile(t *testing.T) {
 	configRoot := t.TempDir()
 	setTestConfigHome(t, configRoot)
 
@@ -118,8 +110,8 @@ func TestLocalCLITokenStoreWritesSinglePrivateFile(t *testing.T) {
 	if err := json.Unmarshal(raw, &store); err != nil {
 		t.Fatalf("unmarshal token store: %v", err)
 	}
-	if len(store.Tokens) != 1 {
-		t.Fatalf("token count = %d, want 1", len(store.Tokens))
+	if len(store.Tokens) != 0 {
+		t.Fatalf("token count = %d, want 0 (removed)", len(store.Tokens))
 	}
 }
 

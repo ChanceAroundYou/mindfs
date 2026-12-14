@@ -179,8 +179,8 @@ func TestCoreCommandsEndToEnd(t *testing.T) {
 	if !strings.Contains(stdout.String(), `"node_name":"home"`) {
 		t.Fatalf("whoami stdout=%q", stdout.String())
 	}
-	if gotCallerToken != "callertok" || gotCLIHeader != "localtok" || gotTTY != "" {
-		t.Fatalf("headers caller=%q cli=%q tty=%q", gotCallerToken, gotCLIHeader, gotTTY)
+	if gotCallerToken != "callertok" || gotCLIHeader != "" || gotTTY != "" {
+		t.Fatalf("headers caller=%q cli=%q tty=%q (local CLI token header removed)", gotCallerToken, gotCLIHeader, gotTTY)
 	}
 
 	stdout.Reset()

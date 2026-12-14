@@ -1,17 +1,12 @@
 package api
 
 import (
-	"crypto/subtle"
 	"net"
 	"net/http"
 	"strings"
 )
 
 func (h *HTTPHandler) isLocalCLIRequest(r *http.Request) bool {
-	token := strings.TrimSpace(h.LocalCLIToken)
-	if token == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(r.Header.Get(localCLIHeaderName))), []byte(token)) != 1 {
-		return false
-	}
 	if !isLocalCLIPath(r) {
 		return false
 	}

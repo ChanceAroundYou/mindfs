@@ -62,7 +62,6 @@ func TestLocalAgentGatewaySessionRoutesLocalAndRemote(t *testing.T) {
 
 	h := &HTTPHandler{
 		AppContext:      app,
-		LocalCLIToken:   "local-secret",
 		LocalListenAddr: "127.0.0.1:7331",
 		NodeName:        "home",
 		CallerRegistry:  agentgw.NewCallerRegistry(),
@@ -74,7 +73,6 @@ func TestLocalAgentGatewaySessionRoutesLocalAndRemote(t *testing.T) {
 	localReq := httptest.NewRequest(http.MethodGet, "/local/api/agent/sessions?root="+dir.ID, nil)
 	localReq.RemoteAddr = "127.0.0.1:50000"
 	localReq.Host = "127.0.0.1:7331"
-	localReq.Header.Set(localCLIHeaderName, "local-secret")
 	localRec := httptest.NewRecorder()
 	routes.ServeHTTP(localRec, localReq)
 	if localRec.Code != http.StatusOK {
@@ -88,7 +86,6 @@ func TestLocalAgentGatewaySessionRoutesLocalAndRemote(t *testing.T) {
 	remReq := httptest.NewRequest(http.MethodGet, "/local/api/agent/sessions?root="+dir.ID+"&node=fn", nil)
 	remReq.RemoteAddr = "127.0.0.1:50000"
 	remReq.Host = "127.0.0.1:7331"
-	remReq.Header.Set(localCLIHeaderName, "local-secret")
 	remRec := httptest.NewRecorder()
 	routes.ServeHTTP(remRec, remReq)
 	if remRec.Code != http.StatusOK {
@@ -169,7 +166,6 @@ func TestLocalAgentGatewaySessionsClampsWaitTimeoutAndDefaultsLocalRoot(t *testi
 	})
 	h := &HTTPHandler{
 		AppContext:      app,
-		LocalCLIToken:   "local-secret",
 		LocalListenAddr: "127.0.0.1:7331",
 		NodeID:          "node-home-id",
 		NodeName:        "home",
@@ -191,7 +187,6 @@ func TestLocalAgentGatewaySessionsClampsWaitTimeoutAndDefaultsLocalRoot(t *testi
 		}
 		req.RemoteAddr = "127.0.0.1:50000"
 		req.Host = "127.0.0.1:7331"
-		req.Header.Set(localCLIHeaderName, "local-secret")
 		req.Header.Set(callerTokenHeaderName, tok)
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, req)

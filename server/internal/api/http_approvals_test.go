@@ -61,7 +61,6 @@ func newApprovalTestHandler(t *testing.T) (*HTTPHandler, *agentgw.ApprovalStore,
 
 	h := &HTTPHandler{
 		Approvals:     store,
-		LocalCLIToken: "local-secret",
 		NodeName:      "home",
 	}
 	return h, store, target
@@ -92,7 +91,7 @@ func TestApprovalDecideRejectsAgentAndCLITokens(t *testing.T) {
 		want    int
 	}{
 		{"caller-token", map[string]string{callerTokenHeaderName: "tok"}, "", http.StatusForbidden},
-		{"local-cli-token", map[string]string{localCLIHeaderName: "local-secret"}, "", http.StatusForbidden},
+		{"local-write-header", map[string]string{localHeaderName: localHeaderValue}, "", http.StatusForbidden},
 		{"cross-site", map[string]string{"Sec-Fetch-Site": "cross-site"}, "", http.StatusForbidden},
 	}
 	for _, tc := range cases {

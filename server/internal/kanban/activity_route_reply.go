@@ -26,10 +26,22 @@ func (s *ActivityService) hideRouteActivity(ctx context.Context, state *routeApp
 	return nil
 }
 
-// routeEffectActivityID 给出运行期事件回合的确定活动 ID。用户留言保持既有语义：
-// 复用同步占位，或每次新起随机 ID 的活动。
+// routeEffectActivityID 给出运行期事件回合的确定活动 ID。用户留言的
+// say/reply 保持既有语义（同步占位或随机 ID）；launch 占位行走
+// routeLaunchEffectActivityID，两者不共用，避免 say 重放语义被改动。
 func routeEffectActivityID(decision *RouterDecision, action RouterAction) string {
 	if decision == nil || decision.TriggerKind == RouterTriggerUserMessage {
+		return ""
+	}
+	return routerEventEffectID(decision.ID, action.Seq)
+}
+
+// routeLaunchEffectActivityID 给启动动作（message_agent/run_workflow）
+// 的占位活动确定性 ID：用户留言与运行期事件同口径，按 (decision, seq)
+// 派生。G-ZK 批次 5：用户留言触发的启动也走 durable intent，重放时
+// 复用同一占位行而非新建第二行。
+func routeLaunchEffectActivityID(decision *RouterDecision, action RouterAction) string {
+	if decision == nil {
 		return ""
 	}
 	return routerEventEffectID(decision.ID, action.Seq)

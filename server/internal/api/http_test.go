@@ -100,11 +100,10 @@ func TestIsStandardReleaseVersion(t *testing.T) {
 	}
 }
 
-func TestIsLocalCLIRequestRequiresTokenLoopbackAndWhitelistedRoute(t *testing.T) {
-	handler := &HTTPHandler{LocalCLIToken: "secret-token"}
+func TestIsLocalCLIRequestRequiresLoopbackAndWhitelistedRoute(t *testing.T) {
+	handler := &HTTPHandler{}
 	req := httptest.NewRequest(http.MethodPost, "/api/dirs", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
-	req.Header.Set(localCLIHeaderName, "secret-token")
 
 	if !handler.isLocalCLIRequest(req) {
 		t.Fatal("expected local CLI request to be accepted")
@@ -112,10 +111,9 @@ func TestIsLocalCLIRequestRequiresTokenLoopbackAndWhitelistedRoute(t *testing.T)
 }
 
 func TestIsLocalCLIRequestRejectsNonWhitelistedRoute(t *testing.T) {
-	handler := &HTTPHandler{LocalCLIToken: "secret-token"}
+	handler := &HTTPHandler{}
 	req := httptest.NewRequest(http.MethodGet, "/api/tree", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
-	req.Header.Set(localCLIHeaderName, "secret-token")
 
 	if handler.isLocalCLIRequest(req) {
 		t.Fatal("expected non-whitelisted route to be rejected")
@@ -123,24 +121,12 @@ func TestIsLocalCLIRequestRejectsNonWhitelistedRoute(t *testing.T) {
 }
 
 func TestIsLocalCLIRequestRejectsRemoteAddress(t *testing.T) {
-	handler := &HTTPHandler{LocalCLIToken: "secret-token"}
+	handler := &HTTPHandler{}
 	req := httptest.NewRequest(http.MethodPost, "/api/dirs", nil)
 	req.RemoteAddr = "192.0.2.1:54321"
-	req.Header.Set(localCLIHeaderName, "secret-token")
 
 	if handler.isLocalCLIRequest(req) {
 		t.Fatal("expected remote address to be rejected")
-	}
-}
-
-func TestIsLocalCLIRequestRejectsInvalidToken(t *testing.T) {
-	handler := &HTTPHandler{LocalCLIToken: "secret-token"}
-	req := httptest.NewRequest(http.MethodPost, "/api/dirs", nil)
-	req.RemoteAddr = "127.0.0.1:54321"
-	req.Header.Set(localCLIHeaderName, "wrong-token")
-
-	if handler.isLocalCLIRequest(req) {
-		t.Fatal("expected invalid token to be rejected")
 	}
 }
 

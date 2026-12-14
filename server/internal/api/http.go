@@ -34,7 +34,6 @@ type HTTPHandler struct {
 	// StaticDir 仍是**安装目录**（本机自己那份构建），/api/control-sync/ui/* 只认它。
 	StaticDirProvider func() string
 	Version           string
-	LocalCLIToken     string
 	// NodeRole 决定这台机器提不提供控制面/前端。零值 "" 视为 RoleController
 	// —— 默认必须等于改造前的行为，否则升级不改配置就坏。
 	NodeRole nodeinfo.Role
@@ -144,7 +143,6 @@ const (
 	childSessionPageSize  = 20
 	childSessionMaxLimit  = 50
 	clientIDHeaderName    = "X-MindFS-Client-ID"
-	localCLIHeaderName    = "X-MindFS-Local-CLI-Token"
 )
 
 // maxUploadFileRequestBytes 是文件上传（/api/upload）整个请求体的上限。

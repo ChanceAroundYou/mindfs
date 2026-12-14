@@ -35,7 +35,7 @@ func newDispatchTestHandler(t *testing.T) *HTTPHandler {
 	svc := dispatchjob.NewService(dispatchjob.Options{
 		Registry: map[string]dispatch.Adapter{"fake": dispatchTestAdapter{}},
 	})
-	return &HTTPHandler{NodeName: "home", LocalCLIToken: "local-secret", DispatchJobs: svc}
+	return &HTTPHandler{NodeName: "home", DispatchJobs: svc}
 }
 
 // TestLocalDispatchSubmitReturnsImmediatelyThenPolls covers the async seam: the
@@ -50,7 +50,6 @@ func TestLocalDispatchSubmitReturnsImmediatelyThenPolls(t *testing.T) {
 	req.Host = "127.0.0.1:7331"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(localHeaderName, localHeaderValue)
-	req.Header.Set(localCLIHeaderName, "local-secret")
 	rec := httptest.NewRecorder()
 	h.handleLocalAgentDispatch(rec, req)
 
@@ -75,7 +74,6 @@ func TestLocalDispatchSubmitReturnsImmediatelyThenPolls(t *testing.T) {
 			"/local/api/agent/dispatch?node=local&job="+url.QueryEscape(id)+"&wait=50ms", nil)
 		preq.RemoteAddr = "127.0.0.1:54321"
 		preq.Host = "127.0.0.1:7331"
-		preq.Header.Set(localCLIHeaderName, "local-secret")
 		prec := httptest.NewRecorder()
 		h.handleLocalAgentDispatchPoll(prec, preq)
 
@@ -111,7 +109,6 @@ func TestLocalDispatchPollRequiresJob(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/local/api/agent/dispatch?node=local", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
 	req.Host = "127.0.0.1:7331"
-	req.Header.Set(localCLIHeaderName, "local-secret")
 	rec := httptest.NewRecorder()
 	h.handleLocalAgentDispatchPoll(rec, req)
 	if rec.Code != http.StatusBadRequest {

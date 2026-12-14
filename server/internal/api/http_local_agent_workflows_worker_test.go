@@ -37,7 +37,6 @@ func newWorkerGatewayFixture(t *testing.T) *workerGatewayFixture {
 	reg := agentgw.NewCallerRegistry()
 	h := &HTTPHandler{
 		AppContext:      &AppContext{Kanban: svc, WorkflowRelay: relay},
-		LocalCLIToken:   "cli-secret",
 		LocalListenAddr: "127.0.0.1:7433",
 		NodeName:        "pc-wsl",
 		NodeID:          "pc-wsl",
@@ -61,7 +60,6 @@ func (f *workerGatewayFixture) do(t *testing.T, method, target, token, body stri
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:50000"
 	req.Host = "127.0.0.1:7433"
-	req.Header.Set(localCLIHeaderName, "cli-secret")
 	req.Header.Set(localHeaderName, localHeaderValue)
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {

@@ -453,20 +453,15 @@ func (m *workspaceManager) emptyWorkspace() (*api.AppContext, error) {
 
 // NewHTTPHandler 为账户构建 HTTP handler（供 api.ScopedRouter 使用）。
 func (m *workspaceManager) NewHTTPHandler(ctx *api.AppContext, version string) *api.HTTPHandler {
-	staticDir, staticDirProvider, cliToken, role := m.handlerDefaults()
+	staticDir, staticDirProvider, _, role := m.handlerDefaults()
 	localAdmin, localListenAddr := m.localAdminDefaults()
 	nodeID, nodeName := m.NodeIdentity()
 	dispatchEnabled, dispatchToken := m.dispatchRemoteDefaults()
-	token := ""
-	if cliToken != nil {
-		token = cliToken()
-	}
 	handler := &api.HTTPHandler{
 		AppContext:        ctx,
 		StaticDir:         staticDir,
 		StaticDirProvider: staticDirProvider,
 		Version:           version,
-		LocalCLIToken:     token,
 		NodeRole:          role,
 		NodeID:            nodeID,
 		NodeName:          nodeName,

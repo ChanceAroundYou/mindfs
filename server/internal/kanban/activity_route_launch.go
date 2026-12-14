@@ -18,7 +18,7 @@ import (
 // Agent 回合一旦开跑活动就离开 pending，Workflow 一旦建 Run 就有 run_id。
 // 证据缺失时允许重新交付一次启动，避免意图记录把副作用永久吞掉。
 func (s *ActivityService) routeLaunchDispatched(ctx context.Context, decision *RouterDecision, action RouterAction) (bool, error) {
-	if decision == nil || decision.TriggerKind == RouterTriggerUserMessage {
+	if decision == nil {
 		return false, nil
 	}
 	store := NewRouterStore(s.tasks.db)
@@ -32,7 +32,7 @@ func (s *ActivityService) routeLaunchDispatched(ctx context.Context, decision *R
 	if effect.Started {
 		return true, nil
 	}
-	effectID := routeEffectActivityID(decision, action)
+	effectID := routeLaunchEffectActivityID(decision, action)
 	if effectID == "" {
 		return false, nil
 	}
@@ -100,9 +100,8 @@ func (s *ActivityService) dispatchRouteLaunchOnce(
 	if decision == nil {
 		return nil, errors.New("route launch decision required")
 	}
-	if decision.TriggerKind == RouterTriggerUserMessage {
-		return launch()
-	}
+	// G-ZK：用户留言触发的启动同样走 durable intent 账本（重放防重复投递）；
+	// 旧的用户消息豁免是同一 decision 重放时重复投递的根因之一，现移除。
 	unlock := lockRouteLaunch(decision.ID, action.Seq)
 	defer unlock()
 	dispatched, err := s.routeLaunchDispatched(ctx, decision, action)
@@ -149,10 +148,10 @@ func (s *ActivityService) ensureRouteLaunchActivity(
 	if act := state.take(); act != nil {
 		return act, nil
 	}
-	if decision == nil || decision.TriggerKind == RouterTriggerUserMessage {
+	if decision == nil {
 		return s.ensureAgentActivity(ctx, task, choice, nil)
 	}
-	effectID := routeEffectActivityID(decision, action)
+	effectID := routeLaunchEffectActivityID(decision, action)
 	if effectID == "" {
 		return s.ensureAgentActivity(ctx, task, choice, nil)
 	}

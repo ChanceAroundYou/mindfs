@@ -73,7 +73,6 @@ func newGovernanceFixture(t *testing.T) *governanceFixture {
 	approvals := &recordingApprovalCreator{}
 	h := &HTTPHandler{
 		AppContext:      &AppContext{Kanban: svc},
-		LocalCLIToken:   "cli-secret",
 		LocalListenAddr: "127.0.0.1:7433",
 		NodeName:        "home",
 		NodeRole:        nodeinfo.RoleController,
@@ -96,7 +95,6 @@ func (f *governanceFixture) do(t *testing.T, method, target, token, body string)
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:50000"
 	req.Host = "127.0.0.1:7433"
-	req.Header.Set(localCLIHeaderName, "cli-secret")
 	req.Header.Set(localHeaderName, localHeaderValue)
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
@@ -234,7 +232,6 @@ func TestAgentTaskGatewayReplaysWebTaskList(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path+target, nil)
 		req.RemoteAddr = "127.0.0.1:50000"
 		req.Host = "127.0.0.1:7433"
-		req.Header.Set(localCLIHeaderName, f.handler.LocalCLIToken)
 		req.Header.Set(localHeaderName, localHeaderValue)
 		req.Header.Set(callerTokenHeaderName, f.chatTok)
 		rec := httptest.NewRecorder()

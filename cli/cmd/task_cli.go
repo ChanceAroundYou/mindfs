@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"mindfs/server/app"
 )
 
 func normalizeTaskRootFirstArgs(args []string) []string {
@@ -80,15 +78,11 @@ func handleTaskCommandWithClient(client *agentCLIClient, addr string, useTLS boo
 		}
 	}
 
-	token, tokenErr := app.ReadLocalCLIToken(addr)
-	if tokenErr != nil {
+	_, detail, err := fetchTaskDetailByNumber(addr, useTLS, rootID, taskNumber)
+	if err != nil {
 		if gatewayErr != nil {
 			return gatewayErr
 		}
-		return tokenErr
-	}
-	_, detail, err := fetchTaskDetailByNumber(addr, useTLS, token, rootID, taskNumber)
-	if err != nil {
 		return err
 	}
 	if _, err = stdout.Write(detail); err == nil {
@@ -110,7 +104,7 @@ func legacyTaskAgentClient(addr string, useTLS bool, rootID string) (*agentCLICl
 	return newAgentCLIClient(target, "", "", false, agentCLIGlobals{root: rootID})
 }
 
-func fetchTaskDetailByNumber(addr string, useTLS bool, token, rootID string, taskNumber int) (string, json.RawMessage, error) {
+func fetchTaskDetailByNumber(addr string, useTLS bool, rootID string, taskNumber int) (string, json.RawMessage, error) {
 	query := url.Values{}
 	query.Set("root", rootID)
 	query.Set("task_number", strconv.Itoa(taskNumber))
@@ -119,7 +113,6 @@ func fetchTaskDetailByNumber(addr string, useTLS bool, token, rootID string, tas
 	if err != nil {
 		return "", nil, err
 	}
-	req.Header.Set("X-MindFS-Local-CLI-Token", token)
 	client := newHTTPClient(useTLS, 10*time.Second)
 	resp, err := client.Do(req)
 	if err != nil {

@@ -35,7 +35,6 @@ func TestLocalAgentGatewaySharedProcessConcurrentIsolation(t *testing.T) {
 
 	h := &HTTPHandler{
 		AppContext:      appCtx,
-		LocalCLIToken:   "local-secret",
 		LocalListenAddr: "127.0.0.1:7331",
 		NodeName:        "home",
 		NodeRole:        nodeinfo.RoleController,
@@ -102,7 +101,6 @@ func TestLocalAgentGatewayStaleTokenAfterRestartAndReinjection(t *testing.T) {
 	uc2 := &usecase.Service{Registry: ctx2}
 	h2 := &HTTPHandler{
 		AppContext:      ctx2,
-		LocalCLIToken:   "local-secret-2",
 		LocalListenAddr: "127.0.0.1:7331",
 		NodeName:        "home",
 		NodeRole:        nodeinfo.RoleController,
@@ -112,7 +110,6 @@ func TestLocalAgentGatewayStaleTokenAfterRestartAndReinjection(t *testing.T) {
 
 	for name, stale := range map[string]string{"codex": oldCodexTok, "acp": oldACPTok} {
 		req := agentRequest(http.MethodGet, "/local/api/agent/whoami")
-		req.Header.Set(localCLIHeaderName, "local-secret-2")
 		req.Header.Set(callerTokenHeaderName, stale)
 		req.Header.Set("X-MindFS-CLI-TTY", "1") // must NOT elevate stale token to operator_tty
 		rec := httptest.NewRecorder()
@@ -144,7 +141,6 @@ func TestLocalAgentGatewayStaleTokenAfterRestartAndReinjection(t *testing.T) {
 		{freshACPTok, "acp-s1", agentgw.RoleChat},
 	} {
 		req := agentRequest(http.MethodGet, "/local/api/agent/whoami")
-		req.Header.Set(localCLIHeaderName, "local-secret-2")
 		req.Header.Set(callerTokenHeaderName, tc.tok)
 		rec := httptest.NewRecorder()
 		routes2.ServeHTTP(rec, req)
@@ -191,7 +187,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 	}
 	h := &HTTPHandler{
 		AppContext:      &AppContext{Dirs: fs.NewRegistryAt(t.TempDir()+"/registry.json", "")},
-		LocalCLIToken:   "worker-secret",
 		LocalListenAddr: "127.0.0.1:7331",
 		NodeName:        "pc-wsl",
 		NodeRole:        nodeinfo.RoleWorker,
@@ -210,7 +205,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 
 	// 2) Worker local gateway /local/api/agent/nodes reaches controller.
 	nodesReq := agentRequest(http.MethodGet, "/local/api/agent/nodes")
-	nodesReq.Header.Set(localCLIHeaderName, "worker-secret")
 	nodesRec := httptest.NewRecorder()
 	routes.ServeHTTP(nodesRec, nodesReq)
 	if nodesRec.Code != http.StatusOK || !strings.Contains(nodesRec.Body.String(), `"fn"`) {
@@ -219,7 +213,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 
 	// 3) Cross-node /local/api/agent/roots?node=fn falls back to relayUrl.
 	rootsReq := agentRequest(http.MethodGet, "/local/api/agent/roots?node=fn")
-	rootsReq.Header.Set(localCLIHeaderName, "worker-secret")
 	rootsRec := httptest.NewRecorder()
 	routes.ServeHTTP(rootsRec, rootsReq)
 	if rootsRec.Code != http.StatusOK || !strings.Contains(rootsRec.Body.String(), `/srv/remote`) {
@@ -236,7 +229,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 			req: func() *http.Request {
 				r := agentRequest(http.MethodGet, "/local/api/agent/whoami")
 				r.RemoteAddr = "192.168.1.50:50000"
-				r.Header.Set(localCLIHeaderName, "worker-secret")
 				return r
 			}(),
 		},
@@ -245,7 +237,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 			req: func() *http.Request {
 				r := agentRequest(http.MethodGet, "/local/api/agent/whoami")
 				r.Host = "evil.example:7331"
-				r.Header.Set(localCLIHeaderName, "worker-secret")
 				return r
 			}(),
 		},
@@ -255,7 +246,6 @@ func TestLocalAgentGatewaySecurityAndRoleIsolationMatrix(t *testing.T) {
 				r := httptest.NewRequest(http.MethodPost, "/local/api/agent/roots", strings.NewReader(`{"root":"/tmp"}`))
 				r.RemoteAddr = "127.0.0.1:50000"
 				r.Host = "127.0.0.1:7331"
-				r.Header.Set(localCLIHeaderName, "worker-secret")
 				r.Header.Set("X-MindFS-Local", "1")
 				r.Header.Set("Content-Type", "application/json")
 				r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -292,7 +282,6 @@ func mustWhoami(url, localTok, callerTok string, errCh chan<- string) agentgw.Ca
 		errCh <- err.Error()
 		return agentgw.CallerIdentity{}
 	}
-	req.Header.Set(localCLIHeaderName, localTok)
 	req.Header.Set(callerTokenHeaderName, callerTok)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

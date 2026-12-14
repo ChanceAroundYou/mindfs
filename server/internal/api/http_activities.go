@@ -118,8 +118,9 @@ func (h *HTTPHandler) handleTaskQuestionAnswer(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		RootID  string            `json:"root_id"`
-		Answers map[string]string `json:"answers"`
+		RootID     string            `json:"root_id"`
+		Answers    map[string]string `json:"answers"`
+		AnsweredBy string            `json:"answered_by"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxActivityRequestBytes)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
@@ -135,7 +136,7 @@ func (h *HTTPHandler) handleTaskQuestionAnswer(w http.ResponseWriter, r *http.Re
 		respondActivityError(w, err)
 		return
 	}
-	userAct, agentAct, err := activityService.AnswerQuestionCard(r.Context(), taskID, activityID, req.Answers)
+	userAct, agentAct, err := activityService.AnswerQuestionCardWithSource(r.Context(), taskID, activityID, req.Answers, strings.TrimSpace(req.AnsweredBy))
 	if err != nil {
 		respondQuestionAnswerError(w, err)
 		return
@@ -153,7 +154,8 @@ func respondQuestionAnswerError(w http.ResponseWriter, err error) {
 	case errors.Is(err, kanban.ErrQuestionAlreadyAnswered):
 		respondError(w, http.StatusConflict, err)
 	case errors.Is(err, kanban.ErrQuestionSessionBound),
-		errors.Is(err, kanban.ErrQuestionAnswerRequired):
+		errors.Is(err, kanban.ErrQuestionAnswerRequired),
+		errors.Is(err, kanban.ErrQuestionAnswerSourceUnknown):
 		respondError(w, http.StatusBadRequest, err)
 	default:
 		respondActivityError(w, err)

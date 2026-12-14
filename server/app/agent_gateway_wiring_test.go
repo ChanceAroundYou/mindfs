@@ -196,7 +196,6 @@ func TestControllerLocalAgentNodesServesThroughRealRoutes(t *testing.T) {
 		NodeRole:        nodeinfo.RoleController,
 		NodeID:          "home",
 		NodeName:        "home",
-		LocalCLIToken:   "local-secret",
 		LocalListenAddr: "127.0.0.1:7331",
 	}
 	router, err := wm.newAgentRouter(appCtx, localHandler)
@@ -208,7 +207,6 @@ func TestControllerLocalAgentNodesServesThroughRealRoutes(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/local/api/agent/nodes", nil)
 	req.RemoteAddr = "127.0.0.1:50000"
 	req.Host = "127.0.0.1:7331"
-	req.Header.Set("X-MindFS-Local-CLI-Token", "local-secret")
 	rec := httptest.NewRecorder()
 	localHandler.Routes().ServeHTTP(rec, req)
 

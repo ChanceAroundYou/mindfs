@@ -267,9 +267,6 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 	if body != nil || method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.localToken != "" && !c.directAddr {
-		req.Header.Set(localCLIHeaderName, c.localToken)
-	}
 	if c.callerToken != "" && !c.directAddr {
 		req.Header.Set(callerTokenHeaderName, c.callerToken)
 	}

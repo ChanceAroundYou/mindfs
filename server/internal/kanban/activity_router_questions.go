@@ -26,6 +26,25 @@ import (
 // 变成一条用户留言。
 const routerQuestionSource = "router"
 
+// 提问卡作答的审计来源（G-ZK 批次 3）：任何明确回答都必须走
+// AnswerQuestionCard 并记录 answered_by；普通聊天文本不能绕过入口假关闭。
+const (
+	QuestionAnswerSourceUser       = "user"
+	QuestionAnswerSourceController = "controller"
+	QuestionAnswerSourceRouter     = "router"
+)
+
+// ErrQuestionAnswerSourceUnknown 是非法 answered_by 的哨兵错误（HTTP 映射 400）。
+var ErrQuestionAnswerSourceUnknown = errors.New("unknown question answer source")
+
+func validQuestionAnswerSource(source string) bool {
+	switch source {
+	case QuestionAnswerSourceUser, QuestionAnswerSourceController, QuestionAnswerSourceRouter:
+		return true
+	}
+	return false
+}
+
 // routerQuestionHeader 是 Router 提问卡的标题前缀。Router 的 ask_user 只有
 // 一个 question 字段，没有会话卡那种 header；给一个固定标题，用户一眼能看出
 // 这是「需要拍板」而不是「Agent 在报告」。
@@ -140,11 +159,30 @@ func (s *ActivityService) AnswerQuestionCard(
 	taskID, questionID string,
 	answers map[string]string,
 ) (*TaskActivity, *TaskActivity, error) {
+	return s.AnswerQuestionCardWithSource(ctx, taskID, questionID, answers, QuestionAnswerSourceUser)
+}
+
+// AnswerQuestionCardWithSource 与 AnswerQuestionCard 相同，但显式记录
+// answered_by（user/controller/router）：主控或 Router 代答同样关闭卡、
+// 同样留痕，不许从普通聊天绕过本入口。
+func (s *ActivityService) AnswerQuestionCardWithSource(
+	ctx context.Context,
+	taskID, questionID string,
+	answers map[string]string,
+	answeredBy string,
+) (*TaskActivity, *TaskActivity, error) {
 	if s == nil || s.activities == nil {
 		return nil, nil, errors.New("activity service not configured")
 	}
 	taskID = strings.TrimSpace(taskID)
 	questionID = strings.TrimSpace(questionID)
+	answeredBy = strings.TrimSpace(answeredBy)
+	if answeredBy == "" {
+		answeredBy = QuestionAnswerSourceUser
+	}
+	if !validQuestionAnswerSource(answeredBy) {
+		return nil, nil, fmt.Errorf("%w %q", ErrQuestionAnswerSourceUnknown, answeredBy)
+	}
 	if taskID == "" || questionID == "" {
 		return nil, nil, ErrActivityNotFound
 	}
@@ -174,7 +212,7 @@ func (s *ActivityService) AnswerQuestionCard(
 	}
 	// 卡片收口：答案与状态一次写进同一行，前端不会看到「有答案但仍等待」的中间态。
 	var encodedPayload string
-	if merged, err := mergeQuestionAnswers(question.PayloadJSON, answers); err != nil {
+	if merged, err := mergeQuestionAnswers(question.PayloadJSON, answers, answeredBy); err != nil {
 		return userAct, agentAct, err
 	} else {
 		encodedPayload = merged
@@ -188,6 +226,7 @@ func (s *ActivityService) AnswerQuestionCard(
 		s.broadcastUpdated(updated, map[string]any{
 			"status":       ActivityStatusCompleted,
 			"payload_json": encodedPayload,
+			"answered_by":  answeredBy,
 		})
 	}
 	// 作答后卡上的等待徽标要立刻消失（看板只认 task.updated）。只 notify 不够：
@@ -240,7 +279,7 @@ func questionAnswerBody(questions []routerQuestionItem, answers map[string]strin
 
 // mergeQuestionAnswers 把答案并进卡片原有的 payload。answers 为空时不写，
 // 保留原样（与 RecordTaskQuestion 同一口径：空答案不等于答过）。
-func mergeQuestionAnswers(payloadJSON string, answers map[string]string) (string, error) {
+func mergeQuestionAnswers(payloadJSON string, answers map[string]string, answeredBy ...string) (string, error) {
 	payload := map[string]any{}
 	if raw := strings.TrimSpace(payloadJSON); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
@@ -249,6 +288,9 @@ func mergeQuestionAnswers(payloadJSON string, answers map[string]string) (string
 	}
 	if len(answers) > 0 {
 		payload["answers"] = answers
+	}
+	if len(answeredBy) > 0 && strings.TrimSpace(answeredBy[0]) != "" {
+		payload["answered_by"] = strings.TrimSpace(answeredBy[0])
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {

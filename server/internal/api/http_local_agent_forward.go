@@ -19,7 +19,7 @@ func (h *HTTPHandler) replayLocalAgentRequest(w http.ResponseWriter, r *http.Req
 	req.RemoteAddr = r.RemoteAddr
 	req.Host = r.Host
 	for key, values := range r.Header {
-		if strings.EqualFold(key, localCLIHeaderName) || strings.EqualFold(key, callerTokenHeaderName) {
+		if strings.EqualFold(key, callerTokenHeaderName) {
 			continue
 		}
 		for _, v := range values {

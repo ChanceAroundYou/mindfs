@@ -129,11 +129,12 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 	respondJSON(w, http.StatusOK, map[string]any{"approval": decided})
 }
 
-// browserToolSurfaceDenied 是 decide 的工具面门禁（§3.2）：带 agent / 本地 CLI 令牌
-// 视为工具面调用，拒绝并写 403。返回 true 表示已写响应。
+// browserToolSurfaceDenied 是 decide 的工具面门禁（§3.2）：带 caller token 或
+// 本地 CLI 写头视为工具面调用，拒绝并写 403（防 agent 自批）。返回 true 表示已写响应。
+// G-ZK 批次 6 删除 local CLI token 后，X-MindFS-Local 写头成为 CLI 工具面判据。
 func (h *HTTPHandler) browserToolSurfaceDenied(w http.ResponseWriter, r *http.Request) bool {
 	if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" ||
-		strings.TrimSpace(r.Header.Get(localCLIHeaderName)) != "" {
+		strings.TrimSpace(r.Header.Get(localHeaderName)) == localHeaderValue {
 		writeApprovalForbidden(w)
 		return true
 	}

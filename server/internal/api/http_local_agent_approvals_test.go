@@ -33,7 +33,6 @@ func localAgentApprovalReq(t *testing.T, srv *httptest.Server, method, path stri
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
-	req.Header.Set(localCLIHeaderName, "local-secret")
 	if method == http.MethodPost || method == http.MethodPut || method == http.MethodDelete {
 		req.Header.Set(localHeaderName, localHeaderValue)
 		req.Header.Set("Content-Type", "application/json")

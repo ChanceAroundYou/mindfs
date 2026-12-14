@@ -1,8 +1,6 @@
 package app
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -14,7 +12,7 @@ import (
 	"mindfs/server/internal/config"
 )
 
-const localCLITokenBytes = 32
+const _ = 0 // G-ZK 批次 6：rotating local CLI token 已删除，本常量仅占位历史。
 
 type localCLITokenStore struct {
 	Tokens    map[string]string `json:"tokens"`
@@ -38,14 +36,12 @@ func EnsureLocalCLIToken(addr string, useTLS bool) (string, error) {
 	return EnsureLocalCLIEndpoint(addr, "", "", useTLS)
 }
 
-// EnsureLocalCLIEndpoint rotates the loopback token for addr and records the
-// deployment prefix and node name alongside it. Empty prefix/nodeName leave any
-// previously recorded value untouched so legacy callers keep working.
+// EnsureLocalCLIEndpoint records the loopback endpoint metadata for addr
+// (deployment prefix, node name, TLS). G-ZK batch 6 removed the rotating
+// local CLI token: the endpoint file is discovery metadata only, there is
+// no bearer secret to rotate or validate. It returns the (always empty)
+// token slot for source compatibility with older callers.
 func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string, error) {
-	token, err := newLocalCLIToken()
-	if err != nil {
-		return "", err
-	}
 	path, err := localCLITokenStorePath()
 	if err != nil {
 		return "", err
@@ -55,7 +51,7 @@ func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string,
 		return "", err
 	}
 	key := localCLITokenKey(addr)
-	store.Tokens[key] = token
+	delete(store.Tokens, key)
 	if store.TLS == nil {
 		store.TLS = make(map[string]bool)
 	}
@@ -75,7 +71,7 @@ func EnsureLocalCLIEndpoint(addr, prefix, nodeName string, useTLS bool) (string,
 	if err := writeLocalCLITokenStore(path, store); err != nil {
 		return "", err
 	}
-	return token, nil
+	return "", nil
 }
 
 // ReadLocalCLITLS returns the running service's transport. Older token stores
@@ -92,12 +88,14 @@ func ReadLocalCLITLS(addr string) (bool, error) {
 	return store.TLS[localCLITokenKey(addr)], nil
 }
 
+// ReadLocalCLIToken is retained for source compatibility; the rotating
+// token no longer exists (G-ZK batch 6), so it always returns empty.
+// New callers must not require a token from the endpoint file.
 func ReadLocalCLIToken(addr string) (string, error) {
-	ep, err := ReadLocalCLIEndpoint(addr)
-	if err != nil {
+	if _, err := ReadLocalCLIEndpoint(addr); err != nil {
 		return "", err
 	}
-	return ep.Token, nil
+	return "", nil
 }
 
 // ReadLocalCLIEndpoint returns the loopback endpoint metadata recorded for addr.
@@ -113,15 +111,19 @@ func ReadLocalCLIEndpoint(addr string) (LocalCLIEndpoint, error) {
 		return LocalCLIEndpoint{}, err
 	}
 	key := localCLITokenKey(addr)
-	token := strings.TrimSpace(store.Tokens[key])
-	if token == "" {
-		return LocalCLIEndpoint{}, fmt.Errorf("local CLI token not found for %s", addr)
+	_, known := store.TLS[key]
+	if !known {
+		if _, tok := store.Tokens[key]; !tok {
+			if len(store.Prefixes) == 0 && len(store.NodeNames) == 0 {
+				return LocalCLIEndpoint{}, fmt.Errorf("local CLI endpoint not found for %s", addr)
+			}
+		}
 	}
 	return LocalCLIEndpoint{
 		Addr:     key,
 		Prefix:   store.Prefixes[key],
 		NodeName: store.NodeNames[key],
-		Token:    token,
+		Token:    "",
 		TLS:      store.TLS[key],
 	}, nil
 }
@@ -163,14 +165,6 @@ func writeLocalCLITokenStore(path string, store localCLITokenStore) error {
 		return err
 	}
 	return os.Chmod(path, 0o600)
-}
-
-func newLocalCLIToken() (string, error) {
-	var raw [localCLITokenBytes]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }
 
 func localCLITokenStorePath() (string, error) {

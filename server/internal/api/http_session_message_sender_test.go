@@ -159,7 +159,6 @@ func TestLocalAgentGatewayStampsAuthoritativeSenderAndIncrementsHop(t *testing.T
 	}
 	h := &HTTPHandler{
 		AppContext:      &AppContext{},
-		LocalCLIToken:   "local-cli-secret",
 		LocalListenAddr: "127.0.0.1:7433",
 		NodeName:        "home",
 		CallerRegistry:  reg,
@@ -172,7 +171,6 @@ func TestLocalAgentGatewayStampsAuthoritativeSenderAndIncrementsHop(t *testing.T
 	req := httptest.NewRequest(http.MethodPost, "/local/api/agent/sessions/target-key/messages?node=fn&root=mindfs", strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:50000"
 	req.Host = "127.0.0.1:7433"
-	req.Header.Set(localCLIHeaderName, "local-cli-secret")
 	req.Header.Set(callerTokenHeaderName, token)
 	req.Header.Set(localHeaderName, localHeaderValue)
 	req.Header.Set("Content-Type", "application/json")

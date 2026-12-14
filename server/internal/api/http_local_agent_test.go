@@ -17,7 +17,6 @@ import (
 
 func newAgentGatewayTestHandler(reg *agentgw.CallerRegistry) *HTTPHandler {
 	return &HTTPHandler{
-		LocalCLIToken:   "local-cli-secret",
 		LocalListenAddr: "127.0.0.1:7433",
 		NodeName:        "home",
 		CallerRegistry:  reg,
@@ -31,7 +30,7 @@ func agentRequest(method, target string) *http.Request {
 	return req
 }
 
-func TestLocalAgentGatewayRequiresLoopbackAndCLIToken(t *testing.T) {
+func TestLocalAgentGatewayRequiresLoopback(t *testing.T) {
 	reg := agentgw.NewCallerRegistry()
 	h := newAgentGatewayTestHandler(reg)
 	r := chi.NewRouter()
@@ -47,18 +46,18 @@ func TestLocalAgentGatewayRequiresLoopbackAndCLIToken(t *testing.T) {
 	}
 	callerToken := reg.Issue(identity)
 
-	// Missing the loopback CLI token on a GET is a 403.
+	// G-ZK batch 6: no local CLI token is required; loopback guard + caller
+	// identity suffice. A valid caller token on a loopback GET returns identity.
 	req := agentRequest(http.MethodGet, "/local/api/agent/whoami")
 	req.Header.Set("X-MindFS-Caller-Token", callerToken)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("missing local CLI token status = %d, want 403", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("missing local CLI token status = %d, want 200 (token removed)", rec.Code)
 	}
 
 	// A stale caller token is 401 caller_token_expired, not headless.
 	req = agentRequest(http.MethodGet, "/local/api/agent/whoami")
-	req.Header.Set(localCLIHeaderName, "local-cli-secret")
 	req.Header.Set("X-MindFS-Caller-Token", "stale-token")
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -68,7 +67,6 @@ func TestLocalAgentGatewayRequiresLoopbackAndCLIToken(t *testing.T) {
 
 	// A valid pair returns the exact identity.
 	req = agentRequest(http.MethodGet, "/local/api/agent/whoami")
-	req.Header.Set(localCLIHeaderName, "local-cli-secret")
 	req.Header.Set("X-MindFS-Caller-Token", callerToken)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -91,7 +89,6 @@ func TestLocalAgentGatewayHeadlessRole(t *testing.T) {
 
 	get := func(tty bool) agentgw.CallerIdentity {
 		req := agentRequest(http.MethodGet, "/local/api/agent/whoami")
-		req.Header.Set(localCLIHeaderName, "local-cli-secret")
 		if tty {
 			req.Header.Set("X-MindFS-CLI-TTY", "1")
 		}

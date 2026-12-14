@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -150,17 +149,16 @@ func (h *HTTPHandler) forwardLocalAgentRoots(w http.ResponseWriter, r *http.Requ
 	h.writeAgentResponse(w, resp, err)
 }
 
-// localAgentCaller enforces the loopback guard plus the local CLI token, then
-// resolves the caller identity. An absent caller token is a headless session
-// (operator_tty when X-MindFS-CLI-TTY is 1); a present but unknown token is an
-// expired token, which the caller must re-issue.
+// localAgentCaller enforces the loopback guard, then resolves the caller
+// identity. The rotating local CLI token was removed (G-ZK batch 6): the
+// guard (loopback + host allowlist + write headers) is the boundary, and a
+// stale on-disk token could no longer lock the CLI out after a binary swap.
+// An absent caller token is a headless session (operator_tty when
+// X-MindFS-CLI-TTY is 1); a present but unknown token is an expired token,
+// which the caller must re-issue.
 func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (agentgw.CallerIdentity, bool) {
 	write := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete
 	if !h.localGuard(w, r, write) {
-		return agentgw.CallerIdentity{}, false
-	}
-	if !h.localAgentCLITokenOK(r) {
-		respondError(w, http.StatusForbidden, errors.New("missing or invalid local CLI token"))
 		return agentgw.CallerIdentity{}, false
 	}
 
@@ -182,15 +180,6 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 		return agentgw.CallerIdentity{}, false
 	}
 	return identity, true
-}
-
-func (h *HTTPHandler) localAgentCLITokenOK(r *http.Request) bool {
-	token := strings.TrimSpace(h.LocalCLIToken)
-	if token == "" {
-		return false
-	}
-	got := []byte(strings.TrimSpace(r.Header.Get(localCLIHeaderName)))
-	return subtle.ConstantTimeCompare(got, []byte(token)) == 1
 }
 
 func (h *HTTPHandler) writeAgentResponse(w http.ResponseWriter, resp agentgw.Response, err error) {
