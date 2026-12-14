@@ -24023,6 +24023,8 @@ groups:
       - server/internal/api/stream_hub_pending.go
       - server/internal/api/ws_session_turn_watchdog.go
       - server/internal/api/ws_session_message.go
+      - docs/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
+      - PROGRESS.md
     tests:
       - server/internal/agent/claude/session_unknown_result_converge_test.go
       - server/internal/agent/claude/session_ask_lifecycle_test.go
