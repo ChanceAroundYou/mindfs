@@ -251,7 +251,7 @@ func TestWorkflowParallelMainTreeConfigPrecedence(t *testing.T) {
 	}
 }
 
-// 只读分支并发：默认关闭，config.json 可以打开；显式 flag 永远胜出。
+// Agent 分支并发：默认开启，config.json 可显式关闭；显式 flag 永远胜出。
 func TestWorkflowParallelBranchesConfigPrecedence(t *testing.T) {
 	writeConfig(t, `{"workflow":{"parallel_branches":true}}`)
 

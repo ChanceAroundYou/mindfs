@@ -46,8 +46,9 @@ func (s *Service) ParallelMainTree() bool {
 	return s.parallelMainTree == nil || *s.parallelMainTree
 }
 
-// SetParallelBranches 打开/关闭「同一轮 Run 内只读分支并发执行」。装配期调一次；
-// 未调用时为关。写节点不参与并发，仍由 writer gate 与 driver 串行推进。
+// SetParallelBranches 打开/关闭「同一轮 Run 内 Agent 分支并发执行」。装配期调一次；
+// 未调用时为关。写节点也进批：同一物理 workspace 的写由运行时 writer gate 串行化，
+// 不同 workspace 真并行。
 func (s *Service) SetParallelBranches(enabled bool) {
 	if s == nil {
 		return
