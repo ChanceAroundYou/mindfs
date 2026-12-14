@@ -24055,4 +24055,4 @@ groups:
       - 'web/src/components/task/useConversationJumpToLatest.ts:const resizeObserver = new ResizeObserver(update);'
       - 'web/src/components/task/useConversationJumpToLatest.ts:resizeObserver.observe(anchor.parentElement ?? scroller);'
       - 'web/src/components/task/useConversationJumpToLatest.ts:resizeObserver.observe(scroller);'
-      - 'web/tests/task-detail-scroll-and-tags.test.mjs:assert.match(hook, /new ResizeObserver\\(update\\)/);'
+      - 'web/tests/task-detail-scroll-and-tags.test.mjs:assert.match(hook, /new ResizeObserver\(update\)/);'
