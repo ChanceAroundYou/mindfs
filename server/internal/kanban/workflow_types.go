@@ -188,8 +188,9 @@ type WorkflowRun struct {
 	// 两者在创建时写入、之后不再改，属于审计信息而不是运行状态。
 	TriggeredBy string `json:"triggered_by,omitempty"`
 	ActivityID  string `json:"activity_id,omitempty"`
-	// SessionKey 是这一轮 Run 的共享会话（session_reuse_policy=run，2026-11-20
-	// 起的默认）。创建 Run 时为空 = 第一个节点执行时惰性创建；Router 选「接续」
+	// SessionKey 是这一轮 Run 的共享会话，session_reuse_policy=run 的节点共用它
+	// （默认策略是 per_node，见 WorkflowNodeSessionPolicy；显式 run 才落到 run 共享）。
+	// 创建 Run 时为空 = 第一个 run 策略节点执行时惰性创建；Router 选「接续」
 	// 时预置成上一条会话。为空与非空都必须能读回，所以不进 Run 的 CAS 更新。
 	SessionKey string `json:"session_key,omitempty"`
 	// HoldsUsed 是这一轮 Run 已经用掉的配额挂起额度（见 workflow_node_quota_hold.go）。
