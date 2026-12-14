@@ -9,6 +9,8 @@ TODOs or baselines.
 
 ## Active
 
+- [任务详情列表：root not found 带上账户与节点线索](2026-12-15-task-list-root-error-diagnostics.md) — Plan 2026-12-15，Scope: G-ZI。登录态丢失时详情请求不带 `user=`，服务端回落主账户；主账户没有该项目时 `GET /api/tasks` 回裸 400。列表端点对 root not found 改回 404（与 rename/remove/sessions-list 读路径约定一致），文案带上 root_id、user= 与注册 roots；诊断构造收进 `enrichRootNotFoundError`，建任务路径（仍 400）共用。定向 Go 测试通过；未 push、未部署、未重启。
+
 - [长驻 Claude 会话的可靠回合收口（turn / generation / AskUser）](2026-12-14-turn-convergence-askuser-lifecycle.md) — Plan 2026-12-14，Scope: G-ZF。后台 task-notification 收尾 result 双判据 miss 时永久 `result.ignored`、提问卡 awaiting 不按 call ID 关联、看门狗可无限豁免。ignored result 为当前 generation 的 waiter 武装有限窗口，真实进展续窗、反复 ignored 不续、无挂起提问/工具时经既有 `forceCompleteStalledTurn` 收口（outcome=`unknown_result_terminal`）；AskUser 重复答不覆盖、终态后不复活、取消/重启清态；hub awaiting 错 ID 终态不清活提问；看门狗只豁免 hub 确认的正常等待。定向测试与三种变异的反向验证通过；未 push、未部署、未重启。
 
 - [Worker workflow 自由创建与发布审批移除](worker-workflow-open.md) — Plan 2026-12-12，Scope: G-YM / G-YN。用户裁定彻底去掉 workflow 发布审批，worker 可自由新建/修改/发布 workflow，减少人工介入。`workflowPublishNeedsApproval` 恒 false（全局/覆盖不再落待批准卡，保留 legacy 待批准卡解析路径）；`validateRuntimeEventActions` 把 save_workflow / patch_run 纳入通用白名单，运行期事件回合也能直接发。定向 Go 测试与全量 kanban/api/app/cli 测试通过；未 push、未部署、未重启。

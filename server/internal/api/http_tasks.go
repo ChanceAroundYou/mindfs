@@ -48,12 +48,45 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 	}
 	items, err := svc.ListTaskDetails(r.Context(), rootID, opts)
 	if err != nil {
+		// 登录态丢失时请求不带 user=，服务端回落主账户；主账户注册表没有这个
+		// root 就是「root not found」。读路径按既有约定回 404，文案带上账户与
+		// 节点线索（与建任务路径同款诊断，G-QL / G-ZI），不再回裸 400。
+		if strings.Contains(err.Error(), "root not found") {
+			respondError(w, http.StatusNotFound, h.enrichRootNotFoundError(err, rootID, r.URL.Query().Get(userQueryParam)))
+			return
+		}
 		respondError(w, http.StatusBadRequest, err)
 		return
 	}
 	// 看板列表：任务自带 events 审计记录，载荷随任务数线性增长，**不能**套
 	// respondJSONList 瘦身。只做协商。
 	respondJSONConditional(w, r, map[string]any{"items": items})
+}
+
+// enrichRootNotFoundError 给「root not found」补上账户与节点线索（G-QL）。
+// 账户只在本节点数据面解析：陌生或缺失的 user= 会得到主账户 / 空注册表，接着
+// root 查不到。原文案只说 root not found，调用方误以为路由/编码坏了，实际要
+// 先核对 user 与目标节点。非 root not found 错误原样返回。
+func (h *HTTPHandler) enrichRootNotFoundError(err error, rootID, userQuery string) error {
+	errText := err.Error()
+	if !strings.Contains(errText, "root not found") {
+		return err
+	}
+	ids := make([]string, 0, 8)
+	if h.AppContext != nil {
+		for _, root := range h.AppContext.ListRoots() {
+			if id := strings.TrimSpace(root.ID); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	hint := "no roots registered on this node; run `mindfs root add <path>`"
+	if len(ids) > 0 {
+		hint = "registered roots: " + strings.Join(ids, ", ")
+	}
+	errText = fmt.Sprintf("%s (root_id=%s, user=%s; %s; check ?user= and the target node)",
+		errText, rootID, userQuery, hint)
+	return errors.New(errText)
 }
 
 func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Request) {
@@ -117,26 +150,7 @@ func (h *HTTPHandler) handleKanbanTaskCreate(w http.ResponseWriter, r *http.Requ
 	}
 	detail, err := svc.CreateTask(r.Context(), create)
 	if err != nil {
-		errText := err.Error()
-		if strings.Contains(errText, "root not found") {
-			// 账户只在本节点数据面解析：陌生 user= 会得到空注册表，接着 root 查不到。
-			// 原文案只说 root not found，调用方误以为路由/编码坏了，实际要先核对 user。
-			ids := make([]string, 0, 8)
-			if h.AppContext != nil {
-				for _, root := range h.AppContext.ListRoots() {
-					if id := strings.TrimSpace(root.ID); id != "" {
-						ids = append(ids, id)
-					}
-				}
-			}
-			hint := "no roots registered on this node; run `mindfs root add <path>`"
-			if len(ids) > 0 {
-				hint = "registered roots: " + strings.Join(ids, ", ")
-			}
-			errText = fmt.Sprintf("%s (root_id=%s, user=%s; %s; check ?user= and the target node)",
-				errText, req.RootID, r.URL.Query().Get(userQueryParam), hint)
-		}
-		respondError(w, http.StatusBadRequest, errors.New(errText))
+		respondError(w, http.StatusBadRequest, h.enrichRootNotFoundError(err, req.RootID, r.URL.Query().Get(userQueryParam)))
 		return
 	}
 	h.broadcastTaskUpdated(req.RootID, detail)
