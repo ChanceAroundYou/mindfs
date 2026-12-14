@@ -7,9 +7,9 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -49,6 +49,7 @@ const (
 	swpNoSize     = 0x0001
 	swpNoMove     = 0x0002
 	hwndTop       = 0
+	pmRemove      = 0x0001
 
 	mbYes = 6
 	mbNo  = 7
@@ -80,6 +81,9 @@ var (
 	deskSetWindowPos      = deskUser32.NewProc("SetWindowPos")
 	deskGetDC             = deskUser32.NewProc("GetDC")
 	deskReleaseDC         = deskUser32.NewProc("ReleaseDC")
+	deskDestroyWindow     = deskUser32.NewProc("DestroyWindow")
+	deskIsWindowVisible   = deskUser32.NewProc("IsWindowVisible")
+	deskPeekMessageW      = deskUser32.NewProc("PeekMessageW")
 
 	// 第二个实例把前台权转交给已有窗口所属进程，再请它自己显示窗口：
 	// 跨进程 SetForegroundWindow 受前台锁限制，由窗口自己的进程调用才可靠。
@@ -102,13 +106,81 @@ type desktopRect struct {
 	Left, Top, Right, Bottom int32
 }
 
+// desktopMsg 只用于 PeekMessage 清队列，字段布局对齐 Win64 的 MSG。
+type desktopMsg struct {
+	Hwnd    uintptr
+	Message uint32
+	_       uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	PtX     int32
+	PtY     int32
+	Private uint32
+}
+
 type desktopShellState struct {
 	cfg      desktopShellConfig
-	wv       webview2.WebView
-	hwnd     uintptr
-	oldProc  uintptr
 	dpiScale float64
 	quitting atomic.Bool
+
+	// 看门狗会在另一个 goroutine 里读当前窗口，重建时主线程换值，故加锁。
+	mu      sync.Mutex
+	wv      webview2.WebView
+	hwnd    uintptr
+	oldProc uintptr
+
+	restart     atomic.Bool
+	browserSeen atomic.Bool
+	generation  atomic.Uint64
+	wantVisible atomic.Bool
+}
+
+func (s *desktopShellState) attachWebView(wv webview2.WebView) uint64 {
+	s.mu.Lock()
+	s.wv = wv
+	s.hwnd = uintptr(wv.Window())
+	s.mu.Unlock()
+	s.browserSeen.Store(false)
+	return s.generation.Add(1)
+}
+
+func (s *desktopShellState) detachWebView() {
+	s.mu.Lock()
+	s.wv = nil
+	s.hwnd = 0
+	s.mu.Unlock()
+	s.generation.Add(1)
+}
+
+func (s *desktopShellState) currentWebView() webview2.WebView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wv
+}
+
+func (s *desktopShellState) currentHWND() uintptr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hwnd
+}
+
+// stale 判断一次异步动作是否已经属于被替换掉的窗口。
+func (s *desktopShellState) stale(gen uint64) bool {
+	return s.quitting.Load() || s.generation.Load() != gen
+}
+
+func (s *desktopShellState) withCurrent(gen uint64, f func(webview2.WebView)) {
+	wv := s.currentWebView()
+	if wv == nil || s.stale(gen) {
+		return
+	}
+	wv.Dispatch(func() {
+		if s.stale(gen) {
+			return
+		}
+		f(wv)
+	})
 }
 
 // enableDpiAwareness 必须在创建任何窗口（包括 showWebView2RuntimeDialog 的对话框）
@@ -203,63 +275,24 @@ func runDesktopShell(cfg desktopShellConfig) error {
 	defer runtime.UnlockOSThread()
 
 	scale := desktopDPIScale()
-	bounds, hasBounds := loadDesktopBounds(cfg.boundsPath())
-	width := scaleDesktopLength(desktopDefaultWidth, scale)
-	height := scaleDesktopLength(desktopDefaultHeight, scale)
-	if hasBounds {
-		physical := boundsToPhysical(bounds, scale)
-		width, height = physical.Width, physical.Height
-	}
 
-	wv := webview2.NewWithOptions(webview2.WebViewOptions{
-		DataPath:  filepath.Join(cfg.StateDir, "shell", "webview2"),
-		AutoFocus: true,
-		WindowOptions: webview2.WindowOptions{
-			Title:  cfg.title(),
-			Width:  uint(width),
-			Height: uint(height),
-			IconId: desktopIconResourceID,
-		},
-	})
-	if wv == nil {
-		return fmt.Errorf("创建原生窗口失败：WebView2 运行时可能已损坏")
-	}
-	// 必须在任何导航之前注册：AddScriptToExecuteOnDocumentCreated 只对新文档生效。
-	wv.Init(desktopShellInitScript)
-
-	state := &desktopShellState{cfg: cfg, wv: wv, hwnd: uintptr(wv.Window()), dpiScale: scale}
+	state := &desktopShellState{cfg: cfg, dpiScale: scale}
 	desktopActive = state
-	state.subclass()
-	if hasBounds {
-		state.restoreBounds(bounds)
-	}
-	if cfg.StartHidden {
-		// 登录任务只挂托盘：窗口建好立刻收起，等用户点托盘图标或快捷方式再显示。
-		deskShowWindow.Call(state.hwnd, swHide)
-	}
-
-	// 窗口先出来，再用等待页顶上：用户看到的是「正在启动」，不是白屏或黑框。
-	wv.SetHtml(desktopWaitingPage(cfg))
-
-	go state.startServiceAndWait()
 	go runDesktopTray(state)
 
-	wv.Run()
-
-	state.saveBounds()
-	wv.Destroy()
+	err = runDesktopWebView(cfg, state)
 	desktopActive = nil
-	return nil
+	return err
 }
 
 func (s *desktopShellState) subclass() {
-	s.oldProc, _, _ = deskSetWindowLongPtrW.Call(s.hwnd, gwlpWndProc, syscall.NewCallback(desktopWndProc))
+	s.oldProc, _, _ = deskSetWindowLongPtrW.Call(s.currentHWND(), gwlpWndProc, syscall.NewCallback(desktopWndProc))
 }
 
 func (s *desktopShellState) restoreBounds(b desktopBounds) {
 	physical := boundsToPhysical(b, s.dpiScale)
 	deskSetWindowPos.Call(
-		s.hwnd, 0,
+		s.currentHWND(), 0,
 		uintptr(physical.X), uintptr(physical.Y), uintptr(physical.Width), uintptr(physical.Height),
 		swpNoZOrder|swpNoActivate,
 	)
@@ -268,14 +301,15 @@ func (s *desktopShellState) restoreBounds(b desktopBounds) {
 // saveBounds 只在窗口处于普通状态时记录：最大化/最小化时的 rect 是屏幕或图标区，
 // 存下来下次启动会得到一个「一开就铺满」或不可见的位置。
 func (s *desktopShellState) saveBounds() {
-	if s.hwnd == 0 {
+	hwnd := s.currentHWND()
+	if hwnd == 0 {
 		return
 	}
-	if zoomed, _, _ := deskIsZoomed.Call(s.hwnd); zoomed != 0 {
+	if zoomed, _, _ := deskIsZoomed.Call(hwnd); zoomed != 0 {
 		return
 	}
 	var rect desktopRect
-	if ok, _, _ := deskGetWindowRect.Call(s.hwnd, uintptr(unsafe.Pointer(&rect))); ok == 0 {
+	if ok, _, _ := deskGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok == 0 {
 		return
 	}
 	b := desktopBounds{
@@ -291,61 +325,23 @@ func (s *desktopShellState) saveBounds() {
 }
 
 func (s *desktopShellState) showWindow() {
+	hwnd := s.currentHWND()
+	if hwnd == 0 {
+		// 窗口正在重建：记下来，下一轮建好就直接显示，不用用户再点一次。
+		s.wantVisible.Store(true)
+		return
+	}
 	// SW_RESTORE 同时覆盖「被收进托盘」和「最小化」两种状态；再置顶并抢前台。
-	deskShowWindow.Call(s.hwnd, swRestore)
-	deskSetWindowPos.Call(s.hwnd, hwndTop, 0, 0, 0, 0, swpNoMove|swpNoSize)
-	deskSetForeground.Call(s.hwnd)
+	deskShowWindow.Call(hwnd, swRestore)
+	deskSetWindowPos.Call(hwnd, hwndTop, 0, 0, 0, 0, swpNoMove|swpNoSize)
+	deskSetForeground.Call(hwnd)
 }
 
 func (s *desktopShellState) quit() {
 	s.quitting.Store(true)
-	s.wv.Dispatch(func() { s.wv.Terminate() })
-}
-
-func (s *desktopShellState) startServiceAndWait() {
-	if serverRunning(s.cfg.Addr, s.cfg.UseTLS) {
-		s.openApp()
-		go s.watchService()
-		return
+	if wv := s.currentWebView(); wv != nil {
+		wv.Dispatch(func() { wv.Terminate() })
 	}
-	if err := startDesktopService(s.cfg.LogPath); err != nil {
-		log.Printf("[desktop] start service: %v", err)
-	}
-	if !waitForDesktopHealth(func() bool { return serverRunning(s.cfg.Addr, s.cfg.UseTLS) }, desktopServiceTimeout) {
-		// 等待页本身带 3 秒刷新；这里再换成错误页，把日志路径摆出来。
-		s.wv.Dispatch(func() {
-			s.wv.SetHtml(desktopErrorPage(s.cfg, fmt.Errorf("%s 内没有等到服务就绪", desktopServiceTimeout)))
-		})
-		return
-	}
-	s.openApp()
-	go s.watchService()
-}
-
-// watchService 只做一件事：健康从「断」变「通」时重新加载页面。
-// 服务进程被更新/崩溃拉起后，旧页面里的 WS 已经失效，导航一遍是最省心的恢复方式。
-func (s *desktopShellState) watchService() {
-	healthy := true
-	ticker := time.NewTicker(desktopSuperviseEvery)
-	defer ticker.Stop()
-	for range ticker.C {
-		if s.quitting.Load() {
-			return
-		}
-		up := serverRunning(s.cfg.Addr, s.cfg.UseTLS)
-		if up && !healthy {
-			s.openApp()
-		}
-		healthy = up
-	}
-}
-
-func (s *desktopShellState) openApp() {
-	if name := fetchDesktopNodeName(s.cfg); name != "" {
-		// 服务端节点名只提供后缀，窗口标题前缀始终是产品名。
-		s.wv.Dispatch(func() { s.wv.SetTitle(brand.Title(name)) })
-	}
-	s.wv.Dispatch(func() { s.wv.Navigate(s.cfg.appURL()) })
 }
 
 // startDesktopService 优先走安装器注册的计划任务（S4U，Session 0）；

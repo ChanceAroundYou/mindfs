@@ -1,5 +1,5 @@
 # Windows 边控端托盘：登录可见与单击唤回
-> Scope IDs: G-XY
+> Scope IDs: G-XY / G-ZE（G-ZE claimed 2026-12-14T04:49Z）
 
 
 

@@ -46,13 +46,18 @@ func TestSecondInstanceFocusesThroughTrayWindow(t *testing.T) {
 			t.Fatalf("desktop_focus_windows.go missing %q", want)
 		}
 	}
+	// 登录任务重复触发时不能把用户已经收起的窗口弹出来。
+	if !strings.Contains(desk, "if !cfg.StartHidden {") {
+		t.Fatal("desktop_windows.go missing single-instance hidden-start guard")
+	}
+	// 登录任务首次启动时窗口建好就要收起：建窗口移到了 desktop_webview_windows.go。
+	webview := readSource(t, "desktop_webview_windows.go")
 	for _, want := range []string{
-		// 登录任务重复触发时不能把用户已经收起的窗口弹出来。
-		"if !cfg.StartHidden {",
-		"deskShowWindow.Call(state.hwnd, swHide)",
+		"visible := !cfg.StartHidden",
+		"deskShowWindow.Call(uintptr(wv.Window()), swHide)",
 	} {
-		if !strings.Contains(desk, want) {
-			t.Fatalf("desktop_windows.go missing %q", want)
+		if !strings.Contains(webview, want) {
+			t.Fatalf("desktop_webview_windows.go missing %q", want)
 		}
 	}
 }
