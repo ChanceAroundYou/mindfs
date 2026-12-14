@@ -138,6 +138,7 @@ func renderDirectUpstreamSummaries(graph WorkflowDefinition, outputs map[string]
 // 目标节点没有产出时给一条简短提示。
 func renderWorkflowContextSelections(graph WorkflowDefinition, outputs map[string]map[string]any, selections []workflowContextSelection) string {
 	blocks := make([]string, 0, len(selections))
+	total := 0
 	for _, selection := range selections {
 		name := workflowNodeDisplayName(graph, selection.From)
 		output := outputs[selection.From]
@@ -150,7 +151,16 @@ func renderWorkflowContextSelections(graph WorkflowDefinition, outputs map[strin
 			blocks = append(blocks, fmt.Sprintf("「%s」暂无产出。", name))
 			continue
 		}
-		blocks = append(blocks, "「"+name+"」的产出：\n"+strings.Join(fields, "\n"))
+		budget := workflowContextPerParentLimit
+		if rest := workflowContextTotalLimit - total; rest < budget {
+			budget = rest
+		}
+		if budget <= 0 {
+			break
+		}
+		body := truncateRouterText(strings.Join(fields, "\n"), budget)
+		total += len(body)
+		blocks = append(blocks, "「"+name+"」的产出：\n"+body)
 	}
 	return strings.Join(blocks, "\n\n")
 }
