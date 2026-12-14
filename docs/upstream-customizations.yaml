@@ -22716,7 +22716,7 @@ groups:
     title: "带显式模型的一次性校验分发入口（mindfs dispatch）"
     kind: feature
     symptom: "没有 mindfs dispatch 入口；直接调用 claude/codex 时模型可能落到 harness 默认值，失败时也没有可核对的回执；需要跨节点执行时只能各设备手工登录。"
-    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。Turn 执行路径同样要把 harness 自报模型带进回执（否则网关改写被会话记录值抹掉、gateway_alias 永远为 false），并在远程请求不带 workdir 时回退默认根策略（否则 --node 免 --root 用法失效）。路线 D 已最终收口：三个 harness 只保留 TurnAdapter，旧 argv/HTTP adapter、dispatch.Registry() 与 MINDFS_DISPATCH_ENGINE 回退开关已删除；CLI/MCP 的本地 dispatch 也改走本机守护进程 /local/api/agent/dispatch?node=local（请求体可带 work_dir），不再有进程内执行路径。"
+    why: "必须保留：入口要求参数、harness、模型白名单与凭据预检全部在任何子进程或 MindFS 会话创建之前完成，缺失模型不可能落到 harness 默认值；成功判据是 harness 实际收到并承认显式选择器（Claude init model、Codex rollout provenance、MindFS session model），harness 忽略选择器即退出 6。下游网关把别名路由到另一模型属于用户既有配置，回执记 reported_model 与 gateway_alias，不判失败。跨节点最小闭环（方案 C）把预检与执行留在目标节点：目标端 job store 默认关闭（dispatch.remote.enabled=false），启用后按节点链路令牌或回环+非 relay 鉴权；发起端只经本机守护进程转发并以目标回执为准，新增退出码 7（不可达）与 8（不兼容），绝不静默回落本地。合上游若丢掉这层，模型可被默认值替换，调用方还会拿到看似成功的回执，或绕过目标端凭据与鉴权边界。Turn 执行路径同样要把 harness 自报模型带进回执（否则网关改写被会话记录值抹掉、gateway_alias 永远为 false），并在远程请求不带 workdir 时回退默认根策略（否则 --node 免 --root 用法失效）。路线 D 已最终收口：三个 harness 只保留 TurnAdapter，旧 argv/HTTP adapter、dispatch.Registry() 与 MINDFS_DISPATCH_ENGINE 回退开关已删除；CLI/MCP 的本地 dispatch 也改走本机守护进程 /local/api/agent/dispatch?node=local（请求体可带 work_dir），不再有进程内执行路径。发起端改为异步提交：POST 立即 202 返回 job_id/status，随后按 20s 分片轮询 GET /local/api/agent/dispatch?job=；派发耗时不再受 CLI 共享客户端 60s 超时裁剪，轮询超出 --timeout 预算只停止等待、绝不取消目标 job（只有显式 cancel 才终止）。合上游若退回「提交请求阻塞到结束」的同步实现，长派发会被客户端超时截断并连带取消目标 job。"
     files:
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli.go
@@ -22747,6 +22747,7 @@ groups:
       - server/internal/api/http_dispatch_jobs.go
       - server/internal/api/http_dispatch_jobs_test.go
       - server/internal/api/http_local_agent_dispatch.go
+      - server/internal/api/http_local_agent_dispatch_test.go
       - server/app/workspace.go
       - server/app/server.go
       - server/app/server_options.go
@@ -22772,8 +22773,10 @@ groups:
       - cli/cmd/agent_cli_mcp_test.go
       - cli/cmd/agent_cli_dispatch_remote_test.go
       - server/internal/api/http_dispatch_jobs_test.go
+      - server/internal/api/http_local_agent_dispatch_test.go
       - server/internal/dispatchjob/service_test.go
       - server/internal/dispatchjob/remote_test.go
+      - server/internal/dispatchjob/remote_async_test.go
       - server/internal/agent/claude/session_models_test.go
       - server/internal/agent/claude/session_model_report_test.go
       - server/internal/agent/codex/session_model_report_test.go

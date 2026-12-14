@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/dispatchjob"
@@ -57,13 +58,68 @@ func (h *HTTPHandler) handleLocalAgentDispatch(w http.ResponseWriter, r *http.Re
 		Body:   req,
 	}
 	if h.isLocalDispatchNode(node) {
-		respondJSON(w, http.StatusOK, dispatchjob.RunLocal(r.Context(), h.DispatchJobs, rr))
+		respondDispatchReceipt(w, dispatchjob.SubmitLocal(h.DispatchJobs, rr))
 		return
 	}
-	receipt := dispatchjob.RunRemote(r.Context(), routerNodeDoer{router: h.AgentRouter}, dispatchjob.RemoteOptions{
+	respondDispatchReceipt(w, dispatchjob.SubmitRemote(r.Context(), routerNodeDoer{router: h.AgentRouter}, dispatchjob.RemoteOptions{
 		NodeToken: h.DispatchNodeToken,
-	}, rr)
-	respondJSON(w, http.StatusOK, receipt)
+	}, rr))
+}
+
+// respondDispatchReceipt returns 202 for an accepted-but-running job and 200 for
+// a terminal receipt (preflight failure, unreachable or incompatible node).
+func respondDispatchReceipt(w http.ResponseWriter, receipt map[string]any) {
+	code := http.StatusOK
+	if status, _ := receipt["status"].(string); strings.EqualFold(status, "running") {
+		code = http.StatusAccepted
+	}
+	respondJSON(w, code, receipt)
+}
+
+// handleLocalAgentDispatchPoll serves one poll slice for a dispatch submitted
+// through handleLocalAgentDispatch. The CLI long-polls here in slices instead
+// of holding the submit request open for the whole harness run, so a slow
+// dispatch is no longer clipped by the shared HTTP client timeout.
+func (h *HTTPHandler) handleLocalAgentDispatchPoll(w http.ResponseWriter, r *http.Request) {
+	identity, ok := h.localAgentCaller(w, r)
+	if !ok {
+		return
+	}
+	jobID := strings.TrimSpace(r.URL.Query().Get("job"))
+	if jobID == "" {
+		respondError(w, http.StatusBadRequest, errors.New("job query parameter is required"))
+		return
+	}
+	node := strings.TrimSpace(r.URL.Query().Get("node"))
+	if node == "" {
+		node = "local"
+	}
+	if h.AgentRouter == nil && !h.isLocalDispatchNode(node) {
+		respondError(w, http.StatusServiceUnavailable, errors.New("agent router unavailable on this node"))
+		return
+	}
+	wait := dispatchjob.PollSlice
+	if raw := strings.TrimSpace(r.URL.Query().Get("wait")); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d >= 0 && d < wait {
+			wait = d
+		}
+	}
+	origin := strings.TrimSpace(h.NodeName)
+	if origin == "" {
+		origin = strings.TrimSpace(h.NodeID)
+	}
+	rr := dispatchjob.RemoteRequest{
+		Node:   node,
+		User:   identity.UserID,
+		Origin: origin,
+	}
+	if h.isLocalDispatchNode(node) {
+		respondJSON(w, http.StatusOK, dispatchjob.PollLocal(h.DispatchJobs, rr, jobID, wait))
+		return
+	}
+	respondJSON(w, http.StatusOK, dispatchjob.PollRemote(r.Context(), routerNodeDoer{router: h.AgentRouter}, dispatchjob.RemoteOptions{
+		NodeToken: h.DispatchNodeToken,
+	}, rr, jobID, wait))
 }
 
 // isLocalDispatchNode reports whether a --node target is this node. The daemon

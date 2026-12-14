@@ -335,9 +335,9 @@ func (m *mcpToolset) dispatchRemoteOnce(ctx context.Context, node, harness, mode
 	if strings.TrimSpace(workDir) != "" {
 		body["work_dir"] = workDir
 	}
-	path := "/local/api/agent/dispatch?node=" + url.QueryEscape(strings.TrimSpace(node))
-	var receipt map[string]any
-	if _, err := m.client.Do(ctx, http.MethodPost, path, body, &receipt); err != nil {
+	receipt, err := dispatchSubmitAndPoll(ctx, m.client, strings.TrimSpace(node), body,
+		dispatchPollBudget(dispatchTimeoutValue(timeout)))
+	if err != nil {
 		return nil, err
 	}
 	return receipt, nil
