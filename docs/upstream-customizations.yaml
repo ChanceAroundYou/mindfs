@@ -9411,6 +9411,7 @@ groups:
       - server/internal/kanban/router_types.go
       - server/internal/kanban/activity_route_apply.go
       - server/internal/kanban/activity_service_dispatch.go
+      - cli/cmd/agent_cli_commands_test.go
     tests:
       - server/internal/kanban/router_event_sources_test.go
     anchors:
@@ -24243,6 +24244,7 @@ groups:
       - 'server/internal/kanban/router_read_session.go:func recentCallSummaries'
       - 'server/internal/kanban/router_tools_specs.go:能判断的先直接回答'
       - 'server/internal/kanban/workflow_completion.go:最新一条回复正文为空'
+      - 'cli/cmd/agent_cli_commands_test.go:TestCLIDoesNotSendLocalTokenEvenWhenMINDFSAddrIsSet'
       - 'server/internal/kanban/router_prompt_output_test.go:TestRouterPromptHeartbeatChecksSilentlyByDefault'
       - 'server/internal/kanban/router_read_session_progress_test.go:TestRouterReadSessionNoTextFallsBackToRecentCalls'
       - 'server/internal/kanban/workflow_completion_test.go:blank or failed replies do not settle the latest message'

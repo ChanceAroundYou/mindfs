@@ -17,9 +17,12 @@ import (
 	"mindfs/server/app"
 )
 
-// Regression: when MINDFS_ADDR is set (always true inside managed harnesses),
-// the CLI MUST still load X-MindFS-Local-CLI-Token from local-cli-tokens.json.
-func TestCLILoadsLocalTokenEvenWhenMINDFSAddrIsSet(t *testing.T) {
+// G-ZK: local CLI token header removed — the CLI must NOT send
+// X-MindFS-Local-CLI-Token even when MINDFS_ADDR is set (it still loads
+// endpoint metadata for addressing). Old test asserted got==want where
+// wantToken was always "" (EnsureLocalCLIEndpoint returns empty token),
+// a false-green; this pins the real behavior: header absent.
+func TestCLIDoesNotSendLocalTokenEvenWhenMINDFSAddrIsSet(t *testing.T) {
 	var gotLocalToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/mindfs/local/api/agent/whoami" {
@@ -47,8 +50,8 @@ func TestCLILoadsLocalTokenEvenWhenMINDFSAddrIsSet(t *testing.T) {
 	if !handled || err != nil {
 		t.Fatalf("whoami handled=%v err=%v stderr=%q", handled, err, stderr.String())
 	}
-	if gotLocalToken != wantToken {
-		t.Fatalf("X-MindFS-Local-CLI-Token = %q, want %q", gotLocalToken, wantToken)
+	if gotLocalToken != "" {
+		t.Fatalf("X-MindFS-Local-CLI-Token must not be sent, got %q (endpoint token %q)", gotLocalToken, wantToken)
 	}
 }
 

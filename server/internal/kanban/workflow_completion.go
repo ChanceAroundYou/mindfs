@@ -245,10 +245,6 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 
 // evaluateDirectCompletion 是直连任务（没有 Run）的机检项：三条固定规则，
 // 不读契约。它们只回答「对话是否收干净了」，因为直连回合没有可声明的产出证据。
-func completionReplyIsValid(reply *TaskActivity) bool {
-	return reply != nil && reply.Status == ActivityStatusCompleted && strings.TrimSpace(reply.Body) != ""
-}
-
 func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) (CompletionReport, error) {
 	if store == nil {
 		return CompletionReport{}, errors.New("task store required")
