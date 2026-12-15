@@ -15,9 +15,10 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 	for _, action := range actions {
 		if brief != nil && brief.Trigger.Kind == RouterTriggerWorkerRequest {
 			// worker_request 是 Worker 请 Router 裁决的越界写；节点管理动作在这里
-			// 额外放行（save_workflow / patch_run 已进通用白名单，见下）。
+			// 额外放行（save_workflow / patch_run 已进通用白名单，见下）。deliver
+			// 不在此列：它投递的是用户留言，worker_request 回合没有来源留言（G-ZN）。
 			switch action.Kind {
-			case RouterActionDeliver, RouterActionSkipNode, RouterActionSetNodeModel, RouterActionSetNodeSession:
+			case RouterActionSkipNode, RouterActionSetNodeModel, RouterActionSetNodeSession:
 				continue
 			}
 		}

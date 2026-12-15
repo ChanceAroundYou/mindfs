@@ -1,0 +1,76 @@
+package kanban
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// G-ZN：worker_request 回合没有来源用户留言，deliver / answer_waiting 的投递体
+// 必须从 task_activities 行读取 —— 白名单放行会让 applier 解引用 nil userAct，
+// 在启动恢复重放时把整个进程打崩（pc-wsl 2026-12-15 崩溃循环）。
+
+func TestValidateWorkerRequestRejectsDeliver(t *testing.T) {
+	brief := &SituationBrief{Trigger: RouterBriefTrigger{Kind: RouterTriggerWorkerRequest}}
+	err := validateRuntimeEventActions(brief, []RouterAction{{
+		Kind: RouterActionDeliver, Body: "停掉旧作业", NodeID: "compare",
+	}}, RouterConfig{})
+	if err == nil || !strings.Contains(err.Error(), string(RouterActionDeliver)) {
+		t.Fatalf("validateRuntimeEventActions err = %v, want deliver rejected for worker_request", err)
+	}
+}
+
+// 已落盘的 applying 决策（校验修复前产生）在启动恢复重放时必须得到明确错误，
+// 而不是 panic；决策随后落 failed、事件收尾，崩溃循环终止。
+func TestWorkerRequestDeliverWithoutUserActivityIsRejected(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-worker-deliver", "run-worker-deliver", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	activity, err := svc.ActivityServiceForRoot(root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := &RouterDecision{
+		ID: "decision-worker-deliver", TaskID: run.TaskID, RootID: root.ID,
+		TurnID: "revt-turn:worker-deliver", TriggerKind: RouterTriggerWorkerRequest,
+		Status: RouterDecisionApplying,
+		Actions: []RouterAction{{
+			Seq: 0, Kind: RouterActionDeliver, Body: "停掉旧作业", NodeID: "build",
+		}},
+	}
+	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
+		t.Fatal(err)
+	}
+	err = activity.ApplyRouteActions(ctx, decision)
+	if err == nil || !strings.Contains(err.Error(), "requires an originating user activity") {
+		t.Fatalf("ApplyRouteActions err = %v, want the missing user activity named", err)
+	}
+	// 节点仍在跑：拒绝发生在投递之前，没有任何副作用。
+	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil || len(nodes) != 1 || nodes[0].Status != NodeRunRunning {
+		t.Fatalf("nodes=%#v err=%v, want the running node untouched", nodes, err)
+	}
+}
+
+// 防御纵深：即便守卫被绕过，两个 applier 也只返回错误，绝不 panic。
+func TestRouteAppliersRejectNilUserActivity(t *testing.T) {
+	svc := &ActivityService{}
+	decision := &RouterDecision{ID: "decision-nil-user"}
+	task := Task{ID: "task-nil-user"}
+	state := &routeApplyState{}
+	if err := svc.applyRouteDeliver(context.Background(), decision, task, nil, state,
+		RouterAction{Kind: RouterActionDeliver, Body: "x", NodeID: "build"}); err == nil {
+		t.Fatal("applyRouteDeliver accepted a nil user activity")
+	} else if !strings.Contains(err.Error(), "user activity") {
+		t.Fatalf("applyRouteDeliver err = %v, want it to name the missing user activity", err)
+	}
+	if err := svc.applyRouteAnswerWaiting(context.Background(), decision, task, nil, state,
+		RouterAction{Kind: RouterActionAnswerWaiting, Body: "x"}); err == nil {
+		t.Fatal("applyRouteAnswerWaiting accepted a nil user activity")
+	} else if !strings.Contains(err.Error(), "user activity") {
+		t.Fatalf("applyRouteAnswerWaiting err = %v, want it to name the missing user activity", err)
+	}
+}

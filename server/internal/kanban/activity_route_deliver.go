@@ -25,6 +25,11 @@ func (s *ActivityService) applyRouteDeliver(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
+	// 投递体是用户留言本身；没有来源留言就没有可投递的实体。运行期回合若因
+	// 守卫漏放行进到这里，也只报错，绝不用 nil userAct 杀掉进程（G-ZN）。
+	if userAct == nil {
+		return fmt.Errorf("%s requires an originating user activity", action.Kind)
+	}
 	// 校验阶段已经保证目标合法；没有活动节点时 give up，让决策落 failed 而不是
 	// 把留言静默留在 pending_phase。广播/显式目标走同一入口，由 store 在一个事务
 	// 里完成全体校验与写入。
@@ -122,6 +127,10 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
+	// 与 deliver 同理：答复要落回来源留言，没有留言就没有锚点（G-ZN）。
+	if userAct == nil {
+		return fmt.Errorf("%s requires an originating user activity", action.Kind)
+	}
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
 		return errors.New("answer_waiting_node body required")

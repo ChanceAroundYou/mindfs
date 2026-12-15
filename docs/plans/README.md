@@ -9,6 +9,8 @@ TODOs or baselines.
 
 ## Active
 
+- [Router 运行期回合投递缺来源留言导致进程 panic](2026-12-15-router-deliver-nil-user-activity.md) — Plan 2026-12-15，Scope: G-ZN。pc-wsl ship 后每 5s 崩溃重启：启动恢复重放一条 worker_request 决策（`deliver_to_active_run`）时 `applyRouteDeliver` 解引用 nil `userAct` 触发 SIGSEGV。修复：两处 worker_request 白名单移除 `deliver`（校验层 + 应用守卫），`deliver` / `answer_waiting` applier 增加 nil 留言早退错误；三条测试覆盖校验拒绝、重放返回错误不崩溃、applier 防御。定向测试与全量 kanban 包通过；待 ship 后核对 pc-wsl 崩溃循环终止。
+
 - [任务详情列表：root not found 带上账户与节点线索](2026-12-15-task-list-root-error-diagnostics.md) — Plan 2026-12-15，Scope: G-ZI。登录态丢失时详情请求不带 `user=`，服务端回落主账户；主账户没有该项目时 `GET /api/tasks` 回裸 400。列表端点对 root not found 改回 404（与 rename/remove/sessions-list 读路径约定一致），文案带上 root_id、user= 与注册 roots；诊断构造收进 `enrichRootNotFoundError`，建任务路径（仍 400）共用。定向 Go 测试通过；未 push、未部署、未重启。
 
 - [删除「会话体检」菜单入口，只保留「会话维护」](2026-12-14-remove-session-health-entry.md) — Plan 2026-12-14，Scope: G-ZG。用户裁定会话页 ⋯ 菜单里重复的「会话体检」删除：SessionHealthPanel 组件与挂载、菜单项与 SESSION_HEALTH_EVENT、hook 的 mode 参数、死 i18n 键一并清理；会话信息区（复制会话信息）不动，后端无独立体检端点。tsc、全量 web 测试与构建通过，bundle 无「会话体检」残留；check-upstream 全绿；未 push、未部署、未重启。

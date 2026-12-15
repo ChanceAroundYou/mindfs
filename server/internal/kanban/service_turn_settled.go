@@ -389,7 +389,10 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 	}
 	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
 		switch action {
-		case RouterActionDeliver, RouterActionSaveWorkflow, RouterActionSkipNode,
+		// 不含 deliver：投递体是用户留言（DeliverActivityToActiveNodes 以
+		// activity_id 为外键读正文），worker_request 回合没有来源留言。放行它
+		// 会让 applyRouteDeliver 解引用 nil userAct，把进程打崩（G-ZN）。
+		case RouterActionSaveWorkflow, RouterActionSkipNode,
 			RouterActionSetNodeModel, RouterActionSetNodeSession, RouterActionRetryNode, RouterActionCancelNode,
 			RouterActionCancelRun, RouterActionCancelTask:
 			return true

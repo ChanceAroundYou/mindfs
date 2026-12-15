@@ -24350,3 +24350,23 @@ groups:
       - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateSymlinkEscapeFromProjectWorktreeStillBlocked'
       - 'server/internal/kanban/router_direct_stalled_settle_test.go:TestDirectStalledSilentSettlesStalledReply'
       - 'server/internal/kanban/workflow_node_session_bind_test.go:TestSetNodeSessionBindsExistingSessionToNode'
+  - id: G-ZN
+    title: "Router 运行期回合投递缺来源留言导致进程 panic（pc-wsl 崩溃循环）"
+    kind: fix
+    symptom: "pc-wsl mindfs 每 5s 重启一次：启动恢复重放一条 worker_request 决策（deliver_to_active_run）时 applyRouteDeliver 解引用 nil userAct 触发 SIGSEGV，进程崩溃、事件重放永不完成，worker 全程不可用。同一决策在 wind-diff-world-model 与 wind-super-mimic 两个 root 库里各有一份。"
+    why: "deliver / answer_waiting 的投递体是用户留言（DeliverActivityToActiveNodes 以 activity_id 为外键从 task_activities 读正文），worker_request 回合没有来源留言，两处白名单（service_turn_settled.go 的应用守卫与 router_coordinate_evidence.go 的校验）却放行了 deliver；守卫又只在 userAct==nil 时检查白名单，于是 nil 一路传到 applier。合上游若把 deliver 加回 worker_request 白名单、或去掉 applier 的 nil 早退，pc-wsl 启动即崩溃循环复发。"
+    files:
+      - server/internal/kanban/service_turn_settled.go
+      - server/internal/kanban/router_coordinate_evidence.go
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/router_worker_request_deliver_test.go
+      - docs/plans/2026-12-15-router-deliver-nil-user-activity.md
+    tests:
+      - server/internal/kanban/router_worker_request_deliver_test.go
+    anchors:
+      - 'server/internal/kanban/service_turn_settled.go:func routeActionAllowedWithoutUserActivity'
+      - 'server/internal/kanban/router_coordinate_evidence.go:func validateRuntimeEventActions'
+      - 'server/internal/kanban/activity_route_deliver.go:func (s *ActivityService) applyRouteDeliver'
+      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestWorkerRequestDeliverWithoutUserActivityIsRejected'
+      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestValidateWorkerRequestRejectsDeliver'
+      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestRouteAppliersRejectNilUserActivity'
