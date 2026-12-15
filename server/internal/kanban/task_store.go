@@ -43,7 +43,7 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 	}
 	defer tx.Rollback()
 	if task.TaskNumber <= 0 {
-		// G-YQ：编号按 root 独立取号（设备单库后同库多 root 并存，
+		// G-ZL：编号按 root 独立取号（设备单库后同库多 root 并存，
 		// (root_id, task_number) 唯一索引兜底）。
 		var maxNumber int
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(task_number), 0) FROM tasks WHERE root_id = ?`, task.RootID).Scan(&maxNumber); err != nil {
@@ -64,7 +64,7 @@ func (s *TaskStore) CreateTask(ctx context.Context, task Task, event TaskEvent) 
 }
 
 func (s *TaskStore) ListTasks(ctx context.Context, opts ListTasksOptions) ([]Task, error) {
-	// G-YQ 设备单库后同库多 root 并存：Store 按构造的 root 钉死过滤，
+	// G-ZL 设备单库后同库多 root 并存：Store 按构造的 root 钉死过滤，
 	// 调用方不再需要（也不能）靠单库物理隔离兜底。
 	where := []string{"root_id = ?"}
 	args := []any{strings.TrimSpace(s.root.ID)}

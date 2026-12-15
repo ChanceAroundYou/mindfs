@@ -70,8 +70,8 @@ except Exception: d={}
 print(eval(sys.argv[2], {"d": d, "json": json}))' "$1" "$2" 2>/dev/null
 }
 
-# db_file 找出任务库（每个项目根一份；隔离实例清空过，只会有一个）。
-db_file() { find "$ROOT" -name task-kanban.db -print -quit 2>/dev/null; }
+# db_file 找出任务库（设备单库后在隔离实例的配置目录里；隔离实例清空过，只会有一个）。
+db_file() { find "$ROOT/config/mindfs" -name task-kanban.db -print -quit 2>/dev/null; }
 
 # report <db> 打印四条断言需要的实测值（只读）。
 report() {

@@ -4,43 +4,28 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mindfs/server/internal/fs"
 )
 
-// G-YQ 单设备单库：两个 root 的 .link 都指向同一设备库文件时，
-//  1. NewTaskStore 打开的是 link 指向的库，而不是各自的 legacy 路径。
+// G-ZL 设备单库（link 已废除）：任务库只存在于设备配置目录的固定一个文件。
+//  1. XDG_CONFIG_HOME 指向临时目录时，两个 root 解析到同一个设备库文件。
 //  2. 任务号按 root 独立从 1 起（MAX 带 root_id 条件）。
 //  3. ListTasks 只返回本 root 的任务（Store 构造时钉死 rootID）。
 //  4. (root_id, task_number) 唯一索引拒绝同 root 同号，允许跨 root 同号。
-//  5. link 指向不存在的路径 → 报错，不静默新建空库。
-func TestTaskDBLinkSharedDeviceDBIsolatesRoots(t *testing.T) {
+//  5. 开库不在项目根目录留下 task-kanban.db / .link 任何痕迹。
+func TestTaskDBDeviceSingleFileIsolatesRoots(t *testing.T) {
 	tmp := t.TempDir()
-	deviceDB := filepath.Join(tmp, "device", "task-kanban.db")
-	if err := os.MkdirAll(filepath.Dir(deviceDB), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// 迁移脚本的职责是先建设备库再写 link；这里以空文件模拟已建好的设备库。
-	if err := os.WriteFile(deviceDB, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// 走生产路径逻辑：TestTaskDBDirEnv 清空 → 设备配置目录（XDG_CONFIG_HOME 可重定向）。
+	t.Setenv(TestTaskDBDirEnv, "")
+	configHome := filepath.Join(tmp, "xdg")
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	deviceDB := filepath.Join(configHome, "mindfs", "task-kanban.db")
 
 	rootA := fs.NewRootInfo("rootA", "rootA", filepath.Join(tmp, "a"))
 	rootB := fs.NewRootInfo("rootB", "rootB", filepath.Join(tmp, "b"))
-	for _, root := range []fs.RootInfo{rootA, rootB} {
-		meta, err := root.EnsureMetaDir()
-		if err != nil {
-			t.Fatal(err)
-		}
-		linkFile := filepath.Join(meta, filepath.FromSlash(taskDBMetaPath)+taskDBLinkExt)
-		if err := os.MkdirAll(filepath.Dir(linkFile), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(linkFile, []byte(deviceDB+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	ctx := context.Background()
 	storeA, err := NewTaskStore(rootA)
@@ -54,9 +39,20 @@ func TestTaskDBLinkSharedDeviceDBIsolatesRoots(t *testing.T) {
 	}
 	defer storeB.Close()
 
-	// 设备库文件应已被建（link 目标），legacy 路径不应被碰。
+	// 两个 root 必须解析到同一个设备库文件。
+	pathA, err := taskDBPath(rootA)
+	if err != nil {
+		t.Fatalf("taskDBPath A: %v", err)
+	}
+	pathB, err := taskDBPath(rootB)
+	if err != nil {
+		t.Fatalf("taskDBPath B: %v", err)
+	}
+	if pathA != pathB || pathA != deviceDB {
+		t.Fatalf("paths = %q, %q, want both %q", pathA, pathB, deviceDB)
+	}
 	if _, err := os.Stat(deviceDB); err != nil {
-		t.Fatalf("device db not created via link: %v", err)
+		t.Fatalf("device db not created: %v", err)
 	}
 
 	mk := func(store *TaskStore, rootID, name string) Task {
@@ -107,23 +103,104 @@ func TestTaskDBLinkSharedDeviceDBIsolatesRoots(t *testing.T) {
 		`INSERT INTO tasks (`+legacyCols+`) VALUES ('okdup', 1, 'rootC', '', '', '', 0, '', 0, 'pending', '', '', 0, 0, 0, 0, '', '', '', '[]', 'conversation')`); err != nil {
 		t.Fatalf("same number different root must be allowed: %v", err)
 	}
+
+	// 项目根目录不得出现任何 task 库痕迹（连 .mindfs/tasks 目录都不该被建出来）。
+	for _, root := range []fs.RootInfo{rootA, rootB} {
+		legacyDir := filepath.Join(root.RootPath, ".mindfs", "tasks")
+		if _, err := os.Stat(legacyDir); err == nil {
+			t.Fatalf("project root has task db dir: %s", legacyDir)
+		}
+	}
 }
 
-func TestTaskDBLinkMissingTargetRejected(t *testing.T) {
+// legacy 路径与 .link 文件一律忽略：link 指向不存在的目标也不再报错（旧行为是
+// 拒绝启动）；legacy 库不再是数据源；两者原样留在盘上，代码不读、不写、不删。
+func TestTaskDBIgnoresLegacyAndLink(t *testing.T) {
 	tmp := t.TempDir()
+	t.Setenv(TestTaskDBDirEnv, "")
+	configHome := filepath.Join(tmp, "xdg")
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	deviceDB := filepath.Join(configHome, "mindfs", "task-kanban.db")
+
 	root := fs.NewRootInfo("root", "root", filepath.Join(tmp, "r"))
 	meta, err := root.EnsureMetaDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	linkFile := filepath.Join(meta, filepath.FromSlash(taskDBMetaPath)+taskDBLinkExt)
-	if err := os.MkdirAll(filepath.Dir(linkFile), 0o755); err != nil {
+	legacy := filepath.Join(meta, "tasks", "task-kanban.db")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(linkFile, []byte(filepath.Join(tmp, "gone", "task-kanban.db")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(legacy, []byte("not a database"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewTaskStore(root); err == nil {
-		t.Fatal("missing link target must be rejected, not silently replaced")
+	linkFile := legacy + ".link"
+	missingTarget := filepath.Join(tmp, "gone", "task-kanban.db")
+	if err := os.WriteFile(linkFile, []byte(missingTarget+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := taskDBPath(root)
+	if err != nil {
+		t.Fatalf("taskDBPath with legacy+link present: %v", err)
+	}
+	if path != deviceDB {
+		t.Fatalf("taskDBPath = %q, want device db %q", path, deviceDB)
+	}
+
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore must not fail on legacy/link: %v", err)
+	}
+	defer store.Close()
+
+	list, err := store.ListTasks(context.Background(), ListTasksOptions{})
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("visible = %d, want 0 (legacy must not be the source)", len(list))
+	}
+	if _, err := os.Stat(deviceDB); err != nil {
+		t.Fatalf("device db not created: %v", err)
+	}
+	// 残留文件原样保留：清不清由运维决定，代码不碰。
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatalf("legacy db must be left untouched: %v", err)
+	}
+	if _, err := os.Stat(linkFile); err != nil {
+		t.Fatalf("link file must be left untouched: %v", err)
+	}
+}
+
+// 测试覆盖模式（TestTaskDBDirEnv）：不同 root 落在不同文件（同 root ID 的
+// 用例互不串数据），同一 root  reopening 落回同一文件。
+func TestTaskDBTestDirIsolatesPerRoot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(TestTaskDBDirEnv, dir)
+
+	rootA := fs.NewRootInfo("root", "root", filepath.Join(dir, "a"))
+	rootB := fs.NewRootInfo("root", "root", filepath.Join(dir, "b"))
+
+	pathA, err := taskDBPath(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pathB, err := taskDBPath(rootB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pathA == pathB {
+		t.Fatalf("different roots share test db file %q", pathA)
+	}
+	if !strings.HasPrefix(pathA, dir+string(os.PathSeparator)) || !strings.HasPrefix(pathB, dir+string(os.PathSeparator)) {
+		t.Fatalf("test db files must live under override dir: %q, %q", pathA, pathB)
+	}
+	pathA2, err := taskDBPath(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pathA != pathA2 {
+		t.Fatalf("same root must reopen the same file: %q != %q", pathA, pathA2)
 	}
 }

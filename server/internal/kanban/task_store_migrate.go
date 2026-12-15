@@ -2,8 +2,9 @@ package kanban
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
-	"errors"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
@@ -12,47 +13,36 @@ import (
 	"time"
 
 	"mindfs/server/internal/fs"
+	configpkg "mindfs/server/internal/config"
 
 	_ "modernc.org/sqlite"
 )
 
-const taskDBMetaPath = "tasks/task-kanban.db"
+// TestTaskDBDirEnv 仅供测试与诊断使用：设置后任务库落在该目录之下、按 root
+// 路径散列分子目录——同 root ID 的测试用例互不串数据。生产进程不设置它。
+const TestTaskDBDirEnv = "MINDFS_TASK_DB_DIR"
 
-// taskDBLinkExt 是设备单库链接文件的后缀（G-YQ）：文件内容是绝对路径的
-// 目标数据库。与会话库的 sessionDBLinkExt 同一口径。
-const taskDBLinkExt = ".link"
-
-// readTaskDBLink 读取 link 文件；不存在返回 ok=false。目标必须是绝对路径——
-// 相对路径意味着有人手写错了链接，拒绝比猜更安全（与会话库同一纪律）。
-func readTaskDBLink(linkFile string) (string, bool, error) {
-	payload, err := os.ReadFile(linkFile)
+// taskDBPath 解析任务库文件。G-ZL 设备单库（link 已废除）：生产只认设备配置
+// 目录（~/.config/mindfs/task-kanban.db，Windows 为 %AppData%\mindfs）下的
+// 固定一个文件，每节点一份、全部 root 共库、按 root_id 隔离。项目根下的
+// legacy tasks/task-kanban.db 与 .link 链接文件一律忽略——数据在废除 link
+// 机制前已由一次性迁移工具合并进设备库，残留文件只是尸体：不读、不写、不删。
+func taskDBPath(root fs.RootInfo) (string, error) {
+	if dir := os.Getenv(TestTaskDBDirEnv); dir != "" {
+		return filepath.Join(dir, "task-kanban-"+taskDBRootKey(root), "task-kanban.db"), nil
+	}
+	dir, err := configpkg.MindFSConfigDir()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false, nil
-		}
-		return "", false, err
+		return "", err
 	}
-	dbFile := strings.TrimSpace(string(payload))
-	if dbFile == "" {
-		return "", false, fmt.Errorf("empty task db link: %s", linkFile)
-	}
-	if !filepath.IsAbs(dbFile) {
-		return "", false, fmt.Errorf("task db link must be absolute: %s", linkFile)
-	}
-	return dbFile, true, nil
+	return filepath.Join(dir, "task-kanban.db"), nil
 }
 
-func writeTaskDBLink(linkFile, dbFile string) error {
-	if strings.TrimSpace(dbFile) == "" {
-		return errors.New("task db link target required")
-	}
-	if !filepath.IsAbs(dbFile) {
-		return errors.New("task db link target must be absolute")
-	}
-	if err := os.MkdirAll(filepath.Dir(linkFile), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(linkFile, []byte(dbFile+"\n"), 0o644)
+// taskDBRootKey 只在测试覆盖模式下使用：按 root 路径散列分库，避免同 root ID
+// 的用例共享一个文件。哈希只需防碰撞，生产路径不走这个分支。
+func taskDBRootKey(root fs.RootInfo) string {
+	sum := sha256.Sum256([]byte(root.RootPath))
+	return hex.EncodeToString(sum[:8])
 }
 
 // TestDBTemplateEnv 仅测试使用：设置后 NewTaskStore 在目标库尚不存在时，先从一个
@@ -107,30 +97,6 @@ func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 		return nil, err
 	}
 	return store, nil
-}
-
-func taskDBPath(root fs.RootInfo) (string, error) {
-	meta, err := root.EnsureMetaDir()
-	if err != nil {
-		return "", err
-	}
-	legacy := filepath.Join(meta, filepath.FromSlash(taskDBMetaPath))
-	// G-YQ 设备单库：link 优先。link 存在时其目标就是权威库——目标打不开
-	// 由 NewTaskStore 的 sql.Open/migrate 报错，绝不静默回退到 legacy 或新建
-	// 空库冒充恢复（与会话库 ensureSessionMetaDBUnsafe 同一纪律）。
-	// link 不存在 → legacy 路径（现状不变）；迁移脚本合并完成后才写 link。
-	linkFile := legacy + taskDBLinkExt
-	if target, ok, err := readTaskDBLink(linkFile); err != nil {
-		return "", err
-	} else if ok {
-		// link 目标不存在 = 设备库被删/损坏：拒绝而不是让 sql.Open 静默新建
-		// 空库冒充恢复（legacy 库还在，操作者删 link 即可回滚）。
-		if _, serr := os.Stat(target); serr != nil {
-			return "", fmt.Errorf("task db link target missing: %s: %w", target, serr)
-		}
-		return target, nil
-	}
-	return legacy, nil
 }
 
 func (s *TaskStore) Close() error {
@@ -324,7 +290,7 @@ func (s *TaskStore) migrateSchema() error {
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
-	// G-YQ：回填按 root 独立取号——单库多 root 时全表 MAX 会把另一 root 的
+	// G-ZL：回填按 root 独立取号——单库多 root 时全表 MAX 会把另一 root 的
 	// 进度算进来甚至撞唯一索引。只处理本 Store 的 root（存量单库等价旧行为）。
 	rootID := strings.TrimSpace(s.root.ID)
 	rows, err := s.db.Query(`SELECT id FROM tasks WHERE task_number = 0 AND root_id = ? ORDER BY created_at ASC`, rootID)

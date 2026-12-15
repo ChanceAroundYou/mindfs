@@ -35,7 +35,7 @@
 | 偏好 | `<cfg>/preferences.json` | `preferences/store.go:240` |
 | 节点 | `<cfg>/nodes.json` | `nodes/store.go:14,32` |
 | 会话库 | `<cfg>/<rootID>/session-list.db` | `session/manager.go:2757-2767` |
-| 看板 | `<cfg>/tasks/task-kanban.db` | `kanban/task_store.go:19` |
+| 看板 | `<cfg>/task-kanban.db` | `kanban/task_store_migrate.go:taskDBPath` |
 | WebPush 订阅 | `<cfg>/web-push-subscriptions.json` | `webpush/service.go:132` |
 | 定时任务 | `<root meta>/scheduled-agent-tasks.json` | `scheduled/tasks.go:25` |
 

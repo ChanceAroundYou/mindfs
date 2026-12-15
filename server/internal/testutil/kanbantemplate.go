@@ -22,6 +22,11 @@ func EnableKanbanTemplateDB() error {
 	if err != nil {
 		return err
 	}
+	// 设备单库后任务库不再按 root 落盘：测试进程统一把库根指到临时目录，
+	// taskDBPath 按 root 路径散列分文件，用例之间互不串数据。
+	if err := os.Setenv(kanban.TestTaskDBDirEnv, dir); err != nil {
+		return err
+	}
 	store, err := kanban.NewTaskStore(fs.NewRootInfo("root", "root", dir))
 	if err != nil {
 		return err

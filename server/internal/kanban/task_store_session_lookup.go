@@ -18,7 +18,7 @@ import (
 // 顺序即优先级：主会话 → 本轮 Run 的共享会话 → 节点会话 → 活动行。多条命中时
 // 取新建时间最晚的那条（最可能是这一轮真正的归属）。找不到返回空串，不报错。
 //
-// G-YQ 设备单库：第一条带 root_id 条件（main_session_key 理论上可被另一 root
+// G-ZL 设备单库：第一条带 root_id 条件（main_session_key 理论上可被另一 root
 // 的同名 key 撞）。其余三条的 session_key 在库内事实唯一（时间戳+随机后缀、
 // 不跨设备复用），且命中的 task_id 必属其会话所在 root 的任务，裸查不串 root；
 // 若未来 session key 命名改成可碰撞的形式，这三条要一起补 root 条件。
