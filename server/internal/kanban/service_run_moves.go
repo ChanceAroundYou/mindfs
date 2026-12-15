@@ -27,7 +27,12 @@ func (s *Service) Pause(ctx context.Context, in MoveInput) (TaskDetail, error) {
 		}
 		return store.GetDetail(ctx, task.ID)
 	}
-	return s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusPaused, "paused", in.Reason, false)
+	// 直连任务：先打断当前回合（执行层），再落 paused（任务层）。TerminateDirectTurn
+	// 只处理回合与回复行，任务头由这里写。
+	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil {
+		activitySvc.TerminateDirectTurn(ctx, task, in.Reason)
+	}
+	return s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusPaused, "task_paused", in.Reason, false)
 }
 
 func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) {
@@ -59,6 +64,12 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
+		// 暂停时本轮 open 行被取消/打断；恢复先为这些行重开 attempt，再唤醒同一个 run。
+		if task.Status == StatusPaused {
+			if err := s.retryPausedWorkflowNodes(ctx, store, in.RootID, task.ID, in.Reason); err != nil {
+				return TaskDetail{}, err
+			}
+		}
 		if err := s.ResumeWorkflowRun(ctx, in.RootID, task.ID, in.Reason); err != nil {
 			return TaskDetail{}, err
 		}

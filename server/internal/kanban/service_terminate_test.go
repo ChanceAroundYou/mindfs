@@ -8,10 +8,11 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// 「终止」= 停掉正在跑的东西，任务落回待处理（不是取消）。三条契约：
-//   1. Workflow Run 在跑 → 节点行与投影取消，任务 waiting_user；
-//   2. 直连回合在跑 → 打断会话、在飞回复结算成 cancelled，任务 waiting_user；
+// 「暂停/终止」= 停掉正在跑的东西，任务落可恢复的 paused（不是取消）。三条契约：
+//   1. Workflow Run 在跑 → 节点行与投影取消，任务 paused；
+//   2. 直连回合在跑 → 打断会话、在飞回复结算成 cancelled，任务 paused；
 //   3. 被打断的回合不能显示成红色失败 —— 标记登记簿必须跨实例可见。
+// terminate 现为 pause 的弃用别名，行为与落点一致。
 
 func createRunningTask(t *testing.T, tasks *TaskStore, sessionKey string) {
 	t.Helper()
@@ -24,7 +25,7 @@ func createRunningTask(t *testing.T, tasks *TaskStore, sessionKey string) {
 	}
 }
 
-func TestServiceTerminateCancelsDirectTurnAndParksTask(t *testing.T) {
+func TestServicePauseCancelsDirectTurnAndParksTask(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	tasks, err := NewTaskStore(root)
@@ -72,8 +73,8 @@ func TestServiceTerminateCancelsDirectTurnAndParksTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q after terminate", task.Status, StatusWaitingUser)
+	if task.Status != StatusPaused {
+		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPaused)
 	}
 	events, err := tasks.ListEvents(ctx, "task-1")
 	if err != nil {
@@ -81,12 +82,12 @@ func TestServiceTerminateCancelsDirectTurnAndParksTask(t *testing.T) {
 	}
 	found := false
 	for _, ev := range events {
-		if ev.Type == "task_terminated" {
+		if ev.Type == "task_paused" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("events = %v, want a task_terminated event so the board can explain the stop", events)
+		t.Fatalf("events = %v, want a task_paused event so the board can explain the stop", events)
 	}
 }
 
@@ -147,7 +148,7 @@ func TestTurnTerminationsConsumeOnce(t *testing.T) {
 	}
 }
 
-func TestServiceTerminateStopsWorkflowRun(t *testing.T) {
+func TestServicePauseStopsWorkflowRun(t *testing.T) {
 	ctx := context.Background()
 	f := stalledRunFixture(t, RouterSupervisionOn)
 
@@ -166,7 +167,7 @@ func TestServiceTerminateStopsWorkflowRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want %q after terminate", task.Status, StatusWaitingUser)
+	if task.Status != StatusPaused {
+		t.Fatalf("task status = %q, want %q after pause", task.Status, StatusPaused)
 	}
 }

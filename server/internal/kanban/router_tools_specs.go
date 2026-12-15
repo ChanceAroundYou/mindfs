@@ -52,6 +52,10 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.repointSessionTool(),
 		e.saveWorkflowTool(),
 		e.createApprovalTool(),
+		// 执行层暂停/恢复不依赖 supervision 开关：事实看 Execution 快照，
+		// 合法性由 Service.Pause/Resume 的状态机兜底。
+		e.pauseTaskTool(),
+		e.resumeTaskTool(),
 	}
 	// 监管工具只要实例开着监管就出现，与本轮有没有观测块无关（S1/S2）。
 	return append(tools, e.supervisionTools()...)

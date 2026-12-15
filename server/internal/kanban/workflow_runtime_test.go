@@ -281,10 +281,10 @@ func TestWorkflowRuntimeApprovedTriggersWakeDriver(t *testing.T) {
 	})
 }
 
-// Step 2: pause blocks the next claim but lets the in-flight node finish; it
-// must not be overwritten by the finishing node's status projection. Resume
-// wakes the same run and the next node runs.
-func TestWorkflowRuntimePauseLetsInFlightFinishThenResumeContinues(t *testing.T) {
+// Step 2: pause interrupts the in-flight node and freezes the round; the late
+// adapter result must not rewrite the cancelled row. Resume retries the
+// interrupted node in the same run and continues to the next node.
+func TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("a", "b"), "run-pause")
 	runner := newRuntimeRunner(0)
@@ -298,32 +298,44 @@ func TestWorkflowRuntimePauseLetsInFlightFinishThenResumeContinues(t *testing.T)
 	if err := svc.PauseWorkflowRun(ctx, root.ID, task.ID, "user_pause"); err != nil {
 		t.Fatalf("PauseWorkflowRun: %v", err)
 	}
-	close(runner.release)
-	waitRuntimeIdle(t, svc, root.ID, task.ID)
-
 	afterPause, err := store.GetTask(ctx, task.ID)
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if afterPause.Status != StatusPaused {
-		t.Fatalf("task status = %q, want paused (finishing node must not overwrite pause)", afterPause.Status)
+		t.Fatalf("task status = %q, want paused", afterPause.Status)
 	}
 	if runner.calls() != 1 {
 		t.Fatalf("runner calls = %d, want 1 (b must not be claimed while paused)", runner.calls())
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "a", "", 0, 1); err != nil {
-		t.Fatalf("in-flight node a must persist its terminal row: %v", err)
+	pausedRow, err := store.WorkflowNodeRunByKey(ctx, run.ID, "a", "", 0, 1)
+	if err != nil {
+		t.Fatalf("node a attempt 1 must exist: %v", err)
+	}
+	if pausedRow.Status != NodeRunCancelled {
+		t.Fatalf("node a status = %q, want cancelled after pause", pausedRow.Status)
 	}
 	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
 		t.Fatal("node b was claimed after pause; pause must block new claims")
 	}
 
-	if err := svc.ResumeWorkflowRun(ctx, root.ID, task.ID, "user_resume"); err != nil {
-		t.Fatalf("ResumeWorkflowRun: %v", err)
+	// The adapter may still return after the interrupt; it must not resurrect
+	// the cancelled attempt or overwrite the operator's paused status.
+	close(runner.release)
+	waitRuntimeIdle(t, svc, root.ID, task.ID)
+	if late, err := store.WorkflowNodeRunByKey(ctx, run.ID, "a", "", 0, 1); err != nil || late.Status != NodeRunCancelled {
+		t.Fatalf("late adapter result rewrote paused row: status=%q err=%v", late.Status, err)
+	}
+	if lateTask, err := store.GetTask(ctx, task.ID); err != nil || lateTask.Status != StatusPaused {
+		t.Fatalf("late adapter result rewrote task status: %q err=%v", lateTask.Status, err)
+	}
+
+	if _, err := svc.Resume(ctx, MoveInput{RootID: root.ID, TaskID: task.ID, Reason: "user_resume"}); err != nil {
+		t.Fatalf("Resume: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	if runner.calls() != 2 {
-		t.Fatalf("runner calls = %d, want 2 after resume", runner.calls())
+	if runner.calls() != 3 {
+		t.Fatalf("runner calls = %d, want 3 after resume (retry a + run b)", runner.calls())
 	}
 	afterResume, err := store.GetTask(ctx, task.ID)
 	if err != nil {

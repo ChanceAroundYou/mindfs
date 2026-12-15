@@ -88,6 +88,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if len(obs.OpenNodes) == 0 {
 				return errors.New("resume_run is not allowed: this run has no open nodes left")
 			}
+		case RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
+			// 执行层控制不依赖 supervision 开关：事实由 brief 的 Execution 快照
+			// 提供，合法性由 Service.Pause/Resume 的状态机兜底。reason 可选，
+			// 但有长度上限（复用 cancel 的 body 上限）。
+			if len(action.Body) > routerActionBodyMaxBytes {
+				return fmt.Errorf("%s reason exceeds %d bytes", action.Kind, routerActionBodyMaxBytes)
+			}
 		case RouterActionRetryDirect:
 			if obs == nil || obs.Direct == nil {
 				return errors.New("retry_direct requires a direct-turn supervision block; this turn has none")
@@ -147,9 +154,6 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 				return fmt.Errorf("%s cannot be combined with a cancel action", action.Kind)
 			}
 		}
-	}
-	if cancels > 1 {
-		return errors.New("at most one cancel action per turn")
 	}
 	// 预算按「这一轮实际要花几个副作用动作」判，两个窗口独立：本 Run 12 个、同任务
 	// 滚动一小时 20 个（用户裁定 W1 T2）。用尽时返回 typed error，回合停在
@@ -268,13 +272,15 @@ func supervisionFailedNodeList(obs *SupervisionObservation) string {
 //   - on：监管动作照常执行；
 //   - shadow：监管动作只留在决策里（remembered），不产生任何副作用；
 //   - 汇报类动作两种模式都执行。
+//
+// supervisionActionSplit 把决策分成「会执行」和「影子记录」两堆。
+//
+// 只有 shadow 是干跑：它记录本来会发生什么但不落库。off 与 on 都执行 ——
+// 控制权不再要求 supervision.mode=on（用户 2026-12-16 决策），off 仍会带上
+// 观测事实与预算校验，区别只在 on 保留监管提示语义。
 func supervisionActionSplit(mode RouterSupervisionMode, actions []RouterAction) (applicable, shadowed []RouterAction) {
 	for _, action := range actions {
-		if supervisionIsWriteAction(action.Kind) {
-			if mode == RouterSupervisionOn {
-				applicable = append(applicable, action)
-				continue
-			}
+		if supervisionIsWriteAction(action.Kind) && mode == RouterSupervisionShadow {
 			shadowed = append(shadowed, action)
 			continue
 		}

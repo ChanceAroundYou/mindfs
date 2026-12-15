@@ -275,13 +275,17 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 		}
 	}
 
-	// mode=off 时整组工具都不暴露：没有监管就没有这些动作。
+	// mode=off 也暴露工具名（控制权不再要求 supervision 开），但没有观测时
+	// handler 仍拒绝执行；shadow 只是干跑记录，不改变工具面。
 	off := &routerToolEnv{brief: &SituationBrief{Task: RouterBriefTask{ID: "task-1"}}}
+	offNames := map[string]bool{}
 	for _, tool := range off.tools() {
-		switch tool.Name {
-		case "router_retry_node", "router_retry_direct", "router_resume_run",
-			"router_notify_user", "router_escalate":
-			t.Fatalf("off mode exposes %s", tool.Name)
+		offNames[tool.Name] = true
+	}
+	for _, want := range []string{"router_retry_node", "router_retry_direct", "router_resume_run",
+		"router_notify_user", "router_escalate"} {
+		if !offNames[want] {
+			t.Fatalf("off mode is missing %s; tools = %v", want, offNames)
 		}
 	}
 

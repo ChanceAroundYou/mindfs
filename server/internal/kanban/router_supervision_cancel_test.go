@@ -47,9 +47,9 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 	}
 }
 
-// 行为：cancel_run 停掉这一轮并冻结 Run，但任务回到 waiting_user 交给用户，
-// 不是直接取消任务 —— 取消任务需要显式的 cancel_task。
-func TestSupervisionCancelRunParksTaskAtWaitingUser(t *testing.T) {
+// 行为：旧 cancel_run 工具已统一为 pause 语义：停掉这一轮并冻结 Run，任务落
+// paused（可 resume），不是直接取消任务 —— 取消任务需要显式的 cancel_task。
+func TestSupervisionCancelRunPausesTask(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_cancel_run",
@@ -72,8 +72,8 @@ func TestSupervisionCancelRunParksTaskAtWaitingUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user after cancel_run", task.Status)
+	if task.Status != StatusPaused {
+		t.Fatalf("task status = %q, want paused after cancel_run (pause alias)", task.Status)
 	}
 }
 
@@ -229,5 +229,56 @@ func TestSupervisionCancelKeepsNodeRunEvidence(t *testing.T) {
 	}
 	if nr.StartedAt.IsZero() {
 		t.Fatal("started_at was cleared; cancel must keep the attempt record")
+	}
+}
+
+// 行为：pause/resume 是执行层控制，不依赖 supervision 开关；无监管块也必须通过。
+func TestPauseActionsDoNotRequireSupervisionBlock(t *testing.T) {
+	brief := &SituationBrief{}
+	actions := []RouterAction{
+		{Kind: RouterActionPauseTask, Body: "用户要暂停"},
+		{Kind: RouterActionResumeTask},
+	}
+	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
+		t.Fatalf("pause/resume must be allowed without a supervision block: %v", err)
+	}
+}
+
+// 行为：每轮一个 cancel 的硬上限已取消；同一轮多个收口动作只受副作用预算约束。
+func TestSupervisionAllowsMultipleCancelActions(t *testing.T) {
+	brief := &SituationBrief{Supervision: &SupervisionObservation{
+		Mode: RouterSupervisionOn,
+		OpenNodes: []SupervisionNodeState{{
+			NodeID: "agent-1", NodeRunID: "nr-1", NodeKind: NodeKindAgent, Status: NodeRunRunning,
+		}},
+	}}
+	actions := []RouterAction{
+		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "卡死", Seq: 0},
+		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "还是卡死", Seq: 1},
+	}
+	if err := validateSupervisionActions(brief, actions, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
+		t.Fatalf("multiple cancel actions must no longer be capped per turn: %v", err)
+	}
+}
+
+// 行为：Router 关掉 supervision 时仍能用 pause 工具把在飞任务停成 paused。
+func TestSupervisionOffStillPausesTask(t *testing.T) {
+	f := stalledRunFixture(t, RouterSupervisionOff)
+	f.agent.calls = []scriptedRouterCall{{
+		tool: "router_pause_task",
+		args: map[string]any{"reason": "用户要暂停"},
+	}}
+	ev := f.runStalledEvent(t, "pause-off-turn")
+	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatalf("ConsumeRouterEvents: %v", err)
+	}
+	f.waitEvent(t, ev.ID, RouterEventDone)
+
+	task, err := f.store.GetTask(context.Background(), "task-1")
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if task.Status != StatusPaused {
+		t.Fatalf("task status = %q, want paused with supervision off", task.Status)
 	}
 }

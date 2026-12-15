@@ -2,35 +2,11 @@ package kanban
 
 import "context"
 
-// Terminate 是「终止」这个操作员动作：停掉正在跑的东西（工作流 Run 或直连回合），
-// 但任务回到「待处理」而不是取消 —— 用户可以接着说话，旧现场（Run 投影、回复行、
-// 会话转录）原样保留为证据。
-//
-// 与 Cancel 的分工：Cancel 把任务收成终态 cancelled，卡片落「已结束」；Terminate
-// 只停当前这轮活，卡片留在「待处理」。两者都要停 Run / 打断回合，区别只在最后
-// 写哪个状态，所以「停 Run」那段与 Router 的 cancel_run 共用同一个实现。
+// Terminate 是旧的「终止」动词，现为 Pause 的一版弃用别名：
+// stop 统一为 pause，任务落可恢复的 paused 而不是 waiting_user。
+// 保留函数与 HTTP 路由只为兼容旧客户端/脚本；新代码应调用 Pause。
 func (s *Service) Terminate(ctx context.Context, in MoveInput) (TaskDetail, error) {
-	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
-	if err != nil {
-		return TaskDetail{}, err
-	}
-	if isTerminalStatus(task.Status) {
-		return store.GetDetail(ctx, task.ID)
-	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
-		return TaskDetail{}, werr
-	} else if wf {
-		if err := s.stopWorkflowRunToWaitingUser(ctx, in.RootID, task.ID, in.Reason, "task_terminated"); err != nil {
-			return TaskDetail{}, err
-		}
-		return store.GetDetail(ctx, task.ID)
-	}
-	// 直连（无 Run）：打断主会话的当前回合，把在飞回复结算成 cancelled；任务头
-	// 由这里统一写回待处理，ActivityService 只负责回合与回复行。
-	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil && activitySvc != nil {
-		activitySvc.TerminateDirectTurn(ctx, task, in.Reason)
-	}
-	return s.setTaskStatus(ctx, in.RootID, task.ID, StatusWaitingUser, "task_terminated", in.Reason, false)
+	return s.Pause(ctx, in)
 }
 
 // SetSessionTurnCanceller 装配「按会话打断当前回合」的端口。装配期调用一次。

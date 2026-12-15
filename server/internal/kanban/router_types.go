@@ -252,6 +252,11 @@ const (
 	RouterActionNotifyUser RouterActionKind = "notify_user"
 	// S3：唤醒一个还有 open 节点、但没有回合在跑的 Run；把机器停手交还给用户。
 	RouterActionResumeRun RouterActionKind = "resume_run"
+	// 执行层控制：pause 是中间态（可 resume），与 cancel（终态）分离。
+	// pause_task / pause_run 都走 Service.Pause；resume_task 走 Service.Resume。
+	RouterActionPauseTask  RouterActionKind = "pause_task"
+	RouterActionPauseRun   RouterActionKind = "pause_run"
+	RouterActionResumeTask RouterActionKind = "resume_task"
 	RouterActionEscalate  RouterActionKind = "escalate"
 	// S3：直连回合停摆——结算卡住的回复行，再用原始留言重开一轮。
 	RouterActionRetryDirect RouterActionKind = "retry_direct"
