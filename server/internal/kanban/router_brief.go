@@ -62,6 +62,11 @@ type SituationBrief struct {
 	// Completion 是上一次证据门判定的结果，只在 completion_blocked 事件回合
 	// 挂上：模型据此决定补做哪一项、还是交还用户。
 	Completion *RouterBriefCompletion `json:"completion,omitempty"`
+	// TranscriptEvidence 记录本回合是否已经有转录证据：要么 brief 注入时把
+	// 节点会话进度挂进了 Supervision，要么本回合调用过 router_read_session。
+	// 校验层据此拒绝「没读过就声称已读进度」的断言与无证据的 unknown 重试。
+	// json:"-" 不进 prompt——模型看的是 Supervision.Progress 本身。
+	TranscriptEvidence bool `json:"-"`
 }
 
 type RouterBriefTask struct {
@@ -192,6 +197,14 @@ func (b *SituationBrief) Hash() string {
 // the current execution and the original message when the task lane reaches that turn.
 func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger RouterTrigger, config RouterConfig) (*SituationBrief, error) {
 	if trigger.Mode != RouterModeRoute && trigger.Brief != nil {
+		// 预置 brief（coordinate 事件快照）也要注入三档进度：它里面的
+		// Supervision 只有调度投影（idle/重试水位），没有转录——不注入的话
+		// 该事件回合的 unknown 重试会被证据门拒掉、Router 仍不知道实际进度。
+		// 注入后重新 cap，守 24 KiB 硬上限。
+		if store, err := rs.service.taskStore(rs.rootID); err == nil {
+			rs.attachNodeProgress(ctx, store, trigger.Brief)
+			return capSituationBrief(trigger.Brief), nil
+		}
 		return trigger.Brief, nil
 	}
 	store, err := rs.service.taskStore(rs.rootID)
@@ -242,17 +255,21 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		if trigger.Event.Kind == RouterEventCompletionBlocked {
 			rs.attachCompletionBrief(ctx, store, brief, *trigger.Event)
 		}
-		brief = capSituationBrief(brief)
 	} else if trigger.Kind == RouterTriggerUserMessage && config.Supervision.Normalized().Mode != RouterSupervisionOff {
 		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
 		// 没有这一块，router_retry_node 会以「本回合没有监管块」直接拒绝。
 		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
 			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
 				brief.Supervision = obs
-				brief = capSituationBrief(brief)
 			}
 		}
 	}
+	// 三档进度注入：brief 里有 open/failed/unknown 节点且读端口可用时，把
+	// 最近正文/工具调用/在途工具挂进 Supervision（见 router_progress_inject.go）。
+	// 事件回合同样适用——监管块存在才注入；直连/健康事件块里没有节点数组，
+	// attachNodeProgress 直接空转。
+	rs.attachNodeProgress(ctx, store, brief)
+	brief = capSituationBrief(brief)
 	return brief, nil
 }
 

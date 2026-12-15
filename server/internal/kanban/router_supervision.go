@@ -104,6 +104,14 @@ const (
 	SupervisionFailureEvidenceFailed SupervisionFailureKind = "evidence_failed"
 )
 
+// NodeProgressView 是节点会话的三档进度摘要：最近文本 + 最近工具调用 +
+// 在途工具。文本只放尾部截断，不含 thinking；工具调用只放标题/状态/路径。
+type NodeProgressView struct {
+	LatestText   string   `json:"latest_text,omitempty"`
+	Calls        []string `json:"calls,omitempty"`
+	InFlightTool string   `json:"in_flight_tool,omitempty"`
+}
+
 // SupervisionNodeState 是单个节点在观测时刻的水位。
 type SupervisionNodeState struct {
 	NodeID      string                 `json:"node_id"`
@@ -117,6 +125,8 @@ type SupervisionNodeState struct {
 	Replying    bool                   `json:"replying,omitempty"`
 	FailureKind SupervisionFailureKind `json:"failure_kind,omitempty"`
 	Summary     string                 `json:"summary,omitempty"`
+	// Progress 只在观测时成功读到该节点会话转录后非空（见 attachNodeProgress）。
+	Progress *NodeProgressView `json:"progress,omitempty"`
 }
 
 // SupervisionObservation 是事件 payload 里的 supervision 块。它只含计数与节点水位，
@@ -128,6 +138,10 @@ type SupervisionObservation struct {
 	TaskStatus        string                 `json:"task_status,omitempty"`
 	OpenNodes         []SupervisionNodeState `json:"open_nodes,omitempty"`
 	FailedNodes       []SupervisionNodeState `json:"failed_nodes,omitempty"`
+	// UnknownNodes 单独成类：状态不明（unknown）的尝试不进 FailedNodes。
+	// Router 看到它只能先读会话确认实际进度，不能直接当失败重试——#78
+	// 一轮里 Router 把 unknown 当失败开新会话，worker 反复重查远端进程。
+	UnknownNodes      []SupervisionNodeState `json:"unknown_nodes,omitempty"`
 	LastProgressAt    string                 `json:"last_progress_at,omitempty"`
 	MaxRetriesPerNode int                    `json:"max_retries_per_node"`
 	RetriesLeft       int                    `json:"retries_left"`
@@ -218,7 +232,15 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			if len(obs.OpenNodes) < supervisionNodeLimit {
 				obs.OpenNodes = append(obs.OpenNodes, state)
 			}
-		case NodeRunFail, NodeRunUnknown, NodeRunCancelled:
+		case NodeRunUnknown:
+			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
+			if state.RetriesUsed > usedMax {
+				usedMax = state.RetriesUsed
+			}
+			if len(obs.UnknownNodes) < supervisionNodeLimit {
+				obs.UnknownNodes = append(obs.UnknownNodes, state)
+			}
+		case NodeRunFail, NodeRunCancelled:
 			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
 			if state.RetriesUsed > usedMax {
 				usedMax = state.RetriesUsed

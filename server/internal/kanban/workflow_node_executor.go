@@ -303,6 +303,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		return WorkflowNodeExecution{}, err
 	}
 	prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)
+	prompt = withPrevAttemptPrompt(ctx, store, nodeRun, prompt)
 	// 节点间上下文由运行时隐式注入：默认直接上游摘要，context_in 可选结构化字段。
 	prompt = withWorkflowNodeContext(ctx, store, run, node, nodeRun, prompt)
 	rootPath := strings.TrimSpace(runtimeRoot)
@@ -395,6 +396,26 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun
 	b.WriteString("用户现在答复：\n")
 	b.WriteString(answer)
 	b.WriteString("\n\n请基于这个答复继续完成本节点，不要重复已经做完的部分。")
+	return b.String()
+}
+
+// withPrevAttemptPrompt 把「上一个尝试实际做到哪了」拼进这一次尝试的 prompt。
+// 数据由 createWorkflowNodeAttempt 在建 retry 行时确定性生成并写进
+// Input["prev_attempt_progress"]（前会话转录尾部 + 最近工具调用 + 在途工具），
+// 不是 Router 自由文本。没有这段时 prompt 与改造前逐字一致；段头短语已在
+// prompt 中出现（重放）则不重复拼——带答复的尝试里 withUserAnswerPrompt 的
+// 「停下来向用户提了问题」是另一段，两段并存。
+func withPrevAttemptPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {
+	progress, _ := nodeRun.Input["prev_attempt_progress"].(string)
+	progress = strings.TrimSpace(progress)
+	if progress == "" || strings.Contains(prompt, "## 上一次尝试的进度") {
+		return prompt
+	}
+	var b strings.Builder
+	b.WriteString(prompt)
+	b.WriteString("\n\n## 上一次尝试的进度\n上一个尝试在这个节点上实际做到的（由系统从其会话生成，不是你的猜测）：\n")
+	b.WriteString(progress)
+	b.WriteString("\n\n基于上面这些继续，不要重复已经做完的部分；如果上面显示某个长跑动作还在进行，先确认它而不是重新启动。")
 	return b.String()
 }
 

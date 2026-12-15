@@ -160,6 +160,29 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	if len(actions) > config.MaxActions {
 		return fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", config.MaxActions)
 	}
+	// startup_reconcile 只许汇报（say/notify_user/router_silent），执行动作一律
+	// 禁止。提示词规则 11 原来只靠自觉——#78 里 startup 直接 retry_node 并
+	// applied。这里落到校验层：拒绝走既有 rejected 回路让模型重来。
+	if brief != nil && brief.Trigger.Kind == RouterTriggerStartup {
+		for _, action := range actions {
+			switch action.Kind {
+			case RouterActionSay, RouterActionNotifyUser, RouterActionSilent:
+			default:
+				return fmt.Errorf("%s is not allowed in startup_reconcile (report-only turn)", action.Kind)
+			}
+		}
+	}
+	// 证据门：本回合没有转录证据（brief 未注入进度、也没调过 read 工具）时，
+	// says/notify 不许声称「已读会话/确认进度」。#78 两条编造断言都死在这里。
+	if !transcriptEvidence(brief) {
+		for _, action := range actions {
+			if (action.Kind == RouterActionSay || action.Kind == RouterActionNotifyUser) &&
+				assertsTranscriptRead(action.Body) {
+				return errors.New("say/notify_user asserts a transcript read but this turn has no transcript evidence " +
+					"(call router_read_session first, or drop the claim)")
+			}
+		}
+	}
 	says := 0
 	executions := 0
 	completions := 0

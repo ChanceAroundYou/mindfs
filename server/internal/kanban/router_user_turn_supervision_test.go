@@ -27,7 +27,12 @@ func userTurnRetryFixture(t *testing.T) *coordinateFixture {
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunUnknown, Output: map[string]any{"error": "startup_ambiguous_side_effect"}})
+		SessionKey: "sess-nr1",
+		Status:     NodeRunUnknown, Output: map[string]any{"error": "startup_ambiguous_side_effect"}})
+	// 真实 unknown 都有会话键；brief 注入据此把进度挂上，证据门才放行重试。
+	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
+		"sess-nr1": {{Type: "text", Text: "上一轮已经启动，继续确认进度"}},
+	}})
 	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-2", Attempt: 1,
 		Status: NodeRunCancelled})
 	return f
@@ -95,7 +100,7 @@ func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {
 			Mode: RouterSupervisionOn,
 			FailedNodes: []SupervisionNodeState{{
 				NodeID: "agent-1", NodeRunID: "nr-1", FailureKind: kind,
-				Status: NodeRunUnknown, Attempt: 6, RetriesUsed: 0,
+				Status: NodeRunFail, Attempt: 6, RetriesUsed: 0,
 			}},
 		}}
 		action := RouterAction{Kind: RouterActionRetryNode, NodeRunID: "nr-1", Reason: "agent-1"}
@@ -111,7 +116,7 @@ func TestValidateSupervisionRetryStillEnforcesPerNodeBudget(t *testing.T) {
 		Mode: RouterSupervisionOn,
 		FailedNodes: []SupervisionNodeState{{
 			NodeID: "agent-1", NodeRunID: "nr-1", FailureKind: SupervisionFailureUncertain,
-			Status: NodeRunUnknown, Attempt: 6, RetriesUsed: 5,
+			Status: NodeRunFail, Attempt: 6, RetriesUsed: 5,
 		}},
 	}}
 	action := RouterAction{Kind: RouterActionRetryNode, NodeRunID: "nr-1", Reason: "agent-1"}

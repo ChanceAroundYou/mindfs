@@ -122,7 +122,12 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown})
 	f.addNodeRun(t, NodeRun{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: NodeRunUnknown,
-		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+		SessionKey: "sess-nr-unknown",
+		Attempt:    2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
+	// unknown 重试要转录证据：brief 注入会读这个会话（见 attachNodeProgress）。
+	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{
+		"sess-nr-unknown": {{Type: "text", Text: "merge conflict 在收尾步骤"}},
+	}})
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "试试"}},
 	}

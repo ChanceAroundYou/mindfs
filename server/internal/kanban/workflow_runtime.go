@@ -411,6 +411,9 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	if err != nil {
 		return NodeRun{}, err
 	}
+	if err := s.attachPrevAttemptProgress(ctx, store, task.RootID, original, &retried); err != nil {
+		return NodeRun{}, err
+	}
 	if notBefore != "" {
 		if err := store.SetWorkflowNodeRunNotBefore(ctx, retried.ID, notBefore); err != nil {
 			return NodeRun{}, err
@@ -438,62 +441,4 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 		return NodeRun{}, err
 	}
 	return retried, nil
-}
-
-func (s *Service) resetWorkflowNodeProjection(ctx context.Context, store *TaskStore, runID, nodeID string) error {
-	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
-		if err != nil {
-			return err
-		}
-		if run.NodeStates == nil {
-			run.NodeStates = map[string]string{}
-		}
-		run.NodeStates[nodeID] = NodeRunPending
-		delete(run.NodeOutputs, nodeID)
-		err = store.SaveWorkflowRun(ctx, run)
-		if errors.Is(err, ErrRunConflict) {
-			continue
-		}
-		return err
-	}
-	return ErrRunConflict
-}
-
-func (s *Service) workflowRunForTask(ctx context.Context, store *TaskStore, taskID string) (*WorkflowRun, bool, error) {
-	engine, err := taskEngineOf(ctx, store.db, taskID)
-	if err != nil {
-		return nil, false, err
-	}
-	if engine.Engine != EngineWorkflow {
-		return nil, false, nil
-	}
-	if strings.TrimSpace(engine.WorkflowRunID) == "" {
-		run, err := store.WorkflowRunForTask(ctx, taskID)
-		if errors.Is(err, ErrWorkflowRunNotFound) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		return run, true, nil
-	}
-	run, err := store.WorkflowRunByID(ctx, engine.WorkflowRunID)
-	if err != nil {
-		return nil, false, err
-	}
-	return run, true, nil
-}
-
-func (s *Service) appendRunStateEvent(ctx context.Context, store *TaskStore, taskID, eventType, reason string) {
-	if store == nil {
-		return
-	}
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
-	if err != nil || !found || run == nil {
-		return
-	}
-	_, _ = store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
-		RunID: run.ID, Type: eventType, Payload: map[string]any{"reason": strings.TrimSpace(reason)},
-	})
 }

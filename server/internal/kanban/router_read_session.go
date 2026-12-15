@@ -185,6 +185,9 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 	if err != nil {
 		return "", err
 	}
+	// 本回合确实读过会话：置 brief 的证据标记，校验层据此放行进度断言与
+	// unknown 重试（回调环失败时不放行——读到是读到，读不到不能冒充）。
+	e.brief.TranscriptEvidence = true
 	return string(raw), nil
 }
 

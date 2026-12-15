@@ -51,6 +51,9 @@ func capSituationBrief(brief *SituationBrief) *SituationBrief {
 		brief.Trigger.UserMessage.Body = truncateRouterText(brief.Trigger.UserMessage.Body, routerEventBriefUserMessageLimit)
 	}
 	trimRouterEventUnverified(brief)
+	// 节点会话进度是可丢弃级：前面都压完还超上限，先摘进度（带在途工具的
+	// 节点排最后摘——长跑可见性正是这批信息最值钱的场景）。
+	detachNodeProgress(brief)
 	return brief
 }
 

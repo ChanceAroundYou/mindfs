@@ -24143,7 +24143,9 @@ groups:
       机检推绿（本机库 1895 条 completed 回复中 325 条正文为空）；
       主控普通聊天绕过 Ask 入口、卡长期挂 waiting；用户留言触发的
       message_agent 无 durable intent、决策重放重复投递；CLI rotating
-      token 在二进制替换后与进程内存不一致致全线 403。
+      token 在二进制替换后与进程内存不一致致全线 403。节点状态为 unknown
+      （结果不确定）时 Router 不读会话就声称已读/已确认进度，把 unknown
+      当普通失败开新尝试，原来在跑的长任务被重复启动。
     why: |
       必须保留：① 心跳保留检查、默认静默，只在真有阻塞/需决定/完成时说话，
       开场一条简短播报不变；② 判 worker 状态三档读——先读结果，没有结果
@@ -24157,8 +24159,19 @@ groups:
       deliver/answer_waiting 保持原路径、unknown 不自动重放；⑦ 删除
       rotating local CLI token（服务端校验、store 轮换、CLI 发送头、handler
       字段与接线），端点文件保留发现元数据；localGuard、
-      MINDFS_CALLER_TOKEN、control-sync token 保留。合上游丢了会同时
-      复发废话、误判无进展、假完成、Ask 挂死、重复投递与 CLI 403。
+      MINDFS_CALLER_TOKEN、control-sync token 保留；⑧ brief 注入三档进度：
+      attachNodeProgress 在 turnBrief 给 supervision 四组节点挂 progress
+      （最近正文 600 字、最近 3 次工具调用摘要、在途工具名），读不到留空
+      不冒充，cap 时排最后可丢弃；transcriptEvidence 统一判据（brief 注入
+      或本回合调过 router_read_session）；⑨ 校验层证据门：startup_reconcile
+      只许 say/notify_user/silent（硬拒其余动作），无转录证据时 say/notify
+      声称已读/确认进度被拒，retry unknown 节点无 progress 且本回合未读过
+      会话被拒；⑩ unknown 单独成类（supervision.unknown_nodes，不进
+      failed_nodes），retry 新尝试带前情 prev_attempt_progress（从上个
+      尝试会话组装，读不到用原行 summary/reason/error 兜底），拼进新尝试
+      prompt 并提示先确认在途动作不要重启。合上游丢了会同时复发废话、
+      误判无进展、假完成、Ask 挂死、重复投递、CLI 403、以及不读会话
+      冒充已读与 unknown 重复启动长任务。
     files:
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_prompt_guidance_test.go
@@ -24187,8 +24200,22 @@ groups:
       - cli/cmd/agent_cli.go
       - cli/cmd/managed_dirs.go
       - cli/cmd/task_cli.go
+      - server/internal/kanban/router_progress_inject.go
+      - server/internal/kanban/router_evidence_progress_test.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_brief_cap.go
+      - server/internal/kanban/router_supervision.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_user_turn_supervision_test.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_node_supervision_retry.go
+      - server/internal/kanban/workflow_runtime.go
     tests:
       - server/internal/kanban/router_prompt_output_test.go
+      - server/internal/kanban/router_evidence_progress_test.go
       - server/internal/kanban/router_read_session_progress_test.go
       - server/internal/kanban/workflow_completion_test.go
       - server/internal/kanban/activity_router_questions_source_test.go
@@ -24211,6 +24238,20 @@ groups:
       - 'server/internal/kanban/router_route_intent_test.go:TestUserMessageLaunchUsesDurableIntentLedger'
       - 'server/internal/api/http_local_cli_token_removal_test.go:TestLocalAgentEndpointsDoNotRequireCLIToken'
       - 'server/app/local_cli_token.go:rotating local CLI token'
+      - 'server/internal/kanban/router_progress_inject.go:attachNodeProgress'
+      - 'server/internal/kanban/router_progress_inject.go:transcriptEvidence'
+      - 'server/internal/kanban/router_progress_inject.go:assertsTranscriptRead'
+      - 'server/internal/kanban/router_supervision.go:UnknownNodes'
+      - 'server/internal/kanban/router_supervision.go:NodeProgressView'
+      - 'server/internal/kanban/router_tools.go:is not allowed in startup_reconcile'
+      - 'server/internal/kanban/router_tools.go:asserts a transcript read'
+      - 'server/internal/kanban/router_supervision_actions.go:requires transcript evidence'
+      - 'server/internal/kanban/workflow_node_supervision_retry.go:prev_attempt_progress'
+      - 'server/internal/kanban/workflow_node_supervision_retry.go:prevAttemptProgress'
+      - 'server/internal/kanban/workflow_node_executor.go:withPrevAttemptPrompt'
+      - 'server/internal/kanban/router_evidence_progress_test.go:TestEvidenceGateRejectsUnreadAssertionAndBareRetry'
+      - 'server/internal/kanban/router_prompt.md:校验层已硬拒绝'
+      - 'server/internal/kanban/router_prompt.md:状态不明的节点在'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

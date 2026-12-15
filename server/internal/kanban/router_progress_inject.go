@@ -1,0 +1,182 @@
+package kanban
+
+import (
+	"context"
+	"strings"
+)
+
+// 节点会话进度注入（#78 复盘根因 1/2）：brief 原来只有调度投影（节点状态、
+// idle 秒数），转录与工具调用从不进 brief，Router 只能靠自觉去调
+// router_read_session——63% 的决策根本不调，却照样断言「已读会话确认进度」。
+// 这里把三档进度（最近正文 + 最近工具调用 + 在途工具）直接挂进 Supervision
+// 的节点状态：Router 不调工具也能看到，校验层也能据此判证据。
+//
+// 注入只发生在 turnBrief（决策时），不进 supervisionObservation：后者被事件
+// 扫描复用且 payload 有 8 KiB 上限，塞转录会挤爆事件信封。
+
+const (
+	nodeProgressTextLimit = 600
+	nodeProgressCallLimit = 3
+)
+
+// attachNodeProgress 把 brief 里 open/failed/unknown 节点的会话进度挂上。
+// 会话键按节点取最新一尝试的行（与 briefNodeCards 同口径）；读不到（端口
+// 未挂/会话为空）就留空——绝不用空结果冒充「没有进展」；任何一个节点挂上
+// 非空进度即置 brief.TranscriptEvidence。
+func (rs *RouterService) attachNodeProgress(ctx context.Context, store *TaskStore, brief *SituationBrief) {
+	if rs == nil || rs.service == nil || brief == nil || brief.Supervision == nil || store == nil {
+		return
+	}
+	// RunID 以监管块为准：事件回合的 attachRouterEventBrief 会把 LatestRun
+	// 清成 nil（防串话），但监管块里 RunID 还在，节点行照样查得到。
+	runID := strings.TrimSpace(brief.Supervision.RunID)
+	if runID == "" && brief.LatestRun != nil {
+		runID = brief.LatestRun.ID
+	}
+	if runID == "" {
+		return
+	}
+	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+	if err != nil {
+		return
+	}
+	// 每个被监管的节点行按 NodeRunID 精确匹配：监管块里 state.NodeRunID 即
+	// 该行行号，会话键从行上取。不再按节点取最新尝试——若监管块落的是旧
+	// 尝试、节点已有更新尝试，旧转录正是要看的现场。
+	sessionByNodeRun := make(map[string]string, len(nodeRuns))
+	for _, nr := range nodeRuns {
+		if strings.TrimSpace(nr.SessionKey) != "" {
+			sessionByNodeRun[nr.ID] = nr.SessionKey
+		}
+	}
+	obs := brief.Supervision
+	groups := [][]SupervisionNodeState{obs.OpenNodes, obs.FailedNodes, obs.UnknownNodes, obs.EvidenceFailedNodes}
+	for gi := range groups {
+		for i := range groups[gi] {
+			state := &groups[gi][i]
+			sessionKey := sessionByNodeRun[state.NodeRunID]
+			if strings.TrimSpace(sessionKey) == "" {
+				continue
+			}
+			if view := rs.service.nodeProgressView(ctx, brief.Task.RootID, sessionKey); view != nil {
+				state.Progress = view
+				brief.TranscriptEvidence = true
+			}
+		}
+	}
+}
+
+// nodeProgressView 组装一个会话的三档进度。两者皆空返回 nil（调用方据此
+// 不冒充「已读且无进展」）。
+func (rs *Service) nodeProgressView(ctx context.Context, rootID, sessionKey string) *NodeProgressView {
+	if rs == nil || strings.TrimSpace(sessionKey) == "" {
+		return nil
+	}
+	view := &NodeProgressView{}
+	if reader := rs.routerTranscriptReader(); reader != nil {
+		if blocks, err := reader.ReadSessionBlocks(ctx, rootID, sessionKey); err == nil {
+			for i := len(blocks) - 1; i >= 0; i-- {
+				if blocks[i].Type == "text" && strings.TrimSpace(blocks[i].Text) != "" {
+					view.LatestText = truncateRouterText(blocks[i].Text, nodeProgressTextLimit)
+					break
+				}
+			}
+		}
+	}
+	if reader := rs.routerToolCallReplayReader(); reader != nil {
+		if calls, err := reader.ReadCompletedToolCalls(ctx, rootID, sessionKey); err == nil {
+			view.Calls, _ = recentCallSummaries(calls, nodeProgressCallLimit)
+			for i := len(calls) - 1; i >= 0; i-- {
+				if calls[i].Status == "running" {
+					view.InFlightTool = strings.TrimSpace(calls[i].Title)
+					break
+				}
+			}
+		}
+	}
+	if view.LatestText == "" && len(view.Calls) == 0 && view.InFlightTool == "" {
+		return nil
+	}
+	return view
+}
+
+// detachNodeProgress 在 cap 溢出时把进度摘掉（可丢弃级，排在裁剪链最后）。
+// 带在途工具的节点最后摘：长跑的可见性正是这批信息最值钱的场景。
+func detachNodeProgress(brief *SituationBrief) bool {
+	if brief == nil || brief.Supervision == nil {
+		return false
+	}
+	obs := brief.Supervision
+	groups := [][]SupervisionNodeState{
+		obs.OpenNodes, obs.FailedNodes, obs.UnknownNodes, obs.EvidenceFailedNodes,
+	}
+	detached := false
+	var inFlight []*SupervisionNodeState
+	for gi := range groups {
+		for i := range groups[gi] {
+			state := &groups[gi][i]
+			if state.Progress == nil {
+				continue
+			}
+			if state.Progress.InFlightTool != "" {
+				inFlight = append(inFlight, state)
+				continue
+			}
+			state.Progress = nil
+			detached = true
+		}
+	}
+	// 还超上限才摘在途节点：一个个摘，摘完即停（判据在调用方的循环外）。
+	for _, state := range inFlight {
+		if briefSize(brief) <= routerBriefMaxBytes {
+			break
+		}
+		state.Progress = nil
+		detached = true
+	}
+	return detached
+}
+
+// assertsTranscriptRead 判定正文是否在声称已读会话/已核实进度。启发式只认
+// 明确的「已读/确认过」句式；泛泛的「正在执行」叙述不拦——拦的是无证据的
+// 第一人称完成式断言。
+func assertsTranscriptRead(body string) bool {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return false
+	}
+	for _, mark := range []string{
+		"已读", "已查过", "已看过", "读过会话", "读了会话", "确认进度",
+		"确认了进度", "确认过进度", "核实过", "我已确认", "已确认 worker",
+		"已确认节点", "确认 worker", "确认节点在跑", "不存在工具调用",
+		"未见任何工具调用", "没有工具调用记录", "没有任何工具调用",
+	} {
+		if strings.Contains(body, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// transcriptEvidence 报告本回合是否有转录证据：brief 注入过进度，或回合内
+// 调用过 router_read_session（readSession 成功后置位）。
+func transcriptEvidence(brief *SituationBrief) bool {
+	if brief == nil {
+		return false
+	}
+	if brief.TranscriptEvidence {
+		return true
+	}
+	if brief.Supervision != nil {
+		obs := brief.Supervision
+		groups := [][]SupervisionNodeState{obs.OpenNodes, obs.FailedNodes, obs.UnknownNodes, obs.EvidenceFailedNodes}
+		for _, group := range groups {
+			for _, state := range group {
+				if state.Progress != nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

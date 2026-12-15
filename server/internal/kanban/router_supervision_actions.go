@@ -59,6 +59,14 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 				return fmt.Errorf("retry_node targets an unknown failed node (node_run_id=%q): %s",
 					action.NodeRunID, supervisionFailedNodeList(obs))
 			}
+			// unknown 只在读过会话后才许重试：状态不明意味着旧尝试可能还
+			// 在远端跑着，不看转录直接开新尝试就是 #78 的重复启动源头。
+			// brief 已注入进度（target.Progress）或本回合调过 read 工具，
+			// 两种证据任一成立即可；都没有就拒绝，决策走 rejected 回路重来。
+			if target.Status == NodeRunUnknown && target.Progress == nil && !transcriptEvidence(brief) {
+				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
+					"(brief progress or a router_read_session call this turn)", target.NodeID)
+			}
 			// 失败分级不再挡重试（确认门槛已移除）；每节点预算对 evidence_failed
 			// 之外的档位一致生效 —— evidence_failed 的补做次数由契约的 MaxRepairs
 			// 把关，不再叠一层每节点预算（那两个数字量的不是同一件事）。
@@ -169,7 +177,7 @@ func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (Su
 	}
 	nodeRunID := strings.TrimSpace(action.NodeRunID)
 	nodeID := strings.TrimSpace(action.Reason)
-	for _, nodes := range [][]SupervisionNodeState{obs.FailedNodes, obs.EvidenceFailedNodes} {
+	for _, nodes := range [][]SupervisionNodeState{obs.FailedNodes, obs.EvidenceFailedNodes, obs.UnknownNodes} {
 		for _, node := range nodes {
 			if nodeRunID != "" && node.NodeRunID == nodeRunID {
 				return node, true
@@ -245,6 +253,7 @@ func supervisionFailedNodeList(obs *SupervisionObservation) string {
 		return "none"
 	}
 	nodes := append(append([]SupervisionNodeState{}, obs.FailedNodes...), obs.EvidenceFailedNodes...)
+	nodes = append(nodes, obs.UnknownNodes...)
 	if len(nodes) == 0 {
 		return "none"
 	}
