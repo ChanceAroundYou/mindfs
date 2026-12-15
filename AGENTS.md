@@ -25,11 +25,12 @@ Go 后端 + React/TS 前端，Web 静态资源由后端 HTTP 服务。
 | **hasee** | 另一台 Windows 边控端 | `ssh hasee` → `粘粘包` | `hasee` | 计划任务 `\mindfs`（S4U，Session 0） | `config.addr`（`0.0.0.0:7331`） | 同上，`scripts/deploy-win.sh [V] hasee` |
 
 - **pc / hasee 是边控端，不是 worker**：`/api/node-info` 报 `role=edge`，控制面请求经配对通道到主控；分发路径与两个 worker 相同（本机编译产物 + ssh 安装），Windows 上没有源码库。两台共用 `scripts/deploy-win.sh`，安装目录与监听端口逐台自取。角色矩阵见 [`docs/AGENTS.md`](docs/AGENTS.md)。
+- **Windows 日常更新走包目录通道**(默认):`mindfs-updater.ps1`+manifest;旧内联退为 `MINDFS_WIN_LEGACY=1`;见 [`docs/windows-package-update.md`](docs/windows-package-update.md)。
 - **本机不叫 PC**。「PC」= WSL 所在的 Windows 物理机（`ssh pc` 进宿主，`ssh pc-wsl` 进 WSL）。
 - 本机没有 user bus：`systemctl --user ...` 报错不代表服务不存在，查 `/proc/$(pgrep -x mindfs)/cgroup`。
 - **WSL 与 fn 没有源码库**，永远别在 worker 上编译。唯一分发路径是 `bash scripts/deploy-all.sh`，**不推 `web/dist`**（worker 是 `role=worker`，`GET /` 403）。
 - pc / hasee「装上了」与「在跑」是两件事，`deploy-win.sh` 取不到 PID 就明写「未确认」；自己核对：`ssh pc "netstat -ano | findstr :7332"`。
-- 判断**本机**是否真的跑着刚装的二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `GET /mindfs/api/app/update` 的 `current_version` 等于安装版本。只比 `--version` 不够（那是磁盘上的文件）。
+- 判断**本机**是否真的跑着刚装的二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `GET /mindfs/api/app/update` 的 `current_version` 等于安装版本。
 
 ## 构建与部署
 

@@ -9,6 +9,8 @@ TODOs or baselines.
 
 ## Active
 
+- [Windows 通用包目录更新：mindfs-updater.ps1 + current.json](2026-12-16-windows-package-updater.md) — Plan 2026-12-16，Scope: G-ZO。把 Windows 边控端「往家目录塞编号脚本 + tgz」的临时更新收敛为通用方案：固定包目录（默认 `D:\AI\mindfs-packages\`）+ `manifest\current.json` 驱动 + 常驻更新器三模式（无参更新 / `-VerifyOnly` / `-Rollback`，失败自动回滚）；版本号、哈希、路径全从 manifest 读，脚本纯 ASCII。`deploy-win.sh` 默认走包通道，旧内联替换保留为 `MINDFS_WIN_LEGACY=1` 回退；NSIS 首次装机不变，新增 `install-first.ps1` 初始化包目录。契约测试 `win-package-updater.test.mjs`；未连节点、未部署。
+
 - [Router 运行期回合投递缺来源留言导致进程 panic](2026-12-15-router-deliver-nil-user-activity.md) — Plan 2026-12-15，Scope: G-ZN。pc-wsl ship 后每 5s 崩溃重启：启动恢复重放一条 worker_request 决策（`deliver_to_active_run`）时 `applyRouteDeliver` 解引用 nil `userAct` 触发 SIGSEGV。修复：两处 worker_request 白名单移除 `deliver`（校验层 + 应用守卫），`deliver` / `answer_waiting` applier 增加 nil 留言早退错误；三条测试覆盖校验拒绝、重放返回错误不崩溃、applier 防御。定向测试与全量 kanban 包通过；待 ship 后核对 pc-wsl 崩溃循环终止。
 
 - [任务详情列表：root not found 带上账户与节点线索](2026-12-15-task-list-root-error-diagnostics.md) — Plan 2026-12-15，Scope: G-ZI。登录态丢失时详情请求不带 `user=`，服务端回落主账户；主账户没有该项目时 `GET /api/tasks` 回裸 400。列表端点对 root not found 改回 404（与 rename/remove/sessions-list 读路径约定一致），文案带上 root_id、user= 与注册 roots；诊断构造收进 `enrichRootNotFoundError`，建任务路径（仍 400）共用。定向 Go 测试通过；未 push、未部署、未重启。
