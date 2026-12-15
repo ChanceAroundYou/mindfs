@@ -312,6 +312,16 @@ func (s *ActivityService) applyRouteAskUser(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
+	// 关卡分支：回答 brief 里开着的那张卡。走统一作答入口（answered_by=router）：
+	// 卡收口、答案落成绑定留言，Router 下一回合拿到它。绝不能再走下面的发卡
+	// 路径——那会在 state.take() 里把占位回复改成新卡，旧卡还开着（#77）。
+	if isQuestionCloseAction(action) {
+		if _, _, err := s.AnswerQuestionCardWithSource(ctx, task.ID,
+			strings.TrimSpace(action.AnsweredCardID), action.Answers, QuestionAnswerSourceRouter); err != nil {
+			return fmt.Errorf("answer pending question %s: %w", action.AnsweredCardID, err)
+		}
+		return nil
+	}
 	question := strings.TrimSpace(action.Question)
 	if question == "" {
 		question = strings.TrimSpace(action.Body)

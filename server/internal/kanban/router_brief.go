@@ -67,6 +67,20 @@ type SituationBrief struct {
 	// 校验层据此拒绝「没读过就声称已读进度」的断言与无证据的 unknown 重试。
 	// json:"-" 不进 prompt——模型看的是 Supervision.Progress 本身。
 	TranscriptEvidence bool `json:"-"`
+	// PendingQuestion 是本任务仍停在 waiting_user 的 Router 提问卡（最早
+	// 一张）：Router 据此知道「还有卡开着」。主控在对话里直接答复了
+	// 提问、普通留言绕过关卡入口时，卡没有结构化出现在 brief 里，任务
+	// 就会在卡还开着的情况下被 complete 收掉（#77）。有卡开着时同轮
+	// complete 必须先关卡（见 validateRouterActions）。
+	PendingQuestion *RouterBriefPendingQuestion `json:"pending_question,omitempty"`
+}
+
+// RouterBriefPendingQuestion 是还能被回答的 Router 提问卡在 brief 里的
+// 投影：只带回答它需要的那点信息（原问题、各题选项标签）。
+type RouterBriefPendingQuestion struct {
+	ActivityID string            `json:"activity_id"`
+	Question   string            `json:"question"`
+	Options    map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
 }
 
 type RouterBriefTask struct {
@@ -203,6 +217,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		// 注入后重新 cap，守 24 KiB 硬上限。
 		if store, err := rs.service.taskStore(rs.rootID); err == nil {
 			rs.attachNodeProgress(ctx, store, trigger.Brief)
+			rs.attachPendingQuestion(ctx, store, trigger.Brief)
 			return capSituationBrief(trigger.Brief), nil
 		}
 		return trigger.Brief, nil
@@ -269,6 +284,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 	// 事件回合同样适用——监管块存在才注入；直连/健康事件块里没有节点数组，
 	// attachNodeProgress 直接空转。
 	rs.attachNodeProgress(ctx, store, brief)
+	rs.attachPendingQuestion(ctx, store, brief)
 	brief = capSituationBrief(brief)
 	return brief, nil
 }
@@ -317,6 +333,7 @@ func buildSituationBrief(
 	recent, err := activities.List(ctx, task.ID)
 	if err == nil {
 		brief.RecentActivities = briefActivities(recent, userActivityID)
+		brief.PendingQuestion = briefPendingQuestion(recent)
 		if userActivityID != "" {
 			if item, err := activities.Get(ctx, userActivityID); err == nil && item != nil {
 				brief.Trigger.UserMessage = &RouterBriefUserMessage{

@@ -71,6 +71,12 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 	switch action.Kind {
 	case RouterActionAskUser:
+		// 关卡分支（回答开着的卡）不走 ask+say 的独占口径：它要能与执行/监管
+		// 动作同轮（先答再推进，见 router_action_turn_shape.go）。记录动作前
+		// 先放行，校验层再按 AnsweredCardID 绑定 brief 核对。
+		if isQuestionCloseAction(action) {
+			return nil
+		}
 		asks, says := 0, 0
 		for _, existing := range c.actions {
 			switch existing.Kind {
@@ -115,7 +121,8 @@ func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error {
 			return nil
 		}
 		for _, existing := range c.actions {
-			if existing.Kind == RouterActionAskUser {
+			// 发新卡与执行动作同轮仍拒绝；关卡分支不算冲突（见 ask 分支）。
+			if existing.Kind == RouterActionAskUser && !isQuestionCloseAction(existing) {
 				return fmt.Errorf("ask_user can only be combined with one say, not %s", action.Kind)
 			}
 		}
@@ -206,6 +213,13 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionAskUser, RouterActionSilent:
 			if err := validateSingleTurnAction(actions, action.Kind); err != nil {
 				return err
+			}
+			// 关卡分支形状：必须带答案、必须绑定 brief 里开着的那张卡；
+			// 发新卡分支维持「question 非空」原口径。两分支不能混载。
+			if action.Kind == RouterActionAskUser {
+				if err := validateAskUserActionShape(brief, action); err != nil {
+					return err
+				}
 			}
 		case RouterActionRenameTask:
 			// 命名是元数据动作，可以和同轮的执行动作共存；名字本身必须站得住，
@@ -323,6 +337,21 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			completions++
 			if strings.TrimSpace(action.Summary) == "" {
 				return errors.New("complete_task summary required")
+			}
+			// 还有开着的提问卡时，先同轮关卡（ask_user + answers）再收口：
+			// 卡是「还需要用户拍板」的唯一结构化痕迹，任务在卡开着时收掉，
+			// 卡会被留在 waiting_user 里无人再答（#77）。
+			if brief != nil && brief.PendingQuestion != nil {
+				closes := false
+				for _, other := range actions {
+					if isQuestionCloseAction(other) && other.AnsweredCardID == brief.PendingQuestion.ActivityID {
+						closes = true
+						break
+					}
+				}
+				if !closes {
+					return fmt.Errorf("complete_task requires closing pending question %s in the same turn (ask_user with answers)", brief.PendingQuestion.ActivityID)
+				}
 			}
 			// 已经收过尾的任务没有「再做一轮」的余地；再补一次只会覆盖原结论。
 			switch brief.Task.Status {

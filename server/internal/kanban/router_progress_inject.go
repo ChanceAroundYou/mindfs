@@ -158,6 +158,21 @@ func assertsTranscriptRead(body string) bool {
 	return false
 }
 
+// attachPendingQuestion 给 brief 挂上任务里仍开着的 Router 提问卡投影。
+// buildSituationBrief 已经按同一次 List 挂过一遍；这里覆盖预置 brief
+// （coordinate 事件快照）——事件快照生产时点与决策时点的 open 卡状态
+// 可能已经变了，必须按决策时点重查。
+func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskStore, brief *SituationBrief) {
+	if rs == nil || brief == nil || store == nil || strings.TrimSpace(brief.Task.ID) == "" {
+		return
+	}
+	items, err := NewActivityStore(store.db).List(ctx, brief.Task.ID)
+	if err != nil {
+		return
+	}
+	brief.PendingQuestion = briefPendingQuestion(items)
+}
+
 // transcriptEvidence 报告本回合是否有转录证据：brief 注入过进度，或回合内
 // 调用过 router_read_session（readSession 成功后置位）。
 func transcriptEvidence(brief *SituationBrief) bool {

@@ -4,8 +4,41 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"strings"
 )
+
+// closePendingQuestionByCoveringBody 是 dispatch 前的兜底关卡：任务里有
+// 开着的 Router 提问卡、且这条普通留言正文覆盖了某个 option 的完整文本
+// （选项原文不少于 8 个 rune，防止短共同词误命中）时，按 user 关卡留痕。
+// 失败只记日志不挡派发——兜底是增益不是准入，Router brief 的
+// PendingQuestion 仍会在下一轮亮着卡，由模型同轮关卡。
+func (s *ActivityService) closePendingQuestionByCoveringBody(ctx context.Context, taskID, body string) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return
+	}
+	open, err := s.activities.OpenRouterQuestionsByTask(ctx, taskID)
+	if err != nil || len(open) == 0 {
+		return
+	}
+	card := open[0]
+	labels := pendingQuestionOptions(card.PayloadJSON)
+	var matched string
+	for _, label := range labels {
+		if len([]rune(label)) >= 8 && strings.Contains(body, label) {
+			matched = label
+			break
+		}
+	}
+	if matched == "" {
+		return
+	}
+	if _, _, err := s.AnswerQuestionCardWithSource(ctx, taskID, card.ID,
+		map[string]string{"q_0": matched}, QuestionAnswerSourceUser); err != nil {
+		log.Printf("[kanban/ask] cover-close question %s failed: %v", card.ID, err)
+	}
+}
 
 // dispatchUserActivity 把已落库的用户留言派发出去：route 模式交给 Router 决策；
 // shadow 与旧路径（off）按 workflow_choice 起 Run 或直连回一轮，shadow 额外给
@@ -17,6 +50,16 @@ func (s *ActivityService) dispatchUserActivity(
 	workflowVersionID *string,
 ) (*TaskActivity, *TaskActivity, error) {
 	choice := userAct.WorkflowChoice
+
+	// 服务端兜底关卡（#77）：普通 user_message 的正文若覆盖了任务里开着的
+	// Router 提问卡某个选项的完整文本（主控/用户在对话里直接答复了提问、
+	// 绕过 AnswerQuestionCard 入口的形态），在派发给 Router 之前先按
+	// user 关卡并留痕，再由正常回合处理这条已经绑定的答复。判据是选项
+	// 全文精确命中，不做任何猜测式启发；已绑定的答复留言（CreateUserReply
+	// 来的）跳过，避免重复关卡。
+	if s.activities != nil && strings.TrimSpace(userAct.ReplyToID) == "" {
+		s.closePendingQuestionByCoveringBody(ctx, task.ID, userAct.Body)
+	}
 
 	// route / coordinate 接管「没指定 workflow」的留言。用户在界面上显式选了
 	// 某个 workflow 或「纯对话」时，那是明确指令，不能再用 Router 猜一遍。

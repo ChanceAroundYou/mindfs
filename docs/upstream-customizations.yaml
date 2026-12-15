@@ -9405,6 +9405,12 @@ groups:
       - server/internal/kanban/workflow_driver.go
       - server/internal/kanban/workflow_recovery.go
       - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_pending_question_test.go
+      - server/internal/kanban/router_action_turn_shape.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_service_dispatch.go
     tests:
       - server/internal/kanban/router_event_sources_test.go
     anchors:
@@ -24169,7 +24175,15 @@ groups:
       会话被拒；⑩ unknown 单独成类（supervision.unknown_nodes，不进
       failed_nodes），retry 新尝试带前情 prev_attempt_progress（从上个
       尝试会话组装，读不到用原行 summary/reason/error 兜底），拼进新尝试
-      prompt 并提示先确认在途动作不要重启。合上游丢了会同时复发废话、
+      prompt 并提示先确认在途动作不要重启；⑪ brief 结构化暴露仍开着的
+      Router 提问卡（pending_question，含可选项列表），router_ask_user
+      补 answers 关卡分支（answered_by=router、可与执行动作同轮），
+      pending 时 complete 必须同轮关卡（校验层硬拒）；⑫ 外部普通
+      user_message 派发前兜底关卡：正文精确覆盖开着卡某个选项完整文本
+      （不少于 8 rune）时先按 user 关卡并留痕，再走正常回合。#77 实证：
+      主控以普通文本答复 Router ask、任务随即收口，卡却停在 waiting，
+      web 端点选另一选项才补关——普通文本不自动关闭 open 卡、brief
+      不暴露待答卡时必然复发。合上游丢了会同时复发废话、
       误判无进展、假完成、Ask 挂死、重复投递、CLI 403、以及不读会话
       冒充已读与 unknown 重复启动长任务。
     files:
@@ -24221,6 +24235,7 @@ groups:
       - server/internal/kanban/activity_router_questions_source_test.go
       - server/internal/kanban/router_route_intent_test.go
       - server/internal/api/http_local_cli_token_removal_test.go
+      - server/internal/kanban/router_pending_question_test.go
     anchors:
       - 'server/internal/kanban/router_prompt.md:心跳回合默认静默'
       - 'server/internal/kanban/router_prompt.md:Router 直接回答'
@@ -24252,6 +24267,11 @@ groups:
       - 'server/internal/kanban/router_evidence_progress_test.go:TestEvidenceGateRejectsUnreadAssertionAndBareRetry'
       - 'server/internal/kanban/router_prompt.md:校验层已硬拒绝'
       - 'server/internal/kanban/router_prompt.md:状态不明的节点在'
+      - 'server/internal/kanban/router_brief.go:pending_question'
+      - 'server/internal/kanban/router_action_turn_shape.go:isQuestionCloseAction'
+      - 'server/internal/kanban/activity_service_dispatch.go:closePendingQuestionByCoveringBody'
+      - 'server/internal/kanban/router_progress_inject.go:attachPendingQuestion'
+      - 'server/internal/kanban/router_pending_question_test.go:TestPlainUserMessageCoveringOptionClosesCard'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

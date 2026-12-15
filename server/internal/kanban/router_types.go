@@ -302,8 +302,14 @@ type RouterAction struct {
 	Purpose    string           `json:"purpose,omitempty"` // chat|progress
 	WorkflowID string           `json:"workflow_id,omitempty"`
 	VersionID  string           `json:"version_id,omitempty"`
-	Question   string           `json:"question,omitempty"`
-	Options    []string         `json:"options,omitempty"`
+	Question   string            `json:"question,omitempty"`
+	// Answers 只对 ask_user 的关卡分支有意义：q_0/q_1… → 这张开着的提问卡
+	// 的答案。工具在当轮记动作时就把空答案过滤掉，apply 阶段走
+	// AnswerQuestionCardWithSource(answered_by=router) 收口；AnsweredCardID
+	// 绑定被关的那张卡（brief.PendingQuestion），apply 不再重新猜关哪张。
+	Answers        map[string]string `json:"answers,omitempty"`
+	AnsweredCardID string            `json:"answered_card_id,omitempty"`
+	Options        []string          `json:"options,omitempty"`
 	RunID      string           `json:"run_id,omitempty"`
 	// NodeRunID 是 answer_waiting_node / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
