@@ -174,7 +174,7 @@ func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStor
 		status.Detail = err.Error()
 		return
 	}
-	full, err := completionResolvePath(root, item.EvidenceRef)
+	full, err := completionResolvePath(root, item.EvidenceRef, item.NodeID)
 	if err != nil {
 		status.Detail = err.Error()
 		return

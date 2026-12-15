@@ -452,8 +452,31 @@ func (rs *RouterService) finishCoordinateEventTurn(
 	decision.Status = RouterDecisionApplied
 	decision.Error = ""
 	rs.broadcast(decision)
+	// G-ZM P1.2：direct_stalled 回合 Router 没选 retry_direct 时，被 stall 的
+	// 直连回复行必须结算，否则永远留 pending/running 僵尸。retry_direct 自己
+	// 已结算旧行（applyRouteRetryDirect）；shadow 模式只记决策、真实行不动。
+	if event.Kind == RouterEventDirectStalled && !decisionHasRetryDirect(decision.Actions) {
+		if activityID := routerEventPayloadString(event.PayloadJSON, "activity_id"); activityID != "" {
+			if svc, svcErr := rs.service.ActivityServiceForRoot(rs.rootID); svcErr == nil && svc != nil {
+				if err := svc.finishPendingForDirectTurn(ctx, decision.TaskID, activityID); err != nil {
+					log.Printf("[router/coordinate] direct_stalled.settle.error id=%s activity=%s err=%v", decision.ID, activityID, err)
+				}
+			}
+		}
+	}
 	// 事件完成必须晚于可见副作用：反过来会留下「done 但用户看不到」的不可恢复态。
 	rs.completeCoordinatedEvent(ctx, event.ID, RouterEventDone, "")
+}
+
+// decisionHasRetryDirect 报这轮决策里有没有 retry_direct 动作（其应用端自带
+// 旧行结算）。G-ZM P1.2 的非重试结算据此跳过，避免双重结算。
+func decisionHasRetryDirect(actions []RouterAction) bool {
+	for _, action := range actions {
+		if action.Kind == RouterActionRetryDirect {
+			return true
+		}
+	}
+	return false
 }
 
 // failCoordinateEventTurn 把失败写进决策与事件的终态。绝不调 fallbackRoute：

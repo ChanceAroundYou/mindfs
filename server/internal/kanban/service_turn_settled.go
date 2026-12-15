@@ -390,7 +390,7 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
 		switch action {
 		case RouterActionDeliver, RouterActionSaveWorkflow, RouterActionSkipNode,
-			RouterActionSetNodeModel, RouterActionRetryNode, RouterActionCancelNode,
+			RouterActionSetNodeModel, RouterActionSetNodeSession, RouterActionRetryNode, RouterActionCancelNode,
 			RouterActionCancelRun, RouterActionCancelTask:
 			return true
 		}

@@ -376,6 +376,22 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if len(action.Model) > 64 {
 				return errors.New("set_node_model model name too long")
 			}
+		case RouterActionSetNodeSession:
+			if err := validateNodeAdminAction(brief, action); err != nil {
+				return err
+			}
+			if strings.TrimSpace(action.BoundSessionKey) == "" {
+				return errors.New("set_node_session session_key required")
+			}
+			binds := 0
+			for _, other := range actions {
+				if other.Kind == RouterActionSetNodeSession {
+					binds++
+				}
+			}
+			if binds > 1 {
+				return errors.New("at most one set_node_session per turn")
+			}
 		case RouterActionSkipNode:
 			if err := validateNodeAdminAction(brief, action); err != nil {
 				return err

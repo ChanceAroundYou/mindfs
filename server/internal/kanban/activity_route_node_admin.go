@@ -14,9 +14,10 @@ import (
 // 两个动作都不改动任务状态、不结算回复 —— 它们是「把这一轮继续下去」的手段，
 // 不是收尾。
 
-// ActivityNodeAdmin 是节点级管理端口（改档 / 跳过）。
+// ActivityNodeAdmin 是节点级管理端口（改档 / 跳过 / 绑会话）。
 type ActivityNodeAdmin interface {
 	SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error
+	SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, taskID, nodeID, sessionKey, reason string) error
 	SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error
 	// PatchWorkflowRunForRouter 直接修改当前 Run 的未触发子图。revision CAS
 	// 冲突时，若补丁后置条件已经成立则视为成功（重放安全）。
@@ -42,6 +43,22 @@ func (s *ActivityService) applyRouteSetNodeModel(ctx context.Context, decision *
 	}
 	return s.recordNodeAdminNote(ctx, decision, task, "route-model:"+decision.ID+":"+strconv.Itoa(action.Seq),
 		"已把节点「"+nodeID+"」的模型档改为 "+model+"，下一次重跑生效。")
+}
+
+func (s *ActivityService) applyRouteSetNodeSession(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.nodeAdmin == nil {
+		return errors.New("set_node_session is not available: node admin not configured")
+	}
+	nodeID := strings.TrimSpace(action.NodeID)
+	sessionKey := strings.TrimSpace(action.BoundSessionKey)
+	if nodeID == "" || sessionKey == "" {
+		return errors.New("set_node_session: node_id and session_key required")
+	}
+	if err := s.nodeAdmin.SetWorkflowNodeSessionForRouter(ctx, task.RootID, decision.TaskID, nodeID, sessionKey, action.Reason); err != nil {
+		return err
+	}
+	return s.recordNodeAdminNote(ctx, decision, task, "route-bind-session:"+decision.ID+":"+strconv.Itoa(action.Seq),
+		"已把节点「"+nodeID+"」的最新一次尝试绑到会话 "+sessionKey+"；绑定本身不续跑，需要继续时再决定重试。")
 }
 
 func (s *ActivityService) applyRouteSkipNode(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {

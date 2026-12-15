@@ -240,6 +240,8 @@ func (s *ActivityService) applyRouteAction(
 		return s.applyRouteCancelTask(ctx, decision, task, action)
 	case RouterActionSetNodeModel:
 		return s.applyRouteSetNodeModel(ctx, decision, task, action)
+	case RouterActionSetNodeSession:
+		return s.applyRouteSetNodeSession(ctx, decision, task, action)
 	case RouterActionSkipNode:
 		return s.applyRouteSkipNode(ctx, decision, task, action)
 	case RouterActionPatchRun:

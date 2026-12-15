@@ -262,6 +262,10 @@ const (
 	// NodeRun 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
 	RouterActionSetNodeModel RouterActionKind = "set_node_model"
 	RouterActionSkipNode     RouterActionKind = "skip_node"
+	// set_node_session（G-ZM P1.3）：把同 task 的活会话绑到未成功收尾节点的
+	// 最新 attempt 行上。只改那一行的 session_key，不自动续跑；目标由动作携带，
+	// apply 阶段以存储层最新 attempt 为准。
+	RouterActionSetNodeSession RouterActionKind = "set_node_session"
 	// RouterActionPatchRun 直接编辑当前 Run 的未触发子图（节点、边、prompt、harness、model）。
 	// 用户已裁定「全部直接应用」，但它只在用户消息 / 节点卡片回合可用；runtime-event 回合继续拒绝。
 	RouterActionPatchRun RouterActionKind = "patch_run"
@@ -322,6 +326,9 @@ type RouterAction struct {
 	Broadcast bool `json:"broadcast,omitempty"`
 	// Model 只对 set_node_model 有意义：写进节点 params.model 的模型档。
 	Model string `json:"model,omitempty"`
+	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
+	// 对 session_maintenance / repoint_session 沿用既有语义。
+	BoundSessionKey string `json:"bound_session_key,omitempty"`
 	// SessionMode 只对 run_workflow 有意义：new（默认）= 这一轮开一段新会话，
 	// continue = 接续任务最近实际在用的那条会话。由 Router 跨工作流决定。
 	SessionMode string `json:"session_mode,omitempty"`

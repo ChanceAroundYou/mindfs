@@ -12495,7 +12495,7 @@ groups:
       - 'server/internal/kanban/router_tools_inspect.go:func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (string, error) {'
       - 'server/internal/kanban/router_types.go:RouterActionSetNodeModel RouterActionKind = "set_node_model"'
       - 'server/internal/kanban/router_types.go:RouterActionSkipNode     RouterActionKind = "skip_node"'
-      - 'server/internal/kanban/router_prompt.md:20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_patch_run`）**'
+      - 'server/internal/kanban/router_prompt.md:20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_set_node_session` / `router_patch_run`）**'
 
   - id: G-PE
     title: Super agent 自设计 workflow W3：临时图直接跑（不进目录）+ 固化分两档（项目级新条目免批、全局/改已有需人批准）+ 模型档并入 workflow（节点 > workflow 默认 > harness 全局）
@@ -24299,3 +24299,46 @@ groups:
       - 'server/internal/kanban/schema.go:idx_tasks_root_number'
       - 'server/internal/kanban/task_store_device_db_test.go:TestTaskDBLinkSharedDeviceDBIsolatesRoots'
       - 'server/scripts/migrate_task_db_to_home/main.go:G-YQ'
+
+  # ── Mann 三链收尾失败 P1（证据门绝对路径 / pending 结算 / 节点绑会话）──
+  - id: G-ZM
+    title: "Mann 校准三链收尾失败 P1：证据门接纳绝对路径、直连停滞 pending 结算、set_node_session 恢复绑定"
+    kind: fix
+    symptom: "Mann 校准三链（#77/#78/#79）收尾集体失败：证据门拒绝节点工作树内绝对路径导致完成校验必红（#79）；direct_stalled 回合 Router 不选 retry_direct 时旧直连回复行永远停在 pending/running 僵尸（#79）；节点会话已死但任务主会话还活着时没有恢复绑定入口，只能人工改库（#78）。"
+    why: "completionResolvePath 只认相对路径，契约写工作树绝对路径即被判越出工作区；结算点只覆盖 retry_direct 与用户回合占位行，非重试决定无人结账；NodeRun 的 session_key 在 attempt 落盘后无合法重绑路径（BindWorkflowNodeSession 只认 running 行）。合上游若把三处改回旧口径，#77/#78/#79 三条收尾链会重新卡死。P1.3 语义（2026-12-15 用户确认）：只改最新 attempt 行的 session_key，不改 MainSessionKey、投影不动、不自动 resume；会话必须在 TaskRelatedSessionKeys 集合内；成功收尾与运行中节点拒绝。P1.1 绝对路径只认 completionWorkspaceRoot 解析出的根，符号链接守卫与相对路径共用。P1.2 只在 direct_stalled 非重试时结算事件载荷里的那一行（failed+说明），retry 路径原结算不变、shadow 不动真实行。"
+    files:
+      - server/internal/kanban/workflow_completion_rules.go
+      - server/internal/kanban/workflow_acceptance.go
+      - server/internal/kanban/router_direct_stalled_settle_test.go
+      - server/internal/kanban/workflow_evidence_abs_path_test.go
+      - server/internal/kanban/workflow_node_session_bind_test.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/router_coordinate_turn.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_node_admin.go
+      - server/internal/kanban/router_tools_specs.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_coordinate_evidence.go
+      - server/internal/kanban/service_turn_settled.go
+      - server/internal/kanban/team_role.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_node_admin.go
+      - server/internal/kanban/workflow_runtime_node_admin.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/router_node_admin_test.go
+      - docs/plans/2026-12-15-mann-chain-failure-analysis.md
+    tests:
+      - server/internal/kanban/workflow_evidence_abs_path_test.go
+      - server/internal/kanban/router_direct_stalled_settle_test.go
+      - server/internal/kanban/workflow_node_session_bind_test.go
+      - server/internal/kanban/router_node_admin_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionResolvePath'
+      - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) finishPendingForDirectTurn'
+      - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeSessionForRouter'
+      - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) RebindWorkflowNodeSession'
+      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateAcceptsAbsolutePathWithinResolvedRoot'
+      - 'server/internal/kanban/router_direct_stalled_settle_test.go:TestDirectStalledSilentSettlesStalledReply'
+      - 'server/internal/kanban/workflow_node_session_bind_test.go:TestSetNodeSessionBindsExistingSessionToNode'

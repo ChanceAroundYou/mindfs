@@ -17,7 +17,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			// worker_request 是 Worker 请 Router 裁决的越界写；节点管理动作在这里
 			// 额外放行（save_workflow / patch_run 已进通用白名单，见下）。
 			switch action.Kind {
-			case RouterActionDeliver, RouterActionSkipNode, RouterActionSetNodeModel:
+			case RouterActionDeliver, RouterActionSkipNode, RouterActionSetNodeModel, RouterActionSetNodeSession:
 				continue
 			}
 		}

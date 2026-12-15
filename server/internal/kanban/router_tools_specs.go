@@ -44,6 +44,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.completeTaskTool(),
 		e.recordAcceptanceTool(),
 		e.setNodeModelTool(),
+		e.setNodeSessionTool(),
 		e.skipNodeTool(),
 		e.routerPatchRunTool(),
 		e.finishWorktreeTool(),

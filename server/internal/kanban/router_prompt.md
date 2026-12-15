@@ -34,6 +34,7 @@
 - 节点级管理（用户留言回合与运行期事件回合都可用，`latest_run.nodes` 有卡片时）：
   - `router_set_node_model(node_id, model, reason?)`：改一个节点的模型档，**下一次 attempt 生效**。改档本身不触发重跑 —— 失败节点还要配合 `router_retry_node`，或等下一轮。
   - `router_skip_node(node_id, reason?)`：跳过一个**还没跑过**的节点（按跳过语义收尾，下游继续）。运行中、已经跑过的都不行：运行中的先取消，跑过的用重试或改档。
+  - `router_set_node_session(node_id, session_key, reason?)`：把本任务已有的一个会话绑到一个失败/结果未定节点（卡片 `actions` 含 `set_node_session`）的最新一次尝试上；只换绑定，**不会自动续跑** —— 继续执行再配合 `router_retry_node` 或等下一轮。会话已死的节点若任务主会话还活着，可用它对齐回去；已成功收尾、正在运行的节点不能绑，`session_key` 只能用本任务已有的会话。
 
 ## 规则（必须遵守）
 1. 每轮至少调用一个写入工具。可以先用只读工具。
@@ -72,7 +73,7 @@
 
 19. **验收项（`router_record_acceptance`）**：宣告 `router_complete_task` 之前，先登记这一轮「做完的样子」—— 至少 1 条、最多 8 条，可以和 `router_complete_task` 放在同一轮（先登记后收尾）。证据等级按实际证据选，不要为过门全写 `self_report`：自述永远不算证据，只会在证据门被驳回。有产物就写 `artifact`，`evidence_ref` 用工作区内的相对路径（不要绝对路径、不要符号链接）；只有独立复核才能判断的（例如「测试全过」「结论成立」）写 `independent_verification`。被驳回后的补做回合，如果口径变了就整组重新登记（整体替换，不是追加）。
 
-20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_patch_run`）**：动手前先看那张卡片的 `actions` —— 它列的动作就是此刻唯一合法的集合，不要凭印象选。
+20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_set_node_session` / `router_patch_run`）**：动手前先看那张卡片的 `actions` —— 它列的动作就是此刻唯一合法的集合，不要凭印象选。节点会话死了但任务主会话还活着、且节点卡在失败/未定状态时，先 `router_set_node_session` 对齐绑定，再决定要不要重试；它不触发执行。
    - **运行中（`queued` / `running`）不切换**：改档和跳过都会被拒。要换就先把这一回合停下来（`router_cancel_node`），或等它结束。
    - 同一个节点反复失败、`summary` 看起来是模型能力或中继问题 → 先 `router_set_node_model` 换个模型档（先看卡片里的 `model` 现值，别改成一样的），再 `router_retry_node`；只是偶发错误就直接重试，不要盲目换档。
    - `skip_node` 只用于「这一步确实没必要跑」：跳过后下游会拿着上游产出继续，所以要先确认下游不依赖它的产物。失败过的节点不能跳过 —— 它需要的是重试或改档。

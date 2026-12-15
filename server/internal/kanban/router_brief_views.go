@@ -280,7 +280,7 @@ func briefNodeActions(node WorkflowNode, status string) []string {
 		}
 		return []string{"answer_waiting_node", "cancel_node"}
 	case NodeRunFail, NodeRunUnknown:
-		return []string{"retry_node", "set_node_model"}
+		return []string{"retry_node", "set_node_model", "set_node_session"}
 	case NodeRunSuccess, NodeRunSkipped, NodeRunCancelled:
 		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
 		return nil

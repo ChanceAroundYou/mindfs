@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 监管动作的应用端（S2）。两个动作都必须幂等：运行期事件回合走「先写效果、
@@ -238,6 +239,48 @@ func (s *ActivityService) applyRouteNotifyUser(ctx context.Context, decision *Ro
 // supervisionDirectRetrySummary 是旧回复被结算时写给用户的说明。它解释「这一轮
 // 为什么没有结果」，但不把责任推给用户。
 const supervisionDirectRetrySummary = "这一轮直连回复卡住了（会话已空闲但回合没收尾），已自动重开一轮。"
+
+// supervisionDirectAbandonSummary 是 Router 对卡住的直连回合作出非重试决定时
+// 写给用户的说明（G-ZM P1.2）。行在那里不标失败是假活，最终会一直挂着。
+const supervisionDirectAbandonSummary = "这一轮直连回复卡住了（会话已空闲但回合没收尾），本轮未自动重开，请在任务里再说一句或点重试。"
+
+// finishPendingForDirectTurn 结算一条被 direct_stalled 监管回合放弃的直连回复行
+// （G-ZM P1.2）：Router 选了 silent/escalate/notify 等非 retry_direct 动作时，
+// 旧行不能留 pending/running 僵尸。条件更新只认仍停在 pending/running、`run_id=''`
+// 且属于本任务的直连回复行；行已被别的路径结算时是空操作。
+func (s *ActivityService) finishPendingForDirectTurn(ctx context.Context, taskID, activityID string) error {
+	if s == nil || s.activities == nil {
+		return errors.New("activity service not configured")
+	}
+	taskID = strings.TrimSpace(taskID)
+	activityID = strings.TrimSpace(activityID)
+	if taskID == "" || activityID == "" {
+		return errors.New("finishPendingForDirectTurn: task and activity id required")
+	}
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := s.activities.db.ExecContext(ctx, `
+UPDATE task_activities SET status=?, summary=?, updated_at=?, completed_at=?
+WHERE id=? AND task_id=? AND type=? AND role=? AND status IN (?,?)
+  AND COALESCE(run_id,'')=''`,
+		ActivityStatusFailed, supervisionDirectAbandonSummary, nowStr, nowStr,
+		activityID, taskID, ActivityTypeAgentReply, RoleAgent, ActivityStatusPending, ActivityStatusRunning)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated > 0 {
+		s.broadcastUpdatedByID(ctx, activityID, map[string]any{
+			"status":  ActivityStatusFailed,
+			"summary": supervisionDirectAbandonSummary,
+			"body":    "",
+		})
+		_ = s.activities.ClearBody(ctx, activityID)
+	}
+	return nil
+}
 
 // recordRejectedInspectionAction 把巡检回合里被闸门拒掉的动作折成一条可见系统
 // 说明。巡检没有来源留言，被拒之后整轮只会 failed 在日志里 —— 用户侧什么也

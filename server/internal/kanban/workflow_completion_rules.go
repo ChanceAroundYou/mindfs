@@ -263,7 +263,7 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 		item.Detail = err.Error()
 		return
 	}
-	full, err := completionResolvePath(root, req.Path)
+	full, err := completionResolvePath(root, req.Path, req.NodeID)
 	if err != nil {
 		item.Detail = err.Error()
 		return
@@ -322,23 +322,33 @@ func completionWorkspaceRoot(ctx context.Context, s *Service, store *TaskStore, 
 	return root.RootPath, "项目根", nil
 }
 
-// completionResolvePath 把契约里的相对路径限制在工作区内：不接受绝对路径、
-// 不接受 `..` 越界。只做字符串归一，最终是否真的在根内由这里的判断决定，
-// 绝不依赖调用方传参的整洁程度。
-func completionResolvePath(root, rel string) (string, error) {
+// completionResolvePath 把契约里的路径限制在工作区内。相对路径拼到根上；
+// 绝对路径只认调用方已解析出的根（completionWorkspaceRoot：节点工作树→
+// 任务工作树→项目根）——节点带 NodeID 时契约常写工作树内绝对路径，#79 即
+// 卡在这里。nodeID 为空时不放行绝对路径，避免无节点归属的证据绕过根解析。
+// 只做字符串归一，最终是否真的在根内由这里的判断决定，绝不依赖调用方传参
+// 的整洁程度；符号链接越界由 completionGuardSymlinkEscape 在上层共用同一把关。
+func completionResolvePath(root, rel string, nodeID string) (string, error) {
 	rel = strings.TrimSpace(rel)
 	if rel == "" {
 		return "", errors.New("证据没有指定路径")
 	}
+	root = filepath.Clean(root)
+	sep := string(filepath.Separator)
 	if filepath.IsAbs(rel) {
-		return "", fmt.Errorf("不接受绝对路径：%s", rel)
+		if strings.TrimSpace(nodeID) == "" {
+			return "", fmt.Errorf("不接受绝对路径：%s", rel)
+		}
+		full := filepath.Clean(rel)
+		if full != root && !strings.HasPrefix(full, root+sep) {
+			return "", fmt.Errorf("绝对路径 %s 不在工作区根 %s 内", rel, root)
+		}
+		return full, nil
 	}
 	clean := filepath.Clean(rel)
-	sep := string(filepath.Separator)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+sep) {
 		return "", fmt.Errorf("路径越出工作区：%s", rel)
 	}
-	root = filepath.Clean(root)
 	full := filepath.Join(root, clean)
 	if full != root && !strings.HasPrefix(full, root+sep) {
 		return "", fmt.Errorf("路径越出工作区：%s", rel)

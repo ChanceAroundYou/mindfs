@@ -104,6 +104,49 @@ func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 	}
 }
 
+// setNodeSessionTool 把同 task 的活会话绑到未成功收尾节点的最新 attempt 行上
+// （G-ZM P1.3）。只改那一行，不自动续跑；成功收尾的节点、运行中的节点都拒绝。
+func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
+	return RouterToolSpec{
+		Name: "router_set_node_session",
+		Description: "把一个已有、且属于本任务的会话绑定到一个失败/结果未定节点的最新一次尝试上" +
+			"（例如节点会话已死、但任务主会话还活着时对齐回去）。只换绑定，不会自动续跑；" +
+			"后续要不要继续由 retry_node / resume_run 决定。已成功收尾、正在运行的节点不能绑。" +
+			"session_key 只能传本任务已有的会话（先用 router_inspect_run / router_read_session 确认）。",
+		Class: RouterToolWrite,
+		InputSchema: objectSchema(map[string]any{
+			"node_id":      map[string]any{"type": "string"},
+			"session_key":  map[string]any{"type": "string", "minLength": 1},
+			"reason":       map[string]any{"type": "string"},
+		}, []string{"node_id", "session_key"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var args struct {
+				NodeID     string `json:"node_id"`
+				SessionKey string `json:"session_key"`
+				Reason     string `json:"reason"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			card, err := e.nodeAdminCard(args.NodeID)
+			if err != nil {
+				return "", err
+			}
+			sessionKey := strings.TrimSpace(args.SessionKey)
+			if sessionKey == "" {
+				return "", fmt.Errorf("session_key required")
+			}
+			if err := requireNodeAction(card, string(RouterActionSetNodeSession)); err != nil {
+				return "", err
+			}
+			return e.record(RouterAction{
+				Kind: RouterActionSetNodeSession, NodeID: card.NodeID, BoundSessionKey: sessionKey,
+				Reason: strings.TrimSpace(args.Reason),
+			})
+		},
+	}
+}
+
 func (e *routerToolEnv) skipNodeTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name: "router_skip_node",

@@ -71,6 +71,79 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	return ErrRunConflict
 }
 
+// SetWorkflowNodeSessionForRouter 把一个已存在且属于同 task/root 的会话绑到
+// 未成功收尾节点的最新 attempt 行上（G-ZM P1.3，#78 恢复）。只改那一行的
+// session_key：不改 MainSessionKey、不改节点投影、不自动 resume —— 要不要续跑
+// 由 Router 再发 retry_node / resume_run 决定。会话必须在任务关联会话集内，
+// 绝不凭字符串信任落库；成功收尾的节点拒绝重绑。
+func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, taskID, nodeID, sessionKey, reason string) error {
+	if s == nil {
+		return errors.New("kanban service not configured")
+	}
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	if isTerminalStatus(task.Status) {
+		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+	}
+	nodeID, sessionKey = strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey)
+	if nodeID == "" || sessionKey == "" {
+		return errors.New("node id and session key required")
+	}
+	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	if err != nil {
+		return err
+	}
+	if !found || run == nil {
+		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+	}
+	if _, err := requireAgentNode(run, nodeID); err != nil {
+		return err
+	}
+	related, err := store.TaskRelatedSessionKeys(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	allowed := false
+	for _, key := range related {
+		if key == sessionKey {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return fmt.Errorf("%w: session %s does not belong to this task", ErrWorkflowNodeRunNotActionable, sessionKey)
+	}
+	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	var latest *NodeRun
+	for i := range rows {
+		if rows[i].NodeID != nodeID {
+			continue
+		}
+		if latest == nil || rows[i].Attempt >= latest.Attempt {
+			latest = &rows[i]
+		}
+	}
+	if latest == nil {
+		return fmt.Errorf("%w: node %s has no run row to bind", ErrWorkflowNodeRunNotActionable, nodeID)
+	}
+	if latest.Status == NodeRunSuccess || latest.Status == NodeRunSkipped {
+		return fmt.Errorf("%w: 节点 %s 已成功收尾，不能重绑会话", ErrWorkflowNodeRunNotActionable, nodeID)
+	}
+	if nodeRunInFlight(rows, nodeID) {
+		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrWorkflowNodeRunNotActionable, nodeID)
+	}
+	if err := store.RebindWorkflowNodeSession(ctx, *latest, sessionKey); err != nil {
+		return err
+	}
+	log.Printf("[kanban/router] node session bound task=%s run=%s node=%s session=%s reason=%q", task.ID, run.ID, nodeID, sessionKey, reason)
+	return nil
+}
+
 // PatchWorkflowRunForRouter 直接把 Router 的 typed patch 落到当前 Run 快照。
 // 历史节点由存储层冻结检查负责；revision 冲突时用补丁后置条件判定是否为
 // 「写成功了但游标没推进」的重放，避免同一条决策被改成冲突或重复改图。
