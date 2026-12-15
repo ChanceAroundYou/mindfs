@@ -253,8 +253,7 @@ func TestSupervisionRetryIsIdempotent(t *testing.T) {
 // 拒绝，而不是让工具整个不存在。
 func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	plain := &routerToolEnv{
-		brief:           &SituationBrief{Task: RouterBriefTask{ID: "task-1"}},
-		supervisionMode: RouterSupervisionOn,
+		brief: &SituationBrief{Task: RouterBriefTask{ID: "task-1"}},
 	}
 	names := map[string]bool{}
 	for _, tool := range plain.tools() {
@@ -294,7 +293,6 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 			Task:        RouterBriefTask{ID: "task-1"},
 			Supervision: &SupervisionObservation{Mode: RouterSupervisionOn, RunID: "run-1"},
 		},
-		supervisionMode: RouterSupervisionOn,
 	}
 	supervisedNames := map[string]bool{}
 	for _, tool := range supervised.tools() {

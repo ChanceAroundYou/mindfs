@@ -473,7 +473,6 @@ func (rs *RouterService) newRouterToolEnv(brief *SituationBrief, collector *rout
 		worktreeFinisher:  rs.service,
 		sessionMaintainer: rs.service.sessionMaintainer,
 		sessionRepointer:  rs.service.sessionRepointer,
-		supervisionMode:   rs.service.RouterConfig().Supervision.Normalized().Mode,
 	}
 }
 
