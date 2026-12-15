@@ -398,7 +398,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return errors.New("patch_run base_revision must be the run revision integer")
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:
+			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
+			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
 			// 细节（可重试性、预算、节点归属）在 validateSupervisionActions 里，
 			// 它需要 config 里的预算值。
 		default:

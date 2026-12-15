@@ -109,24 +109,16 @@ func (s *Service) WorkerEscalationFallbackReason(rootID, requestedAction string)
 	if config.ModeForRoot(rootID) != RouterModeCoordinate {
 		return "router_not_coordinate"
 	}
-	if supervisionIsWriteAction(workerEscalationRouterAction(requestedAction)) &&
-		config.Supervision.Normalized().Mode != RouterSupervisionOn {
-		return "router_supervision_disabled"
-	}
+	// 控制权不再要求 supervision.mode=on：动作能否执行由动作校验与 shadow 干跑
+	// 决定，worker 请求照常交给 coordinate Router。
 	return ""
 }
 
 // WorkerEscalationCoordinate reports whether this worker request can be handed
-// to the coordinate router: the root must be in coordinate mode, and actions
-// that need supervision additionally require supervision to be on.
+// to the coordinate router: the root must be in coordinate mode. supervision.mode
+// is not part of this decision (control no longer requires supervision=on).
 func (s *Service) WorkerEscalationCoordinate(rootID, requestedAction string) bool {
 	return s.WorkerEscalationFallbackReason(rootID, requestedAction) == ""
-}
-
-// workerEscalationRouterAction accepts both "retry_node" and the gateway's
-// "task.retry_node" spelling and returns the router action kind.
-func workerEscalationRouterAction(requestedAction string) RouterActionKind {
-	return RouterActionKind(strings.TrimPrefix(strings.TrimSpace(requestedAction), "task."))
 }
 
 // wakeWorkerRequestRouter hands the request to this root's coordinate router.

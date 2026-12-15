@@ -286,6 +286,21 @@ func (s *AppContext) WireSessionRunningProbe(svc *kanban.Service) {
 		}
 		return hub.IsSessionReplying(sessionKey)
 	})
+	svc.SetSessionLiveProbe(func(sessionKey string) (kanban.SessionLiveState, bool) {
+		hub := s.GetSessionStreamHub()
+		if hub == nil {
+			return kanban.SessionLiveState{}, false
+		}
+		snap, ok := hub.SessionLiveState(sessionKey)
+		if !ok {
+			return kanban.SessionLiveState{}, false
+		}
+		return kanban.SessionLiveState{
+			Active:      snap.Active,
+			EventSeq:    snap.EventSeq,
+			LastEventAt: snap.LastEventAt,
+		}, true
+	})
 }
 
 // WireFinishTeardown 把收尾回合成功后的清场回调挂到看板服务上。

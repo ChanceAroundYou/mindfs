@@ -295,8 +295,7 @@ func TestSupervisionDirectToolsOnlyWithDirectBlock(t *testing.T) {
 			Task:        RouterBriefTask{ID: "task-1"},
 			Supervision: &SupervisionObservation{Mode: RouterSupervisionOn, RunID: "run-1"},
 		},
-		collector:       newRouterTurnCollector(RouterConfig{MaxActions: 6}),
-		supervisionMode: RouterSupervisionOn,
+		collector: newRouterTurnCollector(RouterConfig{MaxActions: 6}),
 	}
 	runTurn := names(runEnv)
 	for _, want := range allNames {
@@ -323,8 +322,7 @@ func TestSupervisionDirectToolsOnlyWithDirectBlock(t *testing.T) {
 				ActivityID: "act-stalled", Status: ActivityStatusRunning, RetryAllowed: true,
 			}},
 		},
-		collector:       newRouterTurnCollector(RouterConfig{MaxActions: 6}),
-		supervisionMode: RouterSupervisionOn,
+		collector: newRouterTurnCollector(RouterConfig{MaxActions: 6}),
 	}
 	directNames := names(direct)
 	for _, want := range allNames {

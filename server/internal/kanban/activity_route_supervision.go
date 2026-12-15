@@ -31,6 +31,20 @@ type ActivityRunResumer interface {
 	WakeWorkflowRun(ctx context.Context, rootID, taskID, cause string) error
 }
 
+// ActivityTaskMover 是暂停/恢复端口：执行层先停活、任务层再落状态都由
+// Service.Pause / Service.Resume 统一负责，ActivityService 只表达意图。
+type ActivityTaskMover interface {
+	Pause(ctx context.Context, in MoveInput) (TaskDetail, error)
+	Resume(ctx context.Context, in MoveInput) (TaskDetail, error)
+}
+
+// SetTaskMover 装配暂停/恢复端口。装配期调用一次。
+func (s *ActivityService) SetTaskMover(m ActivityTaskMover) {
+	if s != nil {
+		s.taskMover = m
+	}
+}
+
 // ActivityRunCanceller 是取消三档端口。取消会停 driver、结算回复行、清工作区
 // 归属，都在 Service 上，ActivityService 只表达「该取消什么」。
 type ActivityRunCanceller interface {
@@ -52,6 +66,16 @@ func (s *ActivityService) SetRunResumer(r ActivityRunResumer) {
 }
 
 func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *RouterDecision, action RouterAction) error {
+	// paused 任务必须先补回被暂停打断的 attempt；Service.Resume 负责这一步。
+	// 非 paused 的停住 Run 仍走原来的唤醒语义（也保住单测里的唤醒端口）。
+	if s.taskMover != nil && s.tasks != nil {
+		if task, err := s.tasks.GetTask(ctx, decision.TaskID); err == nil && task.Status == StatusPaused {
+			if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
+				return fmt.Errorf("resume run: %w", err)
+			}
+			return nil
+		}
+	}
 	if s.runResumer == nil {
 		return errors.New("resume_run is not available: run resumer not configured")
 	}
@@ -102,16 +126,47 @@ func (s *ActivityService) applyRouteCancelNode(ctx context.Context, decision *Ro
 	return s.noteCancel(ctx, decision, task, action, "节点 "+nodeID)
 }
 
-// applyRouteCancelRun 停掉这一轮：端口负责取消开着的行、停 driver、把任务放回
-// waiting_user；这里只补一条可见说明。
+// applyRouteCancelRun 是旧动作名，语义已统一为 pause：停活不取消任务。
 func (s *ActivityService) applyRouteCancelRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	if s.runCanceller == nil {
-		return errors.New("cancel_run is not available: run canceller not configured")
+	if s.taskMover == nil {
+		if s.runCanceller == nil {
+			return errors.New("cancel_run is not available: task mover not configured")
+		}
+		if err := s.runCanceller.CancelWorkflowRunForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
+			return fmt.Errorf("cancel run: %w", err)
+		}
+		return s.notePause(ctx, decision, task, action, "本轮执行")
 	}
-	if err := s.runCanceller.CancelWorkflowRunForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("cancel run: %w", err)
+	if _, err := s.taskMover.Pause(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: cancelReasonOf(action)}); err != nil {
+		return fmt.Errorf("pause run: %w", err)
 	}
-	return s.noteCancel(ctx, decision, task, action, "本轮执行")
+	return s.notePause(ctx, decision, task, action, "本轮执行")
+}
+
+// applyRoutePauseRun / applyRoutePauseTask 都落到 Service.Pause：先打断执行层，
+// 再写 paused。run 与 task 在对话模型里是同一轮执行，两个名字只为兼容旧提示。
+func (s *ActivityService) applyRoutePauseRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	return s.applyRoutePauseTask(ctx, decision, task, action)
+}
+
+func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.taskMover == nil {
+		return errors.New("pause_task is not available: task mover not configured")
+	}
+	if _, err := s.taskMover.Pause(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: cancelReasonOf(action)}); err != nil {
+		return fmt.Errorf("pause task: %w", err)
+	}
+	return s.notePause(ctx, decision, task, action, "任务执行")
+}
+
+func (s *ActivityService) applyRouteResumeTask(ctx context.Context, decision *RouterDecision, action RouterAction) error {
+	if s.taskMover == nil {
+		return errors.New("resume_task is not available: task mover not configured")
+	}
+	if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
+		return fmt.Errorf("resume task: %w", err)
+	}
+	return nil
 }
 
 // applyRouteCancelTask 把任务收成 cancelled（终态）。
@@ -123,6 +178,20 @@ func (s *ActivityService) applyRouteCancelTask(ctx context.Context, decision *Ro
 		return fmt.Errorf("cancel task: %w", err)
 	}
 	return s.noteCancel(ctx, decision, task, action, "任务")
+}
+
+// notePause 把暂停原因落成一条用户可见的系统行（paused 是中间态，提示可 resume）。
+func (s *ActivityService) notePause(ctx context.Context, decision *RouterDecision, task Task, action RouterAction, target string) error {
+	activity := &TaskActivity{
+		ID:     "route-pause:" + decision.ID + ":" + strconv.Itoa(action.Seq),
+		TaskID: decision.TaskID, RootID: task.RootID,
+		Type: ActivityTypeAttention, Author: "system", Role: "system",
+		Status: ActivityStatusCompleted,
+		Class:  ActivityClassDiagnostic,
+		Body:   "已暂停" + target + "；发送消息或 resume 可继续。",
+	}
+	_, err := s.applyVisibleSystemRow(ctx, activity)
+	return err
 }
 
 // noteCancel 把取消原因落成一条用户可见的系统行。effect ID 由决策 + seq 确定，
@@ -246,7 +315,7 @@ const supervisionDirectAbandonSummary = "这一轮直连回复卡住了（会话
 
 // finishPendingForDirectTurn 结算一条被 direct_stalled 监管回合放弃的直连回复行
 // （G-ZM P1.2）：Router 选了 silent/escalate/notify 等非 retry_direct 动作时，
-// 旧行不能留 pending/running 僵尸。条件更新只认仍停在 pending/running、`run_id=''`
+// 旧行不能留 pending/running 僵尸。条件更新只认仍停在 pending/running、`run_id=”`
 // 且属于本任务的直连回复行；行已被别的路径结算时是空操作。
 func (s *ActivityService) finishPendingForDirectTurn(ctx context.Context, taskID, activityID string) error {
 	if s == nil || s.activities == nil {

@@ -23,9 +23,6 @@ type routerToolEnv struct {
 	sessionMaintainer ActivitySessionMaintainer
 	// sessionRepointer 是 Router 会话改目录端口；nil 时 repoint_session 显式报错。
 	sessionRepointer ActivitySessionRepointer
-	// supervisionMode 决定监管工具名是否暴露。名字必须在每一轮都相同（会话只
-	// 注册一次工具），off 时整组不暴露。
-	supervisionMode RouterSupervisionMode
 }
 
 func (e *routerToolEnv) tools() []RouterToolSpec {
@@ -52,6 +49,10 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.repointSessionTool(),
 		e.saveWorkflowTool(),
 		e.createApprovalTool(),
+		// 执行层暂停/恢复不依赖 supervision 开关：事实看 Execution 快照，
+		// 合法性由 Service.Pause/Resume 的状态机兜底。
+		e.pauseTaskTool(),
+		e.resumeTaskTool(),
 	}
 	// 监管工具只要实例开着监管就出现，与本轮有没有观测块无关（S1/S2）。
 	return append(tools, e.supervisionTools()...)

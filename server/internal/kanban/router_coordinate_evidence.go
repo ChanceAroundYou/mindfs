@@ -56,6 +56,9 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		case RouterActionSessionMaintenance:
 			// 会话维护是用户主动要求或巡检触发的无损动作，不要求监管水位。
 			continue
+		case RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
+			// 执行层控制看 Execution 事实与 Service 状态机，不要求监管水位。
+			continue
 		case RouterActionNotifyUser:
 			// 通知是唯一不依赖观测块的监管动作：会话回合（turn_settled）没有任何
 			// 监管水位，但「这一轮停在一个失败上」正是最该告诉用户的一句话。

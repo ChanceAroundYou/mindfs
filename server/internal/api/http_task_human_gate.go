@@ -19,6 +19,10 @@ func (h *HTTPHandler) handleKanbanTaskHumanGate(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
+	actor, ok := h.humanGateActor(w, r)
+	if !ok {
+		return
+	}
 	taskID := chi.URLParam(r, "id")
 	var req struct {
 		RootID    string `json:"root_id"`
@@ -33,7 +37,7 @@ func (h *HTTPHandler) handleKanbanTaskHumanGate(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
 		return
 	}
-	nodeRun, err := svc.ResolveWorkflowHumanGate(r.Context(), req.RootID, taskID, req.NodeID, req.Decision, req.CommentID, req.Note)
+	nodeRun, err := svc.ResolveWorkflowHumanGateAs(r.Context(), req.RootID, taskID, req.NodeID, req.Decision, req.CommentID, req.Note, actor)
 	if err != nil {
 		switch {
 		case errors.Is(err, kanban.ErrWorkflowHumanGateAlreadyDecided), errors.Is(err, kanban.ErrWorkflowHumanGateNotWaiting),
@@ -49,4 +53,25 @@ func (h *HTTPHandler) handleKanbanTaskHumanGate(w http.ResponseWriter, r *http.R
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"node_run": nodeRun})
+}
+
+// humanGateActor 定审批身份与准入。
+//
+// 规则（2026-12-16 决策）：审批权属于主控用户，不属于 agent。带
+// X-MindFS-Caller-Token 的请求一律 403 —— 那是 agent 工具面，agent 不能自批
+// 自己卡住的门。本机浏览器不带 actor；外部 CLI 走本地头，落 cli:<user> 审计。
+func (h *HTTPHandler) humanGateActor(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "" {
+		respondError(w, http.StatusForbidden,
+			errors.New("caller-token agents may not decide human gates; ask the operator to approve"))
+		return "", false
+	}
+	if strings.TrimSpace(r.Header.Get(localHeaderName)) == localHeaderValue {
+		user := strings.TrimSpace(h.approvalUserID())
+		if user == "" {
+			user = "local"
+		}
+		return "cli:" + user, true
+	}
+	return "", true
 }

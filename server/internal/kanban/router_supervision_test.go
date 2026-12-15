@@ -221,7 +221,11 @@ func TestRouterEventFailedRunCarriesSupervisionBlock(t *testing.T) {
 	offRes := off.scan(t, offNow)
 	var offPayload map[string]any
 	must(t, json.Unmarshal([]byte(offRes.Produced[0].PayloadJSON), &offPayload), "off payload json")
-	if _, present := offPayload["supervision"]; present {
-		t.Fatalf("supervision=off still attached a block: %s", offRes.Produced[0].PayloadJSON)
+	offBlock, ok := offPayload["supervision"].(map[string]any)
+	if !ok {
+		t.Fatalf("supervision=off must still attach facts: %s", offRes.Produced[0].PayloadJSON)
+	}
+	if offBlock["mode"] != string(RouterSupervisionOff) {
+		t.Fatalf("off supervision mode = %v, want off", offBlock["mode"])
 	}
 }

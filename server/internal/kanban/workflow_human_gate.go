@@ -23,6 +23,13 @@ const workflowGateSyncWait = 5 * time.Second
 // run as cancelled and blocks every undelivered comment instead of forwarding it
 // to a later node.
 func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (NodeRun, error) {
+	return s.ResolveWorkflowHumanGateAs(ctx, rootID, taskID, nodeID, decision, commentID, note, "")
+}
+
+// ResolveWorkflowHumanGateAs 是 ResolveWorkflowHumanGate 的审计加宽版：
+// actor 非空时落进节点 output 的 decided_by（外部 CLI 传 cli:<user>）。
+// 它不改变状态语义，只是把「谁批的」留成证据。
+func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note, actor string) (NodeRun, error) {
 	if s == nil {
 		return NodeRun{}, errors.New("kanban service not configured")
 	}
@@ -61,7 +68,7 @@ func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, 
 	if isTerminalStatus(task.Status) {
 		return NodeRun{}, fmt.Errorf("%w: task is terminal (%s)", ErrWorkflowNodeRunNotActionable, task.Status)
 	}
-	updated, changed, err := store.DecideWorkflowHumanGate(ctx, run, nodeRun, decision, commentID)
+	updated, changed, err := store.DecideWorkflowHumanGate(ctx, run, nodeRun, decision, commentID, actor)
 	if err != nil {
 		return NodeRun{}, err
 	}

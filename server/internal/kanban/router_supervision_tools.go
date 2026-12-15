@@ -17,9 +17,11 @@ import (
 // 形状与可执行性由 handler 在调用时按本轮观测判断。
 
 func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
-	if e == nil || (e.supervisionMode != RouterSupervisionOn && e.supervisionMode != RouterSupervisionShadow) {
+	if e == nil {
 		return nil
 	}
+	// 工具名必须每轮稳定（会话里同名工具重复声明会打断缓存）；有没有观测由
+	// 各 handler 用 errNoSupervisionTurn 拒绝，而不是靠不暴露名字来实现。
 	obs := e.supervisionObservation()
 	return []RouterToolSpec{
 		e.retryNodeTool(obs),
@@ -33,13 +35,10 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 	}
 }
 
-// supervisionObservation 返回本轮的观测块；没有观测（普通留言回合、mode=off）
-// 时返回 nil，各 handler 据此拒绝调用。
+// supervisionObservation 返回本轮的观测块；没有观测（本回合无 Run/直连回复）
+// 时返回 nil，各 handler 据此拒绝调用。mode=off 也有观测，不再是拒绝理由。
 func (e *routerToolEnv) supervisionObservation() *SupervisionObservation {
 	if e == nil || e.brief == nil || e.brief.Supervision == nil {
-		return nil
-	}
-	if e.brief.Supervision.Mode == "" || e.brief.Supervision.Mode == RouterSupervisionOff {
 		return nil
 	}
 	return e.brief.Supervision
@@ -150,11 +149,58 @@ func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSp
 	}
 }
 
+func (e *routerToolEnv) pauseTaskTool() RouterToolSpec {
+	return RouterToolSpec{
+		Name: "router_pause_task",
+		Description: "暂停任务执行：打断在飞回合、停住运行器，任务落 paused（中间态，之后可 router_resume_task 继续）。" +
+			"这是暂停不是取消；任务本身要终结才用 router_cancel_task。",
+		Class: RouterToolWrite,
+		InputSchema: objectSchema(map[string]any{
+			"reason": map[string]any{"type": "string", "description": "可选；写进时间线，说明为什么暂停"},
+		}, nil),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var args struct {
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			return e.record(RouterAction{
+				Kind: RouterActionPauseTask,
+				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+			})
+		},
+	}
+}
+
+func (e *routerToolEnv) resumeTaskTool() RouterToolSpec {
+	return RouterToolSpec{
+		Name:        "router_resume_task",
+		Description: "恢复被暂停的任务：重开被暂停打断的节点尝试（工作流）或把直连任务置回 running，再继续执行。只对 paused 任务有效。",
+		Class:       RouterToolWrite,
+		InputSchema: objectSchema(map[string]any{
+			"reason": map[string]any{"type": "string", "description": "可选；写进时间线"},
+		}, nil),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var args struct {
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			return e.record(RouterAction{
+				Kind: RouterActionResumeTask,
+				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+			})
+		},
+	}
+}
+
 func (e *routerToolEnv) cancelRunTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
 		Name: "router_cancel_run",
-		Description: "停掉这一轮 Run：开着的节点全部取消、运行器停止，任务回到 waiting_user 交给用户决定。" +
-			"任务本身不会被取消（那要用 router_cancel_task）。只在节点级取消解决不了问题时使用。",
+		Description: "旧名，一版兼容：现在等同 router_pause_task —— 打断这一轮、任务落 paused（可 resume），" +
+			"不会把任务取消。要终结任务请用 router_cancel_task。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string", "description": "可选；写进取消账本的原因"},
@@ -170,7 +216,7 @@ func (e *routerToolEnv) cancelRunTool(obs *SupervisionObservation) RouterToolSpe
 				return "", errNoSupervisionTurn("router_cancel_run")
 			}
 			return e.record(RouterAction{
-				Kind: RouterActionCancelRun,
+				Kind: RouterActionPauseRun,
 				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			})
 		},

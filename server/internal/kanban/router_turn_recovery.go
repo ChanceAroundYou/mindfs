@@ -40,9 +40,6 @@ func (s *Service) healthEventSupervision(ctx context.Context, store *TaskStore, 
 		return nil
 	}
 	cfg := s.RouterConfig().Supervision.Normalized()
-	if cfg.Mode == RouterSupervisionOff {
-		return nil
-	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}

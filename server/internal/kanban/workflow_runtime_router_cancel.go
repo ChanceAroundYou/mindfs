@@ -91,11 +91,22 @@ func (s *Service) CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID
 	return s.stopWorkflowRunToWaitingUser(ctx, rootID, taskID, reason, "run_cancelled_by_router")
 }
 
-// stopWorkflowRunToWaitingUser 是「停掉这一轮 Run、任务回待处理」的唯一实现：
-// 节点回合一并打断、driver 停摆、投影冻结成 cancelled，最后写任务头。Router 的
-// cancel_run（事件名 run_cancelled_by_router）与人工「终止」（task_terminated）
-// 只在任务事件名上不同，现场处理必须完全一致。
+// stopWorkflowRunToWaitingUser 是「停掉这一轮 Run、任务回待处理」的入口；
+// 现场处理统一走 stopWorkflowRun，只由最后的任务头状态区分暂停与终止。
 func (s *Service) stopWorkflowRunToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {
+	return s.stopWorkflowRun(ctx, rootID, taskID, reason, eventType, StatusWaitingUser, true)
+}
+
+// PauseWorkflowRunForRouter 是 cancel_run 的新语义：停活不取消任务，落 paused。
+// 旧动作名保留一版，行为与人工暂停一致。
+func (s *Service) PauseWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {
+	return s.PauseWorkflowRun(ctx, rootID, taskID, reason)
+}
+
+// stopWorkflowRun 是「停掉这一轮 Run」的唯一实现：节点回合一并打断、driver
+// 停摆、投影冻结成 cancelled，最后由 finalStatus 决定任务头（暂停= paused，
+// 终止/旧 cancel_run= waiting_user）。
+func (s *Service) stopWorkflowRun(ctx context.Context, rootID, taskID, reason, eventType, finalStatus string, includeWaitingUser bool) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -121,7 +132,7 @@ func (s *Service) stopWorkflowRunToWaitingUser(ctx context.Context, rootID, task
 	if err := s.projectRunCancelled(ctx, store, run.ID, reason); err != nil {
 		return err
 	}
-	if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, eventType, reason, false); err != nil {
+	if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {
 		return err
 	}
 	// 投影写回之后再读一次，settleWorkflowReply 才会看到「全部终态」。

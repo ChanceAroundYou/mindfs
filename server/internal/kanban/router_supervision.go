@@ -132,12 +132,12 @@ type SupervisionNodeState struct {
 // SupervisionObservation 是事件 payload 里的 supervision 块。它只含计数与节点水位，
 // 刻意不带会话键/转录：事件 payload 的既有约束是「不泄漏 session」。
 type SupervisionObservation struct {
-	Mode              RouterSupervisionMode `json:"mode"`
-	RunID             string                `json:"run_id"`
-	TaskID            string                 `json:"task_id"`
-	TaskStatus        string                 `json:"task_status,omitempty"`
-	OpenNodes         []SupervisionNodeState `json:"open_nodes,omitempty"`
-	FailedNodes       []SupervisionNodeState `json:"failed_nodes,omitempty"`
+	Mode        RouterSupervisionMode  `json:"mode"`
+	RunID       string                 `json:"run_id"`
+	TaskID      string                 `json:"task_id"`
+	TaskStatus  string                 `json:"task_status,omitempty"`
+	OpenNodes   []SupervisionNodeState `json:"open_nodes,omitempty"`
+	FailedNodes []SupervisionNodeState `json:"failed_nodes,omitempty"`
 	// UnknownNodes 单独成类：状态不明（unknown）的尝试不进 FailedNodes。
 	// Router 看到它只能先读会话确认实际进度，不能直接当失败重试——#78
 	// 一轮里 Router 把 unknown 当失败开新会话，worker 反复重查远端进程。
@@ -159,8 +159,9 @@ type SupervisionObservation struct {
 	EvidenceFailedNodes []SupervisionNodeState `json:"evidence_failed_nodes,omitempty"`
 }
 
-// supervisionObservation 汇总一个 Run 的 open/failed 节点水位。mode=off 时返回 nil
-// （调用方据此完全不改 payload）。它只读库，不调模型、不写任何状态。
+// supervisionObservation 汇总一个 Run 的 open/failed 节点水位。mode 不再是总闸：
+// off 也照常返回事实（Mode 如实报 off），控制动作是否执行由动作校验与
+// supervisionActionSplit 的 shadow 干跑决定。它只读库，不调模型、不写任何状态。
 func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, now time.Time) *SupervisionObservation {
 	if s == nil || store == nil || run == nil {
 		return nil
@@ -168,9 +169,6 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 	// 服务未显式注入配置时 routerConfig 是零值，这里就地归一化，避免把「未配置」
 	// 读成一个空模式（空模式也要按 off 处理）。
 	cfg := s.RouterConfig().Supervision.Normalized()
-	if cfg.Mode == RouterSupervisionOff {
-		return nil
-	}
 	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		return nil

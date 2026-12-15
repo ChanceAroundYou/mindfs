@@ -146,30 +146,10 @@ func (s *Service) driveWorkflowRun(ctx context.Context, key, rootID, taskID, cau
 	}
 }
 
-// PauseWorkflowRun stops new claims but deliberately lets the in-flight node
-// reach its terminal state. It never cancels the driver context: killing a turn
-// here would turn a pause into a lost attempt.
+// PauseWorkflowRun 是操作员暂停：先停执行层（打断在飞回合、冻结本轮投影），
+// 最后把任务头落成 paused。paused 是中间态，resume 会为被打断的节点重开尝试。
 func (s *Service) PauseWorkflowRun(ctx context.Context, rootID, taskID, reason string) error {
-	store, task, err := s.loadForMove(ctx, rootID, taskID)
-	if err != nil {
-		return err
-	}
-	if isTerminalStatus(task.Status) {
-		return nil
-	}
-	if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusPaused, "paused", reason, false); err != nil {
-		return err
-	}
-	if run, found, rerr := s.workflowRunForTask(ctx, store, task.ID); rerr == nil && found {
-		s.settleWorkflowReply(ctx, store, run)
-	}
-	s.mu.Lock()
-	if d := s.workflowDrives[workflowDriveKey(rootID, task.ID)]; d != nil {
-		d.pending = false
-	}
-	s.mu.Unlock()
-	s.appendRunStateEvent(ctx, store, task.ID, WorkflowEventRunPaused, reason)
-	return nil
+	return s.stopWorkflowRun(ctx, rootID, taskID, reason, "task_paused", StatusPaused, false)
 }
 
 // ResumeWorkflowRun requires a non-terminal task, marks it running and wakes

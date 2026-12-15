@@ -23,7 +23,7 @@ var (
 // is idempotent (returns the row with changed=false); the opposite decision (or
 // a decision racing another one) returns ErrWorkflowHumanGateAlreadyDecided.
 // Normal comments never call this path.
-func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun, decision, commentID string) (NodeRun, bool, error) {
+func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun, decision, commentID, actor string) (NodeRun, bool, error) {
 	if run == nil {
 		return NodeRun{}, false, errors.New("workflow run required")
 	}
@@ -44,6 +44,12 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 	output := map[string]any{"decision": strings.TrimSpace(decision)}
 	if c := strings.TrimSpace(commentID); c != "" {
 		output["comment_id"] = c
+	}
+	// decided_by 记录是谁批的：浏览器留空，外部 CLI 落 cli:<user>。
+	// 它是审计事实，不参与状态判断。
+	if actor = strings.TrimSpace(actor); actor != "" {
+		output["decided_by"] = actor
+		body = body + "（" + actor + "）"
 	}
 	outputJSON, err := marshalWorkflowJSON(output)
 	if err != nil {

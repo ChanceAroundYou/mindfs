@@ -394,7 +394,8 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 		// 会让 applyRouteDeliver 解引用 nil userAct，把进程打崩（G-ZN）。
 		case RouterActionSaveWorkflow, RouterActionSkipNode,
 			RouterActionSetNodeModel, RouterActionSetNodeSession, RouterActionRetryNode, RouterActionCancelNode,
-			RouterActionCancelRun, RouterActionCancelTask:
+			RouterActionCancelRun, RouterActionCancelTask,
+			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
 			return true
 		}
 	}

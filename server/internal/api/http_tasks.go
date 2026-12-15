@@ -378,6 +378,9 @@ func (h *HTTPHandler) handleKanbanTaskMove(w http.ResponseWriter, r *http.Reques
 		// 运行中。多一个路由名是为了让卡片/详情按钮的语义直接落在 API 上。
 		detail, err = svc.RunNow(r.Context(), in)
 	case "terminate":
+		// 一版弃用别名：stop 已统一为 pause（可恢复中间态）。
+		w.Header().Set("Deprecation", "true")
+		w.Header().Set("Warning", `299 - "task terminate is deprecated; use pause"`)
 		detail, err = svc.Terminate(r.Context(), in)
 	default:
 		err = errInvalidRequest("unsupported task action")
