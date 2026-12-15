@@ -68,3 +68,61 @@ func postJSON(t *testing.T, handler http.Handler, path, body string) (int, strin
 	handler.ServeHTTP(rec, req)
 	return rec.Code, rec.Body.String()
 }
+
+// 审批权属于主控用户：带 caller token 的 agent 面自批必须 403，且不能留下
+// 任何状态改动；本机 CLI（X-MindFS-Local，无 caller token）可以批，审计落
+// cli:<user>。
+func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
+	ctx := context.Background()
+	handler, svc, root, taskID := kanbanHTTPFixture(t)
+	store, err := kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	defer store.Close()
+	run := &kanban.WorkflowRun{
+		ID: "api-gate-actor-run", TaskID: taskID, Revision: 1,
+		Graph: kanban.WorkflowDefinition{
+			Nodes: []kanban.WorkflowNode{
+				{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "确认上线"}},
+				{ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "已上线"}},
+			},
+			Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}},
+		},
+	}
+	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	}
+	if err := svc.AdvanceWorkflowRun(ctx, store, taskID); err != nil {
+		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	}
+	body := `{"root_id":"` + root.ID + `","node_id":"gate","decision":"approve"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/api/tasks/"+taskID+"/human-gate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(callerTokenHeaderName, "agent-face-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("caller-token approve status=%d body=%s, want 403", rec.Code, rec.Body.String())
+	}
+	if got, _ := store.WorkflowRunForTask(ctx, taskID); got == nil || got.NodeStates["gate"] != kanban.NodeRunWaitingUser {
+		t.Fatalf("caller-token reject must not change the gate: %+v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/tasks/"+taskID+"/human-gate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(localHeaderName, localHeaderValue)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("local CLI approve status=%d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	updated, err := store.WorkflowRunForTask(ctx, taskID)
+	if err != nil || updated == nil {
+		t.Fatalf("WorkflowRunForTask: %v", err)
+	}
+	if got := updated.NodeOutputs["gate"]["decided_by"]; got != "cli:local" {
+		t.Fatalf("decided_by = %v, want cli:local (outputs=%v)", got, updated.NodeOutputs["gate"])
+	}
+}
