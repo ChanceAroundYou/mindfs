@@ -109,10 +109,8 @@ func (s *Service) WorkerEscalationFallbackReason(rootID, requestedAction string)
 	if config.ModeForRoot(rootID) != RouterModeCoordinate {
 		return "router_not_coordinate"
 	}
-	if supervisionIsWriteAction(workerEscalationRouterAction(requestedAction)) &&
-		config.Supervision.Normalized().Mode != RouterSupervisionOn {
-		return "router_supervision_disabled"
-	}
+	// 控制权不再要求 supervision.mode=on：动作能否执行由动作校验与 shadow 干跑
+	// 决定，worker 请求照常交给 coordinate Router。
 	return ""
 }
 

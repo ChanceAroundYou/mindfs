@@ -211,6 +211,33 @@ func (s *Service) SetSessionRunningProbe(fn func(sessionKey string) bool) {
 	s.mu.Unlock()
 }
 
+// SetSessionLiveProbe 挂上「会话实时水位」的探测函数。装配期调一次。
+//
+// 与 SetSessionRunningProbe 并存而不是替换：收尾判据仍然只需要布尔值，
+// ExecutionProbe 需要水位与最后活动时刻，二者读同一份 StreamHub 快照。
+func (s *Service) SetSessionLiveProbe(fn func(sessionKey string) (SessionLiveState, bool)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.sessionLiveProbe = fn
+	s.mu.Unlock()
+}
+
+// sessionLiveState 读会话实时水位；探针未装配时返回 ok=false。
+func (s *Service) sessionLiveState(sessionKey string) (SessionLiveState, bool) {
+	if s == nil {
+		return SessionLiveState{}, false
+	}
+	s.mu.Lock()
+	fn := s.sessionLiveProbe
+	s.mu.Unlock()
+	if fn == nil {
+		return SessionLiveState{}, false
+	}
+	return fn(sessionKey)
+}
+
 // SetSessionRepointer 挂上 Router 的会话改目录端口；装配期调用一次。
 func (s *Service) SetSessionRepointer(port ActivitySessionRepointer) {
 	if s == nil {

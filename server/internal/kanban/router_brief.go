@@ -59,6 +59,9 @@ type SituationBrief struct {
 	// Supervision 是主动监管的水位快照（事件生产时写入 payload，事件回合
 	// 原样挂回 brief）。nil = 这个回合没有监管能力，工具也不会暴露。
 	Supervision *SupervisionObservation `json:"supervision,omitempty"`
+	// Execution 是执行层实测水位（会话是否活着/在回复、输出水位、空闲秒数、
+	// 未投递留言数）。与 supervision.mode 无关，每轮都挂。
+	Execution *ExecutionObservation `json:"execution,omitempty"`
 	// Completion 是上一次证据门判定的结果，只在 completion_blocked 事件回合
 	// 挂上：模型据此决定补做哪一项、还是交还用户。
 	Completion *RouterBriefCompletion `json:"completion,omitempty"`
@@ -218,6 +221,9 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		if store, err := rs.service.taskStore(rs.rootID); err == nil {
 			rs.attachNodeProgress(ctx, store, trigger.Brief)
 			rs.attachPendingQuestion(ctx, store, trigger.Brief)
+			if task, taskErr := store.GetTask(ctx, trigger.Brief.Task.ID); taskErr == nil {
+				rs.attachExecutionObservation(ctx, store, task, trigger.Brief)
+			}
 			return capSituationBrief(trigger.Brief), nil
 		}
 		return trigger.Brief, nil
@@ -243,7 +249,9 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		// 主动监管：决策时重算水位，而不是复用事件生产时写下的快照 —— 预算
 		// （每节点已用重试、最近一小时动作数）必须是最新的，否则同一轮里连发的
 		// 两个事件会各自看到「还有余额」。
-		if config.Supervision.Normalized().Mode != RouterSupervisionOff {
+		// supervision.mode 不再是总闸：事实始终可见，是否执行由动作校验与
+		// shadow 干跑决定（见 supervisionActionSplit）。
+		{
 			switch {
 			case trigger.Event.Kind == RouterEventDirectStalled:
 				// 直连事件没有 Run：水位按卡住的那条回复行重算。
@@ -270,7 +278,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		if trigger.Event.Kind == RouterEventCompletionBlocked {
 			rs.attachCompletionBrief(ctx, store, brief, *trigger.Event)
 		}
-	} else if trigger.Kind == RouterTriggerUserMessage && config.Supervision.Normalized().Mode != RouterSupervisionOff {
+	} else if trigger.Kind == RouterTriggerUserMessage {
 		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
 		// 没有这一块，router_retry_node 会以「本回合没有监管块」直接拒绝。
 		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
@@ -285,6 +293,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 	// attachNodeProgress 直接空转。
 	rs.attachNodeProgress(ctx, store, brief)
 	rs.attachPendingQuestion(ctx, store, brief)
+	rs.attachExecutionObservation(ctx, store, task, brief)
 	brief = capSituationBrief(brief)
 	return brief, nil
 }

@@ -220,7 +220,7 @@ func TestWorkerRequestEventConsumedByCoordinateRouterAndCreatesApproval(t *testi
 	}
 }
 
-func TestWorkerEscalationFallbackReasonDistinguishesModeAndSupervision(t *testing.T) {
+func TestWorkerEscalationFallbackReasonDistinguishesMode(t *testing.T) {
 	svc, root := newTestService(t, &fakeRunner{})
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeOff})
 	if got := svc.WorkerEscalationFallbackReason(root.ID, "skip_node"); got != "router_not_coordinate" {
@@ -230,9 +230,10 @@ func TestWorkerEscalationFallbackReasonDistinguishesModeAndSupervision(t *testin
 	if got := svc.WorkerEscalationFallbackReason(root.ID, "skip_node"); got != "" {
 		t.Fatalf("non-supervision action in coordinate mode fallback = %q, want empty", got)
 	}
+	// 控制权不再要求 supervision 开：off 也把写动作交给 coordinate Router。
 	for _, action := range []string{"retry_node", "task.retry_node", "cancel_node", "task.cancel_node"} {
-		if got := svc.WorkerEscalationFallbackReason(root.ID, action); got != "router_supervision_disabled" {
-			t.Fatalf("action %q with supervision=off fallback = %q, want router_supervision_disabled", action, got)
+		if got := svc.WorkerEscalationFallbackReason(root.ID, action); got != "" {
+			t.Fatalf("action %q with supervision=off fallback = %q, want empty", action, got)
 		}
 	}
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeCoordinate, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})

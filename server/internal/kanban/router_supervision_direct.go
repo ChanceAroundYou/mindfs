@@ -39,15 +39,13 @@ type SupervisionDirectState struct {
 // supervisionDirectMaxRetries 是同一轮直连允许的自动重开次数。
 const supervisionDirectMaxRetries = 1
 
-// supervisionDirectObservation 汇总一条卡住的直连回复的水位。mode=off 返回 nil。
+// supervisionDirectObservation 汇总一条卡住的直连回复的水位。off 也返回事实，
+// mode 只如实上报；是否执行控制动作由动作校验与 shadow 干跑决定。
 func (s *Service) supervisionDirectObservation(ctx context.Context, store *TaskStore, task Task, reply *TaskActivity, now time.Time) *SupervisionObservation {
 	if s == nil || store == nil || reply == nil {
 		return nil
 	}
 	cfg := s.RouterConfig().Supervision.Normalized()
-	if cfg.Mode == RouterSupervisionOff {
-		return nil
-	}
 	used := s.supervisionDirectRetriesUsed(ctx, store, task.ID, reply.ID)
 	retriesLeft := supervisionDirectMaxRetries - used
 	if retriesLeft < 0 {

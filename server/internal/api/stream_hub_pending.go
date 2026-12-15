@@ -135,6 +135,34 @@ func (h *StreamHub) IsSessionReplying(sessionKey string) bool {
 	return state != nil && state.Active
 }
 
+// SessionLiveSnapshot 是 StreamHub 给看板 ExecutionProbe 的只读水位。
+//
+// ok=false 表示 Hub 没有这条会话的 pending 记录；Active 只表示「有在飞回合」，
+// 空闲但活着的会话也会返回 ok=true、Active=false。
+type SessionLiveSnapshot struct {
+	Active      bool
+	EventSeq    uint64
+	LastEventAt time.Time
+}
+
+// SessionLiveState 返回会话的实时水位（不经网络、不加锁跨调用）。
+func (h *StreamHub) SessionLiveState(sessionKey string) (SessionLiveSnapshot, bool) {
+	if blank(sessionKey) {
+		return SessionLiveSnapshot{}, false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	state := h.pendingSessions[sessionKey]
+	if state == nil {
+		return SessionLiveSnapshot{}, false
+	}
+	return SessionLiveSnapshot{
+		Active:      state.Active,
+		EventSeq:    state.NextEventSeq,
+		LastEventAt: state.UpdatedAt,
+	}, true
+}
+
 // MarkSessionAwaiting 记录/解除「有个 ask_user 提问还没回答」。
 //
 // 触发点是流事件本身（tool_call kind=ask_user 置位、tool_update complete 清位），

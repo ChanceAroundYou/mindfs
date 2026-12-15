@@ -152,6 +152,10 @@ type Service struct {
 	//
 	// nil 时（单测、老装配）回落到 task.Status / 段状态那套旧判据，行为与改造前一致。
 	sessionRunningProbe func(sessionKey string) bool
+	// sessionLiveProbe 是 sessionRunningProbe 的加宽版：除「是否在回复」外还给
+	// 输出水位与最后一次事件的时刻，让 Router brief 能判断「还活着但没输出多久了」。
+	// api 层用 StreamHub 的 pending 快照装配；nil 时 ExecutionProbe 只报未知。
+	sessionLiveProbe func(sessionKey string) (SessionLiveState, bool)
 	// foldUsage 读 live-compact 折叠账本，给完成记录附上这一轮 Run 的用量差分
 	// （Task 13）。nil 表示「读不到」——完成记录的 usage 给 null，绝不写 0。
 	foldUsage FoldUsageReader
