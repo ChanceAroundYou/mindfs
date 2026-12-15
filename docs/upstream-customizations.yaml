@@ -11256,7 +11256,7 @@ groups:
       - 'server/internal/kanban/router_supervision_direct.go:const supervisionDirectMaxRetries = 1'
       - 'server/internal/kanban/router_supervision_actions.go:case RouterActionRetryDirect:'
       - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Status != ActivityStatusPending && obs.Direct.Status != ActivityStatusRunning {'
-      - 'server/internal/kanban/router_supervision_tools.go:e.supervisionMode != RouterSupervisionOn && e.supervisionMode != RouterSupervisionShadow'
+      - 'server/internal/kanban/router_supervision_tools.go:工具名必须每轮稳定'
       - 'server/internal/kanban/router_event_direct.go:func (s *Service) scanDirectStalledEvents('
       - 'server/internal/kanban/router_event_store.go:if ev.RunID == "" && !routerEventAllowsEmptyRun(ev.Kind) {'
       - 'server/internal/kanban/router_coordinate.go:case RouterEventDirectStalled:'
@@ -12343,7 +12343,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions.go:cannot be combined with a cancel action'
       - 'server/internal/kanban/router_supervision_tools.go:Name: "router_cancel_node",'
       - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {'
-      - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, eventType, reason, false); err != nil {'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {'
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
       - 'server/internal/kanban/router_supervision_actions.go:supervision action budget exhausted for this run'
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
@@ -22841,7 +22841,7 @@ groups:
       - server/internal/kanban/router_user_turn_supervision_test.go
       - server/internal/kanban/router_route_test.go
     anchors:
-      - 'server/internal/kanban/router_brief.go:trigger.Kind == RouterTriggerUserMessage && config.Supervision.Normalized().Mode != RouterSupervisionOff'
+      - 'server/internal/kanban/router_brief.go:} else if trigger.Kind == RouterTriggerUserMessage {'
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
       - 'server/internal/kanban/router_supervision_actions.go:// 失败分级不再挡重试（确认门槛已移除）；'
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
@@ -23804,7 +23804,7 @@ groups:
       - cli/cmd/agent_cli_mcp_test.go
     anchors:
       - 'cli/cmd/agent_cli_mcp.go:func (m *mcpToolset) sessionSend(ctx context.Context, args map[string]any) (any, error) {'
-      - 'cli/cmd/agent_cli_task.go:cancel 与 terminate 不同：cancel 把任务收成终态 cancelled'
+      - 'cli/cmd/agent_cli_task.go:cancel 与 pause 不同：cancel 把任务收成终态 cancelled'
   - id: G-YS
     title: "内嵌 Skill 收敛到 mindfs-core，删除 4 个域 skill"
     kind: trim
@@ -24370,3 +24370,105 @@ groups:
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestWorkerRequestDeliverWithoutUserActivityIsRejected'
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestValidateWorkerRequestRejectsDeliver'
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestRouteAppliersRejectNilUserActivity'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZP
+    title: "pause/resume 语义闭环：暂停是可恢复中间态，cancel 是唯一任务终态"
+    kind: feature
+    symptom: "Router/操作员中止任务时任务落 waiting_user（等用户），想继续只能重新发消息；暂停后 resume 不重开被打断的节点，恢复出来的 Run 停在原地。"
+    why: "把 stop 统一成 pause：执行层先停活（打断在飞回合、取消 open agent 节点、保留未决人工门证据），任务落 paused；resume 对最新一轮 cancelled/fail/unknown 顶层节点补 attempt 再置 running。terminate 只保留一版弃用别名。合上游时若恢复成 waiting_user 语义或去掉 resume 补 attempt，暂停会退化成「必须再发一条留言」的假终态。"
+    files:
+      - server/internal/kanban/service_run_moves.go
+      - server/internal/kanban/service_terminate.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/workflow_runtime_router_cancel.go
+      - server/internal/kanban/workflow_resume_paused.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/router_tools_specs.go
+      - server/internal/kanban/router_coordinate_evidence.go
+      - server/internal/kanban/team_role.go
+      - server/internal/kanban/service_turn_settled.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_reply.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/api/http_tasks.go
+      - cli/cmd/agent_cli_task.go
+      - HANDOFF_ANALYSIS.md
+      - HANDOFF_ANALYSIS_2.md
+    tests:
+      - server/internal/kanban/service_terminate_test.go
+      - server/internal/kanban/workflow_runtime_test.go
+      - server/internal/kanban/router_supervision_cancel_test.go
+    anchors:
+      - 'server/internal/kanban/service_run_moves.go:func (s *Service) Pause'
+      - 'server/internal/kanban/service_run_moves.go:func (s *Service) Resume'
+      - 'server/internal/kanban/service_terminate.go:func (s *Service) Terminate'
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) PauseWorkflowRun'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) stopWorkflowRun'
+      - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) PauseWorkflowRunForRouter'
+      - 'server/internal/kanban/workflow_resume_paused.go:func (s *Service) retryPausedWorkflowNodes'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) pauseTaskTool'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeTaskTool'
+      - 'server/internal/kanban/workflow_runtime_test.go:TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries'
+      - 'server/internal/kanban/service_terminate_test.go:TestServicePauseStopsWorkflowRun'
+      - 'server/internal/kanban/router_supervision_cancel_test.go:TestSupervisionAllowsMultipleCancelActions'
+  - id: G-ZQ
+    title: "ExecutionProbe 与监管事实解耦：水位每轮可见，控制不再要求 supervision=on"
+    kind: feature
+    symptom: "supervision=off 时 Router 看不到节点水位、也没有控制工具；执行层『还活着但在空转/还在回复/排队了几条留言』只能靠猜；两次 brief 之间无法判断输出是否推进。"
+    why: "新增 ExecutionObservation（会话 alive/replying、输出水位、idle 秒数、pending_deliveries），每轮挂在 brief 上，与 supervision.mode 无关；supervision 观测同样在 off 下照常返回事实，工具名每轮稳定暴露，只有 shadow 仍做干跑记录。合上游时若把 off 恢复成『无事实、无工具』的总闸，Router 会重新失去控制权，ExecutionProbe 也会变成只在 on 下才有的装饰。"
+    files:
+      - server/internal/kanban/router_execution_probe.go
+      - server/internal/kanban/service.go
+      - server/internal/kanban/service_ports.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_supervision.go
+      - server/internal/kanban/router_supervision_direct.go
+      - server/internal/kanban/router_turn_recovery.go
+      - server/internal/kanban/router_event_worker_request.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/http_tasks_finish_teardown.go
+    tests:
+      - server/internal/kanban/router_execution_probe_test.go
+      - server/internal/kanban/router_supervision_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_worker_request_test.go
+      - server/internal/api/http_local_agent_escalate_test.go
+    anchors:
+      - 'server/internal/kanban/router_execution_probe.go:func (rs *RouterService) attachExecutionObservation'
+      - 'server/internal/kanban/service_ports.go:func (s *Service) SetSessionLiveProbe'
+      - 'server/internal/api/stream_hub_pending.go:func (h *StreamHub) SessionLiveState'
+      - 'server/internal/kanban/router_supervision.go:func (s *Service) supervisionObservation'
+      - 'server/internal/kanban/router_supervision_actions.go:func supervisionActionSplit'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) supervisionObservation'
+      - 'server/internal/kanban/router_event_worker_request.go:func (s *Service) WorkerEscalationFallbackReason'
+      - 'server/internal/kanban/router_execution_probe_test.go:TestExecutionObservationCarriesLiveStateAndPendingDeliveries'
+      - 'server/internal/kanban/router_supervision_test.go:TestRouterEventFailedRunCarriesSupervisionBlock'
+      - 'server/internal/kanban/router_supervision_actions_test.go:TestSupervisionToolsExposeStableNamesEveryTurn'
+      - 'server/internal/kanban/router_worker_request_test.go:TestWorkerEscalationFallbackReasonDistinguishesMode'
+      - 'server/internal/api/http_local_agent_escalate_test.go:TestEscalateSupervisionOffStillRoutesToRouter'
+  - id: G-ZR
+    title: "人工门审批外部 CLI 入口：主控用户可批，caller-token agent 面自批 403"
+    kind: feature
+    symptom: "工作流停在 human_gate 时，只能回浏览器点批准；agent 会话里调审批又没有防自批边界（网关重放会剥掉 caller token）。"
+    why: "ResolveWorkflowHumanGateAs 把审批身份落进节点 output 的 decided_by（CLI 为 cli:<user>）；HTTP 层与 /local/api/agent/tasks 网关都拒绝带 X-MindFS-Caller-Token 的审批请求，防止 agent 自批自己卡住的门。合上游时若丢掉网关层检查，令牌会在重放时被剥掉，agent 面能绕过 403。"
+    files:
+      - server/internal/api/http_task_human_gate.go
+      - server/internal/api/http_local_agent_tasks.go
+      - server/internal/kanban/workflow_human_gate.go
+      - server/internal/kanban/task_store_workflow_human_gate.go
+      - cli/cmd/agent_cli_task.go
+    tests:
+      - server/internal/api/http_task_human_gate_test.go
+    anchors:
+      - 'server/internal/api/http_task_human_gate.go:func (h *HTTPHandler) humanGateActor'
+      - 'server/internal/api/http_local_agent_tasks.go:func (h *HTTPHandler) handleLocalAgentTasks'
+      - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGateAs'
+      - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate'
+      - 'server/internal/api/http_task_human_gate_test.go:TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor'
