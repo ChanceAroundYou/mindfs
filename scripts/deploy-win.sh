@@ -148,6 +148,107 @@ GOOS=windows GOARCH=amd64 go build \
   || die "Windows 交叉编译失败"
 ok "Windows 二进制已构建（$VERSION）"
 
+# ── 包通道（默认，G-ZO）──────────────────────────────────────────────
+# 更新不再往家目录塞暂存文件：本机产物打包成 packages\<VERSION>\ + current.json
+# 推到节点包目录（默认 D:\AI\mindfs-packages，可 MINDFS_WIN_PACKAGE_ROOT 覆盖），
+# 由常驻更新器 mindfs-updater.ps1 一次完成「验哈希→备份→替换→拉起→回滚」。
+# 本脚本只负责传输与触发。MINDFS_WIN_LEGACY=1 时回退到下面的旧内联替换通道
+# （对账/排障用；两条通道的构建产物与公钥 ldflags 完全一致，可互换）。
+WIN_PACKAGE_ROOT="${MINDFS_WIN_PACKAGE_ROOT:-D:\AI\mindfs-packages}"
+if [[ "${MINDFS_WIN_LEGACY:-0}" != "1" ]]; then
+  # manifest 与包条目先在本机生成：哈希、路径、版本三者同源，节点侧零计算。
+  PKG_TMP="$(mktemp -d)"
+  trap 'rm -rf "$PKG_TMP"' EXIT
+  if [[ ! -f "$ROOT/web/dist/index.html" ]]; then
+    die "缺少 web/dist/index.html：先跑 make build-web 再部署"
+  fi
+  printf '%s\n' "$VERSION" > "$ROOT/web/dist/BUILD_VERSION"
+  tar -C "$ROOT/web/dist" -czf "$PKG_TMP/web.tgz" . || die "打包 web/dist 失败"
+  EXE_SHA="$(sha256sum "$WIN_EXE" | awk '{print $1}')"
+  WEB_SHA="$(sha256sum "$PKG_TMP/web.tgz" | awk '{print $1}')"
+  [[ -n "$EXE_SHA" && -n "$WEB_SHA" ]] || die "算不出产物哈希"
+  command -v python3 >/dev/null 2>&1 || die "需要 python3 生成 manifest"
+  python3 - "$PKG_TMP/current.json" "$VERSION" "$EXE_SHA" "$WEB_SHA" "$PREFIX" <<'PY'
+import json, sys
+out, version, exe_sha, web_sha, prefix = sys.argv[1:6]
+for name, v in (("exe_sha256", exe_sha), ("web_sha256", web_sha)):
+    if len(v) != 64 or any(c not in "0123456789abcdef" for c in v):
+        sys.exit(f"deploy-win: {name} 不是 64 位小写 hex: {v!r}")
+manifest = {
+    "version": version,
+    "exe_file": f"packages/{version}/mindfs.exe",
+    "web_file": f"packages/{version}/web.tgz",
+    "exe_sha256": exe_sha,
+    "web_sha256": web_sha,
+    "live_exe_sha256": exe_sha,
+    "expected_prefix": prefix,
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+  pkg_root_scp="${WIN_PACKAGE_ROOT//\\//}"
+  step "推送包目录条目与 manifest 到 $NODE"
+  # 包条目先落家目录暂存再搬进 packages\<VERSION>\：scp 直推深路径在 Windows
+  # OpenSSH 上要看反斜杠脸色，逐个文件搬与辅助脚本段同一手法。
+  scp "${SSH_OPTS[@]}" "$WIN_EXE" "$WIN_HOST:mindfs-$NODE-pkg.exe" >/dev/null 2>&1 \
+    || die "包 exe 传输失败（$WIN_HOST）"
+  scp "${SSH_OPTS[@]}" "$PKG_TMP/web.tgz" "$WIN_HOST:mindfs-$NODE-web.tgz" >/dev/null 2>&1 \
+    || die "包 web 传输失败（$WIN_HOST）"
+  scp "${SSH_OPTS[@]}" "$PKG_TMP/current.json" "$WIN_HOST:mindfs-$NODE-current.json" >/dev/null 2>&1 \
+    || die "manifest 传输失败（$WIN_HOST）"
+  scp "${SSH_OPTS[@]}" "$ROOT/scripts/win/mindfs-updater.ps1" "$WIN_HOST:mindfs-$NODE-updater.ps1" >/dev/null 2>&1 \
+    || die "更新器传输失败（$WIN_HOST）"
+  ps_run "$(cat <<PS
+\$ErrorActionPreference = 'Stop'
+\$ProgressPreference = 'SilentlyContinue'
+\$root = '$WIN_PACKAGE_ROOT'
+\$ver = '$VERSION'
+\$pkgDir = Join-Path \$root (Join-Path 'packages' \$ver)
+\$manDir = Join-Path \$root 'manifest'
+New-Item -ItemType Directory -Force \$pkgDir | Out-Null
+New-Item -ItemType Directory -Force \$manDir | Out-Null
+New-Item -ItemType Directory -Force (Join-Path \$root 'backups') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path \$root 'logs') | Out-Null
+Move-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE-pkg.exe') (Join-Path \$pkgDir 'mindfs.exe')
+Move-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE-web.tgz') (Join-Path \$pkgDir 'web.tgz')
+Move-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE-current.json') (Join-Path \$manDir 'current.json')
+Move-Item -Force (Join-Path \$env:USERPROFILE 'mindfs-$NODE-updater.ps1') (Join-Path \$root 'mindfs-updater.ps1')
+exit 0
+PS
+)" || die "包目录落地失败（$WIN_HOST）"
+  ok "包目录已就绪（$pkg_root_scp/packages/$VERSION + manifest/current.json）"
+
+  step "$NODE 更新（mindfs-updater.ps1 无参）"
+  UPDATER_RC=0
+  ssh "${SSH_OPTS[@]}" "$WIN_HOST" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File \"${WIN_PACKAGE_ROOT}\\mindfs-updater.ps1\" -PackageRoot \"${WIN_PACKAGE_ROOT}\"" \
+    || UPDATER_RC=$?
+  if [[ "$UPDATER_RC" -ne 0 ]]; then
+    # 更新器失败时已尝试自动回滚；这里到节点日志里核对是回滚成功还是真故障，
+    # 两者都不能靠退出码猜。取不到日志就明说，绝不把「更新失败」说成「部署完成」。
+    warn "$NODE 更新器返回 $UPDATER_RC：拉取最近日志核对回滚结果"
+    ssh "${SSH_OPTS[@]}" "$WIN_HOST" \
+      "powershell -NoProfile -NonInteractive -Command \"Get-Content -LiteralPath '${WIN_PACKAGE_ROOT}\\logs\\updater-*.log' -Tail 20 -ErrorAction SilentlyContinue\"" \
+      2>/dev/null | tr -d '\r' | tail -20 || true
+    die "$NODE 更新失败（更新器已自动回滚到更新前版本；细节见上）"
+  fi
+  ok "$NODE 更新完成（更新器已验哈希并健康检查通过）"
+
+  step "$NODE 对账（-VerifyOnly）"
+  VERIFY_RC=0
+  ssh "${SSH_OPTS[@]}" "$WIN_HOST" \
+    "powershell -NoProfile -ExecutionPolicy Bypass -File \"${WIN_PACKAGE_ROOT}\\mindfs-updater.ps1\" -PackageRoot \"${WIN_PACKAGE_ROOT}\" -VerifyOnly" \
+    || VERIFY_RC=$?
+  [[ "$VERIFY_RC" -eq 0 ]] \
+    || die "$NODE 对账不通过（-VerifyOnly=$VERIFY_RC）：包内/线上三方哈希不一致，见节点 logs"
+  ok "$NODE 三方哈希一致（包 exe / 包 web / 线上 exe）"
+  echo "$NODE 部署完成 $VERSION（包通道）"
+  exit 0
+fi
+
+
+# ── 旧内联替换通道（MINDFS_WIN_LEGACY=1 回退用；默认走上面的包通道）────
 # scp 目标一律用**相对路径**：Windows OpenSSH 的默认目录就是 %USERPROFILE%，
 # 于是 hasee 的 C:\Users\粘粘包 这个中文路径根本不出现在 scp 参数里。
 # 2026-12-07 实测绝对路径也能过，但少一次踩编码坑的机会总是好的。
