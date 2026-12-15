@@ -1,0 +1,42 @@
+package kanban
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// RebindWorkflowNodeSession 把已收尾但未成功的 attempt 行重绑到另一个会话
+// （G-ZM P1.3，#78 恢复）。与 BindWorkflowNodeSession 的区别：那条只服务
+// running 行的启动落盘；这条只认终态非成功行（failed/unknown/cancelled），
+// 且必须仍是该节点最新 attempt —— 旧 attempt 与成功行不许改。只改 session_key
+// 一行事实，不动节点投影、不自动续跑。
+func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, nodeRun NodeRun, sessionKey string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, updated_at=?
+WHERE id=? AND status IN (?,?,?)
+  AND attempt = (SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=?)`,
+		sessionKey, now, nodeRun.ID, NodeRunFail, NodeRunUnknown, NodeRunCancelled, nodeRun.RunID, nodeRun.NodeID)
+	if err != nil {
+		return err
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return fmt.Errorf("workflow node run %s cannot rebind session: not the latest unfinished attempt", nodeRun.ID)
+	}
+	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+		RunID: nodeRun.RunID, Type: WorkflowEventNodeSessionBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
+		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey, "rebind": true},
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
