@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"mindfs/server/internal/gitview"
 )
 
 // 完成契约的逐条求值规则。每条规则只回答一个可以重算的问题，并且只取每个
@@ -258,17 +260,17 @@ func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) [
 }
 
 func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Service, store *TaskStore, task Task, req CompletionRequirement, rows []NodeRun, rowsErr error) {
-	root, source, err := completionWorkspaceRoot(ctx, s, store, task, rows, rowsErr, req.NodeID)
+	roots, err := completionWorkspaceRoots(ctx, s, store, task, rows, rowsErr, req.NodeID)
 	if err != nil {
 		item.Detail = err.Error()
 		return
 	}
-	full, err := completionResolvePath(root, req.Path, req.NodeID)
+	full, source, err := completionResolvePath(roots, req.Path, req.NodeID)
 	if err != nil {
 		item.Detail = err.Error()
 		return
 	}
-	if err := completionGuardSymlinkEscape(root, full, req.Path); err != nil {
+	if err := completionGuardSymlinkEscape(roots, full, req.Path); err != nil {
 		item.Detail = err.Error()
 		return
 	}
@@ -322,47 +324,122 @@ func completionWorkspaceRoot(ctx context.Context, s *Service, store *TaskStore, 
 	return root.RootPath, "项目根", nil
 }
 
-// completionResolvePath 把契约里的路径限制在工作区内。相对路径拼到根上；
-// 绝对路径只认调用方已解析出的根（completionWorkspaceRoot：节点工作树→
-// 任务工作树→项目根）——节点带 NodeID 时契约常写工作树内绝对路径，#79 即
-// 卡在这里。nodeID 为空时不放行绝对路径，避免无节点归属的证据绕过根解析。
+// completionRoot 是绝对路径包含性检查允许落在其内的一个根。
+type completionRoot struct {
+	path  string
+	label string
+}
+
+// completionRoots 是一次求值里可用的根集合：primary 是相对路径的基准，
+// allowed 是绝对路径允许的全部根（primary + 项目根 + 项目 git worktree）。
+type completionRoots struct {
+	primary string
+	source  string
+	allowed []completionRoot
+}
+
+func (r *completionRoots) add(path, label string) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	clean := filepath.Clean(path)
+	for _, existing := range r.allowed {
+		if filepath.Clean(existing.path) == clean {
+			return
+		}
+	}
+	r.allowed = append(r.allowed, completionRoot{path: clean, label: label})
+}
+
+// match 返回包含 path 的根（根自身也算包含）。
+func (r completionRoots) match(path string) (completionRoot, bool) {
+	clean := filepath.Clean(path)
+	sep := string(filepath.Separator)
+	for _, root := range r.allowed {
+		rootPath := filepath.Clean(root.path)
+		if clean == rootPath || strings.HasPrefix(clean, rootPath+sep) {
+			return root, true
+		}
+	}
+	return completionRoot{}, false
+}
+
+// completionWorkspaceRoots 在三级根解析之上补第四个绝对路径来源：项目根执行
+// `git worktree list` 列出的真实工作树。G-ZM 的决定（2026-12-15 用户确认）：
+// 证据写在项目兄弟工作树的场景（#79：节点/任务都没有记录工作树，路径只出现在
+// 节点 prompt 里）必须能被包含性检查接住，否则整个运行只能接受 blocked。相对
+// 路径仍只以 primary 为基准；git 不可用或非 git 项目时静默跳过，行为与改造前
+// 一致。
+func completionWorkspaceRoots(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, nodeID string) (completionRoots, error) {
+	primary, source, err := completionWorkspaceRoot(ctx, s, store, task, rows, rowsErr, nodeID)
+	if err != nil {
+		return completionRoots{}, err
+	}
+	roots := completionRoots{primary: primary, source: source}
+	roots.add(primary, source)
+	projectRoot := ""
+	if s != nil && s.Roots != nil {
+		if root, err := s.Roots.GetRoot(task.RootID); err == nil {
+			projectRoot = root.RootPath
+		}
+	}
+	roots.add(projectRoot, "项目根")
+	// 只在项目根真的是 git 仓库时列工作树：非 git 项目走 rev-parse 会每次收尾
+	// 打一条 command.error 日志，属于把「没有」当成错误。`.git` 是文件还是目录
+	// 都算（链接式 worktree 的主 checkout 是目录）。
+	if strings.TrimSpace(projectRoot) != "" {
+		if _, err := os.Stat(filepath.Join(projectRoot, ".git")); err == nil {
+			if list, err := gitview.ListWorktrees(ctx, projectRoot); err == nil {
+				for _, item := range list.Items {
+					roots.add(item.Path, "项目工作树")
+				}
+			}
+		}
+	}
+	return roots, nil
+}
+
+// completionResolvePath 把契约里的路径限制在工作区内。相对路径拼到 primary 上；
+// 绝对路径只认已解析出的根集合（completionWorkspaceRoots：节点工作树→任务工作树
+// →项目根→项目 git worktree）——节点带 NodeID 时契约常写工作树内绝对路径，#79
+// 即卡在这里。nodeID 为空时不放行绝对路径，避免无节点归属的证据绕过根解析。
+// 第二个返回值是命中的根标签，供详情文案说明证据落在哪个工作区。
 // 只做字符串归一，最终是否真的在根内由这里的判断决定，绝不依赖调用方传参
 // 的整洁程度；符号链接越界由 completionGuardSymlinkEscape 在上层共用同一把关。
-func completionResolvePath(root, rel string, nodeID string) (string, error) {
+func completionResolvePath(roots completionRoots, rel string, nodeID string) (string, string, error) {
 	rel = strings.TrimSpace(rel)
 	if rel == "" {
-		return "", errors.New("证据没有指定路径")
+		return "", "", errors.New("证据没有指定路径")
 	}
-	root = filepath.Clean(root)
+	primary := filepath.Clean(roots.primary)
 	sep := string(filepath.Separator)
 	if filepath.IsAbs(rel) {
 		if strings.TrimSpace(nodeID) == "" {
-			return "", fmt.Errorf("不接受绝对路径：%s", rel)
+			return "", "", fmt.Errorf("不接受绝对路径：%s", rel)
 		}
 		full := filepath.Clean(rel)
-		if full != root && !strings.HasPrefix(full, root+sep) {
-			return "", fmt.Errorf("绝对路径 %s 不在工作区根 %s 内", rel, root)
+		matched, ok := roots.match(full)
+		if !ok {
+			return "", "", fmt.Errorf("绝对路径 %s 不在工作区根 %s 内", rel, primary)
 		}
-		return full, nil
+		return full, matched.label, nil
 	}
 	clean := filepath.Clean(rel)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+sep) {
-		return "", fmt.Errorf("路径越出工作区：%s", rel)
+		return "", "", fmt.Errorf("路径越出工作区：%s", rel)
 	}
-	full := filepath.Join(root, clean)
-	if full != root && !strings.HasPrefix(full, root+sep) {
-		return "", fmt.Errorf("路径越出工作区：%s", rel)
+	full := filepath.Join(primary, clean)
+	if full != primary && !strings.HasPrefix(full, primary+sep) {
+		return "", "", fmt.Errorf("路径越出工作区：%s", rel)
 	}
-	return full, nil
+	return full, roots.source, nil
 }
 
 // completionGuardSymlinkEscape 逐段解析路径上的符号链接。父目录是链接时，
 // Lstat 只看最后一段会把整条越界路径当成存在 —— 这里按真实路径重新判一次。
-func completionGuardSymlinkEscape(root, full, rel string) error {
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		realRoot = filepath.Clean(root)
-	}
+// 每个允许的根都先解析成真实路径，命中任一即放行；链接指向所有根之外仍拦截。
+func completionGuardSymlinkEscape(roots completionRoots, full, rel string) error {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(full))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -370,8 +447,24 @@ func completionGuardSymlinkEscape(root, full, rel string) error {
 		}
 		return fmt.Errorf("无法解析 %s 的上级目录：%v", strings.TrimSpace(rel), err)
 	}
-	realRoot = filepath.Clean(realRoot)
-	if parent != realRoot && !strings.HasPrefix(parent, realRoot+string(filepath.Separator)) {
+	parent = filepath.Clean(parent)
+	sep := string(filepath.Separator)
+	realRoots := make([]string, 0, len(roots.allowed))
+	for _, root := range roots.allowed {
+		realRoot := filepath.Clean(root.path)
+		if resolved, err := filepath.EvalSymlinks(root.path); err == nil {
+			realRoot = filepath.Clean(resolved)
+		}
+		realRoots = append(realRoots, realRoot)
+	}
+	inRoots := false
+	for _, realRoot := range realRoots {
+		if parent == realRoot || strings.HasPrefix(parent, realRoot+sep) {
+			inRoots = true
+			break
+		}
+	}
+	if !inRoots {
 		return fmt.Errorf("%s 的上级目录链接到工作区之外，不作为证据", strings.TrimSpace(rel))
 	}
 	return nil

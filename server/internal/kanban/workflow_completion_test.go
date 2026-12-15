@@ -24,8 +24,15 @@ type completionFixture struct {
 // 时 Run 没有完成契约（fail-closed 用例）。
 func newCompletionFixture(t *testing.T, contract *CompletionContract) *completionFixture {
 	t.Helper()
+	return newCompletionFixtureAt(t, t.TempDir(), contract)
+}
+
+// newCompletionFixtureAt 用调用方指定的项目根建 fixture：G-ZM 第四来源要求项目根
+// 本身是 git 仓库时才能列出它的工作树。
+func newCompletionFixtureAt(t *testing.T, rootPath string, contract *CompletionContract) *completionFixture {
+	t.Helper()
 	ctx := context.Background()
-	root := fs.NewRootInfo("root-completion", "completion", t.TempDir())
+	root := fs.NewRootInfo("root-completion", "completion", rootPath)
 	svc := NewService(testRoots{root: root})
 	store, err := svc.taskStore(root.ID)
 	must(t, err, "taskStore")

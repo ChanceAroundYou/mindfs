@@ -169,17 +169,17 @@ func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, 
 // evaluateAcceptanceArtifact 的判据与契约里的 file_exists 完全一致（同一套
 // 工作区基准解析与符号链接越界守卫），产物路径按节点工作树优先。
 func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, item AcceptanceItem, status *CompletionItemStatus) {
-	root, source, err := completionWorkspaceRoot(ctx, s, store, task, rows, rowsErr, item.NodeID)
+	roots, err := completionWorkspaceRoots(ctx, s, store, task, rows, rowsErr, item.NodeID)
 	if err != nil {
 		status.Detail = err.Error()
 		return
 	}
-	full, err := completionResolvePath(root, item.EvidenceRef, item.NodeID)
+	full, source, err := completionResolvePath(roots, item.EvidenceRef, item.NodeID)
 	if err != nil {
 		status.Detail = err.Error()
 		return
 	}
-	if err := completionGuardSymlinkEscape(root, full, item.EvidenceRef); err != nil {
+	if err := completionGuardSymlinkEscape(roots, full, item.EvidenceRef); err != nil {
 		status.Detail = err.Error()
 		return
 	}

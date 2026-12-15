@@ -70,10 +70,18 @@
 
 **实现点**：
 - `server/internal/kanban/workflow_completion_rules.go:completionResolvePath`
+- `server/internal/kanban/workflow_completion_rules.go:completionWorkspaceRoots`（第四来源）
 - `server/internal/kanban/workflow_acceptance.go:evaluateAcceptanceArtifact`
 
+**绝对路径允许根（2026-12-15 用户拍板方案 A）**：节点工作树 → 任务工作树 → 项目根 → 项目根 `git worktree list` 列出的真实工作树。第四来源是为 #79 补的：该 run 节点/任务都没有记录工作树，证据只写在项目兄弟工作树（`/home/nnb/projects/worktrees/wind-diff-world-model/s2-14-mann-generator-eval`）里，仅靠三级根必然判越界。相对路径仍只以解析根为基准；符号链接守卫对每个允许根都解析真实路径，链接逃逸照旧拦截；项目根不是 git 仓库时静默跳过（不产生 git 错误日志）。
+
 **测试**：
-- `TestEvidenceGateAcceptsAbsolutePathWithNodeID`
+- `TestEvidenceGateAcceptsAbsolutePathWithinResolvedRoot`
+- `TestEvidenceGateRejectsAbsolutePathOutsideResolvedRoot`
+- `TestEvidenceGateAbsolutePathSymlinkEscapeStillBlocked`
+- `TestEvidenceGateAcceptsAbsolutePathInProjectGitWorktree`（第四来源命中）
+- `TestEvidenceGateRejectsAbsolutePathOutsideProjectGitWorktrees`（第四来源不放宽越界）
+- `TestEvidenceGateSymlinkEscapeFromProjectWorktreeStillBlocked`（第四来源不放宽链接守卫）
 
 #### P1.2 pending 占位行结算（#79 僵尸行）
 
@@ -109,16 +117,17 @@
 
 | 测试 | 验证点 | 资源 |
 |---|---|---|
-| `go test ./server/internal/kanban/ -count=1` | 四个钉子测试 + 全量 | 本地 |
+| `go test ./server/internal/kanban/ -count=1` | 钉子测试 + 全量 | 本地 |
 | `make check-upstream` | G-ZK/G-ZM 覆盖 | 本地 |
-| Ship 后观察 #79 | 证据门三轮通过 | pc-wsl |
-| Ship 后观察 #78 | 会话绑定可用（手动测试） | pc-wsl |
+| 隔离重算 #79 | 证据门通过（生产库在线副本 + 演练二进制） | pc-wsl |
+| 隔离演练 #78 | 会话绑定可用（副本库） | pc-wsl |
 
 ## 5. 风险与取舍
 
 | 项 | 风险 | 缓解 |
 |---|---|---|
-| P1.1 绝对路径支持 | 可能绕过符号链接守卫 | 仍走 `completionGuardSymlinkEscape` |
+| P1.1 绝对路径支持 | 可能绕过符号链接守卫 | 仍走 `completionGuardSymlinkEscape`，且对每个允许根解析真实路径 |
+| P1.1 第四来源 | 把项目任意 git 工作树都当工作区 | 只认本项目根 `git worktree list` 的登记项；项目外路径、链接逃逸仍有测试钉住 |
 | P1.2 pending 结算 | 误标正在跑的直连 | `run_id=""` + `session_key==""` 双守卫 |
 | P1.3 set_node_session | 会话与节点能力不匹配 | 入参校验 node_id 存在且 session 存在 |
 
@@ -129,5 +138,6 @@
 - P0（G-ZK）：`5ba84985` / `80f1b325` / `8a56ca81` 已提交，未 ship。
 - P1.1/P1.2/P1.3（G-ZM）：已 TDD 落地并提交（本文件同批入库）；未部署、未重启任何节点。
 - 工作区曾有一份半截 P1.1 改动（`completionResolvePath` 加参但调用点未同步、桩函数返回默认根），已按确认语义收敛：删桩，绝对路径对调用方传入的根做 containment，符号链接守卫共用。
+- **2026-12-15 ship 后隔离验证**：#78 绑定演练通过；#79 用生产库副本重算仍 blocked —— 该 run 节点/任务都没有工作树记录，路径只写在节点 prompt 里，三级根只能落到项目根。用户拍板**方案 A**：绝对路径包含性检查增加第四来源（项目根 `git worktree list` 列出的真实工作树），symlink 守卫不变。已实现并补三条测试；#79 现有数据在副本上重算通过。
 
-**遗留（不在本轮）：** ship 后观察 #79 证据门三轮、#78 会话绑定手动验证（pc-wsl）；P2 两项（R5.1/R5.2）长期改进未启动。
+**遗留（不在本轮）：** 本机服务重启以加载 G-ZM/P0（用户执行）；P2 两项（R5.1/R5.2）长期改进未启动。

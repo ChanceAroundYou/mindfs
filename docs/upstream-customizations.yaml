@@ -24304,8 +24304,8 @@ groups:
   - id: G-ZM
     title: "Mann 校准三链收尾失败 P1：证据门接纳绝对路径、直连停滞 pending 结算、set_node_session 恢复绑定"
     kind: fix
-    symptom: "Mann 校准三链（#77/#78/#79）收尾集体失败：证据门拒绝节点工作树内绝对路径导致完成校验必红（#79）；direct_stalled 回合 Router 不选 retry_direct 时旧直连回复行永远停在 pending/running 僵尸（#79）；节点会话已死但任务主会话还活着时没有恢复绑定入口，只能人工改库（#78）。"
-    why: "completionResolvePath 只认相对路径，契约写工作树绝对路径即被判越出工作区；结算点只覆盖 retry_direct 与用户回合占位行，非重试决定无人结账；NodeRun 的 session_key 在 attempt 落盘后无合法重绑路径（BindWorkflowNodeSession 只认 running 行）。合上游若把三处改回旧口径，#77/#78/#79 三条收尾链会重新卡死。P1.3 语义（2026-12-15 用户确认）：只改最新 attempt 行的 session_key，不改 MainSessionKey、投影不动、不自动 resume；会话必须在 TaskRelatedSessionKeys 集合内；成功收尾与运行中节点拒绝。P1.1 绝对路径只认 completionWorkspaceRoot 解析出的根，符号链接守卫与相对路径共用。P1.2 只在 direct_stalled 非重试时结算事件载荷里的那一行（failed+说明），retry 路径原结算不变、shadow 不动真实行。"
+    symptom: "Mann 校准三链（#77/#78/#79）收尾集体失败：证据门拒绝节点工作树内绝对路径导致完成校验必红（#79）；且 #79 那次运行没有记录节点/任务工作树，证据只写在项目的兄弟工作树里，仅靠三级根仍判越界；direct_stalled 回合 Router 不选 retry_direct 时旧直连回复行永远停在 pending/running 僵尸（#79）；节点会话已死但任务主会话还活着时没有恢复绑定入口，只能人工改库（#78）。"
+    why: "completionResolvePath 只认相对路径，契约写工作树绝对路径即被判越出工作区；结算点只覆盖 retry_direct 与用户回合占位行，非重试决定无人结账；NodeRun 的 session_key 在 attempt 落盘后无合法重绑路径（BindWorkflowNodeSession 只认 running 行）。合上游若把三处改回旧口径，#77/#78/#79 三条收尾链会重新卡死。P1.3 语义（2026-12-15 用户确认）：只改最新 attempt 行的 session_key，不改 MainSessionKey、投影不动、不自动 resume；会话必须在 TaskRelatedSessionKeys 集合内；成功收尾与运行中节点拒绝。P1.1 绝对路径认 completionWorkspaceRoots 解析出的根集合：节点工作树→任务工作树→项目根→项目根 git worktree list 列出的真实工作树（2026-12-15 用户拍板方案 A，#79 的历史数据只能靠第四来源通过）；符号链接守卫与相对路径共用，对每个允许根解析真实路径；项目根非 git 仓库时静默跳过。P1.2 只在 direct_stalled 非重试时结算事件载荷里的那一行（failed+说明），retry 路径原结算不变、shadow 不动真实行。"
     files:
       - server/internal/kanban/workflow_completion_rules.go
       - server/internal/kanban/workflow_acceptance.go
@@ -24339,9 +24339,14 @@ groups:
       - server/internal/kanban/router_node_admin_test.go
     anchors:
       - 'server/internal/kanban/workflow_completion_rules.go:func completionResolvePath'
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionWorkspaceRoots'
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionGuardSymlinkEscape'
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) finishPendingForDirectTurn'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeSessionForRouter'
       - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) RebindWorkflowNodeSession'
       - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateAcceptsAbsolutePathWithinResolvedRoot'
+      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateAcceptsAbsolutePathInProjectGitWorktree'
+      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateRejectsAbsolutePathOutsideProjectGitWorktrees'
+      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateSymlinkEscapeFromProjectWorktreeStillBlocked'
       - 'server/internal/kanban/router_direct_stalled_settle_test.go:TestDirectStalledSilentSettlesStalledReply'
       - 'server/internal/kanban/workflow_node_session_bind_test.go:TestSetNodeSessionBindsExistingSessionToNode'
