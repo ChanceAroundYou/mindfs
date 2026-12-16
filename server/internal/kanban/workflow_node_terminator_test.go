@@ -118,3 +118,48 @@ func TestTerminateFailureDoesNotRewriteCancelledState(t *testing.T) {
 type errTerminateBoom struct{}
 
 func (errTerminateBoom) Error() string { return "terminate boom" }
+
+// router_cancel_node 是 Router 停 worker 的入口，它**不走** cancelOpenWorkflowNodeRuns
+// （直接 interrupt + cancelWorkflowNodeRunProjected）。不在这条路径上接 terminator，
+// Router 就还是「停了但没停掉」——#22 现场里那一档正是它。
+func TestRouterCancelNodeTerminatesSession(t *testing.T) {
+	ctx := context.Background()
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{
+		{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "改代码"}},
+	}}
+	store, svc, run, root := newWorkflowCommentFixture(t, "wf-term-router", "wf-term-router-run", graph)
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+
+	rec := &recordingTerminator{}
+	svc.SetWorkflowNodeTerminatorForRoot(root.ID, rec)
+
+	if err := svc.CancelWorkflowNodeForRouter(ctx, root.ID, run.TaskID, nr.ID, "router_cancel_node"); err != nil {
+		t.Fatalf("CancelWorkflowNodeForRouter: %v", err)
+	}
+	if len(rec.terminated) != 1 || rec.terminated[0] != "sess-execute" {
+		t.Fatalf("terminated = %v, want exactly [sess-execute]", rec.terminated)
+	}
+}
+
+// 任务主会话上的节点被 router 取消时同样不收进程：收掉会销毁用户的对话主线。
+func TestRouterCancelNodeKeepsTaskMainSession(t *testing.T) {
+	ctx := context.Background()
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{
+		{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "改代码"}},
+	}}
+	store, svc, run, root := newWorkflowCommentFixture(t, "wf-term-router-main", "wf-term-router-main-run", graph)
+	if _, err := store.db.ExecContext(ctx, `UPDATE tasks SET main_session_key=? WHERE id=?`, "sess-main", run.TaskID); err != nil {
+		t.Fatalf("set main_session_key: %v", err)
+	}
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-main")
+
+	rec := &recordingTerminator{}
+	svc.SetWorkflowNodeTerminatorForRoot(root.ID, rec)
+
+	if err := svc.CancelWorkflowNodeForRouter(ctx, root.ID, run.TaskID, nr.ID, "router_cancel_node"); err != nil {
+		t.Fatalf("CancelWorkflowNodeForRouter: %v", err)
+	}
+	if len(rec.terminated) != 0 {
+		t.Fatalf("task main session must survive; terminated=%v", rec.terminated)
+	}
+}

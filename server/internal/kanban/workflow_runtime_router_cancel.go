@@ -50,6 +50,10 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 		return cerr
 	}
 	if changed {
+		// Router 自己收进程：这条路径不走 cancelOpenWorkflowNodeRuns，不接上就
+		// 只有打断回合、进程继续活着 —— router_cancel_node 在 #22 场景里正是那个
+		// 「停了但没停掉」的入口。范围判断与整轮取消共用同一个口径。
+		s.terminateWorkflowNodeRuns(ctx, rootID, store, run.ID, []NodeRun{nr})
 		if err := store.AddEvent(ctx, TaskEvent{
 			ID: newID("event"), TaskID: task.ID, Type: "node_cancelled_by_router",
 			Payload: eventPayload(map[string]any{
