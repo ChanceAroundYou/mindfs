@@ -24380,7 +24380,7 @@ groups:
   - id: G-ZO
     title: "Windows 包目录更新：常驻 mindfs-updater.ps1 + current.json manifest"
     kind: feature
-    symptom: "Windows 边控端（pc/hasee）日常更新不再靠「往家目录塞编号激活脚本 + tgz」的一次性做法：节点上包目录（缺省 `%LOCALAPPDATA%\mindfs\packages`，不写死盘符）+ manifest\\current.json 成为唯一更新入口，常驻更新器三模式（无参更新 / -VerifyOnly 对账 / -Rollback 回滚）自动完成备份→替换→健康检查，失败自动回滚。用户可见的是：部署日志能分清「已更新 / 已回滚 / 未确认」，不再出现半套安装或静默假成功。"
+    symptom: "Windows 边控端（pc/hasee）日常更新不再靠「往家目录塞编号激活脚本 + tgz」的一次性做法：节点上包目录（缺省由 LOCALAPPDATA 推导，形如 LOCALAPPDATA\\mindfs\\packages，不写死盘符）+ manifest\\current.json 成为唯一更新入口，常驻更新器三模式（无参更新 / -VerifyOnly 对账 / -Rollback 回滚）自动完成备份→替换→健康检查，失败自动回滚。用户可见的是：部署日志能分清「已更新 / 已回滚 / 未确认」，不再出现半套安装或静默假成功。"
     why: "必须保留：① 版本号、哈希、路径一律从 manifest 读、脚本零硬编码，合上游或改名脚本时不得把 vXX/哈希/节点常量写回正文（web/tests/win-package-updater.test.mjs 钉死）；② 三条不变式是实测教训——停占用只走 schtasks /end、按精确路径匹配（跨会话 taskkill 必失败）、替换先删后搬再 Test-Path -Leaf（Move-Item -Force 静默失败与搬进目录两次事故）、装对没有用字节哈希不用 GUI 子系统 --version stdout（恒空）、监听端口从进程实读不写死；③ deploy-win.sh 默认走包通道（推包+manifest+触发更新器），旧内联替换保留为 MINDFS_WIN_LEGACY=1 回退供对账，不得删回退也不得改默认；包目录缺省 `%LOCALAPPDATA%\\mindfs\\packages`，一律向节点现取、不写死盘符（hasee 只有 C:，写死 D: 会让它永远装不上）；④ NSIS 首次装机不变，install-first.ps1 只初始化包目录与自检，InstallDir 必须读注册表 HKCU\\Software\\MindFS 而非拼路径；⑤ PS 脚本正文纯 ASCII（ANSI 代码页吃换行）。合上游若丢失本组，Windows 更新会退回无回滚、无对账的内联替换，且编号脚本流程可能被当作「官方做法」复活。"
     files:
       - scripts/win/mindfs-updater.ps1
@@ -24624,14 +24624,14 @@ groups:
       - web/tests/node-deploy-safety.test.mjs
       - web/tests/win-package-updater.test.mjs
     anchors:
-      - 'scripts/deploy-node-lib.sh:func node_backup'
-      - 'scripts/deploy-node-lib.sh:func node_rollback'
-      - 'scripts/deploy-node-lib.sh:func node_verify_bytes'
-      - 'scripts/deploy-node-lib.sh:func node_health'
+      - 'scripts/deploy-node-lib.sh:node_backup() {'
+      - 'scripts/deploy-node-lib.sh:node_rollback() {'
+      - 'scripts/deploy-node-lib.sh:node_verify_bytes() {'
+      - 'scripts/deploy-node-lib.sh:node_health() {'
       - 'scripts/deploy-wsl.sh:"--rollback"'
       - 'scripts/deploy-fn.sh:"--rollback"'
       - 'scripts/deploy-win.sh:LOCALAPPDATA'
       - 'scripts/win/mindfs-updater.ps1:LOCALAPPDATA'
-      - 'web/tests/node-deploy-safety.test.mjs:test("shared node lib provides backup, rollback, byte verify and health")'
-      - 'web/tests/node-deploy-safety.test.mjs:test("windows package root is derived, not a fixed drive path")'
-      - 'web/tests/node-deploy-safety.test.mjs:test("remote snippets keep $HOME for the remote shell to expand")
+      - 'web/tests/node-deploy-safety.test.mjs:test("shared node lib provides backup, rollback, byte verify and health", () => {'
+      - 'web/tests/node-deploy-safety.test.mjs:test("windows package root is derived, not a fixed drive path", () => {'
+      - 'web/tests/node-deploy-safety.test.mjs:test("remote snippets keep $HOME for the remote shell to expand", () => {'
