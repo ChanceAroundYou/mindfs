@@ -120,4 +120,47 @@ Windows 装机布局的节点，升级取的是 `mindfs_<TAG>_windows_amd64-setu
 - 镜像已用现成的 `dist/`（9 个产物 sha256 全部与签名 manifest 相符，且 manifest 与 GitHub 上
   那份字节相同）经 `scripts/publish-mirror.sh` 发布 v0.5.7-5000 作为基线。
 
+### 端到端（从干净工作区构建后实测）
+
+构建在隔离工作区 `~/projects/worktrees/mindfs/mirror-v057-5001`（detached 于 `7c80a1ed`，
+起始 `git status` 干净）跑 `make mirror TAG=v0.5.7-5001`，只在**工作区内**把
+`release-notes.md` 首行推到 5001，让版本指针真的前进一格。产物 9 个、签名 manifest 过
+`make verify-release`、内嵌公钥在二进制里（`grep` 命中）。
+
+**Linux 全跑通**：用一个标 `v0.5.7-5000`、带 G-ZY、内嵌公钥的二进制当「当前版本」，
+portable 布局跑 `-update` 指镜像 —— `latest version: 0.5.7-5001` → 下载
+`mindfs_v0.5.7-5001_linux_amd64.tar.gz` → 验 sha256 → 解包 → 落地，装完的 exe
+sha256 与本机构建**逐字节相同**，`--version` 报 `v0.5.7-5001`。
+
+**Windows 跑到自替换前一步**：同一套探针在 pc 的 portable 临时目录里跑，
+镜像上的 15 MB zip 下载、验签、解包都过了，新 exe 已按 `dst + ".tmp"` 落到
+`mindfs.exe.tmp`，sha256 `fbe64c11…3037` 与本机构建相同。卡在最后一步
+`os.Remove(正在运行的自己)` → 拒绝访问。**这与镜像无关**，见下面第二条。
+
+线上服务全程未动：pc `/mindfs/health` 事后仍 200，安装目录 exe 哈希未变。
+
+## 两个必须知道的前提
+
+**1. 节点必须已经带 G-ZY 才认镜像。** `release_base` / `raw_base` 是 G-ZY 才有的配置，
+更早的二进制根本不读这两个键，会照旧打 GitHub。pc 现在跑的
+`v0.5.7-5000-82-g4e5a5088` 就是这种：配了镜像也毫无反应，检查结果是
+`latest_version: 0.5.7-5000`、`has_update: false`，而且**退出码 0、没有任何报错**。
+表现是「配了镜像但永远提示不了更新」。判断方法：看 `/mindfs/api/app/update` 的
+`release_url` 是指向镜像还是 GitHub。
+
+**2. Windows 便携布局的自替换走不通。** `installUpdate` 对 `.zip` 产物走
+`replaceFile`，其中 `os.Remove(dst)` 删的是**正在运行的自己**，Windows 拒绝。
+安装布局不受影响：`isInstallerAsset` 命中后走 `stageInstallerUpdate`，由独立的
+`mindfs-update` 计划任务跑静默安装包，替换发生在进程之外。所以 pc / hasee 这类
+装好的节点没事；只有把 exe 放在非 `bin` 目录下当便携版跑才会撞上。
+
+`canAutoUpdate()` 目前对便携布局一样返回 true，所以这条限制不会提前报错，
+只在最后一步失败。
+
+## 镜像当前指向
+
+`raw/release-notes.md` 指向 **v0.5.7-5001**，那是本次的链路验证构建，
+**不是对应 git tag 的正式发布**（代码 = `7c80a1ed`，比已发布的 5000 新）。
+下一次 `make mirror TAG=<正式版本号>` 会把指针带走。旧版本目录都保留，可回滚。
+
 UNC 未测，代码里没为它留入口。

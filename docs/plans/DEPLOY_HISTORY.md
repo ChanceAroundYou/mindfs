@@ -32,6 +32,14 @@
 - 镜像内容：用现成的 `dist/`（9 个产物 sha256 全部与签名 manifest 相符，manifest 与 GitHub 上
   那份字节相同）经 `scripts/publish-mirror.sh` 发布 v0.5.7-5000 作基线，目录 118 MB。
   发布流程见仓库 `docs/mirror-update-source.md`。
+- 同日又从隔离工作区 `~/projects/worktrees/mindfs/mirror-v057-5001`（detached 于 `7c80a1ed`）
+  `make mirror TAG=v0.5.7-5001`，把指针推到 5001 做端到端验证。**5001 不是正式发布**，
+  代码 = `7c80a1ed`，只比 5000 新；下一次 `make mirror` 会把指针带走。旧版本目录都保留。
+- 端到端结论：Linux 全跑通（下载→验签→解包→落地，装完 exe 与本机构建逐字节相同）；
+  Windows 跑到自替换前一步就停（`os.Remove` 删正在运行的自己，拒绝访问）——那是便携布局
+  的既有限制，与镜像无关，安装布局走 `mindfs-update` 计划任务不受影响。
+  **节点必须已带 G-ZY 才认镜像**：pc 现在的 `v0.5.7-5000-82-g4e5a5088` 不读 `release_base`，
+  配了也照旧打 GitHub，而且退出码 0 无报错。
 - 验证：`/mindfs/mirror/rel/releases/download/v0.5.7-5000/` 下签名 manifest（2339 B）与
   `mindfs_v0.5.7-5000_windows_amd64-setup.exe`（14020012 B）、`/mindfs/mirror/raw/release-notes.md`
   （40202 B）走 nginx 全部 200；镜像取回的 manifest 与 GitHub 那份 sha256 相同，
