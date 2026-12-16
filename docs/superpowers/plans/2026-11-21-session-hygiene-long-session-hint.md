@@ -1,5 +1,7 @@
 # 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-QS（claimed 2026-11-24T03:04Z）
 
 > Plan 2026-11-21。用户原话：「那我们能不能有一个超长会话的小hint 当一个会话又持续久又内容多的时候，

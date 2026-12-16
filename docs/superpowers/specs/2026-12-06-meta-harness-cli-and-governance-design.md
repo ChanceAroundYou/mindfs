@@ -1,5 +1,7 @@
 # MindFS Meta-Harness：统一 CLI、运行时注入、内置 Skill 与分层治理设计
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > 日期：2026-12-06
 > 状态：Approved（含用户修订 #1：所有 worker 必配 relay 且以节点名命名，直连可选）
 > 范围定位：项目级设计（分 4 个独立可验证里程碑交付）

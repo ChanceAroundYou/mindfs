@@ -327,7 +327,7 @@ max_fold 256 KiB / large_block 32k，随 `v0.5.5-1200-22-g1937d04d` 部署。WSL
 ## 12. Phase A 实施记录（2026-11-18）
 
 按 §10 留给构建者的决定实际落定如下（实现位于 `server/internal/agent/proxy`，计划见
-[plans/2026-11-18-mindfs-native-live-compact.md](../plans/2026-11-18-mindfs-native-live-compact.md)）：
+[plans/2026-11-18-mindfs-native-live-compact.md](../../../superpowers/plans/2026-11-18-mindfs-native-live-compact.md)）：
 
 - **签名与兼容包装**：`proxy.NewServer()` 保留并等价于 `NewServerWithLiveCompact(LiveCompactConfig{})`；
   池侧新增 `agent.NewPoolWithOptions(cfg, PoolOptions)`，`agent.NewPool` 等价于空选项。

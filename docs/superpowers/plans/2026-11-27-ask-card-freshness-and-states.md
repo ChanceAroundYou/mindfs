@@ -1,5 +1,7 @@
 # 提问卡可见性：看板即时刷新 · 等待/已答复/已关闭状态一致
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-SD（claimed 2026-11-26T20:28Z）
 
 任务 #128 后续轮。上一轮修复（`116d3ae9`，G-RI）解决的是 Router 动作被整轮拒绝；

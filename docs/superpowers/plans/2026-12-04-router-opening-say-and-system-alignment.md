@@ -1,5 +1,7 @@
 # 任务面板：系统行左对齐、去掉空占位、Router 先回复再交付
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-VL（claimed 2026-12-03T17:38Z）
 
 > Plan 2026-12-04。用户两点：① 任务面板里「系统」等不要居中，和其他条目一样；

@@ -1,5 +1,7 @@
 # Worker 工作流创作网关接线（本机草稿可直接建、跑、提升）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-WZ（claimed 2026-12-08T18:12Z）
 
 > 续 [2026-12-07-worker-local-workflow-authoring.md](2026-12-07-worker-local-workflow-authoring.md)（G-WJ / G-WK / G-WL）。

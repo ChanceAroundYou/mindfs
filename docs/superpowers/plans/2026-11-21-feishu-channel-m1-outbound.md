@@ -1,5 +1,7 @@
 # 飞书通道 M1（本机出口与点击）Implementation Plan
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 在本机把 MindFS 的 HumanGate、Router `ask_user` 与任务终态变成飞书卡片；点击卡片能在本机完成批准/驳回/回答，不需要公网地址。
@@ -792,7 +794,7 @@ Expected: `✓ 全部通过`.
 
 **未覆盖（M1 自身边界）**：群聊与非 owner 点击、多账户并发、跨节点中继（M4）、入口与项目选择卡（M2）。「先回执后执行」的顺序由单测钉住，运行时证据是 `rendered_version` 的两次递增与 `done` 落定。
 
-**范围变更（2026-11-21，用户后续裁定）**：先前「现在这个出入口就够了」的裁定已被用户新四条覆盖：**不做群聊、暂不做多账户；做飞书发消息建任务与项目选择卡（M2）；跨节点卡片与回答全走主控节点中转（M4）**。M1 的实现与上线事实不变；飞书配置当前仍只在主节点，待 M4 落地后再按新计划分发 worker 侧 relay 配置。详见 [M2 + M4 实施计划](../2026-11-21-feishu-m2-intake-and-m4-relay.md)。
+**范围变更（2026-11-21，用户后续裁定）**：先前「现在这个出入口就够了」的裁定已被用户新四条覆盖：**不做群聊、暂不做多账户；做飞书发消息建任务与项目选择卡（M2）；跨节点卡片与回答全走主控节点中转（M4）**。M1 的实现与上线事实不变；飞书配置当前仍只在主节点，待 M4 落地后再按新计划分发 worker 侧 relay 配置。详见 [M2 + M4 实施计划](2026-11-21-feishu-m2-intake-and-m4-relay.md)。
 
 ### 投递有界修复（2026-11-21，上线后日志检查）
 

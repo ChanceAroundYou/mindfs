@@ -1,5 +1,7 @@
 # Web Push 只在页面还开着时投递（关闭页面后不再弹桌面通知）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-RA（claimed 2026-11-24T10:40Z 为 G-QU；合回 main 时撞上 6f34fd4c 已登记的 G-QU，按「先引入者保留、合入方改号」改为 G-RA）；G-SE（claimed 2026-11-27T01:15Z，presence 上报即标记订阅 capable）
 
 - 日期：2026-11-24
@@ -259,4 +261,3 @@ beacon 明明已经到达、tracker 也记了，但能力标志不会翻转，�
   仍为空。
 - 变异：上报时传空 endpoint（2 条红）、已 capable 仍写盘（churn 测试红）、翻转时刷新
   `UpdatedAt`（store 测试红）。
-

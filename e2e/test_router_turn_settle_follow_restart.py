@@ -4,7 +4,7 @@
 从 `test_router_turn_settle_follow.py` 拆出来只为守住 500 行硬线：共用取证工具
 （事件/决策读取、摘要判据、wait_for）仍在那个文件里，这里只放 C 场景自己的机械部分。
 
-期望（`docs/superpowers/plans/2026-11-22-router-turn-settlement-supervision-and-session-follow.md` W5-1 C）：
+期望（`docs/archive/superpowers/plans/2026-11-22-router-turn-settlement-supervision-and-session-follow.md` W5-1 C）：
   1. 重启后 5 min 内出现 `turn_interrupted`；
   2. 那一轮回复被结算成 cancelled，并带一条用户可见说明（含「进程重启」）；
   3. `router.supervision.mode=on` 时 Router 自动 `retry_direct` 一次并跑成功。

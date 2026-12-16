@@ -1,5 +1,7 @@
 # 设置页与节点管理控制台补全
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-UM、G-UN、G-UO（claimed 2026-12-02T00:14Z）
 
 工作区：`settings-node-console`（基于 `7a00ebbe`）。验证只在隔离实例（`XDG_CONFIG_HOME` + 备用端口）进行，不改生产配置、不重启生产服务、不改生产节点表。

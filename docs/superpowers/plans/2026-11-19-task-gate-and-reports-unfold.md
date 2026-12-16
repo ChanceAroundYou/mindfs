@@ -1,5 +1,7 @@
 # 任务审批收尾：末端 gate 禁定义、审批卡可读化、附言交给 Router（task-gate-and-reports-unfold）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 - 日期：2026-11-19
 - 状态：已实现并提交、隔离验收（真实模型）通过（未 push / 未部署 / 本机待用户重启），执行记录见文末
 - 上游：无（本轮修复的是本 fork 自己的 Router / 工作流展示层）

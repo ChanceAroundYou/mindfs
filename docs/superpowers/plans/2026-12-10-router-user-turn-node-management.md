@@ -1,5 +1,7 @@
 # Router 在用户留言回合管理 workflow 节点
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-XF（claimed 2026-12-10T00:12Z）
 
 > 现场：pc-wsl 用户说「请让该节点继续」，Router 回复「重试指令被系统拒绝 —— 本回合是

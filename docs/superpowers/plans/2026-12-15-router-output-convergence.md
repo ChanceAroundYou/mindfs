@@ -1,5 +1,7 @@
 # Router 输出收敛与收尾门修复
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-ZK（claimed 2026-12-14T18:12Z）, G-ZL（claimed 2026-12-14T23:15Z）
 
 > 本计划为 2026-12-15 批准的收敛版：输出减法、三档进度读、统一 Ask、完成门、Router 消息队列、CLI token 独立删除、路径只读诊断。

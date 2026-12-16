@@ -1,5 +1,7 @@
 # Milestone M4（统一审批账本与聊天流确认卡）锁定接口契约
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > 所属计划：[2026-12-06-meta-harness-cli-and-governance.md](2026-12-06-meta-harness-cli-and-governance.md)（Milestone 4 / KT-4，Task 13–16）
 > 设计规范：[2026-12-06-meta-harness-cli-and-governance-design.md](../specs/2026-12-06-meta-harness-cli-and-governance-design.md)（§5.7，退出码沿用 §5.4）
 > **Scope ID**：`G-WU`（已通过 `scope-id claim` 在 `docs/upstream-customizations.yaml` 与计划头部占位，所有 M4 提交必须以 `Scope: G-WU` 结尾）

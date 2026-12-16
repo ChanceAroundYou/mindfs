@@ -1,5 +1,7 @@
 # S2：同一轮 Run 内只读分支并发执行（默认关闭）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-VA（claimed 2026-12-03T04:57Z）
 
 看板任务运行视图四段收口的最后一段（S1/S3/S4 已交付）。前面的 driver 一轮只推进

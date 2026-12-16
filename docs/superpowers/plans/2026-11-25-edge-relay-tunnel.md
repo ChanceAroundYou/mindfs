@@ -1,5 +1,7 @@
 # 边控端反向接入（Edge Relay Tunnel）执行计划
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-RF / G-RG / G-RE（claimed 2026-11-24T18:50Z；合回 main 前因与 main 上更早占用的
 > 组号冲突，按「后来者让号」整体改号，原号见提交历史）
 
