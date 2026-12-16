@@ -24852,5 +24852,5 @@ groups:
       - "server/internal/kanban/workflow_node_terminator.go:WorkflowNodeTerminator"
       - "server/internal/kanban/workflow_runtime_cancel.go:terminateWorkflowNodeRuns"
       - "server/app/workspace_build.go:SetWorkflowNodeTerminatorForRoot"
-      - "server/internal/kanban/schema.go:idx_workers_active"
+      - "server/internal/kanban/schema_worker_lifecycle.go:idx_workers_active"
       - "server/internal/kanban/workflow_node_answer.go:GetActiveWorker"
