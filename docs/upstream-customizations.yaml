@@ -22853,7 +22853,7 @@ groups:
       - 'server/internal/kanban/router_supervision_tools.go:description := "重试本轮 Run 里的一个失败节点'
       - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
-      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesCancelledNodesToContinueChain(t *testing.T) {'
+      - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
@@ -24691,3 +24691,45 @@ groups:
       - 'docs/mirror-update-source.md:## 为什么一条路就够'
       - 'web/tests/mirror-publish.test.mjs:test("mirror layout matches the paths the node synthesizes", () => {'
       - 'web/tests/mirror-publish.test.mjs:test("version pointer mismatch refuses to publish", () => {'
+
+  - id: G-10A
+    title: "巡检自动恢复节点与放开 startup_reconcile 权限"
+    kind: feature
+    symptom: >-
+      启动对账把仍在运行的节点标为 unknown，下游节点被跳过标为 cancelled，
+      Run 整体结论为 cancelled，但 worker 实际仍在正常推进。Router 看到事件
+      但无法执行恢复，只能等待或升级，用户需要手动干预。
+    why: >-
+      用户明确要求「给 Router 更高权限」和「融入定时巡检流程中」，要求主动修复而非
+      被动等待。启动对账的 unknown/cancelled 标记经常是误判（worker 仍活），
+      自动恢复可以大幅减少人工干预，同时保留 Router 的手动权限作为备份。
+      本组实现了 A+B 组合：放开 startup_reconcile 限制让 Router 可自主决策，
+      增强巡检自动检测 worker 活跃状态并恢复节点。
+    files:
+      - docs/plans/2026-12-16-node-restore-permission.md
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_events.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/router_supervision.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/workflow_runtime_router_cancel.go
+      - server/internal/kanban/service_activities.go
+      - server/internal/kanban/router_prompt.md
+      - server/internal/kanban/router_tools.go
+      - server/internal/kanban/workflow_recovery_recheck.go
+      - server/internal/kanban/task_store_workflow_node_runs.go
+    tests:
+      - server/internal/kanban/workflow_restore_test.go
+      - server/internal/kanban/workflow_recovery_recheck_test.go
+      - server/internal/kanban/router_user_turn_supervision_test.go
+    anchors:
+      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableNodeRunStatuses   = []string{NodeRunCancelled, NodeRunUnknown}'
+      - 'server/internal/kanban/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
+      - 'server/internal/kanban/router_supervision.go:CancelledNodes    []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {'
+      - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {'
+      - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode:'
