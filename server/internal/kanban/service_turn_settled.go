@@ -331,6 +331,11 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 	// 把情况写给用户，然后等用户开口。
 	case RouterActionSendToNode, RouterActionInterruptNode:
 		return true
+	// settle_direct_reply 也不需要来源留言：它对着卡住的回复行操作，行 id 就是
+	// 锚点。completion_blocked 正是它最该出现的回合 —— 那条回复挡着收尾，而
+	// retry_direct 要求有来源留言的直连监管块，这里两样都没有。
+	case RouterActionSettleDirectReply:
+		return true
 	}
 	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
 		switch action {

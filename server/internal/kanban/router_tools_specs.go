@@ -37,6 +37,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.askUserTool(),
 		e.silentTool(),
 		e.deliverTool(),
+		e.settleDirectReplyTool(),
 		e.sendToNodeTool(),
 		e.answerTool(),
 		e.completeTaskTool(),

@@ -50,6 +50,10 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		case RouterActionFinishWorktree:
 			// 任务结算回合本身就是收尾时机，不需要监管观测块。
 			continue
+		case RouterActionSettleDirectReply:
+			// 结算卡住的直连回复看的是回复行本身的状态，不要求监管观测块 ——
+			// 直连任务的 completion_blocked 回合就没有那个块（没有 Run）。
+			continue
 		case RouterActionRepointSession:
 			// 运行期回合允许 router 自救 repoint；跨动作约束由 validateRouterActions 前置强制。
 			continue

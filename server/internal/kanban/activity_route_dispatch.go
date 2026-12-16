@@ -56,6 +56,8 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRouteEscalate(ctx, decision, task, action)
 	case RouterActionRetryDirect:
 		return s.applyRouteRetryDirect(ctx, decision, task, userAct, action)
+	case RouterActionSettleDirectReply:
+		return s.applyRouteSettleDirectReply(ctx, decision, task, action)
 	case RouterActionCancelNode:
 		return s.applyRouteCancelNode(ctx, decision, task, action)
 	case RouterActionInterruptNode:
