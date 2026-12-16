@@ -50,7 +50,11 @@ const (
 )
 
 // WorkflowNode is one node in a workflow graph. Params holds typed config per kind:
-//   - agent:    {agent,harness,model,prompt,writes_workspace(bool,default true),session_reuse_policy}
+//   - agent:    {agent,harness,model,prompt,writes_workspace(bool,default true),plan_mode(bool,default false),worktree("independent" opt-in),concurrent_shared_tree_write(bool,default false),session_reuse_policy}
+//     concurrent_shared_tree_write=true 只对共享主树写节点生效（只读、独立 worktree、
+//     缺省或非 bool 一律回落 false）：跳过同任务写节点串行锁，仍保留物理树共享锁。
+//     危险：节点会在同一 git checkout 上与同任务其他节点并发执行，图作者必须保证
+//     它们不写同一批文件/目录、不并发执行 git 索引类操作，否则会互相覆盖或损坏状态。
 //   - condition:{expression(string),routes([]string)} selects exactly one route
 //   - human_gate:{prompt}
 //   - loop:     {max_iterations(int 1..20,default 5),exit_expression(string),graph(WorkflowDefinition)}
