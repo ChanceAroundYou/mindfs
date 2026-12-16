@@ -1,6 +1,6 @@
 # MindFS fork 定制注册表（机器真相）
 #
-# AGENTS.md「fork 定制与上游合并（必守）」那条铁律的可核对面，**唯一**的核对清单
+# AGENTS.md「fork 定制」那条铁律的可核对面，**唯一**的核对清单
 # （2026-10-16 删掉了并行的叙述版 md，组 id 对齐断言随之退役）。
 #
 # files 的匹配语义（只有两种，Go 的 path.Match 不支持 **）：
@@ -2112,7 +2112,7 @@ groups:
       - web/tests/agent-docs.test.mjs
       - web/tests/plans-layout.test.mjs
     anchors:
-      - AGENTS.md:Agent 指令入口与规范
+      - AGENTS.md:## 指令入口
       - docs/agent/rules/README.md:执行方式
       - docs/plans/README.md:目录即真值
       - .claude/skills/upstream-merge/SKILL.md:sudo systemctl restart mindfs
@@ -16054,7 +16054,7 @@ groups:
       - web/tests/agent-docs.test.mjs
       - web/tests/context-saving-chip.test.mjs
     anchors:
-      - 'AGENTS.md:只有规则索引由它内联加载'
+      - 'AGENTS.md:只有上面的规则索引自动展开'
       - 'AGENTS.md:DEPLOY_HISTORY.md'
       - 'docs/plans/README.md:目录即真值'
       - 'docs/plans/DEPLOY_HISTORY.md:# 部署 / 发布历史（从 plans 索引移出）'
@@ -19298,7 +19298,7 @@ groups:
       - 'docs/multi-node-control-plane.md:# 控制面 / 数据面分离（三角色）'
       - 'docs/agent/rules/frontend/roles.md:# 节点角色（前端）'
       - 'docs/agent/rules/backend/roles.md:# 节点角色（后端）'
-      - 'AGENTS.md:角色矩阵见 [`docs/node-roles.md`](docs/node-roles.md)。'
+      - 'AGENTS.md:docs/node-roles.md'
       - 'AGENTS.md:两台共用 `scripts/deploy-win.sh`'
       - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
       - 'internal/deploy/release_key_test.go:`"role": "controller"`'
