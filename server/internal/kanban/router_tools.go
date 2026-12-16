@@ -194,6 +194,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	}
 	says := 0
 	executions := 0
+	answers := 0
 	completions := 0
 	repoints := 0
 	renames := 0
@@ -329,9 +330,13 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 		case RouterActionAnswerWaiting:
-			// 答复停住的节点同样会起一次执行：与 run_workflow / message_agent
-			// 互斥，模型不能在同一轮里既答复又另开一条执行。
-			executions++
+			// 答复停住的节点不计进 executions：它不是「另开一条执行」，而是把已经
+			// 停住的既有节点重新推起来。三条并行 lane 一起卡在 waiting_user 时，
+			// Router 必须能在同一轮把三条都答复掉 —— 计进 executions 会让第二条起
+			// 就被「at most one execution action per turn」挡掉（现场：每轮只能答复
+			// 一个等待中的节点，另外两条一直没人理）。
+			// 与「新开执行」的互斥照旧保留，见下面的 executions/answers 互斥判断。
+			answers++
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
@@ -417,12 +422,19 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	if executions > 1 {
 		return errors.New("at most one execution action per turn")
 	}
+	// startsExecution = 「这一轮会不会真的起一个新回合」。答复停住的节点也起回合，
+	// 所以进这个集合、但不占 executions 的名额 —— 互斥判断按它走，语义与改动前一致。
+	startsExecution := executions + answers
+	if answers > 0 && executions > 0 {
+		// 答复多条彼此不冲突，但不能和「另开一条执行」同轮：说不清哪条是主线。
+		return errors.New("answer_waiting_node cannot be combined with a new execution action")
+	}
 	if completions > 1 {
 		return errors.New("at most one complete_task per turn")
 	}
 	// 收尾与开工互斥：同一轮既开新执行又宣告完成，等于把没跑完的部分留在了
 	// 已收尾的任务后面。
-	if completions > 0 && executions > 0 {
+	if completions > 0 && startsExecution > 0 {
 		return errors.New("complete_task cannot be combined with an execution action")
 	}
 	// repoint 会关掉 agent pool：同一轮既搬会话又开工/收尾，等于让新启的回合
@@ -430,7 +442,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	if repoints > 1 {
 		return errors.New("at most one repoint_session per turn")
 	}
-	if repoints > 0 && executions > 0 {
+	if repoints > 0 && startsExecution > 0 {
 		return errors.New("repoint_session cannot be combined with an execution action")
 	}
 	if repoints > 0 && completions > 0 {

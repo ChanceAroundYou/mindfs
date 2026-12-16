@@ -279,9 +279,17 @@ func briefNodeActions(node WorkflowNode, status string) []string {
 			return nil
 		}
 		return []string{"answer_waiting_node", "cancel_node"}
-	case NodeRunFail, NodeRunUnknown:
+	case NodeRunFail:
 		return []string{"retry_node", "set_node_model", "set_node_session"}
-	case NodeRunSuccess, NodeRunSkipped, NodeRunCancelled:
+	case NodeRunUnknown:
+		// unknown 也能 restore：状态不明往往就是进程被外部收掉（重启、掉线），
+		// 用户已经确认过「那一轮作废」时，restore 是把它放回待调度的唯一入口。
+		// 工具层 validateRestoreAction 本来就接受 unknown，缺的只是这张表。
+		return []string{"retry_node", "set_node_model", "set_node_session", "restore_node"}
+	case NodeRunCancelled:
+		// 同上：取消掉的节点可以 restore 回待调度，不必重开一轮 Run。
+		return []string{"restore_node"}
+	case NodeRunSuccess, NodeRunSkipped:
 		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
 		return nil
 	}

@@ -24854,3 +24854,18 @@ groups:
       - "server/app/workspace_build.go:SetWorkflowNodeTerminatorForRoot"
       - "server/internal/kanban/schema_worker_lifecycle.go:idx_workers_active"
       - "server/internal/kanban/workflow_node_answer.go:GetActiveWorker"
+
+  - id: G-WTC
+    title: "Router 对下属 worker 的操作权：并行停住的节点可以同轮全部答复，unknown/cancelled 可 restore"
+    kind: feature
+    symptom: "P2 wave 4「三设备并行数据生成」：三条 lane 同时停在 waiting_user，Router 每轮只答复一条，另两条一直没人理；它自己把这个限制说成「系统规定」（「每轮只能答复一个等待中的节点」），并出现「之前对等待节点的答复被系统拦下」。同时 unknown/cancelled 节点在 actions 表里没有 restore_node，Router 明知工具存在也不敢用。"
+    why: "① **答复不占 execution 名额**：`validateRouterActions` 原先把 `answer_waiting_node` 计进 `executions`，第二条起撞「at most one execution action per turn」被整条决策 rejected。答复停住的节点是把既有节点推回 running，不是「另开一条执行」；并行 lane 是常态，不是异常，拦它等于强制 Router 每轮只能救一条。合上游后若退回单一 executions 计数，多 lane 场景会原样重现。互斥语义必须保留：`startsExecution = executions + answers`，与 complete_task / repoint_session 的互斥照旧走这个集合 —— 答复会起回合，所以它们仍然不能与「另开一条执行」同轮。② **restore_node 进 actions 表**：`validateRestoreAction` 本来就接受 unknown/cancelled，缺的只是 `briefNodeActions` 这张唯一口径表；表里不给，提示词就声明「不在表里 = 此刻不许做」，Router 再想用也会被自己的规则挡回。丢任何一条，Router 就重新变成只能旁观的角色。"
+    files:
+      - server/internal/kanban/router_tools.go               # executions/answers 分账 + startsExecution 互斥口径
+      - server/internal/kanban/router_brief_views.go         # briefNodeActions 补 restore_node
+    tests:
+      - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；running 时仍拒；unknown/cancelled 给 restore_node
+    anchors:
+      - "server/internal/kanban/router_tools.go:startsExecution := executions + answers"
+      - "server/internal/kanban/router_tools.go:answer_waiting_node cannot be combined with a new execution action"
+      - "server/internal/kanban/router_brief_views.go:case NodeRunCancelled:"
