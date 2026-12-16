@@ -49,6 +49,40 @@
   `release_base` 漏 `/rel` 会每条请求 404，而版本检查失败是静默的（只显示「无更新」）。
 - 重装容器 / 换机器：挂载与 location 都要按本条目重新应用。
 
+## 2026-12-16 pc / hasee 边控端升到带 G-ZY + G-WSY 的版本
+
+- 通道：`bash scripts/deploy-win.sh "" <node>`，默认包目录通道（G-ZO）。脚本只换二进制 /
+  web / 辅助脚本并重启计划任务，**不改 config**，所以两台仍打 GitHub。
+- pc → `v0.5.7-5000-96-g876a9aac`，exe sha256 `9a016958bafbf5149de811f6f6a8ef141c3156468c41e2e850a4577aea999cd0`；
+  hasee → `v0.5.7-5000-97-ge989e378`，exe sha256 `f2783d73847d1ff08ed4892e08fd42c1b82fbe38f64e3f2ba6ba80562f3e2621`。
+  两者字节不同是因为 `VERSION` 进了 `-X main.version` ldflags，属预期。
+- 独立核对（不信退出码）：更新器 `-VerifyOnly` 三方哈希一致（包 exe / 包 web / 线上 exe），
+  线上 exe 哈希与本机构建产物相同；health 报同一版本；pc PID 7084（7332）、hasee PID 40888（7331），首页 200。
+- 两个修复确实在二进制里：`release_base` / `raw_base` 字符串各命中 1 次（G-ZY），
+  G-WSY 的新回退错误串命中 1 次。
+- 配置未动：两台 `/mindfs/api/app/update` 的 `release_url` 仍指 GitHub，
+  `update` 段没有 `release_base` / `raw_base`。**切镜像是另一步，尚未做。**
+- 副作用：两台自己的版本号（`5000-96` / `5000-97`）已高于 GitHub 最新 release `0.5.7-5000`，
+  所以它们不会自更新到任何东西，除非出现高于 `5000-97` 的版本。
+
+## 2026-12-16 内网镜像指针前移到正式发布 v0.5.7-6000
+
+- 背景：指针此前停在 `v0.5.7-5001`，那是链路验证构建，**没有对应 git tag**，
+  代码停在 `7c80a1ed`（不含 G-WSY）。指它等于让节点升到一个不可追溯的版本。
+- 做法：写 `release-notes.md` 的 6000 段 → `check-tag` 通过 → **本地**打 tag `v0.5.7-6000`
+  （代码 `587d4acc`，**未推送**：`make tag` 会 `git push origin main` 与 tag，那步要单独授权）
+  → 从隔离工作区 `~/projects/worktrees/mindfs/release-v057-6000`（detached 于该 tag）
+  跑 `make dist-signed` + `make mirror`。
+- 产物 9 个，sha256 与签名 manifest 逐条相符，manifest 用内嵌公钥验签通过；
+  `RELEASE_ANDROID` 未开，所以不含 APK（安卓分发仍走 GitHub）。
+- nginx 侧核对：`/mindfs/mirror/raw/release-notes.md` 首行 `# MindFS v0.5.7-6000`，
+  manifest / windows zip / setup.exe / linux tarball 全部 200 且大小相符；`/mindfs/health` 仍 200。
+- 端到端：标 `v0.5.7-5000`、内嵌公钥、带 G-ZY 的便携二进制指镜像 → 报 `latest version: 0.5.7-6000`
+  → 下载验签解压装完，装出的 exe sha256 `49f8e6784a59b0b0b6e6e92ed46124a68864a7ac7031dac06aa9baaa6017ea35`
+  与镜像 tarball 内那份逐字节相同，`--version` 报 `v0.5.7-6000`。
+- 镜像现有三个版本目录（5000 / 5001 / 6000，339 MB），旧版保留可回滚。
+  **仍没有任何节点的 config 指向镜像**，切过去是另一步。
+
 ## 当前部署状态（2026-12-04 只读复核）
 
 本轮只做只读核对，未部署、未重启、未 push。

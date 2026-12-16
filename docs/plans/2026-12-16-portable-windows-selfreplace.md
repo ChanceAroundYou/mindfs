@@ -45,3 +45,7 @@
 - 2026-12-16 12:25 经 `deploy-win.sh` 包通道把 pc 升到 `v0.5.7-5000-96-g876a9aac`
   （含本修复与 G-ZY）。exe sha256 `9a016958…9cd0` 三方一致，health 报同一版本，
   PID 7084。**config 未改**，`update` 段仍只有 `auto_install`，所以 pc 仍打 GitHub。
+- hasee 同批升到 `v0.5.7-5000-97-ge989e378`，exe sha256 `f2783d73…2621`，PID 40888。
+  两台字节不同只因 `VERSION` 进了 `-X main.version` ldflags。
+- 两台都还打 GitHub；切镜像是另一步，且镜像指针已前移到正式发布 `v0.5.7-6000`
+  （见 DEPLOY_HISTORY 同日条目）。

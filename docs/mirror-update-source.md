@@ -142,25 +142,39 @@ sha256 与本机构建**逐字节相同**，`--version` 报 `v0.5.7-5001`。
 ## 两个必须知道的前提
 
 **1. 节点必须已经带 G-ZY 才认镜像。** `release_base` / `raw_base` 是 G-ZY 才有的配置，
-更早的二进制根本不读这两个键，会照旧打 GitHub。pc 现在跑的
-`v0.5.7-5000-82-g4e5a5088` 就是这种：配了镜像也毫无反应，检查结果是
-`latest_version: 0.5.7-5000`、`has_update: false`，而且**退出码 0、没有任何报错**。
-表现是「配了镜像但永远提示不了更新」。判断方法：看 `/mindfs/api/app/update` 的
-`release_url` 是指向镜像还是 GitHub。
+更早的二进制根本不读这两个键，会照旧打 GitHub。症状是「配了镜像但永远提示不了更新」：
+`latest_version` 停在旧值、`has_update: false`，而且**退出码 0、没有任何报错**。
+判断方法：看 `/mindfs/api/app/update` 的 `release_url` 是指向镜像还是 GitHub。
+pc 与 hasee 已于 2026-12-16 升到带 G-ZY 的版本，这条前提对它们已满足；
+更早的 `v0.5.7-5000-82-g4e5a5088` 那类二进制仍会撞上。
 
-**2. Windows 便携布局的自替换走不通。** `installUpdate` 对 `.zip` 产物走
+**2. Windows 便携布局的自替换——已修（G-WSY）。** `installUpdate` 对 `.zip` 产物走
 `replaceFile`，其中 `os.Remove(dst)` 删的是**正在运行的自己**，Windows 拒绝。
-安装布局不受影响：`isInstallerAsset` 命中后走 `stageInstallerUpdate`，由独立的
-`mindfs-update` 计划任务跑静默安装包，替换发生在进程之外。所以 pc / hasee 这类
-装好的节点没事；只有把 exe 放在非 `bin` 目录下当便携版跑才会撞上。
+现在的回退是错误驱动：删不掉就把旧文件改名挪走（Windows 允许改名正在运行的映像），
+再把已写完的临时文件改名到位；残留的 `.old` 由下次 `replaceFile` 开头的清理带走，最多一份。
+不按 `runtime.GOOS` 分支，因为按平台分支的回退在 Linux 上永远走不到、等于没有覆盖。
 
-`canAutoUpdate()` 目前对便携布局一样返回 true，所以这条限制不会提前报错，
-只在最后一步失败。
+安装布局本来就不受影响：`isInstallerAsset` 命中后走 `stageInstallerUpdate`，由独立的
+`mindfs-update` 计划任务跑静默安装包，替换发生在进程之外。所以只有把 exe 放在非 `bin`
+目录下当便携版跑（发布产物里的 `.zip` 正是这种跑法）才会走到这条路。
+
+真护栏在 Windows 上：带 G-ZY、内嵌公钥、标旧版本号的便携二进制跑 `-update` 指镜像，
+exe 真被换掉且与本机构建逐字节相同。单测只能证明分支走到，证明不了 Windows 的锁语义。
 
 ## 镜像当前指向
 
-`raw/release-notes.md` 指向 **v0.5.7-5001**，那是本次的链路验证构建，
-**不是对应 git tag 的正式发布**（代码 = `7c80a1ed`，比已发布的 5000 新）。
-下一次 `make mirror TAG=<正式版本号>` 会把指针带走。旧版本目录都保留，可回滚。
+`raw/release-notes.md` 指向 **v0.5.7-6000**，那是 2026-12-16 打的正式发布
+（tag `v0.5.7-6000`，代码 `587d4acc`）。9 个产物的 sha256 与签名 manifest 逐条相符，
+manifest 用内嵌公钥验签通过。这次 `RELEASE_ANDROID` 没开，所以不含 APK —— 安卓分发仍走 GitHub。
+
+旧版本目录都保留（`v0.5.7-5000` / `v0.5.7-5001`），可回滚：把节点的 `release_base`
+指向保留的版本目录，或改回 GitHub。
+
+`v0.5.7-5001` 是链路验证构建，**没有对应 tag**，代码停在 `7c80a1ed`（不含 G-WSY）。
+它只是留在镜像里，指针已经走过它；不要把它当发布。
+
+端到端（2026-12-16 实测）：标 `v0.5.7-5000`、内嵌公钥、带 G-ZY 的便携二进制指镜像，
+报 `latest version: 0.5.7-6000`，下载 → 验签 → sha256 → 解压 → 装完，
+装出来的 exe sha256 `49f8e678…ea35` 与镜像 tarball 内那份逐字节相同，`--version` 报 `v0.5.7-6000`。
 
 UNC 未测，代码里没为它留入口。
