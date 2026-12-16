@@ -24669,3 +24669,32 @@ groups:
       - 'cli/cmd/startup.go:"release_base"'
       - 'cli/cmd/service_control.go:ReleaseBase: releaseBase,'
       - 'server/internal/update/source_test.go:func TestNoHardcodedReleaseHostOutsideSourceFile('
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZZ
+    title: "内网镜像发布：make mirror 与 GitHub 派发共用同一条签名链路"
+    kind: feature
+    symptom: "运维可见：`make mirror TAG=<v>` 把产物摆成镜像目录（raw/release-notes.md + rel/releases/download/<TAG>/），节点配 update.release_base 指过来即可升级，不必每次派发 GitHub release。"
+    why: "必须保留：① 上游可不同是本项目的硬需求，而 GitHub 派发是唯一现有出口；② Makefile 里把发布前置抽成 dist-signed，release 与 mirror 共用构建、签名、验签，只在「产物送到哪」分岔——分开写两份会让签名环境或版本一致性检查在两条路上漂移；③ publish-mirror.sh 拒绝在 release-notes.md 首行与 TAG 不一致时发布，因为那会把所有指向镜像的节点推向错误的「最新」版本；④ 旧版本目录刻意不删，回滚要把指针改回去得还能取到旧产物；⑤ 镜像布局必须与 GitHub 发布同形，节点按约定合成的产物名不同形状就 404，而故障要到某台节点下载时才暴露。合上游若丢失本组，内网源无从产出，升级退回只能发 GitHub release。"
+    files:
+      - Makefile
+      - scripts/publish-mirror.sh
+      - docs/mirror-update-source.md
+    tests:
+      - web/tests/mirror-publish.test.mjs
+    anchors:
+      - 'Makefile:dist-signed:'
+      - 'Makefile:mirror: dist-signed'
+      - 'scripts/publish-mirror.sh:dest_rel="${ROOT}/rel/releases/download/${TAG}"'
+      - 'scripts/publish-mirror.sh:镜像会把旧版当新版推给所有节点'
+      - 'docs/mirror-update-source.md:## 为什么一条路就够'
+      - 'web/tests/mirror-publish.test.mjs:test("mirror layout matches the paths the node synthesizes", () => {'
+      - 'web/tests/mirror-publish.test.mjs:test("version pointer mismatch refuses to publish", () => {'
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []

@@ -43,6 +43,7 @@ help:
 		"  make publish-release-notes TAG=v1.2.3  # commit and push release-notes.md if changed" \
 		"  make verify-release TAG=v1.2.3  # verify signed release manifest and artifacts in $(DIST_DIR)" \
 		"  make release TAG=v1.2.3  # publish notes, build-all, then create GitHub release" \
+		"  make mirror TAG=v1.2.3  # same signed pipeline, publish to the LAN mirror dir instead of GitHub" \
 		"  make release TAG=v1.2.3 RELEASE_ANDROID=1  # include Android APK"
 
 # 部署前缀：前端 VITE_MIND_FS_BASE 与后端 DeployPrefix 必须一致。
@@ -274,11 +275,11 @@ verify-release:
 	@test -n "$(MINDFS_RELEASE_PUBLIC_KEY)" || (echo "Error: MINDFS_RELEASE_PUBLIC_KEY is required to verify release manifests." >&2; exit 1)
 	@$(GO) run scripts/sign-release-manifest.go -verify -version "$(TAG)" -dist "$(DIST_DIR)" -repo "$(RELEASE_REPO)" -public-key "$(MINDFS_RELEASE_PUBLIC_KEY)"
 
-# Usage: make release TAG=v1.2.3 [RELEASE_ANDROID=1]
-# Builds desktop/server platforms and creates a GitHub release.
-release:
-	@command -v gh >/dev/null 2>&1 || (echo "Error: gh (GitHub CLI) is required. https://cli.github.com" >&2; exit 1)
-	@test -n "$(TAG)" || (echo "Usage: make release TAG=v1.2.3 [RELEASE_ANDROID=1]" >&2; exit 1)
+# Usage: make dist-signed TAG=v1.2.3 [RELEASE_ANDROID=1]
+# 共享的发布前置：校验环境与版本一致 → 全平台构建 → 签 manifest → 验签。
+# GitHub 派发与内网镜像发布都用它，两条上游只在「产物送到哪」上分岔。
+dist-signed:
+	@test -n "$(TAG)" || (echo "Usage: make dist-signed TAG=v1.2.3 [RELEASE_ANDROID=1]" >&2; exit 1)
 	@test -f "$(RELEASE_NOTES_FILE)" || (echo "Error: release notes file not found: $(RELEASE_NOTES_FILE)" >&2; exit 1)
 	@test -n "$(MINDFS_RELEASE_PUBLIC_KEY)" || (echo "Error: MINDFS_RELEASE_PUBLIC_KEY is required for signed auto-update builds." >&2; exit 1)
 	@if [ -z "$$MINDFS_RELEASE_PRIVATE_KEY" ] && [ -z "$$MINDFS_RELEASE_PRIVATE_KEY_FILE" ]; then \
@@ -299,6 +300,12 @@ release:
 	fi
 	@$(GO) run scripts/sign-release-manifest.go -version "$(TAG)" -dist "$(DIST_DIR)" -repo "$(RELEASE_REPO)"
 	$(MAKE) verify-release TAG="$(TAG)" MINDFS_RELEASE_PUBLIC_KEY="$(MINDFS_RELEASE_PUBLIC_KEY)"
+
+# Usage: make release TAG=v1.2.3 [RELEASE_ANDROID=1]
+# 走内网镜像之外的那条上游：派发 GitHub release。
+release:
+	@command -v gh >/dev/null 2>&1 || (echo "Error: gh (GitHub CLI) is required. https://cli.github.com" >&2; exit 1)
+	@$(MAKE) dist-signed TAG="$(TAG)" RELEASE_ANDROID="$(RELEASE_ANDROID)"
 	@echo "Creating draft GitHub release $(TAG)"
 	gh release create $(TAG) \
 		--draft \
@@ -313,3 +320,10 @@ release:
 	@echo "Publishing GitHub release $(TAG)"
 	gh release edit "$(TAG)" --draft=false
 	$(MAKE) publish-release-notes TAG="$(TAG)"
+
+# Usage: make mirror TAG=v1.2.3 [MIRROR_DIR=~/.local/share/mindfs-mirror] [RELEASE_ANDROID=1]
+# 同一条发布链路，上游换成内网镜像目录而不是 GitHub release。
+# 节点侧配 update.release_base / update.raw_base 指过来（见 docs/mirror-update-source.md）。
+MIRROR_DIR ?= $(HOME)/.local/share/mindfs-mirror
+mirror: dist-signed
+	@bash scripts/publish-mirror.sh "$(TAG)" "$(MIRROR_DIR)" "$(DIST_DIR)"
