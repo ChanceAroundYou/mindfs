@@ -60,15 +60,9 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 	if err != nil {
 		return NodeRun{}, false, err
 	}
-	running := 0
-	for _, nr := range runs {
-		if nr.Status == NodeRunRunning {
-			running++
-		}
-	}
-	if running > 0 {
-		return NodeRun{}, false, fmt.Errorf("%w: %d node run(s) are still running", ErrWorkflowNodeAnswerNotActionable, running)
-	}
+	// 别的节点在跑不再挡答复。三条并行 lane 里「一条在跑、两条等答复」是常态；
+	// 全局 running>0 一律拒会让 Router 只能等所有 lane 停稳才能回话。目标节点
+	// 自己的状态由 answerTargetNodeRun 判（它只认 waiting_user 的最新尝试）。
 
 	// G-WTB: Check if there's an active Worker for this node
 	// If Worker is alive (status running/idle), reuse it instead of creating new attempt

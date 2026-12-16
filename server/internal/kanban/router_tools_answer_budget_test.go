@@ -60,12 +60,13 @@ func TestAnswersStillCannotCombineWithNewExecution(t *testing.T) {
 	}
 }
 
-func TestAnswerWhileNodeStillRunningStillRejected(t *testing.T) {
+// 一条 lane 在跑、其余等答复：校验层不再拦答复。目标节点自身的状态由工具层判
+// （只认 waiting_user 的最新尝试），在跑的节点不会被答复到。
+func TestAnswerAllowedWhileAnotherLaneRuns(t *testing.T) {
 	brief := threeWaitingLanes()
 	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: NodeRunRunning}}
-	err := validateRouterActions(brief, []RouterAction{answerAction("lane-b", 0)}, RouterConfig{}.Normalized())
-	if err == nil {
-		t.Fatal("answer accepted while a node is still running")
+	if err := validateRouterActions(brief, []RouterAction{answerAction("lane-b", 0)}, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("answer rejected while another lane runs: %v", err)
 	}
 }
 

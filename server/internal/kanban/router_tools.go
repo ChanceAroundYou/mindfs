@@ -459,12 +459,10 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if action.Kind == RouterActionRunWorkflow || action.Kind == RouterActionMessageAgent {
 				return fmt.Errorf("%s is not allowed while an execution is active", action.Kind)
 			}
-			// waiting_user 的任务同样挂着 ActiveExecution，只是 CurrentNodes 为空；
-			// 只有真的有节点在跑时答复才和「先等这一轮结束」冲突。
-			if action.Kind == RouterActionAnswerWaiting && len(brief.ActiveExecution.CurrentNodes) > 0 {
-				return fmt.Errorf("%s is not allowed while a node is still running", action.Kind)
-			}
-			// 还有节点在跑就不许收尾：没跑完的活不能挂在已完成的结论后面。
+			// 答复不再因为「有节点在跑」被拒：并行 lane 里一条在跑、其余等答复是
+			// 常态。目标节点自己的状态由工具层与 AnswerWaitingWorkflowNode 判，
+			// 它们只认 waiting_user 的最新尝试，不会答复到在跑的节点上。
+			// 收尾仍然不许：没跑完的活不能挂在已完成的结论后面。
 			if action.Kind == RouterActionComplete && len(brief.ActiveExecution.CurrentNodes) > 0 {
 				return fmt.Errorf("%s is not allowed while a node is still running", action.Kind)
 			}

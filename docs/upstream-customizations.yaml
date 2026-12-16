@@ -6351,7 +6351,7 @@ groups:
     boundary: "Only changes default value of groupDefaultExpanded to true; expandedProjects state, localStorage, handleProjectHeaderToggle and bottom load-more untouched."
     files:
       - web/src/components/session/useMultiProjectSessionList.ts
-      - docs/plans/session-sidebar-expand-collapse-removal.md
+      - docs/archive/plans/session-sidebar-expand-collapse-removal.md
     tests:
       - web/tests/session-list-merge.test.mjs
       - web/tests/archived-panel.test.mjs
@@ -18109,7 +18109,7 @@ groups:
       - web/src/app/useSessionSelection.ts
       - web/src/shared/pendingCompletion.ts
       - web/tests/thinking-tail-completion-reanchor.test.mjs
-      - docs/plans/2026-11-28-thinking-tail-completion-reanchor.md
+      - docs/archive/plans/2026-11-28-thinking-tail-completion-reanchor.md
     tests:
       - web/tests/thinking-tail-completion-reanchor.test.mjs
       - web/tests/pending-completion-sub-session.test.mjs
@@ -18304,7 +18304,7 @@ groups:
       - web/src/services/session/sessionDispatcher.ts
       - web/src/app/realtimeWsSessionStream.ts
       - web/tests/replay-snapshot-no-pending.test.mjs
-      - docs/plans/2026-11-29-replay-snapshot-no-pending.md
+      - docs/archive/plans/2026-11-29-replay-snapshot-no-pending.md
     tests:
       - web/tests/replay-snapshot-no-pending.test.mjs
     anchors:
@@ -18326,7 +18326,7 @@ groups:
       - web/src/app/useReplyingSessionPoll.ts
       - web/src/app/realtimeWsSessionStream.ts
       - web/tests/stream-activity-veto.test.mjs
-      - docs/plans/2026-11-29-stream-activity-pending-veto.md
+      - docs/archive/plans/2026-11-29-stream-activity-pending-veto.md
     tests:
       - web/tests/stream-activity-veto.test.mjs
     anchors:
@@ -18349,7 +18349,7 @@ groups:
       - server/internal/api/stream_hub_pending.go
       - server/internal/api/stream_hub.go
       - server/internal/api/stream_hub_stream_active_test.go
-      - docs/plans/2026-11-29-server-stream-active-pending.md
+      - docs/archive/plans/2026-11-29-server-stream-active-pending.md
     tests:
       - server/internal/api/stream_hub_stream_active_test.go
     anchors:
@@ -18582,7 +18582,7 @@ groups:
       - web/src/components/session/SessionViewer.tsx
       - web/src/components/session/sessionViewerTypes.ts
       - web/tests/session-viewer-ask-active.test.mjs
-      - docs/plans/2026-11-29-session-ask-card-persisted-waiting.md
+      - docs/archive/plans/2026-11-29-session-ask-card-persisted-waiting.md
     tests:
       - web/tests/session-viewer-ask-active.test.mjs
     anchors:
@@ -18628,7 +18628,7 @@ groups:
       - web/src/services/session/sessionService.ts
       - web/tests/app-session-layer-split.test.mjs
       - web/tests/session-task-group.test.mjs
-      - docs/plans/2026-11-29-session-list-show-all.md
+      - docs/archive/plans/2026-11-29-session-list-show-all.md
     tests:
       - server/internal/api/usecase/session_multi_root_list_test.go
       - web/tests/session-task-group.test.mjs
@@ -18723,7 +18723,7 @@ groups:
       - web/src/components/session/sessionViewerAskUser.ts
       - web/src/components/session/SessionViewer.tsx
       - web/tests/session-viewer-ask-active.test.mjs
-      - docs/plans/2026-11-30-ask-no-auto-close.md
+      - docs/archive/plans/2026-11-30-ask-no-auto-close.md
     tests:
       - server/internal/api/ws_session_turn_watchdog_test.go
       - web/tests/session-viewer-ask-active.test.mjs
@@ -18779,7 +18779,7 @@ groups:
       - server/internal/agent/claude/session_ask_user_test.go
       - server/internal/agent/codex/session_ask_user.go
       - server/internal/agent/codex/session_ask_user_test.go
-      - docs/plans/2026-11-30-ask-cancel-guard.md
+      - docs/archive/plans/2026-11-30-ask-cancel-guard.md
     tests:
       - server/internal/api/usecase/session_turn_registry_test.go
       - server/internal/agent/claude/session_ask_user_test.go
@@ -18856,7 +18856,7 @@ groups:
       - internal/codexsync/migrate.go
       - internal/codexsync/profiles_test.go
       - internal/codexsync/sync_test.go
-      - docs/plans/2026-11-30-codex-shared-feature-keys.md
+      - docs/archive/plans/2026-11-30-codex-shared-feature-keys.md
     tests:
       - internal/codexsync/profiles_test.go
       - internal/codexsync/sync_test.go
@@ -18868,7 +18868,7 @@ groups:
       - 'internal/codexsync/profiles_test.go:TestValidateSharedProfileFeaturesWhitelist'
       - 'internal/codexsync/sync_test.go:TestProjectProfileKeepsAllSharedFeatureKeys'
       - 'internal/codexsync/sync_test.go:TestMergeSharedProfileMergesAllSharedFeatureKeys'
-      - 'docs/plans/2026-11-30-codex-shared-feature-keys.md:Scope IDs: G-TR'
+      - 'docs/archive/plans/2026-11-30-codex-shared-feature-keys.md:Scope IDs: G-TR'
 
   # ── 三角色客户端模型（controller / worker / edge） ─────────────────
   # 基础模型组。后续的 profile 切换、worker relay、主控绑定与交接各自另立组号。
@@ -19722,7 +19722,7 @@ groups:
     files:
       - web/src/components/session/useSessionWindowing.ts
       - web/src/components/session/useSessionTailRefresh.ts
-      - docs/plans/2026-11-30-session-tail-auto-refresh.md
+      - docs/archive/plans/2026-11-30-session-tail-auto-refresh.md
     tests:
       - web/tests/session-tail-auto-refresh.test.mjs
     anchors:
@@ -22914,9 +22914,7 @@ groups:
       - e2e/test_settings_overlay_layers.py
       - e2e/conftest.py
       - docs/superpowers/plans/2026-12-10-settings-overlay-layers.md
-      - docs/plans/2026-12-10-settings-overlay-layers-verification.md
-      - docs/plans/verification-logs/2026-12-10-settings-overlay-layers/npm-test.txt
-      - docs/plans/verification-logs/2026-12-10-settings-overlay-layers/e2e-settings-overlay-layers.txt
+      - docs/archive/plans/2026-12-10-settings-overlay-layers-verification.md
     tests:
       - web/tests/overlay-layers.test.mjs
       - web/tests/dialog-host-hook.test.mjs
@@ -23003,7 +23001,7 @@ groups:
     files:
       - server/internal/controlsync/relay_hub.go
       - server/internal/controlsync/relay_hub_test.go
-      - docs/plans/2026-12-10-relay-idle-selfheal-and-flicker.md
+      - docs/archive/plans/2026-12-10-relay-idle-selfheal-and-flicker.md
     tests:
       - server/internal/controlsync/relay_hub_test.go
     anchors:
@@ -23797,7 +23795,7 @@ groups:
     why: "必须保留：任务卡提示是「看过卡面就不再挡视线」的呈现偏好，上游没有这套逐卡已读机制。开卡即把当前仍存在的稳定 todo 入口 id、结果文本框、正文布尔并入 localStorage 账本；TaskCardRows 按账本过滤后才渲染徽标/attention/正文/结果。语义按稳定身份记账——新的提问/审批/attention 拿到新 id、结果更新为不同文本都会重新亮起；但问号类提问（worker_ask/router_question）例外——不参与开卡已读（打开≠回复），只随服务端 answered/ask 解除退场；结构类徽标（has_plan/has_todos/has_task）与状态色块不属提示，保持常显。合上游若丢失，用户会重新看到「点开过还在反复提示」的原始抱怨。"
     boundary: "仅当前浏览器 localStorage 生效，不落服务端、不跨设备、不跨节点（与 #196 的跨设备完成回执刻意区分）。账本按 task id 记，30 天 TTL 惰性清理；本地存储损坏/被拒时退化为无账本（提示照常显示）不影响渲染。不改服务端派生字段（pending_approval/router_ask/latest_attention/result_summary 仍由服务端权威计算），不改任务详情面板内容，不改归档卡既有紧凑规则。"
     files:
-      - docs/plans/2026-12-13-task-card-hint-ack-on-open.md
+      - docs/archive/plans/2026-12-13-task-card-hint-ack-on-open.md
       - web/src/components/task/taskCardAck.ts
       - web/src/components/task/TaskCardRows.tsx
       - web/src/app/useAppTaskDrawer.ts
@@ -24116,7 +24114,7 @@ groups:
     files:
       - web/src/components/task/useConversationJumpToLatest.ts
       - web/tests/task-detail-scroll-and-tags.test.mjs
-      - docs/plans/2026-12-14-task-jump-visible-on-content-growth.md
+      - docs/archive/plans/2026-12-14-task-jump-visible-on-content-growth.md
     tests:
       - web/tests/task-detail-scroll-and-tags.test.mjs
     anchors:
@@ -24372,7 +24370,7 @@ groups:
       - server/internal/kanban/task_store_workflow_node_runs.go
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_node_admin_test.go
-      - docs/plans/2026-12-15-mann-chain-failure-analysis.md
+      - docs/archive/plans/2026-12-15-mann-chain-failure-analysis.md
     tests:
       - server/internal/kanban/workflow_evidence_abs_path_test.go
       - server/internal/kanban/router_direct_stalled_settle_test.go
@@ -24742,7 +24740,7 @@ groups:
       本组实现了 A+B 组合：放开 startup_reconcile 限制让 Router 可自主决策，
       增强巡检自动检测 worker 活跃状态并恢复节点。
     files:
-      - docs/plans/2026-12-16-node-restore-permission.md
+      - docs/archive/plans/2026-12-16-node-restore-permission.md
       - server/internal/kanban/task_store_workflow_runtime.go
       - server/internal/kanban/task_store_workflow_events.go
       - server/internal/kanban/router_types.go
@@ -24822,7 +24820,7 @@ groups:
       - server/internal/kanban/workflow_node_park.go            # park 标记入库与恢复
       - server/internal/kanban/workflow_node_binding_timeout.go # 绑定超时看门狗与自动重排
       - server/internal/kanban/workflow_probe_backoff.go        # SQLITE_BUSY 指数退避
-      - docs/plans/2026-12-16-workflow-node-status-narrowing.md # 本组执行计划
+      - docs/archive/plans/2026-12-16-workflow-node-status-narrowing.md # 本组执行计划
     tests:
       - server/internal/kanban/workflow_node_park_test.go       # park 建/答/未答清单
     anchors:
@@ -24844,7 +24842,7 @@ groups:
       - server/internal/kanban/workflow_worker_queue.go         # 队列持久化与迁移
       - server/internal/kanban/workflow_worker_tools.go         # Worker 查看/投递/停启
       - server/app/workspace_build.go                           # terminator 按 root 装配
-      - docs/plans/2026-12-16-worker-lifecycle-binding.md       # 本组执行计划
+      - docs/archive/plans/2026-12-16-worker-lifecycle-binding.md       # 本组执行计划
     tests:
       - server/internal/kanban/workflow_node_terminator_test.go   # 收进程范围：只收专开会话
       - server/internal/kanban/workflow_worker_lifecycle_test.go  # 绑定唯一性、替换、队列迁移
@@ -24859,13 +24857,17 @@ groups:
     title: "Router 对下属 worker 的操作权：并行停住的节点可以同轮全部答复，unknown/cancelled 可 restore"
     kind: feature
     symptom: "P2 wave 4「三设备并行数据生成」：三条 lane 同时停在 waiting_user，Router 每轮只答复一条，另两条一直没人理；它自己把这个限制说成「系统规定」（「每轮只能答复一个等待中的节点」），并出现「之前对等待节点的答复被系统拦下」。同时 unknown/cancelled 节点在 actions 表里没有 restore_node，Router 明知工具存在也不敢用。"
-    why: "① **答复不占 execution 名额**：`validateRouterActions` 原先把 `answer_waiting_node` 计进 `executions`，第二条起撞「at most one execution action per turn」被整条决策 rejected。答复停住的节点是把既有节点推回 running，不是「另开一条执行」；并行 lane 是常态，不是异常，拦它等于强制 Router 每轮只能救一条。合上游后若退回单一 executions 计数，多 lane 场景会原样重现。互斥语义必须保留：`startsExecution = executions + answers`，与 complete_task / repoint_session 的互斥照旧走这个集合 —— 答复会起回合，所以它们仍然不能与「另开一条执行」同轮。② **restore_node 进 actions 表**：`validateRestoreAction` 本来就接受 unknown/cancelled，缺的只是 `briefNodeActions` 这张唯一口径表；表里不给，提示词就声明「不在表里 = 此刻不许做」，Router 再想用也会被自己的规则挡回。丢任何一条，Router 就重新变成只能旁观的角色。"
+    why: "① **答复不占 execution 名额**：`validateRouterActions` 原先把 `answer_waiting_node` 计进 `executions`，第二条起撞「at most one execution action per turn」被整条决策 rejected。答复停住的节点是把既有节点推回 running，不是「另开一条执行」；并行 lane 是常态，不是异常，拦它等于强制 Router 每轮只能救一条。合上游后若退回单一 executions 计数，多 lane 场景会原样重现。互斥语义必须保留：`startsExecution = executions + answers`，与 complete_task / repoint_session 的互斥照旧走这个集合 —— 答复会起回合，所以它们仍然不能与「另开一条执行」同轮。② **「有节点在跑就不许答复」三道闸全部撤掉**：工具层 `resolveAnswerTarget`、服务层 `AnswerWaitingWorkflowNode`、校验层 `validateRouterActions` 都做了全局 `running > 0` 一律拒。一条 lane 在跑、其余等答复是并行 lane 的常态，全局拒等于 Router 只能等全部停稳才能回话。目标节点自身的安全由候选筛选保证（只认 `run.NodeStates[node] == waiting_user` 的最新尝试，在跑的节点根本进不了候选），不靠全局计数。③ **restore_node 进 actions 表**：`validateRestoreAction` 本来就接受 unknown/cancelled，缺的只是 `briefNodeActions` 这张唯一口径表；表里不给，提示词就声明「不在表里 = 此刻不许做」，Router 再想用也会被自己的规则挡回。丢任何一条，Router 就重新变成只能旁观的角色。"
     files:
-      - server/internal/kanban/router_tools.go               # executions/answers 分账 + startsExecution 互斥口径
+      - server/internal/kanban/router_tools.go               # executions/answers 分账 + startsExecution 互斥口径 + 撤掉 running 闸
       - server/internal/kanban/router_brief_views.go         # briefNodeActions 补 restore_node
+      - server/internal/kanban/router_tools_answer.go        # 工具层：不再因别的 lane 在跑而拒
+      - server/internal/kanban/workflow_node_answer.go       # 服务层：同上
     tests:
-      - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；running 时仍拒；unknown/cancelled 给 restore_node
+      - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；别的 lane 在跑时仍可答；unknown/cancelled 给 restore_node
     anchors:
       - "server/internal/kanban/router_tools.go:startsExecution := executions + answers"
       - "server/internal/kanban/router_tools.go:answer_waiting_node cannot be combined with a new execution action"
       - "server/internal/kanban/router_brief_views.go:case NodeRunCancelled:"
+      - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
+      - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"

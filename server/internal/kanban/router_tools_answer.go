@@ -88,7 +88,6 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	// latest 按节点折叠：只保留该节点 attempt 最大的等待行。
 	latest := make(map[string]NodeRun)
 	order := make([]string, 0, len(run.Graph.Nodes))
-	running := 0
 	gate := false
 	for _, nr := range runs {
 		node, ok := workflowNodeByID(run.Graph, nr.NodeID)
@@ -96,8 +95,9 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 			continue
 		}
 		switch {
+		// 运行中的节点不是答复候选，也不参与候选计数。
 		case node.Kind == NodeKindAgent && nr.Status == NodeRunRunning:
-			running++
+			continue
 		case nr.Status != NodeRunWaitingUser:
 			continue
 		// 历史行会永久停在 waiting_user；只有 Run 投影仍是 waiting_user 的节点
@@ -115,9 +115,10 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 			}
 		}
 	}
-	if running > 0 {
-		return answerTarget{}, fmt.Errorf("无法答复：当前还有 %d 个 Agent 节点正在执行；先等这一轮结束，再决定是投递还是答复", running)
-	}
+	// 别的 lane 在跑不再挡答复：三条并行 lane 里「一条在跑、两条等答复」是常态，
+	// 全局 running>0 一律拒等于让 Router 只能等全部停稳才能回话，回不去。
+	// 目标节点自己在 running 时上面那条 case 已经把它排除出候选了，不会答复到
+	// 一个正在跑的节点上。
 	if gate {
 		return answerTarget{}, fmt.Errorf("无法答复：当前工作流正在等待你审批，普通留言不能替代批准/驳回")
 	}

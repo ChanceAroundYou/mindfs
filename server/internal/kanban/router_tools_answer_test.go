@@ -57,7 +57,8 @@ func seedBlockedAttempt(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID
 	return nr
 }
 
-func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) error {	t.Helper()
+func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) error {
+	t.Helper()
 	var spec *RouterToolSpec
 	for _, candidate := range env.tools() {
 		if candidate.Name == "router_answer_waiting_node" {
@@ -127,17 +128,24 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 		}
 	})
 
-	t.Run("running_node_blocks_answering", func(t *testing.T) {
+	// 一条 lane 在跑、另一条等答复，是并行 lane 的常态。全局 running>0 一律拒
+	// 曾让 Router 只能等全部停稳才能回话（现场：P2 wave 4 三设备并行）。现在
+	// 答复照常绑定那条 waiting 的节点，在跑的节点不被打扰。
+	t.Run("running_lane_does_not_block_answering_another", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-busy", "run-answer-busy", workflowCommentTestGraph)
-		seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		blocked := seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
 		startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
-		err := answerToolHandler(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})})("")
-		if err == nil || !strings.Contains(err.Error(), "正在执行") {
-			t.Fatalf("err = %v, want the busy rejection", err)
+		env := &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})}
+		if err := answerToolHandler(t, env)("build"); err != nil {
+			t.Fatalf("answering the waiting node while another lane runs: %v", err)
+		}
+		actions := env.collector.snapshot()
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != blocked.ID {
+			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
 		}
 	})
 
