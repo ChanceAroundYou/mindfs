@@ -1,6 +1,6 @@
 # Scope 组号治理：脚本申请、门禁拦截、撞号裁决
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 > Scope IDs: G-QD（claimed 2026-11-23T07:24Z）
 

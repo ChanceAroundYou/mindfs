@@ -1,6 +1,6 @@
 # Super agent R0/R1：工头闭环设计
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 日期：2026-11-18。方向与执行授权来自当前用户请求；具体接口与默认值为本计划提出的工程决策。
 

@@ -16,7 +16,7 @@ import (
 )
 
 // 跨节点 session 子命令（M2 Task 8，CUSTOM(G-WN)）。契约锁定见
-// docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md §2.5/§5.2：
+// docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md §2.5/§5.2：
 // CLI 只是 /local/api/agent/sessions 网关的薄客户端；sender 信封由网关注入，
 // CLI 只声明 reply_mode。--wait 用 20s 分片轮询适配 relay 30s 响应超时。
 

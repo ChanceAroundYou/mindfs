@@ -1,6 +1,6 @@
 # Milestone M2（跨节点 Agent 互相对话）锁定接口契约
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 > 所属计划：[2026-12-06-meta-harness-cli-and-governance.md](2026-12-06-meta-harness-cli-and-governance.md)（Milestone 2 / KT-2，Task 5–8）  
 > 设计规范：[2026-12-06-meta-harness-cli-and-governance-design.md](../specs/2026-12-06-meta-harness-cli-and-governance-design.md)（§5.4 / §5.5）  

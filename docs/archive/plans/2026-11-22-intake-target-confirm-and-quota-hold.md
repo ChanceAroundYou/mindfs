@@ -1,6 +1,6 @@
 # 配额挂起收口 · 飞书显式目标确认 · 跨 harness 一致性订正
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 Plan 2026-11-22。三件互不依赖的工作，按 A1 → 飞书 → B3 的顺序逐件交付，
 交付到 **代码 + 测试 + 本地提交**：不部署、不重启任何节点、不 push、不发版。

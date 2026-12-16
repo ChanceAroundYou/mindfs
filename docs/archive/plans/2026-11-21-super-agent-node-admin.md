@@ -1,6 +1,6 @@
 # Super agent 升级：节点级管理员 + 自设计工作流
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 Plan 2026-11-21。上一轮（G-NQ 主动监管 S0–S4）之后，用户裁定 super agent 的下一步：
 把「主动监管、验收返工、故障恢复」做完整，再把 Router 提升到节点级管理员，最后让它

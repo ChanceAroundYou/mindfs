@@ -1,6 +1,6 @@
 # 工作流节点间传递 {previous_output} + 节点级 Plan 模式 + 手机草稿抽屉
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 - 日期：2026-11-20
 - 授权：用户直接提出四项需求（「移动端也可以修改工作流」「请把工作流列表做成浮动的左侧栏…隐藏右侧的滚动条…第一个模块是干嘛的？是不是浪费了…应该有一个 plan mode 的开关」「1. 去掉 input 节点+增加完整的 {previous_output} 功能 2. a」）

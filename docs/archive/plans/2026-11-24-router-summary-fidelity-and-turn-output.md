@@ -1,6 +1,6 @@
 # Router 总结可信化与回合输出收口
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 > Scope IDs: G-RI / G-RJ / G-RK（claimed 2026-11-24T18:54Z）
 > 合回 main 前撞号避让：原 G-RE / G-RF / G-RG 已被 Edge Relay 占用（`05c6e905` 裁决），

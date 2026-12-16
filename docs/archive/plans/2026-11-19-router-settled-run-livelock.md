@@ -1,6 +1,6 @@
 # Router 收尾死锁：已结算的 Run 不再算「活动执行」（router-settled-run-livelock）
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 - 日期：2026-11-19
 - 状态：已提交（`a152553b` + `6e64b0d0`，登记 `3ff944f9`）；已随 `v0.5.5-1121-31-g9e29cdd2` 部署四端（2026-11-20），本机 system 单元待用户重启

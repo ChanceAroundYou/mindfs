@@ -1,6 +1,6 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> **ARCHIVED — 历史执行记录**：本文只作执行/设计证据，不是当前指令或状态来源。Active 计划由 `docs/plans/` 目录内容决定，完成台账见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md)。
 
 - 日期：2026-11-29
 - 状态：已完成（Task 0–11 实现与门禁；Task 11 提交 `55a2be74`；未 push、未部署、未重启）
