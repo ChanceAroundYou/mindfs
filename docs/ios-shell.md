@@ -40,7 +40,7 @@ Team ID 是你 Apple ID 的 10 位编号（Xcode → Settings → Accounts → P
    或 `--open` 打开工程后连上 iPad 手点 Run。
 3. 第一次要在 iPad 里信任证书：设置 → 通用 → VPN 与设备管理 → 你的开发者项 → 信任。
 
-### 路 2：Windows 上 Sideloadly 装自签 ipa（pc-win 可用）
+### 路 2：Windows 上 Sideloadly 装自签 ipa（pc / hasee 可用）
 
 1. Mac 上照路 1 出 `.ipa`（产物在 `dist/`）。
 2. 把 ipa 拷到 Windows，用 [Sideloadly](https://sideloadly.com/) 选这个 ipa

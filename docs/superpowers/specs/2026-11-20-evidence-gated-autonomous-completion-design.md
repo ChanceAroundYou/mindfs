@@ -1,10 +1,12 @@
 # 证据门 + 自动补做：让任务可以从头做到尾
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 - 日期：2026-11-20（v2，含 builder check 后的修订与两项用户裁定）
 - 状态：设计待批准
-- 相关：[Router 主动监管](../plans/2026-11-20-router-supervision-and-review-fixes.md)、
-  [任务路由 P1](../plans/2026-11-14-task-router-super-agent.md)、
-  [对话式任务](../plans/2026-11-12-conversation-driven-task-implementation.md)
+- 相关：[Router 主动监管](../../archive/superpowers/plans/2026-11-20-router-supervision-and-review-fixes.md)、
+  [任务路由 P1](../../plans/2026-11-14-task-router-super-agent.md)、
+  [对话式任务](../../archive/superpowers/plans/2026-11-12-conversation-driven-task-implementation.md)
 
 ## 1. 意图
 

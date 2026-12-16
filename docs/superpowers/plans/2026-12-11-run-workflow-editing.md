@@ -1,5 +1,7 @@
 # 运行中 Workflow 未触发节点编辑（Router + 用户）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-XZ / G-YA / G-YB / G-YC（claimed 2026-12-10T16:34Z）
 
 ## 目标

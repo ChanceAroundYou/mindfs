@@ -6,7 +6,11 @@ package kanban
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
+
+// routerEventBriefUserMessageTrimLimit 是 brief 超 24 KiB 时原始留言正文的收缩目标。
+const routerEventBriefUserMessageTrimLimit = 2000
 
 // capSituationBrief 按「先砍 workflows，再砍 recent_activities，再砍 excerpt」
 // 的顺序把 brief 压到上限内。24KB 是硬上限，宁可少信息也不撑爆上下文。
@@ -31,11 +35,11 @@ func capSituationBrief(brief *SituationBrief) *SituationBrief {
 	for len(brief.RecentActivities) > 0 && briefSize(brief) > routerBriefMaxBytes {
 		brief.RecentActivities = brief.RecentActivities[1:]
 	}
-	for _, activity := range brief.RecentActivities {
+	for i := range brief.RecentActivities {
 		if briefSize(brief) <= routerBriefMaxBytes {
 			break
 		}
-		activity.BodyExcerpt = truncateRouterText(activity.BodyExcerpt, 200)
+		brief.RecentActivities[i].BodyExcerpt = truncateRouterText(brief.RecentActivities[i].BodyExcerpt, 200)
 	}
 	// 节点卡片在活动之后、用人话的其它段之前压：先缩摘要，再缩条数（省略数
 	// 记进 node_cards_truncated，读的人要知道有几张没看见）。
@@ -48,9 +52,10 @@ func capSituationBrief(brief *SituationBrief) *SituationBrief {
 	trimRouterCompletion(brief)
 	trimRouterEventExcerpts(brief)
 	if brief.Trigger.UserMessage != nil && briefSize(brief) > routerBriefMaxBytes {
-		brief.Trigger.UserMessage.Body = truncateRouterText(brief.Trigger.UserMessage.Body, routerEventBriefUserMessageLimit)
+		brief.Trigger.UserMessage.Body = truncateRouterText(brief.Trigger.UserMessage.Body, routerEventBriefUserMessageTrimLimit)
 	}
 	trimRouterEventUnverified(brief)
+	trimRouterEventExcerpt(brief)
 	// 节点会话进度是可丢弃级：前面都压完还超上限，先摘进度（带在途工具的
 	// 节点排最后摘——长跑可见性正是这批信息最值钱的场景）。
 	detachNodeProgress(brief)
@@ -142,6 +147,72 @@ func trimRouterEventUnverified(brief *SituationBrief) bool {
 		fmt.Sprintf("… and %d more unverified items", len(items)-(routerEventBriefKeptUnverifd-1)))
 	brief.Evidence.Truncated = true
 	return true
+}
+
+// trimRouterEventExcerpt 是最后一级退让：其它段都压过仍超 24 KiB 时，把事件摘录
+// 在末尾逐次对半截断并置 ExcerptTruncated=true，让 Router 知道要读会话全文。
+func trimRouterEventExcerpt(brief *SituationBrief) bool {
+	if brief == nil || brief.Event == nil || brief.Event.Excerpt == "" ||
+		briefSize(brief) <= routerBriefMaxBytes {
+		return false
+	}
+	runes := []rune(brief.Event.Excerpt)
+	for len(runes) > 0 && briefSize(brief) > routerBriefMaxBytes {
+		runes = runes[:len(runes)/2]
+		if len(runes) == 0 {
+			brief.Event.Excerpt = ""
+			break
+		}
+		brief.Event.Excerpt = string(runes) + "…"
+	}
+	brief.Event.ExcerptTruncated = true
+	return true
+}
+
+// truncateRouterRunes 按字符数截断（中文按字计，而不是按 UTF-8 字节），末尾补 "…"。
+func truncateRouterRunes(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	if limit <= 0 {
+		return text
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	if limit == 1 {
+		return "…"
+	}
+	return string(runes[:limit-1]) + "…"
+}
+
+// truncateRouterRunesAndBytes 同时受字符数与 UTF-8 字节数约束；截断时只在末尾
+// 补 "…" 并返回 true，绝不在中间挖空或插入省略标记。
+func truncateRouterRunesAndBytes(text string, maxRunes, maxBytes int) (string, bool) {
+	trimmed := strings.TrimSpace(text)
+	runes := []rune(trimmed)
+	if (maxRunes <= 0 || len(runes) <= maxRunes) && (maxBytes <= 0 || len(trimmed) <= maxBytes) {
+		return trimmed, false
+	}
+	if maxRunes > 0 && len(runes) > maxRunes-1 {
+		runes = runes[:maxRunes-1]
+	}
+	if maxBytes > 0 {
+		limit := maxBytes - len("…")
+		if limit < 0 {
+			limit = 0
+		}
+		total, end := 0, 0
+		for i, r := range runes {
+			n := len(string(r))
+			if total+n > limit {
+				break
+			}
+			total += n
+			end = i + 1
+		}
+		runes = runes[:end]
+	}
+	return string(runes) + "…", true
 }
 
 func briefSize(brief *SituationBrief) int {

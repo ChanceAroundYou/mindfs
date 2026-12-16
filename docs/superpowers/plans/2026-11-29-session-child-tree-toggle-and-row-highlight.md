@@ -1,5 +1,7 @@
 # 子会话树收展与整行选中（2026-11-29）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-SP（claimed 2026-11-29T01:36Z）
 
 > 本轮只改 Web 层，不动后端与数据结构。目标是把 G-JI 之后仍残留的收展行为收敛成一个明确、可预测的控件。

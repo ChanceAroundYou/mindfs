@@ -1,5 +1,7 @@
 # MindFS task/workflow 设计与交互优化 handoff 核实报告（第二份，完整版）
 
+> **ARCHIVED — 历史记录**：本文是一次性核实/进度记录，保留作证据，不再作为当前指令或状态来源；归档约定见 [docs/archive/README.md](docs/archive/README.md)。
+
 > 基线 HEAD `6659c39d`，只读调查，未改代码。与前报告 `HANDOFF_ANALYSIS.md` 同口径：
 > 属实/部分属实/不属实/无法核实，证据文件:行号，根因、影响、最小/彻底修复、验收。
 > 说明：三路子代理（第3节、第4#5节、第1#6#7#8增量）均已回传并入本版；

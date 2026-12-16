@@ -1,5 +1,7 @@
 # 边缘客户端的本机识别：同 instanceId 的 worker 行不算 self
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-UG（claimed 2026-12-01T10:00Z）
 
 > 状态：已实现（2026-12-01）。只本地提交，未 push、未部署、未重启任何节点。

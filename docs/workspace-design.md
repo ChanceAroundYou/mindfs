@@ -3,6 +3,11 @@
 > 状态：**已实现**（2026-09，分支 `task-8`）
 > 配套契约：[`main-view-switching-design.md`](./main-view-switching-design.md) —— 本文**不改**那边的
 > R1–R10，只改 `workspace` 档位内部长什么样。
+>
+> **术语提醒**：本文写作时看板还有「阶段 / 模板」概念（下文第 4、6 节的 `stage`、「阶段名按列给」、
+> 「选项目 + 选模板」）。该概念已在 2026-11 删除，看板任务改为对话模型，见
+> [`migration/stages-to-conversation.md`](./migration/stages-to-conversation.md)；
+> `TaskCardRows.tsx` 与 `shared/taskTypes.ts` 里已无 `stage` 符号。组件与测试路径仍然有效。
 
 ## 一、为什么重做
 

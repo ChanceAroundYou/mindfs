@@ -1,5 +1,7 @@
 # Claude 会话初始化卡死：一批任务同时卡在 waiting_user
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-SH（claimed 2026-11-27T12:57Z）
 
 ## 现场证据（2026-11-27，只读）

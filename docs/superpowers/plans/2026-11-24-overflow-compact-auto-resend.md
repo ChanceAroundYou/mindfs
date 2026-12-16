@@ -1,5 +1,7 @@
 # 上下文溢出压缩成功后的自动重发（复用原回合，有界一次）
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-QT（claimed 2026-11-24T06:47Z）
 
 > Plan 2026-11-24。原定只本地提交；2026-11-24 用户授权「全设备部署 push 发布，本地我随后自己重启」后，已随四端 `v0.5.5-1400-25-g74ceff29` 部署并随 `v0.5.5-1500` 发布（本机重启由用户执行）。

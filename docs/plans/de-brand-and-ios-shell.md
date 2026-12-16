@@ -56,7 +56,7 @@ message:         Auto update is unavailable because the release verification pub
 - 重写 `README.md` / `README.zh.md`：删「官网 relay.a9gent.com、Discord、Twitter、微信群、竞品对比报告」；删 `### Enable Remote Access (Optional)`（让你登录 a9gent.com 绑定的那节）与 `## wechat-group`；安装命令改指向我们仓库；`### Access Modes` 只留 Local / 私有网络。
 - 删除：`docs/remote-vibe-project-comparison.md`、`docs/remote-vibe-project-comparison.pdf`、`docs/images/mindfs-wechat-group.webp`（删前核对无其它引用）。
 - `agents.json` 删死键 `tokenStationURL`（连同 Go 侧读取字段，若 `agent/config.go` 仍解析它）。
-- `design/json-render-quick-start.md`：**决定保留**（与本文最初的计划相反）。判据：`@json-render/core|react|shadcn` 是 `web/package.json` 的活依赖、被 `web/src/renderer/registry.tsx` 懒加载使用，文件里也没有任何 a9gent 字样 —— 删这份文档不会删依赖，只会让渲染层失去说明。守卫测试扫的是 `a9gent` 字面量，它不命中，所以不构成痕迹。
+- `docs/reference/json-render-quick-start.md`：**决定保留**（与本文最初的计划相反）。判据：`@json-render/core|react|shadcn` 是 `web/package.json` 的活依赖、被 `web/src/renderer/registry.tsx` 懒加载使用，文件里也没有任何 a9gent 字样 —— 删这份文档不会删依赖，只会让渲染层失去说明。守卫测试扫的是 `a9gent` 字面量，它不命中，所以不构成痕迹。
 - 顺带清掉 `server/internal/agent/config_load_test.go` 夹具里残留的 `tokenStationURL`（键已删、夹具只是没跟上）。
 - 顺带核一遍 i18n 死键（`upstream-removals.test.mjs:154` 那类「入口删了、文案还在」）。
 

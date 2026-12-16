@@ -1,5 +1,7 @@
 # MindFS 任务/工作流派发与交互优化 handoff 核实报告（2026-12-15）
 
+> **ARCHIVED — 历史记录**：本文是一次性核实/进度记录，保留作证据，不再作为当前指令或状态来源；归档约定见 [docs/archive/README.md](docs/archive/README.md)。
+
 > Scope IDs: G-ZS / G-ZT / G-ZU / G-ZV / G-ZW（claimed 2026-12-15T23:16Z）
 
 > 范围与方法：只读调查，未改任何代码。基线 HEAD `6659c39d`（`feat(kanban): G-ZL`）。

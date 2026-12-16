@@ -1,5 +1,7 @@
 # Router 结算总结 + 提问卡位置 + 结算失败补偿
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 Plan 2026-11-21。用户报告三件事（`/refine`）：
 
 > 1. #99 worktree 汇报太长了没有总结

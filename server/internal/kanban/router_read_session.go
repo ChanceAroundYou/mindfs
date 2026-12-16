@@ -96,32 +96,36 @@ func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name: "router_read_session",
 		Description: "只读：读本任务某个会话的文本。默认只给最后一段文本，用 offset 往前翻" +
-			"（offset=1 是倒数第二段），limit 最多 5 段。只能读本任务的会话；不返回工具调用与推理内容。",
+			"（offset=1 是倒数第二段），limit 最多 5 段。单块超过 8000 字节会在末尾截断并返回" +
+			" next_char_offset 与 truncated=true；续读同一块用同一 offset + char_offset=next_char_offset" +
+			"（此时只返回这一块）。只能读本任务的会话；不返回工具调用与推理内容。",
 		Class: RouterToolRead,
 		InputSchema: objectSchema(map[string]any{
 			"session_key": map[string]any{"type": "string", "description": "可选；缺省用本任务最近一次节点执行的会话"},
 			"offset":      map[string]any{"type": "integer", "minimum": 0, "description": "从最新一段往前数几段，默认 0"},
 			"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": routerReadSessionMaxLimit},
+			"char_offset": map[string]any{"type": "integer", "minimum": 0, "description": "块内字符偏移；续读被截断的长块时设为上次返回的 next_char_offset，配合 offset 使用"},
 		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				SessionKey string `json:"session_key"`
 				Offset     int    `json:"offset"`
 				Limit      int    `json:"limit"`
+				CharOffset int    `json:"char_offset"`
 			}
 			if len(raw) > 0 {
 				if err := json.Unmarshal(raw, &args); err != nil {
 					return "", fmt.Errorf("invalid arguments: %w", err)
 				}
 			}
-			return e.readSession(ctx, strings.TrimSpace(args.SessionKey), args.Offset, args.Limit)
+			return e.readSession(ctx, strings.TrimSpace(args.SessionKey), args.Offset, args.Limit, args.CharOffset)
 		},
 	}
 }
 
 // readSession 读会话最近的文本块。offset 从最新一段往前数，返回按从新到旧排列，
 // 每块带上自己的 offset —— 模型据此继续往前翻。
-func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offset, limit int) (string, error) {
+func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offset, limit, charOffset int) (string, error) {
 	if e.transcripts == nil {
 		return "", errors.New("session reader not configured")
 	}
@@ -164,16 +168,40 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 	if limit > routerReadSessionMaxLimit {
 		limit = routerReadSessionMaxLimit
 	}
+	if charOffset < 0 {
+		charOffset = 0
+	}
 	payload := make([]map[string]any, 0, limit)
 	total := 0
 	for back := offset; back < len(texts) && len(payload) < limit; back++ {
 		index := len(texts) - 1 - back
-		text := truncateRouterText(texts[index], routerReadSessionBlockMaxBytes)
+		full := texts[index]
+		totalChars := len([]rune(full))
+		start := 0
+		if back == offset && charOffset > 0 {
+			if charOffset > totalChars {
+				return "", fmt.Errorf("char_offset %d out of range for block offset=%d (total_chars=%d)", charOffset, back, totalChars)
+			}
+			start = charOffset
+		}
+		text, next, truncated := sliceRouterRunesWithinBytes(full, start, routerReadSessionBlockMaxBytes)
 		if len(payload) > 0 && total+len(text) > routerReadSessionTotalMaxBytes {
 			break
 		}
-		payload = append(payload, map[string]any{"offset": back, "text": text})
+		entry := map[string]any{
+			"offset":      back,
+			"text":        text,
+			"truncated":   truncated,
+			"total_chars": totalChars,
+		}
+		if truncated {
+			entry["next_char_offset"] = next
+		}
+		payload = append(payload, entry)
 		total += len(text)
+		if charOffset > 0 {
+			break
+		}
 	}
 	raw, err := json.Marshal(map[string]any{
 		"session_key": sessionKey,
@@ -191,6 +219,41 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 	return string(raw), nil
 }
 
+// sliceRouterRunesWithinBytes 从 start 字符起取出一段不超过 maxBytes 字节的文本，
+// 返回文本、下一段的起始字符偏移、以及尾部是否被截断（截断时末尾补 "…"）。
+func sliceRouterRunesWithinBytes(text string, start, maxBytes int) (string, int, bool) {
+	runes := []rune(text)
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(runes) {
+		return "", start, false
+	}
+	if maxBytes <= 0 {
+		maxBytes = routerReadSessionBlockMaxBytes
+	}
+	limit := maxBytes - len("…")
+	if limit < 0 {
+		limit = 0
+	}
+	total, end := 0, start
+	for end < len(runes) {
+		n := len(string(runes[end]))
+		if total+n > limit {
+			break
+		}
+		total += n
+		end++
+	}
+	if end >= len(runes) {
+		return string(runes[start:]), end, false
+	}
+	if end == start {
+		end = start + 1
+	}
+	return string(runes[start:end]) + "…", end, true
+}
+
 // routerSessionProgress 是 Router 的进展视图：有工具调用/有输出才算「在推进」。
 // 读取失败会带 error，不能伪装成「没有进展」。
 // Calls 是最近若干次工具调用的摘要（名称+状态+路径），无最终回复时 Router
@@ -199,7 +262,7 @@ type routerSessionProgress struct {
 	ToolCalls    int      `json:"tool_calls"`
 	Calls        []string `json:"calls,omitempty"`
 	LatestTitle  string   `json:"latest_title,omitempty"`
-	LastOutputAt string `json:"last_output_at,omitempty"`
+	LastOutputAt string   `json:"last_output_at,omitempty"`
 	HasProgress  bool     `json:"has_progress"`
 	Error        string   `json:"error,omitempty"`
 }

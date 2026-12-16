@@ -78,7 +78,7 @@ func briefActivities(items []*TaskActivity, triggerUserActivityID string) []Rout
 			Role:        item.Role,
 			Purpose:     item.Purpose,
 			Status:      item.Status,
-			BodyExcerpt: truncateRouterText(item.Body, routerBriefActivityExcerpt),
+			BodyExcerpt: truncateRouterRunes(item.Body, routerBriefActivityExcerptRunes),
 			At:          item.CreatedAt.UTC().Format(rfc3339),
 		})
 	}

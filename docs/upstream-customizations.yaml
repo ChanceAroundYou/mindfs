@@ -37,6 +37,8 @@ groups:
       - docs/upstream-customizations.yaml
       - .claude/rules/
       - docs/superpowers/
+      - docs/archive/
+      - docs/reference/
       - docs/features/
       - docs/research/raven-aionui-mindfs.md
       - CHANGELOG.md
@@ -7254,7 +7256,7 @@ groups:
     kind: fix
     symptom: "四个节点的「检查更新」显示可更新到 v0.5.9 —— 那是上游 a9gent/mindfs 的 release，带 relay 远程模式与端到端加密（我们 2026-10-08 已整体删掉），界面上的「更新」一次点击就能把上游二进制装进生产；挡住自动安装的只有「release 校验公钥未配置」这一条意外状态，不是设计。安卓壳的更新提示同时永远说「已是最新」：装着 v0.5.5-1115 的机器看不到 v0.5.5-1116 存在（版本比较把 tag 尾号截掉了）。README 还替上游拉人：官网 relay.a9gent.com、Discord、微信群二维码、竞品对比报告、友情链接、「登录 a9gent.com 完成绑定」那一整节。仓库里另外躺着一套没人构建的鸿蒙 ArkTS 壳（23 个文件）和它的 make build-harmony / npm run build:harmony 接线。"
     why: "2026-11-07 用户拍板：抹掉本项目里所有 agent9 痕迹，只留自己做的东西，同时保留 upstream remote 与本清单（以后还要合上游修复）。三件事各自都有「删一半」的坏形态，所以必须成套：① 通道身份 —— 仓库名原本散在 server/app 两处 NewService、Makefile、两个签名脚本、install.sh|ps1、前端壳共 7 处，只改一处等于线上照旧；因此身份收敛成 internal/deploy.ReleaseRepo 一个常量，其余全部派生，并由测试钉「两处 NewService 都走常量」。② 版本语义 —— Go 比较器、gradle 的 versionCode、前端更新提示三处各有一份实现且都把构建号当噪音；旧 gradle 公式给 build 只留 10^3，四位构建号溢出进 patch 槽（0.5.5-1115 算出 506116、0.5.6 只有 506001，安装器会把 0.5.6 判成更旧、拒绝安装）。三处现在共用同一条分段宽度公式，越界直接不算数（TS 返 0、gradle fail）。③ 鸿蒙壳 —— 上游的壳，前端为它保留了 harmony 平台身份、第二个桥对象 MindFSHarmony、.hap 包名与 HarmonyOS 标签；删目录不删接线就是「壳没了、代码还当它在」。顺带清掉只服务鸿蒙注入脚本的安卓 relay 桥（MindFSLauncherNodeSync / storeRelayNodes / KEY_PENDING_RELAY_NODES）与 agents.json 里没人读的 tokenStationURL。"
-    boundary: "不删 upstream remote、不改本清单与 check-upstream（用户明确保留血缘）；不改自动更新的触发方式（只有用户点「更新」或 CLI InstallLatest 才装，10 分钟检查器只置状态）；不给 REST/WS 补鉴权（多账户是配置档不是安全边界）；cli/cmd/autostart_unix.go 与 scripts/install.sh 保留 com.a9gent.mindfs 旧标签的**清理**路径（存量 macOS 安装的残留，清掉它才是本意）；design/json-render-quick-start.md 刻意保留 —— @json-render/core|react|shadcn 是 web/src/renderer/registry.tsx 的活依赖，删文档不会删依赖；iOS 壳不在本组（自有壳、独立互斥边界）。"
+    boundary: "不删 upstream remote、不改本清单与 check-upstream（用户明确保留血缘）；不改自动更新的触发方式（只有用户点「更新」或 CLI InstallLatest 才装，10 分钟检查器只置状态）；不给 REST/WS 补鉴权（多账户是配置档不是安全边界）；cli/cmd/autostart_unix.go 与 scripts/install.sh 保留 com.a9gent.mindfs 旧标签的**清理**路径（存量 macOS 安装的残留，清掉它才是本意）；docs/reference/json-render-quick-start.md 刻意保留 —— @json-render/core|react|shadcn 是 web/src/renderer/registry.tsx 的活依赖，删文档不会删依赖；iOS 壳不在本组（自有壳、独立互斥边界）。"
     files:
       - internal/deploy/
       - server/app/server.go
@@ -10125,7 +10127,7 @@ groups:
       - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog(ctx context.Context) bool {'
       - 'server/internal/kanban/router_brief.go:routerBriefTriggerBodyLimit = 8000'
       - 'server/internal/kanban/router_brief.go:Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
-      - 'server/internal/kanban/router_brief_views.go:BodyExcerpt: truncateRouterText(item.Body, routerBriefActivityExcerpt),'
+      - 'server/internal/kanban/router_brief_views.go:BodyExcerpt: truncateRouterRunes(item.Body, routerBriefActivityExcerptRunes),'
       - 'server/internal/kanban/task_store.go:DELETE FROM workflow_run_events WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)'
       - 'server/internal/kanban/task_store.go:"task_activities",'
       - 'server/internal/kanban/router_service_recovery.go:[router] fallback task=%s decision=%s latency_ms=%d route_mode=%v cause=%s'
@@ -13135,7 +13137,7 @@ groups:
       - 'server/internal/kanban/task_store_session_lookup.go:func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (string, error) {'
       - 'server/internal/kanban/router_event_types.go:RouterEventTurnSettled RouterEventKind = "turn_settled"'
       - 'server/internal/kanban/router_event_store.go:if ev.RunID == "" && !routerEventAllowsEmptyRun(ev.Kind) {'
-      - 'server/internal/kanban/router_event_brief.go:Excerpt string `json:"excerpt,omitempty"`'
+      - 'server/internal/kanban/router_event_brief.go:Excerpt          string `json:"excerpt,omitempty"`'
       - 'server/internal/kanban/router_event_brief.go:attachRouterEventEvidence(ctx, store, evidence, event)'
       - 'server/internal/kanban/router_coordinate.go:kind = RouterTriggerTurnSettled'
       - 'server/internal/kanban/router_coordinate.go:triggerRef = strings.TrimSpace(ev.TurnID)'
@@ -13891,7 +13893,7 @@ groups:
     why: |
       必须保留（P0 只钉基线，不改产品行为）：
       ① `control_plane_isolation_test.go` 把「两份 configDir 各自为政」写成可执行事实。
-      离线优先方案（见 docs/superpowers/specs/2026-11-21-offline-first-local-control-plane-design.md）
+      离线优先方案（见 docs/archive/superpowers/specs/2026-11-21-offline-first-local-control-plane-design.md）
       之后仍然成立：同步是显式通道，不是把两份状态合成同一份文件。若哪天用例红了，说明
       有人把主节点/边缘的存储合并了，那会直接破坏边界。
       ② 构造顺序是契约：B 必须在 A 写完**之后**再构造。auth / nodes 的 Store 有内存缓存，
@@ -15489,7 +15491,7 @@ groups:
       - web/tests/task-router-question-card.test.mjs
     anchors:
       - 'server/internal/kanban/activity_route_apply.go:if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {'
-      - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 1000'
+      - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 4000'
       - 'server/internal/kanban/activity_route_apply.go:"type": ActivityTypeQuestion, "payload_json": payloadJSON,'
       - 'server/internal/kanban/activity_router_questions.go:const routerQuestionSource = "router"'
       - 'server/internal/kanban/activity_router_questions.go:func (s *ActivityService) AnswerQuestionCard('
@@ -16543,6 +16545,22 @@ groups:
       - server/internal/kanban/service_activity_output_text.go
       - server/internal/kanban/service_turn_settled.go
       - server/internal/kanban/turn_settled_excerpt_test.go
+      - server/internal/kanban/router_event_brief.go
+      - server/internal/kanban/router_event_types.go
+      - server/internal/kanban/router_brief.go
+      - server/internal/kanban/router_brief_views.go
+      - server/internal/kanban/router_brief_cap.go
+      - server/internal/kanban/router_read_session.go
+      - server/internal/kanban/router_read_session_test.go
+      - server/internal/kanban/router_brief_trigger_body_test.go
+      - server/internal/kanban/router_progress_observability_test.go
+      - server/internal/kanban/router_full_excerpt_test.go
+      - server/internal/api/appcontext_task_flags.go
+      - server/internal/api/stream_hub_pending.go
+      - server/internal/api/stream_hub_replay.go
+      - server/internal/api/stream_hub_types.go
+      - server/internal/api/stream_hub_turn_excerpt.go
+      - server/internal/api/stream_hub_turn_excerpt_test.go
       - server/internal/kanban/summary_change.go
       - server/internal/kanban/inspection_dedupe.go
       - server/internal/kanban/activity_inspection_dedupe.go
@@ -16559,8 +16577,15 @@ groups:
     tests:
       # TestCutAtSentenceNeverStopsMidAddress / KeepsCJKFullStopBoundary / FallsBackToParagraphBreak / DoesNotSplitStructuralBlock / StoredSummaryLimitIsOneThousandRunes → 钉住 S3 的四条边界与 1000 字上限；换回硬截时前两条打红。
       - server/internal/kanban/turn_summary_boundary_test.go
-      # TestTurnSettledExcerptKeepsHeadAndTail / CarriesDecisionItemsBeyondLegacyLimit → 钉住 S6 头尾都在、中间有省略标记、中段要点行保留；删掉尾段或 kept 行时两条都红。
+      # TestTurnSettledExcerptKeepsLongReplyIntact / TruncatesAtEndWhenOverLimit / TestBriefActivityExcerptKeepsLongChineseBody / TestCapSituationBriefTrimsEventExcerptAtEnd → 钉住 S6 完整保留、超限只从末尾截断并置 excerpt_truncated、activity 摘录按字符放宽、brief 硬顶不破。
       - server/internal/kanban/turn_settled_excerpt_test.go
+      # TestPendingSnapshotKeepsFullTurnExcerpt / ResetsTurnExcerptAfterAuxiliaryEvent → 钉住 api 层 TurnExcerpt 与通知 Summary 分离、逐片累积且遇辅助事件重置。
+      - server/internal/api/stream_hub_turn_excerpt_test.go
+      # TestRouterReadSessionCharOffsetContinuesLongBlock → 钉住超长单块可用 char_offset 完整续读。
+      - server/internal/kanban/router_read_session_test.go
+      # TestSituationBrief_RecentActivityExcerptStaysCapped → 钉住 activity 摘录按 2000 字符上限截断。
+      - server/internal/kanban/router_brief_trigger_body_test.go
+      - server/internal/kanban/router_full_excerpt_test.go
       # TestTurnSettledRepeatedSummaryDoesNotOverwriteCard（零工具系统回合降级 / 跑过工具照写 / 用户刚说过话照写 / 作答后照写）与 TestTurnSettledDifferentSummaryStillWritesCard → 钉住 S4 四条判据同时成立才降级、不相干的总结照常写卡片。
       - server/internal/kanban/route_say_repetition_test.go
       # TestInspectionDuplicateSayIsHidden / TestInspectionDedupeFingerprintAndWindow / TestInspectionSilentTurnIsAccepted → 钉住 S5 的 hidden 落地、指纹与 30 分钟窗口、巡检回合 silent 放行。
@@ -16571,8 +16596,12 @@ groups:
       - 'server/internal/kanban/turn_summary.go:func cutAtSentence(text string, limit int) string {'
       - 'server/internal/kanban/turn_summary.go:func isSentenceEnd(runes []rune, i int) bool {'
       - 'server/internal/kanban/service_activity_output_text.go:const maxStoredSummaryRunes = 1000'
-      - 'server/internal/kanban/service_turn_settled.go:func headTailExcerpt(text string, limit int) string {'
-      - 'server/internal/kanban/service_turn_settled.go:const headTailStructuralRunes = 200'
+      - 'server/internal/kanban/service_turn_settled.go:const routerSettlementExcerptRunes = 4000'
+      - 'server/internal/kanban/service_turn_settled.go:func fitTurnSettledPayload(payload map[string]any, excerpt string, raw []byte) (string, []byte, error) {'
+      - 'server/internal/kanban/router_brief_cap.go:func trimRouterEventExcerpt(brief *SituationBrief) bool {'
+      - 'server/internal/kanban/router_brief_cap.go:func truncateRouterRunesAndBytes(text string, maxRunes, maxBytes int) (string, bool) {'
+      - 'server/internal/api/stream_hub_turn_excerpt.go:func appendTurnExcerpt(current, chunk string) string {'
+      - 'server/internal/kanban/router_read_session.go:func sliceRouterRunesWithinBytes(text string, start, maxBytes int) (string, int, bool) {'
       - 'server/internal/kanban/summary_change.go:func demoteRepeatedSettlementSummary(decision *RouterDecision, task Task, body string) bool {'
       - 'server/internal/kanban/summary_change.go:const repeatedSummarySimilarity = 0.6'
       - 'server/internal/kanban/inspection_dedupe.go:const inspectionDedupeWindow = 30 * time.Minute'
@@ -16584,7 +16613,10 @@ groups:
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
       - 'server/internal/kanban/router_prompt.md:巡检类回合（`turn_stalled` / `task_orphaned` / `turn_interrupted`）和上一轮相比没有变化时用 `router_silent`'
       - 'server/internal/kanban/turn_summary_boundary_test.go:func TestCutAtSentenceNeverStopsMidAddress(t *testing.T) {'
-      - 'server/internal/kanban/turn_settled_excerpt_test.go:func TestTurnSettledExcerptKeepsHeadAndTail(t *testing.T) {'
+      - 'server/internal/kanban/turn_settled_excerpt_test.go:func TestTurnSettledExcerptTruncatesAtEndWhenOverLimit(t *testing.T) {'
+      - 'server/internal/kanban/router_full_excerpt_test.go:func TestTurnSettledExcerptKeepsLongReplyIntact(t *testing.T) {'
+      - 'server/internal/kanban/router_full_excerpt_test.go:func TestBriefActivityExcerptKeepsLongChineseBody(t *testing.T) {'
+      - 'server/internal/api/stream_hub_turn_excerpt_test.go:func TestPendingSnapshotKeepsFullTurnExcerpt(t *testing.T) {'
       - 'server/internal/kanban/route_say_repetition_test.go:func TestTurnSettledRepeatedSummaryDoesNotOverwriteCard(t *testing.T) {'
       - 'server/internal/kanban/route_say_repetition_test.go:func TestInspectionDuplicateSayIsHidden(t *testing.T) {'
       - 'server/internal/kanban/route_say_repetition_test.go:func TestInspectionSilentTurnIsAccepted(t *testing.T) {'
@@ -19564,7 +19596,7 @@ groups:
     tests:
       - web/tests/edge-relay-direct-dedup.test.ts
     anchors:
-      - 'docs/superpowers/plans/2026-11-30-edge-relay-direct-dedup.md:Scope IDs: G-TZ'
+      - 'docs/archive/superpowers/plans/2026-11-30-edge-relay-direct-dedup.md:Scope IDs: G-TZ'
       - 'docs/plans/PLAN_HISTORY.md:edge 端 relay / direct 两路径重复渲染'
       - 'web/src/services/session/groupScope.ts:export function multiProjectGroupScope('
       - 'web/src/app/useMultiProjectSessions.ts:multiProjectGroupScope(g as any, managedRootByKeyRef.current'

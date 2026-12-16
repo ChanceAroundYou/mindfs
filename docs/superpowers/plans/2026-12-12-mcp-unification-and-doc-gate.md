@@ -1,5 +1,7 @@
 # MCP 统一、Skill 收敛与文档联动门禁 Implementation Plan
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-YQ / G-YR / G-YS / G-YT（claimed 2026-12-12T06:31Z）
 
 **Goal:** 把 worker 侧能力面统一到 `mindfs mcp`：ACP 会话自动接入 MCP、补齐 session/schedule/node/root 工具、删除被 MCP 覆盖的域 skill（只留 `mindfs-core`）、收敛重复语义，并加一道「改功能必须联动更新文档」的门禁。

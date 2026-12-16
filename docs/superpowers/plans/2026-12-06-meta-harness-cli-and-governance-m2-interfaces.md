@@ -1,5 +1,7 @@
 # Milestone M2（跨节点 Agent 互相对话）锁定接口契约
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > 所属计划：[2026-12-06-meta-harness-cli-and-governance.md](2026-12-06-meta-harness-cli-and-governance.md)（Milestone 2 / KT-2，Task 5–8）  
 > 设计规范：[2026-12-06-meta-harness-cli-and-governance-design.md](../specs/2026-12-06-meta-harness-cli-and-governance-design.md)（§5.4 / §5.5）  
 > **Scope ID**：`G-WN`（已于 `docs/upstream-customizations.yaml` 与计划头部占位，所有 M2 提交必须以 `Scope: G-WN` 结尾）  
@@ -431,4 +433,3 @@ export function AgentSenderBadge({ sender }: AgentSenderBadgeProps): React.React
 | `go test -count=1 -skip 'TestSendMessageRecordsRouterStepsFromRealAgentCallback' ./server/internal/api/usecase/...` | PASS：`mindfs/server/internal/api/usecase` 26.382s（M2 直接相关定向集 `TestBuildPrompt\|TestBuildRuntimePreamble\|TestClaudeAndCodex\|TestACP\|TestFork\|TestSessionLifecycle\|TestEarlyUser` 0.108s PASS） |
 | `go test -count=1 -timeout=45s ./server/internal/api/usecase/...` | 既有阻塞观测：`TestSendMessageRecordsRouterStepsFromRealAgentCallback`（`session_router_steps_test.go:91`，stub `claude-sdk` 子进程握手）卡在打开阶段超过 20s 上限，属 M2 开工前存量环境问题，非 M2 回归；`exec_core` 验收 `usecase` 时可用定向 `-run` 或 `-skip 'TestSendMessageRecordsRouterStepsFromRealAgentCallback'` |
 | `cd web && npx tsc --noEmit && npx vitest run tests/activity-meta-pill-unify.test.mjs tests/reviewer-architecture-rules.test.mjs` | PASS：`tsc --noEmit` 0 错误；Vitest 2 files / 8 tests passed (2.58s) |
-

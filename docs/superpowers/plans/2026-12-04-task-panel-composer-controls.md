@@ -1,5 +1,7 @@
 # 任务面板：胶囊合并、输入栏稳定、Router 会话跳转、Agent 选择
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-VU（claimed 2026-12-04T13:27Z）
 
 > Plan 2026-12-04。用户五点：① 输入栏底部胶囊并成两个（完成证据并入执行详情）；

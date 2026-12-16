@@ -325,7 +325,7 @@ draft ──send ok──> open ──answer──> answered
 
 ### 安全
 
-- 卡片 markdown 注入：标题含 `[链接](...)`、尖括号、换行，按纯文本显示。
+- 卡片 markdown 注入：标题含 `[链接](../../../superpowers/specs/...)`、尖括号、换行，按纯文本显示。
 - 入站正文含指令性内容：作为用户留言处理，但受字段上限与审核分类约束，不进入系统提示词模板。
 - 中继：无 token、错 token、未知 `node_id`、回答请求体里塞外部 URL 一律拒绝。
 - 日志不含 app secret、token、完整卡片正文。

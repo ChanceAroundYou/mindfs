@@ -111,15 +111,18 @@ func (h *StreamHub) appendReplyEventLocked(sessionKey string, event StreamEvent)
 	return event
 }
 
-// updateReplySummaryLocked 维护「本轮最后一段文本」：Summary 只用于回合结算时给
-// Router 判断有没有实质产出，合并只改存储形状，不能改变它逐片累积的语义。
+// updateReplySummaryLocked 维护「本轮最后一段文本」：Summary 保留末尾 1000 字供
+// 通知/预览；TurnExcerpt 保留同一段完整文本供 Router 结算，合并只改存储形状，
+// 不能改变它逐片累积的语义。
 func updateReplySummaryLocked(state *SessionPendingState, event StreamEvent) {
 	if event.Type == "message_chunk" {
 		if chunk, ok := event.Data.(agenttypes.MessageChunk); ok {
 			state.Summary = lastRunes(state.Summary+chunk.Content, notify.BodyMaxRunes)
+			state.TurnExcerpt = appendTurnExcerpt(state.TurnExcerpt, chunk.Content)
 		}
 	} else if isAuxiliarySummaryBoundary(event.Type) {
 		state.Summary = ""
+		state.TurnExcerpt = ""
 	}
 }
 

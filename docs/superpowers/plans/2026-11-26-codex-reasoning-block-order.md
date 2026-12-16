@@ -1,5 +1,7 @@
 # Codex 思考块按真实发生时间定位
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-RZ（claimed 2026-11-26T07:18Z）
 
 Plan 2026-11-26。用户报「Codex 回合末尾经常出现一个异常大的思考块，难道不应该在开头吗？」只读取证已定位为落库/排序链路问题，不是模型行为：`response_item/reasoning` 在 `06:23:02.374Z` 先于正文 `06:23:02.380Z` 完成，思考内容开头是「我需要回答用户…」、结尾是「Let's final in Chinese.」，确实是作答前的规划。

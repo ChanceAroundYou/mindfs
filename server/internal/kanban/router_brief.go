@@ -20,10 +20,10 @@ import (
 
 const (
 	// 2：LatestRun 增逐节点卡片（Nodes / NodeCardsTruncated）。
-	routerBriefVersion         = 2
-	routerBriefMaxBytes        = 24 * 1024
-	routerBriefMaxActivities   = 10
-	routerBriefActivityExcerpt = 500
+	routerBriefVersion              = 2
+	routerBriefMaxBytes             = 24 * 1024
+	routerBriefMaxActivities        = 10
+	routerBriefActivityExcerptRunes = 2000
 	// routerBriefTriggerBodyLimit 单独给「触发这一轮的留言」：它是 Router 唯一的
 	// 决策输入，500 字节的摘录上限会把需求砍成半句话（实测 574 字节的需求被截在
 	// 第 189 个字符，Router 转头去问用户第 5 条要什么）。仍设上限，避免一条超大
@@ -81,8 +81,8 @@ type SituationBrief struct {
 // RouterBriefPendingQuestion 是还能被回答的 Router 提问卡在 brief 里的
 // 投影：只带回答它需要的那点信息（原问题、各题选项标签）。
 type RouterBriefPendingQuestion struct {
-	ActivityID string            `json:"activity_id"`
-	Question   string            `json:"question"`
+	ActivityID string              `json:"activity_id"`
+	Question   string              `json:"question"`
 	Options    map[string][]string `json:"options,omitempty"` // q_0/q_1… → 选项标签
 }
 

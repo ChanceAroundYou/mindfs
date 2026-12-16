@@ -1,5 +1,7 @@
 # 前端壳缓存失效与手动强刷
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-VK（claimed 2026-12-03T14:36Z）
 
 > Plan 2026-12-03。用户选定「先彻底清缓存再看一眼」，本轮不做磁盘层清理，只解决

@@ -1,5 +1,7 @@
 # 飞书通道 M2 + M4（消息入口与主控中转）Implementation Plan
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在已上线的飞书出卡/点击闭环之上，加入 owner 私聊消息建任务与项目选择卡，并让所有跨节点卡片与回答只经主节点中转。
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Go 1.26.5，chi、`httptest`、`os/exec`、`crypto/subtle`，JSON 原子仓库；无新增第三方依赖，无前端改动。
 
-**Spec:** [docs/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md](../specs/2026-11-21-feishu-channel-and-intake-design.md)
+**Spec:** [docs/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md](../../archive/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md)
 
 **Scope:** `G-PH`（尚需在最终任务登记进 `docs/upstream-customizations.yaml`）。
 

@@ -1,5 +1,7 @@
 # Dynamic Workflow Run / Step 轨迹计划
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 - 日期：2026-11-29
 - 状态：已完成（Task 0–11 实现与门禁；Task 11 提交 `55a2be74`；未 push、未部署、未重启）
 - 阶段口径：阶段 A 已有实现基础但仍需补齐 exactly-once 集成证据与串行全量门禁；阶段 B 继续完成真实 Step 生产、确定性重建和能力兼容回退；阶段 C 把 Team 落为动态 Workflow 的 Leader/Teammate 运行时权限；阶段 D 复用现有 Workflow 保存/发布/版本与已提交的 cron+固定版本调度，不新增技能、长期记忆或独立调度平台。

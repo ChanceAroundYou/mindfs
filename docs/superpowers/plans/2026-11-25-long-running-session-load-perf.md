@@ -1,5 +1,7 @@
 # 长回合会话「加载卡死、点哪都没反应」根因与修复
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-RH（claimed 2026-11-25T02:39Z）
 
 日期：2026-11-25

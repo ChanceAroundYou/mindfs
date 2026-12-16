@@ -5,6 +5,9 @@
 - **硬线**：500 行。超过必须在合并前拆分。
 - **适用范围**：`server/` 与 `cli/` 中所有手写 Go 文件，**包括测试文件**；不按测试、目录或历史状态区分。
   生成产物应放在源码目录之外。
+- **门禁只走这两个目录**：`TestAllGoFilesStayBelowTheHardLine` 遍历 `cli/` 与 `server/`，
+  仓库根的 `internal/` 不在其中（`internal/profile/profile.go` 900 行、`internal/deploy/setup.go` 778 行
+  均在门禁外）。规则口径仍以第 6 条为准；扩到 `internal/` 是单独决定，不是现状。
 
 ### 存量状态（2026-12-03 复核）
 
@@ -15,7 +18,7 @@
 `kanban` 测试文件按场景拆成兄弟测试文件；再一轮把剩余 8 个 `kanban` 生产文件按职责拆开，
 `kanban` 清零；随后 api / api/usecase 的 8 个超线文件按职责拆开，随后是 controlsync 的 9 个文件与 app / cli / server cmd 的 8 个文件；
 最后 5 个（agent pool、proxy provider-switch、nodes store、update service test）也按职责拆开，
-**基线清零，全仓手写 Go 文件均 ≤500 行**。机器可读清单与棘轮基线在
+**基线清零，`server/` 与 `cli/` 下手写 Go 文件均 ≤500 行**。机器可读清单与棘轮基线在
 [file-size-baseline.txt](file-size-baseline.txt)，由
 `TestAllGoFilesStayBelowTheHardLine`（`server/internal/api/workspace_test.go`）执行：
 基线内文件只能保持或变短，基线外文件一律 ≤500，基线过期同样失败。

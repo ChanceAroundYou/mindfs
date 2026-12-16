@@ -1,5 +1,7 @@
 # 任务会话收拢：一轮 Run 一条会话 + 跨轮 Router 选 new/continue + 侧栏按任务分组
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 - 日期：2026-11-20
 - 状态：已提交 `0675f772`；干净 worktree 门禁全绿（Go 28 包 / web 732 通过 / `tsc` clean / `make check-upstream` 2044 delta·334 组）；已 `make build && make install` 装到本机 `v0.5.5-1200-14-g0675f772`，未部署其他节点，本机待用户重启
 - 用户授权（2026-11-20，逐条裁定）：

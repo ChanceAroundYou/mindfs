@@ -1,5 +1,7 @@
 # 任务树 + 节点树：真建、真合、w2 → w1 → main
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 Plan 2026-11-21，用户直接下令：「按你上一轮分析里『需要做的改动』的建议，把 worktree 这套问题真正修好」，
 并要求 TDD（先写失败测试/复现，再实现，最后重跑复现路径确认红→绿），三条期望：
 

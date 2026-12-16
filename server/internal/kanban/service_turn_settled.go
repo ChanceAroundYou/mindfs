@@ -45,13 +45,13 @@ func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 // 会把 Router 的每小时额度全花在收尾上。
 const routerSettlementTurnsPerHour = 20
 
-// routerSettlementExcerptRunes 是写进事件载荷的产出摘要长度上限。它是给 Router
-// 判断「这一轮值不值得总结」用的证据，不是全文；原文在活动流里。
-//
-// 曾用 400：#68 那四条待拍板事项排在收尾说明之前，400 字只留得住末尾的收尾，
-// Router 看不到要人决定的部分。现在取 1000 —— 仍在 brief 的 1200 字上限之内、
-// 也远低于 payload 8192 字节的硬顶（1000 个中文字符约 3000 字节）。
-const routerSettlementExcerptRunes = 1000
+// routerSettlementExcerptRunes / Bytes 是写进事件载荷的产出摘要上限。它是给
+// Router 判断决策用的证据，而不是只留头尾的缩略：4000 字（12 KiB）覆盖绝大多数
+// worker 收尾报告全文，超出时只在末尾截断并置 excerpt_truncated，不再做中间省略。
+// 上限同时受 payload 硬顶约束；序列化超长时会在 SettleSessionTurn 内继续收缩。
+const routerSettlementExcerptRunes = 4000
+
+const routerSettlementExcerptBytes = 12 * 1024
 
 // turnSettledErrorRunes 是结算事件里失败原因的长度上限。它比 excerpt 短得多：
 // Router 只需要知道「为什么没跑成」，堆栈与整段请求体都在会话行与日志里。
@@ -59,9 +59,9 @@ const routerSettlementExcerptRunes = 1000
 // 会被 brief 判成「载荷被截断」，凭空多一条未验证项。
 const turnSettledErrorRunes = 160
 
-// routerEventBriefExcerptRunes 是交给 Router 的产出摘要长度上限。它比写进
-// 账本的 routerSettlementExcerptRunes 更宽松：账本记事实，brief 供判断。
-const routerEventBriefExcerptRunes = 1200
+// routerEventBriefExcerptRunes 是交给 Router 的产出摘要长度上限，与写进账本的
+// routerSettlementExcerptRunes 对齐——brief 不应在账本之外再砍一刀。
+const routerEventBriefExcerptRunes = 4000
 
 // routerEventBriefExcerpt 从事件载荷里取出产出摘要。取不到就是空串——摘要缺失
 // 只意味着「这一轮没有可读产出」，不是 brief 出错。
@@ -75,12 +75,18 @@ func routerEventBriefExcerpt(payloadJSON string) string {
 		return ""
 	}
 	text, _ := raw["excerpt"].(string)
-	text = strings.TrimSpace(text)
-	runes := []rune(text)
-	if len(runes) > routerEventBriefExcerptRunes {
-		return string(runes[:routerEventBriefExcerptRunes]) + "…"
+	return truncateRouterRunes(text, routerEventBriefExcerptRunes)
+}
+
+// routerEventBriefExcerptTruncated 读取结算事件记下的截断标记：Router 看到 true
+// 时应改用 router_read_session 读取会话全文，而不是把截断后的示意文本当完整产出。
+func routerEventBriefExcerptTruncated(payloadJSON string) bool {
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(payloadJSON)), &raw); err != nil {
+		return false
 	}
-	return text
+	truncated, _ := raw["excerpt_truncated"].(bool)
+	return truncated
 }
 
 // TurnSettledInput 是一次会话回合的结算输入。Excerpt 通常来自 harness 累积的
@@ -167,6 +173,8 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		durationMS = now.Sub(userActivity.CreatedAt).Milliseconds()
 	}
 	instanceKey := RouterEventTurnInstanceKey(turnID)
+	excerpt, excerptTruncated := truncateRouterRunesAndBytes(
+		in.Excerpt, routerSettlementExcerptRunes, routerSettlementExcerptBytes)
 	payload := map[string]any{
 		"session_key":       sessionKey,
 		"turn_id":           turnID,
@@ -177,12 +185,20 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		"out_of_band":       in.OutOfBand,
 		"answered_question": in.AnsweredQuestion,
 		"failed":            in.Failed,
-		"excerpt":           headTailExcerpt(in.Excerpt, routerSettlementExcerptRunes),
+		"excerpt":           excerpt,
+	}
+	if excerptTruncated {
+		payload["excerpt_truncated"] = true
 	}
 	if in.Failed {
 		payload["error"] = cutAtSentence(strings.TrimSpace(in.Error), turnSettledErrorRunes)
 	}
 	raw, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	// JSON 转义（引号、换行、<>&）会让载荷比原文更胖；硬顶不可协商，按需再缩 excerpt。
+	excerpt, raw, err = fitTurnSettledPayload(payload, excerpt, raw)
 	if err != nil {
 		return false, err
 	}
@@ -226,102 +242,25 @@ func (s *Service) ListRouterEventsForTask(ctx context.Context, rootID, taskID st
 	return NewRouterStore(store.db).ListEventsByTask(ctx, taskID)
 }
 
-// headTailExcerptRunes 是头尾之外额外保留的「要点行」预算。只取头尾会把中间
-// 那几条待拍板事项丢掉 —— 那正是 #68 的老问题（四条待决策排在收尾说明之前）。
-const headTailStructuralRunes = 200
-
-// headTailExcerpt 取文本的头尾各一半，中间标记省掉多少字（S6）。
-//
-// 只取尾部时丢掉的是开头那段结论（harness 的累积摘要开头就是本轮的结论）；
-// 只取头部又丢掉待办与未验证。两段必须带可见的分隔说明 —— 否则 Router 会把
-// 省略处当成「原文就是这么连续」，把两段读成一句话。
-//
-// 被省略的中段里如果有要点行（待拍板事项、没做 / 未验证 / 下一步 / 结论 / 证据），
-// 按预算单独保留并在省略标记之后重建，不让它们跟着中段一起消失。
-func headTailExcerpt(text string, limit int) string {
-	trimmed := strings.TrimSpace(text)
-	runes := []rune(trimmed)
-	if len(runes) <= limit {
-		return trimmed
-	}
-	// 要点行与省略标记占用预算，头尾等比收缩。body 不低于 limit/2：要点行走廊
-	// 再挤也要留够上下文，宁可少留一行要点。
-	body := limit - headTailStructuralRunes - headTailMarkerRunes
-	if body < limit/2 {
-		body = limit / 2
-	}
-	head, tail := body/2, body-body/2
-	middle := runes[head : len(runes)-tail]
-	kept := structuralExcerptLines(middle, headTailStructuralRunes)
-	omitted := len(middle) - runeLen(kept)
-	if omitted < 0 {
-		omitted = 0
-	}
-	var b strings.Builder
-	b.WriteString(string(runes[:head]))
-	b.WriteString("\n…（中间省略 ")
-	b.WriteString(strconv.Itoa(omitted))
-	b.WriteString(" 字）…")
-	if kept != "" {
-		b.WriteString("\n")
-		b.WriteString(kept)
-	}
-	b.WriteString("\n…")
-	b.WriteString(string(runes[len(runes)-tail:]))
-	return b.String()
-}
-
-// headTailMarkerRunes 是「…（中间省略 N 字）…」这段标记的估算长度（N 最多 7 位）。
-const headTailMarkerRunes = 24
-
-// structuralExcerptLines 挑出中段里的要点段，按预算拼成一段；放不下的整段放弃。
-//
-// 分段不只看换行：线上 worker 报告常常整段没有换行，四条待拍板事项就夹在一长串
-// 「过程记录。」中间。所以句末标点也算分段边界（与 cutAtSentence 同一套判据）。
-func structuralExcerptLines(runes []rune, budget int) string {
-	if budget <= 0 {
-		return ""
-	}
-	var b strings.Builder
-	left := budget
-	start := 0
-	for i := 0; i < len(runes); i++ {
-		if runes[i] != '\n' && !isSentenceEnd(runes, i) {
-			continue
+// fitTurnSettledPayload 在序列化后超过事件载荷硬顶时继续对半缩短 excerpt（只在
+// 末尾补省略号），并保证标记 excerpt_truncated=true；正常大小的报告不会进入这里。
+func fitTurnSettledPayload(payload map[string]any, excerpt string, raw []byte) (string, []byte, error) {
+	for len(raw) > RouterEventMaxPayloadBytes && len([]rune(excerpt)) > 0 {
+		runes := []rune(strings.TrimSuffix(excerpt, "…"))
+		if len(runes) <= 1 {
+			excerpt = ""
+		} else {
+			excerpt = string(runes[:len(runes)/2]) + "…"
 		}
-		line := strings.TrimSpace(string(runes[start : i+1]))
-		start = i + 1
-		if !isExcerptKeepLine(line) {
-			continue
-		}
-		n := runeLen(line)
-		if n > left {
-			break
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(line)
-		left -= n
-	}
-	return b.String()
-}
-
-// isExcerptKeepLine 判一行是否属于「不能跟着中段一起省略」的要点。
-func isExcerptKeepLine(line string) bool {
-	if line == "" {
-		return false
-	}
-	for _, marker := range []string{"待拍板", "没做", "未验证", "下一步", "结论", "证据"} {
-		if strings.Contains(line, marker) {
-			return true
+		payload["excerpt"] = excerpt
+		payload["excerpt_truncated"] = true
+		var err error
+		raw, err = json.Marshal(payload)
+		if err != nil {
+			return "", nil, err
 		}
 	}
-	return false
-}
-
-func runeLen(text string) int {
-	return len([]rune(text))
+	return excerpt, raw, nil
 }
 
 // eventTurnBudgetSkip 判一个事件回合是否还有额度：返回非空 reason 表示该落

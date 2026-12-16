@@ -1,5 +1,7 @@
 # 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据
 
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+
 > Scope IDs: G-QQ（claimed 2026-11-23T20:30Z）
 
 > Plan 2026-11-24。只本地提交：不 push、不部署、不重启任何节点。

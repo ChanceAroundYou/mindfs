@@ -201,7 +201,7 @@ mindfs -tls
 mindfs -tls -addr :9000 /path/to/your/project
 ```
 
-Open [https://localhost:7331/mindfs/](https://localhost:7331/mindfs/) in your browser. The auto-generated certificate includes SANs for `localhost`, `127.0.0.1`, `::1`, and all non-loopback interface IPs, so LAN clients can connect without certificate name mismatches. Certificates are stored under the user config directory (e.g., `~/.config/mindfs/` on Linux).
+Open [https://localhost:7331/mindfs/](https://localhost:7331/mindfs/) in your browser. The auto-generated certificate includes SANs for `localhost`, `127.0.0.1`, `::1`, and all non-loopback, non-link-local unicast interface IPs, so LAN clients can connect without certificate name mismatches. Certificates are stored under the user config directory (e.g., `~/.config/mindfs/` on Linux).
 
 Use custom certificate and key files:
 
@@ -280,13 +280,15 @@ mindfs -agent-config /path/to/agents.json
 | `-stop` | `false` | Stop the background service for the selected address. |
 | `-restart` | `false` | Stop the background service if present, then start it again. |
 | `-remove` | `false` | Remove `root` from the managed directory list. If the server is running, it is removed through the local API; otherwise it is removed from the local registry. |
-| `-config string` | `<config-dir>/config.json` (when present) | Read startup options from a JSON file. Explicit command-line flags override file values. See [`config.json`](./config.json) for a template. |
+| `-config string` | resolved profile config (see below) | Read startup options from a JSON file. Explicit command-line flags override file values. See [`config.json`](./config.json) for a template. |
 | `-agent-config string` | empty | Load one extra `agents.json` file. |
 | `-web-push` | `true` | Enable PWA Web Push notifications. VAPID keys are generated automatically on first start. |
 | `-notify-script string` | empty | Executable script for notification events. MindFS passes the JSON payload on stdin. |
 | `-tls` | `false` | Enable HTTPS. If `-cert` and `-key` are not provided, MindFS generates and reuses a local self-signed certificate. |
 | `-cert string` | empty | TLS certificate file in PEM format. Used with `-tls`; auto-generated when empty. |
 | `-key string` | empty | TLS private key file in PEM format. Used with `-tls`; auto-generated when empty. |
+
+Without `-config`, the config file is resolved by `internal/profile.Store.Resolve` in this order: explicit path → the `active-profile` pointer → the legacy `<config-dir>/config.json` (migrated into the `default` profile) → `<config-dir>/profiles/default/config.json` (the file need not exist).
 
 #### Validated Dispatch
 
@@ -304,7 +306,7 @@ Every attempt that reaches execution prints one JSON receipt on stdout with the 
 
 #### Cross-node dispatch
 
-`mindfs dispatch --node <name> <harness> <model> <prompt>` runs the same validated dispatch on another node. The request goes through the local daemon (`/local/api/agent/dispatch`), never directly to the target, so the daemon owns the node table and the link token. `--node` absent or `local` keeps the pure-local path and does not need a running daemon.
+`mindfs dispatch --node <name> <harness> <model> <prompt>` runs the same validated dispatch on another node. Every path goes through a node daemon's gateway (`/local/api/agent/dispatch`), never directly to the target, so the daemon owns the node table and the link token. `--node` absent or `local` simply targets the local node — **it does not bypass the daemon**: harness execution lives in the daemon's Turn engine (`cli/cmd/agent_cli_dispatch.go:18-20`), so a running daemon is required either way.
 
 The target owns preflight, credentials and the receipt. It runs an asynchronous job (`POST /api/dispatch/jobs`, polled with `GET /api/dispatch/jobs/{id}?wait=20s`); the origin only adds `executed_on`, `origin_node`, `transport` and `job_id`. The target verdict (exit `0`–`6`) is returned verbatim. Two origin-only codes describe the trip: `7` `node_unreachable` and `8` `node_incompatible`; there is no silent fallback to local.
 
@@ -322,17 +324,19 @@ The execution surface is closed by default. Set `dispatch.remote.enabled=true` i
 | `7` | Cross-node only: the target node was unreachable, or the poll deadline expired; the target may still be running |
 | `8` | Cross-node only: the target does not expose dispatch, rejected the link token, or returned an unusable response |
 
-| Harness | Explicit selector | Live catalog | Selector acknowledgment | Reported model |
+| Harness | Execution surface | Live catalog | Selector acknowledgment | Reported model |
 |---------|-------------------|--------------|-------------------------|----------------|
-| `claude` | `claude -p --model <model> --output-format stream-json --verbose` | `--help` must expose `--model <` and `-p, --print` | init event `system.init.model` | assistant `message.model`, fallback `result.modelUsage` |
-| `codex` | `codex exec -m <model> --json --skip-git-repo-check -- <prompt>` | `codex debug models` | rollout `payload.base_instructions.provenance.model` | stream `event.model`, fallback the rollout model |
-| `mindfs` | `POST /api/sessions` with `agent`, `model`, `root_id`, then message + turn wait | `/health` and `/api/agents` (installed, available, models) | session detail `model` | session detail `model` |
+| `claude` | in-process Turn engine → Claude agent SDK session (no hand-built CLI argv; the SDK spawns the CLI itself and deliberately omits `-p`) | `prober:agent:claude` + `prober:agent:claude.models` | init event `system.init.model` | assistant `message.model`, fallback `result.modelUsage` |
+| `codex` | in-process Turn engine → `codex-sdk` app-server JSON-RPC (`codex app-server`, not `codex exec`) | `prober:agent:codex` + `prober:agent:codex.models` (app-server RPC) | rollout `payload.base_instructions.provenance.model` | stream `event.model`, fallback the rollout model |
+| `mindfs` | in-process Turn engine → session API (`POST /api/sessions` with `agent`, `model`, `root_id`, then message + turn wait) | `prober:agent:mindfs` + `prober:agent:mindfs.models` | session detail `model` | session detail `model` |
 
-Success means the harness received and acknowledged the explicit selector. The receipt proves the invocation contained the exact model (argv or API payload) and records the harness's own acknowledgment as `selected_model`; a different acknowledgment exits `6`. The downstream provider model is recorded separately as `reported_model`. When it differs from the selected model — for example a gateway rewrote the `haiku` alias to another provider's model — the receipt sets `gateway_alias: true` and still exits `0`: the downstream route is the user's configuration, not a selector failure.
+There is no per-harness argv adapter on the dispatch path: `dispatch.TurnAdapter` runs each harness through the in-process session engine (`internal/dispatch/adapter_turn.go:8-11`), and the receipt records `invocation` as `turn://<harness>/<child-session-id>` (`adapter_turn.go:66-70`). The preflight probes are `CapabilitiesProbe = "prober:agent:<agent>"` and `CatalogProbe = "prober:agent:<agent>.models"` (`server/app/turn_runner.go:60-62`); no `claude --help` or `codex debug models` invocation exists in Go source.
 
-The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`) plus full IDs; the `[1m]` long-context suffix is accepted for Claude-backed entries. Codex uses the slugs printed by `codex debug models`. The `mindfs` harness unions both and picks the underlying agent from the model entry. For `mindfs`, the acknowledgment is the session's own `model` field — the model the harness applied — not the underlying agent's provider model; the receipt records the underlying agent so the two layers stay distinguishable.
+Success means the harness received and acknowledged the explicit selector. The receipt records the session/turn that carried the model and the harness's own acknowledgment as `selected_model`; a different acknowledgment exits `6`. The downstream provider model is recorded separately as `reported_model`. When it differs from the selected model — for example a gateway rewrote the `haiku` alias to another provider's model — the receipt sets `gateway_alias: true` and still exits `0`: the downstream route is the user's configuration, not a selector failure.
 
-Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in the live catalog (`codex debug models`, `/api/agents`). Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness), register it in `dispatch.Registry()`, and document the selector, acknowledgment and reported-model sources here.
+The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`) plus full IDs; the `[1m]` long-context suffix is accepted for Claude-backed entries. Codex uses the slugs the agent's model list reports. The `mindfs` harness unions both and picks the underlying agent from the model entry. For `mindfs`, the acknowledgment is the session's own `model` field — the model the harness applied — not the underlying agent's provider model; the receipt records the underlying agent so the two layers stay distinguishable.
+
+Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in that agent's live catalog. Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness) and register it in the `Registry map[string]Adapter` field of `dispatch.Options` (`internal/dispatch/dispatch.go:46` — it is a field, not a `Registry()` function), then document the execution surface, acknowledgment and reported-model sources here.
 
 The ACP evaluation and its decision are in [docs/dispatch-acp-decision.md](./docs/dispatch-acp-decision.md).
 

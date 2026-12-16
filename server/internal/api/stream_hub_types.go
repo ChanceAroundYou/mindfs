@@ -9,16 +9,16 @@ import (
 )
 
 type PendingUserMessage struct {
-	Agent            string                   `json:"agent,omitempty"`
-	Model            string                   `json:"model,omitempty"`
-	ModelDisplayName string                   `json:"model_display_name,omitempty"`
-	Mode             string                   `json:"mode,omitempty"`
-	Effort           string                   `json:"effort,omitempty"`
-	FastService      string                   `json:"fast_service,omitempty"`
-	PlanMode         bool                     `json:"plan_mode,omitempty"`
-	Content          string                   `json:"content"`
-	Timestamp        time.Time                `json:"timestamp"`
-	Sender           *session.ExchangeSender  `json:"sender,omitempty"`
+	Agent            string                  `json:"agent,omitempty"`
+	Model            string                  `json:"model,omitempty"`
+	ModelDisplayName string                  `json:"model_display_name,omitempty"`
+	Mode             string                  `json:"mode,omitempty"`
+	Effort           string                  `json:"effort,omitempty"`
+	FastService      string                  `json:"fast_service,omitempty"`
+	PlanMode         bool                    `json:"plan_mode,omitempty"`
+	Content          string                  `json:"content"`
+	Timestamp        time.Time               `json:"timestamp"`
+	Sender           *session.ExchangeSender `json:"sender,omitempty"`
 }
 
 type QueuedUserMessage struct {
@@ -38,7 +38,10 @@ type SessionPendingState struct {
 	BaseExchangeSeq int
 	NextEventSeq    uint64
 	Summary         string
-	UpdatedAt       time.Time
+	// TurnExcerpt 是当前文本段未截断的累积文本，专供回合结算给 Router；
+	// Summary 保持通知/预览用的末尾 1000 字，两者不能互相顶替。
+	TurnExcerpt string
+	UpdatedAt   time.Time
 	// MindFSID 是本条目所属回合的身份（每次 SetPending* 刷新为一个新 mindfs_id）。
 	// 清理时带上同一个 id 才生效 —— 见 ClearSessionPending。
 	// G-BI 起它沿用主日志行的 mindfs_id 表示（确定性 UUIDv5），不再有第二套编号。
@@ -133,6 +136,7 @@ type PendingSessionSnapshot struct {
 	RootID       string
 	SessionTitle string
 	Summary      string
+	TurnExcerpt  string
 	UpdatedAt    time.Time
 	// MindFSID 是这条 pending 所属回合的身份。收尾侧用它交给 EndSessionTurn，
 	// 让「无活跃轮的残留 pending」也能走唯一终结器（身份比对仍然生效，
