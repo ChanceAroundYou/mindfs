@@ -24750,3 +24750,36 @@ groups:
       - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileFallsBackToRenameAsideWhenUnlinkFails(t *testing.T) {'
       - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileKeepsAtMostOneOldCopy(t *testing.T) {'
       - 'docs/plans/2026-12-16-portable-windows-selfreplace.md:## 改法'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WSZ
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WTB
+    title: "Worker 生命周期与绑定：节点从 attempt 记录改为中心化 Worker 实体"
+    kind: feature
+    symptom: "pc-wsl ICE QC P2 #22：4 次 attempt 产生 4 个活跃 Worker 同时运行，节点显示 waiting_user 但后台诊断脚本仍在跑；Router 无法精准投递消息，不能给已停下的 Worker 发消息；answer_waiting_node 每次新建会话导致 Worker 无限增殖。"
+    why: "必须保留 Worker 实体与绑定唯一性约束（一节点一活跃 Worker），否则合上游后 attempt 中心的旧设计会重建，导致：① 节点状态与真实进程脱节（#22 核心症状）；② 替换 Worker 时旧进程未杀死，后台任务继续占 CPU 并写同一 worktree；③ retry/answer 无法续用绑定 Worker，只能新建会话；④ 队列消息在 Worker 替换时丢失。合上游后若丢失这些改动，#22 场景会重现且无法投递消息。"
+    files:
+      - server/internal/kanban/workflow_worker_lifecycle.go  # Worker CRUD 与替换事务
+      - server/internal/kanban/workflow_worker_queue.go       # 队列持久化与迁移
+      - server/internal/kanban/router_tools_worker.go         # Worker 控制工具面
+      - server/internal/agent/pool_open.go                    # 进程树终止（KillAgentProcessGroup）
+      - server/internal/api/stream_hub_queue.go               # 队列双写（库 + 内存）
+    tests:
+      - server/internal/kanban/workflow_worker_lifecycle_test.go  # 绑定唯一性、替换事务、队列迁移
+      - server/internal/kanban/router_tools_worker_test.go        # 工具面投递/停止/替换
+    anchors:
+      - "workflow_workers 表与唯一索引（task_id, node_id）WHERE status IN ('starting','running','idle')"
+      - "ReplaceWorker 事务：停旧 → 验证已死 → 迁移队列 → 建新 Worker"
+      - "KillAgentProcessGroup 杀整组进程，轮询确认清理"
+      - "answer_waiting_node 改为复用绑定 Worker，不新建会话"

@@ -186,6 +186,10 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
+	// G-WTB: Worker lifecycle tables (must be after workflow_nodes exists)
+	if _, err := s.db.Exec(schemaWorkflowWorkersDDL); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN create_worktree INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}

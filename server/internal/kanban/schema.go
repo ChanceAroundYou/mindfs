@@ -459,3 +459,51 @@ CREATE TABLE IF NOT EXISTS task_execution_engines (
 	updated_at TEXT NOT NULL
 );
 `
+
+
+// Worker lifecycle and binding (G-WTB: one node, one active Worker).
+const schemaWorkflowWorkersDDL = `
+CREATE TABLE IF NOT EXISTS workflow_workers (
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL,
+	node_id TEXT NOT NULL,
+	attempt_id TEXT NOT NULL,
+	session_key TEXT NOT NULL,
+	agent_name TEXT NOT NULL,
+	model TEXT,
+	generation INTEGER NOT NULL DEFAULT 1,
+	status TEXT NOT NULL CHECK (status IN ('starting', 'running', 'idle', 'stopping', 'stopped', 'terminated')),
+	process_id INTEGER,
+	process_pgid INTEGER,
+	worktree_path TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	terminated_at TEXT,
+	FOREIGN KEY (task_id) REFERENCES tasks(id),
+	FOREIGN KEY (node_id) REFERENCES workflow_nodes(node_id),
+	FOREIGN KEY (attempt_id) REFERENCES workflow_node_runs(id)
+);
+
+-- Unique constraint: at most one active Worker per (task_id, node_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workers_active
+	ON workflow_workers(task_id, node_id)
+	WHERE status IN ('starting', 'running', 'idle');
+
+CREATE INDEX IF NOT EXISTS idx_workers_session ON workflow_workers(session_key);
+
+-- Worker queue persistence
+CREATE TABLE IF NOT EXISTS workflow_worker_queue (
+	id TEXT PRIMARY KEY,
+	worker_id TEXT NOT NULL,
+	task_id TEXT NOT NULL,
+	body TEXT NOT NULL,
+	mode TEXT NOT NULL CHECK (mode IN ('queue', 'steer', 'interrupt')),
+	status TEXT NOT NULL CHECK (status IN ('queued', 'consumed', 'failed')),
+	created_at TEXT NOT NULL,
+	consumed_at TEXT,
+	FOREIGN KEY (worker_id) REFERENCES workflow_workers(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_worker_queue_worker ON workflow_worker_queue(worker_id, status);
+CREATE INDEX IF NOT EXISTS idx_worker_queue_task ON workflow_worker_queue(task_id, status);
+`
