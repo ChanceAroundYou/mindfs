@@ -109,6 +109,7 @@ func Start(ctx context.Context, addr string, opts StartOptions) error {
 	}
 	executable, _ := os.Executable()
 	updateSvc := update.NewService(deploy.ReleaseRepo, opts.Version, executable, opts.Args, 10*time.Minute)
+	updateSvc.WithSources(opts.UpdateReleaseBase, opts.UpdateRawBase)
 	updateSvc.Start(ctx)
 
 	// 内嵌 Skill 套件在启动时物化到 <install>/skills（运行时上下文公布的

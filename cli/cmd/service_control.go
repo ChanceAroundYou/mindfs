@@ -96,14 +96,16 @@ func printUninstallCommand() {
 	fmt.Fprintln(os.Stdout, `bash "$installer" --uninstall --purge`)
 }
 
-func handleUpdateCommand(ctx context.Context, addr string, useTLS bool) error {
+func handleUpdateCommand(ctx context.Context, addr string, useTLS bool, releaseBase, rawBase string) error {
 	if runtime.GOOS == "windows" && serverRunning(addr, useTLS) {
 		return errors.New("mindfs service is running. Stop it before updating:\n  mindfs -stop\n  mindfs -update\n  mindfs")
 	}
 	fmt.Fprintln(os.Stdout, "Checking for updates...")
 	result, err := app.UpdateNow(ctx, app.UpdateOptions{
-		Version:  version,
-		Progress: os.Stdout,
+		Version:     version,
+		Progress:    os.Stdout,
+		ReleaseBase: releaseBase,
+		RawBase:     rawBase,
 	})
 	if strings.TrimSpace(result.CurrentVersion) != "" {
 		fmt.Fprintf(os.Stdout, "current version: %s\n", result.CurrentVersion)

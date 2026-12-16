@@ -35,6 +35,12 @@ type Service struct {
 	checkInterval time.Duration
 	client        *http.Client
 
+	// releaseBase / rawBase 是可插拔的更新源基址（见 source.go）。
+	// 留空 = 走 GitHub（发布默认）；配置成内网镜像后，同一份签名 manifest
+	// 与同一批产物从镜像取，签名校验照旧生效——信任不依赖来源在哪。
+	releaseBase string
+	rawBase     string
+
 	mu        sync.RWMutex
 	status    Status
 	listeners []func(Status)

@@ -16,6 +16,10 @@ type UpdateOptions struct {
 	Version  string
 	Args     []string
 	Progress io.Writer
+	// ReleaseBase / RawBase 覆盖更新源基址（config.json 的 update.*）。
+	// 零值 = GitHub。
+	ReleaseBase string
+	RawBase     string
 }
 
 type UpdateResult struct {
@@ -32,6 +36,7 @@ func UpdateNow(ctx context.Context, opts UpdateOptions) (UpdateResult, error) {
 		return UpdateResult{}, err
 	}
 	svc := update.NewService(deploy.ReleaseRepo, opts.Version, executable, opts.Args, 10*time.Minute)
+	svc.WithSources(opts.ReleaseBase, opts.RawBase)
 	lastMessage := ""
 	if opts.Progress != nil {
 		svc.AddListener(func(st update.Status) {

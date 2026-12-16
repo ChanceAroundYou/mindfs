@@ -165,7 +165,15 @@ func main() {
 
 	if *updateFlag {
 		requireReadConfig()
-		if err := handleUpdateCommand(context.Background(), cmdAddr, cmdTLS); err != nil {
+		// `-update` 走的是本地进程，不经过服务里的后台更新器，所以必须自己读一次
+		// 源配置，否则手动升级仍打 GitHub。用只读加载：早退命令不得写 pending profile。
+		updateCfg, _, cfgErr := loadStartupConfigReadOnly(*configFlag)
+		if cfgErr != nil {
+			fmt.Fprintln(os.Stderr, cfgErr.Error())
+			os.Exit(1)
+		}
+		updateReleaseBase, updateRawBase := updateSources(updateCfg)
+		if err := handleUpdateCommand(context.Background(), cmdAddr, cmdTLS, updateReleaseBase, updateRawBase); err != nil {
 			fmt.Fprintln(os.Stderr, err.Error())
 			os.Exit(1)
 		}
@@ -338,6 +346,7 @@ func main() {
 	controlSyncCfg, relayCfg := serviceOpts.ControlSync, serviceOpts.Relay
 	nodeID, nodeName := serviceOpts.NodeID, serviceOpts.NodeName
 	resolvedCert, resolvedKey := serviceOpts.CertFile, serviceOpts.KeyFile
+	updateReleaseBase, updateRawBase := updateSources(startupCfg)
 
 	if !*foreground && !daemonMode && !internalRestart {
 		if err := startBackgroundProcess(logPath); err != nil {
@@ -426,6 +435,8 @@ func main() {
 			Worktree:                           worktreeOptions(startupCfg),
 			SessionMaintenance:                 sessionMaintenanceOptions(startupCfg),
 			UpdateAutoInstall:                  updateAutoInstall(startupCfg),
+			UpdateReleaseBase:                  updateReleaseBase,
+			UpdateRawBase:                      updateRawBase,
 			Feishu: feishuOptions(startupFlags{
 				FeishuEnabled:          &feishuEnabled,
 				FeishuOwnerOpenID:      &feishuOwnerOpenID,

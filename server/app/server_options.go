@@ -149,6 +149,11 @@ type StartOptions struct {
 	// systemd 单元是 Restart=on-failure + 替换进程 setsid 脱离 cgroup ——
 	// 静默重启等于让服务从 systemd 眼里消失，还会腰斩正在跑的 agent 回合。
 	UpdateAutoInstall bool
+	// UpdateReleaseBase / UpdateRawBase 是可插拔的更新源基址（config.json 的
+	// update.release_base / update.raw_base）。零值 = GitHub（发布默认）。
+	// 指向内网镜像时产物与同一份签名 manifest 从镜像取，校验照旧。
+	UpdateReleaseBase string
+	UpdateRawBase     string
 }
 
 // SessionHygieneOptions 是节点本地的超长会话提示策略。它只影响本机，不走控制面。

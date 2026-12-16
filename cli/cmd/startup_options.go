@@ -79,6 +79,21 @@ func updateAutoInstall(cfg startupConfig) bool {
 	return *cfg.Update.AutoInstall
 }
 
+// updateSources 读 update.release_base / update.raw_base。没配 = 空串，
+// update.Service 回落到 GitHub；见 server/internal/update/source.go。
+func updateSources(cfg startupConfig) (releaseBase, rawBase string) {
+	if cfg.Update == nil {
+		return "", ""
+	}
+	if cfg.Update.ReleaseBase != nil {
+		releaseBase = strings.TrimSpace(*cfg.Update.ReleaseBase)
+	}
+	if cfg.Update.RawBase != nil {
+		rawBase = strings.TrimSpace(*cfg.Update.RawBase)
+	}
+	return releaseBase, rawBase
+}
+
 // hoursToSeconds 把可带小数的时长折成秒；<=0 视为未配置。
 func hoursToSeconds(hours *float64) int {
 	if hours == nil || *hours <= 0 {

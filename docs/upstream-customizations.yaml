@@ -24635,3 +24635,35 @@ groups:
       - 'web/tests/node-deploy-safety.test.mjs:test("shared node lib provides backup, rollback, byte verify and health", () => {'
       - 'web/tests/node-deploy-safety.test.mjs:test("windows package root is derived, not a fixed drive path", () => {'
       - 'web/tests/node-deploy-safety.test.mjs:test("remote snippets keep $HOME for the remote shell to expand", () => {'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZY
+    title: "更新源可插拔：release_base / raw_base 取代写死的 GitHub URL"
+    kind: feature
+    symptom: "config.json 的 update.release_base / update.raw_base 可把更新上游指到内网镜像；留空维持今天的 GitHub 行为。运维可见的是：升级不必每次派发 GitHub release，也不需要跟 UI 交互，节点按配置从受控源取产物与同一份签名 manifest。"
+    why: "必须保留：① 三处 URL 原把 github.com / raw.githubusercontent.com 写死在正文，只有 repo 可配，于是「不每次发 GitHub release、从内网受控源升级」无从谈起；收成两个基址后镜像只要按同形路径发布，产物与同一份签名 manifest 照旧校验，换源不等于降安全性；② 空串必须回落到 GitHub 缺省，否则调用方只配一个源时会把另一个拼成相对路径；③ 镜像必须是 HTTP(S) 而非 UNC：更新跑在 S4U 下，服务令牌访问别机共享缺网络凭据；④ 源基址只能经 source.go 的函数走，正文再出现写死域名会让收敛重新散开（source_test.go 扫描钉住）。合上游若丢失本组，更新源退回只有 repo 可配的死 GitHub 路径。"
+    files:
+      - server/internal/update/source.go
+      - server/internal/update/service.go
+      - server/internal/update/manifest.go
+      - server/internal/update/release_fetch_helpers.go
+      - cli/cmd/startup.go
+      - cli/cmd/startup_options.go
+      - cli/cmd/mindfs.go
+      - cli/cmd/service_control.go
+      - server/app/server.go
+      - server/app/server_options.go
+      - server/app/update.go
+      - docs/plans/2026-12-16-node-update-consolidation.md
+    tests:
+      - server/internal/update/source_test.go
+      - cli/cmd/startup_config_update_sources_test.go
+    anchors:
+      - 'server/internal/update/source.go:func (s *Service) WithSources('
+      - 'server/internal/update/source.go:func (s *Service) releaseBaseURL() string {'
+      - 'server/internal/update/source.go:func (s *Service) releaseManifestURL('
+      - 'cli/cmd/startup_options.go:func updateSources('
+      - 'cli/cmd/startup.go:"release_base"'
+      - 'cli/cmd/service_control.go:ReleaseBase: releaseBase,'
+      - 'server/internal/update/source_test.go:func TestNoHardcodedReleaseHostOutsideSourceFile('

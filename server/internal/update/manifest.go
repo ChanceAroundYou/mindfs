@@ -20,7 +20,7 @@ func (s *Service) fetchAndVerifyManifest(ctx context.Context, version string) (r
 		return releaseManifest{}, err
 	}
 	version = normalizeTag(version)
-	base := fmt.Sprintf("https://github.com/%s/releases/download/%s/mindfs_%s_manifest.json", s.repo, version, version)
+	base := s.releaseManifestURL(version)
 	body, err := s.fetchURL(ctx, base, 4<<20)
 	if err != nil {
 		return releaseManifest{}, err

@@ -23,13 +23,13 @@ func (s *Service) fetchLatestRelease(ctx context.Context) (latestRelease, error)
 		TagName: tag,
 		Name:    tag,
 		Body:    latestReleaseNotesBody(body),
-		HTMLURL: fmt.Sprintf("https://github.com/%s/releases/tag/%s", s.repo, tag),
+		HTMLURL: s.releaseTagURL(tag),
 		Assets:  []releaseAsset{s.releaseAssetForVersion(tag)},
 	}, nil
 }
 
 func (s *Service) fetchRawText(ctx context.Context, path string, limit int64) (string, error) {
-	url := fmt.Sprintf("https://raw.githubusercontent.com/%s/main/%s", s.repo, strings.TrimPrefix(path, "/"))
+	url := s.releaseNotesURL(path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -87,6 +87,6 @@ func (s *Service) releaseAssetForVersion(version string) releaseAsset {
 	name := fmt.Sprintf("mindfs_%s_%s_%s%s", version, runtimeGOOS, runtime.GOARCH, s.updateAssetSuffix())
 	return releaseAsset{
 		Name:               name,
-		BrowserDownloadURL: fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", s.repo, version, name),
+		BrowserDownloadURL: s.releaseDownloadURL(version, name),
 	}
 }

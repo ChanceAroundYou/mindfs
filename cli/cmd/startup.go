@@ -148,6 +148,12 @@ type startupSessionMaintenanceConfig struct {
 // 杀掉正在跑的 claude 子进程。详见 server/internal/update/auto_install.go。
 type startupUpdateConfig struct {
 	AutoInstall *bool `json:"auto_install"`
+	// ReleaseBase / RawBase 是可插拔的更新源基址（见 server/internal/update/source.go）。
+	// 不配 = GitHub（发布默认）。配成内网镜像后产物与**同一份签名 manifest**
+	// 从镜像取，签名校验照旧——换源不等于降安全性。镜像必须是 HTTP(S)：
+	// 更新跑在 S4U 下，UNC 共享通常拿不到网络凭据。
+	ReleaseBase *string `json:"release_base"`
+	RawBase     *string `json:"raw_base"`
 }
 
 // startupDispatchConfig 是跨节点派发（方案 C）的本机配置。不配置 = 关闭：
