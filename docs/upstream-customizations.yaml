@@ -34,6 +34,8 @@ groups:
     files:
       - .gitignore
       - AGENTS.md
+      - docs/architecture.md
+      - docs/node-roles.md
       - docs/upstream-customizations.yaml
       - .claude/rules/
       - docs/archive/
@@ -2112,7 +2114,7 @@ groups:
       - web/tests/agent-docs.test.mjs
       - web/tests/plans-layout.test.mjs
     anchors:
-      - AGENTS.md:## 指令入口
+      - AGENTS.md:## 入口约定
       - docs/agent/rules/README.md:执行方式
       - docs/plans/README.md:目录即真值
       - .claude/skills/upstream-merge/SKILL.md:sudo systemctl restart mindfs
@@ -16054,7 +16056,7 @@ groups:
       - web/tests/agent-docs.test.mjs
       - web/tests/context-saving-chip.test.mjs
     anchors:
-      - 'AGENTS.md:只有上面的规则索引自动展开'
+      - 'AGENTS.md:唯一**的项目指令入口'
       - 'AGENTS.md:DEPLOY_HISTORY.md'
       - 'docs/plans/README.md:目录即真值'
       - 'docs/plans/DEPLOY_HISTORY.md:# 部署 / 发布历史（从 plans 索引移出）'
@@ -19299,7 +19301,7 @@ groups:
       - 'docs/agent/rules/frontend/roles.md:# 节点角色（前端）'
       - 'docs/agent/rules/backend/roles.md:# 节点角色（后端）'
       - 'AGENTS.md:docs/node-roles.md'
-      - 'AGENTS.md:两台共用 `scripts/deploy-win.sh`'
+      - 'docs/node-roles.md:Windows 边控端的部署参数化'
       - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
       - 'internal/deploy/release_key_test.go:`"role": "controller"`'
 

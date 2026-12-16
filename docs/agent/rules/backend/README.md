@@ -2,8 +2,8 @@
 
 > 范围：`server/` + `cli/`（Go）。前端见 `frontend/`。
 > 原则：新代码与存量统一遵守规则；未完成的一次性事项记录在 `TODO.md`。
-> 配套：`AGENTS.md` 的关键架构事实（单读 goroutine、Interrupt 超时、fork 三件套）是本规范的上游，
-> 本规范只收"代码组织"类约束，不重复架构事实。
+> 配套：架构事实（单读 goroutine、Interrupt 超时、控制面/数据面）的唯一正文是 `docs/architecture.md`，
+> 本规范只收「代码组织」类约束，不重复架构事实。
 
 | 文件 | 主题 | 一句话 |
 |---|---|---|

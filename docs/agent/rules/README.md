@@ -12,6 +12,11 @@
 
 - [提交与 fork 定制](common/commit-and-customization.md) — Conventional Commits（中文）、`Scope: G-XX` 与 upstream customization 登记要求。
 
+## 不在本目录的正文
+
+- 跨端架构硬约束（ws.go 单读派发、Interrupt 超时、控制面/数据面、`.mindfs` 护栏）的唯一正文是 [`docs/architecture.md`](../../architecture.md)；本目录只管代码组织与流程。
+- 节点实例、监听端口、重启权限与「别叫错」清单见 [`docs/node-roles.md`](../../node-roles.md)。
+
 ## 执行方式
 
 - 规则对新代码和存量代码统一适用；Active 计划可定义本次工作的范围与验收，不能豁免规则。

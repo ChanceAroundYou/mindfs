@@ -76,6 +76,12 @@ test("AGENTS.md is the sole agent entrypoint and keeps only the small shared rul
 test("instruction injection stays under every harness budget", () => {
   const instructions = read("AGENTS.md");
   assert.ok(Buffer.byteLength(instructions, "utf8") <= 8 * 1024, "AGENTS.md 必须 <= 8 KiB（Codex 32 KiB 上限留余量）");
+  // 入口文件棘轮（2026-12-17）：细节拆到 docs/architecture.md 与 docs/node-roles.md 之后是 4284 字节。
+  // 上限按当前值留 10% 余量，防止「顺手补一段」把入口重新堆成万字文件——加内容前先想能不能放进引用文件。
+  assert.ok(
+    Buffer.byteLength(instructions, "utf8") <= 4_700,
+    `AGENTS.md ${Buffer.byteLength(instructions, "utf8")} 字节超过 4700 棘轮；细节请写进 docs/architecture.md / docs/node-roles.md`
+  );
   const imports = [...instructions.matchAll(/^@(\S+)$/gm)].map(([, path]) => path);
   assert.deepEqual(imports, ["docs/agent/rules/README.md"], "自动展开只保留规则索引");
   let expanded = instructions.length;
@@ -92,10 +98,31 @@ test("instruction injection stays under every harness budget", () => {
   assert.ok(plans.includes("DEPLOY_HISTORY.md"), "plans 索引须给出发布历史指针");
 });
 
+test("entry file points at the reference docs instead of restating them", () => {
+  const instructions = read("AGENTS.md");
+  // 入口只留摘要与指针；正文在引用文件里。指针断掉 = agent 看不到判据。
+  for (const target of ["docs/architecture.md", "docs/node-roles.md", "docs/plans/README.md", "docs/agent/rules/common/commit-and-customization.md"]) {
+    assert.ok(instructions.includes(target), `AGENTS.md 必须点名 ${target}`);
+    assert.ok(statSync(join(ROOT, target), { throwIfNoEntry: false }), `${target} 缺失`);
+  }
+  // 九条约束的编号是代码注释里的引用口径（`AGENTS.md #4`、`.mindfs` 那条历史编号 #12）：
+  // 入口摘要与正文必须同号，否则注释指到别的条目上。
+  const numbered = (text) => [...text.matchAll(/^(\d+)\. /gm)].map(([, n]) => Number(n));
+  assert.deepEqual(numbered(instructions), [1, 2, 3, 4, 5, 6, 7, 8, 9], "入口的约束摘要必须是 1–9");
+  assert.deepEqual(numbered(read("docs/architecture.md")), [1, 2, 3, 4, 5, 6, 7, 8, 9], "正文编号必须与入口一致");
+  assert.ok(read("docs/architecture.md").includes("`.mindfs` 归程序所有"), ".mindfs 护栏（代码里以 #12 引用）必须在正文里");
+  // 节点表只有一个正文：入口只留「别叫错」摘要。
+  assert.ok(!instructions.includes("systemd/system/mindfs.service"), "节点表正文不该回到入口");
+  assert.ok(read("docs/node-roles.md").includes("/etc/systemd/system/mindfs.service"), "节点表正文缺失");
+});
+
 test("agent rule and plan index links resolve", () => {
   const files = [
     ...walkMarkdown("docs/agent/rules"),
     "docs/plans/README.md",
+    "docs/architecture.md",
+    "docs/node-roles.md",
+    "docs/archive/README.md",
   ];
   assert.deepEqual(brokenRelativeLinks(files), []);
 });

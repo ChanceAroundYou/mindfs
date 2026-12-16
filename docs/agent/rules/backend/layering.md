@@ -6,7 +6,7 @@ WS/HTTP (api/) → usecase/ → session/kanban/等域包 → SQLite (WAL)
 
 ## 并发铁律（BLOCK 级）
 
-并发与实例边界以根 `AGENTS.md`「关键架构约束」为唯一正文：**#1** ws.go 单读 goroutine、
+并发与实例边界以 `docs/architecture.md` 为唯一正文：**#1** ws.go 单读 goroutine、
 **#2** Interrupt/Cancel 必须加超时、**#4** 共享服务用同一实例（按账户分的每账户一份）。
 后端规则只补充执行位置：
 
