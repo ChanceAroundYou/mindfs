@@ -9,7 +9,7 @@
 | 角色 | 位置 | 职责 |
 |---|---|---|
 | 发布者 | Linux 侧 `scripts/windows-package-build.sh` | 从构建产物生成 `<version>/` 包条目 + `current.json`（哈希由 `sha256sum` 回填） |
-| 包目录 | 节点侧 `D:\AI\mindfs-packages\`（默认，可 `-PackageRoot` 覆盖） | 规范副本：`packages\<version>\mindfs.exe` + `web.tgz`；`manifest\current.json` 是唯一入口 |
+| 包目录 | 节点侧 `D:\AI\mindfs-packages\`（默认；节点没有 D: 时自动落到 `%LOCALAPPDATA%\mindfs-packages`，可 `-PackageRoot` 覆盖） | 规范副本：`packages\<version>\mindfs.exe` + `web.tgz`；`manifest\current.json` 是唯一入口 |
 | 常驻更新器 | `mindfs-updater.ps1`（仓库 `scripts/win/`，装入包目录根） | 读 manifest → 验哈希 → 备份 → 替换 → 健康检查，失败自动回滚 |
 | 首次装机 | NSIS 安装器 `scripts/windows-installer/mindfs.nsi` | 拷贝、注册表、`\mindfs` S4U 任务、配对页——本方案不改动它 |
 | Linux 驱动 | `scripts/deploy-win.sh` | 默认走包目录通道（推包 + manifest + 触发更新器）；`MINDFS_WIN_LEGACY=1` 回退旧内联替换通道（对账/排障用） |
@@ -53,7 +53,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AI\mindfs-packages\mindfs
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\AI\mindfs-packages\mindfs-updater.ps1 -Rollback
 ```
 
-参数：`-PackageRoot`（默认 `$env:MINDFS_PACKAGE_ROOT` 或 `D:\AI\mindfs-packages`）、
+参数：`-PackageRoot`（默认 `$env:MINDFS_PACKAGE_ROOT`，再缺省 `D:\AI\mindfs-packages`；
+`deploy-win.sh` 在节点没有 D: 时改用 `%LOCALAPPDATA%\mindfs-packages` 并显式传入）、
 `-TaskName`（默认 `mindfs`）。经 ssh/EncodedCommand 触发时必须带
 `-ExecutionPolicy Bypass` 并用 `-File`（stdin 的 `-Command -` 在 PS 5.1 上静默不执行）。
 
