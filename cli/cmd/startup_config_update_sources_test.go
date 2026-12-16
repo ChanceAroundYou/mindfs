@@ -8,8 +8,6 @@ import (
 // 更新源可配置（G-ZY）：config.json 的 update.release_base / update.raw_base。
 // 没配 = 空串，服务端回落到 GitHub；只配一个时另一个必须仍是空串。
 
-
-
 func TestUpdateSourcesAbsentConfig(t *testing.T) {
 	releaseBase, rawBase := updateSources(startupConfig{})
 	if releaseBase != "" || rawBase != "" {
