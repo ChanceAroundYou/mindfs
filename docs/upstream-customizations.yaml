@@ -24761,12 +24761,12 @@ groups:
       - server/internal/kanban/workflow_recovery_recheck_test.go
       - server/internal/kanban/router_user_turn_supervision_test.go
     anchors:
-      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableNodeRunStatuses   = []string{NodeRunCancelled, NodeRunUnknown}'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:restorableNodeRunStatuses  = []string{NodeRunCancelled, NodeRunUnknown}'
       - 'server/internal/kanban/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
       - 'server/internal/kanban/router_supervision.go:CancelledNodes    []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {'
       - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {'
-      - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode:'
+      - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,'
 
   - id: G-WSY
     title: "Windows 便携布局的自替换：replaceFile 删不掉正在运行的自己时改名挪走"
