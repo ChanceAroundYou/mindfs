@@ -118,3 +118,22 @@ func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
 		t.Fatal("提示词要禁止把空闲写成「卡住 / 卡死」")
 	}
 }
+
+// G-ZP/G-ZQ：pause 是可恢复的中间态、cancel 才是终态；brief.execution 是每轮
+// 实测事实，replying=false 不能当「进程已死」。提示词与实现必须同口径。
+func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
+	prompt := RouterDeveloperInstructions()
+	for _, want := range []string{
+		"`router_pause_task(reason?)`",
+		"`router_resume_task(reason?)`",
+		"`router_cancel_task(reason)`：把整个任务取消（终态",
+		"`router_cancel_run` 只是这个动作的旧名",
+		"`brief.execution`",
+		"`pending_deliveries`",
+		"`replying=false` 只表示本进程此刻没看到回包",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("提示词缺少新语义「%s」", want)
+		}
+	}
+}
