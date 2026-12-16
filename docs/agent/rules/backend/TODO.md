@@ -86,7 +86,7 @@ api / api/usecase 批次（传输守卫、节点接管、会话开关提示、Se
 ## 软线区间（300–500）—— 下次动它时顺手拆
 
 > 本区数字由 `wc -l` 于 2026-12-04 实测刷新（复核命令与逐条比对见
-> [2026-12-04-docs-audit-verification.md](../../../plans/2026-12-04-docs-audit-verification.md)）；
+> [2026-12-04-docs-audit-verification.md](../../../archive/plans/2026-12-04-docs-audit-verification.md)）；
 > 改动文件时在同一提交里更新数字。「已达标」只用于 **≤300（软线内）** 的文件，越过软线的必须留在待拆条目里并写边界。
 
 不要求一次清完。判据是「超过软线就判断职责边界并记录拆分安排」，

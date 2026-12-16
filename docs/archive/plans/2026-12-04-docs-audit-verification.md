@@ -128,7 +128,7 @@
 **6 — PLAN_HISTORY 不再有第二份 `## Active` 清单，原文未丢：PASS**
 
 - HEAD 无 `^## Active$`（`grep -n "^## Active" docs/plans/PLAN_HISTORY.md` 只命中 `:5` `## Active 条目执行记录（非状态来源）`）。
-- `:3`「本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准」；`:7`「本节原文保留，但不是 Active 清单」。
+- `:3`「本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](../../plans/README.md) 为准」；`:7`「本节原文保留，但不是 Active 清单」。
 - 改名链：`7c2d0637` 把 `## Active` 改为 `## 历史快照：原 Active 条目执行记录（2026-12-04 冻结）`（`git show 7c2d0637 -- docs/plans/PLAN_HISTORY.md`：`-## Active` / `+## 历史快照：…`）；`f11dceaf` 再改为现名。
 - 原文未丢的机器核对：取 `7c2d0637^` 的 PLAN_HISTORY 全部条目行（53 条），逐条查其前 120 字符是否存在于 HEAD 的 PLAN_HISTORY 或 README：52 条逐字存在；5 条（`2026-11-19-answer-waiting-node` / `2026-11-19-task-gate-and-reports-unfold` / `2026-11-14-task-router-super-agent` / `image-zoom-and-file-auto-refresh` / `de-brand-and-ios-shell`）链接行保留在 `:152-156`，长描述改写入 Completed 表的「当前口径」列（`:106-110`）。用长句片段核对，五句在 HEAD 均仍在：
 
@@ -166,7 +166,7 @@
 
 **10 — TODO 超线清单指向 2026-12-03 棘轮基线，旧 2026-11-22 列表标为历史：PASS**
 
-- `docs/agent/rules/backend/TODO.md:12-13`：「2026-11-22 复核见下方小节（历史记录）；当前超线清单以 2026-12-03 的 [file-size-baseline.txt](../agent/rules/backend/file-size-baseline.txt) 为准，全仓已无 >500 行 Go 文件」
+- `docs/agent/rules/backend/TODO.md:12-13`：「2026-11-22 复核见下方小节（历史记录）；当前超线清单以 2026-12-03 的 [file-size-baseline.txt](../../agent/rules/backend/file-size-baseline.txt) 为准，全仓已无 >500 行 Go 文件」
 - `:8` 小节标题「超硬线（>500）—— 2026-10-16 首轮清零（历史记录）」；`:30` `### 2026-11-22 复核：硬线再次被突破`；`:45`「**以下 16 项是 2026-11-22 的历史快照，已被 2026-12-03 基线取代，不要按它排期**」；`:64` `### 2026-12-03 复核：改为棘轮基线（当前口径）`；`:77`「现为 **0 个，基线清零**」；`:79-80` 指明棘轮执行者 `TestAllGoFilesStayBelowTheHardLine`。
 - 机器核对（`file-size-baseline.txt` 只有 4 行注释、0 条记录 ⇒ 全部手写 Go 必须 ≤500）：
 
@@ -197,7 +197,7 @@
 
 **13 — naming.md 允许页面/壳层 `.css` 与 `xxxStyles.ts` 并存并指向 CSS 基线规则：PASS**
 
-- `docs/agent/rules/frontend/naming.md:11`：「CSS 文件 | 全局样式用 `.css`；页面/壳层组件可用组件级 `.css`，纳入 500 行棘轮（见 [file-size.md](../agent/rules/frontend/file-size.md)）；其余组件样式内联或 `xxxStyles.ts` | `index.css`、`SettingsPage.css`」
+- `docs/agent/rules/frontend/naming.md:11`：「CSS 文件 | 全局样式用 `.css`；页面/壳层组件可用组件级 `.css`，纳入 500 行棘轮（见 [file-size.md](../../agent/rules/frontend/file-size.md)）；其余组件样式内联或 `xxxStyles.ts` | `index.css`、`SettingsPage.css`」
 - 指向的规则确有 CSS 口径：`docs/agent/rules/frontend/file-size.md:6`（适用范围含 `.css`）、`:15-16`「2026-12-03 补：CSS 之前不在门禁内，`index.css`（1,575）与 `SettingsPage.css`（521）长期免检。现由同一测试按 `web/tests/css-size-baseline.txt` 走棘轮」。
 - 引用可解析：`docs/agent/rules/frontend/file-size.md` 存在（26 行）；`web/tests/css-size-baseline.txt` 存在（4 行注释、0 条记录）；执行者是 `web/tests/reviewer-architecture-rules.test.mjs:43-44`（读 `web/tests/css-size-baseline.txt`）。
 - 现场核对：`web/src/index.css`、`web/src/components/settings/SettingsPage.css` 存在且均 ≤500 行（§2-12 的遍历）。
@@ -228,8 +228,8 @@
 
 **16 — frontend/database.md 与 backend/data-ownership.md 不再逐字重复，交叉引用可解析：PASS**
 
-- `docs/agent/rules/frontend/database.md:3-5`：「数据归属、Schema 只增不改、惰性迁移与后端库文件回滚要求以 [backend/data-ownership.md](../agent/rules/backend/data-ownership.md) 为唯一正文；本文件不再重复。」前端只留两条契约（状态合并 / 退役列）。
-- `docs/agent/rules/backend/data-ownership.md:6`：「前端 [database.md](../agent/rules/frontend/database.md) 只保留状态合并与退役列契约，本节是唯一正文。」
+- `docs/agent/rules/frontend/database.md:3-5`：「数据归属、Schema 只增不改、惰性迁移与后端库文件回滚要求以 [backend/data-ownership.md](../../agent/rules/backend/data-ownership.md) 为唯一正文；本文件不再重复。」前端只留两条契约（状态合并 / 退役列）。
+- `docs/agent/rules/backend/data-ownership.md:6`：「前端 [database.md](../../agent/rules/frontend/database.md) 只保留状态合并与退役列契约，本节是唯一正文。」
 - 逐字重复核对：两文件非空行交集 **0**（长度 >8 的公共行 0 条）；按句号/分号切句后长度 >12 的公共句子 **0** 条。
 - 交叉引用可解析：链接检查覆盖 `AGENTS.md`、`docs/AGENTS.md`、`docs/plans/*.md`、`docs/agent/rules/**/*.md` 共 86 个文件、219 条相对链接，**0 条断链**（脚本见 §3-6）。
 - 承载提交：`ba279ac6`。

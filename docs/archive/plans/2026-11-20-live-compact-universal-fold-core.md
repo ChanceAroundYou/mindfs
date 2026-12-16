@@ -2,7 +2,7 @@
 
 > **ARCHIVED — 历史执行记录**（本文档为压缩后的历史摘要，不再指导执行）。
 > 设计 spec：[../specs/2026-11-20-live-compact-universal-fold-core-design.md](../specs/2026-11-20-live-compact-universal-fold-core-design.md)。
-> 完整执行流水见 [PLAN_HISTORY.md](../../../plans/PLAN_HISTORY.md) 与 git 历史。
+> 完整执行流水见 [PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md) 与 git 历史。
 
 **Goal:** 把 live compact 抽成协议无关的 `fold` 内核 + 每 harness 一个 `Adapter`，并新写 Responses 适配器让 Codex 会话获得与 Claude 同等的折叠、账本与胶囊。
 
@@ -118,4 +118,4 @@ Task 2/3/4/5 之间无代码依赖，可任意顺序执行，但都须在 Task 6
 
 ---
 
-完整执行流水见 [docs/plans/PLAN_HISTORY.md](../../../plans/PLAN_HISTORY.md) 与 git 历史（压缩前版本在提交 `416370ad`）。
+完整执行流水见 [docs/plans/PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md) 与 git 历史（压缩前版本在提交 `416370ad`）。

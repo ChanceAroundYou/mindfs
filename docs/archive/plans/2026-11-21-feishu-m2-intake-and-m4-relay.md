@@ -10,7 +10,7 @@
 
 **Tech Stack:** Go 1.26.5，chi、`httptest`、`os/exec`、`crypto/subtle`，JSON 原子仓库；无新增第三方依赖，无前端改动。
 
-**Spec:** [docs/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md](../../archive/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md)
+**Spec:** [docs/superpowers/specs/2026-11-21-feishu-channel-and-intake-design.md](../specs/2026-11-21-feishu-channel-and-intake-design.md)
 
 **Scope:** `G-PH`（尚需在最终任务登记进 `docs/upstream-customizations.yaml`）。
 

@@ -1,7 +1,7 @@
 # 离线优先的本地控制面：执行计划
 
 > **ARCHIVED — 历史执行记录**。本文件是压缩后的精炼记录；完整计划与逐条执行流水见
-> [PLAN_HISTORY](../../../plans/PLAN_HISTORY.md) 与 git 历史（压缩前版本在提交 `416370ad`）。
+> [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 与 git 历史（压缩前版本在提交 `416370ad`）。
 > 设计见 [spec](../specs/2026-11-21-offline-first-local-control-plane-design.md)。
 
 ## 背景与目标
@@ -142,10 +142,10 @@
   `web/src/components/app/ControlModeBanner.tsx`、`SyncConflictPanel.tsx`
 - 脚本：`scripts/build-all.sh`、`scripts/install.ps1`、`server/cmd/ui-manifest`
 - e2e：`e2e/test_control_sync_offline.py`、`e2e/test_control_sync_ui_and_auth.py`
-- 文档：[multi-node-control-plane](../../../multi-node-control-plane.md)（离线 control
+- 文档：[multi-node-control-plane](../../multi-node-control-plane.md)（离线 control
   安装一节）、`docs/upstream-customizations.yaml`（G-PF 组）
 
 ---
 
-完整执行流水见 [PLAN_HISTORY](../../../plans/PLAN_HISTORY.md) 与 git 历史
+完整执行流水见 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 与 git 历史
 （压缩前版本在提交 `416370ad`）。

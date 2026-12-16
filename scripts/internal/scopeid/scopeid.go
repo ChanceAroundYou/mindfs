@@ -25,8 +25,9 @@ import (
 // RegistryPath 是清单在仓库里的位置（相对仓库根）。
 const RegistryPath = "docs/upstream-customizations.yaml"
 
-// PlansDir 是执行计划文档所在目录（相对仓库根）。
-const PlansDir = "docs/superpowers/plans"
+// PlansDir 是执行计划文档所在目录（相对仓库根）。Active 计划只在这个目录；
+// 完成的计划搬到 docs/archive/plans/，不参与 Scope 声明校验。
+const PlansDir = "docs/plans"
 
 // TokenRE 匹配执行计划里写下的组号。只认大写字母 1–3 位，与清单里实际出现过的
 // 形状一致；G-XXX 这类占位符照样算「写了一个号」。

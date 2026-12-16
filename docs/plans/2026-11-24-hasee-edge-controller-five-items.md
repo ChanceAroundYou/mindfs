@@ -1,6 +1,8 @@
 # hasee 边控端：状态可查 · 安装器快捷方式 · 局域网可达 · 自动切换 · 升级
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/superpowers/` 作为执行/设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)；未单独登记的旧记录已移至 [docs/archive/README.md](../../archive/README.md)。
+> 状态：Active（实现已落地，剩余动作见文内「下一步」）。
+
+> 本计划**仍是 Active**（P2–P4 未动工）；`docs/superpowers/` 目录已取消，历史记录统一在 [docs/archive/](../archive/README.md)。
 
 > Scope IDs: G-QV / G-QW（claimed 2026-11-24T11:27Z）
 

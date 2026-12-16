@@ -18,7 +18,7 @@
 过一次，三组撞车；2026-11-24 又发生一次）。
 
 ```bash
-go run ./scripts/scope-id claim docs/superpowers/plans/YYYY-MM-DD-xxx.md [--count N]
+go run ./scripts/scope-id claim docs/plans/YYYY-MM-DD-xxx.md [--count N]
 ```
 
 这条命令**先在共享目录原子占号**（`$(git rev-parse --path-format=absolute --git-common-dir)/scope-ids/`

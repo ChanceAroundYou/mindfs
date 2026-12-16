@@ -26,7 +26,7 @@ func TestDuplicateGroupIDsReportsEachIDOnce(t *testing.T) {
 // 断言 7：计划正文里写下的 Scope 组号必须在清单里存在。
 func TestUnresolvedPlanScopes(t *testing.T) {
 	root := t.TempDir()
-	plans := filepath.Join(root, "docs/superpowers/plans")
+	plans := filepath.Join(root, "docs/plans")
 	if err := os.MkdirAll(plans, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestUnresolvedPlanScopes(t *testing.T) {
 // 而真正的取号路径是 `scope-id claim` 写进计划头部的 `> Scope IDs:` 行 —— 那是真号。
 func TestUnresolvedPlanScopesIgnoresDocumentationPlaceholders(t *testing.T) {
 	root := t.TempDir()
-	plans := filepath.Join(root, "docs/superpowers/plans")
+	plans := filepath.Join(root, "docs/plans")
 	if err := os.MkdirAll(plans, 0o755); err != nil {
 		t.Fatal(err)
 	}

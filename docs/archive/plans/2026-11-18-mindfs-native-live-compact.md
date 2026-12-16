@@ -12,7 +12,7 @@
 
 **Tech Stack:** Go 1.26（`net/http`、`encoding/json`、`httptest`、`-race`）；配置沿用 `config.json → flag → app.StartOptions → agent.Pool → proxy` 管线。
 
-**Spec:** [docs/superpowers/specs/2026-11-18-mindfs-native-live-compact-design.md](../../archive/superpowers/specs/2026-11-18-mindfs-native-live-compact-design.md)
+**Spec:** [docs/superpowers/specs/2026-11-18-mindfs-native-live-compact-design.md](../specs/2026-11-18-mindfs-native-live-compact-design.md)
 
 ## Global Constraints
 
@@ -444,7 +444,7 @@ web `context-saving-chip` 9 条通过，`tsc` clean。
 ## 明确不在本计划内
 
 - B3 抽取卡片（会改变消息结构，需另一次设计评审）。**评估结论（2026-11-20）**：
-  [B3-A 文本块卡片评估与设计](../../archive/superpowers/specs/2026-11-20-live-compact-b3-text-cards-design.md) —— 按字面实施
+  [B3-A 文本块卡片评估与设计](../specs/2026-11-20-live-compact-b3-text-cards-design.md) —— 按字面实施
   无收益（旧回合 assistant 正文 0.1–1.6%，且 500 个块最大 162 token，当前门槛下一块都不合格）；
   唯一有质量的是 CLI 压缩重放块（17,511 token），早折伤连续性、晚折不回本。建议停在 B6，待用户裁定。
 - （B1 折叠实现原不在本计划内，2026-11-18 由用户指令「把 B 全部做完」追加为 Task B1。）
@@ -498,7 +498,7 @@ latest={saved=235,546 rewrite=36,780 blocks=4}`——B6 的 `rewrite_tokens` 记
 
 ## Task B7（2026-11-20）：计量口径 / preserved-thinking 前缀闸门 / 冷缓存择时
 
-用户指令「全部都做 你去搞方案」，批准 [设计 §3–§5](../../archive/superpowers/specs/2026-11-20-live-compact-fold-timing-and-accounting-design.md)
+用户指令「全部都做 你去搞方案」，批准 [设计 §3–§5](../specs/2026-11-20-live-compact-fold-timing-and-accounting-design.md)
 的三组改动。**只改代码与测试 + 本机安装，不部署其他节点、不重启任何节点。** 本机已从干净 HEAD
 worktree 构建并 `make install`（`v0.5.5-1200-46-g087a93a7`，同时换掉 `web/dist`）；运行进程仍指向
 已删除的旧二进制，待用户 `sudo systemctl restart mindfs`。

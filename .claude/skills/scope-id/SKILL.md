@@ -20,7 +20,7 @@ description: 取组号（Scope: G-XX）与撞号裁决。开新计划、要登�
 go run ./scripts/scope-id next --count 1
 
 # 2. 申请：先在共享目录原子占号，再在清单里占位 + 写进计划头部 `> Scope IDs: G-QD（claimed …）`
-go run ./scripts/scope-id claim docs/superpowers/plans/YYYY-MM-DD-xxx.md [--count N]
+go run ./scripts/scope-id claim docs/plans/YYYY-MM-DD-xxx.md [--count N]
 
 # 3. 查：清单内唯一 + 计划引用的号都已登记（= make check-upstream 的 6/7 两条）
 go run ./scripts/scope-id check

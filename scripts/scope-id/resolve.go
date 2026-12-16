@@ -170,7 +170,7 @@ func resolveBranch(root, registry, remote, branch string, localIDs []string, dry
 		return err
 	}
 	fmt.Println("✓ 清单已改号，并写入 `# 撞号说明`（提交信息里的历史 Scope 保持不变）")
-	fmt.Println("  下一步：`git add docs/upstream-customizations.yaml docs/superpowers/plans && git commit -m 'chore(scope): 撞号裁决 …'`")
+	fmt.Println("  下一步：`git add docs/upstream-customizations.yaml docs/plans && git commit -m 'chore(scope): 撞号裁决 …'`")
 	return nil
 }
 

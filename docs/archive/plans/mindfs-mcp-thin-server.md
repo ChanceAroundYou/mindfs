@@ -2,7 +2,7 @@
 
 > Scope IDs: G-XA（claimed 2026-12-08T21:26Z）
 
-> 设计规范：[2026-12-06-meta-harness-cli-and-governance-design.md](../superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md) §2.4
+> 设计规范：[2026-12-06-meta-harness-cli-and-governance-design.md](../specs/2026-12-06-meta-harness-cli-and-governance-design.md) §2.4
 > **状态**：Active（2026-12-09 用户裁定：在「CLI 是唯一执行原语」之上补一层 stdio MCP 薄壳）
 
 ## 背景

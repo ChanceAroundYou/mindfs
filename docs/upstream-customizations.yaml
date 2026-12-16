@@ -36,7 +36,6 @@ groups:
       - AGENTS.md
       - docs/upstream-customizations.yaml
       - .claude/rules/
-      - docs/superpowers/
       - docs/archive/
       - docs/reference/
       - docs/features/
@@ -50,15 +49,15 @@ groups:
       - docs/multi-node-control-plane.md
       - docs/multi-user-prd.md
       - docs/analysis/2026-12-11-kanban-task-failure-triage.md
-      - docs/plans/worktree-finish-stage-plan.md
-      - docs/plans/frontend-split-refactor.md
-      - docs/plans/app-tsx-split-lessons-and-next-plan.md
-      - docs/plans/next-stage-decision.md
-      - docs/plans/deep-split-phase2.md
-      - docs/plans/deep-split-phase3.md
-      - docs/plans/app-tsx-next-split.md
-      - docs/plans/app-tsx-under-1000.md
-      - docs/plans/delegated-presence-and-flicker.md
+      - docs/archive/plans/worktree-finish-stage-plan.md
+      - docs/archive/plans/frontend-split-refactor.md
+      - docs/archive/plans/app-tsx-split-lessons-and-next-plan.md
+      - docs/archive/plans/next-stage-decision.md
+      - docs/archive/plans/deep-split-phase2.md
+      - docs/archive/plans/deep-split-phase3.md
+      - docs/archive/plans/app-tsx-next-split.md
+      - docs/archive/plans/app-tsx-under-1000.md
+      - docs/archive/plans/delegated-presence-and-flicker.md
       - docs/session-flicker-root-cause.md
       - docs/session-streaming-rework.md
       - docs/workspace-design.md
@@ -749,7 +748,7 @@ groups:
       - web/src/app/appSession.ts
       - web/src/app/realtimeWsSessionMeta.ts
       - web/src/app/useReplyingSessionPoll.ts
-      - docs/plans/live-ask-user-badge.md
+      - docs/archive/plans/live-ask-user-badge.md
       - web/src/components/session/sessionListTypes.ts
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionCardTopBadges.tsx
@@ -1714,7 +1713,7 @@ groups:
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/shared/sessionPresence.ts
       - web/tests/session-presence-awaiting.test.mjs
-      - docs/plans/delegated-presence-and-flicker.md
+      - docs/archive/plans/delegated-presence-and-flicker.md
     anchors:
       - server/internal/api/stream_hub_pending.go:func (h *StreamHub) MarkSessionAwaiting(
       - server/internal/api/stream_hub.go:if state.AwaitingAnswer {
@@ -2095,24 +2094,27 @@ groups:
     title: Agent 中立的规则入口与计划索引
     kind: docs
     symptom: "不同 agent 可能加载不同规范或执行过期计划；同一规则被复制维护后会出现漂移。另有一种更隐蔽的坏法：新增一个「只导入、无正文」的 CLAUDE.md 壳，Claude Code 就不再发现 AGENTS.md（agents-md 插件在 cwd 或其任一祖先见到 CLAUDE.md 即让位），共享正文被整个挡在外面。"
-    why: "以 AGENTS.md 为**唯一**项目指令入口，docs/agent/rules 为代码规范唯一正文；两个索引由 AGENTS.md 内联加载。2026-10-17 收束：删掉 CLAUDE.md / GEMINI.md 两个导入壳 —— Claude Code 自 2.1.277 起原生发现 AGENTS.md（内建插件 agents-md，缺省模式 claude-md-or-agents-md），壳反而有害。同日再收一刀：连 .gemini/settings.json 也删了 —— 本机没装 gemini，那份 context.fileName 没有消费者，预埋配置只会腐烂；等真有工具不认自动发现时再加。Claude 专属运行配置保留在 .claude。docs/plans/README.md 是唯一计划状态索引，计划遗漏登记时由测试失败。"
-    boundary: "只约束项目指令入口、规则正文的唯一来源和计划索引，不改变具体代码规范内容。不预埋任何「某工具的点名配置」——没有第二个消费者就不加。"
+    why: "以 AGENTS.md 为**唯一**项目指令入口，docs/agent/rules 为代码规范唯一正文；两个索引由 AGENTS.md 内联加载。2026-10-17 收束：删掉 CLAUDE.md / GEMINI.md 两个导入壳 —— Claude Code 自 2.1.277 起原生发现 AGENTS.md（内建插件 agents-md，缺省模式 claude-md-or-agents-md），壳反而有害。同日再收一刀：连 .gemini/settings.json 也删了 —— 本机没装 gemini，那份 context.fileName 没有消费者，预埋配置只会腐烂；等真有工具不认自动发现时再加。Claude 专属运行配置保留在 .claude。2026-12-17 计划布局改为目录即真值：docs/plans/ 只放 Active，完成的进 docs/archive/plans/，README 不再列计划条目（旧索引涨到 26 条 / 19.8KB，另有 4 份计划自称 Active 却不在索引里，两处真值必然漂移），docs/superpowers/ 拍平进 docs/archive/{plans,specs}/；PLAN_HISTORY.md 留作完成台账，不是索引。"
+    boundary: "只约束项目指令入口、规则正文的唯一来源和计划布局，不改变具体代码规范内容。不预埋任何「某工具的点名配置」——没有第二个消费者就不加。"
     tests:
       - web/tests/agent-docs.test.mjs
+      - web/tests/plans-layout.test.mjs
     files:
       - AGENTS.md
       - .claude/rules/
       - docs/agent/rules/
       - docs/plans/README.md
-      - docs/plans/agent-governance-and-repoint.md
-      - docs/plans/rule-completion-rollout.md
-      - docs/plans/2026-12-04-docs-audit-verification.md
+      - docs/archive/README.md
+      - docs/archive/plans/agent-governance-and-repoint.md
+      - docs/archive/plans/rule-completion-rollout.md
+      - docs/archive/plans/2026-12-04-docs-audit-verification.md
       - .claude/skills/upstream-merge/SKILL.md
       - web/tests/agent-docs.test.mjs
+      - web/tests/plans-layout.test.mjs
     anchors:
       - AGENTS.md:Agent 指令入口与规范
       - docs/agent/rules/README.md:执行方式
-      - docs/plans/README.md:Active
+      - docs/plans/README.md:目录即真值
       - .claude/skills/upstream-merge/SKILL.md:sudo systemctl restart mindfs
 
   - id: G-BN
@@ -2189,7 +2191,7 @@ groups:
     files:
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/components/common/AsyncStateMessage.tsx
       - web/src/components/root/RootWorktreeContentView.tsx
       - web/src/components/file/ProjectAddPopover.tsx
@@ -2211,7 +2213,7 @@ groups:
       - docs/agent/rules/frontend/naming.md
       - docs/agent/rules/frontend/reuse.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/components/session/sessionCardHelpers.tsx
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionList.tsx
@@ -2233,7 +2235,7 @@ groups:
       - docs/agent/rules/frontend/TODO.md
       - docs/agent/rules/frontend/reviewer-checklist.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/components/action/actionTypes.ts
       - web/src/components/action/ActionBar.tsx
       - web/src/components/action/ActionBarControls.tsx
@@ -2263,7 +2265,7 @@ groups:
       - docs/agent/rules/frontend/TODO.md
       - docs/agent/rules/frontend/reviewer-checklist.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/components/action/composerStyles.ts
       - web/src/components/action/composerIcons.tsx
       - web/src/components/action/ActionBarControls.tsx
@@ -2457,7 +2459,7 @@ groups:
       - web/src/app/appSession.ts
       - web/src/app/useAppViewComposition.ts
       - web/src/app/useSessionListLoading.ts
-      - docs/plans/session-activity-unified.md
+      - docs/archive/plans/session-activity-unified.md
       - web/src/components/session/useMultiProjectSessionList.ts
       - web/src/components/session/SessionCard.tsx
       - web/src/services/session/sessionListCache.ts
@@ -2499,7 +2501,7 @@ groups:
     files:
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/components/file/FileEditor.tsx
       - web/src/components/common/DiagramPreview.tsx
       - web/tests/source-map.mjs
@@ -2520,7 +2522,7 @@ groups:
     files:
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/app/useRealtimeEvents.ts
       - web/src/app/realtimeWsFileChangedHandlers.ts
       - web/tests/source-map.mjs
@@ -2540,7 +2542,7 @@ groups:
       - web/tests/realtime-slash-command-handlers.test.mjs
     files:
       - docs/agent/rules/frontend/TODO.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/app/useRealtimeEvents.ts
       - web/src/app/realtimeWsSlashCommandHandlers.ts
       - web/tests/source-map.mjs
@@ -2564,7 +2566,7 @@ groups:
       - web/tests/session-done-replay-no-reanchor.test.mjs
     files:
       - docs/agent/rules/frontend/TODO.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/src/app/useRealtimeEvents.ts
       - web/src/app/realtimeWsSessionStream.ts
       - web/tests/source-map.mjs
@@ -2587,7 +2589,7 @@ groups:
     files:
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - web/tests/agent-docs.test.mjs
     anchors:
       - docs/agent/rules/frontend/TODO.md:目前没有待处理的一次性存量事项
@@ -2611,7 +2613,7 @@ groups:
       - web/tests/plan-command.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/planCommand.ts:PLAN_COMMAND
       - web/tests/plan-command.test.mjs:app logic and shared plan helpers do not depend on view modules
@@ -2633,7 +2635,7 @@ groups:
       - web/tests/project-add-types.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/projectAddTypes.ts:ProjectAddMode
       - web/src/app/useRealtimeEventsContext.ts:shared/projectAddTypes
@@ -2651,7 +2653,7 @@ groups:
       - web/src/components/file/useFileTreePreferences.ts
       - web/tests/file-tree-meta-location-action.test.mjs
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/useFileTreePreferences.ts:toggleNewProjectMetaLocation
       - web/tests/file-tree-meta-location-action.test.mjs:FileTree delegates new-project meta preference updates to its logic hook
@@ -2672,7 +2674,7 @@ groups:
       - web/src/components/file/useFileTreeAppearance.ts
       - web/tests/file-tree-appearance-action.test.mjs
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/useFileTreeAppearance.ts:changeAppearanceMode
       - web/src/shared/appearanceTypes.ts:AppearanceMode
@@ -2690,7 +2692,7 @@ groups:
       - web/src/components/file/useAgentConfigFlowTransitions.ts
       - web/tests/file-tree-agent-config-flow.test.mjs
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/useAgentConfigFlowTransitions.ts:fetchAgentCatalog
       - web/tests/file-tree-agent-config-flow.test.mjs:delegates agent-catalog requests
@@ -2708,7 +2710,7 @@ groups:
       - web/src/components/file/FileTree.tsx
       - web/tests/shared-font-size.test.mjs
       - web/tests/font-size-preferences.test.mjs
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/fontSize.ts:changeFontSize
       - web/src/services/prefs/fontSize.ts:changeFontSize,
@@ -2728,7 +2730,7 @@ groups:
       - web/src/components/file/FileTree.tsx
       - web/tests/shared-send-shortcut.test.mjs
       - web/tests/send-shortcut.test.mjs
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/sendShortcut.ts:shortcutFromKeyboardEvent
       - web/src/services/prefs/sendShortcut.ts:formatSendShortcut
@@ -2752,7 +2754,7 @@ groups:
       - web/tests/shared-directory-sort.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/FileTreeSettingsMenu.tsx:FileTreeSettingsMenu
       - web/src/shared/directorySort.ts:sortDirectoryEntries
@@ -2781,7 +2783,7 @@ groups:
       - web/tests/file-tree-service-boundaries.test.mjs
       - web/tests/node-colors-and-workspace-preferences.test.mjs
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/useFileTreeProtectedAPI.ts:useFileTreeProtectedAPI
       - web/src/components/file/useFileTreeProjectTabAccent.ts:useFileTreeProjectTabAccent
@@ -2806,7 +2808,7 @@ groups:
       - web/src/components/file/fileTreeTypes.ts
       - web/tests/file-tree-service-boundaries.test.mjs
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:AgentStatus
       - web/src/shared/preferencesTypes.ts:NewProjectMetaLocation
@@ -2828,7 +2830,7 @@ groups:
       - web/tests/file-tree-header-overlays.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/FileTreeHeaderOverlays.tsx:FileTreeHeaderOverlays
       - web/tests/file-tree-header-overlays.test.mjs:delegates its header menu and overlay presentation
@@ -2849,7 +2851,7 @@ groups:
       - web/tests/file-tree-service-boundaries.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/hexToRgba.ts:hexToRgba
       - web/tests/shared-hex-to-rgba.test.mjs:preserves shorthand, fallback, and rgba pass-through
@@ -2889,7 +2891,7 @@ groups:
       - web/tests/send-shortcut.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/actionBarTypes.ts:PendingAttachment
       - web/src/shared/actionBarUtils.ts:wsStatusMeta
@@ -2940,7 +2942,7 @@ groups:
       - web/tests/session-list-node-failure.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/task/TaskBoardToolbar.tsx:TaskBoardToolbar
       - web/tests/task-board-view-layering.test.mjs:TaskBoard toolbar owns create, workflow-entry and refresh controls
@@ -2965,7 +2967,7 @@ groups:
       - docs/agent/rules/frontend/TODO.md
       - docs/agent/rules/frontend/testing.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/package.json:vitest run
       - web/vitest.config.ts:include
@@ -2997,7 +2999,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/task/ScheduledAgentTaskList.tsx:ScheduledAgentTaskList
       - web/src/components/task/TaskCardFinishButton.tsx:TaskCardFinishButton
@@ -3021,7 +3023,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/ProjectAddModePanel.tsx:ProjectAddModePanel
       - web/tests/project-add-types.test.mjs:project-add mode panel keeps all three mode callbacks
@@ -3044,7 +3046,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/agent/AgentSelectorTrigger.tsx:AgentSelectorTrigger
       - web/tests/agent-selector-trigger.test.mjs:delegates its trigger presentation
@@ -3067,7 +3069,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/TaskInlineCandidateMenu.tsx:TaskInlineCandidateMenu
       - web/tests/task-inline-candidate-menu.test.mjs:delegates candidate rendering
@@ -3088,7 +3090,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/account/LoginUpdateNotes.tsx:LoginUpdateNotes
       - web/tests/login-update-notes.test.mjs:login update notes keep their toggle
@@ -3110,7 +3112,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/git/GitBranchSelector.tsx:GitBranchSelector
       - web/tests/git-branch-selector.test.mjs:delegates branch menu presentation
@@ -3133,7 +3135,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/PdfPreview.tsx:PdfPreview
       - web/tests/document-preview-view-split.test.mjs:delegates PDF virtualization
@@ -3171,7 +3173,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/session/SessionCardOverflowMenu.tsx:SessionCardOverflowMenu
       - web/tests/session-card-overflow-menu.test.mjs:session card keeps overflow actions
@@ -3194,7 +3196,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/DirectorySortMenu.tsx:DirectorySortMenu
       - web/tests/directory-sort-menu.test.mjs:keeps inherit and explicit sorting
@@ -3217,7 +3219,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/AgentLifecyclePopover.tsx:AgentLifecyclePopover
       - web/tests/agent-config-lifecycle-split.test.mjs:retains its compatibility export
@@ -3240,7 +3242,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/AgentConfigAgentStep.tsx:AgentConfigAgentStep
       - web/tests/agent-config-agent-step.test.mjs:delegates agent selection
@@ -3262,7 +3264,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/WorktreeLifecycleOverlays.tsx:WorktreeLifecycleOverlays
       - web/tests/worktree-lifecycle-overlays.test.mjs:retaining state and actions in the hook
@@ -3288,7 +3290,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useProjectDirectoryBrowser.ts:useProjectDirectoryBrowser
       - web/tests/project-add-path-browse.test.mjs:project-add-path-browse ok
@@ -3312,7 +3314,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useProjectAddActions.ts:useProjectAddActions
       - web/src/components/file/ProjectAddPopover.tsx:ProjectAddLifecycleOverlay
@@ -3336,7 +3338,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppSessionLayer.ts:useAppSessionCore
       - web/tests/app-session-layer-split.test.mjs:delegates cohesive core
@@ -3359,7 +3361,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppProjectManagement.ts:useAppProjectManagement
       - web/tests/app-domain-layer-split.test.mjs:delegates project management
@@ -3381,7 +3383,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppStateRefs.ts:useAppStateRefs
       - web/tests/app-state-refs-split.test.mjs:delegates its ordered ref and session-cache ownership
@@ -3403,7 +3405,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppRootSelection.ts:useAppRootSelection
       - web/tests/app-root-selection-split.test.mjs:keeps cross-node cleanup in its state hook
@@ -3426,7 +3428,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppFileWorkspaceState.ts:useAppFileWorkspaceState
       - web/tests/app-file-workspace-state.test.mjs:delegates the contiguous file and workspace state group
@@ -3444,7 +3446,7 @@ groups:
     files:
       - web/tests/app-state-refs-split.test.mjs
       - web/tests/app-root-selection-split.test.mjs
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/tests/app-state-refs-split.test.mjs:readPhysical
       - web/tests/app-root-selection-split.test.mjs:readPhysical
@@ -3469,7 +3471,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppRootScopeState.ts:useAppRootScopeState
       - web/tests/app-state-domains-split.test.mjs:delegates session, responsive, and root-scope domains
@@ -3499,7 +3501,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useSessionListLoading.ts:useSessionListLoading
       - web/src/app/useSessionSyncAction.ts:useSessionSyncAction
@@ -3524,7 +3526,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useManagedRootRename.ts:export function useManagedRootRename
       - web/tests/managed-roots-split.test.mjs:dedicated hook below the physical hard line
@@ -3551,7 +3553,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/prepareSendMessageTarget.ts:export function prepareSendMessageTarget
       - web/src/app/useSendMessageSlashCommand.ts:export function useSendMessageSlashCommand
@@ -3576,7 +3578,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useAppWorkspaceBoardComposition.ts:export function useAppWorkspaceBoardComposition
       - web/tests/app-view-composition-split.test.mjs:physical composition hook stays below the frontend hard line
@@ -3602,7 +3604,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/useSessionStreamRuntimeMeta.ts:export function useSessionStreamRuntimeMeta
       - web/tests/session-stream-cache-split.test.mjs:physical cache coordinator stays below the frontend hard line
@@ -3624,7 +3626,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/openDirectoryAction.ts:export function createOpenDirectoryAction
       - web/tests/action-handlers-split.test.mjs:action handler coordinator stays below the frontend hard line
@@ -3648,7 +3650,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/app/realtimeWsTaskHandlers.ts:export function createRealtimeWsTaskHandlers
       - web/tests/realtime-ws-task-handlers-split.test.mjs:websocket handler factory stays below the frontend hard line
@@ -3674,7 +3676,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/SessionMainContent.tsx:export function SessionMainContent
       - web/tests/session-pane-split.test.mjs:content coordinator also stays below the hard line
@@ -3700,7 +3702,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/session/useSessionViewerScroll.ts:export function useSessionViewerScrollState
       - web/tests/session-viewer-scroll-split.test.mjs:physical viewer stays below the hard line
@@ -3722,7 +3724,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/common/MarkdownImage.tsx:export function MarkdownImage
       - web/tests/markdown-viewer-split.test.mjs:markdown hook stays below the frontend hard line
@@ -3745,7 +3747,7 @@ groups:
       - web/tests/source-map.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/services/session/sessionConnectionOutbound.ts:export class SessionConnectionOutbound
       - web/tests/session-connection-outbound-split.test.mjs:connection manager stays below the frontend hard line
@@ -3772,7 +3774,7 @@ groups:
       - web/tests/message-mechanism-merges.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useSessionStream.ts:export function useSessionStream
       - web/src/hooks/sessionTimeline.ts:export function buildBaseTimeline
@@ -3790,7 +3792,7 @@ groups:
       - server/internal/api/usecase/session.go
       - server/internal/api/usecase/session_list.go
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_list.go:func (s *Service) ListSessions
       - server/internal/api/usecase/session_list.go:func (s *Service) SearchSessions
@@ -3809,7 +3811,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_fork.go:func (s *Service) ForkSession
       - server/internal/api/usecase/session_fork_helpers.go:func copyForkHistory
@@ -3829,7 +3831,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_read.go:func (s *Service) GetSession
       - server/internal/api/usecase/session_read.go:func (s *Service) GetSessionBlocksWindow
@@ -3850,7 +3852,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_lifecycle.go:func (s *Service) DeleteSession
       - server/internal/api/usecase/session_lifecycle.go:func (s *Service) ArchiveSession
@@ -3869,7 +3871,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_prompt.go:func (s *Service) BuildPrompt
       - server/internal/api/usecase/session_prompt.go:func buildPluginPrompt
@@ -3888,7 +3890,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_name.go:func (s *Service) SuggestSessionName
       - server/internal/api/usecase/session_name.go:func normalizeSessionNameCandidate
@@ -3907,7 +3909,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_runtime.go:func resolveRuntimeModel
       - server/internal/api/usecase/session_runtime.go:func resolveRuntimeMode
@@ -3929,7 +3931,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_turn_identity_persist.go:func persistUserTurnExchange
       - server/internal/api/usecase/session_turn_identity.go:func exchangeAlreadyRecorded
@@ -3956,7 +3958,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_send.go:func (s *Service) SendMessage
 
@@ -3974,7 +3976,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_subagents.go:func newClaudeSubagentRouter
       - server/internal/api/usecase/session_subagents.go:func (r *claudeSubagentRouter) Handle
@@ -3993,7 +3995,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_stream_events.go:func (s *Service) AnswerQuestion
       - server/internal/api/usecase/session_stream_events.go:func dedupeExchangeAuxBuffer
@@ -4013,7 +4015,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/usecase/session_agent_events.go:func normalizeAgentUpdatePaths
       - server/internal/api/usecase/session_agent_events.go:func relatedFileRecordPath
@@ -4033,7 +4035,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_search.go:func (m *Manager) Search
       - server/internal/session/manager_search.go:func (m *Manager) searchSessionContent
@@ -4058,7 +4060,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_exchanges.go:func (m *Manager) loadExchanges
       - server/internal/session/manager_exchanges.go:func (m *Manager) readExchangeTail
@@ -4080,7 +4082,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_aux_reads.go:func (m *Manager) loadExchangeAux
       - server/internal/session/manager_aux_reads.go:func (m *Manager) readAuxWindowTail
@@ -4101,7 +4103,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_aux_tail.go:func (m *Manager) GetCommandShell
       - server/internal/session/manager_aux_tail.go:func (m *Manager) readAuxTailEntries
@@ -4120,7 +4122,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_aux_reads.go:func (m *Manager) appendExchangeAux
       - server/internal/session/manager_aux_reads.go:func (m *Manager) auxPath
@@ -4141,7 +4143,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_agent_bindings.go:func (m *Manager) UpdateAgentState
       - server/internal/session/manager_agent_bindings.go:func (m *Manager) EnsureAgentBinding
@@ -4164,7 +4166,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_sqlite.go:func (m *Manager) ensureSessionMetaDBUnsafe
       - server/internal/session/manager_sqlite.go:func openSessionMetaDB
@@ -4187,7 +4189,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_session_list.go:func (m *Manager) ListByKeys
       - server/internal/session/manager_session_list.go:func (m *Manager) listSessionMetasUnsafe
@@ -4209,7 +4211,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_aliases.go:func (m *Manager) upsertExternalSessionNameUnsafe
       - server/internal/session/manager_aliases.go:func (m *Manager) LookupAliasForAgent
@@ -4232,7 +4234,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_meta.go:func (m *Manager) getSessionMetaUnsafe
       - server/internal/session/manager_meta.go:func (m *Manager) upsertSessionMetaUnsafe
@@ -4253,7 +4255,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_pending_aux.go:func (m *Manager) GetFullToolCall
       - server/internal/session/manager_pending_aux.go:func (m *Manager) MarkPendingAskUserAnswered
@@ -4272,7 +4274,7 @@ groups:
       - server/internal/session/manager_related_files.go
       - docs/agent/rules/backend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_related_files.go:func (m *Manager) AddRelatedFile
       - server/internal/session/manager_related_files.go:func (m *Manager) RemoveRelatedFileAtHead
@@ -4294,7 +4296,7 @@ groups:
       - server/internal/session/manager.go
       - server/internal/session/manager_exchange_identity.go
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_exchange_identity.go:type ExchangeIdentity
       - server/internal/session/manager_exchange_identity.go:func NewMindFSID
@@ -4315,7 +4317,7 @@ groups:
       - server/internal/session/manager_lifecycle.go
       - docs/agent/rules/backend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_lifecycle.go:func (m *Manager) Close
       - server/internal/session/manager_lifecycle.go:func (m *Manager) Delete
@@ -4339,7 +4341,7 @@ groups:
       - web/tests/session-window.test.mjs
       - docs/agent/rules/backend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/session/manager_window_reads.go:func (m *Manager) getSessionWindowUnsafe
       - server/internal/session/manager_window_reads.go:func (m *Manager) readExchangeWindow
@@ -4367,7 +4369,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/http_git_read.go:func (h *HTTPHandler) handleGitStatus
       - server/internal/api/http_git_read.go:func (h *HTTPHandler) handleGitRelatedFileStats
@@ -4392,7 +4394,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/http_files.go:func (h *HTTPHandler) handleTree
       - server/internal/api/http_files.go:func (h *HTTPHandler) handleUpload
@@ -4424,7 +4426,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/api/http_sessions_detail_response.go
     anchors:
       - server/internal/api/http_sessions_list.go:func (h *HTTPHandler) handleSessions
@@ -4446,7 +4448,7 @@ groups:
       - server/internal/api/http_frontend.go
       - docs/agent/rules/backend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/http_frontend.go:func (h *HTTPHandler) handleFrontend
       - server/internal/api/http_frontend.go:func (h *HTTPHandler) serveStaticAsset
@@ -4469,7 +4471,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/agent/claude/session_models_helpers.go
     anchors:
       - server/internal/agent/claude/session_models_helpers.go:func isClaudeAliasModel
@@ -4491,7 +4493,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/agent/claude/session_tool_summaries.go:func summarizeToolCall
       - server/internal/agent/claude/session_tool_task_summaries.go:func summarizeTaskListToolCall
@@ -4516,7 +4518,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/agent/claude/session_tool_pending.go:func (s *session) trackPendingToolCall
       - server/internal/agent/claude/session_tool_results.go:func (s *session) toolResultUpdate
@@ -4538,7 +4540,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/agent/claude/session_messages_deltas.go:func (s *session) handlePartialAssistantMessage
       - server/internal/agent/claude/session_messages_deltas.go:func (s *session) handleAssistantMessage
@@ -4561,7 +4563,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/api/agent_api_provider_json.go
     anchors:
       - server/internal/api/agent_api_provider_files.go:func firstModelOrDefault
@@ -4586,7 +4588,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/api/agent_api_provider_apply_providers.go
     anchors:
       - server/internal/api/agent_api_provider_apply.go:func applyAgentAPIProvider
@@ -4611,7 +4613,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/kanban/service_tasks.go:func (s *Service) ListTasks
       - server/internal/kanban/service_tasks.go:func (s *Service) CreateTask
@@ -4635,7 +4637,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/agent/codex/importer_tool_calls_helpers.go
     anchors:
       - server/internal/agent/codex/importer_tool_calls.go:func parseImportedCodexToolCall
@@ -4659,7 +4661,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
       - server/internal/agent/codex/session_tools_extra.go
     anchors:
       - server/internal/agent/codex/session_tools.go:func mapToolItem
@@ -4682,7 +4684,7 @@ groups:
       - docs/agent/rules/backend/TODO.md
       - docs/agent/rules/backend/file-size.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/gitview/gitview_history_read.go:func ReadDiff
       - server/internal/gitview/gitview_history_read.go:func ListHistory
@@ -4701,7 +4703,7 @@ groups:
       - cli/cmd/startup_config_test.go
       - docs/agent/rules/backend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - cli/cmd/startup_config_test.go:func TestReleaseAndDevelopmentEntrypointsStaySeparated
       - cli/cmd/startup_config_test.go:func TestLoadStartupConfigReadsDefaultPath
@@ -4720,7 +4722,7 @@ groups:
       - docs/agent/rules/backend/reviewer-checklist.md
       - docs/agent/rules/README.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/ws_dispatch_test.go:func TestWSRequestHandlersAreDispatchedAsynchronously
       - server/internal/api/ws_upgrade.go:func (h *WSHandler) handleWSRequest
@@ -4737,7 +4739,7 @@ groups:
       - web/tests/agent-docs-contract.test.mjs
       - docs/agent/rules/README.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/tests/agent-docs-contract.test.mjs:test("agent rules and plan index contain no broken local Markdown links"
 
@@ -4755,7 +4757,7 @@ groups:
       - docs/agent/rules/frontend/reviewer-checklist.md
       - docs/agent/rules/README.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
       - web/tests/reviewer-architecture-rules.test.mjs:test("all frontend source files stay under 500 lines"
@@ -4773,7 +4775,7 @@ groups:
       - docs/agent/rules/backend/reviewer-checklist.md
       - docs/agent/rules/frontend/reviewer-checklist.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - server/internal/api/workspace_test.go:func TestAPIHandlersDoNotConstructAppContextDirectly
       - server/internal/api/workspace_test.go:func TestAllGoFilesStayBelowTheHardLine
@@ -4795,7 +4797,7 @@ groups:
       - web/src/components/app/TaskInlineCandidateMenu.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/candidateTypes.ts:export type CandidateItem
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4814,7 +4816,7 @@ groups:
       - web/src/components/agent/AgentSelectorMenuHeader.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:export type AgentStatus
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4833,7 +4835,7 @@ groups:
       - web/src/components/editor/PromptEditor.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:export type AgentStatus
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4850,7 +4852,7 @@ groups:
       - web/src/components/task/TaskDetailPanel.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:export type AgentStatus
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4869,7 +4871,7 @@ groups:
       - web/src/components/session/SessionViewerTimeline.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:export type AgentStatus
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4886,7 +4888,7 @@ groups:
       - web/src/components/root/RootRelatedContentView.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/taskTypes.ts:export type KanbanTask
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4905,7 +4907,7 @@ groups:
       - web/src/components/workspace/WorkspaceQuickLaunch.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/taskTypes.ts:export type KanbanTask
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4923,7 +4925,7 @@ groups:
       - web/src/components/workspace/WorkspaceBoard.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - 'web/src/shared/taskTypes.ts:export type KanbanTask = {'
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4944,7 +4946,7 @@ groups:
       - web/src/components/action/ComposerTopChips.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/gitTypes.ts:export type GitStatusPayload
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4963,7 +4965,7 @@ groups:
       - web/src/components/root/RootGitContentView.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/directorySort.ts:export type FileEntry
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -4993,7 +4995,7 @@ groups:
       - web/tests/session-window.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/sessionTypes.ts:export type Session
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5014,7 +5016,7 @@ groups:
       - web/src/components/root/RootWorktreeContentView.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/gitTypes.ts:export type GitStatusPayload
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5034,7 +5036,7 @@ groups:
       - web/src/components/file/CompactUploadProgress.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/uploadTypes.ts:export type UploadProgress
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5053,7 +5055,7 @@ groups:
       - web/src/components/action/ShellSelector.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/agentTypes.ts:export type ShellStatus
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5077,7 +5079,7 @@ groups:
       - web/src/components/app/SessionMainContent.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/fileTypes.ts:export interface FileEditStoreContract
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5097,7 +5099,7 @@ groups:
       - web/src/components/file/PdfPreview.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/documentPreviewTypes.ts:export type DocumentPreviewKind
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5114,7 +5116,7 @@ groups:
       - web/src/components/file/DirectorySortMenu.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/directorySort.ts:export const DIRECTORY_SORT_OPTIONS
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5138,7 +5140,7 @@ groups:
       - web/src/app/renderRootSlashCommandResultHelpers.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/platform/clipboard.ts:export async function copyText
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5160,7 +5162,7 @@ groups:
       - web/tests/session-duration.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/sessionDuration.ts:export function formatSessionDuration
       - web/tests/session-duration.test.mjs:const sourcePath = path.resolve(import.meta.dirname, "../src/shared/sessionDuration.ts")
@@ -5183,7 +5185,7 @@ groups:
       - web/src/components/session/useSessionCard.ts
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/sessionGroupDisplay.ts:export function resolveGroupColor
       - web/tests/session-group-display.test.ts:describe("session group display color resolution"
@@ -5208,7 +5210,7 @@ groups:
       - web/tests/session-tree.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/sessionTree.ts:export function collectSessionSubtreeKeys
       - web/tests/session-tree.test.mjs:collectSessionSubtreeKeys
@@ -5227,7 +5229,7 @@ groups:
       - web/src/components/file/DefaultListView.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - 'web/src/components/app/SessionMainContent.tsx:import type { GitDiffPayload, GitStatusPayload } from "../../shared/gitTypes"'
       - web/src/components/file/DefaultListView.tsx:import type { UploadProgress } from "../../shared/uploadTypes"
@@ -5248,7 +5250,7 @@ groups:
       - web/tests/candidate-prompt-actions-contract.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useCandidatePromptActions.ts:await savePrompt(text)
       - web/src/hooks/useCandidatePromptActions.ts:await deletePrompt(text)
@@ -5270,7 +5272,7 @@ groups:
       - web/tests/document-preview.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/shared/documentPreview.ts:export function visiblePageRange
       - web/tests/document-preview.test.mjs:visiblePageRange, PDF_RENDER_MARGIN_PX
@@ -5290,7 +5292,7 @@ groups:
       - web/src/components/agent/ModeSelector.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/action/ActionBar.tsx:import { DEFAULT_NODE_COLOR } from "../../shared/nodePalette"
       - web/src/components/agent/ModeIcon.tsx:import { DEFAULT_NODE_COLOR } from "../../shared/nodePalette"
@@ -5311,7 +5313,7 @@ groups:
       - web/src/components/file/ImageViewer.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useProtectedBlobUrl.ts:export function useProtectedBlobUrl
       - web/src/components/common/MarkdownImage.tsx:useProtectedBlobUrl(
@@ -5330,7 +5332,7 @@ groups:
       - web/src/components/session/SessionViewerTimeline.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - 'web/src/components/session/useSessionViewerTimelineActions.ts:import { savePrompt }'
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5350,7 +5352,7 @@ groups:
       - web/tests/session-list-merge.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/session/useMultiProjectSessionList.ts:const nodes = getNodes()
       - web/src/components/session/MultiProjectSessionList.tsx:resolveGroupColor(group as any, {}, nodes as any)
@@ -5368,7 +5370,7 @@ groups:
       - web/src/components/file/DefaultListView.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/DefaultListView.tsx:from "../../shared/directorySort"
       - web/tests/reviewer-architecture-rules.test.mjs:test("components do not import services directly"
@@ -5391,7 +5393,7 @@ groups:
       - web/tests/toast-errors-hook.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useToastErrors.ts:errorService.subscribe
       - web/src/shared/errorTypes.ts:export type AppError =
@@ -5415,7 +5417,7 @@ groups:
       - web/tests/back-navigation.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useDialogHost.ts:useBackLayer(!!request, dismiss)
       - web/src/components/shell/DialogHost.tsx:const { request, draft, setDraft, dismiss, resolve } = useDialogHost()
@@ -5438,7 +5440,7 @@ groups:
       - web/tests/report-error-hook.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/useReportError.ts:reportError(code, message, options)
       - web/src/components/session/SessionViewerTimeline.tsx:useReportError()
@@ -5460,7 +5462,7 @@ groups:
       - web/tests/file-operation-hooks.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - "web/src/hooks/useFileOperationActions.ts:confirmDialog"
       - 'web/src/hooks/useFileOperationMove.ts:action: "move", destination: dirs.path'
@@ -5481,7 +5483,7 @@ groups:
       - web/tests/task-panel-unification.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/hooks/usePanelShellClose.ts:confirmDialog({
       - web/src/components/shell/PanelShell.tsx:usePanelShellClose({ onClose, hasUnsavedChanges, t })
@@ -5501,7 +5503,7 @@ groups:
       - web/src/components/account/useAuthGate.ts
       - web/tests/auth-gate-hook.test.mjs
       - docs/agent/rules/frontend/TODO.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/account/useAuthGate.ts:loginWithPassword(name, password)
       - web/src/components/account/AuthGate.tsx:useAuthGate(t)
@@ -5519,7 +5521,7 @@ groups:
       - web/src/components/action/ComposerTopChips.tsx
       - web/src/components/action/useRootNodeId.ts
       - docs/agent/rules/frontend/TODO.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/action/ComposerTopChips.tsx:useRootNodeId(currentRootId || "")
       - web/src/components/action/useRootNodeId.ts:export function useRootNodeId
@@ -5538,7 +5540,7 @@ groups:
       - web/src/components/account/useAccountPanel.ts
       - web/tests/account-panel-actions.test.mjs
       - docs/agent/rules/frontend/TODO.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/account/useAccountPanel.ts:const confirmDeleteAccount = async
       - web/src/components/account/useAccountPanel.ts:const makePrimaryAccount =
@@ -5559,7 +5561,7 @@ groups:
       - web/src/components/action/useActionBar.ts
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/action/useActionBar.ts:const handleAgentRestart = useCallback
       - web/src/components/action/ActionBar.tsx:onAgentRestart={handleAgentRestart}
@@ -5578,7 +5580,7 @@ groups:
       - web/src/components/app/SessionMainContent.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/SessionMainContent.tsx:import type { DirectorySortMode, FileEntry } from "../../shared/directorySort"
       - web/src/components/app/SessionMainContent.tsx:import type { UploadProgress } from "../../shared/uploadTypes"
@@ -5596,7 +5598,7 @@ groups:
       - web/src/components/app/AppActionBar.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/AppActionBar.tsx:import type { QueuedUserMessage } from "../../shared/sessionTypes"
       - web/src/components/app/AppActionBar.tsx:import type { SendShortcut } from "../../shared/sendShortcut"
@@ -5617,7 +5619,7 @@ groups:
       - web/src/components/app/FileTreePanel.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/FileTreePanel.tsx:import type { SendShortcut } from "../../shared/sendShortcut"
       - web/src/components/app/FileTreePanel.tsx:import type { DirectorySortMode, FileEntry } from "../../shared/directorySort"
@@ -5637,7 +5639,7 @@ groups:
       - web/tests/agent-icon-hook.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/agent/AgentIcon.tsx:useCachedAgentIcon(icon?.src)
       - "web/src/components/agent/useCachedAgentIcon.ts:pageServerPath(`/assets/agents/${fileName}`)"
@@ -5660,7 +5662,7 @@ groups:
       - web/tests/task-panel-service-boundaries.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/app/SessionSheet.tsx:import type { AgentStatus } from "../../shared/agentTypes"
       - web/src/components/app/TaskDetailPanelGate.tsx:import type { KanbanTask, TaskDetail } from "../../shared/taskTypes"
@@ -5682,7 +5684,7 @@ groups:
       - web/tests/session-ring-gesture.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/action/SessionRing.tsx:useSessionRingQuickSwitch(quickSwitchOpen)
       - web/src/components/action/useSessionRingQuickSwitch.ts:sessionService.fetchMultiRootSessions(3)
@@ -5702,7 +5704,7 @@ groups:
       - web/tests/git-status-discard-hook.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/git/useGitStatusPanel.ts:const discardItem = async
       - web/src/components/git/GitStatusPanel.tsx:discardItem(item, onDiscardItem)
@@ -5723,7 +5725,7 @@ groups:
       - web/tests/session-viewer-timeline-actions.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/session/SessionViewerTimeline.tsx:useSessionViewerTimelineActions()
       - web/src/components/session/useSessionViewerTimelineActions.ts:return { isPersistedSeq, savePrompt, decideApproval }
@@ -5743,7 +5745,7 @@ groups:
       - web/tests/markdown-viewer-split.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - "web/src/components/session/AttachmentImage.tsx:useProtectedBlobUrl(rootId && path ? { rootId, path } : undefined)"
       - "web/src/hooks/useProtectedBlobUrl.ts:fetchProofProtectedBlob(currentRequest)"
@@ -5761,7 +5763,7 @@ groups:
       - web/src/components/file/FileViewer.tsx
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/FileViewer.tsx:import { useFileViewer, type FileViewerProps }
 
@@ -5784,7 +5786,7 @@ groups:
       - web/tests/document-preview-view-split.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - "web/src/components/file/DocumentViewer.tsx:useDocumentPreviewBlob(root, path, version)"
       - "web/src/components/file/useDocumentPreviewBlob.ts:fetchProofProtectedBlob({ rootId: root, path, version })"
@@ -5814,7 +5816,7 @@ groups:
       - web/tests/node-colors-and-workspace-preferences.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/ProjectAddPopover.tsx:useProjectAddNodes()
       - web/src/components/app/SessionMainContent.tsx:import type { GitDiffPayload, GitStatusPayload }
@@ -5854,8 +5856,8 @@ groups:
       - web/src/i18n/locales/zh-CN-workspace.ts
       - docs/agent/rules/
       - docs/plans/README.md
-      - docs/plans/frontend-test-rule-hardening.md
-      - docs/plans/file-size-hard-line-cleanup.md
+      - docs/archive/plans/frontend-test-rule-hardening.md
+      - docs/archive/plans/file-size-hard-line-cleanup.md
     anchors:
       - web/tests/agent-docs-contract.test.mjs:test("ship instructions match the sole frontend test runner"
       - web/tests/naming-convention.test.mjs:test(".ts files contain no JSX"
@@ -5885,7 +5887,7 @@ groups:
       - web/tests/session-window-overlay-dedup.test.mjs
       - docs/agent/rules/frontend/TODO.md
       - docs/plans/README.md
-      - docs/plans/rule-completion-rollout.md
+      - docs/archive/plans/rule-completion-rollout.md
     anchors:
       - web/src/components/file/FileEditor.tsx:useFileEditorReload()
       - web/src/components/file/icons.tsx:useWebPushMenu()
@@ -5953,7 +5955,7 @@ groups:
       - docs/agent/rules/frontend/reviewer-checklist.md
       - docs/agent/rules/frontend/testing.md
       - docs/plans/README.md
-      - docs/plans/frontend-export-naming.md
+      - docs/archive/plans/frontend-export-naming.md
     anchors:
       - web/tests/naming-convention.test.mjs:test("standalone component entries use the exported component name"
       - web/tests/naming-convention.test.mjs:test("standalone hook entries use the exported hook name"
@@ -5987,14 +5989,14 @@ groups:
     kind: arch
     symptom: "后端规则是软 2000 / 硬 4000，前端是软 300 / 硬 500，同一目的两套数值差 6 倍；结果是 server/internal/api/usecase/session.go 1496 行、api/appcontext.go 1465 行这类「一个文件四五个不相干职责」的形态能长期存在。改造前存量 43 个源码 + 18 个测试文件超硬线。"
     why: "两条规则服务同一个目的（「一个文件一个职责，改哪读哪」），数值差 6 倍没有技术理由。软线的语义是判据（超过就判断职责边界并记录拆分安排），不是一次性清理项——与前端同区间 77 个文件的口径一致。合上游时 rules/plans 文档本身也会被整份覆盖，规则数值会被静默退回 2000/4000，而下游没人会注意到。"
-    boundary: "改后端规则数值（docs/agent/rules/backend/file-size.md）+ 存量的分批清理登记（docs/agent/rules/backend/TODO.md）+ 执行计划（docs/plans/backend-file-size-300-500.md）。全部为同包内移动或同包内新增文件：无签名变化、无 type 位置变化（跨文件同包可见）、无 import 路径变化、零数据迁移。agent/codex/importer_tool_calls.go 与 kanban/worktree_finish_stage.go 在 B1–B10 里论证过边界、当时未拆；其中 importer_tool_calls.go 已由当日晚的硬线清零轮拆开（见 G-GK），worktree_finish_stage.go 先随 kanban 包拆分降到 299 行，后随阶段概念删除（见 G-LN），两个例外都不再存在。"
+    boundary: "改后端规则数值（docs/agent/rules/backend/file-size.md）+ 存量的分批清理登记（docs/agent/rules/backend/TODO.md）+ 执行计划（docs/archive/plans/backend-file-size-300-500.md）。全部为同包内移动或同包内新增文件：无签名变化、无 type 位置变化（跨文件同包可见）、无 import 路径变化、零数据迁移。agent/codex/importer_tool_calls.go 与 kanban/worktree_finish_stage.go 在 B1–B10 里论证过边界、当时未拆；其中 importer_tool_calls.go 已由当日晚的硬线清零轮拆开（见 G-GK），worktree_finish_stage.go 先随 kanban 包拆分降到 299 行，后随阶段概念删除（见 G-LN），两个例外都不再存在。"
     tests:
       - server/internal/auth/auth_test.go
       - server/internal/auth/resolve_live_test.go
     files:
       - docs/agent/rules/backend/file-size.md
       - docs/agent/rules/backend/TODO.md
-      - docs/plans/backend-file-size-300-500.md
+      - docs/archive/plans/backend-file-size-300-500.md
       - server/app/server_helpers.go
       - server/app/workspace_build.go
       - server/internal/agent/acp/process_lifecycle_helpers.go
@@ -6263,7 +6265,7 @@ groups:
       - web/tests/go-source.mjs
     anchors:
       - docs/agent/rules/backend/file-size.md:软线**：300 行
-      - docs/plans/backend-file-size-300-500.md:B2
+      - docs/archive/plans/backend-file-size-300-500.md:B2
       - server/internal/session/types_aux_compact.go:CUSTOM(G-AT)
       - web/tests/go-source.mjs:export function readGoPackage
 
@@ -6302,7 +6304,7 @@ groups:
       - web/src/shared/sessionTypes.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/i18n/locales/en-US-sessions.ts
-      - docs/plans/session-header-menu-repoint.md
+      - docs/archive/plans/session-header-menu-repoint.md
     tests:
       - web/tests/session-header-menu.test.mjs
       - server/internal/api/http_session_work_dir_test.go
@@ -6330,7 +6332,7 @@ groups:
       - web/src/app/useNativeShellLifecycle.ts
       - web/src/components/session/SessionViewer.tsx
       - web/src/services/prefs/appearance.ts
-      - docs/plans/android-keyboard-pan-lock.md
+      - docs/archive/plans/android-keyboard-pan-lock.md
     tests:
       - web/tests/keyboard-no-white-flash.test.mjs
       - web/tests/keyboard-viewport-height.test.mjs
@@ -6374,7 +6376,7 @@ groups:
       - web/src/components/session/sessionListTypes.ts
       - web/tests/archived-panel.test.mjs
       - web/tests/session-child-tree.test.mjs
-      - docs/plans/session-child-tree-consolidation.md
+      - docs/archive/plans/session-child-tree-consolidation.md
       - docs/plans/README.md
     tests:
       - web/tests/archived-panel.test.mjs
@@ -6518,7 +6520,7 @@ groups:
       - web/src/app/useAppStateLayer.ts
       - web/src/app/useAppFileWorkspaceState.ts
       - web/tests/project-tree-tab-and-root-toggle.test.mjs
-      - docs/plans/live-ask-user-badge.md
+      - docs/archive/plans/live-ask-user-badge.md
     tests:
       - web/tests/project-tree-tab-and-root-toggle.test.mjs
     anchors:
@@ -6565,7 +6567,7 @@ groups:
       - web/tests/source-map-modules-components.mjs
       - web/tests/file-entry-row-menu.test.mjs
       - web/tests/anchored-menu-position.test.mjs
-      - docs/plans/file-entry-row-menu.md
+      - docs/archive/plans/file-entry-row-menu.md
       - docs/plans/README.md
     tests:
       - web/tests/file-entry-row-menu.test.mjs
@@ -6609,8 +6611,8 @@ groups:
       - web/src/index.css
       - web/tests/media-preview.test.mjs
       - web/tests/html-preview-runtime.test.mjs
-      - docs/plans/html-video-preview.md
-      - docs/plans/html-preview-runtime-upgrade.md
+      - docs/archive/plans/html-video-preview.md
+      - docs/archive/plans/html-preview-runtime-upgrade.md
       - docs/plans/README.md
     tests:
       - server/internal/api/raw_asset_test.go
@@ -6653,7 +6655,7 @@ groups:
       - web/src/i18n/locales/en-US-agents.ts
       - web/tests/composer-chips-layout.test.mjs
       - web/tests/codex-rate-limit-windows.test.mjs
-      - docs/plans/composer-chips-and-codex-limits.md
+      - docs/archive/plans/composer-chips-and-codex-limits.md
       - docs/plans/README.md
     tests:
       - server/internal/agent/codex/rate_limits_test.go
@@ -6699,7 +6701,7 @@ groups:
     why: "没有预算，窗口载荷的上界由 agent 行为决定，任何「这一轮干了一千件事」的会话都会把前端拖死；这是载荷守恒性质的缺陷，不是可调参数。窗口 aux 的 thought 与同 seq 的 reasoning 块是同一段文本的两份拷贝，块流已是正文唯一载体（D1），重复下发纯属浪费传输与前端建条目。两者合起来把上翻一页从 9.4 MB 压到 57 KB、单轮超大页从 10.1 MB 压到 4.5 MB（真机两实例对比实测）。"
     boundary: "只在窗口读路径生效（window_meta != nil）：全量 sync / 重锚定 / 增量 seq 路径零变化，块与 aux 的落盘格式完全不动。裁剪只按**整轮**做，不在轮内切块（轮内切块要引入 pos 游标并波及 aux.line 对账、工具分组、fork、targetSeq 定位）。单轮自己超预算时仍完整下发并标 truncated —— 空窗口比慢更糟。工具卡 aux 刻意不去重：它承载窗口轻压缩契约、commandShell 推断与懒加载身份，`TestHandleSessionSyncWindowUsesWindowAux` 钉住了这条。"
     files:
-      - docs/plans/long-session-load-perf.md
+      - docs/archive/plans/long-session-load-perf.md
       - docs/plans/README.md
       - server/internal/api/http.go
       - server/internal/api/http_sessions_detail.go
@@ -6840,7 +6842,7 @@ groups:
       - e2e/live/prepend_motion.py
       - e2e/live/prepend_flicker.py
       - e2e/live/prepend_screencast.py
-      - docs/plans/session-scroll-follow-fixes.md
+      - docs/archive/plans/session-scroll-follow-fixes.md
     tests:
       - web/tests/session-timeline-incremental-id.test.mjs
       - web/tests/session-viewer-scroll-split.test.mjs
@@ -6951,7 +6953,7 @@ groups:
       - web/src/i18n/locales/en-US-projects.ts
       - web/src/i18n/locales/zh-CN-sessions.ts
       - web/src/i18n/locales/en-US-sessions.ts
-      - docs/plans/notification-sound-and-unread.md
+      - docs/archive/plans/notification-sound-and-unread.md
     tests:
       - web/tests/notification-sound-and-unread.test.mjs
       - web/tests/session-status-badges.test.mjs
@@ -6980,7 +6982,7 @@ groups:
       - web/src/components/task/TaskBoardToolbar.tsx
       - web/src/components/app/TaskInlineEditPanel.tsx
       - web/src/components/editor/PromptEditor.tsx
-      - docs/plans/kanban-create-panel-and-shared-worktree.md
+      - docs/archive/plans/kanban-create-panel-and-shared-worktree.md
     tests:
       - web/tests/task-create-panel-editor-bounds.test.mjs
     anchors:
@@ -7017,7 +7019,7 @@ groups:
       - server/app/server.go
       - server/app/workspace.go
       - server/app/workspace_build.go
-      - docs/plans/kanban-create-panel-and-shared-worktree.md
+      - docs/archive/plans/kanban-create-panel-and-shared-worktree.md
     tests:
       - server/internal/kanban/service_worktree_shared_test.go
       - server/internal/kanban/task_store_worktree_refs_test.go
@@ -7043,7 +7045,7 @@ groups:
       - server/internal/agent/claude/session_message_loop.go
       - server/internal/agent/claude/session_turn.go
       - server/internal/agent/claude/session_result_origin_test.go
-      - docs/plans/result-origin-turn-boundary.md
+      - docs/archive/plans/result-origin-turn-boundary.md
       - docs/message-mechanisms.md
     tests:
       - server/internal/agent/claude/session_result_origin_test.go
@@ -7078,7 +7080,7 @@ groups:
       - web/src/i18n/locales/zh-CN-projects.ts
       - web/src/i18n/locales/en-US-projects.ts
       - web/tests/file-view-create-folder.test.mjs
-      - docs/plans/file-view-new-folder.md
+      - docs/archive/plans/file-view-new-folder.md
       - docs/plans/README.md
     tests:
       - server/internal/api/usecase/create_entry_test.go
@@ -7111,7 +7113,7 @@ groups:
       - server/internal/api/ws_broadcast.go
       - server/internal/api/ws_upgrade.go
       - server/internal/api/ws_session_message.go
-      - docs/plans/fn-codex-session-continuity.md
+      - docs/archive/plans/fn-codex-session-continuity.md
       - docs/plans/README.md
     tests:
       - web/tests/send-target-display-fallback.test.mjs
@@ -7143,7 +7145,7 @@ groups:
       - web/src/app/useSessionSelection.ts
       - web/src/app/useAppTaskDrawer.ts
       - web/src/app/sessionJump.ts
-      - docs/plans/reply-alerts-cross-node.md
+      - docs/archive/plans/reply-alerts-cross-node.md
       - docs/plans/README.md
       - web/src/services/net/replyPoller.ts
       - web/src/hooks/useTestNativeReplyAlert.ts
@@ -7183,7 +7185,7 @@ groups:
       - web/src/i18n/locales/zh-CN-projects.ts
       - web/src/i18n/locales/en-US-projects.ts
       - e2e/test_image_zoom_and_file_refresh.py
-      - docs/plans/image-zoom-and-file-auto-refresh.md
+      - docs/archive/plans/image-zoom-and-file-auto-refresh.md
       - docs/plans/README.md
     tests:
       - web/tests/zoom-transform.test.mjs
@@ -7233,7 +7235,7 @@ groups:
       - server/internal/api/http_files.go
       - server/internal/api/http_raw_files.go
       - e2e/test_image_zoom_and_file_refresh.py
-      - docs/plans/image-zoom-and-file-auto-refresh.md
+      - docs/archive/plans/image-zoom-and-file-auto-refresh.md
       - docs/plans/README.md
     tests:
       - web/tests/file-blob-versioning.test.mjs
@@ -7278,7 +7280,7 @@ groups:
       - README.md
       - README.zh.md
       - .claude/skills/apk-release/SKILL.md
-      - docs/plans/de-brand-and-ios-shell.md
+      - docs/archive/plans/de-brand-and-ios-shell.md
       - docs/plans/README.md
       - web/src/services/update/appVersion.ts
       - web/src/services/update/appUpdate.ts
@@ -7322,7 +7324,7 @@ groups:
       - Makefile
       - .gitignore
       - docs/ios-shell.md
-      - docs/plans/de-brand-and-ios-shell.md
+      - docs/archive/plans/de-brand-and-ios-shell.md
       - docs/plans/README.md
       - scripts/build-ipa.sh
       - .github/workflows/ios-build.yml
@@ -7880,7 +7882,7 @@ groups:
       - web/tests/legacy-flow-render.test.mjs
       - web/tests/task-card-status.test.mjs
       - web/tests/task-create-panel.test.mjs
-      - docs/superpowers/plans/2026-11-11-workflow-ui-unification-and-template-migration.md
+      - docs/archive/plans/2026-11-11-workflow-ui-unification-and-template-migration.md
     tests:
       - web/tests/template-ui-hidden.test.mjs
       - web/tests/legacy-flow-render.test.mjs
@@ -8207,7 +8209,7 @@ groups:
       - docs/upstream-customizations.yaml
       - docs/plans/README.md
       - docs/plans/agent-settings-unified.md
-      - docs/superpowers/plans/2026-11-09-codex-mindfs-bidirectional-sync.md
+      - docs/archive/plans/2026-11-09-codex-mindfs-bidirectional-sync.md
       - cli/cmd/mindfs.go
       - cli/cmd/agent_config_sync.go
       - cli/cmd/agent_config_sync_test.go
@@ -8541,12 +8543,12 @@ groups:
       - cli/cmd/startup.go
       - cli/cmd/mindfs.go
       - server/scripts/router_shadow_report/main.go
-      - docs/plans/2026-11-14-task-router-super-agent.md
+      - docs/archive/plans/2026-11-14-task-router-super-agent.md
       - docs/plans/README.md
-      - docs/plans/2026-11-18-super-agent-goal.md
-      - docs/plans/2026-11-18-super-agent-r0-r1.md
-      - docs/plans/2026-11-18-super-agent-dispatch.md
-      - docs/superpowers/specs/2026-11-18-super-agent-r0-r1-design.md
+      - docs/archive/plans/2026-11-18-super-agent-goal.md
+      - docs/archive/plans/2026-11-18-super-agent-r0-r1.md
+      - docs/archive/plans/2026-11-18-super-agent-dispatch.md
+      - docs/archive/specs/2026-11-18-super-agent-r0-r1-design.md
     tests:
       - server/internal/kanban/router_shadow_test.go
       - server/internal/api/http_router_test.go
@@ -9173,7 +9175,7 @@ groups:
       - server/internal/api/usecase/external_sessions_live_tail_full_test.go
       - server/internal/api/usecase/session_agent_open.go
       - server/internal/api/usecase/session_send.go
-      - docs/plans/2026-11-22-session-stream-provisional-blocks.md
+      - docs/archive/plans/2026-11-22-session-stream-provisional-blocks.md
       - docs/plans/README.md
       - server/internal/session/blocks_provisional.go
       - server/internal/session/blocks_provisional_test.go
@@ -10071,7 +10073,7 @@ groups:
       - server/internal/kanban/activity_route_apply.go
       - server/internal/kanban/activity_service.go
       - server/internal/kanban/service_activities.go
-      - docs/superpowers/plans/2026-11-19-answer-waiting-node.md
+      - docs/archive/plans/2026-11-19-answer-waiting-node.md
       - e2e/test_task_router_answer.py
     tests:
       - server/internal/kanban/router_tools_answer_test.go
@@ -10346,7 +10348,7 @@ groups:
       - docs/plans/README.md
       - e2e/test_task_router_gate_note.py
       - e2e/test_task_router_coordinate_common.py
-      - docs/superpowers/plans/2026-11-19-task-gate-and-reports-unfold.md
+      - docs/archive/plans/2026-11-19-task-gate-and-reports-unfold.md
       - web/src/components/task/ActivityMessage.tsx
       - web/src/components/task/ConversationView.tsx
       - web/src/components/task/TaskHumanGateCard.tsx
@@ -10400,7 +10402,7 @@ groups:
     files:
       - server/internal/kanban/router_brief.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-19-router-settled-run-livelock.md
+      - docs/archive/plans/2026-11-19-router-settled-run-livelock.md
     tests:
       - server/internal/kanban/router_brief_active_execution_test.go
     anchors:
@@ -10419,7 +10421,7 @@ groups:
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_brief_cap.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-19-router-turn-timeout-salvage.md
+      - docs/archive/plans/2026-11-19-router-turn-timeout-salvage.md
     tests:
       - server/internal/kanban/router_timeout_salvage_test.go
     anchors:
@@ -10466,7 +10468,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-19-router-turn-timeout-salvage.md
+      - docs/archive/plans/2026-11-19-router-turn-timeout-salvage.md
     tests:
       - server/internal/kanban/service_archive_test.go
       - server/internal/kanban/task_archive_dismissal_test.go
@@ -10563,7 +10565,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-19-task-reopen-and-failed-round-review.md
+      - docs/archive/plans/2026-11-19-task-reopen-and-failed-round-review.md
     tests:
       - server/internal/kanban/service_reopen_test.go
       - server/internal/kanban/workflow_test.go
@@ -10721,7 +10723,7 @@ groups:
       - web/tests/session-task-group.test.mjs
       - e2e/test_task_group_archive.py
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-20-task-session-consolidation.md
+      - docs/archive/plans/2026-11-20-task-session-consolidation.md
     tests:
       - server/internal/kanban/workflow_run_session_test.go
       - server/internal/kanban/router_session_mode_test.go
@@ -10867,7 +10869,7 @@ groups:
       - server/internal/api/appcontext_router_transcript.go
       - server/app/workspace_build.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-20-router-unknown-settled-and-read-session.md
+      - docs/archive/plans/2026-11-20-router-unknown-settled-and-read-session.md
     tests:
       - server/internal/kanban/router_brief_settled_test.go
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
@@ -10931,7 +10933,7 @@ groups:
       - web/src/i18n/locales/en-US-tasks.ts
       - web/tests/workflow-editor-mobile.test.ts
       - web/tests/workflow-inspector-placement.test.ts
-      - docs/superpowers/plans/2026-11-20-workflow-previous-output-and-mobile-drafts.md
+      - docs/archive/plans/2026-11-20-workflow-previous-output-and-mobile-drafts.md
       - docs/plans/README.md
     tests:
       - web/tests/workflow-editor-mobile.test.ts
@@ -10970,7 +10972,7 @@ groups:
       - web/src/components/task/ConversationView.tsx
       - web/src/hooks/useComposerCandidates.ts
       - web/src/shared/activityModel.ts
-      - docs/superpowers/plans/2026-11-20-task-composer-mentions-and-pasted-images.md
+      - docs/archive/plans/2026-11-20-task-composer-mentions-and-pasted-images.md
       - docs/plans/README.md
     tests:
       - web/tests/task-composer-mention-image.test.mjs
@@ -11601,7 +11603,7 @@ groups:
     why: "必须保留：① 勾了 worktree 就在 `CreateTask` 里当场建树（`ensureTaskWorktree`），失败就删掉刚建的任务并返回错误（fail closed）——留一张「勾了却没树」的卡比直接报错更误导；`CreateTask` 必须用 `store.CreateTask` 返回的行继续，任务号是那时分配的，建树命名（`task-<编号>`）依赖它。② Run 的快照集成分支需要任务树时用 `ensureTaskWorktreeReady` 补建，失败上抛而不是静默回落到主 checkout（回落等于在主干上跑）。③ `MergeOptions.TargetDir` + `gitview.MergeTargetDir`：目标分支被某棵 linked worktree 检出时，合并就在**那棵树里**执行（不 `checkout`、不搬树），`validateMergeTargetDir` 先确认那棵树真停在该分支上；`TargetDir` 为空时保持老行为（占用即拒绝），所以校验是被收窄而不是删掉。④ 节点独立树用 `WorktreeBaseRunner.CreateTaskWorktreeFrom` 从 `run.IntegrationBranch` 的 tip 切（`gitview.AddWorktreeFrom` 校验 ref 后 `worktree add -b <branch> <path> <base>`），适配器没实现该接口时退回 HEAD 建树，绝不静默不建树。⑤ 一轮全部结束且 `ProjectStatusFromRun(run)==StatusSuccess` 时 `autoMergeTaskWorktreeAfterRun` 把任务树并回主 checkout 当前分支；任务树自己的 registry 行保持 active（下一轮还要从它继续长），幂等靠 MergeBranch 的 `merge-base --is-ancestor` 短路，冲突转 needs_user + 可见系统错误并保留现场；失败/取消的一轮不合并。⑥ 节点分支清理由 `DeleteBranchMergedAt` 按「已并进 merged_commit」判定后 `-D` 删：`branch -d` 只认当前 HEAD，嵌套时节点分支并进的是任务树分支，主 checkout 停在 main 上会永远拒绝，等于每跑一个独立节点漏一条分支；证明不了并入关系就退回 `-d` 让 git 拒绝，绝不盲删。⑦ 隔离实测（7434）补的三处：集成分支快照改走 `taskWorktreeBranchOf`（「新建分支」模式不写 `WorktreeBranch` 列，只读列会把合并目标落成主 checkout 当前分支）；独立树节点一律 `SessionReuseAlwaysNew`（agent 池的 CLI cwd 在会话打开时固定，复用 Run 会话会让独立节点仍在任务树里干活）；`CloseNodeWorktreeInput.BranchProofDir` 传「合并实际发生」的目录（无提交节点没有合并提交，`branch -d` 拿主 checkout 当证明目录会在任务树领先时误拒、分支永久残留）。"
     boundary: "只覆盖「任务级 worktree + 工作流节点独立 worktree」这一套；`worktree=shared`（默认）节点仍在任务树里跑，只多了一条建树兜底。任务树自动合并只在驱动投影（`projectWorkflowTaskStatus`）看到 `StatusSuccess` 时触发：手动 pause/cancel、失败、等待用户的轮次都不合。冲突不自动解，停在主 checkout 的未完成合并里等人（Router 仍不改高优先级规则、不参与合并）。重启后不会自动补合并历史轮次（没有恰好一次投影就不会合）。`DeleteBranchMergedAt` 兼容库里既有 `log --oneline` 形状的 merged_commit。前端建卡面板未加新入口：勾选本身现在就会建树，「重建 worktree」仍是显式修复入口。"
     files:
-      - docs/superpowers/plans/2026-11-21-worktree-task-and-node-nesting.md
+      - docs/archive/plans/2026-11-21-worktree-task-and-node-nesting.md
       - server/internal/gitview/gitview.go
       - server/internal/gitview/worktree_merge.go
       - server/internal/gitview/gitview_repo_test.go
@@ -11701,7 +11703,7 @@ groups:
       - server/internal/api/usecase/session_stream_events.go
       - server/internal/api/usecase/session_subagent_stream.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-21-router-settle-summary-and-activity-order.md
+      - docs/archive/plans/2026-11-21-router-settle-summary-and-activity-order.md
     tests:
       - server/internal/kanban/router_settle_summary_test.go
       - server/internal/kanban/activity_store_test.go
@@ -11743,7 +11745,7 @@ groups:
       （它背后没有消息，不存在用户点不到的损失），已发出的卡片补丁失败只退避不放弃。
     boundary: "M1 只做出站、只做本机、只做进程内。不接 `im.message.receive_v1` 入站（不能让用户从飞书新建任务）、没有项目选择卡、没有 relay token 与 worker 跨节点派发（M2/M4）。notice 卡片的点击是无动作的确认。卡片的点击处理落在卡片里记录的账户上，重启后仍然落到同一个任务库。通道缺省关闭，`enabled=false` 时进程里不建任何通道对象。"
     files:
-      - docs/superpowers/plans/2026-11-21-feishu-channel-m1-outbound.md
+      - docs/archive/plans/2026-11-21-feishu-channel-m1-outbound.md
       - server/internal/channels/feishu/types.go
       - server/internal/channels/feishu/store.go
       - server/internal/channels/feishu/render.go
@@ -12335,7 +12337,7 @@ groups:
       - web/src/components/task/supervisionEntryModel.ts
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
-      - docs/superpowers/plans/2026-11-21-super-agent-node-admin.md
+      - docs/archive/plans/2026-11-21-super-agent-node-admin.md
     tests:
       - server/internal/kanban/router_supervision_cancel_test.go
       - server/internal/kanban/router_supervision_budget_test.go
@@ -12477,7 +12479,7 @@ groups:
       - server/internal/kanban/service_activities.go
       - server/internal/kanban/workflow_driver.go
       - server/internal/kanban/router_prompt.md
-      - docs/superpowers/plans/2026-11-21-super-agent-node-admin.md
+      - docs/archive/plans/2026-11-21-super-agent-node-admin.md
       - e2e/test_task_router_w2_node_admin.py
     tests:
       - server/internal/kanban/router_brief_nodes_test.go
@@ -12697,7 +12699,7 @@ groups:
       - web/tests/context-saving-chip.test.mjs
       - e2e/test_session_hygiene.py
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md
+      - docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md
       - server/internal/agent/types/event.go
       - server/internal/agent/claude/session_compact_tokens.go
       - server/internal/agent/claude/session_messages_tasks.go
@@ -13627,7 +13629,7 @@ groups:
       - server/internal/nodeinfo/role.go
       - server/internal/nodeinfo/role_test.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-21-feishu-m2-intake-and-m4-relay.md
+      - docs/archive/plans/2026-11-21-feishu-m2-intake-and-m4-relay.md
     tests:
       - server/app/feishu_intake_relay_integration_test.go
       - server/app/feishu_click_relay_integration_test.go
@@ -13893,7 +13895,7 @@ groups:
     why: |
       必须保留（P0 只钉基线，不改产品行为）：
       ① `control_plane_isolation_test.go` 把「两份 configDir 各自为政」写成可执行事实。
-      离线优先方案（见 docs/archive/superpowers/specs/2026-11-21-offline-first-local-control-plane-design.md）
+      离线优先方案（见 docs/archive/specs/2026-11-21-offline-first-local-control-plane-design.md）
       之后仍然成立：同步是显式通道，不是把两份状态合成同一份文件。若哪天用例红了，说明
       有人把主节点/边缘的存储合并了，那会直接破坏边界。
       ② 构造顺序是契约：B 必须在 A 写完**之后**再构造。auth / nodes 的 Store 有内存缓存，
@@ -14724,7 +14726,7 @@ groups:
       - 'server/internal/session/blocks_stream_test.go:func TestCountBlocksAfterSeqStreamsLongLines(t *testing.T) {'
 
   # 撞号说明：本组计划原文与提交信息写的是 Scope: G-PW / G-PX / G-PY
-  # （docs/superpowers/plans/2026-11-22-intake-target-confirm-and-quota-hold.md），
+  # （docs/archive/plans/2026-11-22-intake-target-confirm-and-quota-hold.md），
   # 但这三个 ID 已被 2026-11-23 凌晨落在 main 的三组占用（G-PW 自动启动环境快照
   # f79a0e5a 01:57、G-PX Router 摘要与失败轮 b73d8781 02:40、G-PY 块流流式读取
   # baca9439 06:34），而本分支 10:02 才登记。按 G-MG→G-MN / G-NP→G-NS 的先例：
@@ -14755,8 +14757,8 @@ groups:
       - server/internal/kanban/task_store_workflow_runs.go
       - server/internal/kanban/workflow_runtime.go
       - server/internal/kanban/workflow_types.go
-      - docs/superpowers/specs/2026-11-20-evidence-gated-autonomous-completion-design.md
-      - docs/superpowers/plans/2026-11-22-intake-target-confirm-and-quota-hold.md
+      - docs/archive/specs/2026-11-20-evidence-gated-autonomous-completion-design.md
+      - docs/archive/plans/2026-11-22-intake-target-confirm-and-quota-hold.md
     tests:
       - server/internal/kanban/workflow_node_quota_hold_test.go
     anchors:
@@ -14868,7 +14870,7 @@ groups:
       - server/internal/agent/conformance/conformance.go
       - server/internal/agent/claude/session_compact_contract_test.go
       - server/internal/agent/codex/session_compact_contract_test.go
-      - docs/superpowers/specs/2026-11-20-evidence-gated-autonomous-completion-design.md
+      - docs/archive/specs/2026-11-20-evidence-gated-autonomous-completion-design.md
     tests:
       - server/internal/agent/claude/session_compact_contract_test.go
       - server/internal/agent/codex/session_compact_contract_test.go
@@ -14921,7 +14923,7 @@ groups:
       - Makefile
       - .gitattributes
       - .claude/skills/scope-id/SKILL.md
-      - docs/superpowers/plans/2026-11-23-scope-id-allocation.md
+      - docs/archive/plans/2026-11-23-scope-id-allocation.md
     tests:
       - scripts/internal/scopeid/scopeid_test.go
       - scripts/scope-id/main_test.go
@@ -15528,7 +15530,7 @@ groups:
       - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
       - server/internal/api/http_tasks.go
       - server/internal/api/http_task_create_root_error_test.go
-      - docs/superpowers/plans/2026-11-24-stale-task-prompt-and-root-error.md
+      - docs/archive/plans/2026-11-24-stale-task-prompt-and-root-error.md
       - docs/plans/README.md
     tests:
       - server/internal/api/usecase/session_prompt_no_stale_tasks_test.go
@@ -15557,7 +15559,7 @@ groups:
     files:
       - server/internal/kanban/activity_route_apply.go
       - server/internal/kanban/router_inspection_turn_test.go
-      - docs/superpowers/plans/2026-11-24-router-inspection-supervision-apply.md
+      - docs/archive/plans/2026-11-24-router-inspection-supervision-apply.md
       - docs/plans/README.md
     tests:
       - server/internal/kanban/router_inspection_turn_test.go
@@ -15565,7 +15567,7 @@ groups:
       - 'server/internal/kanban/router_inspection_turn_test.go:TestCoordinatorInspectionEventWithoutOriginAppliesSupervisionNotice'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-notify:'
       - 'server/internal/kanban/router_inspection_turn_test.go:route-escalate:'
-      - 'docs/superpowers/plans/2026-11-24-router-inspection-supervision-apply.md:rdec_47d5992f117dc51b'
+      - 'docs/archive/plans/2026-11-24-router-inspection-supervision-apply.md:rdec_47d5992f117dc51b'
       - 'docs/plans/PLAN_HISTORY.md:2026-11-24-router-inspection-supervision-apply.md'
 
   # ── 撞号说明（2026-11-24 合回 main 时改号）──────────────────────────
@@ -15717,7 +15719,7 @@ groups:
       - server/internal/kanban/router_task_health_test.go
       - server/internal/kanban/router_turn_settled_test.go
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
-      - docs/superpowers/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md
+      - docs/archive/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md
     tests:
       - server/internal/kanban/router_task_health_test.go
       - server/internal/kanban/router_turn_settled_test.go
@@ -15733,7 +15735,7 @@ groups:
       - 'server/internal/kanban/router_task_health_test.go:func TestTaskHealthSweepTreatsWorkflowRunSessionAsLive('
       - 'server/internal/kanban/router_turn_settled_test.go:func TestTurnSettledCarriesBoundRunEvidence('
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestStartupReconcileEmitsForExplicitRun('
-      - 'docs/superpowers/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md:# 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据'
+      - 'docs/archive/plans/2026-11-24-workflow-session-liveness-and-turn-evidence.md:# 工作流会话活跃判定 · 显式 Run 启动事件 · 回合结算的 Run 证据'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QR
@@ -15770,7 +15772,7 @@ groups:
       - server/internal/agent/fold/gate_test.go
       - server/internal/agent/fold/preview_test.go
       - server/internal/agent/proxy/harness_config_test.go
-      - docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md
+      - docs/archive/plans/2026-11-18-mindfs-native-live-compact.md
     tests:
       - cli/cmd/startup_config_test.go
       - cli/cmd/startup_harness_test.go
@@ -15785,7 +15787,7 @@ groups:
       - 'cli/cmd/startup_apply.go:log.Printf("[live-compact] target_tokens is deprecated and ignored: keep_tail_tokens=%d wins over target_tokens=%d", *live.KeepTailTokens, *live.TargetTokens)'
       - 'cli/cmd/startup_apply.go:case *live.KeepTailTokens != *live.TargetTokens:'
       - 'cli/cmd/startup_config_test.go:func TestLiveCompactTargetTokensIsDeprecatedKeepTailAlias('
-      - 'docs/superpowers/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
+      - 'docs/archive/plans/2026-11-18-mindfs-native-live-compact.md:# MindFS 原生上下文活压缩（Live Compact）实施计划'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QS
@@ -15837,7 +15839,7 @@ groups:
       - server/app/session_hygiene_test.go
       - cli/cmd/startup_hygiene_test.go
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md
+      - docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md
     tests:
       - server/internal/api/usecase/session_hygiene_test.go
       - server/internal/api/usecase/session_hygiene_wire_test.go
@@ -15863,7 +15865,7 @@ groups:
       - 'cli/cmd/startup_options.go:func hygieneOverLineTurns(scope string, turns, legacy *int) int {'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:if (hygiene?.enabled) {'
       - 'web/src/i18n/locales/zh-CN-agents.ts:contextSaving.hygieneActive": "距上次压缩"'
-      - 'docs/superpowers/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
+      - 'docs/archive/plans/2026-11-21-session-hygiene-long-session-hint.md:# 超长会话提示：久 × 大 三档 + N 轮后自动触发 harness 压缩'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QT
@@ -15905,7 +15907,7 @@ groups:
       - server/internal/api/overflow_resume_test.go
       - server/internal/api/stream_hub_queue.go
       - server/internal/api/ws_session_message.go
-      - docs/superpowers/plans/2026-11-24-overflow-compact-auto-resend.md
+      - docs/archive/plans/2026-11-24-overflow-compact-auto-resend.md
     tests:
       - server/internal/api/usecase/session_overflow_resume_test.go
       - server/internal/api/overflow_resume_test.go
@@ -15934,7 +15936,7 @@ groups:
       - 'server/internal/api/usecase/session_overflow_resume_test.go:func TestReuseUserTurnIdentity('
       - 'server/internal/api/overflow_resume_test.go:func TestOverflowResumeAcceptableReflectsQueue('
       - 'server/internal/api/overflow_resume_test.go:func TestOverflowResumeStartHookSkipsUserBubble('
-      - 'docs/superpowers/plans/2026-11-24-overflow-compact-auto-resend.md:# 上下文溢出压缩成功后的自动重发（复用原回合，有界一次）'
+      - 'docs/archive/plans/2026-11-24-overflow-compact-auto-resend.md:# 上下文溢出压缩成功后的自动重发（复用原回合，有界一次）'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-QU
@@ -15946,7 +15948,7 @@ groups:
       - server/internal/api/usecase/session_recovery.go
       - server/internal/api/usecase/session.go
       - server/internal/api/usecase/session_hygiene.go
-      - docs/superpowers/plans/2026-11-24-overflow-compact-resume-interrupted.md
+      - docs/archive/plans/2026-11-24-overflow-compact-resume-interrupted.md
     tests:
       # TestExplainTerminalTurnErrorScheduledTellsUserToWait → 钉住已排压缩的文案说明自动重发、不再诱导手动发送，同时保留 blocking_limit 机器判据。
       - server/internal/api/usecase/session_recovery_test.go
@@ -15963,7 +15965,7 @@ groups:
       - 'server/internal/api/usecase/session_overflow_cancel_test.go:func TestPinnedCancelRejectedWhileOverflowCompactPending(t *testing.T) {'
       - 'server/internal/api/usecase/session_overflow_cancel_test.go:func TestUnpinnedCancelStillWorksWhileCompactPending(t *testing.T) {'
       - 'server/internal/api/usecase/session_hygiene_wire_test.go:func TestMarkCompactedClearsStaleCompactError(t *testing.T) {'
-      - 'docs/superpowers/plans/2026-11-24-overflow-compact-resume-interrupted.md:# 溢出压缩被用户重试打断：自动重发闭环修复'
+      - 'docs/archive/plans/2026-11-24-overflow-compact-resume-interrupted.md:# 溢出压缩被用户重试打断：自动重发闭环修复'
   # ── 2026-11-24：worktree-finish / session-compress 产品化 ──────────────
   - id: G-QV
     title: "主节点 /api/control-sync/status 返回只读同步摘要"
@@ -15976,7 +15978,7 @@ groups:
       - server/internal/api/http_routes.go
       - server/internal/api/http.go
       - server/app/control_sync.go
-      - docs/superpowers/plans/2026-11-24-hasee-edge-controller-five-items.md
+      - docs/plans/2026-11-24-hasee-edge-controller-five-items.md
     tests:
       # TestPrimaryStatusSummarizesWatermarkEdgesAndConflicts → 钉住 head_rev / 边缘计数 / 活跃边缘 / 最近可见时间 / 冲突数的汇总口径，已踢边缘不计数
       - server/internal/controlsync/status_primary_test.go
@@ -15993,7 +15995,7 @@ groups:
       - 'server/app/control_sync.go:w.primaryStatus = primaryStatusSource{store: store}'
       - 'server/internal/controlsync/status_primary_test.go:func TestPrimaryStatusSummarizesWatermarkEdgesAndConflicts(t *testing.T) {'
       - 'server/internal/api/http_control_sync_primary_test.go:func TestControlSyncStatusRouteRegisteredForPrimary(t *testing.T) {'
-      - 'docs/superpowers/plans/2026-11-24-hasee-edge-controller-five-items.md:# hasee 边控端：状态可查 · 安装器快捷方式 · 局域网可达 · 自动切换 · 升级'
+      - 'docs/plans/2026-11-24-hasee-edge-controller-five-items.md:# hasee 边控端：状态可查 · 安装器快捷方式 · 局域网可达 · 自动切换 · 升级'
   - id: G-QW
     title: "Windows 安装器创建开始菜单快捷方式"
     kind: feature
@@ -16004,7 +16006,7 @@ groups:
       - scripts/install.ps1
       - internal/deploy/setup_script_test.go
       - internal/deploy/install_script_test.go
-      - docs/superpowers/plans/2026-11-24-hasee-edge-controller-five-items.md
+      - docs/plans/2026-11-24-hasee-edge-controller-five-items.md
     tests:
       # TestWindowsSetupScriptInstallsStartMenuShortcut → 钉住 per-user Start Menu 路径、目标就是装好的 exe、参数为空、Save 后复核落盘；变异（删 Save / 追加 autostart / 目标拼接 / 去掉复核）逐一打红
       - internal/deploy/setup_script_test.go
@@ -16042,7 +16044,7 @@ groups:
       - docs/plans/README.md
       - docs/plans/DEPLOY_HISTORY.md
       - docs/plans/PLAN_HISTORY.md
-      - docs/superpowers/plans/2026-11-24-instruction-budget-eradication.md
+      - docs/archive/plans/2026-11-24-instruction-budget-eradication.md
       - web/tests/agent-docs.test.mjs
       - web/src/components/agent/ContextSavingIndicator.tsx
       - web/src/i18n/locales/zh-CN-agents.ts
@@ -16054,10 +16056,10 @@ groups:
     anchors:
       - 'AGENTS.md:只有规则索引由它内联加载'
       - 'AGENTS.md:DEPLOY_HISTORY.md'
-      - 'docs/plans/README.md:## Active'
+      - 'docs/plans/README.md:目录即真值'
       - 'docs/plans/DEPLOY_HISTORY.md:# 部署 / 发布历史（从 plans 索引移出）'
       - 'docs/plans/PLAN_HISTORY.md:# 计划记录（从 plans 索引移出）'
-      - 'docs/superpowers/plans/2026-11-24-instruction-budget-eradication.md:# 指令注入预算根除'
+      - 'docs/archive/plans/2026-11-24-instruction-budget-eradication.md:# 指令注入预算根除'
       - 'web/tests/agent-docs.test.mjs:instruction injection stays under every harness budget'
       - 'web/src/components/agent/ContextSavingIndicator.tsx:const localBlockLine = contextWindow > 0 ? contextWindow - 20000 - 3000 : 0;'
       - 'web/src/i18n/locales/zh-CN-agents.ts:"contextSaving.hygieneLocalBudgetValue": "{used} / {limit}（估算）"'
@@ -16111,7 +16113,7 @@ groups:
       - web/src/services/webPush.ts
       - web/vite.config.ts
       - web/tests/web-push-presence.test.mjs
-      - docs/superpowers/plans/2026-11-24-web-push-presence-close-page.md
+      - docs/archive/plans/2026-11-24-web-push-presence-close-page.md
     tests:
       - server/internal/webpush/presence_test.go
       - server/internal/webpush/send_presence_test.go
@@ -16139,7 +16141,7 @@ groups:
       - 'server/internal/webpush/send_presence_test.go:func TestSendKeepsLegacySubscriptionWithoutHeartbeat(t *testing.T) {'
       - 'server/internal/api/http_webpush_presence_test.go:func TestWebPushSubscriptionSaveMarksPresenceCapable(t *testing.T) {'
       - 'web/tests/web-push-presence.test.mjs:service worker 在零窗口时自愈上报关页'
-      - 'docs/superpowers/plans/2026-11-24-web-push-presence-close-page.md:# Web Push 只在页面还开着时投递'
+      - 'docs/archive/plans/2026-11-24-web-push-presence-close-page.md:# Web Push 只在页面还开着时投递'
 
 
   # ── 撞号说明（2026-11-24 合回 main 时改号）──────────────────────────
@@ -16158,7 +16160,7 @@ groups:
       - server/internal/agent/codex/session_events.go
       - server/internal/agent/codex/session_test.go
       - server/internal/agent/codex/session_compact_turn_test.go
-      - docs/superpowers/plans/2026-11-24-codex-compact-stream-end.md
+      - docs/archive/plans/2026-11-24-codex-compact-stream-end.md
     tests:
       - server/internal/agent/codex/session_compact_turn_test.go
     anchors:
@@ -16167,7 +16169,7 @@ groups:
       - 'server/internal/agent/codex/session.go:if outcome.CompactionCompleted && isCompactSlashCommand(content) {'
       - 'server/internal/agent/codex/session.go:func isCompactSlashCommand(content string) bool {'
       - 'server/internal/agent/codex/session_compact_turn_test.go:// compactTurnExec 复刻真 AppServerExec 在 `/compact` 上的事件形状'
-      - 'docs/superpowers/plans/2026-11-24-codex-compact-stream-end.md:# codex 手动 `/compact` 不再误报「response stream ended unexpectedly」'
+      - 'docs/archive/plans/2026-11-24-codex-compact-stream-end.md:# codex 手动 `/compact` 不再误报「response stream ended unexpectedly」'
 
   # ── 边控端反向接入（Edge Relay Tunnel）──────────────────────────────
   - id: G-RF
@@ -16202,8 +16204,8 @@ groups:
       - web/src/components/account/NodeManagerPanel.tsx
       - web/src/i18n/locales/zh-CN-workspace.ts
       - web/src/i18n/locales/en-US-workspace.ts
-      - docs/superpowers/specs/2026-11-25-edge-relay-tunnel-design.md
-      - docs/superpowers/plans/2026-11-25-edge-relay-tunnel.md
+      - docs/archive/specs/2026-11-25-edge-relay-tunnel-design.md
+      - docs/archive/plans/2026-11-25-edge-relay-tunnel.md
     tests:
       - server/internal/controlsync/relay_hub_test.go
       - server/internal/controlsync/relay_conn_test.go
@@ -16297,7 +16299,7 @@ groups:
       - "cli/cmd/mindfs.go"
       - "cli/cmd/startup.go"
       - "docs/plans/README.md"
-      - "docs/superpowers/plans/2026-11-24-worktree-finish-and-session-maintenance.md"
+      - "docs/archive/plans/2026-11-24-worktree-finish-and-session-maintenance.md"
       - "server/app/server.go"
       - "server/app/session_maintenance_config.go"
       - "server/app/session_maintenance_sweeper.go"
@@ -16406,7 +16408,7 @@ groups:
       - "web/src/shared/sessionMaintenance.ts:export function maintenanceStatus"
       - "web/src/components/session/SessionMaintenancePanel.tsx:sessionMaintenance.rescue.title"
       - "web/src/components/session/SessionMaintenancePanel.tsx:export function SessionMaintenancePanel"
-      - "docs/superpowers/plans/2026-11-24-worktree-finish-and-session-maintenance.md:## 执行记录"
+      - "docs/archive/plans/2026-11-24-worktree-finish-and-session-maintenance.md:## 执行记录"
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RD
@@ -16432,7 +16434,7 @@ groups:
       - web/src/i18n/locales/zh-CN-workspace.ts
       - web/src/i18n/locales/en-US-workspace.ts
       - web/tests/source-map-modules-components.mjs
-      - docs/superpowers/plans/2026-11-25-project-add-new-folder.md
+      - docs/archive/plans/2026-11-25-project-add-new-folder.md
     tests:
       - server/internal/api/usecase/local_dirs_test.go
       - server/internal/api/http_local_dirs_test.go
@@ -16485,7 +16487,7 @@ groups:
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_service.go
       - server/internal/kanban/router_coordinate_turn.go
-      - docs/superpowers/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
+      - docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
       - docs/router-summary-problem-analysis.md
     tests:
       # TestRouterRouteAllowsSayBeforeAskUser → 钉住 [say, ask_user] 与 [ask_user, say] 都应用成功、顺序归一成 say 在前（占位回复 ordinal 0 是 chat，提问卡 ordinal 1）。
@@ -16512,7 +16514,7 @@ groups:
       - 'server/internal/kanban/router_action_turn_shape_test.go:func TestNormalizeRouterActionDropsRedundantSilent(t *testing.T) {'
       - 'server/internal/kanban/router_rejected_salvage_test.go:func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {'
       - 'server/internal/kanban/router_rejected_salvage_test.go:func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {'
-      - 'docs/superpowers/plans/2026-11-24-router-summary-fidelity-and-turn-output.md:# Router 总结可信化与回合输出收口'
+      - 'docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md:# Router 总结可信化与回合输出收口'
   - id: G-RJ
     title: "总结截断按结构边界、巡检去重、结算总结只在有实质变化时覆盖卡片"
     kind: fix
@@ -16573,7 +16575,7 @@ groups:
       - server/internal/kanban/route_say_repetition_test.go
       - server/internal/kanban/router_progress_suppression_test.go
       - server/internal/kanban/router_prompt.md
-      - docs/superpowers/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
+      - docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
     tests:
       # TestCutAtSentenceNeverStopsMidAddress / KeepsCJKFullStopBoundary / FallsBackToParagraphBreak / DoesNotSplitStructuralBlock / StoredSummaryLimitIsOneThousandRunes → 钉住 S3 的四条边界与 1000 字上限；换回硬截时前两条打红。
       - server/internal/kanban/turn_summary_boundary_test.go
@@ -16648,7 +16650,7 @@ groups:
       - web/src/shared/summaryText.ts
       - web/src/components/task/TaskCardRows.tsx
       - web/tests/summary-text.test.mjs
-      - docs/superpowers/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
+      - docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
     tests:
       # TestRouterPromptStatesSummaryContract → 钉住提示词里仍有「硬上限 800 字」与「没做或未验证：」标签行；改回 600 或删掉标签时打红。
       - server/internal/kanban/turn_summary_ownership_test.go
@@ -16683,7 +16685,7 @@ groups:
       - web/src/app/useSessionStreamRuntimeMeta.ts
       - server/internal/api/stream_hub_replay.go
       - server/internal/api/stream_hub_types.go
-      - docs/superpowers/plans/2026-11-25-long-running-session-load-perf.md
+      - docs/archive/plans/2026-11-25-long-running-session-load-perf.md
     tests:
       - web/tests/session-timeline-chunk-cache-hit.test.mjs
       - web/tests/stream-event-coalescing.test.mjs
@@ -17028,7 +17030,7 @@ groups:
       名称唯一只拦「本次写入新引入的冲突」，PUT 整表替换时按整表判重。worker 不提供
       前端与控制面，`/api/node-info` 在 worker 上仍 403，自报身份只在它自己的配置里。
     files:
-      - docs/plans/2026-11-25-windows-edge-shell.md
+      - docs/archive/plans/2026-11-25-windows-edge-shell.md
       - server/app/node_identity.go
       - server/app/server.go
       - server/app/workspace.go
@@ -17469,7 +17471,7 @@ groups:
       - server/internal/api/usecase/session_thought_anchor_test.go
       - server/internal/api/ws_session_message_queue.go
       - server/internal/api/ws_session_message_queue_thought_start_test.go
-      - docs/superpowers/plans/2026-11-26-codex-reasoning-block-order.md
+      - docs/archive/plans/2026-11-26-codex-reasoning-block-order.md
     tests:
       - server/internal/agent/codex/session_test.go
       - server/internal/api/usecase/session_thought_anchor_test.go
@@ -17504,7 +17506,7 @@ groups:
       - web/src/i18n/locales/en-US-workspace.ts
       - server/internal/nodes/store.go
       - server/internal/api/http_nodes.go
-      - docs/plans/2026-11-26-edge-node-table-and-icon.md
+      - docs/archive/plans/2026-11-26-edge-node-table-and-icon.md
     tests:
       - web/tests/node-registry-self-unification.test.ts
       - web/tests/node-url-normalize.test.mjs
@@ -17535,7 +17537,7 @@ groups:
       - scripts/windows-installer/mindfs.nsi
       - scripts/build-windows-installer.sh
       - internal/deploy/windows_icon_test.go
-      - docs/plans/2026-11-26-edge-node-table-and-icon.md
+      - docs/archive/plans/2026-11-26-edge-node-table-and-icon.md
     tests:
       - internal/deploy/windows_icon_test.go
     anchors:
@@ -17554,14 +17556,14 @@ groups:
     files:
       - scripts/build-windows-installer.sh
       - internal/deploy/windows_icon_test.go
-      - docs/superpowers/plans/2026-11-27-release-v056-nsis-payload.md
+      - docs/archive/plans/2026-11-27-release-v056-nsis-payload.md
       - docs/plans/README.md
     tests:
       - internal/deploy/windows_icon_test.go
     anchors:
       - 'scripts/build-windows-installer.sh:PAYLOAD="$(cd "${DIST_DIR}" && pwd)/nsis-payload"'
       - 'internal/deploy/windows_icon_test.go:func TestWindowsInstallerPayloadIsAbsolute(t *testing.T) {'
-      - 'docs/superpowers/plans/2026-11-27-release-v056-nsis-payload.md:# 发布 v0.5.6：修复 NSIS 安装器构建的 payload 路径'
+      - 'docs/archive/plans/2026-11-27-release-v056-nsis-payload.md:# 发布 v0.5.6：修复 NSIS 安装器构建的 payload 路径'
 
   # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-SD
@@ -17606,7 +17608,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/tests/task-ask-state.test.mjs
-      - docs/superpowers/plans/2026-11-27-ask-card-freshness-and-states.md
+      - docs/archive/plans/2026-11-27-ask-card-freshness-and-states.md
     tests:
       # Go：Router ask 应用、回答、收口三条路径都会通知任务卡；回合终结收口后
       # aux 标志归零。Web：三态胶囊、答案摘要、收口原因都渲染出来。
@@ -17647,7 +17649,7 @@ groups:
       - server/internal/webpush/service.go
       - server/internal/webpush/send_presence_test.go
       - server/internal/api/http_webpush_presence_test.go
-      - docs/superpowers/plans/2026-11-24-web-push-presence-close-page.md
+      - docs/archive/plans/2026-11-24-web-push-presence-close-page.md
     tests:
       - server/internal/webpush/store_presence_test.go
       - server/internal/webpush/send_presence_test.go
@@ -17680,7 +17682,7 @@ groups:
       - server/internal/agent/claude/repoint_transcript_test.go
       - server/internal/agent/pool_lock_ctx_test.go
       - server/internal/session/manager_agent_binding_test.go
-      - docs/superpowers/plans/2026-11-27-claude-init-hang-task-batch.md
+      - docs/archive/plans/2026-11-27-claude-init-hang-task-batch.md
     tests:
       - server/internal/agent/claude/session_open_init_test.go
       - server/internal/agent/claude/session_open_hang_test.go
@@ -17719,7 +17721,7 @@ groups:
       - cli/cmd/desktop_service_windows.go
       - cli/cmd/tray.go
       - cli/cmd/tray_test.go
-      - docs/superpowers/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
+      - docs/archive/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
     tests:
       - cli/cmd/desktop_icon_test.go
       - cli/cmd/desktop_test.go
@@ -17793,7 +17795,7 @@ groups:
       - scripts/android-doctor.sh
       - scripts/windows-setup/setup.ps1
       - scripts/win/codex-switch.ps1
-      - docs/superpowers/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
+      - docs/archive/plans/2026-11-27-edge-taskbar-icon-and-brand-source.md
     tests:
       - internal/brand/brand_test.go
       - internal/deploy/windows_icon_test.go
@@ -18251,7 +18253,7 @@ groups:
       hover 底色画出来；选中/父级高亮的优先级只在 rowBackground 里判断。
     files:
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md
+      - docs/archive/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md
       - web/src/components/session/MultiProjectSessionList.tsx
       - web/src/components/session/SessionCard.tsx
       - web/src/components/session/SessionList.tsx
@@ -18272,7 +18274,7 @@ groups:
       - web/tests/session-card-hover-residue.test.mjs
       - web/tests/session-task-group.test.mjs
     anchors:
-      - 'docs/superpowers/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
+      - 'docs/archive/plans/2026-11-29-session-child-tree-toggle-and-row-highlight.md:Scope IDs: G-SP'
       - 'web/src/components/session/sessionChildTreeMode.ts:0 = 全收（默认；运行中的父会话不自动展开，选中会话由 G-TJ 在切换时一次性展开）'
       - 'web/src/components/session/sessionChildTreeMode.ts:return newestFirst.slice(0, RECENT_CHILD_LIMIT);'
       - 'web/src/components/session/useSessionChildTree.ts:setExpandedChildren({})'
@@ -18522,8 +18524,8 @@ groups:
       - web/src/app/useSessionSelection.ts
       - web/src/app/useAppInit.ts
       - web/src/app/useManagedRoots.ts
-      - docs/plans/2026-11-29-session-view-loading-repair.md
-      - docs/plans/2026-11-29-session-view-loading-repair-acceptance.md
+      - docs/archive/plans/2026-11-29-session-view-loading-repair.md
+      - docs/archive/plans/2026-11-29-session-view-loading-repair-acceptance.md
     tests:
       - web/tests/session-deep-link-node-preserve.test.mjs
     anchors:
@@ -18654,7 +18656,7 @@ groups:
     files:
       - web/src/components/session/TaskSessionGroupHeader.tsx
       - web/tests/session-task-group.test.mjs
-      - docs/superpowers/plans/2026-11-29-task-group-icon-wide.md
+      - docs/archive/plans/2026-11-29-task-group-icon-wide.md
     tests:
       - web/tests/session-task-group.test.mjs
     anchors:
@@ -18676,7 +18678,7 @@ groups:
       - web/src/components/session/useMultiProjectSessionList.ts
       - web/src/components/session/sessionListTypes.ts
       - web/tests/archived-panel.test.mjs
-      - docs/superpowers/plans/2026-11-29-archive-projects-collapsed.md
+      - docs/archive/plans/2026-11-29-archive-projects-collapsed.md
     tests:
       - web/tests/archived-panel.test.mjs
     anchors:
@@ -18697,7 +18699,7 @@ groups:
       - web/src/components/session/SessionCardTopBadges.tsx
       - web/tests/session-status-badges.test.mjs
       - web/tests/archived-panel.test.mjs
-      - docs/superpowers/plans/2026-11-29-badged-session-fixed-height.md
+      - docs/archive/plans/2026-11-29-badged-session-fixed-height.md
     tests:
       - web/tests/session-status-badges.test.mjs
       - web/tests/archived-panel.test.mjs
@@ -18744,7 +18746,7 @@ groups:
     why: "用户要求「当前显示的是子会话/任务组下会话时展开到对应折叠层级」，但不能让列表刷新或旁路状态持续改写收展。fork 只在选中会话变化（含首次加载）时沿 parent_session_key 展开整条父链、按 task_id 展开所在组，并用 appliedRevealRef 保证一次选中只算一次；合上游若改成持续派生展开，用户手动折叠会被刷新覆盖；若完全不展开，当前会话又不可见。"
     boundary: "Only the currently selected session is revealed, once per node/root/key selection. Data refresh and manual collapse never re-expand; no running-chain or sidecar state is consulted. Child expansion still uses the three-state map, task groups still toggle only from their header, and no backend data is changed."
     files:
-      - docs/superpowers/plans/2026-11-30-reveal-selected-session-tree.md
+      - docs/archive/plans/2026-11-30-reveal-selected-session-tree.md
       - web/src/components/session/useSessionChildTree.ts
       - web/src/components/session/sessionChildTreeMode.ts
       - web/tests/session-child-tree.test.mjs
@@ -18755,7 +18757,7 @@ groups:
       - web/tests/session-task-group.test.mjs
       - web/tests/session-child-tree-mode.test.mjs
     anchors:
-      - 'docs/superpowers/plans/2026-11-30-reveal-selected-session-tree.md:Scope IDs: G-TJ'
+      - 'docs/archive/plans/2026-11-30-reveal-selected-session-tree.md:Scope IDs: G-TJ'
       - 'web/src/components/session/useSessionChildTree.ts:appliedRevealRef.current === selectionId'
       - 'web/src/components/session/useSessionChildTree.ts:if (!selected) return'
       - 'web/src/components/session/useSessionChildTree.ts:selected.parent_session_key'
@@ -18819,7 +18821,7 @@ groups:
       - web/android/app/src/main/java/com/mindfs/app/ReplyStateMerger.java
       - web/android/app/src/main/java/com/mindfs/app/ResidentAlertNotifications.java
       - docs/plans/README.md
-      - docs/superpowers/plans/2026-11-30-notification-consistency.md
+      - docs/archive/plans/2026-11-30-notification-consistency.md
     tests:
       - server/internal/api/notification_reminders_test.go
       - server/internal/api/stream_hub_completions_test.go
@@ -19333,7 +19335,7 @@ groups:
       - web/public/assets/agents/antigravity.svg
       - web/tests/agent-icon-hook.test.mjs
       - web/tests/agent-settings-unified-menu.test.mjs
-      - docs/superpowers/plans/2026-11-30-gemini-cli-to-antigravity.md
+      - docs/archive/plans/2026-11-30-gemini-cli-to-antigravity.md
     tests:
       - server/internal/agent/config_defaults_test.go
       - server/internal/agent/pool_test.go
@@ -19351,7 +19353,7 @@ groups:
       - 'server/internal/api/usecase/candidates_file_skill.go:case "antigravity":'
       - 'web/src/components/agent/AgentIcon.tsx:antigravity: { src: '
       - 'web/tests/agent-catalog-antigravity.test.mjs:agents.json must not keep the Gemini CLI agent'
-      - 'docs/superpowers/plans/2026-11-30-gemini-cli-to-antigravity.md:Scope IDs: G-TS'
+      - 'docs/archive/plans/2026-11-30-gemini-cli-to-antigravity.md:Scope IDs: G-TS'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -19362,7 +19364,7 @@ groups:
     why: "用户要求滚动条完全不占空间并主动隐藏。fork 全局把 WebKit 滚动条宽高归零并 display:none、标准属性 scrollbar-width:none，右侧会话两条列表改用 FloatingScroll 自绘浮在内容上的细拇指：悬停/滚动时出现、停下 1.2s 淡出，pointerEvents:none 不挡点击。上游恢复 6px 原生滚动条或局部 thin 覆盖会让列宽再次抖动；丢掉 FloatingScroll 则长列表没有位置反馈。"
     boundary: "Only presentation: no scroll offsets, list data, or backend behavior change. Native scrollbars are hidden everywhere; auto-hiding overlay thumbs are used by the session lists and existing FloatingScroll call sites. Other scrollable panels keep their own scroll logic but no longer reserve scrollbar width. No deploy or service restart."
     files:
-      - docs/superpowers/plans/2026-11-30-overlay-scrollbars.md
+      - docs/archive/plans/2026-11-30-overlay-scrollbars.md
       - web/src/index.css
       - web/src/components/session/SessionList.tsx
       - web/src/components/session/MultiProjectSessionList.tsx
@@ -19373,7 +19375,7 @@ groups:
     tests:
       - web/tests/overlay-scrollbar.test.mjs
     anchors:
-      - 'docs/superpowers/plans/2026-11-30-overlay-scrollbars.md:Scope IDs: G-TT'
+      - 'docs/archive/plans/2026-11-30-overlay-scrollbars.md:Scope IDs: G-TT'
       - 'web/src/styles/scrollbars.css:/* G-TT 2026-11-30：原生滚动条一律不占布局空间'
       - 'web/src/styles/scrollbars.css:scrollbar-width: none'
       - 'web/src/styles/scrollbars.css:width: 0;'
@@ -19402,7 +19404,7 @@ groups:
       - web/src/i18n/locales/en-US-agents.ts
       - web/src/i18n/locales/zh-CN-agents.ts
       - web/tests/agent-login-actions.test.mjs
-      - docs/superpowers/plans/2026-11-30-agent-login-lightweight.md
+      - docs/archive/plans/2026-11-30-agent-login-lightweight.md
     tests:
       - web/tests/agent-login-actions.test.mjs
     anchors:
@@ -19411,7 +19413,7 @@ groups:
       - 'web/src/components/action/ActionBar.tsx:await onSendMessage('
       - 'web/src/components/action/ActionBarControls.tsx:onAgentLogin={onAgentLogin}'
       - 'web/tests/agent-login-actions.test.mjs:agent error panel exposes Codex login and the Antigravity terminal command'
-      - 'docs/superpowers/plans/2026-11-30-agent-login-lightweight.md:Scope IDs: G-TW'
+      - 'docs/archive/plans/2026-11-30-agent-login-lightweight.md:Scope IDs: G-TW'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -19422,7 +19424,7 @@ groups:
     why: "agy 的 terminal auth 是 OAuth 授权码粘贴流程：打印链接后从 stdin 读一行授权码，再自行换 token 退出；ACP AuthenticateResponse 没有 URL/code 字段。必须把子进程输出映射成 login_notice、把用户粘贴的授权码写回子进程 stdin，前端才会真正可用。上游没有这条桥接；合上游会同时丢掉 Unix pty 写入、Windows StdinPipe、login_input WS 通道与登录卡输入框。"
     boundary: "仅对 antigravity 打开独立登录路径（独立 send lock，不注册 active turn、不 setActiveTurnSession，不覆盖正在运行的回合）；授权码只做非空/单行/≤8192 校验，不写日志、不落盘，也不读取或导出任何现有凭证；不实现 ACP 通用 authenticate 面板、不自建 OAuth 客户端、不代为登录。Windows 走管道捕获纯文本，不支持交互式 TUI。"
     files:
-      - docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md
+      - docs/archive/plans/2026-11-30-acp-terminal-auth-login.md
       - server/internal/agent/acp/process.go
       - server/internal/agent/acp/process_lifecycle.go
       - server/internal/agent/acp/process_model_mode.go
@@ -19475,7 +19477,7 @@ groups:
       - web/tests/agent-login-actions.test.mjs
       - web/tests/agent-login-input.test.mjs
     anchors:
-      - 'docs/superpowers/plans/2026-11-30-acp-terminal-auth-login.md:> Scope IDs: G-TY'
+      - 'docs/archive/plans/2026-11-30-acp-terminal-auth-login.md:> Scope IDs: G-TY'
       - 'server/internal/agent/acp/process_lifecycle.go:caps.Auth.Terminal = true'
       - 'server/internal/agent/acp/process_lifecycle.go:p.authMethods = cloneAuthMethods(resp.AuthMethods)'
       - 'server/internal/agent/acp/login_terminal.go:const terminalLoginTimeout = 5 * time.Minute'
@@ -19565,7 +19567,7 @@ groups:
     why: "必须保留：官方 Windows 安装器把 claude.exe 放在 %USERPROFILE%\\.local\\bin，只写 HKCU PATH；pc 的 mindfs 由 S4U 计划任务启动，只继承系统 PATH，所以 exec.LookPath(\"claude\") 永远失败。codex 已有绝对路径特化才可用，claude 没有就被整个列表过滤掉。修法只在 Windows、安装器文件确实存在且用户没有显式配置命令时指向该 exe；合上游丢掉这段会再次出现『装了却用不了』。agentRuntimeGOOS 是让非 Windows 主机重放该配置路径的测试缝。"
     boundary: "只改 agent 配置解析：不改安装器、不改 Windows PATH / 计划任务、不改探测接口；显式配置与非 Windows 路径保持原行为。"
     files:
-      - docs/superpowers/plans/2026-11-30-pc-claude-code-detection.md
+      - docs/archive/plans/2026-11-30-pc-claude-code-detection.md
       - docs/plans/README.md
       - server/internal/agent/config_codex_desktop.go
       - server/internal/agent/config_claude_user_local.go
@@ -19573,7 +19575,7 @@ groups:
     tests:
       - server/internal/agent/config_claude_user_local_test.go
     anchors:
-      - 'docs/superpowers/plans/2026-11-30-pc-claude-code-detection.md:Scope IDs: G-TV'
+      - 'docs/archive/plans/2026-11-30-pc-claude-code-detection.md:Scope IDs: G-TV'
       - 'docs/plans/PLAN_HISTORY.md:pc 节点 Claude Code 安装探测失效'
       - 'server/internal/agent/config_codex_desktop.go:var agentRuntimeGOOS = runtime.GOOS'
       - 'server/internal/agent/config_codex_desktop.go:preferWindowsUserLocalClaude(&cfg, agentRuntimeGOOS, userProfileDir())'
@@ -19596,7 +19598,7 @@ groups:
     tests:
       - web/tests/edge-relay-direct-dedup.test.ts
     anchors:
-      - 'docs/archive/superpowers/plans/2026-11-30-edge-relay-direct-dedup.md:Scope IDs: G-TZ'
+      - 'docs/archive/plans/2026-11-30-edge-relay-direct-dedup.md:Scope IDs: G-TZ'
       - 'docs/plans/PLAN_HISTORY.md:edge 端 relay / direct 两路径重复渲染'
       - 'web/src/services/session/groupScope.ts:export function multiProjectGroupScope('
       - 'web/src/app/useMultiProjectSessions.ts:multiProjectGroupScope(g as any, managedRootByKeyRef.current'
@@ -19662,7 +19664,7 @@ groups:
       - 'web/src/components/account/useAccountPanel.ts'
       - 'web/src/i18n/locales/zh-CN-projects.ts'
       - 'web/src/i18n/locales/en-US-projects.ts'
-      - 'docs/superpowers/plans/2026-11-30-settings-page.md'
+      - 'docs/archive/plans/2026-11-30-settings-page.md'
     tests:
       # 外层菜单只留快捷操作；设置页承载账户/控制/通知/显示/文件/会话/关于，且不含主题与语言
       - 'web/tests/settings-page.test.mjs'
@@ -19699,7 +19701,7 @@ groups:
     why: "上游把重新武装锚点写在 settle 收工时的 scrollTop；快滚打断 settle 后锚点变成 0，位移条件永假且 observer 不再重建。合上游后任何长会话快速上翻都会停在半截历史。"
     files:
       - web/src/components/session/useSessionWindowing.ts
-      - docs/plans/2026-11-30-session-upscroll-top-deadlock.md
+      - docs/archive/plans/2026-11-30-session-upscroll-top-deadlock.md
     tests:
       - web/tests/session-viewer-scroll-split.test.mjs
       - e2e/live/upscroll_top_deadlock_probe.py
@@ -19747,7 +19749,7 @@ groups:
       - web/src/services/platform/runtime.ts
       - web/src/app/nodeIdentitySync.ts
       - web/tests/node-registry-self-unification.test.ts
-      - docs/superpowers/plans/2026-12-01-edge-self-instance-role-gate.md
+      - docs/archive/plans/2026-12-01-edge-self-instance-role-gate.md
     tests:
       - web/tests/node-registry-self-unification.test.ts
     anchors:
@@ -19803,7 +19805,7 @@ groups:
     symptom: "动态 Workflow 的 Run、节点、Agent Turn 和 tool/file/gate/reply Step 不能在同一条可重建轨迹中展示，临时 graph 运行结果也无法沿用普通 Workflow 保存确认。"
     why: "本计划把动态 Workflow 约束在现有 Router、workflow_runs、workflow_node_runs、workflow_run_events、WorkflowStore 和任务卡入口上。上游没有 MindFS 的 router_events 兼容事件信封、显式 step_id/step_kind/step_seq 契约、跨节点 Run/Turn/Step 投影、失败节点续跑和成功后复用 router_save_workflow 的任务负责人语义；合并时丢失会破坏旧事件重放、Run 恢复、Step 顺序与幂等性、发布提案确认和任务卡回归。"
     files:
-      - docs/superpowers/plans/2026-11-29-dynamic-workflow-run-trajectory.md
+      - docs/archive/plans/2026-11-29-dynamic-workflow-run-trajectory.md
       - server/internal/kanban/router_event_types.go
       - server/internal/kanban/router_event_store.go
       - server/internal/kanban/router_event_brief.go
@@ -20092,14 +20094,14 @@ groups:
     why: "必须保留：启动恢复（Router Tool/File Step 回放）在 net.Listen 之前同步执行，成本随历史 router_events 与会话转录增长；上游写死的 8s 在数据量上来后必然击穿。foreground（systemd 服务）需要更长就绪预算才能让恢复跑完，交互式启动仍应快速失败。合上游丢掉后服务会再次陷入无法 ready 的重启循环。"
     boundary: "只改 foreground 就绪超时：不动回放语义与顺序、不改数据库与 systemd 单元、不把恢复挪到后台、不重启服务。回放性能优化（预载已存在 Step、批量写入）是后续独立项；120s 仍不足时应优化回放而不是继续加时间。"
     files:
-      - docs/superpowers/plans/2026-12-02-startup-readiness-recovery.md
+      - docs/archive/plans/2026-12-02-startup-readiness-recovery.md
       - cli/cmd/mindfs.go
       - cli/cmd/startup.go
       - cli/cmd/startup_timeout_test.go
     tests:
       - cli/cmd/startup_timeout_test.go
     anchors:
-      - 'docs/superpowers/plans/2026-12-02-startup-readiness-recovery.md:> Scope IDs: G-UL'
+      - 'docs/archive/plans/2026-12-02-startup-readiness-recovery.md:> Scope IDs: G-UL'
       - 'cli/cmd/startup.go:func startupReadyTimeout(foreground bool) time.Duration {'
       - 'cli/cmd/startup.go:return 120 * time.Second'
       - 'cli/cmd/mindfs.go:waitForStartup(*addr, startupReady, errCh, startupReadyTimeout(*foreground))'
@@ -20128,7 +20130,7 @@ groups:
       - web/tests/file-tree-header-overlays.test.mjs
       - web/tests/shared-directory-sort.test.mjs
       - web/tests/source-map-modules-components.mjs
-      - docs/superpowers/plans/2026-12-01-settings-node-console.md
+      - docs/archive/plans/2026-12-01-settings-node-console.md
     tests:
       - web/tests/settings-page.test.mjs
       - web/tests/send-shortcut.test.mjs
@@ -20693,7 +20695,7 @@ groups:
       - cli/cmd/startup.go
       - cli/cmd/startup_flags.go
       - cli/cmd/startup_config_test.go
-      - docs/superpowers/plans/2026-12-03-parallel-readonly-branches.md
+      - docs/archive/plans/2026-12-03-parallel-readonly-branches.md
     tests:
       - server/internal/kanban/workflow_parallel_test.go
       - cli/cmd/startup_config_test.go
@@ -21257,7 +21259,7 @@ groups:
       关于页的手动强刷是用户可执行的正规清壳路径。合上游时丢了这些，用户会再次卡在
       「升级了但界面没变」，只能靠清站点数据碰运气。
     files:
-      - "docs/superpowers/plans/2026-12-03-shell-cache-invalidation.md"
+      - "docs/archive/plans/2026-12-03-shell-cache-invalidation.md"
       - "server/internal/api/http_frontend.go"
       - "server/internal/api/http_frontend_serve_test.go"
       - "server/internal/api/http_routes.go"
@@ -21295,7 +21297,7 @@ groups:
     symptom: "体检面板此前会扫描本机所有项目并列出「其他 N 个会话」，带排序与筛选；现在只诊断当前会话，没有跨会话清单。面板正文的左右内边距与 header/footer 对齐，复制会话信息是菜单容器右上角的纯图标。"
     why: "这是用户明确的产品决定：维护/体检永远只针对当前会话，不扫描其他会话。跨会话扫描既慢又会把无关会话卷进操作面。单会话诊断用 manager.GetMeta 只读一条 meta，救援/清图/删空会话共用同一入口；批量诊断仅保留给看板 Router 工具与后台 sweeper。合上游时若恢复成 rootless 全库扫描，就违背这条产品边界。"
     files:
-      - "docs/superpowers/plans/2026-12-04-session-health-current-only.md"
+      - "docs/archive/plans/2026-12-04-session-health-current-only.md"
       - "server/internal/api/http_session_maintenance.go"
       - "server/internal/api/http_session_maintenance_test.go"
       - "server/internal/api/usecase/session_maintenance.go"
@@ -21332,7 +21334,7 @@ groups:
       合上游时丢掉这些，会退回「系统行居中 + 正在回复中 + 静默派发」的旧体验。
     boundary: "只动看板对话流与 Router 开场白；不改节点执行、会话绑定与消息存储。"
     files:
-      - "docs/superpowers/plans/2026-12-04-router-opening-say-and-system-alignment.md"
+      - "docs/archive/plans/2026-12-04-router-opening-say-and-system-alignment.md"
       - "server/internal/kanban/activity_route_opening_say_test.go"
       - "server/internal/kanban/activity_route_say.go"
       - "server/internal/kanban/router_action_turn_shape.go"
@@ -21499,7 +21501,7 @@ groups:
       路径；尾刷 writer 把偏移平移到增量起点。不改 provisional 块语义、不改前端渲染、
       不改真实会话转录、不回填历史块。
     files:
-      - "docs/superpowers/plans/2026-12-04-codex-block-interleave.md"
+      - "docs/archive/plans/2026-12-04-codex-block-interleave.md"
       - server/internal/session/types_aux_compact.go
       - server/internal/session/blocks_build.go
       - server/internal/session/blocks_build_test.go
@@ -21531,7 +21533,7 @@ groups:
     symptom: "任务留言输入栏先后试过两种错误布局：预留 44px 底部控件行（单行也至少两行、底部常驻空行），以及把控件放到编辑区下方独立一行（控件与正文分列左右）。普通会话输入框的既有布局是控件组绝对定位在右下角、单行时正文右侧让位、折行后控件沉底。手机软键盘弹起时输入区与下方「执行详情 / 监管记录」还会被键盘盖住。Router 会话无法从任务面板直达；状态标签在顶栏重复；任务留言无法指定本轮 Agent。"
     why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；任务输入栏必须复用普通会话的同一套 inset 计算（useComposerEditorHeight / composerEditorInsets）与右下角控件组，另造预留行或独立控件行都会破坏单行高度或制造常驻空行；软键盘只改 visualViewport，焦点进入输入区时必须把面板实际底部（输入框 + 胶囊）滚进可视区，不能用固定高度补偿；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
     files:
-      - "docs/superpowers/plans/2026-12-04-task-panel-composer-controls.md"
+      - "docs/archive/plans/2026-12-04-task-panel-composer-controls.md"
       - server/internal/api/appcontext_activity.go
       - server/internal/api/http_activities.go
       - server/internal/kanban/activity_service.go
@@ -21606,7 +21608,7 @@ groups:
       - web/src/services/antigravityQuota.ts
       - web/src/i18n/locales/zh-CN-agents.ts
       - web/src/i18n/locales/en-US-agents.ts
-      - docs/superpowers/plans/2026-12-05-antigravity-quota.md
+      - docs/archive/plans/2026-12-05-antigravity-quota.md
     tests:
       - server/internal/agent/antigravity/quota_test.go
       - server/internal/agent/pool_config_antigravity_test.go
@@ -21642,7 +21644,7 @@ groups:
       - server/internal/agent/pool.go
       - server/internal/agent/pool_open.go
       - server/internal/agent/pool_sessions.go
-      - docs/superpowers/plans/2026-12-05-antigravity-live-compact.md
+      - docs/archive/plans/2026-12-05-antigravity-live-compact.md
     tests:
       - server/internal/agent/fold/chat/chat_test.go
       - server/internal/agent/proxy/live_compact_chat_proxy_test.go
@@ -21679,7 +21681,7 @@ groups:
       - server/internal/agent/acp/session_event.go
       - server/internal/api/usecase/session_hygiene_wire.go
       - server/internal/api/usecase/session_recovery.go
-      - docs/superpowers/plans/2026-12-05-agy-builtin-commands.md
+      - docs/archive/plans/2026-12-05-agy-builtin-commands.md
     tests:
       - server/internal/agent/acp/commands_compact_test.go
       - server/internal/api/usecase/session_hygiene_wire_test.go
@@ -21719,7 +21721,7 @@ groups:
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_brief_views.go
       - server/internal/kanban/router_prompt.md
-      - docs/superpowers/plans/2026-12-05-router-delivery-contract.md
+      - docs/archive/plans/2026-12-05-router-delivery-contract.md
     tests:
       - server/internal/kanban/router_tools_shape_test.go
       - server/internal/kanban/router_brief_delivery_test.go
@@ -22000,7 +22002,7 @@ groups:
       - 'cli/cmd/agent_cli_core.go:func agentCLISkillSync'
       - 'cli/cmd/mindfs_entry.go:runAgentCLICommand'
   # 以下三组先按 docs 登记计划本身；实现提交时把 kind 改成 feature，并补
-  # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
+  # files / tests / anchors（见 docs/archive/plans/2026-12-07-worker-local-workflow-authoring.md）。
       - 'internal/agentskills/embed_test.go:func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {'
 
   - id: G-WJ
@@ -22009,7 +22011,7 @@ groups:
     symptom: "worker 上的会话无法创建、修改、删除或执行临时工作流；`/api/workflows` 一律返回 node_is_worker，库为空时留言静默降级成直连回合。"
     why: "必须保留：worker 的临时工作流是数据面，不能因为控制面唯一真值就禁止本地创作。草稿存独立的 workflows.local.json，永不参与同步/导出；执行用 <id>:draft-rN 快照进 run 的 graph_json，改草稿不影响在跑的 run。specified 解析失败必须可见失败，只有 empty 选择才允许降级直连。合上游时若丢这些，worker 会退回「没有工作流库」的旧行为。"
     files:
-      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+      - docs/archive/plans/2026-12-07-worker-local-workflow-authoring.md
       - docs/multi-node-control-plane.md
       - AGENTS.md
       - server/app/server.go
@@ -22061,7 +22063,7 @@ groups:
     symptom: "worker 只能手工拷贝 workflows.json 才能让主控发布的版本在本机可执行；没有受控的持久化通道，也没有删除已发布工作流的审计路径。"
     why: "必须保留：已发布库仍是主控唯一真值，worker 只能通过 relay token 认证的开放接口发布/拉取/删除；主控分配版本序号（只追加）、按 request_id 幂等、记录 PublishedBy，删除写墓碑并保留 NextSeq。合上游时丢这些，等于把控制面写权限重新关回主控内部。"
     files:
-      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+      - docs/archive/plans/2026-12-07-worker-local-workflow-authoring.md
       - server/internal/api/appcontext.go
       - server/internal/api/http_nodes.go
       - server/internal/api/http_routes.go
@@ -22102,7 +22104,7 @@ groups:
     symptom: "worker 没有本地库时，指定版本解析失败或静默降级；自动选择看不到主控已发布的工作流。"
     why: "必须保留：worker 在解析 miss 时向主控拉一次目录写入 workflows.mirror.json（只读副本，不导出、不参与同步），按需拉取让执行面不需要手工拷贝；显式指定版本解析失败必须可见，只有 empty 选择才允许降级直连。合上游时丢掉拉取路径，worker 就退回「必须手工拷贝 workflows.json」的旧状态。"
     files:
-      - docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md
+      - docs/archive/plans/2026-12-07-worker-local-workflow-authoring.md
       - server/internal/kanban/workflow_remote.go
       - server/internal/kanban/activity_service_workflow.go
       - server/internal/kanban/activity_service_ports.go
@@ -22168,7 +22170,7 @@ groups:
       - web/src/services/prefs/preferences.ts
       - web/src/i18n/locales/zh-CN-agents.ts
       - web/src/i18n/locales/en-US-agents.ts
-      - docs/superpowers/plans/2026-12-07-agent-default-model-effective.md
+      - docs/archive/plans/2026-12-07-agent-default-model-effective.md
     tests:
       - server/internal/preferences/store_test.go
       - server/internal/agent/claude/session_defaults_test.go
@@ -22201,7 +22203,7 @@ groups:
       - web/src/i18n/locales/zh-CN-tasks.ts
       - web/src/i18n/locales/en-US-tasks.ts
       - web/tests/task-card-pending-approval.test.mjs
-      - docs/superpowers/plans/2026-12-07-task-card-pending-approval.md
+      - docs/archive/plans/2026-12-07-task-card-pending-approval.md
     tests:
       - server/internal/kanban/task_card_prompts_test.go
       - web/tests/task-card-pending-approval.test.mjs
@@ -22242,7 +22244,7 @@ groups:
       - server/internal/kanban/router_r0_apply_guards_test.go
       - server/internal/kanban/router_supervision_direct_test.go
       - server/internal/kanban/router_prompt_guidance_test.go
-      - docs/superpowers/plans/2026-12-07-worker-raw-text-isolation.md
+      - docs/archive/plans/2026-12-07-worker-raw-text-isolation.md
       - docs/plans/README.md
       - docs/plans/PLAN_HISTORY.md
     tests:
@@ -22287,7 +22289,7 @@ groups:
       - server/internal/kanban/router_prompt_guidance_test.go
       - web/src/shared/activityModel.ts
       - web/tests/activity-order-consistency.test.mjs
-      - docs/superpowers/plans/2026-12-07-ask-bottom-and-gate-choices.md
+      - docs/archive/plans/2026-12-07-ask-bottom-and-gate-choices.md
       - docs/plans/README.md
     tests:
       - server/internal/kanban/activity_store_test.go
@@ -22366,7 +22368,7 @@ groups:
     why: "必须保留：Meta-Harness M2 的跨会话互聊层。① 留言信封（ExchangeSender：node/session/agent/hop）让接收方能识别来源并防环，网关权威改写发送者身份、不信任客户端自报；② 绑定看板任务的会话必须走专属通道，agent 向它发普通消息返回 code=target_is_task_session 409；③ `/local/api/agent/sessions` 回环网关 + CLI `session list/get/read/create/send/diagnose/fork/compact/archive/delete/repoint`；④ 同步等答 `--wait` 用 20s 分片轮询适配 relay 30s 限制，避免长连接被掐；⑤ 前端 AgentSenderBadge 与 i18n 展示「来自 <node>/<key>(<agent>)」来源标签。合上游时丢失会退回「无来源、无防环、任务会话可被普通留言污染」的旧行为，跨节点互聊链路断裂。"
     boundary: "只做 M2 会话层：会话来源信封与跨节点互聊、任务会话隔离护栏、分片等答接口、会话 CLI 子命令与前端来源标签。不含 M3 三层治理/worker 升级、M4 统一审批账本与前端确认卡；不改 relay 协议本身，不新增对外鉴权。"
     files:
-      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
+      - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
       - cli/cmd/agent_cli_core.go
       - cli/cmd/agent_cli_session.go
       - cli/cmd/agent_cli_session_test.go
@@ -22438,12 +22440,12 @@ groups:
     title: "Meta-Harness M3：策略引擎、worker 升级通道与 task/workflow/schedule CLI"
     kind: feature
     symptom: "mindfs CLI 没有 task / workflow / schedule 子命令；worker 会话的写操作无法自管确认（confirm+reason），也没有升级给任务 Router 的出口；治理动作（三层策略判定、worker_request 事件、审批卡）没有对应的网关入口与退出码语义。"
-    why: "必须保留：Meta-Harness 三层治理（chat 自管 / worker confirm+escalate / headless fail-closed）依赖这批文件；退出码 10/11/12/13 与 warn_confirm / escalated / pending_approval 的 action_status 语义是 CLI↔网关契约（M3 接口文档 §2.4/§4，docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md）。合上游时丢失这批文件，worker 将退回「无确认、无升级出口」的旧行为，Router 的 fire-and-yield 升级与审批卡链路断裂。2026-12-12 用户裁定「彻底去掉所有审批」：CLI 的 `mindfs approval` 子命令（agent_cli_approval.go / _test.go）已整体移除，worker 变更直接放行、不再走 confirm/escalate；账本与 decide 端点、web 卡保留给 chat L3 的浏览器 decide 流程，账本仍是契约。合上游不得恢复 `mindfs approval` 子命令或 worker 的 confirm/escalate 治理。"
+    why: "必须保留：Meta-Harness 三层治理（chat 自管 / worker confirm+escalate / headless fail-closed）依赖这批文件；退出码 10/11/12/13 与 warn_confirm / escalated / pending_approval 的 action_status 语义是 CLI↔网关契约（M3 接口文档 §2.4/§4，docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md）。合上游时丢失这批文件，worker 将退回「无确认、无升级出口」的旧行为，Router 的 fire-and-yield 升级与审批卡链路断裂。2026-12-12 用户裁定「彻底去掉所有审批」：CLI 的 `mindfs approval` 子命令（agent_cli_approval.go / _test.go）已整体移除，worker 变更直接放行、不再走 confirm/escalate；账本与 decide 端点、web 卡保留给 chat L3 的浏览器 decide 流程，账本仍是契约。合上游不得恢复 `mindfs approval` 子命令或 worker 的 confirm/escalate 治理。"
     files:
-      - docs/superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md
-      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance.md
-      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
-      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md
+      - docs/archive/specs/2026-12-06-meta-harness-cli-and-governance-design.md
+      - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance.md
+      - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m2-interfaces.md
+      - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m3-interfaces.md
       - server/internal/agentgw/policy.go
       - server/internal/agentgw/policy_test.go
       - server/internal/api/http_local_agent_policy.go
@@ -22500,7 +22502,7 @@ groups:
     symptom: "L3 治理动作（跨节点 session/task/schedule 删除、全局工作流发布）没有落地出口：router_create_approval 只产出 pending_approval 退出码，没有持久账本、没有浏览器确认卡、也没有 mindfs approval 命令；agent 拿自己的令牌就能批准自己的动作（工具面自批）。"
     why: "必须保留：设计 §5.7 的审批闭环（发起端 per-account SQLite 账本、CAS 前置条件、同源浏览器唯一决定权、WS approval.created/updated 增量同步、--wait 分片长轮询、退出码 0/13）是这套治理链路的对外契约。合上游时丢失这些实现，审批链路就没有权威账本、没有跨节点延迟执行、也没有工具面防自批，agent 可自我批准破坏性动作。"
     files:
-      - docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md
+      - docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md
       - server/internal/agentgw/approvals_types.go
       - server/internal/agentgw/approvals_store.go
       - server/internal/agentgw/approvals_store_util.go
@@ -22534,8 +22536,8 @@ groups:
       - server/internal/api/http_local_agent_approvals_test.go
       - web/tests/action-approval-card.test.mjs
     anchors:
-      - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:## 3.2 `decide` 工具面门禁（Review Focus #5）'
-      - 'docs/superpowers/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:pending ──approve──▶ approved ──exec ok──▶ executed'
+      - 'docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:## 3.2 `decide` 工具面门禁（Review Focus #5）'
+      - 'docs/archive/plans/2026-12-06-meta-harness-cli-and-governance-m4-interfaces.md:pending ──approve──▶ approved ──exec ok──▶ executed'
       - 'server/internal/agentgw/approvals_store.go:func OpenApprovalStore(metaDir string) (*ApprovalStore, error)'
       - 'server/internal/agentgw/approvals_store.go:func (s *ApprovalStore) Decide('
       - 'server/internal/agentgw/approvals_exec.go:func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) (Approval, error)'
@@ -22621,7 +22623,7 @@ groups:
     symptom: "2026-12-09 用户要求在 worker（pc-wsl）自己的项目里创建可直接运行的 workflow 并关联 task 启动。存储层（G-WJ/G-WK/G-WL）已经支持，但 worker 上的 CLI 网关把 authoring 请求转发给主控：create 被控制面前缀门挡成 403，publish 动作推导读错库导致本地草稿查不到，snapshot/patch 也不在白名单里。结果 worker 上『建 workflow』永远失败，agent 只能反复说做不了。"
     why: "必须保留：worker 的草稿工作区是数据面（workflows.local.json），authoring 必须在本机落盘、本机回放；发布仍经 relay 交给主控，保持控制面唯一真值。若合上游时丢掉这段接线，worker 只能读镜像、不能创作，用户只能回到主控上建流程再指定版本。三处判定缺一不可：isLocal 必须包含 worker；create 必须按调用方项目补 root_id（否则草稿被判 global、发布进 L3 审批）；发布动作推导与 snapshot 必须读 workflows.local.json。edge 不在此列——它没有数据面工作流库，仍转发。"
     files:
-      - docs/superpowers/plans/2026-12-09-worker-workflow-gateway-local-authoring.md
+      - docs/archive/plans/2026-12-09-worker-workflow-gateway-local-authoring.md
       - docs/plans/README.md
       - server/internal/api/http_local_agent_workflows.go
       - server/internal/api/http_workflows_worker.go
@@ -22648,9 +22650,9 @@ groups:
     symptom: "worker（wsl / fn）上的普通 harness 会话看不到 MindFS 的看板任务与 workflow 能力：这些能力只经 CLI 与 /local/api/agent/* 网关暴露，而 harness 只按 mcpServers 加载 MCP；agent 只能手拼 curl 或直接说做不了。"
     why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/pause/resume/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
     files:
-      - docs/plans/mindfs-mcp-thin-server.md
+      - docs/archive/plans/mindfs-mcp-thin-server.md
       - docs/plans/README.md
-      - docs/superpowers/specs/2026-12-06-meta-harness-cli-and-governance-design.md
+      - docs/archive/specs/2026-12-06-meta-harness-cli-and-governance-design.md
       - internal/mcpserver/
       - cli/cmd/agent_cli_mcp.go
       - cli/cmd/agent_cli_core.go
@@ -22681,7 +22683,7 @@ groups:
     symptom: "会话状态条运行期显示 os/ok，回合结束后才恢复成 sonnet/haiku；继续旧会话、Router 任务与工作流节点的模型记录里也会出现短别名。"
     why: "必须保留：短别名最初为 CC Switch 切换上游而引入（af0a37fc），只是 MindFS 自己的档位内部 id；全名 fable/opus/sonnet/haiku 可以承担同样的间接，短名不应再进入运行时与落盘记录。修复方式是把短名当历史输入兼容、输出恒为全名，而不是在展示层兜底。合上游时丢掉这层归一，os/ok 会重新出现在会话、router_events 与节点参数里。"
     files:
-      - docs/superpowers/plans/2026-12-09-model-full-name-source.md
+      - docs/archive/plans/2026-12-09-model-full-name-source.md
       - server/internal/agent/claude/session_models_helpers.go
       - server/internal/agent/claude/session_models.go
       - server/internal/agent/probe_verify.go
@@ -22742,7 +22744,7 @@ groups:
       - server/internal/agent/claude/session.go
       - server/internal/agent/claude/session_message_loop.go
       - server/internal/agent/claude/session_cancel_converge_test.go
-      - docs/superpowers/plans/2026-12-09-cancel-turn-converge.md
+      - docs/archive/plans/2026-12-09-cancel-turn-converge.md
     tests:
       - server/internal/agent/claude/session_cancel_converge_test.go
     anchors:
@@ -22806,7 +22808,7 @@ groups:
       - docs/dispatch/cross-node-design.md
       - docs/dispatch/foundation-assessment.md
       - docs/dispatch/unification-plan.md
-      - docs/superpowers/plans/2026-12-09-validated-dispatch.md
+      - docs/archive/plans/2026-12-09-validated-dispatch.md
       - docs/dispatch/receipts/
       - README.md
     tests:
@@ -22868,7 +22870,7 @@ groups:
       「只有 UserRequested 才放宽到可重试」已被 G-YX（2026-12-14 自由度改造）取代：
       UserRequested / Replying 确认门槛已移除，失败分级只作观测参考，预算保留。
     files:
-      - docs/superpowers/plans/2026-12-10-router-user-turn-node-management.md
+      - docs/archive/plans/2026-12-10-router-user-turn-node-management.md
       - docs/plans/README.md
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/router_supervision.go
@@ -22913,7 +22915,7 @@ groups:
       - web/tests/dialog-host-hook.test.mjs
       - e2e/test_settings_overlay_layers.py
       - e2e/conftest.py
-      - docs/superpowers/plans/2026-12-10-settings-overlay-layers.md
+      - docs/archive/plans/2026-12-10-settings-overlay-layers.md
       - docs/archive/plans/2026-12-10-settings-overlay-layers-verification.md
     tests:
       - web/tests/overlay-layers.test.mjs
@@ -22946,7 +22948,7 @@ groups:
       - web/src/app/appTask.ts
       - web/src/app/useTaskComposer.ts
       - web/tests/task-create-panel.test.mjs
-      - docs/superpowers/plans/2026-12-10-router-task-naming.md
+      - docs/archive/plans/2026-12-10-router-task-naming.md
     tests:
       - server/internal/kanban/router_task_name_test.go
       - web/tests/task-create-panel.test.mjs
@@ -23093,7 +23095,7 @@ groups:
     symptom: "通信断连或直连停摆时，Router 每 30 秒重复投影同一提醒，甚至把通信错误当成执行失败或等待用户；服务重启后核查进度丢失。监管动作或直连重试预算耗尽时，任务被置为 waiting_user 并弹出「等你决定」，把资源保护误当成业务决策。"
     why: "用户要求 Router 在既定目标与授权内自主闭环，只在业务选择缺失或必须取得新授权时打断。通信异常不等同任务失败；恢复后必须先拉取权威 task/run/node/session/工作区证据再决定是否重试；副作用仍不明时不得重放。预算耗尽属于内部资源状态，不应变成 ask/attention。合上游丢失后会退回重复提醒、把 unknown 当安全重放、或把预算耗尽当成用户决策的旧行为；写动作预算、quota hold 与 unknown 不重放的保护必须保留。"
     files:
-      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
       - server/internal/kanban/router_coordinate.go
       - server/internal/kanban/router_coordinate_recover.go
@@ -23134,7 +23136,7 @@ groups:
     symptom: "新完成的任务卡同时出现 result_summary 与 completion evidence attention 的同一长摘要，归档默认视图也重复铺开；用户难以判断哪条才是最终收尾。"
     why: "完成摘要只应呈现一次；completion/verification 的结构化结论、报告与独立复核必须保留供审计与详情查看，不能为了去重删除、迁移或重写历史。实现只改默认卡片投影：证据行标为 diagnostic 并排除 completion-evidence 前缀，result_summary 保持权威。合上游丢失会恢复双写展示与长文本噪声。"
     files:
-      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
       - server/internal/kanban/service_completion.go
       - server/internal/kanban/task_card_prompts.go
@@ -23154,7 +23156,7 @@ groups:
     symptom: "同一 Router 提问在卡片上出现两个待办徽标（pending_approval 的 question 与 router_ask）；归档卡片默认铺开首条正文与长摘要，列表噪声大，用户难以快速扫到终态。"
     why: "待办应统一入口并按稳定 activity/target ID 合并，不能按标题或正文相似度猜测；question、human_gate 与受保护操作 approval 必须继续由各自组件承接、绑定原动作与回调，普通待办不得接管授权路径。归档只改默认投影：默认显示标题、终态、完成时间与短摘要，长 attention/正文去详情看；不迁移或删除历史，详情中的活动、结构化证据与审批记录保持完整。合上游丢失会恢复重复徽标、臃肿归档卡或把三类决策混成普通待办。问号类入口（worker ask 与 Router ask）同时命中时只画第一个（worker ask），合上游丢失会让卡片并排两个红色问号。"
     files:
-      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/plans/README.md
       - web/src/components/task/taskTodoModel.ts
       - web/src/components/task/TaskCardRows.tsx
@@ -23190,7 +23192,7 @@ groups:
     symptom: "Router 改造（G-XI/G-XJ/G-XK）落地后门禁同时红：router_coordinate.go 涨到 504 行触达 Go 500 行硬线；TaskCardRows 的字段读取迁到 taskTodoModel 后，卡片字段守卫仍只扫旧文件，误报 completed_at 缺失与 latest_attention 多余；G-PN/G-WO 的角标锚点随文件迁移失配，G-XK 的 kind 写成非法的 feat。门禁红会掩盖后续真正的回归。"
     why: "必须保留：门禁必须可复现地绿，才能区分新回归与历史噪声。修复只做无行为变更的搬家与守卫同步：把 coordinate 专用的启动回收迁到独立文件以回到 500 行以内；字段守卫补 completed_at 夹具并把 taskTodoModel 纳入扫描；同步 G-PN/G-WO/G-MI 的锚点与 G-XK 的 kind。合上游时若丢失，这些门禁会再次红并掩盖真正的回归；不得借此改变 Router、发布或墓碑语义。"
     files:
-      - docs/superpowers/plans/2026-12-10-router-autonomous-task-management.md
+      - docs/archive/plans/2026-12-10-router-autonomous-task-management.md
       - docs/upstream-customizations.yaml
       - server/internal/kanban/router_coordinate.go
       - server/internal/kanban/router_coordinate_recover.go
@@ -23345,7 +23347,7 @@ groups:
       - server/internal/kanban/workflow_agent_ops.go
       - server/internal/kanban/workflow_agent_ops_loop_test.go
       - server/internal/kanban/workflow_agent_patch_satisfied_test.go
-      - docs/superpowers/plans/2026-12-11-run-workflow-editing.md
+      - docs/archive/plans/2026-12-11-run-workflow-editing.md
     tests:
       - server/internal/kanban/workflow_agent_ops_loop_test.go
       - server/internal/kanban/workflow_agent_patch_satisfied_test.go
@@ -23508,7 +23510,7 @@ groups:
       重复提交不会开第二个尝试。丢了会退回「等待节点只能由 Router 代办、外部
       调用方无法显式投递」的状态。HumanGate 仍不可由留言代答。
     files:
-      - docs/superpowers/plans/2026-12-11-waiting-node-comment-delivery.md
+      - docs/archive/plans/2026-12-11-waiting-node-comment-delivery.md
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/task_store_workflow_comments.go
       - server/internal/kanban/workflow_comments_waiting_delivery_test.go
@@ -23557,7 +23559,7 @@ groups:
       且硬失败（fail）不能被确认放行。任务进入终态时必须刷新 ResultSummary，
       复核系统故障的文案必须说明是系统故障。合上游丢失这些，会让系统故障再次被当成用户决策。
     files:
-      - docs/superpowers/plans/2026-12-11-evidence-observability.md
+      - docs/archive/plans/2026-12-11-evidence-observability.md
       - server/internal/kanban/completion_confirmation_store.go
       - server/internal/kanban/router_read_session.go
       - server/internal/kanban/router_service.go
@@ -23664,7 +23666,7 @@ groups:
     why: "用户 2026-12-12 裁定彻底去掉发布审批，worker 必须能自由新建/修改/发布 workflow，不需要人工批准。合上游若恢复「全局/覆盖要批准」的两档判据，worker 会话又会卡在批准卡上。保留待批准卡的解析路径只为兼容历史遗留卡。"
     files:
       - server/internal/kanban/workflow_publish.go
-      - docs/plans/worker-workflow-open.md
+      - docs/archive/plans/worker-workflow-open.md
     tests:
       - server/internal/kanban/workflow_publish_test.go
       - server/internal/kanban/router_workflow_publish_test.go
@@ -23824,7 +23826,7 @@ groups:
       - server/internal/agent/acp/mcp_autowire.go
       - server/internal/agent/acp/process.go
       - server/internal/agent/acp/process_lifecycle.go
-      - docs/superpowers/plans/2026-12-12-mcp-unification-and-doc-gate.md
+      - docs/archive/plans/2026-12-12-mcp-unification-and-doc-gate.md
     tests:
       - server/internal/agent/acp/mcp_autowire_test.go
     anchors:
@@ -24067,7 +24069,7 @@ groups:
       - server/internal/api/stream_hub_pending.go
       - server/internal/api/ws_session_turn_watchdog.go
       - server/internal/api/ws_session_message.go
-      - docs/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
+      - docs/archive/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
       - PROGRESS.md
     tests:
       - server/internal/agent/claude/session_unknown_result_converge_test.go
@@ -24089,7 +24091,7 @@ groups:
     symptom: "会话页右上角 ⋯ 菜单里「会话体检」与「会话维护」功能重复，两者都只诊断当前会话且救援/清图/删空会话能力一致。"
     why: "用户裁定的产品决定：维护入口只保留一个，重复入口只会让用户困惑该点哪个。合上游时若恢复双入口，等于违背这条产品边界。"
     files:
-      - "docs/plans/2026-12-14-remove-session-health-entry.md"
+      - "docs/archive/plans/2026-12-14-remove-session-health-entry.md"
       - "web/src/app/AppRootView.tsx"
       - "web/src/components/session/SessionHeaderMenu.tsx"
       - "web/src/components/session/SessionMaintenancePanel.tsx"
@@ -24235,7 +24237,7 @@ groups:
       - server/internal/kanban/router_tools_specs.go
       - server/internal/kanban/workflow_completion.go
       - server/internal/kanban/workflow_completion_test.go
-      - docs/superpowers/plans/2026-12-15-router-output-convergence.md
+      - docs/archive/plans/2026-12-15-router-output-convergence.md
       - server/internal/kanban/activity_router_questions.go
       - server/internal/kanban/activity_router_questions_source_test.go
       - server/internal/kanban/activity_route_launch.go
@@ -24287,7 +24289,7 @@ groups:
       - 'server/internal/kanban/router_prompt_output_test.go:TestRouterPromptHeartbeatChecksSilentlyByDefault'
       - 'server/internal/kanban/router_read_session_progress_test.go:TestRouterReadSessionNoTextFallsBackToRecentCalls'
       - 'server/internal/kanban/workflow_completion_test.go:blank or failed replies do not settle the latest message'
-      - 'docs/superpowers/plans/2026-12-15-router-output-convergence.md:G-ZK'
+      - 'docs/archive/plans/2026-12-15-router-output-convergence.md:G-ZK'
       - 'server/internal/kanban/activity_router_questions.go:ErrQuestionAnswerSourceUnknown'
       - 'server/internal/kanban/activity_router_questions.go:AnswerQuestionCardWithSource'
       - 'server/internal/kanban/activity_route_launch.go:routeLaunchEffectActivityID'
@@ -24399,7 +24401,7 @@ groups:
       - server/internal/kanban/router_coordinate_evidence.go
       - server/internal/kanban/activity_route_deliver.go
       - server/internal/kanban/router_worker_request_deliver_test.go
-      - docs/plans/2026-12-15-router-deliver-nil-user-activity.md
+      - docs/archive/plans/2026-12-15-router-deliver-nil-user-activity.md
     tests:
       - server/internal/kanban/router_worker_request_deliver_test.go
     anchors:
@@ -24423,7 +24425,7 @@ groups:
       - scripts/windows-package-build.sh
       - scripts/deploy-win.sh
       - docs/windows-package-update.md
-      - docs/plans/2026-12-16-windows-package-updater.md
+      - docs/archive/plans/2026-12-16-windows-package-updater.md
       - docs/plans/README.md
       - AGENTS.md
       - docs/AGENTS.md
@@ -24649,7 +24651,7 @@ groups:
       - scripts/win/mindfs-updater.ps1
       - scripts/win/install-first.ps1
       - docs/plans/2026-12-16-node-update-consolidation.md
-      - docs/plans/2026-12-16-windows-package-updater.md
+      - docs/archive/plans/2026-12-16-windows-package-updater.md
       - docs/plans/README.md
       - docs/windows-package-update.md
       - docs/AGENTS.md
@@ -24775,7 +24777,7 @@ groups:
     why: "必须保留：① Windows 删不掉正在运行的映像，而便携布局下 dst 就是本进程，原地覆盖必然被拒；改名挪走是允许的，且 tmp 此时已整份写完，只差一次改名就能落地，不需要重写字节；② 回退做成**错误驱动**而不是按 runtime.GOOS 分支——按平台分支的回退在 Linux 上永远走不到，等于没有测试覆盖；错误驱动的回退任何平台都可触发，而 Linux 对普通文件 Remove 恒成功，自然不进；③ 旧副本不就地删（进程还开着它，删也可能失败），只留一个 `dst.old`，下次走到回退时换掉，所以不累积；④ 回退失败时把两次失败一起报出，不吞掉原因。deploy-win.sh 的 PowerShell 分支一直用这招，2026-12-16 在 pc 上实测过「改名正在运行的 exe 可行、原地覆盖被拒」。合上游若丢失本组，便携版在 Windows 上无法自升级，只能手动替换。"
     files:
       - server/internal/update/install.go
-      - docs/plans/2026-12-16-portable-windows-selfreplace.md
+      - docs/archive/plans/2026-12-16-portable-windows-selfreplace.md
     tests:
       - server/internal/update/install_replacefile_test.go
     anchors:
@@ -24783,7 +24785,7 @@ groups:
       - 'server/internal/update/install.go:删除目标失败（%v），改名挪走也失败（%v）'
       - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileFallsBackToRenameAsideWhenUnlinkFails(t *testing.T) {'
       - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileKeepsAtMostOneOldCopy(t *testing.T) {'
-      - 'docs/plans/2026-12-16-portable-windows-selfreplace.md:## 改法'
+      - 'docs/archive/plans/2026-12-16-portable-windows-selfreplace.md:## 改法'
 
   # ── 共享主树写节点并发 opt-in（G-WTA） ───────────────────────────────
   - id: G-WTA
@@ -24793,7 +24795,7 @@ groups:
     why: "必须保留：① 节点参数 concurrent_shared_tree_write 默认 false，仅 bool true 生效，非 bool/缺省/拼写错误回落 false，保持同任务写节点串行；② 仅对 writes_workspace=true、非独立 worktree（且未被 plan_mode 改为只读）的节点生效，只读与独立 worktree 路径不变；③ opt-in 节点只跳过任务级串行锁，仍取物理树共享锁，合并/收尾/留言投递的独占锁继续与所有共享写者互斥；④ 同任务默认写节点之间仍串行，opt-in 与默认节点互不阻塞（最小语义）；⑤ 全局 workflow.parallel_main_tree=false 时 opt-in 一并退回独占锁，kill switch 优先且不能被节点参数绕过；⑥ 释放路径只在取得任务锁时释放任务锁，第二把锁等待失败或取消必须归还已取得的第一把。上游没有这套共享主树并发语义，合上游后测试是唯一判据。"
     boundary: "只新增共享主树写节点的节点级 opt-in 调度语义与参数解析/文档；不改 workflow 引擎/DAG、Router、worktree 生命周期/合并流程、agent 会话、全局 parallel_main_tree 缺省或前端编辑 UI。"
     files:
-      - docs/superpowers/plans/2026-12-16-shared-tree-write-optin.md
+      - docs/archive/plans/2026-12-16-shared-tree-write-optin.md
       - docs/features/shared-tree-concurrent-write.md
       - docs/upstream-customizations.yaml
       - server/internal/kanban/service_workspace_gate.go
@@ -24926,3 +24928,42 @@ groups:
     anchors:
       - "server/internal/kanban/workflow_acceptance.go:markAcceptanceVerdict"
       - "server/internal/kanban/service_completion_verifier_turn.go:report = markAcceptanceVerdict(report, label, findings)"
+
+  - id: G-WTG
+    title: "Router 对下属 worker 节点的两档处置权：只打断回合、把自己的话送进节点会话"
+    kind: feat
+    symptom: "用户要求把 worker 的操作权与对话权都给 Router。两处缺口：① `router_deliver_to_active_run` 投递的是**来源用户留言**的正文（工具里的 body 参数从来没被用上），而巡检 / 回合结算这类没有来源留言的回合直接被 `routeActionAllowedWithoutUserActivity` 拒掉 —— Router 只能转述、不能替自己说话，看见了问题也只能写给用户等用户开口；② 对在跑的节点只有 `router_cancel_node` 一档，它打断 + 终止进程 + 落 cancelled，于是「想让一条跑偏的 lane 先停手再决定」等价于把它判死。"
+    why: "补两个动作。`send_to_node` 把动作携带的 body 落成一条 router 署名的活动当锚点，再点名绑定投进目标会话（`DeliverActivityToNodeRun` 不走活动集合推导），并在无来源留言的回合放行 —— 这是「对话权」。`interrupt_node` 只调 `interruptWorkflowNodeRuns`，行留 running、进程不杀，并落一条用户可见回执（不打断状态，用户看不到界面变化，不说话就会以为什么都没发生）—— 这是「操作权」里的轻档。两者都只认本 Run 里 status=running 的行：queued 还没起、waiting_user 有专用动词、终态节点的 outbox 没人消费，承诺送达会是假话。丢这两条，Router 又只剩「转述 + 判死」两个动作。"
+    files:
+      - server/internal/kanban/router_types.go                        # 两个新动作 kind
+      - server/internal/kanban/router_tools_node_control.go           # 两个工具 + running 目标解析
+      - server/internal/kanban/router_tools_node_control_test.go      # 校验层：只认 running / 必须带话 / 不能与 complete 同轮
+      - server/internal/kanban/router_supervision_tools.go            # 注册 interrupt_node
+      - server/internal/kanban/router_tools_specs.go                  # 注册 send_to_node
+      - server/internal/kanban/router_supervision_actions.go          # 逐动作校验 + running 目标查找
+      - server/internal/kanban/router_tools.go                        # 预算计数与 complete 互斥
+      - server/internal/kanban/router_tools_turn_gates.go             # 从 router_tools.go 拆出的回合级闸门（500 行硬线）
+      - server/internal/kanban/activity_route_dispatch.go             # 从 activity_route_apply.go 拆出的动作派发（500 行硬线）
+      - server/internal/kanban/activity_route_send_interrupt.go       # 两个动作的应用侧 + 打断回执
+      - server/internal/kanban/task_store_workflow_send_to_node.go    # 点名绑定投递
+      - server/internal/kanban/workflow_runtime_router_cancel.go      # InterruptWorkflowNodeForRouter
+      - server/internal/kanban/activity_service_ports.go              # ActivityNodeInterrupter 端口
+      - server/internal/kanban/service_activities.go                  # 装配端口
+      - server/internal/kanban/service_turn_settled.go                # 无来源留言回合放行两个动作
+      - server/internal/kanban/router_brief_views.go                  # running 节点提供三档处置
+      - server/internal/kanban/router_prompt.md                       # 两个工具的提示
+      - server/internal/kanban/workflow_node_control_test.go          # 打断不改行状态 / 投递只认 running 且有会话
+      - server/internal/kanban/router_brief_nodes_test.go             # 钉住 running 节点的三档处置
+    tests:
+      - server/internal/kanban/router_tools_node_control_test.go  # 只认 running、必须带话、关卡节点无会话被拒、无来源留言放行、不与 complete 同轮、两个工具都暴露
+      - server/internal/kanban/workflow_node_control_test.go      # 打断后行仍 running 且只调一次 canceller；非 running 一律拒；投递绑定点名节点、正文与署名进队列
+      - server/internal/kanban/router_brief_nodes_test.go         # running 节点卡片给 cancel/interrupt/send 三档
+    anchors:
+      - "server/internal/kanban/router_tools_node_control.go:router_interrupt_node"
+      - "server/internal/kanban/router_tools_node_control.go:router_send_to_node"
+      - "server/internal/kanban/task_store_workflow_send_to_node.go:DeliverActivityToNodeRun"
+      - "server/internal/kanban/workflow_runtime_router_cancel.go:InterruptWorkflowNodeForRouter"
+      - "server/internal/kanban/activity_route_send_interrupt.go:applyRouteSendToNode"
+      - "server/internal/kanban/activity_service_ports.go:ActivityNodeInterrupter"
+      - "server/internal/kanban/service_turn_settled.go:case RouterActionSendToNode, RouterActionInterruptNode:"
+      - "server/internal/kanban/router_brief_views.go:interrupt_node"

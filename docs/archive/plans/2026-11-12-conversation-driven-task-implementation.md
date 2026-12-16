@@ -1,6 +1,6 @@
 # 对话式任务系统实施计划
 
-> **ARCHIVED — 历史执行记录**：本文保留在 `docs/archive/` 作为执行与设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../../plans/README.md)，归档约定见 [docs/archive/README.md](../../README.md)，阶段概念删除后的现行模型见 [docs/migration/stages-to-conversation.md](../../../migration/stages-to-conversation.md)。
+> **ARCHIVED — 历史执行记录**：本文保留在 `docs/archive/` 作为执行与设计证据，不再作为当前指令或状态来源。当前计划索引见 [docs/plans/README.md](../../plans/README.md)，归档约定见 [docs/archive/README.md](../../../README.md)，阶段概念删除后的现行模型见 [docs/migration/stages-to-conversation.md](../../migration/stages-to-conversation.md)。
 >
 > 本文件是 2992 行执行流水的压缩版（压缩前版本见提交 `416370ad`）；逐步代码片段、逐条 checkbox 与重复的测试命令已删除。设计文档见 [2026-11-12-conversation-driven-task-design.md](../specs/2026-11-12-conversation-driven-task-design.md)。
 
@@ -122,4 +122,4 @@
 
 ---
 
-完整执行流水见 [docs/plans/PLAN_HISTORY.md](../../../plans/PLAN_HISTORY.md) 与 git 历史；压缩前的 2992 行完整版本保存在提交 `416370ad`（当时路径 `docs/superpowers/plans/2026-11-12-conversation-driven-task-implementation.md`，归档移动尚未提交）。
+完整执行流水见 [docs/plans/PLAN_HISTORY.md](../../plans/PLAN_HISTORY.md) 与 git 历史；压缩前的 2992 行完整版本保存在提交 `416370ad`（当时路径 `docs/superpowers/plans/2026-11-12-conversation-driven-task-implementation.md`，归档移动尚未提交）。

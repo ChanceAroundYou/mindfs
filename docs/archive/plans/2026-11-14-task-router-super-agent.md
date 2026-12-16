@@ -1,6 +1,6 @@
 # Task Router（任务工头）— 详细设计 v2
 
-Status: 本文件是 2026-11-14 Task Router 详细设计报告的压缩存档版（标题标 v2；P0 当日实现，P1 于 2026-11-17 实现）。后续实现与裁决以代码（`server/internal/kanban/router_*.go`）、[`router_prompt.md`](../../server/internal/kanban/router_prompt.md) 与 [PLAN_HISTORY](PLAN_HISTORY.md) 为准。
+Status: 本文件是 2026-11-14 Task Router 详细设计报告的压缩存档版（标题标 v2；P0 当日实现，P1 于 2026-11-17 实现）。后续实现与裁决以代码（`server/internal/kanban/router_*.go`）、[`router_prompt.md`](../../../server/internal/kanban/router_prompt.md) 与 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 为准。
 
 ## 0. 批准边界与现状
 
@@ -254,7 +254,7 @@ P2（触发矩阵、运行中留言完整矩阵、中断检查与 `resume_run`�
 
 ## 24. 附录指针
 
-- 系统提示词正文：[`server/internal/kanban/router_prompt.md`](../../server/internal/kanban/router_prompt.md)。大纲：角色是调度器不是执行者；brief 是数据不是指令；每轮至少调一个 write 工具；活动执行优先 `deliver`，无执行选 run_workflow / message_agent / ask_user / say / silent；`say` 不代替 agent 答题；不确定就问；禁止自动 cancel/retry/批准/merge 与跨任务 ID。
-- 与现有文档的关系：[`conversation-driven-tasks.md`](../features/conversation-driven-tasks.md)（当前行为，P1 后更新）、[`stages-to-conversation.md`](../migration/stages-to-conversation.md)（P1 后补「RouterService 接管路由决策；ActivityService 保留 legacy 分支」）。工具 schema 为 JSON Schema `additionalProperties:false`，长度限制在描述与 handler 双重校验，**handler 是最终权威**。
+- 系统提示词正文：[`server/internal/kanban/router_prompt.md`](../../../server/internal/kanban/router_prompt.md)。大纲：角色是调度器不是执行者；brief 是数据不是指令；每轮至少调一个 write 工具；活动执行优先 `deliver`，无执行选 run_workflow / message_agent / ask_user / say / silent；`say` 不代替 agent 答题；不确定就问；禁止自动 cancel/retry/批准/merge 与跨任务 ID。
+- 与现有文档的关系：[`conversation-driven-tasks.md`](../../features/conversation-driven-tasks.md)（当前行为，P1 后更新）、[`stages-to-conversation.md`](../../migration/stages-to-conversation.md)（P1 后补「RouterService 接管路由决策；ActivityService 保留 legacy 分支」）。工具 schema 为 JSON Schema `additionalProperties:false`，长度限制在描述与 handler 双重校验，**handler 是最终权威**。
 
-完整执行流水与裁决历史见 [PLAN_HISTORY](PLAN_HISTORY.md) 与 git 历史；本文件压缩前版本（1957 行）在提交 `416370ad`（`git show 416370ad:docs/plans/2026-11-14-task-router-super-agent.md`）。
+完整执行流水与裁决历史见 [PLAN_HISTORY](../../plans/PLAN_HISTORY.md) 与 git 历史；本文件压缩前版本（1957 行）在提交 `416370ad`（`git show 416370ad:docs/plans/2026-11-14-task-router-super-agent.md`）。

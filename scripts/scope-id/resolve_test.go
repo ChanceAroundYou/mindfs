@@ -75,7 +75,7 @@ func TestResolveRenumbersWhenCurrentBranchIsTheLaterIntroducer(t *testing.T) {
 	clock = 0
 	r := newRepo(t)
 	r.write(scopeid.RegistryPath, registryHead)
-	r.write("docs/superpowers/plans/p.md", "# P\n\n正文说 G-QC 会被裁决。\n")
+	r.write("docs/plans/p.md", "# P\n\n正文说 G-QC 会被裁决。\n")
 	r.commitAll("base")
 	baseSHA := strings.TrimSpace(r.git("rev-parse", "HEAD"))
 
@@ -88,7 +88,7 @@ func TestResolveRenumbersWhenCurrentBranchIsTheLaterIntroducer(t *testing.T) {
 	// 回到 main，晚一步也用了 G-QC —— 这正是三次事故的形状。
 	r.git("checkout", "-q", "main")
 	r.write(scopeid.RegistryPath, registryHead+groupYAML("G-QC", "本分支的修正"))
-	r.write("docs/superpowers/plans/p.md",
+	r.write("docs/plans/p.md",
 		"# P\n\n> Scope IDs: G-QC（claimed 2026-11-23T10:00Z）\n\n正文说 G-QC 会被裁决。\n")
 	r.commitAll("main: add G-QC")
 	headSHA := strings.TrimSpace(r.git("rev-parse", "HEAD"))
@@ -111,7 +111,7 @@ func TestResolveRenumbersWhenCurrentBranchIsTheLaterIntroducer(t *testing.T) {
 	if hasQC {
 		t.Fatalf("当前分支（后来者）应改号，清单仍含 G-QC：%v", ids)
 	}
-	plan, _ := os.ReadFile(filepath.Join(r.dir, "docs/superpowers/plans/p.md"))
+	plan, _ := os.ReadFile(filepath.Join(r.dir, "docs/plans/p.md"))
 	body := string(plan)
 	if strings.Contains(body, claimStampPrefix+"G-QC") {
 		t.Fatalf("计划头部声明应跟着改号：\n%s", body)

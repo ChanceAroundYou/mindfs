@@ -4,9 +4,9 @@
 
 - 日期：2026-11-20（v2，含 builder check 后的修订与两项用户裁定）
 - 状态：设计待批准
-- 相关：[Router 主动监管](../../archive/superpowers/plans/2026-11-20-router-supervision-and-review-fixes.md)、
-  [任务路由 P1](../../plans/2026-11-14-task-router-super-agent.md)、
-  [对话式任务](../../archive/superpowers/plans/2026-11-12-conversation-driven-task-implementation.md)
+- 相关：[Router 主动监管](../plans/2026-11-20-router-supervision-and-review-fixes.md)、
+  [任务路由 P1](../plans/2026-11-14-task-router-super-agent.md)、
+  [对话式任务](../plans/2026-11-12-conversation-driven-task-implementation.md)
 
 ## 1. 意图
 

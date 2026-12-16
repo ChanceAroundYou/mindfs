@@ -195,7 +195,7 @@ android-version.json）与本机 `dist/` 的大小与 sha256 逐项一致（APK 
 `v0.5.5-1400` → `040c904325aa30ad6374a024d9bbaf94c5960a45`（`origin/main` 同点），
 地址 https://github.com/ChanceAroundYou/mindfs/releases/tag/v0.5.5-1400，公开、非预发布。
 9 个产物全部上传，远端与本机 `dist/` 的大小与 sha256 逐项一致（完整清单与校验和见
-[边控端计划](../archive/superpowers/plans/2026-11-23-edge-controller-handshake-and-installer.md)）。
+[边控端计划](../archive/plans/2026-11-23-edge-controller-handshake-and-installer.md)）。
 本轮**没有**分发到 wsl / fn / pc-win，也没有重启本机；只有 hasee 边控端经过下述真实验证升到
 `v0.5.5-1400`：`update.auto_install` 从旧版 `v0.5.5-1300-66-g6d1b174e` 的
 `auto_install.skip reason=unsupported`（缺发布公钥），换成内嵌公钥的降级构建
@@ -216,7 +216,7 @@ BootTrigger；临时文件与备份已清。**非 Windows 自动安装已在隔�
 busy 闸门用干净 worktree + overlay 注入测试、本地提供真实签名 release 资产、真实
 `agent.Pool.HasAnyActiveUse` 作 probe：有会话时 `(false,busy)` / trigger 0，释放后 `(true,install)` /
 trigger 1 且真的安装 22,220,962 B；去掉 probe 的变异让测试红，详见
-[边控端计划](../archive/superpowers/plans/2026-11-23-edge-controller-handshake-and-installer.md)。
+[边控端计划](../archive/plans/2026-11-23-edge-controller-handshake-and-installer.md)。
 hasee 经用户授权整机重启：PID 668 → 4084（均 Session 0），新进程 StartTime
 `2026-11-24T10:58:41.7356307+08:00` 晚于开机，BootTrigger `True`、`:7332` LISTENING 由 4084 持有、
 health 200 `role=control`、version `v0.5.5-1400`、同步 `online / base_rev=92 / pending=0 / conflict=0`，
@@ -230,7 +230,7 @@ Limited token 的 UIA 启动、默认 Explorer 里的真实 `mouse_event` 双击
 `setup.ps1 failed: exit status 1`（先后是 `Stop-Process` Session 0 进程被拒与
 `schtasks /create /f` 被拒）。**人工桌面双击未验**，不把 shell verb 启动升级成人工双击；
 临时任务与文件已清，正式 `mindfs` 任务仍 `Running`、health 200。详见
-[边控端计划](../archive/superpowers/plans/2026-11-23-edge-controller-handshake-and-installer.md)。
+[边控端计划](../archive/plans/2026-11-23-edge-controller-handshake-and-installer.md)。
 
 **2026-11-23 四端发布 `v0.5.5-1300`**（新 tag `v0.5.5-1300` → `904c682e`，origin/main 同点；
 含 `f79a0e5a..904c682e` 共 13 个提交：G-PX 七条 —— 摘要 600 字截断 `b73d8781`、失败回合不写兜底
