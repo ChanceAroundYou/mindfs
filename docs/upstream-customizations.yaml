@@ -24871,3 +24871,31 @@ groups:
       - "server/internal/kanban/router_brief_views.go:case NodeRunCancelled:"
       - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
       - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"
+
+  - id: G-WTD
+    title: "unknown 是待消除的临时状态：Router 有权把节点定到真实结论"
+    kind: feature
+    symptom: "pc-wsl #23 的 repair 节点被启动对账标成 unknown，会话里活其实干完了（237 次工具调用、修复已落盘），但 Router 既不能把它定成已完成、也不能让下游 review→gate→done 继续，只能反复向用户说「调度工具不可用，请你去点重试」。restore_node 只有「回到 queued 重排」一条出路，等于强迫把已干完的活再干一遍。"
+    why: "unknown 的语义是「调度器不知道发生了什么」，不是终点。Router 作为管理员的正确动作是：读那个节点的会话 → 判清实际发生了什么 → 把状态定成真实结论（继续跑 / 已结束 / 出错）。① `SetNodeStatusForRouter` 提供这条出路，且只从 cancelled/unknown/fail 出发 —— 活着的节点各有专门动词，改它等于绕过 requeue/cancel/answer。目标不收 running：它由 driver 在真的拉起 attempt 时写，不是能被「设定」的东西。② 定成 `success` 要求转录证据（brief 带 progress 或本轮调过 router_read_session），否则就是凭空改写结论；queued/fail/skipped 不要求，因为那是「重排」或「确认失败」，不是宣称结论。③ `node_status_set` 事件里必须留 from/to/reason —— 这是「谁把状态改成什么、凭什么」的唯一可核对面，丢了就无从审计 Router 改过的状态。④ `briefNodeActions` 必须列出 set_node_status，否则提示词声明「不在表里 = 此刻不许做」，Router 再想用也会被自己的规则挡回。丢任何一条，Router 又回到只能旁观、把已干完的活重跑一遍。"
+    files:
+      - server/internal/kanban/workflow_node_status_set.go    # 消除临时状态的动词与边界
+      - server/internal/kanban/router_tools_node_status.go    # router_set_node_status 工具
+      - server/internal/kanban/task_store_workflow_runtime.go # SetWorkflowNodeRunStatus 与 resolvable 集合
+      - server/internal/kanban/task_store_workflow_events.go  # node_status_set 事件
+      - server/internal/kanban/router_supervision_actions.go  # success 的转录证据闸
+      - server/internal/kanban/router_supervision_tools.go    # 工具注册（每轮稳定暴露）
+      - server/internal/kanban/activity_service_ports.go      # 端口加 SetNodeStatusForRouter
+      - server/internal/kanban/activity_route_apply.go        # apply 分发
+      - server/internal/kanban/activity_route_supervision.go  # apply 实现
+      - server/internal/kanban/router_types.go                # RouterActionSetNodeStatus 与 Status 字段
+      - server/internal/kanban/router_tools.go                # 动作归类
+      - server/internal/kanban/router_prompt.md               # unknown 是临时状态的说法与工具用法
+    tests:
+      - server/internal/kanban/workflow_node_status_set_test.go  # unknown→success 可定论；活节点被拒；reason 必填；事件留 from/to/reason；success 要转录证据；brief 只在可定论状态给动作
+    anchors:
+      - "server/internal/kanban/workflow_node_status_set.go:SetNodeStatusForRouter"
+      - "server/internal/kanban/workflow_node_status_set.go:settableNodeStatuses"
+      - "server/internal/kanban/router_tools_node_status.go:router_set_node_status"
+      - "server/internal/kanban/task_store_workflow_runtime.go:resolvableNodeRunStatuses"
+      - "server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeStatusSet"
+      - "server/internal/kanban/router_supervision_actions.go:validateSetNodeStatusAction"

@@ -32,6 +32,7 @@
   - `router_retry_direct(reason?)`：直连回合停住时，结算旧回复并重开一轮（每轮最多一次）。
   - `router_cancel_node(node_id, reason)`：停掉本轮里卡死的**一个**节点；下游按跳过语义收敛。
   - `router_restore_node(node_id, reason)`：恢复已取消/未知的节点到可追踪状态（`queued`）。用于运维/Router 修正：节点被标为 cancelled/unknown 但 worker 实际仍在运行或可以重试时，恢复到 queued 让它重新进入调度器跟踪。只允许从 cancelled/unknown 恢复，不能从 success/fail/skipped 恢复；恢复后节点回到待调度状态，下次 attempt 会重新开始（不是续跑）。如果 worker 已在运行，恢复后重试会导致重复劳动，需用户知情。
+  - `router_set_node_status(node_id, status, reason)`：**消除临时状态**。`unknown` 不是终点，含义只是「调度器不知道发生了什么」—— 你的职责是先 `router_read_session` 读那个节点的会话、判清活到底干没干完，再用这个工具定论。`status=success` 表示活已经干完、只是结论没被记下来（下游会据此继续，这是最常用的一条）；`queued` 回到待调度重排（等价于 restore，下次 attempt 从头开始）；`fail` 确认为真失败；`skipped` 跳过。只允许从 `cancelled`/`unknown`/`fail` 出发；活着的节点（queued/running/waiting_user）各有专门动词。`reason` 必填，要写清你在会话里读到了什么。定成 `success` 还要求本回合真有转录证据（brief 带了 progress，或你调过 `router_read_session`）。
   - `router_pause_task(reason?)`：暂停任务：打断在飞回合、停住运行器，任务落可恢复的 `paused`；之后用 `router_resume_task` 继续。这是暂停，不是取消任务。`router_cancel_run` 只是这个动作的旧名（一版兼容），语义相同，不要拿它当取消。
   - `router_resume_task(reason?)`：恢复被暂停的任务，让它接着跑（也可用 `router_resume_run` 只唤醒 Run）。
   - `router_cancel_task(reason)`：把整个任务取消（终态，不可继续）。只在「这一轮已经停了、任务却还挂着执行态」时用。

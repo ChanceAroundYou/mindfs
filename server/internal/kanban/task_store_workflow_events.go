@@ -38,7 +38,12 @@ const (
 	// WorkflowEventNodeRestored 表示运维/Router 修正：节点被标为 cancelled/unknown
 	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
 	WorkflowEventNodeRestored = "node_restored"
-	WorkflowEventRunPaused    = "run_paused"
+	// WorkflowEventNodeStatusSet 表示 Router 消除了一个临时状态：unknown/cancelled/fail
+	// 不该是终点，Router 读过会话、判清实际发生了什么之后，把节点定到真实结论
+	// （queued 重新排 / success / fail / skipped）。payload 里带 from → to 与 reason，
+	// 是「谁把状态改成什么、凭什么」的唯一可核对面。
+	WorkflowEventNodeStatusSet = "node_status_set"
+	WorkflowEventRunPaused     = "run_paused"
 	WorkflowEventRunResumed    = "run_resumed"
 	WorkflowEventRunCancelled  = "run_cancelled"
 	// WorkflowEventRunSuperseded 表示这一轮没有失败、也没有被人显式取消，而是被

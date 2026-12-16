@@ -290,6 +290,11 @@ const (
 	// RouterActionRestoreNode 是运维/Router 修正：节点被标为 cancelled/unknown
 	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
 	RouterActionRestoreNode RouterActionKind = "restore_node"
+	// RouterActionSetNodeStatus 消除节点上的临时状态：Router 读过节点会话、判清
+	// 实际发生了什么之后，把 cancelled/unknown/fail 定到 queued/success/fail/skipped。
+	// 与 restore_node 的分工：restore 只有「回到 queued 重排」一条出路；活已经干完
+	// 只是结论没记下来的节点，正确动作是定成 success 让下游继续。
+	RouterActionSetNodeStatus RouterActionKind = "set_node_status"
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
 	// 供 complete_task 的证据门逐条核对。
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"
@@ -334,6 +339,9 @@ type RouterAction struct {
 	Broadcast bool `json:"broadcast,omitempty"`
 	// Model 只对 set_node_model 有意义：写进节点 params.model 的模型档。
 	Model string `json:"model,omitempty"`
+	// Status 只对 set_node_status 有意义：要把节点定到的真实结论
+	// （queued|success|fail|skipped）。前状态与时间由系统记录，这里只带目标。
+	Status string `json:"status,omitempty"`
 	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
 	// 对 session_maintenance / repoint_session 沿用既有语义。
 	BoundSessionKey string `json:"bound_session_key,omitempty"`

@@ -280,15 +280,15 @@ func briefNodeActions(node WorkflowNode, status string) []string {
 		}
 		return []string{"answer_waiting_node", "cancel_node"}
 	case NodeRunFail:
-		return []string{"retry_node", "set_node_model", "set_node_session"}
+		return []string{"retry_node", "set_node_model", "set_node_session", "set_node_status"}
 	case NodeRunUnknown:
-		// unknown 也能 restore：状态不明往往就是进程被外部收掉（重启、掉线），
-		// 用户已经确认过「那一轮作废」时，restore 是把它放回待调度的唯一入口。
-		// 工具层 validateRestoreAction 本来就接受 unknown，缺的只是这张表。
-		return []string{"retry_node", "set_node_model", "set_node_session", "restore_node"}
+		// unknown 是临时状态，不是终点：Router 读了会话之后要把它定成真实结论。
+		// set_node_status 是正路（活干完了就定 success，让下游继续）；restore_node
+		// 是「那一轮作废、重排一次」；retry_node 开新 attempt。三条出路不同。
+		return []string{"retry_node", "set_node_model", "set_node_session", "restore_node", "set_node_status"}
 	case NodeRunCancelled:
-		// 同上：取消掉的节点可以 restore 回待调度，不必重开一轮 Run。
-		return []string{"restore_node"}
+		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
+		return []string{"restore_node", "set_node_status"}
 	case NodeRunSuccess, NodeRunSkipped:
 		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
 		return nil

@@ -406,7 +406,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode:
+			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
+			RouterActionSetNodeStatus:
 			// 细节（可重试性、预算、节点归属）在 validateSupervisionActions 里，
 			// 它需要 config 里的预算值。
 		default:

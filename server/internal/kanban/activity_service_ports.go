@@ -299,8 +299,11 @@ func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 
 // ActivityNodeRestorer 是 Router 的节点恢复端口（router_restore_node），由
 // kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
+// SetNodeStatusForRouter 挂在同一个端口上（router_set_node_status）：两者都是
+// 「Router 对节点状态的裁决权」，共用一条装配线比多一条 nil 检查便宜。
 type ActivityNodeRestorer interface {
 	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, nodeRunID, status, reason string) error
 }
 
 // SetNodeRestorer 挂上节点恢复端口，装配期调用一次。

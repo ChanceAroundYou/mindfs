@@ -26,6 +26,7 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 	return []RouterToolSpec{
 		e.retryNodeTool(obs),
 		e.restoreNodeTool(obs),
+		e.setNodeStatusTool(obs),
 		e.cancelNodeTool(obs),
 		e.cancelRunTool(obs),
 		e.cancelTaskTool(obs),

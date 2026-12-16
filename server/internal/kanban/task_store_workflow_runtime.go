@@ -129,9 +129,13 @@ func sqlPlaceholders(n int) string {
 }
 
 var (
-	activeNodeRunStatuses       = []string{NodeRunQueued, NodeRunRunning}
-	cancellableNodeRunStatuses  = []string{NodeRunQueued, NodeRunRunning, NodeRunWaitingUser}
-	restorableNodeRunStatuses   = []string{NodeRunCancelled, NodeRunUnknown}
+	activeNodeRunStatuses      = []string{NodeRunQueued, NodeRunRunning}
+	cancellableNodeRunStatuses = []string{NodeRunQueued, NodeRunRunning, NodeRunWaitingUser}
+	restorableNodeRunStatuses  = []string{NodeRunCancelled, NodeRunUnknown}
+	// resolvableNodeRunStatuses 是「临时/异常状态，Router 有权定论」的集合。
+	// fail 也在里面：失败可能是误判（环境抖动、依赖没装），Router 读过会话后
+	// 可以判它是真失败还是该重排。
+	resolvableNodeRunStatuses = []string{NodeRunCancelled, NodeRunUnknown, NodeRunFail}
 )
 
 func statusArgs(statuses []string) []any {
@@ -168,6 +172,22 @@ func (s *TaskStore) MarkWorkflowNodeRunUnknown(ctx context.Context, n NodeRun, r
 func (s *TaskStore) RestoreWorkflowNodeRun(ctx context.Context, n NodeRun, reason string) (bool, error) {
 	return s.transitionWorkflowNodeRun(ctx, n, restorableNodeRunStatuses, NodeRunQueued, WorkflowEventNodeRestored,
 		map[string]any{"reason": reason}, true)
+}
+
+// SetWorkflowNodeRunStatus 消除一个临时状态：把 cancelled/unknown/fail 的节点定到
+// 真实结论。unknown 不该是终点 —— 它只是「调度器不知道发生了什么」，Router 读过
+// 会话之后必须把它变成 running 能继续、或 success/fail 的定论。
+//
+// 只从 resolvableNodeRunStatuses 出发：success/skipped 是已结算的结论，改它等于
+// 篡改历史；queued/running/waiting_user 是活的，改它该走 requeue/cancel/answer。
+// 目标只收 queued/success/fail/skipped —— running 不是能被「设定」的状态，它由
+// driver 在真的拉起 attempt 时写。
+func (s *TaskStore) SetWorkflowNodeRunStatus(ctx context.Context, n NodeRun, target, reason string) (bool, error) {
+	payload := map[string]any{"reason": reason, "from": n.Status, "to": target}
+	// queued 意味着下一轮 attempt 还没开始，起始戳必须清掉；定成结论则留着
+	// started_at/finished_at，那是「这一轮什么时候跑的」的唯一痕迹。
+	resetStart := target == NodeRunQueued
+	return s.transitionWorkflowNodeRun(ctx, n, resolvableNodeRunStatuses, target, WorkflowEventNodeStatusSet, payload, resetStart)
 }
 
 // ErrWorkflowNodeRunNotActionable is a typed refusal for operator verbs. It

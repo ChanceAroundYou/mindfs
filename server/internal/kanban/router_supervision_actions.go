@@ -90,6 +90,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if err := validateRestoreAction(obs, action); err != nil {
 				return err
 			}
+		case RouterActionSetNodeStatus:
+			if obs == nil {
+				return errors.New("set_node_status requires a supervision block; this turn has none")
+			}
+			if err := validateSetNodeStatusAction(brief, obs, action); err != nil {
+				return err
+			}
 		case RouterActionResumeRun:
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
@@ -332,4 +339,34 @@ func validateRestoreAction(obs *SupervisionObservation, action RouterAction) err
 	}
 	return fmt.Errorf("restore_node targets node_run %s which is not a cancelled/unknown node of this run; "+
 		"restorable nodes: %s", action.NodeRunID, supervisionRestorableNodeList(obs))
+}
+
+// validateSetNodeStatusAction 校验「消除临时状态」这条动作。
+//
+// 与 retry_node 的关键差别：retry 对 unknown 要求转录证据，是为了防止**重复启动**
+// （旧尝试可能还在跑，开新的就是两份活）。定状态不开新尝试，所以不需要那道闸；
+// 但要把 unknown 定成 success 必须有据可依，否则就是凭空改写结论。据的要求落在
+// reason 上：工具层已经强制必填，这里再要求本回合**真的读过会话或 brief 带了进度**，
+// 与 retry 用的是同一种证据口径，只是拦的对象不同。
+func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservation, action RouterAction) error {
+	if obs == nil {
+		return errors.New("set_node_status requires a supervision block")
+	}
+	if !settableNodeStatuses[action.Status] {
+		return fmt.Errorf("set_node_status status %q is not settable (queued|success|fail|skipped)", action.Status)
+	}
+	if strings.TrimSpace(action.Body) == "" {
+		return errors.New("set_node_status requires a reason saying what the session actually shows")
+	}
+	target, ok := supervisionResolvableNode(obs, action.NodeID)
+	if !ok {
+		return fmt.Errorf("set_node_status targets node %s which is not a cancelled/unknown/failed node of this run; "+
+			"resolvable nodes: %s", action.NodeID, supervisionResolvableNodeList(obs))
+	}
+	// 定成 success 是最重的一步：它等于宣称活干完了、下游可以继续。必须有据。
+	if action.Status == NodeRunSuccess && target.Progress == nil && !transcriptEvidence(brief) {
+		return fmt.Errorf("set_node_status success on node %s requires transcript evidence "+
+			"(brief progress or a router_read_session call this turn)", target.NodeID)
+	}
+	return nil
 }
