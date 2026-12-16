@@ -74,6 +74,7 @@ type Service struct {
 	// second concurrent turn.
 	workflowDrives        map[string]*workflowDrive
 	workflowCancellers    map[string]WorkflowNodeCanceller
+	workflowTerminators   map[string]WorkflowNodeTerminator
 	workflowCancelTimeout time.Duration
 	// activityTurns 跟踪 ActivityService 派发的异步回合。收尾时先等回合退出、
 	// 再等 workflow driver，避免回合在临时库被删除后继续唤醒 driver。
@@ -206,7 +207,7 @@ var ErrTaskSessionRunning = errors.New("任务关联的会话正在回复中，�
 var ErrFinishStageExists = errors.New("该任务已在收尾流程中")
 
 func NewService(roots RootProvider) *Service {
-	return &Service{Roots: roots, stores: map[string]*TaskStore{}, taskFinish: map[string]*finishToken{}, workflowDrives: map[string]*workflowDrive{}, workflowFinishLocks: map[string]*workflowFinishLock{}, workflowRunSessionLocks: map[string]*workflowFinishLock{}, workflowCancelTimeout: 10 * time.Second, compressedReplies: map[string]compressedReply{}, turnTerminations: newTurnTerminations(), inspectionDedupe: newInspectionDedupe()}
+	return &Service{Roots: roots, stores: map[string]*TaskStore{}, taskFinish: map[string]*finishToken{}, workflowDrives: map[string]*workflowDrive{}, workflowTerminators: map[string]WorkflowNodeTerminator{}, workflowFinishLocks: map[string]*workflowFinishLock{}, workflowRunSessionLocks: map[string]*workflowFinishLock{}, workflowCancelTimeout: 10 * time.Second, compressedReplies: map[string]compressedReply{}, turnTerminations: newTurnTerminations(), inspectionDedupe: newInspectionDedupe()}
 }
 
 // lockWorkflowNodeFinish 取得某个 NodeRun 的收尾锁。取消路径与合并收尾路径

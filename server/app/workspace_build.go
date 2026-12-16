@@ -29,6 +29,25 @@ func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, nodeRun k
 	return c.svc.CancelWorkflowNode(ctx, c.rootID, nodeRun)
 }
 
+// workflowNodeTerminator 关掉节点专开的会话。与 canceller 的分工：canceller 打断
+// 当前回合（进程继续活着），terminator 收会话并由 agent 池杀整棵进程树。
+type workflowNodeTerminator struct {
+	rootID string
+	svc    *api.AppContext
+}
+
+var _ kanban.WorkflowNodeTerminator = workflowNodeTerminator{}
+
+func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, nodeRun kanban.NodeRun) error {
+	key := strings.TrimSpace(nodeRun.SessionKey)
+	if key == "" {
+		return nil
+	}
+	uc := &usecase.Service{Registry: t.svc}
+	_, err := uc.CloseSession(ctx, usecase.CloseSessionInput{RootID: t.rootID, Key: key})
+	return err
+}
+
 // repointSessionService 是 usecase.Service.RepointSession 的最小切片，
 // 让 app 测试能注入桩而无需构造真实 Service。
 type repointSessionService interface {
@@ -213,6 +232,9 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Kanban.SetSessionArchiver(api.NewTaskSessionArchiver(services))
 	for _, root := range services.ListRoots() {
 		services.Kanban.SetWorkflowNodeCancellerForRoot(root.ID, workflowNodeCanceller{rootID: root.ID, svc: services})
+		// 取消只打断回合、不收进程；这条端口负责把节点专开的会话关掉（agent 池随之
+		// 杀整棵进程树）。缺了它，被取消的节点 CLI 会一直挂着，下一轮再拉新 attempt。
+		services.Kanban.SetWorkflowNodeTerminatorForRoot(root.ID, workflowNodeTerminator{rootID: root.ID, svc: services})
 		// WP-03 启动恢复：必须在 KickPending（异步起 RunTask）之前同步执行，
 		// 否则 pending 的 ContinueRequest 会被执行体先消费掉。探针按 root 传入（每个 root
 		// 有自己的 session manager）；不可确定时 RecoverOnStartup 标 unknown 并把任务置

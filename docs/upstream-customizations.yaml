@@ -24812,35 +24812,45 @@ groups:
       - 'server/internal/kanban/workspace_parallel_optin_test.go:func TestPrepareSharedMainTreeOptInNodesRunConcurrentlySameTask(t *testing.T) {'
       - 'server/internal/kanban/workspace_parallel_optin_test.go:func TestPrepareSharedMainTreeSwitchOffDisablesOptIn(t *testing.T) {'
       - 'docs/features/shared-tree-concurrent-write.md:# 共享主树写节点并发 opt-in（`concurrent_shared_tree_write`）'
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-WSZ
-    title: "WIP — 待填写（scope-id claim 占位）"
+    title: "工作流节点状态收窄：状态从 Worker/进程真值派生，park 标记入库"
     kind: feature
-    symptom: "待填写：用户会看到什么。"
-    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
-    files: []
-    tests: []
-    anchors: []
-
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
-  - id: G-WTB
-    title: "Worker 生命周期与绑定：节点从 attempt 记录改为中心化 Worker 实体"
-    kind: feature
-    symptom: "pc-wsl ICE QC P2 #22：4 次 attempt 产生 4 个活跃 Worker 同时运行，节点显示 waiting_user 但后台诊断脚本仍在跑；Router 无法精准投递消息，不能给已停下的 Worker 发消息；answer_waiting_node 每次新建会话导致 Worker 无限增殖。"
-    why: "必须保留 Worker 实体与绑定唯一性约束（一节点一活跃 Worker），否则合上游后 attempt 中心的旧设计会重建，导致：① 节点状态与真实进程脱节（#22 核心症状）；② 替换 Worker 时旧进程未杀死，后台任务继续占 CPU 并写同一 worktree；③ retry/answer 无法续用绑定 Worker，只能新建会话；④ 队列消息在 Worker 替换时丢失。合上游后若丢失这些改动，#22 场景会重现且无法投递消息。"
+    symptom: "节点面板显示 running，但背后会话早已停住或根本没有会话；waiting_user 的节点重启后无法恢复，只能重新拉一个 attempt。用户看到的是与真实进程脱节的状态。"
+    why: "状态必须是派生量而不是各写各的存储字段：① 派生自 Worker/会话真值，合上游后若退回「谁写谁存」，节点状态与进程脱节会重现（#22 的核心症状之一）；② park 标记入库后 waiting_user 才可以在进程重启后恢复，否则每次恢复都新建 attempt，同一节点越叠越多；③ 探针退避与绑定超时看门狗没有它们就会在 SQLITE_BUSY 时高频空转、把停住的节点无限期挂着。丢任何一条，面板都会重新变成一个不可信的显示层。"
     files:
-      - server/internal/kanban/workflow_worker_lifecycle.go  # Worker CRUD 与替换事务
-      - server/internal/kanban/workflow_worker_queue.go       # 队列持久化与迁移
-      - server/internal/kanban/router_tools_worker.go         # Worker 控制工具面
-      - server/internal/agent/pool_open.go                    # 进程树终止（KillAgentProcessGroup）
-      - server/internal/api/stream_hub_queue.go               # 队列双写（库 + 内存）
+      - server/internal/kanban/workflow_node_status_derive.go   # 状态派生（唯一口径）
+      - server/internal/kanban/workflow_node_park.go            # park 标记入库与恢复
+      - server/internal/kanban/workflow_node_binding_timeout.go # 绑定超时看门狗与自动重排
+      - server/internal/kanban/workflow_probe_backoff.go        # SQLITE_BUSY 指数退避
+      - docs/plans/2026-12-16-workflow-node-status-narrowing.md # 本组执行计划
     tests:
-      - server/internal/kanban/workflow_worker_lifecycle_test.go  # 绑定唯一性、替换事务、队列迁移
-      - server/internal/kanban/router_tools_worker_test.go        # 工具面投递/停止/替换
+      - server/internal/kanban/workflow_node_park_test.go       # park 建/答/未答清单
     anchors:
-      - "workflow_workers 表与唯一索引（task_id, node_id）WHERE status IN ('starting','running','idle')"
-      - "ReplaceWorker 事务：停旧 → 验证已死 → 迁移队列 → 建新 Worker"
-      - "KillAgentProcessGroup 杀整组进程，轮询确认清理"
-      - "answer_waiting_node 改为复用绑定 Worker，不新建会话"
+      - "server/internal/kanban/workflow_node_status_derive.go:DeriveNodeStatus"
+      - "server/internal/kanban/workflow_node_park.go:CreateNodePark"
+      - "server/internal/kanban/workflow_node_binding_timeout.go:CheckNodeBindingTimeout"
+      - "server/internal/kanban/workflow_probe_backoff.go:CalculateBackoffDelay"
+
+  - id: G-WTB
+    title: "Worker 生命周期与绑定：取消节点必须收掉进程，不再只打断回合"
+    kind: feature
+    symptom: "pc-wsl ICE QC P2 #22：同一节点 4 次 attempt 被取消/挂 waiting_user，4 个 claude 进程全部还活着（PPID 都是 mindfs 本体），后台诊断脚本持续占 CPU；Router 无法精准投递消息、不知道有多少 worker；answer_waiting_node 每次新建会话导致 worker 无限增殖。"
+    why: "① **收进程**：`interruptWorkflowNodeRuns` 只调 CancelSessionTurn，打断回合不等于进程退出。没有 terminator，被取消的节点 CLI 一直挂着，下一轮 driver 看到还有活会话就再拉一个 attempt —— 这就是 #22 的根因，必须在合上游后保留。收进程的范围也必须保留：只收 per_node 专开的会话，任务主会话与 Run 共享会话不能收，否则取消一轮 Run 会销毁用户的对话主线。② **绑定唯一性**：`workflow_workers` 的部分唯一索引（task_id, node_id）WHERE status IN ('starting','running','idle') 是「一节点一活跃 worker」的可核对面，丢了就退回 attempt 中心的多活状态。③ **答复复用**：answer_waiting_node 先查活跃 Worker 并复用，不无脑新建会话。丢任何一条，#22 场景会重现。"
+    files:
+      - server/internal/kanban/workflow_node_terminator.go      # 收进程端口（#22 根因修复）
+      - server/internal/kanban/workflow_runtime_cancel.go       # 收尾时调 terminator
+      - server/internal/kanban/workflow_node_answer.go          # 答复复用绑定 Worker
+      - server/internal/kanban/workflow_worker_lifecycle.go     # Worker CRUD 与替换
+      - server/internal/kanban/workflow_worker_queue.go         # 队列持久化与迁移
+      - server/internal/kanban/workflow_worker_tools.go         # Worker 查看/投递/停启
+      - server/app/workspace_build.go                           # terminator 按 root 装配
+      - docs/plans/2026-12-16-worker-lifecycle-binding.md       # 本组执行计划
+    tests:
+      - server/internal/kanban/workflow_node_terminator_test.go   # 收进程范围：只收专开会话
+      - server/internal/kanban/workflow_worker_lifecycle_test.go  # 绑定唯一性、替换、队列迁移
+    anchors:
+      - "server/internal/kanban/workflow_node_terminator.go:WorkflowNodeTerminator"
+      - "server/internal/kanban/workflow_runtime_cancel.go:terminateWorkflowNodeRuns"
+      - "server/app/workspace_build.go:SetWorkflowNodeTerminatorForRoot"
+      - "server/internal/kanban/schema.go:idx_workers_active"
+      - "server/internal/kanban/workflow_node_answer.go:GetActiveWorker"

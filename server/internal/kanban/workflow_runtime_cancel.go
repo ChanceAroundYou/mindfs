@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 )
@@ -49,7 +50,58 @@ func (s *Service) cancelWorkflowNodeRuns(ctx context.Context, rootID string, sto
 			return cerr
 		}
 	}
+	// 打断回合不等于收掉进程：CancelSessionTurn 只停当前回合，CLI 进程继续活着。
+	// 只打断不收进程就是 #22 的根因——节点被取消后进程不退出，下一轮 driver 看到
+	// 还有活会话就再拉一个新 attempt，同一节点叠出多个还在跑的 CLI，而被取消那一轮
+	// 的输出还会被 router_events 当成节点进展收走。收尾已落库，这里收进程失败也不
+	// 回改状态，只记日志。
+	s.terminateWorkflowNodeRuns(ctx, rootID, store, runID, open)
 	return nil
+}
+
+// terminateWorkflowNodeRuns 关掉这一轮 Run 里**专开**的节点会话，让 agent 池杀掉
+// 整棵进程树。两类会话刻意不收：
+//
+//   - 任务主会话：取消一轮 Run 不该销毁用户的对话主线。
+//   - Run 共享会话（session_mode=run）：它是这一轮 Run 的会话本体，收掉会连带
+//     拆掉整轮的绑定。
+//
+// per_node 策略下每个 attempt 专开一条会话，正是会堆积的那些，所以只收它们。
+func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID string, open []NodeRun) {
+	terminator := s.workflowTerminatorFor(rootID)
+	if terminator == nil {
+		return
+	}
+	timeout := s.workflowCancelTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+
+	run, err := store.WorkflowRunByID(ctx, runID)
+	if err != nil {
+		log.Printf("[kanban] terminate.skip run=%s err=%v", runID, err)
+		return
+	}
+	mainKey, err := store.TaskMainSessionKey(ctx, run.TaskID)
+	if err != nil {
+		log.Printf("[kanban] terminate.skip run=%s task=%s err=%v", runID, run.TaskID, err)
+		return
+	}
+	runKey := strings.TrimSpace(run.SessionKey)
+
+	for _, nr := range open {
+		key := strings.TrimSpace(nr.SessionKey)
+		if key == "" || key == mainKey || key == runKey {
+			continue
+		}
+		tctx, cancel := context.WithTimeout(ctx, timeout)
+		if terr := terminator.TerminateWorkflowNode(tctx, nr); terr != nil {
+			log.Printf("[kanban] terminate.failed node_run=%s session=%s err=%v", nr.ID, key, terr)
+		} else {
+			log.Printf("[kanban] terminate.done node_run=%s session=%s", nr.ID, key)
+		}
+		cancel()
+	}
 }
 
 // interruptWorkflowNodeRuns asks the adapter to stop the live turn behind each
