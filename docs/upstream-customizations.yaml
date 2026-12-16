@@ -24631,10 +24631,12 @@ groups:
       - 'scripts/deploy-wsl.sh:"--rollback"'
       - 'scripts/deploy-fn.sh:"--rollback"'
       - 'scripts/deploy-win.sh:LOCALAPPDATA'
+      - 'scripts/deploy-win.sh:win_wait_pid() {'
       - 'scripts/win/mindfs-updater.ps1:LOCALAPPDATA'
       - 'web/tests/node-deploy-safety.test.mjs:test("shared node lib provides backup, rollback, byte verify and health", () => {'
       - 'web/tests/node-deploy-safety.test.mjs:test("windows package root is derived, not a fixed drive path", () => {'
       - 'web/tests/node-deploy-safety.test.mjs:test("remote snippets keep $HOME for the remote shell to expand", () => {'
+      - 'web/tests/win-package-updater.test.mjs:test("deploy-win.sh confirms the service is running, not just the exit code", () => {'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。

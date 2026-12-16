@@ -76,6 +76,83 @@ ps_run() {
 # 事实取回来是 KEY=VALUE 一行一条。只认行首键，路径里的字符混不进来。
 fact() { sed -nE "s/^$2=//p" <<<"$1" | tail -1; }
 
+# ── 服务在跑与否：包通道与旧内联通道共用 ─────────────────────────────
+# 「发出了运行请求」不等于「进程在跑」：计划任务 \mindfs 的 MultipleInstancesPolicy
+# 是 IgnoreNew，上一个实例还没退出时 `schtasks /run` 被静默吞掉、退出码仍是 0。
+# 所以两条通道都必须回头实读进程与端口，不能信触发结果。
+win_wait_pid() {
+  local pid="" _
+  for _ in 1 2 3 4 5; do
+    sleep 4
+    pid="$(ps_run "$(cat <<'PS'
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+Get-Process mindfs -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
+PS
+)" 2>/dev/null | tr -d '\r\n ' || true)"
+    [[ -n "$pid" ]] && break
+  done
+  printf '%s' "$pid"
+}
+
+# 监听端口从进程实读：pc 的任务还带 --addr 0.0.0.0:7332，hasee 用 config 的 7331。
+# 写死一个必然探错另一台，打出假的 unreachable —— 2026-12-07 之前就是这么来的。
+win_listening_ports() {
+  ps_run "$(cat <<'PS'
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+foreach ($p in @(Get-Process mindfs -ErrorAction SilentlyContinue)) {
+  Get-NetTCPConnection -State Listen -OwningProcess $p.Id |
+    Select-Object -ExpandProperty LocalPort | Sort-Object -Unique
+}
+PS
+)" 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | sort -un || true
+}
+
+# 逐端口探 $PREFIX/health。mindfs 除服务端口外还有一个随重启变的回环内部端口
+# （2026-12-07 实测 hasee 127.0.0.1:56533），它不回 /health 是正常的：
+# 只在「一个都没通」时才逐条列出，免得打出「服务半死」的假象。
+win_probe_health() {
+  local ports port code health="" internal="" page
+  ports="$(win_listening_ports)"
+  if [[ -z "$ports" ]]; then
+    warn "$NODE: 取不到 mindfs 的监听端口，无法核对 health"
+    return 0
+  fi
+  for port in $ports; do
+    code="$(ps_run "$(cat <<PS
+\$ErrorActionPreference = 'SilentlyContinue'
+try {
+  (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:$port$PREFIX/health' -TimeoutSec 8).StatusCode
+} catch { 'unreachable' }
+PS
+)" 2>/dev/null | tr -d '\r\n ' || true)"
+    if [[ "$code" == "200" && -z "$health" ]]; then health="$port"; else internal="${internal}${internal:+ }$port"; fi
+  done
+  if [[ -z "$health" ]]; then
+    for port in $internal; do
+      printf '      端口 %s → %s/health 未响应\n' "$port" "$PREFIX"
+    done
+    warn "$NODE: 每个监听端口（$(echo "$internal" | tr ' ' '/')）都没回 $PREFIX/health 200 —— 服务可能还在起，或前缀不对"
+    return 0
+  fi
+  ok "$NODE health 200（端口 $health）"
+  [[ -n "$internal" ]] && printf '      （另有内部端口 %s 不回 /health，正常）\n' "$internal"
+  page="$(ps_run "$(cat <<PS
+\$ErrorActionPreference = 'SilentlyContinue'
+try {
+  (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:$health$PREFIX/' -TimeoutSec 8).StatusCode
+} catch { 'unreachable' }
+PS
+)" 2>/dev/null | tr -d '\r\n ' || true)"
+  if [[ "$page" == "200" ]]; then
+    ok "首页 $PREFIX/ 返回 200"
+  else
+    warn "首页 $PREFIX/ 返回 ${page:-取不到}：静态资源未生效或前缀不对，浏览器会白屏"
+  fi
+  return 0
+}
+
 step "解析 $NODE 的安装位置（ssh $WIN_HOST）"
 # InstallDir 由安装器写进 HKCU\Software\MindFS（scripts/windows-installer/mindfs.nsi）。
 # pc 那份写的是 ...\Programs\MindFS，hasee 是 ...\Programs\mindfs —— Windows 大小写
@@ -253,6 +330,20 @@ PS
   [[ "$VERIFY_RC" -eq 0 ]] \
     || die "$NODE 对账不通过（-VerifyOnly=$VERIFY_RC）：包内/线上三方哈希不一致，见节点 logs"
   ok "$NODE 三方哈希一致（包 exe / 包 web / 线上 exe）"
+
+  step "$NODE 服务状态核对"
+  # 哈希一致只证明字节装对了，不证明服务在跑：更新器重启用的是
+  # `schtasks /run /tn mindfs`，而该任务的 MultipleInstancesPolicy 是 IgnoreNew，
+  # 上一个实例未退出时这次触发会被静默吞掉、退出码仍是 0。只能回头实读进程与端口。
+  pkg_pid="$(win_wait_pid)"
+  if [[ -z "$pkg_pid" ]]; then
+    warn "$NODE 查不到 mindfs 进程：字节已对账但**未确认在跑**。手动核对：ssh $WIN_HOST \"netstat -ano | findstr LISTENING\""
+    echo "$NODE 部署完成（未确认在跑）$VERSION（包通道）"
+    exit 0
+  fi
+  ok "$NODE 已启动：PID ${pkg_pid}（Session 0，由计划任务启动）"
+  win_probe_health
+
   echo "$NODE 部署完成 $VERSION（包通道）"
   exit 0
 fi
@@ -415,17 +506,7 @@ step "$NODE 启动并核对"
 # 所以它跑在 Session 0、不管用户是否登录都会起，`schtasks /run` 从 ssh 触发也真的生效。
 # 但「发出了运行请求」不等于「进程在跑」——这里轮询取回 PID，取不到就明说。
 ssh "${SSH_OPTS[@]}" "$WIN_HOST" 'schtasks /run /tn mindfs' >/dev/null 2>&1 || true
-pid=""
-for _ in 1 2 3 4 5; do
-  sleep 4
-  pid="$(ps_run "$(cat <<'PS'
-$ErrorActionPreference = 'SilentlyContinue'
-$ProgressPreference = 'SilentlyContinue'
-Get-Process mindfs -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
-PS
-)" 2>/dev/null | tr -d '\r\n ' || true)"
-  [[ -n "$pid" ]] && break
-done
+pid="$(win_wait_pid)"
 if [[ -z "$pid" ]]; then
   # 不 die：产物已经装对、版本已核对过，这里失败只代表进程没起来（机器睡眠/任务被禁用等），
   # 但绝不能把这一步说成「已重启」。
@@ -448,58 +529,7 @@ ssh "${SSH_OPTS[@]}" "$WIN_HOST" 'schtasks /run /tn mindfs-tray' >/dev/null 2>&1
   && ok "$NODE 托盘壳已拉起（登录会话）" \
   || warn "$NODE 当前没有交互登录会话，托盘会在下次登录时出现"
 
-# 监听端口**从进程实读**，不在脚本里写死：pc 的计划任务还带着 `--addr 0.0.0.0:7332`
-# （flag 优先于 config），hasee 用 config 的 7331。写死一个必然探错另一台，
-# 打出假的 unreachable —— 2026-12-07 之前的 7331 就是这么来的。
-ports="$(ps_run "$(cat <<'PS'
-$ErrorActionPreference = 'SilentlyContinue'
-$ProgressPreference = 'SilentlyContinue'
-foreach ($p in @(Get-Process mindfs -ErrorAction SilentlyContinue)) {
-  Get-NetTCPConnection -State Listen -OwningProcess $p.Id |
-    Select-Object -ExpandProperty LocalPort | Sort-Object -Unique
-}
-PS
-)" 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+' | sort -un || true)"
-if [[ -z "$ports" ]]; then
-  warn "$NODE: 取不到 mindfs 的监听端口，无法核对 health"
-else
-  health=""
-  internal=""
-  for port in $ports; do
-    code="$(ps_run "$(cat <<PS
-\$ErrorActionPreference = 'SilentlyContinue'
-try {
-  (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:$port$PREFIX/health' -TimeoutSec 8).StatusCode
-} catch { 'unreachable' }
-PS
-)" 2>/dev/null | tr -d '\r\n ' || true)"
-    if [[ "$code" == "200" && -z "$health" ]]; then health="$port"; else internal="${internal}${internal:+ }$port"; fi
-  done
-  # mindfs 不只监听一个端口：实测 hasee 除 7331 外还有一个回环内部端口（2026-12-07，
-  # 127.0.0.1:56533，随重启变）。它不回 $PREFIX/health 是正常的，别为它打一行假的
-  # unreachable —— 那会让人以为服务半死。逐个端口的探测结果只在「一个都没通」时才逐条列出。
-  if [[ -z "$health" ]]; then
-    for port in $internal; do
-      printf '      端口 %s → %s/health 未响应\n' "$port" "$PREFIX"
-    done
-    warn "$NODE: 每个监听端口（$(echo "$internal" | tr ' ' '/')）都没回 $PREFIX/health 200 —— 服务可能还在起，或前缀不对"
-  else
-    ok "$NODE health 200（端口 $health）"
-    [[ -n "$internal" ]] && printf '      （另有内部端口 %s 不回 /health，正常）\n' "$internal"
-    page="$(ps_run "$(cat <<PS
-\$ErrorActionPreference = 'SilentlyContinue'
-try {
-  (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:$health$PREFIX/' -TimeoutSec 8).StatusCode
-} catch { 'unreachable' }
-PS
-)" 2>/dev/null | tr -d '\r\n ' || true)"
-    if [[ "$page" == "200" ]]; then
-      ok "首页 $PREFIX/ 返回 200"
-    else
-      warn "首页 $PREFIX/ 返回 ${page:-取不到}：静态资源未生效或前缀不对，浏览器会白屏"
-    fi
-  fi
-fi
+win_probe_health
 
 # 旧安装的计划任务 XML 自带 `--addr`，flag 优先于 config，只换 exe 不会改注册。
 # 这里必须明说，不能让部署日志看起来像端口已经迁完。

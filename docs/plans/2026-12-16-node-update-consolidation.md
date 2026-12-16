@@ -31,6 +31,16 @@
 `$HOME` 在远端 heredoc 里一律转义：未转义会在**本机**展开成部署者家目录，
 节点上就装到别人的路径。契约测试钉住这条。
 
+### 3. Windows 部署收尾核对服务状态
+
+`\mindfs` 的 `MultipleInstancesPolicy` 是 `IgnoreNew`：上一个实例还没退出时
+`mindfs-updater.ps1` 的 `schtasks /run /tn mindfs` 被**静默吞掉、退出码仍是 0**。
+于是包通道原先只跑 `-VerifyOnly` 就报「部署完成」——字节装对了，服务却可能没起。
+
+`deploy-win.sh` 现在两条通道共用 `win_wait_pid` / `win_probe_health`：轮询实读
+进程 PID，再从进程实读监听端口探 `/health` 与首页；取不到进程明写「未确认在跑」。
+端口仍从进程实读，不写死（pc 带 `--addr 7332`，hasee 用 config 的 7331）。
+
 ## 下一步：把「一条路」收进二进制（部分完成）
 
 现状有两条触发：Windows 的 `mindfs-updater.ps1`（局域网包目录）与二进制内的

@@ -120,6 +120,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-first.ps1 `
 | `-VerifyOnly` 报 `live exe` FAIL | 线上被旁路改过（NSIS 重装、手工替换） | 以包目录为准跑一次无参更新收敛，或 `-Rollback` 回最近备份 |
 | `manifest not found` | `manifest\current.json` 没落或 `PackageRoot` 传错 | 重跑 `install-first.ps1` 种子，或核对 `-PackageRoot`（支持 `$env:MINDFS_PACKAGE_ROOT`） |
 | `path escapes the package root` | manifest 里写了 `../` 或绝对路径 | 修正 `exe_file`/`web_file` 为包内相对路径后重试 |
+| 部署日志说「部署完成」但服务没起 | `deploy-win.sh` 末尾的「服务状态核对」 | 见下节；哈希一致不等于在跑 |
+
+## 服务状态核对（部署收尾）
+
+更新器重启服务用 `schtasks /run /tn mindfs`，而 `\mindfs` 的
+`MultipleInstancesPolicy` 是 `IgnoreNew`：上一个实例还没退出时这次触发会被
+**静默吞掉，退出码仍是 0**。所以 `-VerifyOnly` 通过只证明字节装对了，不证明
+服务在跑。`deploy-win.sh` 因此在两条通道末尾都做同一件事（共用
+`win_wait_pid` / `win_probe_health`）：轮询实读进程 PID，再从进程实读监听端口
+探 `$PREFIX/health` 与首页；取不到进程就明写「未确认在跑」，不报成功。
+
+端口必须从进程实读、不能写死：pc 的计划任务还带 `--addr 0.0.0.0:7332`，
+hasee 用 config 的 7331，写死一个必然探错另一台。
 
 ## 回滚
 

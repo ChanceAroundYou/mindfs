@@ -128,3 +128,16 @@ test("deploy-win.sh defaults to the package channel with a legacy fallback", () 
   assert.ok(sh.includes("-VerifyOnly"), "default channel must reconcile with -VerifyOnly");
   assert.ok(sh.includes("MINDFS_WIN_LEGACY"), "legacy inline replacement must remain as fallback");
 });
+
+// 部署脚本不能把「触发成功」当成「服务在跑」：\mindfs 的 MultipleInstancesPolicy
+// 是 IgnoreNew，上一个实例未退出时 `schtasks /run` 被静默吞掉、退出码仍是 0。
+// 哈希一致只证明字节装对，所以包通道也必须回头实读进程与端口。
+test("deploy-win.sh confirms the service is running, not just the exit code", () => {
+  const sh = read("scripts/deploy-win.sh");
+  assert.ok(sh.includes("win_wait_pid()"), "both channels must poll the real process");
+  assert.ok(sh.includes("win_probe_health()"), "both channels must probe the real listening port");
+  const pkg = sh.slice(sh.indexOf("MINDFS_WIN_LEGACY"), sh.indexOf("# ── 旧内联替换通道"));
+  assert.ok(pkg.includes("win_wait_pid"), "package channel must confirm the process");
+  assert.ok(pkg.includes("win_probe_health"), "package channel must confirm health");
+  assert.ok(pkg.includes("未确认在跑"), "unconfirmed start must be reported as unconfirmed");
+});
