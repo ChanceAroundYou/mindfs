@@ -3,10 +3,25 @@ package kanban
 import (
 	"context"
 	"testing"
+
+	"mindfs/server/internal/fs"
 )
 
+// setupParkTestStore 原来借用 worker 生命周期测试的 setupWorkerTestStore；
+// 那个文件随死代码删掉了（G-WTL），这里自带同款夹具。
+func setupParkTestStore(t *testing.T) (*TaskStore, fs.RootInfo) {
+	t.Helper()
+	root := fs.NewRootInfo("park-test-root", "park-test-root", t.TempDir())
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store, root
+}
+
 func TestNodeParkCreation(t *testing.T) {
-	store, root := setupWorkerTestStore(t)
+	store, root := setupParkTestStore(t)
 	ctx := context.Background()
 
 	taskID := "task-park-test"
@@ -42,7 +57,7 @@ func TestNodeParkCreation(t *testing.T) {
 }
 
 func TestNodeParkAnswered(t *testing.T) {
-	store, root := setupWorkerTestStore(t)
+	store, root := setupParkTestStore(t)
 	ctx := context.Background()
 
 	taskID := "task-park-answer-test"
@@ -80,7 +95,7 @@ func TestNodeParkAnswered(t *testing.T) {
 }
 
 func TestListUnansweredParks(t *testing.T) {
-	store, root := setupWorkerTestStore(t)
+	store, root := setupParkTestStore(t)
 	ctx := context.Background()
 
 	taskID := "task-park-list-test"

@@ -186,20 +186,14 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
-	// Execute workflow runs DDL before Worker DDL (Worker references workflow_node_runs)
+	// Execute workflow runs DDL before Park DDL (Park references workflow_node_runs)
 	if _, err := s.db.Exec(schemaWorkflowRunsDDL); err != nil {
 		return err
 	}
-	// G-WTB: Worker lifecycle tables (must be after workflow_nodes exists)
-	if _, err := s.db.Exec(schemaWorkflowWorkersDDL); err != nil {
-		return err
-	}
-	// G-WSZ: Park table for waiting_user recovery
+	// G-WTL: workflow_workers / workflow_worker_queue / probe_backoff_state 的建表
+	// 已随死代码删除（2026-12-17）。存量库里的这三张表留着不动，新库不再建。
+	// workflow_node_parks 仍建表：它的读写方只剩 GetNodePark/MarkNodeParkAnswered。
 	if _, err := s.db.Exec(schemaWorkflowNodeParksDDL); err != nil {
-		return err
-	}
-	// G-WSZ: Backoff state for probe/reconcile loops
-	if _, err := s.db.Exec(schemaProbeBackoffStateDDL); err != nil {
 		return err
 	}
 	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics

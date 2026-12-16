@@ -64,35 +64,10 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 	// 全局 running>0 一律拒会让 Router 只能等所有 lane 停稳才能回话。目标节点
 	// 自己的状态由 answerTargetNodeRun 判（它只认 waiting_user 的最新尝试）。
 
-	// G-WTB: Check if there's an active Worker for this node
-	// If Worker is alive (status running/idle), reuse it instead of creating new attempt
-	worker, err := store.GetActiveWorker(ctx, task.ID, original.NodeID)
-	if err != nil {
-		return NodeRun{}, false, err
-	}
-
-	if worker != nil && worker.Status == "running" {
-		// Worker is alive - send answer as queue message and wake Worker
-		_, err := store.EnqueueWorkerMessage(ctx, worker.ID, task.ID, body, "interrupt")
-		if err != nil {
-			return NodeRun{}, false, err
-		}
-
-		// Update park record if exists
-		if park, _ := store.GetNodePark(ctx, original.ID); park != nil {
-			store.MarkNodeParkAnswered(ctx, original.ID, body)
-		}
-
-		// Wake the Worker to consume the message
-		if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "answer"); err != nil {
-			return NodeRun{}, false, err
-		}
-
-		// Return original node run (no new attempt created)
-		return original, false, nil
-	}
-
-	// Worker is not alive or doesn't exist - create new attempt with new Worker
+	// G-WTL（2026-12-17）：这里原先有一段「查活跃 Worker、活着就把答复塞进
+	// workflow_worker_queue 等它收尾时消费」的分支。workflow_workers 从来没人写入
+	// （唯一写方是没被调用的迁移函数），GetActiveWorker 恒返回 nil，那条分支从未
+	// 执行过；答复的真实路径一直是下面新建一次带答复的尝试。
 	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, run, original, body, activityID)
 	if err != nil {
 		return NodeRun{}, false, err
