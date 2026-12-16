@@ -63,11 +63,13 @@ groups:
       - release-notes.md
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
+      - reports/edge-node-offline-investigation-20261215.md
     tests:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
 
   # ── 后端：HTTP / 安全 / 存储 ──────────────────────────────────────
+
   - id: G-B
     title: HTTP 语义修正（404 / 空树 / 静态资源）
     kind: fix
@@ -21963,6 +21965,8 @@ groups:
       - 'cli/cmd/mindfs_entry.go:runAgentCLICommand'
   # 以下三组先按 docs 登记计划本身；实现提交时把 kind 改成 feature，并补
   # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
+      - 'internal/agentskills/embed_test.go:func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {'
+
   - id: G-WJ
     title: Worker 本地工作流工作区与草稿执行（P1）
     kind: feature
@@ -22606,7 +22610,7 @@ groups:
     title: "mindfs mcp 薄壳：worker 侧看板任务与 workflow 的 stdio MCP 工具"
     kind: feature
     symptom: "worker（wsl / fn）上的普通 harness 会话看不到 MindFS 的看板任务与 workflow 能力：这些能力只经 CLI 与 /local/api/agent/* 网关暴露，而 harness 只按 mcpServers 加载 MCP；agent 只能手拼 curl 或直接说做不了。"
-    why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/terminate/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
+    why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/pause/resume/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
     files:
       - docs/plans/mindfs-mcp-thin-server.md
       - docs/plans/README.md
@@ -22629,6 +22633,7 @@ groups:
       - 'cli/cmd/agent_cli_core.go:case "mcp":'
       - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetTaskCreateAndList(t *testing.T) {'
       - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetGovernanceErrorSurfaces(t *testing.T) {'
+      - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {'
       - 'internal/mcpserver/server_test.go:func TestServeMalformedLineReturnsParseError(t *testing.T) {'
 
 
@@ -24427,12 +24432,14 @@ groups:
       - server/internal/kanban/service_activities.go
       - server/internal/api/http_tasks.go
       - cli/cmd/agent_cli_task.go
+      - server/internal/kanban/router_prompt.md
       - HANDOFF_ANALYSIS.md
       - HANDOFF_ANALYSIS_2.md
     tests:
       - server/internal/kanban/service_terminate_test.go
       - server/internal/kanban/workflow_runtime_test.go
       - server/internal/kanban/router_supervision_cancel_test.go
+      - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Pause'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Resume'
@@ -24446,6 +24453,7 @@ groups:
       - 'server/internal/kanban/workflow_runtime_test.go:TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries'
       - 'server/internal/kanban/service_terminate_test.go:TestServicePauseStopsWorkflowRun'
       - 'server/internal/kanban/router_supervision_cancel_test.go:TestSupervisionAllowsMultipleCancelActions'
+      - 'server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {'
   - id: G-ZQ
     title: "ExecutionProbe 与监管事实解耦：水位每轮可见，控制不再要求 supervision=on"
     kind: feature
@@ -24462,6 +24470,7 @@ groups:
       - server/internal/kanban/router_event_worker_request.go
       - server/internal/api/stream_hub_pending.go
       - server/internal/api/http_tasks_finish_teardown.go
+      - server/internal/kanban/router_prompt.md
     tests:
       - server/internal/kanban/router_execution_probe_test.go
       - server/internal/kanban/router_supervision_test.go
@@ -24481,6 +24490,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions_test.go:TestSupervisionToolsExposeStableNamesEveryTurn'
       - 'server/internal/kanban/router_worker_request_test.go:TestWorkerEscalationFallbackReasonDistinguishesMode'
       - 'server/internal/api/http_local_agent_escalate_test.go:TestEscalateSupervisionOffStillRoutesToRouter'
+      - 'server/internal/kanban/router_prompt.md:brief.execution'
   - id: G-ZR
     title: "人工门审批外部 CLI 入口：主控用户可批，caller-token agent 面自批 403"
     kind: feature
@@ -24573,7 +24583,7 @@ groups:
     title: 工作流图指纹 graph_hash：定义变更可判别
     kind: feature
     symptom: 同一 run 的图被编辑后无法从库里判断定义是否变过；恢复/对账只能比较整图 JSON 字面。
-    why: WorkflowGraphHash 对排序后的节点/边与根/完成/默认值做 sha256；workflow_runs 新增 graph_hash 列，创建/旧图转换时写入，保存/编辑时重算，读到空值惰性回填。合上游若丢列或重算，编辑后的 run 会一直带着旧指纹。
+    why: WorkflowGraphHash 对排序后的节点/边与根/完成/默认值做 sha256；workflow_runs 新增 graph_hash 列，创建/旧图转换时写入，保存/编辑时重算，读到空值惰性回填。合上游若丢列或重算，编辑后的 run 会一直带着旧指纹。当前只做存储与稳定指纹，没有消费者据此判漂移（后续计划再接）。
     files:
       - server/internal/kanban/workflow_graph_hash.go
       - server/internal/kanban/workflow_types.go
