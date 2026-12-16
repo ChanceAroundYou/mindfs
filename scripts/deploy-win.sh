@@ -150,20 +150,17 @@ ok "Windows 二进制已构建（$VERSION）"
 
 # ── 包通道（默认，G-ZO）──────────────────────────────────────────────
 # 更新不再往家目录塞暂存文件：本机产物打包成 packages\<VERSION>\ + current.json
-# 推到节点包目录（默认 D:\AI\mindfs-packages，可 MINDFS_WIN_PACKAGE_ROOT 覆盖），
+# 推到节点包目录（缺省 %LOCALAPPDATA%\mindfs\packages，可 MINDFS_WIN_PACKAGE_ROOT 覆盖），
 # 由常驻更新器 mindfs-updater.ps1 一次完成「验哈希→备份→替换→拉起→回滚」。
 # 本脚本只负责传输与触发。MINDFS_WIN_LEGACY=1 时回退到下面的旧内联替换通道
 # （对账/排障用；两条通道的构建产物与公钥 ldflags 完全一致，可互换）。
-# 包目录同样不许写死节点专属常量：pc 有 D:，hasee 只有 C:。显式环境变量优先，
-# 否则节点有 D:\ 就沿用 D:\AI\mindfs-packages，没有就落到 %LOCALAPPDATA%\mindfs-packages。
-if [[ -n "${MINDFS_WIN_PACKAGE_ROOT:-}" ]]; then
-  WIN_PACKAGE_ROOT="$MINDFS_WIN_PACKAGE_ROOT"
-elif [[ "$(ps_run 'if (Test-Path "D:\") { "yes" } else { "no" }')" == "yes" ]]; then
-  WIN_PACKAGE_ROOT='D:\AI\mindfs-packages'
-else
-  WIN_PACKAGE_ROOT="$(ps_run 'Write-Output (Join-Path $env:LOCALAPPDATA "mindfs-packages")')"
+# 包目录不写死盘符：边控端是 per-user 安装，%LOCALAPPDATA% 与安装前缀同源，
+# 且不假设目标机有 D:（hasee 只有 C:）。包目录在盘符上可变，故一律向节点现取。
+WIN_PACKAGE_ROOT="${MINDFS_WIN_PACKAGE_ROOT:-}"
+if [[ -z "$WIN_PACKAGE_ROOT" ]]; then
+  WIN_PACKAGE_ROOT="$(ps_run 'Write-Output (Join-Path $env:LOCALAPPDATA (Join-Path "mindfs" "packages"))')"
   [[ -n "$WIN_PACKAGE_ROOT" ]] \
-    || die "$NODE 没有 D: 且取不到 LOCALAPPDATA；用 MINDFS_WIN_PACKAGE_ROOT 指定包目录"
+    || die "$NODE 取不到 LOCALAPPDATA；用 MINDFS_WIN_PACKAGE_ROOT 显式指定包目录"
 fi
 case "$WIN_PACKAGE_ROOT" in
   *"'"*|*'"'*|*'`'*|*'$'*) die "包目录含引号/反引号/\$，拒绝拼进 PowerShell: $WIN_PACKAGE_ROOT" ;;

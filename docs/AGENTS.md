@@ -51,7 +51,7 @@ pc 与 hasee 是边控端，不是 worker：控制面请求经配对通道到主
 钉住「脚本里没有节点专属常量」这条，加常量会红。
 
 日常更新默认走**包目录通道**（G-ZO，[windows-package-update.md](windows-package-update.md)）：
-产物打进包目录 `mindfs-packages\packages\<version>\` + `manifest\current.json`，
+产物打进包目录 `%LOCALAPPDATA%\mindfs\packages\packages\<version>\` + `manifest\current.json`，
 由常驻 `mindfs-updater.ps1` 三模式（无参更新 / `-VerifyOnly` / `-Rollback`）落地；
 `scripts/windows-package-build.sh` 是发布者侧生成包与 manifest 的入口。
 `deploy-win.sh` 的旧内联替换保留为 `MINDFS_WIN_LEGACY=1` 回退。首次上机除 NSIS 外，

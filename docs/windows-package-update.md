@@ -9,7 +9,7 @@
 | 角色 | 位置 | 职责 |
 |---|---|---|
 | 发布者 | Linux 侧 `scripts/windows-package-build.sh` | 从构建产物生成 `<version>/` 包条目 + `current.json`（哈希由 `sha256sum` 回填） |
-| 包目录 | 节点侧 `D:\AI\mindfs-packages\`（默认；节点没有 D: 时自动落到 `%LOCALAPPDATA%\mindfs-packages`，可 `-PackageRoot` 覆盖） | 规范副本：`packages\<version>\mindfs.exe` + `web.tgz`；`manifest\current.json` 是唯一入口 |
+| 包目录 | 节点侧 `%LOCALAPPDATA%\mindfs\packages\`（缺省值由 `$env:LOCALAPPDATA` 推导，不写死盘符；可用 `-PackageRoot` 或 `$env:MINDFS_PACKAGE_ROOT` 覆盖） | 规范副本：`packages\<version>\mindfs.exe` + `web.tgz`；`manifest\current.json` 是唯一入口 |
 | 常驻更新器 | `mindfs-updater.ps1`（仓库 `scripts/win/`，装入包目录根） | 读 manifest → 验哈希 → 备份 → 替换 → 健康检查，失败自动回滚 |
 | 首次装机 | NSIS 安装器 `scripts/windows-installer/mindfs.nsi` | 拷贝、注册表、`\mindfs` S4U 任务、配对页——本方案不改动它 |
 | Linux 驱动 | `scripts/deploy-win.sh` | 默认走包目录通道（推包 + manifest + 触发更新器）；`MINDFS_WIN_LEGACY=1` 回退旧内联替换通道（对账/排障用） |
@@ -20,7 +20,7 @@
 ## 包目录布局
 
 ```
-D:\AI\mindfs-packages\
+%LOCALAPPDATA%\mindfs\packages\
   mindfs-updater.ps1
   manifest\current.json
   packages\<version>\mindfs.exe
@@ -44,17 +44,17 @@ D:\AI\mindfs-packages\
 ```powershell
 # 完整更新（无参即更新）：验包哈希 → 时间戳备份 → 停 \mindfs → 替换 exe+web
 # → 验线上哈希 → schtasks /run → /health。任一步失败自动回滚到本次备份。
-powershell -NoProfile -ExecutionPolicy Bypass -File D:\AI\mindfs-packages\mindfs-updater.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File %LOCALAPPDATA%\mindfs\packages\mindfs-updater.ps1
 
 # 只读对账（三方哈希比对，不停服务、不写文件；退出码 0=一致 1=漂移）
-powershell -NoProfile -ExecutionPolicy Bypass -File D:\AI\mindfs-packages\mindfs-updater.ps1 -VerifyOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File %LOCALAPPDATA%\mindfs\packages\mindfs-updater.ps1 -VerifyOnly
 
 # 回滚到最近一次时间戳备份（manifest 损坏时仍可用）
-powershell -NoProfile -ExecutionPolicy Bypass -File D:\AI\mindfs-packages\mindfs-updater.ps1 -Rollback
+powershell -NoProfile -ExecutionPolicy Bypass -File %LOCALAPPDATA%\mindfs\packages\mindfs-updater.ps1 -Rollback
 ```
 
-参数：`-PackageRoot`（默认 `$env:MINDFS_PACKAGE_ROOT`，再缺省 `D:\AI\mindfs-packages`；
-`deploy-win.sh` 在节点没有 D: 时改用 `%LOCALAPPDATA%\mindfs-packages` 并显式传入）、
+参数：`-PackageRoot`（先取 `$env:MINDFS_PACKAGE_ROOT`，再缺省 `%LOCALAPPDATA%\mindfs\packages`；
+`deploy-win.sh` 总是向节点现取该路径并显式传入，不在 Linux 侧写死）、
 `-TaskName`（默认 `mindfs`）。经 ssh/EncodedCommand 触发时必须带
 `-ExecutionPolicy Bypass` 并用 `-File`（stdin 的 `-Command -` 在 PS 5.1 上静默不执行）。
 

@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # 单独部署 fn worker（监听 0.0.0.0:7331）。
 # 用法: bash scripts/deploy-fn.sh [VERSION]
+#       bash scripts/deploy-fn.sh --rollback
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.."; pwd)"
 cd "$ROOT"
+. "$ROOT/scripts/deploy-node-lib.sh"
 
 FN_HOST="${MINDFS_FN_HOST:-fn}"
 VERSION="${1:-${VERSION:-}}"
+
+if [[ "$VERSION" == "--rollback" ]]; then
+  node_step "fn 回滚到最近备份"
+  node_rollback "$FN_HOST"
+  echo "fn 回滚完成"
+  exit 0
+fi
+
 [[ -n "$VERSION" ]] || VERSION="$(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
 STAGE=".mindfs-deploy"
 
@@ -36,6 +46,8 @@ else
 fi
 
 step "fn 安装并重启"
+backup="$(node_backup "$FN_HOST")"
+[[ -n "$backup" ]] && ok "已备份现有二进制（$backup）" || echo '    节点上没有已安装二进制，跳过备份'
 remote_out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$FN_HOST" bash -s 2>&1 <<REMOTE
 set -euo pipefail
 install -m 0755 ~/$STAGE/mindfs             ~/.local/bin/mindfs
@@ -46,10 +58,18 @@ sleep 3
 systemctl --user is-active --quiet mindfs || { echo 'fn 服务未 active'; exit 1; }
 ~/.local/bin/mindfs --version
 REMOTE
-)" || die "fn 安装失败：$remote_out"
+)" || node_die "fn 安装失败：$remote_out（回滚：bash scripts/deploy-fn.sh --rollback）"
+
+local_sha="$(sha256sum "$ROOT/mindfs" | awk '{print $1}')"
+node_verify_bytes "$FN_HOST" "$local_sha"
 
 remote_version="$(printf '%s\n' "$remote_out" | sed -nE 's/^mindfs version: (.*)$/\1/p' | tail -1)"
 [[ -n "$remote_version" ]] || die "读不出 fn 的版本号：$remote_out"
 [[ "$remote_version" == "$VERSION" ]] || die "版本不一致：fn=$remote_version 本机=$VERSION"
+# fn 的家目录在晚挂载卷上，user 单元 enabled but inactive 时实际由系统级 mindfs-ensure
+# 兜底；is-active 可能探的不是在跑的那个进程，所以 /health 只报不改判。
+if ! node_health "$FN_HOST"; then
+  printf '    \033[33m! fn /health 不通（二进制已就位，可能由 mindfs-ensure 兜底）：回滚 bash scripts/deploy-fn.sh --rollback\033[0m\n'
+fi
 ok "fn 已安装 $remote_version"
 echo "fn 部署完成 $VERSION"

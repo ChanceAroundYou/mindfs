@@ -9,7 +9,7 @@
 ## 现状（2026-12-16 代码面）
 
 仓库里**没有**编号激活脚本的实现，也没有 `mindfs-updater.ps1`；交接基线里只有
-`D:\AI\mindfs-packages\` + 端点 `/exe` 路径约定。本次按该基线实现，现状链路为三条：
+`%LOCALAPPDATA%\mindfs\packages\` + 端点 `/exe` 路径约定。本次按该基线实现，现状链路为三条：
 
 | 环节 | 实现 | 问题 |
 |---|---|---|
@@ -19,17 +19,17 @@
 
 ## 设计（通用版）
 
-### 包目录布局（节点侧，默认 `D:\AI\mindfs-packages\`）
+### 包目录布局（节点侧，默认 `%LOCALAPPDATA%\mindfs\packages\`）
 
 ```
-D:\AI\mindfs-packages\          （默认；可用 -PackageRoot 覆盖，或 $env:MINDFS_PACKAGE_ROOT）
+%LOCALAPPDATA%\mindfs\packages\          （默认；可用 -PackageRoot 覆盖，或 $env:MINDFS_PACKAGE_ROOT）
   mindfs-updater.ps1            ← 常驻更新器（整机一份，版本无关）
   manifest\current.json         ← 当前应装版本（唯一入口，更新器只认它）
   packages\<version>\mindfs.exe
   packages\<version>\web.tgz    ← web 静态资源压缩包（tar -czf 的 dist 内容）
 ```
 
-`-PackageRoot` 缺省 `D:\AI\mindfs-packages`，这是**部署参数**而非版本常量，允许每台机器不同。
+`-PackageRoot` 缺省 `%LOCALAPPDATA%\mindfs\packages`，这是**部署参数**而非版本常量，允许每台机器不同。
 
 ### `current.json`（manifest）字段
 
@@ -65,7 +65,7 @@ D:\AI\mindfs-packages\          （默认；可用 -PackageRoot 覆盖，或 $en
 新链路**不改动 NSIS 安装器**，只补一个初始化脚本 `scripts/win/install-first.ps1`，
 它做 NSIS 覆盖不到的三件事：
 
-1. 建包目录（默认 `D:\AI\mindfs-packages\`）、放好更新器与 `current.json`；
+1. 建包目录（默认 `%LOCALAPPDATA%\mindfs\packages\`）、放好更新器与 `current.json`；
 2. 从节点注册表 `HKCU\Software\MindFS` 读 `InstallDir`（读不到报错退出，不猜路径）；
 3. 调用更新器（无参模式）完成首次落地并跑 `-VerifyOnly` 自检。
 

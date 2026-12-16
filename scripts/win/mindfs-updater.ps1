@@ -31,7 +31,10 @@
 # code page; one non-ASCII byte in a comment can merge the next line into it.
 # web/tests/win-package-updater.test.mjs pins this.
 param(
-    [string]$PackageRoot = $(if ($env:MINDFS_PACKAGE_ROOT) { $env:MINDFS_PACKAGE_ROOT } else { 'D:\AI\mindfs-packages' }),
+    # Package root: per-user location, same prefix family as the NSIS install.
+    # No drive letter is assumed (hasee has only C:), so the default is derived
+    # from LOCALAPPDATA rather than written out as a fixed path.
+    [string]$PackageRoot = $(if ($env:MINDFS_PACKAGE_ROOT) { $env:MINDFS_PACKAGE_ROOT } else { (Join-Path $env:LOCALAPPDATA (Join-Path 'mindfs' 'packages')) }),
     [string]$TaskName = 'mindfs',
     [switch]$VerifyOnly,
     [switch]$Rollback

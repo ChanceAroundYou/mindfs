@@ -9,7 +9,9 @@ TODOs or baselines.
 
 ## Active
 
-- [Windows 通用包目录更新：mindfs-updater.ps1 + current.json](2026-12-16-windows-package-updater.md) — Plan 2026-12-16，Scope: G-ZO。把 Windows 边控端「往家目录塞编号脚本 + tgz」的临时更新收敛为通用方案：固定包目录（默认 `D:\AI\mindfs-packages\`）+ `manifest\current.json` 驱动 + 常驻更新器三模式（无参更新 / `-VerifyOnly` / `-Rollback`，失败自动回滚）；版本号、哈希、路径全从 manifest 读，脚本纯 ASCII。`deploy-win.sh` 默认走包通道，旧内联替换保留为 `MINDFS_WIN_LEGACY=1` 回退；NSIS 首次装机不变，新增 `install-first.ps1` 初始化包目录。契约测试 `win-package-updater.test.mjs`；未连节点、未部署。
+- [节点升级收敛：一条路 + 上游可插拔（含 Linux 端备份/回滚/对账）](2026-12-16-node-update-consolidation.md) — Plan 2026-12-16，Scope: G-ZX。Windows 包目录不再写死 `D:\AI\mindfs-packages`，改由 `$env:LOCALAPPDATA` 推导（hasee 只有 C:），`deploy-win.sh` 一律向节点现取；Linux worker 抽出 `scripts/deploy-node-lib.sh` 共用备份（`~/.mindfs-backups/<时间戳>`）、`--rollback` 与 sha256 字节对账，健康改探 `/health` 而非只看 `is-active`（fn 由 mindfs-ensure 兜底）。用户裁决「一条路、上游可不同、不每次发 GitHub release、不经 UI、路径不变数据不丢」已写进计划；把该管线收进二进制是下一步。契约测试 `node-deploy-safety.test.mjs`；未连节点、未部署。
+
+- [Windows 通用包目录更新：mindfs-updater.ps1 + current.json](2026-12-16-windows-package-updater.md) — Plan 2026-12-16，Scope: G-ZO。把 Windows 边控端「往家目录塞编号脚本 + tgz」的临时更新收敛为通用方案：固定包目录（默认 `%LOCALAPPDATA%\mindfs\packages\`）+ `manifest\current.json` 驱动 + 常驻更新器三模式（无参更新 / `-VerifyOnly` / `-Rollback`，失败自动回滚）；版本号、哈希、路径全从 manifest 读，脚本纯 ASCII。`deploy-win.sh` 默认走包通道，旧内联替换保留为 `MINDFS_WIN_LEGACY=1` 回退；NSIS 首次装机不变，新增 `install-first.ps1` 初始化包目录。契约测试 `win-package-updater.test.mjs`；未连节点、未部署。
 
 - [Router 运行期回合投递缺来源留言导致进程 panic](2026-12-15-router-deliver-nil-user-activity.md) — Plan 2026-12-15，Scope: G-ZN。pc-wsl ship 后每 5s 崩溃重启：启动恢复重放一条 worker_request 决策（`deliver_to_active_run`）时 `applyRouteDeliver` 解引用 nil `userAct` 触发 SIGSEGV。修复：两处 worker_request 白名单移除 `deliver`（校验层 + 应用守卫），`deliver` / `answer_waiting` applier 增加 nil 留言早退错误；三条测试覆盖校验拒绝、重放返回错误不崩溃、applier 防御。定向测试与全量 kanban 包通过；待 ship 后核对 pc-wsl 崩溃循环终止。
 

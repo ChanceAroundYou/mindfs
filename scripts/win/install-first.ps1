@@ -22,7 +22,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$UpdaterSource,
     [Parameter(Mandatory = $true)][string]$ManifestSource,
-    [string]$PackageRoot = $(if ($env:MINDFS_PACKAGE_ROOT) { $env:MINDFS_PACKAGE_ROOT } else { 'D:\AI\mindfs-packages' })
+    [string]$PackageRoot = $(if ($env:MINDFS_PACKAGE_ROOT) { $env:MINDFS_PACKAGE_ROOT } else { (Join-Path $env:LOCALAPPDATA (Join-Path 'mindfs' 'packages')) })
 )
 
 $ErrorActionPreference = 'Stop'
