@@ -24950,6 +24950,7 @@ groups:
       - server/internal/kanban/activity_service_ports.go              # ActivityNodeInterrupter 端口
       - server/internal/kanban/service_activities.go                  # 装配端口
       - server/internal/kanban/service_turn_settled.go                # 无来源留言回合放行两个动作
+      - server/internal/kanban/router_coordinate_evidence.go          # 运行期事件回合放行两个动作（仍要求观测块）
       - server/internal/kanban/router_brief_views.go                  # running 节点提供三档处置
       - server/internal/kanban/router_prompt.md                       # 两个工具的提示 + read_session 的 node_id
       - server/internal/kanban/router_read_session.go                 # read_session 可按 node_id 点名（nodeReadSessionKey）

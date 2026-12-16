@@ -72,8 +72,11 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			continue
 		case RouterActionRetryNode, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionRetryDirect:
+			RouterActionRetryDirect, RouterActionInterruptNode, RouterActionSendToNode:
 			// 监管动作的可用性绑定在观测块上：没有观测就不该出现这个动作。
+			// interrupt_node / send_to_node 也在此列：run_stalled / turn_stalled /
+			// turn_interrupted 正是「一条 lane 卡住了，先停手或说句话」的现场，
+			// 在这里拒掉等于让工具在唯一需要它的回合里不可用。
 			if brief == nil || brief.Supervision == nil {
 				return fmt.Errorf("%s requires a supervision block", action.Kind)
 			}

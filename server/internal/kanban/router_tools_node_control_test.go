@@ -68,6 +68,32 @@ func TestSendToNodeRequiresBodyAndRunningTarget(t *testing.T) {
 	}
 }
 
+// 运行期事件回合（run_stalled / turn_interrupted 等）正是「一条 lane 卡住了，
+// 先停手或说句话」的现场。在这里拒掉等于让工具在唯一需要它的回合里不可用。
+func TestNodeControlAllowedOnRuntimeEventTurnsWithSupervision(t *testing.T) {
+	obs := []SupervisionNodeState{
+		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
+	}
+	brief := nodeControlBrief(obs)
+	brief.Trigger = RouterBriefTrigger{Kind: RouterTriggerRunStalled}
+	for _, action := range []RouterAction{
+		{Kind: RouterActionInterruptNode, NodeRunID: "nr-a", Seq: 0},
+		{Kind: RouterActionSendToNode, NodeRunID: "nr-a", Body: "先跑测试再提交", Seq: 1},
+	} {
+		if err := validateRuntimeEventActions(brief, []RouterAction{action}, RouterConfig{}); err != nil {
+			t.Fatalf("%s rejected on a runtime event turn: %v", action.Kind, err)
+		}
+	}
+	// 没有观测块的回合仍然拒 —— 可用性绑定在观测上。
+	bare := &SituationBrief{Trigger: RouterBriefTrigger{Kind: RouterTriggerRunStalled}}
+	err := validateRuntimeEventActions(bare, []RouterAction{
+		{Kind: RouterActionInterruptNode, NodeRunID: "nr-a", Seq: 0},
+	}, RouterConfig{})
+	if err == nil || !strings.Contains(err.Error(), "requires a supervision block") {
+		t.Fatalf("err = %v, want requires a supervision block", err)
+	}
+}
+
 func TestNodeControlToolsAreExposed(t *testing.T) {
 	env := &routerToolEnv{collector: newRouterTurnCollector(RouterConfig{}.Normalized())}
 	seen := map[string]bool{}
