@@ -24932,8 +24932,8 @@ groups:
   - id: G-WTG
     title: "Router 对下属 worker 节点的两档处置权：只打断回合、把自己的话送进节点会话"
     kind: feature
-    symptom: "用户要求把 worker 的操作权与对话权都给 Router。两处缺口：① `router_deliver_to_active_run` 投递的是**来源用户留言**的正文（工具里的 body 参数从来没被用上），而巡检 / 回合结算这类没有来源留言的回合直接被 `routeActionAllowedWithoutUserActivity` 拒掉 —— Router 只能转述、不能替自己说话，看见了问题也只能写给用户等用户开口；② 对在跑的节点只有 `router_cancel_node` 一档，它打断 + 终止进程 + 落 cancelled，于是「想让一条跑偏的 lane 先停手再决定」等价于把它判死。"
-    why: "补两个动作。`send_to_node` 把动作携带的 body 落成一条 router 署名的活动当锚点，再点名绑定投进目标会话（`DeliverActivityToNodeRun` 不走活动集合推导），并在无来源留言的回合放行 —— 这是「对话权」。`interrupt_node` 只调 `interruptWorkflowNodeRuns`，行留 running、进程不杀，并落一条用户可见回执（不打断状态，用户看不到界面变化，不说话就会以为什么都没发生）—— 这是「操作权」里的轻档。两者都只认本 Run 里 status=running 的行：queued 还没起、waiting_user 有专用动词、终态节点的 outbox 没人消费，承诺送达会是假话。丢这两条，Router 又只剩「转述 + 判死」两个动作。"
+    symptom: "用户要求把 worker 的操作权与对话权都给 Router。两处缺口：① `router_deliver_to_active_run` 投递的是**来源用户留言**的正文（工具里的 body 参数从来没被用上），而巡检 / 回合结算这类没有来源留言的回合直接被 `routeActionAllowedWithoutUserActivity` 拒掉 —— Router 只能转述、不能替自己说话，看见了问题也只能写给用户等用户开口；② 对在跑的节点只有 `router_cancel_node` 一档，它打断 + 终止进程 + 落 cancelled，于是「想让一条跑偏的 lane 先停手再决定」等价于把它判死。③ 读会话：监管块刻意不带会话键，缺省只给「本任务最近一次节点执行的会话」，多条并行 lane 里分不出是哪条 —— 「读 unknown 那个节点」这条正路走不通。"
+    why: "补两个动作。`send_to_node` 把动作携带的 body 落成一条 router 署名的活动当锚点，再点名绑定投进目标会话（`DeliverActivityToNodeRun` 不走活动集合推导），并在无来源留言的回合放行 —— 这是「对话权」。`interrupt_node` 只调 `interruptWorkflowNodeRuns`，行留 running、进程不杀，并落一条用户可见回执（不打断状态，用户看不到界面变化，不说话就会以为什么都没发生）—— 这是「操作权」里的轻档。两者都只认本 Run 里 status=running 的行：queued 还没起、waiting_user 有专用动词、终态节点的 outbox 没人消费，承诺送达会是假话。丢这两条，Router 又只剩「转述 + 判死」两个动作。`router_read_session(node_id)` 是配套的第三条：让 Router 能点名读某一 unknown 节点的最新尝试会话，再据此 `router_set_node_status` 定论 —— 这是「unknown 是待消除的临时状态」的落地路径。"
     files:
       - server/internal/kanban/router_types.go                        # 两个新动作 kind
       - server/internal/kanban/router_tools_node_control.go           # 两个工具 + running 目标解析
@@ -24951,13 +24951,17 @@ groups:
       - server/internal/kanban/service_activities.go                  # 装配端口
       - server/internal/kanban/service_turn_settled.go                # 无来源留言回合放行两个动作
       - server/internal/kanban/router_brief_views.go                  # running 节点提供三档处置
-      - server/internal/kanban/router_prompt.md                       # 两个工具的提示
+      - server/internal/kanban/router_prompt.md                       # 两个工具的提示 + read_session 的 node_id
+      - server/internal/kanban/router_read_session.go                 # read_session 可按 node_id 点名（nodeReadSessionKey）
+      - server/internal/kanban/router_read_session_node_test.go       # 点名读到的是那一条，不是「最近一条」
       - server/internal/kanban/workflow_node_control_test.go          # 打断不改行状态 / 投递只认 running 且有会话
       - server/internal/kanban/router_brief_nodes_test.go             # 钉住 running 节点的三档处置
+      - server/internal/kanban/router_progress_observability_test.go  # 跟随 readSession 签名加 nodeID 参数
     tests:
       - server/internal/kanban/router_tools_node_control_test.go  # 只认 running、必须带话、关卡节点无会话被拒、无来源留言放行、不与 complete 同轮、两个工具都暴露
       - server/internal/kanban/workflow_node_control_test.go      # 打断后行仍 running 且只调一次 canceller；非 running 一律拒；投递绑定点名节点、正文与署名进队列
       - server/internal/kanban/router_brief_nodes_test.go         # running 节点卡片给 cancel/interrupt/send 三档
+      - server/internal/kanban/router_read_session_node_test.go     # node_id 点名解析成该节点最新尝试的会话；无会话的节点明确报错
     anchors:
       - "server/internal/kanban/router_tools_node_control.go:router_interrupt_node"
       - "server/internal/kanban/router_tools_node_control.go:router_send_to_node"
@@ -24967,3 +24971,4 @@ groups:
       - "server/internal/kanban/activity_service_ports.go:ActivityNodeInterrupter"
       - "server/internal/kanban/service_turn_settled.go:case RouterActionSendToNode, RouterActionInterruptNode:"
       - "server/internal/kanban/router_brief_views.go:interrupt_node"
+      - "server/internal/kanban/router_read_session.go:func (e *routerToolEnv) nodeReadSessionKey"

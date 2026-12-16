@@ -37,7 +37,7 @@ func TestRouterReadSessionDistinguishesToolProgressFromNoProgress(t *testing.T) 
 
 	read := func(t *testing.T) routerSessionReadPayload {
 		t.Helper()
-		raw, err := env.readSession(context.Background(), "sess-node", 0, 1, 0)
+		raw, err := env.readSession(context.Background(), "sess-node", "", 0, 1, 0)
 		if err != nil {
 			t.Fatalf("readSession: %v", err)
 		}

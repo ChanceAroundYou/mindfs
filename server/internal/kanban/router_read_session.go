@@ -102,6 +102,7 @@ func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 		Class: RouterToolRead,
 		InputSchema: objectSchema(map[string]any{
 			"session_key": map[string]any{"type": "string", "description": "可选；缺省用本任务最近一次节点执行的会话"},
+			"node_id":     map[string]any{"type": "string", "description": "可选；读**这个节点**最新一次尝试的会话。多条并行 lane 时必须用它点名 —— 缺省只给「最近一个」，分不出是哪条"},
 			"offset":      map[string]any{"type": "integer", "minimum": 0, "description": "从最新一段往前数几段，默认 0"},
 			"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": routerReadSessionMaxLimit},
 			"char_offset": map[string]any{"type": "integer", "minimum": 0, "description": "块内字符偏移；续读被截断的长块时设为上次返回的 next_char_offset，配合 offset 使用"},
@@ -109,6 +110,7 @@ func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				SessionKey string `json:"session_key"`
+				NodeID     string `json:"node_id"`
 				Offset     int    `json:"offset"`
 				Limit      int    `json:"limit"`
 				CharOffset int    `json:"char_offset"`
@@ -118,14 +120,24 @@ func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 					return "", fmt.Errorf("invalid arguments: %w", err)
 				}
 			}
-			return e.readSession(ctx, strings.TrimSpace(args.SessionKey), args.Offset, args.Limit, args.CharOffset)
+			// node_id 比 session_key 更具体：两个都给了以它为准。
+			key := strings.TrimSpace(args.SessionKey)
+			nodeID := strings.TrimSpace(args.NodeID)
+			if nodeID != "" {
+				resolved, err := e.nodeReadSessionKey(ctx, nodeID)
+				if err != nil {
+					return "", err
+				}
+				key = resolved
+			}
+			return e.readSession(ctx, key, nodeID, args.Offset, args.Limit, args.CharOffset)
 		},
 	}
 }
 
 // readSession 读会话最近的文本块。offset 从最新一段往前数，返回按从新到旧排列，
 // 每块带上自己的 offset —— 模型据此继续往前翻。
-func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offset, limit, charOffset int) (string, error) {
+func (e *routerToolEnv) readSession(ctx context.Context, sessionKey, nodeID string, offset, limit, charOffset int) (string, error) {
 	if e.transcripts == nil {
 		return "", errors.New("session reader not configured")
 	}
@@ -205,6 +217,9 @@ func (e *routerToolEnv) readSession(ctx context.Context, sessionKey string, offs
 	}
 	raw, err := json.Marshal(map[string]any{
 		"session_key": sessionKey,
+		// 回显点名的是哪个节点：多条并行 lane 时，Router 必须能确认自己读的是
+		// 它以为的那一条，而不是「最近一条」。
+		"node_id":     nodeID,
 		"text_blocks": len(texts),
 		"offset":      offset,
 		"blocks":      payload,
@@ -346,6 +361,46 @@ SELECT COALESCE((
 
 // defaultReadSessionKey 缺省读「本任务最近一次节点执行的会话」：节点结果就写在
 // 那里，而任务主会话是用户自己看得见的那条。两者都没有时如实报错。
+// nodeReadSessionKey 把图内节点 ID 解析成它最新一次尝试的会话键。
+//
+// 为什么要有：监管块刻意不带会话键（事件 payload 的既有约束是「不泄漏 session」），
+// 所以 Router 手上没有键可传。缺省路径只给「本任务最近一次节点执行的会话」——
+// 三条并行 lane 里分不出是哪条，于是「读 unknown 那个节点」这条正路走不通。
+// 让 Router 点名节点、由服务端解析，既保住不泄漏键，又能指到具体某条。
+func (e *routerToolEnv) nodeReadSessionKey(ctx context.Context, nodeID string) (string, error) {
+	if e.store == nil {
+		return "", errors.New("task store unavailable")
+	}
+	if e.brief == nil || strings.TrimSpace(e.brief.Task.ID) == "" {
+		return "", errors.New("no task for this turn")
+	}
+	taskID := e.brief.Task.ID
+	run, err := e.store.WorkflowRunForTask(ctx, taskID)
+	if err != nil || run == nil {
+		return "", fmt.Errorf("node %s: the task has no current run", nodeID)
+	}
+	nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return "", fmt.Errorf("list node runs: %w", err)
+	}
+	best, bestAt := "", time.Time{}
+	for _, nodeRun := range nodeRuns {
+		if nodeRun.NodeID != nodeID {
+			continue
+		}
+		if strings.TrimSpace(nodeRun.SessionKey) == "" {
+			continue
+		}
+		if best == "" || nodeRun.StartedAt.After(bestAt) {
+			best, bestAt = nodeRun.SessionKey, nodeRun.StartedAt
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("node %s has no session of its own yet (it may still be queued)", nodeID)
+	}
+	return best, nil
+}
+
 func (e *routerToolEnv) defaultReadSessionKey(ctx context.Context, taskID string) (string, error) {
 	task, err := e.store.GetTask(ctx, taskID)
 	if err != nil {
