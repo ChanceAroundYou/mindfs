@@ -174,6 +174,29 @@ func TestMCPToolsetTaskCancelReasonOptional(t *testing.T) {
 	}
 }
 
+// 描述跟随生命周期语义：cancel 是终态、pause 才是可恢复的中间态；首推 pause，
+// terminate 只作为旧别名出现。task_get 的返回值也不再含已删除的「阶段」概念。
+func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {
+	tools := newMCPToolset(nil, "", "").tools()
+	byName := map[string]string{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool.Description
+	}
+	cancel := byName["task_cancel"]
+	for _, want := range []string{"终态 cancelled", "mindfs task pause", "mindfs task resume", "弃用别名"} {
+		if !strings.Contains(cancel, want) {
+			t.Fatalf("task_cancel 描述缺少 %q: %s", want, cancel)
+		}
+	}
+	if strings.Contains(cancel, "mindfs task terminate`") {
+		t.Fatalf("task_cancel 不应再把 terminate 当首选用法: %s", cancel)
+	}
+	get := byName["task_get"]
+	if !strings.Contains(get, "最近活动") || strings.Contains(get, "阶段") {
+		t.Fatalf("task_get 描述未跟随对话模型语义: %s", get)
+	}
+}
+
 func TestMCPToolsetWorkflowTools(t *testing.T) {
 	var calls []string
 	h := func(w http.ResponseWriter, r *http.Request) {
