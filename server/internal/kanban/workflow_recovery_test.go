@@ -178,6 +178,8 @@ func TestWorkflowRuntimeStartupReconciliationMatrix(t *testing.T) {
 		if err := store.BindWorkflowNodeSession(ctx, claimed, "sess-ambiguous"); err != nil {
 			t.Fatalf("BindWorkflowNodeSession: %v", err)
 		}
+		// 「有副作用」是这条场景的前提：工作区在 StartedAt 之后被改过。
+		markWorkflowWorkspaceWrote(t, root, NodeRun{StartedAt: time.Now().UTC()})
 
 		plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false})
 		if err != nil {

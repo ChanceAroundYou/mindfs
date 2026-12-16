@@ -86,7 +86,7 @@ func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", taskDBDSN(path))
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +99,17 @@ func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 	return store, nil
 }
 
+// taskDBDSN 让每条连接都带 busy_timeout：并发查询/迁移撞上写锁时排队等，
+// 而不是立刻返回 database is locked。journal_mode 不放 DSN —— SQLite 切换
+// journal 模式不经过 busy handler，那一小段由 enableWAL 自己退避重试。
+func taskDBDSN(path string) string {
+	if strings.Contains(path, "?") {
+		// 路径里的 ? 会被现代驱动当查询串拆开；直接拒绝比连到另一个文件好。
+		return path
+	}
+	return path + "?_pragma=busy_timeout(5000)"
+}
+
 func (s *TaskStore) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -106,7 +117,43 @@ func (s *TaskStore) Close() error {
 	return s.db.Close()
 }
 
+// enableWAL 把任务库切到 WAL：读查询不再阻塞写事务，多进程（服务 + 诊断脚本）
+// 并发时也不至于一撞写锁就 database is locked。journal_mode 切换不经过 busy
+// handler，所以这里自己退避重试（与 controlsync 迁移同一范式）。
+func (s *TaskStore) enableWAL() error {
+	const attempts = 60
+	var err error
+	for attempt := 0; attempt < attempts; attempt++ {
+		var mode string
+		err = s.db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&mode)
+		if err == nil {
+			if !strings.EqualFold(mode, "wal") {
+				return fmt.Errorf("kanban: journal_mode=%s, want wal", mode)
+			}
+			return nil
+		}
+		if !isTaskDBBusy(err) {
+			return fmt.Errorf("kanban: enable wal: %w", err)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return fmt.Errorf("kanban: enable wal: %w", err)
+}
+
+func isTaskDBBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "SQLITE_BUSY") ||
+		strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked")
+}
+
 func (s *TaskStore) migrate() error {
+	if err := s.enableWAL(); err != nil {
+		return err
+	}
 	if err := s.migrateSchema(); err != nil {
 		return err
 	}

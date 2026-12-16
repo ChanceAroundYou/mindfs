@@ -15,7 +15,7 @@ import (
 
 // mcpToolset 把 CLI 已有的 task / workflow 网关调用暴露成 MCP 工具。
 // 只覆盖 worker 侧「看板任务 + workflow 触发/查看」的最小集合；治理动作
-// （publish / delete / terminate）留给 CLI，避免 MCP 客户端绕过治理语义。
+// （publish / delete / pause / resume）留给 CLI，避免 MCP 客户端绕过治理语义。
 type mcpToolset struct {
 	client *agentCLIClient
 	root   string
@@ -56,7 +56,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_get",
-			Description: "查看单个任务的详情（状态、阶段、最近活动摘要）。",
+			Description: "查看单个任务的详情（状态、最近活动与事件）。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
 				"root_id": mcpString("项目根路径，可选"),
@@ -80,7 +80,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "task_cancel",
-			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续。若只想停当前这轮、让任务回到待处理等用户接话，用 CLI `mindfs task terminate`（MCP 最小集不暴露它）。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
+			Description: "取消一个任务：任务收成终态 cancelled（卡片落「已结束」），不再可继续。若只想打断在飞回合、把任务停在可恢复的 paused，用 CLI `mindfs task pause`（恢复用 `mindfs task resume`；`terminate` 是 pause 的弃用别名；MCP 最小集不暴露它们）。worker 直接放行（审计留痕），不需要审批；chat 取消运行中的任务属高风险 L3，可能返回 pending_approval 审批卡。reason 是可选的取消原因/审计上下文，不必填。",
 			InputSchema: mcpSchema([]string{"task_id"}, map[string]any{
 				"task_id": mcpString("任务 ID"),
 				"reason":  mcpString("取消原因，可选"),

@@ -167,9 +167,12 @@ var ErrWorkflowNodeRunNotActionable = errors.New("workflow node run is not in a 
 // CreateRetryWorkflowNodeRun inserts attempt+1 linked to the original row. The
 // original row, its output, and any comment bound to it are never touched; the
 // retry is a new attempt identity, not a rewrite of history.
-func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, error) {
+//
+// created=false 表示 (node, attempt+1) 已被并发调用建好；调用方必须跳过
+// node_retried 记账、投影重置与唤醒，否则同一重试会被记两遍、跑两遍。
+func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
-		return NodeRun{}, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
+		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
 	next := NodeRun{
 		ID:              workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
@@ -186,11 +189,7 @@ func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Workflo
 		Status:          NodeRunQueued,
 		PrevAttemptID:   original.ID,
 	}
-	claimed, _, err := s.ClaimWorkflowNodeRun(ctx, next)
-	if err != nil {
-		return NodeRun{}, err
-	}
-	return claimed, nil
+	return s.ClaimWorkflowNodeRun(ctx, next)
 }
 
 // CreateAnsweredWorkflowNodeRun 是「带着用户答复重跑」的尝试行：在重试行基础上

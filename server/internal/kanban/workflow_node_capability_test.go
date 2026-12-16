@@ -302,7 +302,7 @@ func TestWorkflowNodeAttemptRetryKeepsFrozenConnector(t *testing.T) {
 	if first.Agent != "codex" {
 		t.Fatalf("first attempt agent = %q, want codex", first.Agent)
 	}
-	retry, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
+	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}

@@ -151,6 +151,9 @@ func TestCoordinatorCrashReplayCompletesWithoutModelCall(t *testing.T) {
 	must(t, err, "InsertEvent")
 	before, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
 	must(t, err, "ListIncludingHidden before")
+	// 巡检只扫 running/waiting_user；把任务钉成 paused，避免首拍巡检产生无关事件、
+	// 抢在本用例手动消费之前触发一次模型回合（0 模型调用的断言只针对崩溃重放）。
+	must(t, f.store.UpdateTaskStatus(ctx, "task-1", StatusPaused, false), "pin task out of health sweep")
 
 	router := f.svc.RouterServiceForRoot(f.root.ID)
 	if router == nil {

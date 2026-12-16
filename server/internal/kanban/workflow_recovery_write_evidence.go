@@ -1,8 +1,9 @@
 package kanban
 
 // 重启恢复的写入证据（批次 5）。只回答一个问题：节点开始之后，它可能写过的
-// 那棵树里有没有文件被改过。只有「会话不存在 + 没有写入」才允许重排；
-// 其余不确定情形一律交给 startup_ambiguous_side_effect。
+// 那棵树里有没有文件被改过。会话不存在、或会话存在但无法证明还在跑时，
+// 只有「没有写入」才允许重排；其余不确定情形一律交给
+// startup_ambiguous_side_effect。
 
 import (
 	"context"

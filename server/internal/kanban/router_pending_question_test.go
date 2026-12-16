@@ -125,7 +125,12 @@ func TestRouterAnswersPendingQuestionAndContinues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	f.waitDecision(t, RouterDecisionApplied)
+	// 代答 + message_agent 会再触发一轮 Router（第二条决策），不能用 fixture
+	// 默认的「恰好 1 条」等待；关卡完成本身就是这一轮 applied 的证据。
+	waitForCondition(t, func() bool {
+		card, err := NewActivityStore(f.store.db).Get(ctx, "q-77x")
+		return err == nil && card.Status == ActivityStatusCompleted
+	})
 
 	card := reloadTestActivity(t, f.store, "q-77x")
 	if card.Status != ActivityStatusCompleted {

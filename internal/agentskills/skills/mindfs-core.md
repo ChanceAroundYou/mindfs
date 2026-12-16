@@ -43,7 +43,11 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
 
 - **worker 会话**：对绑定任务负责，任何变更（含调度 / 图 / 跨任务 / 跨节点）直接放行并审计留痕。
   想让 Router 接管或裁决时，仍可显式 `mindfs task escalate`（退出码 11，fire-and-yield）。
-- **chat 会话**：日常自管；高危 / 全局动作（删除、终止、全局发布等 L3）走聊天里的用户确认卡（退出码 12）。
+- **chat 会话**：日常自管；高危 / 全局动作（删除、取消成终态、全局发布等 L3）走聊天里的用户确认卡（退出码 12）。
+- **任务停止三态**：`pause` 打断在飞回合、任务停在可恢复的 `paused`（`resume` 续跑）；`cancel` 收成终态
+  `cancelled`，不可继续；`terminate` 只是 `pause` 的弃用别名。
+- **人工门**：只能由主控用户在操作员终端 `mindfs task gate` 批/驳（actor 记为 `cli:<user>`）；
+  带 `MINDFS_CALLER_TOKEN` 的 agent 会话自批会被 403。
 - **schedule / headless**：常规动作可用，L3 高危一律 fail-closed（退出码 13）。
 
 ## 能力面在哪

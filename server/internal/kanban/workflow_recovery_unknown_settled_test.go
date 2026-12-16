@@ -2,9 +2,28 @@ package kanban
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"mindfs/server/internal/fs"
 )
+
+// markWorkflowWorkspaceWrote 模拟节点已经把副作用写进工作树：只有出现这种证据，
+// 重启对账才必须停在 unknown，而不是按「无写入」自动重排。
+func markWorkflowWorkspaceWrote(t *testing.T, root fs.RootInfo, nr NodeRun) {
+	t.Helper()
+	path := filepath.Join(root.RootPath, "agent-side-effect.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write workspace evidence: %v", err)
+	}
+	// 文件系统 mtime 精度可能截断到秒，显式推到 StartedAt 之后。
+	stamp := nr.StartedAt.Add(time.Minute)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatalf("stamp workspace evidence: %v", err)
+	}
+}
 
 // 显式发起的 Run（triggered_by=user、没有 router_decision_id）不属于 Router
 // 的正常生命周期，扫描时应当跳过；但启动对账把在跑节点标成 unknown 是用户必须
@@ -64,6 +83,7 @@ func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	markWorkflowWorkspaceWrote(t, root, nr)
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{
 		ID: "act-ghost", TaskID: "task-ghost", RootID: root.ID, Type: ActivityTypeAgentReply,
@@ -109,7 +129,8 @@ func TestStartupRecoveryUnknownUnblocksRouterTurn(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-ghost", "run-ghost", WorkflowDefinition{
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	markWorkflowWorkspaceWrote(t, root, nr)
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
@@ -173,6 +194,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "归档会话"}}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-probe-unknown")
+	markWorkflowWorkspaceWrote(t, root, nr)
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}

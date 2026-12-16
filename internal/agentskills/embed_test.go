@@ -67,6 +67,27 @@ func TestGetUnknownSkill(t *testing.T) {
 	}
 }
 
+// Skill 必须与新生命周期语义一致：pause 可恢复、cancel 终态、terminate 只是旧别名，
+// 人工门只能由操作员终端批。丢掉这段说明会让 agent 把 cancel 当成「暂停」用。
+func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {
+	body, err := Get("mindfs-core")
+	if err != nil {
+		t.Fatalf("Get(mindfs-core): %v", err)
+	}
+	for _, want := range []string{
+		"`pause` 打断在飞回合",
+		"`cancel` 收成终态",
+		"`terminate` 只是 `pause` 的弃用别名",
+		"mindfs task gate",
+		"cli:<user>",
+		"403",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("mindfs-core 缺少生命周期说明 %q", want)
+		}
+	}
+}
+
 // Materialize 的原子性与版本语义：
 // - 首次物化写全部 Skill 文件 + .version；
 // - 同版本重复物化不重写（mtime 不变）；

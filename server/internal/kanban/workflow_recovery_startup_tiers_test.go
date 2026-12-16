@@ -1,0 +1,94 @@
+package kanban
+
+import (
+	"context"
+	"testing"
+)
+
+// 重启对账的中间档：原会话存在但无法证明「已结束」时，不再一律 unknown。
+// 会话此刻仍在回复 → 不重排、不改写，留给巡检按真实终态收口。
+func TestStartupRecoveryLiveSessionLeavesRunningRowAlone(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-live", "run-live", WorkflowDefinition{
+		Nodes: []WorkflowNode{
+			{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "长任务"}},
+		},
+	})
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-live")
+	svc.SetSessionRunningProbe(func(sessionKey string) bool { return sessionKey == "sess-live" })
+
+	plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false})
+	if err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	if len(plan.ResumeNodeRunIDs) != 0 || len(plan.UnknownIDs) != 0 {
+		t.Fatalf("live session must not be requeued or rewritten: %+v", plan)
+	}
+	got, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	if err != nil {
+		t.Fatalf("reload node run: %v", err)
+	}
+	if got.Status != NodeRunRunning {
+		t.Fatalf("node run status = %q, want running (health sweep owns it)", got.Status)
+	}
+}
+
+// 原会话已不在跑、StartedAt 之后工作区零写入 → 没有副作用可重放，可以重排。
+func TestStartupRecoveryFoundSessionWithoutWritesRequeues(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-ended", "run-ended", WorkflowDefinition{
+		Nodes: []WorkflowNode{
+			{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "只读分析"}},
+		},
+	})
+	svc.SetWorkflowNodeRunner(newRuntimeRunner(-1))
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-ended")
+
+	plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false})
+	if err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
+		t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeNodeRunIDs, nr.ID)
+	}
+	if len(plan.UnknownIDs) != 0 {
+		t.Fatalf("no-write session must not be unknown: %v", plan.UnknownIDs)
+	}
+	waitRuntimeIdle(t, svc, root.ID, run.TaskID)
+}
+
+// 终态任务不会再被驱动：残留的 open 行至少标成 unknown（留事件），任务状态不变。
+func TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-done", "run-done", WorkflowDefinition{
+		Nodes: []WorkflowNode{
+			{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "完成"}},
+		},
+	})
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-done")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusSuccess, true); err != nil {
+		t.Fatalf("mark task success: %v", err)
+	}
+
+	plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, nil)
+	if err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	if len(plan.UnknownIDs) != 1 || plan.UnknownIDs[0] != nr.ID {
+		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownIDs, nr.ID)
+	}
+	got, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	if err != nil {
+		t.Fatalf("reload node run: %v", err)
+	}
+	if got.Status != NodeRunUnknown {
+		t.Fatalf("node run status = %q, want unknown", got.Status)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("reload task: %v", err)
+	}
+	if task.Status != StatusSuccess {
+		t.Fatalf("terminal task status = %q, want success (startup must not reanimate it)", task.Status)
+	}
+}

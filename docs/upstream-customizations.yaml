@@ -63,11 +63,13 @@ groups:
       - release-notes.md
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
+      - reports/edge-node-offline-investigation-20261215.md
     tests:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
 
   # ── 后端：HTTP / 安全 / 存储 ──────────────────────────────────────
+
   - id: G-B
     title: HTTP 语义修正（404 / 空树 / 静态资源）
     kind: fix
@@ -10874,8 +10876,8 @@ groups:
       - 'server/internal/kanban/router_brief_views.go:"unknown": 0}'
       - 'server/internal/kanban/router_brief_views.go:func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {'
       - 'server/internal/kanban/router_brief.go:router_read_session 默认给最后一段文本，用 offset 往前翻；只能读本任务的会话'
-      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
-      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {'
+      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
+      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {'
       - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownIDs) > unknownBefore && !wake && !paused {'
       - 'server/internal/kanban/router_read_session.go:routerReadSessionBlockMaxBytes = 8000'
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) readSessionTool() RouterToolSpec {'
@@ -10889,7 +10891,7 @@ groups:
       - 'server/internal/kanban/router_read_session_test.go:func TestRouterReadSessionDefaultsToLatestTextBlock(t *testing.T) {'
       - 'server/internal/kanban/router_brief_open_nodes.go:func workflowLatestTopLevelNodeRuns(rows []NodeRun) map[string]NodeRun {'
       - 'server/internal/kanban/router_brief_open_nodes.go:func workflowUnknownBlocksRelease(row NodeRun) bool {'
-      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
+      - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery.go:if len(open) > 0 || wake {'
       - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]string, error) {'
       - 'server/internal/kanban/router_brief_settled_test.go:func TestSituationBriefMergeUnknownNodeRunStillBlocksNewExecution(t *testing.T) {'
@@ -14758,7 +14760,7 @@ groups:
       - 'server/internal/kanban/workflow_node_quota_hold.go:return "quota-hold:" + strings.TrimSpace(nodeRunID)'
       - 'server/internal/kanban/task_store_workflow_run_schema.go:func (s *TaskStore) migrateWorkflowRunsDropTaskUnique() error {'
       - 'server/internal/kanban/task_store_workflow_run_schema.go:{"workflow_runs", "holds_used", "INTEGER NOT NULL DEFAULT 0"},'
-      - 'server/internal/kanban/task_store_workflow_runs.go:holds_used) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID,'
+      - 'server/internal/kanban/task_store_workflow_runs.go:holds_used,graph_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID,'
       - 'server/internal/kanban/workflow_node_quota_hold_test.go:func TestQuotaHoldKeepsTaskRunningAndNotesIt(t *testing.T) {'
       - 'server/internal/kanban/workflow_node_quota_hold_test.go:func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {'
       - 'server/internal/kanban/workflow_node_quota_hold_test.go:func TestHoldsQuotaIsPerRun(t *testing.T) {'
@@ -21963,6 +21965,8 @@ groups:
       - 'cli/cmd/mindfs_entry.go:runAgentCLICommand'
   # 以下三组先按 docs 登记计划本身；实现提交时把 kind 改成 feature，并补
   # files / tests / anchors（见 docs/superpowers/plans/2026-12-07-worker-local-workflow-authoring.md）。
+      - 'internal/agentskills/embed_test.go:func TestEmbeddedSkillDescribesLifecycleSemantics(t *testing.T) {'
+
   - id: G-WJ
     title: Worker 本地工作流工作区与草稿执行（P1）
     kind: feature
@@ -22606,7 +22610,7 @@ groups:
     title: "mindfs mcp 薄壳：worker 侧看板任务与 workflow 的 stdio MCP 工具"
     kind: feature
     symptom: "worker（wsl / fn）上的普通 harness 会话看不到 MindFS 的看板任务与 workflow 能力：这些能力只经 CLI 与 /local/api/agent/* 网关暴露，而 harness 只按 mcpServers 加载 MCP；agent 只能手拼 curl 或直接说做不了。"
-    why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/terminate/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
+    why: "必须保留：2026-12-09 用户裁定在设计「一期不做 MCP server」之上补最小薄壳。工具只做参数映射，全部落到既有 agentCLIClient.Do 网关调用，治理/审批/跨节点路由/审计零复制；认证不引入新密钥，沿用 CLI 的 local token 与回环。刻意不暴露 publish/delete/pause/resume/schedule 等治理动作，pending_approval 以 isError + 完整响应体返回，MCP 客户端不能绕过审批链。合上游时丢掉这些文件，worker 上的 harness 又回到「看不见任务与流程」。"
     files:
       - docs/plans/mindfs-mcp-thin-server.md
       - docs/plans/README.md
@@ -22629,6 +22633,7 @@ groups:
       - 'cli/cmd/agent_cli_core.go:case "mcp":'
       - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetTaskCreateAndList(t *testing.T) {'
       - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolsetGovernanceErrorSurfaces(t *testing.T) {'
+      - 'cli/cmd/agent_cli_mcp_test.go:func TestMCPToolDescriptionsFollowLifecycleSemantics(t *testing.T) {'
       - 'internal/mcpserver/server_test.go:func TestServeMalformedLineReturnsParseError(t *testing.T) {'
 
 
@@ -23497,7 +23502,7 @@ groups:
       - server/internal/api/usecase/session_model_validation_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_capability.go:func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, error) {'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/workflow_model_chain_test.go:func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
       - 'server/internal/kanban/workflow_model_chain_test.go:func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {'
@@ -24427,12 +24432,14 @@ groups:
       - server/internal/kanban/service_activities.go
       - server/internal/api/http_tasks.go
       - cli/cmd/agent_cli_task.go
+      - server/internal/kanban/router_prompt.md
       - HANDOFF_ANALYSIS.md
       - HANDOFF_ANALYSIS_2.md
     tests:
       - server/internal/kanban/service_terminate_test.go
       - server/internal/kanban/workflow_runtime_test.go
       - server/internal/kanban/router_supervision_cancel_test.go
+      - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Pause'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Resume'
@@ -24446,6 +24453,7 @@ groups:
       - 'server/internal/kanban/workflow_runtime_test.go:TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries'
       - 'server/internal/kanban/service_terminate_test.go:TestServicePauseStopsWorkflowRun'
       - 'server/internal/kanban/router_supervision_cancel_test.go:TestSupervisionAllowsMultipleCancelActions'
+      - 'server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {'
   - id: G-ZQ
     title: "ExecutionProbe 与监管事实解耦：水位每轮可见，控制不再要求 supervision=on"
     kind: feature
@@ -24462,6 +24470,7 @@ groups:
       - server/internal/kanban/router_event_worker_request.go
       - server/internal/api/stream_hub_pending.go
       - server/internal/api/http_tasks_finish_teardown.go
+      - server/internal/kanban/router_prompt.md
     tests:
       - server/internal/kanban/router_execution_probe_test.go
       - server/internal/kanban/router_supervision_test.go
@@ -24481,6 +24490,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions_test.go:TestSupervisionToolsExposeStableNamesEveryTurn'
       - 'server/internal/kanban/router_worker_request_test.go:TestWorkerEscalationFallbackReasonDistinguishesMode'
       - 'server/internal/api/http_local_agent_escalate_test.go:TestEscalateSupervisionOffStillRoutesToRouter'
+      - 'server/internal/kanban/router_prompt.md:brief.execution'
   - id: G-ZR
     title: "人工门审批外部 CLI 入口：主控用户可批，caller-token agent 面自批 403"
     kind: feature
@@ -24500,3 +24510,91 @@ groups:
       - 'server/internal/kanban/workflow_human_gate.go:func (s *Service) ResolveWorkflowHumanGateAs'
       - 'server/internal/kanban/task_store_workflow_human_gate.go:func (s *TaskStore) DecideWorkflowHumanGate'
       - 'server/internal/api/http_task_human_gate_test.go:TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-ZS
+    title: Claude 会话 steer 适配器：运行中留言真正插进当前回合
+    kind: feature
+    symptom: 运行中发「停止/改方向」仍要等当前回合跑完；SteerCapability 端口存在但没有任何 agent 实现，投递只有 FIFO 一条路。
+    why: claude session 实现 SupportsSteer/Steer，用 stream.Send 把留言压进 CLI 当前生成（absorbed_mid_turn），并只在有活跃回合时接受；无活跃回合明确回 rejected，避免把「已投递」冒充成「已生效」。合上游若丢掉该文件，端口回落到无实现，停止类指令重新退回排队语义。
+    files:
+      - server/internal/agent/claude/session_steer.go
+    tests:
+      - server/internal/agent/claude/session_steer_test.go
+    anchors:
+      - 'server/internal/agent/claude/session_steer.go:func (s *session) SupportsSteer'
+      - 'server/internal/agent/claude/session_steer.go:func (s *session) Steer'
+      - 'server/internal/agent/claude/session_steer_test.go:TestSteerRequiresStreamAndActiveTurn'
+      - 'server/internal/agent/claude/session_steer_test.go:TestSteerInjectsIntoActiveTurn'
+  - id: G-ZT
+    title: 工作流节点重试幂等：同一 attempt 并发重试收敛，不重复记账
+    kind: fix
+    symptom: 并发/重复点重试会给同一节点建出多个 attempt，事件账本重复，或对已终态的旧 attempt 假装重试成功。
+    why: CreateRetryWorkflowNodeRun 返回 created，靠 (run,node,loop,iteration,attempt+1) 的 ON CONFLICT 收敛；未新建且既有行仍排队/在跑时按幂等成功返回，既有行已终态则报 ErrWorkflowNodeRunNotActionable；未知节点若会话仍在回复先拒绝，防止并行两个会话写同一工作树。合上游若退回「总当新建」，重复重试会重新引入并行 attempt。
+    files:
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+    tests:
+      - server/internal/kanban/workflow_retry_converge_test.go
+      - server/internal/kanban/workflow_comment_needs_user_test.go
+      - server/internal/kanban/workflow_model_chain_test.go
+      - server/internal/kanban/workflow_node_capability_test.go
+    anchors:
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateRetryWorkflowNodeRun'
+      - 'server/internal/kanban/workflow_runtime.go:func (s *Service) createWorkflowNodeAttempt'
+      - 'server/internal/kanban/workflow_retry_converge_test.go:TestCreateRetryWorkflowNodeRunConvergesOnAttemptKey'
+      - 'server/internal/kanban/workflow_retry_converge_test.go:TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning'
+      - 'server/internal/kanban/workflow_retry_converge_test.go:TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger'
+  - id: G-ZU
+    title: 任务库 SQLite 开 WAL 与 busy_timeout，并发写不再 database is locked
+    kind: fix
+    symptom: 多个会话/接口同时写任务库时偶发 "database is locked"，看板状态写入失败。
+    why: taskDBDSN 追加 busy_timeout(5000)，migrate 先以重试打开 WAL（WAL 切换不走 busy handler，照 controlsync 的 60×25ms 重试）；布隆式退避会掩盖真实写出失败。合上游若丢掉 DSN 后缀或 WAL 重试，并发写错误回归。
+    files:
+      - server/internal/kanban/task_store_migrate.go
+    tests:
+      - server/internal/kanban/task_store_wal_test.go
+    anchors:
+      - 'server/internal/kanban/task_store_migrate.go:func taskDBDSN'
+      - 'server/internal/kanban/task_store_migrate.go:func (s *TaskStore) enableWAL'
+      - 'server/internal/kanban/task_store_wal_test.go:TestTaskStoreEnablesWALAndBusyTimeout'
+      - 'server/internal/kanban/task_store_wal_test.go:TestTaskStoreConcurrentWritersDoNotHitDatabaseLocked'
+  - id: G-ZV
+    title: 启动对账中间档：活会话留给健康巡检，无写证据才重排，终态任务开放行转 unknown
+    kind: fix
+    symptom: 重启后要么把仍在跑的节点再次重排（并行写工作树），要么把明确无副作用的节点标成 ambiguous 要人确认；终态任务下悬挂的 open 行一直挡着重试。
+    why: 对 running 行先看会话是否仍在回复（是则不动，交给健康巡检）；found 但不可 resume 时，仅当 StartedAt 之后工作树确无写入才 requeue(startup_no_write_evidence)，否则维持 ambiguous unknown；终态任务里的 open 行统一 MarkUnknown(startup_terminal_task_open_node)。写证据判定拆在 workflow_recovery_write_evidence.go，投影 helper 拆在 workflow_recovery_projection.go（500 行棘轮）。合上游若回到二分法，会出现并行工作树写入或误报 ambiguous。
+    files:
+      - server/internal/kanban/workflow_recovery.go
+      - server/internal/kanban/workflow_recovery_projection.go
+      - server/internal/kanban/workflow_recovery_write_evidence.go
+    tests:
+      - server/internal/kanban/workflow_recovery_startup_tiers_test.go
+      - server/internal/kanban/workflow_recovery_unknown_settled_test.go
+      - server/internal/kanban/workflow_recovery_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverWorkflowRunsOnStartup'
+      - 'server/internal/kanban/workflow_recovery_write_evidence.go:func (s *Service) nodeRunWorkspaceWritesSinceStart'
+      - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryLiveSessionLeavesRunningRowAlone'
+      - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryFoundSessionWithoutWritesRequeues'
+      - 'server/internal/kanban/workflow_recovery_startup_tiers_test.go:TestStartupRecoveryTerminalTaskOpenRowBecomesUnknown'
+  - id: G-ZW
+    title: 工作流图指纹 graph_hash：定义变更可判别
+    kind: feature
+    symptom: 同一 run 的图被编辑后无法从库里判断定义是否变过；恢复/对账只能比较整图 JSON 字面。
+    why: WorkflowGraphHash 对排序后的节点/边与根/完成/默认值做 sha256；workflow_runs 新增 graph_hash 列，创建/旧图转换时写入，保存/编辑时重算，读到空值惰性回填。合上游若丢列或重算，编辑后的 run 会一直带着旧指纹。当前只做存储与稳定指纹，没有消费者据此判漂移（后续计划再接）。
+    files:
+      - server/internal/kanban/workflow_graph_hash.go
+      - server/internal/kanban/workflow_types.go
+      - server/internal/kanban/schema.go
+      - server/internal/kanban/task_store_workflow_runs.go
+      - server/internal/kanban/task_store_convert_legacy_graph.go
+      - server/internal/kanban/task_store_workflow_run_schema.go
+    tests:
+      - server/internal/kanban/workflow_graph_hash_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_graph_hash.go:func WorkflowGraphHash'
+      - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) EditWorkflowRunGraph'
+      - 'server/internal/kanban/workflow_graph_hash_test.go:TestWorkflowGraphHashIsOrderInsensitiveAndContentSensitive'
+      - 'server/internal/kanban/workflow_graph_hash_test.go:TestWorkflowRunPersistsGraphHashAcrossCreateAndEdit'

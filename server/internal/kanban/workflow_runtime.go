@@ -355,6 +355,11 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	default:
 		return NodeRun{}, fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeRunNotActionable, original.ID, original.Status)
 	}
+	// 未知节点最危险：重启后进程可能还在写同一棵工作树，直接重排就会并行两个
+	// 会话写同一个目录。会话仍在回复时先拒绝，等它自己收口（或用户先 pause）。
+	if original.Status == NodeRunUnknown && s.sessionRunning(original.SessionKey) {
+		return NodeRun{}, fmt.Errorf("%w: node %s session %s is still running", ErrWorkflowNodeRunNotActionable, original.NodeID, original.SessionKey)
+	}
 	open, err := store.ListOpenWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		return NodeRun{}, err
@@ -387,9 +392,20 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 		s.noteQuotaHold(ctx, store, task, quotaHoldNoticeID(original.ID),
 			quotaHoldNoticeBody(original.NodeID, notBefore, used, supervisionMaxHoldsPerRun), "", ActivitySeverityInfo, ActivityClassDiagnostic)
 	}
-	retried, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	retried, created, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
 	if err != nil {
 		return NodeRun{}, err
+	}
+	if !created {
+		// 并发重试已经建好同一个 (node, attempt+1)：同一 attempt 正在排队/在跑，
+		// 这是幂等结果，不重复记账、不重复唤醒。
+		if retried.Status == NodeRunQueued || retried.Status == NodeRunRunning {
+			return retried, nil
+		}
+		// 既有行已是终态：说明调用方拿的是非最新 attempt，重试一个早已跑过的
+		// 尝试不会产生新回合，不能假装成功。
+		return NodeRun{}, fmt.Errorf("%w: attempt %d of node %s already exists as %s",
+			ErrWorkflowNodeRunNotActionable, retried.Attempt, retried.NodeID, retried.Status)
 	}
 	if err := s.attachPrevAttemptProgress(ctx, store, task.RootID, original, &retried); err != nil {
 		return NodeRun{}, err
