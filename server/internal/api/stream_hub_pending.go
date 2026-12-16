@@ -101,6 +101,7 @@ func (h *StreamHub) setPendingUserAt(rootID, sessionKey, sessionTitle, agent, mo
 	}
 	state.NextEventSeq = 0
 	state.Summary = ""
+	state.TurnExcerpt = ""
 	// 每轮重新计数：上一轮的工具调用不能算到这一轮头上。
 	state.ToolCalls = 0
 	state.UpdatedAt = state.User.Timestamp
@@ -329,6 +330,7 @@ func (h *StreamHub) PendingSessionSnapshotFound(sessionKey string) (PendingSessi
 		RootID:           state.RootID,
 		SessionTitle:     state.SessionTitle,
 		Summary:          state.Summary,
+		TurnExcerpt:      state.TurnExcerpt,
 		UpdatedAt:        state.UpdatedAt,
 		MindFSID:         state.MindFSID,
 		SubSession:       state.SubSession,

@@ -76,7 +76,8 @@ const (
 
 // RouterEventMaxPayloadBytes 是 PayloadJSON 的硬上限。超过直接拒绝，不做
 // 截断后静默写入——账本里宁可缺一条事件，也不能留一条骗人的摘要。
-const RouterEventMaxPayloadBytes = 8192
+// 16 KiB 给 turn_settled 的完整报告摘录留出空间（中文 4000 字约 12 KiB）。
+const RouterEventMaxPayloadBytes = 16384
 
 // routerEventStallBucket 是 run_stalled 的去重时间桶：同一 Run 在同一个
 // 5 分钟窗口内只产生一条停摆事件。

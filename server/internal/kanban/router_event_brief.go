@@ -29,8 +29,9 @@ const (
 )
 
 // routerEventBriefUserMessageLimit 是运行期回合里原始留言正文的字节上限：比用户
-// 回合的 500 字节宽，模型要能读懂原始要求。
-const routerEventBriefUserMessageLimit = 2000
+// 活动摘录宽，避免事件回合把长需求砍成半句话；brief 超 24 KiB 时 capSituationBrief
+// 会再收缩到 routerEventBriefUserMessageTrimLimit。
+const routerEventBriefUserMessageLimit = 8000
 
 // capSituationBrief 在事件 brief 上的补充裁剪阈值：节点先收缩到 10 条，未验证项
 // 最后收缩到 5 条。两者都比正常上限更紧，因为它们排在活动与正文之前被砍。
@@ -70,9 +71,9 @@ var routerEventBriefProducerKeys = []string{
 	"started_at", "open_node_runs", "resumed", "unknown",
 	// 主动监管的水位块由生产端写进载荷，事件回合原样挂回 brief.Supervision。
 	"supervision",
-	// 会话回合的产出摘要：由生产端写入、单独提升到 RouterBriefEvent.Excerpt，
-	// 不当成越界载荷。
-	"excerpt",
+	// 会话回合的产出摘要及其截断标记：由生产端写入、单独提升到
+	// RouterBriefEvent.Excerpt / ExcerptTruncated，不当成越界载荷。
+	"excerpt", "excerpt_truncated",
 }
 
 // routerEventBriefControlledKey 判断该键是否由生产端受控写入（白名单或摘要）。
@@ -99,10 +100,11 @@ type RouterBriefEvent struct {
 	Attempt    int            `json:"attempt,omitempty"`
 	Payload    map[string]any `json:"payload,omitempty"`
 	Truncated  bool           `json:"truncated,omitempty"`
-	// Excerpt 是会话回合（turn_settled）的产出摘要尾巴。它单独一个字段而不是塞
+	// Excerpt 是会话回合（turn_settled）的产出摘录。它单独一个字段而不是塞
 	// 进 Payload，是因为载荷值有统一的短上限，而这里的摘要要够 Router 判断这一轮
-	// 值不值得总结。
-	Excerpt string `json:"excerpt,omitempty"`
+	// 的结果与决策。ExcerptTruncated=true 表示摘录末尾被截断，需用 router_read_session 读全文。
+	Excerpt          string `json:"excerpt,omitempty"`
+	ExcerptTruncated bool   `json:"excerpt_truncated,omitempty"`
 }
 
 type RouterBriefEvidence struct {
@@ -145,15 +147,16 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	}
 	payload, payloadTruncated := routerEventBriefPayload(event.PayloadJSON)
 	brief.Event = &RouterBriefEvent{
-		ID:         event.ID,
-		Kind:       string(event.Kind),
-		RunID:      event.RunID,
-		TurnID:     event.TurnID,
-		ChainDepth: event.ChainDepth,
-		Attempt:    event.Attempt,
-		Payload:    payload,
-		Truncated:  payloadTruncated,
-		Excerpt:    routerEventBriefExcerpt(event.PayloadJSON),
+		ID:               event.ID,
+		Kind:             string(event.Kind),
+		RunID:            event.RunID,
+		TurnID:           event.TurnID,
+		ChainDepth:       event.ChainDepth,
+		Attempt:          event.Attempt,
+		Payload:          payload,
+		Truncated:        payloadTruncated,
+		Excerpt:          routerEventBriefExcerpt(event.PayloadJSON),
+		ExcerptTruncated: routerEventBriefExcerptTruncated(event.PayloadJSON),
 	}
 	brief.Trigger.Ref = event.ID
 	attachRouterEventUserMessage(ctx, store, brief, event.UserActivityID)

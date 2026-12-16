@@ -119,10 +119,14 @@ func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID strin
 	turnErr := s.sessionTurnError(rootID, sessionKey)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	excerpt := pending.TurnExcerpt
+	if strings.TrimSpace(excerpt) == "" {
+		excerpt = pending.Summary
+	}
 	inserted, err := svc.SettleSessionTurn(ctx, rootID, kanban.TurnSettledInput{
 		SessionKey: sessionKey,
 		TurnID:     turnID,
-		Excerpt:    pending.Summary,
+		Excerpt:    excerpt,
 		ToolCalls:  pending.ToolCalls,
 		Failed:     turnErr != "",
 		Error:      turnErr,

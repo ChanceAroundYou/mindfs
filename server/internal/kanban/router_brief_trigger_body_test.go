@@ -8,10 +8,10 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// 触发这一轮的留言是 Router 唯一的决策输入；`routerBriefActivityExcerpt`（500
-// 字节）只是「最近活动」的摘录上限，套到 Trigger 上会把需求砍成半句话。实测一条
-// 574 字节的需求被截在 189 个字符（"…5. 移动端下…"），Router 于是去问用户第 5 条
-// 要什么——用户明明已经写完了。
+// 触发这一轮的留言是 Router 唯一的决策输入；`routerBriefActivityExcerptRunes`
+// 只是「最近活动」的摘录上限，套到 Trigger 上会把需求砍成半句话。实测一条
+// 574 字节的需求曾被 500 字节上限截在 189 个字符（"…5. 移动端下…"），Router
+// 于是去问用户第 5 条要什么——用户明明已经写完了。
 func TestSituationBrief_TriggerUserMessageIsNotCutAtActivityExcerpt(t *testing.T) {
 	ctx := context.Background()
 	store, task, activityID := newBriefStoreWithUserMessage(t, strings.Repeat("需", 240)) // 720 字节
@@ -28,11 +28,11 @@ func TestSituationBrief_TriggerUserMessageIsNotCutAtActivityExcerpt(t *testing.T
 	}
 }
 
-// 最近活动的摘录仍按 500 字节压：同一段正文在列表里只作背景，不能因为
-// Trigger 放宽就整段搬两遍。
+// 最近活动的摘录按字符数（不是 UTF-8 字节）放宽到 2000 字，但仍设上限：
+// 同一段正文在列表里只作背景，不能让一条超长粘贴撑破 24 KiB 的 brief 预算。
 func TestSituationBrief_RecentActivityExcerptStaysCapped(t *testing.T) {
 	ctx := context.Background()
-	store, task, activityID := newBriefStoreWithUserMessage(t, strings.Repeat("需", 240))
+	store, task, activityID := newBriefStoreWithUserMessage(t, strings.Repeat("需", routerBriefActivityExcerptRunes+50))
 
 	brief, err := buildSituationBrief(ctx, store, nil, RouterConfig{}, task, RouterTriggerUserMessage, activityID)
 	if err != nil {
@@ -42,8 +42,8 @@ func TestSituationBrief_RecentActivityExcerptStaysCapped(t *testing.T) {
 		t.Fatal("recent activities missing")
 	}
 	excerpt := brief.RecentActivities[len(brief.RecentActivities)-1].BodyExcerpt
-	if len(excerpt) > routerBriefActivityExcerpt+3 {
-		t.Fatalf("excerpt len=%d, want it capped near %d", len(excerpt), routerBriefActivityExcerpt)
+	if n := len([]rune(excerpt)); n != routerBriefActivityExcerptRunes || !strings.HasSuffix(excerpt, "…") {
+		t.Fatalf("excerpt runes=%d suffix=%q, want %d runes with ellipsis", n, excerpt[max(0, len(excerpt)-3):], routerBriefActivityExcerptRunes)
 	}
 }
 

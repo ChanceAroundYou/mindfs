@@ -30,8 +30,11 @@ type readSessionPayload struct {
 	SessionKey string `json:"session_key"`
 	TextBlocks int    `json:"text_blocks"`
 	Blocks     []struct {
-		Offset int    `json:"offset"`
-		Text   string `json:"text"`
+		Offset         int    `json:"offset"`
+		Text           string `json:"text"`
+		Truncated      bool   `json:"truncated"`
+		TotalChars     int    `json:"total_chars"`
+		NextCharOffset int    `json:"next_char_offset"`
 	} `json:"blocks"`
 }
 
@@ -180,4 +183,46 @@ func TestRouterReadSessionTruncatesHugeBlock(t *testing.T) {
 	if !strings.HasSuffix(got, "…") {
 		t.Fatalf("截断要留标记，got tail %q", got[max(0, len(got)-8):])
 	}
+}
+
+// 超长单块必须能通过 char_offset 完整读完，而不是永远只能看到前 8000 字节。
+func TestRouterReadSessionCharOffsetContinuesLongBlock(t *testing.T) {
+	_, env, reader := readSessionEnv(t)
+	full := strings.Repeat("长文本内容", 1200) + "【结尾】"
+	reader.blocks["sess-node"] = []RouterTranscriptBlock{{Type: "text", Text: full}}
+
+	var rebuilt strings.Builder
+	next := 0
+	for pages := 0; pages < 20; pages++ {
+		payload, err := callReadSession(t, env, map[string]any{"offset": 0, "limit": 2, "char_offset": next})
+		if err != nil {
+			t.Fatalf("read session char_offset=%d: %v", next, err)
+		}
+		if len(payload.Blocks) != 1 {
+			t.Fatalf("续读同一块时只应返回一块，got %d", len(payload.Blocks))
+		}
+		block := payload.Blocks[0]
+		if block.TotalChars != len([]rune(full)) {
+			t.Fatalf("total_chars = %d, want %d", block.TotalChars, len([]rune(full)))
+		}
+		text := block.Text
+		if block.Truncated {
+			if !strings.HasSuffix(text, "…") {
+				t.Fatalf("截断页应以 … 结尾，got tail %q", text[max(0, len(text)-8):])
+			}
+			text = strings.TrimSuffix(text, "…")
+		}
+		rebuilt.WriteString(text)
+		if !block.Truncated {
+			if rebuilt.String() != full {
+				t.Fatalf("续读拼回后与原文不一致：len=%d want=%d", len([]rune(rebuilt.String())), len([]rune(full)))
+			}
+			return
+		}
+		if block.NextCharOffset <= next {
+			t.Fatalf("next_char_offset=%d 未前进（当前 %d）", block.NextCharOffset, next)
+		}
+		next = block.NextCharOffset
+	}
+	t.Fatal("char_offset 续读 20 页仍未读完")
 }

@@ -6,15 +6,12 @@ import (
 	"testing"
 )
 
-// S6：事件摘录改成「头 500 + 尾 500」。结论段几乎总在开头、待办与未验证常在
-// 结尾 —— 只取尾部会把开头那段结论整个丢掉，旧 400 字窗口丢掉的是待拍板事项
-// （#68），改成只取尾部又把开头的结论丢了。
-func TestTurnSettledExcerptKeepsHeadAndTail(t *testing.T) {
+// 超出结算上限时只在末尾截断（不再挖掉中段、插「中间省略 N 字」），
+// 并明确置 excerpt_truncated，Router 可据此用 router_read_session 读全文。
+func TestTurnSettledExcerptTruncatesAtEndWhenOverLimit(t *testing.T) {
 	ctx := context.Background()
 	f := newTurnSettledFixture(t, "task-excerpt-head-tail", "sess-head-tail")
-	head := "【结论】改了 router 的三个入口"
-	tail := "【下一步】等用户重启后再看一轮"
-	excerpt := head + strings.Repeat("过程记录。", 300) + tail
+	excerpt := "【开头】结论写在这里" + strings.Repeat("过程记录。", routerSettlementExcerptRunes) + "【结尾】"
 	in := TurnSettledInput{SessionKey: "sess-head-tail", TurnID: "turn-head-tail", Excerpt: excerpt}
 	if _, err := f.svc.SettleSessionTurn(ctx, f.rootID, in); err != nil {
 		t.Fatalf("SettleSessionTurn: %v", err)
@@ -27,19 +24,19 @@ func TestTurnSettledExcerptKeepsHeadAndTail(t *testing.T) {
 	if err := attachRouterEventBrief(ctx, f.store, brief, events[0]); err != nil {
 		t.Fatalf("attachRouterEventBrief: %v", err)
 	}
-	if !strings.Contains(brief.Event.Excerpt, head) {
-		t.Fatalf("brief 丢了开头结论：\n%s", brief.Event.Excerpt)
+	if strings.Contains(brief.Event.Excerpt, "中间省略") {
+		t.Fatalf("brief 不应再有中间省略标记：\n%s", brief.Event.Excerpt)
 	}
-	if !strings.Contains(brief.Event.Excerpt, tail) {
-		t.Fatalf("brief 丢了结尾下一步：\n%s", brief.Event.Excerpt)
+	if !strings.HasPrefix(brief.Event.Excerpt, "【开头】结论写在这里") {
+		t.Fatalf("头部结论被截掉：%q", brief.Event.Excerpt[:min(len(brief.Event.Excerpt), 40)])
 	}
-	// 中间省略标记必须出现：两段否则会被当成连续文本，Router 会把省略处读成
-	// 「这里就是这么写的」。标记里还要写清省掉多少字。
-	if !strings.Contains(brief.Event.Excerpt, "中间省略") {
-		t.Fatalf("brief 缺少中间省略标记：\n%s", brief.Event.Excerpt)
+	if !strings.HasSuffix(brief.Event.Excerpt, "…") {
+		t.Fatalf("超限截断应留尾部标记，尾段：%q", brief.Event.Excerpt[max(0, len(brief.Event.Excerpt)-20):])
 	}
-	if n := len([]rune(brief.Event.Excerpt)); n > routerSettlementExcerptRunes+40 {
-		t.Fatalf("excerpt keeps %d runes, want <= %d（含省略说明）",
-			n, routerSettlementExcerptRunes+40)
+	if n := len([]rune(brief.Event.Excerpt)); n > routerSettlementExcerptRunes {
+		t.Fatalf("excerpt keeps %d runes, want <= %d", n, routerSettlementExcerptRunes)
+	}
+	if !brief.Event.ExcerptTruncated {
+		t.Fatal("excerpt_truncated 应为 true")
 	}
 }
