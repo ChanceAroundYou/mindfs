@@ -263,6 +263,9 @@ func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, ta
 	// 复核说没做完：任务不能继续显示「进行中」。停在 waiting_user 让人看得见，
 	// Router 仍可以在这个状态上继续补做（waiting_user 不算活动执行）。
 	s.parkForUser(ctx, store, task)
+	// 验收项文案必须跟着结论走。否则用户看到的还是「等待独立复核结论」，
+	// 而复核其实已经判了 fail —— 同一句话既像还在处理、又像永久卡死。
+	report = markAcceptanceVerdict(report, label, findings)
 	return s.blockCompletion(ctx, store, task, run, report, decision)
 }
 

@@ -24912,3 +24912,17 @@ groups:
     anchors:
       - "server/internal/kanban/workflow_completion_paths.go:completionResolvePath"
       - "server/internal/kanban/workflow_completion_paths.go:completionWorkspaceRoots"
+
+  - id: G-WTF
+    title: "复核结论回来就改验收项文案，不再一直显示「等待独立复核结论」"
+    kind: fix
+    symptom: "任务被「这一轮还不能收尾」挡住时，条目写「等待独立复核结论」，而独立复核其实早已判了 fail。同一句话既像还在处理、又像永久卡死，用户无法判断该做什么 —— 本机 live 库 20 条阻塞报告里这类项 34 条，超过其余全部之和。"
+    why: "evidence_class=independent_verification 在求值时无条件先置为不通过、文案写「等待独立复核结论」，只有复核返回恰好 pass 才翻成通过。这个文案只在「复核还没回来」时成立。`blockVerifierVerdict` 把结论写进了独立的活动行，却没改验收项文案，于是用户与 Router 都读到一个假状态。结论回来必须把 label 与 findings 写回条目 —— 否则「复核判了 fail」被叙述成「还在等」，Router 也无从判断该补做还是该停。丢这一条，阻塞提示会重新变成误导。"
+    files:
+      - server/internal/kanban/workflow_acceptance.go          # markAcceptanceVerdict
+      - server/internal/kanban/service_completion_verifier_turn.go  # 阻塞前改文案
+    tests:
+      - server/internal/kanban/workflow_acceptance_verdict_test.go  # fail 改写文案且不带 findings 也改写；已通过项不被改写
+    anchors:
+      - "server/internal/kanban/workflow_acceptance.go:markAcceptanceVerdict"
+      - "server/internal/kanban/service_completion_verifier_turn.go:report = markAcceptanceVerdict(report, label, findings)"

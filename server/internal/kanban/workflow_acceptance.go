@@ -214,6 +214,32 @@ func appendAcceptanceItems(report CompletionReport, items []CompletionItemStatus
 	return report
 }
 
+// markAcceptanceVerdict 把复核结论写回验收项文案。
+//
+// evidence_class=independent_verification 在求值时无条件先置为不通过、文案写
+// 「等待独立复核结论」—— 那只在「复核还没回来」时成立。复核回来判了 fail，
+// 用户看到的仍是「等待」，于是同一个提示既像还在处理、又像永久卡死；这是
+// 「莫名其妙拦住」里数量最多的一类（本机 live 库 20 条阻塞报告里 34 项，
+// 超过其余全部之和）。结论回来就必须改文案。
+func markAcceptanceVerdict(report CompletionReport, label string, findings []string) CompletionReport {
+	if !report.AcceptanceNeedsVerification {
+		return report
+	}
+	detail := "独立复核判定" + label
+	if len(findings) > 0 {
+		detail += "：" + strings.Join(findings, "；")
+	}
+	for i := range report.Items {
+		item := &report.Items[i]
+		if item.Source != "acceptance" || item.EvidenceClass != string(AcceptanceIndependentVerification) {
+			continue
+		}
+		item.Pass = false
+		item.Detail = detail
+	}
+	return report
+}
+
 // markAcceptanceVerified 在独立复核给出 pass 之后把 waiting 的验收项改成通过。
 // evidence_class=independent_verification 的语义就是「以复核结论为准」。
 func markAcceptanceVerified(report CompletionReport) CompletionReport {
