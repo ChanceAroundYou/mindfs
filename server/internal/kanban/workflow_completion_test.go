@@ -173,8 +173,11 @@ func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
 }
 
 // 没声明完成契约的工作流不再 fail-closed：用结构证据合成隐式契约
-// （所有节点终态 + agent 节点 done 且非 unverified）。只有真的做不完才失败；
-// 结果没落定（unknown）或未验证（unverified）只要求人确认，不判失败。
+// （所有节点终态 + agent 节点 done 且非 unverified）。
+//
+// 结果没落定（unknown）、未验证（unverified）、被中止都算缺口 —— 此前它们只标
+// needs_user 等人确认，而确认动作没有生产入口，任务只能一轮轮 park。2026-12-17
+// 砍掉那一档：缺口照常不通过，文案指名 Router 能执行的动词。
 func TestEvaluateCompletionImplicitContract(t *testing.T) {
 	t.Run("all agent nodes done passes without a declared contract", func(t *testing.T) {
 		f := newCompletionFixture(t, nil)
@@ -191,30 +194,29 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 		}
 	})
 
-	t.Run("an unverified done asks the user instead of failing", func(t *testing.T) {
+	t.Run("an unverified done is a gap naming the settling verb", func(t *testing.T) {
 		f := newCompletionFixture(t, nil)
 		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
 		report := f.evaluate(t)
 		if report.Passed {
 			t.Fatalf("report = %+v, an unverified claim is not completion", report)
 		}
-		if !report.NeedsUser {
-			t.Fatalf("report = %+v, unverified evidence must ask the user", report)
+		item := completionItem(t, report, "node:build")
+		if item.Pass {
+			t.Fatalf("item = %+v, unverified evidence must not pass", item)
 		}
-		for _, item := range report.Items {
-			if !item.Pass && !item.NeedsUser {
-				t.Fatalf("item = %+v, no item may hard-fail when only verification is missing", item)
-			}
+		if !strings.Contains(item.Detail, "router_set_node_status") {
+			t.Fatalf("detail = %q, want the verb Router can act on", item.Detail)
 		}
 	})
 
-	t.Run("unknown or cancelled nodes ask the user instead of failing", func(t *testing.T) {
+	t.Run("unknown or cancelled nodes are gaps, not silent passes", func(t *testing.T) {
 		for _, status := range []string{NodeRunUnknown, NodeRunCancelled} {
 			f := newCompletionFixture(t, nil)
 			f.addAttempt(t, "build", status, nil, "")
 			report := f.evaluate(t)
-			if report.Passed || !report.NeedsUser {
-				t.Fatalf("status %s: report = %+v, want NeedsUser", status, report)
+			if report.Passed {
+				t.Fatalf("status %s: report = %+v, want a gap", status, report)
 			}
 		}
 	})
@@ -223,8 +225,8 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 		f := newCompletionFixture(t, nil)
 		f.addAttempt(t, "build", NodeRunFail, nil, "")
 		report := f.evaluate(t)
-		if report.Passed || report.NeedsUser {
-			t.Fatalf("report = %+v, a failed node must not be softened into needs_you", report)
+		if report.Passed {
+			t.Fatalf("report = %+v, a failed node must not pass", report)
 		}
 	})
 

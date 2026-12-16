@@ -14,8 +14,8 @@ import (
 const (
 	CompletionStatusCompleted = "completed"
 	CompletionStatusBlocked   = "blocked"
-	// CompletionStatusNeedsYou 表示证据没有硬缺口，但机器判不了：必须由人
-	// 确认（未验证的 done、结果没落定、人工门待批）。它不是失败，不进补做。
+	// CompletionStatusNeedsYou 是存量值：2026-12-17 之前「只能由人确认」的缺口停在这一档。
+	// 那一环已砍（见 G-WTH），新记录不会再写它；live 库里还有 1 行，界面保留文案。
 	CompletionStatusNeedsYou = "needs_you"
 )
 
