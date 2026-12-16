@@ -186,6 +186,26 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
+	// Execute workflow runs DDL before Worker DDL (Worker references workflow_node_runs)
+	if _, err := s.db.Exec(schemaWorkflowRunsDDL); err != nil {
+		return err
+	}
+	// G-WTB: Worker lifecycle tables (must be after workflow_nodes exists)
+	if _, err := s.db.Exec(schemaWorkflowWorkersDDL); err != nil {
+		return err
+	}
+	// G-WSZ: Park table for waiting_user recovery
+	if _, err := s.db.Exec(schemaWorkflowNodeParksDDL); err != nil {
+		return err
+	}
+	// G-WSZ: Backoff state for probe/reconcile loops
+	if _, err := s.db.Exec(schemaProbeBackoffStateDDL); err != nil {
+		return err
+	}
+	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics
+	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		return err
+	}
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN create_worktree INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
 	}
@@ -376,3 +396,4 @@ func (s *TaskStore) backfillTaskNumbers() error {
 	}
 	return tx.Commit()
 }
+

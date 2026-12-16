@@ -70,6 +70,35 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 		return NodeRun{}, false, fmt.Errorf("%w: %d node run(s) are still running", ErrWorkflowNodeAnswerNotActionable, running)
 	}
 
+	// G-WTB: Check if there's an active Worker for this node
+	// If Worker is alive (status running/idle), reuse it instead of creating new attempt
+	worker, err := store.GetActiveWorker(ctx, task.ID, original.NodeID)
+	if err != nil {
+		return NodeRun{}, false, err
+	}
+
+	if worker != nil && worker.Status == "running" {
+		// Worker is alive - send answer as queue message and wake Worker
+		_, err := store.EnqueueWorkerMessage(ctx, worker.ID, task.ID, body, "interrupt")
+		if err != nil {
+			return NodeRun{}, false, err
+		}
+
+		// Update park record if exists
+		if park, _ := store.GetNodePark(ctx, original.ID); park != nil {
+			store.MarkNodeParkAnswered(ctx, original.ID, body)
+		}
+
+		// Wake the Worker to consume the message
+		if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "answer"); err != nil {
+			return NodeRun{}, false, err
+		}
+
+		// Return original node run (no new attempt created)
+		return original, false, nil
+	}
+
+	// Worker is not alive or doesn't exist - create new attempt with new Worker
 	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, run, original, body, activityID)
 	if err != nil {
 		return NodeRun{}, false, err
