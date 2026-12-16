@@ -99,9 +99,12 @@ func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskSto
 
 // supervisionEvidenceFailedNodes 把「还值得补做」的缺口翻成节点状态。
 //
-// 只有最新 attempt 停在 fail/unknown/waiting_user 的节点才进这个列表：重试
+// 只有最新顶层 attempt 停在 fail/unknown/waiting_user 的节点才进这个列表：重试
 // 路径不接受 success / cancelled，把它们列出来只会让模型调一个必然失败的
 // 工具。其余缺口（文件不存在、gate 未批、节点根本没跑）交给 notify_user。
+//
+// 只认顶层行（LoopPath 为空）与证据侧同一口径：router_retry_node 只接受顶层行
+// （见 latestTopLevelRow），把 Loop 行列进来会让模型拿到一个必然应用失败的动作。
 func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *WorkflowRun, report CompletionReport) []SupervisionNodeState {
 	if store == nil || run == nil {
 		return nil
@@ -112,6 +115,9 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 	}
 	latest := map[string]NodeRun{}
 	for _, nr := range nodeRuns {
+		if strings.TrimSpace(nr.LoopPath) != "" {
+			continue
+		}
 		if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
 			latest[nr.NodeID] = nr
 		}

@@ -170,7 +170,7 @@ func TestBriefOffersSetNodeStatusOnlyForResolvableStatuses(t *testing.T) {
 		NodeRunSuccess: false, NodeRunRunning: false}
 	for status, expects := range want {
 		found := false
-		for _, a := range briefNodeActions(node, status) {
+		for _, a := range briefNodeActions(node, status, false) {
 			if a == "set_node_status" {
 				found = true
 			}

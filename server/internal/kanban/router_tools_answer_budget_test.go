@@ -94,13 +94,13 @@ func TestUnknownAndCancelledNodesOfferRestoreNode(t *testing.T) {
 		NodeRunSuccess:   false,
 	} {
 		found := false
-		for _, a := range briefNodeActions(node, status) {
+		for _, a := range briefNodeActions(node, status, false) {
 			if a == "restore_node" {
 				found = true
 			}
 		}
 		if found != want {
-			t.Fatalf("status %s: restore_node offered=%v, want %v (actions=%v)", status, found, want, briefNodeActions(node, status))
+			t.Fatalf("status %s: restore_node offered=%v, want %v (actions=%v)", status, found, want, briefNodeActions(node, status, false))
 		}
 	}
 }

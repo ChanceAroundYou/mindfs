@@ -58,19 +58,18 @@ func (s *Service) applyCompleteTask(ctx context.Context, store *TaskStore, task 
 	if err != nil {
 		return err
 	}
-	// 没有契约时，机检答不了「事情真的做完了吗」：工作流交给独立复核回合看过
-	// 工作区再判（Task 7），直连任务没有工作区可看，但同样不能拿「对话收尾了」
-	// 当完成证据 —— 它也总是走复核（spec §6.4.2）。有契约且不成立是硬证据，
-	// 复核不能推翻，直接驳回。
-	if completionNeedsVerifier(run, report) || (run == nil && !report.Contract) {
+	// 机检说了算：机检通过就收尾，独立复核只在机检答不了的时候兜底。
+	//
+	// 此前直连任务（run==nil、没有契约）无条件走复核，机检三项全过也照走。那
+	// 是「莫名其妙拦住收尾」最大的单点来源：用户只让 Claude 改一行代码，收尾要
+	// 多等一个只读会话几分钟，复核还会因为读不到足够上下文判 fail 把任务拦下来。
+	// 复核因此改成兜底而不是例行关口 —— 机检答不了（有契约但项不通过、或没有
+	// 契约且机检项不成立）时才交复核回合看过工作区再判。有契约且不成立仍是硬
+	// 证据，复核不能推翻，直接驳回。
+	if completionNeedsVerifier(run, report) {
 		return s.beginCompletionVerification(ctx, store, task, run, report, decision, summary)
 	}
 	if !report.Passed {
-		// 只差人确认（未验证/结果没落定）的缺口不是失败：不进入补做循环，
-		// 也不写 blocked，停到 waiting_user 并留一条中性说明。
-		if report.NeedsUser {
-			return s.parkCompletionNeedsUser(ctx, store, task, run, report, decision)
-		}
 		return s.blockCompletion(ctx, store, task, run, report, decision)
 	}
 	return s.commitCompletion(ctx, store, task, run, report, summary, decision.ID)
@@ -209,96 +208,6 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 // 每拒绝一次算用掉一轮自动补做（repairs_used+1）。还有余额就落一条去重的
 // completion_blocked 事件让 Router 补做；余额用尽就写一条可见系统行、把任务
 // 停在 waiting_user，不再产生同缺口的事件 —— 补做不是无限循环。
-// ConfirmCompletion 把用户对 needs_user 完成缺口的确认落库，并返回叠加确认后
-// 的报告。只有当前报告里确实处于 needs_user 的条目才能被确认；硬失败、未知条目
-// 一律拒绝 —— 用户确认不能替代证据。内部读写失败按系统故障返回错误。
-func (s *Service) ConfirmCompletion(ctx context.Context, rootID, taskID string, itemIDs []string, note string) (CompletionReport, error) {
-	store, err := s.taskStore(rootID)
-	if err != nil {
-		return CompletionReport{}, err
-	}
-	task, err := store.GetTask(ctx, taskID)
-	if err != nil {
-		return CompletionReport{}, err
-	}
-	run, _, err := s.workflowRunForTask(ctx, store, task.ID)
-	if err != nil {
-		return CompletionReport{}, err
-	}
-	report, err := s.evaluateCompletionReport(ctx, store, task, run)
-	if err != nil {
-		return report, err
-	}
-	byID := make(map[string]CompletionItemStatus, len(report.Items))
-	for _, item := range report.Items {
-		byID[item.ID] = item
-	}
-	seen := make(map[string]bool, len(itemIDs))
-	var confirmed []string
-	for _, raw := range itemIDs {
-		id := strings.TrimSpace(raw)
-		if id == "" || seen[id] {
-			continue
-		}
-		item, ok := byID[id]
-		if !ok {
-			return report, fmt.Errorf("completion item %q not found", id)
-		}
-		if !item.NeedsUser {
-			return report, fmt.Errorf("completion item %q is not waiting for user confirmation", id)
-		}
-		seen[id] = true
-		confirmed = append(confirmed, id)
-	}
-	if len(confirmed) == 0 {
-		return report, errors.New("no completion item to confirm")
-	}
-	runID := runIDOf(run)
-	for _, id := range confirmed {
-		if err := store.UpsertCompletionConfirmation(ctx, task.ID, runID, id, strings.TrimSpace(note)); err != nil {
-			return report, err
-		}
-	}
-	return s.EvaluateCompletion(ctx, store, task, run)
-}
-
-// parkCompletionNeedsUser 处理「只差人确认」的收尾：不补做、不驳回，记
-// needs_you，留一条中性说明并把任务停回待审核（S4 三态里的中间态）。
-func (s *Service) parkCompletionNeedsUser(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
-	runID := ""
-	if run != nil {
-		runID = run.ID
-	}
-	repairsUsed := 0
-	if existing, found, err := store.GetTaskCompletion(ctx, task.ID); err != nil {
-		return err
-	} else if found {
-		if existing.DecisionID == decision.ID && existing.Status == CompletionStatusNeedsYou {
-			return nil
-		}
-		if existing.RunID == runID {
-			repairsUsed = existing.RepairsUsed
-		}
-	}
-	gaps := completionGapLines(report)
-	body := fmt.Sprintf("这一轮还差 %d 项只能由你确认的完成证据（不是失败，不会自动补做）：", len(gaps))
-	if len(gaps) > 0 {
-		body += "\n" + strings.Join(gaps, "\n")
-	}
-	s.noteCompletionSystemRow(ctx, store, task, "completion-needs-user:"+decision.ID,
-		body, decision.ID, ActivitySeverityInfo, ActivityClassNeedsYou)
-	s.parkForUser(ctx, store, task)
-	return store.UpsertTaskCompletion(ctx, TaskCompletion{
-		TaskID:      task.ID,
-		RunID:       runID,
-		Status:      CompletionStatusNeedsYou,
-		ReportJSON:  completionReportJSON(report),
-		DecisionID:  decision.ID,
-		RepairsUsed: repairsUsed,
-		UpdatedAt:   time.Now().UTC(),
-	})
-}
-
 func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
 	gaps := completionGapLines(report)
 	runID := ""

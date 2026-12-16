@@ -51,15 +51,14 @@ type CompletionItemStatus struct {
 	// NodeID 是这条证据归属的节点（只有 node_done / gate_approved 有）。补做
 	// 要拿它去定位最新 attempt，所以必须进落库的报告。
 	NodeID string `json:"node_id,omitempty"`
-	Pass   bool   `json:"pass"`
-	// UserConfirmed 表示这条 needs_user 缺口已有持久化的用户确认。
-	// 只有 NeedsUser 的条目能被确认；硬失败永远保持失败。
-	UserConfirmed     bool   `json:"user_confirmed,omitempty"`
-	UserConfirmedNote string `json:"user_confirmed_note,omitempty"`
-	// NeedsUser 表示这条证据机器判不了、只能由人确认（未验证的 done、结果没
-	// 落定、人工门待批）。它不是失败：不触发补做，也不让任务判失败。
-	NeedsUser bool   `json:"needs_user,omitempty"`
-	Detail    string `json:"detail,omitempty"`
+	Pass bool `json:"pass"`
+	// NeedsUser / UserConfirmed 已删除（2026-12-17 用户裁定砍掉「只能由人确认」
+	// 这一环节）。此前「机器判不了」的缺口（未验证的 done、结果没落定、人工门
+	// 待批）不进补做循环，只把任务停到 waiting_user 等用户确认 —— 而确认动作
+	// ConfirmCompletion 全仓没有生产调用方，于是那些任务只能一轮轮反复 park。
+	// 现在它们就是普通证据缺口：照常驳回、照常发 completion_blocked，Router
+	// 拿到事件后用 router_read_session + router_set_node_status 定论。
+	Detail string `json:"detail,omitempty"`
 	// Source / EvidenceClass 只对验收项（W1 T3）有值：Source="acceptance"，
 	// EvidenceClass 取 self_report / artifact / independent_verification。
 	Source        string `json:"source,omitempty"`
@@ -75,9 +74,6 @@ type CompletionReport struct {
 	// ContractSource 区分证据从哪来：declared（工作流声明）或 implicit（按图
 	// 结构合成）。空串是直连任务/旧报告。
 	ContractSource string `json:"contract_source,omitempty"`
-	// NeedsUser 表示报告里没有硬失败，只有必须由人确认的缺口。调用方按它
-	// 停到 waiting_user，而不是进入补做/驳回。
-	NeedsUser bool `json:"needs_user,omitempty"`
 	// AcceptanceNeedsVerification 表示还有验收项在等独立复核结论：这时就算
 	// 契约项全过，也要先起复核，不能直接收尾。
 	AcceptanceNeedsVerification bool `json:"acceptance_needs_verification,omitempty"`
@@ -132,63 +128,15 @@ func completionContractOfGraphJSON(raw string) *CompletionContract {
 	return graph.Completion
 }
 
-// EvaluateCompletion 逐条核对完成契约，并叠加已持久化的用户确认。
-// run 为 nil 时按直连任务求值。
+// EvaluateCompletion 逐条核对完成契约。run 为 nil 时按直连任务求值。
+//
+// 这里曾经叠加一层「用户确认」：机器判不了的缺口（未验证的 done、结果没落定、
+// 人工门待批）标成 needs_user，等用户确认后翻成通过。2026-12-17 用户裁定砍掉
+// 这一环节 —— 确认动作 ConfirmCompletion 全仓没有生产调用方，那些任务只能一轮
+// 轮 park 到 waiting_user。现在这些缺口就是普通证据缺口：照常驳回、照常发
+// completion_blocked，Router 拿到事件后自己读会话定论。
 func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
-	report, err := s.evaluateCompletionReport(ctx, store, task, run)
-	if err != nil {
-		return report, err
-	}
-	return s.applyCompletionConfirmations(ctx, store, task, run, report), nil
-}
-
-// applyCompletionConfirmations 把用户确认变成完成证据：只有 NeedsUser 的缺口
-// 能被确认放行，硬失败保持失败。读确认失败是系统故障，写成硬缺口，不能退回
-// 「等用户决定」。
-func (s *Service) applyCompletionConfirmations(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport) CompletionReport {
-	confirmations, err := store.ListCompletionConfirmations(ctx, task.ID, runIDOf(run))
-	if err != nil {
-		report.Items = append(report.Items, CompletionItemStatus{
-			ID:     "user-confirmations",
-			Label:  "用户确认记录",
-			Kind:   "user_confirmation",
-			Detail: "读取用户确认失败（系统故障）：" + err.Error(),
-		})
-		report.Passed, report.NeedsUser = completionItemSummary(report.Items)
-		return report
-	}
-	if len(confirmations) == 0 {
-		return report
-	}
-	confirmed := make(map[string]CompletionConfirmation, len(confirmations))
-	for _, confirmation := range confirmations {
-		confirmed[confirmation.ItemID] = confirmation
-	}
-	changed := false
-	for i := range report.Items {
-		item := &report.Items[i]
-		confirmation, ok := confirmed[item.ID]
-		if !ok {
-			continue
-		}
-		item.UserConfirmed = true
-		item.UserConfirmedNote = confirmation.Note
-		if item.Pass || !item.NeedsUser {
-			continue
-		}
-		item.Pass = true
-		item.NeedsUser = false
-		if note := strings.TrimSpace(confirmation.Note); note != "" {
-			item.Detail = "用户已确认（" + note + "）：" + item.Detail
-		} else {
-			item.Detail = "用户已确认：" + item.Detail
-		}
-		changed = true
-	}
-	if changed {
-		report.Passed, report.NeedsUser = completionItemSummary(report.Items)
-	}
-	return report
+	return s.evaluateCompletionReport(ctx, store, task, run)
 }
 
 // evaluateCompletionReport 是未叠加用户确认的原始求值。对外统一走
@@ -215,7 +163,7 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 			report.Contract = true
 			report.ContractSource = CompletionSourceImplicit
 			report.Items = evaluateImplicitContract(run, rows, rowsErr)
-			report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+			report.Passed = completionItemsPassed(report.Items)
 			items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
 			return appendAcceptanceItems(report, items, needsVerification), nil
 		}
@@ -238,7 +186,7 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 		item := evaluateCompletionRequirement(ctx, s, store, task, run, rows, rowsErr, req)
 		report.Items = append(report.Items, item)
 	}
-	report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+	report.Passed = completionItemsPassed(report.Items)
 	items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
 	return appendAcceptanceItems(report, items, needsVerification), nil
 }

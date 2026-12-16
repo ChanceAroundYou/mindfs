@@ -19,7 +19,7 @@ func TestVerifierFailRewritesWaitingAcceptanceDetail(t *testing.T) {
 			{Source: "acceptance", EvidenceClass: string(AcceptanceArtifact), Pass: true, Detail: "产物存在"},
 		},
 	}
-	out := markAcceptanceVerdict(report, "失败", []string{"row_count 对不上"})
+	out := markAcceptanceVerdict(report, verifierVerdictDetail("失败", []string{"row_count 对不上"}))
 	item := out.Items[0]
 	if item.Pass {
 		t.Fatal("a failed verdict must not pass the acceptance item")
@@ -40,7 +40,7 @@ func TestMarkAcceptanceVerdictIsNoOpWithoutPendingVerification(t *testing.T) {
 	report := CompletionReport{Items: []CompletionItemStatus{
 		{Source: "acceptance", EvidenceClass: string(AcceptanceIndependentVerification), Pass: true, Detail: "独立复核通过"},
 	}}
-	out := markAcceptanceVerdict(report, "失败", nil)
+	out := markAcceptanceVerdict(report, verifierVerdictDetail("失败", nil))
 	if !out.Items[0].Pass || out.Items[0].Detail != "独立复核通过" {
 		t.Fatalf("already-passed item was rewritten: %+v", out.Items[0])
 	}

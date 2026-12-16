@@ -138,41 +138,34 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 	}
 }
 
-// 证据只差「人确认」（unverified / 结果没落定）时，不能当失败进入补做循环：
-// 停在 waiting_user、记 needs_you，并留一条中性说明；不写 blocked。
-func TestCompleteTaskParksNeedsUserWithoutRepair(t *testing.T) {
+// unverified / 结果没落定这类缺口不再是独立的「等人确认」记录（2026-12-17 砍掉
+// ConfirmCompletion 那一档）：照常按缺口驳回，文案指名 Router 能执行的定论动词。
+// 这里没有可重试节点，所以驳回后仍会 parkForUser —— 但那是「补不了、要你介入」，
+// 不再是一条独立的 needs_you 完成记录。
+func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
 	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
-	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
 
-	decision := completionDecision(f, "dec-needs-you-implicit")
+	decision := completionDecision(f, "dec-unverified-gap")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
 		t.Fatalf("applyCompleteTask: %v", err)
 	}
 
-	task, err := f.store.GetTask(ctx, f.task.ID)
-	must(t, err, "GetTask")
-	if task.Status != StatusWaitingUser {
-		t.Fatalf("task status = %q, want waiting_user", task.Status)
-	}
 	completion, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
 	must(t, err, "GetTaskCompletion")
-	if !found || completion.Status != CompletionStatusNeedsYou {
-		t.Fatalf("completion = %+v found=%v, want needs_you", completion, found)
+	if !found || completion.Status != CompletionStatusBlocked {
+		t.Fatalf("completion = %+v found=%v, want blocked", completion, found)
 	}
 	if countTaskEvents(t, f, "completed") != 0 {
-		t.Fatal("needs_you must not finish the task")
+		t.Fatal("unverified evidence must not finish the task")
 	}
-	if rows := completionSystemRows(t, f, "completion-blocked:dec-needs-you-implicit"); len(rows) != 0 {
-		t.Fatalf("blocked rows = %d, want 0: 人确认类缺口不该走补做/驳回", len(rows))
+	if rows := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap"); len(rows) != 1 {
+		t.Fatalf("blocked rows = %d, want 1", len(rows))
 	}
-	rows := completionSystemRows(t, f, "completion-needs-user:dec-needs-you-implicit")
-	if len(rows) != 1 {
-		t.Fatalf("needs-user rows = %d, want 1", len(rows))
-	}
-	if rows[0].Severity != ActivitySeverityInfo {
-		t.Fatalf("severity = %q, want info（需要你确认不是红色失败）", rows[0].Severity)
+	blocked := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap")[0]
+	if !strings.Contains(blocked.Body, "router_set_node_status") {
+		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", blocked.Body)
 	}
 }
 
@@ -199,13 +192,16 @@ func TestCompleteTaskIdempotent(t *testing.T) {
 	}
 }
 
-// 直连任务没有契约：机检只能证明「对话收尾了」。没有可用复核时必须 fail-closed
-// 停下等人，绝不能拿机检当完成证据（复审 Critical 1 的另一半）。
+// 直连任务没有契约、**机检不通过**时：复核是唯一还能判「做完了没有」的一环，
+// 它不可用就必须 fail-closed 停下等人（复审 Critical 1 的另一半）。
+//
+// 机检全过的那一侧见 TestCompleteTaskNoRunWithMachinePassCommits：用户拍板改成
+// 「机检说了算」，独立复核从例行关口降级成兜底。
 func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	ctx := context.Background()
 	f := newDirectCompletionFixture(t)
 	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
-	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, ReplyToID: "msg-1"})
+	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusRunning, ReplyToID: "msg-1"})
 	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-direct")
@@ -216,7 +212,7 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 	task, err := f.store.GetTask(ctx, f.task.ID)
 	must(t, err, "GetTask")
 	if task.Status == StatusSuccess {
-		t.Fatal("没有复核时不能因为对话收尾就宣告任务成功")
+		t.Fatal("机检不通过、复核又不可用时不能宣告任务成功")
 	}
 	if countTaskEvents(t, f, "completed") != 0 {
 		t.Fatal("复核不可用时不得写完成事件")
@@ -229,5 +225,35 @@ func TestCompleteTaskNoRunWithoutVerifierParks(t *testing.T) {
 				len(completionSystemRows(t, f, "completion-verifier-unavailable:dec-direct")))
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestCompleteTaskNoRunWithMachinePassCommits 机检三项全过就直接收尾，不再多跑
+// 一个独立复核回合。此前直连任务无条件走复核：改一行代码也要等几分钟，复核还会
+// 因为读不到足够上下文判 fail 把任务拦下来。
+func TestCompleteTaskNoRunWithMachinePassCommits(t *testing.T) {
+	ctx := context.Background()
+	f := newDirectCompletionFixture(t)
+	f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "看下这个问题"})
+	f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已经答复了", ReplyToID: "msg-1"})
+	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
+
+	decision := completionDecision(f, "dec-direct-pass")
+	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("已经答复完了")); err != nil {
+		t.Fatalf("applyCompleteTask: %v", err)
+	}
+
+	task, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if task.Status != StatusSuccess {
+		t.Fatalf("status = %q, want success：机检通过就该收尾", task.Status)
+	}
+	if countTaskEvents(t, f, "completed") != 1 {
+		t.Fatalf("completed events = %d, want 1", countTaskEvents(t, f, "completed"))
+	}
+	record, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+	must(t, err, "GetTaskCompletion")
+	if found && record.Status == CompletionStatusVerifying {
+		t.Fatal("机检通过不该起复核回合：记录停在 verifying")
 	}
 }

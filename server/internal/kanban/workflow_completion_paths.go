@@ -16,7 +16,7 @@ import (
 // 符号链接越界把关。拆出来是因为 workflow_completion_rules.go 已经顶到 500 行硬线。
 func completionWorkspaceRoot(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, nodeID string) (string, string, error) {
 	if nodeID = strings.TrimSpace(nodeID); nodeID != "" && rowsErr == nil {
-		if latest, ok := latestTopLevelNodeRun(rows, nodeID); ok {
+		if latest, ok := completionNodeEvidenceRun(rows, nodeID); ok {
 			if path := strings.TrimSpace(latest.WorktreePath); path != "" {
 				if info, err := os.Lstat(path); err == nil && info.IsDir() {
 					return path, "节点工作树", nil
@@ -211,5 +211,89 @@ func completionGuardSymlinkEscape(roots completionRoots, full, rel string) error
 	return nil
 }
 
-// latestTopLevelNodeRun 取某个顶层节点最新 attempt 的行。Loop 内部节点的行
-// 带 LoopPath，不属于同名顶层节点的证据。
+// completionSuffixProbeLimit 是每个根里后缀探测的候选上限。只需要判断「是不是唯一」，
+// 拿到 2 条就够否掉唯一性，所以取一个很小的数。
+const completionSuffixProbeLimit = 2
+
+// completionResolveEvidence 是完成证据实际用的解析入口：先按「根 + 相对路径」逐根
+// 试（completionResolvePath），拼不出存在的文件时再按**路径后缀**在所有允许根里
+// 找唯一候选。
+//
+// 为什么需要后缀这一档：登记证据的一方（节点、Router）写的是它眼里的工作路径，
+// 而 completionResolvePath 要求的是「从根起算的完整路径」。本机 live 库里
+// task_9d109a1a27bb29e7 登记的 `preferences/store.go`、`shared/agentTypes.ts`
+// 实际在 `server/internal/preferences/store.go`、`web/src/shared/agentTypes.ts`
+// —— 文件确实存在，四个已解析根都拼不出来，于是判「产物不存在」。那是结构性
+// 假阴性，不是证据缺失。
+//
+// 只在**唯一命中**时采纳：后缀能同时匹配到两个根里的文件时不猜，交回原样让调用方
+// 报「不存在」并附上试过的根，让登记方改成完整路径重登记。唯一命中时把解析出的
+// 真实路径写进详情，事后可核对。
+func completionResolveEvidence(roots completionRoots, rel, nodeID string) (string, string, error) {
+	full, label, err := completionResolvePath(roots, rel, nodeID)
+	if err != nil {
+		return "", "", err
+	}
+	if _, statErr := os.Lstat(full); statErr == nil {
+		return full, label, nil
+	}
+	candidates, ok := completionUniqueSuffixMatch(roots, rel)
+	if !ok {
+		return full, label, nil
+	}
+	// 根标签上标出这一条是后缀命中的：详情里的「在 <source>」要让事后核对的人
+	// 看得出路径不是照登记原文拼出来的。
+	return candidates.path, candidates.label + "·后缀唯一命中", nil
+}
+
+type completionSuffixMatch struct {
+	path  string
+	label string
+}
+
+// completionUniqueSuffixMatch 用 git 的 pathspec 在每个允许根里找「以 rel 结尾」的
+// 已跟踪文件。只有一个候选时返回它；两个及以上、或一个都没有时返回 false。
+//
+// 非 git 项目、git 不可用都静默返回 false —— 后缀解析只是补假阴性的补丁，不能
+// 把「查不了」变成错误。
+func completionUniqueSuffixMatch(roots completionRoots, rel string) (completionSuffixMatch, bool) {
+	clean := filepath.Clean(strings.TrimSpace(rel))
+	if clean == "" || clean == "." || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
+		return completionSuffixMatch{}, false
+	}
+	spec := "*" + filepath.ToSlash(clean)
+	seen := map[string]bool{}
+	var found []completionSuffixMatch
+	for _, root := range roots.allowed {
+		rootPath := filepath.Clean(root.path)
+		items, err := gitview.ListTrackedMatching(context.Background(), rootPath, spec, completionSuffixProbeLimit)
+		if err != nil {
+			continue
+		}
+		for _, item := range items {
+			item = strings.TrimSpace(item)
+			if item == "" || seen[item+"\x00"+rootPath] {
+				continue
+			}
+			seen[item+"\x00"+rootPath] = true
+			found = append(found, completionSuffixMatch{
+				path:  filepath.Join(rootPath, filepath.FromSlash(item)),
+				label: root.label,
+			})
+		}
+	}
+	if len(found) != 1 {
+		return completionSuffixMatch{}, false
+	}
+	return found[0], true
+}
+
+// completionRootSummary 把试过的根写成一句可读的话，供「产物不存在」的详情附上。
+// 登记方看到它才知道自己该把路径写成什么样。
+func completionRootSummary(roots completionRoots) string {
+	parts := make([]string, 0, len(roots.allowed))
+	for _, root := range roots.allowed {
+		parts = append(parts, root.label+"="+root.path)
+	}
+	return strings.Join(parts, "，")
+}

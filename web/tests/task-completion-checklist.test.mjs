@@ -104,7 +104,7 @@ test("screenshot gaps never reach the DOM", () => {
   assert.doesNotMatch(html, /节点没有执行记录/);
 });
 
-test("all-passed says so again; needs-user stays a single tag beside the status", () => {
+test("all-passed says so again; the needs-confirmation tag is gone", () => {
   const passed = render({
     ...blocked,
     status: "completed",
@@ -114,10 +114,12 @@ test("all-passed says so again; needs-user stays a single tag beside the status"
   assert.ok(passed.includes(translateNow("task.completion.allPassed")), "全通过时仍要有一句明确的结论");
   assert.doesNotMatch(passed, /构建通过/, "全通过时不列条目");
 
+  // 「只能由人确认」那一档已从完成门砍掉（2026-12-17）：后端不再给 needs_user，
+  // 界面也不再画「待确认」标签 —— 那个标签正是「莫名其妙拦住」里看不懂的一环。
   const needsUser = render({ ...blocked, status: "needs_you", needs_user: true });
-  assert.match(needsUser, /data-testid="task-completion-needs-user"/, "「待你确认」信号必须保留");
-  assert.ok(needsUser.includes(translateNow("task.completion.needsUser")));
-  assert.ok(!render(blocked).includes("task-completion-needs-user"), "没有待确认项时不画标签");
+  assert.ok(!needsUser.includes("task-completion-needs-user"), "条目级待确认标签已删");
+  assert.ok(needsUser.includes(translateNow("task.completion.status.needsYou")),
+    "存量 needs_you 记录仍显示状态文案");
 });
 
 test("the entry stays collapsed until the capsule is opened, and only exists with a record", () => {

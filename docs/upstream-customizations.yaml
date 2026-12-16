@@ -11457,7 +11457,7 @@ groups:
       - 'server/internal/kanban/workflow_completion.go:func (s *Service) EvaluateCompletion('
       - 'server/internal/kanban/workflow_completion.go:func completionMaxRepairs('
       - 'server/internal/kanban/workflow_completion_rules.go:func evaluateCompletionRequirement('
-      - 'server/internal/kanban/workflow_completion_rules.go:func latestTopLevelNodeRun('
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionNodeEvidenceRun('
       - 'server/internal/kanban/workflow_completion_paths.go:func completionResolvePath('
       - 'server/internal/kanban/workflow_completion_paths.go:func completionGuardSymlinkEscape('
       - 'server/internal/kanban/task_store_workflow_runs.go:completionContractOfGraphJSON(persistedGraph)'
@@ -11501,7 +11501,7 @@ groups:
       - 'server/internal/kanban/router_supervision_actions.go:if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {'
       - 'server/internal/kanban/router_coordinate_turn.go:skipReason, budgetErr := eventTurnBudgetSkip('
       - 'server/internal/kanban/service_completion.go:return s.emitCompletionBlockedEvent('
-      - 'server/internal/kanban/service_completion.go:if completionNeedsVerifier(run, report) || (run == nil && !report.Contract) {'
+      - 'server/internal/kanban/service_completion.go:if completionNeedsVerifier(run, report) {'
       - 'server/internal/kanban/service_completion.go:func (s *Service) completionDecisionRun('
       - 'server/internal/kanban/service_completion_verifier_turn.go:func parseVerifierVerdict('
       - 'server/internal/kanban/service_completion_verifier_turn.go:func completionNeedsVerifier('
@@ -12491,7 +12491,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:type RouterBriefNode struct {'
       - 'server/internal/kanban/router_brief.go:const briefNodeCardLimit = 16'
       - 'server/internal/kanban/router_brief_views.go:func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, int) {'
-      - 'server/internal/kanban/router_brief_views.go:func briefNodeActions(node WorkflowNode, status string) []string {'
+      - 'server/internal/kanban/router_brief_node_actions.go:func briefNodeActions(node WorkflowNode, status string, unverified bool) []string {'
       - 'server/internal/kanban/router_brief_views.go:func graphNodeModel(node WorkflowNode) string {'
       - 'server/internal/kanban/router_brief.go:Nodes              []RouterBriefNode `json:"nodes,omitempty"`'
       - 'server/internal/kanban/router_brief_cap.go:func trimRouterBriefNodeCards(brief *SituationBrief) bool {'
@@ -20547,11 +20547,11 @@ groups:
       - 'server/internal/kanban/completion_store.go:CompletionStatusNeedsYou = "needs_you"'
       - 'server/internal/kanban/workflow_completion.go:CompletionSourceImplicit = "implicit"'
       - 'server/internal/kanban/workflow_completion_rules.go:func evaluateImplicitContract'
-      - 'server/internal/kanban/workflow_completion_rules.go:item.NeedsUser = true'
-      - 'server/internal/kanban/service_completion.go:func (s *Service) parkCompletionNeedsUser'
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionItemsPassed('
+      - 'server/internal/kanban/service_completion.go:func (s *Service) blockCompletion('
       - 'server/internal/kanban/service_completion_status.go:ContractSource  string'
       - 'web/src/components/task/taskCompletionModel.ts:case "needs_you":'
-      - 'web/src/components/task/TaskCompletionChecklist.tsx:data-testid="task-completion-needs-user"'
+      - 'web/src/components/task/TaskCompletionChecklist.tsx:completionStatusKey(completion.status)'
 
   - id: G-UV
     title: "提醒按可见层级分流：needs_you 出卡片，diagnostic 折叠，progress 静默"
@@ -23547,22 +23547,20 @@ groups:
       - 'server/internal/api/usecase/session_model_validation.go:func claudeLongContextNotAllowed(model string) bool {'
       - 'server/internal/api/usecase/session_model_validation_test.go:func TestClaudeModelValidationAgreesWithDispatchManifest(t *testing.T) {'
   - id: G-YG
-    title: "完成证据可观测性：进度摘要、用户确认与终态摘要"
+    title: "完成证据可观测性：进度摘要与终态摘要（用户确认那一环已砍）"
     kind: fix
     symptom: >-
       Router 的 read_session 只回 blocks，分不清「会话没有活跃」与「有工具调用但没正文」，
       容易把「在推进」误判成「没进展」；复核超时/不可用被写成「需要你确认是否真的完成了」，
-      把系统故障投影成用户决策；任务进入终态后卡片仍显示上一轮的「等你决定」摘要；
-      只能由人判断的完成缺口没有持久化确认入口，重启后确认记录或缺口状态会丢失。
+      把系统故障投影成用户决策；任务进入终态后卡片仍显示上一轮的「等你决定」摘要。
     why: >-
       progress 摘要必须包含已完成的工具调用数与最后输出时间，回放读取失败要显式报错，
       否则故障会伪装成「没有进展」。user_confirmed 证据类在登记后必须一直算 needs_user，
-      直到 task_completion_confirmations 里有持久化确认；完成报告与完成状态视图都要叠加确认，
-      且硬失败（fail）不能被确认放行。任务进入终态时必须刷新 ResultSummary，
+      本组原还含「只能由人确认」的完成证据（user_confirmed + task_completion_confirmations）：
+      2026-12-17 整环砍掉 —— 确认动作没有生产调用方，登记了只能一轮轮 park，见 G-WTH。任务进入终态时必须刷新 ResultSummary，
       复核系统故障的文案必须说明是系统故障。合上游丢失这些，会让系统故障再次被当成用户决策。
     files:
       - docs/archive/plans/2026-12-11-evidence-observability.md
-      - server/internal/kanban/completion_confirmation_store.go
       - server/internal/kanban/router_read_session.go
       - server/internal/kanban/router_service.go
       - server/internal/kanban/router_tools_specs.go
@@ -23575,14 +23573,10 @@ groups:
       - server/internal/kanban/workflow_acceptance.go
       - server/internal/kanban/workflow_completion.go
     tests:
-      - server/internal/kanban/completion_confirmation_test.go
       - server/internal/kanban/router_progress_observability_test.go
       - server/internal/kanban/service_terminal_summary_test.go
     anchors:
       - 'server/internal/kanban/router_read_session.go:func (e *routerToolEnv) sessionProgress(ctx context.Context, sessionKey string) routerSessionProgress {'
-      - 'server/internal/kanban/completion_confirmation_store.go:func (s *TaskStore) UpsertCompletionConfirmation(ctx context.Context, taskID, runID, itemID, note string) error {'
-      - 'server/internal/kanban/service_completion.go:func (s *Service) ConfirmCompletion(ctx context.Context, rootID, taskID string, itemIDs []string, note string) (CompletionReport, error) {'
-      - 'server/internal/kanban/workflow_completion.go:func (s *Service) applyCompletionConfirmations(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport) CompletionReport {'
       - 'server/internal/kanban/service_state_moves.go:func terminalResultSummary(status, reason, existing string) string {'
   - id: G-YK
     title: "收尾失败通知改走 toast、移除 TaskSessionErrorDialog、worktree 收尾去确认"
@@ -24929,7 +24923,7 @@ groups:
       - server/internal/kanban/workflow_acceptance_verdict_test.go  # fail 改写文案且不带 findings 也改写；已通过项不被改写
     anchors:
       - "server/internal/kanban/workflow_acceptance.go:markAcceptanceVerdict"
-      - "server/internal/kanban/service_completion_verifier_turn.go:report = markAcceptanceVerdict(report, label, findings)"
+      - "server/internal/kanban/service_completion_verifier_turn.go:report = markAcceptanceVerdict(report, body)"
 
   - id: G-WTG
     title: "Router 对下属 worker 节点的两档处置权：只打断回合、把自己的话送进节点会话"
@@ -24973,5 +24967,109 @@ groups:
       - "server/internal/kanban/activity_route_send_interrupt.go:applyRouteSendToNode"
       - "server/internal/kanban/activity_service_ports.go:ActivityNodeInterrupter"
       - "server/internal/kanban/service_turn_settled.go:case RouterActionSendToNode, RouterActionInterruptNode:"
-      - "server/internal/kanban/router_brief_views.go:interrupt_node"
+      - "server/internal/kanban/router_brief_node_actions.go:interrupt_node"
       - "server/internal/kanban/router_read_session.go:func (e *routerToolEnv) nodeReadSessionKey"
+  - id: G-WTH
+    title: "收尾不再停在「只能由人确认」：缺口一律指名 Router 能执行的动词"
+    kind: fix
+    symptom: "任务反复停在「这一轮还不能收尾」，而给出的动作只有一个「等你确认」。用户看到的是一个看不懂也做不了的拦住：本机 live 库里 task_completion_confirmations 一行都没有，task_6a31bed8e6a0fa05 烧了 4 轮、repairs_used 到 3，最后把任务丢回用户。"
+    why: "完成契约有一档 NeedsUser（节点自称 done 但结论没核对过、结果没落定 unknown、被中止）：它不判失败，而是把任务停到 waiting_user 等 ConfirmCompletion 放行。那个动作全仓没有生产调用方 —— 只有单测在调，http_routes.go 只注册了 GET /api/tasks/{id}/completion，没有任何写入路径。于是这一档是死胡同：缺口既不算失败（不进补做），又永远等不到确认。2026-12-17 用户裁定直接砍掉这一环节：缺口就是普通缺口，照常驳回并发 completion_blocked，而驳回文案必须写出 Router 能执行的动词（读会话 + router_set_node_status 定论 / router_retry_node 补做），否则它只会再问一次用户。配套给 Router 一条真出路：观测里单开 unverified_nodes（节点跑成功了但结论没核对过），router_set_node_status 认它当定论目标，落库时清掉 unverified 而不重写节点产出 —— 走 SetWorkflowNodeRunStatus 会把 output_json 整体换成 payload，把节点干了什么冲掉，证据反而丢了。丢这一条，「莫名其妙拦住」照旧。"
+    files:
+      - server/internal/kanban/workflow_completion.go            # 条目与报告去掉 NeedsUser
+      - server/internal/kanban/workflow_completion_rules.go      # 三档缺口改成指名动词
+      - server/internal/kanban/service_completion.go             # 删 parkCompletionNeedsUser / ConfirmCompletion
+      - server/internal/kanban/service_completion_status.go      # 视图不再给 needs_user
+      - server/internal/kanban/workflow_acceptance.go            # user_confirmed 证据类砍掉，登记即拒
+      - server/internal/kanban/router_supervision.go             # unverified_nodes 单独成类
+      - server/internal/kanban/router_tools_node_status.go       # set_node_status 认 unverified 节点
+      - server/internal/kanban/workflow_node_status_set.go       # 核对清标记，不改状态不冲产出
+      - server/internal/kanban/task_store_workflow_runtime.go    # ConfirmWorkflowNodeRunVerified
+      - server/internal/kanban/task_store_workflow_events.go     # WorkflowEventNodeVerified
+      - server/internal/kanban/router_brief_node_actions.go      # 动作表给 unverified 一档出路
+      - server/internal/kanban/router_brief_views.go             # 卡片带 unverified
+      - server/internal/kanban/router_prompt.md                  # 提示词写清档位与出路
+      - server/internal/kanban/schema.go                         # 停用确认表
+      - web/src/shared/taskCompletion.ts                         # 条目不再有 needs_user
+      - web/src/components/task/taskCompletionModel.ts           # 同上
+      - web/src/components/task/TaskCompletionChecklist.tsx      # 「待确认」标签删掉
+      - web/src/i18n/locales/zh-CN-tasks.ts                      # 条目级文案删掉
+      - web/src/i18n/locales/en-US-tasks.ts                      # 同上
+    tests:
+      - server/internal/kanban/router_unverified_exit_test.go    # 出路四端：卡片、观测、核对、契约放行
+      - server/internal/kanban/workflow_completion_test.go       # 缺口不再软化成等人确认
+      - server/internal/kanban/service_completion_test.go        # 未核对缺口按缺口驳回
+      - server/internal/kanban/service_completion_review_fixes_test.go
+      - web/tests/task-completion-checklist.test.mjs             # 待确认标签已删，存量 needs_you 仍显示
+    anchors:
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionItemsPassed('
+      - 'server/internal/kanban/workflow_completion.go:CompletionItemStatus struct {'
+      - 'server/internal/kanban/workflow_acceptance.go:AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"'
+      - 'server/internal/kanban/router_supervision.go:UnverifiedNodes []SupervisionNodeState `json:"unverified_nodes,omitempty"`'
+      - 'server/internal/kanban/router_tools_node_status.go:obs.FailedNodes, obs.UnverifiedNodes}'
+      - 'server/internal/kanban/workflow_node_status_set.go:ConfirmWorkflowNodeRunVerified'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ConfirmWorkflowNodeRunVerified('
+      - 'server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeVerified = "node_verified"'
+      - 'server/internal/kanban/router_brief_node_actions.go:if unverified {'
+
+  - id: G-WTI
+    title: "复核回合的三处记账：跑不起来改文案、已完成不重开、预算随结算保留"
+    kind: fix
+    symptom: "同一批「不能收尾」里的三种假状态：① 独立复核没能跑起来时只 blockCompletion，验收项文案仍是「等待独立复核结论」（本机 live 库 4 条阻塞行、6 个条目），用户读到一个永远等不到的结论；② 任务已经收尾完成后，下一轮的完成声明又把完成记录从 completed 改成 verifying，重开一次复核；③ 复核结算写完成记录时没带上已用补做预算，于是补做上限（默认 2）在复核这条路上永远到不了 —— live 库里 repairs_used 只有 0/1/2，从没出现过 3。"
+    why: "三处都在 beginCompletionVerification / 结算这一段：① 复核跑不起来是结论，不是「还在等」，必须先改写验收项文案再驳回；② 已经 completed 的记录不能再被重开，直接落一条系统说明返回；③ 结算 upsert 要先读当前记录并把 RepairsUsed 带过去，否则预算计数被归零，「补做到上限」这条唯一的自动刹车失效。丢任何一条，用户读到的都是假状态或失去刹车。"
+    files:
+      - server/internal/kanban/service_completion_verifier_turn.go   # 三处记账
+      - server/internal/kanban/workflow_acceptance.go               # markAcceptanceVerdict 改签名
+    tests:
+      - server/internal/kanban/completion_evidence_gates_test.go     # TestVerifierUnavailableRewritesWaitingAcceptance / TestCompletedCompletionIsNotReopenedByLaterClaim / TestVerifierSettleKeepsRepairBudget
+      - server/internal/kanban/workflow_acceptance_verdict_test.go
+    anchors:
+      - 'server/internal/kanban/service_completion_verifier_turn.go:completion-already-settled:'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:report = markAcceptanceVerdict(report, body)'
+      - 'server/internal/kanban/service_completion_verifier_turn.go:RepairsUsed:     settled.RepairsUsed'
+      - 'server/internal/kanban/workflow_acceptance.go:func verifierVerdictDetail('
+
+  - id: G-WTJ
+    title: "产物路径按后缀唯一命中，循环节点有真证据"
+    kind: fix
+    symptom: "验收项里大量 evidence_ref 写成末段路径（preferences/store.go、shared/agentTypes.ts），文件确实存在，完成门却报「产物不存在」；本机 live 库 214 条验收项里 artifact 类 144 条。另外循环节点同时被判成「没跑过」（证据侧跳过 Loop 行）和「跑失败了、可重试」（补做侧不过滤），两句话同时给用户看。"
+    why: "① completionResolvePath 把 ref 逐个拼到允许的根上，末段路径永远拼不中。补一层唯一后缀匹配：跨所有允许的根用 git ls-files 查，**恰好一个**候选才采纳并把根标成「后缀唯一命中」，有歧义就照旧报不存在 —— 证据门不放宽，只是把「本来能找到」的情况认下来。不成立时报「已试过的根」，让登记方改成完整路径。② 证据侧此前一律跳过 LoopPath 行，循环节点的 node_done 永远报「还没有任何一次尝试」；补做侧不过滤，同一节点又被算成可重试。现在证据侧优先顶层行、退回最新 Loop 行，补做侧只认顶层行（与 router_retry_node 的接受集一致）。丢这两条，跑在 worktree/循环里的任务会被同样的假阴性挡住收尾。"
+    files:
+      - server/internal/gitview/gitview_tracked.go                  # ListTrackedMatching
+      - server/internal/kanban/workflow_completion_paths.go         # 后缀唯一命中 + 已试过的根
+      - server/internal/kanban/workflow_completion_rules.go         # completionNodeEvidenceRun 选择器
+      - server/internal/kanban/workflow_acceptance.go               # 缺产物文案带已试过的根
+      - server/internal/kanban/service_completion_event.go          # 补做侧只认顶层行
+    tests:
+      - server/internal/kanban/completion_evidence_gates_test.go     # TestLoopOnlyNodeHasRealEvidenceVerdict / TestSuffixArtifactIsAdoptedWhenUnique / TestSuffixArtifactStaysMissingWhenAmbiguous
+    anchors:
+      - 'server/internal/gitview/gitview_tracked.go:func ListTrackedMatching('
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionUniqueSuffixMatch('
+      - 'server/internal/kanban/workflow_completion_paths.go:后缀唯一命中'
+      - 'server/internal/kanban/workflow_completion_rules.go:func completionNodeEvidenceRun('
+      - 'server/internal/kanban/workflow_acceptance.go:func acceptanceMissingArtifactDetail('
+      - 'server/internal/kanban/service_completion_event.go:strings.TrimSpace(nr.LoopPath) != ""'
+
+  - id: G-WTK
+    title: "Router 能收口卡住的直连回复，不再被 no_live_reply 一直挡着"
+    kind: feature
+    symptom: "一条卡住的直连回复反复点亮 reply_settled / no_live_reply，完成机检因此永远不通过。Router 手里唯一的动作是 router_retry_direct，而它要求同时有一条来源用户留言和一个 direct 监管块 —— completion_blocked 回合两样都没有，于是 Router 对这条卡住的回复一个动作都做不了。"
+    why: "补 router_settle_direct_reply：把那条回复按「已收口」结算掉（不再算正在生成），并落一条用户可见说明写清为什么收口、机检会因此通过。目标定位复用「只有一条活的直连回复」的判定，多条时必须点名，避免替用户关掉一条他没打算关的对话。它不能与 complete_task 同轮（收口是改事实、收尾是下结论，混在一轮里会把「刚收口」当成「已通过」）；也不需要来源留言与 direct 监管块，因为要收口的正是那条卡住的回复本身。丢这一条，卡住的回复只能等用户手工介入。"
+    files:
+      - server/internal/kanban/router_types.go                        # 新动作 kind
+      - server/internal/kanban/router_tool_settle_reply.go            # 工具与目标定位
+      - server/internal/kanban/activity_route_settle_reply.go         # 结算 + 可见回执
+      - server/internal/kanban/router_tools_specs.go                  # 注册
+      - server/internal/kanban/router_tools.go                        # 每轮至多一次、不与收尾同轮
+      - server/internal/kanban/router_coordinate_evidence.go          # 不要求 direct 监管块
+      - server/internal/kanban/service_turn_settled.go                # 无来源留言回合放行
+      - server/internal/kanban/activity_route_dispatch.go             # 派发
+      - server/internal/kanban/router_prompt.md                       # 提示词
+    tests:
+      - server/internal/kanban/router_settle_reply_test.go            # 放行、目标定位、结算与回执、外部行拒绝
+    anchors:
+      - 'server/internal/kanban/router_types.go:RouterActionSettleDirectReply RouterActionKind = "settle_direct_reply"'
+      - 'server/internal/kanban/router_tool_settle_reply.go:func (e *routerToolEnv) settleDirectReplyTool() RouterToolSpec {'
+      - 'server/internal/kanban/activity_route_settle_reply.go:func (s *ActivityService) applyRouteSettleDirectReply('
+      - 'server/internal/kanban/router_tools.go:at most one settle_direct_reply per turn'
+      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSettleDirectReply:'
+      - 'server/internal/kanban/service_turn_settled.go:case RouterActionSettleDirectReply:'

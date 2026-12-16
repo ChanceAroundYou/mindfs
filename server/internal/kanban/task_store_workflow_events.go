@@ -43,6 +43,11 @@ const (
 	// （queued 重新排 / success / fail / skipped）。payload 里带 from → to 与 reason，
 	// 是「谁把状态改成什么、凭什么」的唯一可核对面。
 	WorkflowEventNodeStatusSet = "node_status_set"
+	// WorkflowEventNodeVerified 是「结论没被核对过」那一档的收口：节点状态本来就是
+	// success，缺的是核对（结果转换器兜底出来的 done，见 fallbackWorkflowNodeOutput）。
+	// Router 读过会话、判清活干完了，就把 unverified 清掉并记下凭什么。状态不动 ——
+	// 节点一直是成功的，改的是「这条结论算不算证据」。
+	WorkflowEventNodeVerified = "node_verified"
 	WorkflowEventRunPaused     = "run_paused"
 	WorkflowEventRunResumed    = "run_resumed"
 	WorkflowEventRunCancelled  = "run_cancelled"

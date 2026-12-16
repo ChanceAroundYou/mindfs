@@ -92,6 +92,15 @@ func (s *Service) beginCompletionVerification(ctx context.Context, store *TaskSt
 	if err != nil {
 		return err
 	}
+	if found && existing.Status == CompletionStatusCompleted {
+		// 这一轮任务已经收尾了。后来的完成声明不能把记录从 completed 拉回 verifying：
+		// upsert 会覆盖状态，于是「复核通过」的结论被一轮新声明改成「复核中」，再判
+		// 阻塞后库里就留下 verdict=pass + status=blocked 这种自相矛盾的行。
+		s.noteCompletionSystemRow(ctx, store, task, "completion-already-settled:"+decision.ID,
+			"任务已经完成并收尾，这一轮完成声明不再重开复核。",
+			decision.ID, ActivitySeverityInfo, ActivityClassProgress)
+		return nil
+	}
 	if found {
 		repairsUsed = existing.RepairsUsed
 		if existing.RunID != runID {
@@ -191,6 +200,11 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 			"独立复核不可用（"+turnErr.Error()+"）：这是系统故障，不是待用户判断的完成证据；按未完成处理，请重试核对。",
 			decision.ID, ActivitySeverityError, ActivityClassDiagnostic)
 		s.parkForUser(fallbackCtx, store, task)
+		// 复核根本没跑起来，验收项也必须改文案。否则 evidence_class=
+		// independent_verification 的项永远停在「等待独立复核结论」——
+		// 那句话既像还在处理、又永远不会再被处理（本机 live 库 4 条 blocked
+		// 行 verifier_verdict 为空、6 个验收项文案还是「等待」）。
+		report = markAcceptanceVerdict(report, "独立复核没能跑起来："+turnErr.Error())
 		return s.blockCompletion(fallbackCtx, store, task, run, report, decision)
 	}
 	verdict, findings, parseErr := parseVerifierVerdict(raw)
@@ -202,6 +216,14 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 	// 同理，这里也换脱离取消的 ctx 写回（只影响落盘，不影响回合本身）。
 	settleCtx, cancelSettle := completionVerifierFallbackContext(ctx)
 	defer cancelSettle()
+	// 结算这一轮必须带上已有的补做次数：upsert 写 repairs_used=excluded.repairs_used，
+	// 漏掉字段就是把预算清零。于是 completionRepairsMaxFor 在复核路径上几乎
+	// 不可达，completion_blocked 每轮都照发（本机 live 库 blocked 行的
+	// repairs_used 只有 0/1/2，没有 3）。
+	settled, _, repairsErr := store.GetTaskCompletion(settleCtx, task.ID)
+	if repairsErr != nil {
+		return repairsErr
+	}
 	if err := store.UpsertTaskCompletion(settleCtx, TaskCompletion{
 		TaskID:          task.ID,
 		RunID:           runIDOf(run),
@@ -210,6 +232,7 @@ func (s *Service) verifyCompletion(ctx context.Context, taskID, runID, decisionI
 		VerifierKey:     key,
 		VerifierVerdict: verdict,
 		DecisionID:      decision.ID,
+		RepairsUsed:     settled.RepairsUsed,
 		UpdatedAt:       time.Now().UTC(),
 	}); err != nil {
 		return err
@@ -255,17 +278,14 @@ func (s *Service) applyVerifierVerdict(ctx context.Context, store *TaskStore, ta
 }
 
 func (s *Service) blockVerifierVerdict(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, label string, findings []string) error {
-	body := "独立复核判定" + label
-	if len(findings) > 0 {
-		body += "：" + strings.Join(findings, "；")
-	}
+	body := verifierVerdictDetail(label, findings)
 	s.noteCompletionSystemRow(ctx, store, task, "completion-verifier:"+decision.ID, body, decision.ID, ActivitySeverityWarning, ActivityClassDiagnostic)
 	// 复核说没做完：任务不能继续显示「进行中」。停在 waiting_user 让人看得见，
 	// Router 仍可以在这个状态上继续补做（waiting_user 不算活动执行）。
 	s.parkForUser(ctx, store, task)
 	// 验收项文案必须跟着结论走。否则用户看到的还是「等待独立复核结论」，
 	// 而复核其实已经判了 fail —— 同一句话既像还在处理、又像永久卡死。
-	report = markAcceptanceVerdict(report, label, findings)
+	report = markAcceptanceVerdict(report, body)
 	return s.blockCompletion(ctx, store, task, run, report, decision)
 }
 

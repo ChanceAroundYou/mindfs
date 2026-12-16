@@ -139,8 +139,11 @@ func TestNodeDoneRejectsConverterFallback(t *testing.T) {
 	if len(report.Items) == 0 || report.Items[0].Pass {
 		t.Fatalf("report items = %+v, want the node item to fail with a reason", report.Items)
 	}
-	if !report.Items[0].NeedsUser || !report.NeedsUser {
-		t.Fatalf("report = %+v, unverified evidence must ask the user rather than hard-fail", report)
+	if strings.Contains(report.Items[0].Detail, "需要你确认") {
+		t.Fatalf("detail = %q, 等人确认那一档已砍：缺口必须给出可执行的定论动词", report.Items[0].Detail)
+	}
+	if !strings.Contains(report.Items[0].Detail, "router_set_node_status") {
+		t.Fatalf("detail = %q, 缺口要指名 Router 能用的定论动词", report.Items[0].Detail)
 	}
 	if !strings.Contains(report.Items[0].Detail, "兜底") {
 		t.Fatalf("detail = %q, want it to name the fallback", report.Items[0].Detail)

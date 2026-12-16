@@ -10,7 +10,6 @@ export type CompletionRow = {
   label: string;
   kind: string;
   pass: boolean;
-  needsUser: boolean;
   detail: string;
 };
 
@@ -24,7 +23,6 @@ export function completionRows(completion: TaskCompletionView | null): Completio
     label: (item.label || "").trim() || item.id,
     kind: item.kind,
     pass: item.pass === true,
-    needsUser: item.needs_user === true,
     detail: (item.detail || "").trim(),
   }));
 }

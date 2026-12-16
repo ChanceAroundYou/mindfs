@@ -214,6 +214,9 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 		attempt int
 		summary string
 		session bool
+		// unverified 标「结论是结果转换器兜底出来的」：节点是 success，但机器没
+		// 核对过实际产出，完成契约在这一项上不成立（见 evaluateNodeDone）。
+		unverified bool
 	}
 	rows := make(map[string]latest, len(nodeRuns))
 	for _, nodeRun := range nodeRuns {
@@ -227,9 +230,11 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 			continue
 		}
 		summary := nodeRunText(nodeRun, "summary", "reason", "error")
+		unverified, _ := nodeRun.Output["unverified"].(bool)
 		rows[nodeRun.NodeID] = latest{
 			status: nodeRun.Status, attempt: nodeRun.Attempt, summary: summary,
-			session: strings.TrimSpace(nodeRun.SessionKey) != "",
+			session:    strings.TrimSpace(nodeRun.SessionKey) != "",
+			unverified: unverified,
 		}
 	}
 	cards := make([]RouterBriefNode, 0, len(run.Graph.Nodes))
@@ -258,54 +263,13 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 			SessionPresent: node.Kind == NodeKindAgent && row.session,
 			Model:          graphNodeModel(node),
 			Summary:        truncateRouterText(row.summary, routerBriefNodeExcerpt),
-			Actions:        briefNodeActions(node, status),
+			Actions:        briefNodeActions(node, status, row.unverified),
 		})
 	}
 	if len(cards) == 0 {
 		return nil, truncated
 	}
 	return cards, truncated
-}
-
-// briefNodeActions 是「这个状态下 Router 能对这个节点做什么」的唯一口径。
-// 卡片、校验层与提示词都从这里取，避免三处各写一套。
-func briefNodeActions(node WorkflowNode, status string) []string {
-	switch status {
-	case NodeRunQueued:
-		return []string{"cancel_node"}
-	case NodeRunRunning:
-		// 在跑的节点：cancel_node 连进程一起收掉并落 cancelled；interrupt_node
-		// 只停这一回合、节点留着；send_to_node 把 Router 自己的话送进它的会话。
-		// 三档不同，别只留取消 —— 想停一条跑偏的 lane 不等于想判死它。
-		if node.Kind == NodeKindHumanGate {
-			return []string{"cancel_node"}
-		}
-		return []string{"cancel_node", "interrupt_node", "send_to_node"}
-	case NodeRunWaitingUser:
-		// 审批卡只能由人批准/驳回；agent 节点停在这里时 Router 可以代用户回话。
-		if node.Kind == NodeKindHumanGate {
-			return nil
-		}
-		return []string{"answer_waiting_node", "cancel_node"}
-	case NodeRunFail:
-		return []string{"retry_node", "set_node_model", "set_node_session", "set_node_status"}
-	case NodeRunUnknown:
-		// unknown 是临时状态，不是终点：Router 读了会话之后要把它定成真实结论。
-		// set_node_status 是正路（活干完了就定 success，让下游继续）；restore_node
-		// 是「那一轮作废、重排一次」；retry_node 开新 attempt。三条出路不同。
-		return []string{"retry_node", "set_node_model", "set_node_session", "restore_node", "set_node_status"}
-	case NodeRunCancelled:
-		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
-		return []string{"restore_node", "set_node_status"}
-	case NodeRunSuccess, NodeRunSkipped:
-		// 已收尾的节点不再接受动作（重跑成功节点要走新一轮，不是节点级动作）。
-		return nil
-	}
-	// 还没跑过（投影与行都没有）：可以跳过、可以改档。
-	if node.Kind != NodeKindAgent {
-		return nil
-	}
-	return []string{"skip_node", "set_node_model"}
 }
 
 // briefRunBucket 把节点状态映射到 node_summary 的桶；未知状态返回空串，

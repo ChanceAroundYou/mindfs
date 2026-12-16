@@ -32,9 +32,9 @@ const (
 	AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"
 	AcceptanceArtifact                AcceptanceEvidenceClass = "artifact"
 	AcceptanceIndependentVerification AcceptanceEvidenceClass = "independent_verification"
-	// AcceptanceUserConfirmed 是「只能由人确认」的证据类：登记后一直算 needs_user，
-	// 直到用户在完成证据里确认。确认记录由完成门消费，不依赖聊天记录。
-	AcceptanceUserConfirmed AcceptanceEvidenceClass = "user_confirmed"
+	// 此前还有第四类 user_confirmed（登记后一直等人确认）。2026-12-17 砍掉：
+	// 确认动作 ConfirmCompletion 全仓没有生产调用方，登记了就只能一轮轮 park。
+	// 现在这一类是未知等级，登记时直接拒绝 —— 只有自述、产物、独立复核三种。
 )
 
 const (
@@ -85,7 +85,7 @@ func normalizeAcceptanceItems(items []AcceptanceItemInput) ([]AcceptanceItemInpu
 		}
 		class := AcceptanceEvidenceClass(strings.ToLower(strings.TrimSpace(string(item.EvidenceClass))))
 		switch class {
-		case AcceptanceSelfReport, AcceptanceArtifact, AcceptanceIndependentVerification, AcceptanceUserConfirmed:
+		case AcceptanceSelfReport, AcceptanceArtifact, AcceptanceIndependentVerification:
 		default:
 			return nil, fmt.Errorf("acceptance item %d: unknown evidence_class %q", index+1, item.EvidenceClass)
 		}
@@ -93,8 +93,8 @@ func normalizeAcceptanceItems(items []AcceptanceItemInput) ([]AcceptanceItemInpu
 		if class == AcceptanceArtifact && ref == "" {
 			return nil, fmt.Errorf("acceptance item %d: artifact requires evidence_ref (a workspace path)", index+1)
 		}
-		if class == AcceptanceSelfReport || class == AcceptanceUserConfirmed {
-			// 自述和用户确认都不需要产物路径；带了也不当证据，直接清掉免得误导读者。
+		if class == AcceptanceSelfReport {
+			// 自述不需要产物路径；带了也不当证据，直接清掉免得误导读者。
 			ref = ""
 		}
 		out = append(out, AcceptanceItemInput{
@@ -113,6 +113,20 @@ func acceptanceItemID(taskID, runID string, seq int) string {
 	scope := taskID + "\x00" + runID
 	sum := sha256.Sum256([]byte(scope))
 	return fmt.Sprintf("acc-%s-%d", hex.EncodeToString(sum[:])[:6], seq)
+}
+
+// acceptanceMissingArtifactDetail 在产物找不到时把「怎么改对」一并写出来。
+//
+// 只说「产物不存在」时，登记方（Router / 节点）没法区分「文件真没生成」和「路径
+// 写成了后缀」—— 后者是结构性的登记错误，改一次路径重登记就能过。所以把试过的
+// 根列出来，让它照着写完整路径。
+func acceptanceMissingArtifactDetail(roots completionRoots, ref, source, full string) string {
+	detail := fmt.Sprintf("产物不存在：%s（在 %s）", ref, source)
+	if !strings.Contains(ref, "/") {
+		return detail
+	}
+	return detail + "。已试过的根：" + completionRootSummary(roots) +
+		"。请把路径写成从根起算的完整路径再重登记，或换成确实存在的文件"
 }
 
 func acceptanceItemLabel(item AcceptanceItem) string {
@@ -155,9 +169,6 @@ func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, 
 		case AcceptanceIndependentVerification:
 			needsVerification = true
 			status.Detail = "等待独立复核结论"
-		case AcceptanceUserConfirmed:
-			status.NeedsUser = true
-			status.Detail = "等待用户确认：" + item.Text
 		default:
 			status.Detail = fmt.Sprintf("未知证据等级 %q", item.EvidenceClass)
 		}
@@ -174,7 +185,7 @@ func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStor
 		status.Detail = err.Error()
 		return
 	}
-	full, source, err := completionResolvePath(roots, item.EvidenceRef, item.NodeID)
+	full, source, err := completionResolveEvidence(roots, item.EvidenceRef, item.NodeID)
 	if err != nil {
 		status.Detail = err.Error()
 		return
@@ -185,7 +196,7 @@ func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStor
 	}
 	info, err := os.Lstat(full)
 	if os.IsNotExist(err) {
-		status.Detail = fmt.Sprintf("产物不存在：%s（在 %s）", item.EvidenceRef, source)
+		status.Detail = acceptanceMissingArtifactDetail(roots, item.EvidenceRef, source, full)
 		return
 	}
 	if err != nil {
@@ -208,26 +219,21 @@ func appendAcceptanceItems(report CompletionReport, items []CompletionItemStatus
 	}
 	report.Items = append(report.Items, items...)
 	report.AcceptanceNeedsVerification = needsVerification
-	// 验收项也可能只差人确认（user_confirmed）；汇总必须同时重算 needsUser，
-	// 否则完成门会把「等用户」当成硬失败。
-	report.Passed, report.NeedsUser = completionItemSummary(report.Items)
+	report.Passed = completionItemsPassed(report.Items)
 	return report
 }
 
-// markAcceptanceVerdict 把复核结论写回验收项文案。
+// markAcceptanceVerdict 把复核结论写回验收项文案。detail 是完整的说明句
+// （调用方拼：判了 fail / 复核根本没跑起来）。
 //
 // evidence_class=independent_verification 在求值时无条件先置为不通过、文案写
 // 「等待独立复核结论」—— 那只在「复核还没回来」时成立。复核回来判了 fail，
 // 用户看到的仍是「等待」，于是同一个提示既像还在处理、又像永久卡死；这是
 // 「莫名其妙拦住」里数量最多的一类（本机 live 库 20 条阻塞报告里 34 项，
 // 超过其余全部之和）。结论回来就必须改文案。
-func markAcceptanceVerdict(report CompletionReport, label string, findings []string) CompletionReport {
+func markAcceptanceVerdict(report CompletionReport, detail string) CompletionReport {
 	if !report.AcceptanceNeedsVerification {
 		return report
-	}
-	detail := "独立复核判定" + label
-	if len(findings) > 0 {
-		detail += "：" + strings.Join(findings, "；")
 	}
 	for i := range report.Items {
 		item := &report.Items[i]
@@ -238,6 +244,15 @@ func markAcceptanceVerdict(report CompletionReport, label string, findings []str
 		item.Detail = detail
 	}
 	return report
+}
+
+// verifierVerdictDetail 拼出「判定 + 结论 + 具体缺口」的说明句。
+func verifierVerdictDetail(label string, findings []string) string {
+	detail := "独立复核判定" + label
+	if len(findings) > 0 {
+		detail += "：" + strings.Join(findings, "；")
+	}
+	return detail
 }
 
 // markAcceptanceVerified 在独立复核给出 pass 之后把 waiting 的验收项改成通过。

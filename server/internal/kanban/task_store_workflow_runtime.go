@@ -190,6 +190,62 @@ func (s *TaskStore) SetWorkflowNodeRunStatus(ctx context.Context, n NodeRun, tar
 	return s.transitionWorkflowNodeRun(ctx, n, resolvableNodeRunStatuses, target, WorkflowEventNodeStatusSet, payload, resetStart)
 }
 
+// ConfirmWorkflowNodeRunVerified 记下「Router 读过会话，这条结论算数」。
+//
+// 状态不动（节点一直是 success/skipped），只清掉 output 里的 unverified 标记并
+// 留下凭什么。这与 SetWorkflowNodeRunStatus 是两件事：后者改状态并**重写** output
+// （payload 就是新的 output_json），用在 unverified 行上会把节点的真实产出冲掉，
+// 而这里要保住产出、只改证据资格。
+//
+// 只从 success/skipped 且带 unverified 的行出发。判重靠读到的行：核对过的行
+// 已经没有 unverified，再调直接返回 false，不重复记账。
+func (s *TaskStore) ConfirmWorkflowNodeRunVerified(ctx context.Context, n NodeRun, reason string) (bool, error) {
+	unverified, _ := n.Output["unverified"].(bool)
+	if !unverified {
+		return false, nil
+	}
+	output := cloneWorkflowOutput(n.Output)
+	if output == nil {
+		output = map[string]any{}
+	}
+	delete(output, "unverified")
+	now := time.Now().UTC()
+	output["verified_by"] = reason
+	output["verified_at"] = now.Format(time.RFC3339Nano)
+	outputJSON, err := marshalWorkflowJSON(output)
+	if err != nil {
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE workflow_node_runs SET output_json=?, updated_at=? WHERE id=? AND status IN (?,?)`,
+		outputJSON, now.Format(time.RFC3339Nano), n.ID, NodeRunSuccess, NodeRunSkipped)
+	if err != nil {
+		return false, err
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if changed != 1 {
+		return false, nil
+	}
+	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+		RunID: n.RunID, Type: WorkflowEventNodeVerified, NodeID: n.NodeID, NodeRunID: n.ID,
+		Attempt: n.Attempt, Payload: map[string]any{"reason": reason, "status": n.Status}, CreatedAt: now,
+	}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // ErrWorkflowNodeRunNotActionable is a typed refusal for operator verbs. It
 // keeps HTTP callers from translating a program bug into a 500.
 var ErrWorkflowNodeRunNotActionable = errors.New("workflow node run is not in a state this action accepts")

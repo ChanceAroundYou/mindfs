@@ -44,7 +44,7 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 		item.Detail = "读取节点运行失败：" + rowsErr.Error()
 		return
 	}
-	latest, ok := latestTopLevelNodeRun(rows, nodeID)
+	latest, ok := completionNodeEvidenceRun(rows, nodeID)
 	if !ok {
 		item.Detail = fmt.Sprintf("节点 %s 还没有任何一次尝试", nodeID)
 		return
@@ -58,11 +58,12 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 		item.Detail = fmt.Sprintf("节点 %s 的结论不是 done（%s）", nodeID, strings.TrimSpace(outcome))
 		return
 	}
-	// 结果转换器读不懂模型输出时会兜底出一个 done。那是「没能核对」，不是证据。
-	// 证据资格没了，但节点本身是成功的：这条缺口只能由人确认，不判失败。
+	// 结果转换器读不懂模型输出时会兜底出一个 done。那是「没能核对」，不算证据。
+	// 此前这条只标 needs_user 等人确认；确认没有生产入口，任务只会反复 park。
+	// 现在它就是普通缺口：驳回，Router 读会话判清后用 router_set_node_status 定论。
 	if unverified, _ := latest.Output["unverified"].(bool); unverified {
-		item.NeedsUser = true
-		item.Detail = fmt.Sprintf("节点 %s 的结论是转换器兜底的 done（没有核对过实际产出），需要你确认", nodeID)
+		item.Detail = fmt.Sprintf("节点 %s 的结论是转换器兜底的 done（没有核对过实际产出）；"+
+			"读它的会话判清活干没干完，再用 router_set_node_status 定论", nodeID)
 		return
 	}
 	var missing []string
@@ -93,7 +94,7 @@ func evaluateGateApproved(item *CompletionItemStatus, rows []NodeRun, rowsErr er
 		item.Detail = "读取节点运行失败：" + rowsErr.Error()
 		return
 	}
-	latest, ok := latestTopLevelNodeRun(rows, nodeID)
+	latest, ok := completionNodeEvidenceRun(rows, nodeID)
 	if !ok {
 		item.Detail = fmt.Sprintf("审批节点 %s 还没有任何一次尝试", nodeID)
 		return
@@ -150,7 +151,7 @@ func completionNodeSettled(run *WorkflowRun, rows []NodeRun, nodeID string) bool
 	case NodeRunSuccess, NodeRunSkipped:
 		return true
 	}
-	latest, ok := latestTopLevelNodeRun(rows, nodeID)
+	latest, ok := completionNodeEvidenceRun(rows, nodeID)
 	if !ok {
 		return false
 	}
@@ -163,7 +164,7 @@ func completionNodeHasConclusion(run *WorkflowRun, rows []NodeRun, nodeID string
 	if completionNodeSettled(run, rows, nodeID) {
 		return true
 	}
-	latest, ok := latestTopLevelNodeRun(rows, nodeID)
+	latest, ok := completionNodeEvidenceRun(rows, nodeID)
 	if !ok {
 		return false
 	}
@@ -174,27 +175,26 @@ func completionNodeHasConclusion(run *WorkflowRun, rows []NodeRun, nodeID string
 	return false
 }
 
-// completionItemSummary 把条目汇总成「是否完成」和「是否只差人确认」。
-// NeedsUser 只在没有任何硬缺口时为真：混有真失败时仍按失败处理。
-func completionItemSummary(items []CompletionItemStatus) (passed, needsUser bool) {
-	passed = true
-	onlyNeedsUser := false
+// completionItemsPassed 汇总条目是否全部通过。
+//
+// 此前这里还回一个 needsUser（「没有硬失败、只差人确认」），调用方据此把任务停到
+// waiting_user 等确认。那一档已砍（2026-12-17 用户裁定）：机器判不了的缺口就是
+// 普通缺口，照常驳回并发 completion_blocked，由 Router 读会话定论。
+func completionItemsPassed(items []CompletionItemStatus) bool {
 	for _, item := range items {
-		if item.Pass {
-			continue
+		if !item.Pass {
+			return false
 		}
-		passed = false
-		if !item.NeedsUser {
-			return false, false
-		}
-		onlyNeedsUser = true
 	}
-	return passed, !passed && onlyNeedsUser
+	return true
 }
 
 // evaluateImplicitContract 在运行没有声明完成契约时，用图结构合成证据
 // （S4）：所有节点已有结论，agent 节点完成且不是未验证的兜底。
-// 结果未落定/被中止只要求人确认；失败、未收尾才是硬缺口。
+//
+// 未验证 / 结果没落定 / 被中止都算硬缺口。此前它们只标 needs_user 等用户确认，
+// 而确认动作没有生产入口，任务只能反复 park；现在它们照常驳回，Router 拿到
+// completion_blocked 后用 router_read_session + router_set_node_status 定论。
 func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) []CompletionItemStatus {
 	terminal := CompletionItemStatus{ID: "nodes_terminal", Label: "所有节点都已结束", Kind: "_implicit_terminal"}
 	if rowsErr != nil {
@@ -227,7 +227,7 @@ func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) [
 		} else {
 			item.Label = node.ID
 		}
-		latest, ok := latestTopLevelNodeRun(rows, node.ID)
+		latest, ok := completionNodeEvidenceRun(rows, node.ID)
 		if !ok {
 			item.Detail = "节点没有执行记录"
 			items = append(items, item)
@@ -236,18 +236,18 @@ func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) [
 		switch latest.Status {
 		case NodeRunSuccess, NodeRunSkipped:
 			if unverified, _ := latest.Output["unverified"].(bool); unverified {
-				item.NeedsUser = true
-				item.Detail = "节点自称完成但标记为未验证，需要你确认"
+				item.Detail = fmt.Sprintf("节点 %s 自称完成，但结论没被核对过（转换器兜底）；" +
+					"读它的会话判清活干没干完，再用 router_set_node_status 定论", node.ID)
 			} else {
 				item.Pass = true
 				item.Detail = "节点已完成"
 			}
 		case NodeRunUnknown:
-			item.NeedsUser = true
-			item.Detail = "节点结果没有落定（多为服务重启时无法确认副作用），需要你确认"
+			item.Detail = fmt.Sprintf("节点 %s 结果没有落定（多为服务重启时无法确认副作用）；" +
+				"读它的会话判清，再用 router_set_node_status 定论", node.ID)
 		case NodeRunCancelled:
-			item.NeedsUser = true
-			item.Detail = "节点在这一轮被中止，需要你确认是否已由后续轮次完成"
+			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_retry_node，" +
+				"已被后续轮次做完就 router_set_node_status 定论", node.ID)
 		case NodeRunFail:
 			item.Detail = "节点执行失败"
 		default:
@@ -264,7 +264,7 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 		item.Detail = err.Error()
 		return
 	}
-	full, source, err := completionResolvePath(roots, req.Path, req.NodeID)
+	full, source, err := completionResolveEvidence(roots, req.Path, req.NodeID)
 	if err != nil {
 		item.Detail = err.Error()
 		return
@@ -275,7 +275,7 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 	}
 	info, err := os.Lstat(full)
 	if errors.Is(err, fs.ErrNotExist) {
-		item.Detail = fmt.Sprintf("文件不存在：%s（在 %s）", strings.TrimSpace(req.Path), source)
+		item.Detail = fmt.Sprintf("文件不存在：%s（在 %s）。已试过的根：%s", strings.TrimSpace(req.Path), source, completionRootSummary(roots))
 		return
 	}
 	if err != nil {
@@ -290,22 +290,35 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 	item.Detail = fmt.Sprintf("存在：%s（在 %s）", strings.TrimSpace(req.Path), source)
 }
 
-// completionWorkspaceRoot 按「节点最新 attempt 的独立工作树 → 任务工作树 →
-// 项目根」解析相对路径的基准。前两级都为空时退回项目根，保证脚本类节点也能
-// 核对项目内的产物。
-func latestTopLevelNodeRun(rows []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
-	found := false
-	for _, row := range rows {
-		if row.NodeID != nodeID || strings.TrimSpace(row.LoopPath) != "" {
-			continue
+// completionNodeEvidenceRun 取某个节点的证据行：优先顶层最新 attempt，该节点只有
+// Loop 行时退回最新的 Loop 行。
+//
+// 为什么要退回 Loop 行：Loop 内部节点的行带 LoopPath，此前一律跳过，于是循环节点的
+// node_done 永远报「还没有任何一次尝试」—— 而它其实跑过。补做事件
+// （supervisionEvidenceFailedNodes）此前不过滤，同一节点又被算成「跑得失败、可重试」：
+// 同一个节点既「没跑过」又「跑失败了」，两句同时给用户看。现在证据侧读得到真相，
+// 重试侧仍然只认顶层行（router_retry_node 只接受顶层行，见 latestTopLevelRow）。
+func completionNodeEvidenceRun(rows []NodeRun, nodeID string) (NodeRun, bool) {
+	pick := func(topLevelOnly bool) (NodeRun, bool) {
+		var latest NodeRun
+		found := false
+		for _, row := range rows {
+			if row.NodeID != nodeID {
+				continue
+			}
+			if (strings.TrimSpace(row.LoopPath) == "") != topLevelOnly {
+				continue
+			}
+			if !found || row.Attempt > latest.Attempt {
+				latest, found = row, true
+			}
 		}
-		if !found || row.Attempt > latest.Attempt {
-			latest = row
-			found = true
-		}
+		return latest, found
 	}
-	return latest, found
+	if latest, ok := pick(true); ok {
+		return latest, true
+	}
+	return pick(false)
 }
 
 func completionOutputHasValue(output map[string]any, key string) bool {

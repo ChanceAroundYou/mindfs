@@ -30,11 +30,6 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
     >
       <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" }}>
         <span style={{ fontWeight: 600 }}>{statusKey ? t(statusKey) : completion.status}</span>
-        {completion.needs_user ? (
-          <span data-testid="task-completion-needs-user" style={needsUserTagStyle}>
-            {t("task.completion.needsUser")}
-          </span>
-        ) : null}
       </div>
       {nothingFailed ? (
         <div style={{ color: "var(--text-secondary)" }}>{t("task.completion.allPassed")}</div>
@@ -61,13 +56,3 @@ export function TaskCompletionChecklist({ completion }: { completion: TaskComple
     </div>
   );
 }
-
-// 「待你确认」是中性标签：缺口不是失败，不能画成告警色。
-const needsUserTagStyle: React.CSSProperties = {
-  fontSize: "10px",
-  padding: "0 4px",
-  borderRadius: "4px",
-  border: "1px solid var(--border-color)",
-  color: "var(--text-secondary)",
-  whiteSpace: "nowrap",
-};

@@ -374,7 +374,7 @@ func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservat
 	}
 	target, ok := supervisionResolvableNode(obs, action.NodeID)
 	if !ok {
-		return fmt.Errorf("set_node_status targets node %s which is not a cancelled/unknown/failed node of this run; "+
+		return fmt.Errorf("set_node_status targets node %s which is not an unverified/cancelled/unknown/failed node of this run; "+
 			"resolvable nodes: %s", action.NodeID, supervisionResolvableNodeList(obs))
 	}
 	// 定成 success 是最重的一步：它等于宣称活干完了、下游可以继续。必须有据。
