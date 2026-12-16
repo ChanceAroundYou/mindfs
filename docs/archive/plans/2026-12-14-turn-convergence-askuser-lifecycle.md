@@ -40,4 +40,4 @@ Active 标记永久不清。范围仅实现与测试：不部署、不重启、�
 ## 验证
 
 相关 go test、`make test`、`make check-upstream`、`git diff --check` 实跑记录见
-仓库根 `PROGRESS.md`。
+仓库根 `docs/archive/analysis/turn-closure-progress.md`。

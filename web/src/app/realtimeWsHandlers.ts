@@ -418,7 +418,7 @@ export function createRealtimeWsHandlers(
             // 重锚定已并入这次收尾（handleSessionStreamDone 内部按 replay 目标判断），
             // 不再在这里单独猜一遍「此刻还在不在流」—— 那个时序代理在监听者里恒为
             // true，于是正常回合的重锚定恒被跳过，而尾巴又已被清 ⇒ 正文当场消失。
-            // 见 docs/session-streaming-rework.md §6.2。
+            // 见 docs/archive/specs/session-streaming-rework.md §6.2。
             handleSessionStreamDone(rootID, sessionKey);
             // 会话刚结束，服务端 updated_at/context_window 已持久化。
             // afterTime 增量会被"updated_at 严格大于旧 newest"排除刚结束的会话（竞态），

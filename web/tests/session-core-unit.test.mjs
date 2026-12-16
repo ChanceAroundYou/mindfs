@@ -6,7 +6,7 @@
 //   · 本文件钉的是「行为」——它红了说明消息的组装结果变了。
 // 两者都要有：写法会被后续重构正当改动，行为不该。
 //
-// 覆盖的机制（见 docs/message-mechanisms.md 的「缓存与组装」一节）：
+// 覆盖的机制（见 docs/archive/analysis/message-mechanisms.md 的「缓存与组装」一节）：
 //   · isTransientExchange      —— 瞬时行的**唯一**谓词
 //   · dropTransientExchanges   —— 退役瞬时行（done / compact / reset 三处调用）
 //   · mergeSessionExchanges    —— 按 seq 合并（persisted 的合并规则）

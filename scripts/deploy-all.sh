@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 代码变更收尾：提交 → 推送 → 本机编译安装 → 推送产物到两个 worker 与 Windows 边控端 → 对账。
 #
-# 角色口径（见 docs/AGENTS.md）：本机 controller，pc-wsl/fn worker，pc 与 hasee edge。
+# 角色口径（见 docs/node-roles.md）：本机 controller，pc-wsl/fn worker，pc 与 hasee edge。
 # 旧的 role=control / control_sync.role=edge 会在启动时归一，不是第二条轴。
 #
 # 用法:

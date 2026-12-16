@@ -33,7 +33,7 @@
 - `cli/cmd/agent_cli_dispatch.go` + `agent_cli_core.go`：把 `dispatch` 接进现有
   Meta-Harness CLI 分发器，不新建平行 CLI。
 - `README.md` 契约/退出码/支持矩阵/扩展方式/ACP 决策；
-  `docs/dispatch-acp-decision.md` 记录 ACP 评估证据。
+  `docs/archive/analysis/dispatch-acp-decision.md` 记录 ACP 评估证据。
 - `scripts/dispatch-live-smoke.sh` 与 `docs/dispatch/receipts/` 真实 smoke 回执。
 
 ## 非目标

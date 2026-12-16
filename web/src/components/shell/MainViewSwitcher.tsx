@@ -9,7 +9,7 @@ export type MainViewSwitcherProps = {
   accentColor?: string;
 };
 
-// 左栏底部的四态切换器：主区内容的唯一手动入口（见 docs/main-view-switching-design.md）。
+// 左栏底部的四态切换器：主区内容的唯一手动入口（见 docs/archive/specs/main-view-switching-design.md）。
 function Glyph({ mode }: { mode: MainViewMode }) {
   const common = { width: 15, height: 15, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true } as const;
   if (mode === "workspace") {

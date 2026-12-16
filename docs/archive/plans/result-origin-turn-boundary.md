@@ -94,6 +94,6 @@ func isTurnBoundaryResult(msg claudeagent.ResultMessage) bool {
 
 ## 与 G-BE 的关系
 
-G-BE 立的不变量是「`session.done` 只能由一个收尾编排路径决定」（`docs/message-mechanisms.md` §7.4 第 5 条）。
+G-BE 立的不变量是「`session.done` 只能由一个收尾编排路径决定」（`docs/archive/analysis/message-mechanisms.md` §7.4 第 5 条）。
 本条补的是它的上游：**什么才算「一轮结束」**。两条一起才能守住那个不变量 ——
 没有 G-KG，收尾路径本身会被伪造的边界触发；没有 G-BE，迟到的真 done 又会抹掉新轮。

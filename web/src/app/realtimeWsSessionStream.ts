@@ -312,7 +312,7 @@ export function createRealtimeWsSessionStreamHandler(
         // 于是 compact 一到就把**本轮 compact 之前**还没落盘的内容一起丢掉（连刚追加的
         // 这条通知自己也在 seq=0 里）。陈旧瞬时行由另外两处负责：一轮结束 / reset 的
         // `dropTransientExchanges`，以及加载时 `composeLoadedExchanges(inFlight=false)`。
-        // 见 docs/message-mechanisms.md 冲突⑨ 与 tests 里的【红·⑨c】。
+        // 见 docs/archive/analysis/message-mechanisms.md 冲突⑨ 与 tests 里的【红·⑨c】。
         break;
       }
       case "message_done":

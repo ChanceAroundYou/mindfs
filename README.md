@@ -338,7 +338,7 @@ The model allowlist lives in `internal/dispatch/manifest.go`. Claude uses aliase
 
 Adding a model: add it to the manifest and, for codex or mindfs, confirm it appears in that agent's live catalog. Adding a harness: implement `dispatch.Adapter` (preflight must not start the harness) and register it in the `Registry map[string]Adapter` field of `dispatch.Options` (`internal/dispatch/dispatch.go:46` — it is a field, not a `Registry()` function), then document the execution surface, acknowledgment and reported-model sources here.
 
-The ACP evaluation and its decision are in [docs/dispatch-acp-decision.md](./docs/dispatch-acp-decision.md).
+The ACP evaluation and its decision are in [docs/archive/analysis/dispatch-acp-decision.md](./docs/archive/analysis/dispatch-acp-decision.md).
 
 ---
 

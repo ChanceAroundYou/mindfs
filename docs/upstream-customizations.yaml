@@ -41,11 +41,11 @@ groups:
       - docs/features/
       - docs/research/raven-aionui-mindfs.md
       - CHANGELOG.md
-      - docs/main-view-switching-design.md
-      - docs/capacitor-shell-prd.md
-      - docs/message-change-history.md
-      - docs/message-mechanisms.md
-      - docs/session-blocks-plan.md
+      - docs/archive/specs/main-view-switching-design.md
+      - docs/archive/specs/capacitor-shell-prd.md
+      - docs/archive/analysis/message-change-history.md
+      - docs/archive/analysis/message-mechanisms.md
+      - docs/archive/specs/session-blocks-plan.md
       - docs/multi-node-control-plane.md
       - docs/multi-user-prd.md
       - docs/analysis/2026-12-11-kanban-task-failure-triage.md
@@ -58,9 +58,9 @@ groups:
       - docs/archive/plans/app-tsx-next-split.md
       - docs/archive/plans/app-tsx-under-1000.md
       - docs/archive/plans/delegated-presence-and-flicker.md
-      - docs/session-flicker-root-cause.md
-      - docs/session-streaming-rework.md
-      - docs/workspace-design.md
+      - docs/archive/analysis/session-flicker-root-cause.md
+      - docs/archive/specs/session-streaming-rework.md
+      - docs/archive/specs/workspace-design.md
       - release-notes.md
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
@@ -1750,7 +1750,7 @@ groups:
       - web/tests/task-board-view.test.mjs
       - web/tests/task-card-wrap.test.mjs
       - web/tests/workspace-board.test.mjs
-      - docs/workspace-design.md
+      - docs/archive/specs/workspace-design.md
   - id: G-BA
     title: 前端目录按领域重组 + 服务/组件文件拆分
     kind: arch
@@ -7046,7 +7046,7 @@ groups:
       - server/internal/agent/claude/session_turn.go
       - server/internal/agent/claude/session_result_origin_test.go
       - docs/archive/plans/result-origin-turn-boundary.md
-      - docs/message-mechanisms.md
+      - docs/archive/analysis/message-mechanisms.md
     tests:
       - server/internal/agent/claude/session_result_origin_test.go
     anchors:
@@ -16488,7 +16488,7 @@ groups:
       - server/internal/kanban/router_service.go
       - server/internal/kanban/router_coordinate_turn.go
       - docs/archive/plans/2026-11-24-router-summary-fidelity-and-turn-output.md
-      - docs/router-summary-problem-analysis.md
+      - docs/archive/analysis/router-summary-problem-analysis.md
     tests:
       # TestRouterRouteAllowsSayBeforeAskUser → 钉住 [say, ask_user] 与 [ask_user, say] 都应用成功、顺序归一成 say 在前（占位回复 ordinal 0 是 chat，提问卡 ordinal 1）。
       # TestNormalizeRouterActionDropsRedundantSilent → 钉住同轮 silent 被丢弃、真正动作保留、多个 silent 收敛成一个、独占 silent 仍是合法决策、Seq 连续。
@@ -19256,7 +19256,7 @@ groups:
       - 'scripts/mindfs-profile-e2e.sh'
       - 'scripts/deploy-all.sh'
       - 'scripts/deploy-win.sh'
-      - 'docs/AGENTS.md'
+      - 'docs/node-roles.md'
       - 'docs/multi-node-control-plane.md'
       - 'docs/agent/rules/frontend/roles.md'
       - 'docs/agent/rules/backend/roles.md'
@@ -19294,11 +19294,11 @@ groups:
       # Windows 边控端从一台变两台（pc / hasee）后，角色报告必须逐候选端口探测：
       # 写死 7331 就有一台永远报「取不到」，被当成噪声忽略掉。
       - 'scripts/deploy-all.sh:MINDFS_WIN_NODES'
-      - 'docs/AGENTS.md:# 节点与角色口径'
+      - 'docs/node-roles.md:# 节点与角色口径'
       - 'docs/multi-node-control-plane.md:# 控制面 / 数据面分离（三角色）'
       - 'docs/agent/rules/frontend/roles.md:# 节点角色（前端）'
       - 'docs/agent/rules/backend/roles.md:# 节点角色（后端）'
-      - 'AGENTS.md:角色矩阵见 [`docs/AGENTS.md`](docs/AGENTS.md)。'
+      - 'AGENTS.md:角色矩阵见 [`docs/node-roles.md`](docs/node-roles.md)。'
       - 'AGENTS.md:两台共用 `scripts/deploy-win.sh`'
       - 'web/tests/upstream-removals.test.mjs:fork 自 G-TI 起有 controller/worker relay 隧道'
       - 'internal/deploy/release_key_test.go:`"role": "controller"`'
@@ -22804,10 +22804,10 @@ groups:
       - server/app/dispatch_session_sweeper.go
       - server/app/dispatch_session_sweeper_test.go
       - scripts/dispatch-live-smoke.sh
-      - docs/dispatch-acp-decision.md
+      - docs/archive/analysis/dispatch-acp-decision.md
       - docs/dispatch/cross-node-design.md
-      - docs/dispatch/foundation-assessment.md
-      - docs/dispatch/unification-plan.md
+      - docs/archive/analysis/dispatch-foundation-assessment.md
+      - docs/archive/specs/dispatch-unification-plan.md
       - docs/archive/plans/2026-12-09-validated-dispatch.md
       - docs/dispatch/receipts/
       - README.md
@@ -24070,7 +24070,7 @@ groups:
       - server/internal/api/ws_session_turn_watchdog.go
       - server/internal/api/ws_session_message.go
       - docs/archive/plans/2026-12-14-turn-convergence-askuser-lifecycle.md
-      - PROGRESS.md
+      - docs/archive/analysis/turn-closure-progress.md
     tests:
       - server/internal/agent/claude/session_unknown_result_converge_test.go
       - server/internal/agent/claude/session_ask_lifecycle_test.go
@@ -24428,7 +24428,7 @@ groups:
       - docs/archive/plans/2026-12-16-windows-package-updater.md
       - docs/plans/README.md
       - AGENTS.md
-      - docs/AGENTS.md
+      - docs/node-roles.md
       - web/tests/win-package-updater.test.mjs
     tests:
       - web/tests/win-package-updater.test.mjs
@@ -24470,8 +24470,8 @@ groups:
       - server/internal/api/http_tasks.go
       - cli/cmd/agent_cli_task.go
       - server/internal/kanban/router_prompt.md
-      - HANDOFF_ANALYSIS.md
-      - HANDOFF_ANALYSIS_2.md
+      - docs/archive/analysis/handoff-analysis.md
+      - docs/archive/analysis/handoff-analysis-2.md
     tests:
       - server/internal/kanban/service_terminate_test.go
       - server/internal/kanban/workflow_runtime_test.go
@@ -24654,7 +24654,7 @@ groups:
       - docs/archive/plans/2026-12-16-windows-package-updater.md
       - docs/plans/README.md
       - docs/windows-package-update.md
-      - docs/AGENTS.md
+      - docs/node-roles.md
       - web/tests/node-deploy-safety.test.mjs
     tests:
       - web/tests/node-deploy-safety.test.mjs

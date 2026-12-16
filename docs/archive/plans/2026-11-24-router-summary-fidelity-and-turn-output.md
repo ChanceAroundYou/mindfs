@@ -7,7 +7,7 @@
 > 按「后来者让号」整体改为 G-RI / G-RJ / G-RK；本分支提交已按新号重建。
 
 任务 #115（`task_87a576cf87d91597`）。起点是只读诊断报告
-[`router-summary-problem-analysis.md`](../../router-summary-problem-analysis.md)：
+[`router-summary-problem-analysis.md`](../analysis/router-summary-problem-analysis.md)：
 近期任务的 worker 完成汇报与 Router 总结对不上，卡片上留下的是被机械截断的半句话、
 重复的「没有变化」，以及整轮被拒后用户侧零可见变化。
 

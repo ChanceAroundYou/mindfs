@@ -1,6 +1,6 @@
 # 节点角色（后端）
 
-> 范围：`server/` + `cli/`。三角色口径见 [`../../../AGENTS.md`](../../../AGENTS.md)；
+> 范围：`server/` + `cli/`。三角色口径见 [`../../../node-roles.md`](../../../node-roles.md)；
 > 前端约束见 [`../frontend/roles.md`](../frontend/roles.md)。
 
 ## 用能力而不是散落的字符串比较

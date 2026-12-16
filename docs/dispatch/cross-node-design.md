@@ -205,7 +205,7 @@ CLI / MCP 返回回执；退出码 = 目标回执 exit_code
 |---|---|---|---|
 | **H1 会话总线（推荐）** | 创建/复用目标 agent 会话，`session send --wait` | 多轮、有上下文、已有防环与身份盖章；跨节点已验证 | 需要目标会话；任务是会话语义，不是一次性调用 |
 | H2 递归 dispatch | agent 调用 `mindfs dispatch --node ... <other-harness> ...` | 无状态、回执明确、天然适合 fan-out | 单轮；本地递归无法服务端盖章 `hop_depth`；需要额外调用链/深度控制 |
-| H3 ACP hub | 把 ACP 适配器聚合成消息总线 | 协议统一 | MindFS 是 ACP client，不是 ACP server；两个适配器未安装；ACP 没有 agent↔agent 路由。见 `docs/dispatch-acp-decision.md:53-87` |
+| H3 ACP hub | 把 ACP 适配器聚合成消息总线 | 协议统一 | MindFS 是 ACP client，不是 ACP server；两个适配器未安装；ACP 没有 agent↔agent 路由。见 `docs/archive/analysis/dispatch-acp-decision.md:53-87` |
 
 ### 3.3 推荐
 

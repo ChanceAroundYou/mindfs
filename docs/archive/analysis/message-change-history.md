@@ -8,14 +8,14 @@
 > 并回答一个问题：**同一个现象是不是被修过很多次、而每次判的根因都不一样？**
 > 那正是「多个机制在打架」的历史证据。
 >
-> 配套：`docs/message-mechanisms.md`（第一步机制清点）、`docs/session-streaming-rework.md`（协议层论证）。
+> 配套：`docs/archive/analysis/message-mechanisms.md`（第一步机制清点）、`docs/archive/specs/session-streaming-rework.md`（协议层论证）。
 > 状态：表 A / 表 B 已完成；§3 是第二步对第一步的回补；§4 是红测试清单。
 
 ## 0. 方法
 
 1. `git log --oneline` 全量扫，按关键词筛（消息/流式/重放/渲染/正文/重复/会话/session/stream/replay/exchange/seq/overlay/窗口/window/transient/瞬时/done/reconnect/同步/导入）
 2. `docs/upstream-customizations.yaml` 的消息相关组（G-T 流式重放与正文正确性、G-G 会话生命周期与 WS、G-F 前端流式与渲染性能、G-R）
-3. `docs/session-streaming-rework.md`、`docs/session-flicker-root-cause.md`
+3. `docs/archive/specs/session-streaming-rework.md`、`docs/archive/analysis/session-flicker-root-cause.md`
 4. 每个 `web/tests/*.test.mjs` 与 `server/internal/api/*_test.go` 的**注释** —— 它们记录了当年的事故与实测数据
 5. 未提交的工作区改动（`git status` / `git diff`）
 
@@ -114,7 +114,7 @@
 ## 4. 「一定会红」的测试清单（第二步要求）
 
 **已完成：23 条红 → 全部转绿**（2026-10-06）。逐条的改法与红色依据见
-`docs/message-mechanisms.md` §6；测试分层：
+`docs/archive/analysis/message-mechanisms.md` §6；测试分层：
 
 | 层 | 载体 | 条数 |
 |---|---|---|
@@ -123,7 +123,7 @@
 | 契约（既有，随改动重定向） | `session-window` · `upstream-restore` · `sync-preserves-*` · `session-timeline-seq` 等 | — |
 | E2E（隔离实例 + CDP） | `e2e-message-behavior` | 4 绿 + 1 带原因跳过 |
 
-**仍未覆盖的**（见 `docs/message-mechanisms.md` §6.4）：两泳道结构升级、冲突⑪ 的行为测试、
+**仍未覆盖的**（见 `docs/archive/analysis/message-mechanisms.md` §6.4）：两泳道结构升级、冲突⑪ 的行为测试、
 导入判重那 6 个机制本身。
 
 ## 5. 结论

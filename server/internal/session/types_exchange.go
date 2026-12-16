@@ -54,7 +54,7 @@ type Exchange struct {
 	//
 	// 唯一允许读它的地方是 `backfillTurnsFromWindow`。任何其它读取都是「两份真相」：
 	// 方案 D1 定的是块流是唯一正文载体，而两份真相迟早分叉（实测已分叉过一次 ——
-	// 见 `docs/session-blocks-plan.md` §1）。
+	// 见 `docs/archive/specs/session-blocks-plan.md` §1）。
 	//
 	// 删除时机：全网回填验证完成后（每台机器的每个会话都被读过至少一次）。
 	LegacyContent string                 `json:"content"`

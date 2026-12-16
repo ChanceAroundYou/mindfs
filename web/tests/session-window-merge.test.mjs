@@ -236,7 +236,7 @@ for (const inFlight of [true, false]) {
 //    `DeleteSession`），compact 只写一条 `CompactNotice` aux。而 compact 是**轮内**事件，
 //    按它切会丢掉本轮 compact 之前那些还没落盘的内容（服务端没有替代品）。
 //    陈旧瞬时行由另外两处负责：一轮结束 / reset 的 `dropTransientExchanges`，
-//    以及加载时 `inFlight=false`。见 docs/message-mechanisms.md 冲突⑨、tests 的【红·⑨b/⑨c】。
+//    以及加载时 `inFlight=false`。见 docs/archive/analysis/message-mechanisms.md 冲突⑨、tests 的【红·⑨b/⑨c】。
 {
   const cached = [
     { seq: 1 },

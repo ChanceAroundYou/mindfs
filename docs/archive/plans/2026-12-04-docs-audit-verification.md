@@ -35,7 +35,7 @@
 **1 — wsl 节点名 `pc-wsl`，不与 pc 同名：PASS**
 
 - `AGENTS.md:22`：`| **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / `nnb` | **`pc-wsl`** | … `127.0.0.1:7331` |`
-- `docs/AGENTS.md:23`（列名是「主机名 / 节点名」）：`| **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / **`pc-wsl`** | `worker` |`
+- `docs/node-roles.md:23`（列名是「主机名 / 节点名」）：`| **wsl** | WSL Ubuntu 24.04 | `pc.xiaokubao.space` / **`pc-wsl`** | `worker` |`
 - 对照 `scripts/deploy-wsl.sh:33`：`if ! bash "$ROOT/scripts/relay-enroll.sh" --node pc-wsl --host "$WSL_HOST" --no-wait; then`
 - 承载提交：`7c2d0637 docs: 修复入口与计划文档的七项审计发现`（该提交把 wsl 行改为 `pc-wsl`）。
 - 线上反证检查（只读 GET）：`curl -s http://127.0.0.1:7331/mindfs/api/nodes` → 四条节点名依次为 `home` / `pc-wsl` / `fn` / `pc`，无两个 `pc`。命令：
@@ -45,12 +45,12 @@
   # [('home','controller'), ('pc-wsl','worker'), ('fn','worker'), ('pc','edge')]
   ```
 
-- 遗留（不影响判定，见 §4-4）：两表的该列填法不同 —— 根 `AGENTS.md` 填 ssh 用户 `nnb`，`docs/AGENTS.md` 填节点名 `pc-wsl`。
+- 遗留（不影响判定，见 §4-4）：两表的该列填法不同 —— 根 `AGENTS.md` 填 ssh 用户 `nnb`，`docs/node-roles.md` 填节点名 `pc-wsl`。
 
 **2 — pc 重启列与 `deploy-pcwin.sh` 实际序列一致：PASS**
 
 - `AGENTS.md:24` 重启列：``schtasks /end` → 停 Session 1 同名 `mindfs.exe` → `schtasks /run`；见 `scripts/deploy-pcwin.sh`
-- `docs/AGENTS.md:25` 同口径并写「完整序列见 `scripts/deploy-pcwin.sh`」。
+- `docs/node-roles.md:25` 同口径并写「完整序列见 `scripts/deploy-pcwin.sh`」。
 - 脚本实证：`scripts/deploy-pcwin.sh:42` `ssh … 'schtasks /end /tn mindfs'`；`:43` 注释「`schtasks /end` 只结束 S4U 计划任务启动的 Session 0 实例。Session 1 托盘启动的同名…」；`:58` 用 PowerShell（UTF-16LE EncodedCommand）强杀 Session 1 占用者；`:97` `ssh … 'schtasks /run /tn mindfs'`。
 - 单元列「计划任务 `\mindfs`（S4U + Boot/Logon，Session 0）」实证（只读）：
 
@@ -144,7 +144,7 @@
 
 - `docs/plans/DEPLOY_HISTORY.md:36`「其中的「未部署 / 待重启 / `role=worker`」只适用于 2026-11-24 当次。pc 的 `/health` 现报 `role=edge`」
 - `:47`「`bin/mindfs.exe` PID 31216 LISTENING、health 200 `role=worker`（2026-11-24 当时口径；现报 `role=edge`，见「三角色口径」与本文顶部复核）」
-- 现口径锚点：`docs/AGENTS.md:13`（`edge` 行的本机实例 = pc）、`:25`（pc 角色列 `edge`）、`docs/plans/DEPLOY_HISTORY.md:14`（pc = `edge`）。
+- 现口径锚点：`docs/node-roles.md:13`（`edge` 行的本机实例 = pc）、`:25`（pc 角色列 `edge`）、`docs/plans/DEPLOY_HISTORY.md:14`（pc = `edge`）。
 - 现场反证（只读 GET）：`curl -s https://pc.xiaokubao.space/mindfs-win/health` → `"role":"edge"`。
 - 承载提交：`7c2d0637`。
 
@@ -231,7 +231,7 @@
 - `docs/agent/rules/frontend/database.md:3-5`：「数据归属、Schema 只增不改、惰性迁移与后端库文件回滚要求以 [backend/data-ownership.md](../../agent/rules/backend/data-ownership.md) 为唯一正文；本文件不再重复。」前端只留两条契约（状态合并 / 退役列）。
 - `docs/agent/rules/backend/data-ownership.md:6`：「前端 [database.md](../../agent/rules/frontend/database.md) 只保留状态合并与退役列契约，本节是唯一正文。」
 - 逐字重复核对：两文件非空行交集 **0**（长度 >8 的公共行 0 条）；按句号/分号切句后长度 >12 的公共句子 **0** 条。
-- 交叉引用可解析：链接检查覆盖 `AGENTS.md`、`docs/AGENTS.md`、`docs/plans/*.md`、`docs/agent/rules/**/*.md` 共 86 个文件、219 条相对链接，**0 条断链**（脚本见 §3-6）。
+- 交叉引用可解析：链接检查覆盖 `AGENTS.md`、`docs/node-roles.md`、`docs/plans/*.md`、`docs/agent/rules/**/*.md` 共 86 个文件、219 条相对链接，**0 条断链**（脚本见 §3-6）。
 - 承载提交：`ba279ac6`。
 
 **17 — TODO 软线行数快照与实际行数一致（至少 pool.go / proxy.go）：PARTIAL**
@@ -294,7 +294,7 @@ go run ./scripts/scope-id check   # 退出码 0：514 个组号唯一，计划�
 ```bash
 python3 - <<'PY'
 import re,os,glob
-files=['AGENTS.md','docs/AGENTS.md']+glob.glob('docs/plans/*.md')+glob.glob('docs/agent/rules/**/*.md',recursive=True)
+files=['AGENTS.md','docs/node-roles.md']+glob.glob('docs/plans/*.md')+glob.glob('docs/agent/rules/**/*.md',recursive=True)
 link=re.compile(r'\[([^\]]*)\]\(([^)]+)\)')
 bad=[];total=0
 for f in files:
@@ -350,7 +350,7 @@ PY
 | 1 | `frontend/reviewer-checklist.md` 自动覆盖映射末行仍要求前端 reviewer 检查「数据库回滚说明」 | FAIL（项 15） | **已修** | §7-1 |
 | 2 | `backend/TODO.md` 软线块 6 处数字过期、其中 2 个文件过 300 软线仍标「已达标」、快照声明与实际不符 | PARTIAL（项 17） | **已修** | §7-2 |
 | 3 | `backend/roles.md` 「两者都按路径段匹配」只对 `IsControlPlane` 成立 | 遗留 | **已修** | §7-3 |
-| 4 | 根 `AGENTS.md` 与 `docs/AGENTS.md` 的 wsl 列填法不同 | 遗留 | **已查清并写准**（结论：两处各有语义，不合并） | §7-4 |
+| 4 | 根 `AGENTS.md` 与 `docs/node-roles.md` 的 wsl 列填法不同 | 遗留 | **已查清并写准**（结论：两处各有语义，不合并） | §7-4 |
 | 5 | `PLAN_HISTORY.md:168`「归档判据见本文件开头」实际指向 `:90` | 遗留 | **已修** | §7-5 |
 | 6 | `backend/TODO.md` **第二个**软线块（`## 软线区间里尚未判断边界的文件`，`:138-264`）行数过期：120 个带数字条目中 **65 处**与实测不符，0 个文件缺失 | 第二轮新发现（不在 20 条范围内，本轮未动） | **未修** | §7-6 |
 
@@ -427,8 +427,8 @@ PY
 ### 7.4 遗留 3-2：两表 wsl 列语义查清（结论：不合并，只把根表列名写准）
 
 - 取值证据（只读）：`GET /mindfs/api/nodes` 的节点名只有 `home` / `pc-wsl` / `fn` / `pc`；四端 health 的 `instanceId` 分别是 `ubuntu` / `721372d9-…` / `97006e75-…` / `pc`。`nnb`、`xiaokubao`、`10178` 都不是节点名。
-- 文档内自证：根 `AGENTS.md:21-24` 该列填 `home.xiaokubao.space … / xiaokubao`、`pc.xiaokubao.space / nnb`、`fn.xiaokubao.space / xiaokubao`、`ssh pc → 宿主 / 小哭包（C:\Users\10178）`，且 `AGENTS.md:29`「`/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`」——这一列的第二 token 是 **ssh 登录身份**；`docs/AGENTS.md:20-24` 的列名是「主机名 / 节点名」，该列填 `home` / `pc-wsl` / `fn` / `pc`——是 **节点名**。
-- 结论：两列各有语义，强行统一会丢掉其中一侧信息（根表需要 ssh 登录身份才能执行 `ssh wsl 'systemctl --user restart mindfs'` 这类动作）。故只把根表列名写准：现 `AGENTS.md:19` `| 代号 | 实际是 | 主机名 / ssh 用户 | 节点名 | 单元 | 监听 | 重启 |`，`docs/AGENTS.md:20` 保持「主机名 / 节点名」。判定 **PASS**（按「先查语义、按证据决定不合并」的分支，保持现状 + 写清依据）。
+- 文档内自证：根 `AGENTS.md:21-24` 该列填 `home.xiaokubao.space … / xiaokubao`、`pc.xiaokubao.space / nnb`、`fn.xiaokubao.space / xiaokubao`、`ssh pc → 宿主 / 小哭包（C:\Users\10178）`，且 `AGENTS.md:29`「`/home/nnb/...` 是 WSL 家目录，本机是 `/home/xiaokubao`」——这一列的第二 token 是 **ssh 登录身份**；`docs/node-roles.md:20-24` 的列名是「主机名 / 节点名」，该列填 `home` / `pc-wsl` / `fn` / `pc`——是 **节点名**。
+- 结论：两列各有语义，强行统一会丢掉其中一侧信息（根表需要 ssh 登录身份才能执行 `ssh wsl 'systemctl --user restart mindfs'` 这类动作）。故只把根表列名写准：现 `AGENTS.md:19` `| 代号 | 实际是 | 主机名 / ssh 用户 | 节点名 | 单元 | 监听 | 重启 |`，`docs/node-roles.md:20` 保持「主机名 / 节点名」。判定 **PASS**（按「先查语义、按证据决定不合并」的分支，保持现状 + 写清依据）。
 - 预算核对（`web/tests/agent-docs.test.mjs:63` 断言 `AGENTS.md <= 8 * 1024`）：`wc -c AGENTS.md` → **8146** ≤ 8192，且该测试实跑通过（§7.5 行 2）。
 
 ### 7.5 遗留 3-3：`PLAN_HISTORY.md` 归档判据指路改准

@@ -12,7 +12,7 @@ const appPath = readFileSync(new URL("../src/app/appPath.ts", import.meta.url), 
 const panel = readFileSync(new URL("../src/components/DefaultListView.tsx", import.meta.url), "utf8");
 const switcher = readFileSync(new URL("../src/components/MainViewSwitcher.tsx", import.meta.url), "utf8");
 
-// 设计契约见 docs/main-view-switching-design.md：主区内容由**唯一一个**全局状态决定。
+// 设计契约见 docs/archive/specs/main-view-switching-design.md：主区内容由**唯一一个**全局状态决定。
 // 2026-10-03 用户决策：冷启动「有会话 id 进那个对话，否则落工作台」，
 // 主面板模式不再跨刷新记忆 —— 原 R10（恢复上次模式）作废。见下方 STARTUP 组断言。
 assert.match(

@@ -1,6 +1,6 @@
 # 回合收口修复 · PROGRESS
 
-> **ARCHIVED — 历史记录**：本文是一次性核实/进度记录，保留作证据，不再作为当前指令或状态来源；归档约定见 [docs/archive/README.md](docs/archive/README.md)。
+> **ARCHIVED — 历史记录**：本文是一次性核实/进度记录，保留作证据，不再作为当前指令或状态来源；归档约定见 [docs/archive/README.md](../README.md)。
 
 任务：MindFS 长驻 Claude CLI 会话的可靠回合收口（turn / generation / AskUser / 后台
 task-notification 生命周期解耦）。放射范围：实现 + 测试；不部署、不重启、不 push。

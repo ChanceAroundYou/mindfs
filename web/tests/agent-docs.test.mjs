@@ -40,6 +40,21 @@ test("AGENTS.md is the sole agent entrypoint and keeps only the small shared rul
   for (const shell of ["CLAUDE.md", "GEMINI.md", "CLAUDE.local.md", ".claude/CLAUDE.md"]) {
     assert.ok(!statSync(join(ROOT, shell), { throwIfNoEntry: false }), `${shell} 复活了：它会顶掉 AGENTS.md`);
   }
+  // 嵌套的 AGENTS.md 同理：agents-md 在当前目录或其祖先发现同名文件时按就近生效，
+  // docs/AGENTS.md 曾在 docs/ 子树里成了第二份指令入口。角色口径改叫 docs/node-roles.md。
+  const nested = [];
+  const collectNested = (dir) => {
+    for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const rel = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      if (entry.name === "AGENTS.md" && rel !== "AGENTS.md") nested.push(rel);
+      if (!["docs", "web", "cli", "server", "scripts", "internal", "e2e"].includes(entry.name.split("/")[0])) continue;
+      collectNested(rel);
+    }
+  };
+  collectNested("");
+  assert.deepEqual(nested, [], "只允许仓库根有一份 AGENTS.md");
+  assert.ok(read("docs/node-roles.md").includes("三角色口径"), "角色口径正文缺失");
   const instructions = read("AGENTS.md");
   assert.ok(instructions.includes("@docs/agent/rules/README.md"), "规则索引仍须自动注入");
   // Claude 会展开 @import；把随每次发版增长的 plans 索引内联进来，会让 session_start

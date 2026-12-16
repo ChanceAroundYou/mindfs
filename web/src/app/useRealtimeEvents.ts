@@ -242,7 +242,7 @@ export function useRealtimeEvents(ctx: RealtimeEventsContext) {
     //
     // 「瞬时尾巴怎么退役」在这里定，调用方不再各自判断一遍 —— 曾经这个判断有两个来源、
     // 而且顺序相反：调用方先无条件清尾巴，再用 `isSessionStreaming` 猜「要不要重锚定」，
-    // 猜错的后果是居中的正文永远不见（见 docs/session-streaming-rework.md §6）。
+    // 猜错的后果是居中的正文永远不见（见 docs/archive/specs/session-streaming-rework.md §6）。
     const handleSessionStreamDone = (rootID: string, sessionKey: string): boolean => {
       const cacheKey = rootSessionKey(rootID, sessionKey);
       const wasCanceled = !!cancelRequestedBySessionRef.current[cacheKey];

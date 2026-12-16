@@ -97,7 +97,7 @@ assert.doesNotMatch(claudeSession, /claudeModelSupportsEffortAt/, "5941a36 shoul
 //
 // 现在的契约是**快照重建**：挂载会话一律回一整批带 `reset:true` 的事件，客户端先清空
 // 瞬时尾巴再照单应用。它天然幂等，因此**不需要**任何客户端↔服务端的进度同步。
-// 下面这几条钉的就是这个新契约 —— 谁想把游标加回来，先读 docs/session-streaming-rework.md。
+// 下面这几条钉的就是这个新契约 —— 谁想把游标加回来，先读 docs/archive/specs/session-streaming-rework.md。
 const sessionLifecycle = readFileSync(new URL("../src/app/useSessionLifecycle.ts", import.meta.url), "utf8");
 const sessionListLoading = readFileSync(new URL("../src/app/useSessionListLoading.ts", import.meta.url), "utf8");
 assert.match(sessionLifecycle, /cachedBeforeSync/, "d36cc53 App restore should capture cachedBeforeSync");

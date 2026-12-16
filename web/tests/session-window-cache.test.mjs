@@ -125,7 +125,7 @@ assert.match(
 // 而它在监听者里**恒为假**（`emit` 先于状态机更新），于是正常回合的重锚定恒被跳过、
 // 尾巴却已被清 ⇒ 正在完成的正文当场消失（真机复现：时间线 137 项 → 2 项）。
 // 契约改为「重锚定的决策点唯一（handleSessionStreamDone 内），且会重锚定时**不预清**尾巴」，
-// 见 docs/session-streaming-rework.md §6.5。
+// 见 docs/archive/specs/session-streaming-rework.md §6.5。
 assert.match(
   realtimeSrc,
   /getReplayTargetsForRoot\(rootID\)\.includes\(sessionKey\)/,

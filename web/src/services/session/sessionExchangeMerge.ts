@@ -3,7 +3,7 @@ import type { ExchangeAux, Session, SessionBlock } from "./sessionTypes";
 // 「瞬时 vs 持久」的判据与 exchange 合并规则（从 services/session.ts 抽出，2026-10-07）。
 //
 // 这一簇是会话交换行的**单一真相**：谁该留、谁该丢、增量怎么合、加载怎么组。
-// `isTransientExchange` 是其中唯一一把尺（见 docs/message-mechanisms.md 冲突①②），
+// `isTransientExchange` 是其中唯一一把尺（见 docs/archive/analysis/message-mechanisms.md 冲突①②），
 // 任何地方要判「这条是不是持久行」都必须调它，不要内联 `seq > 0`。
 export function getSessionMaxSeq(session: Session | null | undefined): number {
   const exchanges = Array.isArray(session?.exchanges) ? session.exchanges : [];
@@ -279,7 +279,7 @@ export function composeLoadedExchanges(
   // 而该规则会造成真实的内容丢失：**本轮跑到一半发生 compact 时**，本轮 compact 之前
   // 产生的那些行被无条件丢弃，而它们在服务端**没有任何替代品**（本轮的助手行要到回合末
   // 才落盘）⇒ 用户在切回/重锚定时看到「本轮前半段消失」。见
-  // `tests/session-core-unit.test.mjs` 的【红·⑨b】，以及 `docs/message-mechanisms.md` 冲突⑨。
+  // `tests/session-core-unit.test.mjs` 的【红·⑨b】，以及 `docs/archive/analysis/message-mechanisms.md` 冲突⑨。
   //
   // 它当初想解决的「跨多次 compact 堆到 1100+ 条」，正解是**主清理**：
   // 一轮结束 / reset / compact 时由 `dropTransientExchanges` 清瞬时行（那三处调用点已在）。
@@ -332,7 +332,7 @@ export function isTransientExchange(exchange: unknown): boolean {
   // 照此清理会让刚发出去的消息当场消失」。但那条理由站不住，而且造成了**两把尺**：
   //   · `dropTransientExchanges`（done / reset 两处调用）→ 保留 seq=0 用户行；
   //   · `mergeSessionExchanges`（每次加载）→ 只收 seq>0 ⇒ **丢弃**它。
-  // 同一条行的去留因此取决于「先跑哪条路径」，正是 `docs/message-mechanisms.md` 冲突①。
+  // 同一条行的去留因此取决于「先跑哪条路径」，正是 `docs/archive/analysis/message-mechanisms.md` 冲突①。
   //
   // 取「都丢弃」这个方向是安全的，因为丢的那一刻它已经有替代品：
   //   · 用户行在**回合开始**就落盘（`4673ee4`），done 时服务端窗口里一定有它；

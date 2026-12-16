@@ -11,10 +11,10 @@
 > **本文档取代**：
 > - `docs/message-mechanisms-plan.md`（G-T 线，2026-10-08 冻结，代码未采用进 main）→ 删
 > - `.omc/plans/canonical-turn-event-phase1.md`、`.omc/plans/gt-wip-reconcile.md` → 删
-> - `docs/session-streaming-rework.md` 的 §2 / §3.6（计划部分）→ 其 §0-§1 证据与 §3 已上线契约保留
-> - `docs/message-mechanisms.md` 的 ADR 部分 → 其 §2 机制清点 / §3.4 冲突清单保留
+> - `docs/archive/specs/session-streaming-rework.md` 的 §2 / §3.6（计划部分）→ 其 §0-§1 证据与 §3 已上线契约保留
+> - `docs/archive/analysis/message-mechanisms.md` 的 ADR 部分 → 其 §2 机制清点 / §3.4 冲突清单保留
 >
-> **本文档接手**：`docs/session-streaming-rework.md` §3.6「将来还能再扒掉什么」与 §2.4
+> **本文档接手**：`docs/archive/specs/session-streaming-rework.md` §3.6「将来还能再扒掉什么」与 §2.4
 > 「同一个回合有两个写入者」这两项**明确登记但未做**的后续工作。
 
 ---

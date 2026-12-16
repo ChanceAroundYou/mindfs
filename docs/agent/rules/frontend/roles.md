@@ -1,6 +1,6 @@
 # 节点角色（前端）
 
-> 范围：`web/src` + `web/tests`。节点表与三角色口径见 [`../../../AGENTS.md`](../../../AGENTS.md)；
+> 范围：`web/src` + `web/tests`。节点表与三角色口径见 [`../../../node-roles.md`](../../../node-roles.md)；
 > 后端判据见 [`../backend/roles.md`](../backend/roles.md)。
 
 ## 唯一来源

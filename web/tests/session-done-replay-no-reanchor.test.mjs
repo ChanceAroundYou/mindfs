@@ -38,7 +38,7 @@ assert.ok(doneStart >= 0 && doneBody.length > 0, 'the "session.done" handler sho
 //   · `broadcastSessionDone` 在广播 done 之前已经推过 pending 列表（该会话已不在其中），
 //     客户端的「在回复」状态由此收敛；
 //   · 客户端对 replay 回执的两处分支本来就都是**空操作**：不放提示音、不重锚定。
-// 见 docs/session-streaming-rework.md §6。
+// 见 docs/archive/specs/session-streaming-rework.md §6。
 assert.doesNotMatch(
   doneBody,
   /payload\?\.replay/,

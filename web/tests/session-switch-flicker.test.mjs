@@ -1,7 +1,7 @@
 // <SessionViewer> 必须按会话键重挂载（2026-10-05 加，2026-10-06 更正说明）。
 //
 // **这不是那个闪烁 bug 的根因。** 根因是加载时丢掉「在途内容（seq=0）」，
-// 见 docs/session-flicker-root-cause.md 第六节与 tests/session-window.test.mjs
+// 见 docs/archive/analysis/session-flicker-root-cause.md 第六节与 tests/session-window.test.mjs
 // 里 composeLoadedExchanges 那组断言。本文件守的是另一件事：
 //
 // SessionViewer 的窗口化视图把 visibleExchanges 放在组件 state 里。两处调用点

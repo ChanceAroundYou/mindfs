@@ -1,7 +1,7 @@
 # 控制面 / 数据面分离（三角色）
 
 > 回答一个新 API 调用该打哪儿：**`controlPath` 还是 `appPath`/`appURL`？**
-> 节点表与兼容映射见 [`AGENTS.md`](AGENTS.md)；规则见 [`agent/rules/backend/roles.md`](agent/rules/backend/roles.md)。
+> 节点表与兼容映射见 [`../AGENTS.md`](../AGENTS.md)；规则见 [`agent/rules/backend/roles.md`](agent/rules/backend/roles.md)。
 
 mindfs 是同一个二进制在每台机器上各跑一遍。控制面（账户表、偏好、提示词、工作流、
 节点表、WebPush、应用更新）**全局只有一份真相**；数据面（项目/会话/任务/文件/git/
