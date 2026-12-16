@@ -507,3 +507,20 @@ CREATE TABLE IF NOT EXISTS workflow_worker_queue (
 CREATE INDEX IF NOT EXISTS idx_worker_queue_worker ON workflow_worker_queue(worker_id, status);
 CREATE INDEX IF NOT EXISTS idx_worker_queue_task ON workflow_worker_queue(task_id, status);
 `
+
+
+// Park table for waiting_user state persistence (G-WSZ: recover on restart).
+const schemaWorkflowNodeParksDDL = `
+CREATE TABLE IF NOT EXISTS workflow_node_parks (
+	node_run_id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL,
+	question TEXT NOT NULL,
+	answered BOOLEAN NOT NULL DEFAULT FALSE,
+	answer TEXT,
+	parked_at TEXT NOT NULL,
+	answered_at TEXT,
+	FOREIGN KEY (node_run_id) REFERENCES workflow_node_runs(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_parks_task ON workflow_node_parks(task_id, answered);
+`
