@@ -1,4 +1,4 @@
-# relay 空闲池自愈 + WS 重连闪烁 + 外网流量收敛（Active）
+# relay 空闲池自愈 + WS 重连闪烁 + 外网流量收敛
 
 > Scope IDs: G-XO / G-XP / G-XQ（claimed 2026-12-10T13:17Z）
 

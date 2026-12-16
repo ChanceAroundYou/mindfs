@@ -5,7 +5,7 @@
 > Scope IDs: G-SF / G-SG（claimed 2026-11-27T04:39Z）
 
 日期：2026-11-27
-状态：Active
+状态：历史归档
 范围：Windows 边控端（`pc`）桌面壳的窗口图标/标题，以及把对外展示的产品名收敛到
 `internal/brand/brand.json`。
 

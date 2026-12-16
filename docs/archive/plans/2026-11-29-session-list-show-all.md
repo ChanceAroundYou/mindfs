@@ -2,7 +2,7 @@
 
 > Scope IDs: G-SY（claimed 2026-11-29T10:03Z）
 
-状态：Active。
+状态：已实现并提交（a303ba53，G-SY）。
 
 ## 目标
 

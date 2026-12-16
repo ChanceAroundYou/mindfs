@@ -15,8 +15,6 @@
 
 完整原始输出（未删减）：
 
-- 单测：`docs/plans/verification-logs/2026-12-10-settings-overlay-layers/npm-test.txt`
-- e2e：`docs/plans/verification-logs/2026-12-10-settings-overlay-layers/e2e-settings-overlay-layers.txt`
 
 ## e2e 双视口与后台终端判定
 

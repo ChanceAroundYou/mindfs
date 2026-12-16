@@ -169,12 +169,12 @@ If you want to skip defining components from scratch, use `@json-render/shadcn` 
 });
 ```
 
-See the [@json-render/shadcn API reference](/docs/api/shadcn) for the full component list.
+See the @json-render/shadcn API reference for the full component list.
 
 ## Next steps
 
-- Learn about [catalogs](/docs/catalog) in depth
-- Explore [data binding](/docs/data-binding) for dynamic values
-- Add [action handlers](/docs/registry#action-handlers) for interactivity
-- Implement [conditional visibility](/docs/visibility)
-- Use [pre-built shadcn/ui components](/docs/api/shadcn) for fast prototyping
+- Learn about catalogs in depth
+- Explore data binding for dynamic values
+- Add action handlers for interactivity
+- Implement conditional visibility
+- Use pre-built shadcn/ui components for fast prototyping

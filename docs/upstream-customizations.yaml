@@ -65,7 +65,7 @@ groups:
       - release-notes.md
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
-      - reports/edge-node-offline-investigation-20261215.md
+      - docs/analysis/edge-node-offline-investigation-20261215.md
     tests:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
