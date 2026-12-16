@@ -19,6 +19,28 @@
 - hasee「安卓端一直提示不在线」：不是 relay 或主控问题。统计主控日志，hasee 的 relay 请求在 2026-12-09 全天、12-10 上午、12-12 17:00–22:00、12-13 08:00–09:56 出现成片 503（`relay: edge offline`）。hasee 自己日志同段时间全是 `tunnel dial: dial tcp: lookup home.xiaokubao.space: ... no such host`（局域网 DNS `192.168.1.2` 解析失败），而同一时段主控能正常访问 hasee（433 条 `remote=192.168.1.6` 请求），说明本机网络可达、只是出站域名解析坏了；DNS 恢复后隧道在 ≤30 秒内自动重连（12-13 09:56:44）。
 - 结论：这是 hasee 笔记本侧的 DNS/Wi-Fi 抖动，不是代码缺陷；每次 Windows 自动更新重启还会有约 15 秒的 relay 空窗。可选改进（未做）：在 hasee 的 hosts 里把 `home.xiaokubao.space` 钉到 `192.168.1.6`，让隧道不依赖域名解析。
 
+## 2026-12-16 home nginx 暴露内网更新镜像 `/mindfs/mirror/`
+
+- 变更两处（**都不在 mindfs 仓库里**）：`~/docker/nginx/docker-compose.yml` 加只读挂载
+  `/home/xiaokubao/.local/share/mindfs-mirror:/data/mindfs-mirror:ro`；
+  `~/docker/nginx/conf.d/home/mindfs-locations.inc` 末尾加 `location ^~ /mindfs/mirror/`
+  （`alias /data/mindfs-mirror/`，`autoindex off`，一律 `no-store`）。
+  备份：`backups/docker-compose.yml.bak-20261216`、`backups/mindfs-locations.inc.bak-20261216`。
+- 为什么要重建容器：新增卷不是 reload 能覆盖的，`docker compose up -d` 重建了 nginx 容器。
+  动手前基线 `/mindfs/`、`/mindfs/health`、`/schedule/` 均 200；重建后连同 `/`、`/dsh/`、`/hermes/`
+  一起复核仍全部 200。
+- 镜像内容：用现成的 `dist/`（9 个产物 sha256 全部与签名 manifest 相符，manifest 与 GitHub 上
+  那份字节相同）经 `scripts/publish-mirror.sh` 发布 v0.5.7-5000 作基线，目录 118 MB。
+  发布流程见仓库 `docs/mirror-update-source.md`。
+- 验证：`/mindfs/mirror/rel/releases/download/v0.5.7-5000/` 下签名 manifest（2339 B）与
+  `mindfs_v0.5.7-5000_windows_amd64-setup.exe`（14020012 B）、`/mindfs/mirror/raw/release-notes.md`
+  （40202 B）走 nginx 全部 200；镜像取回的 manifest 与 GitHub 那份 sha256 相同，
+  所以线上节点用内嵌公钥的验签结果不变。该前缀不走应用代理（`/mindfs/mirror/api/app/update` 回 404）。
+- 节点侧配置（要升级的节点才配，留空即维持 GitHub）：
+  `"update": {"release_base": "https://home.xiaokubao.space/mindfs/mirror/rel", "raw_base": "https://home.xiaokubao.space/mindfs/mirror/raw"}`。
+  `release_base` 漏 `/rel` 会每条请求 404，而版本检查失败是静默的（只显示「无更新」）。
+- 重装容器 / 换机器：挂载与 location 都要按本条目重新应用。
+
 ## 当前部署状态（2026-12-04 只读复核）
 
 本轮只做只读核对，未部署、未重启、未 push。
