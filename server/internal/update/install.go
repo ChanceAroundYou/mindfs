@@ -237,7 +237,22 @@ func replaceFile(src, dst string, mode os.FileMode) error {
 		return err
 	}
 	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		// Windows 删不掉正在运行的映像（便携布局下 dst 就是本进程）。改名挪走是允许的，
+		// 而 tmp 这时已经整份写完，所以只差一次改名就能落地 —— 不需要重写字节。
+		// deploy-win.sh 的 PowerShell 分支一直用这招；2026-12-16 在 pc 上实测过
+		// 「改名正在运行的 exe 可行、原地覆盖被拒」。
+		//
+		// 不按 runtime.GOOS 分支：按平台分支的回退在 Linux 上永远走不到，等于没有覆盖；
+		// 错误驱动的回退在任何平台都可触发，而 Linux 对普通文件 Remove 恒成功，自然不进。
+		// 旧副本不在这里删——进程还开着它，删也可能失败。留一个 `dst.old`，下次走到
+		// 这条回退时由上面的 RemoveAll 换掉，所以最多一个，不会累积。
+		aside := dst + ".old"
+		if rerr := os.RemoveAll(aside); rerr != nil {
+			return fmt.Errorf("删除目标失败（%v），清理旧副本也失败（%v）", err, rerr)
+		}
+		if rerr := os.Rename(dst, aside); rerr != nil {
+			return fmt.Errorf("删除目标失败（%v），改名挪走也失败（%v）", err, rerr)
+		}
 	}
 	return os.Rename(tmp, dst)
 }

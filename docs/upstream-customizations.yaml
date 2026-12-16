@@ -24733,3 +24733,20 @@ groups:
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {'
       - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {'
       - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode:'
+
+  - id: G-WSY
+    title: "Windows 便携布局的自替换：replaceFile 删不掉正在运行的自己时改名挪走"
+    kind: fix
+    symptom: "运维可见：把 exe 放在非 bin 目录下当便携版跑（发布产物里的 .zip 正是这种跑法）时，`mindfs -update` 会走完下载、验签、解包，然后在最后一步失败——`canAutoUpdate()` 早已返回 true，所以不提前报错，只在替换自己时崩。安装布局（pc / hasee）不受影响。"
+    why: "必须保留：① Windows 删不掉正在运行的映像，而便携布局下 dst 就是本进程，原地覆盖必然被拒；改名挪走是允许的，且 tmp 此时已整份写完，只差一次改名就能落地，不需要重写字节；② 回退做成**错误驱动**而不是按 runtime.GOOS 分支——按平台分支的回退在 Linux 上永远走不到，等于没有测试覆盖；错误驱动的回退任何平台都可触发，而 Linux 对普通文件 Remove 恒成功，自然不进；③ 旧副本不就地删（进程还开着它，删也可能失败），只留一个 `dst.old`，下次走到回退时换掉，所以不累积；④ 回退失败时把两次失败一起报出，不吞掉原因。deploy-win.sh 的 PowerShell 分支一直用这招，2026-12-16 在 pc 上实测过「改名正在运行的 exe 可行、原地覆盖被拒」。合上游若丢失本组，便携版在 Windows 上无法自升级，只能手动替换。"
+    files:
+      - server/internal/update/install.go
+      - docs/plans/2026-12-16-portable-windows-selfreplace.md
+    tests:
+      - server/internal/update/install_replacefile_test.go
+    anchors:
+      - 'server/internal/update/install.go:aside := dst + ".old"'
+      - 'server/internal/update/install.go:删除目标失败（%v），改名挪走也失败（%v）'
+      - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileFallsBackToRenameAsideWhenUnlinkFails(t *testing.T) {'
+      - 'server/internal/update/install_replacefile_test.go:func TestReplaceFileKeepsAtMostOneOldCopy(t *testing.T) {'
+      - 'docs/plans/2026-12-16-portable-windows-selfreplace.md:## 改法'
