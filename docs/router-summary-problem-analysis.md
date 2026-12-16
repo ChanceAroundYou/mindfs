@@ -370,7 +370,8 @@ R3 与 R4 叠加是最坏组合：**规则要求的写法被规则禁止，被�
 | S1+S2 | 工具层校验、应用层、提示词 | 是 | 中 |
 | S3+S4+S5+S6+S7 | 总结写入、巡检、excerpt、提示词 | 是 | 中偏大 |
 
-本机重启仍需用户执行 `sudo systemctl restart mindfs`；wsl / fn / pc-win 可按既有授权部署。
+本机重启仍需用户执行 `sudo systemctl restart mindfs`；pc-wsl / fn / pc / hasee 可按既有授权部署
+（本文取证时点用的旧名 `wsl` / `pc-win` 对应现在的 `pc-wsl` / `pc`）。
 
 ## 6. 待批准的选项
 

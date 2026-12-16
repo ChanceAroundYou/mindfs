@@ -1,7 +1,14 @@
 # MindFS Android App（Capacitor 壳化）PRD
 
-> 状态：**已实施**（`android/` 已存在并可构建，`web/package.json` 带 `@capacitor/*` 依赖）。
+> 状态：**已实施**（`web/package.json` 带 `@capacitor/*` 依赖）。
 > 本文是当时的立项 PRD，保留作设计记录；改壳相关行为前仍可参考其中的边界约定。
+>
+> **壳布局与构建段已被取代**，现行口径见 [`ios-shell.md`](./ios-shell.md)。三处已失效，别照本文动手：
+> 仓库根 `android/` **不存在**（实际是 `web/android` + `web/ios`）；`webDir` 不是
+> `android/app/src/main/assets/public`，而是 `web/capacitor.config.json` 里的 `dist-shell`；
+> `web/package.json` 没有 `build:android` / `build:ios`，只有 `dev` / `build` / `build:shell` /
+> `typecheck` / `test` / `preview`（构建入口在仓库根 `Makefile` 的 `build-android` / `build-ios`）。
+> 仍然成立的部分：远程 URL 加载 `server.url` 与 `@capacitor/*` 依赖。
 
 ## 1. 背景
 

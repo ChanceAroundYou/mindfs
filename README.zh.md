@@ -74,7 +74,7 @@ MindFS 提供 Android 壳（Capacitor），封装网页版并从 GitHub Releases
 
 ### 访问模式
 
-- **本地模式**：服务启动后即可在局域网内通过浏览器访问，无需任何账号或配置。
+- **本地模式**：服务启动后即可在本机浏览器访问，无需任何账号或配置。缺省监听 `127.0.0.1:7331`，**不含局域网**；要让局域网设备访问，须显式 `-addr :7331` / `0.0.0.0:7331`。
 - **私有通道**：通过私有通道（tailscale等），直接通过 ip:port 访问。
 
 ### 插件系统
@@ -187,7 +187,7 @@ mindfs /path/to/your/project  # 托管指定目录
 mindfs -addr :9000 /path/to/your/project # 指定端口
 ```
 
-在浏览器中打开（默认端口） [http://localhost:7331](http://localhost:7331)。
+在浏览器中打开 [http://localhost:7331/mindfs/](http://localhost:7331/mindfs/)。缺省构建走 `/mindfs` 前缀（`Makefile` 的 `MIND_FS_BASE ?= /mindfs`），裸 `/` 会被 `StripDeployPrefix` 判 404；要做根部署请用 `MIND_FS_BASE=/ make build`，再开 `http://localhost:7331/`。
 
 #### HTTPS (TLS)
 
@@ -198,7 +198,7 @@ mindfs -tls
 mindfs -tls -addr :9000 /path/to/your/project
 ```
 
-在浏览器中打开 [https://localhost:7331](https://localhost:7331)。自动生成的证书包含 `localhost`、`127.0.0.1`、`::1` 以及所有非回环网卡 IP 的 SAN，局域网内其他设备访问时不会出现证书名称不匹配警告。证书存储在用户配置目录下（如 Linux 的 `~/.config/mindfs/`）。
+在浏览器中打开 [https://localhost:7331/mindfs/](https://localhost:7331/mindfs/)。自动生成的证书包含 `localhost`、`127.0.0.1`、`::1` 以及所有非回环、非链路本地单播网卡 IP 的 SAN，局域网内其他设备访问时不会出现证书名称不匹配警告。证书存储在用户配置目录下（如 Linux 的 `~/.config/mindfs/`）。
 
 使用自定义证书和私钥文件：
 
@@ -277,13 +277,15 @@ mindfs -agent-config /path/to/agents.json
 | `-stop` | `false` | 停止所选监听地址对应的后台服务。 |
 | `-restart` | `false` | 如后台服务已存在则先停止，再重新启动。 |
 | `-remove` | `false` | 从托管目录列表中移除 `root`。服务运行中时通过本地 API 移除；服务未运行时从本地注册表移除。 |
-| `-config string` | 空 | 从 JSON 文件读取启动参数。可参考 [`config.json`](./config.json) 模板；命令行显式传入的参数优先。 |
+| `-config string` | 按 profile 解析（见下） | 从 JSON 文件读取启动参数。可参考 [`config.json`](./config.json) 模板；命令行显式传入的参数优先。 |
 | `-agent-config string` | 空 | 加载一个额外的 `agents.json` 文件。 |
 | `-web-push` | `true` | 启用 PWA Web Push 通知。VAPID key 会在首次启动时自动生成。 |
 | `-notify-script string` | 空 | 通知事件脚本。MindFS 会通过 stdin 传入事件 JSON。 |
 | `-tls` | `false` | 启用 HTTPS。如未指定 `-cert` 和 `-key`，MindFS 会生成并复用本地自签名证书。 |
 | `-cert string` | 空 | TLS 证书文件，PEM 格式。需配合 `-tls` 使用；为空时自动生成。 |
 | `-key string` | 空 | TLS 私钥文件，PEM 格式。需配合 `-tls` 使用；为空时自动生成。 |
+
+未显式传 `-config` 时，配置文件由 `internal/profile.Store.Resolve` 按序解析：显式路径 → `active-profile` 指针 → 旧版 `<config-dir>/config.json`（迁移进 `default` profile）→ `<config-dir>/profiles/default/config.json`（该文件可以不存在）。
 
 ---
 

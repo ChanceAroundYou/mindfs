@@ -1,5 +1,12 @@
 # Dispatch: ACP evaluation and decision
 
+> **决策段已被实现取代**：最终落地既不是 ACP 也不是 per-harness 原生 argv 适配器，而是
+> **in-process session engine** —— `internal/dispatch/adapter_turn.go` 的 `TurnAdapter` 明写
+> harness 通过进程内会话引擎执行，而非自己的 argv/HTTP client；注册表按 harness 键
+> （`claude|codex|mindfs`，`internal/dispatch/dispatch.go:22,46`）。全仓无 `claude-agent-acp` /
+> `codex-acp` 引用；ACP 只作内部用途（`server/internal/agent/acp/process.go`），与本文
+> 「ACP remains internal」一句相符。三参数 CLI 契约与退出码 0–6 未变，本文的评估证据仍可引用。
+
 Scope: decide whether `mindfs dispatch <harness> <model> <prompt>` should be built on
 the Agent Client Protocol (ACP) or on per-harness native adapters. The three-argument
 CLI contract is unchanged either way.
