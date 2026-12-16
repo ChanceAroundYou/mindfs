@@ -60,3 +60,6 @@ design/
 !**/.claude/skills/
 !**/.claude/rules/
 server/mindfs-server
+
+# dispatch 冒烟脚本的产物目录：脚本每次运行都会重写，不入库（历史证据在 docs/archive/analysis/）。
+docs/dispatch/receipts/
