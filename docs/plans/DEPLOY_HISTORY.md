@@ -65,6 +65,29 @@
 - 副作用：两台自己的版本号（`5000-96` / `5000-97`）已高于 GitHub 最新 release `0.5.7-5000`，
   所以它们不会自更新到任何东西，除非出现高于 `5000-97` 的版本。
 
+## 2026-12-16 v0.5.7-6000 正式发布（GitHub）与镜像对齐
+
+- tag `v0.5.7-6000` 已推 origin（指向 `587d4acc`）；GitHub release 已发布
+  （`publishedAt 2026-12-16T05:43:49Z`，非 draft），9 个产物 + `android-version.json`。
+- 发布走 `apk-release` 流程：`GH_REPO=ChanceAroundYou/mindfs`、公钥/私钥只走环境变量与
+  `MINDFS_RELEASE_PRIVATE_KEY_FILE`、`RELEASE_ANDROID=1`。构建在隔离工作区
+  `~/projects/worktrees/mindfs/release-v057-6000`（detached 于 tag）。
+- 第一轮 `make release` 死在 Android gradle：worktree 缺 `web/android/keystore.properties`
+  （被 gitignore），且 `cap sync` 会把 `capacitor.settings.gradle` 的 node_modules 相对路径
+  改写成跨 worktree 路径。修法：还原该文件 + 从主仓拷 `keystore.properties`
+  （`storeFile` 本来就是绝对路径 `~/.android/keys/mindfs-release.jks`），重跑即过。
+  **在干净 worktree 里发 Android 版要先补这两样。**
+- APK：`apksigner` 证书 `CN=MindFS, OU=Dev, O=MindFS`，sha256 `3cc92298…29729`；
+  线上 `android-version.json` 的版本字段 == TAG 且带 `.apk` 直链。
+- **镜像与 GitHub 曾不同源**：镜像那版是发布前一轮构建（无 APK、字节不同），
+  manifest sha256 对不上。已用发布产物的 `dist/` 重跑 `publish-mirror.sh` 对齐：
+  现在两边 manifest sha256 相同（`b8aaacfb…6da826`），镜像 9 个产物 sha256 逐条过验。
+  **教训：`make release` 之后要重跑 `make mirror`，否则两条上游指向不同字节。**
+- 端到端复验：标 `v0.5.7-5000` 的便携二进制指镜像 → `latest 0.5.7-6000` → 下载安装，
+  装出的 exe sha256 `49f8e678…ea35` 与镜像 tarball 内那份相同。
+- 本机已重启到 `v0.5.7-6000-2-geb0faa4e`，`has_update=false`（dev 构建高于 release，
+  且 `auto_update_supported=false`，不会自更新）。
+
 ## 2026-12-16 内网镜像指针前移到正式发布 v0.5.7-6000
 
 - 背景：指针此前停在 `v0.5.7-5001`，那是链路验证构建，**没有对应 git tag**，

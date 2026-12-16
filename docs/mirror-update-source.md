@@ -164,8 +164,12 @@ exe 真被换掉且与本机构建逐字节相同。单测只能证明分支走�
 ## 镜像当前指向
 
 `raw/release-notes.md` 指向 **v0.5.7-6000**，那是 2026-12-16 打的正式发布
-（tag `v0.5.7-6000`，代码 `587d4acc`）。9 个产物的 sha256 与签名 manifest 逐条相符，
-manifest 用内嵌公钥验签通过。这次 `RELEASE_ANDROID` 没开，所以不含 APK —— 安卓分发仍走 GitHub。
+（tag `v0.5.7-6000`，代码 `587d4acc`），**GitHub 与镜像现在同源**：两边 manifest
+sha256 相同，9 个产物（含 APK）sha256 逐条相符。
+
+镜像产物曾与 GitHub 不同源（镜像那版是发布前一轮构建、无 APK），已用发布产物的
+`dist/` 重跑 `publish-mirror.sh` 对齐。**`make release` 之后要重跑 `make mirror`**，
+否则两条上游指向不同字节 —— 节点从哪条上游取都会验签通过，但拿到的不是同一份。
 
 旧版本目录都保留（`v0.5.7-5000` / `v0.5.7-5001`），可回滚：把节点的 `release_base`
 指向保留的版本目录，或改回 GitHub。
