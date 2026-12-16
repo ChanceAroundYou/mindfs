@@ -325,6 +325,12 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 		return true
 	case RouterActionMessageAgent, RouterActionRunWorkflow:
 		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
+	// send_to_node 与 interrupt_node 都不需要来源留言：前者自己落一条 router
+	// 署名的活动当锚点，后者只对着节点行操作。巡检 / 回合结算这类「没有来源
+	// 留言」的回合正是最需要对下属节点说话的场合 —— 此前一律拒，Router 只能
+	// 把情况写给用户，然后等用户开口。
+	case RouterActionSendToNode, RouterActionInterruptNode:
+		return true
 	}
 	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
 		switch action {

@@ -118,6 +118,8 @@ type ActivityService struct {
 	taskMover ActivityTaskMover
 	// nodeAdmin 是节点级管理（改档 / 跳过）的端口；nil 时两个动作明确失败。
 	nodeAdmin ActivityNodeAdmin
+	// nodeInterrupter 是「只打断在跑节点当前回合」的端口；nil 时 interrupt_node 明确失败。
+	nodeInterrupter ActivityNodeInterrupter
 	// completion 是 complete_task 的应用端口（证据门 + 收尾）；nil 时明确失败。
 	completion CompletionApplier
 	// router 是 shadow 观察端口。nil（单测/老装配）时行为与改造前完全一致；
@@ -306,10 +308,25 @@ type ActivityNodeRestorer interface {
 	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, nodeRunID, status, reason string) error
 }
 
+// ActivityNodeInterrupter 是「只打断在跑节点当前回合」的端口。单独一个接口而不是
+// 挂到 ActivityRunCanceller 上：取消与打断是两档语义，混在一起会让已有的取消端口
+// 实现在升级后静默变成「打断」——那正是 #22 场景里「停了但没停掉」的老坑。
+// nil 时 interrupt_node 明确报错。
+type ActivityNodeInterrupter interface {
+	InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+}
+
 // SetNodeRestorer 挂上节点恢复端口，装配期调用一次。
 func (s *ActivityService) SetNodeRestorer(r ActivityNodeRestorer) {
 	if s != nil {
 		s.nodeRestorer = r
+	}
+}
+
+// SetNodeInterrupter 挂上「打断在跑节点回合」端口，装配期调用一次。
+func (s *ActivityService) SetNodeInterrupter(i ActivityNodeInterrupter) {
+	if s != nil {
+		s.nodeInterrupter = i
 	}
 }
 

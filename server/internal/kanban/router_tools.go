@@ -167,30 +167,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	if len(actions) > config.MaxActions {
 		return fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", config.MaxActions)
 	}
-	// startup_reconcile 允许 restore_node：这是运维/Router 修正的权限，
-	// 让 Router 在启动对账回合也能自主恢复被错误标记的节点。
-	// 其他执行动作仍禁止（retry_node / cancel_node / resume_run 等），
-	// 避免在启动对账时执行未经充分评估的重操作。
-	if brief != nil && brief.Trigger.Kind == RouterTriggerStartup {
-		for _, action := range actions {
-			switch action.Kind {
-			case RouterActionSay, RouterActionNotifyUser, RouterActionSilent, RouterActionRestoreNode:
-				// 允许
-			default:
-				return fmt.Errorf("%s is not allowed in startup_reconcile (only restore_node is allowed)", action.Kind)
-			}
-		}
-	}
-	// 证据门：本回合没有转录证据（brief 未注入进度、也没调过 read 工具）时，
-	// says/notify 不许声称「已读会话/确认进度」。#78 两条编造断言都死在这里。
-	if !transcriptEvidence(brief) {
-		for _, action := range actions {
-			if (action.Kind == RouterActionSay || action.Kind == RouterActionNotifyUser) &&
-				assertsTranscriptRead(action.Body) {
-				return errors.New("say/notify_user asserts a transcript read but this turn has no transcript evidence " +
-					"(call router_read_session first, or drop the claim)")
-			}
-		}
+	if err := rejectTurnGatedActions(brief, actions); err != nil {
+		return err
 	}
 	says := 0
 	executions := 0
@@ -198,6 +176,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	completions := 0
 	repoints := 0
 	renames := 0
+	interrupts := 0
+	sends := 0
 	totalBytes := 0
 	for index, action := range actions {
 		if action.Seq != index {
@@ -373,6 +353,13 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			case StatusSuccess, StatusFail, StatusCancelled:
 				return fmt.Errorf("record_acceptance is not allowed on a %s task", brief.Task.Status)
 			}
+		case RouterActionInterruptNode:
+			interrupts++
+		case RouterActionSendToNode:
+			sends++
+			if strings.TrimSpace(action.Body) == "" {
+				return errors.New("send_to_node body required")
+			}
 		case RouterActionSetNodeModel:
 			if err := validateNodeAdminAction(brief, action); err != nil {
 				return err
@@ -451,6 +438,11 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	}
 	if renames > 1 {
 		return errors.New("at most one rename_task per turn")
+	}
+	// 收尾与「对节点动手」互斥：既宣告这一轮做完了，又打断/给节点送话，
+	// 等于宣称没有活要干、同时又在改活的走向。
+	if interrupts+sends > 0 && completions > 0 {
+		return errors.New("complete_task cannot be combined with interrupt_node or send_to_node")
 	}
 	if err := validateSupervisionActions(brief, actions, config); err != nil {
 		return err

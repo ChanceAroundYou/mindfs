@@ -263,6 +263,14 @@ const (
 	// W1 取消三档（2026-11-21 用户裁定「解禁 cancel」）：最小够用原则 ——
 	// 能停一个节点就不要停整轮，能停一轮就不要取消任务。
 	RouterActionCancelNode RouterActionKind = "cancel_node"
+	// RouterActionInterruptNode 只打断在跑的那一回合，不改行状态、不杀进程。
+	// 与 cancel_node 的区别就在「留不留现场」：cancel_node 打断 + 终止 + 落
+	// cancelled；interrupt_node 让节点继续 running，Router 随后可以另作处置。
+	RouterActionInterruptNode RouterActionKind = "interrupt_node"
+	// RouterActionSendToNode 把 Router 自己的话送进某个节点的会话。deliver 投递的
+	// 是**来源用户留言**的正文（工具里的 body 参数从来没用上），且没有来源留言的
+	// 回合直接报错 —— Router 因此只能转述、不能说话。这一条补的就是「说话」。
+	RouterActionSendToNode RouterActionKind = "send_to_node"
 	// set_node_model / skip_node 是 W2 的节点级管理动作：目标是节点 ID（不是
 	// NodeRun 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
 	RouterActionSetNodeModel RouterActionKind = "set_node_model"

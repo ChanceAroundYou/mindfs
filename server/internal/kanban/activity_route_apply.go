@@ -195,74 +195,7 @@ func (s *ActivityService) applyRouteAction(
 		}
 		return fmt.Errorf("action %q requires an originating user activity", action.Kind)
 	}
-	switch action.Kind {
-	case RouterActionSay:
-		return s.applyRouteSay(ctx, decision, task, userAct, state, action)
-	case RouterActionRenameTask:
-		return s.applyRouteRenameTask(ctx, task, action)
-	case RouterActionAskUser:
-		return s.applyRouteAskUser(ctx, decision, task, userAct, state, action)
-	case RouterActionMessageAgent:
-		return s.applyRouteMessageAgent(ctx, decision, task, userAct, state, action)
-	case RouterActionRunWorkflow:
-		return s.applyRouteRunWorkflow(ctx, decision, task, userAct, state, action)
-	case RouterActionComplete:
-		return s.applyRouteComplete(ctx, decision, task, action)
-	case RouterActionRecordAcceptance:
-		return s.applyRouteRecordAcceptance(ctx, decision, task, action)
-	case RouterActionDeliver:
-		return s.applyRouteDeliver(ctx, decision, task, userAct, state, action)
-	case RouterActionAnswerWaiting:
-		return s.applyRouteAnswerWaiting(ctx, decision, task, userAct, state, action)
-	case RouterActionSilent:
-		return s.hideRouteActivity(ctx, state, nil, "silent")
-	case RouterActionRetryNode:
-		return s.applyRouteRetryNode(ctx, decision, action)
-	case RouterActionFinishWorktree:
-		return s.applyRouteFinishWorktree(ctx, decision, task, action)
-	case RouterActionSessionMaintenance:
-		return s.applyRouteSessionMaintenance(ctx, decision, task, action)
-	case RouterActionRepointSession:
-		return s.applyRouteRepointSession(ctx, task, action)
-	case RouterActionNotifyUser:
-		return s.applyRouteNotifyUser(ctx, decision, task, action)
-	case RouterActionResumeRun:
-		return s.applyRouteResumeRun(ctx, decision, action)
-	case RouterActionEscalate:
-		return s.applyRouteEscalate(ctx, decision, task, action)
-	case RouterActionRetryDirect:
-		return s.applyRouteRetryDirect(ctx, decision, task, userAct, action)
-	case RouterActionCancelNode:
-		return s.applyRouteCancelNode(ctx, decision, task, action)
-	case RouterActionRestoreNode:
-		return s.applyRouteRestoreNode(ctx, decision, task, action)
-	case RouterActionSetNodeStatus:
-		return s.applyRouteSetNodeStatus(ctx, decision, task, action)
-	case RouterActionCancelRun:
-		return s.applyRouteCancelRun(ctx, decision, task, action)
-	case RouterActionPauseTask:
-		return s.applyRoutePauseTask(ctx, decision, task, action)
-	case RouterActionPauseRun:
-		return s.applyRoutePauseRun(ctx, decision, task, action)
-	case RouterActionResumeTask:
-		return s.applyRouteResumeTask(ctx, decision, action)
-	case RouterActionCancelTask:
-		return s.applyRouteCancelTask(ctx, decision, task, action)
-	case RouterActionSetNodeModel:
-		return s.applyRouteSetNodeModel(ctx, decision, task, action)
-	case RouterActionSetNodeSession:
-		return s.applyRouteSetNodeSession(ctx, decision, task, action)
-	case RouterActionSkipNode:
-		return s.applyRouteSkipNode(ctx, decision, task, action)
-	case RouterActionPatchRun:
-		return s.applyRoutePatchRun(ctx, decision, task, action)
-	case RouterActionSaveWorkflow:
-		return s.applyRouteSaveWorkflow(ctx, decision, task, action)
-	case RouterActionCreateApproval:
-		return s.applyRouteCreateApproval(ctx, decision, task, action)
-	default:
-		return fmt.Errorf("unsupported action %q", action.Kind)
-	}
+	return s.applyRouteActionKind(ctx, decision, task, userAct, state, action)
 }
 
 // applyRouteRenameTask 把 Router 概括的首条留言写成任务名。

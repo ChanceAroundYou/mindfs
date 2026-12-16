@@ -97,6 +97,20 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if err := validateSetNodeStatusAction(brief, obs, action); err != nil {
 				return err
 			}
+		case RouterActionInterruptNode:
+			if obs == nil {
+				return errors.New("interrupt_node requires a supervision block; this turn has none")
+			}
+			if err := validateInterruptAction(obs, action); err != nil {
+				return err
+			}
+		case RouterActionSendToNode:
+			if obs == nil {
+				return errors.New("send_to_node requires a supervision block; this turn has none")
+			}
+			if err := validateSendToNodeAction(obs, action); err != nil {
+				return err
+			}
 		case RouterActionResumeRun:
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
@@ -369,4 +383,57 @@ func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservat
 			"(brief progress or a router_read_session call this turn)", target.NodeID)
 	}
 	return nil
+}
+
+// validateInterruptAction 要求目标是本 Run 里正在运行的那一个节点。
+//
+// 打断只对「有活回合」的行有意义：queued 还没起、waiting_user 在等人、
+// success/fail/skipped/cancelled 已经收敛 —— 对这些行调用打断是空操作，
+// 校验层拒绝比让 apply 层返回 nil 更诚实（后者会让 Router 以为打断了什么）。
+func validateInterruptAction(obs *SupervisionObservation, action RouterAction) error {
+	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	if nodeRunID == "" {
+		return fmt.Errorf("interrupt_node requires node_run_id; running nodes: %s", supervisionRunningNodeList(obs))
+	}
+	if _, ok := supervisionRunningNodeByRun(obs, nodeRunID); !ok {
+		return fmt.Errorf("interrupt_node targets a node that is not running in this run (node_run_id=%q): %s",
+			nodeRunID, supervisionRunningNodeList(obs))
+	}
+	return nil
+}
+
+// validateSendToNodeAction 要求目标是本 Run 里正在运行的节点，且带话。
+func validateSendToNodeAction(obs *SupervisionObservation, action RouterAction) error {
+	if strings.TrimSpace(action.Body) == "" {
+		return errors.New("send_to_node requires body: the words you want sent into the node session")
+	}
+	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	if nodeRunID == "" {
+		return fmt.Errorf("send_to_node requires node_run_id; running nodes: %s", supervisionRunningNodeList(obs))
+	}
+	target, ok := supervisionRunningNodeByRun(obs, nodeRunID)
+	if !ok {
+		return fmt.Errorf("send_to_node targets a node that is not running in this run (node_run_id=%q): %s",
+			nodeRunID, supervisionRunningNodeList(obs))
+	}
+	// human_gate 没有 agent 会话，话送不进去。
+	if target.NodeKind == NodeKindHumanGate {
+		return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", target.NodeID, target.NodeKind)
+	}
+	if len(action.Body) > routerSendBodyLimit {
+		return fmt.Errorf("send_to_node body exceeds %d bytes", routerSendBodyLimit)
+	}
+	return nil
+}
+
+func supervisionRunningNodeByRun(obs *SupervisionObservation, nodeRunID string) (*SupervisionNodeState, bool) {
+	if obs == nil {
+		return nil, false
+	}
+	for i := range obs.OpenNodes {
+		if obs.OpenNodes[i].NodeRunID == nodeRunID && obs.OpenNodes[i].Status == NodeRunRunning {
+			return &obs.OpenNodes[i], true
+		}
+	}
+	return nil, false
 }

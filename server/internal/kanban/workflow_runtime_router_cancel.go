@@ -72,6 +72,55 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 	return nil
 }
 
+// InterruptWorkflowNodeForRouter 只打断一个在跑节点的当前回合：行仍是 running、
+// 进程仍活着、worktree 与会话都不动。
+//
+// 与 CancelWorkflowNodeForRouter 的分工：取消是「这一格不要了」——打断 + 终止进程
+// + 落 cancelled，下游按跳过收敛；打断是「这一回合方向不对，先停手」——节点留在
+// running，Router 随后可以读会话、发消息、改状态或重试。此前只有取消这一档，
+// Router 想让一条跑偏的 lane 停下来就只能把它判死。
+//
+// 打断不保证节点随后收敛成什么：SDK 收到中断后可能返回 result、可能报错、也可能
+// 什么都不返回（那种情况行会落 unknown）。这是如实结果，不在这里替它下结论。
+func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error {
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	if isTerminalStatus(task.Status) {
+		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+	}
+	nr, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	if err != nil {
+		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
+	}
+	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	if err != nil {
+		return err
+	}
+	if !found || run.ID != nr.RunID {
+		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrWorkflowNodeRunNotActionable, nodeRunID)
+	}
+	if nr.Status != NodeRunRunning {
+		return fmt.Errorf("%w: node %s is %s; only a running node has a live turn to interrupt", ErrWorkflowNodeRunNotActionable, nr.NodeID, nr.Status)
+	}
+	if strings.TrimSpace(nr.SessionKey) == "" {
+		return fmt.Errorf("%w: node %s has no session yet, there is no turn to interrupt", ErrWorkflowNodeRunNotActionable, nr.NodeID)
+	}
+	s.interruptWorkflowNodeRuns(ctx, rootID, []NodeRun{nr})
+	if err := store.AddEvent(ctx, TaskEvent{
+		ID: newID("event"), TaskID: task.ID, Type: "node_interrupted_by_router",
+		Payload: eventPayload(map[string]any{
+			"node_id": nr.NodeID, "node_run_id": nr.ID, "reason": strings.TrimSpace(reason),
+		}),
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		return err
+	}
+	s.broadcastTask(ctx, store, task.ID)
+	return nil
+}
+
 // cancelWorkflowNodeRunProjected 把节点取消写成「行 + 投影」一笔事务。投影可能
 // 正被其它节点的推进改写，冲突时重载这一轮再试。
 func (s *Service) cancelWorkflowNodeRunProjected(ctx context.Context, store *TaskStore, run *WorkflowRun, nr NodeRun, reason string) (bool, error) {

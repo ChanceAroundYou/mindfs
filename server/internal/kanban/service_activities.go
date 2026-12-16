@@ -57,6 +57,7 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetNodeAnswerer(s)
 	svc.SetNodeRetrier(s)
 	svc.SetNodeRestorer(s)
+	svc.SetNodeInterrupter(s)
 	svc.SetRunResumer(s.activityRunResumerPort())
 	svc.SetRunCanceller(s)
 	svc.SetNodeAdmin(s)

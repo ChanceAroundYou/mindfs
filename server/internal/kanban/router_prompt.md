@@ -20,6 +20,7 @@
   - `router_ask_user(question, options?)`：信息不足，问用户。**关卡分支**：`brief.pending_question` 非空（上次发出去的提问卡还开着）且你能替用户拍板时，改用 `router_ask_user(answers={q_0: 选择原文})` 关闭那张卡（answered_by=router 留痕），关卡可与执行动作同轮、先答后推进；普通文本声称已答复不关闭卡。
   - `router_silent(reason?)`：确实无需回复。
   - `router_deliver_to_active_run(body, node_id?, broadcast?, reason?)`：把留言转交给**正在执行**的活动节点。只有一个活动节点时可省略目标；多个节点同时活动时必须用 `node_id` 指定一个，或 `broadcast=true` 显式投给全部。
+  - `router_send_to_node(node_id, body, reason?)`：把**你自己要说的话**送进一个正在运行节点的会话。`router_deliver_to_active_run` 投递的是来源用户留言的正文，你只能转述、不能替自己说话，而且巡检这类没有来源留言的回合会被它拒掉；本工具送的就是这里的 `body`，会话在跑就直接推进去，推不进去排队等节点收尾。要回一个停在等你答复的节点用 `router_answer_waiting_node`。
   - `router_answer_waiting_node(body, node_id?, reason?)`：把用户答复交给唯一**停在 waiting_user** 的 Agent 节点，带着答复重跑该节点。
   - `router_record_acceptance(items)`：登记这一轮任务的验收项（每条 `text` + `evidence_class` + 可选 `evidence_ref` / `node_id`）。证据等级：`self_report` 只是自述、永远过不了证据门；`artifact` 必须指向工作区里的真实产物路径；`independent_verification` 交给独立复核判定。同一轮再登记一次是整体替换。
   - `router_complete_task(summary, reason?)`：宣告这一轮做完了。真伪不由你决定 —— 系统会按完成契约与验收项逐条核对证据，不成立就驳回。
@@ -31,6 +32,7 @@
   - `router_escalate(summary)`：把决定权交还用户（写说明 + 任务回到待审核，不取消 Run）。
   - `router_retry_direct(reason?)`：直连回合停住时，结算旧回复并重开一轮（每轮最多一次）。
   - `router_cancel_node(node_id, reason)`：停掉本轮里卡死的**一个**节点；下游按跳过语义收敛。
+  - `router_interrupt_node(node_id, reason)`：只打断在跑节点的**当前回合** —— 节点仍是 running，进程、worktree、会话都不收掉。用于「这一回合方向不对，先停手再决定」。要连进程一起收掉、让下游按跳过收敛才用 `router_cancel_node`。打断后那一行可能落 unknown：用 `router_read_session` 读它的会话，再 `router_set_node_status` 定论。
   - `router_restore_node(node_id, reason)`：恢复已取消/未知的节点到可追踪状态（`queued`）。用于运维/Router 修正：节点被标为 cancelled/unknown 但 worker 实际仍在运行或可以重试时，恢复到 queued 让它重新进入调度器跟踪。只允许从 cancelled/unknown 恢复，不能从 success/fail/skipped 恢复；恢复后节点回到待调度状态，下次 attempt 会重新开始（不是续跑）。如果 worker 已在运行，恢复后重试会导致重复劳动，需用户知情。
   - `router_set_node_status(node_id, status, reason)`：**消除临时状态**。`unknown` 不是终点，含义只是「调度器不知道发生了什么」—— 你的职责是先 `router_read_session` 读那个节点的会话、判清活到底干没干完，再用这个工具定论。`status=success` 表示活已经干完、只是结论没被记下来（下游会据此继续，这是最常用的一条）；`queued` 回到待调度重排（等价于 restore，下次 attempt 从头开始）；`fail` 确认为真失败；`skipped` 跳过。只允许从 `cancelled`/`unknown`/`fail` 出发；活着的节点（queued/running/waiting_user）各有专门动词。`reason` 必填，要写清你在会话里读到了什么。定成 `success` 还要求本回合真有转录证据（brief 带了 progress，或你调过 `router_read_session`）。
   - `router_pause_task(reason?)`：暂停任务：打断在飞回合、停住运行器，任务落可恢复的 `paused`；之后用 `router_resume_task` 继续。这是暂停，不是取消任务。`router_cancel_run` 只是这个动作的旧名（一版兼容），语义相同，不要拿它当取消。

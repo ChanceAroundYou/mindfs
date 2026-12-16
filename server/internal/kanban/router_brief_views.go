@@ -271,8 +271,16 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 // 卡片、校验层与提示词都从这里取，避免三处各写一套。
 func briefNodeActions(node WorkflowNode, status string) []string {
 	switch status {
-	case NodeRunQueued, NodeRunRunning:
+	case NodeRunQueued:
 		return []string{"cancel_node"}
+	case NodeRunRunning:
+		// 在跑的节点：cancel_node 连进程一起收掉并落 cancelled；interrupt_node
+		// 只停这一回合、节点留着；send_to_node 把 Router 自己的话送进它的会话。
+		// 三档不同，别只留取消 —— 想停一条跑偏的 lane 不等于想判死它。
+		if node.Kind == NodeKindHumanGate {
+			return []string{"cancel_node"}
+		}
+		return []string{"cancel_node", "interrupt_node", "send_to_node"}
 	case NodeRunWaitingUser:
 		// 审批卡只能由人批准/驳回；agent 节点停在这里时 Router 可以代用户回话。
 		if node.Kind == NodeKindHumanGate {

@@ -56,7 +56,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 }
 
 // 运行中的节点只能取消，不能改档、跳过或重试 —— 「运行中不切换」是这一层的硬约束。
-func TestBriefNodeCardRunningOffersOnlyCancel(t *testing.T) {
+func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-cards-run", "run-cards-run", WorkflowDefinition{
 		Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent, Params: map[string]any{"prompt": "改代码"}}},
@@ -74,8 +74,17 @@ func TestBriefNodeCardRunningOffersOnlyCancel(t *testing.T) {
 	if card.Status != NodeRunRunning {
 		t.Fatalf("card status = %q, want running (projection may lag the row)", card.Status)
 	}
-	if len(card.Actions) != 1 || card.Actions[0] != "cancel_node" {
-		t.Fatalf("running card actions = %v, want exactly [cancel_node]", card.Actions)
+	// 在跑的 Agent 节点有三档处置：收掉（cancel）、只停这一回合（interrupt）、
+	// 把 Router 自己的话送进去（send）。只留 cancel 等于「想停一条跑偏的 lane
+	// 就只能判死它」。
+	want := []string{"cancel_node", "interrupt_node", "send_to_node"}
+	if len(card.Actions) != len(want) {
+		t.Fatalf("running card actions = %v, want %v", card.Actions, want)
+	}
+	for i, w := range want {
+		if card.Actions[i] != w {
+			t.Fatalf("running card actions = %v, want %v", card.Actions, want)
+		}
 	}
 }
 

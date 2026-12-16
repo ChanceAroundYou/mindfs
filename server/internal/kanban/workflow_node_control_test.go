@@ -1,0 +1,175 @@
+package kanban
+
+// 两个新动词的针对性测试：interrupt_node（只打断回合，节点留着）与
+// send_to_node（把 Router 自己的话送进在跑节点的会话）。
+//
+// 钉住的核心事实：
+//   - 打断不改行状态、不杀进程；非 running 的行拒绝（否则 Router 以为打断了什么）。
+//   - send_to_node 的目标由调用方点名，不经过活动集合推导；非 running 或没会话
+//     的行拒绝 —— 那两种情况 outbox 里的话没人消费，承诺送达会是假话。
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+type interruptCanceller struct{ calls []string }
+
+func (c *interruptCanceller) CancelWorkflowNode(ctx context.Context, nodeRun NodeRun) error {
+	c.calls = append(c.calls, nodeRun.ID)
+	return nil
+}
+
+func interruptHarness(t *testing.T, runID string, status, sessionKey string) (*Service, *TaskStore, Task, *interruptCanceller) {
+	t.Helper()
+	svc, root, store, task, run := nodeStatusHarness(t, runID)
+	nr := insertNodeRun(t, svc, store, root, NodeRun{
+		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: status, SessionKey: sessionKey,
+	})
+	if _, err := store.db.ExecContext(context.Background(),
+		`UPDATE workflow_node_runs SET session_key = ? WHERE id = ?`, sessionKey, nr.ID); err != nil {
+		t.Fatalf("seed session_key: %v", err)
+	}
+	nr.Status = status
+	nr.SessionKey = sessionKey
+	c := &interruptCanceller{}
+	svc.WorkflowNodeCancellerPort = c
+	return svc, store, task, c
+}
+
+func TestInterruptNodeLeavesNodeRunningAndAsksTheAdapter(t *testing.T) {
+	svc, store, task, c := interruptHarness(t, "run-interrupt-live", NodeRunRunning, "sess-int-1")
+	run := taskLatestRun(t, store, task.ID)
+	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+
+	if err := svc.InterruptWorkflowNodeForRouter(context.Background(), task.RootID, task.ID, nrID, "这一回合方向不对"); err != nil {
+		t.Fatalf("InterruptWorkflowNodeForRouter: %v", err)
+	}
+	if len(c.calls) != 1 || c.calls[0] != nrID {
+		t.Fatalf("canceller calls = %v, want [%s]", c.calls, nrID)
+	}
+	// 打断的判据就是「行没动」：状态仍是 running。改成 cancelled 就退化成取消。
+	if got := nodeStatusNow(t, store, nrID); got != NodeRunRunning {
+		t.Fatalf("status after interrupt = %s, want running", got)
+	}
+	var events int
+	if err := store.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM task_events WHERE task_id = ? AND type = 'node_interrupted_by_router'`, task.ID).Scan(&events); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if events != 1 {
+		t.Fatalf("node_interrupted_by_router events = %d, want 1", events)
+	}
+}
+
+func TestInterruptNodeRejectsRowsWithoutALiveTurn(t *testing.T) {
+	cases := []struct{ name, status, session string }{
+		{"queued", NodeRunQueued, ""},
+		{"waiting_user", NodeRunWaitingUser, "sess-w"},
+		{"running without session", NodeRunRunning, ""},
+		{"unknown", NodeRunUnknown, "sess-u"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store, task, _ := interruptHarness(t, "run-interrupt-reject-"+tc.name, tc.status, tc.session)
+			run := taskLatestRun(t, store, task.ID)
+			err := svc.InterruptWorkflowNodeForRouter(context.Background(), task.RootID, task.ID,
+				workflowNodeRunID(run.ID, "node-1", "", 0, 1), "x")
+			if !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
+				t.Fatalf("err = %v, want ErrWorkflowNodeRunNotActionable", err)
+			}
+		})
+	}
+}
+
+// taskLatestRun 取任务当前 Run（测试里每个 harness 只有一个 Run）。
+func taskLatestRun(t *testing.T, store *TaskStore, taskID string) *WorkflowRun {
+	t.Helper()
+	run, err := store.WorkflowRunForTask(context.Background(), taskID)
+	if err != nil {
+		t.Fatalf("WorkflowRunForTask(%s): %v", taskID, err)
+	}
+	return run
+}
+
+func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send", "run-send", agentGraph("node-1"))
+	if err := store.UpdateTaskStatus(ctx, "task-send", StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-send-1",
+	}); err != nil || !ok {
+		t.Fatalf("claim node run: ok=%v err=%v", ok, err)
+	}
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{
+		ID: "act-send-1", TaskID: "task-send", Type: ActivityTypeSystemEvent,
+		Author: "router", Role: "system", Status: ActivityStatusCompleted,
+		Body: "先把测试跑完再提交",
+	})
+	if err != nil {
+		t.Fatalf("AppendTaskActivity: %v", err)
+	}
+
+	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+	req, err := store.DeliverActivityToNodeRun(ctx, "task-send", act.ID, nrID)
+	if err != nil {
+		t.Fatalf("DeliverActivityToNodeRun: %v", err)
+	}
+	if req.NodeRunID != nrID || req.SessionKey != "sess-send-1" {
+		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
+	}
+	// 留言正文必须进了队列 —— 否则「已送达」是假话。
+	var body, author string
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT message, author FROM continue_requests WHERE comment_id = ?`, act.ID).Scan(&body, &author); err != nil {
+		t.Fatalf("read continue_requests: %v", err)
+	}
+	if body != "先把测试跑完再提交" || author != "router" {
+		t.Fatalf("queued body/author = %q/%q", body, author)
+	}
+}
+
+func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
+	cases := []struct{ name, status, session string }{
+		{"queued", NodeRunQueued, ""},
+		{"success", NodeRunSuccess, "sess-send-ok"},
+		{"fail", NodeRunFail, "sess-send-f"},
+		{"unknown", NodeRunUnknown, "sess-send-u"},
+		{"running without session", NodeRunRunning, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, _, run, _ := newWorkflowCommentFixture(t, "task-send-"+tc.name, "run-send-"+tc.name, agentGraph("node-1"))
+			if err := store.UpdateTaskStatus(ctx, "task-send-"+tc.name, StatusRunning, false); err != nil {
+				t.Fatalf("UpdateTaskStatus: %v", err)
+			}
+			id := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+			if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+				ID: id, RunID: run.ID, NodeID: "node-1", Attempt: 1,
+				Status: tc.status, SessionKey: tc.session,
+			}); err != nil || !ok {
+				t.Fatalf("claim node run: ok=%v err=%v", ok, err)
+			}
+			if _, err := store.db.ExecContext(ctx,
+				`UPDATE workflow_node_runs SET session_key = ? WHERE id = ?`, tc.session, id); err != nil {
+				t.Fatalf("seed session_key: %v", err)
+			}
+			act, err := store.AppendTaskActivity(ctx, TaskActivity{
+				ID: "act-" + tc.name, TaskID: "task-send-" + tc.name, Type: ActivityTypeSystemEvent,
+				Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "话",
+			})
+			if err != nil {
+				t.Fatalf("AppendTaskActivity: %v", err)
+			}
+			if _, err := store.DeliverActivityToNodeRun(ctx, act.TaskID, act.ID, id); !errors.Is(err, ErrCommentTargetNotActive) {
+				t.Fatalf("err = %v, want ErrCommentTargetNotActive", err)
+			}
+		})
+	}
+}

@@ -1,0 +1,125 @@
+package kanban
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// DeliverActivityToNodeRun 把一条已落库的留言绑定到指定的 Agent NodeRun，**不要求
+// 它是活动节点**。send_to_node 用它。
+//
+// 与 DeliverActivityToActiveNodeRun / DeliverActivityToActiveNodes 的分工：那两条
+// 的目标集合是「本轮正在跑的 Agent 节点」，绑定由 decideCommentBinding 推导。这里
+// 目标由调用方点名，绑定不再经过活动集合 —— 于是 Router 可以把话送进一条 brief
+// 没列进 current_nodes 的 lane（并行执行里 current_nodes 只收 status=running 的行）。
+//
+// 只认 status=running 且已有 session_key 的行：
+//   - waiting_user 有专用动词 answer_waiting_node —— 它要重开一次带答复的尝试，
+//     单纯把话塞进旧会话不会让节点动起来；
+//   - success/fail/skipped/cancelled 的节点没有活回合，outbox 里的留言没人消费，
+//     承诺「已送达」会是假话；
+//   - queued 还没绑会话，投递目标是空的。
+func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activityID, nodeRunID string) (ContinueRequest, error) {
+	taskID = strings.TrimSpace(taskID)
+	activityID = strings.TrimSpace(activityID)
+	nodeRunID = strings.TrimSpace(nodeRunID)
+	if taskID == "" || activityID == "" || nodeRunID == "" {
+		return ContinueRequest{}, errors.New("task id, activity id and node run id required")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ContinueRequest{}, err
+	}
+	defer tx.Rollback()
+
+	var body, author, taskStatus string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT a.body, a.author, t.status FROM task_activities a JOIN tasks t ON t.id=a.task_id
+		 WHERE a.task_id=? AND a.id=?`, taskID, activityID).Scan(&body, &author, &taskStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ContinueRequest{}, ErrActivityNotFound
+		}
+		return ContinueRequest{}, err
+	}
+	if err := routeTaskStatusError(taskStatus); err != nil {
+		return ContinueRequest{}, err
+	}
+	if strings.TrimSpace(author) == "" {
+		author = "router"
+	}
+	now := s.now().UTC().Format(time.RFC3339Nano)
+
+	// 留言行本身可能还不存在（Router 自己写的话没有来源留言）。先补齐，绑定才有锚点。
+	var exists int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM continue_requests WHERE task_id=? AND comment_id=?`,
+		taskID, activityID).Scan(&exists); err != nil {
+		return ContinueRequest{}, err
+	}
+	if exists == 0 {
+		if err := insertContinueReq(ctx, tx, taskID, activityID, ContinueRequestQueued, body, author, now); err != nil {
+			return ContinueRequest{}, err
+		}
+		if err := upsertCommentOutbox(ctx, tx, taskID, activityID, ContinueRequestQueued, "", "", now); err != nil {
+			return ContinueRequest{}, err
+		}
+	}
+
+	// 绑定过的留言不再移动 —— 重放同一条动作不能把话改投到别的节点。
+	var boundRun, boundSession, boundStatus string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT node_run_id, session_key, status FROM continue_requests WHERE task_id=? AND comment_id=?`,
+		taskID, activityID).Scan(&boundRun, &boundSession, &boundStatus); err != nil {
+		return ContinueRequest{}, err
+	}
+	if strings.TrimSpace(boundRun) != "" {
+		if boundRun != nodeRunID {
+			return ContinueRequest{}, ErrCommentBindingConflict
+		}
+		return ContinueRequest{
+			RequestID: activityID, TaskID: taskID, CommentID: activityID,
+			Status: boundStatus, NodeRunID: boundRun, SessionKey: boundSession,
+			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		}, nil
+	}
+
+	var n NodeRun
+	if err := tx.QueryRowContext(ctx,
+		`SELECT id, run_id, node_id, status, session_key FROM workflow_node_runs WHERE id=?`,
+		nodeRunID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.SessionKey); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ContinueRequest{}, fmt.Errorf("%w: node run %s not found", ErrCommentTargetNotActive, nodeRunID)
+		}
+		return ContinueRequest{}, err
+	}
+	runID, err := workflowRunIDForTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return ContinueRequest{}, err
+	}
+	if n.RunID != runID {
+		return ContinueRequest{}, fmt.Errorf("%w: node run %s is not in the task's current run", ErrCommentTargetNotActive, nodeRunID)
+	}
+	if n.Status != NodeRunRunning {
+		return ContinueRequest{}, fmt.Errorf("%w: node %s is %s; send_to_node only reaches a running node", ErrCommentTargetNotActive, n.NodeID, n.Status)
+	}
+	if strings.TrimSpace(n.SessionKey) == "" {
+		return ContinueRequest{}, fmt.Errorf("%w: node %s has no session yet", ErrCommentTargetNotActive, n.NodeID)
+	}
+
+	b := workflowCommentBinding{RunID: runID, NodeRunID: n.ID, SessionKey: n.SessionKey, Status: ContinueRequestQueued}
+	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b, now); err != nil {
+		return ContinueRequest{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ContinueRequest{}, err
+	}
+	return ContinueRequest{
+		RequestID: activityID, TaskID: taskID, CommentID: activityID,
+		Status: b.Status, NodeRunID: n.ID, SessionKey: n.SessionKey,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}, nil
+}
