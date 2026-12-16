@@ -86,7 +86,8 @@
 - 端到端复验：标 `v0.5.7-5000` 的便携二进制指镜像 → `latest 0.5.7-6000` → 下载安装，
   装出的 exe sha256 `49f8e678…ea35` 与镜像 tarball 内那份相同。
 - 本机已重启到 `v0.5.7-6000-2-geb0faa4e`，`has_update=false`（dev 构建高于 release，
-  且 `auto_update_supported=false`，不会自更新）。
+  且 `auto_update_supported=false`，不会自更新）。**pc 也已是同一版本**（relay `/health` 实读），
+  两台边控端此前是 `5000-96` / `5000-97`。
 
 ## 2026-12-16 内网镜像指针前移到正式发布 v0.5.7-6000
 
