@@ -11454,8 +11454,8 @@ groups:
       - 'server/internal/kanban/workflow_completion.go:func completionMaxRepairs('
       - 'server/internal/kanban/workflow_completion_rules.go:func evaluateCompletionRequirement('
       - 'server/internal/kanban/workflow_completion_rules.go:func latestTopLevelNodeRun('
-      - 'server/internal/kanban/workflow_completion_rules.go:func completionResolvePath('
-      - 'server/internal/kanban/workflow_completion_rules.go:func completionGuardSymlinkEscape('
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionResolvePath('
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionGuardSymlinkEscape('
       - 'server/internal/kanban/task_store_workflow_runs.go:completionContractOfGraphJSON(persistedGraph)'
       - 'server/internal/kanban/router_types.go:RouterActionComplete RouterActionKind = "complete_task"'
       - 'server/internal/kanban/router_types.go:Summary string `json:"summary,omitempty"`'
@@ -24377,9 +24377,9 @@ groups:
       - server/internal/kanban/workflow_node_session_bind_test.go
       - server/internal/kanban/router_node_admin_test.go
     anchors:
-      - 'server/internal/kanban/workflow_completion_rules.go:func completionResolvePath'
-      - 'server/internal/kanban/workflow_completion_rules.go:func completionWorkspaceRoots'
-      - 'server/internal/kanban/workflow_completion_rules.go:func completionGuardSymlinkEscape'
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionResolvePath'
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionWorkspaceRoots'
+      - 'server/internal/kanban/workflow_completion_paths.go:func completionGuardSymlinkEscape'
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) finishPendingForDirectTurn'
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeSessionForRouter'
       - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) RebindWorkflowNodeSession'
