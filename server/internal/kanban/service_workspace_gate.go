@@ -13,6 +13,8 @@ import (
 // 才被视为只读，不占 gate、可以与其他节点并发。`worktree=independent` 是 D10
 // 批准的显式 opt-in；独立工作树的物理路径不同，所以天然可与别的树并发。
 
+const workflowNodeParamConcurrentSharedTreeWrite = "concurrent_shared_tree_write"
+
 // WorkflowNodeWorkspace 是一次节点执行的 workspace 意图。
 type WorkflowNodeWorkspace struct {
 	// WritesWorkspace 默认 true。解析失败（类型不对）也保持 true：拿不准时
@@ -24,6 +26,10 @@ type WorkflowNodeWorkspace struct {
 	Declared bool
 	// Independent 表示节点显式声明独立 worktree（D10 opt-in）。
 	Independent bool
+	// ConcurrentSharedTreeWrite 表示节点显式 opt-in：在共享主树上跳过任务级
+	// 串行锁，但仍保留物理树共享锁。默认 false；只读节点、独立 worktree 节点
+	// 与非 bool 值一律回落 false，保持默认串行。
+	ConcurrentSharedTreeWrite bool
 }
 
 // WorkflowNodeWorkspaceOf 读取节点参数。未知的 worktree 值一律回落共享主树，
@@ -43,6 +49,14 @@ func WorkflowNodeWorkspaceOf(node WorkflowNode) WorkflowNodeWorkspace {
 	}
 	if v, ok := node.Params["worktree"].(string); ok && strings.TrimSpace(v) == "independent" {
 		ws.Independent = true
+	}
+	if v, ok := node.Params[workflowNodeParamConcurrentSharedTreeWrite].(bool); ok && v {
+		ws.ConcurrentSharedTreeWrite = true
+	}
+	// 并发写共享主树只对真正写共享树的节点有意义：只读节点不取 gate，
+	// 独立 worktree 节点走自己的树独占路径。其他组合一律回落默认串行。
+	if !ws.WritesWorkspace || ws.Independent {
+		ws.ConcurrentSharedTreeWrite = false
 	}
 	return ws
 }
@@ -82,14 +96,16 @@ func (s *Service) AcquireWorkflowNodeWriter(ctx context.Context, node WorkflowNo
 	return s.AcquireNodeWriter(ctx, workspacePath, branch)
 }
 
-// AcquireWorkflowSharedTreeWriter 是共享主树上写节点的许可：并行开启时取
-// 「任务内串行 + 物理树共享」两把锁，关闭时退回独占物理锁（旧行为）。
+// AcquireWorkflowSharedTreeWriter 是共享主树上写节点的许可：并行开启时默认取
+// 「任务内串行 + 物理树共享」两把锁；显式 opt-in 的节点跳过任务级串行锁，只取
+// 物理树共享锁；总开关关闭时退回独占物理锁（旧行为），opt-in 不能绕过。
 //
-// 两个层次缺一不可：只要物理共享锁，同一任务的两个并行节点会同时写一个 checkout；
-// 只要任务锁，不同任务之间仍然互斥。合并/收尾仍走 AcquireNodeWriter 的独占锁，
-// 会等所有共享写者退出。
+// 两个层次缺一不可：只要物理共享锁，同一任务的两个默认并行节点会同时写一个
+// checkout；只要任务锁，不同任务之间仍然互斥。合并/收尾仍走 AcquireNodeWriter
+// 的独占锁，会等所有共享写者退出。
 func (s *Service) AcquireWorkflowSharedTreeWriter(ctx context.Context, taskID string, node WorkflowNode, workspacePath, branch string) (func(), error) {
-	if !WorkflowNodeWorkspaceOf(node).WritesWorkspace {
+	intent := WorkflowNodeWorkspaceOf(node)
+	if !intent.WritesWorkspace {
 		return func() {}, nil
 	}
 	if !s.ParallelMainTree() {
@@ -102,21 +118,28 @@ func (s *Service) AcquireWorkflowSharedTreeWriter(ctx context.Context, taskID st
 	if strings.TrimSpace(workspacePath) == "" && strings.TrimSpace(branch) == "" {
 		return nil, ErrWorkflowWorkspaceIdentityMissing
 	}
-	releaseTask, err := gate.Acquire(ctx, taskID, "")
-	if err != nil {
-		return nil, err
+	var releaseTask func()
+	if !intent.ConcurrentSharedTreeWrite {
+		releaseTask, err = gate.Acquire(ctx, taskID, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	releaseTree, err := gate.AcquireWorkspaceShared(ctx, workspacePath, branch)
 	if err != nil {
 		// 第二把没拿到时第一把必须归还，否则该任务的节点永久串行。
-		releaseTask()
+		if releaseTask != nil {
+			releaseTask()
+		}
 		return nil, err
 	}
 	releaseOnce := sync.Once{}
 	return func() {
 		releaseOnce.Do(func() {
 			releaseTree()
-			releaseTask()
+			if releaseTask != nil {
+				releaseTask()
+			}
 		})
 	}, nil
 }

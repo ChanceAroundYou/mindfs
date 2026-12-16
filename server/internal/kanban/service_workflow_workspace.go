@@ -121,7 +121,8 @@ func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskSt
 	if intent.Independent {
 		release, err = s.AcquireWorkflowNodeWriter(ctx, node, lease.RootPath, branch)
 	} else {
-		// 共享主树：默认允许多个任务并行（任务内仍串行），总开关可收回全局独占。
+		// 共享主树：默认允许多个任务并行（任务内仍串行），总开关可收回全局独占；
+		// 显式 concurrent_shared_tree_write 的节点跳过任务级串行锁。
 		release, err = s.AcquireWorkflowSharedTreeWriter(ctx, task.ID, node, lease.RootPath, branch)
 	}
 	if err != nil {
