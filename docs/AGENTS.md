@@ -78,4 +78,5 @@ pc 与 hasee 是边控端，不是 worker：控制面请求经配对通道到主
 - 本机重启仍**只由用户执行**：`sudo systemctl restart mindfs`。WSL / fn 的 user 单元与 pc / hasee 的计划任务可由 Agent 重启。
 - WSL 与 fn 没有源码库，永远别在 worker 上编译；唯一分发路径是 `bash scripts/deploy-all.sh`，不推 `web/dist`。
 - 本机是否真的跑着新二进制：`/proc/$(pgrep -x mindfs)/exe` 与 `~/.local/bin/mindfs` 同 inode，且 `/mindfs/api/app/update` 的 `current_version` 一致。
+- 更新源有两条上游：GitHub release（缺省）与内网镜像（`make mirror TAG=<版本>`，home 的 nginx 经 `/mindfs/mirror/` 只读暴露）。节点侧靠 `update.release_base` / `update.raw_base` 选上游，`release_base` 必须带 `/rel`；同一条 Ed25519 签名链路，换源不降安全性。当前指针与「哪些节点已切过去」见 [`mirror-update-source.md`](mirror-update-source.md)。
 - 完整能力矩阵、控制面路由、交接状态机与 profile 切换见 [`multi-node-control-plane.md`](multi-node-control-plane.md)。

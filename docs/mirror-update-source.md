@@ -104,8 +104,8 @@ Windows 装机布局的节点，升级取的是 `mindfs_<TAG>_windows_amd64-setu
   `release_url` 指向镜像基址——`release_base` / `raw_base` 真的落到了实际请求上。
 - 镜像布局与节点请求的路径逐条对得上：`release-notes.md`、签名 manifest、
   `mindfs_<TAG>_windows_amd64-setup.exe`（14 MB）从 pc 拉全部 200。
-- 探针构建没有内嵌发布公钥，`auto_update_supported=false`，签名门正确拒绝自动安装。
-  **未验的是「从镜像取到产物并完成静默安装」这一步**——它需要生产构建的内嵌公钥。
+- 那一轮的探针构建没有内嵌发布公钥，`auto_update_supported=false`，签名门正确拒绝自动安装；
+  「从镜像取到产物并完成安装」当时还没验。后来用内嵌公钥的生产构建补上了，见下面「端到端」。
 
 2026-12-16 nginx 暴露已落地并实测：
 
