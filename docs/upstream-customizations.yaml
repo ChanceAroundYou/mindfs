@@ -24899,3 +24899,16 @@ groups:
       - "server/internal/kanban/task_store_workflow_runtime.go:resolvableNodeRunStatuses"
       - "server/internal/kanban/task_store_workflow_events.go:WorkflowEventNodeStatusSet"
       - "server/internal/kanban/router_supervision_actions.go:validateSetNodeStatusAction"
+
+  - id: G-WTE
+    title: "完成契约的证据落点：相对路径逐个根试，不再只拼项目根"
+    kind: fix
+    symptom: "多个任务被「这一轮还不能收尾：按完成契约核对，还有 N 项证据不成立」反复挡住，理由写「产物不存在：…（在 项目根）」。产物实际写在任务工作树 .worktree/task-N 里，闸门却只去项目根找 —— 用户看到的是「莫名其妙拦住」。"
+    why: "任务跑在 worktree 里，而库里 node_id 与 worktree_path 大面积为空（本机 live 库实测：214 条验收项 188 条无 node_id；373 行 workflow_node_runs 的 worktree_path 全空），`completionWorkspaceRoot` 的第 1、2 级因此不可达，primary 落到项目根。旧 `completionResolvePath` 对相对路径**只拼 primary**，`allowed` 集合（含项目 git worktree list 出来的工作树）只对绝对路径生效 —— 而验收项里 154 条 evidence_ref 全是相对路径、0 条绝对路径，第四来源从来没被触发过。结果：产物在 allowed 里、却永远查不到，是结构性假阴性。多根解析按 allowed 顺序取第一个真存在的候选，primary 命中时行为与改造前一致；包含性与符号链接守卫不放宽，两个根都没有时仍报不存在且文案指向 primary。丢这一条，所有跑在 worktree 里的任务都会被同样的假阴性挡住收尾。"
+    files:
+      - server/internal/kanban/workflow_completion_paths.go   # 根集合组装 + 相对/绝对路径落点（从 rules 拆出，rules 已顶 500 行硬线）
+    tests:
+      - server/internal/kanban/workflow_completion_paths_test.go  # 工作树里的相对产物可解析；primary 优先；两个根都没有仍报不存在且指向 primary；../ 仍拒
+    anchors:
+      - "server/internal/kanban/workflow_completion_paths.go:completionResolvePath"
+      - "server/internal/kanban/workflow_completion_paths.go:completionWorkspaceRoots"
