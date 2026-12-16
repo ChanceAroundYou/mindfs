@@ -1,3 +1,29 @@
+# MindFS v0.5.7-6000
+
+## 新功能
+- 更新源可插拔：`update.release_base` / `update.raw_base` 取代写死的 GitHub URL（G-ZY）。同一份 Ed25519 签名 manifest 可从内网镜像取，换源不降安全性。
+- 内网更新镜像（G-ZZ）：`make mirror` 产出 `rel/` + `raw/` 两棵树，与 GitHub 派发共用签名链路；home 的 nginx 经 `/mindfs/mirror/` 只读对外提供。
+- Windows 通用包目录更新（G-ZO）：产物打进 `%LOCALAPPDATA%\mindfs\packages`，由常驻 `mindfs-updater.ps1` 三模式落地（无参更新 / `-VerifyOnly` 对账 / `-Rollback` 回滚），验哈希、备份、健康检查、失败自动回滚。
+- 看板 pause/resume 语义闭环（G-ZP/G-ZQ/G-ZR）：Router 控制动作、ExecutionProbe 与监管事实解耦、人工门支持外部 CLI 审批并拦截 agent 自批。
+- 节点巡检自动恢复（G-10A）与 `startup_reconcile` 权限放开：掉线节点可被自动拉起，启动对账不再需要人工介入。
+- Claude 会话新增 steer 适配器：运行中的回合可注入引导，不必等回合结束。
+- workflow 节点默认独立会话，按运行时 workspace 锁并行推进写节点；`context_in` 支持显式 `select` 字段并按字节预算截断。只读节点并行默认开启。
+- 任务输入栏的 effort / 1m / fast / mode 选择端到端生效，换模型与跨 agent 时 1m 上下文窗口按预期保留或切换。
+
+## 优化和修复
+- Windows 便携布局的自替换不再失败（G-WSY）：`replaceFile` 删不掉正在运行的映像时改名挪走旧副本，再把已写完的临时文件改名到位；`.old` 下次被清理，最多留一份。
+- 部署收尾实读进程与端口（G-ZX）：不再把「触发成功」当成「部署成功」；hasee 无 D: 盘时包目录回退到 LOCALAPPDATA。
+- 派发改为异步回执加分片轮询（G-XE），长派发不再被 CLI 超时截断。
+- 工作台点卡先灌 overview 任务再选中（G-YW），第一击即打开面板并清提醒；问号类提问不再因开卡退场。
+- 任务面板等待卡钉到所属消息段落末尾，不再沉在全流底部；任务详情跳转按钮跟随内容增长。
+- 任务库彻底设备单库化（G-ZL）：废除 `.link` 与 legacy 回退，按根取号并加唯一索引。
+- Claude 回合收口与 AskUser 生命周期按 generation / call ID 关联，取消竞态不再误判。
+- Antigravity 的 `ask_question` 渲染成提问卡并经 permission 通道回答案；答案对不上选项时改为取消而非空选中。
+- WebView2 浏览器进程退出后自动重建套壳窗口。
+- 节点恢复后离线标记自动消失；角色报告在 Windows 节点不再假阴性。
+- 任务详情列表遇到 root not found 回 404 并带上账户与节点线索（G-ZI）。
+- 模型选择器只留 MindFS 默认模型，去掉目录里的 default 重复项（G-WM）；删除「会话体检」菜单入口，只保留「会话维护」（G-ZG）。
+
 # MindFS v0.5.7-5000
 
 ## 优化和修复
