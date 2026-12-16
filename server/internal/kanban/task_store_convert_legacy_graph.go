@@ -407,12 +407,12 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_runs (id, task_id, version, revision, graph_json, node_states_json, node_outputs_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET version=excluded.version, graph_json=excluded.graph_json, node_states_json=excluded.node_states_json, node_outputs_json=excluded.node_outputs_json, selected_routes_json=excluded.selected_routes_json, loop_state_json=excluded.loop_state_json, loop_exit_expr_json=excluded.loop_exit_expr_json, updated_at=excluded.updated_at, integration_branch=excluded.integration_branch, triggered_by=excluded.triggered_by, activity_id=excluded.activity_id`,
+		`INSERT INTO workflow_runs (id, task_id, version, revision, graph_json, node_states_json, node_outputs_json, selected_routes_json, loop_state_json, loop_exit_expr_json, created_at, updated_at, integration_branch, triggered_by, activity_id, graph_hash)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET version=excluded.version, graph_json=excluded.graph_json, graph_hash=excluded.graph_hash, node_states_json=excluded.node_states_json, node_outputs_json=excluded.node_outputs_json, selected_routes_json=excluded.selected_routes_json, loop_state_json=excluded.loop_state_json, loop_exit_expr_json=excluded.loop_exit_expr_json, updated_at=excluded.updated_at, integration_branch=excluded.integration_branch, triggered_by=excluded.triggered_by, activity_id=excluded.activity_id`,
 		run.ID, run.TaskID, run.Version, run.Revision, string(graph), string(states), string(outputs), string(routes), string(loops), string(exits),
 		run.CreatedAt.UTC().Format(time.RFC3339Nano), run.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		run.IntegrationBranch, run.TriggeredBy, run.ActivityID); err != nil {
+		run.IntegrationBranch, run.TriggeredBy, run.ActivityID, WorkflowGraphHash(run.Graph)); err != nil {
 		return err
 	}
 	for _, nr := range conv.NodeRuns {

@@ -31,6 +31,7 @@ func (s *TaskStore) migrateWorkflowRuns() error {
 		{"workflow_runs", "activity_id", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_runs", "session_key", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_runs", "holds_used", "INTEGER NOT NULL DEFAULT 0"},
+		{"workflow_runs", "graph_hash", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_id", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_path", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_branch", "TEXT NOT NULL DEFAULT ''"},
@@ -109,7 +110,8 @@ func (s *TaskStore) migrateWorkflowRunsDropTaskUnique() error {
  selected_routes_json TEXT NOT NULL DEFAULT '{}', loop_state_json TEXT NOT NULL DEFAULT '{}',
  loop_exit_expr_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
  integration_branch TEXT NOT NULL DEFAULT '', triggered_by TEXT NOT NULL DEFAULT '', activity_id TEXT NOT NULL DEFAULT '',
- session_key TEXT NOT NULL DEFAULT '', holds_used INTEGER NOT NULL DEFAULT 0
+ session_key TEXT NOT NULL DEFAULT '', holds_used INTEGER NOT NULL DEFAULT 0,
+ graph_hash TEXT NOT NULL DEFAULT ''
 )`,
 		`INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at)
  SELECT id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at FROM workflow_runs_task_unique_legacy`,

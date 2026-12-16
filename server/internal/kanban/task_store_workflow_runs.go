@@ -19,6 +19,7 @@ func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *Work
 	if err := ValidateWorkflowDefinition(run.Graph); err != nil {
 		return err
 	}
+	run.GraphHash = WorkflowGraphHash(run.Graph)
 	if run.NodeStates == nil {
 		run.NodeStates = map[string]string{}
 	}
@@ -82,7 +83,7 @@ func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *Work
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, states, outputs, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed)
+	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_runs(id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, run.ID, run.TaskID, run.Version, run.Revision, graph, states, outputs, routes, loops, exits, now, now, strings.TrimSpace(run.IntegrationBranch), strings.TrimSpace(run.TriggeredBy), strings.TrimSpace(run.ActivityID), strings.TrimSpace(run.SessionKey), run.HoldsUsed, run.GraphHash)
 	if err != nil {
 		return err
 	}
@@ -93,12 +94,12 @@ func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *Work
 	return tx.Commit()
 }
 
-const workflowRunColumns = `id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used`
+const workflowRunColumns = `id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash`
 
 func scanWorkflowRun(row interface{ Scan(...any) error }) (*WorkflowRun, error) {
 	var r WorkflowRun
 	var graph, states, outputs, routes, loops, exits, created, updated string
-	if err := row.Scan(&r.ID, &r.TaskID, &r.Version, &r.Revision, &graph, &states, &outputs, &routes, &loops, &exits, &created, &updated, &r.IntegrationBranch, &r.TriggeredBy, &r.ActivityID, &r.SessionKey, &r.HoldsUsed); err != nil {
+	if err := row.Scan(&r.ID, &r.TaskID, &r.Version, &r.Revision, &graph, &states, &outputs, &routes, &loops, &exits, &created, &updated, &r.IntegrationBranch, &r.TriggeredBy, &r.ActivityID, &r.SessionKey, &r.HoldsUsed, &r.GraphHash); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrWorkflowRunNotFound
 		}
@@ -122,6 +123,10 @@ func scanWorkflowRun(row interface{ Scan(...any) error }) (*WorkflowRun, error) 
 	}
 	if r.LoopExitExpr, err = unmarshalWorkflowJSON[map[string]string](exits); err != nil {
 		return nil, err
+	}
+	if r.GraphHash == "" {
+		// 旧库没有指纹：按当前图补算到内存；下一次保存会把值写回列。
+		r.GraphHash = WorkflowGraphHash(r.Graph)
 	}
 	r.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	r.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
@@ -378,7 +383,8 @@ func (s *TaskStore) saveWorkflowRunTx(ctx context.Context, tx *sql.Tx, run *Work
 		return errors.New("完成契约不能在中途修改：请开新一轮 Run")
 	}
 	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET revision=revision+1,graph_json=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, states, outputs, routes, loops, exits, now.Format(time.RFC3339Nano), run.ID, run.Revision); err != nil {
+	run.GraphHash = WorkflowGraphHash(run.Graph)
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET revision=revision+1,graph_json=?,graph_hash=?,node_states_json=?,node_outputs_json=?,selected_routes_json=?,loop_state_json=?,loop_exit_expr_json=?,updated_at=? WHERE id=? AND revision=?`, graph, run.GraphHash, states, outputs, routes, loops, exits, now.Format(time.RFC3339Nano), run.ID, run.Revision); err != nil {
 		return err
 	}
 	run.Revision++

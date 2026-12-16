@@ -180,6 +180,9 @@ type WorkflowRun struct {
 	Version  string             `json:"version,omitempty"` // base WorkflowVersion id (may be empty for ad-hoc runs)
 	Revision int                `json:"revision"`          // run edit revision, CAS
 	Graph    WorkflowDefinition `json:"graph"`             // inlined immutable snapshot + future edits
+	// GraphHash 是 Graph 的规范指纹（节点/边排序后 sha256）。它随 Run 持久化，
+	// 让「同一个 Run 的图是否被改过」在不比较整张图时也能回答。
+	GraphHash string `json:"graph_hash,omitempty"`
 	// IntegrationBranch 是创建 Run 时从项目当前 checkout 解析出的合并目标（D11）。
 	// 运行时的 merge 只许读这个快照，不允许再隐式回落到 "main"。
 	IntegrationBranch string `json:"integration_branch,omitempty"`
