@@ -524,3 +524,14 @@ CREATE TABLE IF NOT EXISTS workflow_node_parks (
 
 CREATE INDEX IF NOT EXISTS idx_parks_task ON workflow_node_parks(task_id, answered);
 `
+
+
+// Backoff state for probe/reconcile loops (G-WSZ: SQLITE_BUSY handling).
+const schemaProbeBackoffStateDDL = `
+CREATE TABLE IF NOT EXISTS probe_backoff_state (
+	probe_type TEXT PRIMARY KEY,
+	last_backoff_at TEXT NOT NULL DEFAULT '',
+	backoff_count INTEGER NOT NULL DEFAULT 0,
+	current_delay_seconds INTEGER NOT NULL DEFAULT 0
+);
+`
