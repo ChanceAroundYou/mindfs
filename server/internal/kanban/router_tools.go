@@ -167,15 +167,17 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	if len(actions) > config.MaxActions {
 		return fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", config.MaxActions)
 	}
-	// startup_reconcile 只许汇报（say/notify_user/router_silent），执行动作一律
-	// 禁止。提示词规则 11 原来只靠自觉——#78 里 startup 直接 retry_node 并
-	// applied。这里落到校验层：拒绝走既有 rejected 回路让模型重来。
+	// startup_reconcile 允许 restore_node：这是运维/Router 修正的权限，
+	// 让 Router 在启动对账回合也能自主恢复被错误标记的节点。
+	// 其他执行动作仍禁止（retry_node / cancel_node / resume_run 等），
+	// 避免在启动对账时执行未经充分评估的重操作。
 	if brief != nil && brief.Trigger.Kind == RouterTriggerStartup {
 		for _, action := range actions {
 			switch action.Kind {
-			case RouterActionSay, RouterActionNotifyUser, RouterActionSilent:
+			case RouterActionSay, RouterActionNotifyUser, RouterActionSilent, RouterActionRestoreNode:
+				// 允许
 			default:
-				return fmt.Errorf("%s is not allowed in startup_reconcile (report-only turn)", action.Kind)
+				return fmt.Errorf("%s is not allowed in startup_reconcile (only restore_node is allowed)", action.Kind)
 			}
 		}
 	}
@@ -399,7 +401,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
+			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode:
 			// 细节（可重试性、预算、节点归属）在 validateSupervisionActions 里，
 			// 它需要 config 里的预算值。
 		default:

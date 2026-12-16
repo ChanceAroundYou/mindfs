@@ -81,6 +81,15 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if err := validateCancelAction(obs, action); err != nil {
 				return err
 			}
+		case RouterActionRestoreNode:
+			if obs == nil {
+				return errors.New("restore_node requires a supervision block; this turn has none")
+			}
+			// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
+			// 校验层只保证动作合法性；真正的恢复由 apply 层调用 store.RestoreWorkflowNodeRun。
+			if err := validateRestoreAction(obs, action); err != nil {
+				return err
+			}
 		case RouterActionResumeRun:
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
@@ -287,4 +296,40 @@ func supervisionActionSplit(mode RouterSupervisionMode, actions []RouterAction) 
 		applicable = append(applicable, action)
 	}
 	return applicable, shadowed
+}
+
+func supervisionRestorableNodeList(obs *SupervisionObservation) string {
+	if obs == nil {
+		return "none"
+	}
+	var parts []string
+	for _, node := range obs.UnknownNodes {
+		parts = append(parts, fmt.Sprintf("%s(unknown)", node.NodeID))
+	}
+	for _, node := range obs.CancelledNodes {
+		parts = append(parts, fmt.Sprintf("%s(cancelled)", node.NodeID))
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func validateRestoreAction(obs *SupervisionObservation, action RouterAction) error {
+	if obs == nil {
+		return errors.New("restore_node requires a supervision block")
+	}
+	// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
+	for i := range obs.UnknownNodes {
+		if obs.UnknownNodes[i].NodeRunID == action.NodeRunID {
+			return nil
+		}
+	}
+	for i := range obs.CancelledNodes {
+		if obs.CancelledNodes[i].NodeRunID == action.NodeRunID {
+			return nil
+		}
+	}
+	return fmt.Errorf("restore_node targets node_run %s which is not a cancelled/unknown node of this run; "+
+		"restorable nodes: %s", action.NodeRunID, supervisionRestorableNodeList(obs))
 }

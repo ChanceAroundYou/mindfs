@@ -129,8 +129,9 @@ func sqlPlaceholders(n int) string {
 }
 
 var (
-	activeNodeRunStatuses      = []string{NodeRunQueued, NodeRunRunning}
-	cancellableNodeRunStatuses = []string{NodeRunQueued, NodeRunRunning, NodeRunWaitingUser}
+	activeNodeRunStatuses       = []string{NodeRunQueued, NodeRunRunning}
+	cancellableNodeRunStatuses  = []string{NodeRunQueued, NodeRunRunning, NodeRunWaitingUser}
+	restorableNodeRunStatuses   = []string{NodeRunCancelled, NodeRunUnknown}
 )
 
 func statusArgs(statuses []string) []any {
@@ -158,6 +159,15 @@ func (s *TaskStore) CancelWorkflowNodeRun(ctx context.Context, n NodeRun, reason
 func (s *TaskStore) MarkWorkflowNodeRunUnknown(ctx context.Context, n NodeRun, reason string) (bool, error) {
 	return s.transitionWorkflowNodeRun(ctx, n, activeNodeRunStatuses, NodeRunUnknown, WorkflowEventNodeUnknown,
 		map[string]any{"reason": reason}, false)
+}
+
+// RestoreWorkflowNodeRun is for operator/Router correction: a node that the
+// startup reconciliation (or an operator) marked as cancelled/unknown but whose
+// worker is actually still running or can be retried. Only allows
+// cancelled/unknown → queued; does not touch success/fail/skipped.
+func (s *TaskStore) RestoreWorkflowNodeRun(ctx context.Context, n NodeRun, reason string) (bool, error) {
+	return s.transitionWorkflowNodeRun(ctx, n, restorableNodeRunStatuses, NodeRunQueued, WorkflowEventNodeRestored,
+		map[string]any{"reason": reason}, true)
 }
 
 // ErrWorkflowNodeRunNotActionable is a typed refusal for operator verbs. It

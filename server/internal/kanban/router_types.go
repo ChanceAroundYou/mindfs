@@ -287,6 +287,9 @@ const (
 	RouterActionRepointSession RouterActionKind = "repoint_session"
 	RouterActionCancelRun      RouterActionKind = "cancel_run"
 	RouterActionCancelTask     RouterActionKind = "cancel_task"
+	// RouterActionRestoreNode 是运维/Router 修正：节点被标为 cancelled/unknown
+	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
+	RouterActionRestoreNode RouterActionKind = "restore_node"
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
 	// 供 complete_task 的证据门逐条核对。
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"

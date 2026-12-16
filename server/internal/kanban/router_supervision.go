@@ -142,6 +142,7 @@ type SupervisionObservation struct {
 	// Router 看到它只能先读会话确认实际进度，不能直接当失败重试——#78
 	// 一轮里 Router 把 unknown 当失败开新会话，worker 反复重查远端进程。
 	UnknownNodes      []SupervisionNodeState `json:"unknown_nodes,omitempty"`
+	CancelledNodes    []SupervisionNodeState `json:"cancelled_nodes,omitempty"`
 	LastProgressAt    string                 `json:"last_progress_at,omitempty"`
 	MaxRetriesPerNode int                    `json:"max_retries_per_node"`
 	RetriesLeft       int                    `json:"retries_left"`
@@ -243,8 +244,14 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			if state.RetriesUsed > usedMax {
 				usedMax = state.RetriesUsed
 			}
-			if len(obs.FailedNodes) < supervisionNodeLimit {
-				obs.FailedNodes = append(obs.FailedNodes, state)
+			if nr.Status == NodeRunCancelled {
+				if len(obs.CancelledNodes) < supervisionNodeLimit {
+					obs.CancelledNodes = append(obs.CancelledNodes, state)
+				}
+			} else {
+				if len(obs.FailedNodes) < supervisionNodeLimit {
+					obs.FailedNodes = append(obs.FailedNodes, state)
+				}
 			}
 		}
 	}

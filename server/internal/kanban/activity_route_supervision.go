@@ -454,3 +454,20 @@ func (s *ActivityService) applyRouteRetryDirect(ctx context.Context, decision *R
 	})
 	return nil
 }
+
+// applyRouteRestoreNode 恢复一个节点：把 cancelled/unknown 状态改回 queued，
+// 让它重新进入调度器跟踪。用于运维/Router 修正（如启动对账标错状态的情况）。
+func (s *ActivityService) applyRouteRestoreNode(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.nodeRestorer == nil {
+		return errors.New("restore_node is not available: node restorer not configured")
+	}
+	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	if nodeRunID == "" {
+		return errors.New("restore_node: node_run_id required")
+	}
+	reason := strings.TrimSpace(action.Body)
+	if reason == "" {
+		reason = "router restore"
+	}
+	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, reason)
+}

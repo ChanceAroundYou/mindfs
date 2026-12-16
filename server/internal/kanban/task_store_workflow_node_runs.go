@@ -360,7 +360,8 @@ func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nod
 // 唯一不依赖「还有 open 行」的入口。
 func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE status=? ORDER BY run_id`, NodeRunUnknown)
+		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE status IN (?, ?) ORDER BY run_id`,
+		NodeRunUnknown, NodeRunCancelled)
 	if err != nil {
 		return nil, err
 	}

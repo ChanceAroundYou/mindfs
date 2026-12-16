@@ -2,18 +2,21 @@ package kanban
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"time"
 )
 
-// recheckRecoveredWorkflowRuns 对启动对账留下的 unknown 节点做持续只读核查。
+// recheckRecoveredWorkflowRuns 对启动对账留下的 unknown/cancelled 节点做持续核查。
 //
-// 边界：unknown 是「副作用可能已发生、无法确认」的终态证据，自动扫描既不能
-// 重放（RequeueWorkflowNodeRun 只接受 queued/running），也不能扩权替用户决定。
-// 所以这里只做两件事：
-//   - 别的路径已经把节点/任务推进到可确认状态 → 清掉退避行；
-//   - 仍未解决 → 记一次核查并拉长下一次间隔（持久化，重启不重置）。
+// 核查两类情况：
+// 1. 状态已被其他路径推进 → 清掉退避行
+// 2. worker 实际仍活但节点被错误标为 unknown/cancelled → 自动恢复到 queued
 //
-// 这段扫描不写任务/Run/NodeRun，也不产生 Router 事件；写动作预算与授权边界不变。
+// 自动恢复的判据：worker 会话仍在回复（Active=true）。证据充分时直接调用
+// RestoreWorkflowNodeRun，让节点重新进入调度器跟踪。
+//
+// 频率跟随协调循环（每 30 秒），有界扫描避免资源滥用。
 func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {
 	if s == nil {
 		return nil
@@ -55,7 +58,8 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
 				continue
 			}
-			if nr.Status != NodeRunUnknown || resolvedRun {
+			// 检查两种可恢复状态：unknown 和 cancelled
+			if (nr.Status != NodeRunUnknown && nr.Status != NodeRunCancelled) || resolvedRun {
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
 				continue
 			}
@@ -69,10 +73,27 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 			checked++
 			// 读后复核：operator retry 或别的进程可能已把这一行推进到终态。
 			fresh, err := store.WorkflowNodeRunByID(ctx, nr.ID)
-			if err == nil && fresh.Status != NodeRunUnknown {
+			if err == nil && fresh.Status != NodeRunUnknown && fresh.Status != NodeRunCancelled {
 				_ = routerStore.clearRouterProbe(ctx, rootID, key)
 				continue
 			}
+
+			// 尝试自动恢复：检查 worker 是否仍活
+			if s.workerStillActive(ctx, store, task, nr) {
+				// 证据充分，自动恢复到 queued
+				reason := fmt.Sprintf("worker session still active; auto-restored by recheck")
+				if _, err := store.RestoreWorkflowNodeRun(ctx, fresh, reason); err != nil {
+					// 恢复失败只记日志，不中断巡检
+					log.Printf("[recheck] restore.failed run=%s node=%s err=%v", run.ID, nr.NodeID, err)
+					continue
+				}
+				// 恢复成功，清掉退避行
+				_ = routerStore.clearRouterProbe(ctx, rootID, key)
+				log.Printf("[recheck] restored run=%s node=%s status=%s→queued", run.ID, nr.NodeID, nr.Status)
+				continue
+			}
+
+			// 证据不足，记一次核查并拉长下一次间隔
 			probe.TaskID = run.TaskID
 			probe.Kind = routerProbeKindUnknownNode
 			probe.TargetRef = nr.ID
@@ -82,4 +103,36 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 		}
 	}
 	return nil
+}
+
+// workerStillActive 检查 worker 会话是否仍在回复。
+// 判据：会话活跃（Active=true）且最近有输出（LastEventAt 在 5 分钟内）。
+func (s *Service) workerStillActive(ctx context.Context, store *TaskStore, task Task, nr NodeRun) bool {
+	if s.sessionLiveProbe == nil {
+		return false
+	}
+	// 查找节点的会话
+	sessionKey := nodeRunSessionKey(nr)
+	if sessionKey == "" {
+		return false
+	}
+	state, ok := s.sessionLiveProbe(sessionKey)
+	if !ok || !state.Active {
+		return false
+	}
+	// 检查最近是否有输出（5 分钟内有活动）
+	recentCutoff := time.Now().UTC().Add(-5 * time.Minute)
+	if state.LastEventAt.IsZero() || state.LastEventAt.Before(recentCutoff) {
+		return false
+	}
+	return true
+}
+
+// nodeRunSessionKey 从 NodeRun 提取会话键。
+// 节点的会话键在 SessionKey 字段，若为空则回退到任务主会话。
+func nodeRunSessionKey(nr NodeRun) string {
+	if nr.SessionKey != "" {
+		return nr.SessionKey
+	}
+	return "" // 无会话键时无法判断，返回空
 }

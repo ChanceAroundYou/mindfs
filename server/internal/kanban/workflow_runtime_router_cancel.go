@@ -162,3 +162,41 @@ func (s *Service) CancelTaskForRouter(ctx context.Context, rootID, taskID, reaso
 	_, err = s.Cancel(ctx, MoveInput{RootID: rootID, TaskID: taskID, Reason: reason})
 	return err
 }
+
+// RestoreWorkflowNodeForRouter 恢复已取消/未知的节点到可追踪状态（queued）。
+// 用于运维/Router 修正：节点被标为 cancelled/unknown 但 worker 实际仍在运行或可以重试。
+// 只允许从 cancelled/unknown 恢复，不能从 success/fail/skipped 恢复。
+func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error {
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	if isTerminalStatus(task.Status) {
+		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+	}
+	nr, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	if err != nil {
+		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
+	}
+	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	if err != nil {
+		return err
+	}
+	if !found || run.ID != nr.RunID {
+		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrWorkflowNodeRunNotActionable, nodeRunID)
+	}
+	switch nr.Status {
+	case NodeRunCancelled, NodeRunUnknown:
+		// 允许恢复
+	case NodeRunSuccess, NodeRunFail, NodeRunSkipped:
+		return fmt.Errorf("%w: cannot restore node %s from terminal status %s", ErrWorkflowNodeRunNotActionable, nr.NodeID, nr.Status)
+	}
+	changed, cerr := store.RestoreWorkflowNodeRun(ctx, nr, reason)
+	if cerr != nil {
+		return cerr
+	}
+	if changed {
+		s.WakeWorkflowRun(ctx, rootID, task.ID, "router_restore_node")
+	}
+	return nil
+}

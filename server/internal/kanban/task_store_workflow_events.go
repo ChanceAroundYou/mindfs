@@ -35,7 +35,10 @@ const (
 	WorkflowEventNodeRequeued  = "node_requeued"
 	WorkflowEventNodeRetried   = "node_retried"
 	WorkflowEventNodeCancelled = "node_cancelled"
-	WorkflowEventRunPaused     = "run_paused"
+	// WorkflowEventNodeRestored 表示运维/Router 修正：节点被标为 cancelled/unknown
+	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
+	WorkflowEventNodeRestored = "node_restored"
+	WorkflowEventRunPaused    = "run_paused"
 	WorkflowEventRunResumed    = "run_resumed"
 	WorkflowEventRunCancelled  = "run_cancelled"
 	// WorkflowEventRunSuperseded 表示这一轮没有失败、也没有被人显式取消，而是被

@@ -25,6 +25,7 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 	obs := e.supervisionObservation()
 	return []RouterToolSpec{
 		e.retryNodeTool(obs),
+		e.restoreNodeTool(obs),
 		e.cancelNodeTool(obs),
 		e.cancelRunTool(obs),
 		e.cancelTaskTool(obs),
@@ -144,6 +145,66 @@ func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSp
 				NodeRunID: target.NodeRunID,
 				Reason:    target.NodeID,
 				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+			})
+		},
+	}
+}
+
+func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {
+	description := "恢复已取消或未知的节点到可追踪状态（queued）。用于运维/Router 修正：节点被标为 cancelled/unknown" +
+		"但 worker 实际仍在运行或可以重试时，恢复到 queued 让它重新进入调度器跟踪。只允许从 cancelled/unknown 恢复，" +
+		"不能从 success/fail/skipped 恢复；恢复后节点回到待调度状态，下次 attempt 会重新开始（不是续跑）。" +
+		"如果 worker 已在运行，恢复后重试会导致重复劳动，需用户知情。"
+	return RouterToolSpec{
+		Name:        "router_restore_node",
+		Description: description,
+		Class:       RouterToolWrite,
+		InputSchema: objectSchema(map[string]any{
+			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "supervision.unknown_nodes[].node_id 或 supervision.cancelled_nodes[].node_id"},
+			"reason":  map[string]any{"type": "string", "minLength": 1, "description": "必填；写进恢复账本的原因"},
+		}, []string{"node_id", "reason"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var args struct {
+				NodeID string `json:"node_id"`
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			if obs == nil {
+				return "", errNoSupervisionTurn("router_restore_node")
+			}
+			nodeID := strings.TrimSpace(args.NodeID)
+			if nodeID == "" {
+				return "", fmt.Errorf("node_id required; cancelled/unknown nodes: %s", supervisionRestorableNodeList(obs))
+			}
+			var target *SupervisionNodeState
+			for i := range obs.UnknownNodes {
+				if obs.UnknownNodes[i].NodeID == nodeID {
+					target = &obs.UnknownNodes[i]
+					break
+				}
+			}
+			if target == nil {
+				for i := range obs.CancelledNodes {
+					if obs.CancelledNodes[i].NodeID == nodeID {
+						target = &obs.CancelledNodes[i]
+						break
+					}
+				}
+			}
+			if target == nil {
+				return "", fmt.Errorf("node %s is not a cancelled/unknown node of this run; restorable nodes: %s", nodeID, supervisionRestorableNodeList(obs))
+			}
+			reason := strings.TrimSpace(args.Reason)
+			if reason == "" {
+				return "", fmt.Errorf("reason required: restoring a node needs a user-visible explanation")
+			}
+			return e.record(RouterAction{
+				Kind:      RouterActionRestoreNode,
+				NodeRunID: target.NodeRunID,
+				Reason:    target.NodeID,
+				Body:      truncateRouterText(reason, supervisionSummaryLimit),
 			})
 		},
 	}

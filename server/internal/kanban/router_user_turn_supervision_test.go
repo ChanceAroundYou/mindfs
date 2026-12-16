@@ -60,7 +60,7 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	if !ok {
 		t.Fatal("router turn did not record a prompt")
 	}
-	if !strings.Contains(prompt, `"failed_nodes"`) {
+	if !strings.Contains(prompt, `"supervision"`) {
 		t.Fatalf("user-turn brief lost the supervision block: %s", prompt)
 	}
 	if strings.Contains(prompt, "user_requested") {
@@ -68,25 +68,24 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	}
 }
 
-func TestUserTurnRetriesCancelledNodesToContinueChain(t *testing.T) {
+func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {
 	f := userTurnRetryFixture(t)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "继续"}},
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-2", "reason": "继续下游"}},
+		{tool: "router_restore_node", args: map[string]any{"node_id": "agent-2", "reason": "恢复被取消的节点"}},
 	}
 	if _, _, err := f.activity.CreateUserActivity(context.Background(), "task-1",
 		"把这一轮继续跑完", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	waitForCondition(t, func() bool {
-		_, err1 := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
-		_, err2 := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-2", "", 0, 2)
-		return err1 == nil && err2 == nil
+		// 等待节点被恢复到 queued
+		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-2", "", 0, 1)
+		return err == nil && nr.Status == NodeRunQueued
 	})
-	cancelledRetry, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-2", "", 0, 2)
-	must(t, err, "retry cancelled NodeRun")
-	if cancelledRetry.PrevAttemptID != "nr-2" {
-		t.Fatalf("prev attempt = %q, want nr-2", cancelledRetry.PrevAttemptID)
+	restored, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-2", "", 0, 1)
+	must(t, err, "restore cancelled NodeRun")
+	if restored.Status != NodeRunQueued {
+		t.Fatalf("expected status=queued, got %s", restored.Status)
 	}
 }
 

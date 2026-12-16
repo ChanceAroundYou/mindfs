@@ -156,6 +156,8 @@ type ActivityService struct {
 	// approvalCreator 是 Router create_approval 的 L3 审批落库端口。M4 落库前
 	// 生产未装配，此时动作显式返回 ErrApprovalStoreNotReady。
 	approvalCreator ApprovalCreator
+	// nodeRestorer 是 Router 节点恢复端口（router_restore_node）；nil 时明确失败。
+	nodeRestorer ActivityNodeRestorer
 }
 
 // ActivityWorktreeFinisher 是 Router 的收尾端口，由 kanban.Service 实现并装配期注入。
@@ -292,6 +294,19 @@ func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
 func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 	if s != nil {
 		s.approvalCreator = creator
+	}
+}
+
+// ActivityNodeRestorer 是 Router 的节点恢复端口（router_restore_node），由
+// kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
+type ActivityNodeRestorer interface {
+	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+}
+
+// SetNodeRestorer 挂上节点恢复端口，装配期调用一次。
+func (s *ActivityService) SetNodeRestorer(r ActivityNodeRestorer) {
+	if s != nil {
+		s.nodeRestorer = r
 	}
 }
 
