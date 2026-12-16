@@ -186,6 +186,10 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(schemaTasksDDL); err != nil {
 		return err
 	}
+	// Execute workflow runs DDL before Worker DDL (Worker references workflow_node_runs)
+	if _, err := s.db.Exec(schemaWorkflowRunsDDL); err != nil {
+		return err
+	}
 	// G-WTB: Worker lifecycle tables (must be after workflow_nodes exists)
 	if _, err := s.db.Exec(schemaWorkflowWorkersDDL); err != nil {
 		return err
