@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -46,4 +48,24 @@ func (s *Service) workflowTerminatorFor(rootID string) WorkflowNodeTerminator {
 		return t
 	}
 	return nil
+}
+
+// TaskMainSessionKey 返回任务主会话键（没有则空串）。收进程时需要它来区分
+// 「这一轮 Run 专开的节点会话」与「任务主会话」：取消整轮 Run 只该收掉前者。
+//
+// 与 terminator 放同一文件：它唯一的消费者就是收进程的范围判断。
+func (s *TaskStore) TaskMainSessionKey(ctx context.Context, taskID string) (string, error) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return "", errors.New("task id required")
+	}
+	var key string
+	err := s.db.QueryRowContext(ctx, `SELECT main_session_key FROM tasks WHERE id=?`, taskID).Scan(&key)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(key), nil
 }
