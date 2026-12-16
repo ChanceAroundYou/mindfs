@@ -69,7 +69,7 @@ func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WorkflowRunByID: %v", err)
 	}
-	retried, err := store.CreateRetryWorkflowNodeRun(ctx, fresh, failed)
+	retried, _, err := store.CreateRetryWorkflowNodeRun(ctx, fresh, failed)
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	// Simulate set_node_model writing a Claude alias onto a Codex-frozen node.
 	setGraphNodeParam(&run.Graph, "execute", "model", "haiku")
 
-	retried, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	retried, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}

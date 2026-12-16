@@ -78,7 +78,7 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, "c1", ContinueRequestNeedsUser, first.ID, first.SessionKey); err != nil {
 		t.Fatalf("mark needs_user: %v", err)
 	}
-	retry, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
+	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, first)
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}
