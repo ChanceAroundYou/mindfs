@@ -221,7 +221,7 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	// 会话那边的工具调用会继续跑到下一轮才停。
 	services.Kanban.SetSessionTurnCanceller(services.CancelTaskSessionTurn)
 	services.WireFoldUsageReader(services.Kanban)
-	// Router 读会话转录（router_read_session）：只读本任务会话的文本块。
+	// Router 读节点会话转录（router_read_node_session）：只读本任务会话的文本块。
 	services.WireRouterTranscriptReader(services.Kanban)
 	// 留言中途注入（批次 4 / D4）：适配器支持 steer 时在 agent loop 边界直送；
 	// 不支持就回 rejected，退回节点收尾的 FIFO。
