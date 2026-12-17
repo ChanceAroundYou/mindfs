@@ -61,11 +61,43 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 }
 
 func withRouterToolMetadata(tools []RouterToolSpec) []RouterToolSpec {
+	result := make([]RouterToolSpec, 0, len(tools)+8)
 	for i := range tools {
+		legacyName := tools[i].Name
+		canonicalName := canonicalRouterToolName(legacyName)
+		tools[i].Name = canonicalName
 		tools[i].Mutability = RouterToolMutability(tools[i].Class)
-		tools[i].Object = routerToolObject(tools[i].Name)
+		tools[i].Object = routerToolObject(canonicalName)
+		tools[i].Action = strings.TrimPrefix(canonicalName, "router_")
+		result = append(result, tools[i])
+		if canonicalName != legacyName {
+			alias := tools[i]
+			alias.Name = legacyName
+			result = append(result, alias)
+		}
 	}
-	return tools
+	return result
+}
+
+func canonicalRouterToolName(name string) string {
+	aliases := map[string]string{
+		"router_run_workflow":      "router_start_workflow",
+		"router_resume_run":        "router_resume_workflow",
+		"router_patch_run":         "router_patch_workflow",
+		"router_inspect_run":       "router_inspect_workflow",
+		"router_inspect_run_graph": "router_inspect_workflow_graph",
+		"router_read_session":      "router_read_node_session",
+		"router_say":               "router_message_user",
+		"router_silent":            "router_stay_silent",
+	}
+	if canonical, ok := aliases[name]; ok {
+		return canonical
+	}
+	return name
+}
+
+func routerToolAction(name string) string {
+	return strings.TrimPrefix(canonicalRouterToolName(name), "router_")
 }
 
 func routerToolObject(name string) RouterToolObject {

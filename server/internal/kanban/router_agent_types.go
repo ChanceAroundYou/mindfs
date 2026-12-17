@@ -63,6 +63,7 @@ type RouterToolSpec struct {
 	Class       RouterToolClass
 	Object      RouterToolObject
 	Mutability  RouterToolMutability
+	Action      string
 	// Handler 必须对 read 工具直接执行、对 write 工具只记录动作并返回
 	// {"status":"recorded","seq":N}。handler 不依赖 SDK 类型。
 	Handler func(ctx context.Context, args json.RawMessage) (string, error)
