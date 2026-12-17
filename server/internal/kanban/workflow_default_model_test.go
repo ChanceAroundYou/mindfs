@@ -45,11 +45,12 @@ func TestWorkflowAgentProfileFallsBackToWorkflowDefault(t *testing.T) {
 	}
 }
 
-// 全局档不是这里的事：两档都没写就保持空，交给 harness 自己的默认模型。
-func TestWorkflowAgentProfileEmptyWhenNoTierSetsAModel(t *testing.T) {
+// 全局默认是 sonnet（Runflow 改造 2026-12-17）：两档都没写时不再留给 harness
+// 自行挑模型；显式 default 哨兵仍表示「交给 harness 自动选」。
+func TestWorkflowAgentProfileDefaultsToSonnetWhenNoTierSetsAModel(t *testing.T) {
 	def := WorkflowDefinition{}
-	if got := def.AgentProfileFor(WorkflowNode{ID: "build", Kind: NodeKindAgent}).Model; got != "" {
-		t.Fatalf("model = %q, want empty so the harness default applies", got)
+	if got := def.AgentProfileFor(WorkflowNode{ID: "build", Kind: NodeKindAgent}).Model; got != "sonnet" {
+		t.Fatalf("model = %q, want the global sonnet default", got)
 	}
 }
 

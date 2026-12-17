@@ -112,6 +112,11 @@ func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgent
 	if strings.TrimSpace(profile.Model) == "" && d.Defaults != nil {
 		profile.Model = strings.TrimSpace(d.Defaults.Model)
 	}
+	// 全局默认模型是 sonnet：节点与 workflow defaults 都没选时不再留给 harness
+	// 自行挑；显式 default 哨兵仍表示「交给 harness 自动选」。
+	if strings.TrimSpace(profile.Model) == "" {
+		profile.Model = "sonnet"
+	}
 	return profile
 }
 

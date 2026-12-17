@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -69,6 +70,14 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 		}
 		existing, _, err := uc.GetSession(ctx, usecase.GetSessionInput{RootID: exec.RootID, Key: key})
 		return err == nil && existing != nil
+	}
+	// 显式 session_id 绑定解析到既有会话；会话不存在时显式拒绝——坏绑定
+	// 不是静默新建会话的理由。
+	if bound := strings.TrimSpace(exec.BoundSessionKey); bound != "" {
+		if !reusable(bound) {
+			return "", fmt.Errorf("session_id 绑定指向不存在的会话：%s", bound)
+		}
+		return bound, nil
 	}
 	policy := strings.TrimSpace(exec.SessionPolicy)
 	if policy == "" {

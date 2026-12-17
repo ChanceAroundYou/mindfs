@@ -32,6 +32,9 @@ type WorkflowNodeExecution struct {
 	Node            WorkflowNode
 	NodeRun         NodeRun
 	SessionPolicy   string
+	// BoundSessionKey 是显式 session_id 绑定（节点 params.session_binding）：
+	// 适配器层校验会话存在并复用它；不存在显式拒绝，不静默新建。
+	BoundSessionKey string
 	// ReuseSessionKey is the earlier attempt/iteration session for
 	// session_reuse_policy=same_stage. Empty means there is none.
 	ReuseSessionKey string
@@ -76,6 +79,9 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 		Effort:      str("effort"),
 		FastService: str("fast_service"),
 	}
+	if p.Harness == "" {
+		p.Harness = "claude"
+	}
 	if isWorkflowHarnessDefault(p.Model) {
 		p.Model = workflowModelDefault
 	}
@@ -102,6 +108,18 @@ type WorkflowNodeResult struct {
 type WorkflowNodeRunner interface {
 	EnsureWorkflowNodeSession(ctx context.Context, exec WorkflowNodeExecution) (string, error)
 	RunWorkflowNode(ctx context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error)
+}
+
+// workflowSessionPolicyFor 把 SessionBinding 映射到既有会话策略；未指定绑定时
+// 沿用 session_reuse_policy。session_id 绑定不走策略——适配器层先解析绑定。
+func workflowSessionPolicyFor(node WorkflowNode, binding SessionBinding) string {
+	switch binding.Mode {
+	case SessionBindingNew:
+		return SessionReuseAlwaysNew
+	case SessionBindingRunflowMain:
+		return SessionReuseRun
+	}
+	return WorkflowNodeSessionPolicy(node)
 }
 
 // WorkflowNodeSessionPolicy reads the node param. 默认是 per_node（自由度改造）：
@@ -310,6 +328,14 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if rootPath == "" {
 		rootPath = strings.TrimSpace(task.WorktreePath)
 	}
+	binding, err := ParseSessionBinding(node)
+	if err != nil {
+		return WorkflowNodeExecution{}, err
+	}
+	// 独立树节点的会话不能跨 workspace 复用，绑定让位给工作区安全。
+	if WorkflowNodeWorkspaceOf(node).Independent {
+		binding = SessionBinding{}
+	}
 	exec := WorkflowNodeExecution{
 		RootID:          task.RootID,
 		RuntimeRootPath: rootPath,
@@ -317,7 +343,8 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		Run:             run,
 		Node:            node,
 		NodeRun:         nodeRun,
-		SessionPolicy:   WorkflowNodeSessionPolicy(node),
+		SessionPolicy:   workflowSessionPolicyFor(node, binding),
+		BoundSessionKey: binding.SessionID,
 		Prompt:          prompt,
 		UserInput:       values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
@@ -352,6 +379,11 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		return WorkflowNodeExecution{}, err
 	}
 	exec.NodeRun.SessionKey = strings.TrimSpace(sessionKey)
+	// 首个可运行节点的实际会话建立 Task 主会话；已建立后不覆盖——节点显式
+	// 选新会话不动主会话，只有 Router/Service 显式变更才移动它。
+	if err := store.EnsureTaskMainSession(ctx, task.ID, exec.NodeRun.SessionKey); err != nil {
+		return WorkflowNodeExecution{}, err
+	}
 	if exec.SessionPolicy == SessionReuseRun && exec.NodeRun.SessionKey != "" {
 		// 先到先得；返回的 key 才是 Run 的会话。理论上锁内不会落败，跨进程
 		// 并发时仍以库里已写入的为准。

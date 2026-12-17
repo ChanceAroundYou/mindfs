@@ -1,0 +1,245 @@
+package kanban
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"mindfs/server/internal/fs"
+)
+
+// SessionBinding 的三个来源都能解析；缺省是「未指定」（沿用 session_reuse_policy）。
+func TestParseSessionBindingSources(t *testing.T) {
+	b, err := ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{}})
+	if err != nil || b.Mode != "" {
+		t.Fatalf("unspecified = %+v (%v), want zero binding", b, err)
+	}
+	b, err = ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{"session_binding": "new"}})
+	if err != nil || b.Mode != SessionBindingNew {
+		t.Fatalf("string new = %+v (%v)", b, err)
+	}
+	b, err = ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{"session_binding": "runflow_main"}})
+	if err != nil || b.Mode != SessionBindingRunflowMain {
+		t.Fatalf("string runflow_main = %+v (%v)", b, err)
+	}
+	b, err = ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{
+		"session_binding": map[string]any{"mode": "session_id", "session_id": "sess-9"},
+	}})
+	if err != nil || b.Mode != SessionBindingSessionID || b.SessionID != "sess-9" {
+		t.Fatalf("object session_id = %+v (%v)", b, err)
+	}
+}
+
+// 绑定缺失或非法必须显式拒绝：session_id 模式没有 ID、未知模式都不是静默新建的理由。
+func TestParseSessionBindingRejectsInvalid(t *testing.T) {
+	if _, err := ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{
+		"session_binding": map[string]any{"mode": "session_id"},
+	}}); err == nil {
+		t.Fatal("session_id without id must be rejected")
+	}
+	if _, err := ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{
+		"session_binding": map[string]any{"mode": "whatever"},
+	}}); err == nil {
+		t.Fatal("unknown mode must be rejected")
+	}
+}
+
+// 节点默认执行档：harness claude、model sonnet；节点与 workflow defaults 的显式
+// 选择压过全局默认；显式 default 哨兵保留「交给 harness 自动选」的语义。
+func TestAgentProfileDefaultsHarnessClaudeModelSonnet(t *testing.T) {
+	plain := WorkflowDefinition{}.AgentProfileFor(WorkflowNode{
+		ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"},
+	})
+	if plain.Harness != "claude" || plain.Model != "sonnet" {
+		t.Fatalf("plain profile = %+v, want claude/sonnet", plain)
+	}
+	overridden := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "do", "harness": "codex", "model": "opus",
+	}}
+	got := WorkflowDefinition{}.AgentProfileFor(overridden)
+	if got.Harness != "codex" || got.Model != "opus" {
+		t.Fatalf("override profile = %+v, want codex/opus", got)
+	}
+	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "haiku"}}
+	got = def.AgentProfileFor(WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}})
+	if got.Model != "haiku" {
+		t.Fatalf("workflow default model = %q, want haiku to beat global sonnet", got.Model)
+	}
+	sentinel := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do", "model": "default"}}
+	sentinelProfile := WorkflowDefinition{}.AgentProfileFor(sentinel)
+	if sentinelProfile.Model != workflowModelDefault {
+		t.Fatalf("explicit default sentinel = %q, want it preserved", sentinelProfile.Model)
+	}
+}
+
+type bindingFakeRunner struct {
+	exec WorkflowNodeExecution
+}
+
+func (f *bindingFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
+	f.exec = exec
+	if strings.TrimSpace(exec.BoundSessionKey) != "" {
+		return strings.TrimSpace(exec.BoundSessionKey), nil
+	}
+	return "wf-session-1", nil
+}
+
+func (f *bindingFakeRunner) RunWorkflowNode(_ context.Context, _ WorkflowNodeExecution) (WorkflowNodeResult, error) {
+	return WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
+}
+
+// 显式 session_id 绑定原样带到执行档（BoundSessionKey），存在性校验在适配器层。
+func TestExplicitSessionBindingReachesExecution(t *testing.T) {
+	svc := NewService(nil)
+	svc.SetWriterGate(NewWriterGate())
+	runner := &bindingFakeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+	store, rootID := sessionBindingStore(t)
+	ctx := context.Background()
+	task := seedSessionBindingTask(t, ctx, store, rootID)
+	run := seedSessionBindingRun(t, ctx, store, task.ID)
+	node := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt":          "do",
+		"session_binding": map[string]any{"mode": "session_id", "session_id": "sess-9"},
+	}}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if runner.exec.BoundSessionKey != "sess-9" {
+		t.Fatalf("BoundSessionKey = %q, want sess-9", runner.exec.BoundSessionKey)
+	}
+}
+
+type sharedSessionFakeRunner struct {
+	execs []WorkflowNodeExecution
+}
+
+func (f *sharedSessionFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
+	if strings.TrimSpace(exec.RunSessionKey) != "" {
+		return strings.TrimSpace(exec.RunSessionKey), nil
+	}
+	return "wf-session-1", nil
+}
+
+func (f *sharedSessionFakeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
+	// NodeRun.SessionKey 在这里才绑定完成，捕获点必须在 Run 而不是 Ensure。
+	f.execs = append(f.execs, exec)
+	return WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
+}
+
+// 首个可运行节点的实际会话建立 Task 主会话；后续节点显式选新会话不改变主会话；
+// 显式变更主会话后 Ensure 不再回写。
+func TestFirstExecutableNodeEstablishesTaskMainSession(t *testing.T) {
+	svc := NewService(nil)
+	svc.SetWriterGate(NewWriterGate())
+	svc.SetWorkflowNodeRunner(&sharedSessionFakeRunner{})
+	store, rootID := sessionBindingStore(t)
+	ctx := context.Background()
+	task := seedSessionBindingTask(t, ctx, store, rootID)
+	run := seedSessionBindingRun(t, ctx, store, task.ID)
+
+	first := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, first, NodeRun{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+		t.Fatalf("first node: %v", err)
+	}
+	got, err := store.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MainSessionKey != "wf-session-1" {
+		t.Fatalf("MainSessionKey = %q, want the first node's session wf-session-1", got.MainSessionKey)
+	}
+
+	// 第二个节点显式选新会话：它自己用新会话，但主会话不被顶掉。
+	second := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "do", "session_binding": "new",
+	}}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, second, NodeRun{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+		t.Fatalf("second node: %v", err)
+	}
+	got, _ = store.GetTask(ctx, task.ID)
+	if got.MainSessionKey != "wf-session-1" {
+		t.Fatalf("MainSessionKey = %q after node-local new session, want it unchanged", got.MainSessionKey)
+	}
+
+	// Router 显式变更主会话后，后续 Ensure 不回写。
+	got.MainSessionKey = "sess-explicit"
+	got.UpdatedAt = time.Now().UTC()
+	if err := store.UpdateTask(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureTaskMainSession(ctx, task.ID, "sess-late"); err != nil {
+		t.Fatalf("ensure after explicit change: %v", err)
+	}
+	got, _ = store.GetTask(ctx, task.ID)
+	if got.MainSessionKey != "sess-explicit" {
+		t.Fatalf("MainSessionKey = %q, want explicit change to stand", got.MainSessionKey)
+	}
+}
+
+// runflow_main 绑定让同轮多个节点共享一条会话；每个 NodeRun 各自保留
+// 自己的 SessionKey（历史会话仍可查看）。
+func TestRunflowMainBindingSharesOneSession(t *testing.T) {
+	svc := NewService(nil)
+	svc.SetWriterGate(NewWriterGate())
+	runner := &sharedSessionFakeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+	store, rootID := sessionBindingStore(t)
+	ctx := context.Background()
+	task := seedSessionBindingTask(t, ctx, store, rootID)
+	run := seedSessionBindingRun(t, ctx, store, task.ID)
+
+	bound := WorkflowNode{ID: "a", Name: "A", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "do", "session_binding": "runflow_main",
+	}}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, bound, NodeRun{ID: "nr-a1", RunID: run.ID, NodeID: "a", Attempt: 1}); err != nil {
+		t.Fatalf("node a: %v", err)
+	}
+	nodeB := WorkflowNode{ID: "b", Name: "B", Kind: NodeKindAgent, Params: map[string]any{
+		"prompt": "do", "session_binding": "runflow_main",
+	}}
+	if _, err := svc.StartWorkflowNode(ctx, store, run, nodeB, NodeRun{ID: "nr-b1", RunID: run.ID, NodeID: "b", Attempt: 1}); err != nil {
+		t.Fatalf("node b: %v", err)
+	}
+	// 每个 NodeRun 的执行档各自带 SessionKey（历史会话仍可查看），runflow_main
+	// 绑定让两者落在同一条共享会话上。
+	if len(runner.execs) != 2 {
+		t.Fatalf("execs = %d, want 2", len(runner.execs))
+	}
+	firstKey := strings.TrimSpace(runner.execs[0].NodeRun.SessionKey)
+	secondKey := strings.TrimSpace(runner.execs[1].NodeRun.SessionKey)
+	if firstKey == "" || firstKey != secondKey {
+		t.Fatalf("shared sessions = %q / %q, want both bound to one session", firstKey, secondKey)
+	}
+}
+
+func sessionBindingStore(t *testing.T) (*TaskStore, string) {
+	t.Helper()
+	root := fs.NewRootInfo("wf-session-binding", "wf-session-binding", t.TempDir())
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return store, root.ID
+}
+
+func seedSessionBindingTask(t *testing.T, ctx context.Context, store *TaskStore, rootID string) Task {
+	t.Helper()
+	task := Task{ID: "wf-session-binding-task", RootID: rootID, Status: StatusPending}
+	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: "ev-1", TaskID: task.ID, Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	return task
+}
+
+func seedSessionBindingRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string) *WorkflowRun {
+	t.Helper()
+	run := &WorkflowRun{ID: "wf-session-binding-run", TaskID: taskID, Revision: 1,
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}}}}
+	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	}
+	return run
+}
