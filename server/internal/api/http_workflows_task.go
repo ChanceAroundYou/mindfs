@@ -80,7 +80,13 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 		return
 	}
 	err = store.EditWorkflowRunGraph(r.Context(), engine.WorkflowRunID, req.Revision, req.Graph)
-	if errors.Is(err, kanban.ErrRunConflict) || errors.Is(err, kanban.ErrFrozenNodeEdit) {
+	// 已完成节点的编辑是显式拒绝（422），不与修订号冲突（409）混在一起：
+	// 前者说明图里哪些节点不可动，后者让客户端改用权威修订号重试。
+	if errors.Is(err, kanban.ErrFrozenNodeEdit) {
+		respondError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	if errors.Is(err, kanban.ErrRunConflict) {
 		payload := map[string]any{"error": err.Error()}
 		if run, readErr := store.WorkflowRunByID(r.Context(), engine.WorkflowRunID); readErr == nil {
 			payload["current_revision"] = run.Revision
@@ -95,7 +101,8 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 	if err := svc.WakeWorkflowRun(r.Context(), rootID, taskID, "run_graph_edit"); err != nil {
 		log.Printf("[workflow-run] wake after graph edit failed: %v", err)
 	}
-	respondJSON(w, http.StatusOK, map[string]any{"ok": true})
+	// 保存路径 saveWorkflowRunTx 恰好做一次 revision+1，成功后的新修订号是确定的。
+	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": req.Revision + 1})
 }
 
 // handleTaskWorkflowNodeRunRetry is the explicit D9 recovery action: it creates

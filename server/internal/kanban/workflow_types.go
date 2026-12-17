@@ -182,6 +182,14 @@ type LoopState struct {
 // ID 稳定、Revision 是 CAS 令牌（"rN"）而不是用户可见版本链。保存即原地覆盖
 // 同一 ID；另存为走新建分支（新 ID、r1、不带任何来源关系）。Runflow
 // （WorkflowRun）是它的运行快照，两者各自独立演化。
+//
+// WorkflowSaveMode* 是保存模式：in_place 原地更新原定义（CAS 修订号），
+// as_new 从编辑起点派生全新 Workflow，不继承源的修订号或覆盖关系。
+const (
+	WorkflowSaveModeInPlace = "in_place"
+	WorkflowSaveModeAsNew   = "as_new"
+)
+
 type Workflow struct {
 	ID       string             `json:"id"`
 	Name     string             `json:"name"`

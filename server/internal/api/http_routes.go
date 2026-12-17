@@ -153,6 +153,8 @@ func (h *HTTPHandler) Routes() http.Handler {
 	r.Post("/api/workflows/{id}/patch/apply", h.handleWorkflowDraftPatchApply)
 	r.Post("/api/workflows/{id}/authoring/proposals", h.handleWorkflowDraftAuthoringProposal)
 	r.Get("/api/workflows/{id}/publish-proposals", h.handleWorkflowPublishProposalList)
+	r.Get("/api/workflows/{id}", h.handleWorkflowGet)
+	r.Post("/api/workflows/{id}/save", h.handleWorkflowSave)
 	r.Put("/api/workflows/{id}", h.handleWorkflowDraftUpdate)
 	r.Put("/api/workflows/{id}/meta", h.handleWorkflowMetaUpdate)
 	r.Delete("/api/workflows/{id}", h.handleWorkflowDraftDelete)
