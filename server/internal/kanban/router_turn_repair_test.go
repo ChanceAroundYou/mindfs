@@ -16,11 +16,11 @@ func TestRejectedTurnGetsOneBoundedRepair(t *testing.T) {
 	f.stopLoop(t)
 	f.agent.steps = [][]scriptedRouterCall{
 		{
-			{tool: "router_say", args: map[string]any{"body": "第一版结论"}},
+			{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
 			{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
 		},
 		{
-			{tool: "router_say", args: map[string]any{"body": "修正后的结论"}},
+			{tool: "router_message_user", args: map[string]any{"body": "修正后的结论"}},
 		},
 	}
 	f.addUserActivity(t, "uact-repair")
@@ -55,11 +55,11 @@ func TestRepairTurnSessionKeyFollowsRepair(t *testing.T) {
 	f.stopLoop(t)
 	f.agent.steps = [][]scriptedRouterCall{
 		{
-			{tool: "router_say", args: map[string]any{"body": "第一版结论"}},
+			{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
 			{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
 		},
 		{
-			{tool: "router_say", args: map[string]any{"body": "修正后的结论"}},
+			{tool: "router_message_user", args: map[string]any{"body": "修正后的结论"}},
 		},
 	}
 	f.agent.sessionKeys = []string{"router-before-repair", "router-after-repair"}
@@ -86,7 +86,7 @@ func TestUnrepairableTurnLeavesOneNeutralNotice(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	bad := []scriptedRouterCall{
-		{tool: "router_say", args: map[string]any{"body": "第一版结论"}},
+		{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
 		{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
 	}
 	f.agent.steps = [][]scriptedRouterCall{bad, bad}

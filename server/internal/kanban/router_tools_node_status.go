@@ -12,7 +12,7 @@ import (
 // 与 restore_node 的分工写在工具描述里 —— 两者出路不同，选错就是重跑或漏结算。
 func (e *routerToolEnv) setNodeStatusTool(obs *SupervisionObservation) RouterToolSpec {
 	description := "把一个处于临时/异常状态的节点定到真实结论，消除 unknown 这类临时状态。" +
-		"unknown 的含义是「调度器不知道发生了什么」，不是终点：先用 router_read_session 读那个节点的会话，" +
+		"unknown 的含义是「调度器不知道发生了什么」，不是终点：先用 router_read_node_session 读那个节点的会话，" +
 		"判清活到底干没干完，再用本工具定论。" +
 		"status=queued 回到待调度重排（等价于 router_restore_node，下次 attempt 从头开始，不是续跑）；" +
 		"status=success 表示活已经干完、只是结论没被记下来，下游节点会据此继续；" +
@@ -21,6 +21,8 @@ func (e *routerToolEnv) setNodeStatusTool(obs *SupervisionObservation) RouterToo
 		"各有专门动词。reason 必填，要写清你在会话里读到了什么 —— 系统自己记录前状态与时间，不用你复述。"
 	return RouterToolSpec{
 		Name:        "router_set_node_status",
+		Object:      RouterToolNode,
+		Action:      "set_node_status",
 		Description: description,
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

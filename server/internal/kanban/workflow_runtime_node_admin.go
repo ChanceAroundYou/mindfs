@@ -182,7 +182,7 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 		return err
 	}
 	log.Printf("[kanban/router] run patched task=%s run=%s ops=%d reason=%q", task.ID, run.ID, len(patch.Operations), reason)
-	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_patch_run"); err != nil {
+	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_edit_runflow"); err != nil {
 		log.Printf("[kanban/router] wake after patch failed task=%s run=%s err=%v", task.ID, run.ID, err)
 	}
 	return nil

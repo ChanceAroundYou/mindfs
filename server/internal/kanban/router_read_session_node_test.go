@@ -1,6 +1,6 @@
 package kanban
 
-// router_read_session(node_id) 的针对性测试。
+// router_read_node_session(node_id) 的针对性测试。
 //
 // 钉住的核心事实：监管块刻意不带会话键，所以 Router 手上没有键可传；缺省路径只给
 // 「本任务最近一次节点执行的会话」。三条并行 lane 里这分不出是哪条 —— 「读 unknown
@@ -54,7 +54,7 @@ func TestReadSessionTargetsNamedNodeNotTheMostRecent(t *testing.T) {
 	}
 	out, err := spec.Handler(context.Background(), raw)
 	if err != nil {
-		t.Fatalf("router_read_session(node_id=agent-1): %v", err)
+		t.Fatalf("router_read_node_session(node_id=agent-1): %v", err)
 	}
 	if !strings.Contains(out, "agent-1 的产物") {
 		t.Fatalf("read the wrong session: %s", out)

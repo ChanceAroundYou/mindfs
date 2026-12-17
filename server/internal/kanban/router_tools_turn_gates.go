@@ -32,7 +32,7 @@ func rejectTurnGatedActions(brief *SituationBrief, actions []RouterAction) error
 			if (action.Kind == RouterActionSay || action.Kind == RouterActionNotifyUser) &&
 				assertsTranscriptRead(action.Body) {
 				return errors.New("say/notify_user asserts a transcript read but this turn has no transcript evidence " +
-					"(call router_read_session first, or drop the claim)")
+					"(call router_read_node_session first, or drop the claim)")
 			}
 		}
 	}

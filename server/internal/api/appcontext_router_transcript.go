@@ -11,7 +11,7 @@ import (
 )
 
 // WireRouterTranscriptReader 把会话转录的读端口挂到看板服务上，供 Router 的
-// router_read_session 使用（2026-11-19 用户裁定：Router 要有读会话的权力）。
+// router_read_node_session 使用（2026-11-19 用户裁定：Router 要有读会话的权力）。
 //
 // 权限边界两处：
 //   - 哪些会话可读由 kanban 侧的 TaskRelatedSessionKeys 决定，这里不做二次判断；

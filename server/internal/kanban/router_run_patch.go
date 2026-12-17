@@ -42,7 +42,9 @@ type routerPatchRunOperation struct {
 // and records a self-contained action for the apply phase.
 func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_patch_run",
+		Name:   "router_edit_runflow",
+		Object: RouterToolRunflow,
+		Action: "patch_run",
 		Description: "直接编辑当前运行中 workflow 的未触发部分（节点/边/prompt/harness/model）。" +
 			"只允许改未触发、未运行、未失败的节点；loop 内部节点用 parent_id 指向 loop 节点，且该 loop 还没开始迭代。" +
 			"结构修改用 add_node / update_future_node / remove_future_node / add_edge / remove_future_edge；" +
@@ -79,7 +81,7 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 				return "", errors.New("operations required")
 			}
 			if e.store == nil || e.brief == nil || strings.TrimSpace(e.brief.Task.ID) == "" {
-				return "", errors.New("router_patch_run: task store not available")
+				return "", errors.New("router_edit_runflow: task store not available")
 			}
 			run, err := e.store.WorkflowRunForTask(ctx, e.brief.Task.ID)
 			if err != nil {

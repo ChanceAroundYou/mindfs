@@ -177,11 +177,11 @@ type RouterTriggerKind string
 
 const (
 	RouterTriggerUserMessage RouterTriggerKind = "user_message"
-	RouterTriggerRunSettled  RouterTriggerKind = "run_settled"  // P2
-	RouterTriggerRunFailed   RouterTriggerKind = "run_failed"   // P2
-	RouterTriggerGateWaiting RouterTriggerKind = "gate_waiting" // P2
-	RouterTriggerRunStalled  RouterTriggerKind = "run_stalled"  // P2
-	RouterTriggerStartup       RouterTriggerKind = "startup_reconcile" // P1
+	RouterTriggerRunSettled  RouterTriggerKind = "run_settled"       // P2
+	RouterTriggerRunFailed   RouterTriggerKind = "run_failed"        // P2
+	RouterTriggerGateWaiting RouterTriggerKind = "gate_waiting"      // P2
+	RouterTriggerRunStalled  RouterTriggerKind = "run_stalled"       // P2
+	RouterTriggerStartup     RouterTriggerKind = "startup_reconcile" // P1
 	// 证据门：complete_task 被拒、缺口已落账，等 Router 补做或交还用户。
 	RouterTriggerCompletionBlocked RouterTriggerKind = "completion_blocked"
 	// W2：一段任务绑定会话的回合结束（不只是 Run 结算）。它让 Router 有机会给
@@ -255,7 +255,7 @@ const (
 	RouterActionPauseTask  RouterActionKind = "pause_task"
 	RouterActionPauseRun   RouterActionKind = "pause_run"
 	RouterActionResumeTask RouterActionKind = "resume_task"
-	RouterActionEscalate  RouterActionKind = "escalate"
+	RouterActionEscalate   RouterActionKind = "escalate"
 	// W1 取消三档（2026-11-21 用户裁定「解禁 cancel」）：最小够用原则 ——
 	// 能停一个节点就不要停整轮，能停一轮就不要取消任务。
 	RouterActionCancelNode RouterActionKind = "cancel_node"
@@ -327,7 +327,7 @@ type RouterAction struct {
 	Purpose    string           `json:"purpose,omitempty"` // chat|progress
 	WorkflowID string           `json:"workflow_id,omitempty"`
 	VersionID  string           `json:"version_id,omitempty"`
-	Question   string            `json:"question,omitempty"`
+	Question   string           `json:"question,omitempty"`
 	// Answers 只对 ask_user 的关卡分支有意义：q_0/q_1… → 这张开着的提问卡
 	// 的答案。工具在当轮记动作时就把空答案过滤掉，apply 阶段走
 	// AnswerQuestionCardWithSource(answered_by=router) 收口；AnsweredCardID
@@ -335,7 +335,7 @@ type RouterAction struct {
 	Answers        map[string]string `json:"answers,omitempty"`
 	AnsweredCardID string            `json:"answered_card_id,omitempty"`
 	Options        []string          `json:"options,omitempty"`
-	RunID      string           `json:"run_id,omitempty"`
+	RunID          string            `json:"run_id,omitempty"`
 	// NodeRunID 是 answer_waiting_node / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
@@ -371,6 +371,9 @@ type RouterAction struct {
 	Scope        string `json:"scope,omitempty"`
 	WorkflowName string `json:"workflow_name,omitempty"`
 	DerivedFrom  string `json:"derived_from,omitempty"`
+	// BaseRevision 只对 save_workflow 的原地保存有意义：inspect_workflow 返回的
+	// revision，apply 走 WorkflowStore.SaveWorkflow 的 CAS——目录被改过就报错。
+	BaseRevision string `json:"base_revision,omitempty"`
 	// Graph 只对 run_workflow / save_workflow 有意义：Router 当场起草的临时 workflow（项目级免批）。
 	// 与 WorkflowID / VersionID 互斥 —— 给了图就是这一次 Run 自己的快照，scope 由 apply 阶段按任务 root 填。
 	Graph *WorkflowDefinition `json:"graph,omitempty"`

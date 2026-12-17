@@ -70,6 +70,8 @@ func validateCreateApprovalAction(brief *SituationBrief, action RouterAction) er
 func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_create_approval",
+		Object:      RouterToolUser,
+		Action:      "create_approval",
 		Description: "Request human approval for an L3 action you must not execute yourself. Records the intended action, target and reason; a human approves or rejects it.",
 		Class:       RouterToolWrite,
 		InputSchema: map[string]any{

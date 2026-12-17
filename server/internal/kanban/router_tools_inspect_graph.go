@@ -13,30 +13,8 @@ const (
 	routerInspectGraphPromptCap = 400
 )
 
-// router_inspect_run_graph 让 Router 在构造 patch 前看到未触发部分的图与
-// revision，只读、不落任何状态。
-func (e *routerToolEnv) inspectRunGraphTool() RouterToolSpec {
-	return RouterToolSpec{
-		Name: "router_inspect_run_graph",
-		Description: "只读：查看当前 Run 的 revision、顶层与 loop 内部节点、边以及冻结状态。" +
-			"node_id 可取单节点（含 loop 内部）；include_prompt 为 true 时带 prompt。",
-		Class: RouterToolRead,
-		InputSchema: objectSchema(map[string]any{
-			"node_id":        map[string]any{"type": "string", "description": "可选；只看这个节点（顶层或 loop 内部）"},
-			"parent_id":      map[string]any{"type": "string", "description": "可选；只看这个 loop 的内部图"},
-			"include_prompt": map[string]any{"type": "boolean", "description": "是否返回 prompt 摘要（节点详情时取全文）"},
-		}, nil),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				NodeID        string `json:"node_id"`
-				ParentID      string `json:"parent_id"`
-				IncludePrompt bool   `json:"include_prompt"`
-			}
-			_ = json.Unmarshal(raw, &args)
-			return e.inspectRunGraph(ctx, strings.TrimSpace(args.NodeID), strings.TrimSpace(args.ParentID), args.IncludePrompt)
-		},
-	}
-}
+// router_inspect_runflow（view=graph）的只读实现：让 Router 在构造 patch 前看到
+// 未触发部分的图与 revision，不落任何状态。工具定义在 router_tools_inspect.go。
 
 func (e *routerToolEnv) inspectRunGraph(ctx context.Context, nodeID, parentID string, includePrompt bool) (string, error) {
 	if e.store == nil || e.brief == nil {

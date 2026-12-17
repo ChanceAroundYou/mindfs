@@ -29,7 +29,7 @@ func TestCoordinatorStallRecheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCoordinateFixture(t, RouterModeCoordinate)
 			f.stopLoop(t)
-			f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "停摆汇报"}}}
+			f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "停摆汇报"}}}
 			f.addUserActivity(t, "uact-stall")
 			f.addNodeRun(t, NodeRun{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: tc.status})
 			ev := f.addEvent(t, RouterEvent{

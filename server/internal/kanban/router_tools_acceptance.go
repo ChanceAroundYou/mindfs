@@ -12,7 +12,9 @@ import (
 // 等独立复核结论）。
 func (e *routerToolEnv) recordAcceptanceTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_record_acceptance",
+		Name:   "router_record_acceptance",
+		Object: RouterToolTask,
+		Action: "record_acceptance",
 		Description: "登记这一轮任务的验收项：每条写清做了什么（text）与证据等级（evidence_class）。" +
 			"self_report 只是自述、过不了证据门；artifact 必须给出工作区里的产物路径；" +
 			"independent_verification 会交给独立复核判定。收尾前登记，complete_task 时逐条核对。",

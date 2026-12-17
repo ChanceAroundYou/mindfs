@@ -108,6 +108,22 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 	if err := validateWorkflowParameterBindings(req.Graph, req.Parameters, "save_workflow "+req.WorkflowID); err != nil {
 		return err
 	}
+	if strings.TrimSpace(action.BaseRevision) != "" {
+		// 原地保存：CAS 住 Router 在 inspect_workflow 里看到的那一版。目录被
+		// 改过就报冲突，让 Router 重新 inspect 再改 —— 不静默覆盖别人的编辑。
+		graph := cloneWorkflowDefinition(req.Graph)
+		graph.RootID = RootIDForScope(task.RootID, strings.TrimSpace(action.Scope))
+		fillDefaultNodeAgent(graph.Nodes)
+		wf, err := s.workflows.SaveWorkflow(ctx, req.WorkflowID, strings.TrimSpace(action.BaseRevision), req.Name, "router", graph)
+		if err != nil {
+			if errors.Is(err, ErrWorkflowRevisionConflict) {
+				return fmt.Errorf("workflow %s was edited since inspect (base_revision %s is stale): run router_inspect_workflow again and re-apply", req.WorkflowID, action.BaseRevision)
+			}
+			return err
+		}
+		body := fmt.Sprintf("已原地编辑工作流「%s」（`%s`）：revision %s → %s。", wf.Name, wf.ID, action.BaseRevision, wf.Revision)
+		return s.recordNodeAdminNote(ctx, decision, task, "workflow-edit-note:"+decision.ID, body)
+	}
 	draft, err := s.workflows.GetDraft(ctx, req.WorkflowID)
 	switch {
 	case err == nil:

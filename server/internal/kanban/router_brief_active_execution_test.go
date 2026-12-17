@@ -46,7 +46,7 @@ func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status 
 }
 
 // #88 现场：四个节点全部 success、任务停在 waiting_user（待审核），
-// Router 却被告知「存在活动执行」，于是 router_run_workflow / message_agent
+// Router 却被告知「存在活动执行」，于是 router_start_runflow / message_agent
 // 被校验层硬拒，用户的下一条留言只能得到「请先结算 Run」——界面上又根本没有
 // 这个入口。整轮已经结束的 Run 不是活动执行。
 func TestSituationBriefSettledRunIsNotActiveExecution(t *testing.T) {

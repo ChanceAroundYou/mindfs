@@ -10,7 +10,7 @@ import (
 
 func TestRouterRouteSayRepliesWithoutLegacyDispatch(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "收到，我先梳理一下"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到，我先梳理一下"}}}
 	ctx := context.Background()
 
 	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我改登录", CommentWorkflowChoiceEmpty, nil)
@@ -54,7 +54,7 @@ func TestRouterRouteSayRepliesWithoutLegacyDispatch(t *testing.T) {
 func TestRouterRouteRunWorkflowStartsRunWithPlaceholder(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_run_workflow",
+		tool: "router_start_runflow",
 		args: map[string]any{"workflow_id": "workflow-feature", "reason": "多步骤需求"},
 	}}
 	ctx := context.Background()
@@ -117,7 +117,7 @@ func TestRouterRouteRunWorkflowSessionMode(t *testing.T) {
 			if err := f.svc.SetTaskMainSessionKey(ctx, f.rootID, "task-1", "sess-main"); err != nil {
 				t.Fatalf("SetTaskMainSessionKey: %v", err)
 			}
-			f.agent.calls = []scriptedRouterCall{{tool: "router_run_workflow", args: tc.args}}
+			f.agent.calls = []scriptedRouterCall{{tool: "router_start_runflow", args: tc.args}}
 			if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "接着上一轮做", CommentWorkflowChoiceEmpty, nil); err != nil {
 				t.Fatalf("CreateUserActivity: %v", err)
 			}
@@ -188,7 +188,7 @@ func TestRouterRouteAskUserWaitsForReply(t *testing.T) {
 
 func TestRouterRouteSilentHidesPlaceholder(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_silent", args: map[string]any{"reason": "无需回复"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_stay_silent", args: map[string]any{"reason": "无需回复"}}}
 	ctx := context.Background()
 
 	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "（补充）", CommentWorkflowChoiceEmpty, nil)
@@ -291,7 +291,7 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_message_agent", args: map[string]any{"body": "直连"}},
-		{tool: "router_run_workflow", args: map[string]any{"workflow_id": "workflow-debug"}},
+		{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}},
 	}
 	ctx := context.Background()
 
@@ -332,7 +332,7 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 
 func TestRouterRouteKeepsExplicitWorkflowChoiceOnLegacyPath(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "不应该出现"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "不应该出现"}}}
 	ctx := context.Background()
 
 	listed, err := f.workflows.ListVersions(ctx)

@@ -14,6 +14,8 @@ import (
 func (e *routerToolEnv) finishWorktreeTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_finish_worktree",
+		Object:      RouterToolTask,
+		Action:      "finish_worktree",
 		Description: "查询或收尾当前任务的 worktree。mode=status 只读；mode=begin 起一轮收尾回合（由 agent 自己提交合并，没有单独的提交按钮）；mode=teardown 只做机械清场。任务仍在运行时拒绝。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

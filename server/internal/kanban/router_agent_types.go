@@ -47,11 +47,14 @@ type RouterToolObject string
 type RouterToolMutability string
 
 const (
-	RouterToolTask     RouterToolObject     = "task"
-	RouterToolWorkflow RouterToolObject     = "workflow"
-	RouterToolNode     RouterToolObject     = "node"
-	RouterToolUser     RouterToolObject     = "user"
-	RouterToolWorktree RouterToolObject     = "worktree"
+	RouterToolTask     RouterToolObject = "task"
+	RouterToolWorkflow RouterToolObject = "workflow"
+	RouterToolRunflow  RouterToolObject = "runflow"
+	RouterToolNode     RouterToolObject = "node"
+	RouterToolUser     RouterToolObject = "user"
+)
+
+const (
 	RouterToolReadOnly RouterToolMutability = "read"
 	RouterToolMutable  RouterToolMutability = "write"
 )

@@ -349,7 +349,7 @@ func TestSaveWorkflowToolRejectsAmbiguousSources(t *testing.T) {
 	store, svc, task, _ := newPublishFixture(t)
 	_ = svc
 	env := nodeAdminToolEnv(t, store, task.ID)
-	tool := toolByName(t, env, "router_save_workflow")
+	tool := toolByName(t, env, "router_edit_workflow")
 	ctx := context.Background()
 
 	cases := []struct {

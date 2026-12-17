@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// S1：`router_ask_user` 可以与一条 `router_say` 同轮。
+// S1：`router_ask_user` 可以与一条 `router_message_user` 同轮。
 //
 // 现场（只读诊断报告 R1）：提示词规则 5 与规则 18 自相矛盾 —— 前者要求提问卡
 // 必须先说结论，后者要求提问必须单独。模型照规则 18 写，结论就被动作一起拒掉。
-// 现在合法组合是 `[say, ask_user]`：结论在前，提问在后；`router_silent` 与所有
+// 现在合法组合是 `[say, ask_user]`：结论在前，提问在后；`router_stay_silent` 与所有
 // 执行/监管动作仍然必须单独。
 //
 // 模型实际调用顺序常常是「先问再补结论」，归一放在 collector 出口，所以这里的
@@ -21,12 +21,12 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 		calls []scriptedRouterCall
 	}{
 		{"say first", []scriptedRouterCall{
-			{tool: "router_say", args: map[string]any{"body": "两个方案都可行，但风险不同。"}},
+			{tool: "router_message_user", args: map[string]any{"body": "两个方案都可行，但风险不同。"}},
 			{tool: "router_ask_user", args: map[string]any{"question": "走哪个？", "options": []any{"A", "B"}}},
 		}},
 		{"ask first", []scriptedRouterCall{
 			{tool: "router_ask_user", args: map[string]any{"question": "走哪个？", "options": []any{"A", "B"}}},
-			{tool: "router_say", args: map[string]any{"body": "两个方案都可行，但风险不同。"}},
+			{tool: "router_message_user", args: map[string]any{"body": "两个方案都可行，但风险不同。"}},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {
 	}
 }
 
-// `router_silent` 与其它动作同轮时是噪声，不是决策：归一必须丢掉它并保留真正的
+// `router_stay_silent` 与其它动作同轮时是噪声，不是决策：归一必须丢掉它并保留真正的
 // 动作。
 //
 // 现场（2026-11-26 task_d404e3fb7465e26e）：模型把 silent 当作「不要另写回复」的

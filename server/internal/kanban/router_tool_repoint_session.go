@@ -8,12 +8,14 @@ import (
 	"strings"
 )
 
-// router_repoint_session 把当前任务的一条会话改到新的工作目录。collect-then-apply：
+// router_repoint_node_session 把当前任务的一条会话改到新的工作目录。collect-then-apply：
 // 这里只记录动作，真正的关 pool / 搬转录 / 改绑定在应用阶段由 usecase 完成。
 // target_path 留空表示项目主 checkout；路径合法性也由 usecase 判定，不在这里重复校验。
 func (e *routerToolEnv) repointSessionTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_repoint_session",
+		Name:        "router_repoint_node_session",
+		Object:      RouterToolNode,
+		Action:      "repoint_session",
 		Description: "把当前任务的一条会话搬到新的工作目录：先填 session_key（必填），target_path 可选，留空表示项目主 checkout。会关闭该会话当前 agent pool 并切换工作目录/转录，正在回复时会被拒绝。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

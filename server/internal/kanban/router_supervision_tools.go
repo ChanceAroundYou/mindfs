@@ -29,7 +29,6 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 		e.setNodeStatusTool(obs),
 		e.cancelNodeTool(obs),
 		e.interruptNodeTool(obs),
-		e.cancelRunTool(obs),
 		e.cancelTaskTool(obs),
 		e.resumeRunTool(obs),
 		e.notifyUserTool(obs),
@@ -54,9 +53,11 @@ func errNoSupervisionTurn(name string) error {
 func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpec {
 	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。failure_kind 只作观测参考，" +
 		"重试与否由你判断；受每节点重试预算与每 Run / 每小时动作预算限制。" +
-		"状态不明（unknown）的节点在 supervision.unknown_nodes 里，它带 progress 时据此判断——在途工具还挂着说明原尝试可能还在跑，直接重试会开新尝试、重复已经在跑的长任务；progress 缺失时先调 router_read_session 读它的会话再决定，没读过不要重试它（校验层会拒）；新尝试自带上一次尝试的进度拼在 prompt 里，不等于原会话续上。"
+		"状态不明（unknown）的节点在 supervision.unknown_nodes 里，它带 progress 时据此判断——在途工具还挂着说明原尝试可能还在跑，直接重试会开新尝试、重复已经在跑的长任务；progress 缺失时先调 router_read_node_session 读它的会话再决定，没读过不要重试它（校验层会拒）；新尝试自带上一次尝试的进度拼在 prompt 里，不等于原会话续上。"
 	return RouterToolSpec{
 		Name:        "router_retry_node",
+		Object:      RouterToolNode,
+		Action:      "retry_node",
 		Description: description,
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -108,7 +109,10 @@ func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpe
 
 func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_cancel_node",
+		Name:        "router_cancel_node",
+		Object:      RouterToolNode,
+		Action:      "cancel_node",
+		Destructive: true,
 		Description: "取消本轮 Run 里一个卡住或不该继续的节点。最小够用原则：能停一个节点就别停整轮。" +
 			"等待审批的 human_gate 节点不能取消（审批只能由人批准或驳回）；取消会保留 worktree 与会话，下游按跳过语义收敛。",
 		Class: RouterToolWrite,
@@ -158,6 +162,8 @@ func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolS
 		"如果 worker 已在运行，恢复后重试会导致重复劳动，需用户知情。"
 	return RouterToolSpec{
 		Name:        "router_restore_node",
+		Object:      RouterToolNode,
+		Action:      "restore_node",
 		Description: description,
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -213,7 +219,9 @@ func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolS
 
 func (e *routerToolEnv) pauseTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_pause_task",
+		Name:   "router_pause_task",
+		Object: RouterToolTask,
+		Action: "pause_task",
 		Description: "暂停任务执行：打断在飞回合、停住运行器，任务落 paused（中间态，之后可 router_resume_task 继续）。" +
 			"这是暂停不是取消；任务本身要终结才用 router_cancel_task。",
 		Class: RouterToolWrite,
@@ -238,6 +246,8 @@ func (e *routerToolEnv) pauseTaskTool() RouterToolSpec {
 func (e *routerToolEnv) resumeTaskTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_resume_task",
+		Object:      RouterToolTask,
+		Action:      "resume_task",
 		Description: "恢复被暂停的任务：重开被暂停打断的节点尝试（工作流）或把直连任务置回 running，再继续执行。只对 paused 任务有效。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -258,36 +268,12 @@ func (e *routerToolEnv) resumeTaskTool() RouterToolSpec {
 	}
 }
 
-func (e *routerToolEnv) cancelRunTool(obs *SupervisionObservation) RouterToolSpec {
-	return RouterToolSpec{
-		Name: "router_cancel_run",
-		Description: "旧名，一版兼容：现在等同 router_pause_task —— 打断这一轮、任务落 paused（可 resume），" +
-			"不会把任务取消。要终结任务请用 router_cancel_task。",
-		Class: RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"reason": map[string]any{"type": "string", "description": "可选；写进取消账本的原因"},
-		}, nil),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_cancel_run")
-			}
-			return e.record(RouterAction{
-				Kind: RouterActionPauseRun,
-				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
-			})
-		},
-	}
-}
-
 func (e *routerToolEnv) cancelTaskTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_cancel_task",
+		Name:        "router_cancel_task",
+		Object:      RouterToolTask,
+		Action:      "cancel_task",
+		Destructive: true,
 		Description: "取消整个任务（终态）。只在用户明确不要这个任务、或任务已无法继续时使用；" +
 			"普通失败/卡住请用节点级或 Run 级取消，把现场留给用户。",
 		Class: RouterToolWrite,
@@ -318,7 +304,9 @@ func (e *routerToolEnv) cancelTaskTool(obs *SupervisionObservation) RouterToolSp
 
 func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_resume_run",
+		Name:   "router_resume_runflow",
+		Object: RouterToolRunflow,
+		Action: "resume_run",
 		Description: "唤醒这一轮 Run：让驱动重新检查并推进 ready 节点。用于还有节点没结束的停摆；" +
 			"是否唤醒由你判断。注意：所有节点都已 cancelled 的 Run 没有可推进的节点，此时应逐个 router_retry_node。",
 		Class: RouterToolWrite,
@@ -333,7 +321,7 @@ func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpe
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			if obs == nil {
-				return "", errNoSupervisionTurn("router_resume_run")
+				return "", errNoSupervisionTurn("router_resume_runflow")
 			}
 			if len(obs.OpenNodes) == 0 {
 				return "", fmt.Errorf("resume_run needs at least one open node; open nodes: 0")
@@ -348,7 +336,9 @@ func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpe
 
 func (e *routerToolEnv) escalateTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_escalate",
+		Name:   "router_escalate",
+		Object: RouterToolTask,
+		Action: "escalate",
 		Description: "把决定权交还给用户：留一条可见说明并把任务放回待审核。用于重试已用尽或需要用户拍板的场景；" +
 			"不会取消这一轮 Run。",
 		Class: RouterToolWrite,
@@ -380,6 +370,8 @@ func (e *routerToolEnv) escalateTool(obs *SupervisionObservation) RouterToolSpec
 func (e *routerToolEnv) notifyUserTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_notify_user",
+		Object:      RouterToolUser,
+		Action:      "notify_user",
 		Description: "在任务里留一条可见的系统说明（用户会看到）。用于证据不确定、失败不可重试、或已经替用户重试过需要告知的场景。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

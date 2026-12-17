@@ -26,7 +26,7 @@ type readProgress struct {
 }
 
 type readProgressPayload struct {
-	TextBlocks int          `json:"text_blocks"`
+	TextBlocks int `json:"text_blocks"`
 	Blocks     []struct {
 		Text string `json:"text"`
 	} `json:"blocks"`
@@ -37,12 +37,12 @@ func callReadSessionWithProgress(t *testing.T, env *routerToolEnv, args map[stri
 	t.Helper()
 	var spec *RouterToolSpec
 	for _, candidate := range env.tools() {
-		if candidate.Name == "router_read_session" {
+		if candidate.Name == "router_read_node_session" {
 			spec = &candidate
 		}
 	}
 	if spec == nil {
-		t.Fatal("router_read_session is not exposed")
+		t.Fatal("router_read_node_session is not exposed")
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
@@ -72,7 +72,7 @@ func readSessionProgressEnv(t *testing.T, calls []RouterToolCallBlock) *routerTo
 func TestRouterReadSessionNoTextFallsBackToRecentCalls(t *testing.T) {
 	env := readSessionProgressEnv(t, []RouterToolCallBlock{
 		{CallID: "c1", Title: "Bash", Status: "complete", Kind: "execute"},
-		{CallID: "c2", Title: "Edit", Status: "running", Kind: "edit", Paths: []string{"server/internal/kanban/router_read_session.go"}},
+		{CallID: "c2", Title: "Edit", Status: "running", Kind: "edit", Paths: []string{"server/internal/kanban/router_read_node_session.go"}},
 	})
 	env.transcripts = &fakeTranscriptReader{blocks: map[string][]RouterTranscriptBlock{
 		"sess-node": {
@@ -95,7 +95,7 @@ func TestRouterReadSessionNoTextFallsBackToRecentCalls(t *testing.T) {
 	if !strings.Contains(latest, "Edit") || !strings.Contains(latest, "running") {
 		t.Fatalf("最近调用摘要应含工具名与状态，got %q", latest)
 	}
-	if !strings.Contains(latest, "router_read_session.go") {
+	if !strings.Contains(latest, "router_read_node_session.go") {
 		t.Fatalf("最近调用摘要应含文件路径，got %q", latest)
 	}
 	if payload.Progress.LatestTitle != "Edit" {

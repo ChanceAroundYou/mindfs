@@ -79,7 +79,7 @@ func routerEventBriefExcerpt(payloadJSON string) string {
 }
 
 // routerEventBriefExcerptTruncated 读取结算事件记下的截断标记：Router 看到 true
-// 时应改用 router_read_session 读取会话全文，而不是把截断后的示意文本当完整产出。
+// 时应改用 router_read_node_session 读取会话全文，而不是把截断后的示意文本当完整产出。
 func routerEventBriefExcerptTruncated(payloadJSON string) bool {
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(payloadJSON)), &raw); err != nil {

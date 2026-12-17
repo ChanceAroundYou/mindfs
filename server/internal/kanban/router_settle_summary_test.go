@@ -27,7 +27,7 @@ func TestRunSettledSummaryWritesTaskResultSummary(t *testing.T) {
 	summary := "结论：worktree 的合并目标已改到任务树里合并，w1/w2 两层都已验证。\n" +
 		"证据：8 条 gitview 用例 + 6 条看板用例，go test 全绿。\n" +
 		"未做：没有部署，也没有重启任何节点。"
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": summary, "purpose": "summary",
 	}}}
 	ev := f.addEvent(t, RouterEvent{
@@ -77,7 +77,7 @@ func TestRunSettledProgressSayIsPromotedToSummary(t *testing.T) {
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "Now let me verify the diff."), "seed raw summary")
 
 	body := "这轮工作流已收敛：方案节点完成；实现节点首次失败后重试成功，测试全绿。"
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": body, "purpose": "progress",
 	}}}
 	ev := f.addEvent(t, RouterEvent{
@@ -120,8 +120,8 @@ func TestExplicitSettleSummaryWinsOverLastSay(t *testing.T) {
 	f.markOwned(t, "task-1", "run-summary-3", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_say", args: map[string]any{"body": "先跑测试，稍后给结论。", "purpose": "progress"}},
-		{tool: "router_say", args: map[string]any{"body": "结论：全部通过。", "purpose": "summary"}},
+		{tool: "router_message_user", args: map[string]any{"body": "先跑测试，稍后给结论。", "purpose": "progress"}},
+		{tool: "router_message_user", args: map[string]any{"body": "结论：全部通过。", "purpose": "summary"}},
 	}
 	ev := f.addEvent(t, RouterEvent{
 		Kind: RouterEventRunSettled, RunID: "run-summary-3",
@@ -169,7 +169,7 @@ func TestFailedEventProgressSayDoesNotBecomeSummary(t *testing.T) {
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "上一轮的结论。"), "seed summary")
 
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": "实现节点失败了，正在重试。", "purpose": "progress",
 	}}}
 	ev := f.addEvent(t, RouterEvent{
@@ -200,7 +200,7 @@ func TestFailureEventSayIsNeverASummary(t *testing.T) {
 		map[string]string{"agent-1": NodeRunFail, "gate-1": NodeRunCancelled, "agent-2": NodeRunCancelled})
 	f.markOwned(t, "task-1", "run-failed-1", "decision-seed")
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "上一轮的摘要"), "seed summary")
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": "这一轮失败了，我已经重试过节点。", "purpose": "summary",
 	}}}
 	ev := f.addEvent(t, RouterEvent{
@@ -271,7 +271,7 @@ func TestFailedSettleEventIsRequeuedForSummary(t *testing.T) {
 	}
 
 	summary := "结论：Codex 自动更新已落地，run_settled 汇报补发成功。\n证据：go test 全绿。\n未做：没有部署。"
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": summary, "purpose": "summary",
 	}}}
 	if _, err := f.router.ConsumeRouterEvents(ctx, now); err != nil {

@@ -37,7 +37,7 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "流程已完成"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "流程已完成"}}}
 
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
@@ -84,7 +84,7 @@ func TestCoordinatorRuntimeEventActionWhitelist(t *testing.T) {
 		name string
 		call scriptedRouterCall
 	}{
-		{"run_workflow", scriptedRouterCall{tool: "router_run_workflow", args: map[string]any{"workflow_id": "workflow-debug"}}},
+		{"run_workflow", scriptedRouterCall{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}}},
 		{"message_agent", scriptedRouterCall{tool: "router_message_agent", args: map[string]any{"body": "转交给 agent"}}},
 		{"deliver_to_active_run", scriptedRouterCall{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}}},
 	}
@@ -184,7 +184,7 @@ func TestCoordinatorRuntimeSayKeepsTaskSummary(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "运行期汇报"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "运行期汇报"}}}
 	f.addUserActivity(t, "uact-summary")
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "旧摘要"), "UpdateTaskResultSummary")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "summary-1", UserActivityID: "uact-summary"})
@@ -260,7 +260,7 @@ func TestCoordinatorReplayRetriesInterruptedModelTurn(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "重跑后的汇报"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "重跑后的汇报"}}}
 	user := f.addUserActivity(t, "uact-retry")
 	must(t, NewRouterStore(f.store.db).InsertDecision(ctx, &RouterDecision{
 		ID: "rdec-stale", TaskID: "task-1", RootID: f.root.ID, UserActivityID: user,

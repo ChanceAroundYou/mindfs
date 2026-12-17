@@ -7,7 +7,7 @@ import (
 
 // 节点会话进度注入（#78 复盘根因 1/2）：brief 原来只有调度投影（节点状态、
 // idle 秒数），转录与工具调用从不进 brief，Router 只能靠自觉去调
-// router_read_session——63% 的决策根本不调，却照样断言「已读会话确认进度」。
+// router_read_node_session——63% 的决策根本不调，却照样断言「已读会话确认进度」。
 // 这里把三档进度（最近正文 + 最近工具调用 + 在途工具）直接挂进 Supervision
 // 的节点状态：Router 不调工具也能看到，校验层也能据此判证据。
 //
@@ -174,7 +174,7 @@ func (rs *RouterService) attachPendingQuestion(ctx context.Context, store *TaskS
 }
 
 // transcriptEvidence 报告本回合是否有转录证据：brief 注入过进度，或回合内
-// 调用过 router_read_session（readSession 成功后置位）。
+// 调用过 router_read_node_session（readSession 成功后置位）。
 func transcriptEvidence(brief *SituationBrief) bool {
 	if brief == nil {
 		return false

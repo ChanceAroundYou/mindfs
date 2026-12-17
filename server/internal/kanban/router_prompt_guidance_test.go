@@ -17,7 +17,7 @@ func TestRouterPromptPrefersMessageAgentForContinuity(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 
 	msgAt := strings.Index(prompt, "→ `router_message_agent`")
-	wfAt := strings.Index(prompt, "才 `router_run_workflow`")
+	wfAt := strings.Index(prompt, "才 `router_start_runflow`")
 	if msgAt < 0 || wfAt < 0 {
 		t.Fatalf("规则 4 的两条分支缺失（message_agent=%d run_workflow=%d）", msgAt, wfAt)
 	}
@@ -86,7 +86,7 @@ func TestRouterWorkflowGuidanceExplainsDefaultNodeAgent(t *testing.T) {
 		t.Fatal("提示词要写明 params.agent 可省略（默认 claude）")
 	}
 	env := &routerToolEnv{brief: &SituationBrief{}, collector: newRouterTurnCollector(RouterConfig{})}
-	for _, name := range []string{"router_run_workflow", "router_save_workflow"} {
+	for _, name := range []string{"router_start_runflow", "router_edit_workflow"} {
 		tool := toolByName(t, env, name)
 		schema, err := json.Marshal(tool.InputSchema)
 		if err != nil {
@@ -103,7 +103,7 @@ func TestRouterWorkflowGuidanceExplainsDefaultNodeAgent(t *testing.T) {
 func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 	for _, want := range []string{
-		"`router_read_session`",
+		"`router_read_node_session`",
 		"`direct_stalled` 与 `turn_stalled`",
 		"已经做到哪一步",
 	} {
@@ -121,13 +121,13 @@ func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
 
 // G-ZP/G-ZQ：pause 是可恢复的中间态、cancel 才是终态；brief.execution 是每轮
 // 实测事实，replying=false 不能当「进程已死」。提示词与实现必须同口径。
+// G-WTM：router_cancel_run 工具已删除（pause_task 覆盖其语义），提示词不得再提。
 func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
 	prompt := RouterDeveloperInstructions()
 	for _, want := range []string{
 		"`router_pause_task(reason?)`",
 		"`router_resume_task(reason?)`",
 		"`router_cancel_task(reason)`：把整个任务取消（终态",
-		"`router_cancel_run` 只是这个动作的旧名",
 		"`brief.execution`",
 		"`pending_deliveries`",
 		"`replying=false` 只表示本进程此刻没看到回包",
@@ -135,5 +135,8 @@ func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("提示词缺少新语义「%s」", want)
 		}
+	}
+	if strings.Contains(prompt, "router_cancel_run") {
+		t.Fatal("router_cancel_run 已删除，提示词不得再出现旧名")
 	}
 }

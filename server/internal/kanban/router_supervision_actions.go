@@ -65,7 +65,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			// 两种证据任一成立即可；都没有就拒绝，决策走 rejected 回路重来。
 			if target.Status == NodeRunUnknown && target.Progress == nil && !transcriptEvidence(brief) {
 				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
-					"(brief progress or a router_read_session call this turn)", target.NodeID)
+					"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 			}
 			// 失败分级不再挡重试（确认门槛已移除）；每节点预算对 evidence_failed
 			// 之外的档位一致生效 —— evidence_failed 的补做次数由契约的 MaxRepairs
@@ -353,7 +353,7 @@ func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservat
 	// 定成 success 是最重的一步：它等于宣称活干完了、下游可以继续。必须有据。
 	if action.Status == NodeRunSuccess && target.Progress == nil && !transcriptEvidence(brief) {
 		return fmt.Errorf("set_node_status success on node %s requires transcript evidence "+
-			"(brief progress or a router_read_session call this turn)", target.NodeID)
+			"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 	}
 	return nil
 }

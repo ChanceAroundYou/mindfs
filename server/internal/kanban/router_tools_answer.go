@@ -24,6 +24,8 @@ type answerTarget struct {
 func (e *routerToolEnv) answerTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_answer_waiting_node",
+		Object:      RouterToolNode,
+		Action:      "answer_waiting_node",
 		Description: "把用户的答复交给停在 waiting_user 的唯一 Agent 节点，带着答复重跑该节点。运行中的节点请改用 deliver_to_active_run。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

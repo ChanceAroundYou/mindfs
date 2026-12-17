@@ -13,6 +13,8 @@ import (
 func (e *routerToolEnv) sessionMaintenanceTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_session_maintenance",
+		Object:      RouterToolTask,
+		Action:      "session_maintenance",
 		Description: "会话无损维护。action=diagnose 只读；clean_locks 清 PID 已死的锁；strip_images 只把图片块换成文本占位（留 .bak）；rescue 同时移除图片并压缩超长附件正文（留 .bak，必须 confirm:true）；restore 从最近一份 .bak 还原（必须 confirm:true）；purge_empty 删空会话，必须 confirm:true。不剥思考、不截工具结果正文。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

@@ -49,7 +49,7 @@ func TestCoordinateEventTurnRetriesOnceAfterTimeout(t *testing.T) {
 	now := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "流程已完成"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "流程已完成"}}}
 	agent := &flakyRouterAgent{failures: []error{context.DeadlineExceeded}, inner: f.agent}
 	f.svc.SetRouterAgent(agent)
 	f.addUserActivity(t, "uact-retry-once")

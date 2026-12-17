@@ -47,12 +47,12 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 	}
 }
 
-// 行为：旧 cancel_run 工具已统一为 pause 语义：停掉这一轮并冻结 Run，任务落
+// 行为：整轮收口统一为 router_pause_task：停掉这一轮并冻结 Run，任务落
 // paused（可 resume），不是直接取消任务 —— 取消任务需要显式的 cancel_task。
-func TestSupervisionCancelRunPausesTask(t *testing.T) {
+func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_cancel_run",
+		tool: "router_pause_task",
 		args: map[string]any{"reason": "节点卡死且没有可重试的路径"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-run-turn")
@@ -63,7 +63,7 @@ func TestSupervisionCancelRunPausesTask(t *testing.T) {
 
 	run := f.runByID(t, "run-1")
 	if run == nil {
-		t.Fatal("run missing after cancel_run")
+		t.Fatal("run missing after pause_task")
 	}
 	if state := run.NodeStates["agent-1"]; state != NodeRunCancelled {
 		t.Fatalf("run projection agent-1 = %q, want cancelled", state)
@@ -73,15 +73,15 @@ func TestSupervisionCancelRunPausesTask(t *testing.T) {
 		t.Fatalf("GetTask: %v", err)
 	}
 	if task.Status != StatusPaused {
-		t.Fatalf("task status = %q, want paused after cancel_run (pause alias)", task.Status)
+		t.Fatalf("task status = %q, want paused after pause_task", task.Status)
 	}
 }
 
-// cancel_run 是整轮收口：停在 waiting_user 的普通节点也必须一起关掉，否则
+// pause_task 是整轮收口：停在 waiting_user 的普通节点也必须一起关掉，否则
 // 校验按 OpenNodes 放行、执行却只取消 queued/running，任务会停在半取消状态。
 // human_gate 的 waiting_user 不在此列 —— 审批只能由人批准或驳回（见
 // TestSupervisionRefusesCancelRunWhileGateWaiting）。
-func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
+func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunRunning, "agent-2": NodeRunWaitingUser})
 	f.addNodeRun(t, NodeRun{
@@ -89,7 +89,7 @@ func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
 		Status: NodeRunWaitingUser, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_cancel_run",
+		tool: "router_pause_task",
 		args: map[string]any{"reason": "整轮停止，等待中的节点也不再等待"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-run-with-waiting")
@@ -100,7 +100,7 @@ func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {
 
 	run := f.runByID(t, "run-1")
 	if run == nil {
-		t.Fatal("run missing after cancel_run")
+		t.Fatal("run missing after pause_task")
 	}
 	if state := run.NodeStates["agent-2"]; state != NodeRunCancelled {
 		t.Fatalf("run projection agent-2 = %q, want cancelled", state)
@@ -208,7 +208,7 @@ func TestSupervisionCancelTaskOnTerminalTaskIsRefused(t *testing.T) {
 func TestSupervisionCancelKeepsNodeRunEvidence(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_cancel_run",
+		tool: "router_pause_task",
 		args: map[string]any{"reason": "卡死，先停这一轮"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-keep-turn")

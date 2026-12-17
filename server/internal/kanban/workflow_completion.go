@@ -51,13 +51,13 @@ type CompletionItemStatus struct {
 	// NodeID 是这条证据归属的节点（只有 node_done / gate_approved 有）。补做
 	// 要拿它去定位最新 attempt，所以必须进落库的报告。
 	NodeID string `json:"node_id,omitempty"`
-	Pass bool `json:"pass"`
+	Pass   bool   `json:"pass"`
 	// NeedsUser / UserConfirmed 已删除（2026-12-17 用户裁定砍掉「只能由人确认」
 	// 这一环节）。此前「机器判不了」的缺口（未验证的 done、结果没落定、人工门
 	// 待批）不进补做循环，只把任务停到 waiting_user 等用户确认 —— 而确认动作
 	// ConfirmCompletion 全仓没有生产调用方，于是那些任务只能一轮轮反复 park。
 	// 现在它们就是普通证据缺口：照常驳回、照常发 completion_blocked，Router
-	// 拿到事件后用 router_read_session + router_set_node_status 定论。
+	// 拿到事件后用 router_read_node_session + router_set_node_status 定论。
 	Detail string `json:"detail,omitempty"`
 	// Source / EvidenceClass 只对验收项（W1 T3）有值：Source="acceptance"，
 	// EvidenceClass 取 self_report / artifact / independent_verification。

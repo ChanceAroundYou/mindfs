@@ -129,7 +129,7 @@ func (f *coordinateFixture) runByID(t *testing.T, runID string) *WorkflowRun {
 func TestRecoveryPendingEventSurvivesRestart(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "流程已完成，汇报一次"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "流程已完成，汇报一次"}})
 	f.svc.SetRouterAgent(agent)
 	user := f.addUserActivity(t, "uact-pending")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "pending-turn", UserActivityID: user})
@@ -157,7 +157,7 @@ func TestRecoveryPendingEventSurvivesRestart(t *testing.T) {
 func TestRecoveryClaimedEventRequeuedAfterRestart(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "重启后补上的汇报"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "重启后补上的汇报"}})
 	f.svc.SetRouterAgent(agent)
 	user := f.addUserActivity(t, "uact-claimed")
 	ev := f.addEvent(t, RouterEvent{
@@ -253,7 +253,7 @@ func TestRecoveryEffectBeforeCursorDoesNotDuplicate(t *testing.T) {
 func TestRecoveryConcurrentClaimSingleEffect(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "只应汇报一次"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "只应汇报一次"}})
 	agent.release = make(chan struct{})
 	f.svc.SetRouterAgent(agent)
 
@@ -327,7 +327,7 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "旧 Run 的迟到汇报"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "旧 Run 的迟到汇报"}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{
 		"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess,
@@ -382,7 +382,7 @@ func TestRecoveryPausedAndTerminalTaskStillReports(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			f := newCoordinateFixture(t, RouterModeCoordinate)
 			f.stopLoop(t)
-			agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "任务已结束，补一条汇报"}})
+			agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "任务已结束，补一条汇报"}})
 			f.svc.SetRouterAgent(agent)
 			f.setTaskStatus(t, "task-1", status)
 			user := f.addUserActivity(t, "uact-status")
@@ -411,7 +411,7 @@ func TestRecoveryBudgetSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "预算已耗尽仍应该汇报"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "预算已耗尽仍应该汇报"}})
 	f.svc.SetRouterAgent(agent)
 	user := f.addUserActivity(t, "uact-budget-recovery")
 	routerStore := NewRouterStore(f.store.db)
@@ -443,7 +443,7 @@ func TestRecoveryUnreplayableDecisionFailsWithoutModelCall(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": "不该出现的重跑汇报"}})
+	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "不该出现的重跑汇报"}})
 	f.svc.SetRouterAgent(agent)
 	user := f.addUserActivity(t, "uact-unreplayable")
 	const failure = "模型回合已验证失败"

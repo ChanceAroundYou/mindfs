@@ -158,7 +158,7 @@ func TestPlainUserMessageCoveringOptionClosesCard(t *testing.T) {
 		t.Fatalf("create question: %v", err)
 	}
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_say", args: map[string]any{"body": "收到，按暂不取消收口"}},
+		{tool: "router_message_user", args: map[string]any{"body": "收到，按暂不取消收口"}},
 	}
 
 	// 主控的普通文本答复（#77 原样形态）。

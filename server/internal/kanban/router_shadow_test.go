@@ -61,7 +61,7 @@ func TestRouterMigrationIdempotent(t *testing.T) {
 	}
 }
 
-// fakeRouterAgent 模拟一次真实 Router 回合：调用 router_say 写工具，并返回
+// fakeRouterAgent 模拟一次真实 Router 回合：调用 router_message_user 写工具，并返回
 // 同一段文本；这样工具收集、校验、记账都走生产路径。
 type fakeRouterAgent struct {
 	mu       sync.Mutex
@@ -78,7 +78,7 @@ func (f *fakeRouterAgent) RunRouterTurn(ctx context.Context, req RouterAgentRequ
 		action = `{"body":"我先看看","purpose":"chat"}`
 	}
 	for _, tool := range req.Tools {
-		if tool.Name != "router_say" {
+		if tool.Name != "router_message_user" {
 			continue
 		}
 		if _, err := tool.Handler(ctx, json.RawMessage(action)); err != nil {

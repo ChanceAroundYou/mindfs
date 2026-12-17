@@ -102,7 +102,7 @@ type RouterBriefEvent struct {
 	Truncated  bool           `json:"truncated,omitempty"`
 	// Excerpt 是会话回合（turn_settled）的产出摘录。它单独一个字段而不是塞
 	// 进 Payload，是因为载荷值有统一的短上限，而这里的摘要要够 Router 判断这一轮
-	// 的结果与决策。ExcerptTruncated=true 表示摘录末尾被截断，需用 router_read_session 读全文。
+	// 的结果与决策。ExcerptTruncated=true 表示摘录末尾被截断，需用 router_read_node_session 读全文。
 	Excerpt          string `json:"excerpt,omitempty"`
 	ExcerptTruncated bool   `json:"excerpt_truncated,omitempty"`
 }

@@ -152,7 +152,7 @@ func TestRuntimeSilentReason(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	const reason = "启动对账没有变化，无需打扰用户"
-	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_silent", args: map[string]any{"reason": reason}})
+	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_stay_silent", args: map[string]any{"reason": reason}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-silent", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
 	f.addNodeRun(t, NodeRun{ID: "nr-silent", RunID: "run-silent", NodeID: "agent-1", Attempt: 1,
@@ -229,7 +229,7 @@ func TestRuntimeEventPromptTraceability(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	const body = "两个节点都完成了：登录页已改好"
-	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_say", args: map[string]any{"body": body}})
+	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": body}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-trace", WorkflowTriggeredByUser, map[string]string{
 		"agent-1": NodeRunSuccess, "agent-2": NodeRunSuccess,

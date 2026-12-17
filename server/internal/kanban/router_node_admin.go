@@ -64,7 +64,9 @@ func briefNodeIDs(brief *SituationBrief) string {
 
 func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_set_node_model",
+		Name:   "router_set_node_model",
+		Object: RouterToolNode,
+		Action: "set_node_model",
 		Description: "改一个节点的模型档（写进本轮 Run 的节点参数），下一次 attempt 生效。" +
 			"运行中的节点不能改（运行中不切换）；失败 / 未跑过的节点可以。改完失败节点还要 router_retry_node 才会真的重跑。",
 		Class: RouterToolWrite,
@@ -108,16 +110,18 @@ func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 // （G-ZM P1.3）。只改那一行，不自动续跑；成功收尾的节点、运行中的节点都拒绝。
 func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_set_node_session",
+		Name:   "router_set_node_session",
+		Object: RouterToolNode,
+		Action: "set_node_session",
 		Description: "把一个已有、且属于本任务的会话绑定到一个失败/结果未定节点的最新一次尝试上" +
 			"（例如节点会话已死、但任务主会话还活着时对齐回去）。只换绑定，不会自动续跑；" +
 			"后续要不要继续由 retry_node / resume_run 决定。已成功收尾、正在运行的节点不能绑。" +
-			"session_key 只能传本任务已有的会话（先用 router_inspect_run / router_read_session 确认）。",
+			"session_key 只能传本任务已有的会话（先用 router_inspect_runflow / router_read_node_session 确认）。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"node_id":      map[string]any{"type": "string"},
-			"session_key":  map[string]any{"type": "string", "minLength": 1},
-			"reason":       map[string]any{"type": "string"},
+			"node_id":     map[string]any{"type": "string"},
+			"session_key": map[string]any{"type": "string", "minLength": 1},
+			"reason":      map[string]any{"type": "string"},
 		}, []string{"node_id", "session_key"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
@@ -149,7 +153,9 @@ func (e *routerToolEnv) setNodeSessionTool() RouterToolSpec {
 
 func (e *routerToolEnv) skipNodeTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_skip_node",
+		Name:   "router_skip_node",
+		Object: RouterToolNode,
+		Action: "skip_node",
 		Description: "跳过一个还没跑过的节点（按跳过语义收尾，下游继续）。" +
 			"运行中、失败过或已收尾的节点不能跳过：运行中的先取消，失败过的用重试或改档，" +
 			"失败本身已经让下游停住了，跳过也不会让它动。",

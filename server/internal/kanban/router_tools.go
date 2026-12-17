@@ -472,7 +472,7 @@ var errRouterEmptyDecision = errors.New("router produced no decision: empty fina
 
 // synthesizeActions 处理「模型只说了话、没调写入工具」的情况：非空最终文本
 // 合成为 say(chat)。空文本说明这一轮没有任何决策——既没有工具调用，也没有可
-// 转述的话，返回错误由调用方回落旧路径；silent 只能来自显式的 router_silent 工具。
+// 转述的话，返回错误由调用方回落旧路径；silent 只能来自显式的 router_stay_silent 工具。
 func synthesizeActions(actions []RouterAction, finalText string) ([]RouterAction, bool, error) {
 	if len(actions) > 0 {
 		return actions, false, nil

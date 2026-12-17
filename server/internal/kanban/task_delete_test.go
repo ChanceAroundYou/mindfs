@@ -124,7 +124,10 @@ func TestServiceDeleteTaskClosesRouterLane(t *testing.T) {
 	svc, root := newTestService(t, nil)
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeShadow})
 
-	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "别让排队的跑"})
+	// Input 留空 = 不派发留言。带 Input 时内置 Runflow 异步派发会把任务标成
+	// StatusRunning，和下面的 DeleteTask 抢时序（HEAD 上 7/10 概率报「任务正在执行中」）。
+	// 本用例钉的是删卡关 lane，lane 状态在下面手工摆，不需要真实留言。
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

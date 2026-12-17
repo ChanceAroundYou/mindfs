@@ -195,7 +195,7 @@ func TestInspectRunScopesToNode(t *testing.T) {
 		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
 	}
 	env := nodeAdminToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_inspect_run")
+	tool := toolByName(t, env, "router_inspect_runflow")
 	raw, err := tool.Handler(ctx, json.RawMessage(`{"node_id":"execute"}`))
 	if err != nil {
 		t.Fatalf("handler: %v", err)

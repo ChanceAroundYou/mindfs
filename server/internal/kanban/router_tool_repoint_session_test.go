@@ -17,12 +17,12 @@ func TestRouterRepointSessionToolRecordsAction(t *testing.T) {
 	tools := env.tools()
 	var tool *RouterToolSpec
 	for i := range tools {
-		if tools[i].Name == "router_repoint_session" {
+		if tools[i].Name == "router_repoint_node_session" {
 			tool = &tools[i]
 		}
 	}
 	if tool == nil {
-		t.Fatal("router_repoint_session is not registered")
+		t.Fatal("router_repoint_node_session is not registered")
 	}
 	if tool.Class != RouterToolWrite {
 		t.Fatalf("tool class = %q, want write", tool.Class)

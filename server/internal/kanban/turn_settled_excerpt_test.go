@@ -7,7 +7,7 @@ import (
 )
 
 // 超出结算上限时只在末尾截断（不再挖掉中段、插「中间省略 N 字」），
-// 并明确置 excerpt_truncated，Router 可据此用 router_read_session 读全文。
+// 并明确置 excerpt_truncated，Router 可据此用 router_read_node_session 读全文。
 func TestTurnSettledExcerptTruncatesAtEndWhenOverLimit(t *testing.T) {
 	ctx := context.Background()
 	f := newTurnSettledFixture(t, "task-excerpt-head-tail", "sess-head-tail")

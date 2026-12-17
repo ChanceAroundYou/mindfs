@@ -16,7 +16,9 @@ import (
 // collect-then-apply 约定。
 func (e *routerToolEnv) completeTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_complete_task",
+		Name:   "router_complete_task",
+		Object: RouterToolTask,
+		Action: "complete_task",
 		Description: "宣告这一轮任务已经做完。只有在你按完成契约逐条核对、确认证据都成立时才用；" +
 			"summary 写给用户看，说明实际完成了什么。",
 		Class: RouterToolWrite,

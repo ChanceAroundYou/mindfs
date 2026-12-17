@@ -19,7 +19,7 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_say", args: map[string]any{"body": "结论：两个节点都跑完了，只差最后一步合并。"}},
+		{tool: "router_message_user", args: map[string]any{"body": "结论：两个节点都跑完了，只差最后一步合并。"}},
 		// 白名单外：运行期事件回合不允许它，于是整轮校验失败 —— 这正是要保留文本的场景。
 		{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
 	}
@@ -115,4 +115,3 @@ func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {
 		t.Fatalf("notice body = %q", notice.Body)
 	}
 }
-

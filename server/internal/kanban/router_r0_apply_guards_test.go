@@ -29,7 +29,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 		cause  error
 	}{
 		{"paused_before_delivery", "router_deliver_to_active_run", StatusPaused, ErrTaskPaused},
-		{"completed_before_say", "router_say", StatusSuccess, ErrTaskClosed},
+		{"completed_before_say", "router_message_user", StatusSuccess, ErrTaskClosed},
 		{"human_gate_blocks_message_agent", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -203,8 +203,8 @@ func TestRouterCompletionBetweenAppliedRepliesKeepsFirstEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_say", args: map[string]any{"body": "第一条"}},
-		{tool: "router_say", args: map[string]any{"body": "第二条"}},
+		{tool: "router_message_user", args: map[string]any{"body": "第一条"}},
+		{tool: "router_message_user", args: map[string]any{"body": "第二条"}},
 	}
 	var completeErr error
 	f.svc.SetActivityBroadcaster(completeAfterReply{

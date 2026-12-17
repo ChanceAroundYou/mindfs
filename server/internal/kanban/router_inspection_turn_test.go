@@ -26,7 +26,7 @@ func TestCoordinatorInspectionEventWithoutOriginCanSay(t *testing.T) {
 			f := newCoordinateFixture(t, RouterModeCoordinate)
 			f.stopLoop(t)
 			f.agent.calls = []scriptedRouterCall{{
-				tool: "router_say",
+				tool: "router_message_user",
 				args: map[string]any{"body": "这一轮停了，我再试一次。"},
 			}}
 			turnID := "inspect-" + string(kind)

@@ -52,26 +52,49 @@ func latestNodeRunOf(nodes []NodeRun, nodeID string) (NodeRun, bool) {
 	return latest, found
 }
 
-// router_inspect_run 的只读实现。独立成文件是为了守住 500 行硬线：工具定义与
-// 守卫校验在 router_tools.go，这里只放「读一个 Run 的节点证据」。
+// router_inspect_runflow 是 Runflow 的唯一只读工具：view=evidence 看节点终态与
+// 输出摘要，view=graph 看 revision、图结构与冻结状态（构造 edit_runflow 前先看
+// 这里）。实现分在两个文件：evidence 在下方，graph 在 router_tools_inspect_graph.go。
 
-func (e *routerToolEnv) inspectRunTool() RouterToolSpec {
+func (e *routerToolEnv) inspectRunflowTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_inspect_run",
-		Description: "只读：查看最近一次 WorkflowRun 的节点终态与输出摘要。不修改任何状态。" +
-			"带 node_id 时只返回该节点的详情（最近一次 attempt 的产出），不重复整份节点清单，也不读转录。",
-		Class: RouterToolRead,
+		Name:        "router_inspect_runflow",
+		Object:      RouterToolRunflow,
+		Action:      "inspect_runflow",
+		Description: "只读：查看本轮 Runflow。view=evidence（默认）返回节点终态与输出摘要，带 node_id 时只返回该节点详情；view=graph 返回 revision、顶层与 loop 内部节点、边以及冻结状态（node_id/parent_id 取局部，include_prompt 带 prompt 摘要）。不修改任何状态。",
+		Class:       RouterToolRead,
 		InputSchema: objectSchema(map[string]any{
-			"run_id":  map[string]any{"type": "string", "description": "可选；必须是 brief.latest_run.id"},
-			"node_id": map[string]any{"type": "string", "description": "可选；只看这一个节点"},
+			"view": map[string]any{"type": "string", "enum": []string{"evidence", "graph"}, "description": "默认 evidence"},
+			"run_id": map[string]any{
+				"type": "string", "description": "evidence 可选；必须是 brief.latest_run.id（事件回合是事件指向的 Run）",
+			},
+			"node_id": map[string]any{
+				"type": "string", "description": "可选；evidence 只看这个节点的产出，graph 只看这个节点（顶层或 loop 内部）",
+			},
+			"parent_id":      map[string]any{"type": "string", "description": "graph 可选；只看这个 loop 的内部图"},
+			"include_prompt": map[string]any{"type": "boolean", "description": "graph 可选；是否返回 prompt 摘要（节点详情时取全文）"},
 		}, nil),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				RunID  string `json:"run_id"`
-				NodeID string `json:"node_id"`
+				View          string `json:"view"`
+				RunID         string `json:"run_id"`
+				NodeID        string `json:"node_id"`
+				ParentID      string `json:"parent_id"`
+				IncludePrompt bool   `json:"include_prompt"`
 			}
 			_ = json.Unmarshal(raw, &args)
-			return e.inspectRun(ctx, strings.TrimSpace(args.RunID), strings.TrimSpace(args.NodeID))
+			view := strings.TrimSpace(args.View)
+			if view == "" {
+				view = "evidence"
+			}
+			switch view {
+			case "evidence":
+				return e.inspectRun(ctx, strings.TrimSpace(args.RunID), strings.TrimSpace(args.NodeID))
+			case "graph":
+				return e.inspectRunGraph(ctx, strings.TrimSpace(args.NodeID), strings.TrimSpace(args.ParentID), args.IncludePrompt)
+			default:
+				return "", fmt.Errorf("view must be evidence or graph, got %q", view)
+			}
 		},
 	}
 }

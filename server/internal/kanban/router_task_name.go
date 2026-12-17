@@ -61,7 +61,9 @@ func normalizeRouterTaskName(name string) string {
 
 func (e *routerToolEnv) renameTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_rename_task",
+		Name:   "router_rename_task",
+		Object: RouterToolTask,
+		Action: "rename_task",
 		Description: "任务还没有名字时，把任务的首条用户留言概括成任务名（不超过 10 个显示单位：中文按字，连续英文/数字算 1 个）。" +
 			"这是元数据动作，不代替执行；已有名字的任务与后续留言不要调用，用户起过的名字不会被覆盖。",
 		Class: RouterToolWrite,

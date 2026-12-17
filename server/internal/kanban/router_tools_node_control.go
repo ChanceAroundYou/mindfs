@@ -18,10 +18,12 @@ import (
 // 节点停下来就只能把它判死」。
 func (e *routerToolEnv) interruptNodeTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_interrupt_node",
+		Name:   "router_interrupt_node",
+		Object: RouterToolNode,
+		Action: "interrupt_node",
 		Description: "打断一个正在运行的节点的当前回合：节点仍是 running，进程与 worktree 都不收掉。" +
 			"用于「这一回合方向不对，先停手再决定」。要连进程一起收掉、让下游按跳过收敛，用 router_cancel_node。" +
-			"打断后 SDK 可能报错也可能什么都不返回，那一行随后可能落 unknown —— 那时用 router_read_session 读它、再用 router_set_node_status 定论。",
+			"打断后 SDK 可能报错也可能什么都不返回，那一行随后可能落 unknown —— 那时用 router_read_node_session 读它、再用 router_set_node_status 定论。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "目标节点的图内 ID；必须是一个正在运行的节点"},
@@ -59,7 +61,9 @@ func (e *routerToolEnv) interruptNodeTool(obs *SupervisionObservation) RouterToo
 // sendToNodeTool 把 Router 自己写的话送进某个在跑节点的会话。
 func (e *routerToolEnv) sendToNodeTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_send_to_node",
+		Name:   "router_send_to_node",
+		Object: RouterToolNode,
+		Action: "send_to_node",
 		Description: "把你自己要说的话送进一个正在运行的节点的会话（不经过用户留言）。" +
 			"router_deliver_to_active_run 投递的是**来源用户留言**的正文，只能转述、不能替你说话；本工具送的是这里写的 body。" +
 			"会话在跑就直接推进去，推不进去排队等节点收尾。要回一个停在等你答复的节点，用 router_answer_waiting_node。",

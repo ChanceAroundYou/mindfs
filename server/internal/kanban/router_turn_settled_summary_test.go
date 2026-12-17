@@ -26,7 +26,7 @@ func turnSettledEventPayload(t *testing.T, turnID string, toolCalls int) string 
 // consumeTurnSettled 让 Router 消费一条 turn_settled 事件并等它落到终态。
 func consumeTurnSettled(t *testing.T, f *coordinateFixture, turnID string, toolCalls int, sayBody string) RouterEvent {
 	t.Helper()
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
 		"body": sayBody, "purpose": "progress",
 	}}}
 	ev := f.addEvent(t, RouterEvent{

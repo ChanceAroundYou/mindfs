@@ -88,7 +88,7 @@ func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{
 		calls: []scriptedRouterCall{{
-			tool: "router_say",
+			tool: "router_message_user",
 			args: map[string]any{"body": "超时前已经决定的回复"},
 		}},
 		cause: wrappedDeadline(),
@@ -157,7 +157,7 @@ func TestRouterRouteNonTimeoutSalvageKeepsActionsWithoutTimeoutNotice(t *testing
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{
 		calls: []scriptedRouterCall{{
-			tool: "router_say",
+			tool: "router_message_user",
 			args: map[string]any{"body": "崩溃前已经决定的回复"},
 		}},
 		cause: errors.New("router cli crashed"),

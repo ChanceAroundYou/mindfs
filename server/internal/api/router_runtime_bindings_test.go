@@ -16,7 +16,7 @@ import (
 // 线上症状（2026-11-19 04:16–04:48，task_2ea72d70e560f8e3）：三轮的 seq
 // 依次是 0；1,2；3,4,5，本轮 collector 始终为空，于是决策只剩一条由最终
 // 文本合成的 say「（已转交，无其他动作。）」，deliver 从未被校验也从未应用；
-// 同一原因让 router_inspect_run 读到第一轮那个还没有 Run 的 brief，恒报
+// 同一原因让 router_inspect_runflow 读到第一轮那个还没有 Run 的 brief，恒报
 // "no workflow run for this task"。
 //
 // 这条用例钉住抽象层的不变量，不依赖真实 CLI：同一份工具句柄在下一轮被
@@ -26,7 +26,7 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 	bindings := newRouterToolBindings()
 
 	turn1 := []kanban.RouterToolSpec{{
-		Name:        "router_say",
+		Name:        "router_message_user",
 		Description: "第一轮",
 		Class:       kanban.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
@@ -36,7 +36,7 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 	bindings.Set(turn1)
 	// 第一轮注册给 CLI 的就是这批句柄；之后 pool 复用会话不会再注册。
 	registered := bindings.Specs()
-	if len(registered) != 1 || registered[0].Name != "router_say" {
+	if len(registered) != 1 || registered[0].Name != "router_message_user" {
 		t.Fatalf("registered specs = %#v, want the first turn's tool", registered)
 	}
 	got, err := registered[0].Handler(ctx, json.RawMessage(`{}`))
@@ -46,7 +46,7 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 
 	// 第二轮的 env 换了：复用同一份句柄必须落到第二轮 handler。
 	turn2 := []kanban.RouterToolSpec{{
-		Name:        "router_say",
+		Name:        "router_message_user",
 		Description: "第二轮",
 		Class:       kanban.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
@@ -58,7 +58,7 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 		t.Fatalf("stale tool handle wrote to turn 1: got %q err=%v, want turn-2", got, err)
 	}
 	// 复用注册的表不能让第二轮的新工具消失/换序。
-	if specs := bindings.Specs(); len(specs) != 1 || specs[0].Name != "router_say" {
+	if specs := bindings.Specs(); len(specs) != 1 || specs[0].Name != "router_message_user" {
 		t.Fatalf("specs after turn 2 = %#v", specs)
 	}
 }
@@ -68,7 +68,7 @@ func TestRouterToolBindingsFollowCurrentTurn(t *testing.T) {
 func TestRouterToolBindingsRejectUnknownTool(t *testing.T) {
 	bindings := newRouterToolBindings()
 	bindings.Set([]kanban.RouterToolSpec{{
-		Name:  "router_say",
+		Name:  "router_message_user",
 		Class: kanban.RouterToolWrite,
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "ok", nil
@@ -83,7 +83,7 @@ func TestRouterToolBindingsRejectUnknownTool(t *testing.T) {
 		},
 	}})
 	if _, err := registered[0].Handler(context.Background(), json.RawMessage(`{}`)); err == nil {
-		t.Fatal("registered router_say silently ran a different turn's tool set")
+		t.Fatal("registered router_message_user silently ran a different turn's tool set")
 	}
 	if specs := bindings.Specs(); len(specs) != 1 || specs[0].Name != "router_deliver_to_active_run" {
 		t.Fatalf("specs after replacing the tool set = %#v", specs)
@@ -103,7 +103,7 @@ func TestRouterToolHandlesRebindAfterBindingsDrop(t *testing.T) {
 	s := &AppContext{}
 	const rootID, taskID = "root", "task"
 	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
-		Name: "router_say",
+		Name: "router_message_user",
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-1", nil
 		},
@@ -117,7 +117,7 @@ func TestRouterToolHandlesRebindAfterBindingsDrop(t *testing.T) {
 	}
 
 	s.routerToolBindings(rootID, taskID).Set([]kanban.RouterToolSpec{{
-		Name: "router_say",
+		Name: "router_message_user",
 		Handler: func(context.Context, json.RawMessage) (string, error) {
 			return "turn-2", nil
 		},

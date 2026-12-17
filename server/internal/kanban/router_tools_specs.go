@@ -12,9 +12,9 @@ type routerToolEnv struct {
 	store     *TaskStore
 	brief     *SituationBrief
 	collector *routerTurnCollector
-	// transcripts 是 router_read_session 的读端口；nil 时该工具显式报错。
+	// transcripts 是 router_read_node_session 的读端口；nil 时该工具显式报错。
 	transcripts RouterTranscriptReader
-	// toolReplay 给 router_read_session 的进度视图提供已完成工具调用；
+	// toolReplay 给 router_read_node_session 的进度视图提供已完成工具调用；
 	// nil 时只报输出水位，不把「读不到工具」伪装成「没有工具」。
 	toolReplay RouterToolCallReplayReader
 	// worktreeFinisher 是收尾端口；nil 时 finish_worktree 显式报错。
@@ -23,79 +23,62 @@ type routerToolEnv struct {
 	sessionMaintainer ActivitySessionMaintainer
 	// sessionRepointer 是 Router 会话改目录端口；nil 时 repoint_session 显式报错。
 	sessionRepointer ActivitySessionRepointer
+	// workflows 是控制面 Workflow 目录；nil 时 inspect_workflow / edit_workflow 显式报错。
+	workflows *WorkflowStore
 }
 
+// tools 是 Router 的唯一工具注册表。每个构造器显式声明自己的 Name / Object /
+// Action（派发用的 RouterActionKind，只读工具用语义动词）；不存在旧名 alias，
+// 旧名称一律解析不到（G-WTM canonical surface）。
 func (e *routerToolEnv) tools() []RouterToolSpec {
 	tools := []RouterToolSpec{
-		e.inspectRunTool(),
-		e.inspectRunGraphTool(),
-		e.readSessionTool(),
-		e.sayTool(),
-		e.renameTaskTool(),
+		// workflow（静态定义，控制面）
+		e.inspectWorkflowTool(),
+		e.saveWorkflowTool(),
+		e.requestSaveWorkflowTool(),
+		// runflow（一次运行的可变快照）
+		e.inspectRunflowTool(),
 		e.runWorkflowTool(),
-		e.messageAgentTool(),
-		e.askUserTool(),
-		e.silentTool(),
-		e.deliverTool(),
-		e.sendToNodeTool(),
-		e.answerTool(),
+		e.routerPatchRunTool(),
+		// task
+		e.renameTaskTool(),
 		e.completeTaskTool(),
 		e.recordAcceptanceTool(),
+		e.messageAgentTool(),
+		e.finishWorktreeTool(),
+		e.sessionMaintenanceTool(),
+		e.pauseTaskTool(),
+		e.resumeTaskTool(),
+		// node
+		e.readSessionTool(),
+		e.sendToNodeTool(),
+		e.answerTool(),
+		e.deliverTool(),
 		e.setNodeModelTool(),
 		e.setNodeSessionTool(),
 		e.skipNodeTool(),
-		e.routerPatchRunTool(),
-		e.finishWorktreeTool(),
-		e.sessionMaintenanceTool(),
 		e.repointSessionTool(),
-		e.saveWorkflowTool(),
-		e.requestSaveWorkflowTool(),
+		// user
+		e.sayTool(),
+		e.askUserTool(),
+		e.silentTool(),
 		e.createApprovalTool(),
-		// 执行层暂停/恢复不依赖 supervision 开关：事实看 Execution 快照，
-		// 合法性由 Service.Pause/Resume 的状态机兜底。
-		e.pauseTaskTool(),
-		e.resumeTaskTool(),
 	}
 	// 监管工具只要实例开着监管就出现，与本轮有没有观测块无关（S1/S2）。
 	return withRouterToolMetadata(append(tools, e.supervisionTools()...))
 }
 
 func withRouterToolMetadata(tools []RouterToolSpec) []RouterToolSpec {
-	result := make([]RouterToolSpec, 0, len(tools)+8)
 	for i := range tools {
-		legacyName := tools[i].Name
-		canonicalName := canonicalRouterToolName(legacyName)
-		tools[i].Name = canonicalName
 		tools[i].Mutability = RouterToolMutability(tools[i].Class)
-		tools[i].Object = routerToolObject(canonicalName)
-		tools[i].Action = strings.TrimPrefix(canonicalName, "router_")
 		tools[i].RequiresSupervision = tools[i].Mutability == RouterToolMutable && tools[i].Object == RouterToolNode
-		tools[i].Destructive = isDestructiveRouterTool(canonicalName)
-		result = append(result, tools[i])
-		if canonicalName != legacyName {
-			alias := tools[i]
-			alias.Name = legacyName
-			result = append(result, alias)
-		}
 	}
-	return result
+	return tools
 }
 
-func canonicalRouterToolName(name string) string {
-	aliases := map[string]string{
-		"router_run_workflow":      "router_start_workflow",
-		"router_resume_run":        "router_resume_workflow",
-		"router_patch_run":         "router_patch_workflow",
-		"router_inspect_run":       "router_inspect_workflow",
-		"router_inspect_run_graph": "router_inspect_workflow_graph",
-		"router_read_session":      "router_read_node_session",
-		"router_say":               "router_message_user",
-		"router_silent":            "router_stay_silent",
-	}
-	if canonical, ok := aliases[name]; ok {
-		return canonical
-	}
-	return name
+var routerToolObjects = map[RouterToolObject]bool{
+	RouterToolTask: true, RouterToolWorkflow: true, RouterToolRunflow: true,
+	RouterToolNode: true, RouterToolUser: true,
 }
 
 func validateRouterToolMetadata(tool RouterToolSpec) error {
@@ -104,6 +87,9 @@ func validateRouterToolMetadata(tool RouterToolSpec) error {
 	}
 	if tool.Object == "" || tool.Mutability == "" || tool.Action == "" {
 		return fmt.Errorf("missing object, mutability, or action metadata")
+	}
+	if !routerToolObjects[tool.Object] {
+		return fmt.Errorf("tool %s has unknown object %q", tool.Name, tool.Object)
 	}
 	if tool.Destructive && tool.Mutability != RouterToolMutable {
 		return fmt.Errorf("destructive tool must be mutable")
@@ -114,28 +100,11 @@ func validateRouterToolMetadata(tool RouterToolSpec) error {
 	return nil
 }
 
-func isDestructiveRouterTool(name string) bool {
-	return strings.Contains(name, "cancel") || strings.Contains(name, "teardown")
-}
-
-func routerToolObject(name string) RouterToolObject {
-	switch {
-	case strings.Contains(name, "task"):
-		return RouterToolTask
-	case strings.Contains(name, "worktree"):
-		return RouterToolWorktree
-	case strings.Contains(name, "node"), strings.Contains(name, "session"):
-		return RouterToolNode
-	case strings.Contains(name, "user"), strings.Contains(name, "approval"), name == "router_say", name == "router_silent":
-		return RouterToolUser
-	default:
-		return RouterToolWorkflow
-	}
-}
-
 func (e *routerToolEnv) sayTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_say",
+		Name:        "router_message_user",
+		Object:      RouterToolUser,
+		Action:      string(RouterActionSay),
 		Description: "向用户回复一句话（不执行任务）。purpose=chat 是正常对话，progress 是进度说明，summary 是 Run 成功结算这一轮的结果总结（同时写入任务结果摘要）。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -174,8 +143,10 @@ func (e *routerToolEnv) sayTool() RouterToolSpec {
 
 func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_run_workflow",
-		Description: "为任务启动一次 workflow 执行。workflow_id 必须来自 brief.workflows；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）。两者只能二选一。有活动执行时禁止调用。",
+		Name:        "router_start_runflow",
+		Object:      RouterToolRunflow,
+		Action:      string(RouterActionRunWorkflow),
+		Description: "为任务启动一次 workflow 执行（新建一个 Runflow）。workflow_id 必须来自 brief.workflows；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）。两者只能二选一。有活动执行时禁止调用。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"workflow_id": map[string]any{"type": "string", "minLength": 1},
@@ -230,7 +201,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				return e.record(action)
 			}
 			if workflowID == "" {
-				return "", errors.New("run_workflow requires workflow_id, version_id or graph")
+				return "", errors.New("start_runflow requires workflow_id, version_id or graph")
 			}
 			// 运行期事件回合的 brief 不带 workflow 目录（T8 有意置空：事件回合本来
 			// 就禁止开新执行）。这里不再按目录拒绝，否则模型看到的是「没有这个
@@ -245,15 +216,20 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 
 func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_save_workflow",
-		Description: "把一张 workflow 固化进目录。项目级新条目直接生效；全局条目或修改已有条目会先落一张待批准卡，" +
-			"由用户在任务详情里批准后生效。graph 与 base_workflow_id 二选一（后者从既有条目派生一份副本，不改来源条目）。",
+		Name:   "router_edit_workflow",
+		Object: RouterToolWorkflow,
+		Action: string(RouterActionSaveWorkflow),
+		Description: "编辑 workflow 静态定义：原地保存必须带 base_revision（inspect_workflow 返回的 revision，CAS——目录被改过就报错，重新 inspect 再来）；" +
+			"graph 与 base_workflow_id 二选一（后者从既有条目派生一份新条目副本，不改来源条目）。新条目直接生效。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"workflow_id": map[string]any{"type": "string", "minLength": 1, "description": "目录里的条目 id（小写短横线）"},
 			"name":        map[string]any{"type": "string", "description": "展示名"},
 			"scope":       map[string]any{"type": "string", "enum": []string{WorkflowScopeProject, WorkflowScopeGlobal}},
-			"graph":       map[string]any{"type": "object", "description": "要固化的图（与 base_workflow_id 二选一）。agent 节点的 params.agent 可省略（默认 claude）。可给 defaults.model 设整张图的默认模型（节点 params.model 优先）"},
+			"graph":       map[string]any{"type": "object", "description": "要保存的图（与 base_workflow_id 二选一）。agent 节点的 params.agent 可省略（默认 claude）。可给 defaults.model 设整张图的默认模型（节点 params.model 优先）"},
+			"base_revision": map[string]any{
+				"type": "string", "description": "原地保存的 CAS 令牌：inspect_workflow 返回的 revision；给了它就按这一版原地覆盖",
+			},
 			"base_workflow_id": map[string]any{
 				"type": "string", "description": "从目录里这一版派生（复制它的图；可再用 graph 覆盖）",
 			},
@@ -265,6 +241,7 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 				Name           string              `json:"name"`
 				Scope          string              `json:"scope"`
 				Graph          *WorkflowDefinition `json:"graph"`
+				BaseRevision   string              `json:"base_revision"`
 				BaseWorkflowID string              `json:"base_workflow_id"`
 				Reason         string              `json:"reason"`
 			}
@@ -280,7 +257,11 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 				return "", errors.New("give either graph or base_workflow_id, not both")
 			}
 			if args.Graph == nil && baseID == "" {
-				return "", errors.New("save_workflow requires graph or base_workflow_id")
+				return "", errors.New("edit_workflow requires graph or base_workflow_id")
+			}
+			baseRevision := strings.TrimSpace(args.BaseRevision)
+			if baseRevision != "" && args.Graph == nil {
+				return "", errors.New("base_revision is an in-place save: give the full graph, not base_workflow_id")
 			}
 			scope := strings.TrimSpace(args.Scope)
 			switch scope {
@@ -299,6 +280,7 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 				WorkflowName: strings.TrimSpace(args.Name),
 				Scope:        scope,
 				DerivedFrom:  baseID,
+				BaseRevision: baseRevision,
 				Reason:       truncateRouterText(args.Reason, 500),
 			}
 			if args.Graph != nil {
@@ -316,6 +298,8 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 func (e *routerToolEnv) messageAgentTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_message_agent",
+		Object:      RouterToolTask,
+		Action:      string(RouterActionMessageAgent),
 		Description: "把任务交给任务主会话的普通 agent 回合（可读文件、改代码）。有活动执行时禁止调用。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
@@ -346,7 +330,9 @@ func (e *routerToolEnv) messageAgentTool() RouterToolSpec {
 func (e *routerToolEnv) askUserTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_ask_user",
-		Description: "两种用法，别混：①发新提问卡——信息不足或有风险时向用户提问（可与一个 router_say 同轮，结论先说提问在后），question/options 是问题与选项；②关掉开着的卡——本轮 brief.pending_question 非空、且你能替用户拍板（有依据的执行细节）时，给 answers（q_0/q_1… → 答案，取自 pending_question.options 里的选项原文）并在同轮继续执行/监管动作，系统以 answered_by=router 关卡并落绑定留言。两用法都带则拒绝。发卡仍不能与执行/监管动作同轮（提问与开工混在一轮用户会误判），关卡可以。worker 收尾的备选先判断能否代答：有依据的执行细节能判断的先直接回答，只有缺少依据或命中用户偏好/不可逆/额度权限类边界时才整理成 2–4 个具体 options 转成提问。",
+		Object:      RouterToolUser,
+		Action:      string(RouterActionAskUser),
+		Description: "两种用法，别混：①发新提问卡——信息不足或有风险时向用户提问（结论先说、提问在后），question/options 是问题与选项；②关掉开着的卡——本轮 brief.pending_question 非空、且你能替用户拍板（有依据的执行细节）时，给 answers（q_0/q_1… → 答案，取自 pending_question.options 里的选项原文）并在同轮继续执行/监管动作，系统以 answered_by=router 关卡并落绑定留言。worker 收尾的备选先判断能否代答：有依据的执行细节能判断的先直接回答，只有缺少依据或命中用户偏好/不可逆/额度权限类边界时才整理成 2–4 个具体 options 转成提问。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"question": map[string]any{"type": "string", "minLength": 1},
@@ -396,8 +382,10 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 
 func (e *routerToolEnv) silentTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:        "router_silent",
-		Description: "确实无需回复时使用。必须单独使用；reason 会落库供审计。",
+		Name:        "router_stay_silent",
+		Object:      RouterToolUser,
+		Action:      string(RouterActionSilent),
+		Description: "确实无需回复时使用。reason 会落库供审计。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string"},
@@ -419,6 +407,8 @@ func (e *routerToolEnv) silentTool() RouterToolSpec {
 func (e *routerToolEnv) deliverTool() RouterToolSpec {
 	return RouterToolSpec{
 		Name:        "router_deliver_to_active_run",
+		Object:      RouterToolNode,
+		Action:      string(RouterActionDeliver),
 		Description: "把用户留言转交给活动 Agent 节点；由运行层在该节点回合结束后按 FIFO 投递。多个节点同时活动时必须用 node_id 指定一个目标，或 broadcast=true 显式广播；不写目标只兼容恰好一个活动节点的情形。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{

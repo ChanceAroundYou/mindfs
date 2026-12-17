@@ -259,7 +259,7 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range plain.tools() {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"router_retry_node", "router_resume_run",
+	for _, want := range []string{"router_retry_node", "router_resume_runflow",
 		"router_notify_user", "router_escalate"} {
 		if !names[want] {
 			t.Fatalf("turn without observation is missing %s; tools = %v", want, names)
@@ -281,7 +281,7 @@ func TestSupervisionToolsExposeStableNamesEveryTurn(t *testing.T) {
 	for _, tool := range off.tools() {
 		offNames[tool.Name] = true
 	}
-	for _, want := range []string{"router_retry_node", "router_resume_run",
+	for _, want := range []string{"router_retry_node", "router_resume_runflow",
 		"router_notify_user", "router_escalate"} {
 		if !offNames[want] {
 			t.Fatalf("off mode is missing %s; tools = %v", want, offNames)

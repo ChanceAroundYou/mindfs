@@ -37,7 +37,7 @@ type RouterTranscriptBlock struct {
 }
 
 // RouterTranscriptReader 按 root + session key 读一个会话的全部块。
-// 由 api 层用 session.Manager 实现；nil 时 router_read_session 显式报错。
+// 由 api 层用 session.Manager 实现；nil 时 router_read_node_session 显式报错。
 type RouterTranscriptReader interface {
 	ReadSessionBlocks(ctx context.Context, rootID, sessionKey string) ([]RouterTranscriptBlock, error)
 }
@@ -94,7 +94,9 @@ func (s *Service) routerTranscriptReader() RouterTranscriptReader {
 
 func (e *routerToolEnv) readSessionTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name: "router_read_session",
+		Name:   "router_read_node_session",
+		Object: RouterToolNode,
+		Action: "read_node_session",
 		Description: "只读：读本任务某个会话的文本。默认只给最后一段文本，用 offset 往前翻" +
 			"（offset=1 是倒数第二段），limit 最多 5 段。单块超过 8000 字节会在末尾截断并返回" +
 			" next_char_offset 与 truncated=true；续读同一块用同一 offset + char_offset=next_char_offset" +

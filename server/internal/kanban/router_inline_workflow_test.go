@@ -47,7 +47,7 @@ func latestDecision(t *testing.T, f *routeFixture) *RouterDecision {
 
 func TestRouterRouteRunsInlineGraph(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_run_workflow", args: inlineGraphArgs()}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_start_runflow", args: inlineGraphArgs()}}
 	ctx := context.Background()
 	versionsBefore, err := f.workflows.ListVersions(ctx)
 	if err != nil {
@@ -110,7 +110,7 @@ func TestRouterInlineGraphRejectsMixedSources(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	args := inlineGraphArgs()
 	args["workflow_id"] = "workflow-feature"
-	f.agent.calls = []scriptedRouterCall{{tool: "router_run_workflow", args: args}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_start_runflow", args: args}}
 	ctx := context.Background()
 
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "跑一个流程", CommentWorkflowChoiceEmpty, nil); err != nil {
@@ -136,7 +136,7 @@ func TestRouterInlineGraphRejectsOversizedAndInvalidGraphs(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
 	env := &routerToolEnv{store: f.store, brief: briefFor(t, f.store, "task-1"), collector: newRouterTurnCollector(RouterConfig{}.Normalized())}
-	tool := toolByName(t, env, "router_run_workflow")
+	tool := toolByName(t, env, "router_start_runflow")
 
 	chain := func(n int) map[string]any {
 		nodes := make([]any, 0, n)
@@ -172,7 +172,7 @@ func TestRouterInlineGraphRejectsOversizedAndInvalidGraphs(t *testing.T) {
 	}
 
 	// 走完整决策链路时，超限的图不能起 Run。
-	f.agent.calls = []scriptedRouterCall{{tool: "router_run_workflow", args: map[string]any{"reason": "x", "graph": chain(13)}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_start_runflow", args: map[string]any{"reason": "x", "graph": chain(13)}}}
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "节点太多", CommentWorkflowChoiceEmpty, nil); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

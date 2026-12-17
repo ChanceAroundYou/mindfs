@@ -8,8 +8,18 @@ import (
 
 func inspectRunGraphPayload(t *testing.T, env *routerToolEnv, raw string) map[string]any {
 	t.Helper()
-	tool := toolByName(t, env, "router_inspect_run_graph")
-	out, err := tool.Handler(context.Background(), json.RawMessage(raw))
+	tool := toolByName(t, env, "router_inspect_runflow")
+	// 合并后的工具默认 view=evidence；图视图必须显式带 view=graph。
+	var args map[string]any
+	if err := json.Unmarshal([]byte(raw), &args); err != nil {
+		t.Fatalf("args: %v", err)
+	}
+	args["view"] = "graph"
+	merged, err := json.Marshal(args)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	out, err := tool.Handler(context.Background(), merged)
 	if err != nil {
 		t.Fatalf("inspect: %v", err)
 	}

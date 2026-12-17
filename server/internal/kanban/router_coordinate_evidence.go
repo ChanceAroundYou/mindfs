@@ -10,7 +10,7 @@ import (
 )
 
 // validateRuntimeEventActions 是运行期白名单：只允许汇报类动作与监管写入。
-// 只读工具（如 router_inspect_run）不在 actions 里，保持可用。
+// 只读工具（如 router_inspect_runflow）不在 actions 里，保持可用。
 func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	for _, action := range actions {
 		if brief != nil && brief.Trigger.Kind == RouterTriggerWorkerRequest {

@@ -14,7 +14,7 @@ type staticRouterAgent struct{}
 
 func (staticRouterAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
 	for _, tool := range req.Tools {
-		if tool.Name != "router_say" {
+		if tool.Name != "router_message_user" {
 			continue
 		}
 		if _, err := tool.Handler(ctx, json.RawMessage(`{"body":"我先看一下","purpose":"chat"}`)); err != nil {

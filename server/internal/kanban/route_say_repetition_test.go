@@ -220,7 +220,7 @@ func TestRepeatedReportIgnoresTriggerKind(t *testing.T) {
 }
 
 // S5 的另一半：巡检零变化时模型该沉默。应用层原先会拒掉巡检回合的
-// `router_silent`（要求来源留言锚点），沉默被换成一条「动作被拒」的可见说明 ——
+// `router_stay_silent`（要求来源留言锚点），沉默被换成一条「动作被拒」的可见说明 ——
 // 比说出那句「没有变化」更吵。沉默没有副作用，必须放行。
 func TestInspectionSilentTurnIsAccepted(t *testing.T) {
 	ctx := context.Background()

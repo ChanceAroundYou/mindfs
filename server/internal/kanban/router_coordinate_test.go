@@ -208,7 +208,7 @@ func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "收到，我先梳理一下"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到，我先梳理一下"}}}
 
 	userAct, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "帮我改登录", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "CreateUserActivity")
@@ -424,7 +424,7 @@ func TestCoordinatorTurnBudgetExcludesSupervisionTurns(t *testing.T) {
 			TriggerKind: kind, TurnID: turnID, Status: RouterDecisionApplied,
 		}), "InsertDecision(%s)", turnID)
 	}
-	f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "重试预算已用尽，需要你确认下一步"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "重试预算已用尽，需要你确认下一步"}}}
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunFailed, RunID: "run-1", TurnID: "sup-budget-t3",
 		UserActivityID: "uact-sup-budget"})
 	if _, err := f.router.ConsumeRouterEvents(ctx, now); err != nil {
@@ -447,7 +447,7 @@ func TestCoordinatorChainDepthAndMissingOrigin(t *testing.T) {
 	t.Run("depth 3 processed", func(t *testing.T) {
 		f := newCoordinateFixture(t, RouterModeCoordinate)
 		f.stopLoop(t)
-		f.agent.calls = []scriptedRouterCall{{tool: "router_say", args: map[string]any{"body": "第三层汇报"}}}
+		f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "第三层汇报"}}}
 		f.addUserActivity(t, "uact-depth")
 		ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "depth-3", UserActivityID: "uact-depth", ChainDepth: 3})
 		if _, err := f.router.ConsumeRouterEvents(ctx, now); err != nil {

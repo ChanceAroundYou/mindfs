@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// router_inspect_run 是 Router 唯一的只读工具。设计（R1 spec §运行期事件）明确
+// router_inspect_runflow 是 Router 唯一的只读工具。设计（R1 spec §运行期事件）明确
 // 运行期事件回合「只允许 say / ask_user / silent / inspect_run」—— 只读工具不在
 // actions 里，不受动作白名单约束。
 //

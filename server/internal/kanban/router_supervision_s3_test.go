@@ -65,7 +65,7 @@ func TestSupervisionResumeRunWakesStalledRun(t *testing.T) {
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_run", args: map[string]any{"reason": "节点没有推进"}},
+		{tool: "router_resume_runflow", args: map[string]any{"reason": "节点没有推进"}},
 	}
 	ev := f.runStalledEvent(t, "resume-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -91,7 +91,7 @@ func TestSupervisionResumeRunAllowedWhileNodeReplying(t *testing.T) {
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_run", args: map[string]any{"reason": "看起来卡了"}},
+		{tool: "router_resume_runflow", args: map[string]any{"reason": "看起来卡了"}},
 	}
 	ev := f.runStalledEvent(t, "resume-busy-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -115,7 +115,7 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	f.addNodeRun(t, NodeRun{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: NodeRunRunning,
 		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_resume_run", args: map[string]any{"reason": "继续"}},
+		{tool: "router_resume_runflow", args: map[string]any{"reason": "继续"}},
 	}
 	ev := f.addEvent(t, RouterEvent{
 		Kind: RouterEventRunStalled, RunID: "run-1", TurnID: "resume-uncertain-turn",

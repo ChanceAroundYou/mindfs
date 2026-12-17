@@ -64,15 +64,15 @@ func callReadSession(t *testing.T, env *routerToolEnv, args map[string]any) (rea
 	t.Helper()
 	var spec *RouterToolSpec
 	for _, candidate := range env.tools() {
-		if candidate.Name == "router_read_session" {
+		if candidate.Name == "router_read_node_session" {
 			spec = &candidate
 		}
 	}
 	if spec == nil {
-		t.Fatal("router_read_session is not exposed")
+		t.Fatal("router_read_node_session is not exposed")
 	}
 	if spec.Class != RouterToolRead {
-		t.Fatalf("router_read_session class = %v, want read（读工具必须立即执行）", spec.Class)
+		t.Fatalf("router_read_node_session class = %v, want read（读工具必须立即执行）", spec.Class)
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {

@@ -16,7 +16,7 @@ func patchRunToolEnv(t *testing.T, store *TaskStore, taskID string) *routerToolE
 func TestRouterPatchRunToolRecordsWholeNodeUpdate(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-tool", "run-patch-tool", twoAgentGraph())
 	env := patchRunToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_patch_run")
+	tool := toolByName(t, env, "router_edit_runflow")
 	raw := json.RawMessage(`{"reason":"改验证提示","operations":[{"op":"update_fields","node_id":"verify","fields":{"prompt":"新的验证提示","model":"default"}}]}`)
 	if _, err := tool.Handler(context.Background(), raw); err != nil {
 		t.Fatalf("handler: %v", err)
@@ -48,14 +48,14 @@ func TestRouterPatchRunToolRecordsWholeNodeUpdate(t *testing.T) {
 	if got, _ := op.Node.Params["model"].(string); got != "default" {
 		t.Fatalf("model=%q want default", got)
 	}
-	}
+}
 
 func TestRouterPatchRunToolRejectsFrozenNode(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-frozen", "run-patch-frozen", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "session-frozen")
 	env := patchRunToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_patch_run")
+	tool := toolByName(t, env, "router_edit_runflow")
 	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"execute","fields":{"prompt":"太晚了"}}]}`)
 	_, err := tool.Handler(ctx, raw)
 	if err == nil || !strings.Contains(err.Error(), "frozen") {
@@ -69,7 +69,7 @@ func TestRouterPatchRunToolRejectsFrozenNode(t *testing.T) {
 func TestRouterPatchRunToolRejectsInvalidModel(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-model", "run-patch-model", twoAgentGraph())
 	env := patchRunToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_patch_run")
+	tool := toolByName(t, env, "router_edit_runflow")
 	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"verify","fields":{"harness":"claude","model":"definitely-not-a-model"}}]}`)
 	if _, err := tool.Handler(context.Background(), raw); err == nil {
 		t.Fatal("invalid model accepted")
@@ -83,7 +83,7 @@ func TestRouterPatchRunToolAllowsRuntimeEventTurn(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-event", "run-patch-event", twoAgentGraph())
 	env := patchRunToolEnv(t, store, run.TaskID)
 	env.brief.Event = &RouterBriefEvent{}
-	tool := toolByName(t, env, "router_patch_run")
+	tool := toolByName(t, env, "router_edit_runflow")
 	raw := json.RawMessage(`{"reason":"事件回合改图","operations":[{"op":"update_fields","node_id":"verify","fields":{"prompt":"事件回合"}}]}`)
 	if _, err := tool.Handler(context.Background(), raw); err != nil {
 		t.Fatalf("runtime-event turn must allow patch_run: %v", err)
@@ -100,7 +100,7 @@ func TestRouterPatchRunToolAllowsRuntimeEventTurn(t *testing.T) {
 func TestRouterPatchRunLoopInnerScope(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-loop-tool", "run-patch-loop-tool", loopPatchBase())
 	env := patchRunToolEnv(t, store, run.TaskID)
-	tool := toolByName(t, env, "router_patch_run")
+	tool := toolByName(t, env, "router_edit_runflow")
 	raw := json.RawMessage(`{"operations":[{"op":"update_fields","parent_id":"loop1","node_id":"ia","fields":{"prompt":"内部新提示"}}]}`)
 	if _, err := tool.Handler(context.Background(), raw); err != nil {
 		t.Fatalf("handler: %v", err)
