@@ -20,6 +20,7 @@ type runtimeRunner struct {
 	active    int
 	maxActive int
 	sessions  []string
+	execs     []WorkflowNodeExecution
 	outcomes  []WorkflowNodeResult
 	errs      []error
 	started   chan struct{}
@@ -48,6 +49,7 @@ func (r *runtimeRunner) RunWorkflowNode(ctx context.Context, exec WorkflowNodeEx
 		r.maxActive = r.active
 	}
 	r.sessions = append(r.sessions, exec.NodeRun.SessionKey)
+	r.execs = append(r.execs, exec)
 	block := r.blockCall >= 0 && i == r.blockCall
 	r.mu.Unlock()
 	defer func() {
@@ -82,6 +84,16 @@ func (r *runtimeRunner) sessionSnapshot() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.sessions...)
+}
+
+// promptOf 返回第 i 次节点执行看到的提示词（prepare 解析后的 exec.Prompt）。
+func (r *runtimeRunner) promptOf(i int) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i >= len(r.execs) {
+		return ""
+	}
+	return r.execs[i].Prompt
 }
 
 type runtimeCanceller struct {

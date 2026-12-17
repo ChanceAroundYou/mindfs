@@ -369,11 +369,6 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 	if task := f.task(t, "task-1"); task.Status != StatusRunning {
 		t.Fatalf("task status = %q, want running: a delayed event must not rewrite the task", task.Status)
 	}
-	select {
-	case <-f.direct.done:
-		t.Fatal("delayed runtime event started a direct agent turn")
-	default:
-	}
 	replies := visibleReplies(t, f, decision.ID)
 	if len(replies) != 1 || replies[0].ReplyToID != user || replies[0].RunID != "" {
 		t.Fatalf("reply = %#v, want exactly one report in the original message thread", replies)
@@ -406,11 +401,6 @@ func TestRecoveryPausedAndTerminalTaskStillReports(t *testing.T) {
 			}
 			if runs := f.runs(t); len(runs) != 0 {
 				t.Fatalf("runs = %d, want 0: a runtime report must not start execution", len(runs))
-			}
-			select {
-			case <-f.direct.done:
-				t.Fatalf("runtime report on a %s task started a direct agent turn", status)
-			default:
 			}
 		})
 	}

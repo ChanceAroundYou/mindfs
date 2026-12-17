@@ -110,11 +110,6 @@ func TestCoordinatorRuntimeEventActionWhitelist(t *testing.T) {
 			if runs := f.runs(t); len(runs) != 0 {
 				t.Fatalf("runtime action created runs: %d", len(runs))
 			}
-			select {
-			case <-f.direct.done:
-				t.Fatal("runtime action started a direct agent turn")
-			default:
-			}
 		})
 	}
 }

@@ -75,7 +75,7 @@ func readBroadcast(t *testing.T, conn *websocket.Conn, wantType string) WSRespon
 // 而 session.meta.updated 那个 handler 只写 sessionCacheRef 里**已存在**的条目。
 // 少这一条的症状就是「用户不在这个项目页时，看板建的会话在库里、在 API 返回里、
 // 就是不在对话列表里」（实测：llmux 任务 #5）。
-func TestEnsureDirectSessionBroadcastsSessionCreated(t *testing.T) {
+func TestWorkflowNodeSessionBroadcastsSessionCreated(t *testing.T) {
 	registry := fs.NewRegistry(filepath.Join(t.TempDir(), "registry.json"))
 	root, err := registry.Upsert(t.TempDir())
 	if err != nil {
@@ -93,12 +93,17 @@ func TestEnsureDirectSessionBroadcastsSessionCreated(t *testing.T) {
 	}
 	conn := dialHub(t, app.GetSessionStreamHub())
 
-	key, _, _, err := app.ensureDirectSession(context.Background(), detail.Task, "")
+	exec := kanban.WorkflowNodeExecution{
+		RootID: root.ID,
+		Task:   detail.Task,
+		Node:   kanban.BuiltinWorkflowDefinition().Nodes[0],
+	}
+	key, err := app.EnsureWorkflowNodeSession(context.Background(), exec)
 	if err != nil {
-		t.Fatalf("ensureDirectSession: %v", err)
+		t.Fatalf("EnsureWorkflowNodeSession: %v", err)
 	}
 	if strings.TrimSpace(key) == "" {
-		t.Fatal("ensureDirectSession returned an empty session key")
+		t.Fatal("EnsureWorkflowNodeSession returned an empty session key")
 	}
 
 	// 两条都要到：meta.updated 是既有契约（已缓存条目更新），created 是新增的那条。

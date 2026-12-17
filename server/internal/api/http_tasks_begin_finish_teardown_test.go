@@ -60,7 +60,8 @@ func TestBeginFinishRouteFallsBackToTheAgentWhenTheTeardownIsBlocked(t *testing.
 // 两条路都断：机械清场做不了，收尾回合也起不来（没有执行端口）→ 409 如实报错。
 func TestBeginFinishRouteReportsTheFailureWhenTheTurnCannotStart(t *testing.T) {
 	handler, svc, root, taskID := newBeginFinishHandler(t, "from worktree\n")
-	svc.SetDirectExecutor(nil)
+	// newBeginFinishHandler 已接了收尾 runner；显式拔掉执行端口才能模拟「两条路都断」。
+	svc.SetWorkflowNodeRunner(nil)
 	scratch := filepath.Join(root.RootPath, "scratch.txt")
 	if err := os.WriteFile(scratch, []byte("committed\n"), 0o644); err != nil {
 		t.Fatalf("seed scratch: %v", err)

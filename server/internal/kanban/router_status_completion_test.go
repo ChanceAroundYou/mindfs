@@ -9,7 +9,8 @@ import (
 // 行为：诊断快照要能回答「最近一小时有多少次收尾被证据门拦下」——它是自动补做
 // 是否真在发生的唯一现成计量，不该靠翻决策表。
 func TestRouterStatusCountsCompletionBlocks(t *testing.T) {
-	f, _ := directStalledFixture(t, RouterSupervisionOff)
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
 	now := time.Now().UTC()
 	insert := func(id string, kind RouterTriggerKind, at time.Time) {
 		t.Helper()

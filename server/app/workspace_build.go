@@ -195,8 +195,6 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 	services.Kanban.SetRunner(services)
 	// Workflow Agent 节点走独立端口（D2/D5），不得经 legacy StageRun 双写。
 	services.Kanban.SetWorkflowNodeRunner(services)
-	// 纯对话模式（workflow_choice=disabled）由 Router 直连会话执行。
-	services.Kanban.SetDirectExecutor(services)
 	services.Kanban.SetWorkflowCommentSender(services)
 	// 所有账户共用同一把物理工作树 writer gate（D15）；每账户一把等于没锁。
 	services.Kanban.SetWriterGate(m.shared.writerGate)

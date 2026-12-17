@@ -373,8 +373,6 @@ func routerEventRunStatus(kind RouterEventKind) string {
 		return "stalled"
 	case RouterEventStartupReconcile:
 		return "reconcile"
-	case RouterEventDirectStalled:
-		return "direct"
 	case RouterEventTurnSettled:
 		// 会话回合不属于任何 Run；用独立取值，避免上游把「没有 Run」读成失败。
 		return "turn"

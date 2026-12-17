@@ -416,9 +416,9 @@ func supervisionDecisionStats(ctx context.Context, db *sql.DB, now time.Time) (l
 	err := db.QueryRowContext(ctx, `
 SELECT SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), COUNT(*)
 FROM router_decisions
-WHERE trigger_kind IN (?, ?, ?, ?) AND created_at >= ?`,
+WHERE trigger_kind IN (?, ?, ?) AND created_at >= ?`,
 		hourCutoff,
-		string(RouterTriggerRunFailed), string(RouterTriggerRunStalled), string(RouterTriggerDirectStalled),
+		string(RouterTriggerRunFailed), string(RouterTriggerRunStalled),
 		string(RouterTriggerCompletionBlocked),
 		dayCutoff).Scan(&hour, &day)
 	if err != nil {

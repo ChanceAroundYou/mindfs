@@ -47,35 +47,12 @@ func (e *recordingWorkflowExecutor) waitExecuted(t *testing.T) {
 	}
 }
 
-type countingDirectExecutor struct {
-	mu    sync.Mutex
-	calls int
-}
-
-func (d *countingDirectExecutor) RunDirectActivity(context.Context, Task, string) (string, error) {
-	d.mu.Lock()
-	d.calls++
-	d.mu.Unlock()
-	return "direct reply", nil
-}
-
-func (d *countingDirectExecutor) RunDirectActivityWithAgent(ctx context.Context, task Task, body, agent string) (string, error) {
-	return d.RunDirectActivity(ctx, task, body)
-}
-
-func (d *countingDirectExecutor) count() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.calls
-}
-
 type builtinTurnFixture struct {
 	store     *TaskStore
 	workflows *WorkflowStore
 	svc       *ActivityService
 	task      Task
 	exec      *recordingWorkflowExecutor
-	direct    *countingDirectExecutor
 	root      fs.RootInfo
 }
 
@@ -93,9 +70,7 @@ func newBuiltinTurnFixture(t *testing.T, llm LLMClient) *builtinTurnFixture {
 	svc := NewActivityService(store, workflows, NewWorkflowRecommender(workflows, llm))
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	svc.SetWorkflowExecutor(exec)
-	direct := &countingDirectExecutor{}
-	svc.SetDirectExecutor(direct)
-	return &builtinTurnFixture{store: store, workflows: workflows, svc: svc, task: task, exec: exec, direct: direct, root: root}
+	return &builtinTurnFixture{store: store, workflows: workflows, svc: svc, task: task, exec: exec, root: root}
 }
 
 func (f *builtinTurnFixture) runflow(t *testing.T) *WorkflowRun {
@@ -111,9 +86,6 @@ func TestOrdinaryMessageChoiceDisabledCreatesBuiltInRunflow(t *testing.T) {
 	_, agentAct, err := f.svc.CreateUserActivity(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	if f.direct.count() != 0 {
-		t.Fatalf("direct executor invoked %d times, want 0 (built-in workflow must replace direct)", f.direct.count())
 	}
 	f.exec.waitExecuted(t)
 	run := f.runflow(t)
@@ -167,9 +139,6 @@ func TestEmptyCatalogFallsBackToBuiltInRunflow(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.exec.waitExecuted(t)
-	if f.direct.count() != 0 {
-		t.Fatalf("direct executor invoked %d times, want 0", f.direct.count())
-	}
 	run := f.runflow(t)
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)
@@ -187,9 +156,6 @@ func TestRecommendationFailureFallsBackToBuiltInRunflow(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.exec.waitExecuted(t)
-	if f.direct.count() != 0 {
-		t.Fatalf("direct executor invoked %d times, want 0", f.direct.count())
-	}
 	run := f.runflow(t)
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)
@@ -213,9 +179,6 @@ func TestRouteMessageAgentRunsBuiltInWorkflowWithBrief(t *testing.T) {
 		t.Fatalf("applyRouteMessageAgent: %v", err)
 	}
 	f.exec.waitExecuted(t)
-	if f.direct.count() != 0 {
-		t.Fatalf("direct executor invoked %d times, want 0", f.direct.count())
-	}
 	run := f.runflow(t)
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)
@@ -244,9 +207,6 @@ func TestBuiltInTurnFailsWhenExecutorNotConfigured(t *testing.T) {
 	_, agentAct, err := f.svc.CreateUserActivity(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	if f.direct.count() != 0 {
-		t.Fatalf("direct executor invoked %d times, want 0 (never fall back to direct)", f.direct.count())
 	}
 	if agentAct.Status != ActivityStatusFailed {
 		t.Fatalf("agent activity status = %q, want failed", agentAct.Status)

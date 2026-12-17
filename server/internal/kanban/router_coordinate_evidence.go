@@ -50,10 +50,6 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		case RouterActionFinishWorktree:
 			// 任务结算回合本身就是收尾时机，不需要监管观测块。
 			continue
-		case RouterActionSettleDirectReply:
-			// 结算卡住的直连回复看的是回复行本身的状态，不要求监管观测块 ——
-			// 直连任务的 completion_blocked 回合就没有那个块（没有 Run）。
-			continue
 		case RouterActionRepointSession:
 			// 运行期回合允许 router 自救 repoint；跨动作约束由 validateRouterActions 前置强制。
 			continue
@@ -76,7 +72,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			continue
 		case RouterActionRetryNode, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionRetryDirect, RouterActionInterruptNode, RouterActionSendToNode:
+			RouterActionInterruptNode, RouterActionSendToNode:
 			// 监管动作的可用性绑定在观测块上：没有观测就不该出现这个动作。
 			// interrupt_node / send_to_node 也在此列：run_stalled / turn_stalled /
 			// turn_interrupted 正是「一条 lane 卡住了，先停手或说句话」的现场，
@@ -90,25 +86,6 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		}
 	}
 	return nil
-}
-
-// directEvidenceHolds 重查直连停摆的证据：payload 指向的回复行必须仍存在，
-// 且仍停在 pending/running。会话是否又在回复不在这里判 —— 那一步留给动作校验，
-// 这样「事件成立但此刻不该重试」会落成一次可解释的拒绝，而不是静默跳过。
-func (rs *RouterService) directEvidenceHolds(ctx context.Context, event RouterEvent) bool {
-	activityID := routerEventPayloadString(event.PayloadJSON, "activity_id")
-	if activityID == "" {
-		return false
-	}
-	store := rs.taskStore()
-	if store == nil {
-		return false
-	}
-	reply, err := NewActivityStore(store.db).Get(ctx, activityID)
-	if err != nil || reply == nil {
-		return false
-	}
-	return reply.Status == ActivityStatusPending || reply.Status == ActivityStatusRunning
 }
 
 // routerEventAttemptTurnID 给每次尝试一个独立的决策身份。同一事件重试时不能复用

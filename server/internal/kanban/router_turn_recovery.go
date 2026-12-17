@@ -57,8 +57,8 @@ func (s *Service) healthEventSupervision(ctx context.Context, store *TaskStore, 
 		obs.Direct = s.stalledTurnState(ctx, store, task, event, now)
 	case RouterEventTaskOrphaned:
 		// 孤儿任务既没有回复行也没有 open 节点：只留通用块（预算、任务状态），
-		// 让 notify_user / escalate / cancel_task 可用；retry_direct 会因为
-		// Direct 为空被动作校验拒绝。
+		// 让 notify_user / escalate / cancel_task 可用；retry_direct 已不可执行
+		// （直连执行器已删除，派发层对旧 kind 一律拒绝）。
 	default:
 		return nil
 	}
@@ -167,7 +167,7 @@ func (s *Service) supervisionInterruptedRetriesUsed(ctx context.Context, store *
 			continue
 		}
 		for _, action := range actions {
-			if action.Kind == RouterActionRetryDirect {
+			if action.Kind == RouterActionKind("retry_direct") { // 旧库的已应用决策
 				used++
 			}
 		}

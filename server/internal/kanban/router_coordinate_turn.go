@@ -196,10 +196,6 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "no longer stalled")
 		return false
 	}
-	if event.Kind == RouterEventDirectStalled && !rs.directEvidenceHolds(ctx, *event) {
-		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "no longer stalled")
-		return false
-	}
 	return true
 }
 
@@ -218,7 +214,7 @@ func (rs *RouterService) countTurnsForUserActivity(ctx context.Context, taskID, 
 //   - completion_blocked：补做有自己的契约预算（MaxRepairs）。
 //   - turn_settled：会话回合结算。它自己的上限是每任务每小时 20 次
 //     （routerSettlementTurnsPerHour），不该挤掉用户留言的额度。
-//   - run_failed / run_stalled / direct_stalled：监管回合。它们自己的上限是
+//   - run_failed / run_stalled：监管回合。它们自己的上限是
 //     每节点重试次数、每 Run 每小时动作预算与链深度；算进留言预算的话，
 //     「入口 1 轮 + 2 次重试」正好把 3 轮用满，第 3 次失败被静默 skipped，
 //     用户永远拿不到收尾说明（隔离实例 2026-11-20 实测：任务停在
@@ -232,10 +228,10 @@ func countUserTurnDecisions(ctx context.Context, db *sql.DB, taskID, userActivit
 	err := db.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM router_decisions
 WHERE task_id = ? AND user_activity_id = ?
-  AND trigger_kind NOT IN (?, ?, ?, ?, ?)`,
+  AND trigger_kind NOT IN (?, ?, ?, ?)`,
 		taskID, userActivityID,
 		string(RouterTriggerCompletionBlocked),
-		string(RouterTriggerRunFailed), string(RouterTriggerRunStalled), string(RouterTriggerDirectStalled),
+		string(RouterTriggerRunFailed), string(RouterTriggerRunStalled),
 		string(RouterTriggerTurnSettled),
 	).Scan(&turns)
 	return turns, err
@@ -452,8 +448,6 @@ func (rs *RouterService) finishCoordinateEventTurn(
 	decision.Status = RouterDecisionApplied
 	decision.Error = ""
 	rs.broadcast(decision)
-	// G-ZM P1.2：direct_stalled 非重试决定的旧行结算（详见 settleAbandonedDirectStalled）。
-	rs.settleAbandonedDirectStalled(ctx, event, decision)
 	// 事件完成必须晚于可见副作用：反过来会留下「done 但用户看不到」的不可恢复态。
 	rs.completeCoordinatedEvent(ctx, event.ID, RouterEventDone, "")
 }

@@ -17,7 +17,7 @@ import (
 // 不需要任何回填。
 const (
 	// EngineConversation 是默认执行引擎：留言交给 Router，由它决定跑 workflow 还是
-	// 直接在主会话里回一轮（见 ActivityService.RunDirectActivity）。
+	// 起一轮内置单节点 Workflow（见 ActivityService.beginBuiltInRun）。
 	//
 	// 落库值仍是 "legacy"：存量库与前端 `TaskExecutionEngine.engine` 都按这个字符串
 	// 读，改名要动数据迁移，不划算。别被字面量误导 —— 它现在的含义是「对话/Router」，

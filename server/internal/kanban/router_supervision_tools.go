@@ -31,7 +31,6 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 		e.interruptNodeTool(obs),
 		e.cancelRunTool(obs),
 		e.cancelTaskTool(obs),
-		e.retryDirectTool(obs),
 		e.resumeRunTool(obs),
 		e.notifyUserTool(obs),
 		e.escalateTool(obs),
@@ -312,37 +311,6 @@ func (e *routerToolEnv) cancelTaskTool(obs *SupervisionObservation) RouterToolSp
 			return e.record(RouterAction{
 				Kind: RouterActionCancelTask,
 				Body: truncateRouterText(reason, supervisionSummaryLimit),
-			})
-		},
-	}
-}
-
-func (e *routerToolEnv) retryDirectTool(obs *SupervisionObservation) RouterToolSpec {
-	return RouterToolSpec{
-		Name: "router_retry_direct",
-		Description: "重开卡住的直连回合：把停在 running 的回复结算成中断，再用原始用户留言重跑一轮。" +
-			"只用于 supervision.direct（直连回合）；同一轮最多自动重开一次，预算用尽时系统会自己把任务交还用户。",
-		Class: RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"reason": map[string]any{"type": "string", "description": "可选；给用户看的一句话说明"},
-		}, nil),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_retry_direct")
-			}
-			if obs.Direct == nil || strings.TrimSpace(obs.Direct.ActivityID) == "" {
-				return "", fmt.Errorf("retry_direct needs a direct-turn supervision block")
-			}
-			return e.record(RouterAction{
-				Kind:      RouterActionRetryDirect,
-				NodeRunID: obs.Direct.ActivityID,
-				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			})
 		},
 	}

@@ -205,8 +205,9 @@ func TestFinishTaskWorktreeRefusesASecondConcurrentFinish(t *testing.T) {
 	if _, err := svc.acquireTaskFinish(root.ID, taskID); err == nil {
 		t.Fatal("a second concurrent finish must be refused")
 	}
-	// 重复发起收尾必须明确报「正在收尾」，而不是静默再跑一遍。
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
+	// 重复发起收尾必须明确报「正在收尾」，而不是静默再跑一遍。执行端口只是占位
+	// （acquire 在它之前失败），不会真被调用。
+	svc.SetWorkflowNodeRunner(newRuntimeRunner(-1))
 	if _, err := svc.BeginFinishWorktree(context.Background(), BeginFinishInput{
 		RootID: root.ID, TaskID: taskID,
 	}); !errors.Is(err, ErrTaskFinishing) {

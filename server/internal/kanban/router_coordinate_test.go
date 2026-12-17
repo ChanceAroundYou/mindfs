@@ -15,7 +15,6 @@ import (
 type coordinateFixture struct {
 	*routerEventFixture
 	agent    *scriptedRouterAgent
-	direct   *fakeDirectExecutor
 	router   *RouterService
 	activity *ActivityService
 }
@@ -30,9 +29,7 @@ func newCoordinateFixture(t *testing.T, mode RouterMode) *coordinateFixture {
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	f.svc.SetRouterConfig(RouterConfig{Mode: mode, IdleClose: time.Hour})
 	agent := &scriptedRouterAgent{}
-	direct := &fakeDirectExecutor{reply: "直连回复", done: make(chan struct{})}
 	f.svc.SetRouterAgent(agent)
-	f.svc.SetDirectExecutor(direct)
 	router := f.svc.RouterServiceForRoot(f.root.ID)
 	if router != nil {
 		t.Cleanup(router.Close)
@@ -42,7 +39,7 @@ func newCoordinateFixture(t *testing.T, mode RouterMode) *coordinateFixture {
 	}
 	activity, err := f.svc.ActivityServiceForRoot(f.root.ID)
 	must(t, err, "ActivityServiceForRoot")
-	return &coordinateFixture{routerEventFixture: f, agent: agent, direct: direct, router: router, activity: activity}
+	return &coordinateFixture{routerEventFixture: f, agent: agent, router: router, activity: activity}
 }
 
 // stopLoop 停掉 30s 事件循环：需要手动驱动 ConsumeRouterEvents 的用例必须

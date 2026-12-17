@@ -30,7 +30,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 	}{
 		{"paused_before_delivery", "router_deliver_to_active_run", StatusPaused, ErrTaskPaused},
 		{"completed_before_say", "router_say", StatusSuccess, ErrTaskClosed},
-		{"human_gate_before_direct", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
+		{"human_gate_blocks_message_agent", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -65,8 +65,6 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			}
 			agent := &changingTaskRouterAgent{beforeAction: beforeAction}
 			agent.calls = []scriptedRouterCall{{tool: tc.tool, args: map[string]any{"body": "迟到的 Router 回复"}}}
-			direct := &fakeDirectExecutor{done: make(chan struct{}), reply: "直连执行"}
-			svc.SetDirectExecutor(direct)
 			svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 			svc.SetRouterAgent(agent)
 			router := svc.RouterServiceForRoot(root.ID)
@@ -118,9 +116,6 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
 				if err != nil || gate.Status != NodeRunWaitingUser {
 					t.Fatalf("gate=%#v err=%v", gate, err)
-				}
-				if direct.got != "" {
-					t.Fatalf("Router started direct execution at gate: %q", direct.got)
 				}
 				// Runflow 在人工门等待时，显式「纯对话」也不再绕开引擎绑定：内置
 				// Runflow 被事务护栏拒绝，可见失败回写在回复行上。

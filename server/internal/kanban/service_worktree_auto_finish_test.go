@@ -19,13 +19,14 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	exec := &fakeFinishExecutor{
-		reply:   "done\n" + finishTurnDoneMarker,
-		started: make(chan struct{}),
-		release: make(chan struct{}),
-	}
-	svc.SetDirectExecutor(exec)
-	releaseOnce := sync.OnceFunc(func() { close(exec.release) })
+	runner := newRuntimeRunner(0)
+	runner.release = make(chan struct{})
+	runner.outcomes = []WorkflowNodeResult{{
+		Outcome: WorkflowNodeDone,
+		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+	}}
+	svc.SetWorkflowNodeRunner(runner)
+	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
 	defer releaseOnce()
 
 	for i := 0; i < 3; i++ {
@@ -33,19 +34,16 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 			t.Fatalf("set status: %v", err)
 		}
 	}
-	// 第一轮的收尾回合停在 executor 里，此时 worktree 仍可用；后面的终态投影
+	// 第一轮的收尾回合停在 runner 里，此时 worktree 仍可用；后面的终态投影
 	// 若没有事件去重就会再次起回合。这样事件计数才是幂等判据，而不是靠副作用
 	// 恰好已经拆完树来「看起来只跑一次」。
-	<-exec.started
+	waitRuntimeStarted(t, runner)
 	for i := 0; i < 3; i++ {
 		svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	}
 	releaseOnce()
 	waitForCondition(t, func() bool {
-		exec.mu.Lock()
-		prompt := exec.prompt
-		exec.mu.Unlock()
-		if !strings.Contains(prompt, "worktree 收尾") {
+		if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
 			return false
 		}
 		store, err := svc.taskStore(root.ID)
@@ -101,11 +99,8 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("finish_auto_queued events after re-pin = %d, want 1", count)
 	}
-	exec.mu.Lock()
-	prompt := exec.prompt
-	exec.mu.Unlock()
-	if !strings.Contains(prompt, "worktree 收尾") {
-		t.Fatalf("auto finish did not run the finish turn, prompt=%q", prompt)
+	if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
+		t.Fatalf("auto finish did not run the finish turn, prompt=%q", runner.promptOf(0))
 	}
 }
 
@@ -116,8 +111,7 @@ func TestAutoFinishWorktreeTearsDownCleanMergedTreeWithoutFinishTurn(t *testing.
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	exec := &fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker}
-	svc.SetDirectExecutor(exec)
+	runner := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -131,11 +125,8 @@ func TestAutoFinishWorktreeTearsDownCleanMergedTreeWithoutFinishTurn(t *testing.
 	if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
 		t.Fatalf("clean merged worktree was not torn down automatically, statErr=%v", err)
 	}
-	exec.mu.Lock()
-	prompt := exec.prompt
-	exec.mu.Unlock()
-	if prompt != "" {
-		t.Fatalf("mechanical teardown must not start a finish turn, prompt=%q", prompt)
+	if calls := runner.calls(); calls != 0 {
+		t.Fatalf("mechanical teardown must not start a finish turn, calls=%d", calls)
 	}
 	store, err := svc.taskStore(root.ID)
 	if err != nil {
@@ -168,29 +159,23 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	gitForTest(t, worktreePath, "commit", "-qm", "worktree only")
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	exec := &fakeFinishExecutor{
-		reply:   "done\n" + finishTurnDoneMarker,
-		started: make(chan struct{}),
-		release: make(chan struct{}),
-	}
-	svc.SetDirectExecutor(exec)
-	releaseOnce := sync.OnceFunc(func() { close(exec.release) })
+	runner := newRuntimeRunner(0)
+	runner.release = make(chan struct{})
+	runner.outcomes = []WorkflowNodeResult{{
+		Outcome: WorkflowNodeDone,
+		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+	}}
+	svc.SetWorkflowNodeRunner(runner)
+	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
 	defer releaseOnce()
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
 	}
-	select {
-	case <-exec.started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("clean unmerged tree did not start the finish turn")
-	}
+	waitRuntimeStarted(t, runner)
 	releaseOnce()
-	exec.mu.Lock()
-	prompt := exec.prompt
-	exec.mu.Unlock()
-	if !strings.Contains(prompt, "worktree 收尾") {
-		t.Fatalf("clean unmerged tree must run the finish turn, prompt=%q", prompt)
+	if !strings.Contains(runner.promptOf(0), "worktree 收尾") {
+		t.Fatalf("clean unmerged tree must run the finish turn, prompt=%q", runner.promptOf(0))
 	}
 }
 
@@ -201,7 +186,9 @@ func TestAutoFinishRetriesAfterFailure(t *testing.T) {
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	svc.SetDirectExecutor(&fakeFinishExecutor{err: errors.New("temporary finish failure")})
+	first := newRuntimeRunner(-1)
+	first.errs = []error{errors.New("temporary finish failure")}
+	svc.SetWorkflowNodeRunner(first)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -228,17 +215,9 @@ failedObserved:
 		t.Fatalf("failed finish must not silently remove the worktree: %v", err)
 	}
 
-	retry := &fakeFinishExecutor{
-		reply:   "done\n" + finishTurnDoneMarker,
-		started: make(chan struct{}),
-	}
-	svc.SetDirectExecutor(retry)
+	retry := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
-	select {
-	case <-retry.started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("auto finish did not retry after a recorded failure")
-	}
+	waitRuntimeStarted(t, retry)
 	events, err := store.ListEvents(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)
@@ -259,8 +238,7 @@ func TestAutoFinishDisabledByDefault(t *testing.T) {
 	svc, root, _, _ := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
-	exec := &fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker}
-	svc.SetDirectExecutor(exec)
+	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatal(err)
 	}

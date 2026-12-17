@@ -41,10 +41,6 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetWorktreeFinisher(s)
 	svc.SetSessionMaintainer(s.sessionMaintainer)
 	svc.SetSessionRepointer(s.sessionRepointer)
-	s.mu.Lock()
-	direct := s.directExecutor
-	s.mu.Unlock()
-	svc.SetDirectExecutor(direct)
 	// 装配合并分支解析器
 	svc.SetBranchResolver(func(ctx context.Context, task Task, graph WorkflowDefinition) (string, error) {
 		return s.snapshotRunIntegrationBranch(ctx, task, graph)
@@ -63,8 +59,6 @@ func (s *Service) ActivityServiceForRoot(rootID string) (*ActivityService, error
 	svc.SetNodeAdmin(s)
 	// complete_task 的应用端口：证据门 + 收尾都在 Service 上。
 	svc.SetCompletionApplier(s)
-	// 直连回复落库后补短总结：与工作流结算压走同一套端口、同一套 CAS。
-	svc.SetReplySummarizer(s.scheduleDirectReplySummaryCompression)
 	// Task Router P0：mode=off 返回 nil，ActivityService 连一次额外读取都不做。
 	svc.SetRouter(s.RouterServiceForRoot(rootID))
 	// 人工「终止」：打断主会话当前回合；终止标记挂在 Service 上，因为本函数每次
@@ -117,16 +111,6 @@ func (s *Service) SetWorkflowLLM(client LLMClient) {
 	}
 	s.mu.Lock()
 	s.workflowLLM = client
-	s.mu.Unlock()
-}
-
-// SetDirectExecutor 装配「纯对话模式」的执行端口（普通 Agent 回合）。
-func (s *Service) SetDirectExecutor(e ActivityDirectExecutor) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.directExecutor = e
 	s.mu.Unlock()
 }
 
@@ -305,6 +289,8 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 	if status == "" {
 		return
 	}
+	// 收尾 Runflow 的结算钩子：节点产出对完成标记、触发清场或落失败（Task 9）。
+	s.maybeCompleteFinishTurn(ctx, store, run, status)
 	// Router 已经用 purpose=summary 接管了这一行：它的正文就是转述，结算只推进
 	// 状态，不再写兜底、也不再把节点原文带回来。
 	if current, loadErr := activities.Get(ctx, activity.ID); loadErr == nil && current.Purpose == "summary" {

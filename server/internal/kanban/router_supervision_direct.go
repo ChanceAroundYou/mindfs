@@ -90,7 +90,7 @@ func (s *Service) supervisionDirectRetriesUsed(ctx context.Context, store *TaskS
 	rows, err := store.db.QueryContext(ctx,
 		`SELECT actions_json FROM router_decisions
 		 WHERE task_id = ? AND trigger_kind = ? AND status IN (?, ?)`,
-		taskID, string(RouterTriggerDirectStalled),
+		taskID, "direct_stalled", // 旧库的直连事件；新版不再产生
 		string(RouterDecisionApplied), string(RouterDecisionApplying))
 	if err != nil {
 		return 0
@@ -107,7 +107,8 @@ func (s *Service) supervisionDirectRetriesUsed(ctx context.Context, store *TaskS
 			continue
 		}
 		for _, action := range actions {
-			if action.Kind == RouterActionRetryDirect && strings.TrimSpace(action.NodeRunID) == activityID {
+			// 旧库可能还留着 retry_direct 的已应用决策：按字面 kind 计数。
+			if action.Kind == RouterActionKind("retry_direct") && strings.TrimSpace(action.NodeRunID) == activityID {
 				used++
 			}
 		}

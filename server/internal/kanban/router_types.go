@@ -181,8 +181,6 @@ const (
 	RouterTriggerRunFailed   RouterTriggerKind = "run_failed"   // P2
 	RouterTriggerGateWaiting RouterTriggerKind = "gate_waiting" // P2
 	RouterTriggerRunStalled  RouterTriggerKind = "run_stalled"  // P2
-	// S3：直连回合没有 Run，回复行停在 running 而主会话已空闲时用它。
-	RouterTriggerDirectStalled RouterTriggerKind = "direct_stalled"
 	RouterTriggerStartup       RouterTriggerKind = "startup_reconcile" // P1
 	// 证据门：complete_task 被拒、缺口已落账，等 Router 补做或交还用户。
 	RouterTriggerCompletionBlocked RouterTriggerKind = "completion_blocked"
@@ -258,14 +256,6 @@ const (
 	RouterActionPauseRun   RouterActionKind = "pause_run"
 	RouterActionResumeTask RouterActionKind = "resume_task"
 	RouterActionEscalate  RouterActionKind = "escalate"
-	// S3：直连回合停摆——结算卡住的回复行，再用原始留言重开一轮。
-	RouterActionRetryDirect RouterActionKind = "retry_direct"
-	// RouterActionSettleDirectReply 只结算卡住的直连回复，不重开一轮。与
-	// retry_direct 的分工是「这活还要不要干」：retry_direct 是还要干，这一条是
-	// 不用等了（会话早停了、活早就交付了、或用户已经改口）。缺了它，直连任务
-	// 上那条停在 pending/running 的回复会一直点亮 no_live_reply，把收尾挡住，
-	// 而唯一的出口是人工「终止」。
-	RouterActionSettleDirectReply RouterActionKind = "settle_direct_reply"
 	// W1 取消三档（2026-11-21 用户裁定「解禁 cancel」）：最小够用原则 ——
 	// 能停一个节点就不要停整轮，能停一轮就不要取消任务。
 	RouterActionCancelNode RouterActionKind = "cancel_node"

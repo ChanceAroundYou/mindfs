@@ -121,7 +121,6 @@ type routeFixture struct {
 	activity   *ActivityService
 	workflows  *WorkflowStore
 	agent      *scriptedRouterAgent
-	direct     *fakeDirectExecutor
 	nodeRunner *scriptedWorkflowNodeRunner
 	router     *RouterService
 }
@@ -162,11 +161,9 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 	svc.Workflows = workflows
 	svc.SetWorkflowLLM(fakeWorkflowLLM{response: `{"workflow_id":"workflow-debug","reason":"测试","match_score":0.8}`})
 	agent := &scriptedRouterAgent{}
-	direct := &fakeDirectExecutor{reply: "agent 直连回复", done: make(chan struct{})}
 	nodeRunner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone}}}
 	svc.SetRouterConfig(RouterConfig{Mode: mode, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
-	svc.SetDirectExecutor(direct)
 	svc.SetWorkflowNodeRunner(nodeRunner)
 	router := svc.RouterServiceForRoot(root.ID)
 	t.Cleanup(router.Close)
@@ -177,7 +174,7 @@ func newRouteFixture(t *testing.T, mode RouterMode) *routeFixture {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	return &routeFixture{svc: svc, rootID: root.ID, store: store, activity: activity, workflows: workflows, agent: agent, direct: direct, nodeRunner: nodeRunner, router: router}
+	return &routeFixture{svc: svc, rootID: root.ID, store: store, activity: activity, workflows: workflows, agent: agent, nodeRunner: nodeRunner, router: router}
 }
 
 func (f *routeFixture) waitDecision(t *testing.T, status RouterDecisionStatus) *RouterDecision {

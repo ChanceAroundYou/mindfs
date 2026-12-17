@@ -195,7 +195,8 @@ func TestRouterEventAllowsNoUserActivity(t *testing.T) {
 		RouterEventRunSettled:      false,
 		RouterEventRunFailed:       false,
 		RouterEventGateWaiting:     false,
-		RouterEventDirectStalled:   false,
+		// 常量已随直连执行器删除；字面量钉住旧 kind 仍被闸门拒之门外。
+		RouterEventKind("direct_stalled"): false,
 	} {
 		if got := routerEventAllowsNoUserActivity(kind); got != want {
 			t.Fatalf("routerEventAllowsNoUserActivity(%s) = %v, want %v", kind, got, want)

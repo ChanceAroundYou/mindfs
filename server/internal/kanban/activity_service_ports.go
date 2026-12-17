@@ -25,19 +25,6 @@ type ActivityWorkflowExecutor interface {
 	ExecuteActivityWorkflow(ctx context.Context, task Task, run *WorkflowRun) error
 }
 
-// ActivityDirectExecutor 是 Router 的直连执行端口（workflow_choice=disabled）：
-// 把用户这句话作为普通回合发给任务的会话，返回 Agent 的回复正文。
-type ActivityDirectExecutor interface {
-	RunDirectActivity(ctx context.Context, task Task, body string) (string, error)
-}
-
-// ActivityDirectExecutorWithAgent 是可选的按轮覆盖扩展：用户在输入栏显式选了
-// Agent 时，本轮用这个 Agent 而不是主会话记录的 Agent。生产实现是 api.AppContext；
-// 不实现它的测试/老装配在收到显式选择时明确失败，而不是静默换人。
-type ActivityDirectExecutorWithAgent interface {
-	RunDirectActivityWithAgent(ctx context.Context, task Task, body, agent string) (string, error)
-}
-
 // TurnSelection 是一条用户留言上显式选择的执行档位。空字段表示沿用会话 /
 // Router 的既有默认，而不是「显式选择空值」。
 type TurnSelection struct {
@@ -59,12 +46,6 @@ func (s TurnSelection) normalized() TurnSelection {
 
 func (s TurnSelection) empty() bool {
 	return s.Agent == "" && s.Model == "" && s.Effort == "" && s.FastService == "" && s.Mode == ""
-}
-
-// ActivityDirectExecutorWithSelection 在按轮覆盖 Agent 之外再带模型。只在用户
-// 显式选了模型时使用；生产实现是 api.AppContext。
-type ActivityDirectExecutorWithSelection interface {
-	RunDirectActivityWithSelection(ctx context.Context, task Task, body string, selection TurnSelection) (string, error)
 }
 
 // ActivityBranchResolver 在创建 Run 前解析合并目标分支（D11：运行期绝不隐式
@@ -104,7 +85,6 @@ type ActivityService struct {
 	recommender    *WorkflowRecommender
 	broadcaster    ActivityBroadcaster
 	executor       ActivityWorkflowExecutor
-	directExecutor ActivityDirectExecutor
 	branch         ActivityBranchResolver
 	lifecycle      ActivityRunLifecycle
 	nodeAnswerer   ActivityNodeAnswerer
@@ -130,9 +110,6 @@ type ActivityService struct {
 	// turnWG 跟踪本服务派发的异步回合，供测试/停机收尾等待。nil 时不跟踪。
 	// 每轮的 Add 都在启动 goroutine 之前同步完成，Wait 不会与 Add 抢跑。
 	turnWG *sync.WaitGroup
-	// replySummarizer 是「直连回复落库后补一条压缩总结」的端口。工作流回复在
-	// settleWorkflowReply 里做同一件事；nil = 不压缩，界面显示原文。
-	replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)
 	// sessionTurnCanceller 是「按会话打断当前回合」的端口（人工终止任务用）。
 	// nil（单测 / 老装配）时终止只结算已经无人推进的回复行。
 	sessionTurnCanceller func(ctx context.Context, rootID, sessionKey string) error
@@ -347,13 +324,6 @@ func (s *ActivityService) SetWorkflowRemote(p WorkflowCatalogPuller) {
 		return
 	}
 	s.workflowRemote = p
-}
-
-// SetDirectExecutor 装配直连执行端口（workflow_choice=disabled）。
-func (s *ActivityService) SetDirectExecutor(e ActivityDirectExecutor) {
-	if s != nil {
-		s.directExecutor = e
-	}
 }
 
 // SetBranchResolver 装配 Run 创建时的合并目标解析器。装配期调用一次。

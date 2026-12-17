@@ -1,6 +1,6 @@
 package kanban
 
-// 直连回合与回复收尾：注入的执行器、运行中进度不改写回复、项目状态回写结算回复。
+// 回复结算：运行中进度不改写回复、项目状态回写结算回复。
 // 从 activity_service_test.go 拆出（硬线 500，2026-11-22）。
 
 import (
@@ -9,19 +9,6 @@ import (
 	"testing"
 	"time"
 )
-
-type fakeDirectExecutor struct {
-	reply string
-	err   error
-	got   string
-	done  chan struct{}
-}
-
-func (f *fakeDirectExecutor) RunDirectActivity(_ context.Context, _ Task, body string) (string, error) {
-	f.got = body
-	defer close(f.done)
-	return f.reply, f.err
-}
 
 // Router 拥有对话流：节点进度只改这一轮回复的正文，绝不新增活动行。
 func TestService_WorkflowReplyProgressStaysOnRouterReply(t *testing.T) {

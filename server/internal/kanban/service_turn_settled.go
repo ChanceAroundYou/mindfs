@@ -27,11 +27,11 @@ func RouterEventTurnInstanceKey(turnID string) string {
 	return "turn:" + strings.TrimSpace(turnID)
 }
 
-// routerEventAllowsEmptyRun 报告该事件是否允许没有 Run。会话回合与直连停摆、
-// 证据缺口一样，本来就不属于任何 Run。
+// routerEventAllowsEmptyRun 报告该事件是否允许没有 Run。会话回合与证据缺口
+// 一样，本来就不属于任何 Run。
 func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
-	case RouterEventDirectStalled, RouterEventCompletionBlocked, RouterEventTurnSettled,
+	case RouterEventCompletionBlocked, RouterEventTurnSettled,
 		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
 		RouterEventWorkerRequest:
 		return true
@@ -330,11 +330,6 @@ func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind)
 	// 留言」的回合正是最需要对下属节点说话的场合 —— 此前一律拒，Router 只能
 	// 把情况写给用户，然后等用户开口。
 	case RouterActionSendToNode, RouterActionInterruptNode:
-		return true
-	// settle_direct_reply 也不需要来源留言：它对着卡住的回复行操作，行 id 就是
-	// 锚点。completion_blocked 正是它最该出现的回合 —— 那条回复挡着收尾，而
-	// retry_direct 要求有来源留言的直连监管块，这里两样都没有。
-	case RouterActionSettleDirectReply:
 		return true
 	}
 	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {

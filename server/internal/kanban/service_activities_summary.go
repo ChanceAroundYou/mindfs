@@ -148,53 +148,6 @@ func (s *Service) scheduleReplySummaryCompression(
 	})
 }
 
-// relayIdentityMaxRunes 是「压缩器原样返回原文」仍可接受的上限：短回答本身
-// 就是转述。超过这个长度仍原样回显，说明压缩没发生，必须按失败处理，否则
-// 原文会借压缩器的手回到任务流。
-const relayIdentityMaxRunes = 200
-
-// scheduleDirectReplySummaryCompression 给直连回合补一张短的任务卡摘要。
-//
-// 直连回复没有 WorkflowRun；worker 原文只留在会话转录。活动行与任务行先落
-// 结构化兜底，压缩成功后用 CAS 换成转述；失败则换成结构化报错。
-func (s *Service) scheduleDirectReplySummaryCompression(
-	ctx context.Context,
-	store *TaskStore,
-	activity *TaskActivity,
-	raw string,
-) {
-	compressor := s.summaryCompressorClient()
-	if compressor == nil || store == nil || activity == nil {
-		return
-	}
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return
-	}
-	if _, ok := s.compressedReplyFor(activity.ID, raw); ok {
-		return
-	}
-	want := strings.TrimSpace(activity.Summary)
-	if want == "" {
-		return
-	}
-	userMessage := s.resolveCompressUserMessage(ctx, store, activity)
-	prompt, ok := buildSummaryCompressPrompt(ctx, store, activity.TaskID, nil, userMessage, raw)
-	if !ok {
-		return
-	}
-	s.startReplySummaryCompression(ctx, store, compressor, prompt, replySummaryTarget{
-		rootID:           activity.RootID,
-		activityID:       activity.ID,
-		taskID:           activity.TaskID,
-		raw:              raw,
-		wantSummary:      want,
-		wantTaskResult:   want,
-		identityMaxRunes: relayIdentityMaxRunes,
-		failedSummary:    relayFailedSummary(ctx, NewActivityStore(store.db), activity.TaskID),
-	})
-}
-
 // replySummaryTarget 是压缩落地的坐标：活动行与任务行各自的「读到的旧值」。
 type replySummaryTarget struct {
 	rootID         string

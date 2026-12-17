@@ -78,14 +78,20 @@ func TestBeginFinishRouteStartsAFinishTurn(t *testing.T) {
 	}
 }
 
-// 正在收尾时再点一次：409，不并发起第二轮。
+// 收尾回合正在跑时再点一次：执行体在跑（任务 running），按「正常等待」契约返回
+// 200 session_running，并且不会并发起第二轮收尾。
+//
+// 为什么不再是 409「正在收尾」：收尾回合现在是真实的 Runflow 执行，driver 起步时
+// 就把任务标成 running，忙判定先于 Finishing 判定命中。409「正在收尾」只剩
+// 「Finishing 已置位、driver 还没标 running」的竞态窗口能走到。
 func TestBeginFinishRouteRefusesASecondClickWhileFinishing(t *testing.T) {
 	handler, svc, root, taskID := newBeginFinishHandler(t, "from worktree\n")
 	leaveUncommittedWorktreeChange(t, svc, root.ID, taskID)
 
 	gate := make(chan struct{})
 	entered := make(chan struct{}, 1)
-	svc.SetDirectExecutor(&apiFinishTurn{reply: "处理中", entered: entered, gate: gate})
+	node := &apiFinishNode{reply: "处理中", entered: entered, gate: gate}
+	svc.SetWorkflowNodeRunner(node)
 
 	first := postBeginFinish(t, handler, root.ID, taskID)
 	if first.Code != http.StatusOK {
@@ -101,16 +107,17 @@ func TestBeginFinishRouteRefusesASecondClickWhileFinishing(t *testing.T) {
 	}
 
 	second := postBeginFinish(t, handler, root.ID, taskID)
-	if second.Code != http.StatusConflict {
-		t.Fatalf("click 2: status = %d, want 409; body=%s", second.Code, second.Body.String())
+	if second.Code != http.StatusOK {
+		t.Fatalf("click 2: status = %d, want 200（收尾回合在跑，正常等待）; body=%s", second.Code, second.Body.String())
 	}
-	var payload struct {
-		Error string `json:"error"`
+	if action := beginFinishAction(t, second); action != "session_running" {
+		t.Fatalf("click 2: action = %q, want session_running", action)
 	}
-	if err := json.Unmarshal(second.Body.Bytes(), &payload); err != nil || !strings.Contains(payload.Error, "正在收尾") {
-		t.Fatalf("click 2 error = %q (decode err %v), want 正在收尾", payload.Error, err)
+	if n := node.callCount(); n != 1 {
+		t.Fatalf("click 2 started another finish turn: node calls = %d, want 1", n)
 	}
 
+	// 收尾回合没回报完成标记 → 任务落回 waiting_user、收尾令牌释放；再点一次又能起一轮。
 	close(gate)
 	waitForNotFinishing(t, svc, root.ID, taskID)
 
@@ -191,7 +198,11 @@ func TestBeginFinishRouteMechanicalPathIsIdempotent(t *testing.T) {
 		t.Fatal("the second click must report a note saying there was nothing left to do")
 	}
 	log := runTestGitOutput(t, root.RootPath, "log", "--oneline")
-	if n := strings.Count(log, "Merge branch 'task-1'"); n != 1 {
+	// 合并消息随走哪条收尾路而不同：机械 FinishTaskWorktree 用 git 默认消息，
+	// Runflow 投影的自动合并用自定义消息；自动合并是幂等的，无论哪条路赢都只有
+	// 一个 merge commit。数两种消息之和，避免把断言钉在某一条路上。
+	n := strings.Count(log, "Merge branch 'task-1'") + strings.Count(log, "Merge task worktree 'task-1'")
+	if n != 1 {
 		t.Fatalf("main has %d merges of task-1, want exactly 1:\n%s", n, log)
 	}
 }

@@ -40,11 +40,6 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("rejected turn created runs: %d", len(runs))
 	}
-	select {
-	case <-f.direct.done:
-		t.Fatal("rejected turn started a direct agent turn")
-	default:
-	}
 
 	activities, err := NewActivityStore(f.store.db).List(ctx, "task-1")
 	must(t, err, "List activities")

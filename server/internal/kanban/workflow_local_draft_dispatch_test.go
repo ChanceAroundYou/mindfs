@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"testing"
-	"time"
 
 	"mindfs/server/internal/fs"
 )
@@ -109,12 +108,10 @@ func TestDraftVersionRefFailsAfterDraftAdvances(t *testing.T) {
 	}
 }
 
-// 显式指定版本解析失败必须可见：即便节点完全没有工作流库，也不能降级直连。
+// 显式指定版本解析失败必须可见：即便节点完全没有工作流库，回合也落可见失败。
 func TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect(t *testing.T) {
 	ctx := context.Background()
 	f, _ := setupLocalDraftActivityService(t)
-	direct := &fakeDirectExecutor{reply: "不该出现的降级回复", done: make(chan struct{})}
-	f.service.SetDirectExecutor(direct)
 	ref := "missing-workflow:v9"
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &ref)
@@ -124,10 +121,5 @@ func TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect(t *testing.T) {
 	stored := waitFinishedActivity(t, f.service, agentAct.ID, ActivityStatusFailed)
 	if stored.Summary != ErrVersionNotFound.Error() {
 		t.Fatalf("summary = %q, want %q", stored.Summary, ErrVersionNotFound.Error())
-	}
-	select {
-	case <-direct.done:
-		t.Fatal("direct executor must not run for a specified missing version")
-	case <-time.After(50 * time.Millisecond):
 	}
 }

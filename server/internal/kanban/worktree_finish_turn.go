@@ -109,7 +109,7 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 	if err := s.assertNotRunning(ctx, store, task); err != nil {
 		return TaskDetail{}, err
 	}
-	if s.directExecutor == nil {
+	if s.workflowNodeRunner() == nil {
 		return TaskDetail{}, errors.New("收尾执行端口未配置，无法发起收尾回合")
 	}
 	release, err := s.acquireTaskFinish(in.RootID, in.TaskID)
@@ -138,68 +138,19 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 	return store.GetDetail(ctx, task.ID)
 }
 
-// runFinishTurn 跑收尾回合并在结束后按结果触发清场。
+// runFinishTurn 发起收尾回合：把它落成一个内置单节点 Runflow 并唤醒 driver，节点
+// 经 WorkflowNodeRunner 执行、NodeRun 落库可审计（Task 9，directExecutor 已移除）。
 //
-// 完成判据是「没有报错 + 末尾有完成标记」：撞冲突时 agent 被要求停下来问人，
-// 那一轮同样正常结束，只看 err 会把中途停下当成成功。
+// 完成判据不变：「没有报错 + 节点产出里有完成标记」。撞冲突时 agent 被要求停下来
+// 问人，那一轮同样正常结束，只看 Run 成败会把中途停下当成成功 —— 判定挪到结算
+// 钩子 maybeCompleteFinishTurn，driver 只在真实终态时结算，这里不轮询、不猜。
 func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, release func()) {
-	released := false
-	releaseFinish := func() {
-		if released {
-			return
-		}
-		released = true
+	store, err := s.taskStore(rootID)
+	if err != nil {
 		release()
-	}
-	defer releaseFinish()
-	text, err := s.directExecutor.RunDirectActivity(ctx, task, finishTurnPromptTemplate)
-	succeeded := err == nil && strings.Contains(text, finishTurnDoneMarker)
-
-	autoReason := ""
-	store, storeErr := s.taskStore(rootID)
-	if storeErr == nil {
-		if err != nil {
-			autoReason = err.Error()
-			_ = s.recordTaskError(ctx, store, task, autoReason)
-		} else if !succeeded {
-			autoReason = "收尾回合没有回报完成标记，需要你确认：" + firstLine(text)
-			_ = s.recordTaskError(ctx, store, task, autoReason)
-		}
-		if !succeeded {
-			// 回合没成功时写 finish_turn_failed，而不是 finish_finished：
-			//   - 任务卡不能显示「收尾完成」（活还没合完）；
-			//   - 这条失败事件是 ResumeBlockedWorktreeFinish 的续跑判据：用户把冲突
-			//     解掉后的下一轮对话会自动补做机械收尾，不用再点一次按钮。
-			if !isTerminalStatus(task.Status) {
-				_, _ = s.setTaskStatus(ctx, rootID, task.ID, StatusWaitingUser, "finish_turn_failed", autoReason, false)
-			}
-		}
-	}
-	if !succeeded {
-		// 收尾回合的失败发生在 BeginFinishWorktree 返回之后；自动触发必须在这里
-		// 留下失败事件，否则 finish_auto_queued 会永久挡住后续重试。
-		if autoFinishFromContext(ctx) && autoReason != "" {
-			s.recordAutoFinishFailureEvent(ctx, rootID, task.ID, "自动收尾回合失败："+autoReason)
-		}
 		return
 	}
-	s.mu.Lock()
-	fn := s.finishTurnDone
-	s.mu.Unlock()
-	if fn == nil {
-		// 未装配清场回调（单测、老装配）：至少把任务从 running 收口，别永远挂着。
-		s.RecordFinishOutcome(ctx, rootID, task.ID, true, "")
-		return
-	}
-	// 回调要跑 git merge / worktree remove / pool.Close，几秒起步，绝不能挡在
-	// 回合收尾路径上。成功与否由回调里的 RecordFinishOutcome 落账，这里不写
-	// finish_finished —— 收尾的第二段（机械清场）那一刻还没开始。
-	//
-	// 先把收尾权还回去再起 goroutine：清场入口自己会 acquireTaskFinish，令牌还
-	// 攥在这里时 goroutine 若先被调度到，会拿到 ErrTaskFinishing，把一次正常收尾
-	// 记成「正在收尾」失败。
-	releaseFinish()
-	go fn(rootID, task.ID, true)
+	s.beginFinishRun(ctx, store, task, release, autoFinishFromContext(ctx))
 }
 
 // firstLine 取回复的第一行，用作错误摘要。

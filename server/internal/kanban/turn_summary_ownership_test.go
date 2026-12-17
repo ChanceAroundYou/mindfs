@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -78,111 +77,6 @@ func tailRunes(s string, n int) string {
 		return s
 	}
 	return string(r[len(r)-n:])
-}
-
-// W1-3 / G-WP：直连回合的兜底摘要必须是结构化文案，不能把整段 Agent 逐字
-// 叙述塞进卡片；压缩失败时落结构化报错，原文只留在会话转录。
-func TestDirectTurnSummaryIsDigestNotRawNarration(t *testing.T) {
-	ctx := context.Background()
-	raw := longDirectReply()
-	f, svc, act := directSummaryFixture(t, &stubCompressor{err: errors.New("model down")})
-	f.service.SetDirectExecutor(directStubExecutor{out: raw})
-
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-	stored, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	summary := strings.TrimSpace(stored.ResultSummary)
-	if summary == "" {
-		t.Fatal("task summary is empty")
-	}
-	if summary == truncateSummary(raw) {
-		t.Fatal("task summary is still the raw narration")
-	}
-	if strings.Contains(summary, directRawMarker) {
-		t.Fatalf("task summary leaked worker raw text: %q", summary)
-	}
-	if !strings.Contains(summary, "转述摘要生成失败") || !strings.Contains(summary, "用户诉求") {
-		t.Fatalf("summary is not the structured notice: %q", summary)
-	}
-	if n := len([]rune(summary)); n > maxStoredSummaryRunes {
-		t.Fatalf("digest keeps %d runes, want <= %d", n, maxStoredSummaryRunes)
-	}
-}
-
-// W1-4：0 字节输出不能再记成 completed —— 用户看到的是一条「完成了」的空回复。
-func TestEmptyDirectTurnIsRecordedAsFailure(t *testing.T) {
-	ctx := context.Background()
-	f, svc, act := directSummaryFixture(t, &stubCompressor{err: errors.New("model down")})
-	f.service.SetDirectExecutor(directStubExecutor{out: "   \n\t "})
-
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-	stored, err := f.service.activities.Get(ctx, act.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if stored.Status != ActivityStatusFailed {
-		t.Fatalf("status = %q, want failed", stored.Status)
-	}
-	if !strings.Contains(stored.Body, "没有产生任何可见输出") {
-		t.Fatalf("body does not explain the empty turn: %q", stored.Body)
-	}
-	updated, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	// 失败可见性归活动行（status=failed + 正文说明），不是卡片摘要：
-	// 卡片摘要写兜底文案会把系统提示当成任务结论（M3，2026-11-23 裁定）。
-	if strings.TrimSpace(updated.ResultSummary) != "" {
-		t.Fatalf("失败回合不该写 result_summary: %q", updated.ResultSummary)
-	}
-	if updated.Status != StatusWaitingUser {
-		t.Fatalf("失败回合应停在待审核，实际 %q", updated.Status)
-	}
-}
-
-// W1-4：harness 的错误行（Prompt is too long）不能原样当回复正文。
-func TestHarnessErrorTextIsScrubbed(t *testing.T) {
-	ctx := context.Background()
-	f, svc, act := directSummaryFixture(t, &stubCompressor{err: errors.New("model down")})
-	f.service.SetDirectExecutor(directStubExecutor{out: "Prompt is too long"})
-
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-	stored, err := f.service.activities.Get(ctx, act.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if stored.Status != ActivityStatusFailed {
-		t.Fatalf("status = %q, want failed", stored.Status)
-	}
-	if strings.Contains(stored.Body, "Prompt is too long") {
-		t.Fatalf("raw harness error leaked into the reply body: %q", stored.Body)
-	}
-	if !strings.Contains(stored.Body, "上下文") && !strings.Contains(stored.Body, "上下文过长") {
-		t.Fatalf("body does not explain the harness failure: %q", stored.Body)
-	}
 }
 
 // W1-2 / W1-5 的内容守卫：提示词是 fork 定制，合上游时会被整份替换。这三句

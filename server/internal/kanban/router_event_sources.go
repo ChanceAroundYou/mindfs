@@ -118,13 +118,6 @@ WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 		result.Produced = append(result.Produced, produced...)
 		result.Notes = append(result.Notes, notes...)
 	}
-	// 直连回合没有 Run，不在上面的候选集里（S3-3）。
-	produced, notes, err := s.scanDirectStalledEvents(ctx, store, now, running)
-	if err != nil {
-		return result, err
-	}
-	result.Produced = append(result.Produced, produced...)
-	result.Notes = append(result.Notes, notes...)
 	s.pruneRouterStallObservations(running)
 	return result, nil
 }

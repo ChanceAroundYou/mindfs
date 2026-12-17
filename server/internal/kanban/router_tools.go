@@ -178,7 +178,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	renames := 0
 	interrupts := 0
 	sends := 0
-	settles := 0
 	totalBytes := 0
 	for index, action := range actions {
 		if action.Seq != index {
@@ -310,11 +309,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if err := validateDeliverRecipient(brief, action); err != nil {
 				return err
 			}
-		case RouterActionSettleDirectReply:
-			settles++
-			if strings.TrimSpace(action.NodeRunID) == "" {
-				return errors.New("settle_direct_reply needs an activity id")
-			}
 		case RouterActionAnswerWaiting:
 			// 答复停住的节点不计进 executions：它不是「另开一条执行」，而是把已经
 			// 停住的既有节点重新推起来。三条并行 lane 一起卡在 waiting_user 时，
@@ -398,7 +392,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return errors.New("patch_run base_revision must be the run revision integer")
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionRetryDirect, RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
+			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
 			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
 			RouterActionSetNodeStatus:
 			// 细节（可重试性、预算、节点归属）在 validateSupervisionActions 里，
@@ -449,15 +443,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 	// 等于宣称没有活要干、同时又在改活的走向。
 	if interrupts+sends > 0 && completions > 0 {
 		return errors.New("complete_task cannot be combined with interrupt_node or send_to_node")
-	}
-	// 结算与收尾不能同轮：收尾的机检是**这一轮开始时**求的值，那时回复还活着，
-	// no_live_reply 必然不过。同轮里既结算又收尾只会得到一条 blocked，结算白做。
-	// 正确顺序是这一轮结算、下一轮再宣告完成。
-	if settles > 1 {
-		return errors.New("at most one settle_direct_reply per turn")
-	}
-	if settles > 0 && completions > 0 {
-		return errors.New("settle_direct_reply cannot be combined with complete_task in the same turn")
 	}
 	if err := validateSupervisionActions(brief, actions, config); err != nil {
 		return err

@@ -98,8 +98,7 @@ func TestAutoFinishWorktreeWaitsForTerminalWorkflowNode(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	exec := &fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker}
-	svc.SetDirectExecutor(exec)
+	runner := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -110,8 +109,8 @@ func TestAutoFinishWorktreeWaitsForTerminalWorkflowNode(t *testing.T) {
 	if _, err := os.Stat(worktreePath); err != nil {
 		t.Fatalf("worktree must survive while the run still owns nodes: %v", err)
 	}
-	if exec.prompt != "" {
-		t.Fatalf("a finish turn must not start while the run is open, prompt=%q", exec.prompt)
+	if runner.calls() != 0 {
+		t.Fatalf("a finish turn must not start while the run is open, calls=%d", runner.calls())
 	}
 
 	// 只剩一个 open 节点时仍然算开。
@@ -147,7 +146,7 @@ func TestAutoFinishWorktreeWaitsForUnclaimedDownstreamNode(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
+	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -168,7 +167,7 @@ func TestAutoFinishWorktreeIgnoresConversationTask(t *testing.T) {
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
+	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -200,7 +199,7 @@ func TestAutoFinishWorktreeIgnoresLegacyImportRun(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
+	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -225,7 +224,7 @@ func TestAutoFinishRetryTriggerNeedsTerminalTask(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker})
+	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
 
 	settleWorkflowNode(t, svc, store, "run-not-terminal", graph.Nodes[0], build)
 	time.Sleep(100 * time.Millisecond)

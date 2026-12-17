@@ -16,34 +16,49 @@ import (
 	"mindfs/server/internal/kanban"
 )
 
-// apiFinishTurn 是收尾回合的假直连执行端口。
+// apiFinishNode 是收尾 Runflow 的节点执行替身。
 //
-// gate 非 nil 时卡住，用来制造「正在收尾」的窗口；entered 用来等回合真的跑起来
-// （收尾是异步起的，点完直接断言会撞在回合还没开始的那一刻）。
-type apiFinishTurn struct {
-	mu      sync.Mutex
-	reply   string
-	entered chan struct{}
-	gate    <-chan struct{}
+// gate 非 nil 时卡住，用来制造「收尾回合在跑」的窗口；entered 用来等节点真的跑起来
+// （收尾是异步起的，点完直接断言会撞在回合还没开始的那一刻）。reply 是节点产出，
+// 含完成标记才算收尾成功（判据在 kanban 的结算钩子里）。calls 用来断言重复点击
+// 没有并发起第二轮收尾。
+type apiFinishNode struct {
+	mu        sync.Mutex
+	calls     int
+	reply     string
+	entered   chan struct{}
+	gate      chan struct{}
+	enterOnce sync.Once
 }
 
-func (f *apiFinishTurn) RunDirectActivity(ctx context.Context, task kanban.Task, body string) (string, error) {
+func (f *apiFinishNode) EnsureWorkflowNodeSession(_ context.Context, _ kanban.WorkflowNodeExecution) (string, error) {
+	return "finish-session", nil
+}
+
+func (f *apiFinishNode) RunWorkflowNode(ctx context.Context, _ kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
 	if f.entered != nil {
-		select {
-		case f.entered <- struct{}{}:
-		default:
-		}
+		f.enterOnce.Do(func() { close(f.entered) })
 	}
 	if f.gate != nil {
 		select {
 		case <-f.gate:
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return kanban.WorkflowNodeResult{}, ctx.Err()
 		}
 	}
+	return kanban.WorkflowNodeResult{
+		Outcome: kanban.WorkflowNodeDone,
+		Output:  map[string]any{"summary": f.reply},
+	}, nil
+}
+
+func (f *apiFinishNode) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.reply, nil
+	return f.calls
 }
 
 // newBeginFinishHandler 建一套真 git 仓库 + 真 kanban service：主 checkout、
@@ -63,10 +78,13 @@ func newBeginFinishHandler(t *testing.T, edit string) (http.Handler, *kanban.Ser
 	svc := kanban.NewService(singleRootProvider{root: root})
 	svc.SetWriterGate(kanban.NewWriterGate())
 	svc.SetRunner(fixedRunner{t: t, mainDir: mainDir})
-	svc.SetDirectExecutor(&apiFinishTurn{reply: "收尾完成\n"})
+	svc.SetWorkflowNodeRunner(&apiFinishNode{reply: "收尾完成\n"})
+	// Input 留空：建卡不发首条留言。带 input 的建卡会把留言派发成一条内置
+	// Runflow（Task 8 起空 choice 回落内置 Runflow），跑成功后投影自动合并
+	// worktree，和测试自己的点击竞态；排队不派发也不行——收尾 Runflow 结束时
+	// dispatchQueuedGateNote 会把排队的留言派发出去，在测试结束后炸 goroutine。
 	if _, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{
 		RootID:             root.ID,
-		Input:              "fix it",
 		CreateWorktree:     true,
 		WorktreeBranchMode: "new",
 	}); err != nil {

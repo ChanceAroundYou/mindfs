@@ -8,14 +8,10 @@ import (
 
 // attachRouterEventEvidence 把事件对应的可核对证据挂到 brief 上。
 //
-// 三类事件没有 Run（直连停摆、无 Run 的会话结算、巡检/恢复），它们的证据来自
-// 载荷本身；其余事件按 RunID 读节点证据。
+// 没有 Run 的事件（会话结算、巡检/恢复）证据来自载荷本身；
+// 其余事件按 RunID 读节点证据。
 func attachRouterEventEvidence(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, event RouterEvent) {
 	switch {
-	case event.Kind == RouterEventDirectStalled:
-		// 直连事件没有 Run：可核对的证据只有那条卡住的回复行本身，节点段留空，
-		// 也不写「run 不存在」这种会误导模型的未验证项。
-		attachRouterEventDirectReply(ctx, store, evidence, event)
 	case event.Kind == RouterEventTurnSettled && strings.TrimSpace(event.RunID) == "":
 		// 没有绑定 Run 的会话回合。证据是事件载荷里的会话/时长/产出摘要，节点段
 		// 留空，同样不写「run 不存在」——那句话会让 Router 以为执行失败了。

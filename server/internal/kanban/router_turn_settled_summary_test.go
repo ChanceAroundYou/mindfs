@@ -55,48 +55,6 @@ func TestTurnSettledProgressOnlyDoesNotWriteCard(t *testing.T) {
 	}
 }
 
-// Router 写下的总结不能被迟到的异步压缩器覆盖。
-//
-// 压缩是「调度时记下期望值、落地时 CAS」的两步写：调度在回合结束那一刻，落地
-// 可能晚几十秒（线上真实耗时 25–90s）。Router 的结算总结恰好落在这段窗口里；
-// 若压缩器不看当前值就写，卡片会从「四条待决策项」退回压缩器那段短句 —— 那正是
-// #68「总结完全偏离要点」的另一半。
-func TestRouterSummarySurvivesLateCompression(t *testing.T) {
-	ctx := context.Background()
-	raw := longDirectReply()
-	compressor := &stubCompressor{
-		out:     "压缩器给出的短句",
-		entered: make(chan struct{}, 1),
-		release: make(chan struct{}),
-	}
-	f, svc, act := directSummaryFixture(t, compressor)
-	f.service.SetDirectExecutor(directStubExecutor{out: raw})
-
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	must(t, err, "GetTask")
-	f.service.executeDirectActivity(ctx, act, task, "把这三处改掉", "")
-
-	select {
-	case <-compressor.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("compressor never started")
-	}
-	routerSummary := "本轮结论：三处已改完。待你拍板：1) 是否上线 2) 换哪个模型"
-	if err := f.tasks.UpdateTaskResultSummary(ctx, "task-1", routerSummary); err != nil {
-		t.Fatalf("UpdateTaskResultSummary: %v", err)
-	}
-	close(compressor.release)
-	if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
-		t.Fatalf("WaitActivityTurnsIdle: %v", err)
-	}
-
-	loaded, err := f.tasks.GetTask(ctx, "task-1")
-	must(t, err, "GetTask after compression")
-	if loaded.ResultSummary != routerSummary {
-		t.Fatalf("result_summary = %q, want the router summary %q (压缩器覆盖了它)", loaded.ResultSummary, routerSummary)
-	}
-}
-
 // 纯文本回合（零工具调用）不能顶成卡片结论：没有执行结果可总结，
 // 升上去只会让「每轮闲聊」变成任务摘要。
 func TestTurnSettledKeepsProgressWhenTurnHadNoToolCalls(t *testing.T) {

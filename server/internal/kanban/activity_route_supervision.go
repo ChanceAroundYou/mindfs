@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // 监管动作的应用端（S2）。两个动作都必须幂等：运行期事件回合走「先写效果、
@@ -305,52 +304,6 @@ func (s *ActivityService) applyRouteNotifyUser(ctx context.Context, decision *Ro
 	return nil
 }
 
-// supervisionDirectRetrySummary 是旧回复被结算时写给用户的说明。它解释「这一轮
-// 为什么没有结果」，但不把责任推给用户。
-const supervisionDirectRetrySummary = "这一轮直连回复卡住了（会话已空闲但回合没收尾），已自动重开一轮。"
-
-// supervisionDirectAbandonSummary 是 Router 对卡住的直连回合作出非重试决定时
-// 写给用户的说明（G-ZM P1.2）。行在那里不标失败是假活，最终会一直挂着。
-const supervisionDirectAbandonSummary = "这一轮直连回复卡住了（会话已空闲但回合没收尾），本轮未自动重开，请在任务里再说一句或点重试。"
-
-// finishPendingForDirectTurn 结算一条被 direct_stalled 监管回合放弃的直连回复行
-// （G-ZM P1.2）：Router 选了 silent/escalate/notify 等非 retry_direct 动作时，
-// 旧行不能留 pending/running 僵尸。条件更新只认仍停在 pending/running、`run_id=”`
-// 且属于本任务的直连回复行；行已被别的路径结算时是空操作。
-func (s *ActivityService) finishPendingForDirectTurn(ctx context.Context, taskID, activityID string) error {
-	if s == nil || s.activities == nil {
-		return errors.New("activity service not configured")
-	}
-	taskID = strings.TrimSpace(taskID)
-	activityID = strings.TrimSpace(activityID)
-	if taskID == "" || activityID == "" {
-		return errors.New("finishPendingForDirectTurn: task and activity id required")
-	}
-	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.activities.db.ExecContext(ctx, `
-UPDATE task_activities SET status=?, summary=?, updated_at=?, completed_at=?
-WHERE id=? AND task_id=? AND type=? AND role=? AND status IN (?,?)
-  AND COALESCE(run_id,'')=''`,
-		ActivityStatusFailed, supervisionDirectAbandonSummary, nowStr, nowStr,
-		activityID, taskID, ActivityTypeAgentReply, RoleAgent, ActivityStatusPending, ActivityStatusRunning)
-	if err != nil {
-		return err
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if updated > 0 {
-		s.broadcastUpdatedByID(ctx, activityID, map[string]any{
-			"status":  ActivityStatusFailed,
-			"summary": supervisionDirectAbandonSummary,
-			"body":    "",
-		})
-		_ = s.activities.ClearBody(ctx, activityID)
-	}
-	return nil
-}
-
 // recordRejectedInspectionAction 把巡检回合里被闸门拒掉的动作折成一条可见系统
 // 说明。巡检没有来源留言，被拒之后整轮只会 failed 在日志里 —— 用户侧什么也
 // 看不到，也就无从判断「系统发现了问题、但没权限动」。
@@ -385,73 +338,6 @@ func (s *ActivityService) recordRejectedInspectionAction(
 	if created {
 		s.broadcastCreated(act)
 	}
-	return nil
-}
-
-// applyRouteRetryDirect 重开卡住的直连回合（S3-3）：
-//   - 先结算停在 running 的旧回复（条件更新，重放/别人已结算都是空操作）；
-//   - 再用确定性 ID `direct-retry:<decision>` 插一条新的待回复行；
-//   - 最后用原始用户留言跑一轮直连。
-//
-// 幂等：重放先看新行在不在。pending 说明上次崩在「插入后、开跑前」，补跑；
-// running/completed/failed 说明回合已经（或正在）跑，直接返回。
-func (s *ActivityService) applyRouteRetryDirect(ctx context.Context, decision *RouterDecision, task Task, userAct *TaskActivity, action RouterAction) error {
-	activityID := strings.TrimSpace(action.NodeRunID)
-	if activityID == "" {
-		return errors.New("retry_direct: stalled reply id required")
-	}
-	if s.directExecutor == nil {
-		return errors.New("retry_direct is not available: direct executor not configured")
-	}
-	if userAct == nil || strings.TrimSpace(userAct.Body) == "" {
-		return errors.New("retry_direct: originating user message is empty")
-	}
-	retryID := "direct-retry:" + decision.ID
-	existing, err := s.activities.Get(ctx, retryID)
-	if err == nil && existing != nil && existing.Status != ActivityStatusPending {
-		return nil
-	}
-	if err != nil && !errors.Is(err, ErrActivityNotFound) {
-		return err
-	}
-	if updated, changed, settleErr := s.activities.SettleOrphanReply(ctx, activityID, supervisionDirectRetrySummary); settleErr != nil {
-		return fmt.Errorf("settle stalled reply %s: %w", activityID, settleErr)
-	} else if changed {
-		s.broadcastUpdatedByID(ctx, updated.ID, map[string]any{
-			"status":  ActivityStatusCancelled,
-			"summary": supervisionDirectRetrySummary,
-			"body":    "",
-		})
-		// 运行中的进度正文（"步骤 i/n"）不属于终态，留着会被当成结果文案。
-		_ = s.activities.ClearBody(ctx, updated.ID)
-	}
-	if existing != nil && existing.Status == ActivityStatusPending {
-		// 上次插完新行就崩了：补跑这一轮，行本身已经在。
-		s.runTurn(ctx, func(turnCtx context.Context) {
-			s.executeDirectActivityWithSelection(turnCtx, existing, task, userAct.Body, activityTurnSelection(userAct))
-		})
-		return nil
-	}
-	retry := &TaskActivity{
-		ID:               retryID,
-		TaskID:           decision.TaskID,
-		RootID:           task.RootID,
-		Type:             ActivityTypeAgentReply,
-		Role:             RoleAgent,
-		Status:           ActivityStatusPending,
-		ReplyToID:        userAct.ID,
-		RouterDecisionID: decision.ID,
-	}
-	created, err := s.activities.InsertOrIgnore(ctx, retry)
-	if err != nil {
-		return fmt.Errorf("insert retry reply: %w", err)
-	}
-	if created {
-		s.broadcastCreated(retry)
-	}
-	s.runTurn(ctx, func(turnCtx context.Context) {
-		s.executeDirectActivityWithSelection(turnCtx, retry, task, userAct.Body, activityTurnSelection(userAct))
-	})
 	return nil
 }
 

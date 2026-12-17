@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,35 +38,46 @@ func setupSessionNamingApp(t *testing.T) (*AppContext, *kanban.Service, fs.RootI
 	return app, svc, root
 }
 
-// 对话式任务建主会话时用任务名；没名字才退回「#编号」。
-func TestEnsureDirectSessionNamesSessionAfterTaskName(t *testing.T) {
+// builtinNodeExec 构造内置单节点 Workflow 的节点执行档：普通留言与「不用
+// workflow」都从它开 Runflow，任务主会话由它的第一个可运行节点建立。
+func builtinNodeExec(rootID string, task kanban.Task) kanban.WorkflowNodeExecution {
+	return kanban.WorkflowNodeExecution{
+		RootID: rootID,
+		Task:   task,
+		Node:   kanban.BuiltinWorkflowDefinition().Nodes[0],
+	}
+}
+
+// 任务主会话名带任务名与「 / #编号」后缀（内置节点名再缀在后面区分轮次）。
+func TestEnsureWorkflowNodeSessionNamesSessionAfterTaskName(t *testing.T) {
 	app, svc, root := setupSessionNamingApp(t)
 	ctx := context.Background()
 	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID, Name: "登录页闪退"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	key, _, _, err := app.ensureDirectSession(ctx, detail.Task, "")
+	key, err := app.EnsureWorkflowNodeSession(ctx, builtinNodeExec(root.ID, detail.Task))
 	if err != nil {
-		t.Fatalf("ensureDirectSession: %v", err)
+		t.Fatalf("EnsureWorkflowNodeSession: %v", err)
 	}
-	if got := sessionNameForTest(t, app, root.ID, key); got != "登录页闪退" {
-		t.Fatalf("session name = %q, want %q", got, "登录页闪退")
+	want := fmt.Sprintf("登录页闪退 / #%d · 普通对话", detail.Task.TaskNumber)
+	if got := sessionNameForTest(t, app, root.ID, key); got != want {
+		t.Fatalf("session name = %q, want %q", got, want)
 	}
 }
 
-func TestEnsureDirectSessionFallsBackToTaskNumber(t *testing.T) {
+func TestEnsureWorkflowNodeSessionFallsBackToTaskNumber(t *testing.T) {
 	app, svc, root := setupSessionNamingApp(t)
 	ctx := context.Background()
 	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	key, _, _, err := app.ensureDirectSession(ctx, detail.Task, "")
+	key, err := app.EnsureWorkflowNodeSession(ctx, builtinNodeExec(root.ID, detail.Task))
 	if err != nil {
-		t.Fatalf("ensureDirectSession: %v", err)
+		t.Fatalf("EnsureWorkflowNodeSession: %v", err)
 	}
-	want := kanban.TaskSessionName("", detail.Task.TaskNumber)
+	want := fmt.Sprintf("#%d · 普通对话", detail.Task.TaskNumber)
 	if got := sessionNameForTest(t, app, root.ID, key); got != want {
 		t.Fatalf("session name = %q, want %q", got, want)
 	}
@@ -83,9 +95,9 @@ func TestBindTaskSessionNamesKeepsNumberSuffix(t *testing.T) {
 	if created.Task.TaskNumber <= 0 {
 		t.Fatalf("task_number = %d, want a positive number to build the suffix from", created.Task.TaskNumber)
 	}
-	key, _, _, err := app.ensureDirectSession(ctx, created.Task, "")
+	key, err := app.EnsureWorkflowNodeSession(ctx, builtinNodeExec(root.ID, created.Task))
 	if err != nil {
-		t.Fatalf("ensureDirectSession: %v", err)
+		t.Fatalf("EnsureWorkflowNodeSession: %v", err)
 	}
 	renamed, err := svc.RenameTask(ctx, root.ID, created.Task.ID, "新名")
 	if err != nil {

@@ -53,7 +53,9 @@ func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
 	if err := validateRuntimeEventActions(&heartbeat, []RouterAction{{Kind: RouterActionMessageAgent, Body: "继续"}}, RouterConfig{}); err == nil {
 		t.Fatal("heartbeat accepted continuation")
 	}
-	for _, kind := range []RouterTriggerKind{RouterTriggerRunStalled, RouterTriggerDirectStalled} {
+	// direct_stalled 常量已随直连执行器删除；字面量钉住「旧 trigger kind 不获得
+	// 续聊权」——闸门对未知 kind 一律拒绝。
+	for _, kind := range []RouterTriggerKind{RouterTriggerRunStalled, RouterTriggerKind("direct_stalled")} {
 		stalled := *base
 		stalled.Trigger = RouterBriefTrigger{Kind: kind}
 		stalled.Event = &RouterBriefEvent{Kind: string(kind)}
@@ -79,7 +81,7 @@ func TestNoUserActivityContinuationGate(t *testing.T) {
 	if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionMessageAgent) {
 		t.Fatal("run_stalled should not allow message_agent")
 	}
-	if routeActionAllowedWithoutUserActivity(string(RouterTriggerDirectStalled), RouterActionRunWorkflow) {
+	if routeActionAllowedWithoutUserActivity(string(RouterTriggerKind("direct_stalled")), RouterActionRunWorkflow) {
 		t.Fatal("direct_stalled should not allow run_workflow")
 	}
 	if !routeActionAllowedWithoutUserActivity(string(RouterTriggerTurnSettled), RouterActionSay) {

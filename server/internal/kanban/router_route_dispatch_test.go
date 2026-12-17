@@ -42,11 +42,6 @@ func TestRouterRouteSayRepliesWithoutLegacyDispatch(t *testing.T) {
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("route say started legacy runs: %#v", runs)
 	}
-	select {
-	case <-f.direct.done:
-		t.Fatal("say must not start a direct agent turn")
-	default:
-	}
 	decisions, err := NewRouterStore(f.store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
 	if err != nil || len(decisions) != 1 {
 		t.Fatalf("decisions = %d err=%v", len(decisions), err)

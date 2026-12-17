@@ -44,7 +44,7 @@ func autoFinishFromContext(ctx context.Context) bool {
 // maybeAutoFinishWorktree 在终态/归档时调用。重复调用只会排一次：判据是任务事件
 // finish_auto_queued，和原先 AddEvent 的幂等 id 不同（那个 id 每次都是新的）。
 func (s *Service) maybeAutoFinishWorktree(ctx context.Context, rootID, taskID string) {
-	if !s.autoFinishEnabled() || s.directExecutor == nil {
+	if !s.autoFinishEnabled() || s.workflowNodeRunner() == nil {
 		return
 	}
 	rootID, taskID = strings.TrimSpace(rootID), strings.TrimSpace(taskID)

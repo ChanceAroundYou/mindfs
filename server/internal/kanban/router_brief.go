@@ -253,14 +253,6 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		// shadow 干跑决定（见 supervisionActionSplit）。
 		{
 			switch {
-			case trigger.Event.Kind == RouterEventDirectStalled:
-				// 直连事件没有 Run：水位按卡住的那条回复行重算。
-				if task, taskErr := store.GetTask(ctx, trigger.Event.TaskID); taskErr == nil {
-					activityID := routerEventPayloadString(trigger.Event.PayloadJSON, "activity_id")
-					if reply, replyErr := NewActivityStore(store.db).Get(ctx, activityID); replyErr == nil {
-						brief.Supervision = rs.service.supervisionDirectObservation(ctx, store, task, reply, time.Now().UTC())
-					}
-				}
 			case routerEventHealthKind(trigger.Event.Kind):
 				// 巡检与重启恢复事件没有 Run：现场全在载荷与回复行里，观测按它们重算
 				// （turn_stalled 的水位要取实时内存值，不能信事件里的快照）。

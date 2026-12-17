@@ -2,17 +2,16 @@ package kanban
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
-// W3-3：重启恢复与停滞的监管动作（Plan 2026-11-22）。
+// W3-3 遗留观测：重启恢复与停滞的监管（Plan 2026-11-22）。
 //
-// W3-2 的启动对账与巡检只负责把现场写成事件；这一层决定 Router 能不能在上面
-// 动手。用户裁定「重启后可以重试至多 3 次」：一次重启常常只是把好回合打断，
-// 值得多给几次，但必须封顶，否则模型反复重开会变成死循环。
+// 直连执行器已删除，retry_direct 不再是可执行动作。这一层只剩遗留事件（旧库）
+// 的观测与计数：监管块如实描述旧回复的状态，历史 retry_direct 决策按「至多
+// 3 次」计数并关掉 retry_allowed。
 
 // turnInterruptedFixture 造一条「上一进程死在回合中间」的现场：用户留言 + 旧回复
 // 仍停在 running，任务 running，没有任何活会话。
@@ -105,52 +104,9 @@ func TestSettleOrphanDirectReplyEmitsTurnInterruptedEvent(t *testing.T) {
 	}
 }
 
-// 行为：一条 turn_interrupted 走完整条链路 —— 领取、决策、重开。新回合拿到的
-// 是原始用户留言，旧回复保持 cancelled。这正是「重启后不会主动恢复」要补的那一环。
-func TestTurnInterruptedEventRestartsTurn(t *testing.T) {
-	f, now := turnInterruptedFixture(t, RouterSupervisionOn)
-	ctx := context.Background()
-	f.svc.settleOrphanDirectReplies(ctx, f.store)
-	events := turnInterruptedEvents(t, f)
-	if len(events) != 1 {
-		t.Fatalf("turn_interrupted events = %d, want 1", len(events))
-	}
-	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_direct", args: map[string]any{"reason": "重启把这一轮带走了"}},
-	}
-	f.consumeEventsAt(t, now)
-	f.waitEvent(t, events[0].ID, RouterEventDone)
-
-	decision, err := NewRouterStore(f.store.db).DecisionByTurn(ctx, "task-1", events[0].TurnID)
-	must(t, err, "DecisionByTurn")
-	if decision.Status != RouterDecisionApplied {
-		t.Fatalf("decision status = %q, want applied (err=%s)", decision.Status, decision.Error)
-	}
-	retryID := "direct-retry:" + decision.ID
-	var retry *TaskActivity
-	waitForCondition(t, func() bool {
-		act, loadErr := NewActivityStore(f.store.db).Get(ctx, retryID)
-		if loadErr != nil {
-			return false
-		}
-		retry = act
-		return act.Status == ActivityStatusCompleted
-	})
-	if retry.RunID != "" {
-		t.Fatalf("retry reply run id = %q, want empty (direct turn)", retry.RunID)
-	}
-	if f.direct.got != "修复登录" {
-		t.Fatalf("retry ran with body %q, want the original user message", f.direct.got)
-	}
-	if old := f.activityByID(t, "act-stalled"); old.Status != ActivityStatusCancelled {
-		t.Fatalf("old reply status = %q, want cancelled", old.Status)
-	}
-	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
-}
-
-// 行为：turn_interrupted 的监管块认得出「这一轮已经被重启结算」，于是重开不需要
-// 「旧回复仍停在 pending/running」这个前提 —— 那条回复永远不会再有进展了。
-func TestHealthSupervisionInterruptedAllowsRetryOfSettledReply(t *testing.T) {
+// 行为：turn_interrupted 的监管块认得出「这一轮已经被重启结算」—— 遗留观测
+// 不再要求「旧回复仍停在 pending/running」这个前提，那条回复永远不会再有进展。
+func TestHealthSupervisionInterruptedObservesSettledReply(t *testing.T) {
 	f, now := turnInterruptedFixture(t, RouterSupervisionOn)
 	ctx := context.Background()
 	f.svc.settleOrphanDirectReplies(ctx, f.store)
@@ -176,17 +132,12 @@ func TestHealthSupervisionInterruptedAllowsRetryOfSettledReply(t *testing.T) {
 	if obs.Direct.MaxRetries != supervisionInterruptedMaxRetries {
 		t.Fatalf("max_retries = %d, want %d", obs.Direct.MaxRetries, supervisionInterruptedMaxRetries)
 	}
-
-	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}, Supervision: obs}
-	action := RouterAction{Kind: RouterActionRetryDirect, NodeRunID: "act-stalled"}
-	if err := validateSupervisionActions(brief, []RouterAction{action}, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
-		t.Fatalf("retry_direct rejected on an interrupted turn: %v", err)
-	}
 }
 
-// 行为：自动重开有上限 —— 用户裁定「重启后可以重试至多 3 次」。第 3 次之后
-// 观测必须自己把 retry_allowed 关掉，校验也必须拒绝，不能靠模型自觉。
-func TestInterruptedRetryStopsAfterThree(t *testing.T) {
+// 行为：自动重开的观测上限是 3 —— 用户裁定「重启后可以重试至多 3 次」。第 3 次
+// 之后观测自己把 retry_allowed 关掉；retry_direct 已不可执行，这个上限现在只
+// 作为旧库的观测与计数生效。
+func TestInterruptedRetryObservationStopsAfterThree(t *testing.T) {
 	f, now := turnInterruptedFixture(t, RouterSupervisionOn)
 	ctx := context.Background()
 	f.svc.settleOrphanDirectReplies(ctx, f.store)
@@ -198,30 +149,18 @@ func TestInterruptedRetryStopsAfterThree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	config := RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}
-	brief := func() *SituationBrief {
-		obs := f.svc.healthEventSupervision(ctx, f.store, task, events[0], now)
-		return &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}, Supervision: obs}
-	}
-	action := RouterAction{Kind: RouterActionRetryDirect, NodeRunID: "act-stalled"}
-
 	for i := 0; i < supervisionInterruptedMaxRetries; i++ {
-		if err := validateSupervisionActions(brief(), []RouterAction{action}, config); err != nil {
-			t.Fatalf("retry %d rejected with only %d used: %v", i+1, i, err)
-		}
 		insertInterruptedRetryDecision(t, f, i)
 	}
-	obs := brief().Supervision
+	obs := f.svc.healthEventSupervision(ctx, f.store, task, events[0], now)
+	if obs == nil || obs.Direct == nil {
+		t.Fatalf("observation = %+v, want a direct supervision block", obs)
+	}
 	if obs.Direct.RetriesUsed != supervisionInterruptedMaxRetries {
 		t.Fatalf("retries_used = %d, want %d", obs.Direct.RetriesUsed, supervisionInterruptedMaxRetries)
 	}
 	if obs.Direct.RetryAllowed {
 		t.Fatalf("retry_allowed still true after %d retries", obs.Direct.RetriesUsed)
-	}
-	err = validateSupervisionActions(brief(), []RouterAction{action}, config)
-	var budget *supervisionBudgetError
-	if !errors.As(err, &budget) {
-		t.Fatalf("4th retry error = %v, want a budget error", err)
 	}
 }
 
@@ -241,9 +180,9 @@ VALUES (?, 'task-1', ?, ?, 'uact-direct', ?, ?, ?, ?, ?)`,
 	}
 }
 
-// 行为：turn_stalled 的停滞证据来自输出水位，探针可能仍报「在回复」。这种时候
-// 重开必须被允许 —— 探针能证明进程活着，不能证明有进展。
-func TestHealthSupervisionStalledAllowsRetryWhileProbeReplies(t *testing.T) {
+// 行为：turn_stalled 的停滞证据来自输出水位，探针可能仍报「在回复」。观测必须
+// 记下这个区分 —— 探针能证明进程活着，不能证明有进展。
+func TestHealthSupervisionStalledObservesWatermarkWhileProbeReplies(t *testing.T) {
 	f := newTaskHealthFixture(t, "task-stall", StatusRunning, "sess-stall")
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
@@ -279,14 +218,10 @@ func TestHealthSupervisionStalledAllowsRetryWhileProbeReplies(t *testing.T) {
 	if !obs.Direct.Replying {
 		t.Fatal("fixture expected the probe to still report the session as replying")
 	}
-	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-stall", Status: StatusRunning}, Supervision: obs}
-	action := RouterAction{Kind: RouterActionRetryDirect, NodeRunID: "act-stall"}
-	if err := validateSupervisionActions(brief, []RouterAction{action}, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
-		t.Fatalf("watermark stall cannot be retried while the probe still says replying: %v", err)
-	}
 }
 
-// 行为：孤儿任务下面什么都没有，没有可重开的回复。可以通知/升级，不能 retry_direct。
+// 行为：孤儿任务下面什么都没有，没有可重开的回复。观测只留通用块，可以
+// 通知/升级；retry_direct 已不可执行（派发层拒绝）。
 func TestHealthSupervisionOrphanedAllowsNotifyOnly(t *testing.T) {
 	f := newTaskHealthFixture(t, "task-orphan", StatusRunning, "sess-gone")
 	ctx := context.Background()
@@ -322,10 +257,6 @@ func TestHealthSupervisionOrphanedAllowsNotifyOnly(t *testing.T) {
 	notify := RouterAction{Kind: RouterActionNotifyUser, Body: "任务写着在跑，但底下什么都没有了"}
 	if err := validateSupervisionActions(brief, []RouterAction{notify}, config); err != nil {
 		t.Fatalf("notify_user rejected on an orphaned task: %v", err)
-	}
-	retry := RouterAction{Kind: RouterActionRetryDirect, NodeRunID: "act-none"}
-	if err := validateSupervisionActions(brief, []RouterAction{retry}, config); err == nil {
-		t.Fatal("retry_direct accepted on an orphaned task with no reply row")
 	}
 }
 

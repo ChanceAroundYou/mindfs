@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -186,38 +185,17 @@ func TestTaskWorktreeBranchMergedWithoutAWorktree(t *testing.T) {
 	}
 }
 
-// 收尾不再追加阶段：BeginFinishWorktree 起一轮普通对话，用一个完成标记判定成功。
-// 同一时刻只允许一次收尾，重复请求必须被挡回。
-type fakeFinishExecutor struct {
-	mu          sync.Mutex
-	prompt      string
-	reply       string
-	err         error
-	started     chan struct{}
-	startedOnce sync.Once
-	release     chan struct{}
-}
-
-func (f *fakeFinishExecutor) RunDirectActivity(_ context.Context, _ Task, body string) (string, error) {
-	f.mu.Lock()
-	f.prompt = body
-	f.mu.Unlock()
-	if f.started != nil {
-		f.startedOnce.Do(func() { close(f.started) })
-	}
-	if f.release != nil {
-		<-f.release
-	}
-	return f.reply, f.err
-}
+// 收尾不再追加阶段：BeginFinishWorktree 起一轮内置单节点 Runflow，用一个完成
+// 标记判定成功。同一时刻只允许一次收尾，重复请求必须被挡回。
 
 func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, _ := finishFixture(t, "")
 	taskID := mustTaskID(t, svc, root.ID)
 	parkAtWaitingUser(t, svc, root.ID, taskID)
-	exec := &fakeFinishExecutor{reply: "done\n" + finishTurnDoneMarker}
-	svc.SetDirectExecutor(exec)
+	runner := newRuntimeRunner(-1)
+	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "done\n" + finishTurnDoneMarker}}}
+	svc.SetWorkflowNodeRunner(runner)
 
 	if _, err := svc.BeginFinishWorktree(ctx, BeginFinishInput{RootID: root.ID, TaskID: taskID}); err != nil {
 		t.Fatalf("BeginFinishWorktree: %v", err)
@@ -225,9 +203,7 @@ func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	waitForCondition(t, func() bool {
 		return !svc.Finishing(root.ID, taskID)
 	})
-	exec.mu.Lock()
-	prompt := exec.prompt
-	exec.mu.Unlock()
+	prompt := runner.promptOf(0)
 	if !strings.Contains(prompt, "收尾") && !strings.Contains(prompt, "worktree") {
 		t.Fatalf("finish prompt looks wrong: %q", prompt)
 	}
@@ -247,7 +223,9 @@ func TestFinishTurnWithoutMarkerIsNotSuccess(t *testing.T) {
 	svc, root, _, _ := finishFixture(t, "")
 	taskID := mustTaskID(t, svc, root.ID)
 	parkAtWaitingUser(t, svc, root.ID, taskID)
-	svc.SetDirectExecutor(&fakeFinishExecutor{reply: "合并撞上冲突，需要你处理"})
+	runner := newRuntimeRunner(-1)
+	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "合并撞上冲突，需要你处理"}}}
+	svc.SetWorkflowNodeRunner(runner)
 
 	if _, err := svc.BeginFinishWorktree(ctx, BeginFinishInput{RootID: root.ID, TaskID: taskID}); err != nil {
 		t.Fatalf("BeginFinishWorktree: %v", err)

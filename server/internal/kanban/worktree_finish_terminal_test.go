@@ -26,9 +26,9 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// 收尾回合要落到会话上：没有直连执行端口就显式失败，
+// 收尾回合要落到会话上：没有节点执行端口就显式失败，
 // 而不是留一个永远不动的「收尾中」。
-func TestBeginFinishWorktreeRefusesWithoutDirectExecutor(t *testing.T) {
+func TestBeginFinishWorktreeRefusesWithoutNodeRunner(t *testing.T) {
 	mainDir := newGitRoot(t)
 	worktreePath := filepath.Join(mainDir, ".worktree", "task-1")
 	gitForTest(t, mainDir, "worktree", "add", "-q", "-b", "task-1", worktreePath)
@@ -83,7 +83,7 @@ func TestBeginFinishWorktreeRevivesTerminalTasks(t *testing.T) {
 				t.Fatalf("park terminal: %v", err)
 			}
 
-			svc.SetDirectExecutor(&fakeFinishExecutor{reply: "收尾完成\n" + finishTurnDoneMarker})
+			wireFinishNodeRunner(t, svc, "收尾完成\n"+finishTurnDoneMarker)
 			if _, err := svc.BeginFinishWorktree(context.Background(), BeginFinishInput{
 				RootID: root.ID, TaskID: task.ID,
 			}); err != nil {
@@ -138,7 +138,7 @@ func TestBeginFinishWorktreeLeavesTerminalTaskUntouchedWhenRefused(t *testing.T)
 		prepare func(task *Task)
 	}{
 		{
-			name:    "no direct executor",
+			name:    "no node runner",
 			wantErr: "收尾执行端口未配置",
 			prepare: func(*Task) {},
 		},

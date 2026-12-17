@@ -20,19 +20,12 @@ func TestActivityService_NoWorkflowsFallsBackToBuiltInWorkflow(t *testing.T) {
 	f := setupWorkflowlessActivityService(t)
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
-	direct := &fakeDirectExecutor{reply: "不该出现的降级回复", done: make(chan struct{})}
-	f.service.SetDirectExecutor(direct)
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "你好", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	exec.waitExecuted(t)
-	select {
-	case <-direct.done:
-		t.Fatal("direct executor must not run: built-in workflow replaces direct fallback")
-	case <-time.After(50 * time.Millisecond):
-	}
 	if agentAct.RunID == "" {
 		t.Fatal("fallback must link the agent activity to the built-in runflow")
 	}
@@ -50,8 +43,6 @@ func TestActivityService_NoWorkflowsFallsBackToBuiltInWorkflow(t *testing.T) {
 func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {
 	ctx := context.Background()
 	f := setupWorkflowlessActivityService(t)
-	direct := &fakeDirectExecutor{reply: "不该出现的降级回复", done: make(chan struct{})}
-	f.service.SetDirectExecutor(direct)
 	version := "workflow-from-control-plane@r1"
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &version)
@@ -61,11 +52,6 @@ func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {
 	stored := waitFinishedActivity(t, f.service, agentAct.ID, ActivityStatusFailed)
 	if stored.Summary != ErrVersionNotFound.Error() {
 		t.Fatalf("summary = %q, want %q", stored.Summary, ErrVersionNotFound.Error())
-	}
-	select {
-	case <-direct.done:
-		t.Fatal("direct executor must not run when a specified version is missing")
-	case <-time.After(50 * time.Millisecond):
 	}
 }
 
