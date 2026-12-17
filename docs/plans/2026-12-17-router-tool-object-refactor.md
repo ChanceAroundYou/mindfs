@@ -3,6 +3,14 @@
 
 # Router 工具对象分层与直连 Workflow 统一
 
+> **状态（2026-12-18 补注）**：本计划的部分条款已被
+> `docs/superpowers/plans/2026-12-17-workflow-runflow-router-redesign.md` 取代并落地：
+> 兼容 alias 机制已整体删除（工具面重建为 canonical registry，task/workflow/runflow/node/user
+> 五对象）；**系统不保留 direct fallback**——directExecutor、`retry_direct`、
+> `settle_direct_reply` 与 legacy direct supervision 已全部删除，直连回合与「不用
+> workflow」一律经内置单节点 Workflow 执行。下文提及 alias 兼容与 legacy direct 的
+> 段落均为历史记录，不再代表当前行为。
+
 ## 目标
 
 按真实对象层 task → workflow → node（包含该节点会话/进程）→ user 整理 Router 工具。Worktree 作为资源操作组，不虚构 worker 独立实体。普通直连消息改由单节点临时 Workflow 执行，保留会话连续性和旧 direct 事件兼容。

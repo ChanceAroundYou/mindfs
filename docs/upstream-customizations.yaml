@@ -1872,11 +1872,6 @@ groups:
       - server/internal/api/stream_hub.go:PendingTurnIDMatches
       - server/internal/api/stream_hub_pending.go:SetPendingReply
       - server/internal/api/appcontext_task_flags.go:EndSessionTurn
-      - server/internal/api/appcontext_activity.go:return s.runWorkflowTurn(ctx, req)
-      - server/internal/api/ws_session_message.go:runSessionMessage
-      - "server/internal/api/ws_session_message.go:h.startNextQueuedSessionMessage(rootID, key)\n\t}()"
-      - server/internal/agent/codex/session.go:handleStreamedEvents
-
   - id: G-BG
     title: 会话窗口读不整表解析（冷开窗按需读 + tail 增量三处缺陷 + 搜索 cap + O1 两条全量 aux 热路径）
     kind: fix
@@ -2393,25 +2388,6 @@ groups:
       - server/internal/api/stream_hub.go:PendingTurnIDMatches
       - server/internal/api/stream_hub.go:ClearSessionPending
       - server/internal/api/appcontext_task_flags.go:EndSessionTurn
-      - server/internal/api/appcontext_activity.go:return s.runWorkflowTurn(ctx, req)
-      - server/internal/api/ws_session_message.go:runSessionMessage
-      - server/internal/agent/acp/process_lifecycle.go:SendMessage
-      - server/internal/agent/types/turn.go:WithPromptTurnID
-      - server/internal/session/types_aux_compact.go:CompactExchangeAux
-      - server/internal/api/usecase/session_blocks_backfill.go:backfillTurnsFromWindow
-      - server/internal/api/usecase/session_blocks_backfill.go:missingBlockSeqs
-      - server/internal/api/usecase/session_read.go:GetSessionBlocksWindow
-      - server/internal/api/usecase/session_turn_identity_persist.go:persistTurnBlocks
-      - server/internal/session/manager_exchange_write.go:AddExchangeForAgentAndGetSeq
-      - server/internal/session/manager_exchange_write.go:AddExchangeForAgentAtWithIdentityFactory
-      - server/internal/api/usecase/session_blocks_write_test.go:TestAssistantReasoningBlocksUseAllocatedSeqFromFreshSession
-      - server/internal/api/usecase/session_fork_helpers.go:copyForkBlocks
-      - server/internal/api/usecase/session_read.go:GetSessionBlocksWindow
-      - server/internal/api/http_sessions_detail.go:windowSeqsForExchanges
-      - web/src/hooks/sessionBlocks.ts:buildAssistantTimelineFromBlocks
-      - web/src/hooks/sessionBlocks.ts:blocksForSeq
-      - web/src/services/session/sessionExchangeMerge.ts:export function toPersistentBlocks(
-
   - id: G-JE
     title: 回合身份收敛为两个 id（turn_id/native_* → mindfs_id/agent_id）
     kind: arch
@@ -8437,7 +8413,7 @@ groups:
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/worktree_finish_turn.go
       - server/internal/kanban/service_tasks.go
-      - server/internal/api/appcontext_activity.go
+
       - server/internal/api/http_activities.go
       - server/internal/api/http_activities_test.go
       - server/internal/api/http_tasks.go
@@ -8460,7 +8436,7 @@ groups:
       - web/tests/worktree-finish.test.mjs
     tests:
       - server/internal/kanban/activity_service_test.go
-      - server/internal/api/appcontext_activity_test.go
+
       - server/internal/api/appcontext_workflow_test.go
       - server/internal/api/http_activities_test.go
       - server/internal/api/http_tasks_begin_finish_test.go
@@ -8469,12 +8445,12 @@ groups:
       - web/tests/upstream-removals.test.mjs
       - web/tests/worktree-finish.test.mjs
     anchors:
-      - 'server/internal/kanban/activity_service_ports.go:type ActivityDirectExecutor interface {'
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) beginDirectAgent('
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) executeDirectActivity('
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivity('
-      - 'server/internal/api/appcontext_activity.go:return s.runWorkflowTurn(ctx, req)'
-      - 'server/internal/api/appcontext_activity.go:func pickAgent('
+
+
+
+
+
+
       - 'server/internal/kanban/service_user_turn.go:func (s *Service) PrepareNewUserTurn('
       - 'server/internal/kanban/service_activity_output_text.go:func nodeRunOutputSummary('
       - 'server/internal/kanban/worktree_finish_turn.go:func (s *Service) runFinishTurn('
@@ -8833,9 +8809,9 @@ groups:
       - web/tests/run-timeline-readable.test.mjs
       - web/tests/workflow-selector.test.mjs
     anchors:
-      - 'server/internal/kanban/activity_service_task_status.go:func (s *ActivityService) beginTurnTaskStatus('
+
       - 'server/internal/kanban/activity_service_task_status.go:func (s *ActivityService) markTurnTaskRunning('
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) executeDirectActivity('
+
       - 'server/internal/kanban/activity_service_turns.go:s.markTurnTaskRunning(ctx, task.ID)'
       - 'server/internal/kanban/activity_store_running.go:func (s *ActivityStore) MarkRunningIfActive('
       - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) runTurn('
@@ -9018,8 +8994,8 @@ groups:
       - 'server/internal/kanban/router_types.go:// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。'
       - 'server/internal/kanban/router_types.go:func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {'
       - 'server/internal/kanban/router_service.go:config := rs.service.RouterConfig().Normalized().WithSelection(trigger.Agent, trigger.Model, trigger.Effort)'
-      - 'server/internal/kanban/activity_service_ports.go:RunDirectActivityWithSelection(ctx context.Context, task Task, body string, selection TurnSelection) (string, error)'
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body string, selection kanban.TurnSelection) (string, error) {'
+
+
       - 'server/internal/kanban/router_agent_override_test.go:func TestRouteTurnUsesExplicitAgentOverride(t *testing.T) {'
 
   # ── 拖选复制只认聊天正文 ─────────────────────────────────────────────
@@ -9147,8 +9123,8 @@ groups:
       - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
       - 'server/internal/kanban/activity_service_dispatch.go:if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {'
       - 'server/internal/kanban/activity_service_turns.go:errors.Is(err, ErrWorkflowTurnActive)'
-      - 'server/internal/kanban/activity_service_turns.go:s.tasks.recordReplySummaryIfActive('
-      - 'server/internal/kanban/activity_service_turns.go:if err := s.tasks.checkRouteDirectGate(ctx, task.ID); err != nil {'
+
+
       - 'server/internal/kanban/router_brief.go:if trigger.Mode != RouterModeRoute && trigger.Brief != nil {'
       - 'server/internal/kanban/router_brief_views.go:kinds[nodeRun.NodeID] != NodeKindAgent'
       - 'server/internal/kanban/activity_route_apply.go:func (s *ActivityService) ApplyRouteActions('
@@ -9479,7 +9455,7 @@ groups:
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) beginCoordinateEventTurn('
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) replayCoordinateEventDecision('
       - 'server/internal/kanban/router_coordinate_turn.go:func (rs *RouterService) finishCoordinateEventTurn('
-      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
+
       - 'server/internal/kanban/activity_route_dispatch.go:RouterActionRecordAcceptance:'
       - 'server/internal/kanban/router_service.go:if trigger.Event != nil {'
       - 'server/internal/kanban/router_service.go:recover = rs.store.recoverInterruptedUserMessageDecisions'
@@ -10019,7 +9995,7 @@ groups:
       - web/src/i18n/locales/en-US-tasks.ts
     tests:
       - server/internal/kanban/service_activity_summary_test.go
-      - server/internal/kanban/activity_direct_summary_test.go
+
       - server/internal/kanban/activity_task_status_test.go
       - server/internal/kanban/router_route_test.go
       - web/tests/run-timeline-readable.test.mjs
@@ -10029,12 +10005,12 @@ groups:
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) scheduleReplySummaryCompression('
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) applyCompressedReplySummary('
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) resolveCompressUserMessage('
-      - 'server/internal/kanban/service_activities_summary.go:func (s *Service) scheduleDirectReplySummaryCompression('
+
       - 'server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed'
       - 'server/internal/kanban/service_activities_summary.go:activities.ReplaceSummaryIfUnchanged(ctx, target.activityID, target.wantSummary, text)'
       - 'server/internal/kanban/service_activities_summary.go:store.ReplaceTaskResultSummaryIfUnchanged(ctx, target.taskID, target.wantTaskResult, text)'
-      - 'server/internal/kanban/activity_service_ports.go:replySummarizer func(ctx context.Context, store *TaskStore, activity *TaskActivity, raw string)'
-      - 'server/internal/kanban/activity_service_turns.go:s.replySummarizer(ctx, s.tasks, agentAct, text)'
+
+
       - 'server/internal/kanban/service_activities_summary.go:const runSummaryCompressMaxRunes = 800'
       - 'server/internal/kanban/service_activities_summary.go:_, width := utf8.DecodeRuneInString(text[idx:])'
       - 'server/internal/kanban/service_activities.go:s.scheduleReplySummaryCompression(ctx, store, run, activity, raw)'
@@ -10045,7 +10021,7 @@ groups:
       - 'server/app/workspace_build.go:services.Kanban.SetSummaryCompressor(api.NewWorkflowSummaryCompressor('
       - 'server/internal/kanban/activity_service_task_status.go:func (s *ActivityService) markTurnTaskWaitingUser('
       - 'server/internal/kanban/activity_route_apply.go:s.markTurnTaskWaitingUser(ctx, task.ID)'
-      - 'server/internal/kanban/activity_service_turns.go:s.markTurnTaskWaitingUser(ctx, task.ID)'
+
       - 'web/src/components/task/runTimelinePayload.ts:const PROSE_KEYS = ["summary", "result", "message", "text", "title", "detail"];'
       - 'web/src/components/task/runTimelineModel.ts:export function nodeRunDurationMs('
       - 'web/src/components/shell/PanelShell.tsx:max-height: calc(var(--panel-vh, 100dvh) - 56px) !important;'
@@ -10129,7 +10105,7 @@ groups:
       - server/internal/kanban/task_store_delete_cascade_test.go
       - server/internal/kanban/router_observability_test.go
     anchors:
-      - 'server/internal/kanban/activity_service_turns.go:if s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {'
+
       - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog(ctx context.Context) bool {'
       - 'server/internal/kanban/router_brief.go:routerBriefTriggerBodyLimit = 8000'
       - 'server/internal/kanban/router_brief.go:Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
@@ -10212,7 +10188,7 @@ groups:
       - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
       - 'server/internal/kanban/router_prompt.md:→ `router_message_agent`（它沿用任务主会话，和前几轮是同一段上下文）'
-      - 'server/internal/kanban/router_prompt.md:才 `router_run_workflow`（workflow_id 必须来自 brief）'
+
       - 'server/internal/kanban/router_prompt.md:**会话连续性**'
       - 'server/internal/kanban/router_prompt.md:拿不准时选 `message_agent`，不要选 workflow。'
       - 'server/internal/kanban/router_prompt_guidance_test.go:func TestRouterPromptPrefersMessageAgentForContinuity(t *testing.T) {'
@@ -10636,8 +10612,7 @@ groups:
     boundary: "不改 Router 配置（`router.model` 仍是用户定下的 ok）；不改工作流节点自己的 agent/model（节点参数已有的照旧优先，`workflow-blank/debug/new-feature` 本来就写死 claude + sonnet）；不给存量 codex 主会话做迁移或换 Agent；不改前端 Agent 选择（新建会话面板、定时任务对话框仍是用户显式选）；不加 UI 配置入口，也没有 CLI flag。"
     files:
       - server/internal/api/appcontext.go
-      - server/internal/api/appcontext_activity.go
-      - server/internal/api/appcontext_activity_test.go
+
       - server/app/server.go
       - server/app/workspace.go
       - server/app/workspace_build.go
@@ -10647,26 +10622,26 @@ groups:
       - cli/cmd/startup_config_test.go
       - server/cmd/mindfs-server/main.go
     tests:
-      - server/internal/api/appcontext_activity_test.go
+
       - server/app/task_dispatch_defaults_test.go
       - cli/cmd/startup_config_test.go
     anchors:
-      - 'server/internal/api/appcontext_activity.go:func pickAgent(statuses []agent.Status, preferred string) string {'
-      - 'server/internal/api/appcontext_activity.go:if status.Available || status.Installed {'
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithSelection(ctx context.Context, task kanban.Task, body string, selection kanban.TurnSelection) (string, error) {'
-      - 'server/internal/api/appcontext_activity.go:Mode:            strings.TrimSpace(selection.Mode),'
-      - 'server/internal/api/appcontext_activity.go:Effort:          strings.TrimSpace(selection.Effort),'
-      - 'server/internal/api/appcontext_activity.go:FastService:     strings.TrimSpace(selection.FastService),'
-      - 'server/internal/api/appcontext_activity.go:model = s.taskModelFor(agentName)'
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) taskModelFor(agentName string) string {'
+
+
+
+
+
+
+
+
       - 'server/app/server.go:func taskConfigFromOptions(opts StartOptions) taskConfig {'
       - 'server/app/server.go:taskConfigFromOptions(opts),'
       - 'server/app/workspace_build.go:TaskModel: m.shared.taskConfig.Model,'
       - 'cli/cmd/startup.go:Task     *startupTaskConfig     `json:"task"`'
       - 'cli/cmd/mindfs.go:TaskModel:                          taskModel,'
       - 'server/cmd/mindfs-server/main.go:TaskModel:                          taskModel,'
-      - 'server/internal/api/appcontext_activity_test.go:func TestPickAgentPrefersConfiguredTaskAgent('
-      - 'server/internal/api/appcontext_activity_test.go:func TestRunDirectActivityUsesTaskDefaultsForNewMainSession('
+
+
       - 'server/app/task_dispatch_defaults_test.go:func TestTaskConfigDefaults('
   - id: G-NG
     title: 任务会话收拢（一轮 Run 一条会话 + Router session_mode + 侧栏按 task_id 分组）
@@ -10887,7 +10862,7 @@ groups:
       - 'server/internal/kanban/router_brief.go:if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {'
       - 'server/internal/kanban/router_brief_views.go:"unknown": 0}'
       - 'server/internal/kanban/router_brief_views.go:func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {'
-      - 'server/internal/kanban/router_brief.go:router_read_session 默认给最后一段文本，用 offset 往前翻；只能读本任务的会话'
+
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {'
       - 'server/internal/kanban/workflow_recovery_projection.go:func (s *Service) settleWorkflowReplyUnknown(ctx context.Context, store *TaskStore, runID string) {'
       - 'server/internal/kanban/workflow_recovery.go:if len(plan.UnknownIDs) > unknownBefore && !wake && !paused {'
@@ -11167,7 +11142,7 @@ groups:
       - server/internal/kanban/router_supervision_actions.go
       - server/internal/kanban/router_supervision_actions_test.go
       - server/internal/kanban/router_supervision_tools.go
-      - server/internal/kanban/router_supervision_turn.go
+
       - server/internal/kanban/activity_route_supervision.go
       - server/internal/kanban/workflow_node_supervision_retry.go
       - server/internal/kanban/workflow_node_holds.go
@@ -11188,7 +11163,7 @@ groups:
       - server/app/router_supervision_config_test.go
       - server/internal/kanban/router_supervision_s3_test.go
       - server/internal/kanban/router_supervision_direct.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
       - server/internal/kanban/router_event_direct.go
       - server/internal/kanban/router_event_payload.go
       - server/internal/kanban/router_tools_inspect.go
@@ -11222,11 +11197,11 @@ groups:
       - cli/cmd/startup_config_test.go
       - server/app/router_supervision_config_test.go
       - server/internal/kanban/router_supervision_s3_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
       - server/internal/kanban/workflow_node_holds_test.go
       - web/tests/task-supervision-entry.test.mjs
     anchors:
-      - 'server/internal/kanban/activity_service_turns.go:失败与成功一样以「等用户」收尾'
+
       - 'server/internal/agent/claude/session_message_loop_helpers.go:case "content_block_start", "content_block_stop", "message_start", "message_stop", "message_delta":'
       - 'server/internal/kanban/task_store_legacy_cleanup.go:func (s *TaskStore) ListLegacyImportRunsOnTerminalTasks('
       - 'server/internal/kanban/task_store_legacy_cleanup.go:func (s *TaskStore) SettleLegacyImportRun('
@@ -11250,32 +11225,32 @@ groups:
       - 'server/internal/kanban/router_event_brief.go:"supervision",'
       - 'server/internal/kanban/router_brief.go:brief.Supervision = rs.service.supervisionObservation('
       - 'server/internal/kanban/router_supervision_actions.go:func validateSupervisionActions('
-      - 'server/internal/kanban/router_supervision_actions.go:type supervisionBudgetError struct'
+
       - 'server/internal/kanban/router_supervision_actions.go:func supervisionActionSplit('
       - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) supervisionTools() []RouterToolSpec {'
       - 'server/internal/kanban/router_tools_specs.go:return withRouterToolMetadata(append(tools, e.supervisionTools()...))'
       - 'server/internal/kanban/router_tools.go:if err := validateSupervisionActions(brief, actions, config); err != nil {'
       - 'server/internal/kanban/router_coordinate_turn.go:applicable, shadowed := supervisionActionSplit('
-      - 'server/internal/kanban/router_coordinate_turn.go:if isSupervisionBudgetError(validationErr) {'
+
       - 'server/internal/kanban/router_coordinate_turn.go:func countUserTurnDecisions('
-      - 'server/internal/kanban/router_supervision_turn.go:func (rs *RouterService) stopSupervisionForUser('
+
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) applyRouteRetryNode('
       - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) applyRouteNotifyUser('
       - 'server/internal/kanban/workflow_node_supervision_retry.go:func (s *Service) RetryFailedWorkflowNode('
       - 'cli/cmd/startup.go:type startupRouterSupervisionConfig struct {'
       - 'server/app/server.go:Supervision: kanban.RouterSupervisionConfig{'
-      - 'server/internal/kanban/router_supervision_turn.go:func (rs *RouterService) stopSupervisionForUser('
+
       - 'server/internal/kanban/router_supervision.go:func supervisionDecisionStats('
       - 'server/internal/kanban/service_router.go:SupervisionActionsLastHour int'
       - 'server/internal/kanban/router_supervision_direct.go:const supervisionDirectMaxRetries = 1'
-      - 'server/internal/kanban/router_supervision_actions.go:case RouterActionRetryDirect:'
-      - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Status != ActivityStatusPending && obs.Direct.Status != ActivityStatusRunning {'
+
+
       - 'server/internal/kanban/router_supervision_tools.go:工具名必须每轮稳定'
-      - 'server/internal/kanban/router_event_direct.go:func (s *Service) scanDirectStalledEvents('
+
       - 'server/internal/kanban/router_event_store.go:if ev.RunID == "" && !routerEventAllowsEmptyRun(ev.Kind) {'
-      - 'server/internal/kanban/router_coordinate.go:case RouterEventDirectStalled:'
-      - 'server/internal/kanban/router_coordinate_turn.go:if event.Kind == RouterEventDirectStalled && !rs.directEvidenceHolds(ctx, *event) {'
-      - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) applyRouteRetryDirect('
+
+
+
       - 'web/src/services/task/routerDecisions.ts:/router-decisions`, params, nodeId)'
       - 'web/src/components/task/useSupervisionEntry.ts:fetchRouterDecisions(rootId, taskId, nodeId)'
       - 'web/src/components/task/supervisionEntryModel.ts:const SUPERVISION_TRIGGERS = new Set(["run_failed", "run_stalled", "direct_stalled"]);'
@@ -11467,10 +11442,10 @@ groups:
       - 'server/internal/kanban/router_types.go:Summary string `json:"summary,omitempty"`'
       - 'server/internal/kanban/router_tools_complete.go:func (e *routerToolEnv) completeTaskTool('
       - 'server/internal/kanban/router_tools_specs.go:e.completeTaskTool()'
-      - 'server/internal/kanban/router_tools.go:complete_task cannot be combined with an execution action'
+
       - 'server/internal/kanban/router_tools.go:return fmt.Errorf("%s is not allowed while a node is still running", action.Kind)'
       - 'server/internal/kanban/router_tools.go:complete_task is not allowed on a %s task'
-      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,'
+
       - 'server/internal/kanban/activity_route_dispatch.go:RouterActionRecordAcceptance:'
       - 'server/internal/kanban/completion_store.go:type TaskCompletion struct'
       - 'server/internal/kanban/completion_store.go:func (s *TaskStore) UpsertTaskCompletion('
@@ -11500,7 +11475,7 @@ groups:
       - 'server/internal/kanban/service_completion_event.go:func supervisionEvidenceFailedNodes('
       - 'server/internal/kanban/router_supervision.go:SupervisionFailureEvidenceFailed SupervisionFailureKind = "evidence_failed"'
       - 'server/internal/kanban/router_supervision.go:EvidenceFailedNodes []SupervisionNodeState'
-      - 'server/internal/kanban/router_supervision_actions.go:if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {'
+
       - 'server/internal/kanban/router_coordinate_turn.go:skipReason, budgetErr := eventTurnBudgetSkip('
       - 'server/internal/kanban/service_completion.go:return s.emitCompletionBlockedEvent('
       - 'server/internal/kanban/service_completion.go:if completionNeedsVerifier(run, report) {'
@@ -12354,18 +12329,18 @@ groups:
     anchors:
       - 'server/internal/kanban/router_types.go:RouterActionCancelNode RouterActionKind = "cancel_node"'
       - 'server/internal/kanban/router_supervision_actions.go:func validateCancelAction(obs *SupervisionObservation, action RouterAction) error {'
-      - 'server/internal/kanban/router_supervision_actions.go:cannot be combined with a cancel action'
-      - 'server/internal/kanban/router_supervision_tools.go:Name: "router_cancel_node",'
+
+      - 'server/internal/kanban/router_supervision_tools.go:Name:        "router_cancel_node"'
       - 'server/internal/kanban/workflow_runtime_router_cancel.go:func (s *Service) CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {'
       - 'server/internal/kanban/workflow_runtime_router_cancel.go:if _, err := s.setTaskStatus(ctx, rootID, task.ID, finalStatus, eventType, reason, false); err != nil {'
       - 'server/internal/kanban/router_supervision.go:defaultSupervisionMaxActionsPerRun = 12'
-      - 'server/internal/kanban/router_supervision_actions.go:supervision action budget exhausted for this run'
+
       - 'cli/cmd/startup.go:MaxActionsPerRun  *int    `json:"max_actions_per_run"`'
       - 'server/app/server_options.go:RouterSupervisionMaxActionsPerRun  int'
       - 'server/internal/kanban/router_prompt.md:router_cancel_node(node_id, reason)'
       - 'web/src/components/task/supervisionEntryModel.ts:cancel_task: "task.supervision.action.cancel_task",'
       - 'server/internal/kanban/router_types.go:RouterActionRecordAcceptance RouterActionKind = "record_acceptance"'
-      - 'server/internal/kanban/router_tools_acceptance.go:Name: "router_record_acceptance",'
+      - 'server/internal/kanban/router_tools_acceptance.go:Name:   "router_record_acceptance"'
       - 'server/internal/kanban/workflow_acceptance.go:func evaluateAcceptanceItems('
       - 'server/internal/kanban/workflow_acceptance.go:func markAcceptanceVerified(report CompletionReport) CompletionReport {'
       - 'server/internal/kanban/acceptance_store.go:func (s *TaskStore) ReplaceAcceptanceItems('
@@ -12509,8 +12484,6 @@ groups:
       - 'server/internal/kanban/router_tools_inspect.go:func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (string, error) {'
       - 'server/internal/kanban/router_types.go:RouterActionSetNodeModel RouterActionKind = "set_node_model"'
       - 'server/internal/kanban/router_types.go:RouterActionSkipNode     RouterActionKind = "skip_node"'
-      - 'server/internal/kanban/router_prompt.md:20. **节点级管理（`router_set_node_model` / `router_skip_node` / `router_set_node_session` / `router_patch_run`）**'
-
   - id: G-PE
     title: Super agent 自设计 workflow W3：临时图直接跑（不进目录）+ 固化分两档（项目级新条目免批、全局/改已有需人批准）+ 模型档并入 workflow（节点 > workflow 默认 > harness 全局）
     kind: feature
@@ -12616,7 +12589,7 @@ groups:
       - 'server/internal/kanban/service_workflow_publish.go:func (s *Service) ResolveWorkflowPublish(ctx context.Context, rootID, taskID, activityID, decision, note string) (TaskActivity, error) {'
       - 'server/internal/kanban/service_workflow_publish.go:commitWorkflowPublish(ctx, s.activityServiceForRoot(store.root.ID), req, task.RootID, "user")'
       - 'server/internal/api/http_routes.go:	r.Post("/api/tasks/{id}/workflow-publish", h.handleKanbanTaskWorkflowPublish)'
-      - 'server/internal/kanban/router_prompt.md:router_save_workflow(workflow_id, graph?|base_workflow_id?, scope?, name?, reason?)'
+
       - 'server/internal/kanban/router_prompt.md:21. **自己设计 workflow（`graph`）**'
       - 'server/internal/kanban/router_prompt.md:   - **模型档**：整张图可以给 `"defaults":{"model":"..."}`'
       - 'server/internal/kanban/router_prompt.md:`params.agent` 可省略 —— 默认 claude'
@@ -13059,16 +13032,15 @@ groups:
     anchors:
       - 'server/internal/kanban/turn_summary.go:func relayPendingSummary(ctx context.Context, activities *ActivityStore, taskID string) string'
       - 'server/internal/kanban/turn_summary.go:func cutAtSentence(text string, limit int) string {'
-      - 'server/internal/kanban/turn_summary.go:func directOutputFailure(text string) string {'
-      - 'server/internal/kanban/turn_summary.go:func harnessFailureText(text string) string {'
+
+
       - 'server/internal/kanban/service_activity_output_text.go:const maxStoredSummaryRunes = 1000'
       - 'server/internal/kanban/service_activity_output_text.go:return cutAtSentence(text, maxStoredSummaryRunes)'
       - 'server/internal/kanban/activity_route_say.go:if act.Purpose == "chat" && !decisionHasHandoff(decision) {'
       - 'server/internal/kanban/activity_route_reply.go:func decisionHasHandoff(decision *RouterDecision) bool {'
       - 'server/internal/kanban/activity_route_reply.go:func summaryTriggerAllowed(kind RouterTriggerKind) bool {'
       - 'server/internal/kanban/activity_route_reply.go:if purpose == "summary" && !summaryTriggerAllowed(decision.TriggerKind) {'
-      - 'server/internal/kanban/activity_service_turns.go:if reason := directOutputFailure(text); reason != "" {'
-      - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) recordTurnResultSummary(ctx context.Context, taskID, summary string) {'
+
       - 'server/internal/kanban/service_activities.go:summary = truncateSummary(strings.TrimSpace(summary))'
       - 'server/internal/kanban/service_activities_summary.go:func (s *Service) applyRelayFailureNotice('
       - 'server/internal/kanban/router_types.go:RouterTriggerTurnSettled RouterTriggerKind = "turn_settled"'
@@ -13430,7 +13402,7 @@ groups:
       - 'server/internal/kanban/router_turn_recovery.go:func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskStore, activities *ActivityStore, reply *TaskActivity) {'
       - 'server/internal/kanban/service_recover_direct_reply.go:s.recordTurnInterruptedEvent(ctx, store, activities, updated)'
       - 'server/internal/kanban/router_event_types.go:RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"'
-      - 'server/internal/kanban/router_supervision_actions.go:if obs.Direct.Interrupted {'
+
       - 'server/internal/kanban/activity_store.go:ALTER TABLE task_activities ADD COLUMN last_output_at'
       - 'server/internal/kanban/task_router_alert.go:func (s *TaskStore) attachRouterAlerts(ctx context.Context, tasks []Task) {'
       - 'server/internal/kanban/task_store.go:s.attachRouterAlerts(ctx, items)'
@@ -13838,7 +13810,7 @@ groups:
       - 'server/internal/kanban/activity_terminations.go:func (t *TurnTerminations) Consume(id string) bool {'
       - 'server/internal/kanban/activity_service_ports.go:terminations *TurnTerminations'
       - 'server/internal/kanban/activity_service_ports.go:func (s *ActivityService) SetTurnTerminations(t *TurnTerminations) {'
-      - 'server/internal/kanban/activity_service_turns.go:if s.terminations.Consume(agentAct.ID) {'
+
       - 'server/internal/kanban/activity_store_orphan.go:func (s *ActivityStore) ListLiveDirectReplies(ctx context.Context, taskID string) ([]*TaskActivity, error) {'
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTerminations(s.turnTerminationsRegistry())'
       - 'server/internal/api/http_tasks.go:case "terminate":'
@@ -14661,8 +14633,8 @@ groups:
       - server/internal/kanban/
     tests:
       - server/internal/kanban/summary_truncation_test.go
-      - server/internal/kanban/turn_summary_fallback_test.go
-      - server/internal/kanban/turn_summary_failure_test.go
+
+
       - server/internal/kanban/router_turn_settled_test.go
       - server/internal/api/appcontext_task_turn_settled_failure_test.go
       - server/internal/kanban/router_progress_suppression_test.go
@@ -14672,14 +14644,14 @@ groups:
       - 'server/internal/kanban/task_store.go:截断在这里做，而不是只靠调用方'
       - 'server/internal/kanban/activity_store.go:truncateSummary(activity.Summary)'
       - 'server/internal/kanban/summary_truncation_test.go:func TestUpdateTaskResultSummaryTruncatesOversizeBody(t *testing.T) {'
-      - 'server/internal/kanban/activity_service_turns.go:不写 result_summary：那是卡片上「这一轮做到了什么」的位置'
-      - 'server/internal/kanban/turn_summary_fallback_test.go:func TestFailedDirectTurnDoesNotWriteFallbackSummary(t *testing.T) {'
+
+
       - 'server/internal/api/appcontext_task_flags.go:func (s *AppContext) sessionTurnError(rootID, sessionKey string) string {'
       - 'server/internal/api/appcontext_task_flags.go:Failed:     turnErr != "",'
       - 'server/internal/kanban/service_turn_settled.go:"failed":            in.Failed,'
       - 'server/internal/kanban/service_turn_settled.go:payload["error"] = cutAtSentence(strings.TrimSpace(in.Error), turnSettledErrorRunes)'
       - 'server/internal/kanban/router_event_brief.go:"answered_question", "failed",'
-      - 'server/internal/kanban/turn_summary.go:strings.Contains(lower, "prompt is too long"),'
+
       - 'server/internal/kanban/router_progress_suppression_test.go:func TestTurnSettledProgressIsHiddenWhenSummaryExists(t *testing.T) {'
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
       - 'server/internal/kanban/service_turn_settled.go:func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {'
@@ -16513,7 +16485,7 @@ groups:
       - 'server/internal/kanban/router_service.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
       - 'server/internal/kanban/router_coordinate_turn.go:rs.salvageRejectedTurnText(ctx, decision, actions, errText)'
       - 'server/internal/kanban/router_tools.go:return normalizeRouterActionOrder(out)'
-      - 'server/internal/kanban/router_prompt.md:`router_silent` 必须单独使用：只有这一轮不调用任何其它工具时才用它'
+
       - 'server/internal/kanban/router_action_turn_shape_test.go:func TestRouterRouteAllowsSayBeforeAskUser(t *testing.T) {'
       - 'server/internal/kanban/router_action_turn_shape_test.go:func TestNormalizeRouterActionDropsRedundantSilent(t *testing.T) {'
       - 'server/internal/kanban/router_rejected_salvage_test.go:func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {'
@@ -16617,7 +16589,7 @@ groups:
       - 'server/internal/kanban/activity_route_say.go:hiddenReason == "" && state != nil && state.settleTurn && state.settleSummarySeen &&'
       - 'server/internal/kanban/activity_service_ports.go:inspectionDedupe *InspectionDedupe'
       - 'server/internal/kanban/service_terminate.go:func (s *Service) inspectionDedupeRegistry() *InspectionDedupe {'
-      - 'server/internal/kanban/router_prompt.md:巡检类回合（`turn_stalled` / `task_orphaned` / `turn_interrupted`）和上一轮相比没有变化时用 `router_silent`'
+
       - 'server/internal/kanban/turn_summary_boundary_test.go:func TestCutAtSentenceNeverStopsMidAddress(t *testing.T) {'
       - 'server/internal/kanban/turn_settled_excerpt_test.go:func TestTurnSettledExcerptTruncatesAtEndWhenOverLimit(t *testing.T) {'
       - 'server/internal/kanban/router_full_excerpt_test.go:func TestTurnSettledExcerptKeepsLongReplyIntact(t *testing.T) {'
@@ -16779,69 +16751,6 @@ groups:
       - 'web/src/components/task/ActivityMessage.tsx:function attentionBodyStyle(color: string): React.CSSProperties {'
       - 'web/tests/activity-attention-inline.test.mjs:test("提醒是居左正文：与 Agent 回复同一骨架，没有气泡/灰底/内边距", () => {'
   # ── 提醒消息的紧急程度：severity 列 + 三档颜色 ────────────────────────
-  - id: G-RS
-    title: "提醒消息增加 severity（info/warning/error），正文与类型胶囊按紧急程度着色"
-    kind: feature
-    symptom: |
-      2026-11-25 用户要求把提醒的「文本和胶囊的颜色修改」，并问有没有
-      「提醒(浅灰)/警告(黄)/报错(红)」这类分级。核查发现活动模型里只有单一的
-      attention 类型：TaskActivity 没有级别字段，所有写入方都只写 body，库里
-      12 条 attention 全是 status=completed。结果是路由超时、复核不可用、留言
-      投递失败、配额用尽在界面上同色，用户无从判断哪条需要立刻处理。
-    why: |
-      必须保留：task_activities 新增 severity 列（空串等价 info，存量行不迁移），
-      TaskActivity 增加 Severity 字段并随 JSON 下发；各写入方按语义标注 ——
-      留言投递失败 / 复核不可用 / 配额用尽 / 条件无法求值 = error，
-      路由超时 / 复核未过或被打断 / 预算用尽 / 升级给人 = warning，其余通知 = info；
-      动作整轮被拒的说明行走 G-UV 的层级与自动修复：severity 为 info、class 为
-      diagnostic，不再标红。
-      Router 的 notify_user 增加可选 severity 参数。前端 attention 分支用
-      --text-secondary / --status-warn / --status-bad 三档着色正文，并只覆盖类型
-      胶囊的文字颜色。取值沿用 ErrorSeverity 的 info/warning/error，不另造词汇。
-      合上游抹掉这一列，提醒会退回全部浅灰，分级信息无处可放。
-    boundary: |
-      只加一列、只给 attention 使用；severity 不参与任何调度或状态判断。未知值与
-      空串一律按 info —— 旧数据（没有该列）不会被画成告警色。颜色只用现有全局状态
-      token，不新增主题色；胶囊外形仍只有 activityMetaPillStyle 一份，只覆盖
-      color。其余活动类型的读写路径保持原样（列默认空串）。
-    files:
-      - server/internal/kanban/types.go
-      - server/internal/kanban/activity_store.go
-      - server/internal/kanban/task_store_comments.go
-      - server/internal/kanban/task_store_workflow_human_gate.go
-      - server/internal/kanban/task_store_workflow_transitions.go
-      - server/internal/kanban/workflow_comments.go
-      - server/internal/kanban/workflow_driver.go
-      - server/internal/kanban/workflow_node_quota_hold.go
-      - server/internal/kanban/workflow_runtime.go
-      - server/internal/kanban/router_service_recovery.go
-      - server/internal/kanban/router_supervision_turn.go
-      - server/internal/kanban/router_rejected_salvage.go
-      - server/internal/kanban/router_supervision_tools.go
-      - server/internal/kanban/router_types.go
-      - server/internal/kanban/service_completion.go
-      - server/internal/kanban/service_completion_verifier.go
-      - server/internal/kanban/activity_route_supervision.go
-      - web/src/components/task/ActivityMessage.tsx
-      - web/src/components/task/ActivityTypeTag.tsx
-      - web/src/shared/taskComments.ts
-      - server/internal/kanban/activity_store_test.go
-      - web/tests/activity-attention-inline.test.mjs
-    tests:
-      # Go：旧库迁移后列存在 + severity 落库再读回；前端：三档色值映射、
-      # 旧数据缺省 info、胶囊只换文字颜色。
-      - server/internal/kanban/activity_store_test.go
-      - web/tests/activity-attention-inline.test.mjs
-    anchors:
-      - 'server/internal/kanban/types.go:ActivitySeverityWarning = "warning"'
-      - 'server/internal/kanban/activity_store.go:summary, severity, class, run_id, node_run_id, session_key'
-      - 'server/internal/kanban/activity_route_supervision.go:func notifySeverity(raw string) string {'
-      - 'server/internal/kanban/router_supervision_tools.go:"invalid severity %q (want info|warning|error)"'
-      - 'web/src/components/task/ActivityMessage.tsx:export function attentionSeverityColor(severity: string | undefined): string {'
-      - 'web/src/components/task/ActivityTypeTag.tsx:style={color ? { ...activityMetaPillStyle, color } : activityMetaPillStyle}'
-      - 'web/tests/activity-attention-inline.test.mjs:test("提醒按 severity 着色：info 浅灰 / warning 黄 / error 红，全部走现有 token", () => {'
-
-  # ── Router 消息与推进定制 ──────────────────────────────────────────
   - id: G-RU
     title: "回合收尾后的续跑增量落盘：迟到的事件追加进同一轮的块流"
     kind: fix
@@ -19330,7 +19239,6 @@ groups:
       - server/internal/agent/acp/elicitation_wire_test.go
       - server/internal/agent/conformance/conformance_test.go
       - server/internal/api/agent_config_user_layer_test.go
-      - server/internal/api/appcontext_activity_test.go
       - server/internal/api/usecase/candidates_file_skill.go
       - server/internal/api/usecase/session_hygiene_wire_test.go
       - server/internal/api/usecase/session_recovery_test.go
@@ -19359,8 +19267,6 @@ groups:
       - 'web/tests/agent-catalog-antigravity.test.mjs:agents.json must not keep the Gemini CLI agent'
       - 'docs/archive/plans/2026-11-30-gemini-cli-to-antigravity.md:Scope IDs: G-TS'
 
-  # ── scope-id claim 占位 ──────────────────────────────────────────────
-  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-TT
     title: "全局滚动条不占空间且自动隐藏；右侧会话列表用浮动拇指"
     kind: feature
@@ -20905,7 +20811,7 @@ groups:
       - 'server/internal/kanban/activity_service_ports.go:func NewActivityService'
       - 'server/internal/kanban/router_tools_specs.go:func (e *routerToolEnv) runWorkflowTool'
       - 'server/internal/kanban/router_event_sources_steps.go:func (s *Service) emitRouterEvent'
-      - 'server/internal/kanban/router_coordinate_evidence.go:func (rs *RouterService) directEvidenceHolds'
+
       - 'server/internal/kanban/activity_route_launch.go:func (s *ActivityService) ensureRouteLaunchActivity'
       - 'server/internal/kanban/workflow_node_executor_envelope.go:func ParseWorkflowNodeEnvelope'
 
@@ -21369,25 +21275,6 @@ groups:
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
-  - id: G-VO
-    title: "直连回复只展示转述摘要，原文留在会话转录（2026-12-07 由 G-WP 改判）"
-    kind: fix
-    symptom: "直连回合完成后，对话气泡里出现 Agent 的完整原文，随后又被异步摘要替换；更严重的是原文本身已经进入任务流（活动 body / 任务卡预览），与「任何会话结果都必须经 Router 转述」相冲突。"
-    why: >-
-      2026-12-07 用户改判：任何会话结果都不得直接丢进任务流，即使直连也必须
-      由 Router 转述；展示口径只认转述摘要。直连成功分支因此不再写 body
-      （必要时 ClearBody），只落结构化占位并由压缩器 CAS 换成转述；失败/空/超长
-      落结构化提示。原文只留在会话转录。上游若恢复「直连正文固定为原文」或活动
-      summary 写入，原文会重新泄漏进任务卡。
-    files:
-      - "server/internal/kanban/service_activities_summary.go"
-      - "server/internal/kanban/activity_service_turns.go"
-    tests:
-      - "server/internal/kanban/activity_direct_summary_test.go"
-    anchors:
-      - "server/internal/kanban/activity_service_turns.go:relayPendingSummary(ctx, s.activities, task.ID)"
-      - "server/internal/kanban/activity_service_turns.go:_ = s.activities.ClearBody(ctx, agentAct.ID)"
-
   - id: G-VP
     title: "活动排序合同：completed_at 定格终态位置，前后端同序"
     kind: fix
@@ -21538,7 +21425,7 @@ groups:
     why: "完成证据是执行结果的一部分，独立胶囊会分散注意力且挤占空间；任务输入栏必须复用普通会话的同一套 inset 计算（useComposerEditorHeight / composerEditorInsets）与右下角控件组，另造预留行或独立控件行都会破坏单行高度或制造常驻空行；软键盘只改 visualViewport，焦点进入输入区时必须把面板实际底部（输入框 + 胶囊）滚进可视区，不能用固定高度补偿；Router 会话只在服务端列表过滤（不出现在会话列表）但诊断时必须可直达；状态数据仍被卡片/执行详情使用，不能删，只是顶栏不再重复展示；留言的 Agent 选择必须落到后端执行链并随留言持久化，否则 Router 改道/重试会丢失用户选择。"
     files:
       - "docs/archive/plans/2026-12-04-task-panel-composer-controls.md"
-      - server/internal/api/appcontext_activity.go
+
       - server/internal/api/http_activities.go
       - server/internal/kanban/activity_service.go
       - server/internal/kanban/activity_service_dispatch.go
@@ -21586,11 +21473,9 @@ groups:
       - 'web/src/components/task/TaskDetailPanel.tsx:useTaskRouterSession('
       - 'web/src/components/task/taskTurnSelection.ts:export function switchTaskAgent<T extends TaskTurnChoice>'
       - 'web/src/hooks/useTaskActivities.ts:agent?: string'
-      - 'server/internal/kanban/activity_service_ports.go:RunDirectActivityWithAgent('
-      - 'server/internal/kanban/activity_service_turns.go:func runDirectActivity('
+
+
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) CreateUserActivityWithAgent('
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) RunDirectActivityWithAgent('
-      - 'server/internal/api/appcontext_activity.go:func (s *AppContext) agentUsable('
 
   - id: G-VV
     title: Antigravity 输入区余额（限额）复刻
@@ -21732,7 +21617,7 @@ groups:
       - server/internal/kanban/router_r0_guard_test.go
     anchors:
       - 'server/internal/kanban/router_tools.go:func (c *routerTurnCollector) checkSingleTurnShape(action RouterAction) error'
-      - 'server/internal/kanban/router_tools.go:if len(c.actions) >= c.config.MaxActions {'
+
       - 'server/internal/kanban/router_tools_delivery.go:func validateDeliverRecipient(brief *SituationBrief, action RouterAction) error {'
       - 'server/internal/kanban/router_brief.go:MaxActionsPerTurn int `json:"max_actions_per_turn"`'
       - 'server/internal/kanban/router_brief.go:type RouterBriefDelivery struct {'
@@ -21820,7 +21705,7 @@ groups:
       - server/internal/kanban/types.go
       - server/internal/kanban/task_store_workflow_node_runs.go
       - server/internal/kanban/service_workflow_worker.go
-      - server/internal/api/appcontext_activity.go
+
     tests:
       - server/internal/kanban/workflow_comment_needs_user_test.go
       - server/internal/kanban/workflow_comments_test.go
@@ -21837,7 +21722,7 @@ groups:
       - 'server/internal/kanban/types.go:ContinueRequestNeedsUser = "needs_user"'
       - 'server/internal/kanban/task_store_workflow_node_runs.go:func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID string) (NodeRun, bool, error)'
       - 'server/internal/kanban/service_workflow_worker.go:func (s *Service) LatestWorkflowWorkerSession(ctx context.Context, rootID, taskID string) (sessionKey, worktreePath string, ok bool, err error)'
-      - 'server/internal/api/appcontext_activity.go:if workerKey, workerRoot, ok, werr := s.Kanban.LatestWorkflowWorkerSession(ctx, task.RootID, task.ID); werr == nil && ok {'
+
       - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser'
       - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestRetryAttemptRebindsNeedsUserComments'
       - 'server/internal/kanban/workflow_comment_needs_user_test.go:func TestPendingPhaseCommentBindsWhenNextNodeGetsSession'
@@ -22235,7 +22120,7 @@ groups:
       - server/internal/kanban/service_activities.go
       - server/internal/kanban/service_activities_summary.go
       - server/internal/kanban/router_prompt.md
-      - server/internal/kanban/activity_direct_summary_test.go
+
       - server/internal/kanban/activity_service_direct_test.go
       - server/internal/kanban/activity_agent_override_test.go
       - server/internal/kanban/activity_service_summary_test.go
@@ -22246,13 +22131,13 @@ groups:
       - server/internal/kanban/activity_worker_raw_isolation_test.go
       - server/internal/kanban/router_route_dispatch_test.go
       - server/internal/kanban/router_r0_apply_guards_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
       - server/internal/kanban/router_prompt_guidance_test.go
       - docs/archive/plans/2026-12-07-worker-raw-text-isolation.md
       - docs/plans/README.md
       - docs/plans/PLAN_HISTORY.md
     tests:
-      - server/internal/kanban/activity_direct_summary_test.go
+
       - server/internal/kanban/activity_worker_raw_isolation_test.go
       - server/internal/kanban/service_activity_summary_test.go
       - server/internal/kanban/activity_service_summary_test.go
@@ -22262,7 +22147,7 @@ groups:
       - server/internal/kanban/activity_service_worker_fallback_test.go
       - server/internal/kanban/router_route_dispatch_test.go
       - server/internal/kanban/router_r0_apply_guards_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
       - server/internal/kanban/activity_agent_override_test.go
       - server/internal/kanban/router_prompt_guidance_test.go
     anchors:
@@ -22272,11 +22157,10 @@ groups:
       - server/internal/kanban/turn_summary.go:转述摘要生成失败
       - server/internal/kanban/activity_store.go:func (s *ActivityStore) ClearSummary
       - server/internal/kanban/activity_route_say.go:s.activities.ClearSummary(ctx, act.ID)
-      - server/internal/kanban/activity_service_turns.go:relayPendingSummary(ctx, s.activities, task.ID)
+
       - server/internal/kanban/service_activities.go:current.Purpose == "summary"
       - server/internal/kanban/service_activities_summary.go:func (t replySummaryTarget) acceptsCompressed
-      - server/internal/kanban/service_activities_summary.go:relayIdentityMaxRunes
-      - server/internal/kanban/router_prompt.md:router_read_session
+
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -22890,7 +22774,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_brief.go:} else if trigger.Kind == RouterTriggerUserMessage {'
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
-      - 'server/internal/kanban/router_supervision_actions.go:// 失败分级不再挡重试（确认门槛已移除）；'
+
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
       - 'server/internal/kanban/router_supervision_tools.go:description := "重试本轮 Run 里的一个失败节点'
       - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, reason?)'
@@ -23107,32 +22991,30 @@ groups:
       - server/internal/kanban/router_task_health.go
       - server/internal/kanban/router_probe_state.go
       - server/internal/kanban/workflow_recovery_recheck.go
-      - server/internal/kanban/router_supervision_turn.go
-      - server/internal/kanban/router_supervision_budget_state.go
+
       - server/internal/kanban/router_probe_backoff_test.go
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
       - server/internal/kanban/router_task_health_test.go
       - server/internal/kanban/router_supervision_budget_test.go
       - server/internal/kanban/router_supervision_actions_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
     tests:
       - server/internal/kanban/router_probe_backoff_test.go
       - server/internal/kanban/workflow_recovery_unknown_settled_test.go
       - server/internal/kanban/router_task_health_test.go
       - server/internal/kanban/router_supervision_budget_test.go
       - server/internal/kanban/router_supervision_actions_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
     anchors:
       - 'server/internal/kanban/router_probe_state.go:CREATE TABLE IF NOT EXISTS router_probe_state'
       - 'server/internal/kanban/router_probe_state.go:func routerProbeBackoff(attempts int) time.Duration {'
       - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns'
       - 'server/internal/kanban/router_coordinate.go:recheckRecoveredWorkflowRuns(ctx, rs.rootID, now)'
-      - 'server/internal/kanban/router_event_direct.go:routerStore.clearRouterProbe(ctx, rootID, probe.ProbeKey)'
+
       - 'server/internal/kanban/router_task_health.go:routerStore.clearRouterHealthProbesForTask(ctx, rootID, task.ID)'
-      - 'server/internal/kanban/router_supervision_turn.go:recordSupervisionBudgetPause(ctx, pause, time.Now().UTC())'
-      - 'server/internal/kanban/router_supervision_budget_state.go:func (s *RouterStore) recheckSupervisionBudgetPauses'
+
       - 'server/internal/kanban/router_probe_backoff_test.go:func TestTaskHealthStallBackoffGrowsAndSurvivesRestart(t *testing.T) {'
-      - 'server/internal/kanban/router_supervision_budget_test.go:func TestSupervisionRunBudgetExhaustedPausesInternally(t *testing.T) {'
+
       - 'server/internal/kanban/workflow_recovery_unknown_settled_test.go:func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {'
   - id: G-XJ
     title: "完成任务卡摘要只呈现一次：result_summary 权威、completion evidence 留详情"
@@ -23387,7 +23269,7 @@ groups:
       - server/internal/kanban/router_node_admin_test.go
     anchors:
       - 'server/internal/kanban/router_run_patch.go:func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {'
-      - 'server/internal/kanban/router_tools_inspect_graph.go:func (e *routerToolEnv) inspectRunGraphTool() RouterToolSpec {'
+
       - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {'
       - 'server/internal/kanban/activity_route_node_admin.go:func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {'
 
@@ -23478,7 +23360,6 @@ groups:
     anchors:
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ListCancellableWorkflowNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {'
       - 'server/internal/kanban/workflow_runtime_cancel.go:func (s *Service) cancelOpenAgentWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {'
-      - 'server/internal/kanban/router_supervision_cancel_test.go:func TestSupervisionCancelRunClosesWaitingUserNode(t *testing.T) {'
   - id: G-YJ
     title: "被拒或超时的 Router 回合不再静默换 workflow"
     kind: fix
@@ -23681,7 +23562,7 @@ groups:
     tests:
       - server/internal/kanban/router_continuation_test.go
     anchors:
-      - 'server/internal/kanban/router_coordinate_evidence.go:RouterActionSaveWorkflow, RouterActionPatchRun:'
+
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
   - id: G-YO
@@ -23893,12 +23774,11 @@ groups:
       - server/internal/kanban/router_user_turn_supervision_test.go
       - server/internal/kanban/router_supervision_actions_test.go
       - server/internal/kanban/router_supervision_s3_test.go
-      - server/internal/kanban/router_supervision_direct_test.go
+
     anchors:
       - 'server/internal/kanban/router_supervision_actions.go:func validateSupervisionActions('
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind('
       - 'server/internal/kanban/router_supervision_s3_test.go:func TestSupervisionResumeRunAllowedWhileNodeReplying('
-      - 'server/internal/kanban/router_supervision_direct_test.go:func TestSupervisionRetryDirectProceedsWhileReplying('
   - id: G-YY
     title: "自由度改造：只读节点并行默认开启"
     kind: feature
@@ -24299,14 +24179,14 @@ groups:
       - 'server/internal/kanban/router_progress_inject.go:assertsTranscriptRead'
       - 'server/internal/kanban/router_supervision.go:UnknownNodes'
       - 'server/internal/kanban/router_supervision.go:NodeProgressView'
-      - 'server/internal/kanban/router_tools_turn_gates.go:is not allowed in startup_reconcile'
+
       - 'server/internal/kanban/router_tools_turn_gates.go:asserts a transcript read'
       - 'server/internal/kanban/router_supervision_actions.go:requires transcript evidence'
       - 'server/internal/kanban/workflow_node_supervision_retry.go:prev_attempt_progress'
       - 'server/internal/kanban/workflow_node_supervision_retry.go:prevAttemptProgress'
       - 'server/internal/kanban/workflow_node_executor.go:withPrevAttemptPrompt'
       - 'server/internal/kanban/router_evidence_progress_test.go:TestEvidenceGateRejectsUnreadAssertionAndBareRetry'
-      - 'server/internal/kanban/router_prompt.md:校验层已硬拒绝'
+
       - 'server/internal/kanban/router_prompt.md:状态不明的节点在'
       - 'server/internal/kanban/router_brief.go:pending_question'
       - 'server/internal/kanban/router_action_turn_shape.go:isQuestionCloseAction'
@@ -24340,55 +24220,6 @@ groups:
       - 'server/internal/kanban/task_store_device_db_test.go:TestTaskDBDeviceSingleFileIsolatesRoots'
 
   # ── Mann 三链收尾失败 P1（证据门绝对路径 / pending 结算 / 节点绑会话）──
-  - id: G-ZM
-    title: "Mann 校准三链收尾失败 P1：证据门接纳绝对路径、直连停滞 pending 结算、set_node_session 恢复绑定"
-    kind: fix
-    symptom: "Mann 校准三链（#77/#78/#79）收尾集体失败：证据门拒绝节点工作树内绝对路径导致完成校验必红（#79）；且 #79 那次运行没有记录节点/任务工作树，证据只写在项目的兄弟工作树里，仅靠三级根仍判越界；direct_stalled 回合 Router 不选 retry_direct 时旧直连回复行永远停在 pending/running 僵尸（#79）；节点会话已死但任务主会话还活着时没有恢复绑定入口，只能人工改库（#78）。"
-    why: "completionResolvePath 只认相对路径，契约写工作树绝对路径即被判越出工作区；结算点只覆盖 retry_direct 与用户回合占位行，非重试决定无人结账；NodeRun 的 session_key 在 attempt 落盘后无合法重绑路径（BindWorkflowNodeSession 只认 running 行）。合上游若把三处改回旧口径，#77/#78/#79 三条收尾链会重新卡死。P1.3 语义（2026-12-15 用户确认）：只改最新 attempt 行的 session_key，不改 MainSessionKey、投影不动、不自动 resume；会话必须在 TaskRelatedSessionKeys 集合内；成功收尾与运行中节点拒绝。P1.1 绝对路径认 completionWorkspaceRoots 解析出的根集合：节点工作树→任务工作树→项目根→项目根 git worktree list 列出的真实工作树（2026-12-15 用户拍板方案 A，#79 的历史数据只能靠第四来源通过）；符号链接守卫与相对路径共用，对每个允许根解析真实路径；项目根非 git 仓库时静默跳过。P1.2 只在 direct_stalled 非重试时结算事件载荷里的那一行（failed+说明），retry 路径原结算不变、shadow 不动真实行。"
-    files:
-      - server/internal/kanban/workflow_completion_rules.go
-      - server/internal/kanban/workflow_acceptance.go
-      - server/internal/kanban/router_direct_stalled_settle_test.go
-      - server/internal/kanban/workflow_evidence_abs_path_test.go
-      - server/internal/kanban/workflow_node_session_bind_test.go
-      - server/internal/kanban/activity_route_supervision.go
-      - server/internal/kanban/router_coordinate_turn.go
-      - server/internal/kanban/router_direct_stalled_settle.go
-      - server/internal/kanban/router_node_admin_validate.go
-      - server/internal/kanban/task_store_node_session_rebind.go
-      - server/internal/kanban/router_types.go
-      - server/internal/kanban/router_brief_views.go
-      - server/internal/kanban/router_node_admin.go
-      - server/internal/kanban/router_tools_specs.go
-      - server/internal/kanban/router_tools.go
-      - server/internal/kanban/router_coordinate_evidence.go
-      - server/internal/kanban/service_turn_settled.go
-      - server/internal/kanban/team_role.go
-      - server/internal/kanban/activity_route_apply.go
-      - server/internal/kanban/activity_route_node_admin.go
-      - server/internal/kanban/workflow_runtime_node_admin.go
-      - server/internal/kanban/task_store_workflow_node_runs.go
-      - server/internal/kanban/router_prompt.md
-      - server/internal/kanban/router_node_admin_test.go
-      - docs/archive/plans/2026-12-15-mann-chain-failure-analysis.md
-    tests:
-      - server/internal/kanban/workflow_evidence_abs_path_test.go
-      - server/internal/kanban/router_direct_stalled_settle_test.go
-      - server/internal/kanban/workflow_node_session_bind_test.go
-      - server/internal/kanban/router_node_admin_test.go
-    anchors:
-      - 'server/internal/kanban/workflow_completion_paths.go:func completionResolvePath'
-      - 'server/internal/kanban/workflow_completion_paths.go:func completionWorkspaceRoots'
-      - 'server/internal/kanban/workflow_completion_paths.go:func completionGuardSymlinkEscape'
-      - 'server/internal/kanban/activity_route_supervision.go:func (s *ActivityService) finishPendingForDirectTurn'
-      - 'server/internal/kanban/workflow_runtime_node_admin.go:func (s *Service) SetWorkflowNodeSessionForRouter'
-      - 'server/internal/kanban/task_store_node_session_rebind.go:func (s *TaskStore) RebindWorkflowNodeSession'
-      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateAcceptsAbsolutePathWithinResolvedRoot'
-      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateAcceptsAbsolutePathInProjectGitWorktree'
-      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateRejectsAbsolutePathOutsideProjectGitWorktrees'
-      - 'server/internal/kanban/workflow_evidence_abs_path_test.go:TestEvidenceGateSymlinkEscapeFromProjectWorktreeStillBlocked'
-      - 'server/internal/kanban/router_direct_stalled_settle_test.go:TestDirectStalledSilentSettlesStalledReply'
-      - 'server/internal/kanban/workflow_node_session_bind_test.go:TestSetNodeSessionBindsExistingSessionToNode'
   - id: G-ZN
     title: "Router 运行期回合投递缺来源留言导致进程 panic（pc-wsl 崩溃循环）"
     kind: fix
@@ -24407,7 +24238,7 @@ groups:
       - 'server/internal/kanban/router_coordinate_evidence.go:func validateRuntimeEventActions'
       - 'server/internal/kanban/activity_route_deliver.go:func (s *ActivityService) applyRouteDeliver'
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestWorkerRequestDeliverWithoutUserActivityIsRejected'
-      - 'server/internal/kanban/router_worker_request_deliver_test.go:TestValidateWorkerRequestRejectsDeliver'
+
       - 'server/internal/kanban/router_worker_request_deliver_test.go:TestRouteAppliersRejectNilUserActivity'
 
   # ── Windows 通用包目录更新 ───────────────────────────────────────────
@@ -24854,8 +24685,6 @@ groups:
     tests:
       - server/internal/kanban/router_tools_answer_budget_test.go  # 三条 lane 同轮可答；与新开执行/收尾仍互斥；别的 lane 在跑时仍可答；unknown/cancelled 给 restore_node
     anchors:
-      - "server/internal/kanban/router_tools.go:startsExecution := executions + answers"
-      - "server/internal/kanban/router_tools.go:answer_waiting_node cannot be combined with a new execution action"
       - "server/internal/kanban/router_brief_views.go:case NodeRunCancelled:"
       - "server/internal/kanban/router_tools_answer.go:全局 running>0 一律拒"
       - "server/internal/kanban/workflow_node_answer.go:别的节点在跑不再挡答复"
@@ -25039,31 +24868,6 @@ groups:
       - 'server/internal/kanban/workflow_acceptance.go:func acceptanceMissingArtifactDetail('
       - 'server/internal/kanban/service_completion_event.go:strings.TrimSpace(nr.LoopPath) != ""'
 
-  - id: G-WTK
-    title: "Router 能收口卡住的直连回复，不再被 no_live_reply 一直挡着"
-    kind: feature
-    symptom: "一条卡住的直连回复反复点亮 reply_settled / no_live_reply，完成机检因此永远不通过。Router 手里唯一的动作是 router_retry_direct，而它要求同时有一条来源用户留言和一个 direct 监管块 —— completion_blocked 回合两样都没有，于是 Router 对这条卡住的回复一个动作都做不了。"
-    why: "补 router_settle_direct_reply：把那条回复按「已收口」结算掉（不再算正在生成），并落一条用户可见说明写清为什么收口、机检会因此通过。目标定位复用「只有一条活的直连回复」的判定，多条时必须点名，避免替用户关掉一条他没打算关的对话。它不能与 complete_task 同轮（收口是改事实、收尾是下结论，混在一轮里会把「刚收口」当成「已通过」）；也不需要来源留言与 direct 监管块，因为要收口的正是那条卡住的回复本身。丢这一条，卡住的回复只能等用户手工介入。"
-    files:
-      - server/internal/kanban/router_types.go                        # 新动作 kind
-      - server/internal/kanban/router_tool_settle_reply.go            # 工具与目标定位
-      - server/internal/kanban/activity_route_settle_reply.go         # 结算 + 可见回执
-      - server/internal/kanban/router_tools_specs.go                  # 注册
-      - server/internal/kanban/router_tools.go                        # 每轮至多一次、不与收尾同轮
-      - server/internal/kanban/router_coordinate_evidence.go          # 不要求 direct 监管块
-      - server/internal/kanban/service_turn_settled.go                # 无来源留言回合放行
-      - server/internal/kanban/activity_route_dispatch.go             # 派发
-      - server/internal/kanban/router_prompt.md                       # 提示词
-    tests:
-      - server/internal/kanban/router_settle_reply_test.go            # 放行、目标定位、结算与回执、外部行拒绝
-    anchors:
-      - 'server/internal/kanban/router_types.go:RouterActionSettleDirectReply RouterActionKind = "settle_direct_reply"'
-      - 'server/internal/kanban/router_tool_settle_reply.go:func (e *routerToolEnv) settleDirectReplyTool() RouterToolSpec {'
-      - 'server/internal/kanban/activity_route_settle_reply.go:func (s *ActivityService) applyRouteSettleDirectReply('
-      - 'server/internal/kanban/router_tools.go:at most one settle_direct_reply per turn'
-      - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSettleDirectReply:'
-      - 'server/internal/kanban/service_turn_settled.go:case RouterActionSettleDirectReply:'
-
   - id: G-WTL
     title: "Router 工具对象重构执行计划登记"
     kind: docs
@@ -25078,24 +24882,28 @@ groups:
 
   # ── router 工具对象 metadata 与直连 workflow 统一 ─────────────────────
   - id: G-WTM
-    title: "Router 工具按对象分层并统一默认直连 Workflow"
+    title: "Router 工具按对象分层、canonical registry 与默认直连统一走 Workflow"
     kind: feature
-    symptom: "Router 工具按历史注册顺序混排，模型难以区分 task、workflow、node 会话与 user 动作；普通直连还绕过 Workflow/Node 监管。"
-    why: "保留对象 metadata、兼容命名和单节点 Workflow 迁移，才能统一工具选择、权限校验、会话连续性与失败恢复；合上游时丢失会恢复旧混排 surface 和 direct 分叉。"
+    symptom: "Router 工具曾按历史注册顺序混排，模型难以区分 task、workflow、runflow、node 与 user 动作；普通直连还绕过 Workflow/Node 监管；占位符或伪造工具调用会静默打到 handler。"
+    why: "对象 metadata、canonical registry（无别名、无动作白名单/预算闸门，只保留 task/root 范围、身份、凭据、CAS、审批与不可逆操作五道硬边界）与无效调用可见诊断必须一起保留；合上游时丢失会恢复旧混排 surface、direct 分叉和静默无效调用。直连回合没有 direct fallback：一律经内置单节点 Workflow。"
+    boundary: "RouterActionKinds 保留内部 dispatch 标识不改名；Router 不能审批自己的 Runflow→Workflow 另存请求。"
     files:
       - server/internal/kanban/router_agent_types.go
       - server/internal/kanban/router_tools_specs.go
-      - server/internal/kanban/router_tool_metadata_test.go
       - server/internal/kanban/router_tool_alias_helpers.go
-      - server/internal/kanban/router_tool_alias_test.go
+      - server/internal/kanban/router_canonical_surface_test.go
+      - server/internal/api/router_canonical_surface_test.go
       - docs/plans/2026-12-17-router-tool-object-refactor.md
       - docs/superpowers/plans/2026-12-17-workflow-runflow-router-redesign.md
       - docs/superpowers/specs/2026-12-17-router-workflow-node-resource-design.md
     tests:
       - server/internal/kanban/router_tool_metadata_test.go
-      - server/internal/kanban/router_tool_alias_test.go
+      - server/internal/kanban/router_canonical_surface_test.go
       - server/internal/kanban/router_tool_permissions_test.go
       - server/internal/kanban/activity_service_direct_test.go
+      - server/internal/api/router_canonical_surface_test.go
     anchors:
       - 'server/internal/kanban/router_agent_types.go:RouterToolObject'
       - 'server/internal/kanban/router_tools_specs.go:withRouterToolMetadata'
+      - 'server/internal/kanban/router_canonical_surface_test.go:TestRouterCanonicalSurface'
+      - 'server/internal/api/router_canonical_surface_test.go:TestRouterInvalidToolDiagnosis'
