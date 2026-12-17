@@ -38,6 +38,13 @@ type WorkflowPublishRequest struct {
 	// reusable workflow traceable without introducing a second persistence model.
 	SourceRunID string                      `json:"source_run_id,omitempty"`
 	SourceNodes []WorkflowPublishSourceNode `json:"source_nodes,omitempty"`
+	// SourceRunRevision / SourceGraphHash 是 Runflow 另存请求钉住的那一版：批准时
+	// 原子复核，Runflow 之后被编辑则请求失效（ErrWorkflowPublishStale）。旧 Draft
+	// 发布卡这两个字段为零，仍走 commitWorkflowPublish 路径。
+	SourceRunRevision int    `json:"source_run_revision,omitempty"`
+	SourceGraphHash   string `json:"source_graph_hash,omitempty"`
+	// SavedWorkflowID 由批准写入（创建的 Workflow id）；重复批准据此幂等返回。
+	SavedWorkflowID string `json:"saved_workflow_id,omitempty"`
 	// Task 11：成功 Run 提取的参数默认值、artifact refs 与权限要求。请求同时是
 	// 待批准卡载荷，所以人能看到将要写入的同一份证据。
 	Parameters         []WorkflowParameter `json:"parameters,omitempty"`

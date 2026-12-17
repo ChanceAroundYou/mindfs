@@ -50,6 +50,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.sessionMaintenanceTool(),
 		e.repointSessionTool(),
 		e.saveWorkflowTool(),
+		e.requestSaveWorkflowTool(),
 		e.createApprovalTool(),
 		// 执行层暂停/恢复不依赖 supervision 开关：事实看 Execution 快照，
 		// 合法性由 Service.Pause/Resume 的状态机兜底。

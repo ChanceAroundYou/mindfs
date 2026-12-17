@@ -88,6 +88,8 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRoutePatchRun(ctx, decision, task, action)
 	case RouterActionSaveWorkflow:
 		return s.applyRouteSaveWorkflow(ctx, decision, task, action)
+	case RouterActionRequestWorkflowSave:
+		return s.applyRouteRequestWorkflowSave(ctx, decision, task, action)
 	case RouterActionCreateApproval:
 		return s.applyRouteCreateApproval(ctx, decision, task, action)
 	default:

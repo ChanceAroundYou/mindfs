@@ -291,6 +291,10 @@ const (
 	// W3：把 Router 起草的 workflow 固化进目录。项目级新条目直接发布；全局条目
 	// 与「改已有」落一张待批准卡，人在任务详情里批准后才写控制面。
 	RouterActionSaveWorkflow RouterActionKind = "save_workflow"
+	// request_save_workflow_from_runflow 只发起「把当前 Runflow 另存为 Workflow」
+	// 的审批请求：卡片钉住 Runflow revision 与图摘要，决议只能由用户在 CLI/UI 上做。
+	// Router 工具面没有对应的批准/拒绝动作。
+	RouterActionRequestWorkflowSave RouterActionKind = "request_save_workflow_from_runflow"
 	// finish_worktree 把任务遗留的 linked worktree 收掉：begin 起一轮带显式
 	// pathspec 的收尾回合（commit/merge 在回合里发生，没有单独的 commit 按钮），
 	// teardown 只做机械清场。status 是只读，不落 action。

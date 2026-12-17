@@ -25,7 +25,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 		switch action.Kind {
 		case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,
 			RouterActionRecordAcceptance, RouterActionCreateApproval,
-			RouterActionSaveWorkflow, RouterActionPatchRun:
+			RouterActionSaveWorkflow, RouterActionPatchRun, RouterActionRequestWorkflowSave:
 			// complete_task / record_acceptance 不属于监管动作：事件回合（例如
 			// run_settled / completion_blocked）本来就是收尾时机，不该要求
 			// supervision 观测块。
