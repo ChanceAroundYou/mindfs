@@ -57,7 +57,30 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.resumeTaskTool(),
 	}
 	// 监管工具只要实例开着监管就出现，与本轮有没有观测块无关（S1/S2）。
-	return append(tools, e.supervisionTools()...)
+	return withRouterToolMetadata(append(tools, e.supervisionTools()...))
+}
+
+func withRouterToolMetadata(tools []RouterToolSpec) []RouterToolSpec {
+	for i := range tools {
+		tools[i].Mutability = RouterToolMutability(tools[i].Class)
+		tools[i].Object = routerToolObject(tools[i].Name)
+	}
+	return tools
+}
+
+func routerToolObject(name string) RouterToolObject {
+	switch {
+	case strings.Contains(name, "task"):
+		return RouterToolTask
+	case strings.Contains(name, "worktree"):
+		return RouterToolWorktree
+	case strings.Contains(name, "node"), strings.Contains(name, "session"):
+		return RouterToolNode
+	case strings.Contains(name, "user"), strings.Contains(name, "approval"), name == "router_say", name == "router_silent":
+		return RouterToolUser
+	default:
+		return RouterToolWorkflow
+	}
 }
 
 func (e *routerToolEnv) sayTool() RouterToolSpec {

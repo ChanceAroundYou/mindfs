@@ -42,11 +42,27 @@ const (
 	RouterToolWrite RouterToolClass = "write"
 )
 
+type RouterToolObject string
+
+type RouterToolMutability string
+
+const (
+	RouterToolTask     RouterToolObject     = "task"
+	RouterToolWorkflow RouterToolObject     = "workflow"
+	RouterToolNode     RouterToolObject     = "node"
+	RouterToolUser     RouterToolObject     = "user"
+	RouterToolWorktree RouterToolObject     = "worktree"
+	RouterToolReadOnly RouterToolMutability = "read"
+	RouterToolMutable  RouterToolMutability = "write"
+)
+
 type RouterToolSpec struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
 	Class       RouterToolClass
+	Object      RouterToolObject
+	Mutability  RouterToolMutability
 	// Handler 必须对 read 工具直接执行、对 write 工具只记录动作并返回
 	// {"status":"recorded","seq":N}。handler 不依赖 SDK 类型。
 	Handler func(ctx context.Context, args json.RawMessage) (string, error)
