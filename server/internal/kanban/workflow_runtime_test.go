@@ -127,7 +127,9 @@ func newRuntimeHarness(t *testing.T, graph WorkflowDefinition, runID string) (*S
 	t.Helper()
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
-	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "runtime", Input: "hello"})
+	// Input 必须留空：带输入的建卡会把留言派发给 Router，空目录时回落到内置
+	// Runflow 并先占住引擎绑定，夹具自己控制的 Run 就建不进去了。
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "runtime"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

@@ -74,7 +74,7 @@ func TestWorkflowSaveEndpointInPlaceAndSaveAs(t *testing.T) {
 func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	ctx := context.Background()
-	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID, Input: "hi"})
+	detail, err := svc.CreateTask(ctx, kanban.CreateTaskInput{RootID: rootID})
 	if err != nil {
 		t.Fatal(err)
 	}

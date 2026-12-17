@@ -89,7 +89,8 @@ func TestServiceDeleteTaskRemovesRouterEventLedger(t *testing.T) {
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
 
-	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "带着账本一起走"})
+	// 输入留空：建卡留言会先派发内置 Runflow，DeleteTask 会被「正在执行中」挡住。
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

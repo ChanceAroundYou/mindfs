@@ -240,13 +240,14 @@ func (s *ActivityService) beginWorkflowRun(
 	if err != nil {
 		return nil, err
 	}
-	// 没有工作流库的节点（worker）不能执行 workflow：这时只有 empty（自动选择）
-	// 允许把这一轮交给直连回合，至少还能回答与干活。显式指定版本的留言必须可见地
-	// 失败：库为空不是吞掉「版本不存在」的理由（控制面缓存/本地草稿/镜像任一非空
-	// 都算有库）。
-	if s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {
-		log.Printf("[workflow] no workflow library on this node, falling back to direct turn task=%s choice=%s", task.ID, choice)
-		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, selection)
+	// 没有工作流库的节点（worker）也能跑内置单节点 Workflow：定义是代码拥有的，
+	// 不依赖目录。只有 empty（自动选择）允许回落到内置 workflow；显式指定版本的
+	// 留言必须可见地失败：库为空不是吞掉「版本不存在」的理由（控制面缓存/本地
+	// 草稿/镜像任一非空都算有库）。
+	if choice == CommentWorkflowChoiceEmpty && !s.ensureWorkflowCatalog(ctx) {
+		log.Printf("[workflow] no workflow library on this node, falling back to built-in workflow task=%s choice=%s", task.ID, choice)
+		// 复用上面已经建好的回复行：再传原 placeholder（可能为 nil）会多插一条回复。
+		return s.beginBuiltInRun(ctx, task, userInput, userActivityID, agentAct, CommentWorkflowChoiceDisabled, selection)
 	}
 	// workflow 回合除了守 D3，还要把停在 waiting_user 的旧 Run 冻结掉：
 	// 否则新建 Run 会被绑定守卫拒绝，或者建成一条 driver 永不推进的僵尸 Run。
@@ -254,11 +255,12 @@ func (s *ActivityService) beginWorkflowRun(
 		return agentAct, nil
 	}
 	version, err := s.resolveWorkflowVersion(ctx, userInput, choice, versionID)
-	if errors.Is(err, ErrNoRecommendation) && s.directExecutor != nil && choice == CommentWorkflowChoiceEmpty {
-		// No usable recommendation and the user did not name a workflow: run a
-		// direct agent turn instead of silently picking an arbitrary workflow.
-		log.Printf("[workflow] no recommendation, falling back to direct turn task=%s", task.ID)
-		return s.beginDirectAgent(ctx, task, userInput, placeholder, CommentWorkflowChoiceDisabled, selection)
+	if (errors.Is(err, ErrNoRecommendation) || errors.Is(err, ErrNoAvailableWorkflows)) && choice == CommentWorkflowChoiceEmpty {
+		// No usable recommendation and the user did not name a workflow: start a
+		// built-in single-node workflow run instead of silently picking an
+		// arbitrary workflow (direct fallback is gone after the migration).
+		log.Printf("[workflow] no recommendation, falling back to built-in workflow task=%s", task.ID)
+		return s.beginBuiltInRun(ctx, task, userInput, userActivityID, agentAct, CommentWorkflowChoiceDisabled, selection)
 	}
 	if err == nil {
 		_, err = s.persistWorkflowRun(ctx, task, version, userActivityID, agentAct, "")

@@ -122,33 +122,30 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				if direct.got != "" {
 					t.Fatalf("Router started direct execution at gate: %q", direct.got)
 				}
-				_, _, err = activity.CreateUserActivity(ctx, task.ID, "显式纯对话", CommentWorkflowChoiceDisabled, nil)
+				// Runflow 在人工门等待时，显式「纯对话」也不再绕开引擎绑定：内置
+				// Runflow 被事务护栏拒绝，可见失败回写在回复行上。
+				_, reply, err := activity.CreateUserActivity(ctx, task.ID, "显式纯对话", CommentWorkflowChoiceDisabled, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := svc.WaitActivityTurnsIdle(ctx); err != nil || direct.got != "显式纯对话" {
-					t.Fatalf("explicit direct got=%q err=%v", direct.got, err)
+				if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
+					t.Fatal(err)
+				}
+				runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+				if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
+					t.Fatalf("explicit chat started a second run: runs=%#v err=%v", runs, err)
+				}
+				if got := reloadTestActivity(t, store, reply.ID); got.Status != ActivityStatusFailed {
+					t.Fatalf("explicit chat reply = %+v, want visible failure", got)
 				}
 			}
 		})
 	}
 }
 
-// Complete the task from inside a Router-started direct turn: the turn's late
-// reply must not replace the operator's terminal result summary.
-type completingDirectExecutor struct {
-	complete func()
-	reply    string
-	done     chan struct{}
-}
-
-func (e *completingDirectExecutor) RunDirectActivity(context.Context, Task, string) (string, error) {
-	e.complete()
-	close(e.done)
-	return e.reply, nil
-}
-
-func TestRouterDirectResultDoesNotOverwriteTerminalSummary(t *testing.T) {
+// Complete the task from inside a Router-started built-in runflow node: the
+// late settle must not replace the operator's terminal result summary.
+func TestRouterBuiltInResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 	ctx := context.Background()
 	f := newRouteFixture(t, RouterModeRoute)
 	const summary = "已验收"
@@ -157,39 +154,36 @@ func TestRouterDirectResultDoesNotOverwriteTerminalSummary(t *testing.T) {
 	}
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_message_agent",
-		args: map[string]any{"body": "直连修复"},
+		args: map[string]any{"body": "内置修复"},
 	}}
 	var completeErr error
-	direct := &completingDirectExecutor{reply: "迟到的直连回复", done: make(chan struct{})}
-	direct.complete = func() {
+	f.nodeRunner.onRun = func(WorkflowNodeExecution) error {
 		_, completeErr = f.svc.Complete(ctx, MoveInput{RootID: f.rootID, TaskID: "task-1"})
+		return nil
 	}
-	f.svc.SetDirectExecutor(direct)
 
 	_, reply, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.waitDecision(t, RouterDecisionApplied)
-	select {
-	case <-direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor did not run")
-	}
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// driver 唤醒是异步的，节点跑完可能晚于活动回合排空。
+	waitForCondition(t, func() bool { return f.nodeRunner.runCalls == 1 })
 	if completeErr != nil {
 		t.Fatal(completeErr)
+	}
+	if f.nodeRunner.runCalls != 1 {
+		t.Fatalf("node runs = %d, want one", f.nodeRunner.runCalls)
 	}
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil || task.Status != StatusSuccess || task.ResultSummary != summary {
 		t.Errorf("task status=%q summary=%q err=%v, want the terminal summary preserved", task.Status, task.ResultSummary, err)
 	}
-	if got := reloadTestActivity(t, f.store, reply.ID); got.Status != ActivityStatusCompleted || got.Body != "" {
-		t.Errorf("direct reply status=%q body=%q, want completed with an empty body", got.Status, got.Body)
-	} else if !strings.Contains(got.Summary, "转述摘要尚未生成") || strings.Contains(got.Summary, "迟到的直连回复") {
-		t.Errorf("direct reply summary=%q, want the structured relay notice", got.Summary)
+	if got := reloadTestActivity(t, f.store, reply.ID); got.Body == "迟到的内置回复" || strings.Contains(got.Summary, "已验收") {
+		t.Errorf("late settle leaked into the reply: status=%q body=%q summary=%q", got.Status, got.Body, got.Summary)
 	}
 }
 

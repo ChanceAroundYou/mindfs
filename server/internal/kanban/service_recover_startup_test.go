@@ -31,7 +31,6 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	detail, err := svc.CreateTask(ctx, CreateTaskInput{
 		RootID: root.ID,
 		Name:   "recover ok",
-		Input:  "hello",
 	})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -89,7 +88,6 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	detail, err := svc.CreateTask(ctx, CreateTaskInput{
 		RootID: root.ID,
 		Name:   "recover unknown",
-		Input:  "hello",
 	})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -150,7 +148,6 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 	detail, err := svc.CreateTask(ctx, CreateTaskInput{
 		RootID: root.ID,
 		Name:   "recover canceled",
-		Input:  "hello",
 	})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -224,7 +221,6 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 	mk := func(root fs.RootInfo, name string) (string, *OutboxService) {
 		detail, err := svc.CreateTask(ctx, CreateTaskInput{
 			RootID: root.ID, Name: name,
-			Input: "hello",
 		})
 		if err != nil {
 			t.Fatalf("CreateTask(%s): %v", name, err)

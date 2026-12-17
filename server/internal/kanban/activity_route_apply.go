@@ -362,8 +362,9 @@ var routeLaunchGuards = struct {
 	locks map[string]*workflowFinishLock
 }{locks: map[string]*workflowFinishLock{}}
 
-// applyRouteMessageAgent 把 Router 改写后的任务描述交给直连 Agent。用户原话
-// 已经作为留言显示在对话流里，Agent 收到的是 Router 结构化的 brief 正文。
+// applyRouteMessageAgent 把 Router 改写后的任务描述交给内置单节点 Workflow。
+// 用户原话已经作为留言显示在对话流里，Agent 节点收到的是 Router 结构化的
+// brief 正文（写进 Runflow 快照的节点 prompt）。
 func (s *ActivityService) applyRouteMessageAgent(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -384,7 +385,7 @@ func (s *ActivityService) applyRouteMessageAgent(
 		return err
 	}
 	begun, err := s.dispatchRouteLaunchOnce(ctx, decision, action, func() (*TaskActivity, error) {
-		return s.beginDirectAgent(ctx, task, body, act, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
+		return s.beginBuiltInRun(ctx, task, body, userAct.ID, act, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	})
 	if err != nil {
 		return err

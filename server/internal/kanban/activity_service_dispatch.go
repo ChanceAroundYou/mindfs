@@ -150,7 +150,8 @@ func (s *ActivityService) dispatchLegacyActivity(
 	placeholder *TaskActivity,
 ) (*TaskActivity, error) {
 	if userAct.WorkflowChoice == CommentWorkflowChoiceDisabled {
-		return s.beginDirectAgent(ctx, task, userAct.Body, placeholder, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
+		// 「不用 workflow」不再是直连回合：从内置单节点 Workflow 开一个 Runflow。
+		return s.beginBuiltInRun(ctx, task, userAct.Body, userAct.ID, placeholder, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	}
 	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
 }

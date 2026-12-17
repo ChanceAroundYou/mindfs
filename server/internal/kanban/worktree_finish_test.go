@@ -68,9 +68,10 @@ func finishFixture(t *testing.T, edit string) (*Service, fs.RootInfo, string, st
 	svc.SetWriterGate(NewWriterGate())
 	runner := &fakeRunner{}
 	svc.SetRunner(runner)
+	// 输入留空：建卡留言会派发内置 Runflow 把任务推成 running，收尾会被
+	// 「任务正在执行中」挡住；这些用例只测收尾，不测留言派发。
 	detail, err := svc.CreateTask(context.Background(), CreateTaskInput{
 		RootID:             root.ID,
-		Input:              "something to fix",
 		CreateWorktree:     true,
 		WorktreeBranchMode: "existing",
 		WorktreeBranch:     "task-1",

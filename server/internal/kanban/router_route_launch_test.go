@@ -301,12 +301,10 @@ func TestRouterRunWorkflowPreRunFailureFailsPlaceholder(t *testing.T) {
 func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
-	userAct, _, err := f.activity.CreateUserActivity(ctx, "task-1", "source", CommentWorkflowChoiceDisabled, nil)
+	userAct, _, err := f.activity.CreateUserActivity(ctx, "task-1", "source", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := &replayCountingDirectExecutor{done: make(chan struct{})}
-	f.activity.SetDirectExecutor(direct)
 	store := NewRouterStore(f.store.db)
 	decision := &RouterDecision{
 		ID: "decision-agent-pending", TaskID: "task-1", RootID: f.rootID, UserActivityID: userAct.ID,
@@ -323,16 +321,15 @@ func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence(t *testing.T) {
 	if err := f.activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("pending launch did not retry")
-	}
-	if got := direct.count("perform work"); got != 1 {
-		t.Fatalf("direct starts after pending replay = %d, want one", got)
-	}
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
+	}
+	runs := f.runs(t)
+	if len(runs) != 1 || runs[0].WorkflowID != WorkflowBuiltInID {
+		t.Fatalf("pending replay must land one built-in runflow, got %d runs", len(runs))
+	}
+	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "perform work" {
+		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
 	// 崩溃发生在启动之后、记账之前：活动已离开 pending，重放只能跳过。
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE router_launch_effects SET started=0 WHERE decision_id=? AND seq=0`, decision.ID); err != nil {
@@ -347,8 +344,8 @@ func TestRuntimeRoutePendingAgentLaunchRecoversByEvidence(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := direct.count("perform work"); got != 1 {
-		t.Fatalf("direct starts after started-less replay = %d, want one", got)
+	if runs := f.runs(t); len(runs) != 1 {
+		t.Fatalf("started-less replay must not launch again, got %d runs", len(runs))
 	}
 }
 

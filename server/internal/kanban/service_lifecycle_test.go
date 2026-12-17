@@ -126,7 +126,8 @@ func TestStatusChangeAlwaysBroadcasts(t *testing.T) {
 	ctx := context.Background()
 	runner := &fakeRunner{}
 	svc, root := newTestService(t, runner)
-	d, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Input: "x"})
+	// 输入留空：建卡留言会派发内置 Runflow 把任务推成 running，广播计数就不再只属于 Pause。
+	d, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

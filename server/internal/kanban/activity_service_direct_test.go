@@ -23,52 +23,6 @@ func (f *fakeDirectExecutor) RunDirectActivity(_ context.Context, _ Task, body s
 	return f.reply, f.err
 }
 
-func TestActivityService_CreateUserActivity_Disabled_WithExecutor(t *testing.T) {
-	ctx := context.Background()
-	f := setupActivityService(t)
-	direct := &fakeDirectExecutor{reply: "好的，已处理", done: make(chan struct{})}
-	f.service.SetDirectExecutor(direct)
-
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "手动执行", CommentWorkflowChoiceDisabled, nil)
-	if err != nil {
-		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	select {
-	case <-direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor was never invoked")
-	}
-	if direct.got != "手动执行" {
-		t.Fatalf("executor body = %q, want the user message", direct.got)
-	}
-	var stored *TaskActivity
-	for i := 0; i < 50; i++ {
-		stored, err = f.service.activities.Get(ctx, agentAct.ID)
-		if err == nil && stored.Status == ActivityStatusCompleted {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if stored == nil || stored.Status != ActivityStatusCompleted || stored.Body != "" {
-		t.Fatalf("stored activity = %#v, want completed with an empty body", stored)
-	}
-	if strings.Contains(stored.Summary, "好的，已处理") {
-		t.Fatalf("activity summary = %q, worker raw text must stay in the transcript", stored.Summary)
-	}
-	// 直连回合的回复也要落到任务行上，否则看板卡片只能看到用户原始需求。
-	// 写的是结构化兜底（转述摘要尚未生成），不是回复原文；后续压缩总结会覆盖它。
-	task, err := f.tasks.GetTask(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	if !strings.Contains(task.ResultSummary, "转述摘要尚未生成") {
-		t.Fatalf("task result summary = %q, want the structured relay notice", task.ResultSummary)
-	}
-	if strings.Contains(task.ResultSummary, "好的，已处理") {
-		t.Fatalf("task result summary = %q, worker raw text must not reach the card", task.ResultSummary)
-	}
-}
-
 // Router 拥有对话流：节点进度只改这一轮回复的正文，绝不新增活动行。
 func TestService_WorkflowReplyProgressStaysOnRouterReply(t *testing.T) {
 	ctx := context.Background()

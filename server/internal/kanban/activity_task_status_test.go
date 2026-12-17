@@ -3,26 +3,44 @@ package kanban
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
 
-// 对话回合一开始，任务头就必须离开「待开始」。直连回合没有 WorkflowRun
-// 可以投影状态，过去只改活动状态、任务一直停在 pending，界面左上角因此显示
-// 「待开始」；回合结束后停在「待审核」—— agent 回了话，等人看。
-type blockingDirectExecutor struct {
+// 对话回合一开始，任务头就必须离开「待开始」。内置单节点 Workflow（Task 8 后
+// 普通留言与「不用 workflow」都走它）同样要在执行端口被唤醒时就投影 running，
+// 而不是等第一个节点真正跑起来。
+func TestActivityService_BuiltInTurnMarksTaskRunning(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	exec := &blockingWorkflowExecutor{started: make(chan struct{}), release: make(chan struct{})}
+	f.service.SetWorkflowExecutor(exec)
+
+	_, _, err := f.service.CreateUserActivity(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil)
+	if err != nil {
+		t.Fatalf("CreateUserActivity: %v", err)
+	}
+	select {
+	case <-exec.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("workflow executor was never invoked")
+	}
+	waitTaskStatus(t, f.tasks, "task-1", StatusRunning)
+	close(exec.release)
+}
+
+// workflow 回合在 Router/首个节点启动之前就有一个 running 的占位回复；此时
+// 任务也必须已经是 running，不能等第一个节点真正跑起来才投影。
+type blockingWorkflowExecutor struct {
 	started chan struct{}
 	release chan struct{}
 }
 
-func (f *blockingDirectExecutor) RunDirectActivity(ctx context.Context, _ Task, _ string) (string, error) {
+func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *WorkflowRun) error {
 	close(f.started)
-	select {
-	case <-f.release:
-		return "完成", nil
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
+	<-f.release
+	return nil
 }
 
 func waitTaskStatus(t *testing.T, store *TaskStore, taskID, want string) {
@@ -57,46 +75,6 @@ func waitActivityStatus(t *testing.T, store *ActivityStore, id, want string) {
 		t.Fatalf("GetActivity: %v", err)
 	}
 	t.Fatalf("activity status = %q, want %q", activity.Status, want)
-}
-
-func TestActivityService_DirectTurnMarksTaskRunningAndRestoresIdle(t *testing.T) {
-	ctx := context.Background()
-	f := setupActivityService(t)
-	exec := &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
-	f.service.SetDirectExecutor(exec)
-
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil)
-	if err != nil {
-		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	select {
-	case <-exec.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor was never invoked")
-	}
-	waitTaskStatus(t, f.tasks, "task-1", StatusRunning)
-
-	close(exec.release)
-	// 先等终态活动落库（恢复任务状态发生在终态广播之前），再断言任务回空闲；
-	// 否则测试会在后台写库完成前结束，TempDir 清理与写入互相打架。
-	//
-	// 回话之后的「空闲」是**待审核**而不是「未开始」：agent 已经回了话，等用户看
-	// （用户实测 #87：回复完成后卡片仍写着未开始）。
-	waitActivityStatus(t, f.service.activities, agentAct.ID, ActivityStatusCompleted)
-	waitTaskStatus(t, f.tasks, "task-1", StatusWaitingUser)
-}
-
-// workflow 回合在 Router/首个节点启动之前就有一个 running 的占位回复；此时
-// 任务也必须已经是 running，不能等第一个节点真正跑起来才投影。
-type blockingWorkflowExecutor struct {
-	started chan struct{}
-	release chan struct{}
-}
-
-func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *WorkflowRun) error {
-	close(f.started)
-	<-f.release
-	return nil
 }
 
 func TestActivityService_WorkflowTurnMarksTaskRunningBeforeFirstNode(t *testing.T) {
@@ -141,38 +119,48 @@ func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) 
 	waitTaskStatus(t, f.tasks, "task-1", StatusRunning)
 }
 
-// failingDirectExecutor 让直连回合以错误收尾，用来钉住失败路径的任务状态。
-type failingDirectExecutor struct {
-	called chan struct{}
-}
-
-func (f *failingDirectExecutor) RunDirectActivity(context.Context, Task, string) (string, error) {
-	if f.called != nil {
-		close(f.called)
-	}
-	return "", errors.New("response stream ended unexpectedly")
-}
-
 // 失败的一轮同样要停在待审核。以前失败路径只把任务「恢复原状」，于是回了
 // 一条失败原因的卡片落在「待处理」列（现场：任务 #97 的「任务卡卡死」，
 // 唯一回复 failed，任务 status=pending，用户以为它从没跑过）。
-func TestActivityService_FailedDirectTurnLandsInWaitingUser(t *testing.T) {
+//
+// Task 8 之后普通留言走内置单节点 Workflow：失败投影由运行层负责 —— 节点
+// 落 fail 时 projectWorkflowTaskStatus 把任务写成 waiting_user（失败的 Run
+// 投影为待审核，等用户接着说话），失败原因经 OnWorkflowRunFailed 留在回复上。
+func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	f.service.SetDirectExecutor(&failingDirectExecutor{called: make(chan struct{})})
+	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
+	f.service.SetWorkflowExecutor(exec)
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "查一下", CommentWorkflowChoiceDisabled, nil)
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	waitActivityStatus(t, f.service.activities, agentAct.ID, ActivityStatusFailed)
+	exec.waitExecuted(t)
+	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("WorkflowRunForTask: %v", err)
+	}
+	node := run.Graph.Nodes[0]
+
+	runtime := NewService(testRoots{root: f.root})
+	runtime.SetWriterGate(NewWriterGate())
+	runtime.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{errs: []error{errors.New("response stream ended unexpectedly")}})
+	nodeRun := NodeRun{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, Iteration: 1, Attempt: 1, Status: NodeRunQueued}
+	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, nodeRun); err == nil {
+		t.Fatal("failing node runner must surface the error")
+	}
 	waitTaskStatus(t, f.tasks, "task-1", StatusWaitingUser)
 
+	if err := f.service.OnWorkflowRunFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
+		t.Fatalf("OnWorkflowRunFailed: %v", err)
+	}
+	waitActivityStatus(t, f.service.activities, agentAct.ID, ActivityStatusFailed)
 	activity, err := f.service.activities.Get(ctx, agentAct.ID)
 	if err != nil {
 		t.Fatalf("Get activity: %v", err)
 	}
-	if activity.Body != "response stream ended unexpectedly" {
-		t.Fatalf("失败原因必须留在回复上，got body %q", activity.Body)
+	if !strings.Contains(activity.Summary, "response stream ended unexpectedly") {
+		t.Fatalf("失败原因必须留在回复上，got summary %q", activity.Summary)
 	}
 }

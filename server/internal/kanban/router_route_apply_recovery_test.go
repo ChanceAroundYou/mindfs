@@ -94,13 +94,15 @@ func TestRouterRouteMessageAgentWithSilentStillApplies(t *testing.T) {
 	if got := actionKinds(decision.Actions); len(got) != 1 || got[0] != RouterActionMessageAgent {
 		t.Fatalf("applied actions = %v, want only message_agent", got)
 	}
-	select {
-	case <-f.direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor was not started: silent swallowed the message_agent round")
+	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
+		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
-	if f.direct.got != "按已选方案继续" {
-		t.Fatalf("direct body = %q, want the router's body", f.direct.got)
+	runs := f.runs(t)
+	if len(runs) != 1 || runs[0].WorkflowID != WorkflowBuiltInID {
+		t.Fatalf("silent must not swallow the message_agent round: %d built-in runs", len(runs))
+	}
+	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "按已选方案继续" {
+		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
 }
 

@@ -109,7 +109,7 @@ func TestWorkflowDraftAgentSnapshotPatchAndProposal(t *testing.T) {
 
 func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: "hi"})
+	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestWorkflowAgentPatchPayloadAndOperationLimits(t *testing.T) {
 
 func TestTaskWorkflowRunAgentPatchScope(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
-	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID, Input: "hi"})
+	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID})
 	if err != nil {
 		t.Fatal(err)
 	}

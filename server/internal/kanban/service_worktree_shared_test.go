@@ -34,10 +34,10 @@ func sharedFixture(t *testing.T, edit string) (svc *Service, root fs.RootInfo, m
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	mk := func(input string) Task {
+	mk := func() Task {
+		// 输入留空：建卡留言会派发内置 Runflow 把任务推成 running，收尾会被挡住。
 		detail, err := svc.CreateTask(context.Background(), CreateTaskInput{
 			RootID:             root.ID,
-			Input:              input,
 			CreateWorktree:     true,
 			WorktreeBranchMode: "existing",
 			WorktreeBranch:     "task-1",
@@ -47,8 +47,8 @@ func sharedFixture(t *testing.T, edit string) (svc *Service, root fs.RootInfo, m
 		}
 		return detail.Task
 	}
-	a = pinWorktree(t, store, mk("first"), root.ID, worktreePath)
-	b = pinWorktree(t, store, mk("second"), root.ID, worktreePath)
+	a = pinWorktree(t, store, mk(), root.ID, worktreePath)
+	b = pinWorktree(t, store, mk(), root.ID, worktreePath)
 	return svc, root, mainDir, worktreePath, a, b
 }
 
@@ -68,7 +68,6 @@ func TestSharedWorktreeIsReusedByBranch(t *testing.T) {
 	svc.SetRunner(runner)
 	detail, err := svc.CreateTask(ctx, CreateTaskInput{
 		RootID:             root.ID,
-		Input:              "join the existing tree",
 		CreateWorktree:     true,
 		WorktreeBranchMode: "existing",
 		WorktreeBranch:     "task-1",

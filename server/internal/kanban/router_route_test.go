@@ -215,44 +215,13 @@ func (f *routeFixture) runs(t *testing.T) []*WorkflowRun {
 	return runs
 }
 
-type replayCountingDirectExecutor struct {
-	mu     sync.Mutex
-	bodies []string
-	done   chan struct{}
-}
-
-func (e *replayCountingDirectExecutor) RunDirectActivity(_ context.Context, _ Task, body string) (string, error) {
-	e.mu.Lock()
-	e.bodies = append(e.bodies, body)
-	if body == "perform work" && e.done != nil {
-		close(e.done)
-		e.done = nil
-	}
-	e.mu.Unlock()
-	return "done", nil
-}
-
-func (e *replayCountingDirectExecutor) count(body string) int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	n := 0
-	for _, got := range e.bodies {
-		if got == body {
-			n++
-		}
-	}
-	return n
-}
-
 func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
-	userAct, _, err := f.activity.CreateUserActivity(ctx, "task-1", "source", CommentWorkflowChoiceDisabled, nil)
+	userAct, _, err := f.activity.CreateUserActivity(ctx, "task-1", "source", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := &replayCountingDirectExecutor{done: make(chan struct{})}
-	f.activity.SetDirectExecutor(direct)
 	decision := &RouterDecision{
 		ID: "decision-runtime-agent", TaskID: "task-1", RootID: f.rootID,
 		UserActivityID: userAct.ID,
@@ -281,13 +250,15 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 		}
 	}
 	apply()
-	select {
-	case <-direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct Agent did not start")
-	}
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
+	}
+	runs := f.runs(t)
+	if len(runs) != 1 || runs[0].WorkflowID != WorkflowBuiltInID {
+		t.Fatalf("built-in runflow after launch = %d runs, want exactly one", len(runs))
+	}
+	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "perform work" {
+		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
 	effectID := routeEffectActivityID(decision, decision.Actions[0])
 	if effectID == "" {
@@ -305,8 +276,8 @@ func TestRuntimeRouteMessageAgentReplayStartsOnlyOnce(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := direct.count("perform work"); got != 1 {
-		t.Fatalf("direct starts = %d, want exactly one", got)
+	if runs := f.runs(t); len(runs) != 1 {
+		t.Fatalf("built-in runflows after replay = %d, want exactly one", len(runs))
 	}
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)

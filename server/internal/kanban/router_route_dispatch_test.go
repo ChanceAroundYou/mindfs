@@ -157,25 +157,18 @@ func TestRouterRouteMessageAgentUsesRouterBody(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	f.waitDecision(t, RouterDecisionApplied)
-	select {
-	case <-f.direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("direct executor was not started by message_agent")
+	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
+		t.Fatalf("WaitActivityTurnsIdle: %v", err)
 	}
-	if f.direct.got != "检查登录接口的超时配置" {
-		t.Fatalf("direct body = %q, want the router's body", f.direct.got)
+	runs := f.runs(t)
+	if len(runs) != 1 || runs[0].WorkflowID != WorkflowBuiltInID {
+		t.Fatalf("message_agent must land one built-in runflow, got %d runs", len(runs))
 	}
-	waitForCondition(t, func() bool {
-		act, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)
-		return err == nil && act.Status == ActivityStatusCompleted && act.Body == "" &&
-			strings.Contains(act.Summary, "转述摘要尚未生成")
-	})
-	stored := f.reloadActivity(t, placeholder.ID)
-	if strings.Contains(stored.Summary, "agent 直连回复") {
-		t.Fatalf("summary = %q, direct reply must stay in the transcript", stored.Summary)
+	if got := runs[0].Graph.Nodes[0].Params["prompt"]; got != "检查登录接口的超时配置" {
+		t.Fatalf("node prompt = %v, want the router's body", got)
 	}
-	if runs := f.runs(t); len(runs) != 0 {
-		t.Fatalf("message_agent must not create a run: %#v", runs)
+	if placeholder.ID == "" {
+		t.Fatal("placeholder missing")
 	}
 }
 

@@ -264,10 +264,18 @@ func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-3", "纯对话", CommentWorkflowChoiceDisabled, nil); err != nil {
 		t.Fatalf("disabled CreateUserActivity: %v", err)
 	}
-	select {
-	case <-f.direct.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("disabled choice did not start the direct turn")
+	// 显式「不用 workflow」不再是独立直连链，而是内置单节点 Runflow。
+	var builtIn *WorkflowRun
+	waitForCondition(t, func() bool {
+		runs, err := f.store.ListWorkflowRunsForTask(ctx, "task-3")
+		if err != nil || len(runs) != 1 {
+			return false
+		}
+		builtIn = runs[0]
+		return true
+	})
+	if builtIn == nil || builtIn.WorkflowID != WorkflowBuiltInID {
+		t.Fatalf("disabled choice must land one built-in runflow, got %+v", builtIn)
 	}
 	if got := len(f.decisions(t, "task-3")); got != 0 {
 		t.Fatalf("disabled choice reached the router: %d decisions", got)

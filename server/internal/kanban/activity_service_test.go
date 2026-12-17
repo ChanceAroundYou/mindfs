@@ -241,18 +241,19 @@ func TestActivityService_CreateUserActivity_Disabled(t *testing.T) {
 		t.Fatal("disabled choice must still create an agent activity")
 	}
 	if agentAct.RunID != "" {
-		t.Fatalf("disabled choice created a run %q, want none", agentAct.RunID)
+		t.Fatalf("disabled choice created a run %q, want none without an executor", agentAct.RunID)
 	}
 	if agentAct.WorkflowChoice != CommentWorkflowChoiceDisabled {
 		t.Fatalf("workflow choice = %q, want disabled", agentAct.WorkflowChoice)
 	}
-	// 没装配直连执行端口时必须显式失败，不能留下永久 pending 的占位回复。
+	// 没装配 workflow 执行端口时必须显式失败，不能留下永久 pending 的占位回复，
+	// 也不能退回直连（Task 8：直连回落已移除）。
 	stored, err := f.service.activities.Get(ctx, agentAct.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if stored.Status != ActivityStatusFailed || !strings.Contains(stored.Summary, "direct executor") {
-		t.Fatalf("stored activity = %#v, want failed with direct executor error", stored)
+	if stored.Status != ActivityStatusFailed || !strings.Contains(stored.Summary, "executor") {
+		t.Fatalf("stored activity = %#v, want failed with executor error", stored)
 	}
 	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
 	if err != nil {
