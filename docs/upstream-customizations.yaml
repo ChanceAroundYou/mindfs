@@ -24874,11 +24874,11 @@ groups:
     symptom: "Router 工具对象分层与直连 Workflow 改造需要在上游合并时保留其计划、验收和兼容边界。"
     why: "计划文档是本次改造的验收依据；缺失会使后续合并无法判断工具改名、权限 metadata 和 direct 迁移是否仍需保留。"
     files:
-      - docs/plans/2026-12-17-router-tool-object-refactor.md
+      - docs/archive/plans/2026-12-17-router-tool-object-refactor.md
     tests:
       - server/internal/kanban/router_tool_metadata_test.go
     anchors:
-      - 'docs/plans/2026-12-17-router-tool-object-refactor.md:## 执行任务'
+      - 'docs/archive/plans/2026-12-17-router-tool-object-refactor.md:## 执行任务'
 
   # ── router 工具对象 metadata 与直连 workflow 统一 ─────────────────────
   - id: G-WTM
@@ -24893,9 +24893,9 @@ groups:
       - server/internal/kanban/router_tool_alias_helpers.go
       - server/internal/kanban/router_canonical_surface_test.go
       - server/internal/api/router_canonical_surface_test.go
-      - docs/plans/2026-12-17-router-tool-object-refactor.md
-      - docs/superpowers/plans/2026-12-17-workflow-runflow-router-redesign.md
-      - docs/superpowers/specs/2026-12-17-router-workflow-node-resource-design.md
+      - docs/archive/plans/2026-12-17-router-tool-object-refactor.md
+      - docs/archive/plans/2026-12-17-workflow-runflow-router-redesign.md
+      - docs/archive/specs/2026-12-17-router-workflow-node-resource-design.md
     tests:
       - server/internal/kanban/router_tool_metadata_test.go
       - server/internal/kanban/router_canonical_surface_test.go

@@ -4,7 +4,7 @@
 # Router 工具对象分层与直连 Workflow 统一
 
 > **状态（2026-12-18 补注）**：本计划的部分条款已被
-> `docs/superpowers/plans/2026-12-17-workflow-runflow-router-redesign.md` 取代并落地：
+> `docs/archive/plans/2026-12-17-workflow-runflow-router-redesign.md` 取代并落地：
 > 兼容 alias 机制已整体删除（工具面重建为 canonical registry，task/workflow/runflow/node/user
 > 五对象）；**系统不保留 direct fallback**——directExecutor、`retry_direct`、
 > `settle_direct_reply` 与 legacy direct supervision 已全部删除，直连回合与「不用

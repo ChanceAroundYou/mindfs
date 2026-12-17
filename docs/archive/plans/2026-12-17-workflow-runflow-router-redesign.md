@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go backend, SQLite-backed kanban/workflow stores, Router tool registry and Agent SDK bindings, React/TypeScript UI and CLI surfaces, existing Go test and upstream-customization gates.
 
-**Spec:** `docs/superpowers/specs/2026-12-17-router-workflow-node-resource-design.md`
+**Spec:** `docs/archive/specs/2026-12-17-router-workflow-node-resource-design.md`
 
 ## Global Constraints
 

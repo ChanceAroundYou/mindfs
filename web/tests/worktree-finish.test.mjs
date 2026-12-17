@@ -128,17 +128,30 @@ assert.match(
   /release, err := s\.acquireTaskFinish\(in\.RootID, in\.TaskID\)[\s\S]{0,1200}?go s\.runFinishTurn\(context\.WithoutCancel\(ctx\), in\.RootID, task, release\)/,
   "BeginFinishWorktree must hand the lock to the background finish turn",
 );
+// 收尾回合不再同步攥锁到底：锁交给 beginFinishRun，由它在每条出口释放 ——
+// 装配失败走 failSetup 里的 release()，结算成功/失败都在 maybeCompleteFinishTurn
+// 里 st.release()。少钉一条出口，任务就永久停在 Finishing。
 assert.match(
   serviceSrc,
-  /func \(s \*Service\) runFinishTurn\([\s\S]{0,300}?defer releaseFinish\(\)/,
-  "the finish turn must release the lock on every exit path",
+  /func \(s \*Service\) runFinishTurn\(ctx context\.Context, rootID string, task Task, release func\(\)\) \{\s*store, err := s\.taskStore\(rootID\)\s*if err != nil \{\s*release\(\)\s*return\s*\}\s*s\.beginFinishRun\(ctx, store, task, release, autoFinishFromContext\(ctx\)\)/,
+  "the finish turn must release the lock on its own error path and hand it to beginFinishRun otherwise",
+);
+assert.match(
+  serviceSrc,
+  /failSetup := func\(reason string\) \{[\s\S]{0,600}?\n\t\trelease\(\)\n\t\}/,
+  "beginFinishRun must release the finish lock when setup fails",
 );
 // 清场 goroutine 自己会再拿一次锁（FinishTaskWorktree 的入口）；回合这边必须先还锁
 // 再起 goroutine，否则对方可能先被调度到、拿到 ErrTaskFinishing，把一次正常收尾记成失败。
 assert.match(
   serviceSrc,
-  /releaseFinish\(\)\s*go fn\(rootID, task\.ID, true\)/,
-  "runFinishTurn must release the finish lock before handing off to the teardown callback",
+  /st\.release\(\)\s*if fn == nil \{[\s\S]{0,300}?go fn\(st\.rootID, st\.task\.ID, true\)/,
+  "the finish turn must release the finish lock before handing off to the teardown callback",
+);
+assert.match(
+  serviceSrc,
+  /recordAutoFinishFailureEvent\(ctx, st\.rootID, st\.task\.ID,[\s\S]{0,200}?st\.release\(\)/,
+  "the failed finish settlement must also release the finish lock",
 );
 assert.match(
   serviceSrc,

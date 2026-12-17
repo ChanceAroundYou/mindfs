@@ -2,6 +2,11 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-18 Router / Workflow / Runflow 重设计落地（Scope: G-WTM）
+
+- [Workflow / Runflow / Router Redesign](../archive/plans/2026-12-17-workflow-runflow-router-redesign.md) — 计划 2026-12-17，11 任务全部完成，合入 main 并推送（`c9db9f21` 及其前 20 个提交）；设计稿见 [router-workflow-node-resource-design](../archive/specs/2026-12-17-router-workflow-node-resource-design.md)。破坏性升级：无直连回落（直连走内置单节点 Workflow），Router 工具面为 canonical registry（无别名），Runflow 另存 Workflow 必须经用户批准，Router 不能自批。
+- [router-tool-object-refactor](../archive/plans/2026-12-17-router-tool-object-refactor.md) — 计划 2026-12-17，被上述重设计取代并落地；别名机制删除，无剩余动作，移入 archive。
+
 ## Active 条目执行记录（非状态来源）
 
 > 本节原文保留，但不是 Active 清单；Active 只以 [plans 索引](README.md) 为准。
