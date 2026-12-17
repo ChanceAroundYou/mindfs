@@ -25063,3 +25063,14 @@ groups:
       - 'server/internal/kanban/router_tools.go:at most one settle_direct_reply per turn'
       - 'server/internal/kanban/router_coordinate_evidence.go:case RouterActionSettleDirectReply:'
       - 'server/internal/kanban/service_turn_settled.go:case RouterActionSettleDirectReply:'
+
+  # ── scope-id claim 占位 ──────────────────────────────────────────────
+  # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
+  - id: G-WTL
+    title: "WIP — 待填写（scope-id claim 占位）"
+    kind: feature
+    symptom: "待填写：用户会看到什么。"
+    why: "待填写：为什么必须保留、合上游时丢了会怎样。"
+    files: []
+    tests: []
+    anchors: []
