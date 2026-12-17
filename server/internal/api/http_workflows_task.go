@@ -79,7 +79,10 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
 		return
 	}
-	err = store.EditWorkflowRunGraph(r.Context(), engine.WorkflowRunID, req.Revision, req.Graph)
+	// 服务层编辑：未完成节点（fail/cancelled/unknown/waiting_user）放宽为可编辑，
+	// 编辑即开新 NodeRun attempt 并继续调度；修订号由服务层返回权威值（编辑 +1，
+	// 每个新建 attempt 的投影复位再 +1）。
+	revision, err := svc.EditRunflowGraph(r.Context(), rootID, taskID, req.Revision, req.Graph)
 	// 已完成节点的编辑是显式拒绝（422），不与修订号冲突（409）混在一起：
 	// 前者说明图里哪些节点不可动，后者让客户端改用权威修订号重试。
 	if errors.Is(err, kanban.ErrFrozenNodeEdit) {
@@ -101,8 +104,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 	if err := svc.WakeWorkflowRun(r.Context(), rootID, taskID, "run_graph_edit"); err != nil {
 		log.Printf("[workflow-run] wake after graph edit failed: %v", err)
 	}
-	// 保存路径 saveWorkflowRunTx 恰好做一次 revision+1，成功后的新修订号是确定的。
-	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": req.Revision + 1})
+	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision})
 }
 
 // handleTaskWorkflowNodeRunRetry is the explicit D9 recovery action: it creates

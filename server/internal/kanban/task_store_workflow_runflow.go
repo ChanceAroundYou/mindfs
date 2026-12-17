@@ -146,6 +146,14 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if err != nil {
 		return err
 	}
+	// Runflow 改造（Task 6）：未完成节点（最新顶层 attempt 可重试）放宽为可编辑，
+	// 编辑后由服务层开新 attempt 继续调度；删除有记录的节点仍然拒绝。running 不
+	// 在可重试集合里 —— 必须先停。patch 路径不共享这条放宽，保持更严格。
+	nodeRunRows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	editable := runflowRetryableTopLevelNodes(nodeRunRows)
 	for id := range frozen {
 		old, ok := run.Graph.node(id)
 		if !ok {
@@ -153,7 +161,13 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 		}
 		nw, ok := graph.node(id)
 		if !ok {
+			if editable[id] {
+				return fmt.Errorf("%w: %s 仍有 attempt 记录，不能删除", ErrFrozenNodeEdit, id)
+			}
 			return fmt.Errorf("%w: %s", ErrFrozenNodeEdit, id)
+		}
+		if editable[id] {
+			continue
 		}
 		ob, _ := json.Marshal(old)
 		nb, _ := json.Marshal(nw)
@@ -167,7 +181,14 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	// outgoing edge was not already reasoned about by the node that ran, so it
 	// fails closed. Unchanged incident edges and untriggered-subtree edits stay
 	// allowed, and this rule can be relaxed later without invalidating history.
-	if err := checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, frozen); err != nil {
+	// 可重试节点会重开一轮，它的出边随之解冻（下游要能跟着继续）。
+	edgeFrozen := make(map[string]bool, len(frozen))
+	for id := range frozen {
+		if !editable[id] {
+			edgeFrozen[id] = true
+		}
+	}
+	if err := checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, edgeFrozen); err != nil {
 		return err
 	}
 	run.Graph = cloneGraph(graph)
