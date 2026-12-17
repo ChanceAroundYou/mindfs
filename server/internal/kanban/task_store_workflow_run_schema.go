@@ -47,6 +47,46 @@ func (s *TaskStore) migrateWorkflowRuns() error {
 			return err
 		}
 	}
+	return s.backfillWorkflowRunIDs()
+}
+
+// backfillWorkflowRunIDs 为遗留 Run 历史补 workflow_id（Runflow 改造 Task 2）：
+// version 形如 "wfID:vN"（已发布版本）或 "wfID:draft-rN"（草稿快照），来源
+// workflow id 取最后一个冒号段之前的部分；adhoc 版本号没有来源 Workflow，
+// 保持为空。幂等：只处理 workflow_id 为空的行，重开不重复改。
+func (s *TaskStore) backfillWorkflowRunIDs() error {
+	rows, err := s.db.Query(`SELECT id, version FROM workflow_runs WHERE workflow_id = '' AND version <> ''`)
+	if err != nil {
+		return err
+	}
+	type pending struct{ id, workflowID string }
+	var updates []pending
+	for rows.Next() {
+		var id, version string
+		if err := rows.Scan(&id, &version); err != nil {
+			rows.Close()
+			return err
+		}
+		idx := strings.LastIndex(version, ":")
+		if idx <= 0 {
+			continue
+		}
+		suffix := version[idx+1:]
+		if !strings.HasPrefix(suffix, "v") && !strings.HasPrefix(suffix, "draft-r") {
+			continue
+		}
+		updates = append(updates, pending{id: id, workflowID: version[:idx]})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, u := range updates {
+		if _, err := s.db.Exec(`UPDATE workflow_runs SET workflow_id = ? WHERE id = ?`, u.workflowID, u.id); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

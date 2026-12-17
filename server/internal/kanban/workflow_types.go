@@ -183,12 +183,15 @@ type LoopState struct {
 // 同一 ID；另存为走新建分支（新 ID、r1、不带任何来源关系）。Runflow
 // （WorkflowRun）是它的运行快照，两者各自独立演化。
 type Workflow struct {
-	ID        string             `json:"id"`
-	Name      string             `json:"name"`
-	Revision  string             `json:"revision"`
-	Graph     WorkflowDefinition `json:"graph"`
-	Author    string             `json:"author"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	ID       string             `json:"id"`
+	Name     string             `json:"name"`
+	Revision string             `json:"revision"`
+	Graph    WorkflowDefinition `json:"graph"`
+	// Parameters 是定义携带的可重绑定参数（从成功 Run 提取的默认值）。
+	// 原地保存不改 Parameters；遗留迁移从 Draft/Version 折叠而来。
+	Parameters []WorkflowParameter `json:"parameters,omitempty"`
+	Author     string              `json:"author"`
+	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
 type WorkflowRun struct {

@@ -67,6 +67,8 @@ type WorkflowStore struct {
 	name string // file name inside dir; empty = workflows.json
 	mu   sync.Mutex
 	now  func() time.Time
+	// failSave 仅测试注入：让 saveLocked 失败，验证迁移的原子回滚。
+	failSave func() error
 }
 
 // NewWorkflowStore returns a control-plane WorkflowStore. dir is the
@@ -124,8 +126,11 @@ func (s *WorkflowStore) nowT() time.Time {
 }
 
 type workflowFile struct {
-	// Workflows 是静态 Workflow 定义表（Runflow 改造）：与 Drafts/Versions 并存，
-	// 破坏性迁移前旧对象继续可用，新契约只读写这里。
+	// SchemaVersion 是迁移 marker：0=遗留格式，1=Workflow/Runflow 契约。
+	// 迁移只新增不删除：遗留 Drafts/Versions/Proposals/Deleted 原样保留作档案。
+	SchemaVersion int `json:"schema_version,omitempty"`
+	// Workflows 是静态 Workflow 定义表（Runflow 改造）：迁移从 Drafts/Versions
+	// 折叠而来；新契约只读写这里。
 	Workflows map[string]*Workflow                `json:"workflows,omitempty"`
 	Drafts    map[string]*WorkflowDraft           `json:"drafts"`
 	Versions  map[string]*WorkflowVersion         `json:"versions"`
@@ -140,7 +145,8 @@ func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 	b, err := os.ReadFile(s.pathLocked())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &workflowFile{Workflows: map[string]*Workflow{}, Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}, Deleted: map[string]*WorkflowTombstone{}}, nil
+			// 全新 store 生来就是规范 schema：没有遗留数据可迁移，marker 随首次写入落盘。
+			return &workflowFile{SchemaVersion: canonicalWorkflowSchemaVersion, Workflows: map[string]*Workflow{}, Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}, Deleted: map[string]*WorkflowTombstone{}}, nil
 		}
 		return nil, err
 	}
@@ -153,6 +159,11 @@ func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 	}
 	if f.Drafts == nil {
 		f.Drafts = map[string]*WorkflowDraft{}
+	}
+	if f.SchemaVersion != canonicalWorkflowSchemaVersion {
+		if err := s.migrateIfNeededLocked(&f); err != nil {
+			return nil, err
+		}
 	}
 	if f.Versions == nil {
 		f.Versions = map[string]*WorkflowVersion{}
@@ -173,6 +184,11 @@ func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 }
 
 func (s *WorkflowStore) saveLocked(f *workflowFile) error {
+	if s.failSave != nil {
+		if err := s.failSave(); err != nil {
+			return err
+		}
+	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
