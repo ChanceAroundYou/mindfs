@@ -69,6 +69,8 @@ func withRouterToolMetadata(tools []RouterToolSpec) []RouterToolSpec {
 		tools[i].Mutability = RouterToolMutability(tools[i].Class)
 		tools[i].Object = routerToolObject(canonicalName)
 		tools[i].Action = strings.TrimPrefix(canonicalName, "router_")
+		tools[i].RequiresSupervision = tools[i].Mutability == RouterToolMutable && tools[i].Object == RouterToolNode
+		tools[i].Destructive = isDestructiveRouterTool(canonicalName)
 		result = append(result, tools[i])
 		if canonicalName != legacyName {
 			alias := tools[i]
@@ -96,8 +98,24 @@ func canonicalRouterToolName(name string) string {
 	return name
 }
 
-func routerToolAction(name string) string {
-	return strings.TrimPrefix(canonicalRouterToolName(name), "router_")
+func validateRouterToolMetadata(tool RouterToolSpec) error {
+	if tool.Name == "" || tool.Description == "" || tool.Handler == nil {
+		return fmt.Errorf("incomplete tool metadata")
+	}
+	if tool.Object == "" || tool.Mutability == "" || tool.Action == "" {
+		return fmt.Errorf("missing object, mutability, or action metadata")
+	}
+	if tool.Destructive && tool.Mutability != RouterToolMutable {
+		return fmt.Errorf("destructive tool must be mutable")
+	}
+	if tool.RequiresSupervision && tool.Mutability != RouterToolMutable {
+		return fmt.Errorf("supervision requirement only applies to mutable tools")
+	}
+	return nil
+}
+
+func isDestructiveRouterTool(name string) bool {
+	return strings.Contains(name, "cancel") || strings.Contains(name, "teardown")
 }
 
 func routerToolObject(name string) RouterToolObject {
