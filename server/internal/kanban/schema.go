@@ -385,7 +385,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
  integration_branch TEXT NOT NULL DEFAULT '',
  triggered_by TEXT NOT NULL DEFAULT '', activity_id TEXT NOT NULL DEFAULT '',
  session_key TEXT NOT NULL DEFAULT '', holds_used INTEGER NOT NULL DEFAULT 0,
- graph_hash TEXT NOT NULL DEFAULT ''
+ graph_hash TEXT NOT NULL DEFAULT '',
+ workflow_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_task ON workflow_runs(task_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_task_created ON workflow_runs(task_id,created_at DESC);

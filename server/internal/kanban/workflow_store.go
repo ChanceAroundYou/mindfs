@@ -20,12 +20,16 @@ import (
 // ── Store (control-plane file store; versions immutable, drafts CAS) ───────
 
 var (
-	ErrDraftConflict   = errors.New("draft conflict: base_revision stale")
-	ErrPublishStale    = errors.New("publish rejected: confirmed revision is stale")
-	ErrRunConflict     = errors.New("run conflict: revision stale")
-	ErrFrozenNodeEdit  = errors.New("cannot edit triggered (frozen) node")
-	ErrVersionNotFound = errors.New("workflow version not found")
-	ErrDraftNotFound   = errors.New("workflow draft not found")
+	ErrDraftConflict = errors.New("draft conflict: base_revision stale")
+	// ErrWorkflowRevisionConflict 表示原地保存的 base_revision 已过期。
+	ErrWorkflowRevisionConflict = errors.New("workflow revision conflict: base_revision stale")
+	// ErrWorkflowNotFound 表示 id 没有对应的 Workflow 定义。
+	ErrWorkflowNotFound = errors.New("workflow not found")
+	ErrPublishStale     = errors.New("publish rejected: confirmed revision is stale")
+	ErrRunConflict      = errors.New("run conflict: revision stale")
+	ErrFrozenNodeEdit   = errors.New("cannot edit triggered (frozen) node")
+	ErrVersionNotFound  = errors.New("workflow version not found")
+	ErrDraftNotFound    = errors.New("workflow draft not found")
 	// ErrWorkflowMetaNotFound 表示 id 既没有元数据记录、也不是已存在的 workflow。
 	ErrWorkflowMetaNotFound = errors.New("workflow meta not found")
 	// ErrDeleteConfirmMismatch 表示删除确认串与 workflow id 不一致。
@@ -120,6 +124,9 @@ func (s *WorkflowStore) nowT() time.Time {
 }
 
 type workflowFile struct {
+	// Workflows 是静态 Workflow 定义表（Runflow 改造）：与 Drafts/Versions 并存，
+	// 破坏性迁移前旧对象继续可用，新契约只读写这里。
+	Workflows map[string]*Workflow                `json:"workflows,omitempty"`
 	Drafts    map[string]*WorkflowDraft           `json:"drafts"`
 	Versions  map[string]*WorkflowVersion         `json:"versions"`
 	Proposals map[string]*WorkflowPublishProposal `json:"publish_proposals,omitempty"`
@@ -133,13 +140,16 @@ func (s *WorkflowStore) loadLocked() (*workflowFile, error) {
 	b, err := os.ReadFile(s.pathLocked())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &workflowFile{Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}, Deleted: map[string]*WorkflowTombstone{}}, nil
+			return &workflowFile{Workflows: map[string]*Workflow{}, Drafts: map[string]*WorkflowDraft{}, Versions: map[string]*WorkflowVersion{}, Proposals: map[string]*WorkflowPublishProposal{}, Meta: map[string]*WorkflowMeta{}, NextSeq: map[string]int{}, Deleted: map[string]*WorkflowTombstone{}}, nil
 		}
 		return nil, err
 	}
 	var f workflowFile
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
+	}
+	if f.Workflows == nil {
+		f.Workflows = map[string]*Workflow{}
 	}
 	if f.Drafts == nil {
 		f.Drafts = map[string]*WorkflowDraft{}
@@ -181,6 +191,81 @@ func newRunID() string {
 	b := make([]byte, 8)
 	rand.Read(b)
 	return "run-" + hex.EncodeToString(b)
+}
+
+func newWorkflowID() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return "wf-" + hex.EncodeToString(b)
+}
+
+// ── Workflow 静态定义契约（Runflow 改造 2026-12-17）─────────────────────────
+//
+// SaveWorkflow 是唯一写入口：id 为空 = 新建（新 ID、r1、不继承任何来源关系，
+// 「另存为」也走这里——没有覆盖、没有继承）；id 非空 = 原地保存，baseRevision
+// 必须等于当前 revision（CAS），过期返回 ErrWorkflowRevisionConflict。
+// revision 是 CAS 令牌，不是用户可见的版本链。
+
+// SaveWorkflow saves (creates or updates in place) a static Workflow definition.
+func (s *WorkflowStore) SaveWorkflow(ctx context.Context, id, baseRevision, name, author string, graph WorkflowDefinition) (Workflow, error) {
+	if err := ValidateWorkflowDefinitionForAuthoring(graph); err != nil {
+		return Workflow{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Workflow{}, errors.New("workflow name required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return Workflow{}, err
+	}
+	now := s.nowT()
+	if id == "" {
+		w := &Workflow{ID: newWorkflowID(), Name: name, Revision: "r1", Graph: cloneGraph(graph), Author: author, UpdatedAt: now}
+		f.Workflows[w.ID] = w
+		if f.NextSeq[w.ID] < 1 {
+			f.NextSeq[w.ID] = 1
+		}
+		if err := s.saveLocked(f); err != nil {
+			return Workflow{}, err
+		}
+		return *w, nil
+	}
+	w, ok := f.Workflows[id]
+	if !ok {
+		return Workflow{}, ErrWorkflowNotFound
+	}
+	if w.Revision != baseRevision {
+		return *w, ErrWorkflowRevisionConflict
+	}
+	seq := f.NextSeq[id] + 1
+	w.Name = name
+	w.Revision = fmt.Sprintf("r%d", seq)
+	w.Graph = cloneGraph(graph)
+	w.Author = author
+	w.UpdatedAt = now
+	f.NextSeq[id] = seq
+	if err := s.saveLocked(f); err != nil {
+		return Workflow{}, err
+	}
+	return *w, nil
+}
+
+// GetWorkflow returns the static Workflow definition by id.
+func (s *WorkflowStore) GetWorkflow(ctx context.Context, id string) (Workflow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.loadLocked()
+	if err != nil {
+		return Workflow{}, err
+	}
+	w, ok := f.Workflows[id]
+	if !ok {
+		return Workflow{}, ErrWorkflowNotFound
+	}
+	return *w, nil
 }
 
 // CreateDraft creates a draft at revision r1 (or fails if draft exists).

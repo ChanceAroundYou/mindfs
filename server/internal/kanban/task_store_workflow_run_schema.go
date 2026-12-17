@@ -32,6 +32,8 @@ func (s *TaskStore) migrateWorkflowRuns() error {
 		{"workflow_runs", "session_key", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_runs", "holds_used", "INTEGER NOT NULL DEFAULT 0"},
 		{"workflow_runs", "graph_hash", "TEXT NOT NULL DEFAULT ''"},
+		// Runflow 改造：Runflow 指向控制面 Workflow 定义。
+		{"workflow_runs", "workflow_id", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_id", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_path", "TEXT NOT NULL DEFAULT ''"},
 		{"workflow_node_runs", "worktree_branch", "TEXT NOT NULL DEFAULT ''"},

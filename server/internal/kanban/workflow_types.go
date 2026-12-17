@@ -178,12 +178,28 @@ type LoopState struct {
 	MaxIterations int `json:"max_iterations"`
 }
 
+// Workflow 是控制面的静态定义（Workflow/Runflow 改造 2026-12-17）：
+// ID 稳定、Revision 是 CAS 令牌（"rN"）而不是用户可见版本链。保存即原地覆盖
+// 同一 ID；另存为走新建分支（新 ID、r1、不带任何来源关系）。Runflow
+// （WorkflowRun）是它的运行快照，两者各自独立演化。
+type Workflow struct {
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	Revision  string             `json:"revision"`
+	Graph     WorkflowDefinition `json:"graph"`
+	Author    string             `json:"author"`
+	UpdatedAt time.Time          `json:"updated_at"`
+}
+
 type WorkflowRun struct {
-	ID       string             `json:"id"`
-	TaskID   string             `json:"task_id"`
-	Version  string             `json:"version,omitempty"` // base WorkflowVersion id (may be empty for ad-hoc runs)
-	Revision int                `json:"revision"`          // run edit revision, CAS
-	Graph    WorkflowDefinition `json:"graph"`             // inlined immutable snapshot + future edits
+	ID     string `json:"id"`
+	TaskID string `json:"task_id"`
+	// WorkflowID 指向控制面的静态 Workflow 定义（Runflow 的来源）。
+	// ad-hoc Run 可空；与遗留 Version 字段并存，破坏性迁移后 Version 移除。
+	WorkflowID string             `json:"workflow_id,omitempty"`
+	Version    string             `json:"version,omitempty"` // base WorkflowVersion id (may be empty for ad-hoc runs)
+	Revision   int                `json:"revision"`          // run edit revision, CAS
+	Graph      WorkflowDefinition `json:"graph"`             // inlined immutable snapshot + future edits
 	// GraphHash 是 Graph 的规范指纹（节点/边排序后 sha256）。它随 Run 持久化，
 	// 让「同一个 Run 的图是否被改过」在不比较整张图时也能回答。
 	GraphHash string `json:"graph_hash,omitempty"`
