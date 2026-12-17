@@ -36,6 +36,10 @@ type workflowTurnRequest struct {
 	// 只有 RunWorkflowNode 置位。用户在这条会话里留言后的问答（SendWorkflowComment）
 	// 是给人看的答复，仍然提醒。
 	SilentCompletion bool
+	// NodeRunID 标记这一轮属于哪个节点（RunWorkflowNode / SendWorkflowComment
+	// 置位）。它作为回合 owner 登记进会话层：共享会话上取消按 owner 钉住，
+	// 兄弟节点的取消打不到这一轮（I-1）。
+	NodeRunID string
 	// OnToolCall 让调用方观察本轮流式上报的工具调用（含状态变化）。结果转换
 	// 用它数写操作，核对「声称完成」是否有事实支撑；可为 nil。
 	OnToolCall func(agenttypes.ToolCall)
@@ -189,6 +193,7 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 		PlanMode:         profile.PlanMode,
 		Prompt:           exec.Prompt,
 		SilentCompletion: true,
+		NodeRunID:        strings.TrimSpace(exec.NodeRun.ID),
 	}
 	// 写操作证据只从本轮流式工具事件里数（不看转录正文）：修复轮产出的 done
 	// 要靠它核对「说做完了」与「真写过」是否一致。
@@ -244,6 +249,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 		FastService:     normalizeFastServiceValue(profile.FastService),
 		PlanMode:        profile.PlanMode,
 		Prompt:          message,
+		NodeRunID:       strings.TrimSpace(exec.NodeRun.ID),
 	}
 	_, err := s.runWorkflowTurn(ctx, req)
 	return err
@@ -259,10 +265,18 @@ func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, node
 		return nil
 	}
 	uc := &usecase.Service{Registry: s}
-	return uc.CancelSessionTurn(ctx, usecase.CancelSessionTurnInput{
-		RootID: strings.TrimSpace(rootID),
-		Key:    key,
-	})
+	return uc.CancelSessionTurn(ctx, workflowNodeCancelInput(rootID, nodeRun))
+}
+
+// workflowNodeCancelInput 把节点取消钉到它自己的回合上：共享会话上「此刻活跃的
+// 那一轮」可能属于兄弟 NodeRun，按会话取消会误伤它（I-1）。TargetOwner 与
+// 回合登记时的 owner 对不上会被会话层按 stale 丢弃。
+func workflowNodeCancelInput(rootID string, nodeRun kanban.NodeRun) usecase.CancelSessionTurnInput {
+	return usecase.CancelSessionTurnInput{
+		RootID:      strings.TrimSpace(rootID),
+		Key:         strings.TrimSpace(nodeRun.SessionKey),
+		TargetOwner: strings.TrimSpace(nodeRun.ID),
+	}
 }
 
 // CancelTaskSessionTurn 是「终止」用的会话打断口：把任务主会话里正在跑的回合
@@ -331,6 +345,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 		FastService:     req.FastService,
 		PlanMode:        &planMode,
 		Content:         req.Prompt,
+		TurnOwner:       req.NodeRunID,
 		UserTimestamp:   userTimestamp,
 		OnStart: func(start usecase.MessageStart) {
 			id := s.BroadcastSessionUserMessageAt(req.RootID, sessionKey, session.TypeChat, sessionName, req.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, planMode, req.Prompt, userTimestamp, start.UserExchangeSeq, start.MindFSID)

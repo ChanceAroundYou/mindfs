@@ -166,7 +166,7 @@ func TestCompactSuccessDropsResumeWhenSessionBusy(t *testing.T) {
 	runner := &recordingResumeRunner{accept: true}
 	svc, tracker := overflowResumeTestService(t, runner)
 	tracker.MarkOverflowResume("root", "busy-chat", OverflowResumeSpec{RootID: "root", Key: "busy-chat", TurnSeq: 3, TurnID: "turn-3", Content: "旧内容"})
-	registerActiveTurn("root", "busy-chat", func() {})
+	registerActiveTurn("root", "busy-chat", func() {}, "")
 	t.Cleanup(func() { unregisterActiveTurn("root", "busy-chat") })
 
 	svc.consumeOverflowResume("root", "busy-chat")

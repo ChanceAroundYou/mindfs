@@ -352,7 +352,7 @@ func (s *Service) RunTransientSlashCommand(ctx context.Context, in RunTransientS
 	turnCtx, turnCancel := context.WithCancel(ctx)
 	defer turnCancel()
 	if !standaloneLogin {
-		activeTurnID := registerActiveTurn(in.RootID, key, turnCancel)
+		activeTurnID := registerActiveTurn(in.RootID, key, turnCancel, "")
 		defer unregisterActiveTurn(in.RootID, key, activeTurnID)
 	}
 

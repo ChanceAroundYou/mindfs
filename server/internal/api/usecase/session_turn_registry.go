@@ -44,6 +44,9 @@ type activeTurnState struct {
 	id      uint64
 	cancel  context.CancelFunc
 	session agenttypes.Session
+	// owner 标记这一轮属于谁：workflow 节点回合 = NodeRun ID，用户直聊 = 空。
+	// 共享会话上取消按 owner 钉住——owner 对不上就丢弃，别误伤兄弟节点的在飞回合。
+	owner string
 }
 
 func getSessionSendLock(sessionKey string) *sync.Mutex {
@@ -66,14 +69,14 @@ func activeTurnKey(rootID, sessionKey string) string {
 // 返回值必须交给调用方自己的 unregisterActiveTurn：同一个 sessionKey 可能发生
 // 重叠 attach（重复子会话、compact 重入、新一轮认领）。只按 key 注销会把别人
 // 刚登记的那一轮一起删掉，之后停止按钮再也拿不到 target_turn（active==nil）。
-func registerActiveTurn(rootID, sessionKey string, cancel context.CancelFunc) uint64 {
+func registerActiveTurn(rootID, sessionKey string, cancel context.CancelFunc, owner string) uint64 {
 	if strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" || cancel == nil {
 		return 0
 	}
 	activeTurnsMu.Lock()
 	activeTurnSeq++
 	id := activeTurnSeq
-	activeTurns[activeTurnKey(rootID, sessionKey)] = &activeTurnState{id: id, cancel: cancel}
+	activeTurns[activeTurnKey(rootID, sessionKey)] = &activeTurnState{id: id, cancel: cancel, owner: owner}
 	activeTurnsMu.Unlock()
 	return id
 }
@@ -162,4 +165,11 @@ func takeSessionContinuationTail(rootID, sessionKey string) bool {
 	}
 	delete(continuationTails, key)
 	return true
+}
+
+func activeOwner(active *activeTurnState) string {
+	if active == nil {
+		return ""
+	}
+	return active.owner
 }

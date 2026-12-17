@@ -231,7 +231,7 @@ func TestSyncExternalSessionDeltaSkipsRecoveryWhileTurnIsActive(t *testing.T) {
 	svc := &Service{Registry: &syncDeltaTestRegistry{root: *root, manager: manager, importer: importer}}
 
 	cancel := func() {}
-	registerActiveTurn(root.ID, current.Key, cancel)
+	registerActiveTurn(root.ID, current.Key, cancel, "")
 	defer unregisterActiveTurn(root.ID, current.Key)
 
 	runLiveTailSync(t, svc, root.ID, current.Key)

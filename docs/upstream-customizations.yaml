@@ -1663,7 +1663,7 @@ groups:
       - server/internal/api/usecase/session_subagent_synthetic.go:func subagentTurnID(child *session.Session, attachID uint64) string
       - server/internal/api/usecase/session_subagent_synthetic.go:unregisterActiveTurn(c.rootID, c.key, c.activeTurnID)
       - server/internal/api/usecase/session_subagent_synthetic.go:c.in.OnSubAgentTurnFinished(c.key, c.turnID)
-      - server/internal/api/usecase/session_subagents.go:activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel)
+      - server/internal/api/usecase/session_subagents.go:activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel, "")
       - server/internal/api/usecase/session_subagents.go:func (r *claudeSubagentRouter) claimedBinding(ctx context.Context, primary string) (*session.AgentBinding, error)
       - server/internal/api/usecase/session_subagents.go:in.OnSubAgentAttached(child, attached.turnID)
       - server/internal/api/usecase/session_subagents.go:func (r *claudeSubagentRouter) ensure(ctx context.Context, ref claudeSubagentRef, source *agenttypes.ToolCall) (*claudeSyntheticSubagent, error)

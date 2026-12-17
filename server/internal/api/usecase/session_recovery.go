@@ -348,6 +348,16 @@ func randomHex(bytes int) string {
 // staleCancelTarget 判断一个取消请求是否已经过期：调用方点名要停的那一轮不是此刻
 // 在跑的这一轮（含「当时根本没在跑」）。
 func staleCancelTarget(in CancelSessionTurnInput, active *activeTurnState) bool {
+	// owner 钉住与 TargetTurnID 钉住独立：共享会话上活跃回合可能属于兄弟
+	// NodeRun，owner 对不上就丢弃（I-1）。
+	if in.TargetOwner != "" {
+		if active != nil && active.owner == in.TargetOwner {
+			return false
+		}
+		log.Printf("[session] turn.cancel.stale target_owner=%s active_owner=%q action=drop",
+			in.TargetOwner, activeOwner(active))
+		return true
+	}
 	if !in.TargetPinned {
 		return false
 	}

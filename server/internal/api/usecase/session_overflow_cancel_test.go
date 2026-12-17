@@ -49,7 +49,7 @@ func TestUnpinnedCancelStillWorksWhileCompactPending(t *testing.T) {
 		tracker:             tracker,
 	}}
 	cancelled := false
-	registerActiveTurn(root.ID, key, func() { cancelled = true })
+	registerActiveTurn(root.ID, key, func() { cancelled = true }, "")
 	defer unregisterActiveTurn(root.ID, key)
 
 	if err := svc.CancelSessionTurn(context.Background(), CancelSessionTurnInput{RootID: root.ID, Key: key}); err != nil {

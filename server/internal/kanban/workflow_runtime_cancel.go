@@ -94,6 +94,28 @@ func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, 
 		if key == "" || key == mainKey || key == runKey {
 			continue
 		}
+		// 兄弟保护（I-1）：同一会话绑着其它非终态 NodeRun 时不收会话——
+		// CloseSession 杀整棵进程树，那个进程同时在服务兄弟节点。行状态仍由
+		// 调用方置终态，进程留到自然结束。批量取消路径在 terminate 前已把行
+		// 置 cancelled，所以先看入参快照，快照没拦住的再查库（单行取消路径）。
+		siblings := 0
+		for _, other := range open {
+			if other.ID != nr.ID && strings.TrimSpace(other.SessionKey) == key {
+				siblings++
+			}
+		}
+		if siblings == 0 {
+			shared, err := store.CountOpenNodeRunsOnSession(ctx, run.ID, key, nr.ID)
+			if err != nil {
+				log.Printf("[kanban] terminate.shared_check_failed node_run=%s session=%s err=%v; skip terminate", nr.ID, key, err)
+				continue
+			}
+			siblings = shared
+		}
+		if siblings > 0 {
+			log.Printf("[kanban] terminate.skip_shared node_run=%s session=%s siblings=%d", nr.ID, key, siblings)
+			continue
+		}
 		tctx, cancel := context.WithTimeout(ctx, timeout)
 		if terr := terminator.TerminateWorkflowNode(tctx, nr); terr != nil {
 			log.Printf("[kanban] terminate.failed node_run=%s session=%s err=%v", nr.ID, key, terr)

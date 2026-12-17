@@ -151,6 +151,9 @@ type SendMessageInput struct {
 	Content             string
 	UserTimestamp       time.Time
 	ClientCtx           ClientContext
+	// TurnOwner 标记这一轮属于谁（workflow 节点 = NodeRun ID，用户直聊留空）。
+	// 共享会话上取消按 owner 钉住：见 CancelSessionTurnInput.TargetOwner。
+	TurnOwner           string
 	OnStart             func(MessageStart)
 	OnUpdate            func(agenttypes.Event)
 	OnSubSessionCreated func(*session.Session)
@@ -305,6 +308,12 @@ type CancelSessionTurnInput struct {
 	//	                              不能落到之后起来的新轮上。
 	TargetTurnID uint64
 	TargetPinned bool
+
+	// TargetOwner 与 TargetTurnID 是两条独立的钉住闸门：workflow 层取消某个
+	// NodeRun 时带上它的 ID，活跃回合的 owner（registerActiveTurn 登记）对不上
+	// 就丢弃。共享会话上「此刻活跃的那一轮」可能属于兄弟节点，按会话取消会
+	// 误伤它的在飞回合（I-1）。
+	TargetOwner string
 }
 
 type SuggestSessionNameInput struct {

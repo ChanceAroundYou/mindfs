@@ -25,7 +25,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	sendLock.Lock()
 	defer sendLock.Unlock()
 	turnCtx, turnCancel := context.WithCancel(ctx)
-	activeTurnID := registerActiveTurn(in.RootID, in.Key, turnCancel)
+	activeTurnID := registerActiveTurn(in.RootID, in.Key, turnCancel, in.TurnOwner)
 	defer unregisterActiveTurn(in.RootID, in.Key, activeTurnID)
 	s.applyMessageRuntimeDefaults(&in)
 	manager, err := s.Registry.GetSessionManager(in.RootID)

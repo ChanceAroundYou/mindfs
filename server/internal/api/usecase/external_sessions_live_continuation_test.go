@@ -205,7 +205,7 @@ func TestSyncExternalSessionDeltaSkipsContinuationTailWhileTurnActive(t *testing
 	}
 	svc := &Service{Registry: &syncDeltaTestRegistry{root: *root, manager: manager, importer: importer}}
 
-	registerActiveTurn(root.ID, current.Key, func() {})
+	registerActiveTurn(root.ID, current.Key, func() {}, "")
 	defer unregisterActiveTurn(root.ID, current.Key)
 	markSessionContinuationTail(root.ID, current.Key)
 	runLiveTailSync(t, svc, root.ID, current.Key)

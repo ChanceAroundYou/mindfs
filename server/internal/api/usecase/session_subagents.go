@@ -253,7 +253,7 @@ func (r *claudeSubagentRouter) attach(child *session.Session, ref claudeSubagent
 	// defer drain 扫不到、close() 也不终结它，pending 永久残留。
 	// activeTurnID 同时拼进身份：同一子会话被重复 attach 时两次身份必然不同，
 	// 旧 close 的终结请求会被 pending 的身份校验拒掉，不会误清后来者。
-	activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel)
+	activeTurnID := registerActiveTurn(in.RootID, child.Key, cancel, "")
 	turnID := subagentTurnID(child, activeTurnID)
 	attached := &claudeSyntheticSubagent{
 		rootID:       in.RootID,

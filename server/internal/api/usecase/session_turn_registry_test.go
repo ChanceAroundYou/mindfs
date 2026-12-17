@@ -81,7 +81,7 @@ func TestCancelSessionTurnCancelsTransientActiveTurn(t *testing.T) {
 	sessionKey := "transient-login-test"
 	turnCtx, cancel := context.WithCancel(context.Background())
 	fakeSession := &fakeUsecaseAgentSession{}
-	registerActiveTurn(root.ID, sessionKey, cancel)
+	registerActiveTurn(root.ID, sessionKey, cancel, "")
 	setActiveTurnSession(root.ID, sessionKey, fakeSession)
 	defer unregisterActiveTurn(root.ID, sessionKey)
 
@@ -117,7 +117,7 @@ func TestCancelSessionTurnKeepsWaitingAskAlive(t *testing.T) {
 	turnCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fake := &pendingQuestionAgentSession{fakeUsecaseAgentSession: &fakeUsecaseAgentSession{}, pending: true}
-	registerActiveTurn(root.ID, sessionKey, cancel)
+	registerActiveTurn(root.ID, sessionKey, cancel, "")
 	setActiveTurnSession(root.ID, sessionKey, fake)
 	defer unregisterActiveTurn(root.ID, sessionKey)
 
@@ -152,7 +152,7 @@ func TestCancelSessionTurnDropsStaleTargetTurn(t *testing.T) {
 	// 第一轮：用户点停止时正在跑的就是它。
 	oldCtx, oldCancel := context.WithCancel(context.Background())
 	oldSession := &fakeUsecaseAgentSession{}
-	registerActiveTurn(root.ID, sessionKey, oldCancel)
+	registerActiveTurn(root.ID, sessionKey, oldCancel, "")
 	setActiveTurnSession(root.ID, sessionKey, oldSession)
 	staleTarget := ActiveTurnID(root.ID, sessionKey)
 	if staleTarget == 0 {
@@ -163,7 +163,7 @@ func TestCancelSessionTurnDropsStaleTargetTurn(t *testing.T) {
 	oldCancel()
 	newCtx, newCancel := context.WithCancel(context.Background())
 	newSession := &fakeUsecaseAgentSession{}
-	registerActiveTurn(root.ID, sessionKey, newCancel)
+	registerActiveTurn(root.ID, sessionKey, newCancel, "")
 	setActiveTurnSession(root.ID, sessionKey, newSession)
 
 	if err := service.CancelSessionTurn(context.Background(), CancelSessionTurnInput{
@@ -221,8 +221,8 @@ func TestCancelSessionTurnDropsStaleTargetTurn(t *testing.T) {
 func TestUnregisterActiveTurnOnlyRemovesMatchingID(t *testing.T) {
 	rootID := "root-" + t.Name()
 	sessionKey := "session-" + t.Name()
-	idOld := registerActiveTurn(rootID, sessionKey, func() {})
-	idNew := registerActiveTurn(rootID, sessionKey, func() {})
+	idOld := registerActiveTurn(rootID, sessionKey, func() {}, "")
+	idNew := registerActiveTurn(rootID, sessionKey, func() {}, "")
 	defer unregisterActiveTurn(rootID, sessionKey, idNew)
 	if idOld == 0 || idNew == 0 {
 		t.Fatalf("registerActiveTurn ids = %d/%d, want non-zero", idOld, idNew)
