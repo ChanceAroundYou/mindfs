@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // seedAgentHistory 落一条任务真正执行过的 Agent 档。生产里 NodeRun 的 agent/model
@@ -121,4 +122,62 @@ func activityStatus(t *testing.T, store *ActivityStore, id string) string {
 		t.Fatalf("Get activity: %v", err)
 	}
 	return act.Status
+}
+
+// 取消一轮 Run 会把无 run 行的 notify 节点也置成 cancelled；resume 只重开有 run 行的
+// 节点，这个状态就留在 cancelled，投影随即判整个任务 cancelled（task #121 的 03:17 静默重取消）。
+func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunCancelled, "agent": NodeRunCancelled})
+
+	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, map[string]bool{"agent": true}, "resume")
+	if err != nil {
+		t.Fatalf("RestoreNoRunCancelledNodeStates: %v", err)
+	}
+	if !moved {
+		t.Fatal("moved = false, want true")
+	}
+	if got := run.NodeStates["notify"]; got != NodeRunPending {
+		t.Fatalf("notify = %q, want pending", got)
+	}
+	if got := run.NodeStates["agent"]; got != NodeRunCancelled {
+		t.Fatalf("agent = %q, want cancelled (has a run row)", got)
+	}
+}
+
+// 没有遗留 cancelled 状态时不改库，避免白推 revision 撞正在跑的 driver。
+func TestRestoreNoRunCancelledNodeStates_NoopWhenNothingCancelled(t *testing.T) {
+	ctx := context.Background()
+	f := setupActivityService(t)
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunPending})
+
+	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, nil, "resume")
+	if err != nil {
+		t.Fatalf("RestoreNoRunCancelledNodeStates: %v", err)
+	}
+	if moved {
+		t.Fatal("moved = true, want false")
+	}
+}
+
+// seedRunWithStates 落一条带 graph 与指定 NodeStates 的 Run，用于还原类测试。
+func seedRunWithStates(t *testing.T, tasks *TaskStore, states map[string]string) *WorkflowRun {
+	t.Helper()
+	ctx := context.Background()
+	graph := WorkflowDefinition{Nodes: []WorkflowNode{
+		{ID: "notify", Kind: NodeKindNotify},
+		{ID: "agent", Kind: NodeKindAgent, Params: map[string]any{"agent": "claude"}},
+	}}
+	run := &WorkflowRun{
+		ID: "run-restore-" + time.Now().UTC().Format("150405.000000"), TaskID: "task-restore",
+		WorkflowID: WorkflowBuiltInID, Revision: 1, Graph: graph,
+		NodeStates: states, NodeOutputs: map[string]map[string]any{},
+		SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{},
+		LoopExitExpr: map[string]string{},
+	}
+	if err := tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	}
+	return run
 }

@@ -44,5 +44,20 @@ func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore
 			return err
 		}
 	}
+	// 有 run 行的节点上面已重开 attempt；剩下没有 run 行的节点（notify 等）状态仍停在
+	// cancelled，投影会据此判整个任务 cancelled，把任务静默重新取消、driver 退出。
+	// resume 的契约是恢复这一轮，所以这些遗留状态必须一并还原。
+	if _, err := store.RestoreNoRunCancelledNodeStates(ctx, run, latestKeys(latest), reason); err != nil {
+		return err
+	}
 	return nil
+}
+
+// latestKeys 取已有 run 行的节点 id，供还原时跳过（它们由重开 attempt 处理）。
+func latestKeys(latest map[string]NodeRun) map[string]bool {
+	skip := make(map[string]bool, len(latest))
+	for id := range latest {
+		skip[id] = true
+	}
+	return skip
 }
