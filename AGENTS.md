@@ -52,6 +52,7 @@ Go 工具链在 `$HOME/.local/share/go`（1.26.5），裸跑 `go` / `make test`�
 
 - 验线上行为用 `e2e/live/`（凭证在 `.env`），不能用 `e2e/`（隔离实例）替代。
 - 增删 MCP 工具 / CLI 动词 / 内嵌 skill 必须同步 golden `cli/cmd/testdata/surface_inventory.json` 与文档，否则 `TestSurfaceInventoryMatchesGolden` 判红。
+- Router 工具面另钉一份 `server/internal/kanban/testdata/router_surface.json`（`server/internal` 包 cli 引不到，进不了上面那份），由 `TestRouterToolSurfaceMatchesGolden` 判红。
 - 发版走 `apk-release` skill；`GH_REPO` 必须显式指定，私钥只走 `MINDFS_RELEASE_PRIVATE_KEY_FILE`。
 
 ## fork 定制
