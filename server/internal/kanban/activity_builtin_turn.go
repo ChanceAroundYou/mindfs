@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -23,10 +24,45 @@ func (s *ActivityService) beginBuiltInRun(ctx context.Context, task Task, body, 
 		s.failActivity(ctx, agentAct, errors.New("workflow executor not configured"))
 		return agentAct, nil
 	}
+	if errMsg := s.recentSameFailure(ctx, task.ID); errMsg != "" {
+		s.failActivity(ctx, agentAct, fmt.Errorf(
+			"本轮停投：同一错误已连续 %d 次（%s）。这类错误重试也不会成功，继续开新 Run 只会重复失败；修好后再发一条。",
+			nonRetryableTripThreshold, errMsg))
+		return agentAct, nil
+	}
 	if _, err := s.persistBuiltInRun(ctx, task, body, userActivityID, agentAct, selection); err != nil {
 		s.failActivity(ctx, agentAct, err)
 	}
 	return agentAct, nil
+}
+
+// recentSameFailure 返回任务当前被熔断的错误文本；没有熔断返回空串。
+func (s *ActivityService) recentSameFailure(ctx context.Context, taskID string) string {
+	if s.tasks == nil {
+		return ""
+	}
+	return s.tasks.RecentSameFailure(ctx, taskID)
+}
+
+// resolveBuiltInSelection 补齐本轮缺的执行档：没有显式 Agent 时沿用任务最近一次
+// 真正执行过的档。缺 Agent 的图会在执行期以 "agent required" 立刻失败，而失败又会
+// 触发下一次 Router 回合再开一个 Run，形成「一直报错、一直开新」的循环。
+// 只在 Agent 为空时兜底，显式选择永远优先。
+func (s *ActivityService) resolveBuiltInSelection(ctx context.Context, taskID string, selection TurnSelection) TurnSelection {
+	if strings.TrimSpace(selection.Agent) != "" || s.tasks == nil {
+		return selection
+	}
+	agent, model, err := s.tasks.LatestTaskAgentSelection(ctx, taskID)
+	if err != nil {
+		return selection
+	}
+	if strings.TrimSpace(agent) != "" {
+		selection.Agent = agent
+	}
+	if strings.TrimSpace(model) != "" {
+		selection.Model = model
+	}
+	return selection
 }
 
 // persistBuiltInRun 落库内置 Runflow 并唤醒运行层。图是代码拥有的快照，
@@ -39,6 +75,7 @@ func (s *ActivityService) persistBuiltInRun(ctx context.Context, task Task, body
 	if triggerActivityID == "" {
 		triggerActivityID = agentAct.ID
 	}
+	selection = s.resolveBuiltInSelection(ctx, task.ID, selection)
 	graph := builtinWorkflowGraph(selection, body)
 	run := &WorkflowRun{
 		ID:             newRunID(),
