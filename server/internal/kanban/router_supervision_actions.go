@@ -7,10 +7,10 @@ import (
 )
 
 // 主动监管的写入动作（S1 影子 / S2 有限执行）。它们只在带 supervision 块的
-// 运行期事件回合可用：观测（S0）给出「哪些节点失败、失败属于哪一类、预算还剩
-// 多少」，这里把观测变成动作。自由度改造后不再按「是否用户留言」设确认门槛：
-// 失败分级只作观测事实，重试/唤醒由 Router 决定；每节点重试预算、按 Run / 按
-// 小时的动作预算与取消类一致性保护继续生效。
+// 运行期事件回合可用：观测（S0）给出「哪些节点失败、失败属于哪一类」，这里把
+// 观测变成动作。自由度改造后不再按「是否用户留言」设确认门槛；2026-12-17
+// 重设计裁决进一步移除了动作预算与取消互斥（spec：不用动作次数限制或重复
+// 审批限制 Router 的流程选择），只保留目标解析、转录证据与审批保护边界。
 
 const (
 	supervisionRetryReason  = "supervisor_retry"
@@ -28,22 +28,9 @@ func supervisionIsWriteAction(kind RouterActionKind) bool {
 	}
 }
 
-// supervisionBudgetError 把「预算用尽」与其他校验失败分开：预算用尽不是模型
-// 犯错，而是这台机器该停手了 —— 回合要停在 waiting_user 并把情况写给用户，
-// 而不是把事件标成失败后悄悄收场。
-type supervisionBudgetError struct{ reason string }
-
-func (e *supervisionBudgetError) Error() string { return e.reason }
-
-func isSupervisionBudgetError(err error) bool {
-	var target *supervisionBudgetError
-	return errors.As(err, &target)
-}
-
 // validateSupervisionActions 校验监管写入动作。影子模式同样要过这一关：影子
-// 记录的是「本来会发生什么」，因此可重试性、预算与参数都必须与 on 一致。
-func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, config RouterConfig) error {
-	cfg := config.Supervision.Normalized()
+// 记录的是「本来会发生什么」，因此可重试性与参数必须与 on 一致。
+func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	var obs *SupervisionObservation
 	if brief != nil {
 		obs = brief.Supervision
@@ -66,13 +53,6 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if target.Status == NodeRunUnknown && target.Progress == nil && !transcriptEvidence(brief) {
 				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
 					"(brief progress or a router_read_node_session call this turn)", target.NodeID)
-			}
-			// 失败分级不再挡重试（确认门槛已移除）；每节点预算对 evidence_failed
-			// 之外的档位一致生效 —— evidence_failed 的补做次数由契约的 MaxRepairs
-			// 把关，不再叠一层每节点预算（那两个数字量的不是同一件事）。
-			if target.FailureKind != SupervisionFailureEvidenceFailed && target.RetriesUsed >= cfg.MaxRetriesPerNode {
-				return &supervisionBudgetError{reason: fmt.Sprintf(
-					"supervision retry budget exhausted for node %s (%d/%d)", target.NodeID, target.RetriesUsed, cfg.MaxRetriesPerNode)}
 			}
 		case RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:
 			if obs == nil {
@@ -142,35 +122,6 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, c
 			if len(action.Body) > routerActionBodyMaxBytes {
 				return fmt.Errorf("notify_user body exceeds %d bytes", routerActionBodyMaxBytes)
 			}
-		}
-	}
-	// 取消是收口动作：可以与 say / notify_user 同轮（先说明再收），但不能和
-	// 重试 / 唤醒 / 答复 / 开工混在一起 —— 那等于把没解释清楚的现场留给下一条执行。
-	cancels := 0
-	for _, action := range actions {
-		switch action.Kind {
-		case RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:
-			cancels++
-		case RouterActionSay, RouterActionNotifyUser:
-		default:
-			if cancels > 0 {
-				return fmt.Errorf("%s cannot be combined with a cancel action", action.Kind)
-			}
-		}
-	}
-	// 预算按「这一轮实际要花几个副作用动作」判，两个窗口独立：本 Run 12 个、同任务
-	// 滚动一小时 20 个（用户裁定 W1 T2）。用尽时返回 typed error，回合停在
-	// waiting_user 并留可见说明 —— 绝不自动取消（预算不是收口的理由）。
-	if spend := supervisionSideEffectActionCount(actions); spend > 0 && obs != nil {
-		if obs.ActionsThisRun+spend > cfg.MaxActionsPerRun {
-			return &supervisionBudgetError{reason: fmt.Sprintf(
-				"supervision action budget exhausted for this run (%d/%d actions; this turn asks for %d)",
-				obs.ActionsThisRun, cfg.MaxActionsPerRun, spend)}
-		}
-		if obs.ActionsLastHour+spend > cfg.MaxActionsPerHour {
-			return &supervisionBudgetError{reason: fmt.Sprintf(
-				"supervision action budget exhausted (%d/%d actions in the last hour; this turn asks for %d)",
-				obs.ActionsLastHour, cfg.MaxActionsPerHour, spend)}
 		}
 	}
 	return nil

@@ -2,7 +2,6 @@ package kanban
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 )
@@ -75,42 +74,41 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	}
 }
 
-// 行为 7：运行期事件只允许 say / ask_user / silent。三类执行动作各自被拒绝，
-// 零新 Run、零直连回合、事件 failed、无 fallback。
-func TestCoordinatorRuntimeEventActionWhitelist(t *testing.T) {
-	ctx := context.Background()
-	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name string
-		call scriptedRouterCall
-	}{
-		{"run_workflow", scriptedRouterCall{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}}},
-		{"message_agent", scriptedRouterCall{tool: "router_message_agent", args: map[string]any{"body": "转交给 agent"}}},
-		{"deliver_to_active_run", scriptedRouterCall{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}}},
+// 行为 7（2026-12-17 裁决改写）：运行期事件回合不再按动作类型白名单放行。
+// run_workflow / message_agent / deliver 在 run_settled、turn_heartbeat、
+// turn_stalled 这类简报上都不再被校验层按种类拒绝；保留的是任务状态、
+// 在跑执行与过期 run 护栏（护栏断言见 router_turn_settled_brief_test.go）。
+func TestCoordinatorRuntimeEventActionWhitelistRemoved(t *testing.T) {
+	triggers := []RouterTriggerKind{
+		RouterTriggerRunSettled, RouterTriggerTurnHeartbeat, RouterTriggerTurnStalled,
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCoordinateFixture(t, RouterModeCoordinate)
-			f.stopLoop(t)
-			f.publishWorkflow(t, "workflow-debug")
-			f.agent.calls = []scriptedRouterCall{tc.call}
-			f.addUserActivity(t, "uact-perm")
-			ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "perm-" + tc.name, UserActivityID: "uact-perm"})
-			if _, err := f.router.ConsumeRouterEvents(ctx, now); err != nil {
-				t.Fatalf("ConsumeRouterEvents: %v", err)
+	cases := []RouterAction{
+		{Kind: RouterActionRunWorkflow, WorkflowID: "workflow-debug", Seq: 0},
+		{Kind: RouterActionMessageAgent, Body: "转交给 agent", Seq: 0},
+		{Kind: RouterActionDeliver, Body: "转交给节点", NodeID: "agent-1", Seq: 0},
+	}
+	for _, trigger := range triggers {
+		for _, action := range cases {
+			brief := &SituationBrief{
+				Task:      RouterBriefTask{ID: "task-1", Status: StatusRunning},
+				Event:     &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
+				Trigger:   RouterBriefTrigger{Kind: trigger},
+				LatestRun: &RouterBriefRun{ID: "run-1"},
 			}
-			got := f.waitEvent(t, ev.ID, RouterEventFailed)
-			if !strings.Contains(got.LastError, "is not allowed for runtime event turns") && !strings.Contains(got.LastError, "is not allowed for a stale run event") {
-				t.Fatalf("event error = %q, want runtime or stale-run rejection", got.LastError)
+			if err := validateRuntimeEventActions(brief, []RouterAction{action}, RouterConfig{}); err != nil {
+				t.Fatalf("%s on %s trigger rejected: %v", action.Kind, trigger, err)
 			}
-			decisions := f.decisions(t, "task-1")
-			if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
-				t.Fatalf("decisions = %+v, want one rejected decision", decisions)
-			}
-			if runs := f.runs(t); len(runs) != 0 {
-				t.Fatalf("runtime action created runs: %d", len(runs))
-			}
-		})
+		}
+	}
+	// 过期 run 事件仍拒：run_settled 触发指向的 run 已经不是最新 run。
+	stale := &SituationBrief{
+		Task:      RouterBriefTask{ID: "task-1", Status: StatusRunning},
+		Event:     &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
+		Trigger:   RouterBriefTrigger{Kind: RouterTriggerRunSettled, Ref: "run-9"},
+		LatestRun: &RouterBriefRun{ID: "run-8"},
+	}
+	if err := validateRuntimeEventActions(stale, []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "workflow-debug"}}, RouterConfig{}); err == nil {
+		t.Fatal("stale run event accepted a new execution")
 	}
 }
 

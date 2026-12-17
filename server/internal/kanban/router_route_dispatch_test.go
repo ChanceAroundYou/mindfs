@@ -287,10 +287,13 @@ func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent(t *testing.T) {
 	}
 }
 
+// 动作互斥已按 2026-12-17 裁决移除（message_agent + run_workflow 同轮合法），
+// 这里改用仍然成立的校验层拒绝：动作总字节超出 MaxBytes（数据完整性边界）。
 func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
+	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour, MaxBytes: 50})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_message_agent", args: map[string]any{"body": "直连"}},
+		{tool: "router_message_agent", args: map[string]any{"body": "把这条主线交给节点执行，不要回落旧路径"}},
 		{tool: "router_start_runflow", args: map[string]any{"workflow_id": "workflow-debug"}},
 	}
 	ctx := context.Background()
@@ -300,7 +303,7 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	decision := f.waitDecision(t, RouterDecisionRejected)
-	if !strings.Contains(decision.Error, "at most one execution") {
+	if !strings.Contains(decision.Error, "actions exceed") {
 		t.Fatalf("rejected error = %q", decision.Error)
 	}
 	// 被拒回合不能再按留言文本让 recommender 挑一张已发布 workflow 静默起跑。

@@ -23,9 +23,9 @@ import (
 //   - Agent 节点以 blocked/silent 停住：模型声称需要用户拍板，重试该节点才会
 //     带着答复重跑。
 func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error {
-	// 运行期事件回合根本不允许执行类动作。那是「类别被禁止」，与「这一轮没
-	// 有可投递目标」是两回事：报成后者会让模型以为换个时机就能投递，还会把
-	// 白名单的明确拒绝（spec：只允许 say/ask_user/silent）掩盖掉。
+	// 运行期事件回合的 brief 不带活动节点：在这里解析投递目标只会得到「这一轮
+	// 没有可投递目标」，而事件回合（如 worker_request）的投递体来自来源留言行。
+	// 能不能投由校验层与 apply 层判，这里不抢先报错。
 	if isRuntimeEventBrief(e.brief) {
 		return nil
 	}

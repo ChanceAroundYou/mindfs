@@ -13,15 +13,19 @@ import (
 // 来源留言的结算/巡检回合，旧路径无处回落，模型写下的结论跟着动作一起消失，
 // 用户侧零可见。这里钉住两件事：结论要按正常回复落成可见活动，且必须有一条
 // 确定 ID 的系统说明解释「为什么这一轮只留下结论」。
+//
+// 拒绝触发器原为运行期白名单（deliver）；白名单已按 2026-12-17 裁决移除，
+// 改用仍然成立的校验层拒绝：终态任务上的 complete_task。
 func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
+	// 任务已收口：complete_task 在校验层被拒，整轮失败 —— 这正是要保留文本的场景。
+	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_message_user", args: map[string]any{"body": "结论：两个节点都跑完了，只差最后一步合并。"}},
-		// 白名单外：运行期事件回合不允许它，于是整轮校验失败 —— 这正是要保留文本的场景。
-		{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+		{tool: "router_complete_task", args: map[string]any{"summary": "做完了"}},
 	}
 	f.addUserActivity(t, "uact-salvage")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "salvage-1", UserActivityID: "uact-salvage"})
@@ -29,8 +33,8 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	got := f.waitEvent(t, ev.ID, RouterEventFailed)
-	if !strings.Contains(got.LastError, "is not allowed for runtime event turns") {
-		t.Fatalf("event error = %q, want the runtime whitelist rejection", got.LastError)
+	if !strings.Contains(got.LastError, "complete_task is not allowed") {
+		t.Fatalf("event error = %q, want the terminal-task rejection", got.LastError)
 	}
 	decisions := f.decisions(t, "task-1")
 	if len(decisions) != 1 || decisions[0].Status != RouterDecisionRejected {
@@ -72,7 +76,7 @@ func TestCoordinatorRejectedTurnKeepsVisibleSay(t *testing.T) {
 	if notice.Type != ActivityTypeAttention || notice.Role != "system" || notice.Status != ActivityStatusCompleted {
 		t.Fatalf("notice = type %q role %q status %q", notice.Type, notice.Role, notice.Status)
 	}
-	if !strings.Contains(notice.Body, "is not allowed for runtime event turns") {
+	if !strings.Contains(notice.Body, "complete_task is not allowed") {
 		t.Fatalf("notice body = %q, want the rejection reason", notice.Body)
 	}
 	if !strings.Contains(notice.Body, "结论单独保留") {
@@ -87,8 +91,9 @@ func TestCoordinatorRejectedTurnWithoutTextStillNotices(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
+	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+		{tool: "router_complete_task", args: map[string]any{"summary": "做完了"}},
 	}
 	f.addUserActivity(t, "uact-empty")
 	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "salvage-2", UserActivityID: "uact-empty"})

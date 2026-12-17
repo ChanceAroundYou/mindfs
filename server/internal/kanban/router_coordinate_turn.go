@@ -377,7 +377,7 @@ func (rs *RouterService) finishCoordinateEventTurn(
 	if validationErr == nil {
 		validationErr = validateRuntimeEventActions(brief, actions, config)
 	}
-	if validationErr != nil && !isSupervisionBudgetError(validationErr) {
+	if validationErr != nil {
 		if repair, ok := rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr); ok {
 			latency += repair.latency
 			result = mergeRepairedRouterResult(result, repair.result)
@@ -403,11 +403,6 @@ func (rs *RouterService) finishCoordinateEventTurn(
 			log.Printf("[router/coordinate] decision.update.error id=%s err=%v", decision.ID, updateErr)
 		}
 		rs.recordSession(ctx, config, promptHash, decision.TaskID, decision.RootID, result, RouterSessionActive, "")
-		if isSupervisionBudgetError(validationErr) {
-			// 预算用尽是一次内部暂停，不是业务决策：记录可恢复状态，不产生用户待办。
-			rs.stopSupervisionForUser(ctx, decision, event.ID, errText)
-			return
-		}
 		rs.salvageRejectedTurnText(ctx, decision, actions, errText)
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionRejected, event.ID, errText)
 		return

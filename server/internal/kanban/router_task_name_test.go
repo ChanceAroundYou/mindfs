@@ -105,9 +105,10 @@ func TestValidateRouterActionsRenameRules(t *testing.T) {
 		{Seq: 0, Kind: RouterActionRenameTask, TaskName: "一个名字"},
 		{Seq: 1, Kind: RouterActionRenameTask, TaskName: "另一个名字"},
 	}
-	if err := validateRouterActions(brief, twice, config); err == nil ||
-		!strings.Contains(err.Error(), "at most one rename_task") {
-		t.Fatalf("err = %v, want single-rename rejection", err)
+	// 每轮一次 rename 的上限已按 2026-12-17 裁决移除（spec：不用动作次数限制
+	// Router 的流程选择）；名字本身仍要站得住。
+	if err := validateRouterActions(brief, twice, config); err != nil {
+		t.Fatalf("two renames should validate: %v", err)
 	}
 
 	long := []RouterAction{{Seq: 0, Kind: RouterActionRenameTask, TaskName: "一二三四五六七八九十一"}}

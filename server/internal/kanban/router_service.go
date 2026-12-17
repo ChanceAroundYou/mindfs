@@ -236,8 +236,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 		return
 	}
 	if trigger.Event != nil {
-		// 运行期事件回合与用户留言共用 lane，但语义不同：动作白名单只有汇报，
-		// 任何失败落事件终态，绝不回落旧路径。
+		// 运行期事件回合与用户留言共用 lane，但语义不同：动作不再按白名单放行
+		// （2026-12-17 裁决移除），任何失败落事件终态，绝不回落旧路径。
 		rs.runCoordinateEventTurn(taskID, trigger)
 		return
 	}
@@ -399,7 +399,7 @@ func (rs *RouterService) finishRouteTurn(ctx context.Context, config RouterConfi
 		rs.broadcast(decision)
 	}
 	validationErr := validateRouterActions(brief, actions, config)
-	if validationErr != nil && !isSupervisionBudgetError(validationErr) {
+	if validationErr != nil {
 		if repair, ok := rs.repairRejectedTurn(ctx, config, promptHash, brief, decision, validationErr); ok {
 			latency += repair.latency
 			result = mergeRepairedRouterResult(result, repair.result)

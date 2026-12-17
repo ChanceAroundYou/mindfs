@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -92,11 +93,77 @@ func (b *routerToolBindings) call(name string, ctx context.Context, args json.Ra
 	}
 	b.mu.RLock()
 	handler := b.handlers[name]
+	specs := b.specs
 	b.mu.RUnlock()
 	if handler == nil {
-		return "", errors.New("router tool " + name + " is not available in this turn")
+		return "", routerInvalidCallError(name, specs, "unknown tool name (placeholder, legacy alias, or never registered)")
+	}
+	var spec kanban.RouterToolSpec
+	for _, candidate := range specs {
+		if candidate.Name == name {
+			spec = candidate
+			break
+		}
+	}
+	if problem := routerToolArgsProblem(args, spec); problem != "" {
+		return "", routerInvalidCallError(name, specs, problem)
 	}
 	return handler(ctx, args)
+}
+
+// routerInvalidCallError 给无效调用一条可见的诊断：点名被拒的工具、列出本轮
+// 合法的 canonical 工具名，并把模型引回工具 schema 让它自我纠正。这个错误会
+// 作为工具结果回给模型 —— 沉默或笼统报错会让它原样重试同一个名字
+// （DeferredToolPlaceholder 占位名、旧别名、臆造的审批工具名都在线上出现过）。
+func routerInvalidCallError(name string, specs []kanban.RouterToolSpec, problem string) error {
+	valid := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		valid = append(valid, spec.Name)
+	}
+	if len(valid) == 0 {
+		return errors.New("router tool call " + name + " rejected: " + problem +
+			"; no router tools are registered for this turn; re-read the tool schema and stop calling router tools")
+	}
+	return errors.New("router tool call \"" + name + "\" rejected: " + problem +
+		"; valid tools for this turn: " + strings.Join(valid, ", ") +
+		" — re-read the tool schema and call one of them with arguments that match it")
+}
+
+// routerToolArgsProblem 在调用 handler 之前校验参数形状：非法 JSON、非对象、
+// 或带 schema 之外的伪造字段。返回 "" 表示形状没问题（字段值校验归 handler）。
+func routerToolArgsProblem(args json.RawMessage, spec kanban.RouterToolSpec) string {
+	trimmed := strings.TrimSpace(string(args))
+	if trimmed == "" {
+		return ""
+	}
+	if !json.Valid(args) {
+		return "arguments are not valid JSON"
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(args, &obj); err != nil {
+		return "arguments are not a JSON object"
+	}
+	properties, _ := spec.InputSchema["properties"].(map[string]any)
+	if len(properties) == 0 {
+		return ""
+	}
+	unknown := make([]string, 0)
+	for key := range obj {
+		if _, ok := properties[key]; !ok {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return ""
+	}
+	sort.Strings(unknown)
+	allowed := make([]string, 0, len(properties))
+	for key := range properties {
+		allowed = append(allowed, key)
+	}
+	sort.Strings(allowed)
+	return "argument(s) [" + strings.Join(unknown, ", ") + "] are not in the tool schema (allowed: " +
+		strings.Join(allowed, ", ") + ")"
 }
 
 // routerToolBindings 按任务缓存在 AppContext 上：pool 里的 Router 会话按

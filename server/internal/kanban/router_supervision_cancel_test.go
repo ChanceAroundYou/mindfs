@@ -165,9 +165,9 @@ func TestSupervisionRefusesCancelRunWhileGateWaiting(t *testing.T) {
 	}
 }
 
-// 行为：取消是收口动作，不能与重试/开工同轮 —— 一轮里既取消又开工，等于把
-// 没解释清楚的现场留给下一条执行。
-func TestSupervisionRejectsCancelCombinedWithOtherWrites(t *testing.T) {
+// 行为（2026-12-17 重设计裁决）：取消不再排他 —— cancel 与 resume_run / 其它
+// 写入动作同轮合法，校验只保留目标解析与审批保护边界。
+func TestSupervisionCancelCombinedWithOtherWritesIsAllowed(t *testing.T) {
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{{
@@ -178,12 +178,8 @@ func TestSupervisionRejectsCancelCombinedWithOtherWrites(t *testing.T) {
 		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "卡死", Seq: 0},
 		{Kind: RouterActionResumeRun, Reason: "再推一把", Seq: 1},
 	}
-	err := validateSupervisionActions(brief, actions, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
-	if err == nil {
-		t.Fatal("cancel_node combined with resume_run must be refused")
-	}
-	if !strings.Contains(err.Error(), "cancel") {
-		t.Fatalf("error = %v, want it to name the cancel conflict", err)
+	if err := validateSupervisionActions(brief, actions, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
+		t.Fatalf("cancel_node combined with resume_run must be allowed now: %v", err)
 	}
 }
 

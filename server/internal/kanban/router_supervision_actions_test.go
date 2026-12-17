@@ -115,9 +115,7 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
 }
 
-// 行为：证据不确定（unknown + worktree_error）一律拒绝自动重试。
-// 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定；
-// 每节点预算仍生效（见 budget 用例）。
+// 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定。
 func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown})
@@ -142,10 +140,10 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	}
 }
 
-// 行为（T2）：预算用尽不再自动重试，也**不再**把任务投影成 waiting_user 或写
-// attention/ask。任务保持既有失败态（这里是真实业务失败），写动作保护仍生效
-// （不产生 attempt 4），暂停事实落库供重启恢复与重复耗尽去重。
-func TestSupervisionOnBudgetExhaustedPausesInternally(t *testing.T) {
+// 行为（2026-12-17 重设计裁决）：每节点重试预算已移除 —— 即使观测水位显示
+// retries_left=0，Router 仍可对失败节点发起重试；不再产生内部暂停，任务状态
+// 由重试本身推进（新 attempt 排队）。
+func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
 		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"error": "503 Service Unavailable"}})
@@ -158,34 +156,14 @@ func TestSupervisionOnBudgetExhaustedPausesInternally(t *testing.T) {
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
-	got := f.waitEvent(t, ev.ID, RouterEventDone)
-	if !strings.Contains(got.LastError, "supervision_budget_exhausted") {
-		t.Fatalf("event reason = %q, want supervision_budget_exhausted", got.LastError)
+	f.waitEvent(t, ev.ID, RouterEventDone)
+	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 4); err != nil {
+		t.Fatalf("retry beyond per-node budget was blocked: %v", err)
 	}
-	if _, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 4); err == nil {
-		t.Fatal("budget-exhausted turn still created attempt 4")
-	}
-	task := f.task(t, "task-1")
-	if task.Status == StatusWaitingUser {
-		t.Fatal("budget exhaustion must NOT project the task into waiting_user")
-	}
-	if task.Status != StatusFail {
-		t.Fatalf("task status = %q, want the pre-existing fail state preserved", task.Status)
-	}
-	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
-	must(t, err, "List activities")
-	for _, act := range acts {
-		if act.Type == ActivityTypeAttention && (strings.Contains(act.Body, "监管") || strings.Contains(act.Body, "预算")) {
-			t.Fatalf("budget exhaustion wrote a user-visible attention line: %+v", act)
-		}
-	}
-	active, err := NewRouterStore(f.store.db).supervisionBudgetPauseActive(
-		context.Background(), f.root.ID, supervisionBudgetPauseKey("task-1"))
-	if err != nil {
-		t.Fatalf("supervisionBudgetPauseActive: %v", err)
-	}
-	if !active {
-		t.Fatal("run budget pause fact was not persisted")
+	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "budget-turn")
+	must(t, err, "DecisionByTurn")
+	if decision.Status != RouterDecisionApplied {
+		t.Fatalf("decision status = %q, want applied", decision.Status)
 	}
 }
 

@@ -99,7 +99,9 @@ func TestCompleteTaskToolRecords(t *testing.T) {
 	}
 }
 
-func TestCompleteTaskConflictsWithExecution(t *testing.T) {
+// 收口与另开执行同轮不再拦：2026-12-17 裁决移除了动作互斥（spec：不用细粒度
+// 流程白名单或动作次数限制 Router 的流程选择）。
+func TestCompleteTaskMayCombineWithExecution(t *testing.T) {
 	brief := &SituationBrief{
 		Task:      RouterBriefTask{ID: "task-1", Status: StatusWaitingUser},
 		Workflows: []RouterBriefWorkflow{{ID: "wf-1", Name: "默认"}},
@@ -108,9 +110,8 @@ func TestCompleteTaskConflictsWithExecution(t *testing.T) {
 		{Seq: 0, Kind: RouterActionComplete, Summary: "做完了"},
 		{Seq: 1, Kind: RouterActionRunWorkflow, WorkflowID: "wf-1"},
 	}
-	err := validateRouterActions(brief, actions, RouterConfig{}.Normalized())
-	if err == nil {
-		t.Fatal("validateRouterActions accepted complete_task together with run_workflow")
+	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("complete_task + run_workflow rejected: %v", err)
 	}
 }
 
@@ -130,7 +131,9 @@ func TestCompleteTaskRejectedWithOpenNodes(t *testing.T) {
 	}
 }
 
-func TestCompleteTaskRequiresSingleSummary(t *testing.T) {
+// summary 必填保留；两条 complete_task 同轮不再拦（动作计数上限已按
+// 2026-12-17 裁决移除，重复收口由 apply 层与证据门处理）。
+func TestCompleteTaskRequiresSummary(t *testing.T) {
 	brief := &SituationBrief{Task: RouterBriefTask{ID: "task-1", Status: StatusWaitingUser}}
 	if err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionComplete}}, RouterConfig{}.Normalized()); err == nil {
 		t.Fatal("complete_task without summary must be rejected")
@@ -139,8 +142,8 @@ func TestCompleteTaskRequiresSingleSummary(t *testing.T) {
 		{Seq: 0, Kind: RouterActionComplete, Summary: "a"},
 		{Seq: 1, Kind: RouterActionComplete, Summary: "b"},
 	}
-	if err := validateRouterActions(brief, two, RouterConfig{}.Normalized()); err == nil {
-		t.Fatal("two complete_task actions must be rejected")
+	if err := validateRouterActions(brief, two, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("two complete_task actions rejected: %v", err)
 	}
 }
 

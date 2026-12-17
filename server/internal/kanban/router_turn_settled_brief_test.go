@@ -126,8 +126,10 @@ func TestTurnSettledExcerptCarriesDecisionItemsBeyondLegacyLimit(t *testing.T) {
 	}
 }
 
-// 结算回合可以汇报、提问、静默、通知用户；交出新执行仍然不允许。
-func TestTurnSettledAllowsNotifyUserButRejectsHandoff(t *testing.T) {
+// 结算回合的动作不再走白名单（2026-12-17 裁决移除运行期放行表）：汇报、提问、
+// 静默、通知照常，交出新执行也不再按回合类型被拒；保留的是执行类动作的
+// 任务状态 / 在跑执行 / 过期 run 护栏。
+func TestTurnSettledKeepsExecutionGuardsAfterWhitelistRemoval(t *testing.T) {
 	brief := &SituationBrief{Event: &RouterBriefEvent{Kind: string(RouterEventTurnSettled)}}
 	allowed := []RouterAction{
 		{Seq: 0, Kind: RouterActionSay, Purpose: "summary", Body: "本轮改完了三处。"},
@@ -137,9 +139,28 @@ func TestTurnSettledAllowsNotifyUserButRejectsHandoff(t *testing.T) {
 	if err := validateRuntimeEventActions(brief, allowed, RouterConfig{}); err != nil {
 		t.Fatalf("settlement actions rejected: %v", err)
 	}
-	rejected := []RouterAction{{Seq: 0, Kind: RouterActionRunWorkflow}}
-	if err := validateRuntimeEventActions(brief, rejected, RouterConfig{}); err == nil {
-		t.Fatal("run_workflow was allowed for a settlement turn")
+	handoff := []RouterAction{{Seq: 0, Kind: RouterActionRunWorkflow}}
+	if err := validateRuntimeEventActions(brief, handoff, RouterConfig{}); err != nil {
+		t.Fatalf("run_workflow should no longer be whitelist-rejected on a settlement turn: %v", err)
+	}
+	paused := &SituationBrief{Event: &RouterBriefEvent{Kind: string(RouterEventTurnSettled)}, Task: RouterBriefTask{Status: StatusPaused}}
+	if err := validateRuntimeEventActions(paused, handoff, RouterConfig{}); err == nil {
+		t.Fatal("run_workflow accepted on a paused task")
+	}
+	active := &SituationBrief{
+		Event:           &RouterBriefEvent{Kind: string(RouterEventTurnSettled)},
+		ActiveExecution: &RouterBriefExecution{Kind: "workflow", RunID: "run-1", Status: StatusRunning},
+	}
+	if err := validateRuntimeEventActions(active, handoff, RouterConfig{}); err == nil {
+		t.Fatal("run_workflow accepted while an execution is active")
+	}
+	stale := &SituationBrief{
+		Event:     &RouterBriefEvent{Kind: string(RouterEventTurnSettled)},
+		Trigger:   RouterBriefTrigger{Kind: RouterTriggerRunSettled, Ref: "run-9"},
+		LatestRun: &RouterBriefRun{ID: "run-8"},
+	}
+	if err := validateRuntimeEventActions(stale, handoff, RouterConfig{}); err == nil {
+		t.Fatal("run_workflow accepted for a stale run event")
 	}
 }
 func quoteJSON(text string) string {

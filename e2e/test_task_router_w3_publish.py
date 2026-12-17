@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """W3 固化验收（隔离实例，真实模型）：Router 把一张图固化进目录的两条路径。
 
-A. 全局条目：Router `router_save_workflow(scope=global)` 只落一张 `workflow_publish`
+A. 全局条目：Router `router_edit_workflow(scope=global)` 只落一张 `workflow_publish`
    待批准卡，控制面零写入；用户在任务详情里批准后发布为一个新版本，`defaults.model`
    随图带过去。
 B. 项目级新条目：同一工具直接发布，不落卡、不需要批准。
@@ -111,7 +111,7 @@ def versions_for(client, workflow_id):
 
 def save_prompt(workflow_id, name):
     return (
-        "请把这份固定流程固化进目录，直接调用 router_save_workflow，不要执行它：\n"
+        "请把这份固定流程固化进目录，直接调用 router_edit_workflow，不要执行它：\n"
         f"- workflow_id: {workflow_id}\n"
         f"- 名字: {name}\n"
         "- 图里只有一个 agent 节点：id=n1，name=输出，prompt=只需回复 OK\n"
@@ -131,7 +131,7 @@ def scenario_global(client, tag):
         client,
         task_id,
         lambda d: decision_done(d, "save_workflow"),
-        what="router_save_workflow 决策",
+        what="router_edit_workflow 决策",
     )
     if decision.get("status") != "applied":
         fail(f"save_workflow 决策未应用：{short(decision)}")
@@ -192,7 +192,7 @@ def scenario_project(client, tag):
         client,
         task_id,
         lambda d: decision_done(d, "save_workflow"),
-        what="router_save_workflow 决策",
+        what="router_edit_workflow 决策",
     )
     if decision.get("status") != "applied":
         fail(f"项目级 save_workflow 决策未应用：{short(decision)}")
@@ -226,14 +226,14 @@ def scenario_adhoc(client, tag):
     """Router 当场起草的图（节点不写 params.agent）必须真的能跑。
 
     `agent required` 曾经只在执行期才炸：图能起草、能校验、能发布，节点一开跑
-    整个 Run 就失败。这里要求 Router 用 `router_run_workflow(graph)` 起一轮，
+    整个 Run 就失败。这里要求 Router 用 `router_start_runflow(graph)` 起一轮，
     两个节点都必须 success，且输出各自是 A-OK / B-OK。
     """
     catalog_before = workflow_ids(client)
     task_id = client.create_task(f"ISO W3 临时执行验收 {tag}")
     client.post_activity(
         task_id,
-        "请现场起草一张临时工作流，用 router_run_workflow 的 graph 参数直接执行这一轮；"
+        "请现场起草一张临时工作流，用 router_start_runflow 的 graph 参数直接执行这一轮；"
         "不要保存到目录，不要传 workflow_id，不要问我确认。"
         "图：两个 agent 节点 n1 → n2。n1 的 prompt 是「请用 Bash 执行命令 `echo A-OK`，"
         "命令结束后只回复 A-OK。」；n2 的 prompt 是「请用 Bash 执行命令 `echo B-OK`，"
@@ -243,7 +243,7 @@ def scenario_adhoc(client, tag):
         client,
         task_id,
         lambda d: decision_done(d, "run_workflow"),
-        what="router_run_workflow 决策",
+        what="router_start_runflow 决策",
     )
     if decision.get("status") != "applied":
         fail(f"run_workflow 决策未应用：{short(decision)}")

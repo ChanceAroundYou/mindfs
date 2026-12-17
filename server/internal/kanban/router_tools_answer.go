@@ -46,8 +46,8 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 			if body == "" {
 				return "", errors.New("body required")
 			}
-			// 运行期事件回合不允许执行类动作：那是白名单的明确拒绝（spec），
-			// 这里不掺一脚，免得把「这一类动作被禁止」说成「这一轮没有目标」。
+			// 运行期事件回合的 brief 不带活动节点：在这里解析答复目标只会得到
+			// 「没有目标」；照实记录，能不能答由校验层与 apply 层判。
 			if isRuntimeEventBrief(e.brief) {
 				return e.record(RouterAction{
 					Kind:   RouterActionAnswerWaiting,

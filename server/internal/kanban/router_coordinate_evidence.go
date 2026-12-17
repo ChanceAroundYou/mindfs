@@ -9,32 +9,17 @@ import (
 	"time"
 )
 
-// validateRuntimeEventActions 是运行期白名单：只允许汇报类动作与监管写入。
-// 只读工具（如 router_inspect_runflow）不在 actions 里，保持可用。
+// validateRuntimeEventActions 只保留运行期事件回合的数据/状态护栏，不再是
+// 动作白名单：2026-12-17 重设计裁决（spec「除禁区外，不用细粒度流程白名单、
+// 动作次数限制或重复审批限制 Router 的流程选择」）移除了按回合类型的放行表与
+// 默认拒绝。这里只剩：执行类动作的任务状态/在跑执行/过期 run 护栏，以及
+// 监管动作要求观测块（免得 Router 用无证据的动作代替汇报）。
 func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, _ RouterConfig) error {
 	for _, action := range actions {
-		if brief != nil && brief.Trigger.Kind == RouterTriggerWorkerRequest {
-			// worker_request 是 Worker 请 Router 裁决的越界写；节点管理动作在这里
-			// 额外放行（save_workflow / patch_run 已进通用白名单，见下）。deliver
-			// 不在此列：它投递的是用户留言，worker_request 回合没有来源留言（G-ZN）。
-			switch action.Kind {
-			case RouterActionSkipNode, RouterActionSetNodeModel, RouterActionSetNodeSession:
-				continue
-			}
-		}
 		switch action.Kind {
-		case RouterActionSay, RouterActionAskUser, RouterActionSilent, RouterActionComplete,
-			RouterActionRecordAcceptance, RouterActionCreateApproval,
-			RouterActionSaveWorkflow, RouterActionPatchRun, RouterActionRequestWorkflowSave:
-			// complete_task / record_acceptance 不属于监管动作：事件回合（例如
-			// run_settled / completion_blocked）本来就是收尾时机，不该要求
-			// supervision 观测块。
-			// save_workflow / patch_run：用户裁定（2026-12-12）彻底放开 workflow
-			// 新建/修改，运行期事件回合也能直接发，不再只限 worker_request。
-			continue
 		case RouterActionMessageAgent, RouterActionRunWorkflow:
-			if brief == nil || !routerTurnAllowsContinuation(brief.Trigger.Kind) {
-				return fmt.Errorf("%s is not allowed for runtime event turns", action.Kind)
+			if brief == nil {
+				continue
 			}
 			if brief.Task.Status == StatusPaused || isTerminalStatus(brief.Task.Status) {
 				return fmt.Errorf("%s is not allowed on a %s task", action.Kind, brief.Task.Status)
@@ -46,19 +31,6 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 				(brief.LatestRun == nil || (brief.Trigger.Ref != "" && brief.LatestRun.ID != brief.Trigger.Ref)) {
 				return fmt.Errorf("%s is not allowed for a stale run event", action.Kind)
 			}
-			continue
-		case RouterActionFinishWorktree:
-			// 任务结算回合本身就是收尾时机，不需要监管观测块。
-			continue
-		case RouterActionRepointSession:
-			// 运行期回合允许 router 自救 repoint；跨动作约束由 validateRouterActions 前置强制。
-			continue
-		case RouterActionSessionMaintenance:
-			// 会话维护是用户主动要求或巡检触发的无损动作，不要求监管水位。
-			continue
-		case RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
-			// 执行层控制看 Execution 事实与 Service 状态机，不要求监管水位。
-			continue
 		case RouterActionNotifyUser:
 			// 通知是唯一不依赖观测块的监管动作：会话回合（turn_settled）没有任何
 			// 监管水位，但「这一轮停在一个失败上」正是最该告诉用户的一句话。
@@ -69,20 +41,15 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 			if brief == nil || brief.Supervision == nil {
 				return fmt.Errorf("%s requires a supervision block", action.Kind)
 			}
-			continue
 		case RouterActionRetryNode, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
 			RouterActionInterruptNode, RouterActionSendToNode:
 			// 监管动作的可用性绑定在观测块上：没有观测就不该出现这个动作。
 			// interrupt_node / send_to_node 也在此列：run_stalled / turn_stalled /
-			// turn_interrupted 正是「一条 lane 卡住了，先停手或说句话」的现场，
-			// 在这里拒掉等于让工具在唯一需要它的回合里不可用。
+			// turn_interrupted 正是「一条 lane 卡住了，先停手或说句话」的现场。
 			if brief == nil || brief.Supervision == nil {
 				return fmt.Errorf("%s requires a supervision block", action.Kind)
 			}
-			continue
-		default:
-			return fmt.Errorf("%s is not allowed for runtime event turns", action.Kind)
 		}
 	}
 	return nil

@@ -37,25 +37,11 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 	if c.err != nil {
 		return RouterAction{}, c.err
 	}
-	if len(c.actions) >= c.config.MaxActions {
-		return RouterAction{}, fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", c.config.MaxActions)
-	}
 	// 形状冲突在工具调用时就拒绝，让模型在同一回合内改口。等到回合结束再
 	// 整轮 rejected，模型已经没有机会补发被丢掉的执行动作（#158 现场：用户
 	// 看到 say 文本，实际什么都没发生）。
 	if err := c.checkSingleTurnShape(action); err != nil {
 		return RouterAction{}, err
-	}
-	if action.Kind == RouterActionSay {
-		says := 0
-		for _, existing := range c.actions {
-			if existing.Kind == RouterActionSay {
-				says++
-			}
-		}
-		if says >= c.config.MaxSay {
-			return RouterAction{}, fmt.Errorf("too many say actions: max %d", c.config.MaxSay)
-		}
 	}
 	action.Seq = len(c.actions)
 	c.actions = append(c.actions, action)
@@ -158,26 +144,18 @@ func (e *routerToolEnv) record(action RouterAction) (string, error) {
 	return string(raw), nil
 }
 
-// validateRouterActions 做跨动作校验。返回的错误会让整条决策标 rejected，
-// 而不是只丢坏动作：半套动作比没有动作更危险。
+// validateRouterActions 做逐动作与数据完整性校验。返回的错误会让整条决策标
+// rejected，而不是只丢坏动作：半套动作比没有动作更危险。
+// 流程层面的白名单与动作数量上限已按 2026-12-17 重设计裁决移除（spec：
+// 「除禁区外，不用细粒度流程白名单、动作次数限制或重复审批限制 Router 的
+// 流程选择」）；这里只保留 task/root 范围、身份、CAS/数据完整性与审批边界。
 func validateRouterActions(brief *SituationBrief, actions []RouterAction, config RouterConfig) error {
 	if len(actions) == 0 {
 		return errors.New("router produced no actions")
 	}
-	if len(actions) > config.MaxActions {
-		return fmt.Errorf("too many actions: 本回合动作数已达上限（%d）；下一回合可继续", config.MaxActions)
-	}
 	if err := rejectTurnGatedActions(brief, actions); err != nil {
 		return err
 	}
-	says := 0
-	executions := 0
-	answers := 0
-	completions := 0
-	repoints := 0
-	renames := 0
-	interrupts := 0
-	sends := 0
 	totalBytes := 0
 	for index, action := range actions {
 		if action.Seq != index {
@@ -186,7 +164,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		totalBytes += len(action.Body) + len(action.Question) + len(action.Summary)
 		switch action.Kind {
 		case RouterActionSay:
-			says++
 			if strings.TrimSpace(action.Body) == "" {
 				return errors.New("say body required")
 			}
@@ -207,7 +184,6 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionRenameTask:
 			// 命名是元数据动作，可以和同轮的执行动作共存；名字本身必须站得住，
 			// 因为决策落库后可能被重放。
-			renames++
 			name := normalizeRouterTaskName(action.TaskName)
 			if name == "" {
 				return errors.New("rename_task name required")
@@ -239,14 +215,12 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return fmt.Errorf("invalid maintenance_action %q", action.MaintenanceAction)
 			}
 		case RouterActionRepointSession:
-			repoints++
 			if strings.TrimSpace(action.SessionKey) == "" {
 				return fmt.Errorf("%s requires session_key", action.Kind)
 			}
 			// target_path 不在这里判存在/绝对/目录：决策可能在重启后重放，
 			// 文件系统状态会变；校验统一放在 usecase.RepointSession。
 		case RouterActionRunWorkflow:
-			executions++
 			switch action.SessionMode {
 			case "", RouterSessionModeNew, RouterSessionModeContinue:
 			default:
@@ -264,9 +238,9 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				}
 				break
 			}
-			// 运行期事件 brief 不带 workflow 目录，也不许开新执行：可用性检查
-			// 交给运行期白名单（它会以「运行期事件回合不允许」拒绝），别在这里
-			// 用「目录里没有」误导模型。
+			// 运行期事件 brief 不带 workflow 目录（T8 有意置空），这里不按目录
+			// 拒绝；事件回合开新执行已按 2026-12-17 裁决放行（白名单移除），
+			// 条目不存在由 apply 层如实报错。
 			if !isRuntimeEventBrief(brief) && briefHasWorkflow(brief, action.WorkflowID) == false {
 				return fmt.Errorf("workflow %q is not available", action.WorkflowID)
 			}
@@ -297,12 +271,10 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			}
 			action.Scope = scope
 		case RouterActionMessageAgent:
-			executions++
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
 		case RouterActionDeliver:
-			executions++
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
@@ -310,18 +282,10 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 		case RouterActionAnswerWaiting:
-			// 答复停住的节点不计进 executions：它不是「另开一条执行」，而是把已经
-			// 停住的既有节点重新推起来。三条并行 lane 一起卡在 waiting_user 时，
-			// Router 必须能在同一轮把三条都答复掉 —— 计进 executions 会让第二条起
-			// 就被「at most one execution action per turn」挡掉（现场：每轮只能答复
-			// 一个等待中的节点，另外两条一直没人理）。
-			// 与「新开执行」的互斥照旧保留，见下面的 executions/answers 互斥判断。
-			answers++
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)
 			}
 		case RouterActionComplete:
-			completions++
 			if strings.TrimSpace(action.Summary) == "" {
 				return errors.New("complete_task summary required")
 			}
@@ -354,9 +318,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return fmt.Errorf("record_acceptance is not allowed on a %s task", brief.Task.Status)
 			}
 		case RouterActionInterruptNode:
-			interrupts++
+			// 目标与状态校验在 validateSupervisionActions / 工具层。
 		case RouterActionSendToNode:
-			sends++
 			if strings.TrimSpace(action.Body) == "" {
 				return errors.New("send_to_node body required")
 			}
@@ -395,54 +358,13 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
 			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
 			RouterActionSetNodeStatus:
-			// 细节（可重试性、预算、节点归属）在 validateSupervisionActions 里，
-			// 它需要 config 里的预算值。
+			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
 		default:
 			return fmt.Errorf("invalid action kind %q", action.Kind)
 		}
 	}
-	if says > config.MaxSay {
-		return fmt.Errorf("too many say actions: %d > %d", says, config.MaxSay)
-	}
 	if totalBytes > config.MaxBytes {
 		return fmt.Errorf("actions exceed %d bytes: %d", config.MaxBytes, totalBytes)
-	}
-	if executions > 1 {
-		return errors.New("at most one execution action per turn")
-	}
-	// startsExecution = 「这一轮会不会真的起一个新回合」。答复停住的节点也起回合，
-	// 所以进这个集合、但不占 executions 的名额 —— 互斥判断按它走，语义与改动前一致。
-	startsExecution := executions + answers
-	if answers > 0 && executions > 0 {
-		// 答复多条彼此不冲突，但不能和「另开一条执行」同轮：说不清哪条是主线。
-		return errors.New("answer_waiting_node cannot be combined with a new execution action")
-	}
-	if completions > 1 {
-		return errors.New("at most one complete_task per turn")
-	}
-	// 收尾与开工互斥：同一轮既开新执行又宣告完成，等于把没跑完的部分留在了
-	// 已收尾的任务后面。
-	if completions > 0 && startsExecution > 0 {
-		return errors.New("complete_task cannot be combined with an execution action")
-	}
-	// repoint 会关掉 agent pool：同一轮既搬会话又开工/收尾，等于让新启的回合
-	// 跑在一个正在被换掉的目录上。
-	if repoints > 1 {
-		return errors.New("at most one repoint_session per turn")
-	}
-	if repoints > 0 && startsExecution > 0 {
-		return errors.New("repoint_session cannot be combined with an execution action")
-	}
-	if repoints > 0 && completions > 0 {
-		return errors.New("repoint_session cannot be combined with complete_task")
-	}
-	if renames > 1 {
-		return errors.New("at most one rename_task per turn")
-	}
-	// 收尾与「对节点动手」互斥：既宣告这一轮做完了，又打断/给节点送话，
-	// 等于宣称没有活要干、同时又在改活的走向。
-	if interrupts+sends > 0 && completions > 0 {
-		return errors.New("complete_task cannot be combined with interrupt_node or send_to_node")
 	}
 	if err := validateSupervisionActions(brief, actions, config); err != nil {
 		return err

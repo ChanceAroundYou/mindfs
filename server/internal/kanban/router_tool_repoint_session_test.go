@@ -92,10 +92,12 @@ func TestValidateRouterActionsRepoint(t *testing.T) {
 	}{
 		{"valid", []RouterAction{repoint(0)}, ""},
 		{"missing_key", []RouterAction{{Seq: 0, Kind: RouterActionRepointSession}}, "session_key"},
-		{"two_repoints", []RouterAction{repoint(0), repoint(1)}, "at most one repoint_session"},
-		{"with_run_workflow", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionMessageAgent, Body: "go"}}, "cannot be combined with an execution action"},
-		{"with_answer_waiting", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionAnswerWaiting, Body: "answer"}}, "cannot be combined with an execution action"},
-		{"with_complete_task", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionComplete, Summary: "done"}}, "cannot be combined with complete_task"},
+		// 每轮一次与互斥约束已按 2026-12-17 裁决移除（spec：不用动作次数限制
+		// Router 的流程选择）；session_key 必填保留。
+		{"two_repoints", []RouterAction{repoint(0), repoint(1)}, ""},
+		{"with_run_workflow", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionMessageAgent, Body: "go"}}, ""},
+		{"with_answer_waiting", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionAnswerWaiting, Body: "answer"}}, ""},
+		{"with_complete_task", []RouterAction{repoint(0), {Seq: 1, Kind: RouterActionComplete, Summary: "done"}}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,9 +116,8 @@ func TestValidateRouterActionsRepoint(t *testing.T) {
 
 	// 运行期事件回合允许 repoint：会话被删 worktree 孤儿化后，completion_blocked /
 	// turn_settled 这类回合是 router 自救的唯一窗口。不让它搬会话就只能等用户留言，
-	// 正是治理原则要减少的人工介入。跨动作约束（每轮 1 次、不与执行/收尾并排、
-	// session_key 必填）仍由 validateRouterActions 在调用 validateRuntimeEventActions
-	// 之前统一强制（router_coordinate_turn.go:380-382）。
+	// 正是治理原则要减少的人工介入。session_key 必填仍由 validateRouterActions
+	// 统一强制（每轮一次与执行互斥的上限已按 2026-12-17 裁决移除）。
 	if err := validateRuntimeEventActions(brief, []RouterAction{repoint(0)}, RouterConfig{}); err != nil {
 		t.Fatalf("runtime event validation err = %v, want nil", err)
 	}

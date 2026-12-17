@@ -250,7 +250,8 @@ func TestRouterValidateMatrix(t *testing.T) {
 		{"silent plus say", idleBrief, []RouterAction{{Kind: RouterActionSilent}, {Kind: RouterActionSay, Body: "x"}}, "silent must be the only action"},
 		{"two asks", brief, []RouterAction{{Kind: RouterActionAskUser, Question: "q"}, {Kind: RouterActionAskUser, Question: "q2"}}, "must appear once per turn"},
 		{"ask and two says", brief, []RouterAction{{Kind: RouterActionSay, Body: "x"}, {Kind: RouterActionSay, Body: "y"}, {Kind: RouterActionAskUser, Question: "q"}}, "can only be combined with one say"},
-		{"two executions", idleBrief, []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "wf-1"}, {Kind: RouterActionMessageAgent, Body: "go"}}, "at most one"},
+		// 「两次执行动作」互斥用例已移除：动作计数上限与互斥按 2026-12-17 裁决
+		// 整体移除，run_workflow + message_agent 同轮合法。
 		{"unknown workflow", idleBrief, []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "nope"}}, "not available"},
 		{"run while active", brief, []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "wf-1"}}, "active"},
 		{"message while active", brief, []RouterAction{{Kind: RouterActionMessageAgent, Body: "go"}}, "active"},

@@ -47,20 +47,17 @@ func TestCheckpointTurnAllowsContinuationWithGuards(t *testing.T) {
 	if err := validateRuntimeEventActions(&stale, []RouterAction{{Kind: RouterActionRunWorkflow, WorkflowID: "wf-1"}}, RouterConfig{}); err == nil {
 		t.Fatal("stale run_settled accepted continuation")
 	}
-	heartbeat := *base
-	heartbeat.Trigger = RouterBriefTrigger{Kind: RouterTriggerKind("turn_heartbeat")}
-	heartbeat.Event = &RouterBriefEvent{Kind: "turn_heartbeat"}
-	if err := validateRuntimeEventActions(&heartbeat, []RouterAction{{Kind: RouterActionMessageAgent, Body: "继续"}}, RouterConfig{}); err == nil {
-		t.Fatal("heartbeat accepted continuation")
-	}
-	// direct_stalled 常量已随直连执行器删除；字面量钉住「旧 trigger kind 不获得
-	// 续聊权」——闸门对未知 kind 一律拒绝。
-	for _, kind := range []RouterTriggerKind{RouterTriggerRunStalled, RouterTriggerKind("direct_stalled")} {
+	// 白名单移除后（2026-12-17 裁决）：heartbeat / run_stalled / 未知 kind 在
+	// 校验层不再按种类被拒；「没有来源留言的回合不能续聊」这条边界落在应用层
+	// routeActionAllowedWithoutUserActivity（TestNoUserActivityContinuationGate 钉住）。
+	for _, kind := range []RouterTriggerKind{
+		RouterTriggerKind("turn_heartbeat"), RouterTriggerRunStalled, RouterTriggerKind("direct_stalled"),
+	} {
 		stalled := *base
 		stalled.Trigger = RouterBriefTrigger{Kind: kind}
 		stalled.Event = &RouterBriefEvent{Kind: string(kind)}
-		if err := validateRuntimeEventActions(&stalled, []RouterAction{{Kind: RouterActionMessageAgent, Body: "继续"}}, RouterConfig{}); err == nil {
-			t.Fatalf("%s accepted continuation", kind)
+		if err := validateRuntimeEventActions(&stalled, []RouterAction{{Kind: RouterActionMessageAgent, Body: "继续"}}, RouterConfig{}); err != nil {
+			t.Fatalf("%s rejected at validation layer (apply-layer gate should carry it): %v", kind, err)
 		}
 	}
 }

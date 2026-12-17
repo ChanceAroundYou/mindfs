@@ -7,16 +7,22 @@ import (
 )
 
 // G-ZN：worker_request 回合没有来源用户留言，deliver / answer_waiting 的投递体
-// 必须从 task_activities 行读取 —— 白名单放行会让 applier 解引用 nil userAct，
+// 必须从 task_activities 行读取 —— 放行会让 applier 解引用 nil userAct，
 // 在启动恢复重放时把整个进程打崩（pc-wsl 2026-12-15 崩溃循环）。
+//
+// 2026-12-17 裁决移除了校验层的运行期白名单后，这条边界落在应用层：
+// routeActionAllowedWithoutUserActivity 对 worker_request 的 deliver 仍返回
+// false（下方两个用例分别钉住它），校验层不再重复拒绝。
 
-func TestValidateWorkerRequestRejectsDeliver(t *testing.T) {
+func TestWorkerRequestDeliverBlockedAtApplyLayer(t *testing.T) {
+	if routeActionAllowedWithoutUserActivity(string(RouterTriggerWorkerRequest), RouterActionDeliver) {
+		t.Fatal("deliver must not be allowed without an originating user activity on worker_request")
+	}
 	brief := &SituationBrief{Trigger: RouterBriefTrigger{Kind: RouterTriggerWorkerRequest}}
-	err := validateRuntimeEventActions(brief, []RouterAction{{
+	if err := validateRuntimeEventActions(brief, []RouterAction{{
 		Kind: RouterActionDeliver, Body: "停掉旧作业", NodeID: "compare",
-	}}, RouterConfig{})
-	if err == nil || !strings.Contains(err.Error(), string(RouterActionDeliver)) {
-		t.Fatalf("validateRuntimeEventActions err = %v, want deliver rejected for worker_request", err)
+	}}, RouterConfig{}); err != nil {
+		t.Fatalf("validateRuntimeEventActions should no longer whitelist-reject deliver: %v", err)
 	}
 }
 

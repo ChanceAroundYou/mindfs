@@ -1,17 +1,18 @@
 package kanban
 
 import (
-	"strings"
 	"testing"
 )
 
 // 现场形态（2026-12-16，P2 wave 4 三设备并行）：三条 lane 同时停在 waiting_user，
 // Router 每轮只能答复一条，另外两条一直没人理，它自己把这个限制说成「系统规定」。
-// 真正的拦点是 validateRouterActions 把 answer_waiting_node 计进 executions，
+// 当时的拦点是 validateRouterActions 把 answer_waiting_node 计进 executions，
 // 第二条起撞上「at most one execution action per turn」。
 //
-// 答复既有停住节点是「把已经停住的推起来」，不是「另开一条执行」，所以不该占
-// executions 的名额；与 run_workflow / message_agent / deliver 的互斥照旧保留。
+// 2026-12-17 裁决：答复是「把已经停住的推起来」，不占 executions 名额；流程层
+// 的动作互斥整体移除后，答复与 message_agent / run_workflow 同轮也不再拦。
+// 本文件只保留仍然成立的边界：节点自身的状态由工具层判（只认 waiting_user 的
+// 最新尝试），收口动作仍不许挂在没跑完的活后面。
 
 func threeWaitingLanes() *SituationBrief {
 	return &SituationBrief{
@@ -43,20 +44,21 @@ func TestMultipleAnswersToWaitingNodesAllowedInOneTurn(t *testing.T) {
 	}
 }
 
-func TestAnswersStillCannotCombineWithNewExecution(t *testing.T) {
-	// 互斥的原始意图必须留着：同一轮既答复停住节点、又另开一条执行，说不清主线。
-	// 用 message_agent 而不是 run_workflow：后者还要过 workflow 目录可用性检查，
-	// 那会把「为什么拒」从互斥规则换成目录问题，测不到这条。
+// 答复与另开主线同轮不再拦：2026-12-17 裁决移除了流程层动作互斥，
+// 「说不清主线」交给 Router 自己判断（spec：不用细粒度流程白名单限制流程选择）。
+// message_agent 仍要求没有 active execution（CAS/数据完整性守卫），所以这里
+// 用无 ActiveExecution 的等待用户简报。
+func TestAnswerMayCombineWithNewExecution(t *testing.T) {
+	brief := &SituationBrief{
+		Task:    RouterBriefTask{Status: StatusWaitingUser},
+		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
+	}
 	actions := []RouterAction{
 		{Kind: RouterActionMessageAgent, Body: "另开一条主线", Seq: 0},
 		answerAction("lane-a", 1),
 	}
-	err := validateRouterActions(threeWaitingLanes(), actions, RouterConfig{}.Normalized())
-	if err == nil {
-		t.Fatal("message_agent + answer_waiting_node accepted")
-	}
-	if !strings.Contains(err.Error(), "cannot be combined") {
-		t.Fatalf("unexpected error: %v", err)
+	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("message_agent + answer_waiting_node rejected: %v", err)
 	}
 }
 
@@ -70,18 +72,20 @@ func TestAnswerAllowedWhileAnotherLaneRuns(t *testing.T) {
 	}
 }
 
-func TestAnswerStillCannotCombineWithCompleteTask(t *testing.T) {
-	// 答复会把节点推回 running，同一轮再宣告完成就是把没跑完的活挂在已完成的结论后面。
+// 答复与收口同轮不再拦（互斥已移除）；但仍有节点的活没跑完时不许收口，
+// 这条边界保留：没跑完的活不能挂在已完成的结论后面。
+func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
 	actions := []RouterAction{
 		answerAction("lane-a", 0),
 		{Kind: RouterActionComplete, Summary: "done", Seq: 1},
 	}
-	err := validateRouterActions(threeWaitingLanes(), actions, RouterConfig{}.Normalized())
-	if err == nil {
-		t.Fatal("answer_waiting_node + complete_task accepted")
+	if err := validateRouterActions(threeWaitingLanes(), actions, RouterConfig{}.Normalized()); err != nil {
+		t.Fatalf("answer_waiting_node + complete_task rejected while nothing runs: %v", err)
 	}
-	if !strings.Contains(err.Error(), "cannot be combined with an execution action") {
-		t.Fatalf("unexpected error: %v", err)
+	brief := threeWaitingLanes()
+	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: NodeRunRunning}}
+	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err == nil {
+		t.Fatal("complete_task accepted while a node is still running")
 	}
 }
 

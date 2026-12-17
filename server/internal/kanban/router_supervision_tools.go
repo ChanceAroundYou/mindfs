@@ -52,7 +52,7 @@ func errNoSupervisionTurn(name string) error {
 
 func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpec {
 	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。failure_kind 只作观测参考，" +
-		"重试与否由你判断；受每节点重试预算与每 Run / 每小时动作预算限制。" +
+		"重试与否由你判断，没有次数上限。" +
 		"状态不明（unknown）的节点在 supervision.unknown_nodes 里，它带 progress 时据此判断——在途工具还挂着说明原尝试可能还在跑，直接重试会开新尝试、重复已经在跑的长任务；progress 缺失时先调 router_read_node_session 读它的会话再决定，没读过不要重试它（校验层会拒）；新尝试自带上一次尝试的进度拼在 prompt 里，不等于原会话续上。"
 	return RouterToolSpec{
 		Name:        "router_retry_node",

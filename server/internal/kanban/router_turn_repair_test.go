@@ -7,17 +7,21 @@ import (
 	"time"
 )
 
-// S3：动作组合被白名单/形状校验拒掉后，先给模型一次有限修复；修好了照常应用，
+// S3：动作组合被校验拒掉后，先给模型一次有限修复；修好了照常应用，
 // 修不好才留下一条中性说明（信息级、诊断层），不再整轮标红。
+//
+// 拒绝触发器原为运行期白名单（deliver）；白名单已按 2026-12-17 裁决移除，
+// 改用仍然成立的校验层拒绝：终态任务上的 complete_task。
 func TestRejectedTurnGetsOneBoundedRepair(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
+	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.steps = [][]scriptedRouterCall{
 		{
 			{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
-			{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+			{tool: "router_complete_task", args: map[string]any{"summary": "做完了"}},
 		},
 		{
 			{tool: "router_message_user", args: map[string]any{"body": "修正后的结论"}},
@@ -53,10 +57,11 @@ func TestRepairTurnSessionKeyFollowsRepair(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
+	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.steps = [][]scriptedRouterCall{
 		{
 			{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
-			{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+			{tool: "router_complete_task", args: map[string]any{"summary": "做完了"}},
 		},
 		{
 			{tool: "router_message_user", args: map[string]any{"body": "修正后的结论"}},
@@ -85,9 +90,10 @@ func TestUnrepairableTurnLeavesOneNeutralNotice(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
+	f.setTaskStatus(t, "task-1", StatusSuccess)
 	bad := []scriptedRouterCall{
 		{tool: "router_message_user", args: map[string]any{"body": "第一版结论"}},
-		{tool: "router_deliver_to_active_run", args: map[string]any{"body": "转交给节点"}},
+		{tool: "router_complete_task", args: map[string]any{"summary": "做完了"}},
 	}
 	f.agent.steps = [][]scriptedRouterCall{bad, bad}
 	f.addUserActivity(t, "uact-unrepairable")

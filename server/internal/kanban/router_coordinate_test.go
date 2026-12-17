@@ -409,7 +409,8 @@ func TestCoordinatorTurnBudgetExhausted(t *testing.T) {
 // 行为 5b：监管回合不占用户留言的 3 回合预算。真实链路里「入口 1 轮 + 2 次监管
 // 重试」正好把它用满，第 3 次失败若也被 skipped，用户永远看不到收尾说明（隔离实例
 // 实测 2026-11-20：第 3 个 run_failed 事件 skipped，任务停在 waiting_user、零解释）。
-// 监管自己的上限是每节点重试次数 + 每小时动作预算 + 链深度，不靠这个预算兜底。
+// 监管自己的重试上限与动作预算已按 2026-12-17 裁决移除（spec：不用动作次数限制
+// Router 的流程选择）；这里只钉「监管回合不占用户留言预算」。
 func TestCoordinatorTurnBudgetExcludesSupervisionTurns(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)

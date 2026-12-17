@@ -109,7 +109,9 @@ func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {
 	}
 }
 
-func TestValidateSupervisionRetryStillEnforcesPerNodeBudget(t *testing.T) {
+// 每节点重试预算已按 2026-12-17 裁决移除（spec：不用动作次数限制 Router 的
+// 流程选择）；RetriesUsed 超过 MaxRetriesPerNode 不再在校验层拦。
+func TestValidateSupervisionRetryIgnoresPerNodeBudget(t *testing.T) {
 	cfg := RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn, MaxRetriesPerNode: 1}}
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
@@ -119,8 +121,7 @@ func TestValidateSupervisionRetryStillEnforcesPerNodeBudget(t *testing.T) {
 		}},
 	}}
 	action := RouterAction{Kind: RouterActionRetryNode, NodeRunID: "nr-1", Reason: "agent-1"}
-	err := validateSupervisionActions(brief, []RouterAction{action}, cfg)
-	if err == nil || !strings.Contains(err.Error(), "budget") {
-		t.Fatalf("budget-exhausted retry err = %v, want budget error", err)
+	if err := validateSupervisionActions(brief, []RouterAction{action}, cfg); err != nil {
+		t.Fatalf("budget-exhausted retry refused: %v", err)
 	}
 }

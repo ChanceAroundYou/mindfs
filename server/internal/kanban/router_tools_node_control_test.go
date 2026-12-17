@@ -118,7 +118,9 @@ func TestNodeControlAllowedWithoutOriginatingUserActivity(t *testing.T) {
 	}
 }
 
-func TestNodeControlCannotCombineWithCompleteTask(t *testing.T) {
+// 节点控制与收口同轮不再拦：互斥已按 2026-12-17 裁决移除；「有节点在跑时不许
+// 收口」的边界由 ActiveExecution 守卫保留（见 TestCompleteTaskRejectedWithOpenNodes）。
+func TestNodeControlMayCombineWithCompleteTask(t *testing.T) {
 	obs := []SupervisionNodeState{
 		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
 	}
@@ -127,9 +129,8 @@ func TestNodeControlCannotCombineWithCompleteTask(t *testing.T) {
 			{Kind: RouterActionComplete, Summary: "这一轮做完了", Seq: 0},
 			{Kind: kind, NodeRunID: "nr-a", Body: "话", Seq: 1},
 		}
-		err := validateRouterActions(nodeControlBrief(obs), actions, RouterConfig{}.Normalized())
-		if err == nil || !strings.Contains(err.Error(), "complete_task cannot be combined") {
-			t.Fatalf("%s + complete_task err = %v", kind, err)
+		if err := validateRouterActions(nodeControlBrief(obs), actions, RouterConfig{}.Normalized()); err != nil {
+			t.Fatalf("%s + complete_task rejected: %v", kind, err)
 		}
 	}
 }

@@ -72,11 +72,12 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 	if err := validateRouterActions(brief, retry, cfg); err == nil {
 		t.Fatal("retry of an unknown node without transcript evidence must be rejected")
 	}
-	// startup_reconcile 禁执行：即便读过会话，执行动作也不许。
+	// startup_reconcile 的禁执行白名单已按 2026-12-17 裁决移除：读过会话后，
+	// retry 在该触发下照常放行（证据门保留，白名单不再保留）。
 	brief.Trigger.Kind = RouterTriggerStartup
 	brief.TranscriptEvidence = true
-	if err := validateRouterActions(brief, retry, cfg); err == nil {
-		t.Fatal("startup_reconcile must never carry an execution action, even with reads")
+	if err := validateRouterActions(brief, retry, cfg); err != nil {
+		t.Fatalf("startup_reconcile retry with transcript evidence should pass: %v", err)
 	}
 }
 

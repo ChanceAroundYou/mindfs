@@ -27,6 +27,11 @@ type routerToolEnv struct {
 	workflows *WorkflowStore
 }
 
+// RouterToolSurface 返回 canonical registry 的完整工具面（含 schema 与 handler）。
+// api 侧的 SDK 绑定一致性测试与无效调用诊断用它对照名字；构造器不依赖 env 状态，
+// 空 env 即可构造。
+func RouterToolSurface() []RouterToolSpec { return (&routerToolEnv{}).tools() }
+
 // tools 是 Router 的唯一工具注册表。每个构造器显式声明自己的 Name / Object /
 // Action（派发用的 RouterActionKind，只读工具用语义动词）；不存在旧名 alias，
 // 旧名称一律解析不到（G-WTM canonical surface）。
@@ -203,9 +208,9 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 			if workflowID == "" {
 				return "", errors.New("start_runflow requires workflow_id, version_id or graph")
 			}
-			// 运行期事件回合的 brief 不带 workflow 目录（T8 有意置空：事件回合本来
-			// 就禁止开新执行）。这里不再按目录拒绝，否则模型看到的是「没有这个
-			// workflow」而不是「运行期不许跑 workflow」；统一交给运行期白名单。
+			// 运行期事件回合的 brief 不带 workflow 目录（T8 有意置空）。这里不再
+			// 按目录拒绝；事件回合开新执行已按 2026-12-17 裁决放行（白名单移除），
+			// 条目不存在由 apply 层如实报错，别让模型看到「没有这个 workflow」。
 			if !isRuntimeEventBrief(e.brief) && !briefHasWorkflow(e.brief, workflowID) {
 				return "", fmt.Errorf("workflow %q is not available for this task", workflowID)
 			}
