@@ -56,6 +56,30 @@ func (s *ActivityStore) UpdateStatusFrom(ctx context.Context, id, from, to strin
 	return n > 0, nil
 }
 
+// ListRunningWorkflowPublishCards 返回所有停在「决议中」（running）的待批准卡。
+// 正常路径下 running 只是决议 goroutine 的短暂中间态；进程重启会带走那个
+// goroutine，这类卡从此没人再推进。启动结算把它当候选，谁真的死了由结算
+// 路径按 payload 判定。
+func (s *ActivityStore) ListRunningWorkflowPublishCards(ctx context.Context) ([]*TaskActivity, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+activitySelectColumns+` FROM task_activities
+		 WHERE type = ? AND status = ? ORDER BY created_at ASC, rowid ASC`,
+		ActivityTypeWorkflowPublish, ActivityStatusRunning)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*TaskActivity{}
+	for rows.Next() {
+		activity, err := scanActivityRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, activity)
+	}
+	return items, rows.Err()
+}
+
 // UpdatePayload 覆写活动载荷。Runflow 另存批准把创建出的 Workflow id 记回卡片，
 // 重复批准据此幂等返回，而不是再建一份定义。
 func (s *ActivityStore) UpdatePayload(ctx context.Context, id, payloadJSON string) error {
