@@ -177,3 +177,23 @@ Router 现在被 `requireNodeAction`（`router_node_admin.go:34-46`）挡在 run
 2. **Task 8 迁移前自动备份 DB**，备份写持久盘，不放 `/tmp`、`/var/tmp`。
 3. **`agent=auto` 解引用失败显式报错**（fail closed），不静默回落默认 agent ——
    与 `9b1df7d9` 的教训一致。
+
+## 执行记录（2026-12-18）
+
+| Task | 提交 | 说明 |
+|---|---|---|
+| 4 枚举校验 | `bb1cfa80` | 单一枚举源：agents.json + manifest + EffortLevels + FastServiceValues |
+| 5 编辑期钩子 | `20abb96e` | edit / dry-run 通道给 Router 可读报错 |
+| 6 agent=auto | `b75eb34b` | manifest 改按 agent 取键；auto 解不开直接报错（裁决 3） |
+| 7 执行档去 harness | `5fee13d8` | `WorkflowNodeAgentProfile.Harness` 删除；`params.harness` 授权期报错 |
+| 8 删列 + 迁移 | `f53a82e0`（待摘进 main） | DDL 去列 + `dropWorkflowNodeRunHarness`：先 `VACUUM INTO <db>.pre-harness-drop` 再 DROP |
+| 9 面向 Router 收口 | `a9eee01a` + `2321a487` | 提示词字段面、patch 允许字段、工具描述；锚点同步 |
+
+与计划的偏差一处：Task 7 原文要求删「Router 事件列」的 harness。实现保留
+`router_events.harness` 列与 `RouterEvent.Harness` 字段（历史行仍有值），只是不再
+从节点行回填；新行恒空。删它要另一次迁移，不与本计划混做。
+
+门禁：worktree 上 `go test ./server/... ./cli/...` 绿；`tsc --noEmit` 与
+`vitest run`（374 文件 / 1450 用例）绿；`make check-upstream` 绿。
+
+删列代码已提交但**未对任何真实库执行**：迁移只在用这份代码启动时跑，部署另行授权。
