@@ -131,7 +131,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 #### 入口追踪摘要（工具 → 动作 → 执行器）
 
 - `router_retry_node`：Router tool schema → `RouterAction{RouterActionRetryNode}` → `ActivityService.applyRouteRetryNode` → `TaskStore` 校验顶层 NodeRun 可重试状态并创建新 attempt/事件 → `WorkflowNodeRunner.EnsureWorkflowNodeSession`/`RunWorkflowNode`；节点内 model/capability guard 在 `BeginWorkflowNodeRun` 前后执行，缺 capability 先落失败 attempt，不创建空会话。
-- `answer_waiting_node`：工具 schema → `RouterActionAnswerWaitingNode` → question/gate 入口校验真实用户来源与绑定 NodeRun → session continuation → 结果回执保留实际 session key；普通 Router 文案不能代替用户授权。
+- `answer_waiting_node`：工具 schema → `RouterActionAnswerWaitingNode` → question/gate 入口校验真实用户来源与绑定 NodeRun → session continuation → 结果回执保留实际 session key；事件回合的 brief 即使只有 `event_run`，模型显式给出的 `node_id` 也保留到 action（`358fe229`），普通 Router 文案不能代替用户授权。
 - `send_to_node`：工具 schema → `RouterActionSendToNode` → 解析目标活动 Run/NodeRun → session adapter 投递到现有会话；`event_run` 绑定决定目标，绝不回落到任务最新 Run。
 - `complete_task`：工具 schema → `RouterActionCompleteTask` → `Service.applyCompleteTask` → 证据求值 → `commitCompletion`/`blockCompletion`/verifier；真实入口测试覆盖跨决策重复、证据不足和恢复。
 
@@ -176,10 +176,11 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 
 ## 本轮验收记录
 
-- **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，本轮代码提交为 `e003d3c8`。
+- **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，本轮代码提交为 `e003d3c8` 与 `358fe229`。
 - **本轮覆盖的消费者与数据**：pc-wsl 任务库和审批库均只读回放，未打开写模式、未重启服务、未迁移真实数据库；覆盖任务状态/Run/NodeRun/Router event/session/completion/finish 的写入与恢复边界。
 - **单元与入口验证**：
   - `go test ./server/internal/kanban -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。
+  - `go test ./server/internal/kanban -run 'TestRouterAnswerWaitingNode' -count=1` — PASS，覆盖事件回合显式 `node_id` 的目标消歧。
   - `go test ./server/internal/agentgw -count=1 -race` — PASS，覆盖审批 CAS、领取执行中、启动恢复、并发执行不重放与目标调用。
   - `go test ./server/internal/api ./server/internal/dispatch -count=1` — PASS，覆盖审批 HTTP 入口、`approval_execution_unknown` 409 与会话/模型校验。
   - `go test ./server/app -count=1` — PASS，覆盖审批账本装配、恢复调用与 Router wiring。
