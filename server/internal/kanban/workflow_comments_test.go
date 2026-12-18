@@ -403,3 +403,59 @@ func TestWorkflowCommentSendFailureKeepsUntriedCommentsRetryable(t *testing.T) {
 		}
 	}
 }
+
+// 现场形态（#134/#135 那一类）：Router 点名把话回给这个节点**更早**那次尝试的
+// 会话。绑定层如实记下那个 session_key（DeliverActivityToNodeRunSession 的
+// requestedSessionKey 分支），回执也报它；但 FIFO 投递一直用节点行**当前**绑的
+// 会话。行与点名不同时，留言落在行上那只会话、回执说的却是另一只 ——
+// 「执行器使用的 session 必须等于回执所报告的 session」就是被这条破的。
+func TestWorkflowCommentDeliversToTheSessionTheReceiptReports(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-comment-session-task", "wf-comment-session-run", agentGraph("build"))
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	earlierID := workflowNodeRunID(run.ID, "build", "", 0, 1)
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: earlierID, RunID: run.ID, NodeID: "build", Attempt: 1,
+		Status: NodeRunFail, SessionKey: "sess-earlier",
+	}); err != nil || !ok {
+		t.Fatalf("claim earlier attempt: ok=%v err=%v", ok, err)
+	}
+	currentID := workflowNodeRunID(run.ID, "build", "", 0, 2)
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: currentID, RunID: run.ID, NodeID: "build", Attempt: 2,
+		Status: NodeRunRunning, SessionKey: "sess-current",
+	}); err != nil || !ok {
+		t.Fatalf("claim current attempt: ok=%v err=%v", ok, err)
+	}
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{
+		ID: "act-comment-session", TaskID: run.TaskID, Type: ActivityTypeSystemEvent,
+		Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "回到早先那只会话继续",
+	})
+	if err != nil {
+		t.Fatalf("AppendTaskActivity: %v", err)
+	}
+	req, err := store.DeliverActivityToNodeRunSession(ctx, run.TaskID, act.ID, currentID, "sess-earlier")
+	if err != nil {
+		t.Fatalf("DeliverActivityToNodeRunSession: %v", err)
+	}
+	if req.SessionKey != "sess-earlier" {
+		t.Fatalf("bound session = %q, want the named sess-earlier", req.SessionKey)
+	}
+
+	sender := &recordingCommentSender{}
+	svc.SetWorkflowCommentSender(sender)
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, run.Graph.Nodes[0], NodeRun{
+		ID: currentID, RunID: run.ID, NodeID: "build", Attempt: 2,
+		Status: NodeRunRunning, SessionKey: "sess-current",
+	}, NodeRunSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
+	}
+	if len(sender.calls) != 1 {
+		t.Fatalf("delivered %d comments, want 1: %#v", len(sender.calls), sender.calls)
+	}
+	if sender.calls[0].sessionKey != "sess-earlier" {
+		t.Fatalf("delivered to %q, want the session the receipt reports (sess-earlier)", sender.calls[0].sessionKey)
+	}
+}
