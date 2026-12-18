@@ -38,6 +38,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 	for _, action := range actions {
 		switch action.Kind {
 		case RouterActionRetryNode:
+			mode := strings.TrimSpace(action.SessionMode)
+			if mode != "" && mode != RouterSessionModeNew && mode != RouterSessionModeContinue {
+				return fmt.Errorf("retry_node has invalid session_mode %q", action.SessionMode)
+			}
+			if strings.TrimSpace(action.BoundSessionKey) != "" && mode != RouterSessionModeContinue {
+				return errors.New("retry_node session_key requires session_mode=continue")
+			}
 			if obs == nil {
 				return errors.New("retry_node requires a supervision block; this turn has none")
 			}

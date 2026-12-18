@@ -44,7 +44,7 @@ func (s *ActivityService) applyRouteSendToNode(
 		return err
 	}
 	created := act
-	req, err := s.tasks.DeliverActivityToNodeRun(ctx, task.ID, act.ID, nodeRunID)
+	req, err := s.tasks.DeliverActivityToNodeRunSession(ctx, task.ID, act.ID, nodeRunID, action.BoundSessionKey)
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
 	}

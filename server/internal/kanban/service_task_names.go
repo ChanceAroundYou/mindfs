@@ -74,14 +74,15 @@ func (s *Service) DetachFromSession(ctx context.Context, rootID string, sessionK
 	}
 	var last TaskDetail
 	changed := false
-	// 逐个 key 反查：删除是按子树级联的，key 数量不定，
-	// TaskIDForMainSession 一次只认一个 key。
+	// 逐个 key 反查：删除是按子树级联的，key 数量不定。反查必须覆盖
+	// main_session_key、Run 共享会话、节点会话和活动行；只查 main 会把仍绑定
+	// 在 workflow 上的已删会话留成幽灵引用（#59）。
 	for _, sessionKey := range sessionKeys {
 		key := strings.TrimSpace(sessionKey)
 		if key == "" {
 			continue
 		}
-		taskID, err := store.TaskIDForMainSession(ctx, key)
+		taskID, err := store.TaskIDForSession(ctx, key)
 		if err != nil || taskID == "" {
 			continue
 		}

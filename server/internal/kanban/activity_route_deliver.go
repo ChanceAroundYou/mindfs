@@ -138,7 +138,21 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	if s.nodeAnswerer == nil {
 		return errors.New("node answer port not configured")
 	}
-	answered, created, err := s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID)
+	var answered NodeRun
+	var created bool
+	var err error
+	sessionMode := strings.TrimSpace(action.SessionMode)
+	if sessionMode == "" {
+		sessionMode = RouterSessionModeContinue
+	}
+	answerer, ok := s.nodeAnswerer.(ActivityNodeSessionAnswerer)
+	if ok {
+		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID, sessionMode, action.BoundSessionKey)
+	} else if sessionMode == RouterSessionModeContinue && strings.TrimSpace(action.BoundSessionKey) == "" {
+		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID)
+	} else {
+		return errors.New("answer_waiting_node session mode is unavailable: session-aware answerer not configured")
+	}
 	if err != nil {
 		return err
 	}

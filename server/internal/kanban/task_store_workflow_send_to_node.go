@@ -24,9 +24,17 @@ import (
 //     承诺「已送达」会是假话；
 //   - queued 还没绑会话，投递目标是空的。
 func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activityID, nodeRunID string) (ContinueRequest, error) {
+	return s.DeliverActivityToNodeRunSession(ctx, taskID, activityID, nodeRunID, "")
+}
+
+// DeliverActivityToNodeRunSession optionally targets an earlier session of the same
+// workflow node. The requested session must be persisted on one of that node's rows;
+// replay keeps the original binding instead of moving the message.
+func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID, activityID, nodeRunID, requestedSessionKey string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)
 	nodeRunID = strings.TrimSpace(nodeRunID)
+	requestedSessionKey = strings.TrimSpace(requestedSessionKey)
 	if taskID == "" || activityID == "" || nodeRunID == "" {
 		return ContinueRequest{}, errors.New("task id, activity id and node run id required")
 	}
@@ -77,7 +85,7 @@ func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activi
 		return ContinueRequest{}, err
 	}
 	if strings.TrimSpace(boundRun) != "" {
-		if boundRun != nodeRunID {
+		if boundRun != nodeRunID || (requestedSessionKey != "" && boundSession != requestedSessionKey) {
 			return ContinueRequest{}, ErrCommentBindingConflict
 		}
 		return ContinueRequest{
@@ -109,8 +117,21 @@ func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activi
 	if strings.TrimSpace(n.SessionKey) == "" {
 		return ContinueRequest{}, fmt.Errorf("%w: node %s has no session yet", ErrCommentTargetNotActive, n.NodeID)
 	}
+	targetSessionKey := n.SessionKey
+	if requestedSessionKey != "" {
+		var sessionAttempts int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND session_key=?`,
+			runID, n.NodeID, requestedSessionKey).Scan(&sessionAttempts); err != nil {
+			return ContinueRequest{}, err
+		}
+		if sessionAttempts == 0 {
+			return ContinueRequest{}, fmt.Errorf("%w: session %s is not an attempt of node %s", ErrCommentTargetNotActive, requestedSessionKey, n.NodeID)
+		}
+		targetSessionKey = requestedSessionKey
+	}
 
-	b := workflowCommentBinding{RunID: runID, NodeRunID: n.ID, SessionKey: n.SessionKey, Status: ContinueRequestQueued}
+	b := workflowCommentBinding{RunID: runID, NodeRunID: n.ID, SessionKey: targetSessionKey, Status: ContinueRequestQueued}
 	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b, now); err != nil {
 		return ContinueRequest{}, err
 	}
@@ -119,7 +140,7 @@ func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activi
 	}
 	return ContinueRequest{
 		RequestID: activityID, TaskID: taskID, CommentID: activityID,
-		Status: b.Status, NodeRunID: n.ID, SessionKey: n.SessionKey,
+		Status: b.Status, NodeRunID: n.ID, SessionKey: targetSessionKey,
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}, nil
 }

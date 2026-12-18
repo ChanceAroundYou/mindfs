@@ -232,6 +232,46 @@ func TestClearSessionRefsKeepsRepointedTask(t *testing.T) {
 	}
 }
 
+func TestClearSessionRefsClearsDeletedNodeSessionFromWorkflowReferences(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, nil)
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "task"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	task, err := store.GetTask(ctx, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO workflow_runs (id, task_id, graph_json, session_key, created_at, updated_at) VALUES (?,?,?,?,?,?)`,
+		"run-dead", task.ID, `{}`, "sess-node-dead", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("insert run: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO workflow_node_runs (id, run_id, node_id, attempt, session_key, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+		"node-dead", "run-dead", "build", 1, "sess-node-dead", NodeRunWaitingUser, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("insert node: %v", err)
+	}
+	if err := store.ClearSessionRefs(ctx, task.ID, "sess-node-dead"); err != nil {
+		t.Fatalf("ClearSessionRefs: %v", err)
+	}
+	var runKey, nodeKey string
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id='run-dead'`).Scan(&runKey); err != nil {
+		t.Fatalf("read run: %v", err)
+	}
+	if err := store.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_node_runs WHERE id='node-dead'`).Scan(&nodeKey); err != nil {
+		t.Fatalf("read node: %v", err)
+	}
+	if runKey != "" || nodeKey != "" {
+		t.Fatalf("deleted session remained referenced: run=%q node=%q", runKey, nodeKey)
+	}
+}
+
 // 会话名的 " / #编号" 只有一处派生（TaskSessionName），建会话和两条改名路径都走它，
 // 改名才不会把后缀丢掉。表驱动钉住建会话那侧一直以来的行为。
 func TestTaskSessionName(t *testing.T) {

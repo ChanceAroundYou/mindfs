@@ -26,18 +26,22 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 		Name:        "router_answer_waiting_node",
 		Object:      RouterToolNode,
 		Action:      "answer_waiting_node",
-		Description: "把用户的答复交给停在 waiting_user 的唯一 Agent 节点，带着答复重跑该节点。运行中的节点请改用 deliver_to_active_run。",
+		Description: "把用户的答复交给停在 waiting_user 的唯一 Agent 节点，必须显式选择 session_mode。continue 续用当前绑定会话，或用 session_key 选择同一节点已停止生成的历史会话；new 明确开新会话。运行中的节点请改用 deliver_to_active_run。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"body":    map[string]any{"type": "string", "minLength": 1},
-			"node_id": map[string]any{"type": "string", "description": "可选；有多个停住的节点时必须指定"},
-			"reason":  map[string]any{"type": "string"},
-		}, []string{"body"}),
+			"body":         map[string]any{"type": "string", "minLength": 1},
+			"node_id":      map[string]any{"type": "string", "description": "可选；有多个停住的节点时必须指定"},
+			"session_mode": map[string]any{"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue}},
+			"session_key":  map[string]any{"type": "string", "description": "可选；continue 时指定同一节点的历史会话，必须属于本 Run 且已停止生成"},
+			"reason":       map[string]any{"type": "string"},
+		}, []string{"body", "session_mode"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				Body   string `json:"body"`
-				NodeID string `json:"node_id"`
-				Reason string `json:"reason"`
+				Body        string `json:"body"`
+				NodeID      string `json:"node_id"`
+				SessionMode string `json:"session_mode"`
+				SessionKey  string `json:"session_key"`
+				Reason      string `json:"reason"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
@@ -46,13 +50,23 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 			if body == "" {
 				return "", errors.New("body required")
 			}
+			sessionMode := strings.TrimSpace(args.SessionMode)
+			if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
+				return "", fmt.Errorf("session_mode must be %q or %q", RouterSessionModeNew, RouterSessionModeContinue)
+			}
+			sessionKey := strings.TrimSpace(args.SessionKey)
+			if sessionKey != "" && sessionMode != RouterSessionModeContinue {
+				return "", errors.New("session_key requires session_mode=continue")
+			}
 			// 运行期事件回合的 brief 不带活动节点：在这里解析答复目标只会得到
 			// 「没有目标」；照实记录，能不能答由校验层与 apply 层判。
 			if isRuntimeEventBrief(e.brief) {
 				return e.record(RouterAction{
-					Kind:   RouterActionAnswerWaiting,
-					Body:   body,
-					Reason: truncateRouterText(args.Reason, 500),
+					Kind:            RouterActionAnswerWaiting,
+					Body:            body,
+					Reason:          truncateRouterText(args.Reason, 500),
+					SessionMode:     sessionMode,
+					BoundSessionKey: sessionKey,
 				})
 			}
 			target, err := e.resolveAnswerTarget(strings.TrimSpace(args.NodeID))
@@ -60,10 +74,12 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 				return "", err
 			}
 			return e.record(RouterAction{
-				Kind:      RouterActionAnswerWaiting,
-				Body:      body,
-				NodeRunID: target.NodeRun.ID,
-				Reason:    truncateRouterText(args.Reason, 500),
+				Kind:            RouterActionAnswerWaiting,
+				Body:            body,
+				NodeRunID:       target.NodeRun.ID,
+				Reason:          truncateRouterText(args.Reason, 500),
+				SessionMode:     sessionMode,
+				BoundSessionKey: sessionKey,
 			})
 		},
 	}

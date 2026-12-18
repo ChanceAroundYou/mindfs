@@ -327,6 +327,10 @@ func (s *Service) CreateWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 // createWorkflowNodeAttempt 是显式重试的唯一实现；notBefore 非空时新行一建好就带
 // 配额挂起，driver 醒来也只会跳过它，等 coordinate 到点唤醒。
 func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID, nodeRunID, reason, notBefore string) (NodeRun, error) {
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, RouterSessionModeNew, "")
+}
+
+func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, requestedSessionKey string) (NodeRun, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return NodeRun{}, err
@@ -355,10 +359,41 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	default:
 		return NodeRun{}, fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeRunNotActionable, original.ID, original.Status)
 	}
-	// 未知节点最危险：重启后进程可能还在写同一棵工作树，直接重排就会并行两个
-	// 会话写同一个目录。会话仍在回复时先拒绝，等它自己收口（或用户先 pause）。
-	if original.Status == NodeRunUnknown && s.sessionRunning(original.SessionKey) {
-		return NodeRun{}, fmt.Errorf("%w: node %s session %s is still running", ErrWorkflowNodeRunNotActionable, original.NodeID, original.SessionKey)
+	sessionMode = strings.TrimSpace(sessionMode)
+	if sessionMode == "" {
+		sessionMode = RouterSessionModeNew
+	}
+	if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
+		return NodeRun{}, fmt.Errorf("%w: invalid session mode %q", ErrWorkflowNodeRunNotActionable, sessionMode)
+	}
+	requestedSessionKey = strings.TrimSpace(requestedSessionKey)
+	if requestedSessionKey != "" && sessionMode != RouterSessionModeContinue {
+		return NodeRun{}, fmt.Errorf("%w: session_key requires session_mode=continue", ErrWorkflowNodeRunNotActionable)
+	}
+	targetSessionKey := ""
+	if sessionMode == RouterSessionModeContinue {
+		targetSessionKey = requestedSessionKey
+		if targetSessionKey == "" {
+			targetSessionKey = strings.TrimSpace(original.SessionKey)
+		}
+		if targetSessionKey == "" {
+			return NodeRun{}, fmt.Errorf("%w: node %s has no session to continue", ErrWorkflowNodeRunNotActionable, original.NodeID)
+		}
+		belongs, err := store.WorkflowNodeHasSession(ctx, run.ID, original.NodeID, targetSessionKey)
+		if err != nil {
+			return NodeRun{}, err
+		}
+		if !belongs {
+			return NodeRun{}, fmt.Errorf("%w: session %s is not a session of node %s", ErrWorkflowNodeRunNotActionable, targetSessionKey, original.NodeID)
+		}
+	}
+	// Starting another attempt while an existing or selected session is still replying
+	// can create two writers for one worktree. Active sessions receive messages through
+	// send_to_node; they need to settle before a new attempt starts.
+	for _, sessionKey := range []string{original.SessionKey, targetSessionKey} {
+		if sessionKey != "" && s.sessionRunning(sessionKey) {
+			return NodeRun{}, fmt.Errorf("%w: node %s session %s is still replying; send to it or wait for it to settle", ErrWorkflowNodeRunNotActionable, original.NodeID, sessionKey)
+		}
 	}
 	open, err := store.ListOpenWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
@@ -392,7 +427,7 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 		s.noteQuotaHold(ctx, store, task, quotaHoldNoticeID(original.ID),
 			quotaHoldNoticeBody(original.NodeID, notBefore, used, supervisionMaxHoldsPerRun), "", ActivitySeverityInfo, ActivityClassDiagnostic)
 	}
-	retried, created, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	retried, created, err := store.createRetryWorkflowNodeRunWithSessionMode(ctx, run, original, sessionMode, targetSessionKey)
 	if err != nil {
 		return NodeRun{}, err
 	}
@@ -418,7 +453,7 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	}
 	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: retried.ID,
-		Attempt: retried.Attempt, Payload: map[string]any{"prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason)},
+		Attempt: retried.Attempt, Payload: map[string]any{"prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
 	}); err != nil {
 		return NodeRun{}, err
 	}
@@ -430,7 +465,7 @@ func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried",
-		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason)}),
+		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
 		CreatedAt: time.Now().UTC(),
 	})
 	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "retry"); err != nil {

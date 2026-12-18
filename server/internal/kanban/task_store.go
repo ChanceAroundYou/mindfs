@@ -318,9 +318,22 @@ func (s *TaskStore) ClearSessionRefs(ctx context.Context, taskID, sessionKey str
 		return err
 	}
 	defer tx.Rollback()
-	// 只清「确实指向这个会话」的那一条：任务的主会话可能已被改成别的 key。
+	now := s.now().UTC().Format(time.RFC3339Nano)
+	// 有选择地清值：每条绑定可能已经被重绑到新的 session，不能误删别的会话。
 	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET main_session_key = '', updated_at = ? WHERE id = ? AND main_session_key = ?`,
-		s.now().UTC().Format(time.RFC3339Nano), taskID, key); err != nil {
+		now, taskID, key); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+		now, taskID, key); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key = '', updated_at = ? WHERE session_key = ? AND run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)`,
+		now, key, taskID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_activities SET session_key = '', updated_at = ? WHERE task_id = ? AND session_key = ?`,
+		now, taskID, key); err != nil {
 		return err
 	}
 	return tx.Commit()

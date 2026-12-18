@@ -24965,3 +24965,45 @@ groups:
       - 'server/internal/kanban/workflow_node_agent_auto.go:func ResolveNodeAgentProfile(profile WorkflowNodeAgentProfile) (WorkflowNodeAgentProfile, error) {'
       - 'internal/dispatch/manifest.go:func ResolveAgent(model string) (string, bool) {'
       - 'internal/dispatch/manifest.go:var agentManifests = map[string]Manifest{"claude": claudeManifest, "codex": codexManifest}'
+
+  # ── Router 会话续跑与节点执行事实对齐 ─────────────────────────────
+  - id: G-WTN
+    title: "Router 显式会话选择与工作流节点执行事实对齐"
+    kind: fix
+    symptom: "Router 提示词承诺 retry/answer/send 可选择历史会话，但工具、动作和服务层没有对应参数；普通 retry 会创建空白 session_key，NodeRun 指定会话又可能被 run/same_stage 策略覆盖。节点模型改档也只在执行期才发现跨 harness 不兼容，删除节点会话则只清任务主绑定，留下 workflow 幽灵引用。"
+    why: "用户明确要求继续已有节点会话时，执行层必须证明消息进入所选会话，不能在 Router 声称继续后另开一段；模型不兼容必须在 Router 写动作前拒绝；会话删除必须同事务清理所有引用，否则任务状态和后续路由会继续读取不存在的会话。"
+    boundary: "retry 的 new 明确创建新会话，continue 才允许复用同节点历史会话；answer 保留当前绑定并支持显式选择同节点历史会话；send 只向已有会话投递，不新增 attempt。所有会话选择和模型改档均服务端校验，不能信任 Router 自述。"
+    files:
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/activity_route_send_interrupt.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/router_node_admin.go
+      - server/internal/kanban/router_node_model_validate.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_tools_answer.go
+      - server/internal/kanban/router_tools_node_control.go
+      - server/internal/kanban/service_task_names.go
+      - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_send_to_node.go
+      - server/internal/kanban/workflow_node_answer.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_node_session_selection.go
+      - server/internal/kanban/workflow_node_supervision_retry.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/workflow_runtime_node_admin.go
+    tests:
+      - server/internal/kanban/router_node_admin_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_tools_answer_test.go
+      - server/internal/kanban/router_user_turn_supervision_test.go
+      - server/internal/kanban/service_session_link_test.go
+      - server/internal/kanban/workflow_node_control_test.go
+      - server/internal/kanban/workflow_node_executor_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_node_session_selection.go:func effectiveWorkflowSessionPolicy('
+      - 'server/internal/kanban/workflow_runtime_node_admin.go:if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {'
+      - 'server/internal/kanban/task_store.go:UPDATE workflow_node_runs SET session_key = ''''
+      - 'server/internal/kanban/router_supervision_tools.go:"session_mode": map[string]any'

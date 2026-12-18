@@ -44,7 +44,7 @@ func (f *coordinateFixture) runFailedEvent(t *testing.T, turnID string) RouterEv
 func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionShadow)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "上游 503"}},
+		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
 		{tool: "router_notify_user", args: map[string]any{"body": "agent-1 失败，建议重试"}},
 	}
 	ev := f.runFailedEvent(t, "shadow-turn")
@@ -83,7 +83,7 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	f.svc.SetWorkflowNodeRunner(newRuntimeRunner(-1))
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "上游 503"}},
+		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "上游 503"}},
 	}
 	ev := f.runFailedEvent(t, "retry-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -127,7 +127,7 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 		"sess-nr-unknown": {{Type: "text", Text: "merge conflict 在收尾步骤"}},
 	}})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "试试"}},
+		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "试试"}},
 	}
 	ev := f.runFailedEvent(t, "uncertain-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
@@ -150,7 +150,7 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f.addNodeRun(t, NodeRun{ID: "nr-3", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
 		Attempt: 3, PrevAttemptID: "nr-2", Output: map[string]any{"error": "503 Service Unavailable"}})
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "reason": "再试一次"}},
+		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "再试一次"}},
 	}
 	ev := f.runFailedEvent(t, "budget-turn")
 	if _, err := f.router.ConsumeRouterEvents(context.Background(), time.Now().UTC()); err != nil {
