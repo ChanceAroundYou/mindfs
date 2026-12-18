@@ -170,10 +170,10 @@ Router 现在被 `requireNodeAction`（`router_node_admin.go:34-46`）挡在 run
 - 部署与 push 另行授权；本计划只到「提交 + 门禁全绿」。
 - 工作区是多会话共享的：只认 `git commit -- <pathspec>`。
 
-## 待裁决
+## 已裁决（2026-12-18，用户「按建议」）
 
-1. Task 2 的「运行期改状态」要不要允许把节点从 running 直接改回 queued（等于强制重排）？
-   我建议只允许纠正投影，不允许伪造执行事实。
-2. Task 8 的迁移脚本是否要在迁移前自动备份 DB？我建议要，备份路径写持久盘不放 /tmp。
-3. `agent=auto` 解引用失败时的行为：显式报错，还是回落到该 agent 的默认？
-   我建议显式报错（fail closed），与本轮 `9b1df7d9` 的教训一致。
+1. **Task 2 只允许纠正投影，不允许伪造执行事实**：运行期状态工具不得把节点从
+   running 改成别的执行状态。要重排只能走 cancel / retry / restore。
+2. **Task 8 迁移前自动备份 DB**，备份写持久盘，不放 `/tmp`、`/var/tmp`。
+3. **`agent=auto` 解引用失败显式报错**（fail closed），不静默回落默认 agent ——
+   与 `9b1df7d9` 的教训一致。
