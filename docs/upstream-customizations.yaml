@@ -25013,7 +25013,7 @@ groups:
     why: "这些路径各自承担不同职责，但写入入口、幂等键和恢复边界尚未用一张矩阵核对。若直接重建一套 command/job/scheduler，会再增加控制路径；若合并职责而不保留 unknown、副作用证据、并行节点和人工授权语义，则会产生重复执行或越权。"
     boundary: "先完成只读取证与写入图，再按被证实的重复副作用修复现有账本、driver、recovery、completion 与 finish 路径。保留合法节点并行；不新增协调器/CompletionJob/FinishJob，除非证据证明现有持久状态无法表达需求。未知副作用不自动重放；审批、human_gate、question 授权语义分别保留；不部署、不迁移真实实例数据库、不重启服务。"
     files:
-      - docs/plans/2026-12-18-router-workflow-lifecycle-convergence.md
+      - docs/archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md
       - docs/architecture.md
       - docs/multi-node-control-plane.md
       - server/internal/kanban/router_coordinate.go

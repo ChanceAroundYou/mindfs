@@ -2,7 +2,7 @@
 
 > Scope IDs: G-WTO（claimed 2026-12-18T10:09Z）
 
-> 状态：Active
+> 状态：Completed（2026-12-18，本地提交，未 push / 未部署）
 
 ## 目标
 

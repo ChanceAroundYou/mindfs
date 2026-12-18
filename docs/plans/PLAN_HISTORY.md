@@ -9,7 +9,11 @@
 
 ## 2026-12-18 看板节点状态、执行档与 Router 会话契约（Scope: G-WTN）
 
-- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) — Task 1–9 的 NodeRun 状态派生、运行期投影纠正、队列留言撤回、参数枚举校验、`agent=auto`、harness 收敛与 Router 工具面已提交；workflow_node_runs.harness 迁移代码在 `6b9cb9ee` cherry-pick 到 main。真实实例数据库尚未执行该迁移，部署另行授权。Router retry/answer/send 的显式 session new/continue、冻结执行器模型校验和会话删除全引用清理补充在 `83f68d9a`，目前仍在 `fix/router-session-authority`，尚未合入 main。后续生命周期核查由 Active 计划 [Router / Workflow 生命周期职责收敛](../plans/2026-12-18-router-workflow-lifecycle-convergence.md) 承接。
+- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) — Task 1–9 的 NodeRun 状态派生、运行期投影纠正、队列留言撤回、参数枚举校验、`agent=auto`、harness 收敛与 Router 工具面已提交；workflow_node_runs.harness 迁移代码在 `6b9cb9ee` cherry-pick 到 main。真实实例数据库尚未执行该迁移，部署另行授权。Router retry/answer/send 的显式 session new/continue、冻结执行器模型校验和会话删除全引用清理补充在 `83f68d9a`，目前仍在 `fix/router-session-authority`，尚未合入 main。后续生命周期核查由 [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) 承接，已于 2026-12-18 完成（本地提交，未 push / 未部署）。
+
+## 2026-12-18 Router / Workflow 生命周期职责收敛（Scope: G-WTO）
+
+- [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) — 完成 Router 自主管理权限表、事件目标绑定、审批 `decision_id` 去重；补齐 `session.maintenance.purge_empty`/`rescue`/`restore` 与 `task.worktree.teardown` 的审批执行器、Router 审批本机节点绑定和 `router_session_maintenance` 校验；只读回放 #47/#56/#59/#134/#135 并记录写入边界。`go test ./server/internal/kanban ./server/internal/agentgw ./server/internal/api ./internal/dispatch -count=1`、`make check-upstream`、`go run ./scripts/scope-id check` 全部通过。仅本地提交，未 push / 未部署 / 未迁移真实实例数据库。
 
 ## Active 条目执行记录（非状态来源）
 
