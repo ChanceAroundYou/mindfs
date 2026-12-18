@@ -154,7 +154,11 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	// 全局 running>0 一律拒等于让 Router 只能等全部停稳才能回话，回不去。
 	// 目标节点自己在 running 时上面那条 case 已经把它排除出候选了，不会答复到
 	// 一个正在跑的节点上。
-	if gate {
+	// 审批那道否决只拦「拿普通留言当批准」，所以只在**没点名**时生效：候选集上面
+	// 只收 Agent 节点，点名的目标永远不可能是门禁，此时全局 gate 只会因为**另一条
+	// lane** 有待批的门禁，把一个点名等答复的 Agent 节点一起挡掉。目标本身是门禁
+	// 的情形由 apply 层按目标判（workflow_node_answer.go），这里不需要重复。
+	if gate && nodeID == "" {
 		return answerTarget{}, fmt.Errorf("无法答复：当前工作流正在等待你审批，普通留言不能替代批准/驳回")
 	}
 	if len(latest) == 0 {
