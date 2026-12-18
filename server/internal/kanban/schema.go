@@ -393,7 +393,7 @@ CREATE INDEX IF NOT EXISTS idx_workflow_runs_task_created ON workflow_runs(task_
 CREATE TABLE IF NOT EXISTS workflow_node_runs (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, loop_path TEXT NOT NULL DEFAULT '',
  iteration INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 1,
- agent TEXT NOT NULL DEFAULT '', harness TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+ agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
  capability_basis TEXT NOT NULL DEFAULT '',
  session_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}',
  output_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT '', finished_at TEXT NOT NULL DEFAULT '',

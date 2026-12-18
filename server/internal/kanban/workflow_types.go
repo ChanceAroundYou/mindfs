@@ -267,7 +267,6 @@ type NodeRun struct {
 	Iteration int    `json:"iteration,omitempty"`
 	Attempt   int    `json:"attempt"`
 	Agent     string `json:"agent,omitempty"`
-	Harness   string `json:"harness,omitempty"`
 	Model     string `json:"model,omitempty"`
 	// CapabilityBasis 是 claim 时冻结的 Connector 选择依据（JSON，见
 	// workflow_node_capability.go）。非空表示这一行已经做过能力解析：重试/恢复

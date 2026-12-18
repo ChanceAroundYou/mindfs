@@ -69,8 +69,8 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Workf
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,harness,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Harness, n.Model, n.SessionKey, n.Status, input, output,
+		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
+		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
 		n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), n.PrevAttemptID, stamp, stamp)
 	if err != nil {
 		return NodeRun{}, false, err

@@ -241,7 +241,7 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	}
 	if err := store.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute", Attempt: 1,
-		Agent: "claude", Harness: "claude", Model: "sonnet", Status: NodeRunSuccess,
+		Agent: "claude", Model: "sonnet", Status: NodeRunSuccess,
 		WorktreeBranch: "feature/login",
 	}); err != nil {
 		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
@@ -314,7 +314,7 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 		t.Fatalf("meta parameters = %+v, want 4", meta.Parameters)
 	}
 	if len(meta.SourceNodes) != 1 || meta.SourceNodes[0].Agent != "claude" ||
-		meta.SourceNodes[0].Harness != "claude" || meta.SourceNodes[0].Model != "sonnet" {
+		meta.SourceNodes[0].Model != "sonnet" {
 		t.Fatalf("source nodes lost execution combination: %+v", meta.SourceNodes)
 	}
 	if !hasParamValue(meta.SourceArtifactRefs, "session:sess-param") ||

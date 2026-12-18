@@ -143,7 +143,6 @@ func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeR
 	ev.ExecutionSegment = ev.NodeID
 	ev.Attempt = node.Attempt
 	ev.Agent = strings.TrimSpace(node.Agent)
-	ev.Harness = strings.TrimSpace(node.Harness)
 	ev.Model = strings.TrimSpace(node.Model)
 	parts := []string{string(kind)}
 	if ev.NodeID != "" {

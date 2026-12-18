@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -179,6 +180,39 @@ func MigrateTaskSchema(db *sql.DB) error {
 	return store.migrateSchema()
 }
 
+// dropWorkflowNodeRunHarness 删掉 workflow_node_runs.harness 列（G-WTN）。
+// 删列不可逆，历史 run 行的 harness 值按裁决永久丢弃，所以动手前先在库旁边
+// 留一份 VACUUM INTO 快照（持久盘，跟库同目录），再 DROP COLUMN。新库没有这一
+// 列，直接跳过。
+func (s *TaskStore) dropWorkflowNodeRunHarness() error {
+	var n int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info('workflow_node_runs') WHERE name = 'harness'`,
+	).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	path, err := taskDBPath(s.root)
+	if err != nil {
+		return err
+	}
+	backup := path + ".pre-harness-drop"
+	if err := os.Remove(backup); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := s.db.Exec(`VACUUM INTO ?`, backup); err != nil {
+		return fmt.Errorf("backup before dropping workflow_node_runs.harness: %w", err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs DROP COLUMN harness`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "no such column") {
+		return err
+	}
+	log.Printf("[kanban] workflow_node_runs.harness column dropped; backup at %s", backup)
+	return nil
+}
+
 func (s *TaskStore) migrateSchema() error {
 	if err := ensureSchemaMigrations(s.db); err != nil {
 		return err
@@ -194,6 +228,10 @@ func (s *TaskStore) migrateSchema() error {
 	// 已随死代码删除（2026-12-17）。存量库里的这三张表留着不动，新库不再建。
 	// workflow_node_parks 仍建表：它的读写方只剩 GetNodePark/MarkNodeParkAnswered。
 	if _, err := s.db.Exec(schemaWorkflowNodeParksDDL); err != nil {
+		return err
+	}
+	// G-WTN: workflow_node_runs.harness 退役 —— 它和 agent 永远指同一个值。
+	if err := s.dropWorkflowNodeRunHarness(); err != nil {
 		return err
 	}
 	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics

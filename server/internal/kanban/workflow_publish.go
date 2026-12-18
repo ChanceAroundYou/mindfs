@@ -56,7 +56,6 @@ type WorkflowPublishSourceNode struct {
 	NodeID  string `json:"node_id"`
 	Attempt int    `json:"attempt"`
 	Agent   string `json:"agent,omitempty"`
-	Harness string `json:"harness,omitempty"`
 	Model   string `json:"model,omitempty"`
 }
 

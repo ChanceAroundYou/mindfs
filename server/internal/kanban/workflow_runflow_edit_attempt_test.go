@@ -56,7 +56,7 @@ func TestEditRunflowFailedNodeReschedulesWithNewAttempt(t *testing.T) {
 	ctx := context.Background()
 	failed := NodeRun{
 		ID: "nr-f1", RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunFail, SessionKey: "sess-fail", Harness: "claude", Model: "sonnet",
+		Status: NodeRunFail, SessionKey: "sess-fail", Model: "sonnet",
 	}
 	must(t, store.UpsertWorkflowNodeRun(ctx, failed), "UpsertWorkflowNodeRun")
 	run.NodeStates["build"] = NodeRunFail
@@ -107,7 +107,7 @@ func TestEditRunflowRunningNodeRejectedUntilStopped(t *testing.T) {
 	ctx := context.Background()
 	running := NodeRun{
 		ID: "nr-r1", RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunRunning, SessionKey: "sess-run", Harness: "claude", Model: "sonnet",
+		Status: NodeRunRunning, SessionKey: "sess-run", Model: "sonnet",
 	}
 	must(t, store.UpsertWorkflowNodeRun(ctx, running), "UpsertWorkflowNodeRun")
 	run.NodeStates["build"] = NodeRunRunning
@@ -137,7 +137,7 @@ func TestEditRunflowCompletedNodeImmutable(t *testing.T) {
 	ctx := context.Background()
 	done := NodeRun{
 		ID: "nr-ok", RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunSuccess, SessionKey: "sess-ok", Harness: "claude", Model: "sonnet",
+		Status: NodeRunSuccess, SessionKey: "sess-ok", Model: "sonnet",
 	}
 	must(t, store.UpsertWorkflowNodeRun(ctx, done), "UpsertWorkflowNodeRun")
 	run.NodeStates["build"] = NodeRunSuccess
@@ -155,7 +155,7 @@ func TestEditRunflowCancelledNodeKeepsSessionHistory(t *testing.T) {
 	ctx := context.Background()
 	cancelled := NodeRun{
 		ID: "nr-c1", RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunCancelled, SessionKey: "sess-c", Harness: "claude", Model: "sonnet",
+		Status: NodeRunCancelled, SessionKey: "sess-c", Model: "sonnet",
 	}
 	must(t, store.UpsertWorkflowNodeRun(ctx, cancelled), "UpsertWorkflowNodeRun")
 	run.NodeStates["build"] = NodeRunCancelled
@@ -178,7 +178,7 @@ func TestFreshRunflowRequiresEndedPreviousAndInheritsNothing(t *testing.T) {
 	ctx := context.Background()
 	must(t, store.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "nr-old", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunSuccess,
-		SessionKey: "sess-old", Harness: "claude", Model: "sonnet",
+		SessionKey: "sess-old", Model: "sonnet",
 	}), "UpsertWorkflowNodeRun(old)")
 
 	second := &WorkflowRun{
@@ -213,7 +213,7 @@ func TestEditRunflowUnknownNodeReconciles(t *testing.T) {
 	ctx := context.Background()
 	unknown := NodeRun{
 		ID: "nr-u1", RunID: run.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-u", Harness: "claude", Model: "sonnet",
+		Status: NodeRunUnknown, SessionKey: "sess-u", Model: "sonnet",
 	}
 	must(t, store.UpsertWorkflowNodeRun(ctx, unknown), "UpsertWorkflowNodeRun")
 	run.NodeStates["build"] = NodeRunUnknown

@@ -50,7 +50,7 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 						if row.LoopPath != "" {
 							continue
 						}
-						candidate := WorkflowPublishSourceNode{NodeID: row.NodeID, Attempt: row.Attempt, Agent: row.Agent, Harness: row.Harness, Model: row.Model}
+						candidate := WorkflowPublishSourceNode{NodeID: row.NodeID, Attempt: row.Attempt, Agent: row.Agent, Model: row.Model}
 						if old, ok := latest[row.NodeID]; !ok || candidate.Attempt > old.Attempt {
 							latest[row.NodeID] = candidate
 						}

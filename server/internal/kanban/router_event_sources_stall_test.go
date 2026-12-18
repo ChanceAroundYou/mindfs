@@ -116,7 +116,7 @@ func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
 		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-agent", Agent: "implementer",
-		Harness: "claude", Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
+		Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
 	f.svc.SetSessionRunningProbe(func(string) bool { return false })
 	f.scan(t, base)
 	res := f.scan(t, base.Add(31*time.Second))
@@ -132,7 +132,7 @@ func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 	if ev.EventSchema != "router.event/v1" || ev.Category != "lifecycle" || ev.Subtype != string(RouterEventRunStalled) {
 		t.Fatalf("event envelope = %q/%q/%q", ev.EventSchema, ev.Category, ev.Subtype)
 	}
-	if ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" || ev.Agent != "implementer" || ev.Harness != "claude" || ev.Model != "sonnet" {
+	if ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" || ev.Agent != "implementer" || ev.Model != "sonnet" {
 		t.Fatalf("node envelope = %#v", ev)
 	}
 	if !strings.Contains(ev.Summary, "run_stalled") || !strings.Contains(ev.Summary, "agent-1") {
@@ -150,10 +150,10 @@ func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 		t.Fatalf("projection = %#v, want one segment and turn", projection)
 	}
 	segment, turn := projection.Segments[0], projection.Turns[0]
-	if segment.ID != "agent-1" || segment.NodeID != "agent-1" || segment.Agent != "implementer" || segment.Harness != "claude" || segment.Model != "sonnet" {
+	if segment.ID != "agent-1" || segment.NodeID != "agent-1" || segment.Agent != "implementer" || segment.Model != "sonnet" {
 		t.Fatalf("segment = %#v, want node metadata", segment)
 	}
-	if turn.ExecutionSegment != "agent-1" || turn.Harness != "claude" || turn.Model != "sonnet" {
+	if turn.ExecutionSegment != "agent-1" || turn.Model != "sonnet" {
 		t.Fatalf("turn = %#v, want node execution metadata", turn)
 	}
 	if len(segment.TurnIDs) != 1 || segment.TurnIDs[0] != turn.ID {
@@ -168,10 +168,10 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
 	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunFail, Agent: "implementer", Harness: "claude", Model: "sonnet"})
+		Attempt: 1, Status: NodeRunFail, Agent: "implementer", Model: "sonnet"})
 	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
 		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: NodeRunFail, SessionKey: "sess-retry",
-		Agent: "implementer", Harness: "codex", Model: "opus"})
+		Agent: "implementer", Model: "opus"})
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventRunFailed {
@@ -185,7 +185,7 @@ func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 	if ev.Subtype != string(RouterEventRunFailed) || ev.NodeID != "agent-1" || ev.ExecutionSegment != "agent-1" {
 		t.Fatalf("failure envelope = %#v", ev)
 	}
-	if ev.Harness != "codex" || ev.Model != "opus" || ev.ArtifactRef != "session:sess-retry" {
+	if ev.Model != "opus" || ev.ArtifactRef != "session:sess-retry" {
 		t.Fatalf("latest attempt metadata = %#v, want attempt 2", ev)
 	}
 

@@ -436,8 +436,8 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 			created = nr.StartedAt
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workflow_node_runs (id, run_id, node_id, loop_path, iteration, attempt, agent, harness, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
-			 VALUES (?, ?, ?, '', 0, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?)
+			`INSERT INTO workflow_node_runs (id, run_id, node_id, loop_path, iteration, attempt, agent, model, session_key, status, input_json, output_json, started_at, finished_at, prev_attempt_id, worktree_id, worktree_path, worktree_branch, created_at, updated_at)
+			 VALUES (?, ?, ?, '', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET status=excluded.status, session_key=excluded.session_key, input_json=excluded.input_json, output_json=excluded.output_json, started_at=excluded.started_at, finished_at=excluded.finished_at, updated_at=excluded.updated_at`,
 			nr.ID, nr.RunID, nr.NodeID, nr.Attempt, nr.Agent, nr.Model, nr.SessionKey, nr.Status, string(input), string(output), started, finished,
 			created.UTC().Format(time.RFC3339Nano), run.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {

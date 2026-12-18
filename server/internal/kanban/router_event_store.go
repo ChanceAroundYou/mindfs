@@ -267,7 +267,7 @@ func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Workfl
 			RootID: rootID, TaskID: run.TaskID, RunID: run.ID, Kind: RouterEventGateWaiting,
 			InstanceKey: instanceKey, TurnID: routerEventTurnID(run.ID, RouterEventGateWaiting, instanceKey),
 			Attempt: nodeRun.Attempt, EventSchema: "router.v1", Category: "gate", Subtype: "waiting",
-			NodeID: nodeRun.NodeID, Agent: nodeRun.Agent, Harness: nodeRun.Harness, Model: nodeRun.Model,
+			NodeID: nodeRun.NodeID, Agent: nodeRun.Agent, Model: nodeRun.Model,
 			Summary: "Human gate waiting", PayloadJSON: gateWaitingPayload(nodeRun),
 			StepID: stepID, StepKind: RouterStepKindGate, StepSeq: nodeRun.Attempt, CreatedAt: waitingAt,
 		})

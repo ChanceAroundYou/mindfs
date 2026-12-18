@@ -76,7 +76,7 @@ func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if retried.Model != "opus" {
 		t.Fatalf("retry model = %q, want opus from the current Run graph", retried.Model)
 	}
-	if retried.Agent != failed.Agent || retried.Harness != failed.Harness || retried.CapabilityBasis != failed.CapabilityBasis {
+	if retried.Agent != failed.Agent || retried.CapabilityBasis != failed.CapabilityBasis {
 		t.Fatalf("retry connector/basis = %#v, want frozen %#v", retried, failed)
 	}
 	if retried.PrevAttemptID != failed.ID {
@@ -114,7 +114,7 @@ func TestAnsweredNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if answered.Model != "haiku" {
 		t.Fatalf("answered model = %q, want haiku from the current Run graph", answered.Model)
 	}
-	if answered.Agent != failed.Agent || answered.Harness != failed.Harness || answered.CapabilityBasis != failed.CapabilityBasis {
+	if answered.Agent != failed.Agent || answered.CapabilityBasis != failed.CapabilityBasis {
 		t.Fatalf("answered connector/basis = %#v, want frozen %#v", answered, failed)
 	}
 	if answered.SessionKey != failed.SessionKey {
@@ -185,7 +185,7 @@ func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if answered.Model != "haiku" {
 		t.Fatalf("answered model = %q, want haiku from the current Run graph", answered.Model)
 	}
-	if answered.Agent != waiting.Agent || answered.Harness != waiting.Harness || answered.CapabilityBasis != waiting.CapabilityBasis {
+	if answered.Agent != waiting.Agent || answered.CapabilityBasis != waiting.CapabilityBasis {
 		t.Fatalf("answered connector/basis = %#v, want frozen %#v", answered, waiting)
 	}
 	if answered.SessionKey != waiting.SessionKey {
