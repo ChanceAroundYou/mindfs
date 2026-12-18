@@ -96,6 +96,20 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - `session_maintenance` 与 `finish_worktree` 的不可逆分支走审批交接。Router 不直接执行这些动作；目前只有 `session.delete` 具备批准执行器，其他受保护动作在缺少执行器时明确拒绝。
 - 审批账本以 `decision_id` 去重，重复应用同一 Router 决策不会生成第二张待批准卡。
 
+### 本轮只读回放与写入边界结论
+
+- 任务运行在任务所属节点的数据面 SQLite，Router 与审批账本在同一账户下各自持久化；跨节点动作没有共享事务，必须由审批记录固化目标节点、任务、root 和参数后由唯一执行器调用现有 HTTP 入口。
+- 任务、Run、NodeRun 分别由 `tasks`、`workflow_runs`、`workflow_node_runs` 表达；`node_states_json`、任务卡和 Router brief 是派生投影，不能反向覆盖 NodeRun 事实。
+- `workflowDrive` 的 per-task single-flight 与 `router_events` 的持久 claim 互补；`finish_worktree` 由 `taskFinish` 与 FinishPlan 幂等状态机保护，completion verifier 只结算已完成证据。
+- 本机只读回放确认 #47、#56、#59 的旧 Run/NodeRun 结果和会话键仍在，历史记录不需要迁移；#134、#135 没有留下额外的旧 schema 行。历史 `agent required` 只作为分类样本，不能从文本反推长期故障。
+
+### 本轮补齐的审批执行闭环
+
+- 受保护动作统一映射为明确的审批种类：`session.maintenance.purge_empty`、`session.maintenance.rescue`、`session.maintenance.restore`、`task.worktree.teardown`。
+- 审批账本执行器补齐以上四个分支，分别调用会话维护与 worktree finish 的现有 HTTP 入口；同一张审批卡通过进程内领取去重，不能并发执行两次。
+- Router 创建审批卡时写入本机执行节点，并保留任务、root、动作参数；批准后由审批账本唯一执行器按记录转发，Router 不直接执行。
+- `router_session_maintenance` 的工具校验与 schema 对齐，完整接受 `rescue`、`restore`、`purge_empty` 及其确认要求。
+
 ### Stage 3 — 去除已证明无用的旧路径
 
 - 每个删除项需有引用扫描、运行路径证据、旧数据兼容说明和独立测试。

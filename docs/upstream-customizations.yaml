@@ -25048,3 +25048,6 @@ groups:
       - 'server/internal/kanban/router_action_authority.go:func RouterActionNeedsApproval(action RouterAction) bool {'
       - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('
       - 'server/internal/agentgw/approvals_store.go:func migrateApprovalDecisionID(db *sql.DB) error {'
+      - 'server/internal/agentgw/approvals_exec.go:case "session.maintenance.purge_empty", "session.maintenance.rescue", "session.maintenance.restore":'
+      - 'server/internal/kanban/router_action_authority.go:case "purge_empty":'
+      - 'server/internal/kanban/router_types.go:LocalNodeID, LocalNodeName string'
