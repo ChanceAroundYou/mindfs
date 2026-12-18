@@ -23,6 +23,22 @@ import (
 // 不跨设备复用），且命中的 task_id 必属其会话所在 root 的任务，裸查不串 root；
 // 若未来 session key 命名改成可碰撞的形式，这三条要一起补 root 条件。
 func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (string, error) {
+	return s.taskIDForSession(ctx, sessionKey, false)
+}
+
+// TaskIDForFinishResume 与 TaskIDForSession 同一套绑定，但**多认 Router 的任务
+// 范围会话**，排在最后（执行侧优先）。
+//
+// 只有收尾续跑需要它：TaskRelatedSessionKeys 把 router_sessions 也算进「属于这个
+// 任务的会话」，主会话被删、执行侧绑定被清空之后任务只剩 Router 会话这一条链接，
+// 回合结算靠反查任务去补做被 finish_teardown_failed 挡住的收尾。其他调用方要的
+// 是「这个会话在替任务执行」，Router 会话是调度者，不能算进去（理由见
+// TaskRuntimeSessionKeys 的注释），所以 widen 只开在这一处。
+func (s *TaskStore) TaskIDForFinishResume(ctx context.Context, sessionKey string) (string, error) {
+	return s.taskIDForSession(ctx, sessionKey, true)
+}
+
+func (s *TaskStore) taskIDForSession(ctx context.Context, sessionKey string, includeRouter bool) (string, error) {
 	if s == nil {
 		return "", nil
 	}
@@ -44,12 +60,13 @@ func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (st
 			[]any{sessionKey}},
 		{`SELECT task_id FROM task_activities WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
 			[]any{sessionKey}},
-		// Router 会话排在最后：它是调度者不是执行者，反查到任务就够了，执行侧还有
-		// 绑定就以执行侧为准。漏掉它会让「主会话被删、执行侧绑定清空、只剩 Router
-		// 会话」的任务反查为空 —— 回合结算据此调的 ResumeBlockedWorktreeFinish 就
-		// 永远续不上被 finish_teardown_failed 挡住的收尾，用户只看到「任务已解绑」。
-		{`SELECT owner_id FROM router_sessions WHERE scope = ? AND session_key = ? ORDER BY updated_at DESC LIMIT 1`,
-			[]any{string(RouterScopeTask), sessionKey}},
+	}
+	if includeRouter {
+		// Router 会话排在最后：执行侧还有绑定就以执行侧为准。
+		lookups = append(lookups, lookup{
+			query: `SELECT owner_id FROM router_sessions WHERE scope = ? AND session_key = ? ORDER BY updated_at DESC LIMIT 1`,
+			args:  []any{string(RouterScopeTask), sessionKey},
+		})
 	}
 	for _, lk := range lookups {
 		var taskID string

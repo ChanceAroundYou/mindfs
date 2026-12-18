@@ -8,11 +8,15 @@ import (
 )
 
 // 会话引用的两个集合曾经不对称：TaskRelatedSessionKeys 把 router_sessions 算进
-// 「属于这个任务的会话」，而反查（TaskIDForSession）与删会话清值（ClearSessionRefs）
-// 都只覆盖四条执行侧绑定。后果是用户可见的：任务的主会话被删掉、执行侧绑定被清空
-// 之后，任务只剩 Router 会话这一条链接，而回合结算用它反查任务时查不到，
-// ResumeBlockedWorktreeFinish 直接 return —— 被 finish_teardown_failed 挡住的收尾
-// 永远续不上，用户只看到「任务已解绑」。
+// 「属于这个任务的会话」，而删会话清值（ClearSessionRefs）只覆盖四条执行侧绑定。
+// 后果是用户可见的：任务的主会话被删掉、执行侧绑定被清空之后，任务只剩 Router
+// 会话这一条链接，而回合结算用它反查任务时查不到，ResumeBlockedWorktreeFinish
+// 直接 return —— 被 finish_teardown_failed 挡住的收尾永远续不上，用户只看到
+// 「任务已解绑」。
+//
+// widen 只开在续跑那一处（TaskIDForFinishResume）：TaskIDForSession 的语义是
+// 「这个会话在替任务执行」，Router 会话是调度者，不能算进去（理由见
+// TaskRuntimeSessionKeys 的注释）。
 func seedRouterTaskSession(t *testing.T, store *TaskStore, taskID, sessionKey string) {
 	t.Helper()
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
@@ -36,39 +40,59 @@ func routerSessionKey(t *testing.T, store *TaskStore, taskID string) string {
 	return key
 }
 
-func TestTaskIDForSessionFindsTheTaskRouterSession(t *testing.T) {
+// 窄反查必须继续查不到 Router 会话：BeginOutOfBandSessionTurn 与 SettleSessionTurn
+// 把「反查到任务」当成「这个会话在替任务干活」，Router 会话算进去会让调度者自己的
+// 回合把任务翻成 running / 又排一次 Router 决策。
+func TestTaskIDForSessionDoesNotCountRouterSessions(t *testing.T) {
 	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "wf-lookup-router-task", "wf-lookup-router-run", workflowCommentTestGraph)
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-lookup-narrow-task", "wf-lookup-narrow-run", workflowCommentTestGraph)
 	seedRouterTaskSession(t, store, run.TaskID, "sess-router-only")
 
-	// 执行侧绑定一条都不剩：Run/节点/活动行都没会话，主会话也没绑。
-	for _, table := range []string{"workflow_runs", "workflow_node_runs", "task_activities"} {
-		if _, err := store.db.ExecContext(ctx, `DELETE FROM `+table); err != nil {
-			t.Fatalf("clear %s: %v", table, err)
-		}
-	}
 	got, err := store.TaskIDForSession(ctx, "sess-router-only")
 	if err != nil {
 		t.Fatalf("TaskIDForSession: %v", err)
 	}
+	if got != "" {
+		t.Fatalf("TaskIDForSession = %q, want empty（Router 会话是调度者，不是执行会话）", got)
+	}
+
+	// 同一个 key 上续跑那一处要能反查到任务。
+	got, err = store.TaskIDForFinishResume(ctx, "sess-router-only")
+	if err != nil {
+		t.Fatalf("TaskIDForFinishResume: %v", err)
+	}
 	if got != run.TaskID {
-		t.Fatalf("TaskIDForSession = %q, want %s（Router 会话是任务绑定的会话之一）", got, run.TaskID)
+		t.Fatalf("TaskIDForFinishResume = %q, want %s", got, run.TaskID)
 	}
 }
 
-func TestTaskIDForSessionPrefersExecutionSessionsOverRouter(t *testing.T) {
+// 执行侧绑定优先于 Router 绑定：同一个会话 key 在两个任务上各有一条绑定时，
+// 续跑必须认执行侧那一条。两条绑定落在同一个任务上时这个断言是空的（怎么排都
+// 过），所以这里用两个任务。
+func TestTaskIDForFinishResumePrefersExecutionBindingOverRouter(t *testing.T) {
 	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "wf-lookup-priority-task", "wf-lookup-priority-run", workflowCommentTestGraph)
+	store, _, run, _ := newWorkflowCommentFixture(t, "wf-lookup-exec-task", "wf-lookup-exec-run", workflowCommentTestGraph)
+	// Router 侧：本任务只绑了会话，没有执行侧绑定。
 	seedRouterTaskSession(t, store, run.TaskID, "sess-shared")
-	if err := store.EnsureTaskMainSession(ctx, run.TaskID, "sess-shared"); err != nil {
-		t.Fatalf("SetTaskMainSession: %v", err)
+	// 执行侧：另一个任务把同一个 key 当活动会话。
+	other := "task-execution-owner"
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := store.CreateTask(ctx, Task{ID: other, RootID: store.root.ID, Status: StatusPending},
+		TaskEvent{ID: other + "-event", TaskID: other, Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
 	}
-	got, err := store.TaskIDForSession(ctx, "sess-shared")
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`,
+		"act-shared", other, "sess-shared", stamp); err != nil {
+		t.Fatalf("seed activity: %v", err)
+	}
+
+	got, err := store.TaskIDForFinishResume(ctx, "sess-shared")
 	if err != nil {
-		t.Fatalf("TaskIDForSession: %v", err)
+		t.Fatalf("TaskIDForFinishResume: %v", err)
 	}
-	if got != run.TaskID {
-		t.Fatalf("TaskIDForSession = %q, want %s", got, run.TaskID)
+	if got != other {
+		t.Fatalf("TaskIDForFinishResume = %q, want the execution-side owner %q（Router 绑定排在最后）", got, other)
 	}
 }
 
