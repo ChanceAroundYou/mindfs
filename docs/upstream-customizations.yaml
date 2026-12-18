@@ -24908,3 +24908,17 @@ groups:
       - 'server/internal/kanban/router_tools_specs.go:withRouterToolMetadata'
       - 'server/internal/kanban/router_canonical_surface_test.go:TestRouterCanonicalSurface'
       - 'server/internal/api/router_canonical_surface_test.go:TestRouterInvalidToolDiagnosis'
+
+  # ── 节点状态真相源统一与执行档收敛 ────────────────────────────────
+  - id: G-WTN
+    title: "NodeStates 让位给 NodeRun、执行档去 harness 并枚举化"
+    kind: feature
+    symptom: "在飞节点在 UI 与 Router brief 里显示成 pending（node_states_json 只在 Run 级转换时写，attempt 不更新），Router 据此给出错误的可用动作；harness 三个 dispatch 键指向同一 runner、86% 的行是空的，却与 agent 并列成第二个必填空档；节点 agent/model/mode/effort 零枚举校验，坏值拖到执行期才炸。"
+    why: "读侧一旦把 node_states_json 当首选，就会盖掉 NodeRun 事实——cancelled 毒化投影与 pending-vs-running 漂移是同一根因的两面，写入侧补丁只能覆盖无 run 行的节点。harness 是退化概念（工作流执行从不传它给 agent pool），留着会持续制造「两个字段该填同一个值」的误填。枚举与编辑期校验把失败从执行期前移到授权期，这是 agent required 一类故障的唯一根治点。合上游时丢失会恢复陈旧投影优先、双 Connector 字段与无校验的节点参数。"
+    boundary: "只允许纠正投影，不允许伪造执行事实：运行期状态工具不得把节点从 running 改成别的执行状态。agent=auto 解引用失败必须 fail closed，不静默回落默认 agent。删 workflow_node_runs.harness 列是不可逆动作，执行前单独取得用户确认。"
+    files:
+      - docs/plans/2026-12-18-kanban-node-state-and-exec-profile.md
+    tests:
+      - server/internal/kanban/workflow_node_agent_default_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
