@@ -24922,8 +24922,12 @@ groups:
     tests:
       - server/internal/kanban/workflow_node_agent_default_test.go
       - server/internal/kanban/router_brief_nodes_state_precedence_test.go
+      - server/internal/kanban/workflow_node_answer_projection_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, row.status)'
+      - 'server/internal/kanban/workflow_node_answer.go:latestNodeRunOf(runs, nr.NodeID)'
+      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
+      - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {'
       - 'web/src/components/task/runGraphModel.ts:const status = latestNodeRun(nodeRuns, nodeID)?.status;'

@@ -124,9 +124,12 @@ func (e *routerToolEnv) waitingStop() string {
 	if err != nil || run == nil {
 		return ""
 	}
+	// 与卡片同口径：行优先、投影兜底，否则提示会指着上一轮的等待说话。
+	nodeRuns, _ := e.store.ListWorkflowNodeRuns(context.Background(), run.ID)
+	latest := latestNodeRunStatus(nodeRuns)
 	blockedAgent := false
 	for _, node := range run.Graph.Nodes {
-		if run.NodeStates[node.ID] != NodeRunWaitingUser {
+		if effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]) != NodeRunWaitingUser {
 			continue
 		}
 		switch node.Kind {

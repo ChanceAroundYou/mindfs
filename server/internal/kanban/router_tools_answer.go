@@ -102,19 +102,31 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 			continue
 		case nr.Status != NodeRunWaitingUser:
 			continue
-		// 历史行会永久停在 waiting_user；只有 Run 投影仍是 waiting_user 的节点
-		// 才真的在等人（否则答复过的节点会被反复当成候选）。
-		case run.NodeStates[nr.NodeID] != NodeRunWaitingUser:
+		// 投影只当否决票：被新留言取代的 Run 冻成 cancelled 而不动行，行仍停在
+		// waiting_user，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新尝试
+		// 判定 —— 投影会落后一行（#59），不能拿它当候选资格。
+		case run.NodeStates[nr.NodeID] == NodeRunCancelled:
 			continue
 		case node.Kind == NodeKindHumanGate:
 			gate = true
 		case node.Kind == NodeKindAgent && nr.LoopPath == "":
 			if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
-				if !ok {
-					order = append(order, nr.NodeID)
-				}
 				latest[nr.NodeID] = nr
 			}
+		}
+	}
+	// 候选还要过「这个节点的最新一次尝试确实在等人」：答复与重试都建 attempt+1，
+	// 历史 waiting_user 行不再代表现在，而同节点的 running 尝试也不该被答复。
+	for nodeID := range latest {
+		if current, ok := latestNodeRunOf(runs, nodeID); ok && current.Status != NodeRunWaitingUser {
+			delete(latest, nodeID)
+		}
+	}
+	// order 按图顺序重排：候选集在上面的过滤里会变，边折叠边记会留下已被剔除的节点。
+	order = order[:0]
+	for _, node := range run.Graph.Nodes {
+		if _, ok := latest[node.ID]; ok {
+			order = append(order, node.ID)
 		}
 	}
 	// 别的 lane 在跑不再挡答复：三条并行 lane 里「一条在跑、两条等答复」是常态，

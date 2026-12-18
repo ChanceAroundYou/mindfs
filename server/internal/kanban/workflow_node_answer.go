@@ -124,7 +124,7 @@ func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run
 		if err != nil {
 			return NodeRun{}, err
 		}
-		if err := answerableNodeRun(run, original); err == nil {
+		if err := answerableNodeRun(run, original, runs); err == nil {
 			// 陈旧 ID 也是合法目标：该节点投影仍是 waiting_user 时，答复应当
 			// 落在它当前的尝试上，而不是被拒绝或被当成重放（#152）。
 			if current, ok := waiting[original.NodeID]; ok && current.Attempt > original.Attempt {
@@ -137,7 +137,7 @@ func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run
 		if current, ok := waiting[original.NodeID]; ok {
 			return current, nil
 		}
-		return NodeRun{}, answerableNodeRun(run, original)
+		return NodeRun{}, answerableNodeRun(run, original, runs)
 	}
 	switch len(waiting) {
 	case 0:
@@ -158,7 +158,7 @@ func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run
 func latestAnswerableByNode(run *WorkflowRun, runs []NodeRun) map[string]NodeRun {
 	latest := make(map[string]NodeRun)
 	for _, nr := range runs {
-		if answerableNodeRun(run, nr) != nil {
+		if answerableNodeRun(run, nr, runs) != nil {
 			continue
 		}
 		if prev, ok := latest[nr.NodeID]; !ok || nr.Attempt > prev.Attempt {
@@ -168,7 +168,7 @@ func latestAnswerableByNode(run *WorkflowRun, runs []NodeRun) map[string]NodeRun
 	return latest
 }
 
-func answerableNodeRun(run *WorkflowRun, nr NodeRun) error {
+func answerableNodeRun(run *WorkflowRun, nr NodeRun, runs []NodeRun) error {
 	if run == nil || nr.RunID != run.ID {
 		return fmt.Errorf("%w: node run does not belong to this run", ErrWorkflowNodeAnswerNotActionable)
 	}
@@ -178,10 +178,15 @@ func answerableNodeRun(run *WorkflowRun, nr NodeRun) error {
 	if nr.Status != NodeRunWaitingUser {
 		return fmt.Errorf("%w: node run %s is %s", ErrWorkflowNodeAnswerNotActionable, nr.ID, nr.Status)
 	}
-	// 历史行会永久停在 waiting_user（重试不改写原行）；Run 投影才是「现在停没停」
-	// 的真相。只认投影，否则答复过的节点会被反复当成还在等人回答。
-	if state := run.NodeStates[nr.NodeID]; state != NodeRunWaitingUser {
-		return fmt.Errorf("%w: node %s is %s in the run projection", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, state)
+	// 「现在停没停」看这个节点的最新一次尝试：答复与重试都建 attempt+1，所以历史
+	// waiting_user 行自动失效，不必依赖投影有没有跟上（投影会落后一行，#59）。
+	if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {
+		return fmt.Errorf("%w: node %s latest attempt is %s", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, latest.Status)
+	}
+	// 投影只剩否决票：被新留言取代的 Run 把投影冻成 cancelled 而不动行，只有它
+	// 能挡住旧 Run 复活（见 markWorkflowRunSuperseded）。
+	if state := strings.TrimSpace(run.NodeStates[nr.NodeID]); state == NodeRunCancelled {
+		return fmt.Errorf("%w: node %s belongs to a superseded run", ErrWorkflowNodeAnswerNotActionable, nr.NodeID)
 	}
 	node, ok := workflowNodeByID(run.Graph, nr.NodeID)
 	if !ok {

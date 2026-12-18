@@ -77,7 +77,8 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 		s.broadcastTask(ctx, store, current.ID)
 		return nil
 	}
-	if gate, ok := waitingHumanGate(run); ok {
+	nodeRuns, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if gate, ok := waitingHumanGate(run, nodeRuns); ok {
 		return fmt.Errorf("%w（%s）", ErrWorkflowWaitingApproval, gate)
 	}
 	s.stopWorkflowDriver(current.RootID, current.ID)
@@ -136,12 +137,18 @@ func (s *Service) cancelQueuedWorkflowNodeRuns(ctx context.Context, store *TaskS
 
 // waitingHumanGate reports the gate a run is waiting on. A comment must not be
 // treated as an approval (D4), and a new run must not silently abandon it.
-func waitingHumanGate(run *WorkflowRun) (string, bool) {
+// 行优先、投影兜底：投影落后一行时，等审批的闸门会被读成没人等，新留言就会把它
+// 冻结掉而不是提示用户去审批。
+func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {
 	if run == nil {
 		return "", false
 	}
+	latest := latestNodeRunStatus(nodeRuns)
 	for _, node := range run.Graph.Nodes {
-		if node.Kind != NodeKindHumanGate || run.NodeStates[node.ID] != NodeRunWaitingUser {
+		if node.Kind != NodeKindHumanGate {
+			continue
+		}
+		if effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]) != NodeRunWaitingUser {
 			continue
 		}
 		prompt := ""
