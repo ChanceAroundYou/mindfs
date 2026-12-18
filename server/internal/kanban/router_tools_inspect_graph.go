@@ -21,10 +21,9 @@ func (e *routerToolEnv) inspectRunGraph(ctx context.Context, nodeID, parentID st
 		return "", errors.New("no task store for this turn")
 	}
 	runID := ""
-	if e.brief.LatestRun != nil {
-		runID = strings.TrimSpace(e.brief.LatestRun.ID)
-	}
-	if runID == "" && e.brief.Event != nil {
+	if run := routerBriefActionRun(e.brief); run != nil {
+		runID = strings.TrimSpace(run.ID)
+	} else if e.brief.Event != nil {
 		runID = strings.TrimSpace(e.brief.Event.RunID)
 	}
 	if runID == "" {

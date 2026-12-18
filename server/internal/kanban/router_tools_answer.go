@@ -91,11 +91,12 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 // 历史行会永久停在 waiting_user，所以候选按节点折叠到**最新尝试**：绑定旧行
 // 会让服务把每条新答复都当成上一次的重放（#152，2026-12-06）。
 func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {
-	if e == nil || e.store == nil || e.brief == nil || e.brief.LatestRun == nil {
+	runBrief := routerBriefActionRun(e.brief)
+	if e == nil || e.store == nil || e.brief == nil || runBrief == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：当前没有进行中的工作流运行")
 	}
 	ctx := context.Background()
-	run, err := e.store.WorkflowRunByID(ctx, e.brief.LatestRun.ID)
+	run, err := e.store.WorkflowRunByID(ctx, runBrief.ID)
 	if err != nil || run == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取当前工作流运行失败")
 	}

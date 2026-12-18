@@ -180,6 +180,19 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 	}
 }
 
+// routerBriefActionRun returns the single Run a Router action may target in
+// this turn. User-message turns use the task's current Run; supervision events
+// use only the Run bound to that event, never whatever happens to be latest.
+func routerBriefActionRun(brief *SituationBrief) *RouterBriefRun {
+	if brief == nil {
+		return nil
+	}
+	if brief.Event != nil {
+		return brief.EventRun
+	}
+	return brief.LatestRun
+}
+
 // graphNodeModel 读节点当前的模型档（params.model）。空 = 跟随 harness 默认，
 // 卡片留空而不是编一个名字：Router 只能报告它真的知道的东西。
 func graphNodeModel(node WorkflowNode) string {

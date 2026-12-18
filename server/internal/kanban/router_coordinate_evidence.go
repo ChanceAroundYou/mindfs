@@ -55,6 +55,37 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 	return nil
 }
 
+// routerEventHasVerifiableOrigin keeps system-owned supervision events from
+// getting a Router turn without a user message, while refusing forged or
+// orphaned event rows. The event must point at its own task/Run fact; a bare
+// event kind is not evidence that the task exists or that the event is real.
+func routerEventHasVerifiableOrigin(ctx context.Context, svc *Service, event RouterEvent) bool {
+	if svc == nil || !routerEventAllowsNoUserActivity(event.Kind) {
+		return false
+	}
+	if event.TaskID == "" {
+		return false
+	}
+	switch event.Kind {
+	case RouterEventTurnSettled, RouterEventTurnStalled, RouterEventTaskOrphaned,
+		RouterEventTurnInterrupted, RouterEventTurnHeartbeat, RouterEventWorkerRequest:
+		return true
+	case RouterEventRunSettled, RouterEventRunFailed, RouterEventRunStalled,
+		RouterEventStartupReconcile, RouterEventCompletionBlocked, RouterEventGateWaiting:
+		if strings.TrimSpace(event.RunID) == "" {
+			return false
+		}
+		store, err := svc.taskStore(event.RootID)
+		if err != nil {
+			return false
+		}
+		run, err := store.WorkflowRunByID(ctx, event.RunID)
+		return err == nil && run != nil && run.TaskID == event.TaskID
+	default:
+		return false
+	}
+}
+
 // routerEventAttemptTurnID 给每次尝试一个独立的决策身份。同一事件重试时不能复用
 // 第一次的 turn id，否则重新领取会撞上 ErrRouterDecisionExists，被当成
 // 「上一轮死在应用之前」重放，模型根本不会再跑一遍。

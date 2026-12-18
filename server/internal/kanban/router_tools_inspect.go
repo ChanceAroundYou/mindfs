@@ -114,12 +114,14 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 	case e.brief == nil:
 		return "", errors.New("no situation brief for this turn")
 	case e.brief.Event != nil:
+		target = routerBriefActionRun(e.brief)
 		targetRunID = strings.TrimSpace(e.brief.Event.RunID)
 		if targetRunID == "" {
 			return "", errors.New("runtime event has no run id")
 		}
 	case e.brief.LatestRun != nil:
-		targetRunID, target = e.brief.LatestRun.ID, e.brief.LatestRun
+		target = routerBriefActionRun(e.brief)
+		targetRunID = target.ID
 	default:
 		return "", errors.New("no workflow run for this task")
 	}

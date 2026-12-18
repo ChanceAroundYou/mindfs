@@ -91,12 +91,13 @@ func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error 
 // waitingStop 判断「没有活动节点」时是不是停在某个需要用户处理的节点上。
 // gate 优先：HumanGate 的专用动作是审批，哪怕旁边还停着一个 blocked 节点。
 func (e *routerToolEnv) waitingStop() string {
-	if e == nil || e.brief == nil || e.brief.LatestRun == nil {
+	runBrief := routerBriefActionRun(e.brief)
+	if e == nil || e.brief == nil || runBrief == nil {
 		return ""
 	}
 	// 卡片已经是「每个节点最新一次尝试」的事实，比 Run 投影新；投影会停在
 	// 上一轮的 waiting_user 上，正好是这条错误提示要避免的误判。
-	if cards := e.brief.LatestRun.Nodes; len(cards) > 0 {
+	if cards := runBrief.Nodes; len(cards) > 0 {
 		blockedAgent := false
 		for _, card := range cards {
 			if card.Status != NodeRunWaitingUser {
@@ -120,7 +121,7 @@ func (e *routerToolEnv) waitingStop() string {
 	if e.store == nil {
 		return ""
 	}
-	run, err := e.store.WorkflowRunByID(context.Background(), e.brief.LatestRun.ID)
+	run, err := e.store.WorkflowRunByID(context.Background(), runBrief.ID)
 	if err != nil || run == nil {
 		return ""
 	}

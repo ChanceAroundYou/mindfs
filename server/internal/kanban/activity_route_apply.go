@@ -384,8 +384,12 @@ func (s *ActivityService) applyRouteMessageAgent(
 	if _, err := s.markRouteReply(ctx, decision, userAct, act, action); err != nil {
 		return err
 	}
+	triggerActivityID := routeUserActivityID(userAct)
+	if triggerActivityID == "" {
+		triggerActivityID = act.ID
+	}
 	begun, err := s.dispatchRouteLaunchOnce(ctx, decision, action, func() (*TaskActivity, error) {
-		return s.beginBuiltInRun(ctx, task, body, userAct.ID, act, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
+		return s.beginBuiltInRun(ctx, task, body, triggerActivityID, act, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	})
 	if err != nil {
 		return err
@@ -417,7 +421,11 @@ func (s *ActivityService) applyRouteRunWorkflow(
 		if err != nil {
 			return nil, err
 		}
-		return s.beginWorkflowRunVersion(ctx, task, version, routeUserActivityID(userAct), act, action.SessionMode)
+		triggerActivityID := routeUserActivityID(userAct)
+		if triggerActivityID == "" {
+			triggerActivityID = act.ID
+		}
+		return s.beginWorkflowRunVersion(ctx, task, version, triggerActivityID, act, action.SessionMode)
 	})
 	if err != nil {
 		// 启动前就失败（版本解析、pre-run 守卫返回 nil,err 等）时，刚建出的 pending
