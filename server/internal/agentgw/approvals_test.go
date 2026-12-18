@@ -298,6 +298,68 @@ func TestApprovalExecutorRejectsUnknownActionKind(t *testing.T) {
 	}
 }
 
+// TestApprovalExecutorSessionMaintenanceAndWorktreeTeardown 钉住 Router 受保护动作
+// 批准后由审批账本唯一执行，并且目标路径/请求体与真实 HTTP 入口一致。
+func TestApprovalExecutorSessionMaintenanceAndWorktreeTeardown(t *testing.T) {
+	ctx := context.Background()
+	var calls []string
+	var bodies []map[string]any
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer node.Close()
+
+	st := newApprovalStore(t)
+	st.SetRouter(testRouter(t, RouterConfig{
+		PrimaryURL: "http://controller.invalid",
+		Nodes:      func() []Node { return []Node{{Name: "pc-wsl", URL: node.URL}} },
+	}))
+
+	for _, tc := range []struct {
+		name       string
+		actionKind string
+		payload    map[string]any
+		wantPath   string
+	}{
+		{"purge", "session.maintenance.purge_empty", map[string]any{"session_key": "s1"}, "POST /api/sessions/s1/maintenance/purge?root=root-1"},
+		{"rescue", "session.maintenance.rescue", map[string]any{"session_key": "s1"}, "POST /api/sessions/s1/maintenance/rescue?root=root-1"},
+		{"restore", "session.maintenance.restore", map[string]any{"session_key": "s1"}, "POST /api/sessions/s1/maintenance/restore?root=root-1"},
+		{"teardown", "task.worktree.teardown", map[string]any{"task_id": "task-1"}, "POST /api/tasks/task-1/finish-worktree?root=root-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls, bodies = nil, nil
+			a, err := st.Create(ctx, ApprovalRequest{
+				OriginNode: "pc-wsl", TargetNode: "pc-wsl", OriginTaskID: "task-1",
+				OriginRootID: "root-1", TargetRootID: "root-1",
+				ActionKind: tc.actionKind, Payload: tc.payload, TTL: time.Hour,
+			})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if _, err := st.Decide(ctx, "", a.ID, true, "", "browser"); err != nil {
+				t.Fatalf("Decide: %v", err)
+			}
+			got, err := st.ExecuteApproved(ctx, "", a.ID)
+			if err != nil {
+				t.Fatalf("ExecuteApproved: %v", err)
+			}
+			if got.Status != ApprovalExecuted {
+				t.Fatalf("status = %q, want executed", got.Status)
+			}
+			if len(calls) != 1 || calls[0] != tc.wantPath {
+				t.Fatalf("calls = %v, want [%s]", calls, tc.wantPath)
+			}
+			if tc.actionKind == "task.worktree.teardown" && (bodies[0]["root_id"] != "root-1") {
+				t.Fatalf("teardown body = %v, want root_id=root-1", bodies[0])
+			}
+		})
+	}
+}
+
 // TestApprovalStoreLazyExpiryOnCreate 钉住惰性清理：新建时把同账户过期 pending 行
 // 置 expired（直接读库，绕开 Get/List 自身的惰性过期）。
 func TestApprovalStoreLazyExpiryOnCreate(t *testing.T) {

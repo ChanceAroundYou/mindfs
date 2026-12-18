@@ -204,12 +204,12 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionSessionMaintenance:
 			switch action.MaintenanceAction {
 			case "clean_locks":
-			case "strip_images", "purge_empty":
+			case "strip_images", "purge_empty", "rescue", "restore":
 				if strings.TrimSpace(action.SessionKey) == "" {
 					return fmt.Errorf("%s requires session_key", action.Kind)
 				}
-				if action.MaintenanceAction == "purge_empty" && !action.Confirm {
-					return errors.New("purge_empty requires confirm:true")
+				if action.MaintenanceAction != "strip_images" && !action.Confirm {
+					return fmt.Errorf("%s requires confirm:true", action.MaintenanceAction)
 				}
 			default:
 				return fmt.Errorf("invalid maintenance_action %q", action.MaintenanceAction)

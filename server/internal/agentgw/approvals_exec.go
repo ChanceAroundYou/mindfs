@@ -33,6 +33,10 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 	if a.Status != ApprovalApproved {
 		return a, ErrApprovalAlreadyDecided
 	}
+	if !s.beginExecute(a.ID) {
+		return a, ErrApprovalAlreadyDecided
+	}
+	defer s.endExecute(a.ID)
 	now := s.clock()
 
 	// 先核 CAS 锚点；冲突直接 failed（终态，不触达目标）。
@@ -57,6 +61,24 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 	_ = s.finish(ctx, a.ID, ApprovalExecuted, status, "", now)
 	s.publish(a.ID)
 	return s.load(ctx, userID, id)
+}
+
+// beginExecute 领取一次批准执行权。同一张卡在进程内只能被一个调用执行，
+// 防止 Decide 返回后两个入口同时读到 approved 后各打一次外部目标。
+func (s *ApprovalStore) beginExecute(id string) bool {
+	s.executing.Lock()
+	defer s.executing.Unlock()
+	if s.execSet[id] {
+		return false
+	}
+	s.execSet[id] = true
+	return true
+}
+
+func (s *ApprovalStore) endExecute(id string) {
+	s.executing.Lock()
+	delete(s.execSet, id)
+	s.executing.Unlock()
 }
 
 func (s *ApprovalStore) finish(ctx context.Context, id string, status ApprovalStatus, execStatus int, execErr string, now time.Time) error {
@@ -150,6 +172,28 @@ func (s *ApprovalStore) executeAction(ctx context.Context, a Approval) (int, []b
 			return 0, nil, errors.New("session.delete: missing session_key")
 		}
 		return s.doNode(ctx, a, http.MethodDelete, "/api/sessions/"+url.PathEscape(key), nil)
+	case "session.maintenance.purge_empty", "session.maintenance.rescue", "session.maintenance.restore":
+		key := strings.TrimSpace(strOf(a.Payload["session_key"]))
+		if key == "" {
+			return 0, nil, errors.New(a.ActionKind + ": missing session_key")
+		}
+		suffix := map[string]string{
+			"session.maintenance.purge_empty": "purge",
+			"session.maintenance.rescue":      "rescue",
+			"session.maintenance.restore":     "restore",
+		}[a.ActionKind]
+		body, _ := json.Marshal(map[string]any{"root_id": a.TargetRootID, "confirm": true})
+		return s.doNode(ctx, a, http.MethodPost, "/api/sessions/"+url.PathEscape(key)+"/maintenance/"+suffix, body)
+	case "task.worktree.teardown":
+		id := strings.TrimSpace(strOf(a.Payload["task_id"]))
+		if id == "" {
+			id = strings.TrimSpace(a.OriginTaskID)
+		}
+		if id == "" {
+			return 0, nil, errors.New("task.worktree.teardown: missing task_id")
+		}
+		body, _ := json.Marshal(map[string]any{"root_id": a.TargetRootID})
+		return s.doNode(ctx, a, http.MethodPost, "/api/tasks/"+url.PathEscape(id)+"/finish-worktree", body)
 	case "task.delete":
 		id := strings.TrimSpace(strOf(a.Payload["task_id"]))
 		if id == "" {

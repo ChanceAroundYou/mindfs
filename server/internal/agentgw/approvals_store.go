@@ -74,6 +74,10 @@ type ApprovalStore struct {
 	// waiters 唤醒 Wait 阻塞的调用方（Decide/Cancel/惰性过期/执行落终态时 close）。
 	waitersSync sync.Mutex
 	waiters     map[string]chan struct{}
+	// executing 防止同一张已批准的卡被并发执行两次；只在本进程内串行，
+	// 跨进程互斥由 SQLite 的状态 CAS 承担。
+	executing sync.Mutex
+	execSet   map[string]bool
 }
 
 // OpenApprovalStore 打开/创建 <metaDir>/action_approvals.db（WAL）。
@@ -120,6 +124,7 @@ func OpenApprovalStore(metaDir string) (*ApprovalStore, error) {
 		path:    dbFile,
 		now:     func() time.Time { return time.Now().UTC() },
 		waiters: map[string]chan struct{}{},
+		execSet: map[string]bool{},
 	}, nil
 }
 

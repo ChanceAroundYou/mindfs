@@ -93,7 +93,7 @@ func routerActionApprovalKind(action RouterAction) string {
 	case RouterActionSessionMaintenance:
 		switch action.MaintenanceAction {
 		case "purge_empty":
-			return "session.delete"
+			return "session.maintenance.purge_empty"
 		case "rescue":
 			return "session.maintenance.rescue"
 		case "restore":
@@ -115,9 +115,6 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 	if s.approvalCreator == nil {
 		return ErrApprovalStoreNotReady
 	}
-	if kind != "session.delete" {
-		return fmt.Errorf("action %q requires human approval, but no approved executor is available for %s", action.Kind, kind)
-	}
 	decisionID := ""
 	if decision != nil {
 		decisionID = strings.TrimSpace(decision.ID)
@@ -128,11 +125,16 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 		CallerRole:   "router",
 		CallerAgent:  "router",
 		TargetRootID: task.RootID,
+		TargetNode:   strings.TrimSpace(s.routerLocalNodeID),
 		ActionKind:   kind,
 		Summary:      fmt.Sprintf("Router 请求批准 %s", action.Kind),
 		Reason:       strings.TrimSpace(action.Body),
 		Payload:      routerActionApprovalPayload(action),
 		DecisionID:   decisionID,
+	}
+	if payload := routerActionApprovalPayload(action); payload != nil && action.Kind == RouterActionFinishWorktree {
+		payload["task_id"] = task.ID
+		request.Payload = payload
 	}
 	_, err := s.approvalCreator.CreateTaskApproval(ctx, request)
 	return err
