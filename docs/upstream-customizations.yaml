@@ -10079,7 +10079,7 @@ groups:
       - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
       - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
-      - 'server/internal/kanban/router_prompt.md:router_answer_waiting_node(body, node_id?, reason?)'
+      - 'server/internal/kanban/router_prompt.md:router_answer_waiting_node(body, node_id?, session_key?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
       - 'server/internal/kanban/router_tools_answer_test.go:t.Run("single_waiting_node_is_recorded"'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {'
@@ -22777,7 +22777,7 @@ groups:
 
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
       - 'server/internal/kanban/router_supervision_tools.go:description := "重试本轮 Run 里的一个失败节点'
-      - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, reason?)'
+      - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, session_mode, session_key?, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {'
