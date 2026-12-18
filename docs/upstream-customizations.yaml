@@ -24901,6 +24901,7 @@ groups:
       - server/internal/kanban/router_canonical_surface_test.go
       - server/internal/kanban/router_tool_permissions_test.go
       - server/internal/kanban/activity_service_direct_test.go
+      - server/internal/kanban/workflow_node_agent_default_test.go
       - server/internal/api/router_canonical_surface_test.go
     anchors:
       - 'server/internal/kanban/router_agent_types.go:RouterToolObject'
