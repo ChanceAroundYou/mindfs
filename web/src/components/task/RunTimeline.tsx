@@ -61,9 +61,7 @@ export function RunTimeline({ nodeRuns, nodeNames, nodeKinds, onOpenSession, onD
                   <span style={segmentTitleStyle}>{nodeNames?.[segment.node_id] ?? segment.node_id}</span>
                   <span style={segmentMetaStyle}>{segment.status || trajectory?.status || "running"}</span>
                   {segment.agent ? <span style={segmentMetaStyle}>{segment.agent}</span> : null}
-                  {segment.harness || segment.model ? (
-                    <span style={segmentMetaStyle}>{[segment.harness, segment.model].filter(Boolean).join(" · ")}</span>
-                  ) : null}
+                  {segment.model ? <span style={segmentMetaStyle}>{segment.model}</span> : null}
                 </summary>
                 {segmentTurns.length > 0 ? (
                   <ol style={turnListStyle}>
@@ -102,9 +100,7 @@ function AgentTurnRow({ turn, steps, t }: { turn: RouterRunProjectionPayload["tu
           <span style={turnTitleStyle}>Agent Turn</span>
           <span style={segmentMetaStyle}>{turn.status || "running"}</span>
           {turn.agent ? <span style={segmentMetaStyle}>{turn.agent}</span> : null}
-          {turn.harness || turn.model ? (
-            <span style={segmentMetaStyle}>{[turn.harness, turn.model].filter(Boolean).join(" · ")}</span>
-          ) : null}
+          {turn.model ? <span style={segmentMetaStyle}>{turn.model}</span> : null}
         </summary>
         {steps.length > 0 ? (
           <ol style={stepListStyle} data-testid={`agent-turn-steps-${turn.id}`}>
