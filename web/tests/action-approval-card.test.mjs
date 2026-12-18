@@ -41,6 +41,10 @@ test("approvalCardView maps each status to its render branch", () => {
   assert.equal(approved.showButtons, false, "approved 是执行中，不能再点按钮");
   assert.equal(approved.tone, "progress");
 
+  const executing = approvalCardView("executing");
+  assert.equal(executing.showButtons, false, "executing 正在执行，不能再点按钮");
+  assert.equal(executing.tone, "progress");
+
   const executed = approvalCardView("executed");
   assert.equal(executed.showButtons, false);
   assert.equal(executed.tone, "done");

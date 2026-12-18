@@ -4,6 +4,7 @@
 export type ApprovalStatus =
   | "pending"
   | "approved"
+  | "executing"
   | "executed"
   | "rejected"
   | "cancelled"

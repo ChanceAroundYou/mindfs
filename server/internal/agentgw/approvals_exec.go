@@ -17,6 +17,7 @@ import (
 //	成功       → executed + execution_status
 //	CAS 冲突   → failed + ErrPreconditionFailed
 //	目标错误   → failed（保留 execution_error）
+//	终态写回失败 → ErrApprovalExecutionUnknown（保留 executing，禁止重放）
 //
 // 非 approved 状态 → ErrApprovalAlreadyDecided。同一行只执行一次（状态守卫）。
 func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) (Approval, error) {
@@ -30,6 +31,12 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 	if err != nil {
 		return Approval{}, err
 	}
+	if a.Status == ApprovalExecuting {
+		if s.isExecutingLocally(a.ID) {
+			return a, ErrApprovalAlreadyDecided
+		}
+		return s.failInterruptedExecution(ctx, userID, id, a)
+	}
 	if a.Status != ApprovalApproved {
 		return a, ErrApprovalAlreadyDecided
 	}
@@ -38,12 +45,26 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 	}
 	defer s.endExecute(a.ID)
 	now := s.clock()
+	if err := s.claimExecution(ctx, a.ID, now); err != nil {
+		if errors.Is(err, errApprovalNotClaimed) {
+			return a, ErrApprovalAlreadyDecided
+		}
+		return a, err
+	}
+	s.publish(a.ID)
+	a.Status = ApprovalExecuting
 
 	// 先核 CAS 锚点；冲突直接 failed（终态，不触达目标）。
 	if verr := s.VerifyPrecondition(ctx, a); verr != nil {
-		_ = s.finish(ctx, a.ID, ApprovalFailed, 0, verr.Error(), now)
+		finishErr := s.finish(ctx, a.ID, ApprovalFailed, 0, verr.Error(), now)
 		s.publish(a.ID)
-		got, _ := s.load(ctx, userID, id)
+		got, loadErr := s.load(ctx, userID, id)
+		if finishErr != nil || loadErr != nil {
+			if loadErr != nil {
+				return a, errors.Join(ErrApprovalExecutionUnknown, finishErr, loadErr)
+			}
+			return got, ErrApprovalExecutionUnknown
+		}
 		return got, verr
 	}
 
@@ -53,14 +74,78 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 		if len(body) > 0 {
 			msg = msg + ": " + string(body)
 		}
-		_ = s.finish(ctx, a.ID, ApprovalFailed, status, msg, now)
+		finishErr := s.finish(ctx, a.ID, ApprovalFailed, status, msg, now)
 		s.publish(a.ID)
-		got, _ := s.load(ctx, userID, id)
+		got, loadErr := s.load(ctx, userID, id)
+		if finishErr != nil || loadErr != nil {
+			return a, errors.Join(ErrApprovalExecutionUnknown, execErr, finishErr, loadErr)
+		}
 		return got, execErr
 	}
-	_ = s.finish(ctx, a.ID, ApprovalExecuted, status, "", now)
+	finishErr := s.finish(ctx, a.ID, ApprovalExecuted, status, "", now)
 	s.publish(a.ID)
-	return s.load(ctx, userID, id)
+	got, loadErr := s.load(ctx, userID, id)
+	if finishErr != nil || loadErr != nil {
+		return got, errors.Join(ErrApprovalExecutionUnknown, finishErr, loadErr)
+	}
+	return got, nil
+}
+
+var errApprovalNotClaimed = errors.New("approval not claimed")
+
+// RecoverInterruptedExecutions closes rows left in executing by a previous
+// process. Reaching executing means the durable claim happened before an
+// external side effect; whether that side effect completed is unknown, so the
+// row becomes failed and is never replayed automatically.
+func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64, error) {
+	if s == nil || s.db == nil {
+		return 0, ErrApprovalStoreNotReady
+	}
+	now := s.clock()
+	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE status = ?`,
+		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), string(ApprovalExecuting))
+	if err != nil {
+		return 0, err
+	}
+	changed, _ := res.RowsAffected()
+	return changed, nil
+}
+
+// claimExecution 用 CAS 把 approved 改成持久化的 executing。
+// 领取之后进程崩溃/重启，重启路径看到 executing 会明确落成 failed，
+// 绝不把未知结果当作批准后未执行而自动重放。
+func (s *ApprovalStore) claimExecution(ctx context.Context, id string, now time.Time) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE action_approvals SET status = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		string(ApprovalExecuting), fmtTime(now), id, string(ApprovalApproved))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errApprovalNotClaimed
+	}
+	return nil
+}
+
+// failInterruptedExecution 收口崩溃遗留的 executing 行：外部副作用是否成功
+// 无法从本地证实，落 failed 并写明未知，避免再次执行同一动作。
+func (s *ApprovalStore) failInterruptedExecution(ctx context.Context, userID, id string, a Approval) (Approval, error) {
+	now := s.clock()
+	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), id, string(ApprovalExecuting))
+	if err != nil {
+		return a, err
+	}
+	s.publish(id)
+	got, err := s.load(ctx, userID, id)
+	if err != nil {
+		return a, err
+	}
+	return got, ErrApprovalExecutionUnknown
 }
 
 // beginExecute 领取一次批准执行权。同一张卡在进程内只能被一个调用执行，
@@ -75,6 +160,12 @@ func (s *ApprovalStore) beginExecute(id string) bool {
 	return true
 }
 
+func (s *ApprovalStore) isExecutingLocally(id string) bool {
+	s.executing.Lock()
+	defer s.executing.Unlock()
+	return s.execSet[id]
+}
+
 func (s *ApprovalStore) endExecute(id string) {
 	s.executing.Lock()
 	delete(s.execSet, id)
@@ -82,11 +173,19 @@ func (s *ApprovalStore) endExecute(id string) {
 }
 
 func (s *ApprovalStore) finish(ctx context.Context, id string, status ApprovalStatus, execStatus int, execErr string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx,
+	res, err := s.db.ExecContext(ctx,
 		`UPDATE action_approvals SET status = ?, execution_status = ?, execution_error = ?, executed_at = ?, updated_at = ?
 		 WHERE id = ? AND status = ?`,
-		string(status), execStatus, execErr, fmtTime(now), fmtTime(now), id, string(ApprovalApproved))
-	return err
+		string(status), execStatus, execErr, fmtTime(now), fmtTime(now), id, string(ApprovalExecuting))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return fmt.Errorf("approval %s finish not applied", id)
+	}
+	return nil
 }
 
 // VerifyPrecondition 校验 precondition_json 与目标当前状态一致。

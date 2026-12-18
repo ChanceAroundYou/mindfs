@@ -7,7 +7,7 @@ import (
 
 // ApprovalStatus 是审批卡的状态。状态机见设计 §5.7：
 //
-//	pending ──approve──▶ approved ──exec ok──▶ executed
+//	pending ──approve──▶ approved ──claim──▶ executing ──ok──▶ executed
 //	   │                    └────────exec err──▶ failed
 //	   ├──reject─────────▶ rejected
 //	   ├──cancel─────────▶ cancelled
@@ -18,8 +18,11 @@ import (
 type ApprovalStatus string
 
 const (
-	ApprovalPending   ApprovalStatus = "pending"
-	ApprovalApproved  ApprovalStatus = "approved"
+	ApprovalPending  ApprovalStatus = "pending"
+	ApprovalApproved ApprovalStatus = "approved"
+	// ApprovalExecuting 表示执行者已持久化领取动作，正在调用外部目标。
+	// 进程在此时崩溃/重启，动作结果未知，不能自动重放，只能留待人工核对。
+	ApprovalExecuting ApprovalStatus = "executing"
 	ApprovalExecuted  ApprovalStatus = "executed"
 	ApprovalRejected  ApprovalStatus = "rejected"
 	ApprovalCancelled ApprovalStatus = "cancelled"
@@ -104,4 +107,7 @@ var (
 	ErrUnsupportedActionKind = errors.New("unsupported_action_kind")
 	// ErrApprovalWaitTimeout 表示 Wait 在超时前未等到终态。
 	ErrApprovalWaitTimeout = errors.New("approval_wait_timeout")
+	// ErrApprovalExecutionUnknown 表示执行权已被持久化领取后进程中断，
+	// 外部动作是否发生无法确认；该行不能自动重放。
+	ErrApprovalExecutionUnknown = errors.New("approval_execution_unknown")
 )
