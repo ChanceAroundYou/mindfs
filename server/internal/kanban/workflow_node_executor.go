@@ -63,9 +63,15 @@ type WorkflowNodeAgentProfile struct {
 	PlanMode    bool
 }
 
-// WorkflowNodeAgentProfileOf reads the node params. Missing values stay empty so
-// the existing agent defaults still apply; an invalid type fails closed by
-// ignoring that param (the adapter validates the final agent name).
+// workflowAgentDefault 是节点没选 Connector 时的全局默认。它必须和 harness 默认
+// 同步给出：会话层的建会话与按轮选 agent 都对空值 fail closed（"agent required"），
+// 所以「留空交给下游默认」在这里不成立 —— 内置单节点图的 agent 是运行参数，用户
+// 不在输入栏选就是空（a4f92188 之后普通留言都走这张图，节点 70ms 内全数失败）。
+const workflowAgentDefault = "claude"
+
+// WorkflowNodeAgentProfileOf reads the node params. Missing connector/model stay
+// empty here so the shared global defaults below apply; an invalid type fails
+// closed by ignoring that param (the adapter validates the final agent name).
 func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 	str := func(key string) string {
 		v, _ := node.Params[key].(string)
@@ -78,6 +84,9 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 		Mode:        str("mode"),
 		Effort:      str("effort"),
 		FastService: str("fast_service"),
+	}
+	if p.Agent == "" {
+		p.Agent = workflowAgentDefault
 	}
 	if p.Harness == "" {
 		p.Harness = "claude"

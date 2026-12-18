@@ -104,7 +104,9 @@ func isWorkflowHarnessDefault(model string) bool {
 }
 
 // AgentProfileFor 解析一个节点的实际执行档：节点 params 优先，缺省时继承
-// workflow 的 defaults.model，两处都没有就留空（harness 全局默认）。
+// workflow 的 defaults.model，两处都没有就用全局默认 model（sonnet）。
+// connector 的全局默认在 WorkflowNodeAgentProfileOf 里给（agent/harness 都落到
+// claude）—— 会话层拒绝空 agent，这里不能留空。
 // 显式 default 不是缺省：它不参与继承，直接表示 harness 全局默认。
 // 只在落 exec 时算一次，运行期不再重新解释。
 func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgentProfile {
