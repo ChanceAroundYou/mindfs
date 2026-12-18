@@ -102,6 +102,44 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - 任务、Run、NodeRun 分别由 `tasks`、`workflow_runs`、`workflow_node_runs` 表达；`node_states_json`、任务卡和 Router brief 是派生投影，不能反向覆盖 NodeRun 事实。
 - `workflowDrive` 的 per-task single-flight 与 `router_events` 的持久 claim 互补；`finish_worktree` 由 `taskFinish` 与 FinishPlan 幂等状态机保护，completion verifier 只结算已完成证据。
 - 本机只读回放确认 #47、#56、#59 的旧 Run/NodeRun 结果和会话键仍在，历史记录不需要迁移；#134、#135 没有 workflow Run/NodeRun，也没有 `task_execution_engines` 行，属于未迁移的历史任务。历史 `agent required` 只作为分类样本，不能从文本反推长期故障。
+- 同一任务进入 `success` 后，另一条 `complete_task` 决策在原实现中仍会重新求值并写新的 `completion-evidence:<decision>` 行，随后才被任务终态状态机挡住；`74340f17` 在完成应用入口按任务终态 + 已有 completed 记录短路，并覆盖真实 `turn_settled`/`run_settled` 双决策现场。
+
+#### 逐入口写入矩阵
+
+| 事实/入口 | 权威写入与事务边界 | 稳定身份/幂等 | 重放与并发证据 | 重启恢复与读侧 |
+|---|---|---|---|---|
+| 用户目标、创建 task | `TaskStore.CreateTask` 在一个事务内写 `tasks` + `task_events` | `task_id`、`event.id` | 用户 activity 是来源；重复消息由 activity/turn 链路去重 | task detail、task list、Router brief 都从 `tasks`/activity 投影；进程重启不重放已落库创建 |
+| task 状态迁移 | `Service.setTaskStatus` / `finishWorkflowRunByOperator` 写 `tasks` 与 `task_events` | task ID + 终态守卫 | 终态任务直接返回现状；`finishWorkflowRunByOperator` 先挡终态；调用 `UpdateTaskStatus` 只改 status/摘要/归档字段 | task card 与 task list 读 task 行；不使用 NodeRun 反推终态 |
+| 用户请求一轮 Run | `ActivityService` + `Service.PrepareNewUserTurn`，随后 `CreateWorkflowRunAndSetEngine` | activity/run ID；任务级活动执行守卫 | `PrepareNewUserTurn` 挡终态、暂停、活动回合、waiting approval；`CreateWorkflowRunAndSetEngine` 对同一 task 的活动绑定返回 `ErrTaskAlreadyWorkflow` | `workflow_runs` / `tasks` 同库；启动恢复只 reconcile，不自动重放 prompt |
+| Run 推进 driver | `WakeWorkflowRun` 的 per-task `workflowDrive` 单飞；driver 读最新 Run | `root+task` key 与 Run revision | 同一任务只允许一个推进 driver；不同 DAG 节点可并行；Run 终态/取消会落 DB 后再停止驱动 | `RecoverOnStartupForRoot` 与 `workflowDrive` 重新读库；不复制 goroutine 状态 |
+| NodeRun 一次尝试 | `ClaimWorkflowNodeRun` CAS → `BeginWorkflowNodeRun` 的事务写 NodeRun + `node_started` 事件；终止结果由 `transitionWorkflowNodeRun` 写行与事件 | `node_run_id`、`(run,node,attempt,loop_path,iteration)`；NodeRun CAS | 同一行只能从 queued 领取一次；running/finished 行不可重派；失败后新操作创建新 attempt | `RecoverOnStartupForRoot` 对 running/unknown 节点按 session probe 决定 unknown/resume；UI/Router brief/completion gate 均以 NodeRun 行优先 |
+| NodeRun 会话绑定 | `BindWorkflowNodeSession` 事务写 `session_key` + `node_session_bound` 事件 | NodeRun ID；只有 running 行可绑定 | 绑定前会话创建失败不会把节点写成 running；绑定后执行器必须使用同一 key | 重启时由 NodeRun 的 `session_key` + session probe 恢复；不按当前最新 Run 猜会话 |
+| Router 决策/事件消费 | `router_decisions` 与 `router_events` 由 TaskStore/RouterStore 持久化；事件 claim 记 claim 时间 | decision ID、event ID、`instance_key`、effect/action ID；`decision_id` 审批去重 | `ClaimRouterEvent` 租约 + 过期 reclaim 管跨进程重放；同 decision 重复 apply 不产生第二个外部动作；不是按自然语言文本去重 | Router transcript、event health、router brief 读同一事件账本；服务重启后 pending 可 reclaim，claimed 过期可 reclaim，unknown side effect 不自动重放 |
+| retry/answer/send/interrupt | `RouterAction` 经 activity apply 到 NodeRun 状态/事件或 session adapter | action/activity ID 与目标 NodeRun/round | retry 只从允许的失败/unknown 节点创建新 attempt；answer/send 绑定最新 NodeRun 与 live session；未满足前置条件 fail-closed | 回执报告 `session_key`/attempt；恢复只读 NodeRun 与 session probe，不能从旧 task status 推断 |
+| completion 判定 | `EvaluateCompletion` 写报告；`commitCompletion`/`blockCompletion` 写 `task_completion`、`task_events`/attention；verifier 只在异步复核时写 verifying/blocked | `decision_id`、completion evidence `completion-evidence:<decision>`、blocked event `instance_key` | 同一 decision 重放短路；`74340f17` 再按终态 + completed 防跨决策重结算；证据不足只写 blocked/补做事件，不改任务成功 | `reconcileVerifyingCompletions` 启动收口 verifying；`SweepStaleCompletionVerifications` 定期收口，只调用已有验证/补做入口 |
+| worktree finish / teardown | `taskFinish` 状态机 + `RecordFinishOutcome` 写 `finish_*` 事件；`FinishTaskWorktree` 以 worktree 归属与 git 状态为前置 | task ID、finish state/token；`finish_auto_queued` 事件 | `PlanFinishWorktree` 判定可机械推进；`Finishing` 防止并行；终态任务仍可记录成功事件；重复清理空 worktree 只结算不再次拆目录 | 启动/回合结算走 `ResumeBlockedWorktreeFinish`；失败有 `finish_turn_failed` / `finish_teardown_failed`，超过 `finishRetryLimit` 停手留手工入口 |
+| 跨节点审批动作 | `ApprovalStore.Create` 持久化 pending；浏览器 `Decide` 只写批准决定；`ExecuteApproved` 以 `approved → executing` CAS 后再调用目标 HTTP | approval ID、`decision_id`、动作 payload/precondition、目标节点 | 同一 approval 的进程内 `execSet` + SQLite 状态 CAS 防止并发；目标外部副作用不在 SQLite 事务内，故成功后写终态失败也不能宣称回滚 | 审批装配时 `RecoverInterruptedExecutions` 将遗留 executing 落 `failed` + “外部结果未知”；`Get/List/Wait` 读同一状态，绝不自动重放 |
+
+#### 重复写入候选与判定
+
+1. `node_states_json`、task status、Router brief、task card、completion gate 都从 NodeRun/任务行派生；核验为多读侧投影，不构成第二写入者。
+2. `workflowDrive` 单飞与 `router_events` claim 负责不同层次：前者串行化同任务推进，后者负责持久事件租约和重放；保留两者。
+3. `finish_worktree` 的 HTTP 手动入口与自动 finish turn 都会改 worktree，但共享 `FinishPlan`/taskFinish 幂等状态机；保留为同一生命周期的不同触发入口，不新增队列。
+4. 真正的重复副作用是跨 `decision_id` 的 `complete_task`：已在 `74340f17` 以任务终态 + completed 记录短路；同一 decision 的重复仍由 evidence ID 和 blocked instance key 幂等。
+5. 审批执行器曾只有 `approved` 守卫，外部动作成功后崩溃会留下 `approved` 并允许再次执行；现以持久化 `executing` claim + 启动收口修复，结果未知明确落 `failed`，不自动重放。
+
+#### 入口追踪摘要（工具 → 动作 → 执行器）
+
+- `router_retry_node`：Router tool schema → `RouterAction{RouterActionRetryNode}` → `ActivityService.applyRouteRetryNode` → `TaskStore` 校验顶层 NodeRun 可重试状态并创建新 attempt/事件 → `WorkflowNodeRunner.EnsureWorkflowNodeSession`/`RunWorkflowNode`；节点内 model/capability guard 在 `BeginWorkflowNodeRun` 前后执行，缺 capability 先落失败 attempt，不创建空会话。
+- `answer_waiting_node`：工具 schema → `RouterActionAnswerWaitingNode` → question/gate 入口校验真实用户来源与绑定 NodeRun → session continuation → 结果回执保留实际 session key；普通 Router 文案不能代替用户授权。
+- `send_to_node`：工具 schema → `RouterActionSendToNode` → 解析目标活动 Run/NodeRun → session adapter 投递到现有会话；`event_run` 绑定决定目标，绝不回落到任务最新 Run。
+- `complete_task`：工具 schema → `RouterActionCompleteTask` → `Service.applyCompleteTask` → 证据求值 → `commitCompletion`/`blockCompletion`/verifier；真实入口测试覆盖跨决策重复、证据不足和恢复。
+
+#### 时序与失败补偿
+
+用户留言/事件驱动：`router event claim → Router decision → action apply → NodeRun claim/start → session bind → adapter turn → NodeRun terminal + event → Router event/decision settle`。进程在 SQLite 提交前崩溃，恢复按事件 claim/NodeRun 读回；在外部 turn 成功后崩溃，session/NodeRun unknown 由启动 probe 区分，绝不自动重放未知副作用。
+
+收尾链：`complete_task → EvaluateCompletion → commitCompletion → finishWorkflowRunByOperator/task status success → acceptance met → completion record`；若证据不足，进入 `blockCompletion → completion_blocked event/attention → repair budget`，证据可通过已有 retry/answer 入口补做，不创建新 Job。worktree 收尾独立由 `finish_auto_queued`/finish turn → `FinishPlan` → `FinishTaskWorktree` → `RecordFinishOutcome`，失败事件可由 `ResumeBlockedWorktreeFinish` 在后续回合补做，超过预算停手交给手工入口。
 
 ### 本轮补齐的审批执行闭环
 
@@ -109,6 +147,14 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - 审批账本执行器补齐以上四个分支，分别调用会话维护与 worktree finish 的现有 HTTP 入口；同一张审批卡通过进程内领取去重，不能并发执行两次。
 - Router 创建审批卡时写入本机执行节点，并保留任务、root、动作参数；批准后由审批账本唯一执行器按记录转发，Router 不直接执行。
 - `router_session_maintenance` 的工具校验与 schema 对齐，完整接受 `rescue`、`restore`、`purge_empty` 及其确认要求。
+- 审批执行现在先原子领取 `executing`；进程在外部动作期间崩溃时，审批账本装配的 `RecoverInterruptedExecutions` 会把遗留行收口为 `failed` 并记录“外部结果未知”，重启后不会再次调用目标。
+
+### Stage 1 / Stage 3 复核结论
+
+- `task already migrated to workflow run`：`ErrTaskAlreadyWorkflow` 只在显式迁移/再次创建活动 Run 入口出现；普通用户留言先走 `PrepareNewUserTurn`，统一返回任务活动/终态语义，因此没有可达的旧普通消息路径需要新兼容队列。保留 `ErrTaskAlreadyWorkflow` 作为显式迁移的幂等拒绝和历史读取兼容，不删除 writer。
+- `agent required`：普通内置图和 Router workflow 草稿在写入/发布时补齐默认 agent；节点执行前的 `ResolveWorkflowNodeConnector` 解析 capability/model，`validateWorkflowNodeModel` fail-closed，空 agent 不再被解释为可启动 session。历史文本只作分类证据，不作为重新推定当前故障的依据。
+- completion/finish 恢复：`SweepStaleCompletionVerifications`、`RecoverOnStartupForRoot`、`ResumeBlockedWorktreeFinish` 已有独立测试覆盖，verifying 超时会落 blocked，finish pending 在空 worktree/机械可做时可续跑，失败计数和手工入口保留。
+- Stage 3 删除评估：未发现无引用且不影响历史读取的已证实死 writer；因此本轮不删除 schema、历史 NodeRun/Router decision 或 legacy 读取，保留已证明不可达的旧写入分支并在未来有引用证据时再切。
 
 ### Stage 3 — 去除已证明无用的旧路径
 
@@ -127,6 +173,23 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - 旧任务、legacy engine、历史 workflow schema 和已删除会话均有明确兼容行为。
 - 门禁至少覆盖 `go test ./server/internal/kanban -count=1`、`go test ./server/internal/api ./internal/dispatch`、`make check-upstream`。若改前端状态投影，再增加 `npx tsc --noEmit` 与相关 vitest。
 - 验收报告注明实际分支基点、路径、测试命令和结果、未验证的现场、迁移状态。仅本地提交，不在本计划授权 push、deploy、数据库迁移或服务重启。
+
+## 本轮验收记录
+
+- **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，本轮代码提交为 `e003d3c8`。
+- **本轮覆盖的消费者与数据**：pc-wsl 任务库和审批库均只读回放，未打开写模式、未重启服务、未迁移真实数据库；覆盖任务状态/Run/NodeRun/Router event/session/completion/finish 的写入与恢复边界。
+- **单元与入口验证**：
+  - `go test ./server/internal/kanban -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。
+  - `go test ./server/internal/agentgw -count=1 -race` — PASS，覆盖审批 CAS、领取执行中、启动恢复、并发执行不重放与目标调用。
+  - `go test ./server/internal/api ./server/internal/dispatch -count=1` — PASS，覆盖审批 HTTP 入口、`approval_execution_unknown` 409 与会话/模型校验。
+  - `go test ./server/app -count=1` — PASS，覆盖审批账本装配、恢复调用与 Router wiring。
+  - `web/node_modules/.bin/vitest run tests/action-approval-card.test.mjs` — PASS（6 tests），覆盖 `executing` 不可再点与 executing 状态投影。
+  - `web/node_modules/.bin/tsc --noEmit -p web/tsconfig.json` — PASS。
+  - `go run ./scripts/scope-id check` — PASS，640 组唯一且计划引用均已登记。
+- **提交后 final gate**：`make check-upstream` — PASS，3851 个 delta 文件由 640 组完整覆盖；`go run ./scripts/scope-id check` — PASS。
+- **已观察的非本计划竞态**：`go test ./server/internal/api -race` 仍出现既有旁支 `session_turn_identity_persist.go` 与测试读取的 data race；非竞态 package 门禁通过，该项不归本计划生命周期路径，未在本计划中修改。
+- **未验证现场**：未对真实 pc-wsl 运行实例执行部署、重启或数据库写迁移；#136/#137/#138 的瞬时状态只能作为样本，不能替代实时运行观测。
+- **迁移状态**：#47/#56/#59 的历史 Run/NodeRun/session 数据保持可读且无需迁移；#134/#135 仍为未迁移历史任务；审批库的 `decision_id` 迁移继续由 store 打开时惰性执行。
 
 ## 停止条件
 

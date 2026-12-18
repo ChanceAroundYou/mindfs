@@ -25027,6 +25027,12 @@ groups:
       - server/internal/kanban/router_action_authority.go
       - server/internal/kanban/router_coordinate_evidence.go
       - server/internal/kanban/router_event_brief.go
+      - server/app/approval_wiring.go
+      - server/internal/agentgw/approvals_exec.go
+      - server/internal/agentgw/approvals_types.go
+      - server/internal/api/http_approvals.go
+      - web/src/shared/approvalTypes.ts
+      - web/src/components/session/actionApprovalCardView.ts
     tests:
       - server/internal/kanban/workflow_runtime_test.go
       - server/internal/kanban/workflow_recovery_test.go
@@ -25036,6 +25042,11 @@ groups:
       - server/internal/kanban/router_continuation_test.go
       - server/internal/kanban/router_inspection_turn_test.go
       - server/internal/kanban/router_run_patch_test.go
+      - server/internal/agentgw/approvals_test.go
+      - server/internal/agentgw/approvals_recovery_test.go
+      - server/app/agent_gateway_wiring_test.go
+      - server/internal/kanban/service_completion_test.go
+      - web/tests/action-approval-card.test.mjs
     anchors:
       - 'server/internal/kanban/workflow_runtime.go:type workflowDrive struct {'
       - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent('
@@ -25046,6 +25057,8 @@ groups:
       - 'server/internal/kanban/router_coordinate_evidence.go:func routerEventHasVerifiableOrigin('
       - 'server/internal/kanban/router_event_brief.go:brief.EventRun = briefRun('
       - 'server/internal/kanban/router_action_authority.go:func RouterActionNeedsApproval(action RouterAction) bool {'
+      - 'server/internal/agentgw/approvals_exec.go:func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64, error) {'
+      - 'server/internal/kanban/service_completion.go:if isTerminalStatus(task.Status) {'
       - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('
       - 'server/internal/agentgw/approvals_store.go:func migrateApprovalDecisionID(db *sql.DB) error {'
       - 'server/internal/agentgw/approvals_exec.go:case "session.maintenance.purge_empty", "session.maintenance.rescue", "session.maintenance.restore":'
