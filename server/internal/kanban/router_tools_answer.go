@@ -58,9 +58,13 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 			if sessionKey != "" && sessionMode != RouterSessionModeContinue {
 				return "", errors.New("session_key requires session_mode=continue")
 			}
-			// 运行期事件回合的 brief 不带活动节点：在这里解析答复目标只会得到
-			// 「没有目标」；照实记录，能不能答由校验层与 apply 层判。
-			if isRuntimeEventBrief(e.brief) {
+			// 事件回合的 brief 现在挂 event_run，目标解析在这里是可用的（原来
+			// 「事件 brief 没有活动节点清单」的理由随 event_run 一起失效）。模型
+			// 点名了节点就按点名解析：解析不出来照实报错，绝不悄悄倒进唯一候选
+			// —— 那会把答复回给模型没点名的节点，且多候选时点名的 node_id 被丢掉
+			// 后 apply 只剩「请点名」的错误。没点名时维持原样：候选判定交给
+			// apply 层按当时真实的行来定，这里不猜。
+			if named := strings.TrimSpace(args.NodeID); named == "" && isRuntimeEventBrief(e.brief) {
 				return e.record(RouterAction{
 					Kind:            RouterActionAnswerWaiting,
 					Body:            body,
