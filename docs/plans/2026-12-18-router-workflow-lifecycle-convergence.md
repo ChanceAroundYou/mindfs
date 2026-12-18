@@ -93,7 +93,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 
 - `router_action_authority.go` 是动作级权限表；执行层、工具校验和巡检回合的门禁共享它，未知动作默认拒绝。
 - 事件入口只接受有真实任务事实或该事件绑定 Run 的巡检事件；事件 brief 单独挂 `event_run`，管理工具按本回合目标 Run 工作，不能串到最新 Run。
-- `session_maintenance` 与 `finish_worktree` 的不可逆分支走审批交接。Router 不直接执行这些动作；目前只有 `session.delete` 具备批准执行器，其他受保护动作在缺少执行器时明确拒绝。
+- `session_maintenance` 与 `finish_worktree` 的不可逆分支走审批交接。Router 不直接执行这些动作；前置版本只有 `session.delete` 具备批准执行器，本轮已在下方补齐其余分支。
 - 审批账本以 `decision_id` 去重，重复应用同一 Router 决策不会生成第二张待批准卡。
 
 ### 本轮只读回放与写入边界结论
@@ -101,7 +101,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - 任务运行在任务所属节点的数据面 SQLite，Router 与审批账本在同一账户下各自持久化；跨节点动作没有共享事务，必须由审批记录固化目标节点、任务、root 和参数后由唯一执行器调用现有 HTTP 入口。
 - 任务、Run、NodeRun 分别由 `tasks`、`workflow_runs`、`workflow_node_runs` 表达；`node_states_json`、任务卡和 Router brief 是派生投影，不能反向覆盖 NodeRun 事实。
 - `workflowDrive` 的 per-task single-flight 与 `router_events` 的持久 claim 互补；`finish_worktree` 由 `taskFinish` 与 FinishPlan 幂等状态机保护，completion verifier 只结算已完成证据。
-- 本机只读回放确认 #47、#56、#59 的旧 Run/NodeRun 结果和会话键仍在，历史记录不需要迁移；#134、#135 没有留下额外的旧 schema 行。历史 `agent required` 只作为分类样本，不能从文本反推长期故障。
+- 本机只读回放确认 #47、#56、#59 的旧 Run/NodeRun 结果和会话键仍在，历史记录不需要迁移；#134、#135 没有 workflow Run/NodeRun，也没有 `task_execution_engines` 行，属于未迁移的历史任务。历史 `agent required` 只作为分类样本，不能从文本反推长期故障。
 
 ### 本轮补齐的审批执行闭环
 
