@@ -7,6 +7,10 @@
 - [Workflow / Runflow / Router Redesign](../archive/plans/2026-12-17-workflow-runflow-router-redesign.md) — 计划 2026-12-17，11 任务全部完成，合入 main 并推送（`c9db9f21` 及其前 20 个提交）；设计稿见 [router-workflow-node-resource-design](../archive/specs/2026-12-17-router-workflow-node-resource-design.md)。破坏性升级：无直连回落（直连走内置单节点 Workflow），Router 工具面为 canonical registry（无别名），Runflow 另存 Workflow 必须经用户批准，Router 不能自批。
 - [router-tool-object-refactor](../archive/plans/2026-12-17-router-tool-object-refactor.md) — 计划 2026-12-17，被上述重设计取代并落地；别名机制删除，无剩余动作，移入 archive。
 
+## 2026-12-18 看板节点状态、执行档与 Router 会话契约（Scope: G-WTN）
+
+- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) — Task 1–9 的 NodeRun 状态派生、运行期投影纠正、队列留言撤回、参数枚举校验、`agent=auto`、harness 收敛与 Router 工具面已提交；workflow_node_runs.harness 迁移代码在 `6b9cb9ee` cherry-pick 到 main。真实实例数据库尚未执行该迁移，部署另行授权。Router retry/answer/send 的显式 session new/continue、冻结执行器模型校验和会话删除全引用清理补充在 `83f68d9a`，目前仍在 `fix/router-session-authority`，尚未合入 main。后续生命周期核查由 Active 计划 [Router / Workflow 生命周期职责收敛](../plans/2026-12-18-router-workflow-lifecycle-convergence.md) 承接。
+
 ## Active 条目执行记录（非状态来源）
 
 > 本节原文保留，但不是 Active 清单；Active 只以 [plans 索引](README.md) 为准。

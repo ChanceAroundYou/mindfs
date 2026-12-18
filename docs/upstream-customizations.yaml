@@ -24911,13 +24911,13 @@ groups:
 
   # ── 节点状态真相源统一与执行档收敛 ────────────────────────────────
   - id: G-WTN
-    title: "NodeStates 让位给 NodeRun、执行档去 harness 并枚举化"
+    title: "节点状态、执行档与 Router 会话执行契约收敛"
     kind: feature
-    symptom: "在飞节点在 UI 与 Router brief 里显示成 pending（node_states_json 只在 Run 级转换时写，attempt 不更新），Router 据此给出错误的可用动作；harness 三个 dispatch 键指向同一 runner、86% 的行是空的，却与 agent 并列成第二个必填空档；节点 agent/model/mode/effort 零枚举校验，坏值拖到执行期才炸。"
-    why: "读侧一旦把 node_states_json 当首选，就会盖掉 NodeRun 事实——cancelled 毒化投影与 pending-vs-running 漂移是同一根因的两面，写入侧补丁只能覆盖无 run 行的节点。harness 是退化概念（工作流执行从不传它给 agent pool），留着会持续制造「两个字段该填同一个值」的误填。枚举与编辑期校验把失败从执行期前移到授权期，这是 agent required 一类故障的唯一根治点。合上游时丢失会恢复陈旧投影优先、双 Connector 字段与无校验的节点参数。"
-    boundary: "只允许纠正投影，不允许伪造执行事实：运行期状态工具不得把节点从 running 改成别的执行状态。agent=auto 解引用失败必须 fail closed，不静默回落默认 agent。删 workflow_node_runs.harness 列是不可逆动作，执行前单独取得用户确认。"
+    symptom: "在飞节点曾因 node_states_json 投影陈旧而在 UI 和 Router brief 显示为 pending；节点执行档存在重复 harness/agent 字段且可选参数缺少枚举校验；Router 对 retry/answer/send 的提示词曾承诺历史会话选择，但动作和执行层未贯通，跨执行器模型可被写入后延迟到执行期失败，会话删除也只清任务主绑定。"
+    why: "NodeRun、执行能力配置、Router 工具和 session adapter 必须共享同一条可验证契约。投影不能盖过执行行，Connector/model 必须按最终执行器校验，显式继续会话必须到达执行器，删除会话必须清理所有持久引用。合上游时丢失会恢复陈旧投影、无校验参数和 Router 声明与实际执行不一致。"
+    boundary: "只允许纠正投影，不允许伪造执行事实：运行期状态工具不得把节点从 running 改成别的执行状态。agent=auto 解引用失败必须 fail closed。retry 的 new 表示新建会话，continue 只允许复用同一节点会话；answer/send 的 session_key 必须属于该节点。模型按冻结执行器校验。删除 session 时只清理仍指向该 session 的绑定。workflow_node_runs.harness 列只在真实库备份并经授权的迁移流程中删除。"
     files:
-      - docs/plans/2026-12-18-kanban-node-state-and-exec-profile.md
+      - docs/archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md
       - server/internal/kanban/router_brief_node_status.go
       - server/internal/kanban/router_node_reconcile.go
       - server/internal/kanban/router_tools_node_reconcile.go
@@ -24928,6 +24928,26 @@ groups:
       - server/internal/kanban/workflow_param_enums_source.go
       - server/internal/kanban/router_tools_param_check.go
       - server/internal/kanban/workflow_node_agent_auto.go
+      - server/internal/kanban/activity_route_deliver.go
+      - server/internal/kanban/activity_route_send_interrupt.go
+      - server/internal/kanban/activity_route_supervision.go
+      - server/internal/kanban/activity_service_ports.go
+      - server/internal/kanban/router_node_admin.go
+      - server/internal/kanban/router_node_model_validate.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_supervision_tools.go
+      - server/internal/kanban/router_tools_answer.go
+      - server/internal/kanban/router_tools_node_control.go
+      - server/internal/kanban/service_task_names.go
+      - server/internal/kanban/task_store.go
+      - server/internal/kanban/task_store_workflow_runtime.go
+      - server/internal/kanban/task_store_workflow_send_to_node.go
+      - server/internal/kanban/workflow_node_answer.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/kanban/workflow_node_session_selection.go
+      - server/internal/kanban/workflow_node_supervision_retry.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/workflow_runtime_node_admin.go
     tests:
       - server/internal/kanban/workflow_node_agent_default_test.go
       - server/internal/kanban/router_brief_nodes_state_precedence_test.go
@@ -24938,6 +24958,13 @@ groups:
       - server/internal/kanban/workflow_param_enums_test.go
       - server/internal/kanban/router_tools_param_check_test.go
       - server/internal/kanban/workflow_node_agent_auto_test.go
+      - server/internal/kanban/router_node_admin_test.go
+      - server/internal/kanban/router_supervision_actions_test.go
+      - server/internal/kanban/router_tools_answer_test.go
+      - server/internal/kanban/router_user_turn_supervision_test.go
+      - server/internal/kanban/service_session_link_test.go
+      - server/internal/kanban/workflow_node_control_test.go
+      - server/internal/kanban/workflow_node_executor_test.go
       - server/internal/kanban/workflow_node_harness_removal_test.go
       - server/internal/kanban/workflow_node_harness_drop_test.go
     anchors:
@@ -24965,45 +24992,39 @@ groups:
       - 'server/internal/kanban/workflow_node_agent_auto.go:func ResolveNodeAgentProfile(profile WorkflowNodeAgentProfile) (WorkflowNodeAgentProfile, error) {'
       - 'internal/dispatch/manifest.go:func ResolveAgent(model string) (string, bool) {'
       - 'internal/dispatch/manifest.go:var agentManifests = map[string]Manifest{"claude": claudeManifest, "codex": codexManifest}'
-
-  # ── Router 会话续跑与节点执行事实对齐 ─────────────────────────────
-  - id: G-WTN
-    title: "Router 显式会话选择与工作流节点执行事实对齐"
-    kind: fix
-    symptom: "Router 提示词承诺 retry/answer/send 可选择历史会话，但工具、动作和服务层没有对应参数；普通 retry 会创建空白 session_key，NodeRun 指定会话又可能被 run/same_stage 策略覆盖。节点模型改档也只在执行期才发现跨 harness 不兼容，删除节点会话则只清任务主绑定，留下 workflow 幽灵引用。"
-    why: "用户明确要求继续已有节点会话时，执行层必须证明消息进入所选会话，不能在 Router 声称继续后另开一段；模型不兼容必须在 Router 写动作前拒绝；会话删除必须同事务清理所有引用，否则任务状态和后续路由会继续读取不存在的会话。"
-    boundary: "retry 的 new 明确创建新会话，continue 才允许复用同节点历史会话；answer 保留当前绑定并支持显式选择同节点历史会话；send 只向已有会话投递，不新增 attempt。所有会话选择和模型改档均服务端校验，不能信任 Router 自述。"
-    files:
-      - server/internal/kanban/activity_route_deliver.go
-      - server/internal/kanban/activity_route_send_interrupt.go
-      - server/internal/kanban/activity_route_supervision.go
-      - server/internal/kanban/activity_service_ports.go
-      - server/internal/kanban/router_node_admin.go
-      - server/internal/kanban/router_node_model_validate.go
-      - server/internal/kanban/router_supervision_actions.go
-      - server/internal/kanban/router_supervision_tools.go
-      - server/internal/kanban/router_tools_answer.go
-      - server/internal/kanban/router_tools_node_control.go
-      - server/internal/kanban/service_task_names.go
-      - server/internal/kanban/task_store.go
-      - server/internal/kanban/task_store_workflow_runtime.go
-      - server/internal/kanban/task_store_workflow_send_to_node.go
-      - server/internal/kanban/workflow_node_answer.go
-      - server/internal/kanban/workflow_node_executor.go
-      - server/internal/kanban/workflow_node_session_selection.go
-      - server/internal/kanban/workflow_node_supervision_retry.go
-      - server/internal/kanban/workflow_runtime.go
-      - server/internal/kanban/workflow_runtime_node_admin.go
-    tests:
-      - server/internal/kanban/router_node_admin_test.go
-      - server/internal/kanban/router_supervision_actions_test.go
-      - server/internal/kanban/router_tools_answer_test.go
-      - server/internal/kanban/router_user_turn_supervision_test.go
-      - server/internal/kanban/service_session_link_test.go
-      - server/internal/kanban/workflow_node_control_test.go
-      - server/internal/kanban/workflow_node_executor_test.go
-    anchors:
       - 'server/internal/kanban/workflow_node_session_selection.go:func effectiveWorkflowSessionPolicy('
       - 'server/internal/kanban/workflow_runtime_node_admin.go:if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {'
-      - 'server/internal/kanban/task_store.go:UPDATE workflow_node_runs SET session_key = ''''
+      - "server/internal/kanban/task_store.go:UPDATE workflow_node_runs SET session_key = ''"
       - 'server/internal/kanban/router_supervision_tools.go:"session_mode": map[string]any'
+
+  # ── Router / Workflow 生命周期职责收敛 ──────────────────────────────
+  - id: G-WTO
+    title: "Router / Workflow 生命周期职责收敛"
+    kind: fix
+    symptom: "Router、workflow driver、recovery、completion verifier 与 worktree finish 在失败、恢复、重试和收尾时依赖不同状态视图；历史任务出现相同节点重复启动、失败后无有效收尾、任务头与当前 Run 结果不一致等现场。"
+    why: "这些路径各自承担不同职责，但写入入口、幂等键和恢复边界尚未用一张矩阵核对。若直接重建一套 command/job/scheduler，会再增加控制路径；若合并职责而不保留 unknown、副作用证据、并行节点和人工授权语义，则会产生重复执行或越权。"
+    boundary: "先完成只读取证与写入图，再按被证实的重复副作用修复现有账本、driver、recovery、completion 与 finish 路径。保留合法节点并行；不新增协调器/CompletionJob/FinishJob，除非证据证明现有持久状态无法表达需求。未知副作用不自动重放；审批、human_gate、question 授权语义分别保留；不部署、不迁移真实实例数据库、不重启服务。"
+    files:
+      - docs/plans/2026-12-18-router-workflow-lifecycle-convergence.md
+      - docs/architecture.md
+      - docs/multi-node-control-plane.md
+      - server/internal/kanban/router_coordinate.go
+      - server/internal/kanban/router_event_lifecycle.go
+      - server/internal/kanban/router_task_health.go
+      - server/internal/kanban/workflow_runtime.go
+      - server/internal/kanban/workflow_driver.go
+      - server/internal/kanban/workflow_recovery.go
+      - server/internal/kanban/service_completion_verifier.go
+      - server/internal/kanban/worktree_finish.go
+    tests:
+      - server/internal/kanban/workflow_runtime_test.go
+      - server/internal/kanban/workflow_recovery_test.go
+      - server/internal/kanban/router_event_lease_test.go
+      - server/internal/kanban/service_finish_outcome_test.go
+      - server/internal/kanban/service_worktree_auto_finish_test.go
+    anchors:
+      - 'server/internal/kanban/workflow_runtime.go:type workflowDrive struct {'
+      - 'server/internal/kanban/router_event_lifecycle.go:func (s *RouterStore) ClaimEvent('
+      - 'server/internal/kanban/workflow_recovery.go:func (s *Service) recoverWorkflowRunsOnStartup('
+      - 'server/internal/kanban/service_completion_verifier.go:func (s *Service) reconcileVerifyingCompletions('
+      - 'server/internal/kanban/worktree_finish.go:func (s *Service) FinishTaskWorktree('

@@ -1,0 +1,109 @@
+# Router / Workflow 生命周期职责收敛
+
+> Scope IDs: G-WTO（claimed 2026-12-18T10:09Z）
+
+> 状态：Active
+
+## 目标
+
+针对 pc-wsl 上两个项目近期 task 暴露的 Router 控制、节点重试、会话续跑、完成验证和 worktree 收尾失配，先还原实际写入链与状态所有权，再在现有事件账本、workflow driver、恢复、completion verifier 和 finish 流程上消除已证实的重复决策与重复副作用。
+
+本计划的目标是同一条事实只有一个权威写入者、各读侧使用一致的派生规则；保留 workflow 的合法并行节点、任务级 Router 回合和受保护授权语义。
+
+## 既有实现与证据
+
+- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) 记录 G-WTN 的 NodeRun 优先状态派生、参数校验、会话选择和会话引用清理。
+- [Router 自主任务管理计划](../archive/plans/2026-12-10-router-autonomous-task-management.md) 已规定复用 coordinate/event lifecycle、恢复后先 reconcile、unknown 副作用不重放、监督预算与业务 ask 分开。本计划将这些约束作为现有设计输入。
+- [关键架构约束](../architecture.md) 与 [多节点控制面边界](../multi-node-control-plane.md) 规定单读派发、控制面归属及 worker 数据面边界，本文不重定义这些规则。
+
+## 现场证据与范围
+
+2026-12-18 对 pc-wsl 的只读核查发现：
+
+- 只有一个 MindFS systemd 主进程；“多个 daemon 同时写同一实例”没有证据。
+- #134、#135 的用户要求指定节点会话续跑，但 Router 工具、动作与执行器之间会话选择契约不完整。retry 可创建新 attempt，用户要求的继续语义无法可靠到达执行器。
+- #47 的节点模型 `gpt-6.1-terra` 与 Claude manifest 不兼容，模型值曾被写入后才在执行期失败。其历史收尾还多次遇到 `agent required` 和缺少完成标记。
+- #59 删除关联会话后仅能看到任务解绑错误，历史代码按主会话反查，workflow Run / NodeRun 的 session 引用可能残留；同一任务还出现 `task already migrated to workflow run` 与 worktree 合并前置条件失败。
+- #136、#137 随后均收敛到 success；#138 检查时仍运行。此类瞬时 waiting_user / running 观察必须按当前事件和任务状态复核，不能作为长期故障结论。
+- 已有近期代码分别实现 NodeRun 优先读侧、Router event 生命周期账本、workflow per-task single-flight、启动恢复、任务健康巡检、supervision 重试预算、completion evidence gate、worktree finish 幂等路径。计划先判定这些路径的边界和重叠，再决定是否需要改造。
+
+## 状态与写入边界
+
+实现前维护下表，并用调用点、事务和事件证明每个格子的结论。不要把不同生命周期事实压成一个 task status。
+
+| 事实 | 权威记录 | 读侧/派生 | 需核对的写入入口 |
+|---|---|---|---|
+| 用户目标、审批与任务终态 | task、activities、approval/gate | 工作台 task 卡、Router brief | user activity、Router action、gate/approval API、complete/cancel/pause |
+| 一轮计划和图版本 | workflow_runs graph/revision 与 workflow events | Router brief、Run timeline | start/patch/edit/resume/recovery |
+| 节点一次尝试及执行结果 | workflow_node_runs 与 workflow events | brief node card、Run graph UI、completion evidence | driver claim/start/finish、retry/answer/cancel/restore、recovery |
+| Router 决策及副作用游标 | router events、decision/action 记录 | Router transcript、event health | user turn、settled/heartbeat/reconcile、lease reclaim |
+| 会话资源绑定 | session manager + task/run/node/activity 引用 | session list、node card、replying probes | create/retry/answer/send/repoint/delete |
+| completion / worktree 收尾 | completion evidence 与 finish 状态记录 | task result、attention、worktree status | completion verifier、finish turn、mechanical teardown |
+
+Task status、Run status、NodeRun status、session 是否活跃、approval 是否等待、worktree 是否可清理分别表达不同事实。`running` 不推导为 session live；`replying=false` 不推导为进程死亡；attempt 失败不证明外部副作用没有发生。
+
+## 固定设计约束
+
+1. 先复用现有 coordinate/event lifecycle、workflow driver、recovery、completion verifier 和 worktree finish 接口。只有 Stage 0 的调用图证明现有持久记录无法表达某项事实时，才增加新实体或队列。
+2. 同一 task 的 workflow driver 单飞，不限制同一 Run 中不同节点合法并行。
+3. NodeRun 行记录实际 attempt。`node_states_json`、task status、attention 和 UI 卡片作为投影时要给出明确派生规则，不能反向覆盖更强的执行事实。
+4. 在一个 SQLite 事务内可原子提交的数据库变更使用现有事务、CAS 和稳定 effect ID。agent session、git、worktree 文件操作无法与 SQLite 原子提交，必须记录意图与结果并可 reconcile，不能宣称由一个数据库事务包住。
+5. 未知副作用保持 unknown。只在证据证明上次动作未开始或可幂等重放，且任务授权仍允许时重试。超时、事件重复、预算耗尽和用户继续留言都不自动证明可安全重试。
+6. Router 是不可信执行决策输入。会话归属、模型/agent 兼容、节点当前状态、审批绑定和任务终态由服务端重新校验。
+7. task、Run、NodeRun、sessions 和本地 workflow 草稿是节点数据面。主控发布 workflow 仍是控制面唯一真值；本计划不新增跨节点共享 SQLite 或跨节点原子事务。
+8. 用户输入中的任意自然语言不能被本计划假设成已机器解析的权限规则。先审计现有 gate、approval、workflow choice 与 task 输入的强制边界，再提出有限结构化约束和更新规则供实现。
+9. 禁止仅以文本相似度合并待办，禁止把普通 question、human_gate 与受保护 approval 合并成同一种授权。
+
+## 执行阶段
+
+### Stage 0 — 只读写入图与故障回放
+
+- 为 task / Run / NodeRun / Router event / session / completion / finish 标出生产写入函数、事务边界、稳定 ID、重放行为、并发 claim、进程重启恢复与所有读侧投影。
+- 追踪 `router_retry_node`、`answer_waiting_node`、`send_to_node` 从工具 schema 到 action、apply、NodeRun、adapter 和 session manager 的完整调用链。
+- 追踪 `finish_auto_queued`、finish turn、completion verifier、task complete 与 worktree teardown 的完整先后顺序和失败补偿。
+- 对 #47、#59、#134、#135 的事件 / decision / NodeRun / session transcript / worktree 记录做只读回放。对历史 #56、#113 等 `agent required` 和 `startup_ambiguous_side_effect` 只作为分类样本，复核最新证据后再定性。
+- 输出逐入口矩阵、时序图、重复写入候选及证据链接。仅有重复读或多个专责组件不判为重复控制器。
+
+验收条件是每项高严重度发现至少由一条权威事件或写入路径支持，并写清复现条件、状态权威、实际副作用、修复归属和未知项。`one daemon` 只排除多 daemon 抢同一实例的假设，不证明同一进程内部没有重复动作。
+
+### Stage 1 — 收敛已证实的重复决策与副作用
+
+- 把每个动作的幂等键、数据库提交点、外部副作用点、事件游标推进点和重启补偿规则列为契约。
+- 对同一 task/Run 重复 trigger 验证 single-flight 与持久 event claim 是否互补；如存在缺口，在现有账本或 NodeRun 状态上补 CAS/effect ID，不再旁建一套队列。
+- 对 `task already migrated to workflow run` 追出可达旧入口与迁移后状态；若旧入口仍被正常路由调用，建立单一兼容跳转并返回既有 Run 结果，否则删除已证实不可达的 writer。保留历史数据读取。
+- 对 `agent required` 沿真实执行配置追根因，区分调用时缺 agent、默认 agent 丢失和 completion/finish runner 未装配。启动前验证所需 capability，失败时产生一个明确终态/可恢复事件，不启动空转 session。
+- 修复 completion 与 finish 失败后的恢复链，使已完成证据不重复结算，缺证据时只调用已有可执行验证/补做入口；不另造 CompletionJob / FinishJob，除非 Stage 0 证明当前持久状态不能恢复。
+
+每个修复必须有真实入口回归测试，覆盖 duplicate delivery、并发 trigger、进程恢复、外部副作用结果不明和已有历史行。不得仅测 helper 函数。
+
+### Stage 2 — 收敛权限与执行能力契约
+
+- 保持 session `new` / `continue` / 历史 session 选择在 tool schema、action、apply、NodeRun、adapter 中语义一致；执行器使用的 session 必须等于回执所报告的 session。
+- retry、answer、send、interrupt 的状态前置条件必须基于最新 NodeRun + live session probe，清楚区分“投递现有回合”和“创建新 attempt”。
+- 模型改档、workflow edit、agent 选择都通过同一执行器能力校验。优先使用 NodeRun 冻结的 executor profile；未冻结时按 Run graph/default 解析。
+- 核实 gate / approval / ask 的权限来源、批准者、目标 task/action 绑定、过期或撤销行为及服务端校验。不把 Router 的说明文字作为授权证明。
+- 如果需要新的 task-level policy 字段，先定义有限 schema、创建/更新时的用户来源记录、允许更新它的动作、旧任务缺省值和拒绝记录，再实施代码；不声称可以可靠解析任意历史自然语言权限。
+
+验收条件包括跨 harness 错误在写入期被拒，指定历史会话实际被 adapter 使用，越权动作无法经普通 message 或 Router 自述绕过，真实 approval 仍必须由绑定审批入口处理。
+
+### Stage 3 — 去除已证明无用的旧路径
+
+- 每个删除项需有引用扫描、运行路径证据、旧数据兼容说明和独立测试。
+- 迁移前确认备份、schema version、回滚/向前修复步骤。历史 NodeRun、Router decision、活动、会话转录可读性必须保留。
+- 不双写新旧状态。读侧影子比对只读且有结束条件。切换一个 writer 后先重放现场，再删确认不可达的旧 writer。
+- 一次只切一个生命周期边界。完成一个边界后更新计划状态和登记，再进入下一个边界。
+
+## 全局验收
+
+- 任意 task/revision 下同时最多一个推进该 Run 的 workflow driver；不同节点按 graph 并行度合法并行。
+- 同一 Router effect ID、activity ID、NodeRun identity 重放不会生成第二个外部动作或第二条 attempt。
+- 数据库提交前崩溃、外部调用成功后崩溃、结果未知、服务重启、relay 中断、lease 到期均有明确定义的下一步。
+- UI、Router brief、task list 和 completion gate 对同一 NodeRun 事实给出一致结论，并保留各自不同的状态维度。
+- retry/session/model/worktree/approval 实际执行结果与 Router 用户回执一致。
+- 旧任务、legacy engine、历史 workflow schema 和已删除会话均有明确兼容行为。
+- 门禁至少覆盖 `go test ./server/internal/kanban -count=1`、`go test ./server/internal/api ./internal/dispatch`、`make check-upstream`。若改前端状态投影，再增加 `npx tsc --noEmit` 与相关 vitest。
+- 验收报告注明实际分支基点、路径、测试命令和结果、未验证的现场、迁移状态。仅本地提交，不在本计划授权 push、deploy、数据库迁移或服务重启。
+
+## 停止条件
+
+若只读 Stage 0 证明两条路径只是对不同状态域分别负责，则保留两者并收窄后续改动。若发现真实权限策略需要产品决策、schema migration 会删除现场数据、或部署需要触及真实数据库/服务，则把具体冲突和可选方案写回本计划对应条目，等待相应裁决后继续独立可做部分。
