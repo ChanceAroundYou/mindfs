@@ -260,10 +260,11 @@ func TestValidateRouterActionsRejectsRunningNodeCard(t *testing.T) {
 }
 
 type stubNodeAdmin struct {
-	modelCalls   []string
-	sessionCalls []string
-	skipCalls    []string
-	patchCalls   []string
+	modelCalls     []string
+	sessionCalls   []string
+	skipCalls      []string
+	reconcileCalls []string
+	patchCalls     []string
 }
 
 func (s *stubNodeAdmin) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error {
@@ -279,6 +280,11 @@ func (s *stubNodeAdmin) SetWorkflowNodeSessionForRouter(ctx context.Context, roo
 func (s *stubNodeAdmin) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error {
 	s.skipCalls = append(s.skipCalls, taskID+"/"+nodeID)
 	return nil
+}
+
+func (s *stubNodeAdmin) ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error) {
+	s.reconcileCalls = append(s.reconcileCalls, taskID+"/"+nodeID)
+	return NodeStateReconcile{}, nil
 }
 
 func (s *stubNodeAdmin) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {

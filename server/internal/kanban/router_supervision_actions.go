@@ -70,6 +70,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			if err := validateRestoreAction(obs, action); err != nil {
 				return err
 			}
+		case RouterActionReconcileNodeState:
+			if obs == nil {
+				return errors.New("reconcile_node_state requires a supervision block; this turn has none")
+			}
+			if err := validateReconcileAction(obs, action); err != nil {
+				return err
+			}
 		case RouterActionSetNodeStatus:
 			if obs == nil {
 				return errors.New("set_node_status requires a supervision block; this turn has none")
@@ -307,6 +314,23 @@ func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservat
 			"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 	}
 	return nil
+}
+
+// validateReconcileAction 只要求目标是本轮的节点。校正不改执行，所以它不需要
+// 「本回合读过会话」那种证据；「有没有行可依据、投影是不是被取代冻结」由 apply
+// 层带理由回报，不在这里挡。
+func validateReconcileAction(obs *SupervisionObservation, action RouterAction) error {
+	nodeID := strings.TrimSpace(action.NodeID)
+	if nodeID == "" {
+		return nil
+	}
+	for i := range obs.OpenNodes {
+		if obs.OpenNodes[i].NodeID == nodeID {
+			return nil
+		}
+	}
+	return fmt.Errorf("reconcile_node_state targets %q, which is not an open node of run %s; open nodes: %s",
+		nodeID, obs.RunID, supervisionOpenNodeList(obs))
 }
 
 // validateInterruptAction 要求目标是本 Run 里正在运行的那一个节点。

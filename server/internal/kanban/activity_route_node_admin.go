@@ -19,6 +19,9 @@ type ActivityNodeAdmin interface {
 	SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error
 	SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, taskID, nodeID, sessionKey, reason string) error
 	SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error
+	// ReconcileNodeStateForRouter 只校正 Run 投影：把 node_states 对齐到 NodeRun 行
+	// 事实。它不碰行、不唤醒 driver、不改任务状态 —— 改变执行仍是别的动作的事。
+	ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error)
 	// PatchWorkflowRunForRouter 直接修改当前 Run 的未触发子图。revision CAS
 	// 冲突时，若补丁后置条件已经成立则视为成功（重放安全）。
 	PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error
@@ -74,6 +77,37 @@ func (s *ActivityService) applyRouteSkipNode(ctx context.Context, decision *Rout
 	}
 	return s.recordNodeAdminNote(ctx, decision, task, "route-skip:"+decision.ID+":"+strconv.Itoa(action.Seq),
 		"已跳过节点「"+nodeID+"」，下游继续执行。")
+}
+
+func (s *ActivityService) applyRouteReconcileNodeState(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	if s.nodeAdmin == nil {
+		return errors.New("reconcile_node_state is not available: node admin not configured")
+	}
+	reason := strings.TrimSpace(action.Body)
+	if reason == "" {
+		return errors.New("reconcile_node_state: reason required")
+	}
+	report, err := s.nodeAdmin.ReconcileNodeStateForRouter(ctx, task.RootID, decision.TaskID, strings.TrimSpace(action.NodeID), reason)
+	if err != nil {
+		return err
+	}
+	body := reconcileReportText(report)
+	return s.recordNodeAdminNote(ctx, decision, task, "route-reconcile:"+decision.ID+":"+strconv.Itoa(action.Seq), body)
+}
+
+// reconcileReportText 把校正结果写成人话：改了什么、哪些没动以及为什么。
+func reconcileReportText(report NodeStateReconcile) string {
+	parts := make([]string, 0, len(report.Changed)+len(report.Skipped))
+	for _, change := range report.Changed {
+		parts = append(parts, change.NodeID+"："+change.From+"→"+change.To)
+	}
+	for _, skip := range report.Skipped {
+		parts = append(parts, skip.NodeID+"：未校正（"+skip.Reason+"）")
+	}
+	if len(parts) == 0 {
+		return "节点投影已经与执行事实一致，无需校正。"
+	}
+	return "节点投影校正：" + strings.Join(parts, "；") + "。执行未被改动。"
 }
 
 func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {

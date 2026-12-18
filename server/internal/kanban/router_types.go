@@ -303,6 +303,10 @@ const (
 	// 与 restore_node 的分工：restore 只有「回到 queued 重排」一条出路；活已经干完
 	// 只是结论没记下来的节点，正确动作是定成 success 让下游继续。
 	RouterActionSetNodeStatus RouterActionKind = "set_node_status"
+	// RouterActionReconcileNodeState 只校正 Run 投影：把 node_states_json 对齐到
+	// NodeRun 行事实。它不改执行 —— 不碰行、不唤醒 driver、不改任务状态；要改变
+	// 执行仍然走 cancel / retry / restore / set_node_status。
+	RouterActionReconcileNodeState RouterActionKind = "reconcile_node_state"
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
 	// 供 complete_task 的证据门逐条核对。
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"

@@ -357,7 +357,7 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
 			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
-			RouterActionSetNodeStatus:
+			RouterActionSetNodeStatus, RouterActionReconcileNodeState:
 			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
 		default:
 			return fmt.Errorf("invalid action kind %q", action.Kind)

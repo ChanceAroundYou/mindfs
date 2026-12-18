@@ -10067,11 +10067,11 @@ groups:
       - 'server/internal/kanban/router_tools.go:case RouterActionAnswerWaiting:'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) answerTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
-      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] != NodeRunWaitingUser:'
+      - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
       - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）'
       - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
-      - 'server/internal/kanban/workflow_node_answer.go:if state := run.NodeStates[nr.NodeID]; state != NodeRunWaitingUser {'
+      - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)'
@@ -24919,10 +24919,13 @@ groups:
     files:
       - docs/plans/2026-12-18-kanban-node-state-and-exec-profile.md
       - server/internal/kanban/router_brief_node_status.go
+      - server/internal/kanban/router_node_reconcile.go
+      - server/internal/kanban/router_tools_node_reconcile.go
     tests:
       - server/internal/kanban/workflow_node_agent_default_test.go
       - server/internal/kanban/router_brief_nodes_state_precedence_test.go
       - server/internal/kanban/workflow_node_answer_projection_test.go
+      - server/internal/kanban/router_node_reconcile_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
@@ -24930,4 +24933,6 @@ groups:
       - 'server/internal/kanban/workflow_node_answer.go:latestNodeRunOf(runs, nr.NodeID)'
       - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
       - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {'
+      - 'server/internal/kanban/router_node_reconcile.go:func (s *Service) ReconcileNodeStateForRouter('
+      - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node_state",'
       - 'web/src/components/task/runGraphModel.ts:const status = latestNodeRun(nodeRuns, nodeID)?.status;'

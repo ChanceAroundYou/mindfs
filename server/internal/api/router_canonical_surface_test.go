@@ -28,7 +28,7 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 	}
 }
 
-// canonicalRouterToolNames 是与 kanban canonical surface 测试同源的 35 个名字。
+// canonicalRouterToolNames 是与 kanban canonical surface 测试同源的名字。
 // SDK 绑定（api 注册给模型的工具句柄）必须与 registry 一一对应：名字、schema、
 // handler 三者齐备，旧名一律不在其中。
 var canonicalRouterToolNames = []string{
@@ -38,7 +38,8 @@ var canonicalRouterToolNames = []string{
 	"router_inspect_workflow", "router_edit_workflow", "router_request_save_workflow_from_runflow",
 	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow", "router_resume_runflow",
 	"router_retry_node", "router_cancel_node", "router_interrupt_node", "router_restore_node",
-	"router_skip_node", "router_set_node_status", "router_set_node_model", "router_set_node_session",
+	"router_skip_node", "router_set_node_status", "router_reconcile_node_state", "router_set_node_model",
+	"router_set_node_session",
 	"router_send_to_node", "router_read_node_session", "router_answer_waiting_node",
 	"router_deliver_to_active_run", "router_repoint_node_session",
 	"router_message_user", "router_ask_user", "router_notify_user", "router_stay_silent", "router_create_approval",

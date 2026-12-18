@@ -18,6 +18,7 @@
   "router_notify_user",
   "router_pause_task",
   "router_read_node_session",
+  "router_reconcile_node_state",
   "router_record_acceptance",
   "router_rename_task",
   "router_repoint_node_session",
