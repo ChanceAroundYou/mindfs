@@ -70,9 +70,23 @@ func TestRouterPatchRunToolRejectsInvalidModel(t *testing.T) {
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-model", "run-patch-model", twoAgentGraph())
 	env := patchRunToolEnv(t, store, run.TaskID)
 	tool := toolByName(t, env, "router_edit_runflow")
-	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"verify","fields":{"harness":"claude","model":"definitely-not-a-model"}}]}`)
+	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"verify","fields":{"agent":"claude","model":"definitely-not-a-model"}}]}`)
 	if _, err := tool.Handler(context.Background(), raw); err == nil {
 		t.Fatal("invalid model accepted")
+	}
+	if actions := calledActions(t, env); len(actions) != 0 {
+		t.Fatalf("rejected patch must not record an action: %+v", actions)
+	}
+}
+
+func TestRouterPatchRunToolRejectsHarnessField(t *testing.T) {
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-patch-harness", "run-patch-harness", twoAgentGraph())
+	env := patchRunToolEnv(t, store, run.TaskID)
+	tool := toolByName(t, env, "router_edit_runflow")
+	raw := json.RawMessage(`{"operations":[{"op":"update_fields","node_id":"verify","fields":{"harness":"claude"}}]}`)
+	_, err := tool.Handler(context.Background(), raw)
+	if err == nil || !strings.Contains(err.Error(), "harness") {
+		t.Fatalf("err=%v want a readable harness rejection", err)
 	}
 	if actions := calledActions(t, env); len(actions) != 0 {
 		t.Fatalf("rejected patch must not record an action: %+v", actions)
