@@ -351,6 +351,9 @@ func claudeModelInfo(model claudeagent.ModelInfo) types.ModelInfo {
 	}
 }
 
-func claudeEffortLevels() []string {
+// EffortLevels 是 effort 的唯一名单：agent 目录项、编辑期枚举校验与探针回显都取它。
+func EffortLevels() []string {
 	return []string{"low", "medium", "high", "xhigh", "max"}
 }
+
+func claudeEffortLevels() []string { return EffortLevels() }

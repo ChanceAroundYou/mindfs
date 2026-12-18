@@ -245,3 +245,18 @@ func ResolveHarnessModel(harness, model string) (ManifestEntry, bool) {
 func (m Manifest) String() string {
 	return fmt.Sprintf("%s manifest (%d models)", m.Harness, len(m.Entries))
 }
+
+// AllowedModels 返回某个 harness 的 manifest 里的模型 id，按 id 排序。
+// 没有这个 harness 的 manifest 时返回 nil, false —— 调用方据此决定「不校验」，
+// 而不是另编一份名单出来。
+func AllowedModels(harness string) ([]string, bool) {
+	m, ok := manifestFor(harness)
+	if !ok {
+		return nil, false
+	}
+	ids := m.sortedIDs()
+	if len(ids) == 0 {
+		return nil, false
+	}
+	return ids, true
+}

@@ -187,6 +187,9 @@ func inferAgentEfforts(models []agenttypes.ModelInfo) []string {
 	return []string{"low", "medium", "high", "xhigh"}
 }
 
+// FastServiceValues 是 fast_service 的唯一名单：选择器、落盘值与编辑期校验取同一份。
+var FastServiceValues = []string{"on", "off"}
+
 func supportsAgentFastService(agentName string) bool {
 	return strings.TrimSpace(agentName) == "codex"
 }
