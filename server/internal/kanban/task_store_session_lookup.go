@@ -44,6 +44,12 @@ func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (st
 			[]any{sessionKey}},
 		{`SELECT task_id FROM task_activities WHERE session_key = ? ORDER BY created_at DESC LIMIT 1`,
 			[]any{sessionKey}},
+		// Router 会话排在最后：它是调度者不是执行者，反查到任务就够了，执行侧还有
+		// 绑定就以执行侧为准。漏掉它会让「主会话被删、执行侧绑定清空、只剩 Router
+		// 会话」的任务反查为空 —— 回合结算据此调的 ResumeBlockedWorktreeFinish 就
+		// 永远续不上被 finish_teardown_failed 挡住的收尾，用户只看到「任务已解绑」。
+		{`SELECT owner_id FROM router_sessions WHERE scope = ? AND session_key = ? ORDER BY updated_at DESC LIMIT 1`,
+			[]any{string(RouterScopeTask), sessionKey}},
 	}
 	for _, lk := range lookups {
 		var taskID string

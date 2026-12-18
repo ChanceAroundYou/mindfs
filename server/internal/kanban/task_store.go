@@ -336,6 +336,12 @@ func (s *TaskStore) ClearSessionRefs(ctx context.Context, taskID, sessionKey str
 		now, taskID, key); err != nil {
 		return err
 	}
+	// Router 的任务范围绑定与 TaskRelatedSessionKeys 用同一个集合：留一条指向
+	// 已删会话的绑定，Router 下次会照着它去复用一个已经不存在的会话。
+	if _, err := tx.ExecContext(ctx, `UPDATE router_sessions SET session_key = '', updated_at = ? WHERE scope = ? AND owner_id = ? AND session_key = ?`,
+		now, string(RouterScopeTask), taskID, key); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
