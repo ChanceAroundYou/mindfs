@@ -257,3 +257,48 @@ func TestCompleteTaskNoRunWithMachinePassCommits(t *testing.T) {
 		t.Fatal("机检通过不该起复核回合：记录停在 verifying")
 	}
 }
+
+// 现场（pc-wsl run-e95b496939d744c3）：turn_settled 那条决策已经收过尾，8 秒后
+// run_settled 的**另一条**决策又发 complete_task，于是同一个任务被结算两次，
+// finish 也又排了一次。commitCompletion 原有的重放守卫只认同一个 decisionID，
+// 挡不住这种跨决策重放。
+func TestCompleteTaskDoesNotResettleAcrossDecisions(t *testing.T) {
+	ctx := context.Background()
+	f := newCompletionFixture(t, &CompletionContract{
+		Requirements: []CompletionRequirement{
+			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
+		},
+	})
+	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+
+	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("三个文件改完，测试跑过")); err != nil {
+		t.Fatalf("applyCompleteTask first: %v", err)
+	}
+	settled, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if settled.Status != StatusSuccess {
+		t.Fatalf("first completion status = %q, want success", settled.Status)
+	}
+	completed := countTaskEvents(t, f, "completed")
+
+	// 第二条决策带着已收口任务的当前快照重发收尾：必须是无操作。
+	if err := f.svc.applyCompleteTask(ctx, f.store, settled, completionDecision(f, "dec-second"), completionAction("再收一次")); err != nil {
+		t.Fatalf("applyCompleteTask second: %v", err)
+	}
+	if got := countTaskEvents(t, f, "completed"); got != completed {
+		t.Fatalf("completed events = %d, want %d：第二条决策又结算了一次", got, completed)
+	}
+	if rows := completionSystemRows(t, f, "completion-evidence:dec-second"); len(rows) != 0 {
+		t.Fatalf("second decision wrote %d evidence rows, want 0", len(rows))
+	}
+	again, err := f.store.GetTask(ctx, f.task.ID)
+	must(t, err, "GetTask")
+	if again.ResultSummary != "三个文件改完，测试跑过" {
+		t.Fatalf("result summary = %q, want the first decision's summary to stay authoritative", again.ResultSummary)
+	}
+	record, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+	must(t, err, "GetTaskCompletion")
+	if !found || record.DecisionID != "dec-first" {
+		t.Fatalf("completion record = %+v (found=%v), want the first decision to stay authoritative", record, found)
+	}
+}
