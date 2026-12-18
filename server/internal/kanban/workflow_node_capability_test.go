@@ -391,3 +391,35 @@ func hasWorkflowEvent(events []WorkflowRunEvent, typ, nodeRunID string) bool {
 	}
 	return false
 }
+
+// 冻结行上的空 agent 不携带信息，无条件赋值却会把图上已经选定的 agent 抹回空 ——
+// 节点起来就报 "agent required"（现场 #47 那一类）。model 的空值**是**有信息的：
+// 换 Connector 时故意清掉绑定 harness 的模型，避免把 claude 的模型名发给 codex，
+// 所以 model 保持无条件覆盖。
+func TestFrozenNodeProfileKeepsGraphAgentWhenTheRowHasNone(t *testing.T) {
+	basis, err := marshalWorkflowConnectorBasis(workflowConnectorCapabilityBasis{Connector: "claude"})
+	if err != nil {
+		t.Fatalf("marshal basis: %v", err)
+	}
+	profile := WorkflowNodeAgentProfile{Agent: "claude", Model: "sonnet", Mode: "plan"}
+
+	got := workflowFrozenNodeProfile(profile, NodeRun{Agent: "", Model: "sonnet", CapabilityBasis: basis})
+	if got.Agent != "claude" {
+		t.Fatalf("agent = %q, want the graph's claude（冻结行的空值不该抹掉它）", got.Agent)
+	}
+	if got.Model != "sonnet" || got.Mode != "plan" {
+		t.Fatalf("profile = %+v, want model/mode untouched", got)
+	}
+
+	// 冻结行点名了别的 agent 就按行执行。
+	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "sonnet", CapabilityBasis: basis})
+	if got.Agent != "codex" {
+		t.Fatalf("agent = %q, want the frozen codex", got.Agent)
+	}
+
+	// model 的空值是**故意的**（换 Connector 时清掉绑定 harness 的模型），必须保住。
+	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "", CapabilityBasis: basis})
+	if got.Model != "" {
+		t.Fatalf("model = %q, want the deliberately dropped model to stay empty", got.Model)
+	}
+}
