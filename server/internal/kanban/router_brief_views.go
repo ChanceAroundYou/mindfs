@@ -132,41 +132,28 @@ func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task
 		return nil
 	}
 	summary := map[string]int{"total": 0, "success": 0, "running": 0, "pending": 0, "failed": 0, "waiting_user": 0, "cancelled": 0, "unknown": 0}
-	for _, status := range run.NodeStates {
-		summary["total"]++
-		if bucket := briefRunBucket(status); bucket != "" {
-			summary[bucket]++
-		}
-	}
-	// NodeStates 不保留节点名，也不保留还没写进投影的节点；用行补齐。
 	if nodeRuns == nil && store != nil {
 		nodeRuns, _ = store.ListWorkflowNodeRuns(ctx, run.ID)
 	}
-	for nodeID, status := range latestNodeRunStatus(nodeRuns) {
-		if _, ok := run.NodeStates[nodeID]; ok {
+	latest := latestNodeRunStatus(nodeRuns)
+	for _, status := range latest {
+		briefCountSummary(summary, status)
+	}
+	for nodeID, status := range run.NodeStates {
+		if _, ok := latest[nodeID]; ok {
 			continue
 		}
-		if bucket := briefRunBucket(status); bucket != "" {
-			summary["total"]++
-			summary[bucket]++
-		}
+		briefCountSummary(summary, status)
 	}
 	// waiting / failed 必须按**每个节点的最新一次尝试**算。按全部历史行收集会
 	// 把「上一轮停在 waiting_user、这一轮已失败」的节点同时报成等待中（#155
 	// 03:15:08Z：waiting_user_nodes=['fix']，node_summary.waiting_user=0，
-	// fix.status=fail）。有效的状态与卡片同一口径：投影优先、行补齐。
-	latest := latestNodeRunStatus(nodeRuns)
+	// fix.status=fail）。有效的状态与卡片同一口径：行优先、投影兜底。
 	effective := make(map[string]string, len(run.Graph.Nodes))
 	waiting := make([]string, 0)
 	failed := make([]string, 0)
 	for _, node := range run.Graph.Nodes {
-		status := run.NodeStates[node.ID]
-		if status == "" {
-			status = latest[node.ID]
-		}
-		if status == "" {
-			status = NodeRunPending
-		}
+		status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])
 		effective[node.ID] = status
 		switch status {
 		case NodeRunWaitingUser:
@@ -202,9 +189,9 @@ func graphNodeModel(node WorkflowNode) string {
 	return strings.TrimSpace(model)
 }
 
-// briefNodeCards 按图顺序给每个顶层节点出一张卡。状态以投影为准、行做补充
-// （投影可能落后一行）；动作表由状态唯一决定 —— 运行中只能取消，改档与跳过
-// 只在节点不在跑时出现（用户裁定「运行中不切换」）。
+// briefNodeCards 按图顺序给每个顶层节点出一张卡。行优先、投影兜底（投影会
+// 落后一行，见 effectiveNodeStatus）；动作表由状态唯一决定 —— 运行中只能取消，
+// 改档与跳过只在节点不在跑时出现（用户裁定「运行中不切换」）。
 func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
 	if run == nil {
 		return nil, 0
@@ -241,13 +228,7 @@ func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, in
 	truncated := 0
 	for _, node := range run.Graph.Nodes {
 		row := rows[node.ID]
-		status := run.NodeStates[node.ID]
-		if status == "" {
-			status = row.status
-		}
-		if status == "" {
-			status = NodeRunPending
-		}
+		status := effectiveNodeStatus(node.ID, run.NodeStates, row.status)
 		if len(cards) >= briefNodeCardLimit {
 			truncated++
 			continue
@@ -295,8 +276,6 @@ func briefRunBucket(status string) string {
 	}
 }
 
-// latestNodeRunStatus 取每个节点最新一次尝试的状态。行只是投影的补充证据：
-// 投影里有的节点以投影为准，这里只用来补投影还没写到的节点。
 // briefDelivery 把「留言现在能投给谁」算成一个结论。Router 不需要自己把
 // waiting_user_nodes / active_execution / failed_nodes 拼起来判断；三处各读
 // 一份事实正是 #155/#158 里回答与执行互相打架的来源。
@@ -341,6 +320,8 @@ func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
 	return &RouterBriefDelivery{Recommended: "none"}
 }
 
+// latestNodeRunStatus 取每个节点最新一次尝试的状态。行是执行事实，读取侧优先
+// 于投影（见 effectiveNodeStatus）；投影只用来补还没有行的节点。
 func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {
 	out := make(map[string]string, len(nodeRuns))
 	attempts := make(map[string]int, len(nodeRuns))

@@ -64,13 +64,16 @@ test("buildRunGraphLayout tolerates cycles and dangling edges", () => {
   assert.equal(layout.edges.length, 2, "dangling edges are dropped, cycle edges kept");
 });
 
-test("nodeRunStatus prefers run snapshot state, then the latest iteration", () => {
+// node_states 是 Run 级投影，只在 Run 转换时写，每次 attempt 都不更新它，所以
+// 它会落后一行（#59：投影停在 pending，行已经是 running）。行才是执行事实。
+test("nodeRunStatus prefers the latest run row over a stale snapshot state", () => {
   const runs = [
     { id: "1", run_id: "r", node_id: "a", attempt: 1, iteration: 1, status: "fail" },
     { id: "2", run_id: "r", node_id: "a", attempt: 1, iteration: 2, status: "success" },
   ];
-  assert.equal(nodeRunStatus("a", { a: "running" }, runs), "running", "snapshot state wins");
+  assert.equal(nodeRunStatus("a", { a: "pending" }, runs), "success", "run row outranks the stale projection");
   assert.equal(nodeRunStatus("a", null, runs), "success", "latest iteration wins");
+  assert.equal(nodeRunStatus("b", { b: "running" }, runs), "running", "projection fills nodes with no run row");
   assert.equal(nodeRunStatus("missing", null, runs), "pending");
 });
 

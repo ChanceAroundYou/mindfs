@@ -240,9 +240,13 @@ export function nodeRunStatus(
   nodeStates: Record<string, string> | null | undefined,
   nodeRuns: NodeRunPayload[],
 ): string {
+  // 行是执行事实，优先于 node_states 投影：投影只在 Run 级转换时写，会落后一行。
+  // 与后端 effectiveNodeStatus 同一口径。
+  const status = latestNodeRun(nodeRuns, nodeID)?.status;
+  if (status) return status;
   const state = nodeStates?.[nodeID];
   if (state) return state;
-  return latestNodeRun(nodeRuns, nodeID)?.status || "pending";
+  return "pending";
 }
 
 // 「这个节点还没跑过」只对真正未开始的节点成立。快照里的 cancelled/unknown

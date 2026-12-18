@@ -246,7 +246,9 @@ func TestSituationBriefReportsUnknownFromProjection(t *testing.T) {
 	if got := brief.LatestRun.NodeSummary["total"]; got != 1 {
 		t.Fatalf("node_summary total = %d, want 1", got)
 	}
-	if got := brief.LatestRun.NodeSummary["unknown"]; got != 1 {
-		t.Fatalf("node_summary unknown = %d, want 1", got)
+	// 行优先：这个节点有 fail 行，投影里的 unknown 是恢复补写的旧证据，Router 报
+	// failed（口径见 effectiveNodeStatus）。关键是节点没被漏掉。
+	if got := brief.LatestRun.NodeSummary["failed"]; got != 1 {
+		t.Fatalf("node_summary failed = %d, want 1", got)
 	}
 }
