@@ -27,6 +27,14 @@ func (s *TaskStore) WorkflowNodeRunByID(ctx context.Context, id string) (NodeRun
 	return *node, nil
 }
 
+func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, sessionKey string) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND session_key=?`,
+		strings.TrimSpace(runID), strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey)).Scan(&count)
+	return count > 0, err
+}
+
 // ListOpenWorkflowNodeRuns returns rows that can still produce a turn or need a
 // decision: queued claims that have not started and running turns. Terminal
 // rows are history and are never rewritten by cancellation.
@@ -257,6 +265,20 @@ var ErrWorkflowNodeRunNotActionable = errors.New("workflow node run is not in a 
 // created=false 表示 (node, attempt+1) 已被并发调用建好；调用方必须跳过
 // node_retried 记账、投影重置与唤醒，否则同一重试会被记两遍、跑两遍。
 func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, bool, error) {
+	return s.CreateRetryWorkflowNodeRunWithSession(ctx, run, original, "")
+}
+
+// CreateRetryWorkflowNodeRunWithSession creates attempt+1 and optionally carries
+// a deliberately selected session into it. Empty keeps the old fresh-session behavior.
+func (s *TaskStore) CreateRetryWorkflowNodeRunWithSession(ctx context.Context, run *WorkflowRun, original NodeRun, sessionKey string) (NodeRun, bool, error) {
+	mode := RouterSessionModeNew
+	if strings.TrimSpace(sessionKey) != "" {
+		mode = RouterSessionModeContinue
+	}
+	return s.createRetryWorkflowNodeRunWithSessionMode(ctx, run, original, mode, sessionKey)
+}
+
+func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Context, run *WorkflowRun, original NodeRun, sessionMode, sessionKey string) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
@@ -270,9 +292,19 @@ func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Workflo
 		Agent:           original.Agent,
 		Model:           workflowRunNodeModelForAttempt(run, original),
 		CapabilityBasis: original.CapabilityBasis,
+		SessionKey:      "",
 		Input:           cloneWorkflowOutput(original.Input),
 		Status:          NodeRunQueued,
 		PrevAttemptID:   original.ID,
+	}
+	if next.Input == nil {
+		next.Input = map[string]any{}
+	}
+	if sessionMode == RouterSessionModeContinue {
+		next.SessionKey = strings.TrimSpace(sessionKey)
+		next.Input[workflowNodeSessionModeKey] = RouterSessionModeContinue
+	} else {
+		next.Input[workflowNodeSessionModeKey] = RouterSessionModeNew
 	}
 	return s.ClaimWorkflowNodeRun(ctx, next)
 }
@@ -287,6 +319,14 @@ func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Workflo
 // created=false 表示该 (node, attempt+1) 已被并发调用建好；此时返回的是既有行，
 // 调用方必须自己核对是不是自己的答复，不能假装成功。
 func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {
+	return s.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, answer, activityID, RouterSessionModeContinue, original.SessionKey)
+}
+
+func (s *TaskStore) CreateAnsweredWorkflowNodeRunWithSession(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID, sessionKey string) (NodeRun, bool, error) {
+	return s.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, answer, activityID, RouterSessionModeContinue, sessionKey)
+}
+
+func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID, sessionMode, sessionKey string) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
@@ -308,10 +348,16 @@ func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *Work
 		Agent:           original.Agent,
 		Model:           workflowRunNodeModelForAttempt(run, original),
 		CapabilityBasis: original.CapabilityBasis,
-		SessionKey:      original.SessionKey,
+		SessionKey:      "",
 		Input:           input,
 		Status:          NodeRunQueued,
 		PrevAttemptID:   original.ID,
+	}
+	if sessionMode == RouterSessionModeContinue {
+		next.SessionKey = strings.TrimSpace(sessionKey)
+		next.Input[workflowNodeSessionModeKey] = RouterSessionModeContinue
+	} else {
+		next.Input[workflowNodeSessionModeKey] = RouterSessionModeNew
 	}
 	return s.ClaimWorkflowNodeRun(ctx, next)
 }

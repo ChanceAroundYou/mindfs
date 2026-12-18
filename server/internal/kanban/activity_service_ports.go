@@ -70,6 +70,10 @@ type ActivityNodeAnswerer interface {
 	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)
 }
 
+type ActivityNodeSessionAnswerer interface {
+	AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, body, activityID, sessionMode, sessionKey string) (NodeRun, bool, error)
+}
+
 type ActivityService struct {
 	tasks      *TaskStore
 	activities *ActivityStore

@@ -125,6 +125,26 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	}
 }
 
+func TestSetWorkflowNodeModelForRouterRejectsTheWrongHarnessModel(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-invalid", "run-model-invalid", twoAgentGraph())
+	err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "gpt-6.1-terra", "wrong harness")
+	if err == nil || !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("SetWorkflowNodeModelForRouter error = %v, want harness rejection", err)
+	}
+	got, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("WorkflowRunByID: %v", err)
+	}
+	node, ok := got.Graph.node("execute")
+	if !ok {
+		t.Fatal("execute node missing")
+	}
+	if model, _ := node.Params["model"].(string); model == "gpt-6.1-terra" {
+		t.Fatalf("invalid model was persisted: %q", model)
+	}
+}
+
 func TestSetWorkflowNodeModelForRouterRejectsRunningNode(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-model-svc-run", "run-model-svc-run", twoAgentGraph())

@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -52,9 +53,11 @@ func errNoSupervisionTurn(name string) error {
 }
 
 func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。failure_kind 只作观测参考，" +
-		"重试与否由你判断，没有次数上限。" +
-		"状态不明（unknown）的节点在 supervision.unknown_nodes 里，它带 progress 时据此判断——在途工具还挂着说明原尝试可能还在跑，直接重试会开新尝试、重复已经在跑的长任务；progress 缺失时先调 router_read_node_session 读它的会话再决定，没读过不要重试它（校验层会拒）；新尝试自带上一次尝试的进度拼在 prompt 里，不等于原会话续上。"
+	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。必须显式选择 session_mode。" +
+		"new 会开一个新会话；continue 会复用当前绑定会话，或复用 session_key 指定的同节点历史会话。" +
+		"continue 只允许目标会话已经停止生成且属于本节点；会话仍在回复时请先用 interrupt_node 并等待节点状态更新。" +
+		"若用户要求继续现有会话，只能选择 continue，也不能把 new 描述成沿用会话；新会话只会收到上一尝试的进度摘要。" +
+		"unknown 节点必须先读会话或使用 brief 中的 progress 证据，确认旧尝试不会重复执行后再重试。"
 	return RouterToolSpec{
 		Name:        "router_retry_node",
 		Object:      RouterToolNode,
@@ -62,13 +65,17 @@ func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpe
 		Description: description,
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "supervision.failed_nodes[].node_id 或 supervision.unknown_nodes[].node_id"},
-			"reason":  map[string]any{"type": "string", "description": "可选；写进重试账本的原因"},
-		}, []string{"node_id"}),
+			"node_id":      map[string]any{"type": "string", "minLength": 1, "description": "supervision.failed_nodes[].node_id 或 supervision.unknown_nodes[].node_id"},
+			"session_mode": map[string]any{"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue}, "description": "必须明确选择。new 开新会话，continue 续用绑定会话"},
+			"session_key":  map[string]any{"type": "string", "description": "可选；session_mode=continue 时指定同一节点的历史会话"},
+			"reason":       map[string]any{"type": "string", "description": "可选；写进重试账本的原因"},
+		}, []string{"node_id", "session_mode"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				NodeID string `json:"node_id"`
-				Reason string `json:"reason"`
+				NodeID      string `json:"node_id"`
+				SessionMode string `json:"session_mode"`
+				SessionKey  string `json:"session_key"`
+				Reason      string `json:"reason"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
@@ -79,6 +86,14 @@ func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpe
 			nodeID := strings.TrimSpace(args.NodeID)
 			if nodeID == "" {
 				return "", fmt.Errorf("node_id required; failed nodes: %s", supervisionFailedNodeList(obs))
+			}
+			sessionMode := strings.TrimSpace(args.SessionMode)
+			if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
+				return "", fmt.Errorf("session_mode must be %q or %q", RouterSessionModeNew, RouterSessionModeContinue)
+			}
+			sessionKey := strings.TrimSpace(args.SessionKey)
+			if sessionKey != "" && sessionMode != RouterSessionModeContinue {
+				return "", errors.New("session_key requires session_mode=continue")
 			}
 			var target *SupervisionNodeState
 			for i := range obs.FailedNodes {
@@ -99,10 +114,12 @@ func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpe
 				return "", fmt.Errorf("node %s is not a failed node of this run; failed nodes: %s", nodeID, supervisionFailedNodeList(obs))
 			}
 			return e.record(RouterAction{
-				Kind:      RouterActionRetryNode,
-				NodeRunID: target.NodeRunID,
-				Reason:    target.NodeID,
-				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+				Kind:            RouterActionRetryNode,
+				NodeRunID:       target.NodeRunID,
+				Reason:          target.NodeID,
+				SessionMode:     sessionMode,
+				BoundSessionKey: sessionKey,
+				Body:            truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			})
 		},
 	}

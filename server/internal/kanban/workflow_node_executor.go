@@ -114,18 +114,6 @@ type WorkflowNodeRunner interface {
 	RunWorkflowNode(ctx context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error)
 }
 
-// workflowSessionPolicyFor 把 SessionBinding 映射到既有会话策略；未指定绑定时
-// 沿用 session_reuse_policy。session_id 绑定不走策略——适配器层先解析绑定。
-func workflowSessionPolicyFor(node WorkflowNode, binding SessionBinding) string {
-	switch binding.Mode {
-	case SessionBindingNew:
-		return SessionReuseAlwaysNew
-	case SessionBindingRunflowMain:
-		return SessionReuseRun
-	}
-	return WorkflowNodeSessionPolicy(node)
-}
-
 // WorkflowNodeSessionPolicy reads the node param. 默认是 per_node（自由度改造）：
 // 每个节点实例用自己的会话，避免并行推进的节点抢同一条会话；显式 run 才回到
 // 「一轮 Run 共用一条会话」，task_main 则并入任务主会话。
@@ -340,6 +328,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if WorkflowNodeWorkspaceOf(node).Independent {
 		binding = SessionBinding{}
 	}
+	boundSessionKey := effectiveWorkflowBoundSessionKey(binding, nodeRun)
 	exec := WorkflowNodeExecution{
 		RootID:          task.RootID,
 		RuntimeRootPath: rootPath,
@@ -347,8 +336,8 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		Run:             run,
 		Node:            node,
 		NodeRun:         nodeRun,
-		SessionPolicy:   workflowSessionPolicyFor(node, binding),
-		BoundSessionKey: binding.SessionID,
+		SessionPolicy:   effectiveWorkflowSessionPolicy(node, binding, nodeRun),
+		BoundSessionKey: boundSessionKey,
 		Prompt:          prompt,
 		UserInput:       values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >

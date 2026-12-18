@@ -98,6 +98,9 @@ func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 			if err := requireNodeAction(card, string(RouterActionSetNodeModel)); err != nil {
 				return "", err
 			}
+			if err := validateRouterNodeModelChange(e.brief, card.NodeID, model); err != nil {
+				return "", err
+			}
 			return e.record(RouterAction{
 				Kind: RouterActionSetNodeModel, NodeID: card.NodeID, Model: model,
 				Reason: strings.TrimSpace(args.Reason),

@@ -20,6 +20,13 @@ var ErrWorkflowNodeAnswerNotActionable = errors.New("workflow node is not waitin
 // 回合，留言永远等不到投递（2026-11-19 task_2ea72d70e560f8e3）。
 // 为什么不是普通 retry：retry 不带消息，用户答了也没人看。
 func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {
+	return s.AnswerWaitingWorkflowNodeWithSession(ctx, rootID, taskID, nodeRunID, body, activityID, "", "")
+}
+
+// AnswerWaitingWorkflowNodeWithSession is the explicit Router path. continue keeps
+// the current binding unless sessionKey selects another attempt of the same node;
+// new deliberately creates a fresh session for the answered attempt.
+func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, body, activityID, sessionMode, sessionKey string) (NodeRun, bool, error) {
 	if s == nil {
 		return NodeRun{}, false, errors.New("kanban service not configured")
 	}
@@ -60,6 +67,43 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 	if err != nil {
 		return NodeRun{}, false, err
 	}
+	sessionMode = strings.TrimSpace(sessionMode)
+	if sessionMode == "" {
+		if strings.TrimSpace(original.SessionKey) == "" {
+			sessionMode = RouterSessionModeNew
+		} else {
+			sessionMode = RouterSessionModeContinue
+		}
+	}
+	if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
+		return NodeRun{}, false, fmt.Errorf("%w: invalid session mode %q", ErrWorkflowNodeAnswerNotActionable, sessionMode)
+	}
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey != "" && sessionMode != RouterSessionModeContinue {
+		return NodeRun{}, false, fmt.Errorf("%w: session_key requires session_mode=continue", ErrWorkflowNodeAnswerNotActionable)
+	}
+	targetSessionKey := ""
+	if sessionMode == RouterSessionModeContinue {
+		targetSessionKey = sessionKey
+		if targetSessionKey == "" {
+			targetSessionKey = strings.TrimSpace(original.SessionKey)
+		}
+		if targetSessionKey == "" {
+			return NodeRun{}, false, fmt.Errorf("%w: node %s has no session to continue", ErrWorkflowNodeAnswerNotActionable, original.NodeID)
+		}
+		belongs, err := store.WorkflowNodeHasSession(ctx, run.ID, original.NodeID, targetSessionKey)
+		if err != nil {
+			return NodeRun{}, false, err
+		}
+		if !belongs {
+			return NodeRun{}, false, fmt.Errorf("%w: session %s is not a session of node %s", ErrWorkflowNodeAnswerNotActionable, targetSessionKey, original.NodeID)
+		}
+	}
+	for _, key := range []string{original.SessionKey, targetSessionKey} {
+		if key != "" && s.sessionRunning(key) {
+			return NodeRun{}, false, fmt.Errorf("%w: session %s is still replying; use send_to_node or wait for it to settle", ErrWorkflowNodeAnswerNotActionable, key)
+		}
+	}
 	// 别的节点在跑不再挡答复。三条并行 lane 里「一条在跑、两条等答复」是常态；
 	// 全局 running>0 一律拒会让 Router 只能等所有 lane 停稳才能回话。目标节点
 	// 自己的状态由 answerTargetNodeRun 判（它只认 waiting_user 的最新尝试）。
@@ -68,7 +112,7 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 	// workflow_worker_queue 等它收尾时消费」的分支。workflow_workers 从来没人写入
 	// （唯一写方是没被调用的迁移函数），GetActiveWorker 恒返回 nil，那条分支从未
 	// 执行过；答复的真实路径一直是下面新建一次带答复的尝试。
-	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, run, original, body, activityID)
+	answered, created, err := store.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, body, activityID, sessionMode, targetSessionKey)
 	if err != nil {
 		return NodeRun{}, false, err
 	}
@@ -87,6 +131,8 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 			"reason":             "user_answer",
 			"answer_activity_id": activityID,
 			"answer_excerpt":     truncateRouterText(body, 200),
+			"session_mode":       sessionMode,
+			"session_key":        targetSessionKey,
 		},
 	}); err != nil {
 		return NodeRun{}, false, err
@@ -102,6 +148,7 @@ func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID,
 		Payload: eventPayload(map[string]any{
 			"node_id": original.NodeID, "node_run_id": answered.ID,
 			"prev_attempt_id": original.ID, "answer_activity_id": activityID,
+			"session_mode": sessionMode, "session_key": targetSessionKey,
 		}),
 		CreatedAt: time.Now().UTC(),
 	})

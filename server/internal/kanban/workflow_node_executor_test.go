@@ -77,6 +77,39 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 }
 
+func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
+	ctx := context.Background()
+	root := fs.NewRootInfo("wf-new-session-root", "wf-new-session-root", t.TempDir())
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.CreateTask(ctx, Task{ID: "wf-new-session-task", RootID: root.ID, Status: StatusPending},
+		TaskEvent{ID: "wf-new-session-event", TaskID: "wf-new-session-task", Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	run := &WorkflowRun{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
+		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "build", "session_reuse_policy": "run"}}}},
+		SessionKey: "shared-run-session"}
+	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	}
+	node := run.Graph.Nodes[0]
+	nodeRun := NodeRun{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: NodeRunQueued,
+		Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
+	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
+	svc := NewService(nil)
+	svc.SetRunner(&fakeRunner{})
+	svc.SetWorkflowNodeRunner(wf)
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, nodeRun); err != nil {
+		t.Fatalf("StartWorkflowNode: %v", err)
+	}
+	if wf.exec.SessionPolicy != SessionReuseAlwaysNew {
+		t.Fatalf("session policy = %q, want %q when Router explicitly requested a new session", wf.exec.SessionPolicy, SessionReuseAlwaysNew)
+	}
+}
+
 func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
 	cases := []struct {
 		param string

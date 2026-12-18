@@ -143,7 +143,8 @@ type RouterBriefNode struct {
 }
 
 type RouterBriefRun struct {
-	ID string `json:"id"`
+	ID    string             `json:"id"`
+	Graph WorkflowDefinition `json:"-"`
 	// Revision 是 Run 快照的 CAS revision；patch_run 必须原样带回，否则会被
 	// 当成 stale 写入拒绝。
 	Revision int `json:"revision"`

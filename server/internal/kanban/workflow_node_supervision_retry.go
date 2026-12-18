@@ -59,6 +59,13 @@ func (s *Service) attachPrevAttemptProgress(ctx context.Context, store *TaskStor
 // 只建一次行，但账本事件与唤醒是无条件追加的，重放会产生第二条 node_retried。
 // 这里以「已经存在 PrevAttemptID = 原行」的下一尝试为判据直接返回。
 func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error) {
+	return s.RetryFailedWorkflowNodeWithSession(ctx, rootID, taskID, nodeRunID, reason, RouterSessionModeNew, "")
+}
+
+// RetryFailedWorkflowNodeWithSession is the Router retry path. It verifies the
+// requested session belongs to this node before creating attempt+1. Existing
+// callers keep fresh-session retry through the wrapper above.
+func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, sessionMode, sessionKey string) (NodeRun, error) {
 	store, _, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return NodeRun{}, err
@@ -81,7 +88,7 @@ func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, n
 			notBefore = quotaHoldUntil(summary, time.Now().UTC(), hold).Format(time.RFC3339)
 		}
 	}
-	return s.createWorkflowNodeAttempt(ctx, rootID, taskID, nodeRunID, reason, notBefore)
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey)
 }
 
 func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeRunID string) (NodeRun, bool, error) {

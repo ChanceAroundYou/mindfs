@@ -1,7 +1,7 @@
-# 看板节点状态真相源统一 + 执行档收敛（去 harness / 枚举 / 运行期改状态）
+# 看板节点状态、执行档与 Router 会话执行契约收敛
 
 > Scope IDs: G-WTN（claimed 2026-12-18T02:46Z）
-> 状态：Active
+> 状态：实现与本地验证完成；会话补齐提交仍在独立分支，真实实例迁移和部署不在此计划授权内。
 
 用户裁决（2026-12-18）：`harness` 是纯负担，**直接去掉**而不是派生；`mindfs` 不应是
 agent，改成 `agent=auto` 枚举；可选参数换枚举，并在编辑/dryrun 期明显校验、报错让
@@ -182,18 +182,26 @@ Router 现在被 `requireNodeAction`（`router_node_admin.go:34-46`）挡在 run
 
 | Task | 提交 | 说明 |
 |---|---|---|
+| 1 NodeRun 状态优先 | `c794615d` + `d2ad01e0` | brief / 等待闸门按最新 NodeRun 行派生状态，投影只做兜底并防止旧投影否决新行 |
+| 2 运行期投影纠正 | `adeeceba` + `e8bca381` | 钉住按 NodeRun 行的动作白名单；只纠正投影，不伪造执行结果 |
+| 3 排队留言撤回 | `b2c24c81` | 添加队列撤回入口与可见审计记录 |
 | 4 枚举校验 | `bb1cfa80` | 单一枚举源：agents.json + manifest + EffortLevels + FastServiceValues |
 | 5 编辑期钩子 | `20abb96e` | edit / dry-run 通道给 Router 可读报错 |
 | 6 agent=auto | `b75eb34b` | manifest 改按 agent 取键；auto 解不开直接报错（裁决 3） |
 | 7 执行档去 harness | `5fee13d8` | `WorkflowNodeAgentProfile.Harness` 删除；`params.harness` 授权期报错 |
-| 8 删列 + 迁移 | `f53a82e0`（待摘进 main） | DDL 去列 + `dropWorkflowNodeRunHarness`：先 `VACUUM INTO <db>.pre-harness-drop` 再 DROP |
+| 8 删列 + 迁移代码 | `6b9cb9ee` | cherry-pick 到当前 main；DDL 去列 + `dropWorkflowNodeRunHarness`，先 `VACUUM INTO <db>.pre-harness-drop` 再 DROP |
 | 9 面向 Router 收口 | `a9eee01a` + `2321a487` | 提示词字段面、patch 允许字段、工具描述；锚点同步 |
+| Router 会话与执行器契约补齐 | `83f68d9a`（分支 `fix/router-session-authority`） | retry / answer / send 贯通 new/continue 与同节点历史会话；冻结执行器模型校验；会话删除清除 task/Run/NodeRun/activity 引用 |
+
+Task 1–3 的原执行记录漏写，已按提交历史补齐。Task 8 旧记录中的 `f53a82e0（待摘进 main）` 已过期，当前 main 包含 cherry-pick `6b9cb9ee`。
 
 与计划的偏差一处：Task 7 原文要求删「Router 事件列」的 harness。实现保留
 `router_events.harness` 列与 `RouterEvent.Harness` 字段（历史行仍有值），只是不再
 从节点行回填；新行恒空。删它要另一次迁移，不与本计划混做。
 
-门禁：worktree 上 `go test ./server/... ./cli/...` 绿；`tsc --noEmit` 与
-`vitest run`（374 文件 / 1450 用例）绿；`make check-upstream` 绿。
+门禁：原 G-WTN worktree 上 `go test ./server/... ./cli/...` 绿；`tsc --noEmit` 与
+`vitest run`（374 文件 / 1450 用例）绿；`make check-upstream` 绿。Router 会话补齐分支另验
+`go test ./server/internal/kanban ./server/internal/api ./internal/dispatch`，并单独重跑了
+会话选择、模型能力、session 引用清理和 Router surface 测试。
 
-删列代码已提交但**未对任何真实库执行**：迁移只在用这份代码启动时跑，部署另行授权。
+删列迁移代码已提交但**未对任何真实库执行**：迁移只在服务使用该代码启动时运行，真实实例迁移和部署仍需另行授权。提交 `83f68d9a` 的会话补齐实现已在 `fix/router-session-authority` 通过本地测试，提交尚未合入 main。

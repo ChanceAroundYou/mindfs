@@ -134,6 +134,42 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	}
 }
 
+func TestSendToNodeCanUseASelectedHistoricalSession(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-hist", "run-send-hist", agentGraph("node-1"))
+	if err := store.UpdateTaskStatus(ctx, "task-send-hist", StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	firstID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: firstID, RunID: run.ID, NodeID: "node-1", Attempt: 1,
+		Status: NodeRunFail, SessionKey: "sess-historical",
+	}); err != nil || !ok {
+		t.Fatalf("claim first attempt: ok=%v err=%v", ok, err)
+	}
+	currentID := workflowNodeRunID(run.ID, "node-1", "", 0, 2)
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: currentID, RunID: run.ID, NodeID: "node-1", Attempt: 2,
+		Status: NodeRunRunning, SessionKey: "sess-current",
+	}); err != nil || !ok {
+		t.Fatalf("claim current attempt: ok=%v err=%v", ok, err)
+	}
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{
+		ID: "act-send-hist", TaskID: "task-send-hist", Type: ActivityTypeSystemEvent,
+		Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "继续历史会话",
+	})
+	if err != nil {
+		t.Fatalf("AppendTaskActivity: %v", err)
+	}
+	req, err := store.DeliverActivityToNodeRunSession(ctx, "task-send-hist", act.ID, currentID, "sess-historical")
+	if err != nil {
+		t.Fatalf("DeliverActivityToNodeRunSession: %v", err)
+	}
+	if req.NodeRunID != currentID || req.SessionKey != "sess-historical" {
+		t.Fatalf("request bound to %+v, want current node and selected historical session", req)
+	}
+}
+
 func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 	cases := []struct{ name, status, session string }{
 		{"queued", NodeRunQueued, ""},

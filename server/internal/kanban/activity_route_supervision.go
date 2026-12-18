@@ -17,6 +17,10 @@ type ActivityNodeRetrier interface {
 	RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error)
 }
 
+type ActivityNodeSessionRetrier interface {
+	RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, sessionMode, sessionKey string) (NodeRun, error)
+}
+
 // SetNodeRetrier 装配监管重试端口。装配期调用一次。
 func (s *ActivityService) SetNodeRetrier(r ActivityNodeRetrier) {
 	if s != nil {
@@ -257,6 +261,20 @@ func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *Rou
 	}
 	// 账本 reason 固定为 supervisor_retry：它是「谁发起的重试」这一维度的枚举，
 	// 模型的解释留在 decision.Actions 里（actions_json 本身就是审计记录）。
+	sessionMode := strings.TrimSpace(action.SessionMode)
+	if sessionMode == "" {
+		sessionMode = RouterSessionModeNew
+	}
+	if sessionMode == RouterSessionModeContinue {
+		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
+		if !ok {
+			return errors.New("retry_node continue mode is unavailable: session-aware retrier not configured")
+		}
+		if _, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason, sessionMode, action.BoundSessionKey); err != nil {
+			return fmt.Errorf("retry node %s: %w", nodeRunID, err)
+		}
+		return nil
+	}
 	if _, err := s.nodeRetrier.RetryFailedWorkflowNode(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason); err != nil {
 		return fmt.Errorf("retry node %s: %w", nodeRunID, err)
 	}

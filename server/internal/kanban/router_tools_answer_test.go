@@ -69,7 +69,7 @@ func answerToolHandler(t *testing.T, env *routerToolEnv) func(nodeID string) err
 		t.Fatal("router_answer_waiting_node is not exposed")
 	}
 	return func(nodeID string) error {
-		args := map[string]any{"body": "我希望是A", "reason": "回答停住的节点"}
+		args := map[string]any{"body": "我希望是A", "reason": "回答停住的节点", "session_mode": RouterSessionModeContinue}
 		if nodeID != "" {
 			args["node_id"] = nodeID
 		}
