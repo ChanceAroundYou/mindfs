@@ -130,7 +130,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 
 #### 入口追踪摘要（工具 → 动作 → 执行器）
 
-- `router_retry_node`：Router tool schema → `RouterAction{RouterActionRetryNode}` → `ActivityService.applyRouteRetryNode` → `TaskStore` 校验顶层 NodeRun 可重试状态并创建新 attempt/事件 → `WorkflowNodeRunner.EnsureWorkflowNodeSession`/`RunWorkflowNode`；节点内 model/capability guard 在 `BeginWorkflowNodeRun` 前后执行，缺 capability 先落失败 attempt，不创建空会话。
+- `router_retry_node`：Router tool schema → `RouterAction{RouterActionRetryNode}` → `ActivityService.applyRouteRetryNode` → `TaskStore` 校验顶层 NodeRun 可重试状态并创建新 attempt/事件 → `WorkflowNodeRunner.EnsureWorkflowNodeSession`/`RunWorkflowNode`；connector/capability 解析失败在领取运行前落 `fail` NodeRun + `node_failed` 事件（`5e5348ae`），不创建空会话，随后仍可由 Router 重试。
 - `answer_waiting_node`：工具 schema → `RouterActionAnswerWaitingNode` → question/gate 入口校验真实用户来源与绑定 NodeRun → session continuation → 结果回执保留实际 session key；事件回合的 brief 即使只有 `event_run`，模型显式给出的 `node_id` 也保留到 action（`358fe229`），普通 Router 文案不能代替用户授权。
 - `send_to_node`：工具 schema → `RouterActionSendToNode` → 解析目标活动 Run/NodeRun → session adapter 投递到现有会话；`event_run` 绑定决定目标，绝不回落到任务最新 Run。
 - `complete_task`：工具 schema → `RouterActionCompleteTask` → `Service.applyCompleteTask` → 证据求值 → `commitCompletion`/`blockCompletion`/verifier；真实入口测试覆盖跨决策重复、证据不足和恢复。
@@ -152,7 +152,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 ### Stage 1 / Stage 3 复核结论
 
 - `task already migrated to workflow run`：`ErrTaskAlreadyWorkflow` 只在显式迁移/再次创建活动 Run 入口出现；普通用户留言先走 `PrepareNewUserTurn`，统一返回任务活动/终态语义，因此没有可达的旧普通消息路径需要新兼容队列。保留 `ErrTaskAlreadyWorkflow` 作为显式迁移的幂等拒绝和历史读取兼容，不删除 writer。
-- `agent required`：普通内置图和 Router workflow 草稿在写入/发布时补齐默认 agent；节点执行前的 `ResolveWorkflowNodeConnector` 解析 capability/model，`validateWorkflowNodeModel` fail-closed，空 agent 不再被解释为可启动 session。历史文本只作分类证据，不作为重新推定当前故障的依据。
+- `agent required`：普通内置图和 Router workflow 草稿在写入/发布时补齐默认 agent；节点执行前的 `ResolveWorkflowNodeConnector` 解析 capability/model，解析失败持久化为 `fail/node_failed`（`5e5348ae`），`validateWorkflowNodeModel` fail-closed，空 agent 不再被解释为可启动 session。历史文本只作分类证据，不作为重新推定当前故障的依据。
 - completion/finish 恢复：`SweepStaleCompletionVerifications`、`RecoverOnStartupForRoot`、`ResumeBlockedWorktreeFinish` 已有独立测试覆盖，verifying 超时会落 blocked，finish pending 在空 worktree/机械可做时可续跑，失败计数和手工入口保留。
 - Stage 3 删除评估：未发现无引用且不影响历史读取的已证实死 writer；因此本轮不删除 schema、历史 NodeRun/Router decision 或 legacy 读取，保留已证明不可达的旧写入分支并在未来有引用证据时再切。
 
@@ -181,6 +181,8 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - **单元与入口验证**：
   - `go test ./server/internal/kanban -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。
   - `go test ./server/internal/kanban -run 'TestRouterAnswerWaitingNode' -count=1` — PASS，覆盖事件回合显式 `node_id` 的目标消歧。
+  - `go test ./server/internal/kanban -run 'TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun|TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession' -count=1` — PASS，覆盖能力失败无 session、无 `node_started`、重启不重派。
+  - `go test ./server/internal/kanban -run 'TestWorkflowCommentDeliversToTheSessionTheReceiptReports|TestTaskIDForSession|TestClearSessionRefs' -count=1` — PASS，覆盖留言回执 session 与实际投递一致、Router 会话反查和删除清理（`1b5e2751`、`fcd2b8a8`）。
   - `go test ./server/internal/agentgw -count=1 -race` — PASS，覆盖审批 CAS、领取执行中、启动恢复、并发执行不重放与目标调用。
   - `go test ./server/internal/api ./server/internal/dispatch -count=1` — PASS，覆盖审批 HTTP 入口、`approval_execution_unknown` 409 与会话/模型校验。
   - `go test ./server/app -count=1` — PASS，覆盖审批账本装配、恢复调用与 Router wiring。
