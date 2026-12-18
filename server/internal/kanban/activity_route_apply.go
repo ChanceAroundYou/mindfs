@@ -176,6 +176,12 @@ func (s *ActivityService) applyRouteAction(
 	if err := AuthorizeRouterAction(origin.Role, action, origin.Actor); err != nil {
 		return err
 	}
+	if RouterActionNeedsApproval(action) {
+		if err := s.requestRouterActionApproval(ctx, decision, task, action); err != nil {
+			return err
+		}
+		return nil
+	}
 	// 没有来源留言的巡检回合只能回话，或写一条不依赖留言锚点的监管说明/升级卡。
 	// 收尾、起 Run、投递等动作都需要留言当锚点（回复绑定、证据、投递目标），
 	// 没有它就不是「巡检发现问题」，而是「凭空操作任务」。notify_user / escalate

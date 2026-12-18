@@ -1,5 +1,11 @@
 package kanban
 
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
 // RouterActionAuthority describes who can originate an action and whether the
 // action needs the originating user's message body. Supervision events are a
 // valid Router authority for current-task management; they are not a user
@@ -64,4 +70,90 @@ func RouterActionAllowedWithoutUserMessage(kind RouterActionKind) bool {
 func RouterActionRequiresUserMessage(kind RouterActionKind) bool {
 	authority, ok := routerActionAuthorities[kind]
 	return !ok || !authority.AllowsWithoutUserMessage
+}
+
+// RouterActionNeedsApproval reports the small set of Router actions whose
+// effect is destructive or irreversible. This is derived from the action and
+// arguments, never from natural-language risk labels.
+func RouterActionNeedsApproval(action RouterAction) bool {
+	switch action.Kind {
+	case RouterActionSessionMaintenance:
+		switch action.MaintenanceAction {
+		case "rescue", "restore", "purge_empty":
+			return true
+		}
+	case RouterActionFinishWorktree:
+		return action.FinishMode == "teardown"
+	}
+	return false
+}
+
+func routerActionApprovalKind(action RouterAction) string {
+	switch action.Kind {
+	case RouterActionSessionMaintenance:
+		switch action.MaintenanceAction {
+		case "purge_empty":
+			return "session.delete"
+		case "rescue":
+			return "session.maintenance.rescue"
+		case "restore":
+			return "session.maintenance.restore"
+		}
+	case RouterActionFinishWorktree:
+		if action.FinishMode == "teardown" {
+			return "task.worktree.teardown"
+		}
+	}
+	return ""
+}
+
+func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
+	kind := routerActionApprovalKind(action)
+	if kind == "" {
+		return fmt.Errorf("action %q is protected but has no approval kind", action.Kind)
+	}
+	if s.approvalCreator == nil {
+		return ErrApprovalStoreNotReady
+	}
+	if kind != "session.delete" {
+		return fmt.Errorf("action %q requires human approval, but no approved executor is available for %s", action.Kind, kind)
+	}
+	decisionID := ""
+	if decision != nil {
+		decisionID = strings.TrimSpace(decision.ID)
+	}
+	request := TaskApprovalRequest{
+		OriginRootID: task.RootID,
+		OriginTaskID: task.ID,
+		CallerRole:   "router",
+		CallerAgent:  "router",
+		TargetRootID: task.RootID,
+		ActionKind:   kind,
+		Summary:      fmt.Sprintf("Router 请求批准 %s", action.Kind),
+		Reason:       strings.TrimSpace(action.Body),
+		Payload:      routerActionApprovalPayload(action),
+		DecisionID:   decisionID,
+	}
+	_, err := s.approvalCreator.CreateTaskApproval(ctx, request)
+	return err
+}
+
+func routerActionApprovalPayload(action RouterAction) map[string]any {
+	switch action.Kind {
+	case RouterActionSessionMaintenance:
+		payload := map[string]any{
+			"session_key":        strings.TrimSpace(action.SessionKey),
+			"maintenance_action": strings.TrimSpace(action.MaintenanceAction),
+		}
+		if strings.TrimSpace(action.Body) != "" {
+			payload["reason"] = strings.TrimSpace(action.Body)
+		}
+		return payload
+	case RouterActionFinishWorktree:
+		return map[string]any{
+			"finish_mode": strings.TrimSpace(action.FinishMode),
+		}
+	default:
+		return nil
+	}
 }

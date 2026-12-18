@@ -75,6 +75,47 @@ func TestApplyRouteSessionMaintenanceRechecksConfirmation(t *testing.T) {
 	}
 }
 
+type recordingTaskApprovalCreator struct {
+	request TaskApprovalRequest
+	err     error
+}
+
+func (c *recordingTaskApprovalCreator) CreateTaskApproval(_ context.Context, in TaskApprovalRequest) (string, error) {
+	c.request = in
+	return "appr-1", c.err
+}
+
+func TestProtectedSessionPurgeRequestsApprovalBeforeExecution(t *testing.T) {
+	stub := &stubSessionMaintainer{}
+	creator := &recordingTaskApprovalCreator{}
+	svc := &ActivityService{sessionMaintainer: stub, approvalCreator: creator}
+	task := Task{ID: "task-1", RootID: "root-1"}
+	action := RouterAction{Kind: RouterActionSessionMaintenance, MaintenanceAction: "purge_empty", SessionKey: "s1", Confirm: true, Body: "删除空会话"}
+	if err := svc.applyRouteAction(context.Background(), &RouterDecision{ID: "d-1", TaskID: task.ID, RootID: task.RootID}, task, nil, &routeApplyState{}, action); err != nil {
+		t.Fatalf("request purge approval: %v", err)
+	}
+	if stub.purged != 0 {
+		t.Fatalf("purge executed before human approval: calls=%d", stub.purged)
+	}
+	if creator.request.ActionKind != "session.delete" || creator.request.OriginTaskID != task.ID ||
+		creator.request.Payload["session_key"] != "s1" || creator.request.DecisionID != "d-1" {
+		t.Fatalf("approval request = %#v", creator.request)
+	}
+}
+
+func TestProtectedActionWithoutApprovedExecutorFailsClosed(t *testing.T) {
+	creator := &recordingTaskApprovalCreator{}
+	svc := &ActivityService{approvalCreator: creator}
+	task := Task{ID: "task-1", RootID: "root-1"}
+	action := RouterAction{Kind: RouterActionFinishWorktree, FinishMode: "teardown", Body: "清理 worktree"}
+	if err := svc.applyRouteAction(context.Background(), &RouterDecision{ID: "d-2", TaskID: task.ID, RootID: task.RootID}, task, nil, &routeApplyState{}, action); err == nil {
+		t.Fatal("teardown without an approved executor must fail closed")
+	}
+	if creator.request.ActionKind != "" {
+		t.Fatalf("unexecutable approval was created: %#v", creator.request)
+	}
+}
+
 type stubSessionMaintainer struct {
 	purged int
 }

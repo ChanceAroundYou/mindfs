@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS action_approvals (
 	summary           TEXT NOT NULL DEFAULT '',
 	payload_json      TEXT NOT NULL DEFAULT '{}',
 	precondition_json TEXT NOT NULL DEFAULT '{}',
+	decision_id       TEXT NOT NULL DEFAULT '',
 	status            TEXT NOT NULL DEFAULT 'pending',
 	decision_note     TEXT NOT NULL DEFAULT '',
 	decided_by        TEXT NOT NULL DEFAULT '',
@@ -57,6 +58,9 @@ CREATE INDEX IF NOT EXISTS idx_action_approvals_user_status_updated
 const approvalIndexRootSchema = `
 CREATE INDEX IF NOT EXISTS idx_action_approvals_root
 	ON action_approvals (origin_root_id, updated_at)`
+const approvalIndexDecisionSchema = `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_action_approvals_decision
+	ON action_approvals (decision_id) WHERE decision_id <> ''`
 
 // ApprovalStore 是 per-account 审批账本：一个账户一个 SQLite 文件、一个实例。
 // 与 AGENTS.md #4 一致——共享数据必须走同一实例，不是同一文件两份实例。
@@ -102,6 +106,14 @@ func OpenApprovalStore(metaDir string) (*ApprovalStore, error) {
 			db.Close()
 			return nil, err
 		}
+	}
+	if err := migrateApprovalDecisionID(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(approvalIndexDecisionSchema); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return &ApprovalStore{
 		db:      db,
@@ -166,6 +178,14 @@ func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approva
 		userID = s.userID
 	}
 	now := s.clock()
+	decisionID := strings.TrimSpace(in.DecisionID)
+	if decisionID != "" {
+		if existing, err := s.byDecisionID(ctx, decisionID); err == nil {
+			return existing, nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return Approval{}, err
+		}
+	}
 	// 惰性清理：把本账户已超时的 pending 行置 expired。失败不阻断新建。
 	expiredIDs, _ := s.expirePending(ctx, userID, now)
 
@@ -183,11 +203,11 @@ func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approva
 	_, err = s.db.ExecContext(ctx, `INSERT INTO action_approvals
 		(id, user_id, origin_node, origin_root_id, origin_session, origin_task_id,
 		 caller_role, caller_agent, reason, target_node, target_root_id, action_kind, summary,
-		 payload_json, precondition_json, status, expires_at, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 payload_json, precondition_json, decision_id, status, expires_at, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, userID, in.OriginNode, in.OriginRootID, in.OriginSession, in.OriginTaskID,
 		in.CallerRole, in.CallerAgent, in.Reason, target, in.TargetRootID, in.ActionKind, in.Summary,
-		payload, precondition, string(ApprovalPending), fmtTime(expires), fmtTime(now), fmtTime(now))
+		payload, precondition, decisionID, string(ApprovalPending), fmtTime(expires), fmtTime(now), fmtTime(now))
 	if err != nil {
 		return Approval{}, err
 	}
@@ -195,6 +215,19 @@ func (s *ApprovalStore) Create(ctx context.Context, in ApprovalRequest) (Approva
 		s.publish(eid)
 	}
 	return s.Get(ctx, userID, id)
+}
+
+func (s *ApprovalStore) byDecisionID(ctx context.Context, decisionID string) (Approval, error) {
+	return scanApproval(s.db.QueryRowContext(ctx,
+		`SELECT `+approvalColumns+` FROM action_approvals WHERE decision_id = ?`, decisionID))
+}
+
+func migrateApprovalDecisionID(db *sql.DB) error {
+	_, err := db.Exec(`ALTER TABLE action_approvals ADD COLUMN decision_id TEXT NOT NULL DEFAULT ''`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
 }
 
 // expirePending 把本账户 now > expires_at 的 pending 行置 expired，返回被过期的 id。

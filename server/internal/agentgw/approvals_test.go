@@ -110,6 +110,33 @@ func TestApprovalStoreLifecycleAndExpiry(t *testing.T) {
 	}
 }
 
+func TestApprovalCreateIsIdempotentByDecisionID(t *testing.T) {
+	ctx := context.Background()
+	st := newApprovalStore(t)
+	in := ApprovalRequest{
+		OriginRootID: "root-1", OriginTaskID: "task-1", ActionKind: "session.delete",
+		Payload: map[string]any{"session_key": "sess-1"}, DecisionID: "decision-1", TTL: time.Hour,
+	}
+	first, err := st.Create(ctx, in)
+	if err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+	second, err := st.Create(ctx, in)
+	if err != nil {
+		t.Fatalf("second Create: %v", err)
+	}
+	if first.ID == "" || first.ID != second.ID {
+		t.Fatalf("replayed decision IDs = %q/%q, want identical non-empty", first.ID, second.ID)
+	}
+	rows, err := st.List(ctx, ApprovalListOptions{UserID: "", RootID: "root-1"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("approval rows = %d, want 1", len(rows))
+	}
+}
+
 // TestApprovalExecutorWorkflowCASConflict 钉住 Review Focus #5：草稿 revision 在批准前
 // 发生变化 → ErrPreconditionFailed、行 failed、不再触发发布（新草稿不被覆盖）。
 func TestApprovalExecutorWorkflowCASConflict(t *testing.T) {

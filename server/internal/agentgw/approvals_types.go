@@ -66,6 +66,7 @@ type Approval struct {
 	Summary         string         `json:"summary"`
 	Payload         map[string]any `json:"payload,omitempty"`
 	Precondition    map[string]any `json:"precondition,omitempty"`
+	DecisionID      string         `json:"decision_id,omitempty"`
 	Status          ApprovalStatus `json:"status"`
 	DecisionNote    string         `json:"decision_note,omitempty"`
 	DecidedBy       string         `json:"decided_by,omitempty"`
