@@ -83,8 +83,18 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - 模型改档、workflow edit、agent 选择都通过同一执行器能力校验。优先使用 NodeRun 冻结的 executor profile；未冻结时按 Run graph/default 解析。
 - 核实 gate / approval / ask 的权限来源、批准者、目标 task/action 绑定、过期或撤销行为及服务端校验。不把 Router 的说明文字作为授权证明。
 - 如果需要新的 task-level policy 字段，先定义有限 schema、创建/更新时的用户来源记录、允许更新它的动作、旧任务缺省值和拒绝记录，再实施代码；不声称可以可靠解析任意历史自然语言权限。
+- Router 的动作权限按动作声明，而不是按回合类型或自然语言说明临时拼接。当前任务内、可逆且状态可核对的管理动作允许巡检回合自主执行；`deliver_to_active_run` 与 `answer_waiting_node` 继续要求真实用户留言作为正文与关联来源。事件只能使用事件绑定的 Run，不能借用任务最新 Run。
+- 不可逆清理和高风险写入只允许 Router 创建带有动作、任务、目标与参数绑定的审批请求；批准后的执行由审批账本唯一执行器完成。没有匹配批准执行器的动作 fail-closed，不能把 `confirm:true` 当成人工授权。
+- 2026-12-12 已有产品裁定撤销了 workflow 发布审批，项目级与全局发布当前都直接固化；这项决定不在本轮重开。若要把全局发布纳入审批，须单独取得产品裁决并定义批准后的唯一执行路径。
 
 验收条件包括跨 harness 错误在写入期被拒，指定历史会话实际被 adapter 使用，越权动作无法经普通 message 或 Router 自述绕过，真实 approval 仍必须由绑定审批入口处理。
+
+### 本轮已实施的权限收敛
+
+- `router_action_authority.go` 是动作级权限表；执行层、工具校验和巡检回合的门禁共享它，未知动作默认拒绝。
+- 事件入口只接受有真实任务事实或该事件绑定 Run 的巡检事件；事件 brief 单独挂 `event_run`，管理工具按本回合目标 Run 工作，不能串到最新 Run。
+- `session_maintenance` 与 `finish_worktree` 的不可逆分支走审批交接。Router 不直接执行这些动作；目前只有 `session.delete` 具备批准执行器，其他受保护动作在缺少执行器时明确拒绝。
+- 审批账本以 `decision_id` 去重，重复应用同一 Router 决策不会生成第二张待批准卡。
 
 ### Stage 3 — 去除已证明无用的旧路径
 

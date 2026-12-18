@@ -9475,6 +9475,11 @@ groups:
     boundary: "只做汇报侧：不产事件（T6）、不做消费循环/预算闸门（T7）、不改事件账本语义与 `router_event_*store/sources/coordinate` 行为、不启新 Run、不直连 agent、不 cancel/retry/审批/merge、不新增 HTTP 端点、不改前端与线上配置。用户留言回合的 brief、活动语义、结果摘要写入保持不变；`router_tools.go` 只在事件 brief 分支跳过目录检查并调整 say 默认 purpose。"
     files:
       - server/internal/kanban/router_event_brief.go
+      - server/internal/kanban/activity_route_apply.go
+      - server/internal/kanban/router_tools_approval.go
+      - server/internal/agentgw/approvals_store.go
+      - server/internal/agentgw/approvals_store_util.go
+      - server/internal/agentgw/approvals_types.go
       - server/internal/kanban/router_brief.go
       - server/internal/kanban/activity_route_apply.go
       - server/internal/kanban/router_coordinate_turn.go
@@ -23261,6 +23266,8 @@ groups:
       - server/internal/kanban/workflow_runtime_node_admin.go
       - server/internal/kanban/router_prompt.md
       - server/internal/kanban/router_run_patch_test.go
+      - server/internal/kanban/router_tool_session_maintenance_test.go
+      - server/internal/agentgw/approvals_test.go
       - server/internal/kanban/router_inspect_run_graph_test.go
       - server/internal/kanban/router_node_admin_test.go
     tests:
@@ -25038,3 +25045,6 @@ groups:
       - 'server/internal/kanban/router_action_authority.go:var routerActionAuthorities = map[RouterActionKind]RouterActionAuthority{'
       - 'server/internal/kanban/router_coordinate_evidence.go:func routerEventHasVerifiableOrigin('
       - 'server/internal/kanban/router_event_brief.go:brief.EventRun = briefRun('
+      - 'server/internal/kanban/router_action_authority.go:func RouterActionNeedsApproval(action RouterAction) bool {'
+      - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('
+      - 'server/internal/agentgw/approvals_store.go:func migrateApprovalDecisionID(db *sql.DB) error {'
