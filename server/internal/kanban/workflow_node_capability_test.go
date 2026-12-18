@@ -118,7 +118,7 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 	t.Run("graph knobs without a model survive fallback and nothing is dropped", func(t *testing.T) {
 		profile := WorkflowNodeAgentProfile{
 			Agent: "claude",
-			Mode: "plan", Effort: "high", FastService: "fast", PlanMode: true,
+			Mode:  "plan", Effort: "high", FastService: "fast", PlanMode: true,
 		}
 		got, basis, err := ResolveWorkflowNodeConnector(profile, unattended)
 		if err != nil {
@@ -341,4 +341,53 @@ func TestWorkflowNodeAttemptFailsClosedBeforeDispatch(t *testing.T) {
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("runner dispatched ensure=%d run=%d, want none", runner.ensureCalls, runner.runCalls)
 	}
+}
+
+func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-cap-fail-task", "wf-cap-fail-run")
+	node.Params["agent"] = "claude"
+	node.Params["requires"] = []any{"attachments"}
+	runner := &scriptedWorkflowNodeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+
+	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	if err == nil || !strings.Contains(err.Error(), "attachments") {
+		t.Fatalf("RunWorkflowNodeAttempt err = %v, want missing attachments capability", err)
+	}
+	if got.Status != NodeRunFail || got.FinishedAt.IsZero() {
+		t.Fatalf("node run = %#v, want failed terminal row", got)
+	}
+	if runner.ensureCalls != 0 || runner.runCalls != 0 {
+		t.Fatalf("runner dispatched ensure=%d run=%d, want no session or turn", runner.ensureCalls, runner.runCalls)
+	}
+	if got.SessionKey != "" {
+		t.Fatalf("node run session = %q, want none when capability resolution fails", got.SessionKey)
+	}
+	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("ListWorkflowRunEvents: %v", err)
+	}
+	if !hasWorkflowEvent(events, WorkflowEventNodeFailed, got.ID) {
+		t.Fatalf("events = %#v, want node_failed for %s", events, got.ID)
+	}
+	if hasWorkflowEvent(events, WorkflowEventNodeStarted, got.ID) {
+		t.Fatalf("events = %#v, capability failure must not emit node_started", events)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if task.Status != StatusWaitingUser {
+		t.Fatalf("task status = %q, want waiting_user for a failed node without a live turn", task.Status)
+	}
+}
+
+func hasWorkflowEvent(events []WorkflowRunEvent, typ, nodeRunID string) bool {
+	for _, event := range events {
+		if event.Type == typ && event.NodeRunID == nodeRunID {
+			return true
+		}
+	}
+	return false
 }
