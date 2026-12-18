@@ -194,6 +194,23 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - **未验证现场**：未对真实 pc-wsl 运行实例执行部署、重启或数据库写迁移；#136/#137/#138 的瞬时状态只能作为样本，不能替代实时运行观测。
 - **迁移状态**：#47/#56/#59 的历史 Run/NodeRun/session 数据保持可读且无需迁移；#134/#135 仍为未迁移历史任务；审批库的 `decision_id` 迁移继续由 store 打开时惰性执行。
 
+## 修复轮补记（2026-12-18 晚）
+
+上方验收记录写完之后又做了一轮修复，提交在其后：
+
+- `bcc2558f` 点名答复不再被别条 lane 的审批门禁挡掉：`resolveAnswerTarget` 的审批否决收窄到没点名时才生效（候选集只收 Agent 节点，点名目标不可能是门禁）。
+- `39bf5693` Router 会话反查拆成窄/宽两入口：`TaskIDForSession` 保持「这个会话在替任务执行」的原语义，宽入口只给收尾续跑。
+- `e478d87d` 完成守卫按轮判定：`task_completion` 以 `task_id` 为键、换轮不重置，光看 `status=completed` 会把上一轮记录当成本轮已收口，新一轮永远收不了尾。
+- `dd141838` 会话删除清理连 Router 绑定一起认：`DetachFromSession` 原先用窄反查，只挂 Router 绑定的会话被整条跳过，`ClearSessionRefs` 里清 `router_sessions` 的语句在这条路径上执行不到 —— #59 的引用残留仍在。宽入口改名 `TaskIDForSessionOrRouter`，收尾续跑与删除清理共用。
+
+前两条来自最终评审（新上下文，全分支），后两条来自本轮自查。定向测试每条先红后绿：`TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits`、`TestTaskIDForSessionDoesNotCountRouterSessions`、`TestTaskIDForSessionOrRouterPrefersExecutionBindingOverRouter`、`TestCompletionGuardOnlyBlocksTheSameRound`、`TestDetachFromSessionClearsTheRouterBindingWhenNoExecutionSideRefers`。
+
+- **修复轮门禁（本人实跑）**：`go test ./server/internal/kanban -count=1` PASS；`make test`（全仓 52 个包）PASS —— 首跑红 1 例 `TestCoordinatorCrashReplayCompletesWithoutModelCall`（`sql: database is closed`，既有 TempDir 清理竞态），单跑 ×3 与整仓重跑均绿；`go test ./server/internal/api ./internal/dispatch -count=1` PASS；`make check-upstream` PASS（3853 delta / 640 组）；`go run ./scripts/scope-id check` PASS。
+- **订正**：上方「验证」里写的 `./server/internal/dispatch` 不存在，实际是仓库根的 `./internal/dispatch`（按原写法跑会报目录不存在）。
+- **未修（裁决）**：并发重复结算的 CAS（实证的重复是顺序重放，已修）；收尾/finish-run 不查引擎绑定、`taskRunsOnWorkflow` 零调用方、哨兵文案逐字进用户可见位置（需产品决策）；`SetNodeModel` 现按图上 agent 的白名单校验，存量节点改模型可能被拒。
+- **现场环境**：`server/internal/testutil/kanbantemplate.go:21` 的 `os.MkdirTemp` 不清理，每次 `go test` 泄漏约 500MB（本轮曾把根分区撑满到 100%）。已按授权清理缓存与两小时前的夹具目录，泄漏本身未修。
+- 仍为仅本地提交，未 push、未部署、未迁移真实实例数据库。
+
 ## 停止条件
 
 若只读 Stage 0 证明两条路径只是对不同状态域分别负责，则保留两者并收窄后续改动。若发现真实权限策略需要产品决策、schema migration 会删除现场数据、或部署需要触及真实数据库/服务，则把具体冲突和可选方案写回本计划对应条目，等待相应裁决后继续独立可做部分。
