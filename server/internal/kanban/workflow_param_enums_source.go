@@ -1,6 +1,8 @@
 package kanban
 
 import (
+	"sort"
+
 	"mindfs/internal/dispatch"
 	"mindfs/server/internal/agent"
 	claudeagent "mindfs/server/internal/agent/claude"
@@ -36,5 +38,19 @@ func nodeParamEnumSource() WorkflowParamEnums {
 			enums.ModelsByAgent[name] = models
 		}
 	}
+	// auto 由 model 决定起哪个 agent，所以它的可选模型是各 agent 清单的并集 ——
+	// 没有这一档，「auto + 拼错的 model」就会一路放到执行期。
+	for _, agent := range dispatch.ManifestAgents() {
+		models, ok := dispatch.AllowedModels(agent)
+		if !ok {
+			continue
+		}
+		for _, model := range models {
+			if !paramValueAllowed(enums.ModelsByAgent[NodeAgentAuto], model) {
+				enums.ModelsByAgent[NodeAgentAuto] = append(enums.ModelsByAgent[NodeAgentAuto], model)
+			}
+		}
+	}
+	sort.Strings(enums.ModelsByAgent[NodeAgentAuto])
 	return enums
 }

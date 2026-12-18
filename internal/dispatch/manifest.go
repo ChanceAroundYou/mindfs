@@ -149,26 +149,12 @@ var codexManifest = newManifest("codex", false, map[string]ManifestEntry{
 	"gpt-5.5":       {ID: "gpt-5.5", Agent: "codex"},
 })
 
-// mindfsManifest limits the MindFS adapter to models the bundled claude and
-// codex agents expose. Additional agents/models are added here and in the
-// README's "adding a harness/model" section.
-var mindfsManifest = func() Manifest {
-	entries := make(map[string]ManifestEntry)
-	for _, id := range []string{"fable", "opus", "sonnet", "haiku"} {
-		entries[id] = ManifestEntry{ID: id, Agent: "claude", AllowLongContext: true}
-	}
-	for id := range codexManifest.Entries {
-		entries[id] = ManifestEntry{ID: id, Agent: "codex"}
-	}
-	return newManifest("mindfs", true, entries)
-}()
-
 // ModelsMatch compares the requested model with the child's self-report.
 // Exact matches always pass. For Claude-backed runs, a family match
 // (sonnet ↔ claude-sonnet-5) is accepted because the provider reports a
-// canonical full ID; a different family still fails. Codex and MindFS/codex
-// require an exact match.
-func ModelsMatch(harness, agent, requested, reported string) (bool, string) {
+// canonical full ID; a different family still fails. Other agents require an
+// exact match. The allowlist is keyed by agent, not by harness.
+func ModelsMatch(agent, requested, reported string) (bool, string) {
 	req := strings.TrimSpace(requested)
 	rep := strings.TrimSpace(reported)
 	if rep == "" {
@@ -177,7 +163,11 @@ func ModelsMatch(harness, agent, requested, reported string) (bool, string) {
 	if req == rep {
 		return true, "exact"
 	}
-	claudeBacked := harness == "claude" || (harness == "mindfs" && agent == "claude")
+	agent = strings.TrimSpace(agent)
+	if agent == "" {
+		return true, ""
+	}
+	claudeBacked := agent == "claude"
 	if claudeBacked {
 		if rf, pf := claudeFamily(req), claudeFamily(rep); rf != "" && rf == pf {
 			return true, "family_match"
@@ -199,17 +189,16 @@ func claudeFamily(model string) string {
 	return s
 }
 
-func manifestFor(harness string) (Manifest, bool) {
-	switch harness {
-	case "claude":
-		return claudeManifest, true
-	case "codex":
-		return codexManifest, true
-	case "mindfs":
-		return mindfsManifest, true
-	default:
-		return Manifest{}, false
-	}
+// agentManifests is the single source of truth for which agents carry a model
+// list. manifestFor, ManifestAgents and the adapter registry all read it, so a
+// new agent cannot be dispatchable while staying invisible to validation.
+var agentManifests = map[string]Manifest{"claude": claudeManifest, "codex": codexManifest}
+
+// manifestFor keys manifests by agent. An agent without a manifest carries no
+// allowlist, so the caller skips validation instead of inventing a list.
+func manifestFor(agent string) (Manifest, bool) {
+	m, ok := agentManifests[strings.ToLower(strings.TrimSpace(agent))]
+	return m, ok
 }
 
 // ValidateModel enforces the explicit-model contract against a harness manifest.
@@ -244,6 +233,35 @@ func ResolveHarnessModel(harness, model string) (ManifestEntry, bool) {
 
 func (m Manifest) String() string {
 	return fmt.Sprintf("%s manifest (%d models)", m.Harness, len(m.Entries))
+}
+
+// ManifestAgents names the agents that carry a manifest. It is the single list
+// the adapter registry and the enum source both read, so an agent cannot be
+// dispatchable while staying invisible to validation.
+func ManifestAgents() []string {
+	names := make([]string, 0, len(agentManifests))
+	for name := range agentManifests {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// ResolveAgent resolves agent=auto: it names the agent whose manifest serves the
+// model. An empty, implicit or unknown model resolves to nothing — the caller
+// must fail closed instead of falling back to a default agent.
+func ResolveAgent(model string) (string, bool) {
+	canonical := CanonicalAlias(model)
+	if canonical == "" || isImplicitModel(canonical) {
+		return "", false
+	}
+	for _, agent := range ManifestAgents() {
+		entry, ok := ResolveHarnessModel(agent, model)
+		if ok && strings.TrimSpace(entry.Agent) != "" {
+			return entry.Agent, true
+		}
+	}
+	return "", false
 }
 
 // AllowedModels 返回某个 harness 的 manifest 里的模型 id，按 id 排序。

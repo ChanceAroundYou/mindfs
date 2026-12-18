@@ -202,14 +202,22 @@ func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {
 	if model == "" || isWorkflowHarnessDefault(model) || strings.TrimSpace(original.CapabilityBasis) == "" {
 		return model
 	}
-	harness := strings.TrimSpace(original.Harness)
-	if harness == "" {
-		harness = strings.TrimSpace(original.Agent)
+	agent := strings.TrimSpace(original.Harness)
+	if agent == "" {
+		agent = strings.TrimSpace(original.Agent)
 	}
-	if harness == "" {
+	if strings.EqualFold(agent, NodeAgentAuto) {
+		// auto 的清单是它解到的那个 agent 的清单。
+		resolved, ok := dispatch.ResolveAgent(model)
+		if !ok {
+			return original.Model
+		}
+		agent = resolved
+	}
+	if agent == "" {
 		return model
 	}
-	if _, err := dispatch.ValidateModel(harness, model); err != nil {
+	if _, err := dispatch.ValidateModel(agent, model); err != nil {
 		return original.Model
 	}
 	return model
@@ -248,6 +256,13 @@ func workflowFrozenNodeProfile(profile WorkflowNodeAgentProfile, nodeRun NodeRun
 //   - 没有任何静态表 Connector 能同时满足全部能力：返回错误（fail closed），错误里
 //     列出每个候选缺什么。不得静默降级。
 func ResolveWorkflowNodeConnector(profile WorkflowNodeAgentProfile, node WorkflowNode) (WorkflowNodeAgentProfile, string, error) {
+	// agent=auto 先解成真实 agent：选 Connector、冻到行上、校验模型清单都得有个
+	// 具体的 agent 可依据。解不出来显式失败，不回落默认 agent。
+	resolved, err := ResolveNodeAgentProfile(profile)
+	if err != nil {
+		return WorkflowNodeAgentProfile{}, "", err
+	}
+	profile = resolved
 	required, err := WorkflowNodeRequiredCapabilities(node)
 	if err != nil {
 		return WorkflowNodeAgentProfile{}, "", err
@@ -301,7 +316,7 @@ func ResolveWorkflowNodeConnector(profile WorkflowNodeAgentProfile, node Workflo
 			node.ID, strings.Join(required, ","), strings.Join(gaps, "; "))
 	}
 
-	resolved := profile
+	resolved = profile
 	switch {
 	case preferred == "":
 		// 没指定 Connector：按静态表顺序选定。只有模型名绑定具体 harness，换

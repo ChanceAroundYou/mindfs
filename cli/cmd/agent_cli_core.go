@@ -40,7 +40,7 @@ const agentCLIUsage = `usage:
   mindfs schedule <sub> ...        定时任务增删改查/立即运行（schedule --help 看子命令）
   mindfs mcp                       stdio MCP server：暴露看板任务、workflow 与 dispatch 工具
   mindfs skill sync --dir <path>   同步内嵌 Skill 到指定发现目录
-  mindfs dispatch [--node <name>] <harness> <model> <prompt>  带显式模型的一次性校验分发（默认本节点）`
+  mindfs dispatch [--node <name>] <agent> <model> <prompt>  带显式模型的一次性校验分发（agent：claude / codex；默认本节点）`
 
 // runAgentCLICommand 把 Meta-Harness CLI 接进 handleCLICommands 的既有约定：
 // 返回 (handled bool, err error)。handled=false 表示这不是 CLI 域，

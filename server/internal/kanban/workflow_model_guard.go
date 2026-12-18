@@ -24,14 +24,23 @@ func validateWorkflowNodeModel(profile WorkflowNodeAgentProfile, basis, nodeID s
 	if model == "" || isWorkflowHarnessDefault(model) {
 		return nil
 	}
-	harness := strings.TrimSpace(profile.Harness)
-	if harness == "" {
-		harness = strings.TrimSpace(profile.Agent)
+	agent := strings.TrimSpace(profile.Harness)
+	if agent == "" {
+		agent = strings.TrimSpace(profile.Agent)
 	}
-	if harness == "" {
+	if strings.EqualFold(agent, NodeAgentAuto) {
+		// auto 的模型清单就是它要解到的那个 agent 的清单：解不到就报错，
+		// 不因为「没有名单」放行一个可能起错 agent 的模型。
+		resolved, ok := dispatch.ResolveAgent(model)
+		if !ok {
+			return fmt.Errorf("workflow node %q agent %q cannot serve model %q", nodeID, NodeAgentAuto, model)
+		}
+		agent = resolved
+	}
+	if agent == "" {
 		return nil
 	}
-	if _, err := dispatch.ValidateModel(harness, model); err != nil {
+	if _, err := dispatch.ValidateModel(agent, model); err != nil {
 		return fmt.Errorf("workflow node %q model %q rejected: %w", nodeID, model, err)
 	}
 	return nil

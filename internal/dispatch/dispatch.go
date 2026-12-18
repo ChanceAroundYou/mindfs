@@ -262,14 +262,14 @@ func Execute(ctx context.Context, inv Invocation, opts AdapterOptions, registry 
 	// model) is what we can attribute to it; the assistant/API model may differ
 	// because a gateway rewrote an alias, which is recorded but is not a failure.
 	if result.SelectedModel != "" {
-		matched, reason := ModelsMatch(inv.Harness, receipt.UnderlyingAgent, canonical, result.SelectedModel)
+		matched, reason := ModelsMatch(receipt.UnderlyingAgent, canonical, result.SelectedModel)
 		receipt.ModelMatchReason = reason
 		if !matched {
 			receipt.ModelMismatch = true
 			return finish(newError(ExitModelMismatch, "model_mismatch", "harness ignored the explicit model selector: requested %q but selected %q (%s)", canonical, result.SelectedModel, reason))
 		}
 		if result.ReportedModel != "" && result.ReportedModel != result.SelectedModel {
-			if reportedMatch, _ := ModelsMatch(inv.Harness, receipt.UnderlyingAgent, canonical, result.ReportedModel); !reportedMatch {
+			if reportedMatch, _ := ModelsMatch(receipt.UnderlyingAgent, canonical, result.ReportedModel); !reportedMatch {
 				receipt.GatewayAlias = true
 			}
 		}

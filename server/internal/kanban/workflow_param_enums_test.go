@@ -115,4 +115,9 @@ func TestNodeParamEnumSourceIsSingleSourced(t *testing.T) {
 	if !paramValueAllowed(enums.FastServices, "on") || !paramValueAllowed(enums.FastServices, "off") {
 		t.Fatalf("fast_service list not from the agent source: %v", enums.FastServices)
 	}
+	// auto 的模型名单是各 agent 清单的并集：没有它，「auto + 拼错的 model」会一路
+	// 放到执行期才炸。
+	if !paramValueAllowed(enums.ModelsByAgent[NodeAgentAuto], "sonnet") {
+		t.Fatalf("auto model list missing a claude model: %v", enums.ModelsByAgent[NodeAgentAuto])
+	}
 }

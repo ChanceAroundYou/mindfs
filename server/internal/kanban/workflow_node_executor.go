@@ -361,7 +361,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		//
 		// Task 9：行上冻结了 Connector 时必须按行执行 —— 能力回退选出来的
 		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
-		Profile: workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun),
+		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), nodeRun),
 	}
 	// D2 same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一个
 	// session。NodeRun 自己是新行，所以往前找最近一个已绑定 session 的行。

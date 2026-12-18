@@ -47,7 +47,7 @@ func runWithRegistry(t *testing.T, args []string, registry map[string]Adapter) (
 }
 
 func turnRegistry(runner TurnRunner) map[string]Adapter {
-	return registryFor("mindfs", runner)
+	return registryFor("claude", runner)
 }
 
 func registryFor(harness string, runner TurnRunner) map[string]Adapter {
@@ -79,13 +79,13 @@ func okTurnRunner() *stubTurnRunner {
 
 // The turn adapter must surface the engine's model attribution, agent, status
 // and exit code unchanged: those fields are the dispatch receipt contract.
-func TestMindFSTurnAdapterReceiptContract(t *testing.T) {
+func TestTurnAdapterReceiptContract(t *testing.T) {
 	runner := okTurnRunner()
-	code, receipt, stderr := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, stderr := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitOK {
 		t.Fatalf("code=%d receipt=%+v stderr=%s", code, receipt, stderr)
 	}
-	if receipt.Harness != "mindfs" || receipt.RequestedModel != "haiku" {
+	if receipt.Harness != "claude" || receipt.RequestedModel != "haiku" {
 		t.Fatalf("harness/model = %q/%q", receipt.Harness, receipt.RequestedModel)
 	}
 	if receipt.SelectedModel != "haiku" || receipt.ReportedModel != "haiku" {
@@ -94,13 +94,13 @@ func TestMindFSTurnAdapterReceiptContract(t *testing.T) {
 	if receipt.UnderlyingAgent != "claude" || receipt.AdapterVersion != "v-fake" {
 		t.Fatalf("agent/version = %q/%q", receipt.UnderlyingAgent, receipt.AdapterVersion)
 	}
-	if receipt.ChildSessionID != "sess-1" || receipt.DispatchInvocation != "turn://mindfs/sess-1" {
+	if receipt.ChildSessionID != "sess-1" || receipt.DispatchInvocation != "turn://claude/sess-1" {
 		t.Fatalf("child/invocation = %q/%q", receipt.ChildSessionID, receipt.DispatchInvocation)
 	}
 	if receipt.GatewayAlias || receipt.ExitCode != ExitOK || receipt.Status != "ok" {
 		t.Fatalf("verdict = %+v", receipt)
 	}
-	if len(runner.preflights) != 1 || runner.preflights[0].Harness != "mindfs" || runner.preflights[0].Model != "haiku" {
+	if len(runner.preflights) != 1 || runner.preflights[0].Harness != "claude" || runner.preflights[0].Model != "haiku" {
 		t.Fatalf("preflight requests = %+v", runner.preflights)
 	}
 	if len(runner.runs) != 1 || runner.runs[0].Prompt != "hello" || runner.runs[0].RootID != "proj" {
@@ -108,9 +108,9 @@ func TestMindFSTurnAdapterReceiptContract(t *testing.T) {
 	}
 }
 
-func TestMindFSTurnAdapterRunsOnTurnEngine(t *testing.T) {
+func TestTurnAdapterRunsOnTurnEngine(t *testing.T) {
 	runner := okTurnRunner()
-	code, receipt, stderr := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, stderr := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitOK {
 		t.Fatalf("code=%d receipt=%+v stderr=%s", code, receipt, stderr)
 	}
@@ -122,10 +122,10 @@ func TestMindFSTurnAdapterRunsOnTurnEngine(t *testing.T) {
 	}
 }
 
-func TestMindFSTurnTimeoutStatus(t *testing.T) {
+func TestTurnTimeoutStatus(t *testing.T) {
 	runner := okTurnRunner()
 	runner.runErr = NewTurnError(ExitDispatchFailed, "dispatch_timeout", "MindFS turn exceeded the dispatch timeout")
-	code, receipt, _ := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, _ := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitDispatchFailed {
 		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitDispatchFailed, receipt)
 	}
@@ -137,10 +137,10 @@ func TestMindFSTurnTimeoutStatus(t *testing.T) {
 	}
 }
 
-func TestMindFSTurnCancelStatus(t *testing.T) {
+func TestTurnCancelStatus(t *testing.T) {
 	runner := okTurnRunner()
 	runner.runErr = NewTurnError(ExitDispatchFailed, "dispatch_failed", "MindFS turn was canceled")
-	code, receipt, _ := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, _ := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitDispatchFailed || receipt.Status != "dispatch_failed" {
 		t.Fatalf("code=%d status=%q receipt=%+v", code, receipt.Status, receipt)
 	}
@@ -148,11 +148,11 @@ func TestMindFSTurnCancelStatus(t *testing.T) {
 
 // Model verification must stay in the dispatch pipeline: a turn that reports a
 // different model than the one requested is a mismatch, not an alias.
-func TestMindFSTurnModelMismatchStillFails(t *testing.T) {
+func TestTurnModelMismatchStillFails(t *testing.T) {
 	runner := okTurnRunner()
 	runner.result.SelectedModel = "opus"
 	runner.result.ReportedModel = "opus"
-	code, receipt, _ := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, _ := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitModelMismatch {
 		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitModelMismatch, receipt)
 	}
@@ -162,10 +162,10 @@ func TestMindFSTurnModelMismatchStillFails(t *testing.T) {
 }
 
 // A gateway rewriting the reported model is recorded as an alias but still OK.
-func TestMindFSTurnGatewayAliasSemantics(t *testing.T) {
+func TestTurnGatewayAliasSemantics(t *testing.T) {
 	runner := okTurnRunner()
 	runner.result.ReportedModel = "claude-3-5-sonnet-20240620"
-	code, receipt, _ := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, turnRegistry(runner))
+	code, receipt, _ := runWithRegistry(t, []string{"claude", "haiku", "hello"}, turnRegistry(runner))
 	if code != ExitOK {
 		t.Fatalf("code=%d receipt=%+v", code, receipt)
 	}
@@ -174,9 +174,9 @@ func TestMindFSTurnGatewayAliasSemantics(t *testing.T) {
 	}
 }
 
-func TestMindFSTurnAdapterWithoutRunnerFailsPreflight(t *testing.T) {
-	registry := map[string]Adapter{"mindfs": &TurnAdapter{Harness: "mindfs"}}
-	code, receipt, _ := runWithRegistry(t, []string{"mindfs", "haiku", "hello"}, registry)
+func TestTurnAdapterWithoutRunnerFailsPreflight(t *testing.T) {
+	registry := map[string]Adapter{"claude": &TurnAdapter{Harness: "claude"}}
+	code, receipt, _ := runWithRegistry(t, []string{"claude", "haiku", "hello"}, registry)
 	if code != ExitPreflightFailed {
 		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitPreflightFailed, receipt)
 	}
@@ -256,7 +256,6 @@ func TestTurnAdapterKeepsHarnessManifests(t *testing.T) {
 	cases := []struct{ harness, foreignModel string }{
 		{"claude", "gpt-6.2-sol"},
 		{"codex", "haiku"},
-		{"mindfs", "claude-sonnet-5"},
 	}
 	for _, tc := range cases {
 		runner := okTurnRunner()
@@ -280,8 +279,7 @@ func TestResolveHarnessModelMapsAgents(t *testing.T) {
 		{"claude", "claude-sonnet-5", "claude"},
 		{"claude", "sonnet[1m]", "claude"},
 		{"codex", "gpt-6.2-sol", "codex"},
-		{"mindfs", "haiku", "claude"},
-		{"mindfs", "gpt-6.2-sol", "codex"},
+		{"claude", "haiku", "claude"},
 	}
 	for _, tc := range cases {
 		entry, ok := ResolveHarnessModel(tc.harness, tc.model)
@@ -298,7 +296,17 @@ func TestResolveHarnessModelMapsAgents(t *testing.T) {
 	if _, ok := ResolveHarnessModel("claude", "gpt-6.2-sol"); ok {
 		t.Fatal("model outside the claude manifest must not resolve")
 	}
-	if _, ok := ResolveHarnessModel("mindfs", "claude-sonnet-5"); ok {
-		t.Fatal("full claude IDs are not part of the mindfs manifest")
+	// There is no merged manifest any more: agent=auto is resolved from the model,
+	// and a model no manifest serves resolves to nothing (the caller fails closed).
+	if agent, ok := ResolveAgent("haiku"); !ok || agent != "claude" {
+		t.Fatalf("ResolveAgent(haiku)=%q,%v", agent, ok)
+	}
+	if agent, ok := ResolveAgent("gpt-6.2-sol"); !ok || agent != "codex" {
+		t.Fatalf("ResolveAgent(gpt-6.2-sol)=%q,%v", agent, ok)
+	}
+	for _, model := range []string{"", "implicit", "definitely-not-a-model", "all"} {
+		if agent, ok := ResolveAgent(model); ok {
+			t.Fatalf("ResolveAgent(%q)=%q must not resolve", model, agent)
+		}
 	}
 }

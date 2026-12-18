@@ -91,7 +91,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 	// Dispatch-aligned explicit-model gate: fail here — before any workspace is
 	// prepared — instead of silently running on a harness default. Validate the
 	// effective profile (graph params plus frozen connector), not just the row.
-	effectiveProfile := workflowFrozenNodeProfile(run.Graph.AgentProfileFor(node), nodeRun)
+	effectiveProfile := frozenExecutionProfile(run.Graph.AgentProfileFor(node), nodeRun)
 	if err := validateWorkflowNodeModel(effectiveProfile, nodeRun.CapabilityBasis, nodeRun.NodeID); err != nil {
 		return s.failWorkflowNodeAttempt(ctx, store, run, node, nodeRun, err, map[string]any{"error": err.Error()})
 	}

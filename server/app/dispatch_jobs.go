@@ -47,17 +47,17 @@ func newDispatchJobs(ctx *api.AppContext) *dispatchjob.Service {
 	})
 }
 
-// dispatchRegistry builds the target-side harness adapters. Every harness
-// (claude, codex, mindfs) runs on the in-process Turn engine; a node without a
-// workspace has no registry and fails closed in dispatch.Execute.
+// dispatchRegistry builds the target-side adapters. The keys are agent names,
+// not harnesses: every agent runs on the in-process Turn engine, and a node
+// without a workspace has no registry and fails closed in dispatch.Execute.
 func dispatchRegistry(ctx *api.AppContext) map[string]dispatch.Adapter {
 	if ctx == nil || ctx.Dirs == nil {
 		return nil
 	}
 	runner := &appTurnRunner{ctx: ctx}
-	registry := make(map[string]dispatch.Adapter, 3)
-	for _, harness := range []string{"claude", "codex", "mindfs"} {
-		registry[harness] = &dispatch.TurnAdapter{Harness: harness, Runner: runner}
+	registry := make(map[string]dispatch.Adapter, len(dispatch.ManifestAgents()))
+	for _, agent := range dispatch.ManifestAgents() {
+		registry[agent] = &dispatch.TurnAdapter{Harness: agent, Runner: runner}
 	}
 	return registry
 }

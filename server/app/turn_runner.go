@@ -33,10 +33,10 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "preflight_failed", "turn engine is not available")
 	}
 	_ = ctx
-	entry, ok := dispatch.ResolveHarnessModel(req.Harness, req.Model)
+	entry, ok := resolveTurnModelEntry(req)
 	if !ok {
 		return info, dispatch.NewTurnError(dispatch.ExitUnsupportedModel, "unsupported_model",
-			fmt.Sprintf("model %q is not in the %s manifest", req.Model, req.Harness))
+			fmt.Sprintf("model %q is not in the manifest of agent %q", req.Model, turnAgentName(req)))
 	}
 	info.Agent = entry.Agent
 	rootID, _, err := resolveTurnRoot(r.ctx, req.Harness, req.RootID, req.WorkDir)
@@ -53,7 +53,7 @@ func (r *appTurnRunner) PreflightTurn(ctx context.Context, req dispatch.TurnRequ
 		return info, dispatch.NewTurnError(dispatch.ExitPreflightFailed, "unsupported_on_node",
 			fmt.Sprintf("agent %q is installed=%v available=%v on this node", entry.Agent, status.Installed, status.Available))
 	}
-	if !catalogAllowsModel(req.Harness, entry.Agent, status, req.Model) {
+	if !catalogAllowsModel(entry.Agent, status, req.Model) {
 		return info, dispatch.NewTurnError(dispatch.ExitUnsupportedModel, "unsupported_model",
 			fmt.Sprintf("model %q is not in the live catalog of agent %q", req.Model, entry.Agent))
 	}
@@ -162,21 +162,20 @@ func (r *appTurnRunner) RunTurn(ctx context.Context, req dispatch.TurnRequest) (
 	if recorded == "" {
 		recorded = model
 	}
-	applyReceiptModel(&result, req.Harness, recorded, complete.ModelReport)
+	applyReceiptModel(&result, recorded, complete.ModelReport)
 	result.TurnID = start.MindFSID
 	result.ReplyText = complete.ReplyText
 	result.Status = "ok"
 	return result, nil
 }
 
-// applyReceiptModel fills the receipt model fields. The mindfs harness keeps the
-// recorded-session semantics (its reply is itself a MindFS session), while
-// claude/codex restore the legacy adapter semantics: selected = what the
-// harness acknowledged, reported = what the provider/gateway actually served.
-// A gateway rewrite then surfaces as reported != requested with
-// gateway_alias=true instead of being silently recorded as the request value.
-func applyReceiptModel(result *dispatch.TurnResult, harness, recorded string, report agenttypes.ModelReport) {
-	if harness != "mindfs" && (report.SelectedModel != "" || report.ReportedModel != "") {
+// applyReceiptModel fills the receipt model fields: selected = what the agent
+// acknowledged, reported = what the provider or gateway actually served. A
+// gateway rewrite surfaces as reported != requested with gateway_alias=true
+// instead of being silently recorded as the request value. A run that reports
+// nothing falls back to the session's recorded model.
+func applyReceiptModel(result *dispatch.TurnResult, recorded string, report agenttypes.ModelReport) {
+	if report.SelectedModel != "" || report.ReportedModel != "" {
 		result.SelectedModel = report.SelectedModel
 		result.SelectedModelSource = report.SelectedModelSource
 		result.ReportedModel = report.ReportedModel
@@ -184,9 +183,30 @@ func applyReceiptModel(result *dispatch.TurnResult, harness, recorded string, re
 		return
 	}
 	result.SelectedModel = recorded
-	result.SelectedModelSource = "mindfs.session.model"
+	result.SelectedModelSource = "session.model"
 	result.ReportedModel = recorded
-	result.ReportedModelSource = "mindfs.session.model"
+	result.ReportedModelSource = "session.model"
+}
+
+// turnAgentName names the agent a dispatch request resolves through. The
+// manifest is keyed by agent, so the harness name is only the fallback for
+// callers that still name the agent as the harness.
+func turnAgentName(req dispatch.TurnRequest) string {
+	if agent := strings.TrimSpace(req.Agent); agent != "" {
+		return agent
+	}
+	return strings.TrimSpace(req.Harness)
+}
+
+// resolveTurnModelEntry looks the requested model up in the agent's manifest.
+// There is no merged manifest any more: a model belongs to exactly one agent,
+// and an agent without a manifest carries no allowlist.
+func resolveTurnModelEntry(req dispatch.TurnRequest) (dispatch.ManifestEntry, bool) {
+	name := turnAgentName(req)
+	if name == "" {
+		return dispatch.ManifestEntry{}, false
+	}
+	return dispatch.ResolveHarnessModel(name, req.Model)
 }
 
 func (r *appTurnRunner) sessionModel(ctx context.Context, rootID, key string) string {
@@ -228,13 +248,13 @@ func agentHasModel(status agent.Status, model string) bool {
 }
 
 // catalogAllowsModel mirrors each legacy adapter's preflight model check.
-// codex and mindfs require an exact live-catalog entry. The claude CLI has no
+// Other agents require an exact live-catalog entry. The claude CLI has no
 // catalog command, so its manifest stays the allowlist and the live probe is
 // consulted only when it advertises models; that check accepts both the family
 // match (sonnet ↔ claude-sonnet-5) and the legacy short aliases (os/ok/op/of)
 // the probe used to advertise, mirroring how the session engine resolves them.
-func catalogAllowsModel(harness, agentName string, status agent.Status, model string) bool {
-	if harness != "claude" {
+func catalogAllowsModel(agentName string, status agent.Status, model string) bool {
+	if agentName != "claude" {
 		return agentHasModel(status, model)
 	}
 	if len(status.Models) == 0 {
@@ -242,7 +262,7 @@ func catalogAllowsModel(harness, agentName string, status agent.Status, model st
 	}
 	want := claude.TierKey(model)
 	for _, m := range status.Models {
-		if matched, _ := dispatch.ModelsMatch(harness, agentName, model, m.ID); matched {
+		if matched, _ := dispatch.ModelsMatch(agentName, model, m.ID); matched {
 			return true
 		}
 		if claude.TierKey(m.ID) == want {

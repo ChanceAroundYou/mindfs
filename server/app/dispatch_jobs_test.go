@@ -22,13 +22,17 @@ func TestDispatchRegistryNeedsWorkspace(t *testing.T) {
 	}
 }
 
-func TestDispatchRegistryUsesTurnForAllHarnesses(t *testing.T) {
+func TestDispatchRegistryUsesTurnForEveryManifestAgent(t *testing.T) {
 	ctx := &api.AppContext{Dirs: fs.NewRegistry("")}
 	registry := dispatchRegistry(ctx)
 	if registry == nil {
 		t.Fatal("registry is nil")
 	}
-	for _, harness := range []string{"claude", "codex", "mindfs"} {
+	agents := dispatch.ManifestAgents()
+	if len(agents) == 0 {
+		t.Fatal("no manifest agents")
+	}
+	for _, harness := range agents {
 		adapter, ok := registry[harness]
 		if !ok {
 			t.Fatalf("%s adapter missing: %#v", harness, registry)
@@ -99,10 +103,10 @@ func TestResolveTurnRoot(t *testing.T) {
 	}
 }
 
-// The turn engine used to hand back the recorded session model for every
-// harness, which erased gateway rewrites from the receipt. claude/codex must
-// again report what the harness said it ran; mindfs keeps the recorded model.
-func TestApplyReceiptModelRestoresHarnessSemantics(t *testing.T) {
+// The receipt must report what the agent said it ran, not what was requested:
+// a gateway rewrite shows up as reported != selected. A run that reports nothing
+// falls back to the recorded session model.
+func TestApplyReceiptModelReportsWhatRan(t *testing.T) {
 	claudeReport := agenttypes.ModelReport{
 		SelectedModel:       "sonnet",
 		SelectedModelSource: "claude.stream_json.system.init.model",
@@ -110,7 +114,7 @@ func TestApplyReceiptModelRestoresHarnessSemantics(t *testing.T) {
 		ReportedModelSource: "claude.stream_json.assistant.message.model",
 	}
 	result := dispatch.TurnResult{}
-	applyReceiptModel(&result, "claude", "sonnet", claudeReport)
+	applyReceiptModel(&result, "sonnet", claudeReport)
 	if result.SelectedModel != "sonnet" || result.SelectedModelSource != "claude.stream_json.system.init.model" {
 		t.Fatalf("claude selected = %q/%q", result.SelectedModel, result.SelectedModelSource)
 	}
@@ -118,17 +122,17 @@ func TestApplyReceiptModelRestoresHarnessSemantics(t *testing.T) {
 		t.Fatalf("claude reported = %q/%q", result.ReportedModel, result.ReportedModelSource)
 	}
 
-	mindfs := dispatch.TurnResult{}
-	applyReceiptModel(&mindfs, "mindfs", "sonnet", claudeReport)
-	if mindfs.SelectedModel != "sonnet" || mindfs.ReportedModel != "sonnet" ||
-		mindfs.SelectedModelSource != "mindfs.session.model" {
-		t.Fatalf("mindfs receipt must stay recorded: %+v", mindfs)
+	fallback := dispatch.TurnResult{}
+	applyReceiptModel(&fallback, "gpt-6.2-sol", agenttypes.ModelReport{})
+	if fallback.SelectedModel != "gpt-6.2-sol" || fallback.ReportedModel != "gpt-6.2-sol" ||
+		fallback.SelectedModelSource != "session.model" {
+		t.Fatalf("unreported run must fall back to the recorded model: %+v", fallback)
 	}
 
-	fallback := dispatch.TurnResult{}
-	applyReceiptModel(&fallback, "codex", "gpt-6.2-sol", agenttypes.ModelReport{})
-	if fallback.SelectedModel != "gpt-6.2-sol" || fallback.ReportedModel != "gpt-6.2-sol" {
-		t.Fatalf("empty report must fall back to recorded: %+v", fallback)
+	silent := dispatch.TurnResult{}
+	applyReceiptModel(&silent, "sonnet", agenttypes.ModelReport{})
+	if silent.SelectedModel != "sonnet" || silent.ReportedModel != "sonnet" {
+		t.Fatalf("silent receipt = %+v", silent)
 	}
 }
 
@@ -136,25 +140,25 @@ func TestCatalogAllowsModelPolicy(t *testing.T) {
 	status := agent.Status{Models: []agenttypes.ModelInfo{{ID: "sonnet"}, {ID: "gpt-6.2-sol"}}}
 	legacyAliasCatalog := agent.Status{Models: []agenttypes.ModelInfo{{ID: "os[1m]"}}}
 	cases := []struct {
-		name           string
-		harness, agent string
-		status         agent.Status
-		model          string
-		want           bool
+		name   string
+		agent  string
+		status agent.Status
+		model  string
+		want   bool
 	}{
-		{"claude alias against full-id catalog", "claude", "claude", status, "sonnet", true},
-		{"claude full id against alias catalog", "claude", "claude", status, "claude-sonnet-5", true},
-		{"claude legacy short alias in catalog", "claude", "claude", legacyAliasCatalog, "sonnet", true},
-		{"claude family mismatch", "claude", "claude", status, "haiku", false},
-		{"claude empty catalog defers to runtime", "claude", "claude", agent.Status{}, "claude-sonnet-5", true},
-		{"codex exact hit", "codex", "codex", status, "gpt-6.2-sol", true},
-		{"codex exact miss", "codex", "codex", status, "gpt-5.5", false},
-		{"mindfs exact hit", "mindfs", "claude", status, "sonnet", true},
-		{"mindfs exact miss", "mindfs", "claude", status, "claude-sonnet-5", false},
+		{"claude alias against full-id catalog", "claude", status, "sonnet", true},
+		{"claude full id against alias catalog", "claude", status, "claude-sonnet-5", true},
+		{"claude legacy short alias in catalog", "claude", legacyAliasCatalog, "sonnet", true},
+		{"claude family mismatch", "claude", status, "haiku", false},
+		{"claude empty catalog defers to runtime", "claude", agent.Status{}, "claude-sonnet-5", true},
+		{"codex exact hit", "codex", status, "gpt-6.2-sol", true},
+		{"codex exact miss", "codex", status, "gpt-5.5", false},
+		{"agent without claude semantics needs exact entry", "dsh", status, "sonnet", true},
+		{"agent without claude semantics rejects family", "dsh", status, "claude-sonnet-5", false},
 	}
 	for _, tc := range cases {
-		if got := catalogAllowsModel(tc.harness, tc.agent, tc.status, tc.model); got != tc.want {
-			t.Errorf("%s: catalogAllowsModel(%q,%q,%q)=%v want %v", tc.name, tc.harness, tc.agent, tc.model, got, tc.want)
+		if got := catalogAllowsModel(tc.agent, tc.status, tc.model); got != tc.want {
+			t.Errorf("%s: catalogAllowsModel(%q,%q)=%v want %v", tc.name, tc.agent, tc.model, got, tc.want)
 		}
 	}
 }

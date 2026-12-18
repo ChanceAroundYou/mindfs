@@ -119,9 +119,9 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "dispatch",
-			Description: "用显式模型执行一次性分发，走与 `mindfs dispatch` 相同的 fail-closed 校验（harness、模型清单、预检、凭据）。harness 支持 claude / codex / mindfs。指定 node 时由本机守护进程跨节点执行，目标节点的预检与回执为准；不指定时在本节点执行。返回回执 JSON，其中 exit_code 0 表示成功，3=未知 harness，4=模型不在清单，5=预检失败，6=harness 未接受显式模型，7=目标节点不可达，8=目标节点不兼容。网关把别名改写成别的上游模型时记为 gateway_alias，不算失败。",
+			Description: "用显式模型执行一次性分发，走与 `mindfs dispatch` 相同的 fail-closed 校验（harness、模型清单、预检、凭据）。harness 支持 claude / codex（清单按 agent 取，没有合并清单）。指定 node 时由本机守护进程跨节点执行，目标节点的预检与回执为准；不指定时在本节点执行。返回回执 JSON，其中 exit_code 0 表示成功，3=未知 harness，4=模型不在清单，5=预检失败，6=harness 未接受显式模型，7=目标节点不可达，8=目标节点不兼容。网关把别名改写成别的上游模型时记为 gateway_alias，不算失败。",
 			InputSchema: mcpSchema([]string{"harness", "model", "prompt"}, map[string]any{
-				"harness": mcpString("执行 harness：claude / codex / mindfs"),
+				"harness": mcpString("执行 agent：claude / codex"),
 				"model":   mcpString("显式模型 ID，必须在该 harness 的清单里"),
 				"prompt":  mcpString("一次性提示词正文"),
 				"root_id": mcpString("项目根路径，可选，默认取 CLI 配置"),

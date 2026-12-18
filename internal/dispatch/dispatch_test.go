@@ -59,7 +59,7 @@ func TestUnknownHarnessIsRejectedBeforeRunner(t *testing.T) {
 	if receipt.Status != "unknown_harness" {
 		t.Fatalf("status=%q", receipt.Status)
 	}
-	if !strings.Contains(receipt.Error, "mindfs") {
+	if !strings.Contains(receipt.Error, "claude") {
 		t.Fatalf("unknown harness error should list supported adapters: %s", receipt.Error)
 	}
 	if len(runner.preflights) != 0 || len(runner.runs) != 0 {
@@ -68,7 +68,7 @@ func TestUnknownHarnessIsRejectedBeforeRunner(t *testing.T) {
 }
 
 func TestEmptyRegistryFailsClosed(t *testing.T) {
-	code, receipt, _ := runForTest(t, []string{"mindfs", "haiku", "hello"}, "", AdapterOptions{}, nil)
+	code, receipt, _ := runForTest(t, []string{"claude", "haiku", "hello"}, "", AdapterOptions{}, nil)
 	if code != ExitPreflightFailed {
 		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitPreflightFailed, receipt)
 	}
@@ -79,7 +79,7 @@ func TestEmptyRegistryFailsClosed(t *testing.T) {
 
 func TestModelOutsideManifestIsRejectedBeforeRunner(t *testing.T) {
 	runner := okTurnRunner()
-	code, receipt, _ := runForTest(t, []string{"mindfs", "definitely-not-a-model", "hello"}, "", AdapterOptions{}, turnRegistry(runner))
+	code, receipt, _ := runForTest(t, []string{"claude", "definitely-not-a-model", "hello"}, "", AdapterOptions{}, turnRegistry(runner))
 	if code != ExitUnsupportedModel {
 		t.Fatalf("code=%d want %d; receipt=%+v", code, ExitUnsupportedModel, receipt)
 	}
@@ -121,7 +121,7 @@ func TestStdinPromptAndReceiptFile(t *testing.T) {
 	dir := t.TempDir()
 	receiptPath := filepath.Join(dir, "nested", "receipt.json")
 	runner := okTurnRunner()
-	code, receipt, _ := runForTest(t, []string{"mindfs", "haiku", "-", "--receipt", receiptPath}, "from stdin", AdapterOptions{}, turnRegistry(runner))
+	code, receipt, _ := runForTest(t, []string{"claude", "haiku", "-", "--receipt", receiptPath}, "from stdin", AdapterOptions{}, turnRegistry(runner))
 	if code != ExitOK {
 		t.Fatalf("code=%d; receipt=%+v", code, receipt)
 	}
@@ -156,11 +156,11 @@ func TestParseDashPromptAfterDoubleDash(t *testing.T) {
 }
 
 func TestClaudeFamilyMatchAcceptsCanonicalFullID(t *testing.T) {
-	matched, reason := ModelsMatch("claude", "claude", "sonnet", "claude-sonnet-5")
+	matched, reason := ModelsMatch("claude", "sonnet", "claude-sonnet-5")
 	if !matched || reason != "family_match" {
 		t.Fatalf("matched=%v reason=%q", matched, reason)
 	}
-	matched, reason = ModelsMatch("claude", "claude", "haiku", "Qwen4-35B-A3B")
+	matched, reason = ModelsMatch("claude", "haiku", "Qwen4-35B-A3B")
 	if matched || reason == "family_match" {
 		t.Fatalf("matched=%v reason=%q", matched, reason)
 	}
@@ -190,7 +190,7 @@ func TestTimeoutBoundsAreEnforced(t *testing.T) {
 
 func TestReceiptFieldsCoverTheContract(t *testing.T) {
 	runner := okTurnRunner()
-	code, receipt, stderr := runForTest(t, []string{"mindfs", "haiku", "hello"}, "", AdapterOptions{}, turnRegistry(runner))
+	code, receipt, stderr := runForTest(t, []string{"claude", "haiku", "hello"}, "", AdapterOptions{}, turnRegistry(runner))
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -200,7 +200,7 @@ func TestReceiptFieldsCoverTheContract(t *testing.T) {
 	if receipt.UnderlyingAgent != "claude" {
 		t.Fatalf("underlying_agent=%q", receipt.UnderlyingAgent)
 	}
-	if receipt.DispatchInvocation != "turn://mindfs/sess-1" {
+	if receipt.DispatchInvocation != "turn://claude/sess-1" {
 		t.Fatalf("dispatch_invocation=%q", receipt.DispatchInvocation)
 	}
 	required := map[string]string{
