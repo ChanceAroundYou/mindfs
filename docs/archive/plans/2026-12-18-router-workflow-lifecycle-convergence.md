@@ -209,6 +209,9 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 - **订正**：上方「验证」里写的 `./server/internal/dispatch` 不存在，实际是仓库根的 `./internal/dispatch`（按原写法跑会报目录不存在）。
 - **未修（裁决）**：并发重复结算的 CAS（实证的重复是顺序重放，已修）；收尾/finish-run 不查引擎绑定、`taskRunsOnWorkflow` 零调用方、哨兵文案逐字进用户可见位置（需产品决策）；`SetNodeModel` 现按图上 agent 的白名单校验，存量节点改模型可能被拒。
 - **现场环境**：`server/internal/testutil/kanbantemplate.go:21` 的 `os.MkdirTemp` 不清理，每次 `go test` 泄漏约 500MB（本轮曾把根分区撑满到 100%）。已按授权清理缓存与两小时前的夹具目录，泄漏本身未修。
+- `f6cc938b` 「改 workflow」的图在写入期判模型兼容性：`EditWorkflowRunGraph` 原先只跑结构性校验，与 harness 不兼容的模型能直接落库，等下一个 attempt 起来才炸（#47 那一类），而 `set_node_model` 与 `patch_run` 早就判了。这条补上 Stage 2「跨 harness 错误在写入期被拒」的缺口。
+- **逐条核对现场问题后的复查**（读代码，非转述）：#59 的会话引用残留在「删除会话」路径上仍成立（已修，见 `dd141838`）；#47 的写入期拒现已覆盖全部改档入口；`ErrTaskAlreadyWorkflow` 只从显式迁移入口可达，与计划结论一致。
+- **查到的三处，未修（裁决）**：`run_workflow` 带 `continue` 时，`per_node` 策略的节点不读 `Run.SessionKey`，历史会话不被 adapter 复用（代码注释写的是有意行为，与 Stage 2 验收措辞不符；改它是会话复用策略的产品决策）；跑完后的自动合并失败只落日志（`workflow_driver_loop.go:299`），用户面只看到通用「收尾清场失败」，加哨兵文案要定文案；收尾回合建 Run 时会把 `task already migrated to workflow run` 原文透出（`worktree_finish_run.go:81`）。
 - 仍为仅本地提交，未 push、未部署、未迁移真实实例数据库。
 
 ## 停止条件
