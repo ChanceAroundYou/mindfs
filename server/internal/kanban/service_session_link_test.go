@@ -319,3 +319,30 @@ func TestTrimTaskSessionNameSuffix(t *testing.T) {
 		})
 	}
 }
+
+// 会话删除的清理必须连 Router 的任务范围绑定一起认，否则那条绑定留在库里指向
+// 已删会话（#59 的引用残留）：Router 下次照着它去复用一个不存在的会话。
+// 执行侧没有绑定时，Router 绑定是这条会话与任务之间唯一的链接。
+func TestDetachFromSessionClearsTheRouterBindingWhenNoExecutionSideRefers(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, nil)
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "任务"})
+	must(t, err, "CreateTask")
+	store, err := svc.taskStore(root.ID)
+	must(t, err, "taskStore")
+
+	key := "sess-router-only"
+	seedRouterTaskSession(t, store, detail.Task.ID, key)
+
+	got, changed := svc.DetachFromSession(ctx, root.ID, []string{key})
+	if !changed {
+		t.Fatal("expected task updated：Router 绑定也指向这条已删会话")
+	}
+	if strings.TrimSpace(got.Task.AuxFlags.SessionError) == "" {
+		t.Fatal("expected session_error trace left on the task")
+	}
+	left := routerSessionKey(t, store, detail.Task.ID)
+	if strings.TrimSpace(left) != "" {
+		t.Fatalf("router_sessions.session_key = %q, want cleared：留着会让 Router 复用已删会话", left)
+	}
+}

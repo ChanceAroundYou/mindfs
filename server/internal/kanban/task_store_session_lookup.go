@@ -26,15 +26,18 @@ func (s *TaskStore) TaskIDForSession(ctx context.Context, sessionKey string) (st
 	return s.taskIDForSession(ctx, sessionKey, false)
 }
 
-// TaskIDForFinishResume 与 TaskIDForSession 同一套绑定，但**多认 Router 的任务
+// TaskIDForSessionOrRouter 与 TaskIDForSession 同一套绑定，但**多认 Router 的任务
 // 范围会话**，排在最后（执行侧优先）。
 //
-// 只有收尾续跑需要它：TaskRelatedSessionKeys 把 router_sessions 也算进「属于这个
-// 任务的会话」，主会话被删、执行侧绑定被清空之后任务只剩 Router 会话这一条链接，
-// 回合结算靠反查任务去补做被 finish_teardown_failed 挡住的收尾。其他调用方要的
-// 是「这个会话在替任务执行」，Router 会话是调度者，不能算进去（理由见
-// TaskRuntimeSessionKeys 的注释），所以 widen 只开在这一处。
-func (s *TaskStore) TaskIDForFinishResume(ctx context.Context, sessionKey string) (string, error) {
+// 只给「这条会话属于哪个任务，不论当前是谁在用它」的调用方：
+//   - 收尾续跑（service_finish_outcome.go）：主会话被删、执行侧绑定清空之后任务只剩
+//     Router 会话这一条链接，回合结算靠反查任务去补做被 finish_teardown_failed 挡住的收尾。
+//   - 会话删除清理（DetachFromSession）：同上，漏认就等于把绑定留成指向已删会话的
+//     幽灵引用（#59），Router 下次会照着它复用不存在的会话。
+//
+// 其余调用方要的是「这个会话在替任务执行」，Router 会话是调度者，不能算进去（理由见
+// TaskRuntimeSessionKeys 的注释），所以 widen 只开在这两处。
+func (s *TaskStore) TaskIDForSessionOrRouter(ctx context.Context, sessionKey string) (string, error) {
 	return s.taskIDForSession(ctx, sessionKey, true)
 }
 

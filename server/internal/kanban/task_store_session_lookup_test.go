@@ -14,7 +14,7 @@ import (
 // 直接 return —— 被 finish_teardown_failed 挡住的收尾永远续不上，用户只看到
 // 「任务已解绑」。
 //
-// widen 只开在续跑那一处（TaskIDForFinishResume）：TaskIDForSession 的语义是
+// widen 只开在续跑那一处（TaskIDForSessionOrRouter）：TaskIDForSession 的语义是
 // 「这个会话在替任务执行」，Router 会话是调度者，不能算进去（理由见
 // TaskRuntimeSessionKeys 的注释）。
 func seedRouterTaskSession(t *testing.T, store *TaskStore, taskID, sessionKey string) {
@@ -57,19 +57,19 @@ func TestTaskIDForSessionDoesNotCountRouterSessions(t *testing.T) {
 	}
 
 	// 同一个 key 上续跑那一处要能反查到任务。
-	got, err = store.TaskIDForFinishResume(ctx, "sess-router-only")
+	got, err = store.TaskIDForSessionOrRouter(ctx, "sess-router-only")
 	if err != nil {
-		t.Fatalf("TaskIDForFinishResume: %v", err)
+		t.Fatalf("TaskIDForSessionOrRouter: %v", err)
 	}
 	if got != run.TaskID {
-		t.Fatalf("TaskIDForFinishResume = %q, want %s", got, run.TaskID)
+		t.Fatalf("TaskIDForSessionOrRouter = %q, want %s", got, run.TaskID)
 	}
 }
 
 // 执行侧绑定优先于 Router 绑定：同一个会话 key 在两个任务上各有一条绑定时，
 // 续跑必须认执行侧那一条。两条绑定落在同一个任务上时这个断言是空的（怎么排都
 // 过），所以这里用两个任务。
-func TestTaskIDForFinishResumePrefersExecutionBindingOverRouter(t *testing.T) {
+func TestTaskIDForSessionOrRouterPrefersExecutionBindingOverRouter(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "wf-lookup-exec-task", "wf-lookup-exec-run", workflowCommentTestGraph)
 	// Router 侧：本任务只绑了会话，没有执行侧绑定。
@@ -87,12 +87,12 @@ func TestTaskIDForFinishResumePrefersExecutionBindingOverRouter(t *testing.T) {
 		t.Fatalf("seed activity: %v", err)
 	}
 
-	got, err := store.TaskIDForFinishResume(ctx, "sess-shared")
+	got, err := store.TaskIDForSessionOrRouter(ctx, "sess-shared")
 	if err != nil {
-		t.Fatalf("TaskIDForFinishResume: %v", err)
+		t.Fatalf("TaskIDForSessionOrRouter: %v", err)
 	}
 	if got != other {
-		t.Fatalf("TaskIDForFinishResume = %q, want the execution-side owner %q（Router 绑定排在最后）", got, other)
+		t.Fatalf("TaskIDForSessionOrRouter = %q, want the execution-side owner %q（Router 绑定排在最后）", got, other)
 	}
 }
 

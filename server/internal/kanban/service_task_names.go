@@ -82,7 +82,9 @@ func (s *Service) DetachFromSession(ctx context.Context, rootID string, sessionK
 		if key == "" {
 			continue
 		}
-		taskID, err := store.TaskIDForSession(ctx, key)
+		// 清理路径要认 Router 绑定：执行侧没有绑定时，Router 会话是这条会话与
+		// 任务之间唯一的链接，窄反查会把它整条跳过，绑定就留成幽灵引用（#59）。
+		taskID, err := store.TaskIDForSessionOrRouter(ctx, key)
 		if err != nil || taskID == "" {
 			continue
 		}
