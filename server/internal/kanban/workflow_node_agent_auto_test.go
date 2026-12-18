@@ -22,8 +22,8 @@ func TestResolveNodeAgentProfileFailsClosed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if resolved.Agent != tc.want || resolved.Harness != tc.want {
-			t.Fatalf("%s: agent=%q harness=%q want %q", tc.name, resolved.Agent, resolved.Harness, tc.want)
+		if resolved.Agent != tc.want {
+			t.Fatalf("%s: agent=%q want %q", tc.name, resolved.Agent, tc.want)
 		}
 	}
 

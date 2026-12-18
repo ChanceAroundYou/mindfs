@@ -211,6 +211,9 @@ func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {
 	if err := validateAgentPrompts(d); err != nil {
 		return err
 	}
+	if err := validateNoHarnessParam(d); err != nil {
+		return err
+	}
 	// 可选参数的坏值在这里挡，不拖到执行期：名单来自配置与 manifest，读不到
 	// 名单时不拦（宁可放行也不编一份名单）。
 	if problems := ValidateWorkflowNodeParams(d, nodeParamEnumsProvider()); len(problems) > 0 {
@@ -225,6 +228,17 @@ func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {
 			continue
 		}
 		return fmt.Errorf("human_gate %q cannot be the last node: add a node after it; a gate with no downstream has nothing to approve", n.ID)
+	}
+	return nil
+}
+
+// validateNoHarnessParam 挡回已删除的 params.harness。它和 agent 指的是同一个
+// 名字，留着只会让人两处填、填不一致；作者态直接拒，而不是悄悄忽略。
+func validateNoHarnessParam(d WorkflowDefinition) error {
+	for _, n := range d.Nodes {
+		if _, ok := n.Params["harness"]; ok {
+			return fmt.Errorf("node %q: params.harness is gone; params.agent already names the agent", n.ID)
+		}
 	}
 	return nil
 }

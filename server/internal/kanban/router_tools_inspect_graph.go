@@ -128,9 +128,6 @@ func inspectGraphNode(node WorkflowNode, parent string, frozen, includePrompt, f
 	if strings.TrimSpace(profile.Agent) != "" {
 		out["agent"] = profile.Agent
 	}
-	if strings.TrimSpace(profile.Harness) != "" {
-		out["harness"] = profile.Harness
-	}
 	if strings.TrimSpace(profile.Model) != "" {
 		out["model"] = profile.Model
 	}

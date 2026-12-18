@@ -24,10 +24,7 @@ func validateWorkflowNodeModel(profile WorkflowNodeAgentProfile, basis, nodeID s
 	if model == "" || isWorkflowHarnessDefault(model) {
 		return nil
 	}
-	agent := strings.TrimSpace(profile.Harness)
-	if agent == "" {
-		agent = strings.TrimSpace(profile.Agent)
-	}
+	agent := strings.TrimSpace(profile.Agent)
 	if strings.EqualFold(agent, NodeAgentAuto) {
 		// auto 的模型清单就是它要解到的那个 agent 的清单：解不到就报错，
 		// 不因为「没有名单」放行一个可能起错 agent 的模型。

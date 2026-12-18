@@ -233,7 +233,7 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 	svc := NewActivityService(store, workflows, NewWorkflowRecommender(workflows, fakeWorkflowLLM{}))
 	svc.SetWorkflowExecutor(&recordingWorkflowExecutor{done: make(chan struct{})})
 	_, _, err = svc.CreateUserActivityWithSelection(ctx, task.ID, "干活", CommentWorkflowChoiceDisabled, nil,
-		TurnSelection{Agent: "codex", Model: "opus", Effort: "high"})
+		TurnSelection{Agent: "codex", Model: "gpt-6.2-sol", Effort: "high"})
 	must(t, err, "CreateUserActivityWithSelection")
 	run, err := store.WorkflowRunForTask(ctx, task.ID)
 	must(t, err, "WorkflowRunForTask")
@@ -257,8 +257,8 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 	if exec.Task.MainSessionKey != "sess-main" {
 		t.Fatalf("exec task main session = %q, want sess-main", exec.Task.MainSessionKey)
 	}
-	if exec.Profile.Agent != "codex" || exec.Profile.Model != "opus" || exec.Profile.Effort != "high" {
-		t.Fatalf("exec profile = %+v, want codex/opus/high", exec.Profile)
+	if exec.Profile.Agent != "codex" || exec.Profile.Model != "gpt-6.2-sol" || exec.Profile.Effort != "high" {
+		t.Fatalf("exec profile = %+v, want codex/gpt-6.2-sol/high", exec.Profile)
 	}
 	if exec.Prompt != "干活" {
 		t.Fatalf("exec prompt = %q, want 干活", exec.Prompt)

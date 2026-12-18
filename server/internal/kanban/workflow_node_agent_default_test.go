@@ -5,9 +5,9 @@ import "testing"
 // Regression: a4f92188 moved ordinary comments off the direct chain onto the
 // built-in single-node workflow. The direct chain documented "empty selection
 // keeps the main session binding"; the built-in graph writes agent only when the
-// user picked one, and the execution profile defaults harness (claude) and model
-// (sonnet) but leaves agent empty -- so the adapter's CreateSession(Agent: "")
-// fails closed with "agent required" and the node dies in ~70ms.
+// user picked one, and the execution profile defaults agent (claude) and model
+// (sonnet) -- the adapter's CreateSession(Agent: "") fails closed with
+// "agent required" and the node dies in ~70ms.
 func TestAgentProfileDefaultsAgentWhenNodeSelectsNone(t *testing.T) {
 	plain := WorkflowDefinition{}.AgentProfileFor(WorkflowNode{
 		ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"},
@@ -15,8 +15,8 @@ func TestAgentProfileDefaultsAgentWhenNodeSelectsNone(t *testing.T) {
 	if plain.Agent == "" {
 		t.Fatalf("plain profile agent = %q, want a runnable default (adapter rejects empty)", plain.Agent)
 	}
-	if plain.Agent != plain.Harness {
-		t.Fatalf("profile agent = %q, harness = %q, want the same connector", plain.Agent, plain.Harness)
+	if plain.Agent != workflowAgentDefault {
+		t.Fatalf("plain profile agent = %q, want %q", plain.Agent, workflowAgentDefault)
 	}
 }
 

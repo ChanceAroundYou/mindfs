@@ -46,14 +46,14 @@ func TestWorkflowNodeRequiredCapabilitiesRejectsUnknownName(t *testing.T) {
 }
 
 func TestResolveWorkflowNodeConnectorKeepsCompatiblePreferred(t *testing.T) {
-	profile := WorkflowNodeAgentProfile{Agent: "claude", Harness: "claude", Model: "opus"}
+	profile := WorkflowNodeAgentProfile{Agent: "claude", Model: "opus"}
 	node := capabilityNode(map[string]any{"requires": []any{"cancel", "streaming", "mcp"}})
 
 	got, basis, err := ResolveWorkflowNodeConnector(profile, node)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got.Agent != "claude" || got.Harness != "claude" || got.Model != "opus" {
+	if got.Agent != "claude" || got.Model != "opus" {
 		t.Fatalf("resolved profile = %#v, want the requested claude profile unchanged", got)
 	}
 	var frozen workflowConnectorCapabilityBasis
@@ -75,7 +75,7 @@ func TestResolveWorkflowNodeConnectorKeepsCompatiblePreferred(t *testing.T) {
 
 func TestResolveWorkflowNodeConnectorDeterministicFallback(t *testing.T) {
 	// claude 仓内证据不支持无人值守；codex 支持。首选 claude 时必须确定性地回退。
-	profile := WorkflowNodeAgentProfile{Agent: "claude", Harness: "claude", Model: "opus", Mode: "default"}
+	profile := WorkflowNodeAgentProfile{Agent: "claude", Model: "opus", Mode: "default"}
 	node := capabilityNode(map[string]any{"requires": []any{"unattended"}})
 
 	first, basis, err := ResolveWorkflowNodeConnector(profile, node)
@@ -86,7 +86,7 @@ func TestResolveWorkflowNodeConnectorDeterministicFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve again: %v", err)
 	}
-	if first.Agent != "codex" || first.Harness != "codex" {
+	if first.Agent != "codex" {
 		t.Fatalf("resolved profile = %#v, want codex fallback", first)
 	}
 	if first.Model != "" {
@@ -108,7 +108,7 @@ func TestResolveWorkflowNodeConnectorDeterministicFallback(t *testing.T) {
 }
 
 // TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped pins the audit basis to what
-// actually executes. The executor persists only Agent/Harness/Model on the NodeRun
+// actually executes. The executor persists only Agent/Model on the NodeRun
 // and workflowFrozenNodeProfile reapplies the graph's mode/effort/fast_service/
 // plan_mode. So connector fallback drops the harness-bound model, but the four
 // graph-level knobs keep applying and must not be reported as dropped.
@@ -117,14 +117,14 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 
 	t.Run("graph knobs without a model survive fallback and nothing is dropped", func(t *testing.T) {
 		profile := WorkflowNodeAgentProfile{
-			Agent: "claude", Harness: "claude",
+			Agent: "claude",
 			Mode: "plan", Effort: "high", FastService: "fast", PlanMode: true,
 		}
 		got, basis, err := ResolveWorkflowNodeConnector(profile, unattended)
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
-		if got.Agent != "codex" || got.Harness != "codex" {
+		if got.Agent != "codex" {
 			t.Fatalf("resolved connector = %#v, want codex fallback", got)
 		}
 		if got.Mode != "plan" || got.Effort != "high" || got.FastService != "fast" || !got.PlanMode {
@@ -165,7 +165,7 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 			t.Fatalf("runner execs = %d, want 1", len(runner.execs))
 		}
 		exec := runner.execs[0].Profile
-		if exec.Agent != "codex" || exec.Harness != "codex" || exec.Model != "" {
+		if exec.Agent != "codex" || exec.Model != "" {
 			t.Fatalf("executed profile = %#v, want frozen codex fallback without the claude model", exec)
 		}
 		if exec.Mode != "plan" || exec.Effort != "high" || exec.FastService != "fast" || !exec.PlanMode {
@@ -183,7 +183,7 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 
 func TestResolveWorkflowNodeConnectorFailsClosedWhenNothingCompatible(t *testing.T) {
 	// 仓内对两个 canonical connector 都没有附件能力证据：不得假设，必须失败。
-	profile := WorkflowNodeAgentProfile{Agent: "claude", Harness: "claude"}
+	profile := WorkflowNodeAgentProfile{Agent: "claude"}
 	node := capabilityNode(map[string]any{"requires": []any{"attachments"}})
 
 	got, basis, err := ResolveWorkflowNodeConnector(profile, node)
@@ -199,7 +199,7 @@ func TestResolveWorkflowNodeConnectorFailsClosedWhenNothingCompatible(t *testing
 }
 
 func TestResolveWorkflowNodeConnectorNoRequirementsKeepsProfile(t *testing.T) {
-	profile := WorkflowNodeAgentProfile{Agent: "codex", Harness: "codex", Model: "gpt-5-codex", Mode: "full"}
+	profile := WorkflowNodeAgentProfile{Agent: "codex", Model: "gpt-5-codex", Mode: "full"}
 	got, basis, err := ResolveWorkflowNodeConnector(profile, capabilityNode(nil))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -223,7 +223,7 @@ func TestResolveWorkflowNodeConnectorEmptyPreferredUsesCanonicalOrder(t *testing
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got.Agent != "claude" || got.Harness != "claude" {
+	if got.Agent != "claude" {
 		t.Fatalf("resolved profile = %#v, want canonical first connector claude", got)
 	}
 }
@@ -263,7 +263,7 @@ func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory(t *testing.T) {
 	if exec := runner.execs[0]; exec.Profile.Agent != "codex" || exec.Profile.Model != "" {
 		t.Fatalf("executed profile = %#v, want frozen codex fallback without the claude model", exec.Profile)
 	}
-	if got.Agent != "codex" || got.Harness != "codex" || strings.TrimSpace(got.CapabilityBasis) == "" {
+	if got.Agent != "codex" || strings.TrimSpace(got.CapabilityBasis) == "" {
 		t.Fatalf("persisted node run = %#v, want frozen codex connector and capability basis", got)
 	}
 	events, err := store.ListWorkflowRunEvents(ctx, run.ID)

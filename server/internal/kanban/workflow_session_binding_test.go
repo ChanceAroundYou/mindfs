@@ -45,20 +45,20 @@ func TestParseSessionBindingRejectsInvalid(t *testing.T) {
 	}
 }
 
-// 节点默认执行档：harness claude、model sonnet；节点与 workflow defaults 的显式
+// 节点默认执行档：agent claude、model sonnet；节点与 workflow defaults 的显式
 // 选择压过全局默认；显式 default 哨兵保留「交给 harness 自动选」的语义。
-func TestAgentProfileDefaultsHarnessClaudeModelSonnet(t *testing.T) {
+func TestAgentProfileDefaultsAgentClaudeModelSonnet(t *testing.T) {
 	plain := WorkflowDefinition{}.AgentProfileFor(WorkflowNode{
 		ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"},
 	})
-	if plain.Harness != "claude" || plain.Model != "sonnet" {
+	if plain.Agent != "claude" || plain.Model != "sonnet" {
 		t.Fatalf("plain profile = %+v, want claude/sonnet", plain)
 	}
 	overridden := WorkflowNode{ID: "a", Kind: NodeKindAgent, Params: map[string]any{
-		"prompt": "do", "harness": "codex", "model": "opus",
+		"prompt": "do", "agent": "codex", "model": "opus",
 	}}
 	got := WorkflowDefinition{}.AgentProfileFor(overridden)
-	if got.Harness != "codex" || got.Model != "opus" {
+	if got.Agent != "codex" || got.Model != "opus" {
 		t.Fatalf("override profile = %+v, want codex/opus", got)
 	}
 	def := WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "haiku"}}

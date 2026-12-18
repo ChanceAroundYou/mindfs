@@ -24938,7 +24938,9 @@ groups:
       - server/internal/kanban/workflow_param_enums_test.go
       - server/internal/kanban/router_tools_param_check_test.go
       - server/internal/kanban/workflow_node_agent_auto_test.go
+      - server/internal/kanban/workflow_node_harness_removal_test.go
     anchors:
+      - 'server/internal/kanban/workflow_validate.go:func validateNoHarnessParam(d WorkflowDefinition) error {'
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, row.status)'

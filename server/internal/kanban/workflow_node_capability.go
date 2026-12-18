@@ -177,7 +177,7 @@ func workflowPreferredConnector(profile WorkflowNodeAgentProfile) string {
 	if name := strings.ToLower(strings.TrimSpace(profile.Agent)); name != "" {
 		return name
 	}
-	return strings.ToLower(strings.TrimSpace(profile.Harness))
+	return strings.ToLower(strings.TrimSpace(profile.Agent))
 }
 
 // workflowRunNodeModelForAttempt derives the model a NEW retry or answered
@@ -202,10 +202,7 @@ func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {
 	if model == "" || isWorkflowHarnessDefault(model) || strings.TrimSpace(original.CapabilityBasis) == "" {
 		return model
 	}
-	agent := strings.TrimSpace(original.Harness)
-	if agent == "" {
-		agent = strings.TrimSpace(original.Agent)
-	}
+	agent := strings.TrimSpace(original.Agent)
 	if strings.EqualFold(agent, NodeAgentAuto) {
 		// auto 的清单是它解到的那个 agent 的清单。
 		resolved, ok := dispatch.ResolveAgent(model)
@@ -239,7 +236,6 @@ func workflowFrozenNodeProfile(profile WorkflowNodeAgentProfile, nodeRun NodeRun
 		return profile
 	}
 	profile.Agent = nodeRun.Agent
-	profile.Harness = nodeRun.Harness
 	profile.Model = nodeRun.Model
 	return profile
 }
@@ -323,12 +319,10 @@ func ResolveWorkflowNodeConnector(profile WorkflowNodeAgentProfile, node Workflo
 		// Connector 后不能假定适用；mode/effort/fast_service/plan_mode 是图级档，
 		// 执行时由 workflowFrozenNodeProfile 继续从图上取，不能丢。
 		resolved.Agent = chosen.Connector
-		resolved.Harness = chosen.Connector
 		resolved.Model = ""
 		basis.DroppedKnobs = profile.Model != ""
 	case !strings.EqualFold(chosen.Connector, preferred):
 		resolved.Agent = chosen.Connector
-		resolved.Harness = chosen.Connector
 		resolved.Model = ""
 		basis.Fallback = true
 		basis.DroppedKnobs = profile.Model != ""

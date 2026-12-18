@@ -25,7 +25,6 @@ func ResolveNodeAgentProfile(profile WorkflowNodeAgentProfile) (WorkflowNodeAgen
 		return profile, fmt.Errorf("node agent %q cannot serve model %q: no manifest agent owns it; name the agent instead", NodeAgentAuto, model)
 	}
 	profile.Agent = agent
-	profile.Harness = agent
 	return profile, nil
 }
 

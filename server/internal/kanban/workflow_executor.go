@@ -47,7 +47,6 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 			return NodeRun{}, err
 		}
 		nodeRun.Agent = resolved.Agent
-		nodeRun.Harness = resolved.Harness
 		nodeRun.Model = resolved.Model
 		nodeRun.CapabilityBasis = basis
 	}

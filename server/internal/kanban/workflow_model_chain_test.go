@@ -235,7 +235,7 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	original := NodeRun{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
 		Iteration: 0, Attempt: 1, Status: NodeRunFail,
-		Agent: resolved.Agent, Harness: resolved.Harness, Model: resolved.Model,
+		Agent: resolved.Agent, Model: resolved.Model,
 		CapabilityBasis: basis,
 	}
 	// Simulate set_node_model writing a Claude alias onto a Codex-frozen node.
@@ -245,8 +245,8 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
 	}
-	if retried.Agent != "codex" || retried.Harness != "codex" {
-		t.Fatalf("retry connector = %s/%s, want frozen codex", retried.Agent, retried.Harness)
+	if retried.Agent != "codex" {
+		t.Fatalf("retry connector = %s, want frozen codex", retried.Agent)
 	}
 	if retried.Model != "" {
 		t.Fatalf("retry model = %q, want the dropped model preserved for the fallback connector", retried.Model)

@@ -55,7 +55,6 @@ type WorkflowNodeExecution struct {
 // agent/harness/model independently from legacy StageTemplate.
 type WorkflowNodeAgentProfile struct {
 	Agent       string
-	Harness     string
 	Model       string
 	Mode        string
 	Effort      string
@@ -79,7 +78,6 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 	}
 	p := WorkflowNodeAgentProfile{
 		Agent:       str("agent"),
-		Harness:     str("harness"),
 		Model:       normalizeTaskModel(str("model")),
 		Mode:        str("mode"),
 		Effort:      str("effort"),
@@ -87,9 +85,6 @@ func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {
 	}
 	if p.Agent == "" {
 		p.Agent = workflowAgentDefault
-	}
-	if p.Harness == "" {
-		p.Harness = "claude"
 	}
 	if isWorkflowHarnessDefault(p.Model) {
 		p.Model = workflowModelDefault

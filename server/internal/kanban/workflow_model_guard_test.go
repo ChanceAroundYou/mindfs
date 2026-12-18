@@ -36,16 +36,17 @@ func TestValidateWorkflowNodeModel(t *testing.T) {
 			wantErr: "rejected",
 		},
 		{
-			name:    "known harness alias passes",
+			name:    "known model alias passes",
 			profile: WorkflowNodeAgentProfile{Agent: "claude", Model: "sonnet"},
 		},
 		{
-			name:    "codex model on codex harness passes",
+			name:    "codex model on codex agent passes",
 			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "gpt-6.2-sol"},
 		},
 		{
-			name:    "explicit harness wins over agent",
-			profile: WorkflowNodeAgentProfile{Agent: "codex", Harness: "claude", Model: "opus"},
+			name:    "claude model rejected on codex agent",
+			profile: WorkflowNodeAgentProfile{Agent: "codex", Model: "opus"},
+			wantErr: "rejected",
 		},
 		{
 			// Explicit model without a declared connector keeps the inheritance
@@ -63,7 +64,7 @@ func TestValidateWorkflowNodeModel(t *testing.T) {
 		},
 		{
 			name:    "unknown declared connector fails closed",
-			profile: WorkflowNodeAgentProfile{Harness: "custom", Model: "sonnet"},
+			profile: WorkflowNodeAgentProfile{Agent: "custom", Model: "sonnet"},
 			wantErr: "unknown harness",
 		},
 	}
