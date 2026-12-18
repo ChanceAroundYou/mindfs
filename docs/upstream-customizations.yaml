@@ -24926,6 +24926,7 @@ groups:
       - server/internal/kanban/activity_route_comment_withdraw.go
       - server/internal/kanban/workflow_param_enums.go
       - server/internal/kanban/workflow_param_enums_source.go
+      - server/internal/kanban/router_tools_param_check.go
     tests:
       - server/internal/kanban/workflow_node_agent_default_test.go
       - server/internal/kanban/router_brief_nodes_state_precedence_test.go
@@ -24934,6 +24935,7 @@ groups:
       - server/internal/kanban/workflow_comment_withdraw_test.go
       - server/internal/kanban/service_comment_withdraw_test.go
       - server/internal/kanban/workflow_param_enums_test.go
+      - server/internal/kanban/router_tools_param_check_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeAgentProfileOf(node WorkflowNode) WorkflowNodeAgentProfile {'
       - 'server/internal/kanban/router_brief_views.go:status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])'
@@ -24952,3 +24954,5 @@ groups:
       - 'internal/dispatch/manifest.go:func AllowedModels(harness string) ([]string, bool) {'
       - 'server/internal/agent/claude/session_models_helpers.go:func EffortLevels() []string {'
       - 'server/internal/agent/probe_status_caps.go:var FastServiceValues = []string{"on", "off"}'
+      - 'server/internal/kanban/router_tools_param_check.go:func nodeParamEnumError(problems []NodeParamProblem) error {'
+      - 'server/internal/kanban/workflow_validate.go:if problems := ValidateWorkflowNodeParams(d, nodeParamEnumsProvider()); len(problems) > 0 {'

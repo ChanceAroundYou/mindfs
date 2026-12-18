@@ -211,6 +211,11 @@ func ValidateWorkflowDefinitionForAuthoring(d WorkflowDefinition) error {
 	if err := validateAgentPrompts(d); err != nil {
 		return err
 	}
+	// 可选参数的坏值在这里挡，不拖到执行期：名单来自配置与 manifest，读不到
+	// 名单时不拦（宁可放行也不编一份名单）。
+	if problems := ValidateWorkflowNodeParams(d, nodeParamEnumsProvider()); len(problems) > 0 {
+		return fmt.Errorf("节点参数不合法：%s", nodeParamProblemsText(problems))
+	}
 	outgoing := make(map[string]bool, len(d.Edges))
 	for _, e := range d.Edges {
 		outgoing[e.From] = true

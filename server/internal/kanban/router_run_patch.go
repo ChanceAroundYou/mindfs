@@ -103,6 +103,9 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 			if err := validateRouterPatchNodeProfiles(run.Graph, patch); err != nil {
 				return "", err
 			}
+			if err := e.checkPatchNodeParamEnums(expanded); err != nil {
+				return "", err
+			}
 			if _, issues, err := e.store.ValidateWorkflowRunPatch(ctx, e.brief.Task.ID, run.ID, run.Revision, patch); err != nil {
 				if len(issues) > 0 {
 					return "", fmt.Errorf("patch 被拒绝: %s", routerPatchIssuesMessage(issues))

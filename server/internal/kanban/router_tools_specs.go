@@ -203,6 +203,9 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 				if err != nil {
 					return "", err
 				}
+				if err := e.checkNodeParamEnums(graph); err != nil {
+					return "", err
+				}
 				action.Graph = graph
 				return e.record(action)
 			}
@@ -292,6 +295,9 @@ func (e *routerToolEnv) saveWorkflowTool() RouterToolSpec {
 			if args.Graph != nil {
 				graph, err := sanitizeRouterGraph(args.Graph)
 				if err != nil {
+					return "", err
+				}
+				if err := e.checkNodeParamEnums(graph); err != nil {
 					return "", err
 				}
 				action.Graph = graph
