@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,12 @@ func TestBriefNodeCardPrefersNodeRunOverStaleProjection(t *testing.T) {
 	}
 	if got := brief.LatestRun.NodeSummary[NodeRunPending]; got != 0 {
 		t.Fatalf("node_summary.pending = %d, want 0: a running node is not pending", got)
+	}
+	// 动作白名单跟着行走：按投影算出来的是「还没跑过」那一档（skip_node /
+	// set_node_model），按行算出来的是在跑那一档。Router 能看见的出路必须是后者。
+	want := strings.Join([]string{"cancel_node", "interrupt_node", "send_to_node"}, ",")
+	if got := strings.Join(card.Actions, ","); got != want {
+		t.Fatalf("card actions = %s, want %s: the whitelist must follow the run row", got, want)
 	}
 }
 
