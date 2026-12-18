@@ -302,3 +302,66 @@ func TestCompleteTaskDoesNotResettleAcrossDecisions(t *testing.T) {
 		t.Fatalf("completion record = %+v (found=%v), want the first decision to stay authoritative", record, found)
 	}
 }
+
+// task_completion 以 task_id 为键，换轮时不删也不重置。守卫光看 status=completed
+// 会把**上一轮**的记录当成本轮已收口，于是新一轮永远收不了尾。记录归到别的 run
+// 时必须放行；记录里没有 run（老行）时无从区分，仍按已收口处理。
+func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("record_from_another_round_does_not_block", func(t *testing.T) {
+		f := newCompletionFixture(t, &CompletionContract{
+			Requirements: []CompletionRequirement{
+				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
+			},
+		})
+		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("上一轮收的尾")); err != nil {
+			t.Fatalf("applyCompleteTask first: %v", err)
+		}
+		// 把记录改判成上一轮的：本轮（run-c 之外）不该被它挡住。
+		must(t, f.store.UpsertTaskCompletion(ctx, TaskCompletion{
+			TaskID: f.task.ID, RunID: "run-previous-round", Status: CompletionStatusCompleted,
+			DecisionID: "dec-first",
+		}), "UpsertTaskCompletion")
+
+		settled, err := f.store.GetTask(ctx, f.task.ID)
+		must(t, err, "GetTask")
+		if err := f.svc.applyCompleteTask(ctx, f.store, settled, completionDecision(f, "dec-next-round"), completionAction("这一轮再收")); err != nil {
+			t.Fatalf("applyCompleteTask next round: %v", err)
+		}
+		record, found, err := f.store.GetTaskCompletion(ctx, f.task.ID)
+		must(t, err, "GetTaskCompletion")
+		if !found || record.DecisionID != "dec-next-round" {
+			t.Fatalf("completion record = %+v (found=%v), want this round's decision to settle", record, found)
+		}
+		if record.RunID != "run-c" {
+			t.Fatalf("record run = %q, want this round's run", record.RunID)
+		}
+	})
+
+	t.Run("legacy_record_without_run_still_blocks", func(t *testing.T) {
+		f := newCompletionFixture(t, &CompletionContract{
+			Requirements: []CompletionRequirement{
+				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
+			},
+		})
+		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-legacy"), completionAction("收过尾")); err != nil {
+			t.Fatalf("applyCompleteTask: %v", err)
+		}
+		must(t, f.store.UpsertTaskCompletion(ctx, TaskCompletion{
+			TaskID: f.task.ID, RunID: "", Status: CompletionStatusCompleted, DecisionID: "dec-legacy",
+		}), "UpsertTaskCompletion")
+
+		settled, err := f.store.GetTask(ctx, f.task.ID)
+		must(t, err, "GetTask")
+		before := countTaskEvents(t, f, "completed")
+		if err := f.svc.applyCompleteTask(ctx, f.store, settled, completionDecision(f, "dec-replay"), completionAction("再收一次")); err != nil {
+			t.Fatalf("applyCompleteTask replay: %v", err)
+		}
+		if got := countTaskEvents(t, f, "completed"); got != before {
+			t.Fatalf("completed events = %d, want %d：认不出轮次时宁可挡住重放", got, before)
+		}
+	})
+}
