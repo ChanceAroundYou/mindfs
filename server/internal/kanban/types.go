@@ -277,6 +277,9 @@ const (
 	ContinueRequestPendingPhase = "pending_phase"
 	// ContinueRequestDeliveryFailed：续聊发送明确失败。保留原留言，不自动重放。
 	ContinueRequestDeliveryFailed = "delivery_failed"
+	// ContinueRequestWithdrawn：留言在投递之前被撤回（用户或 Router）。它不进
+	// 投递队列、也不再算 pending；行留着，谁撤的与为什么都看得见。
+	ContinueRequestWithdrawn = "withdrawn"
 )
 
 type TaskActivity struct {

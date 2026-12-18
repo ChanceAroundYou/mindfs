@@ -7,7 +7,7 @@ import (
 
 func TestRouterCanonicalSurface(t *testing.T) {
 	groups := map[RouterToolObject]string{
-		"task":     "pause_task resume_task cancel_task complete_task rename_task record_acceptance escalate session_maintenance finish_worktree message_agent",
+		"task":     "pause_task resume_task cancel_task complete_task rename_task record_acceptance escalate session_maintenance finish_worktree message_agent withdraw_comment",
 		"workflow": "inspect_workflow edit_workflow request_save_workflow_from_runflow",
 		"runflow":  "start_runflow inspect_runflow edit_runflow resume_runflow",
 		"node":     "retry_node cancel_node interrupt_node restore_node skip_node set_node_status reconcile_node_state set_node_model set_node_session send_to_node read_node_session answer_waiting_node deliver_to_active_run repoint_node_session",

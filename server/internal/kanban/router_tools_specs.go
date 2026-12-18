@@ -50,6 +50,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.completeTaskTool(),
 		e.recordAcceptanceTool(),
 		e.messageAgentTool(),
+		e.withdrawCommentTool(),
 		e.finishWorktreeTool(),
 		e.sessionMaintenanceTool(),
 		e.pauseTaskTool(),

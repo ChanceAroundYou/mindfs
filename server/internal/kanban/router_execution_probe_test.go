@@ -70,3 +70,36 @@ func TestExecutionObservationWithoutProbeReportsUnknown(t *testing.T) {
 		t.Fatalf("probe-less observation = %+v, want unknown/alive=false", brief.Execution)
 	}
 }
+
+// 撤回要指得到具体那条留言：探针给的不只是条数，还有行本身。
+func TestExecutionProbeCarriesQueuedCommentIDs(t *testing.T) {
+	svc, root := newTestService(t, &fakeRunner{})
+	ctx := context.Background()
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	task := Task{ID: "task-probe-queue", RootID: root.ID, Name: "排队", Status: StatusRunning}
+	if _, err := store.CreateTask(ctx, task, TaskEvent{ID: task.ID + "-created", TaskID: task.ID, Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if _, _, err := store.PostComment(ctx, PostCommentInput{
+		TaskID: task.ID, CommentID: "c-1", Author: "user", Role: RoleUser,
+		Body: "等等", WorkflowChoice: CommentWorkflowChoiceEmpty,
+	}); err != nil {
+		t.Fatalf("PostComment: %v", err)
+	}
+	rs := &RouterService{service: svc, rootID: root.ID}
+	brief := &SituationBrief{}
+	rs.attachExecutionObservation(ctx, store, task, brief)
+	obs := brief.Execution
+	if obs == nil {
+		t.Fatal("execution observation not attached")
+	}
+	if obs.PendingDeliveries != 1 {
+		t.Fatalf("pending deliveries = %d, want 1", obs.PendingDeliveries)
+	}
+	if len(obs.PendingComments) != 1 || obs.PendingComments[0].CommentID != "c-1" {
+		t.Fatalf("pending comments = %+v, want c-1", obs.PendingComments)
+	}
+}

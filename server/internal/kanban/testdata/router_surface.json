@@ -34,5 +34,6 @@
   "router_set_node_status",
   "router_skip_node",
   "router_start_runflow",
-  "router_stay_silent"
+  "router_stay_silent",
+  "router_withdraw_comment"
 ]

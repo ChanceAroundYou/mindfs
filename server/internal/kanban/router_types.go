@@ -312,6 +312,9 @@ const (
 	RouterActionRecordAcceptance RouterActionKind = "record_acceptance"
 	// M3：Router 把一次需要人确认的 L3 动作落成审批卡，而不是自己直接执行。
 	RouterActionCreateApproval RouterActionKind = "create_approval"
+	// RouterActionWithdrawComment 撤回一条还没投递的排队留言：把它从投递队列
+	// 摘掉并留下可见记录。已经投出去的正文不受影响（那已经是会话里的事实）。
+	RouterActionWithdrawComment RouterActionKind = "withdraw_comment"
 	// rename_task 是任务元数据动作：把首条留言概括成任务名。只在任务还没有
 	// 名字时生效（用户起过的名字永远不覆盖），失败不影响同轮的执行动作。
 	RouterActionRenameTask RouterActionKind = "rename_task"
@@ -346,6 +349,10 @@ type RouterAction struct {
 	NodeRunID string `json:"node_run_id,omitempty"`
 	// NodeID 是 set_node_model / skip_node / deliver 的目标节点（图里的节点 ID）。
 	NodeID string `json:"node_id,omitempty"`
+	// CommentID 只对 withdraw_comment 有意义：要撤回的那条排队留言
+	// （task_activities / continue_requests 的同一 ID）。工具在当轮就按
+	// brief.execution.pending_comments 解析成具体行，apply 不再重新猜。
+	CommentID string `json:"comment_id,omitempty"`
 	// Broadcast 只对 deliver 有意义：显式把留言投给当轮全部活动 Agent 节点。
 	// 为空时 NodeID 必须唯一指向一个节点；两者都不写只兼容「恰好一个活动节点」。
 	Broadcast bool `json:"broadcast,omitempty"`

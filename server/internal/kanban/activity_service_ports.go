@@ -98,6 +98,8 @@ type ActivityService struct {
 	taskMover ActivityTaskMover
 	// nodeAdmin 是节点级管理（改档 / 跳过）的端口；nil 时两个动作明确失败。
 	nodeAdmin ActivityNodeAdmin
+	// commentAdmin 是排队留言撤回端口；nil 时 withdraw_comment 明确失败。
+	commentAdmin ActivityCommentAdmin
 	// nodeInterrupter 是「只打断在跑节点当前回合」的端口；nil 时 interrupt_node 明确失败。
 	nodeInterrupter ActivityNodeInterrupter
 	// completion 是 complete_task 的应用端口（证据门 + 收尾）；nil 时明确失败。

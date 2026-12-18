@@ -16,6 +16,7 @@
   - `router_start_runflow(workflow_id?, version_id?, graph?, session_mode?, reason?)`：开一次 workflow 执行。`workflow_id` 来自 brief；也可以给 `graph` 当场起草一张临时 workflow（`workflow_id` 与 `graph` 二选一）。`session_mode=new`（默认）新开一段会话，`continue` 接续任务最近实际在用的会话。
   - `router_edit_workflow(workflow_id, graph?|base_workflow_id?, base_revision?, scope?, name?, reason?)`：编辑 workflow 静态定义。原地保存必须带 `base_revision`（`router_inspect_workflow` 返回的 revision，CAS —— 目录被改过就报错，重新 inspect 再来）；`base_workflow_id` 派生新条目副本，不改来源条目。所有条目（项目级/全局、新建/覆盖已有）都直接发布生效，不再落待批准卡。
   - `router_message_agent(body, reason?)`：把任务交给任务主会话的普通 agent 回合。
+  - `router_withdraw_comment(comment_id, reason)`：撤回一条**还没投递**的排队留言。目标只能取 `brief.execution.pending_comments` 里列出的那条（`id` + 正文摘录）；已经投出去或被标 `needs_user` 的留言撤不回 —— 那已经是会话里的事实。撤回不改执行、不动节点，只把正文从投递队列摘掉，并留一条可见记录。
   - `router_create_approval(action_kind, summary, reason, target?, payload?)`：你自己不能执行、必须由用户确认的 L3 动作（越界写、跨项目发布、删除等）落一张审批卡。`target.task_id` 只能是当前任务；落卡不等于做成，不要汇报「已经执行」。
   - `router_ask_user(question, options?)`：信息不足，问用户。**关卡分支**：`brief.pending_question` 非空（上次发出去的提问卡还开着）且你能替用户拍板时，改用 `router_ask_user(answers={q_0: 选择原文})` 关闭那张卡（answered_by=router 留痕），关卡可与执行动作同轮、先答后推进；普通文本声称已答复不关闭卡。
   - `router_stay_silent(reason?)`：确实无需回复。

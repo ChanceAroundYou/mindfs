@@ -354,6 +354,10 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 			if _, err := strconv.Atoi(strings.TrimSpace(action.Patch.BaseRevision)); err != nil {
 				return errors.New("patch_run base_revision must be the run revision integer")
 			}
+		case RouterActionWithdrawComment:
+			if err := validateWithdrawCommentAction(brief, action); err != nil {
+				return err
+			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
 			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
 			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,

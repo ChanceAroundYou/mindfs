@@ -30,8 +30,11 @@ type ExecutionObservation struct {
 	// IdleSeconds 是距最后一次可观察活动（流式事件）的秒数。
 	IdleSeconds int `json:"idle_seconds,omitempty"`
 	// PendingDeliveries 是 outbox 里尚未 consumed 的留言条数（排队留痕）。
-	PendingDeliveries int    `json:"pending_deliveries,omitempty"`
-	ObservedAt        string `json:"observed_at"`
+	PendingDeliveries int `json:"pending_deliveries,omitempty"`
+	// PendingComments 是还没投递的那几条留言本身。只给条数时 Router 知道有排队
+	// 却指不到具体哪条，也就撤不了；这里给出 id 与正文摘录。
+	PendingComments []QueuedComment `json:"pending_comments,omitempty"`
+	ObservedAt      string          `json:"observed_at"`
 }
 
 // attachExecutionObservation 把执行层实测挂到 brief 上。
@@ -55,6 +58,9 @@ func (rs *RouterService) attachExecutionObservation(ctx context.Context, store *
 	if store != nil {
 		if pending, err := (&OutboxService{Store: store}).ListPending(ctx, task.ID); err == nil {
 			obs.PendingDeliveries = len(pending)
+		}
+		if queued, err := pendingComments(ctx, store, task.ID); err == nil && len(queued) > 0 {
+			obs.PendingComments = queued
 		}
 	}
 	brief.Execution = obs

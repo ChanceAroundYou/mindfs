@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -102,4 +103,47 @@ func (s *TaskStore) BlockWorkflowCommentQueue(ctx context.Context, taskID string
 		}
 	}
 	return nil
+}
+
+// ErrCommentNotWithdrawable：这条留言已经不在「还没投递」的状态里，撤不了。
+var ErrCommentNotWithdrawable = errors.New("comment is not withdrawable")
+
+// WithdrawWorkflowComment 把一条还没投递的留言从队列里摘掉。
+//
+// 只有 queued / pending_phase 能撤：这两种状态意味着正文还没进过任何会话。已经
+// consumed / delivery_failed / needs_user 的留言要么投出去了、要么已经因为节点
+// 结束被标出来了，撤回只会伪造一个「这条没说过」的事实。
+//
+// 更新带状态条件，所以并发投递不会把刚投出去的留言撤成 withdrawn；投影（outbox）
+// 同事务更新，否则 pending_deliveries 会继续把撤回的行算成排队。
+func (s *TaskStore) WithdrawWorkflowComment(ctx context.Context, taskID, commentID string) error {
+	now := s.now().UTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE continue_requests SET status=?, updated_at=?
+		 WHERE task_id=? AND comment_id=? AND status IN (?,?)`,
+		ContinueRequestWithdrawn, now, taskID, commentID,
+		ContinueRequestQueued, ContinueRequestPendingPhase)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrCommentNotWithdrawable
+	}
+	// outbox_items 没有 comment_id 列；投影行的主键就是 "ob-"+commentID（与
+	// SetWorkflowCommentStatus 同一口径）。
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE outbox_items SET status=?, updated_at=? WHERE task_id=? AND id=?`,
+		ContinueRequestWithdrawn, now, taskID, "ob-"+commentID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

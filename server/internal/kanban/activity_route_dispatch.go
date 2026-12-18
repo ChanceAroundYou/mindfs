@@ -64,6 +64,8 @@ func (s *ActivityService) applyRouteActionKind(
 		return s.applyRouteRestoreNode(ctx, decision, task, action)
 	case RouterActionSetNodeStatus:
 		return s.applyRouteSetNodeStatus(ctx, decision, task, action)
+	case RouterActionWithdrawComment:
+		return s.applyRouteWithdrawComment(ctx, decision, task, action)
 	case RouterActionReconcileNodeState:
 		return s.applyRouteReconcileNodeState(ctx, decision, task, action)
 	case RouterActionCancelRun:

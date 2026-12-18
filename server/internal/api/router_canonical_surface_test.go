@@ -34,7 +34,7 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 var canonicalRouterToolNames = []string{
 	"router_pause_task", "router_resume_task", "router_cancel_task", "router_complete_task",
 	"router_rename_task", "router_record_acceptance", "router_escalate", "router_session_maintenance",
-	"router_finish_worktree", "router_message_agent",
+	"router_finish_worktree", "router_message_agent", "router_withdraw_comment",
 	"router_inspect_workflow", "router_edit_workflow", "router_request_save_workflow_from_runflow",
 	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow", "router_resume_runflow",
 	"router_retry_node", "router_cancel_node", "router_interrupt_node", "router_restore_node",
