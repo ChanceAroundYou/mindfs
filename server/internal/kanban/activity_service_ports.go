@@ -141,6 +141,9 @@ type ActivityService struct {
 	// approvalCreator 是 Router create_approval 的 L3 审批落库端口。M4 落库前
 	// 生产未装配，此时动作显式返回 ErrApprovalStoreNotReady。
 	approvalCreator ApprovalCreator
+	// routerLocalNodeID 是本机在节点表里的身份，Router 创建审批卡时用来绑定
+	// 执行目标节点。空值表示旧测试/未装配，保持既有行为。
+	routerLocalNodeID string
 	// nodeRestorer 是 Router 节点恢复端口（router_restore_node）；nil 时明确失败。
 	nodeRestorer ActivityNodeRestorer
 }

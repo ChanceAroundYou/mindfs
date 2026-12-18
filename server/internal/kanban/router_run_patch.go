@@ -86,6 +86,12 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 			if err != nil {
 				return "", fmt.Errorf("读取当前 Run 失败: %w", err)
 			}
+			if actionTarget := routerBriefActionRun(e.brief); actionTarget != nil && actionTarget.ID != run.ID {
+				run, err = e.store.WorkflowRunByID(ctx, actionTarget.ID)
+				if err != nil {
+					return "", fmt.Errorf("读取事件 Run 失败: %w", err)
+				}
+			}
 			expanded := make([]WorkflowPatchOperation, 0, len(args.Operations))
 			for i, op := range args.Operations {
 				next, err := expandRouterPatchOperation(run.Graph, op, i+1)

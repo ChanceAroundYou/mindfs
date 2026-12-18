@@ -54,6 +54,27 @@ func (s *Service) applyCompleteTask(ctx context.Context, store *TaskStore, task 
 	if err != nil {
 		return err
 	}
+	// 已收口的任务不再重复结算。现场（pc-wsl run-e95b496939d744c3）：turn_settled
+	// 那条决策收完尾，8 秒后 run_settled 的**另一条**决策又发 complete_task，于是
+	// 完成验证重跑一遍、结果摘要被后来的文本顶掉、finish 又排一次（#59 那对相隔
+	// 36ms 的重复 merge 前置失败是同型）。守卫按任务终态判而不按 decisionID：
+	// commitCompletion 里那道只认同一个 decisionID，挡不住跨决策重放。任务被重新
+	// 打开（状态回到 running / waiting_user）之后仍能正常收尾。
+	//
+	// 记录按 run 归轮：task_completion 以 task_id 为键、换轮时不删也不重置，光看
+	// status=completed 会把**上一轮**的记录当成本轮已收口，于是这一轮永远收不了。
+	// 只有确定是另一轮才放行；记录里没有 run（老行）或本轮没有 run 时无从区分，
+	// 按已收口处理。
+	if isTerminalStatus(task.Status) {
+		existing, found, err := store.GetTaskCompletion(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if found && existing.Status == CompletionStatusCompleted && completionRecordCoversRound(existing, run) {
+			log.Printf("[kanban] complete_task on settled task %s ignored (decision %s)", task.ID, decision.ID)
+			return nil
+		}
+	}
 	report, err := s.EvaluateCompletion(ctx, store, task, run)
 	if err != nil {
 		return err
@@ -340,4 +361,15 @@ func completionReportJSON(report CompletionReport) string {
 		return ""
 	}
 	return string(raw)
+}
+
+// completionRecordCoversRound 判断已完成的记录是不是这一轮留下的。run 为空或记录
+// 里没有 run 时无从区分，按「是这一轮」处理 —— 守卫宁可多挡一次重放，也不能因为
+// 认不出轮次就把已收口的任务再结算一遍。
+func completionRecordCoversRound(existing TaskCompletion, run *WorkflowRun) bool {
+	if run == nil {
+		return true
+	}
+	recordRun := strings.TrimSpace(existing.RunID)
+	return recordRun == "" || recordRun == strings.TrimSpace(run.ID)
 }

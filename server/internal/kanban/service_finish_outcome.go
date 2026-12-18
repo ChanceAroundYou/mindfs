@@ -100,7 +100,9 @@ func (s *Service) ResumeBlockedWorktreeFinish(rootID, sessionKey string) {
 		if err != nil {
 			return
 		}
-		taskID, err := store.TaskIDForSession(ctx, sessionKey)
+		// 收尾续跑要连 Router 会话一起认：主会话被删、执行侧绑定清空之后，任务只剩
+		// Router 会话这一条链接，用窄反查会直接 return，被挡住的收尾永远续不上。
+		taskID, err := store.TaskIDForSessionOrRouter(ctx, sessionKey)
 		if err != nil || strings.TrimSpace(taskID) == "" {
 			return
 		}

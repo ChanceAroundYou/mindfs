@@ -58,9 +58,13 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 			if sessionKey != "" && sessionMode != RouterSessionModeContinue {
 				return "", errors.New("session_key requires session_mode=continue")
 			}
-			// 运行期事件回合的 brief 不带活动节点：在这里解析答复目标只会得到
-			// 「没有目标」；照实记录，能不能答由校验层与 apply 层判。
-			if isRuntimeEventBrief(e.brief) {
+			// 事件回合的 brief 现在挂 event_run，目标解析在这里是可用的（原来
+			// 「事件 brief 没有活动节点清单」的理由随 event_run 一起失效）。模型
+			// 点名了节点就按点名解析：解析不出来照实报错，绝不悄悄倒进唯一候选
+			// —— 那会把答复回给模型没点名的节点，且多候选时点名的 node_id 被丢掉
+			// 后 apply 只剩「请点名」的错误。没点名时维持原样：候选判定交给
+			// apply 层按当时真实的行来定，这里不猜。
+			if named := strings.TrimSpace(args.NodeID); named == "" && isRuntimeEventBrief(e.brief) {
 				return e.record(RouterAction{
 					Kind:            RouterActionAnswerWaiting,
 					Body:            body,
@@ -91,11 +95,12 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 // 历史行会永久停在 waiting_user，所以候选按节点折叠到**最新尝试**：绑定旧行
 // 会让服务把每条新答复都当成上一次的重放（#152，2026-12-06）。
 func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {
-	if e == nil || e.store == nil || e.brief == nil || e.brief.LatestRun == nil {
+	runBrief := routerBriefActionRun(e.brief)
+	if e == nil || e.store == nil || e.brief == nil || runBrief == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：当前没有进行中的工作流运行")
 	}
 	ctx := context.Background()
-	run, err := e.store.WorkflowRunByID(ctx, e.brief.LatestRun.ID)
+	run, err := e.store.WorkflowRunByID(ctx, runBrief.ID)
 	if err != nil || run == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取当前工作流运行失败")
 	}
@@ -149,7 +154,11 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	// 全局 running>0 一律拒等于让 Router 只能等全部停稳才能回话，回不去。
 	// 目标节点自己在 running 时上面那条 case 已经把它排除出候选了，不会答复到
 	// 一个正在跑的节点上。
-	if gate {
+	// 审批那道否决只拦「拿普通留言当批准」，所以只在**没点名**时生效：候选集上面
+	// 只收 Agent 节点，点名的目标永远不可能是门禁，此时全局 gate 只会因为**另一条
+	// lane** 有待批的门禁，把一个点名等答复的 Agent 节点一起挡掉。目标本身是门禁
+	// 的情形由 apply 层按目标判（workflow_node_answer.go），这里不需要重复。
+	if gate && nodeID == "" {
 		return answerTarget{}, fmt.Errorf("无法答复：当前工作流正在等待你审批，普通留言不能替代批准/驳回")
 	}
 	if len(latest) == 0 {

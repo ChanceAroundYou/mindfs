@@ -309,9 +309,9 @@ func eventTurnBudgetSkip(ctx context.Context, store *TaskStore, event RouterEven
 }
 
 // routerEventAllowsNoUserActivity 判断这类事件是否允许在没有来源用户留言时
-// 起一个 Router 回合（闸门在 router_coordinate_turn.go）。允许的都是「系统
-// 自己发现的现场」：用户没说话，但确实有事情要处理 —— 回合结算、停滞、孤儿、
-// 重启打断。它们也只能回话，不能借机收尾（见 applyRouteAction）。
+// 起一个 Router 回合（闸门在 router_coordinate_turn.go）。系统发现的任务事实
+// 可以触发当前任务内的 Router 管理；动作本身是否越权由动作权限表、状态校验
+// 和副作用结果共同决定。
 func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 	return routerTurnAllowsNoUserActivity(string(kind))
 }
@@ -319,32 +319,10 @@ func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 // routerTurnAllowsNoUserActivity 是同一口径的字符串版本：决策的 TriggerKind
 // 就是事件 kind，应用侧按它判断「这一轮本来就没有来源留言」。
 func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind) bool {
-	switch action {
-	case RouterActionSay, RouterActionAskUser, RouterActionSilent,
-		RouterActionNotifyUser, RouterActionEscalate, RouterActionCreateApproval:
-		return true
-	case RouterActionMessageAgent, RouterActionRunWorkflow:
+	if action == RouterActionMessageAgent || action == RouterActionRunWorkflow {
 		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
-	// send_to_node 与 interrupt_node 都不需要来源留言：前者自己落一条 router
-	// 署名的活动当锚点，后者只对着节点行操作。巡检 / 回合结算这类「没有来源
-	// 留言」的回合正是最需要对下属节点说话的场合 —— 此前一律拒，Router 只能
-	// 把情况写给用户，然后等用户开口。
-	case RouterActionSendToNode, RouterActionInterruptNode:
-		return true
 	}
-	if RouterTriggerKind(kind) == RouterTriggerWorkerRequest {
-		switch action {
-		// 不含 deliver：投递体是用户留言（DeliverActivityToActiveNodes 以
-		// activity_id 为外键读正文），worker_request 回合没有来源留言。放行它
-		// 会让 applyRouteDeliver 解引用 nil userAct，把进程打崩（G-ZN）。
-		case RouterActionSaveWorkflow, RouterActionSkipNode,
-			RouterActionSetNodeModel, RouterActionSetNodeSession, RouterActionRetryNode, RouterActionCancelNode,
-			RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
-			return true
-		}
-	}
-	return false
+	return RouterActionAllowedWithoutUserMessage(action)
 }
 
 func routerTurnAllowsContinuation(kind RouterTriggerKind) bool {
@@ -362,6 +340,10 @@ func routerTurnAllowsNoUserActivity(kind string) bool {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
 		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
 		string(RouterEventTurnHeartbeat), string(RouterEventWorkerRequest):
+		return true
+	case string(RouterEventRunSettled), string(RouterEventRunFailed),
+		string(RouterEventRunStalled), string(RouterEventStartupReconcile),
+		string(RouterEventCompletionBlocked), string(RouterEventGateWaiting):
 		return true
 	default:
 		return false

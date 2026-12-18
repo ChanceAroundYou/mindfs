@@ -6,9 +6,9 @@ import "testing"
 // patch_run 不再只限 worker_request 回合，任何运行期事件回合都能直接发。
 func TestRuntimeEventAllowsWorkflowAuthoring(t *testing.T) {
 	base := &SituationBrief{
-		Task:    RouterBriefTask{Status: StatusWaitingUser},
-		Trigger: RouterBriefTrigger{Kind: RouterTriggerRunSettled},
-		Event:   &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
+		Task:      RouterBriefTask{Status: StatusWaitingUser},
+		Trigger:   RouterBriefTrigger{Kind: RouterTriggerRunSettled},
+		Event:     &RouterBriefEvent{Kind: string(RouterEventRunSettled)},
 		LatestRun: &RouterBriefRun{ID: "run-1"},
 	}
 	for _, action := range []RouterAction{
@@ -83,5 +83,32 @@ func TestNoUserActivityContinuationGate(t *testing.T) {
 	}
 	if !routeActionAllowedWithoutUserActivity(string(RouterTriggerTurnSettled), RouterActionSay) {
 		t.Fatal("say should stay allowed")
+	}
+}
+
+func TestAutonomousManagementActionsAllowedWithoutUserMessage(t *testing.T) {
+	for _, kind := range []RouterActionKind{
+		RouterActionRetryNode,
+		RouterActionResumeRun,
+		RouterActionPauseTask,
+		RouterActionPauseRun,
+		RouterActionResumeTask,
+		RouterActionCancelNode,
+		RouterActionCancelRun,
+		RouterActionSetNodeModel,
+		RouterActionSetNodeSession,
+		RouterActionSkipNode,
+		RouterActionPatchRun,
+		RouterActionRestoreNode,
+		RouterActionSetNodeStatus,
+	} {
+		if !routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), kind) {
+			t.Fatalf("%s should be available to autonomous task management", kind)
+		}
+	}
+	for _, kind := range []RouterActionKind{RouterActionDeliver, RouterActionAnswerWaiting} {
+		if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), kind) {
+			t.Fatalf("%s must keep a real user message", kind)
+		}
 	}
 }

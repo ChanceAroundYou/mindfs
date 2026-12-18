@@ -118,7 +118,7 @@ func TestWorkflowNodeCapabilityFallbackOnlyClaimsModelDropped(t *testing.T) {
 	t.Run("graph knobs without a model survive fallback and nothing is dropped", func(t *testing.T) {
 		profile := WorkflowNodeAgentProfile{
 			Agent: "claude",
-			Mode: "plan", Effort: "high", FastService: "fast", PlanMode: true,
+			Mode:  "plan", Effort: "high", FastService: "fast", PlanMode: true,
 		}
 		got, basis, err := ResolveWorkflowNodeConnector(profile, unattended)
 		if err != nil {
@@ -340,5 +340,86 @@ func TestWorkflowNodeAttemptFailsClosedBeforeDispatch(t *testing.T) {
 	}
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("runner dispatched ensure=%d run=%d, want none", runner.ensureCalls, runner.runCalls)
+	}
+}
+
+func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-cap-fail-task", "wf-cap-fail-run")
+	node.Params["agent"] = "claude"
+	node.Params["requires"] = []any{"attachments"}
+	runner := &scriptedWorkflowNodeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+
+	got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	if err == nil || !strings.Contains(err.Error(), "attachments") {
+		t.Fatalf("RunWorkflowNodeAttempt err = %v, want missing attachments capability", err)
+	}
+	if got.Status != NodeRunFail || got.FinishedAt.IsZero() {
+		t.Fatalf("node run = %#v, want failed terminal row", got)
+	}
+	if runner.ensureCalls != 0 || runner.runCalls != 0 {
+		t.Fatalf("runner dispatched ensure=%d run=%d, want no session or turn", runner.ensureCalls, runner.runCalls)
+	}
+	if got.SessionKey != "" {
+		t.Fatalf("node run session = %q, want none when capability resolution fails", got.SessionKey)
+	}
+	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("ListWorkflowRunEvents: %v", err)
+	}
+	if !hasWorkflowEvent(events, WorkflowEventNodeFailed, got.ID) {
+		t.Fatalf("events = %#v, want node_failed for %s", events, got.ID)
+	}
+	if hasWorkflowEvent(events, WorkflowEventNodeStarted, got.ID) {
+		t.Fatalf("events = %#v, capability failure must not emit node_started", events)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if task.Status != StatusWaitingUser {
+		t.Fatalf("task status = %q, want waiting_user for a failed node without a live turn", task.Status)
+	}
+}
+
+func hasWorkflowEvent(events []WorkflowRunEvent, typ, nodeRunID string) bool {
+	for _, event := range events {
+		if event.Type == typ && event.NodeRunID == nodeRunID {
+			return true
+		}
+	}
+	return false
+}
+
+// 冻结行上的空 agent 不携带信息，无条件赋值却会把图上已经选定的 agent 抹回空 ——
+// 节点起来就报 "agent required"（现场 #47 那一类）。model 的空值**是**有信息的：
+// 换 Connector 时故意清掉绑定 harness 的模型，避免把 claude 的模型名发给 codex，
+// 所以 model 保持无条件覆盖。
+func TestFrozenNodeProfileKeepsGraphAgentWhenTheRowHasNone(t *testing.T) {
+	basis, err := marshalWorkflowConnectorBasis(workflowConnectorCapabilityBasis{Connector: "claude"})
+	if err != nil {
+		t.Fatalf("marshal basis: %v", err)
+	}
+	profile := WorkflowNodeAgentProfile{Agent: "claude", Model: "sonnet", Mode: "plan"}
+
+	got := workflowFrozenNodeProfile(profile, NodeRun{Agent: "", Model: "sonnet", CapabilityBasis: basis})
+	if got.Agent != "claude" {
+		t.Fatalf("agent = %q, want the graph's claude（冻结行的空值不该抹掉它）", got.Agent)
+	}
+	if got.Model != "sonnet" || got.Mode != "plan" {
+		t.Fatalf("profile = %+v, want model/mode untouched", got)
+	}
+
+	// 冻结行点名了别的 agent 就按行执行。
+	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "sonnet", CapabilityBasis: basis})
+	if got.Agent != "codex" {
+		t.Fatalf("agent = %q, want the frozen codex", got.Agent)
+	}
+
+	// model 的空值是**故意的**（换 Connector 时清掉绑定 harness 的模型），必须保住。
+	got = workflowFrozenNodeProfile(profile, NodeRun{Agent: "codex", Model: "", CapabilityBasis: basis})
+	if got.Model != "" {
+		t.Fatalf("model = %q, want the deliberately dropped model to stay empty", got.Model)
 	}
 }

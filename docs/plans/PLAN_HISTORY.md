@@ -9,7 +9,11 @@
 
 ## 2026-12-18 看板节点状态、执行档与 Router 会话契约（Scope: G-WTN）
 
-- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) — Task 1–9 的 NodeRun 状态派生、运行期投影纠正、队列留言撤回、参数枚举校验、`agent=auto`、harness 收敛与 Router 工具面已提交；workflow_node_runs.harness 迁移代码在 `6b9cb9ee` cherry-pick 到 main。真实实例数据库尚未执行该迁移，部署另行授权。Router retry/answer/send 的显式 session new/continue、冻结执行器模型校验和会话删除全引用清理补充在 `83f68d9a`，目前仍在 `fix/router-session-authority`，尚未合入 main。后续生命周期核查由 Active 计划 [Router / Workflow 生命周期职责收敛](../plans/2026-12-18-router-workflow-lifecycle-convergence.md) 承接。
+- [看板节点状态、执行档与 Router 会话执行契约收敛](../archive/plans/2026-12-18-kanban-node-state-and-exec-profile.md) — Task 1–9 的 NodeRun 状态派生、运行期投影纠正、队列留言撤回、参数枚举校验、`agent=auto`、harness 收敛与 Router 工具面已提交；workflow_node_runs.harness 迁移代码在 `6b9cb9ee` cherry-pick 到 main。真实实例数据库尚未执行该迁移，部署另行授权。Router retry/answer/send 的显式 session new/continue、冻结执行器模型校验和会话删除全引用清理补充在 `83f68d9a`，目前仍在 `fix/router-session-authority`，尚未合入 main。后续生命周期核查由 [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) 承接，已于 2026-12-18 完成。
+
+## 2026-12-18 Router / Workflow 生命周期职责收敛（Scope: G-WTO）
+
+- [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) — 完成 Router 自主管理权限表、事件目标绑定、审批 `decision_id` 去重；补齐 `session.maintenance.purge_empty`/`rescue`/`restore` 与 `task.worktree.teardown` 的审批执行器、Router 审批本机节点绑定、`router_session_maintenance` 校验、审批 `executing` 崩溃恢复、跨决策 `complete_task` 防重复结算、事件回合 `answer_waiting_node` 显式目标保留、能力不兼容节点 `fail/node_failed` 持久化、历史冻结行空 agent 回退图上配置、留言回执 session 一致性、Router 会话反查/清值和逐入口写入矩阵；只读回放 #47/#56/#59/#134/#135。`go test ./server/internal/kanban ./server/internal/agentgw ./server/internal/api ./server/app ./internal/dispatch -count=1`、`go test ./server/internal/agentgw -race -count=1`、定向 `TestRouterAnswerWaitingNode`/`TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun`/`TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession`、前端 `tsc`/审批卡 vitest、`make check-upstream`、`go run ./scripts/scope-id check` 通过。修复轮另加 `bcc2558f`（点名答复不被别条 lane 门禁挡掉）、`39bf5693`（会话反查拆窄/宽两入口）、`e478d87d`（完成守卫按轮判定）、`dd141838`（会话删除清理连 Router 绑定一起认，#59 残留），五条定向测试先红后绿，`make test` 全仓与 kanban/api/dispatch 门禁重跑通过。仅本地提交，未 push / 未部署 / 未迁移真实实例数据库。
 
 ## Active 条目执行记录（非状态来源）
 

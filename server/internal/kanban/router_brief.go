@@ -46,6 +46,9 @@ type SituationBrief struct {
 	RecentActivities []RouterBriefActivity `json:"recent_activities,omitempty"`
 	ActiveExecution  *RouterBriefExecution `json:"active_execution,omitempty"`
 	LatestRun        *RouterBriefRun       `json:"latest_run,omitempty"`
+	// EventRun 是运行期事件明确绑定的那只 Run；它不参与 LatestRun 的“当前任务
+	// 最新执行”语义，也不能替代 event id 的目标范围。
+	EventRun *RouterBriefRun `json:"event_run,omitempty"`
 	// Delivery 是服务端算出的「这条留言现在能投给谁」，Router 不需要自己把
 	// active_execution / waiting_user_nodes / failed_nodes 拼起来再做判断。
 	Delivery    *RouterBriefDelivery  `json:"delivery,omitempty"`

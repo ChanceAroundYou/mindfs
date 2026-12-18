@@ -188,3 +188,120 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 		}
 	})
 }
+
+// 运行期事件回合的 brief 曾经整段跳过目标解析，理由是「事件 brief 没有活动节点
+// 清单」。那理由现在不成立了：事件 brief 挂 event_run（权限收敛那一轮），目标
+// 解析在事件回合里是可用的。丢掉的后果是模型点名的 node_id 到不了 apply：
+// 一个候选时答复悄悄落到模型没点名的节点上，多个候选时即便模型点了名也报
+// 「N 个节点在等，请点名」——工具说明承诺的消歧能力在事件回合里是假的。
+func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
+	ctx := context.Background()
+
+	newEventBrief := func(t *testing.T, store *TaskStore, run *WorkflowRun) *SituationBrief {
+		t.Helper()
+		brief := briefFor(t, store, run.TaskID)
+		brief.Event = &RouterBriefEvent{ID: "ev-answer", RunID: run.ID}
+		brief.EventRun = &RouterBriefRun{ID: run.ID}
+		return brief
+	}
+
+	t.Run("named_node_wins_over_the_only_candidate", func(t *testing.T) {
+		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-one", "run-answer-event-one", workflowCommentTestGraph)
+		blocked := seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+			t.Fatalf("UpdateTaskStatus: %v", err)
+		}
+		env := &routerToolEnv{store: store, brief: newEventBrief(t, store, run), collector: newRouterTurnCollector(RouterConfig{})}
+		// 只有一个候选，但模型点名的是另一个节点：不能把答复倒进 build。
+		if err := answerToolHandler(t, env)("review"); err == nil {
+			t.Fatal("answering a node that is not waiting: want a rejection, got success")
+		}
+		if actions := env.collector.snapshot(); len(actions) != 0 {
+			t.Fatalf("actions = %#v, want nothing recorded for a node that is not waiting", actions)
+		}
+		// 点名那个真在等的节点，必须绑到它。
+		if err := answerToolHandler(t, env)("build"); err != nil {
+			t.Fatalf("answering the named waiting node: %v", err)
+		}
+		actions := env.collector.snapshot()
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != blocked.ID {
+			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
+		}
+	})
+
+	t.Run("named_node_resolves_when_several_wait", func(t *testing.T) {
+		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-two", "run-answer-event-two", workflowCommentTestGraph)
+		seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		review := seedBlockedNodeRun(t, store, run, "review", "等用户确认范围")
+		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+			t.Fatalf("UpdateTaskStatus: %v", err)
+		}
+		env := &routerToolEnv{store: store, brief: newEventBrief(t, store, run), collector: newRouterTurnCollector(RouterConfig{})}
+		if err := answerToolHandler(t, env)("review"); err != nil {
+			t.Fatalf("answering the explicitly named node on an event turn: %v", err)
+		}
+		actions := env.collector.snapshot()
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != review.ID {
+			t.Fatalf("actions = %#v, want one answer bound to %s", actions, review.ID)
+		}
+	})
+}
+
+// gateAndAnswerableGraph 是「一条 lane 等审批、另一条 lane 的 Agent 节点等答复」
+// 的并行形态。审批那道全局否决只该拦「拿普通留言当批准」，不该因为别处有待批的
+// 门禁就把一个点名等答复的 Agent 节点也一起挡掉 —— 候选集只收 Agent 节点
+// （resolveAnswerTarget 的 NodeKindAgent 过滤），点名的目标永远不可能是门禁。
+func gateAndAnswerableGraph() WorkflowDefinition {
+	return WorkflowDefinition{
+		Nodes: []WorkflowNode{
+			{ID: "gate", Kind: NodeKindHumanGate, Params: map[string]any{"prompt": "确认可以上线"}},
+			{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}},
+		},
+	}
+}
+
+func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-gate-parallel", "run-answer-gate-parallel", gateAndAnswerableGraph())
+	seed := func(nodeID, reason string) NodeRun {
+		t.Helper()
+		node, ok := run.Graph.node(nodeID)
+		if !ok {
+			t.Fatalf("graph has no node %q", nodeID)
+		}
+		nr := workflowAttemptNodeRun(run, node)
+		nr.Status = NodeRunWaitingUser
+		nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
+		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
+			NodeRun: nr, EventType: WorkflowEventNodeBlocked,
+			EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
+		}); err != nil {
+			t.Fatalf("CommitWorkflowNodeTransition(%s): %v", nodeID, err)
+		}
+		return nr
+	}
+	gate := seed("gate", "等批准")
+	build := seed("build", "等用户选 A 还是 B")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+
+	brief := briefFor(t, store, run.TaskID)
+	// 没点名：审批待批时普通留言仍不能替代批准。
+	env := &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})}
+	if err := answerToolHandler(t, env)(""); err == nil || !strings.Contains(err.Error(), "审批") {
+		t.Fatalf("unnamed err = %v, want the approval-gate rejection", err)
+	}
+	// 点名了等答复的 Agent 节点：门禁在另一条 lane 上不该挡住它。
+	eventBrief := brief
+	eventBrief.Event = &RouterBriefEvent{ID: "ev-gate-parallel", RunID: run.ID}
+	eventBrief.EventRun = &RouterBriefRun{ID: run.ID}
+	env = &routerToolEnv{store: store, brief: eventBrief, collector: newRouterTurnCollector(RouterConfig{})}
+	if err := answerToolHandler(t, env)("build"); err != nil {
+		t.Fatalf("answering the named agent node while a gate waits: %v", err)
+	}
+	actions := env.collector.snapshot()
+	if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != build.ID {
+		t.Fatalf("actions = %#v, want one answer bound to %s（不是门禁 %s）", actions, build.ID, gate.ID)
+	}
+}

@@ -32,6 +32,11 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	}
 	store.SetRouter(handler.AgentRouter)
 	store.SetUserID(services.RuntimeUserID())
+	if n, err := store.RecoverInterruptedExecutions(context.Background()); err != nil {
+		log.Printf("[approvals] recover_interrupted.error account=%s err=%v", services.RuntimeUserID(), err)
+	} else if n > 0 {
+		log.Printf("[approvals] recover_interrupted account=%s count=%d result=unknown", services.RuntimeUserID(), n)
+	}
 	handler.Approvals = store
 	services.Approvals = store
 	handler.ApprovalCreator = approvalCreatorAdapter{store: store}

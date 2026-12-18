@@ -28,6 +28,7 @@ export function approvalCardView(status: ApprovalStatus): ApprovalCardView {
     case "pending":
       return { tone: "pending", showButtons: true, labelKey: "task.approval.pending" };
     case "approved":
+    case "executing":
       return { tone: "progress", showButtons: false, labelKey: "task.approval.approving" };
     case "executed":
       return { tone: "done", showButtons: false, labelKey: "task.approval.executed" };

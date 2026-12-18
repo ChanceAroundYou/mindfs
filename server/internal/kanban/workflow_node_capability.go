@@ -235,7 +235,13 @@ func workflowFrozenNodeProfile(profile WorkflowNodeAgentProfile, nodeRun NodeRun
 	if strings.TrimSpace(nodeRun.CapabilityBasis) == "" {
 		return profile
 	}
-	profile.Agent = nodeRun.Agent
+	// agent 的空值不携带信息：冻结行没点名 agent 时保持图上选定的档，否则节点起来
+	// 就报 "agent required"（#47 那一类）。model 的空值**是**有信息的 —— 换
+	// Connector 时故意清掉绑定 harness 的模型，避免把 claude 的模型名发给 codex，
+	// 所以 model 继续无条件按行执行。
+	if agent := strings.TrimSpace(nodeRun.Agent); agent != "" {
+		profile.Agent = nodeRun.Agent
+	}
 	profile.Model = nodeRun.Model
 	return profile
 }

@@ -60,8 +60,8 @@ func newApprovalTestHandler(t *testing.T) (*HTTPHandler, *agentgw.ApprovalStore,
 	store.SetRouter(router)
 
 	h := &HTTPHandler{
-		Approvals:     store,
-		NodeName:      "home",
+		Approvals: store,
+		NodeName:  "home",
 	}
 	return h, store, target
 }
@@ -167,6 +167,65 @@ func TestApprovalStoreNotReadyReturns501(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "approval_store_not_ready") {
 		t.Fatalf("body = %s, want approval_store_not_ready", rec.Body.String())
+	}
+}
+
+func TestApprovalDecideExecutionUnknownReturnsConflict(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hit := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-hit:
+		default:
+			close(hit)
+		}
+		cancel()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	store, err := agentgw.OpenApprovalStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenApprovalStore: %v", err)
+	}
+	defer store.Close()
+	router, err := agentgw.NewRouter(agentgw.RouterConfig{
+		HTTPClient: &http.Client{Timeout: 2 * time.Second},
+		Nodes:      func() []agentgw.Node { return []agentgw.Node{{Name: "home", URL: srv.URL}} },
+	})
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	store.SetRouter(router)
+	a, err := store.Create(context.Background(), agentgw.ApprovalRequest{
+		OriginNode: "home", TargetNode: "home", ActionKind: "session.delete",
+		Payload: map[string]any{"session_key": "sess1"}, TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	h := &HTTPHandler{Approvals: store, NodeName: "home"}
+	req := httptest.NewRequest(http.MethodPost, "/api/approvals/"+a.ID+"/decide", decisionBody(t, "approve", "")).WithContext(ctx)
+	req.Host = "127.0.0.1:7433"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:7433")
+	rec := httptest.NewRecorder()
+	h.handleApprovalDecide(rec, withApprovalID(req, a.ID))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "approval_execution_unknown") {
+		t.Fatalf("status = %d, body = %s; want 409 approval_execution_unknown", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-hit:
+	default:
+		t.Fatal("approval target was not called")
+	}
+	if changed, err := store.RecoverInterruptedExecutions(context.Background()); err != nil || changed != 1 {
+		t.Fatalf("RecoverInterruptedExecutions = %d, %v; want 1, nil", changed, err)
+	}
+	got, err := store.Get(context.Background(), "", a.ID)
+	if err != nil || got.Status != agentgw.ApprovalFailed || !strings.Contains(got.ExecutionError, "未知") {
+		t.Fatalf("recovered approval = %+v, %v; want failed/unknown", got, err)
 	}
 }
 

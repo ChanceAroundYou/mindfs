@@ -67,10 +67,13 @@ func routerConfigFromOptions(opts StartOptions) kanban.RouterConfig {
 	if routerAgent == "" {
 		routerAgent = "claude"
 	}
+	nodeID, nodeName := resolveNodeIdentity(opts)
 	return kanban.RouterConfig{
 		Mode:        kanban.RouterMode(opts.RouterMode),
 		Agent:       routerAgent,
 		Model:       canonicalModelForAgent(routerAgent, opts.RouterModel),
+		LocalNodeID: nodeID,
+		LocalNodeName: nodeName,
 		Effort:      opts.RouterEffort,
 		TurnTimeout: opts.RouterTurnTimeout,
 		IdleClose:   opts.RouterIdleClose,

@@ -174,7 +174,7 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 	// 巡检类事件允许没有来源留言：系统发起的回合（回合结算、停滞巡检、任务
 	// 孤儿、重启打断）本来就没有用户留言，证据在事件载荷里，不在留言里。
 	// 这类回合只能回话（say / ask_user，见 applyRouteAction），不能借机收尾。
-	if userActivityID == "" && !routerEventAllowsNoUserActivity(event.Kind) {
+	if userActivityID == "" && !routerEventHasVerifiableOrigin(ctx, rs.service, *event) {
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "missing originating user activity")
 		return false
 	}

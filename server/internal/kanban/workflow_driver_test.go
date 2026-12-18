@@ -148,6 +148,45 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	}
 }
 
+func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-advance-cap-fail-task", "wf-advance-cap-fail-run")
+	run.Graph.Nodes[0].Params["requires"] = []any{"attachments"}
+	if err := store.SaveWorkflowRun(ctx, run); err != nil {
+		t.Fatalf("SaveWorkflowRun: %v", err)
+	}
+	runner := &scriptedWorkflowNodeRunner{}
+	svc.SetWorkflowNodeRunner(runner)
+
+	err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID)
+	if err == nil || !strings.Contains(err.Error(), "attachments") {
+		t.Fatalf("AdvanceWorkflowRun err = %v, want capability failure", err)
+	}
+	if runner.ensureCalls != 0 || runner.runCalls != 0 {
+		t.Fatalf("runner dispatched ensure=%d run=%d, want none", runner.ensureCalls, runner.runCalls)
+	}
+	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+	}
+	if len(nodes) != 1 || nodes[0].Status != NodeRunFail || nodes[0].SessionKey != "" {
+		t.Fatalf("node runs = %#v, want one failed row with no session", nodes)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if task.Status != StatusWaitingUser {
+		t.Fatalf("task status = %q, want waiting_user", task.Status)
+	}
+	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	}
+	if runner.runCalls != 0 {
+		t.Fatalf("failed capability node re-dispatched %d times", runner.runCalls)
+	}
+}
+
 func TestWorkflowAdvanceConditionMissingFieldBecomesWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-bad-task", "wf-cond-bad-run")

@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// Task Router (Plan 2026-11-14). P0 only records decisions (shadow); applying actions is P1.
-// The types here are the shared surface between the Router service, the runtime adapter and HTTP.
+// Task Router shared types between service, runtime adapter and HTTP.
 
 // ---- 配置 ----
 
@@ -35,15 +34,16 @@ const (
 // RouterConfig 是运行节点本地配置（config.json 的 router 段 + flags）。
 // 它不是控制面偏好：同一账户在不同节点可以有不同的 Router 开关。
 type RouterConfig struct {
-	Mode        RouterMode
-	Agent       string
-	Model       string
-	Effort      string
-	TurnTimeout time.Duration
-	IdleClose   time.Duration
-	MaxSay      int
-	MaxActions  int
-	MaxBytes    int
+	Mode                       RouterMode
+	Agent                      string
+	Model                      string
+	LocalNodeID, LocalNodeName string // Router 审批卡绑定的本机执行节点
+	Effort                     string
+	TurnTimeout                time.Duration
+	IdleClose                  time.Duration
+	MaxSay                     int
+	MaxActions                 int
+	MaxBytes                   int
 	// RootModes 按 root ID 覆盖全局 Mode。root ID 是项目 basename，跨节点稳定。
 	RootModes map[string]RouterMode
 	// Supervision 是主动监管开关与预算（S0 观测 / S1 影子 / S2 有限执行）。
@@ -494,7 +494,6 @@ type RouterAgentRequest struct {
 	Tools                 []RouterToolSpec
 	ToolPolicy            RouterToolPolicy
 	Timeout               time.Duration
-	// ReadOnly 表示这是一轮只读复核回合（完成度复核对）：适配层必须换成只读
-	// 工具集（Read/Grep/Glob）并且不要动 Router 自己的会话与工具绑定。
+	// ReadOnly 表示只读复核回合：适配层换只读工具集，不动 Router 会话绑定。
 	ReadOnly bool
 }

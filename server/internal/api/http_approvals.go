@@ -108,6 +108,10 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 	if approve {
 		executed, execErr := h.Approvals.ExecuteApproved(r.Context(), userID, id)
 		h.notifyApprovalSettled(executed)
+		if errors.Is(execErr, agentgw.ErrApprovalExecutionUnknown) {
+			respondApprovalError(w, execErr)
+			return
+		}
 		// CAS 冲突（前置条件不再满足）在 200 里显式报错，卡本身已落 failed。
 		if errors.Is(execErr, agentgw.ErrPreconditionFailed) {
 			respondJSON(w, http.StatusOK, map[string]any{
@@ -187,6 +191,8 @@ func respondApprovalError(w http.ResponseWriter, err error) {
 		respondApprovalCode(w, http.StatusConflict, "precondition_failed")
 	case errors.Is(err, agentgw.ErrUnsupportedActionKind):
 		respondApprovalCode(w, http.StatusUnprocessableEntity, "unsupported_action_kind")
+	case errors.Is(err, agentgw.ErrApprovalExecutionUnknown):
+		respondApprovalCode(w, http.StatusConflict, "approval_execution_unknown")
 	default:
 		respondError(w, http.StatusInternalServerError, err)
 	}

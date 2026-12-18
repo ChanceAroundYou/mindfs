@@ -11,7 +11,7 @@ import (
 // approvalColumns 是 action_approvals 的完整列序（scanApproval 按它读）。
 const approvalColumns = `id, user_id, origin_node, origin_root_id, origin_session, origin_task_id,
 	caller_role, caller_agent, reason, target_node, target_root_id, action_kind, summary,
-	payload_json, precondition_json, status, decision_note, decided_by, decided_at,
+	payload_json, precondition_json, decision_id, status, decision_note, decided_by, decided_at,
 	execution_status, execution_error, executed_at, expires_at, created_at, updated_at`
 
 type scanner interface {
@@ -29,7 +29,7 @@ func scanApproval(r scanner) (Approval, error) {
 	if err := r.Scan(
 		&a.ID, &a.UserID, &a.OriginNode, &a.OriginRootID, &a.OriginSession, &a.OriginTaskID,
 		&a.CallerRole, &a.CallerAgent, &a.Reason, &a.TargetNode, &a.TargetRootID, &a.ActionKind, &a.Summary,
-		&payload, &precondition, &status, &a.DecisionNote, &a.DecidedBy, &decidedAt,
+		&payload, &precondition, &a.DecisionID, &status, &a.DecisionNote, &a.DecidedBy, &decidedAt,
 		&a.ExecutionStatus, &a.ExecutionError, &executedAt, &expiresAt, &createdAt, &updatedAtStr,
 	); err != nil {
 		return Approval{}, err

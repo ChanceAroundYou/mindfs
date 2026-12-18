@@ -44,7 +44,8 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 		profile := run.Graph.AgentProfileFor(node)
 		resolved, basis, err := ResolveWorkflowNodeConnector(profile, node)
 		if err != nil {
-			return NodeRun{}, err
+			// Capability failures are durable node failures, not queued attempts.
+			return s.failWorkflowNodeBeforeStart(ctx, store, run, node, nodeRun, err)
 		}
 		nodeRun.Agent = resolved.Agent
 		nodeRun.Model = resolved.Model

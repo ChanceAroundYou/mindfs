@@ -204,12 +204,12 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 		case RouterActionSessionMaintenance:
 			switch action.MaintenanceAction {
 			case "clean_locks":
-			case "strip_images", "purge_empty":
+			case "strip_images", "purge_empty", "rescue", "restore":
 				if strings.TrimSpace(action.SessionKey) == "" {
 					return fmt.Errorf("%s requires session_key", action.Kind)
 				}
-				if action.MaintenanceAction == "purge_empty" && !action.Confirm {
-					return errors.New("purge_empty requires confirm:true")
+				if action.MaintenanceAction != "strip_images" && !action.Confirm {
+					return fmt.Errorf("%s requires confirm:true", action.MaintenanceAction)
 				}
 			default:
 				return fmt.Errorf("invalid maintenance_action %q", action.MaintenanceAction)
@@ -342,11 +342,12 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 		case RouterActionPatchRun:
-			if brief == nil || brief.LatestRun == nil {
+			run := routerBriefActionRun(brief)
+			if run == nil {
 				return errors.New("patch_run requires a current run")
 			}
-			if strings.TrimSpace(action.RunID) == "" || action.RunID != brief.LatestRun.ID {
-				return fmt.Errorf("patch_run run_id %q does not match the current run %q", action.RunID, brief.LatestRun.ID)
+			if strings.TrimSpace(action.RunID) == "" || action.RunID != run.ID {
+				return fmt.Errorf("patch_run run_id %q does not match the current run %q", action.RunID, run.ID)
 			}
 			if action.Patch == nil || len(action.Patch.Operations) == 0 {
 				return errors.New("patch_run requires a non-empty patch")

@@ -159,6 +159,25 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 			return fmt.Errorf("%s：节点 %s 的参数含 {param.*}", workflowRunBoundSnapshotMessage, node.ID)
 		}
 	}
+	// 模型与 harness 的兼容性也在写入期判，和 set_node_model、patch_run 一条规矩。
+	// 只跑结构性校验的话，不兼容的模型能直接落库，等下一个 attempt 起来才炸
+	// （#47 那一类）。执行档按图上 agent 加这一行冻结的口径算，与执行器同一套。
+	nodeRunRows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	for _, node := range graph.Nodes {
+		if old, ok := storedNodes[node.ID]; ok && workflowNodeParamsEquivalent(old, node) {
+			continue
+		}
+		profile := graph.AgentProfileFor(node)
+		if latest, ok := latestTopLevelAttempt(nodeRunRows, node.ID); ok {
+			profile = workflowFrozenNodeProfile(profile, latest)
+		}
+		if err := validateWorkflowNodeModel(profile, "", node.ID); err != nil {
+			return err
+		}
+	}
 	// 完成契约是 Run 创建时快照下来的核对标准。跑到一半改它，等于把「做完
 	// 的标准」挪到已经发生的事实之后 —— 之前判过的证据全部作废。要换标准就
 	// 开新一轮 Run。
@@ -172,10 +191,6 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	// Runflow 改造（Task 6）：未完成节点（最新顶层 attempt 可重试）放宽为可编辑，
 	// 编辑后由服务层开新 attempt 继续调度；删除有记录的节点仍然拒绝。running 不
 	// 在可重试集合里 —— 必须先停。patch 路径不共享这条放宽，保持更严格。
-	nodeRunRows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
-	if err != nil {
-		return err
-	}
 	editable := runflowRetryableTopLevelNodes(nodeRunRows)
 	for id := range frozen {
 		old, ok := run.Graph.node(id)

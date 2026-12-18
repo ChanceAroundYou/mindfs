@@ -139,13 +139,21 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		if gateErr != nil {
 			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, gateErr, deliveryNotSent)
 		}
+		// 投递目标就是绑定时记下的那只会话。Router 点名回给某次尝试的会话时，
+		// 回执报的是那个 session_key，实际也必须投到它 —— 一直用节点行当前绑的
+		// 会话会让留言落在另一只会话上、回执说的却是第三只。绑定为空时才回到
+		// 行上的会话。
+		delivery := nodeRun
+		if key := strings.TrimSpace(r.SessionKey); key != "" {
+			delivery.SessionKey = key
+		}
 		exec := WorkflowNodeExecution{
 			RootID:          task.RootID,
 			RuntimeRootPath: deliveryPath,
 			Task:            task,
 			Run:             run,
 			Node:            node,
-			NodeRun:         nodeRun,
+			NodeRun:         delivery,
 			Prompt:          r.Body,
 		}
 		sendErr := sender.SendWorkflowComment(ctx, exec, r.Body)

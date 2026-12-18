@@ -156,6 +156,22 @@ func TestTeamRoleMapsPatchRunToPlanMutation(t *testing.T) {
 	}
 }
 
+func TestPatchRunUsesEventBoundRun(t *testing.T) {
+	brief := &SituationBrief{
+		Task:      RouterBriefTask{ID: "task-1", Status: StatusRunning},
+		Event:     &RouterBriefEvent{Kind: string(RouterEventRunSettled), RunID: "run-old"},
+		LatestRun: &RouterBriefRun{ID: "run-new"},
+		EventRun:  &RouterBriefRun{ID: "run-old"},
+	}
+	if got := routerBriefActionRun(brief); got == nil || got.ID != "run-old" {
+		t.Fatalf("event action run = %#v, want run-old", got)
+	}
+	brief.Event = nil
+	if got := routerBriefActionRun(brief); got == nil || got.ID != "run-new" {
+		t.Fatalf("user-turn action run = %#v, want run-new", got)
+	}
+}
+
 func TestPatchWorkflowRunForRouterAppliesFutureNodeUpdate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-patch-apply", "run-patch-apply", twoAgentGraph())

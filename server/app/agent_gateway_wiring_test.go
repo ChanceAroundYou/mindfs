@@ -2,16 +2,22 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
 	"mindfs/server/internal/controlsync"
 	"mindfs/server/internal/nodeinfo"
 	"mindfs/server/internal/nodes"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestLocalLoopbackBaseURL(t *testing.T) {
@@ -231,5 +237,56 @@ func TestWireApprovalLedgerWiresGatewayApprovalCreator(t *testing.T) {
 	defer func() { _ = handler.Approvals.Close() }()
 	if handler.ApprovalCreator == nil {
 		t.Fatal("handler.ApprovalCreator not wired: L3 agent requests would fail_closed 501")
+	}
+}
+
+func TestWireApprovalLedgerRecoversInterruptedExecutionOnStartup(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	appCtx := &api.AppContext{AccountDir: dir}
+	handler := &api.HTTPHandler{}
+	wireApprovalLedger(appCtx, handler)
+	if handler.Approvals == nil {
+		t.Fatal("approval store not wired")
+	}
+	created, err := handler.Approvals.Create(ctx, agentgw.ApprovalRequest{
+		OriginNode: "pc-wsl", ActionKind: "session.delete", TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := handler.Approvals.Decide(ctx, "", created.ID, true, "", "browser"); err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	if _, err := handler.Approvals.ExecuteApproved(ctx, "", created.ID); err == nil {
+		t.Fatal("ExecuteApproved unexpectedly succeeded without a router")
+	}
+	if err := handler.Approvals.Close(); err != nil {
+		t.Fatalf("close first store: %v", err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "approvals", "action_approvals.db"))
+	if err != nil {
+		t.Fatalf("open fixture db: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE action_approvals SET status = ? WHERE id = ?`, string(agentgw.ApprovalExecuting), created.ID); err != nil {
+		db.Close()
+		t.Fatalf("simulate crash: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close fixture db: %v", err)
+	}
+
+	handler2 := &api.HTTPHandler{}
+	wireApprovalLedger(appCtx, handler2)
+	if handler2.Approvals == nil {
+		t.Fatal("restarted approval store not wired")
+	}
+	defer func() { _ = handler2.Approvals.Close() }()
+	got, err := handler2.Approvals.Get(ctx, "", created.ID)
+	if err != nil {
+		t.Fatalf("Get recovered row: %v", err)
+	}
+	if got.Status != agentgw.ApprovalFailed || !strings.Contains(got.ExecutionError, "未知") {
+		t.Fatalf("restarted row = %+v, want failed/unknown", got)
 	}
 }
