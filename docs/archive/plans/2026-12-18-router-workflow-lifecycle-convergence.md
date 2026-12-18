@@ -152,7 +152,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 ### Stage 1 / Stage 3 复核结论
 
 - `task already migrated to workflow run`：`ErrTaskAlreadyWorkflow` 只在显式迁移/再次创建活动 Run 入口出现；普通用户留言先走 `PrepareNewUserTurn`，统一返回任务活动/终态语义，因此没有可达的旧普通消息路径需要新兼容队列。保留 `ErrTaskAlreadyWorkflow` 作为显式迁移的幂等拒绝和历史读取兼容，不删除 writer。
-- `agent required`：普通内置图和 Router workflow 草稿在写入/发布时补齐默认 agent；节点执行前的 `ResolveWorkflowNodeConnector` 解析 capability/model，解析失败持久化为 `fail/node_failed`（`5e5348ae`），`validateWorkflowNodeModel` fail-closed，空 agent 不再被解释为可启动 session。历史文本只作分类证据，不作为重新推定当前故障的依据。
+- `agent required`：普通内置图和 Router workflow 草稿在写入/发布时补齐默认 agent；冻结行没有点名 agent 时保留图上选定的档（`36fe5814`），不把历史空值回写成 `agent required`；节点执行前的 `ResolveWorkflowNodeConnector` 解析 capability/model，解析失败持久化为 `fail/node_failed`（`5e5348ae`），`validateWorkflowNodeModel` fail-closed，空 agent 不再被解释为可启动 session。历史文本只作分类证据，不作为重新推定当前故障的依据。
 - completion/finish 恢复：`SweepStaleCompletionVerifications`、`RecoverOnStartupForRoot`、`ResumeBlockedWorktreeFinish` 已有独立测试覆盖，verifying 超时会落 blocked，finish pending 在空 worktree/机械可做时可续跑，失败计数和手工入口保留。
 - Stage 3 删除评估：未发现无引用且不影响历史读取的已证实死 writer；因此本轮不删除 schema、历史 NodeRun/Router decision 或 legacy 读取，保留已证明不可达的旧写入分支并在未来有引用证据时再切。
 
@@ -176,7 +176,7 @@ Task status、Run status、NodeRun status、session 是否活跃、approval 是�
 
 ## 本轮验收记录
 
-- **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，本轮代码提交为 `e003d3c8` 与 `358fe229`。
+- **工作树与分支**：`/home/xiaokubao/projects/worktrees/mindfs/router-session-authority`，分支 `fix/router-session-authority`，沿用既有 worktree；本轮基线 HEAD 为 `74340f17`，代码收口提交包括 `e003d3c8`、`358fe229`、`5e5348ae`、`1b5e2751`、`fcd2b8a8`、`36fe5814`。
 - **本轮覆盖的消费者与数据**：pc-wsl 任务库和审批库均只读回放，未打开写模式、未重启服务、未迁移真实数据库；覆盖任务状态/Run/NodeRun/Router event/session/completion/finish 的写入与恢复边界。
 - **单元与入口验证**：
   - `go test ./server/internal/kanban -count=1` — PASS，覆盖完成跨决策不重结算、证据门、completion/finish 恢复、NodeRun claim/recovery 与权限动作。

@@ -25069,6 +25069,7 @@ groups:
       - 'server/internal/agentgw/approvals_exec.go:func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64, error) {'
       - 'server/internal/kanban/service_completion.go:if isTerminalStatus(task.Status) {'
       - 'server/internal/kanban/workflow_start_failure.go:func (s *Service) failWorkflowNodeBeforeStart('
+      - 'server/internal/kanban/workflow_node_capability.go:if agent := strings.TrimSpace(nodeRun.Agent); agent != "" {'
       - 'server/internal/kanban/workflow_comments.go:delivery := nodeRun'
       - 'server/internal/kanban/task_store_session_lookup.go:FROM router_sessions'
       - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('

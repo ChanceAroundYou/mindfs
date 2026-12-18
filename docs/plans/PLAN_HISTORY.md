@@ -13,7 +13,7 @@
 
 ## 2026-12-18 Router / Workflow 生命周期职责收敛（Scope: G-WTO）
 
-- [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) — 完成 Router 自主管理权限表、事件目标绑定、审批 `decision_id` 去重；补齐 `session.maintenance.purge_empty`/`rescue`/`restore` 与 `task.worktree.teardown` 的审批执行器、Router 审批本机节点绑定、`router_session_maintenance` 校验、审批 `executing` 崩溃恢复、跨决策 `complete_task` 防重复结算、事件回合 `answer_waiting_node` 显式目标保留、能力不兼容节点 `fail/node_failed` 持久化、留言回执 session 一致性、Router 会话反查/清值和逐入口写入矩阵；只读回放 #47/#56/#59/#134/#135。`go test ./server/internal/kanban ./server/internal/agentgw ./server/internal/api ./server/app ./internal/dispatch -count=1`、定向 `TestRouterAnswerWaitingNode`、前端 `tsc`/审批卡 vitest、`make check-upstream`、`go run ./scripts/scope-id check` 通过。仅本地提交，未 push / 未部署 / 未迁移真实实例数据库。
+- [Router / Workflow 生命周期职责收敛](../archive/plans/2026-12-18-router-workflow-lifecycle-convergence.md) — 完成 Router 自主管理权限表、事件目标绑定、审批 `decision_id` 去重；补齐 `session.maintenance.purge_empty`/`rescue`/`restore` 与 `task.worktree.teardown` 的审批执行器、Router 审批本机节点绑定、`router_session_maintenance` 校验、审批 `executing` 崩溃恢复、跨决策 `complete_task` 防重复结算、事件回合 `answer_waiting_node` 显式目标保留、能力不兼容节点 `fail/node_failed` 持久化、历史冻结行空 agent 回退图上配置、留言回执 session 一致性、Router 会话反查/清值和逐入口写入矩阵；只读回放 #47/#56/#59/#134/#135。`go test ./server/internal/kanban ./server/internal/agentgw ./server/internal/api ./server/app ./internal/dispatch -count=1`、`go test ./server/internal/agentgw -race -count=1`、定向 `TestRouterAnswerWaitingNode`/`TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun`/`TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession`、前端 `tsc`/审批卡 vitest、`make check-upstream`、`go run ./scripts/scope-id check` 通过。仅本地提交，未 push / 未部署 / 未迁移真实实例数据库。
 
 ## Active 条目执行记录（非状态来源）
 
