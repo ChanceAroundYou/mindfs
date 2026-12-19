@@ -55,8 +55,8 @@ func TestUnverifiedNodeIsOfferedTheSettlingVerb(t *testing.T) {
 	if !found {
 		t.Fatalf("actions = %v, want set_node_status for an unverified success", briefNodeActions(node, NodeRunSuccess, true))
 	}
-	if actions := briefNodeActions(node, NodeRunSuccess, false); len(actions) != 0 {
-		t.Fatalf("actions = %v, a verified success must stay untouched", actions)
+	if actions := briefNodeActions(node, NodeRunSuccess, false); len(actions) != 1 || actions[0] != "resume_node" {
+		t.Fatalf("actions = %v, a verified success only allows explicit reopen", actions)
 	}
 }
 

@@ -256,10 +256,10 @@ func TestNodeActionMatrixByStatus(t *testing.T) {
 	}{
 		{NodeRunQueued, []string{"cancel_node"}},
 		{NodeRunRunning, []string{"cancel_node", "interrupt_node", "send_to_node"}},
-		{NodeRunFail, []string{"retry_node", "set_node_model", "set_node_session", "set_node_status"}},
-		{NodeRunCancelled, []string{"restore_node", "set_node_status"}},
-		{NodeRunUnknown, []string{"retry_node", "set_node_model", "set_node_session", "restore_node", "set_node_status"}},
-		{NodeRunSuccess, nil},
+		{NodeRunFail, []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}},
+		{NodeRunCancelled, []string{"resume_node", "set_node_status"}},
+		{NodeRunUnknown, []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}},
+		{NodeRunSuccess, []string{"resume_node"}},
 		{"", []string{"skip_node", "set_node_model"}},
 	}
 	for _, c := range cases {

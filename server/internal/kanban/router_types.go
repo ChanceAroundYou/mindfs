@@ -364,8 +364,7 @@ type RouterAction struct {
 	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
 	// 对 session_maintenance / repoint_session 沿用既有语义。
 	BoundSessionKey string `json:"bound_session_key,omitempty"`
-	// SessionMode 只对 run_workflow 有意义：new（默认）= 这一轮开一段新会话，
-	// continue = 接续任务最近实际在用的那条会话。由 Router 跨工作流决定。
+	// SessionMode：new 新建，continue 续用；节点重试省略时优先续用原绑定。
 	SessionMode string `json:"session_mode,omitempty"`
 	Reopen      bool   `json:"reopen,omitempty"`
 	FinishMode  string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown

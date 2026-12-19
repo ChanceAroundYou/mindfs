@@ -54,8 +54,8 @@ func TestTeamLeaderAggregatesNodeReportsInDAGOrder(t *testing.T) {
 	if got := byID["verify"]; got.Status != NodeRunFail || got.Summary != "verify failed" {
 		t.Fatalf("verify card = %+v, want failed with failure reason", got)
 	}
-	if !containsString(byID["verify"].Actions, "retry_node") {
-		t.Fatalf("verify actions = %v, want retry_node so the Leader can continue", byID["verify"].Actions)
+	if !containsString(byID["verify"].Actions, "resume_node") {
+		t.Fatalf("verify actions = %v, want resume_node so the Leader can continue", byID["verify"].Actions)
 	}
 }
 
@@ -101,8 +101,8 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 	if got := byID["build"]; got.Status != NodeRunFail || got.Summary != "build failed" {
 		t.Fatalf("build card = %+v, want failed with propagated reason", got)
 	}
-	if !containsString(byID["build"].Actions, "retry_node") {
-		t.Fatalf("build actions = %v, want retry_node", byID["build"].Actions)
+	if !containsString(byID["build"].Actions, "resume_node") {
+		t.Fatalf("build actions = %v, want resume_node", byID["build"].Actions)
 	}
 	if got := byID["verify"]; got.Status != NodeRunPending {
 		t.Fatalf("verify card = %+v, want pending and undispatched", got)
