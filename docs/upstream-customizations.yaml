@@ -9119,7 +9119,7 @@ groups:
       - 'server/internal/kanban/router_tools.go:var errRouterEmptyDecision = errors.New('
       - 'server/internal/kanban/router_service.go:func (rs *RouterService) finishRouteTurn('
       - 'server/internal/kanban/router_service.go:if synthErr != nil {'
-      - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
+      - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFailsVisibly('
       - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) finishModelFailure('
       - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
       - 'server/internal/kanban/activity_service_dispatch.go:s.scheduleInstructions(ctx, task, userAct.ID)'
