@@ -351,7 +351,6 @@ CREATE TABLE IF NOT EXISTS router_events (
   node_id            TEXT NOT NULL DEFAULT '',
   execution_segment  TEXT NOT NULL DEFAULT '',
   agent              TEXT NOT NULL DEFAULT '',
-  harness            TEXT NOT NULL DEFAULT '',
   model              TEXT NOT NULL DEFAULT '',
   trigger            TEXT NOT NULL DEFAULT '',
   purpose            TEXT NOT NULL DEFAULT '',

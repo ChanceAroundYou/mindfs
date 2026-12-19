@@ -129,7 +129,6 @@ export type RouterExecutionSegmentPayload = {
   id: string;
   node_id: string;
   agent?: string;
-  harness?: string;
   model?: string;
   status: string;
   turn_ids: string[];
@@ -141,7 +140,6 @@ export type RouterAgentTurnPayload = {
   parent_event_id?: string;
   execution_segment: string;
   agent?: string;
-  harness?: string;
   model?: string;
   status: string;
   event_ids: string[];
@@ -168,7 +166,6 @@ export type NodeRunPayload = {
   iteration?: number;
   attempt: number;
   agent?: string;
-  harness?: string;
   model?: string;
   session_key?: string;
   status: string;

@@ -11,7 +11,7 @@ import (
 
 const routerEventColumnsWithoutParentTurn = `id, root_id, task_id, run_id, kind, instance_key, unique_key,
 user_activity_id, turn_id, chain_depth, source_decision_id, attempt, event_schema, category, subtype,
-parent_event_id, node_id, execution_segment, agent, harness, model, trigger, purpose, summary,
+parent_event_id, node_id, execution_segment, agent, model, trigger, purpose, summary,
 artifact_ref, payload_json, status, claimed_by, claimed_at, completed_at, last_error, created_at, updated_at`
 
 // parent_turn_id 是事件账本上的可选字段：空表示根 Agent Turn，非空只是一条
@@ -93,7 +93,6 @@ CREATE TABLE router_events (
   node_id TEXT NOT NULL DEFAULT '',
   execution_segment TEXT NOT NULL DEFAULT '',
   agent TEXT NOT NULL DEFAULT '',
-  harness TEXT NOT NULL DEFAULT '',
   model TEXT NOT NULL DEFAULT '',
   trigger TEXT NOT NULL DEFAULT '',
   purpose TEXT NOT NULL DEFAULT '',
@@ -114,11 +113,11 @@ CREATE TABLE router_events (
 	legacy := baseRouterEvent(RouterEventTurnSettled, "legacy-turn")
 	legacy.ID = "revt-legacy"
 	legacy.UniqueKey = RouterEventUniqueKey(legacy.TaskID, legacy.RunID, legacy.Kind, legacy.InstanceKey)
-	if _, err := db.Exec(`INSERT INTO router_events (`+routerEventColumnsWithoutParentTurn+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	if _, err := db.Exec(`INSERT INTO router_events (`+routerEventColumnsWithoutParentTurn+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		legacy.ID, legacy.RootID, legacy.TaskID, legacy.RunID, string(legacy.Kind), legacy.InstanceKey, legacy.UniqueKey,
 		legacy.UserActivityID, legacy.TurnID, legacy.ChainDepth, legacy.SourceDecisionID, legacy.Attempt,
 		legacy.EventSchema, legacy.Category, legacy.Subtype, legacy.ParentEventID, legacy.NodeID, legacy.ExecutionSegment,
-		legacy.Agent, legacy.Harness, legacy.Model, legacy.Trigger, legacy.Purpose, legacy.Summary, legacy.ArtifactRef,
+		legacy.Agent, legacy.Model, legacy.Trigger, legacy.Purpose, legacy.Summary, legacy.ArtifactRef,
 		legacy.PayloadJSON, legacy.Status, legacy.ClaimedBy, legacy.ClaimedAt, legacy.CompletedAt, legacy.LastError,
 		stamp, stamp); err != nil {
 		t.Fatalf("insert legacy event: %v", err)

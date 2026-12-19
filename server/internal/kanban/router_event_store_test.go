@@ -97,7 +97,6 @@ func TestRouterEventEnvelopeRoundTripsAndDefaultsLegacyFields(t *testing.T) {
 	ev.NodeID = "node-a"
 	ev.ExecutionSegment = "seg-1"
 	ev.Agent = "agent-a"
-	ev.Harness = "claude"
 	ev.Model = "sonnet"
 	ev.Trigger = "turn_settled"
 	ev.Purpose = "progress"
@@ -116,7 +115,6 @@ func TestRouterEventEnvelopeRoundTripsAndDefaultsLegacyFields(t *testing.T) {
 		"node_id":           [2]string{ev.NodeID, loaded.NodeID},
 		"execution_segment": [2]string{ev.ExecutionSegment, loaded.ExecutionSegment},
 		"agent":             [2]string{ev.Agent, loaded.Agent},
-		"harness":           [2]string{ev.Harness, loaded.Harness},
 		"model":             [2]string{ev.Model, loaded.Model},
 		"trigger":           [2]string{ev.Trigger, loaded.Trigger},
 		"purpose":           [2]string{ev.Purpose, loaded.Purpose},

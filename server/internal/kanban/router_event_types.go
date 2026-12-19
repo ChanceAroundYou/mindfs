@@ -106,7 +106,6 @@ type RouterEvent struct {
 	NodeID           string
 	ExecutionSegment string
 	Agent            string
-	Harness          string
 	Model            string
 	Trigger          string
 	Purpose          string

@@ -30,7 +30,6 @@ type RouterExecutionSegment struct {
 	ID      string   `json:"id"`
 	NodeID  string   `json:"node_id"`
 	Agent   string   `json:"agent,omitempty"`
-	Harness string   `json:"harness,omitempty"`
 	Model   string   `json:"model,omitempty"`
 	Status  string   `json:"status"`
 	TurnIDs []string `json:"turn_ids"`
@@ -42,7 +41,6 @@ type RouterAgentTurn struct {
 	ParentEventID    string   `json:"parent_event_id,omitempty"`
 	ExecutionSegment string   `json:"execution_segment"`
 	Agent            string   `json:"agent,omitempty"`
-	Harness          string   `json:"harness,omitempty"`
 	Model            string   `json:"model,omitempty"`
 	Status           string   `json:"status"`
 	EventIDs         []string `json:"event_ids"`
@@ -91,7 +89,7 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		if segmentID != "" {
 			segment := segments[segmentID]
 			if segment == nil {
-				segment = &RouterExecutionSegment{ID: segmentID, NodeID: ev.NodeID, Agent: ev.Agent, Harness: ev.Harness, Model: ev.Model}
+				segment = &RouterExecutionSegment{ID: segmentID, NodeID: ev.NodeID, Agent: ev.Agent, Model: ev.Model}
 				segments[segmentID] = segment
 			}
 			if ev.Status == RouterEventFailed {
@@ -131,7 +129,7 @@ func ProjectRouterRun(events []RouterEvent) (RouterRunProjection, error) {
 		}
 		turn := turns[ev.TurnID]
 		if turn == nil {
-			turn = &RouterAgentTurn{ID: ev.TurnID, ParentEventID: ev.ParentEventID, ExecutionSegment: segmentID, Agent: ev.Agent, Harness: ev.Harness, Model: ev.Model}
+			turn = &RouterAgentTurn{ID: ev.TurnID, ParentEventID: ev.ParentEventID, ExecutionSegment: segmentID, Agent: ev.Agent, Model: ev.Model}
 			turns[ev.TurnID] = turn
 		}
 		turn.EventIDs = append(turn.EventIDs, ev.ID)
