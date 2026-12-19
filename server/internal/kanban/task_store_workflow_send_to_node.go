@@ -97,8 +97,8 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 
 	var n NodeRun
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, run_id, node_id, status, session_key FROM workflow_node_runs WHERE id=?`,
-		nodeRunID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.SessionKey); err != nil {
+		`SELECT id, run_id, node_id, status, session_key, binding_version FROM workflow_node_runs WHERE id=?`,
+		nodeRunID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.Status, &n.SessionKey, &n.BindingVersion); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, fmt.Errorf("%w: node run %s not found", ErrCommentTargetNotActive, nodeRunID)
 		}
@@ -133,7 +133,7 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 
 	if _, _, err := s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{
 		RootID: rootID, TaskID: taskID, RunflowID: runID, TargetKind: MessageTargetNode, NodeID: n.NodeID,
-		TargetSessionKey: targetSessionKey, Body: body, IdempotencyKey: "node:" + activityID,
+		TargetSessionKey: targetSessionKey, BindingVersion: n.BindingVersion, Body: body, IdempotencyKey: "node:" + activityID,
 	}); err != nil {
 		return ContinueRequest{}, err
 	}

@@ -260,6 +260,9 @@ func (s *TaskStore) migrateSchema() error {
 	if err := s.dropWorkflowNodeRunHarness(); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN binding_version INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+		return err
+	}
 	// G-WSZ: Add unknown_reason column to workflow_node_runs for narrowed unknown semantics
 	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN unknown_reason TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err

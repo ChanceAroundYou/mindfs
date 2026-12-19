@@ -386,9 +386,36 @@ func TestNodeQueueRebindOnlyOriginalSession(t *testing.T) {
 		key  string
 		want int64
 	}{{"new", 0}, {"old", 1}} {
-		n, err := store.RebindNeedsUserComments(ctx, run.TaskID, run.ID, nr.NodeID, "next", tc.key)
+		n, err := store.RebindNeedsUserComments(ctx, run.TaskID, run.ID, nr.NodeID, nr.ID, tc.key)
 		if err != nil || n != tc.want {
 			t.Fatalf("session %s rebound %d want %d err=%v", tc.key, n, tc.want, err)
 		}
+	}
+}
+
+func TestNodeQueueRebindRejectsOldGeneration(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-aba", "run-aba", agentGraph("worker"))
+	nr := startWorkflowAgentNode(t, store, run.ID, "worker", "old")
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "aba", TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "continue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, act.ID, ContinueRequestNeedsUser, nr.ID, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "timeout"); err != nil || !ok {
+		t.Fatalf("unknown %v %v", ok, err)
+	}
+	for _, key := range []string{"new", "old"} {
+		if err := store.RebindWorkflowNodeSession(ctx, latestAttemptRow(t, store, run.ID, "worker"), key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := store.RebindNeedsUserComments(ctx, run.TaskID, run.ID, nr.NodeID, nr.ID, "old"); err != nil || n != 0 {
+		t.Fatalf("old generation rebound %d %v", n, err)
 	}
 }

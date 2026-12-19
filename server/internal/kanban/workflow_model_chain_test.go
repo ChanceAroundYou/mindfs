@@ -238,6 +238,9 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 		Agent: resolved.Agent, Model: resolved.Model,
 		CapabilityBasis: basis,
 	}
+	if _, won, err := store.ClaimWorkflowNodeRun(ctx, original); err != nil || !won {
+		t.Fatalf("seed original: %v %v", won, err)
+	}
 	// Simulate set_node_model writing a Claude alias onto a Codex-frozen node.
 	setGraphNodeParam(&run.Graph, "execute", "model", "haiku")
 

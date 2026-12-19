@@ -274,6 +274,7 @@ type NodeRun struct {
 	// 出现在本次改动之前创建的老行，按旧的「直接执行节点 profile」语义处理。
 	CapabilityBasis string `json:"capability_basis,omitempty"`
 	SessionKey      string `json:"session_key,omitempty"`
+	BindingVersion  int64  `json:"binding_version,omitempty"`
 	// WorktreeID/Path/Branch 是该 NodeRun 的 workspace 归属（D16）。三者都空 =
 	// 节点使用 Task 的共享主工作树/项目根，没有独立 worktree。
 	WorktreeID     string         `json:"worktree_id,omitempty"`

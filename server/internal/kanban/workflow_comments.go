@@ -183,7 +183,7 @@ func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecu
 		return sender.SendWorkflowComment(ctx, exec, r.Body)
 	}
 	q := s.MessageQueue()
-	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.NodeRun.RunID, NodeID: exec.Node.ID, SessionKey: exec.NodeRun.SessionKey}
+	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.NodeRun.RunID, NodeID: exec.Node.ID, SessionKey: exec.NodeRun.SessionKey, BindingVersion: exec.NodeRun.BindingVersion}
 	head, err := q.NextPending(ctx, target)
 	if err != nil {
 		return err

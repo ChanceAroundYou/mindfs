@@ -101,6 +101,7 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, claimed, "startup_ambiguous_side_effect"); err != nil {
 		t.Fatalf("mark unknown: %v", err)
 	}
+	claimed = latestAttemptRow(t, store, run.ID, original.NodeID)
 	// 旧的一次重试已经跑完（cancelled）：再拿同一个 original 重试会收敛到那行，
 	// 既不会再起回合，也不该补一条 node_retried。
 	if _, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, claimed); err != nil {

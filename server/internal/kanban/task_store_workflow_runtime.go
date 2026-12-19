@@ -306,7 +306,11 @@ func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Contex
 	} else {
 		next.Input[workflowNodeSessionModeKey] = RouterSessionModeNew
 	}
-	return s.ClaimWorkflowNodeRun(ctx, next)
+	next.BindingVersion = original.BindingVersion
+	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
+		next.BindingVersion++
+	}
+	return s.claimWorkflowNodeRun(ctx, next, &original)
 }
 
 // CreateAnsweredWorkflowNodeRun 是「带着用户答复重跑」的尝试行：在重试行基础上
@@ -359,7 +363,11 @@ func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Con
 	} else {
 		next.Input[workflowNodeSessionModeKey] = RouterSessionModeNew
 	}
-	return s.ClaimWorkflowNodeRun(ctx, next)
+	next.BindingVersion = original.BindingVersion
+	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
+		next.BindingVersion++
+	}
+	return s.claimWorkflowNodeRun(ctx, next, &original)
 }
 
 func cloneWorkflowOutput(in map[string]any) map[string]any {

@@ -31,8 +31,11 @@ WHERE task_id = ? AND status = ? AND node_run_id IN (
   SELECT 1 FROM message_queue q
   WHERE q.task_id=continue_requests.task_id AND q.target_kind=?
     AND q.idempotency_key='node:'||continue_requests.comment_id
-    AND (q.runflow_id<>? OR q.node_id<>? OR q.target_session_key<>?)
-)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey)
+    AND (q.runflow_id<>? OR q.node_id<>? OR q.target_session_key<>? OR NOT EXISTS (
+      SELECT 1 FROM workflow_node_runs n WHERE n.id=? AND n.run_id=q.runflow_id
+        AND n.node_id=q.node_id AND n.session_key=q.target_session_key AND n.binding_version=q.binding_version
+    ))
+)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey, nodeRunID)
 	if err != nil {
 		return 0, err
 	}

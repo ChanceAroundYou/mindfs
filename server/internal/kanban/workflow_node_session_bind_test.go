@@ -122,6 +122,22 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 	if latestAttemptRow(t, store, run.ID, "execute").SessionKey != "current" {
 		t.Fatal("current session changed")
 	}
+	current := latestAttemptRow(t, store, run.ID, "execute")
+	if err := store.RebindWorkflowNodeSession(ctx, current, "original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RebindWorkflowNodeSession(ctx, nr, "stale"); err == nil {
+		t.Fatal("stale snapshot accepted after A-B-A rebind")
+	}
+	if _, won, err := store.CreateRetryWorkflowNodeRunWithSession(ctx, run, nr, nr.SessionKey); err == nil || won {
+		t.Fatal("stale binding created a retry")
+	}
+	fresh := latestAttemptRow(t, store, run.ID, "execute")
+	next, won, err := store.CreateRetryWorkflowNodeRunWithSession(ctx, run, fresh, fresh.SessionKey)
+	if err != nil || !won || next.BindingVersion != nr.BindingVersion+2 {
+		t.Fatalf("retry version=%d won=%v err=%v", next.BindingVersion, won, err)
+	}
+
 }
 
 func TestFinishNodeRejectsStaleSession(t *testing.T) {
