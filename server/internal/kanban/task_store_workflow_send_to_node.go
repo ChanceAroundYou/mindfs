@@ -44,10 +44,10 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 	}
 	defer tx.Rollback()
 
-	var body, author, taskStatus string
+	var body, author, taskStatus, rootID string
 	if err := tx.QueryRowContext(ctx,
-		`SELECT a.body, a.author, t.status FROM task_activities a JOIN tasks t ON t.id=a.task_id
-		 WHERE a.task_id=? AND a.id=?`, taskID, activityID).Scan(&body, &author, &taskStatus); err != nil {
+		`SELECT a.body, a.author, t.status, t.root_id FROM task_activities a JOIN tasks t ON t.id=a.task_id
+		 WHERE a.task_id=? AND a.id=?`, taskID, activityID).Scan(&body, &author, &taskStatus, &rootID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, ErrActivityNotFound
 		}
@@ -131,6 +131,12 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 		targetSessionKey = requestedSessionKey
 	}
 
+	if _, _, err := s.MessageQueueTx(tx).Enqueue(ctx, QueuedMessage{
+		RootID: rootID, TaskID: taskID, RunflowID: runID, TargetKind: MessageTargetNode, NodeID: n.NodeID,
+		TargetSessionKey: targetSessionKey, Body: body, IdempotencyKey: "node:" + activityID,
+	}); err != nil {
+		return ContinueRequest{}, err
+	}
 	b := workflowCommentBinding{RunID: runID, NodeRunID: n.ID, SessionKey: targetSessionKey, Status: ContinueRequestQueued}
 	if err := s.updateCommentBindingTx(ctx, tx, taskID, activityID, b, now); err != nil {
 		return ContinueRequest{}, err

@@ -48,8 +48,7 @@ func (s *ActivityService) applyRouteSendToNode(
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
 	}
-	// 会话在跑就直接推进去；推不进去保持 queued，节点收尾按 FIFO 投。
-	s.trySteerComment(ctx, task, act.ID, body, req)
+	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
 	s.broadcastUpdated(&created, map[string]any{"node_run_id": req.NodeRunID, "session_key": req.SessionKey})
 	return nil
 }

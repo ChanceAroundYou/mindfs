@@ -86,6 +86,11 @@ func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commen
 			return err
 		}
 	}
+	if status == ContinueRequestConsumed {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND target_kind=? AND idempotency_key=? AND target_session_key=?`, taskID, MessageTargetNode, "node:"+commentID, sessionKey); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -143,6 +148,9 @@ func (s *TaskStore) WithdrawWorkflowComment(ctx context.Context, taskID, comment
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE outbox_items SET status=?, updated_at=? WHERE task_id=? AND id=?`,
 		ContinueRequestWithdrawn, now, taskID, "ob-"+commentID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND target_kind=? AND idempotency_key=?`, taskID, MessageTargetNode, "node:"+commentID); err != nil {
 		return err
 	}
 	return tx.Commit()

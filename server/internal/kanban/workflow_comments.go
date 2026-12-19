@@ -2,6 +2,8 @@ package kanban
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -156,7 +158,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 			NodeRun:         delivery,
 			Prompt:          r.Body,
 		}
-		sendErr := sender.SendWorkflowComment(ctx, exec, r.Body)
+		sendErr := store.sendBoundComment(ctx, exec, r, sender)
 		release()
 		if sendErr != nil {
 			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr, deliveryUncertain)
@@ -166,6 +168,29 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		}
 	}
 	return nil
+}
+
+// Existing comments predate message_queue. Only use their legacy body when no
+// durable message exists; a mismatched binding must never fall back to sending.
+func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecution, r workflowCommentRow, sender WorkflowCommentSender) error {
+	q := s.MessageQueue()
+	msg, err := q.findByIdempotencyKey(ctx, exec.Task.ID, "node:"+r.CommentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sender.SendWorkflowComment(ctx, exec, r.Body)
+	}
+	if err != nil {
+		return err
+	}
+	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.NodeRun.RunID, NodeID: exec.Node.ID, SessionKey: exec.NodeRun.SessionKey}
+	head, err := q.NextPending(ctx, target)
+	if err != nil {
+		return err
+	}
+	if head == nil || head.ID != msg.ID || head.RootID != exec.RootID {
+		return ErrCommentBindingConflict
+	}
+	exec.DeliveryID = head.ID
+	return sender.SendWorkflowComment(ctx, exec, head.Body)
 }
 
 // workflowCommentDeliveryWorkspace 选一个真实可用的 cwd 来续聊。

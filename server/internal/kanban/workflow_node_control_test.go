@@ -96,7 +96,7 @@ func taskLatestRun(t *testing.T, store *TaskStore, taskID string) *WorkflowRun {
 
 func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-send", "run-send", agentGraph("node-1"))
+	store, svc, run, _ := newWorkflowCommentFixture(t, "task-send", "run-send", agentGraph("node-1"))
 	if err := store.UpdateTaskStatus(ctx, "task-send", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
@@ -132,6 +132,26 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	if body != "先把测试跑完再提交" || author != "router" {
 		t.Fatalf("queued body/author = %q/%q", body, author)
 	}
+	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionKey != req.SessionKey || msgs[0].RunflowID != run.ID || msgs[0].Body != body {
+		t.Fatalf("pending=%+v err=%v", msgs, err)
+	}
+	sender := &recordingCommentSender{}
+	svc.SetWorkflowCommentSender(sender)
+	nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, "node-1", "", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nr, NodeRunSuccess); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.execs) != 1 || sender.execs[0].DeliveryID != msgs[0].ID {
+		t.Fatalf("missing stable delivery: %d", len(sender.execs))
+	}
+	if left, err := store.MessageQueue().ListPending(ctx, run.TaskID); err != nil || len(left) != 0 {
+		t.Fatalf("remaining=%v err=%v", left, err)
+	}
+
 }
 
 func TestSendToNodeCanUseASelectedHistoricalSession(t *testing.T) {
