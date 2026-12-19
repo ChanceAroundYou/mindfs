@@ -192,8 +192,8 @@ func TestCoreCommandsEndToEnd(t *testing.T) {
 	if !strings.Contains(stdout.String(), "pc-wsl") {
 		t.Fatalf("node list stdout=%q", stdout.String())
 	}
-	if gotTTY != "1" {
-		t.Fatalf("TTY header = %q, want 1", gotTTY)
+	if gotTTY != "" {
+		t.Fatalf("unexpected TTY header = %q", gotTTY)
 	}
 
 	stdout.Reset()

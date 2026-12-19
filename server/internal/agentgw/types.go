@@ -10,11 +10,11 @@ import "net/http"
 type CallerRole string
 
 const (
-	RoleChat        CallerRole = "chat"
-	RoleWorker      CallerRole = "worker"
-	RoleSchedule    CallerRole = "schedule"
-	RoleHeadless    CallerRole = "headless"
-	RoleOperatorTTY CallerRole = "operator_tty"
+	RoleChat     CallerRole = "chat"
+	RoleWorker   CallerRole = "worker"
+	RoleSchedule CallerRole = "schedule"
+	RoleLocalCLI CallerRole = "local_cli"
+	RoleOperator CallerRole = "operator"
 )
 
 // Anti-loop hop accounting for cross-node agent conversations (CUSTOM(M2)).

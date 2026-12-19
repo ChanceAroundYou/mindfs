@@ -104,11 +104,11 @@ func TestLocalAgentGatewayHeadlessRole(t *testing.T) {
 		return got
 	}
 
-	if got := get(false); got.Role != agentgw.RoleHeadless || got.NodeName != "home" {
+	if got := get(false); got.Role != agentgw.RoleLocalCLI || got.NodeName != "home" {
 		t.Fatalf("headless identity = %+v", got)
 	}
-	if got := get(true); got.Role != agentgw.RoleOperatorTTY {
-		t.Fatalf("operator tty identity = %+v", got)
+	if got := get(true); got.Role != agentgw.RoleLocalCLI {
+		t.Fatalf("TTY must not elevate identity: %+v", got)
 	}
 }
 

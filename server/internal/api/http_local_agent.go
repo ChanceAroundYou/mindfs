@@ -153,9 +153,7 @@ func (h *HTTPHandler) forwardLocalAgentRoots(w http.ResponseWriter, r *http.Requ
 // identity. The rotating local CLI token was removed (G-ZK batch 6): the
 // guard (loopback + host allowlist + write headers) is the boundary, and a
 // stale on-disk token could no longer lock the CLI out after a binary swap.
-// An absent caller token is a headless session (operator_tty when
-// X-MindFS-CLI-TTY is 1); a present but unknown token is an expired token,
-// which the caller must re-issue.
+// Terminal properties are not credentials. Unknown tokens never fall back to local access.
 func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (agentgw.CallerIdentity, bool) {
 	write := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete
 	if !h.localGuard(w, r, write) {
@@ -164,11 +162,7 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 
 	rawToken := strings.TrimSpace(r.Header.Get(callerTokenHeaderName))
 	if rawToken == "" {
-		role := agentgw.RoleHeadless
-		if strings.TrimSpace(r.Header.Get("X-MindFS-CLI-TTY")) == "1" {
-			role = agentgw.RoleOperatorTTY
-		}
-		return agentgw.CallerIdentity{NodeName: h.NodeName, Role: role}, true
+		return agentgw.CallerIdentity{NodeName: h.NodeName, Role: agentgw.RoleLocalCLI}, true
 	}
 	if h.CallerRegistry == nil {
 		respondError(w, http.StatusUnauthorized, errors.New("caller_token_expired"))

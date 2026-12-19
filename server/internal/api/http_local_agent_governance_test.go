@@ -85,7 +85,7 @@ func newGovernanceFixture(t *testing.T) *governanceFixture {
 		handler: h, router: r, svc: svc, root: root, taskID: detail.Task.ID,
 		workerTok: reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, SessionKey: "sess-w", TaskID: detail.Task.ID, Role: agentgw.RoleWorker}),
 		chatTok:   reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, SessionKey: "sess-c", Role: agentgw.RoleChat}),
-		headless:  reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, Role: agentgw.RoleHeadless}),
+		headless:  reg.Issue(agentgw.CallerIdentity{UserID: "u1", NodeName: "home", RootID: root.ID, Role: agentgw.RoleLocalCLI}),
 		approvals: approvals,
 	}
 }
@@ -159,7 +159,7 @@ func TestGatewayHeadlessL3FailsClosed(t *testing.T) {
 		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
 	body := decodeGovernanceBody(t, rec)
-	if body["action_status"] != "fail_closed" || body["code"] != "headless_l3_denied" {
+	if body["action_status"] != "fail_closed" || body["code"] != "operator_identity_required" {
 		t.Fatalf("fail-closed body = %v", body)
 	}
 }

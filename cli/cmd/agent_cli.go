@@ -25,7 +25,6 @@ import (
 const (
 	localCLIHeaderName    = "X-MindFS-Local-CLI-Token"
 	callerTokenHeaderName = "X-MindFS-Caller-Token"
-	cliTTYHeaderName      = "X-MindFS-CLI-TTY"
 	cliDefaultAddr        = "127.0.0.1:7331"
 )
 
@@ -60,7 +59,6 @@ type agentCLIClient struct {
 	node        string
 	root        string
 	user        string
-	tty         bool
 	wantsJSON   bool
 	directAddr  bool
 	confirm     bool
@@ -179,7 +177,6 @@ func newAgentCLIClient(addrOverride, localToken, callerToken string, tty bool, g
 		node:        strings.TrimSpace(globals.node),
 		root:        strings.TrimSpace(globals.root),
 		user:        strings.TrimSpace(globals.user),
-		tty:         tty,
 		wantsJSON:   wantsJSON,
 		directAddr:  directAddr,
 		confirm:     globals.confirm,
@@ -272,9 +269,6 @@ func (c *agentCLIClient) Do(ctx context.Context, method, path string, body any, 
 	}
 	if method != http.MethodGet {
 		req.Header.Set("X-MindFS-Local", "1")
-	}
-	if c.tty && !c.directAddr {
-		req.Header.Set(cliTTYHeaderName, "1")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
