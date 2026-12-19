@@ -67,6 +67,7 @@ groups:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
       - docs/analysis/edge-node-offline-investigation-20261215.md
+      - docs/analysis/2026-12-19-kanban-router-lifecycle-audit.md
     tests:
       - web/tests/naming-convention.test.mjs
       - web/tests/release-notes-contract.test.mjs
