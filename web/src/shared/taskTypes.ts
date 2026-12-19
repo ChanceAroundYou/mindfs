@@ -22,6 +22,7 @@ export type PendingAskPayload = {
     header?: string;
     options?: Array<{ label?: string; description?: string }>;
   }>;
+  action_summary?: string;
   action_target?: Record<string, unknown>;
   action_payload?: Record<string, unknown>;
   action_precondition?: Record<string, unknown>;

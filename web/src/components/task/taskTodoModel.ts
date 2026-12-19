@@ -45,7 +45,7 @@ export type TaskTodoEntry = {
 
 type TodoTask = Pick<
   KanbanTask,
-  "pending_approval" | "router_ask" | "router_alert" | "latest_attention" | "aux_flags"
+  "pending_asks" | "pending_approval" | "router_ask" | "router_alert" | "latest_attention" | "aux_flags"
 >;
 
 /** 按稳定 ID 去重，保留首次出现（顺序即固定优先级）。 */
@@ -149,5 +149,18 @@ export function taskTodoEntries(task: TodoTask | null | undefined): TaskTodoEntr
 
   const deduped = dedupeTaskTodoEntries(raw);
   // 问号类入口去重：worker_ask 与 router_question 同时存在时只留第一个。
-  return keepFirstQuestionMark(deduped);
+  // 旧的问号只有来源级身份；持久待办必须按独立 ID 展示和清除。
+  const legacy = keepFirstQuestionMark(deduped);
+  if (!task.pending_asks?.length) return legacy;
+  const pendingEntries: TaskTodoEntry[] = [];
+  for (const ask of task.pending_asks) {
+    if (!ask.id || ask.source === "node") continue;
+    const base = { id: `pending:${ask.id}`, attention: true, since: ask.created_at };
+    if (ask.kind === "approval") {
+      pendingEntries.push({ ...base, kind: "gate", key: "human_gate", nodeName: ask.action_summary });
+    } else if (ask.kind === "question") {
+      pendingEntries.push({ ...base, kind: "router_question", key: "router_ask", question: ask.questions?.[0]?.question });
+    }
+  }
+  return dedupeTaskTodoEntries([...pendingEntries, ...legacy]);
 }

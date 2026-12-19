@@ -106,3 +106,14 @@ test("重复刷新（字段顺序变化）不改变入口顺序", () => {
   const second = taskTodoEntries({ ...base }).map((entry) => entry.id);
   assert.deepEqual(first, second);
 });
+test("persisted pending asks retain independent identities across updates", () => {
+  const asks = [
+    { id: "a", source: "router", kind: "question", questions: [{ question: "first?" }] },
+    { id: "b", source: "router", kind: "question", questions: [{ question: "second?" }] },
+    { id: "c", source: "action_gate", kind: "approval", action_summary: "review" },
+  ];
+  const entries = taskTodoEntries({ pending_asks: [...asks, asks[1]] });
+  assert.deepEqual(entries.map(e => e.id), ["pending:a", "pending:b", "pending:c"]);
+  assert.equal(entries[2].nodeName, "review");
+  assert.deepEqual(taskTodoEntries({ pending_asks: asks.slice(1) }), entries.slice(1));
+});
