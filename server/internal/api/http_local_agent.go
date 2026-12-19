@@ -160,6 +160,19 @@ func (h *HTTPHandler) localAgentCaller(w http.ResponseWriter, r *http.Request) (
 		return agentgw.CallerIdentity{}, false
 	}
 
+	if values := r.Header.Values("Authorization"); len(values) > 0 {
+		name, password, valid := r.BasicAuth()
+		r.Header.Del("Authorization") // Never replay local credentials downstream.
+		if valid && len(values) == 1 && len(r.Header.Values(callerTokenHeaderName)) == 0 && h.AppContext != nil && h.AppContext.Auth != nil {
+			store := h.AppContext.Auth
+			user, err := store.Authenticate(name, password)
+			if err == nil && user.ID != "" && user.ID == store.PrimaryUserID() {
+				return agentgw.CallerIdentity{NodeName: h.NodeName, UserID: user.ID, Role: agentgw.RoleOperator}, true
+			}
+		}
+		respondError(w, http.StatusUnauthorized, errors.New("operator_authentication_failed"))
+		return agentgw.CallerIdentity{}, false
+	}
 	rawToken := strings.TrimSpace(r.Header.Get(callerTokenHeaderName))
 	if rawToken == "" {
 		return agentgw.CallerIdentity{NodeName: h.NodeName, Role: agentgw.RoleLocalCLI}, true

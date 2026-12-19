@@ -99,13 +99,13 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 		return i + 1, true
 	case "--confirm":
 		return i + 1, true
-	case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
+	case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
 		if i+1 < len(args) {
 			return i + 2, true
 		}
 		return i, false
 	}
-	for _, prefix := range []string{"--node=", "--root=", "--user=", "--caller-token=", "--addr=", "--reason="} {
+	for _, prefix := range []string{"--node=", "--root=", "--user=", "--operator-stdin=", "--caller-token=", "--addr=", "--reason="} {
 		if strings.HasPrefix(arg, prefix) {
 			return i + 1, true
 		}
@@ -131,7 +131,7 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 			g.jsonSet, g.jsonVal = true, false
 		case "--confirm":
 			g.confirm = true
-		case "--node", "--root", "--user", "--caller-token", "--addr", "--reason":
+		case "--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason":
 			if i+1 >= len(args) {
 				return g, nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value", arg)}
 			}
@@ -149,7 +149,7 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 }
 
 func splitLongFlagKV(arg string) (string, string, bool) {
-	for _, key := range []string{"--node", "--root", "--user", "--caller-token", "--addr", "--reason"} {
+	for _, key := range []string{"--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason"} {
 		if strings.HasPrefix(arg, key+"=") {
 			return key, arg[len(key)+1:], true
 		}
@@ -165,6 +165,8 @@ func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
 		g.root = val
 	case "--user":
 		g.user = val
+	case "--operator-stdin":
+		g.operator = val
 	case "--caller-token":
 		g.callerToken = val
 	case "--addr":
@@ -191,6 +193,11 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	client, err := newAgentCLIClient(addrOverride, localToken, callerToken, tty, globals)
 	if err != nil {
 		return agentCLIExitWithError(stderr, err), nil
+	}
+	if globals.operator != "" {
+		if err := client.readOperator(globals.operator, os.Stdin); err != nil {
+			return agentCLIExitWithError(stderr, err), nil
+		}
 	}
 	switch verb {
 	case "whoami":

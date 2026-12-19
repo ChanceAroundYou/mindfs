@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -270,4 +271,38 @@ func TestHandleCLICommandsPlumbsAgentVerbs(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestOperatorStdinOnlyLocal(t *testing.T) {
+	t.Setenv("MINDFS_CALLER_TOKEN", "")
+	secret := rand.Text()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, pass, ok := r.BasicAuth()
+		if !ok || name != "admin" || pass != secret {
+			t.Error("missing operator authentication")
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	for _, tty := range []bool{false, true} {
+		g, _, err := extractAgentCLIGlobals([]string{"--operator-stdin", "admin", "whoami"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := newAgentCLIClient(srv.URL, "", "", tty, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.readOperator(g.operator, strings.NewReader(secret+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Do(context.Background(), http.MethodGet, "/whoami", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []*agentCLIClient{{baseURL: "https://example.invalid"}, {baseURL: srv.URL, directAddr: true}, {baseURL: srv.URL, callerToken: rand.Text()}} {
+		if c.readOperator("admin", strings.NewReader(secret)) == nil {
+			t.Fatal("unsafe operator target accepted")
+		}
+	}
 }
