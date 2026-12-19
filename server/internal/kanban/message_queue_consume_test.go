@@ -24,7 +24,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 
 	// A delivery for binding version 2 / session-new must never see the old
 	// binding version, the old targeted session, or a pre-bind snapshot.
-	got, err := q.ListPendingForTarget(ctx, MessageTarget{
+	got, err := q.ListPendingForTarget(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-new", BindingVersion: 2,
 	})
@@ -35,7 +35,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 		t.Fatalf("v2/session-new pending = %v, want %v", mqBodies(got), want)
 	}
 
-	next := mustNextMQ(t, q, MessageTarget{
+	next := mustNextMQ(t, q, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-new", BindingVersion: 2,
 	})
@@ -45,7 +45,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 
 	// Session key is part of target isolation: a message addressed to the old
 	// session cannot be picked for the new session.
-	got, err = q.ListPendingForTarget(ctx, MessageTarget{
+	got, err = q.ListPendingForTarget(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-other", BindingVersion: 2,
 	})
@@ -57,7 +57,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 	}
 
 	// Old version and pre-bind version remain in their own snapshot.
-	got, err = q.ListPendingForTarget(ctx, MessageTarget{
+	got, err = q.ListPendingForTarget(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-old", BindingVersion: 1,
 	})
@@ -67,7 +67,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 	if want := []string{"old-v1"}; !mqSameStrings(mqBodies(got), want) {
 		t.Fatalf("v1 pending = %v, want %v", mqBodies(got), want)
 	}
-	got, err = q.ListPendingForTarget(ctx, MessageTarget{
+	got, err = q.ListPendingForTarget(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-any", BindingVersion: 0,
 	})
@@ -82,7 +82,7 @@ func TestMessageQueueBindingVersionIsolation(t *testing.T) {
 	}
 
 	// Stale confirmation cannot acknowledge a message under the new binding.
-	ok, err := q.ConfirmConsumed(ctx, oldV1.ID, MessageTarget{
+	ok, err := q.ConfirmConsumed(ctx, oldV1.ID, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-old", BindingVersion: 2,
 	})
@@ -101,7 +101,7 @@ func TestMessageQueueClearTargetOnUnbind(t *testing.T) {
 	mustEnqueueMQ(t, q, mqRouterMessage("task-1", "router-v1"))
 	mustEnqueueMQ(t, q, mqNodeMessage("task-2", "node-1", "other-task"))
 
-	removed, err := q.ClearTarget(ctx, "task-1", MessageTargetNode, "node-1")
+	removed, err := q.ClearTarget(ctx, mqTarget("task-1", MessageTargetNode, "node-1", ""))
 	if err != nil {
 		t.Fatalf("ClearTarget node: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestMessageQueueClearTargetOnUnbind(t *testing.T) {
 		t.Fatalf("task-1 pending after node clear = %v, want %v", mqBodies(pending), want)
 	}
 
-	removed, err = q.ClearTarget(ctx, "task-1", MessageTargetRouter, "")
+	removed, err = q.ClearTarget(ctx, mqTarget("task-1", MessageTargetRouter, "", ""))
 	if err != nil {
 		t.Fatalf("ClearTarget router: %v", err)
 	}
@@ -131,10 +131,10 @@ func TestMessageQueueClearTargetOnUnbind(t *testing.T) {
 		t.Fatalf("task-2 pending after task-1 clear = %v, want %v", mqBodies(otherTask), want)
 	}
 
-	if _, err := q.ClearTarget(ctx, "task-1", "bogus", ""); !errors.Is(err, ErrQueuedMessageInvalid) {
+	if _, err := q.ClearTarget(ctx, mqTarget("task-1", "bogus", "", "")); !errors.Is(err, ErrQueuedMessageInvalid) {
 		t.Fatalf("ClearTarget invalid kind error = %v, want ErrQueuedMessageInvalid", err)
 	}
-	if _, err := q.ClearTarget(ctx, "task-1", MessageTargetRouter, "node-1"); !errors.Is(err, ErrQueuedMessageInvalid) {
+	if _, err := q.ClearTarget(ctx, mqTarget("task-1", MessageTargetRouter, "node-1", "")); !errors.Is(err, ErrQueuedMessageInvalid) {
 		t.Fatalf("ClearTarget router with node error = %v, want ErrQueuedMessageInvalid", err)
 	}
 }
@@ -159,7 +159,7 @@ func TestMessageQueueClearStaleOnSessionSwitch(t *testing.T) {
 	router.BindingVersion = 1
 	mustEnqueueMQ(t, q, router)
 
-	removed, err := q.ClearStale(ctx, MessageTarget{
+	removed, err := q.ClearStale(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-new", BindingVersion: 2,
 	})
@@ -169,7 +169,7 @@ func TestMessageQueueClearStaleOnSessionSwitch(t *testing.T) {
 	if removed != 2 {
 		t.Fatalf("ClearStale removed = %d, want 2", removed)
 	}
-	pending, err := q.ListPendingForTarget(ctx, MessageTarget{
+	pending, err := q.ListPendingForTarget(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-new", BindingVersion: 2,
 	})
@@ -192,7 +192,7 @@ func TestMessageQueueClearStaleOnSessionSwitch(t *testing.T) {
 	}
 
 	// Clearing with an empty current session drops non-empty session targets.
-	removed, err = q.ClearStale(ctx, MessageTarget{
+	removed, err = q.ClearStale(ctx, MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "", BindingVersion: 2,
 	})
@@ -354,7 +354,7 @@ func TestMessageQueueTransactionIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginTx clear: %v", err)
 	}
-	removed, err := q.WithTx(tx).ClearTarget(ctx, "task-2", MessageTargetNode, "node-2")
+	removed, err := q.WithTx(tx).ClearTarget(ctx, mqTarget("task-2", MessageTargetNode, "node-2", ""))
 	if err != nil || removed != 2 {
 		t.Fatalf("tx ClearTarget = (%d, %v), want (2, nil)", removed, err)
 	}

@@ -56,7 +56,7 @@ const messageQueueColumns = `id, root_id, task_id, runflow_id, target_kind, node
 
 const messageQueueSelect = `SELECT ` + messageQueueColumns + ` FROM message_queue`
 
-const messageQueueTargetWhere = `task_id=? AND target_kind=? AND node_id=? ` +
+const messageQueueTargetWhere = `task_id=? AND target_kind=? AND runflow_id=? AND node_id=? ` +
 	`AND binding_version=? AND (target_session_key='' OR target_session_key=?)`
 
 const messageQueueOrder = ` ORDER BY seq ASC`
@@ -156,7 +156,7 @@ func (q *MessageQueueStore) NextPending(ctx context.Context, target MessageTarge
 		return nil, err
 	}
 	row := exec.QueryRowContext(ctx, messageQueueSelect+` WHERE `+messageQueueTargetWhere+messageQueueOrder+` LIMIT 1`,
-		target.TaskID, target.Kind, target.NodeID, target.BindingVersion, target.SessionKey)
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
 	msg, err := scanQueuedMessage(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -193,7 +193,7 @@ func (q *MessageQueueStore) ListPendingForTarget(ctx context.Context, target Mes
 		return nil, err
 	}
 	return collectQueuedMessages(ctx, exec, messageQueueSelect+` WHERE `+messageQueueTargetWhere+messageQueueOrder,
-		target.TaskID, target.Kind, target.NodeID, target.BindingVersion, target.SessionKey)
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
 }
 
 func collectQueuedMessages(ctx context.Context, exec messageQueueExecer, query string, args ...any) ([]QueuedMessage, error) {
@@ -235,7 +235,7 @@ func (q *MessageQueueStore) ConfirmConsumed(ctx context.Context, id string, targ
 	res, err := exec.ExecContext(ctx, `
 DELETE FROM message_queue
 WHERE id=? AND `+messageQueueTargetWhere,
-		id, target.TaskID, target.Kind, target.NodeID, target.BindingVersion, target.SessionKey)
+		id, target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
 	if err != nil {
 		return false, fmt.Errorf("message queue: confirm consumed: %w", err)
 	}
@@ -246,25 +246,21 @@ WHERE id=? AND `+messageQueueTargetWhere,
 	return affected == 1, nil
 }
 
-// ClearTarget 删除某个逻辑目标（任务 + 类型 + 节点）的全部待投递留言，用于
+// ClearTarget 删除某个逻辑目标（任务 + 类型 + 运行图 + 节点）的全部待投递留言，用于
 // 节点删除或显式解绑会话；不区分绑定版本与会话。
-func (q *MessageQueueStore) ClearTarget(ctx context.Context, taskID, targetKind, nodeID string) (int64, error) {
+func (q *MessageQueueStore) ClearTarget(ctx context.Context, target MessageTarget) (int64, error) {
 	exec, err := q.execer()
 	if err != nil {
 		return 0, err
 	}
-	target, err := normalizeMessageTarget(MessageTarget{
-		TaskID: taskID,
-		Kind:   targetKind,
-		NodeID: nodeID,
-	})
+	target, err = normalizeMessageTarget(target)
 	if err != nil {
 		return 0, err
 	}
 	res, err := exec.ExecContext(ctx, `
 DELETE FROM message_queue
-WHERE task_id=? AND target_kind=? AND node_id=?`,
-		target.TaskID, target.Kind, target.NodeID)
+WHERE task_id=? AND target_kind=? AND runflow_id=? AND node_id=?`,
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID)
 	if err != nil {
 		return 0, fmt.Errorf("message queue: clear target: %w", err)
 	}
@@ -289,9 +285,9 @@ func (q *MessageQueueStore) ClearStale(ctx context.Context, target MessageTarget
 	}
 	res, err := exec.ExecContext(ctx, `
 DELETE FROM message_queue
-WHERE task_id=? AND target_kind=? AND node_id=?
+WHERE task_id=? AND target_kind=? AND runflow_id=? AND node_id=?
   AND (binding_version<>? OR (target_session_key<>'' AND target_session_key<>?))`,
-		target.TaskID, target.Kind, target.NodeID, target.BindingVersion, target.SessionKey)
+		target.TaskID, target.Kind, target.RunflowID, target.NodeID, target.BindingVersion, target.SessionKey)
 	if err != nil {
 		return 0, fmt.Errorf("message queue: clear stale: %w", err)
 	}

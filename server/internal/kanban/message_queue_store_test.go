@@ -38,7 +38,6 @@ func mqRouterMessage(taskID, body string) QueuedMessage {
 	return QueuedMessage{
 		RootID:         "root-1",
 		TaskID:         taskID,
-		RunflowID:      "rf-1",
 		TargetKind:     MessageTargetRouter,
 		Body:           body,
 		IdempotencyKey: "idem:" + taskID + ":router:" + body,
@@ -47,7 +46,11 @@ func mqRouterMessage(taskID, body string) QueuedMessage {
 }
 
 func mqTarget(taskID, kind, nodeID, sessionKey string) MessageTarget {
-	return MessageTarget{
+	runID := ""
+	if kind == MessageTargetNode {
+		runID = "rf-1"
+	}
+	return MessageTarget{RunflowID: runID,
 		TaskID:         taskID,
 		Kind:           kind,
 		NodeID:         nodeID,
@@ -372,4 +375,42 @@ func mqSameStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestMessageQueueRunflowIsolation(t *testing.T) {
+	_, q := newMessageQueueTestStore(t)
+	ctx := t.Context()
+	m := mqNodeMessage("task", "shared", "old")
+	m.TargetSessionKey = "same-session"
+	old := mustEnqueueMQ(t, q, m)
+	m.RunflowID = "rf-2"
+	m.IdempotencyKey = "second"
+	m.Body = "new"
+	current := mustEnqueueMQ(t, q, m)
+	target := mqTarget("task", MessageTargetNode, "shared", "same-session")
+	target.RunflowID = "rf-2"
+	if got := mustNextMQ(t, q, target); got.ID != current.ID {
+		t.Errorf("next returned %s from %s", got.Body, got.RunflowID)
+	}
+	if got, err := q.ListPendingForTarget(ctx, target); err != nil || len(got) != 1 || got[0].ID != current.ID {
+		t.Errorf("list returned %d rows, err=%v", len(got), err)
+	}
+	if ok, err := q.ConfirmConsumed(ctx, old.ID, target); ok || err != nil {
+		t.Fatalf("confirmed old graph: %v %v", ok, err)
+	}
+	target.BindingVersion++
+	if n, err := q.ClearStale(ctx, target); n != 1 || err != nil {
+		t.Fatalf("stale cleared %d: %v", n, err)
+	}
+	m.IdempotencyKey = "third"
+	m.BindingVersion = target.BindingVersion
+	mustEnqueueMQ(t, q, m)
+	if n, err := q.ClearTarget(ctx, target); n != 1 || err != nil {
+		t.Fatalf("unbind cleared %d: %v", n, err)
+	}
+	target.RunflowID = "rf-1"
+	target.BindingVersion--
+	if got := mustNextMQ(t, q, target); got.ID != old.ID {
+		t.Fatal("lost old queue")
+	}
 }

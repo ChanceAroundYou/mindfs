@@ -14,7 +14,7 @@ func TestMessageQueueConfirmConsumedCAS(t *testing.T) {
 	msg.BindingVersion = 1
 	stored := mustEnqueueMQ(t, q, msg)
 
-	good := MessageTarget{
+	good := MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-1", BindingVersion: 1,
 	}
@@ -24,11 +24,11 @@ func TestMessageQueueConfirmConsumedCAS(t *testing.T) {
 		target MessageTarget
 	}{
 		{"unknown id", "qmsg_missing", good},
-		{"wrong task", stored.ID, MessageTarget{TaskID: "task-2", Kind: good.Kind, NodeID: good.NodeID, SessionKey: good.SessionKey, BindingVersion: good.BindingVersion}},
+		{"wrong task", stored.ID, MessageTarget{RunflowID: "rf-1", TaskID: "task-2", Kind: good.Kind, NodeID: good.NodeID, SessionKey: good.SessionKey, BindingVersion: good.BindingVersion}},
 		{"wrong kind", stored.ID, MessageTarget{TaskID: good.TaskID, Kind: MessageTargetRouter, NodeID: "", SessionKey: good.SessionKey, BindingVersion: good.BindingVersion}},
-		{"wrong node", stored.ID, MessageTarget{TaskID: good.TaskID, Kind: good.Kind, NodeID: "node-2", SessionKey: good.SessionKey, BindingVersion: good.BindingVersion}},
-		{"wrong session", stored.ID, MessageTarget{TaskID: good.TaskID, Kind: good.Kind, NodeID: good.NodeID, SessionKey: "session-2", BindingVersion: good.BindingVersion}},
-		{"wrong binding version", stored.ID, MessageTarget{TaskID: good.TaskID, Kind: good.Kind, NodeID: good.NodeID, SessionKey: good.SessionKey, BindingVersion: 2}},
+		{"wrong node", stored.ID, MessageTarget{RunflowID: "rf-1", TaskID: good.TaskID, Kind: good.Kind, NodeID: "node-2", SessionKey: good.SessionKey, BindingVersion: good.BindingVersion}},
+		{"wrong session", stored.ID, MessageTarget{RunflowID: "rf-1", TaskID: good.TaskID, Kind: good.Kind, NodeID: good.NodeID, SessionKey: "session-2", BindingVersion: good.BindingVersion}},
+		{"wrong binding version", stored.ID, MessageTarget{RunflowID: "rf-1", TaskID: good.TaskID, Kind: good.Kind, NodeID: good.NodeID, SessionKey: good.SessionKey, BindingVersion: 2}},
 	}
 	for _, tc := range badTargets {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,7 +74,7 @@ func TestMessageQueueConfirmConsumedEmptySessionMessage(t *testing.T) {
 	msg.BindingVersion = 3
 	stored := mustEnqueueMQ(t, q, msg)
 
-	target := MessageTarget{
+	target := MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-current", BindingVersion: 3,
 	}
@@ -90,7 +90,7 @@ func TestMessageQueueConfirmConsumedConcurrentCAS(t *testing.T) {
 	msg := mqNodeMessage("task-1", "node-1", "race")
 	msg.BindingVersion = 1
 	stored := mustEnqueueMQ(t, q, msg)
-	target := MessageTarget{
+	target := MessageTarget{RunflowID: "rf-1",
 		TaskID: "task-1", Kind: MessageTargetNode, NodeID: "node-1",
 		SessionKey: "session-1", BindingVersion: 1,
 	}

@@ -38,10 +38,11 @@ var (
 	ErrQueuedMessageConflict = errors.New("queued message idempotency conflict")
 )
 
-// MessageTarget 标识「按目标 FIFO」消费时的当前目标快照。TaskID/Kind/NodeID
+// MessageTarget 标识「按目标 FIFO」消费时的当前目标快照。TaskID/Kind/RunflowID/NodeID
 // 决定逻辑队列；SessionKey 与 BindingVersion 是当前绑定事实，用于隔离已
 // 解绑、已切换或旧版本绑定的留言，避免投递给新会话。
 type MessageTarget struct {
+	RunflowID      string
 	TaskID         string
 	Kind           string
 	NodeID         string
@@ -68,20 +69,26 @@ CREATE TABLE IF NOT EXISTS message_queue (
   UNIQUE (task_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS idx_message_queue_target_fifo
-  ON message_queue(task_id, target_kind, node_id, binding_version, seq);
+  ON message_queue(task_id, target_kind, runflow_id, node_id, binding_version, seq);
 `
 
 func messageQueueInvalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrQueuedMessageInvalid, fmt.Sprintf(format, args...))
 }
 
-func validateMessageQueueKind(kind, nodeID string) error {
+func validateMessageQueueKind(kind, runflowID, nodeID string) error {
 	switch kind {
 	case MessageTargetRouter:
+		if runflowID != "" {
+			return messageQueueInvalid("router target must not specify runflow id")
+		}
 		if nodeID != "" {
 			return messageQueueInvalid("router target must not have node id")
 		}
 	case MessageTargetNode:
+		if runflowID == "" {
+			return messageQueueInvalid("node target requires runflow id")
+		}
 		if nodeID == "" {
 			return messageQueueInvalid("node target requires node id")
 		}
@@ -119,11 +126,12 @@ func validateQueuedMessage(msg QueuedMessage) error {
 	if msg.BindingVersion < 0 {
 		return messageQueueInvalid("binding version must not be negative")
 	}
-	return validateMessageQueueKind(msg.TargetKind, msg.NodeID)
+	return validateMessageQueueKind(msg.TargetKind, msg.RunflowID, msg.NodeID)
 }
 
 func normalizeMessageTarget(target MessageTarget) (MessageTarget, error) {
 	target.TaskID = strings.TrimSpace(target.TaskID)
+	target.RunflowID = strings.TrimSpace(target.RunflowID)
 	target.Kind = strings.TrimSpace(target.Kind)
 	target.NodeID = strings.TrimSpace(target.NodeID)
 	target.SessionKey = strings.TrimSpace(target.SessionKey)
@@ -133,7 +141,7 @@ func normalizeMessageTarget(target MessageTarget) (MessageTarget, error) {
 	if target.BindingVersion < 0 {
 		return MessageTarget{}, messageQueueInvalid("binding version must not be negative")
 	}
-	if err := validateMessageQueueKind(target.Kind, target.NodeID); err != nil {
+	if err := validateMessageQueueKind(target.Kind, target.RunflowID, target.NodeID); err != nil {
 		return MessageTarget{}, err
 	}
 	return target, nil
