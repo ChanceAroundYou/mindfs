@@ -135,7 +135,8 @@ func TestLocalAgentGatewayBlockedOverRelay(t *testing.T) {
 	}
 }
 
-func TestGatewayVerifiedOperator(t *testing.T) {
+func gatewayOperatorStore(t *testing.T) (*auth.Store, string) {
+	t.Helper()
 	dir := t.TempDir()
 	password := rand.Text()
 	if err := os.WriteFile(filepath.Join(dir, "login.json"), []byte(`{"password":"`+password+`"}`), 0600); err != nil {
@@ -145,6 +146,10 @@ func TestGatewayVerifiedOperator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return store, password
+}
+func TestGatewayVerifiedOperator(t *testing.T) {
+	store, password := gatewayOperatorStore(t)
 	reg := agentgw.NewCallerRegistry()
 	h := newAgentGatewayTestHandler(reg)
 	h.AppContext = &AppContext{Auth: store}

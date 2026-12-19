@@ -279,3 +279,44 @@ func TestGatewayReadAllowedForEveryRole(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayOperatorProtectedRoutes(t *testing.T) {
+	f := newGovernanceFixture(t)
+	store, password := gatewayOperatorStore(t)
+	f.handler.AppContext.Auth = store
+	ctx := context.Background()
+	db, err := kanban.NewTaskStore(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run := &kanban.WorkflowRun{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}}}}
+	if err := db.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.AdvanceWorkflowRun(ctx, db, f.taskID); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"human-gate", "archive"} {
+		body := `{"root_id":"` + f.root.ID + `","node_id":"gate","decision":"approve","archived":false}`
+		for _, verified := range []bool{false, true} {
+			req := httptest.NewRequest(http.MethodPost, "/local/api/agent/tasks/"+f.taskID+"/"+action+"?root="+url.QueryEscape(f.root.ID), strings.NewReader(body))
+			req.RemoteAddr = "127.0.0.1:50000"
+			req.Host = "127.0.0.1:7433"
+			req.Header.Set(localHeaderName, localHeaderValue)
+			req.Header.Set("Content-Type", "application/json")
+			want := http.StatusForbidden
+			if verified {
+				req.SetBasicAuth("admin", password)
+				want = http.StatusOK
+			} else {
+				req.Header.Set("X-MindFS-CLI-TTY", "1")
+			}
+			rec := httptest.NewRecorder()
+			f.router.ServeHTTP(rec, req)
+			if rec.Code != want {
+				t.Fatalf("%s verified=%t status=%d want=%d response=%s", action, verified, rec.Code, want, rec.Body.String())
+			}
+		}
+	}
+}
