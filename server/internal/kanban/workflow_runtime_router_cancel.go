@@ -249,7 +249,7 @@ func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, task
 		return cerr
 	}
 	if changed {
-		s.WakeWorkflowRun(ctx, rootID, task.ID, "router_restore_node")
+		s.WakeWorkflowRun(ctx, rootID, task.ID, "router_resume_node")
 	}
 	return nil
 }

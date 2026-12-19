@@ -367,6 +367,7 @@ type RouterAction struct {
 	// SessionMode 只对 run_workflow 有意义：new（默认）= 这一轮开一段新会话，
 	// continue = 接续任务最近实际在用的那条会话。由 Router 跨工作流决定。
 	SessionMode string `json:"session_mode,omitempty"`
+	Reopen      bool   `json:"reopen,omitempty"`
 	FinishMode  string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
 	// MaintenanceAction / SessionKey / Confirm 只对 session_maintenance 有意义。
 	MaintenanceAction string `json:"maintenance_action,omitempty"`

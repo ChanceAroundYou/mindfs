@@ -41,8 +41,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !strings.Contains(failed.Summary, "502") {
 		t.Fatalf("failed card summary = %q, want the last output excerpt", failed.Summary)
 	}
-	if !hasBriefNodeAction(failed, "retry_node") || !hasBriefNodeAction(failed, "set_node_model") {
-		t.Fatalf("failed card actions = %v, want retry_node + set_node_model", failed.Actions)
+	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "set_node_model") {
+		t.Fatalf("failed card actions = %v, want resume_node + set_node_model", failed.Actions)
 	}
 	if pending.NodeID != "verify" || pending.Status != NodeRunPending || pending.Attempt != 0 {
 		t.Fatalf("pending card = %+v", pending)
@@ -50,7 +50,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !hasBriefNodeAction(pending, "skip_node") || !hasBriefNodeAction(pending, "set_node_model") {
 		t.Fatalf("pending card actions = %v, want skip_node + set_node_model", pending.Actions)
 	}
-	if hasBriefNodeAction(pending, "retry_node") {
+	if hasBriefNodeAction(pending, "resume_node") {
 		t.Fatalf("pending card must not offer retry: %v", pending.Actions)
 	}
 }

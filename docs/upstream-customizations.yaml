@@ -22783,8 +22783,8 @@ groups:
       - 'server/internal/kanban/router_supervision.go:type SupervisionObservation struct {'
 
       - 'server/internal/kanban/workflow_runtime.go:case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser, NodeRunCancelled:'
-      - 'server/internal/kanban/router_supervision_tools.go:description := "重试本轮 Run 里的一个失败节点'
-      - 'server/internal/kanban/router_prompt.md:router_retry_node(node_id, session_mode, session_key?, reason?)'
+      - 'server/internal/kanban/router_supervision_tools.go:description := "继续本轮节点。失败默认续用原会话'
+      - 'server/internal/kanban/router_prompt.md:router_resume_node(node_id, restore?, reopen?, session_mode?, session_key?, reason?)'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {'
       - 'server/internal/kanban/router_user_turn_supervision_test.go:func TestValidateSupervisionRetryAllowedRegardlessOfFailureKind(t *testing.T) {'
@@ -24603,8 +24603,8 @@ groups:
     anchors:
       - 'server/internal/kanban/task_store_workflow_runtime.go:restorableNodeRunStatuses  = []string{NodeRunCancelled, NodeRunUnknown}'
       - 'server/internal/kanban/router_types.go:RouterActionRestoreNode RouterActionKind = "restore_node"'
-      - 'server/internal/kanban/router_supervision.go:CancelledNodes    []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
-      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {'
+      - 'server/internal/kanban/router_supervision.go:CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`'
+      - 'server/internal/kanban/router_supervision_tools.go:func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {'
       - 'server/internal/kanban/workflow_recovery_recheck.go:func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {'
       - 'server/internal/kanban/router_tools.go:RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,'
 
@@ -24833,7 +24833,7 @@ groups:
       - 'server/internal/kanban/workflow_completion_rules.go:func completionItemsPassed('
       - 'server/internal/kanban/workflow_completion.go:CompletionItemStatus struct {'
       - 'server/internal/kanban/workflow_acceptance.go:AcceptanceSelfReport              AcceptanceEvidenceClass = "self_report"'
-      - 'server/internal/kanban/router_supervision.go:UnverifiedNodes []SupervisionNodeState `json:"unverified_nodes,omitempty"`'
+      - 'server/internal/kanban/router_supervision.go:UnverifiedNodes   []SupervisionNodeState `json:"unverified_nodes,omitempty"`'
       - 'server/internal/kanban/router_tools_node_status.go:obs.FailedNodes, obs.UnverifiedNodes}'
       - 'server/internal/kanban/workflow_node_status_set.go:ConfirmWorkflowNodeRunVerified'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) ConfirmWorkflowNodeRunVerified('

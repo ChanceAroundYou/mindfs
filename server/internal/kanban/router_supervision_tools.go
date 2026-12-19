@@ -25,8 +25,7 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 	// 各 handler 用 errNoSupervisionTurn 拒绝，而不是靠不暴露名字来实现。
 	obs := e.supervisionObservation()
 	return []RouterToolSpec{
-		e.retryNodeTool(obs),
-		e.restoreNodeTool(obs),
+		e.resumeNodeTool(obs),
 		e.setNodeStatusTool(obs),
 		e.reconcileNodeStateTool(obs),
 		e.cancelNodeTool(obs),
@@ -52,27 +51,31 @@ func errNoSupervisionTurn(name string) error {
 	return fmt.Errorf("%s needs a supervision observation: no workflow run or direct reply to supervise in this turn", name)
 }
 
-func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "重试本轮 Run 里的一个失败节点（attempt+1，沿用原节点的输入）。必须显式选择 session_mode。" +
+func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSpec {
+	description := "继续本轮节点。失败默认续用原会话；取消需 restore=true；成功需 reopen=true；正在执行时不重复启动。" +
 		"new 会开一个新会话；continue 会复用当前绑定会话，或复用 session_key 指定的同节点历史会话。" +
 		"continue 只允许目标会话已经停止生成且属于本节点；会话仍在回复时请先用 interrupt_node 并等待节点状态更新。" +
 		"若用户要求继续现有会话，只能选择 continue，也不能把 new 描述成沿用会话；新会话只会收到上一尝试的进度摘要。" +
 		"unknown 节点必须先读会话或使用 brief 中的 progress 证据，确认旧尝试不会重复执行后再重试。"
 	return RouterToolSpec{
-		Name:        "router_retry_node",
+		Name:        "router_resume_node",
 		Object:      RouterToolNode,
-		Action:      "retry_node",
+		Action:      "resume_node",
 		Description: description,
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
-			"node_id":      map[string]any{"type": "string", "minLength": 1, "description": "supervision.failed_nodes[].node_id 或 supervision.unknown_nodes[].node_id"},
-			"session_mode": map[string]any{"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue}, "description": "必须明确选择。new 开新会话，continue 续用绑定会话"},
+			"node_id":      map[string]any{"type": "string", "minLength": 1, "description": "当前运行图节点 ID"},
+			"restore":      map[string]any{"type": "boolean", "description": "显式恢复取消的节点"},
+			"reopen":       map[string]any{"type": "boolean", "description": "显式重新打开已成功节点"},
+			"session_mode": map[string]any{"type": "string", "enum": []string{RouterSessionModeNew, RouterSessionModeContinue}, "description": "默认续用已有绑定。new 开新会话，continue 续用绑定会话"},
 			"session_key":  map[string]any{"type": "string", "description": "可选；session_mode=continue 时指定同一节点的历史会话"},
 			"reason":       map[string]any{"type": "string", "description": "可选；写进重试账本的原因"},
-		}, []string{"node_id", "session_mode"}),
+		}, []string{"node_id"}),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
 				NodeID      string `json:"node_id"`
+				Restore     bool   `json:"restore"`
+				Reopen      bool   `json:"reopen"`
 				SessionMode string `json:"session_mode"`
 				SessionKey  string `json:"session_key"`
 				Reason      string `json:"reason"`
@@ -81,46 +84,61 @@ func (e *routerToolEnv) retryNodeTool(obs *SupervisionObservation) RouterToolSpe
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			if obs == nil {
-				return "", errNoSupervisionTurn("router_retry_node")
+				return "", errNoSupervisionTurn("router_resume_node")
 			}
 			nodeID := strings.TrimSpace(args.NodeID)
 			if nodeID == "" {
 				return "", fmt.Errorf("node_id required; failed nodes: %s", supervisionFailedNodeList(obs))
 			}
 			sessionMode := strings.TrimSpace(args.SessionMode)
-			if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
+			if sessionMode != "" && sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
 				return "", fmt.Errorf("session_mode must be %q or %q", RouterSessionModeNew, RouterSessionModeContinue)
 			}
 			sessionKey := strings.TrimSpace(args.SessionKey)
 			if sessionKey != "" && sessionMode != RouterSessionModeContinue {
 				return "", errors.New("session_key requires session_mode=continue")
 			}
-			var target *SupervisionNodeState
-			for i := range obs.FailedNodes {
-				if obs.FailedNodes[i].NodeID == nodeID {
-					target = &obs.FailedNodes[i]
-					break
+			action := RouterAction{Reason: nodeID, SessionMode: sessionMode, BoundSessionKey: sessionKey,
+				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit)}
+			if args.Restore && args.Reopen {
+				return "", errors.New("restore and reopen cannot be combined")
+			}
+			for _, node := range obs.OpenNodes {
+				if node.NodeID == nodeID && (node.Status == NodeRunRunning || node.Status == NodeRunQueued) && !args.Restore && !args.Reopen && sessionMode == "" {
+					return `{"status":"already_active"}`, nil
 				}
 			}
-			if target == nil {
-				for i := range obs.UnknownNodes {
-					if obs.UnknownNodes[i].NodeID == nodeID {
-						target = &obs.UnknownNodes[i]
-						break
+			if args.Restore {
+				if sessionMode != "" {
+					return "", errors.New("restore cannot switch session")
+				}
+				for _, node := range obs.CancelledNodes {
+					if node.NodeID == nodeID {
+						action.Kind = RouterActionRestoreNode
+						action.NodeRunID = node.NodeRunID
+						return e.record(action)
 					}
 				}
+				return "", fmt.Errorf("node %s is not cancelled", nodeID)
 			}
-			if target == nil {
-				return "", fmt.Errorf("node %s is not a failed node of this run; failed nodes: %s", nodeID, supervisionFailedNodeList(obs))
+			if args.Reopen {
+				for _, node := range obs.CompletedNodes {
+					if node.NodeID == nodeID {
+						action.Kind = RouterActionRetryNode
+						action.Reopen = true
+						action.NodeRunID = node.NodeRunID
+						return e.record(action)
+					}
+				}
+				return "", fmt.Errorf("node %s is not a completed agent node", nodeID)
 			}
-			return e.record(RouterAction{
-				Kind:            RouterActionRetryNode,
-				NodeRunID:       target.NodeRunID,
-				Reason:          target.NodeID,
-				SessionMode:     sessionMode,
-				BoundSessionKey: sessionKey,
-				Body:            truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
-			})
+			target, ok := supervisionFailedNode(obs, action)
+			if !ok || target.Status == NodeRunSuccess {
+				return "", fmt.Errorf("node %s cannot retry; use restore=true for cancelled or reopen=true for success", nodeID)
+			}
+			action.Kind = RouterActionRetryNode
+			action.NodeRunID = target.NodeRunID
+			return e.record(action)
 		},
 	}
 }
@@ -168,68 +186,6 @@ func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSp
 				NodeRunID: target.NodeRunID,
 				Reason:    target.NodeID,
 				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
-			})
-		},
-	}
-}
-
-func (e *routerToolEnv) restoreNodeTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "恢复已取消或未知的节点到可追踪状态（queued）。用于运维/Router 修正：节点被标为 cancelled/unknown" +
-		"但 worker 实际仍在运行或可以重试时，恢复到 queued 让它重新进入调度器跟踪。只允许从 cancelled/unknown 恢复，" +
-		"不能从 success/fail/skipped 恢复；恢复后节点回到待调度状态，下次 attempt 会重新开始（不是续跑）。" +
-		"如果 worker 已在运行，恢复后重试会导致重复劳动，需用户知情。"
-	return RouterToolSpec{
-		Name:        "router_restore_node",
-		Object:      RouterToolNode,
-		Action:      "restore_node",
-		Description: description,
-		Class:       RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "supervision.unknown_nodes[].node_id 或 supervision.cancelled_nodes[].node_id"},
-			"reason":  map[string]any{"type": "string", "minLength": 1, "description": "必填；写进恢复账本的原因"},
-		}, []string{"node_id", "reason"}),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				NodeID string `json:"node_id"`
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_restore_node")
-			}
-			nodeID := strings.TrimSpace(args.NodeID)
-			if nodeID == "" {
-				return "", fmt.Errorf("node_id required; cancelled/unknown nodes: %s", supervisionRestorableNodeList(obs))
-			}
-			var target *SupervisionNodeState
-			for i := range obs.UnknownNodes {
-				if obs.UnknownNodes[i].NodeID == nodeID {
-					target = &obs.UnknownNodes[i]
-					break
-				}
-			}
-			if target == nil {
-				for i := range obs.CancelledNodes {
-					if obs.CancelledNodes[i].NodeID == nodeID {
-						target = &obs.CancelledNodes[i]
-						break
-					}
-				}
-			}
-			if target == nil {
-				return "", fmt.Errorf("node %s is not a cancelled/unknown node of this run; restorable nodes: %s", nodeID, supervisionRestorableNodeList(obs))
-			}
-			reason := strings.TrimSpace(args.Reason)
-			if reason == "" {
-				return "", fmt.Errorf("reason required: restoring a node needs a user-visible explanation")
-			}
-			return e.record(RouterAction{
-				Kind:      RouterActionRestoreNode,
-				NodeRunID: target.NodeRunID,
-				Reason:    target.NodeID,
-				Body:      truncateRouterText(reason, supervisionSummaryLimit),
 			})
 		},
 	}
@@ -326,7 +282,7 @@ func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpe
 		Object: RouterToolRunflow,
 		Action: "resume_run",
 		Description: "唤醒这一轮 Run：让驱动重新检查并推进 ready 节点。用于还有节点没结束的停摆；" +
-			"是否唤醒由你判断。注意：所有节点都已 cancelled 的 Run 没有可推进的节点，此时应逐个 router_retry_node。",
+			"是否唤醒由你判断。注意：所有节点都已 cancelled 的 Run 没有可推进的节点，此时应逐个 router_resume_node(restore=true)。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string", "description": "可选；写进唤醒原因"},

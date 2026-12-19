@@ -263,6 +263,16 @@ func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *Rou
 	// 模型的解释留在 decision.Actions 里（actions_json 本身就是审计记录）。
 	sessionMode := strings.TrimSpace(action.SessionMode)
 
+	if action.Reopen {
+		retrier, ok := s.nodeRetrier.(interface {
+			ReopenWorkflowNode(context.Context, string, string, string, string, string) (NodeRun, error)
+		})
+		if !ok {
+			return errors.New("reopen unavailable")
+		}
+		_, err := retrier.ReopenWorkflowNode(ctx, decision.RootID, decision.TaskID, nodeRunID, sessionMode, action.BoundSessionKey)
+		return err
+	}
 	if sessionMode != "" {
 		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
 		if !ok {

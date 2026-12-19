@@ -132,23 +132,24 @@ type SupervisionNodeState struct {
 // SupervisionObservation 是事件 payload 里的 supervision 块。它只含计数与节点水位，
 // 刻意不带会话键/转录：事件 payload 的既有约束是「不泄漏 session」。
 type SupervisionObservation struct {
-	Mode        RouterSupervisionMode  `json:"mode"`
-	RunID       string                 `json:"run_id"`
-	TaskID      string                 `json:"task_id"`
-	TaskStatus  string                 `json:"task_status,omitempty"`
-	OpenNodes   []SupervisionNodeState `json:"open_nodes,omitempty"`
-	FailedNodes []SupervisionNodeState `json:"failed_nodes,omitempty"`
+	CompletedNodes []SupervisionNodeState `json:"-"`
+	Mode           RouterSupervisionMode  `json:"mode"`
+	RunID          string                 `json:"run_id"`
+	TaskID         string                 `json:"task_id"`
+	TaskStatus     string                 `json:"task_status,omitempty"`
+	OpenNodes      []SupervisionNodeState `json:"open_nodes,omitempty"`
+	FailedNodes    []SupervisionNodeState `json:"failed_nodes,omitempty"`
 	// UnknownNodes 单独成类：状态不明（unknown）的尝试不进 FailedNodes。
 	// Router 看到它只能先读会话确认实际进度，不能直接当失败重试——#78
 	// 一轮里 Router 把 unknown 当失败开新会话，worker 反复重查远端进程。
-	UnknownNodes      []SupervisionNodeState `json:"unknown_nodes,omitempty"`
-	CancelledNodes    []SupervisionNodeState `json:"cancelled_nodes,omitempty"`
+	UnknownNodes   []SupervisionNodeState `json:"unknown_nodes,omitempty"`
+	CancelledNodes []SupervisionNodeState `json:"cancelled_nodes,omitempty"`
 	// UnverifiedNodes 是「节点已收尾，但结论是结果转换器兜底出来的」：机器没核对过
 	// 实际产出，完成契约在这一项上不成立（见 evaluateNodeDone 的 unverified 分支）。
 	// 它单独成类而不是并进 FailedNodes —— 节点是成功的，缺的是核对。Router 的出路
 	// 是读会话判清后用 router_set_node_status 定论；此前这一档只标「等用户确认」，
 	// 而确认没有生产入口，任务只能一轮轮 park（2026-12-17 砍掉那一档）。
-	UnverifiedNodes []SupervisionNodeState `json:"unverified_nodes,omitempty"`
+	UnverifiedNodes   []SupervisionNodeState `json:"unverified_nodes,omitempty"`
 	LastProgressAt    string                 `json:"last_progress_at,omitempty"`
 	MaxRetriesPerNode int                    `json:"max_retries_per_node"`
 	RetriesLeft       int                    `json:"retries_left"`
@@ -246,6 +247,9 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 				obs.UnknownNodes = append(obs.UnknownNodes, state)
 			}
 		case NodeRunSuccess, NodeRunSkipped:
+			if nr.Status == NodeRunSuccess && node.Kind == NodeKindAgent && nr.LoopPath == "" {
+				obs.CompletedNodes = append(obs.CompletedNodes, state)
+			}
 			if unverified, _ := nr.Output["unverified"].(bool); unverified {
 				state.Summary = "结论是转换器兜底的 done，没有核对过实际产出"
 				if len(obs.UnverifiedNodes) < supervisionNodeLimit {

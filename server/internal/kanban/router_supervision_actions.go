@@ -148,6 +148,14 @@ func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (Su
 		return SupervisionNodeState{}, false
 	}
 	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	if action.Reopen {
+		for _, node := range obs.CompletedNodes {
+			if nodeRunID != "" && node.NodeRunID == nodeRunID && node.Status == NodeRunSuccess {
+				return node, true
+			}
+		}
+		return SupervisionNodeState{}, false
+	}
 	nodeID := strings.TrimSpace(action.Reason)
 	for _, nodes := range [][]SupervisionNodeState{obs.FailedNodes, obs.EvidenceFailedNodes, obs.UnknownNodes} {
 		for _, node := range nodes {

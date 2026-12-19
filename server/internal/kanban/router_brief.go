@@ -277,7 +277,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 		}
 	} else if trigger.Kind == RouterTriggerUserMessage {
 		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
-		// 没有这一块，router_retry_node 会以「本回合没有监管块」直接拒绝。
+		// 没有这一块，router_resume_node 会以「本回合没有监管块」直接拒绝。
 		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
 			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
 				brief.Supervision = obs

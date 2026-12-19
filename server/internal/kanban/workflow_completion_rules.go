@@ -246,7 +246,7 @@ func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) [
 			item.Detail = fmt.Sprintf("节点 %s 结果没有落定（多为服务重启时无法确认副作用）；"+
 				"读它的会话判清，再用 router_set_node_status 定论", node.ID)
 		case NodeRunCancelled:
-			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_retry_node，"+
+			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_resume_node，"+
 				"已被后续轮次做完就 router_set_node_status 定论", node.ID)
 		case NodeRunFail:
 			item.Detail = "节点执行失败"
@@ -297,7 +297,7 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 // node_done 永远报「还没有任何一次尝试」—— 而它其实跑过。补做事件
 // （supervisionEvidenceFailedNodes）此前不过滤，同一节点又被算成「跑得失败、可重试」：
 // 同一个节点既「没跑过」又「跑失败了」，两句同时给用户看。现在证据侧读得到真相，
-// 重试侧仍然只认顶层行（router_retry_node 只接受顶层行，见 latestTopLevelRow）。
+// 重试侧仍然只认顶层行（router_resume_node 只接受顶层行，见 latestTopLevelRow）。
 func completionNodeEvidenceRun(rows []NodeRun, nodeID string) (NodeRun, bool) {
 	pick := func(topLevelOnly bool) (NodeRun, bool) {
 		var latest NodeRun

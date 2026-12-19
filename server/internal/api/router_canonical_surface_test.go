@@ -37,7 +37,7 @@ var canonicalRouterToolNames = []string{
 	"router_finish_worktree", "router_message_agent", "router_withdraw_comment",
 	"router_inspect_workflow", "router_edit_workflow", "router_request_save_workflow_from_runflow",
 	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow", "router_resume_runflow",
-	"router_retry_node", "router_cancel_node", "router_interrupt_node", "router_restore_node",
+	"router_resume_node", "router_cancel_node", "router_interrupt_node",
 	"router_skip_node", "router_set_node_status", "router_reconcile_node_state", "router_set_node_model",
 	"router_set_node_session",
 	"router_send_to_node", "router_read_node_session", "router_answer_waiting_node",

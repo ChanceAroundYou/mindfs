@@ -92,7 +92,7 @@ func completionRepairsMaxFor(run *WorkflowRun) int {
 }
 
 // attachCompletionBrief 给 completion_blocked 回合挂上判定结果，并在有监管块
-// 时把「还值得补做」的缺口翻成节点状态 —— 后者是 router_retry_node 的合法
+// 时把「还值得补做」的缺口翻成节点状态 —— 后者是 router_resume_node 的合法
 // 目标集合，没有它模型只能猜。
 func (rs *RouterService) attachCompletionBrief(ctx context.Context, store *TaskStore, brief *SituationBrief, event RouterEvent) {
 	if rs == nil || rs.service == nil || store == nil || brief == nil {

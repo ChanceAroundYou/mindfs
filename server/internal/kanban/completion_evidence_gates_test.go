@@ -118,7 +118,7 @@ func TestLoopOnlyNodeHasRealEvidenceVerdict(t *testing.T) {
 		t.Fatalf("loop-backed node should be judged on its own row: %+v", item)
 	}
 
-	// 补做事件仍然只认顶层行：router_retry_node 不接受 Loop 行，列出来只会
+	// 补做事件仍然只认顶层行：router_resume_node 不接受 Loop 行，列出来只会
 	// 让模型调一个必然应用失败的动作。
 	if nodes := supervisionEvidenceFailedNodes(ctx, f.store, f.run, report); len(nodes) != 0 {
 		t.Fatalf("supervision offered loop-backed nodes: %+v", nodes)

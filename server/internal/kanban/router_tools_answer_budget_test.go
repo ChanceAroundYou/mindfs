@@ -89,22 +89,22 @@ func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
 	}
 }
 
-func TestUnknownAndCancelledNodesOfferRestoreNode(t *testing.T) {
+func TestRecoverableNodesOfferResumeNode(t *testing.T) {
 	node := WorkflowNode{ID: "repair", Kind: NodeKindAgent}
 	for status, want := range map[string]bool{
 		NodeRunUnknown:   true,
 		NodeRunCancelled: true,
-		NodeRunFail:      false,
-		NodeRunSuccess:   false,
+		NodeRunFail:      true,
+		NodeRunSuccess:   true,
 	} {
 		found := false
 		for _, a := range briefNodeActions(node, status, false) {
-			if a == "restore_node" {
+			if a == "resume_node" {
 				found = true
 			}
 		}
 		if found != want {
-			t.Fatalf("status %s: restore_node offered=%v, want %v (actions=%v)", status, found, want, briefNodeActions(node, status, false))
+			t.Fatalf("status %s: resume_node offered=%v, want %v (actions=%v)", status, found, want, briefNodeActions(node, status, false))
 		}
 	}
 }

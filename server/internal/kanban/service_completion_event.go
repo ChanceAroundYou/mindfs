@@ -103,7 +103,7 @@ func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskSto
 // 路径不接受 success / cancelled，把它们列出来只会让模型调一个必然失败的
 // 工具。其余缺口（文件不存在、gate 未批、节点根本没跑）交给 notify_user。
 //
-// 只认顶层行（LoopPath 为空）与证据侧同一口径：router_retry_node 只接受顶层行
+// 只认顶层行（LoopPath 为空）与证据侧同一口径：router_resume_node 只接受顶层行
 // （见 latestTopLevelRow），把 Loop 行列进来会让模型拿到一个必然应用失败的动作。
 func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *WorkflowRun, report CompletionReport) []SupervisionNodeState {
 	if store == nil || run == nil {

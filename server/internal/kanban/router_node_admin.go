@@ -68,7 +68,7 @@ func (e *routerToolEnv) setNodeModelTool() RouterToolSpec {
 		Object: RouterToolNode,
 		Action: "set_node_model",
 		Description: "改一个节点的模型档（写进本轮 Run 的节点参数），下一次 attempt 生效。" +
-			"运行中的节点不能改（运行中不切换）；失败 / 未跑过的节点可以。改完失败节点还要 router_retry_node 才会真的重跑。",
+			"运行中的节点不能改（运行中不切换）；失败 / 未跑过的节点可以。改完失败节点还要 router_resume_node 才会真的重跑。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"node_id": map[string]any{"type": "string"},

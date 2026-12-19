@@ -24,16 +24,19 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 		}
 		return []string{"answer_waiting_node", "cancel_node"}
 	case NodeRunFail:
-		return []string{"retry_node", "set_node_model", "set_node_session", "set_node_status"}
+		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
 	case NodeRunUnknown:
 		// unknown 是临时状态，不是终点：Router 读了会话之后要把它定成真实结论。
 		// set_node_status 是正路（活干完了就定 success，让下游继续）；restore_node
 		// 是「那一轮作废、重排一次」；retry_node 开新 attempt。三条出路不同。
-		return []string{"retry_node", "set_node_model", "set_node_session", "restore_node", "set_node_status"}
+		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
 	case NodeRunCancelled:
 		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
-		return []string{"restore_node", "set_node_status"}
+		return []string{"resume_node", "set_node_status"}
 	case NodeRunSuccess, NodeRunSkipped:
+		if status == NodeRunSuccess && node.Kind == NodeKindAgent && !unverified {
+			return []string{"resume_node"}
+		}
 		// 结论是转换器兜底出来的（unverified）：完成契约在这一项上不成立，而
 		// Router 过去对此一个动作都没有 —— 只能把任务停在「等用户确认」上。
 		// 现在给出一条正路：读会话判清后用 set_node_status 定论。

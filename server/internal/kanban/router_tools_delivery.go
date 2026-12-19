@@ -45,7 +45,7 @@ func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error 
 			if node.SessionPresent {
 				return nil
 			}
-			return fmt.Errorf("无法转交：节点 %q 还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_retry_node（消息不会被投递）", nodeID)
+			return fmt.Errorf("无法转交：节点 %q 还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_resume_node（消息不会被投递）", nodeID)
 		}
 		ids := make([]string, 0, len(current))
 		for _, node := range current {
@@ -68,7 +68,7 @@ func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error 
 		if current[0].SessionPresent {
 			return nil
 		}
-		return fmt.Errorf("无法转交：活动 Agent 节点还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_retry_node（消息不会被投递）")
+		return fmt.Errorf("无法转交：活动 Agent 节点还没有会话（可能仍在启动或进程刚刚重启），留言暂时投不出去；等节点恢复后可重发，或先 router_resume_node（消息不会被投递）")
 	}
 	if len(current) > 1 {
 		ids := make([]string, 0, len(current))
@@ -83,7 +83,7 @@ func (e *routerToolEnv) deliverTargetError(nodeID string, broadcast bool) error 
 	case "agent_blocked":
 		return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，工作流停在一个等你答复的节点上；请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）")
 	case "agent_no_session":
-		return fmt.Errorf("无法转交：工作流停在等你答复的 Agent 节点，但它还没有会话，留言暂时投不进去；请改用 router_answer_waiting_node 把答复交给它，或先 router_retry_node 重跑（留言不会被投递）")
+		return fmt.Errorf("无法转交：工作流停在等你答复的 Agent 节点，但它还没有会话，留言暂时投不进去；请改用 router_answer_waiting_node 把答复交给它，或先 router_resume_node 重跑（留言不会被投递）")
 	}
 	return fmt.Errorf("无法转交：当前没有正在执行的 Agent 节点，留言没有投递目标（消息不会被投递）")
 }

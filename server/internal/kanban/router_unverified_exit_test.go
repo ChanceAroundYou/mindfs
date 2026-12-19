@@ -162,7 +162,7 @@ func TestSettlingUnverifiedNodeRefusesNonConclusionStatus(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-unverified-refuse")
 	nr := unverifiedNodeRun(t, svc, store, root, run, "node-1", 1)
 	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunFail, "其实没干完")
-	if err == nil || !strings.Contains(err.Error(), "router_retry_node") {
+	if err == nil || !strings.Contains(err.Error(), "router_resume_node") {
 		t.Fatalf("err = %v, want a refusal pointing at retry", err)
 	}
 }

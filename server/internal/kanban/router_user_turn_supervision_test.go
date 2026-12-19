@@ -41,7 +41,7 @@ func userTurnRetryFixture(t *testing.T) *coordinateFixture {
 func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	f := userTurnRetryFixture(t)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_retry_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "请让该节点继续"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "请让该节点继续"}},
 	}
 	if _, _, err := f.activity.CreateUserActivity(context.Background(), "task-1",
 		"请让该节点继续", CommentWorkflowChoiceEmpty, nil); err != nil {
@@ -78,7 +78,7 @@ func TestUserTurnRetriesUnknownNodeWithItsPreviousSession(t *testing.T) {
 	f := userTurnRetryFixture(t)
 	f.svc.SetSessionRunningProbe(func(string) bool { return false })
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_retry_node",
+		tool: "router_resume_node",
 		args: map[string]any{
 			"node_id": "agent-1", "session_mode": RouterSessionModeContinue,
 			"session_key": "sess-nr1", "reason": "继续已有进度",
@@ -105,7 +105,7 @@ func TestUserTurnRetriesUnknownNodeWithItsPreviousSession(t *testing.T) {
 func TestUserTurnRestoresCancelledNodesToContinueChain(t *testing.T) {
 	f := userTurnRetryFixture(t)
 	f.agent.calls = []scriptedRouterCall{
-		{tool: "router_restore_node", args: map[string]any{"node_id": "agent-2", "reason": "恢复被取消的节点"}},
+		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-2", "restore": true, "reason": "恢复被取消的节点"}},
 	}
 	if _, _, err := f.activity.CreateUserActivity(context.Background(), "task-1",
 		"把这一轮继续跑完", CommentWorkflowChoiceEmpty, nil); err != nil {
@@ -158,4 +158,49 @@ func TestValidateSupervisionRetryIgnoresPerNodeBudget(t *testing.T) {
 	if err := validateSupervisionActions(brief, []RouterAction{action}, cfg); err != nil {
 		t.Fatalf("budget-exhausted retry refused: %v", err)
 	}
+}
+
+func TestUserTurnRetriesUnknownNodeByDefault(t *testing.T) {
+	f := userTurnRetryFixture(t)
+	f.svc.SetSessionRunningProbe(func(string) bool { return false })
+	f.agent.calls = []scriptedRouterCall{{
+		tool: "router_resume_node",
+		args: map[string]any{
+			"node_id": "agent-1",
+			"reason":  "继续已有进度",
+		},
+	}}
+	if _, _, err := f.activity.CreateUserActivity(context.Background(), "task-1",
+		"继续已有进度", CommentWorkflowChoiceEmpty, nil); err != nil {
+		t.Fatalf("CreateUserActivity: %v", err)
+	}
+	waitForCondition(t, func() bool {
+		nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+		return err == nil && nr.SessionKey == "sess-nr1"
+	})
+	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
+	must(t, err, "retry NodeRun")
+	if retried.SessionKey != "sess-nr1" {
+		t.Fatalf("retried session = %q, want sess-nr1", retried.SessionKey)
+	}
+	if got, _ := retried.Input[workflowNodeSessionModeKey].(string); got != RouterSessionModeContinue {
+		t.Fatalf("retry session mode = %q, want continue", got)
+	}
+}
+
+func TestUserTurnReopensSuccessfulNodeWithBoundSession(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1, Status: NodeRunSuccess, SessionKey: "bound"})
+	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "reopen": true}}}
+	ctx := context.Background()
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "重新检查", CommentWorkflowChoiceEmpty, nil)
+	must(t, err, "reopen")
+	waitForCondition(t, func() bool {
+		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 2)
+		return err == nil && nr.SessionKey == "bound" && nr.PrevAttemptID == "nr-1"
+	})
 }

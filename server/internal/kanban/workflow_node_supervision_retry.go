@@ -88,7 +88,7 @@ func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID
 			notBefore = quotaHoldUntil(summary, time.Now().UTC(), hold).Format(time.RFC3339)
 		}
 	}
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey)
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey, false)
 }
 
 func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeRunID string) (NodeRun, bool, error) {
@@ -168,4 +168,8 @@ func (s *Service) appendRunStateEvent(ctx context.Context, store *TaskStore, tas
 	_, _ = store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 		RunID: run.ID, Type: eventType, Payload: map[string]any{"reason": strings.TrimSpace(reason)},
 	})
+}
+
+func (s *Service) ReopenWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, mode, key string) (NodeRun, error) {
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, "supervisor_reopen", "", mode, key, true)
 }

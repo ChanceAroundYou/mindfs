@@ -74,7 +74,7 @@ func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, no
 			return fmt.Errorf("%w: node %s is already %s with a verified conclusion", ErrWorkflowNodeRunNotActionable, nr.NodeID, nr.Status)
 		}
 		if status != NodeRunSuccess && status != NodeRunSkipped {
-			return fmt.Errorf("%w: node %s ran successfully; %q cannot be settled onto %s —— 活没干完就 router_retry_node 补做",
+			return fmt.Errorf("%w: node %s ran successfully; %q cannot be settled onto %s —— 活没干完就 router_resume_node 补做",
 				ErrWorkflowNodeRunNotActionable, nr.NodeID, status, status)
 		}
 		changed, cerr := store.ConfirmWorkflowNodeRunVerified(ctx, nr, reason)

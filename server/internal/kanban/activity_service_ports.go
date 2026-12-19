@@ -144,7 +144,7 @@ type ActivityService struct {
 	// routerLocalNodeID 是本机在节点表里的身份，Router 创建审批卡时用来绑定
 	// 执行目标节点。空值表示旧测试/未装配，保持既有行为。
 	routerLocalNodeID string
-	// nodeRestorer 是 Router 节点恢复端口（router_restore_node）；nil 时明确失败。
+	// nodeRestorer 是 Router 节点恢复端口（router_resume_node）；nil 时明确失败。
 	nodeRestorer ActivityNodeRestorer
 }
 
@@ -285,7 +285,7 @@ func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 	}
 }
 
-// ActivityNodeRestorer 是 Router 的节点恢复端口（router_restore_node），由
+// ActivityNodeRestorer 是 Router 的节点恢复端口（router_resume_node），由
 // kanban.Service 实现并装配期注入。nil 时 restore_node 明确失败。
 // SetNodeStatusForRouter 挂在同一个端口上（router_set_node_status）：两者都是
 // 「Router 对节点状态的裁决权」，共用一条装配线比多一条 nil 检查便宜。

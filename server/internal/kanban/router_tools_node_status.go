@@ -14,7 +14,7 @@ func (e *routerToolEnv) setNodeStatusTool(obs *SupervisionObservation) RouterToo
 	description := "把一个处于临时/异常状态的节点定到真实结论，消除 unknown 这类临时状态。" +
 		"unknown 的含义是「调度器不知道发生了什么」，不是终点：先用 router_read_node_session 读那个节点的会话，" +
 		"判清活到底干没干完，再用本工具定论。" +
-		"status=queued 回到待调度重排（等价于 router_restore_node，下次 attempt 从头开始，不是续跑）；" +
+		"status=queued 回到待调度重排（重排不是确认完成）；" +
 		"status=success 表示活已经干完、只是结论没被记下来，下游节点会据此继续；" +
 		"status=fail 确认为真失败；status=skipped 跳过。" +
 		"unverified_nodes 是「节点已收尾但结论没被核对过」的那一档：读会话判清活干没干完，干完了定 success 让完成契约通过，没干完定 fail 再补做。只允许从 unverified/cancelled/unknown/fail 出发；活着的节点（queued/running/waiting_user）不能用本工具，" +
