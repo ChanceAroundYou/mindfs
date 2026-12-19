@@ -116,3 +116,71 @@ func TestSharedWorkflowSessionWaitIsCancellable(t *testing.T) {
 		t.Fatalf("after release: %q %v", got, e)
 	}
 }
+
+// 模拟接收已持久化、发送端尚未确认时进程退出。
+type lostCommentAck struct{ app *AppContext }
+
+func (s lostCommentAck) SendWorkflowComment(ctx context.Context, exec kanban.WorkflowNodeExecution, body string) error {
+	if err := s.app.SendWorkflowComment(ctx, exec, body); err != nil {
+		return err
+	}
+	return context.DeadlineExceeded
+}
+func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
+	t.Setenv("MINDFS_TASK_DB_DIR", t.TempDir())
+	ctx := context.Background()
+	app, rootID := newWorkflowAdapterTestApp(t)
+	root, ok := app.Dirs.Get(rootID)
+	if !ok {
+		t.Fatal("missing isolated root")
+	}
+	manager, err := app.GetSessionManager(rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude", Name: "LostAck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := kanban.WorkflowNode{ID: "worker", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "model": "sonnet"}}
+	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, kanban.NodeRun{ID: "nr", RunID: "run", NodeID: node.ID, Attempt: 1, SessionKey: created.Key, BindingVersion: 3})
+	store, err := kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if store != nil {
+			store.Close()
+		}
+	})
+	msg, inserted, err := store.MessageQueue().Enqueue(ctx, kanban.QueuedMessage{RootID: rootID, TaskID: exec.Task.ID, RunflowID: "run", TargetKind: kanban.MessageTargetNode, NodeID: node.ID, TargetSessionKey: created.Key, BindingVersion: 3, Body: "仅一次", IdempotencyKey: "replay"})
+	if err != nil || !inserted {
+		t.Fatalf("enqueue %v %v", inserted, err)
+	}
+	if ack, err := store.MessageQueue().DeliverNextNode(ctx, exec, 3, lostCommentAck{app}); ack || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("fault %v %v", ack, err)
+	}
+	if n := countSessionUserRows(t, manager, created.Key); n != 1 {
+		t.Fatalf("before restart: %d", n)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = kanban.NewTaskStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.MessageQueue().ListPending(ctx, exec.Task.ID)
+	if err != nil || len(rows) != 1 || rows[0].ID != msg.ID {
+		t.Fatalf("pending %v %v", rows, err)
+	}
+	if ack, err := store.MessageQueue().DeliverNextNode(ctx, exec, 3, app); !ack || err != nil {
+		t.Fatalf("replay %v %v", ack, err)
+	}
+	if n := countSessionUserRows(t, manager, created.Key); n != 1 {
+		t.Fatalf("after restart: %d", n)
+	}
+	if rows, err := store.MessageQueue().ListPending(ctx, exec.Task.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("unconfirmed %v %v", rows, err)
+	}
+}
