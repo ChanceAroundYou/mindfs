@@ -83,3 +83,59 @@ func (r *WorkflowRun) RunflowStatus(rows []NodeRun, stopped bool) string {
 	}
 	return deriveRunflowStatus(states, stopped)
 }
+
+// Re-evaluate route reachability independently of materialized skips. A skipped
+// predecessor satisfies a join but cannot make an unselected branch reachable.
+func checkNodeResumePath(run *WorkflowRun, id string) error {
+	if run == nil {
+		return fmt.Errorf("missing run")
+	}
+	incoming := map[string]int{}
+	next := map[string][]string{}
+	kinds := map[string]string{}
+	for _, n := range run.Graph.Nodes {
+		kinds[n.ID] = n.Kind
+	}
+	for _, e := range run.Graph.Edges {
+		incoming[e.To]++
+		if kinds[e.From] == NodeKindCondition && (run.SelectedRoutes[e.From] == "" || run.SelectedRoutes[e.From] != e.Route) {
+			continue
+		}
+		next[e.From] = append(next[e.From], e.To)
+	}
+	var queue []string
+	for _, n := range run.Graph.Nodes {
+		if incoming[n.ID] == 0 {
+			queue = append(queue, n.ID)
+		}
+	}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		queue = append(queue, next[n]...)
+	}
+	if !seen[id] {
+		return fmt.Errorf("节点 %s 不在当前选中路径", id)
+	}
+	probe := *run
+	probe.NodeStates = map[string]string{}
+	for k, v := range run.NodeStates {
+		probe.NodeStates[k] = v
+	}
+	probe.NodeStates[id] = NodeRunPending
+	ready, _, err := EngineReadyNodes(&probe)
+	if err != nil {
+		return err
+	}
+	for _, n := range ready {
+		if n == id {
+			return nil
+		}
+	}
+	return fmt.Errorf("节点 %s 的前置条件尚未满足", id)
+}

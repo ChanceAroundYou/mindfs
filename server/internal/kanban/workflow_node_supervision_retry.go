@@ -88,7 +88,7 @@ func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID
 			notBefore = quotaHoldUntil(summary, time.Now().UTC(), hold).Format(time.RFC3339)
 		}
 	}
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey, false)
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey, "")
 }
 
 func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeRunID string) (NodeRun, bool, error) {
@@ -171,5 +171,45 @@ func (s *Service) appendRunStateEvent(ctx context.Context, store *TaskStore, tas
 }
 
 func (s *Service) ReopenWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, mode, key string) (NodeRun, error) {
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, "supervisor_reopen", "", mode, key, true)
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, "supervisor_reopen", "", mode, key, NodeRunSuccess)
+}
+
+func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string, a RouterAction) error {
+	store, task, err := s.loadForMove(ctx, rootID, taskID)
+	if err != nil {
+		return err
+	}
+	if task.Status == StatusPaused || task.Status == StatusCancelled {
+		return ErrWorkflowNodeRunNotActionable
+	}
+	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	if err != nil {
+		return err
+	}
+	if !found || run.ID != a.RunID {
+		return ErrWorkflowNodeRunNotActionable
+	}
+	node, ok := run.Graph.node(a.NodeID)
+	if !ok || node.Kind != NodeKindAgent {
+		return ErrWorkflowNodeRunNotActionable
+	}
+	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	latest := workflowLatestTopLevelNodeRuns(rows)[a.NodeID]
+	if latest.ID != a.NodeRunID {
+		return ErrWorkflowNodeRunNotActionable
+	}
+	if err := checkNodeResumePath(run, a.NodeID); err != nil {
+		return err
+	}
+	if latest.ID != "" {
+		_, err = s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, latest.ID, "resume_selected_skip", "", "", "", NodeRunSkipped)
+		return err
+	}
+	if state := run.NodeStates[a.NodeID]; state != "" && state != NodeRunPending {
+		return ErrWorkflowNodeRunNotActionable
+	}
+	return s.WakeWorkflowRun(ctx, rootID, taskID, "resume_node")
 }

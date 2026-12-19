@@ -34,7 +34,7 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
 		return []string{"resume_node", "set_node_status"}
 	case NodeRunSuccess, NodeRunSkipped:
-		if status == NodeRunSuccess && node.Kind == NodeKindAgent && !unverified {
+		if (status == NodeRunSuccess || status == NodeRunSkipped) && node.Kind == NodeKindAgent && !unverified {
 			return []string{"resume_node"}
 		}
 		// 结论是转换器兜底出来的（unverified）：完成契约在这一项上不成立，而
@@ -50,5 +50,5 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 	if node.Kind != NodeKindAgent {
 		return nil
 	}
-	return []string{"skip_node", "set_node_model"}
+	return []string{"resume_node", "skip_node", "set_node_model"}
 }

@@ -69,6 +69,15 @@ func (s *ActivityService) SetRunResumer(r ActivityRunResumer) {
 }
 
 func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *RouterDecision, action RouterAction) error {
+	if action.NodeID != "" {
+		r, ok := s.runResumer.(interface {
+			ResumeSelectedNode(context.Context, string, string, RouterAction) error
+		})
+		if !ok {
+			return errors.New("resume_node unavailable")
+		}
+		return r.ResumeSelectedNode(ctx, decision.RootID, decision.TaskID, action)
+	}
 	// paused 任务必须先补回被暂停打断的 attempt；Service.Resume 负责这一步。
 	// 非 paused 的停住 Run 仍走原来的唤醒语义（也保住单测里的唤醒端口）。
 	if s.taskMover != nil && s.tasks != nil {

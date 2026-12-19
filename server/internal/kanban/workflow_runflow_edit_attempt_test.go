@@ -260,7 +260,7 @@ func TestNodeActionMatrixByStatus(t *testing.T) {
 		{NodeRunCancelled, []string{"resume_node", "set_node_status"}},
 		{NodeRunUnknown, []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}},
 		{NodeRunSuccess, []string{"resume_node"}},
-		{"", []string{"skip_node", "set_node_model"}},
+		{"", []string{"resume_node", "skip_node", "set_node_model"}},
 	}
 	for _, c := range cases {
 		got := briefNodeActions(agent, c.status, false)

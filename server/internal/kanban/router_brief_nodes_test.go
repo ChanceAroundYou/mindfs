@@ -50,8 +50,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !hasBriefNodeAction(pending, "skip_node") || !hasBriefNodeAction(pending, "set_node_model") {
 		t.Fatalf("pending card actions = %v, want skip_node + set_node_model", pending.Actions)
 	}
-	if hasBriefNodeAction(pending, "resume_node") {
-		t.Fatalf("pending card must not offer retry: %v", pending.Actions)
+	if !hasBriefNodeAction(pending, "resume_node") || hasBriefNodeAction(pending, "retry_node") {
+		t.Fatalf("pending card must offer resume, not retry: %v", pending.Actions)
 	}
 }
 

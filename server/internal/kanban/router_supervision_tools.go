@@ -100,6 +100,16 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 			}
 			action := RouterAction{Reason: nodeID, SessionMode: sessionMode, BoundSessionKey: sessionKey,
 				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit)}
+			if row, ok := obs.resumeTargets[nodeID]; ok {
+				if args.Restore || args.Reopen || sessionMode != "" {
+					return "", errors.New("pending/skipped resume does not accept restore, reopen or session changes")
+				}
+				action.Kind = RouterActionResumeRun
+				action.RunID = obs.RunID
+				action.NodeID = nodeID
+				action.NodeRunID = row
+				return e.record(action)
+			}
 			if args.Restore && args.Reopen {
 				return "", errors.New("restore and reopen cannot be combined")
 			}

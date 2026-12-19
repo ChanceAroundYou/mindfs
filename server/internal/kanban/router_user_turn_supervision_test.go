@@ -204,3 +204,58 @@ func TestUserTurnReopensSuccessfulNodeWithBoundSession(t *testing.T) {
 		return err == nil && nr.SessionKey == "bound" && nr.PrevAttemptID == "nr-1"
 	})
 }
+
+func TestResumeNodeChecksCurrentPath(t *testing.T) {
+	for _, tc := range []struct {
+		status, route string
+		allowed       bool
+	}{
+		{NodeRunPending, "yes", true}, {NodeRunSkipped, "yes", true}, {NodeRunSkipped, "no", false}, {NodeRunPending, "no", false}, {NodeRunPending, "", false},
+	} {
+		run := &WorkflowRun{ID: "r", Graph: wfDef(wfNode("cond", NodeKindCondition), wfNode("middle", NodeKindAgent), wfNode("work", NodeKindAgent)), NodeStates: map[string]string{"cond": NodeRunSuccess, "middle": NodeRunSkipped, "work": tc.status}, SelectedRoutes: map[string]string{"cond": tc.route}}
+		run.Graph.Edges = []WorkflowEdge{{From: "cond", To: "middle", Route: "yes"}, {From: "middle", To: "work"}}
+		if tc.route == "" {
+			run.NodeStates["cond"] = NodeRunPending
+			run.NodeStates["middle"] = NodeRunPending
+		}
+		if err := checkNodeResumePath(run, "work"); (err == nil) != tc.allowed {
+			t.Errorf("%+v: %v", tc, err)
+		}
+		if run.NodeStates["work"] != tc.status {
+			t.Fatal("probe changed projection")
+		}
+	}
+}
+
+func TestUserTurnResumesSelectedSkippedNode(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSkipped})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Attempt: 1, Status: NodeRunSkipped})
+	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
+	ctx := context.Background()
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续已跳过节点", CommentWorkflowChoiceEmpty, nil)
+	must(t, err, "resume")
+	waitForCondition(t, func() bool {
+		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 2)
+		return err == nil && nr.PrevAttemptID == "nr-1"
+	})
+}
+
+func TestUserTurnResumesPendingNode(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunPending})
+	f.markOwned(t, "task-1", "run-1", "decision-1")
+	f.setTaskStatus(t, "task-1", StatusWaitingUser)
+	f.agent.calls = []scriptedRouterCall{{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1"}}}
+	ctx := context.Background()
+	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "继续待运行节点", CommentWorkflowChoiceEmpty, nil)
+	must(t, err, "resume")
+	waitForCondition(t, func() bool {
+		_, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		return err == nil
+	})
+}

@@ -109,6 +109,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			if obs == nil {
 				return errors.New("resume_run requires a supervision block; this turn has none")
 			}
+			if action.NodeID != "" {
+				row, ok := obs.resumeTargets[action.NodeID]
+				if !ok || row != action.NodeRunID || action.RunID != obs.RunID {
+					return errors.New("resume_node target changed")
+				}
+				continue
+			}
 			if len(obs.OpenNodes) == 0 {
 				return errors.New("resume_run is not allowed: this run has no open nodes left")
 			}

@@ -132,6 +132,8 @@ type SupervisionNodeState struct {
 // SupervisionObservation 是事件 payload 里的 supervision 块。它只含计数与节点水位，
 // 刻意不带会话键/转录：事件 payload 的既有约束是「不泄漏 session」。
 type SupervisionObservation struct {
+	resumeTargets map[string]string
+
 	CompletedNodes []SupervisionNodeState `json:"-"`
 	Mode           RouterSupervisionMode  `json:"mode"`
 	RunID          string                 `json:"run_id"`
@@ -209,6 +211,19 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			noteProgress(nr.FinishedAt)
 		} else if !nr.StartedAt.IsZero() {
 			noteProgress(nr.StartedAt)
+		}
+	}
+	obs.resumeTargets = map[string]string{}
+	for _, node := range run.Graph.Nodes {
+		if node.Kind != NodeKindAgent {
+			continue
+		}
+		row, exists := latest[node.ID]
+		if exists && row.LoopPath == "" && row.Status == NodeRunSkipped {
+			obs.resumeTargets[node.ID] = row.ID
+		}
+		if !exists && (run.NodeStates[node.ID] == "" || run.NodeStates[node.ID] == NodeRunPending) {
+			obs.resumeTargets[node.ID] = ""
 		}
 	}
 	usedMax := 0
