@@ -10479,7 +10479,7 @@ groups:
       - 'server/internal/kanban/task_store_migrate.go:archived_at TEXT NOT NULL DEFAULT '''''
       - 'server/internal/kanban/task_store_migrate.go:ALTER TABLE tasks ADD COLUMN archived_at TEXT NOT NULL DEFAULT '''''
       - 'server/internal/kanban/task_store_migrate.go:archive_dismissed_at TEXT NOT NULL DEFAULT '''''
-      - 'server/internal/kanban/task_store_scan.go:&task.ArchivedAt); err != nil {'
+      - 'server/internal/kanban/task_store_scan.go:&task.ArchivedAt, &task.StartedAt, &task.LastError); err != nil {'
       - 'server/internal/kanban/task_store_archive.go:func (s *TaskStore) SetTaskArchived('
       - 'server/internal/kanban/task_store_archive.go:archived_at = '''', archive_dismissed_at = ?'
       - 'server/internal/kanban/task_store_archive.go:AND archive_dismissed_at = '''''
