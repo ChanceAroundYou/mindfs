@@ -226,7 +226,7 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		unlock()
 		return nodeRun, err
 	}
-	if fresh.Status != NodeRunRunning {
+	if fresh.Status != NodeRunRunning || fresh.ExecutionGen != nodeRun.ExecutionGen || fresh.BindingVersion != nodeRun.BindingVersion || fresh.SessionKey != nodeRun.SessionKey {
 		// 操作员取消/另一个收尾已经赢了：绝不在这里补 merge。
 		unlock()
 		return fresh, nil
@@ -245,7 +245,7 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 			RunID: run.ID, Type: WorkflowEventNodeAgentDone, NodeID: node.ID,
 			NodeRunID: nodeRun.ID, Attempt: nodeRun.Attempt,
-			Payload: map[string]any{"output": output, "reason": reason},
+			Payload: map[string]any{"output": output, "reason": reason, "execution_gen": nodeRun.ExecutionGen},
 		}); err != nil {
 			// 没写进证据就别继续 merge：宁可留 running 等恢复判 unknown，
 			// 也不要制造一个重启后无法解释的合并。

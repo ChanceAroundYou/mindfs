@@ -45,6 +45,12 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 	found := false
 	for _, ev := range events {
 		if ev.Type == WorkflowEventNodeAgentDone && ev.NodeRunID == nr.ID {
+			// 旧事件没有代次，只能证明首次执行已返回。
+			raw, present := ev.Payload["execution_gen"]
+			gen, valid := toInt(raw)
+			if (present && !valid) || int64(gen) != nr.ExecutionGen {
+				continue
+			}
 			payload = ev.Payload
 			found = true
 		}

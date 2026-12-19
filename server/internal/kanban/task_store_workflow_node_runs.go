@@ -16,16 +16,16 @@ var ErrWorkflowNodeRunNotFound = errors.New("workflow node run not found on this
 // row is already somebody else's outcome", never as a reason to run a turn.
 var ErrWorkflowNodeRunNotQueued = errors.New("workflow node run is not queued")
 
-const workflowNodeRunColumns = `id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before`
+const workflowNodeRunColumns = `id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before`
 
 // workflowNodeRunColumnsQualified 是 join 查询用的列名变体：workflow_runs 也有
 // id，裸列名会歧义。
-const workflowNodeRunColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.attempt,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.prev_attempt_id,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
+const workflowNodeRunColumnsQualified = `nr.id,nr.run_id,nr.node_id,nr.loop_path,nr.iteration,nr.attempt,nr.agent,nr.model,nr.capability_basis,nr.session_key,nr.binding_version,nr.execution_gen,nr.status,nr.input_json,nr.output_json,nr.started_at,nr.finished_at,nr.prev_attempt_id,nr.worktree_id,nr.worktree_path,nr.worktree_branch,nr.not_before`
 
 func scanWorkflowNodeRun(row interface{ Scan(...any) error }) (*NodeRun, error) {
 	var n NodeRun
 	var input, output, started, finished string
-	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.Status, &input, &output, &started, &finished, &n.PrevAttemptID, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
+	if err := row.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.Agent, &n.Model, &n.CapabilityBasis, &n.SessionKey, &n.BindingVersion, &n.ExecutionGen, &n.Status, &input, &output, &started, &finished, &n.PrevAttemptID, &n.WorktreeID, &n.WorktreePath, &n.WorktreeBranch, &n.NotBefore); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrWorkflowNodeRunNotFound
 		}
@@ -147,8 +147,8 @@ func (s *TaskStore) claimWorkflowNodeRun(ctx context.Context, n NodeRun, previou
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
+		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
 	if err != nil {
 		return NodeRun{}, false, err
 	}
@@ -160,7 +160,7 @@ func (s *TaskStore) claimWorkflowNodeRun(ctx context.Context, n NodeRun, previou
 		// 在写事务内复核来源，切换会话与创建下一次尝试只能有一个赢。
 		if previous != nil {
 			var valid bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_node_runs WHERE id=? AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND status=?)`, previous.ID, n.RunID, n.NodeID, previous.SessionKey, previous.BindingVersion, previous.Status).Scan(&valid)
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_node_runs WHERE id=? AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=? AND status=?)`, previous.ID, n.RunID, n.NodeID, previous.SessionKey, previous.BindingVersion, previous.ExecutionGen, previous.Status).Scan(&valid)
 			if err != nil {
 				return NodeRun{}, false, err
 			}
@@ -208,11 +208,11 @@ func (s *TaskStore) BeginWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, s
 	// 才不会出现「检查通过 → 开始外部回合」的窗口。终态/暂停任务永远不启动
 	// 新的 Agent 回合，残留的 queued 行只是历史，不会被重新派发。
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND EXISTS (
+		`UPDATE workflow_node_runs SET status=?, started_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND EXISTS (
 			SELECT 1 FROM workflow_runs wr JOIN tasks t ON t.id = wr.task_id
 			WHERE wr.id = workflow_node_runs.run_id AND t.status NOT IN (?,?,?,?)
 		)`,
-		NodeRunRunning, stamp, stamp, nodeRun.ID, NodeRunQueued,
+		NodeRunRunning, stamp, stamp, nodeRun.ID, NodeRunQueued, nodeRun.SessionKey, nodeRun.BindingVersion, nodeRun.ExecutionGen,
 		StatusSuccess, StatusFail, StatusCancelled, StatusPaused)
 	if err != nil {
 		return err
@@ -245,8 +245,8 @@ func (s *TaskStore) BindWorkflowNodeSession(ctx context.Context, nodeRun NodeRun
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=?`,
-		sessionKey, now, nodeRun.ID, NodeRunRunning, nodeRun.SessionKey, nodeRun.BindingVersion)
+	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`,
+		sessionKey, now, nodeRun.ID, NodeRunRunning, nodeRun.SessionKey, nodeRun.BindingVersion, nodeRun.ExecutionGen)
 	if err != nil {
 		return err
 	}
@@ -284,8 +284,8 @@ func (s *TaskStore) BindWorkflowNodeWorktree(ctx context.Context, nodeRun NodeRu
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET worktree_id=?, worktree_path=?, worktree_branch=?, updated_at=? WHERE id=? AND status=?`,
-		entry.WorktreeID, entry.Path, entry.Branch, now, nodeRun.ID, NodeRunRunning)
+		`UPDATE workflow_node_runs SET worktree_id=?, worktree_path=?, worktree_branch=?, updated_at=? WHERE id=? AND status=? AND binding_version=? AND execution_gen=?`,
+		entry.WorktreeID, entry.Path, entry.Branch, now, nodeRun.ID, NodeRunRunning, nodeRun.BindingVersion, nodeRun.ExecutionGen)
 	if err != nil {
 		return err
 	}
@@ -330,8 +330,8 @@ func (s *TaskStore) FinishWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, 
 	defer tx.Rollback()
 	stamp := finishedAt.UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=?`,
-		status, outputJSON, stamp, stamp, nodeRun.ID, NodeRunRunning, nodeRun.SessionKey, nodeRun.BindingVersion)
+		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=?`,
+		status, outputJSON, stamp, stamp, nodeRun.ID, NodeRunRunning, nodeRun.SessionKey, nodeRun.BindingVersion, nodeRun.ExecutionGen)
 	if err != nil {
 		return err
 	}
@@ -460,7 +460,7 @@ func (s *TaskStore) UpsertWorkflowNodeRun(ctx context.Context, n NodeRun) error 
 	if !n.FinishedAt.IsZero() {
 		finished = n.FinishedAt.UTC().Format(time.RFC3339Nano)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,prev_attempt_id=excluded.prev_attempt_id,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET agent=excluded.agent,model=excluded.model,capability_basis=excluded.capability_basis,session_key=excluded.session_key,status=excluded.status,input_json=excluded.input_json,output_json=excluded.output_json,started_at=excluded.started_at,finished_at=excluded.finished_at,prev_attempt_id=excluded.prev_attempt_id,worktree_id=excluded.worktree_id,worktree_path=excluded.worktree_path,worktree_branch=excluded.worktree_branch,not_before=excluded.not_before,updated_at=excluded.updated_at`, n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, now, now)
 	return err
 }
 
