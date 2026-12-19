@@ -137,6 +137,9 @@ var (
 	ErrPendingAskTargetMismatch   = errors.New("pending ask delivery target mismatch")
 	ErrPendingAskAlreadyClaimed   = errors.New("pending ask already claimed")
 	ErrPendingAskExecutionUnknown = errors.New("pending ask approval execution unknown")
+	// ErrPendingAskDecisionConflict 表示同一 decision_id 被用于不同请求
+	// （动作、目标、载荷、前提或身份不一致）；旧行保持原样，不新建也不重放执行。
+	ErrPendingAskDecisionConflict = errors.New("pending ask decision conflict")
 )
 
 // PendingAskOption / PendingAskQuestion 保留原始稳定 ID，回答只引用这些 ID。
@@ -216,7 +219,7 @@ type PendingAsk struct {
 }
 
 // PendingAskCreate 是新建待办的输入。ID 为空时由存储生成；DecisionID 非空时
-// 充当幂等键，重复创建返回已有行。
+// 仅对同请求幂等，动作/目标/载荷/前提/身份不同返回 ErrPendingAskDecisionConflict。
 type PendingAskCreate struct {
 	ID                 string
 	TaskID             string

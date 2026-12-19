@@ -25076,7 +25076,7 @@ groups:
       - 'server/internal/kanban/workflow_comments.go:delivery := nodeRun'
       - 'server/internal/kanban/task_store_session_lookup.go:FROM router_sessions'
       - 'server/internal/kanban/router_action_authority.go:func (s *ActivityService) requestRouterActionApproval('
-      - 'server/internal/agentgw/approvals_store.go:func migrateApprovalDecisionID(db *sql.DB) error {'
+      - 'server/internal/agentgw/approvals_decision.go:func migrateApprovalDecisionID(db *sql.DB) error {'
       - 'server/internal/agentgw/approvals_exec.go:case "session.maintenance.purge_empty", "session.maintenance.rescue", "session.maintenance.restore":'
       - 'server/internal/kanban/router_action_authority.go:case "purge_empty":'
       - 'server/internal/kanban/router_types.go:LocalNodeID, LocalNodeName string'
@@ -25128,6 +25128,13 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - server/internal/agentgw/approvals_store.go
+      - server/internal/agentgw/approvals_store_util.go
+      - server/internal/agentgw/approvals_types.go
+      - server/internal/agentgw/approvals_decision.go
+      - server/internal/agentgw/approvals_decision_test.go
+      - server/internal/kanban/pending_ask_decision.go
+      - server/internal/kanban/pending_ask_decision_test.go
       - cli/cmd/agent_cli_task.go
       - cli/cmd/agent_cli_task_archive_test.go
       - server/app/workspace_build.go
@@ -25197,6 +25204,8 @@ groups:
       - server/internal/testutil/kanbantemplate.go
       - server/internal/testutil/kanbantemplate_test.go
     tests:
+      - server/internal/agentgw/approvals_decision_test.go
+      - server/internal/kanban/pending_ask_decision_test.go
       - cli/cmd/agent_cli_task_archive_test.go
       - server/internal/api/http_local_agent_task_archive_test.go
       - server/internal/kanban/service_archive_test.go

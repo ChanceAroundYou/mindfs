@@ -32,7 +32,8 @@ const (
 
 // ApprovalRequest 是新建审批卡的输入。Origin* 记录发起方，Target* 记录动作目标
 // （空 TargetNode → 取 OriginNode）。Payload 是动作参数；Precondition 是 CAS 锚点
-// （空 = 无 CAS）。DecisionID 用于幂等去重；TTL 为 0 时取默认 24h。
+// （空 = 无 CAS）。DecisionID 仅对同请求幂等，动作/目标/载荷/前提/身份不同
+// 返回 ErrApprovalDecisionConflict；TTL 为 0 时取默认 24h。
 type ApprovalRequest struct {
 	UserID        string
 	OriginNode    string
@@ -110,4 +111,7 @@ var (
 	// ErrApprovalExecutionUnknown 表示执行权已被持久化领取后进程中断，
 	// 外部动作是否发生无法确认；该行不能自动重放。
 	ErrApprovalExecutionUnknown = errors.New("approval_execution_unknown")
+	// ErrApprovalDecisionConflict 表示同一 decision_id 被用于不同请求
+	// （动作、目标、载荷、前提或身份不一致）；旧行保持原样，不新建也不重放执行。
+	ErrApprovalDecisionConflict = errors.New("approval_decision_conflict")
 )

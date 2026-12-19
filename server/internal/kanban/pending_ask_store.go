@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,6 +26,8 @@ decided_user_id, decision_note, decided_at, end_reason, ended_by, ended_at, crea
 type PendingAskStore struct {
 	db  *sql.DB
 	now func() time.Time
+	// createMu 串行化 CreatePendingAsk 的 decision 查重与写入；跨进程冲突由唯一索引兜底。
+	createMu sync.Mutex
 }
 
 func NewPendingAskStore(db *sql.DB) *PendingAskStore {
@@ -270,6 +273,8 @@ func (s *PendingAskStore) CreatePendingAsk(ctx context.Context, in PendingAskCre
 	if err := s.ready(); err != nil {
 		return PendingAsk{}, err
 	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	in.ID = strings.TrimSpace(in.ID)
 	in.TaskID = strings.TrimSpace(in.TaskID)
 	in.RunflowID = strings.TrimSpace(in.RunflowID)
@@ -318,7 +323,7 @@ func (s *PendingAskStore) CreatePendingAsk(ctx context.Context, in PendingAskCre
 	if in.DecisionID != "" {
 		existing, err := s.GetPendingAskByDecisionID(ctx, in.DecisionID)
 		if err == nil {
-			return existing, nil
+			return pendingAskDecisionReplay(existing, in)
 		}
 		if !errors.Is(err, ErrPendingAskNotFound) {
 			return PendingAsk{}, err
@@ -349,8 +354,12 @@ INSERT INTO pending_asks (`+pendingAskColumns+`) VALUES (`+
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
 			if in.DecisionID != "" {
-				if existing, getErr := s.GetPendingAskByDecisionID(ctx, in.DecisionID); getErr == nil {
-					return existing, nil
+				existing, getErr := s.GetPendingAskByDecisionID(ctx, in.DecisionID)
+				if getErr == nil {
+					return pendingAskDecisionReplay(existing, in)
+				}
+				if !errors.Is(getErr, ErrPendingAskNotFound) {
+					return PendingAsk{}, getErr
 				}
 			}
 			return PendingAsk{}, ErrPendingAskExists
