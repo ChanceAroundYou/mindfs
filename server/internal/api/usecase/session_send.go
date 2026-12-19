@@ -88,7 +88,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if seq, reuseID, ok := reuseUserTurnIdentity(in); ok {
 		userExchangeSeq, turnID = seq, reuseID
 	} else {
-		userExchangeSeq, turnID, err = persistUserTurnExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp, in.Sender)
+		userExchangeSeq, turnID, err = persistDeliveryExchange(ctx, manager, current, in.Content, in.Agent, resolvedMode, resolveRuntimeEffort(in.Agent, current, in.Effort), resolvedFastService, userTimestamp, in.Sender, completion.deliveryID)
 	}
 	if err != nil {
 		log.Printf("[session] persist.user.error root=%s session=%s agent=%s err=%v", in.RootID, in.Key, in.Agent, err)

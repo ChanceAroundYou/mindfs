@@ -25128,6 +25128,7 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - server/internal/api/usecase/session_turn_identity_persist.go
       - server/internal/api/appcontext_workflow.go
       - server/internal/api/appcontext_workflow_test.go
       - server/internal/api/usecase/session.go

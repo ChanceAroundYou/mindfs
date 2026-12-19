@@ -58,7 +58,7 @@ func TestSendWorkflowCommentDeliveryReplayAndUnknown(t *testing.T) {
 
 	other := exec
 	other.DeliveryID = "delivery-comment-2"
-	if err := app.SendWorkflowComment(ctx, other, "第二条留言"); err != nil {
+	if err := app.SendWorkflowComment(ctx, other, "第一条留言"); err != nil {
 		t.Fatalf("different delivery SendWorkflowComment: %v", err)
 	}
 	if got := countSessionUserRows(t, manager, created.Key); got != 2 {

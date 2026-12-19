@@ -13,6 +13,10 @@ import (
 )
 
 func persistUserTurnExchange(ctx context.Context, manager *session.Manager, current *session.Session, content, agent, mode, effort, fastService string, ts time.Time, sender *session.ExchangeSender) (int, string, error) {
+	return persistDeliveryExchange(ctx, manager, current, content, agent, mode, effort, fastService, ts, sender, "")
+}
+
+func persistDeliveryExchange(ctx context.Context, manager *session.Manager, current *session.Session, content, agent, mode, effort, fastService string, ts time.Time, sender *session.ExchangeSender, claimedDeliveryID string) (int, string, error) {
 	exchangeCtx := session.WithExchangeSource(ctx, session.ExchangeSourceLive)
 	exchangeCtx = session.WithExchangeSender(exchangeCtx, sender)
 	if current == nil {
@@ -31,7 +35,8 @@ func persistUserTurnExchange(ctx context.Context, manager *session.Manager, curr
 	// mint mindfs_id 在判重**之后**：判重命中时这一轮已经有了自己的 id（要从已有行
 	// 取回来），mint 一个新的只是浪费。判重不看身份而看内容，是因为实时侧此刻
 	// 还不知道 agent 侧的 id —— 行还没发出去。
-	if exchangeAlreadyRecorded(ctx, manager, current, "user", "", content, ts) {
+	// A newly claimed delivery is distinct even when two instructions have identical text.
+	if claimedDeliveryID == "" && exchangeAlreadyRecorded(ctx, manager, current, "user", "", content, ts) {
 		return recordedUserExchangeSeq(ctx, manager, current, content, ts), recordedUserExchangeTurnID(ctx, manager, current, content, ts), nil
 	}
 	// mindfs_id 恒为确定性 UUIDv5。user 行在发送那一刻拿不到 agent 侧 id
