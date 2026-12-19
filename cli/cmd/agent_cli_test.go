@@ -306,3 +306,11 @@ func TestOperatorStdinOnlyLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorStdinNeverBecomesDispatchPrompt(t *testing.T) {
+	var stderr bytes.Buffer
+	code, _ := agentCLIDispatch([]string{"--operator-stdin", "admin", "dispatch"}, io.Discard, &stderr, "", "", "", false)
+	if code != 2 || !strings.Contains(stderr.String(), "--operator-stdin") {
+		t.Fatalf("operator input reached dispatch parser: exit %d", code)
+	}
+}

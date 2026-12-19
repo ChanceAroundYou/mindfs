@@ -185,9 +185,11 @@ func agentCLIDispatch(args []string, stdout, stderr io.Writer, addrOverride, loc
 	if err != nil {
 		return agentCLIExitWithError(stderr, err), nil
 	}
-	// dispatch is a local validated entry: it must work for claude/codex even
-	// when no MindFS daemon is running, so it bypasses the gateway client.
+	// dispatch.Parse may read a prompt from stdin. Never give it the password pipe.
 	if verb == "dispatch" {
+		if globals.operator != "" {
+			return agentCLIExitWithError(stderr, &agentUsageError{err: errors.New("dispatch cannot use --operator-stdin")}), nil
+		}
 		return agentCLIRunDispatch(globals, rest, addrOverride, localToken, callerToken, tty, stdout, stderr), nil
 	}
 	client, err := newAgentCLIClient(addrOverride, localToken, callerToken, tty, globals)
