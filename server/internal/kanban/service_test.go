@@ -182,44 +182,83 @@ func waitForCondition(t *testing.T, cond func() bool) {
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC
-	setupTestDBTemplate()
-	os.Exit(m.Run())
+	cleanup := setupTestDBTemplate()
+	code := m.Run()
+	if err := cleanup(); err != nil {
+		fmt.Fprintln(os.Stderr, "cleanup kanban test db template:", err)
+		if code == 0 {
+			code = 1
+		}
+	}
+	os.Exit(code)
 }
 
 // setupTestDBTemplate 在测试进程内用真实迁移建一次空任务库，之后每个 NewTaskStore
 // 通过 TestDBTemplateEnv 复制它，省掉逐例重跑整套 DDL 的 fsync 开销。
-func setupTestDBTemplate() {
+// 返回的 cleanup 由 TestMain 在 m.Run() 返回后调用：恢复环境变量并删除整个模板
+// 目录（用例落盘的任务库也在该目录下）。
+func setupTestDBTemplate() func() error {
 	if os.Getenv(TestDBTemplateEnv) != "" {
-		return
+		return func() error { return nil }
 	}
+	prevDir, hadDir := os.LookupEnv(TestTaskDBDirEnv)
+	prevTpl, hadTpl := os.LookupEnv(TestDBTemplateEnv)
 	dir, err := os.MkdirTemp("", "mindfs-kanban-template-")
 	if err != nil {
 		panic(fmt.Sprintf("kanban test template dir: %v", err))
 	}
+	cleanup := func() error {
+		var err error
+		// 先删目录再恢复环境变量：退出窗口里若有晚到写入，仍被限制在临时
+		// 目录内由重试清掉，不会落到真实配置目录。
+		for i := 0; i < 100; i++ {
+			if err = os.RemoveAll(dir); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if hadDir {
+			_ = os.Setenv(TestTaskDBDirEnv, prevDir)
+		} else {
+			_ = os.Unsetenv(TestTaskDBDirEnv)
+		}
+		if hadTpl {
+			_ = os.Setenv(TestDBTemplateEnv, prevTpl)
+		} else {
+			_ = os.Unsetenv(TestDBTemplateEnv)
+		}
+		return err
+	}
+	fail := func(format string, args ...any) func() error {
+		_ = cleanup()
+		panic(fmt.Sprintf(format, args...))
+	}
 	// 设备单库后任务库不再按 root 落盘：测试进程统一把库根指到临时目录，
 	// taskDBPath 按 root 路径散列分文件，用例之间互不串数据。
 	if err := os.Setenv(TestTaskDBDirEnv, dir); err != nil {
-		panic(fmt.Sprintf("kanban test db dir env: %v", err))
+		return fail("kanban test db dir env: %v", err)
 	}
 	root := fs.NewRootInfo("root", "root", dir)
 	store, err := NewTaskStore(root) // 模板变量尚未设置 → 走真实迁移
 	if err != nil {
-		panic(fmt.Sprintf("kanban test template migrate: %v", err))
+		return fail("kanban test template migrate: %v", err)
 	}
 	// 把 WAL 内容并回主库，保证只拷主文件即可自洽（默认回滚日志模式下为空操作）。
 	if _, err := store.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		panic(fmt.Sprintf("kanban test template checkpoint: %v", err))
+		_ = store.Close()
+		return fail("kanban test template checkpoint: %v", err)
 	}
 	if err := store.Close(); err != nil {
-		panic(fmt.Sprintf("kanban test template close: %v", err))
+		return fail("kanban test template close: %v", err)
 	}
 	tpl, err := taskDBPath(root)
 	if err != nil {
-		panic(fmt.Sprintf("kanban test template path: %v", err))
+		return fail("kanban test template path: %v", err)
 	}
 	if err := os.Setenv(TestDBTemplateEnv, tpl); err != nil {
-		panic(fmt.Sprintf("kanban test template env: %v", err))
+		return fail("kanban test template env: %v", err)
 	}
+	return cleanup
 }
 
 // realMigrate 让迁移语义专测退回真实迁移，不复用模板库（模板只有空 schema）。
