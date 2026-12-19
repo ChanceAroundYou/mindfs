@@ -20,6 +20,14 @@ func TestTaskPendingListOwnerIsolation(t *testing.T) {
 	if len(items[0].Task.PendingAsks) != 2 || len(items[1].Task.PendingAsks) != 0 {
 		t.Fatal("wrong task or owner")
 	}
+	overview := []kanban.TaskOverviewItem{{RootID: root.ID, Task: items[0].Task}, {RootID: "unrelated", Task: items[0].Task}, {RootID: root.ID, Task: items[1].Task}}
+	overview[0].Task.PendingAsks = nil
+	if err := h.attachOverviewPendingAsks(ctx, overview); err != nil {
+		t.Fatal(err)
+	}
+	if len(overview[0].Task.PendingAsks) != 2 || len(overview[1].Task.PendingAsks) != 0 || len(overview[2].Task.PendingAsks) != 0 {
+		t.Fatal("overview lost owner isolation or leaked stale tasks")
+	}
 	for _, a := range items[0].Task.PendingAsks {
 		if a.ID == "foreign" {
 			t.Fatal("wrong owner")

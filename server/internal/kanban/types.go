@@ -149,6 +149,24 @@ func worktreeDirUsable(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+// PublicState 将历史任务状态转换为详情和概览共用的四态，不改变调度器持有的快照。
+func (t Task) PublicState() Task {
+	switch t.Status {
+	case StatusPaused, StatusWaitingUser:
+		t.Status = StatusPending
+		// 旧记录没有启动时间时沿用迁移演练的估算规则，避免被当作新任务。
+		if t.StartedAt == "" && !t.CreatedAt.IsZero() {
+			t.StartedAt = t.CreatedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case StatusFail, "failed":
+		t.Status = StatusCancelled
+		if t.LastError == "" {
+			t.LastError = t.ResultSummary
+		}
+	}
+	return t
+}
+
 // MarshalJSON 在标准字段之外补上派生的 worktree_missing。
 //
 // 走这条路而不是在每个 handler 里手工加字段：Task 从不被整体序列化进 SQLite
@@ -157,7 +175,7 @@ func worktreeDirUsable(path string) bool {
 // 逐个加必然漏。
 func (t Task) MarshalJSON() ([]byte, error) {
 	type alias Task // 去掉方法，避免无限递归
-	out := alias(t)
+	out := alias(t.PublicState())
 	out.WorktreeMissing = t.WorktreeMissingNow()
 	return json.Marshal(out)
 }

@@ -40,11 +40,12 @@ type overviewTaskProjection struct {
 	// 任务名，任务列表和对话开头看不出区别。
 	ResultSummary string `json:"result_summary,omitempty"`
 	// StartedAt / LastError 驱动看板 pending 的未开始/待处理拆分与错误说明。
-	StartedAt   string    `json:"started_at,omitempty"`
-	LastError   string    `json:"last_error,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	CompletedAt string    `json:"completed_at,omitempty"`
+	StartedAt   string                  `json:"started_at,omitempty"`
+	PendingAsks []kanban.TaskPendingAsk `json:"pending_asks,omitempty"`
+	LastError   string                  `json:"last_error,omitempty"`
+	CreatedAt   time.Time               `json:"created_at"`
+	UpdatedAt   time.Time               `json:"updated_at"`
+	CompletedAt string                  `json:"completed_at,omitempty"`
 	// ArchivedAt 共享卡片读它来决定给「归档」还是「取消归档」键（#86）。
 	// 工作台当前在 SQL 层就把归档任务滤掉了，所以这个键事实上恒为空；留着是因为
 	// 卡片读什么、投影带什么必须一一对应（见 http_tasks_overview_card_parity_test.go），
@@ -100,6 +101,7 @@ type overviewAuxFlags struct {
 // 刻意不在这里复用 kanban.Task：那个结构体是**所有**任务端点共用的，
 // 给它加 omitempty 会连带改变单任务详情与项目看板的响应。
 func projectOverviewTask(task kanban.Task) overviewTaskProjection {
+	task = task.PublicState()
 	return overviewTaskProjection{
 		ID:                task.ID,
 		TaskNumber:        task.TaskNumber,
@@ -112,6 +114,7 @@ func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 		ResultSummary:     task.ResultSummary,
 		StartedAt:         task.StartedAt,
 		LastError:         task.LastError,
+		PendingAsks:       task.PendingAsks,
 		WorkflowRetryable: task.WorkflowRetryable,
 		CreatedAt:         task.CreatedAt,
 		UpdatedAt:         task.UpdatedAt,
@@ -163,6 +166,9 @@ func (h *HTTPHandler) handleKanbanTasksOverview(w http.ResponseWriter, r *http.R
 		return
 	}
 	items, err := svc.Overview(r.Context())
+	if err == nil {
+		err = h.attachOverviewPendingAsks(r.Context(), items)
+	}
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err)
 		return

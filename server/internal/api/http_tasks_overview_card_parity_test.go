@@ -85,6 +85,7 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		TaskTemplateID:   "tpl_1",
 		TaskTemplateName: "默认模板",
 		Status:           "waiting_user",
+		PendingAsks:      []kanban.TaskPendingAsk{{ID: "ask-1", TaskID: "task_parity"}},
 		MainSessionKey:   "1791109592-9f9b6b12c4f1",
 		ResultSummary:    "登录页已经改好了",
 		StartedAt:        "2026-10-01T12:00:00Z",
@@ -187,4 +188,23 @@ func camelToSnake(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+func TestTaskFourStateWireParity(t *testing.T) {
+	for old, want := range map[string]string{"paused": "pending", "waiting_user": "pending", "fail": "cancelled", "pending": "pending", "success": "success", "running": "running", "cancelled": "cancelled"} {
+		task := kanban.Task{Status: old, CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}
+		for _, value := range []any{task, projectOverviewTask(task)} {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got kanban.Task
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != want || (want == "pending" && (got.StartedAt == "") != (old == "pending")) {
+				t.Errorf("%T: %s => %s started=%q", value, old, got.Status, got.StartedAt)
+			}
+		}
+	}
 }
