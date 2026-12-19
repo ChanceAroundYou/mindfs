@@ -2,8 +2,6 @@ package kanban
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -99,6 +97,10 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 			}
 			continue
 		}
+		// 持久指令只由绑定的尝试处理；另一节点可能已成功，正等待独立恢复。
+		if r.DeliveryID != "" {
+			continue
+		}
 		if _, stillActive := containsNodeRun(active, r.NodeRunID); !stillActive {
 			// The bound node ended without this function seeing a deliverable
 			// state (cancel/fail). Never move the comment to a later node, but
@@ -162,7 +164,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		sendErr := store.sendBoundComment(ctx, exec, r, sender)
 		release()
 		if sendErr != nil {
-			if _, err := store.MessageQueue().findByIdempotencyKey(ctx, run.TaskID, "node:"+r.CommentID); err == nil {
+			if r.DeliveryID != "" {
 				return sendErr
 			}
 			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr, deliveryUncertain)
@@ -177,20 +179,16 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 // Existing comments predate message_queue. Only use their legacy body when no
 // durable message exists; a mismatched binding must never fall back to sending.
 func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecution, r workflowCommentRow, sender WorkflowCommentSender) error {
-	q := s.MessageQueue()
-	msg, err := q.findByIdempotencyKey(ctx, exec.Task.ID, "node:"+r.CommentID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if r.DeliveryID == "" {
 		return sender.SendWorkflowComment(ctx, exec, r.Body)
 	}
-	if err != nil {
-		return err
-	}
+	q := s.MessageQueue()
 	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.NodeRun.RunID, NodeID: exec.Node.ID, SessionKey: exec.NodeRun.SessionKey}
 	head, err := q.NextPending(ctx, target)
 	if err != nil {
 		return err
 	}
-	if head == nil || head.ID != msg.ID || head.RootID != exec.RootID {
+	if head == nil || head.ID != r.DeliveryID || head.RootID != exec.RootID {
 		return ErrCommentBindingConflict
 	}
 	exec.DeliveryID = head.ID

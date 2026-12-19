@@ -35,11 +35,13 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT cr.request_id, cr.comment_id, cr.status, cr.node_run_id, cr.session_key,
 		        COALESCE((SELECT a.body FROM task_activities a WHERE a.task_id=cr.task_id AND a.id=cr.comment_id), ''),
-		        cr.created_at
+		        cr.created_at, COALESCE(q.id, '')
 		 FROM continue_requests cr
+		 LEFT JOIN message_queue q ON q.task_id=cr.task_id AND q.target_kind=?
+		   AND q.idempotency_key='node:'||cr.comment_id
 		 WHERE cr.task_id=? AND cr.status IN (?,?)
 		 ORDER BY cr.created_at ASC, cr.request_id ASC`,
-		strings.TrimSpace(taskID), ContinueRequestQueued, ContinueRequestPendingPhase)
+		MessageTargetNode, strings.TrimSpace(taskID), ContinueRequestQueued, ContinueRequestPendingPhase)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +50,7 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 	for rows.Next() {
 		var r workflowCommentRow
 		var created string
-		if err := rows.Scan(&r.RequestID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &r.Body, &created); err != nil {
+		if err := rows.Scan(&r.RequestID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &r.Body, &created, &r.DeliveryID); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = parseDBTime(created)

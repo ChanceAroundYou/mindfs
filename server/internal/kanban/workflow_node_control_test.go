@@ -307,6 +307,38 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 	}
 }
 
+func TestNodeQueueRecoveryIsolatesSiblingTargets(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-two", "run-two", agentGraph("a", "b"))
+	must(t, store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false), "running")
+	for _, id := range []string{"a", "b"} {
+		nr := NodeRun{ID: workflowNodeRunID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: NodeRunRunning, SessionKey: "session-" + id}
+		if _, ok, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !ok {
+			t.Fatalf("claim %s: %v", id, err)
+		}
+		act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "act-" + id, TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: id})
+		must(t, err, "append")
+		_, err = store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID)
+		must(t, err, "enqueue")
+		nr.Status = NodeRunSuccess
+		must(t, store.UpsertWorkflowNodeRun(ctx, nr), "finish")
+	}
+	rs := &RouterService{service: svc, store: NewRouterStore(store.db), rootID: root.ID}
+	sender := &recordingCommentSender{}
+	svc.SetWorkflowCommentSender(sender)
+	must(t, rs.recoverQueuedMessages(ctx), "recover")
+	seen := map[string]bool{}
+	for _, exec := range sender.execs {
+		if exec.NodeRun.SessionKey != "session-"+exec.Prompt || exec.DeliveryID == "" {
+			t.Fatalf("wrong target for %s", exec.Prompt)
+		}
+		seen[exec.Prompt] = true
+	}
+	if len(sender.execs) != 2 || !seen["a"] || !seen["b"] {
+		t.Fatalf("deliveries=%v", seen)
+	}
+}
+
 func TestNodeQueueRebindOnlyOriginalSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-switch", "run-switch", agentGraph("worker"))

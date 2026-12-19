@@ -34,6 +34,7 @@ type workflowCommentBinding struct {
 // workflowCommentRow 是投递队列要读的一行：留言正文在 activity 上，执行
 // 绑定与状态在 continue_requests 上。
 type workflowCommentRow struct {
+	DeliveryID string
 	RequestID  string
 	CommentID  string
 	Status     string
