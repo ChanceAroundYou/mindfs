@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"mindfs/server/internal/agentgw"
+	"mindfs/server/internal/kanban"
 )
 
 // handleApprovalsList 返回本账户审批卡的增量列表（浏览器侧，只读）。
@@ -99,6 +100,10 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 	}
 	approve := decision == "approve"
 	userID := h.approvalUserID()
+	if err := h.syncPendingAskApprovalDecision(r.Context(), userID, id, approve, body.Note); err != nil {
+		respondPendingAskApprovalError(w, err)
+		return
+	}
 
 	decided, err := h.Approvals.Decide(r.Context(), userID, id, approve, body.Note, "browser")
 	if err != nil {
@@ -197,5 +202,77 @@ func respondApprovalError(w http.ResponseWriter, err error) {
 		respondApprovalCode(w, http.StatusConflict, "approval_execution_unknown")
 	default:
 		respondError(w, http.StatusInternalServerError, err)
+	}
+}
+
+// pendingAskApprovalLifecycle 在 Kanban 与 pending_asks 都可用时返回生命周期适配器；
+// 老装配（无 Kanban）保持仅 legacy 账本行为。
+func (h *HTTPHandler) pendingAskApprovalLifecycle() *kanban.PendingAskApprovalLifecycle {
+	if h == nil || h.AppContext == nil || h.AppContext.Kanban == nil {
+		return nil
+	}
+	return kanban.NewPendingAskApprovalLifecycle(h.AppContext.Kanban, h.approvalUserID)
+}
+
+// syncPendingAskApprovalDecision 在 legacy 决定与执行之前同步审批决定到 pending_asks。
+// 只有 legacy 行存在且仍为 pending 时同步；历史行没有 pending ask 时保持原行为。
+func (h *HTTPHandler) syncPendingAskApprovalDecision(ctx context.Context, userID, id string, approve bool, note string) error {
+	lifecycle := h.pendingAskApprovalLifecycle()
+	if lifecycle == nil {
+		return nil
+	}
+	current, err := h.Approvals.Get(ctx, userID, id)
+	if err != nil || current.Status != agentgw.ApprovalPending {
+		return nil
+	}
+	decision := kanban.PendingAskDecisionReject
+	if approve {
+		decision = kanban.PendingAskDecisionApprove
+	}
+	_, err = lifecycle.DecideTaskApproval(ctx, id, kanban.PendingAskDecisionInput{
+		Decision:    decision,
+		ActorRole:   kanban.PendingAskActorUser,
+		ActorUserID: userID,
+		Note:        note,
+	})
+	if errors.Is(err, kanban.ErrPendingAskNotFound) {
+		return nil
+	}
+	return err
+}
+
+// syncPendingAskApprovalCancel 把 CLI 取消同步为 pending_asks 的 cancelled 终态。
+func (h *HTTPHandler) syncPendingAskApprovalCancel(ctx context.Context, userID, id string) error {
+	lifecycle := h.pendingAskApprovalLifecycle()
+	if lifecycle == nil {
+		return nil
+	}
+	current, err := h.Approvals.Get(ctx, userID, id)
+	if err != nil || current.Status != agentgw.ApprovalPending {
+		return nil
+	}
+	_, err = lifecycle.CancelTaskApprovalForUser(ctx, id, userID, "approval_cancelled")
+	if errors.Is(err, kanban.ErrPendingAskNotFound) {
+		return nil
+	}
+	return err
+}
+
+func respondPendingAskApprovalError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, kanban.ErrPendingAskUnauthorized):
+		respondApprovalCode(w, http.StatusForbidden, "approval_forbidden")
+	case errors.Is(err, kanban.ErrPendingAskExpired):
+		respondApprovalError(w, agentgw.ErrApprovalExpired)
+	case errors.Is(err, kanban.ErrPendingAskNotOpen), errors.Is(err, kanban.ErrPendingAskAlreadyClaimed):
+		respondApprovalError(w, agentgw.ErrApprovalAlreadyDecided)
+	case errors.Is(err, kanban.ErrPendingAskExecutionUnknown):
+		respondApprovalError(w, agentgw.ErrApprovalExecutionUnknown)
+	case errors.Is(err, kanban.ErrPendingAskDecisionConflict):
+		respondApprovalError(w, agentgw.ErrApprovalDecisionConflict)
+	case errors.Is(err, kanban.ErrPendingAskStoreNotReady):
+		respondApprovalError(w, agentgw.ErrApprovalStoreNotReady)
+	default:
+		respondApprovalError(w, err)
 	}
 }

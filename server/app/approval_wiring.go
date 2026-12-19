@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"mindfs/server/internal/agentgw"
 	"mindfs/server/internal/api"
@@ -39,15 +41,19 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	}
 	handler.Approvals = store
 	services.Approvals = store
-	handler.ApprovalCreator = approvalCreatorAdapter{store: store}
+	adapter := approvalCreatorAdapter{store: store}
 	if services.Kanban != nil {
-		services.Kanban.SetApprovalCreator(approvalCreatorAdapter{store: store})
+		adapter.pending = kanban.NewPendingAskApprovalLifecycle(services.Kanban, services.RuntimeUserID)
+		services.Kanban.SetApprovalCreator(adapter)
 	}
+	handler.ApprovalCreator = adapter
 }
 
-// approvalCreatorAdapter 把 kanban 的 L3 卡创建端口适配到 agentgw.ApprovalStore。
+// approvalCreatorAdapter 把 kanban 的 L3 卡创建端口适配到 agentgw.ApprovalStore，
+// 有 Kanban 服务时同时把同一审批镜像进 root 维度的 pending_asks。
 type approvalCreatorAdapter struct {
-	store *agentgw.ApprovalStore
+	store   *agentgw.ApprovalStore
+	pending *kanban.PendingAskApprovalLifecycle
 }
 
 func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanban.TaskApprovalRequest) (string, error) {
@@ -70,6 +76,34 @@ func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanba
 	})
 	if err != nil {
 		return "", err
+	}
+	if a.pending != nil {
+		var expiresAt *time.Time
+		if !created.ExpiresAt.IsZero() {
+			expiresAt = &created.ExpiresAt
+		}
+		if _, err := a.pending.CreateTaskApprovalWithID(ctx, kanban.TaskApprovalRequest{
+			UserID:        created.UserID,
+			OriginNode:    created.OriginNode,
+			OriginRootID:  created.OriginRootID,
+			OriginSession: created.OriginSession,
+			OriginTaskID:  created.OriginTaskID,
+			CallerRole:    created.CallerRole,
+			CallerAgent:   created.CallerAgent,
+			Reason:        created.Reason,
+			TargetNode:    created.TargetNode,
+			TargetRootID:  created.TargetRootID,
+			ActionKind:    created.ActionKind,
+			Summary:       created.Summary,
+			Payload:       created.Payload,
+			Precondition:  created.Precondition,
+			DecisionID:    created.DecisionID,
+		}, created.ID, expiresAt); err != nil {
+			if errors.Is(err, kanban.ErrPendingAskDecisionConflict) {
+				return "", agentgw.ErrApprovalDecisionConflict
+			}
+			return "", err
+		}
 	}
 	return created.ID, nil
 }

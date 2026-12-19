@@ -84,6 +84,10 @@ func (h *HTTPHandler) handleLocalAgentApprovals(w http.ResponseWriter, r *http.R
 			respondError(w, http.StatusNotFound, errors.New("not found"))
 			return
 		}
+		if err := h.syncPendingAskApprovalCancel(r.Context(), userID, id); err != nil {
+			respondPendingAskApprovalError(w, err)
+			return
+		}
 		a, err := h.Approvals.Cancel(r.Context(), userID, id)
 		if err != nil {
 			respondApprovalError(w, err)
