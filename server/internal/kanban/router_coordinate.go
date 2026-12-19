@@ -74,7 +74,7 @@ func routerTriggerForEvent(ev RouterEvent) (RouterTrigger, RouterTriggerKind) {
 		kind = RouterTriggerTurnSettled
 	case RouterEventTurnStalled:
 		kind = RouterTriggerTurnStalled
-	case RouterEventTurnHeartbeat:
+	case RouterEventTurnHeartbeat, RouterEventScheduledCheck:
 		kind = RouterTriggerTurnHeartbeat
 	case RouterEventTurnInterrupted:
 		kind = RouterTriggerTurnInterrupted

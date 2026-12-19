@@ -68,7 +68,7 @@ func routerEventHasVerifiableOrigin(ctx context.Context, svc *Service, event Rou
 	}
 	switch event.Kind {
 	case RouterEventTurnSettled, RouterEventTurnStalled, RouterEventTaskOrphaned,
-		RouterEventTurnInterrupted, RouterEventTurnHeartbeat, RouterEventWorkerRequest:
+		RouterEventTurnInterrupted, RouterEventTurnHeartbeat, RouterEventScheduledCheck, RouterEventWorkerRequest:
 		return true
 	case RouterEventRunSettled, RouterEventRunFailed, RouterEventRunStalled,
 		RouterEventStartupReconcile, RouterEventCompletionBlocked, RouterEventGateWaiting:

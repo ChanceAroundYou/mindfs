@@ -26,6 +26,7 @@
   "router_resume_node",
   "router_resume_runflow",
   "router_resume_task",
+  "router_schedule_check",
   "router_send_to_node",
   "router_session_maintenance",
   "router_set_node_model",

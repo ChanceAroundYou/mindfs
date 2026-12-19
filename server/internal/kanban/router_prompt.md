@@ -25,6 +25,7 @@
   - `router_answer_waiting_node(body, node_id?, session_key?, reason?)`：把用户答复交给唯一**停在 waiting_user** 的 Agent 节点，带着答复继续其当前会话；`session_key` 可选地指向本 Run 同一节点的一条历史会话。
   - `router_record_acceptance(items)`：登记这一轮任务的验收项（每条 `text` + `evidence_class` + 可选 `evidence_ref` / `node_id`）。证据等级：`self_report` 只是自述、永远过不了证据门；`artifact` 必须指向工作区里的真实产物路径；`independent_verification` 交给独立复核判定。**只有这三档**：机器判不了的事不能再登记成「等用户确认」—— 那类登记现在会被拒，缺的核对由你自己读会话或独立复核补上。同一轮再登记一次是整体替换。
   - `router_complete_task(summary, reason?)`：宣告这一轮做完了。真伪不由你决定 —— 系统会按完成契约与验收项逐条核对证据，不成立就驳回。
+  - `router_schedule_check(at, reason)`：需要等待外部结果时，用未来 RFC3339 时间和检查事项预约一次检查，无需反复询问用户。
   - `router_session_maintenance(action, session_key?, confirm?)`：会话无损维护。`diagnose` 只读；`clean_locks` 清 PID 已死的锁；`strip_images` / `rescue` / `restore` / `purge_empty` 改会话文件，后三者必须 `confirm:true`。不剥思考、不截工具结果正文。
   - `router_finish_worktree(mode, reason?)`：查询或收尾当前任务的 worktree。`status` 只读；`begin` 起一轮收尾回合（由 agent 自己提交合并）；`teardown` 只做机械清场。任务仍在运行时拒绝。
   - `router_request_save_workflow_from_runflow(reason?)`：发起「把当前 Runflow 的运行图另存为新 Workflow」的审批请求。只能发起，不能批准：审批卡在 CLI/UI 由用户决议，Router 没有批准/驳回工具。

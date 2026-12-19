@@ -48,3 +48,34 @@ func TestCoordinatorTickLeavesFreshClaims(t *testing.T) {
 		t.Fatalf("新鲜领取被收回：status = %q", got)
 	}
 }
+
+func TestScheduledCheckDueAndReplay(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	ctx := context.Background()
+	env := routerToolEnv{store: f.store, brief: &SituationBrief{Task: RouterBriefTask{ID: "task-1", RootID: f.root.ID}}}
+	due := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	for range 2 {
+		if _, err := env.scheduleCheckTool().Handler(ctx, []byte(`{"at":"`+due.Format(time.RFC3339)+`","reason":"check results"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	var n int
+	if err := f.store.db.QueryRow(`SELECT count(*),min(id) FROM router_events WHERE kind='scheduled_check'`).Scan(&n, &id); err != nil || n != 1 {
+		t.Fatalf("appointments=%d err=%v", n, err)
+	}
+	if ok, err := f.events.ClaimEvent(ctx, id, "early"); ok || err != nil {
+		t.Fatalf("early claim=%v err=%v", ok, err)
+	}
+	pending, err := f.events.ListPendingEvents(ctx, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("premature=%d err=%v", len(pending), err)
+	}
+	if _, err := f.store.db.Exec(`UPDATE router_events SET payload_json=json_set(payload_json,'$.due',?) WHERE id=?`, time.Now().Unix()-1, id); err != nil {
+		t.Fatal(err)
+	}
+	f.router.coordinateTick()
+	defer func() { ev := f.eventByID(t, "task-1", id); t.Log(ev.Status, ev.LastError, ev.Attempt) }()
+	f.waitEvent(t, id, RouterEventDone)
+}

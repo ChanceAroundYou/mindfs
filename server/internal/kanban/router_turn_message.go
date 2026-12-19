@@ -199,6 +199,8 @@ func routerEventTitle(kind string) string {
 		return "节点回合结束"
 	case RouterEventTurnStalled:
 		return "节点回合一段时间未见新输出"
+	case RouterEventScheduledCheck:
+		return "预约检查"
 	case RouterEventTurnHeartbeat:
 		return "节点回合心跳"
 	case RouterEventTaskOrphaned:

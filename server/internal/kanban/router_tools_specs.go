@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type routerToolEnv struct {
@@ -53,6 +54,7 @@ func (e *routerToolEnv) tools() []RouterToolSpec {
 		e.withdrawCommentTool(),
 		e.finishWorktreeTool(),
 		e.sessionMaintenanceTool(),
+		e.scheduleCheckTool(),
 		e.pauseTaskTool(),
 		e.resumeTaskTool(),
 		// node
@@ -455,4 +457,38 @@ func (e *routerToolEnv) deliverTool() RouterToolSpec {
 			})
 		},
 	}
+}
+
+func (e *routerToolEnv) scheduleCheckTool() RouterToolSpec {
+	return RouterToolSpec{Name: "router_schedule_check", Object: RouterToolTask, Action: "schedule_check", Class: RouterToolWrite,
+		Description: "预约一次任务检查。at 为未来 RFC3339 时间，reason 为检查事项。",
+		InputSchema: objectSchema(map[string]any{"at": map[string]any{"type": "string"}, "reason": map[string]any{"type": "string"}}, []string{"at", "reason"}),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var args struct{ At, Reason string }
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return "", err
+			}
+			at, err := time.Parse(time.RFC3339, args.At)
+			reason := strings.TrimSpace(args.Reason)
+			if err != nil || at.Unix() <= time.Now().Unix() || reason == "" || len(reason) > 1024 {
+				return "", errors.New("expected future RFC3339 at and nonempty reason (max 1024 bytes)")
+			}
+			if e.store == nil || e.brief == nil {
+				return "", errors.New("missing task context")
+			}
+			task := e.brief.Task
+			payload, err := json.Marshal(map[string]any{"due": at.Unix(), "excerpt": reason})
+			if err != nil {
+				return "", err
+			}
+			key := fmt.Sprintf("check:%d:%s", at.Unix(), reason)
+			ev, _, err := NewRouterStore(e.store.db).InsertEvent(ctx, RouterEvent{
+				RootID: task.RootID, TaskID: task.ID, Kind: RouterEventScheduledCheck, InstanceKey: key,
+				TurnID: routerEventTurnID(task.ID, RouterEventScheduledCheck, key), PayloadJSON: string(payload),
+			})
+			if err != nil {
+				return "", err
+			}
+			return ev.ID, nil
+		}}
 }

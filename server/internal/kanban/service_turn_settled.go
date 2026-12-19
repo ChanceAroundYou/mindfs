@@ -33,7 +33,7 @@ func routerEventAllowsEmptyRun(kind RouterEventKind) bool {
 	switch kind {
 	case RouterEventCompletionBlocked, RouterEventTurnSettled,
 		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
-		RouterEventWorkerRequest:
+		RouterEventWorkerRequest, RouterEventScheduledCheck:
 		return true
 	default:
 		return false
@@ -339,7 +339,7 @@ func routerTurnAllowsNoUserActivity(kind string) bool {
 	switch kind {
 	case string(RouterEventTurnSettled), string(RouterEventTurnStalled),
 		string(RouterEventTaskOrphaned), string(RouterEventTurnInterrupted),
-		string(RouterEventTurnHeartbeat), string(RouterEventWorkerRequest):
+		string(RouterEventTurnHeartbeat), string(RouterEventScheduledCheck), string(RouterEventWorkerRequest):
 		return true
 	case string(RouterEventRunSettled), string(RouterEventRunFailed),
 		string(RouterEventRunStalled), string(RouterEventStartupReconcile),

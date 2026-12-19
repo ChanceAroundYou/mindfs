@@ -34,8 +34,9 @@ const (
 	// 没了。两者都没有 Run，由 taskHealthSweep 按 5 分钟桶去重后写入。
 	RouterEventTurnStalled RouterEventKind = "turn_stalled"
 	// W3：长任务每 30 分钟没有用户可见汇报时的进度探针。
-	RouterEventTurnHeartbeat RouterEventKind = "turn_heartbeat"
-	RouterEventTaskOrphaned  RouterEventKind = "task_orphaned"
+	RouterEventScheduledCheck RouterEventKind = "scheduled_check"
+	RouterEventTurnHeartbeat  RouterEventKind = "turn_heartbeat"
+	RouterEventTaskOrphaned   RouterEventKind = "task_orphaned"
 	// 重启恢复（W3）：重启把在飞回合带走之后补发的事件，W3-3 由
 	// settleOrphanDirectReplies 写入，Router 据此决定重试或告知用户。
 	RouterEventTurnInterrupted RouterEventKind = "turn_interrupted"
@@ -213,7 +214,7 @@ func knownRouterEventKind(kind RouterEventKind) bool {
 		RouterEventRunStalled, RouterEventStartupReconcile,
 		RouterEventCompletionBlocked, RouterEventTurnSettled,
 		RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat, RouterEventTurnInterrupted,
-		RouterEventWorkerRequest:
+		RouterEventWorkerRequest, RouterEventScheduledCheck:
 		return true
 	default:
 		return false
