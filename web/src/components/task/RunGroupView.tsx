@@ -6,7 +6,6 @@ import { RunTimeline } from "./RunTimeline";
 import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
-  runAggregateStatus,
   runDoneCount,
   runDurationMs,
   runVersionLabel,
@@ -57,7 +56,7 @@ export function RunGroupView({
 }: RunGroupViewProps) {
   const { t } = useI18n();
   const { run, nodeRuns, nodeNames, nodeKinds } = group;
-  const status = runAggregateStatus(run.graph, run.node_states, nodeRuns);
+  const status = run.status;
   const statusColor = nodeRunStatusColor(status);
   const statusKey = ROUND_STATUS_LABELS[status];
   const statusLabel = statusKey ? t(statusKey) : status;
@@ -80,7 +79,7 @@ export function RunGroupView({
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const taskDone = taskStatus === "success" || taskStatus === "approved";
   const roundUnfinished =
-    status === "fail" || status === "cancelled" || status === "unknown" || status === "pending";
+    status === "fail" || status === "cancelled" || status === "pending";
 
   return (
     <div data-testid={`run-group-${run.id}`} style={containerStyle}>

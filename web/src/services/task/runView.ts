@@ -32,8 +32,8 @@ export async function fetchWorkflowRun(rootId: string, taskId: string, nodeId?: 
 export type WorkflowNodeRunsResult = {
   /** 平铺的全部节点执行行（旧形状，仍可用于「最近一次有会话的节点」这类挑选）。 */
   nodeRuns: NodeRunPayload[];
-  /** 按 Run 分组的历史轮次（旧的在前）；后端未返回时为 null，展示层回落到单个 Run。 */
-  runs: WorkflowRunNodeRuns[] | null;
+  /** 按 Run 分组的历史轮次（旧的在前）。 */
+  runs: WorkflowRunNodeRuns[];
 };
 
 export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, nodeId?: string): Promise<WorkflowNodeRunsResult> {
@@ -41,9 +41,10 @@ export async function fetchWorkflowNodeRuns(rootId: string, taskId: string, node
   const payload = await protectedJSON<{ node_runs?: NodeRunPayload[]; runs?: WorkflowRunNodeRuns[] }>(
     appURL(`/api/tasks/${encodeURIComponent(taskId)}/workflow-run/nodes`, params, nodeId),
   );
+  if (!Array.isArray(payload?.runs)) throw new Error("Missing runflow history");
   return {
     nodeRuns: Array.isArray(payload?.node_runs) ? payload.node_runs : [],
-    runs: Array.isArray(payload?.runs) ? payload.runs : null,
+    runs: payload.runs,
   };
 }
 

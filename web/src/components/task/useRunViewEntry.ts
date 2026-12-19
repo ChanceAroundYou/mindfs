@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchTaskEngine, fetchWorkflowNodeRuns, fetchWorkflowRun } from "../../services/task/runView";
+import { fetchTaskEngine, fetchWorkflowNodeRuns } from "../../services/task/runView";
 import { postTaskHumanGate, type HumanGateDecision } from "../../services/task/humanGate";
 import type { WorkflowRunNodeRuns } from "../../shared/taskComments";
 import type { NodeRunSnapshot } from "./RunTimeline";
-import { legacyRunsFromNodeRuns } from "./runTimelineModel";
 
 // 运行视图入口的取数逻辑（.ts，允许 import services —— 视图 .tsx 不允许）。
 //
@@ -93,9 +92,6 @@ export function useRunViewEntry(
   // 展开时才取数（折叠状态不发请求）。refreshKey 也重取：新回合开始的 Run 与
   // 节点行都是回合中途才出现的，不跟着重取就永远停在展开那一刻的快照。
   //
-  // 旧后端（还没升级、只回平铺 node_runs、没有 runs）在这里就地归一化成「一轮」：
-  // 不归一化的话展示层拿到 runs=null 会「加载结束、什么都不画」，升级窗口里运行
-  // 视图就是一片空白。归一化只在这一层，视图与纯函数仍然只认一种形状。
   useEffect(() => {
     if (!open || !runId) {
       setLoading(false);
@@ -106,14 +102,7 @@ export function useRunViewEntry(
     fetchWorkflowNodeRuns(rootId, taskId, nodeId)
       .then(async (result) => {
         if (cancelled) return;
-        if (result.runs !== null) {
-          setRuns(result.runs);
-        } else {
-          // 旧后端：补取引擎绑定的 Run 快照，把平铺节点行归一化成「一轮」。
-          const snapshot = await fetchWorkflowRun(rootId, taskId, nodeId).catch(() => null);
-          if (cancelled) return;
-          setRuns(legacyRunsFromNodeRuns(result.nodeRuns, snapshot, runId, taskId));
-        }
+        setRuns(result.runs);
         setError("");
       })
       .catch((err) => {
@@ -136,12 +125,7 @@ export function useRunViewEntry(
       try {
         await postTaskHumanGate(rootId, taskId, { workflowNodeId: nodeRun.node_id, decision }, nodeId);
         const result = await fetchWorkflowNodeRuns(rootId, taskId, nodeId);
-        if (result.runs !== null) {
-          setRuns(result.runs);
-        } else {
-          const snapshot = await fetchWorkflowRun(rootId, taskId, nodeId).catch(() => null);
-          setRuns(legacyRunsFromNodeRuns(result.nodeRuns, snapshot, runId, taskId));
-        }
+        setRuns(result.runs);
       } catch (err) {
         setGateError(err instanceof Error ? err.message : String(err));
       } finally {

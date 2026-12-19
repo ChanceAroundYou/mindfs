@@ -6,7 +6,6 @@ import {
   nodeSessionKeys,
   nodesSharingSession,
   nodeShowsNotRunYet,
-  runAggregateStatus,
   runDoneCount,
   runDurationMs,
   runVersionLabel,
@@ -75,28 +74,6 @@ test("nodeRunStatus prefers the latest run row over a stale snapshot state", () 
   assert.equal(nodeRunStatus("a", null, runs), "success", "latest iteration wins");
   assert.equal(nodeRunStatus("b", { b: "running" }, runs), "running", "projection fills nodes with no run row");
   assert.equal(nodeRunStatus("missing", null, runs), "pending");
-});
-
-test("runAggregateStatus reports what a human should see first", () => {
-  const graph = { nodes: [{ id: "a" }, { id: "b" }], edges: [] };
-  assert.equal(runAggregateStatus(graph, { a: "waiting_user", b: "running" }, []), "waiting_user");
-  assert.equal(runAggregateStatus(graph, { a: "running", b: "fail" }, []), "running");
-  assert.equal(runAggregateStatus(graph, { a: "fail", b: "pending" }, []), "fail");
-  assert.equal(runAggregateStatus(graph, { a: "fail", b: "unknown" }, []), "fail", "a real failure outranks unknown evidence");
-  assert.equal(runAggregateStatus(graph, { a: "success", b: "pending" }, []), "pending", "partial success is not success");
-  assert.equal(runAggregateStatus(graph, { a: "success", b: "skipped" }, []), "success");
-});
-
-// cancelled / unknown 不是失败：任务可能在新一轮或会话里继续做到完成。
-// 把它们报成 fail 会让已完成的任务看起来一团红（#142 的 plan=unknown、
-// implement=cancelled 就是这种形状）。
-test("runAggregateStatus does not turn cancelled or unknown into failure", () => {
-  const graph = { nodes: [{ id: "a" }, { id: "b" }], edges: [] };
-  assert.equal(runAggregateStatus(graph, { a: "cancelled", b: "cancelled" }, []), "cancelled");
-  assert.equal(runAggregateStatus(graph, { a: "success", b: "cancelled" }, []), "cancelled");
-  assert.equal(runAggregateStatus(graph, { a: "unknown", b: "cancelled" }, []), "unknown");
-  assert.equal(runAggregateStatus(graph, { a: "success", b: "unknown" }, []), "unknown");
-  assert.equal(runAggregateStatus(graph, { a: "unknown", b: "fail" }, []), "fail");
 });
 
 // 节点不拥有会话：同一轮里两个节点可以复用同一个 session_key，重试也可能

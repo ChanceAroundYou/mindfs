@@ -161,32 +161,6 @@ export function buildRunGraphLayout(graph: RunGraphSnapshot): RunGraphLayout {
   };
 }
 
-// 这一轮整体状态。按「人需要先看到什么」排序：等人 > 还在跑 > 失败 > 结果
-// 未确认 > 已中止 > 全部完成 > 其它。
-//
-// cancelled 不是失败：它表示这一轮没有继续执行（被新一轮取代、任务在会话里
-// 继续推进后收尾）。unknown 也不是失败：执行记录没有落定（典型是服务重启
-// 时无法确认副作用），不能据此判定节点出错。把两者都报成「失败」会让已经
-// 完成的任务看起来一团红。
-export function runAggregateStatus(
-  graph: RunGraphSnapshot,
-  nodeStates: Record<string, string> | null | undefined,
-  nodeRuns: NodeRunPayload[],
-): string {
-  const statuses = nodeRunStatuses(graph, nodeStates, nodeRuns).map((row) => row.status);
-  if (statuses.length === 0) return "pending";
-  const set = new Set(statuses);
-  if (set.has("waiting_user")) return "waiting_user";
-  if (set.has("running")) return "running";
-  if (set.has("fail") || set.has("rejected")) return "fail";
-  if (set.has("unknown")) return "unknown";
-  if (set.has("cancelled")) return "cancelled";
-  if (statuses.every((status) => status === "success" || status === "approved" || status === "skipped")) {
-    return "success";
-  }
-  return "pending";
-}
-
 function laterNodeRun(a: NodeRunPayload, b: NodeRunPayload): NodeRunPayload {
   const rank = (row: NodeRunPayload) => [
     row.iteration ?? 0,

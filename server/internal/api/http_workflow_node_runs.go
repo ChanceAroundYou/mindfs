@@ -17,6 +17,7 @@ import (
 // WorkflowID/Name/Source 是给运行视图表头用的：Run 只存版本 id（"wf2:v1" 或
 // "adhoc:..."），不带名字。缺省时留给前端回落到版本 id，因此这里不阻断请求。
 type runWithNodeRuns struct {
+	Status string `json:"status"`
 	*kanban.WorkflowRun
 	NodeRuns       []kanban.NodeRun            `json:"node_runs"`
 	Trajectory     *kanban.RouterRunProjection `json:"trajectory,omitempty"`
@@ -105,7 +106,13 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 			return
 		}
 		workflowID, workflowName, workflowSource := workflowDisplayMeta(r.Context(), workflows, runs[i])
+		stopped, err := store.WorkflowRunHasEvent(r.Context(), runs[i].ID, kanban.WorkflowEventRunCancelled)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err)
+			return
+		}
 		groups = append(groups, runWithNodeRuns{
+			Status:         runs[i].RunflowStatus(nodes, stopped),
 			WorkflowRun:    runs[i],
 			NodeRuns:       nodes,
 			Trajectory:     trajectoryByRun[runs[i].ID],

@@ -5,7 +5,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { RunNodeRunRow } from "../src/components/task/RunNodeRunRow.tsx";
-import { runHistoryGroups, legacyRunsFromNodeRuns } from "../src/components/task/runTimelineModel.ts";
+import { runHistoryGroups } from "../src/components/task/runTimelineModel.ts";
 
 // 运行视图的多轮历史 + 逐节点会话入口。
 //
@@ -92,33 +92,6 @@ test("null / 缺字段的输入返回空数组，不抛错", () => {
   assert.deepEqual(runHistoryGroups(undefined), []);
   assert.deepEqual(runHistoryGroups([{ id: "" }]), []);
   assert.deepEqual(runHistoryGroups([{ id: "run-1" }]), []);
-});
-
-// 旧后端（只回平铺 node_runs、没有 runs）必须回落成「一轮」，否则升级窗口里
-// 运行视图展开是空白。回落归一化在 hook 里做，这里钉住纯函数的语义。
-test("旧后端回包归一化成一轮：Run 快照 + 平铺节点行", () => {
-  const rows = [nodeRun("nr-1", "run-1", "n1"), nodeRun("nr-2", "run-1", "n2")];
-  const snapshot = run("run-1", [{ id: "n1", name: "研究", kind: "agent" }], undefined);
-  const legacy = legacyRunsFromNodeRuns(rows, snapshot, "run-1", "task-1");
-  assert.equal(legacy.length, 1, "a flat payload is exactly one round");
-  assert.equal(legacy[0].id, "run-1", "the engine snapshot keeps the real run id");
-  const groups = runHistoryGroups(legacy);
-  assert.equal(groups.length, 1);
-  assert.equal(groups[0].nodeNames.n1, "研究", "node names come from the snapshot graph");
-  assert.deepEqual(groups[0].nodeRuns.map((n) => n.id), ["nr-1", "nr-2"]);
-});
-
-test("旧后端连 Run 快照也取不到时仍然画出节点行", () => {
-  const rows = [nodeRun("nr-1", "run-1", "n1")];
-  const legacy = legacyRunsFromNodeRuns(rows, null, "run-1", "task-1");
-  assert.equal(legacy.length, 1, "a missing snapshot must not hide the node rows");
-  assert.equal(legacy[0].id, "run-1", "fall back to the bound run id");
-  assert.deepEqual(runHistoryGroups(legacy)[0].nodeRuns.map((n) => n.id), ["nr-1"]);
-});
-
-test("没有节点行时回落不造出空轮次", () => {
-  assert.deepEqual(legacyRunsFromNodeRuns([], null, "run-1", "task-1"), []);
-  assert.deepEqual(legacyRunsFromNodeRuns(null, null, "run-1", "task-1"), []);
 });
 
 test("独立的「工作流会话」入口已彻底删除", () => {

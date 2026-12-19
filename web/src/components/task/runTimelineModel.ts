@@ -131,23 +131,6 @@ export function runHistoryGroups(
   return groups;
 }
 
-// 旧后端（`/workflow-run/nodes` 只回平铺 `node_runs`、没有 `runs`）的归一化：
-// 把平铺节点行包成「一轮」。不归一化的话展示层拿到 `runs=null` 会「加载结束、
-// 什么都不画」—— 前后端版本不一致的窗口里，运行视图展开就是一片空白。
-//
-// Run 快照尽力而为：取不到时用一个最小 Run 顶替（节点名回落成 node_id，没有
-// graph 就没有节点类型），把已经发生的执行记录藏起来比缺节点名更糟。
-export function legacyRunsFromNodeRuns(
-  nodeRuns: ReadonlyArray<NodeRunPayload> | null | undefined,
-  snapshot: WorkflowRunNodeRuns | null | undefined,
-  runId: string,
-  taskId: string,
-): WorkflowRunNodeRuns[] {
-  const rows = Array.isArray(nodeRuns) ? nodeRuns : [];
-  if (rows.length === 0) return [];
-  return [{ ...(snapshot ?? { id: runId, task_id: taskId, revision: 0 }), node_runs: rows }];
-}
-
 // 节点耗时（started_at → finished_at）。缺任一端、时间非法或倒挂都返回 null：
 // 运行视图宁可不显示，也不能编一个数出来。
 export function nodeRunDurationMs(nodeRun: {

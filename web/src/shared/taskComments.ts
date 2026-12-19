@@ -152,6 +152,7 @@ export type RouterAgentTurnPayload = {
  * 执行（旧形状把 `runs` 省掉时，展示层回落到只画当前 Run）。
  */
 export type WorkflowRunNodeRuns = WorkflowRunPayload & {
+  status: "pending" | "running" | "success" | "fail" | "cancelled";
   node_runs?: NodeRunPayload[];
   trajectory?: RouterRunProjectionPayload;
 };

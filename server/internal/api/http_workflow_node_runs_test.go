@@ -68,6 +68,7 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 		NodeRuns []kanban.NodeRun `json:"node_runs"`
 		Runs     []struct {
 			ID             string           `json:"id"`
+			Status         string           `json:"status"`
 			NodeRuns       []kanban.NodeRun `json:"node_runs"`
 			WorkflowID     string           `json:"workflow_id"`
 			WorkflowName   string           `json:"workflow_name"`
@@ -79,6 +80,9 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	}
 	if len(out.Runs) != 2 {
 		t.Fatalf("runs = %d, want 2 (every round): %s", len(out.Runs), rec.Body.String())
+	}
+	if out.Runs[1].Status != "pending" {
+		t.Fatalf("queued node must not count as running; got %q", out.Runs[1].Status)
 	}
 	if out.Runs[0].ID != engine.WorkflowRunID || out.Runs[1].ID != round2.ID {
 		t.Fatalf("runs order = %q,%q want oldest first", out.Runs[0].ID, out.Runs[1].ID)
