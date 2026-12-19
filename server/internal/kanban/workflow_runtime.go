@@ -327,7 +327,7 @@ func (s *Service) CreateWorkflowNodeAttempt(ctx context.Context, rootID, taskID,
 // createWorkflowNodeAttempt 是显式重试的唯一实现；notBefore 非空时新行一建好就带
 // 配额挂起，driver 醒来也只会跳过它，等 coordinate 到点唤醒。
 func (s *Service) createWorkflowNodeAttempt(ctx context.Context, rootID, taskID, nodeRunID, reason, notBefore string) (NodeRun, error) {
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, RouterSessionModeNew, "")
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, "", "")
 }
 
 func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, requestedSessionKey string) (NodeRun, error) {
@@ -362,6 +362,9 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	sessionMode = strings.TrimSpace(sessionMode)
 	if sessionMode == "" {
 		sessionMode = RouterSessionModeNew
+		if strings.TrimSpace(original.SessionKey) != "" {
+			sessionMode = RouterSessionModeContinue
+		}
 	}
 	if sessionMode != RouterSessionModeNew && sessionMode != RouterSessionModeContinue {
 		return NodeRun{}, fmt.Errorf("%w: invalid session mode %q", ErrWorkflowNodeRunNotActionable, sessionMode)

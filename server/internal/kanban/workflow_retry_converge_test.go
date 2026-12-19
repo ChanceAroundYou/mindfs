@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func retryEventCount(t *testing.T, store *TaskStore, runID string) int {
@@ -122,5 +123,36 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	}
 	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 3); err == nil {
 		t.Fatal("converged retry must not create attempt 3")
+	}
+}
+
+func TestRetryKeepsBoundSessionByDefault(t *testing.T) {
+	ctx := context.Background()
+	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-live")
+	runner := newRuntimeRunner(-1)
+	svc.SetWorkflowNodeRunner(runner)
+
+	original := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
+	original.SessionKey = "original-session"
+	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, original)
+	if err != nil || !won {
+		t.Fatalf("claim=%v err=%v", won, err)
+	}
+	original = claimed
+	if err := store.BeginWorkflowNodeRun(ctx, original, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BindWorkflowNodeSession(ctx, original, "original-session"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishWorkflowNodeRun(ctx, original, NodeRunFail, nil, time.Now().UTC(), WorkflowEventNodeFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.createWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "retry", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.SessionKey != original.SessionKey || sessionModeForNodeRun(next) != RouterSessionModeContinue {
+		t.Fatalf("retry session=%q mode=%q", next.SessionKey, sessionModeForNodeRun(next))
 	}
 }

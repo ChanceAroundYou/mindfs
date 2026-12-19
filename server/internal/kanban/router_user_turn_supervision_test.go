@@ -53,6 +53,9 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	})
 	retried, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 2)
 	must(t, err, "retry NodeRun")
+	if retried.SessionKey != "" || sessionModeForNodeRun(retried) != RouterSessionModeNew {
+		t.Fatalf("explicit new reused %q", retried.SessionKey)
+	}
 	if retried.PrevAttemptID != "nr-1" {
 		t.Fatalf("prev attempt = %q, want nr-1", retried.PrevAttemptID)
 	}
