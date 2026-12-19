@@ -200,8 +200,8 @@ func TestUserTurnReopensSuccessfulNodeWithBoundSession(t *testing.T) {
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "重新检查", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "reopen")
 	waitForCondition(t, func() bool {
-		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 2)
-		return err == nil && nr.SessionKey == "bound" && nr.PrevAttemptID == "nr-1"
+		nr, err := f.store.WorkflowNodeRunByKey(ctx, "run-1", "agent-1", "", 0, 1)
+		return err == nil && nr.SessionKey == "bound" && nr.ID == "nr-1" && nr.Status != NodeRunSuccess
 	})
 }
 

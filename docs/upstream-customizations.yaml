@@ -25135,6 +25135,10 @@ groups:
       - server/internal/kanban/task_store_scan.go
       - server/internal/kanban/task_store_write.go
       - server/internal/kanban/task_started_at_test.go
+      - server/internal/kanban/router_journey_harness_test.go
+      - server/internal/kanban/router_journey_scenario1_test.go
+      - server/internal/kanban/router_journey_scenario4_test.go
+      - server/internal/kanban/task_store_node_reopen.go
       - server/internal/kanban/legacy_migration_drill.go
       - server/internal/kanban/legacy_migration_drill_approvals.go
       - server/internal/kanban/legacy_migration_drill_messages.go

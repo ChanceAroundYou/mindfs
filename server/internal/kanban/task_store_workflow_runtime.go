@@ -310,6 +310,9 @@ func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Contex
 	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
 		next.BindingVersion++
 	}
+	if original.Status == NodeRunSuccess {
+		return s.reopenSuccessfulNode(ctx, original, next)
+	}
 	return s.claimWorkflowNodeRun(ctx, next, &original)
 }
 
