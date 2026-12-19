@@ -19,9 +19,10 @@ func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, nodeRun NodeR
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, updated_at=?
-WHERE id=? AND status IN (?,?,?)
+WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=?
   AND attempt = (SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=?)`,
-		sessionKey, now, nodeRun.ID, NodeRunFail, NodeRunUnknown, NodeRunCancelled, nodeRun.RunID, nodeRun.NodeID)
+		sessionKey, now, nodeRun.ID, NodeRunFail, NodeRunUnknown, NodeRunCancelled,
+		nodeRun.RunID, nodeRun.NodeID, nodeRun.SessionKey, nodeRun.RunID, nodeRun.NodeID)
 	if err != nil {
 		return err
 	}

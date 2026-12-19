@@ -104,3 +104,22 @@ func TestSetNodeSessionRefusesSuccessfulNode(t *testing.T) {
 		t.Fatalf("successful row session changed: %q", latest.SessionKey)
 	}
 }
+
+func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-cas", "run-cas", twoAgentGraph())
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "original")
+	if ok, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "timeout"); err != nil || !ok {
+		t.Fatalf("unknown %v %v", ok, err)
+	}
+	nr = latestAttemptRow(t, store, run.ID, "execute")
+	if err := store.RebindWorkflowNodeSession(ctx, nr, "current"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RebindWorkflowNodeSession(ctx, nr, "stale"); err == nil {
+		t.Fatal("stale binding replaced current session")
+	}
+	if latestAttemptRow(t, store, run.ID, "execute").SessionKey != "current" {
+		t.Fatal("current session changed")
+	}
+}
