@@ -28,13 +28,32 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	if s == nil || strings.TrimSpace(rootID) == "" || strings.TrimSpace(sessionKey) == "" || strings.TrimSpace(turnID) == "" || strings.TrimSpace(stepID) == "" {
 		return errors.New("router activity Step identity required")
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil
+	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
 		return err
 	}
 	taskID, err := store.TaskIDForSession(ctx, sessionKey)
-	if err != nil || taskID == "" {
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
+	}
+	if taskID == "" {
+		return nil
+	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" || isTerminalStatus(task.Status) {
+		return nil
 	}
 	run, err := store.WorkflowRunForTask(ctx, taskID)
 	if explicitRunID != "" {
@@ -43,19 +62,31 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 			return errors.New("replay run does not own session task")
 		}
 	}
-	if err != nil || run == nil {
+	if err != nil {
+		if errors.Is(err, ErrWorkflowRunNotFound) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
+	}
+	if run == nil {
+		return nil
 	}
 	var node *NodeRun
 	if explicitRunID != "" {
 		if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
 			node = &nodeRun
-		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) {
+		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+			if errors.Is(nodeErr, context.Canceled) {
+				return nil
+			}
 			return nodeErr
 		}
 	} else if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
 		node = &nodeRun
-	} else if !errors.Is(nodeErr, sql.ErrNoRows) {
+	} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+		if errors.Is(nodeErr, context.Canceled) {
+			return nil
+		}
 		return nodeErr
 	}
 	raw, err := json.Marshal(map[string]string{"session_key": sessionKey, "identity": stepID})
@@ -65,6 +96,9 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	ev := RouterEvent{RootID: rootID, TaskID: taskID, RunID: run.ID, Kind: RouterEventStepObserved, InstanceKey: stepID, TurnID: turnID, Summary: summary, PayloadJSON: string(raw), StepID: stepID, StepKind: kind, StepSeq: seq, CreatedAt: time.Now().UTC()}
 	applyRouterEventEnvelope(&ev, ev.Kind, node)
 	_, _, err = NewRouterStore(store.db).InsertEvent(ctx, ev)
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
 	return err
 }
 
@@ -138,6 +172,9 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" {
+		return nil
 	}
 	origin, err := s.routerEventOriginForRun(ctx, store, run)
 	if err != nil {

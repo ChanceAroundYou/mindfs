@@ -406,6 +406,7 @@ func (s *Service) scanRouterEventSourcesBounded(ctx context.Context, rootID stri
 	rows, err := store.db.QueryContext(ctx, `
 SELECT r.id FROM workflow_runs r JOIN tasks t ON t.id = r.task_id
 WHERE t.root_id = ?
+  AND t.archived_at = ''
   AND (substr(r.updated_at, 1, 19) >= ?
        OR EXISTS (SELECT 1 FROM workflow_node_runs n WHERE n.run_id = r.id AND n.status IN (?, ?, ?)))
 ORDER BY r.created_at ASC, r.id ASC`,
@@ -437,6 +438,9 @@ ORDER BY r.created_at ASC, r.id ASC`,
 		if err != nil {
 			return result, err
 		}
+		if strings.TrimSpace(task.ArchivedAt) != "" {
+			continue
+		}
 		origin, err := s.routerEventOriginForRun(ctx, store, run)
 		if err != nil {
 			return result, err
@@ -455,4 +459,3 @@ ORDER BY r.created_at ASC, r.id ASC`,
 	s.pruneRouterStallObservations(running)
 	return result, nil
 }
-

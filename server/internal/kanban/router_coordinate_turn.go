@@ -88,15 +88,13 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		return
 	}
 	promptHash := RouterPromptHash()
-	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
+	setup := rs.prepareRouterModelTurn(ctx, agent, rootID, taskID, config, promptHash, "", brief)
+	sessionKey := setup.sessionKey
 	firstEventTurn, lastEventTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
 	prompt := routerTurnMessageAt(brief, firstEventTurn, lastEventTurnAt)
-	collector := newRouterTurnCollector(config)
-	env := rs.newRouterToolEnv(brief, collector)
-	timeout := config.TurnTimeout
-	if timeout <= 0 {
-		timeout = defaultRouterTurnTimeout
-	}
+	collector := setup.collector
+	env := setup.env
+	timeout := setup.timeout
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -121,14 +119,8 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		if rs.retryCoordinateEventTurn(ctx, decision, event, reason) {
 			return
 		}
-		if sessionKey != "" {
-			if updateErr := rs.store.UpsertSession(ctx, &RouterSessionRecord{
-				Scope: RouterScopeTask, OwnerID: taskID, RootID: decision.RootID,
-				SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
-				PromptHash: promptHash, Status: RouterSessionFailed, LastError: reason, LastTurnAt: time.Now().UTC(),
-			}); updateErr != nil {
-				log.Printf("[router]/coordinate session.upsert.error task=%s err=%v", taskID, updateErr)
-			}
+		if updateErr := rs.recordRouterSessionFailure(ctx, config, promptHash, taskID, decision.RootID, sessionKey, reason); updateErr != nil {
+			log.Printf("[router]/coordinate session.upsert.error task=%s err=%v", taskID, updateErr)
 		}
 		rs.failCoordinateEventTurn(ctx, decision, RouterDecisionFailed, event.ID, reason)
 		return

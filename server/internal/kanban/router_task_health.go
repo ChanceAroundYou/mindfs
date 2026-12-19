@@ -66,14 +66,15 @@ type taskHealthReply struct {
 
 // taskHealthInput 是判定所需的全部事实。判定是纯函数，取证留给巡检。
 type taskHealthInput struct {
-	Status          string
-	Now             time.Time
-	Replies         []taskHealthReply
-	OpenNodes       bool
-	SessionLive     bool
-	Heartbeat       *taskHealthHeartbeat
-	LastReportAt    time.Time
-	LastHeartbeatAt time.Time
+	Status                string
+	Now                   time.Time
+	Replies               []taskHealthReply
+	OpenNodes             bool
+	SessionLive           bool
+	Heartbeat             *taskHealthHeartbeat
+	LastReportAt          time.Time
+	LastHeartbeatAt       time.Time
+	LastHeartbeatEvidence string
 }
 
 func heartbeatAnchor(in taskHealthInput) time.Time {
@@ -106,7 +107,7 @@ func classifyTaskHealth(in taskHealthInput) taskHealth {
 			// 没有回复行也没有 open 节点/活会话：任务只是一个写着 running 的空壳。
 			if in.OpenNodes || in.SessionLive {
 				if in.SessionLive && in.Heartbeat != nil && (in.Heartbeat.ActivityID != "" || in.Heartbeat.SessionKey != "") {
-					if anchor := heartbeatAnchor(in); !anchor.IsZero() && in.Now.Sub(anchor) >= taskHealthHeartbeatAfter {
+					if taskHealthHeartbeatReady(in) {
 						return taskHealthHeartbeatDue
 					}
 				}
@@ -122,7 +123,7 @@ func classifyTaskHealth(in taskHealthInput) taskHealth {
 				return taskHealthStalledTurn
 			}
 		}
-		if anchor := heartbeatAnchor(in); !anchor.IsZero() && in.Now.Sub(anchor) >= taskHealthHeartbeatAfter {
+		if taskHealthHeartbeatReady(in) {
 			return taskHealthHeartbeatDue
 		}
 		return taskHealthHealthy
@@ -194,6 +195,7 @@ func (s *Service) taskHealthSweep(ctx context.Context, rootID string, now time.T
 			payload["open_nodes"] = false
 		case taskHealthHeartbeatDue:
 			kind = RouterEventTurnHeartbeat
+			payload["evidence_fingerprint"] = taskHealthEvidenceFingerprint(in)
 			if in.Heartbeat != nil {
 				if in.Heartbeat.ActivityID != "" {
 					payload["activity_id"] = in.Heartbeat.ActivityID
@@ -334,10 +336,13 @@ SELECT COALESCE(MAX(created_at), '') FROM task_activities
 WHERE task_id = ? AND author = 'router' AND hidden = 0`, task.ID).Scan(&lastReportRaw); err != nil {
 		return taskHealthInput{}, err
 	}
-	var lastHeartbeatRaw string
-	if err := store.db.QueryRowContext(ctx, `
-SELECT COALESCE(MAX(created_at), '') FROM router_events
-WHERE task_id = ? AND kind = ?`, task.ID, string(RouterEventTurnHeartbeat)).Scan(&lastHeartbeatRaw); err != nil {
+	var lastHeartbeatRaw, lastHeartbeatPayload string
+	err = store.db.QueryRowContext(ctx, `
+SELECT created_at, COALESCE(payload_json, '') FROM router_events
+WHERE task_id = ? AND kind = ?
+ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+		task.ID, string(RouterEventTurnHeartbeat)).Scan(&lastHeartbeatRaw, &lastHeartbeatPayload)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return taskHealthInput{}, err
 	}
 	heartbeat, err := taskHeartbeat(ctx, store, task.ID, replies)
@@ -346,7 +351,9 @@ WHERE task_id = ? AND kind = ?`, task.ID, string(RouterEventTurnHeartbeat)).Scan
 	}
 	return taskHealthInput{
 		Status: task.Status, Now: now, Replies: replies, OpenNodes: openNodes, SessionLive: live,
-		Heartbeat: heartbeat, LastReportAt: parseActivityTime(lastReportRaw), LastHeartbeatAt: parseRouterTime(lastHeartbeatRaw),
+		Heartbeat: heartbeat, LastReportAt: parseActivityTime(lastReportRaw),
+		LastHeartbeatAt:       parseRouterTime(lastHeartbeatRaw),
+		LastHeartbeatEvidence: routerHeartbeatEvidenceFingerprint(lastHeartbeatPayload),
 	}, nil
 }
 
