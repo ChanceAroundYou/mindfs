@@ -33,6 +33,8 @@ func (h *HTTPHandler) handleLocalAgentWorkflows(w http.ResponseWriter, r *http.R
 		body = defaultWorkflowCreateRoot(body, h.isWorkerNode(), identity.RootID)
 	}
 
+	workflowID := workflowIDFromSuffix(suffix)
+	var approvalPrecondition map[string]any
 	action := workflowActionFor(r.Method, suffix)
 	if action == agentgw.ActionWorkflowPublish {
 		draft, derivedAction, derr := h.resolveWorkflowPublishAction(r, isLocal, targetNode, identity.UserID, suffix, body)
@@ -42,9 +44,14 @@ func (h *HTTPHandler) handleLocalAgentWorkflows(w http.ResponseWriter, r *http.R
 		}
 		action = derivedAction
 		body = ensureConfirmedRevision(body, draft.Revision)
+		if action == agentgw.ActionWorkflowPublishGlobal || action == agentgw.ActionWorkflowPublishOverwrite {
+			approvalPrecondition = map[string]any{
+				"workflow_id":         workflowID,
+				"scope":               workflowPublishScope(draft, body),
+				"base_draft_revision": draft.Revision,
+			}
+		}
 	}
-
-	workflowID := workflowIDFromSuffix(suffix)
 	pin := agentgw.PolicyInput{
 		Caller:       identity,
 		Action:       action,
@@ -54,7 +61,7 @@ func (h *HTTPHandler) handleLocalAgentWorkflows(w http.ResponseWriter, r *http.R
 		Reason:       meta.Reason,
 	}
 	summary := "workflow " + string(action) + " " + workflowID
-	if _, allowed := h.enforceLocalAgentPolicy(w, r, pin, summary, map[string]any{"workflow_id": workflowID}); !allowed {
+	if _, allowed := h.enforceLocalAgentPolicyWithPrecondition(w, r, pin, summary, map[string]any{"workflow_id": workflowID}, approvalPrecondition); !allowed {
 		return
 	}
 

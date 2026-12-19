@@ -401,9 +401,10 @@ type RouterAction struct {
 	Items []AcceptanceItemInput `json:"items,omitempty"`
 	// create_approval 的三个字段描述「要人批准什么」：动作、目标、执行参数。
 	// omitempty 兼容存量决策 JSON。
-	ApprovalAction  string         `json:"approval_action,omitempty"`
-	ApprovalTarget  map[string]any `json:"approval_target,omitempty"`
-	ApprovalPayload map[string]any `json:"approval_payload,omitempty"`
+	ApprovalAction       string         `json:"approval_action,omitempty"`
+	ApprovalTarget       map[string]any `json:"approval_target,omitempty"`
+	ApprovalPayload      map[string]any `json:"approval_payload,omitempty"`
+	ApprovalPrecondition map[string]any `json:"approval_precondition,omitempty"`
 }
 
 // IsExecutionAction 报告动作是否会启动/继续一次执行。用于跨动作校验与

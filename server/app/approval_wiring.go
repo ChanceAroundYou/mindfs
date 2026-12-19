@@ -65,6 +65,7 @@ func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanba
 		ActionKind:    in.ActionKind,
 		Summary:       in.Summary,
 		Payload:       in.Payload,
+		Precondition:  in.Precondition,
 		DecisionID:    in.DecisionID,
 	})
 	if err != nil {

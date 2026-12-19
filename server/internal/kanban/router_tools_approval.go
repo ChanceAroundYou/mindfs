@@ -25,6 +25,7 @@ type TaskApprovalRequest struct {
 	Summary       string         `json:"summary"`
 	Reason        string         `json:"reason"`
 	Payload       map[string]any `json:"payload,omitempty"`
+	Precondition  map[string]any `json:"precondition,omitempty"`
 	DecisionID    string         `json:"decision_id,omitempty"`
 }
 
@@ -93,6 +94,10 @@ func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 					"type":        "object",
 					"description": "Optional structured execution parameters.",
 				},
+				"precondition": map[string]any{
+					"type":        "object",
+					"description": "Optional CAS anchors required at execution time (e.g. workflow_id, scope, base_draft_revision).",
+				},
 				"reason": map[string]any{
 					"type":        "string",
 					"description": "Why this action needs human approval (max 1000 bytes).",
@@ -102,22 +107,24 @@ func (e *routerToolEnv) createApprovalTool() RouterToolSpec {
 		},
 		Handler: func(_ context.Context, raw json.RawMessage) (string, error) {
 			var args struct {
-				ActionKind string         `json:"action_kind"`
-				Summary    string         `json:"summary"`
-				Target     map[string]any `json:"target"`
-				Payload    map[string]any `json:"payload"`
-				Reason     string         `json:"reason"`
+				ActionKind   string         `json:"action_kind"`
+				Summary      string         `json:"summary"`
+				Target       map[string]any `json:"target"`
+				Payload      map[string]any `json:"payload"`
+				Precondition map[string]any `json:"precondition"`
+				Reason       string         `json:"reason"`
 			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			action := RouterAction{
-				Kind:            RouterActionCreateApproval,
-				ApprovalAction:  strings.TrimSpace(args.ActionKind),
-				ApprovalTarget:  args.Target,
-				ApprovalPayload: args.Payload,
-				Summary:         strings.TrimSpace(args.Summary),
-				Reason:          strings.TrimSpace(args.Reason),
+				Kind:                 RouterActionCreateApproval,
+				ApprovalAction:       strings.TrimSpace(args.ActionKind),
+				ApprovalTarget:       args.Target,
+				ApprovalPayload:      args.Payload,
+				ApprovalPrecondition: args.Precondition,
+				Summary:              strings.TrimSpace(args.Summary),
+				Reason:               strings.TrimSpace(args.Reason),
 			}
 			if err := validateCreateApprovalAction(e.brief, action); err != nil {
 				return "", err

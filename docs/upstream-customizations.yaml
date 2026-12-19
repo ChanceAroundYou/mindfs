@@ -25131,6 +25131,10 @@ groups:
       - server/internal/kanban/router_store.go
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/service_comments_router.go
+      - server/app/approval_wiring_test.go
+      - server/internal/api/http_approvals_errors_test.go
+      - server/internal/api/http_local_agent_approval_precondition_test.go
+      - server/internal/kanban/router_tools_approval_precondition_test.go
       - server/internal/kanban/service_comments_router_test.go
       - server/internal/kanban/workflow_comments_waiting_delivery_test.go
       - server/internal/kanban/workflow_runtime_test.go

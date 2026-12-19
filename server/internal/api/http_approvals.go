@@ -185,6 +185,8 @@ func respondApprovalError(w http.ResponseWriter, err error) {
 		respondApprovalCode(w, http.StatusNotFound, "approval_not_found")
 	case errors.Is(err, agentgw.ErrApprovalAlreadyDecided):
 		respondApprovalCode(w, http.StatusConflict, "approval_already_decided")
+	case errors.Is(err, agentgw.ErrApprovalDecisionConflict):
+		respondApprovalCode(w, http.StatusConflict, "approval_decision_conflict")
 	case errors.Is(err, agentgw.ErrApprovalExpired):
 		respondApprovalCode(w, http.StatusGone, "approval_expired")
 	case errors.Is(err, agentgw.ErrPreconditionFailed):

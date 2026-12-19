@@ -131,6 +131,7 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 		Summary:      fmt.Sprintf("Router 请求批准 %s", action.Kind),
 		Reason:       strings.TrimSpace(action.Body),
 		Payload:      routerActionApprovalPayload(action),
+		Precondition: action.ApprovalPrecondition,
 		DecisionID:   decisionID,
 	}
 	if payload := routerActionApprovalPayload(action); payload != nil && action.Kind == RouterActionFinishWorktree {

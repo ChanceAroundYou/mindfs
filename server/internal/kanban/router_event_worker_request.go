@@ -193,6 +193,7 @@ func (s *ActivityService) applyRouteCreateApproval(
 		Summary:      firstNonEmptyString(strings.TrimSpace(action.Summary), "router requests "+requested),
 		Reason:       strings.TrimSpace(action.Reason),
 		Payload:      action.ApprovalPayload,
+		Precondition: action.ApprovalPrecondition,
 		DecisionID:   decisionID,
 	})
 	if err != nil {

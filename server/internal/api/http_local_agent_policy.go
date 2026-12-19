@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -58,6 +59,17 @@ func (h *HTTPHandler) enforceLocalAgentPolicy(
 	approvalSummary string,
 	approvalPayload map[string]any,
 ) (agentgw.PolicyDecision, bool) {
+	return h.enforceLocalAgentPolicyWithPrecondition(w, r, in, approvalSummary, approvalPayload, nil)
+}
+
+func (h *HTTPHandler) enforceLocalAgentPolicyWithPrecondition(
+	w http.ResponseWriter,
+	r *http.Request,
+	in agentgw.PolicyInput,
+	approvalSummary string,
+	approvalPayload map[string]any,
+	approvalPrecondition map[string]any,
+) (agentgw.PolicyDecision, bool) {
 	decision := agentgw.EvaluatePolicy(in)
 	switch decision.Decision {
 	case agentgw.DecisionAllow:
@@ -82,7 +94,7 @@ func (h *HTTPHandler) enforceLocalAgentPolicy(
 		})
 		return decision, false
 	case agentgw.DecisionRequireApproval:
-		h.writeApprovalRequired(w, r, in, decision, approvalSummary, approvalPayload)
+		h.writeApprovalRequired(w, r, in, decision, approvalSummary, approvalPayload, approvalPrecondition)
 		return decision, false
 	default: // DecisionFailClosed
 		writeGovernanceResponse(w, http.StatusForbidden, decision, map[string]any{
@@ -103,6 +115,7 @@ func (h *HTTPHandler) writeApprovalRequired(
 	decision agentgw.PolicyDecision,
 	summary string,
 	payload map[string]any,
+	precondition map[string]any,
 ) {
 	if h.ApprovalCreator == nil {
 		body := map[string]any{
@@ -133,12 +146,14 @@ func (h *HTTPHandler) writeApprovalRequired(
 		Summary:       summary,
 		Reason:        in.Reason,
 		Payload:       payload,
+		Precondition:  precondition,
 	})
 	if err != nil {
-		writeGovernanceResponse(w, http.StatusInternalServerError, decision, map[string]any{
+		status, code := approvalCreateFailure(err)
+		writeGovernanceResponse(w, status, decision, map[string]any{
 			"error":         err.Error(),
 			"action_status": "fail_closed",
-			"code":          "approval_create_failed",
+			"code":          code,
 			"action_kind":   string(in.Action),
 		})
 		return
@@ -154,6 +169,19 @@ func (h *HTTPHandler) writeApprovalRequired(
 		body["task_id"] = taskID
 	}
 	writeGovernanceResponse(w, http.StatusAccepted, decision, body)
+}
+
+// approvalCreateFailure maps approval creation failures to HTTP status/code.
+// Decision-id reuse conflicts and stale preconditions are client-visible 409.
+func approvalCreateFailure(err error) (int, string) {
+	switch {
+	case errors.Is(err, agentgw.ErrApprovalDecisionConflict):
+		return http.StatusConflict, "approval_decision_conflict"
+	case errors.Is(err, agentgw.ErrPreconditionFailed):
+		return http.StatusConflict, "precondition_failed"
+	default:
+		return http.StatusInternalServerError, "approval_create_failed"
+	}
 }
 
 func (h *HTTPHandler) writeWorkerAuditIfNeeded(ctx context.Context, in agentgw.PolicyInput, decision agentgw.PolicyDecision) {
