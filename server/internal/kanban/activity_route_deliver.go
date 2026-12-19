@@ -127,9 +127,13 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	state *routeApplyState,
 	action RouterAction,
 ) error {
-	// 与 deliver 同理：答复要落回来源留言，没有留言就没有锚点（G-ZN）。
+	// Worker 求助不伪造用户留言。按决策与目标去重，人工门仍由节点服务拒绝。
+	answerID := routeUserActivityID(userAct)
 	if userAct == nil {
-		return fmt.Errorf("%s requires an originating user activity", action.Kind)
+		if decision == nil || decision.TriggerKind != RouterTriggerWorkerRequest || decision.ID == "" || strings.TrimSpace(action.NodeRunID) == "" {
+			return fmt.Errorf("%s requires an originating user activity", action.Kind)
+		}
+		answerID = routerNodeAnswerPrefix + decision.ID + ":" + action.NodeRunID
 	}
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
@@ -147,14 +151,17 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	}
 	answerer, ok := s.nodeAnswerer.(ActivityNodeSessionAnswerer)
 	if ok {
-		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID, sessionMode, action.BoundSessionKey)
+		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, answerID, sessionMode, action.BoundSessionKey)
 	} else if sessionMode == RouterSessionModeContinue && strings.TrimSpace(action.BoundSessionKey) == "" {
-		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, userAct.ID)
+		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, answerID)
 	} else {
 		return errors.New("answer_waiting_node session mode is unavailable: session-aware answerer not configured")
 	}
 	if err != nil {
 		return err
+	}
+	if userAct == nil {
+		return nil
 	}
 	// 只有真的建了新尝试才说「正在重跑」；同一答复活动的重放必须诚实地说
 	// 它此前已经交过（#152 的回执当年就是无条件声称重跑，而什么都没发生）。

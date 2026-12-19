@@ -16,9 +16,10 @@ import (
 //
 // 所有尝试都记录 prompt 与会话，用来证明用户答复真的进入了节点回合。
 type questionJourneyNodeRunner struct {
-	mu       sync.Mutex
-	attempts map[string]int
-	prompts  map[string][]string
+	questions map[string]string
+	mu        sync.Mutex
+	attempts  map[string]int
+	prompts   map[string][]string
 }
 
 func (r *questionJourneyNodeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
@@ -40,6 +41,9 @@ func (r *questionJourneyNodeRunner) RunWorkflowNode(_ context.Context, exec Work
 	r.mu.Unlock()
 
 	sessionKey := strings.TrimSpace(exec.NodeRun.SessionKey)
+	if q := r.questions[nodeID]; attempt == 1 && q != "" {
+		return WorkflowNodeResult{SessionKey: sessionKey, Outcome: WorkflowNodeBlocked, Reason: q, Output: map[string]any{"question": q}}, nil
+	}
 	switch nodeID {
 	case "node-a", "node-b":
 		if attempt == 1 {
@@ -181,20 +185,7 @@ func questionJourneyDecisionFailure(decision *RouterDecision) string {
 //     node-c 带答复进入第二次尝试并成功，运行整体成功。
 func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	ctx := context.Background()
-	f := newRouteFixture(t, RouterModeCoordinate)
-	f.router.Close()
-	waitForCondition(t, func() bool { return !f.router.coordinateLoopActive() })
-	f.svc.SetRouterConfig(RouterConfig{
-		Mode:        RouterModeCoordinate,
-		IdleClose:   time.Hour,
-		Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn},
-	})
-	f.svc.SetParallelBranches(true)
-
-	runner := &questionJourneyNodeRunner{
-		attempts: map[string]int{},
-		prompts:  map[string][]string{},
-	}
+	f, runner := newQuestionJourney(t)
 	f.svc.SetWorkflowNodeRunner(runner)
 
 	f.agent.steps = [][]scriptedRouterCall{

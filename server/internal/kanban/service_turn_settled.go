@@ -319,6 +319,9 @@ func routerEventAllowsNoUserActivity(kind RouterEventKind) bool {
 // routerTurnAllowsNoUserActivity 是同一口径的字符串版本：决策的 TriggerKind
 // 就是事件 kind，应用侧按它判断「这一轮本来就没有来源留言」。
 func routeActionAllowedWithoutUserActivity(kind string, action RouterActionKind) bool {
+	if action == RouterActionAnswerWaiting && kind == string(RouterTriggerWorkerRequest) {
+		return true
+	}
 	if action == RouterActionMessageAgent || action == RouterActionRunWorkflow {
 		return routerTurnAllowsContinuation(RouterTriggerKind(kind))
 	}

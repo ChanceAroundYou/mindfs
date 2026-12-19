@@ -124,11 +124,15 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 		}
 		return NodeRun{}, false, fmt.Errorf("%w: attempt %d for node %s is already being created by another answer", ErrWorkflowNodeAnswerNotActionable, answered.Attempt, answered.NodeID)
 	}
+	reason := "user_answer"
+	if isRouterNodeAnswer(answered.Input) {
+		reason = "router_answer"
+	}
 	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: answered.ID,
 		Attempt: answered.Attempt, Payload: map[string]any{
 			"prev_attempt_id":    original.ID,
-			"reason":             "user_answer",
+			"reason":             reason,
 			"answer_activity_id": activityID,
 			"answer_excerpt":     truncateRouterText(body, 200),
 			"session_mode":       sessionMode,
@@ -246,4 +250,11 @@ func answerableNodeRun(run *WorkflowRun, nr NodeRun, runs []NodeRun) error {
 		return fmt.Errorf("%w: node %s is %s, not agent", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, node.Kind)
 	}
 	return nil
+}
+
+const routerNodeAnswerPrefix = "router-answer:"
+
+func isRouterNodeAnswer(input map[string]any) bool {
+	id, _ := input["user_answer_activity_id"].(string)
+	return strings.HasPrefix(id, routerNodeAnswerPrefix)
 }

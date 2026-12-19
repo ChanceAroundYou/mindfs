@@ -410,6 +410,9 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
+	if isRouterNodeAnswer(nodeRun.Input) {
+		return prompt + "\n\n## Router 答复（非用户授权）\n" + answer + "\n请基于这个答复继续完成本节点。"
+	}
 	b.WriteString("\n\n## 用户答复\n")
 	if store != nil && strings.TrimSpace(nodeRun.PrevAttemptID) != "" {
 		if prev, err := store.WorkflowNodeRunByID(ctx, nodeRun.PrevAttemptID); err == nil {
