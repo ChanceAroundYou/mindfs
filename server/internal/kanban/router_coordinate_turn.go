@@ -158,6 +158,17 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		// 别的消费者（另一拍/另一进程）已经拿走；它负责落终态。
 		return false
 	}
+	if event.Kind == RouterEventScheduledCheck {
+		task, err := rs.taskStore().GetTask(ctx, event.TaskID)
+		if err != nil {
+			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, "load scheduled task: "+err.Error())
+			return false
+		}
+		if task.RootID != event.RootID || task.ArchivedAt != "" || isTerminalStatus(task.Status) || task.Status == StatusPaused {
+			rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, "scheduled task no longer active")
+			return false
+		}
+	}
 	existing, err := rs.store.DecisionByTurn(ctx, decision.TaskID, decision.TurnID)
 	if err == nil && existing != nil {
 		if !rs.retryInterruptedTurnDecision(ctx, existing, *event) {

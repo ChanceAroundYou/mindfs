@@ -79,3 +79,12 @@ func TestScheduledCheckDueAndReplay(t *testing.T) {
 	defer func() { ev := f.eventByID(t, "task-1", id); t.Log(ev.Status, ev.LastError, ev.Attempt) }()
 	f.waitEvent(t, id, RouterEventDone)
 }
+
+func TestScheduledCheckSkipsCompletedTask(t *testing.T) {
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventScheduledCheck, TurnID: "due-terminal", PayloadJSON: `{"due":1,"excerpt":"check"}`})
+	f.setTaskStatus(t, "task-1", StatusSuccess)
+	f.router.coordinateTick()
+	f.waitEvent(t, ev.ID, RouterEventSkipped)
+}
