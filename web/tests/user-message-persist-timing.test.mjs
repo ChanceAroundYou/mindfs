@@ -31,9 +31,9 @@ const bodyEnd = nextFunc < 0 ? sessionGo.length : nextFunc;
 assert.ok(bodyEnd > bodyStart, "SendMessage body should be bounded");
 const body = sessionGo.slice(bodyStart, bodyEnd);
 
-const persistAt = body.indexOf("persistUserTurnExchange(");
+const persistAt = body.indexOf("persistDeliveryExchange(");
 const agentSendAt = body.indexOf("runtime.SendMessage(");
-assert.ok(persistAt >= 0, "user 行应通过 persistUserTurnExchange 落盘");
+assert.ok(persistAt >= 0, "user 行应通过 persistDeliveryExchange 落盘");
 assert.ok(agentSendAt >= 0, "runtime.SendMessage 应存在");
 assert.ok(
   persistAt < agentSendAt,
@@ -52,7 +52,7 @@ assert.ok(
 );
 
 // ── 3. seq 广播值必须来自真实写入，不得是预测 ──────────────────────────────
-// 预测式写法（base+1）与真值（persistUserTurnExchange 的返回值）不能并存。
+// 预测式写法（base+1）与真值（persistDeliveryExchange 的返回值）不能并存。
 assert.ok(
   !/UserExchangeSeq:\s*baseExchangeSeq\s*\+\s*1/.test(body),
   "UserExchangeSeq 必须是落盘返回的真值，不能是 baseExchangeSeq+1 的预测",
