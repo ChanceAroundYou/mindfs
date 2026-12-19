@@ -19,6 +19,9 @@ import (
 // test seam boundary: production fills it from the node profile and a real
 // session, tests capture it and answer with a fake assistant text.
 type workflowTurnRequest struct {
+	// DeliveryID is stable across retries of a queued workflow comment; empty
+	// keeps the ordinary per-send session behavior.
+	DeliveryID      string
 	RootID          string
 	RuntimeRootPath string
 	SessionKey      string
@@ -242,6 +245,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 		RuntimeRootPath: exec.RuntimeRootPath,
 		SessionKey:      strings.TrimSpace(exec.NodeRun.SessionKey),
 		SessionName:     s.sessionTitle(exec.RootID, exec.NodeRun.SessionKey),
+		DeliveryID:      strings.TrimSpace(exec.DeliveryID),
 		Agent:           profile.Agent,
 		Model:           profile.Model,
 		Mode:            profile.Mode,
@@ -338,6 +342,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 		RuntimeRootPath: req.RuntimeRootPath,
 		Router:          s.Kanban,
 		Key:             sessionKey,
+		DeliveryID:      req.DeliveryID,
 		Agent:           req.Agent,
 		Model:           req.Model,
 		Mode:            req.Mode,

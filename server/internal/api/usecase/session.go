@@ -139,18 +139,21 @@ type SendMessageInput struct {
 		RecordRouterToolStep(context.Context, string, string, string, string, int, string) error
 		RecordRouterFileStep(context.Context, string, string, string, string, int, string) error
 	}
-	Key                 string
-	Agent               string
-	Model               string
-	Mode                string
-	Effort              string
-	FastService         string
-	PlanMode            *bool
-	Shell               string
-	TerminalCols        int
-	Content             string
-	UserTimestamp       time.Time
-	ClientCtx           ClientContext
+	Key           string
+	Agent         string
+	Model         string
+	Mode          string
+	Effort        string
+	FastService   string
+	PlanMode      *bool
+	Shell         string
+	TerminalCols  int
+	Content       string
+	UserTimestamp time.Time
+	ClientCtx     ClientContext
+	// DeliveryID 是跨重试稳定的投递身份；非空时同一会话只接受并执行一次。
+	// 空值保持普通会话每次发送都起回合的行为。
+	DeliveryID string
 	// TurnOwner 标记这一轮属于谁（workflow 节点 = NodeRun ID，用户直聊留空）。
 	// 共享会话上取消按 owner 钉住：见 CancelSessionTurnInput.TargetOwner。
 	TurnOwner           string

@@ -1,0 +1,80 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"mindfs/server/internal/kanban"
+	"mindfs/server/internal/session"
+)
+
+func countSessionUserRows(t *testing.T, manager *session.Manager, key string) int {
+	t.Helper()
+	current, err := manager.Get(context.Background(), key, 0)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	rows := 0
+	for _, exchange := range current.Exchanges {
+		if exchange.Role == "user" {
+			rows++
+		}
+	}
+	return rows
+}
+
+// TestSendWorkflowCommentDeliveryReplayAndUnknown covers the full adapter:
+// exec.DeliveryID reaches SendMessageInput, an accepted replay does not add a
+// turn, and an ambiguous receiver claim returns an explicit verification error.
+func TestSendWorkflowCommentDeliveryReplayAndUnknown(t *testing.T) {
+	ctx := context.Background()
+	app, rootID := newWorkflowAdapterTestApp(t)
+	manager, err := app.GetSessionManager(rootID)
+	if err != nil {
+		t.Fatalf("GetSessionManager: %v", err)
+	}
+	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude", Name: "CommentDelivery"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	node := kanban.WorkflowNode{ID: "slow", Name: "长任务", Kind: kanban.NodeKindAgent, Params: map[string]any{
+		"agent": "claude",
+		"model": "sonnet",
+	}}
+	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-comment-delivery", TaskNumber: 21, Name: "留言投递"}, node,
+		kanban.NodeRun{ID: "nr-delivery", RunID: "run-delivery", NodeID: "slow", Attempt: 1, SessionKey: created.Key})
+	exec.DeliveryID = "delivery-comment-1"
+
+	if err := app.SendWorkflowComment(ctx, exec, "第一条留言"); err != nil {
+		t.Fatalf("first SendWorkflowComment: %v", err)
+	}
+	if err := app.SendWorkflowComment(ctx, exec, "改了正文也算同一条投递"); err != nil {
+		t.Fatalf("replay SendWorkflowComment: %v", err)
+	}
+	if got := countSessionUserRows(t, manager, created.Key); got != 1 {
+		t.Fatalf("user rows after replay = %d, want 1", got)
+	}
+
+	other := exec
+	other.DeliveryID = "delivery-comment-2"
+	if err := app.SendWorkflowComment(ctx, other, "第二条留言"); err != nil {
+		t.Fatalf("different delivery SendWorkflowComment: %v", err)
+	}
+	if got := countSessionUserRows(t, manager, created.Key); got != 2 {
+		t.Fatalf("user rows after distinct delivery = %d, want 2", got)
+	}
+
+	unknown := exec
+	unknown.DeliveryID = "delivery-comment-crashed"
+	if disposition, err := manager.ClaimDelivery(ctx, created.Key, unknown.DeliveryID); err != nil || disposition != session.DeliveryClaimed {
+		t.Fatalf("seed crashed claim = (%q, %v)", disposition, err)
+	}
+	err = app.SendWorkflowComment(ctx, unknown, "中断后的重试")
+	if !errors.Is(err, session.ErrDeliveryOutcomeUnknown) {
+		t.Fatalf("unknown replay error = %v, want ErrDeliveryOutcomeUnknown", err)
+	}
+	if got := countSessionUserRows(t, manager, created.Key); got != 2 {
+		t.Fatalf("user rows after unknown replay = %d, want 2", got)
+	}
+}

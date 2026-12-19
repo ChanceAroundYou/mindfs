@@ -25,6 +25,8 @@ const (
 // node. It deliberately carries NodeRun identity instead of a StageRun: workflow
 // execution must never dual-write the legacy stage tables.
 type WorkflowNodeExecution struct {
+	// DeliveryID is stable across retries of a queued instruction; empty for ordinary turns.
+	DeliveryID      string
 	RootID          string
 	RuntimeRootPath string
 	Task            Task

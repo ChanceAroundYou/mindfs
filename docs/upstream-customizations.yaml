@@ -25128,6 +25128,22 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - server/internal/api/appcontext_workflow.go
+      - server/internal/api/appcontext_workflow_test.go
+      - server/internal/api/usecase/session.go
+      - server/internal/api/usecase/session_send.go
+      - server/internal/api/usecase/session_sender.go
+      - server/internal/kanban/workflow_node_executor.go
+      - server/internal/session/manager_lifecycle.go
+      - server/internal/session/manager_sql_statements.go
+      - server/internal/session/manager_sqlite.go
+      - server/internal/api/appcontext_workflow_delivery_test.go
+      - server/internal/api/usecase/session_delivery.go
+      - server/internal/api/usecase/session_delivery_test.go
+      - server/internal/api/workflow_queue_recovery_test.go
+      - server/internal/kanban/message_queue_delivery.go
+      - server/internal/session/manager_deliveries.go
+      - server/internal/session/manager_deliveries_test.go
       - server/internal/kanban/router_coordinate.go
       - server/internal/kanban/router_coordinate_turn.go
       - server/internal/kanban/router_event_sources_steps.go
@@ -25172,6 +25188,11 @@ groups:
       - server/internal/testutil/kanbantemplate.go
       - server/internal/testutil/kanbantemplate_test.go
     tests:
+      - server/internal/api/appcontext_workflow_test.go
+      - server/internal/api/appcontext_workflow_delivery_test.go
+      - server/internal/api/usecase/session_delivery_test.go
+      - server/internal/api/workflow_queue_recovery_test.go
+      - server/internal/session/manager_deliveries_test.go
       - server/internal/kanban/router_s1_lifecycle_test.go
       - server/internal/testutil/kanbantemplate_test.go
       - server/internal/kanban/message_queue_confirm_test.go

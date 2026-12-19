@@ -16,7 +16,7 @@ import (
 
 func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr error) {
 	completion := newTurnCompletion(in)
-	defer func() { completion.finish(retErr) }()
+	defer func() { retErr = completion.finish(retErr) }()
 	if err := s.ensureRegistry(); err != nil {
 		return err
 	}
@@ -34,6 +34,9 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	}
 	current, err := manager.Get(ctx, in.Key, 0)
 	if err != nil {
+		return err
+	}
+	if replay, err := completion.claimDelivery(ctx, manager, current.Key, in.DeliveryID); err != nil || replay {
 		return err
 	}
 	defer s.bindInboundTurnHop(in.Key, in.Sender)()
@@ -132,11 +135,7 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (retErr 
 	if agentPool == nil {
 		return nil
 	}
-	watcher, _ := s.Registry.GetFileWatcher(in.RootID, manager)
-	if watcher != nil {
-		watcher.RegisterSession(current.Key)
-		watcher.MarkSessionActive(current.Key)
-	}
+	watcher := s.registerActiveSessionWatcher(in.RootID, manager, current.Key)
 	planMode := current != nil && current.PlanMode
 
 	developerInstructions := ""

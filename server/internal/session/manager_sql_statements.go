@@ -167,4 +167,32 @@ ON CONFLICT(agent, agent_session_id) DO UPDATE SET
 	updated_at = excluded.updated_at`
 	selectExternalSessionNameSQL = `
 SELECT name FROM session_external_names WHERE agent = ? AND agent_session_id = ?`
+	sessionDeliveryTableSchema = `
+CREATE TABLE IF NOT EXISTS session_deliveries (
+	session_key TEXT NOT NULL,
+	delivery_id TEXT NOT NULL,
+	state TEXT NOT NULL,
+	last_error TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (session_key, delivery_id)
+);`
+	insertDeliveryClaimSQL = `
+INSERT INTO session_deliveries (session_key, delivery_id, state, last_error, created_at, updated_at)
+VALUES (?, ?, 'started', '', ?, ?)
+ON CONFLICT(session_key, delivery_id) DO NOTHING`
+	selectDeliverySQL = `
+SELECT session_key, delivery_id, state, last_error, created_at, updated_at
+FROM session_deliveries
+WHERE session_key = ? AND delivery_id = ?`
+	completeDeliverySQL = `
+UPDATE session_deliveries
+SET state = 'completed', last_error = '', updated_at = ?
+WHERE session_key = ? AND delivery_id = ? AND state = 'started'`
+	markDeliveryUnknownSQL = `
+UPDATE session_deliveries
+SET state = 'unknown', last_error = ?, updated_at = ?
+WHERE session_key = ? AND delivery_id = ? AND state <> 'completed'`
+	deleteDeliveriesBySessionSQL = `
+DELETE FROM session_deliveries WHERE session_key = ?`
 )

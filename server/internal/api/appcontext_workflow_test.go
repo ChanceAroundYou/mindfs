@@ -381,6 +381,7 @@ func TestSendWorkflowCommentCarriesNodeAgentProfile(t *testing.T) {
 	}}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-comment", TaskNumber: 11, Name: "长任务"}, node,
 		kanban.NodeRun{ID: "nr-comment", RunID: "run-comment", NodeID: "slow", Attempt: 1, SessionKey: "sess-wf-comment"})
+	exec.DeliveryID = "delivery-comment-profile"
 
 	if err := app.SendWorkflowComment(context.Background(), exec, "  补充：请在完成后顺便说明耗时。  "); err != nil {
 		t.Fatalf("SendWorkflowComment: %v", err)
@@ -394,5 +395,8 @@ func TestSendWorkflowCommentCarriesNodeAgentProfile(t *testing.T) {
 	}
 	if captured.Prompt != "补充：请在完成后顺便说明耗时。" {
 		t.Fatalf("comment prompt = %q, want the trimmed user body", captured.Prompt)
+	}
+	if captured.DeliveryID != "delivery-comment-profile" {
+		t.Fatalf("comment DeliveryID = %q, want delivery-comment-profile", captured.DeliveryID)
 	}
 }

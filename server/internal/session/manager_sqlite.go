@@ -120,6 +120,10 @@ func openSessionMetaDB(dbFile string) (db *sql.DB, err error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(sessionDeliveryTableSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN model TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		db.Close()
 		return nil, err
