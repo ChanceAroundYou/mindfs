@@ -123,3 +123,17 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 		t.Fatal("current session changed")
 	}
 }
+
+func TestFinishNodeRejectsStaleSession(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-late", "run-late", twoAgentGraph())
+	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "current")
+	stale := nr
+	stale.SessionKey = "previous"
+	if err := store.FinishWorkflowNodeRun(ctx, stale, NodeRunSuccess, nil, time.Now(), "test", nil); err == nil {
+		t.Fatal("old session settled active attempt")
+	}
+	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, nil, time.Now(), "test", nil); err != nil {
+		t.Fatal(err)
+	}
+}

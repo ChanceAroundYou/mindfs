@@ -315,8 +315,8 @@ func (s *TaskStore) FinishWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, 
 	defer tx.Rollback()
 	stamp := finishedAt.UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx,
-		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=?`,
-		status, outputJSON, stamp, stamp, nodeRun.ID, NodeRunRunning)
+		`UPDATE workflow_node_runs SET status=?, output_json=?, finished_at=?, updated_at=? WHERE id=? AND status=? AND session_key=?`,
+		status, outputJSON, stamp, stamp, nodeRun.ID, NodeRunRunning, nodeRun.SessionKey)
 	if err != nil {
 		return err
 	}
@@ -325,7 +325,7 @@ func (s *TaskStore) FinishWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, 
 		return err
 	}
 	if changed != 1 {
-		return fmt.Errorf("workflow node run %s cannot finish from a non-running state", nodeRun.ID)
+		return fmt.Errorf("workflow node run %s cannot finish from a non-running state or stale session", nodeRun.ID)
 	}
 	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
 		RunID: nodeRun.RunID, Type: eventType, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
