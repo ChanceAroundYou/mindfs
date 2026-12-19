@@ -198,6 +198,12 @@ func (rs *RouterService) beginCoordinateEventTurn(ctx context.Context, decision 
 		return false
 	}
 	if skipReason != "" {
+		if event.Kind == RouterEventTurnSettled {
+			if err := rs.store.deferSettlement(ctx, event.ID, rs.claimerID); err != nil {
+				log.Printf("[router/coordinate] defer settlement event=%s err=%v", event.ID, err)
+			}
+			return false
+		}
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventSkipped, skipReason)
 		return false
 	}

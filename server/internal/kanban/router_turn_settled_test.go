@@ -323,3 +323,40 @@ func TestSettlementTurnIgnoresExhaustedUserTurnBudget(t *testing.T) {
 		t.Fatalf("run_failed was not budget-limited: %q", reason)
 	}
 }
+
+func TestSettlementBudgetDefersWithoutLosingEvent(t *testing.T) {
+	ctx := context.Background()
+	f := newCoordinateFixture(t, RouterModeCoordinate)
+	f.stopLoop(t)
+	f.addUserActivity(t, "origin")
+	for i := 0; i < routerSettlementTurnsPerHour; i++ {
+		turn := "cap-" + string(rune('a'+i))
+		must(t, f.events.InsertDecision(ctx, &RouterDecision{ID: "dec-" + turn, TaskID: "task-1", RootID: f.root.ID, TurnID: turn, UserActivityID: "origin", TriggerKind: RouterTriggerTurnSettled, Status: RouterDecisionApplied, CreatedAt: time.Now().UTC()}), "seed budget")
+	}
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventTurnSettled, TurnID: "defer-me", UserActivityID: "origin"})
+	decision := &RouterDecision{TaskID: ev.TaskID, TurnID: ev.TurnID}
+	if f.router.beginCoordinateEventTurn(ctx, decision, &ev) {
+		t.Fatal("budget bypassed")
+	}
+	got := f.eventByID(t, ev.TaskID, ev.ID)
+	if got.Status != RouterEventPending || got.Attempt != ev.Attempt {
+		t.Fatalf("deferred status=%s attempt=%d", got.Status, got.Attempt)
+	}
+	if ok, err := f.events.ClaimEvent(ctx, ev.ID, "early"); err != nil || ok {
+		t.Fatalf("early claim=%v err=%v", ok, err)
+	}
+	pending, err := f.events.ListPendingEvents(ctx, 100)
+	must(t, err, "list pending")
+	for _, p := range pending {
+		if p.ID == ev.ID {
+			t.Fatal("deferred event still polled")
+		}
+	}
+	_, err = f.store.db.Exec(`UPDATE router_decisions SET created_at=? WHERE task_id=?`, formatRouterTime(time.Now().Add(-2*time.Hour)), ev.TaskID)
+	must(t, err, "expire budget")
+	_, err = f.store.db.Exec(`UPDATE router_events SET updated_at=? WHERE id=?`, formatRouterTime(time.Now().Add(-2*time.Minute)), ev.ID)
+	must(t, err, "advance clock")
+	if !f.router.beginCoordinateEventTurn(ctx, decision, &ev) {
+		t.Fatal("original event not resumed")
+	}
+}

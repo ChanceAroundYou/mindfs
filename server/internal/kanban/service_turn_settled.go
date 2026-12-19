@@ -365,7 +365,7 @@ func settlementTurnBudget(ctx context.Context, store *TaskStore, taskID string, 
 	}
 	if used >= routerSettlementTurnsPerHour {
 		return false, "settlement turn budget exhausted (" +
-			strconv.Itoa(routerSettlementTurnsPerHour) + "/hour), skipped", nil
+			strconv.Itoa(routerSettlementTurnsPerHour) + "/hour), deferred", nil
 	}
 	return true, "", nil
 }
