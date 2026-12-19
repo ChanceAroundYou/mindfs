@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -117,7 +118,7 @@ func (s *ActivityService) requestRouterActionApproval(ctx context.Context, decis
 	}
 	decisionID := ""
 	if decision != nil {
-		decisionID = strings.TrimSpace(decision.ID)
+		decisionID = routerApprovalKey(decision, action)
 	}
 	request := TaskApprovalRequest{
 		OriginRootID: task.RootID,
@@ -158,4 +159,29 @@ func routerActionApprovalPayload(action RouterAction) map[string]any {
 	default:
 		return nil
 	}
+}
+
+// Keep the first approval under the original decision key. Additional distinct
+// requests use their first position in the immutable, normalized action list.
+func routerApprovalKey(d *RouterDecision, action RouterAction) string {
+	id := strings.TrimSpace(d.ID)
+	if id == "" {
+		return ""
+	}
+	action.Seq = 0
+	first := true
+	for index, candidate := range d.Actions {
+		if candidate.Kind != RouterActionCreateApproval && !RouterActionNeedsApproval(candidate) {
+			continue
+		}
+		candidate.Seq = 0
+		if reflect.DeepEqual(candidate, action) {
+			if first {
+				return id
+			}
+			return fmt.Sprintf("%s:approval:%d", id, index)
+		}
+		first = false
+	}
+	return id
 }

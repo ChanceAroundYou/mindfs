@@ -178,7 +178,7 @@ func (s *ActivityService) applyRouteCreateApproval(
 	rootID := strings.TrimSpace(task.RootID)
 	decisionID := ""
 	if decision != nil {
-		decisionID = strings.TrimSpace(decision.ID)
+		decisionID = routerApprovalKey(decision, action)
 		if rootID == "" {
 			rootID = strings.TrimSpace(decision.RootID)
 		}

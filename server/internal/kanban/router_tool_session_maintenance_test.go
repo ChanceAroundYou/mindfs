@@ -166,3 +166,26 @@ func (s *stubSessionMaintainer) SessionMaintenanceRescue(context.Context, string
 func (s *stubSessionMaintainer) SessionMaintenanceRestore(context.Context, string, string, bool) ([]sessionmaintenance.RestoreResult, error) {
 	return nil, nil
 }
+
+func TestRouterApprovalSeparatesActionsWithinDecision(t *testing.T) {
+	creator := &recordingTaskApprovalCreator{}
+	svc := &ActivityService{approvalCreator: creator}
+	task := Task{ID: "task", RootID: "root"}
+	a := RouterAction{Kind: RouterActionSessionMaintenance, MaintenanceAction: "rescue", SessionKey: "one", Confirm: true}
+	b := a
+	b.Seq = 1
+	b.SessionKey = "two"
+	repeat := a
+	repeat.Seq = 2
+	d := &RouterDecision{ID: "decision", Actions: []RouterAction{a, b, repeat}}
+	key := func(action RouterAction) string {
+		if err := svc.requestRouterActionApproval(t.Context(), d, task, action); err != nil {
+			t.Fatal(err)
+		}
+		return creator.request.DecisionID
+	}
+	first, second := key(a), key(b)
+	if first == second || first != key(repeat) || key(b) != second {
+		t.Fatalf("approval keys: %q %q", first, second)
+	}
+}
