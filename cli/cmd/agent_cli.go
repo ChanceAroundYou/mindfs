@@ -456,3 +456,31 @@ func (c *agentCLIClient) readOperator(name string, r io.Reader) error {
 	c.operator, c.password = name, pass
 	return nil
 }
+
+func splitLongFlagKV(arg string) (string, string, bool) {
+	for _, key := range []string{"--node", "--root", "--user", "--operator-stdin", "--caller-token", "--addr", "--reason"} {
+		if strings.HasPrefix(arg, key+"=") {
+			return key, arg[len(key)+1:], true
+		}
+	}
+	return "", "", false
+}
+
+func setAgentCLIGlobal(g *agentCLIGlobals, key, val string) {
+	switch key {
+	case "--node":
+		g.node = val
+	case "--root":
+		g.root = val
+	case "--user":
+		g.user = val
+	case "--operator-stdin":
+		g.operator = val
+	case "--caller-token":
+		g.callerToken = val
+	case "--addr":
+		g.addr = val
+	case "--reason":
+		g.reason = val
+	}
+}
