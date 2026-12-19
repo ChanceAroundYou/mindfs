@@ -25120,3 +25120,15 @@ groups:
       - 'server/internal/kanban/router_tools_inspect.go:state := map[string]any{}'
       - 'server/internal/kanban/router_tools_workflow.go:if id == "" {'
       - 'server/internal/kanban/router_prompt.md:本会话是按任务持久的普通对话'
+
+  - id: G-WTQ
+    title: "Router 主控看板生命周期、可靠交互与工作流复用"
+    kind: feature
+    symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
+    why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
+    files:
+      - docs/plans/2026-12-19-router-led-lifecycle.md
+    tests:
+      - server/internal/kanban/router_surface_golden_test.go
+    anchors:
+      - 'docs/plans/2026-12-19-router-led-lifecycle.md:Task、Workflow、Runflow、Node 四层模型统一'
