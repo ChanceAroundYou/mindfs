@@ -165,6 +165,7 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	brief.LatestRun = nil
 	brief.ActiveExecution = nil
 	brief.Workflows = nil
+	brief.Delivery = nil
 	// 管理动作需要知道事件绑定的那一条 Run，而不是“任务最新 Run”。这里只挂事件
 	// 自己的只读视图；会把别的 Run 串进来的 LatestRun/目录仍然保持为空。
 	if runID := strings.TrimSpace(event.RunID); runID != "" {

@@ -61,7 +61,7 @@ func (e *routerToolEnv) inspectRunflowTool() RouterToolSpec {
 		Name:        "router_inspect_runflow",
 		Object:      RouterToolRunflow,
 		Action:      "inspect_runflow",
-		Description: "只读：查看本轮 Runflow 与当前现场。view=evidence（默认）返回任务/Run、投递建议、执行层实测、节点水位与进度、待答提问卡，以及节点终态与输出摘要（带 node_id 时只返回该节点详情）；view=graph 返回 revision、顶层与 loop 内部节点、边以及冻结状态（node_id/parent_id 取局部，include_prompt 带 prompt 摘要）。不修改任何状态。",
+		Description: "只读：查看本轮 Runflow 与当前现场。view=evidence（默认）返回任务、run（摘要）、顶层 nodes（逐节点卡片，含 actions/model/summary）、投递建议、执行层实测、节点水位与进度、待答提问卡（带 node_id 时只返回该节点详情，不再带整份 nodes）；view=graph 返回 revision、顶层与 loop 内部节点、边以及冻结状态（node_id/parent_id 取局部，include_prompt 带 prompt 摘要）。不修改任何状态。",
 		Class:       RouterToolRead,
 		InputSchema: objectSchema(map[string]any{
 			"view": map[string]any{"type": "string", "enum": []string{"evidence", "graph"}, "description": "默认 evidence"},
@@ -127,9 +127,6 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		if e.brief.ActiveExecution != nil {
 			state["active_execution"] = e.brief.ActiveExecution
 		}
-		if e.brief.LatestRun != nil {
-			state["latest_run"] = e.brief.LatestRun
-		}
 	}
 	targetRunID, target := "", (*RouterBriefRun)(nil)
 	switch {
@@ -151,8 +148,9 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		return "", fmt.Errorf("run %s is not the run of this turn (%s)", runID, targetRunID)
 	}
 	payload := state
+	var runView *RouterBriefRun
 	if target != nil {
-		payload["run"] = target
+		runView = target
 	} else if e.store != nil {
 		// 事件 brief 有意不展开 Run 摘要（它描述节点证据，不重写 Run 快照）：
 		// 这里按 ID 取，取不到就如实报错，不拿别的 Run 顶替。
@@ -164,16 +162,25 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		if taskErr != nil {
 			return "", fmt.Errorf("load task %s: %w", run.TaskID, taskErr)
 		}
-		payload["run"] = briefRun(ctx, e.store, run, task, nil)
+		nodes, _ := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+		runView = briefRun(ctx, e.store, run, task, nodes)
 	}
-	if e.store != nil {
-		if nodes, err := e.store.ListWorkflowNodeRuns(ctx, targetRunID); err == nil && nodeID != "" {
-			// 单节点详情：最近一次 attempt 的产出，够回答「它上次到底说了什么」，
-			// 又不把整份节点清单再发一遍。
+	if runView != nil {
+		// 顶层 nodes 是唯一一份逐节点卡片（含 actions/model/summary）；run 只留 Run 摘要，
+		// 不再同时发 latest_run/run 两份，也不在节点详情里重发整份节点清单。
+		summary := *runView
+		summary.Nodes = nil
+		payload["run"] = &summary
+		if nodeID == "" && len(runView.Nodes) > 0 {
+			payload["nodes"] = runView.Nodes
+		}
+	}
+	if e.store != nil && nodeID != "" {
+		if nodes, err := e.store.ListWorkflowNodeRuns(ctx, targetRunID); err == nil {
 			latest, ok := latestNodeRunOf(nodes, nodeID)
 			if !ok {
 				// 还没跑过的节点也允许看：报它在图里的状态，而不是「不存在」。
-				status, inGraph := inspectNodeGraphStatus(ctx, e.store, target, targetRunID, nodeID)
+				status, inGraph := inspectNodeGraphStatus(ctx, e.store, runView, targetRunID, nodeID)
 				if !inGraph {
 					return "", fmt.Errorf("节点 %q 不在本轮 Run 里", nodeID)
 				}
@@ -188,20 +195,6 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 					"session_key": latest.SessionKey,
 				}
 			}
-		} else if nodes, err := e.store.ListWorkflowNodeRuns(ctx, targetRunID); err == nil {
-			items := make([]map[string]any, 0, len(nodes))
-			for _, node := range nodes {
-				items = append(items, map[string]any{
-					"node_id":     node.NodeID,
-					"loop_path":   node.LoopPath,
-					"iteration":   node.Iteration,
-					"attempt":     node.Attempt,
-					"status":      node.Status,
-					"summary":     truncateRouterText(nodeRunText(node, "summary", "reason", "error"), 500),
-					"session_key": node.SessionKey,
-				})
-			}
-			payload["nodes"] = items
 		}
 	}
 	raw, err := json.Marshal(payload)

@@ -13,7 +13,7 @@ func (rs *RouterService) prepareSessionKey(ctx context.Context, agent RouterAgen
 	if err != nil || record == nil {
 		return ""
 	}
-	if record.PromptHash != "" && record.PromptHash != promptHash {
+	if record.PromptHash != promptHash {
 		// 提示词规则变了：旧进程内的 system prompt 不会自动替换，先关 runtime；
 		// 下次 open 会带新的 append-system-prompt（manager binding 仍可 resume）。
 		if err := agent.CloseRouterSession(ctx, rootID, record.SessionKey); err != nil {

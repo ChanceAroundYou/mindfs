@@ -84,13 +84,49 @@ func TestRouterInspectRunServesEventTurn(t *testing.T) {
 		t.Fatalf("inspect_run 指向 %q，应当是事件自己的 run-old", got)
 	}
 	ids := payloadNodeIDs(payload)
-	if len(ids) != 2 {
-		t.Fatalf("节点 = %v，应当只有 run-old 的两个节点", ids)
+	if len(ids) != 3 {
+		t.Fatalf("节点 = %v，应当是 run-old 图里的 agent-1/gate-1/agent-2 卡片", ids)
 	}
 	for _, id := range ids {
-		if id != "agent-1" && id != "agent-2" {
+		if id != "agent-1" && id != "agent-2" && id != "gate-1" {
 			t.Fatalf("节点 %q 不属于 run-old", id)
 		}
+	}
+	if _, ok := payload["latest_run"]; ok {
+		t.Fatal("evidence payload must not keep legacy latest_run alongside run")
+	}
+	if _, ok := run["nodes"]; ok {
+		t.Fatal("run summary must not duplicate the full nodes list")
+	}
+	cards, _ := payload["nodes"].([]any)
+	for _, item := range cards {
+		card, _ := item.(map[string]any)
+		switch card["node_id"] {
+		case "agent-1":
+			if summary, _ := card["summary"].(string); summary == "" {
+				t.Fatalf("node card agent-1 missing summary: %#v", card)
+			}
+		case "agent-2":
+			actions, _ := card["actions"].([]any)
+			if len(actions) == 0 {
+				t.Fatalf("failed node card agent-2 must carry actions: %#v", card)
+			}
+		}
+	}
+	rawDetail, err := env.inspectRun(ctx, "", "agent-1")
+	if err != nil {
+		t.Fatalf("node detail inspectRun: %v", err)
+	}
+	var detail map[string]any
+	if err := json.Unmarshal([]byte(rawDetail), &detail); err != nil {
+		t.Fatalf("node detail json: %v", err)
+	}
+	if _, ok := detail["nodes"]; ok {
+		t.Fatal("node detail must not repeat the whole nodes list")
+	}
+	node, _ := detail["node"].(map[string]any)
+	if node == nil || node["node_id"] != "agent-1" || node["attempt"] == nil {
+		t.Fatalf("node detail = %#v, want attempt/status/summary for agent-1", detail["node"])
 	}
 }
 
@@ -141,8 +177,14 @@ func TestRouterInspectRunKeepsUserTurnSemantics(t *testing.T) {
 	if got, _ := run["id"].(string); got != "run-user" {
 		t.Fatalf("inspect_run 指向 %q，应当是 run-user", got)
 	}
-	if ids := payloadNodeIDs(payload); len(ids) != 1 || ids[0] != "agent-1" {
-		t.Fatalf("节点 = %v，应当是 run-user 的 agent-1", ids)
+	if ids := payloadNodeIDs(payload); len(ids) != 3 || ids[0] != "agent-1" || ids[1] != "gate-1" || ids[2] != "agent-2" {
+		t.Fatalf("节点 = %v，应当是 run-user 图里的 agent-1/gate-1/agent-2 卡片", ids)
+	}
+	if _, ok := payload["latest_run"]; ok {
+		t.Fatal("user-turn evidence payload must not contain latest_run")
+	}
+	if _, ok := run["nodes"]; ok {
+		t.Fatal("user-turn run summary must not duplicate nodes")
 	}
 	if _, err := env.inspectRun(ctx, "run-other", ""); err == nil {
 		t.Fatal("用户回合索要别的 Run 必须被拒绝")

@@ -310,7 +310,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	}
 	promptHash := RouterPromptHash()
 	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
-	prompt := routerTurnMessage(brief, rs.firstRouterTurn(ctx, taskID))
+	firstRouteTurn, lastRouteTurnAt := rs.routerTurnState(ctx, taskID, promptHash)
+	prompt := routerTurnMessageAt(brief, firstRouteTurn, lastRouteTurnAt)
 
 	collector := newRouterTurnCollector(config)
 	env := rs.newRouterToolEnv(brief, collector)
@@ -337,11 +338,15 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	})
 	latency := int(time.Since(started).Milliseconds())
 	if err != nil {
-		rs.store.UpsertSession(ctx, &RouterSessionRecord{
-			Scope: RouterScopeTask, OwnerID: taskID, RootID: decision.RootID,
-			SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
-			PromptHash: promptHash, Status: RouterSessionFailed, LastError: err.Error(), LastTurnAt: time.Now().UTC(),
-		})
+		if sessionKey != "" {
+			if updateErr := rs.store.UpsertSession(ctx, &RouterSessionRecord{
+				Scope: RouterScopeTask, OwnerID: taskID, RootID: decision.RootID,
+				SessionKey: sessionKey, Agent: config.Agent, Model: config.Model, Effort: config.Effort,
+				PromptHash: promptHash, Status: RouterSessionFailed, LastError: err.Error(), LastTurnAt: time.Now().UTC(),
+			}); updateErr != nil {
+				log.Printf("[router] session.upsert.error task=%s err=%v", taskID, updateErr)
+			}
+		}
 		// 写工具返回 recorded 就是已发生的事实：回合后置失败（多半是 90s 死线
 		// 打在 persistTurnBlocks 上）不能把这些决定一起丢掉。
 		rs.finishTurnFailure(ctx, config, decision, brief, collector.snapshot(), err, started, applyMode)
