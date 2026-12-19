@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"mindfs/server/internal/fs"
 	configpkg "mindfs/server/internal/config"
+	"mindfs/server/internal/fs"
 
 	_ "modernc.org/sqlite"
 )
@@ -416,7 +416,13 @@ func (s *TaskStore) migrateSchema() error {
 	if err := s.migrateWorkflowRunEvents(); err != nil {
 		return err
 	}
-	return recordSchemaMigration(s.db, schemaStepWorkflowRunEvents)
+	if err := recordSchemaMigration(s.db, schemaStepWorkflowRunEvents); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(messageQueueDDL); err != nil {
+		return fmt.Errorf("create message queue: %w", err)
+	}
+	return recordSchemaMigration(s.db, schemaStepMessageQueue)
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
@@ -459,4 +465,3 @@ func (s *TaskStore) backfillTaskNumbers() error {
 	}
 	return tx.Commit()
 }
-

@@ -36,6 +36,7 @@ const (
 	schemaStepTaskEngines       = "007-task-engines"
 	schemaStepWorkflowRuns      = "008-workflow-runs"
 	schemaStepWorkflowRunEvents = "009-workflow-run-events"
+	schemaStepMessageQueue      = "010-message-queue"
 )
 
 // schemaStepIDs 是执行顺序的单一来源；测试用它校验账本。
@@ -49,6 +50,7 @@ var schemaStepIDs = []string{
 	schemaStepTaskEngines,
 	schemaStepWorkflowRuns,
 	schemaStepWorkflowRunEvents,
+	schemaStepMessageQueue,
 }
 
 // ensureSchemaMigrations 建账本表；migrateSchema 的每个步骤成功后调用 recordSchemaMigration。
