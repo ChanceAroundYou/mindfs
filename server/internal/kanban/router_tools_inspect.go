@@ -61,12 +61,12 @@ func (e *routerToolEnv) inspectRunflowTool() RouterToolSpec {
 		Name:        "router_inspect_runflow",
 		Object:      RouterToolRunflow,
 		Action:      "inspect_runflow",
-		Description: "只读：查看本轮 Runflow。view=evidence（默认）返回节点终态与输出摘要，带 node_id 时只返回该节点详情；view=graph 返回 revision、顶层与 loop 内部节点、边以及冻结状态（node_id/parent_id 取局部，include_prompt 带 prompt 摘要）。不修改任何状态。",
+		Description: "只读：查看本轮 Runflow 与当前现场。view=evidence（默认）返回任务/Run、投递建议、执行层实测、节点水位与进度、待答提问卡，以及节点终态与输出摘要（带 node_id 时只返回该节点详情）；view=graph 返回 revision、顶层与 loop 内部节点、边以及冻结状态（node_id/parent_id 取局部，include_prompt 带 prompt 摘要）。不修改任何状态。",
 		Class:       RouterToolRead,
 		InputSchema: objectSchema(map[string]any{
 			"view": map[string]any{"type": "string", "enum": []string{"evidence", "graph"}, "description": "默认 evidence"},
 			"run_id": map[string]any{
-				"type": "string", "description": "evidence 可选；必须是 brief.latest_run.id（事件回合是事件指向的 Run）",
+				"type": "string", "description": "evidence 可选；必须是这一轮的 Run（事件回合是事件指向的 Run，可先不带参数查看 run.id）",
 			},
 			"node_id": map[string]any{
 				"type": "string", "description": "可选；evidence 只看这个节点的产出，graph 只看这个节点（顶层或 loop 内部）",
@@ -109,6 +109,28 @@ func (e *routerToolEnv) inspectRunflowTool() RouterToolSpec {
 // 事件回合以前在这里直接报 "no workflow run"，而 spec 明确允许 inspect_run ——
 // 于是模型只能凭摘要猜事件那个 Run 里到底哪个节点失败了。
 func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (string, error) {
+	state := map[string]any{}
+	if e.brief != nil {
+		state["task"] = e.brief.Task
+		if e.brief.Delivery != nil {
+			state["delivery"] = e.brief.Delivery
+		}
+		if e.brief.Execution != nil {
+			state["execution"] = e.brief.Execution
+		}
+		if e.brief.Supervision != nil {
+			state["supervision"] = e.brief.Supervision
+		}
+		if e.brief.PendingQuestion != nil {
+			state["pending_question"] = e.brief.PendingQuestion
+		}
+		if e.brief.ActiveExecution != nil {
+			state["active_execution"] = e.brief.ActiveExecution
+		}
+		if e.brief.LatestRun != nil {
+			state["latest_run"] = e.brief.LatestRun
+		}
+	}
 	targetRunID, target := "", (*RouterBriefRun)(nil)
 	switch {
 	case e.brief == nil:
@@ -128,7 +150,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 	if runID != "" && runID != targetRunID {
 		return "", fmt.Errorf("run %s is not the run of this turn (%s)", runID, targetRunID)
 	}
-	payload := map[string]any{}
+	payload := state
 	if target != nil {
 		payload["run"] = target
 	} else if e.store != nil {

@@ -377,12 +377,22 @@ func TestRouterRouteRefreshesQueuedBrief(t *testing.T) {
 		return ok
 	})
 	prompt, _ := agent.lastPrompt()
+	if !strings.Contains(prompt, body) {
+		t.Fatalf("router prompt does not carry the user message %q:\nprompt=%s", body, prompt)
+	}
+	if strings.HasPrefix(strings.TrimSpace(prompt), "{") {
+		t.Fatalf("router prompt should be a conversational message, not brief JSON:\n%s", prompt)
+	}
+	decision, err := NewRouterStore(store.db).DecisionByTurn(ctx, run.TaskID, "msg:"+userAct.ID)
+	if err != nil {
+		t.Fatalf("DecisionByTurn: %v", err)
+	}
 	var live SituationBrief
-	if err := json.Unmarshal([]byte(prompt), &live); err != nil {
-		t.Fatalf("decode router prompt as SituationBrief: %v", err)
+	if err := json.Unmarshal([]byte(decision.BriefJSON), &live); err != nil {
+		t.Fatalf("decode stored decision brief: %v", err)
 	}
 	if live.ActiveExecution == nil {
-		t.Fatalf("router prompt was built from the stale queued brief: active_execution missing\nprompt=%s", prompt)
+		t.Fatalf("router decision was built from the stale queued brief: active_execution missing\nbrief=%s", decision.BriefJSON)
 	}
 	if live.ActiveExecution.RunID != run.ID {
 		t.Fatalf("active run = %q, want %q", live.ActiveExecution.RunID, run.ID)

@@ -152,7 +152,7 @@ func (e *routerToolEnv) runWorkflowTool() RouterToolSpec {
 		Name:        "router_start_runflow",
 		Object:      RouterToolRunflow,
 		Action:      string(RouterActionRunWorkflow),
-		Description: "为任务启动一次 workflow 执行（新建一个 Runflow）。workflow_id 必须来自 brief.workflows；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）。两者只能二选一。有活动执行时禁止调用。",
+		Description: "为任务启动一次 workflow 执行（新建一个 Runflow）。workflow_id 必须来自可用 workflow 清单（首轮消息或 router_inspect_workflow）；也可以直接给 graph 起草一张临时 workflow（项目内、免批，不进目录）。两者只能二选一。有活动执行时禁止调用。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"workflow_id": map[string]any{"type": "string", "minLength": 1},
@@ -344,7 +344,7 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 		Name:        "router_ask_user",
 		Object:      RouterToolUser,
 		Action:      string(RouterActionAskUser),
-		Description: "两种用法，别混：①发新提问卡——信息不足或有风险时向用户提问（结论先说、提问在后），question/options 是问题与选项；②关掉开着的卡——本轮 brief.pending_question 非空、且你能替用户拍板（有依据的执行细节）时，给 answers（q_0/q_1… → 答案，取自 pending_question.options 里的选项原文）并在同轮继续执行/监管动作，系统以 answered_by=router 关卡并落绑定留言。worker 收尾的备选先判断能否代答：有依据的执行细节能判断的先直接回答，只有缺少依据或命中用户偏好/不可逆/额度权限类边界时才整理成 2–4 个具体 options 转成提问。",
+		Description: "两种用法，别混：①发新提问卡——信息不足或有风险时向用户提问（结论先说、提问在后），question/options 是问题与选项；②关掉开着的卡——本轮现场 pending_question 非空、且你能替用户拍板（有依据的执行细节）时，给 answers（q_0/q_1… → 答案，取自 pending_question.options 里的选项原文）并在同轮继续执行/监管动作，系统以 answered_by=router 关卡并落绑定留言。worker 收尾的备选先判断能否代答：有依据的执行细节能判断的先直接回答，只有缺少依据或命中用户偏好/不可逆/额度权限类边界时才整理成 2–4 个具体 options 转成提问。",
 		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"question": map[string]any{"type": "string", "minLength": 1},
@@ -360,7 +360,7 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
-			// 关卡分支：answers 非空 → 回答 brief 里开着的那张卡。
+			// 关卡分支：answers 非空 → 回答本轮现场里开着的那张卡。
 			answers := make(map[string]string, len(args.Answers))
 			for k, v := range args.Answers {
 				if v = strings.TrimSpace(v); v != "" {
@@ -369,7 +369,7 @@ func (e *routerToolEnv) askUserTool() RouterToolSpec {
 			}
 			if len(answers) > 0 {
 				if e == nil || e.brief == nil || e.brief.PendingQuestion == nil {
-					return "", errors.New("没有开着的提问卡可答：brief.pending_question 为空")
+					return "", errors.New("没有开着的提问卡可答：本轮 pending_question 为空")
 				}
 				return e.record(RouterAction{
 					Kind:           RouterActionAskUser,

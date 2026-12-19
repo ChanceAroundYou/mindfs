@@ -23,7 +23,7 @@ func (e *routerToolEnv) withdrawCommentTool() RouterToolSpec {
 }
 
 const withdrawCommentDescription = "撤回一条排队中的用户留言：" +
-	"它还没被任何节点消费时才撤得掉。只能撤 brief.execution.pending_comments 里列出的那些；" +
+	"它还没被任何节点消费时才撤得掉。只能撤 router_inspect_runflow 返回的 execution.pending_comments 里列出的那些；" +
 	"已经投出去或被标 needs_user 的留言撤不回。撤回不改执行、不动节点，" +
 	"只把这条正文从投递队列里摘掉，并留一条可见记录。"
 

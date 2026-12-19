@@ -7,12 +7,10 @@ import (
 	"time"
 )
 
-// 一次有限的自动修复：动作被校验拒掉时（形状、数据完整性、终态状态等），把校验
-// 错误附在 brief 后面让模型重出一轮。只重跑一次；修不好就走原有拒绝路径，不再
-// 追加回合。
-const routerTurnRepairPrompt = `
-
-上一轮给出的动作没有通过校验：%s
+// 一次有限的自动修复：动作被校验拒掉时（形状、数据完整性、终态状态等），
+// 在持久会话里补一条修复指令让模型重出一轮。只重跑一次；修不好就走原有
+// 拒绝路径，不再追加回合。
+const routerTurnRepairPrompt = `上一轮给出的动作没有通过校验：%s
 请重新给出这一轮的完整动作，不要重复被拒的组合。只调用工具，不要输出解释。`
 
 type routerTurnRepair struct {
@@ -60,7 +58,7 @@ func (rs *RouterService) repairRejectedTurn(
 		Agent:                 config.Agent,
 		Model:                 config.Model,
 		Effort:                config.Effort,
-		Prompt:                decision.BriefJSON + fmt.Sprintf(routerTurnRepairPrompt, cause.Error()),
+		Prompt:                fmt.Sprintf(routerTurnRepairPrompt, cause.Error()),
 		DeveloperInstructions: RouterDeveloperInstructions(),
 		PromptHash:            promptHash,
 		Tools:                 env.tools(),

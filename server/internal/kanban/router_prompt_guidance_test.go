@@ -119,7 +119,7 @@ func TestRouterStallGuidanceAllowsSessionReadForProgress(t *testing.T) {
 	}
 }
 
-// G-ZP/G-ZQ：pause 是可恢复的中间态、cancel 才是终态；brief.execution 是每轮
+// G-ZP/G-ZQ：pause 是可恢复的中间态、cancel 才是终态；execution 是每轮
 // 实测事实，replying=false 不能当「进程已死」。提示词与实现必须同口径。
 // G-WTM：router_cancel_run 工具已删除（pause_task 覆盖其语义），提示词不得再提。
 func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
@@ -128,7 +128,7 @@ func TestRouterPromptDescribesPauseSemanticsAndExecutionFacts(t *testing.T) {
 		"`router_pause_task(reason?)`",
 		"`router_resume_task(reason?)`",
 		"`router_cancel_task(reason)`：把整个任务取消（终态",
-		"`brief.execution`",
+		"执行层实测（`execution`）",
 		"`pending_deliveries`",
 		"`replying=false` 只表示本进程此刻没看到回包",
 	} {

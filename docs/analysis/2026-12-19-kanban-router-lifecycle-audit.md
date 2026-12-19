@@ -160,6 +160,8 @@ pc-wsl 上 #123–#127 五个 stray 任务（#125/#126 名字 `flag probe should
 3. 心跳回合无变化时不发完整 brief（短 ping / 本地判定静默）。
 4. 对长任务加「相邻轮 brief 去重/哈希」与「单任务累计 token 配额」。
 
+> 2026-12-19 已按用户决定落地为「正常对话消息」方向（Scope G-WTP，见 `docs/archive/plans/2026-12-19-router-conversational-turn-input.md`）：不再重发整份 brief，用户留言轮只发原文、事件轮发简短通知，完整 brief 仅服务端落库用于校验审计。
+
 ## 5. 已修 / 已部署 vs 未修
 
 **[部署已带，82cade83]**

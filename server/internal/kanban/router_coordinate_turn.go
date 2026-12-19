@@ -89,6 +89,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 	}
 	promptHash := RouterPromptHash()
 	sessionKey := rs.prepareSessionKey(ctx, agent, decision.RootID, taskID, config, promptHash)
+	prompt := routerTurnMessage(brief, rs.firstRouterTurn(ctx, taskID))
 	collector := newRouterTurnCollector(config)
 	env := rs.newRouterToolEnv(brief, collector)
 	timeout := config.TurnTimeout
@@ -106,7 +107,7 @@ func (rs *RouterService) runCoordinateEventTurn(taskID string, trigger RouterTri
 		Agent:                 config.Agent,
 		Model:                 config.Model,
 		Effort:                config.Effort,
-		Prompt:                decision.BriefJSON,
+		Prompt:                prompt,
 		DeveloperInstructions: RouterDeveloperInstructions(),
 		PromptHash:            promptHash,
 		Tools:                 env.tools(),

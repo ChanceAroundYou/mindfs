@@ -60,8 +60,11 @@ func TestUserTurnRetriesUnknownNodeWithoutEventTurn(t *testing.T) {
 	if !ok {
 		t.Fatal("router turn did not record a prompt")
 	}
-	if !strings.Contains(prompt, `"supervision"`) {
-		t.Fatalf("user-turn brief lost the supervision block: %s", prompt)
+	if !strings.Contains(prompt, "上一轮已经启动，继续确认进度") {
+		t.Fatalf("user-turn message lost the supervision node progress: %s", prompt)
+	}
+	if strings.Contains(prompt, `"supervision":`) {
+		t.Fatalf("user-turn message should stay conversational, not carry brief JSON: %s", prompt)
 	}
 	if strings.Contains(prompt, "user_requested") {
 		t.Fatalf("brief still carries the removed user_requested marker: %s", prompt)

@@ -2,6 +2,10 @@
 
 > 历史执行记录与 Completed 表原文搬移，未改写事实。本文件是历史记录，不维护 Active 清单；Active 只以 [plans 索引](README.md) 为准。
 
+## 2026-12-19 Router 对话式回合输入（Scope: G-WTP）
+
+- [Router 对话式回合输入](../archive/plans/2026-12-19-router-conversational-turn-input.md) — 模型侧输入从每轮重发整份 SituationBrief JSON 改为普通对话消息：用户留言原文 / 简短事件通知 + 首轮开场 + 当前现场；完整 brief 继续落库用于校验审计；`router_inspect_runflow` 返回交付/执行/监管/待答提问卡等现场，`router_inspect_workflow` 可省略 id 列清单；修复回合独立校验提示。`go test ./server/internal/kanban/ ./server/internal/api/ ./cli/cmd/`、`make check-upstream` 通过；仅本地提交，未 push / 未部署。
+
 ## 2026-12-18 Router / Workflow / Runflow 重设计落地（Scope: G-WTM）
 
 - [Workflow / Runflow / Router Redesign](../archive/plans/2026-12-17-workflow-runflow-router-redesign.md) — 计划 2026-12-17，11 任务全部完成，合入 main 并推送（`c9db9f21` 及其前 20 个提交）；设计稿见 [router-workflow-node-resource-design](../archive/specs/2026-12-17-router-workflow-node-resource-design.md)。破坏性升级：无直连回落（直连走内置单节点 Workflow），Router 工具面为 canonical registry（无别名），Runflow 另存 Workflow 必须经用户批准，Router 不能自批。
