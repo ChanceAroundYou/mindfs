@@ -34,6 +34,7 @@ const (
 	ActionTaskStart          ActionKind = "task.start"
 	ActionTaskPause          ActionKind = "task.pause"
 	ActionTaskResume         ActionKind = "task.resume"
+	ActionTaskArchive        ActionKind = "task.archive"
 	ActionTaskComplete       ActionKind = "task.complete"
 	ActionTaskCancel         ActionKind = "task.cancel"
 	ActionTaskReopen         ActionKind = "task.reopen"

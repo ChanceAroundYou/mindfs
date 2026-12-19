@@ -20,6 +20,12 @@ func (h *HTTPHandler) handleLocalAgentTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	suffix := localAgentTaskSuffix(r)
+	// Check before forwarding: a managed caller must never change task visibility.
+	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive") &&
+		(identity.Role != agentgw.RoleOperatorTTY || strings.TrimSpace(r.Header.Get(callerTokenHeaderName)) != "") {
+		respondError(w, http.StatusForbidden, errors.New("task archive requires user action"))
+		return
+	}
 	// 人工门审批权只属于主控用户：带 caller token 的 agent 面（包括经本网关
 	// 转发、重放时会剥掉令牌的情况）在这里就拒掉，不能自批自己卡住的门。
 	if r.Method == http.MethodPost && strings.HasSuffix(strings.TrimSuffix(suffix, "/"), "/human-gate") &&
@@ -213,6 +219,8 @@ func taskActionFor(method, suffix string) agentgw.ActionKind {
 		return agentgw.ActionTaskPause
 	case strings.HasSuffix(suffix, "/resume"):
 		return agentgw.ActionTaskResume
+	case strings.HasSuffix(strings.TrimRight(suffix, "/"), "/archive"):
+		return agentgw.ActionTaskArchive
 	case strings.HasSuffix(suffix, "/complete"):
 		return agentgw.ActionTaskComplete
 	case strings.HasSuffix(suffix, "/cancel"):

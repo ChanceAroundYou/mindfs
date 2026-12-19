@@ -21,6 +21,7 @@ const agentCLITaskUsage = `usage:
   mindfs task create <输入...> [--name <N>] [--worktree] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task message <id> <正文...> [--agent <A>] [--workflow-choice <C>] [--workflow-version-id <V>]
   mindfs task start|pause|resume|complete|cancel|terminate <id> [--reason <R>]
+  mindfs task archive|unarchive <task_id> [--root <root>] [--node <node>]
   mindfs task gate <id> --node <N> --decision approve|reject [--note <T>] [--comment-id <C>]
   mindfs task delete <id>
   mindfs task activities <id>
@@ -206,6 +207,13 @@ func agentCLITask(args []string, client *agentCLIClient, stdout, stderr io.Write
 		setQueryBody(body, "workflow_choice", choice)
 		setQueryBody(body, "workflow_version_id", versionID)
 		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/activities", node), body, false, stdout, stderr)
+	case "archive", "unarchive":
+		if len(positional) != 1 || strings.TrimSpace(positional[0]) == "" || strings.ContainsAny(positional[0], "/\\?#%") || positional[0] == "." || positional[0] == ".." {
+			return usageErr(stderr, agentCLITaskUsage)
+		}
+		body := map[string]any{"archived": sub == "archive"}
+		setQueryBody(body, "root_id", root)
+		return kanbanRequest(client, http.MethodPost, sessionGatewayPath("tasks", positional[0]+"/archive", node), body, false, stdout, stderr)
 	case "start", "pause", "resume", "complete", "cancel", "terminate":
 		if len(positional) != 1 {
 			return usageErr(stderr, agentCLITaskUsage)

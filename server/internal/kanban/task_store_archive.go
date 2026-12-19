@@ -24,7 +24,7 @@ const (
 	taskArchiveSweepInterval = time.Hour
 )
 
-// ErrTaskNotArchivable 表示只有已完成/失败/取消的任务能归档。
+// ErrTaskNotArchivable 表示只有已完成/取消的任务能归档。
 // 在跑、等用户、暂停的任务归档会把它从工作台里藏起来，但它的 Run 还在动 ——
 // 那正是「看不见却还在跑」的事故形状，所以直接拒绝。
 var ErrTaskNotArchivable = errors.New("only finished tasks can be archived")
@@ -45,7 +45,7 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		return Task{}, err
 	}
 	if archived {
-		if !isTerminalStatus(task.Status) {
+		if task.Status != StatusSuccess && task.Status != StatusCancelled {
 			return Task{}, ErrTaskNotArchivable
 		}
 		if task.ArchivedAt != "" {
@@ -53,8 +53,14 @@ func (s *TaskStore) SetTaskArchived(ctx context.Context, taskID string, archived
 		}
 		stamp := s.nowUTC()
 		// 显式归档同时清掉「别再自动收我」的留痕：用户重新归档了，语义回到状态本身。
-		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ?`, stamp, task.ID); err != nil {
+		res, err := s.db.ExecContext(ctx, `UPDATE tasks SET archived_at = ?, archive_dismissed_at = '' WHERE id = ? AND status IN (?, ?) AND archived_at = ''`, stamp, task.ID, StatusSuccess, StatusCancelled)
+		if err != nil {
 			return Task{}, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return Task{}, err
+		} else if n == 0 {
+			return Task{}, ErrTaskNotArchivable
 		}
 		task.ArchivedAt = stamp
 		// 归档刻意不动 updated_at、也不经过状态机，不留事件的话事后无法追「这张卡

@@ -47,7 +47,7 @@ func TestSetTaskArchivedRejectsNonTerminalTask(t *testing.T) {
 	store := newArchiveStore(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
-	for _, status := range []string{StatusPending, StatusRunning, StatusWaitingUser, StatusPaused} {
+	for _, status := range []string{StatusPending, StatusRunning, StatusWaitingUser, StatusPaused, StatusFail} {
 		seedArchiveTask(t, store, "task-"+status, status, now, "")
 		if _, err := store.SetTaskArchived(ctx, "task-"+status, true); !errors.Is(err, ErrTaskNotArchivable) {
 			t.Fatalf("status %q archive err = %v, want ErrTaskNotArchivable (a running task must never disappear from the board)", status, err)
@@ -114,7 +114,7 @@ func TestListTasksDueForArchiveUsesCompletedAtFallsBackToUpdatedAt(t *testing.T)
 	seedArchiveTask(t, store, "fresh", StatusSuccess, now.Add(-time.Hour), fresh.Format(time.RFC3339Nano))
 	seedArchiveTask(t, store, "active", StatusWaitingUser, now.Add(-30*24*time.Hour), "")
 	// 已归档的不再返回，否则每次扫描都会重复级联。
-	seedArchiveTask(t, store, "already", StatusFail, old, old.Format(time.RFC3339Nano))
+	seedArchiveTask(t, store, "already", StatusCancelled, old, old.Format(time.RFC3339Nano))
 	if _, err := store.SetTaskArchived(ctx, "already", true); err != nil {
 		t.Fatalf("pre-archive: %v", err)
 	}

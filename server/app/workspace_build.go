@@ -250,10 +250,6 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 			services.Kanban.RouterServiceForRoot(root.ID)
 		}
 	}
-	// 看板归档（#86）：启动即扫一次，之后每小时把超过 7 天的终态任务真正归档。
-	// 低频是有意的 —— 归档不是实时语义，晚一小时没有可见影响；真写 archived_at
-	// 才能让「取消归档 / 工作台过滤 / 分组」三处只有一个答案。
-	services.Kanban.StartArchiveSweeper(m.ctx)
 	// 会话水位兜底（批次 4）：工具调用间隙没有帧，30s 节流不会触发，定时补写库内副本。
 	services.Kanban.StartTurnWatermarkFlusher(m.ctx)
 	// OOB 会话回合的重启恢复（C2）：超过 30 分钟的标记每分钟扫一次，不再依赖
