@@ -62,3 +62,33 @@ func TestReopenKeepsQueueButRejectsOldExecution(t *testing.T) {
 		t.Fatalf("replayed reopen %v %v", won, err)
 	}
 }
+
+func TestRequeueInvalidatesOldExecution(t *testing.T) {
+	for _, restore := range []bool{true, false} {
+		t.Run(map[bool]string{true: "restore", false: "restart"}[restore], func(t *testing.T) {
+			ctx := context.Background()
+			store, _, run, _ := newWorkflowCommentFixture(t, "task", "run", agentGraph("worker"))
+			old := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+			if restore {
+				if ok, err := store.CancelWorkflowNodeRun(ctx, old, "stop"); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+				if ok, err := store.RestoreWorkflowNodeRun(ctx, latestAttemptRow(t, store, run.ID, "worker"), "restore"); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+			} else if ok, err := store.RequeueWorkflowNodeRun(ctx, old, "restart"); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			next := latestAttemptRow(t, store, run.ID, "worker")
+			if err := store.BeginWorkflowNodeRun(ctx, next, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishWorkflowNodeRun(ctx, old, NodeRunFail, nil, time.Now(), WorkflowEventNodeFailed, nil); err == nil {
+				t.Fatal("late result overwrote resumed node")
+			}
+			if next.BindingVersion != old.BindingVersion || next.SessionKey != old.SessionKey || next.ExecutionGen <= old.ExecutionGen {
+				t.Fatal("unexpected execution identity")
+			}
+		})
+	}
+}

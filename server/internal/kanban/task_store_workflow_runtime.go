@@ -103,7 +103,7 @@ func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, fr
 	var res sql.Result
 	if resetStart {
 		res, err = tx.ExecContext(ctx,
-			`UPDATE workflow_node_runs SET status=?, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
+			`UPDATE workflow_node_runs SET status=?, execution_gen=execution_gen+1, started_at='', finished_at='', output_json=?, updated_at=? WHERE id=? AND execution_gen=? AND binding_version=? AND status IN (`+sqlPlaceholders(len(from))+`)`,
 			append([]any{to, outputJSON, stamp, n.ID, n.ExecutionGen, n.BindingVersion}, statusArgs(from)...)...)
 	} else {
 		res, err = tx.ExecContext(ctx,
