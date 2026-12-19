@@ -47,6 +47,9 @@ func (h *HTTPHandler) handleKanbanTasksList(w http.ResponseWriter, r *http.Reque
 		opts.TaskNumber = taskNumber
 	}
 	items, err := svc.ListTaskDetails(r.Context(), rootID, opts)
+	if err == nil {
+		err = h.attachTaskPendingAsks(r.Context(), rootID, items)
+	}
 	if err != nil {
 		// 登录态丢失时请求不带 user=，服务端回落主账户；主账户注册表没有这个
 		// root 就是「root not found」。读路径按既有约定回 404，文案带上账户与
