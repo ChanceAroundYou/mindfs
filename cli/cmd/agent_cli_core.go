@@ -114,6 +114,16 @@ func consumeLeadingGlobalFlag(args []string, i int) (int, bool) {
 }
 
 func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
+	var operatorFlags, callerFlags int
+	record := func(g *agentCLIGlobals, key, val string) {
+		switch key {
+		case "--operator-stdin":
+			operatorFlags++
+		case "--caller-token":
+			callerFlags++
+		}
+		setAgentCLIGlobal(g, key, val)
+	}
 	var g agentCLIGlobals
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -136,14 +146,17 @@ func extractAgentCLIGlobals(args []string) (agentCLIGlobals, []string, error) {
 				return g, nil, &agentUsageError{err: fmt.Errorf("flag %s requires a value", arg)}
 			}
 			i++
-			setAgentCLIGlobal(&g, arg, args[i])
+			record(&g, arg, args[i])
 		default:
 			if key, val, ok := splitLongFlagKV(arg); ok {
-				setAgentCLIGlobal(&g, key, val)
+				record(&g, key, val)
 			} else {
 				rest = append(rest, arg)
 			}
 		}
+	}
+	if operatorFlags > 0 && (operatorFlags != 1 || callerFlags > 0 || strings.TrimSpace(g.operator) == "") {
+		return g, nil, &agentUsageError{err: errors.New("--operator-stdin requires one nonempty username and cannot be combined with --caller-token")}
 	}
 	return g, rest, nil
 }

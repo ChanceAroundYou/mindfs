@@ -37,6 +37,7 @@ task gate 是人工门审批：只有主控用户能执行。带 MINDFS_CALLER_T
 会话会被 403 拒绝（agent 不能自批自己卡住的门），请在操作员终端里运行；
 CLI 身份会以 cli:<user> 记进节点的 decided_by。
 
+本机人工审批和归档：--operator-stdin <主账户名>，从标准输入读取单行密码，不与 --caller-token 或 --addr 混用。TTY 只影响输出格式。
 通用标志：--root / --node / --user / --json / --reason（worker 已免审批，无需 --confirm）
 --workflow-choice 取 empty|specified|disabled|<workflow-id>|<id>:draft-rN|<id>:vN（--workflow 为别名）；
 --workflow <id> 由后端解析：最新发布版本，无发布版本时回落到本地草稿；

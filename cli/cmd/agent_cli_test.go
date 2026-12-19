@@ -314,3 +314,11 @@ func TestOperatorStdinNeverBecomesDispatchPrompt(t *testing.T) {
 		t.Fatalf("operator input reached dispatch parser: exit %d", code)
 	}
 }
+
+func TestOperatorFlagCannotSilentlyLoseIdentity(t *testing.T) {
+	for _, args := range [][]string{{"--operator-stdin=", "dispatch"}, {"--operator-stdin", "", "dispatch"}, {"--operator-stdin=a", "--operator-stdin=b", "dispatch"}, {"--operator-stdin=a", "--caller-token=", "whoami"}} {
+		if _, _, err := extractAgentCLIGlobals(args); err == nil {
+			t.Errorf("accepted ambiguous operator flags %q", args)
+		}
+	}
+}
