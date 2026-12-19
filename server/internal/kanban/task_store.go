@@ -205,6 +205,10 @@ func (s *TaskStore) UpdateTaskStatus(ctx context.Context, taskID, status string,
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	set := []string{"status = ?", "updated_at = ?"}
 	args := []any{strings.TrimSpace(status), now}
+	if strings.TrimSpace(status) == StatusRunning {
+		set = append(set, "started_at = CASE WHEN started_at = '' THEN ? ELSE started_at END")
+		args = append(args, now)
+	}
 	if completed {
 		set = append(set, "completed_at = ?")
 		args = append(args, now)
