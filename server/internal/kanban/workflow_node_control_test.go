@@ -339,6 +339,35 @@ func TestNodeQueueRecoveryIsolatesSiblingTargets(t *testing.T) {
 	}
 }
 
+func TestNodeQueueRecoveryUsesEnqueueOrder(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-two", "run-two", agentGraph("a"))
+	must(t, store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false), "running")
+	for _, id := range []string{"a"} {
+		nr := NodeRun{ID: workflowNodeRunID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: NodeRunRunning, SessionKey: "session-" + id}
+		if _, ok, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !ok {
+			t.Fatalf("claim %s: %v", id, err)
+		}
+		for _, body := range []string{"z-first", "a-second"} {
+			act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "act-" + body, TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: body})
+			must(t, err, "append")
+			_, err = store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID)
+			must(t, err, "enqueue")
+		}
+		nr.Status = NodeRunSuccess
+		must(t, store.UpsertWorkflowNodeRun(ctx, nr), "finish")
+	}
+	_, err := store.db.ExecContext(ctx, `UPDATE continue_requests SET created_at=(SELECT MIN(created_at) FROM continue_requests) WHERE task_id=?`, run.TaskID)
+	must(t, err, "same timestamp")
+	rs := &RouterService{service: svc, store: NewRouterStore(store.db), rootID: root.ID}
+	sender := &recordingCommentSender{}
+	svc.SetWorkflowCommentSender(sender)
+	must(t, rs.recoverQueuedMessages(ctx), "recover")
+	if len(sender.execs) != 2 || sender.execs[0].Prompt != "z-first" || sender.execs[1].Prompt != "a-second" {
+		t.Fatalf("wrong FIFO: %d deliveries", len(sender.execs))
+	}
+}
+
 func TestNodeQueueRebindOnlyOriginalSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-switch", "run-switch", agentGraph("worker"))

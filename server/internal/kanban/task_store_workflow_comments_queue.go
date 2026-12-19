@@ -40,7 +40,7 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 		 LEFT JOIN message_queue q ON q.task_id=cr.task_id AND q.target_kind=?
 		   AND q.idempotency_key='node:'||cr.comment_id
 		 WHERE cr.task_id=? AND cr.status IN (?,?)
-		 ORDER BY cr.created_at ASC, cr.request_id ASC`,
+		 ORDER BY q.seq ASC, cr.created_at ASC, cr.request_id ASC`,
 		MessageTargetNode, strings.TrimSpace(taskID), ContinueRequestQueued, ContinueRequestPendingPhase)
 	if err != nil {
 		return nil, err
