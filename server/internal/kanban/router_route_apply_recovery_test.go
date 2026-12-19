@@ -15,9 +15,19 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	routerStore := NewRouterStore(store.db)
+	activities := NewActivityStore(store.db)
+	placeholder := &TaskActivity{
+		ID: "ph-interrupted", TaskID: "task-1", RootID: root.ID,
+		Type: ActivityTypeAgentReply, Author: "agent", Role: RoleAgent,
+		Status: ActivityStatusPending,
+	}
+	if _, err := activities.InsertOrIgnore(ctx, placeholder); err != nil {
+		t.Fatalf("InsertOrIgnore placeholder: %v", err)
+	}
 	decision := &RouterDecision{
 		ID: "dec-interrupted", TaskID: "task-1", RootID: root.ID, TurnID: "turn-interrupted",
-		Status: RouterDecisionApplying,
+		PlaceholderActivityID: placeholder.ID,
+		Status:                RouterDecisionApplying,
 	}
 	if err := routerStore.InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -34,6 +44,50 @@ func TestRouterStartupRecoveryFailsInterruptedApply(t *testing.T) {
 	}
 	if got.Status != RouterDecisionFailed || !strings.Contains(got.Error, "interrupted") {
 		t.Fatalf("interrupted decision = status %q error %q", got.Status, got.Error)
+	}
+	// 恢复不能只改决策行：用户那次留言的占位回复必须收口为失败，并留下
+	// 明确的系统提示；绝不另起 Worker Run。
+	var failedAct *TaskActivity
+	waitForCondition(t, func() bool {
+		act, err := activities.Get(ctx, placeholder.ID)
+		if err != nil {
+			return false
+		}
+		failedAct = act
+		return act.Status == ActivityStatusFailed
+	})
+	if !strings.Contains(failedAct.Summary, "interrupted") {
+		t.Fatalf("recovered placeholder summary = %q, want interrupted reason", failedAct.Summary)
+	}
+	var notice *TaskActivity
+	waitForCondition(t, func() bool {
+		all, err := activities.ListIncludingHidden(ctx, "task-1")
+		if err != nil {
+			return false
+		}
+		for _, act := range all {
+			if act.ID == "router-turn-failed:"+decision.ID {
+				notice = act
+				return true
+			}
+		}
+		return false
+	})
+	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
+		t.Fatalf("recovery notice = type %q role %q, want system attention row", notice.Type, notice.Role)
+	}
+	for _, want := range []string{"没有自动改走 Worker", "interrupted"} {
+		if !strings.Contains(notice.Body, want) {
+			t.Fatalf("recovery notice body = %q, missing %q", notice.Body, want)
+		}
+	}
+	var runCount int
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM workflow_runs WHERE task_id = ?`, "task-1").Scan(&runCount); err != nil {
+		t.Fatalf("count workflow_runs: %v", err)
+	}
+	if runCount != 0 {
+		t.Fatalf("startup recovery created %d workflow runs, want 0 (no Worker fallback)", runCount)
 	}
 }
 

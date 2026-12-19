@@ -71,7 +71,7 @@ func TestActivityAPI_Create(t *testing.T) {
 
 	body := `{"root_id":"` + rootID + `","body":"请修复 bug","workflow_choice":"empty"}`
 	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
@@ -80,19 +80,13 @@ func TestActivityAPI_Create(t *testing.T) {
 	if !ok || user == nil {
 		t.Fatalf("user_activity missing: %s", rec.Body.String())
 	}
-	agent, ok := out["agent_activity"].(map[string]any)
-	if !ok || agent == nil {
-		t.Fatalf("agent_activity missing: %s", rec.Body.String())
+	if out["queued"] != true || out["agent_activity"] != nil || out["reason"] == nil {
+		t.Fatalf("expected queued response without direct execution: %v", out)
 	}
 	if user["type"] != kanban.ActivityTypeUserMessage || user["body"] != "请修复 bug" {
 		t.Fatalf("user activity = %+v", user)
 	}
-	if agent["type"] != kanban.ActivityTypeAgentReply {
-		t.Fatalf("agent activity = %+v", agent)
-	}
-	if agent["run_id"] == "" || agent["run_id"] == nil {
-		t.Fatalf("agent activity not linked to a run: %+v", agent)
-	}
+
 }
 
 // Review Focus #1: 空留言必须 400，且在校验 root/task 之前就拒绝 —— 表单空提交
@@ -127,7 +121,7 @@ func TestActivityAPI_List(t *testing.T) {
 	h, svc, rootID, taskID := activitiesHandler(t)
 
 	body := `{"root_id":"` + rootID + `","body":"hello","workflow_choice":"empty"}`
-	if rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body); rec.Code != http.StatusOK {
+	if rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body); rec.Code != http.StatusAccepted {
 		t.Fatalf("seed create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
@@ -225,7 +219,7 @@ func TestActivityAPI_Get(t *testing.T) {
 
 	body := `{"root_id":"` + rootID + `","body":"detail","workflow_choice":"empty"}`
 	rec := doReq(t, h, http.MethodPost, "/api/tasks/"+taskID+"/activities", body)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("seed create status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	user := decodeBody(t, rec)["user_activity"].(map[string]any)

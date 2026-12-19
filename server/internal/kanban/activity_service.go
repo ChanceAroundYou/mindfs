@@ -83,11 +83,11 @@ func (s *ActivityService) CreateUserActivityWithSelection(
 	if err != nil {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", selection)
+	userAct, err := s.insertUserActivity(ctx, task, body, choice, workflowVersionOf(choice, workflowVersionID), "", "", selection)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.dispatchUserActivity(ctx, task, userAct, workflowVersionID)
+	return s.dispatchUserActivity(ctx, task, userAct)
 }
 
 // workflowVersionOf 只在 specified 时把版本写到留言行上；其余选择带版本没有意义。
@@ -138,24 +138,11 @@ func (s *ActivityService) CreateUserReply(
 	} else if !errors.Is(err, ErrActivityNotFound) {
 		return nil, nil, err
 	}
-	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", TurnSelection{})
+	userAct, err := s.insertUserActivity(ctx, task, body, CommentWorkflowChoiceEmpty, "", "", replyToID, TurnSelection{})
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.activities.SetReplyTo(ctx, userAct.ID, replyToID); err != nil {
-		return nil, nil, err
-	}
-	// 这条留言只是把答案交回 Router 的投递载体：提问卡本身答复后已经显示
-	// 「你的答复：…」，再作为用户气泡落进对话就是重复回显。标记 hidden 后
-	// 默认活动流（list 的 hidden=0 过滤、前端 hidden 更新帧）都不再显示它，
-	// 但 Router 按 id 取用、include_hidden 审计回看、幂等查询都不受影响。
-	if err := s.activities.SetHidden(ctx, userAct.ID, true); err != nil {
-		return nil, nil, err
-	}
-	userAct.ReplyToID = replyToID
-	userAct.Hidden = true
-	s.broadcastUpdated(userAct, map[string]any{"reply_to_id": replyToID, "hidden": true})
-	return s.dispatchUserActivity(ctx, task, userAct, nil)
+	return s.dispatchUserActivity(ctx, task, userAct)
 }
 
 // QueueUserActivity 落一条「先不执行」的用户留言（新建任务勾掉「立即执行」）。
@@ -188,7 +175,7 @@ func (s *ActivityService) QueueUserActivityWithSelection(ctx context.Context, ta
 	if err != nil {
 		return nil, err
 	}
-	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, selection)
+	return s.insertUserActivity(ctx, task, body, normalized, workflowVersionOf(normalized, versionID), ActivityStatusQueued, "", selection)
 }
 
 // DispatchQueuedUserActivity 把最早一条排队留言交给 Router（RunNow 的实现）。
@@ -210,14 +197,7 @@ func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID
 		return nil, nil, err
 	}
 	s.broadcastUpdated(userAct, map[string]any{"status": ""})
-	// 排队时记下的工作流选择原样生效：specified 必须把版本一起带回去，
-	// 否则 dispatch 会按「specified 但没版本」直接失败。
-	var versionID *string
-	if strings.TrimSpace(userAct.WorkflowVersionID) != "" {
-		version := userAct.WorkflowVersionID
-		versionID = &version
-	}
-	return s.dispatchUserActivity(ctx, task, userAct, versionID)
+	return s.dispatchUserActivity(ctx, task, userAct)
 }
 
 // insertUserActivity 校验并落一条用户留言，统一负责广播。
@@ -228,7 +208,7 @@ func (s *ActivityService) insertUserActivity(
 	body string,
 	choice string,
 	versionID string,
-	status string,
+	status, replyToID string,
 	selection TurnSelection,
 ) (*TaskActivity, error) {
 	body = strings.TrimSpace(body)
@@ -270,7 +250,9 @@ func (s *ActivityService) insertUserActivity(
 			userAct.PayloadJSON = string(encoded)
 		}
 	}
-	if err := s.activities.Insert(ctx, userAct); err != nil {
+	userAct.ReplyToID = replyToID
+	userAct.Hidden = replyToID != ""
+	if err := s.activities.persistUserInstruction(ctx, userAct); err != nil {
 		return nil, err
 	}
 	s.broadcastCreated(userAct)

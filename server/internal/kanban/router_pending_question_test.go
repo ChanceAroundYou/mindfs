@@ -141,8 +141,8 @@ func TestRouterAnswersPendingQuestionAndContinues(t *testing.T) {
 	}
 }
 
-// 钉子 4：外部普通留言正文覆盖 open 卡 option 完整文本 → 服务端按 user 关卡。
-func TestPlainUserMessageCoveringOptionClosesCard(t *testing.T) {
+// 普通留言里引用某个选项不等于提交回答。
+func TestPlainUserMessageCoveringOptionLeavesCardOpen(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
 	payload, err := routerAskUserQuestionPayload("节点疑似停滞，你想怎么处理？",
@@ -168,14 +168,9 @@ func TestPlainUserMessageCoveringOptionClosesCard(t *testing.T) {
 	}
 	// 关卡发生在派发前同步：此刻卡应已 completed，不必等 Router 回合。
 	card := reloadTestActivity(t, f.store, "q-77y")
-	if card.Status != ActivityStatusCompleted {
-		t.Fatalf("card status = %q, want completed（普通留言覆盖 option 应关卡）", card.Status)
+	if card.Status != ActivityStatusWaitingUser || strings.Contains(card.PayloadJSON, `"answered_by":"user"`) {
+		t.Fatal("plain message answered a question")
 	}
-	if !strings.Contains(card.PayloadJSON, `"answered_by":"user"`) {
-		t.Fatalf("answered_by must be user: %s", card.PayloadJSON)
-	}
-	// 兜底关卡绑定的答复会再触发一轮 Router（第二条决策），故不能用
-	// fixture 默认的"恰好 1 条"等待；等第一条 applied 即可。
 	waitForCondition(t, func() bool {
 		decisions, err := NewRouterStore(f.store.db).ListDecisions(context.Background(), "task-1", 10, time.Time{})
 		if err != nil || len(decisions) == 0 {

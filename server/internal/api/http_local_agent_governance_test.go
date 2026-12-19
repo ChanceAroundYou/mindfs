@@ -122,8 +122,8 @@ func TestGatewayWorkerL2WriteAllowedWithoutConfirmAndAudits(t *testing.T) {
 
 	// 无 --confirm 也直接放行（原先退 409 warn_confirm / worker_confirm_required）。
 	rec := f.do(t, http.MethodPost, target, f.workerTok, `{"body":"progress"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("worker write without confirm status = %d, want 200: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("worker write without confirm status = %d, want 202: %s", rec.Code, rec.Body.String())
 	}
 
 	// 审计标记保留：worker 自管操作仍落进任务活动流。

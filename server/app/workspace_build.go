@@ -244,9 +244,8 @@ func (m *workspaceManager) build(userID string) (*api.AppContext, error) {
 		} else if plan.NeedsUser {
 			log.Printf("[kanban/recover] root=%s needs-user unknown=%v", root.ID, plan.UnknownIDs)
 		}
-		// coordinate 模式：启动对账之后再构造 Router runtime，让事件循环立即
-		// 接管 startup_reconcile 与结算事件；其它模式维持按需懒构造。
-		if services.Kanban.RouterConfig().ModeForRoot(root.ID) == kanban.RouterModeCoordinate {
+		// 对账后主动恢复两个执行模式的持久留言，不等下一条消息触发懒加载。
+		if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {
 			services.Kanban.RouterServiceForRoot(root.ID)
 		}
 	}

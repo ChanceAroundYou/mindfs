@@ -15,7 +15,7 @@ func TestService_WorkflowReplyProgressStaysOnRouterReply(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	userAct, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil)
+	userAct, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupActivityService(t)
-			_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil)
+			_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 			if err != nil {
 				t.Fatalf("CreateUserActivity: %v", err)
 			}

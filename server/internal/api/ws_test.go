@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -39,11 +41,13 @@ func (f fakeWorkflowRecommenderLLM) Call(ctx context.Context, prompt string) (st
 
 // newActivityWSFixture builds the real per-root kanban wiring (same shape as
 // activitiesHandler) plus an AppContext whose hub is the broadcast target.
-func newActivityWSFixture(t *testing.T) (*AppContext, *kanban.Service, string, string) {
+func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Service, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	svc := kanban.NewService(singleRootProviderT{root: root})
+	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute})
+	svc.SetRouterAgent(wsWorkflowRouter{})
 	svc.SetWriterGate(kanban.NewWriterGate())
 	svc.Workflows = kanban.NewWorkflowStoreAt(t.TempDir())
 
@@ -51,6 +55,14 @@ func newActivityWSFixture(t *testing.T) (*AppContext, *kanban.Service, string, s
 		{ID: "step-1", Name: "分析", Kind: kanban.NodeKindNotify},
 		{ID: "step-2", Name: "收尾", Kind: kanban.NodeKindNotify},
 	}}
+	if len(hold) > 0 && hold[0] {
+		graph.Edges = []kanban.WorkflowEdge{{From: "step-1", To: "step-2"}}
+		release := make(chan struct{})
+		svc.SetWorkflowNodeRunner(wsHeldRunner{release})
+		t.Cleanup(func() { close(release) })
+		graph.Nodes[0].Kind = kanban.NodeKindAgent
+		graph.Nodes[0].Params = map[string]any{"prompt": "等待运行结束", "agent": "claude"}
+	}
 	if _, err := svc.Workflows.CreateDraft(ctx, "workflow-1", "", "tester", graph); err != nil {
 		t.Fatalf("CreateDraft: %v", err)
 	}
@@ -160,7 +172,7 @@ func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 	}
 	agent := decodeBody(t, rec)["agent_activity"].(map[string]any)
 	activityID := agent["id"].(string)
-	runID := agent["run_id"].(string)
+	runID := awaitRouterRun(t, svc, rootID, taskID, activityID)
 	if runID == "" {
 		t.Fatal("precondition: agent activity must own a run")
 	}
@@ -189,7 +201,7 @@ func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 // Router 拥有对话流：唤醒 Run 只是「开始」，占位回复必须停在 running，
 // 由运行层在真实结算时（settleWorkflowReply）才写成终态。
 func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
-	app, svc, rootID, taskID := newActivityWSFixture(t)
+	app, svc, rootID, taskID := newActivityWSFixture(t, true)
 	conn := dialHub(t, app.GetSessionStreamHub())
 
 	activitySvc, err := svc.ActivityServiceForRoot(rootID)
@@ -201,7 +213,7 @@ func TestWebSocket_ActivityStaysRunningAfterWake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	if agentAct.RunID == "" {
+	if awaitRouterRun(t, svc, rootID, taskID, agentAct.ID) == "" {
 		t.Fatal("precondition: agent activity must own a run")
 	}
 
@@ -236,7 +248,7 @@ func TestWebSocket_ReconnectReceivesMissedUpdates(t *testing.T) {
 	}
 	agent := decodeBody(t, rec)["agent_activity"].(map[string]any)
 	activityID := agent["id"].(string)
-	runID := agent["run_id"].(string)
+	runID := awaitRouterRun(t, svc, rootID, taskID, activityID)
 
 	_ = conn.Close()
 
@@ -360,4 +372,48 @@ func TestStreamHubSetPendingUserAtUsesProvidedTimestamp(t *testing.T) {
 	if !pending.Timestamp.Equal(want) {
 		t.Fatalf("pending timestamp = %s, want %s", pending.Timestamp.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
 	}
+}
+
+type wsWorkflowRouter struct{ staticRouterAgent }
+
+func (wsWorkflowRouter) RunRouterTurn(ctx context.Context, req kanban.RouterAgentRequest) (kanban.RouterAgentResult, error) {
+	for _, tool := range req.Tools {
+		if tool.Name == "router_start_runflow" {
+			_, err := tool.Handler(ctx, json.RawMessage(`{"workflow_id":"workflow-1"}`))
+			return kanban.RouterAgentResult{SessionKey: "ws-router"}, err
+		}
+	}
+	return kanban.RouterAgentResult{}, fmt.Errorf("missing start tool")
+}
+func awaitRouterRun(t *testing.T, svc *kanban.Service, rootID, taskID, id string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		list, err := svc.ListTaskActivities(ctx, rootID, taskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range list {
+			if a.ID == id && a.RunID != "" {
+				return a.RunID
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("Router did not bind workflow")
+	return ""
+}
+
+type wsHeldRunner struct{ release chan struct{} }
+
+func (wsHeldRunner) EnsureWorkflowNodeSession(context.Context, kanban.WorkflowNodeExecution) (string, error) {
+	return "ws-test", nil
+}
+func (r wsHeldRunner) RunWorkflowNode(ctx context.Context, _ kanban.WorkflowNodeExecution) (kanban.WorkflowNodeResult, error) {
+	select {
+	case <-r.release:
+	case <-ctx.Done():
+	}
+	return kanban.WorkflowNodeResult{}, ctx.Err()
 }

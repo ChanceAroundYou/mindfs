@@ -10,17 +10,19 @@ import (
 	"time"
 )
 
-// 回合失败的收尾：保留已记录的动作、回落旧路径、并把「超时」这件事告诉用户。
+// 回合失败的收尾：保留已记录的动作、把失败写成可见终态，绝不自动回落 Worker。
 //
 // 2026-11-19 线上事故（看板任务 #86）：Router 回合的 90s 死线包住了
 // usecase.SendMessage 的**回合后落库**，于是 persistTurnBlocks 在已取消的 ctx
 // 上失败，整轮被判 fallback。而模型其实早已把 router_ask_user 调完、工具已返回
 // {"status":"recorded"} —— 已经发生的决定被整轮丢弃，用户什么也看不到，旧路径
 // 还另起了一条 Run。写工具返回 recorded 就是已发生的事实，后置失败不能把它抹掉。
+//
+// S4 起 Router 是唯一留言入口：模型失败、超时或恢复中断都只把本轮落成 failed，
+// 失败原因写进可见占位与系统提示行，等用户重新发送恢复；不再把留言交给 Worker。
 
-// finishTurnFailure 是 runRouterTurn 的错误分支：先尝试救回已记录的动作，
-// 救不回来才回落旧路径；超时不再回落 —— 回合已经失败，再让旧路径按留言文本
-// 挑一张 workflow 起跑，等于把一次超时换成一次无人确认的执行。
+// finishTurnFailure 是 runRouterTurn 的错误分支：先尝试救回已记录的动作；
+// 救不回来或超时都落成可见失败，不再回落旧路径。
 func (rs *RouterService) finishTurnFailure(
 	ctx context.Context,
 	config RouterConfig,
@@ -34,23 +36,23 @@ func (rs *RouterService) finishTurnFailure(
 	if decision == nil {
 		return
 	}
-	if routeMode && len(actions) > 0 && rs.salvageRouteActions(config, decision, brief, actions, cause, started) {
-		return
+	if routeMode && len(actions) > 0 {
+		salvaged, salvageErr := rs.salvageRouteActions(config, decision, brief, actions, cause, started)
+		if salvaged {
+			return
+		}
+		if salvageErr != nil {
+			cause = errors.Join(cause, salvageErr)
+		}
 	}
-	if routeMode && isRouterTurnTimeout(cause) {
-		rs.finishFallback(ctx, decision, started, cause, false)
-		rs.notifyRouterTurnTimeout(config, decision, 0)
-		rs.failRoutePlaceholder(ctx, decision, "Router 回合超时，这一轮没有执行")
-		return
-	}
-	rs.finishFallback(ctx, decision, started, cause, routeMode)
+	rs.finishModelFailure(ctx, config, decision, started, cause, routeMode)
 }
 
 // salvageRouteActions 把回合失败前已经记录的动作按正常 route 路径应用。
 //
 // 校验必须照旧：记下来的动作同样可能非法（例如活动节点在回合中途消失），这时
-// 不能硬应用，交给回落。应用本身用独立 ctx —— 回合的死线已经过去，落库不该再
-// 受它影响。
+// 不能硬应用，交回失败收尾写可见终态（而不是 Worker 回落）。应用本身用独立 ctx
+// —— 回合的死线已经过去，落库不该再受它影响。
 func (rs *RouterService) salvageRouteActions(
 	config RouterConfig,
 	decision *RouterDecision,
@@ -58,11 +60,11 @@ func (rs *RouterService) salvageRouteActions(
 	actions []RouterAction,
 	cause error,
 	started time.Time,
-) bool {
+) (bool, error) {
 	if validationErr := validateRouterActions(brief, actions, config); validationErr != nil {
 		log.Printf("[router] salvage.rejected task=%s decision=%s actions=%d err=%v",
 			decision.TaskID, decision.ID, len(actions), validationErr)
-		return false
+		return false, fmt.Errorf("salvaged actions rejected: %w", validationErr)
 	}
 	ctx := context.Background()
 	latency := int(time.Since(started).Milliseconds())
@@ -80,15 +82,19 @@ func (rs *RouterService) salvageRouteActions(
 
 	if err := rs.applyRoute(ctx, decision); err != nil {
 		log.Printf("[router] salvage.apply.error id=%s task=%s err=%v", decision.ID, decision.TaskID, err)
-		_ = rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionFailed, err.Error())
-		decision.Status = RouterDecisionFailed
 		decision.Error = err.Error()
-		rs.broadcast(decision)
-		// 动作只应用了一部分（或一条都没成功）：超时的话更要让用户知道这轮被截断了。
+		decision.Status = RouterDecisionFailed
+		rs.failRoutePlaceholder(ctx, decision, "Router 已记录的动作应用失败，这一轮未完成："+err.Error())
 		if isRouterTurnTimeout(cause) {
 			rs.notifyRouterTurnTimeout(config, decision, len(actions))
+		} else {
+			rs.notifyRouterTurnFailure(decision, "已记录的动作应用失败："+err.Error())
 		}
-		return true
+		if markErr := rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionFailed, err.Error()); markErr != nil {
+			log.Printf("[router] salvage.status.error id=%s err=%v", decision.ID, markErr)
+		}
+		rs.broadcast(decision)
+		return true, nil
 	}
 	if err := rs.store.MarkDecisionStatus(ctx, decision.ID, RouterDecisionApplied, note); err != nil {
 		log.Printf("[router] salvage.status.error id=%s err=%v", decision.ID, err)
@@ -103,7 +109,7 @@ func (rs *RouterService) salvageRouteActions(
 	if isRouterTurnTimeout(cause) {
 		rs.notifyRouterTurnTimeout(config, decision, len(actions))
 	}
-	return true
+	return true, nil
 }
 
 // failRoutePlaceholder settles the pending user-message placeholder when a turn
@@ -145,7 +151,7 @@ func (rs *RouterService) notifyRouterTurnTimeout(config RouterConfig, decision *
 	if salvaged > 0 {
 		body = fmt.Sprintf("调度回合超过 %d 秒未完成，已保留并执行此前记录的 %d 个动作；其余决策未能执行。", seconds, salvaged)
 	} else {
-		body = fmt.Sprintf("调度回合超过 %d 秒未完成；这一轮没有自动改走其它 workflow，请重新发送或明确选择要执行的内容。", seconds)
+		body = fmt.Sprintf("调度回合超过 %d 秒未完成；这一轮没有自动改走 Worker，也没有执行未经确认的动作，请重新发送留言恢复。", seconds)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -183,49 +189,137 @@ func isRouterTurnTimeout(err error) bool {
 	return strings.Contains(err.Error(), "deadline exceeded")
 }
 
-// fallbackRoute 只在 Router 完全不可用时把这一轮交回旧路径。被拒或超时的回合
-// 不走这里：那条路会按留言文本让 recommender 另挑 workflow，静默替换用户的
-// 明确选择。占位回复复用，不新增一条；旧路径的失败会写回占位回复。
-func (rs *RouterService) fallbackRoute(ctx context.Context, decision *RouterDecision) {
-	svc, err := rs.service.ActivityServiceForRoot(rs.rootID)
-	if err != nil {
-		log.Printf("[router] fallback.unavailable task=%s err=%v", decision.TaskID, err)
+// notifyRouterTurnFailure 写一条用户可见的系统行：Router 本轮失败且没有自动
+// 回落 Worker。ID 由决策派生，重放/重启不会写出第二行（InsertOrIgnore）。
+func (rs *RouterService) notifyRouterTurnFailure(decision *RouterDecision, cause string) {
+	if rs == nil || rs.service == nil || decision == nil {
 		return
 	}
-	if err := svc.FallbackRoute(ctx, decision.TaskID, decision.UserActivityID, decision.PlaceholderActivityID); err != nil {
-		log.Printf("[router] fallback.error task=%s err=%v", decision.TaskID, err)
+	store := rs.taskStore()
+	if store == nil {
+		return
+	}
+	cause = strings.TrimSpace(cause)
+	if cause == "" {
+		cause = "router turn failed"
+	}
+	body := "Router 本轮未能完成：" + cause + "。没有自动改走 Worker，也没有执行未经确认的动作；可以重新发送留言恢复。"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	activity := &TaskActivity{
+		ID:       "router-turn-failed:" + decision.ID,
+		TaskID:   decision.TaskID,
+		RootID:   decision.RootID,
+		Type:     ActivityTypeAttention,
+		Author:   "system",
+		Role:     "system",
+		Status:   ActivityStatusCompleted,
+		Severity: ActivitySeverityWarning,
+		Body:     body,
+	}
+	created, err := NewActivityStore(store.db).InsertOrIgnore(ctx, activity)
+	if err != nil {
+		log.Printf("[router] failure.notice.error task=%s decision=%s err=%v", decision.TaskID, decision.ID, err)
+		return
+	}
+	if created {
+		rs.service.broadcastWorkflowActivity(ctx, store, activity, true, nil)
 	}
 }
 
-func (rs *RouterService) finishFallback(ctx context.Context, decision *RouterDecision, started time.Time, cause error, routeMode bool) {
+// finishModelFailure 把模型失败（brief 构建、agent 不可用、模型报错、空回合）
+// 落成终态 failed，并在 apply 模式下把占位回复与系统提示行写成可见结果。
+// 这一路径不调用旧路径，不会自动 fallback 到 Worker。
+func (rs *RouterService) finishModelFailure(
+	ctx context.Context,
+	config RouterConfig,
+	decision *RouterDecision,
+	started time.Time,
+	cause error,
+	applyMode bool,
+) {
 	if decision == nil {
 		return
 	}
+	if cause == nil {
+		cause = errors.New("router turn failed")
+	}
+	errText := cause.Error()
+	if applyMode {
+		if isRouterTurnTimeout(cause) {
+			rs.failRoutePlaceholder(ctx, decision, "Router 回合超时，这一轮没有执行")
+			rs.notifyRouterTurnTimeout(config, decision, 0)
+		} else {
+			rs.failRoutePlaceholder(ctx, decision, "Router 模型失败，这一轮没有执行："+errText)
+			rs.notifyRouterTurnFailure(decision, errText)
+		}
+	}
+	rs.persistFailedDecision(ctx, decision, started, errText, applyMode)
+}
+
+// persistFailedDecision 把 failed 终态写入决策表并广播。可见副作用由调用方
+// 先落定，这样等待决策终态的观察者不会看到「failed 但占位回复仍 pending」。
+func (rs *RouterService) persistFailedDecision(
+	ctx context.Context,
+	decision *RouterDecision,
+	started time.Time,
+	errText string,
+	applyMode bool,
+) {
 	if strings.TrimSpace(decision.BriefJSON) == "" {
 		decision.BriefJSON = "{}"
 	}
-	if err := rs.store.InsertDecision(ctx, decision); err != nil && !errors.Is(err, ErrRouterDecisionExists) {
-		log.Printf("[router] decision.insert.error id=%s err=%v", decision.ID, err)
-		return
-	}
 	latency := int(time.Since(started).Milliseconds())
-	errText := ""
-	if cause != nil {
-		errText = cause.Error()
+	if rs.store != nil {
+		if err := rs.store.InsertDecision(ctx, decision); err != nil && !errors.Is(err, ErrRouterDecisionExists) {
+			log.Printf("[router] decision.insert.error id=%s err=%v", decision.ID, err)
+		} else if err := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionFailed, nil, "",
+			RouterAgreementUnknown, errText, latency, 0, 0); err != nil {
+			log.Printf("[router] decision.failed.error id=%s err=%v", decision.ID, err)
+		}
 	}
-	if err := rs.store.UpdateDecisionResult(ctx, decision.ID, RouterDecisionFallback, nil, "", RouterAgreementUnknown, errText, latency, 0, 0); err != nil {
-		log.Printf("[router] decision.fallback.error id=%s err=%v", decision.ID, err)
-	}
-	// 回落是「用户看到的结果其实是旧路径跑的」的唯一线索。没有这一行，
-	// 线上只能看到一条 90s 后出现的普通回复，分不清是 Router 超时还是模型故意沉默。
-	log.Printf("[router] fallback task=%s decision=%s latency_ms=%d route_mode=%v cause=%s",
-		decision.TaskID, decision.ID, latency, routeMode, errText)
-	decision.Status = RouterDecisionFallback
+	decision.Status = RouterDecisionFailed
 	decision.Error = errText
 	decision.Agreement = RouterAgreementUnknown
 	decision.LatencyMS = latency
+	log.Printf("[router] failed task=%s decision=%s latency_ms=%d apply_mode=%v cause=%s",
+		decision.TaskID, decision.ID, latency, applyMode, errText)
 	rs.broadcast(decision)
-	if routeMode {
-		rs.fallbackRoute(ctx, decision)
+}
+
+// finalizeRecoveredFailures 为启动恢复标成 failed 的决策补上可见结果：失败占位
+// 与系统提示行。恢复只落失败终态，不自动 fallback 到 Worker；用户可重新发送，
+// 下一次留言会正常进入 Router 回合。
+func (rs *RouterService) finalizeRecoveredFailures(ctx context.Context, reason string) {
+	if rs == nil || rs.store == nil || rs.store.db == nil {
+		return
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return
+	}
+	rows, err := rs.store.db.QueryContext(ctx,
+		`SELECT `+routerDecisionColumns+` FROM router_decisions WHERE root_id = ? AND status = ? AND error = ?`,
+		rs.rootID, string(RouterDecisionFailed), reason)
+	if err != nil {
+		log.Printf("[router] recover.notice.query.error root=%s err=%v", rs.rootID, err)
+		return
+	}
+	var failed []*RouterDecision
+	for rows.Next() {
+		decision, scanErr := scanRouterDecision(rows)
+		if scanErr != nil {
+			log.Printf("[router] recover.notice.scan.error root=%s err=%v", rs.rootID, scanErr)
+			continue
+		}
+		failed = append(failed, decision)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		log.Printf("[router] recover.notice.rows.error root=%s err=%v", rs.rootID, rowsErr)
+	}
+	_ = rows.Close()
+	for _, decision := range failed {
+		rs.failRoutePlaceholder(ctx, decision, "Router 上一轮在应用决策时被中断，这一轮没有执行："+reason)
+		rs.notifyRouterTurnFailure(decision, "上一轮在应用决策时被中断（"+reason+"）")
 	}
 }

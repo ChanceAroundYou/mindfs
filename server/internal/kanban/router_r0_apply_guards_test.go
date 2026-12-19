@@ -123,6 +123,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				waitRouterLaneIdle(t, router, task.ID, false)
 				if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 					t.Fatal(err)
 				}

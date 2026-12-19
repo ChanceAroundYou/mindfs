@@ -106,10 +106,11 @@ type RouterBriefTrigger struct {
 }
 
 type RouterBriefUserMessage struct {
-	ID             string `json:"id"`
-	Body           string `json:"body"`
-	WorkflowChoice string `json:"workflow_choice"`
-	At             string `json:"at"`
+	ID                string `json:"id"`
+	Body              string `json:"body"`
+	WorkflowChoice    string `json:"workflow_choice"`
+	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
+	At                string `json:"at"`
 }
 
 type RouterBriefActivity struct {
@@ -342,10 +343,11 @@ func buildSituationBrief(
 		if userActivityID != "" {
 			if item, err := activities.Get(ctx, userActivityID); err == nil && item != nil {
 				brief.Trigger.UserMessage = &RouterBriefUserMessage{
-					ID:             item.ID,
-					Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),
-					WorkflowChoice: item.WorkflowChoice,
-					At:             item.CreatedAt.UTC().Format(rfc3339),
+					ID:                item.ID,
+					Body:              truncateRouterText(item.Body, routerBriefTriggerBodyLimit),
+					WorkflowChoice:    item.WorkflowChoice,
+					WorkflowVersionID: item.WorkflowVersionID,
+					At:                item.CreatedAt.UTC().Format(rfc3339),
 				}
 			}
 		}
@@ -372,4 +374,24 @@ func buildSituationBrief(
 	}
 	brief.Workflows = briefWorkflows(ctx, workflows)
 	return capSituationBrief(brief), nil
+}
+
+// attachRouterEventUserMessage 用原始留言全文（上限 2000 字节）覆盖 build 阶段
+// 写入的 500 字节摘要：事件回合要照着原始要求汇报。
+func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *SituationBrief, userActivityID string) {
+	userActivityID = strings.TrimSpace(userActivityID)
+	if userActivityID == "" {
+		return
+	}
+	act, err := NewActivityStore(store.db).Get(ctx, userActivityID)
+	if err != nil || act == nil {
+		return
+	}
+	brief.Trigger.UserMessage = &RouterBriefUserMessage{
+		ID:                act.ID,
+		Body:              truncateRouterText(act.Body, routerEventBriefUserMessageLimit),
+		WorkflowChoice:    act.WorkflowChoice,
+		WorkflowVersionID: act.WorkflowVersionID,
+		At:                act.CreatedAt.UTC().Format(rfc3339),
+	}
 }

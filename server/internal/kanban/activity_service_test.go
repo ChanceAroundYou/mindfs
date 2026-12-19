@@ -134,11 +134,11 @@ func (f fakeWorkflowLLM) Call(context.Context, string) (string, error) {
 	return f.response, f.err
 }
 
-func TestActivityService_CreateUserActivity_WithWorkflow(t *testing.T) {
+func TestActivityService_SelectedExecution_WithWorkflow(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	userAct, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "修复 bug", CommentWorkflowChoiceEmpty, nil)
+	userAct, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "修复 bug", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -193,12 +193,12 @@ func TestActivityService_CreateUserActivity_WithWorkflow(t *testing.T) {
 	}
 }
 
-func TestActivityService_CreateUserActivity_SpecifiedWorkflow(t *testing.T) {
+func TestActivityService_SelectedExecution_SpecifiedWorkflow(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
 	versionID := "workflow-feature:v1"
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "加一个登录接口", CommentWorkflowChoiceSpecified, &versionID)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "加一个登录接口", CommentWorkflowChoiceSpecified, &versionID, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -212,12 +212,12 @@ func TestActivityService_CreateUserActivity_SpecifiedWorkflow(t *testing.T) {
 
 // 选择器给的是 workflow id + name；只传 workflow id 时必须解析到最新发布版本，
 // 而不是当成版本 id 查不到就失败。
-func TestActivityService_CreateUserActivity_SpecifiedByWorkflowID(t *testing.T) {
+func TestActivityService_SelectedExecution_SpecifiedByWorkflowID(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
 	workflowID := "workflow-feature"
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "加一个登录接口", CommentWorkflowChoiceSpecified, &workflowID)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "加一个登录接口", CommentWorkflowChoiceSpecified, &workflowID, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -229,11 +229,11 @@ func TestActivityService_CreateUserActivity_SpecifiedByWorkflowID(t *testing.T) 
 	}
 }
 
-func TestActivityService_CreateUserActivity_Disabled(t *testing.T) {
+func TestActivityService_SelectedExecution_Disabled(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "手动执行", CommentWorkflowChoiceDisabled, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "手动执行", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestActivityService_CreateUserActivity_Disabled(t *testing.T) {
 func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, nodeRunStatus, taskStatus string) (*WorkflowRun, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("seed CreateUserActivity: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 	f.wireRunLifecycle(t)
 	oldRun, oldReply := f.seedRunState(t, NodeRunUnknown, NodeRunUnknown, StatusWaitingUser)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "换个方法再试", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "换个方法再试", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 		t.Fatalf("settled task = %#v, want waiting_user carrying the relay notice", settled)
 	}
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "再加个测试", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "再加个测试", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestActivityService_NewMessageWhileNodeRunningIsRejected(t *testing.T) {
 	f.wireRunLifecycle(t)
 	f.seedRunState(t, NodeRunRunning, NodeRunRunning, StatusRunning)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "插一句", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "插一句", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

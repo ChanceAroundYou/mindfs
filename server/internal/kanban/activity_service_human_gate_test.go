@@ -30,7 +30,7 @@ func TestActivityService_NewMessageWhileHumanGateWaitsIsRejected(t *testing.T) {
 		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
 	}
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "先跳过审批", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "先跳过审批", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

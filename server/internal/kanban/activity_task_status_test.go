@@ -17,7 +17,7 @@ func TestActivityService_BuiltInTurnMarksTaskRunning(t *testing.T) {
 	exec := &blockingWorkflowExecutor{started: make(chan struct{}), release: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	_, _, err := f.service.CreateUserActivity(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil)
+	_, _, err := f.service.startSelectedExecution(ctx, "task-1", "聊一句", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestActivityService_WorkflowTurnMarksTaskRunningBeforeFirstNode(t *testing.
 	exec := &blockingWorkflowExecutor{started: make(chan struct{}), release: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	if _, _, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil); err != nil {
+	if _, _, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{}); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	select {
@@ -100,7 +100,7 @@ func TestActivityService_WorkflowTurnMarksTaskRunningBeforeFirstNode(t *testing.
 func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	exec := &recordingWorkflowExecutor{done: make(chan struct{})}
 	f.service.SetWorkflowExecutor(exec)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "查一下", CommentWorkflowChoiceDisabled, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "查一下", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

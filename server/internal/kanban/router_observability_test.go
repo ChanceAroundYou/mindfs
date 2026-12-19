@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// 线上排查靠 journalctl：24 小时里 17 条决策、其中 4 条是 90s 超时回落，
-// `[router]` 一行都没有——因为只有错误路径才打日志。回落是「用户看到的东西
-// 其实是旧路径跑的」这件事的唯一线索，必须在成功路径上也留一行。
-func TestFinishFallbackLogsOutcome(t *testing.T) {
+// 线上排查靠 journalctl：只有错误路径才打日志，而模型失败不能只靠用户截图。
+// S4 起失败不再自动回落 Worker，日志必须留下 task、耗时和失败原因，便于定位
+// 后确认用户重发留言是否能恢复。
+func TestFinishModelFailureLogsOutcome(t *testing.T) {
 	store := newRouterEventStore(t)
 	rs := &RouterService{store: store}
 	decision := &RouterDecision{
-		ID:               "dec-fallback-log",
+		ID:               "dec-failed-log",
 		RootID:           "root-a",
 		TaskID:           "task-1",
 		UserActivityID:   "act-user",
@@ -27,15 +27,18 @@ func TestFinishFallbackLogsOutcome(t *testing.T) {
 	}
 
 	out := captureRouterLog(t, func() {
-		rs.finishFallback(context.Background(), decision,
+		rs.finishModelFailure(context.Background(), RouterConfig{}, decision,
 			time.Now().Add(-90*time.Second),
 			errors.New("persist turn blocks: context deadline exceeded"), false)
 	})
 
-	for _, want := range []string{"[router] fallback", "task=task-1", "latency_ms=", "context deadline exceeded"} {
+	for _, want := range []string{"[router] failed", "task=task-1", "latency_ms=", "context deadline exceeded"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("fallback log %q missing %q", out, want)
+			t.Fatalf("failed log %q missing %q", out, want)
 		}
+	}
+	if strings.Contains(out, "fallback") {
+		t.Fatalf("failed log %q must not mention fallback", out)
 	}
 }
 

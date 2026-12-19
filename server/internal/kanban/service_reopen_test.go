@@ -48,7 +48,7 @@ func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 
 	// 用户继续发消息 = 新的一轮。旧 Run 的证据原样保留，不冻结成 cancelled，
 	// 也不把用户看到的失败回复改写成「已取消」。
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "额度补上了，再试一次", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "额度补上了，再试一次", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestReopenedCancelledTaskAcceptsNewMessage(t *testing.T) {
 		t.Fatalf("reopened status = %q, want waiting_user", reopened.Status)
 	}
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "算了，还是把这一步做完", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "算了，还是把这一步做完", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity after reopen: %v", err)
 	}

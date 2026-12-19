@@ -80,10 +80,10 @@ func (f *builtinTurnFixture) runflow(t *testing.T) *WorkflowRun {
 	return run
 }
 
-func TestOrdinaryMessageChoiceDisabledCreatesBuiltInRunflow(t *testing.T) {
+func TestSelectedDirectExecutionCreatesBuiltInRunflow(t *testing.T) {
 	ctx := context.Background()
 	f := newBuiltinTurnFixture(t, fakeWorkflowLLM{})
-	_, agentAct, err := f.svc.CreateUserActivity(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil)
+	_, agentAct, err := f.svc.startSelectedExecution(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestBuiltInRunflowCarriesTurnSelection(t *testing.T) {
 	ctx := context.Background()
 	f := newBuiltinTurnFixture(t, fakeWorkflowLLM{})
 	selection := TurnSelection{Agent: "codex", Model: "opus", Effort: "high"}
-	_, _, err := f.svc.CreateUserActivityWithSelection(ctx, f.task.ID, "干活", CommentWorkflowChoiceDisabled, nil, selection)
+	_, _, err := f.svc.startSelectedExecution(ctx, f.task.ID, "干活", CommentWorkflowChoiceDisabled, nil, selection)
 	if err != nil {
 		t.Fatalf("CreateUserActivityWithSelection: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestBuiltInRunflowCarriesTurnSelection(t *testing.T) {
 func TestEmptyCatalogFallsBackToBuiltInRunflow(t *testing.T) {
 	ctx := context.Background()
 	f := newBuiltinTurnFixture(t, fakeWorkflowLLM{})
-	_, _, err := f.svc.CreateUserActivity(ctx, f.task.ID, "随便聊聊", CommentWorkflowChoiceEmpty, nil)
+	_, _, err := f.svc.startSelectedExecution(ctx, f.task.ID, "随便聊聊", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestRecommendationFailureFallsBackToBuiltInRunflow(t *testing.T) {
 	saved, err := f.workflows.SaveWorkflow(ctx, "", "", "demo", "tester", wfDef(wfNode("agent-1", NodeKindAgent)))
 	must(t, err, "SaveWorkflow")
 	must(t, f.workflows.UpdateMeta(ctx, saved.ID, &WorkflowMeta{AutoSelectEnabled: true}), "UpdateMeta")
-	_, _, err = f.svc.CreateUserActivity(ctx, f.task.ID, "随便聊聊", CommentWorkflowChoiceEmpty, nil)
+	_, _, err = f.svc.startSelectedExecution(ctx, f.task.ID, "随便聊聊", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestBuiltInTurnFailsWhenExecutorNotConfigured(t *testing.T) {
 	ctx := context.Background()
 	f := newBuiltinTurnFixture(t, fakeWorkflowLLM{})
 	f.svc.SetWorkflowExecutor(nil)
-	_, agentAct, err := f.svc.CreateUserActivity(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil)
+	_, agentAct, err := f.svc.startSelectedExecution(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 	workflows := newWorkflowStore(t.TempDir())
 	svc := NewActivityService(store, workflows, NewWorkflowRecommender(workflows, fakeWorkflowLLM{}))
 	svc.SetWorkflowExecutor(&recordingWorkflowExecutor{done: make(chan struct{})})
-	_, _, err = svc.CreateUserActivityWithSelection(ctx, task.ID, "干活", CommentWorkflowChoiceDisabled, nil,
+	_, _, err = svc.startSelectedExecution(ctx, task.ID, "干活", CommentWorkflowChoiceDisabled, nil,
 		TurnSelection{Agent: "codex", Model: "gpt-6.2-sol", Effort: "high"})
 	must(t, err, "CreateUserActivityWithSelection")
 	run, err := store.WorkflowRunForTask(ctx, task.ID)
@@ -276,7 +276,7 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 func TestBuiltInWorkflowStaysOutOfUserCatalog(t *testing.T) {
 	ctx := context.Background()
 	f := newBuiltinTurnFixture(t, fakeWorkflowLLM{})
-	_, _, err := f.svc.CreateUserActivity(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil)
+	_, _, err := f.svc.startSelectedExecution(ctx, f.task.ID, "帮我改登录页", CommentWorkflowChoiceDisabled, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

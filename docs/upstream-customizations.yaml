@@ -8948,7 +8948,7 @@ groups:
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) QueueUserActivity(ctx context.Context, taskID, body, choice string, versionID *string) (*TaskActivity, error) {'
       - 'server/internal/kanban/activity_service.go:func workflowVersionOf(choice string, versionID *string) string {'
       - 'server/internal/kanban/activity_service.go:func (s *ActivityService) DispatchQueuedUserActivity(ctx context.Context, taskID string) (*TaskActivity, *TaskActivity, error) {'
-      - 'server/internal/kanban/activity_store.go:func (s *ActivityStore) ClaimFirstQueuedUserMessage(ctx context.Context, taskID string) (*TaskActivity, error) {'
+      - 'server/internal/kanban/activity_router_queue.go:func (s *ActivityStore) ClaimFirstQueuedUserMessage(ctx context.Context, taskID string) (*TaskActivity, error) {'
       - 'server/internal/kanban/service_run_moves.go:activitySvc.DispatchQueuedUserActivity(ctx, task.ID)'
       - 'server/internal/api/http_tasks.go:StartImmediately *bool `json:"start_immediately"`'
       - 'server/internal/api/http_tasks.go:WorkflowVersionID string `json:"workflow_version_id"`'
@@ -8987,10 +8987,10 @@ groups:
       - 'web/src/app/appTask.ts:fastService?: "" | "on" | "off";'
       - 'web/src/app/appTask.ts:mode?: string;'
       - 'web/src/app/useTaskComposer.ts:model: with1MSuffix(edit.model || "", !!edit.longContext)'
-      - 'server/internal/kanban/activity_service_dispatch.go:selection := activityTurnSelection(userAct)'
-      - 'server/internal/kanban/activity_service_dispatch.go:Agent:          selection.Agent,'
-      - 'server/internal/kanban/activity_service_dispatch.go:Model:          selection.Model,'
-      - 'server/internal/kanban/activity_service_dispatch.go:Effort:         selection.Effort,'
+      - 'server/internal/kanban/router_instruction_recovery.go:selection := activityTurnSelection(user)'
+      - 'server/internal/kanban/router_instruction_recovery.go:Agent: selection.Agent'
+      - 'server/internal/kanban/router_instruction_recovery.go:Model: selection.Model'
+      - 'server/internal/kanban/router_instruction_recovery.go:Effort: selection.Effort'
       - 'server/internal/kanban/router_types.go:// Agent 是本轮用户显式选择的 Router Agent；空值沿用 RouterConfig.Agent。'
       - 'server/internal/kanban/router_types.go:// Model 是本轮用户显式选择的 Router 模型；空值沿用 RouterConfig.Model。'
       - 'server/internal/kanban/router_types.go:func (c RouterConfig) WithSelection(agent, model, effort string) RouterConfig {'
@@ -9120,9 +9120,9 @@ groups:
       - 'server/internal/kanban/router_service.go:func (rs *RouterService) finishRouteTurn('
       - 'server/internal/kanban/router_service.go:if synthErr != nil {'
       - 'server/internal/kanban/router_route_dispatch_test.go:func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent('
-      - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) fallbackRoute('
+      - 'server/internal/kanban/router_service_recovery.go:func (rs *RouterService) finishModelFailure('
       - 'server/internal/kanban/router_types.go:defaultRouterTurnTimeout = 90 * time.Second'
-      - 'server/internal/kanban/activity_service_dispatch.go:if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {'
+      - 'server/internal/kanban/activity_service_dispatch.go:s.scheduleInstructions(ctx, task, userAct.ID)'
       - 'server/internal/kanban/activity_service_turns.go:errors.Is(err, ErrWorkflowTurnActive)'
 
 
@@ -9461,11 +9461,11 @@ groups:
       - 'server/internal/kanban/router_service.go:if trigger.Event != nil {'
       - 'server/internal/kanban/router_service.go:recover = rs.store.recoverInterruptedUserMessageDecisions'
       - 'server/internal/kanban/router_service.go:rs.waitCoordinateLoop(routerCoordinateRecoverTimeout)'
-      - 'server/internal/kanban/activity_service_dispatch.go:if (mode == RouterModeRoute || mode == RouterModeCoordinate) && choice == CommentWorkflowChoiceEmpty {'
+      - 'server/internal/kanban/activity_service_dispatch.go:s.scheduleInstructions(ctx, task, userAct.ID)'
       - 'server/internal/kanban/activity_route_apply.go:if decision.TriggerKind == RouterTriggerUserMessage {'
       - 'server/internal/kanban/router_agreement.go:func routerAgreement(legacy *RouterLegacyAction, actions []RouterAction) string {'
       - 'server/internal/kanban/router_prompt.md:**运行期事件回合**'
-      - 'server/app/workspace_build.go:if services.Kanban.RouterConfig().ModeForRoot(root.ID) == kanban.RouterModeCoordinate {'
+      - 'server/app/workspace_build.go:if mode := services.Kanban.RouterConfig().ModeForRoot(root.ID); mode == kanban.RouterModeRoute || mode == kanban.RouterModeCoordinate {'
 
   # ── Router 运行期证据 brief 与里程碑汇报（T8）：事件回合只看自己的 Run ─────
   - id: G-MJ
@@ -10114,17 +10114,17 @@ groups:
 
       - 'server/internal/kanban/activity_service_workflow.go:func (s *ActivityService) ensureWorkflowCatalog(ctx context.Context) bool {'
       - 'server/internal/kanban/router_brief.go:routerBriefTriggerBodyLimit = 8000'
-      - 'server/internal/kanban/router_brief.go:Body:           truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
+      - 'server/internal/kanban/router_brief.go:Body:              truncateRouterText(item.Body, routerBriefTriggerBodyLimit),'
       - 'server/internal/kanban/router_brief_views.go:BodyExcerpt: truncateRouterRunes(item.Body, routerBriefActivityExcerptRunes),'
       - 'server/internal/kanban/task_store.go:DELETE FROM workflow_run_events WHERE run_id IN (SELECT id FROM workflow_runs WHERE task_id = ?)'
       - 'server/internal/kanban/task_store.go:"task_activities",'
-      - 'server/internal/kanban/router_service_recovery.go:[router] fallback task=%s decision=%s latency_ms=%d route_mode=%v cause=%s'
+      - 'server/internal/kanban/router_service_recovery.go:[router] failed task=%s decision=%s latency_ms=%d apply_mode=%v cause=%s'
       - 'server/internal/kanban/router_service.go:[router] applied task=%s decision=%s actions=%d kinds=%s latency_ms=%d'
       - 'server/internal/kanban/router_types.go:func routerActionKinds(actions []RouterAction) string {'
       - 'server/internal/kanban/activity_service_worker_fallback_test.go:func TestActivityService_NoWorkflowsFailsForSpecifiedChoice(t *testing.T) {'
       - 'server/internal/kanban/router_brief_trigger_body_test.go:func TestSituationBrief_TriggerUserMessageIsNotCutAtActivityExcerpt(t *testing.T) {'
       - 'server/internal/kanban/task_store_delete_cascade_test.go:func TestDeleteTask_RemovesTaskOwnedRows(t *testing.T) {'
-      - 'server/internal/kanban/router_observability_test.go:func TestFinishFallbackLogsOutcome(t *testing.T) {'
+      - 'server/internal/kanban/router_observability_test.go:func TestFinishModelFailureLogsOutcome(t *testing.T) {'
 
   # ── 运行视图多轮历史 + 会话入口图标化 + worker 会话名分轮 ──
   - id: G-MV
@@ -24201,7 +24201,7 @@ groups:
       - 'server/internal/kanban/router_action_turn_shape.go:isQuestionCloseAction'
       - 'server/internal/kanban/activity_service_dispatch.go:closePendingQuestionByCoveringBody'
       - 'server/internal/kanban/router_progress_inject.go:attachPendingQuestion'
-      - 'server/internal/kanban/router_pending_question_test.go:TestPlainUserMessageCoveringOptionClosesCard'
+      - 'server/internal/kanban/router_pending_question_test.go:TestPlainUserMessageCoveringOptionLeavesCardOpen'
 
   # ── scope-id claim 占位 ──────────────────────────────────────────────
   # 断言 3/5 会因这些组变红，直到 title/why/files/tests/anchors 全部填齐。
@@ -25131,6 +25131,9 @@ groups:
       - server/internal/kanban/router_store.go
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/service_comments_router.go
+      - server/internal/kanban/activity_router_queue.go
+      - server/internal/kanban/activity_router_queue_test.go
+      - server/internal/kanban/router_instruction_recovery.go
       - server/app/approval_wiring_test.go
       - server/internal/api/http_approvals_errors_test.go
       - server/internal/api/http_local_agent_approval_precondition_test.go

@@ -35,7 +35,8 @@ type RouterService struct {
 	// 19:18:45）。回合持锁，清扫 TryLock 失败就跳过；任务删除则等回合结束。
 	turnGates map[string]*sync.Mutex
 	// closed 用于进程退出/测试时让空闲清扫与 coordinate 循环停止。
-	closed chan struct{}
+	closed         chan struct{}
+	startupNotices []string
 	// coordinate 专用：事件领取者标识与循环运行标志。
 	claimerID         string
 	coordinateMu      sync.Mutex
@@ -47,9 +48,11 @@ type RouterService struct {
 }
 
 type routerLane struct {
-	mu      sync.Mutex
-	queue   []RouterTrigger
-	running bool
+	submit     sync.Mutex
+	activeTurn string
+	mu         sync.Mutex
+	queue      []RouterTrigger
+	running    bool
 }
 
 func newRouterService(service *Service, rootID string, config RouterConfig, store *TaskStore) *RouterService {
@@ -81,6 +84,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 			log.Printf("[router] recover.applying.error root=%s err=%v", rootID, err)
 		} else if n > 0 {
 			log.Printf("[router] recover.applying root=%s count=%d", rootID, n)
+			rs.startupNotices = append(rs.startupNotices, "router apply interrupted by process restart")
 		}
 		// 上面只处理了用户留言那一类；startup_reconcile 等事件决策可能停在
 		// applying 且对应事件已经被清掉（#158），replay 永远不会来。给 5 分钟
@@ -91,6 +95,9 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 				log.Printf("[router] recover.sweep.error root=%s err=%v", rootID, err)
 			} else if deleted > 0 || failed > 0 {
 				log.Printf("[router] recover.sweep root=%s deleted=%d failed=%d", rootID, deleted, failed)
+				if failed > 0 {
+					rs.startupNotices = append(rs.startupNotices, "interrupted: no replayable event")
+				}
 			}
 		}
 		cancel()
@@ -102,7 +109,7 @@ func newRouterService(service *Service, rootID string, config RouterConfig, stor
 }
 
 // Enqueue 把一个触发放进任务 lane。shadow 只记录决策；route 在回合结束后
-// 按 seq 应用动作。模型或校验失败才回落，apply 失败只记终态。
+// 按 seq 应用动作。模型、校验或恢复失败都落可见终态，不自动回落 Worker。
 func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	if rs == nil || rs.service == nil {
 		return
@@ -135,6 +142,10 @@ func (rs *RouterService) Enqueue(trigger RouterTrigger) {
 	}
 	lane := rs.lane(taskID)
 	lane.mu.Lock()
+	if lane.hasInstruction(trigger) {
+		lane.mu.Unlock()
+		return
+	}
 	lane.queue = append(lane.queue, trigger)
 	if lane.running {
 		lane.mu.Unlock()
@@ -162,11 +173,13 @@ func (rs *RouterService) drain(taskID string, lane *routerLane) {
 		lane.mu.Lock()
 		if len(lane.queue) == 0 {
 			lane.running = false
+			lane.activeTurn = ""
 			lane.mu.Unlock()
 			return
 		}
 		trigger := lane.queue[0]
 		lane.queue = lane.queue[1:]
+		lane.activeTurn = trigger.TurnID
 		lane.mu.Unlock()
 
 		rs.runRouterTurn(taskID, trigger)
@@ -272,7 +285,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	}
 	brief, err := rs.turnBrief(ctx, taskID, trigger, config)
 	if err != nil {
-		rs.finishFallback(ctx, decision, started, err, applyMode)
+		rs.finishModelFailure(ctx, config, decision, started, err, applyMode)
 		return
 	}
 	if err := routeTaskStatusError(brief.Task.Status); applyMode && err != nil {
@@ -305,7 +318,7 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 
 	agent := rs.agent()
 	if agent == nil {
-		rs.finishFallback(ctx, decision, started, errors.New("router agent unavailable"), applyMode)
+		rs.finishModelFailure(ctx, config, decision, started, errors.New("router agent unavailable"), applyMode)
 		return
 	}
 	promptHash := RouterPromptHash()
@@ -350,9 +363,8 @@ func (rs *RouterService) runRouterTurnLocked(taskID string, trigger RouterTrigge
 	}
 	actions, synthesized, synthErr := synthesizeActions(collector.snapshot(), result.FinalText)
 	if synthErr != nil {
-		// 空回合不是「故意沉默」：显式 silent 只能来自 router_stay_silent 工具。
-		// 没有决策就把这一轮交回旧路径，避免用户留言被隐藏占位吞掉。
-		rs.finishFallback(ctx, decision, started, synthErr, applyMode)
+		rs.recordModelTurnFailure(ctx, config, promptHash, taskID, decision, synthErr)
+		rs.finishModelFailure(ctx, config, decision, started, synthErr, applyMode)
 		return
 	}
 	if applyMode {

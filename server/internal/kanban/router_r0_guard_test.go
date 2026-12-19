@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -42,7 +43,17 @@ func TestRouterPausedAndClosedGuards(t *testing.T) {
 				if timing == "before_send" {
 					changeStatus()
 				}
-				_, reply, err := activity.CreateUserActivity(ctx, run.TaskID, "补充说明", CommentWorkflowChoiceEmpty, nil)
+				user, reply, err := activity.CreateUserActivity(ctx, run.TaskID, "补充说明", CommentWorkflowChoiceEmpty, nil)
+				if timing == "before_send" {
+					if !errors.Is(err, tc.reason) || user != nil || reply != nil {
+						t.Fatalf("rejected turn: user=%v reply=%v err=%v", user, reply, err)
+					}
+					rows, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+					if err != nil || len(rows) != 0 {
+						t.Fatalf("rejected queue=%v err=%v", rows, err)
+					}
+					return
+				}
 				if err != nil || reply == nil {
 					t.Fatalf("CreateUserActivity reply=%#v err=%v", reply, err)
 				}

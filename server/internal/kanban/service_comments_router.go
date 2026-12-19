@@ -119,27 +119,8 @@ func (s *Service) deliverPostCommentToRouter(
 		return act, ContinueRequest{}, nil
 	}
 
-	rs, mode, ok := s.availablePostCommentRouter(store.root.ID)
-	if !ok {
-		// Activity and queue row remain durable; never fall back to direct node/worker delivery.
-		return act, ContinueRequest{}, fmt.Errorf("%w (root=%s mode=%s)", ErrRouterUnavailable, store.root.ID, mode)
-	}
-
-	placeholder := actSvc.newAgentActivity(task, CommentWorkflowChoiceEmpty)
-	if err := actSvc.activities.Insert(ctx, placeholder); err != nil {
-		return act, ContinueRequest{}, err
-	}
-	actSvc.broadcastCreated(placeholder)
-	if err := actSvc.prepareRouterTurn(ctx, task, placeholder); err != nil {
-		return act, ContinueRequest{}, err
-	}
-	selection := activityTurnSelection(&act)
-	rs.Enqueue(RouterTrigger{
-		Kind: RouterTriggerUserMessage, TaskID: task.ID, RootID: store.root.ID,
-		UserActivityID: act.ID, PlaceholderID: placeholder.ID, TurnID: turnID, Mode: mode,
-		Agent: selection.Agent, Model: selection.Model, Effort: selection.Effort,
-	})
-	return act, ContinueRequest{}, nil
+	_, err = actSvc.scheduleInstructions(ctx, task, act.ID)
+	return act, ContinueRequest{}, err
 }
 
 func confirmPostCommentQueued(ctx context.Context, store *TaskStore, taskID, commentID, queuedID string) error {
@@ -163,16 +144,4 @@ func confirmPostCommentQueued(ctx context.Context, store *TaskStore, taskID, com
 		}
 	}
 	return nil
-}
-
-func (s *Service) availablePostCommentRouter(rootID string) (*RouterService, RouterMode, bool) {
-	mode := s.RouterConfig().ModeForRoot(rootID)
-	if mode != RouterModeRoute && mode != RouterModeCoordinate {
-		return nil, mode, false
-	}
-	rs := s.RouterServiceForRoot(rootID)
-	if rs == nil || rs.store == nil || rs.agent() == nil {
-		return nil, mode, false
-	}
-	return rs, mode, true
 }

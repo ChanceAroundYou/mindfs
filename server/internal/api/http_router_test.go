@@ -30,9 +30,9 @@ func (staticRouterAgent) RunRouterTurn(ctx context.Context, req kanban.RouterAge
 
 func (staticRouterAgent) CloseRouterSession(context.Context, string, string) error { return nil }
 
-func TestRouterAPI_ShadowDecisionAndStatus(t *testing.T) {
+func TestRouterAPI_RouteDecisionAndStatus(t *testing.T) {
 	h, svc, rootID, taskID := activitiesHandler(t)
-	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeShadow, IdleClose: time.Hour})
+	svc.SetRouterConfig(kanban.RouterConfig{Mode: kanban.RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(staticRouterAgent{})
 	if router := svc.RouterServiceForRoot(rootID); router != nil {
 		t.Cleanup(router.Close)
@@ -58,7 +58,7 @@ func TestRouterAPI_ShadowDecisionAndStatus(t *testing.T) {
 			summary := items[0].(map[string]any)
 			// InsertDecision 先落行、UpdateDecisionResult 后补 actions：等到回合真正
 			// 收尾再断言，否则测到的是「还在跑」的中间态。
-			if kinds, ok := summary["action_kinds"].([]any); ok && len(kinds) == 1 {
+			if kinds, ok := summary["action_kinds"].([]any); ok && len(kinds) == 1 && summary["status"] == string(kanban.RouterDecisionApplied) {
 				decisions = items
 				break
 			}
@@ -69,16 +69,16 @@ func TestRouterAPI_ShadowDecisionAndStatus(t *testing.T) {
 		t.Fatalf("decisions = %#v, want one", decisions)
 	}
 	summary := decisions[0].(map[string]any)
-	if summary["status"] != string(kanban.RouterDecisionShadow) {
+	if summary["status"] != string(kanban.RouterDecisionApplied) {
 		t.Fatalf("status = %v (error=%v)", summary["status"], summary["error"])
 	}
-	if summary["legacy_kind"] != "workflow" {
+	if summary["legacy_kind"] == "workflow" {
 		t.Fatalf("legacy_kind = %v", summary["legacy_kind"])
 	}
 	if kinds, ok := summary["action_kinds"].([]any); !ok || len(kinds) != 1 || kinds[0] != "say" {
 		t.Fatalf("action_kinds = %#v", summary["action_kinds"])
 	}
-	if summary["agreement"] != kanban.RouterAgreementMismatch {
+	if summary["agreement"] != kanban.RouterAgreementNoRouter {
 		t.Fatalf("agreement = %v", summary["agreement"])
 	}
 
@@ -109,7 +109,7 @@ func TestRouterAPI_ShadowDecisionAndStatus(t *testing.T) {
 		t.Fatalf("status status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	status, _ := decodeBody(t, rec)["router"].(map[string]any)
-	if status == nil || status["mode"] != string(kanban.RouterModeShadow) || status["enabled"] != true {
+	if status == nil || status["mode"] != string(kanban.RouterModeRoute) || status["enabled"] != true {
 		t.Fatalf("router status = %#v", status)
 	}
 }

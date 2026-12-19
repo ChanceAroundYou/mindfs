@@ -249,33 +249,19 @@ func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	}
 	_, agentAct, err := f.activity.CreateUserActivity(ctx, "task-2", "跑调试流程", CommentWorkflowChoiceSpecified, &explicit)
 	must(t, err, "specified CreateUserActivity")
-	if agentAct == nil || agentAct.RunID == "" {
-		t.Fatalf("specified choice did not take the legacy path: %#v", agentAct)
+	if agentAct == nil || agentAct.RunID != "" {
+		t.Fatal("specified choice bypassed Router")
 	}
-	time.Sleep(100 * time.Millisecond)
-	if got := len(f.decisions(t, "task-2")); got != 0 {
-		t.Fatalf("specified choice reached the router: %d decisions", got)
-	}
-
 	f.addTask(t, "task-3")
 	if _, _, err := f.activity.CreateUserActivity(ctx, "task-3", "纯对话", CommentWorkflowChoiceDisabled, nil); err != nil {
 		t.Fatalf("disabled CreateUserActivity: %v", err)
 	}
-	// 显式「不用 workflow」不再是独立直连链，而是内置单节点 Runflow。
-	var builtIn *WorkflowRun
-	waitForCondition(t, func() bool {
-		runs, err := f.store.ListWorkflowRunsForTask(ctx, "task-3")
-		if err != nil || len(runs) != 1 {
-			return false
+	for _, id := range []string{"task-2", "task-3"} {
+		waitForCondition(t, func() bool { return len(f.decisions(t, id)) == 1 })
+		runs, err := f.store.ListWorkflowRunsForTask(ctx, id)
+		if err != nil || len(runs) != 0 {
+			t.Fatalf("unexpected direct dispatch %s: %v %v", id, runs, err)
 		}
-		builtIn = runs[0]
-		return true
-	})
-	if builtIn == nil || builtIn.WorkflowID != WorkflowBuiltInID {
-		t.Fatalf("disabled choice must land one built-in runflow, got %+v", builtIn)
-	}
-	if got := len(f.decisions(t, "task-3")); got != 0 {
-		t.Fatalf("disabled choice reached the router: %d decisions", got)
 	}
 }
 

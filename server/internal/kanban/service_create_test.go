@@ -140,11 +140,8 @@ func TestRunNowDispatchesQueuedFirstMessageOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTaskActivities: %v", err)
 	}
-	if len(activities) != 2 || activities[0].Status == ActivityStatusQueued {
-		t.Fatalf("after RunNow activities = %+v, want a dispatched user message and one agent reply", activities)
-	}
-	if activities[1].Type != ActivityTypeAgentReply {
-		t.Fatalf("second activity = %+v, want agent_reply", activities[1])
+	if len(activities) != 1 || activities[0].Status == ActivityStatusQueued {
+		t.Fatalf("want one claimed message without a direct reply, got %v", activities)
 	}
 	if _, err := svc.RunNow(ctx, MoveInput{RootID: root.ID, TaskID: created.Task.ID}); err != nil {
 		t.Fatalf("second RunNow: %v", err)
@@ -309,10 +306,15 @@ func TestRunNowDispatchesQueuedFirstMessageWithSavedWorkflowVersion(t *testing.T
 	if err != nil {
 		t.Fatalf("ListWorkflowRunsForTask: %v", err)
 	}
-	if len(runs) != 1 {
-		t.Fatalf("runs = %d, want 1", len(runs))
+	if len(runs) != 0 {
+		t.Fatal("started a workflow without a Router decision")
 	}
-	if runs[0].Version != versionID {
-		t.Fatalf("run version=%q, want %q (choice must be replayed from the queued message)", runs[0].Version, versionID)
+	rows, err := store.MessageQueue().ListPending(ctx, detail.Task.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("queue=%v err=%v", rows, err)
+	}
+	acts, err := svc.ListTaskActivities(ctx, root.ID, detail.Task.ID)
+	if err != nil || len(acts) != 1 || acts[0].WorkflowVersionID != versionID || rows[0].IdempotencyKey != "comment:"+acts[0].ID {
+		t.Fatalf("lost queued version: %v %v", acts, err)
 	}
 }

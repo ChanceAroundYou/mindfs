@@ -211,25 +211,6 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	return nil
 }
 
-// attachRouterEventUserMessage 用原始留言全文（上限 2000 字节）覆盖 build 阶段
-// 写入的 500 字节摘要：事件回合要照着原始要求汇报。
-func attachRouterEventUserMessage(ctx context.Context, store *TaskStore, brief *SituationBrief, userActivityID string) {
-	userActivityID = strings.TrimSpace(userActivityID)
-	if userActivityID == "" {
-		return
-	}
-	act, err := NewActivityStore(store.db).Get(ctx, userActivityID)
-	if err != nil || act == nil {
-		return
-	}
-	brief.Trigger.UserMessage = &RouterBriefUserMessage{
-		ID:             act.ID,
-		Body:           truncateRouterText(act.Body, routerEventBriefUserMessageLimit),
-		WorkflowChoice: act.WorkflowChoice,
-		At:             act.CreatedAt.UTC().Format(rfc3339),
-	}
-}
-
 func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, run *WorkflowRun, event RouterEvent) {
 	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {

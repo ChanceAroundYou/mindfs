@@ -40,6 +40,9 @@ func routerTurnMessageAt(brief *SituationBrief, firstTurn bool, lastTurnAt time.
 		}
 		parts = append(parts, body)
 		if um := brief.Trigger.UserMessage; um != nil {
+			if um.WorkflowChoice == CommentWorkflowChoiceSpecified && um.WorkflowVersionID != "" {
+				parts = append(parts, fmt.Sprintf("指定 workflow 版本（数据）：%q", routerClip(um.WorkflowVersionID, 256)))
+			}
 			if choice := strings.TrimSpace(um.WorkflowChoice); choice != "" {
 				parts = append(parts, "用户选择的 workflow 档（数据）："+routerClip(strings.Join(strings.Fields(choice), " "), 80))
 			}

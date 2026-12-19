@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 )
@@ -81,7 +82,7 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	// 暂停的也可能是「排队中」的任务：恢复同样要把排队留言交给 Router，
 	// 否则状态回到 running 但这一轮永远不开始。
 	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil {
-		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil {
+		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil && !errors.Is(err, ErrRouterUnavailable) {
 			return TaskDetail{}, err
 		}
 	}
@@ -117,7 +118,7 @@ func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) 
 		return s.Resume(ctx, in)
 	}
 	if activitySvc, svcErr := s.ActivityServiceForRoot(task.RootID); svcErr == nil {
-		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil {
+		if _, _, err := activitySvc.DispatchQueuedUserActivity(ctx, task.ID); err != nil && !errors.Is(err, ErrRouterUnavailable) {
 			return TaskDetail{}, err
 		}
 	}

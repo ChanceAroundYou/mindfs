@@ -52,7 +52,7 @@ func TestDraftVersionDispatchSnapshotsGraph(t *testing.T) {
 	}
 
 	ref := "wf-local:draft-r1"
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑草稿", CommentWorkflowChoiceSpecified, &ref)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑草稿", CommentWorkflowChoiceSpecified, &ref, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestDraftVersionRefFailsAfterDraftAdvances(t *testing.T) {
 	}
 
 	ref := "wf-local:draft-r1"
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "跑旧草稿", CommentWorkflowChoiceSpecified, &ref)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑旧草稿", CommentWorkflowChoiceSpecified, &ref, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestSpecifiedChoiceMissingVersionDoesNotFallBackDirect(t *testing.T) {
 	f, _ := setupLocalDraftActivityService(t)
 	ref := "missing-workflow:v9"
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &ref)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "继续", CommentWorkflowChoiceSpecified, &ref, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}

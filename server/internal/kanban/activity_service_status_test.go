@@ -46,7 +46,7 @@ func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil)
+	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "test", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
@@ -165,11 +165,8 @@ func TestActivityService_NewMessageOnTerminalTaskIsRejected(t *testing.T) {
 	}
 
 	_, agentAct, err := f.service.CreateUserActivity(ctx, "task-1", "再来一轮", CommentWorkflowChoiceEmpty, nil)
-	if err != nil {
-		t.Fatalf("CreateUserActivity: %v", err)
-	}
-	if agentAct.Status != ActivityStatusFailed || !strings.Contains(agentAct.Summary, "已结束") {
-		t.Fatalf("agent reply = %#v, want a visible 'task closed' refusal", agentAct)
+	if !errors.Is(err, ErrTaskClosed) || agentAct != nil {
+		t.Fatalf("terminal task accepted message: %v %v", agentAct, err)
 	}
 	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
 	if err != nil {

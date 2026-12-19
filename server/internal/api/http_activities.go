@@ -88,6 +88,10 @@ func (h *HTTPHandler) handleTaskActivitiesCreate(w http.ResponseWriter, r *http.
 		FastService: strings.TrimSpace(req.FastService),
 		Mode:        strings.TrimSpace(req.AgentMode),
 	})
+	if errors.Is(err, kanban.ErrRouterUnavailable) && userAct != nil {
+		respondJSON(w, http.StatusAccepted, map[string]any{"user_activity": userAct, "agent_activity": nil, "queued": true, "reason": err.Error()})
+		return
+	}
 	if err != nil {
 		respondActivityError(w, err)
 		return

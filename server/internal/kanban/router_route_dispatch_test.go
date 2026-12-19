@@ -220,7 +220,7 @@ func TestRouterRouteSilentHidesPlaceholder(t *testing.T) {
 	}
 }
 
-func TestRouterRouteAgentFailureFallsBackToLegacy(t *testing.T) {
+func TestRouterRouteAgentFailureFailsVisibleAndRecoverable(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.err = errors.New("router cli crashed")
 	ctx := context.Background()
@@ -229,34 +229,66 @@ func TestRouterRouteAgentFailureFallsBackToLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	decision := f.waitDecision(t, RouterDecisionFallback)
+	decision := f.waitDecision(t, RouterDecisionFailed)
 	if !strings.Contains(decision.Error, "router cli crashed") {
-		t.Fatalf("fallback error = %q", decision.Error)
+		t.Fatalf("decision error = %q, want model failure cause", decision.Error)
 	}
-	// 决策状态先落库、回落分发随后执行；等回落真的建出 Run 再断言。
-	var runs []*WorkflowRun
-	waitForCondition(t, func() bool {
-		runs = f.runs(t)
-		return len(runs) == 1
-	})
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("router failure fell back to Worker: %#v", runs)
+	}
 	act := f.reloadActivity(t, placeholder.ID)
-	if act.RunID != runs[0].ID {
-		t.Fatalf("fallback must reuse the placeholder: run id %q want %q", act.RunID, runs[0].ID)
+	if act.Status != ActivityStatusFailed || act.Hidden ||
+		!strings.Contains(act.Summary, "router cli crashed") {
+		t.Fatalf("placeholder = status %q hidden %v summary %q, want visible failure", act.Status, act.Hidden, act.Summary)
 	}
-	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
+	notice := waitRouterFailureNotice(t, f, ctx)
+	if notice.ID != "router-turn-failed:"+decision.ID {
+		t.Fatalf("notice id = %q, want %q", notice.ID, "router-turn-failed:"+decision.ID)
+	}
+	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
+		t.Fatalf("notice = type %q role %q, want system attention row", notice.Type, notice.Role)
+	}
+	if !strings.Contains(notice.Body, "没有自动改走 Worker") {
+		t.Fatalf("notice body = %q, want explicit no-Worker-fallback message", notice.Body)
+	}
+
+	// 失败可恢复：模型恢复后重新留言正常完成，且原失败气泡保持失败。
+	f.agent.mu.Lock()
+	f.agent.err = nil
+	f.agent.calls = []scriptedRouterCall{{
+		tool: "router_message_user",
+		args: map[string]any{"body": "恢复后回复"},
+	}}
+	f.agent.mu.Unlock()
+	_, secondPlaceholder, err := f.activity.CreateUserActivity(ctx, "task-1", "再试一次", CommentWorkflowChoiceEmpty, nil)
 	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
+		t.Fatalf("second CreateUserActivity: %v", err)
 	}
-	if len(all) != 2 {
-		t.Fatalf("activities = %d, want user + one reused placeholder", len(all))
+	var second *RouterDecision
+	waitForCondition(t, func() bool {
+		decisions, err := NewRouterStore(f.store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
+		if err != nil || len(decisions) < 2 {
+			return false
+		}
+		second = decisions[0]
+		return second.Status == RouterDecisionApplied
+	})
+	done := f.reloadActivity(t, secondPlaceholder.ID)
+	if done.Status != ActivityStatusCompleted || done.Body != "恢复后回复" {
+		t.Fatalf("second placeholder = status %q body %q, want completed recovery reply", done.Status, done.Body)
+	}
+	if still := f.reloadActivity(t, placeholder.ID); still.Status != ActivityStatusFailed {
+		t.Fatalf("first placeholder changed to %q after recovery", still.Status)
+	}
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("recovered turn fell back to Worker: %#v", runs)
 	}
 }
 
-// TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent pins T4 D-2: a model
-// turn with no tool call and no visible text is a failed decision, not a
-// deliberate silence. Turning it into `silent` hides the user's message behind a
-// hidden placeholder, so route mode must fall back to the legacy path instead.
-func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent(t *testing.T) {
+// TestRouterRouteEmptyFinalTextFailsVisibly pins S4 replacement of the old
+// silent replay: an empty model final is a visible failed turn with a system
+// notice, never a hidden placeholder and never an automatic Worker run.
+func TestRouterRouteEmptyFinalTextFailsVisibly(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.agent.final = "   " // 无工具调用、空最终文本
 	ctx := context.Background()
@@ -265,25 +297,26 @@ func TestRouterRouteEmptyFinalTextFallsBackInsteadOfSilent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	decision := f.waitDecision(t, RouterDecisionFallback)
+	decision := f.waitDecision(t, RouterDecisionFailed)
 	if !strings.Contains(decision.Error, "no decision") {
-		t.Fatalf("fallback error = %q, want an explicit empty-decision failure", decision.Error)
+		t.Fatalf("decision error = %q, want explicit empty-decision failure", decision.Error)
 	}
-	var runs []*WorkflowRun
-	waitForCondition(t, func() bool {
-		runs = f.runs(t)
-		return len(runs) == 1
-	})
 	act := f.reloadActivity(t, placeholder.ID)
-	if act.RunID != runs[0].ID {
-		t.Fatalf("fallback must reuse the placeholder: run id %q want %q", act.RunID, runs[0].ID)
+	if act.Status != ActivityStatusFailed || act.Hidden ||
+		!strings.Contains(act.Summary, "no decision") {
+		t.Fatalf("placeholder = status %q hidden %v summary %q, want visible failure", act.Status, act.Hidden, act.Summary)
 	}
-	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
-	if err != nil {
-		t.Fatalf("ListIncludingHidden: %v", err)
+	notice := waitRouterFailureNotice(t, f, ctx)
+	if notice.Type != ActivityTypeAttention || notice.Role != "system" {
+		t.Fatalf("notice = type %q role %q, want system attention row", notice.Type, notice.Role)
 	}
-	if len(all) != 2 {
-		t.Fatalf("activities = %d, want user + one reused placeholder", len(all))
+	for _, want := range []string{"no decision", "没有自动改走 Worker"} {
+		if !strings.Contains(notice.Body, want) {
+			t.Fatalf("notice body = %q, missing %q", notice.Body, want)
+		}
+	}
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("empty final fell back to Worker: %#v", runs)
 	}
 }
 
@@ -333,9 +366,9 @@ func TestRouterRouteInvalidActionsRejectWithoutFallback(t *testing.T) {
 	}
 }
 
-func TestRouterRouteKeepsExplicitWorkflowChoiceOnLegacyPath(t *testing.T) {
+func TestRouterRouteCarriesExplicitWorkflowChoice(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
-	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "不应该出现"}}}
+	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "收到指定版本"}}}
 	ctx := context.Background()
 
 	listed, err := f.workflows.ListVersions(ctx)
@@ -354,12 +387,14 @@ func TestRouterRouteKeepsExplicitWorkflowChoiceOnLegacyPath(t *testing.T) {
 	}
 	if _, agentAct, err := f.activity.CreateUserActivity(ctx, "task-1", "跑调试流程", CommentWorkflowChoiceSpecified, &explicit); err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
-	} else if agentAct == nil || agentAct.RunID == "" {
-		t.Fatalf("explicit choice did not take the legacy path: %#v", agentAct)
+	} else if agentAct == nil || agentAct.RunID != "" {
+		t.Fatalf("explicit choice took the legacy path: %#v", agentAct)
 	}
-	time.Sleep(100 * time.Millisecond)
-	decisions, err := NewRouterStore(f.store.db).ListDecisions(ctx, "task-1", 10, time.Time{})
-	if err != nil || len(decisions) != 0 {
-		t.Fatalf("explicit choice reached the router: %d decisions err=%v", len(decisions), err)
+	f.waitDecision(t, RouterDecisionApplied)
+	if prompt, ok := f.agent.lastPrompt(); !ok || !strings.Contains(prompt, explicit) {
+		t.Fatal("specified workflow version missing from Router input")
+	}
+	if pending, err := f.store.MessageQueue().ListPending(ctx, "task-1"); err != nil || len(pending) != 0 {
+		t.Fatalf("pending after decision: %v %v", pending, err)
 	}
 }

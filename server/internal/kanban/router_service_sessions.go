@@ -188,3 +188,14 @@ func (rs *RouterService) recordRouterSessionFailure(ctx context.Context, config 
 		PromptHash: promptHash, Status: RouterSessionFailed, LastError: reason, LastTurnAt: time.Now().UTC(),
 	})
 }
+
+// recordModelTurnFailure 把空回合/合成失败写入会话表，使下一次留言重新开会话
+// 恢复，而不是复用已经异常的那一条。
+func (rs *RouterService) recordModelTurnFailure(ctx context.Context, config RouterConfig, promptHash, taskID string, decision *RouterDecision, cause error) {
+	if rs == nil || decision == nil || cause == nil {
+		return
+	}
+	if err := rs.recordRouterSessionFailure(ctx, config, promptHash, taskID, decision.RootID, decision.RouterSessionKey, cause.Error()); err != nil {
+		log.Printf("[router] session.upsert.error task=%s err=%v", taskID, err)
+	}
+}

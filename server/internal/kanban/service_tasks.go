@@ -78,7 +78,8 @@ func (s *Service) CreateTask(ctx context.Context, in CreateTaskInput) (TaskDetai
 				}
 			}
 		}
-		if actErr != nil {
+		// 已持久入队的首条指令不能因 Router 暂不可用而回滚任务。
+		if actErr != nil && !errors.Is(actErr, ErrRouterUnavailable) {
 			_ = store.DeleteTask(ctx, taskID)
 			return TaskDetail{}, actErr
 		}

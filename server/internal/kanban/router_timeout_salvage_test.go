@@ -84,6 +84,30 @@ func waitTimeoutNotice(t *testing.T, f *routeFixture, ctx context.Context) *Task
 	return notice
 }
 
+func findRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+	t.Helper()
+	all, err := NewActivityStore(f.store.db).ListIncludingHidden(ctx, "task-1")
+	if err != nil {
+		t.Fatalf("ListIncludingHidden: %v", err)
+	}
+	for _, act := range all {
+		if strings.HasPrefix(act.ID, "router-turn-failed:") {
+			return act
+		}
+	}
+	return nil
+}
+
+func waitRouterFailureNotice(t *testing.T, f *routeFixture, ctx context.Context) *TaskActivity {
+	t.Helper()
+	var notice *TaskActivity
+	waitForCondition(t, func() bool {
+		notice = findRouterFailureNotice(t, f, ctx)
+		return notice != nil
+	})
+	return notice
+}
+
 func TestRouterRouteTimeoutKeepsRecordedActions(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{
@@ -132,15 +156,18 @@ func TestRouterRouteTimeoutWithoutActionsNotifiesWithoutFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	f.waitDecision(t, RouterDecisionFallback)
-	// 超时不再把留言交给旧路径按文本挑 workflow；这条留言明确失败，等人重发。
+	decision := f.waitDecision(t, RouterDecisionFailed)
+	if !strings.Contains(decision.Error, "deadline exceeded") {
+		t.Fatalf("decision error = %q, want deadline cause", decision.Error)
+	}
+	// 超时不再把留言交给 Worker；这条留言明确失败，等人重发。
 	time.Sleep(100 * time.Millisecond)
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("timed-out turn must not fall back to a run: %#v", runs)
 	}
 	notice := waitTimeoutNotice(t, f, ctx)
-	if !strings.Contains(notice.Body, "没有自动改走") {
-		t.Fatalf("notice body = %q, want it to say no legacy workflow was started", notice.Body)
+	if !strings.Contains(notice.Body, "没有自动改走 Worker") {
+		t.Fatalf("notice body = %q, want it to say no Worker fallback happened", notice.Body)
 	}
 	act := f.reloadActivity(t, placeholder.ID)
 	if act.Status != ActivityStatusFailed {
@@ -179,32 +206,56 @@ func TestRouterRouteNonTimeoutSalvageKeepsActionsWithoutTimeoutNotice(t *testing
 	if runs := f.runs(t); len(runs) != 0 {
 		t.Fatalf("salvaged decision fell back to a legacy run: %#v", runs)
 	}
-	// 告知行在决策落 applied 之后才写，给一个短窗口再看：非超时不该有任何这样的行。
+	// 救回动作就不能再回落；超时告知之外也不该写失败提示（用户已经收到回复）。
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		if notice := findTimeoutNotice(t, f, ctx); notice != nil {
 			t.Fatalf("non-timeout salvage wrote a timeout notice: %#v", notice)
 		}
+		if notice := findRouterFailureNotice(t, f, ctx); notice != nil {
+			t.Fatalf("successful salvage wrote a failure notice: %#v", notice)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-// 非超时失败（例如 CLI 崩溃）不写系统行：回落本身就会给出一条旧路径回复，
-// 再插一行只是噪声。这条钉住「只对超时可见告知」的范围，防止下一个人顺手放宽。
-func TestRouterRouteNonTimeoutFailureWritesNoNotice(t *testing.T) {
+// 非超时失败（例如 CLI 崩溃）也必须留下可见失败：占位回复失败 + 系统提示行，
+// 并明确没有自动改走 Worker。否则用户只看到一条永远转圈的气泡或一条 Worker
+// 越权代跑的回复，无法知道要重新发送留言才能恢复。
+func TestRouterRouteNonTimeoutFailureWritesVisibleFailureNotice(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	f.svc.SetRouterAgent(&failingRouterAgent{cause: errors.New("router cli crashed")})
 	ctx := context.Background()
 
-	if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); err != nil {
+	_, placeholder, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil)
+	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	f.waitDecision(t, RouterDecisionFallback)
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	decision := f.waitDecision(t, RouterDecisionFailed)
+	if !strings.Contains(decision.Error, "router cli crashed") {
+		t.Fatalf("decision error = %q, want the model failure cause", decision.Error)
 	}
-	if notice := findTimeoutNotice(t, f, ctx); notice != nil {
-		t.Fatalf("non-timeout failure wrote a timeout notice: %#v", notice)
+	act := f.reloadActivity(t, placeholder.ID)
+	if act.Status != ActivityStatusFailed || !strings.Contains(act.Summary, "router cli crashed") {
+		t.Fatalf("placeholder = status %q summary %q, want failed with the cause", act.Status, act.Summary)
+	}
+	notice := waitRouterFailureNotice(t, f, ctx)
+	if notice.ID != "router-turn-failed:"+decision.ID {
+		t.Fatalf("notice id = %q, want decision-derived id", notice.ID)
+	}
+	if notice.Type != ActivityTypeAttention || notice.Role != "system" || notice.Severity != ActivitySeverityWarning {
+		t.Fatalf("notice = type %q role %q severity %q", notice.Type, notice.Role, notice.Severity)
+	}
+	for _, want := range []string{"router cli crashed", "没有自动改走 Worker", "重新发送留言恢复"} {
+		if !strings.Contains(notice.Body, want) {
+			t.Fatalf("notice body = %q, missing %q", notice.Body, want)
+		}
+	}
+	if timeout := findTimeoutNotice(t, f, ctx); timeout != nil {
+		t.Fatalf("non-timeout failure wrote a timeout notice: %#v", timeout)
+	}
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("non-timeout failure fell back to Worker: %#v", runs)
 	}
 }
 
