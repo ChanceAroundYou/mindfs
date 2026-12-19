@@ -15899,7 +15899,7 @@ groups:
       - 'server/internal/api/usecase/session_overflow_resume.go:if SessionTurnActive(rootID, sessionKey) {'
       - 'server/internal/api/usecase/session_overflow_resume.go:func (s *Service) maybeDropOverflowResumeForUserTurn('
       - 'server/internal/api/usecase/session_overflow_resume.go:func reuseUserTurnIdentity(in SendMessageInput) (int, string, bool) {'
-      - 'server/internal/api/usecase/session_send.go:userExchangeSeq, turnID, err = persistUserTurnExchange('
+      - 'server/internal/api/usecase/session_send.go:userExchangeSeq, turnID, err = persistDeliveryExchange('
       - 'server/internal/api/usecase/session_hygiene.go:func (t *HygieneTracker) MarkOverflowResume('
       - 'server/internal/api/usecase/session_recovery.go:if in.HygieneCompact || in.OverflowResume || in.Current == nil {'
       - 'server/internal/api/usecase/session_recovery.go:s.markOverflowResume(in)'
