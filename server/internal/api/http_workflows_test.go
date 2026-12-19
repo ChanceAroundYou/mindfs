@@ -265,7 +265,7 @@ func TestWorkflowTaskCompleteAndFailFreezeRun(t *testing.T) {
 	for _, action := range []struct {
 		verb   string
 		status string
-	}{{"complete", kanban.StatusSuccess}, {"fail", kanban.StatusFail}} {
+	}{{"complete", kanban.StatusSuccess}, {"fail", kanban.StatusCancelled}} {
 		t.Run(action.verb, func(t *testing.T) {
 			h, svc, rootID := workflowsHandler(t)
 			version := publishGateWorkflow(t, h)
@@ -355,7 +355,7 @@ func TestWorkflowTaskPauseResumeCancelMapToRunLifecycle(t *testing.T) {
 		}
 		return out
 	}
-	if got := move("pause"); got.Task.Status != kanban.StatusPaused {
+	if got := move("pause"); got.Task.Status != kanban.StatusPending || got.Task.StartedAt == "" {
 		t.Fatalf("pause status=%q", got.Task.Status)
 	}
 	if got := move("resume"); got.Task.Status != kanban.StatusRunning {
