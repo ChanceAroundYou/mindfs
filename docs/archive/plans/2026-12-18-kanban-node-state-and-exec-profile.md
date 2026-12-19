@@ -191,17 +191,26 @@ Router 现在被 `requireNodeAction`（`router_node_admin.go:34-46`）挡在 run
 | 7 执行档去 harness | `5fee13d8` | `WorkflowNodeAgentProfile.Harness` 删除；`params.harness` 授权期报错 |
 | 8 删列 + 迁移代码 | `6b9cb9ee` | cherry-pick 到当前 main；DDL 去列 + `dropWorkflowNodeRunHarness`，先 `VACUUM INTO <db>.pre-harness-drop` 再 DROP |
 | 9 面向 Router 收口 | `a9eee01a` + `2321a487` | 提示词字段面、patch 允许字段、工具描述；锚点同步 |
+| 10 事件账本去 harness | `1c6aea94` | `router_events.harness` 列与 `RouterEvent.Harness`、投影 segment/turn、前端 payload 字段一并删除；两次删列收敛到 `dropColumnIfPresent` |
 | Router 会话与执行器契约补齐 | `83f68d9a`（分支 `fix/router-session-authority`） | retry / answer / send 贯通 new/continue 与同节点历史会话；冻结执行器模型校验；会话删除清除 task/Run/NodeRun/activity 引用 |
 
 Task 1–3 的原执行记录漏写，已按提交历史补齐。Task 8 旧记录中的 `f53a82e0（待摘进 main）` 已过期，当前 main 包含 cherry-pick `6b9cb9ee`。
 
-与计划的偏差一处：Task 7 原文要求删「Router 事件列」的 harness。实现保留
-`router_events.harness` 列与 `RouterEvent.Harness` 字段（历史行仍有值），只是不再
-从节点行回填；新行恒空。删它要另一次迁移，不与本计划混做。
+与计划的偏差一处，已于 2026-12-19 补齐：Task 7 原文要求删「Router 事件列」的
+harness，实现先保留 `router_events.harness` 列与 `RouterEvent.Harness` 字段，只停止从
+节点行回填。2026-12-19 用户重启后可确认节点列已删，随后按同一口径删事件列
+（`1c6aea94`）。
 
 门禁：原 G-WTN worktree 上 `go test ./server/... ./cli/...` 绿；`tsc --noEmit` 与
 `vitest run`（374 文件 / 1450 用例）绿；`make check-upstream` 绿。Router 会话补齐分支另验
 `go test ./server/internal/kanban ./server/internal/api ./internal/dispatch`，并单独重跑了
 会话选择、模型能力、session 引用清理和 Router surface 测试。
 
-删列迁移代码已提交但**未对任何真实库执行**：迁移只在服务使用该代码启动时运行，真实实例迁移和部署仍需另行授权。提交 `83f68d9a` 的会话补齐实现已在 `fix/router-session-authority` 通过本地测试，提交尚未合入 main。
+删列的执行状态（2026-12-19）：
+
+- `workflow_node_runs.harness`：用户重启新二进制后已在真实库执行。`task-kanban.db`
+  的 373 行全部保留，快照 `task-kanban.db.pre-harness-drop` 仍在（373 行，harness 全空）。
+- `router_events.harness`：代码与测试已提交，**尚未对真实库执行** —— 迁移只在服务用
+  新代码启动时运行。删前实测该列 16682 行全为空，且在真实库副本上跑过
+  `DROP COLUMN`：无索引/视图/触发器引用该列，行数不变，`integrity_check` ok。
+  因为全空，这次不写快照。其余节点（wsl / fn / pc-win）各自在下次部署重启时执行。
