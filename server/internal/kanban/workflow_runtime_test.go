@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -178,47 +179,36 @@ func waitRuntimeStarted(t *testing.T, runner *runtimeRunner) {
 	}
 }
 
-// Step 1 (comment): posting a comment on a workflow task with no active agent
-// starts exactly one driver. Duplicate wake triggers coalesce; the comment that
-// started the phase is not retroactively bound to the node that starts later.
-func TestWorkflowRuntimeCommentTriggerStartsOneCoalescedDriver(t *testing.T) {
+// PostComment never wakes the legacy driver directly. Without a usable Router
+// the instruction is preserved in message_queue and the error is explicit.
+func TestWorkflowRuntimePostCommentRequiresRouterBeforeDriver(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-comment-trigger")
 	runner := newRuntimeRunner(0)
-	runner.release = make(chan struct{})
 	svc.SetWorkflowNodeRunner(runner)
 
-	_, req, err := svc.PostComment(ctx, PostCommentServiceInput{
+	act, _, err := svc.PostComment(ctx, PostCommentServiceInput{
 		RootID: root.ID, TaskID: task.ID, CommentID: "c-start", Author: "user", Body: "开始",
 	})
-	if err != nil {
-		t.Fatalf("PostComment: %v", err)
+	if !errors.Is(err, ErrRouterUnavailable) {
+		t.Fatalf("PostComment err = %v, want ErrRouterUnavailable", err)
 	}
-	waitRuntimeStarted(t, runner)
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "duplicate"); err != nil {
-		t.Fatalf("Wake duplicate: %v", err)
+	if act.ID != "c-start" || act.Body != "开始" {
+		t.Fatalf("preserved activity = %#v", act)
 	}
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "duplicate"); err != nil {
-		t.Fatalf("Wake duplicate: %v", err)
-	}
-	close(runner.release)
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-
-	runner.mu.Lock()
-	calls, maxActive := runner.runCalls, runner.maxActive
-	runner.mu.Unlock()
-	if calls != 1 || maxActive != 1 {
-		t.Fatalf("runner calls=%d maxActive=%d, want exactly one turn", calls, maxActive)
+	if runner.calls() != 0 {
+		t.Fatalf("runner calls = %d, want 0 without Router", runner.calls())
 	}
-	nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1); err == nil {
+		t.Fatal("PostComment directly created a node run without Router")
+	}
+	pending, err := store.MessageQueue().ListPending(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("ListPending: %v", err)
 	}
-	if nr.Status != NodeRunSuccess {
-		t.Fatalf("node status = %q, want success", nr.Status)
-	}
-	if req.Status != ContinueRequestPendingPhase {
-		t.Fatalf("comment status = %q, want pending_phase (never auto-bound to a later node)", req.Status)
+	if len(pending) != 1 || pending[0].TargetKind != MessageTargetRouter || pending[0].Body != "开始" {
+		t.Fatalf("pending = %#v, want preserved router instruction", pending)
 	}
 }
 

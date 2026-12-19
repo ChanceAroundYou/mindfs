@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"errors"
-	"strings"
 )
 
 type PostCommentServiceInput struct {
@@ -19,73 +18,39 @@ type PostCommentServiceInput struct {
 	ExpectedNodeRunID string
 }
 
+// ErrRouterUnavailable 表示本次留言已经持久保留，但当前没有可负责决策的
+// Router；调用方必须明确告知用户，不能回落到旧驱动或直接投递给节点。
+var ErrRouterUnavailable = errors.New("router unavailable: comment preserved in message queue")
+
+// PostComment 是任务普通留言的唯一入口：终态任务拒绝写入；其余留言先持久
+// 入队，再由 Router 决定后续动作，绝不直接绑定 waiting 节点或唤醒旧 driver。
 func (s *Service) PostComment(ctx context.Context, in PostCommentServiceInput) (TaskActivity, ContinueRequest, error) {
+	norm, err := normalizePostCommentInput(PostCommentInput{
+		TaskID: in.TaskID, CommentID: in.CommentID, Author: in.Author, Role: in.Role,
+		Body: in.Body, Type: in.Type, WorkflowChoice: in.WorkflowChoice,
+		WorkflowVersionID: in.WorkflowVersionID, ExpectedNodeRunID: in.ExpectedNodeRunID,
+	})
+	if err != nil {
+		return TaskActivity{}, ContinueRequest{}, err
+	}
 	store, err := s.taskStore(in.RootID)
 	if err != nil {
 		return TaskActivity{}, ContinueRequest{}, err
 	}
-	act, req, err := store.PostComment(ctx, PostCommentInput{
-		TaskID: in.TaskID, CommentID: in.CommentID, Author: in.Author, Role: in.Role,
-		Body: strings.TrimSpace(in.Body), Type: in.Type,
-		WorkflowChoice: in.WorkflowChoice, WorkflowVersionID: in.WorkflowVersionID,
-		ExpectedNodeRunID: in.ExpectedNodeRunID,
-	})
+	task, err := store.GetTask(ctx, norm.TaskID)
 	if err != nil {
-		return act, req, err
+		return TaskActivity{}, ContinueRequest{}, err
 	}
-	// Waiting-node delivery is explicit: the comment names the waiting Agent
-	// NodeRun it answers (ExpectedNodeRunID). Opening the next attempt with the
-	// comment body is the only delivery path; a plain session message would leave
-	// the node waiting forever. The answer is idempotent on CommentID, so a
-	// replay settles without opening a second attempt.
-	if delivered, derr := s.deliverToWaitingNode(ctx, store, in, &req); delivered {
-		return act, req, derr
-	}
-	// D3/D1: a comment submitted while the task has no active Agent NodeRun is
-	// the start of a new execution phase. The comment itself stays pending_phase
-	// (never retroactively bound to the node the driver is about to start).
-	if req.Status == ContinueRequestPendingPhase {
-		_ = s.WakeWorkflowRun(ctx, in.RootID, in.TaskID, "comment")
-	}
-	return act, req, nil
-}
-
-// deliverToWaitingNode settles an explicitly targeted waiting-node comment.
-// Returns handled=false when this comment is not an explicit waiting-node
-// answer, so the caller keeps its existing behavior.
-func (s *Service) deliverToWaitingNode(ctx context.Context, store *TaskStore, in PostCommentServiceInput, req *ContinueRequest) (bool, error) {
-	expected := strings.TrimSpace(in.ExpectedNodeRunID)
-	retrySafe := req.Status == ContinueRequestQueued || req.Status == ContinueRequestNeedsUser
-	if !retrySafe || expected == "" || req.NodeRunID != expected {
-		return false, nil
-	}
-	nr, err := store.WorkflowNodeRunByID(ctx, req.NodeRunID)
+	actSvc, err := s.ActivityServiceForRoot(task.RootID)
 	if err != nil {
-		// A missing row means this was not an explicit waiting-node answer.
-		// Any other lookup failure is a system error: reporting it as
-		// handled=false would let the caller return success with the comment
-		// still undelivered.
-		if errors.Is(err, ErrWorkflowNodeRunNotFound) {
-			return false, nil
-		}
-		return true, err
+		return TaskActivity{}, ContinueRequest{}, err
 	}
-	if nr.Status != NodeRunWaitingUser {
-		return false, nil
+	act, queued, created, err := store.writePostComment(ctx, norm)
+	if err != nil {
+		return TaskActivity{}, ContinueRequest{}, err
 	}
-	_, _, aerr := s.AnswerWaitingWorkflowNode(ctx, in.RootID, in.TaskID, nr.ID, strings.TrimSpace(in.Body), in.CommentID)
-	if aerr != nil {
-		// Keep the persisted result honest: the comment was accepted but is not
-		// delivered. needs_user stays visible and a retry may settle it.
-		_ = store.SetWorkflowCommentStatus(ctx, in.TaskID, in.CommentID, ContinueRequestNeedsUser, req.NodeRunID, req.SessionKey)
-		return true, aerr
+	if created {
+		actSvc.broadcastCreated(&act)
 	}
-	if uerr := store.SetWorkflowCommentStatus(ctx, in.TaskID, in.CommentID, ContinueRequestConsumed, req.NodeRunID, req.SessionKey); uerr != nil {
-		return true, uerr
-	}
-	// Keep the binding on the waiting Agent node: the comment answered that
-	// node, and the replay target (ExpectedNodeRunID) must stay resolvable. The
-	// concrete attempt is linked through user_answer_activity_id.
-	req.Status = ContinueRequestConsumed
-	return true, nil
+	return s.deliverPostCommentToRouter(ctx, store, actSvc, task, act, queued)
 }

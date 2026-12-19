@@ -84,7 +84,12 @@ func (s *RouterStore) InsertDecision(ctx context.Context, decision *RouterDecisi
 		}
 		legacy = string(raw)
 	}
-	_, err = s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `
 INSERT INTO router_decisions (
   id, task_id, root_id, scope, owner_id, user_activity_id, placeholder_activity_id,
   trigger_kind, trigger_ref, had_tool_calls, router_session_key, turn_id, brief_hash, brief_json,
@@ -104,7 +109,13 @@ INSERT INTO router_decisions (
 		}
 		return err
 	}
-	return nil
+	// A lane enqueue is not durable. Transfer ownership to the decision atomically.
+	if decision.TriggerKind == RouterTriggerUserMessage && decision.UserActivityID != "" && decision.TurnID == "msg:"+decision.UserActivityID {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM message_queue WHERE task_id=? AND root_id=? AND target_kind=? AND idempotency_key=? AND binding_version=0 AND target_session_key=''`, decision.TaskID, decision.RootID, MessageTargetRouter, "comment:"+decision.UserActivityID); err != nil {
+			return fmt.Errorf("confirm router instruction: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *RouterStore) DecisionByTurn(ctx context.Context, taskID, turnID string) (*RouterDecision, error) {
