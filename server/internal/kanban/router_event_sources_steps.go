@@ -89,6 +89,9 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 		}
 		return nodeErr
 	}
+	if explicitRunID == "" && node == nil && !routerActivitySessionAcceptsSteps(task, run, sessionKey) {
+		return nil
+	}
 	raw, err := json.Marshal(map[string]string{"session_key": sessionKey, "identity": stepID})
 	if err != nil {
 		return err
@@ -100,6 +103,18 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 		return nil
 	}
 	return err
+}
+
+// routerActivitySessionAcceptsSteps 判断找不到活跃 NodeRun 的 Session 是否仍是
+// 在执行中的 Run 共享会话。task.MainSessionKey 会在缺省时回填最近的
+// Activity/Run/NodeRun 会话，不能用来判断会话是否仍打开。已关闭的旧节点会话
+// 与旧 Run 会话继续上报时不再产生 step_observed。
+func routerActivitySessionAcceptsSteps(task Task, run *WorkflowRun, sessionKey string) bool {
+	if task.Status != StatusRunning || run == nil {
+		return false
+	}
+	return strings.TrimSpace(run.SessionKey) == strings.TrimSpace(sessionKey) &&
+		ProjectStatusFromRun(run) == StatusRunning
 }
 
 func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {

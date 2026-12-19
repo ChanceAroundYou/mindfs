@@ -1,6 +1,7 @@
 package kanban
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -151,8 +152,9 @@ func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {
 			out = append(out, action)
 		}
 	}
+	out = dedupeRouterActions(out)
 	if len(out) >= 2 {
-		hasAskCard := false  // 发新卡 → say 在前、提问在后（原口径）
+		hasAskCard := false   // 发新卡 → say 在前、提问在后（原口径）
 		hasCloseCard := false // 关卡分支 → 关卡在前，推进在后（先答再开工）
 		for _, action := range out {
 			if action.Kind != RouterActionAskUser {
@@ -218,6 +220,38 @@ func normalizeRouterActionOrder(actions []RouterAction) []RouterAction {
 	}
 	for index := range out {
 		out[index].Seq = index
+	}
+	return out
+}
+
+// routerActionIdentityKey 返回动作的规范化身份，忽略随收集顺序变化的 Seq。
+// 保留原始字段内容：目标、正文或参数不同的动作不会得到同一个 key。
+func routerActionIdentityKey(action RouterAction) (string, bool) {
+	action.Seq = 0
+	raw, err := json.Marshal(action)
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
+func dedupeRouterActions(actions []RouterAction) []RouterAction {
+	if len(actions) < 2 {
+		return actions
+	}
+	seen := make(map[string]struct{}, len(actions))
+	out := make([]RouterAction, 0, len(actions))
+	for _, action := range actions {
+		key, ok := routerActionIdentityKey(action)
+		if !ok {
+			out = append(out, action)
+			continue
+		}
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, action)
 	}
 	return out
 }

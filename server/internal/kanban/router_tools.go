@@ -37,6 +37,16 @@ func (c *routerTurnCollector) record(action RouterAction) (RouterAction, error) 
 	if c.err != nil {
 		return RouterAction{}, c.err
 	}
+	// 完全相同的动作只记录一次：既避免重复落库/重复执行，也避免模型的
+	// 同义重试撞上 ask_user 等单动作形状约束而被整轮拒绝。
+	if key, ok := routerActionIdentityKey(action); ok {
+		for _, existing := range c.actions {
+			existingKey, existingOK := routerActionIdentityKey(existing)
+			if existingOK && existingKey == key {
+				return existing, nil
+			}
+		}
+	}
 	// 形状冲突在工具调用时就拒绝，让模型在同一回合内改口。等到回合结束再
 	// 整轮 rejected，模型已经没有机会补发被丢掉的执行动作（#158 现场：用户
 	// 看到 say 文本，实际什么都没发生）。

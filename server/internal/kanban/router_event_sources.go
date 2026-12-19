@@ -103,6 +103,10 @@ WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 		if err != nil {
 			return result, err
 		}
+		if strings.TrimSpace(task.ArchivedAt) != "" {
+			result.Notes = append(result.Notes, fmt.Sprintf("run %s (task %s): skipped, task archived", run.ID, run.TaskID))
+			continue
+		}
 		origin, err := s.routerEventOriginForRun(ctx, store, run)
 		if err != nil {
 			return result, err

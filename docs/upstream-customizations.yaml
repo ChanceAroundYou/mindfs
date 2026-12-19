@@ -1411,7 +1411,7 @@ groups:
       - 'web/src/components/task/taskCardActions.ts:export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {'
 
       - 'web/src/components/task/useTaskDetailPanel.ts:const setArchived = async (archived: boolean) => {'
-      - web/src/components/workspace/WorkspaceTaskRow.tsx:hideSessionError={task.status === "fail"}
+      - web/src/components/workspace/WorkspaceTaskRow.tsx:hideSessionError={false}
       - web/src/services/task/worktree.ts:class FinishWorktreeDirty extends Error
       - web/src/services/net/error.ts:"task.action_failed"
       - 'web/src/i18n/locales/zh-CN-tasks.ts:"task.finishWorktreeDirty": "主 checkout 有未提交改动，先提交或暂存后再收尾"'
@@ -10171,7 +10171,7 @@ groups:
       - 'web/src/components/task/RunViewEntry.tsx:runHistoryGroups(runs)'
       - 'web/src/components/task/RunNodeRunRow.tsx:<SessionTypeIcon type="task" agent={nodeRun.agent || ""} />'
       - 'web/src/components/common/SessionTypeIcon.tsx:export function SessionTypeIcon({ type, agent, shellLabel, shellTitle, color }: SessionTypeIconProps) {'
-      - 'web/src/components/task/RunGroupView.tsx:const status = run.status;'
+      - 'web/src/components/task/RunGroupView.tsx:const status = run.status || "unknown";'
       - 'server/internal/api/http_workflow_node_runs_test.go:func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {'
       - 'server/internal/api/appcontext_workflow_test.go:func TestWorkflowNodeAdapterSessionNamesDifferPerRound(t *testing.T) {'
       - 'server/internal/kanban/workflow_session_name_test.go:func TestWorkflowNodeSessionNameDiffersAcrossRounds(t *testing.T) {'
@@ -10524,7 +10524,7 @@ groups:
       - 'server/internal/kanban/task_store_incremental_sync_test.go:func TestListTasksArchivedAfterSeesArchiveChanges(t *testing.T) {'
       - 'server/internal/kanban/service_archive_test.go:func TestArchiveDismissalLifetime(t *testing.T) {'
       - 'server/internal/kanban/task_archive_dismissal_test.go:func TestUnarchivedTaskIsNotAutoArchivedAgain(t *testing.T) {'
-      - 'web/tests/task-archive.test.mjs:test("an archived card offers reopen + unarchive + delete", () => {'
+      - 'web/tests/task-archive.test.mjs:test("an archived card offers unarchive + delete only", () => {'
   # 撞号说明：本轮开发时同工作区另一条会话的归档计划已在 docs/plans/README.md 里
   # 自称 Scope: G-NB（尚未登记本表）。为避免两组抢同一个 ID，本组取 G-NC。
   - id: G-NC
@@ -12053,7 +12053,7 @@ groups:
       - 'web/src/components/task/TaskDetailPanel.tsx:flexWrap: "nowrap"'
       - 'web/src/components/task/TaskDetailPanel.tsx:className="task-detail-content"'
       - 'web/src/components/task/taskCardActions.ts:export function taskActionButtons(task: KanbanTask): TaskActionButtonKey[] {'
-      - 'web/src/components/task/taskCardActions.ts:if (task.archived_at) return ["reopen", "unarchive-task"];'
+      - 'web/src/components/task/taskCardActions.ts:if (task.archived_at) return ["unarchive-task"];'
       - 'web/src/components/task/taskActionIcons.tsx:export const taskActionIcons: Record<TaskActionButtonKey, React.ReactNode> = {'
       - 'web/src/components/task/taskStyles.ts:export function taskActionIconStyle(tone: "default" | "primary" | "success" | "warn"): React.CSSProperties {'
       - 'web/src/components/task/RunImmediatelyControl.tsx:export function RunImmediatelyControl({'
@@ -25128,6 +25128,8 @@ groups:
     symptom: "任务留言绕过 Router、节点反复换会话、等待和终态投影错误，审批与问题可能不可见。"
     why: "任务调度权归 Router，执行依据真实资源与完成证据；必须保留统一会话、交互及并发保护。"
     files:
+      - server/internal/kanban/router_s1_action_dedupe_test.go
+      - server/internal/kanban/router_s1_event_noise_test.go
       - server/internal/kanban/router_store.go
       - server/internal/kanban/service_comments.go
       - server/internal/kanban/service_comments_router.go

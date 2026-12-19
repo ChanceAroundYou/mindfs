@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -193,6 +194,17 @@ func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskSto
 	if taskID == "" || rootID == "" {
 		return
 	}
+	task, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || isNotFound(err) {
+			return
+		}
+		log.Printf("[kanban/recover] interrupted task lookup task=%s activity=%s err=%v", taskID, reply.ID, err)
+		return
+	}
+	if strings.TrimSpace(task.ArchivedAt) != "" || isTerminalStatus(task.Status) {
+		return
+	}
 	userActivityID := s.directTurnUserActivity(ctx, activities, reply)
 	if userActivityID == "" {
 		log.Printf("[kanban/recover] interrupted reply without user message task=%s activity=%s", taskID, reply.ID)
@@ -206,12 +218,10 @@ func (s *Service) recordTurnInterruptedEvent(ctx context.Context, store *TaskSto
 	}
 	// 载荷里的监管块只是账本快照；决策时 brief 会重算（预算必须是最新的）。
 	if probe, probeErr := json.Marshal(map[string]any{"activity_id": reply.ID}); probeErr == nil {
-		if task, taskErr := store.GetTask(ctx, taskID); taskErr == nil {
-			if obs := s.healthEventSupervision(ctx, store, task, RouterEvent{
-				Kind: RouterEventTurnInterrupted, UserActivityID: userActivityID, PayloadJSON: string(probe),
-			}, time.Now().UTC()); obs != nil {
-				payload["supervision"] = obs
-			}
+		if obs := s.healthEventSupervision(ctx, store, task, RouterEvent{
+			Kind: RouterEventTurnInterrupted, UserActivityID: userActivityID, PayloadJSON: string(probe),
+		}, time.Now().UTC()); obs != nil {
+			payload["supervision"] = obs
 		}
 	}
 	raw, err := json.Marshal(payload)
