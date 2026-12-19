@@ -182,7 +182,7 @@ func TestRelayEndToEndOverTLS(t *testing.T) {
 	go client.Run(ctx)
 
 	// 等隧道在线（主控 hub 认识这台机器）。
-	waitOnline(t, hub, "hasee", 5*time.Second)
+	waitTunnelReady(t, hub, client, "hasee", 5*time.Second)
 
 	// 名字由主控分配后写进 hub 与 store。测试里直接走分配逻辑再注册：
 	// 真实流程里这两步发生在 handleRelayTunnel 里。
@@ -238,7 +238,7 @@ func TestRelayEndToEndCommand(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go client.Run(ctx)
-	waitOnline(t, hub, "hasee", 5*time.Second)
+	waitTunnelReady(t, hub, client, "hasee", 5*time.Second)
 
 	deadline := time.Now().Add(5 * time.Second)
 	var res controlsync.CommandResult
@@ -286,7 +286,7 @@ func TestRelayEndToEndLargeBody(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go client.Run(ctx)
-	waitOnline(t, hub, "hasee", 5*time.Second)
+	waitTunnelReady(t, hub, client, "hasee", 5*time.Second)
 
 	name := client.Status().Name
 	body := getViaRelay(t, srv.URL+"/relay/"+name+"/api/blob", 10*time.Second)
@@ -320,7 +320,7 @@ func TestRelayEndToEndReplenishesChannels(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go client.Run(ctx)
-	waitOnline(t, hub, "hasee", 5*time.Second)
+	waitTunnelReady(t, hub, client, "hasee", 5*time.Second)
 	name := client.Status().Name
 
 	// 远多于 IdleChannels 次顺序请求：每一条都得成功。
@@ -354,7 +354,7 @@ func TestRelayEndToEndOfflineAfterDisconnect(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go client.Run(ctx)
-	waitOnline(t, hub, "hasee", 5*time.Second)
+	waitTunnelReady(t, hub, client, "hasee", 5*time.Second)
 	name := client.Status().Name
 
 	cancel()
@@ -373,6 +373,18 @@ func TestRelayEndToEndOfflineAfterDisconnect(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("离线后状态码 = %d，want 503", resp.StatusCode)
+	}
+}
+
+// Hub registration precedes the client receiving its assigned relay name.
+func waitTunnelReady(t *testing.T, hub *controlsync.RelayHub, client *controlsync.TunnelClient, id string, d time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !hub.Online(id) || client.Status().Name == "" {
+		if time.Now().After(deadline) {
+			t.Fatalf("relay %s not ready: online=%t name=%q", id, hub.Online(id), client.Status().Name)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
