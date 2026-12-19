@@ -25145,6 +25145,16 @@ groups:
       - server/internal/kanban/message_queue_consume_test.go
       - server/internal/kanban/message_queue_store.go
       - server/internal/kanban/message_queue_store_test.go
+      - server/internal/kanban/pending_ask.go
+      - server/internal/kanban/pending_ask_approval.go
+      - server/internal/kanban/pending_ask_approval_test.go
+      - server/internal/kanban/pending_ask_end.go
+      - server/internal/kanban/pending_ask_migration_test.go
+      - server/internal/kanban/pending_ask_question.go
+      - server/internal/kanban/pending_ask_question_test.go
+      - server/internal/kanban/pending_ask_store.go
+      - server/internal/kanban/pending_ask_store_test.go
+      - server/internal/kanban/pending_ask_validate.go
       - server/internal/kanban/schema.go
       - server/internal/kanban/task_store_migrate.go
       - server/app/kanban_template_test.go
@@ -25157,10 +25167,15 @@ groups:
       - server/internal/kanban/message_queue_confirm_test.go
       - server/internal/kanban/message_queue_consume_test.go
       - server/internal/kanban/message_queue_store_test.go
+      - server/internal/kanban/pending_ask_approval_test.go
+      - server/internal/kanban/pending_ask_migration_test.go
+      - server/internal/kanban/pending_ask_question_test.go
+      - server/internal/kanban/pending_ask_store_test.go
       - server/internal/kanban/runflow_state_test.go
       - server/internal/api/http_workflow_node_runs_test.go
     anchors:
       - 'docs/plans/2026-12-19-router-led-lifecycle.md:Task、Workflow、Runflow、Node 四层模型统一'
       - 'server/internal/kanban/runflow_state.go:func deriveRunflowStatus('
+      - 'server/internal/kanban/pending_ask.go:CREATE TABLE IF NOT EXISTS pending_asks ('
       - 'server/internal/kanban/message_queue.go:CREATE TABLE IF NOT EXISTS message_queue ('
       - 'server/internal/testutil/kanbantemplate.go:func EnableKanbanTemplateDB() (func() error, error)'

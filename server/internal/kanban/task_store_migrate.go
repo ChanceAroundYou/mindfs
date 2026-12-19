@@ -422,7 +422,13 @@ func (s *TaskStore) migrateSchema() error {
 	if _, err := s.db.Exec(messageQueueDDL); err != nil {
 		return fmt.Errorf("create message queue: %w", err)
 	}
-	return recordSchemaMigration(s.db, schemaStepMessageQueue)
+	if err := recordSchemaMigration(s.db, schemaStepMessageQueue); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(pendingAsksDDL); err != nil {
+		return fmt.Errorf("create pending asks: %w", err)
+	}
+	return recordSchemaMigration(s.db, schemaStepPendingAsks)
 }
 
 func (s *TaskStore) backfillTaskNumbers() error {
