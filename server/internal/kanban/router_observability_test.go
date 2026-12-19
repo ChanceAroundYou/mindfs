@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,7 +27,7 @@ func TestFinishModelFailureLogsOutcome(t *testing.T) {
 		RouterSessionKey: "router-task-1",
 	}
 
-	out := captureRouterLog(t, func() {
+	out := captureRouterLog(t, "[router] failed", func() {
 		rs.finishModelFailure(context.Background(), RouterConfig{}, decision,
 			time.Now().Add(-90*time.Second),
 			errors.New("persist turn blocks: context deadline exceeded"), false)
@@ -48,7 +49,7 @@ func TestRouterRouteAppliedLogsOutcome(t *testing.T) {
 	f := newRouteFixture(t, RouterModeRoute)
 	ctx := context.Background()
 
-	out := captureRouterLog(t, func() {
+	out := captureRouterLog(t, "[router] applied", func() {
 		if _, _, err := f.activity.CreateUserActivity(ctx, "task-1", "修复登录", CommentWorkflowChoiceEmpty, nil); err != nil {
 			t.Errorf("CreateUserActivity: %v", err)
 		}
@@ -61,17 +62,31 @@ func TestRouterRouteAppliedLogsOutcome(t *testing.T) {
 	}
 }
 
-func captureRouterLog(t *testing.T, fn func()) string {
+type routerLogCapture struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (c *routerLogCapture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
+}
+func (c *routerLogCapture) snapshot() string { c.mu.Lock(); defer c.mu.Unlock(); return c.buf.String() }
+
+func captureRouterLog(t *testing.T, marker string, fn func()) string {
 	t.Helper()
-	var buf bytes.Buffer
+	var buf routerLogCapture
 	prevOut := log.Writer()
 	prevFlags := log.Flags()
 	log.SetOutput(&buf)
 	log.SetFlags(0)
-	t.Cleanup(func() {
+	defer func() {
 		log.SetOutput(prevOut)
 		log.SetFlags(prevFlags)
-	})
+	}()
 	fn()
-	return buf.String()
+	// The decision row can become visible before the asynchronous log write.
+	waitForCondition(t, func() bool { return strings.Contains(buf.snapshot(), marker) })
+	return buf.snapshot()
 }
