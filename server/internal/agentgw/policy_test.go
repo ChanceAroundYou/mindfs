@@ -33,7 +33,7 @@ func TestPolicyChatTwoTier(t *testing.T) {
 	}
 }
 
-func TestPolicyOperatorTTYAllowsAllLayers(t *testing.T) {
+func TestPolicyAuthenticatedOperatorAllowsAllLayers(t *testing.T) {
 	op := CallerIdentity{Role: RoleOperator, NodeName: "home"}
 	for _, action := range []ActionKind{
 		ActionRead, ActionSessionSend, ActionTaskCreate,
@@ -98,7 +98,7 @@ func TestPolicyWorkerFullyAllowed(t *testing.T) {
 
 // 用户裁定（2026-12-12）：headless / schedule / 未知角色的 L2-W 调度硬拒绝
 // （headless_l2w_denied）一并去掉，调度操作放行；L3 仍 fail-closed。
-func TestPolicyHeadlessSchedulingAllowedL3FailClosed(t *testing.T) {
+func TestPolicyUnverifiedSchedulingAllowedL3FailClosed(t *testing.T) {
 	for _, role := range []CallerRole{RoleLocalCLI, RoleSchedule, "", CallerRole("bogus")} {
 		caller := CallerIdentity{Role: role, NodeName: "home"}
 		if got := EvaluatePolicy(PolicyInput{Caller: caller, Action: ActionTaskCreate}); got.Decision != DecisionAllow {

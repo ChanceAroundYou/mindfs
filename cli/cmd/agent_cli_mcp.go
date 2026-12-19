@@ -99,7 +99,7 @@ func (m *mcpToolset) tools() []mcpserver.Tool {
 		},
 		{
 			Name:        "workflow_get",
-			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡，headless 被拒。",
+			Description: "查看单个 workflow 的图与版本信息。worker 本地草稿从 workflows.local.json 读取；发布只在 CLI：worker 直接放行，chat 的 global/覆盖发布走审批卡；普通 CLI 的 global/覆盖发布须验证主账户身份，与是否使用终端无关。",
 			InputSchema: mcpSchema([]string{"workflow_id"}, map[string]any{
 				"workflow_id": mcpString("workflow ID"),
 				"root_id":     mcpString("项目根路径，可选"),
