@@ -298,7 +298,36 @@ func (s *AppContext) CancelTaskSessionTurn(ctx context.Context, rootID, sessionK
 	})
 }
 
+type workflowSessionID struct{ root, key string }
+
+// Node executions and queued messages use the same session. Drop idle entries
+// on release; waiters must still compete for ownership after waking up.
+func (s *AppContext) acquireWorkflowSession(ctx context.Context, id workflowSessionID) (func(), error) {
+	done := make(chan struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		owner, loaded := s.workflowSessions.LoadOrStore(id, done)
+		if !loaded {
+			return func() { s.workflowSessions.Delete(id); close(done) }, nil
+		}
+		select {
+		case <-owner.(chan struct{}):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 func (s *AppContext) runWorkflowTurn(ctx context.Context, req workflowTurnRequest) (string, error) {
+	if key := strings.TrimSpace(req.SessionKey); key != "" {
+		release, err := s.acquireWorkflowSession(ctx, workflowSessionID{strings.TrimSpace(req.RootID), key})
+		if err != nil {
+			return "", err
+		}
+		defer release()
+	}
 	if s.workflowTurnOverride != nil {
 		return s.workflowTurnOverride(ctx, req)
 	}

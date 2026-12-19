@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"mindfs/server/internal/kanban"
 	"mindfs/server/internal/session"
@@ -76,5 +77,42 @@ func TestSendWorkflowCommentDeliveryReplayAndUnknown(t *testing.T) {
 	}
 	if got := countSessionUserRows(t, manager, created.Key); got != 2 {
 		t.Fatalf("user rows after unknown replay = %d, want 2", got)
+	}
+}
+
+func TestSharedWorkflowSessionWaitIsCancellable(t *testing.T) {
+	app := &AppContext{}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	app.workflowTurnOverride = func(ctx context.Context, req workflowTurnRequest) (string, error) {
+		if req.DeliveryID == "first" {
+			close(entered)
+			<-release
+		}
+		return req.DeliveryID, nil
+	}
+	req := workflowTurnRequest{RootID: "root", SessionKey: "shared", DeliveryID: "first"}
+	go func(first workflowTurnRequest) {
+		result, err := app.runWorkflowTurn(context.Background(), first)
+		if result != "first" {
+			err = errors.New("wrong result")
+		}
+		done <- err
+	}(req)
+	<-entered
+	req.DeliveryID = "second"
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := app.runWorkflowTurn(ctx, req)
+	close(release)
+	if e := <-done; e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("concurrent turn entered busy session: %v", err)
+	}
+	if got, e := app.runWorkflowTurn(context.Background(), req); e != nil || got != "second" {
+		t.Fatalf("after release: %q %v", got, e)
 	}
 }
