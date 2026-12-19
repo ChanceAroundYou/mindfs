@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -29,4 +30,65 @@ func (q *MessageQueueStore) DeliverNextNode(ctx context.Context, exec WorkflowNo
 		return false, err
 	}
 	return q.ConfirmConsumed(ctx, msg.ID, target)
+}
+
+// Recovery scans only committed node messages whose originating attempt finished.
+// The live sender and this scanner both re-read the queue under the node lock.
+func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
+	if rs.service == nil || rs.store == nil || rs.service.workflowCommentSender() == nil {
+		return nil
+	}
+	rows, err := rs.store.db.QueryContext(ctx, `SELECT DISTINCT q.task_id,q.runflow_id,c.node_run_id
+ FROM message_queue q JOIN tasks t ON t.id=q.task_id
+ JOIN continue_requests c ON c.task_id=q.task_id AND q.idempotency_key='node:'||c.comment_id AND c.session_key=q.target_session_key
+ JOIN workflow_node_runs n ON n.id=c.node_run_id AND n.run_id=q.runflow_id AND n.node_id=q.node_id
+ WHERE q.root_id=? AND q.target_kind=? AND c.status=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, rs.rootID, MessageTargetNode, ContinueRequestQueued, NodeRunSuccess, StatusPending, StatusRunning, StatusWaitingUser)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type item struct{ task, run, node string }
+	var pending []item
+	for rows.Next() {
+		var i item
+		if err := rows.Scan(&i.task, &i.run, &i.node); err != nil {
+			return err
+		}
+		pending = append(pending, i)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	store, err := rs.service.taskStore(rs.rootID)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, i := range pending {
+		run, found, err := rs.service.workflowRunForTask(ctx, store, i.task)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if !found || run.ID != i.run {
+			continue
+		}
+		attempts, err := store.ListWorkflowNodeRuns(ctx, i.run)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		for _, nr := range workflowLatestTopLevelNodeRuns(attempts) {
+			if nr.ID != i.node || nr.Status != NodeRunSuccess {
+				continue
+			}
+			if err := rs.service.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nr, nr.Status); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	return errors.Join(failures...)
 }

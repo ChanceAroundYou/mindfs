@@ -229,3 +229,80 @@ func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeQueueReopensAndRetries(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-send", "run-send", agentGraph("node-1"))
+	if err := store.UpdateTaskStatus(ctx, "task-send", StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-send-1",
+	}); err != nil || !ok {
+		t.Fatalf("claim node run: ok=%v err=%v", ok, err)
+	}
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{
+		ID: "act-send-1", TaskID: "task-send", Type: ActivityTypeSystemEvent,
+		Author: "router", Role: "system", Status: ActivityStatusCompleted,
+		Body: "先把测试跑完再提交",
+	})
+	if err != nil {
+		t.Fatalf("AppendTaskActivity: %v", err)
+	}
+
+	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+	req, err := store.DeliverActivityToNodeRun(ctx, "task-send", act.ID, nrID)
+	if err != nil {
+		t.Fatalf("DeliverActivityToNodeRun: %v", err)
+	}
+	if req.NodeRunID != nrID || req.SessionKey != "sess-send-1" {
+		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
+	}
+	// 留言正文必须进了队列 —— 否则「已送达」是假话。
+	var body, author string
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT message, author FROM continue_requests WHERE comment_id = ?`, act.ID).Scan(&body, &author); err != nil {
+		t.Fatalf("read continue_requests: %v", err)
+	}
+	if body != "先把测试跑完再提交" || author != "router" {
+		t.Fatalf("queued body/author = %q/%q", body, author)
+	}
+	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
+	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionKey != req.SessionKey || msgs[0].RunflowID != run.ID || msgs[0].Body != body {
+		t.Fatalf("pending=%+v err=%v", msgs, err)
+	}
+	nr, err := store.WorkflowNodeRunByID(ctx, nrID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nr.Status = NodeRunSuccess
+	if err := store.UpsertWorkflowNodeRun(ctx, nr); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	svc.stores[root.ID] = reopened
+	rs := &RouterService{service: svc, store: NewRouterStore(reopened.db), rootID: root.ID}
+	sender := &recordingCommentSender{err: context.DeadlineExceeded}
+	svc.SetWorkflowCommentSender(sender)
+	_ = rs.recoverQueuedMessages(ctx)
+	if len(sender.execs) != 1 {
+		t.Fatalf("restart sends=%d", len(sender.execs))
+	}
+	sender.err = nil
+	for i := 0; i < 2; i++ {
+		if err := rs.recoverQueuedMessages(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sender.execs) != 2 || sender.execs[0].DeliveryID != msgs[0].ID || sender.execs[1].DeliveryID != msgs[0].ID {
+		t.Fatalf("retry sends=%d", len(sender.execs))
+	}
+}

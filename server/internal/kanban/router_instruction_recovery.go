@@ -29,6 +29,10 @@ func (rs *RouterService) watchInstructions() {
 }
 
 func (rs *RouterService) recoverQueuedMessages(ctx context.Context) error {
+	return errors.Join(rs.recoverRouterMessages(ctx), rs.recoverNodeMessages(ctx))
+}
+
+func (rs *RouterService) recoverRouterMessages(ctx context.Context) error {
 	if rs.agent() == nil {
 		return nil
 	}

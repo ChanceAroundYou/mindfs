@@ -35,6 +35,7 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 	if store == nil || run == nil {
 		return nil
 	}
+	defer s.lockWorkflowRunSession("delivery:" + run.ID + ":" + nodeRun.NodeID)()
 	rows, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -161,6 +162,9 @@ func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, sto
 		sendErr := store.sendBoundComment(ctx, exec, r, sender)
 		release()
 		if sendErr != nil {
+			if _, err := store.MessageQueue().findByIdempotencyKey(ctx, run.TaskID, "node:"+r.CommentID); err == nil {
+				return sendErr
+			}
 			return deliveryFailure(ctx, store, run, nodeRun, toDeliver, i, sendErr, deliveryUncertain)
 		}
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestConsumed, r.NodeRunID, r.SessionKey); err != nil {
