@@ -10,13 +10,15 @@ import {
 // 看板任务卡与任务详情 header 「此刻真正可做的动作」只有一份定义
 // （taskCardActions.ts）。
 //
-// 2026-11-22 用户要求两处完全统一（样式、颜色、数量、种类、hover 文案），
-// 于是 `taskActionButtons` 成了**两处共读**的那一份：键序、文案、配色都从它和
-// TASK_ACTION_BUTTON_META 取。旧的 taskDetailActions.ts（详情另立一套口径）已删除。
-// 这里既钉纯函数本身，也钉「两处都读同一份」这条结构约束。
+// 2026-12 新 Task 状态模型：pending / running / success / cancelled。
+// pending 由 started_at 再拆成「未开始」（start+cancel）与「待处理」（complete+cancel）。
+// 归档只改变 UI 分组，不改变终态；归档卡先取消归档，再由用户显式重开。
+
+const startedAt = "2026-12-01T00:00:00Z";
 
 const task = (extra = {}) => ({
-  status: "waiting_user",
+  status: "pending",
+  started_at: startedAt,
   create_worktree: false,
   ...extra,
 });
@@ -28,31 +30,26 @@ const withWorktree = (extra = {}) => task({
 });
 
 test("未开始：开始 + 取消（还没有产出可交付，所以没有「完成」）", () => {
-  assert.deepEqual(taskCardActions(task({ status: "pending" })), ["start", "cancel"]);
+  assert.deepEqual(taskCardActions(task({ started_at: "" })), ["start", "cancel"]);
+  assert.deepEqual(taskCardActions(task({ started_at: undefined })), ["start", "cancel"]);
 });
 
 test("待处理：完成 + 取消", () => {
-  assert.deepEqual(taskCardActions(task({ status: "waiting_user" })), ["complete", "cancel"]);
-});
-
-test("暂停后：恢复 + 完成 + 取消", () => {
-  assert.deepEqual(taskCardActions(task({ status: "paused" })), ["resume", "complete", "cancel"]);
+  assert.deepEqual(taskCardActions(task()), ["complete", "cancel"]);
 });
 
 test("运行中：只有终止（它会真停会话与工作流，落回待处理）", () => {
-  // 暂停会让「活还在后台跑、界面却说停了」，完成/取消也不打断会话；2026-11-22
-  // 用户裁定运行中只留终止。
   assert.deepEqual(taskCardActions(task({ status: "running" })), ["terminate"]);
 });
 
 test("有活着的 worktree 时，未结束的任务先给「收尾」", () => {
-  assert.deepEqual(taskCardActions(withWorktree({ status: "waiting_user" })), ["finish-worktree", "complete", "cancel"]);
+  assert.deepEqual(taskCardActions(withWorktree()), ["finish-worktree", "complete", "cancel"]);
   // 运行中不摆收尾：树是这一轮正在写的工作区，唯一动作是终止。
   assert.deepEqual(taskCardActions(withWorktree({ status: "running" })), ["terminate"]);
 });
 
 test("终态：重新打开 + 归档；worktree 还在就再给收尾", () => {
-  for (const status of ["success", "fail", "cancelled"]) {
+  for (const status of ["success", "cancelled"]) {
     assert.deepEqual(taskCardActions(task({ status })), ["reopen", "archive-task"], status);
     assert.deepEqual(
       taskCardActions(withWorktree({ status })),
@@ -62,63 +59,89 @@ test("终态：重新打开 + 归档；worktree 还在就再给收尾", () => {
   }
 });
 
-test("只有 Workflow 失败任务提供顶部继续；legacy/direct 失败仍只能重开", () => {
-  assert.deepEqual(taskCardActions(task({ status: "fail" })), ["reopen", "archive-task"]);
-  assert.deepEqual(taskCardActions(task({ status: "fail", execution_engine: "workflow", workflow_retryable: true })), ["resume", "reopen", "archive-task"]);
-  assert.deepEqual(taskCardActions(task({ status: "waiting_user", execution_engine: "workflow", workflow_retryable: true })), ["resume", "complete", "cancel"]);
-});
-
-test("已归档：返回 + 取消归档（收尾收起）", () => {
-  // 2026-11-22 用户裁定「已归档以卡片为准，卡片补『返回』」：
-  // 归档卡要先能拿回活动列，所以返回与取消归档并列。
+test("Workflow 可重试任务在已启动且未归档时提供继续；归档后先取消归档", () => {
   assert.deepEqual(
-    taskCardActions(task({ status: "success", archived_at: "2026-11-20T00:00:00Z" })),
-    ["reopen", "unarchive-task"],
+    taskCardActions(task({ workflow_retryable: true, started_at: "" })),
+    ["start", "cancel"],
+    "未开始的 pending 还没有可恢复的执行",
   );
   assert.deepEqual(
-    taskCardActions(withWorktree({ status: "success", archived_at: "2026-11-20T00:00:00Z" })),
-    ["reopen", "unarchive-task"],
+    taskCardActions(task({ execution_engine: "workflow", workflow_retryable: true })),
+    ["resume", "complete", "cancel"],
+  );
+  assert.deepEqual(
+    taskCardActions(task({ status: "success", execution_engine: "workflow", workflow_retryable: true })),
+    ["resume", "reopen", "archive-task"],
+  );
+  assert.deepEqual(
+    taskCardActions(task({ status: "cancelled", workflow_retryable: true, archived_at: "2026-12-18T00:00:00Z" })),
+    ["unarchive-task"],
+    "归档卡不直接给继续/返回",
+  );
+});
+
+test("已归档：只给取消归档（删除由 taskActionButtons 追加）", () => {
+  assert.deepEqual(
+    taskCardActions(task({ status: "success", archived_at: "2026-12-18T00:00:00Z" })),
+    ["unarchive-task"],
+  );
+  assert.deepEqual(
+    taskCardActions(withWorktree({ status: "success", archived_at: "2026-12-18T00:00:00Z" })),
+    ["unarchive-task"],
     "归档语义是「这条已经翻篇」，不再摆收尾键",
   );
 });
 
 test("worktree 目录已删或从未建过：不给收尾", () => {
   assert.deepEqual(
-    taskCardActions(withWorktree({ status: "waiting_user", worktree_missing: true })),
+    taskCardActions(withWorktree({ worktree_missing: true })),
     ["complete", "cancel"],
     "nothing left to tear down",
   );
   assert.deepEqual(
-    taskCardActions(task({ status: "waiting_user", worktree_path: "/x" })),
+    taskCardActions(task({ worktree_path: "/x" })),
     ["complete", "cancel"],
     "create_worktree 才是「用不用 worktree」的开关",
   );
 });
 
+test("暂停不再作为任务动作出现", () => {
+  const samples = [
+    task(),
+    task({ started_at: "" }),
+    task({ status: "running" }),
+    task({ status: "success" }),
+    task({ status: "cancelled" }),
+    task({ status: "success", archived_at: "2026-12-18T00:00:00Z" }),
+  ];
+  for (const sample of samples) {
+    assert.ok(!taskCardActions(sample).includes("pause"), JSON.stringify(sample));
+  }
+});
+
 test("删除不进共享动作表，只由 taskActionButtons 给终态追加在最右", () => {
   const samples = [
     task(),
+    task({ started_at: "" }),
     task({ status: "running" }),
-    task({ status: "paused" }),
     withWorktree(),
     task({ status: "success" }),
     withWorktree({ status: "success" }),
-    task({ status: "cancelled", archived_at: "2026-11-20T00:00:00Z" }),
+    task({ status: "cancelled", archived_at: "2026-12-18T00:00:00Z" }),
   ];
   for (const sample of samples) {
     assert.ok(!taskCardActions(sample).includes("delete-task"), JSON.stringify(sample));
   }
-  // 非终态没有删除入口；三种终态形状都在末尾补一个删除。
   assert.deepEqual(taskActionButtons(task({ status: "running" })), ["terminate"]);
-  assert.deepEqual(taskActionButtons(task({ status: "pending" })), ["start", "cancel"]);
+  assert.deepEqual(taskActionButtons(task({ started_at: "" })), ["start", "cancel"]);
   assert.deepEqual(taskActionButtons(task({ status: "success" })), ["reopen", "archive-task", "delete-task"]);
   assert.deepEqual(
     taskActionButtons(withWorktree({ status: "success" })),
     ["finish-worktree", "reopen", "archive-task", "delete-task"],
   );
   assert.deepEqual(
-    taskActionButtons(task({ status: "success", archived_at: "2026-11-20T00:00:00Z" })),
-    ["reopen", "unarchive-task", "delete-task"],
+    taskActionButtons(task({ status: "success", archived_at: "2026-12-18T00:00:00Z" })),
+    ["unarchive-task", "delete-task"],
   );
 });
 

@@ -87,11 +87,13 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 		Status:           "waiting_user",
 		MainSessionKey:   "1791109592-9f9b6b12c4f1",
 		ResultSummary:    "登录页已经改好了",
+		StartedAt:        "2026-10-01T12:00:00Z",
+		LastError:        "上一轮执行被中断",
 		// workflow 续跑按钮读这个字段；true 才能区分「漏了键」和「带了假值」。
 		WorkflowRetryable: true,
 		CreatedAt:         time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 		UpdatedAt:         time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), CreateWorktree: true,
-		CompletedAt: "2026-10-03T00:00:00Z",
+		CompletedAt:   "2026-10-03T00:00:00Z",
 		ArchivedAt:    "2026-11-18T00:00:00Z",
 		WorktreeBuilt: true,
 		WorktreePath:  "/tmp/worktree/task_parity",
@@ -128,6 +130,12 @@ func TestOverviewProjectionCoversEveryFieldTheSharedCardReads(t *testing.T) {
 	// 键在还不够：workflow 续跑按钮只在值为 true 时出现。
 	if got["workflow_retryable"] != true {
 		t.Fatalf("workflow_retryable 丢了值（续跑按钮不给）：%v", got["workflow_retryable"])
+	}
+	if got["started_at"] != task.StartedAt {
+		t.Fatalf("started_at 丢了值（pending 分列会失效）：%v", got["started_at"])
+	}
+	if got["last_error"] != task.LastError {
+		t.Fatalf("last_error 丢了值（错误原因会消失）：%v", got["last_error"])
 	}
 
 	// ⑤ 反向：投影里 task 层的键，卡片一个都不许多读 —— 多一个就是体积。

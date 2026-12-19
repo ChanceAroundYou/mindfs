@@ -88,7 +88,8 @@ export function useTaskDetailPanel({
   if (!task || !detail) return null;
 
   const terminal = isTerminalKanbanTask(task);
-  const paused = task.status === "paused";
+  // 暂停状态已合并回 pending；旧 pause/resume 动作表里只保留 workflow 重试用途。
+  const paused = false;
   const numberLabel = task.task_number ? `#${task.task_number}` : "";
 
   const apply = (next: TaskDetail) => onMoved?.(next);

@@ -3,13 +3,17 @@ import { test } from "vitest";
 import fs from "./source-map-fs.mjs";
 import path from "node:path";
 import { taskActionButtons, taskCardActions } from "../src/components/task/taskCardActions.ts";
+import {
+  isTaskAwaitingAttention,
+  isTaskStarted,
+  isTerminalKanbanTask,
+} from "../src/app/appTask.ts";
 
 // 看板/工作台任务卡上操作键的**给法**（2026-11 会话模型）。
 //
 //   正在跑       → 只给「终止」（真停会话与工作流，落回待处理）
-//   暂停         → 给「继续」
-//   未开始       → 给「开始」+「取消」（还没有产出可交付）
-//   待处理        → 给「完成」+「取消」
+//   未开始       → 给「开始」+「取消」（pending 且 started_at 为空）
+//   待处理       → 给「完成」+「取消」（pending 且 started_at 非空）
 //   终态          → 完成/暂停/继续都不给；worktree 还在就只给「收尾」
 //
 // 判据一律跑 `taskCardActions` 这个**真实**纯函数，不是抄一份：抄一份的话，
@@ -67,20 +71,40 @@ const gatesOf = (task) => {
   };
 };
 
-const plainTask = (extra = {}) => ({ status: "waiting_user", create_worktree: false, ...extra });
+const plainTask = (extra = {}) => ({
+  status: "pending",
+  started_at: "2026-12-01T00:00:00Z",
+  create_worktree: false,
+  ...extra,
+});
 const worktreeTask = (extra = {}) => plainTask({
   create_worktree: true,
   worktree_path: "/x/.worktree/t1",
   ...extra,
 });
 
-test("终态判定覆盖完成 / 失败 / 取消", () => {
-  for (const status of ["success", "fail", "cancelled"]) {
+test("pending 按 started_at 分成未开始与待处理；只有已启动的 pending 需要关注", () => {
+  const unstarted = plainTask({ started_at: "" });
+  const started = plainTask();
+  assert.equal(isTaskStarted(unstarted), false);
+  assert.equal(isTaskStarted(started), true);
+  assert.equal(isTaskAwaitingAttention(unstarted), false);
+  assert.equal(isTaskAwaitingAttention(started), true);
+  assert.equal(isTaskAwaitingAttention(plainTask({ status: "running" })), false);
+  assert.equal(isTaskAwaitingAttention(plainTask({ status: "cancelled" })), false);
+  assert.equal(isTaskAwaitingAttention(plainTask({ started_at: "   " })), false, "blank timestamp is not started");
+  // 没有 started_at 的旧数据不会误进待处理列。
+  assert.equal(isTaskStarted({ status: "pending", started_at: undefined }), false);
+});
+
+test("终态判定只覆盖完成 / 取消；旧失败已迁入取消", () => {
+  for (const status of ["success", "cancelled"]) {
     assert.equal(isTerminalKanbanTask(plainTask({ status })), true, status);
   }
-  for (const status of ["pending", "running", "paused", "waiting_user"]) {
+  for (const status of ["pending", "running"]) {
     assert.equal(isTerminalKanbanTask(plainTask({ status })), false, status);
   }
+  assert.equal(isTerminalKanbanTask(plainTask({ status: "fail" })), false, "fail 不再是 Task 状态");
 });
 
 test("正在跑只给终止，不给暂停 / 完成", () => {
@@ -91,32 +115,41 @@ test("正在跑只给终止，不给暂停 / 完成", () => {
   assert.equal(gates.canResume, false);
 });
 
-test("未开始给开始 + 取消，不给完成", () => {
-  const gates = gatesOf(plainTask({ status: "pending" }));
-  assert.equal(gates.canStart, true);
-  assert.equal(gates.canComplete, false, "还没有任何产出可交付");
-  assert.equal(gates.canTerminate, false, "没在跑，没有可终止的东西");
-  const actions = taskCardActions(plainTask({ status: "pending" }));
-  assert.deepEqual(actions, ["start", "cancel"]);
+test("未开始给开始 + 取消，不给完成；待处理给完成 + 取消", () => {
+  const unstarted = gatesOf(plainTask({ started_at: "" }));
+  assert.equal(unstarted.canStart, true);
+  assert.equal(unstarted.canComplete, false, "还没有任何产出可交付");
+  assert.equal(unstarted.canTerminate, false, "没在跑，没有可终止的东西");
+  assert.deepEqual(taskCardActions(plainTask({ started_at: "" })), ["start", "cancel"]);
+
+  const started = gatesOf(plainTask());
+  assert.equal(started.canStart, false);
+  assert.equal(started.canComplete, true);
+  assert.deepEqual(taskCardActions(plainTask()), ["complete", "cancel"]);
 });
 
-test("暂停给继续，恢复之后又回到完成", () => {
-  const paused = gatesOf(plainTask({ status: "paused" }));
-  assert.equal(paused.canResume, true);
-  assert.equal(paused.canPause, false);
-  const waiting = gatesOf(plainTask({ status: "waiting_user" }));
-  assert.equal(waiting.canComplete, true);
-  assert.equal(waiting.canResume, false, "nothing to resume once the task is back to waiting");
+test("暂停已合并回 pending；可重试 Workflow 只在已启动时给继续", () => {
+  const pending = gatesOf(plainTask());
+  assert.equal(pending.canPause, false);
+  assert.equal(pending.canResume, false);
+  const retryable = gatesOf(plainTask({ workflow_retryable: true }));
+  assert.equal(retryable.canResume, true);
+  assert.equal(retryable.canPause, false);
+  assert.equal(gatesOf(plainTask({ started_at: "", workflow_retryable: true })).canResume, false);
 });
 
-test("终态不再给完成 / 暂停 / 继续，改给返回与归档", () => {
-  for (const status of ["success", "fail", "cancelled"]) {
+test("终态不再给完成 / 暂停 / 继续，改给返回与归档；归档只给取消归档", () => {
+  for (const status of ["success", "cancelled"]) {
     const gates = gatesOf(plainTask({ status }));
     assert.equal(gates.canComplete, false, status);
     assert.equal(gates.canPause, false, status);
     assert.equal(gates.canResume, false, status);
     assert.equal(gates.canReopen, true, status);
     assert.ok(taskCardActions(plainTask({ status })).includes("archive-task"), status);
+
+    const archived = gatesOf(plainTask({ status, archived_at: "2026-12-18T00:00:00Z" }));
+    assert.equal(archived.canReopen, false, `${status}: archived card must unarchive first`);
+    assert.deepEqual(taskCardActions(plainTask({ status, archived_at: "2026-12-18T00:00:00Z" })), ["unarchive-task"]);
   }
 });
 
@@ -124,7 +157,7 @@ test("终态不再给完成 / 暂停 / 继续，改给返回与归档", () => {
 // **终态也给**：任务跑完但 worktree 还留着没收，那正是收尾唯一有意义的场景；
 // 服务端会把它复活成 running 再起收尾回合。
 test("a terminal task with a live worktree keeps the finish key", () => {
-  for (const status of ["success", "fail", "cancelled"]) {
+  for (const status of ["success", "cancelled"]) {
     assert.equal(gatesOf(worktreeTask({ status })).canFinishWorktree, true, `${status}: worktree still holds unmerged work`);
   }
 });
@@ -140,7 +173,7 @@ test("the badge state follows the directory, not the status", () => {
   assert.equal(badgeOf(worktreeTask()), "enabled");
   assert.equal(badgeOf(worktreeTask({ worktree_path: "" })), "none");
   assert.equal(badgeOf(worktreeTask({ worktree_path: "", worktree_built: true })), "finished");
-  for (const status of ["success", "fail", "cancelled", "running", "waiting_user"]) {
+  for (const status of ["success", "cancelled", "running", "pending"]) {
     assert.equal(badgeOf(worktreeTask({ worktree_missing: true, status })), "finished", `${status} + 目录不在 = 已收尾`);
   }
   assert.equal(badgeOf(plainTask({ worktree_path: "/x" })), "none", "create_worktree 关着就不该因为 path 有值而显示有树");

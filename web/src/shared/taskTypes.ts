@@ -1,13 +1,33 @@
 // 状态词表里没有 queued：该状态已退役（task_store 的 migrate() 无条件把 queued 归入 pending，
 // 见 G-Y 看板重做）。留着它只会让「排队/调度位」这套已删模型在前端有复活路径。
-export type TaskStatus =
-  | "pending"
-  | "running"
-  | "waiting_user"
-  | "paused"
-  | "success"
-  | "fail"
-  | "cancelled";
+// 最终 Task 状态只有四个：pending / running / success / cancelled。
+// 旧 waiting_user、paused 合并回 pending，旧 fail 一次性迁为 cancelled。
+// 看板用 started_at 把 pending 再分成「未开始」与「待处理」两个展示列。
+export type TaskStatus = "pending" | "running" | "success" | "cancelled";
+
+export type PendingAskSource = "node" | "router" | "workflow_gate" | "action_gate" | "session";
+
+export type PendingAskPayload = {
+  id: string;
+  task_id?: string;
+  runflow_id?: string;
+  node_id?: string;
+  source: PendingAskSource;
+  kind?: string;
+  session_key?: string;
+  tool_call_id?: string;
+  questions?: Array<{
+    id?: string;
+    question?: string;
+    header?: string;
+    options?: Array<{ label?: string; description?: string }>;
+  }>;
+  action_target?: Record<string, unknown>;
+  action_payload?: Record<string, unknown>;
+  action_precondition?: Record<string, unknown>;
+  created_at?: string;
+  updated_at?: string;
+};
 
 export type KanbanTask = {
   id: string;
@@ -20,7 +40,22 @@ export type KanbanTask = {
   worktree_branch_mode?: "new" | "existing";
   worktree_branch?: string;
   status: TaskStatus;
-  execution_engine?: "legacy" | "workflow" | string;
+  /** pending 是否已经启动：空 = 未开始，非空 = 待处理（即使暂时没有执行中的节点/请求）。 */
+  started_at?: string;
+  /** 待处理原因（后端派生或落库），仅用于卡片/详情解释当前状态。 */
+  pending_reason?: string;
+  /** 最近一次失败原因；任务状态仍是 cancelled 时也能看见真实错误。 */
+  last_error?: string;
+  /** 当前 Router 会话（后端新契约，旧数据可能为空）。 */
+  router_session_key?: string;
+  /** 当前/Router 关联的 Runflow id（后端新契约，旧数据可能为空）。 */
+  runflow_id?: string;
+  /**
+   * 统一待办列表（后端新契约）：Node/Router/WorkflowGate/ActionGate/Session 的未解决问题。
+   * 旧数据可能没有该字段，因此只做可选消费，不伪造。
+   */
+  pending_asks?: PendingAskPayload[];
+  execution_engine?: "legacy" | "workflow" | "conversation" | string;
   workflow_run_id?: string;
   workflow_retryable?: boolean;
   main_session_key?: string;

@@ -38,10 +38,13 @@ type overviewTaskProjection struct {
 	MainSessionKey   string `json:"main_session_key,omitempty"`
 	// ResultSummary 是共享卡片上的「这一轮结果」。没有它，工作台卡片只能显示
 	// 任务名，任务列表和对话开头看不出区别。
-	ResultSummary string    `json:"result_summary,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
-	CompletedAt   string    `json:"completed_at,omitempty"`
+	ResultSummary string `json:"result_summary,omitempty"`
+	// StartedAt / LastError 驱动看板 pending 的未开始/待处理拆分与错误说明。
+	StartedAt   string    `json:"started_at,omitempty"`
+	LastError   string    `json:"last_error,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	CompletedAt string    `json:"completed_at,omitempty"`
 	// ArchivedAt 共享卡片读它来决定给「归档」还是「取消归档」键（#86）。
 	// 工作台当前在 SQL 层就把归档任务滤掉了，所以这个键事实上恒为空；留着是因为
 	// 卡片读什么、投影带什么必须一一对应（见 http_tasks_overview_card_parity_test.go），
@@ -107,6 +110,8 @@ func projectOverviewTask(task kanban.Task) overviewTaskProjection {
 		Status:            task.Status,
 		MainSessionKey:    task.MainSessionKey,
 		ResultSummary:     task.ResultSummary,
+		StartedAt:         task.StartedAt,
+		LastError:         task.LastError,
 		WorkflowRetryable: task.WorkflowRetryable,
 		CreatedAt:         task.CreatedAt,
 		UpdatedAt:         task.UpdatedAt,

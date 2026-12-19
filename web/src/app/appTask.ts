@@ -41,7 +41,17 @@ export function findTaskProjectRoot(
 }
 
 export function isTerminalKanbanTask(task: KanbanTask): boolean {
-  return task.status === "success" || task.status === "fail" || task.status === "cancelled";
+  return task.status === "success" || task.status === "cancelled";
+}
+
+/** pending 是否已经启动过：看板据此区分「未开始」与「待处理」。 */
+export function isTaskStarted(task: KanbanTask): boolean {
+  return typeof task.started_at === "string" && task.started_at.trim().length > 0;
+}
+
+/** 待处理 = 已启动但仍处于 pending（等 Router/节点/用户处理）。 */
+export function isTaskAwaitingAttention(task: KanbanTask): boolean {
+  return task.status === "pending" && isTaskStarted(task);
 }
 
 export function parseTaskSessionErrorMessage(error?: string): string {
@@ -73,7 +83,6 @@ export function taskStatusLabel(status: string, t: (key: MessageKey, params?: Me
     pending: "task.status.pending",
     running: "task.status.running",
     waiting_user: "task.status.waitingUser",
-    paused: "task.status.paused",
     success: "task.status.success",
     fail: "task.status.fail",
     cancelled: "task.status.cancelled",
@@ -96,7 +105,6 @@ export function taskStatusColor(status: string): string {
     pending: "var(--text-secondary)",
     running: "var(--accent-color)",
     waiting_user: "var(--status-warn)",
-    paused: "var(--text-secondary)",
     success: "var(--status-ok)",
     approved: "var(--status-ok)",
     fail: "var(--status-bad)",

@@ -39,6 +39,7 @@ test("run group shows workflow identity and the node-level execution graph", () 
   const html = renderGroup({
     run: {
       id: "run-1",
+      status: "running",
       task_id: "task-1",
       version: "mesh:v2",
       revision: 1,
@@ -88,6 +89,7 @@ test("the execution graph caps its height and scrolls internally", () => {
   const html = renderGroup({
     run: {
       id: "run-scroll",
+        status: "running",
       task_id: "task-1",
       graph: diamondGraph,
       node_states: { a: "success" },
@@ -112,6 +114,7 @@ test("a completed task with an interrupted round is not reported as a failure", 
     {
       run: {
         id: "run-142",
+        status: "unknown",
         task_id: "task-142",
         version: "workflow-new-feature:v4",
         revision: 4,
@@ -174,6 +177,7 @@ test("workflow identity falls back to the version id when the backend does not s
   const html = renderGroup({
     run: {
       id: "run-version-only",
+        status: "success",
       task_id: "task-1",
       version: "workflow-mesh:v3",
       revision: 1,
@@ -201,6 +205,7 @@ test("legacy run without graph falls back to the timeline and says so", () => {
   const html = renderGroup({
     run: {
       id: "run-legacy",
+        status: "success",
       task_id: "task-1",
       revision: 1,
       graph: { nodes: [], edges: [] },
@@ -223,6 +228,7 @@ test("run group is expanded by default", () => {
   const html = renderGroup({
     run: {
       id: "run-default",
+        status: "running",
       task_id: "task-1",
       graph: diamondGraph,
       node_states: { a: "success" },
@@ -244,6 +250,7 @@ test("collapsed run group keeps the header and hides its content", () => {
     {
       run: {
         id: "run-collapsed",
+        status: "running",
         task_id: "task-1",
         workflow_name: "并行审查",
         graph: diamondGraph,
@@ -274,6 +281,7 @@ test("collapsed rows show only identity and outcome", () => {
     {
       run: {
         id: "run-tight",
+        status: "success",
         task_id: "task-1",
         version: "workflow-new-feature:v1",
         workflow_name: "新功能开发",
@@ -330,6 +338,7 @@ test("expanded rounds show the exact duration and drop the repeated agent kind",
   const html = renderGroup({
     run: {
       id: "run-compact",
+        status: "success",
       task_id: "task-1",
       graph: {
         nodes: [

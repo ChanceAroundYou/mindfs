@@ -72,7 +72,7 @@ func seedTaskDBFromTemplate(dst, tpl string) error {
 
 // scheduler_admitted 已退役（本模型无调度器），不再读也不再写；
 // 列保留在表里不做破坏性迁移，恒为默认值。
-const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at"
+const taskSelectColumns = "id, task_number, root_id, task_template_id, task_template_name, template_snapshot_json, create_worktree, worktree_branch_mode, worktree_branch, current_stage_index, status, main_session_key, result_summary, worktree_root_id, worktree_path, worktree_built, aux_ask_user_waiting, aux_has_plan, aux_has_todos, aux_has_task, aux_session_error, labels_json, created_at, updated_at, completed_at, name, task_stages_json, task_type, archived_at, started_at, last_error"
 
 func NewTaskStore(root fs.RootInfo) (*TaskStore, error) {
 	path, err := taskDBPath(root)
@@ -306,6 +306,14 @@ func (s *TaskStore) migrateSchema() error {
 	// 会被标成已转换、永远不进迁移。
 	if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT 'stage'`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
 		return err
+	}
+	for _, ddl := range []string{
+		`ALTER TABLE tasks ADD COLUMN started_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := s.db.Exec(ddl); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+			return err
+		}
 	}
 	// result_summary：最近一轮结算后的可读结果（2026-11-17 加）。看板卡片靠它
 	// 显示「任务做到了什么」；存量留空，卡片自然不渲染结果块。

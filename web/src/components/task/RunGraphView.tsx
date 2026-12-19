@@ -2,19 +2,14 @@ import React, { useMemo, useState } from "react";
 import { useI18n } from "../../i18n/index";
 import type { MessageKey } from "../../i18n";
 import type { NodeRunPayload, WorkflowRunPayload } from "../../shared/taskComments";
-import { SessionTypeIcon } from "../common/SessionTypeIcon";
-import { RunNodeRunRow } from "./RunNodeRunRow";
 import {
   buildRunGraphLayout,
-  latestNodeRun,
   nodeRunStatus,
-  nodeSessionKeys,
-  nodesSharingSession,
-  nodeShowsNotRunYet,
   RUN_NODE_HEIGHT,
   RUN_NODE_WIDTH,
 } from "./runGraphModel";
 import { nodeRunStatusColor, nodeRunStatusLabel } from "./runTimelineModel";
+import { NodeDetail } from "./NodeDetail";
 
 // 运行图：只到节点级。
 //
@@ -33,17 +28,14 @@ export type RunGraphViewProps = {
   onOpenSession?: (sessionKey: string) => void;
   onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
   decidingNodeRunId?: string;
+  /** 内置单节点流程：不画流程图层级，直接把唯一节点的详情平铺出来。 */
+  flatSingleNode?: boolean;
 };
 
 const NODE_KIND_KEYS: Record<string, MessageKey> = {
   agent: "task.runTimeline.nodeKind.agent",
   human_gate: "task.runTimeline.nodeKind.humanGate",
   notify: "task.runTimeline.nodeKind.notify",
-};
-
-const NODE_STATUS_HINT_KEYS: Record<string, MessageKey> = {
-  unknown: "task.runView.hint.unknown",
-  cancelled: "task.runView.hint.cancelled",
 };
 
 export function RunGraphView({
@@ -55,6 +47,7 @@ export function RunGraphView({
   onOpenSession,
   onDecideGate,
   decidingNodeRunId,
+  flatSingleNode = false,
 }: RunGraphViewProps) {
   const { t } = useI18n();
   const layout = useMemo(() => buildRunGraphLayout(graph), [graph]);
@@ -64,9 +57,31 @@ export function RunGraphView({
     return <div style={hintStyle}>{t("task.runView.graphUnavailable")}</div>;
   }
 
-  const selectedNode = layout.nodes.find((node) => node.id === selected) ?? null;
   const nodeLabel = (nodeID: string) =>
     nodeNames[nodeID] || layout.nodes.find((node) => node.id === nodeID)?.name || nodeID;
+
+  // 普通执行的单节点流程是内部实现；直接展示节点详情，不画单节点图/层级。
+  const flatNode = flatSingleNode && layout.nodes.length === 1 ? layout.nodes[0] : null;
+  if (flatNode) {
+    return (
+      <div data-testid="run-graph" data-flat="true" style={containerStyle}>
+        <NodeDetail
+          node={flatNode}
+          nodeLabel={nodeLabel}
+          status={nodeRunStatus(flatNode.id, nodeStates, nodeRuns)}
+          nodeRuns={nodeRuns}
+          nodeIDs={[flatNode.id]}
+          isGate={nodeKinds[flatNode.id] === "human_gate"}
+          onOpenSession={onOpenSession}
+          onDecideGate={onDecideGate}
+          decidingNodeRunId={decidingNodeRunId}
+          hideTitle
+        />
+      </div>
+    );
+  }
+
+  const selectedNode = layout.nodes.find((node) => node.id === selected) ?? null;
 
   return (
     <div data-testid="run-graph" style={containerStyle}>
@@ -169,98 +184,6 @@ export function RunGraphView({
   );
 }
 
-type NodeDetailProps = {
-  node: { id: string; name?: string };
-  nodeLabel: (nodeID: string) => string;
-  status: string;
-  nodeRuns: NodeRunPayload[];
-  nodeIDs: string[];
-  isGate: boolean;
-  onOpenSession?: (sessionKey: string) => void;
-  onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
-  decidingNodeRunId?: string;
-};
-
-function NodeDetail({
-  node,
-  nodeLabel,
-  status,
-  nodeRuns,
-  nodeIDs,
-  isGate,
-  onOpenSession,
-  onDecideGate,
-  decidingNodeRunId,
-}: NodeDetailProps) {
-  const { t } = useI18n();
-  const statusColor = nodeRunStatusColor(status);
-  const statusHintKey = NODE_STATUS_HINT_KEYS[status];
-  const runs = nodeRuns.filter((row) => row.node_id === node.id);
-  const gateRuns = isGate ? runs.filter((row) => row.status === "waiting_user") : [];
-  const sessions = nodeSessionKeys(nodeRuns, node.id);
-  const latest = latestNodeRun(nodeRuns, node.id);
-  const name = node.name || nodeLabel(node.id);
-
-  return (
-    <div data-testid="run-graph-detail" style={detailStyle}>
-      <div style={detailHeaderStyle}>
-        <span style={detailTitleStyle}>{name}</span>
-        <span style={{ ...statusLabelStyle, color: statusColor }}>{nodeRunStatusLabel(status, t)}</span>
-      </div>
-
-      {nodeShowsNotRunYet(status, runs.length) ? <div style={hintStyle}>{t("task.runView.nodePending")}</div> : null}
-      {statusHintKey ? <div style={hintStyle}>{t(statusHintKey)}</div> : null}
-
-      {gateRuns.map((row) => (
-        <RunNodeRunRow
-          key={row.id}
-          nodeRun={row}
-          displayName={name}
-          isGate
-          deciding={decidingNodeRunId === row.id}
-          onOpenSession={onOpenSession}
-          onDecideGate={onDecideGate}
-        />
-      ))}
-
-      {gateRuns.length === 0 && runs.length > 0 ? (
-        sessions.length > 0 ? (
-          <div style={sessionListStyle}>
-            {sessions.map((sessionKey) => {
-              const shared = nodesSharingSession(nodeRuns, nodeIDs, sessionKey).filter((id) => id !== node.id);
-              return (
-                <div key={sessionKey} style={sessionRowStyle}>
-                  <button
-                    type="button"
-                    data-testid={`run-graph-session-${sessionKey}`}
-                    onClick={() => onOpenSession?.(sessionKey)}
-                    disabled={!onOpenSession}
-                    style={sessionButtonStyle}
-                  >
-                    <SessionTypeIcon type="task" agent={latest?.agent || ""} />
-                    <span>{t("task.runView.openSession")}</span>
-                  </button>
-                  {shared.length > 0 ? (
-                    <span style={hintStyle}>
-                      {t("task.runView.sharedSession", { nodes: shared.map(nodeLabel).join("、") })}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div style={hintStyle}>{t("task.runView.noSession")}</div>
-        )
-      ) : null}
-
-      {latest?.error?.trim() ? (
-        <div role="alert" style={errorStyle}>{latest.error}</div>
-      ) : null}
-    </div>
-  );
-}
-
 const containerStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -324,70 +247,6 @@ const metaStyle: React.CSSProperties = {
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-};
-
-const detailStyle: React.CSSProperties = {
-  border: "1px solid var(--border-color)",
-  borderRadius: 8,
-  padding: "5px 10px",
-  display: "flex",
-  flexDirection: "column",
-  gap: 3,
-};
-
-const detailHeaderStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6,
-  minWidth: 0,
-};
-
-const detailTitleStyle: React.CSSProperties = {
-  fontSize: 11,
-  fontWeight: 700,
-  color: "var(--text-color)",
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-};
-
-const statusLabelStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 700,
-  flexShrink: 0,
-};
-
-const sessionListStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 3,
-};
-
-const sessionRowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6,
-  flexWrap: "wrap",
-};
-
-const sessionButtonStyle: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 4,
-  border: "1px solid var(--border-color)",
-  borderRadius: 999,
-  background: "transparent",
-  color: "var(--text-color)",
-  padding: "1px 8px",
-  fontSize: 10,
-  cursor: "pointer",
-};
-
-const errorStyle: React.CSSProperties = {
-  fontSize: 10,
-  color: "var(--status-bad)",
-  whiteSpace: "pre-wrap",
 };
 
 const hintStyle: React.CSSProperties = {

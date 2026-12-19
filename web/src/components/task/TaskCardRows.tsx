@@ -98,8 +98,9 @@ export function TaskCardRows({
   const nodeColor = getNodeColor(String(task.root_id || "")) || "";
   const sessionPending = sessionKeys.some((key) => !!sessionByKey[key]?.pending);
   const auxFlags = task.aux_flags || {};
-  const sessionError = parseTaskSessionErrorMessage(auxFlags.session_error);
-  const sessionErrorDetails = parseTaskSessionErrorDetails(auxFlags.session_error);
+  const sessionErrorRaw = auxFlags.session_error || task.last_error;
+  const sessionError = parseTaskSessionErrorMessage(sessionErrorRaw);
+  const sessionErrorDetails = parseTaskSessionErrorDetails(sessionErrorRaw);
   // 统一待办/提醒入口：所有来源先归一到稳定活动/目标 ID，再按固定优先级去重。
   // 语义仍在服务端；这里只决定「画几个入口、按什么顺序」，不按标题/正文合并。
   // 打开即已读：过滤掉这张卡看过的稳定 todo 入口；换新 id 的提示仍会亮起。
@@ -264,7 +265,7 @@ export function TaskCardRows({
               <span style={{ flex: "0 0 auto", opacity: 0.55 }}>·</span>
               <span style={{ flex: "0 0 auto", color: taskStatusColor(task.status || ""), fontWeight: 800 }}>{statusText}</span>
             </span>
-            {task.status === "fail" && sessionError ? (
+            {task.status === "cancelled" && sessionError ? (
               <button
                 type="button"
                 title={t("task.viewError")}

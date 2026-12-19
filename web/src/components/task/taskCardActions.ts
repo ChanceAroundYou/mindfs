@@ -1,4 +1,4 @@
-import { isTerminalKanbanTask } from "../../app/appTask";
+import { isTaskStarted, isTerminalKanbanTask } from "../../app/appTask";
 import type { MessageKey } from "../../i18n";
 import type { KanbanTask } from "../../shared/taskTypes";
 import type { TaskCardAction } from "./taskBoardTypes";
@@ -49,14 +49,13 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
   const terminal = isTerminalKanbanTask(task);
   const actions: TaskCardActionKey[] = [];
   if (!terminal) {
-    // 运行中只有一个动作：终止。暂停在这里会变成「活还在后台跑、界面却说停了」，
-    // 完成 / 取消也不打断会话；终止是唯一既叫停又保留现场的动作。
+    // 运行中只有一个动作：终止。终止会停掉执行并回到待处理（保留现场）。
     if (task.status === "running") return ["terminate"];
     if (canFinishWorktree(task)) actions.push("finish-worktree");
-    if (task.status === "paused" || task.workflow_retryable === true) actions.push("resume");
-    if (task.status === "pending") {
-      // 未开始还没有任何产出可交付，所以不给「完成」，给「开始」：发出排队留言，
-      // 任务随之进入运行中。
+    // Workflow 失败后可重试时先给显式恢复入口；普通 pending 按是否启动过区分。
+    if (task.workflow_retryable === true && isTaskStarted(task)) actions.push("resume");
+    if (!isTaskStarted(task)) {
+      // 未开始没有任何产出可交付，只能开始或取消。
       actions.push("start");
     } else {
       actions.push("complete");
@@ -64,11 +63,9 @@ export function taskCardActions(task: KanbanTask): TaskCardActionKey[] {
     actions.push("cancel");
     return actions;
   }
-  // 归档：能拿回活动列（返回 / 取消归档），要么真删掉。finish 收起来。
-  if (task.archived_at) return ["reopen", "unarchive-task"];
-  // 继续（Workflow 失败可重试）排在收尾之前：先决定是否再跑一轮，再决定是否收工。
-  // task-card-status / task-card-parity 守卫钉住 finish-worktree? → reopen → archive-task
-  // 的相邻顺序，所以 resume 只能插在 finish-worktree 前面，不能插在中间。
+  // 归档只改变 UI 收纳标记，不恢复执行、也不改变终态；要恢复执行先取消归档，
+  // 再由用户显式 reopen。因此归档卡不直接给 reopen。
+  if (task.archived_at) return ["unarchive-task"];
   if (task.workflow_retryable === true) actions.push("resume");
   if (canFinishWorktree(task)) actions.push("finish-worktree");
   actions.push("reopen", "archive-task");

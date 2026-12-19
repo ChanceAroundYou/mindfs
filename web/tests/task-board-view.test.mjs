@@ -56,11 +56,11 @@ assert.doesNotMatch(
   "the template-less createTask path must be gone",
 );
 
-// 项目看板四块布局（未开始/执行中/待处理/已结束）—— 末列是「已结束」，失败并入取消。
-// 这段曾被别的改动悄悄拆回 done+failed 两列，加断言钉住。
+// 项目看板四块布局（未开始/待处理/运行中/已结束）—— 末列是「已结束」，
+// 内部按 success / cancelled / archived 分组。pending 由 started_at 拆成未开始与待处理。
 assert.match(
   kanbanColumns,
-  /const kanbanColumns: KanbanColumn\[\] = \[[\s\S]*?t\("task\.column\.pending"\)[\s\S]*?t\("task\.column\.running"\)[\s\S]*?t\("task\.column\.waitingUser"\)[\s\S]*?t\("task\.column\.ended"\)/,
+  /const kanbanColumns: KanbanColumn\[\] = \[[\s\S]*?t\("task\.column\.pending"\)[\s\S]*?t\("task\.column\.waitingUser"\)[\s\S]*?t\("task\.column\.running"\)[\s\S]*?t\("task\.column\.ended"\)/,
   "the board should have exactly four blocks, ending with 已结束",
 );
 assert.doesNotMatch(
@@ -70,8 +70,8 @@ assert.doesNotMatch(
 );
 assert.match(
   kanbanColumns,
-  /t\("task\.column\.ended"\)[\s\S]*?key: "success"[\s\S]*?key: "cancelled"[\s\S]*?task\.status === "fail" \|\| task\.status === "cancelled"/,
-  "已结束 must group 完成 and 取消, with 失败 folded into 取消",
+  /t\("task\.column\.ended"\)[\s\S]*?key: "success"[\s\S]*?task\.status === "success"[\s\S]*?key: "cancelled"[\s\S]*?task\.status === "cancelled"[\s\S]*?key: "archived"[\s\S]*?!!task\.archived_at/,
+  "已结束 must group success / cancelled / archived without overlapping",
 );
 // 每块高度必须封顶，不能是 minmax(0,1fr)：父容器高度 auto、无上限时 1fr 退化成
 // 「视口的一半」，移动端四块两行直接撑到两个屏 —— 那正是 minmax(0,1fr) 那版的 bug。
@@ -235,14 +235,15 @@ assert.match(
   "the plugin-rendered file preview must use the shared header so mobile users can open either sidebar",
 );
 
-// 四块的文案是定死的：未开始 / 执行中 / 待处理 / 已结束，已结束内分 完成 / 取消
+// 四块的文案是定死的：未开始 / 待处理 / 运行中 / 已结束，已结束内分 完成 / 取消 / 归档
 for (const [key, label] of [
   ["task.column.pending", "未开始"],
-  ["task.column.running", "执行中"],
   ["task.column.waitingUser", "待处理"],
+  ["task.column.running", "运行中"],
   ["task.column.ended", "已结束"],
   ["task.group.completed", "完成"],
   ["task.group.cancelled", "取消"],
+  ["task.group.archived", "归档"],
 ]) {
   assert.ok(
     zh.includes(`"${key}": "${label}"`),
@@ -412,8 +413,8 @@ assert.match(
 //    没有任何状态指示）。走 TaskCardRows 现有 showStatus 路径，与工作台卡同一渲染。
 assert.match(
   board,
-  /const showTaskStatus = column\.name === t\("task\.column\.ended"\)\s*\|\|\s*column\.name === t\("task\.column\.waitingUser"\);/,
-  "「待处理」列必须显示状态文字，与「已结束」列同一判据",
+  /const showTaskStatus = column\.index === 1 \|\| column\.index === 3;/,
+  "「待处理」与「已结束」列必须显示状态文字",
 );
 
 // 2) 列框已移除：border/圆角/浅灰底/overflow 四件必须成组消失。

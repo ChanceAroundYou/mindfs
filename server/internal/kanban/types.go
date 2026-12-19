@@ -59,6 +59,11 @@ type Task struct {
 	// 是原因）。看板卡片用它回答「这个任务最后做到了什么」；没有它，卡片只剩
 	// 第一条用户留言，任务列表看起来和对话开头毫无区别。
 	ResultSummary string `json:"result_summary,omitempty"`
+	// StartedAt 是任务第一次进入执行的时间；空值表示任务仍停在「未开始」。
+	// 与 Status=pending 一起区分看板的未开始 / 待处理两列（Plan 15.1）。
+	StartedAt string `json:"started_at,omitempty"`
+	// LastError 是任务最近一次失败或取消原因，供卡片解释终态/待处理状态。
+	LastError string `json:"last_error,omitempty"`
 	// RouterAlert 是任务卡角标（W3-4）：Router 还没处理完的巡检/恢复事件。
 	// 派生值，不落库 —— 由事件账本状态现算（见 task_router_alert.go），
 	// 处理完自然消失。

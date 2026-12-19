@@ -284,8 +284,8 @@ export function TaskBoardView({
                   const inputNeedsToggle = firstInput.length > 120 || firstInput.split(/\r?\n/).length > 3;
                     // 「已结束」与「待处理」列显示状态文字 —— 同一张卡在列之间信息量一致，
                     // 都走 TaskCardRows 的 showStatus（位置在名字后、worktree 前）。
-                    const showTaskStatus = column.name === t("task.column.ended")
-                      || column.name === t("task.column.waitingUser");
+                    // 待处理（pending + 已启动）与已结束列显示状态；未开始/运行中列名已经表达状态。
+                    const showTaskStatus = column.index === 1 || column.index === 3;
                     const taskSelected = selectedKanbanTaskId === task.id;
                     return (
                       <article
@@ -304,7 +304,7 @@ export function TaskBoardView({
                         }}
                         onMove={(cardTask, action) => { void handleMoveKanbanTask(cardTask, action); }}
                         showStatus={showTaskStatus}
-                        hideSessionError={showTaskStatus && task.status === "fail"}
+                        hideSessionError={showTaskStatus && task.status === "cancelled"}
                       >
                         <div
                           style={{

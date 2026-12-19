@@ -6,6 +6,7 @@ import { RunTimeline } from "./RunTimeline";
 import { formatNodeRunDuration, nodeRunStatusColor } from "./runTimelineModel";
 import {
   buildRunGraphLayout,
+  isBuiltinWorkflowRun,
   runDoneCount,
   runDurationMs,
   runVersionLabel,
@@ -56,7 +57,9 @@ export function RunGroupView({
 }: RunGroupViewProps) {
   const { t } = useI18n();
   const { run, nodeRuns, nodeNames, nodeKinds } = group;
-  const status = run.status;
+  // 后端新契约始终投影 status；旧形状缺字段时按 unknown 处理，不能静默当成已完成。
+  const status = run.status || "unknown";
+  const builtin = isBuiltinWorkflowRun(run);
   const statusColor = nodeRunStatusColor(status);
   const statusKey = ROUND_STATUS_LABELS[status];
   const statusLabel = statusKey ? t(statusKey) : status;
@@ -71,24 +74,36 @@ export function RunGroupView({
   const parallelism = useMemo(() => buildRunGraphLayout(run.graph).maxParallel, [run.graph]);
   const metaParts: string[] = [];
   if (expanded) {
-    if (total > 0) metaParts.push(t("task.runView.summary", { done, total }));
-    if (parallelism > 1) metaParts.push(t("task.runView.parallel", { n: parallelism }));
+    // 内置单节点流程的「1/1 节点完成」与并行宽度都是实现细节，只留真实耗时。
+    if (!builtin && total > 0) metaParts.push(t("task.runView.summary", { done, total }));
+    if (!builtin && parallelism > 1) metaParts.push(t("task.runView.parallel", { n: parallelism }));
     if (durationMs !== null) metaParts.push(formatNodeRunDuration(durationMs, t));
   }
   const metaText = metaParts.join(" · ");
   const hasGraph = (run.graph?.nodes?.length ?? 0) > 0;
   const taskDone = taskStatus === "success" || taskStatus === "approved";
   const roundUnfinished =
-    status === "fail" || status === "cancelled" || status === "pending";
+    status === "fail"
+    || status === "cancelled"
+    || status === "pending"
+    || status === "unknown";
 
   return (
-    <div data-testid={`run-group-${run.id}`} style={containerStyle}>
+    <div
+      data-testid={`run-group-${run.id}`}
+      data-builtin={builtin ? "true" : undefined}
+      style={containerStyle}
+    >
       <button
         type="button"
         data-testid={`run-group-toggle-${run.id}`}
         aria-expanded={expanded}
-        aria-label={t(expanded ? "task.runView.collapseWorkflow" : "task.runView.expandWorkflow")}
-        title={t(expanded ? "task.runView.collapseWorkflow" : "task.runView.expandWorkflow")}
+        aria-label={t(expanded
+          ? (builtin ? "task.runView.collapseRun" : "task.runView.collapseWorkflow")
+          : (builtin ? "task.runView.expandRun" : "task.runView.expandWorkflow"))}
+        title={t(expanded
+          ? (builtin ? "task.runView.collapseRun" : "task.runView.collapseWorkflow")
+          : (builtin ? "task.runView.expandRun" : "task.runView.expandWorkflow"))}
         onClick={onToggleExpanded}
         style={{ ...headerStyle, ...headerButtonStyle }}
       >
@@ -99,10 +114,14 @@ export function RunGroupView({
           <ChevronDownSmallIcon />
         </span>
         <span style={{ ...dotStyle, background: statusColor }} aria-hidden />
-        <span data-testid="run-workflow-name" style={titleStyle}>
-          {workflowName(run.workflow_name, workflowID, source, t)}
-        </span>
-        {version ? <span style={chipStyle}>{version}</span> : null}
+        {builtin ? null : (
+          <>
+            <span data-testid="run-workflow-name" style={titleStyle}>
+              {workflowName(run.workflow_name, workflowID, source, t)}
+            </span>
+            {version ? <span style={chipStyle}>{version}</span> : null}
+          </>
+        )}
         <span data-testid="run-workflow-status" style={{ ...statusStyle, color: statusColor }}>
           {statusLabel}
         </span>
@@ -128,6 +147,7 @@ export function RunGroupView({
               onOpenSession={onOpenSession}
               onDecideGate={onDecideGate}
               decidingNodeRunId={decidingNodeRunId}
+              flatSingleNode={builtin}
             />
           ) : (
             <RunTimeline

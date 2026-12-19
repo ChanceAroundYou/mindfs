@@ -61,10 +61,9 @@ export function WorkspaceTaskRow({
         onOpenSession={onOpenSession}
         onMove={(_cardTask, action) => onMove(item, action)}
         showStatus
-        // 工作台恒显示状态文字（看板只有「已结束」列才显示），所以失败任务的
-        // 红色错误图标会被画两次 —— 一次在状态文字里，一次在 aux 徽章里。
-        // 与 TaskBoardView 同一口径：状态文字已经表达了「失败了」。
-        hideSessionError={task.status === "fail"}
+        // 工作台恒显示状态文字（看板只有待处理/已结束列才显示）。取消任务的
+        // 错误仍要能看到：取消不再等同于「失败了」，原因图标不能被状态文字遮掉。
+        hideSessionError={false}
       />
     </article>
   );

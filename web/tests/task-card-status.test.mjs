@@ -80,8 +80,8 @@ assert.match(
 );
 assert.match(
   cardActionsSource,
-  /if \(task\.status === "pending"\) \{[\s\S]*?actions\.push\("start"\);[\s\S]*?\} else \{[\s\S]*?actions\.push\("complete"\);[\s\S]*?\}[\s\S]*?actions\.push\("cancel"\);/,
-  "未开始给「开始」、待处理给「完成」，两者都有「取消」",
+  /if \(!isTaskStarted\(task\)\) \{[\s\S]*?actions\.push\("start"\);[\s\S]*?\} else \{[\s\S]*?actions\.push\("complete"\);[\s\S]*?\}[\s\S]*?actions\.push\("cancel"\);/,
+  "未开始给「开始」、已启动的待处理给「完成」，两者都有「取消」",
 );
 assert.match(
   cardActionsSource,
@@ -186,7 +186,6 @@ for (const [status, color] of [
   ["waiting_user", "var(--status-warn)"],
   ["running", "var(--accent-color)"],
   ["pending", "var(--text-secondary)"],
-  ["paused", "var(--text-secondary)"],
   ["cancelled", "var(--text-secondary)"],
 ]) {
   assert.match(
@@ -195,6 +194,8 @@ for (const [status, color] of [
     `${status} must map to ${color}`,
   );
 }
+// paused 已合并回 pending；旧任务状态映射不得复活。
+assert.doesNotMatch(appTask, /\bpaused:/, "paused must stay removed from task status mappings");
 
 // queued 已退役：migrate() 无条件把存量归入 pending（Go 侧由
 // TestMigrateFoldsQueuedIntoPending 钉住），所以前端不该再认得它。

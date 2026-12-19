@@ -39,18 +39,18 @@ assert.match(
 );
 
 // ── 2. 错误图标只能出现一次 ──────────────────────────────────────────────────
-// 工作台恒显示状态文字（看板只有「已结束」列才显示），所以失败任务的红色错误图标
+// 工作台恒显示状态文字（看板只有「待处理/已结束」列才显示），旧失败任务的红色错误图标
 // 会被画两次：一次在状态文字里，一次在 aux 徽章里。hideSessionError 就是那把开关，
 // 两侧必须传同一个值。
 assert.match(
   board,
-  /hideSessionError=\{showTaskStatus && task\.status === "fail"\}/,
+  /hideSessionError=\{showTaskStatus && task\.status === "cancelled"\}/,
   "the board suppresses the aux error icon when the status text already shows failure",
 );
 assert.match(
   taskRow,
-  /hideSessionError=\{task\.status === "fail"\}/,
-  "the workspace row must suppress it too — it always renders the status text",
+  /hideSessionError=\{false\}/,
+  "the workspace row keeps the aux error icon visible for cancelled tasks too",
 );
 
 // ── 3. 收尾键的判据只有一处 ──────────────────────────────────────────────────

@@ -199,6 +199,32 @@ export function nodeSessionKeys(nodeRuns: NodeRunPayload[], nodeID: string): str
   return keys;
 }
 
+/**
+ * 节点详情的会话分区：当前会话只出现一次，其余有效会话归历史。
+ * 当前会话取最近一次执行绑定的会话；旧执行/重试换过的会话都进历史。
+ */
+export function nodeSessionSplit(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+): { current: string | null; history: string[] } {
+  const keys = nodeSessionKeys(nodeRuns, nodeID);
+  return { current: keys[0] ?? null, history: keys.slice(1) };
+}
+
+/** 取某个会话下最近的一次节点执行（给历史会话回填 agent 等真实执行事实）。 */
+export function latestNodeRunForSession(
+  nodeRuns: NodeRunPayload[],
+  nodeID: string,
+  sessionKey: string,
+): NodeRunPayload | null {
+  let latest: NodeRunPayload | null = null;
+  for (const row of nodeRuns) {
+    if (row.node_id !== nodeID || (row.session_key ?? "").trim() !== sessionKey) continue;
+    latest = latest ? laterNodeRun(latest, row) : row;
+  }
+  return latest;
+}
+
 // 同一个会话被这一轮里的哪些节点共用（按传入节点顺序）。用来在节点详情里
 // 说明「这个会话不只属于当前节点」，避免把会话误当成节点私有。
 export function nodesSharingSession(
@@ -260,6 +286,19 @@ export function runDoneCount(
     status === "success" || status === "approved" || status === "skipped",
   ).length;
   return { done, total: statuses.length };
+}
+
+// 内置单节点 Workflow 是普通执行的实现细节：名称、版本号、单节点图层级与每轮
+// 新副本都不该进入用户界面。id 与版本前缀都由后端常量钉死，不从名字猜。
+export const BUILTIN_WORKFLOW_ID = "wf-builtin-single-agent";
+
+export function isBuiltinWorkflowRun(
+  run: Pick<WorkflowRunPayload, "workflow_id" | "version">,
+): boolean {
+  const id = (run.workflow_id ?? "").trim();
+  if (id === BUILTIN_WORKFLOW_ID) return true;
+  const version = (run.version ?? "").trim();
+  return version === BUILTIN_WORKFLOW_ID || version.startsWith(`${BUILTIN_WORKFLOW_ID}:`);
 }
 
 // 版本标签只保留人能读的部分："wf2:v1" → "v1"。临时生成的运行没有版本号，
