@@ -262,15 +262,29 @@ func TestPatchWorkflowRunForRouterReplaySatisfiedIsSuccess(t *testing.T) {
 	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "第一次"); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
+	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 首次补丁也唤醒调度，调度可能独立推进版本。仅比较两次调度稳定后的快照。
+	if before.Revision <= run.Revision || !WorkflowPatchSatisfied(before.Graph, patch) {
+		t.Fatalf("first patch not persisted: revision=%d", before.Revision)
+	}
 	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, 1, patch, "重放"); err != nil {
 		t.Fatalf("replay: %v", err)
+	}
+	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatal(err)
 	}
 	fresh, err := store.WorkflowRunByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if fresh.Revision != 2 {
-		t.Fatalf("revision=%d want 2 (replay must not write again)", fresh.Revision)
+	if fresh.Revision != before.Revision || !WorkflowPatchSatisfied(fresh.Graph, patch) {
+		t.Fatalf("replay changed run: revision %d -> %d", before.Revision, fresh.Revision)
 	}
 }
 
