@@ -13,7 +13,7 @@ func TestCoordinatorTickReclaimsStaleClaims(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "lease-tick", UserActivityID: "uact-lease"})
+	ev := f.addEvent(t, RouterEvent{Kind: RouterEventRunSettled, TurnID: "lease-tick", UserActivityID: f.addUserActivity(t, "uact-lease")})
 	if _, err := f.events.ClaimEvent(ctx, ev.ID, "worker-stuck"); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
@@ -24,15 +24,8 @@ func TestCoordinatorTickReclaimsStaleClaims(t *testing.T) {
 
 	f.router.coordinateTick()
 
-	got, err := f.events.eventStatus(ctx, ev.ID)
-	if err != nil {
-		t.Fatalf("eventStatus: %v", err)
-	}
-	// 收回之后同一拍就会被消费掉（fixture 的 agent 会正常汇报），所以终态或
-	// pending 都算「不再是卡死的 claimed」；唯一不能接受的是仍停在 claimed。
-	if got == RouterEventClaimed {
-		t.Fatalf("事件仍停在 claimed —— 租约没有接进循环")
-	}
+	// 回收后任务 lane 会异步重新领取；只有实际消费完成才能证明旧租约已解除。
+	f.waitEvent(t, ev.ID, RouterEventDone)
 }
 
 // 反例：租约内的事件不许被这一拍抢走（否则会把正常回合的事件重复投递）。

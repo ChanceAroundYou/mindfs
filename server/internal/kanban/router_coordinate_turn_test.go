@@ -152,16 +152,8 @@ func TestCoordinatorCrashReplayCompletesWithoutModelCall(t *testing.T) {
 	if router == nil {
 		t.Fatal("coordinate root must build a router runtime")
 	}
-	// 手动驱动消费：先让 30s 循环退场，避免它抢走待消费的事件。
-	router.Close()
-	waitForCondition(t, func() bool { return !router.coordinateLoopActive() })
+	// 启动首拍已异步投递恢复的事件，不与任务 lane 竞争读取瞬时 pending。
 	t.Cleanup(router.Close)
-	if got := eventByIDIn(t, f, event.ID).Status; got != RouterEventPending {
-		t.Fatalf("recovered event status = %q, want pending", got)
-	}
-	if _, err := router.ConsumeRouterEvents(ctx, time.Now().UTC()); err != nil {
-		t.Fatalf("ConsumeRouterEvents: %v", err)
-	}
 	done := waitEventIn(t, f, event.ID, RouterEventDone)
 	if done.LastError != "replayed" {
 		t.Fatalf("replay reason = %q, want replayed", done.LastError)
