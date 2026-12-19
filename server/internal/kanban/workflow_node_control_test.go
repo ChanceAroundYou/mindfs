@@ -306,3 +306,28 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 		t.Fatalf("retry sends=%d", len(sender.execs))
 	}
 }
+
+func TestNodeQueueRebindOnlyOriginalSession(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-switch", "run-switch", agentGraph("worker"))
+	nr := startWorkflowAgentNode(t, store, run.ID, "worker", "old")
+	act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "bound", TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: "continue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, act.ID, ContinueRequestNeedsUser, nr.ID, "old"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key  string
+		want int64
+	}{{"new", 0}, {"old", 1}} {
+		n, err := store.RebindNeedsUserComments(ctx, run.TaskID, run.ID, nr.NodeID, "next", tc.key)
+		if err != nil || n != tc.want {
+			t.Fatalf("session %s rebound %d want %d err=%v", tc.key, n, tc.want, err)
+		}
+	}
+}

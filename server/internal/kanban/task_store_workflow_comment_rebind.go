@@ -27,7 +27,12 @@ func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, 
 SELECT request_id FROM continue_requests
 WHERE task_id = ? AND status = ? AND node_run_id IN (
   SELECT id FROM workflow_node_runs WHERE run_id = ? AND node_id = ?
-)`, taskID, ContinueRequestNeedsUser, runID, nodeID)
+) AND NOT EXISTS (
+  SELECT 1 FROM message_queue q
+  WHERE q.task_id=continue_requests.task_id AND q.target_kind=?
+    AND q.idempotency_key='node:'||continue_requests.comment_id
+    AND (q.runflow_id<>? OR q.node_id<>? OR q.target_session_key<>?)
+)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey)
 	if err != nil {
 		return 0, err
 	}
