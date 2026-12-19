@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -111,7 +113,22 @@ func (h *HTTPHandler) handleApprovalDecide(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if approve {
+		lifecycle := h.pendingAskApprovalLifecycle()
+		claimToken := ""
+		if lifecycle != nil {
+			claimed, claimErr := lifecycle.ClaimTaskApprovalExecution(
+				r.Context(), id, userID, "approval_decide", "")
+			if claimErr != nil {
+				respondPendingAskApprovalError(w, claimErr)
+				return
+			}
+			claimToken = claimed.ExecutionClaimToken
+		}
 		executed, execErr := h.Approvals.ExecuteApproved(r.Context(), userID, id)
+		if lifecycle != nil && claimToken != "" {
+			h.syncPendingAskApprovalExecutionResult(
+				context.WithoutCancel(r.Context()), lifecycle, id, claimToken, executed, execErr)
+		}
 		h.notifyApprovalSettled(executed)
 		if errors.Is(execErr, agentgw.ErrApprovalExecutionUnknown) {
 			respondApprovalError(w, execErr)
@@ -215,7 +232,8 @@ func (h *HTTPHandler) pendingAskApprovalLifecycle() *kanban.PendingAskApprovalLi
 }
 
 // syncPendingAskApprovalDecision 在 legacy 决定与执行之前同步审批决定到 pending_asks。
-// 只有 legacy 行存在且仍为 pending 时同步；历史行没有 pending ask 时保持原行为。
+// legacy 仍 pending 时 pending ask 必须存在且状态合法；缺失/已领取/未知一律 fail-closed，
+// 不允许绕过统一待办直接落到 legacy 执行。
 func (h *HTTPHandler) syncPendingAskApprovalDecision(ctx context.Context, userID, id string, approve bool, note string) error {
 	lifecycle := h.pendingAskApprovalLifecycle()
 	if lifecycle == nil {
@@ -224,6 +242,27 @@ func (h *HTTPHandler) syncPendingAskApprovalDecision(ctx context.Context, userID
 	current, err := h.Approvals.Get(ctx, userID, id)
 	if err != nil || current.Status != agentgw.ApprovalPending {
 		return nil
+	}
+	ask, err := lifecycle.GetTaskApproval(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ask.UserID != "" && ask.UserID != userID {
+		return kanban.ErrPendingAskUnauthorized
+	}
+	switch ask.Status {
+	case kanban.PendingAskStatusPending:
+	case kanban.PendingAskStatusApproved:
+		if approve {
+			return nil
+		}
+		return kanban.ErrPendingAskNotOpen
+	case kanban.PendingAskStatusExecuting:
+		return kanban.ErrPendingAskAlreadyClaimed
+	case kanban.PendingAskStatusExecutionUnknown:
+		return kanban.ErrPendingAskExecutionUnknown
+	default:
+		return kanban.ErrPendingAskNotOpen
 	}
 	decision := kanban.PendingAskDecisionReject
 	if approve {
@@ -235,9 +274,6 @@ func (h *HTTPHandler) syncPendingAskApprovalDecision(ctx context.Context, userID
 		ActorUserID: userID,
 		Note:        note,
 	})
-	if errors.Is(err, kanban.ErrPendingAskNotFound) {
-		return nil
-	}
 	return err
 }
 
@@ -251,15 +287,102 @@ func (h *HTTPHandler) syncPendingAskApprovalCancel(ctx context.Context, userID, 
 	if err != nil || current.Status != agentgw.ApprovalPending {
 		return nil
 	}
-	_, err = lifecycle.CancelTaskApprovalForUser(ctx, id, userID, "approval_cancelled")
-	if errors.Is(err, kanban.ErrPendingAskNotFound) {
-		return nil
+	ask, err := lifecycle.GetTaskApproval(ctx, id)
+	if err != nil {
+		return err
 	}
+	if ask.UserID != "" && ask.UserID != userID {
+		return kanban.ErrPendingAskUnauthorized
+	}
+	_, err = lifecycle.CancelTaskApprovalForUser(ctx, id, userID, "approval_cancelled")
 	return err
+}
+
+// syncPendingAskApprovalExecutionResult 把 legacy 执行结果回填到 pending ask。
+// 调用方使用无取消 context，避免客户端断连导致 pending 状态写回丢失。
+func (h *HTTPHandler) syncPendingAskApprovalExecutionResult(
+	ctx context.Context,
+	lifecycle *kanban.PendingAskApprovalLifecycle,
+	id, claimToken string,
+	executed agentgw.Approval,
+	execErr error,
+) {
+	if errors.Is(execErr, agentgw.ErrApprovalExecutionUnknown) {
+		reason := executed.ExecutionError
+		if reason == "" {
+			reason = "approval_execution_unknown"
+		}
+		if _, err := lifecycle.MarkTaskApprovalExecutionUnknown(ctx, id, kanban.PendingAskExecutionUnknownInput{
+			ClaimToken: claimToken,
+			Reason:     reason,
+		}); err != nil {
+			log.Printf("[approvals] pending_ask_unknown_sync.error id=%s err=%v", id, err)
+		}
+		return
+	}
+	switch executed.Status {
+	case agentgw.ApprovalExecuted:
+		if _, err := lifecycle.CompleteTaskApprovalExecution(ctx, id, kanban.PendingAskExecutionCompletion{
+			ClaimToken: claimToken,
+			Succeeded:  true,
+			Result:     pendingApprovalResult(executed),
+		}); err != nil {
+			log.Printf("[approvals] pending_ask_complete_sync.error id=%s err=%v", id, err)
+		}
+	case agentgw.ApprovalFailed:
+		message := executed.ExecutionError
+		if message == "" {
+			message = "approval execution failed"
+		}
+		if _, err := lifecycle.CompleteTaskApprovalExecution(ctx, id, kanban.PendingAskExecutionCompletion{
+			ClaimToken: claimToken,
+			Succeeded:  false,
+			Result:     pendingApprovalResult(executed),
+			Error:      message,
+		}); err != nil {
+			log.Printf("[approvals] pending_ask_failure_sync.error id=%s err=%v", id, err)
+		}
+	case agentgw.ApprovalPending, agentgw.ApprovalApproved, agentgw.ApprovalExecuting:
+		if execErr == nil {
+			return
+		}
+		if _, err := lifecycle.MarkTaskApprovalExecutionUnknown(ctx, id, kanban.PendingAskExecutionUnknownInput{
+			ClaimToken: claimToken,
+			Reason:     execErr.Error(),
+		}); err != nil {
+			log.Printf("[approvals] pending_ask_unknown_sync.error id=%s err=%v", id, err)
+		}
+	default:
+		if execErr != nil {
+			if _, err := lifecycle.MarkTaskApprovalExecutionUnknown(ctx, id, kanban.PendingAskExecutionUnknownInput{
+				ClaimToken: claimToken,
+				Reason:     execErr.Error(),
+			}); err != nil {
+				log.Printf("[approvals] pending_ask_unknown_sync.error id=%s err=%v", id, err)
+			}
+		}
+	}
+}
+
+func pendingApprovalResult(approval agentgw.Approval) map[string]any {
+	result := map[string]any{
+		"ok":               approval.Status == agentgw.ApprovalExecuted,
+		"approval_status":  string(approval.Status),
+		"execution_status": approval.ExecutionStatus,
+	}
+	if approval.ExecutionError != "" {
+		result["error"] = approval.ExecutionError
+	}
+	if approval.ExecutedAt != nil && !approval.ExecutedAt.IsZero() {
+		result["executed_at"] = approval.ExecutedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return result
 }
 
 func respondPendingAskApprovalError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, kanban.ErrPendingAskNotFound):
+		respondApprovalCode(w, http.StatusConflict, "approval_pending_ask_missing")
 	case errors.Is(err, kanban.ErrPendingAskUnauthorized):
 		respondApprovalCode(w, http.StatusForbidden, "approval_forbidden")
 	case errors.Is(err, kanban.ErrPendingAskExpired):

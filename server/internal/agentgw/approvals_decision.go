@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -11,6 +12,26 @@ import (
 func (s *ApprovalStore) byDecisionID(ctx context.Context, decisionID string) (Approval, error) {
 	return scanApproval(s.db.QueryRowContext(ctx,
 		`SELECT `+approvalColumns+` FROM action_approvals WHERE decision_id = ?`, decisionID))
+}
+
+// GetByDecisionID 返回绑定到 decision_id 的既有审批，用于双写前判断本次
+// Create 是否会新建行，避免镜像失败时误删重放请求对应的原审批。
+func (s *ApprovalStore) GetByDecisionID(ctx context.Context, decisionID string) (Approval, error) {
+	if s == nil || s.db == nil {
+		return Approval{}, ErrApprovalStoreNotReady
+	}
+	decisionID = strings.TrimSpace(decisionID)
+	if decisionID == "" {
+		return Approval{}, ErrApprovalNotFound
+	}
+	a, err := s.byDecisionID(ctx, decisionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Approval{}, ErrApprovalNotFound
+	}
+	if err != nil {
+		return Approval{}, err
+	}
+	return a, nil
 }
 
 func migrateApprovalDecisionID(db *sql.DB) error {

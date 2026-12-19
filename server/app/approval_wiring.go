@@ -39,11 +39,17 @@ func wireApprovalLedger(services *api.AppContext, handler *api.HTTPHandler) {
 	} else if n > 0 {
 		log.Printf("[approvals] recover_interrupted account=%s count=%d result=unknown", services.RuntimeUserID(), n)
 	}
+	var pending *kanban.PendingAskApprovalLifecycle
+	if services.Kanban != nil {
+		pending = kanban.NewPendingAskApprovalLifecycle(services.Kanban, services.RuntimeUserID)
+		if err := recoverPendingAskApprovalExecutions(context.Background(), store, pending); err != nil {
+			log.Printf("[approvals] recover_pending_asks.error account=%s err=%v", services.RuntimeUserID(), err)
+		}
+	}
 	handler.Approvals = store
 	services.Approvals = store
-	adapter := approvalCreatorAdapter{store: store}
-	if services.Kanban != nil {
-		adapter.pending = kanban.NewPendingAskApprovalLifecycle(services.Kanban, services.RuntimeUserID)
+	adapter := approvalCreatorAdapter{store: store, pending: pending}
+	if pending != nil {
 		services.Kanban.SetApprovalCreator(adapter)
 	}
 	handler.ApprovalCreator = adapter
@@ -57,6 +63,16 @@ type approvalCreatorAdapter struct {
 }
 
 func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanban.TaskApprovalRequest) (string, error) {
+	existedBefore := false
+	if decisionID := strings.TrimSpace(in.DecisionID); decisionID != "" && a.pending != nil {
+		_, lookupErr := a.store.GetByDecisionID(ctx, decisionID)
+		switch {
+		case lookupErr == nil:
+			existedBefore = true
+		case !errors.Is(lookupErr, agentgw.ErrApprovalNotFound):
+			return "", lookupErr
+		}
+	}
 	created, err := a.store.Create(ctx, agentgw.ApprovalRequest{
 		UserID:        in.UserID,
 		OriginNode:    in.OriginNode,
@@ -99,6 +115,13 @@ func (a approvalCreatorAdapter) CreateTaskApproval(ctx context.Context, in kanba
 			Precondition:  created.Precondition,
 			DecisionID:    created.DecisionID,
 		}, created.ID, expiresAt); err != nil {
+			if !existedBefore {
+				cleanupCtx := context.WithoutCancel(ctx)
+				if delErr := a.store.DeletePendingApproval(cleanupCtx, created.UserID, created.ID); delErr != nil &&
+					!errors.Is(delErr, agentgw.ErrApprovalNotFound) {
+					log.Printf("[approvals] mirror_rollback.error id=%s err=%v", created.ID, delErr)
+				}
+			}
 			if errors.Is(err, kanban.ErrPendingAskDecisionConflict) {
 				return "", agentgw.ErrApprovalDecisionConflict
 			}

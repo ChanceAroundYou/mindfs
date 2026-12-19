@@ -93,6 +93,50 @@ func (s *ApprovalStore) ExecuteApproved(ctx context.Context, userID, id string) 
 
 var errApprovalNotClaimed = errors.New("approval not claimed")
 
+const approvalExecutionInterruptedMessage = "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+
+func approvalExecutionUnknownMessage(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return approvalExecutionInterruptedMessage
+	}
+	return approvalExecutionInterruptedMessage + " (" + reason + ")"
+}
+
+// ApprovalExecutionInterrupted 判断该审批是否因执行中断落为结果未知的 failed；
+// 这类记录只能人工核查，不得自动重放。
+func ApprovalExecutionInterrupted(a Approval) bool {
+	return a.Status == ApprovalFailed && strings.Contains(a.ExecutionError, "外部结果未知")
+}
+
+// MarkExecutionUnknown 把仍可进入执行的 pending/approved/executing 审批
+// 收口为 failed+结果未知。用于 pending ask 已标记 execution_unknown、或恢复时
+// 确认执行权已被领取的场景；已 executed/其他终态保持不变，重复调用幂等。
+func (s *ApprovalStore) MarkExecutionUnknown(ctx context.Context, userID, id, reason string) (Approval, error) {
+	if s == nil || s.db == nil {
+		return Approval{}, ErrApprovalStoreNotReady
+	}
+	a, err := s.load(ctx, userID, id)
+	if err != nil {
+		return Approval{}, err
+	}
+	if a.Status != ApprovalPending && a.Status != ApprovalApproved && a.Status != ApprovalExecuting {
+		return a, nil
+	}
+	now := s.clock()
+	msg := approvalExecutionUnknownMessage(reason)
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ?
+		 WHERE id = ? AND user_id = ? AND status IN (?, ?, ?)`,
+		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now),
+		a.ID, userID, string(ApprovalPending), string(ApprovalApproved), string(ApprovalExecuting))
+	if err != nil {
+		return Approval{}, err
+	}
+	s.publish(a.ID)
+	return s.load(ctx, userID, id)
+}
+
 // RecoverInterruptedExecutions closes rows left in executing by a previous
 // process. Reaching executing means the durable claim happened before an
 // external side effect; whether that side effect completed is unknown, so the
@@ -102,7 +146,7 @@ func (s *ApprovalStore) RecoverInterruptedExecutions(ctx context.Context) (int64
 		return 0, ErrApprovalStoreNotReady
 	}
 	now := s.clock()
-	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	msg := approvalExecutionInterruptedMessage
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE status = ?`,
 		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), string(ApprovalExecuting))
@@ -133,7 +177,7 @@ func (s *ApprovalStore) claimExecution(ctx context.Context, id string, now time.
 // 无法从本地证实，落 failed 并写明未知，避免再次执行同一动作。
 func (s *ApprovalStore) failInterruptedExecution(ctx context.Context, userID, id string, a Approval) (Approval, error) {
 	now := s.clock()
-	msg := "执行被进程中断，外部结果未知；需人工核对，不会自动重试"
+	msg := approvalExecutionInterruptedMessage
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE action_approvals SET status = ?, execution_error = ?, executed_at = ?, updated_at = ? WHERE id = ? AND status = ?`,
 		string(ApprovalFailed), msg, fmtTime(now), fmtTime(now), id, string(ApprovalExecuting))

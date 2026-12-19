@@ -151,7 +151,7 @@ func TestApprovalDecideRejectsUnauthorizedPendingAskOwner(t *testing.T) {
 	}
 }
 
-func TestApprovalDecideWithoutPendingAskFallsBackToLegacy(t *testing.T) {
+func TestApprovalDecideWithoutPendingAskFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	h, store, _, _, _ := setupPendingAskApprovalHTTP(t)
 	created, err := store.Create(ctx, agentgw.ApprovalRequest{
@@ -165,8 +165,22 @@ func TestApprovalDecideWithoutPendingAskFallsBackToLegacy(t *testing.T) {
 	req := browserApprovalDecideRequest(t, created.ID, "reject", "legacy")
 	rec := httptest.NewRecorder()
 	h.handleApprovalDecide(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("legacy-only decide status = %d, body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("missing pending ask decide status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["code"] != "approval_pending_ask_missing" {
+		t.Fatalf("code = %v, want approval_pending_ask_missing", body["code"])
+	}
+	legacy, err := store.Get(ctx, "acct-1", created.ID)
+	if err != nil {
+		t.Fatalf("legacy Get: %v", err)
+	}
+	if legacy.Status != agentgw.ApprovalPending {
+		t.Fatalf("legacy status = %s, want pending", legacy.Status)
 	}
 }
 
@@ -225,5 +239,45 @@ func TestLocalApprovalCancelSyncsPendingAsk(t *testing.T) {
 				t.Fatalf("legacy status = %s, want pending", legacy.Status)
 			}
 		})
+	}
+}
+
+func TestLocalApprovalCancelWithoutPendingAskFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	h, store, _, _, _ := setupPendingAskApprovalHTTP(t)
+	created, err := store.Create(ctx, agentgw.ApprovalRequest{
+		OriginNode: "home", OriginRootID: "root-1", OriginTaskID: "task-1",
+		TargetNode: "home", TargetRootID: "root-1", ActionKind: "session.delete",
+		Payload: map[string]any{"session_key": "sess1"}, TTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create approval: %v", err)
+	}
+	r := chi.NewRouter()
+	h.registerLocalRoutes(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	req := localAgentApprovalReq(t, srv, http.MethodPost, "/local/api/agent/approvals/"+created.ID+"/cancel", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("cancel status = %d, want conflict", resp.StatusCode)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["code"] != "approval_pending_ask_missing" {
+		t.Fatalf("code = %v, want approval_pending_ask_missing", body["code"])
+	}
+	legacy, err := store.Get(ctx, "acct-1", created.ID)
+	if err != nil {
+		t.Fatalf("legacy Get: %v", err)
+	}
+	if legacy.Status != agentgw.ApprovalPending {
+		t.Fatalf("legacy status = %s, want pending", legacy.Status)
 	}
 }

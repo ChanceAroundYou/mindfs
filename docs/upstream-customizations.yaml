@@ -25135,6 +25135,13 @@ groups:
       - server/internal/kanban/task_store_scan.go
       - server/internal/kanban/task_store_write.go
       - server/internal/kanban/task_started_at_test.go
+      - server/app/approval_recovery.go
+      - server/app/approval_recovery_test.go
+      - server/internal/agentgw/approvals_execution_helpers_test.go
+      - server/internal/agentgw/approvals_lifecycle.go
+      - server/internal/api/http_approvals_pending_ask_execution_test.go
+      - server/internal/kanban/pending_ask_approval_lifecycle_execution.go
+      - server/internal/kanban/pending_ask_approval_lifecycle_execution_test.go
       - server/internal/kanban/router_journey_harness_test.go
       - server/internal/kanban/router_journey_scenario1_test.go
       - server/internal/kanban/router_journey_scenario4_test.go
