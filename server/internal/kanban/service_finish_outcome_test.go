@@ -188,8 +188,17 @@ func TestFinishTaskWorktreeAbsentSentinel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
+	taskBefore, err := store.GetTask(ctx, taskID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
 	if err := store.ClearWorktreeRefs(ctx, taskID); err != nil {
 		t.Fatalf("ClearWorktreeRefs: %v", err)
+	}
+	// 已完成的一轮收尾会同时关闭注册表归属；只清任务字段而留着 active 行，
+	// 按 E08 的正向语义应能从注册表恢复路径，不是「worktree 已不存在」。
+	if err := closeTaskWorktreeEntries(ctx, store, taskID, taskBefore.WorktreePath, taskBefore.WorktreeBranch, ""); err != nil {
+		t.Fatalf("closeTaskWorktreeEntries: %v", err)
 	}
 
 	_, err = svc.FinishTaskWorktree(ctx, FinishWorktreeInput{RootID: root.ID, TaskID: taskID})

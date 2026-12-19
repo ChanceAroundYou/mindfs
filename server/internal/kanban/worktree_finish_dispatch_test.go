@@ -185,15 +185,18 @@ func TestTaskWorktreeBranchMergedWithoutAWorktree(t *testing.T) {
 	}
 }
 
-// 收尾不再追加阶段：BeginFinishWorktree 起一轮内置单节点 Runflow，用一个完成
-// 标记判定成功。同一时刻只允许一次收尾，重复请求必须被挡回。
-
+// 收尾直接在原会话里跑一轮，不新建收尾 Runflow/NodeRun；成功以 Git 事实为准。
+// 同一时刻只允许一次收尾，重复请求必须被挡回。
 func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, _ := finishFixture(t, "")
 	taskID := mustTaskID(t, svc, root.ID)
 	parkAtWaitingUser(t, svc, root.ID, taskID)
-	runner := newRuntimeRunner(-1)
+	if err := svc.SetTaskMainSessionKey(ctx, root.ID, taskID, "sess-main"); err != nil {
+		t.Fatalf("SetTaskMainSessionKey: %v", err)
+	}
+	runner := newFinishTurnRunner(-1)
+	runner.mergeOnRun = true
 	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "done\n" + finishTurnDoneMarker}}}
 	svc.SetWorkflowNodeRunner(runner)
 
@@ -216,14 +219,22 @@ func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	}
 }
 
-// 回复里没有完成标记（典型：agent 撞上冲突、主动停下）不能算成功 ——
+// 模型回复声称完成、但分支还没并入主干（典型：agent 撞上冲突、主动停下）不能算成功 ——
 // 那会把一次「需要人处理」的收尾记成做完了。
 func TestFinishTurnWithoutMarkerIsNotSuccess(t *testing.T) {
 	ctx := context.Background()
-	svc, root, _, _ := finishFixture(t, "")
+	svc, root, _, worktreePath := finishFixture(t, "")
 	taskID := mustTaskID(t, svc, root.ID)
 	parkAtWaitingUser(t, svc, root.ID, taskID)
-	runner := newRuntimeRunner(-1)
+	if err := svc.SetTaskMainSessionKey(ctx, root.ID, taskID, "sess-main"); err != nil {
+		t.Fatalf("SetTaskMainSessionKey: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(worktreePath, "conflict.txt"), []byte("pending\n"), 0o644); err != nil {
+		t.Fatalf("seed unmerged change: %v", err)
+	}
+	gitForTest(t, worktreePath, "add", "conflict.txt")
+	gitForTest(t, worktreePath, "commit", "-qm", "not merged yet")
+	runner := newFinishTurnRunner(-1)
 	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "合并撞上冲突，需要你处理"}}}
 	svc.SetWorkflowNodeRunner(runner)
 
@@ -233,7 +244,7 @@ func TestFinishTurnWithoutMarkerIsNotSuccess(t *testing.T) {
 	waitForCondition(t, func() bool { return !svc.Finishing(root.ID, taskID) })
 	got := mustGetTask(t, svc, root.ID, taskID)
 	if strings.TrimSpace(got.AuxFlags.SessionError) == "" {
-		t.Fatal("a finish turn without the done marker must leave an error on the task")
+		t.Fatal("a finish turn that left the branch unmerged must leave an error on the task")
 	}
 	if got.Status != StatusWaitingUser {
 		t.Fatalf("task status=%q, want waiting_user", got.Status)

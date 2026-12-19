@@ -25148,6 +25148,10 @@ groups:
       - server/internal/kanban/router_journey_scenario4_test.go
       - server/internal/kanban/task_store_node_reopen.go
       - server/internal/kanban/task_store_node_reopen_test.go
+      - server/internal/kanban/workflow_completion_guard_test.go
+      - server/internal/kanban/workflow_completion_guards.go
+      - server/internal/kanban/worktree_finish_direct_test.go
+      - server/internal/kanban/worktree_finish_facts.go
       - server/internal/kanban/router_question_journey_helpers_test.go
       - server/internal/kanban/router_question_journey_s12_test.go
       - server/internal/kanban/legacy_migration_drill.go

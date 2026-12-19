@@ -154,12 +154,18 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 		return FinishWorktreeResult{}, err
 	}
 	if !task.CreateWorktree {
-		return FinishWorktreeResult{}, errors.New("该任务没有 worktree")
+		return FinishWorktreeResult{}, ErrWorktreeAbsent
 	}
-	worktreePath := strings.TrimSpace(task.WorktreePath)
+	worktreePath, branch, _, err := resolveTaskWorktreeTarget(ctx, store, task)
+	if err != nil {
+		return FinishWorktreeResult{}, err
+	}
 	if worktreePath == "" {
 		// 还没建树（首段还是 user 段时路径本来就空），不是失效状态。
 		return FinishWorktreeResult{}, ErrWorktreeAbsent
+	}
+	if err := adoptResolvedWorktreeBinding(ctx, store, &task, worktreePath, branch); err != nil {
+		return FinishWorktreeResult{}, err
 	}
 	// 正在跑的段必须在**动 git 之前**拦下。这是收尾里唯一会改写历史 + 删目录的动作，
 	// 而 agent 的 cwd 就在那个 worktree 里：合到一半把目录拆了，agent 后续的
@@ -190,7 +196,10 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 	}
 	// 源分支从任务记录里取，不从 worktree 的 cwd 猜：worktree 可能已经被手工 checkout
 	// 到别的分支上，而任务记的是它当初建树时定的那个。
-	branch := strings.TrimSpace(task.WorktreeBranch)
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		branch = strings.TrimSpace(task.WorktreeBranch)
+	}
 	if branch == "" {
 		branch = worktreeDirName(worktreePath)
 	}
@@ -209,6 +218,9 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 	// 查询失败不拦：读不到计数时落回原来的完整收尾（宁可做多，不可假装解绑成功
 	// 而让任务继续钉着一棵没人管的树）。
 	if refs, refErr := store.WorktreeReferenceCount(ctx, worktreePath, task.ID); refErr == nil && refs > 0 {
+		if err := closeTaskWorktreeEntries(ctx, store, task.ID, worktreePath, branch, ""); err != nil {
+			return result, err
+		}
 		if err := store.ClearWorktreeRefs(ctx, task.ID); err != nil {
 			return result, err
 		}
@@ -372,6 +384,9 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 	// 期间 agent 那边可能已经把 aux 标记（has_plan/has_todos/session_error）或
 	// worktree 归属写进库了。整行写回那份开头取的快照，会把这些并发写入一起覆盖掉 ——
 	// 症状是「agent 明明报过 plan，任务上却什么都没有」。
+	if err := closeTaskWorktreeEntries(ctx, store, task.ID, worktreePath, branch, result.Commit); err != nil {
+		return result, err
+	}
 	if err := store.ClearWorktreeRefs(ctx, task.ID); err != nil {
 		return result, err
 	}
@@ -405,6 +420,29 @@ func (s *Service) FinishTaskWorktree(ctx context.Context, in FinishWorktreeInput
 		s.Runner.TaskUpdated(task.RootID, detail)
 	}
 	return result, nil
+}
+
+// closeTaskWorktreeEntries 在收尾完成后关闭任务在注册表里的活动归属行。
+// 没有注册表行的老数据不受影响；只关闭路径/分支匹配本次处理的项，避免把同一任务
+// 其他仍活动的树误标为 closed。
+func closeTaskWorktreeEntries(ctx context.Context, store *TaskStore, taskID, path, branch, mergedCommit string) error {
+	entries, err := store.ListActiveWorktreeEntries(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	path = strings.TrimSpace(path)
+	branch = strings.TrimSpace(branch)
+	for _, entry := range entries {
+		entryPath := strings.TrimSpace(entry.Path)
+		entryBranch := strings.TrimSpace(entry.Branch)
+		if (path == "" || entryPath != path) && (branch == "" || entryBranch != branch) {
+			continue
+		}
+		if _, err := store.UpdateWorktreeEntryState(ctx, taskID, entry.WorktreeID, WorktreeStateClosed, strings.TrimSpace(mergedCommit), nil, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // assertWorktreeMatches 核对任务记的 worktree 目录仍然挂在那个分支上。

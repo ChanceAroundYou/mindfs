@@ -78,12 +78,8 @@ func TestBeginFinishRouteStartsAFinishTurn(t *testing.T) {
 	}
 }
 
-// 收尾回合正在跑时再点一次：执行体在跑（任务 running），按「正常等待」契约返回
-// 200 session_running，并且不会并发起第二轮收尾。
-//
-// 为什么不再是 409「正在收尾」：收尾回合现在是真实的 Runflow 执行，driver 起步时
-// 就把任务标成 running，忙判定先于 Finishing 判定命中。409「正在收尾」只剩
-// 「Finishing 已置位、driver 还没标 running」的竞态窗口能走到。
+// 收尾回合正在跑时再点一次：直接执行不把任务伪造回 running，但收尾锁仍在，
+// 必须明确回 409「正在收尾中」，不能并发起第二轮收尾。
 func TestBeginFinishRouteRefusesASecondClickWhileFinishing(t *testing.T) {
 	handler, svc, root, taskID := newBeginFinishHandler(t, "from worktree\n")
 	leaveUncommittedWorktreeChange(t, svc, root.ID, taskID)
@@ -107,11 +103,11 @@ func TestBeginFinishRouteRefusesASecondClickWhileFinishing(t *testing.T) {
 	}
 
 	second := postBeginFinish(t, handler, root.ID, taskID)
-	if second.Code != http.StatusOK {
-		t.Fatalf("click 2: status = %d, want 200（收尾回合在跑，正常等待）; body=%s", second.Code, second.Body.String())
+	if second.Code != http.StatusConflict {
+		t.Fatalf("click 2: status = %d, want 409（收尾锁拒绝重复点击）; body=%s", second.Code, second.Body.String())
 	}
-	if action := beginFinishAction(t, second); action != "session_running" {
-		t.Fatalf("click 2: action = %q, want session_running", action)
+	if !strings.Contains(second.Body.String(), "正在收尾") {
+		t.Fatalf("click 2: body = %s, want explicit finishing error", second.Body.String())
 	}
 	if n := node.callCount(); n != 1 {
 		t.Fatalf("click 2 started another finish turn: node calls = %d, want 1", n)
@@ -266,5 +262,22 @@ func TestBeginFinishRouteDefersToAgentWhenTheWorktreeHasUncommittedWork(t *testi
 	}
 	if len(payload.Plan.Files) != 1 || payload.Plan.Files[0] != "wip.txt" {
 		t.Fatalf("plan.files = %v, want [wip.txt]", payload.Plan.Files)
+	}
+}
+
+// E06：任务没有可复用的原执行会话时，收尾回合必须显式拒绝（409），不能静默新建会话。
+func TestBeginFinishRouteRejectsFinishTurnWithoutReusableSession(t *testing.T) {
+	handler, svc, root, taskID := newBeginFinishHandlerWithoutSession(t, "from worktree\n")
+	leaveUncommittedWorktreeChange(t, svc, root.ID, taskID)
+
+	rec := postBeginFinish(t, handler, root.ID, taskID)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "没有可复用的执行会话") {
+		t.Fatalf("body = %s, want explicit missing-session error", rec.Body.String())
+	}
+	if svc.Finishing(root.ID, taskID) {
+		t.Fatal("a rejected turn without a session must not leave the finish lock held")
 	}
 }

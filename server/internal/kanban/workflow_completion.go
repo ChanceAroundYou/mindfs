@@ -151,7 +151,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 			return report, err
 		}
 		items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, nil, nil, nil)
-		return appendAcceptanceItems(report, items, needsVerification), nil
+		report = appendAcceptanceItems(report, items, needsVerification)
+		s.applyCompletionGuards(ctx, store, task, nil, nil, nil, &report)
+		return report, nil
 	}
 	contract := run.Graph.Completion
 	report := CompletionReport{RunID: run.ID, Hash: completionContractHash(contract)}
@@ -165,7 +167,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 			report.Items = evaluateImplicitContract(run, rows, rowsErr)
 			report.Passed = completionItemsPassed(report.Items)
 			items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
-			return appendAcceptanceItems(report, items, needsVerification), nil
+			report = appendAcceptanceItems(report, items, needsVerification)
+			s.applyCompletionGuards(ctx, store, task, run, rows, rowsErr, &report)
+			return report, nil
 		}
 		report.Items = []CompletionItemStatus{{
 			ID:    "contract",
@@ -176,7 +180,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 				"请先在工作流里列出「做到什么算做完」",
 		}}
 		items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, nil, nil)
-		return appendAcceptanceItems(report, items, needsVerification), nil
+		report = appendAcceptanceItems(report, items, needsVerification)
+		s.applyCompletionGuards(ctx, store, task, run, nil, nil, &report)
+		return report, nil
 	}
 	rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
 	report.Contract = true
@@ -188,7 +194,9 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 	}
 	report.Passed = completionItemsPassed(report.Items)
 	items, needsVerification := evaluateAcceptanceItems(ctx, s, store, task, run, rows, rowsErr)
-	return appendAcceptanceItems(report, items, needsVerification), nil
+	report = appendAcceptanceItems(report, items, needsVerification)
+	s.applyCompletionGuards(ctx, store, task, run, rows, rowsErr, &report)
+	return report, nil
 }
 
 // evaluateDirectCompletion 是直连任务（没有 Run）的机检项：三条固定规则，

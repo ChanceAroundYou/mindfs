@@ -166,8 +166,8 @@ func (s *Service) autoFinishRunStillOpen(ctx context.Context, store *TaskStore, 
 	return workflowRunHasOpenNodes(run, rows)
 }
 
-// failAutoFinish 不静默吞掉后台失败：任务退回 waiting_user 并把原因写到 session_error。
-// 归档任务只记录错误，不靠状态回退把人刚归档的卡复活。
+// failAutoFinish 不静默吞掉后台失败：终态任务保持终态与 completed_at，只记
+// 收尾失败事件与可见错误；基础设施失败不能篡改已经成立的业务结果（E10）。
 func (s *Service) failAutoFinish(ctx context.Context, rootID, taskID, prefix string, cause error) {
 	message := prefix + "：" + cause.Error()
 	log.Printf("[kanban/auto-finish] %s root=%s task=%s: %v", prefix, rootID, taskID, cause)
@@ -183,11 +183,6 @@ func (s *Service) failAutoFinish(ctx context.Context, rootID, taskID, prefix str
 	if strings.TrimSpace(task.ArchivedAt) != "" {
 		_ = s.recordTaskError(ctx, store, task, message)
 		return
-	}
-	if isTerminalStatus(task.Status) {
-		if _, err := s.setTaskStatus(ctx, rootID, taskID, StatusWaitingUser, "auto_finish_failed", message, false); err != nil {
-			log.Printf("[kanban/auto-finish] revert status failed root=%s task=%s: %v", rootID, taskID, err)
-		}
 	}
 	_ = s.recordTaskError(ctx, store, task, message)
 }
