@@ -10076,7 +10076,7 @@ groups:
       - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
       - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）'
       - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {'
-      - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
+      - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
@@ -21759,7 +21759,7 @@ groups:
     anchors:
       - 'server/internal/kanban/router_tools_answer.go:latest := make(map[string]NodeRun)'
       - 'server/internal/kanban/workflow_node_answer.go:func latestAnswerableByNode('
-      - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
+      - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/activity_route_deliver.go:此前已交过，重跑正在进行，无需重复提交。'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget'
