@@ -12,13 +12,10 @@ import (
 	"strings"
 )
 
-// applyRouteSendToNode 把 Router 自己写的话送进某个在跑节点的会话。
-//
-// 与 deliver 的关键差别是**正文来源**：deliver 投的是来源用户留言的正文
-// （DeliverActivityToActiveNodes 读的是 a.body），工具里的 body 参数从来没被用上；
-// 而 Router 自己发起的回合（巡检、运行期事件）根本没有来源留言，userAct 为 nil，
-// deliver 直接报错。于是 Router 只能转述用户的话、不能说自己的话。这里把动作
-// 携带的 body 落成一条 router 署名的活动，再绑定投进目标会话。
+// applyRouteSendToNode 按目标节点当前的真实状态处理 Router 写给节点的话：
+// running 排队（mode=interrupt 先打断当前回合）、pending/queued 入队并唤醒、
+// fail/unknown 沿原会话重试后入队；success/cancelled/waiting_user 等给出明确
+// 修复路径，而不是假装送达。
 func (s *ActivityService) applyRouteSendToNode(
 	ctx context.Context,
 	decision *RouterDecision,
@@ -29,28 +26,120 @@ func (s *ActivityService) applyRouteSendToNode(
 	if body == "" {
 		return errors.New("send_to_node body required")
 	}
+	run, err := s.tasks.WorkflowRunForTask(ctx, task.ID)
+	if err != nil {
+		return fmt.Errorf("send_to_node: task has no workflow run: %w", err)
+	}
 	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
-		return errors.New("send_to_node: node_run_id required")
+	nodeID := strings.TrimSpace(action.NodeID)
+	row, rowFound, err := resolveSendToNodeRun(ctx, s.tasks, run.ID, nodeRunID, nodeID)
+	if err != nil {
+		return err
+	}
+	if !rowFound && nodeID == "" {
+		return fmt.Errorf("send_to_node: node_run_id %q has no row in run %s", nodeRunID, run.ID)
+	}
+	if nodeID == "" {
+		nodeID = row.NodeID
+	}
+	graphNode, ok := run.Graph.node(nodeID)
+	if !ok {
+		return fmt.Errorf("send_to_node: node %s is not in run %s", nodeID, run.ID)
+	}
+	if graphNode.Kind != NodeKindAgent {
+		return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, graphNode.Kind)
+	}
+	if !rowFound {
+		return fmt.Errorf("send_to_node: node %s has no attempt yet; start or resume the node first", nodeID)
+	}
+	if action.Mode == "interrupt" && row.Status == NodeRunRunning {
+		if s.nodeInterrupter == nil {
+			return errors.New("send_to_node mode=interrupt is unavailable: node interrupter not configured")
+		}
+		if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, row.ID, cancelReasonOf(action)); err != nil {
+			return fmt.Errorf("send_to_node interrupt node %s: %w", nodeID, err)
+		}
+	}
+	switch row.Status {
+	case NodeRunRunning, NodeRunPending, NodeRunQueued:
+		// 这些状态可直接绑定：running 立即进会话队列；pending/queued 先排队，
+		// 等节点启动拿到会话后由正常投递路径消费。
+	case NodeRunFail, NodeRunUnknown:
+		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
+		if !ok || retrier == nil {
+			return fmt.Errorf("send_to_node: node %s is %s; retry requires node retrier, which is not configured", nodeID, row.Status)
+		}
+		newRow, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, task.ID, row.ID, "router_send_to_node", RouterSessionModeContinue, action.BoundSessionKey)
+		if err != nil {
+			return fmt.Errorf("send_to_node retry node %s: %w", nodeID, err)
+		}
+		row = newRow
+	case NodeRunWaitingUser:
+		return fmt.Errorf("send_to_node: node %s is waiting_user; answer its pending Ask with the answer tool instead of sending a message", nodeID)
+	case NodeRunSuccess:
+		return fmt.Errorf("send_to_node: node %s already succeeded; call router_resume_node with reopen=true before sending a new instruction", nodeID)
+	case NodeRunCancelled:
+		return fmt.Errorf("send_to_node: node %s is cancelled; restore it with router_resume_node before sending", nodeID)
+	case NodeRunSkipped:
+		return fmt.Errorf("send_to_node: node %s is skipped; verify the path and call router_resume_node before sending", nodeID)
+	default:
+		return fmt.Errorf("send_to_node: node %s is %s and cannot receive a message", nodeID, row.Status)
 	}
 	// ID 由决策 + seq 定死：动作被重放时落回同一行，不会给节点连发两遍同样的话。
 	act, err := s.tasks.AppendTaskActivity(ctx, TaskActivity{
 		ID:     "route-send:" + decision.ID + ":" + strconv.Itoa(action.Seq),
 		TaskID: task.ID, RootID: task.RootID,
 		Type: ActivityTypeSystemEvent, Author: "router", Role: "system",
-		Status: ActivityStatusCompleted, Body: body, NodeRunID: nodeRunID,
+		Status: ActivityStatusCompleted, Body: body, RunID: run.ID, NodeRunID: row.ID,
 	})
 	if err != nil {
 		return err
 	}
 	created := act
-	req, err := s.tasks.DeliverActivityToNodeRunSession(ctx, task.ID, act.ID, nodeRunID, action.BoundSessionKey)
+	req, err := s.tasks.DeliverActivityToNodeRunSession(ctx, task.ID, act.ID, row.ID, action.BoundSessionKey)
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
+	}
+	if row.Status == NodeRunPending || row.Status == NodeRunQueued {
+		if s.runResumer == nil {
+			return errors.New("send_to_node: node queued but run resumer is not configured")
+		}
+		if err := s.runResumer.WakeWorkflowRun(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
+			return fmt.Errorf("send_to_node wake run: %w", err)
+		}
 	}
 	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
 	s.broadcastUpdated(&created, map[string]any{"node_run_id": req.NodeRunID, "session_key": req.SessionKey})
 	return nil
+}
+
+func resolveSendToNodeRun(ctx context.Context, store *TaskStore, runID, nodeRunID, nodeID string) (NodeRun, bool, error) {
+	rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+	if err != nil {
+		return NodeRun{}, false, err
+	}
+	if nodeRunID != "" {
+		for _, r := range rows {
+			if r.ID == nodeRunID {
+				if nodeID != "" && r.NodeID != nodeID {
+					return NodeRun{}, false, fmt.Errorf("send_to_node: node_run_id %s belongs to node %s, not %s", nodeRunID, r.NodeID, nodeID)
+				}
+				return r, true, nil
+			}
+		}
+		return NodeRun{}, false, nil
+	}
+	latest := workflowLatestTopLevelNodeRuns(rows)[nodeID]
+	if latest.ID != "" {
+		return latest, true, nil
+	}
+	var best NodeRun
+	for _, r := range rows {
+		if r.NodeID == nodeID && (best.ID == "" || r.Attempt > best.Attempt) {
+			best = r
+		}
+	}
+	return best, best.ID != "", nil
 }
 
 // applyRouteInterruptNode 只打断在跑节点的当前回合：行留 running、进程不杀。

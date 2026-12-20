@@ -392,6 +392,8 @@ type RouterAction struct {
 	// 展开成完整节点并校验，apply 阶段直接落库（revision CAS + frozen 检查）。
 	Patch  *WorkflowPatch `json:"patch,omitempty"`
 	Reason string         `json:"reason,omitempty"`
+	// Mode 只对 send_to_node 有意义：queue（默认，排队等当前回合结束）或 interrupt（先打断当前回合再送）。
+	Mode string `json:"mode,omitempty"`
 	// Summary 是 complete_task 写给用户看的结果一句话（≤500 字节）。
 	Summary string `json:"summary,omitempty"`
 	// Severity 只对 notify_user 有意义：这条提醒的紧急程度（info/warning/error）。

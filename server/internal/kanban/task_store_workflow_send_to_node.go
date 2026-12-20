@@ -17,12 +17,9 @@ import (
 // 目标由调用方点名，绑定不再经过活动集合 —— 于是 Router 可以把话送进一条 brief
 // 没列进 current_nodes 的 lane（并行执行里 current_nodes 只收 status=running 的行）。
 //
-// 只认 status=running 且已有 session_key 的行：
-//   - waiting_user 有专用动词 answer_waiting_node —— 它要重开一次带答复的尝试，
-//     单纯把话塞进旧会话不会让节点动起来；
-//   - success/fail/skipped/cancelled 的节点没有活回合，outbox 里的留言没人消费，
-//     承诺「已送达」会是假话；
-//   - queued 还没绑会话，投递目标是空的。
+// 可绑定 running（必须有会话）、pending、queued（会话可为空，待首次启动后
+// 消费）。fail/unknown 的重试由应用层先建新尝试再绑定；success/cancelled/
+// waiting_user 需要先重新打开、恢复或答复，不能靠把话塞进旧会话假装送达。
 func (s *TaskStore) DeliverActivityToNodeRun(ctx context.Context, taskID, activityID, nodeRunID string) (ContinueRequest, error) {
 	return s.DeliverActivityToNodeRunSession(ctx, taskID, activityID, nodeRunID, "")
 }
@@ -111,11 +108,16 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 	if n.RunID != runID {
 		return ContinueRequest{}, fmt.Errorf("%w: node run %s is not in the task's current run", ErrCommentTargetNotActive, nodeRunID)
 	}
-	if n.Status != NodeRunRunning {
-		return ContinueRequest{}, fmt.Errorf("%w: node %s is %s; send_to_node only reaches a running node", ErrCommentTargetNotActive, n.NodeID, n.Status)
-	}
-	if strings.TrimSpace(n.SessionKey) == "" {
-		return ContinueRequest{}, fmt.Errorf("%w: node %s has no session yet", ErrCommentTargetNotActive, n.NodeID)
+	switch n.Status {
+	case NodeRunRunning:
+		if strings.TrimSpace(n.SessionKey) == "" {
+			return ContinueRequest{}, fmt.Errorf("%w: node %s is running but has no session yet", ErrCommentTargetNotActive, n.NodeID)
+		}
+	case NodeRunPending, NodeRunQueued:
+		// 尚无会话的待运行节点也能持久排队：绑定保留在命名的尝试上，等它
+		// 真正启动并拿到会话后再由正常投递路径消费。
+	default:
+		return ContinueRequest{}, fmt.Errorf("%w: node %s is %s; send_to_node cannot deliver to this status", ErrCommentTargetNotActive, n.NodeID, n.Status)
 	}
 	targetSessionKey := n.SessionKey
 	if requestedSessionKey != "" {

@@ -99,10 +99,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return err
 			}
 		case RouterActionSendToNode:
-			if obs == nil {
-				return errors.New("send_to_node requires a supervision block; this turn has none")
-			}
-			if err := validateSendToNodeAction(obs, action); err != nil {
+			if err := validateSendToNodeAction(brief, action); err != nil {
 				return err
 			}
 		case RouterActionResumeRun:
@@ -372,28 +369,71 @@ func validateInterruptAction(obs *SupervisionObservation, action RouterAction) e
 	return nil
 }
 
-// validateSendToNodeAction 要求目标是本 Run 里正在运行的节点，且带话。
-func validateSendToNodeAction(obs *SupervisionObservation, action RouterAction) error {
+// validateSendToNodeAction 是统一通信入口的回归校验：只检查话与模式，目标节点
+// 所在状态由应用层按真实节点事实判定并给出投递/排队/修复指引。
+func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error {
 	if strings.TrimSpace(action.Body) == "" {
 		return errors.New("send_to_node requires body: the words you want sent into the node session")
-	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
-		return fmt.Errorf("send_to_node requires node_run_id; running nodes: %s", supervisionRunningNodeList(obs))
-	}
-	target, ok := supervisionRunningNodeByRun(obs, nodeRunID)
-	if !ok {
-		return fmt.Errorf("send_to_node targets a node that is not running in this run (node_run_id=%q): %s",
-			nodeRunID, supervisionRunningNodeList(obs))
-	}
-	// human_gate 没有 agent 会话，话送不进去。
-	if target.NodeKind == NodeKindHumanGate {
-		return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", target.NodeID, target.NodeKind)
 	}
 	if len(action.Body) > routerSendBodyLimit {
 		return fmt.Errorf("send_to_node body exceeds %d bytes", routerSendBodyLimit)
 	}
+	switch strings.TrimSpace(action.Mode) {
+	case "", "queue", "interrupt":
+	default:
+		return fmt.Errorf("send_to_node mode %q is invalid (want queue|interrupt)", action.Mode)
+	}
+	nodeID := strings.TrimSpace(action.NodeID)
+	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	if nodeID == "" && nodeRunID == "" {
+		return fmt.Errorf("send_to_node requires node_id; known nodes: %s", routerBriefNodeIDList(brief, supervisionOfBrief(brief)))
+	}
+	var obs *SupervisionObservation
+	if brief != nil {
+		obs = brief.Supervision
+	}
+	if nodeRunID != "" {
+		if obs != nil {
+			if target, ok := supervisionRunningNodeByRun(obs, nodeRunID); ok {
+				if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
+					return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", target.NodeID, target.NodeKind)
+				}
+				return nil
+			}
+		}
+		if nodeID == "" {
+			return fmt.Errorf("send_to_node node_run_id=%q is not in this run; known nodes: %s",
+				nodeRunID, routerBriefNodeIDList(brief, obs))
+		}
+	}
+	if nodeID != "" {
+		card, ok := routerBriefNodeCard(brief, nodeID)
+		if ok {
+			if card.Kind != "" && card.Kind != NodeKindAgent {
+				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, card.Kind)
+			}
+			return nil
+		}
+		if target, ok := supervisionNodeByID(obs, nodeID); ok {
+			if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
+				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, target.NodeKind)
+			}
+			return nil
+		}
+		// 运行期事件回合的 brief 可能不带节点卡片；目标存在性由 apply 层按库核实。
+		if brief == nil || (brief.LatestRun == nil && brief.EventRun == nil && brief.ActiveExecution == nil && obs == nil) {
+			return nil
+		}
+		return fmt.Errorf("node %s is not in this run; known nodes: %s", nodeID, routerBriefNodeIDList(brief, obs))
+	}
 	return nil
+}
+
+func supervisionOfBrief(brief *SituationBrief) *SupervisionObservation {
+	if brief == nil {
+		return nil
+	}
+	return brief.Supervision
 }
 
 func supervisionRunningNodeByRun(obs *SupervisionObservation, nodeRunID string) (*SupervisionNodeState, bool) {

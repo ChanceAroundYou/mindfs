@@ -23607,6 +23607,16 @@ groups:
       - docs/upstream-customizations.yaml
       - server/internal/kanban/task_store_migrate.go
       - server/internal/testutil/kanbantemplate.go
+      - server/internal/kanban/activity_route_send_interrupt.go
+      - server/internal/kanban/router_supervision_actions.go
+      - server/internal/kanban/router_tools_node_control.go
+      - server/internal/kanban/router_types.go
+      - server/internal/kanban/task_store_workflow_send_to_node.go
+      - server/internal/kanban/workflow_node_control_test.go
+      - server/internal/kanban/router_s4_send_to_node_unified_test.go
+      - server/internal/kanban/router_s5_session_continuity_test.go
+      - server/internal/kanban/router_s7_switch_cas_test.go
+      - server/internal/kanban/router_s8_finish_facts_test.go
     tests:
       - server/internal/testutil/tiering_test.go
       - server/internal/api/http_activities_test.go

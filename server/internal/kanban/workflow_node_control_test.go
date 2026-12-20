@@ -192,10 +192,11 @@ func TestSendToNodeCanUseASelectedHistoricalSession(t *testing.T) {
 
 func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 	cases := []struct{ name, status, session string }{
-		{"queued", NodeRunQueued, ""},
 		{"success", NodeRunSuccess, "sess-send-ok"},
 		{"fail", NodeRunFail, "sess-send-f"},
 		{"unknown", NodeRunUnknown, "sess-send-u"},
+		{"cancelled", NodeRunCancelled, "sess-send-c"},
+		{"waiting_user", NodeRunWaitingUser, "sess-send-w"},
 		{"running without session", NodeRunRunning, ""},
 	}
 	for _, tc := range cases {
