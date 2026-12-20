@@ -40,9 +40,17 @@ func updateNodeExpressionPatch(t *testing.T, graph WorkflowDefinition, nodeID, e
 }
 
 func TestRunflowPatchConditionFlipRerunsSkippedBranch(t *testing.T) {
+	checkReactivatedBranch(t, false)
+}
+func TestRunflowPatchConditionFlipReusesSkippedAgent(t *testing.T) { checkReactivatedBranch(t, true) }
+func checkReactivatedBranch(t *testing.T, agent bool) {
+	t.Helper()
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-flip-task", "wf-cond-flip-run")
 	run.Graph = conditionBranchGraph("build.output.files > 10")
+	if agent {
+		run.Graph.Nodes[2] = WorkflowNode{ID: "hit", Kind: NodeKindAgent, Params: map[string]any{"prompt": "check result"}}
+	}
 	if err := store.SaveWorkflowRun(ctx, run); err != nil {
 		t.Fatalf("SaveWorkflowRun: %v", err)
 	}
@@ -58,6 +66,7 @@ func TestRunflowPatchConditionFlipRerunsSkippedBranch(t *testing.T) {
 	if before.NodeStates["hit"] != NodeRunSkipped || before.NodeStates["miss"] != NodeRunSuccess {
 		t.Fatalf("initial states = %v, want hit skipped / miss success", before.NodeStates)
 	}
+	skipped := latestAttemptRow(t, store, run.ID, "hit")
 	updated, _, err := store.ApplyWorkflowRunPatch(ctx, run.TaskID, run.ID, before.Revision, updateNodeExpressionPatch(t, before.Graph, "c", "build.output.files > 0"))
 	if err != nil {
 		t.Fatalf("ApplyWorkflowRunPatch: %v", err)
@@ -78,6 +87,9 @@ func TestRunflowPatchConditionFlipRerunsSkippedBranch(t *testing.T) {
 	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+	}
+	if agent && (runner.runCalls != 2 || runner.execs[1].NodeRun.ID != skipped.ID) {
+		t.Errorf("calls=%d expected second execution on %s", runner.runCalls, skipped.ID)
 	}
 	for _, id := range []string{"c", "hit"} {
 		count := 0
