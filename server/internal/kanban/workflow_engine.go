@@ -365,7 +365,8 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 			hasFailed = true
 			allSuccess = false
 		case NodeRunCancelled:
-			return StatusCancelled
+			// Only an explicit task stop can close the task.
+			allSuccess = false
 		default:
 			hasPending = true
 			allSuccess = false

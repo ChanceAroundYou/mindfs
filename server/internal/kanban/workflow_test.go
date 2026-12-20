@@ -278,8 +278,8 @@ func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 		t.Fatalf("failed run = %q, want pending (a failed turn is not a closed task)", got)
 	}
 	run.NodeStates["a"] = NodeRunCancelled
-	if got := taskStatusFromRun(run); got != StatusCancelled {
-		t.Fatalf("cancelled run = %q, want cancelled", got)
+	if got := taskStatusFromRun(run); got != StatusPending {
+		t.Fatalf("cancelled node = %q, want pending", got)
 	}
 	run.NodeStates["a"] = NodeRunWaitingUser
 	if got := taskStatusFromRun(run); got != StatusWaitingUser {
@@ -315,4 +315,14 @@ func wfContains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+func TestNodeCancellationDoesNotStopSiblings(t *testing.T) {
+	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunCancelled}}
+	for state, want := range map[string]string{NodeRunRunning: StatusRunning, NodeRunFail: StatusFail, NodeRunSuccess: StatusPending} {
+		run.NodeStates["b"] = state
+		if got := ProjectStatusFromRun(run); got != want {
+			t.Errorf("sibling=%s: got %s want %s", state, got, want)
+		}
+	}
 }

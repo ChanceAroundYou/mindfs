@@ -161,6 +161,10 @@ func TestRouterCancelNodeProjectsAndAdvancesDownstream(t *testing.T) {
 	if got := reloaded.NodeStates["verify"]; got != NodeRunSuccess {
 		t.Fatalf("verify projection = %q, want success（取消一个节点不能让下游停摆）", got)
 	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil || task.Status != StatusPending {
+		t.Fatalf("cancelled one node: task=%s err=%v", task.Status, err)
+	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1", runner.runCalls)
 	}
