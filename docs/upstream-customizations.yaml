@@ -9969,8 +9969,8 @@ groups:
       - 'server/internal/kanban/router_tools_delivery.go:if isRuntimeEventBrief(e.brief) {'
       - 'server/internal/kanban/router_tools_delivery.go:return "agent_blocked"'
       - 'server/internal/api/router_runtime_bindings_test.go:func TestRouterToolBindingsFollowCurrentTurn('
-      - 'server/internal/kanban/router_tools_delivery_test.go:func TestRouterDeliverToolRejectsWithoutSingleActiveNode('
-      - 'server/internal/kanban/router_tools_delivery_test.go:blocked_agent_node_explains_retry'
+      - 'server/internal/kanban/router_tools_delivery_test.go:func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {'
+      - 'server/internal/kanban/router_tools_delivery_test.go:blocked_agent_node_explains_ask'
 
   # ── 任务详情面板：总结不截断 + 结算压缩 + 运行视图去原文 + 图标入口 + 移动端滚动 ──
   - id: G-MS
@@ -10067,14 +10067,14 @@ groups:
       - server/internal/kanban/activity_route_answer_test.go
       - server/internal/kanban/router_tools_delivery_test.go
     anchors:
-      - 'server/internal/kanban/router_types.go:RouterActionAnswerWaiting RouterActionKind = "answer_waiting_node"'
+      - 'server/internal/kanban/router_types.go:RouterActionAnswerWaiting RouterActionKind = "answer_ask"'
       - 'server/internal/kanban/router_types.go:NodeRunID string `json:"node_run_id,omitempty"`'
       - 'server/internal/kanban/router_tools_specs.go:e.answerTool(),'
       - 'server/internal/kanban/router_tools.go:case RouterActionAnswerWaiting:'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) answerTool() RouterToolSpec {'
       - 'server/internal/kanban/router_tools_answer.go:func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error) {'
       - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
-      - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_waiting_node 把答复交给它（留言不会被投递）'
+      - 'server/internal/kanban/router_tools_delivery.go:请改用 router_answer_ask 把答复交给它（留言不会被投递）'
       - 'server/internal/kanban/workflow_node_answer.go:func (s *Service) AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {'
       - 'server/internal/kanban/workflow_node_answer.go:if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {'
       - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {'
@@ -10085,7 +10085,7 @@ groups:
       - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
       - 'server/internal/kanban/activity_service_ports.go:AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)'
       - 'server/internal/kanban/service_activities.go:svc.SetNodeAnswerer(s)'
-      - 'server/internal/kanban/router_prompt.md:router_answer_waiting_node(body, node_id?, session_key?, reason?)'
+      - 'server/internal/kanban/router_prompt.md:router_answer_ask(ask_id, answers?, body?, node_id?, session_key?, reason?)'
       - 'server/internal/kanban/router_tools_answer_test.go:func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {'
       - 'server/internal/kanban/router_tools_answer_test.go:t.Run("single_waiting_node_is_recorded"'
       - 'server/internal/kanban/workflow_node_answer_test.go:func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {'
@@ -25000,7 +25000,7 @@ groups:
       - 'server/internal/kanban/router_tools_answer.go:case run.NodeStates[nr.NodeID] == NodeRunCancelled:'
       - 'server/internal/kanban/service_user_turn.go:func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {'
       - 'server/internal/kanban/router_node_reconcile.go:func (s *Service) ReconcileNodeStateForRouter('
-      - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node_state",'
+      - 'server/internal/kanban/router_tools_node_reconcile.go:Name:        "router_reconcile_node",'
       - 'server/internal/kanban/task_store_workflow_comments_queue.go:func (s *TaskStore) WithdrawWorkflowComment('
       - 'server/internal/kanban/service_comment_withdraw.go:func (s *Service) WithdrawQueuedCommentForRouter('
       - 'server/internal/kanban/router_tools_comment_withdraw.go:Name:        "router_withdraw_comment",'
