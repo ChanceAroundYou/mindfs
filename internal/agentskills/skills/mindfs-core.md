@@ -48,7 +48,7 @@ MindFS 把你所在的每个 AI 会话（Claude Code / Codex / ACP）当成**受
   `cancelled`，不可继续；`terminate` 只是 `pause` 的弃用别名。
 - **人工门**：只能由主控用户在操作员终端 `mindfs task gate` 批/驳（actor 记为 `cli:<user>`）；
   带 `MINDFS_CALLER_TOKEN` 的 agent 会话自批会被 403。
-- **schedule / headless**：常规动作可用，L3 高危一律 fail-closed（退出码 13）。
+- **schedule / 受管 Agent 身份**：按调用者身份策略执行，L3 高危动作 fail-closed（退出码 13）。CLI 是否连接交互式终端不参与权限判定；丢弃调用者身份不会获得用户权限。
 
 ## 能力面在哪
 
