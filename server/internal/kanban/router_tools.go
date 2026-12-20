@@ -379,8 +379,8 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				return err
 			}
 		case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
-			RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask, RouterActionRestoreNode,
+			RouterActionCancelNode, RouterActionCancelRun,
+			RouterActionPauseTask, RouterActionRestoreNode,
 			RouterActionSetNodeStatus, RouterActionReconcileNodeState:
 			// 细节（可重试性、节点归属）在 validateSupervisionActions 里。
 		default:

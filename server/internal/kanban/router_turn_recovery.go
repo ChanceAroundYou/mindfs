@@ -58,7 +58,7 @@ func (s *Service) healthEventSupervision(ctx context.Context, store *TaskStore, 
 		obs.Direct = s.stalledTurnState(ctx, store, task, event, now)
 	case RouterEventTaskOrphaned:
 		// 孤儿任务既没有回复行也没有 open 节点：只留通用块（预算、任务状态），
-		// 让 notify_user / escalate / cancel_task 可用；retry_direct 已不可执行
+		// 让 notify_user / escalate / cancel_run 可用；retry_direct 已不可执行
 		// （直连执行器已删除，派发层对旧 kind 一律拒绝）。
 	default:
 		return nil

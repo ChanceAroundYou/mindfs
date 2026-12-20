@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// 用户裁定「解禁 cancel」：监管不再只会重试与汇报，可以把卡死的节点、这一轮 Run、
-// 或整个任务停下来。取消是最小够用原则 —— 能停一个节点就不要停整轮。
+// 用户裁定「解禁 cancel」：监管不再只会重试与汇报，可以把卡死的节点或这一轮 Run
+// 停下来。取消是最小够用原则 —— 能停一个节点就不要停整轮；取消任务本身属用户面
+// 控制，Router 侧没有 cancel_task（G-WTQ 已删除该动作）。
 
 // 行为：on 模式下 cancel_node 停掉卡住的节点，节点行落 cancelled，任务不因此
 // 被判终态（用户还要看到现场并决定下一步）。
@@ -48,7 +49,7 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 }
 
 // 行为：整轮收口统一为 router_stop_runflow：停掉这一轮并冻结 Run，任务落
-// paused（可 resume），不是直接取消任务 —— 取消任务需要显式的 cancel_task。
+// paused（可 resume）；取消任务属用户面控制，Router 侧没有这个动作（G-WTQ）。
 func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
@@ -183,23 +184,6 @@ func TestSupervisionCancelCombinedWithOtherWritesIsAllowed(t *testing.T) {
 	}
 }
 
-// 行为：终态任务拒绝 cancel_task —— 已经收尾的任务不需要取消，取消动作也不该
-// 成为改写终态的旁路。
-func TestSupervisionCancelTaskOnTerminalTaskIsRefused(t *testing.T) {
-	f := stalledRunFixture(t, RouterSupervisionOn)
-	f.setTaskStatus(t, "task-1", StatusSuccess)
-	if err := f.svc.CancelTaskForRouter(context.Background(), f.root.ID, "task-1", "不跑了"); err == nil {
-		t.Fatal("cancel_task on a success task must be refused")
-	}
-	task, err := f.store.GetTask(context.Background(), "task-1")
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
-	}
-	if task.Status != StatusSuccess {
-		t.Fatalf("task status = %q, want it untouched", task.Status)
-	}
-}
-
 // 行为：取消保留现场 —— 节点行与它的会话绑定都还在，只是状态变成 cancelled。
 func TestSupervisionCancelKeepsRunflowNodeEvidence(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
@@ -228,15 +212,16 @@ func TestSupervisionCancelKeepsRunflowNodeEvidence(t *testing.T) {
 	}
 }
 
-// 行为：pause/resume 是执行层控制，不依赖 supervision 开关；无监管块也必须通过。
+// 行为：pause_task 是执行层控制，不依赖 supervision 开关；无监管块也必须通过。
+// （G-WTQ 删除 pause_run / resume_task 后，执行层暂停只剩 pause_task 一个入口；
+// resume_run 属于监管动作，仍要求监管块，见 TestSupervisionResumeRun 系列。）
 func TestPauseActionsDoNotRequireSupervisionBlock(t *testing.T) {
 	brief := &SituationBrief{}
 	actions := []RouterAction{
 		{Kind: RouterActionPauseTask, Body: "用户要暂停"},
-		{Kind: RouterActionResumeTask},
 	}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
-		t.Fatalf("pause/resume must be allowed without a supervision block: %v", err)
+		t.Fatalf("pause_task must be allowed without a supervision block: %v", err)
 	}
 }
 

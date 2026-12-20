@@ -42,7 +42,7 @@ func validateRuntimeEventActions(brief *SituationBrief, actions []RouterAction, 
 				return fmt.Errorf("%s requires a supervision block", action.Kind)
 			}
 		case RouterActionRetryNode, RouterActionResumeRun, RouterActionEscalate,
-			RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask,
+			RouterActionCancelNode, RouterActionCancelRun,
 			RouterActionInterruptNode, RouterActionSendToNode:
 			// 监管动作的可用性绑定在观测块上：没有观测就不该出现这个动作。
 			// interrupt_node / send_to_node 也在此列：run_stalled / turn_stalled /

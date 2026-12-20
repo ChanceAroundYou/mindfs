@@ -91,8 +91,6 @@ func TestAutonomousManagementActionsAllowedWithoutUserMessage(t *testing.T) {
 		RouterActionRetryNode,
 		RouterActionResumeRun,
 		RouterActionPauseTask,
-		RouterActionPauseRun,
-		RouterActionResumeTask,
 		RouterActionCancelNode,
 		RouterActionCancelRun,
 		RouterActionSetNodeModel,

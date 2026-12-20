@@ -48,12 +48,12 @@ func (s *ActivityService) SetTaskMover(m ActivityTaskMover) {
 	}
 }
 
-// ActivityRunCanceller 是取消三档端口。取消会停 driver、结算回复行、清工作区
-// 归属，都在 Service 上，ActivityService 只表达「该取消什么」。
+// ActivityRunCanceller 是取消两档端口（节点级与 Run 级）。取消会停 driver、结算回复行、清工作区
+// 归属，都在 Service 上，ActivityService 只表达「该取消什么」。任务级取消属
+// 用户面控制，不是 Router 动作（G-WTQ 删除 cancel_task）。
 type ActivityRunCanceller interface {
 	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
 	CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error
-	CancelTaskForRouter(ctx context.Context, rootID, taskID, reason string) error
 }
 
 // SetRunCanceller 装配取消端口。装配期调用一次。
@@ -155,12 +155,9 @@ func (s *ActivityService) applyRouteCancelRun(ctx context.Context, decision *Rou
 	return s.notePause(ctx, decision, task, action, "本轮执行")
 }
 
-// applyRoutePauseRun / applyRoutePauseTask 都落到 Service.Pause：先打断执行层，
-// 再写 paused。run 与 task 在对话模型里是同一轮执行，两个名字只为兼容旧提示。
-func (s *ActivityService) applyRoutePauseRun(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	return s.applyRoutePauseTask(ctx, decision, task, action)
-}
-
+// applyRoutePauseTask 暂停任务：Service.Pause 先打断执行层，再写 paused。
+// pause_task 是中间态，用户或 resume_runflow 可恢复（G-WTQ 删除 pause_run，
+// run 与 task 在对话模型里是同一轮执行，只保留 pause_task 一个名字）。
 func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
 	if s.taskMover == nil {
 		return errors.New("pause_task is not available: task mover not configured")
@@ -169,27 +166,6 @@ func (s *ActivityService) applyRoutePauseTask(ctx context.Context, decision *Rou
 		return fmt.Errorf("pause task: %w", err)
 	}
 	return s.notePause(ctx, decision, task, action, "任务执行")
-}
-
-func (s *ActivityService) applyRouteResumeTask(ctx context.Context, decision *RouterDecision, action RouterAction) error {
-	if s.taskMover == nil {
-		return errors.New("resume_task is not available: task mover not configured")
-	}
-	if _, err := s.taskMover.Resume(ctx, MoveInput{RootID: decision.RootID, TaskID: decision.TaskID, Reason: supervisionResumeReason}); err != nil {
-		return fmt.Errorf("resume task: %w", err)
-	}
-	return nil
-}
-
-// applyRouteCancelTask 把任务收成 cancelled（终态）。
-func (s *ActivityService) applyRouteCancelTask(ctx context.Context, decision *RouterDecision, task Task, action RouterAction) error {
-	if s.runCanceller == nil {
-		return errors.New("cancel_task is not available: run canceller not configured")
-	}
-	if err := s.runCanceller.CancelTaskForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("cancel task: %w", err)
-	}
-	return s.noteCancel(ctx, decision, task, action, "任务")
 }
 
 // notePause 把暂停原因落成一条用户可见的系统行（paused 是中间态，提示可 resume）。

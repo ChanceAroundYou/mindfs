@@ -141,11 +141,8 @@ func TeamCapabilityForRouterAction(kind RouterActionKind) (TeamCapability, bool)
 		RouterActionRetryNode,
 		RouterActionResumeRun,
 		RouterActionPauseTask,
-		RouterActionPauseRun,
-		RouterActionResumeTask,
 		RouterActionCancelNode,
 		RouterActionCancelRun,
-		RouterActionCancelTask,
 		RouterActionFinishWorktree,
 		RouterActionSessionMaintenance,
 		RouterActionRepointSession:

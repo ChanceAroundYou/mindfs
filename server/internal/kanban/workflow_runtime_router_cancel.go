@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// Router 的取消三档（2026-11-21 用户裁定「解禁 cancel」）。最小够用原则：
-// 能停一个节点就不停整轮，能停一轮就不取消任务。三者都保留现场 —— worktree、
-// 会话、节点尝试记录与输出一律不删。
+// Router 的取消两档（2026-11-21 用户裁定「解禁 cancel」）。最小够用原则：
+// 能停一个节点就不停整轮。取消任务本身属用户面控制，不是 Router 动作
+// （G-WTQ 删除 cancel_task）。两档都保留现场 —— worktree、会话、节点尝试
+// 记录与输出一律不删。
 
 // CancelWorkflowNodeForRouter 取消单个节点。节点行落 cancelled 后唤醒 driver，
 // 让下游按跳过语义收敛；任务状态不因此进入终态。
@@ -139,7 +140,7 @@ func (s *Service) cancelRunflowNodeProjected(ctx context.Context, store *TaskSto
 }
 
 // CancelRunflowForRouter 停掉这一轮 Run，但把任务放回 waiting_user 交给用户；
-// 取消任务本身是另一档（CancelTaskForRouter）。
+// 取消任务本身属用户面控制（Service.Cancel），不是 Router 动作。
 func (s *Service) CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {
 	return s.stopRunflowToWaitingUser(ctx, rootID, taskID, reason, "run_cancelled_by_router")
 }
@@ -196,24 +197,6 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 	_ = store.BlockWorkflowCommentQueue(ctx, task.ID)
 	s.broadcastTask(ctx, store, task.ID)
 	return nil
-}
-
-// CancelTaskForRouter 把任务收成 cancelled（终态），沿用人工取消的同一条路径。
-func (s *Service) CancelTaskForRouter(ctx context.Context, rootID, taskID, reason string) error {
-	if strings.TrimSpace(reason) == "" {
-		return errors.New("cancel_task reason required")
-	}
-	// Service.Cancel 对终态任务是幂等的（返回详情、不报错）；监管这一侧要明确
-	// 拒绝 —— 已收尾的任务没有可取消的东西，静默成功会让 Router 误以为收了尾。
-	_, task, err := s.loadForMove(ctx, rootID, taskID)
-	if err != nil {
-		return err
-	}
-	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
-	}
-	_, err = s.Cancel(ctx, MoveInput{RootID: rootID, TaskID: taskID, Reason: reason})
-	return err
 }
 
 // RestoreWorkflowNodeForRouter 恢复已取消/未知的节点到可追踪状态（queued）。

@@ -97,9 +97,9 @@ type ActivityService struct {
 	nodeRetrier ActivityNodeRetrier
 	// runResumer 是主动监管的「唤醒停住的 Run」端口；nil 时 resume_run 明确失败。
 	runResumer ActivityRunResumer
-	// runCanceller 是取消三档的端口；nil 时 cancel_node/run/task 明确失败。
+	// runCanceller 是取消两档的端口；nil 时 cancel_node/cancel_run 明确失败。
 	runCanceller ActivityRunCanceller
-	// taskMover 是暂停/恢复端口（pause_task / resume_task）；nil 时明确失败。
+	// taskMover 是暂停/恢复端口（pause_task / resume_run 对 paused 任务）；nil 时明确失败。
 	taskMover ActivityTaskMover
 	// nodeAdmin 是节点级管理（改档 / 跳过）的端口；nil 时两个动作明确失败。
 	nodeAdmin ActivityNodeAdmin

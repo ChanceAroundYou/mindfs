@@ -250,14 +250,13 @@ const (
 	RouterActionNotifyUser RouterActionKind = "notify_user"
 	// S3：唤醒一个还有 open 节点、但没有回合在跑的 Run；把机器停手交还给用户。
 	RouterActionResumeRun RouterActionKind = "resume_run"
-	// 执行层控制：pause 是中间态（可 resume），与 cancel（终态）分离。
-	// pause_task / pause_run 都走 Service.Pause；resume_task 走 Service.Resume。
-	RouterActionPauseTask  RouterActionKind = "pause_task"
-	RouterActionPauseRun   RouterActionKind = "pause_run"
-	RouterActionResumeTask RouterActionKind = "resume_task"
-	RouterActionEscalate   RouterActionKind = "escalate"
-	// W1 取消三档（2026-11-21 用户裁定「解禁 cancel」）：最小够用原则 ——
-	// 能停一个节点就不要停整轮，能停一轮就不要取消任务。
+	// 执行层控制：pause_task 是中间态（可 resume_run），与 cancel（终态）分离。
+	// G-WTQ：pause_run / resume_task 已删除 —— 任务的暂停/恢复不进 Router 动作面。
+	RouterActionPauseTask RouterActionKind = "pause_task"
+	RouterActionEscalate  RouterActionKind = "escalate"
+	// W1 取消两档（2026-11-21 用户裁定「解禁 cancel」）：最小够用原则 ——
+	// 能停一个节点就不要停整轮；取消任务本身属用户面控制，不是 Router 动作
+	// （G-WTQ 删除 cancel_task）。
 	RouterActionCancelNode RouterActionKind = "cancel_node"
 	// RouterActionInterruptNode 只打断在跑的那一回合，不改行状态、不杀进程。
 	// 与 cancel_node 的区别就在「留不留现场」：cancel_node 打断 + 终止 + 落
@@ -293,8 +292,7 @@ const (
 	RouterActionSessionMaintenance RouterActionKind = "session_maintenance"
 	// repoint_session 把当前任务的一条会话搬到指定目录（留空 = 项目主 checkout）；属写动作（关 agent pool、搬转录、推进游标），不能与同轮执行/收尾并排。
 	RouterActionRepointSession RouterActionKind = "repoint_session"
-	RouterActionCancelRun      RouterActionKind = "cancel_run"
-	RouterActionCancelTask     RouterActionKind = "cancel_task"
+	RouterActionCancelRun RouterActionKind = "cancel_run"
 	// RouterActionRestoreNode 是运维/Router 修正：节点被标为 cancelled/unknown
 	// 但 worker 实际仍在运行或可以重试，恢复到 queued 让它重新进入可追踪状态。
 	RouterActionRestoreNode RouterActionKind = "restore_node"

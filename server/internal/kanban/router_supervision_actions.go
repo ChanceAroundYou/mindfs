@@ -21,7 +21,7 @@ const (
 func supervisionIsWriteAction(kind RouterActionKind) bool {
 	switch kind {
 	case RouterActionRetryNode, RouterActionNotifyUser, RouterActionResumeRun, RouterActionEscalate,
-		RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:
+		RouterActionCancelNode, RouterActionCancelRun:
 		return true
 	default:
 		return false
@@ -61,7 +61,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
 					"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 			}
-		case RouterActionCancelNode, RouterActionCancelRun, RouterActionCancelTask:
+		case RouterActionCancelNode, RouterActionCancelRun:
 			if obs == nil {
 				return fmt.Errorf("%s requires a supervision block; this turn has none", action.Kind)
 			}
@@ -116,9 +116,9 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			if len(obs.OpenNodes) == 0 {
 				return errors.New("resume_run is not allowed: this run has no open nodes left")
 			}
-		case RouterActionPauseTask, RouterActionPauseRun, RouterActionResumeTask:
+		case RouterActionPauseTask:
 			// 执行层控制不依赖 supervision 开关：事实由 brief 的 Execution 快照
-			// 提供，合法性由 Service.Pause/Resume 的状态机兜底。reason 可选，
+			// 提供，合法性由 Service.Pause 的状态机兜底。reason 可选，
 			// 但有长度上限（复用 cancel 的 body 上限）。
 			if len(action.Body) > routerActionBodyMaxBytes {
 				return fmt.Errorf("%s reason exceeds %d bytes", action.Kind, routerActionBodyMaxBytes)
@@ -174,8 +174,9 @@ func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (Su
 	return SupervisionNodeState{}, false
 }
 
-// validateCancelAction 校验取消三档的参数与保护边界。最小够用原则在参数层
-// 也成立：cancel_node 必须指向本轮还开着的节点，cancel_task 必须给出原因。
+// validateCancelAction 校验取消两档的参数与保护边界。最小够用原则在参数层
+// 也成立：cancel_node 必须指向本轮还开着的节点。任务级取消属用户面控制，
+// 不是 Router 动作（G-WTQ 删除 cancel_task）。
 func validateCancelAction(obs *SupervisionObservation, action RouterAction) error {
 	switch action.Kind {
 	case RouterActionCancelNode:
@@ -212,10 +213,6 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 				return fmt.Errorf("cancel_run is not allowed: node %s (%s) is waiting for approval and can only be approved or rejected by the user",
 					node.NodeID, node.NodeKind)
 			}
-		}
-	case RouterActionCancelTask:
-		if strings.TrimSpace(action.Body) == "" {
-			return errors.New("cancel_task reason required")
 		}
 	}
 	return nil

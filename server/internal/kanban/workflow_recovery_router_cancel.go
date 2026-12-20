@@ -12,7 +12,7 @@ import (
 //
 //   - cancel_node：行改 cancelled → 唤醒 driver 继续跑下游。进程死在两者之间时
 //     这一轮并没有被放弃，重启要做的只是唤醒，绝不能把整轮冻成「已取消」。
-//   - cancel_run / cancel_task：行 → run_cancelled 事件 → 投影冻结 → 结算回复 →
+//   - cancel_run：行 → run_cancelled 事件 → 投影冻结 → 结算回复 →
 //     任务放回 waiting_user。进程死在中间任何一步都会留下「账本说取消了、界面
 //     还在转」的半写状态，启动时按 run_cancelled 幂等重放剩下的收尾。
 //
