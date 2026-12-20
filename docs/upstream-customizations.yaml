@@ -8818,7 +8818,7 @@ groups:
       - 'server/internal/kanban/activity_service_turns.go:func (s *ActivityService) runTurn('
       - 'server/internal/kanban/service_activities.go:func (s *Service) WaitActivityTurnsIdle('
       - 'server/internal/kanban/service_activities.go:svc.SetTurnTracker(&s.activityTurns)'
-      - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning {'
+      - 'server/internal/kanban/workflow_driver_loop.go:if status == StatusPending && currentStatus == StatusRunning && !hasSuspendedNode(run) {'
       - 'server/internal/api/ws_test.go:svc.WaitWorkflowRunIdle(waitCtx, root.ID, detail.Task.ID)'
       - 'web/src/components/task/ActivityMessage.tsx:data-testid="activity-footer"'
       - 'web/src/components/task/ActivityMessage.tsx:workflowDisplayName(activity.workflow_version_id, workflowNames)'
