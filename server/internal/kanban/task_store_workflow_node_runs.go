@@ -78,6 +78,10 @@ func (s *TaskStore) LatestWorkflowWorkerSession(ctx context.Context, taskID stri
 		 FROM workflow_node_runs nr
 		 JOIN workflow_runs wr ON wr.id = nr.run_id
 		 WHERE wr.task_id = ? AND nr.session_key <> ''
+         AND NOT EXISTS (SELECT 1 FROM workflow_node_runs newer
+             WHERE newer.run_id=nr.run_id AND newer.node_id=nr.node_id
+             AND newer.loop_path=nr.loop_path AND newer.iteration=nr.iteration
+             AND newer.attempt>nr.attempt)
 		 ORDER BY nr.updated_at DESC, nr.id DESC LIMIT 1`,
 		strings.TrimSpace(taskID)))
 	if err != nil {

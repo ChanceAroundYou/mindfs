@@ -45,3 +45,16 @@ func TestLatestWorkflowWorkerSessionIgnoresNodesWithoutSession(t *testing.T) {
 		t.Fatalf("ok=%v err=%v, want no worker session", ok, err)
 	}
 }
+
+func TestLatestWorkflowWorkerSessionDoesNotResurrectUnboundHistory(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "unbound-task", "unbound-run", workflowCommentTestGraph)
+	old := startWorkflowAgentNode(t, store, run.ID, "build", "obsolete")
+	next := NodeRun{ID: workflowNodeRunID(run.ID, "build", "", 0, 2), RunID: run.ID, NodeID: "build", Attempt: 2, PrevAttemptID: old.ID, Status: NodeRunQueued}
+	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, next); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if n, ok, err := store.LatestWorkflowWorkerSession(ctx, run.TaskID); ok || err != nil {
+		t.Fatalf("selected historical binding %q: %v", n.SessionKey, err)
+	}
+}
