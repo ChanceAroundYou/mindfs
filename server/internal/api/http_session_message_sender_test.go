@@ -35,6 +35,18 @@ func newMessageSenderTestHandler(t *testing.T) (*HTTPHandler, *chi.Mux, string, 
 	h := &HTTPHandler{AppContext: app}
 	router := chi.NewRouter()
 	router.Post("/api/sessions/{key}/messages", h.handleSessionUserMessage)
+	// 清理必须先把根摘出注册表，再让 t.TempDir 删目录：回合收尾跑在后台 goroutine 里，
+	// WaitTurn 只等到广播 session.done 就返回，收尾（含 GetSessionManager 回查）还没走完。
+	// 目录先没掉时，回查会判 root 不存在 → removeMissingRoot → 注册表 Save，而
+	// fs.Registry.saveLocked 的 MkdirAll 把整棵临时目录连 registry.json 一起写回来，
+	// 于是 /var/tmp 下每跑一次留下一个用例目录（实测本文件两个用例各累计数百个）。
+	// 先摘根：后续回查直接拿到 root not found，注册表也没有可写的落点。
+	// RemoveRoot 同时关 watcher 与 session 库，后台写入随之下沉。
+	t.Cleanup(func() {
+		if _, err := app.RemoveRoot(root.RootPath); err != nil {
+			t.Logf("remove test root %s: %v", root.ID, err)
+		}
+	})
 	return h, router, root.ID, manager
 }
 
