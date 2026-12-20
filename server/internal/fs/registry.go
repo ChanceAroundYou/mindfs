@@ -178,6 +178,15 @@ func (r *Registry) Remove(root string) (RootInfo, error) {
 		}
 	}
 	r.order = nextOrder
+	// 根所属的配置目录已经被删除时（例如进程退出清理 / 临时目录回收），
+	// Remove 只更新内存，不再通过 saveLocked 的 MkdirAll 把目录重新造出来。
+	if _, err := os.Stat(filepath.Dir(r.path)); err != nil {
+		if os.IsNotExist(err) {
+			return dir, nil
+		}
+		rollback()
+		return RootInfo{}, apperr.Wrap("stat", filepath.Dir(r.path), err)
+	}
 	if err := r.saveLocked(); err != nil {
 		rollback()
 		return RootInfo{}, err
