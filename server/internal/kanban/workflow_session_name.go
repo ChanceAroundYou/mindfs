@@ -46,25 +46,9 @@ func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode Runf
 	return base + " · " + suffix
 }
 
-// RunflowSessionName 给「一轮工作流共用的那条会话」起名。
-//
-// 与节点会话名同源（任务名 / #N + 这轮留言片段），但不带节点名 —— 它不属于
-// 某个节点。留言为空时退回 base，保证名字永远非空。
-func RunflowSessionName(base, userInput string) string {
-	base = strings.TrimSpace(base)
-	snippet := firstLineSnippet(userInput, 20)
-	if snippet == "" {
-		return base
-	}
-	if base == "" {
-		return snippet
-	}
-	return base + " · " + snippet
-}
-
 // RunflowNodeMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
-// 重试会建 attempt+1 的 RunflowNode（session_key 为空，per_node 策略于是又开一个
-// 新会话），循环每次迭代同理 —— 这两条路径的节点名与触发留言都和首次执行
+// 重试会建 attempt+1 的 RunflowNode（session_key 为空，默认的 new_session 于是又
+// 开一条新会话），循环每次迭代同理 —— 这两条路径的节点名与触发留言都和首次执行
 // 逐字相同，只有这个标记能把它们分开。
 //
 // 首次尝试（attempt<=1）与首轮迭代（iteration<=1）返回空串：普通执行的会话名

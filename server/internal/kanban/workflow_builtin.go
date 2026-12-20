@@ -24,7 +24,9 @@ func BuiltinWorkflowDefinition() WorkflowDefinition {
 			Params: map[string]any{
 				"prompt":           "{previous_input}",
 				"writes_workspace": true,
-				"session_strategy": SessionStrategyTaskMain,
+				// 不声明 session_strategy：普通留言要在任务主会话里接着说，而主会话
+				// key 只有跑起来才知道，由 builtinMainSessionJoin 在执行期解析成显式
+				// specified_session（plan §8.1 只保留两种用户可选取值）。
 			},
 		}},
 	}

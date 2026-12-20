@@ -38,11 +38,11 @@ type WorkflowNodeExecution struct {
 	SessionStrategy SessionStrategy
 	// SpecifiedSessionKey 是 specified_session 指名的已有会话，其余策略下为空。
 	SpecifiedSessionKey string
-	// ReuseSessionKey 是 same_stage 往前找到的同 node+loop_path 会话，空表示没有。
-	ReuseSessionKey string
-	// RunSessionKey 是这一轮 Run 已经绑定的共享会话（run 策略）。空表示还没建：
-	// 适配器建好之后由 prepare 写回 Run，后续节点直接复用。
-	RunSessionKey string
+	// SpecifiedSessionOptional 表示这个指定会话只是「有就用」：指向的会话已经
+	// 不存在时新建一条，而不是让整轮失败。内置单节点 Workflow（普通留言）并入
+	// 任务主会话时带它 —— 主会话被删不该让任务彻底不能留言。用户图里的
+	// specified_session 不带它：指名一条不存在的会话必须显式失败。
+	SpecifiedSessionOptional bool
 	// BoundSessionKey 是显式 session_id 绑定（节点 params.session_binding）：
 	// 适配器层校验会话存在并复用它；不存在显式拒绝，不静默新建。
 	BoundSessionKey string
@@ -334,18 +334,25 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if err != nil {
 		return WorkflowNodeExecution{}, err
 	}
+	optionalSpecified := false
+	// 独立 worktree 的会话不能跨 workspace 复用（上面 binding 已让位给工作区安全），
+	// 并进主会话同样不能把它拽回任务树里那条对话。
+	if joined, key, ok := builtinMainSessionJoin(run, task, runflowNode); ok && !WorkflowNodeWorkspaceOf(node).Independent {
+		strategy, specifiedKey, optionalSpecified = joined, key, true
+	}
 	exec := WorkflowNodeExecution{
-		RootID:              task.RootID,
-		RuntimeRootPath:     rootPath,
-		Task:                task,
-		Run:                 run,
-		Node:                node,
-		RunflowNode:         runflowNode,
-		SessionStrategy:     strategy,
-		SpecifiedSessionKey: specifiedKey,
-		BoundSessionKey:     boundSessionKey,
-		Prompt:              prompt,
-		UserInput:           values["previous_input"],
+		RootID:                   task.RootID,
+		RuntimeRootPath:          rootPath,
+		Task:                     task,
+		Run:                      run,
+		Node:                     node,
+		RunflowNode:              runflowNode,
+		SessionStrategy:          strategy,
+		SpecifiedSessionKey:      specifiedKey,
+		SpecifiedSessionOptional: optionalSpecified,
+		BoundSessionKey:          boundSessionKey,
+		Prompt:                   prompt,
+		UserInput:                values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
 		// harness 全局默认（留空）。
 		//
@@ -353,26 +360,9 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
 		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), runflowNode),
 	}
-	// same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一条会话。
-	// RunflowNode 自己是新行，所以往前找最近一个已绑定会话的行。
-	if strategy == SessionStrategySameStage && strings.TrimSpace(runflowNode.SessionKey) == "" {
-		key, err := store.LatestWorkflowNodeSessionKey(ctx, run.ID, node.ID, runflowNode.LoopPath)
-		if err != nil {
-			return WorkflowNodeExecution{}, err
-		}
-		exec.ReuseSessionKey = key
-	}
-	// run：一轮 Run 一条会话。持锁读-建-写回，并行分支同时起步时也只有一条
-	// 会话会被记成 Run 的会话（另一条的建会话请求在锁内看到已有 key 就复用）。
-	if strategy == SessionStrategyRun {
-		release := s.lockRunflowSession(run.ID)
-		defer release()
-		key, err := store.RunflowSessionKey(ctx, run.ID)
-		if err != nil {
-			return WorkflowNodeExecution{}, err
-		}
-		exec.RunSessionKey = key
-	}
+	// 首次会话策略只有两种取值（plan §8.1），到这里已经解析完；剩下的是「有
+	// 绑定的会话就继续它」，由 runner 按 RunflowNode.SessionKey 判定（§8.2）。
+	// 多节点共享一条会话不再是策略，而是各自 specified_session 到同一个 key。
 	sessionKey, err := runner.EnsureWorkflowNodeSession(ctx, exec)
 	if err != nil {
 		return WorkflowNodeExecution{}, err
@@ -382,17 +372,6 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	// 选新会话不动主会话，只有 Router/Service 显式变更才移动它。
 	if err := store.EnsureTaskMainSession(ctx, task.ID, exec.RunflowNode.SessionKey); err != nil {
 		return WorkflowNodeExecution{}, err
-	}
-	if strategy == SessionStrategyRun && exec.RunflowNode.SessionKey != "" {
-		// 先到先得；返回的 key 才是 Run 的会话。理论上锁内不会落败，跨进程
-		// 并发时仍以库里已写入的为准。
-		bound, err := store.SetRunflowSessionKey(ctx, run.ID, exec.RunflowNode.SessionKey)
-		if err != nil {
-			return WorkflowNodeExecution{}, err
-		}
-		if bound != "" {
-			exec.RunflowNode.SessionKey = bound
-		}
 	}
 	return exec, nil
 }

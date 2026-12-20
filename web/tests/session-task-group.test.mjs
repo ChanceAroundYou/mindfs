@@ -239,12 +239,13 @@ test("nested 只借缩进，不改子会话语义", () => {
   assert.doesNotMatch(hook, /nested/, "nested must not leak into the subagent flag");
 });
 
-// 后端缺省是 new_session（每节点一条会话）；run 才是把整轮并成一条会话的策略。
+// 后端只有两种首次策略：new_session（缺省，每节点一条会话）与 specified_session
+// （绑定一条明确指定的已有会话）。开关的判据是显式写了 new_session。
 test("节点「另起会话」写 session_strategy=new_session，取消则回落缺省", () => {
   assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent" }), false, "没写策略时没有显式声明");
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "run" } }), false);
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "run" } }), false, "run 已不是策略");
   assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "new_session" } }), true);
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "specified_session" } }), true);
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "specified_session" } }), false, "指名既有会话不是新开");
 
   const on = setWorkflowNodeStartsNewSession({ prompt: "实现" }, true);
   assert.equal(on.session_strategy, "new_session");

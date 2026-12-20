@@ -5,11 +5,12 @@ import (
 	"strings"
 )
 
-// SessionStrategy 是 Agent 节点首次建立会话绑定时用的策略：只决定「这个节点
-// 第一次要不要新建会话、绑到哪条」，不决定会话之后的生命周期。
+// SessionStrategy 是 Agent 节点首次建立会话绑定时用的策略，**只有两种取值**
+// （plan 2026-12-19 §8.1）：新建，或绑定到明确指定的已有会话。
 //
 // 只有首次绑定用到它：节点已经有绑定的会话时，继续、重试、恢复都用当前那条
-// （plan 2026-12-19 §8.2），策略不参与。
+// （§8.2），策略不参与。多节点共享一条会话不再是一种策略，而是几个节点各自
+// specified_session 到同一个 key（§8.4）。
 //
 // 它是 string 的别名而不是新类型：策略值住在 node.params 这个 map[string]any
 // 里，别的类型会让 `v.(string)` 断言静默失败，节点声明就被当成没写。
@@ -20,18 +21,7 @@ const (
 	// 用自己的会话，名字带节点名，同一轮里各节点互不干扰。
 	SessionStrategyNew SessionStrategy = "new_session"
 	// SessionStrategySpecified 首次绑定到 specified_session_key 指名的已有会话。
-	// 多节点共享一条会话就靠几个节点各自 specified_session 到同一个 key。
 	SessionStrategySpecified SessionStrategy = "specified_session"
-
-	// 以下是显式的共享策略，语义不变，只是随类型改名：
-	// SessionStrategyTaskMain 并入任务主会话；只有显式选择才允许，避免默认执行档
-	// 把 worker 混进用户主线程。
-	SessionStrategyTaskMain SessionStrategy = "task_main"
-	// SessionStrategySameStage 复用同一 node + loop_path 最近绑定过的那条会话。
-	SessionStrategySameStage SessionStrategy = "same_stage"
-	// SessionStrategyRun 让同一轮 Run 的节点共用一条会话，一次工作流就是一段连续
-	// 对话；要单独开对话的节点显式写 new_session / same_stage / task_main。
-	SessionStrategyRun SessionStrategy = "run"
 )
 
 // 节点参数键。都在 node.params 上，与其他节点参数同一层。
@@ -42,15 +32,14 @@ const (
 
 // SessionStrategyValues 是校验用的允许值名单。顺序固定，错误文案按它拼。
 func SessionStrategyValues() []string {
-	return []string{
-		string(SessionStrategyNew), string(SessionStrategySpecified),
-		string(SessionStrategyTaskMain), string(SessionStrategySameStage), string(SessionStrategyRun),
-	}
+	return []string{string(SessionStrategyNew), string(SessionStrategySpecified)}
 }
 
 // ParseSessionStrategy 解析节点的首次会话策略。未配置落 SessionStrategyNew。
-// 名字不认识就明确拒绝 —— 旧策略名（always_new / per_node）只存在于历史库与
-// 历史文档里，运行期不做兼容别名。
+//
+// 名单外的值一律明确拒绝，不做运行期兼容别名：旧的 task_main / same_stage / run /
+// always_new / per_node 只存在于旧库与历史文档里，它们的共享语义已经不由节点策略
+// 表达。旧库映射见 MapLegacySessionStrategy。
 //
 // specified_session 必须带非空 specified_session_key：没有目标的绑定无法执行，
 // 静默新建一条会话比失败更误导。new_session 忽略 specified_session_key。
@@ -70,8 +59,6 @@ func ParseSessionStrategy(node WorkflowNode) (SessionStrategy, string, error) {
 				node.ID, WorkflowNodeSessionStrategyParam, value, WorkflowNodeSpecifiedSessionKeyParam)
 		}
 		return SessionStrategySpecified, key, nil
-	case SessionStrategyTaskMain, SessionStrategySameStage, SessionStrategyRun:
-		return SessionStrategy(value), key, nil
 	default:
 		return "", "", fmt.Errorf("node %s: %s=%q is not allowed; allowed: %s",
 			node.ID, WorkflowNodeSessionStrategyParam, value, strings.Join(SessionStrategyValues(), ", "))

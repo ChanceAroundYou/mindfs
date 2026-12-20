@@ -344,8 +344,11 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 }
 
 // LatestWorkflowNodeSessionKey returns the most recent bound session for the
-// same run/node/loop path so session_strategy=same_stage can continue it.
-// No earlier binding is a normal state, not an error.
+// same run/node/loop path. No earlier binding is a normal state, not an error.
+//
+// session_strategy=same_stage 曾用它延续历次迭代的会话；那条策略已删除
+// （plan §8.1 只保留 new_session / specified_session），此方法留着给「按
+// run/node/loop 找最近一条会话」的排查路径，不参与会话选择。
 func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nodeID, loopPath string) (string, error) {
 	var key string
 	err := s.db.QueryRowContext(ctx,

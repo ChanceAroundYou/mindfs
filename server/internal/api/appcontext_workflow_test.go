@@ -71,39 +71,9 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 	app, rootID := newWorkflowAdapterTestApp(t)
 	task := kanban.Task{ID: "task-wf-1", TaskNumber: 7, Name: "工作流任务"}
 	node := kanban.WorkflowNode{ID: "build", Name: "实现", Kind: kanban.NodeKindAgent}
-	runflowNode := kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1}
-
-	// 显式 run 策略：一轮 Run 一条会话。首次没有 Run 会话时建一条 —— 名字不带
-	// 节点名，它不属于某个节点，只带这轮留言片段。（默认策略自 2026-12-13 起
-	// 是 per_node，共享 Run 会话必须显式声明。）
-	runNode := node
-	runNode.Params = map[string]any{"session_strategy": kanban.SessionStrategyRun}
-	runExec := workflowAdapterExec(rootID, task, runNode, runflowNode)
-	runExec.UserInput = "把这轮做完"
-	first, err := app.EnsureWorkflowNodeSession(ctx, runExec)
-	if err != nil {
-		t.Fatalf("run first: %v", err)
-	}
-	if got := sessionNameForTest(t, app, rootID, first); got != "工作流任务 / #7 · 把这轮做完" {
-		t.Fatalf("run session name = %q, want 工作流任务 / #7 · 把这轮做完", got)
-	}
-	// 同一轮 Run 的另一个节点拿到的是同一条会话（prepare 已把 key 写回 Run）。
-	second := workflowAdapterExec(rootID, task, runNode, kanban.RunflowNode{ID: "nr-2", RunID: "run-1", NodeID: "review", Attempt: 1})
-	second.RunSessionKey = first
-	got, err := app.EnsureWorkflowNodeSession(ctx, second)
-	if err != nil || got != first {
-		t.Fatalf("run second node = %q err=%v, want %q", got, err, first)
-	}
-	// 升级前的 Run 没有共享会话，但节点已绑过会话：恢复时必须继续它，不能被
-	// 切到一段新对话。
-	legacy := workflowAdapterExec(rootID, task, runNode, kanban.RunflowNode{ID: "nr-legacy", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: first})
-	got, err = app.EnsureWorkflowNodeSession(ctx, legacy)
-	if err != nil || got != first {
-		t.Fatalf("run legacy resume = %q err=%v, want %q", got, err, first)
-	}
 
 	// 显式 new_session：每个节点实例自己的会话，名字带上节点名以区分。
-	perNode := func(runID, nodeID string) string {
+	newSession := func(runID, nodeID string) string {
 		t.Helper()
 		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-" + nodeID, RunID: runID, NodeID: nodeID, Attempt: 1})
 		exec.SessionStrategy = kanban.SessionStrategyNew
@@ -113,35 +83,29 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 		}
 		return key
 	}
-	nodeFirst := perNode("run-per-node", "build")
+	nodeFirst := newSession("run-per-node", "build")
 	if got := sessionNameForTest(t, app, rootID, nodeFirst); got != "工作流任务 / #7 · 实现" {
 		t.Fatalf("new_session session name = %q, want 工作流任务 / #7 · 实现", got)
 	}
-	if nodeSecond := perNode("run-per-node", "review"); nodeSecond == nodeFirst {
+	if nodeSecond := newSession("run-per-node", "review"); nodeSecond == nodeFirst {
 		t.Fatal("new_session reused another node run's session")
 	}
 	// Resume: the RunflowNode already has a bound session, so keep it.
 	resumed := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: nodeFirst})
 	resumed.SessionStrategy = kanban.SessionStrategyNew
-	got, err = app.EnsureWorkflowNodeSession(ctx, resumed)
+	got, err := app.EnsureWorkflowNodeSession(ctx, resumed)
 	if err != nil || got != nodeFirst {
 		t.Fatalf("new_session resume = %q err=%v, want %q", got, err, nodeFirst)
 	}
-	// same_stage continues the earlier iteration/attempt session.
-	same := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-3", RunID: "run-1", NodeID: "build", Attempt: 2})
-	same.SessionStrategy = kanban.SessionStrategySameStage
-	same.ReuseSessionKey = nodeFirst
-	got, err = app.EnsureWorkflowNodeSession(ctx, same)
-	if err != nil || got != nodeFirst {
-		t.Fatalf("same_stage = %q err=%v, want %q", got, err, nodeFirst)
-	}
-	// specified_session 绑到指名的已有会话，即使这个节点还没绑定过。
-	specified := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "build", Attempt: 3})
+
+	// specified_session 绑到指名的已有会话，即使这个节点还没绑定过 —— 共享会话
+	// 就是这么来的：几个节点各自指名同一个 key（plan §8.4）。
+	specified := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "review", Attempt: 3})
 	specified.SessionStrategy = kanban.SessionStrategySpecified
-	specified.SpecifiedSessionKey = first
+	specified.SpecifiedSessionKey = nodeFirst
 	got, err = app.EnsureWorkflowNodeSession(ctx, specified)
-	if err != nil || got != first {
-		t.Fatalf("specified_session = %q err=%v, want %q", got, err, first)
+	if err != nil || got != nodeFirst {
+		t.Fatalf("specified_session = %q err=%v, want %q", got, err, nodeFirst)
 	}
 	// 指名的会话不存在：显式失败，不静默另起一条。
 	missing := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-6", RunID: "run-1", NodeID: "build", Attempt: 1})
@@ -150,14 +114,15 @@ func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 	if got, err = app.EnsureWorkflowNodeSession(ctx, missing); err == nil {
 		t.Fatalf("specified_session with a missing session = %q, want an error", got)
 	}
-	// task_main explicitly joins the task main session.
-	mainTask := task
-	mainTask.MainSessionKey = first
-	mainExec := workflowAdapterExec(rootID, mainTask, node, kanban.RunflowNode{ID: "nr-5", RunID: "run-1", NodeID: "build", Attempt: 1})
-	mainExec.SessionStrategy = kanban.SessionStrategyTaskMain
-	got, err = app.EnsureWorkflowNodeSession(ctx, mainExec)
-	if err != nil || got != first {
-		t.Fatalf("task_main = %q err=%v, want %q", got, err, first)
+	// optional 的指定会话只是「有就用」：内置单节点并入任务主会话时带它，主会话被删
+	// 不该让任务彻底不能留言。
+	optional := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-5", RunID: "run-1", NodeID: "build", Attempt: 1})
+	optional.SessionStrategy = kanban.SessionStrategySpecified
+	optional.SpecifiedSessionKey = "task-main-that-is-gone"
+	optional.SpecifiedSessionOptional = true
+	got, err = app.EnsureWorkflowNodeSession(ctx, optional)
+	if err != nil || got == "" || got == missing.SpecifiedSessionKey {
+		t.Fatalf("optional specified_session = %q err=%v, want a fresh session", got, err)
 	}
 }
 

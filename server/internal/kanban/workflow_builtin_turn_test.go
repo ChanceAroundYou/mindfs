@@ -102,8 +102,10 @@ func TestSelectedDirectExecutionCreatesBuiltInRunflow(t *testing.T) {
 	if node.Kind != NodeKindAgent {
 		t.Fatalf("node kind = %q, want agent", node.Kind)
 	}
-	if got := node.Params["session_strategy"]; got != SessionStrategyTaskMain {
-		t.Fatalf("session_strategy = %v, want %q", got, SessionStrategyTaskMain)
+	// 内置节点不声明 session_strategy：并进任务主会话由执行期解析成显式
+	// specified_session —— 主会话 key 只有跑起来才知道。
+	if _, ok := node.Params[WorkflowNodeSessionStrategyParam]; ok {
+		t.Fatalf("built-in node declares %s = %v, want it unset", WorkflowNodeSessionStrategyParam, node.Params[WorkflowNodeSessionStrategyParam])
 	}
 	if agentAct.RunID != run.ID {
 		t.Fatalf("agent activity run_id = %q, want %q", agentAct.RunID, run.ID)
@@ -251,8 +253,11 @@ func TestBuiltInRunflowRunflowNodesThroughNodeRunner(t *testing.T) {
 		t.Fatalf("node runner calls = %d, want 1", len(runner.execs))
 	}
 	exec := runner.execs[0]
-	if exec.SessionStrategy != SessionStrategyTaskMain {
-		t.Fatalf("session policy = %q, want %q", exec.SessionStrategy, SessionStrategyTaskMain)
+	// 普通留言并进任务主会话：执行期解析成显式 specified_session，且是「有就用」——
+	// 主会话被删时新建一条，而不是让任务彻底不能留言。
+	if exec.SessionStrategy != SessionStrategySpecified || exec.SpecifiedSessionKey != "sess-main" || !exec.SpecifiedSessionOptional {
+		t.Fatalf("exec = %q/%q optional=%v, want specified_session/sess-main optional=true",
+			exec.SessionStrategy, exec.SpecifiedSessionKey, exec.SpecifiedSessionOptional)
 	}
 	if exec.Task.MainSessionKey != "sess-main" {
 		t.Fatalf("exec task main session = %q, want sess-main", exec.Task.MainSessionKey)
@@ -269,7 +274,7 @@ func TestBuiltInRunflowRunflowNodesThroughNodeRunner(t *testing.T) {
 		t.Fatalf("main session key = %q after run, want sess-main untouched", reloaded.MainSessionKey)
 	}
 	if run.SessionKey != "" {
-		t.Fatalf("run session key = %q, want empty (task_main does not bind a run session)", run.SessionKey)
+		t.Fatalf("run session key = %q, want empty (并入主会话不绑 Run 会话)", run.SessionKey)
 	}
 }
 

@@ -2,14 +2,16 @@ package kanban
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"mindfs/server/internal/fs"
 )
 
-// 2026-11-20 用户决策：一轮 Run 一条会话。Run 上的 session_key 必须能写、
-// 能读回，而且先到先得 —— 并行分支同时起步时只有一条会话能成为 Run 的会话。
+// runflows.session_key 是「一轮 Run 一条会话」的存储层：能写、能读回，而且
+// 先到先得 —— 并行分支同时起步时只有一条会话能成为 Run 的会话。节点侧已经不再
+// 由 prepare 回写它（plan §8.1），但投递锁与历史 Run 仍读这个键。
 func TestRunflowSessionKeyFirstWriterWins(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("run-session-root", "run-session-root", t.TempDir())
@@ -131,16 +133,21 @@ func TestTaskRelatedSessionKeysIncludesRunSession(t *testing.T) {
 	}
 }
 
-// prepare 阶段的 run 策略必须把「第一个节点建的会话」写回 Run，第二个节点
-// 拿到的是同一个 key；显式 always_new 的节点则不碰 Run 的会话。
+// 多节点共享一条会话不再是策略（plan §8.1 只保留 new_session / specified_session），
+// 而是几个节点各自 specified_session 到同一个 key。prepare 不再往
+// runflows.session_key 回写「第一个节点建的会话」。
 type recordingSessionRunner struct {
 	seen []WorkflowNodeExecution
 }
 
 func (r *recordingSessionRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
 	r.seen = append(r.seen, exec)
-	if exec.RunSessionKey != "" {
-		return exec.RunSessionKey, nil
+	// 已经绑定过的会话就是当前会话：继续、重试、恢复都用它（plan §8.2）。
+	if key := strings.TrimSpace(exec.RunflowNode.SessionKey); key != "" {
+		return key, nil
+	}
+	if exec.SessionStrategy == SessionStrategySpecified && exec.SpecifiedSessionKey != "" {
+		return exec.SpecifiedSessionKey, nil
 	}
 	return "sess-" + exec.Node.ID, nil
 }
@@ -149,7 +156,7 @@ func (r *recordingSessionRunner) RunWorkflowNode(_ context.Context, exec Workflo
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone, SessionKey: exec.RunflowNode.SessionKey}, nil
 }
 
-func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
+func TestPrepareWorkflowNodeSharesSessionViaSpecifiedStrategy(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("share-session-root", "share-session-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -162,8 +169,8 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
-		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现", "session_strategy": SessionStrategyRun}},
-		{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查", "session_strategy": SessionStrategyRun}},
+		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现", "session_strategy": SessionStrategySpecified, "specified_session_key": "sess-shared"}},
+		{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查", "session_strategy": SessionStrategySpecified, "specified_session_key": "sess-shared"}},
 		{ID: "probe", Kind: NodeKindAgent, Params: map[string]any{"prompt": "探针", "session_strategy": SessionStrategyNew}},
 	}}
 	run := &Runflow{ID: "share-run", TaskID: "share-task", Revision: 1, Graph: graph}
@@ -178,24 +185,25 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepare build: %v", err)
 	}
-	if first.RunflowNode.SessionKey != "sess-build" {
-		t.Fatalf("build session = %q, want sess-build", first.RunflowNode.SessionKey)
+	if first.RunflowNode.SessionKey != "sess-shared" {
+		t.Fatalf("build session = %q, want sess-shared", first.RunflowNode.SessionKey)
 	}
 	second, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[1], RunflowNode{ID: "nr-2", RunID: run.ID, NodeID: "review", Attempt: 1})
 	if err != nil {
 		t.Fatalf("prepare review: %v", err)
 	}
-	if second.RunflowNode.SessionKey != "sess-build" {
-		t.Fatalf("review session = %q, want the run session sess-build", second.RunflowNode.SessionKey)
+	if second.RunflowNode.SessionKey != "sess-shared" {
+		t.Fatalf("review session = %q, want the shared sess-shared", second.RunflowNode.SessionKey)
 	}
-	if len(runner.seen) != 2 || runner.seen[1].RunSessionKey != "sess-build" {
-		t.Fatalf("runner did not receive the bound run session: %#v", runner.seen)
+	if len(runner.seen) != 2 || runner.seen[1].SpecifiedSessionKey != "sess-shared" {
+		t.Fatalf("runner did not receive the specified session: %#v", runner.seen)
 	}
-	if key, err := store.RunflowSessionKey(ctx, run.ID); err != nil || key != "sess-build" {
-		t.Fatalf("run session = %q err=%v, want sess-build", key, err)
+	// 共享是节点各自指名同一条会话的结果，Run 自己不再记会话。
+	if key, err := store.RunflowSessionKey(ctx, run.ID); err != nil || key != "" {
+		t.Fatalf("run session = %q err=%v, want empty (prepare no longer binds a run session)", key, err)
 	}
 
-	// always_new：显式另起一段对话，不能把 Run 的共享会话改掉。
+	// new_session：显式另起一段对话，不受别人的指名会话影响。
 	third, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[2], RunflowNode{ID: "nr-3", RunID: run.ID, NodeID: "probe", Attempt: 1})
 	if err != nil {
 		t.Fatalf("prepare probe: %v", err)
@@ -203,7 +211,56 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	if third.RunflowNode.SessionKey != "sess-probe" {
 		t.Fatalf("probe session = %q, want sess-probe", third.RunflowNode.SessionKey)
 	}
-	if key, _ := store.RunflowSessionKey(ctx, run.ID); key != "sess-build" {
-		t.Fatalf("always_new overwrote run session: %q", key)
+	if key, _ := store.RunflowSessionKey(ctx, run.ID); key != "" {
+		t.Fatalf("new_session overwrote run session: %q", key)
+	}
+}
+
+// 内置单节点 Workflow（普通留言）并进任务主会话：执行期解析成显式
+// specified_session，节点已经绑过会话时不再抢答（§8.2）。
+func TestBuiltinNodeJoinsTaskMainSession(t *testing.T) {
+	ctx := context.Background()
+	root := fs.NewRootInfo("builtin-main-session-root", "builtin-main-session-root", t.TempDir())
+	store, err := NewTaskStore(root)
+	if err != nil {
+		t.Fatalf("NewTaskStore: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.CreateTask(ctx, Task{ID: "builtin-main-task", RootID: root.ID, Status: StatusPending, MainSessionKey: "sess-main"},
+		TaskEvent{ID: "builtin-main-event", TaskID: "builtin-main-task", Type: "created"}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	// 内置 Run 的 WorkflowID 是关键；图里换成普通 prompt，免得测试要先造一轮留言。
+	run := &Runflow{ID: "builtin-run", TaskID: "builtin-main-task", Revision: 1,
+		WorkflowID: WorkflowBuiltInID,
+		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "start", Kind: NodeKindAgent, Params: map[string]any{"prompt": "继续"}}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	runner := &recordingSessionRunner{}
+	svc := NewService(nil)
+	svc.SetWorkflowNodeRunner(runner)
+
+	node := run.Graph.Nodes[0]
+	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, RunflowNode{ID: "nr-builtin", RunID: run.ID, NodeID: node.ID, Attempt: 1})
+	if err != nil {
+		t.Fatalf("prepare builtin node: %v", err)
+	}
+	if exec.SessionStrategy != SessionStrategySpecified || exec.SpecifiedSessionKey != "sess-main" || !exec.SpecifiedSessionOptional {
+		t.Fatalf("builtin exec = %q/%q optional=%v, want specified_session/sess-main optional=true",
+			exec.SessionStrategy, exec.SpecifiedSessionKey, exec.SpecifiedSessionOptional)
+	}
+	if exec.RunflowNode.SessionKey != "sess-main" {
+		t.Fatalf("builtin session = %q, want the task main session", exec.RunflowNode.SessionKey)
+	}
+
+	// 已经绑定过的节点沿用当前会话，主会话不抢答（§8.2）。
+	bound, err := svc.PrepareWorkflowNode(ctx, store, run, node,
+		RunflowNode{ID: "nr-builtin-2", RunID: run.ID, NodeID: node.ID, Attempt: 2, SessionKey: "sess-own"})
+	if err != nil {
+		t.Fatalf("prepare bound builtin node: %v", err)
+	}
+	if bound.RunflowNode.SessionKey != "sess-own" {
+		t.Fatalf("bound builtin session = %q, want sess-own", bound.RunflowNode.SessionKey)
 	}
 }

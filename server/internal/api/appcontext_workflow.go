@@ -95,29 +95,16 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	switch exec.SessionStrategy {
 	case kanban.SessionStrategySpecified:
 		// 指名一条会话就必须是那条：不存在显式失败，绝不静默另起一条。
-		if !reusable(exec.SpecifiedSessionKey) {
-			return "", fmt.Errorf("specified_session_key 指向不存在的会话：%s", strings.TrimSpace(exec.SpecifiedSessionKey))
+		key := strings.TrimSpace(exec.SpecifiedSessionKey)
+		if reusable(key) {
+			return key, nil
 		}
-		return strings.TrimSpace(exec.SpecifiedSessionKey), nil
-	case kanban.SessionStrategyTaskMain:
-		// 只有显式策略才进入任务主会话；空值/未知值都落到默认分支。
-		if reusable(exec.Task.MainSessionKey) {
-			return strings.TrimSpace(exec.Task.MainSessionKey), nil
+		// optional 的指定会话只是「有就用」：内置单节点 Workflow 并入任务主会话，
+		// 主会话被删不该让任务彻底不能留言。用户图里的 specified_session 不带它。
+		if exec.SpecifiedSessionOptional {
+			break
 		}
-	case kanban.SessionStrategySameStage:
-		if reusable(exec.ReuseSessionKey) {
-			return strings.TrimSpace(exec.ReuseSessionKey), nil
-		}
-	case kanban.SessionStrategyRun:
-		// 一轮 Run 一条会话。Run 已绑定的会话优先；没有时回落到这个 RunflowNode
-		// 自己已绑定的会话 —— 升级前创建的 Run 没有共享会话，恢复中的节点必须
-		// 继续它原来那段对话，而不是被切到新对话。
-		if reusable(exec.RunSessionKey) {
-			return strings.TrimSpace(exec.RunSessionKey), nil
-		}
-		if reusable(exec.RunflowNode.SessionKey) {
-			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
-		}
+		return "", fmt.Errorf("specified_session_key 指向不存在的会话：%s", key)
 	default:
 		// new_session（未配置时的默认）：没有已绑定的会话，就新建一条。
 	}
@@ -139,10 +126,6 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	// 里完全一样。把节点名、重试/循环标记与触发这轮的用户留言拼进后缀，轮次之间
 	// 才分得开。
 	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)
-	if exec.SessionStrategy == kanban.SessionStrategyRun {
-		// 共享会话不属于某个节点：名字里不出现节点名，只带这轮留言的片段。
-		name = kanban.RunflowSessionName(base, exec.UserInput)
-	}
 	created, err := uc.CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: exec.RootID,
 		Input: session.CreateInput{

@@ -18,8 +18,9 @@ export type WorkflowEdgeDef = { from: string; to: string; route?: string };
 
 /**
  * 节点首次会话策略（后端 `session_strategy`，见 workflow_session_strategy.go）。
- * 未配置就是 `new_session`：每个 Agent 节点自己一段对话。「另起会话」的判据
- * 是显式声明了一个不是 `run` 的策略 —— `run` 才是把整轮并成一条会话的那个。
+ * 只有两种取值：`new_session`（每节点自己一段对话，也是缺省）与
+ * `specified_session`（绑定一条明确指定的已有会话，多节点共享就是这么来的）。
+ * 未配置等于 `new_session`；「另起会话」开关的判据是显式写了 `new_session`。
  */
 export const WORKFLOW_NODE_SESSION_STRATEGY_PARAM = "session_strategy";
 export const WORKFLOW_NODE_NEW_SESSION_STRATEGY = "new_session";
@@ -30,9 +31,9 @@ export function workflowNodeSessionStrategy(node: WorkflowNodeDef): string {
   return String(node.params?.[WORKFLOW_NODE_SESSION_STRATEGY_PARAM] ?? "").trim();
 }
 
+/** 显式声明了 new_session 才算「另起会话」；specified_session 是绑既有会话，不是新开。 */
 export function workflowNodeStartsNewSession(node: WorkflowNodeDef): boolean {
-  const strategy = workflowNodeSessionStrategy(node);
-  return !!strategy && strategy !== "run";
+  return workflowNodeSessionStrategy(node) === WORKFLOW_NODE_NEW_SESSION_STRATEGY;
 }
 
 /** 勾选显式写下 new_session；取消删掉参数，回落缺省（缺省同样是每节点一条会话）。 */

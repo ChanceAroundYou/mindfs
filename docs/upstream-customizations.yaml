@@ -10722,7 +10722,7 @@ groups:
       - server/internal/session/manager_list_test.go
       - server/internal/api/http_sessions_list_test.go
     anchors:
-      - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyRun SessionStrategy = "run"'
+      - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyNew SessionStrategy = "new_session"'
       - 'server/internal/kanban/workflow_session_name.go:func WorkflowRunSessionName(base, userInput string) string {'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) SetWorkflowRunSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (string, error) {'
@@ -23858,7 +23858,7 @@ groups:
   - id: G-ZB
     title: "Agent 节点默认独立会话（session_strategy 缺省）"
     kind: feature
-    symptom: "改造前没写会话策略的 Agent 节点默认共用整轮 Run 的一条会话；改造后缺省就是每个节点实例独立会话，需要共享时显式写 run。2026-12-21（G-WTQ）参数与取值改名 session_strategy，缺省值 new_session；always_new / per_node 删除。"
+    symptom: "改造前没写会话策略的 Agent 节点默认共用整轮 Run 的一条会话；改造后缺省就是每个节点实例独立会话。2026-12-21（G-WTQ）参数与取值改名 session_strategy，首次策略只剩 new_session（缺省）与 specified_session（绑指名的已有会话）；always_new / per_node / run / task_main / same_stage 全部删除，共享会话改为各节点各自 specified_session 到同一个 key。"
     why: "看板 #200 第 3 项。默认共享会话会让并行/独立 worktree 的节点串到同一条对话上下文；合上游若把默认改回 run，节点独立执行与并行的收益会退化。"
     files:
       - server/internal/kanban/workflow_node_executor.go
@@ -23870,8 +23870,9 @@ groups:
       - server/internal/kanban/workflow_node_context_test.go
       - server/internal/api/appcontext_workflow_test.go
     anchors:
-      - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeSessionPolicy(node WorkflowNode) string {'
-      - 'server/internal/api/appcontext_workflow_test.go:runNode.Params = map[string]any{"session_strategy": kanban.SessionStrategyRun}'
+      - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeSessionStrategy(node WorkflowNode) (SessionStrategy, string, error) {'
+      - 'server/internal/api/appcontext_workflow_test.go:specified.SessionStrategy = kanban.SessionStrategySpecified'
+      - 'server/internal/kanban/workflow_node_executor_test.go:for _, param := range []string{"always_new", "per_node", "run", "task_main", "same_stage", "something_else"} {'
   - id: G-ZC
     title: "工作流并行按运行时 workspace 锁串行化"
     kind: feature
@@ -25298,8 +25299,11 @@ groups:
       - server/internal/testutil/kanbantemplate.go
       - server/internal/testutil/kanbantemplate_test.go
       - server/internal/kanban/workflow_session_strategy.go
+      - server/internal/kanban/workflow_node_session_selection.go
     tests:
       - server/internal/kanban/workflow_session_strategy_test.go
+      - server/internal/kanban/workflow_run_session_test.go
+      - server/internal/kanban/workflow_builtin_turn_test.go
       - server/internal/kanban/service_comments_router_test.go
       - server/internal/kanban/workflow_comments_waiting_delivery_test.go
       - server/internal/kanban/workflow_runtime_test.go
@@ -25333,3 +25337,5 @@ groups:
       - 'server/internal/testutil/kanbantemplate.go:func EnableKanbanTemplateDB() (func() error, error)'
       - 'server/internal/kanban/workflow_session_strategy.go:func ParseSessionStrategy(node WorkflowNode) (SessionStrategy, string, error)'
       - 'server/internal/api/appcontext_workflow.go:case kanban.SessionStrategySpecified:'
+      - 'server/internal/kanban/workflow_node_session_selection.go:func builtinMainSessionJoin('
+      - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyValues() []string {'

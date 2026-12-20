@@ -225,8 +225,8 @@ func TestDetachedNodeResumeDoesNotReapplyInitialSessionPolicy(t *testing.T) {
 	if got.BoundSessionKey != "" {
 		t.Errorf("detached resume revived the initial binding %q", got.BoundSessionKey)
 	}
-	if got.RunSessionKey != "" {
-		t.Errorf("detached resume inherited the run session %q", got.RunSessionKey)
+	if got.SpecifiedSessionKey != "" {
+		t.Errorf("detached resume inherited a specified session %q", got.SpecifiedSessionKey)
 	}
 }
 

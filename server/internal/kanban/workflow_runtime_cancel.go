@@ -63,10 +63,9 @@ func (s *Service) cancelRunflowNodes(ctx context.Context, rootID string, store *
 // 整棵进程树。两类会话刻意不收：
 //
 //   - 任务主会话：取消一轮 Run 不该销毁用户的对话主线。
-//   - Run 共享会话（session_mode=run）：它是这一轮 Run 的会话本体，收掉会连带
-//     拆掉整轮的绑定。
+//   - Run 已绑定的会话：它是这一轮 Run 的会话本体，收掉会连带拆掉整轮的绑定。
 //
-// per_node 策略下每个 attempt 专开一条会话，正是会堆积的那些，所以只收它们。
+// 默认的 new_session 让每个 attempt 专开一条会话，正是会堆积的那些，所以只收它们。
 func (s *Service) terminateRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID string, open []RunflowNode) {
 	terminator := s.workflowTerminatorFor(rootID)
 	if terminator == nil {

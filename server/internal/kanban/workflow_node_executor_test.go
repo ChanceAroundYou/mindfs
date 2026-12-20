@@ -40,9 +40,9 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	run := &Runflow{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
-		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页", "session_strategy": "run"}}}}}
-	// session_strategy=run 的「先到先得」要写回 runflows.session_key，
-	// 所以 Run 必须是持久化的行——生产路径里它本来就由 driver 从库里读出来。
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}}}}}
+	// Run 必须是持久化的行：执行期要从库里读 Run 与 Task —— 生产路径里 Run 本来就
+	// 由 driver 读出来。
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		got.RunflowNode.LoopPath != "l/2" || got.RunflowNode.Iteration != 1 || got.RunflowNode.Attempt != 2 {
 		t.Fatalf("runner received RunflowNode %#v, want exact identity %#v", got.RunflowNode, runflowNode)
 	}
-	if got.RunflowNode.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionStrategy != SessionStrategyRun {
+	if got.RunflowNode.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionStrategy != SessionStrategyNew {
 		t.Fatalf("runner exec = %#v", got)
 	}
 	if got.Task.ID != "wf-runner-task" || got.RootID != root.ID {
@@ -77,7 +77,7 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 	}
 }
 
-func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
+func TestWorkflowNodeExplicitNewSessionOverridesSpecifiedPolicy(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("wf-new-session-root", "wf-new-session-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -90,8 +90,8 @@ func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	run := &Runflow{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
-		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "build", "session_strategy": "run"}}}},
-		SessionKey: "shared-run-session"}
+		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent,
+			Params: map[string]any{"prompt": "build", "session_strategy": "specified_session", "specified_session_key": "sess-node"}}}}}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
@@ -105,36 +105,38 @@ func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
 	if _, err := svc.StartWorkflowNode(ctx, store, run, node, runflowNode); err != nil {
 		t.Fatalf("StartWorkflowNode: %v", err)
 	}
-	if wf.exec.SessionStrategy != SessionStrategyNew {
-		t.Fatalf("session policy = %q, want %q when Router explicitly requested a new session", wf.exec.SessionStrategy, SessionStrategyNew)
+	if wf.exec.SessionStrategy != SessionStrategyNew || wf.exec.SpecifiedSessionKey != "" {
+		t.Fatalf("exec = %q/%q, want %q/\"\" when Router explicitly requested a new session",
+			wf.exec.SessionStrategy, wf.exec.SpecifiedSessionKey, SessionStrategyNew)
 	}
 }
 
 func TestWorkflowNodeSessionStrategyExplicitValues(t *testing.T) {
 	cases := []struct {
-		param string
-		want  SessionStrategy
+		param   string
+		key     string
+		want    SessionStrategy
+		wantKey string
 	}{
-		// 未配置落 new_session：节点默认各自独立会话，避免并行节点抢同一会话；
-		// 显式 run / task_main / same_stage 仍按原语义复用。
-		{"", SessionStrategyNew},
-		{"new_session", SessionStrategyNew},
-		{"run", SessionStrategyRun},
-		{"task_main", SessionStrategyTaskMain},
-		{"same_stage", SessionStrategySameStage},
+		// 未配置落 new_session：节点默认各自独立会话，避免并行节点抢同一会话。
+		{"", "", SessionStrategyNew, ""},
+		{"new_session", "", SessionStrategyNew, ""},
+		{"specified_session", "sess-9", SessionStrategySpecified, "sess-9"},
+		// 指名会话时多余的 key 被忽略：new_session 不绑任何东西。
+		{"new_session", "sess-9", SessionStrategyNew, ""},
 	}
 	for _, tc := range cases {
-		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_strategy": tc.param}}
-		if got, _, err := WorkflowNodeSessionStrategy(node); err != nil || got != tc.want {
-			t.Fatalf("strategy(%q) = %q, want %q (%v)", tc.param, got, tc.want, err)
+		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_strategy": tc.param, "specified_session_key": tc.key}}
+		if got, key, err := WorkflowNodeSessionStrategy(node); err != nil || got != tc.want || key != tc.wantKey {
+			t.Fatalf("strategy(%q) = %q/%q, want %q/%q (%v)", tc.param, got, key, tc.want, tc.wantKey, err)
 		}
 	}
 }
 
 // 旧策略名与不认识的值一律明确拒绝，不静默回落成 new_session —— 回落会把
-// 「一轮共用一条会话」的定义悄悄改成每节点一条，用户看不到任何提示。
+// 「一轮共用一条会话」「并进任务主会话」的定义悄悄改掉，用户看不到任何提示。
 func TestWorkflowNodeSessionStrategyRejectsUnknownValues(t *testing.T) {
-	for _, param := range []string{"always_new", "per_node", "something_else"} {
+	for _, param := range []string{"always_new", "per_node", "run", "task_main", "same_stage", "something_else"} {
 		node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{"session_strategy": param}}
 		if _, _, err := WorkflowNodeSessionStrategy(node); err == nil {
 			t.Fatalf("strategy(%q) must be rejected", param)
@@ -241,13 +243,13 @@ func TestParseWorkflowNodeEnvelopeToleratesSurroundingText(t *testing.T) {
 
 // 独立树节点的会话**绝不能**跨 workspace 复用。
 //
-// 隔离实例 7434 的现场（worktree=independent、其余全默认）：Run 会话先为共享
-// 节点在任务树里打开，CLI 进程的 cwd 在那一刻就固定了；独立节点沿用同一个会话，
-// 于是它的 agent 回合仍在任务树里跑 —— node.txt 写进任务树、独立树空转、合并时
-// 无可合并，`w2 → w1` 名存实亡。每棵独立树都是一次新 attempt 的新目录，跨 attempt
-// 复用同样会落在旧树上，所以一律开新会话。
+// 隔离实例 7434 的现场（worktree=independent、其余全默认）：任务树里的节点会话先
+// 打开，CLI 进程的 cwd 在那一刻就固定了；独立节点沿用同一个会话，于是它的 agent
+// 回合仍在任务树里跑 —— node.txt 写进任务树、独立树空转、合并时无可合并，
+// `w2 → w1` 名存实亡。每棵独立树都是一次新 attempt 的新目录，跨 attempt 复用同样会
+// 落在旧树上，所以一律开新会话 —— 指名一条会话也不例外。
 func TestWorkflowNodeSessionStrategyIndependentWorktreeAlwaysNew(t *testing.T) {
-	for _, param := range []string{"", "run", "task_main", "same_stage", "specified_session"} {
+	for _, param := range []string{"", "new_session", "specified_session"} {
 		params := map[string]any{"session_strategy": param, "worktree": "independent"}
 		if param == "specified_session" {
 			params["specified_session_key"] = "sess-1"
