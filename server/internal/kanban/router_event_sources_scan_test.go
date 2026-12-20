@@ -35,18 +35,18 @@ func dumpRouterEventTables(t *testing.T, db *sql.DB) string {
 	return b.String()
 }
 
-// 行为 8：扫描不改 Task/Run/NodeRun/Activity；旧 Run 迟到事件照实记录自身 run_id。
+// 行为 8：扫描不改 Task/Run/RunflowNode/Activity；旧 Run 迟到事件照实记录自身 run_id。
 func TestRouterEventSourcesScanDoesNotRewriteState(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-old", "decision-old")
 	f.setTaskStatus(t, "task-1", StatusFail)
-	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-new", "decision-new")
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	f.addNodeRun(t, NodeRun{ID: "run-new:agent-1::0:1", RunID: "run-new", NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-new", StartedAt: now.Add(-time.Minute)})
+	f.addRunflowNode(t, RunflowNode{ID: "run-new:agent-1::0:1", RunID: "run-new", NodeID: "agent-1",
+		Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-new", StartedAt: now.Add(-time.Minute)})
 
 	before := dumpRouterEventTables(t, f.store.db)
 	res := f.scan(t, now)
@@ -66,7 +66,7 @@ func TestRouterEventSourcesScanDoesNotRewriteState(t *testing.T) {
 func TestRouterEventSourcesCancelAndPauseProduceNoSettlement(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	cancelled := newRouterEventFixture(t)
-	cancelled.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunCancelled})
+	cancelled.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeCancelled})
 	cancelled.markOwned(t, "task-1", "run-1", "decision-1")
 	cancelled.setTaskStatus(t, "task-1", StatusCancelled)
 	if res := cancelled.scan(t, now); len(res.Produced) != 0 {
@@ -74,7 +74,7 @@ func TestRouterEventSourcesCancelAndPauseProduceNoSettlement(t *testing.T) {
 	}
 
 	paused := newRouterEventFixture(t)
-	paused.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	paused.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	paused.markOwned(t, "task-1", "run-1", "decision-1")
 	paused.setTaskStatus(t, "task-1", StatusPaused)
 	if res := paused.scan(t, now); len(res.Produced) != 0 {
@@ -89,7 +89,7 @@ func TestRouterEventSourcesCancelAndPauseProduceNoSettlement(t *testing.T) {
 func TestRouterEventSourcesMigrationRerunKeepsEvents(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	if res := f.scan(t, now); len(res.Produced) != 1 {

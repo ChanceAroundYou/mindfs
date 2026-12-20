@@ -66,7 +66,7 @@ func TestDuplicatePublishProposalAndRepublishStayImmutable(t *testing.T) {
 func TestWorkflowDryRunHonorsPersistedRunState(t *testing.T) {
 	graph := wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent))
 	graph.Edges = []WorkflowEdge{{From: "a", To: "b"}}
-	states := map[string]string{"a": NodeRunSuccess}
+	states := map[string]string{"a": RunflowNodeSuccess}
 	routes := map[string]string{}
 	statesBefore := fmt.Sprintf("%v", states)
 	result, err := RunWorkflowDryRun(WorkflowDryRunInput{
@@ -93,7 +93,7 @@ func TestWorkflowDryRunHonorsPersistedRunState(t *testing.T) {
 	noOutputGraph.Edges = []WorkflowEdge{{From: "done", To: "next"}}
 	noOutput, err := RunWorkflowDryRun(WorkflowDryRunInput{
 		Graph:      noOutputGraph,
-		NodeStates: map[string]string{"done": NodeRunSuccess},
+		NodeStates: map[string]string{"done": RunflowNodeSuccess},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestWorkflowDryRunHonorsPersistedRunState(t *testing.T) {
 	routesBefore := fmt.Sprintf("%v", routes)
 	routeResult, err := RunWorkflowDryRun(WorkflowDryRunInput{
 		Graph:          condGraph,
-		NodeStates:     map[string]string{"cond": NodeRunSuccess},
+		NodeStates:     map[string]string{"cond": RunflowNodeSuccess},
 		SelectedRoutes: routes,
 	})
 	if err != nil {

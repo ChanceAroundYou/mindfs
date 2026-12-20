@@ -100,7 +100,7 @@ func briefTaskStatus(run *Runflow, task Task) string {
 	}
 	derived := taskStatusFromRun(run)
 	// 投影是节点事实，但两份证据都可能落后：任务行会停在上一轮的 waiting_user，
-	// 而 NodeStates 在节点刚 claim 的那一瞬间也可能还没写进去（NodeRun 行已经是
+	// 而 NodeStates 在节点刚 claim 的那一瞬间也可能还没写进去（RunflowNode 行已经是
 	// running）。两边都说「有活动」时以投影为准；一边说在跑、另一边说空闲时采信
 	// 更活跃的那个——宁可多报一次活动，也不要把一条本该转交的留言判成新开一轮。
 	//
@@ -122,20 +122,20 @@ func briefTaskStatus(run *Runflow, task Task) string {
 	return task.Status
 }
 
-// briefRun 汇总 Run 的节点状态。nodeRuns 是调用方一次取出的行（可传 nil，只
+// briefRun 汇总 Run 的节点状态。runflowNodes 是调用方一次取出的行（可传 nil，只
 // 看投影）。
 //
 // 投影只在节点终态时写，所以「空投影 + unknown 行」（#86）必须由行补上：否则
 // 摘要永远是 0 个节点，Router 看不到这一轮到底做过什么。
-func briefRun(ctx context.Context, store *TaskStore, run *Runflow, task Task, nodeRuns []NodeRun) *RouterBriefRun {
+func briefRun(ctx context.Context, store *TaskStore, run *Runflow, task Task, runflowNodes []RunflowNode) *RouterBriefRun {
 	if run == nil {
 		return nil
 	}
 	summary := map[string]int{"total": 0, "success": 0, "running": 0, "pending": 0, "failed": 0, "waiting_user": 0, "cancelled": 0, "unknown": 0}
-	if nodeRuns == nil && store != nil {
-		nodeRuns, _ = store.ListWorkflowNodeRuns(ctx, run.ID)
+	if runflowNodes == nil && store != nil {
+		runflowNodes, _ = store.ListRunflowNodes(ctx, run.ID)
 	}
-	latest := latestNodeRunStatus(nodeRuns)
+	latest := latestRunflowNodeStatus(runflowNodes)
 	for _, status := range latest {
 		briefCountSummary(summary, status)
 	}
@@ -156,15 +156,15 @@ func briefRun(ctx context.Context, store *TaskStore, run *Runflow, task Task, no
 		status := effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID])
 		effective[node.ID] = status
 		switch status {
-		case NodeRunWaitingUser:
+		case RunflowNodeWaitingUser:
 			waiting = append(waiting, node.ID)
-		case NodeRunFail:
+		case RunflowNodeFail:
 			failed = append(failed, node.ID)
 		}
 	}
 	projected := *run
 	projected.NodeStates = effective
-	cards, truncated := briefNodeCards(run, nodeRuns)
+	cards, truncated := briefNodeCards(run, runflowNodes)
 	return &RouterBriefRun{
 		ID:                 run.ID,
 		Graph:              run.Graph,
@@ -206,7 +206,7 @@ func graphNodeModel(node WorkflowNode) string {
 // briefNodeCards 按图顺序给每个顶层节点出一张卡。行优先、投影兜底（投影会
 // 落后一行，见 effectiveNodeStatus）；动作表由状态唯一决定 —— 运行中只能取消，
 // 改档与跳过只在节点不在跑时出现（用户裁定「运行中不切换」）。
-func briefNodeCards(run *Runflow, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
+func briefNodeCards(run *Runflow, runflowNodes []RunflowNode) ([]RouterBriefNode, int) {
 	if run == nil {
 		return nil, 0
 	}
@@ -219,22 +219,22 @@ func briefNodeCards(run *Runflow, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
 		// 核对过实际产出，完成契约在这一项上不成立（见 evaluateNodeDone）。
 		unverified bool
 	}
-	rows := make(map[string]latest, len(nodeRuns))
-	for _, nodeRun := range nodeRuns {
+	rows := make(map[string]latest, len(runflowNodes))
+	for _, runflowNode := range runflowNodes {
 		// Loop 内部行按 (loop_path, iteration) 落自己的事实，不属于顶层节点卡片
 		// （与 repairCancelledNodeProjections、CommitWorkflowNodeTransition 同一规则）。
-		if nodeRun.LoopPath != "" {
+		if runflowNode.LoopPath != "" {
 			continue
 		}
-		prev, ok := rows[nodeRun.NodeID]
-		if ok && prev.attempt >= nodeRun.Attempt {
+		prev, ok := rows[runflowNode.NodeID]
+		if ok && prev.attempt >= runflowNode.Attempt {
 			continue
 		}
-		summary := nodeRunText(nodeRun, "summary", "reason", "error")
-		unverified, _ := nodeRun.Output["unverified"].(bool)
-		rows[nodeRun.NodeID] = latest{
-			status: nodeRun.Status, attempt: nodeRun.Attempt, summary: summary,
-			session:    strings.TrimSpace(nodeRun.SessionKey) != "",
+		summary := runflowNodeText(runflowNode, "summary", "reason", "error")
+		unverified, _ := runflowNode.Output["unverified"].(bool)
+		rows[runflowNode.NodeID] = latest{
+			status: runflowNode.Status, attempt: runflowNode.Attempt, summary: summary,
+			session:    strings.TrimSpace(runflowNode.SessionKey) != "",
 			unverified: unverified,
 		}
 	}
@@ -271,19 +271,19 @@ func briefNodeCards(run *Runflow, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
 // 宁可少报一个桶也不要把状态名拼进 map 里造出没人认识的新桶。
 func briefRunBucket(status string) string {
 	switch status {
-	case NodeRunSuccess:
+	case RunflowNodeSuccess:
 		return "success"
-	case NodeRunRunning:
+	case RunflowNodeRunning:
 		return "running"
-	case NodeRunPending, NodeRunQueued:
+	case RunflowNodePending, RunflowNodeQueued:
 		return "pending"
-	case NodeRunFail:
+	case RunflowNodeFail:
 		return "failed"
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		return "waiting_user"
-	case NodeRunCancelled:
+	case RunflowNodeCancelled:
 		return "cancelled"
-	case NodeRunUnknown:
+	case RunflowNodeUnknown:
 		return "unknown"
 	default:
 		return ""
@@ -302,7 +302,7 @@ func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
 	answerable := make([]string, 0, len(brief.LatestRun.WaitingUserNodes))
 	for _, card := range brief.LatestRun.Nodes {
 		// HumanGate 只能由人批准/驳回，Router 代答是越权。
-		if card.Status == NodeRunWaitingUser && card.Kind != NodeKindHumanGate && card.SessionPresent {
+		if card.Status == RunflowNodeWaitingUser && card.Kind != NodeKindHumanGate && card.SessionPresent {
 			answerable = append(answerable, card.NodeID)
 		}
 	}
@@ -334,20 +334,20 @@ func briefDelivery(brief *SituationBrief) *RouterBriefDelivery {
 	return &RouterBriefDelivery{Recommended: "none"}
 }
 
-// latestNodeRunStatus 取每个节点最新一次尝试的状态。行是执行事实，读取侧优先
+// latestRunflowNodeStatus 取每个节点最新一次尝试的状态。行是执行事实，读取侧优先
 // 于投影（见 effectiveNodeStatus）；投影只用来补还没有行的节点。
-func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {
-	out := make(map[string]string, len(nodeRuns))
-	attempts := make(map[string]int, len(nodeRuns))
-	for _, nodeRun := range nodeRuns {
-		if nodeRun.LoopPath != "" {
+func latestRunflowNodeStatus(runflowNodes []RunflowNode) map[string]string {
+	out := make(map[string]string, len(runflowNodes))
+	attempts := make(map[string]int, len(runflowNodes))
+	for _, runflowNode := range runflowNodes {
+		if runflowNode.LoopPath != "" {
 			continue
 		}
-		if prev, ok := attempts[nodeRun.NodeID]; ok && prev > nodeRun.Attempt {
+		if prev, ok := attempts[runflowNode.NodeID]; ok && prev > runflowNode.Attempt {
 			continue
 		}
-		attempts[nodeRun.NodeID] = nodeRun.Attempt
-		out[nodeRun.NodeID] = nodeRun.Status
+		attempts[runflowNode.NodeID] = runflowNode.Attempt
+		out[runflowNode.NodeID] = runflowNode.Status
 	}
 	return out
 }
@@ -362,13 +362,13 @@ func briefActiveExecution(ctx context.Context, store *TaskStore, run *Runflow, t
 	if store == nil {
 		return execution
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return execution
 	}
 	kinds := workflowNodeKinds(run)
-	for _, nodeRun := range runs {
-		if kinds[nodeRun.NodeID] != NodeKindAgent || nodeRun.Status != NodeRunRunning {
+	for _, runflowNode := range runs {
+		if kinds[runflowNode.NodeID] != NodeKindAgent || runflowNode.Status != RunflowNodeRunning {
 			continue
 		}
 		// 没有会话的运行中 Agent 仍然是一条活动执行：它占用执行唯一性，且
@@ -377,10 +377,10 @@ func briefActiveExecution(ctx context.Context, store *TaskStore, run *Runflow, t
 		// 重启后节点还没来得及绑定会话就是这个现场）。改为如实报出来，
 		// session_present=false，由 delivery / 工具闸门决定能不能投。
 		execution.CurrentNodes = append(execution.CurrentNodes, RouterBriefNode{
-			NodeID:         nodeRun.NodeID,
-			Name:           nodeRun.NodeID,
-			Status:         nodeRun.Status,
-			SessionPresent: strings.TrimSpace(nodeRun.SessionKey) != "",
+			NodeID:         runflowNode.NodeID,
+			Name:           runflowNode.NodeID,
+			Status:         runflowNode.Status,
+			SessionPresent: strings.TrimSpace(runflowNode.SessionKey) != "",
 		})
 	}
 	return execution

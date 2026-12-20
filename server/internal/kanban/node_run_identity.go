@@ -7,43 +7,43 @@ import (
 	"strings"
 )
 
-// NodeRunSource 说明一条 NodeRun 身份由哪张表承载。
+// RunflowNodeSource 说明一条 RunflowNode 身份由哪张表承载。
 //
 // canonical 是 workflow_node_runs（(run_id,node_id,loop_path,iteration,attempt)
 // 唯一键 + id 主键，承载 Workflow Runtime 的执行身份）；legacy 是 WP-03 的
 // node_runs 影子行（只有 task 级 session 绑定，没有 run/node 归属）。两者都
 // 必须可读：旧留言/恢复数据不能被新运行时丢掉。
-type NodeRunSource string
+type RunflowNodeSource string
 
 const (
-	NodeRunSourceWorkflow NodeRunSource = "workflow"
-	NodeRunSourceLegacy   NodeRunSource = "legacy"
+	RunflowNodeSourceWorkflow RunflowNodeSource = "workflow"
+	RunflowNodeSourceLegacy   RunflowNodeSource = "legacy"
 )
 
-// ResolveNodeRun 按「canonical 优先、legacy 兜底」解析 NodeRun 身份。
+// ResolveRunflowNode 按「canonical 优先、legacy 兜底」解析 RunflowNode 身份。
 // 新运行时只应写 workflow_node_runs；legacy 行保持只读兼容。
-func ResolveNodeRun(ctx context.Context, store *TaskStore, nodeRunID string) (NodeRunRecord, NodeRunSource, error) {
+func ResolveRunflowNode(ctx context.Context, store *TaskStore, runflowNodeID string) (RunflowNodeRecord, RunflowNodeSource, error) {
 	if store == nil {
-		return NodeRunRecord{}, "", errors.New("task store required")
+		return RunflowNodeRecord{}, "", errors.New("task store required")
 	}
-	id := strings.TrimSpace(nodeRunID)
+	id := strings.TrimSpace(runflowNodeID)
 	if id == "" {
-		return NodeRunRecord{}, "", ErrOutboxNotFound
+		return RunflowNodeRecord{}, "", ErrOutboxNotFound
 	}
-	if rec, found, err := resolveWorkflowNodeRun(ctx, store, id); err != nil {
-		return NodeRunRecord{}, "", err
+	if rec, found, err := resolveRunflowNode(ctx, store, id); err != nil {
+		return RunflowNodeRecord{}, "", err
 	} else if found {
-		return rec, NodeRunSourceWorkflow, nil
+		return rec, RunflowNodeSourceWorkflow, nil
 	}
-	rec, err := getLegacyNodeRun(ctx, store, id)
+	rec, err := getLegacyRunflowNode(ctx, store, id)
 	if err != nil {
-		return NodeRunRecord{}, "", err
+		return RunflowNodeRecord{}, "", err
 	}
-	return rec, NodeRunSourceLegacy, nil
+	return rec, RunflowNodeSourceLegacy, nil
 }
 
-func resolveWorkflowNodeRun(ctx context.Context, store *TaskStore, id string) (NodeRunRecord, bool, error) {
-	var rec NodeRunRecord
+func resolveRunflowNode(ctx context.Context, store *TaskStore, id string) (RunflowNodeRecord, bool, error) {
+	var rec RunflowNodeRecord
 	var createdAt, updatedAt string
 	err := store.db.QueryRowContext(ctx, `
 SELECT n.id, r.task_id, COALESCE(t.root_id,''), n.session_key, n.status, n.attempt, n.created_at, n.updated_at
@@ -53,27 +53,27 @@ LEFT JOIN tasks t ON t.id = r.task_id
 WHERE n.id=?`, id).Scan(
 		&rec.ID, &rec.TaskID, &rec.RootID, &rec.SessionKey, &rec.Status, &rec.Attempt, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return NodeRunRecord{}, false, nil
+		return RunflowNodeRecord{}, false, nil
 	}
 	if err != nil {
-		return NodeRunRecord{}, false, err
+		return RunflowNodeRecord{}, false, err
 	}
 	rec.CreatedAt = parseOutboxTime(createdAt)
 	rec.UpdatedAt = parseOutboxTime(updatedAt)
 	return rec, true, nil
 }
 
-func getLegacyNodeRun(ctx context.Context, store *TaskStore, id string) (NodeRunRecord, error) {
-	var rec NodeRunRecord
+func getLegacyRunflowNode(ctx context.Context, store *TaskStore, id string) (RunflowNodeRecord, error) {
+	var rec RunflowNodeRecord
 	var createdAt, updatedAt string
 	err := store.db.QueryRowContext(ctx,
 		`SELECT id, task_id, root_id, session_key, status, attempt, created_at, updated_at FROM node_runs WHERE id=?`, id).Scan(
 		&rec.ID, &rec.TaskID, &rec.RootID, &rec.SessionKey, &rec.Status, &rec.Attempt, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return NodeRunRecord{}, ErrOutboxNotFound
+		return RunflowNodeRecord{}, ErrOutboxNotFound
 	}
 	if err != nil {
-		return NodeRunRecord{}, err
+		return RunflowNodeRecord{}, err
 	}
 	rec.CreatedAt = parseOutboxTime(createdAt)
 	rec.UpdatedAt = parseOutboxTime(updatedAt)

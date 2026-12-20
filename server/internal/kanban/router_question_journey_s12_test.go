@@ -23,13 +23,13 @@ type questionJourneyNodeRunner struct {
 }
 
 func (r *questionJourneyNodeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
-	if key := strings.TrimSpace(exec.NodeRun.SessionKey); key != "" {
+	if key := strings.TrimSpace(exec.RunflowNode.SessionKey); key != "" {
 		return key, nil
 	}
 	if key := strings.TrimSpace(exec.Node.ID); key != "" {
 		return "question-journey-session:" + key, nil
 	}
-	return "question-journey-session:" + exec.NodeRun.ID, nil
+	return "question-journey-session:" + exec.RunflowNode.ID, nil
 }
 
 func (r *questionJourneyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
@@ -40,7 +40,7 @@ func (r *questionJourneyNodeRunner) RunWorkflowNode(_ context.Context, exec Work
 	r.prompts[nodeID] = append(r.prompts[nodeID], exec.Prompt)
 	r.mu.Unlock()
 
-	sessionKey := strings.TrimSpace(exec.NodeRun.SessionKey)
+	sessionKey := strings.TrimSpace(exec.RunflowNode.SessionKey)
 	if q := r.questions[nodeID]; attempt == 1 && q != "" {
 		return WorkflowNodeResult{SessionKey: sessionKey, Outcome: WorkflowNodeBlocked, Reason: q, Output: map[string]any{"question": q}}, nil
 	}
@@ -132,11 +132,11 @@ func waitQuestionJourneyDecisionCount(t *testing.T, f *routeFixture, want int) *
 	return found
 }
 
-func waitQuestionJourneyNodeRuns(t *testing.T, f *routeFixture, runID string, cond func([]NodeRun) bool) []NodeRun {
+func waitQuestionJourneyRunflowNodes(t *testing.T, f *routeFixture, runID string, cond func([]RunflowNode) bool) []RunflowNode {
 	t.Helper()
-	var got []NodeRun
+	var got []RunflowNode
 	waitForCondition(t, func() bool {
-		runs, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+		runs, err := f.store.ListRunflowNodes(context.Background(), runID)
 		if err != nil {
 			return false
 		}
@@ -149,8 +149,8 @@ func waitQuestionJourneyNodeRuns(t *testing.T, f *routeFixture, runID string, co
 	return got
 }
 
-func latestNodeRunByNode(runs []NodeRun) map[string]NodeRun {
-	out := map[string]NodeRun{}
+func latestRunflowNodeByNode(runs []RunflowNode) map[string]RunflowNode {
+	out := map[string]RunflowNode{}
 	for _, nr := range runs {
 		cur, ok := out[nr.NodeID]
 		if !ok || nr.Attempt > cur.Attempt {
@@ -243,17 +243,17 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 		runID = runs[0].ID
 		return true
 	})
-	initial := waitQuestionJourneyNodeRuns(t, f, runID, func(runs []NodeRun) bool {
+	initial := waitQuestionJourneyRunflowNodes(t, f, runID, func(runs []RunflowNode) bool {
 		if len(runs) != 3 {
 			return false
 		}
-		latest := latestNodeRunByNode(runs)
-		return latest["node-a"].Status == NodeRunFail &&
-			latest["node-b"].Status == NodeRunFail &&
-			latest["node-c"].Status == NodeRunWaitingUser
+		latest := latestRunflowNodeByNode(runs)
+		return latest["node-a"].Status == RunflowNodeFail &&
+			latest["node-b"].Status == RunflowNodeFail &&
+			latest["node-c"].Status == RunflowNodeWaitingUser
 	})
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
-	latest := latestNodeRunByNode(initial)
+	latest := latestRunflowNodeByNode(initial)
 	if ProjectStatusFromRun(mustRun(t, f.store, runID)) != StatusFail {
 		t.Fatalf("initial run projection = %q, want fail", ProjectStatusFromRun(mustRun(t, f.store, runID)))
 	}
@@ -336,14 +336,14 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	waitForCondition(t, func() bool {
 		return runner.attemptsFor("node-a") == 2 && runner.attemptsFor("node-b") == 2 && runner.attemptsFor("node-c") == 1
 	})
-	recovered := waitQuestionJourneyNodeRuns(t, f, runID, func(runs []NodeRun) bool {
-		latest := latestNodeRunByNode(runs)
-		return latest["node-a"].Status == NodeRunSuccess &&
-			latest["node-b"].Status == NodeRunSuccess &&
-			latest["node-c"].Status == NodeRunWaitingUser
+	recovered := waitQuestionJourneyRunflowNodes(t, f, runID, func(runs []RunflowNode) bool {
+		latest := latestRunflowNodeByNode(runs)
+		return latest["node-a"].Status == RunflowNodeSuccess &&
+			latest["node-b"].Status == RunflowNodeSuccess &&
+			latest["node-c"].Status == RunflowNodeWaitingUser
 	})
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
-	if got := latestNodeRunByNode(recovered)["node-c"]; got.ID != waitingC.ID || got.Status != NodeRunWaitingUser {
+	if got := latestRunflowNodeByNode(recovered)["node-c"]; got.ID != waitingC.ID || got.Status != RunflowNodeWaitingUser {
 		t.Fatalf("node-c changed unexpectedly after a/b retries: %+v", got)
 	}
 	events, err := NewRouterStore(f.store.db).ListEventsByTask(ctx, "task-1")
@@ -357,7 +357,7 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 	// 4. node-c 的 worker_request 事件到达：Router 只提一个关键问题。
 	if _, err := f.svc.AppendWorkerRequestEvent(ctx, f.rootID, "task-1", runID, "", WorkerRequestPayload{
 		WorkerSessionKey: waitingC.SessionKey,
-		NodeRunID:        waitingC.ID,
+		RunflowNodeID:    waitingC.ID,
 		RequestedAction:  "ask_user",
 		Reason:           "node-c 需要用户决定发布策略",
 		Params:           map[string]any{"question": "发布策略选 A 还是 B？", "options": []string{"A", "B"}},
@@ -424,15 +424,15 @@ func TestRouterQuestionJourneyMultiNodeOnlyOneUserQuestion(t *testing.T) {
 
 	// node-c 带着用户答复进入第二次尝试；a/b/c 全部成功，运行整体成功。
 	waitForCondition(t, func() bool { return runner.attemptsFor("node-c") >= 2 })
-	finalRuns := waitQuestionJourneyNodeRuns(t, f, runID, func(runs []NodeRun) bool {
-		latest := latestNodeRunByNode(runs)
-		return latest["node-a"].Status == NodeRunSuccess &&
-			latest["node-b"].Status == NodeRunSuccess &&
-			latest["node-c"].Status == NodeRunSuccess
+	finalRuns := waitQuestionJourneyRunflowNodes(t, f, runID, func(runs []RunflowNode) bool {
+		latest := latestRunflowNodeByNode(runs)
+		return latest["node-a"].Status == RunflowNodeSuccess &&
+			latest["node-b"].Status == RunflowNodeSuccess &&
+			latest["node-c"].Status == RunflowNodeSuccess
 	})
 	waitRuntimeIdle(t, f.svc, f.rootID, "task-1")
 
-	final := latestNodeRunByNode(finalRuns)
+	final := latestRunflowNodeByNode(finalRuns)
 	if len(finalRuns) != 3 {
 		t.Fatalf("expected three logical nodes, got %d", len(finalRuns))
 	}

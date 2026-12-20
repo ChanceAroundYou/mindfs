@@ -10,12 +10,12 @@ import (
 //
 // 只认同一个 run+node 的历史尝试：留言绝不能跟着重试漂到别的节点。返回改动的
 // 留言数；没有匹配行时返回 0，不报错（重试跟留言无关是正常情况）。
-func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, nodeRunID, sessionKey string) (int64, error) {
+func (s *TaskStore) RebindNeedsUserComments(ctx context.Context, taskID, runID, nodeID, runflowNodeID, sessionKey string) (int64, error) {
 	taskID = strings.TrimSpace(taskID)
 	runID = strings.TrimSpace(runID)
 	nodeID = strings.TrimSpace(nodeID)
-	nodeRunID = strings.TrimSpace(nodeRunID)
-	if taskID == "" || runID == "" || nodeID == "" || nodeRunID == "" {
+	runflowNodeID = strings.TrimSpace(runflowNodeID)
+	if taskID == "" || runID == "" || nodeID == "" || runflowNodeID == "" {
 		return 0, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -35,7 +35,7 @@ WHERE task_id = ? AND status = ? AND node_run_id IN (
       SELECT 1 FROM workflow_node_runs n WHERE n.id=? AND n.run_id=q.runflow_id
         AND n.node_id=q.node_id AND n.session_key=q.target_session_key AND n.binding_version=q.binding_version
     ))
-)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey, nodeRunID)
+)`, taskID, ContinueRequestNeedsUser, runID, nodeID, MessageTargetNode, runID, nodeID, sessionKey, runflowNodeID)
 	if err != nil {
 		return 0, err
 	}
@@ -60,13 +60,13 @@ WHERE task_id = ? AND status = ? AND node_run_id IN (
 		if _, err := tx.ExecContext(ctx, `
 UPDATE continue_requests SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
 WHERE task_id = ? AND request_id = ? AND status = ?`,
-			ContinueRequestQueued, nodeRunID, sessionKey, now, taskID, id, ContinueRequestNeedsUser); err != nil {
+			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id, ContinueRequestNeedsUser); err != nil {
 			return 0, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE outbox_items SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
 WHERE task_id = ? AND request_id = ?`,
-			ContinueRequestQueued, nodeRunID, sessionKey, now, taskID, id); err != nil {
+			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id); err != nil {
 			return 0, err
 		}
 	}
@@ -77,19 +77,19 @@ WHERE task_id = ? AND request_id = ?`,
 //
 // 只在同 run 恰好有一个带会话的活动节点时绑定：多个节点同时跑时不扇出，留言
 // 继续 pending_phase，等唯一活动节点收敛后再投。返回绑定的留言数。
-func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, nodeRunID, sessionKey string) (int64, error) {
+func (s *TaskStore) BindPendingPhaseComments(ctx context.Context, taskID, runID, runflowNodeID, sessionKey string) (int64, error) {
 	taskID = strings.TrimSpace(taskID)
 	runID = strings.TrimSpace(runID)
-	nodeRunID = strings.TrimSpace(nodeRunID)
+	runflowNodeID = strings.TrimSpace(runflowNodeID)
 	sessionKey = strings.TrimSpace(sessionKey)
-	if taskID == "" || runID == "" || nodeRunID == "" || sessionKey == "" {
+	if taskID == "" || runID == "" || runflowNodeID == "" || sessionKey == "" {
 		return 0, nil
 	}
 	var active int
 	if err := s.db.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM workflow_node_runs
 WHERE run_id = ? AND status = ? AND session_key <> ''`,
-		runID, NodeRunRunning).Scan(&active); err != nil {
+		runID, RunflowNodeRunning).Scan(&active); err != nil {
 		return 0, err
 	}
 	if active != 1 {
@@ -124,13 +124,13 @@ SELECT request_id FROM continue_requests WHERE task_id = ? AND status = ?`,
 		if _, err := tx.ExecContext(ctx, `
 UPDATE continue_requests SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
 WHERE task_id = ? AND request_id = ? AND status = ?`,
-			ContinueRequestQueued, nodeRunID, sessionKey, now, taskID, id, ContinueRequestPendingPhase); err != nil {
+			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id, ContinueRequestPendingPhase); err != nil {
 			return 0, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE outbox_items SET status = ?, node_run_id = ?, session_key = ?, updated_at = ?
 WHERE task_id = ? AND request_id = ?`,
-			ContinueRequestQueued, nodeRunID, sessionKey, now, taskID, id); err != nil {
+			ContinueRequestQueued, runflowNodeID, sessionKey, now, taskID, id); err != nil {
 			return 0, err
 		}
 	}

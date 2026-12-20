@@ -10,7 +10,7 @@ func TestExplicitWorkflowLaunchClosesReplyWhileNodeRunning(t *testing.T) {
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
 	ctx := t.Context()
-	active, _ := f.seedRunState(t, NodeRunRunning, NodeRunRunning, StatusRunning)
+	active, _ := f.seedRunState(t, RunflowNodeRunning, RunflowNodeRunning, StatusRunning)
 	task, err := f.tasks.GetTask(ctx, active.TaskID)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestExplicitWorkflowLaunchClosesReplyWhileNodeRunning(t *testing.T) {
 		t.Fatalf("persisted reply = %#v, want failed and unbound", persisted)
 	}
 	runs, err := f.tasks.ListRunflowsForTask(ctx, active.TaskID)
-	if err != nil || len(runs) != 1 || runs[0].ID != active.ID || runs[0].NodeStates["agent-1"] != NodeRunRunning {
+	if err != nil || len(runs) != 1 || runs[0].ID != active.ID || runs[0].NodeStates["agent-1"] != RunflowNodeRunning {
 		t.Fatalf("runs = %#v, err = %v; want only original running workflow", runs, err)
 	}
 }

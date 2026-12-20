@@ -125,7 +125,7 @@ func (s *Service) AdvanceRunflow(ctx context.Context, store *TaskStore, taskID s
 // rejected by the validator, so at most the top level is relevant.
 func runningWorkflowLoopNode(run *Runflow) (WorkflowNode, bool) {
 	for _, n := range run.Graph.Nodes {
-		if n.Kind == NodeKindLoop && run.NodeStates[n.ID] == NodeRunRunning {
+		if n.Kind == NodeKindLoop && run.NodeStates[n.ID] == RunflowNodeRunning {
 			return n, true
 		}
 	}
@@ -145,7 +145,7 @@ func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run
 		}
 		// 配额挂起中的行还不能跑：不改状态、不绑会话，下一拍再看。到期由
 		// releaseDueNodeHolds 清标记后重新唤醒本 Run。
-		if _, held := nodeRunHoldUntil(nr); held {
+		if _, held := runflowNodeHoldUntil(nr); held {
 			return false, nil
 		}
 		_, err = s.RunWorkflowNodeAttempt(ctx, store, run, node, nr)
@@ -173,7 +173,7 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 			return false, nrErr
 		}
 		nr.Output = map[string]any{"error": evalErr.Error()}
-		nr.Status = NodeRunFail
+		nr.Status = RunflowNodeFail
 		act := &TaskActivity{
 			ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeFailed,
 			Type: ActivityTypeAttention, Author: "system", Role: "system",
@@ -183,7 +183,7 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 			Body:     "条件无法求值：" + evalErr.Error(),
 		}
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-			NodeRun: nr, EventType: WorkflowEventNodeFailed,
+			RunflowNode: nr, EventType: WorkflowEventNodeFailed,
 			EventPayload: map[string]any{"error": evalErr.Error()}, Activity: act,
 		}); cerr != nil {
 			return false, cerr
@@ -195,9 +195,9 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 		return false, nrErr
 	}
 	nr.Output = map[string]any{"route": route}
-	nr.Status = NodeRunSuccess
+	nr.Status = RunflowNodeSuccess
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeSucceeded, Route: route,
+		RunflowNode: nr, EventType: WorkflowEventNodeSucceeded, Route: route,
 	}); err != nil {
 		return false, err
 	}
@@ -218,20 +218,20 @@ func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, r
 		return false, nrErr
 	}
 	nr.Output = map[string]any{"message": message}
-	nr.Status = NodeRunSuccess
+	nr.Status = RunflowNodeSuccess
 	act := &TaskActivity{
 		ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeNotified,
 		Type: ActivityTypeSystemEvent, Author: "system", Role: "system", Body: message,
 	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeNotified, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventNodeNotified, Activity: act,
 	}); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-// advanceWorkflowHumanGate materializes the waiting NodeRun once. The driver
+// advanceWorkflowHumanGate materializes the waiting RunflowNode once. The driver
 // then stops: approval is a dedicated decision (D4), never inferred from a
 // normal comment or from the fact that the node became ready.
 func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
@@ -247,8 +247,8 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	if prompt == "" {
 		prompt = node.ID
 	}
-	nr := workflowAttemptNodeRun(run, node)
-	nr.Status = NodeRunWaitingUser
+	nr := workflowAttemptRunflowNode(run, node)
+	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"prompt": prompt}
 	// 卡片内容由 payload 决定：节点名 + 审批提示 + 上游产出摘要。没有上游时
 	// upstream 键直接省略（旧图/首节点），前端据此不渲染空块。
@@ -266,7 +266,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 		PayloadJSON: payload,
 	}
 	_, changed, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
 	})
 	if err != nil {
 		return false, err
@@ -274,7 +274,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 	if changed {
 		s.broadcastWorkflowActivity(ctx, store, act, true, nil)
 		// 等待行刚刚物化：这是 gate_waiting 的权威状态落库点。attempt 已冻结在
-		// NodeRun 上，重复物化会命中同一 InstanceKey 被账本去重；事件写失败只记
+		// RunflowNode 上，重复物化会命中同一 InstanceKey 被账本去重；事件写失败只记
 		// 日志，扫描会从 waiting 行补齐。
 		if err := s.emitGateWaitingRouterEvent(ctx, store, run, node, nr); err != nil {
 			log.Printf("[kanban/router-events] gate hook run=%s node_run=%s err=%v", run.ID, nr.ID, err)
@@ -286,7 +286,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 
 // emitGateWaitingRouterEvent 与扫描器共用同一 Step 坐标（node run + attempt）。
 // unique_key 含 StepID，Hook 漏写 Step 会让同一等待事实再被扫描插一行。
-func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr NodeRun) error {
+func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr RunflowNode) error {
 	if s == nil || store == nil || run == nil {
 		return errors.New("gate waiting event requires run and store")
 	}
@@ -313,18 +313,18 @@ func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskSto
 }
 
 // reason 非空时写进 output：条件未选中是 ""，Router 手动跳过带一句来由。
-func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, reason string) (NodeRun, error) {
+func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, reason string) (RunflowNode, error) {
 	nr, nrErr := internalTransitionNode(ctx, store, run, node)
 	if nrErr != nil {
-		return NodeRun{}, nrErr
+		return RunflowNode{}, nrErr
 	}
-	nr.Status = NodeRunSkipped
+	nr.Status = RunflowNodeSkipped
 	nr.Output = map[string]any{"skipped": true}
 	if strings.TrimSpace(reason) != "" {
 		nr.Output["reason"] = strings.TrimSpace(reason)
 	}
 	committed, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeSkipped,
+		RunflowNode: nr, EventType: WorkflowEventNodeSkipped,
 	})
 	return committed, err
 }
@@ -334,7 +334,7 @@ func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStor
 // advanceWorkflowLoop drives one synchronous step of a bounded Loop. Each call
 // persists at most one transition (iteration start, one inner node, iteration
 // increment, exit or bound-reached), so a crash between any two steps is
-// recoverable from LoopState plus the iteration's NodeRuns:
+// recoverable from LoopState plus the iteration's RunflowNodes:
 //   - iteration finished but not yet incremented → increment is recomputed once
 //     from the persisted iteration number;
 //   - already incremented → the next iteration simply starts, never re-running

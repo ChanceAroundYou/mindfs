@@ -56,7 +56,7 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	if err != nil || !found || run == nil {
 		return err
 	}
-	if err := rejectRunningWorkflowNodeRuns(ctx, store, run.ID); err != nil {
+	if err := rejectRunningRunflowNodes(ctx, store, run.ID); err != nil {
 		return err
 	}
 	if !supersede {
@@ -77,15 +77,15 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 		s.broadcastTask(ctx, store, current.ID)
 		return nil
 	}
-	nodeRuns, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
-	if gate, ok := waitingHumanGate(run, nodeRuns); ok {
+	runflowNodes, _ := store.ListRunflowNodes(ctx, run.ID)
+	if gate, ok := waitingHumanGate(run, runflowNodes); ok {
 		return fmt.Errorf("%w（%s）", ErrWorkflowWaitingApproval, gate)
 	}
 	s.stopWorkflowDriver(current.RootID, current.ID)
-	if err := rejectRunningWorkflowNodeRuns(ctx, store, run.ID); err != nil {
+	if err := rejectRunningRunflowNodes(ctx, store, run.ID); err != nil {
 		return err
 	}
-	if err := s.cancelQueuedWorkflowNodeRuns(ctx, store, run.ID, "superseded by a new user message"); err != nil {
+	if err := s.cancelQueuedRunflowNodes(ctx, store, run.ID, "superseded by a new user message"); err != nil {
 		return err
 	}
 	if err := s.markRunflowSuperseded(ctx, store, run.ID); err != nil {
@@ -99,34 +99,34 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	return nil
 }
 
-// rejectRunningWorkflowNodeRuns fails closed the moment an Agent turn is live.
+// rejectRunningRunflowNodes fails closed the moment an Agent turn is live.
 // Queued rows are allowed here: they never started, so the supersede path can
 // cancel them without losing an external side effect.
-func rejectRunningWorkflowNodeRuns(ctx context.Context, store *TaskStore, runID string) error {
-	open, err := store.ListOpenWorkflowNodeRuns(ctx, runID)
+func rejectRunningRunflowNodes(ctx context.Context, store *TaskStore, runID string) error {
+	open, err := store.ListOpenRunflowNodes(ctx, runID)
 	if err != nil {
 		return err
 	}
 	for _, nr := range open {
-		if nr.Status == NodeRunRunning {
+		if nr.Status == RunflowNodeRunning {
 			return ErrWorkflowTurnActive
 		}
 	}
 	return nil
 }
 
-// cancelQueuedWorkflowNodeRuns closes rows that were claimed but never sent.
+// cancelQueuedRunflowNodes closes rows that were claimed but never sent.
 // They are safe to cancel: no Agent turn exists behind them. The finish lock is
 // shared with merge finalize so a row that is somehow still finishing is not
 // rewritten under the operator's feet.
-func (s *Service) cancelQueuedWorkflowNodeRuns(ctx context.Context, store *TaskStore, runID, reason string) error {
-	open, err := store.ListOpenWorkflowNodeRuns(ctx, runID)
+func (s *Service) cancelQueuedRunflowNodes(ctx context.Context, store *TaskStore, runID, reason string) error {
+	open, err := store.ListOpenRunflowNodes(ctx, runID)
 	if err != nil {
 		return err
 	}
 	for _, nr := range open {
 		unlock := s.lockWorkflowNodeFinish(nr.ID)
-		_, cerr := store.CancelWorkflowNodeRun(ctx, nr, reason)
+		_, cerr := store.CancelRunflowNode(ctx, nr, reason)
 		unlock()
 		if cerr != nil {
 			return cerr
@@ -139,16 +139,16 @@ func (s *Service) cancelQueuedWorkflowNodeRuns(ctx context.Context, store *TaskS
 // treated as an approval (D4), and a new run must not silently abandon it.
 // 行优先、投影兜底：投影落后一行时，等审批的闸门会被读成没人等，新留言就会把它
 // 冻结掉而不是提示用户去审批。
-func waitingHumanGate(run *Runflow, nodeRuns []NodeRun) (string, bool) {
+func waitingHumanGate(run *Runflow, runflowNodes []RunflowNode) (string, bool) {
 	if run == nil {
 		return "", false
 	}
-	latest := latestNodeRunStatus(nodeRuns)
+	latest := latestRunflowNodeStatus(runflowNodes)
 	for _, node := range run.Graph.Nodes {
 		if node.Kind != NodeKindHumanGate {
 			continue
 		}
-		if effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]) != NodeRunWaitingUser {
+		if effectiveNodeStatus(node.ID, run.NodeStates, latest[node.ID]) != RunflowNodeWaitingUser {
 			continue
 		}
 		prompt := ""
@@ -166,7 +166,7 @@ func waitingHumanGate(run *Runflow, nodeRuns []NodeRun) (string, bool) {
 }
 
 // markRunflowSuperseded freezes the run projection so it is terminally
-// cancelled while keeping every executed node's evidence intact. NodeRun rows
+// cancelled while keeping every executed node's evidence intact. RunflowNode rows
 // are not touched: they remain the audit trail of what actually ran.
 func (s *Service) markRunflowSuperseded(ctx context.Context, store *TaskStore, runID string) error {
 	for attempt := 0; attempt < 5; attempt++ {
@@ -179,12 +179,12 @@ func (s *Service) markRunflowSuperseded(ctx context.Context, store *TaskStore, r
 		}
 		for _, node := range run.Graph.Nodes {
 			if !workflowNodeStateTerminal(run.NodeStates[node.ID]) {
-				run.NodeStates[node.ID] = NodeRunCancelled
+				run.NodeStates[node.ID] = RunflowNodeCancelled
 			}
 		}
 		for nodeID, state := range run.NodeStates {
 			if !workflowNodeStateTerminal(state) {
-				run.NodeStates[nodeID] = NodeRunCancelled
+				run.NodeStates[nodeID] = RunflowNodeCancelled
 			}
 		}
 		err = store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
@@ -200,7 +200,7 @@ func (s *Service) markRunflowSuperseded(ctx context.Context, store *TaskStore, r
 
 func workflowNodeStateTerminal(state string) bool {
 	switch state {
-	case NodeRunSuccess, NodeRunFail, NodeRunSkipped, NodeRunCancelled:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped, RunflowNodeCancelled:
 		return true
 	default:
 		// unknown / waiting_user / running / queued / pending 都还不是终态：

@@ -147,7 +147,7 @@ func TestWorkflowAuthoringRunScopeKeepsFrozenGraphAndRevision(t *testing.T) {
 		{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 	}, Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}}}
 	run := &kanban.Runflow{ID: "run-author", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
-		NodeStates:  map[string]string{"a": kanban.NodeRunSuccess},
+		NodeStates:  map[string]string{"a": kanban.RunflowNodeSuccess},
 		NodeOutputs: map[string]map[string]any{"a": {"done": true}}, SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{}}
 	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)

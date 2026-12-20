@@ -21,8 +21,8 @@ func briefDeliveryGraph() WorkflowDefinition {
 
 func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, attempt int, status, sessionKey string) {
 	t.Helper()
-	err := store.UpsertWorkflowNodeRun(context.Background(), NodeRun{
-		ID:         workflowNodeRunID(runID, nodeID, "", 0, attempt),
+	err := store.UpsertRunflowNode(context.Background(), RunflowNode{
+		ID:         runflowNodeID(runID, nodeID, "", 0, attempt),
 		RunID:      runID,
 		NodeID:     nodeID,
 		Attempt:    attempt,
@@ -30,7 +30,7 @@ func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, at
 		SessionKey: sessionKey,
 	})
 	if err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun(%s a%d): %v", nodeID, attempt, err)
+		t.Fatalf("UpsertRunflowNode(%s a%d): %v", nodeID, attempt, err)
 	}
 }
 
@@ -40,7 +40,7 @@ func briefFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	return store, svc, run
 }
 
-// buildDeliveryBrief 必须在准备完 NodeRun 之后调用：brief 是快照，先取快照
+// buildDeliveryBrief 必须在准备完 RunflowNode 之后调用：brief 是快照，先取快照
 // 再补夹具只会测到空世界。
 func buildDeliveryBrief(t *testing.T, store *TaskStore, svc *Service, taskStatus string) *SituationBrief {
 	t.Helper()
@@ -65,8 +65,8 @@ func buildDeliveryBrief(t *testing.T, store *TaskStore, svc *Service, taskStatus
 // 否则 Router 会去答复一个早已不存在的等待。
 func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunWaitingUser, "sess-1")
-	upsertBriefAttempt(t, store, run.ID, "fix", 2, NodeRunFail, "sess-2")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeWaitingUser, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 2, RunflowNodeFail, "sess-2")
 	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 0 {
@@ -91,7 +91,7 @@ func TestBriefWaitingNodesUseLatestAttempt(t *testing.T) {
 
 func TestBriefWaitingNodeRecommendsAnswer(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunWaitingUser, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeWaitingUser, "sess-1")
 	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
 
 	if got := brief.LatestRun.WaitingUserNodes; len(got) != 1 || got[0] != "fix" {
@@ -107,7 +107,7 @@ func TestBriefWaitingNodeRecommendsAnswer(t *testing.T) {
 
 func TestBriefRunningNodeRecommendsDeliver(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeRunning, "sess-1")
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	if brief.ActiveExecution == nil {
@@ -126,7 +126,7 @@ func TestBriefRunningNodeRecommendsDeliver(t *testing.T) {
 // 「没有活动执行」，转而去新开一轮。
 func TestBriefRunningNodeWithoutSessionIsReportedNotDeliverable(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeRunning, "")
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	if brief.ActiveExecution == nil {
@@ -150,7 +150,7 @@ func TestBriefRunningNodeWithoutSessionIsReportedNotDeliverable(t *testing.T) {
 // 而不是让模型去猜。
 func TestBriefSettledRunRecommendsNone(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunSuccess, "sess-1")
+	upsertBriefAttempt(t, store, run.ID, "fix", 1, RunflowNodeSuccess, "sess-1")
 	brief := buildDeliveryBrief(t, store, svc, StatusWaitingUser)
 
 	if brief.ActiveExecution != nil {
@@ -169,7 +169,7 @@ func TestValidateRejectsDeliverToNodeWithoutSession(t *testing.T) {
 	brief := &SituationBrief{
 		Task: RouterBriefTask{ID: "task-1", Status: StatusRunning},
 		ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{{
-			NodeID: "fix", Status: NodeRunRunning, SessionPresent: false,
+			NodeID: "fix", Status: RunflowNodeRunning, SessionPresent: false,
 		}}},
 	}
 	actions := []RouterAction{{Kind: RouterActionDeliver, Body: "继续"}}

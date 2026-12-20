@@ -44,7 +44,7 @@ type activeTurnState struct {
 	id      uint64
 	cancel  context.CancelFunc
 	session agenttypes.Session
-	// owner 标记这一轮属于谁：workflow 节点回合 = NodeRun ID，用户直聊 = 空。
+	// owner 标记这一轮属于谁：workflow 节点回合 = RunflowNode ID，用户直聊 = 空。
 	// 共享会话上取消按 owner 钉住——owner 对不上就丢弃，别误伤兄弟节点的在飞回合。
 	owner string
 }

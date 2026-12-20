@@ -13,7 +13,7 @@ import (
 // what they want to do, against which target, and why they cannot self-manage.
 type WorkerRequestPayload struct {
 	WorkerSessionKey string         `json:"worker_session_key"`
-	NodeRunID        string         `json:"node_run_id,omitempty"`
+	RunflowNodeID    string         `json:"node_run_id,omitempty"`
 	RequestedAction  string         `json:"requested_action"`
 	Target           map[string]any `json:"target,omitempty"`
 	Params           map[string]any `json:"params,omitempty"`

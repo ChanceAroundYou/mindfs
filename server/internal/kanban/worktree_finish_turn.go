@@ -85,7 +85,7 @@ type BeginFinishInput struct {
 //
 // 与 FinishTaskWorktree 的分工：那个是**清场**（合并 → 拆目录 → 删分支 → 清归属），
 // 不碰未提交的活；这个是**发起**收尾流程 —— 复用最后一个相关执行节点的会话，让
-// 同一个 agent 接着把活提交合并掉。收尾不创建新的 Runflow / NodeRun，也不依赖固定
+// 同一个 agent 接着把活提交合并掉。收尾不创建新的 Runflow / RunflowNode，也不依赖固定
 // 文本标记：是否完成由 Git 事实和注册表归属决定。
 func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, in.RootID, in.TaskID)
@@ -134,7 +134,7 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 		RuntimeRootPath: worktreePath,
 		Task:            task,
 		Node:            node,
-		NodeRun: NodeRun{
+		RunflowNode: RunflowNode{
 			NodeID:     node.ID,
 			SessionKey: sessionKey,
 		},
@@ -156,7 +156,7 @@ func (s *Service) BeginFinishWorktree(ctx context.Context, in BeginFinishInput) 
 		release()
 		return TaskDetail{}, errors.New("收尾会话被改绑到新会话（" + strings.TrimSpace(ensuredKey) + "），拒绝静默新建；请修复原会话后重试")
 	}
-	exec.NodeRun.SessionKey = ensuredKey
+	exec.RunflowNode.SessionKey = ensuredKey
 
 	go s.runFinishTurn(context.WithoutCancel(ctx), in.RootID, task, exec, release)
 	return store.GetDetail(ctx, task.ID)
@@ -177,7 +177,7 @@ func (s *Service) finishWorktreeSessionKey(ctx context.Context, store *TaskStore
 }
 
 // runFinishTurn 直接经 WorkflowNodeRunner 在既有会话里跑收尾回合，不创建收尾
-// 专用 Runflow / NodeRun。结果先看 Git 事实：即使 runner 返回错误或文本丢失（502），
+// 专用 Runflow / RunflowNode。结果先看 Git 事实：即使 runner 返回错误或文本丢失（502），
 // 只要分支已经合并且工作树干净，仍按成功结算；反过来 runner 自称完成但 Git 事实
 // 没完成，必须判失败。
 func (s *Service) runFinishTurn(ctx context.Context, rootID string, task Task, exec WorkflowNodeExecution, release func()) {

@@ -39,17 +39,17 @@ func (o *OutboxService) recordLegacyCommentForTest(ctx context.Context, rec Cont
 	_, err := o.Store.db.ExecContext(ctx, `
 INSERT INTO continue_requests(request_id, task_id, comment_id, root_id, node_run_id, session_key, message, author, workflow_choice, status, prev_attempt_id, created_at, updated_at)
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		rec.ID, rec.TaskID, rec.CommentID, rec.RootID, rec.NodeRunID, rec.SessionKey,
+		rec.ID, rec.TaskID, rec.CommentID, rec.RootID, rec.RunflowNodeID, rec.SessionKey,
 		rec.Message, rec.Author, rec.WorkflowChoice, rec.Status, rec.PrevAttemptID,
 		rec.CreatedAt.Format(time.RFC3339Nano), rec.UpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return ContinueRequestRecord{}, err
 	}
-	if strings.TrimSpace(rec.NodeRunID) != "" {
+	if strings.TrimSpace(rec.RunflowNodeID) != "" {
 		if _, err := o.Store.db.ExecContext(ctx, `
 INSERT OR IGNORE INTO node_runs(id, task_id, root_id, session_key, status, attempt, created_at, updated_at)
 VALUES (?,?,?,?,?,?,?,?)`,
-			rec.NodeRunID, rec.TaskID, rec.RootID, rec.SessionKey, OutboxActive,
+			rec.RunflowNodeID, rec.TaskID, rec.RootID, rec.SessionKey, OutboxActive,
 			1, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
 			return ContinueRequestRecord{}, err
 		}
@@ -57,7 +57,7 @@ VALUES (?,?,?,?,?,?,?,?)`,
 	if _, err := o.Store.db.ExecContext(ctx, `
 INSERT OR IGNORE INTO outbox_items(id, task_id, request_id, node_run_id, session_key, message, status, created_at, updated_at)
 VALUES (?,?,?,?,?,?,?,?,?)`,
-		"ob-"+rec.ID, rec.TaskID, rec.ID, rec.NodeRunID, rec.SessionKey, rec.Message,
+		"ob-"+rec.ID, rec.TaskID, rec.ID, rec.RunflowNodeID, rec.SessionKey, rec.Message,
 		OutboxRecorded, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
 		return ContinueRequestRecord{}, err
 	}

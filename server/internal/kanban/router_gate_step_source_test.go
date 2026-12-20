@@ -11,11 +11,11 @@ import (
 func TestRouterEventSourcesGateWaitingStepIdentity(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": NodeRunWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
-	f.addNodeRun(t, NodeRun{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
-		Attempt: 1, Status: NodeRunWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: "run-1:gate-1::0:1", RunID: "run-1", NodeID: "gate-1",
+		Attempt: 1, Status: RunflowNodeWaitingUser})
 
 	res := f.scan(t, now)
 	if len(res.Produced) != 1 || res.Produced[0].Kind != RouterEventGateWaiting {
@@ -49,12 +49,12 @@ func TestRouterEventSourcesGateWaitingStepIdentity(t *testing.T) {
 func TestRouterEventSourcesGateWaitingStepPerAttempt(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": NodeRunWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	for _, attempt := range []int{1, 2} {
-		f.addNodeRun(t, NodeRun{ID: formatGateNodeRunID("run-1", "gate-1", attempt), RunID: "run-1",
-			NodeID: "gate-1", Attempt: attempt, Status: NodeRunWaitingUser})
+		f.addRunflowNode(t, RunflowNode{ID: formatGateRunflowNodeID("run-1", "gate-1", attempt), RunID: "run-1",
+			NodeID: "gate-1", Attempt: attempt, Status: RunflowNodeWaitingUser})
 	}
 
 	res := f.scan(t, now)
@@ -66,7 +66,7 @@ func TestRouterEventSourcesGateWaitingStepPerAttempt(t *testing.T) {
 		if ev.StepKind != RouterStepKindGate || ev.StepSeq != ev.Attempt {
 			t.Fatalf("event %+v: step kind/seq must be gate/attempt", ev)
 		}
-		if want := formatGateNodeRunID("run-1", "gate-1", ev.Attempt) + ":" + strconv.Itoa(ev.Attempt); ev.StepID != want {
+		if want := formatGateRunflowNodeID("run-1", "gate-1", ev.Attempt) + ":" + strconv.Itoa(ev.Attempt); ev.StepID != want {
 			t.Fatalf("step id = %q, want %q", ev.StepID, want)
 		}
 		steps[ev.StepID] = RouterStep{StepID: ev.StepID, TurnID: ev.TurnID}
@@ -93,11 +93,11 @@ func TestRouterEventSourcesGateWaitingStepPerAttempt(t *testing.T) {
 func TestRouterEventSourcesGateWaitingKeepsLegacyEventsValid(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": NodeRunWaitingUser})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"gate-1": RunflowNodeWaitingUser})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
-	f.addNodeRun(t, NodeRun{ID: formatGateNodeRunID("run-1", "gate-1", 1), RunID: "run-1",
-		NodeID: "gate-1", Attempt: 1, Status: NodeRunWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: formatGateRunflowNodeID("run-1", "gate-1", 1), RunID: "run-1",
+		NodeID: "gate-1", Attempt: 1, Status: RunflowNodeWaitingUser})
 	f.scan(t, now)
 
 	legacy := baseRouterEvent(RouterEventGateWaiting, "legacy-gate-instance")
@@ -119,6 +119,6 @@ func TestRouterEventSourcesGateWaitingKeepsLegacyEventsValid(t *testing.T) {
 	}
 }
 
-func formatGateNodeRunID(runID, nodeID string, attempt int) string {
+func formatGateRunflowNodeID(runID, nodeID string, attempt int) string {
 	return runID + ":" + nodeID + "::0:" + strconv.Itoa(attempt)
 }

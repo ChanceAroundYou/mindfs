@@ -58,7 +58,7 @@ func (s *AppContext) EndSessionTurn(rootID, sessionKey, requestID string, turnID
 	s.endSessionTurn(rootID, sessionKey, requestID, turnID, nil)
 }
 
-func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.NodeRun) {
+func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string, owner *kanban.RunflowNode) {
 	hub := s.GetSessionStreamHub()
 	// 身份不匹配 ⇒ 这是别的回合的迟到/重复 done：整条丢弃。
 	// 如果在此时仍广播 session.done 帧，前端会按 key 清掉**新轮**的灯（灯不亮）。
@@ -112,7 +112,7 @@ func (s *AppContext) endSessionTurn(rootID, sessionKey, requestID, turnID string
 // 都会经过它，所以「三种回合各产一条」是结构性保证，而不是靠调用方自觉。
 // 不是任务会话时 SettleSessionTurn 自己返回 false；本条链路只记日志，绝不因为
 // Router 账本写不进去而拖住回合收尾。
-func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *kanban.NodeRun) {
+func (s *AppContext) settleSessionTurnForRouter(rootID, sessionKey, turnID string, pending PendingSessionSnapshot, owner *kanban.RunflowNode) {
 	if s == nil {
 		return
 	}

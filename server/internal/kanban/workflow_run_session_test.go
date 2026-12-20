@@ -146,7 +146,7 @@ func (r *recordingSessionRunner) EnsureWorkflowNodeSession(_ context.Context, ex
 }
 
 func (r *recordingSessionRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
-	return WorkflowNodeResult{Outcome: WorkflowNodeDone, SessionKey: exec.NodeRun.SessionKey}, nil
+	return WorkflowNodeResult{Outcome: WorkflowNodeDone, SessionKey: exec.RunflowNode.SessionKey}, nil
 }
 
 func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
@@ -174,19 +174,19 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWorkflowNodeRunner(runner)
 
-	first, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[0], NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "build", Attempt: 1})
+	first, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[0], RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "build", Attempt: 1})
 	if err != nil {
 		t.Fatalf("prepare build: %v", err)
 	}
-	if first.NodeRun.SessionKey != "sess-build" {
-		t.Fatalf("build session = %q, want sess-build", first.NodeRun.SessionKey)
+	if first.RunflowNode.SessionKey != "sess-build" {
+		t.Fatalf("build session = %q, want sess-build", first.RunflowNode.SessionKey)
 	}
-	second, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[1], NodeRun{ID: "nr-2", RunID: run.ID, NodeID: "review", Attempt: 1})
+	second, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[1], RunflowNode{ID: "nr-2", RunID: run.ID, NodeID: "review", Attempt: 1})
 	if err != nil {
 		t.Fatalf("prepare review: %v", err)
 	}
-	if second.NodeRun.SessionKey != "sess-build" {
-		t.Fatalf("review session = %q, want the run session sess-build", second.NodeRun.SessionKey)
+	if second.RunflowNode.SessionKey != "sess-build" {
+		t.Fatalf("review session = %q, want the run session sess-build", second.RunflowNode.SessionKey)
 	}
 	if len(runner.seen) != 2 || runner.seen[1].RunSessionKey != "sess-build" {
 		t.Fatalf("runner did not receive the bound run session: %#v", runner.seen)
@@ -196,12 +196,12 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	}
 
 	// always_new：显式另起一段对话，不能把 Run 的共享会话改掉。
-	third, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[2], NodeRun{ID: "nr-3", RunID: run.ID, NodeID: "probe", Attempt: 1})
+	third, err := svc.PrepareWorkflowNode(ctx, store, run, graph.Nodes[2], RunflowNode{ID: "nr-3", RunID: run.ID, NodeID: "probe", Attempt: 1})
 	if err != nil {
 		t.Fatalf("prepare probe: %v", err)
 	}
-	if third.NodeRun.SessionKey != "sess-probe" {
-		t.Fatalf("probe session = %q, want sess-probe", third.NodeRun.SessionKey)
+	if third.RunflowNode.SessionKey != "sess-probe" {
+		t.Fatalf("probe session = %q, want sess-probe", third.RunflowNode.SessionKey)
 	}
 	if key, _ := store.RunflowSessionKey(ctx, run.ID); key != "sess-build" {
 		t.Fatalf("always_new overwrote run session: %q", key)

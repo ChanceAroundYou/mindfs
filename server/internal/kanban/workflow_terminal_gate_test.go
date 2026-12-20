@@ -58,11 +58,11 @@ func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
 	if err != nil {
 		t.Fatalf("gate node run: %v", err)
 	}
-	if gate.Status != NodeRunSuccess {
+	if gate.Status != RunflowNodeSuccess {
 		t.Fatalf("terminal gate status = %q, want success", gate.Status)
 	}
 	if approved, _ := gate.Output["auto_approved"].(bool); !approved {
@@ -76,7 +76,7 @@ func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
-	if reloaded.NodeStates["verify"] != NodeRunSuccess {
+	if reloaded.NodeStates["verify"] != RunflowNodeSuccess {
 		t.Fatalf("run projection = %#v, want verify success", reloaded.NodeStates)
 	}
 }
@@ -91,8 +91,8 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
-	nr := workflowAttemptNodeRun(loading, node)
-	nr.Status = NodeRunWaitingUser
+	nr := workflowAttemptRunflowNode(loading, node)
+	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"prompt": "验收"}
 	payload, err := marshalWorkflowJSON(map[string]any{
 		"prompt": "验收", "node_id": node.ID, "node_run_id": nr.ID,
@@ -106,7 +106,7 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 		Status: ActivityStatusWaitingUser, PayloadJSON: payload,
 	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, loading, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
+		RunflowNode: nr, EventType: WorkflowEventHumanWaiting, Activity: act,
 	}); err != nil {
 		t.Fatalf("park gate: %v", err)
 	}
@@ -114,8 +114,8 @@ func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	healed, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
-	if err != nil || healed.Status != NodeRunSuccess {
+	healed, err := store.RunflowNodeByKey(ctx, run.ID, "verify", "", 0, 1)
+	if err != nil || healed.Status != RunflowNodeSuccess {
 		t.Fatalf("healed gate = %#v err=%v, want success", healed, err)
 	}
 	card, err := NewActivityStore(store.db).Get(ctx, "wf:"+healed.ID+":human_waiting")

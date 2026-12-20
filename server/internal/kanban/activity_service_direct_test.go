@@ -67,12 +67,12 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 		wantInSum      string
 		wantTaskStatus string
 	}{
-		{"success", NodeRunSuccess, NodeRunSuccess, map[string]any{"summary": "改完了"}, ActivityStatusCompleted, "转述摘要尚未生成", StatusWaitingUser},
+		{"success", RunflowNodeSuccess, RunflowNodeSuccess, map[string]any{"summary": "改完了"}, ActivityStatusCompleted, "转述摘要尚未生成", StatusWaitingUser},
 		// 一轮失败仍回到待处理：回复行照实标 failed 并带原因（证据），任务不封板，
 		// 用户可以接着发消息重试或由 Router 接手（2026-11-19 用户现场：一次 502
 		// 把任务扔进了取消）。
-		{"fail", NodeRunFail, NodeRunFail, map[string]any{"error": "测试没过"}, ActivityStatusFailed, "测试没过", StatusPending},
-		{"waiting_user", NodeRunWaitingUser, NodeRunWaitingUser, map[string]any{"reason": "缺权限"}, ActivityStatusWaitingUser, "缺权限", StatusWaitingUser},
+		{"fail", RunflowNodeFail, RunflowNodeFail, map[string]any{"error": "测试没过"}, ActivityStatusFailed, "测试没过", StatusPending},
+		{"waiting_user", RunflowNodeWaitingUser, RunflowNodeWaitingUser, map[string]any{"reason": "缺权限"}, ActivityStatusWaitingUser, "缺权限", StatusWaitingUser},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,11 +90,11 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 			}
 			run.NodeStates["agent-1"] = tc.nodeState
 			run.NodeOutputs["agent-1"] = tc.output
-			if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+			if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 				ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
 				Attempt: 1, Status: tc.nodeStatus, Output: tc.output, FinishedAt: time.Now().UTC(),
 			}); err != nil {
-				t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+				t.Fatalf("UpsertRunflowNode: %v", err)
 			}
 
 			svc := NewService(testRoots{root: f.root})

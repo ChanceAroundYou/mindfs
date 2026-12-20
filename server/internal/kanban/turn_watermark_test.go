@@ -75,7 +75,7 @@ func TestTurnWatermarkClearedWhenTurnSettles(t *testing.T) {
 	}
 }
 
-func TestTurnWatermarkFlushesToReplyAndNodeRunRows(t *testing.T) {
+func TestTurnWatermarkFlushesToReplyAndRunflowNodeRows(t *testing.T) {
 	svc, root := newTestService(t, nil)
 	ctx := context.Background()
 	store, err := svc.taskStore(root.ID)
@@ -98,7 +98,7 @@ VALUES ('run-flush', 'task-flush', '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:
 	if _, err := store.db.ExecContext(ctx, `
 INSERT INTO workflow_node_runs (id, run_id, node_id, session_key, status, created_at, updated_at)
 VALUES ('nr-flush', 'run-flush', 'agent1', 'sess-flush', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`,
-		NodeRunRunning); err != nil {
+		RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
 	}
 

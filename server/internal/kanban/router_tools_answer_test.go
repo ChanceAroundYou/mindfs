@@ -14,19 +14,19 @@ import (
 // rejected，随后 fallbackRoute 回落旧路径并 supersede 整条 Run —— 2026-11-19
 // task_2ea72d70e560f8e3 的勘察结论就是这么被作废的（见 dad415bf）。
 
-// seedBlockedNodeRun 造一个与线上同形的节点行：Agent 交回 blocked，节点行停在
+// seedBlockedRunflowNode 造一个与线上同形的节点行：Agent 交回 blocked，节点行停在
 // waiting_user，输出里带着它当时问用户的问题。
-func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string) NodeRun {
+func seedBlockedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string) RunflowNode {
 	t.Helper()
 	node, ok := run.Graph.node(nodeID)
 	if !ok {
 		t.Fatalf("graph has no node %q", nodeID)
 	}
-	nr := workflowAttemptNodeRun(run, node)
-	nr.Status = NodeRunWaitingUser
+	nr := workflowAttemptRunflowNode(run, node)
+	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeBlocked,
+		RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
 		EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
 	}); err != nil {
 		t.Fatalf("CommitWorkflowNodeTransition(%s): %v", nodeID, err)
@@ -34,22 +34,22 @@ func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *Runflow, nodeID, re
 	return nr
 }
 
-// seedBlockedAttempt 在 seedBlockedNodeRun 之上再落一行同节点的后续等待尝试，
+// seedBlockedAttempt 在 seedBlockedRunflowNode 之上再落一行同节点的后续等待尝试，
 // 复现「历史行永久停在 waiting_user」的线上形态。
-func seedBlockedAttempt(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string, attempt int, prevID string) NodeRun {
+func seedBlockedAttempt(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string, attempt int, prevID string) RunflowNode {
 	t.Helper()
 	node, ok := run.Graph.node(nodeID)
 	if !ok {
 		t.Fatalf("graph has no node %q", nodeID)
 	}
-	nr := workflowAttemptNodeRun(run, node)
-	nr.ID = workflowNodeRunID(run.ID, nodeID, "", 0, attempt)
+	nr := workflowAttemptRunflowNode(run, node)
+	nr.ID = runflowNodeID(run.ID, nodeID, "", 0, attempt)
 	nr.Attempt = attempt
 	nr.PrevAttemptID = prevID
-	nr.Status = NodeRunWaitingUser
+	nr.Status = RunflowNodeWaitingUser
 	nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 	if _, _, err := store.CommitWorkflowNodeTransition(context.Background(), run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: WorkflowEventNodeBlocked,
+		RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
 		EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
 	}); err != nil {
 		t.Fatalf("CommitWorkflowNodeTransition(%s#%d): %v", nodeID, attempt, err)
@@ -108,8 +108,8 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 
 	t.Run("several_waiting_nodes_need_a_target", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-two", "run-answer-two", workflowCommentTestGraph)
-		seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
-		review := seedBlockedNodeRun(t, store, run, "review", "等用户确认范围")
+		seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
+		review := seedBlockedRunflowNode(t, store, run, "review", "等用户确认范围")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
@@ -123,7 +123,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 			t.Fatalf("answering the explicitly named node: %v", err)
 		}
 		actions := env.collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != review.ID {
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].RunflowNodeID != review.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, review.ID)
 		}
 	})
@@ -133,7 +133,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 	// 答复照常绑定那条 waiting 的节点，在跑的节点不被打扰。
 	t.Run("running_lane_does_not_block_answering_another", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-busy", "run-answer-busy", workflowCommentTestGraph)
-		blocked := seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		blocked := seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
 		startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
@@ -144,14 +144,14 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 			t.Fatalf("answering the waiting node while another lane runs: %v", err)
 		}
 		actions := env.collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != blocked.ID {
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].RunflowNodeID != blocked.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
 		}
 	})
 
 	t.Run("single_waiting_node_is_recorded", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-one", "run-answer-one", workflowCommentTestGraph)
-		blocked := seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		blocked := seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
@@ -161,7 +161,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 			t.Fatalf("answer against the single waiting node: %v", err)
 		}
 		actions := env.collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].Body != "我希望是A" || actions[0].NodeRunID != blocked.ID {
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].Body != "我希望是A" || actions[0].RunflowNodeID != blocked.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
 		}
 	})
@@ -170,19 +170,19 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 	// **最新**尝试：绑定旧行会让服务把每条新答复都当成上一次的重放（#152）。
 	t.Run("repeated_waiting_rows_bind_latest_attempt", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-repeat", "run-answer-repeat", workflowCommentTestGraph)
-		seedBlockedNodeRun(t, store, run, "build", "先选 A 还是 B")
-		latest := seedBlockedAttempt(t, store, run, "build", "再确认范围", 2, workflowNodeRunID(run.ID, "build", "", 0, 1))
+		seedBlockedRunflowNode(t, store, run, "build", "先选 A 还是 B")
+		latest := seedBlockedAttempt(t, store, run, "build", "再确认范围", 2, runflowNodeID(run.ID, "build", "", 0, 1))
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
-		for _, name := range []string{"", "build", workflowNodeRunID(run.ID, "build", "", 0, 1)} {
+		for _, name := range []string{"", "build", runflowNodeID(run.ID, "build", "", 0, 1)} {
 			env := &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})}
 			if err := answerToolHandler(t, env)(name); err != nil {
 				t.Fatalf("answer target %q: %v", name, err)
 			}
 			actions := env.collector.snapshot()
-			if len(actions) != 1 || actions[0].NodeRunID != latest.ID {
+			if len(actions) != 1 || actions[0].RunflowNodeID != latest.ID {
 				t.Fatalf("target %q recorded %#v, want the latest attempt %s", name, actions, latest.ID)
 			}
 		}
@@ -207,7 +207,7 @@ func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 
 	t.Run("named_node_wins_over_the_only_candidate", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-one", "run-answer-event-one", workflowCommentTestGraph)
-		blocked := seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
+		blocked := seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
@@ -224,15 +224,15 @@ func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 			t.Fatalf("answering the named waiting node: %v", err)
 		}
 		actions := env.collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != blocked.ID {
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].RunflowNodeID != blocked.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, blocked.ID)
 		}
 	})
 
 	t.Run("named_node_resolves_when_several_wait", func(t *testing.T) {
 		store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-event-two", "run-answer-event-two", workflowCommentTestGraph)
-		seedBlockedNodeRun(t, store, run, "build", "等用户选 A 还是 B")
-		review := seedBlockedNodeRun(t, store, run, "review", "等用户确认范围")
+		seedBlockedRunflowNode(t, store, run, "build", "等用户选 A 还是 B")
+		review := seedBlockedRunflowNode(t, store, run, "review", "等用户确认范围")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusWaitingUser, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
@@ -241,7 +241,7 @@ func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 			t.Fatalf("answering the explicitly named node on an event turn: %v", err)
 		}
 		actions := env.collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != review.ID {
+		if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].RunflowNodeID != review.ID {
 			t.Fatalf("actions = %#v, want one answer bound to %s", actions, review.ID)
 		}
 	})
@@ -263,17 +263,17 @@ func gateAndAnswerableGraph() WorkflowDefinition {
 func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-answer-gate-parallel", "run-answer-gate-parallel", gateAndAnswerableGraph())
-	seed := func(nodeID, reason string) NodeRun {
+	seed := func(nodeID, reason string) RunflowNode {
 		t.Helper()
 		node, ok := run.Graph.node(nodeID)
 		if !ok {
 			t.Fatalf("graph has no node %q", nodeID)
 		}
-		nr := workflowAttemptNodeRun(run, node)
-		nr.Status = NodeRunWaitingUser
+		nr := workflowAttemptRunflowNode(run, node)
+		nr.Status = RunflowNodeWaitingUser
 		nr.Output = map[string]any{"outcome": "blocked", "reason": reason}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-			NodeRun: nr, EventType: WorkflowEventNodeBlocked,
+			RunflowNode: nr, EventType: WorkflowEventNodeBlocked,
 			EventPayload: map[string]any{"outcome": "blocked", "reason": reason},
 		}); err != nil {
 			t.Fatalf("CommitWorkflowNodeTransition(%s): %v", nodeID, err)
@@ -301,7 +301,7 @@ func TestRouterAnswerWaitingNodeNamesTargetEvenWhileAGateWaits(t *testing.T) {
 		t.Fatalf("answering the named agent node while a gate waits: %v", err)
 	}
 	actions := env.collector.snapshot()
-	if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].NodeRunID != build.ID {
+	if len(actions) != 1 || actions[0].Kind != RouterActionAnswerWaiting || actions[0].RunflowNodeID != build.ID {
 		t.Fatalf("actions = %#v, want one answer bound to %s（不是门禁 %s）", actions, build.ID, gate.ID)
 	}
 }

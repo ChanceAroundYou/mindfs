@@ -38,7 +38,7 @@ func TestWorkflowQueueRecoveryAfterReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := kanban.WorkflowNode{ID: "n", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "model": "sonnet"}}
-	exec := workflowAdapterExec(rootID, kanban.Task{ID: "t", TaskNumber: 1, Name: "queue"}, node, kanban.NodeRun{ID: "nr", RunID: "r", NodeID: "n", SessionKey: created.Key})
+	exec := workflowAdapterExec(rootID, kanban.Task{ID: "t", TaskNumber: 1, Name: "queue"}, node, kanban.RunflowNode{ID: "nr", RunID: "r", NodeID: "n", SessionKey: created.Key})
 	msg := kanban.QueuedMessage{TaskID: "t", RootID: rootID, RunflowID: "r", NodeID: "n", TargetKind: kanban.MessageTargetNode, TargetSessionKey: created.Key, BindingVersion: 1, Body: "queue test", IdempotencyKey: "cmd"}
 	q := store.MessageQueue()
 	first, _, err := q.Enqueue(ctx, msg)

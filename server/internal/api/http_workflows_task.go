@@ -80,7 +80,7 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 服务层编辑：未完成节点（fail/cancelled/unknown/waiting_user）放宽为可编辑，
-	// 编辑即开新 NodeRun attempt 并继续调度；修订号由服务层返回权威值（编辑 +1，
+	// 编辑即开新 RunflowNode attempt 并继续调度；修订号由服务层返回权威值（编辑 +1，
 	// 每个新建 attempt 的投影复位再 +1）。
 	revision, err := svc.EditRunflowGraph(r.Context(), rootID, taskID, req.Revision, req.Graph)
 	// 已完成节点的编辑是显式拒绝（422），不与修订号冲突（409）混在一起：
@@ -107,10 +107,10 @@ func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Reque
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision})
 }
 
-// handleTaskWorkflowNodeRunRetry is the explicit D9 recovery action: it creates
-// a new attempt linked to the failed/unknown NodeRun. It never rewrites the
+// handleTaskRunflowNodeRetry is the explicit D9 recovery action: it creates
+// a new attempt linked to the failed/unknown RunflowNode. It never rewrites the
 // original row, its output, or the comment that was bound to it.
-func (h *HTTPHandler) handleTaskWorkflowNodeRunRetry(w http.ResponseWriter, r *http.Request) {
+func (h *HTTPHandler) handleTaskRunflowNodeRetry(w http.ResponseWriter, r *http.Request) {
 	svc, ok := h.kanbanService(w)
 	if !ok {
 		return
@@ -124,19 +124,19 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunRetry(w http.ResponseWriter, r *h
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
 		return
 	}
-	nodeRun, err := svc.CreateWorkflowNodeAttempt(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "nodeRunID"), req.Reason)
+	runflowNode, err := svc.CreateWorkflowNodeAttempt(r.Context(), req.RootID, chi.URLParam(r, "id"), chi.URLParam(r, "runflowNodeID"), req.Reason)
 	if err != nil {
 		switch {
-		case errors.Is(err, kanban.ErrWorkflowNodeRunNotFound):
+		case errors.Is(err, kanban.ErrRunflowNodeNotFound):
 			respondError(w, http.StatusNotFound, err)
-		case errors.Is(err, kanban.ErrWorkflowNodeRunNotActionable):
+		case errors.Is(err, kanban.ErrRunflowNodeNotActionable):
 			respondError(w, http.StatusConflict, err)
 		default:
 			respondError(w, http.StatusBadRequest, err)
 		}
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]any{"node_run": nodeRun})
+	respondJSON(w, http.StatusOK, map[string]any{"node_run": runflowNode})
 }
 
 // handleTaskMigrateToWorkflow 把一个存量任务显式迁移到 Runflow 引擎。

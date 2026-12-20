@@ -265,9 +265,9 @@ func TestActivityService_SelectedExecution_Disabled(t *testing.T) {
 }
 
 // seedRunState 造出「上一轮已经存在」的现场：一个绑定的 Run、一条对应
-// NodeRun，以及任务状态。nodeState 写进 Run 投影，nodeRunStatus 写进
-// NodeRun 行（两者在真实路径里由同一终态投影产生）。
-func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, nodeRunStatus, taskStatus string) (*Runflow, *TaskActivity) {
+// RunflowNode，以及任务状态。nodeState 写进 Run 投影，runflowNodeStatus 写进
+// RunflowNode 行（两者在真实路径里由同一终态投影产生）。
+func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, runflowNodeStatus, taskStatus string) (*Runflow, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
@@ -282,11 +282,11 @@ func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, nodeRunSt
 	if err := f.tasks.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: nodeRunStatus, FinishedAt: time.Now().UTC(),
+		Attempt: 1, Status: runflowNodeStatus, FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 	if err := f.tasks.UpdateTaskStatus(ctx, "task-1", taskStatus, isTerminalStatus(taskStatus)); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -310,7 +310,7 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	oldRun, oldReply := f.seedRunState(t, NodeRunUnknown, NodeRunUnknown, StatusWaitingUser)
+	oldRun, oldReply := f.seedRunState(t, RunflowNodeUnknown, RunflowNodeUnknown, StatusWaitingUser)
 
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "换个方法再试", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
@@ -369,17 +369,17 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	oldRun, oldReply := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusRunning)
+	oldRun, oldReply := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusRunning)
 	output := map[string]any{"summary": "接口已经加好了"}
 	oldRun.NodeOutputs["agent-1"] = output
 	if err := f.tasks.SaveRunflow(ctx, oldRun); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: oldRun.ID + ":agent-1::1:1", RunID: oldRun.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: output, FinishedAt: time.Now().UTC(),
+		Attempt: 1, Status: RunflowNodeSuccess, Output: output, FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 	projector := NewService(testRoots{root: f.root})
 	projector.SetActivityBroadcaster(f.broadcast)
@@ -452,7 +452,7 @@ func TestActivityService_NewMessageWhileNodeRunningIsRejected(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	f.seedRunState(t, NodeRunRunning, NodeRunRunning, StatusRunning)
+	f.seedRunState(t, RunflowNodeRunning, RunflowNodeRunning, StatusRunning)
 
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "插一句", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {

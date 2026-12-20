@@ -219,7 +219,7 @@ func TestBuiltInTurnFailsWhenExecutorNotConfigured(t *testing.T) {
 	}
 }
 
-func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
+func TestBuiltInRunflowRunflowNodesThroughNodeRunner(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("builtin-node-root", "builtin-node-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -243,8 +243,8 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 	runtime.SetWriterGate(NewWriterGate())
 	runner := &scriptedWorkflowNodeRunner{}
 	runtime.SetWorkflowNodeRunner(runner)
-	nodeRun := NodeRun{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, LoopPath: "", Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	if _, err := runtime.RunWorkflowNodeAttempt(ctx, store, run, node, nodeRun); err != nil {
+	runflowNode := RunflowNode{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, LoopPath: "", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	if _, err := runtime.RunWorkflowNodeAttempt(ctx, store, run, node, runflowNode); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
 	if len(runner.execs) != 1 {

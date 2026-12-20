@@ -70,13 +70,13 @@ func resumeNodeState(state string, reopen, restore, selected bool) (string, erro
 
 // RunflowStatus projects only the currently selected graph revision. An old
 // graph node with the same name in another run cannot contribute evidence.
-func (r *Runflow) RunflowStatus(rows []NodeRun, stopped bool) string {
-	latest := workflowLatestTopLevelNodeRuns(rows)
+func (r *Runflow) RunflowStatus(rows []RunflowNode, stopped bool) string {
+	latest := workflowLatestTopLevelRunflowNodes(rows)
 	states := make([]string, 0, len(r.Graph.Nodes))
 	for _, node := range r.Graph.Nodes {
 		state := effectiveNodeStatus(node.ID, r.NodeStates, latest[node.ID].Status)
 		switch state {
-		case NodeRunQueued, NodeRunWaitingUser, NodeRunUnknown, "":
+		case RunflowNodeQueued, RunflowNodeWaitingUser, RunflowNodeUnknown, "":
 			state = NodePending
 		}
 		states = append(states, state)
@@ -147,7 +147,7 @@ func pendingNodeNeedsResume(output map[string]any) bool {
 
 func hasSuspendedNode(run *Runflow) bool {
 	for id, state := range run.NodeStates {
-		if state == NodeRunCancelled || state == NodeRunFail || state == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
+		if state == RunflowNodeCancelled || state == RunflowNodeFail || state == RunflowNodePending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
 			return true
 		}
 	}

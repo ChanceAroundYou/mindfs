@@ -28,24 +28,24 @@ func (f *fakeFoldUsage) SessionFoldUsage(_ context.Context, rootID, sessionKey s
 func (f *completionFixture) bindSession(t *testing.T, nodeID, sessionKey string) {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := f.store.ListWorkflowNodeRuns(ctx, f.run.ID)
-	must(t, err, "ListWorkflowNodeRuns")
-	var target *NodeRun
+	rows, err := f.store.ListRunflowNodes(ctx, f.run.ID)
+	must(t, err, "ListRunflowNodes")
+	var target *RunflowNode
 	for i := range rows {
 		if rows[i].NodeID == nodeID {
 			target = &rows[i]
 		}
 	}
 	if target == nil {
-		t.Fatalf("节点 %s 还没有 NodeRun", nodeID)
+		t.Fatalf("节点 %s 还没有 RunflowNode", nodeID)
 	}
 	target.SessionKey = sessionKey
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, *target), "UpsertWorkflowNodeRun")
+	must(t, f.store.UpsertRunflowNode(ctx, *target), "UpsertRunflowNode")
 }
 
 func TestCompletionUsageSumsRowsInsideRunWindow(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunSuccess, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeSuccess, nil, "")
 	fix.bindSession(t, "build", "sess-usage")
 	now := time.Now()
 	fix.run.CreatedAt = now.Add(-time.Hour)
@@ -75,7 +75,7 @@ func TestCompletionUsageSumsRowsInsideRunWindow(t *testing.T) {
 
 func TestCompletionUsageOpenRunCountsRowsUpToNow(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunRunning, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeRunning, nil, "")
 	fix.bindSession(t, "build", "sess-open")
 	now := time.Now()
 	fix.run.CreatedAt = now.Add(-time.Hour)
@@ -100,7 +100,7 @@ func TestCompletionUsageOpenRunCountsRowsUpToNow(t *testing.T) {
 
 func TestCompletionUsageReportsNoDataInsteadOfZero(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunSuccess, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeSuccess, nil, "")
 	fix.bindSession(t, "build", "sess-empty")
 	fix.svc.SetFoldUsageReader(&fakeFoldUsage{samples: map[string][]FoldUsageSample{}})
 
@@ -111,7 +111,7 @@ func TestCompletionUsageReportsNoDataInsteadOfZero(t *testing.T) {
 
 func TestCompletionUsageSkipsMissingSamples(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunSuccess, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeSuccess, nil, "")
 	fix.bindSession(t, "build", "sess-missing")
 	now := time.Now()
 	fix.run.CreatedAt = now.Add(-time.Hour)
@@ -133,7 +133,7 @@ func TestCompletionUsageSkipsMissingSamples(t *testing.T) {
 
 func TestCompletionUsageUnreadableLedgerIsNoData(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunSuccess, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeSuccess, nil, "")
 	fix.bindSession(t, "build", "sess-broken")
 	fix.svc.SetFoldUsageReader(&fakeFoldUsage{err: errors.New("permission denied")})
 
@@ -144,7 +144,7 @@ func TestCompletionUsageUnreadableLedgerIsNoData(t *testing.T) {
 
 func TestCompletionUsageNeedsARunBoundSession(t *testing.T) {
 	fix := newCompletionFixture(t, nil)
-	fix.addAttempt(t, "build", NodeRunSuccess, nil, "")
+	fix.addAttempt(t, "build", RunflowNodeSuccess, nil, "")
 	reader := &fakeFoldUsage{}
 	fix.svc.SetFoldUsageReader(reader)
 

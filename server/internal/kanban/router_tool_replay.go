@@ -56,7 +56,7 @@ func (s *Service) replayCompletedToolSteps(ctx context.Context, rootID string, s
 					if turnID == "" || callID == "" || strings.TrimSpace(block.Status) != "complete" {
 						continue
 					}
-					if _, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) {
+					if _, nodeErr := store.RunflowNodeBySessionKeyForRun(ctx, run.ID, sessionKey); errors.Is(nodeErr, ErrRunflowNodeNotFound) {
 						continue
 					} else if nodeErr != nil {
 						failures = append(failures, nodeErr)

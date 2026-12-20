@@ -10,16 +10,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// runWithNodeRuns 是运行视图里的一轮：Run 快照（含 graph/node_states）+ 这一轮
+// runWithRunflowNodes 是运行视图里的一轮：Run 快照（含 graph/node_states）+ 这一轮
 // 的节点执行行。任务每发一条留言就可能新建一条 Run，只回当前绑定 Run 会让运行
 // 视图每轮把上一轮整块覆盖掉。
 //
 // WorkflowID/Name/Source 是给运行视图表头用的：Run 只存版本 id（"wf2:v1" 或
 // "adhoc:..."），不带名字。缺省时留给前端回落到版本 id，因此这里不阻断请求。
-type runWithNodeRuns struct {
+type runWithRunflowNodes struct {
 	Status string `json:"status"`
 	*kanban.Runflow
-	NodeRuns       []kanban.NodeRun            `json:"node_runs"`
+	RunflowNodes   []kanban.RunflowNode        `json:"node_runs"`
 	Trajectory     *kanban.RouterRunProjection `json:"trajectory,omitempty"`
 	WorkflowID     string                      `json:"workflow_id,omitempty"`
 	WorkflowName   string                      `json:"workflow_name,omitempty"`
@@ -59,7 +59,7 @@ func workflowDisplayMeta(ctx context.Context, store *kanban.WorkflowStore, run *
 	return id, name, "published"
 }
 
-func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *http.Request) {
+func (h *HTTPHandler) handleTaskRunflowNodesGet(w http.ResponseWriter, r *http.Request) {
 	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return
@@ -93,8 +93,8 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 			}
 		}
 	}
-	groups := make([]runWithNodeRuns, 0, len(runs))
-	flat := make([]kanban.NodeRun, 0)
+	groups := make([]runWithRunflowNodes, 0, len(runs))
+	flat := make([]kanban.RunflowNode, 0)
 	var workflows *kanban.WorkflowStore
 	if svc != nil {
 		workflows = svc.Workflows
@@ -111,10 +111,10 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
-		groups = append(groups, runWithNodeRuns{
+		groups = append(groups, runWithRunflowNodes{
 			Status:         runs[i].RunflowStatus(nodes, stopped),
 			Runflow:        runs[i],
-			NodeRuns:       nodes,
+			RunflowNodes:   nodes,
 			Trajectory:     trajectoryByRun[runs[i].ID],
 			WorkflowID:     workflowID,
 			WorkflowName:   workflowName,

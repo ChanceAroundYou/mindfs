@@ -370,7 +370,7 @@ FROM workflow_node_runs n
 JOIN workflow_runs r ON r.id = n.run_id
 WHERE r.task_id = ? AND n.status = ?
 ORDER BY r.updated_at DESC
-LIMIT 1`, taskID, NodeRunRunning).Scan(&heartbeat.RunID, &heartbeat.SessionKey, &startedRaw)
+LIMIT 1`, taskID, RunflowNodeRunning).Scan(&heartbeat.RunID, &heartbeat.SessionKey, &startedRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -413,7 +413,7 @@ SELECT 1 FROM workflow_node_runs n
 JOIN workflow_runs r ON r.id = n.run_id
 WHERE r.task_id = ? AND n.status IN (?, ?, ?)
 LIMIT 1`,
-		taskID, NodeRunQueued, NodeRunRunning, NodeRunWaitingUser).Scan(&one)
+		taskID, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser).Scan(&one)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

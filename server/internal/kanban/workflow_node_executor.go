@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// WorkflowNodeOutcome is the agent's explicit report for one NodeRun. A nil
+// WorkflowNodeOutcome is the agent's explicit report for one RunflowNode. A nil
 // transport error alone never implies completion: "silent" and "blocked" must
 // stay distinguishable so the driver never advances on a guess.
 type WorkflowNodeOutcome string
@@ -22,7 +22,7 @@ const (
 )
 
 // WorkflowNodeExecution is everything the app adapter needs to run one workflow
-// node. It deliberately carries NodeRun identity instead of a StageRun: workflow
+// node. It deliberately carries RunflowNode identity instead of a StageRun: workflow
 // execution must never dual-write the legacy stage tables.
 type WorkflowNodeExecution struct {
 	// DeliveryID is stable across retries of a queued instruction; empty for ordinary turns.
@@ -32,7 +32,7 @@ type WorkflowNodeExecution struct {
 	Task            Task
 	Run             *Runflow
 	Node            WorkflowNode
-	NodeRun         NodeRun
+	RunflowNode     RunflowNode
 	SessionPolicy   string
 	// BoundSessionKey 是显式 session_id 绑定（节点 params.session_binding）：
 	// 适配器层校验会话存在并复用它；不存在显式拒绝，不静默新建。
@@ -267,23 +267,23 @@ func runflowIsAdhoc(run *Runflow) bool {
 
 // PrepareWorkflowNode validates the node, resolves its session and returns the
 // execution context. The workflow attempt executor calls this before the
-// external turn so the NodeRun's session binding can be committed first.
-func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeExecution, error) {
-	return s.prepareWorkflowNodeAt(ctx, store, run, node, nodeRun, "")
+// external turn so the RunflowNode's session binding can be committed first.
+func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode) (WorkflowNodeExecution, error) {
+	return s.prepareWorkflowNodeAt(ctx, store, run, node, runflowNode, "")
 }
 
 // prepareWorkflowNodeAt is PrepareWorkflowNode with an explicit physical root.
 // RunWorkflowNodeAttempt passes the workspace resolved by
 // PrepareWorkflowNodeWorktree (independent tree or shared Task tree); one-shot
 // callers leave runtimeRoot empty and keep the historical Task.WorktreePath.
-func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, runtimeRoot string) (WorkflowNodeExecution, error) {
+func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode, runtimeRoot string) (WorkflowNodeExecution, error) {
 	if s == nil || store == nil || run == nil {
 		return WorkflowNodeExecution{}, errors.New("workflow service, store and run required")
 	}
 	// Task 10：先按节点在 DAG 里的角色授权，任何 claim/workspace/session/外部
 	// 回合之前失败，越权者不留下副作用。Agent 节点是 Teammate；把人审门当
 	// 节点执行是 Leader 的越权，fail closed 并把结构化拒绝理由带出去。
-	if err := authorizeWorkflowNodeDispatch(node, nodeRun); err != nil {
+	if err := authorizeWorkflowNodeDispatch(node, runflowNode); err != nil {
 		return WorkflowNodeExecution{}, err
 	}
 	if node.Kind != NodeKindAgent {
@@ -293,8 +293,8 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if runner == nil {
 		return WorkflowNodeExecution{}, errors.New("workflow node runner not configured")
 	}
-	if nodeRun.RunID != run.ID || nodeRun.NodeID != node.ID {
-		return WorkflowNodeExecution{}, fmt.Errorf("node run %s does not belong to run/node %s/%s", nodeRun.ID, run.ID, node.ID)
+	if runflowNode.RunID != run.ID || runflowNode.NodeID != node.ID {
+		return WorkflowNodeExecution{}, fmt.Errorf("node run %s does not belong to run/node %s/%s", runflowNode.ID, run.ID, node.ID)
 	}
 	// 空 prompt 是配置错误，必须在碰 store 之前判掉：调用方（含测试）可能只
 	// 想验证这条校验，传进来的 store 未必可用。
@@ -314,10 +314,10 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if err != nil {
 		return WorkflowNodeExecution{}, err
 	}
-	prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)
-	prompt = withPrevAttemptPrompt(ctx, store, nodeRun, prompt)
+	prompt = withUserAnswerPrompt(ctx, store, runflowNode, prompt)
+	prompt = withPrevAttemptPrompt(ctx, store, runflowNode, prompt)
 	// 节点间上下文由运行时隐式注入：默认直接上游摘要，context_in 可选结构化字段。
-	prompt = withWorkflowNodeContext(ctx, store, run, node, nodeRun, prompt)
+	prompt = withWorkflowNodeContext(ctx, store, run, node, runflowNode, prompt)
 	rootPath := strings.TrimSpace(runtimeRoot)
 	if rootPath == "" {
 		rootPath = strings.TrimSpace(task.WorktreePath)
@@ -330,15 +330,15 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if WorkflowNodeWorkspaceOf(node).Independent {
 		binding = SessionBinding{}
 	}
-	boundSessionKey := effectiveWorkflowBoundSessionKey(binding, nodeRun)
+	boundSessionKey := effectiveWorkflowBoundSessionKey(binding, runflowNode)
 	exec := WorkflowNodeExecution{
 		RootID:          task.RootID,
 		RuntimeRootPath: rootPath,
 		Task:            task,
 		Run:             run,
 		Node:            node,
-		NodeRun:         nodeRun,
-		SessionPolicy:   effectiveWorkflowSessionPolicy(node, binding, nodeRun),
+		RunflowNode:     runflowNode,
+		SessionPolicy:   effectiveWorkflowSessionPolicy(node, binding, runflowNode),
 		BoundSessionKey: boundSessionKey,
 		Prompt:          prompt,
 		UserInput:       values["previous_input"],
@@ -347,12 +347,12 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		//
 		// Task 9：行上冻结了 Connector 时必须按行执行 —— 能力回退选出来的
 		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
-		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), nodeRun),
+		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), runflowNode),
 	}
 	// D2 same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一个
-	// session。NodeRun 自己是新行，所以往前找最近一个已绑定 session 的行。
-	if exec.SessionPolicy == SessionReuseSameStage && strings.TrimSpace(nodeRun.SessionKey) == "" {
-		key, err := store.LatestWorkflowNodeSessionKey(ctx, run.ID, node.ID, nodeRun.LoopPath)
+	// session。RunflowNode 自己是新行，所以往前找最近一个已绑定 session 的行。
+	if exec.SessionPolicy == SessionReuseSameStage && strings.TrimSpace(runflowNode.SessionKey) == "" {
+		key, err := store.LatestWorkflowNodeSessionKey(ctx, run.ID, node.ID, runflowNode.LoopPath)
 		if err != nil {
 			return WorkflowNodeExecution{}, err
 		}
@@ -373,21 +373,21 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if err != nil {
 		return WorkflowNodeExecution{}, err
 	}
-	exec.NodeRun.SessionKey = strings.TrimSpace(sessionKey)
+	exec.RunflowNode.SessionKey = strings.TrimSpace(sessionKey)
 	// 首个可运行节点的实际会话建立 Task 主会话；已建立后不覆盖——节点显式
 	// 选新会话不动主会话，只有 Router/Service 显式变更才移动它。
-	if err := store.EnsureTaskMainSession(ctx, task.ID, exec.NodeRun.SessionKey); err != nil {
+	if err := store.EnsureTaskMainSession(ctx, task.ID, exec.RunflowNode.SessionKey); err != nil {
 		return WorkflowNodeExecution{}, err
 	}
-	if exec.SessionPolicy == SessionReuseRun && exec.NodeRun.SessionKey != "" {
+	if exec.SessionPolicy == SessionReuseRun && exec.RunflowNode.SessionKey != "" {
 		// 先到先得；返回的 key 才是 Run 的会话。理论上锁内不会落败，跨进程
 		// 并发时仍以库里已写入的为准。
-		bound, err := store.SetRunflowSessionKey(ctx, run.ID, exec.NodeRun.SessionKey)
+		bound, err := store.SetRunflowSessionKey(ctx, run.ID, exec.RunflowNode.SessionKey)
 		if err != nil {
 			return WorkflowNodeExecution{}, err
 		}
 		if bound != "" {
-			exec.NodeRun.SessionKey = bound
+			exec.RunflowNode.SessionKey = bound
 		}
 	}
 	return exec, nil
@@ -396,29 +396,29 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 // withUserAnswerPrompt 把「用户答复」拼进这一次尝试的 prompt。
 //
 // 只有带答复的尝试才有这一段：AnswerWaitingWorkflowNode 把答复写进
-// NodeRun.Input["user_answer"]，普通首次执行/重试的 Input 里没有这个键，prompt
+// RunflowNode.Input["user_answer"]，普通首次执行/重试的 Input 里没有这个键，prompt
 // 与改造前逐字一致。
 //
 // 之所以拼在 prompt 里而不是另发一条留言：节点重跑走的是既有生命周期
 // （worktree → 单回合 → envelope → 终态），留言通道只在**回合结束时**被消费，
 // 停住的节点根本走不到那里。
-func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {
-	answer, _ := nodeRun.Input["user_answer"].(string)
+func withUserAnswerPrompt(ctx context.Context, store *TaskStore, runflowNode RunflowNode, prompt string) string {
+	answer, _ := runflowNode.Input["user_answer"].(string)
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
 		return prompt
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
-	if isRouterNodeAnswer(nodeRun.Input) {
+	if isRouterNodeAnswer(runflowNode.Input) {
 		return prompt + "\n\n## Router 答复（非用户授权）\n" + answer + "\n请基于这个答复继续完成本节点。"
 	}
 	b.WriteString("\n\n## 用户答复\n")
-	if question, _ := nodeRun.Input["answered_question"].(string); question != "" {
+	if question, _ := runflowNode.Input["answered_question"].(string); question != "" {
 		b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> " + strings.ReplaceAll(truncateRouterText(question, 600), "\n", "\n> ") + "\n\n")
-	} else if store != nil && strings.TrimSpace(nodeRun.PrevAttemptID) != "" {
-		if prev, err := store.WorkflowNodeRunByID(ctx, nodeRun.PrevAttemptID); err == nil {
-			if question := strings.TrimSpace(nodeRunText(prev, "question", "reason", "summary", "error")); question != "" {
+	} else if store != nil && strings.TrimSpace(runflowNode.PrevAttemptID) != "" {
+		if prev, err := store.RunflowNodeByID(ctx, runflowNode.PrevAttemptID); err == nil {
+			if question := strings.TrimSpace(runflowNodeText(prev, "question", "reason", "summary", "error")); question != "" {
 				b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> ")
 				b.WriteString(strings.ReplaceAll(truncateRouterText(question, 600), "\n", "\n> "))
 				b.WriteString("\n\n")
@@ -437,8 +437,8 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun
 // 不是 Router 自由文本。没有这段时 prompt 与改造前逐字一致；段头短语已在
 // prompt 中出现（重放）则不重复拼——带答复的尝试里 withUserAnswerPrompt 的
 // 「停下来向用户提了问题」是另一段，两段并存。
-func withPrevAttemptPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {
-	progress, _ := nodeRun.Input["prev_attempt_progress"].(string)
+func withPrevAttemptPrompt(ctx context.Context, store *TaskStore, runflowNode RunflowNode, prompt string) string {
+	progress, _ := runflowNode.Input["prev_attempt_progress"].(string)
 	progress = strings.TrimSpace(progress)
 	if progress == "" || strings.Contains(prompt, "## 上一次尝试的进度") {
 		return prompt
@@ -462,10 +462,10 @@ func (s *Service) RunPreparedWorkflowNode(ctx context.Context, exec WorkflowNode
 	if err != nil {
 		return WorkflowNodeResult{}, err
 	}
-	// 会话是 Ensure 阶段定下的；adapter 没回报时用这里的值补上，NodeRun 落库
+	// 会话是 Ensure 阶段定下的；adapter 没回报时用这里的值补上，RunflowNode 落库
 	// 不能因为适配层漏填就丢掉 session 归属。
 	if strings.TrimSpace(result.SessionKey) == "" {
-		result.SessionKey = exec.NodeRun.SessionKey
+		result.SessionKey = exec.RunflowNode.SessionKey
 	}
 	return result, nil
 }
@@ -473,8 +473,8 @@ func (s *Service) RunPreparedWorkflowNode(ctx context.Context, exec WorkflowNode
 // StartWorkflowNode is prepare+run for callers that only need a one-shot turn.
 // Lifecycle-owning callers (RunWorkflowNodeAttempt) use the halves so session
 // binding is persisted before the external turn starts.
-func (s *Service) StartWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeResult, error) {
-	exec, err := s.PrepareWorkflowNode(ctx, store, run, node, nodeRun)
+func (s *Service) StartWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode) (WorkflowNodeResult, error) {
+	exec, err := s.PrepareWorkflowNode(ctx, store, run, node, runflowNode)
 	if err != nil {
 		return WorkflowNodeResult{}, err
 	}

@@ -8,7 +8,7 @@ import (
 
 // applyCompletionGuards 追加 12.4 的统一完成守卫。只在失败时追加条目，
 // 保持通过报告既有的条目形状，不破坏调用方对契约项的消费。
-func (s *Service) applyCompletionGuards(ctx context.Context, store *TaskStore, task Task, run *Runflow, rows []NodeRun, rowsErr error, report *CompletionReport) {
+func (s *Service) applyCompletionGuards(ctx context.Context, store *TaskStore, task Task, run *Runflow, rows []RunflowNode, rowsErr error, report *CompletionReport) {
 	if report == nil || !completionItemsPassed(report.Items) {
 		return
 	}
@@ -36,7 +36,7 @@ func (s *Service) applyCompletionGuards(ctx context.Context, store *TaskStore, t
 	}
 }
 
-func evaluateNecessaryNodesGuard(run *Runflow, rows []NodeRun, rowsErr error) *CompletionItemStatus {
+func evaluateNecessaryNodesGuard(run *Runflow, rows []RunflowNode, rowsErr error) *CompletionItemStatus {
 	if run == nil || len(run.Graph.Nodes) == 0 {
 		return nil
 	}

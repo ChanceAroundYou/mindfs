@@ -14,7 +14,7 @@ import (
 // 判定收尾会让重试失败的节点蒙混过关。
 //
 // 工作区根的解析与路径落点在 workflow_completion_paths.go。
-func evaluateCompletionRequirement(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []NodeRun, rowsErr error, req CompletionRequirement) CompletionItemStatus {
+func evaluateCompletionRequirement(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []RunflowNode, rowsErr error, req CompletionRequirement) CompletionItemStatus {
 	item := CompletionItemStatus{ID: req.ID, Label: req.Label, Kind: req.Kind, NodeID: strings.TrimSpace(req.NodeID)}
 	if item.Label == "" {
 		item.Label = req.ID
@@ -34,7 +34,7 @@ func evaluateCompletionRequirement(ctx context.Context, s *Service, store *TaskS
 	return item
 }
 
-func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error, req CompletionRequirement) {
+func evaluateNodeDone(item *CompletionItemStatus, rows []RunflowNode, rowsErr error, req CompletionRequirement) {
 	nodeID := strings.TrimSpace(req.NodeID)
 	if nodeID == "" {
 		item.Detail = "证据没有指定节点"
@@ -49,7 +49,7 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 		item.Detail = fmt.Sprintf("节点 %s 还没有任何一次尝试", nodeID)
 		return
 	}
-	if latest.Status != NodeRunSuccess {
+	if latest.Status != RunflowNodeSuccess {
 		item.Detail = fmt.Sprintf("节点 %s 最新一次尝试是 %s，不是成功", nodeID, latest.Status)
 		return
 	}
@@ -84,7 +84,7 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 	item.Detail = fmt.Sprintf("节点 %s 最新一次尝试成功，输出齐全", nodeID)
 }
 
-func evaluateGateApproved(item *CompletionItemStatus, rows []NodeRun, rowsErr error, req CompletionRequirement) {
+func evaluateGateApproved(item *CompletionItemStatus, rows []RunflowNode, rowsErr error, req CompletionRequirement) {
 	nodeID := strings.TrimSpace(req.NodeID)
 	if nodeID == "" {
 		item.Detail = "证据没有指定审批节点"
@@ -99,7 +99,7 @@ func evaluateGateApproved(item *CompletionItemStatus, rows []NodeRun, rowsErr er
 		item.Detail = fmt.Sprintf("审批节点 %s 还没有任何一次尝试", nodeID)
 		return
 	}
-	if latest.Status != NodeRunSuccess {
+	if latest.Status != RunflowNodeSuccess {
 		item.Detail = fmt.Sprintf("审批节点 %s 的状态是 %s，不是已批准", nodeID, latest.Status)
 		return
 	}
@@ -116,7 +116,7 @@ func evaluateGateApproved(item *CompletionItemStatus, rows []NodeRun, rowsErr er
 	item.Detail = fmt.Sprintf("审批节点 %s 已给出 %s", nodeID, want)
 }
 
-func evaluateAllNodesTerminal(item *CompletionItemStatus, run *Runflow, rows []NodeRun, rowsErr error) {
+func evaluateAllNodesTerminal(item *CompletionItemStatus, run *Runflow, rows []RunflowNode, rowsErr error) {
 	if rowsErr != nil {
 		item.Detail = "读取节点运行失败：" + rowsErr.Error()
 		return
@@ -146,21 +146,21 @@ func evaluateAllNodesTerminal(item *CompletionItemStatus, run *Runflow, rows []N
 
 // completionNodeSettled 先看投影，投影落后时用该节点最新一行兜底（只认
 // success/skipped —— cancelled/failed 是被中止的证据，不是完成）。
-func completionNodeSettled(run *Runflow, rows []NodeRun, nodeID string) bool {
+func completionNodeSettled(run *Runflow, rows []RunflowNode, nodeID string) bool {
 	switch run.NodeStates[nodeID] {
-	case NodeRunSuccess, NodeRunSkipped:
+	case RunflowNodeSuccess, RunflowNodeSkipped:
 		return true
 	}
 	latest, ok := completionNodeEvidenceRun(rows, nodeID)
 	if !ok {
 		return false
 	}
-	return latest.Status == NodeRunSuccess || latest.Status == NodeRunSkipped
+	return latest.Status == RunflowNodeSuccess || latest.Status == RunflowNodeSkipped
 }
 
 // completionNodeHasConclusion 是「这一轮对节点已有说法」：成功、跳过、失败、
 // 结果未落定、被中止都算；只有 running/pending/queued/waiting_user 才叫没收尾。
-func completionNodeHasConclusion(run *Runflow, rows []NodeRun, nodeID string) bool {
+func completionNodeHasConclusion(run *Runflow, rows []RunflowNode, nodeID string) bool {
 	if completionNodeSettled(run, rows, nodeID) {
 		return true
 	}
@@ -169,7 +169,7 @@ func completionNodeHasConclusion(run *Runflow, rows []NodeRun, nodeID string) bo
 		return false
 	}
 	switch latest.Status {
-	case NodeRunFail, NodeRunUnknown, NodeRunCancelled:
+	case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled:
 		return true
 	}
 	return false
@@ -195,7 +195,7 @@ func completionItemsPassed(items []CompletionItemStatus) bool {
 // 未验证 / 结果没落定 / 被中止都算硬缺口。此前它们只标 needs_user 等用户确认，
 // 而确认动作没有生产入口，任务只能反复 park；现在它们照常驳回，Router 拿到
 // completion_blocked 后用 router_read_node_session + router_reconcile_node 定论。
-func evaluateImplicitContract(run *Runflow, rows []NodeRun, rowsErr error) []CompletionItemStatus {
+func evaluateImplicitContract(run *Runflow, rows []RunflowNode, rowsErr error) []CompletionItemStatus {
 	terminal := CompletionItemStatus{ID: "nodes_terminal", Label: "所有节点都已结束", Kind: "_implicit_terminal"}
 	if rowsErr != nil {
 		terminal.Detail = "读取节点运行失败：" + rowsErr.Error()
@@ -234,7 +234,7 @@ func evaluateImplicitContract(run *Runflow, rows []NodeRun, rowsErr error) []Com
 			continue
 		}
 		switch latest.Status {
-		case NodeRunSuccess, NodeRunSkipped:
+		case RunflowNodeSuccess, RunflowNodeSkipped:
 			if unverified, _ := latest.Output["unverified"].(bool); unverified {
 				item.Detail = fmt.Sprintf("节点 %s 自称完成，但结论没被核对过（转换器兜底）；"+
 					"读它的会话判清活干没干完，再用 router_reconcile_node 定论", node.ID)
@@ -242,13 +242,13 @@ func evaluateImplicitContract(run *Runflow, rows []NodeRun, rowsErr error) []Com
 				item.Pass = true
 				item.Detail = "节点已完成"
 			}
-		case NodeRunUnknown:
+		case RunflowNodeUnknown:
 			item.Detail = fmt.Sprintf("节点 %s 结果没有落定（多为服务重启时无法确认副作用）；"+
 				"读它的会话判清，再用 router_reconcile_node 定论", node.ID)
-		case NodeRunCancelled:
+		case RunflowNodeCancelled:
 			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_resume_node，"+
 				"已被后续轮次做完就 router_reconcile_node 定论", node.ID)
-		case NodeRunFail:
+		case RunflowNodeFail:
 			item.Detail = "节点执行失败"
 		default:
 			item.Detail = fmt.Sprintf("节点状态是 %s，还没有完成结论", latest.Status)
@@ -258,7 +258,7 @@ func evaluateImplicitContract(run *Runflow, rows []NodeRun, rowsErr error) []Com
 	return items
 }
 
-func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Service, store *TaskStore, task Task, req CompletionRequirement, rows []NodeRun, rowsErr error) {
+func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Service, store *TaskStore, task Task, req CompletionRequirement, rows []RunflowNode, rowsErr error) {
 	roots, err := completionWorkspaceRoots(ctx, s, store, task, rows, rowsErr, req.NodeID)
 	if err != nil {
 		item.Detail = err.Error()
@@ -298,9 +298,9 @@ func evaluateFileExists(ctx context.Context, item *CompletionItemStatus, s *Serv
 // （supervisionEvidenceFailedNodes）此前不过滤，同一节点又被算成「跑得失败、可重试」：
 // 同一个节点既「没跑过」又「跑失败了」，两句同时给用户看。现在证据侧读得到真相，
 // 重试侧仍然只认顶层行（router_resume_node 只接受顶层行，见 latestTopLevelRow）。
-func completionNodeEvidenceRun(rows []NodeRun, nodeID string) (NodeRun, bool) {
-	pick := func(topLevelOnly bool) (NodeRun, bool) {
-		var latest NodeRun
+func completionNodeEvidenceRun(rows []RunflowNode, nodeID string) (RunflowNode, bool) {
+	pick := func(topLevelOnly bool) (RunflowNode, bool) {
+		var latest RunflowNode
 		found := false
 		for _, row := range rows {
 			if row.NodeID != nodeID {

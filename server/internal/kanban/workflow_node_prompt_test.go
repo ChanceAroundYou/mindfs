@@ -18,7 +18,7 @@ func TestWorkflowNodePromptResolvesPreviousInputFromUserActivity(t *testing.T) {
 	svc.SetWorkflowNodeRunner(runner)
 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "{previous_input}"}}
-	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptNodeRun(run.ID))
+	exec, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("PrepareWorkflowNode: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestWorkflowNodeAttemptSendsResolvedPromptToRunner(t *testing.T) {
 	svc.SetWorkflowNodeRunner(runner)
 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "需求：{previous_input}"}}
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
 	if len(runner.execs) != 1 {
@@ -59,7 +59,7 @@ func TestWorkflowNodePromptFailsClosedWithoutUserInput(t *testing.T) {
 	svc.SetWorkflowNodeRunner(runner)
 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "{previous_input}"}}
-	_, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptNodeRun(run.ID))
+	_, err := svc.PrepareWorkflowNode(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err == nil {
 		t.Fatal("want an error instead of sending the raw placeholder")
 	}

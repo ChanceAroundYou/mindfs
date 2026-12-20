@@ -50,19 +50,19 @@ func newCompletionFixtureAt(t *testing.T, rootPath string, contract *CompletionC
 	return &completionFixture{svc: svc, store: store, acts: NewActivityStore(store.db), root: root, task: task, run: reloaded}
 }
 
-// addAttempt 追加一条 NodeRun，attempt 自动取该节点已有序号 +1。
+// addAttempt 追加一条 RunflowNode，attempt 自动取该节点已有序号 +1。
 func (f *completionFixture) addAttempt(t *testing.T, nodeID, status string, output map[string]any, worktree string) {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := f.store.ListWorkflowNodeRuns(ctx, f.run.ID)
-	must(t, err, "ListWorkflowNodeRuns")
+	rows, err := f.store.ListRunflowNodes(ctx, f.run.ID)
+	must(t, err, "ListRunflowNodes")
 	attempt := 1
 	for _, row := range rows {
 		if row.NodeID == nodeID && row.Attempt >= attempt {
 			attempt = row.Attempt + 1
 		}
 	}
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
 		ID:           fmt.Sprintf("%s-%s-%d", f.run.ID, nodeID, attempt),
 		RunID:        f.run.ID,
 		NodeID:       nodeID,
@@ -70,7 +70,7 @@ func (f *completionFixture) addAttempt(t *testing.T, nodeID, status string, outp
 		Status:       status,
 		Output:       output,
 		WorktreePath: worktree,
-	}), "UpsertWorkflowNodeRun")
+	}), "UpsertRunflowNode")
 }
 
 func (f *completionFixture) evaluate(t *testing.T) CompletionReport {
@@ -108,7 +108,7 @@ func TestEvaluateCompletionNodeDone(t *testing.T) {
 
 	t.Run("latest attempt done with all keys passes", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files", "summary"))
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{
 			"outcome": "done", "files": "3 个文件", "summary": "改了 a.go 与 b.go",
 		}, "")
 		report := f.evaluate(t)
@@ -126,7 +126,7 @@ func TestEvaluateCompletionNodeDone(t *testing.T) {
 
 	t.Run("missing key fails and names it", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files", "summary"))
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{
 			"outcome": "done", "summary": "改了 a.go",
 		}, "")
 		report := f.evaluate(t)
@@ -141,7 +141,7 @@ func TestEvaluateCompletionNodeDone(t *testing.T) {
 
 	t.Run("blocked outcome fails even with every key", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files"))
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{
 			"outcome": "blocked", "files": "0",
 		}, "")
 		if report := f.evaluate(t); report.Passed {
@@ -153,8 +153,8 @@ func TestEvaluateCompletionNodeDone(t *testing.T) {
 func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
 	t.Run("older success does not count once the latest fails", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files"))
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "files": "3"}, "")
-		f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "files": "3"}, "")
+		f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 		report := f.evaluate(t)
 		if report.Passed {
 			t.Fatalf("report = %+v, a failed latest attempt must not pass", report)
@@ -163,8 +163,8 @@ func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
 
 	t.Run("latest success passes despite an older failure", func(t *testing.T) {
 		f := newCompletionFixture(t, nodeDoneContract("files"))
-		f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "files": "3"}, "")
+		f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "files": "3"}, "")
 		report := f.evaluate(t)
 		if !report.Passed {
 			t.Fatalf("report = %+v, latest success must pass", report)
@@ -181,7 +181,7 @@ func TestEvaluateCompletionOnlyLatestAttempt(t *testing.T) {
 func TestEvaluateCompletionImplicitContract(t *testing.T) {
 	t.Run("all agent nodes done passes without a declared contract", func(t *testing.T) {
 		f := newCompletionFixture(t, nil)
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 		report := f.evaluate(t)
 		if !report.Contract || !report.Passed {
 			t.Fatalf("report = %+v, want implicit contract pass", report)
@@ -196,7 +196,7 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 
 	t.Run("an unverified done is a gap naming the settling verb", func(t *testing.T) {
 		f := newCompletionFixture(t, nil)
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
 		report := f.evaluate(t)
 		if report.Passed {
 			t.Fatalf("report = %+v, an unverified claim is not completion", report)
@@ -211,7 +211,7 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 	})
 
 	t.Run("unknown or cancelled nodes are gaps, not silent passes", func(t *testing.T) {
-		for _, status := range []string{NodeRunUnknown, NodeRunCancelled} {
+		for _, status := range []string{RunflowNodeUnknown, RunflowNodeCancelled} {
 			f := newCompletionFixture(t, nil)
 			f.addAttempt(t, "build", status, nil, "")
 			report := f.evaluate(t)
@@ -223,7 +223,7 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 
 	t.Run("a failed node stays a hard failure", func(t *testing.T) {
 		f := newCompletionFixture(t, nil)
-		f.addAttempt(t, "build", NodeRunFail, nil, "")
+		f.addAttempt(t, "build", RunflowNodeFail, nil, "")
 		report := f.evaluate(t)
 		if report.Passed {
 			t.Fatalf("report = %+v, a failed node must not pass", report)
@@ -288,7 +288,7 @@ func TestEvaluateCompletionFileExistsUsesNodeWorktree(t *testing.T) {
 	}}})
 	worktree := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(worktree, "out.txt"), []byte("x"), 0o600), "write out.txt")
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, worktree)
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, worktree)
 
 	report := f.evaluate(t)
 	if !report.Passed {
@@ -418,7 +418,7 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		graph := wfDef(wfNode("build", NodeKindAgent))
 		run := &Runflow{ID: "run-open", TaskID: f.task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
 		must(t, f.store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
-		must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "nr-open", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunRunning}), "UpsertWorkflowNodeRun")
+		must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-open", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeRunning}), "UpsertRunflowNode")
 
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
 		if err != nil {

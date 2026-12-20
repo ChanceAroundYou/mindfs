@@ -13,14 +13,14 @@ import (
 func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := answerHarness(t, "run-answer-stale-projection")
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if orig.Status != NodeRunWaitingUser {
+	if orig.Status != RunflowNodeWaitingUser {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
-	staleProjection(t, store, run.ID, map[string]string{"build": NodeRunPending})
+	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodePending})
 
 	answered, created, err := svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, orig.ID, "选 A", "act-stale")
 	if err != nil {
@@ -35,11 +35,11 @@ func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 func TestAnswerWaitingNodeStillRejectsSupersededRun(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := answerHarness(t, "run-answer-superseded")
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	staleProjection(t, store, run.ID, map[string]string{"build": NodeRunCancelled})
+	staleProjection(t, store, run.ID, map[string]string{"build": RunflowNodeCancelled})
 
 	_, _, err = svc.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, orig.ID, "选 A", "act-superseded")
 	if !errors.Is(err, ErrWorkflowNodeAnswerNotActionable) {

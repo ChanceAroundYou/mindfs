@@ -7,9 +7,9 @@ package kanban
 // 节点补上出路，动作表本身涨了十几行，留在原文件会把硬线顶破。
 func briefNodeActions(node WorkflowNode, status string, unverified bool) []string {
 	switch status {
-	case NodeRunQueued:
+	case RunflowNodeQueued:
 		return []string{"cancel_node"}
-	case NodeRunRunning:
+	case RunflowNodeRunning:
 		// 在跑的节点：cancel_node 连进程一起收掉并落 cancelled；interrupt_node
 		// 只停这一回合、节点留着；send_to_node 把 Router 自己的话送进它的会话。
 		// 三档不同，别只留取消 —— 想停一条跑偏的 lane 不等于想判死它。
@@ -17,24 +17,24 @@ func briefNodeActions(node WorkflowNode, status string, unverified bool) []strin
 			return []string{"cancel_node"}
 		}
 		return []string{"cancel_node", "interrupt_node", "send_to_node"}
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		// 审批卡只能由人批准/驳回；agent 节点停在这里时 Router 可以代用户回话。
 		if node.Kind == NodeKindHumanGate {
 			return nil
 		}
 		return []string{"answer_ask", "cancel_node"}
-	case NodeRunFail:
+	case RunflowNodeFail:
 		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
-	case NodeRunUnknown:
+	case RunflowNodeUnknown:
 		// unknown 是临时状态，不是终点：Router 读了会话之后要把它定成真实结论。
 		// set_node_status 是正路（活干完了就定 success，让下游继续）；restore_node
 		// 是「那一轮作废、重排一次」；retry_node 开新 attempt。三条出路不同。
 		return []string{"resume_node", "set_node_model", "set_node_session", "set_node_status"}
-	case NodeRunCancelled:
+	case RunflowNodeCancelled:
 		// 同上：取消掉的节点可以 restore 回待调度，也可以定成结论，不必重开一轮 Run。
 		return []string{"resume_node", "set_node_status"}
-	case NodeRunSuccess, NodeRunSkipped:
-		if (status == NodeRunSuccess || status == NodeRunSkipped) && node.Kind == NodeKindAgent && !unverified {
+	case RunflowNodeSuccess, RunflowNodeSkipped:
+		if (status == RunflowNodeSuccess || status == RunflowNodeSkipped) && node.Kind == NodeKindAgent && !unverified {
 			return []string{"resume_node"}
 		}
 		// 结论是转换器兜底出来的（unverified）：完成契约在这一项上不成立，而

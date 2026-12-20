@@ -17,10 +17,10 @@ func TestBlockedCommentsLeaveVisibleNotDeliveredNotice(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, build, NodeRunCancelled, nil, time.Now().UTC(), WorkflowEventNodeCancelled, nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+	if err := store.FinishRunflowNode(ctx, build, RunflowNodeCancelled, nil, time.Now().UTC(), WorkflowEventNodeCancelled, nil); err != nil {
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, build, NodeRunCancelled); err != nil {
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeCancelled); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
 
@@ -51,7 +51,7 @@ func TestBlockedCommentsLeaveVisibleNotDeliveredNotice(t *testing.T) {
 	}
 
 	// 重放同一次 reconcile 不得重复出卡（AppendTaskActivity 幂等）。
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, build, NodeRunCancelled); err != nil {
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, build, RunflowNodeCancelled); err != nil {
 		t.Fatalf("second reconcile: %v", err)
 	}
 	acts, err = store.ListActivities(ctx, run.TaskID)

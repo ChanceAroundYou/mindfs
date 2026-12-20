@@ -10,7 +10,7 @@ func newPublishFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowStore
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-publish", "run-publish", twoAgentGraph())
 	run.NodeStates = map[string]string{}
 	for _, node := range run.Graph.Nodes {
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 	}
 	if err := store.SaveRunflow(context.Background(), run); err != nil {
 		t.Fatalf("mark publish fixture run successful: %v", err)

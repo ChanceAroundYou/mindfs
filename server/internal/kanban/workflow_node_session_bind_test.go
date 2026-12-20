@@ -12,13 +12,13 @@ import (
 // 只改最新 attempt 行的 SessionKey，不改 MainSessionKey、不自动 resume；
 // 不在关联会话集的 session_key 直接拒绝，绝不凭字符串信任落库。
 
-func latestAttemptRow(t *testing.T, store *TaskStore, runID, nodeID string) NodeRun {
+func latestAttemptRow(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
 	t.Helper()
-	rows, err := store.ListWorkflowNodeRuns(context.Background(), runID)
+	rows, err := store.ListRunflowNodes(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	var latest NodeRun
+	var latest RunflowNode
 	found := false
 	for _, row := range rows {
 		if row.NodeID != nodeID {
@@ -53,8 +53,8 @@ func TestSetNodeSessionBindsExistingSessionToNode(t *testing.T) {
 		t.Fatalf("related = %v, want sess-live from the sibling row", related)
 	}
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
 	}
 	if err := svc.SetWorkflowNodeSessionForRouter(ctx, root.ID, run.TaskID, "execute", "sess-live", "绑定活会话恢复"); err != nil {
 		t.Fatalf("SetWorkflowNodeSessionForRouter: %v", err)
@@ -63,7 +63,7 @@ func TestSetNodeSessionBindsExistingSessionToNode(t *testing.T) {
 	if latest.SessionKey != "sess-live" {
 		t.Fatalf("latest attempt session = %q, want sess-live", latest.SessionKey)
 	}
-	if latest.Status != NodeRunUnknown {
+	if latest.Status != RunflowNodeUnknown {
 		t.Fatalf("latest attempt status = %q, want unknown unchanged (no auto resume)", latest.Status)
 	}
 }
@@ -72,8 +72,8 @@ func TestSetNodeSessionRejectsForeignSession(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-session-foreign", "run-session-foreign", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502"); err != nil {
+		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
 	}
 	if err := svc.SetWorkflowNodeSessionForRouter(ctx, root.ID, run.TaskID, "execute", "sess-other-task", "x"); err == nil {
 		t.Fatal("binding a session outside the task related set must be refused")
@@ -89,8 +89,8 @@ func TestSetNodeSessionRefusesSuccessfulNode(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-session-done", "run-session-done", twoAgentGraph())
 	_ = startWorkflowAgentNode(t, store, run.ID, "plan", "sess-live")
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-dead")
-	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, map[string]any{"outcome": "done"}, time.Now().UTC(), "node.succeeded", nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+	if err := store.FinishRunflowNode(ctx, nr, RunflowNodeSuccess, map[string]any{"outcome": "done"}, time.Now().UTC(), "node.succeeded", nil); err != nil {
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
 	err := svc.SetWorkflowNodeSessionForRouter(ctx, root.ID, run.TaskID, "execute", "sess-live", "x")
 	if err == nil {
@@ -109,7 +109,7 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-cas", "run-cas", twoAgentGraph())
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "original")
-	if ok, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "timeout"); err != nil || !ok {
+	if ok, err := store.MarkRunflowNodeUnknown(ctx, nr, "timeout"); err != nil || !ok {
 		t.Fatalf("unknown %v %v", ok, err)
 	}
 	nr = latestAttemptRow(t, store, run.ID, "execute")
@@ -132,11 +132,11 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 	if err := store.RebindWorkflowNodeSession(ctx, nr, "stale"); err == nil {
 		t.Fatal("stale snapshot accepted after A-B-A rebind")
 	}
-	if _, won, err := store.CreateRetryWorkflowNodeRunWithSession(ctx, run, nr, nr.SessionKey); err == nil || won {
+	if _, won, err := store.CreateRetryRunflowNodeWithSession(ctx, run, nr, nr.SessionKey); err == nil || won {
 		t.Fatal("stale binding created a retry")
 	}
 	fresh := latestAttemptRow(t, store, run.ID, "execute")
-	next, won, err := store.CreateRetryWorkflowNodeRunWithSession(ctx, run, fresh, fresh.SessionKey)
+	next, won, err := store.CreateRetryRunflowNodeWithSession(ctx, run, fresh, fresh.SessionKey)
 	if err != nil || !won || next.BindingVersion != nr.BindingVersion+2 {
 		t.Fatalf("retry version=%d won=%v err=%v", next.BindingVersion, won, err)
 	}
@@ -149,17 +149,17 @@ func TestFinishNodeRejectsStaleSession(t *testing.T) {
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "current")
 	stale := nr
 	stale.SessionKey = "previous"
-	if err := store.FinishWorkflowNodeRun(ctx, stale, NodeRunSuccess, nil, time.Now(), "test", nil); err == nil {
+	if err := store.FinishRunflowNode(ctx, stale, RunflowNodeSuccess, nil, time.Now(), "test", nil); err == nil {
 		t.Fatal("old session settled active attempt")
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, nil, time.Now(), "test", nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, nr, RunflowNodeSuccess, nil, time.Now(), "test", nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestDetachedNodeIgnoresInitialSession(t *testing.T) {
 	binding := SessionBinding{Mode: SessionBindingSessionID, SessionID: "initial"}
-	for _, n := range []NodeRun{{BindingVersion: 2}, {Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}} {
+	for _, n := range []RunflowNode{{BindingVersion: 2}, {Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}} {
 		if got := effectiveWorkflowBoundSessionKey(binding, n); got != "" {
 			t.Errorf("revived %q", got)
 		}

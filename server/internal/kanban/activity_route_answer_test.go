@@ -8,23 +8,23 @@ import (
 )
 
 type fakeNodeAnswerer struct {
-	calls      int
-	rootID     string
-	taskID     string
-	nodeRunID  string
-	body       string
-	activityID string
-	replay     bool
-	err        error
+	calls         int
+	rootID        string
+	taskID        string
+	runflowNodeID string
+	body          string
+	activityID    string
+	replay        bool
+	err           error
 }
 
-func (f *fakeNodeAnswerer) AnswerWaitingWorkflowNode(_ context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error) {
+func (f *fakeNodeAnswerer) AnswerWaitingWorkflowNode(_ context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error) {
 	f.calls++
-	f.rootID, f.taskID, f.nodeRunID, f.body, f.activityID = rootID, taskID, nodeRunID, body, activityID
+	f.rootID, f.taskID, f.runflowNodeID, f.body, f.activityID = rootID, taskID, runflowNodeID, body, activityID
 	if f.err != nil {
-		return NodeRun{}, false, f.err
+		return RunflowNode{}, false, f.err
 	}
-	return NodeRun{ID: nodeRunID, NodeID: "build", RunID: "run-route-answer"}, !f.replay, nil
+	return RunflowNode{ID: runflowNodeID, NodeID: "build", RunID: "run-route-answer"}, !f.replay, nil
 }
 
 func answerDecisionFixture(t *testing.T, taskID, runID, decisionID string) (*TaskStore, *ActivityService, *RouterDecision, *TaskActivity) {
@@ -64,7 +64,7 @@ func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {
 	answerer := &fakeNodeAnswerer{}
 	activity.SetNodeAnswerer(answerer)
 	decision.Actions = append(decision.Actions, RouterAction{
-		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", NodeRunID: "run-route-answer:build::0:1",
+		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-answer:build::0:1",
 	})
 	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -72,7 +72,7 @@ func TestApplyRouteAnswerWaitingNodeRendersConfirmation(t *testing.T) {
 	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
-	if answerer.calls != 1 || answerer.body != "我希望是A" || answerer.nodeRunID != "run-route-answer:build::0:1" || answerer.activityID != decision.UserActivityID {
+	if answerer.calls != 1 || answerer.body != "我希望是A" || answerer.runflowNodeID != "run-route-answer:build::0:1" || answerer.activityID != decision.UserActivityID {
 		t.Fatalf("port call = %+v, want the answer handed to the exact node run", answerer)
 	}
 	got := reloadTestActivity(t, store, reply.ID)
@@ -92,7 +92,7 @@ func TestApplyRouteAnswerWaitingNodeReplayDoesNotClaimARerun(t *testing.T) {
 	answerer := &fakeNodeAnswerer{replay: true}
 	activity.SetNodeAnswerer(answerer)
 	decision.Actions = append(decision.Actions, RouterAction{
-		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", NodeRunID: "run-route-replay:build::0:1",
+		Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-replay:build::0:1",
 	})
 	if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 		t.Fatalf("InsertDecision: %v", err)
@@ -119,7 +119,7 @@ func TestApplyRouteAnswerWaitingNodeFailureIsVisible(t *testing.T) {
 		// 时明确失败，所以主动清掉。
 		activity.SetNodeAnswerer(nil)
 		decision.Actions = append(decision.Actions, RouterAction{
-			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", NodeRunID: "run-route-no-port:build::0:1",
+			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-no-port:build::0:1",
 		})
 		if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 			t.Fatalf("InsertDecision: %v", err)
@@ -139,7 +139,7 @@ func TestApplyRouteAnswerWaitingNodeFailureIsVisible(t *testing.T) {
 		answerer := &fakeNodeAnswerer{err: errors.New("node run is success")}
 		activity.SetNodeAnswerer(answerer)
 		decision.Actions = append(decision.Actions, RouterAction{
-			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", NodeRunID: "run-route-moved:build::0:1",
+			Seq: 0, Kind: RouterActionAnswerWaiting, Body: "我希望是A", RunflowNodeID: "run-route-moved:build::0:1",
 		})
 		if err := NewRouterStore(store.db).InsertDecision(ctx, decision); err != nil {
 			t.Fatalf("InsertDecision: %v", err)

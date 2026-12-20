@@ -7,24 +7,24 @@ import (
 )
 
 // Waiting-node comments are ordinary task messages in the Router-led contract:
-// PostComment must not bind ExpectedNodeRunID directly to the waiting attempt.
+// PostComment must not bind ExpectedRunflowNodeID directly to the waiting attempt.
 // With no Router available the instruction stays durable and the failure is explicit.
 func TestPostCommentDoesNotDirectlyDeliverToWaitingNode(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerHarness(t, "run-comment-waiting")
 
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
-	if orig.Status != NodeRunWaitingUser {
+	if orig.Status != RunflowNodeWaitingUser {
 		t.Fatalf("original status = %q, want waiting_user", orig.Status)
 	}
 
 	act, _, err := svc.PostComment(ctx, PostCommentServiceInput{
 		RootID: task.RootID, TaskID: task.ID, CommentID: "c-wait-1",
 		Author: "user", Role: RoleUser, Body: "选 A",
-		ExpectedNodeRunID: orig.ID,
+		ExpectedRunflowNodeID: orig.ID,
 	})
 	if !errors.Is(err, ErrRouterUnavailable) {
 		t.Fatalf("err = %v, want ErrRouterUnavailable", err)
@@ -54,7 +54,7 @@ func TestPostCommentDoesNotDirectlyDeliverToWaitingNode(t *testing.T) {
 	_, _, err = svc.PostComment(ctx, PostCommentServiceInput{
 		RootID: task.RootID, TaskID: task.ID, CommentID: "c-wait-1",
 		Author: "user", Role: RoleUser, Body: "选 A",
-		ExpectedNodeRunID: orig.ID,
+		ExpectedRunflowNodeID: orig.ID,
 	})
 	if !errors.Is(err, ErrRouterUnavailable) {
 		t.Fatalf("replay err = %v, want ErrRouterUnavailable", err)
@@ -76,7 +76,7 @@ func TestPostCommentWithUnknownExplicitTargetDoesNotBindDirectly(t *testing.T) {
 	act, _, err := svc.PostComment(ctx, PostCommentServiceInput{
 		RootID: root.ID, TaskID: run.TaskID, CommentID: "c-unknown",
 		Author: "user", Role: RoleUser, Body: "hello",
-		ExpectedNodeRunID: "nr-missing",
+		ExpectedRunflowNodeID: "nr-missing",
 	})
 	if !errors.Is(err, ErrRouterUnavailable) {
 		t.Fatalf("err = %v, want ErrRouterUnavailable instead of direct target rejection", err)

@@ -385,7 +385,7 @@ func legacyBuildProjectedNode(taskID, runID, nodeID, graphJSON string, input []l
 		projected.SessionHistory = appendUniqueString(projected.SessionHistory, session)
 	}
 
-	mappedStatus, pendingReason, diag := legacyMapNodeRunStatus(latest.Status)
+	mappedStatus, pendingReason, diag := legacyMapRunflowNodeStatus(latest.Status)
 	if diag != "" {
 		projected.Diagnostics = append(projected.Diagnostics, diag)
 	}
@@ -412,7 +412,7 @@ func legacyBuildProjectedNode(taskID, runID, nodeID, graphJSON string, input []l
 
 	history := make([]legacyNodeAttemptHistory, 0, len(attempts))
 	for _, row := range attempts {
-		mapped, reason, _ := legacyMapNodeRunStatus(row.Status)
+		mapped, reason, _ := legacyMapRunflowNodeStatus(row.Status)
 		history = append(history, legacyNodeAttemptHistory{
 			AttemptID: row.ID, LoopPath: row.LoopPath, Iteration: row.Iteration, Attempt: row.Attempt,
 			Agent: row.Agent, Model: row.Model, SessionKey: row.SessionKey,

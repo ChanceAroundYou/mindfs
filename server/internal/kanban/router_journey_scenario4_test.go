@@ -10,7 +10,7 @@ import (
 // TestRouterJourneyScenario4ReopenCompletedNodeReusesSession 覆盖 S12 场景 4：
 // 首轮节点成功后任务完成；用户恢复任务并报告修复节点有缺陷，Router 收到留言后
 // 显式 reopen 原节点；节点 attempt 复用原会话修复并重新结算，Router 再读证据验收。
-// 同时按计划第 3 节检查「不创建 NodeRun，不创建 attempt」这一 invariants。
+// 同时按计划第 3 节检查「不创建 RunflowNode，不创建 attempt」这一 invariants。
 func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	ctx := context.Background()
 	f := newRouteFixture(t, RouterModeCoordinate)
@@ -75,8 +75,8 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 		t.Fatalf("initial completion = %+v report=%+v, want decision %s passed", initialCompletion, initialReport, second.ID)
 	}
 
-	initialFixRows := journeyNodeRunsByNode(t, f, run.ID, "fix")
-	if len(initialFixRows) != 1 || initialFixRows[0].Status != NodeRunSuccess {
+	initialFixRows := journeyRunflowNodesByNode(t, f, run.ID, "fix")
+	if len(initialFixRows) != 1 || initialFixRows[0].Status != RunflowNodeSuccess {
 		t.Fatalf("initial fix node rows = %+v, want one success row", initialFixRows)
 	}
 	originalFix := initialFixRows[0]
@@ -106,24 +106,24 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	}
 	reopenAction := third.Actions[0]
 	if reopenAction.Kind != RouterActionRetryNode || !reopenAction.Reopen ||
-		reopenAction.NodeRunID != originalFix.ID || reopenAction.SessionMode != RouterSessionModeContinue {
+		reopenAction.RunflowNodeID != originalFix.ID || reopenAction.SessionMode != RouterSessionModeContinue {
 		t.Fatalf("reopen action = %+v, want retry_node reopen=true continue on %s", reopenAction, originalFix.ID)
 	}
 
 	// 等真实 workflow runtime 执行 reopen 后的节点尝试并完成结算。
-	var fixRows []NodeRun
+	var fixRows []RunflowNode
 	journeyWait(t, 8*time.Second, func() bool {
-		rows := journeyNodeRunsByNode(t, f, run.ID, "fix")
+		rows := journeyRunflowNodesByNode(t, f, run.ID, "fix")
 		fixRows = rows
 		if len(rows) == 0 {
 			return false
 		}
 		latest := rows[len(rows)-1]
-		return len(runner.execsFor("fix")) == 2 && latest.Status == NodeRunSuccess && journeyTask(t, f).Status == StatusWaitingUser
+		return len(runner.execsFor("fix")) == 2 && latest.Status == RunflowNodeSuccess && journeyTask(t, f).Status == StatusWaitingUser
 	}, "reopened fix node rerun success and task waiting_user")
 	journeyWaitRunIdle(t, f)
 
-	fixRows = journeyNodeRunsByNode(t, f, run.ID, "fix")
+	fixRows = journeyRunflowNodesByNode(t, f, run.ID, "fix")
 	rerunFix := fixRows[len(fixRows)-1]
 	fixExecs := runner.execsFor("fix")
 	if len(fixExecs) != 2 {
@@ -136,21 +136,21 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	if rerunExec.Defective || !strings.Contains(rerunExec.OutputSummary, "修复完成") {
 		t.Fatalf("rerun output = %q defective=%v, want repaired result", rerunExec.OutputSummary, rerunExec.Defective)
 	}
-	if got := journeyNodeRunsByNode(t, f, run.ID, "investigate"); len(got) != 1 {
+	if got := journeyRunflowNodesByNode(t, f, run.ID, "investigate"); len(got) != 1 {
 		t.Fatalf("reopen reset downstream/upstream investigate rows = %d, want 1", len(got))
 	}
 	if got := runner.execsFor("investigate"); len(got) != 1 {
 		t.Fatalf("reopen reran investigate executions = %d, want 1", len(got))
 	}
 
-	// 计划第 3 节明确：重新打开成功节点「不创建 NodeRun，不创建 attempt」。
+	// 计划第 3 节明确：重新打开成功节点「不创建 RunflowNode，不创建 attempt」。
 	// 检查存储行与实际执行的身份一致，且不增加尝试。
 	if len(fixRows) != 1 || fixRows[0].Attempt != 1 {
-		t.Errorf("PLAN_GAP: section 3 says reopening a completed node must not create NodeRun/attempt, but fix has %d NodeRun rows with attempts %v (original=%s, rerun=%s attempt=%d)",
+		t.Errorf("PLAN_GAP: section 3 says reopening a completed node must not create RunflowNode/attempt, but fix has %d RunflowNode rows with attempts %v (original=%s, rerun=%s attempt=%d)",
 			len(fixRows), journeyAttempts(fixRows), originalFix.ID, rerunFix.ID, rerunFix.Attempt)
 	}
 	if rerunFix.ID != originalFix.ID {
-		t.Errorf("PLAN_GAP: reopen produced a different NodeRun ID: original=%s rerun=%s", originalFix.ID, rerunFix.ID)
+		t.Errorf("PLAN_GAP: reopen produced a different RunflowNode ID: original=%s rerun=%s", originalFix.ID, rerunFix.ID)
 	}
 
 	// 观察同 Run 第二次终态结算：记录 run_settled/turn_settled 事件事实。
@@ -192,7 +192,7 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	inspectAfter := agent.resultsFor(3, "router_inspect_runflow")
 	if len(inspectAfter) != 1 || !strings.Contains(inspectAfter[0].Output, "修复完成：边界分支已修正") ||
 		!strings.Contains(inspectAfter[0].Output, `"status":"success"`) ||
-		!strings.Contains(inspectAfter[0].Output, `"node_id":"fix"`) || rerunExec.NodeRunID != originalFix.ID {
+		!strings.Contains(inspectAfter[0].Output, `"node_id":"fix"`) || rerunExec.RunflowNodeID != originalFix.ID {
 		t.Fatalf("post-repair inspect_runflow output = %+v, want repaired original node success evidence", inspectAfter)
 	}
 	if strings.Contains(inspectAfter[0].Output, "初版修复") {
@@ -220,11 +220,11 @@ func TestRouterJourneyScenario4ReopenCompletedNodeReusesSession(t *testing.T) {
 	if got := journeyEventCount(finalEvents, RouterEventTurnSettled, RouterEventDone); got != 1 {
 		t.Fatalf("done turn_settled events = %d, want 1", got)
 	}
-	t.Logf("scenario4 evidence: initialRun=%s initialCompletion=%s reopenedDecision=%s finalDecision=%s sameSession=%s originalNodeRun=%s rerunNodeRun=%s rerunAttempt=%d",
+	t.Logf("scenario4 evidence: initialRun=%s initialCompletion=%s reopenedDecision=%s finalDecision=%s sameSession=%s originalRunflowNode=%s rerunRunflowNode=%s rerunAttempt=%d",
 		run.ID, initialCompletion.DecisionID, third.ID, fourth.ID, originalKey, originalFix.ID, rerunFix.ID, rerunFix.Attempt)
 }
 
-func journeyAttempts(rows []NodeRun) []int {
+func journeyAttempts(rows []RunflowNode) []int {
 	out := make([]int, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, row.Attempt)

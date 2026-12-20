@@ -127,7 +127,7 @@ func (f *taskHealthFixture) insertRunningReply(t *testing.T, id, sessionKey stri
 	}
 }
 
-func (f *taskHealthFixture) insertOpenNode(t *testing.T, runID, nodeRunID string) {
+func (f *taskHealthFixture) insertOpenNode(t *testing.T, runID, runflowNodeID string) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := f.store.db.ExecContext(ctx, `
@@ -137,7 +137,7 @@ VALUES (?, ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runID, f.t
 	}
 	if _, err := f.store.db.ExecContext(ctx, `
 INSERT INTO workflow_node_runs (id, run_id, node_id, status, created_at, updated_at)
-VALUES (?, ?, 'agent1', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, nodeRunID, runID, NodeRunRunning); err != nil {
+VALUES (?, ?, 'agent1', ?, '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, runflowNodeID, runID, RunflowNodeRunning); err != nil {
 		t.Fatalf("insert node run: %v", err)
 	}
 }

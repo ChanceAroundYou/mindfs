@@ -12,9 +12,9 @@ func TestTaskQuestionProjectsToPendingAskAndCloses(t *testing.T) {
 	if err := f.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "nr-pa", RunID: "run-pa", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunRunning, SessionKey: "sess-pa",
+		Status: RunflowNodeRunning, SessionKey: "sess-pa",
 	}); err != nil {
 		t.Fatalf("upsert node run: %v", err)
 	}

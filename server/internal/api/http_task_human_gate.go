@@ -37,13 +37,13 @@ func (h *HTTPHandler) handleKanbanTaskHumanGate(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusBadRequest, errInvalidRequest("invalid json body"))
 		return
 	}
-	nodeRun, err := svc.ResolveWorkflowHumanGateAs(r.Context(), req.RootID, taskID, req.NodeID, req.Decision, req.CommentID, req.Note, actor)
+	runflowNode, err := svc.ResolveWorkflowHumanGateAs(r.Context(), req.RootID, taskID, req.NodeID, req.Decision, req.CommentID, req.Note, actor)
 	if err != nil {
 		switch {
 		case errors.Is(err, kanban.ErrWorkflowHumanGateAlreadyDecided), errors.Is(err, kanban.ErrWorkflowHumanGateNotWaiting),
-			errors.Is(err, kanban.ErrWorkflowNodeRunNotActionable):
+			errors.Is(err, kanban.ErrRunflowNodeNotActionable):
 			respondError(w, http.StatusConflict, err)
-		case errors.Is(err, kanban.ErrWorkflowNodeRunNotFound):
+		case errors.Is(err, kanban.ErrRunflowNodeNotFound):
 			respondError(w, http.StatusNotFound, err)
 		case strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "required"):
 			respondError(w, http.StatusBadRequest, errInvalidRequest(err.Error()))
@@ -52,7 +52,7 @@ func (h *HTTPHandler) handleKanbanTaskHumanGate(w http.ResponseWriter, r *http.R
 		}
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]any{"node_run": nodeRun})
+	respondJSON(w, http.StatusOK, map[string]any{"node_run": runflowNode})
 }
 
 // humanGateActor 定审批身份与准入。

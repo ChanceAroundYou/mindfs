@@ -10,7 +10,7 @@ import (
 
 var (
 	// ErrCommentTargetNotActive：留言显式选择的目标不是当前 run 的活动 Agent
-	// NodeRun。拒绝，不降级到别的节点 —— 选错目标时静默改投比报错危险。
+	// RunflowNode。拒绝，不降级到别的节点 —— 选错目标时静默改投比报错危险。
 	ErrCommentTargetNotActive = errors.New("comment target is not an active agent node run")
 	// ErrCommentBindingConflict：同一条留言的重试携带了与已持久化绑定不同的目标。
 	// 绑定不可变，冲突必须显式返回。
@@ -19,29 +19,29 @@ var (
 
 // workflowCommentBinding 是一次留言绑定判定的结果。
 //
-// NodeRunID 为空有两种完全不同的含义，用 Status 区分：
-//   - pending_phase：到达时没有任何活动 Agent NodeRun，留言开启新阶段；
+// RunflowNodeID 为空有两种完全不同的含义，用 Status 区分：
+//   - pending_phase：到达时没有任何活动 Agent RunflowNode，留言开启新阶段；
 //   - queued：有活动节点但还不能唯一确定（多个分支），等收束。
 //
 // 两者都不能在之后的节点启动时被自动改投。
 type workflowCommentBinding struct {
-	RunID      string
-	NodeRunID  string
-	SessionKey string
-	Status     string
+	RunID         string
+	RunflowNodeID string
+	SessionKey    string
+	Status        string
 }
 
 // workflowCommentRow 是投递队列要读的一行：留言正文在 activity 上，执行
 // 绑定与状态在 continue_requests 上。
 type workflowCommentRow struct {
-	DeliveryID string
-	RequestID  string
-	CommentID  string
-	Status     string
-	NodeRunID  string
-	SessionKey string
-	Body       string
-	CreatedAt  time.Time
+	DeliveryID    string
+	RequestID     string
+	CommentID     string
+	Status        string
+	RunflowNodeID string
+	SessionKey    string
+	Body          string
+	CreatedAt     time.Time
 }
 
 // decideCommentBinding applies D3 to one comment.
@@ -55,15 +55,15 @@ type workflowCommentRow struct {
 //  3. several active nodes → queued until branches converge;
 //  4. no active node → pending_phase (a new execution phase, never auto-bound
 //     to a node that starts later).
-func decideCommentBinding(runID string, active []NodeRun, expected string) (workflowCommentBinding, error) {
+func decideCommentBinding(runID string, active []RunflowNode, expected string) (workflowCommentBinding, error) {
 	b := workflowCommentBinding{RunID: runID}
 	expected = strings.TrimSpace(expected)
 	if expected != "" {
-		target, ok := containsNodeRun(active, expected)
+		target, ok := containsRunflowNode(active, expected)
 		if !ok || strings.TrimSpace(target.SessionKey) == "" {
 			return b, ErrCommentTargetNotActive
 		}
-		b.NodeRunID = target.ID
+		b.RunflowNodeID = target.ID
 		b.SessionKey = target.SessionKey
 		b.Status = ContinueRequestQueued
 		return b, nil
@@ -78,7 +78,7 @@ func decideCommentBinding(runID string, active []NodeRun, expected string) (work
 			b.Status = ContinueRequestQueued
 			return b, nil
 		}
-		b.NodeRunID = active[0].ID
+		b.RunflowNodeID = active[0].ID
 		b.SessionKey = active[0].SessionKey
 		b.Status = ContinueRequestQueued
 	default:
@@ -88,54 +88,54 @@ func decideCommentBinding(runID string, active []NodeRun, expected string) (work
 }
 
 // waitingCommentTargetTx resolves an explicit comment target to the Agent
-// NodeRun that is really waiting for a user answer in this run. Historical
+// RunflowNode that is really waiting for a user answer in this run. Historical
 // waiting_user rows are evidence only: the run projection must still point at
 // waiting_user for the same node/candidate, mirroring the router answer tool.
-func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (NodeRun, bool, error) {
+func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected string) (RunflowNode, bool, error) {
 	runID = strings.TrimSpace(runID)
 	expected = strings.TrimSpace(expected)
 	if runID == "" || expected == "" {
-		return NodeRun{}, false, nil
+		return RunflowNode{}, false, nil
 	}
 	var graphJSON, statesJSON string
 	if err := tx.QueryRowContext(ctx, `SELECT graph_json, node_states_json FROM workflow_runs WHERE id=?`, runID).Scan(&graphJSON, &statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return NodeRun{}, false, nil
+			return RunflowNode{}, false, nil
 		}
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	graph, err := unmarshalWorkflowJSON[WorkflowDefinition](graphJSON)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	states, err := unmarshalWorkflowJSON[map[string]string](statesJSON)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	var n NodeRun
+	var n RunflowNode
 	if err := tx.QueryRowContext(ctx,
 		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE id=? AND run_id=?`,
 		expected, runID).Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return NodeRun{}, false, nil
+			return RunflowNode{}, false, nil
 		}
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	if n.Status != NodeRunWaitingUser || n.LoopPath != "" || states[n.NodeID] != NodeRunWaitingUser {
-		return NodeRun{}, false, nil
+	if n.Status != RunflowNodeWaitingUser || n.LoopPath != "" || states[n.NodeID] != RunflowNodeWaitingUser {
+		return RunflowNode{}, false, nil
 	}
 	var newer int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND attempt>?`,
 		runID, n.NodeID, n.LoopPath, n.Attempt).Scan(&newer); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if newer > 0 {
-		return NodeRun{}, false, nil // a later attempt is the live waiting candidate
+		return RunflowNode{}, false, nil // a later attempt is the live waiting candidate
 	}
 	node, ok := workflowNodeByID(graph, n.NodeID)
 	if !ok || node.Kind != NodeKindAgent {
-		return NodeRun{}, false, nil
+		return RunflowNode{}, false, nil
 	}
 	return n, true, nil
 }
@@ -143,13 +143,13 @@ func waitingCommentTargetTx(ctx context.Context, tx *sql.Tx, runID, expected str
 func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, taskID, commentID string, b workflowCommentBinding, now string) error {
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE continue_requests SET node_run_id=?, session_key=?, status=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-		b.NodeRunID, b.SessionKey, b.Status, now, taskID, commentID); err != nil {
+		b.RunflowNodeID, b.SessionKey, b.Status, now, taskID, commentID); err != nil {
 		return err
 	}
-	if b.NodeRunID != "" {
+	if b.RunflowNodeID != "" {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE task_activities SET run_id=?, node_run_id=? WHERE task_id=? AND id=?`,
-			b.RunID, b.NodeRunID, taskID, commentID); err != nil {
+			b.RunID, b.RunflowNodeID, taskID, commentID); err != nil {
 			return err
 		}
 	}
@@ -157,7 +157,7 @@ func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, task
 		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
 		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, b.NodeRunID, b.SessionKey, taskID, commentID, b.Status, now, now)
+		"ob-"+commentID, taskID, commentID, b.RunflowNodeID, b.SessionKey, taskID, commentID, b.Status, now, now)
 	return err
 }
 
@@ -168,17 +168,17 @@ func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, com
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}
-	var existingNodeRun, existingSession, existingStatus string
+	var existingRunflowNode, existingSession, existingStatus string
 	if err := tx.QueryRowContext(ctx,
 		`SELECT node_run_id, session_key, status FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, commentID).Scan(&existingNodeRun, &existingSession, &existingStatus); err != nil {
+		taskID, commentID).Scan(&existingRunflowNode, &existingSession, &existingStatus); err != nil {
 		return workflowCommentBinding{}, err
 	}
-	if existingNodeRun != "" {
-		if e := strings.TrimSpace(expected); e != "" && e != existingNodeRun {
+	if existingRunflowNode != "" {
+		if e := strings.TrimSpace(expected); e != "" && e != existingRunflowNode {
 			return workflowCommentBinding{}, ErrCommentBindingConflict
 		}
-		return workflowCommentBinding{RunID: runID, NodeRunID: existingNodeRun, SessionKey: existingSession, Status: existingStatus}, nil
+		return workflowCommentBinding{RunID: runID, RunflowNodeID: existingRunflowNode, SessionKey: existingSession, Status: existingStatus}, nil
 	}
 	if runID == "" {
 		// legacy 任务没有 workflow 运行；保持既有 queued 行为（零回填）。
@@ -195,14 +195,14 @@ func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, com
 			return workflowCommentBinding{}, terr
 		}
 		if ok {
-			b = workflowCommentBinding{RunID: runID, NodeRunID: target.ID, SessionKey: target.SessionKey, Status: ContinueRequestQueued}
+			b = workflowCommentBinding{RunID: runID, RunflowNodeID: target.ID, SessionKey: target.SessionKey, Status: ContinueRequestQueued}
 			err = nil
 		}
 	}
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}
-	if b.Status != existingStatus || b.NodeRunID != "" {
+	if b.Status != existingStatus || b.RunflowNodeID != "" {
 		now := s.now().UTC().Format(time.RFC3339Nano)
 		if err := s.updateCommentBindingTx(ctx, tx, taskID, commentID, b, now); err != nil {
 			return workflowCommentBinding{}, err
@@ -211,10 +211,10 @@ func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, com
 	return b, nil
 }
 
-// BindCommentToActiveNodeRun re-evaluates an existing unbound comment against
-// the current active Agent NodeRuns. It is the explicit-target entry point and
+// BindCommentToActiveRunflowNode re-evaluates an existing unbound comment against
+// the current active Agent RunflowNodes. It is the explicit-target entry point and
 // the convergence path used after a node finishes. A bound comment never moves.
-func (s *TaskStore) BindCommentToActiveNodeRun(ctx context.Context, taskID, commentID, expectedNodeRunID string) (ContinueRequest, error) {
+func (s *TaskStore) BindCommentToActiveRunflowNode(ctx context.Context, taskID, commentID, expectedRunflowNodeID string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	commentID = strings.TrimSpace(commentID)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -222,22 +222,22 @@ func (s *TaskStore) BindCommentToActiveNodeRun(ctx context.Context, taskID, comm
 		return ContinueRequest{}, err
 	}
 	defer tx.Rollback()
-	var status, nodeRunID, sessionKey, created, updated string
+	var status, runflowNodeID, sessionKey, created, updated string
 	if err := tx.QueryRowContext(ctx,
 		`SELECT status, node_run_id, session_key, created_at, updated_at FROM continue_requests WHERE task_id=? AND comment_id=?`,
-		taskID, commentID).Scan(&status, &nodeRunID, &sessionKey, &created, &updated); err != nil {
+		taskID, commentID).Scan(&status, &runflowNodeID, &sessionKey, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContinueRequest{}, ErrOutboxNotFound
 		}
 		return ContinueRequest{}, err
 	}
-	if nodeRunID == "" && status != ContinueRequestBlocked && status != ContinueRequestConsumed {
-		b, berr := s.bindCommentInTx(ctx, tx, taskID, commentID, expectedNodeRunID)
+	if runflowNodeID == "" && status != ContinueRequestBlocked && status != ContinueRequestConsumed {
+		b, berr := s.bindCommentInTx(ctx, tx, taskID, commentID, expectedRunflowNodeID)
 		if berr != nil {
 			return ContinueRequest{}, berr
 		}
-		status, nodeRunID, sessionKey = b.Status, b.NodeRunID, b.SessionKey
-	} else if e := strings.TrimSpace(expectedNodeRunID); e != "" && e != nodeRunID {
+		status, runflowNodeID, sessionKey = b.Status, b.RunflowNodeID, b.SessionKey
+	} else if e := strings.TrimSpace(expectedRunflowNodeID); e != "" && e != runflowNodeID {
 		return ContinueRequest{}, ErrCommentBindingConflict
 	}
 	if err := tx.Commit(); err != nil {
@@ -245,7 +245,7 @@ func (s *TaskStore) BindCommentToActiveNodeRun(ctx context.Context, taskID, comm
 	}
 	return ContinueRequest{
 		RequestID: commentID, TaskID: taskID, CommentID: commentID, Status: status,
-		NodeRunID: nodeRunID, SessionKey: sessionKey,
+		RunflowNodeID: runflowNodeID, SessionKey: sessionKey,
 		CreatedAt: parseDBTime(created), UpdatedAt: parseDBTime(updated),
 	}, nil
 }
@@ -339,7 +339,7 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 		if err != nil {
 			return nil, err
 		}
-		if b.Status != ContinueRequestQueued || b.NodeRunID == "" {
+		if b.Status != ContinueRequestQueued || b.RunflowNodeID == "" {
 			return nil, errors.New("no active agent node run to deliver to")
 		}
 		if err := tx.Commit(); err != nil {
@@ -379,7 +379,7 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 		}
 		reqs = append(reqs, ContinueRequest{
 			RequestID: copyID, TaskID: taskID, CommentID: copyID,
-			Status: ContinueRequestQueued, NodeRunID: target.ID, SessionKey: target.SessionKey,
+			Status: ContinueRequestQueued, RunflowNodeID: target.ID, SessionKey: target.SessionKey,
 			CreatedAt: s.now().UTC(), UpdatedAt: s.now().UTC(),
 		})
 	}
@@ -399,11 +399,11 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 	return reqs, nil
 }
 
-// DeliverActivityToActiveNodeRun 把一条已落库的用户留言作为「运行中补充消息」
-// 交给当前唯一的活动 Agent NodeRun。route 模式的 deliver_to_active_run 用它：
+// DeliverActivityToActiveRunflowNode 把一条已落库的用户留言作为「运行中补充消息」
+// 交给当前唯一的活动 Agent RunflowNode。route 模式的 deliver_to_active_run 用它：
 // continue_requests 与 outbox 在同一事务内写好，绑定按 D3 冻结；回复会出现在
 // 节点会话里，而不是任务对话流里的占位回复上。
-func (s *TaskStore) DeliverActivityToActiveNodeRun(ctx context.Context, taskID, activityID, expectedNodeRunID string) (ContinueRequest, error) {
+func (s *TaskStore) DeliverActivityToActiveRunflowNode(ctx context.Context, taskID, activityID, expectedRunflowNodeID string) (ContinueRequest, error) {
 	taskID = strings.TrimSpace(taskID)
 	activityID = strings.TrimSpace(activityID)
 	if taskID == "" || activityID == "" {
@@ -446,11 +446,11 @@ func (s *TaskStore) DeliverActivityToActiveNodeRun(ctx context.Context, taskID, 
 			return ContinueRequest{}, err
 		}
 	}
-	b, err := s.bindCommentInTx(ctx, tx, taskID, activityID, expectedNodeRunID)
+	b, err := s.bindCommentInTx(ctx, tx, taskID, activityID, expectedRunflowNodeID)
 	if err != nil {
 		return ContinueRequest{}, err
 	}
-	if b.Status != ContinueRequestQueued || b.NodeRunID == "" {
+	if b.Status != ContinueRequestQueued || b.RunflowNodeID == "" {
 		return ContinueRequest{}, errors.New("no single active agent node run to deliver to")
 	}
 	if err := tx.Commit(); err != nil {
@@ -458,7 +458,7 @@ func (s *TaskStore) DeliverActivityToActiveNodeRun(ctx context.Context, taskID, 
 	}
 	return ContinueRequest{
 		RequestID: activityID, TaskID: taskID, CommentID: activityID,
-		Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey,
+		Status: b.Status, RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey,
 		CreatedAt: s.now().UTC(), UpdatedAt: s.now().UTC(),
 	}, nil
 }

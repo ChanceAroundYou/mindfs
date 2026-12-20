@@ -14,7 +14,7 @@ import (
 // 中途注入的回执预算。steer 是「顺手提前送」，慢到这个程度时就退回节点收尾投递。
 const workflowCommentSteerTimeout = 10 * time.Second
 
-// applyRouteDeliver 把用户留言交给活动 Agent NodeRun：显式 node_id 只投一个，
+// applyRouteDeliver 把用户留言交给活动 Agent RunflowNode：显式 node_id 只投一个，
 // broadcast 投给全部（每个目标一条隐藏副本），都不写只兼容恰好一个活动节点。
 // 节点会话里的答复就是回执，任务对话流里的占位回复会被隐藏。
 func (s *ActivityService) applyRouteDeliver(
@@ -45,7 +45,7 @@ func (s *ActivityService) applyRouteDeliver(
 		}
 		reqs = delivered
 	} else {
-		req, err := s.tasks.DeliverActivityToActiveNodeRun(ctx, task.ID, userAct.ID, "")
+		req, err := s.tasks.DeliverActivityToActiveRunflowNode(ctx, task.ID, userAct.ID, "")
 		if err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func (s *ActivityService) applyRouteDeliver(
 	}
 	updated, err := s.activities.Get(ctx, userAct.ID)
 	if err == nil {
-		s.broadcastUpdated(updated, map[string]any{"node_run_id": updated.NodeRunID, "run_id": updated.RunID})
+		s.broadcastUpdated(updated, map[string]any{"node_run_id": updated.RunflowNodeID, "run_id": updated.RunID})
 	}
 	return nil
 }
@@ -81,34 +81,34 @@ func (s *ActivityService) trySteerComment(ctx context.Context, task Task, commen
 	steerCtx, cancel := context.WithTimeout(ctx, workflowCommentSteerTimeout)
 	defer cancel()
 	receipt, err := s.commentSteerer(steerCtx, WorkflowCommentSteerInput{
-		RootID:     task.RootID,
-		TaskID:     task.ID,
-		NodeRunID:  req.NodeRunID,
-		SessionKey: req.SessionKey,
-		Body:       body,
+		RootID:        task.RootID,
+		TaskID:        task.ID,
+		RunflowNodeID: req.RunflowNodeID,
+		SessionKey:    req.SessionKey,
+		Body:          body,
 	})
 	if err != nil {
 		receipt = WorkflowSteerUnknown
 	}
 	switch receipt {
 	case WorkflowSteerConfirmed:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerConfirmed, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerConfirmed, req.RunflowNodeID, req.SessionKey)
 	case WorkflowSteerSent:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerSent, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxSteerSent, req.RunflowNodeID, req.SessionKey)
 	case WorkflowSteerRejected:
 		// 适配器不支持中途注入：保留 queued，节点收尾按 FIFO 投递。
 	default:
-		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxUnknown, req.NodeRunID, req.SessionKey)
+		_ = s.tasks.SetWorkflowCommentStatus(ctx, task.ID, commentID, OutboxUnknown, req.RunflowNodeID, req.SessionKey)
 		_, _ = s.tasks.AppendTaskActivity(ctx, TaskActivity{
-			ID:        "wf:comment:" + commentID + ":steer-unknown",
-			TaskID:    task.ID,
-			Type:      ActivityTypeAttention,
-			Author:    "system",
-			Role:      "system",
-			Severity:  ActivitySeverityError,
-			Class:     ActivityClassNeedsYou,
-			Body:      "留言投递结果未知：可能已经送到，也可能没有。为避免重复，系统不会自动重发；请确认后再决定是否补发。",
-			NodeRunID: req.NodeRunID,
+			ID:            "wf:comment:" + commentID + ":steer-unknown",
+			TaskID:        task.ID,
+			Type:          ActivityTypeAttention,
+			Author:        "system",
+			Role:          "system",
+			Severity:      ActivitySeverityError,
+			Class:         ActivityClassNeedsYou,
+			Body:          "留言投递结果未知：可能已经送到，也可能没有。为避免重复，系统不会自动重发；请确认后再决定是否补发。",
+			RunflowNodeID: req.RunflowNodeID,
 		})
 	}
 }
@@ -130,10 +130,10 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	// Worker 求助不伪造用户留言。按决策与目标去重，人工门仍由节点服务拒绝。
 	answerID := routeUserActivityID(userAct)
 	if userAct == nil {
-		if decision == nil || decision.TriggerKind != RouterTriggerWorkerRequest || decision.ID == "" || strings.TrimSpace(action.NodeRunID) == "" {
+		if decision == nil || decision.TriggerKind != RouterTriggerWorkerRequest || decision.ID == "" || strings.TrimSpace(action.RunflowNodeID) == "" {
 			return fmt.Errorf("%s requires an originating user activity", action.Kind)
 		}
-		answerID = routerNodeAnswerPrefix + decision.ID + ":" + action.NodeRunID
+		answerID = routerNodeAnswerPrefix + decision.ID + ":" + action.RunflowNodeID
 	}
 	body := strings.TrimSpace(action.Body)
 	if body == "" {
@@ -142,7 +142,7 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	if s.nodeAnswerer == nil {
 		return errors.New("node answer port not configured")
 	}
-	var answered NodeRun
+	var answered RunflowNode
 	var created bool
 	var err error
 	sessionMode := strings.TrimSpace(action.SessionMode)
@@ -151,9 +151,9 @@ func (s *ActivityService) applyRouteAnswerWaiting(
 	}
 	answerer, ok := s.nodeAnswerer.(ActivityNodeSessionAnswerer)
 	if ok {
-		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, answerID, sessionMode, action.BoundSessionKey)
+		answered, created, err = answerer.AnswerWaitingWorkflowNodeWithSession(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID, sessionMode, action.BoundSessionKey)
 	} else if sessionMode == RouterSessionModeContinue && strings.TrimSpace(action.BoundSessionKey) == "" {
-		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.NodeRunID), body, answerID)
+		answered, created, err = s.nodeAnswerer.AnswerWaitingWorkflowNode(ctx, task.RootID, task.ID, strings.TrimSpace(action.RunflowNodeID), body, answerID)
 	} else {
 		return errors.New("answer_ask session mode is unavailable: session-aware answerer not configured")
 	}

@@ -17,9 +17,9 @@ func (f *fakeTailReader) ReadSessionBlocks(_ context.Context, _, sessionKey stri
 	return f.blocks[sessionKey], nil
 }
 
-func insertNodeRun(t *testing.T, s *Service, store *TaskStore, root fs.RootInfo, nr NodeRun) NodeRun {
+func insertRunflowNode(t *testing.T, s *Service, store *TaskStore, root fs.RootInfo, nr RunflowNode) RunflowNode {
 	t.Helper()
-	if _, ok, err := store.ClaimWorkflowNodeRun(context.Background(), nr); err != nil || !ok {
+	if _, ok, err := store.ClaimRunflowNode(context.Background(), nr); err != nil || !ok {
 		t.Fatalf("claim node run %s: ok=%v err=%v", nr.ID, ok, err)
 	}
 	_ = s
@@ -31,9 +31,9 @@ func TestSupervisionUnknownNodesSeparateFromFailed(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	base := time.Now().UTC()
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Minute), FinishedAt: base.Add(-time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
 	})
@@ -44,11 +44,11 @@ func TestSupervisionUnknownNodesSeparateFromFailed(t *testing.T) {
 	if obs == nil {
 		t.Fatal("observation nil")
 	}
-	if len(obs.UnknownNodes) != 1 || obs.UnknownNodes[0].NodeRunID != "nr-unknown" {
+	if len(obs.UnknownNodes) != 1 || obs.UnknownNodes[0].RunflowNodeID != "nr-unknown" {
 		t.Fatalf("unknown_nodes=%+v want the unknown attempt listed separately", obs.UnknownNodes)
 	}
 	for _, n := range obs.FailedNodes {
-		if n.NodeRunID == "nr-unknown" {
+		if n.RunflowNodeID == "nr-unknown" {
 			t.Fatal("unknown attempt must not be presented as a plain failed node")
 		}
 	}
@@ -60,7 +60,7 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
 		Supervision: &SupervisionObservation{
 			Mode: RouterSupervisionOn, RunID: "run-1", TaskID: "task-1",
-			UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", NodeRunID: "nr-unknown", Status: NodeRunUnknown, FailureKind: SupervisionFailureUncertain}},
+			UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodeUnknown, FailureKind: SupervisionFailureUncertain}},
 		},
 	}
 	cfg := RouterConfig{Mode: RouterModeRoute, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}.Normalized()
@@ -68,7 +68,7 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 	if err := validateRouterActions(brief, say, cfg); err == nil {
 		t.Fatal("say asserting a transcript read without any read evidence must be rejected")
 	}
-	retry := []RouterAction{{Kind: RouterActionRetryNode, NodeRunID: "nr-unknown"}}
+	retry := []RouterAction{{Kind: RouterActionRetryNode, RunflowNodeID: "nr-unknown"}}
 	if err := validateRouterActions(brief, retry, cfg); err == nil {
 		t.Fatal("retry of an unknown node without transcript evidence must be rejected")
 	}
@@ -84,7 +84,7 @@ func TestEvidenceGateRejectsUnreadAssertionAndBareRetry(t *testing.T) {
 func TestEvidenceGateAllowsRetryAfterRead(t *testing.T) {
 	obs := &SupervisionObservation{
 		Mode: RouterSupervisionOn, RunID: "run-1", TaskID: "task-1",
-		UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", NodeRunID: "nr-unknown", Status: NodeRunUnknown,
+		UnknownNodes: []SupervisionNodeState{{NodeID: "agent-1", RunflowNodeID: "nr-unknown", Status: RunflowNodeUnknown,
 			FailureKind: SupervisionFailureUncertain,
 			Progress:    &NodeProgressView{LatestText: "fit 仍在远端运行", InFlightTool: "Bash 远端 fit"}}},
 	}
@@ -93,7 +93,7 @@ func TestEvidenceGateAllowsRetryAfterRead(t *testing.T) {
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage}, Supervision: obs,
 	}
 	cfg := RouterConfig{Mode: RouterModeRoute, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}.Normalized()
-	retry := []RouterAction{{Kind: RouterActionRetryNode, NodeRunID: "nr-unknown"}}
+	retry := []RouterAction{{Kind: RouterActionRetryNode, RunflowNodeID: "nr-unknown"}}
 	if err := validateRouterActions(brief, retry, cfg); err != nil {
 		t.Fatalf("retry with brief transcript progress must pass: %v", err)
 	}
@@ -103,9 +103,9 @@ func TestBriefProgressInjectionAndCap(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
 	base := time.Now().UTC()
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		StartedAt: base.Add(-time.Hour), FinishedAt: base.Add(-45 * time.Minute),
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect"},
 	})
@@ -141,9 +141,9 @@ func TestBriefProgressInjectionAndCap(t *testing.T) {
 func TestRetryCarriesPrevAttemptProgress(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
-	insertNodeRun(t, f.svc, f.store, f.root, NodeRun{
+	insertRunflowNode(t, f.svc, f.store, f.root, RunflowNode{
 		ID: "nr-unknown", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunUnknown, SessionKey: "sess-unknown",
+		Status: RunflowNodeUnknown, SessionKey: "sess-unknown",
 		Output: map[string]any{"reason": "startup_ambiguous_side_effect", "summary": "长跑 fit 已启动，产物在远端"},
 	})
 	f.svc.SetRouterTranscriptReader(&fakeTailReader{blocks: map[string][]RouterTranscriptBlock{

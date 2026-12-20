@@ -9,95 +9,95 @@ import (
 
 // Reopen the logical node in place. Advancing the generation fences callbacks
 // from the completed execution even if its session is reused.
-func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next NodeRun, answerID string) (NodeRun, bool, error) {
+func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next RunflowNode, answerID string) (RunflowNode, bool, error) {
 	switch old.Status {
-	case NodeRunPending, NodeRunSuccess, NodeRunFail, NodeRunUnknown, NodeRunSkipped, NodeRunWaitingUser, NodeRunCancelled:
+	case RunflowNodePending, RunflowNodeSuccess, RunflowNodeFail, RunflowNodeUnknown, RunflowNodeSkipped, RunflowNodeWaitingUser, RunflowNodeCancelled:
 	default:
-		return NodeRun{}, false, ErrWorkflowNodeRunNotActionable
+		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
 	next.ExecutionGen = old.ExecutionGen + 1
 
 	input, err := marshalWorkflowJSON(next.Input)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
 	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,session_key=?,binding_version=?,execution_gen=?,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before=?,updated_at=?
- WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND attempt=(SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?)`, NodeRunQueued, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen, old.RunID, old.NodeID, old.LoopPath, old.Iteration)
+ WHERE id=? AND run_id=? AND node_id=? AND status=? AND session_key=? AND binding_version=? AND execution_gen=? AND attempt=(SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? AND iteration=?)`, RunflowNodeQueued, next.SessionKey, next.BindingVersion, next.ExecutionGen, next.Model, input, next.NotBefore, now.Format(time.RFC3339Nano), old.ID, old.RunID, old.NodeID, old.Status, old.SessionKey, old.BindingVersion, old.ExecutionGen, old.RunID, old.NodeID, old.LoopPath, old.Iteration)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	// The UPDATE has acquired the writer lock. Roll it back if another
 	// execution already consumed this activity, even several questions ago.
 	if answerID != "" {
 		id, err := answeredNodeID(ctx, tx, old.RunID, answerID)
 		if err != nil {
-			return NodeRun{}, false, err
+			return RunflowNode{}, false, err
 		}
 		if id != "" {
 			if id != old.ID {
-				return NodeRun{}, false, ErrWorkflowNodeAnswerNotActionable
+				return RunflowNode{}, false, ErrWorkflowNodeAnswerNotActionable
 			}
 			if err := tx.Rollback(); err != nil {
-				return NodeRun{}, false, err
+				return RunflowNode{}, false, err
 			}
-			prior, err := s.WorkflowNodeRunByID(ctx, id)
+			prior, err := s.RunflowNodeByID(ctx, id)
 			return prior, false, err
 		}
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if n != 1 {
-		if old.Status != NodeRunSuccess && answerID == "" {
-			current, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+		if old.Status != RunflowNodeSuccess && answerID == "" {
+			current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
 			if err != nil {
-				return NodeRun{}, false, err
+				return RunflowNode{}, false, err
 			}
-			if current.ExecutionGen == next.ExecutionGen && current.Status == NodeRunQueued && current.BindingVersion == next.BindingVersion && current.SessionKey == next.SessionKey {
+			if current.ExecutionGen == next.ExecutionGen && current.Status == RunflowNodeQueued && current.BindingVersion == next.BindingVersion && current.SessionKey == next.SessionKey {
 				return *current, false, nil
 			}
 		}
 
-		return NodeRun{}, false, ErrWorkflowNodeRunNotActionable
+		return RunflowNode{}, false, ErrRunflowNodeNotActionable
 	}
 	current, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, old.RunID))
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if current.GraphHash != source.GraphHash || current.TaskID != source.TaskID {
-		return NodeRun{}, false, ErrRunConflict
+		return RunflowNode{}, false, ErrRunConflict
 	}
 	if current.NodeStates == nil {
 		current.NodeStates = map[string]string{}
 	}
-	current.NodeStates[old.NodeID] = NodeRunPending
+	current.NodeStates[old.NodeID] = RunflowNodePending
 	delete(current.NodeOutputs, old.NodeID)
 	if err := s.saveRunflowTx(ctx, tx, current); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{
-		RunID: old.RunID, Type: WorkflowEventNodeQueued, NodeID: old.NodeID, NodeRunID: old.ID, Attempt: old.Attempt,
+		RunID: old.RunID, Type: WorkflowEventNodeQueued, NodeID: old.NodeID, RunflowNodeID: old.ID, Attempt: old.Attempt,
 		Payload: map[string]any{
-			"status": NodeRunQueued, "reopen": old.Status == NodeRunSuccess,
+			"status": RunflowNodeQueued, "reopen": old.Status == RunflowNodeSuccess,
 			"previous_model": old.Model, "previous_session_key": old.SessionKey, "previous_status": old.Status, "previous_output": old.Output,
 			"answer_activity_id": answerID, "execution_gen": next.ExecutionGen, "binding_version": next.BindingVersion,
 		}, CreatedAt: now})
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	saved, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+	saved, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	return *saved, true, nil
 }
@@ -115,12 +115,12 @@ func answeredNodeID(ctx context.Context, q interface {
 
 // advanceLoopNodeTx rotates the cursor on an existing loop child. A nil
 // result means first creation or replay of the same iteration (normal claim).
-func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *NodeRun, input, output, started, finished, stamp string) (sql.Result, error) {
+func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *RunflowNode, input, output, started, finished, stamp string) (sql.Result, error) {
 	if n.LoopPath == "" {
 		return nil, nil
 	}
-	old, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? ORDER BY iteration DESC,attempt DESC LIMIT 1`, n.RunID, n.NodeID, n.LoopPath))
-	if errors.Is(err, ErrWorkflowNodeRunNotFound) {
+	old, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? ORDER BY iteration DESC,attempt DESC LIMIT 1`, n.RunID, n.NodeID, n.LoopPath))
+	if errors.Is(err, ErrRunflowNodeNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -129,7 +129,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *NodeRun, input, outpu
 	if old.Iteration == n.Iteration {
 		return nil, nil
 	}
-	if old.Iteration > n.Iteration || old.Status != NodeRunSuccess && old.Status != NodeRunSkipped {
+	if old.Iteration > n.Iteration || old.Status != RunflowNodeSuccess && old.Status != RunflowNodeSkipped {
 		return nil, ErrRunConflict
 	}
 	var raw string
@@ -152,11 +152,11 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *NodeRun, input, outpu
 	} else if count != 1 {
 		return nil, ErrRunConflict
 	}
-	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: n.RunID, NodeID: n.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeRequeued, Attempt: old.Attempt, Payload: map[string]any{"reason": "loop_iteration", "iteration": n.Iteration, "previous_iteration": old.Iteration, "previous_output": old.Output, "previous_status": old.Status, "execution_gen": old.ExecutionGen + 1}})
+	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: n.RunID, NodeID: n.NodeID, RunflowNodeID: old.ID, Type: WorkflowEventNodeRequeued, Attempt: old.Attempt, Payload: map[string]any{"reason": "loop_iteration", "iteration": n.Iteration, "previous_iteration": old.Iteration, "previous_output": old.Output, "previous_status": old.Status, "execution_gen": old.ExecutionGen + 1}})
 	if err != nil {
 		return nil, err
 	}
-	current, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+	current, err := scanRunflowNode(tx.QueryRowContext(ctx, `SELECT `+runflowNodeColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
 	if err != nil {
 		return nil, err
 	}

@@ -13,16 +13,16 @@ import (
 //
 // 后缀由三部分组成，都可缺省：
 //   - nodeLabel：节点显示名，多节点工作流靠它区分；
-//   - runMarker：重试/循环轮次的短标记（见 WorkflowNodeRunMarker），同一条留言
+//   - runMarker：重试/循环轮次的短标记（见 RunflowNodeMarker），同一条留言
 //     把同一个节点又跑一遍时靠它区分；
 //   - userInput：触发这一轮 Run 的用户留言，同一节点跨轮靠它区分。
 //
 // 留言只取第一行并截断到 limit 个字符，避免侧栏名字变成一整段话。纯函数，
 // 不碰 store，便于单测。
-func WorkflowNodeSessionName(base, nodeLabel, userInput string, nodeRun NodeRun) string {
+func WorkflowNodeSessionName(base, nodeLabel, userInput string, runflowNode RunflowNode) string {
 	base = strings.TrimSpace(base)
 	label := strings.TrimSpace(nodeLabel)
-	marker := WorkflowNodeRunMarker(nodeRun)
+	marker := RunflowNodeMarker(runflowNode)
 	snippet := firstLineSnippet(userInput, 20)
 
 	parts := make([]string, 0, 3)
@@ -62,20 +62,20 @@ func RunflowSessionName(base, userInput string) string {
 	return base + " · " + snippet
 }
 
-// WorkflowNodeRunMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
-// 重试会建 attempt+1 的 NodeRun（session_key 为空，per_node 策略于是又开一个
+// RunflowNodeMarker 给「同一条留言把同一个节点又跑一遍」一个短标记：
+// 重试会建 attempt+1 的 RunflowNode（session_key 为空，per_node 策略于是又开一个
 // 新会话），循环每次迭代同理 —— 这两条路径的节点名与触发留言都和首次执行
 // 逐字相同，只有这个标记能把它们分开。
 //
 // 首次尝试（attempt<=1）与首轮迭代（iteration<=1）返回空串：普通执行的会话名
 // 保持干净，不因为「第一次」多出噪音。
-func WorkflowNodeRunMarker(nodeRun NodeRun) string {
+func RunflowNodeMarker(runflowNode RunflowNode) string {
 	parts := make([]string, 0, 2)
-	if nodeRun.Iteration > 1 {
-		parts = append(parts, fmt.Sprintf("第%d轮", nodeRun.Iteration))
+	if runflowNode.Iteration > 1 {
+		parts = append(parts, fmt.Sprintf("第%d轮", runflowNode.Iteration))
 	}
-	if nodeRun.Attempt > 1 {
-		parts = append(parts, fmt.Sprintf("第%d次", nodeRun.Attempt))
+	if runflowNode.Attempt > 1 {
+		parts = append(parts, fmt.Sprintf("第%d次", runflowNode.Attempt))
 	}
 	return strings.Join(parts, " ")
 }

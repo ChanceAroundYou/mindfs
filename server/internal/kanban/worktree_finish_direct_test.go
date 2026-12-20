@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// directFinishRunner 是可观察的收尾执行档：收尾不再落 Runflow / NodeRun，
+// directFinishRunner 是可观察的收尾执行档：收尾不再落 Runflow / RunflowNode，
 // 服务直接经既有节点端口复用会话。
 type directFinishRunner struct {
 	mu      sync.Mutex
@@ -78,7 +78,7 @@ func waitFinishIdle(t *testing.T, svc *Service, rootID, taskID string) {
 	waitForCondition(t, func() bool { return !svc.Finishing(rootID, taskID) })
 }
 
-func TestBeginFinishWorktreeReusesSessionWithoutNewRunflowOrNodeRun(t *testing.T) {
+func TestBeginFinishWorktreeReusesSessionWithoutNewRunflowOrRunflowNode(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, worktreePath := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
@@ -125,11 +125,11 @@ func TestBeginFinishWorktreeReusesSessionWithoutNewRunflowOrNodeRun(t *testing.T
 			runExec = exec
 		}
 	}
-	if runExec.BoundSessionKey != "sess-main" || runExec.NodeRun.SessionKey != "sess-main" {
+	if runExec.BoundSessionKey != "sess-main" || runExec.RunflowNode.SessionKey != "sess-main" {
 		t.Fatalf("finish session binding = %#v, want existing main session", runExec)
 	}
-	if runExec.NodeRun.ID != "" {
-		t.Fatalf("direct finish must not allocate a NodeRun row, got id=%q", runExec.NodeRun.ID)
+	if runExec.RunflowNode.ID != "" {
+		t.Fatalf("direct finish must not allocate a RunflowNode row, got id=%q", runExec.RunflowNode.ID)
 	}
 	if runExec.RuntimeRootPath != worktreePath {
 		t.Fatalf("runtime root = %q, want worktree %q", runExec.RuntimeRootPath, worktreePath)

@@ -185,7 +185,7 @@ func TestTaskWorktreeBranchMergedWithoutAWorktree(t *testing.T) {
 	}
 }
 
-// 收尾直接在原会话里跑一轮，不新建收尾 Runflow/NodeRun；成功以 Git 事实为准。
+// 收尾直接在原会话里跑一轮，不新建收尾 Runflow/RunflowNode；成功以 Git 事实为准。
 // 同一时刻只允许一次收尾，重复请求必须被挡回。
 func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	ctx := context.Background()

@@ -7,7 +7,7 @@ import (
 )
 
 // 收尾回合的执行载体（Task 9）：BeginFinishWorktree 不再走 directExecutor，而是把
-// 收尾落成一个内置单节点 Runflow，节点经 WorkflowNodeRunner 执行、NodeRun 落库可
+// 收尾落成一个内置单节点 Runflow，节点经 WorkflowNodeRunner 执行、RunflowNode 落库可
 // 审计；「跑完没有」的判定挪到结算钩子 maybeCompleteFinishTurn —— driver 只在真实
 // 终态时结算，这里不轮询、不猜。
 
@@ -154,17 +154,17 @@ func (s *Service) maybeCompleteFinishTurn(ctx context.Context, store *TaskStore,
 
 // finishRunResult 读收尾 Runflow 的节点产出：完成标记定成败，正文给失败原因。
 func finishRunResult(ctx context.Context, store *TaskStore, run *Runflow) (bool, string) {
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return false, ""
 	}
 	text := ""
-	for i := range nodeRuns {
-		if nodeRuns[i].Status != NodeRunSuccess {
+	for i := range runflowNodes {
+		if runflowNodes[i].Status != RunflowNodeSuccess {
 			continue
 		}
-		text = nodeRunText(nodeRuns[i], "summary", "message", "text", "result", "output")
-		for _, value := range nodeRuns[i].Output {
+		text = runflowNodeText(runflowNodes[i], "summary", "message", "text", "result", "output")
+		for _, value := range runflowNodes[i].Output {
 			if v, ok := value.(string); ok && strings.Contains(v, finishTurnDoneMarker) {
 				return true, text
 			}

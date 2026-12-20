@@ -11,7 +11,7 @@ import (
 // running 行的启动落盘；这条只认终态非成功行（failed/unknown/cancelled），
 // 且必须仍是该节点最新 attempt —— 旧 attempt 与成功行不许改。只改 session_key
 // 一行事实，不动节点投影、不自动续跑。
-func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, nodeRun NodeRun, sessionKey string) error {
+func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, runflowNode RunflowNode, sessionKey string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -21,8 +21,8 @@ func (s *TaskStore) RebindWorkflowNodeSession(ctx context.Context, nodeRun NodeR
 	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET session_key=?, binding_version=binding_version+1, updated_at=?
 WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=?
   AND attempt = (SELECT MAX(attempt) FROM workflow_node_runs WHERE run_id=? AND node_id=?)`,
-		sessionKey, now, nodeRun.ID, NodeRunFail, NodeRunUnknown, NodeRunCancelled,
-		nodeRun.RunID, nodeRun.NodeID, nodeRun.SessionKey, nodeRun.BindingVersion, nodeRun.ExecutionGen, nodeRun.RunID, nodeRun.NodeID)
+		sessionKey, now, runflowNode.ID, RunflowNodeFail, RunflowNodeUnknown, RunflowNodeCancelled,
+		runflowNode.RunID, runflowNode.NodeID, runflowNode.SessionKey, runflowNode.BindingVersion, runflowNode.ExecutionGen, runflowNode.RunID, runflowNode.NodeID)
 	if err != nil {
 		return err
 	}
@@ -31,11 +31,11 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 		return err
 	}
 	if changed != 1 {
-		return fmt.Errorf("workflow node run %s cannot rebind session: not the latest unfinished attempt", nodeRun.ID)
+		return fmt.Errorf("workflow node run %s cannot rebind session: not the latest unfinished attempt", runflowNode.ID)
 	}
 	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
-		RunID: nodeRun.RunID, Type: WorkflowEventNodeSessionBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
-		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey, "previous_session_key": nodeRun.SessionKey, "rebind": true},
+		RunID: runflowNode.RunID, Type: WorkflowEventNodeSessionBound, NodeID: runflowNode.NodeID, RunflowNodeID: runflowNode.ID,
+		Attempt: runflowNode.Attempt, Payload: map[string]any{"session_key": sessionKey, "previous_session_key": runflowNode.SessionKey, "rebind": true},
 	}); err != nil {
 		return err
 	}
@@ -44,17 +44,17 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 
 // WorkflowNodesWithHistory reads current bindings and prior sessions in one
 // snapshot. Only the detail view needs history, never the scheduling loop.
-func (s *TaskStore) WorkflowNodesWithHistory(ctx context.Context, runID string) ([]NodeRun, error) {
+func (s *TaskStore) WorkflowNodesWithHistory(ctx context.Context, runID string) ([]RunflowNode, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	nodes, err := listWorkflowNodeRuns(ctx, tx, runID)
+	nodes, err := listRunflowNodes(ctx, tx, runID)
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]*NodeRun, len(nodes))
+	byID := make(map[string]*RunflowNode, len(nodes))
 	for i := range nodes {
 		byID[nodes[i].ID] = &nodes[i]
 	}

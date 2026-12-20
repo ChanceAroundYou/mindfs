@@ -377,7 +377,7 @@ CREATE INDEX IF NOT EXISTS idx_router_events_pending ON router_events(status, cr
 CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, created_at);
 `
 
-// 工作流运行快照与 NodeRun 尝试。
+// 工作流运行快照与 RunflowNode 尝试。
 const schemaRunflowsDDL = `
 CREATE TABLE IF NOT EXISTS workflow_runs (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',

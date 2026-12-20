@@ -11,7 +11,7 @@ import (
 // 最近正文 + 最近工具调用 + 在途工具，与 brief 注入共用同一组装逻辑
 // （nodeProgressView）。Output 摘要兜底：转录读不到时用原行 Output 的
 // summary/reason/error——至少别让新尝试对上一轮一无所知。
-func (s *Service) prevAttemptProgress(ctx context.Context, rootID string, original NodeRun) string {
+func (s *Service) prevAttemptProgress(ctx context.Context, rootID string, original RunflowNode) string {
 	if s == nil || strings.TrimSpace(original.SessionKey) != "" {
 		if view := s.nodeProgressView(ctx, rootID, original.SessionKey); view != nil {
 			var parts []string
@@ -29,7 +29,7 @@ func (s *Service) prevAttemptProgress(ctx context.Context, rootID string, origin
 			}
 		}
 	}
-	if summary := strings.TrimSpace(nodeRunText(original, "summary", "reason", "error", "question")); summary != "" {
+	if summary := strings.TrimSpace(runflowNodeText(original, "summary", "reason", "error", "question")); summary != "" {
 		return "上一次尝试留下的摘要：" + truncateRouterText(summary, 600)
 	}
 	return ""
@@ -37,21 +37,21 @@ func (s *Service) prevAttemptProgress(ctx context.Context, rootID string, origin
 
 // RetryFailedWorkflowNode 是主动监管的重试端口（ActivityNodeRetrier 的实现）。
 // 已领取的重试直接返回原节点，不重复发出重试事件。
-func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error) {
-	return s.RetryFailedWorkflowNodeWithSession(ctx, rootID, taskID, nodeRunID, reason, "", "")
+func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, reason string) (RunflowNode, error) {
+	return s.RetryFailedWorkflowNodeWithSession(ctx, rootID, taskID, runflowNodeID, reason, "", "")
 }
 
 // RetryFailedWorkflowNodeWithSession is the Router retry path. It verifies the
 // requested session belongs to this node before creating attempt+1. Existing
 // callers resume the previous binding when available.
-func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, sessionMode, sessionKey string) (NodeRun, error) {
+func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey string) (RunflowNode, error) {
 	store, _, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
-	nodeRunID = strings.TrimSpace(nodeRunID)
-	if existing, ok, err := supervisionNextAttempt(ctx, store, taskID, nodeRunID); err != nil {
-		return NodeRun{}, err
+	runflowNodeID = strings.TrimSpace(runflowNodeID)
+	if existing, ok, err := supervisionNextAttempt(ctx, store, taskID, runflowNodeID); err != nil {
+		return RunflowNode{}, err
 	} else if ok {
 		return existing, nil
 	}
@@ -61,33 +61,33 @@ func (s *Service) RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID
 	// 撞用量上限的重试不立刻跑：挂到上游给的重置时刻，且由 supervisionRetriesUsed
 	// 把这一个 attempt 从重试预算里剔除（节点本身并没有失败第二次）。
 	notBefore := ""
-	if original, err := store.WorkflowNodeRunByID(ctx, nodeRunID); err == nil {
+	if original, err := store.RunflowNodeByID(ctx, runflowNodeID); err == nil {
 		if kind, summary := classifySupervisionFailure(original); kind == SupervisionFailureQuota {
 			hold := s.RouterConfig().Supervision.QuotaHold
 			notBefore = quotaHoldUntil(summary, time.Now().UTC(), hold).Format(time.RFC3339)
 		}
 	}
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, reason, notBefore, sessionMode, sessionKey, "")
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, runflowNodeID, reason, notBefore, sessionMode, sessionKey, "")
 }
 
-func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeRunID string) (NodeRun, bool, error) {
-	if nodeRunID == "" {
-		return NodeRun{}, false, nil
+func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, runflowNodeID string) (RunflowNode, bool, error) {
+	if runflowNodeID == "" {
+		return RunflowNode{}, false, nil
 	}
 	run, err := store.RunflowForTask(ctx, taskID)
 	if err != nil || run == nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
 	for _, nr := range runs {
-		if nr.PrevAttemptID == nodeRunID || (nr.ID == nodeRunID && nr.ExecutionGen > 0 && (nr.Status == NodeRunRunning || nr.Status == NodeRunQueued || nr.Status == NodeRunSuccess)) {
+		if nr.PrevAttemptID == runflowNodeID || (nr.ID == runflowNodeID && nr.ExecutionGen > 0 && (nr.Status == RunflowNodeRunning || nr.Status == RunflowNodeQueued || nr.Status == RunflowNodeSuccess)) {
 			return nr, true, nil
 		}
 	}
-	return NodeRun{}, false, nil
+	return RunflowNode{}, false, nil
 }
 
 // resetWorkflowNodeProjection 把重试节点的投影状态和输出清掉（retry/answer/恢复路径共用）。
@@ -100,7 +100,7 @@ func (s *Service) resetWorkflowNodeProjection(ctx context.Context, store *TaskSt
 		if run.NodeStates == nil {
 			run.NodeStates = map[string]string{}
 		}
-		run.NodeStates[nodeID] = NodeRunPending
+		run.NodeStates[nodeID] = RunflowNodePending
 		delete(run.NodeOutputs, nodeID)
 		err = store.SaveRunflow(ctx, run)
 		if errors.Is(err, ErrRunConflict) {
@@ -149,8 +149,8 @@ func (s *Service) appendRunStateEvent(ctx context.Context, store *TaskStore, tas
 	})
 }
 
-func (s *Service) ReopenWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, mode, key string) (NodeRun, error) {
-	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, nodeRunID, "supervisor_reopen", "", mode, key, NodeRunSuccess)
+func (s *Service) ReopenWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, mode, key string) (RunflowNode, error) {
+	return s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, runflowNodeID, "supervisor_reopen", "", mode, key, RunflowNodeSuccess)
 }
 
 func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string, a RouterAction) error {
@@ -159,39 +159,39 @@ func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string,
 		return err
 	}
 	if task.Status == StatusPaused || task.Status == StatusCancelled {
-		return ErrWorkflowNodeRunNotActionable
+		return ErrRunflowNodeNotActionable
 	}
 	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
 		return err
 	}
 	if !found || run.ID != a.RunID {
-		return ErrWorkflowNodeRunNotActionable
+		return ErrRunflowNodeNotActionable
 	}
 	node, ok := run.Graph.node(a.NodeID)
 	if !ok || node.Kind != NodeKindAgent {
-		return ErrWorkflowNodeRunNotActionable
+		return ErrRunflowNodeNotActionable
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
-	latest := workflowLatestTopLevelNodeRuns(rows)[a.NodeID]
-	if latest.ID != a.NodeRunID {
-		return ErrWorkflowNodeRunNotActionable
+	latest := workflowLatestTopLevelRunflowNodes(rows)[a.NodeID]
+	if latest.ID != a.RunflowNodeID {
+		return ErrRunflowNodeNotActionable
 	}
 	if err := checkNodeResumePath(run, a.NodeID); err != nil {
 		return err
 	}
 	if latest.ID != "" {
-		if latest.Status != NodeRunSkipped && latest.Status != NodeRunPending {
-			return ErrWorkflowNodeRunNotActionable
+		if latest.Status != RunflowNodeSkipped && latest.Status != RunflowNodePending {
+			return ErrRunflowNodeNotActionable
 		}
 		_, err = s.createWorkflowNodeAttemptWithSession(ctx, rootID, taskID, latest.ID, "resume_selected", "", a.SessionMode, a.BoundSessionKey, latest.Status)
 		return err
 	}
-	if state := run.NodeStates[a.NodeID]; state != "" && state != NodeRunPending {
-		return ErrWorkflowNodeRunNotActionable
+	if state := run.NodeStates[a.NodeID]; state != "" && state != RunflowNodePending {
+		return ErrRunflowNodeNotActionable
 	}
 	return s.WakeRunflow(ctx, rootID, taskID, "resume_node")
 }

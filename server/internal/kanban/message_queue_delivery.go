@@ -11,13 +11,13 @@ import (
 // current node binding and session lease through the acknowledgement. The
 // receiver uses the queue ID to resolve retries after an interrupted ack.
 func (q *MessageQueueStore) DeliverNextNode(ctx context.Context, exec WorkflowNodeExecution, version int64, sender WorkflowCommentSender) (bool, error) {
-	if q == nil || sender == nil || exec.Node.Kind != NodeKindAgent || exec.Node.ID != exec.NodeRun.NodeID || strings.TrimSpace(exec.NodeRun.SessionKey) == "" {
+	if q == nil || sender == nil || exec.Node.Kind != NodeKindAgent || exec.Node.ID != exec.RunflowNode.NodeID || strings.TrimSpace(exec.RunflowNode.SessionKey) == "" {
 		return false, messageQueueInvalid("bound agent node required")
 	}
 	if _, tx := q.exec.(*sql.Tx); tx {
 		return false, messageQueueInvalid("cannot deliver from an uncommitted transaction")
 	}
-	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.NodeRun.RunID, NodeID: exec.Node.ID, SessionKey: exec.NodeRun.SessionKey, BindingVersion: version}
+	target := MessageTarget{TaskID: exec.Task.ID, Kind: MessageTargetNode, RunflowID: exec.RunflowNode.RunID, NodeID: exec.Node.ID, SessionKey: exec.RunflowNode.SessionKey, BindingVersion: version}
 	msg, err := q.NextPending(ctx, target)
 	if err != nil || msg == nil {
 		return false, err
@@ -42,7 +42,7 @@ func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
  FROM message_queue q JOIN tasks t ON t.id=q.task_id
  JOIN continue_requests c ON c.task_id=q.task_id AND q.idempotency_key='node:'||c.comment_id AND c.session_key=q.target_session_key
  JOIN workflow_node_runs n ON n.id=c.node_run_id AND n.run_id=q.runflow_id AND n.node_id=q.node_id AND n.binding_version=q.binding_version
- WHERE q.root_id=? AND q.target_kind=? AND c.status=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, rs.rootID, MessageTargetNode, ContinueRequestQueued, NodeRunSuccess, StatusPending, StatusRunning, StatusWaitingUser)
+ WHERE q.root_id=? AND q.target_kind=? AND c.status=? AND n.status=? AND t.archived_at='' AND t.status IN (?,?,?)`, rs.rootID, MessageTargetNode, ContinueRequestQueued, RunflowNodeSuccess, StatusPending, StatusRunning, StatusWaitingUser)
 	if err != nil {
 		return err
 	}
@@ -76,16 +76,16 @@ func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
 		if !found || run.ID != i.run {
 			continue
 		}
-		attempts, err := store.ListWorkflowNodeRuns(ctx, i.run)
+		attempts, err := store.ListRunflowNodes(ctx, i.run)
 		if err != nil {
 			failures = append(failures, err)
 			continue
 		}
-		for _, nr := range workflowLatestTopLevelNodeRuns(attempts) {
-			if nr.ID != i.node || nr.Status != NodeRunSuccess {
+		for _, nr := range workflowLatestTopLevelRunflowNodes(attempts) {
+			if nr.ID != i.node || nr.Status != RunflowNodeSuccess {
 				continue
 			}
-			if err := rs.service.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nr, nr.Status); err != nil {
+			if err := rs.service.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, nr, nr.Status); err != nil {
 				failures = append(failures, err)
 			}
 		}

@@ -12,20 +12,20 @@ import (
 // (cancel / human gate / runflow patch), never per attempt, so it drifts.
 // The brief read NodeStates first, which meant Router saw a running node as
 // pending and computed its action whitelist from that.
-func TestBriefNodeCardPrefersNodeRunOverStaleProjection(t *testing.T) {
+func TestBriefNodeCardPrefersRunflowNodeOverStaleProjection(t *testing.T) {
 	store, svc, run := briefFixture(t)
 	startWorkflowAgentNode(t, store, run.ID, "fix", "sess-1")
-	staleProjection(t, store, run.ID, map[string]string{"fix": NodeRunPending})
+	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodePending})
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
 	card := briefNodeCard(t, brief, "fix")
-	if card.Status != NodeRunRunning {
+	if card.Status != RunflowNodeRunning {
 		t.Fatalf("node card status = %q, want running: the projection is stale", card.Status)
 	}
-	if got := brief.LatestRun.NodeSummary[NodeRunRunning]; got != 1 {
+	if got := brief.LatestRun.NodeSummary[RunflowNodeRunning]; got != 1 {
 		t.Fatalf("node_summary.running = %d, want 1", got)
 	}
-	if got := brief.LatestRun.NodeSummary[NodeRunPending]; got != 0 {
+	if got := brief.LatestRun.NodeSummary[RunflowNodePending]; got != 0 {
 		t.Fatalf("node_summary.pending = %d, want 0: a running node is not pending", got)
 	}
 	// 动作白名单跟着行走：按投影算出来的是「还没跑过」那一档（skip_node /
@@ -39,13 +39,13 @@ func TestBriefNodeCardPrefersNodeRunOverStaleProjection(t *testing.T) {
 // 投影仍是兜底证据：#86 的恢复补写只落在投影上，没有行可优先，丢掉它就又看不见了。
 func TestBriefNodeCardFallsBackToProjectionWithoutRunRow(t *testing.T) {
 	store, svc, run := briefFixture(t)
-	staleProjection(t, store, run.ID, map[string]string{"fix": NodeRunUnknown})
+	staleProjection(t, store, run.ID, map[string]string{"fix": RunflowNodeUnknown})
 	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
 
-	if card := briefNodeCard(t, brief, "fix"); card.Status != NodeRunUnknown {
+	if card := briefNodeCard(t, brief, "fix"); card.Status != RunflowNodeUnknown {
 		t.Fatalf("node card status = %q, want unknown: with no run row the projection is the only evidence", card.Status)
 	}
-	if got := brief.LatestRun.NodeSummary[NodeRunUnknown]; got != 1 {
+	if got := brief.LatestRun.NodeSummary[RunflowNodeUnknown]; got != 1 {
 		t.Fatalf("node_summary.unknown = %d, want 1", got)
 	}
 }

@@ -25,9 +25,9 @@ type NodeStateReconcile struct {
 
 var ErrNodeStateReconcileNoRun = errors.New("no workflow run for this task")
 
-// ReconcileNodeStateForRouter 把这一轮 Run 的节点投影校正回 NodeRun 行事实。
+// ReconcileNodeStateForRouter 把这一轮 Run 的节点投影校正回 RunflowNode 行事实。
 //
-// 投影只在节点收尾时写，attempt 开始不写它（BeginWorkflowNodeRun 之后只抬任务状态），
+// 投影只在节点收尾时写，attempt 开始不写它（BeginRunflowNode 之后只抬任务状态），
 // 所以节点在跑的那段时间投影停在上一次结论上（#59：投影 pending、行 running）。
 // 它只写 node_states_json：不碰行、不唤醒 driver、不改任务状态；改变执行仍然只能走
 // cancel / retry / restore。
@@ -47,11 +47,11 @@ func (s *Service) ReconcileNodeStateForRouter(ctx context.Context, rootID, taskI
 		return NodeStateReconcile{}, ErrNodeStateReconcileNoRun
 	}
 	nodeID = strings.TrimSpace(nodeID)
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return NodeStateReconcile{}, err
 	}
-	latest := latestNodeRunStatus(nodeRuns)
+	latest := latestRunflowNodeStatus(runflowNodes)
 	out := NodeStateReconcile{RunID: run.ID}
 	targets := make([]string, 0, len(run.Graph.Nodes))
 	for _, node := range run.Graph.Nodes {
@@ -71,7 +71,7 @@ func (s *Service) ReconcileNodeStateForRouter(ctx context.Context, rootID, taskI
 				Reason: "no node run row: there is no execution fact to align to"})
 			continue
 		}
-		if from == NodeRunCancelled {
+		if from == RunflowNodeCancelled {
 			out.Skipped = append(out.Skipped, NodeStateCorrection{NodeID: id, From: from, To: rowStatus,
 				Reason: "the run projection was frozen by supersede; aligning it back would resurrect a replaced run"})
 			continue

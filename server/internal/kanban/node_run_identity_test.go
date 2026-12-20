@@ -7,7 +7,7 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-func TestResolveNodeRunPrefersCanonicalWorkflowIdentity(t *testing.T) {
+func TestResolveRunflowNodePrefersCanonicalWorkflowIdentity(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("resolve-wf-root", "resolve-wf-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -24,35 +24,35 @@ func TestResolveNodeRunPrefersCanonicalWorkflowIdentity(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-wf"}); err != nil {
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
 
-	rec, source, err := ResolveNodeRun(ctx, store, "nr-wf")
+	rec, source, err := ResolveRunflowNode(ctx, store, "nr-wf")
 	if err != nil {
-		t.Fatalf("ResolveNodeRun: %v", err)
+		t.Fatalf("ResolveRunflowNode: %v", err)
 	}
-	if source != NodeRunSourceWorkflow {
-		t.Fatalf("source = %q, want %q", source, NodeRunSourceWorkflow)
+	if source != RunflowNodeSourceWorkflow {
+		t.Fatalf("source = %q, want %q", source, RunflowNodeSourceWorkflow)
 	}
-	if rec.ID != "nr-wf" || rec.TaskID != "resolve-wf-task" || rec.RootID != root.ID || rec.SessionKey != "sess-wf" || rec.Status != NodeRunRunning || rec.Attempt != 1 {
+	if rec.ID != "nr-wf" || rec.TaskID != "resolve-wf-task" || rec.RootID != root.ID || rec.SessionKey != "sess-wf" || rec.Status != RunflowNodeRunning || rec.Attempt != 1 {
 		t.Fatalf("resolved record = %#v", rec)
 	}
-	legacy, err := GetNodeRun(ctx, store, "nr-wf")
+	legacy, err := GetRunflowNode(ctx, store, "nr-wf")
 	if err != nil {
-		t.Fatalf("GetNodeRun: %v", err)
+		t.Fatalf("GetRunflowNode: %v", err)
 	}
 	if legacy != rec {
-		t.Fatalf("GetNodeRun = %#v, want canonical %#v", legacy, rec)
+		t.Fatalf("GetRunflowNode = %#v, want canonical %#v", legacy, rec)
 	}
 }
 
 // WP-03 的 node_runs 影子行没有 run/node 归属，但旧留言与启动恢复仍按 id 读它；
 // 新运行时建表后必须继续可读，不能被 canonical 解析吞掉。
-func TestResolveNodeRunKeepsLegacyOutboxRowsReadable(t *testing.T) {
+func TestResolveRunflowNodeKeepsLegacyOutboxRowsReadable(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("resolve-legacy-root", "resolve-legacy-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -67,26 +67,26 @@ func TestResolveNodeRunKeepsLegacyOutboxRowsReadable(t *testing.T) {
 	outbox := &OutboxService{Store: store}
 	req, err := outbox.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		TaskID: "resolve-legacy-task", CommentID: "c-legacy", RootID: root.ID,
-		NodeRunID: "nr-legacy", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
+		RunflowNodeID: "nr-legacy", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
 	}
-	if req.NodeRunID != "nr-legacy" {
-		t.Fatalf("request node run = %q", req.NodeRunID)
+	if req.RunflowNodeID != "nr-legacy" {
+		t.Fatalf("request node run = %q", req.RunflowNodeID)
 	}
 
-	rec, source, err := ResolveNodeRun(ctx, store, "nr-legacy")
+	rec, source, err := ResolveRunflowNode(ctx, store, "nr-legacy")
 	if err != nil {
-		t.Fatalf("ResolveNodeRun: %v", err)
+		t.Fatalf("ResolveRunflowNode: %v", err)
 	}
-	if source != NodeRunSourceLegacy {
-		t.Fatalf("source = %q, want %q", source, NodeRunSourceLegacy)
+	if source != RunflowNodeSourceLegacy {
+		t.Fatalf("source = %q, want %q", source, RunflowNodeSourceLegacy)
 	}
 	if rec.ID != "nr-legacy" || rec.TaskID != "resolve-legacy-task" || rec.RootID != root.ID || rec.SessionKey != "sess-legacy" || rec.Status != OutboxActive {
 		t.Fatalf("legacy record = %#v", rec)
 	}
-	if got, err := outbox.GetRequest(ctx, req.ID); err != nil || got.Message != "旧留言" || got.NodeRunID != "nr-legacy" {
+	if got, err := outbox.GetRequest(ctx, req.ID); err != nil || got.Message != "旧留言" || got.RunflowNodeID != "nr-legacy" {
 		t.Fatalf("legacy request no longer readable: %#v err=%v", got, err)
 	}
 	items, err := outbox.ListForTask(ctx, "resolve-legacy-task")
@@ -97,7 +97,7 @@ func TestResolveNodeRunKeepsLegacyOutboxRowsReadable(t *testing.T) {
 
 // 同一 id 同时出现在两张表时，canonical 必须胜出：新运行时不能把执行身份
 // 解析回没有 run/node 归属的旧影子行。
-func TestResolveNodeRunPrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
+func TestResolveRunflowNodePrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("resolve-collide-root", "resolve-collide-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -111,7 +111,7 @@ func TestResolveNodeRunPrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	}
 	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		TaskID: "resolve-collide-task", CommentID: "c-collide", RootID: root.ID,
-		NodeRunID: "nr-collide", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
+		RunflowNodeID: "nr-collide", SessionKey: "sess-legacy", Message: "旧留言", Author: "user",
 	}); err != nil {
 		t.Fatalf("RecordComment: %v", err)
 	}
@@ -120,18 +120,18 @@ func TestResolveNodeRunPrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflow: %v", err)
 	}
-	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunQueued}); err != nil {
+	if _, _, err := store.ClaimRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeQueued}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-wf"}); err != nil {
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-wf"}); err != nil {
 		t.Fatalf("mark running: %v", err)
 	}
 
-	rec, source, err := ResolveNodeRun(ctx, store, "nr-collide")
+	rec, source, err := ResolveRunflowNode(ctx, store, "nr-collide")
 	if err != nil {
-		t.Fatalf("ResolveNodeRun: %v", err)
+		t.Fatalf("ResolveRunflowNode: %v", err)
 	}
-	if source != NodeRunSourceWorkflow || rec.SessionKey != "sess-wf" || rec.Status != NodeRunRunning {
+	if source != RunflowNodeSourceWorkflow || rec.SessionKey != "sess-wf" || rec.Status != RunflowNodeRunning {
 		t.Fatalf("resolved = %#v source=%q, want canonical running row", rec, source)
 	}
 }

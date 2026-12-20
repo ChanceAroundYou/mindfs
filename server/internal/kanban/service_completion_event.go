@@ -109,12 +109,12 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 	if store == nil || run == nil {
 		return nil
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil
 	}
-	latest := map[string]NodeRun{}
-	for _, nr := range nodeRuns {
+	latest := map[string]RunflowNode{}
+	for _, nr := range runflowNodes {
 		if strings.TrimSpace(nr.LoopPath) != "" {
 			continue
 		}
@@ -133,22 +133,22 @@ func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *
 			continue
 		}
 		switch nr.Status {
-		case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser:
+		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser:
 		default:
 			continue
 		}
 		seen[item.NodeID] = true
 		node, _ := workflowNodeByID(run.Graph, nr.NodeID)
 		state := SupervisionNodeState{
-			NodeID:      nr.NodeID,
-			NodeRunID:   nr.ID,
-			NodeKind:    node.Kind,
-			Status:      nr.Status,
-			Attempt:     nr.Attempt,
-			FailureKind: SupervisionFailureEvidenceFailed,
-			Summary:     truncateRouterText(item.Detail, 240),
+			NodeID:        nr.NodeID,
+			RunflowNodeID: nr.ID,
+			NodeKind:      node.Kind,
+			Status:        nr.Status,
+			Attempt:       nr.Attempt,
+			FailureKind:   SupervisionFailureEvidenceFailed,
+			Summary:       truncateRouterText(item.Detail, 240),
 		}
-		if used := supervisionRetriesUsed(nodeRuns, nr.NodeID); used > 0 {
+		if used := supervisionRetriesUsed(runflowNodes, nr.NodeID); used > 0 {
 			state.RetriesUsed = used
 		}
 		out = append(out, state)

@@ -31,7 +31,7 @@ SELECT 1 FROM workflow_node_runs n
 JOIN workflow_runs r ON r.id = n.run_id
 WHERE r.task_id = ? AND n.status = ?
 LIMIT 1`,
-		strings.TrimSpace(taskID), NodeRunRunning).Scan(&one)
+		strings.TrimSpace(taskID), RunflowNodeRunning).Scan(&one)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

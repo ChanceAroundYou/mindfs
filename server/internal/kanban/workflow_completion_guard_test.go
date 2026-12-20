@@ -10,7 +10,7 @@ import (
 
 func TestEvaluateCompletionRejectsOpenNecessaryNode(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
 	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
 
@@ -26,10 +26,10 @@ func TestEvaluateCompletionRejectsOpenNecessaryNode(t *testing.T) {
 
 func TestEvaluateCompletionRejectsFailedNecessaryNode(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
 	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
-	f.addAttempt(t, "review", NodeRunFail, map[string]any{"summary": "rejected"}, "")
+	f.addAttempt(t, "review", RunflowNodeFail, map[string]any{"summary": "rejected"}, "")
 
 	report := f.evaluate(t)
 	if report.Passed {
@@ -43,10 +43,10 @@ func TestEvaluateCompletionRejectsFailedNecessaryNode(t *testing.T) {
 
 func TestEvaluateCompletionAcceptsAllNecessaryNodesSettled(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
 	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
-	f.addAttempt(t, "review", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "ok"}, "")
+	f.addAttempt(t, "review", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "ok"}, "")
 
 	report := f.evaluate(t)
 	if !report.Passed {
@@ -68,7 +68,7 @@ func TestEvaluateCompletionChecksWorktreeFinishFacts(t *testing.T) {
 	gitForTest(t, mainDir, "commit", "-qm", "base")
 
 	f := newCompletionFixtureAt(t, mainDir, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 
 	wt := filepath.Join(t.TempDir(), "task-1")
 	gitForTest(t, mainDir, "worktree", "add", "-q", "-b", "task-1", wt)
@@ -113,7 +113,7 @@ func TestEvaluateCompletionChecksWorktreeFinishFacts(t *testing.T) {
 
 func TestEvaluateCompletionDoesNotRequireWorktreeForPlainTask(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	report := f.evaluate(t)
 	if !report.Passed {
 		t.Fatalf("plain task should not be blocked by worktree guard: %+v", report)

@@ -69,11 +69,11 @@ func finishWorktreeGone(t *testing.T, path string) {
 
 // settleWorkflowNode 走真实的终态推进（running→terminal），这样 finalize 里的
 // 重试点才会按生产路径被触发。
-func settleWorkflowNode(t *testing.T, svc *Service, store *TaskStore, runID string, node WorkflowNode, nodeRun NodeRun) {
+func settleWorkflowNode(t *testing.T, svc *Service, store *TaskStore, runID string, node WorkflowNode, runflowNode RunflowNode) {
 	t.Helper()
 	run := loadRunflow(t, store, runID)
-	if _, err := svc.finishWorkflowNodeAttempt(context.Background(), store, run, node, nodeRun,
-		NodeRunSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+	if _, err := svc.finishWorkflowNodeAttempt(context.Background(), store, run, node, runflowNode,
+		RunflowNodeSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finish %s: %v", node.ID, err)
 	}
 }

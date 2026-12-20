@@ -54,8 +54,8 @@ func editedRunflowNodeIDs(old, updated WorkflowDefinition) map[string]bool {
 }
 
 // latestTopLevelAttempt 取该节点 attempt 最大的顶层行（loop 内层行不参与）。
-func latestTopLevelAttempt(rows []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
+func latestTopLevelAttempt(rows []RunflowNode, nodeID string) (RunflowNode, bool) {
+	var latest RunflowNode
 	found := false
 	for _, r := range rows {
 		if r.NodeID != nodeID || r.LoopPath != "" {
@@ -73,7 +73,7 @@ func latestTopLevelAttempt(rows []NodeRun, nodeID string) (NodeRun, bool) {
 // success/skipped 是结论，不可变。
 func runflowEditRetryable(status string) bool {
 	switch status {
-	case NodeRunFail, NodeRunCancelled, NodeRunUnknown, NodeRunWaitingUser:
+	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeUnknown, RunflowNodeWaitingUser:
 		return true
 	}
 	return false
@@ -81,7 +81,7 @@ func runflowEditRetryable(status string) bool {
 
 // runflowRetryableTopLevelNodes 返回运行图里最新顶层 attempt 可重试的节点集合，
 // 供 EditRunflowGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
-func runflowRetryableTopLevelNodes(rows []NodeRun) map[string]bool {
+func runflowRetryableTopLevelNodes(rows []RunflowNode) map[string]bool {
 	editable := map[string]bool{}
 	for _, r := range rows {
 		if r.LoopPath != "" {

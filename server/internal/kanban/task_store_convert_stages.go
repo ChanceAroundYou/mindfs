@@ -31,7 +31,7 @@ const (
 	legacyUserActivityPrefix  = "act-legacy-user-"
 	legacyReplyActivityPrefix = "act-legacy-reply-"
 	legacyRunPrefix           = "run-legacy-"
-	legacyNodeRunPrefix       = "nr-legacy-"
+	legacyRunflowNodePrefix   = "nr-legacy-"
 
 	legacyImportLogName = "stages-to-conversation.migration.log"
 )
@@ -108,7 +108,7 @@ type StageConversionStats struct {
 	AlreadyConverted     int `json:"already_converted"`
 	ActivitiesCreated    int `json:"activities_created"`
 	RunsCreated          int `json:"runs_created"`
-	NodeRunsCreated      int `json:"node_runs_created"`
+	RunflowNodesCreated  int `json:"node_runs_created"`
 	TasksBackedUp        int `json:"tasks_backed_up"`
 	StageRunsBackedUp    int `json:"stage_runs_backed_up"`
 	TasksWithoutStages   int `json:"tasks_without_stages"`
@@ -236,7 +236,7 @@ func ConvertStagesToConversation(ctx context.Context, db *sql.DB, opts StageConv
 				return stats, err
 			}
 			stats.RunsCreated++
-			stats.NodeRunsCreated += len(conv.NodeRuns)
+			stats.RunflowNodesCreated += len(conv.RunflowNodes)
 			if conv.HasRunningNode {
 				stats.TasksWithRunningNode++
 			}
@@ -274,7 +274,7 @@ func (s StageConversionStats) log(opts StageConversionOptions, db *sql.DB, dryRu
 	}
 	line := fmt.Sprintf("%s at %s: seen=%d converted=%d skipped=%d already=%d activities=%d runs=%d node_runs=%d backed_up_tasks=%d backed_up_stage_runs=%d no_stages=%d running_nodes=%d",
 		prefix, time.Now().UTC().Format(time.RFC3339), s.TasksSeen, s.TasksConverted, s.TasksSkipped,
-		s.AlreadyConverted, s.ActivitiesCreated, s.RunsCreated, s.NodeRunsCreated,
+		s.AlreadyConverted, s.ActivitiesCreated, s.RunsCreated, s.RunflowNodesCreated,
 		s.TasksBackedUp, s.StageRunsBackedUp, s.TasksWithoutStages, s.TasksWithRunningNode)
 	opts.Logf("%s", line)
 	if opts.SkipLogFile {

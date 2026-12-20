@@ -170,7 +170,7 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 	// 自己的只读视图；会把别的 Run 串进来的 LatestRun/目录仍然保持为空。
 	if runID := strings.TrimSpace(event.RunID); runID != "" {
 		if run, err := store.RunflowByID(ctx, runID); err == nil && run != nil && run.TaskID == brief.Task.ID {
-			nodes, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
+			nodes, _ := store.ListRunflowNodes(ctx, run.ID)
 			brief.EventRun = briefRun(ctx, store, run, Task{ID: brief.Task.ID}, nodes)
 		}
 	}
@@ -212,24 +212,24 @@ func attachRouterEventBrief(ctx context.Context, store *TaskStore, brief *Situat
 }
 
 func attachRouterEventNodes(ctx context.Context, store *TaskStore, evidence *RouterBriefEvidence, run *Runflow, event RouterEvent) {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		evidence.Unverified = append(evidence.Unverified, fmt.Sprintf("run %s: node runs unreadable: %v", run.ID, err))
 		return
 	}
 	kinds := workflowNodeKinds(run)
 	nodes := make([]RouterBriefEvidenceNode, 0, len(runs))
-	for _, nodeRun := range runs {
+	for _, runflowNode := range runs {
 		nodes = append(nodes, RouterBriefEvidenceNode{
-			NodeID:         nodeRun.NodeID,
-			LoopPath:       nodeRun.LoopPath,
-			Iteration:      nodeRun.Iteration,
-			Kind:           kinds[nodeRun.NodeID],
-			Status:         nodeRun.Status,
-			Attempt:        nodeRun.Attempt,
-			OutputExcerpt:  truncateRouterText(nodeRunOutputSummary(nodeRun), routerEventBriefOutputLimit),
-			ErrorExcerpt:   truncateRouterText(nodeRunErrorText(nodeRun), routerEventBriefErrorLimit),
-			SessionPresent: strings.TrimSpace(nodeRun.SessionKey) != "",
+			NodeID:         runflowNode.NodeID,
+			LoopPath:       runflowNode.LoopPath,
+			Iteration:      runflowNode.Iteration,
+			Kind:           kinds[runflowNode.NodeID],
+			Status:         runflowNode.Status,
+			Attempt:        runflowNode.Attempt,
+			OutputExcerpt:  truncateRouterText(runflowNodeOutputSummary(runflowNode), routerEventBriefOutputLimit),
+			ErrorExcerpt:   truncateRouterText(runflowNodeErrorText(runflowNode), routerEventBriefErrorLimit),
+			SessionPresent: strings.TrimSpace(runflowNode.SessionKey) != "",
 		})
 	}
 	evidence.Unverified = append(evidence.Unverified, routerEventUnverifiedNodes(evidence.TaskStatus, event, nodes)...)
@@ -267,19 +267,19 @@ func routerEventKeepNodeIndexes(nodes []RouterBriefEvidenceNode) []int {
 
 func routerEventNodePriority(status string) int {
 	switch status {
-	case NodeRunFail:
+	case RunflowNodeFail:
 		return 0
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		return 1
-	case NodeRunRunning:
+	case RunflowNodeRunning:
 		return 2
-	case NodeRunQueued:
+	case RunflowNodeQueued:
 		return 3
-	case NodeRunPending:
+	case RunflowNodePending:
 		return 4
-	case NodeRunCancelled:
+	case RunflowNodeCancelled:
 		return 5
-	case NodeRunSuccess:
+	case RunflowNodeSuccess:
 		return 6
 	default:
 		return 7
@@ -296,19 +296,19 @@ func routerEventUnverifiedNodes(taskStatus string, event RouterEvent, nodes []Ro
 		if taskSettled && !routerEventNodeSettled(node.Status) {
 			out = append(out, fmt.Sprintf("node %s: %s while task is %s", node.NodeID, node.Status, taskStatus))
 		}
-		if node.Status == NodeRunSuccess {
+		if node.Status == RunflowNodeSuccess {
 			hasSuccess = true
 			if node.OutputExcerpt == "" {
 				out = append(out, fmt.Sprintf("node %s: success without recorded output", node.NodeID))
 			}
 		}
-		if node.Status == NodeRunFail && node.ErrorExcerpt == "" {
+		if node.Status == RunflowNodeFail && node.ErrorExcerpt == "" {
 			out = append(out, fmt.Sprintf("node %s: failed without recorded error", node.NodeID))
 		}
-		if node.Status == NodeRunWaitingUser {
+		if node.Status == RunflowNodeWaitingUser {
 			hasWaitingUser = true
 		}
-		if node.Status == NodeRunRunning && runningNodeID == "" {
+		if node.Status == RunflowNodeRunning && runningNodeID == "" {
 			runningNodeID = node.NodeID
 		}
 	}
@@ -333,7 +333,7 @@ func routerEventUnverifiedNodes(taskStatus string, event RouterEvent, nodes []Ro
 
 func routerEventNodeSettled(status string) bool {
 	switch status {
-	case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunSkipped:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
 		return true
 	default:
 		return false
@@ -382,10 +382,10 @@ func routerEventRunStatus(kind RouterEventKind) string {
 	}
 }
 
-// nodeRunErrorText 依次取节点 output 里的 error / reason 文本。
-func nodeRunErrorText(nodeRun NodeRun) string {
+// runflowNodeErrorText 依次取节点 output 里的 error / reason 文本。
+func runflowNodeErrorText(runflowNode RunflowNode) string {
 	for _, key := range []string{"error", "reason"} {
-		value, _ := nodeRun.Output[key].(string)
+		value, _ := runflowNode.Output[key].(string)
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
 			return trimmed
 		}

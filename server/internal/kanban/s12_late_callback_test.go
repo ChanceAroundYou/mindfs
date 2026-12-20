@@ -21,11 +21,11 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	}
 	svc.SetWorkflowNodeRunner(runner)
 
-	first, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+	first, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 	if err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	if first.Status != NodeRunSuccess {
+	if first.Status != RunflowNodeSuccess {
 		t.Fatalf("first attempt status = %q, want success", first.Status)
 	}
 
@@ -34,7 +34,7 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	if freshRun.NodeStates["build"] != NodeRunSuccess {
+	if freshRun.NodeStates["build"] != RunflowNodeSuccess {
 		t.Fatalf("run node state = %q, want success", freshRun.NodeStates["build"])
 	}
 	if projected := ProjectStatusFromRun(freshRun); projected != StatusSuccess {
@@ -54,9 +54,9 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 
 	// 迟到回调：拿已经 success 的行再报一次，且报的是更差的结局（silent 应把
 	// 行降回 pending）。CAS 必须拒收：行不在 running，也没有匹配的会话绑定。
-	current, err := store.WorkflowNodeRunByID(ctx, first.ID)
+	current, err := store.RunflowNodeByID(ctx, first.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 	_, err = svc.finalizeWorkflowNodeResult(ctx, store, freshRun, node, current, WorkflowNodeResult{
 		Outcome: WorkflowNodeSilent,
@@ -72,11 +72,11 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 
 	// 既成事实原样不动：行仍是 success 且带着第一版的输出，账本没有新事件，
 	// Run 投影与任务状态不被降级。
-	row, err := store.WorkflowNodeRunByID(ctx, first.ID)
+	row, err := store.RunflowNodeByID(ctx, first.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID after late callback: %v", err)
+		t.Fatalf("RunflowNodeByID after late callback: %v", err)
 	}
-	if row.Status != NodeRunSuccess {
+	if row.Status != RunflowNodeSuccess {
 		t.Fatalf("node row status = %q after late callback, want success", row.Status)
 	}
 	if row.Output["summary"] != "第一版完成" {

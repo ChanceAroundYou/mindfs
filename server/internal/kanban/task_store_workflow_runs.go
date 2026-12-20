@@ -12,7 +12,7 @@ import (
 var ErrRunflowNotFound = errors.New("workflow run not found on this task node")
 
 // CreateRunflowFromWorkflow 从控制面 Workflow 快照出一个新 Runflow：
-// 深拷贝图、Revision 从 1 起、不继承任何旧 Run 的完成状态、NodeRun、会话或
+// 深拷贝图、Revision 从 1 起、不继承任何旧 Run 的完成状态、RunflowNode、会话或
 // Worktree 绑定。Runflow 与 Workflow 从此各自独立演化（Runflow 编辑不回流定义）。
 func (s *TaskStore) CreateRunflowFromWorkflow(ctx context.Context, taskID string, wf Workflow) (*Runflow, error) {
 	if strings.TrimSpace(taskID) == "" {

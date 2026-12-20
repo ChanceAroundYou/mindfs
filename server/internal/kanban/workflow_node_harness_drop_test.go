@@ -85,7 +85,7 @@ func TestHarnessColumnDropBacksUpBeforeDeleting(t *testing.T) {
 	}
 
 	// 迁移幂等：再来一次不报错。
-	if err := migrated.dropWorkflowNodeRunHarness(); err != nil {
+	if err := migrated.dropRunflowNodeHarness(); err != nil {
 		t.Fatalf("second migration pass: %v", err)
 	}
 }

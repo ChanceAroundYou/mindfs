@@ -19,7 +19,7 @@ const (
 	// 重启恢复靠它区分「agent 已经跑完、可能只差 merge」与「副作用不明」：
 	// 前者可以幂等续 merge，后者只能标 unknown，绝不重放。
 	WorkflowEventNodeAgentDone = "node_agent_done"
-	// WorktreeBound 记录 NodeRun 与物理工作树/分支的归属（D16）。共享主树不写
+	// WorktreeBound 记录 RunflowNode 与物理工作树/分支的归属（D16）。共享主树不写
 	// 这条事件；只有节点自己创建/认领的独立树才需要持久关联。
 	WorkflowEventNodeWorktreeBound = "node_worktree_bound"
 	WorkflowEventNodeSucceeded     = "node_succeeded"
@@ -72,14 +72,14 @@ const (
 )
 
 type RunflowEvent struct {
-	RunID     string         `json:"run_id"`
-	Seq       int64          `json:"seq"`
-	Type      string         `json:"type"`
-	NodeID    string         `json:"node_id,omitempty"`
-	NodeRunID string         `json:"node_run_id,omitempty"`
-	Attempt   int            `json:"attempt,omitempty"`
-	Payload   map[string]any `json:"payload,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
+	RunID         string         `json:"run_id"`
+	Seq           int64          `json:"seq"`
+	Type          string         `json:"type"`
+	NodeID        string         `json:"node_id,omitempty"`
+	RunflowNodeID string         `json:"node_run_id,omitempty"`
+	Attempt       int            `json:"attempt,omitempty"`
+	Payload       map[string]any `json:"payload,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 func (s *TaskStore) migrateRunflowEvents() error {
@@ -107,7 +107,7 @@ func appendRunflowEventTx(ctx context.Context, tx *sql.Tx, ev RunflowEvent) (Run
 		created = ev.CreatedAt.UTC()
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO workflow_run_events(run_id,seq,type,node_id,node_run_id,attempt,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		ev.RunID, seq, ev.Type, ev.NodeID, ev.NodeRunID, ev.Attempt, payload, created.Format(time.RFC3339Nano)); err != nil {
+		ev.RunID, seq, ev.Type, ev.NodeID, ev.RunflowNodeID, ev.Attempt, payload, created.Format(time.RFC3339Nano)); err != nil {
 		return RunflowEvent{}, err
 	}
 	ev.Seq = seq
@@ -117,7 +117,7 @@ func appendRunflowEventTx(ctx context.Context, tx *sql.Tx, ev RunflowEvent) (Run
 
 // AppendRunflowEvent writes one event in its own transaction. Callers that
 // also mutate a projection must use the same transaction instead (see
-// transitionWorkflowNodeRun).
+// transitionRunflowNode).
 func (s *TaskStore) AppendRunflowEvent(ctx context.Context, ev RunflowEvent) (RunflowEvent, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -158,7 +158,7 @@ func (s *TaskStore) ListRunflowEvents(ctx context.Context, runID string) ([]Runf
 	for rows.Next() {
 		var ev RunflowEvent
 		var payload, created string
-		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.NodeRunID, &ev.Attempt, &payload, &created); err != nil {
+		if err := rows.Scan(&ev.RunID, &ev.Seq, &ev.Type, &ev.NodeID, &ev.RunflowNodeID, &ev.Attempt, &payload, &created); err != nil {
 			return nil, err
 		}
 		if ev.Payload, err = unmarshalWorkflowJSON[map[string]any](payload); err != nil {

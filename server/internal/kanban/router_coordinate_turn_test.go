@@ -38,7 +38,7 @@ func TestCoordinatorSettledEventReportsToOriginThread(t *testing.T) {
 	f.stopLoop(t)
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "流程已完成"}}}
 
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	// Run 结算后任务本来就是终态：运行期汇报不能被终态闸门挡成失败。
 	f.setTaskStatus(t, "task-1", StatusSuccess)

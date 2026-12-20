@@ -37,7 +37,7 @@ func (s *TaskStore) migrateComments() error {
 		`ALTER TABLE continue_requests ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE continue_requests ADD COLUMN workflow_choice TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE continue_requests ADD COLUMN prev_attempt_id TEXT NOT NULL DEFAULT ''`,
-		// D13/Task 3 Activity 关联：agent_reply/attention 要能指回产生它的 Run/NodeRun。
+		// D13/Task 3 Activity 关联：agent_reply/attention 要能指回产生它的 Run/RunflowNode。
 		// 旧行与 legacy 留言留空串，读取端保持兼容。
 		`ALTER TABLE task_activities ADD COLUMN run_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE task_activities ADD COLUMN node_run_id TEXT NOT NULL DEFAULT ''`,
@@ -65,7 +65,7 @@ func normalizePostCommentInput(in PostCommentInput) (PostCommentInput, error) {
 	in.Type = strings.TrimSpace(in.Type)
 	in.WorkflowChoice = strings.TrimSpace(in.WorkflowChoice)
 	in.WorkflowVersionID = strings.TrimSpace(in.WorkflowVersionID)
-	in.ExpectedNodeRunID = strings.TrimSpace(in.ExpectedNodeRunID)
+	in.ExpectedRunflowNodeID = strings.TrimSpace(in.ExpectedRunflowNodeID)
 	if in.TaskID == "" {
 		return in, errors.New("task id required")
 	}
@@ -150,7 +150,7 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 		}
 		// Binding is frozen at first submission. A retry naming a different
 		// target is an explicit conflict, never a silent rebind.
-		if e := strings.TrimSpace(in.ExpectedNodeRunID); e != "" && req.NodeRunID != "" && e != req.NodeRunID {
+		if e := strings.TrimSpace(in.ExpectedRunflowNodeID); e != "" && req.RunflowNodeID != "" && e != req.RunflowNodeID {
 			return TaskActivity{}, ContinueRequest{}, ErrCommentBindingConflict
 		}
 		if err := tx.Commit(); err != nil {
@@ -173,12 +173,12 @@ func (s *TaskStore) PostComment(ctx context.Context, in PostCommentInput) (TaskA
 	}
 	var req ContinueRequest
 	if !isTerminal(task.Status) {
-		b, err := s.bindCommentInTx(ctx, tx, in.TaskID, in.CommentID, in.ExpectedNodeRunID)
+		b, err := s.bindCommentInTx(ctx, tx, in.TaskID, in.CommentID, in.ExpectedRunflowNodeID)
 		if err != nil {
 			return TaskActivity{}, ContinueRequest{}, err
 		}
 		req = ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID,
-			Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey, CreatedAt: now, UpdatedAt: now}
+			Status: b.Status, RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey, CreatedAt: now, UpdatedAt: now}
 	} else {
 		req = ContinueRequest{RequestID: in.CommentID, TaskID: in.TaskID, CommentID: in.CommentID, Status: status, CreatedAt: now, UpdatedAt: now}
 	}
@@ -200,12 +200,12 @@ func insertContinueReq(ctx context.Context, tx *sql.Tx, taskID, commentID, statu
 // upsertCommentOutbox keeps the durable delivery projection in step with the
 // canonical ContinueRequest. The outbox row is a copy, never a second truth:
 // status and binding always come from continue_requests.
-func upsertCommentOutbox(ctx context.Context, tx *sql.Tx, taskID, commentID, status, nodeRunID, sessionKey, nowStr string) error {
+func upsertCommentOutbox(ctx context.Context, tx *sql.Tx, taskID, commentID, status, runflowNodeID, sessionKey, nowStr string) error {
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
 		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, nodeRunID, sessionKey, taskID, commentID, status, nowStr, nowStr)
+		"ob-"+commentID, taskID, commentID, runflowNodeID, sessionKey, taskID, commentID, status, nowStr, nowStr)
 	return err
 }
 
@@ -216,7 +216,7 @@ func scanActivity(q interface {
 }, taskID, id string) (TaskActivity, error) {
 	var a TaskActivity
 	var created string
-	err := q.QueryRowContext(context.Background(), `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? AND id = ?`, taskID, id).Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.NodeRunID, &created)
+	err := q.QueryRowContext(context.Background(), `SELECT id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at FROM task_activities WHERE task_id = ? AND id = ?`, taskID, id).Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.RunflowNodeID, &created)
 	if err != nil {
 		return TaskActivity{}, err
 	}
@@ -239,7 +239,7 @@ func (s *TaskStore) AppendTaskActivity(ctx context.Context, a TaskActivity) (Tas
 		a.CreatedAt = now
 	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO task_activities (id, task_id, type, author, role, body, workflow_choice, workflow_version_id, severity, class, run_id, node_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(task_id,id) DO NOTHING`,
-		a.ID, a.TaskID, a.Type, a.Author, a.Role, a.Body, a.WorkflowChoice, a.WorkflowVersionID, a.Severity, a.Class, a.RunID, a.NodeRunID, a.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+		a.ID, a.TaskID, a.Type, a.Author, a.Role, a.Body, a.WorkflowChoice, a.WorkflowVersionID, a.Severity, a.Class, a.RunID, a.RunflowNodeID, a.CreatedAt.Format(time.RFC3339Nano)); err != nil {
 		return TaskActivity{}, err
 	}
 	return scanActivity(s.db, a.TaskID, a.ID)
@@ -255,7 +255,7 @@ func (s *TaskStore) ListActivities(ctx context.Context, taskID string) ([]TaskAc
 	for rows.Next() {
 		var a TaskActivity
 		var created string
-		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.NodeRunID, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.TaskID, &a.Type, &a.Author, &a.Role, &a.Body, &a.WorkflowChoice, &a.WorkflowVersionID, &a.Severity, &a.Class, &a.RunID, &a.RunflowNodeID, &created); err != nil {
 			return nil, err
 		}
 		a.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)

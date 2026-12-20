@@ -16,7 +16,7 @@ import (
 
 // ── Task 3：成功 merge / 冲突 needs-user / 脏主树 ─────────────────────────
 
-// gitWorkflowRunner 用真 git 建 NodeRun 独立树（merge/close 的行为全靠 git 本身）。
+// gitWorkflowRunner 用真 git 建 RunflowNode 独立树（merge/close 的行为全靠 git 本身）。
 type gitWorkflowRunner struct {
 	*fakeRunner
 	rootPath string
@@ -108,7 +108,7 @@ func TestWorkflowNodeSuccessMergesToRunSnapshotBranch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("attempt: %v", err)
 	}
-	if nr.Status != NodeRunSuccess {
+	if nr.Status != RunflowNodeSuccess {
 		t.Fatalf("status = %q, want success", nr.Status)
 	}
 	if got, err := os.ReadFile(filepath.Join(mainDir, "feature.txt")); err != nil || string(got) != "merged\n" {
@@ -121,7 +121,7 @@ func TestWorkflowNodeSuccessMergesToRunSnapshotBranch(t *testing.T) {
 	if n := countMergeCommits(t, mainDir, "release/2026-11"); n != 1 {
 		t.Fatalf("merge commits on release = %d, want exactly 1", n)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(ctx, "merge-task", "nr-merge")
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(ctx, "merge-task", "nr-merge")
 	if err != nil {
 		t.Fatalf("registry entry: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestWorkflowNodeMergeRequiresRunSnapshotBranch(t *testing.T) {
 	if !errors.Is(err, ErrWorkflowIntegrationBranchMissing) {
 		t.Fatalf("attempt err = %v, want ErrWorkflowIntegrationBranchMissing", err)
 	}
-	if nr.Status != NodeRunFail {
+	if nr.Status != RunflowNodeFail {
 		t.Fatalf("status = %q, want fail", nr.Status)
 	}
 	if f.wf.runCalls != 0 {
@@ -160,7 +160,7 @@ func TestWorkflowNodeMergeRequiresRunSnapshotBranch(t *testing.T) {
 func TestAutoMergeWorktreeRefusesEmptyIntegrationBranch(t *testing.T) {
 	ctx := context.Background()
 	svc, root, _, taskID := multiMergeFixture(t, "a\n", "")
-	if _, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a"}); !errors.Is(err, ErrWorkflowIntegrationBranchMissing) {
+	if _, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a"}); !errors.Is(err, ErrWorkflowIntegrationBranchMissing) {
 		t.Fatalf("err = %v, want ErrWorkflowIntegrationBranchMissing", err)
 	}
 	store, _ := svc.taskStore(root.ID)
@@ -173,7 +173,7 @@ func TestAutoMergeWorktreeRefusesEmptyIntegrationBranch(t *testing.T) {
 	}
 }
 
-// 冲突：NodeRun/Task 进 waiting_user，registry needs_user，两边现场都保留，
+// 冲突：RunflowNode/Task 进 waiting_user，registry needs_user，两边现场都保留，
 // 不自动 abort/stash，也不把节点标成 success。
 func TestWorkflowNodeMergeConflictWaitsUserAndKeepsBothSides(t *testing.T) {
 	mainDir := newGitRoot(t)
@@ -187,10 +187,10 @@ func TestWorkflowNodeMergeConflictWaitsUserAndKeepsBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("waiting_user must not surface as an execution error: %v", err)
 	}
-	if nr.Status != NodeRunWaitingUser {
+	if nr.Status != RunflowNodeWaitingUser {
 		t.Fatalf("status = %q, want waiting_user", nr.Status)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(context.Background(), "conflict-task", "nr-conflict")
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(context.Background(), "conflict-task", "nr-conflict")
 	if err != nil {
 		t.Fatalf("registry entry: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestWorkflowNodeMergeConflictWaitsUserAndKeepsBothSides(t *testing.T) {
 	}
 }
 
-// 脏主 checkout：明确拒绝，不 stash/不覆盖用户文件；NodeRun/task 等用户处理。
+// 脏主 checkout：明确拒绝，不 stash/不覆盖用户文件；RunflowNode/task 等用户处理。
 func TestWorkflowNodeMergeRefusesDirtyMainCheckout(t *testing.T) {
 	mainDir := newGitRoot(t)
 	f := newGitWorkflowFixture(t, mainDir, "dirty-task", "dirty-run", "main")
@@ -233,7 +233,7 @@ func TestWorkflowNodeMergeRefusesDirtyMainCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dirty main must surface as waiting_user, got error: %v", err)
 	}
-	if nr.Status != NodeRunWaitingUser {
+	if nr.Status != RunflowNodeWaitingUser {
 		t.Fatalf("status = %q, want waiting_user", nr.Status)
 	}
 	if got, _ := os.ReadFile(filepath.Join(mainDir, "note.txt")); string(got) != "user edit\n" {
@@ -242,7 +242,7 @@ func TestWorkflowNodeMergeRefusesDirtyMainCheckout(t *testing.T) {
 	if out := gitForTest(t, mainDir, "stash", "list"); strings.TrimSpace(out) != "" {
 		t.Fatalf("no stash must be created, got %q", out)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(context.Background(), "dirty-task", "nr-dirty")
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(context.Background(), "dirty-task", "nr-dirty")
 	if err != nil {
 		t.Fatalf("registry entry: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestAutoMergeCloseFailureRetriesWithoutSecondMerge(t *testing.T) {
 	wtA := filepath.Join(mainDir, ".worktree", "agent-a")
 
 	first, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-		RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a", IntegrationBranch: "main",
+		RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a", IntegrationBranch: "main",
 	})
 	if err != nil {
 		t.Fatalf("first merge: %v", err)
@@ -277,7 +277,7 @@ func TestAutoMergeCloseFailureRetriesWithoutSecondMerge(t *testing.T) {
 		t.Fatalf("write blocker: %v", err)
 	}
 	if _, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-		RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a", IntegrationBranch: "main",
+		RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a", IntegrationBranch: "main",
 		CloseAfterMerge: true, DeleteBranch: true,
 	}); err == nil || !strings.Contains(err.Error(), "合并已成功") {
 		t.Fatalf("close failure err = %v, want merge-succeeded-but-close-failed", err)
@@ -297,7 +297,7 @@ func TestAutoMergeCloseFailureRetriesWithoutSecondMerge(t *testing.T) {
 		t.Fatalf("remove blocker: %v", err)
 	}
 	retry, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-		RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a", IntegrationBranch: "main",
+		RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a", IntegrationBranch: "main",
 		CloseAfterMerge: true, DeleteBranch: true,
 	})
 	if err != nil {
@@ -311,13 +311,13 @@ func TestAutoMergeCloseFailureRetriesWithoutSecondMerge(t *testing.T) {
 	}
 }
 
-// 重启窗口：agent 已返回、git merge 可能已经发生，但 NodeRun 还没终态。
+// 重启窗口：agent 已返回、git merge 可能已经发生，但 RunflowNode 还没终态。
 // 恢复必须凭 agent-done 证据续 merge，不重跑 agent，也不产生第二个合并提交。
 func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	ctx := context.Background()
 	mainDir := newGitRoot(t)
 	f := newGitWorkflowFixture(t, mainDir, "restart-task", "restart-run", "main")
-	nr := f.beginNodeRun(t, "nr-restart")
+	nr := f.beginRunflowNode(t, "nr-restart")
 	if err := f.store.BindWorkflowNodeSession(ctx, nr, "sess-restart"); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
@@ -329,12 +329,12 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	// 生产路径在 merge 前写下的持久证据。
 	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
-		NodeRunID: nr.ID, Attempt: nr.Attempt,
+		RunflowNodeID: nr.ID, Attempt: nr.Attempt,
 		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
 	}); err != nil {
 		t.Fatalf("append agent-done: %v", err)
 	}
-	// 模拟死在 git merge 之后、registry/NodeRun 落库之前。
+	// 模拟死在 git merge 之后、registry/RunflowNode 落库之前。
 	gitForTest(t, mainDir, "merge", "--no-ff", "-m", "Merge branch '"+lease.Entry.Branch+"'", lease.Entry.Branch)
 	lease.Release()
 	if n := countMergeCommits(t, mainDir, "main"); n != 1 {
@@ -345,14 +345,14 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("recoverRunflowsOnStartup: %v", err)
 	}
-	if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
-		t.Fatalf("resume plan = %#v, want node run %s", plan.ResumeNodeRunIDs, nr.ID)
+	if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
+		t.Fatalf("resume plan = %#v, want node run %s", plan.ResumeRunflowNodeIDs, nr.ID)
 	}
-	got, err := f.store.WorkflowNodeRunByID(ctx, nr.ID)
+	got, err := f.store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if got.Status != NodeRunSuccess {
+	if got.Status != RunflowNodeSuccess {
 		t.Fatalf("status after recovery = %q, want success", got.Status)
 	}
 	if resumed, _ := got.Output["resumed_after_restart"].(bool); !resumed {
@@ -364,7 +364,7 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	if f.wf.runCalls != 0 {
 		t.Fatalf("agent re-ran during recovery (runCalls=%d)", f.wf.runCalls)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(ctx, "restart-task", nr.ID)
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(ctx, "restart-task", nr.ID)
 	if err != nil {
 		t.Fatalf("registry entry: %v", err)
 	}
@@ -373,7 +373,7 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	}
 }
 
-// 恢复续 merge 后必须继续驱动 DAG：NodeRun 已成功，但如果没有唤醒 driver，
+// 恢复续 merge 后必须继续驱动 DAG：RunflowNode 已成功，但如果没有唤醒 driver，
 // 下游节点会永远停在未开始。这个窗口只在「重启时 agent 已返回」路径出现，
 // 普通 driver 自循环不会碰到。
 func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
@@ -387,7 +387,7 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
 
-	nr := f.beginNodeRun(t, "nr-restart-next")
+	nr := f.beginRunflowNode(t, "nr-restart-next")
 	if err := f.store.BindWorkflowNodeSession(ctx, nr, "sess-restart-next"); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
 	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
-		NodeRunID: nr.ID, Attempt: nr.Attempt,
+		RunflowNodeID: nr.ID, Attempt: nr.Attempt,
 		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
 	}); err != nil {
 		t.Fatalf("append agent-done: %v", err)
@@ -414,11 +414,11 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	if err := f.svc.WaitRunflowIdle(idle, f.root.ID, "restart-next-task"); err != nil {
 		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
-	downstream, err := f.store.WorkflowNodeRunByKey(ctx, f.run.ID, next.ID, "", 0, 1)
+	downstream, err := f.store.RunflowNodeByKey(ctx, f.run.ID, next.ID, "", 0, 1)
 	if err != nil {
-		t.Fatalf("downstream NodeRun: %v", err)
+		t.Fatalf("downstream RunflowNode: %v", err)
 	}
-	if downstream.Status != NodeRunSuccess {
+	if downstream.Status != RunflowNodeSuccess {
 		t.Fatalf("downstream status = %q, want success", downstream.Status)
 	}
 	if f.wf.runCalls != 1 {

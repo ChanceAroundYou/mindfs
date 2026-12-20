@@ -27,7 +27,7 @@ func recordAcceptance(t *testing.T, f *completionFixture, items ...AcceptanceIte
 
 func TestAcceptanceSelfReportIsOnlyAClaim(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	// 没登记验收项时行为不变：契约对得上就算过（存量路径不受影响）。
 	if report := f.evaluate(t); !report.Passed {
 		t.Fatalf("no acceptance items must not block completion: %+v", report)
@@ -45,7 +45,7 @@ func TestAcceptanceSelfReportIsOnlyAClaim(t *testing.T) {
 
 func TestAcceptanceArtifactRequiresRealWorkspaceFile(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	recordAcceptance(t, f, AcceptanceItemInput{
 		Text: "生成了报告", EvidenceClass: AcceptanceArtifact, EvidenceRef: "report.md",
 	})
@@ -64,7 +64,7 @@ func TestAcceptanceArtifactRequiresRealWorkspaceFile(t *testing.T) {
 
 func TestAcceptanceArtifactRejectsSymlinkEscape(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	must(t, os.WriteFile(outside, []byte("x"), 0o600), "write outside file")
 	must(t, os.Symlink(outside, filepath.Join(f.root.RootPath, "escape.txt")), "symlink escape.txt")
@@ -97,7 +97,7 @@ func TestAcceptanceArtifactRejectsSymlinkEscape(t *testing.T) {
 
 func TestAcceptanceIndependentVerificationWaitsForVerifier(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	recordAcceptance(t, f, AcceptanceItemInput{
 		Text: "go test ./... 通过", EvidenceClass: AcceptanceIndependentVerification,
 		EvidenceRef: "go test ./...",
@@ -241,7 +241,7 @@ func TestRecordAcceptanceAllowedInRuntimeEventTurn(t *testing.T) {
 // 验收项一并改成通过，否则任务虽然 success，证据表还停在 open。
 func TestAcceptanceVerifierPassCommitsAndMarksMet(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	recordAcceptance(t, f, AcceptanceItemInput{Text: "go test ./... 通过", EvidenceClass: AcceptanceIndependentVerification})
 	report := f.evaluate(t)
 	if report.Passed {
@@ -281,7 +281,7 @@ func TestAcceptanceVerifierPassCommitsAndMarksMet(t *testing.T) {
 // 每驳回一次记一轮返工；同一条决策重放不能再记一次（崩溃恢复会重放）。
 func TestAcceptanceBlockBumpsReworkOncePerDecision(t *testing.T) {
 	f := newCompletionFixture(t, acceptanceContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	recordAcceptance(t, f, AcceptanceItemInput{Text: "把 a.go 改好了", EvidenceClass: AcceptanceSelfReport})
 	report := f.evaluate(t)
 	first := RouterDecision{ID: "dec-block-1", TaskID: f.task.ID, TurnID: "turn-1"}

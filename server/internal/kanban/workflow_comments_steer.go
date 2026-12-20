@@ -20,11 +20,11 @@ const (
 // WorkflowCommentSteerInput 足够适配器定位池内会话：节点行上的 agent 决定
 // pool key 前缀，session key 定位会话本身。
 type WorkflowCommentSteerInput struct {
-	RootID     string
-	TaskID     string
-	NodeRunID  string
-	SessionKey string
-	Body       string
+	RootID        string
+	TaskID        string
+	RunflowNodeID string
+	SessionKey    string
+	Body          string
 }
 
 // ActivityCommentSteerer 是 ActivityService 的中途注入端口。nil = 不支持。

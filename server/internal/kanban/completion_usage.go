@@ -72,7 +72,7 @@ func (s *Service) completionUsage(ctx context.Context, task Task, run *Runflow) 
 	// Run 已收尾时右界取它最后一次写入：之后不会有这一轮的行，用 now 只是把
 	// 无关的后续回合算进来。Run 还开着时恰恰相反 —— 投影停在最后一次节点写入上，
 	// 用 UpdatedAt 会把「这一轮刚开始花的钱」整段裁掉。
-	if rows, err := store.ListWorkflowNodeRuns(ctx, run.ID); err == nil && !runflowHasOpenNodes(run, rows) {
+	if rows, err := store.ListRunflowNodes(ctx, run.ID); err == nil && !runflowHasOpenNodes(run, rows) {
 		if !run.UpdatedAt.IsZero() {
 			end = run.UpdatedAt
 		}

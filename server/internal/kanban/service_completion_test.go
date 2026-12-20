@@ -52,7 +52,7 @@ func TestCompleteTaskCommitsOnPass(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	decision := completionDecision(f, "dec-pass")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("三个文件改完，测试跑过")); err != nil {
@@ -103,7 +103,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 			{ID: "dist", Label: "产物存在", Kind: CompletionKindFileExists, Path: "dist/app.js"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	must(t, f.store.UpdateTaskStatus(ctx, f.task.ID, StatusWaitingUser, false), "UpdateTaskStatus")
 
 	decision := completionDecision(f, "dec-block")
@@ -145,7 +145,7 @@ func TestCompleteTaskBlocksWithNumberedGaps(t *testing.T) {
 func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done", "unverified": true}, "")
 
 	decision := completionDecision(f, "dec-unverified-gap")
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, decision, completionAction("做完了")); err != nil {
@@ -176,7 +176,7 @@ func TestCompleteTaskIdempotent(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	decision := completionDecision(f, "dec-twice")
 	for i := 0; i < 2; i++ {
@@ -269,7 +269,7 @@ func TestCompleteTaskDoesNotResettleAcrossDecisions(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("三个文件改完，测试跑过")); err != nil {
 		t.Fatalf("applyCompleteTask first: %v", err)
@@ -315,7 +315,7 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 			},
 		})
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-first"), completionAction("上一轮收的尾")); err != nil {
 			t.Fatalf("applyCompleteTask first: %v", err)
 		}
@@ -346,7 +346,7 @@ func TestCompletionGuardOnlyBlocksTheSameRound(t *testing.T) {
 				{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 			},
 		})
-		f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+		f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 		if err := f.svc.applyCompleteTask(ctx, f.store, f.task, completionDecision(f, "dec-legacy"), completionAction("收过尾")); err != nil {
 			t.Fatalf("applyCompleteTask: %v", err)
 		}

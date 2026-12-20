@@ -8,10 +8,10 @@ import "strings"
 // 卡片既不说这是哪个节点，也不展示上游节点到底产出了什么。节点名与上游
 // 产出摘要都是图的既有事实，没有理由让用户去运行视图里自己拼。
 //
-// payload 只放可读文本：上游按键排序取全部入边，用 nodeRunOutputSummary
+// payload 只放可读文本：上游按键排序取全部入边，用 runflowNodeOutputSummary
 // 提取「给人看的那句」，没有产出的节点（condition/notify 的条件路由）自然
 // 为空并被跳过，绝不放 output 原样 JSON。
-func gateActivityPayload(run *Runflow, node WorkflowNode, nr NodeRun) (string, error) {
+func gateActivityPayload(run *Runflow, node WorkflowNode, nr RunflowNode) (string, error) {
 	name := strings.TrimSpace(node.Name)
 	if name == "" {
 		name = node.ID
@@ -34,7 +34,7 @@ func gateActivityPayload(run *Runflow, node WorkflowNode, nr NodeRun) (string, e
 }
 
 // upstreamOutputSummaries 按边顺序列出入边节点的可读产出。直接用 run 上的
-// 投影（NodeOutputs）而不是回查 NodeRun 行：投影就是执行引擎给下游看的同一份
+// 投影（NodeOutputs）而不是回查 RunflowNode 行：投影就是执行引擎给下游看的同一份
 // 事实，边遍历顺序稳定，重复数据源只会把两边的口径拉开。
 func upstreamOutputSummaries(run *Runflow, nodeID string) []map[string]string {
 	if run == nil {
@@ -53,7 +53,7 @@ func upstreamOutputSummaries(run *Runflow, nodeID string) []map[string]string {
 		if len(output) == 0 {
 			continue
 		}
-		summary := nodeRunOutputSummary(NodeRun{NodeID: edge.From, Output: output})
+		summary := runflowNodeOutputSummary(RunflowNode{NodeID: edge.From, Output: output})
 		if summary == "" {
 			continue
 		}

@@ -24,16 +24,16 @@ func nodeControlBrief(open []SupervisionNodeState) *SituationBrief {
 
 func TestInterruptNodeAcceptsRunningTargetOnly(t *testing.T) {
 	obs := []SupervisionNodeState{
-		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
-		{NodeID: "b", NodeRunID: "nr-b", Status: NodeRunQueued, NodeKind: NodeKindAgent},
+		{NodeID: "a", RunflowNodeID: "nr-a", Status: RunflowNodeRunning, NodeKind: NodeKindAgent},
+		{NodeID: "b", RunflowNodeID: "nr-b", Status: RunflowNodeQueued, NodeKind: NodeKindAgent},
 	}
 	if err := validateRouterActions(nodeControlBrief(obs),
-		[]RouterAction{{Kind: RouterActionInterruptNode, NodeRunID: "nr-a", Seq: 0}},
+		[]RouterAction{{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0}},
 		RouterConfig{}.Normalized()); err != nil {
 		t.Fatalf("interrupt on running node rejected: %v", err)
 	}
 	err := validateRouterActions(nodeControlBrief(obs),
-		[]RouterAction{{Kind: RouterActionInterruptNode, NodeRunID: "nr-b", Seq: 0}},
+		[]RouterAction{{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-b", Seq: 0}},
 		RouterConfig{}.Normalized())
 	if err == nil {
 		t.Fatal("interrupt on a queued node accepted")
@@ -45,23 +45,23 @@ func TestInterruptNodeAcceptsRunningTargetOnly(t *testing.T) {
 
 func TestSendToNodeRequiresBodyAndRunningTarget(t *testing.T) {
 	obs := []SupervisionNodeState{
-		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
-		{NodeID: "gate", NodeRunID: "nr-g", Status: NodeRunRunning, NodeKind: NodeKindHumanGate},
+		{NodeID: "a", RunflowNodeID: "nr-a", Status: RunflowNodeRunning, NodeKind: NodeKindAgent},
+		{NodeID: "gate", RunflowNodeID: "nr-g", Status: RunflowNodeRunning, NodeKind: NodeKindHumanGate},
 	}
 	if err := validateRouterActions(nodeControlBrief(obs),
-		[]RouterAction{{Kind: RouterActionSendToNode, NodeRunID: "nr-a", Body: "先跑测试再提交", Seq: 0}},
+		[]RouterAction{{Kind: RouterActionSendToNode, RunflowNodeID: "nr-a", Body: "先跑测试再提交", Seq: 0}},
 		RouterConfig{}.Normalized()); err != nil {
 		t.Fatalf("send to running node rejected: %v", err)
 	}
 	err := validateRouterActions(nodeControlBrief(obs),
-		[]RouterAction{{Kind: RouterActionSendToNode, NodeRunID: "nr-a", Seq: 0}},
+		[]RouterAction{{Kind: RouterActionSendToNode, RunflowNodeID: "nr-a", Seq: 0}},
 		RouterConfig{}.Normalized())
 	if err == nil || !strings.Contains(err.Error(), "body required") {
 		t.Fatalf("empty body err = %v, want body required", err)
 	}
 	// 关卡节点没有 agent 会话，话送不进去。
 	err = validateRouterActions(nodeControlBrief(obs),
-		[]RouterAction{{Kind: RouterActionSendToNode, NodeRunID: "nr-g", Body: "话", Seq: 0}},
+		[]RouterAction{{Kind: RouterActionSendToNode, RunflowNodeID: "nr-g", Body: "话", Seq: 0}},
 		RouterConfig{}.Normalized())
 	if err == nil || !strings.Contains(err.Error(), "no agent session") {
 		t.Fatalf("human_gate err = %v, want no agent session", err)
@@ -72,13 +72,13 @@ func TestSendToNodeRequiresBodyAndRunningTarget(t *testing.T) {
 // 先停手或说句话」的现场。在这里拒掉等于让工具在唯一需要它的回合里不可用。
 func TestNodeControlAllowedOnRuntimeEventTurnsWithSupervision(t *testing.T) {
 	obs := []SupervisionNodeState{
-		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
+		{NodeID: "a", RunflowNodeID: "nr-a", Status: RunflowNodeRunning, NodeKind: NodeKindAgent},
 	}
 	brief := nodeControlBrief(obs)
 	brief.Trigger = RouterBriefTrigger{Kind: RouterTriggerRunStalled}
 	for _, action := range []RouterAction{
-		{Kind: RouterActionInterruptNode, NodeRunID: "nr-a", Seq: 0},
-		{Kind: RouterActionSendToNode, NodeRunID: "nr-a", Body: "先跑测试再提交", Seq: 1},
+		{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0},
+		{Kind: RouterActionSendToNode, RunflowNodeID: "nr-a", Body: "先跑测试再提交", Seq: 1},
 	} {
 		if err := validateRuntimeEventActions(brief, []RouterAction{action}, RouterConfig{}); err != nil {
 			t.Fatalf("%s rejected on a runtime event turn: %v", action.Kind, err)
@@ -87,7 +87,7 @@ func TestNodeControlAllowedOnRuntimeEventTurnsWithSupervision(t *testing.T) {
 	// 没有观测块的回合仍然拒 —— 可用性绑定在观测上。
 	bare := &SituationBrief{Trigger: RouterBriefTrigger{Kind: RouterTriggerRunStalled}}
 	err := validateRuntimeEventActions(bare, []RouterAction{
-		{Kind: RouterActionInterruptNode, NodeRunID: "nr-a", Seq: 0},
+		{Kind: RouterActionInterruptNode, RunflowNodeID: "nr-a", Seq: 0},
 	}, RouterConfig{})
 	if err == nil || !strings.Contains(err.Error(), "requires a supervision block") {
 		t.Fatalf("err = %v, want requires a supervision block", err)
@@ -122,12 +122,12 @@ func TestNodeControlAllowedWithoutOriginatingUserActivity(t *testing.T) {
 // 收口」的边界由 ActiveExecution 守卫保留（见 TestCompleteTaskRejectedWithOpenNodes）。
 func TestNodeControlMayCombineWithCompleteTask(t *testing.T) {
 	obs := []SupervisionNodeState{
-		{NodeID: "a", NodeRunID: "nr-a", Status: NodeRunRunning, NodeKind: NodeKindAgent},
+		{NodeID: "a", RunflowNodeID: "nr-a", Status: RunflowNodeRunning, NodeKind: NodeKindAgent},
 	}
 	for _, kind := range []RouterActionKind{RouterActionInterruptNode, RouterActionSendToNode} {
 		actions := []RouterAction{
 			{Kind: RouterActionComplete, Summary: "这一轮做完了", Seq: 0},
-			{Kind: kind, NodeRunID: "nr-a", Body: "话", Seq: 1},
+			{Kind: kind, RunflowNodeID: "nr-a", Body: "话", Seq: 1},
 		}
 		if err := validateRouterActions(nodeControlBrief(obs), actions, RouterConfig{}.Normalized()); err != nil {
 			t.Fatalf("%s + complete_task rejected: %v", kind, err)

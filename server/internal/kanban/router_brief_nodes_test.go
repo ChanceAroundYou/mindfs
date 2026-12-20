@@ -20,8 +20,8 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "execute", To: "verify"}},
 	})
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := store.MarkRunflowNodeUnknown(ctx, nr, "上游 502，回合未完成"); err != nil {
+		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
 	}
 	task, err := store.GetTask(ctx, "task-cards")
 	if err != nil {
@@ -35,7 +35,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 		t.Fatalf("node cards = %+v, want two cards", brief.LatestRun)
 	}
 	failed, pending := brief.LatestRun.Nodes[0], brief.LatestRun.Nodes[1]
-	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != NodeRunUnknown || failed.Attempt != 1 {
+	if failed.NodeID != "execute" || failed.Kind != NodeKindAgent || failed.Status != RunflowNodeUnknown || failed.Attempt != 1 {
 		t.Fatalf("failed card = %+v", failed)
 	}
 	if !strings.Contains(failed.Summary, "502") {
@@ -44,7 +44,7 @@ func TestBriefRunCarriesNodeCards(t *testing.T) {
 	if !hasBriefNodeAction(failed, "resume_node") || !hasBriefNodeAction(failed, "set_node_model") {
 		t.Fatalf("failed card actions = %v, want resume_node + set_node_model", failed.Actions)
 	}
-	if pending.NodeID != "verify" || pending.Status != NodeRunPending || pending.Attempt != 0 {
+	if pending.NodeID != "verify" || pending.Status != RunflowNodePending || pending.Attempt != 0 {
 		t.Fatalf("pending card = %+v", pending)
 	}
 	if !hasBriefNodeAction(pending, "skip_node") || !hasBriefNodeAction(pending, "set_node_model") {
@@ -71,7 +71,7 @@ func TestBriefNodeCardRunningOffersStopAndSpeak(t *testing.T) {
 		t.Fatalf("buildSituationBrief: %v", err)
 	}
 	card := brief.LatestRun.Nodes[0]
-	if card.Status != NodeRunRunning {
+	if card.Status != RunflowNodeRunning {
 		t.Fatalf("card status = %q, want running (projection may lag the row)", card.Status)
 	}
 	// 在跑的 Agent 节点有三档处置：收掉（cancel）、只停这一回合（interrupt）、
@@ -133,7 +133,7 @@ func TestCapSituationBriefTrimsNodeCards(t *testing.T) {
 		cards = append(cards, RouterBriefNode{
 			NodeID:  "n" + string(rune('a'+i)),
 			Kind:    NodeKindAgent,
-			Status:  NodeRunFail,
+			Status:  RunflowNodeFail,
 			Attempt: 1,
 			Summary: strings.Repeat("x", routerBriefNodeExcerpt),
 		})

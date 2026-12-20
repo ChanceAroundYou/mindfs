@@ -11,17 +11,17 @@ func TestRecordRouterStepSkipsClosedNodeSession(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{
-		"agent-1": NodeRunSuccess,
-		"agent-2": NodeRunRunning,
+		"agent-1": RunflowNodeSuccess,
+		"agent-2": RunflowNodeRunning,
 	})
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	f.addNodeRun(t, NodeRun{
+	f.addRunflowNode(t, RunflowNode{
 		ID: "nr-old-agent-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, SessionKey: "session-closed",
+		Status: RunflowNodeSuccess, SessionKey: "session-closed",
 	})
-	f.addNodeRun(t, NodeRun{
+	f.addRunflowNode(t, RunflowNode{
 		ID: "nr-live-agent-2", RunID: run.ID, NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunRunning, SessionKey: "session-live",
+		Status: RunflowNodeRunning, SessionKey: "session-live",
 	})
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-live"); err != nil {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
@@ -39,9 +39,9 @@ func TestRecordRouterStepSkipsClosedRunSharedSession(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	run := f.addRun(t, "task-1", "run-closed", "user", map[string]string{
-		"agent-1": NodeRunSuccess,
-		"gate-1":  NodeRunSkipped,
-		"agent-2": NodeRunSuccess,
+		"agent-1": RunflowNodeSuccess,
+		"gate-1":  RunflowNodeSkipped,
+		"agent-2": RunflowNodeSuccess,
 	})
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-closed-run"); err != nil {
@@ -99,7 +99,7 @@ func TestScanRouterEventSourcesSkipsArchivedTask(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-archived", "user", map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-archived", "user", map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-archived", "decision-archived")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	if _, err := f.store.SetTaskArchived(ctx, "task-1", true); err != nil {

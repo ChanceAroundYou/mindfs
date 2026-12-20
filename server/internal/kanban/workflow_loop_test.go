@@ -39,27 +39,27 @@ func newLoopFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition
 	return store, svc, run
 }
 
-func loopNodeRuns(t *testing.T, store *TaskStore, runID string) []NodeRun {
+func loopRunflowNodes(t *testing.T, store *TaskStore, runID string) []RunflowNode {
 	t.Helper()
-	runs, err := store.ListWorkflowNodeRuns(context.Background(), runID)
+	runs, err := store.ListRunflowNodes(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	return runs
 }
 
-func findLoopNodeRun(runs []NodeRun, nodeID string, iteration int) (NodeRun, bool) {
+func findLoopRunflowNode(runs []RunflowNode, nodeID string, iteration int) (RunflowNode, bool) {
 	for _, nr := range runs {
 		if nr.NodeID == nodeID && nr.LoopPath == "loop1" && nr.Iteration == iteration && nr.Attempt == 1 {
 			return nr, true
 		}
 	}
-	return NodeRun{}, false
+	return RunflowNode{}, false
 }
 
 // Task 6 Step 1: a completed iteration increments exactly once and the next
-// iteration's inner NodeRuns carry the loop path and the new iteration number.
-func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
+// iteration's inner RunflowNodes carry the loop path and the new iteration number.
+func TestWorkflowLoopIterationAdvancesOnceWithScopedRunflowNodes(t *testing.T) {
 	ctx := context.Background()
 	inner := WorkflowDefinition{
 		Nodes: []WorkflowNode{
@@ -82,13 +82,13 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
 	if runner.runCalls != 2 {
 		t.Fatalf("inner agent ran %d times, want 2 (one per iteration)", runner.runCalls)
 	}
-	runs := loopNodeRuns(t, store, run.ID)
-	if len(loopOnlyNodeRuns(runs)) != 2 {
-		t.Fatalf("two inner nodes created %d rows", len(loopOnlyNodeRuns(runs)))
+	runs := loopRunflowNodes(t, store, run.ID)
+	if len(loopOnlyRunflowNodes(runs)) != 2 {
+		t.Fatalf("two inner nodes created %d rows", len(loopOnlyRunflowNodes(runs)))
 	}
 	for _, id := range []string{"write", "tick"} {
-		n, ok := findLoopNodeRun(runs, id, 2)
-		if !ok || n.ExecutionGen != 1 || n.ID != workflowNodeRunID(run.ID, id, "loop1", 1, 1) {
+		n, ok := findLoopRunflowNode(runs, id, 2)
+		if !ok || n.ExecutionGen != 1 || n.ID != runflowNodeID(run.ID, id, "loop1", 1, 1) {
 			t.Fatalf("lost %s identity", id)
 		}
 	}
@@ -101,7 +101,7 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
 	if ls == nil || ls.Iteration != 2 || ls.MaxIterations != 3 {
 		t.Fatalf("loop state = %#v, want iteration 2 of max 3", ls)
 	}
-	if reloaded.NodeStates["loop1"] != NodeRunSuccess || reloaded.NodeStates["after"] != NodeRunSuccess {
+	if reloaded.NodeStates["loop1"] != RunflowNodeSuccess || reloaded.NodeStates["after"] != RunflowNodeSuccess {
 		t.Fatalf("outer states = %v, want loop1+after success", reloaded.NodeStates)
 	}
 	if got := reloaded.NodeOutputs["loop1"]; got == nil {
@@ -130,21 +130,21 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 
 	// Persisted state at the crash point: iteration 1's inner node already
 	// finished, LoopState still says iteration 1, nothing scheduled for 2.
-	first := NodeRun{ID: workflowNodeRunID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, first)
+	first := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	claimed, won, err := store.ClaimRunflowNode(ctx, first)
 	if err != nil || !won {
 		t.Fatalf("claim iteration 1: won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, claimed, NodeRunSuccess, map[string]any{"done": false},
+	if err := store.FinishRunflowNode(ctx, claimed, RunflowNodeSuccess, map[string]any{"done": false},
 		time.Now().UTC(), WorkflowEventNodeSucceeded, nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
 	run.LoopState = map[string]*LoopState{"loop1": {Iteration: 1, MaxIterations: 3}}
-	run.NodeStates["loop1"] = NodeRunRunning
+	run.NodeStates["loop1"] = RunflowNodeRunning
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
@@ -157,8 +157,8 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 	if runner.runCalls != 1 {
 		t.Fatalf("restart ran the agent %d times, want 1 (iteration 2 only)", runner.runCalls)
 	}
-	runs := loopNodeRuns(t, store, run.ID)
-	if n, ok := findLoopNodeRun(runs, "write", 2); !ok || n.ID != first.ID || n.ExecutionGen != 1 {
+	runs := loopRunflowNodes(t, store, run.ID)
+	if n, ok := findLoopRunflowNode(runs, "write", 2); !ok || n.ID != first.ID || n.ExecutionGen != 1 {
 		t.Fatal("restart lost original node")
 	}
 	checkLoopHistory(t, store, run.ID, "done", false)
@@ -176,15 +176,15 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 	if runner.runCalls != 1 {
 		t.Fatalf("second advance dispatched %d times, want still 1", runner.runCalls)
 	}
-	if runs := loopOnlyNodeRuns(loopNodeRuns(t, store, run.ID)); len(runs) != 1 {
+	if runs := loopOnlyRunflowNodes(loopRunflowNodes(t, store, run.ID)); len(runs) != 1 {
 		t.Fatalf("loop node runs after second advance = %d, want 1", len(runs))
 	}
 }
 
-// loopOnlyNodeRuns isolates per-iteration rows; the outer "after" node also
-// persists a NodeRun once the loop exits and is not part of this count.
-func loopOnlyNodeRuns(runs []NodeRun) []NodeRun {
-	var out []NodeRun
+// loopOnlyRunflowNodes isolates per-iteration rows; the outer "after" node also
+// persists a RunflowNode once the loop exits and is not part of this count.
+func loopOnlyRunflowNodes(runs []RunflowNode) []RunflowNode {
+	var out []RunflowNode
 	for _, nr := range runs {
 		if nr.LoopPath == "loop1" {
 			out = append(out, nr)
@@ -222,7 +222,7 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	if got := reloaded.LoopState["loop1"]; got == nil || got.Iteration != 2 || got.MaxIterations != 2 {
 		t.Fatalf("loop state = %#v, want iteration 2 of max 2 (no overflow)", got)
 	}
-	if reloaded.NodeStates["loop1"] != NodeRunWaitingUser {
+	if reloaded.NodeStates["loop1"] != RunflowNodeWaitingUser {
 		t.Fatalf("loop state = %q, want waiting_user", reloaded.NodeStates["loop1"])
 	}
 	if _, ran := reloaded.NodeStates["after"]; ran {
@@ -236,7 +236,7 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 		t.Fatalf("loop output = %#v, want iterations=2", loopOut)
 	}
 	checkLoopHistory(t, store, run.ID, "version", float64(1))
-	if n, ok := findLoopNodeRun(loopNodeRuns(t, store, run.ID), "write", 2); !ok || n.Output["version"] != float64(2) {
+	if n, ok := findLoopRunflowNode(loopRunflowNodes(t, store, run.ID), "write", 2); !ok || n.Output["version"] != float64(2) {
 		t.Fatal("missing second output")
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
@@ -255,7 +255,7 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	}
 }
 
-// Task 6 wiring: comment binding classifies running NodeRuns by kind through
+// Task 6 wiring: comment binding classifies running RunflowNodes by kind through
 // loop inner graphs. An inner agent is a real active agent (D3 target), while a
 // running inner notify must not be offered as one.
 func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
@@ -269,28 +269,28 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 	}
 	store, _, run := newLoopFixture(t, "wf-loop-comment-task", "wf-loop-comment-run",
 		loopTestGraph("loop1", inner, "write.output.done == true", 2))
-	agent := NodeRun{ID: workflowNodeRunID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, agent)
+	agent := RunflowNode{ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID,
+		NodeID: "write", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	claimed, won, err := store.ClaimRunflowNode(ctx, agent)
 	if err != nil || !won {
 		t.Fatalf("claim inner agent: won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	notify := NodeRun{ID: workflowNodeRunID(run.ID, "tick", "loop1", 1, 1), RunID: run.ID,
-		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	claimedNotify, won, err := store.ClaimWorkflowNodeRun(ctx, notify)
+	notify := RunflowNode{ID: runflowNodeID(run.ID, "tick", "loop1", 1, 1), RunID: run.ID,
+		NodeID: "tick", LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	claimedNotify, won, err := store.ClaimRunflowNode(ctx, notify)
 	if err != nil || !won {
 		t.Fatalf("claim inner notify: won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimedNotify, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimedNotify, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
 
-	active, err := store.ActiveWorkflowAgentNodeRuns(ctx, run.ID)
+	active, err := store.ActiveWorkflowAgentRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ActiveWorkflowAgentNodeRuns: %v", err)
+		t.Fatalf("ActiveWorkflowAgentRunflowNodes: %v", err)
 	}
 	if len(active) != 1 || active[0].NodeID != "write" || active[0].LoopPath != "loop1" {
 		t.Fatalf("active = %#v, want exactly the inner agent write@loop1", active)
@@ -329,7 +329,7 @@ func TestRunflowGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	run.NodeStates["a"] = NodeRunQueued
+	run.NodeStates["a"] = RunflowNodeQueued
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
@@ -387,7 +387,7 @@ func checkLoopHistory(t *testing.T, store *TaskStore, runID, field string, want 
 	for _, ev := range events {
 		if ev.NodeID == "write" && ev.Type == WorkflowEventNodeRequeued && ev.Payload["previous_iteration"] == float64(1) {
 			out, _ := ev.Payload["previous_output"].(map[string]any)
-			if out[field] != want || ev.Payload["previous_status"] != NodeRunSuccess {
+			if out[field] != want || ev.Payload["previous_status"] != RunflowNodeSuccess {
 				t.Fatalf("lost first output: %v", out)
 			}
 			count++
@@ -416,7 +416,7 @@ func TestWorkflowLoopExitErrorIsDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	reason, _ := saved.NodeOutputs["loop1"]["reason"].(string)
-	if saved.NodeStates["loop1"] != NodeRunFail || task.Status != StatusPending || reason == "" || runner.runCalls != 1 {
+	if saved.NodeStates["loop1"] != RunflowNodeFail || task.Status != StatusPending || reason == "" || runner.runCalls != 1 {
 		t.Fatalf("loop=%s task=%s reason=%q calls=%d", saved.NodeStates["loop1"], task.Status, reason, runner.runCalls)
 	}
 }

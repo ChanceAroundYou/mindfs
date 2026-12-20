@@ -37,9 +37,9 @@ func TestLatestWorkflowWorkerSessionIgnoresNodesWithoutSession(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "wf-nosess-task", "wf-nosess-run", workflowCommentTestGraph)
 	// queued 节点没有会话：不能作为续聊目标。
-	nr := NodeRun{ID: workflowNodeRunID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunQueued}
-	if _, _, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil {
-		t.Fatalf("ClaimWorkflowNodeRun: %v", err)
+	nr := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeQueued}
+	if _, _, err := store.ClaimRunflowNode(ctx, nr); err != nil {
+		t.Fatalf("ClaimRunflowNode: %v", err)
 	}
 	if _, ok, err := store.LatestWorkflowWorkerSession(ctx, run.TaskID); err != nil || ok {
 		t.Fatalf("ok=%v err=%v, want no worker session", ok, err)
@@ -50,8 +50,8 @@ func TestLatestWorkflowWorkerSessionDoesNotResurrectUnboundHistory(t *testing.T)
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "unbound-task", "unbound-run", workflowCommentTestGraph)
 	old := startWorkflowAgentNode(t, store, run.ID, "build", "obsolete")
-	next := NodeRun{ID: workflowNodeRunID(run.ID, "build", "", 0, 2), RunID: run.ID, NodeID: "build", Attempt: 2, PrevAttemptID: old.ID, Status: NodeRunQueued}
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, next); !ok || err != nil {
+	next := RunflowNode{ID: runflowNodeID(run.ID, "build", "", 0, 2), RunID: run.ID, NodeID: "build", Attempt: 2, PrevAttemptID: old.ID, Status: RunflowNodeQueued}
+	if _, ok, err := store.ClaimRunflowNode(ctx, next); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	if n, ok, err := store.LatestWorkflowWorkerSession(ctx, run.TaskID); ok || err != nil {

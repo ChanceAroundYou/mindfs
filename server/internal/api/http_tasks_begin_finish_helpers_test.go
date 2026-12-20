@@ -68,7 +68,7 @@ func (f *apiFinishNode) callCount() int {
 
 // newBeginFinishHandler 建一套真 git 仓库 + 真 kanban service：主 checkout、
 // 一个已建好的 linked worktree、一张带已有执行会话的 waiting_user 对话任务。
-// 收尾直接复用任务原会话，不再新建收尾 Runflow/NodeRun。
+// 收尾直接复用任务原会话，不再新建收尾 Runflow/RunflowNode。
 func newBeginFinishHandler(t *testing.T, edit string) (http.Handler, *kanban.Service, fs.RootInfo, string) {
 	t.Helper()
 	return newBeginFinishHandlerWithSession(t, edit, true)

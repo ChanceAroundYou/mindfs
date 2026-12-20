@@ -12,13 +12,13 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// ── H1：shortID 必须对完整 NodeRun id 取哈希 ────────────────────────────────
+// ── H1：shortID 必须对完整 RunflowNode id 取哈希 ────────────────────────────────
 //
-// NodeRun id 形如 run-<hex>:<node>:<loop>:<iteration>:<attempt>。截前 8 位会让
+// RunflowNode id 形如 run-<hex>:<node>:<loop>:<iteration>:<attempt>。截前 8 位会让
 // 同一次 Run 的所有节点得到同一个短 id，撞进同一棵 worktree/分支。
-func TestShortIDDistinguishesNodeRunsOfTheSameRun(t *testing.T) {
-	build := shortID(workflowNodeRunID("run-abcdef12", "build", "", 0, 1))
-	review := shortID(workflowNodeRunID("run-abcdef12", "review", "", 0, 1))
+func TestShortIDDistinguishesRunflowNodesOfTheSameRun(t *testing.T) {
+	build := shortID(runflowNodeID("run-abcdef12", "build", "", 0, 1))
+	review := shortID(runflowNodeID("run-abcdef12", "review", "", 0, 1))
 	if build == "" || review == "" {
 		t.Fatalf("shortID returned empty (%q, %q)", build, review)
 	}
@@ -43,14 +43,14 @@ func TestRunWorkflowNodeAttemptDeliversCommentWithoutGateDeadlock(t *testing.T) 
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-prod-deliver-task", "wf-prod-deliver-run", graph)
 	node := graph.Nodes[0]
 	runner := &scriptedWorkflowNodeRunner{onRun: func(WorkflowNodeExecution) error {
-		// 留言在执行器眼里必须绑定到「提交时仍 active」的 NodeRun。
+		// 留言在执行器眼里必须绑定到「提交时仍 active」的 RunflowNode。
 		_, req, err := store.PostComment(ctx, PostCommentInput{
 			TaskID: run.TaskID, CommentID: "c1", Author: "user", Role: RoleUser, Body: "继续",
 		})
 		if err != nil {
 			return err
 		}
-		if req.NodeRunID == "" {
+		if req.RunflowNodeID == "" {
 			return errors.New("comment did not bind to the active node run")
 		}
 		return nil
@@ -61,7 +61,7 @@ func TestRunWorkflowNodeAttemptDeliversCommentWithoutGateDeadlock(t *testing.T) 
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, workflowAttemptNodeRun(run, node))
+		_, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, workflowAttemptRunflowNode(run, node))
 		done <- err
 	}()
 	select {
@@ -84,14 +84,14 @@ func TestRunWorkflowNodeAttemptDeliversCommentWithoutGateDeadlock(t *testing.T) 
 // ── H2：取消与 merge 收尾共用锁，取消先赢时绝不补 merge ──────────────────────
 //
 // 生产路径：finalize 在锁外等主 checkout gate，操作员的取消走
-// cancelOpenWorkflowNodeRuns。旧实现把收尾锁一路握到 merge，取消会被一个
+// cancelOpenRunflowNodes。旧实现把收尾锁一路握到 merge，取消会被一个
 // 无关的写者（这里就是测试持有的 gate）无限期阻塞 —— 本测试同时钉住
 // 「取消能及时返回」和「取消赢后不 merge」。
 func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 	ctx := context.Background()
 	mainDir := newGitRoot(t)
 	f := newGitWorkflowFixture(t, mainDir, "cancel-race-task", "cancel-race-run", "main")
-	nr := f.beginNodeRun(t, "nr-cancel-race")
+	nr := f.beginRunflowNode(t, "nr-cancel-race")
 	if err := f.store.BindWorkflowNodeSession(ctx, nr, "sess-cancel-race"); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
@@ -101,9 +101,9 @@ func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 	}
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
 	lease.Release()
-	nr, err = f.store.WorkflowNodeRunByID(ctx, nr.ID)
+	nr, err = f.store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 
 	// 另一个写者占着主 checkout：finalize 必须在这里等，且不能因此握着收尾锁。
@@ -111,7 +111,7 @@ func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hold main checkout gate: %v", err)
 	}
-	done := make(chan NodeRun, 1)
+	done := make(chan RunflowNode, 1)
 	go func() {
 		got, _ := f.svc.finalizeWorkflowNodeWithWorktree(ctx, f.store, f.run, f.node, nr,
 			map[string]any{"summary": "done"}, "test")
@@ -139,11 +139,11 @@ func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 	}
 
 	cancelDone := make(chan error, 1)
-	go func() { cancelDone <- f.svc.cancelOpenWorkflowNodeRuns(ctx, f.root.ID, f.store, f.run.ID, "operator") }()
+	go func() { cancelDone <- f.svc.cancelOpenRunflowNodes(ctx, f.root.ID, f.store, f.run.ID, "operator") }()
 	select {
 	case cerr := <-cancelDone:
 		if cerr != nil {
-			t.Fatalf("cancelOpenWorkflowNodeRuns: %v", cerr)
+			t.Fatalf("cancelOpenRunflowNodes: %v", cerr)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("operator cancel blocked on the finish lock while finalize waited for the main gate")
@@ -152,7 +152,7 @@ func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 
 	select {
 	case got := <-done:
-		if got.Status != NodeRunCancelled {
+		if got.Status != RunflowNodeCancelled {
 			t.Fatalf("finalize status = %q, want cancelled", got.Status)
 		}
 	case <-time.After(10 * time.Second):
@@ -164,7 +164,7 @@ func TestWorkflowNodeCancelWinsAgainstMergeFinalize(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(mainDir, "feature.txt")); !os.IsNotExist(statErr) {
 		t.Fatalf("feature was merged after cancel, stat err = %v", statErr)
 	}
-	entry, err := f.store.FindWorktreeEntryByNodeRun(ctx, "cancel-race-task", nr.ID)
+	entry, err := f.store.FindWorktreeEntryByRunflowNode(ctx, "cancel-race-task", nr.ID)
 	if err != nil || entry.State != WorktreeStateActive {
 		t.Fatalf("entry after cancelled finalize = %#v err=%v, want active retained", entry, err)
 	}
@@ -187,7 +187,7 @@ func TestAutoMergeWorktreeWaitsForMainCheckoutGate(t *testing.T) {
 	done := make(chan result, 1)
 	go func() {
 		res, err := svc.AutoMergeWorktree(ctx, AutoMergeWorktreeInput{
-			RootID: root.ID, TaskID: taskID, NodeRunID: "nr-a", IntegrationBranch: "main",
+			RootID: root.ID, TaskID: taskID, RunflowNodeID: "nr-a", IntegrationBranch: "main",
 		})
 		done <- result{merged: res.Entry.State == WorktreeStateMerged || res.Entry.State == WorktreeStateClosed, err: err}
 	}()
@@ -212,18 +212,18 @@ func TestAutoMergeWorktreeWaitsForMainCheckoutGate(t *testing.T) {
 
 // ── H4：留言投递使用真实的投递工作区，并共用 writer gate ─────────────────────
 
-func bindCommentWorktree(t *testing.T, store *TaskStore, taskID string, nr NodeRun, path, branch string) NodeRun {
+func bindCommentWorktree(t *testing.T, store *TaskStore, taskID string, nr RunflowNode, path, branch string) RunflowNode {
 	t.Helper()
 	entry := WorktreeEntry{
 		TaskID: taskID, WorktreeID: "wt-" + nr.NodeID, Branch: branch, Path: path,
-		NodeRunID: nr.ID, State: WorktreeStateActive,
+		RunflowNodeID: nr.ID, State: WorktreeStateActive,
 	}
 	if err := store.BindWorkflowNodeWorktree(context.Background(), nr, entry); err != nil {
 		t.Fatalf("BindWorkflowNodeWorktree: %v", err)
 	}
-	fresh, err := store.WorkflowNodeRunByID(context.Background(), nr.ID)
+	fresh, err := store.RunflowNodeByID(context.Background(), nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 	return fresh
 }
@@ -241,17 +241,17 @@ func setTaskWorktreePath(t *testing.T, store *TaskStore, taskID, path string) {
 	}
 }
 
-// finishCommentNode 直接落 NodeRun 终态并触发 reconcile；避免走独立树的
+// finishCommentNode 直接落 RunflowNode 终态并触发 reconcile；避免走独立树的
 // merge 收尾（这里测的是留言投递路径，不是合并）。
-func finishCommentNode(t *testing.T, svc *Service, store *TaskStore, run *Runflow, nr NodeRun) {
+func finishCommentNode(t *testing.T, svc *Service, store *TaskStore, run *Runflow, nr RunflowNode) {
 	t.Helper()
 	ctx := context.Background()
-	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, map[string]any{"summary": "ok"},
+	if err := store.FinishRunflowNode(ctx, nr, RunflowNodeSuccess, map[string]any{"summary": "ok"},
 		time.Now().UTC(), WorkflowEventNodeSucceeded, nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nr, NodeRunSuccess); err != nil {
-		t.Fatalf("reconcileWorkflowCommentsAfterNodeRun: %v", err)
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, nr, RunflowNodeSuccess); err != nil {
+		t.Fatalf("reconcileWorkflowCommentsAfterRunflowNode: %v", err)
 	}
 }
 
@@ -389,16 +389,16 @@ func TestWorkflowRecoveryResumesLoopInnerAgentDone(t *testing.T) {
 	}}}
 	graph := loopTestGraph("loop1", inner, "true", 1)
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-loop-recover-task", "wf-loop-recover-run", graph)
-	nr := NodeRun{
-		ID: workflowNodeRunID(run.ID, "write", "loop1", 1, 1), RunID: run.ID, NodeID: "write",
-		LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: NodeRunQueued,
+	nr := RunflowNode{
+		ID: runflowNodeID(run.ID, "write", "loop1", 1, 1), RunID: run.ID, NodeID: "write",
+		LoopPath: "loop1", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued,
 	}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun won=%v err=%v", won, err)
+		t.Fatalf("ClaimRunflowNode won=%v err=%v", won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
 	resumed, err := svc.resumeWorkflowNodeMergeAfterRestart(ctx, store, run.ID, claimed, map[string]any{"summary": "done"})
 	if err != nil {
@@ -407,11 +407,11 @@ func TestWorkflowRecoveryResumesLoopInnerAgentDone(t *testing.T) {
 	if !resumed {
 		t.Fatal("loop inner node was not resumed")
 	}
-	got, err := store.WorkflowNodeRunByID(ctx, claimed.ID)
+	got, err := store.RunflowNodeByID(ctx, claimed.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if got.Status != NodeRunSuccess || got.Output["resumed_after_restart"] != true {
+	if got.Status != RunflowNodeSuccess || got.Output["resumed_after_restart"] != true {
 		t.Fatalf("loop inner node after resume = %#v, want success+resumed", got)
 	}
 }
@@ -433,7 +433,7 @@ func TestNormalizeWorkspaceKeyUsesPathOnlyWhenPresent(t *testing.T) {
 func TestPrepareWorkflowNodeWorktreeFailsWhenTaskWorktreeDeleted(t *testing.T) {
 	ctx := context.Background()
 	f := newWorkflowWorktreeFixture(t, "wt-gone-task", "wt-gone-run", false, "")
-	nr := f.beginNodeRun(t, "nr-wt-gone")
+	nr := f.beginRunflowNode(t, "nr-wt-gone")
 	gone := filepath.Join(t.TempDir(), "removed")
 	setTaskWorktreePath(t, f.store, "wt-gone-task", gone)
 	_, err := f.svc.PrepareWorkflowNodeWorktree(ctx, f.store, f.run, f.node, nr)

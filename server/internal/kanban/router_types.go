@@ -268,7 +268,7 @@ const (
 	// 回合直接报错 —— Router 因此只能转述、不能说话。这一条补的就是「说话」。
 	RouterActionSendToNode RouterActionKind = "send_to_node"
 	// set_node_model / skip_node 是 W2 的节点级管理动作：目标是节点 ID（不是
-	// NodeRun 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
+	// RunflowNode 行），因为改档与跳过都发生在「下一 attempt」而不是某一行上。
 	RouterActionSetNodeModel RouterActionKind = "set_node_model"
 	RouterActionSkipNode     RouterActionKind = "skip_node"
 	// set_node_session（G-ZM P1.3）：把同 task 的活会话绑到未成功收尾节点的
@@ -304,7 +304,7 @@ const (
 	// 只是结论没记下来的节点，正确动作是定成 success 让下游继续。
 	RouterActionSetNodeStatus RouterActionKind = "set_node_status"
 	// RouterActionReconcileNodeState 只校正 Run 投影：把 node_states_json 对齐到
-	// NodeRun 行事实。它不改执行 —— 不碰行、不唤醒 driver、不改任务状态；要改变
+	// RunflowNode 行事实。它不改执行 —— 不碰行、不唤醒 driver、不改任务状态；要改变
 	// 执行仍然走 cancel / retry / restore / set_node_status。
 	RouterActionReconcileNodeState RouterActionKind = "reconcile_node_state"
 	// W1 T3：登记这一轮的验收项。它不是收尾动作，只是把「做完的样子」写下来，
@@ -342,10 +342,10 @@ type RouterAction struct {
 	AnsweredCardID string            `json:"answered_card_id,omitempty"`
 	Options        []string          `json:"options,omitempty"`
 	RunID          string            `json:"run_id,omitempty"`
-	// NodeRunID 是 answer_ask / retry_node / retry_direct 的目标：工具在
+	// RunflowNodeID 是 answer_ask / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
-	NodeRunID string `json:"node_run_id,omitempty"`
+	RunflowNodeID string `json:"node_run_id,omitempty"`
 	// NodeID 是 set_node_model / skip_node / deliver 的目标节点（图里的节点 ID）。
 	NodeID string `json:"node_id,omitempty"`
 	// CommentID 只对 withdraw_comment 有意义：要撤回的那条排队留言

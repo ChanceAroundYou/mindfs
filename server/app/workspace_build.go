@@ -19,14 +19,14 @@ import (
 )
 
 // workflowNodeCanceller binds the root whose session manager must receive the
-// cancel. NodeRun itself carries no root id, while CancelSessionTurn needs one.
+// cancel. RunflowNode itself carries no root id, while CancelSessionTurn needs one.
 type workflowNodeCanceller struct {
 	rootID string
 	svc    *api.AppContext
 }
 
-func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, nodeRun kanban.NodeRun) error {
-	return c.svc.CancelWorkflowNode(ctx, c.rootID, nodeRun)
+func (c workflowNodeCanceller) CancelWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+	return c.svc.CancelWorkflowNode(ctx, c.rootID, runflowNode)
 }
 
 // workflowNodeTerminator 关掉节点专开的会话。与 canceller 的分工：canceller 打断
@@ -38,8 +38,8 @@ type workflowNodeTerminator struct {
 
 var _ kanban.WorkflowNodeTerminator = workflowNodeTerminator{}
 
-func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, nodeRun kanban.NodeRun) error {
-	key := strings.TrimSpace(nodeRun.SessionKey)
+func (t workflowNodeTerminator) TerminateWorkflowNode(ctx context.Context, runflowNode kanban.RunflowNode) error {
+	key := strings.TrimSpace(runflowNode.SessionKey)
 	if key == "" {
 		return nil
 	}

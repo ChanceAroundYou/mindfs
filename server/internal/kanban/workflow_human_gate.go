@@ -22,66 +22,66 @@ const workflowGateSyncWait = 5 * time.Second
 // idempotent; the opposite decision is rejected by the store. Rejection ends the
 // run as cancelled and blocks every undelivered comment instead of forwarding it
 // to a later node.
-func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (NodeRun, error) {
+func (s *Service) ResolveWorkflowHumanGate(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note string) (RunflowNode, error) {
 	return s.ResolveWorkflowHumanGateAs(ctx, rootID, taskID, nodeID, decision, commentID, note, "")
 }
 
 // ResolveWorkflowHumanGateAs 是 ResolveWorkflowHumanGate 的审计加宽版：
 // actor 非空时落进节点 output 的 decided_by（外部 CLI 传 cli:<user>）。
 // 它不改变状态语义，只是把「谁批的」留成证据。
-func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note, actor string) (NodeRun, error) {
+func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID, nodeID, decision, commentID, note, actor string) (RunflowNode, error) {
 	if s == nil {
-		return NodeRun{}, errors.New("kanban service not configured")
+		return RunflowNode{}, errors.New("kanban service not configured")
 	}
 	store, err := s.taskStore(rootID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
 	taskID = strings.TrimSpace(taskID)
 	nodeID = strings.TrimSpace(nodeID)
 	run, err := store.RunflowForTask(ctx, taskID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
 	node, ok := run.Graph.node(nodeID)
 	if !ok {
-		return NodeRun{}, fmt.Errorf("workflow node %q not found in run %s", nodeID, run.ID)
+		return RunflowNode{}, fmt.Errorf("workflow node %q not found in run %s", nodeID, run.ID)
 	}
 	if node.Kind != NodeKindHumanGate {
-		return NodeRun{}, fmt.Errorf("workflow node %q is %s, not human_gate", nodeID, node.Kind)
+		return RunflowNode{}, fmt.Errorf("workflow node %q is %s, not human_gate", nodeID, node.Kind)
 	}
-	nodeRun, err := store.WorkflowNodeRunByKey(ctx, run.ID, nodeID, "", 0, 1)
+	runflowNode, err := store.RunflowNodeByKey(ctx, run.ID, nodeID, "", 0, 1)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
-	if nodeRun.Status != NodeRunWaitingUser {
+	if runflowNode.Status != RunflowNodeWaitingUser {
 		// Let the store produce the precise idempotent/decided error.
-		return s.decideExistingHumanGate(ctx, store, run, nodeRun, decision, commentID)
+		return s.decideExistingHumanGate(ctx, store, run, runflowNode, decision, commentID)
 	}
 	// An undecided gate on an already-finished task must not resurrect the run.
 	// A decision that was recorded before completion still follows the
 	// idempotent path above, so history remains readable.
 	task, err := store.GetTask(ctx, taskID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
 	if isTerminalStatus(task.Status) {
-		return NodeRun{}, fmt.Errorf("%w: task is terminal (%s)", ErrWorkflowNodeRunNotActionable, task.Status)
+		return RunflowNode{}, fmt.Errorf("%w: task is terminal (%s)", ErrRunflowNodeNotActionable, task.Status)
 	}
-	updated, changed, err := store.DecideWorkflowHumanGate(ctx, run, nodeRun, decision, commentID, actor)
+	updated, changed, err := store.DecideWorkflowHumanGate(ctx, run, runflowNode, decision, commentID, actor)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
 	if !changed {
 		return updated, nil
 	}
-	if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+nodeRun.ID+":human_waiting"); gateErr == nil {
+	if gate, gateErr := NewActivityStore(store.db).Get(ctx, "wf:"+runflowNode.ID+":human_waiting"); gateErr == nil {
 		s.broadcastWorkflowActivity(ctx, store, gate, false, map[string]any{
 			"status":       gate.Status,
 			"payload_json": gate.PayloadJSON,
 		})
 	}
-	if updated.Status == NodeRunCancelled {
+	if updated.Status == RunflowNodeCancelled {
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusCancelled, true); err != nil {
 			return updated, err
 		}
@@ -115,7 +115,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	if err := s.WakeRunflow(ctx, rootID, run.TaskID, "human_gate_approved"); err != nil {
 		return updated, err
 	}
-	// approve 的调用方拿到的 NodeRun 必须已经反映下游推进结果（HTTP/WS 响应
+	// approve 的调用方拿到的 RunflowNode 必须已经反映下游推进结果（HTTP/WS 响应
 	// 与旧同步语义一致）。实际推进仍由 per-task driver 单飞执行。
 	//
 	// 但等待必须有界：审批本身已落库并唤醒 driver，下游若是一个几分钟的 Agent
@@ -132,18 +132,18 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 
 // decideExistingHumanGate keeps duplicate-call semantics in one place: a repeat
 // of the already-recorded decision is a no-op, anything else is an error.
-func (s *Service) decideExistingHumanGate(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun, decision, commentID string) (NodeRun, error) {
-	desired := NodeRunSuccess
+func (s *Service) decideExistingHumanGate(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode, decision, commentID string) (RunflowNode, error) {
+	desired := RunflowNodeSuccess
 	if strings.TrimSpace(decision) == "reject" {
-		desired = NodeRunCancelled
+		desired = RunflowNodeCancelled
 	}
-	if nodeRun.Status == desired {
-		return nodeRun, nil
+	if runflowNode.Status == desired {
+		return runflowNode, nil
 	}
-	if nodeRun.Status == NodeRunSuccess || nodeRun.Status == NodeRunCancelled {
-		return NodeRun{}, ErrWorkflowHumanGateAlreadyDecided
+	if runflowNode.Status == RunflowNodeSuccess || runflowNode.Status == RunflowNodeCancelled {
+		return RunflowNode{}, ErrWorkflowHumanGateAlreadyDecided
 	}
-	return NodeRun{}, ErrWorkflowHumanGateNotWaiting
+	return RunflowNode{}, ErrWorkflowHumanGateNotWaiting
 }
 
 func (s *Service) broadcastTask(ctx context.Context, store *TaskStore, taskID string) {

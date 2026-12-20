@@ -248,8 +248,8 @@ func TestTurnSettledCarriesBoundRunEvidence(t *testing.T) {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, f.store, run.ID, "build", "sess-main")
-	if _, err := f.store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
-		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
+	if _, err := f.store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {
+		t.Fatalf("MarkRunflowNodeUnknown: %v", err)
 	}
 
 	inserted, err := f.svc.SettleSessionTurn(ctx, f.rootID, TurnSettledInput{

@@ -48,7 +48,7 @@ func TestVerifierUnavailableRewritesWaitingAcceptance(t *testing.T) {
 func TestCompletedCompletionIsNotReopenedByLaterClaim(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nil)
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	decision := insertVerifierDecision(t, f, "dec-late-claim", "再做一次")
 
 	report := CompletionReport{Passed: true, Items: []CompletionItemStatus{{ID: "x", Pass: true, Detail: "ok"}}}
@@ -103,11 +103,11 @@ func TestLoopOnlyNodeHasRealEvidenceVerdict(t *testing.T) {
 		{ID: "built", Kind: CompletionKindNodeDone, NodeID: "build"},
 	}}
 	f := newCompletionFixture(t, contract)
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "run-c-build-loop-1", RunID: f.run.ID, NodeID: "build", Attempt: 1,
-		LoopPath: "/loop", Iteration: 1, Status: NodeRunSuccess,
+		LoopPath: "/loop", Iteration: 1, Status: RunflowNodeSuccess,
 		Output: map[string]any{"outcome": "done"},
-	}), "UpsertWorkflowNodeRun")
+	}), "UpsertRunflowNode")
 
 	report := f.evaluate(t)
 	item := completionItem(t, report, "built")

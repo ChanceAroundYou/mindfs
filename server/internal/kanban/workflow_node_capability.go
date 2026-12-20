@@ -85,7 +85,7 @@ var workflowConnectorCapabilityTable = []workflowConnectorCapabilities{
 	},
 }
 
-// workflowConnectorCapabilityBasis 是冻结进 NodeRun / 轨迹的能力依据。JSON 形式
+// workflowConnectorCapabilityBasis 是冻结进 RunflowNode / 轨迹的能力依据。JSON 形式
 // 便于审计：为什么选了这个 Connector、需要哪些能力、每条能力的证据是什么。
 type workflowConnectorCapabilityBasis struct {
 	Table        string            `json:"table"`
@@ -190,7 +190,7 @@ func workflowPreferredConnector(profile WorkflowNodeAgentProfile) string {
 // capability fallback) keeps the frozen, already-dropped model instead of
 // leaking a selector across harnesses. Legacy rows without CapabilityBasis use
 // the graph profile directly at execution, so the graph model is returned as is.
-func runflowNodeModelForAttempt(run *Runflow, original NodeRun) string {
+func runflowNodeModelForAttempt(run *Runflow, original RunflowNode) string {
 	if run == nil {
 		return original.Model
 	}
@@ -228,21 +228,21 @@ func marshalWorkflowConnectorBasis(basis workflowConnectorCapabilityBasis) (stri
 	return string(encoded), nil
 }
 
-// workflowFrozenNodeProfile 用 NodeRun 上冻结的选择覆盖节点 profile 的
+// workflowFrozenNodeProfile 用 RunflowNode 上冻结的选择覆盖节点 profile 的
 // agent/harness/model。mode/effort/fast_service/plan_mode 不属于 Connector 选择，
 // 继续取图上的档。没有冻结依据的老行保持原来的行为。
-func workflowFrozenNodeProfile(profile WorkflowNodeAgentProfile, nodeRun NodeRun) WorkflowNodeAgentProfile {
-	if strings.TrimSpace(nodeRun.CapabilityBasis) == "" {
+func workflowFrozenNodeProfile(profile WorkflowNodeAgentProfile, runflowNode RunflowNode) WorkflowNodeAgentProfile {
+	if strings.TrimSpace(runflowNode.CapabilityBasis) == "" {
 		return profile
 	}
 	// agent 的空值不携带信息：冻结行没点名 agent 时保持图上选定的档，否则节点起来
 	// 就报 "agent required"（#47 那一类）。model 的空值**是**有信息的 —— 换
 	// Connector 时故意清掉绑定 harness 的模型，避免把 claude 的模型名发给 codex，
 	// 所以 model 继续无条件按行执行。
-	if agent := strings.TrimSpace(nodeRun.Agent); agent != "" {
-		profile.Agent = nodeRun.Agent
+	if agent := strings.TrimSpace(runflowNode.Agent); agent != "" {
+		profile.Agent = runflowNode.Agent
 	}
-	profile.Model = nodeRun.Model
+	profile.Model = runflowNode.Model
 	return profile
 }
 

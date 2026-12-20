@@ -18,7 +18,7 @@ func TestRunSettledSummaryWritesTaskResultSummary(t *testing.T) {
 	f.stopLoop(t)
 	// #99 的现场：Run 四节点全成功，卡片摘要却是回复原文的截断。
 	f.addRun(t, "task-1", "run-summary-1", "uact-run-summary-1",
-		map[string]string{"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+		map[string]string{"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-summary-1", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1",
@@ -71,7 +71,7 @@ func TestRunSettledProgressSayIsPromotedToSummary(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-summary-2", "uact-run-summary-2",
-		map[string]string{"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+		map[string]string{"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-summary-2", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "Now let me verify the diff."), "seed raw summary")
@@ -116,7 +116,7 @@ func TestExplicitSettleSummaryWinsOverLastSay(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-summary-3", "uact-run-summary-3",
-		map[string]string{"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+		map[string]string{"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-summary-3", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	f.agent.calls = []scriptedRouterCall{
@@ -164,7 +164,7 @@ func TestFailedEventProgressSayDoesNotBecomeSummary(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-summary-4", "uact-run-summary-4",
-		map[string]string{"agent-1": NodeRunFail})
+		map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-summary-4", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "上一轮的结论。"), "seed summary")
@@ -197,7 +197,7 @@ func TestFailureEventSayIsNeverASummary(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-failed-1", "uact-run-failed-1",
-		map[string]string{"agent-1": NodeRunFail, "gate-1": NodeRunCancelled, "agent-2": NodeRunCancelled})
+		map[string]string{"agent-1": RunflowNodeFail, "gate-1": RunflowNodeCancelled, "agent-2": RunflowNodeCancelled})
 	f.markOwned(t, "task-1", "run-failed-1", "decision-seed")
 	must(t, f.store.UpdateTaskResultSummary(ctx, "task-1", "上一轮的摘要"), "seed summary")
 	f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{
@@ -246,7 +246,7 @@ func TestFailedSettleEventIsRequeuedForSummary(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 	f.addRun(t, "task-1", "run-summary-1", "uact-run-summary-1",
-		map[string]string{"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+		map[string]string{"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess})
 	f.markOwned(t, "task-1", "run-summary-1", "decision-seed")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	ev := f.addEvent(t, RouterEvent{

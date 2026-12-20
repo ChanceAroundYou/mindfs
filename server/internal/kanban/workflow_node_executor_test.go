@@ -47,14 +47,14 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	nodeRun := NodeRun{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Attempt: 2, Status: NodeRunQueued}
+	runflowNode := RunflowNode{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Attempt: 2, Status: RunflowNodeQueued}
 
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
 	svc.SetRunner(&fakeRunner{})
 	svc.SetWorkflowNodeRunner(wf)
 
-	result, err := svc.StartWorkflowNode(ctx, store, run, node, nodeRun)
+	result, err := svc.StartWorkflowNode(ctx, store, run, node, runflowNode)
 	if err != nil {
 		t.Fatalf("StartWorkflowNode: %v", err)
 	}
@@ -62,11 +62,11 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		t.Fatalf("workflow runner calls ensure=%d run=%d, want 1/1", wf.ensureCalls, wf.runCalls)
 	}
 	got := wf.exec
-	if got.NodeRun.ID != nodeRun.ID || got.NodeRun.RunID != run.ID || got.NodeRun.NodeID != node.ID ||
-		got.NodeRun.LoopPath != "l/2" || got.NodeRun.Iteration != 1 || got.NodeRun.Attempt != 2 {
-		t.Fatalf("runner received NodeRun %#v, want exact identity %#v", got.NodeRun, nodeRun)
+	if got.RunflowNode.ID != runflowNode.ID || got.RunflowNode.RunID != run.ID || got.RunflowNode.NodeID != node.ID ||
+		got.RunflowNode.LoopPath != "l/2" || got.RunflowNode.Iteration != 1 || got.RunflowNode.Attempt != 2 {
+		t.Fatalf("runner received RunflowNode %#v, want exact identity %#v", got.RunflowNode, runflowNode)
 	}
-	if got.NodeRun.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionPolicy != SessionReuseRun {
+	if got.RunflowNode.SessionKey != "wf-session-1" || got.Prompt != "实现登录页" || got.SessionPolicy != SessionReuseRun {
 		t.Fatalf("runner exec = %#v", got)
 	}
 	if got.Task.ID != "wf-runner-task" || got.RootID != root.ID {
@@ -96,13 +96,13 @@ func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
-	nodeRun := NodeRun{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: NodeRunQueued,
+	runflowNode := RunflowNode{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: RunflowNodeQueued,
 		Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}
 	wf := &fakeWorkflowNodeRunner{result: WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}
 	svc := NewService(nil)
 	svc.SetRunner(&fakeRunner{})
 	svc.SetWorkflowNodeRunner(wf)
-	if _, err := svc.StartWorkflowNode(ctx, store, run, node, nodeRun); err != nil {
+	if _, err := svc.StartWorkflowNode(ctx, store, run, node, runflowNode); err != nil {
 		t.Fatalf("StartWorkflowNode: %v", err)
 	}
 	if wf.exec.SessionPolicy != SessionReuseAlwaysNew {
@@ -136,7 +136,7 @@ func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
 func TestWorkflowAgentNodeRequiresPrompt(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWorkflowNodeRunner(&fakeWorkflowNodeRunner{})
-	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &Runflow{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, NodeRun{ID: "nr", RunID: "r", NodeID: "n"})
+	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &Runflow{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, RunflowNode{ID: "nr", RunID: "r", NodeID: "n"})
 	if err == nil || !strings.Contains(err.Error(), "params.prompt") {
 		t.Fatalf("missing prompt err = %v", err)
 	}

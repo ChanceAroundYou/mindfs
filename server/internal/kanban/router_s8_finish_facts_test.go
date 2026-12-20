@@ -390,11 +390,11 @@ func TestFinishInfrastructureFailureKeepsWorkflowNodeResults(t *testing.T) {
 		t.Fatal("收尾失败抹掉了任务完成时刻")
 	}
 	for _, node := range graph.Nodes {
-		run, err := store.WorkflowNodeRunByKey(ctx, runID, node.ID, "", 0, 1)
+		run, err := store.RunflowNodeByKey(ctx, runID, node.ID, "", 0, 1)
 		if err != nil {
-			t.Fatalf("WorkflowNodeRunByKey(%s): %v", node.ID, err)
+			t.Fatalf("RunflowNodeByKey(%s): %v", node.ID, err)
 		}
-		if run.Status != NodeRunSuccess {
+		if run.Status != RunflowNodeSuccess {
 			t.Fatalf("节点 %s 的成功结果被收尾失败改掉了: %s", node.ID, run.Status)
 		}
 	}

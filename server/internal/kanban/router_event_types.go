@@ -139,9 +139,9 @@ func RouterEventUniqueKey(taskID, runID string, kind RouterEventKind, instanceKe
 //     是「第几波失败」（本 Run 已落库的最大节点 attempt）：监管重试把节点重开成
 //     attempt N 之后，第二次失败必须是新实例，否则同一 Run 的后续失败被永久去重，
 //     Router 收不到、每节点重试预算也用不上。
-//   - gate_waiting: nodeRunID + ":" + attempt
+//   - gate_waiting: runflowNodeID + ":" + attempt
 //   - run_stalled: RunID + ":" + UTC unix/300（5 分钟桶）
-func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attempt int, at time.Time) (string, error) {
+func RouterEventInstanceKey(kind RouterEventKind, runID, runflowNodeID string, attempt int, at time.Time) (string, error) {
 	runID = strings.TrimSpace(runID)
 	switch kind {
 	case RouterEventRunSettled, RouterEventStartupReconcile:
@@ -150,11 +150,11 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 		}
 		return runID, nil
 	case RouterEventGateDecided:
-		nodeRunID = strings.TrimSpace(nodeRunID)
-		if runID == "" || nodeRunID == "" {
+		runflowNodeID = strings.TrimSpace(runflowNodeID)
+		if runID == "" || runflowNodeID == "" {
 			return "", errors.New("router event gate_decided requires run and node run ids")
 		}
-		return nodeRunID, nil
+		return runflowNodeID, nil
 	case RouterEventRunFailed:
 		if runID == "" {
 			return "", fmt.Errorf("router event %s requires a run id", kind)
@@ -164,14 +164,14 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 		}
 		return runID, nil
 	case RouterEventGateWaiting:
-		nodeRunID = strings.TrimSpace(nodeRunID)
-		if nodeRunID == "" {
+		runflowNodeID = strings.TrimSpace(runflowNodeID)
+		if runflowNodeID == "" {
 			return "", errors.New("router event gate_waiting requires a node run id")
 		}
 		if attempt < 0 {
 			return "", fmt.Errorf("router event gate_waiting attempt %d must be >= 0", attempt)
 		}
-		return nodeRunID + ":" + strconv.Itoa(attempt), nil
+		return runflowNodeID + ":" + strconv.Itoa(attempt), nil
 	case RouterEventRunStalled:
 		if runID == "" {
 			return "", errors.New("router event run_stalled requires a run id")
@@ -188,11 +188,11 @@ func RouterEventInstanceKey(kind RouterEventKind, runID, nodeRunID string, attem
 		// 实例键是会话回合 id，签名里没有这个维度。
 		return "", errors.New("router event turn_settled uses RouterEventTurnInstanceKey")
 	case RouterEventStepObserved:
-		nodeRunID = strings.TrimSpace(nodeRunID)
-		if runID == "" || nodeRunID == "" {
+		runflowNodeID = strings.TrimSpace(runflowNodeID)
+		if runID == "" || runflowNodeID == "" {
 			return "", errors.New("router event step_observed requires run and Step identity")
 		}
-		return nodeRunID, nil
+		return runflowNodeID, nil
 	case RouterEventTurnStalled, RouterEventTaskOrphaned, RouterEventTurnHeartbeat:
 		// 实例键按任务/回复 + 5 分钟桶，签名里没有这个维度。
 		return "", errors.New("router event health kinds use routerEventHealthInstanceKey")

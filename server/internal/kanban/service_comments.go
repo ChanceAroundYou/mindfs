@@ -6,16 +6,16 @@ import (
 )
 
 type PostCommentServiceInput struct {
-	RootID            string
-	TaskID            string
-	CommentID         string
-	Author            string
-	Role              string
-	Body              string
-	Type              string
-	WorkflowChoice    string
-	WorkflowVersionID string
-	ExpectedNodeRunID string
+	RootID                string
+	TaskID                string
+	CommentID             string
+	Author                string
+	Role                  string
+	Body                  string
+	Type                  string
+	WorkflowChoice        string
+	WorkflowVersionID     string
+	ExpectedRunflowNodeID string
 }
 
 // ErrRouterUnavailable 表示本次留言已经持久保留，但当前没有可负责决策的
@@ -28,7 +28,7 @@ func (s *Service) PostComment(ctx context.Context, in PostCommentServiceInput) (
 	norm, err := normalizePostCommentInput(PostCommentInput{
 		TaskID: in.TaskID, CommentID: in.CommentID, Author: in.Author, Role: in.Role,
 		Body: in.Body, Type: in.Type, WorkflowChoice: in.WorkflowChoice,
-		WorkflowVersionID: in.WorkflowVersionID, ExpectedNodeRunID: in.ExpectedNodeRunID,
+		WorkflowVersionID: in.WorkflowVersionID, ExpectedRunflowNodeID: in.ExpectedRunflowNodeID,
 	})
 	if err != nil {
 		return TaskActivity{}, ContinueRequest{}, err

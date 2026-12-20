@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// seedAgentHistory 落一条任务真正执行过的 Agent 档。生产里 NodeRun 的 agent/model
+// seedAgentHistory 落一条任务真正执行过的 Agent 档。生产里 RunflowNode 的 agent/model
 // 由执行层写入；这里直接落同一张表，避免先建 Run 撞「每任务至多一个活跃 Runflow」。
 func seedAgentHistory(t *testing.T, tasks *TaskStore, taskID, agent, model string) {
 	t.Helper()
-	seedBuiltinRun(t, tasks, taskID, "run-"+taskID+"-hist", "2026-12-17T19:00:00Z", agent, model, NodeRunSuccess, "")
+	seedBuiltinRun(t, tasks, taskID, "run-"+taskID+"-hist", "2026-12-17T19:00:00Z", agent, model, RunflowNodeSuccess, "")
 }
 
-// seedBuiltinRun 落一条内置单节点 Run 及其 NodeRun，铺「任务最近执行过什么」。
+// seedBuiltinRun 落一条内置单节点 Run 及其 RunflowNode，铺「任务最近执行过什么」。
 func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, model, status, errMsg string) {
 	t.Helper()
 	ctx := context.Background()
@@ -31,7 +31,7 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 	if errMsg != "" {
 		out["error"] = errMsg
 	}
-	if _, _, err := tasks.ClaimWorkflowNodeRun(ctx, NodeRun{
+	if _, _, err := tasks.ClaimRunflowNode(ctx, RunflowNode{
 		ID: runID + ":start::0:1", RunID: runID, NodeID: "start",
 		Attempt: 1, Agent: agent, Model: model, Status: status, Output: out,
 	}); err != nil {
@@ -43,8 +43,8 @@ func seedBuiltinRun(t *testing.T, tasks *TaskStore, taskID, runID, at, agent, mo
 func TestNonRetryableTripped_AfterTwoSameErrors(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", NodeRunFail, "agent required")
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", NodeRunFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", RunflowNodeFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", RunflowNodeFail, "agent required")
 
 	if got := f.tasks.RecentSameFailure(ctx, "task-1"); got != "agent required" {
 		t.Fatalf("recent same failure = %q, want agent required", got)
@@ -67,8 +67,8 @@ func TestBeginBuiltInRun_TripsInsteadOfOpeningNewRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.service.SetWorkflowExecutor(&recordingWorkflowExecutor{done: make(chan struct{})})
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", NodeRunFail, "agent required")
-	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", NodeRunFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f1", "2026-12-17T19:01:00Z", "claude", "", RunflowNodeFail, "agent required")
+	seedBuiltinRun(t, f.tasks, "task-1", "run-f2", "2026-12-17T19:02:00Z", "claude", "", RunflowNodeFail, "agent required")
 	bindEngine(t, f.tasks, "task-1", "run-f2")
 
 	before := countRuns(t, f.tasks, "task-1")
@@ -129,7 +129,7 @@ func activityStatus(t *testing.T, store *ActivityStore, id string) string {
 func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunCancelled, "agent": NodeRunCancelled})
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": RunflowNodeCancelled, "agent": RunflowNodeCancelled})
 
 	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, map[string]bool{"agent": true}, "resume")
 	if err != nil {
@@ -138,10 +138,10 @@ func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 	if !moved {
 		t.Fatal("moved = false, want true")
 	}
-	if got := run.NodeStates["notify"]; got != NodeRunPending {
+	if got := run.NodeStates["notify"]; got != RunflowNodePending {
 		t.Fatalf("notify = %q, want pending", got)
 	}
-	if got := run.NodeStates["agent"]; got != NodeRunCancelled {
+	if got := run.NodeStates["agent"]; got != RunflowNodeCancelled {
 		t.Fatalf("agent = %q, want cancelled (has a run row)", got)
 	}
 }
@@ -150,7 +150,7 @@ func TestRestoreNoRunCancelledNodeStates_OnlyTouchesNoRunNodes(t *testing.T) {
 func TestRestoreNoRunCancelledNodeStates_NoopWhenNothingCancelled(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": NodeRunPending})
+	run := seedRunWithStates(t, f.tasks, map[string]string{"notify": RunflowNodePending})
 
 	moved, err := f.tasks.RestoreNoRunCancelledNodeStates(ctx, run, nil, "resume")
 	if err != nil {

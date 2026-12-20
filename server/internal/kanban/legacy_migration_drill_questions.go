@@ -21,22 +21,22 @@ type LegacyQuestionMigrationCounts struct {
 }
 
 type legacyQuestionActivityRow struct {
-	ID          string
-	TaskID      string
-	RootID      string
-	Role        string
-	Author      string
-	Status      string
-	PayloadJSON string
-	SessionKey  string
-	ToolUseID   string
-	NodeRunID   string
-	Body        string
-	CompletedAt string
-	CreatedAt   string
+	ID            string
+	TaskID        string
+	RootID        string
+	Role          string
+	Author        string
+	Status        string
+	PayloadJSON   string
+	SessionKey    string
+	ToolUseID     string
+	RunflowNodeID string
+	Body          string
+	CompletedAt   string
+	CreatedAt     string
 }
 
-type legacyQuestionNodeRunRef struct{ runID, nodeID string }
+type legacyQuestionRunflowNodeRef struct{ runID, nodeID string }
 
 type legacyQuestionSource struct {
 	Source     PendingAskSource
@@ -74,7 +74,7 @@ func legacyMigratePendingQuestions(ctx context.Context, db *sql.DB, now time.Tim
 	}
 	taskRows.Close()
 
-	nodeRuns := map[string]legacyQuestionNodeRunRef{}
+	runflowNodes := map[string]legacyQuestionRunflowNodeRef{}
 	nrRows, err := db.QueryContext(ctx, `SELECT id, run_id, node_id FROM workflow_node_runs`)
 	if err != nil {
 		return phase, counts, err
@@ -85,7 +85,7 @@ func legacyMigratePendingQuestions(ctx context.Context, db *sql.DB, now time.Tim
 			nrRows.Close()
 			return phase, counts, err
 		}
-		nodeRuns[id] = legacyQuestionNodeRunRef{runID: runID, nodeID: nodeID}
+		runflowNodes[id] = legacyQuestionRunflowNodeRef{runID: runID, nodeID: nodeID}
 	}
 	if err := nrRows.Err(); err != nil {
 		nrRows.Close()
@@ -106,7 +106,7 @@ ORDER BY task_id, id`)
 	for rows.Next() {
 		var row legacyQuestionActivityRow
 		if err := rows.Scan(&row.ID, &row.TaskID, &row.RootID, &row.Role, &row.Author,
-			&row.Status, &row.PayloadJSON, &row.SessionKey, &row.ToolUseID, &row.NodeRunID,
+			&row.Status, &row.PayloadJSON, &row.SessionKey, &row.ToolUseID, &row.RunflowNodeID,
 			&row.Body, &row.CompletedAt, &row.CreatedAt); err != nil {
 			rows.Close()
 			return phase, counts, err
@@ -163,7 +163,7 @@ ORDER BY task_id, id`)
 			continue
 		}
 
-		source, diagnostics := legacyResolveQuestionSource(row, nodeRuns)
+		source, diagnostics := legacyResolveQuestionSource(row, runflowNodes)
 		askID := "legacy-question:" + row.TaskID + ":" + row.ID
 		createdAt := now
 		if parsed, ok := legacyParseTime(row.CreatedAt); ok {
@@ -254,20 +254,20 @@ ORDER BY task_id, id`)
 	return phase, counts, nil
 }
 
-func legacyResolveQuestionSource(row legacyQuestionActivityRow, nodeRuns map[string]legacyQuestionNodeRunRef) (legacyQuestionSource, []string) {
+func legacyResolveQuestionSource(row legacyQuestionActivityRow, runflowNodes map[string]legacyQuestionRunflowNodeRef) (legacyQuestionSource, []string) {
 	var diagnostics []string
 	session := strings.TrimSpace(row.SessionKey)
 	toolCall := strings.TrimSpace(row.ToolUseID)
-	nodeRunID := strings.TrimSpace(row.NodeRunID)
-	if nodeRunID != "" {
-		if ref, ok := nodeRuns[nodeRunID]; ok && session != "" && toolCall != "" {
+	runflowNodeID := strings.TrimSpace(row.RunflowNodeID)
+	if runflowNodeID != "" {
+		if ref, ok := runflowNodes[runflowNodeID]; ok && session != "" && toolCall != "" {
 			return legacyQuestionSource{
 				Source: PendingAskSourceNode, RunflowID: ref.runID, NodeID: ref.nodeID,
 				SessionKey: session, ToolCallID: toolCall,
 			}, diagnostics
 		}
-		if _, ok := nodeRuns[nodeRunID]; !ok {
-			diagnostics = append(diagnostics, "node_run_missing:"+nodeRunID)
+		if _, ok := runflowNodes[runflowNodeID]; !ok {
+			diagnostics = append(diagnostics, "node_run_missing:"+runflowNodeID)
 		} else if session == "" {
 			diagnostics = append(diagnostics, "node_question_missing_session")
 		} else {

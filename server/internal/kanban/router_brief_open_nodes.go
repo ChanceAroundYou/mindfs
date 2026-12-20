@@ -19,7 +19,7 @@ import "strings"
 
 func workflowNodeStateSettled(state string) bool {
 	switch state {
-	case NodeRunSuccess, NodeRunSkipped, NodeRunFail, NodeRunCancelled, NodeRunUnknown:
+	case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeUnknown:
 		return true
 	default:
 		return false
@@ -41,11 +41,11 @@ func workflowNodeStateSettled(state string) bool {
 //   - 其余终态 → 已收尾，以行为准（投影即使停在 running 也只是没写完的旧值）。
 //   - 没有行、投影里有 → 以投影为准（循环退出、合并收尾都只写投影）。
 //   - 两边都没有 → 未收尾（刚建出来、driver 还没 claim 的 Run）。
-func runflowHasOpenNodes(run *Runflow, rows []NodeRun) bool {
+func runflowHasOpenNodes(run *Runflow, rows []RunflowNode) bool {
 	if run == nil || len(run.Graph.Nodes) == 0 {
 		return false
 	}
-	latest := workflowLatestTopLevelNodeRuns(rows)
+	latest := workflowLatestTopLevelRunflowNodes(rows)
 	for _, node := range run.Graph.Nodes {
 		if row, ok := latest[node.ID]; ok {
 			if !workflowNodeStateSettled(row.Status) || workflowUnknownBlocksRelease(row) {
@@ -64,10 +64,10 @@ func runflowHasOpenNodes(run *Runflow, rows []NodeRun) bool {
 	return false
 }
 
-// workflowLatestTopLevelNodeRuns 按节点取最新一次尝试的行。Loop 内部行有自己的
+// workflowLatestTopLevelRunflowNodes 按节点取最新一次尝试的行。Loop 内部行有自己的
 // 迭代进度、收尾写在外层 Loop 的投影上，不参与 Run 级闸门。
-func workflowLatestTopLevelNodeRuns(rows []NodeRun) map[string]NodeRun {
-	out := make(map[string]NodeRun, len(rows))
+func workflowLatestTopLevelRunflowNodes(rows []RunflowNode) map[string]RunflowNode {
+	out := make(map[string]RunflowNode, len(rows))
 	for _, row := range rows {
 		if row.LoopPath != "" {
 			continue
@@ -87,11 +87,11 @@ func workflowLatestTopLevelNodeRuns(rows []NodeRun) map[string]NodeRun {
 //   - 合并产出：独立 worktree 的续合并失败，分支可能只合了一半。新开一轮会让
 //     节点在状态不明的主树上继续写，必须继续挡闸门，等人处理。
 //
-// 判别不用事件账本：MergeWorkflowNodeRun 的续合并路径在转 unknown 前一定写
+// 判别不用事件账本：MergeRunflowNode 的续合并路径在转 unknown 前一定写
 // `worktree_error`，而重启标 unknown 的 transition 会把 output 整体换成
 // `{"reason": ...}`。所以「unknown + output 里有 worktree_error」就是合并产出。
-func workflowUnknownBlocksRelease(row NodeRun) bool {
-	if row.Status != NodeRunUnknown || strings.TrimSpace(row.WorktreeID) == "" {
+func workflowUnknownBlocksRelease(row RunflowNode) bool {
+	if row.Status != RunflowNodeUnknown || strings.TrimSpace(row.WorktreeID) == "" {
 		return false
 	}
 	_, mergeErr := row.Output["worktree_error"].(string)

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func legacyMapNodeRunStatus(raw string) (status, pendingReason, diagnostic string) {
+func legacyMapRunflowNodeStatus(raw string) (status, pendingReason, diagnostic string) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "pending", "":
 		return "pending", "", ""

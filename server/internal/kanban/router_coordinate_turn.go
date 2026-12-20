@@ -252,26 +252,26 @@ WHERE task_id = ? AND user_activity_id = ?
 	return turns, err
 }
 
-// stallEvidenceHolds 重查 stop-stall 的证据：payload 指向的 NodeRun 必须仍存在
+// stallEvidenceHolds 重查 stop-stall 的证据：payload 指向的 RunflowNode 必须仍存在
 // 且 running。事件是排队时的事实，轮到消费时可能已经结束。
 func (rs *RouterService) stallEvidenceHolds(ctx context.Context, event RouterEvent) bool {
 	var payload struct {
-		NodeRunID string `json:"node_run_id"`
+		RunflowNodeID string `json:"node_run_id"`
 	}
 	_ = json.Unmarshal([]byte(event.PayloadJSON), &payload)
-	nodeRunID := strings.TrimSpace(payload.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(payload.RunflowNodeID)
+	if runflowNodeID == "" {
 		return false
 	}
 	store := rs.taskStore()
 	if store == nil {
 		return false
 	}
-	nodeRun, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	runflowNode, err := store.RunflowNodeByID(ctx, runflowNodeID)
 	if err != nil {
 		return false
 	}
-	return nodeRun.Status == NodeRunRunning
+	return runflowNode.Status == RunflowNodeRunning
 }
 
 // replayCoordinateEventDecision 收尾「决策已存在」的事件。第一个返回值表示

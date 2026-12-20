@@ -15,7 +15,7 @@ import (
 // route 模式只在用户留言进来时跑一轮；coordinate 在此基础上消费 T5/T6 的持久
 // 事件账本：Run 结算/失败、HumanGate 等待、Run 停摆、启动对账都会推进一轮
 // Router。循环的每次扫描必须是有界的——历史 Run 每 30s 全量重扫会把进程拖死，
-// 所以候选集只含「窗口内更新」或「仍有 open NodeRun」的 Run。
+// 所以候选集只含「窗口内更新」或「仍有 open RunflowNode」的 Run。
 
 const (
 	// RouterCoordinateMaxTurnsPerUserActivity 是同一条原始留言最多能触发的
@@ -372,7 +372,7 @@ func (rs *RouterService) waitCoordinateLoop(timeout time.Duration) {
 }
 
 // scanRouterEventSourcesBounded 是 T6 全量扫描的有界替代入口：候选 Run 只含
-// 窗口内更新过的、或仍有 open NodeRun 的。逐 Run 复用 T6 的 ownership 判定与
+// 窗口内更新过的、或仍有 open RunflowNode 的。逐 Run 复用 T6 的 ownership 判定与
 // 事件判定，绝不在这里另写一套口径。
 //
 // 取舍：钩子没写、又早于窗口的终态 Run 不会被补齐。钩子是主路径，扫描只是
@@ -410,7 +410,7 @@ WHERE t.root_id = ?
   AND (substr(r.updated_at, 1, 19) >= ?
        OR EXISTS (SELECT 1 FROM workflow_node_runs n WHERE n.run_id = r.id AND n.status IN (?, ?, ?)))
 ORDER BY r.created_at ASC, r.id ASC`,
-		rootID, cutoff, NodeRunQueued, NodeRunRunning, NodeRunWaitingUser)
+		rootID, cutoff, RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser)
 	if err != nil {
 		return result, err
 	}

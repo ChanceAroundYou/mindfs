@@ -1,9 +1,9 @@
 package usecase
 
-// I-1 修复的针对性测试：多个 NodeRun 绑定同一 Session 时，取消/打断必须只作用于
+// I-1 修复的针对性测试：多个 RunflowNode 绑定同一 Session 时，取消/打断必须只作用于
 // 目标节点自己那一轮，不能按「此刻活跃的那一轮」误伤兄弟节点。
 //
-// 机制：registerActiveTurn 登记回合时带上 owner（workflow 节点 = NodeRun ID，
+// 机制：registerActiveTurn 登记回合时带上 owner（workflow 节点 = RunflowNode ID，
 // 用户聊天 = 空）；CancelSessionTurnInput.TargetOwner 非空时，活跃回合 owner
 // 对不上就按 stale 丢弃——与 TargetTurnID 钉住是两条独立的闸门。
 

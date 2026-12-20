@@ -368,10 +368,10 @@ func buildSituationBrief(
 		}
 	}
 	if run, err := store.RunflowForTask(ctx, task.ID); err == nil && run != nil {
-		// NodeRun 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
+		// RunflowNode 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
 		// 标成 unknown 时投影还是空的（#86）。一次取出，闸门与摘要共用。
-		nodeRuns, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
-		brief.LatestRun = briefRun(ctx, store, run, task, nodeRuns)
+		runflowNodes, _ := store.ListRunflowNodes(ctx, run.ID)
+		brief.LatestRun = briefRun(ctx, store, run, task, runflowNodes)
 		// 闸门按「Run 投影后的状态」判，而不是可能滞后的任务行：任务行写着
 		// waiting_user、节点其实还在跑时，Router 会被告知「没有活动执行」，于是
 		// 把一条本该转交的留言判成新开一轮。
@@ -382,7 +382,7 @@ func buildSituationBrief(
 		// 「先结算 Run」——而界面上根本没有这个入口（#88 现场）。
 		// 暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。
 		status := briefTaskStatus(run, task)
-		if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, nodeRuns)) {
+		if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, runflowNodes)) {
 			brief.ActiveExecution = briefActiveExecution(ctx, store, run, task)
 		}
 		brief.Delivery = briefDelivery(brief)

@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-// reconcileNodeStateTool 把 Run 投影校正回 NodeRun 行事实。
+// reconcileNodeStateTool 把 Run 投影校正回 RunflowNode 行事实。
 //
 // 读侧已经行优先（effectiveNodeStatus），所以这个工具不是「让 Router 看见真相」，
 // 而是把投影本身对齐：投影只在节点收尾时写，attempt 开始不写它，于是一整段执行期
 // 里投影停在上一次结论上。改变执行仍然只能走 cancel / retry / restore /
-// set_node_status —— 这个工具一行 NodeRun 都不碰。
+// set_node_status —— 这个工具一行 RunflowNode 都不碰。
 func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) RouterToolSpec {
-	description := "把这一轮 Run 的节点投影（node_states）校正回 NodeRun 执行事实。只改投影：不重跑节点、不改任务状态、不动执行。" +
+	description := "把这一轮 Run 的节点投影（node_states）校正回 RunflowNode 执行事实。只改投影：不重跑节点、不改任务状态、不动执行。" +
 		"节点在跑的那段时间投影会停在上一次结论上（例如投影 pending、行其实 running），需要让下游按事实判断时才用它。" +
 		"要改变执行请用 router_resume_node / router_cancel_node。"
 	return RouterToolSpec{

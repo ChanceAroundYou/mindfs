@@ -21,7 +21,7 @@ func nodeStatusHarness(t *testing.T, runID string) (*Service, fs.RootInfo, *Task
 	return svc, root, store, task, run
 }
 
-func setNodeStatusTo(t *testing.T, store *TaskStore, nr NodeRun, status string) string {
+func setNodeStatusTo(t *testing.T, store *TaskStore, nr RunflowNode, status string) string {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := store.db.ExecContext(ctx, `UPDATE workflow_node_runs SET status = ? WHERE id = ?`, status, nr.ID); err != nil {
@@ -33,43 +33,43 @@ func setNodeStatusTo(t *testing.T, store *TaskStore, nr NodeRun, status string) 
 
 func TestSetNodeStatusResolvesUnknownToSuccess(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-success")
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunUnknown,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
 	})
-	setNodeStatusTo(t, store, nr, NodeRunUnknown)
+	setNodeStatusTo(t, store, nr, RunflowNodeUnknown)
 
-	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess, "会话里 237 次工具调用、修复已落盘"); err != nil {
+	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "会话里 237 次工具调用、修复已落盘"); err != nil {
 		t.Fatalf("SetNodeStatusForRouter: %v", err)
 	}
 	got := nodeStatusNow(t, store, nr.ID)
-	if got != NodeRunSuccess {
-		t.Fatalf("status = %s, want %s", got, NodeRunSuccess)
+	if got != RunflowNodeSuccess {
+		t.Fatalf("status = %s, want %s", got, RunflowNodeSuccess)
 	}
 }
 
 func TestSetNodeStatusRejectsLiveNodes(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-live")
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunRunning,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeRunning,
 	})
-	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess, "活干完了")
-	if !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-		t.Fatalf("err = %v, want ErrWorkflowNodeRunNotActionable for a running node", err)
+	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "活干完了")
+	if !errors.Is(err, ErrRunflowNodeNotActionable) {
+		t.Fatalf("err = %v, want ErrRunflowNodeNotActionable for a running node", err)
 	}
-	if got := nodeStatusNow(t, store, nr.ID); got != NodeRunRunning {
+	if got := nodeStatusNow(t, store, nr.ID); got != RunflowNodeRunning {
 		t.Fatalf("status changed to %s; a running node must not be rewritten", got)
 	}
 }
 
 func TestSetNodeStatusRejectsEmptyReason(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-noreason")
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunUnknown,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
 	})
-	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess, "   ")
+	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "   ")
 	if err == nil || !strings.Contains(err.Error(), "reason") {
 		t.Fatalf("err = %v, want a reason requirement", err)
 	}
@@ -77,25 +77,25 @@ func TestSetNodeStatusRejectsEmptyReason(t *testing.T) {
 
 func TestSetNodeStatusRejectsUnsettableTarget(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-badtarget")
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunUnknown,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeUnknown,
 	})
 	// running 不是能「设定」的状态：它由 driver 在真的拉起 attempt 时写。
-	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunRunning, "还在跑"); err == nil {
+	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeRunning, "还在跑"); err == nil {
 		t.Fatal("setting a node to running was accepted")
 	}
 }
 
 func TestSetNodeStatusRecordsFromToAndReason(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-status-audit")
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunCancelled,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeCancelled,
 	})
-	setNodeStatusTo(t, store, nr, NodeRunCancelled)
+	setNodeStatusTo(t, store, nr, RunflowNodeCancelled)
 
-	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSkipped, "这一轮的活由别的节点做了"); err != nil {
+	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSkipped, "这一轮的活由别的节点做了"); err != nil {
 		t.Fatalf("SetNodeStatusForRouter: %v", err)
 	}
 	ctx := context.Background()
@@ -109,18 +109,18 @@ func TestSetNodeStatusRecordsFromToAndReason(t *testing.T) {
 		t.Fatalf("event type = %s, want %s", eventType, WorkflowEventNodeStatusSet)
 	}
 	// 「谁把状态改成什么、凭什么」必须留在事件里，否则这条改动不可核。
-	for _, want := range []string{NodeRunCancelled, NodeRunSkipped, "别的节点做了"} {
+	for _, want := range []string{RunflowNodeCancelled, RunflowNodeSkipped, "别的节点做了"} {
 		if !strings.Contains(payload, want) {
 			t.Fatalf("payload %q missing %q", payload, want)
 		}
 	}
 }
 
-func nodeStatusNow(t *testing.T, store *TaskStore, nodeRunID string) string {
+func nodeStatusNow(t *testing.T, store *TaskStore, runflowNodeID string) string {
 	t.Helper()
 	var status string
 	if err := store.db.QueryRowContext(context.Background(),
-		`SELECT status FROM workflow_node_runs WHERE id = ?`, nodeRunID).Scan(&status); err != nil {
+		`SELECT status FROM workflow_node_runs WHERE id = ?`, runflowNodeID).Scan(&status); err != nil {
 		t.Fatalf("query status: %v", err)
 	}
 	return status
@@ -131,24 +131,24 @@ func nodeStatusNow(t *testing.T, store *TaskStore, nodeRunID string) string {
 // 闸不适用于 queued/fail/skipped，只压在 success 上。
 func TestSetNodeStatusSuccessRequiresTranscriptEvidence(t *testing.T) {
 	obs := &SupervisionObservation{
-		UnknownNodes: []SupervisionNodeState{{NodeID: "repair", NodeRunID: "nr-1"}},
+		UnknownNodes: []SupervisionNodeState{{NodeID: "repair", RunflowNodeID: "nr-1"}},
 	}
-	base := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "repair", NodeRunID: "nr-1",
-		Body: "会话里活干完了", Status: NodeRunSuccess}
+	base := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "repair", RunflowNodeID: "nr-1",
+		Body: "会话里活干完了", Status: RunflowNodeSuccess}
 
 	if err := validateSetNodeStatusAction(&SituationBrief{}, obs, base); err == nil {
 		t.Fatal("success without transcript evidence was accepted")
 	}
 	// brief 带了 progress 就算有证据。
 	withProgress := &SituationBrief{Supervision: &SupervisionObservation{
-		UnknownNodes: []SupervisionNodeState{{NodeID: "repair", NodeRunID: "nr-1", Progress: &NodeProgressView{}}},
+		UnknownNodes: []SupervisionNodeState{{NodeID: "repair", RunflowNodeID: "nr-1", Progress: &NodeProgressView{}}},
 	}}
 	if err := validateSetNodeStatusAction(withProgress, obs, base); err != nil {
 		t.Fatalf("success with brief progress rejected: %v", err)
 	}
 	// 定成 queued 不需要同一种证据：那是「重排一次」，不是宣称结论。
 	queued := base
-	queued.Status = NodeRunQueued
+	queued.Status = RunflowNodeQueued
 	if err := validateSetNodeStatusAction(&SituationBrief{}, obs, queued); err != nil {
 		t.Fatalf("queued without transcript evidence rejected: %v", err)
 	}
@@ -156,9 +156,9 @@ func TestSetNodeStatusSuccessRequiresTranscriptEvidence(t *testing.T) {
 
 func TestSetNodeStatusRejectsTargetsOutsideResolvableList(t *testing.T) {
 	obs := &SupervisionObservation{
-		OpenNodes: []SupervisionNodeState{{NodeID: "build", NodeRunID: "nr-0"}},
+		OpenNodes: []SupervisionNodeState{{NodeID: "build", RunflowNodeID: "nr-0"}},
 	}
-	action := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "build", Body: "活干完了", Status: NodeRunSuccess}
+	action := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "build", Body: "活干完了", Status: RunflowNodeSuccess}
 	if err := validateSetNodeStatusAction(&SituationBrief{}, obs, action); err == nil {
 		t.Fatal("a node that is not cancelled/unknown/fail was accepted as a set_node_status target")
 	}
@@ -166,8 +166,8 @@ func TestSetNodeStatusRejectsTargetsOutsideResolvableList(t *testing.T) {
 
 func TestBriefOffersSetNodeStatusOnlyForResolvableStatuses(t *testing.T) {
 	node := WorkflowNode{ID: "repair", Kind: NodeKindAgent}
-	want := map[string]bool{NodeRunUnknown: true, NodeRunCancelled: true, NodeRunFail: true,
-		NodeRunSuccess: false, NodeRunRunning: false}
+	want := map[string]bool{RunflowNodeUnknown: true, RunflowNodeCancelled: true, RunflowNodeFail: true,
+		RunflowNodeSuccess: false, RunflowNodeRunning: false}
 	for status, expects := range want {
 		found := false
 		for _, a := range briefNodeActions(node, status, false) {

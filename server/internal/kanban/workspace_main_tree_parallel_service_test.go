@@ -19,19 +19,19 @@ func addSharedMainTreeTask(t *testing.T, store *TaskStore, rootID, taskID string
 	}
 }
 
-func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nodeRunID string) (*WorkflowNodeWorkspaceLease, error) {
+func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, runflowNodeID string) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: node.ID, Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Attempt: 1, Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun %s won=%v err=%v", nodeRunID, won, err)
+		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	claimed.Status = NodeRunRunning
+	claimed.Status = RunflowNodeRunning
 	return svc.PrepareWorkflowNodeWorktree(ctx, store, run, node, claimed)
 }
 

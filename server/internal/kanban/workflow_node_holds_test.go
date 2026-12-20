@@ -56,12 +56,12 @@ func newHoldFixture(t *testing.T) (*Service, *TaskStore, *Runflow) {
 func TestAdvanceSkipsHeldNode(t *testing.T) {
 	svc, store, run := newHoldFixture(t)
 	ctx := context.Background()
-	nr := NodeRun{
+	nr := RunflowNode{
 		ID: "nr-held", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status:    NodeRunQueued,
+		Status:    RunflowNodeQueued,
 		NotBefore: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}
-	must(t, store.UpsertWorkflowNodeRun(ctx, nr), "UpsertWorkflowNodeRun")
+	must(t, store.UpsertRunflowNode(ctx, nr), "UpsertRunflowNode")
 
 	node, ok := workflowNodeByID(run.Graph, "agent-1")
 	if !ok {
@@ -74,9 +74,9 @@ func TestAdvanceSkipsHeldNode(t *testing.T) {
 	if advanced {
 		t.Fatal("held node must not advance")
 	}
-	reloaded, err := store.WorkflowNodeRunByKey(ctx, run.ID, "agent-1", "", 0, 1)
-	must(t, err, "WorkflowNodeRunByKey")
-	if reloaded.Status != NodeRunQueued {
+	reloaded, err := store.RunflowNodeByKey(ctx, run.ID, "agent-1", "", 0, 1)
+	must(t, err, "RunflowNodeByKey")
+	if reloaded.Status != RunflowNodeQueued {
 		t.Fatalf("held node status = %q, want queued", reloaded.Status)
 	}
 	if reloaded.SessionKey != "" {
@@ -89,25 +89,25 @@ func TestReleaseDueNodeHoldsWakesRun(t *testing.T) {
 	ctx := context.Background()
 	past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 	future := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
-	must(t, store.UpsertWorkflowNodeRun(ctx, NodeRun{
-		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunQueued, NotBefore: past,
-	}), "UpsertWorkflowNodeRun due")
+	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "nr-due", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: RunflowNodeQueued, NotBefore: past,
+	}), "UpsertRunflowNode due")
 
 	woken, err := svc.releaseDueNodeHolds(ctx, store, time.Now().UTC())
 	must(t, err, "releaseDueNodeHolds")
 	if len(woken) != 1 || woken[0] != run.ID {
 		t.Fatalf("woken = %v, want [%s]", woken, run.ID)
 	}
-	reloaded, err := store.WorkflowNodeRunByKey(ctx, run.ID, "agent-1", "", 0, 1)
-	must(t, err, "WorkflowNodeRunByKey")
+	reloaded, err := store.RunflowNodeByKey(ctx, run.ID, "agent-1", "", 0, 1)
+	must(t, err, "RunflowNodeByKey")
 	if reloaded.NotBefore != "" {
 		t.Fatalf("released hold must be cleared, got %q", reloaded.NotBefore)
 	}
 
 	// 还没到点的一行不动，也不唤醒。
-	must(t, store.UpsertWorkflowNodeRun(ctx, NodeRun{
-		ID: "nr-future", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: NodeRunQueued, NotBefore: future,
-	}), "UpsertWorkflowNodeRun future")
+	must(t, store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "nr-future", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: RunflowNodeQueued, NotBefore: future,
+	}), "UpsertRunflowNode future")
 	woken, err = svc.releaseDueNodeHolds(ctx, store, time.Now().UTC())
 	must(t, err, "releaseDueNodeHolds future")
 	if len(woken) != 0 {
@@ -129,21 +129,21 @@ func TestReleaseDueNodeHoldsWakesRun(t *testing.T) {
 }
 
 func TestQuotaFailureIsItsOwnClass(t *testing.T) {
-	quota := NodeRun{Status: NodeRunFail, Output: map[string]any{"error": "429 Too Many Requests: rate limit exceeded"}}
+	quota := RunflowNode{Status: RunflowNodeFail, Output: map[string]any{"error": "429 Too Many Requests: rate limit exceeded"}}
 	if kind, _ := classifySupervisionFailure(quota); kind != SupervisionFailureQuota {
 		t.Fatalf("rate limit classified as %q, want quota", kind)
 	}
-	retryable := NodeRun{Status: NodeRunFail, Output: map[string]any{"error": "502 Bad Gateway"}}
+	retryable := RunflowNode{Status: RunflowNodeFail, Output: map[string]any{"error": "502 Bad Gateway"}}
 	if kind, _ := classifySupervisionFailure(retryable); kind != SupervisionFailureRetryable {
 		t.Fatalf("502 classified as %q, want retryable", kind)
 	}
 }
 
 func TestSupervisionRetriesUsedSkipsQuotaAttempts(t *testing.T) {
-	rows := []NodeRun{
-		{ID: "a1", NodeID: "agent-1", Attempt: 1, Status: NodeRunFail,
+	rows := []RunflowNode{
+		{ID: "a1", NodeID: "agent-1", Attempt: 1, Status: RunflowNodeFail,
 			Output: map[string]any{"error": "usage limit reached"}},
-		{ID: "a2", NodeID: "agent-1", Attempt: 2, Status: NodeRunQueued, PrevAttemptID: "a1"},
+		{ID: "a2", NodeID: "agent-1", Attempt: 2, Status: RunflowNodeQueued, PrevAttemptID: "a1"},
 	}
 	if used := supervisionRetriesUsed(rows, "agent-1"); used != 0 {
 		t.Fatalf("quota-held attempt consumed budget: used=%d, want 0", used)

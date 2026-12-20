@@ -19,7 +19,7 @@ func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser(t *testing.T) {
 	postTestComment(t, store, run.TaskID, "c1", "补充：先跑集成测试", "")
 
 	node, _ := workflowNodeByID(run.Graph, "build")
-	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, NodeRunFail, WorkflowEventNodeFailed,
+	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, build, RunflowNodeFail, WorkflowEventNodeFailed,
 		map[string]any{"error": "compile failed"}, "compile failed"); err != nil {
 		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestWorkflowCommentBoundToFailedNodeBecomesNeedsUser(t *testing.T) {
 		t.Fatalf("ListActivities: %v", err)
 	}
 	for i := range acts {
-		if acts[i].Type == ActivityTypeAttention && acts[i].Class == ActivityClassNeedsYou && acts[i].NodeRunID == build.ID {
+		if acts[i].Type == ActivityTypeAttention && acts[i].Class == ActivityClassNeedsYou && acts[i].RunflowNodeID == build.ID {
 			card = &acts[i]
 		}
 	}
@@ -65,7 +65,7 @@ func TestPendingPhaseCommentBindsWhenNextNodeGetsSession(t *testing.T) {
 	if err != nil || len(reqs) != 1 {
 		t.Fatalf("requests = %#v err=%v", reqs, err)
 	}
-	if reqs[0].Status != ContinueRequestQueued || reqs[0].NodeRunID != build.ID {
+	if reqs[0].Status != ContinueRequestQueued || reqs[0].RunflowNodeID != build.ID {
 		t.Fatalf("pending_phase comment = %#v, want queued on the next started node", reqs[0])
 	}
 }
@@ -79,7 +79,7 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 		t.Fatalf("mark needs_user: %v", err)
 	}
 	node, _ := workflowNodeByID(run.Graph, "build")
-	finished, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, first, NodeRunFail, WorkflowEventNodeFailed,
+	finished, err := svc.finishWorkflowNodeAttempt(ctx, store, run, node, first, RunflowNodeFail, WorkflowEventNodeFailed,
 		map[string]any{"error": "compile failed"}, "compile failed")
 	if err != nil {
 		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
@@ -88,9 +88,9 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, finished)
+	retry, _, err := store.CreateRetryRunflowNode(ctx, run, finished)
 	if err != nil {
-		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
+		t.Fatalf("CreateRetryRunflowNode: %v", err)
 	}
 	if err := svc.rebindNeedsUserCommentsToAttempt(ctx, store, run.TaskID, retry, "sess-retry"); err != nil {
 		t.Fatalf("rebindNeedsUserCommentsToAttempt: %v", err)
@@ -99,11 +99,11 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if err != nil || len(reqs) != 1 {
 		t.Fatalf("requests = %#v err=%v", reqs, err)
 	}
-	if reqs[0].Status != ContinueRequestQueued || reqs[0].NodeRunID != retry.ID || reqs[0].SessionKey != "sess-retry" {
+	if reqs[0].Status != ContinueRequestQueued || reqs[0].RunflowNodeID != retry.ID || reqs[0].SessionKey != "sess-retry" {
 		t.Fatalf("request after rebind = %#v, want queued on the retry attempt", reqs[0])
 	}
 	items, err := (&OutboxService{Store: store}).ListPending(ctx, run.TaskID)
-	if err != nil || len(items) != 1 || items[0].NodeRunID != retry.ID || items[0].SessionKey != "sess-retry" {
+	if err != nil || len(items) != 1 || items[0].RunflowNodeID != retry.ID || items[0].SessionKey != "sess-retry" {
 		t.Fatalf("outbox after rebind = %#v err=%v", items, err)
 	}
 }

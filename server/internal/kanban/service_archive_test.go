@@ -150,7 +150,7 @@ func TestTaskRelatedSessionKeysCollectsAndDedupes(t *testing.T) {
 	stamp := now.Format(time.RFC3339Nano)
 	exec(`INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)`, "run-1", "task-1", stamp, stamp)
 	exec(`INSERT INTO workflow_node_runs (id, run_id, node_id, session_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"nr-1", "run-1", "agent-1", "s-node", NodeRunSuccess, stamp, stamp)
+		"nr-1", "run-1", "agent-1", "s-node", RunflowNodeSuccess, stamp, stamp)
 	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-1", "task-1", "s-act", stamp)
 	// 同一个 key 出现在两处只能算一次。
 	exec(`INSERT INTO task_activities (id, task_id, session_key, created_at) VALUES (?, ?, ?, ?)`, "act-2", "task-1", "s-main", stamp)

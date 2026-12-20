@@ -165,11 +165,11 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 	// 模型与 harness 的兼容性也在写入期判，和 set_node_model、patch_run 一条规矩。
 	// 只跑结构性校验的话，不兼容的模型能直接落库，等下一个 attempt 起来才炸
 	// （#47 那一类）。执行档按图上 agent 加这一行冻结的口径算，与执行器同一套。
-	nodeRunRows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodeRows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
-	latestByNode := latestTopLevelStatuses(nodeRunRows)
+	latestByNode := latestTopLevelStatuses(runflowNodeRows)
 	for _, node := range graph.Nodes {
 		old, existed := storedNodes[node.ID]
 		if existed && workflowNodeParamsEquivalent(old, node) {
@@ -179,7 +179,7 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 		configOnlyActive := existed && node.Kind == NodeKindAgent &&
 			configOnlyChangeFields(old, node) &&
 			(runflowNodeActive(latestByNode[node.ID].Status) || runflowNodeActive(run.NodeStates[node.ID]))
-		if latest, ok := latestTopLevelAttempt(nodeRunRows, node.ID); ok && !configOnlyActive {
+		if latest, ok := latestTopLevelAttempt(runflowNodeRows, node.ID); ok && !configOnlyActive {
 			profile = workflowFrozenNodeProfile(profile, latest)
 		}
 		if err := validateWorkflowNodeModel(profile, "", node.ID); err != nil {
@@ -258,8 +258,8 @@ func (s *TaskStore) editRunflowGraph(ctx context.Context, runID string, baseRevi
 	}
 	oldGraph := run.Graph
 	run.Graph = cloneGraph(graph)
-	runflowApplyEditResets(run, oldGraph, graph, nodeRunRows)
-	return s.saveEditedRun(ctx, run, oldGraph, nodeRunRows, busy)
+	runflowApplyEditResets(run, oldGraph, graph, runflowNodeRows)
+	return s.saveEditedRun(ctx, run, oldGraph, runflowNodeRows, busy)
 }
 
 type workflowEdgeKey struct {

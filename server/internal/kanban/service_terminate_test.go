@@ -37,8 +37,8 @@ func TestServicePauseStopsRunflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	if got := run.NodeStates["agent-1"]; got != NodeRunCancelled {
-		t.Fatalf("run projection = %q, want %q", got, NodeRunCancelled)
+	if got := run.NodeStates["agent-1"]; got != RunflowNodeCancelled {
+		t.Fatalf("run projection = %q, want %q", got, RunflowNodeCancelled)
 	}
 	task, err := f.store.GetTask(ctx, "task-1")
 	if err != nil {

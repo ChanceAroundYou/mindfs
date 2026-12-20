@@ -45,7 +45,7 @@ func journey5WaitDecision(t *testing.T, f *routeFixture, taskID string, want int
 
 // journey5WaitRunSettled 等指定任务的 run 全部节点成功且真实结算写出 pending 的
 // run_settled 事件。
-func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNodes int) (*Runflow, []NodeRun) {
+func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNodes int) (*Runflow, []RunflowNode) {
 	t.Helper()
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
@@ -54,12 +54,12 @@ func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNo
 			return false
 		}
 		runID = runs[0].ID
-		rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+		rows, err := f.store.ListRunflowNodes(context.Background(), runID)
 		if err != nil || len(rows) < wantNodes {
 			return false
 		}
 		for _, row := range rows {
-			if row.Status != NodeRunSuccess {
+			if row.Status != RunflowNodeSuccess {
 				return false
 			}
 		}
@@ -73,9 +73,9 @@ func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNo
 	if err != nil {
 		t.Fatalf("RunflowByID(%s): %v", runID, err)
 	}
-	rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+	rows, err := f.store.ListRunflowNodes(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns(%s): %v", runID, err)
+		t.Fatalf("ListRunflowNodes(%s): %v", runID, err)
 	}
 	return run, rows
 }
@@ -121,8 +121,8 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 		t.Fatalf("turn 0 actions = %+v, want one start_runflow", first.Actions)
 	}
 	run1, _ := journeyWaitInitialRun(t, f, 2)
-	nodeRows1, err := f.store.ListWorkflowNodeRuns(ctx, run1.ID)
-	journeyRequireNoErr(t, err, "ListWorkflowNodeRuns(run1)")
+	nodeRows1, err := f.store.ListRunflowNodes(ctx, run1.ID)
+	journeyRequireNoErr(t, err, "ListRunflowNodes(run1)")
 
 	events := journeyEvents(t, f)
 	if got := journeyEventCount(events, RouterEventRunSettled, RouterEventPending); got != 1 {
@@ -273,8 +273,8 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 	}
 
 	run2, _ := journey5WaitRunSettled(t, f, "task-2", 2)
-	nodeRows2, err := f.store.ListWorkflowNodeRuns(ctx, run2.ID)
-	journeyRequireNoErr(t, err, "ListWorkflowNodeRuns(run2)")
+	nodeRows2, err := f.store.ListRunflowNodes(ctx, run2.ID)
+	journeyRequireNoErr(t, err, "ListRunflowNodes(run2)")
 	if run2.ID == run1.ID || run2.TaskID != "task-2" || run2.WorkflowID != savedID {
 		t.Fatalf("run2 = %s task %s workflow %s, want new run for task-2 on %s",
 			run2.ID, run2.TaskID, run2.WorkflowID, savedID)
@@ -290,12 +290,12 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 			task1Sessions[exec.SessionKey] = true
 		}
 	}
-	run1NodeRunIDs := map[string]bool{}
+	run1RunflowNodeIDs := map[string]bool{}
 	for _, row := range nodeRows1 {
-		run1NodeRunIDs[row.ID] = true
+		run1RunflowNodeIDs[row.ID] = true
 	}
 	for _, row := range nodeRows2 {
-		if run1NodeRunIDs[row.ID] {
+		if run1RunflowNodeIDs[row.ID] {
 			t.Fatalf("task-2 node run %s reuses a task-1 node run row", row.ID)
 		}
 		if row.WorktreeID != "" || row.WorktreePath != "" {

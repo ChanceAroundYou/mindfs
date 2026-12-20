@@ -44,7 +44,7 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 			}
 			if req, reqErr := s.workflowPublishRequest(ctx, action); reqErr == nil {
 				req.SourceRunID = run.ID
-				if rows, rowsErr := s.tasks.ListWorkflowNodeRuns(ctx, run.ID); rowsErr == nil {
+				if rows, rowsErr := s.tasks.ListRunflowNodes(ctx, run.ID); rowsErr == nil {
 					latest := map[string]WorkflowPublishSourceNode{}
 					for _, row := range rows {
 						if row.LoopPath != "" {

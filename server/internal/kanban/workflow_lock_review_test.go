@@ -78,7 +78,7 @@ func TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic(t *testing.T) {
 	base := context.Background()
 	mainDir := newGitRoot(t)
 	f := newGitWorkflowFixture(t, mainDir, "gate-cancel-task", "gate-cancel-run", "main")
-	nr := f.beginNodeRun(t, "nr-gate-cancel")
+	nr := f.beginRunflowNode(t, "nr-gate-cancel")
 	if err := f.store.BindWorkflowNodeSession(base, nr, "sess-gate-cancel"); err != nil {
 		t.Fatalf("BindWorkflowNodeSession: %v", err)
 	}
@@ -88,9 +88,9 @@ func TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic(t *testing.T) {
 	}
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
 	lease.Release()
-	nr, err = f.store.WorkflowNodeRunByID(base, nr.ID)
+	nr, err = f.store.RunflowNodeByID(base, nr.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 
 	releaseMain, err := f.svc.AcquireNodeWriter(base, mainDir, "main")
@@ -100,7 +100,7 @@ func TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic(t *testing.T) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	type outcome struct {
-		got        NodeRun
+		got        RunflowNode
 		err        error
 		panicValue any
 	}
@@ -131,11 +131,11 @@ func TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// 真实取消顺序：先把仍 open 的行标 cancelled，再取消 driver ctx。
-	if cerr := f.svc.cancelOpenWorkflowNodeRuns(base, f.root.ID, f.store, f.run.ID, "operator"); cerr != nil {
-		t.Fatalf("cancelOpenWorkflowNodeRuns: %v", cerr)
+	if cerr := f.svc.cancelOpenRunflowNodes(base, f.root.ID, f.store, f.run.ID, "operator"); cerr != nil {
+		t.Fatalf("cancelOpenRunflowNodes: %v", cerr)
 	}
-	persisted, perr := f.store.WorkflowNodeRunByID(base, nr.ID)
-	if perr != nil || persisted.Status != NodeRunCancelled {
+	persisted, perr := f.store.RunflowNodeByID(base, nr.ID)
+	if perr != nil || persisted.Status != RunflowNodeCancelled {
 		t.Fatalf("cancel persistence: node=%#v err=%v, want cancelled", persisted, perr)
 	}
 	cancel()
@@ -146,8 +146,8 @@ func TestWorkflowFinalizeCancelDuringMergeGateWaitDoesNotPanic(t *testing.T) {
 		if got.panicValue != nil {
 			t.Fatalf("finalize panicked while the gate wait was cancelled: %v", got.panicValue)
 		}
-		if got.got.Status != NodeRunCancelled {
-			current, readErr := f.store.WorkflowNodeRunByID(base, nr.ID)
+		if got.got.Status != RunflowNodeCancelled {
+			current, readErr := f.store.RunflowNodeByID(base, nr.ID)
 			t.Fatalf("finalize status = %q err=%v; persisted status=%q readErr=%v, want cancelled", got.got.Status, got.err, current.Status, readErr)
 		}
 		if got.err != nil && !errors.Is(got.err, context.Canceled) {

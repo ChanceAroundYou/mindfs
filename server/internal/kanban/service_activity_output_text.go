@@ -12,7 +12,7 @@ import (
 // 一半句子加「…」。截断只该发生在把正文喂给**模型**的地方（brief 有字节上限），
 // 落到任务详情给人看的总结必须是全文；展示端的窄卡片本来就另有 3 行 CSS 裁剪。
 
-func nodeRunText(nr NodeRun, keys ...string) string {
+func runflowNodeText(nr RunflowNode, keys ...string) string {
 	for _, key := range keys {
 		value, _ := nr.Output[key].(string)
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
@@ -22,10 +22,10 @@ func nodeRunText(nr NodeRun, keys ...string) string {
 	return ""
 }
 
-// nodeRunOutputMetadataKeys 是执行器写进 output 的簿记字段，不是节点产出内容。
+// runflowNodeOutputMetadataKeys 是执行器写进 output 的簿记字段，不是节点产出内容。
 // 它们参与「唯一字符串」判断会让真实正文永远被判为歧义（真实样本：envelope
 // 的 outcome=done + 模型的 sentence 两把字符串，结果一条 summary 都发不出去）。
-var nodeRunOutputMetadataKeys = map[string]bool{
+var runflowNodeOutputMetadataKeys = map[string]bool{
 	"outcome":               true,
 	"reason":                true,
 	"worktree":              true,
@@ -36,7 +36,7 @@ var nodeRunOutputMetadataKeys = map[string]bool{
 	"route": true,
 }
 
-// nodeRunOutputSummary 从节点 output 里挑「给人看的那句」，顺序固定：
+// runflowNodeOutputSummary 从节点 output 里挑「给人看的那句」，顺序固定：
 //  1. 显式 summary / message / text / result / title / detail；
 //  2. 只剩一个文本字段 → 直接用它；
 //  3. 多个文本字段 → 按 key 排序后渲染成「key: value；…」。真实模型常返回
@@ -45,7 +45,7 @@ var nodeRunOutputMetadataKeys = map[string]bool{
 //
 // 非文本值（数组/数字/对象）一律不参与：output 是节点间数据契约，转储出来只会
 // 让用户看到内部结构。元数据键（outcome/reason/worktree_*）同理。
-func nodeRunOutputSummary(nr NodeRun) string {
+func runflowNodeOutputSummary(nr RunflowNode) string {
 	if len(nr.Output) == 0 {
 		return ""
 	}
@@ -68,7 +68,7 @@ func nodeRunOutputSummary(nr NodeRun) string {
 	type textField struct{ key, value string }
 	fields := make([]textField, 0, len(nr.Output))
 	for key, value := range nr.Output {
-		if nodeRunOutputMetadataKeys[key] {
+		if runflowNodeOutputMetadataKeys[key] {
 			continue
 		}
 		text, ok := value.(string)

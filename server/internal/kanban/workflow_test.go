@@ -116,7 +116,7 @@ func TestEngineConditionSelectsRouteAndJoinSkipsUnselected(t *testing.T) {
 	}
 	run := &Runflow{ID: "r1", TaskID: "t1", Revision: 1, Graph: d}
 	// simulate: start done, cond evaluated with score 90 -> hit selected
-	run.NodeStates = map[string]string{"start": NodeRunSuccess, "c": NodeRunSuccess}
+	run.NodeStates = map[string]string{"start": RunflowNodeSuccess, "c": RunflowNodeSuccess}
 	run.NodeOutputs = map[string]map[string]any{"c": {"result": map[string]any{"score": float64(90)}}}
 	run.SelectedRoutes = map[string]string{"c": "hit"}
 	// hit ready, miss must be skipped not blocking
@@ -128,7 +128,7 @@ func TestEngineConditionSelectsRouteAndJoinSkipsUnselected(t *testing.T) {
 		t.Fatalf("ready=%v skipped=%v", ready, skipped)
 	}
 	// complete hit -> join ready, miss remains skipped
-	run.NodeStates["hit"] = NodeRunSuccess
+	run.NodeStates["hit"] = RunflowNodeSuccess
 	ready, _, err = EngineReadyNodes(run)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestEngineLoopExceedsMaxNeedsUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st != NodeRunWaitingUser {
+	if st != RunflowNodeWaitingUser {
 		t.Fatalf("expected waiting_user (needs-user) got %s", st)
 	}
 }
@@ -209,7 +209,7 @@ func TestRunRevisionCASAndFrozenNodes(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	run.NodeStates["a"] = NodeRunQueued
+	run.NodeStates["a"] = RunflowNodeQueued
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -242,22 +242,22 @@ func TestRunSnapshotInlineNoControlLookup(t *testing.T) {
 }
 
 func TestActiveNodeOutranksFailure(t *testing.T) {
-	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunFail, "b": NodeRunRunning}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeFail, "b": RunflowNodeRunning}}
 	if got := ProjectStatusFromRun(run); got != StatusRunning {
 		t.Fatalf("active and failed: %s", got)
 	}
-	run.NodeStates["b"] = NodeRunSuccess
+	run.NodeStates["b"] = RunflowNodeSuccess
 	if got := ProjectStatusFromRun(run); got != StatusFail {
 		t.Fatalf("unresolved failure: %s", got)
 	}
 }
 
 func TestProjectStatusFromRun(t *testing.T) {
-	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": NodeRunWaitingUser}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": RunflowNodeWaitingUser}}
 	if ProjectStatusFromRun(run) != StatusWaitingUser {
 		t.Fatalf("human gate should project waiting_user got %s", ProjectStatusFromRun(run))
 	}
-	run.NodeStates["a"] = NodeRunSuccess
+	run.NodeStates["a"] = RunflowNodeSuccess
 	if ProjectStatusFromRun(run) != StatusSuccess {
 		t.Fatalf("all success should project success got %s", ProjectStatusFromRun(run))
 	}
@@ -269,19 +269,19 @@ func TestProjectStatusFromRun(t *testing.T) {
 
 // 失败保留在图中，任务回待处理；成功尚待审核，不自动封板。
 func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
-	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeSuccess}}
 	if got := taskStatusFromRun(run); got != StatusWaitingUser {
 		t.Fatalf("finished run = %q, want waiting_user (review before closing)", got)
 	}
-	run.NodeStates["a"] = NodeRunFail
+	run.NodeStates["a"] = RunflowNodeFail
 	if got := taskStatusFromRun(run); got != StatusPending {
 		t.Fatalf("failed run = %q, want pending (a failed turn is not a closed task)", got)
 	}
-	run.NodeStates["a"] = NodeRunCancelled
+	run.NodeStates["a"] = RunflowNodeCancelled
 	if got := taskStatusFromRun(run); got != StatusPending {
 		t.Fatalf("cancelled node = %q, want pending", got)
 	}
-	run.NodeStates["a"] = NodeRunWaitingUser
+	run.NodeStates["a"] = RunflowNodeWaitingUser
 	if got := taskStatusFromRun(run); got != StatusWaitingUser {
 		t.Fatalf("waiting run = %q, want waiting_user", got)
 	}
@@ -291,7 +291,7 @@ func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 }
 
 func TestSuggestTemplateFromSuccess(t *testing.T) {
-	run := &Runflow{ID: "r9", TaskID: "t9", Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
+	run := &Runflow{ID: "r9", TaskID: "t9", Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeSuccess}}
 	sug := SuggestTemplateFromRun(run, "user")
 	if sug.Published {
 		t.Fatal("suggestion must not auto-publish")
@@ -318,8 +318,8 @@ func wfContains(s []string, v string) bool {
 }
 
 func TestNodeCancellationDoesNotStopSiblings(t *testing.T) {
-	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunCancelled}}
-	for state, want := range map[string]string{NodeRunRunning: StatusRunning, NodeRunFail: StatusFail, NodeRunSuccess: StatusPending} {
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": RunflowNodeCancelled}}
+	for state, want := range map[string]string{RunflowNodeRunning: StatusRunning, RunflowNodeFail: StatusFail, RunflowNodeSuccess: StatusPending} {
 		run.NodeStates["b"] = state
 		if got := ProjectStatusFromRun(run); got != want {
 			t.Errorf("sibling=%s: got %s want %s", state, got, want)

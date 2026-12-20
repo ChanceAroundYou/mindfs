@@ -44,11 +44,11 @@ func TestTaskHumanGateRouteDecidesOnce(t *testing.T) {
 		t.Fatalf("approve status=%d body=%s", code, body)
 	}
 	var out struct {
-		NodeRun struct {
+		RunflowNode struct {
 			Status string `json:"status"`
 		} `json:"node_run"`
 	}
-	if err := json.Unmarshal([]byte(body), &out); err != nil || out.NodeRun.Status != kanban.NodeRunSuccess {
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.RunflowNode.Status != kanban.RunflowNodeSuccess {
 		t.Fatalf("approve response=%s err=%v, want success node_run", body, err)
 	}
 	if code, body := postJSON(t, handler, "/api/tasks/"+taskID+"/human-gate", approve); code != http.StatusOK {
@@ -106,7 +106,7 @@ func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("caller-token approve status=%d body=%s, want 403", rec.Code, rec.Body.String())
 	}
-	if got, _ := store.RunflowForTask(ctx, taskID); got == nil || got.NodeStates["gate"] != kanban.NodeRunWaitingUser {
+	if got, _ := store.RunflowForTask(ctx, taskID); got == nil || got.NodeStates["gate"] != kanban.RunflowNodeWaitingUser {
 		t.Fatalf("caller-token reject must not change the gate: %+v", got)
 	}
 

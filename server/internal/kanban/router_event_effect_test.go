@@ -154,9 +154,9 @@ func TestRuntimeSilentReason(t *testing.T) {
 	const reason = "启动对账没有变化，无需打扰用户"
 	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_stay_silent", args: map[string]any{"reason": reason}})
 	f.svc.SetRouterAgent(agent)
-	f.addRun(t, "task-1", "run-silent", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-silent", RunID: "run-silent", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "启动对账完成"}})
+	f.addRun(t, "task-1", "run-silent", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-silent", RunID: "run-silent", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "启动对账完成"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-silent")
 	ev := f.addEvent(t, RouterEvent{
@@ -199,9 +199,9 @@ func TestRuntimeEventSynthesizedSayIsProgress(t *testing.T) {
 	const body = "两个节点都成功了，没有别的要说的"
 	agent := &scriptedRouterAgent{final: body}
 	f.svc.SetRouterAgent(agent)
-	f.addRun(t, "task-1", "run-synth", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-synth", RunID: "run-synth", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "完成"}})
+	f.addRun(t, "task-1", "run-synth", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-synth", RunID: "run-synth", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "完成"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-synth")
 	ev := f.addEvent(t, RouterEvent{
@@ -232,12 +232,12 @@ func TestRuntimeEventPromptTraceability(t *testing.T) {
 	agent := newEventPromptRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": body}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-trace", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "agent-2": NodeRunSuccess,
+		"agent-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
-	f.addNodeRun(t, NodeRun{ID: "nr-trace-1", RunID: "run-trace", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "登录页已改好"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-trace-2", RunID: "run-trace", NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "补了三条测试"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-1", RunID: "run-trace", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "登录页已改好"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-trace-2", RunID: "run-trace", NodeID: "agent-2", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "补了三条测试"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	user := f.addUserActivity(t, "uact-trace")
 	ev := f.addEvent(t, RouterEvent{

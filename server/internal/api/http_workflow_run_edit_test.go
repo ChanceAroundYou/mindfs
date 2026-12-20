@@ -60,7 +60,7 @@ func TestRunflowEditWakesDriverForAddedNode(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		runs, err := store.ListWorkflowNodeRuns(context.Background(), engine.RunflowID)
+		runs, err := store.ListRunflowNodes(context.Background(), engine.RunflowID)
 		if err == nil {
 			for _, nr := range runs {
 				if nr.NodeID == "b" {

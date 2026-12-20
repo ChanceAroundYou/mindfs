@@ -264,7 +264,7 @@ VALUES (?, ?, 'user_comment', 'alice', 'user', ?, ?)`,
 			activity.id, activity.taskID, activity.body, ts)
 	}
 	for _, question := range []struct {
-		id, taskID, nodeRunID, sessionKey, toolUseID, status, payload, body, completedAt string
+		id, taskID, runflowNodeID, sessionKey, toolUseID, status, payload, body, completedAt string
 	}{
 		{"q-node", "task-active", "nr-legacy-2", "sess-build-2", "tool-q-node", "waiting_user",
 			`{"source":"router","questions":[{"id":"deploy_target","question":"Choose target","header":"Deploy","options":[{"label":"staging"},{"id":"prod","label":"production"}],"multiSelect":false,"allowFreeText":false}]}`,
@@ -288,10 +288,10 @@ INSERT INTO task_activities (id, task_id, root_id, type, author, role, body, sta
 	payload_json, session_key, tool_use_id, node_run_id, completed_at, created_at, updated_at)
 VALUES (?, ?, 'root-a', 'question', 'claude', 'agent', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			question.id, question.taskID, question.body, question.status, question.payload,
-			question.sessionKey, question.toolUseID, question.nodeRunID, question.completedAt, ts, ts)
+			question.sessionKey, question.toolUseID, question.runflowNodeID, question.completedAt, ts, ts)
 	}
 	for _, req := range []struct {
-		id, taskID, commentID, rootID, nodeRunID, sessionKey, message, status string
+		id, taskID, commentID, rootID, runflowNodeID, sessionKey, message, status string
 	}{
 		{"req-node-1", "task-active", "act-legacy-node-msg", "root-a", "nr-legacy-2", "sess-build-2", "please continue building", "queued"},
 		{"req-router-1", "task-active", "act-legacy-router-msg", "root-a", "", "", "router follow-up", "queued"},
@@ -304,10 +304,10 @@ VALUES (?, ?, 'root-a', 'question', 'claude', 'agent', ?, ?, ?, ?, ?, ?, ?, ?, ?
 INSERT INTO continue_requests (request_id, task_id, comment_id, root_id, node_run_id,
 	session_key, message, author, workflow_choice, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, 'alice', 'empty', ?, ?, ?)`,
-			req.id, req.taskID, req.commentID, req.rootID, req.nodeRunID, req.sessionKey, req.message, req.status, ts, ts)
+			req.id, req.taskID, req.commentID, req.rootID, req.runflowNodeID, req.sessionKey, req.message, req.status, ts, ts)
 	}
 	for _, ob := range []struct {
-		id, taskID, requestID, nodeRunID, sessionKey, message, status string
+		id, taskID, requestID, runflowNodeID, sessionKey, message, status string
 	}{
 		{"ob-node-1", "task-active", "req-node-1", "nr-legacy-2", "sess-build-2", "please continue building", "recorded"},
 		{"ob-node-1-retry", "task-active", "req-node-1", "nr-legacy-2", "sess-build-2", "please continue building", "recorded"},
@@ -320,7 +320,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, 'alice', 'empty', ?, ?, ?)`,
 		execArgs(taskDB, `
 INSERT INTO outbox_items (id, task_id, request_id, node_run_id, session_key, message, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			ob.id, ob.taskID, ob.requestID, ob.nodeRunID, ob.sessionKey, ob.message, ob.status, ts, ts)
+			ob.id, ob.taskID, ob.requestID, ob.runflowNodeID, ob.sessionKey, ob.message, ob.status, ts, ts)
 	}
 	if err := taskDB.Close(); err != nil {
 		t.Fatalf("close fixture task db: %v", err)

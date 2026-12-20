@@ -90,7 +90,7 @@ func insertPostCommentActivityTx(ctx context.Context, tx *sql.Tx, a *TaskActivit
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.TaskID, a.RootID, a.Type, a.Author, a.Role,
 		a.Body, a.WorkflowChoice, a.WorkflowVersionID, a.Status,
-		truncateSummary(a.Summary), a.Severity, a.Class, a.RunID, a.NodeRunID, a.SessionKey,
+		truncateSummary(a.Summary), a.Severity, a.Class, a.RunID, a.RunflowNodeID, a.SessionKey,
 		a.PayloadJSON, a.ToolUseID,
 		a.ReplyToID, a.RouterDecisionID, a.Purpose, a.Ordinal, boolToInt(a.Hidden),
 		a.CreatedAt.Format(time.RFC3339Nano), a.UpdatedAt.Format(time.RFC3339Nano),

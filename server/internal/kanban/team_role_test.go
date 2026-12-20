@@ -286,7 +286,7 @@ func TestTeamOriginFromRouteDecisionState(t *testing.T) {
 }
 
 func TestTeamOriginFromWorkflowNodeState(t *testing.T) {
-	nodeRun := NodeRun{ID: "nr-1"}
+	runflowNode := RunflowNode{ID: "nr-1"}
 	cases := []struct {
 		name string
 		node WorkflowNode
@@ -298,7 +298,7 @@ func TestTeamOriginFromWorkflowNodeState(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := WorkflowNodeOrigin(tc.node, nodeRun)
+			got := WorkflowNodeOrigin(tc.node, runflowNode)
 			if got.Role != tc.role || got.Actor != "node_run:nr-1" {
 				t.Fatalf("origin = %+v, want role=%q actor=node_run:nr-1", got, tc.role)
 			}

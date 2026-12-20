@@ -24,7 +24,7 @@ func modelChainGraph() WorkflowDefinition {
 	}
 }
 
-func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *Service, *Runflow, fs.RootInfo, NodeRun) {
+func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *Service, *Runflow, fs.RootInfo, RunflowNode) {
 	t.Helper()
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, taskID, runID, modelChainGraph())
@@ -33,18 +33,18 @@ func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *
 	if !ok {
 		t.Fatal("execute node missing")
 	}
-	nr := NodeRun{
+	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: NodeRunQueued,
+		Iteration: 0, Attempt: 1, Status: RunflowNodeQueued,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err == nil {
 		t.Fatal("RunWorkflowNodeAttempt: want the scripted failure")
 	}
-	failed, err := store.WorkflowNodeRunByKey(ctx, run.ID, "execute", "", 0, 1)
+	failed, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if failed.Status != NodeRunFail {
+	if failed.Status != RunflowNodeFail {
 		t.Fatalf("first attempt status = %q, want fail", failed.Status)
 	}
 	if failed.Model != "sonnet" {
@@ -56,7 +56,7 @@ func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *
 	return store, svc, run, root, failed
 }
 
-func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
+func TestRetryRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root, failed := startFailedClaudeAttempt(t, "wf-chain-retry-task", "wf-chain-retry-run")
 
@@ -69,9 +69,9 @@ func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	retried, _, err := store.CreateRetryWorkflowNodeRun(ctx, fresh, failed)
+	retried, _, err := store.CreateRetryRunflowNode(ctx, fresh, failed)
 	if err != nil {
-		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
+		t.Fatalf("CreateRetryRunflowNode: %v", err)
 	}
 	if retried.Model != "opus" {
 		t.Fatalf("retry model = %q, want opus from the current Run graph", retried.Model)
@@ -87,12 +87,12 @@ func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 
 func TestFailedNodeRejectsAnswer(t *testing.T) {
 	store, _, run, _, failed := startFailedClaudeAttempt(t, "wf-chain-answer-task", "wf-chain-answer-run")
-	if _, created, err := store.CreateAnsweredWorkflowNodeRun(context.Background(), run, failed, "按 A 方案", "activity-1"); created || !errors.Is(err, ErrWorkflowNodeAnswerNotActionable) {
+	if _, created, err := store.CreateAnsweredRunflowNode(context.Background(), run, failed, "按 A 方案", "activity-1"); created || !errors.Is(err, ErrWorkflowNodeAnswerNotActionable) {
 		t.Fatalf("answer to failed node: %v %v", created, err)
 	}
 }
 
-func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
+func TestAnsweredWaitingRunflowNodeModelDerivesFromCurrentRunGraph(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-chain-wait-task", "wf-chain-wait-run", modelChainGraph())
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{
@@ -102,18 +102,18 @@ func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if !ok {
 		t.Fatal("execute node missing")
 	}
-	nr := NodeRun{
+	nr := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: NodeRunQueued,
+		Iteration: 0, Attempt: 1, Status: RunflowNodeQueued,
 	}
 	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
-	waiting, err := store.WorkflowNodeRunByKey(ctx, run.ID, "execute", "", 0, 1)
+	waiting, err := store.RunflowNodeByKey(ctx, run.ID, "execute", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if waiting.Status != NodeRunWaitingUser {
+	if waiting.Status != RunflowNodeWaitingUser {
 		t.Fatalf("original status = %q, want waiting_user", waiting.Status)
 	}
 	if waiting.Model != "sonnet" || waiting.CapabilityBasis == "" {
@@ -130,9 +130,9 @@ func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, fresh, waiting, "按 B 方案", "activity-wait-1")
+	answered, created, err := store.CreateAnsweredRunflowNode(ctx, fresh, waiting, "按 B 方案", "activity-wait-1")
 	if err != nil {
-		t.Fatalf("CreateAnsweredWorkflowNodeRun: %v", err)
+		t.Fatalf("CreateAnsweredRunflowNode: %v", err)
 	}
 	if !created {
 		t.Fatal("answered attempt was not created")
@@ -155,7 +155,7 @@ func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 // A connector chosen by capability fallback cannot serve the graph model that
 // belongs to the preferred harness. The retry keeps the frozen connector and
 // the dropped model instead of handing a Claude alias to Codex.
-func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
+func TestRetryRunflowNodeKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	ctx := context.Background()
 	graph := WorkflowDefinition{
 		Defaults: &WorkflowDefaults{Model: "sonnet"},
@@ -181,21 +181,21 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	if resolved.Agent != "codex" || resolved.Model != "" {
 		t.Fatalf("resolved = %#v, want codex with dropped model", resolved)
 	}
-	original := NodeRun{
+	original := RunflowNode{
 		ID: "nr-execute-1", RunID: run.ID, NodeID: "execute",
-		Iteration: 0, Attempt: 1, Status: NodeRunFail,
+		Iteration: 0, Attempt: 1, Status: RunflowNodeFail,
 		Agent: resolved.Agent, Model: resolved.Model,
 		CapabilityBasis: basis,
 	}
-	if _, won, err := store.ClaimWorkflowNodeRun(ctx, original); err != nil || !won {
+	if _, won, err := store.ClaimRunflowNode(ctx, original); err != nil || !won {
 		t.Fatalf("seed original: %v %v", won, err)
 	}
 	// Simulate set_node_model writing a Claude alias onto a Codex-frozen node.
 	setGraphNodeParam(&run.Graph, "execute", "model", "haiku")
 
-	retried, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, original)
+	retried, _, err := store.CreateRetryRunflowNode(ctx, run, original)
 	if err != nil {
-		t.Fatalf("CreateRetryWorkflowNodeRun: %v", err)
+		t.Fatalf("CreateRetryRunflowNode: %v", err)
 	}
 	if retried.Agent != "codex" {
 		t.Fatalf("retry connector = %s, want frozen codex", retried.Agent)
@@ -208,14 +208,14 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 	}
 }
 
-func assertPreviousModel(t *testing.T, store *TaskStore, old NodeRun) {
+func assertPreviousModel(t *testing.T, store *TaskStore, old RunflowNode) {
 	t.Helper()
 	events, err := store.ListRunflowEvents(context.Background(), old.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ev := range events {
-		if ev.NodeRunID == old.ID && ev.Type == WorkflowEventNodeQueued && ev.Payload["previous_model"] == old.Model && ev.Payload["previous_status"] == old.Status {
+		if ev.RunflowNodeID == old.ID && ev.Type == WorkflowEventNodeQueued && ev.Payload["previous_model"] == old.Model && ev.Payload["previous_status"] == old.Status {
 			return
 		}
 	}

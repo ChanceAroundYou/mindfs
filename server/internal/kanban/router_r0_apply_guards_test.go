@@ -105,11 +105,11 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			switch tc.status {
 			case StatusPaused:
 				requests, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
-				if err != nil || len(requests) != 0 || reloadTestActivity(t, store, user.ID).NodeRunID != "" {
+				if err != nil || len(requests) != 0 || reloadTestActivity(t, store, user.ID).RunflowNodeID != "" {
 					t.Errorf("paused task accepted a binding: requests=%#v err=%v", requests, err)
 				}
 				// Exercise the transaction directly even if the service guard already refused.
-				if _, err := store.DeliverActivityToActiveNodeRun(ctx, run.TaskID, user.ID, ""); !errors.Is(err, ErrTaskPaused) {
+				if _, err := store.DeliverActivityToActiveRunflowNode(ctx, run.TaskID, user.ID, ""); !errors.Is(err, ErrTaskPaused) {
 					t.Errorf("binding transaction error=%v, want ErrTaskPaused", err)
 				}
 			case StatusSuccess:
@@ -117,8 +117,8 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 					t.Errorf("terminal result changed to %q", task.ResultSummary)
 				}
 			case StatusWaitingUser:
-				gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-				if err != nil || gate.Status != NodeRunWaitingUser {
+				gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+				if err != nil || gate.Status != RunflowNodeWaitingUser {
 					t.Fatalf("gate=%#v err=%v", gate, err)
 				}
 				// Runflow 在人工门等待时，显式「纯对话」也不再绕开引擎绑定：内置

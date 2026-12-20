@@ -9,11 +9,11 @@ import (
 )
 
 // answerTarget 是「用户这句话该回给哪个停住的节点」的解析结果。工具在当轮把它
-// 落成 RouterAction.NodeRunID，apply 阶段只认这个 ID —— 回合之间状态可能变化，
+// 落成 RouterAction.RunflowNodeID，apply 阶段只认这个 ID —— 回合之间状态可能变化，
 // 到时候再挑一次会挑到别的节点，或挑到一个已经不在等答复的节点。
 type answerTarget struct {
-	NodeRun NodeRun
-	Node    WorkflowNode
+	RunflowNode RunflowNode
+	Node        WorkflowNode
 }
 
 // answerTool 是「答复回填停住的 Agent 节点」的写入口。
@@ -91,7 +91,7 @@ func (e *routerToolEnv) answerTool() RouterToolSpec {
 			return e.record(RouterAction{
 				Kind:            RouterActionAnswerWaiting,
 				Body:            body,
-				NodeRunID:       target.NodeRun.ID,
+				RunflowNodeID:   target.RunflowNode.ID,
 				Reason:          truncateRouterText(args.Reason, 500),
 				SessionMode:     sessionMode,
 				BoundSessionKey: sessionKey,
@@ -115,12 +115,12 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	if err != nil || run == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取当前工作流运行失败")
 	}
-	runs, err := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := e.store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取节点状态失败")
 	}
 	// latest 按节点折叠：只保留该节点 attempt 最大的等待行。
-	latest := make(map[string]NodeRun)
+	latest := make(map[string]RunflowNode)
 	order := make([]string, 0, len(run.Graph.Nodes))
 	gate := false
 	for _, nr := range runs {
@@ -130,14 +130,14 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 		}
 		switch {
 		// 运行中的节点不是答复候选，也不参与候选计数。
-		case node.Kind == NodeKindAgent && nr.Status == NodeRunRunning:
+		case node.Kind == NodeKindAgent && nr.Status == RunflowNodeRunning:
 			continue
-		case nr.Status != NodeRunWaitingUser:
+		case nr.Status != RunflowNodeWaitingUser:
 			continue
 		// 投影只当否决票：被新留言取代的 Run 冻成 cancelled 而不动行，行仍停在
 		// waiting_user，只有投影能挡住旧 Run 复活。「现在停没停」由下面的最新尝试
 		// 判定 —— 投影会落后一行（#59），不能拿它当候选资格。
-		case run.NodeStates[nr.NodeID] == NodeRunCancelled:
+		case run.NodeStates[nr.NodeID] == RunflowNodeCancelled:
 			continue
 		case node.Kind == NodeKindHumanGate:
 			gate = true
@@ -150,7 +150,7 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	// 候选还要过「这个节点的最新一次尝试确实在等人」：答复与重试都建 attempt+1，
 	// 历史 waiting_user 行不再代表现在，而同节点的 running 尝试也不该被答复。
 	for nodeID := range latest {
-		if current, ok := latestNodeRunOf(runs, nodeID); ok && current.Status != NodeRunWaitingUser {
+		if current, ok := latestRunflowNodeOf(runs, nodeID); ok && current.Status != RunflowNodeWaitingUser {
 			delete(latest, nodeID)
 		}
 	}
@@ -202,12 +202,12 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	return answerTarget{}, fmt.Errorf("无法答复：节点 %s 不在停住的候选里（%s）", nodeID, strings.Join(order, "、"))
 }
 
-func (e *routerToolEnv) answerTargetOf(run *Runflow, nr NodeRun) answerTarget {
+func (e *routerToolEnv) answerTargetOf(run *Runflow, nr RunflowNode) answerTarget {
 	node, _ := workflowNodeByID(run.Graph, nr.NodeID)
-	return answerTarget{NodeRun: nr, Node: node}
+	return answerTarget{RunflowNode: nr, Node: node}
 }
 
-func nodeRunIDs(runs []NodeRun) []string {
+func runflowNodeIDs(runs []RunflowNode) []string {
 	out := make([]string, 0, len(runs))
 	for _, nr := range runs {
 		out = append(out, nr.NodeID)

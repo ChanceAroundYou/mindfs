@@ -53,12 +53,12 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 	check(1)
 	waitForCondition(t, func() bool { return len(f.runs(t)) == 1 })
 	runID := f.runs(t)[0].ID
-	waiting := latestNodeRunByNode(waitQuestionJourneyNodeRuns(t, f, runID, func(rows []NodeRun) bool {
+	waiting := latestRunflowNodeByNode(waitQuestionJourneyRunflowNodes(t, f, runID, func(rows []RunflowNode) bool {
 		if len(rows) != 3 {
 			return false
 		}
 		for _, n := range rows {
-			if n.Status != NodeRunWaitingUser {
+			if n.Status != RunflowNodeWaitingUser {
 				return false
 			}
 		}
@@ -70,7 +70,7 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 		if n.Output["question"] != qs[id] {
 			t.Fatalf("missing question %s: %v", id, n.Output)
 		}
-		if _, err := f.svc.AppendWorkerRequestEvent(ctx, f.rootID, "task-1", runID, "", WorkerRequestPayload{WorkerSessionKey: n.SessionKey, NodeRunID: n.ID, RequestedAction: "ask_user", Reason: qs[id], Params: map[string]any{"question": qs[id]}}); err != nil {
+		if _, err := f.svc.AppendWorkerRequestEvent(ctx, f.rootID, "task-1", runID, "", WorkerRequestPayload{WorkerSessionKey: n.SessionKey, RunflowNodeID: n.ID, RequestedAction: "ask_user", Reason: qs[id], Params: map[string]any{"question": qs[id]}}); err != nil {
 			t.Fatal(err)
 		}
 		check(i + 2)
@@ -95,9 +95,9 @@ func TestRouterJourneyScenario3ThreeQuestionsOneUserChoice(t *testing.T) {
 		}
 		check(5)
 	}
-	final := latestNodeRunByNode(waitQuestionJourneyNodeRuns(t, f, runID, func(rows []NodeRun) bool {
-		for _, n := range latestNodeRunByNode(rows) {
-			if n.Status != NodeRunSuccess {
+	final := latestRunflowNodeByNode(waitQuestionJourneyRunflowNodes(t, f, runID, func(rows []RunflowNode) bool {
+		for _, n := range latestRunflowNodeByNode(rows) {
+			if n.Status != RunflowNodeSuccess {
 				return false
 			}
 		}

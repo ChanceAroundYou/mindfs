@@ -123,7 +123,7 @@ func (h *HTTPHandler) handleTaskRunflowAuthoringProposal(w http.ResponseWriter, 
 		})
 		return
 	}
-	constraint := "Nodes that already have a NodeRun are frozen. Do not modify or delete them or their incident edges."
+	constraint := "Nodes that already have a RunflowNode are frozen. Do not modify or delete them or their incident edges."
 	prompt := buildWorkflowAuthoringPrompt("run", strconv.Itoa(run.Revision), run.Graph, body.Instruction, constraint)
 	raw, err := h.runWorkflowAuthoring(r.Context(), body, prompt)
 	if err != nil {

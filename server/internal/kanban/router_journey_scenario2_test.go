@@ -118,12 +118,12 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	runner.waitBlocked(t)
 	run, err := f.store.RunflowForTask(ctx, "task-1")
 	journeyRequireNoErr(t, err, "RunflowForTask(mid-run)")
-	if rows := journeyNodeRunsByNode(t, f, run.ID, "fix"); len(rows) != 0 {
+	if rows := journeyRunflowNodesByNode(t, f, run.ID, "fix"); len(rows) != 0 {
 		t.Fatalf("fix node triggered before gate release: %+v", rows)
 	}
-	investigateRows := journeyNodeRunsByNode(t, f, run.ID, "investigate")
+	investigateRows := journeyRunflowNodesByNode(t, f, run.ID, "investigate")
 	if len(investigateRows) != 1 ||
-		(investigateRows[0].Status != NodeRunRunning && investigateRows[0].Status != NodeRunQueued) {
+		(investigateRows[0].Status != RunflowNodeRunning && investigateRows[0].Status != RunflowNodeQueued) {
 		t.Fatalf("investigate mid-run rows = %+v, want one queued/running row", investigateRows)
 	}
 
@@ -205,7 +205,7 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	}
 	successCount := 0
 	for _, row := range nodeRows {
-		if row.Status == NodeRunSuccess {
+		if row.Status == RunflowNodeSuccess {
 			successCount++
 		}
 	}

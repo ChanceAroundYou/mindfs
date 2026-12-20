@@ -135,7 +135,7 @@ func acceptanceItemLabel(item AcceptanceItem) string {
 
 // evaluateAcceptanceItems 把登记的验收项翻成机检项。返回的 bool 表示「有项在
 // 等独立复核结论」—— 复核分支据此启动，哪怕契约本身已经对上。
-func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []NodeRun, rowsErr error) ([]CompletionItemStatus, bool) {
+func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []RunflowNode, rowsErr error) ([]CompletionItemStatus, bool) {
 	runID := ""
 	if run != nil {
 		runID = run.ID
@@ -179,7 +179,7 @@ func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, 
 
 // evaluateAcceptanceArtifact 的判据与契约里的 file_exists 完全一致（同一套
 // 工作区基准解析与符号链接越界守卫），产物路径按节点工作树优先。
-func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStore, task Task, rows []NodeRun, rowsErr error, item AcceptanceItem, status *CompletionItemStatus) {
+func evaluateAcceptanceArtifact(ctx context.Context, s *Service, store *TaskStore, task Task, rows []RunflowNode, rowsErr error, item AcceptanceItem, status *CompletionItemStatus) {
 	roots, err := completionWorkspaceRoots(ctx, s, store, task, rows, rowsErr, item.NodeID)
 	if err != nil {
 		status.Detail = err.Error()

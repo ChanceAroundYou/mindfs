@@ -10,15 +10,15 @@ import (
 )
 
 type legacyContinueRequestRow struct {
-	RequestID  string
-	TaskID     string
-	CommentID  string
-	RootID     string
-	NodeRunID  string
-	SessionKey string
-	Message    string
-	Status     string
-	CreatedAt  string
+	RequestID     string
+	TaskID        string
+	CommentID     string
+	RootID        string
+	RunflowNodeID string
+	SessionKey    string
+	Message       string
+	Status        string
+	CreatedAt     string
 }
 
 type legacyOutboxRow struct {
@@ -221,8 +221,8 @@ func legacyPlanQueuedMessage(
 	}
 
 	var targetKind, runflowID, nodeID, targetSession, idempotencyKey string
-	if strings.TrimSpace(req.NodeRunID) != "" {
-		runID, node, sessionKey, found, err := legacyLookupNodeRunTarget(ctx, db, req.NodeRunID)
+	if strings.TrimSpace(req.RunflowNodeID) != "" {
+		runID, node, sessionKey, found, err := legacyLookupRunflowNodeTarget(ctx, db, req.RunflowNodeID)
 		if err != nil {
 			return plan, err
 		}
@@ -282,7 +282,7 @@ func legacyPlanQueuedMessage(
 	detail["runflow_id"] = runflowID
 	detail["node_id"] = nodeID
 	detail["idempotency_key"] = idempotencyKey
-	detail["node_run_id"] = req.NodeRunID
+	detail["node_run_id"] = req.RunflowNodeID
 	detail["session_key"] = targetSession
 	plan.Outcome = "migrated"
 	plan.Queue = &msg
@@ -307,7 +307,7 @@ ORDER BY task_id, request_id`)
 	for rows.Next() {
 		var r legacyContinueRequestRow
 		if err := rows.Scan(&r.RequestID, &r.TaskID, &r.CommentID, &r.RootID,
-			&r.NodeRunID, &r.SessionKey, &r.Message, &r.Status, &r.CreatedAt); err != nil {
+			&r.RunflowNodeID, &r.SessionKey, &r.Message, &r.Status, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -353,15 +353,15 @@ func legacyReadTaskBriefs(ctx context.Context, db *sql.DB) (map[string]legacyTas
 	return out, rows.Err()
 }
 
-func legacyLookupNodeRunTarget(ctx context.Context, db *sql.DB, nodeRunID string) (runID, nodeID, sessionKey string, found bool, err error) {
+func legacyLookupRunflowNodeTarget(ctx context.Context, db *sql.DB, runflowNodeID string) (runID, nodeID, sessionKey string, found bool, err error) {
 	err = db.QueryRowContext(ctx, `
 SELECT run_id, node_id, session_key FROM workflow_node_runs WHERE id = ? LIMIT 1`,
-		strings.TrimSpace(nodeRunID)).Scan(&runID, &nodeID, &sessionKey)
+		strings.TrimSpace(runflowNodeID)).Scan(&runID, &nodeID, &sessionKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", false, nil
 	}
 	if err != nil {
-		return "", "", "", false, fmt.Errorf("lookup legacy node run %q: %w", nodeRunID, err)
+		return "", "", "", false, fmt.Errorf("lookup legacy node run %q: %w", runflowNodeID, err)
 	}
 	return runID, nodeID, sessionKey, true, nil
 }

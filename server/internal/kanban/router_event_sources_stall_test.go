@@ -10,11 +10,11 @@ import (
 func newStallFixture(t *testing.T, startedAt time.Time, sessionKey string) *routerEventFixture {
 	t.Helper()
 	f := newRouterEventFixture(t)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunRunning, SessionKey: sessionKey, StartedAt: startedAt})
+	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: RunflowNodeRunning, SessionKey: sessionKey, StartedAt: startedAt})
 	return f
 }
 
@@ -111,11 +111,11 @@ func TestRouterEventSourcesStallDedupesPerBucket(t *testing.T) {
 func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 	f := newRouterEventFixture(t)
 	base := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-agent", Agent: "implementer",
+	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-agent", Agent: "implementer",
 		Model: "sonnet", StartedAt: base.Add(-2 * time.Minute)})
 	f.svc.SetSessionRunningProbe(func(string) bool { return false })
 	f.scan(t, base)
@@ -164,13 +164,13 @@ func TestRouterEventSourcesStallEnvelopeProjectsRunTrajectory(t *testing.T) {
 func TestRouterEventSourcesRunFailedCarriesFailureNodeEnvelope(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
-	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunFail, Agent: "implementer", Model: "sonnet"})
-	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
-		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: NodeRunFail, SessionKey: "sess-retry",
+	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:1", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 1, Status: RunflowNodeFail, Agent: "implementer", Model: "sonnet"})
+	f.addRunflowNode(t, RunflowNode{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
+		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: RunflowNodeFail, SessionKey: "sess-retry",
 		Agent: "implementer", Model: "opus"})
 
 	res := f.scan(t, now)

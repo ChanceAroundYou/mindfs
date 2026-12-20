@@ -20,7 +20,7 @@ type legacyConversion struct {
 	UserActivity   TaskActivity
 	ReplyActivity  TaskActivity
 	Run            *Runflow
-	NodeRuns       []NodeRun
+	RunflowNodes   []RunflowNode
 	HasRunningNode bool
 }
 
@@ -61,7 +61,7 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 		},
 	}
 
-	graph, nodeRuns, hasRunning := legacyGraphFromStages(task, stages, latest)
+	graph, runflowNodes, hasRunning := legacyGraphFromStages(task, stages, latest)
 	replyAt := legacyReplyTime(task, latest, userAt)
 	conv.ReplyActivity = TaskActivity{
 		ID: legacyReplyActivityPrefix + task.ID, TaskID: task.ID, RootID: task.RootID,
@@ -90,10 +90,10 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 		for nodeID, state := range graphNodeStates(graph, latest) {
 			conv.Run.NodeStates[nodeID] = state
 		}
-		for i := range nodeRuns {
-			nodeRuns[i].RunID = runID
+		for i := range runflowNodes {
+			runflowNodes[i].RunID = runID
 		}
-		conv.NodeRuns = nodeRuns
+		conv.RunflowNodes = runflowNodes
 		conv.HasRunningNode = hasRunning
 	}
 	return conv, nil
@@ -126,9 +126,9 @@ func synthesizeStagesFromRuns(runs []legacyStageRun) []legacyStageTemplate {
 	return stages
 }
 
-func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, latest map[int]legacyStageRun) (WorkflowDefinition, []NodeRun, bool) {
+func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, latest map[int]legacyStageRun) (WorkflowDefinition, []RunflowNode, bool) {
 	graph := WorkflowDefinition{RootID: task.RootID}
-	var nodeRuns []NodeRun
+	var runflowNodes []RunflowNode
 	hasRunning := false
 	previous := ""
 	for index := 1; index < len(stages); index++ {
@@ -161,15 +161,15 @@ func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, lat
 		}
 		previous = nodeID
 
-		status := NodeRunPending
+		status := RunflowNodePending
 		if hasRun {
 			status = legacyNodeStatus(run.Status)
 		}
-		if status == NodeRunRunning {
+		if status == RunflowNodeRunning {
 			hasRunning = true
 		}
-		nr := NodeRun{
-			ID: legacyNodeRunPrefix + task.ID + "-" + fmt.Sprint(index),
+		nr := RunflowNode{
+			ID: legacyRunflowNodePrefix + task.ID + "-" + fmt.Sprint(index),
 			// RunID 由调用方补；node 级证据保留原始 prompt 与会话。
 			NodeID: nodeID, Attempt: 1, Status: status, Agent: stage.Agent, Model: stage.Model,
 			Input:  map[string]any{"prompt": prompt, "stage_index": index, "stage_name": node.Name},
@@ -179,16 +179,16 @@ func legacyGraphFromStages(task legacyTaskRow, stages []legacyStageTemplate, lat
 			nr.SessionKey = run.SessionKey
 			nr.StartedAt = parseLegacyTime(run.StartedAt)
 			nr.FinishedAt = parseLegacyTime(run.FinishedAt)
-			if nr.StartedAt.IsZero() && status != NodeRunPending {
+			if nr.StartedAt.IsZero() && status != RunflowNodePending {
 				nr.StartedAt = run.CreatedAt
 			}
 			if nr.FinishedAt.IsZero() && isLegacyTerminalNodeStatus(status) {
 				nr.FinishedAt = run.UpdatedAt
 			}
 		}
-		nodeRuns = append(nodeRuns, nr)
+		runflowNodes = append(runflowNodes, nr)
 	}
-	return graph, nodeRuns, hasRunning
+	return graph, runflowNodes, hasRunning
 }
 
 func graphNodeStates(graph WorkflowDefinition, latest map[int]legacyStageRun) map[string]string {
@@ -198,7 +198,7 @@ func graphNodeStates(graph WorkflowDefinition, latest map[int]legacyStageRun) ma
 		if _, ok := graph.node(nodeID); !ok {
 			continue
 		}
-		state := NodeRunPending
+		state := RunflowNodePending
 		if run, ok := latest[index]; ok {
 			state = legacyNodeStatus(run.Status)
 		}
@@ -217,23 +217,23 @@ func legacyStageName(stage legacyStageTemplate, index int) string {
 func legacyNodeStatus(status string) string {
 	switch strings.TrimSpace(status) {
 	case legacyStageStatusSuccess, legacyStageStatusApproved:
-		return NodeRunSuccess
+		return RunflowNodeSuccess
 	case legacyStageStatusFail:
-		return NodeRunFail
+		return RunflowNodeFail
 	case legacyStageStatusCancelled, legacyStageStatusRejected:
-		return NodeRunCancelled
+		return RunflowNodeCancelled
 	case legacyStageStatusWaitingUser:
-		return NodeRunWaitingUser
+		return RunflowNodeWaitingUser
 	case legacyStageStatusRunning:
-		return NodeRunRunning
+		return RunflowNodeRunning
 	default:
-		return NodeRunPending
+		return RunflowNodePending
 	}
 }
 
 func isLegacyTerminalNodeStatus(status string) bool {
 	switch status {
-	case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunWaitingUser, NodeRunUnknown:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeWaitingUser, RunflowNodeUnknown:
 		return true
 	default:
 		return false
@@ -372,7 +372,7 @@ func insertLegacyActivitiesTx(ctx context.Context, tx *sql.Tx, conv legacyConver
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			activity.ID, activity.TaskID, activity.RootID, activity.Type, activity.Author, activity.Role,
 			activity.Body, activity.WorkflowChoice, activity.WorkflowVersionID, activity.Status,
-			activity.Summary, activity.RunID, activity.NodeRunID, activity.SessionKey,
+			activity.Summary, activity.RunID, activity.RunflowNodeID, activity.SessionKey,
 			activity.CreatedAt.UTC().Format(time.RFC3339Nano), activity.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
 			return err
 		}
@@ -415,7 +415,7 @@ func insertLegacyRunTx(ctx context.Context, tx *sql.Tx, conv legacyConversion) e
 		run.IntegrationBranch, run.TriggeredBy, run.ActivityID, WorkflowGraphHash(run.Graph)); err != nil {
 		return err
 	}
-	for _, nr := range conv.NodeRuns {
+	for _, nr := range conv.RunflowNodes {
 		input, err := json.Marshal(nr.Input)
 		if err != nil {
 			return err

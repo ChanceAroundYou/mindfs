@@ -59,7 +59,7 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 
 	before, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "snapshot the old copy")
-	beforeRows, err := store.ListWorkflowNodeRuns(ctx, old.ID)
+	beforeRows, err := store.ListRunflowNodes(ctx, old.ID)
 	must(t, err, "old copy node rows")
 	if len(beforeRows) == 0 {
 		t.Fatal("the old copy never ran a node; the fixture is wrong")
@@ -88,18 +88,18 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 	if !maps.Equal(before.NodeStates, after.NodeStates) {
 		t.Fatalf("the stopped copy changed states: %v -> %v", before.NodeStates, after.NodeStates)
 	}
-	afterRows, err := store.ListWorkflowNodeRuns(ctx, old.ID)
+	afterRows, err := store.ListRunflowNodes(ctx, old.ID)
 	must(t, err, "old copy node rows after the switch")
 	if len(afterRows) != len(beforeRows) {
 		t.Fatalf("the stopped copy gained node rows: %d -> %d", len(beforeRows), len(afterRows))
 	}
 	for _, row := range afterRows {
-		if row.Status == NodeRunQueued || row.Status == NodeRunRunning {
+		if row.Status == RunflowNodeQueued || row.Status == RunflowNodeRunning {
 			t.Fatalf("the stopped copy still holds a schedulable row: %+v", row)
 		}
 	}
 
-	newRows, err := store.ListWorkflowNodeRuns(ctx, fresh.ID)
+	newRows, err := store.ListRunflowNodes(ctx, fresh.ID)
 	must(t, err, "new copy node rows")
 	if len(newRows) == 0 {
 		t.Fatal("the new copy was never scheduled after the switch")
@@ -132,7 +132,7 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 
 	oldBefore, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "snapshot the old copy")
-	oldRows, err := store.ListWorkflowNodeRuns(ctx, old.ID)
+	oldRows, err := store.ListRunflowNodes(ctx, old.ID)
 	must(t, err, "old copy node rows")
 
 	edited := runflowEditedGraph(t, WorkflowNode{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "复审两轮"}})
@@ -149,7 +149,7 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 		t.Fatalf("editing the new copy moved the old copy: revision %d -> %d, graph %s -> %s",
 			oldBefore.Revision, oldAfter.Revision, oldBefore.GraphHash, oldAfter.GraphHash)
 	}
-	oldRowsAfter, err := store.ListWorkflowNodeRuns(ctx, old.ID)
+	oldRowsAfter, err := store.ListRunflowNodes(ctx, old.ID)
 	must(t, err, "old copy node rows after the edit")
 	if len(oldRowsAfter) != len(oldRows) {
 		t.Fatalf("editing the new copy changed the old copy's node rows: %d -> %d", len(oldRows), len(oldRowsAfter))
@@ -157,7 +157,7 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 
 	// 旧副本按自己的 revision 链回写，不影响新副本，也不抢回绑定。
 	stale := *oldAfter
-	stale.NodeStates["build"] = NodeRunSuccess
+	stale.NodeStates["build"] = RunflowNodeSuccess
 	must(t, store.SaveRunflow(ctx, &stale), "write the old copy on its own revision")
 	freshAfter, err := store.RunflowByID(ctx, fresh.ID)
 	must(t, err, "reload the new copy")
@@ -181,10 +181,10 @@ func s7EditFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
 	run.Graph.Nodes = append(run.Graph.Nodes, WorkflowNode{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "review-base"}})
-	run.NodeStates["review"] = NodeRunPending
-	row := NodeRun{ID: run.ID + ":build::1:1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunFail}
-	must(t, store.UpsertWorkflowNodeRun(ctx, row), "seed a failed node run")
-	run.NodeStates["build"] = NodeRunFail
+	run.NodeStates["review"] = RunflowNodePending
+	row := RunflowNode{ID: run.ID + ":build::1:1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeFail}
+	must(t, store.UpsertRunflowNode(ctx, row), "seed a failed node run")
+	run.NodeStates["build"] = RunflowNodeFail
 	must(t, store.SaveRunflow(ctx, run), "park the run on the failed node")
 	return store, svc, run
 }
@@ -311,7 +311,7 @@ func TestRunflowEditRejectsRevisionLostToAnInterveningSave(t *testing.T) {
 
 	racing := *run
 	racing.NodeStates = maps.Clone(run.NodeStates)
-	racing.NodeStates["build"] = NodeRunPending
+	racing.NodeStates["build"] = RunflowNodePending
 	must(t, store.SaveRunflow(ctx, &racing), "advance the revision out from under the editor")
 
 	graph := s7WithPrompt(t, racing.Graph, "build", "太晚了")
@@ -329,7 +329,7 @@ func TestRunflowEditRejectsRevisionLostToAnInterveningSave(t *testing.T) {
 			t.Fatal("the rejected edit landed anyway")
 		}
 	}
-	if after.NodeStates["build"] != NodeRunPending {
+	if after.NodeStates["build"] != RunflowNodePending {
 		t.Fatalf("node state = %q, want the intervening save's pending (no partial requeue)", after.NodeStates["build"])
 	}
 	if got := s7CountRequeueEvents(t, ctx, store, run.ID); got != requeuesBefore {

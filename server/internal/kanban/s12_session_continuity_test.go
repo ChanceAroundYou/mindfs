@@ -26,7 +26,7 @@ type continuityFakeRunner struct {
 }
 
 func (r *continuityFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec WorkflowNodeExecution) (string, error) {
-	if key := strings.TrimSpace(exec.NodeRun.SessionKey); key != "" {
+	if key := strings.TrimSpace(exec.RunflowNode.SessionKey); key != "" {
 		return key, nil
 	}
 	return "wf-session-fresh", nil
@@ -34,7 +34,7 @@ func (r *continuityFakeRunner) EnsureWorkflowNodeSession(_ context.Context, exec
 
 func (r *continuityFakeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
 	r.mu.Lock()
-	r.executed = append(r.executed, exec.NodeRun.SessionKey)
+	r.executed = append(r.executed, exec.RunflowNode.SessionKey)
 	r.mu.Unlock()
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}, nil
 }
@@ -59,9 +59,9 @@ func TestWorkflowContinueKeepsOriginalSession(t *testing.T) {
 	build := startWorkflowAgentNode(t, store, run.ID, "build", "wf-session-orig")
 
 	// 节点成功收尾（store 原语：只动行，不 finalize 整条 run）。
-	if err := store.FinishWorkflowNodeRun(ctx, build, NodeRunSuccess,
+	if err := store.FinishRunflowNode(ctx, build, RunflowNodeSuccess,
 		map[string]any{"summary": "ok"}, time.Now().UTC(), WorkflowEventNodeSucceeded, nil); err != nil {
-		t.Fatalf("FinishWorkflowNodeRun: %v", err)
+		t.Fatalf("FinishRunflowNode: %v", err)
 	}
 
 	// 成功后重开（默认 continue）：复活同一行，沿用原会话。
@@ -75,7 +75,7 @@ func TestWorkflowContinueKeepsOriginalSession(t *testing.T) {
 	if retried.SessionKey != "wf-session-orig" {
 		t.Fatalf("reopened session = %q, want the original session kept", retried.SessionKey)
 	}
-	if retried.Status != NodeRunQueued {
+	if retried.Status != RunflowNodeQueued {
 		t.Fatalf("reopened status = %q, want queued", retried.Status)
 	}
 
@@ -97,14 +97,14 @@ func TestWorkflowContinueKeepsOriginalSession(t *testing.T) {
 	if got := runner.sessions(); len(got) != 1 || got[0] != "wf-session-orig" {
 		t.Fatalf("executed sessions = %v, want exactly one execution on the original session", got)
 	}
-	second, err := store.WorkflowNodeRunByID(ctx, build.ID)
+	second, err := store.RunflowNodeByID(ctx, build.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
 	if second.SessionKey != "wf-session-orig" {
 		t.Fatalf("final session = %q, want the original session through the whole reopened attempt", second.SessionKey)
 	}
-	if second.Status != NodeRunSuccess {
+	if second.Status != RunflowNodeSuccess {
 		t.Fatalf("final status = %q, want success after the reopened attempt runs", second.Status)
 	}
 }
@@ -130,7 +130,7 @@ func TestSharedSessionNodesRunSeriallyWithOwnAttribution(t *testing.T) {
 		t.Fatal("build node missing from graph")
 	}
 	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, buildNode, build,
-		NodeRunSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+		RunflowNodeSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finish build: %v", err)
 	}
 	if len(sender.calls) != 1 {
@@ -146,7 +146,7 @@ func TestSharedSessionNodesRunSeriallyWithOwnAttribution(t *testing.T) {
 		t.Fatal("review node missing from graph")
 	}
 	if _, err := svc.finishWorkflowNodeAttempt(ctx, store, run, reviewNode, review,
-		NodeRunSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
+		RunflowNodeSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finish review: %v", err)
 	}
 	if len(sender.calls) != 3 {

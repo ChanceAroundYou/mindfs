@@ -49,10 +49,10 @@ func (e *routerToolEnv) interruptNodeTool(obs *SupervisionObservation) RouterToo
 				return "", fmt.Errorf("node %s is not a running node of this run; running nodes: %s", nodeID, supervisionRunningNodeList(obs))
 			}
 			return e.record(RouterAction{
-				Kind:      RouterActionInterruptNode,
-				NodeRunID: target.NodeRunID,
-				Reason:    target.NodeID,
-				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+				Kind:          RouterActionInterruptNode,
+				RunflowNodeID: target.RunflowNodeID,
+				Reason:        target.NodeID,
+				Body:          truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			})
 		},
 	}
@@ -136,8 +136,8 @@ func (e *routerToolEnv) sendToNodeTool() RouterToolSpec {
 				Mode:            mode,
 				Reason:          truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			}
-			if target != nil && target.NodeRunID != "" {
-				action.NodeRunID = target.NodeRunID
+			if target != nil && target.RunflowNodeID != "" {
+				action.RunflowNodeID = target.RunflowNodeID
 			}
 			return e.record(action)
 		},
@@ -243,7 +243,7 @@ func supervisionRunningNode(obs *SupervisionObservation, nodeID string) (*Superv
 		return nil, false
 	}
 	for i := range obs.OpenNodes {
-		if obs.OpenNodes[i].NodeID == nodeID && obs.OpenNodes[i].Status == NodeRunRunning {
+		if obs.OpenNodes[i].NodeID == nodeID && obs.OpenNodes[i].Status == RunflowNodeRunning {
 			return &obs.OpenNodes[i], true
 		}
 	}
@@ -256,7 +256,7 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 	}
 	var ids []string
 	for i := range obs.OpenNodes {
-		if obs.OpenNodes[i].Status == NodeRunRunning {
+		if obs.OpenNodes[i].Status == RunflowNodeRunning {
 			ids = append(ids, obs.OpenNodes[i].NodeID)
 		}
 	}
@@ -269,11 +269,11 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 // sendToNodeStatusError 把 §6.3 的终态/待答拒绝转成可执行的修复指引。
 func sendToNodeStatusError(nodeID, status string) error {
 	switch strings.TrimSpace(status) {
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		return fmt.Errorf("send_to_node cannot deliver to %s: waiting_user is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_ask using its ask_id/node_id", nodeID)
-	case NodeRunSuccess:
+	case RunflowNodeSuccess:
 		return fmt.Errorf("send_to_node cannot deliver to %s: node is success; call router_resume_node with reopen=true first", nodeID)
-	case NodeRunCancelled:
+	case RunflowNodeCancelled:
 		return fmt.Errorf("send_to_node cannot deliver to %s: node is cancelled; restore it first with router_resume_node restore=true", nodeID)
 	}
 	return nil

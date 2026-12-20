@@ -71,19 +71,19 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	if run == nil {
 		return nil
 	}
-	var node *NodeRun
+	var node *RunflowNode
 	if explicitRunID != "" {
-		if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
-			node = &nodeRun
-		} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+		if runflowNode, nodeErr := store.RunflowNodeBySessionKeyForRun(ctx, run.ID, sessionKey); nodeErr == nil {
+			node = &runflowNode
+		} else if !errors.Is(nodeErr, ErrRunflowNodeNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
 			if errors.Is(nodeErr, context.Canceled) {
 				return nil
 			}
 			return nodeErr
 		}
-	} else if nodeRun, nodeErr := store.WorkflowNodeRunBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
-		node = &nodeRun
-	} else if !errors.Is(nodeErr, ErrWorkflowNodeRunNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
+	} else if runflowNode, nodeErr := store.RunflowNodeBySessionKey(ctx, taskID, sessionKey); nodeErr == nil {
+		node = &runflowNode
+	} else if !errors.Is(nodeErr, ErrRunflowNodeNotFound) && !errors.Is(nodeErr, sql.ErrNoRows) {
 		if errors.Is(nodeErr, context.Canceled) {
 			return nil
 		}
@@ -105,9 +105,9 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	return err
 }
 
-// routerActivitySessionAcceptsSteps 判断找不到活跃 NodeRun 的 Session 是否仍是
+// routerActivitySessionAcceptsSteps 判断找不到活跃 RunflowNode 的 Session 是否仍是
 // 在执行中的 Run 共享会话。task.MainSessionKey 会在缺省时回填最近的
-// Activity/Run/NodeRun 会话，不能用来判断会话是否仍打开。已关闭的旧节点会话
+// Activity/Run/RunflowNode 会话，不能用来判断会话是否仍打开。已关闭的旧节点会话
 // 与旧 Run 会话继续上报时不再产生 step_observed。
 func routerActivitySessionAcceptsSteps(task Task, run *Runflow, sessionKey string) bool {
 	if task.Status != StatusRunning || run == nil {
@@ -117,7 +117,7 @@ func routerActivitySessionAcceptsSteps(task Task, run *Runflow, sessionKey strin
 		ProjectStatusFromRun(run) == StatusRunning
 }
 
-func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
+func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*RunflowNode) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -158,11 +158,11 @@ func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *Ta
 		StepKind:         stepKind,
 		StepSeq:          stepSeq,
 	}
-	var nodeRun *NodeRun
+	var runflowNode *RunflowNode
 	if len(node) > 0 {
-		nodeRun = node[0]
+		runflowNode = node[0]
 	}
-	applyRouterEventEnvelope(&ev, kind, nodeRun)
+	applyRouterEventEnvelope(&ev, kind, runflowNode)
 	return NewRouterStore(store.db).InsertEvent(ctx, ev)
 }
 

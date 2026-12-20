@@ -56,7 +56,7 @@ func TestHumanGateWaitingNotifiesCardOnce(t *testing.T) {
 	if len(gate) != 1 {
 		t.Fatalf("gate notices = %+v", gate)
 	}
-	row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
+	row, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

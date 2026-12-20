@@ -47,11 +47,11 @@ func (s *Service) reconcileRouterCancelledRun(ctx context.Context, store *TaskSt
 	if err != nil {
 		return false, err
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return false, err
 	}
-	if runflowHasOpenNodes(run, nodeRuns) {
+	if runflowHasOpenNodes(run, runflowNodes) {
 		if err := s.replayRouterRunCancelled(ctx, store, run); err != nil {
 			// 投影被别的写者动过：下一次启动再来（重放本身幂等）。
 			if errors.Is(err, ErrRunConflict) {
@@ -84,7 +84,7 @@ func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore
 		if workflowNodeStateSettled(run.NodeStates[node.ID]) {
 			continue
 		}
-		run.NodeStates[node.ID] = NodeRunCancelled
+		run.NodeStates[node.ID] = RunflowNodeCancelled
 		frozen = append(frozen, node.ID)
 	}
 	if len(frozen) == 0 {
@@ -106,12 +106,12 @@ func (s *Service) replayRouterRunCancelled(ctx context.Context, store *TaskStore
 // runflowHasCancelledNode 报告这一轮是否已经有节点被取消（节点级取消的
 // 证据）。整轮取消另看 run_cancelled 账本，两者语义不同。
 func runflowHasCancelledNode(ctx context.Context, store *TaskStore, runID string) (bool, error) {
-	rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+	rows, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return false, err
 	}
 	for _, row := range rows {
-		if row.Status == NodeRunCancelled {
+		if row.Status == RunflowNodeCancelled {
 			return true, nil
 		}
 	}
@@ -128,11 +128,11 @@ func (s *Service) repairCancelledNodeProjections(ctx context.Context, store *Tas
 		if err != nil {
 			return false, err
 		}
-		rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+		rows, err := store.ListRunflowNodes(ctx, runID)
 		if err != nil {
 			return false, err
 		}
-		latest := map[string]NodeRun{}
+		latest := map[string]RunflowNode{}
 		for _, row := range rows {
 			if row.LoopPath != "" {
 				continue
@@ -147,10 +147,10 @@ func (s *Service) repairCancelledNodeProjections(ctx context.Context, store *Tas
 		}
 		changed := false
 		for nodeID, row := range latest {
-			if row.Status != NodeRunCancelled || run.NodeStates[nodeID] == NodeRunCancelled {
+			if row.Status != RunflowNodeCancelled || run.NodeStates[nodeID] == RunflowNodeCancelled {
 				continue
 			}
-			run.NodeStates[nodeID] = NodeRunCancelled
+			run.NodeStates[nodeID] = RunflowNodeCancelled
 			changed = true
 		}
 		if !changed {

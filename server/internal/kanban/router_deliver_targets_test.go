@@ -112,7 +112,7 @@ func TestDeliverActivityToActiveNodesBroadcastFansOutToEverySession(t *testing.T
 	}
 	got := map[string]ContinueRequest{}
 	for _, req := range reqs {
-		got[req.NodeRunID] = req
+		got[req.RunflowNodeID] = req
 	}
 	if len(reqs) != 2 || got[build.ID].SessionKey != "sess-build" || got[review.ID].SessionKey != "sess-review" {
 		t.Fatalf("deliveries = %#v, want one per active node", reqs)
@@ -174,7 +174,7 @@ func TestDeliverActivityToActiveNodesTargetsOneNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeliverActivityToActiveNodes: %v", err)
 	}
-	if len(reqs) != 1 || reqs[0].NodeRunID != review.ID || reqs[0].SessionKey != "sess-review" {
+	if len(reqs) != 1 || reqs[0].RunflowNodeID != review.ID || reqs[0].SessionKey != "sess-review" {
 		t.Fatalf("deliveries = %#v, want only review", reqs)
 	}
 	if reqs[0].CommentID != "c-target" {
@@ -291,16 +291,16 @@ func callSendToNodeToolE(t *testing.T, store *TaskStore, brief *SituationBrief, 
 }
 
 // startWorkflowNodeWithoutSession 复刻「已 claim、已 begin、会话还没绑定」的窗口。
-func startWorkflowNodeWithoutSession(t *testing.T, store *TaskStore, runID, nodeID string) NodeRun {
+func startWorkflowNodeWithoutSession(t *testing.T, store *TaskStore, runID, nodeID string) RunflowNode {
 	t.Helper()
 	ctx := context.Background()
-	nr := NodeRun{ID: workflowNodeRunID(runID, nodeID, "", 0, 1), RunID: runID, NodeID: nodeID, Attempt: 1, Status: NodeRunQueued}
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+	nr := RunflowNode{ID: runflowNodeID(runID, nodeID, "", 0, 1), RunID: runID, NodeID: nodeID, Attempt: 1, Status: RunflowNodeQueued}
+	claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun(%s) won=%v err=%v", nodeID, won, err)
+		t.Fatalf("ClaimRunflowNode(%s) won=%v err=%v", nodeID, won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, store.now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun(%s): %v", nodeID, err)
+	if err := store.BeginRunflowNode(ctx, claimed, store.now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode(%s): %v", nodeID, err)
 	}
 	return claimed
 }

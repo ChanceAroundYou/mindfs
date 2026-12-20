@@ -61,7 +61,7 @@ func turnSettledRunUnverified(nodes []RouterBriefEvidenceNode) string {
 	var stuck []string
 	for _, node := range nodes {
 		switch node.Status {
-		case NodeRunSuccess, NodeRunSkipped:
+		case RunflowNodeSuccess, RunflowNodeSkipped:
 			continue
 		}
 		stuck = append(stuck, node.NodeID+"="+node.Status)

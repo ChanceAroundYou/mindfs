@@ -162,7 +162,7 @@ func insertActivity(ctx context.Context, db messageQueueExecer, activity *TaskAc
 	res, err := db.ExecContext(ctx, query,
 		activity.ID, activity.TaskID, activity.RootID, activity.Type, activity.Author, activity.Role,
 		activity.Body, activity.WorkflowChoice, activity.WorkflowVersionID, activity.Status,
-		truncateSummary(activity.Summary), activity.Severity, activity.Class, activity.RunID, activity.NodeRunID, activity.SessionKey,
+		truncateSummary(activity.Summary), activity.Severity, activity.Class, activity.RunID, activity.RunflowNodeID, activity.SessionKey,
 		activity.PayloadJSON, activity.ToolUseID,
 		activity.ReplyToID, activity.RouterDecisionID, activity.Purpose, activity.Ordinal, boolToInt(activity.Hidden),
 		activity.CreatedAt.Format(time.RFC3339Nano), activity.UpdatedAt.Format(time.RFC3339Nano),

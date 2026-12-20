@@ -245,8 +245,8 @@ func TestWorkerEscalationFallbackReasonDistinguishesMode(t *testing.T) {
 func TestWorkerRequestEventWithRunIDAttachesNodeEvidence(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterEventFixture(t)
-	run := f.addRun(t, "task-1", "run-1", "worker", map[string]string{"agent-1": string(NodeRunRunning)})
-	f.addNodeRun(t, NodeRun{ID: "nr-verify-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning})
+	run := f.addRun(t, "task-1", "run-1", "worker", map[string]string{"agent-1": string(RunflowNodeRunning)})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-verify-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: RunflowNodeRunning})
 
 	ev := RouterEvent{
 		ID: "revt-run", RootID: f.root.ID, TaskID: "task-1", RunID: run.ID,

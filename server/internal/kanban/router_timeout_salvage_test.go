@@ -278,7 +278,7 @@ func briefTestRun(nodeStates map[string]string) *Runflow {
 // Run 里却有一个节点在 running。brief 必须以 Run 为准，否则 Router 被告知「没有
 // 活动执行」，一条本该转交的留言会被判成新开一轮。
 func TestBriefTaskStatusFollowsRunProjection(t *testing.T) {
-	run := briefTestRun(map[string]string{"input": NodeRunSuccess, "locate": NodeRunRunning})
+	run := briefTestRun(map[string]string{"input": RunflowNodeSuccess, "locate": RunflowNodeRunning})
 	stale := Task{ID: "task-1", Status: StatusWaitingUser}
 	if got := briefTaskStatus(run, stale); got != StatusRunning {
 		t.Fatalf("briefTaskStatus = %q, want %q", got, StatusRunning)
@@ -297,7 +297,7 @@ func TestBriefTaskStatusFollowsRunProjection(t *testing.T) {
 	}
 
 	// 任务已终态时投影不能把它拉回来。
-	done := briefTestRun(map[string]string{"input": NodeRunSuccess, "locate": NodeRunSuccess})
+	done := briefTestRun(map[string]string{"input": RunflowNodeSuccess, "locate": RunflowNodeSuccess})
 	cancelled := Task{ID: "task-1", Status: StatusCancelled}
 	if got := briefTaskStatus(done, cancelled); got != StatusCancelled {
 		t.Fatalf("terminal task derived %q, want %q", got, StatusCancelled)

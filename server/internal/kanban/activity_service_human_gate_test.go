@@ -12,22 +12,22 @@ func TestActivityService_NewMessageWhileHumanGateWaitsIsRejected(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	run, _ := f.seedRunState(t, NodeRunWaitingUser, NodeRunWaitingUser, StatusWaitingUser)
+	run, _ := f.seedRunState(t, RunflowNodeWaitingUser, RunflowNodeWaitingUser, StatusWaitingUser)
 
 	running, err := f.tasks.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
 	running.Graph = WorkflowDefinition{Nodes: []WorkflowNode{{ID: "gate-1", Kind: NodeKindHumanGate}}}
-	running.NodeStates = map[string]string{"gate-1": NodeRunWaitingUser}
+	running.NodeStates = map[string]string{"gate-1": RunflowNodeWaitingUser}
 	if err := f.tasks.SaveRunflow(ctx, running); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":gate-1::1:1", RunID: run.ID, NodeID: "gate-1",
-		Attempt: 1, Status: NodeRunWaitingUser, FinishedAt: time.Now().UTC(),
+		Attempt: 1, Status: RunflowNodeWaitingUser, FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "先跳过审批", CommentWorkflowChoiceEmpty, nil, TurnSelection{})

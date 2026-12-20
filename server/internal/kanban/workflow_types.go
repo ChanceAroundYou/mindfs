@@ -8,7 +8,7 @@ import (
 
 // ── WP-05/06 Workflow domain types (spec 2026-11-09) ────────────────────────
 // WorkflowVersion is immutable and lives on the control plane (main node).
-// Runflow/NodeRun are data-plane, stored with the Task's node and carry an
+// Runflow/RunflowNode are data-plane, stored with the Task's node and carry an
 // inlined immutable snapshot so workers never query the control plane.
 
 const (
@@ -26,21 +26,21 @@ const (
 	WorkflowTriggeredByAgentAuto = "agent_auto"
 	WorkflowTriggeredByScheduled = "scheduled"
 	// WorkflowTriggeredByLegacyImport 标记一次性迁移生成的历史 Run。
-	// 启动对账必须跳过它：这些 NodeRun 是审计证据，重放会真的再跑一遍 Agent。
+	// 启动对账必须跳过它：这些 RunflowNode 是审计证据，重放会真的再跑一遍 Agent。
 	// 它也不占「每任务至多一个非终态 Run」的名额，用户留言可以替换它。
 	WorkflowTriggeredByLegacyImport = "legacy_import"
 )
 
 const (
-	NodeRunPending     = "pending"
-	NodeRunQueued      = "queued"
-	NodeRunRunning     = "running"
-	NodeRunSuccess     = "success"
-	NodeRunFail        = "fail"
-	NodeRunWaitingUser = "waiting_user"
-	NodeRunSkipped     = "skipped"
-	NodeRunUnknown     = "unknown"
-	NodeRunCancelled   = "cancelled"
+	RunflowNodePending     = "pending"
+	RunflowNodeQueued      = "queued"
+	RunflowNodeRunning     = "running"
+	RunflowNodeSuccess     = "success"
+	RunflowNodeFail        = "fail"
+	RunflowNodeWaitingUser = "waiting_user"
+	RunflowNodeSkipped     = "skipped"
+	RunflowNodeUnknown     = "unknown"
+	RunflowNodeCancelled   = "cancelled"
 )
 
 const (
@@ -122,7 +122,7 @@ func (d WorkflowDefinition) AgentProfileFor(node WorkflowNode) WorkflowNodeAgent
 	return profile
 }
 
-// Triggered reports whether the node has a persisted NodeRun (queued/started).
+// Triggered reports whether the node has a persisted RunflowNode (queued/started).
 func (d WorkflowDefinition) node(id string) (WorkflowNode, bool) {
 	for _, n := range d.Nodes {
 		if n.ID == id {
@@ -248,18 +248,18 @@ type Runflow struct {
 	UpdatedAt      time.Time                 `json:"updated_at"`
 }
 
-// FrozenNodeIDs returns nodes that already triggered (have a NodeRun).
+// FrozenNodeIDs returns nodes that already triggered (have a RunflowNode).
 func (r *Runflow) FrozenNodeIDs() map[string]bool {
 	frozen := map[string]bool{}
 	for id, st := range r.NodeStates {
-		if st != "" && st != NodeRunPending {
+		if st != "" && st != RunflowNodePending {
 			frozen[id] = true
 		}
 	}
 	return frozen
 }
 
-type NodeRun struct {
+type RunflowNode struct {
 	ID        string `json:"id"`
 	RunID     string `json:"run_id"`
 	NodeID    string `json:"node_id"`
@@ -277,7 +277,7 @@ type NodeRun struct {
 	SessionHistory  []string `json:"session_history,omitempty"`
 	ExecutionGen    int64    `json:"-"` // 同一绑定原地重开时隔离旧执行，不改变消息目标。
 	BindingVersion  int64    `json:"binding_version,omitempty"`
-	// WorktreeID/Path/Branch 是该 NodeRun 的 workspace 归属（D16）。三者都空 =
+	// WorktreeID/Path/Branch 是该 RunflowNode 的 workspace 归属（D16）。三者都空 =
 	// 节点使用 Task 的共享主工作树/项目根，没有独立 worktree。
 	WorktreeID     string         `json:"worktree_id,omitempty"`
 	WorktreePath   string         `json:"worktree_path,omitempty"`

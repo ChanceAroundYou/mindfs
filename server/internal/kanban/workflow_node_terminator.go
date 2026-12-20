@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// WorkflowNodeTerminator 收掉一个 NodeRun 背后的会话进程。与 WorkflowNodeCanceller
+// WorkflowNodeTerminator 收掉一个 RunflowNode 背后的会话进程。与 WorkflowNodeCanceller
 // 是两件事，必须分开：
 //
 //   - Canceller 只打断**当前回合**（CancelSessionTurn）。CLI 进程继续活着，等下一个
@@ -21,10 +21,10 @@ import (
 //
 // 适配器缺失时调用方跳过（保持旧行为），不报错——legacy/测试装配可以没有这个端口。
 type WorkflowNodeTerminator interface {
-	TerminateWorkflowNode(ctx context.Context, nodeRun NodeRun) error
+	TerminateWorkflowNode(ctx context.Context, runflowNode RunflowNode) error
 }
 
-// SetWorkflowNodeTerminatorForRoot 绑定 root 感知的终止适配器。NodeRun 没有 root
+// SetWorkflowNodeTerminatorForRoot 绑定 root 感知的终止适配器。RunflowNode 没有 root
 // 列，关会话需要该 root 的 session manager，所以按 root 归置，与 canceller 同构。
 func (s *Service) SetWorkflowNodeTerminatorForRoot(rootID string, t WorkflowNodeTerminator) {
 	if s == nil || strings.TrimSpace(rootID) == "" {

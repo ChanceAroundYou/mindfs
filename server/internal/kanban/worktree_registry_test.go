@@ -34,15 +34,15 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 	}
 
 	// upsert + get
-	e, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a", RootID: root.ID, NodeRunID: "nr-1", State: WorktreeStateActive})
+	e, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a", RootID: root.ID, RunflowNodeID: "nr-1", State: WorktreeStateActive})
 	if err != nil {
 		t.Fatalf("UpsertWorktreeEntry: %v", err)
 	}
-	if e.WorktreeID != "agent/a" || e.NodeRunID != "nr-1" || e.State != WorktreeStateActive {
+	if e.WorktreeID != "agent/a" || e.RunflowNodeID != "nr-1" || e.State != WorktreeStateActive {
 		t.Fatalf("upserted = %+v, want active agent/a nr-1", e)
 	}
 	// 幂等 upsert：改 path 不增行
-	e2, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a2", RootID: root.ID, NodeRunID: "nr-1", State: WorktreeStateActive})
+	e2, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/a", Branch: "agent/a", Path: "/trees/a2", RootID: root.ID, RunflowNodeID: "nr-1", State: WorktreeStateActive})
 	if err != nil {
 		t.Fatalf("second UpsertWorktreeEntry: %v", err)
 	}
@@ -54,8 +54,8 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 		t.Fatalf("after upsert registry = %d rows, want 1", len(list))
 	}
 
-	// 第二棵树（不同 NodeRun）并存
-	if _, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: "/trees/b", RootID: root.ID, NodeRunID: "nr-2", State: WorktreeStateActive}); err != nil {
+	// 第二棵树（不同 RunflowNode）并存
+	if _, err := store.UpsertWorktreeEntry(ctx, WorktreeEntry{TaskID: taskID, WorktreeID: "agent/b", Branch: "agent/b", Path: "/trees/b", RootID: root.ID, RunflowNodeID: "nr-2", State: WorktreeStateActive}); err != nil {
 		t.Fatalf("upsert b: %v", err)
 	}
 	active, err := store.ListActiveWorktreeEntries(ctx, taskID)
@@ -66,16 +66,16 @@ func TestWorktreeRegistryCRUD(t *testing.T) {
 		t.Fatalf("active = %d, want 2", len(active))
 	}
 
-	// 按 NodeRun 归属查
-	byNR, err := store.FindWorktreeEntryByNodeRun(ctx, taskID, "nr-2")
+	// 按 RunflowNode 归属查
+	byNR, err := store.FindWorktreeEntryByRunflowNode(ctx, taskID, "nr-2")
 	if err != nil {
-		t.Fatalf("FindWorktreeEntryByNodeRun: %v", err)
+		t.Fatalf("FindWorktreeEntryByRunflowNode: %v", err)
 	}
 	if byNR.WorktreeID != "agent/b" {
 		t.Fatalf("by node run = %q, want agent/b", byNR.WorktreeID)
 	}
-	if _, err := store.FindWorktreeEntryByNodeRun(ctx, taskID, "nope"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("missing NodeRun err = %v, want ErrNoRows", err)
+	if _, err := store.FindWorktreeEntryByRunflowNode(ctx, taskID, "nope"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing RunflowNode err = %v, want ErrNoRows", err)
 	}
 
 	// state 守卫：merged 不能静默回到 active

@@ -62,7 +62,7 @@ func TestRouterApplyFailedDeliveryFinishesUnusedPlaceholder(t *testing.T) {
 			if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 				t.Fatalf("runs=%#v err=%v", runs, err)
 			}
-			nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+			nodes, err := store.ListRunflowNodes(ctx, run.ID)
 			if err != nil || len(nodes) != 0 {
 				t.Fatalf("unexpected execution: nodes=%#v err=%v", nodes, err)
 			}

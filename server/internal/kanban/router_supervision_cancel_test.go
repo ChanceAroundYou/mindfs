@@ -24,11 +24,11 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 
-	nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if nr.Status != NodeRunCancelled {
+	if nr.Status != RunflowNodeCancelled {
 		t.Fatalf("node run status = %q, want cancelled", nr.Status)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "cancel-node-turn")
@@ -65,7 +65,7 @@ func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 	if run == nil {
 		t.Fatal("run missing after pause_task")
 	}
-	if state := run.NodeStates["agent-1"]; state != NodeRunCancelled {
+	if state := run.NodeStates["agent-1"]; state != RunflowNodeCancelled {
 		t.Fatalf("run projection agent-1 = %q, want cancelled", state)
 	}
 	task, err := f.store.GetTask(context.Background(), "task-1")
@@ -83,10 +83,10 @@ func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 // TestSupervisionRefusesCancelRunWhileGateWaiting）。
 func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunRunning, "agent-2": NodeRunWaitingUser})
-	f.addNodeRun(t, NodeRun{
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeRunning, "agent-2": RunflowNodeWaitingUser})
+	f.addRunflowNode(t, RunflowNode{
 		ID: "nr-wait", RunID: "run-1", NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunWaitingUser, StartedAt: time.Now().Add(-time.Minute),
+		Status: RunflowNodeWaitingUser, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_stop_runflow",
@@ -102,15 +102,15 @@ func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 	if run == nil {
 		t.Fatal("run missing after pause_task")
 	}
-	if state := run.NodeStates["agent-2"]; state != NodeRunCancelled {
+	if state := run.NodeStates["agent-2"]; state != RunflowNodeCancelled {
 		t.Fatalf("run projection agent-2 = %q, want cancelled", state)
 	}
-	nodes, err := f.store.ListWorkflowNodeRuns(context.Background(), "run-1")
+	nodes, err := f.store.ListRunflowNodes(context.Background(), "run-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	for _, nr := range nodes {
-		if nr.ID == "nr-wait" && nr.Status != NodeRunCancelled {
+		if nr.ID == "nr-wait" && nr.Status != RunflowNodeCancelled {
 			t.Fatalf("waiting_user node run = %q, want cancelled", nr.Status)
 		}
 	}
@@ -122,12 +122,12 @@ func TestSupervisionRefusesCancelOfGateWaitingNode(t *testing.T) {
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{{
-			NodeID: "gate-1", NodeRunID: "nr-gate", NodeKind: NodeKindHumanGate,
-			Status: NodeRunWaitingUser,
+			NodeID: "gate-1", RunflowNodeID: "nr-gate", NodeKind: NodeKindHumanGate,
+			Status: RunflowNodeWaitingUser,
 		}},
 	}}
 	err := validateSupervisionActions(brief, []RouterAction{{
-		Kind: RouterActionCancelNode, NodeRunID: "nr-gate", Reason: "不想等了",
+		Kind: RouterActionCancelNode, RunflowNodeID: "nr-gate", Reason: "不想等了",
 	}}, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
 	if err == nil {
 		t.Fatal("cancel_node on a gate waiting for approval must be refused")
@@ -145,12 +145,12 @@ func TestSupervisionRefusesCancelRunWhileGateWaiting(t *testing.T) {
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{
 			{
-				NodeID: "gate-1", NodeRunID: "nr-gate", NodeKind: NodeKindHumanGate,
-				Status: NodeRunWaitingUser,
+				NodeID: "gate-1", RunflowNodeID: "nr-gate", NodeKind: NodeKindHumanGate,
+				Status: RunflowNodeWaitingUser,
 			},
 			{
-				NodeID: "agent-1", NodeRunID: "nr-agent", NodeKind: NodeKindAgent,
-				Status: NodeRunRunning,
+				NodeID: "agent-1", RunflowNodeID: "nr-agent", NodeKind: NodeKindAgent,
+				Status: RunflowNodeRunning,
 			},
 		},
 	}}
@@ -171,11 +171,11 @@ func TestSupervisionCancelCombinedWithOtherWritesIsAllowed(t *testing.T) {
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{{
-			NodeID: "agent-1", NodeRunID: "nr-1", NodeKind: NodeKindAgent, Status: NodeRunRunning,
+			NodeID: "agent-1", RunflowNodeID: "nr-1", NodeKind: NodeKindAgent, Status: RunflowNodeRunning,
 		}},
 	}}
 	actions := []RouterAction{
-		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "卡死", Seq: 0},
+		{Kind: RouterActionCancelNode, RunflowNodeID: "nr-1", Reason: "卡死", Seq: 0},
 		{Kind: RouterActionResumeRun, Reason: "再推一把", Seq: 1},
 	}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
@@ -201,7 +201,7 @@ func TestSupervisionCancelTaskOnTerminalTaskIsRefused(t *testing.T) {
 }
 
 // 行为：取消保留现场 —— 节点行与它的会话绑定都还在，只是状态变成 cancelled。
-func TestSupervisionCancelKeepsNodeRunEvidence(t *testing.T) {
+func TestSupervisionCancelKeepsRunflowNodeEvidence(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
 		tool: "router_stop_runflow",
@@ -213,11 +213,11 @@ func TestSupervisionCancelKeepsNodeRunEvidence(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 
-	nr, err := f.store.WorkflowNodeRunByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
+	nr, err := f.store.RunflowNodeByKey(context.Background(), "run-1", "agent-1", "", 0, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if nr.Status != NodeRunCancelled {
+	if nr.Status != RunflowNodeCancelled {
 		t.Fatalf("node run status = %q, want cancelled", nr.Status)
 	}
 	if nr.SessionKey != "sess-idle" {
@@ -245,12 +245,12 @@ func TestSupervisionAllowsMultipleCancelActions(t *testing.T) {
 	brief := &SituationBrief{Supervision: &SupervisionObservation{
 		Mode: RouterSupervisionOn,
 		OpenNodes: []SupervisionNodeState{{
-			NodeID: "agent-1", NodeRunID: "nr-1", NodeKind: NodeKindAgent, Status: NodeRunRunning,
+			NodeID: "agent-1", RunflowNodeID: "nr-1", NodeKind: NodeKindAgent, Status: RunflowNodeRunning,
 		}},
 	}}
 	actions := []RouterAction{
-		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "卡死", Seq: 0},
-		{Kind: RouterActionCancelNode, NodeRunID: "nr-1", Reason: "还是卡死", Seq: 1},
+		{Kind: RouterActionCancelNode, RunflowNodeID: "nr-1", Reason: "卡死", Seq: 0},
+		{Kind: RouterActionCancelNode, RunflowNodeID: "nr-1", Reason: "还是卡死", Seq: 1},
 	}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}); err != nil {
 		t.Fatalf("multiple cancel actions must no longer be capped per turn: %v", err)

@@ -17,22 +17,22 @@ import (
 // 而确认动作从来没有生产调用方，任务就一轮轮 park。这一档砍掉之后必须给 Router
 // 一条真出路：读会话判清，干完了定论，没干完补做。
 
-// unverifiedNodeRun 造一行「跑成功了但结论没核对过」的顶层节点行。
-func unverifiedNodeRun(t *testing.T, svc *Service, store *TaskStore, root fs.RootInfo, run *Runflow, nodeID string, attempt int) NodeRun {
+// unverifiedRunflowNode 造一行「跑成功了但结论没核对过」的顶层节点行。
+func unverifiedRunflowNode(t *testing.T, svc *Service, store *TaskStore, root fs.RootInfo, run *Runflow, nodeID string, attempt int) RunflowNode {
 	t.Helper()
 	output := map[string]any{
 		"outcome": "done", "unverified": true, "summary": "转换器兜底出来的结论",
 		"changes": []string{"server/main.go"},
 	}
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID:      workflowNodeRunID(run.ID, nodeID, "", 0, attempt),
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID:      runflowNodeID(run.ID, nodeID, "", 0, attempt),
 		RunID:   run.ID,
 		NodeID:  nodeID,
 		Attempt: attempt,
-		Status:  NodeRunSuccess,
+		Status:  RunflowNodeSuccess,
 		Output:  output,
 	})
-	row, err := store.WorkflowNodeRunByID(context.Background(), nr.ID)
+	row, err := store.RunflowNodeByID(context.Background(), nr.ID)
 	if err != nil {
 		t.Fatalf("read back node run: %v", err)
 	}
@@ -47,15 +47,15 @@ func unverifiedNodeRun(t *testing.T, svc *Service, store *TaskStore, root fs.Roo
 func TestUnverifiedNodeIsOfferedTheSettlingVerb(t *testing.T) {
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent}
 	found := false
-	for _, a := range briefNodeActions(node, NodeRunSuccess, true) {
+	for _, a := range briefNodeActions(node, RunflowNodeSuccess, true) {
 		if a == "set_node_status" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("actions = %v, want set_node_status for an unverified success", briefNodeActions(node, NodeRunSuccess, true))
+		t.Fatalf("actions = %v, want set_node_status for an unverified success", briefNodeActions(node, RunflowNodeSuccess, true))
 	}
-	if actions := briefNodeActions(node, NodeRunSuccess, false); len(actions) != 1 || actions[0] != "resume_node" {
+	if actions := briefNodeActions(node, RunflowNodeSuccess, false); len(actions) != 1 || actions[0] != "resume_node" {
 		t.Fatalf("actions = %v, a verified success only allows explicit reopen", actions)
 	}
 }
@@ -65,7 +65,7 @@ func TestUnverifiedNodeIsOfferedTheSettlingVerb(t *testing.T) {
 func TestUnverifiedNodesAreTheirOwnBucket(t *testing.T) {
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": "pending"})
-	unverifiedNodeRun(t, f.svc, f.store, f.root, run, "agent-1", 1)
+	unverifiedRunflowNode(t, f.svc, f.store, f.root, run, "agent-1", 1)
 	task, err := f.store.GetTask(context.Background(), "task-1")
 	must(t, err, "GetTask")
 	f.svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}})
@@ -84,7 +84,7 @@ func TestUnverifiedNodesAreTheirOwnBucket(t *testing.T) {
 	}
 	// 校验层认它当定论目标，否则 router_reconcile_node 会被整轮驳回。
 	action := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "agent-1",
-		NodeRunID: obs.UnverifiedNodes[0].NodeRunID, Body: "会话里活干完了，产出确实落盘", Status: NodeRunSuccess}
+		RunflowNodeID: obs.UnverifiedNodes[0].RunflowNodeID, Body: "会话里活干完了，产出确实落盘", Status: RunflowNodeSuccess}
 	// 定 success 必须有转录证据（防「没读过会话就宣称干完」）。
 	obs.UnverifiedNodes[0].Progress = &NodeProgressView{}
 	brief := &SituationBrief{Supervision: obs}
@@ -96,29 +96,29 @@ func TestUnverifiedNodesAreTheirOwnBucket(t *testing.T) {
 // 核对成功：状态不动，unverified 清掉，真实产出保住，事件记下凭什么。
 func TestSettlingUnverifiedNodeKeepsItsOutput(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-unverified-verify")
-	nr := unverifiedNodeRun(t, svc, store, root, run, "node-1", 1)
+	nr := unverifiedRunflowNode(t, svc, store, root, run, "node-1", 1)
 
-	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess,
+	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess,
 		"会话里 12 次工具调用，改动确实落盘"); err != nil {
 		t.Fatalf("SetNodeStatusForRouter: %v", err)
 	}
 	ctx := context.Background()
-	row, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	row, err := store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
 		t.Fatalf("read back node run: %v", err)
 	}
-	if row.Status != NodeRunSuccess {
+	if row.Status != RunflowNodeSuccess {
 		t.Fatalf("status = %s, want it unchanged (the node did finish)", row.Status)
 	}
 	if unverified, _ := row.Output["unverified"].(bool); unverified {
 		t.Fatalf("output = %+v, unverified must be cleared after the Router settled it", row.Output)
 	}
 	// 核对不是重写产出：节点干了什么必须还在，否则证据反而丢了。
-	if got := nodeRunText(row, "summary"); !strings.Contains(got, "转换器兜底") {
+	if got := runflowNodeText(row, "summary"); !strings.Contains(got, "转换器兜底") {
 		t.Fatalf("summary = %q, the node's real output was overwritten", got)
 	}
-	if !strings.Contains(nodeRunText(row, "verified_by"), "落盘") {
-		t.Fatalf("verified_by = %q, want the reason the Router settled on", nodeRunText(row, "verified_by"))
+	if !strings.Contains(runflowNodeText(row, "verified_by"), "落盘") {
+		t.Fatalf("verified_by = %q, want the reason the Router settled on", runflowNodeText(row, "verified_by"))
 	}
 	var eventType string
 	if err := store.db.QueryRowContext(ctx,
@@ -135,7 +135,7 @@ func TestSettlingUnverifiedNodeKeepsItsOutput(t *testing.T) {
 // unverified 在的时候不通过，清掉之后通过，且通过的只有证据资格这一点差别。
 func TestSettlingUnverifiedNodeUnblocksTheCompletionContract(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{
 		"outcome": "done", "unverified": true, "summary": "转换器兜底出来的结论",
 	}, "")
 
@@ -146,11 +146,11 @@ func TestSettlingUnverifiedNodeUnblocksTheCompletionContract(t *testing.T) {
 
 	// Router 定论后落到库里的那一行：状态不变，unverified 清掉。
 	ctx := context.Background()
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
-		ID: "run-c-build-1", RunID: f.run.ID, NodeID: "build", Attempt: 1, Status: NodeRunSuccess,
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
+		ID: "run-c-build-1", RunID: f.run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeSuccess,
 		Output: map[string]any{"outcome": "done", "summary": "转换器兜底出来的结论",
 			"verified_by": "会话里活干完了"},
-	}), "UpsertWorkflowNodeRun")
+	}), "UpsertRunflowNode")
 
 	if item := completionItem(t, f.evaluate(t), "build-done"); !item.Pass {
 		t.Fatalf("item = %+v, want it to pass once the conclusion is verified", item)
@@ -160,8 +160,8 @@ func TestSettlingUnverifiedNodeUnblocksTheCompletionContract(t *testing.T) {
 // 活没干完不能靠「定成 success」蒙过去：状态已是 success，只能走补做。
 func TestSettlingUnverifiedNodeRefusesNonConclusionStatus(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-unverified-refuse")
-	nr := unverifiedNodeRun(t, svc, store, root, run, "node-1", 1)
-	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunFail, "其实没干完")
+	nr := unverifiedRunflowNode(t, svc, store, root, run, "node-1", 1)
+	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeFail, "其实没干完")
 	if err == nil || !strings.Contains(err.Error(), "router_resume_node") {
 		t.Fatalf("err = %v, want a refusal pointing at retry", err)
 	}
@@ -170,12 +170,12 @@ func TestSettlingUnverifiedNodeRefusesNonConclusionStatus(t *testing.T) {
 // 核对过的结论不再接受第二次「定论」，也不把产出重写一遍。
 func TestSettlingVerifiedConclusionIsRefused(t *testing.T) {
 	svc, root, store, task, run := nodeStatusHarness(t, "run-unverified-twice")
-	nr := unverifiedNodeRun(t, svc, store, root, run, "node-1", 1)
-	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess,
+	nr := unverifiedRunflowNode(t, svc, store, root, run, "node-1", 1)
+	if err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess,
 		"会话里活干完了"); err != nil {
 		t.Fatalf("first settle: %v", err)
 	}
-	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, NodeRunSuccess, "再定论一次")
+	err := svc.SetNodeStatusForRouter(context.Background(), task.RootID, task.ID, nr.ID, RunflowNodeSuccess, "再定论一次")
 	if err == nil {
 		t.Fatal("a second settle was accepted; the conclusion is already verified")
 	}

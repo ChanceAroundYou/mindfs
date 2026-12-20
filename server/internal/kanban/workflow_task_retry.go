@@ -22,13 +22,13 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 		return TaskDetail{}, err
 	}
 	if len(runs) == 0 {
-		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return TaskDetail{}, fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, runs[0].ID)
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	latest := map[string]NodeRun{}
+	latest := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath != "" {
 			continue
@@ -39,7 +39,7 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 	}
 	for _, row := range latest {
 		switch row.Status {
-		case NodeRunFail, NodeRunUnknown, NodeRunWaitingUser:
+		case RunflowNodeFail, RunflowNodeUnknown, RunflowNodeWaitingUser:
 			if _, err := s.CreateWorkflowNodeAttempt(ctx, rootID, task.ID, row.ID, reason); err != nil {
 				return TaskDetail{}, err
 			}
@@ -54,11 +54,11 @@ func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string)
 	if err != nil || len(runs) == 0 {
 		return false
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, runs[0].ID)
+	rows, err := store.ListRunflowNodes(ctx, runs[0].ID)
 	if err != nil {
 		return false
 	}
-	latest := map[string]NodeRun{}
+	latest := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath == "" {
 			if old, ok := latest[row.NodeID]; !ok || row.Attempt > old.Attempt {
@@ -67,7 +67,7 @@ func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string)
 		}
 	}
 	for _, row := range latest {
-		if row.Status == NodeRunFail || row.Status == NodeRunUnknown {
+		if row.Status == RunflowNodeFail || row.Status == RunflowNodeUnknown {
 			return true
 		}
 	}

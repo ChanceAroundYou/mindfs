@@ -26,7 +26,7 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	nodeID, model = strings.TrimSpace(nodeID), strings.TrimSpace(model)
 	if nodeID == "" || model == "" {
@@ -40,18 +40,18 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 		return err
 	}
 	if !found || run == nil {
-		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
 	node, err := requireAgentNode(run, nodeID)
 	if err != nil {
 		return err
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
-	if nodeRunInFlight(rows, nodeID) {
-		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrWorkflowNodeRunNotActionable, nodeID)
+	if runflowNodeInFlight(rows, nodeID) {
+		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrRunflowNodeNotActionable, nodeID)
 	}
 	profile := run.Graph.AgentProfileFor(node)
 	if latest, ok := latestTopLevelAttempt(rows, nodeID); ok && strings.TrimSpace(latest.CapabilityBasis) != "" {
@@ -59,7 +59,7 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	}
 	profile.Model = model
 	if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {
-		return fmt.Errorf("%w: %v", ErrWorkflowNodeRunNotActionable, err)
+		return fmt.Errorf("%w: %v", ErrRunflowNodeNotActionable, err)
 	}
 	for attempt := 0; attempt < 5; attempt++ {
 		setGraphNodeParam(&run.Graph, nodeID, "model", model)
@@ -94,7 +94,7 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	nodeID, sessionKey = strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey)
 	if nodeID == "" || sessionKey == "" {
@@ -105,7 +105,7 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 		return err
 	}
 	if !found || run == nil {
-		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
 	if _, err := requireAgentNode(run, nodeID); err != nil {
 		return err
@@ -122,13 +122,13 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 		}
 	}
 	if !allowed {
-		return fmt.Errorf("%w: session %s does not belong to this task", ErrWorkflowNodeRunNotActionable, sessionKey)
+		return fmt.Errorf("%w: session %s does not belong to this task", ErrRunflowNodeNotActionable, sessionKey)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
-	var latest *NodeRun
+	var latest *RunflowNode
 	for i := range rows {
 		if rows[i].NodeID != nodeID {
 			continue
@@ -138,13 +138,13 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 		}
 	}
 	if latest == nil {
-		return fmt.Errorf("%w: node %s has no run row to bind", ErrWorkflowNodeRunNotActionable, nodeID)
+		return fmt.Errorf("%w: node %s has no run row to bind", ErrRunflowNodeNotActionable, nodeID)
 	}
-	if latest.Status == NodeRunSuccess || latest.Status == NodeRunSkipped {
-		return fmt.Errorf("%w: 节点 %s 已成功收尾，不能重绑会话", ErrWorkflowNodeRunNotActionable, nodeID)
+	if latest.Status == RunflowNodeSuccess || latest.Status == RunflowNodeSkipped {
+		return fmt.Errorf("%w: 节点 %s 已成功收尾，不能重绑会话", ErrRunflowNodeNotActionable, nodeID)
 	}
-	if nodeRunInFlight(rows, nodeID) {
-		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrWorkflowNodeRunNotActionable, nodeID)
+	if runflowNodeInFlight(rows, nodeID) {
+		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrRunflowNodeNotActionable, nodeID)
 	}
 	if err := store.RebindWorkflowNodeSession(ctx, *latest, sessionKey); err != nil {
 		return err
@@ -165,17 +165,17 @@ func (s *Service) PatchRunflowForRouter(ctx context.Context, rootID, taskID, run
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
 	if !found || run == nil {
-		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
 	if strings.TrimSpace(runID) == "" || run.ID != strings.TrimSpace(runID) {
-		return fmt.Errorf("%w: run %s is not the current run", ErrWorkflowNodeRunNotActionable, runID)
+		return fmt.Errorf("%w: run %s is not the current run", ErrRunflowNodeNotActionable, runID)
 	}
 	if err := validateRouterPatchNodeProfiles(run.Graph, patch); err != nil {
 		return err
@@ -209,7 +209,7 @@ func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID,
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	nodeID = strings.TrimSpace(nodeID)
 	if nodeID == "" {
@@ -220,24 +220,24 @@ func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID,
 		return err
 	}
 	if !found || run == nil {
-		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
 	node, err := requireAgentNode(run, nodeID)
 	if err != nil {
 		return err
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return err
 	}
-	if nodeRunInFlight(rows, nodeID) {
-		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrWorkflowNodeRunNotActionable, nodeID)
+	if runflowNodeInFlight(rows, nodeID) {
+		return fmt.Errorf("%w: 节点 %s 正在运行，运行中不切换", ErrRunflowNodeNotActionable, nodeID)
 	}
-	if nodeRunStarted(rows, nodeID) {
-		return fmt.Errorf("%w: 节点 %s 已经跑过，跳过只用于还没开始执行的节点", ErrWorkflowNodeRunNotActionable, nodeID)
+	if runflowNodeStarted(rows, nodeID) {
+		return fmt.Errorf("%w: 节点 %s 已经跑过，跳过只用于还没开始执行的节点", ErrRunflowNodeNotActionable, nodeID)
 	}
-	if state := strings.TrimSpace(run.NodeStates[nodeID]); state != "" && state != NodeRunPending {
-		return fmt.Errorf("%w: 节点 %s 已经是 %s", ErrWorkflowNodeRunNotActionable, nodeID, state)
+	if state := strings.TrimSpace(run.NodeStates[nodeID]); state != "" && state != RunflowNodePending {
+		return fmt.Errorf("%w: 节点 %s 已经是 %s", ErrRunflowNodeNotActionable, nodeID, state)
 	}
 	if _, err := s.commitSkippedWorkflowNode(ctx, store, run, node, reason); err != nil {
 		return err
@@ -256,11 +256,11 @@ func requireAgentNode(run *Runflow, nodeID string) (WorkflowNode, error) {
 			continue
 		}
 		if node.Kind != NodeKindAgent {
-			return WorkflowNode{}, fmt.Errorf("%w: 节点 %s 是 %s，节点级管理只支持 agent 节点", ErrWorkflowNodeRunNotActionable, nodeID, node.Kind)
+			return WorkflowNode{}, fmt.Errorf("%w: 节点 %s 是 %s，节点级管理只支持 agent 节点", ErrRunflowNodeNotActionable, nodeID, node.Kind)
 		}
 		return node, nil
 	}
-	return WorkflowNode{}, fmt.Errorf("%w: unknown node %q", ErrWorkflowNodeRunNotActionable, nodeID)
+	return WorkflowNode{}, fmt.Errorf("%w: unknown node %q", ErrRunflowNodeNotActionable, nodeID)
 }
 
 // setGraphNodeParam 改图里某个节点的参数（写时复制，避免与其它 Run 共享 map）。
@@ -279,20 +279,20 @@ func setGraphNodeParam(graph *WorkflowDefinition, nodeID, key, value string) {
 	}
 }
 
-// nodeRunInFlight 报告某节点最新一次尝试是否还在跑（运行中不切换的唯一依据）。
-func nodeRunInFlight(rows []NodeRun, nodeID string) bool {
+// runflowNodeInFlight 报告某节点最新一次尝试是否还在跑（运行中不切换的唯一依据）。
+func runflowNodeInFlight(rows []RunflowNode, nodeID string) bool {
 	latest, ok := latestTopLevelRow(rows, nodeID)
-	return ok && (latest.Status == NodeRunQueued || latest.Status == NodeRunRunning)
+	return ok && (latest.Status == RunflowNodeQueued || latest.Status == RunflowNodeRunning)
 }
 
-// nodeRunStarted 报告某节点是否已经有任何一次尝试（跳过只用于真正没跑过的节点）。
-func nodeRunStarted(rows []NodeRun, nodeID string) bool {
+// runflowNodeStarted 报告某节点是否已经有任何一次尝试（跳过只用于真正没跑过的节点）。
+func runflowNodeStarted(rows []RunflowNode, nodeID string) bool {
 	_, ok := latestTopLevelRow(rows, nodeID)
 	return ok
 }
 
-func latestTopLevelRow(rows []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
+func latestTopLevelRow(rows []RunflowNode, nodeID string) (RunflowNode, bool) {
+	var latest RunflowNode
 	found := false
 	for _, row := range rows {
 		if row.NodeID != nodeID || row.LoopPath != "" {

@@ -274,7 +274,7 @@ func workflowTemplateSourceNodes(graph WorkflowDefinition, run *Runflow) []Workf
 	}
 	out := make([]WorkflowPublishSourceNode, 0)
 	for id, state := range run.NodeStates {
-		if state != NodeRunSuccess {
+		if state != RunflowNodeSuccess {
 			continue
 		}
 		node, ok := nodesByID[id]

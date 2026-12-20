@@ -101,7 +101,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 			},
 			Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}},
 		},
-		NodeStates:     map[string]string{"a": kanban.NodeRunSuccess},
+		NodeStates:     map[string]string{"a": kanban.RunflowNodeSuccess},
 		NodeOutputs:    map[string]map[string]any{"a": {"done": true}},
 		SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{},
 	}

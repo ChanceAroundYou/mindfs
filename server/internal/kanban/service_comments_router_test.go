@@ -21,7 +21,7 @@ func TestPostCommentRoutesThroughRouterBeforeWaitingNode(t *testing.T) {
 		RootID: f.rootID, TaskID: "task-1", CommentID: "c-router-1",
 		Author: "user", Role: RoleUser, Body: body,
 		WorkflowChoice: CommentWorkflowChoiceSpecified, WorkflowVersionID: "workflow-debug@r1",
-		ExpectedNodeRunID: "nr-waiting-1",
+		ExpectedRunflowNodeID: "nr-waiting-1",
 	})
 	if err != nil {
 		t.Fatalf("PostComment: %v", err)
@@ -60,7 +60,7 @@ func TestPostCommentRoutesThroughRouterBeforeWaitingNode(t *testing.T) {
 	if _, _, err := f.svc.PostComment(ctx, PostCommentServiceInput{
 		RootID: f.rootID, TaskID: "task-1", CommentID: "c-router-1",
 		Author: "user", Role: RoleUser, Body: body,
-		ExpectedNodeRunID: "nr-waiting-1",
+		ExpectedRunflowNodeID: "nr-waiting-1",
 	}); err != nil {
 		t.Fatalf("PostComment replay: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestPostCommentPreservesInstructionWhenRouterUnavailable(t *testing.T) {
 			act, _, err := f.svc.PostComment(ctx, PostCommentServiceInput{
 				RootID: f.rootID, TaskID: "task-1", CommentID: "c-no-router",
 				Author: "user", Role: RoleUser, Body: body,
-				ExpectedNodeRunID: "nr-waiting",
+				ExpectedRunflowNodeID: "nr-waiting",
 			})
 			if !errors.Is(err, ErrRouterUnavailable) {
 				t.Fatalf("err = %v, want ErrRouterUnavailable", err)

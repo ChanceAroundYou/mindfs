@@ -12,7 +12,7 @@ import (
 // 规则：新增列要同时改这里的建表 DDL、DropTaskUnique 的重建语句、原文件的
 // ALTER 列表与 scan/INSERT 三处，缺一处老库就会被静默丢列。
 
-// migrateRunflows creates runtime snapshots and NodeRun attempts in the task-node SQLite DB.
+// migrateRunflows creates runtime snapshots and RunflowNode attempts in the task-node SQLite DB.
 // D14：一个任务可以有多个历史 Run，但至多一个非终态 Run。SQLite 不能原地去掉
 // UNIQUE(task_id)，所以先按 sqlite_master 的 DDL 判断旧表，再做标准表重建。
 func (s *TaskStore) migrateRunflows() error {

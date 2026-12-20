@@ -39,11 +39,11 @@ type workflowTurnRequest struct {
 	// 只有 RunWorkflowNode 置位。用户在这条会话里留言后的问答（SendWorkflowComment）
 	// 是给人看的答复，仍然提醒。
 	SilentCompletion bool
-	// NodeRunID 标记这一轮属于哪个节点（RunWorkflowNode / SendWorkflowComment
+	// RunflowNodeID 标记这一轮属于哪个节点（RunWorkflowNode / SendWorkflowComment
 	// 置位）。它作为回合 owner 登记进会话层：共享会话上取消按 owner 钉住，
 	// 兄弟节点的取消打不到这一轮（I-1）。
-	NodeRunID       string
-	SettlementOwner *kanban.NodeRun
+	RunflowNodeID   string
+	SettlementOwner *kanban.RunflowNode
 	// OnToolCall 让调用方观察本轮流式上报的工具调用（含状态变化）。结果转换
 	// 用它数写操作，核对「声称完成」是否有事实支撑；可为 nil。
 	OnToolCall func(agenttypes.ToolCall)
@@ -102,26 +102,26 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 		if reusable(exec.ReuseSessionKey) {
 			return strings.TrimSpace(exec.ReuseSessionKey), nil
 		}
-		if reusable(exec.NodeRun.SessionKey) {
-			return strings.TrimSpace(exec.NodeRun.SessionKey), nil
+		if reusable(exec.RunflowNode.SessionKey) {
+			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 		}
 	case kanban.SessionReuseAlwaysNew:
 		// Explicitly never reuse.
 	case kanban.SessionReuseRun:
 		// 2026-11-20 起的默认：一轮 Run 一条会话。Run 已绑定的会话优先；没有
-		// 时回落到这个 NodeRun 自己已绑定的会话 —— 升级前创建的 Run 没有共享
+		// 时回落到这个 RunflowNode 自己已绑定的会话 —— 升级前创建的 Run 没有共享
 		// 会话，恢复中的节点必须继续它原来那段对话，而不是被切到新对话。
 		if reusable(exec.RunSessionKey) {
 			return strings.TrimSpace(exec.RunSessionKey), nil
 		}
-		if reusable(exec.NodeRun.SessionKey) {
-			return strings.TrimSpace(exec.NodeRun.SessionKey), nil
+		if reusable(exec.RunflowNode.SessionKey) {
+			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 		}
 	default: // per_node
-		// A persisted NodeRun session means this is a resume/re-claim, not a
+		// A persisted RunflowNode session means this is a resume/re-claim, not a
 		// fresh attempt; continue the conversation it already started.
-		if reusable(exec.NodeRun.SessionKey) {
-			return strings.TrimSpace(exec.NodeRun.SessionKey), nil
+		if reusable(exec.RunflowNode.SessionKey) {
+			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 		}
 	}
 	profile := workflowNodeProfile(exec)
@@ -141,7 +141,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	// 同一条任务每轮都会新建 worker 会话，名字只取任务名+编号会让它们在会话列表
 	// 里完全一样。把节点名、重试/循环标记与触发这轮的用户留言拼进后缀，轮次之间
 	// 才分得开。
-	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.NodeRun)
+	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)
 	if policy == kanban.SessionReuseRun {
 		// 共享会话不属于某个节点：名字里不出现节点名，只带这轮留言的片段。
 		name = kanban.RunflowSessionName(base, exec.UserInput)
@@ -176,7 +176,7 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 	if strings.TrimSpace(exec.RootID) == "" {
 		return kanban.WorkflowNodeResult{}, errors.New("root_id required")
 	}
-	if strings.TrimSpace(exec.NodeRun.SessionKey) == "" {
+	if strings.TrimSpace(exec.RunflowNode.SessionKey) == "" {
 		return kanban.WorkflowNodeResult{}, errors.New("session_key required")
 	}
 	if strings.TrimSpace(exec.Prompt) == "" {
@@ -187,8 +187,8 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 	req := workflowTurnRequest{
 		RootID:           exec.RootID,
 		RuntimeRootPath:  exec.RuntimeRootPath,
-		SessionKey:       strings.TrimSpace(exec.NodeRun.SessionKey),
-		SessionName:      s.sessionTitle(exec.RootID, exec.NodeRun.SessionKey),
+		SessionKey:       strings.TrimSpace(exec.RunflowNode.SessionKey),
+		SessionName:      s.sessionTitle(exec.RootID, exec.RunflowNode.SessionKey),
 		Agent:            profile.Agent,
 		Model:            profile.Model,
 		Mode:             profile.Mode,
@@ -197,8 +197,8 @@ func (s *AppContext) RunWorkflowNode(ctx context.Context, exec kanban.WorkflowNo
 		PlanMode:         profile.PlanMode,
 		Prompt:           exec.Prompt,
 		SilentCompletion: true,
-		NodeRunID:        strings.TrimSpace(exec.NodeRun.ID),
-		SettlementOwner:  &exec.NodeRun,
+		RunflowNodeID:    strings.TrimSpace(exec.RunflowNode.ID),
+		SettlementOwner:  &exec.RunflowNode,
 	}
 	// 写操作证据只从本轮流式工具事件里数（不看转录正文）：修复轮产出的 done
 	// 要靠它核对「说做完了」与「真写过」是否一致。
@@ -230,7 +230,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 	if strings.TrimSpace(exec.RootID) == "" {
 		return errors.New("root_id required")
 	}
-	if strings.TrimSpace(exec.NodeRun.SessionKey) == "" {
+	if strings.TrimSpace(exec.RunflowNode.SessionKey) == "" {
 		return errors.New("session_key required")
 	}
 	message = strings.TrimSpace(message)
@@ -245,8 +245,8 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 	req := workflowTurnRequest{
 		RootID:          exec.RootID,
 		RuntimeRootPath: exec.RuntimeRootPath,
-		SessionKey:      strings.TrimSpace(exec.NodeRun.SessionKey),
-		SessionName:     s.sessionTitle(exec.RootID, exec.NodeRun.SessionKey),
+		SessionKey:      strings.TrimSpace(exec.RunflowNode.SessionKey),
+		SessionName:     s.sessionTitle(exec.RootID, exec.RunflowNode.SessionKey),
 		DeliveryID:      strings.TrimSpace(exec.DeliveryID),
 		Agent:           profile.Agent,
 		Model:           profile.Model,
@@ -255,34 +255,34 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 		FastService:     normalizeFastServiceValue(profile.FastService),
 		PlanMode:        profile.PlanMode,
 		Prompt:          message,
-		NodeRunID:       strings.TrimSpace(exec.NodeRun.ID),
-		SettlementOwner: &exec.NodeRun,
+		RunflowNodeID:   strings.TrimSpace(exec.RunflowNode.ID),
+		SettlementOwner: &exec.RunflowNode,
 	}
 	_, err := s.runWorkflowTurn(ctx, req)
 	return err
 }
 
 // CancelWorkflowNode is the bounded-cancel seam used by CancelRunflow. A
-// NodeRun that never bound a session has not sent anything, so there is no turn
+// RunflowNode that never bound a session has not sent anything, so there is no turn
 // to cancel; every other case asks the session layer to cancel the active turn.
 // The workflow driver owns the timeout; this adapter must not block forever.
-func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, nodeRun kanban.NodeRun) error {
-	key := strings.TrimSpace(nodeRun.SessionKey)
+func (s *AppContext) CancelWorkflowNode(ctx context.Context, rootID string, runflowNode kanban.RunflowNode) error {
+	key := strings.TrimSpace(runflowNode.SessionKey)
 	if key == "" {
 		return nil
 	}
 	uc := &usecase.Service{Registry: s}
-	return uc.CancelSessionTurn(ctx, workflowNodeCancelInput(rootID, nodeRun))
+	return uc.CancelSessionTurn(ctx, workflowNodeCancelInput(rootID, runflowNode))
 }
 
 // workflowNodeCancelInput 把节点取消钉到它自己的回合上：共享会话上「此刻活跃的
-// 那一轮」可能属于兄弟 NodeRun，按会话取消会误伤它（I-1）。TargetOwner 与
+// 那一轮」可能属于兄弟 RunflowNode，按会话取消会误伤它（I-1）。TargetOwner 与
 // 回合登记时的 owner 对不上会被会话层按 stale 丢弃。
-func workflowNodeCancelInput(rootID string, nodeRun kanban.NodeRun) usecase.CancelSessionTurnInput {
+func workflowNodeCancelInput(rootID string, runflowNode kanban.RunflowNode) usecase.CancelSessionTurnInput {
 	return usecase.CancelSessionTurnInput{
 		RootID:      strings.TrimSpace(rootID),
-		Key:         strings.TrimSpace(nodeRun.SessionKey),
-		TargetOwner: strings.TrimSpace(nodeRun.ID),
+		Key:         strings.TrimSpace(runflowNode.SessionKey),
+		TargetOwner: strings.TrimSpace(runflowNode.ID),
 	}
 }
 
@@ -382,7 +382,7 @@ func (s *AppContext) executeWorkflowTurn(ctx context.Context, req workflowTurnRe
 		FastService:     req.FastService,
 		PlanMode:        &planMode,
 		Content:         req.Prompt,
-		TurnOwner:       req.NodeRunID,
+		TurnOwner:       req.RunflowNodeID,
 		UserTimestamp:   userTimestamp,
 		OnStart: func(start usecase.MessageStart) {
 			id := s.BroadcastSessionUserMessageAt(req.RootID, sessionKey, session.TypeChat, sessionName, req.Agent, start.Model, start.ModelDisplayName, start.Mode, start.Effort, start.FastService, planMode, req.Prompt, userTimestamp, start.UserExchangeSeq, start.MindFSID)

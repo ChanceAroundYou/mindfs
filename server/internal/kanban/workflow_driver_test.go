@@ -36,7 +36,7 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 		t.Fatalf("RunflowForTask: %v", err)
 	}
 	for _, id := range []string{"start", "build", "done"} {
-		if reloaded.NodeStates[id] != NodeRunSuccess {
+		if reloaded.NodeStates[id] != RunflowNodeSuccess {
 			t.Fatalf("node %s state = %q, want success (states=%v)", id, reloaded.NodeStates[id], reloaded.NodeStates)
 		}
 	}
@@ -48,23 +48,23 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
-	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	if len(nodes) != 3 {
 		t.Fatalf("node runs = %d, want 3 (one per node)", len(nodes))
 	}
-	// 再推进一次不得重复派发或新增 NodeRun。
+	// 再推进一次不得重复派发或新增 RunflowNode。
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("second advance dispatched agent %d times, want still 1", runner.runCalls)
 	}
-	nodes, err = store.ListWorkflowNodeRuns(ctx, run.ID)
+	nodes, err = store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns after second advance: %v", err)
+		t.Fatalf("ListRunflowNodes after second advance: %v", err)
 	}
 	if len(nodes) != 3 {
 		t.Fatalf("node runs after second advance = %d, want 3", len(nodes))
@@ -107,11 +107,11 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	if got := reloaded.SelectedRoutes["c"]; got != "pass" {
 		t.Fatalf("selected route = %q, want pass", got)
 	}
-	if reloaded.NodeStates["miss"] != NodeRunSkipped {
+	if reloaded.NodeStates["miss"] != RunflowNodeSkipped {
 		t.Fatalf("miss state = %q, want skipped", reloaded.NodeStates["miss"])
 	}
 	for _, id := range []string{"build", "c", "hit", "join"} {
-		if reloaded.NodeStates[id] != NodeRunSuccess {
+		if reloaded.NodeStates[id] != RunflowNodeSuccess {
 			t.Fatalf("node %s state = %q, want success (states=%v)", id, reloaded.NodeStates[id], reloaded.NodeStates)
 		}
 	}
@@ -122,11 +122,11 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("task status = %q, want waiting_user (finished work awaits review)", task.Status)
 	}
-	miss, err := store.WorkflowNodeRunByKey(ctx, run.ID, "miss", "", 0, 1)
+	miss, err := store.RunflowNodeByKey(ctx, run.ID, "miss", "", 0, 1)
 	if err != nil {
 		t.Fatalf("miss node run: %v", err)
 	}
-	if miss.Status != NodeRunSkipped {
+	if miss.Status != RunflowNodeSkipped {
 		t.Fatalf("miss node run status = %q, want skipped", miss.Status)
 	}
 	// 选中的 route 必须落盘：重开同一个 task-node DB 后仍能解释既有前缀。
@@ -143,7 +143,7 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 	if err != nil {
 		t.Fatalf("reopened RunflowForTask: %v", err)
 	}
-	if persisted.SelectedRoutes["c"] != "pass" || persisted.NodeStates["miss"] != NodeRunSkipped {
+	if persisted.SelectedRoutes["c"] != "pass" || persisted.NodeStates["miss"] != RunflowNodeSkipped {
 		t.Fatalf("reopened run routes=%v states=%v, want c=pass / miss=skipped", persisted.SelectedRoutes, persisted.NodeStates)
 	}
 }
@@ -165,11 +165,11 @@ func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *t
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("runner dispatched ensure=%d run=%d, want none", runner.ensureCalls, runner.runCalls)
 	}
-	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if len(nodes) != 1 || nodes[0].Status != NodeRunFail || nodes[0].SessionKey != "" {
+	if len(nodes) != 1 || nodes[0].Status != RunflowNodeFail || nodes[0].SessionKey != "" {
 		t.Fatalf("node runs = %#v, want one failed row with no session", nodes)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
@@ -213,17 +213,17 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	cond, err := store.WorkflowNodeRunByKey(ctx, run.ID, "c", "", 0, 1)
+	cond, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0, 1)
 	if err != nil {
 		t.Fatalf("condition node run: %v", err)
 	}
-	if cond.Status != NodeRunFail {
+	if cond.Status != RunflowNodeFail {
 		t.Fatalf("condition status = %q, want fail (never silently false)", cond.Status)
 	}
 	if reason, _ := cond.Output["error"].(string); !strings.Contains(reason, "not found") {
 		t.Fatalf("condition output = %#v, want missing-field error", cond.Output)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "hit", "", 0, 1); err == nil {
+	if _, err := store.RunflowNodeByKey(ctx, run.ID, "hit", "", 0, 1); err == nil {
 		t.Fatal("unselected branch must not start after condition error")
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
@@ -246,7 +246,7 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 	if attention == nil || attention.Class != ActivityClassDiagnostic || !strings.Contains(attention.Body, "not found") {
 		t.Fatalf("activities = %#v, want attention with missing-field reason", acts)
 	}
-	if attention.RunID != run.ID || attention.NodeRunID != "wf-cond-bad-run:c::0:1" {
+	if attention.RunID != run.ID || attention.RunflowNodeID != "wf-cond-bad-run:c::0:1" {
 		t.Fatalf("attention correlation = %#v", attention)
 	}
 }
@@ -267,11 +267,11 @@ func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T)
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("notify used session runner: ensure=%d run=%d", runner.ensureCalls, runner.runCalls)
 	}
-	nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, "n", "", 0, 1)
+	nr, err := store.RunflowNodeByKey(ctx, run.ID, "n", "", 0, 1)
 	if err != nil {
 		t.Fatalf("notify node run: %v", err)
 	}
-	if nr.Status != NodeRunSuccess {
+	if nr.Status != RunflowNodeSuccess {
 		t.Fatalf("notify node run status = %q, want success", nr.Status)
 	}
 	acts, err := store.ListActivities(ctx, run.TaskID)
@@ -281,7 +281,7 @@ func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T)
 	if len(acts) != 1 || acts[0].Type != ActivityTypeSystemEvent || acts[0].Body != "任务已开始" {
 		t.Fatalf("activities = %#v, want one system_event with the message", acts)
 	}
-	if acts[0].RunID != run.ID || acts[0].NodeRunID != nr.ID {
+	if acts[0].RunID != run.ID || acts[0].RunflowNodeID != nr.ID {
 		t.Fatalf("activity correlation = %#v, want run/node ids", acts[0])
 	}
 }

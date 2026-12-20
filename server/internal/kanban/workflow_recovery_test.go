@@ -57,14 +57,14 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 			if len(calls) != 1 || calls[0].SessionKey == "" {
 				t.Fatalf("canceller calls = %+v, want one bound session interruption", calls)
 			}
-			nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, "a", "", 0, 1)
+			nr, err := store.RunflowNodeByKey(ctx, run.ID, "a", "", 0, 1)
 			if err != nil {
 				t.Fatalf("node a: %v", err)
 			}
-			if nr.Status != NodeRunCancelled {
+			if nr.Status != RunflowNodeCancelled {
 				t.Fatalf("node a status = %q, want cancelled (evidence must not be rewritten)", nr.Status)
 			}
-			if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
 				t.Fatal("node b was claimed after operator finish")
 			}
 			blocked, err := (&OutboxService{Store: store}).GetRequest(ctx, "c-"+tc.name)
@@ -90,7 +90,7 @@ func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 
 			close(runner.release)
 			waitRuntimeIdle(t, svc, root.ID, task.ID)
-			if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
+			if _, err := store.RunflowNodeByKey(ctx, run.ID, "b", "", 0, 1); err == nil {
 				t.Fatal("node b appeared after the driver drained")
 			}
 			final, err := store.GetTask(ctx, task.ID)
@@ -113,8 +113,8 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-queued")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-		if _, won, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !won {
+		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
 			t.Fatalf("claim queued row: won=%v err=%v", won, err)
 		}
 
@@ -122,8 +122,8 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RecoverOnStartupForRoot: %v", err)
 		}
-		if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
-			t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeNodeRunIDs, nr.ID)
+		if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
+			t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeRunflowNodeIDs, nr.ID)
 		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
 		if runner.calls() != 1 {
@@ -136,13 +136,13 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-resume")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-		claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 		if err != nil || !won {
 			t.Fatalf("claim: won=%v err=%v", won, err)
 		}
-		if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-			t.Fatalf("BeginWorkflowNodeRun: %v", err)
+		if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+			t.Fatalf("BeginRunflowNode: %v", err)
 		}
 		if err := store.BindWorkflowNodeSession(ctx, claimed, "sess-known"); err != nil {
 			t.Fatalf("BindWorkflowNodeSession: %v", err)
@@ -152,7 +152,7 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RecoverOnStartupForRoot: %v", err)
 		}
-		if len(plan.ResumeNodeRunIDs) != 1 || plan.NeedsUser {
+		if len(plan.ResumeRunflowNodeIDs) != 1 || plan.NeedsUser {
 			t.Fatalf("plan = %+v, want resume without needs-user", plan)
 		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
@@ -167,19 +167,19 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-unknown")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-		claimed, won, err := store.ClaimWorkflowNodeRun(ctx, nr)
+		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		claimed, won, err := store.ClaimRunflowNode(ctx, nr)
 		if err != nil || !won {
 			t.Fatalf("claim: won=%v err=%v", won, err)
 		}
-		if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-			t.Fatalf("BeginWorkflowNodeRun: %v", err)
+		if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+			t.Fatalf("BeginRunflowNode: %v", err)
 		}
 		if err := store.BindWorkflowNodeSession(ctx, claimed, "sess-ambiguous"); err != nil {
 			t.Fatalf("BindWorkflowNodeSession: %v", err)
 		}
 		// 「有副作用」是这条场景的前提：工作区在 StartedAt 之后被改过。
-		markWorkflowWorkspaceWrote(t, root, NodeRun{StartedAt: time.Now().UTC()})
+		markWorkflowWorkspaceWrote(t, root, RunflowNode{StartedAt: time.Now().UTC()})
 
 		plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false})
 		if err != nil {
@@ -192,11 +192,11 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if runner.calls() != 0 {
 			t.Fatalf("runner calls = %d, want 0 (unknown is never auto-replayed)", runner.calls())
 		}
-		final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+		final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 		if err != nil {
-			t.Fatalf("WorkflowNodeRunByKey: %v", err)
+			t.Fatalf("RunflowNodeByKey: %v", err)
 		}
-		if final.Status != NodeRunUnknown {
+		if final.Status != RunflowNodeUnknown {
 			t.Fatalf("node status = %q, want unknown", final.Status)
 		}
 		after, err := store.GetTask(ctx, task.ID)
@@ -213,8 +213,8 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-paused")
 		runner := newRuntimeRunner(-1)
 		svc.SetWorkflowNodeRunner(runner)
-		nr := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
-		if _, won, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !won {
+		nr := workflowAttemptRunflowNode(run, run.Graph.Nodes[0])
+		if _, won, err := store.ClaimRunflowNode(ctx, nr); err != nil || !won {
 			t.Fatalf("claim queued row: won=%v err=%v", won, err)
 		}
 		if err := store.UpdateTaskStatus(ctx, task.ID, StatusPaused, false); err != nil {
@@ -225,8 +225,8 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RecoverOnStartupForRoot: %v", err)
 		}
-		if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
-			t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeNodeRunIDs, nr.ID)
+		if len(plan.ResumeRunflowNodeIDs) != 1 || plan.ResumeRunflowNodeIDs[0] != nr.ID {
+			t.Fatalf("resume node runs = %v, want [%s]", plan.ResumeRunflowNodeIDs, nr.ID)
 		}
 		if plan.NeedsUser {
 			t.Fatalf("paused queued row must not be reported as unknown: %+v", plan)
@@ -239,15 +239,15 @@ func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 		if err != nil || after.Status != StatusPaused {
 			t.Fatalf("task status = %#v err=%v, want paused", after, err)
 		}
-		row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-		if err != nil || row.Status != NodeRunQueued {
+		row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+		if err != nil || row.Status != RunflowNodeQueued {
 			t.Fatalf("queued row = %#v err=%v, want requeued and untouched", row, err)
 		}
 	})
 
 }
 
-// Step 5: explicit retry creates a new attempt linked to the original NodeRun,
+// Step 5: explicit retry creates a new attempt linked to the original RunflowNode,
 // leaves the original evidence and comment identity untouched.
 func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 	ctx := context.Background()
@@ -260,17 +260,17 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	orig, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("original node run: %v", err)
 	}
-	if orig.Status != NodeRunFail {
+	if orig.Status != RunflowNodeFail {
 		t.Fatalf("original status = %q, want fail", orig.Status)
 	}
 	originalOutput := orig.Output["error"]
 	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-retry", TaskID: task.ID, CommentID: "c-orig", RootID: root.ID,
-		NodeRunID: orig.ID, SessionKey: orig.SessionKey, Message: "原始留言", Author: "user",
+		RunflowNodeID: orig.ID, SessionKey: orig.SessionKey, Message: "原始留言", Author: "user",
 	}); err != nil {
 		t.Fatalf("RecordComment: %v", err)
 	}
@@ -284,19 +284,19 @@ func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 
-	assertPriorNodeOutput(t, store, orig, NodeRunFail, "error", originalOutput)
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
+	assertPriorNodeOutput(t, store, orig, RunflowNodeFail, "error", originalOutput)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("retry node run: %v", err)
 	}
-	if final.Status != NodeRunSuccess || final.ID != orig.ID || final.ExecutionGen != retried.ExecutionGen {
+	if final.Status != RunflowNodeSuccess || final.ID != orig.ID || final.ExecutionGen != retried.ExecutionGen {
 		t.Fatalf("retry final = %+v, want success linked to original", final)
 	}
 	comment, err := (&OutboxService{Store: store}).GetRequest(ctx, "cr-retry")
 	if err != nil {
 		t.Fatalf("GetRequest: %v", err)
 	}
-	if comment.CommentID != "c-orig" || comment.NodeRunID != orig.ID || comment.Message != "原始留言" {
+	if comment.CommentID != "c-orig" || comment.RunflowNodeID != orig.ID || comment.Message != "原始留言" {
 		t.Fatalf("comment identity changed: %+v", comment)
 	}
 	if runner.calls() != 2 {
@@ -321,8 +321,8 @@ func TestRetryWorkflowTaskSelectsFailedNodeAndReusesRetryGuards(t *testing.T) {
 		t.Fatal("duplicate card retry unexpectedly succeeded")
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-	if err != nil || row.Status != NodeRunSuccess {
+	row, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 0, 1)
+	if err != nil || row.Status != RunflowNodeSuccess {
 		t.Fatalf("retry row = %+v err=%v, want success", row, err)
 	}
 }

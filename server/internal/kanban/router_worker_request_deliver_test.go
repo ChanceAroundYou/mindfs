@@ -55,8 +55,8 @@ func TestWorkerRequestDeliverWithoutUserActivityIsRejected(t *testing.T) {
 		t.Fatalf("ApplyRouteActions err = %v, want the missing user activity named", err)
 	}
 	// 节点仍在跑：拒绝发生在投递之前，没有任何副作用。
-	nodes, err := store.ListWorkflowNodeRuns(ctx, run.ID)
-	if err != nil || len(nodes) != 1 || nodes[0].Status != NodeRunRunning {
+	nodes, err := store.ListRunflowNodes(ctx, run.ID)
+	if err != nil || len(nodes) != 1 || nodes[0].Status != RunflowNodeRunning {
 		t.Fatalf("nodes=%#v err=%v, want the running node untouched", nodes, err)
 	}
 }

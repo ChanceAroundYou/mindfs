@@ -27,10 +27,10 @@ import (
 
 // AutoMergeWorktreeInput 是一次自动合并的请求。
 type AutoMergeWorktreeInput struct {
-	RootID     string
-	TaskID     string
-	NodeRunID  string
-	WorktreeID string
+	RootID        string
+	TaskID        string
+	RunflowNodeID string
+	WorktreeID    string
 	// IntegrationBranch 是 Run 创建时快照的集成分支（D11）。空 = 缺失，直接失败；
 	// 不允许运行时隐含回落 "main"。
 	IntegrationBranch string
@@ -71,7 +71,7 @@ func (e *MergeConflictError) Unwrap() error { return gitview.ErrMergeConflict }
 // 确定，只差（可选的）主 checkout writer gate 和真正的 git 合并。
 //
 // 拆出来是为了让调用方在**收尾锁之外**等待主 checkout gate。等待可能很久
-// （另一个写者正在跑 agent 回合），如果此时还握着 NodeRun 收尾锁，操作员取消
+// （另一个写者正在跑 agent 回合），如果此时还握着 RunflowNode 收尾锁，操作员取消
 // 就会被一个无关的写者无限期阻塞。
 type autoMergePlan struct {
 	store   *TaskStore
@@ -109,8 +109,8 @@ func (s *Service) prepareAutoMerge(ctx context.Context, in AutoMergeWorktreeInpu
 	var entry WorktreeEntry
 	if wid := strings.TrimSpace(in.WorktreeID); wid != "" {
 		entry, err = store.GetWorktreeEntry(ctx, task.ID, wid)
-	} else if nrid := strings.TrimSpace(in.NodeRunID); nrid != "" {
-		entry, err = store.FindWorktreeEntryByNodeRun(ctx, task.ID, nrid)
+	} else if nrid := strings.TrimSpace(in.RunflowNodeID); nrid != "" {
+		entry, err = store.FindWorktreeEntryByRunflowNode(ctx, task.ID, nrid)
 	} else {
 		return autoMergePlan{}, errors.New("node_run_id or worktree_id required")
 	}

@@ -381,20 +381,20 @@ func (e *routerToolEnv) nodeReadSessionKey(ctx context.Context, nodeID string) (
 	if err != nil || run == nil {
 		return "", fmt.Errorf("node %s: the task has no current run", nodeID)
 	}
-	nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := e.store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return "", fmt.Errorf("list node runs: %w", err)
 	}
 	best, bestAt := "", time.Time{}
-	for _, nodeRun := range nodeRuns {
-		if nodeRun.NodeID != nodeID {
+	for _, runflowNode := range runflowNodes {
+		if runflowNode.NodeID != nodeID {
 			continue
 		}
-		if strings.TrimSpace(nodeRun.SessionKey) == "" {
+		if strings.TrimSpace(runflowNode.SessionKey) == "" {
 			continue
 		}
-		if best == "" || nodeRun.StartedAt.After(bestAt) {
-			best, bestAt = nodeRun.SessionKey, nodeRun.StartedAt
+		if best == "" || runflowNode.StartedAt.After(bestAt) {
+			best, bestAt = runflowNode.SessionKey, runflowNode.StartedAt
 		}
 	}
 	if best == "" {
@@ -409,15 +409,15 @@ func (e *routerToolEnv) defaultReadSessionKey(ctx context.Context, taskID string
 		return "", fmt.Errorf("load task: %w", err)
 	}
 	if run, err := e.store.RunflowForTask(ctx, taskID); err == nil && run != nil {
-		if nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID); err == nil {
+		if runflowNodes, err := e.store.ListRunflowNodes(ctx, run.ID); err == nil {
 			best, bestAt := "", time.Time{}
-			for _, nodeRun := range nodeRuns {
-				key := strings.TrimSpace(nodeRun.SessionKey)
+			for _, runflowNode := range runflowNodes {
+				key := strings.TrimSpace(runflowNode.SessionKey)
 				if key == "" {
 					continue
 				}
-				if best == "" || nodeRun.StartedAt.After(bestAt) {
-					best, bestAt = key, nodeRun.StartedAt
+				if best == "" || runflowNode.StartedAt.After(bestAt) {
+					best, bestAt = key, runflowNode.StartedAt
 				}
 			}
 			if best != "" {

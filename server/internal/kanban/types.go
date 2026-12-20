@@ -295,7 +295,7 @@ const (
 	// 被吞掉。卡片会提示用户；重试该节点时重新绑到新尝试，成功后再投递。
 	ContinueRequestNeedsUser = "needs_user"
 	// ContinueRequestPendingPhase：留言到达时该任务已绑定 Runflow，但当前
-	// 没有任何活动的 Agent NodeRun。D3 规定这种留言开启新的执行阶段；新阶段的
+	// 没有任何活动的 Agent RunflowNode。D3 规定这种留言开启新的执行阶段；新阶段的
 	// 触发不在 comment binding 这一包里实现，所以先显式停在 pending_phase，
 	// 绝不自动改投到之后启动的节点。
 	ContinueRequestPendingPhase = "pending_phase"
@@ -316,10 +316,10 @@ type TaskActivity struct {
 	Body              string `json:"body"`
 	WorkflowChoice    string `json:"workflow_choice"`
 	WorkflowVersionID string `json:"workflow_version_id,omitempty"`
-	// RunID/NodeRunID 关联 workflow 运行证据；legacy 留言与 WP-03 行保持空串。
+	// RunID/RunflowNodeID 关联 workflow 运行证据；legacy 留言与 WP-03 行保持空串。
 	// 对话式模型里 RunID 就是计划所称的 workflow_run_id：同一关系不设第二列。
-	RunID     string `json:"run_id,omitempty"`
-	NodeRunID string `json:"node_run_id,omitempty"`
+	RunID         string `json:"run_id,omitempty"`
+	RunflowNodeID string `json:"node_run_id,omitempty"`
 	// 对话式模型（Phase 2）字段。用户留言/系统事件不写 Status/Summary。
 	Status  string `json:"status,omitempty"`
 	Summary string `json:"summary,omitempty"`
@@ -355,12 +355,12 @@ type ContinueRequest struct {
 	TaskID    string `json:"task_id"`
 	CommentID string `json:"comment_id"`
 	Status    string `json:"status"`
-	// NodeRunID/SessionKey 是留言提交时绑定的活动 Agent NodeRun（D3）。
+	// RunflowNodeID/SessionKey 是留言提交时绑定的活动 Agent RunflowNode（D3）。
 	// 多分支活动期间为空，收束为唯一活动节点后再补写；绑定后不可变。
-	NodeRunID  string    `json:"node_run_id,omitempty"`
-	SessionKey string    `json:"session_key,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	RunflowNodeID string    `json:"node_run_id,omitempty"`
+	SessionKey    string    `json:"session_key,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type PostCommentInput struct {
@@ -372,10 +372,10 @@ type PostCommentInput struct {
 	Type              string
 	WorkflowChoice    string
 	WorkflowVersionID string
-	// ExpectedNodeRunID 是用户显式选择的目标活动 Agent NodeRun（D3 的
+	// ExpectedRunflowNodeID 是用户显式选择的目标活动 Agent RunflowNode（D3 的
 	// 「多个活动时提示用户选择」分支）。留空则按当前活动节点数自动判定；
-	// 非空时必须恰好指向当前 run 的活动 Agent NodeRun，否则拒绝而不降级。
-	ExpectedNodeRunID string
+	// 非空时必须恰好指向当前 run 的活动 Agent RunflowNode，否则拒绝而不降级。
+	ExpectedRunflowNodeID string
 }
 
 type Runner interface {
@@ -393,7 +393,7 @@ type WorktreeBaseRunner interface {
 
 // ── WP-04 多 worktree 注册表 ─────────────────────────────────────────────
 //
-// Task→多 worktree：每个 entry 归属一个 NodeRun（node_run_id 为空表示任务主
+// Task→多 worktree：每个 entry 归属一个 RunflowNode（node_run_id 为空表示任务主
 // worktree），生命周期由 state 表达。tasks 表上的
 // 单 worktree 列（WorktreePath/WorktreeRootID/WorktreeBuilt）保持为「主 worktree」
 // （ensureTaskWorktree 第一次建/认领的那棵），registry 是超集：所有 worktree 都在
@@ -418,7 +418,7 @@ type WorktreeEntry struct {
 	Branch         string    `json:"branch"`
 	Path           string    `json:"path"`
 	RootID         string    `json:"root_id"`
-	NodeRunID      string    `json:"node_run_id,omitempty"`
+	RunflowNodeID  string    `json:"node_run_id,omitempty"`
 	State          string    `json:"state"`
 	MergedCommit   string    `json:"merged_commit,omitempty"`
 	ConflictFiles  []string  `json:"conflict_files,omitempty"`

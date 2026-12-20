@@ -36,17 +36,17 @@ func (rs *RouterService) attachNodeProgress(ctx context.Context, store *TaskStor
 	if runID == "" {
 		return
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return
 	}
-	// 每个被监管的节点行按 NodeRunID 精确匹配：监管块里 state.NodeRunID 即
+	// 每个被监管的节点行按 RunflowNodeID 精确匹配：监管块里 state.RunflowNodeID 即
 	// 该行行号，会话键从行上取。不再按节点取最新尝试——若监管块落的是旧
 	// 尝试、节点已有更新尝试，旧转录正是要看的现场。
-	sessionByNodeRun := make(map[string]string, len(nodeRuns))
-	for _, nr := range nodeRuns {
+	sessionByRunflowNode := make(map[string]string, len(runflowNodes))
+	for _, nr := range runflowNodes {
 		if strings.TrimSpace(nr.SessionKey) != "" {
-			sessionByNodeRun[nr.ID] = nr.SessionKey
+			sessionByRunflowNode[nr.ID] = nr.SessionKey
 		}
 	}
 	obs := brief.Supervision
@@ -54,7 +54,7 @@ func (rs *RouterService) attachNodeProgress(ctx context.Context, store *TaskStor
 	for gi := range groups {
 		for i := range groups[gi] {
 			state := &groups[gi][i]
-			sessionKey := sessionByNodeRun[state.NodeRunID]
+			sessionKey := sessionByRunflowNode[state.RunflowNodeID]
 			if strings.TrimSpace(sessionKey) == "" {
 				continue
 			}

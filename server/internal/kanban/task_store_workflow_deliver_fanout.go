@@ -10,8 +10,8 @@ import (
 
 // resolveDeliveryTargets 在事务内的活动节点快照上解析投递目标。广播要求每个活动
 // 节点都已有会话：部分可达的广播等于静默丢消息。
-func resolveDeliveryTargets(active []NodeRun, nodeIDs []string, broadcast bool) ([]NodeRun, error) {
-	requireSession := func(n NodeRun) error {
+func resolveDeliveryTargets(active []RunflowNode, nodeIDs []string, broadcast bool) ([]RunflowNode, error) {
+	requireSession := func(n RunflowNode) error {
 		if strings.TrimSpace(n.SessionKey) == "" {
 			return fmt.Errorf("%w: node %q has no session yet", ErrCommentTargetNotActive, n.NodeID)
 		}
@@ -30,7 +30,7 @@ func resolveDeliveryTargets(active []NodeRun, nodeIDs []string, broadcast bool) 
 	}
 	if len(nodeIDs) > 0 {
 		seen := make(map[string]struct{}, len(nodeIDs))
-		out := make([]NodeRun, 0, len(nodeIDs))
+		out := make([]RunflowNode, 0, len(nodeIDs))
 		for _, id := range nodeIDs {
 			id = strings.TrimSpace(id)
 			if id == "" {
@@ -73,7 +73,7 @@ func resolveDeliveryTargets(active []NodeRun, nodeIDs []string, broadcast bool) 
 func continueRequestFromBinding(taskID, commentID string, b workflowCommentBinding, now time.Time) ContinueRequest {
 	return ContinueRequest{
 		RequestID: commentID, TaskID: taskID, CommentID: commentID,
-		Status: b.Status, NodeRunID: b.NodeRunID, SessionKey: b.SessionKey,
+		Status: b.Status, RunflowNodeID: b.RunflowNodeID, SessionKey: b.SessionKey,
 		CreatedAt: now, UpdatedAt: now,
 	}
 }
@@ -92,7 +92,7 @@ func fanoutRequestsTx(ctx context.Context, tx *sql.Tx, taskID, activityID string
 	for rows.Next() {
 		var req ContinueRequest
 		var created, updated string
-		if err := rows.Scan(&req.RequestID, &req.TaskID, &req.CommentID, &req.Status, &req.NodeRunID, &req.SessionKey, &created, &updated); err != nil {
+		if err := rows.Scan(&req.RequestID, &req.TaskID, &req.CommentID, &req.Status, &req.RunflowNodeID, &req.SessionKey, &created, &updated); err != nil {
 			return nil, err
 		}
 		req.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)

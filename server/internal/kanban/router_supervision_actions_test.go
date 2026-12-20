@@ -21,10 +21,10 @@ func supervisionFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFix
 	f.stopLoop(t)
 	// markOwned 会建出 Router-owned 判据所需的用户留言（uact-run-1）与回复行，
 	// 不能再单独插一条同 ID 的留言。
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusFail)
-	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
 		Attempt: 1, StartedAt: time.Now().Add(-3 * time.Minute), FinishedAt: time.Now().Add(-2 * time.Minute),
 		Output: map[string]any{"error": "503 Service Unavailable"}})
 	return f
@@ -65,8 +65,8 @@ func TestSupervisionShadowRecordsWithoutSideEffects(t *testing.T) {
 	if len(decision.Actions) != 2 {
 		t.Fatalf("recorded actions = %+v, want both supervision actions", decision.Actions)
 	}
-	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 0 || nr.Status != NodeRunFail {
-		t.Fatal("shadow created a retry NodeRun")
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-1"); err != nil || nr.ExecutionGen != 0 || nr.Status != RunflowNodeFail {
+		t.Fatal("shadow created a retry RunflowNode")
 	}
 	acts, err := NewActivityStore(f.store.db).List(context.Background(), "task-1")
 	must(t, err, "List activities")
@@ -90,8 +90,8 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	retried, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-1")
-	must(t, err, "retry NodeRun")
+	retried, err := f.store.RunflowNodeByID(context.Background(), "nr-1")
+	must(t, err, "retry RunflowNode")
 	if retried.ID != "nr-1" || retried.ExecutionGen != 1 {
 		t.Fatalf("retry identity = %s/%d", retried.ID, retried.ExecutionGen)
 	}
@@ -118,8 +118,8 @@ func TestSupervisionOnRetriesFailedNode(t *testing.T) {
 // 行为：uncertain 失败也允许重试 —— 确认门槛已移除，由 Router 自行决定。
 func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown})
-	f.addNodeRun(t, NodeRun{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: NodeRunUnknown,
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
 		SessionKey: "sess-nr-unknown",
 		Attempt:    2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
 	// unknown 重试要转录证据：brief 注入会读这个会话（见 attachNodeProgress）。
@@ -135,7 +135,7 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
 	// attempt 2 是本用例自己造的 unknown 行；重试必须复用它。
-	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-unknown"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 2 {
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-unknown"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 2 {
 		t.Fatalf("uncertain failure was not retried: %v", err)
 	}
 }
@@ -145,9 +145,9 @@ func TestSupervisionOnRetriesUncertainFailure(t *testing.T) {
 // 由重试本身推进（原地排队）。
 func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
-	f.addNodeRun(t, NodeRun{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-2", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
 		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"error": "503 Service Unavailable"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-3", RunID: "run-1", NodeID: "agent-1", Status: NodeRunFail,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-3", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeFail,
 		Attempt: 3, PrevAttemptID: "nr-2", Output: map[string]any{"error": "503 Service Unavailable"}})
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_resume_node", args: map[string]any{"node_id": "agent-1", "session_mode": RouterSessionModeNew, "reason": "再试一次"}},
@@ -157,7 +157,7 @@ func TestSupervisionRetryBeyondPerNodeBudgetProceeds(t *testing.T) {
 		t.Fatalf("ConsumeRouterEvents: %v", err)
 	}
 	f.waitEvent(t, ev.ID, RouterEventDone)
-	if nr, err := f.store.WorkflowNodeRunByID(context.Background(), "nr-3"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 3 {
+	if nr, err := f.store.RunflowNodeByID(context.Background(), "nr-3"); err != nil || nr.ExecutionGen != 1 || nr.Attempt != 3 {
 		t.Fatalf("retry beyond per-node budget was blocked: %v", err)
 	}
 	decision, err := NewRouterStore(f.store.db).DecisionByTurn(context.Background(), "task-1", "budget-turn")

@@ -143,14 +143,14 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 				action.Kind = RouterActionResumeRun
 				action.RunID = obs.RunID
 				action.NodeID = nodeID
-				action.NodeRunID = row
+				action.RunflowNodeID = row
 				return e.record(action)
 			}
 			if args.Restore && args.Reopen {
 				return "", errors.New("restore and reopen cannot be combined")
 			}
 			for _, node := range obs.OpenNodes {
-				if node.NodeID == nodeID && (node.Status == NodeRunRunning || node.Status == NodeRunQueued) && !args.Restore && !args.Reopen && sessionMode == "" {
+				if node.NodeID == nodeID && (node.Status == RunflowNodeRunning || node.Status == RunflowNodeQueued) && !args.Restore && !args.Reopen && sessionMode == "" {
 					return `{"status":"already_active"}`, nil
 				}
 			}
@@ -161,7 +161,7 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 				for _, node := range obs.CancelledNodes {
 					if node.NodeID == nodeID {
 						action.Kind = RouterActionRestoreNode
-						action.NodeRunID = node.NodeRunID
+						action.RunflowNodeID = node.RunflowNodeID
 						return e.record(action)
 					}
 				}
@@ -172,18 +172,18 @@ func (e *routerToolEnv) resumeNodeTool(obs *SupervisionObservation) RouterToolSp
 					if node.NodeID == nodeID {
 						action.Kind = RouterActionRetryNode
 						action.Reopen = true
-						action.NodeRunID = node.NodeRunID
+						action.RunflowNodeID = node.RunflowNodeID
 						return e.record(action)
 					}
 				}
 				return "", fmt.Errorf("node %s is not a completed agent node", nodeID)
 			}
 			target, ok := supervisionFailedNode(obs, action)
-			if !ok || target.Status == NodeRunSuccess {
+			if !ok || target.Status == RunflowNodeSuccess {
 				return "", fmt.Errorf("node %s cannot retry; use restore=true for cancelled or reopen=true for success", nodeID)
 			}
 			action.Kind = RouterActionRetryNode
-			action.NodeRunID = target.NodeRunID
+			action.RunflowNodeID = target.RunflowNodeID
 			return e.record(action)
 		},
 	}
@@ -228,10 +228,10 @@ func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSp
 				return "", fmt.Errorf("node %s is not an open node of this run; open nodes: %s", nodeID, supervisionOpenNodeList(obs))
 			}
 			return e.record(RouterAction{
-				Kind:      RouterActionCancelNode,
-				NodeRunID: target.NodeRunID,
-				Reason:    target.NodeID,
-				Body:      truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
+				Kind:          RouterActionCancelNode,
+				RunflowNodeID: target.RunflowNodeID,
+				Reason:        target.NodeID,
+				Body:          truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
 			})
 		},
 	}

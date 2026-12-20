@@ -330,7 +330,7 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 	agent := newRecoveryRouterAgent(scriptedRouterCall{tool: "router_message_user", args: map[string]any{"body": "旧 Run 的迟到汇报"}})
 	f.svc.SetRouterAgent(agent)
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
 	// 早于扫描窗口：有界扫描不会替它补事件，本用例只关心迟到事件的消费。
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE id = ?`,
@@ -338,7 +338,7 @@ func TestRecoveryDelayedOldRunEventKeepsNewRun(t *testing.T) {
 		t.Fatalf("backdate run-old: %v", err)
 	}
 	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "gate-1": NodeRunRunning,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeRunning,
 	})
 	f.setTaskStatus(t, "task-1", StatusRunning)
 	user := f.addUserActivity(t, "uact-old-run")

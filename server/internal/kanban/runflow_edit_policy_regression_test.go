@@ -63,7 +63,7 @@ func checkReactivatedBranch(t *testing.T, agent bool) {
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	if before.NodeStates["hit"] != NodeRunSkipped || before.NodeStates["miss"] != NodeRunSuccess {
+	if before.NodeStates["hit"] != RunflowNodeSkipped || before.NodeStates["miss"] != RunflowNodeSuccess {
 		t.Fatalf("initial states = %v, want hit skipped / miss success", before.NodeStates)
 	}
 	skipped := latestAttemptRow(t, store, run.ID, "hit")
@@ -71,7 +71,7 @@ func checkReactivatedBranch(t *testing.T, agent bool) {
 	if err != nil {
 		t.Fatalf("ApplyRunflowPatch: %v", err)
 	}
-	if updated.NodeStates["hit"] != NodeRunPending || updated.SelectedRoutes["c"] != "" {
+	if updated.NodeStates["hit"] != RunflowNodePending || updated.SelectedRoutes["c"] != "" {
 		t.Fatalf("after condition edit states=%v routes=%v, want hit pending and c route cleared", updated.NodeStates, updated.SelectedRoutes)
 	}
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
@@ -81,14 +81,14 @@ func checkReactivatedBranch(t *testing.T, agent bool) {
 	if err != nil {
 		t.Fatalf("RunflowByID(after): %v", err)
 	}
-	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != NodeRunSuccess {
+	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != RunflowNodeSuccess {
 		t.Fatalf("after recompute route=%q hit=%q, want pass/success", after.SelectedRoutes["c"], after.NodeStates["hit"])
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if agent && (runner.runCalls != 2 || runner.execs[1].NodeRun.ID != skipped.ID) {
+	if agent && (runner.runCalls != 2 || runner.execs[1].RunflowNode.ID != skipped.ID) {
 		t.Errorf("calls=%d expected second execution on %s", runner.runCalls, skipped.ID)
 	}
 	for _, id := range []string{"c", "hit"} {
@@ -96,7 +96,7 @@ func checkReactivatedBranch(t *testing.T, agent bool) {
 		for _, row := range rows {
 			if row.NodeID == id {
 				count++
-				if row.ExecutionGen != 1 || row.Status != NodeRunSuccess {
+				if row.ExecutionGen != 1 || row.Status != RunflowNodeSuccess {
 					t.Errorf("%s: generation=%d status=%s", id, row.ExecutionGen, row.Status)
 				}
 			}
@@ -119,11 +119,11 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("first AdvanceRunflow: %v", err)
 	}
-	first, err := store.WorkflowNodeRunByKey(ctx, run.ID, "c", "", 0, 1)
+	first, err := store.RunflowNodeByKey(ctx, run.ID, "c", "", 0, 1)
 	if err != nil {
 		t.Fatalf("condition attempt 1: %v", err)
 	}
-	if first.Status != NodeRunFail {
+	if first.Status != RunflowNodeFail {
 		t.Fatalf("condition attempt 1 status = %q, want fail", first.Status)
 	}
 	before, err := store.RunflowByID(ctx, run.ID)
@@ -136,18 +136,18 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
-	second, err := store.WorkflowNodeRunByID(ctx, first.ID)
+	second, err := store.RunflowNodeByID(ctx, first.ID)
 	if err != nil {
 		t.Fatalf("recomputed condition: %v", err)
 	}
-	if second.Status != NodeRunSuccess || second.ExecutionGen != first.ExecutionGen+1 {
+	if second.Status != RunflowNodeSuccess || second.ExecutionGen != first.ExecutionGen+1 {
 		t.Fatalf("recomputed condition status = %q, want success", second.Status)
 	}
 	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("RunflowByID(after): %v", err)
 	}
-	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != NodeRunSuccess {
+	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != RunflowNodeSuccess {
 		t.Fatalf("after repair route=%q hit=%q, want pass/success", after.SelectedRoutes["c"], after.NodeStates["hit"])
 	}
 }
@@ -180,9 +180,9 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 	if got, _ := updated.Params["model"].(string); got != "sonnet" {
 		t.Fatalf("model = %q, want sonnet", got)
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	for _, row := range rows {
 		if row.NodeID == "execute" && row.Attempt != 1 {
@@ -207,11 +207,11 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 func TestEditRunflowSkippedNodeRequeuesInPlace(t *testing.T) {
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
-	skipped := NodeRun{ID: "nr-s1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunSkipped}
-	if err := store.UpsertWorkflowNodeRun(ctx, skipped); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+	skipped := RunflowNode{ID: "nr-s1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeSkipped}
+	if err := store.UpsertRunflowNode(ctx, skipped); err != nil {
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
-	run.NodeStates["build"] = NodeRunSkipped
+	run.NodeStates["build"] = RunflowNodeSkipped
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
@@ -224,9 +224,9 @@ func TestEditRunflowSkippedNodeRequeuesInPlace(t *testing.T) {
 func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
-	old := NodeRun{ID: "failed", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunFail, SessionKey: "bound"}
-	must(t, store.UpsertWorkflowNodeRun(ctx, old), "seed")
-	run.NodeStates["build"] = NodeRunFail
+	old := RunflowNode{ID: "failed", RunID: run.ID, NodeID: "build", Attempt: 1, Status: RunflowNodeFail, SessionKey: "bound"}
+	must(t, store.UpsertRunflowNode(ctx, old), "seed")
+	run.NodeStates["build"] = RunflowNodeFail
 	must(t, store.SaveRunflow(ctx, run), "save")
 	before, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "before")
@@ -240,7 +240,7 @@ func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	}
 	after, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "after")
-	if before.Revision != after.Revision || !runflowJSONEqual(before.Graph, after.Graph) || after.NodeStates["build"] != NodeRunFail {
+	if before.Revision != after.Revision || !runflowJSONEqual(before.Graph, after.Graph) || after.NodeStates["build"] != RunflowNodeFail {
 		t.Fatalf("partial graph commit %d -> %d", before.Revision, after.Revision)
 	}
 }

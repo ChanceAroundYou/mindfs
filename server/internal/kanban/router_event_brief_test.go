@@ -63,12 +63,12 @@ func TestEventBriefSettledSummary(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
 	f.addRun(t, "task-1", "run-settled", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "agent-2": NodeRunSuccess,
+		"agent-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
-	f.addNodeRun(t, NodeRun{ID: "nr-settled-1", RunID: "run-settled", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, SessionKey: "sess-1", Output: map[string]any{"summary": "改好了登录页"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-settled-2", RunID: "run-settled", NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "补了三条测试"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-settled-1", RunID: "run-settled", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, SessionKey: "sess-1", Output: map[string]any{"summary": "改好了登录页"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-settled-2", RunID: "run-settled", NodeID: "agent-2", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "补了三条测试"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	ev := RouterEvent{
 		ID: "revt-settled", RootID: f.root.ID, TaskID: "task-1", RunID: "run-settled",
@@ -123,9 +123,9 @@ func TestEventBriefSettledSummary(t *testing.T) {
 func TestEventBriefFailedError(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
-	f.addRun(t, "task-1", "run-failed", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail})
-	f.addNodeRun(t, NodeRun{ID: "nr-failed-1", RunID: "run-failed", NodeID: "agent-1", Attempt: 2,
-		Status: NodeRunFail, Output: map[string]any{"error": "编译失败：unused import"}})
+	f.addRun(t, "task-1", "run-failed", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-failed-1", RunID: "run-failed", NodeID: "agent-1", Attempt: 2,
+		Status: RunflowNodeFail, Output: map[string]any{"error": "编译失败：unused import"}})
 	f.setTaskStatus(t, "task-1", StatusFail)
 	ev := RouterEvent{
 		ID: "revt-failed", RootID: f.root.ID, TaskID: "task-1", RunID: "run-failed",
@@ -145,7 +145,7 @@ func TestEventBriefFailedError(t *testing.T) {
 	if !ok {
 		t.Fatalf("failed node missing from evidence: %#v", brief.Evidence.Nodes)
 	}
-	if node.Status != NodeRunFail || !strings.Contains(node.ErrorExcerpt, "unused import") {
+	if node.Status != RunflowNodeFail || !strings.Contains(node.ErrorExcerpt, "unused import") {
 		t.Fatalf("failed node evidence = %#v, want error excerpt", node)
 	}
 	if node.Attempt != 2 {
@@ -159,9 +159,9 @@ func TestEventBriefGateWaiting(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
 	f.addRun(t, "task-1", "run-gate", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "gate-1": NodeRunWaitingUser,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeWaitingUser,
 	})
-	f.addNodeRun(t, NodeRun{ID: "nr-gate-1", RunID: "run-gate", NodeID: "gate-1", Attempt: 1, Status: NodeRunWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-gate-1", RunID: "run-gate", NodeID: "gate-1", Attempt: 1, Status: RunflowNodeWaitingUser})
 	f.setTaskStatus(t, "task-1", StatusWaitingUser)
 	ev := RouterEvent{
 		ID: "revt-gate", RootID: f.root.ID, TaskID: "task-1", RunID: "run-gate",
@@ -178,7 +178,7 @@ func TestEventBriefGateWaiting(t *testing.T) {
 		t.Fatalf("evidence.run_status = %q, want gate_waiting", brief.Evidence.RunStatus)
 	}
 	node, ok := evidenceNodesByID(brief)["gate-1"]
-	if !ok || node.Status != NodeRunWaitingUser {
+	if !ok || node.Status != RunflowNodeWaitingUser {
 		t.Fatalf("gate evidence = %#v (all=%#v), want a waiting_user node", node, brief.Evidence.Nodes)
 	}
 	if node.Kind != NodeKindHumanGate {
@@ -199,14 +199,14 @@ func TestEventBriefBoundedTruncation(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		id := fmt.Sprintf("node-%02d", i)
 		graph.Nodes = append(graph.Nodes, wfNode(id, NodeKindAgent))
-		states[id] = NodeRunSuccess
+		states[id] = RunflowNodeSuccess
 	}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-big", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: states,
 	}), "create big run")
 	for i := 0; i < 25; i++ {
 		id := fmt.Sprintf("node-%02d", i)
-		f.addNodeRun(t, NodeRun{ID: "nr-" + id, RunID: "run-big", NodeID: id, Attempt: 1, Status: NodeRunSuccess,
+		f.addRunflowNode(t, RunflowNode{ID: "nr-" + id, RunID: "run-big", NodeID: id, Attempt: 1, Status: RunflowNodeSuccess,
 			Output: map[string]any{"summary": strings.Repeat("很长的节点输出", 500)}})
 	}
 	f.setTaskStatus(t, "task-1", StatusSuccess)
@@ -266,7 +266,7 @@ func TestEventBriefUnverifiedTruncation(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		id := fmt.Sprintf("node-%02d", i)
 		graph.Nodes = append(graph.Nodes, wfNode(id, NodeKindAgent))
-		states[id] = NodeRunSuccess
+		states[id] = RunflowNodeSuccess
 	}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-novout", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: states,
@@ -274,7 +274,7 @@ func TestEventBriefUnverifiedTruncation(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		id := fmt.Sprintf("node-%02d", i)
 		// 成功但没有记录输出：每条都是一个未验证项。
-		f.addNodeRun(t, NodeRun{ID: "nr-" + id, RunID: "run-novout", NodeID: id, Attempt: 1, Status: NodeRunSuccess})
+		f.addRunflowNode(t, RunflowNode{ID: "nr-" + id, RunID: "run-novout", NodeID: id, Attempt: 1, Status: RunflowNodeSuccess})
 	}
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	ev := RouterEvent{
@@ -330,13 +330,13 @@ func TestEventBriefOldRunNotCrossTalk(t *testing.T) {
 	// 旧 Run 先落成终态历史，再让任务引擎切到 run-new：这正是「事件还指向旧
 	// Run、任务已经跑了新一轮」的现场。
 	f.addRun(t, "task-1", "run-old", WorkflowTriggeredByUser, map[string]string{
-		"agent-1": NodeRunSuccess, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess,
+		"agent-1": RunflowNodeSuccess, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess,
 	})
-	f.addNodeRun(t, NodeRun{ID: "nr-old", RunID: "run-old", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "旧 Run 的输出"}})
-	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-2": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-new", RunID: "run-new", NodeID: "agent-2", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "新 Run 的输出"}})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-old", RunID: "run-old", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "旧 Run 的输出"}})
+	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-2": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-new", RunID: "run-new", NodeID: "agent-2", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "新 Run 的输出"}})
 	current, err := f.store.RunflowForTask(ctx, "task-1")
 	must(t, err, "RunflowForTask")
 	if current.ID != "run-new" {
@@ -376,9 +376,9 @@ func TestEventBriefOldRunNotCrossTalk(t *testing.T) {
 func TestEventBriefProductionPayloadIsNotTruncated(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
-	f.addRun(t, "task-1", "run-prod", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
-	f.addNodeRun(t, NodeRun{ID: "nr-prod", RunID: "run-prod", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"summary": "改好了"}})
+	f.addRun(t, "task-1", "run-prod", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-prod", RunID: "run-prod", NodeID: "agent-1", Attempt: 1,
+		Status: RunflowNodeSuccess, Output: map[string]any{"summary": "改好了"}})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	payload := `{"nodes":{"agent-1":"success"},"revision":3,"run_id":"run-prod","task_id":"task-1","workflow_id":"wf-1"}`
 	ev := RouterEvent{
@@ -414,8 +414,8 @@ func TestEventBriefProductionPayloadIsNotTruncated(t *testing.T) {
 func TestEventBriefStallAndReconcilePayloadsAreNotTruncated(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
-	f.addRun(t, "task-1", "run-stall", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
-	f.addNodeRun(t, NodeRun{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning})
+	f.addRun(t, "task-1", "run-stall", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: RunflowNodeRunning})
 	cases := map[string]struct {
 		kind    RouterEventKind
 		payload string
@@ -456,7 +456,7 @@ func TestEventBriefStallAndReconcilePayloadsAreNotTruncated(t *testing.T) {
 func TestEventBriefUnknownKeysStillTruncated(t *testing.T) {
 	ctx := context.Background()
 	f, user := eventBriefFixture(t)
-	f.addRun(t, "task-1", "run-unk", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+	f.addRun(t, "task-1", "run-unk", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	cases := map[string]string{
 		"unknown-key": `{"run_id":"run-unk","internal_secret":"x"}`,

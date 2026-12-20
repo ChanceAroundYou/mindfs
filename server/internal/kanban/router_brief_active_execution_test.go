@@ -17,7 +17,7 @@ func task88SettledGraph() WorkflowDefinition {
 	}
 }
 
-// commitTestNodeStatus 写一个终态 NodeRun 并返回推进后的 Run 投影
+// commitTestNodeStatus 写一个终态 RunflowNode 并返回推进后的 Run 投影
 // （CommitWorkflowNodeTransition 只动库里的行，内存里那份 revision 会过期）。
 func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status string) *Runflow {
 	t.Helper()
@@ -26,15 +26,15 @@ func commitTestNodeStatus(t *testing.T, store *TaskStore, runID, nodeID, status 
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	nr := NodeRun{
-		ID:      workflowNodeRunID(runID, nodeID, "", 0, 1),
+	nr := RunflowNode{
+		ID:      runflowNodeID(runID, nodeID, "", 0, 1),
 		RunID:   runID,
 		NodeID:  nodeID,
 		Attempt: 1,
 		Status:  status,
 	}
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun: nr, EventType: "node_" + status,
+		RunflowNode: nr, EventType: "node_" + status,
 	}); err != nil {
 		t.Fatalf("CommitWorkflowNodeTransition(%s=%s): %v", nodeID, status, err)
 	}
@@ -53,8 +53,8 @@ func TestSituationBriefSettledRunIsNotActiveExecution(t *testing.T) {
 	ctx := context.Background()
 	taskID, runID := "task-settled", "run-settled"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	run := commitTestNodeStatus(t, store, runID, "verify", NodeRunSuccess)
+	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
+	run := commitTestNodeStatus(t, store, runID, "verify", RunflowNodeSuccess)
 	if status := ProjectStatusFromRun(run); status != StatusSuccess {
 		t.Fatalf("run projection = %q, want %q", status, StatusSuccess)
 	}
@@ -83,8 +83,8 @@ func TestSituationBriefWaitingHumanGateStillBlocksNewExecution(t *testing.T) {
 	ctx := context.Background()
 	taskID, runID := "task-gate", "run-gate"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", NodeRunWaitingUser)
+	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
+	commitTestNodeStatus(t, store, runID, "verify", RunflowNodeWaitingUser)
 	if err := store.UpdateTaskStatus(ctx, taskID, StatusWaitingUser, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
@@ -125,8 +125,8 @@ func TestSituationBriefPausedTaskKeepsActiveExecution(t *testing.T) {
 	ctx := context.Background()
 	taskID, runID := "task-paused", "run-paused"
 	store, _, _, _ := newWorkflowCommentFixture(t, taskID, runID, task88SettledGraph())
-	commitTestNodeStatus(t, store, runID, "build", NodeRunSuccess)
-	commitTestNodeStatus(t, store, runID, "verify", NodeRunSuccess)
+	commitTestNodeStatus(t, store, runID, "build", RunflowNodeSuccess)
+	commitTestNodeStatus(t, store, runID, "verify", RunflowNodeSuccess)
 	if err := store.UpdateTaskStatus(ctx, taskID, StatusPaused, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}

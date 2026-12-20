@@ -97,7 +97,7 @@ func routerEventBriefExcerptTruncated(payloadJSON string) bool {
 // 读到非空就一定是**本轮内**报过的错。没有这个标记，失败回合在 Router 眼里和正常
 // 回合一模一样（错误说明本身也算 has_output），会被当成「这一轮正常结束」。
 type TurnSettledInput struct {
-	Owner      *NodeRun `json:"-"`
+	Owner      *RunflowNode `json:"-"`
 	SessionKey string
 	TurnID     string
 	Excerpt    string
@@ -127,7 +127,7 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 	if err != nil {
 		return false, nil
 	}
-	taskID, runID, nodeRun, err := store.settlementTarget(ctx, sessionKey, in.Owner)
+	taskID, runID, runflowNode, err := store.settlementTarget(ctx, sessionKey, in.Owner)
 	if err != nil || taskID == "" {
 		return false, err
 	}
@@ -204,7 +204,7 @@ func (s *Service) SettleSessionTurn(ctx context.Context, rootID string, in TurnS
 		StepKind:       RouterStepKindReply,
 		CreatedAt:      now,
 	}
-	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, nodeRun)
+	applyRouterEventEnvelope(&ev, RouterEventTurnSettled, runflowNode)
 	inserted, err := store.recordSettlement(ctx, ev, sessionKey, in.Owner)
 	// out-of-band 回合结束了：任务头按「确实没人再跑」回落。
 	// 放在错误返回之前：事件落库失败不代表这一轮没结束，任务头不能永远 running。
@@ -377,7 +377,7 @@ WHERE task_id = ? AND trigger_kind = ? AND created_at >= ?`,
 }
 
 // 工作流回合必须以实际执行者为准。共享会话可能同时挂着排队的兄弟节点。
-func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *NodeRun) (string, string, *NodeRun, error) {
+func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *RunflowNode) (string, string, *RunflowNode, error) {
 	if owner != nil && owner.ID != "" {
 		var taskID string
 		err := s.db.QueryRowContext(ctx, `SELECT task_id FROM task_execution_engines WHERE workflow_run_id=?`, owner.RunID).Scan(&taskID)
@@ -394,11 +394,11 @@ func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *Nod
 	if err != nil {
 		return "", "", nil, err
 	}
-	node, err := routerEventNodeRunForSession(ctx, s, runID, key)
+	node, err := routerEventRunflowNodeForSession(ctx, s, runID, key)
 	return taskID, runID, node, err
 }
 
-func (s *TaskStore) recordSettlement(ctx context.Context, ev RouterEvent, key string, owner *NodeRun) (bool, error) {
+func (s *TaskStore) recordSettlement(ctx context.Context, ev RouterEvent, key string, owner *RunflowNode) (bool, error) {
 	rs := NewRouterStore(s.db)
 	if owner == nil || owner.ID == "" {
 		_, inserted, err := rs.InsertEvent(ctx, ev)

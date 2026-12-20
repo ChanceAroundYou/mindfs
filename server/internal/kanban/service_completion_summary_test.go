@@ -16,7 +16,7 @@ func TestCompleteTaskCardShowsCompletionSummaryOnce(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	summary := "三个文件改完，测试跑过"
 	decision := completionDecision(f, "dec-once")
@@ -102,7 +102,7 @@ func TestCompleteTaskReplayKeepsSingleSummaryEntry(t *testing.T) {
 			{ID: "build", Label: "构建节点完成", Kind: CompletionKindNodeDone, NodeID: "build"},
 		},
 	})
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 
 	summary := "重放也只出现一次"
 	decision := completionDecision(f, "dec-replay")

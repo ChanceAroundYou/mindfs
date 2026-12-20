@@ -20,7 +20,7 @@ func parseDBTime(s string) time.Time {
 func scanContinueRequest(row interface{ Scan(...any) error }) (ContinueRequest, error) {
 	var r ContinueRequest
 	var created, updated string
-	if err := row.Scan(&r.RequestID, &r.TaskID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &created, &updated); err != nil {
+	if err := row.Scan(&r.RequestID, &r.TaskID, &r.CommentID, &r.Status, &r.RunflowNodeID, &r.SessionKey, &created, &updated); err != nil {
 		return ContinueRequest{}, err
 	}
 	r.CreatedAt = parseDBTime(created)
@@ -50,7 +50,7 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 	for rows.Next() {
 		var r workflowCommentRow
 		var created string
-		if err := rows.Scan(&r.RequestID, &r.CommentID, &r.Status, &r.NodeRunID, &r.SessionKey, &r.Body, &created, &r.DeliveryID); err != nil {
+		if err := rows.Scan(&r.RequestID, &r.CommentID, &r.Status, &r.RunflowNodeID, &r.SessionKey, &r.Body, &created, &r.DeliveryID); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = parseDBTime(created)
@@ -61,7 +61,7 @@ func (s *TaskStore) ListOpenWorkflowComments(ctx context.Context, taskID string)
 
 // SetWorkflowCommentStatus updates both the canonical ContinueRequest and its
 // outbox projection. Optionally (re)binds node/session in the same statement.
-func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commentID, status, nodeRunID, sessionKey string) error {
+func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commentID, status, runflowNodeID, sessionKey string) error {
 	taskID = strings.TrimSpace(taskID)
 	commentID = strings.TrimSpace(commentID)
 	now := s.now().UTC().Format(time.RFC3339Nano)
@@ -72,19 +72,19 @@ func (s *TaskStore) SetWorkflowCommentStatus(ctx context.Context, taskID, commen
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE continue_requests SET status=?, node_run_id=?, session_key=?, updated_at=? WHERE task_id=? AND comment_id=?`,
-		status, nodeRunID, sessionKey, now, taskID, commentID); err != nil {
+		status, runflowNodeID, sessionKey, now, taskID, commentID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO outbox_items(id,task_id,request_id,node_run_id,session_key,message,status,created_at,updated_at)
 		 VALUES(?,?,?,?,?,COALESCE((SELECT message FROM continue_requests WHERE task_id=? AND comment_id=?),''),?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET node_run_id=excluded.node_run_id,session_key=excluded.session_key,message=excluded.message,status=excluded.status,updated_at=excluded.updated_at`,
-		"ob-"+commentID, taskID, commentID, nodeRunID, sessionKey, taskID, commentID, status, now, now); err != nil {
+		"ob-"+commentID, taskID, commentID, runflowNodeID, sessionKey, taskID, commentID, status, now, now); err != nil {
 		return err
 	}
-	if nodeRunID != "" {
+	if runflowNodeID != "" {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE task_activities SET node_run_id=? WHERE task_id=? AND id=?`, nodeRunID, taskID, commentID); err != nil {
+			`UPDATE task_activities SET node_run_id=? WHERE task_id=? AND id=?`, runflowNodeID, taskID, commentID); err != nil {
 			return err
 		}
 	}
@@ -105,7 +105,7 @@ func (s *TaskStore) BlockWorkflowCommentQueue(ctx context.Context, taskID string
 		return err
 	}
 	for _, r := range rows {
-		if err := s.SetWorkflowCommentStatus(ctx, taskID, r.CommentID, ContinueRequestBlocked, r.NodeRunID, r.SessionKey); err != nil {
+		if err := s.SetWorkflowCommentStatus(ctx, taskID, r.CommentID, ContinueRequestBlocked, r.RunflowNodeID, r.SessionKey); err != nil {
 			return fmt.Errorf("block comment %s: %w", r.CommentID, err)
 		}
 	}

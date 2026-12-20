@@ -19,7 +19,7 @@ type ActivityNodeAdmin interface {
 	SetWorkflowNodeModelForRouter(ctx context.Context, rootID, taskID, nodeID, model, reason string) error
 	SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, taskID, nodeID, sessionKey, reason string) error
 	SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) error
-	// ReconcileNodeStateForRouter 只校正 Run 投影：把 node_states 对齐到 NodeRun 行
+	// ReconcileNodeStateForRouter 只校正 Run 投影：把 node_states 对齐到 RunflowNode 行
 	// 事实。它不碰行、不唤醒 driver、不改任务状态 —— 改变执行仍是别的动作的事。
 	ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error)
 	// PatchRunflowForRouter 直接修改当前 Run 的未触发子图。revision CAS

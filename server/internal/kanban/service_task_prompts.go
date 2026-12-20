@@ -25,7 +25,7 @@ type TaskQuestionInput struct {
 // RecordTaskQuestion 把一次 ask_user 落成任务对话里的 question 卡。
 //
 // 幂等键是 (session_key, tool_use_id)：同一个 tool call 被重复广播（SDK 两条
-// 路径/重放）只能有一张卡。工作流节点会话会顺带绑定当前活动的 NodeRun。
+// 路径/重放）只能有一张卡。工作流节点会话会顺带绑定当前活动的 RunflowNode。
 func (s *ActivityService) RecordTaskQuestion(ctx context.Context, in TaskQuestionInput) (*TaskActivity, bool, error) {
 	if s == nil || s.tasks == nil {
 		return nil, false, errors.New("activity service task store required")
@@ -41,10 +41,10 @@ func (s *ActivityService) RecordTaskQuestion(ctx context.Context, in TaskQuestio
 		return nil, false, err
 	}
 
-	var runID, nodeRunID, nodeID string
-	if nodeRun, err := s.tasks.WorkflowNodeRunBySessionKey(ctx, in.TaskID, in.SessionKey); err == nil {
-		runID, nodeRunID, nodeID = nodeRun.RunID, nodeRun.ID, nodeRun.NodeID
-	} else if !errors.Is(err, ErrWorkflowNodeRunNotFound) {
+	var runID, runflowNodeID, nodeID string
+	if runflowNode, err := s.tasks.RunflowNodeBySessionKey(ctx, in.TaskID, in.SessionKey); err == nil {
+		runID, runflowNodeID, nodeID = runflowNode.RunID, runflowNode.ID, runflowNode.NodeID
+	} else if !errors.Is(err, ErrRunflowNodeNotFound) {
 		return nil, false, err
 	}
 
@@ -53,19 +53,19 @@ func (s *ActivityService) RecordTaskQuestion(ctx context.Context, in TaskQuestio
 		body = "需要你确认"
 	}
 	activity := &TaskActivity{
-		ID:          "q-" + taskPromptHash(in.SessionKey, in.ToolUseID),
-		TaskID:      in.TaskID,
-		RootID:      task.RootID,
-		Type:        ActivityTypeQuestion,
-		Author:      "agent",
-		Role:        RoleAgent,
-		Body:        body,
-		Status:      ActivityStatusWaitingUser,
-		SessionKey:  in.SessionKey,
-		ToolUseID:   in.ToolUseID,
-		PayloadJSON: strings.TrimSpace(in.PayloadJSON),
-		RunID:       runID,
-		NodeRunID:   nodeRunID,
+		ID:            "q-" + taskPromptHash(in.SessionKey, in.ToolUseID),
+		TaskID:        in.TaskID,
+		RootID:        task.RootID,
+		Type:          ActivityTypeQuestion,
+		Author:        "agent",
+		Role:          RoleAgent,
+		Body:          body,
+		Status:        ActivityStatusWaitingUser,
+		SessionKey:    in.SessionKey,
+		ToolUseID:     in.ToolUseID,
+		PayloadJSON:   strings.TrimSpace(in.PayloadJSON),
+		RunID:         runID,
+		RunflowNodeID: runflowNodeID,
 	}
 	store := NewActivityStore(s.tasks.db)
 	created, err := store.InsertOrIgnore(ctx, activity)

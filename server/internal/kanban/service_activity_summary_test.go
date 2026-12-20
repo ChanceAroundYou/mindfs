@@ -14,18 +14,18 @@ import (
 func TestSettleWorkflowReplyNeverStoresLongNodeOutput(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 
 	long := strings.Repeat("这一轮改了会话页与任务详情面板的事。", 160) // ≈2900 字符
 	if len([]rune(long)) <= maxStoredSummaryRunes {
 		t.Fatalf("fixture summary too short: %d runes", len([]rune(long)))
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"summary": long},
+		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": long},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	NewService(testRoots{root: f.root}).settleWorkflowReply(ctx, f.tasks, run)
@@ -128,13 +128,13 @@ func (c *stubCompressor) callCount() int {
 func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*Runflow, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"summary": raw},
+		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": raw},
 		FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 	return run, act
 }

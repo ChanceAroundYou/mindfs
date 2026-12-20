@@ -14,7 +14,7 @@ import (
 // docs/superpowers/specs/2026-11-20-evidence-gated-autonomous-completion-design.md §6）。
 //
 // 它回答一个问题：这一轮任务凭什么算做完了？答案不是「节点都跑完了」，而是
-// 一组可以逐条核对的证据。求值器只读任务库、NodeRun 行和磁盘，不读转录 —— 证据
+// 一组可以逐条核对的证据。求值器只读任务库、RunflowNode 行和磁盘，不读转录 —— 证据
 // 必须能重算，不能靠叙述。
 const (
 	CompletionKindNodeDone         = "node_done"
@@ -161,7 +161,7 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 		// 没声明契约时不再一律 fail-closed：图结构本身就是证据（S4）。只有
 		// 连图都没有的旧运行才退回「无法核对」。
 		if len(run.Graph.Nodes) > 0 {
-			rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+			rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 			report.Contract = true
 			report.ContractSource = CompletionSourceImplicit
 			report.Items = evaluateImplicitContract(run, rows, rowsErr)
@@ -184,7 +184,7 @@ func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore
 		s.applyCompletionGuards(ctx, store, task, run, nil, nil, &report)
 		return report, nil
 	}
-	rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 	report.Contract = true
 	report.ContractSource = CompletionSourceDeclared
 	report.Items = make([]CompletionItemStatus, 0, len(contract.Requirements))
@@ -267,7 +267,7 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	case err != nil:
 		openRun.Detail = "读取工作流运行失败：" + err.Error()
 	default:
-		rows, rowsErr := store.ListWorkflowNodeRuns(ctx, run.ID)
+		rows, rowsErr := store.ListRunflowNodes(ctx, run.ID)
 		switch {
 		case rowsErr != nil:
 			openRun.Detail = "读取节点运行失败：" + rowsErr.Error()

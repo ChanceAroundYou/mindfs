@@ -26,7 +26,7 @@ func TestRouterTurnMessageUserTurnIsPlainConversation(t *testing.T) {
 		},
 		Supervision: &SupervisionObservation{
 			OpenNodes: []SupervisionNodeState{{
-				NodeID: "build", Status: NodeRunRunning, Attempt: 2,
+				NodeID: "build", Status: RunflowNodeRunning, Attempt: 2,
 				Progress: &NodeProgressView{
 					LatestText:   "正在改表单",
 					Calls:        []string{"edit:web/src/Login.tsx"},
@@ -116,7 +116,7 @@ func TestRouterTurnMessageEventNotification(t *testing.T) {
 			TaskStatus: StatusRunning,
 			RunStatus:  "running",
 			Nodes: []RouterBriefEvidenceNode{{
-				NodeID: "build", Kind: "agent", Status: NodeRunRunning, Attempt: 1,
+				NodeID: "build", Kind: "agent", Status: RunflowNodeRunning, Attempt: 1,
 				OutputExcerpt: "schema updated",
 			}},
 			OmittedNodes: 2,
@@ -345,7 +345,7 @@ func TestRouterTurnMessageSurfacesSupervisionEvidenceFailedAndBudget(t *testing.
 			MaxRetriesPerNode: 2, RetriesLeft: 1,
 			ActionsLastHour: 4, ActionBudget: 6, ActionsThisRun: 1, RunActionBudget: 3,
 			EvidenceFailedNodes: []SupervisionNodeState{{
-				NodeID: "build", Status: NodeRunFail, Attempt: 3,
+				NodeID: "build", Status: RunflowNodeFail, Attempt: 3,
 				FailureKind: SupervisionFailureEvidenceFailed, Summary: "缺少独立测试输出",
 			}},
 			Direct: &SupervisionDirectState{

@@ -14,46 +14,46 @@ import (
 
 // CancelWorkflowNodeForRouter 取消单个节点。节点行落 cancelled 后唤醒 driver，
 // 让下游按跳过语义收敛；任务状态不因此进入终态。
-func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error {
+func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID)
 	if err != nil {
-		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
+		return fmt.Errorf("load node run %s: %w", runflowNodeID, err)
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
 	if !found || run.ID != nr.RunID {
-		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrWorkflowNodeRunNotActionable, nodeRunID)
+		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrRunflowNodeNotActionable, runflowNodeID)
 	}
 	switch nr.Status {
-	case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunSkipped:
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped:
 		// 已经收敛的行：取消是幂等的，不重写尝试记录。
 		return nil
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		// 用户在等这条节点给答复/审批：不能替用户取消。
-		return fmt.Errorf("%w: node %s is waiting for the user", ErrWorkflowNodeRunNotActionable, nr.NodeID)
+		return fmt.Errorf("%w: node %s is waiting for the user", ErrRunflowNodeNotActionable, nr.NodeID)
 	}
-	s.interruptWorkflowNodeRuns(ctx, rootID, []NodeRun{nr})
+	s.interruptRunflowNodes(ctx, rootID, []RunflowNode{nr})
 	// 与合并收尾共用锁：agent 已返回、正在 merge 的行不能被改成 cancelled。
 	unlock := s.lockWorkflowNodeFinish(nr.ID)
-	changed, cerr := s.cancelWorkflowNodeRunProjected(ctx, store, run, nr, reason)
+	changed, cerr := s.cancelRunflowNodeProjected(ctx, store, run, nr, reason)
 	unlock()
 	if cerr != nil {
 		return cerr
 	}
 	if changed {
-		// Router 自己收进程：这条路径不走 cancelOpenWorkflowNodeRuns，不接上就
+		// Router 自己收进程：这条路径不走 cancelOpenRunflowNodes，不接上就
 		// 只有打断回合、进程继续活着 —— router_cancel_node 在 #22 场景里正是那个
 		// 「停了但没停掉」的入口。范围判断与整轮取消共用同一个口径。
-		s.terminateWorkflowNodeRuns(ctx, rootID, store, run.ID, []NodeRun{nr})
+		s.terminateRunflowNodes(ctx, rootID, store, run.ID, []RunflowNode{nr})
 		if err := store.AddEvent(ctx, TaskEvent{
 			ID: newID("event"), TaskID: task.ID, Type: "node_cancelled_by_router",
 			Payload: eventPayload(map[string]any{
@@ -82,32 +82,32 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 //
 // 打断不保证节点随后收敛成什么：SDK 收到中断后可能返回 result、可能报错、也可能
 // 什么都不返回（那种情况行会落 unknown）。这是如实结果，不在这里替它下结论。
-func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error {
+func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID)
 	if err != nil {
-		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
+		return fmt.Errorf("load node run %s: %w", runflowNodeID, err)
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
 	if !found || run.ID != nr.RunID {
-		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrWorkflowNodeRunNotActionable, nodeRunID)
+		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrRunflowNodeNotActionable, runflowNodeID)
 	}
-	if nr.Status != NodeRunRunning {
-		return fmt.Errorf("%w: node %s is %s; only a running node has a live turn to interrupt", ErrWorkflowNodeRunNotActionable, nr.NodeID, nr.Status)
+	if nr.Status != RunflowNodeRunning {
+		return fmt.Errorf("%w: node %s is %s; only a running node has a live turn to interrupt", ErrRunflowNodeNotActionable, nr.NodeID, nr.Status)
 	}
 	if strings.TrimSpace(nr.SessionKey) == "" {
-		return fmt.Errorf("%w: node %s has no session yet, there is no turn to interrupt", ErrWorkflowNodeRunNotActionable, nr.NodeID)
+		return fmt.Errorf("%w: node %s has no session yet, there is no turn to interrupt", ErrRunflowNodeNotActionable, nr.NodeID)
 	}
-	s.interruptWorkflowNodeRuns(ctx, rootID, []NodeRun{nr})
+	s.interruptRunflowNodes(ctx, rootID, []RunflowNode{nr})
 	if err := store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "node_interrupted_by_router",
 		Payload: eventPayload(map[string]any{
@@ -121,11 +121,11 @@ func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, ta
 	return nil
 }
 
-// cancelWorkflowNodeRunProjected 把节点取消写成「行 + 投影」一笔事务。投影可能
+// cancelRunflowNodeProjected 把节点取消写成「行 + 投影」一笔事务。投影可能
 // 正被其它节点的推进改写，冲突时重载这一轮再试。
-func (s *Service) cancelWorkflowNodeRunProjected(ctx context.Context, store *TaskStore, run *Runflow, nr NodeRun, reason string) (bool, error) {
+func (s *Service) cancelRunflowNodeProjected(ctx context.Context, store *TaskStore, run *Runflow, nr RunflowNode, reason string) (bool, error) {
 	for attempt := 0; attempt < 5; attempt++ {
-		changed, err := store.CancelWorkflowNodeRunProjected(ctx, run, nr, reason)
+		changed, err := store.CancelRunflowNodeProjected(ctx, run, nr, reason)
 		if !errors.Is(err, ErrRunConflict) {
 			return changed, err
 		}
@@ -165,21 +165,21 @@ func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, event
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return fmt.Errorf("%w: task has no workflow run", ErrWorkflowNodeRunNotActionable)
+		return fmt.Errorf("%w: task has no workflow run", ErrRunflowNodeNotActionable)
 	}
-	if err := s.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
+	if err := s.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, reason); err != nil {
 		return err
 	}
 	s.stopWorkflowDriver(rootID, task.ID)
 	// 取消 driver 之后再扫一次：窗口内刚提交的 claim 也必须停在 open 时被取消。
-	if err := s.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
+	if err := s.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, reason); err != nil {
 		return err
 	}
 	if err := s.projectRunCancelled(ctx, store, run.ID, reason); err != nil {
@@ -210,7 +210,7 @@ func (s *Service) CancelTaskForRouter(ctx context.Context, rootID, taskID, reaso
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
 	_, err = s.Cancel(ctx, MoveInput{RootID: rootID, TaskID: taskID, Reason: reason})
 	return err
@@ -219,32 +219,32 @@ func (s *Service) CancelTaskForRouter(ctx context.Context, rootID, taskID, reaso
 // RestoreWorkflowNodeForRouter 恢复已取消/未知的节点到可追踪状态（queued）。
 // 用于运维/Router 修正：节点被标为 cancelled/unknown 但 worker 实际仍在运行或可以重试。
 // 只允许从 cancelled/unknown 恢复，不能从 success/fail/skipped 恢复。
-func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error {
+func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
 	}
 	if isTerminalStatus(task.Status) {
-		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
+		return fmt.Errorf("%w: task is %s", ErrRunflowNodeNotActionable, task.Status)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, nodeRunID)
+	nr, err := store.RunflowNodeByID(ctx, runflowNodeID)
 	if err != nil {
-		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
+		return fmt.Errorf("load node run %s: %w", runflowNodeID, err)
 	}
 	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
 	if !found || run.ID != nr.RunID {
-		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrWorkflowNodeRunNotActionable, nodeRunID)
+		return fmt.Errorf("%w: node run %s does not belong to the task's current run", ErrRunflowNodeNotActionable, runflowNodeID)
 	}
 	switch nr.Status {
-	case NodeRunCancelled, NodeRunUnknown:
+	case RunflowNodeCancelled, RunflowNodeUnknown:
 		// 允许恢复
-	case NodeRunSuccess, NodeRunFail, NodeRunSkipped:
-		return fmt.Errorf("%w: cannot restore node %s from terminal status %s", ErrWorkflowNodeRunNotActionable, nr.NodeID, nr.Status)
+	case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeSkipped:
+		return fmt.Errorf("%w: cannot restore node %s from terminal status %s", ErrRunflowNodeNotActionable, nr.NodeID, nr.Status)
 	}
-	changed, cerr := store.RestoreWorkflowNodeRun(ctx, nr, reason)
+	changed, cerr := store.RestoreRunflowNode(ctx, nr, reason)
 	if cerr != nil {
 		return cerr
 	}

@@ -54,12 +54,12 @@ func TestWorkflowReplySummaryUsesReadableOutputText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			f := setupActivityService(t)
-			run, _ := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
-			if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+			run, _ := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
+			if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 				ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-				Attempt: 1, Status: NodeRunSuccess, Output: tc.output, FinishedAt: time.Now().UTC(),
+				Attempt: 1, Status: RunflowNodeSuccess, Output: tc.output, FinishedAt: time.Now().UTC(),
 			}); err != nil {
-				t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+				t.Fatalf("UpsertRunflowNode: %v", err)
 			}
 			if got := workflowReplySummary(ctx, f.tasks, run); got != tc.want {
 				t.Fatalf("summary = %q, want %q", got, tc.want)
@@ -74,7 +74,7 @@ func TestWorkflowReplySummaryUsesReadableOutputText(t *testing.T) {
 func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run, _ := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
+	run, _ := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 	run.Graph = WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "agent-1", Kind: NodeKindAgent},
 		{ID: "route-1", Kind: NodeKindCondition},
@@ -82,20 +82,20 @@ func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 	if err := f.tasks.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
 	}
-	for _, nr := range []NodeRun{
+	for _, nr := range []RunflowNode{
 		{
 			ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-			Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"summary": "登录页改好了"},
+			Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"summary": "登录页改好了"},
 			FinishedAt: time.Now().UTC(),
 		},
 		{
 			ID: run.ID + ":route-1::1:1", RunID: run.ID, NodeID: "route-1",
-			Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"route": "pass"},
+			Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"route": "pass"},
 			FinishedAt: time.Now().UTC().Add(time.Second),
 		},
 	} {
-		if err := f.tasks.UpsertWorkflowNodeRun(ctx, nr); err != nil {
-			t.Fatalf("UpsertWorkflowNodeRun(%s): %v", nr.NodeID, err)
+		if err := f.tasks.UpsertRunflowNode(ctx, nr); err != nil {
+			t.Fatalf("UpsertRunflowNode(%s): %v", nr.NodeID, err)
 		}
 	}
 	if got := workflowReplySummary(ctx, f.tasks, run); got != "登录页改好了" {
@@ -109,13 +109,13 @@ func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 func TestBackfillWorkflowReplySummariesForCompletedRuns(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, FinishedAt: time.Now().UTC(),
+		Attempt: 1, Status: RunflowNodeSuccess, FinishedAt: time.Now().UTC(),
 		Output: map[string]any{"changes": []any{"修复了 A", "补了 B"}, "outcome": "done"},
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 	empty := ""
 	if err := f.service.activities.UpdateStatus(ctx, act.ID, ActivityStatusCompleted, &empty); err != nil {
@@ -152,15 +152,15 @@ func TestBackfillWorkflowReplySummariesForCompletedRuns(t *testing.T) {
 func TestSettleWorkflowReplyClearsStaleProgressBody(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
+	run, act := f.seedRunState(t, RunflowNodeSuccess, RunflowNodeSuccess, StatusSuccess)
 	if err := f.service.activities.UpdateBody(ctx, act.ID, "步骤 2/3: 实现"); err != nil {
 		t.Fatalf("UpdateBody: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
-		Attempt: 1, Status: NodeRunSuccess, Output: map[string]any{"result": "已经改好了"}, FinishedAt: time.Now().UTC(),
+		Attempt: 1, Status: RunflowNodeSuccess, Output: map[string]any{"result": "已经改好了"}, FinishedAt: time.Now().UTC(),
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	// 生产里由 driver 的 projectWorkflowTaskStatus 调到这里；单测直接走同一入口。

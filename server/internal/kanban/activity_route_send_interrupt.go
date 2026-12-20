@@ -30,14 +30,14 @@ func (s *ActivityService) applyRouteSendToNode(
 	if err != nil {
 		return fmt.Errorf("send_to_node: task has no workflow run: %w", err)
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
 	nodeID := strings.TrimSpace(action.NodeID)
-	row, rowFound, err := resolveSendToNodeRun(ctx, s.tasks, run.ID, nodeRunID, nodeID)
+	row, rowFound, err := resolveSendToRunflowNode(ctx, s.tasks, run.ID, runflowNodeID, nodeID)
 	if err != nil {
 		return err
 	}
 	if !rowFound && nodeID == "" {
-		return fmt.Errorf("send_to_node: node_run_id %q has no row in run %s", nodeRunID, run.ID)
+		return fmt.Errorf("send_to_node: node_run_id %q has no row in run %s", runflowNodeID, run.ID)
 	}
 	if nodeID == "" {
 		nodeID = row.NodeID
@@ -52,7 +52,7 @@ func (s *ActivityService) applyRouteSendToNode(
 	if !rowFound {
 		return fmt.Errorf("send_to_node: node %s has no attempt yet; start or resume the node first", nodeID)
 	}
-	if action.Mode == "interrupt" && row.Status == NodeRunRunning {
+	if action.Mode == "interrupt" && row.Status == RunflowNodeRunning {
 		if s.nodeInterrupter == nil {
 			return errors.New("send_to_node mode=interrupt is unavailable: node interrupter not configured")
 		}
@@ -61,10 +61,10 @@ func (s *ActivityService) applyRouteSendToNode(
 		}
 	}
 	switch row.Status {
-	case NodeRunRunning, NodeRunPending, NodeRunQueued:
+	case RunflowNodeRunning, RunflowNodePending, RunflowNodeQueued:
 		// 这些状态可直接绑定：running 立即进会话队列；pending/queued 先排队，
 		// 等节点启动拿到会话后由正常投递路径消费。
-	case NodeRunFail, NodeRunUnknown:
+	case RunflowNodeFail, RunflowNodeUnknown:
 		retrier, ok := s.nodeRetrier.(ActivityNodeSessionRetrier)
 		if !ok || retrier == nil {
 			return fmt.Errorf("send_to_node: node %s is %s; retry requires node retrier, which is not configured", nodeID, row.Status)
@@ -74,13 +74,13 @@ func (s *ActivityService) applyRouteSendToNode(
 			return fmt.Errorf("send_to_node retry node %s: %w", nodeID, err)
 		}
 		row = newRow
-	case NodeRunWaitingUser:
+	case RunflowNodeWaitingUser:
 		return fmt.Errorf("send_to_node: node %s is waiting_user; answer its pending Ask with the answer tool instead of sending a message", nodeID)
-	case NodeRunSuccess:
+	case RunflowNodeSuccess:
 		return fmt.Errorf("send_to_node: node %s already succeeded; call router_resume_node with reopen=true before sending a new instruction", nodeID)
-	case NodeRunCancelled:
+	case RunflowNodeCancelled:
 		return fmt.Errorf("send_to_node: node %s is cancelled; restore it with router_resume_node before sending", nodeID)
-	case NodeRunSkipped:
+	case RunflowNodeSkipped:
 		return fmt.Errorf("send_to_node: node %s is skipped; verify the path and call router_resume_node before sending", nodeID)
 	default:
 		return fmt.Errorf("send_to_node: node %s is %s and cannot receive a message", nodeID, row.Status)
@@ -90,17 +90,17 @@ func (s *ActivityService) applyRouteSendToNode(
 		ID:     "route-send:" + decision.ID + ":" + strconv.Itoa(action.Seq),
 		TaskID: task.ID, RootID: task.RootID,
 		Type: ActivityTypeSystemEvent, Author: "router", Role: "system",
-		Status: ActivityStatusCompleted, Body: body, RunID: run.ID, NodeRunID: row.ID,
+		Status: ActivityStatusCompleted, Body: body, RunID: run.ID, RunflowNodeID: row.ID,
 	})
 	if err != nil {
 		return err
 	}
 	created := act
-	req, err := s.tasks.DeliverActivityToNodeRunSession(ctx, task.ID, act.ID, row.ID, action.BoundSessionKey)
+	req, err := s.tasks.DeliverActivityToRunflowNodeSession(ctx, task.ID, act.ID, row.ID, action.BoundSessionKey)
 	if err != nil {
 		return fmt.Errorf("send to node: %w", err)
 	}
-	if row.Status == NodeRunPending || row.Status == NodeRunQueued {
+	if row.Status == RunflowNodePending || row.Status == RunflowNodeQueued {
 		if s.runResumer == nil {
 			return errors.New("send_to_node: node queued but run resumer is not configured")
 		}
@@ -109,31 +109,31 @@ func (s *ActivityService) applyRouteSendToNode(
 		}
 	}
 	// 节点忙时保留队列；steer 没有稳定接收回执，不能再旁路发送。
-	s.broadcastUpdated(&created, map[string]any{"node_run_id": req.NodeRunID, "session_key": req.SessionKey})
+	s.broadcastUpdated(&created, map[string]any{"node_run_id": req.RunflowNodeID, "session_key": req.SessionKey})
 	return nil
 }
 
-func resolveSendToNodeRun(ctx context.Context, store *TaskStore, runID, nodeRunID, nodeID string) (NodeRun, bool, error) {
-	rows, err := store.ListWorkflowNodeRuns(ctx, runID)
+func resolveSendToRunflowNode(ctx context.Context, store *TaskStore, runID, runflowNodeID, nodeID string) (RunflowNode, bool, error) {
+	rows, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
-		return NodeRun{}, false, err
+		return RunflowNode{}, false, err
 	}
-	if nodeRunID != "" {
+	if runflowNodeID != "" {
 		for _, r := range rows {
-			if r.ID == nodeRunID {
+			if r.ID == runflowNodeID {
 				if nodeID != "" && r.NodeID != nodeID {
-					return NodeRun{}, false, fmt.Errorf("send_to_node: node_run_id %s belongs to node %s, not %s", nodeRunID, r.NodeID, nodeID)
+					return RunflowNode{}, false, fmt.Errorf("send_to_node: node_run_id %s belongs to node %s, not %s", runflowNodeID, r.NodeID, nodeID)
 				}
 				return r, true, nil
 			}
 		}
-		return NodeRun{}, false, nil
+		return RunflowNode{}, false, nil
 	}
-	latest := workflowLatestTopLevelNodeRuns(rows)[nodeID]
+	latest := workflowLatestTopLevelRunflowNodes(rows)[nodeID]
 	if latest.ID != "" {
 		return latest, true, nil
 	}
-	var best NodeRun
+	var best RunflowNode
 	for _, r := range rows {
 		if r.NodeID == nodeID && (best.ID == "" || r.Attempt > best.Attempt) {
 			best = r
@@ -153,13 +153,13 @@ func (s *ActivityService) applyRouteInterruptNode(
 	if s.nodeInterrupter == nil {
 		return errors.New("interrupt_node is not available: node interrupter not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("interrupt_node: node_run_id required")
 	}
 	nodeID := strings.TrimSpace(action.Reason)
-	if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("interrupt node %s: %w", nodeRunID, err)
+	if err := s.nodeInterrupter.InterruptWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, cancelReasonOf(action)); err != nil {
+		return fmt.Errorf("interrupt node %s: %w", runflowNodeID, err)
 	}
 	return s.noteInterrupt(ctx, decision, task, action, "节点 "+nodeID)
 }

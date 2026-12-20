@@ -158,7 +158,7 @@ func (s *Service) autoFinishRunStillOpen(ctx context.Context, store *TaskStore, 
 	if strings.TrimSpace(run.TriggeredBy) == WorkflowTriggeredByLegacyImport {
 		return false
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		log.Printf("[kanban/auto-finish] read node runs failed task=%s run=%s: %v", taskID, run.ID, err)
 		return true

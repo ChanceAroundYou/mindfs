@@ -85,9 +85,9 @@ func taskTitle(t Task) string {
 }
 
 // notifyGateCard turns a materialized waiting gate into one card. The id is
-// the NodeRun: a gate waits once, and re-materializing the same attempt must
+// the RunflowNode: a gate waits once, and re-materializing the same attempt must
 // not page anyone again.
-func (s *Service) notifyGateCard(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr NodeRun, prompt string) {
+func (s *Service) notifyGateCard(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr RunflowNode, prompt string) {
 	if s.cardNotifier == nil {
 		return
 	}

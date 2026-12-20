@@ -9,15 +9,15 @@ import (
 func TestRouterEventSourcesIndependentFailures(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Now().UTC()
-	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail, "agent-2": NodeRunPending})
+	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeFail, "agent-2": RunflowNodePending})
 	f.markOwned(t, "task-1", run.ID, "decision-1")
 	f.setTaskStatus(t, "task-1", StatusPending)
 	for i, id := range []string{"agent-1", "agent-2"} {
 		n := startWorkflowAgentNode(t, f.store, run.ID, id, "session-"+id)
-		if err := f.store.FinishWorkflowNodeRun(context.Background(), n, NodeRunFail, nil, now, WorkflowEventNodeFailed, nil); err != nil {
+		if err := f.store.FinishRunflowNode(context.Background(), n, RunflowNodeFail, nil, now, WorkflowEventNodeFailed, nil); err != nil {
 			t.Fatal(err)
 		}
-		run.NodeStates[id] = NodeRunFail
+		run.NodeStates[id] = RunflowNodeFail
 		if err := f.store.SaveRunflow(context.Background(), run); err != nil {
 			t.Fatal(err)
 		}

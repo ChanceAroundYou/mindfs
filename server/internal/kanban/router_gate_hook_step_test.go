@@ -24,18 +24,18 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	var gate NodeRun
-	for _, nr := range nodeRuns {
-		if nr.NodeID == "gate" && nr.Status == NodeRunWaitingUser {
+	var gate RunflowNode
+	for _, nr := range runflowNodes {
+		if nr.NodeID == "gate" && nr.Status == RunflowNodeWaitingUser {
 			gate = nr
 		}
 	}
 	if gate.ID == "" {
-		t.Fatalf("gate node runs = %+v, want one waiting gate", nodeRuns)
+		t.Fatalf("gate node runs = %+v, want one waiting gate", runflowNodes)
 	}
 
 	res, err := svc.ScanRouterEventSources(ctx, root.ID, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC))

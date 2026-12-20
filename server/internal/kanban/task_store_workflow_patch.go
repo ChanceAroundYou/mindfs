@@ -53,7 +53,7 @@ func workflowNodeParamsEquivalent(a, b WorkflowNode) bool {
 
 // ApplyRunflowPatch edits only the untriggered part of a run's graph.
 // Frozen nodes and their incident edges come from both the run projection and
-// the per-attempt NodeRun rows (loop inner nodes only exist in the latter).
+// the per-attempt RunflowNode rows (loop inner nodes only exist in the latter).
 func (s *TaskStore) ApplyRunflowPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (*Runflow, WorkflowDiff, error) {
 	return s.applyRunflowPatch(ctx, taskID, runID, baseRevision, patch, nil)
 }
@@ -78,7 +78,7 @@ func (s *TaskStore) applyRunflowPatch(ctx context.Context, taskID, runID string,
 	if err != nil {
 		return run, WorkflowDiff{}, err
 	}
-	rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return run, WorkflowDiff{}, err
 	}
@@ -136,7 +136,7 @@ func (s *TaskStore) PreviewRunflowPatch(ctx context.Context, taskID, runID strin
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
 	}
-	rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
 	}
@@ -157,14 +157,14 @@ func (s *TaskStore) PreviewRunflowPatch(ctx context.Context, taskID, runID strin
 func (s *TaskStore) runflowFrozenNodes(ctx context.Context, run *Runflow) (map[string]bool, error) {
 	frozen := run.FrozenNodeIDs()
 	// Loop inner nodes never enter the run-level NodeStates projection (they are
-	// per-iteration facts), so their history lives only in NodeRun rows. Treat a
+	// per-iteration facts), so their history lives only in RunflowNode rows. Treat a
 	// node with any persisted attempt — and the loop container owning it — as
 	// triggered, otherwise deleting an inner node would orphan its records.
-	nodeRuns, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := s.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil, err
 	}
-	for _, nr := range nodeRuns {
+	for _, nr := range runflowNodes {
 		frozen[nr.NodeID] = true
 		if nr.LoopPath != "" {
 			frozen[nr.LoopPath] = true

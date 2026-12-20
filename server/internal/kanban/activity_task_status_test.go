@@ -144,8 +144,8 @@ func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	runtime := NewService(testRoots{root: f.root})
 	runtime.SetWriterGate(NewWriterGate())
 	runtime.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{errs: []error{errors.New("response stream ended unexpectedly")}})
-	nodeRun := NodeRun{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, nodeRun); err == nil {
+	runflowNode := RunflowNode{ID: "nr-start-1", RunID: run.ID, NodeID: node.ID, Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	if _, err := runtime.RunWorkflowNodeAttempt(ctx, f.tasks, run, node, runflowNode); err == nil {
 		t.Fatal("failing node runner must surface the error")
 	}
 	waitTaskStatus(t, f.tasks, "task-1", StatusPending)

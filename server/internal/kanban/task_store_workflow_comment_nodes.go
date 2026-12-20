@@ -1,7 +1,7 @@
 package kanban
 
 // 从 task_store_workflow_comments.go 拆出：留言可投递的 workflow 节点解析
-// （run 绑定判定 + 活动 Agent NodeRun 读取）。仅为守 500 行硬线，仅移动代码，
+// （run 绑定判定 + 活动 Agent RunflowNode 读取）。仅为守 500 行硬线，仅移动代码，
 // 语义不变；绑定判定与投递入口仍留在原文件。
 
 import (
@@ -29,11 +29,11 @@ func runflowIDForTaskTx(ctx context.Context, tx *sql.Tx, taskID string) (string,
 	return strings.TrimSpace(runID), nil
 }
 
-// activeWorkflowAgentNodesTx lists agent NodeRuns currently running for a run.
+// activeWorkflowAgentNodesTx lists agent RunflowNodes currently running for a run.
 // A node whose session is not bound yet is still active (it is between claim
 // and the external turn), so callers must not treat "one active, no session"
 // as "zero active": that would start a new phase while a turn is being set up.
-func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) ([]NodeRun, error) {
+func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) ([]RunflowNode, error) {
 	if strings.TrimSpace(runID) == "" {
 		return nil, nil
 	}
@@ -51,14 +51,14 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 	agentIDs := workflowAgentNodeIDs(graph)
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
-		runID, NodeRunRunning)
+		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []NodeRun
+	var out []RunflowNode
 	for rows.Next() {
-		var n NodeRun
+		var n RunflowNode
 		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
 			return nil, err
 		}
@@ -70,19 +70,19 @@ func activeWorkflowAgentNodesTx(ctx context.Context, tx *sql.Tx, runID string) (
 	return out, rows.Err()
 }
 
-func containsNodeRun(nodes []NodeRun, id string) (NodeRun, bool) {
+func containsRunflowNode(nodes []RunflowNode, id string) (RunflowNode, bool) {
 	for _, n := range nodes {
 		if n.ID == id {
 			return n, true
 		}
 	}
-	return NodeRun{}, false
+	return RunflowNode{}, false
 }
 
-// ActiveWorkflowAgentNodeRuns is the read-side view used by the post-node
+// ActiveWorkflowAgentRunflowNodes is the read-side view used by the post-node
 // convergence check. Same filtering rule as the transaction helper: running,
 // kind=agent. Session binding may still be empty.
-func (s *TaskStore) ActiveWorkflowAgentNodeRuns(ctx context.Context, runID string) ([]NodeRun, error) {
+func (s *TaskStore) ActiveWorkflowAgentRunflowNodes(ctx context.Context, runID string) ([]RunflowNode, error) {
 	if strings.TrimSpace(runID) == "" {
 		return nil, nil
 	}
@@ -93,14 +93,14 @@ func (s *TaskStore) ActiveWorkflowAgentNodeRuns(ctx context.Context, runID strin
 	agentIDs := workflowAgentNodeIDs(run.Graph)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id,run_id,node_id,loop_path,iteration,attempt,session_key,status FROM workflow_node_runs WHERE run_id=? AND status=? ORDER BY created_at,id`,
-		runID, NodeRunRunning)
+		runID, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []NodeRun
+	var out []RunflowNode
 	for rows.Next() {
-		var n NodeRun
+		var n RunflowNode
 		if err := rows.Scan(&n.ID, &n.RunID, &n.NodeID, &n.LoopPath, &n.Iteration, &n.Attempt, &n.SessionKey, &n.Status); err != nil {
 			return nil, err
 		}

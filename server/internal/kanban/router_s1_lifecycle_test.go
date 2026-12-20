@@ -51,20 +51,20 @@ func newBoundRunningNode(t *testing.T, f *routerEventFixture, run *Runflow, sess
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, sessionKey); err != nil {
 		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
-	if err := f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.store.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "node-run-live", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunRunning, SessionKey: sessionKey,
+		Status: RunflowNodeRunning, SessionKey: sessionKey,
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 }
 
-// 行为：找不到当前会话绑定的节点 Run 时不再把 ErrWorkflowNodeRunNotFound
+// 行为：找不到当前会话绑定的节点 Run 时不再把 ErrRunflowNodeNotFound
 // 当错误反复返回；同一 Step 仍按身份去重，取消的上下文静默收口。
 func TestRecordRouterStepSilentlySkipsMissingNodeAndCanceledContext(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
-	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
+	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": RunflowNodeRunning})
 	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestRecordRouterStepSkipsTerminalAndArchivedTasks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRouterEventFixture(t)
 			ctx := context.Background()
-			run := f.addRun(t, "task-1", "run-terminal-step", "user", map[string]string{"agent-1": NodeRunRunning})
+			run := f.addRun(t, "task-1", "run-terminal-step", "user", map[string]string{"agent-1": RunflowNodeRunning})
 			newBoundRunningNode(t, f, run, "session-1")
 			f.setTaskStatus(t, "task-1", StatusSuccess)
 			if tc.archived {
@@ -122,7 +122,7 @@ func TestRouterEventSourceScanSkipsArchivedTask(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	f.addRun(t, "task-1", "run-archived", "user", map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-archived", "user", map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-archived", "decision-archived")
 	f.setTaskStatus(t, "task-1", StatusSuccess)
 	if _, err := f.store.SetTaskArchived(ctx, "task-1", true); err != nil {

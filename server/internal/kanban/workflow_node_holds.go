@@ -10,11 +10,11 @@ import (
 // 几百毫秒内再次 429，两次重试预算就此烧光，之后整轮只能停给用户。所以这类失败改为
 // 把节点挂到重置时刻（NotBefore），由 coordinate 每拍扫描唤醒；挂起不消耗重试预算。
 
-// nodeRunHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 queued 行
+// runflowNodeHoldUntil 报告这一行是否仍处在挂起窗口内。空值、非法时间、非 queued 行
 // 都算「没有挂起」——已经跑过或已经失败的行不受影响。
-func nodeRunHoldUntil(nr NodeRun) (time.Time, bool) {
+func runflowNodeHoldUntil(nr RunflowNode) (time.Time, bool) {
 	raw := strings.TrimSpace(nr.NotBefore)
-	if raw == "" || nr.Status != NodeRunQueued {
+	if raw == "" || nr.Status != RunflowNodeQueued {
 		return time.Time{}, false
 	}
 	at, err := time.Parse(time.RFC3339, raw)
@@ -94,7 +94,7 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 		JOIN workflow_runs wr ON wr.id = nr.run_id
 		JOIN tasks t ON t.id = wr.task_id
 		WHERE nr.not_before <> '' AND nr.status = ? AND nr.not_before <= ?
-		ORDER BY nr.run_id, nr.id`, NodeRunQueued, now.UTC().Format(time.RFC3339))
+		ORDER BY nr.run_id, nr.id`, RunflowNodeQueued, now.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +136,8 @@ func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now
 
 // supervisionRetriesUsed 数这个节点真正用掉的重试预算。配额挂起产生的 attempt
 // 不算：它们的前一行是按 quota 分类失败的，节点本身没跑过第二次。
-func supervisionRetriesUsed(rows []NodeRun, nodeID string) int {
-	byID := make(map[string]NodeRun, len(rows))
+func supervisionRetriesUsed(rows []RunflowNode, nodeID string) int {
+	byID := make(map[string]RunflowNode, len(rows))
 	for _, nr := range rows {
 		byID[nr.ID] = nr
 	}

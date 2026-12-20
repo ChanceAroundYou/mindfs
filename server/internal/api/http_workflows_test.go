@@ -217,7 +217,7 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("task-node run get status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	// Persist one real NodeRun on the task-node DB via the driver, then verify
+	// Persist one real RunflowNode on the task-node DB via the driver, then verify
 	// the scoped GET returns it.
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatal(err)
@@ -228,9 +228,9 @@ func TestRunflowCreateAndEditCAS(t *testing.T) {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var nodeOut struct {
-		NodeRuns []kanban.NodeRun `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.NodeRuns) != 1 || nodeOut.NodeRuns[0].SessionKey != "session-a" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &nodeOut); err != nil || len(nodeOut.RunflowNodes) != 1 || nodeOut.RunflowNodes[0].SessionKey != "session-a" {
 		t.Fatalf("bad node runs response %s err=%v", rec.Body.String(), err)
 	}
 	// Stale graph edit on the task-node snapshot must conflict.

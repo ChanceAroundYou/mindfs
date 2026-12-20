@@ -16,9 +16,9 @@ type RootProvider interface {
 	ListRoots() []fs.RootInfo
 }
 
-// workflowFinishLock 是一把带引用计数的 NodeRun 收尾锁。
+// workflowFinishLock 是一把带引用计数的 RunflowNode 收尾锁。
 //
-// 锁表不能只增不删（mindfs 是长期进程，每个 NodeRun 留一个 mutex 会无限增长），
+// 锁表不能只增不删（mindfs 是长期进程，每个 RunflowNode 留一个 mutex 会无限增长），
 // 但也不能在仍有人持有/等待时直接删除条目：后来者会拿到另一把新 mutex，与旧锁
 // 的持有者并发进入同一临界区。refs 同时覆盖持有者与等待者，归零才摘除。
 type workflowFinishLock struct {
@@ -117,7 +117,7 @@ type Service struct {
 	// compressedReplies 记录「哪条回复的 summary 已经是压缩结果」，键为活动 id。
 	// 见 service_activities_summary.go 的 compressedReply；只影响是否重复压缩。
 	compressedReplies map[string]compressedReply
-	// workflowFinishLocks 串行化「同一 NodeRun 的终态收尾」与「操作员取消」。
+	// workflowFinishLocks 串行化「同一 RunflowNode 的终态收尾」与「操作员取消」。
 	// 合并/关闭工作树是不可回滚的 git 副作用：如果取消在 merge 之后、CAS 之前
 	// 赢下状态，就会得到「树已合并删除、行记 cancelled」的矛盾。锁只在进程内
 	// 有效，跨进程语义本来就未宣称 durable。
@@ -212,24 +212,24 @@ func NewService(roots RootProvider) *Service {
 	return &Service{Roots: roots, stores: map[string]*TaskStore{}, taskFinish: map[string]*finishToken{}, workflowDrives: map[string]*workflowDrive{}, workflowTerminators: map[string]WorkflowNodeTerminator{}, workflowFinishLocks: map[string]*workflowFinishLock{}, runflowSessionLocks: map[string]*workflowFinishLock{}, workflowCancelTimeout: 10 * time.Second, compressedReplies: map[string]compressedReply{}, turnTerminations: newTurnTerminations(), inspectionDedupe: newInspectionDedupe()}
 }
 
-// lockWorkflowNodeFinish 取得某个 NodeRun 的收尾锁。取消路径与合并收尾路径
+// lockWorkflowNodeFinish 取得某个 RunflowNode 的收尾锁。取消路径与合并收尾路径
 // 必须共用它，才能在「agent 已返回、正在 merge」的窗口里不互相踩状态。
-func (s *Service) lockWorkflowNodeFinish(nodeRunID string) func() {
+func (s *Service) lockWorkflowNodeFinish(runflowNodeID string) func() {
 	if s == nil {
 		return func() {}
 	}
-	nodeRunID = strings.TrimSpace(nodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID = strings.TrimSpace(runflowNodeID)
+	if runflowNodeID == "" {
 		return func() {}
 	}
 	s.mu.Lock()
 	if s.workflowFinishLocks == nil {
 		s.workflowFinishLocks = map[string]*workflowFinishLock{}
 	}
-	lock := s.workflowFinishLocks[nodeRunID]
+	lock := s.workflowFinishLocks[runflowNodeID]
 	if lock == nil {
 		lock = &workflowFinishLock{}
-		s.workflowFinishLocks[nodeRunID] = lock
+		s.workflowFinishLocks[runflowNodeID] = lock
 	}
 	lock.refs++
 	s.mu.Unlock()
@@ -238,8 +238,8 @@ func (s *Service) lockWorkflowNodeFinish(nodeRunID string) func() {
 		lock.mu.Unlock()
 		s.mu.Lock()
 		lock.refs--
-		if lock.refs == 0 && s.workflowFinishLocks[nodeRunID] == lock {
-			delete(s.workflowFinishLocks, nodeRunID)
+		if lock.refs == 0 && s.workflowFinishLocks[runflowNodeID] == lock {
+			delete(s.workflowFinishLocks, runflowNodeID)
 		}
 		s.mu.Unlock()
 	}

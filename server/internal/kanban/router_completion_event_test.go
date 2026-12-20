@@ -35,7 +35,7 @@ func blockCompletionOnce(t *testing.T, f *completionFixture, decisionID string) 
 // 只按缺口哈希去重会让预算的第二轮永远没有事件、补做卡在第一次。
 func TestCompletionBlockedEventDeduped(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 
 	blockCompletionOnce(t, f, "dec-block-1")
 	blockCompletionOnce(t, f, "dec-block-1") // 同一条决策重放
@@ -67,7 +67,7 @@ func TestCompletionBlockedNewGapIsNewEvent(t *testing.T) {
 		{ID: "build-ran", Kind: CompletionKindNodeDone, NodeID: "build"},
 		{ID: "build-summary", Kind: CompletionKindNodeDone, NodeID: "build", Keys: []string{"summary"}},
 	}})
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 	blockCompletionOnce(t, f, "dec-gap-1")
 	if events := completionBlockedEvents(t, f); len(events) != 1 {
 		t.Fatalf("events after first block = %d, want 1", len(events))
@@ -75,7 +75,7 @@ func TestCompletionBlockedNewGapIsNewEvent(t *testing.T) {
 
 	// 补做后节点成功，但产出里仍缺 summary：缺口从 {build-ran, build-summary}
 	// 收窄到 {build-summary}。
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done"}, "")
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{"outcome": "done"}, "")
 	blockCompletionOnce(t, f, "dec-gap-2")
 
 	events := completionBlockedEvents(t, f)
@@ -108,7 +108,7 @@ func TestCompletionBlockedAllowsEmptyRunID(t *testing.T) {
 
 func TestCompletionBlockedPayloadAvoidsForbiddenSubstrings(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 
 	blockCompletionOnce(t, f, "dec-block-payload")
 
@@ -156,12 +156,12 @@ func TestCompletionBlockedTurnCanRetryEvidenceFailedNode(t *testing.T) {
 			MaxRetriesPerNode: 2,
 			ActionBudget:      6,
 			EvidenceFailedNodes: []SupervisionNodeState{{
-				NodeID: "build", NodeRunID: "run-c-build-1", NodeKind: "agent",
-				Status: NodeRunFail, Attempt: 3, FailureKind: SupervisionFailureEvidenceFailed,
+				NodeID: "build", RunflowNodeID: "run-c-build-1", NodeKind: "agent",
+				Status: RunflowNodeFail, Attempt: 3, FailureKind: SupervisionFailureEvidenceFailed,
 			}},
 		},
 	}
-	actions := []RouterAction{{Kind: RouterActionRetryNode, NodeRunID: "run-c-build-1", Reason: "build"}}
+	actions := []RouterAction{{Kind: RouterActionRetryNode, RunflowNodeID: "run-c-build-1", Reason: "build"}}
 	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err != nil {
 		t.Fatalf("retry_node on an evidence-failed node must be allowed: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestCompletionBlockedTurnCanRetryEvidenceFailedNode(t *testing.T) {
 
 func TestCompletionBlockedBudgetExhaustedStops(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 
 	for _, id := range []string{"dec-ex-1", "dec-ex-2", "dec-ex-3"} {
 		blockCompletionOnce(t, f, id)
@@ -200,7 +200,7 @@ func TestCompletionBlockedBudgetExhaustedStops(t *testing.T) {
 func TestCompletionBlockedBriefCarriesGaps(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 	blockCompletionOnce(t, f, "dec-brief")
 
 	completion := f.svc.routerBriefCompletion(ctx, f.store, f.task, f.run)

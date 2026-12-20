@@ -34,12 +34,12 @@ func inspectNodeGraphStatus(ctx context.Context, store *TaskStore, target *Route
 	if status := run.NodeStates[nodeID]; status != "" {
 		return status, true
 	}
-	return NodeRunPending, true
+	return RunflowNodePending, true
 }
 
-// latestNodeRunOf 取某节点最近一次（attempt 最大）的顶层行。
-func latestNodeRunOf(nodes []NodeRun, nodeID string) (NodeRun, bool) {
-	var latest NodeRun
+// latestRunflowNodeOf 取某节点最近一次（attempt 最大）的顶层行。
+func latestRunflowNodeOf(nodes []RunflowNode, nodeID string) (RunflowNode, bool) {
+	var latest RunflowNode
 	found := false
 	for _, node := range nodes {
 		if node.NodeID != nodeID || node.LoopPath != "" {
@@ -162,7 +162,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		if taskErr != nil {
 			return "", fmt.Errorf("load task %s: %w", run.TaskID, taskErr)
 		}
-		nodes, _ := e.store.ListWorkflowNodeRuns(ctx, run.ID)
+		nodes, _ := e.store.ListRunflowNodes(ctx, run.ID)
 		runView = briefRun(ctx, e.store, run, task, nodes)
 	}
 	if runView != nil {
@@ -176,8 +176,8 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 		}
 	}
 	if e.store != nil && nodeID != "" {
-		if nodes, err := e.store.ListWorkflowNodeRuns(ctx, targetRunID); err == nil {
-			latest, ok := latestNodeRunOf(nodes, nodeID)
+		if nodes, err := e.store.ListRunflowNodes(ctx, targetRunID); err == nil {
+			latest, ok := latestRunflowNodeOf(nodes, nodeID)
 			if !ok {
 				// 还没跑过的节点也允许看：报它在图里的状态，而不是「不存在」。
 				status, inGraph := inspectNodeGraphStatus(ctx, e.store, runView, targetRunID, nodeID)
@@ -190,7 +190,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 					"node_id":     latest.NodeID,
 					"attempt":     latest.Attempt,
 					"status":      latest.Status,
-					"summary":     truncateRouterText(nodeRunText(latest, "summary", "reason", "error"), inspectNodeExcerpt),
+					"summary":     truncateRouterText(runflowNodeText(latest, "summary", "reason", "error"), inspectNodeExcerpt),
 					"output":      latest.Output,
 					"session_key": latest.SessionKey,
 				}

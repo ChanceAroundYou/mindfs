@@ -42,7 +42,7 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	o := &OutboxService{Store: store}
 	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-ok", TaskID: detail.Task.ID, CommentID: "c-ok",
-		NodeRunID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
+		RunflowNodeID: "nr-ok", SessionKey: "sess-ok", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -102,7 +102,7 @@ func TestRecoverOnStartupForRoot_UnknownDoesNotResurrectTerminalTask(t *testing.
 	}
 	rec := ContinueRequestRecord{
 		ID: "cr-terminal-unknown", TaskID: detail.Task.ID, CommentID: "c-terminal-unknown",
-		NodeRunID: "nr-terminal-unknown", SessionKey: "sess-terminal-unknown", Message: "继续", Author: "user",
+		RunflowNodeID: "nr-terminal-unknown", SessionKey: "sess-terminal-unknown", Message: "继续", Author: "user",
 	}
 	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, rec); err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -155,7 +155,7 @@ func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T
 	o := &OutboxService{Store: store}
 	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-unknown", TaskID: detail.Task.ID, CommentID: "c-unknown",
-		NodeRunID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
+		RunflowNodeID: "nr-unknown", SessionKey: "sess-unknown", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -215,7 +215,7 @@ func TestRecoverOnStartupForRoot_CanceledContextLeavesStateUntouched(t *testing.
 	o := &OutboxService{Store: store}
 	rec, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 		ID: "cr-cancel", TaskID: detail.Task.ID, CommentID: "c-cancel",
-		NodeRunID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
+		RunflowNodeID: "nr-cancel", SessionKey: "sess-cancel", Message: "继续", Author: "user",
 	})
 	if err != nil {
 		t.Fatalf("RecordComment: %v", err)
@@ -288,7 +288,7 @@ func TestRecoverOnStartupForRoot_ProbeIsPerRoot(t *testing.T) {
 		o := &OutboxService{Store: store}
 		if _, err := o.recordLegacyCommentForTest(ctx, ContinueRequestRecord{
 			ID: "cr-" + name, TaskID: detail.Task.ID, CommentID: "c-" + name,
-			NodeRunID: "nr-" + name, SessionKey: "sess-" + name, Message: "继续", Author: "user",
+			RunflowNodeID: "nr-" + name, SessionKey: "sess-" + name, Message: "继续", Author: "user",
 		}); err != nil {
 			t.Fatalf("RecordComment(%s): %v", name, err)
 		}

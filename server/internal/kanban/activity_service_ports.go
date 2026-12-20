@@ -64,14 +64,14 @@ type ActivityRunLifecycle interface {
 }
 
 // ActivityNodeAnswerer 是「把用户答复交回停住的节点」的执行端口：重开一次
-// 尝试、带着答复重跑，并返回新的 NodeRun。created=false 表示这条答复此前
+// 尝试、带着答复重跑，并返回新的 RunflowNode。created=false 表示这条答复此前
 // 已经交过（同一答复活动的重放），回执不能声称又重跑了一次。
 type ActivityNodeAnswerer interface {
-	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, body, activityID string) (NodeRun, bool, error)
+	AnswerWaitingWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID string) (RunflowNode, bool, error)
 }
 
 type ActivityNodeSessionAnswerer interface {
-	AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, body, activityID, sessionMode, sessionKey string) (NodeRun, bool, error)
+	AnswerWaitingWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, body, activityID, sessionMode, sessionKey string) (RunflowNode, bool, error)
 }
 
 type ActivityService struct {
@@ -291,8 +291,8 @@ func (s *ActivityService) SetApprovalCreator(creator ApprovalCreator) {
 // SetNodeStatusForRouter 挂在同一个端口上（router_reconcile_node）：两者都是
 // 「Router 对节点状态的裁决权」，共用一条装配线比多一条 nil 检查便宜。
 type ActivityNodeRestorer interface {
-	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
-	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, nodeRunID, status, reason string) error
+	RestoreWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
+	SetNodeStatusForRouter(ctx context.Context, rootID, taskID, runflowNodeID, status, reason string) error
 }
 
 // ActivityNodeInterrupter 是「只打断在跑节点当前回合」的端口。单独一个接口而不是
@@ -300,7 +300,7 @@ type ActivityNodeRestorer interface {
 // 实现在升级后静默变成「打断」——那正是 #22 场景里「停了但没停掉」的老坑。
 // nil 时 interrupt_node 明确报错。
 type ActivityNodeInterrupter interface {
-	InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+	InterruptWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
 }
 
 // SetNodeRestorer 挂上节点恢复端口，装配期调用一次。

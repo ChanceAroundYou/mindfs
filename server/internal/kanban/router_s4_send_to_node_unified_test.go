@@ -12,8 +12,8 @@ func TestSendToNodeValidationDoesNotRequireSupervision(t *testing.T) {
 	brief := &SituationBrief{
 		Task: RouterBriefTask{Status: StatusRunning},
 		LatestRun: &RouterBriefRun{Nodes: []RouterBriefNode{
-			{NodeID: "work", Kind: NodeKindAgent, Status: NodeRunPending},
-			{NodeID: "gate", Kind: NodeKindHumanGate, Status: NodeRunWaitingUser},
+			{NodeID: "work", Kind: NodeKindAgent, Status: RunflowNodePending},
+			{NodeID: "gate", Kind: NodeKindHumanGate, Status: RunflowNodeWaitingUser},
 		}},
 	}
 	for _, action := range []RouterAction{
@@ -40,7 +40,7 @@ func TestSendToNodeToolResolvesIdleNodeFromBrief(t *testing.T) {
 	brief := &SituationBrief{
 		Task: RouterBriefTask{Status: StatusRunning},
 		LatestRun: &RouterBriefRun{Nodes: []RouterBriefNode{
-			{NodeID: "work", Kind: NodeKindAgent, Status: NodeRunPending},
+			{NodeID: "work", Kind: NodeKindAgent, Status: RunflowNodePending},
 		}},
 	}
 	env := &routerToolEnv{brief: brief, collector: newRouterTurnCollector(RouterConfig{}.Normalized())}
@@ -59,7 +59,7 @@ func TestSendToNodeToolResolvesIdleNodeFromBrief(t *testing.T) {
 }
 
 func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) {
-	for _, status := range []string{NodeRunPending, NodeRunQueued} {
+	for _, status := range []string{RunflowNodePending, RunflowNodeQueued} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
 			taskID := "task-s4-" + status
@@ -67,8 +67,8 @@ func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) 
 			if err := store.UpdateTaskStatus(ctx, taskID, StatusRunning, false); err != nil {
 				t.Fatalf("UpdateTaskStatus: %v", err)
 			}
-			id := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
-			if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+			id := runflowNodeID(run.ID, "node-1", "", 0, 1)
+			if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
 				ID: id, RunID: run.ID, NodeID: "node-1", Attempt: 1, Status: status,
 			}); err != nil || !ok {
 				t.Fatalf("claim node run: ok=%v err=%v", ok, err)
@@ -80,11 +80,11 @@ func TestSendToNodeStoreQueuesPendingAndQueuedNodesWithoutSession(t *testing.T) 
 			if err != nil {
 				t.Fatalf("AppendTaskActivity: %v", err)
 			}
-			req, err := store.DeliverActivityToNodeRunSession(ctx, taskID, act.ID, id, "")
+			req, err := store.DeliverActivityToRunflowNodeSession(ctx, taskID, act.ID, id, "")
 			if err != nil {
 				t.Fatalf("queue delivery %s: %v", status, err)
 			}
-			if req.Status != ContinueRequestQueued || req.NodeRunID != id {
+			if req.Status != ContinueRequestQueued || req.RunflowNodeID != id {
 				t.Fatalf("binding = %+v", req)
 			}
 			pending, err := store.MessageQueue().ListPending(ctx, taskID)

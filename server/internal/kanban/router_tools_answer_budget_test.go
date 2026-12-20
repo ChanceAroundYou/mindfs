@@ -26,10 +26,10 @@ func threeWaitingLanes() *SituationBrief {
 
 func answerAction(nodeID string, seq int) RouterAction {
 	return RouterAction{
-		Kind:      RouterActionAnswerWaiting,
-		Body:      "按 lane 各自的口径继续",
-		NodeRunID: nodeID,
-		Seq:       seq,
+		Kind:          RouterActionAnswerWaiting,
+		Body:          "按 lane 各自的口径继续",
+		RunflowNodeID: nodeID,
+		Seq:           seq,
 	}
 }
 
@@ -66,7 +66,7 @@ func TestAnswerMayCombineWithNewExecution(t *testing.T) {
 // （只认 waiting_user 的最新尝试），在跑的节点不会被答复到。
 func TestAnswerAllowedWhileAnotherLaneRuns(t *testing.T) {
 	brief := threeWaitingLanes()
-	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: NodeRunRunning}}
+	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: RunflowNodeRunning}}
 	if err := validateRouterActions(brief, []RouterAction{answerAction("lane-b", 0)}, RouterConfig{}.Normalized()); err != nil {
 		t.Fatalf("answer rejected while another lane runs: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestAnswerAllowedWhileAnotherLaneRuns(t *testing.T) {
 
 // 答复与收口同轮不再拦（互斥已移除）；但仍有节点的活没跑完时不许收口，
 // 这条边界保留：没跑完的活不能挂在已完成的结论后面。
-func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
+func TestAnswerWithCompleteAllowedOnlyWhenNoRunflowNodes(t *testing.T) {
 	actions := []RouterAction{
 		answerAction("lane-a", 0),
 		{Kind: RouterActionComplete, Summary: "done", Seq: 1},
@@ -83,7 +83,7 @@ func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
 		t.Fatalf("answer_ask + complete_task rejected while nothing runs: %v", err)
 	}
 	brief := threeWaitingLanes()
-	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: NodeRunRunning}}
+	brief.ActiveExecution.CurrentNodes = []RouterBriefNode{{NodeID: "lane-a", Status: RunflowNodeRunning}}
 	if err := validateRouterActions(brief, actions, RouterConfig{}.Normalized()); err == nil {
 		t.Fatal("complete_task accepted while a node is still running")
 	}
@@ -92,10 +92,10 @@ func TestAnswerWithCompleteAllowedOnlyWhenNoNodeRuns(t *testing.T) {
 func TestRecoverableNodesOfferResumeNode(t *testing.T) {
 	node := WorkflowNode{ID: "repair", Kind: NodeKindAgent}
 	for status, want := range map[string]bool{
-		NodeRunUnknown:   true,
-		NodeRunCancelled: true,
-		NodeRunFail:      true,
-		NodeRunSuccess:   true,
+		RunflowNodeUnknown:   true,
+		RunflowNodeCancelled: true,
+		RunflowNodeFail:      true,
+		RunflowNodeSuccess:   true,
 	} {
 		found := false
 		for _, a := range briefNodeActions(node, status, false) {

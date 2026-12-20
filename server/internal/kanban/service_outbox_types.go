@@ -8,11 +8,11 @@ import (
 var (
 	// ErrOutboxCommentConflict 表示同一 (task, comment) 换了 author/body。
 	ErrOutboxCommentConflict = errors.New("comment id conflict")
-	// ErrOutboxNotFound 表示请求的 ContinueRequest/NodeRun 不存在。
+	// ErrOutboxNotFound 表示请求的 ContinueRequest/RunflowNode 不存在。
 	ErrOutboxNotFound = errors.New("outbox record not found")
 )
 
-// ContinueRequest / Outbox / NodeRun 状态（spec「留言、steer 与队列行为」§2/§3）。
+// ContinueRequest / Outbox / RunflowNode 状态（spec「留言、steer 与队列行为」§2/§3）。
 const (
 	OutboxRecorded           = "recorded"
 	OutboxDeliveryPending    = "delivery_pending"
@@ -25,8 +25,8 @@ const (
 	OutboxBlocked            = "blocked" // 终态/取消未消费，needs-user
 	OutboxNeedsUser          = "needs_user"
 	OutboxSteerActionPending = "steer_pending" // 仅内部：等待 steer 判定
-	OutboxActive             = "active"        // NodeRun 正在执行
-	OutboxFinished           = "finished"      // NodeRun 已完成
+	OutboxActive             = "active"        // RunflowNode 正在执行
+	OutboxFinished           = "finished"      // RunflowNode 已完成
 )
 
 // ContinueRequestRecord 是 continue_requests 行的内存形态。
@@ -35,7 +35,7 @@ type ContinueRequestRecord struct {
 	TaskID         string
 	CommentID      string
 	RootID         string
-	NodeRunID      string
+	RunflowNodeID  string
 	SessionKey     string
 	Message        string
 	Author         string
@@ -47,8 +47,8 @@ type ContinueRequestRecord struct {
 	PrevAttemptID string
 }
 
-// NodeRunRecord 是 node_runs 行的内存形态。
-type NodeRunRecord struct {
+// RunflowNodeRecord 是 node_runs 行的内存形态。
+type RunflowNodeRecord struct {
 	ID         string
 	TaskID     string
 	RootID     string
@@ -61,15 +61,15 @@ type NodeRunRecord struct {
 
 // OutboxItem 是 outbox_items 行的内存形态。
 type OutboxItem struct {
-	ID         string
-	TaskID     string
-	RequestID  string
-	NodeRunID  string
-	SessionKey string
-	Message    string
-	Status     string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID            string
+	TaskID        string
+	RequestID     string
+	RunflowNodeID string
+	SessionKey    string
+	Message       string
+	Status        string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // OutboxService 只读投影与恢复入口：continue_requests / outbox_items 的

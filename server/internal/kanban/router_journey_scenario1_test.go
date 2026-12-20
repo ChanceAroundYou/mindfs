@@ -61,7 +61,7 @@ func TestRouterJourneyScenario1VagueTaskInvestigatedThenCompleted(t *testing.T) 
 		t.Fatalf("run graph = %d nodes/%d edges, want 2/1", len(run.Graph.Nodes), len(run.Graph.Edges))
 	}
 	for _, row := range nodeRows {
-		if row.Status != NodeRunSuccess || strings.TrimSpace(row.SessionKey) == "" {
+		if row.Status != RunflowNodeSuccess || strings.TrimSpace(row.SessionKey) == "" {
 			t.Fatalf("node run %s status=%s session=%q, want success with session", row.ID, row.Status, row.SessionKey)
 		}
 	}
@@ -117,7 +117,7 @@ func TestRouterJourneyScenario1VagueTaskInvestigatedThenCompleted(t *testing.T) 
 	for _, row := range nodeRows {
 		var matched bool
 		for _, exec := range execs {
-			if exec.NodeID == row.NodeID && exec.SessionKey == row.SessionKey && exec.NodeRunID == row.ID {
+			if exec.NodeID == row.NodeID && exec.SessionKey == row.SessionKey && exec.RunflowNodeID == row.ID {
 				matched = true
 			}
 		}

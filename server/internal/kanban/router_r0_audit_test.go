@@ -13,7 +13,7 @@ import (
 //
 // 这三条用例只钉住「用户可见行为应该是什么」，不复制现状：
 //   - 运行中的 Agent 节点收到补充留言时，Router 必须先看到它，再把留言交给
-//     唯一的活动 Agent NodeRun，并在 continue_requests 留下可消费的绑定
+//     唯一的活动 Agent RunflowNode，并在 continue_requests 留下可消费的绑定
 //     （F1：现状是 Router 之前同步拒绝）；
 //   - HumanGate 等待期 Router 选了 deliver 时，动作必须被拒绝/解释：用户能看到
 //     无法投递的说明，原留言没有投递目标，gate 保持 waiting_user（F2：现状是
@@ -157,12 +157,12 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 	}
 	req := requests[0]
 	if !strings.HasPrefix(req.CommentID, "route-send:") || req.Status != ContinueRequestQueued ||
-		req.NodeRunID != build.ID || req.SessionKey != build.SessionKey || req.Body != body {
+		req.RunflowNodeID != build.ID || req.SessionKey != build.SessionKey || req.Body != body {
 		t.Fatalf("delivery request = %#v, want queued %q on %s/%s", req, body, build.ID, build.SessionKey)
 	}
 	bound := reloadTestActivity(t, store, req.CommentID)
-	if bound.NodeRunID != build.ID {
-		t.Fatalf("message bound to %q, want the running agent node %q", bound.NodeRunID, build.ID)
+	if bound.RunflowNodeID != build.ID {
+		t.Fatalf("message bound to %q, want the running agent node %q", bound.RunflowNodeID, build.ID)
 	}
 }
 
@@ -209,8 +209,8 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err := store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+	if err != nil || gate.Status != RunflowNodeWaitingUser {
 		t.Fatalf("gate = %#v err=%v, want waiting_user", gate, err)
 	}
 
@@ -259,7 +259,7 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 
 	// 原留言不能被转交给任何节点：活动投影与 continue_requests 两条都查。
 	user := reloadTestActivity(t, store, userAct.ID)
-	if user.NodeRunID != "" || user.SessionKey != "" {
+	if user.RunflowNodeID != "" || user.SessionKey != "" {
 		t.Fatalf("user message was bound to a delivery target: %#v", user)
 	}
 	requests, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
@@ -267,13 +267,13 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 		t.Fatalf("ListOpenWorkflowComments: %v", err)
 	}
 	for _, req := range requests {
-		if req.CommentID == userAct.ID && (req.NodeRunID != "" || req.SessionKey != "") {
+		if req.CommentID == userAct.ID && (req.RunflowNodeID != "" || req.SessionKey != "") {
 			t.Fatalf("message was queued for delivery during HumanGate: %#v", req)
 		}
 	}
 
-	gate, err = store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
-	if err != nil || gate.Status != NodeRunWaitingUser {
+	gate, err = store.RunflowNodeByKey(ctx, run.ID, "gate", "", 0, 1)
+	if err != nil || gate.Status != RunflowNodeWaitingUser {
 		t.Fatalf("gate after deliver = %#v err=%v, want untouched waiting_user", gate, err)
 	}
 	runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
@@ -400,7 +400,7 @@ func TestRouterRouteRefreshesQueuedBrief(t *testing.T) {
 	}
 	var buildRunning bool
 	for _, node := range live.ActiveExecution.CurrentNodes {
-		if node.NodeID == "build" && node.Status == NodeRunRunning {
+		if node.NodeID == "build" && node.Status == RunflowNodeRunning {
 			buildRunning = true
 		}
 	}

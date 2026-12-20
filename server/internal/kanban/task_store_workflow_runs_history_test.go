@@ -35,7 +35,7 @@ func TestRunflowHistoryAllowsNewRunOnlyAfterTerminal(t *testing.T) {
 		t.Fatalf("second run while first active err = %v, want ErrTaskAlreadyWorkflow", err)
 	}
 
-	first.NodeStates = map[string]string{"n": NodeRunSuccess}
+	first.NodeStates = map[string]string{"n": RunflowNodeSuccess}
 	if err := store.SaveRunflow(ctx, first); err != nil {
 		t.Fatalf("mark first terminal: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestRunflowHistoryAllowsNewRunOnlyAfterTerminal(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, third); !errors.Is(err, ErrTaskAlreadyWorkflow) {
 		t.Fatalf("third run while second active err = %v, want ErrTaskAlreadyWorkflow", err)
 	}
-	second.NodeStates = map[string]string{"n": NodeRunFail}
+	second.NodeStates = map[string]string{"n": RunflowNodeFail}
 	if err := store.SaveRunflow(ctx, second); err != nil {
 		t.Fatalf("mark second terminal: %v", err)
 	}

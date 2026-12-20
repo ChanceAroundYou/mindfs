@@ -67,11 +67,11 @@ func TestInterruptKeepsRunningNodeAndContinuesSameSession(t *testing.T) {
 	}
 
 	// 有界打断：行仍 running，会话不变 —— 不打断会话、不改行状态。
-	row, err := store.WorkflowNodeRunByID(ctx, build.ID)
+	row, err := store.RunflowNodeByID(ctx, build.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if row.Status != NodeRunRunning {
+	if row.Status != RunflowNodeRunning {
 		t.Fatalf("node status = %q, want running (interrupt keeps the row running)", row.Status)
 	}
 	if row.SessionKey != "wf-session-orig" {
@@ -102,7 +102,7 @@ func TestInterruptKeepsRunningNodeAndContinuesSameSession(t *testing.T) {
 	if sendReq == nil {
 		t.Fatalf("route-send continue request missing in %+v", reqs)
 	}
-	if sendReq.Status != ContinueRequestQueued || sendReq.NodeRunID != build.ID || sendReq.SessionKey != "wf-session-orig" {
+	if sendReq.Status != ContinueRequestQueued || sendReq.RunflowNodeID != build.ID || sendReq.SessionKey != "wf-session-orig" {
 		t.Fatalf("send request = %+v, want queued to the node's original session", *sendReq)
 	}
 	msgs, err := store.MessageQueue().ListPending(ctx, run.TaskID)
@@ -130,12 +130,12 @@ func TestRouterQueueModeDecisionPersistsMessage(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "s12-queue-task", "s12-queue-run", workflowCommentTestGraph)
 	// 节点排队未启动：还没有会话。
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: workflowNodeRunID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build",
-		Attempt: 1, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID(run.ID, "build", "", 0, 1), RunID: run.ID, NodeID: "build",
+		Attempt: 1, Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun: won=%v err=%v", won, err)
+		t.Fatalf("ClaimRunflowNode: won=%v err=%v", won, err)
 	}
 	wakes := &recordingRunResumer{}
 	svc.SetActivityRunResumer(wakes)
@@ -176,16 +176,16 @@ func TestRouterQueueModeDecisionPersistsMessage(t *testing.T) {
 	if sendReq == nil {
 		t.Fatalf("route-send continue request missing in %+v", reqs)
 	}
-	if sendReq.Status != ContinueRequestQueued || sendReq.NodeRunID != claimed.ID {
+	if sendReq.Status != ContinueRequestQueued || sendReq.RunflowNodeID != claimed.ID {
 		t.Fatalf("send request = %+v, want queued and bound to the named attempt", *sendReq)
 	}
 
 	// 节点没有被启动；Run 被唤醒去消费队列。
-	row, err := store.WorkflowNodeRunByID(ctx, claimed.ID)
+	row, err := store.RunflowNodeByID(ctx, claimed.ID)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByID: %v", err)
+		t.Fatalf("RunflowNodeByID: %v", err)
 	}
-	if row.Status != NodeRunQueued {
+	if row.Status != RunflowNodeQueued {
 		t.Fatalf("node status = %q, want still queued (queue mode does not start the node)", row.Status)
 	}
 	if len(wakes.reasons) == 0 || wakes.reasons[len(wakes.reasons)-1] != "send_to_node" {

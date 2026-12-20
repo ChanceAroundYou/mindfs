@@ -39,13 +39,13 @@ func ResolveNodeAgent(profile WorkflowNodeAgentProfile) (string, error) {
 
 // frozenExecutionProfile 是执行真正用的档：行上冻结了 Connector 就按行执行，
 // 没冻过时就地解引用 agent=auto。解不出来报错交给调用方，不在这里兜底。
-func frozenExecutionProfile(profile WorkflowNodeAgentProfile, nodeRun NodeRun) WorkflowNodeAgentProfile {
-	if strings.TrimSpace(nodeRun.CapabilityBasis) == "" {
+func frozenExecutionProfile(profile WorkflowNodeAgentProfile, runflowNode RunflowNode) WorkflowNodeAgentProfile {
+	if strings.TrimSpace(runflowNode.CapabilityBasis) == "" {
 		resolved, err := ResolveNodeAgentProfile(profile)
 		if err != nil {
 			return profile
 		}
 		return resolved
 	}
-	return workflowFrozenNodeProfile(profile, nodeRun)
+	return workflowFrozenNodeProfile(profile, runflowNode)
 }

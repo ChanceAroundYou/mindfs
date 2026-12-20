@@ -11,12 +11,12 @@ import (
 // execute. Normal first runs have no row yet (attempt 1 is claimed here);
 // recovery/retry rows are already persisted as queued and must be executed
 // instead of pretending the node was never claimed.
-func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (NodeRun, error) {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (RunflowNode, error) {
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
-	var latest NodeRun
+	var latest RunflowNode
 	for _, nr := range runs {
 		if nr.NodeID != node.ID || nr.LoopPath != "" {
 			continue
@@ -26,33 +26,33 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 		}
 	}
 	if latest.ID == "" {
-		return workflowAttemptNodeRun(run, node), nil
+		return workflowAttemptRunflowNode(run, node), nil
 	}
-	if latest.Status == NodeRunSkipped {
+	if latest.Status == RunflowNodeSkipped {
 		if err := checkNodeResumePath(run, node.ID); err != nil {
-			return NodeRun{}, err
+			return RunflowNode{}, err
 		}
-		changed, err := store.transitionWorkflowNodeRun(ctx, latest, []string{NodeRunSkipped}, NodeRunQueued, WorkflowEventNodeRequeued, map[string]any{"reason": "route_selected"}, true)
+		changed, err := store.transitionRunflowNode(ctx, latest, []string{RunflowNodeSkipped}, RunflowNodeQueued, WorkflowEventNodeRequeued, map[string]any{"reason": "route_selected"}, true)
 		if err != nil {
-			return NodeRun{}, err
+			return RunflowNode{}, err
 		}
 		if !changed {
-			return NodeRun{}, ErrRunConflict
+			return RunflowNode{}, ErrRunConflict
 		}
-		latest, err = store.WorkflowNodeRunByID(ctx, latest.ID)
+		latest, err = store.RunflowNodeByID(ctx, latest.ID)
 		if err != nil {
-			return NodeRun{}, err
+			return RunflowNode{}, err
 		}
 	}
-	if latest.Status == NodeRunQueued && latest.Input == nil {
+	if latest.Status == RunflowNodeQueued && latest.Input == nil {
 		latest.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}
 	return latest, nil
 }
 
-// workflowNodeAgentDoneOutput 读取 NodeRun 的持久 agent-done 证据。有这条事件
+// workflowNodeAgentDoneOutput 读取 RunflowNode 的持久 agent-done 证据。有这条事件
 // 表示外部回合已经返回，重启时只允许续做 merge/收尾，绝不能再次调用 agent。
-func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskStore, nr NodeRun) (map[string]any, bool, error) {
+func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskStore, nr RunflowNode) (map[string]any, bool, error) {
 	events, err := store.ListRunflowEvents(ctx, nr.RunID)
 	if err != nil {
 		return nil, false, err
@@ -60,7 +60,7 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 	var payload map[string]any
 	found := false
 	for _, ev := range events {
-		if ev.Type == WorkflowEventNodeAgentDone && ev.NodeRunID == nr.ID {
+		if ev.Type == WorkflowEventNodeAgentDone && ev.RunflowNodeID == nr.ID {
 			// 旧事件没有代次，只能证明首次执行已返回。
 			raw, present := ev.Payload["execution_gen"]
 			gen, valid := toInt(raw)
@@ -79,9 +79,9 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 }
 
 // resumeWorkflowNodeMergeAfterRestart 完成「agent 已返回、merge 尚未收尾」的
-// NodeRun：merge 自身幂等（已合过不会产生第二个合并提交），冲突/脏主树转
+// RunflowNode：merge 自身幂等（已合过不会产生第二个合并提交），冲突/脏主树转
 // waiting_user，其它 merge 失败转 unknown 保留现场。此路径永远不调用 agent。
-func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store *TaskStore, runID string, nr NodeRun, output map[string]any) (bool, error) {
+func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store *TaskStore, runID string, nr RunflowNode, output map[string]any) (bool, error) {
 	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return false, err
@@ -113,22 +113,22 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 			return true, prepErr
 		}
 		output["worktree_error"] = prepErr.Error()
-		status, eventType := NodeRunUnknown, WorkflowEventNodeUnknown
+		status, eventType := RunflowNodeUnknown, WorkflowEventNodeUnknown
 		if workflowNeedsUserMergeError(prepErr) {
-			status, eventType = NodeRunWaitingUser, WorkflowEventNodeBlocked
+			status, eventType = RunflowNodeWaitingUser, WorkflowEventNodeBlocked
 		}
 		_, err := s.finishWorkflowNodeAttempt(ctx, store, run, node, nr, status, eventType, output, prepErr.Error())
 		return true, err
 	}
 
 	unlock := s.lockWorkflowNodeFinish(nr.ID)
-	fresh, err := store.WorkflowNodeRunByID(ctx, nr.ID)
+	fresh, err := store.RunflowNodeByID(ctx, nr.ID)
 	if err != nil {
 		unlock()
 		releaseGate()
 		return false, err
 	}
-	if fresh.Status != NodeRunRunning {
+	if fresh.Status != RunflowNodeRunning {
 		unlock()
 		releaseGate()
 		return true, nil
@@ -147,26 +147,26 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 		unlock()
 		releaseGate()
 		output["worktree_error"] = mergeErr.Error()
-		status, eventType := NodeRunUnknown, WorkflowEventNodeUnknown
+		status, eventType := RunflowNodeUnknown, WorkflowEventNodeUnknown
 		if workflowNeedsUserMergeError(mergeErr) {
-			status, eventType = NodeRunWaitingUser, WorkflowEventNodeBlocked
+			status, eventType = RunflowNodeWaitingUser, WorkflowEventNodeBlocked
 		}
 		_, err := s.finishWorkflowNodeAttempt(ctx, store, run, node, nr, status, eventType, output, mergeErr.Error())
 		return true, err
 	}
-	finished, err := s.persistWorkflowNodeTerminal(ctx, store, nr, NodeRunSuccess,
+	finished, err := s.persistWorkflowNodeTerminal(ctx, store, nr, RunflowNodeSuccess,
 		WorkflowEventNodeSucceeded, output, "restart: agent done, merge resumed")
 	unlock()
 	releaseGate()
 	if err != nil {
 		return true, err
 	}
-	_, err = s.finalizeWorkflowNodeTerminal(ctx, store, run, node, finished, NodeRunSuccess,
+	_, err = s.finalizeWorkflowNodeTerminal(ctx, store, run, node, finished, RunflowNodeSuccess,
 		WorkflowEventNodeSucceeded, output, "restart: agent done, merge resumed")
 	return true, err
 }
 
-// recoverRunflowsOnStartup applies D8/D9 to persisted NodeRuns:
+// recoverRunflowsOnStartup applies D8/D9 to persisted RunflowNodes:
 //   - queued-not-sent is safe to resume;
 //   - running without a bound session cannot have sent a turn yet → safe;
 //   - running with a bound session resumes only when the adapter proves the
@@ -202,12 +202,12 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 		if isTerminalStatus(b.status) {
 			// 终态任务不会再被驱动：残留的 open 行没有收口方。至少把它们改成
 			// unknown 并留事件，让投影回填/审计能看到「这一行没有结论」。
-			open, err := store.ListOpenWorkflowNodeRuns(ctx, b.runID)
+			open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 			if err != nil {
 				return plan, err
 			}
 			for _, nr := range open {
-				changed, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_terminal_task_open_node")
+				changed, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_terminal_task_open_node")
 				if err != nil {
 					return plan, err
 				}
@@ -222,16 +222,16 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 		// complete. Requeue/unknown still applies, but we neither wake the
 		// driver nor overwrite the operator's paused status.
 		paused := b.status == StatusPaused
-		open, err := store.ListOpenWorkflowNodeRuns(ctx, b.runID)
+		open, err := store.ListOpenRunflowNodes(ctx, b.runID)
 		if err != nil {
 			return plan, err
 		}
-		resumedBefore, unknownBefore := len(plan.ResumeNodeRunIDs), len(plan.UnknownIDs)
+		resumedBefore, unknownBefore := len(plan.ResumeRunflowNodeIDs), len(plan.UnknownIDs)
 		wake := false
 		for _, nr := range open {
 			// agent-done 证据优先于所有「副作用不明」判断：回合已经返回，重启
 			// 只许续 merge，不许把同一个回合再发一遍。
-			if nr.Status == NodeRunRunning && strings.TrimSpace(nr.WorktreeID) != "" {
+			if nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.WorktreeID) != "" {
 				output, recorded, err := s.workflowNodeAgentDoneOutput(ctx, store, nr)
 				if err != nil {
 					return plan, err
@@ -242,8 +242,8 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 						return plan, err
 					}
 					if resumed {
-						plan.ResumeNodeRunIDs = append(plan.ResumeNodeRunIDs, nr.ID)
-						// merge 收尾把 NodeRun 推进到终态，但启动恢复里没有正在
+						plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
+						// merge 收尾把 RunflowNode 推进到终态，但启动恢复里没有正在
 						// 自循环的 driver。不唤醒的话，下游节点会永远停在未开始。
 						if !paused {
 							wake = true
@@ -254,11 +254,11 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			reason := ""
 			switch {
-			case nr.Status == NodeRunQueued:
+			case nr.Status == RunflowNodeQueued:
 				reason = "startup_queued_not_sent"
-			case nr.Status == NodeRunRunning && strings.TrimSpace(nr.SessionKey) == "":
+			case nr.Status == RunflowNodeRunning && strings.TrimSpace(nr.SessionKey) == "":
 				reason = "startup_started_without_session"
-			case nr.Status == NodeRunRunning && probe != nil:
+			case nr.Status == RunflowNodeRunning && probe != nil:
 				// 会话此刻仍在回复时，既不能重排（会并行同一节点）也不能改写
 				// （巡检会按真实终态收口）。先看实时活跃位，再看静态探针。
 				if s.sessionRunning(nr.SessionKey) {
@@ -269,18 +269,18 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 				} else {
 					// 会话不存在或无法证明已结束，但工作区自 StartedAt 后没被改过：
 					// 没有副作用可重放。扫描失败或拿不准时 known=false，保持 unknown。
-					if wrote, known := s.nodeRunWorkspaceWritesSinceStart(ctx, store, b.taskID, nr); known && !wrote {
+					if wrote, known := s.runflowNodeWorkspaceWritesSinceStart(ctx, store, b.taskID, nr); known && !wrote {
 						reason = "startup_no_write_evidence"
 					}
 				}
 			}
 			if reason != "" {
-				changed, err := store.RequeueWorkflowNodeRun(ctx, nr, reason)
+				changed, err := store.RequeueRunflowNode(ctx, nr, reason)
 				if err != nil {
 					return plan, err
 				}
 				if changed {
-					plan.ResumeNodeRunIDs = append(plan.ResumeNodeRunIDs, nr.ID)
+					plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, nr.ID)
 					if nr.LoopPath == "" {
 						if err := s.resetWorkflowNodeProjection(ctx, store, b.runID, nr.NodeID); err != nil {
 							return plan, err
@@ -292,7 +292,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			}
 			// Running with a session the probe cannot vouch for (or no probe at
 			// all): never replay the side effect. Keep the row as unknown evidence.
-			changed, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect")
+			changed, err := store.MarkRunflowNodeUnknown(ctx, nr, "startup_ambiguous_side_effect")
 			if err != nil {
 				return plan, err
 			}
@@ -334,7 +334,7 @@ func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, s
 			if err := s.emitStartupReconcileRouterEvent(ctx, store, b.runID,
 				map[string]any{
 					"open_node_runs": len(open),
-					"resumed":        len(plan.ResumeNodeRunIDs) - resumedBefore,
+					"resumed":        len(plan.ResumeRunflowNodeIDs) - resumedBefore,
 					"unknown":        len(plan.UnknownIDs) - unknownBefore,
 				}); err != nil {
 				log.Printf("[kanban/recover] router event failed root=%s run=%s err=%v", rootID, b.runID, err)

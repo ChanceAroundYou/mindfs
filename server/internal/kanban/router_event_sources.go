@@ -11,7 +11,7 @@ import (
 )
 
 // Router 生命周期事件的生产端（Plan 2026-11-18，R1 T6）。事件只来自权威持久化
-// 状态：结算/失败/等待/停摆都能被扫描从 Task/Run/NodeRun 重新算出来，所以进程
+// 状态：结算/失败/等待/停摆都能被扫描从 Task/Run/RunflowNode 重新算出来，所以进程
 // 死在「状态已落库、事件未写」的窗口里也不会漏事件；内存回调只是加速器。
 
 const (
@@ -41,7 +41,7 @@ type routerEventOrigin struct {
 	reason         string
 }
 
-// routerEventStallObservations 记录「上次看到该 NodeRun 会话 inactive」的时间。
+// routerEventStallObservations 记录「上次看到该 RunflowNode 会话 inactive」的时间。
 // 它是探针的实时观测而非权威状态，写进任何表都会违反「扫描不得改权威状态」；
 // Service 结构体又不在本任务可改文件里，所以按 Service 实例分组放进程内。不跨
 // 进程宣称 durable：重启后需重新观测两轮，方向保守。
@@ -52,7 +52,7 @@ var routerEventStallObservations = struct {
 
 // ScanRouterEventSources 以权威持久化状态为唯一事实来源：遍历该 root 下的 Run，
 // 判定终态、gate waiting、stall 并幂等 InsertEvent；不读内存回调、不推进游标、
-// 不改 Task/Run/NodeRun/Activity。now 由调用方注入（测试假时钟 / T7 每 30s）。
+// 不改 Task/Run/RunflowNode/Activity。now 由调用方注入（测试假时钟 / T7 每 30s）。
 // 同一 now 区间重复调用只产生首次那一组事件。
 func (s *Service) ScanRouterEventSources(ctx context.Context, rootID string, now time.Time) (RouterEventScanResult, error) {
 	result := RouterEventScanResult{Produced: []RouterEvent{}}
@@ -135,8 +135,8 @@ const (
 )
 
 // applyRouterEventEnvelope 把现有信封字段接到权威事件来源：kind 决定 schema/subtype，
-// NodeRun 决定节点执行档；没有权威 NodeRun 时节点字段留空，不从文本猜测。
-func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeRun) {
+// RunflowNode 决定节点执行档；没有权威 RunflowNode 时节点字段留空，不从文本猜测。
+func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *RunflowNode) {
 	ev.EventSchema = routerEventEnvelopeSchema
 	ev.Category = routerEventEnvelopeCategory
 	ev.Subtype = string(kind)
@@ -161,9 +161,9 @@ func applyRouterEventEnvelope(ev *RouterEvent, kind RouterEventKind, node *NodeR
 	}
 }
 
-// routerEventNodeRunForSession 给结算回合找权威节点执行档：只有 NodeRun 自己绑定
+// routerEventRunflowNodeForSession 给结算回合找权威节点执行档：只有 RunflowNode 自己绑定
 // 的会话才算节点归属；Run 共享会话没有唯一节点，宁可不填。
-func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, sessionKey string) (*NodeRun, error) {
+func routerEventRunflowNodeForSession(ctx context.Context, store *TaskStore, runID, sessionKey string) (*RunflowNode, error) {
 	runID, sessionKey = strings.TrimSpace(runID), strings.TrimSpace(sessionKey)
 	if runID == "" || sessionKey == "" {
 		return nil, nil
@@ -175,11 +175,11 @@ func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, 
 	if sharedKey != "" && sharedKey == sessionKey {
 		return nil, nil
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, runID)
+	runs, err := store.ListRunflowNodes(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
-	var picked *NodeRun
+	var picked *RunflowNode
 	for i := range runs {
 		if runs[i].SessionKey != sessionKey {
 			continue
@@ -191,16 +191,16 @@ func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, 
 	return picked, nil
 }
 
-// routerEventFailedNodeRun 给 run_failed 选择最近一次失败节点；没有持久化 NodeRun
+// routerEventFailedRunflowNode 给 run_failed 选择最近一次失败节点；没有持久化 RunflowNode
 // 时返回 nil，事件仍按 Run 级别结算。
-func routerEventFailedNodeRun(nodeRuns []NodeRun) *NodeRun {
-	var picked *NodeRun
-	for i := range nodeRuns {
-		if nodeRuns[i].Status != NodeRunFail {
+func routerEventFailedRunflowNode(runflowNodes []RunflowNode) *RunflowNode {
+	var picked *RunflowNode
+	for i := range runflowNodes {
+		if runflowNodes[i].Status != RunflowNodeFail {
 			continue
 		}
-		if picked == nil || nodeRuns[i].Attempt >= picked.Attempt {
-			picked = &nodeRuns[i]
+		if picked == nil || runflowNodes[i].Attempt >= picked.Attempt {
+			picked = &runflowNodes[i]
 		}
 	}
 	return picked
@@ -216,12 +216,12 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 
 	projected := ProjectStatusFromRun(run)
 	kind := s.routerEventTerminalKind(ctx, store, task, run)
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if kind != "" {
-		wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, 0, nodeRuns)
+		wave, failedNode, err := routerEventInstanceAttempt(ctx, store, run.ID, kind, 0, runflowNodes)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -241,9 +241,9 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 		return produced, nil, nil
 	}
 
-	for _, nr := range nodeRuns {
+	for _, nr := range runflowNodes {
 		switch nr.Status {
-		case NodeRunWaitingUser:
+		case RunflowNodeWaitingUser:
 			node, ok := workflowNodeByID(run.Graph, nr.NodeID)
 			if !ok || node.Kind != NodeKindHumanGate {
 				continue
@@ -260,7 +260,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 				return nil, nil, err
 			}
 			appendInserted(ev, inserted)
-		case NodeRunRunning:
+		case RunflowNodeRunning:
 			running[nr.ID] = true
 			if !s.sessionProbeConfigured() {
 				continue
@@ -325,7 +325,7 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 // 只有实际失败的执行才推进故障波次；其它并行节点的领取、重排和成功不构成新故障。
 // Count persisted failures, not the highest generation of a sibling. Starting
 // or resolving another node must not change the identity of the last failure.
-func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, attempt int, nodes []NodeRun) (int, *NodeRun, error) {
+func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID string, kind RouterEventKind, attempt int, nodes []RunflowNode) (int, *RunflowNode, error) {
 	if kind != RouterEventRunFailed {
 		return attempt, nil, nil
 	}
@@ -336,7 +336,7 @@ func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID str
 		return 0, nil, err
 	}
 	if nodes == nil {
-		nodes, err = store.ListWorkflowNodeRuns(ctx, runID)
+		nodes, err = store.ListRunflowNodes(ctx, runID)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -344,18 +344,18 @@ func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID str
 	if wave == 0 {
 		// Historical runs may only have node rows and no failure ledger.
 		for _, n := range nodes {
-			if n.Status == NodeRunFail {
+			if n.Status == RunflowNodeFail {
 				wave = max(wave, n.Attempt+int(n.ExecutionGen))
 			}
 		}
 	} else {
 		for i := range nodes {
-			if nodes[i].ID == id && nodes[i].Status == NodeRunFail {
+			if nodes[i].ID == id && nodes[i].Status == RunflowNodeFail {
 				return wave, &nodes[i], nil
 			}
 		}
 	}
-	return wave, routerEventFailedNodeRun(nodes), nil
+	return wave, routerEventFailedRunflowNode(nodes), nil
 }
 
 // routerEventOriginForRun 是 Router-owned 判据的唯一口径：非 legacy_import，
@@ -384,13 +384,13 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 
 // insertRouterEventForRun 组装并插入一条事件。inserted=false 是正常去重。
 // 未指定 Step 的调用方（含旧事件形态）保持原样。
-func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
+func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*RunflowNode) (RouterEvent, bool, error) {
 	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
 }
 
 // confirmRouterStallObservation 记录一次 inactive 观测；与上一次相隔 ≥30s 时返回
 // true 并开启新的观测窗口。同一 now 重复调用仍返回 false（幂等）。
-func (s *Service) confirmRouterStallObservation(nodeRunID string, now time.Time) bool {
+func (s *Service) confirmRouterStallObservation(runflowNodeID string, now time.Time) bool {
 	routerEventStallObservations.Lock()
 	defer routerEventStallObservations.Unlock()
 	perService := routerEventStallObservations.seen[s]
@@ -398,26 +398,26 @@ func (s *Service) confirmRouterStallObservation(nodeRunID string, now time.Time)
 		perService = map[string]time.Time{}
 		routerEventStallObservations.seen[s] = perService
 	}
-	first, ok := perService[nodeRunID]
+	first, ok := perService[runflowNodeID]
 	if ok && now.Sub(first) >= routerEventStallConfirmGap {
-		perService[nodeRunID] = now
+		perService[runflowNodeID] = now
 		return true
 	}
 	if !ok {
-		perService[nodeRunID] = now
+		perService[runflowNodeID] = now
 	}
 	return false
 }
 
-func (s *Service) clearRouterStallObservation(nodeRunID string) {
+func (s *Service) clearRouterStallObservation(runflowNodeID string) {
 	routerEventStallObservations.Lock()
 	defer routerEventStallObservations.Unlock()
 	if perService := routerEventStallObservations.seen[s]; perService != nil {
-		delete(perService, nodeRunID)
+		delete(perService, runflowNodeID)
 	}
 }
 
-// pruneRouterStallObservations 丢掉已不在运行的 NodeRun 的观测，避免登记表随
+// pruneRouterStallObservations 丢掉已不在运行的 RunflowNode 的观测，避免登记表随
 // 历史节点无限增长。
 func (s *Service) pruneRouterStallObservations(running map[string]bool) {
 	routerEventStallObservations.Lock()
@@ -426,9 +426,9 @@ func (s *Service) pruneRouterStallObservations(running map[string]bool) {
 	if perService == nil {
 		return
 	}
-	for nodeRunID := range perService {
-		if !running[nodeRunID] {
-			delete(perService, nodeRunID)
+	for runflowNodeID := range perService {
+		if !running[runflowNodeID] {
+			delete(perService, runflowNodeID)
 		}
 	}
 	if len(perService) == 0 {

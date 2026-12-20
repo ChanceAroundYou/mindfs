@@ -40,9 +40,9 @@ func requireNodeAction(card RouterBriefNode, action string) error {
 		}
 	}
 	switch card.Status {
-	case NodeRunQueued, NodeRunRunning:
+	case RunflowNodeQueued, RunflowNodeRunning:
 		return fmt.Errorf("节点 %s 正在运行（%s），运行中不切换；先 router_cancel_node，或等这一回合结束", card.NodeID, card.Status)
-	case NodeRunSuccess, NodeRunSkipped, NodeRunCancelled:
+	case RunflowNodeSuccess, RunflowNodeSkipped, RunflowNodeCancelled:
 		return fmt.Errorf("节点 %s 已收尾（%s），不再接受 %s", card.NodeID, card.Status, action)
 	}
 	return fmt.Errorf("节点 %s（%s）当前不支持 %s；可用动作：%v", card.NodeID, card.Status, action, card.Actions)

@@ -218,7 +218,7 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	run.ActivityID = "act-param-input"
 	run.NodeStates = map[string]string{}
 	for _, node := range run.Graph.Nodes {
-		run.NodeStates[node.ID] = NodeRunSuccess
+		run.NodeStates[node.ID] = RunflowNodeSuccess
 	}
 	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatalf("SaveRunflow: %v", err)
@@ -239,12 +239,12 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	}); err != nil {
 		t.Fatalf("insert file step: %v", err)
 	}
-	if err := store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := store.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "nr-param-execute", RunID: run.ID, NodeID: "execute", Attempt: 1,
-		Agent: "claude", Model: "sonnet", Status: NodeRunSuccess,
+		Agent: "claude", Model: "sonnet", Status: RunflowNodeSuccess,
 		WorktreeBranch: "feature/login",
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	workflows := NewWorkflowStoreAt(t.TempDir())

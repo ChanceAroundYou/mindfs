@@ -49,8 +49,8 @@ func routerProbeKeyHealth(kind RouterEventKind, ref string) string {
 	return "health:" + string(kind) + ":" + strings.TrimSpace(ref)
 }
 
-func routerProbeKeyUnknownNode(nodeRunID string) string {
-	return "unknown-run:" + strings.TrimSpace(nodeRunID)
+func routerProbeKeyUnknownNode(runflowNodeID string) string {
+	return "unknown-run:" + strings.TrimSpace(runflowNodeID)
 }
 
 // routerProbeBackoff 返回第 attempts 次核查之后到下一次核查的间隔。attempts<=0

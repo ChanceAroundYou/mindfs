@@ -21,7 +21,7 @@ const completionEvidenceIDPrefix = "completion-evidence:"
 //   - 证据全部成立 → 复用 finishRunflowByOperator 正式收尾（不新造收尾路径）；
 //   - 证据不成立   → 任务原地不动，把缺口编号写成一条可见系统行。
 //
-// 求值只读任务库、NodeRun 行与磁盘，不读转录；重放按确定性 ID 幂等。
+// 求值只读任务库、RunflowNode 行与磁盘，不读转录；重放按确定性 ID 幂等。
 
 // CompletionApplier 是 ActivityService → Service 的应用端口。ActivityService 只
 // 负责路由动作，收尾要停 driver、冻结 Run、写事件，这些都在 Service 上。

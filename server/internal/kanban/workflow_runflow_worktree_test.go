@@ -8,24 +8,24 @@ import (
 
 // Runflow 主工作树的默认解析链（Runflow 改造 2026-12-17）：节点显式独立树 >
 // Runflow 主工作树（任务 worktree）> worktree 未启用时回落 main checkout。
-// 每个 NodeRun 至多一棵树；共享主树的节点不各自建私有树。
+// 每个 RunflowNode 至多一棵树；共享主树的节点不各自建私有树。
 //
 // 注意：worktree_path 只由 ensureTaskWorktree 写入（updateTaskCore 刻意不含它），
 // 所以测试给任务开 worktree 用 CreateWorktree=true，让 prepare 的兜底补建真实发生。
 
-func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nodeRunID string, attempt int) (*WorkflowNodeWorkspaceLease, error) {
+func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, runflowNodeID string, attempt int) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
-	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: nodeRunID, RunID: run.ID, NodeID: node.ID, Attempt: attempt, Status: NodeRunQueued,
+	claimed, won, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID, RunID: run.ID, NodeID: node.ID, Attempt: attempt, Status: RunflowNodeQueued,
 	})
 	if err != nil || !won {
-		t.Fatalf("ClaimWorkflowNodeRun %s won=%v err=%v", nodeRunID, won, err)
+		t.Fatalf("ClaimRunflowNode %s won=%v err=%v", runflowNodeID, won, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, claimed, time.Now().UTC()); err != nil {
-		t.Fatalf("BeginWorkflowNodeRun: %v", err)
+	if err := store.BeginRunflowNode(ctx, claimed, time.Now().UTC()); err != nil {
+		t.Fatalf("BeginRunflowNode: %v", err)
 	}
-	claimed.Status = NodeRunRunning
+	claimed.Status = RunflowNodeRunning
 	return svc.PrepareWorkflowNodeWorktree(ctx, store, run, node, claimed)
 }
 
@@ -66,8 +66,8 @@ func TestNodesDefaultToRunflowMainWorktree(t *testing.T) {
 	if leaseB.RootPath == root.RootPath {
 		t.Fatalf("lease fell back to the main checkout %q although the task has a worktree", leaseB.RootPath)
 	}
-	if leaseB.Entry.NodeRunID != "" {
-		t.Fatalf("shared-main node claimed a private tree owner %q", leaseB.Entry.NodeRunID)
+	if leaseB.Entry.RunflowNodeID != "" {
+		t.Fatalf("shared-main node claimed a private tree owner %q", leaseB.Entry.RunflowNodeID)
 	}
 }
 
@@ -88,7 +88,7 @@ func TestNodesFallBackToMainCheckoutWhenWorktreeDisabled(t *testing.T) {
 	}
 }
 
-// 独立树 opt-in：每个 NodeRun 一棵自己的树，互不共享；归属按 NodeRun 记。
+// 独立树 opt-in：每个 RunflowNode 一棵自己的树，互不共享；归属按 RunflowNode 记。
 func TestIndependentNodesGetOneWorktreeEach(t *testing.T) {
 	f := newWorkflowWorktreeFixture(t, "wf-isolated-task", "wf-isolated-run", true, "main")
 
@@ -107,10 +107,10 @@ func TestIndependentNodesGetOneWorktreeEach(t *testing.T) {
 		t.Fatalf("independent nodes must own trees: %+v / %+v", leaseA.Entry, leaseB.Entry)
 	}
 	if leaseA.Entry.Path == leaseB.Entry.Path {
-		t.Fatalf("both NodeRuns share %q; each gets exactly one worktree of its own", leaseA.Entry.Path)
+		t.Fatalf("both RunflowNodes share %q; each gets exactly one worktree of its own", leaseA.Entry.Path)
 	}
-	if leaseA.Entry.NodeRunID != "nr-iso-a" || leaseB.Entry.NodeRunID != "nr-iso-b" {
-		t.Fatalf("tree owners = %q / %q, want per-NodeRun ownership", leaseA.Entry.NodeRunID, leaseB.Entry.NodeRunID)
+	if leaseA.Entry.RunflowNodeID != "nr-iso-a" || leaseB.Entry.RunflowNodeID != "nr-iso-b" {
+		t.Fatalf("tree owners = %q / %q, want per-RunflowNode ownership", leaseA.Entry.RunflowNodeID, leaseB.Entry.RunflowNodeID)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestDependencyBlockedNodesWaitForUpstream(t *testing.T) {
 	if len(ready) != 1 || ready[0] != "a" {
 		t.Fatalf("ready = %v, want only a", ready)
 	}
-	run.NodeStates["a"] = NodeRunSuccess
+	run.NodeStates["a"] = RunflowNodeSuccess
 	ready, _, err = EngineReadyNodes(run)
 	if err != nil {
 		t.Fatal(err)

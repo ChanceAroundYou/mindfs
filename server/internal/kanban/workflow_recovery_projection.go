@@ -28,11 +28,11 @@ func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, 
 		if len(run.Graph.Nodes) == 0 || run.TriggeredBy == WorkflowTriggeredByLegacyImport {
 			return nil
 		}
-		nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+		runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 		if err != nil {
 			return err
 		}
-		latest := workflowLatestTopLevelNodeRuns(nodeRuns)
+		latest := workflowLatestTopLevelRunflowNodes(runflowNodes)
 		if run.NodeStates == nil {
 			run.NodeStates = map[string]string{}
 		}
@@ -40,18 +40,18 @@ func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, 
 		filled := []string{}
 		frozen := []string{}
 		for _, node := range run.Graph.Nodes {
-			if row, ok := latest[node.ID]; ok && row.Status == NodeRunUnknown {
+			if row, ok := latest[node.ID]; ok && row.Status == RunflowNodeUnknown {
 				unknown = append(unknown, node.ID)
 			}
 			if _, ok := run.NodeStates[node.ID]; ok {
 				continue
 			}
-			status := NodeRunCancelled
-			if row, ok := latest[node.ID]; ok && (workflowNodeStateSettled(row.Status) || row.Status == NodeRunWaitingUser) {
+			status := RunflowNodeCancelled
+			if row, ok := latest[node.ID]; ok && (workflowNodeStateSettled(row.Status) || row.Status == RunflowNodeWaitingUser) {
 				status = row.Status
 			}
 			run.NodeStates[node.ID] = status
-			if status == NodeRunCancelled {
+			if status == RunflowNodeCancelled {
 				frozen = append(frozen, node.ID)
 			} else {
 				filled = append(filled, node.ID)
@@ -98,16 +98,16 @@ func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, r
 		if run.NodeStates == nil {
 			run.NodeStates = map[string]string{}
 		}
-		nodeRuns, err := store.ListWorkflowNodeRuns(ctx, runID)
+		runflowNodes, err := store.ListRunflowNodes(ctx, runID)
 		if err != nil {
 			return err
 		}
-		unknown := make([]string, 0, len(nodeRuns))
-		for _, nr := range nodeRuns {
-			if nr.Status != NodeRunUnknown {
+		unknown := make([]string, 0, len(runflowNodes))
+		for _, nr := range runflowNodes {
+			if nr.Status != RunflowNodeUnknown {
 				continue
 			}
-			run.NodeStates[nr.NodeID] = NodeRunUnknown
+			run.NodeStates[nr.NodeID] = RunflowNodeUnknown
 			unknown = append(unknown, nr.NodeID)
 		}
 		if len(unknown) == 0 {
@@ -118,7 +118,7 @@ func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, r
 			if workflowNodeStateSettled(run.NodeStates[node.ID]) {
 				continue
 			}
-			run.NodeStates[node.ID] = NodeRunCancelled
+			run.NodeStates[node.ID] = RunflowNodeCancelled
 			frozen = append(frozen, node.ID)
 		}
 		err = store.SaveRunflowWithEvent(ctx, run, RunflowEvent{

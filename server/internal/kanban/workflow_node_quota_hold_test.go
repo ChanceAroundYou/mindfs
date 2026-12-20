@@ -6,23 +6,23 @@ import (
 	"testing"
 )
 
-// quotaFailedNodeRun 造一行配额类失败的 NodeRun：这是 retry_node 与自动补做
+// quotaFailedRunflowNode 造一行配额类失败的 RunflowNode：这是 retry_node 与自动补做
 // 真正会撞上的形状（上游 429 / usage limit）。
-func quotaFailedNodeRun(t *testing.T, store *TaskStore, run *Runflow, id string) NodeRun {
+func quotaFailedRunflowNode(t *testing.T, store *TaskStore, run *Runflow, id string) RunflowNode {
 	t.Helper()
-	return quotaFailedNodeRunOn(t, store, run, id, "agent-1", 1)
+	return quotaFailedRunflowNodeOn(t, store, run, id, "agent-1", 1)
 }
 
 // 唯一键是 (run_id,node_id,loop_path,iteration,attempt)，换 id 不换 node/attempt
 // 会撞唯一约束：同一节点换个波次、或换个节点，都要显式说清。
-func quotaFailedNodeRunOn(t *testing.T, store *TaskStore, run *Runflow, id, nodeID string, attempt int) NodeRun {
+func quotaFailedRunflowNodeOn(t *testing.T, store *TaskStore, run *Runflow, id, nodeID string, attempt int) RunflowNode {
 	t.Helper()
-	nr := NodeRun{
+	nr := RunflowNode{
 		ID: id, RunID: run.ID, NodeID: nodeID, Attempt: attempt,
-		Status: NodeRunFail,
+		Status: RunflowNodeFail,
 		Output: map[string]any{"error": "usage limit reached, resets at 2026-11-22T10:00:00Z"},
 	}
-	must(t, store.UpsertWorkflowNodeRun(context.Background(), nr), "UpsertWorkflowNodeRun")
+	must(t, store.UpsertRunflowNode(context.Background(), nr), "UpsertRunflowNode")
 	return nr
 }
 
@@ -55,10 +55,10 @@ func holdNotices(t *testing.T, store *TaskStore, taskID string) []*TaskActivity 
 	return out
 }
 
-func nodeRunCount(t *testing.T, store *TaskStore, runID string) int {
+func runflowNodeCount(t *testing.T, store *TaskStore, runID string) int {
 	t.Helper()
-	rows, err := store.ListWorkflowNodeRuns(context.Background(), runID)
-	must(t, err, "ListWorkflowNodeRuns")
+	rows, err := store.ListRunflowNodes(context.Background(), runID)
+	must(t, err, "ListRunflowNodes")
 	return len(rows)
 }
 
@@ -67,11 +67,11 @@ func TestQuotaHoldKeepsTaskRunningAndNotesIt(t *testing.T) {
 	svc, store, run := newHoldFixture(t)
 	rootID := store.root.ID
 	ctx := context.Background()
-	nr := quotaFailedNodeRun(t, store, run, "nr-quota")
+	nr := quotaFailedRunflowNode(t, store, run, "nr-quota")
 
 	retried, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, nr.ID, "")
 	must(t, err, "RetryFailedWorkflowNode")
-	if retried.Status != NodeRunQueued || retried.NotBefore == "" {
+	if retried.Status != RunflowNodeQueued || retried.NotBefore == "" {
 		t.Fatalf("retried node = %s not_before=%q, want queued with a hold", retried.Status, retried.NotBefore)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusRunning {
@@ -99,7 +99,7 @@ func TestQuotaHoldNoticeIsIdempotent(t *testing.T) {
 	svc, store, run := newHoldFixture(t)
 	rootID := store.root.ID
 	ctx := context.Background()
-	nr := quotaFailedNodeRun(t, store, run, "nr-quota")
+	nr := quotaFailedRunflowNode(t, store, run, "nr-quota")
 
 	_, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, nr.ID, "")
 	must(t, err, "RetryFailedWorkflowNode")
@@ -126,14 +126,14 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 			t.Fatalf("seed quota hold #%d = (ok=%v, err=%v)", i+1, ok, err)
 		}
 	}
-	nr := quotaFailedNodeRun(t, store, run, "nr-quota-last")
+	nr := quotaFailedRunflowNode(t, store, run, "nr-quota-last")
 
 	if _, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, nr.ID, ""); err != nil {
 		t.Fatalf("the last hold inside the cap must be granted: %v", err)
 	}
 	// 第二次撞限额 = 第 4 次挂起，额度已用完。换个节点与波次（唯一键含
 	// node_id/attempt），也符合现场：同一轮里不同节点各自撞上上游限额。
-	again := quotaFailedNodeRunOn(t, store, run, "nr-quota-over", "agent-2", 1)
+	again := quotaFailedRunflowNodeOn(t, store, run, "nr-quota-over", "agent-2", 1)
 	_, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, again.ID, "")
 	if err == nil {
 		t.Fatal("retry past the quota hold cap must fail")
@@ -141,7 +141,7 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 	if !IsQuotaHoldsExhausted(err) {
 		t.Fatalf("err = %v, want the typed quota-holds-exhausted refusal", err)
 	}
-	if got := nodeRunCount(t, store, run.ID); got != 2 {
+	if got := runflowNodeCount(t, store, run.ID); got != 2 {
 		t.Fatalf("node runs = %d, want 2 (in-place retry reuses its row; a refused hold creates none)", got)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusWaitingUser {
@@ -181,11 +181,11 @@ func TestHoldsExhaustedSurfacesParkingFailure(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'injected park failure'); END`); err != nil {
 		t.Fatalf("create park-failure trigger: %v", err)
 	}
-	nr := quotaFailedNodeRun(t, store, run, "nr-quota-last")
+	nr := quotaFailedRunflowNode(t, store, run, "nr-quota-last")
 	if _, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, nr.ID, ""); err != nil {
 		t.Fatalf("the last hold inside the cap must be granted: %v", err)
 	}
-	again := quotaFailedNodeRunOn(t, store, run, "nr-quota-over", "agent-2", 1)
+	again := quotaFailedRunflowNodeOn(t, store, run, "nr-quota-over", "agent-2", 1)
 	_, err := svc.RetryFailedWorkflowNode(ctx, rootID, run.TaskID, again.ID, "")
 	if err == nil {
 		t.Fatal("retry past the quota hold cap must fail")
@@ -196,7 +196,7 @@ func TestHoldsExhaustedSurfacesParkingFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "injected park failure") {
 		t.Fatalf("err = %v, want the parking failure surfaced (otherwise the task looks parked while it is not)", err)
 	}
-	if got := nodeRunCount(t, store, run.ID); got != 2 {
+	if got := runflowNodeCount(t, store, run.ID); got != 2 {
 		t.Fatalf("node runs = %d, want 2 (in-place retry reuses its row; a refused hold creates none)", got)
 	}
 	if got := loadTaskStatus(t, svc, rootID, run.TaskID); got != StatusRunning {
@@ -246,7 +246,7 @@ func TestHoldsQuotaIsPerRun(t *testing.T) {
 	}
 	fresh := &Runflow{ID: "run-hold-next", TaskID: "task-hold-next", Version: "wf:v1", Revision: 1, Graph: run.Graph}
 	must(t, store.CreateRunflowAndSetEngine(ctx, fresh), "CreateRunflowAndSetEngine")
-	nr := quotaFailedNodeRun(t, store, fresh, "nr-quota-next")
+	nr := quotaFailedRunflowNode(t, store, fresh, "nr-quota-next")
 	if _, err := svc.RetryFailedWorkflowNode(ctx, rootID, fresh.TaskID, nr.ID, ""); err != nil {
 		t.Fatalf("a fresh run must get its own quota: %v", err)
 	}

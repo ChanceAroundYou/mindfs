@@ -35,7 +35,7 @@ func TestProjectStatusFromRunRunningBeatsWaiting(t *testing.T) {
 			{ID: "gate", Kind: NodeKindHumanGate},
 			{ID: "build", Kind: NodeKindAgent},
 		}},
-		NodeStates: map[string]string{"gate": NodeRunWaitingUser, "build": NodeRunRunning},
+		NodeStates: map[string]string{"gate": RunflowNodeWaitingUser, "build": RunflowNodeRunning},
 	}
 	if got := taskStatusFromRun(run); got != StatusRunning {
 		t.Fatalf("taskStatusFromRun = %q, want %q (a live node outranks a waiting one)", got, StatusRunning)
@@ -112,7 +112,7 @@ func TestWorkflowNodeTurnMarksWaitingTaskRunning(t *testing.T) {
 		return nil
 	}}
 	svc.SetWorkflowNodeRunner(runner)
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err != nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err != nil {
 		t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 	}
 	if seen != StatusRunning {

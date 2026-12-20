@@ -1,7 +1,7 @@
 package kanban
 
 // I-1 修复的针对性测试：terminate 收会话会杀整棵进程树。同一 Session 绑在多个
-// 非终态 NodeRun 上时，那个进程同时在服务兄弟节点——取消其中一个节点不能收掉
+// 非终态 RunflowNode 上时，那个进程同时在服务兄弟节点——取消其中一个节点不能收掉
 // 共享会话，否则兄弟节点的在飞工作被连带摧毁。
 
 import (
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestCancelOpenWorkflowNodeRunsKeepsSharedSessionAlive(t *testing.T) {
+func TestCancelOpenRunflowNodesKeepsSharedSessionAlive(t *testing.T) {
 	ctx := context.Background()
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "A"}},
@@ -26,8 +26,8 @@ func TestCancelOpenWorkflowNodeRunsKeepsSharedSessionAlive(t *testing.T) {
 	rec := &recordingTerminator{}
 	svc.SetWorkflowNodeTerminatorForRoot(rootID, rec)
 
-	if err := svc.cancelOpenWorkflowNodeRuns(ctx, rootID, store, run.ID, "operator"); err != nil {
-		t.Fatalf("cancelOpenWorkflowNodeRuns: %v", err)
+	if err := svc.cancelOpenRunflowNodes(ctx, rootID, store, run.ID, "operator"); err != nil {
+		t.Fatalf("cancelOpenRunflowNodes: %v", err)
 	}
 	if len(rec.terminated) != 1 || rec.terminated[0] != "sess-unique" {
 		t.Fatalf("shared session must survive terminate; terminated=%v", rec.terminated)

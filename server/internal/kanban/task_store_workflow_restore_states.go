@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// RestoreNoRunCancelledNodeStates 把「没有 NodeRun 行」却停在 cancelled 的节点状态
+// RestoreNoRunCancelledNodeStates 把「没有 RunflowNode 行」却停在 cancelled 的节点状态
 // 还原成 pending。
 //
 // 取消一轮 Run 会把每个节点的 NodeState 置成 cancelled，但 notify / 无执行节点的
@@ -22,11 +22,11 @@ func (s *TaskStore) RestoreNoRunCancelledNodeStates(ctx context.Context, run *Ru
 	changed := false
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
-		if skip[n.ID] || st != NodeRunCancelled {
+		if skip[n.ID] || st != RunflowNodeCancelled {
 			states[n.ID] = st
 			continue
 		}
-		states[n.ID] = NodeRunPending
+		states[n.ID] = RunflowNodePending
 		changed = true
 	}
 	if !changed {

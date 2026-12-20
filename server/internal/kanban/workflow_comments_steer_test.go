@@ -7,7 +7,7 @@ import (
 )
 
 // applyDeliverFixture 起一个运行中的 agent 节点，并准备一条待 deliver 的用户留言。
-func applyDeliverFixture(t *testing.T, name string) (*TaskStore, *ActivityService, *RouterDecision, NodeRun) {
+func applyDeliverFixture(t *testing.T, name string) (*TaskStore, *ActivityService, *RouterDecision, RunflowNode) {
 	t.Helper()
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-"+name, "run-"+name, workflowCommentTestGraph)
@@ -53,7 +53,7 @@ func TestDeliverSteersIntoRunningNode(t *testing.T) {
 	if err := activity.ApplyRouteActions(ctx, decision); err != nil {
 		t.Fatalf("ApplyRouteActions: %v", err)
 	}
-	if got.NodeRunID != build.ID || got.SessionKey != "sess-steer-ok" || got.Body != "补充一句" {
+	if got.RunflowNodeID != build.ID || got.SessionKey != "sess-steer-ok" || got.Body != "补充一句" {
 		t.Fatalf("steer input = %#v", got)
 	}
 	reqs, err := store.ListContinueRequests(ctx, decision.TaskID)

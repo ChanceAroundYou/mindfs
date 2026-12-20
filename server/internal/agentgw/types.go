@@ -27,18 +27,18 @@ const (
 )
 
 // CallerIdentity is the resolved identity behind a caller token. SessionKey is
-// the unit of revocation; TaskID/RunflowID/NodeRunID identify the work a
+// the unit of revocation; TaskID/RunflowID/RunflowNodeID identify the work a
 // worker or scheduled caller belongs to.
 type CallerIdentity struct {
-	UserID     string     `json:"user_id"`
-	NodeName   string     `json:"node_name"`
-	RootID     string     `json:"root_id"`
-	SessionKey string     `json:"session_key"`
-	TaskID     string     `json:"task_id"`
-	RunflowID  string     `json:"workflow_run_id"`
-	NodeRunID  string     `json:"node_run_id"`
-	Agent      string     `json:"agent,omitempty"`
-	Role       CallerRole `json:"role"`
+	UserID        string     `json:"user_id"`
+	NodeName      string     `json:"node_name"`
+	RootID        string     `json:"root_id"`
+	SessionKey    string     `json:"session_key"`
+	TaskID        string     `json:"task_id"`
+	RunflowID     string     `json:"workflow_run_id"`
+	RunflowNodeID string     `json:"node_run_id"`
+	Agent         string     `json:"agent,omitempty"`
+	Role          CallerRole `json:"role"`
 }
 
 // Node is the subset of a node row the router needs: the optional direct URL

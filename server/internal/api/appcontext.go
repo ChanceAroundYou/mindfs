@@ -79,7 +79,7 @@ type AppContext struct {
 	externalImporters        map[string]agenttypes.ExternalSessionImporter
 	workflowSessions         sync.Map // [workflowSessionID]chan struct{}, closed on turn completion
 
-	// workflowTurnOverride 是 Workflow NodeRun 执行的单测接缝：不启动真实 CLI，
+	// workflowTurnOverride 是 Workflow RunflowNode 执行的单测接缝：不启动真实 CLI，
 	// 只验证 adapter 选中的 agent/model/session 与结果解析。生产装配恒为 nil。
 	workflowTurnOverride func(ctx context.Context, req workflowTurnRequest) (string, error)
 	// workflowOutputLLM 是 Router 的结果转换器：执行节点只写自然语言，由它把

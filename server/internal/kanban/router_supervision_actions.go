@@ -51,13 +51,13 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			target, ok := supervisionFailedNode(obs, action)
 			if !ok {
 				return fmt.Errorf("retry_node targets an unknown failed node (node_run_id=%q): %s",
-					action.NodeRunID, supervisionFailedNodeList(obs))
+					action.RunflowNodeID, supervisionFailedNodeList(obs))
 			}
 			// unknown 只在读过会话后才许重试：状态不明意味着旧尝试可能还
 			// 在远端跑着，不看转录直接开新尝试就是 #78 的重复启动源头。
 			// brief 已注入进度（target.Progress）或本回合调过 read 工具，
 			// 两种证据任一成立即可；都没有就拒绝，决策走 rejected 回路重来。
-			if target.Status == NodeRunUnknown && target.Progress == nil && !transcriptEvidence(brief) {
+			if target.Status == RunflowNodeUnknown && target.Progress == nil && !transcriptEvidence(brief) {
 				return fmt.Errorf("retry_node on unknown node %s requires transcript evidence "+
 					"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 			}
@@ -73,7 +73,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 				return errors.New("restore_node requires a supervision block; this turn has none")
 			}
 			// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
-			// 校验层只保证动作合法性；真正的恢复由 apply 层调用 store.RestoreWorkflowNodeRun。
+			// 校验层只保证动作合法性；真正的恢复由 apply 层调用 store.RestoreRunflowNode。
 			if err := validateRestoreAction(obs, action); err != nil {
 				return err
 			}
@@ -108,7 +108,7 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 			}
 			if action.NodeID != "" {
 				row, ok := obs.resumeTargets[action.NodeID]
-				if !ok || row != action.NodeRunID || action.RunID != obs.RunID {
+				if !ok || row != action.RunflowNodeID || action.RunID != obs.RunID {
 					return errors.New("resume_node target changed")
 				}
 				continue
@@ -145,16 +145,16 @@ func validateSupervisionActions(brief *SituationBrief, actions []RouterAction, _
 	return nil
 }
 
-// supervisionFailedNode 按工具当轮解析出的 NodeRunID 定位失败节点；缺 ID 时
+// supervisionFailedNode 按工具当轮解析出的 RunflowNodeID 定位失败节点；缺 ID 时
 // 退回 NodeID（Reason 字段由工具填成节点名），保证手工构造的动作也能被校验。
 func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (SupervisionNodeState, bool) {
 	if obs == nil {
 		return SupervisionNodeState{}, false
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
 	if action.Reopen {
 		for _, node := range obs.CompletedNodes {
-			if nodeRunID != "" && node.NodeRunID == nodeRunID && node.Status == NodeRunSuccess {
+			if runflowNodeID != "" && node.RunflowNodeID == runflowNodeID && node.Status == RunflowNodeSuccess {
 				return node, true
 			}
 		}
@@ -163,10 +163,10 @@ func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (Su
 	nodeID := strings.TrimSpace(action.Reason)
 	for _, nodes := range [][]SupervisionNodeState{obs.FailedNodes, obs.EvidenceFailedNodes, obs.UnknownNodes} {
 		for _, node := range nodes {
-			if nodeRunID != "" && node.NodeRunID == nodeRunID {
+			if runflowNodeID != "" && node.RunflowNodeID == runflowNodeID {
 				return node, true
 			}
-			if nodeRunID == "" && nodeID != "" && node.NodeID == nodeID {
+			if runflowNodeID == "" && nodeID != "" && node.NodeID == nodeID {
 				return node, true
 			}
 		}
@@ -179,23 +179,23 @@ func supervisionFailedNode(obs *SupervisionObservation, action RouterAction) (Su
 func validateCancelAction(obs *SupervisionObservation, action RouterAction) error {
 	switch action.Kind {
 	case RouterActionCancelNode:
-		nodeRunID := strings.TrimSpace(action.NodeRunID)
-		if nodeRunID == "" {
+		runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+		if runflowNodeID == "" {
 			return fmt.Errorf("cancel_node requires node_run_id; open nodes: %s", supervisionOpenNodeList(obs))
 		}
 		var target *SupervisionNodeState
 		for i := range obs.OpenNodes {
-			if obs.OpenNodes[i].NodeRunID == nodeRunID {
+			if obs.OpenNodes[i].RunflowNodeID == runflowNodeID {
 				target = &obs.OpenNodes[i]
 				break
 			}
 		}
 		if target == nil {
 			return fmt.Errorf("cancel_node targets a node that is not open in this run (node_run_id=%q): %s",
-				nodeRunID, supervisionOpenNodeList(obs))
+				runflowNodeID, supervisionOpenNodeList(obs))
 		}
 		// 用户裁定：等待审批的节点不自动取消 —— 审批只能由人批准或驳回。
-		if target.NodeKind == NodeKindHumanGate || target.Status == NodeRunWaitingUser {
+		if target.NodeKind == NodeKindHumanGate || target.Status == RunflowNodeWaitingUser {
 			return fmt.Errorf("cancel_node is not allowed on %s (%s): a node waiting for approval can only be approved or rejected by the user",
 				target.NodeID, target.NodeKind)
 		}
@@ -204,11 +204,11 @@ func validateCancelAction(obs *SupervisionObservation, action RouterAction) erro
 			return errors.New("cancel_run is not allowed: this run has no open nodes left")
 		}
 		// 用户裁定：cancel_run 能关闭 waiting_user 节点（给 Router 更大自由度，减少
-		// 人工介入），实现层 cancellableNodeRunStatuses 含 waiting_user。但 human_gate
+		// 人工介入），实现层 cancellableRunflowNodeStatuses 含 waiting_user。但 human_gate
 		// 也停在 waiting_user —— 审批只能由人批准或驳回，不能被自动收口，所以这里
 		// 显式拒绝，与 cancel_node 的保护边界一致。
 		for _, node := range obs.OpenNodes {
-			if node.NodeKind == NodeKindHumanGate && node.Status == NodeRunWaitingUser {
+			if node.NodeKind == NodeKindHumanGate && node.Status == RunflowNodeWaitingUser {
 				return fmt.Errorf("cancel_run is not allowed: node %s (%s) is waiting for approval and can only be approved or rejected by the user",
 					node.NodeID, node.NodeKind)
 			}
@@ -292,17 +292,17 @@ func validateRestoreAction(obs *SupervisionObservation, action RouterAction) err
 	}
 	// 恢复的节点必须在本 Run 的 unknown 或 cancelled 列表里。
 	for i := range obs.UnknownNodes {
-		if obs.UnknownNodes[i].NodeRunID == action.NodeRunID {
+		if obs.UnknownNodes[i].RunflowNodeID == action.RunflowNodeID {
 			return nil
 		}
 	}
 	for i := range obs.CancelledNodes {
-		if obs.CancelledNodes[i].NodeRunID == action.NodeRunID {
+		if obs.CancelledNodes[i].RunflowNodeID == action.RunflowNodeID {
 			return nil
 		}
 	}
 	return fmt.Errorf("restore_node targets node_run %s which is not a cancelled/unknown node of this run; "+
-		"restorable nodes: %s", action.NodeRunID, supervisionRestorableNodeList(obs))
+		"restorable nodes: %s", action.RunflowNodeID, supervisionRestorableNodeList(obs))
 }
 
 // validateSetNodeStatusAction 校验「消除临时状态」这条动作。
@@ -328,7 +328,7 @@ func validateSetNodeStatusAction(brief *SituationBrief, obs *SupervisionObservat
 			"resolvable nodes: %s", action.NodeID, supervisionResolvableNodeList(obs))
 	}
 	// 定成 success 是最重的一步：它等于宣称活干完了、下游可以继续。必须有据。
-	if action.Status == NodeRunSuccess && target.Progress == nil && !transcriptEvidence(brief) {
+	if action.Status == RunflowNodeSuccess && target.Progress == nil && !transcriptEvidence(brief) {
 		return fmt.Errorf("set_node_status success on node %s requires transcript evidence "+
 			"(brief progress or a router_read_node_session call this turn)", target.NodeID)
 	}
@@ -358,13 +358,13 @@ func validateReconcileAction(obs *SupervisionObservation, action RouterAction) e
 // success/fail/skipped/cancelled 已经收敛 —— 对这些行调用打断是空操作，
 // 校验层拒绝比让 apply 层返回 nil 更诚实（后者会让 Router 以为打断了什么）。
 func validateInterruptAction(obs *SupervisionObservation, action RouterAction) error {
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return fmt.Errorf("interrupt_node requires node_run_id; running nodes: %s", supervisionRunningNodeList(obs))
 	}
-	if _, ok := supervisionRunningNodeByRun(obs, nodeRunID); !ok {
+	if _, ok := supervisionRunningNodeByRun(obs, runflowNodeID); !ok {
 		return fmt.Errorf("interrupt_node targets a node that is not running in this run (node_run_id=%q): %s",
-			nodeRunID, supervisionRunningNodeList(obs))
+			runflowNodeID, supervisionRunningNodeList(obs))
 	}
 	return nil
 }
@@ -384,17 +384,17 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 		return fmt.Errorf("send_to_node mode %q is invalid (want queue|interrupt)", action.Mode)
 	}
 	nodeID := strings.TrimSpace(action.NodeID)
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeID == "" && nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if nodeID == "" && runflowNodeID == "" {
 		return fmt.Errorf("send_to_node requires node_id; known nodes: %s", routerBriefNodeIDList(brief, supervisionOfBrief(brief)))
 	}
 	var obs *SupervisionObservation
 	if brief != nil {
 		obs = brief.Supervision
 	}
-	if nodeRunID != "" {
+	if runflowNodeID != "" {
 		if obs != nil {
-			if target, ok := supervisionRunningNodeByRun(obs, nodeRunID); ok {
+			if target, ok := supervisionRunningNodeByRun(obs, runflowNodeID); ok {
 				if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
 					return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", target.NodeID, target.NodeKind)
 				}
@@ -403,7 +403,7 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 		}
 		if nodeID == "" {
 			return fmt.Errorf("send_to_node node_run_id=%q is not in this run; known nodes: %s",
-				nodeRunID, routerBriefNodeIDList(brief, obs))
+				runflowNodeID, routerBriefNodeIDList(brief, obs))
 		}
 	}
 	if nodeID != "" {
@@ -442,12 +442,12 @@ func supervisionOfBrief(brief *SituationBrief) *SupervisionObservation {
 	return brief.Supervision
 }
 
-func supervisionRunningNodeByRun(obs *SupervisionObservation, nodeRunID string) (*SupervisionNodeState, bool) {
+func supervisionRunningNodeByRun(obs *SupervisionObservation, runflowNodeID string) (*SupervisionNodeState, bool) {
 	if obs == nil {
 		return nil, false
 	}
 	for i := range obs.OpenNodes {
-		if obs.OpenNodes[i].NodeRunID == nodeRunID && obs.OpenNodes[i].Status == NodeRunRunning {
+		if obs.OpenNodes[i].RunflowNodeID == runflowNodeID && obs.OpenNodes[i].Status == RunflowNodeRunning {
 			return &obs.OpenNodes[i], true
 		}
 	}

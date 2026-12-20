@@ -44,11 +44,11 @@ ORDER BY r.task_id, r.id`,
 }
 
 // LegacyImportRunOpenNodes 返回这条 Run 里还没收尾的节点行（含 pending）。
-// ListOpenWorkflowNodeRuns 只认 queued/running，迁移留下的 pending 行会漏掉。
+// ListOpenRunflowNodes 只认 queued/running，迁移留下的 pending 行会漏掉。
 func (s *TaskStore) LegacyImportRunOpenNodes(ctx context.Context, runID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT node_id FROM workflow_node_runs WHERE run_id = ? AND status IN (?, ?, ?) ORDER BY node_id`,
-		strings.TrimSpace(runID), NodeRunPending, NodeRunQueued, NodeRunRunning)
+		strings.TrimSpace(runID), RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning)
 	if err != nil {
 		return nil, err
 	}
@@ -64,12 +64,12 @@ func (s *TaskStore) LegacyImportRunOpenNodes(ctx context.Context, runID string) 
 	return out, rows.Err()
 }
 
-// SettleLegacyImportRun 把一条历史快照 Run 收尾：开放的 NodeRun 行冻结成
+// SettleLegacyImportRun 把一条历史快照 Run 收尾：开放的 RunflowNode 行冻结成
 // cancelled，投影里所有非终态一并冻结，并在同一事务里记一条 node_cancelled
 // 事件。返回被冻结的节点行 id 列表；没有可改的东西时不写库、不推 revision。
 //
 // 只有「任务已终态的历史快照」可以走这里。正常运行中的 Run 必须走
-// transitionWorkflowNodeRun，那里还有状态机与账本。
+// transitionRunflowNode，那里还有状态机与账本。
 func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, finishedAt time.Time) ([]string, error) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
@@ -103,7 +103,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE workflow_node_runs SET status = ?, finished_at = ?, updated_at = ?
 			 WHERE run_id = ? AND status IN (?, ?, ?)`,
-			NodeRunCancelled, stamp, stamp, runID, NodeRunPending, NodeRunQueued, NodeRunRunning); err != nil {
+			RunflowNodeCancelled, stamp, stamp, runID, RunflowNodePending, RunflowNodeQueued, RunflowNodeRunning); err != nil {
 			return nil, err
 		}
 	}
@@ -128,7 +128,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 		if workflowNodeStateTerminal(state) {
 			continue
 		}
-		states[nodeID] = NodeRunCancelled
+		states[nodeID] = RunflowNodeCancelled
 		frozen = append(frozen, nodeID)
 	}
 	if len(frozen) > 0 {

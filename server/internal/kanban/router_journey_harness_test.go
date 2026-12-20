@@ -108,7 +108,7 @@ func (a *journeyRouterAgent) resultsFor(turn int, tool string) []journeyToolResu
 type journeyNodeExecution struct {
 	RunID         string
 	NodeID        string
-	NodeRunID     string
+	RunflowNodeID string
 	Attempt       int
 	SessionKey    string
 	PrefilledKey  string
@@ -123,7 +123,7 @@ type journeyNodeRunner struct {
 	mu    sync.Mutex
 	execs []journeyNodeExecution
 	// sessionKeys 把节点 ID 映射到首次生成的会话；后续 attempt 若预先带了
-	// NodeRun.SessionKey 则沿用预填值，用来验证 reopen 后真正复用原会话。
+	// RunflowNode.SessionKey 则沿用预填值，用来验证 reopen 后真正复用原会话。
 	sessionKeys map[string]string
 	// defectFirstFix 让场景 4 的首版修复带缺陷，供用户后续指出并要求重开。
 	defectFirstFix bool
@@ -134,7 +134,7 @@ func newJourneyNodeRunner() *journeyNodeRunner {
 }
 
 func (r *journeyNodeRunner) sessionKeyFor(exec WorkflowNodeExecution) string {
-	if key := strings.TrimSpace(exec.NodeRun.SessionKey); key != "" {
+	if key := strings.TrimSpace(exec.RunflowNode.SessionKey); key != "" {
 		return key
 	}
 	r.mu.Lock()
@@ -142,7 +142,7 @@ func (r *journeyNodeRunner) sessionKeyFor(exec WorkflowNodeExecution) string {
 	if key := r.sessionKeys[exec.Node.ID]; key != "" {
 		return key
 	}
-	key := fmt.Sprintf("journey-session-%s-%s-a%d", exec.Run.ID, exec.Node.ID, exec.NodeRun.Attempt)
+	key := fmt.Sprintf("journey-session-%s-%s-a%d", exec.Run.ID, exec.Node.ID, exec.RunflowNode.Attempt)
 	r.sessionKeys[exec.Node.ID] = key
 	return key
 }
@@ -152,9 +152,9 @@ func (r *journeyNodeRunner) EnsureWorkflowNodeSession(_ context.Context, exec Wo
 }
 
 func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error) {
-	prefilled := strings.TrimSpace(exec.NodeRun.SessionKey)
+	prefilled := strings.TrimSpace(exec.RunflowNode.SessionKey)
 	key := r.sessionKeyFor(exec)
-	summary := fmt.Sprintf("%s 完成（attempt=%d）", exec.Node.ID, exec.NodeRun.Attempt)
+	summary := fmt.Sprintf("%s 完成（attempt=%d）", exec.Node.ID, exec.RunflowNode.Attempt)
 	first := len(r.execsFor(exec.Node.ID)) == 0
 	defective := false
 	if exec.Node.ID == "fix" && first && r.defectFirstFix {
@@ -162,7 +162,7 @@ func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNode
 		defective = true
 	}
 	if exec.Node.ID == "fix" && first && !defective {
-		summary = fmt.Sprintf("fix 完成（attempt=%d）：修复并验证通过", exec.NodeRun.Attempt)
+		summary = fmt.Sprintf("fix 完成（attempt=%d）：修复并验证通过", exec.RunflowNode.Attempt)
 	}
 	if exec.Node.ID == "fix" && !first {
 		summary = "修复完成：边界分支已修正并验证通过"
@@ -173,8 +173,8 @@ func (r *journeyNodeRunner) RunWorkflowNode(_ context.Context, exec WorkflowNode
 	}
 	r.mu.Lock()
 	r.execs = append(r.execs, journeyNodeExecution{
-		RunID: exec.Run.ID, NodeID: exec.Node.ID, NodeRunID: exec.NodeRun.ID,
-		Attempt: exec.NodeRun.Attempt, SessionKey: key, PrefilledKey: prefilled,
+		RunID: exec.Run.ID, NodeID: exec.Node.ID, RunflowNodeID: exec.RunflowNode.ID,
+		Attempt: exec.RunflowNode.Attempt, SessionKey: key, PrefilledKey: prefilled,
 		Prompt: prompt, OutputSummary: summary, Defective: defective,
 	})
 	r.mu.Unlock()
@@ -292,13 +292,13 @@ func journeyEventCount(events []RouterEvent, kind RouterEventKind, status string
 	return n
 }
 
-func journeyNodeRunsByNode(t *testing.T, f *routeFixture, runID, nodeID string) []NodeRun {
+func journeyRunflowNodesByNode(t *testing.T, f *routeFixture, runID, nodeID string) []RunflowNode {
 	t.Helper()
-	rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+	rows, err := f.store.ListRunflowNodes(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	out := []NodeRun{}
+	out := []RunflowNode{}
 	for _, row := range rows {
 		if row.NodeID == nodeID {
 			out = append(out, row)
@@ -333,7 +333,7 @@ func journeyCompletionReport(t *testing.T, f *routeFixture) (TaskCompletion, Com
 }
 
 // journeyWaitInitialRun 等首轮 run 跑到两节点成功，并等真实结算写出 run_settled。
-func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Runflow, []NodeRun) {
+func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Runflow, []RunflowNode) {
 	t.Helper()
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
@@ -342,12 +342,12 @@ func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Runfl
 			return false
 		}
 		runID = runs[0].ID
-		rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+		rows, err := f.store.ListRunflowNodes(context.Background(), runID)
 		if err != nil || len(rows) < wantNodes {
 			return false
 		}
 		for _, row := range rows {
-			if row.Status != NodeRunSuccess {
+			if row.Status != RunflowNodeSuccess {
 				return false
 			}
 		}
@@ -358,9 +358,9 @@ func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Runfl
 	if err != nil {
 		t.Fatalf("RunflowByID: %v", err)
 	}
-	rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
+	rows, err := f.store.ListRunflowNodes(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	return run, rows
 }

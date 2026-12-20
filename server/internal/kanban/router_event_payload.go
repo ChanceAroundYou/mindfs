@@ -12,7 +12,7 @@ import (
 // 500 行硬线：生产端（扫描 + 钩子）与「payload 长什么样」是两块独立的关注点。
 
 // routerEventPayload 构造有界摘要：只含 id、节点状态、版本与 revision；禁止
-// NodeRun 输出、会话内容与 git 字段进入 payload。
+// RunflowNode 输出、会话内容与 git 字段进入 payload。
 func (s *Service) routerEventPayload(ctx context.Context, run *Runflow) map[string]any {
 	nodes := map[string]string{}
 	ids := make([]string, 0, len(run.NodeStates))
@@ -23,7 +23,7 @@ func (s *Service) routerEventPayload(ctx context.Context, run *Runflow) map[stri
 	truncated := false
 	for _, id := range ids {
 		switch status := run.NodeStates[id]; status {
-		case NodeRunSuccess, NodeRunFail, NodeRunCancelled, NodeRunSkipped, NodeRunRunning:
+		case RunflowNodeSuccess, RunflowNodeFail, RunflowNodeCancelled, RunflowNodeSkipped, RunflowNodeRunning:
 			if len(nodes) >= routerEventNodesLimit {
 				truncated = true
 				continue

@@ -82,21 +82,21 @@ func workflowBatchProjectionDeferred(ctx context.Context) bool {
 
 // runReadyNodeBatch 并发执行一批 Agent 节点。每个 goroutine 持有独立的
 // Run 快照：节点终态投影的 CAS 冲突重试会整体替换 *run，共享指针会在并行时
-// 数据竞争。各节点只写自己的 NodeRun 与自己的状态键，冲突重试后收敛。
+// 数据竞争。各节点只写自己的 RunflowNode 与自己的状态键，冲突重试后收敛。
 //
 // 批次里只要有一个节点仍处在配额挂起窗口内，就返回 ran=false 退回串行推进：
 // 等待由既有 hold 判定负责，并发批不能提前放行挂起节点。
 func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *Runflow, nodes []WorkflowNode) (bool, error) {
-	nodeRuns := make([]NodeRun, len(nodes))
+	runflowNodes := make([]RunflowNode, len(nodes))
 	for i, node := range nodes {
 		nr, err := s.workflowAttemptForReadyNode(ctx, store, run, node)
 		if err != nil {
 			return false, err
 		}
-		if _, held := nodeRunHoldUntil(nr); held {
+		if _, held := runflowNodeHoldUntil(nr); held {
 			return false, nil
 		}
-		nodeRuns[i] = nr
+		runflowNodes[i] = nr
 	}
 	errs := make([]error, len(nodes))
 	var wg sync.WaitGroup
@@ -106,7 +106,7 @@ func (s *Service) runReadyNodeBatch(ctx context.Context, store *TaskStore, run *
 		go func() {
 			defer wg.Done()
 			clone := cloneRunflowForParallel(run)
-			_, errs[i] = s.RunWorkflowNodeAttempt(deferWorkflowBatchProjection(ctx), store, clone, node, nodeRuns[i])
+			_, errs[i] = s.RunWorkflowNodeAttempt(deferWorkflowBatchProjection(ctx), store, clone, node, runflowNodes[i])
 		}()
 	}
 	wg.Wait()

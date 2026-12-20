@@ -164,7 +164,7 @@ func inspectGraphEdge(edge WorkflowEdge, parent string, frozen map[string]bool) 
 // engine will enforce.
 func runflowFrozenNodeIDs(ctx context.Context, store *TaskStore, run *Runflow) map[string]bool {
 	frozen := run.FrozenNodeIDs()
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return frozen
 	}

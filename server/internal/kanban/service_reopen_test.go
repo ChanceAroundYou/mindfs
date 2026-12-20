@@ -19,7 +19,7 @@ func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	oldRun, oldReply := f.seedRunState(t, NodeRunFail, NodeRunFail, StatusRunning)
+	oldRun, oldReply := f.seedRunState(t, RunflowNodeFail, RunflowNodeFail, StatusRunning)
 
 	projector := NewService(testRoots{root: f.root})
 	projector.SetActivityBroadcaster(f.broadcast)
@@ -182,7 +182,7 @@ func TestReopenedCancelledTaskAcceptsNewMessage(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 	f.wireRunLifecycle(t)
-	oldRun, oldReply := f.seedRunState(t, NodeRunCancelled, NodeRunCancelled, StatusCancelled)
+	oldRun, oldReply := f.seedRunState(t, RunflowNodeCancelled, RunflowNodeCancelled, StatusCancelled)
 
 	svc := NewService(testRoots{root: f.root})
 	if _, err := svc.Reopen(ctx, MoveInput{RootID: f.root.ID, TaskID: "task-1"}); err != nil {
@@ -238,7 +238,7 @@ func TestBriefTaskStatusHonoursReopenedTaskRow(t *testing.T) {
 		ID:         "run-reopened",
 		TaskID:     "task-1",
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent}}},
-		NodeStates: map[string]string{"execute": NodeRunCancelled},
+		NodeStates: map[string]string{"execute": RunflowNodeCancelled},
 	}
 	task := Task{ID: "task-1", Status: StatusWaitingUser}
 	if got := briefTaskStatus(run, task); got != StatusWaitingUser {

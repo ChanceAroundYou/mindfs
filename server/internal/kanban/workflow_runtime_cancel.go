@@ -10,41 +10,41 @@ import (
 // 取消/中断的分步收尾（Plan 2026-11-18 集成拆分：原在 workflow_runtime.go，
 // 文件超过 500 行硬线后按职责拆出；仅移动代码，语义不变）。
 
-// cancelOpenWorkflowNodeRuns snapshots open rows, asks the adapter to stop
+// cancelOpenRunflowNodes snapshots open rows, asks the adapter to stop
 // their live turns, then marks them cancelled while they are still open. Doing
 // the marking before the driver context is cancelled is deliberate: a finishing
 // callback must lose the CAS and preserve the operator's terminal state.
 // Run-level cancellation also closes waiting_user rows: parking on an
 // approval/question must not survive a whole-run stop.
-func (s *Service) cancelOpenWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
-	return s.cancelWorkflowNodeRuns(ctx, rootID, store, runID, reason, true)
+func (s *Service) cancelOpenRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
+	return s.cancelRunflowNodes(ctx, rootID, store, runID, reason, true)
 }
 
-// cancelOpenAgentWorkflowNodeRuns is the operator Complete/Fail variant: it
+// cancelOpenAgentRunflowNodes is the operator Complete/Fail variant: it
 // stops queued/running agent turns but leaves an undecided human gate as
 // historical waiting_user evidence. Completing a task must not rewrite the
 // record of what was still awaiting a human decision.
-func (s *Service) cancelOpenAgentWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
-	return s.cancelWorkflowNodeRuns(ctx, rootID, store, runID, reason, false)
+func (s *Service) cancelOpenAgentRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID, reason string) error {
+	return s.cancelRunflowNodes(ctx, rootID, store, runID, reason, false)
 }
 
-func (s *Service) cancelWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID, reason string, includeWaitingUser bool) error {
-	var open []NodeRun
+func (s *Service) cancelRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID, reason string, includeWaitingUser bool) error {
+	var open []RunflowNode
 	var err error
 	if includeWaitingUser {
-		open, err = store.ListCancellableWorkflowNodeRuns(ctx, runID)
+		open, err = store.ListCancellableRunflowNodes(ctx, runID)
 	} else {
-		open, err = store.ListOpenWorkflowNodeRuns(ctx, runID)
+		open, err = store.ListOpenRunflowNodes(ctx, runID)
 	}
 	if err != nil {
 		return err
 	}
-	s.interruptWorkflowNodeRuns(ctx, rootID, open)
+	s.interruptRunflowNodes(ctx, rootID, open)
 	for _, nr := range open {
 		// 与合并收尾共用锁：agent 已返回、正在 merge 的行不能被这里改成
 		// cancelled；等收尾 CAS 成功后，这次取消自然 CAS 失败（changed=false）。
 		unlock := s.lockWorkflowNodeFinish(nr.ID)
-		_, cerr := store.CancelWorkflowNodeRun(ctx, nr, reason)
+		_, cerr := store.CancelRunflowNode(ctx, nr, reason)
 		unlock()
 		if cerr != nil {
 			return cerr
@@ -55,11 +55,11 @@ func (s *Service) cancelWorkflowNodeRuns(ctx context.Context, rootID string, sto
 	// 还有活会话就再拉一个新 attempt，同一节点叠出多个还在跑的 CLI，而被取消那一轮
 	// 的输出还会被 router_events 当成节点进展收走。收尾已落库，这里收进程失败也不
 	// 回改状态，只记日志。
-	s.terminateWorkflowNodeRuns(ctx, rootID, store, runID, open)
+	s.terminateRunflowNodes(ctx, rootID, store, runID, open)
 	return nil
 }
 
-// terminateWorkflowNodeRuns 关掉这一轮 Run 里**专开**的节点会话，让 agent 池杀掉
+// terminateRunflowNodes 关掉这一轮 Run 里**专开**的节点会话，让 agent 池杀掉
 // 整棵进程树。两类会话刻意不收：
 //
 //   - 任务主会话：取消一轮 Run 不该销毁用户的对话主线。
@@ -67,7 +67,7 @@ func (s *Service) cancelWorkflowNodeRuns(ctx context.Context, rootID string, sto
 //     拆掉整轮的绑定。
 //
 // per_node 策略下每个 attempt 专开一条会话，正是会堆积的那些，所以只收它们。
-func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, store *TaskStore, runID string, open []NodeRun) {
+func (s *Service) terminateRunflowNodes(ctx context.Context, rootID string, store *TaskStore, runID string, open []RunflowNode) {
 	terminator := s.workflowTerminatorFor(rootID)
 	if terminator == nil {
 		return
@@ -94,7 +94,7 @@ func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, 
 		if key == "" || key == mainKey || key == runKey {
 			continue
 		}
-		// 兄弟保护（I-1）：同一会话绑着其它非终态 NodeRun 时不收会话——
+		// 兄弟保护（I-1）：同一会话绑着其它非终态 RunflowNode 时不收会话——
 		// CloseSession 杀整棵进程树，那个进程同时在服务兄弟节点。行状态仍由
 		// 调用方置终态，进程留到自然结束。批量取消路径在 terminate 前已把行
 		// 置 cancelled，所以先看入参快照，快照没拦住的再查库（单行取消路径）。
@@ -105,7 +105,7 @@ func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, 
 			}
 		}
 		if siblings == 0 {
-			shared, err := store.CountOpenNodeRunsOnSession(ctx, run.ID, key, nr.ID)
+			shared, err := store.CountOpenRunflowNodesOnSession(ctx, run.ID, key, nr.ID)
 			if err != nil {
 				log.Printf("[kanban] terminate.shared_check_failed node_run=%s session=%s err=%v; skip terminate", nr.ID, key, err)
 				continue
@@ -126,18 +126,18 @@ func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, 
 	}
 }
 
-// interruptWorkflowNodeRuns asks the adapter to stop the live turn behind each
+// interruptRunflowNodes asks the adapter to stop the live turn behind each
 // running row. It is bounded per row: an SDK that never acknowledges must not
 // hold an operator verb hostage. Terminal state is persisted by the caller
 // afterwards, so a late adapter reply cannot rewrite it.
-func (s *Service) interruptWorkflowNodeRuns(ctx context.Context, rootID string, open []NodeRun) {
+func (s *Service) interruptRunflowNodes(ctx context.Context, rootID string, open []RunflowNode) {
 	canceller := s.workflowCancellerFor(rootID)
 	timeout := s.workflowCancelTimeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 	for _, nr := range open {
-		if nr.Status != NodeRunRunning || strings.TrimSpace(nr.SessionKey) == "" || canceller == nil {
+		if nr.Status != RunflowNodeRunning || strings.TrimSpace(nr.SessionKey) == "" || canceller == nil {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, timeout)

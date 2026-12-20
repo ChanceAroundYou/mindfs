@@ -9,22 +9,22 @@ import (
 
 // failWorkflowNodeBeforeStart persists a configuration/capability failure for
 // a node that has not claimed a running turn. It uses the internal transition
-// transaction so the NodeRun and event become visible together, and it never
+// transaction so the RunflowNode and event become visible together, and it never
 // creates a session or marks the task as running.
-func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, cause error) (NodeRun, error) {
+func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, runflowNode RunflowNode, cause error) (RunflowNode, error) {
 	if cause == nil {
 		cause = errors.New("workflow node cannot start")
 	}
-	nodeRun.Status = NodeRunFail
-	nodeRun.FinishedAt = time.Now().UTC()
-	nodeRun.Output = map[string]any{"error": cause.Error()}
+	runflowNode.Status = RunflowNodeFail
+	runflowNode.FinishedAt = time.Now().UTC()
+	runflowNode.Output = map[string]any{"error": cause.Error()}
 	finished, won, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-		NodeRun:      nodeRun,
+		RunflowNode:  runflowNode,
 		EventType:    WorkflowEventNodeFailed,
-		EventPayload: map[string]any{"status": NodeRunFail, "reason": cause.Error()},
+		EventPayload: map[string]any{"status": RunflowNodeFail, "reason": cause.Error()},
 	})
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
 	if !won {
 		return finished, cause
@@ -35,11 +35,11 @@ func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskSt
 	return finished, cause
 }
 
-func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun) error {
-	if nodeRun.LoopPath != "" {
+func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Context, store *TaskStore, run *Runflow, runflowNode RunflowNode) error {
+	if runflowNode.LoopPath != "" {
 		return nil
 	}
-	if applied, err := s.saveWorkflowNodeProjection(ctx, store, run, nodeRun, NodeRunFail, nodeRun.Output); err != nil || !applied {
+	if applied, err := s.saveWorkflowNodeProjection(ctx, store, run, runflowNode, RunflowNodeFail, runflowNode.Output); err != nil || !applied {
 		return err
 	}
 	return s.projectWorkflowTaskStatus(ctx, store, run)
@@ -47,11 +47,11 @@ func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Con
 
 // Recheck ownership on every revision conflict. A retry advances both the
 // execution generation and graph revision in one transaction.
-func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *Runflow, node NodeRun, status string, output map[string]any) (bool, error) {
+func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *Runflow, node RunflowNode, status string, output map[string]any) (bool, error) {
 	nodeID := node.NodeID
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
-		current, err := store.WorkflowNodeRunByID(ctx, node.ID)
+		current, err := store.RunflowNodeByID(ctx, node.ID)
 		if err != nil {
 			return false, err
 		}

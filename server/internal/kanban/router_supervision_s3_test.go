@@ -42,10 +42,10 @@ func stalledRunFixture(t *testing.T, mode RouterSupervisionMode) *coordinateFixt
 		Supervision: RouterSupervisionConfig{Mode: mode},
 	})
 	f.stopLoop(t)
-	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunRunning})
+	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeRunning})
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: NodeRunRunning,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeRunning,
 		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	return f
 }
@@ -109,10 +109,10 @@ func TestSupervisionResumeRunAllowedDespiteUncertainFailure(t *testing.T) {
 	f := supervisionFixture(t, RouterSupervisionOn)
 	resumer := &fakeRunResumer{}
 	f.svc.SetActivityRunResumer(resumer)
-	f.saveStates(t, "run-1", map[string]string{"agent-1": NodeRunUnknown, "agent-2": NodeRunRunning})
-	f.addNodeRun(t, NodeRun{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: NodeRunUnknown,
+	f.saveStates(t, "run-1", map[string]string{"agent-1": RunflowNodeUnknown, "agent-2": RunflowNodeRunning})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-unknown", RunID: "run-1", NodeID: "agent-1", Status: RunflowNodeUnknown,
 		Attempt: 2, PrevAttemptID: "nr-1", Output: map[string]any{"worktree_error": "merge conflict while closing"}})
-	f.addNodeRun(t, NodeRun{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: NodeRunRunning,
+	f.addRunflowNode(t, RunflowNode{ID: "nr-open", RunID: "run-1", NodeID: "agent-2", Status: RunflowNodeRunning,
 		Attempt: 1, SessionKey: "sess-idle", StartedAt: time.Now().Add(-10 * time.Minute)})
 	f.agent.calls = []scriptedRouterCall{
 		{tool: "router_resume_runflow", args: map[string]any{"reason": "继续"}},

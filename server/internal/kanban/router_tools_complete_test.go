@@ -122,7 +122,7 @@ func TestCompleteTaskRejectedWithOpenNodes(t *testing.T) {
 			Kind:         "workflow",
 			RunID:        "run-1",
 			Status:       StatusRunning,
-			CurrentNodes: []RouterBriefNode{{NodeID: "build", Status: NodeRunRunning}},
+			CurrentNodes: []RouterBriefNode{{NodeID: "build", Status: RunflowNodeRunning}},
 		},
 	}
 	err := validateRouterActions(brief, []RouterAction{{Kind: RouterActionComplete, Summary: "做完了"}}, RouterConfig{}.Normalized())

@@ -7,9 +7,9 @@ import (
 )
 
 // contextFixture 构造一个带指定图与上游产出的执行现场。Returned node 是
-// nodeID 对应的定义，nodeRun 用标准 attempt 键。上游产出直接放在
+// nodeID 对应的定义，runflowNode 用标准 attempt 键。上游产出直接放在
 // run.NodeOutputs 投影里，模拟正常收尾后的结构化输出。
-func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge, nodeID string, outputs map[string]map[string]any) (*TaskStore, *Service, *Runflow, WorkflowNode, NodeRun) {
+func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge, nodeID string, outputs map[string]map[string]any) (*TaskStore, *Service, *Runflow, WorkflowNode, RunflowNode) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
 	run.Graph = WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: nodes, Edges: edges}
@@ -23,14 +23,14 @@ func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, ed
 	if node.ID == "" {
 		t.Fatalf("fixture graph missing node %q", nodeID)
 	}
-	nodeRun := NodeRun{ID: "nr-" + nodeID + "-1", RunID: runID, NodeID: nodeID, Iteration: 1, Attempt: 1, Status: NodeRunQueued}
-	return store, svc, run, node, nodeRun
+	runflowNode := RunflowNode{ID: "nr-" + nodeID + "-1", RunID: runID, NodeID: nodeID, Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
+	return store, svc, run, node, runflowNode
 }
 
-func prepareContextPrompt(t *testing.T, store *TaskStore, svc *Service, run *Runflow, node WorkflowNode, nodeRun NodeRun) string {
+func prepareContextPrompt(t *testing.T, store *TaskStore, svc *Service, run *Runflow, node WorkflowNode, runflowNode RunflowNode) string {
 	t.Helper()
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
-	exec, err := svc.PrepareWorkflowNode(context.Background(), store, run, node, nodeRun)
+	exec, err := svc.PrepareWorkflowNode(context.Background(), store, run, node, runflowNode)
 	if err != nil {
 		t.Fatalf("PrepareWorkflowNode: %v", err)
 	}
@@ -42,10 +42,10 @@ func prepareContextPrompt(t *testing.T, store *TaskStore, svc *Service, run *Run
 func TestWorkflowNodeContextDefaultsToDirectUpstreamSummary(t *testing.T) {
 	plan := WorkflowNode{ID: "plan", Name: "设计", Kind: NodeKindAgent, Params: map[string]any{"prompt": "出方案"}}
 	build := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "照着做"}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-default-task", "ctx-default-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-default-task", "ctx-default-run",
 		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build",
 		map[string]map[string]any{"plan": {"summary": "SUMMARY_PLAN", "data": map[string]any{"secret": "SECRET_TOKEN"}}})
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if !strings.Contains(prompt, "SUMMARY_PLAN") {
 		t.Fatalf("prompt = %q, want default direct upstream summary injected", prompt)
 	}
@@ -67,9 +67,9 @@ func TestWorkflowNodeContextInSelectsStructuredFields(t *testing.T) {
 		"summary": "SUMMARY_PLAN",
 		"data":    map[string]any{"files": []any{"FILE_A.go"}, "secret": "SECRET_TOKEN"},
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-select-task", "ctx-select-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-select-task", "ctx-select-run",
 		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build", outputs)
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	for _, want := range []string{"SUMMARY_PLAN", "FILE_A.go"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt = %q, want selected field %q injected", prompt, want)
@@ -87,10 +87,10 @@ func TestWorkflowNodeContextInSkipsMissingSelectField(t *testing.T) {
 		"prompt":     "照着做",
 		"context_in": map[string]any{"from": "plan", "select": []any{"summary", "data.missing"}},
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-skip-task", "ctx-skip-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-skip-task", "ctx-skip-run",
 		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build",
 		map[string]map[string]any{"plan": {"summary": "SUMMARY_PLAN", "data": map[string]any{"files": []any{"FILE_A.go"}}}})
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if !strings.Contains(prompt, "SUMMARY_PLAN") {
 		t.Fatalf("prompt = %q, want existing field injected", prompt)
 	}
@@ -108,10 +108,10 @@ func TestWorkflowNodeContextInTruncatesOversizedSelectedField(t *testing.T) {
 		"prompt":     "照着做",
 		"context_in": map[string]any{"from": "plan", "select": []any{"summary"}},
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-trunc-task", "ctx-trunc-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-trunc-task", "ctx-trunc-run",
 		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build",
 		map[string]map[string]any{"plan": {"summary": huge}})
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if strings.Contains(prompt, huge) {
 		t.Fatalf("prompt injected the oversized selected field verbatim, want byte truncation")
 	}
@@ -141,14 +141,14 @@ func TestWorkflowNodeContextInRespectsTotalByteBudget(t *testing.T) {
 			map[string]any{"from": "c", "select": []any{"summary"}},
 		},
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-total-task", "ctx-total-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-total-task", "ctx-total-run",
 		[]WorkflowNode{a, b, c, build}, nil, "build",
 		map[string]map[string]any{
 			"a": {"summary": aText},
 			"b": {"summary": bText},
 			"c": {"summary": cText},
 		})
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	for _, want := range []string{aText, bText} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing an in-budget upstream field %q", want[:8])
@@ -168,9 +168,9 @@ func TestWorkflowNodeContextInMissingUpstreamDegrades(t *testing.T) {
 		"prompt":     "照着做",
 		"context_in": []any{map[string]any{"from": "ghost", "select": []any{"summary"}}},
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-missing-task", "ctx-missing-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-missing-task", "ctx-missing-run",
 		[]WorkflowNode{build}, nil, "build", nil)
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if !strings.Contains(prompt, "ghost") || !strings.Contains(prompt, "暂无产出") {
 		t.Fatalf("prompt = %q, want a short missing-upstream hint for ghost", prompt)
 	}
@@ -183,10 +183,10 @@ func TestWorkflowNodeContextInMalformedDegradesToDefault(t *testing.T) {
 		"prompt":     "照着做",
 		"context_in": 42,
 	}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-malformed-task", "ctx-malformed-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-malformed-task", "ctx-malformed-run",
 		[]WorkflowNode{plan, build}, []WorkflowEdge{{From: "plan", To: "build"}}, "build",
 		map[string]map[string]any{"plan": {"summary": "SUMMARY_PLAN"}})
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if !strings.Contains(prompt, "SUMMARY_PLAN") {
 		t.Fatalf("prompt = %q, malformed context_in must degrade to default upstream summary", prompt)
 	}
@@ -195,9 +195,9 @@ func TestWorkflowNodeContextInMalformedDegradesToDefault(t *testing.T) {
 // 起始节点没有上游：没有 context_in 时 prompt 原样通过，不报错。
 func TestWorkflowNodeContextStartNodeSucceeds(t *testing.T) {
 	start := WorkflowNode{ID: "start", Kind: NodeKindAgent, Params: map[string]any{"prompt": "开始干活"}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-start-task", "ctx-start-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-start-task", "ctx-start-run",
 		[]WorkflowNode{start}, nil, "start", nil)
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if prompt != "开始干活" {
 		t.Fatalf("prompt = %q, want untouched start-node prompt", prompt)
 	}
@@ -210,9 +210,9 @@ func TestWorkflowNodePreviousOutputPlaceholderIsNotRecognized(t *testing.T) {
 		t.Fatalf("WorkflowPromptPlaceholders still contains previous_output: %v", WorkflowPromptPlaceholders)
 	}
 	start := WorkflowNode{ID: "start", Kind: NodeKindAgent, Params: map[string]any{"prompt": "继续 {previous_output}"}}
-	store, svc, run, node, nodeRun := contextFixture(t, "ctx-legacy-task", "ctx-legacy-run",
+	store, svc, run, node, runflowNode := contextFixture(t, "ctx-legacy-task", "ctx-legacy-run",
 		[]WorkflowNode{start}, nil, "start", nil)
-	prompt := prepareContextPrompt(t, store, svc, run, node, nodeRun)
+	prompt := prepareContextPrompt(t, store, svc, run, node, runflowNode)
 	if prompt != "继续 {previous_output}" {
 		t.Fatalf("prompt = %q, want the literal left as-is without a fail-closed placeholder", prompt)
 	}

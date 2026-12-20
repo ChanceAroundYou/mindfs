@@ -71,8 +71,8 @@ func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, 
 	return store, svc, run, node
 }
 
-func attemptNodeRun(runID string) NodeRun {
-	return NodeRun{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Attempt: 1, Status: NodeRunQueued}
+func attemptRunflowNode(runID string) RunflowNode {
+	return RunflowNode{ID: "nr-build-1", RunID: runID, NodeID: "build", LoopPath: "", Iteration: 1, Attempt: 1, Status: RunflowNodeQueued}
 }
 
 func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
@@ -81,17 +81,17 @@ func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
 	runner := &scriptedWorkflowNodeRunner{errs: []error{errors.New("agent transport down")}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err == nil || !strings.Contains(err.Error(), "agent transport down") {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err == nil || !strings.Contains(err.Error(), "agent transport down") {
 		t.Fatalf("RunWorkflowNodeAttempt err = %v, want transport failure", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("runner called %d times, want exactly 1", runner.runCalls)
 	}
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 1, 1)
+	final, err := store.RunflowNodeByKey(ctx, run.ID, "build", "", 1, 1)
 	if err != nil {
-		t.Fatalf("WorkflowNodeRunByKey: %v", err)
+		t.Fatalf("RunflowNodeByKey: %v", err)
 	}
-	if final.Status != NodeRunFail || final.FinishedAt.IsZero() {
+	if final.Status != RunflowNodeFail || final.FinishedAt.IsZero() {
 		t.Fatalf("node run = %#v, want fail with finished_at", final)
 	}
 	if final.SessionKey != "wf-attempt-session" {
@@ -104,12 +104,12 @@ func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	// 一轮失败不等于任务结束：失败证据留在 NodeRun 输出与账本里，任务行回到
+	// 一轮失败不等于任务结束：失败证据留在 RunflowNode 输出与账本里，任务行回到
 	// 待审核等用户决定（继续追问 / 收口），不写 fail 终态（2026-11-19 用户现场）。
 	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want pending (a failed round is handed back for review)", task.Status)
 	}
-	// 对话流归 Router：节点终态不新开活动行；失败原因留在 NodeRun 输出里，
+	// 对话流归 Router：节点终态不新开活动行；失败原因留在 RunflowNode 输出里，
 	// 由 Router 在结算这一轮回复时带上。
 	acts, err := store.ListActivities(ctx, run.TaskID)
 	if err != nil {
@@ -149,11 +149,11 @@ func TestWorkflowNodeAttemptBlockedAndSilentRemainPending(t *testing.T) {
 			runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: tc.outcome, Reason: tc.reason}}}
 			svc.SetWorkflowNodeRunner(runner)
 
-			got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID))
+			got, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID))
 			if err != nil {
 				t.Fatalf("RunWorkflowNodeAttempt: %v", err)
 			}
-			if got.Status != NodeRunPending {
+			if got.Status != RunflowNodePending {
 				t.Fatalf("node run status = %q, want pending (never success)", got.Status)
 			}
 			if got.Output["outcome"] != string(tc.outcome) || got.Output["reason"] != tc.reason {
@@ -176,7 +176,7 @@ func TestWorkflowNodeAttemptBlockedAndSilentRemainPending(t *testing.T) {
 			if task.Status != StatusPending {
 				t.Fatalf("task status = %q, want pending", task.Status)
 			}
-			// 节点终态不写对话行：原因保留在 NodeRun 输出里，Router 结算时带上。
+			// 节点终态不写对话行：原因保留在 RunflowNode 输出里，Router 结算时带上。
 			acts, err := store.ListActivities(ctx, run.TaskID)
 			if err != nil {
 				t.Fatalf("ListActivities: %v", err)
@@ -201,13 +201,13 @@ func TestWorkflowNodeAttemptDispatchesExactlyOnceAcrossRetries(t *testing.T) {
 	store, svc, run, node := newWorkflowAttemptFixture(t, "wf-once-task", "wf-once-run")
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}}
 	svc.SetWorkflowNodeRunner(runner)
-	nr := attemptNodeRun(run.ID)
+	nr := attemptRunflowNode(run.ID)
 
 	first, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, nr)
 	if err != nil {
 		t.Fatalf("first attempt: %v", err)
 	}
-	if first.Status != NodeRunSuccess {
+	if first.Status != RunflowNodeSuccess {
 		t.Fatalf("first attempt status = %q, want success", first.Status)
 	}
 	// 重试同一个 key 必须落到已有行，不得再调用一次外部回合。
@@ -232,7 +232,7 @@ func TestWorkflowNodeAttemptClaimFailureDoesNotDispatch(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptNodeRun(run.ID)); err == nil {
+	if _, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, attemptRunflowNode(run.ID)); err == nil {
 		t.Fatal("attempt on closed store must fail")
 	}
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
@@ -244,12 +244,12 @@ func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
 	ctx := context.Background()
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
-	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunPending, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
+	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodePending, "gate-1": RunflowNodeSuccess, "agent-2": RunflowNodeSuccess})
 	run.NodeOutputs = map[string]map[string]any{"agent-1": {"outcome": "blocked", "reason": "训练仍在执行"}}
 	must(t, f.store.SaveRunflow(ctx, run), "persist wait")
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusPending)
-	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: NodeRunPending, Attempt: 1, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: RunflowNodePending, Attempt: 1, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})
 	runner := &scriptedWorkflowNodeRunner{}
 	f.svc.SetWriterGate(NewWriterGate())
 	f.svc.SetWorkflowNodeRunner(runner)
@@ -257,13 +257,13 @@ func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
 	_, _, err := f.activity.CreateUserActivity(ctx, "task-1", "训练完成，继续", CommentWorkflowChoiceEmpty, nil)
 	must(t, err, "resume")
 	waitForCondition(t, func() bool {
-		n, err := f.store.WorkflowNodeRunByID(ctx, "nr-1")
-		return err == nil && n.Status == NodeRunSuccess
+		n, err := f.store.RunflowNodeByID(ctx, "nr-1")
+		return err == nil && n.Status == RunflowNodeSuccess
 	})
 	waitRuntimeIdle(t, f.svc, f.root.ID, "task-1")
-	rows, err := f.store.ListWorkflowNodeRuns(ctx, run.ID)
+	rows, err := f.store.ListRunflowNodes(ctx, run.ID)
 	must(t, err, "rows")
-	if len(rows) != 1 || rows[0].ExecutionGen != 1 || len(runner.execs) != 1 || runner.execs[0].NodeRun.ID != "nr-1" || runner.execs[0].BoundSessionKey != "wf-attempt-session" {
+	if len(rows) != 1 || rows[0].ExecutionGen != 1 || len(runner.execs) != 1 || runner.execs[0].RunflowNode.ID != "nr-1" || runner.execs[0].BoundSessionKey != "wf-attempt-session" {
 		t.Fatalf("rows=%d execs=%d", len(rows), len(runner.execs))
 	}
 }

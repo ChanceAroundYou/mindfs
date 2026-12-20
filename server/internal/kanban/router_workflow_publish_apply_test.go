@@ -63,9 +63,9 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 		name  string
 		state string
 	}{
-		{"failed", NodeRunFail},
-		{"cancelled", NodeRunCancelled},
-		{"running", NodeRunRunning},
+		{"failed", RunflowNodeFail},
+		{"cancelled", RunflowNodeCancelled},
+		{"running", RunflowNodeRunning},
 		// 空状态在 ProjectStatusFromRun 里落进 default 分支，投影为 pending。
 		{"pending", ""},
 	}
@@ -76,7 +76,7 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 			for i, node := range run.Graph.Nodes {
 				run.NodeStates[node.ID] = tc.state
 				if i > 0 {
-					run.NodeStates[node.ID] = NodeRunSkipped
+					run.NodeStates[node.ID] = RunflowNodeSkipped
 				}
 			}
 			if err := store.SaveRunflow(context.Background(), run); err != nil {

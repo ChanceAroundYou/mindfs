@@ -11,7 +11,7 @@ import (
 
 // coordinate 的扫描窗口、stall 重查与失败终态（R1 T7）。
 
-// 行为 8：run_stalled 消费前必须重查证据；NodeRun 已终态 → skipped、零模型调用。
+// 行为 8：run_stalled 消费前必须重查证据；RunflowNode 已终态 → skipped、零模型调用。
 func TestCoordinatorStallRecheck(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -23,15 +23,15 @@ func TestCoordinatorStallRecheck(t *testing.T) {
 		wantCalls  int
 		wantReason string
 	}{
-		{name: "terminal node skipped", status: NodeRunSuccess, wantEvent: RouterEventSkipped, wantCalls: 0, wantReason: "no longer stalled"},
-		{name: "running node processed", status: NodeRunRunning, wantEvent: RouterEventDone, wantCalls: 1},
+		{name: "terminal node skipped", status: RunflowNodeSuccess, wantEvent: RouterEventSkipped, wantCalls: 0, wantReason: "no longer stalled"},
+		{name: "running node processed", status: RunflowNodeRunning, wantEvent: RouterEventDone, wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCoordinateFixture(t, RouterModeCoordinate)
 			f.stopLoop(t)
 			f.agent.calls = []scriptedRouterCall{{tool: "router_message_user", args: map[string]any{"body": "停摆汇报"}}}
 			f.addUserActivity(t, "uact-stall")
-			f.addNodeRun(t, NodeRun{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: tc.status})
+			f.addRunflowNode(t, RunflowNode{ID: "nr-stall", RunID: "run-stall", NodeID: "agent-1", Attempt: 1, Status: tc.status})
 			ev := f.addEvent(t, RouterEvent{
 				Kind: RouterEventRunStalled, RunID: "run-stall", TurnID: "stall-1",
 				UserActivityID: "uact-stall", InstanceKey: "nr-stall:1",
@@ -51,7 +51,7 @@ func TestCoordinatorStallRecheck(t *testing.T) {
 	}
 }
 
-// 行为 11：有界扫描 = 1 小时窗口 ∪ 仍有 open NodeRun 的 Run。窗口外的终态 Run
+// 行为 11：有界扫描 = 1 小时窗口 ∪ 仍有 open RunflowNode 的 Run。窗口外的终态 Run
 // 不产事件（钩子是主路径，扫描只是兜底）。
 func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 		if taskID != "task-1" {
 			f.addTask(t, taskID)
 		}
-		f.addRun(t, taskID, runID, WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
+		f.addRun(t, taskID, runID, WorkflowTriggeredByUser, map[string]string{"agent-1": RunflowNodeSuccess})
 		f.markOwned(t, taskID, runID, "decision-"+runID)
 		// 结算事实：T6 的终态判定优先看 Run 投影，投影没跑完时按「任务仍绑定该
 		// Run 且任务已终态」补解释，这里就是那条路径。
@@ -81,7 +81,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	f.addTask(t, "task-3")
 	f.addRun(t, "task-3", "run-old-open", WorkflowTriggeredByUser, map[string]string{})
 	f.markOwned(t, "task-3", "run-old-open", "decision-run-old-open")
-	f.addNodeRun(t, NodeRun{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Attempt: 1, Status: NodeRunWaitingUser})
+	f.addRunflowNode(t, RunflowNode{ID: "nr-gate", RunID: "run-old-open", NodeID: "gate-1", Attempt: 1, Status: RunflowNodeWaitingUser})
 	if _, err := f.store.db.ExecContext(ctx, `UPDATE workflow_runs SET updated_at = ? WHERE id = ?`,
 		now.Add(-2*time.Hour).Format(routerTimeLayout), "run-old-open"); err != nil {
 		t.Fatalf("backdate run-old-open: %v", err)
@@ -97,7 +97,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 		case ev.Kind == RouterEventRunSettled && ev.RunID == "run-old-terminal":
 			t.Fatalf("terminal run older than the window produced an event: %+v", ev)
 		case ev.Kind == RouterEventGateWaiting && ev.RunID == "run-old-open":
-			// 窗口外但仍有 open NodeRun：必须继续被扫描。
+			// 窗口外但仍有 open RunflowNode：必须继续被扫描。
 		default:
 			t.Fatalf("unexpected event: %+v", ev)
 		}

@@ -18,7 +18,7 @@ import (
 // updated_at)，主键 (task_id, worktree_id)。
 // worktree_id 默认 = branch（git 里同一分支不能被两棵 worktree 同时检出，
 // 分支天然是身份）；显式传 id 时与 branch 分开存。
-// node_run_id 归属 NodeRun：WP-05 的 NodeRun 尚不存在，留空即 legacy/stage 归属
+// node_run_id 归属 RunflowNode：WP-05 的 RunflowNode 尚不存在，留空即 legacy/stage 归属
 // （ensureTaskWorktree 的主 worktree）。WP-05 接入时只写这一列，不改表。
 //
 // 兼容：tasks 表的单 worktree 列保持为「主 worktree」，registry 只增不改既有
@@ -39,7 +39,7 @@ func normalizeWorktreeEntry(in WorktreeEntry) (WorktreeEntry, error) {
 	in.Branch = strings.TrimSpace(in.Branch)
 	in.Path = strings.TrimSpace(in.Path)
 	in.RootID = strings.TrimSpace(in.RootID)
-	in.NodeRunID = strings.TrimSpace(in.NodeRunID)
+	in.RunflowNodeID = strings.TrimSpace(in.RunflowNodeID)
 	in.State = strings.TrimSpace(in.State)
 	in.MergedCommit = strings.TrimSpace(in.MergedCommit)
 	in.ConflictOutput = strings.TrimSpace(in.ConflictOutput)
@@ -94,7 +94,7 @@ ON CONFLICT(task_id, worktree_id) DO UPDATE SET
 	conflict_files_json = excluded.conflict_files_json,
 	conflict_output = excluded.conflict_output,
 	updated_at = excluded.updated_at`,
-		in.TaskID, in.WorktreeID, in.Branch, in.Path, in.RootID, in.NodeRunID,
+		in.TaskID, in.WorktreeID, in.Branch, in.Path, in.RootID, in.RunflowNodeID,
 		in.State, in.MergedCommit, string(conflictJSON), in.ConflictOutput,
 		in.CreatedAt.UTC().Format(time.RFC3339Nano), nowStr)
 	if err != nil {
@@ -112,7 +112,7 @@ func scanWorktreeEntry(row interface {
 }) (WorktreeEntry, error) {
 	var e WorktreeEntry
 	var conflictJSON, created, updated string
-	err := row.Scan(&e.TaskID, &e.WorktreeID, &e.Branch, &e.Path, &e.RootID, &e.NodeRunID,
+	err := row.Scan(&e.TaskID, &e.WorktreeID, &e.Branch, &e.Path, &e.RootID, &e.RunflowNodeID,
 		&e.State, &e.MergedCommit, &conflictJSON, &e.ConflictOutput, &created, &updated)
 	if err != nil {
 		return WorktreeEntry{}, err
@@ -174,13 +174,13 @@ FROM task_worktrees WHERE task_id = ? AND state = ? ORDER BY created_at ASC, wor
 	return out, rows.Err()
 }
 
-// FindWorktreeEntryByNodeRun 按归属 NodeRun 找行（WP-05 接入点；现阶段返回
+// FindWorktreeEntryByRunflowNode 按归属 RunflowNode 找行（WP-05 接入点；现阶段返回
 // sql.ErrNoRows 时调用方落回 legacy 单 worktree 路径）。
-func (s *TaskStore) FindWorktreeEntryByNodeRun(ctx context.Context, taskID, nodeRunID string) (WorktreeEntry, error) {
+func (s *TaskStore) FindWorktreeEntryByRunflowNode(ctx context.Context, taskID, runflowNodeID string) (WorktreeEntry, error) {
 	return scanWorktreeEntry(s.db.QueryRowContext(ctx, `
 SELECT task_id, worktree_id, branch, path, root_id, node_run_id, state, merged_commit, conflict_files_json, conflict_output, created_at, updated_at
 FROM task_worktrees WHERE task_id = ? AND node_run_id = ? ORDER BY created_at ASC LIMIT 1`,
-		strings.TrimSpace(taskID), strings.TrimSpace(nodeRunID)))
+		strings.TrimSpace(taskID), strings.TrimSpace(runflowNodeID)))
 }
 
 // UpdateWorktreeEntryState 只改 state（+ 可选的 merged/conflict 字段），列级 UPDATE。

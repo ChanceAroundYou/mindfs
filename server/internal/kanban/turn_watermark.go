@@ -168,7 +168,7 @@ WHERE session_key = ? AND status IN (?, ?)`,
 	if _, err := store.db.ExecContext(ctx, `
 UPDATE workflow_node_runs SET last_output_at = ?
 WHERE session_key = ? AND status = ?`,
-		stamp, sessionKey, NodeRunRunning); err != nil {
+		stamp, sessionKey, RunflowNodeRunning); err != nil {
 		log.Printf("[kanban/watermark] node run flush session=%s: %v", sessionKey, err)
 	}
 }

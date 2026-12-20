@@ -441,24 +441,24 @@ func workflowReplyOutcome(ctx context.Context, store *TaskStore, run *Runflow) (
 // 它们的输出是路由与簿记（{"route":"pass"}），不是用户要的结果。
 // 绝不把 output 原样 JSON 出来当回复：那是节点之间的数据契约。
 func workflowReplySummary(ctx context.Context, store *TaskStore, run *Runflow) string {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return ""
 	}
 	kinds := workflowNodeKinds(run)
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status != NodeRunSuccess || kinds[runs[i].NodeID] != NodeKindAgent {
+		if runs[i].Status != RunflowNodeSuccess || kinds[runs[i].NodeID] != NodeKindAgent {
 			continue
 		}
-		if summary := nodeRunOutputSummary(runs[i]); summary != "" {
+		if summary := runflowNodeOutputSummary(runs[i]); summary != "" {
 			return summary
 		}
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status != NodeRunSuccess {
+		if runs[i].Status != RunflowNodeSuccess {
 			continue
 		}
-		if summary := nodeRunOutputSummary(runs[i]); summary != "" {
+		if summary := runflowNodeOutputSummary(runs[i]); summary != "" {
 			return summary
 		}
 	}
@@ -468,17 +468,17 @@ func workflowReplySummary(ctx context.Context, store *TaskStore, run *Runflow) s
 // workflowNodeKinds 在 service_activities_node_kinds.go（500 行硬线拆分）。
 
 // workflowReplyReason 取最近一条非成功节点留下的可读原因（纯原因，不加前缀
-// 或冒号）。NodeRun 本身不存 reason 列；能读的是节点输出里的 reason/prompt/summary。
+// 或冒号）。RunflowNode 本身不存 reason 列；能读的是节点输出里的 reason/prompt/summary。
 func workflowReplyReason(ctx context.Context, store *TaskStore, run *Runflow) string {
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return ""
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].Status == NodeRunSuccess || runs[i].Status == NodeRunQueued {
+		if runs[i].Status == RunflowNodeSuccess || runs[i].Status == RunflowNodeQueued {
 			continue
 		}
-		if reason := nodeRunText(runs[i], "reason", "error", "prompt", "summary"); reason != "" {
+		if reason := runflowNodeText(runs[i], "reason", "error", "prompt", "summary"); reason != "" {
 			return reason
 		}
 	}

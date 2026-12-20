@@ -16,11 +16,11 @@ func workflowSessionPolicyFor(node WorkflowNode, binding SessionBinding) string 
 	return WorkflowNodeSessionPolicy(node)
 }
 
-func effectiveWorkflowSessionPolicy(node WorkflowNode, binding SessionBinding, nodeRun NodeRun) string {
-	if detachedNodeSession(nodeRun) {
+func effectiveWorkflowSessionPolicy(node WorkflowNode, binding SessionBinding, runflowNode RunflowNode) string {
+	if detachedNodeSession(runflowNode) {
 		return SessionReuseAlwaysNew
 	}
-	switch sessionModeForNodeRun(nodeRun) {
+	switch sessionModeForRunflowNode(runflowNode) {
 	case RouterSessionModeNew:
 		return SessionReuseAlwaysNew
 	case RouterSessionModeContinue:
@@ -29,17 +29,17 @@ func effectiveWorkflowSessionPolicy(node WorkflowNode, binding SessionBinding, n
 	return workflowSessionPolicyFor(node, binding)
 }
 
-func effectiveWorkflowBoundSessionKey(binding SessionBinding, nodeRun NodeRun) string {
-	if key := strings.TrimSpace(nodeRun.SessionKey); key != "" {
+func effectiveWorkflowBoundSessionKey(binding SessionBinding, runflowNode RunflowNode) string {
+	if key := strings.TrimSpace(runflowNode.SessionKey); key != "" {
 		return key
 	}
-	if detachedNodeSession(nodeRun) {
+	if detachedNodeSession(runflowNode) {
 		return ""
 	}
 	return binding.SessionID
 }
 
-func sessionModeForNodeRun(node NodeRun) string {
+func sessionModeForRunflowNode(node RunflowNode) string {
 	if node.Input == nil {
 		return ""
 	}
@@ -49,6 +49,6 @@ func sessionModeForNodeRun(node NodeRun) string {
 
 // Initial bindings are only consulted before the first attachment. A new
 // session selected by the runner becomes authoritative once persisted.
-func detachedNodeSession(n NodeRun) bool {
-	return strings.TrimSpace(n.SessionKey) == "" && (n.BindingVersion > 0 || sessionModeForNodeRun(n) == RouterSessionModeNew)
+func detachedNodeSession(n RunflowNode) bool {
+	return strings.TrimSpace(n.SessionKey) == "" && (n.BindingVersion > 0 || sessionModeForRunflowNode(n) == RouterSessionModeNew)
 }

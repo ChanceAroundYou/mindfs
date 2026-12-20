@@ -92,7 +92,7 @@ func TestParallelBranchesOffKeepsSerialDispatch(t *testing.T) {
 		t.Fatalf("calls=%d maxActive=%d, want 2 serial calls", calls, maxActive)
 	}
 	assertNodeStates(t, store, run, map[string]string{
-		"start": NodeRunSuccess, "a": NodeRunSuccess, "b": NodeRunSuccess, "join": NodeRunSuccess,
+		"start": RunflowNodeSuccess, "a": RunflowNodeSuccess, "b": RunflowNodeSuccess, "join": RunflowNodeSuccess,
 	})
 }
 
@@ -113,11 +113,11 @@ func TestParallelBranchesRunsReadOnlyNodesConcurrently(t *testing.T) {
 		t.Fatalf("calls=%d maxActive=%d, want both read-only branches in flight", calls, maxActive)
 	}
 	assertNodeStates(t, store, run, map[string]string{
-		"start": NodeRunSuccess, "a": NodeRunSuccess, "b": NodeRunSuccess, "join": NodeRunSuccess,
+		"start": RunflowNodeSuccess, "a": RunflowNodeSuccess, "b": RunflowNodeSuccess, "join": RunflowNodeSuccess,
 	})
-	nruns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	nruns, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
 	for _, id := range []string{"a", "b"} {
 		seen := 0
@@ -161,16 +161,16 @@ func TestParallelBranchesRespectNodeHold(t *testing.T) {
 	svc.SetParallelBranches(true)
 	runner := &overlapWorkflowRunner{hold: 10 * time.Millisecond}
 	svc.SetWorkflowNodeRunner(runner)
-	held := NodeRun{
-		ID:        workflowNodeRunID(run.ID, "b", "", 0, 1),
+	held := RunflowNode{
+		ID:        runflowNodeID(run.ID, "b", "", 0, 1),
 		RunID:     run.ID,
 		NodeID:    "b",
 		Attempt:   1,
-		Status:    NodeRunQueued,
+		Status:    RunflowNodeQueued,
 		NotBefore: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}
-	if err := store.UpsertWorkflowNodeRun(ctx, held); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+	if err := store.UpsertRunflowNode(ctx, held); err != nil {
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
@@ -184,10 +184,10 @@ func TestParallelBranchesRespectNodeHold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunflowForTask: %v", err)
 	}
-	if got := reloaded.NodeStates["a"]; got != NodeRunSuccess {
+	if got := reloaded.NodeStates["a"]; got != RunflowNodeSuccess {
 		t.Fatalf("node a state = %q, want success", got)
 	}
-	if got := reloaded.NodeStates["b"]; got == NodeRunSuccess {
+	if got := reloaded.NodeStates["b"]; got == RunflowNodeSuccess {
 		t.Fatalf("held node b must not run before its hold expires, state = %q", got)
 	}
 }
@@ -229,7 +229,7 @@ func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains(t *testing.T) {
 			t.Fatalf("branches did not start: %d/2", i)
 		}
 	}
-	waitForNodeStatus(t, store, run.ID, "a", NodeRunFail)
+	waitForNodeStatus(t, store, run.ID, "a", RunflowNodeFail)
 	// 给失败分支的收尾留出窗口：b 仍在阻塞，回复行不能先变成 failed。
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
@@ -266,7 +266,7 @@ func waitForNodeStatus(t *testing.T, store *TaskStore, runID, nodeID string, wan
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		runs, err := store.ListWorkflowNodeRuns(context.Background(), runID)
+		runs, err := store.ListRunflowNodes(context.Background(), runID)
 		if err == nil {
 			for _, nr := range runs {
 				if nr.NodeID == nodeID && nr.Status == want {

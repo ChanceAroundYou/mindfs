@@ -330,7 +330,7 @@ func TestPatchRunflowForRouterWakesDriverForAddedNode(t *testing.T) {
 	if !ran {
 		t.Fatalf("added node more was never scheduled; execs=%+v", runner.execs)
 	}
-	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runs, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("node runs: %v", err)
 	}

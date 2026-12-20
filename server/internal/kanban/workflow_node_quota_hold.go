@@ -61,8 +61,8 @@ func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap
 
 // quotaHoldNoticeID 让「同一次挂起」的提示行幂等：节点行 ID 在一次 Run 里唯一
 // （run_id,node_id,loop_path,iteration,attempt 唯一），重放会命中同一行。
-func quotaHoldNoticeID(nodeRunID string) string {
-	return "quota-hold:" + strings.TrimSpace(nodeRunID)
+func quotaHoldNoticeID(runflowNodeID string) string {
+	return "quota-hold:" + strings.TrimSpace(runflowNodeID)
 }
 
 // quotaHoldNoticeBody 是给用户看的那一行。时间统一写 UTC：挂起的判定、释放与

@@ -20,7 +20,7 @@ func (s *AppContext) SteerWorkflowComment(ctx context.Context, in kanban.Workflo
 	}
 	agentName := ""
 	if store, err := s.Kanban.TaskStoreForRoot(in.RootID); err == nil {
-		if nr, err := store.WorkflowNodeRunByID(ctx, in.NodeRunID); err == nil {
+		if nr, err := store.RunflowNodeByID(ctx, in.RunflowNodeID); err == nil {
 			agentName = nr.Agent
 		}
 	}

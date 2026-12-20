@@ -91,30 +91,30 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, ok, err := store.ClaimWorkflowNodeRun(ctx, kanban.NodeRun{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Attempt: 1, Status: kanban.NodeRunQueued, SessionKey: key})
+	node, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-fix", NodeID: "fix", RunID: run.ID, Attempt: 1, Status: kanban.RunflowNodeQueued, SessionKey: key})
 	if err != nil || !ok {
 		t.Fatalf("claim: %v %v", ok, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, node, time.Now()); err != nil {
+	if err := store.BeginRunflowNode(ctx, node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	first := app.SetSessionPendingReply(rootID, key, "fix", "first")
 	app.endSessionTurn(rootID, key, "", first, &node)
-	if err := store.FinishWorkflowNodeRun(ctx, node, kanban.NodeRunSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, node, kanban.RunflowNodeSuccess, nil, time.Now(), kanban.WorkflowEventNodeSucceeded, nil); err != nil {
 		t.Fatal(err)
 	}
-	done, err := store.WorkflowNodeRunByID(ctx, node.ID)
+	done, err := store.RunflowNodeByID(ctx, node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, ok, err := store.CreateRetryWorkflowNodeRunWithSession(ctx, run, done, key)
+	next, ok, err := store.CreateRetryRunflowNodeWithSession(ctx, run, done, key)
 	if err != nil || !ok || next.ID != node.ID || next.ExecutionGen != 1 || next.SessionKey != key {
 		t.Fatalf("reopen: %v %v", ok, err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, next, time.Now()); err != nil {
+	if err := store.BeginRunflowNode(ctx, next, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, kanban.NodeRun{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Attempt: 1, Status: kanban.NodeRunQueued, SessionKey: key}); err != nil || !ok {
+	if _, ok, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{ID: "nr-verify", NodeID: "verify", RunID: run.ID, Attempt: 1, Status: kanban.RunflowNodeQueued, SessionKey: key}); err != nil || !ok {
 		t.Fatalf("sibling: %v %v", ok, err)
 	}
 	second := app.SetSessionPendingReply(rootID, key, "fix", "second")

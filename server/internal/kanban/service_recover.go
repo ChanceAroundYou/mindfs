@@ -13,10 +13,10 @@ type RecoveryPlan struct {
 	ResumeSession string
 	// UnknownIDs 是无法判定执行状态、需要用户处理的请求 id 列表。
 	UnknownIDs []string
-	// ResumeNodeRunIDs 是启动对账后已安全重新排队、等待 driver 继续执行的
-	// Workflow NodeRun id（D8/D9）。这些行有证据表明外部副作用尚未发生
+	// ResumeRunflowNodeIDs 是启动对账后已安全重新排队、等待 driver 继续执行的
+	// Workflow RunflowNode id（D8/D9）。这些行有证据表明外部副作用尚未发生
 	// （未发送 / 未绑定会话），或会话探针确认可续接。
-	ResumeNodeRunIDs []string
+	ResumeRunflowNodeIDs []string
 	// NeedsUser 为 true 时任务进 needs-user，不得自动重发 prompt、
 	// 不得自动建 attempt。
 	NeedsUser bool
@@ -32,7 +32,7 @@ type SessionStateProbe interface {
 
 // RecoverOnStartup 读取持久的 run/node/request 状态，再查 adapter
 // session/turn 状态。可确定时续跑原 session；否则标 unknown/needs-user，
-// 保留原 Comment/ContinueRequest/NodeRun/transcript 证据，不重发 prompt、
+// 保留原 Comment/ContinueRequest/RunflowNode/transcript 证据，不重发 prompt、
 // 不自动建 attempt。
 func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	if err := EnsureOutboxTables(ctx, store.db); err != nil {
@@ -45,12 +45,12 @@ func RecoverOnStartup(ctx context.Context, store *TaskStore, probe SessionStateP
 	}
 	defer rows.Close()
 	type pending struct {
-		RequestID, taskID, nodeRunID, sessionKey, status string
+		RequestID, taskID, runflowNodeID, sessionKey, status string
 	}
 	var pendings []pending
 	for rows.Next() {
 		var p pending
-		if err := rows.Scan(&p.RequestID, &p.taskID, &p.nodeRunID, &p.sessionKey, &p.status); err != nil {
+		if err := rows.Scan(&p.RequestID, &p.taskID, &p.runflowNodeID, &p.sessionKey, &p.status); err != nil {
 			return RecoveryPlan{}, err
 		}
 		pendings = append(pendings, p)
@@ -97,9 +97,9 @@ func markUnknown(ctx context.Context, store *TaskStore, requestID string) error 
 	return err
 }
 
-// GetNodeRun 取 NodeRun 记录（供恢复/新 attempt 链路检查）。
+// GetRunflowNode 取 RunflowNode 记录（供恢复/新 attempt 链路检查）。
 // 身份解析 canonical 优先（workflow_node_runs），WP-03 的 node_runs 影子行兜底。
-func GetNodeRun(ctx context.Context, store *TaskStore, nodeRunID string) (NodeRunRecord, error) {
-	rec, _, err := ResolveNodeRun(ctx, store, nodeRunID)
+func GetRunflowNode(ctx context.Context, store *TaskStore, runflowNodeID string) (RunflowNodeRecord, error) {
+	rec, _, err := ResolveRunflowNode(ctx, store, runflowNodeID)
 	return rec, err
 }

@@ -7,7 +7,7 @@ import (
 )
 
 // WP0: ask_user 事件必须落成任务对话里的 question 卡，并且同一 tool call
-// 只能有一张。工作流节点会话还要绑定当前活动的 NodeRun，便于运行视图对账。
+// 只能有一张。工作流节点会话还要绑定当前活动的 RunflowNode，便于运行视图对账。
 func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -16,11 +16,11 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 	if err := f.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
+	if err := f.tasks.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "nr-q", RunID: "run-q", NodeID: "agent-1", Attempt: 1,
-		Status: NodeRunRunning, SessionKey: "sess-q",
+		Status: RunflowNodeRunning, SessionKey: "sess-q",
 	}); err != nil {
-		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
+		t.Fatalf("UpsertRunflowNode: %v", err)
 	}
 
 	payload := `{"questions":[{"question":"继续吗？","options":[{"label":"继续"},{"label":"停止"}]}],"agent":"claude"}`
@@ -50,8 +50,8 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 	if act.RootID == "" || act.RootID != f.root.ID {
 		t.Fatalf("activity root id = %q, want %q", act.RootID, f.root.ID)
 	}
-	if act.RunID != "run-q" || act.NodeRunID != "nr-q" {
-		t.Fatalf("activity run binding = %q/%q, want run-q/nr-q", act.RunID, act.NodeRunID)
+	if act.RunID != "run-q" || act.RunflowNodeID != "nr-q" {
+		t.Fatalf("activity run binding = %q/%q, want run-q/nr-q", act.RunID, act.RunflowNodeID)
 	}
 	if act.PayloadJSON != payload || act.Body != input.Body {
 		t.Fatalf("activity payload/body = %q/%q", act.PayloadJSON, act.Body)
@@ -89,7 +89,7 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 		t.Fatalf("broadcast created = %v, want [%s]", created, act.ID)
 	}
 
-	// 直连会话没有活动 NodeRun：卡片照建，但不绑 run/node。
+	// 直连会话没有活动 RunflowNode：卡片照建，但不绑 run/node。
 	chat, _, err := f.service.RecordTaskQuestion(ctx, TaskQuestionInput{
 		TaskID: "task-1", SessionKey: "sess-chat", ToolUseID: "tool-chat",
 		Body: "需要确认", PayloadJSON: `{"questions":[]}`,
@@ -97,8 +97,8 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordTaskQuestion direct: %v", err)
 	}
-	if chat.RunID != "" || chat.NodeRunID != "" {
-		t.Fatalf("direct question binding = %q/%q, want empty", chat.RunID, chat.NodeRunID)
+	if chat.RunID != "" || chat.RunflowNodeID != "" {
+		t.Fatalf("direct question binding = %q/%q, want empty", chat.RunID, chat.RunflowNodeID)
 	}
 }
 

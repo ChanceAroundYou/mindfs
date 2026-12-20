@@ -114,17 +114,17 @@ type NodeProgressView struct {
 
 // SupervisionNodeState 是单个节点在观测时刻的水位。
 type SupervisionNodeState struct {
-	NodeID      string                 `json:"node_id"`
-	NodeRunID   string                 `json:"node_run_id"`
-	NodeKind    string                 `json:"node_kind,omitempty"`
-	Status      string                 `json:"status"`
-	Attempt     int                    `json:"attempt"`
-	IdleSeconds int                    `json:"idle_seconds,omitempty"`
-	RetriesUsed int                    `json:"retries_used,omitempty"`
-	StartedAt   string                 `json:"started_at,omitempty"`
-	Replying    bool                   `json:"replying,omitempty"`
-	FailureKind SupervisionFailureKind `json:"failure_kind,omitempty"`
-	Summary     string                 `json:"summary,omitempty"`
+	NodeID        string                 `json:"node_id"`
+	RunflowNodeID string                 `json:"node_run_id"`
+	NodeKind      string                 `json:"node_kind,omitempty"`
+	Status        string                 `json:"status"`
+	Attempt       int                    `json:"attempt"`
+	IdleSeconds   int                    `json:"idle_seconds,omitempty"`
+	RetriesUsed   int                    `json:"retries_used,omitempty"`
+	StartedAt     string                 `json:"started_at,omitempty"`
+	Replying      bool                   `json:"replying,omitempty"`
+	FailureKind   SupervisionFailureKind `json:"failure_kind,omitempty"`
+	Summary       string                 `json:"summary,omitempty"`
 	// Progress 只在观测时成功读到该节点会话转录后非空（见 attachNodeProgress）。
 	Progress *NodeProgressView `json:"progress,omitempty"`
 }
@@ -179,7 +179,7 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 	// 服务未显式注入配置时 routerConfig 是零值，这里就地归一化，避免把「未配置」
 	// 读成一个空模式（空模式也要按 off 处理）。
 	cfg := s.RouterConfig().Supervision.Normalized()
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
 		return nil
 	}
@@ -193,8 +193,8 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 		RunActionBudget:   cfg.MaxActionsPerRun,
 	}
 	// 同一节点可能有多次 attempt：水位只认最新一条，重试次数 = 最新 attempt - 1。
-	latest := map[string]NodeRun{}
-	for _, nr := range nodeRuns {
+	latest := map[string]RunflowNode{}
+	for _, nr := range runflowNodes {
 		prev, ok := latest[nr.NodeID]
 		if !ok || nr.Attempt > prev.Attempt {
 			latest[nr.NodeID] = nr
@@ -206,7 +206,7 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			lastProgress = at
 		}
 	}
-	for _, nr := range nodeRuns {
+	for _, nr := range runflowNodes {
 		if !nr.FinishedAt.IsZero() {
 			noteProgress(nr.FinishedAt)
 		} else if !nr.StartedAt.IsZero() {
@@ -219,10 +219,10 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			continue
 		}
 		row, exists := latest[node.ID]
-		if exists && row.LoopPath == "" && (row.Status == NodeRunSkipped || row.Status == NodeRunPending) {
+		if exists && row.LoopPath == "" && (row.Status == RunflowNodeSkipped || row.Status == RunflowNodePending) {
 			obs.resumeTargets[node.ID] = row.ID
 		}
-		if !exists && (run.NodeStates[node.ID] == "" || run.NodeStates[node.ID] == NodeRunPending) {
+		if !exists && (run.NodeStates[node.ID] == "" || run.NodeStates[node.ID] == RunflowNodePending) {
 			obs.resumeTargets[node.ID] = ""
 		}
 	}
@@ -230,30 +230,30 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 	for _, nr := range latest {
 		node, _ := workflowNodeByID(run.Graph, nr.NodeID)
 		state := SupervisionNodeState{
-			NodeID:    nr.NodeID,
-			NodeRunID: nr.ID,
-			NodeKind:  node.Kind,
-			Status:    nr.Status,
-			Attempt:   nr.Attempt,
+			NodeID:        nr.NodeID,
+			RunflowNodeID: nr.ID,
+			NodeKind:      node.Kind,
+			Status:        nr.Status,
+			Attempt:       nr.Attempt,
 		}
-		if used := supervisionRetriesUsed(nodeRuns, nr.NodeID); used > 0 {
+		if used := supervisionRetriesUsed(runflowNodes, nr.NodeID); used > 0 {
 			state.RetriesUsed = used
 		}
 		switch nr.Status {
-		case NodeRunQueued, NodeRunRunning, NodeRunWaitingUser:
+		case RunflowNodeQueued, RunflowNodeRunning, RunflowNodeWaitingUser:
 			if !nr.StartedAt.IsZero() {
 				state.StartedAt = nr.StartedAt.UTC().Format(routerTimeLayout)
 				if idle := int(now.Sub(nr.StartedAt).Seconds()); idle > 0 {
 					state.IdleSeconds = idle
 				}
 			}
-			if nr.Status == NodeRunRunning {
+			if nr.Status == RunflowNodeRunning {
 				state.Replying = s.sessionRunning(nr.SessionKey)
 			}
 			if len(obs.OpenNodes) < supervisionNodeLimit {
 				obs.OpenNodes = append(obs.OpenNodes, state)
 			}
-		case NodeRunUnknown:
+		case RunflowNodeUnknown:
 			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
 			if state.RetriesUsed > usedMax {
 				usedMax = state.RetriesUsed
@@ -261,8 +261,8 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 			if len(obs.UnknownNodes) < supervisionNodeLimit {
 				obs.UnknownNodes = append(obs.UnknownNodes, state)
 			}
-		case NodeRunSuccess, NodeRunSkipped:
-			if nr.Status == NodeRunSuccess && node.Kind == NodeKindAgent && nr.LoopPath == "" {
+		case RunflowNodeSuccess, RunflowNodeSkipped:
+			if nr.Status == RunflowNodeSuccess && node.Kind == NodeKindAgent && nr.LoopPath == "" {
 				obs.CompletedNodes = append(obs.CompletedNodes, state)
 			}
 			if unverified, _ := nr.Output["unverified"].(bool); unverified {
@@ -271,12 +271,12 @@ func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, 
 					obs.UnverifiedNodes = append(obs.UnverifiedNodes, state)
 				}
 			}
-		case NodeRunFail, NodeRunCancelled:
+		case RunflowNodeFail, RunflowNodeCancelled:
 			state.FailureKind, state.Summary = classifySupervisionFailure(nr)
 			if state.RetriesUsed > usedMax {
 				usedMax = state.RetriesUsed
 			}
-			if nr.Status == NodeRunCancelled {
+			if nr.Status == RunflowNodeCancelled {
 				if len(obs.CancelledNodes) < supervisionNodeLimit {
 					obs.CancelledNodes = append(obs.CancelledNodes, state)
 				}
@@ -363,15 +363,15 @@ func supervisionSideEffectActionCount(actions []RouterAction) int {
 
 // classifySupervisionFailure 给失败节点分级并附一段可读摘要。顺序：结构化证据
 // （worktree_error、unknown 状态）优先，其次按错误文本，最后保守落到不可重试。
-func classifySupervisionFailure(nr NodeRun) (SupervisionFailureKind, string) {
+func classifySupervisionFailure(nr RunflowNode) (SupervisionFailureKind, string) {
 	summary := supervisionFailureSummary(nr)
 	if worktreeErr, _ := nr.Output["worktree_error"].(string); strings.TrimSpace(worktreeErr) != "" {
 		return SupervisionFailureUncertain, "workspace merge state is unknown: " + summary
 	}
-	if nr.Status == NodeRunUnknown {
+	if nr.Status == RunflowNodeUnknown {
 		return SupervisionFailureUncertain, summary
 	}
-	if nr.Status == NodeRunCancelled {
+	if nr.Status == RunflowNodeCancelled {
 		return SupervisionFailureNonRetryable, summary
 	}
 	return supervisionFailureKindForText(summary), summary
@@ -407,7 +407,7 @@ func supervisionFailureKindForText(summary string) SupervisionFailureKind {
 }
 
 // supervisionFailureSummary 从节点输出里取一段短摘要；优先 error，其次 message。
-func supervisionFailureSummary(nr NodeRun) string {
+func supervisionFailureSummary(nr RunflowNode) string {
 	for _, key := range []string{"error", "message", "reason", "worktree_error"} {
 		value, _ := nr.Output[key].(string)
 		value = strings.TrimSpace(value)

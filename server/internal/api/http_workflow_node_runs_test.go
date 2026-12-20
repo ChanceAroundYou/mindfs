@@ -16,7 +16,7 @@ import (
 // 一个任务跑过多轮时，运行视图必须能看到每一轮（任务 #87 第 1 条）。
 // 引擎只绑定最新一条非终态 Run，所以端点不能只回那一条：它要按 Run 分组返回
 // 全部轮次（旧的在前），平铺的 node_runs 形状继续保留。
-func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
+func TestRunflowNodesListReturnsEveryRound(t *testing.T) {
 	ctx := context.Background()
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
@@ -54,9 +54,9 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if err := store.CreateRunflowAndSetEngine(ctx, round2); err != nil {
 		t.Fatalf("create round2 run: %v", err)
 	}
-	if _, claimed, err := store.ClaimWorkflowNodeRun(ctx, kanban.NodeRun{
+	if _, claimed, err := store.ClaimRunflowNode(ctx, kanban.RunflowNode{
 		ID: "nr-round-2", RunID: round2.ID, NodeID: "a", Attempt: 1,
-		Status: kanban.NodeRunQueued, SessionKey: "session-round-2",
+		Status: kanban.RunflowNodeQueued, SessionKey: "session-round-2",
 	}); err != nil || !claimed {
 		t.Fatalf("claim round2 node run: err=%v claimed=%v", err, claimed)
 	}
@@ -67,14 +67,14 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 		t.Fatalf("node runs status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		NodeRuns []kanban.NodeRun `json:"node_runs"`
-		Runs     []struct {
-			ID             string           `json:"id"`
-			Status         string           `json:"status"`
-			NodeRuns       []kanban.NodeRun `json:"node_runs"`
-			WorkflowID     string           `json:"workflow_id"`
-			WorkflowName   string           `json:"workflow_name"`
-			WorkflowSource string           `json:"workflow_source"`
+		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
+		Runs         []struct {
+			ID             string               `json:"id"`
+			Status         string               `json:"status"`
+			RunflowNodes   []kanban.RunflowNode `json:"node_runs"`
+			WorkflowID     string               `json:"workflow_id"`
+			WorkflowName   string               `json:"workflow_name"`
+			WorkflowSource string               `json:"workflow_source"`
 		} `json:"runs"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -97,21 +97,21 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if out.Runs[1].WorkflowID != "" || out.Runs[1].WorkflowName != "" || out.Runs[1].WorkflowSource != "" {
 		t.Fatalf("legacy run meta = %+v, want empty", out.Runs[1])
 	}
-	if len(out.Runs[1].NodeRuns) != 1 || out.Runs[1].NodeRuns[0].SessionKey != "session-round-2" {
-		t.Fatalf("round2 node runs = %+v", out.Runs[1].NodeRuns)
+	if len(out.Runs[1].RunflowNodes) != 1 || out.Runs[1].RunflowNodes[0].SessionKey != "session-round-2" {
+		t.Fatalf("round2 node runs = %+v", out.Runs[1].RunflowNodes)
 	}
-	n, err := store.WorkflowNodeRunByID(ctx, "nr-round-2")
+	n, err := store.RunflowNodeByID(ctx, "nr-round-2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.BeginWorkflowNodeRun(ctx, n, time.Now()); err != nil {
+	if err := store.BeginRunflowNode(ctx, n, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishWorkflowNodeRun(ctx, n, kanban.NodeRunFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
+	if err := store.FinishRunflowNode(ctx, n, kanban.RunflowNodeFail, nil, time.Now(), kanban.WorkflowEventNodeFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"another", "session-round-2"} {
-		n, err = store.WorkflowNodeRunByID(ctx, n.ID)
+		n, err = store.RunflowNodeByID(ctx, n.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,12 +126,12 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"session_history":["another"]`) {
 		t.Fatal("missing session history or current key duplicated")
 	}
-	if len(out.NodeRuns) != 2 {
-		t.Fatalf("flat node_runs = %d, want 2 (shape kept)", len(out.NodeRuns))
+	if len(out.RunflowNodes) != 2 {
+		t.Fatalf("flat node_runs = %d, want 2 (shape kept)", len(out.RunflowNodes))
 	}
 }
 
-func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
+func TestRunflowNodeRetryEndpointReusesNode(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	doReq(t, h, http.MethodPost, "/api/workflows", `{"workflow_id":"wf2","author":"agent","graph":`+wfGraphJSON+`}`)
 	doReq(t, h, http.MethodPost, "/api/workflows/wf2/publish", `{"confirmed_revision":"r1","published_by":"user"}`)
@@ -151,12 +151,12 @@ func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	var before struct {
-		NodeRuns []kanban.NodeRun `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &before); err != nil || len(before.NodeRuns) != 1 || before.NodeRuns[0].Status != kanban.NodeRunFail {
+	if err := json.Unmarshal(rec.Body.Bytes(), &before); err != nil || len(before.RunflowNodes) != 1 || before.RunflowNodes[0].Status != kanban.RunflowNodeFail {
 		t.Fatalf("pre-retry nodes=%s err=%v", rec.Body.String(), err)
 	}
-	original := before.NodeRuns[0]
+	original := before.RunflowNodes[0]
 
 	retryPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes/" + url.PathEscape(original.ID) + "/retry"
 	rec = doReq(t, h, http.MethodPost, retryPath, `{"root_id":"`+rootID+`","reason":"user_retry"}`)
@@ -164,9 +164,9 @@ func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 		t.Fatalf("retry status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var retried struct {
-		NodeRun kanban.NodeRun `json:"node_run"`
+		RunflowNode kanban.RunflowNode `json:"node_run"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.NodeRun.ID != original.ID || retried.NodeRun.Attempt != original.Attempt {
+	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.RunflowNode.ID != original.ID || retried.RunflowNode.Attempt != original.Attempt {
 		t.Fatalf("retried=%s err=%v", rec.Body.String(), err)
 	}
 	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
@@ -174,13 +174,13 @@ func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 	}
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")
 	var after struct {
-		NodeRuns []kanban.NodeRun `json:"node_runs"`
+		RunflowNodes []kanban.RunflowNode `json:"node_runs"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
 		t.Fatalf("decode nodes: %v", err)
 	}
-	if len(after.NodeRuns) != 1 || after.NodeRuns[0].ID != original.ID || after.NodeRuns[0].Status != kanban.NodeRunSuccess || after.NodeRuns[0].SessionKey != original.SessionKey {
-		t.Fatalf("retry changed identity or failed: %+v", after.NodeRuns)
+	if len(after.RunflowNodes) != 1 || after.RunflowNodes[0].ID != original.ID || after.RunflowNodes[0].Status != kanban.RunflowNodeSuccess || after.RunflowNodes[0].SessionKey != original.SessionKey {
+		t.Fatalf("retry changed identity or failed: %+v", after.RunflowNodes)
 	}
 	// Success requires an explicit reopen.
 	rec = doReq(t, h, http.MethodPost, "/api/tasks/"+detail.Task.ID+"/workflow-run/nodes/"+url.PathEscape(original.ID)+"/retry", `{"root_id":"`+rootID+`"}`)

@@ -14,8 +14,8 @@ import (
 
 func exhaustedSupervisionBrief(taskStatus string) *SituationBrief {
 	failed := SupervisionNodeState{
-		NodeID: "agent-1", NodeRunID: "nr-3", NodeKind: NodeKindAgent,
-		Status: NodeRunFail, Attempt: 3, RetriesUsed: 9, FailureKind: SupervisionFailureRetryable,
+		NodeID: "agent-1", RunflowNodeID: "nr-3", NodeKind: NodeKindAgent,
+		Status: RunflowNodeFail, Attempt: 3, RetriesUsed: 9, FailureKind: SupervisionFailureRetryable,
 	}
 	return &SituationBrief{
 		Task: RouterBriefTask{ID: "task-1", Status: taskStatus},
@@ -52,7 +52,7 @@ func TestSupervisionActionCeilingsNoLongerBlockWriteActions(t *testing.T) {
 	brief := exhaustedSupervisionBrief(StatusFail)
 	actions := []RouterAction{
 		{Kind: RouterActionNotifyUser, Body: "agent-1 连续失败", Seq: 0},
-		{Kind: RouterActionRetryNode, NodeID: "agent-1", NodeRunID: "nr-3", Reason: "agent-1", Seq: 1},
+		{Kind: RouterActionRetryNode, NodeID: "agent-1", RunflowNodeID: "nr-3", Reason: "agent-1", Seq: 1},
 	}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
 		t.Fatalf("exhausted action budgets still block write actions: %v", err)
@@ -63,7 +63,7 @@ func TestSupervisionActionCeilingsNoLongerBlockWriteActions(t *testing.T) {
 // 只要目标是本 Run 的失败节点，retry_node 就合法。
 func TestSupervisionRetryPerNodeBudgetNoLongerBlocks(t *testing.T) {
 	brief := exhaustedSupervisionBrief(StatusFail)
-	actions := []RouterAction{{Kind: RouterActionRetryNode, NodeID: "agent-1", NodeRunID: "nr-3", Reason: "agent-1", Seq: 0}}
+	actions := []RouterAction{{Kind: RouterActionRetryNode, NodeID: "agent-1", RunflowNodeID: "nr-3", Reason: "agent-1", Seq: 0}}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
 		t.Fatalf("retry beyond per-node budget still blocked: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestSupervisionCancelActionsNoLongerExclusive(t *testing.T) {
 	brief := exhaustedSupervisionBrief(StatusFail)
 	actions := []RouterAction{
 		{Kind: RouterActionResumeRun, Seq: 0},
-		{Kind: RouterActionCancelNode, NodeRunID: "nr-3", Reason: "停这条 lane", Seq: 1},
+		{Kind: RouterActionCancelNode, RunflowNodeID: "nr-3", Reason: "停这条 lane", Seq: 1},
 	}
 	if err := validateSupervisionActions(brief, actions, RouterConfig{}); err != nil {
 		t.Fatalf("cancel exclusivity still enforced: %v", err)

@@ -15,7 +15,7 @@ import (
 
 func runflowEditReattemptable(status string) bool {
 	switch status {
-	case NodeRunFail, NodeRunCancelled, NodeRunUnknown, NodeRunWaitingUser, NodeRunSkipped:
+	case RunflowNodeFail, RunflowNodeCancelled, RunflowNodeUnknown, RunflowNodeWaitingUser, RunflowNodeSkipped:
 		return true
 	default:
 		return false
@@ -23,11 +23,11 @@ func runflowEditReattemptable(status string) bool {
 }
 
 func runflowNodeActive(status string) bool {
-	return status == NodeRunRunning || status == NodeRunQueued
+	return status == RunflowNodeRunning || status == RunflowNodeQueued
 }
 
-func latestTopLevelStatuses(rows []NodeRun) map[string]NodeRun {
-	out := map[string]NodeRun{}
+func latestTopLevelStatuses(rows []RunflowNode) map[string]RunflowNode {
+	out := map[string]RunflowNode{}
 	for _, row := range rows {
 		if row.LoopPath != "" || row.Iteration != 0 {
 			continue
@@ -92,7 +92,7 @@ func configOnlyChangeFields(old, next WorkflowNode) bool {
 
 // runflowPatchFrozen 在 patch 路径放宽可编辑节点，但仍把运行中节点的结构性
 // 改动留给 validateRunflowPatchEditability 拒绝。
-func runflowPatchFrozen(base WorkflowDefinition, rows []NodeRun, frozen map[string]bool) map[string]bool {
+func runflowPatchFrozen(base WorkflowDefinition, rows []RunflowNode, frozen map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(frozen))
 	for k, v := range frozen {
 		out[k] = v
@@ -122,7 +122,7 @@ func runflowPatchFrozen(base WorkflowDefinition, rows []NodeRun, frozen map[stri
 // validateRunflowPatchEditability enforces the narrower rules for running nodes:
 // only agent/model config changes are allowed; structural edits/edges require
 // stopping the node first.
-func validateRunflowPatchEditability(base WorkflowDefinition, patch WorkflowPatch, rows []NodeRun) *WorkflowPatchError {
+func validateRunflowPatchEditability(base WorkflowDefinition, patch WorkflowPatch, rows []RunflowNode) *WorkflowPatchError {
 	latest := latestTopLevelStatuses(rows)
 	nodes := map[string]WorkflowNode{}
 	for _, n := range base.Nodes {
@@ -223,7 +223,7 @@ func workflowDescendants(roots []string, graphs ...WorkflowDefinition) map[strin
 //   - edited/removed condition nodes get their SelectedRoutes entry cleared and
 //     their unselected/skipped descendants reset to pending for recomputation;
 //   - edited skipped nodes reset to pending so they can be selected again.
-func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition, rows []NodeRun) []string {
+func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition, rows []RunflowNode) []string {
 	if run == nil {
 		return nil
 	}
@@ -274,14 +274,14 @@ func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition,
 	if len(roots) > 0 {
 		desc := workflowDescendants(roots, oldGraph, newGraph)
 		for _, id := range roots {
-			run.NodeStates[id] = NodeRunPending
+			run.NodeStates[id] = RunflowNodePending
 			delete(run.NodeOutputs, id)
 			delete(run.SelectedRoutes, id)
 		}
 		for id := range desc {
 			state := run.NodeStates[id]
-			if state == "" || state == NodeRunPending || state == NodeRunSkipped {
-				run.NodeStates[id] = NodeRunPending
+			if state == "" || state == RunflowNodePending || state == RunflowNodeSkipped {
+				run.NodeStates[id] = RunflowNodePending
 				delete(run.NodeOutputs, id)
 			}
 			delete(run.SelectedRoutes, id)
@@ -293,8 +293,8 @@ func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition,
 		if !existed || runflowJSONEqual(old, next) {
 			continue
 		}
-		if run.NodeStates[id] == NodeRunSkipped {
-			run.NodeStates[id] = NodeRunPending
+		if run.NodeStates[id] == RunflowNodeSkipped {
+			run.NodeStates[id] = RunflowNodePending
 			delete(run.NodeOutputs, id)
 		}
 	}
@@ -304,7 +304,7 @@ func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition,
 		if _, exists := newNodes[id]; exists {
 			continue
 		}
-		if run.NodeStates[id] != NodeRunSuccess {
+		if run.NodeStates[id] != RunflowNodeSuccess {
 			delete(run.NodeStates, id)
 			delete(run.NodeOutputs, id)
 			delete(run.SelectedRoutes, id)
@@ -314,16 +314,16 @@ func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition,
 	return triggered
 }
 
-// nextTopLevelAttempt returns a NodeRun with the next top-level attempt id so
+// nextTopLevelAttempt returns a RunflowNode with the next top-level attempt id so
 // synchronous nodes / skips can be recomputed without colliding with history.
-func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (NodeRun, error) {
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (RunflowNode, error) {
+	rows, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		return NodeRun{}, err
+		return RunflowNode{}, err
 	}
-	n := workflowAttemptNodeRun(run, node)
-	if prior, ok := latestTopLevelRow(rows, node.ID); ok && run.NodeStates[node.ID] == NodeRunPending {
-		if prior.Status == NodeRunSkipped || node.Kind == NodeKindCondition && (prior.Status == NodeRunSuccess || prior.Status == NodeRunWaitingUser || prior.Status == NodeRunFail) {
+	n := workflowAttemptRunflowNode(run, node)
+	if prior, ok := latestTopLevelRow(rows, node.ID); ok && run.NodeStates[node.ID] == RunflowNodePending {
+		if prior.Status == RunflowNodeSkipped || node.Kind == NodeKindCondition && (prior.Status == RunflowNodeSuccess || prior.Status == RunflowNodeWaitingUser || prior.Status == RunflowNodeFail) {
 			n.ID, n.Attempt, n.ExecutionGen = prior.ID, prior.Attempt, prior.ExecutionGen+1
 			n.SessionKey, n.BindingVersion = prior.SessionKey, prior.BindingVersion
 		}
@@ -336,7 +336,7 @@ func pendingConditionRecompute(run *Runflow) bool {
 		return false
 	}
 	for _, state := range run.NodeStates {
-		if state == NodeRunPending {
+		if state == RunflowNodePending {
 			return true
 		}
 	}
@@ -344,7 +344,7 @@ func pendingConditionRecompute(run *Runflow) bool {
 }
 
 // saveEditedRun 在同一事务里提交图、重新排队和审计事件。保留原节点和绑定。
-func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old WorkflowDefinition, rows []NodeRun, busy func(string) bool) error {
+func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old WorkflowDefinition, rows []RunflowNode, busy func(string) bool) error {
 	latest := latestTopLevelStatuses(rows)
 	changed := editedRunflowNodeIDs(old, run.Graph)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -358,7 +358,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 			continue
 		}
 		if busy != nil && n.SessionKey != "" && busy(n.SessionKey) {
-			return ErrWorkflowNodeRunNotActionable
+			return ErrRunflowNodeNotActionable
 		}
 		now := time.Now().UTC()
 		input := map[string]any{"prompt": node.Params["prompt"]}
@@ -369,7 +369,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM workflow_node_runs newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, NodeRunQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
+		res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM workflow_node_runs newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, RunflowNodeQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
 		if err != nil {
 			return err
 		}
@@ -378,9 +378,9 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old Workflo
 		} else if count != 1 {
 			return ErrRunConflict
 		}
-		run.NodeStates[node.ID] = NodeRunPending
+		run.NodeStates[node.ID] = RunflowNodePending
 		delete(run.NodeOutputs, node.ID)
-		_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, Type: WorkflowEventNodeRequeued, NodeID: n.NodeID, NodeRunID: n.ID, Attempt: n.Attempt, CreatedAt: now, Payload: map[string]any{"reason": "runflow_edit", "previous_status": n.Status, "previous_output": n.Output, "execution_gen": n.ExecutionGen + 1}})
+		_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, Type: WorkflowEventNodeRequeued, NodeID: n.NodeID, RunflowNodeID: n.ID, Attempt: n.Attempt, CreatedAt: now, Payload: map[string]any{"reason": "runflow_edit", "previous_status": n.Status, "previous_output": n.Output, "execution_gen": n.ExecutionGen + 1}})
 		if err != nil {
 			return err
 		}

@@ -64,11 +64,11 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 			return false
 		}
 		runID = run.ID
-		rows := journeyNodeRunsByNode(t, f, runID, "gate")
-		return len(rows) == 1 && rows[0].Status == NodeRunFail
+		rows := journeyRunflowNodesByNode(t, f, runID, "gate")
+		return len(rows) == 1 && rows[0].Status == RunflowNodeFail
 	}, "gate condition fails on missing field")
 
-	gateRows := journeyNodeRunsByNode(t, f, runID, "gate")
+	gateRows := journeyRunflowNodesByNode(t, f, runID, "gate")
 	if gateRows[0].Output["error"] == nil ||
 		!strings.Contains(journeyString(gateRows[0].Output["error"]), "not found") {
 		t.Fatalf("gate output error = %v, want the missing-field eval error", gateRows[0].Output["error"])
@@ -124,8 +124,8 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	// driver 续跑：gate 重新求值通过，fix 执行，整轮收敛（同一行重排到新
 	// ExecutionGen，全部 success），run_settled 进入待消费。
 	journeyWaitInitialRun(t, f, 3)
-	for _, row := range journeyNodeRunsByNode(t, f, runID, "gate") {
-		if row.Status != NodeRunSuccess {
+	for _, row := range journeyRunflowNodesByNode(t, f, runID, "gate") {
+		if row.Status != RunflowNodeSuccess {
 			t.Fatalf("gate rows after repair = %+v, want the re-queued row to succeed", row)
 		}
 	}

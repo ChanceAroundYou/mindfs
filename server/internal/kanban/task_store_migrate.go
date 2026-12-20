@@ -165,7 +165,7 @@ func (s *TaskStore) migrate() error {
 		log.Printf("[kanban/migrate] stages->conversation skipped: %v", convErr)
 	} else if stats.TasksConverted > 0 {
 		log.Printf("[kanban/migrate] stages->conversation converted=%d activities=%d runs=%d node_runs=%d",
-			stats.TasksConverted, stats.ActivitiesCreated, stats.RunsCreated, stats.NodeRunsCreated)
+			stats.TasksConverted, stats.ActivitiesCreated, stats.RunsCreated, stats.RunflowNodesCreated)
 	}
 	return nil
 }
@@ -228,8 +228,8 @@ func (s *TaskStore) dropColumnIfPresent(table, column, backupSuffix string) erro
 	return nil
 }
 
-// dropWorkflowNodeRunHarness 删掉 workflow_node_runs.harness：它和 agent 永远指同一个值。
-func (s *TaskStore) dropWorkflowNodeRunHarness() error {
+// dropRunflowNodeHarness 删掉 workflow_node_runs.harness：它和 agent 永远指同一个值。
+func (s *TaskStore) dropRunflowNodeHarness() error {
 	return s.dropColumnIfPresent("workflow_node_runs", "harness", ".pre-harness-drop")
 }
 
@@ -257,7 +257,7 @@ func (s *TaskStore) migrateSchema() error {
 		return err
 	}
 	// G-WTN: workflow_node_runs.harness 退役 —— 它和 agent 永远指同一个值。
-	if err := s.dropWorkflowNodeRunHarness(); err != nil {
+	if err := s.dropRunflowNodeHarness(); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(`ALTER TABLE workflow_node_runs ADD COLUMN binding_version INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {

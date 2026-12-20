@@ -64,7 +64,7 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	if stats.TasksConverted != 1 || stats.ActivitiesCreated != 2 || stats.RunsCreated != 1 || stats.NodeRunsCreated != 2 {
+	if stats.TasksConverted != 1 || stats.ActivitiesCreated != 2 || stats.RunsCreated != 1 || stats.RunflowNodesCreated != 2 {
 		t.Fatalf("stats = %+v", stats)
 	}
 
@@ -119,12 +119,12 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if ProjectStatusFromRun(run) != StatusSuccess {
 		t.Fatalf("projected status = %q, want success", ProjectStatusFromRun(run))
 	}
-	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+	runflowNodes, err := store.ListRunflowNodes(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowNodeRuns: %v", err)
+		t.Fatalf("ListRunflowNodes: %v", err)
 	}
-	if len(nodeRuns) != 2 || nodeRuns[0].Status != NodeRunSuccess || nodeRuns[1].Status != NodeRunSuccess {
-		t.Fatalf("node runs = %+v", nodeRuns)
+	if len(runflowNodes) != 2 || runflowNodes[0].Status != RunflowNodeSuccess || runflowNodes[1].Status != RunflowNodeSuccess {
+		t.Fatalf("node runs = %+v", runflowNodes)
 	}
 
 	var backedUp int
@@ -226,11 +226,11 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	if _, err := (&Service{}).recoverRunflowsOnStartup(ctx, root.ID, store, nil); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
-	node, err := store.WorkflowNodeRunByKey(ctx, legacyRun.ID, "stage-1", "", 0, 1)
+	node, err := store.RunflowNodeByKey(ctx, legacyRun.ID, "stage-1", "", 0, 1)
 	if err != nil {
 		t.Fatalf("legacy node run: %v", err)
 	}
-	if node.Status != NodeRunRunning {
+	if node.Status != RunflowNodeRunning {
 		t.Fatalf("legacy node status = %q, want running untouched", node.Status)
 	}
 

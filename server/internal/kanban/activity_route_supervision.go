@@ -14,11 +14,11 @@ import (
 // ActivityNodeRetrier 是「重试失败节点」端口。Service 实现它；nil 时动作明确
 // 失败而不是假装成功。
 type ActivityNodeRetrier interface {
-	RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error)
+	RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, runflowNodeID, reason string) (RunflowNode, error)
 }
 
 type ActivityNodeSessionRetrier interface {
-	RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, nodeRunID, reason, sessionMode, sessionKey string) (NodeRun, error)
+	RetryFailedWorkflowNodeWithSession(ctx context.Context, rootID, taskID, runflowNodeID, reason, sessionMode, sessionKey string) (RunflowNode, error)
 }
 
 // SetNodeRetrier 装配监管重试端口。装配期调用一次。
@@ -51,7 +51,7 @@ func (s *ActivityService) SetTaskMover(m ActivityTaskMover) {
 // ActivityRunCanceller 是取消三档端口。取消会停 driver、结算回复行、清工作区
 // 归属，都在 Service 上，ActivityService 只表达「该取消什么」。
 type ActivityRunCanceller interface {
-	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
+	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, runflowNodeID, reason string) error
 	CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error
 	CancelTaskForRouter(ctx context.Context, rootID, taskID, reason string) error
 }
@@ -127,13 +127,13 @@ func (s *ActivityService) applyRouteCancelNode(ctx context.Context, decision *Ro
 	if s.runCanceller == nil {
 		return errors.New("cancel_node is not available: run canceller not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("cancel_node: node_run_id required")
 	}
 	nodeID := strings.TrimSpace(action.Reason)
-	if err := s.runCanceller.CancelWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, cancelReasonOf(action)); err != nil {
-		return fmt.Errorf("cancel node %s: %w", nodeRunID, err)
+	if err := s.runCanceller.CancelWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, cancelReasonOf(action)); err != nil {
+		return fmt.Errorf("cancel node %s: %w", runflowNodeID, err)
 	}
 	return s.noteCancel(ctx, decision, task, action, "节点 "+nodeID)
 }
@@ -264,8 +264,8 @@ func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *Rou
 	if s.nodeRetrier == nil {
 		return errors.New("retry_node is not available: node retrier not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("retry_node: node_run_id required")
 	}
 	// 账本 reason 固定为 supervisor_retry：它是「谁发起的重试」这一维度的枚举，
@@ -274,12 +274,12 @@ func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *Rou
 
 	if action.Reopen {
 		retrier, ok := s.nodeRetrier.(interface {
-			ReopenWorkflowNode(context.Context, string, string, string, string, string) (NodeRun, error)
+			ReopenWorkflowNode(context.Context, string, string, string, string, string) (RunflowNode, error)
 		})
 		if !ok {
 			return errors.New("reopen unavailable")
 		}
-		_, err := retrier.ReopenWorkflowNode(ctx, decision.RootID, decision.TaskID, nodeRunID, sessionMode, action.BoundSessionKey)
+		_, err := retrier.ReopenWorkflowNode(ctx, decision.RootID, decision.TaskID, runflowNodeID, sessionMode, action.BoundSessionKey)
 		return err
 	}
 	if sessionMode != "" {
@@ -287,13 +287,13 @@ func (s *ActivityService) applyRouteRetryNode(ctx context.Context, decision *Rou
 		if !ok {
 			return errors.New("retry_node explicit session mode is unavailable: session-aware retrier not configured")
 		}
-		if _, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason, sessionMode, action.BoundSessionKey); err != nil {
-			return fmt.Errorf("retry node %s: %w", nodeRunID, err)
+		if _, err := retrier.RetryFailedWorkflowNodeWithSession(ctx, decision.RootID, decision.TaskID, runflowNodeID, supervisionRetryReason, sessionMode, action.BoundSessionKey); err != nil {
+			return fmt.Errorf("retry node %s: %w", runflowNodeID, err)
 		}
 		return nil
 	}
-	if _, err := s.nodeRetrier.RetryFailedWorkflowNode(ctx, decision.RootID, decision.TaskID, nodeRunID, supervisionRetryReason); err != nil {
-		return fmt.Errorf("retry node %s: %w", nodeRunID, err)
+	if _, err := s.nodeRetrier.RetryFailedWorkflowNode(ctx, decision.RootID, decision.TaskID, runflowNodeID, supervisionRetryReason); err != nil {
+		return fmt.Errorf("retry node %s: %w", runflowNodeID, err)
 	}
 	return nil
 }
@@ -382,15 +382,15 @@ func (s *ActivityService) applyRouteRestoreNode(ctx context.Context, decision *R
 	if s.nodeRestorer == nil {
 		return errors.New("restore_node is not available: node restorer not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("restore_node: node_run_id required")
 	}
 	reason := strings.TrimSpace(action.Body)
 	if reason == "" {
 		reason = "router restore"
 	}
-	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, reason)
+	return s.nodeRestorer.RestoreWorkflowNodeForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, reason)
 }
 
 // applyRouteSetNodeStatus 消除节点上的临时状态：把 cancelled/unknown/fail 定到
@@ -400,13 +400,13 @@ func (s *ActivityService) applyRouteSetNodeStatus(ctx context.Context, decision 
 	if s.nodeRestorer == nil {
 		return errors.New("set_node_status is not available: node status setter not configured")
 	}
-	nodeRunID := strings.TrimSpace(action.NodeRunID)
-	if nodeRunID == "" {
+	runflowNodeID := strings.TrimSpace(action.RunflowNodeID)
+	if runflowNodeID == "" {
 		return errors.New("set_node_status: node_run_id required")
 	}
 	reason := strings.TrimSpace(action.Body)
 	if reason == "" {
 		return errors.New("set_node_status: reason required")
 	}
-	return s.nodeRestorer.SetNodeStatusForRouter(ctx, decision.RootID, decision.TaskID, nodeRunID, action.Status, reason)
+	return s.nodeRestorer.SetNodeStatusForRouter(ctx, decision.RootID, decision.TaskID, runflowNodeID, action.Status, reason)
 }

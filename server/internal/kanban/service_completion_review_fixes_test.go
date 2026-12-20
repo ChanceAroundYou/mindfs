@@ -38,14 +38,14 @@ func TestCompleteTaskRejectsStaleDecisionRun(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nodeDoneContract())
 	// 决策发生时的 Run 已经收尾，任务又起了新一轮。
-	f.run.NodeStates = map[string]string{"build": NodeRunSuccess}
+	f.run.NodeStates = map[string]string{"build": RunflowNodeSuccess}
 	must(t, f.store.SaveRunflow(ctx, f.run), "SaveRunflow")
 	next := &Runflow{ID: "run-newer", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "run-newer-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
-	}), "UpsertWorkflowNodeRun")
+		Status: RunflowNodeSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
+	}), "UpsertRunflowNode")
 
 	action := completionAction("做完了")
 	action.RunID = f.run.ID // 决策发生时绑定的 Run
@@ -63,14 +63,14 @@ func TestCompleteTaskRejectsStaleDecisionRun(t *testing.T) {
 func TestCompleteTaskUsesBriefRunWhenActionHasNone(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.run.NodeStates = map[string]string{"build": NodeRunSuccess}
+	f.run.NodeStates = map[string]string{"build": RunflowNodeSuccess}
 	must(t, f.store.SaveRunflow(ctx, f.run), "SaveRunflow")
 	next := &Runflow{ID: "run-newer-2", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
 	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
-	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
+	must(t, f.store.UpsertRunflowNode(ctx, RunflowNode{
 		ID: "run-newer-2-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
-		Status: NodeRunSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
-	}), "UpsertWorkflowNodeRun")
+		Status: RunflowNodeSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
+	}), "UpsertRunflowNode")
 
 	decision := completionDecision(f, "dec-brief-run")
 	decision.BriefJSON = `{"version":1,"latest_run":{"id":"` + f.run.ID + `"}}`
@@ -129,7 +129,7 @@ func TestVerifierPassDoesNotOverwriteCancelledTask(t *testing.T) {
 // 整块看板），但完成契约里的 node_done 不能拿它当「做完了」的证明。
 func TestNodeDoneRejectsConverterFallback(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{
+	f.addAttempt(t, "build", RunflowNodeSuccess, map[string]any{
 		"outcome": "done", "files": "3 个文件", "summary": "改完了", "unverified": true,
 	}, "")
 	report := f.evaluate(t)
@@ -175,7 +175,7 @@ func TestCompletionWithoutRepairableGapParksForUser(t *testing.T) {
 // 复审 Important 6：同一决策重放不能让补做预算凭空少一轮。
 func TestBlockCompletionReplayKeepsRepairBudget(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
-	f.addAttempt(t, "build", NodeRunFail, map[string]any{"outcome": "blocked"}, "")
+	f.addAttempt(t, "build", RunflowNodeFail, map[string]any{"outcome": "blocked"}, "")
 
 	blockCompletionOnce(t, f, "dec-replay")
 	blockCompletionOnce(t, f, "dec-replay")

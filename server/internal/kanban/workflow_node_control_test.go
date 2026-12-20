@@ -16,16 +16,16 @@ import (
 
 type interruptCanceller struct{ calls []string }
 
-func (c *interruptCanceller) CancelWorkflowNode(ctx context.Context, nodeRun NodeRun) error {
-	c.calls = append(c.calls, nodeRun.ID)
+func (c *interruptCanceller) CancelWorkflowNode(ctx context.Context, runflowNode RunflowNode) error {
+	c.calls = append(c.calls, runflowNode.ID)
 	return nil
 }
 
 func interruptHarness(t *testing.T, runID string, status, sessionKey string) (*Service, *TaskStore, Task, *interruptCanceller) {
 	t.Helper()
 	svc, root, store, task, run := nodeStatusHarness(t, runID)
-	nr := insertNodeRun(t, svc, store, root, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+	nr := insertRunflowNode(t, svc, store, root, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
 		NodeID: "node-1", Attempt: 1, Status: status, SessionKey: sessionKey,
 	})
 	if _, err := store.db.ExecContext(context.Background(),
@@ -40,9 +40,9 @@ func interruptHarness(t *testing.T, runID string, status, sessionKey string) (*S
 }
 
 func TestInterruptNodeLeavesNodeRunningAndAsksTheAdapter(t *testing.T) {
-	svc, store, task, c := interruptHarness(t, "run-interrupt-live", NodeRunRunning, "sess-int-1")
+	svc, store, task, c := interruptHarness(t, "run-interrupt-live", RunflowNodeRunning, "sess-int-1")
 	run := taskLatestRun(t, store, task.ID)
-	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
+	nrID := runflowNodeID(run.ID, "node-1", "", 0, 1)
 
 	if err := svc.InterruptWorkflowNodeForRouter(context.Background(), task.RootID, task.ID, nrID, "这一回合方向不对"); err != nil {
 		t.Fatalf("InterruptWorkflowNodeForRouter: %v", err)
@@ -51,7 +51,7 @@ func TestInterruptNodeLeavesNodeRunningAndAsksTheAdapter(t *testing.T) {
 		t.Fatalf("canceller calls = %v, want [%s]", c.calls, nrID)
 	}
 	// 打断的判据就是「行没动」：状态仍是 running。改成 cancelled 就退化成取消。
-	if got := nodeStatusNow(t, store, nrID); got != NodeRunRunning {
+	if got := nodeStatusNow(t, store, nrID); got != RunflowNodeRunning {
 		t.Fatalf("status after interrupt = %s, want running", got)
 	}
 	var events int
@@ -66,19 +66,19 @@ func TestInterruptNodeLeavesNodeRunningAndAsksTheAdapter(t *testing.T) {
 
 func TestInterruptNodeRejectsRowsWithoutALiveTurn(t *testing.T) {
 	cases := []struct{ name, status, session string }{
-		{"queued", NodeRunQueued, ""},
-		{"waiting_user", NodeRunWaitingUser, "sess-w"},
-		{"running without session", NodeRunRunning, ""},
-		{"unknown", NodeRunUnknown, "sess-u"},
+		{"queued", RunflowNodeQueued, ""},
+		{"waiting_user", RunflowNodeWaitingUser, "sess-w"},
+		{"running without session", RunflowNodeRunning, ""},
+		{"unknown", RunflowNodeUnknown, "sess-u"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, store, task, _ := interruptHarness(t, "run-interrupt-reject-"+tc.name, tc.status, tc.session)
 			run := taskLatestRun(t, store, task.ID)
 			err := svc.InterruptWorkflowNodeForRouter(context.Background(), task.RootID, task.ID,
-				workflowNodeRunID(run.ID, "node-1", "", 0, 1), "x")
-			if !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-				t.Fatalf("err = %v, want ErrWorkflowNodeRunNotActionable", err)
+				runflowNodeID(run.ID, "node-1", "", 0, 1), "x")
+			if !errors.Is(err, ErrRunflowNodeNotActionable) {
+				t.Fatalf("err = %v, want ErrRunflowNodeNotActionable", err)
 			}
 		})
 	}
@@ -100,9 +100,9 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, "task-send", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-send-1",
+	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-send-1",
 	}); err != nil || !ok {
 		t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 	}
@@ -115,12 +115,12 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 		t.Fatalf("AppendTaskActivity: %v", err)
 	}
 
-	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
-	req, err := store.DeliverActivityToNodeRun(ctx, "task-send", act.ID, nrID)
+	nrID := runflowNodeID(run.ID, "node-1", "", 0, 1)
+	req, err := store.DeliverActivityToRunflowNode(ctx, "task-send", act.ID, nrID)
 	if err != nil {
-		t.Fatalf("DeliverActivityToNodeRun: %v", err)
+		t.Fatalf("DeliverActivityToRunflowNode: %v", err)
 	}
-	if req.NodeRunID != nrID || req.SessionKey != "sess-send-1" {
+	if req.RunflowNodeID != nrID || req.SessionKey != "sess-send-1" {
 		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
 	}
 	// 留言正文必须进了队列 —— 否则「已送达」是假话。
@@ -138,11 +138,11 @@ func TestSendToNodeBindsToTheNamedRunningNode(t *testing.T) {
 	}
 	sender := &recordingCommentSender{}
 	svc.SetWorkflowCommentSender(sender)
-	nr, err := store.WorkflowNodeRunByKey(ctx, run.ID, "node-1", "", 0, 1)
+	nr, err := store.RunflowNodeByKey(ctx, run.ID, "node-1", "", 0, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.reconcileWorkflowCommentsAfterNodeRun(ctx, store, run, nr, NodeRunSuccess); err != nil {
+	if err := svc.reconcileWorkflowCommentsAfterRunflowNode(ctx, store, run, nr, RunflowNodeSuccess); err != nil {
 		t.Fatal(err)
 	}
 	if len(sender.execs) != 1 || sender.execs[0].DeliveryID != msgs[0].ID {
@@ -160,17 +160,17 @@ func TestSendToNodeCanUseASelectedHistoricalSession(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, "task-send-hist", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	firstID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+	firstID := runflowNodeID(run.ID, "node-1", "", 0, 1)
+	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
 		ID: firstID, RunID: run.ID, NodeID: "node-1", Attempt: 1,
-		Status: NodeRunFail, SessionKey: "sess-historical",
+		Status: RunflowNodeFail, SessionKey: "sess-historical",
 	}); err != nil || !ok {
 		t.Fatalf("claim first attempt: ok=%v err=%v", ok, err)
 	}
-	currentID := workflowNodeRunID(run.ID, "node-1", "", 0, 2)
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+	currentID := runflowNodeID(run.ID, "node-1", "", 0, 2)
+	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
 		ID: currentID, RunID: run.ID, NodeID: "node-1", Attempt: 2,
-		Status: NodeRunRunning, SessionKey: "sess-current",
+		Status: RunflowNodeRunning, SessionKey: "sess-current",
 	}); err != nil || !ok {
 		t.Fatalf("claim current attempt: ok=%v err=%v", ok, err)
 	}
@@ -181,23 +181,23 @@ func TestSendToNodeCanUseASelectedHistoricalSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AppendTaskActivity: %v", err)
 	}
-	req, err := store.DeliverActivityToNodeRunSession(ctx, "task-send-hist", act.ID, currentID, "sess-historical")
+	req, err := store.DeliverActivityToRunflowNodeSession(ctx, "task-send-hist", act.ID, currentID, "sess-historical")
 	if err != nil {
-		t.Fatalf("DeliverActivityToNodeRunSession: %v", err)
+		t.Fatalf("DeliverActivityToRunflowNodeSession: %v", err)
 	}
-	if req.NodeRunID != currentID || req.SessionKey != "sess-historical" {
+	if req.RunflowNodeID != currentID || req.SessionKey != "sess-historical" {
 		t.Fatalf("request bound to %+v, want current node and selected historical session", req)
 	}
 }
 
 func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 	cases := []struct{ name, status, session string }{
-		{"success", NodeRunSuccess, "sess-send-ok"},
-		{"fail", NodeRunFail, "sess-send-f"},
-		{"unknown", NodeRunUnknown, "sess-send-u"},
-		{"cancelled", NodeRunCancelled, "sess-send-c"},
-		{"waiting_user", NodeRunWaitingUser, "sess-send-w"},
-		{"running without session", NodeRunRunning, ""},
+		{"success", RunflowNodeSuccess, "sess-send-ok"},
+		{"fail", RunflowNodeFail, "sess-send-f"},
+		{"unknown", RunflowNodeUnknown, "sess-send-u"},
+		{"cancelled", RunflowNodeCancelled, "sess-send-c"},
+		{"waiting_user", RunflowNodeWaitingUser, "sess-send-w"},
+		{"running without session", RunflowNodeRunning, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -206,8 +206,8 @@ func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 			if err := store.UpdateTaskStatus(ctx, "task-send-"+tc.name, StatusRunning, false); err != nil {
 				t.Fatalf("UpdateTaskStatus: %v", err)
 			}
-			id := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
-			if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
+			id := runflowNodeID(run.ID, "node-1", "", 0, 1)
+			if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
 				ID: id, RunID: run.ID, NodeID: "node-1", Attempt: 1,
 				Status: tc.status, SessionKey: tc.session,
 			}); err != nil || !ok {
@@ -224,7 +224,7 @@ func TestSendToNodeRejectsRowsNobodyWouldConsume(t *testing.T) {
 			if err != nil {
 				t.Fatalf("AppendTaskActivity: %v", err)
 			}
-			if _, err := store.DeliverActivityToNodeRun(ctx, act.TaskID, act.ID, id); !errors.Is(err, ErrCommentTargetNotActive) {
+			if _, err := store.DeliverActivityToRunflowNode(ctx, act.TaskID, act.ID, id); !errors.Is(err, ErrCommentTargetNotActive) {
 				t.Fatalf("err = %v, want ErrCommentTargetNotActive", err)
 			}
 		})
@@ -237,9 +237,9 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, "task-send", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-	if _, ok, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
-		ID: workflowNodeRunID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
-		NodeID: "node-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "sess-send-1",
+	if _, ok, err := store.ClaimRunflowNode(ctx, RunflowNode{
+		ID: runflowNodeID(run.ID, "node-1", "", 0, 1), RunID: run.ID,
+		NodeID: "node-1", Attempt: 1, Status: RunflowNodeRunning, SessionKey: "sess-send-1",
 	}); err != nil || !ok {
 		t.Fatalf("claim node run: ok=%v err=%v", ok, err)
 	}
@@ -252,12 +252,12 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 		t.Fatalf("AppendTaskActivity: %v", err)
 	}
 
-	nrID := workflowNodeRunID(run.ID, "node-1", "", 0, 1)
-	req, err := store.DeliverActivityToNodeRun(ctx, "task-send", act.ID, nrID)
+	nrID := runflowNodeID(run.ID, "node-1", "", 0, 1)
+	req, err := store.DeliverActivityToRunflowNode(ctx, "task-send", act.ID, nrID)
 	if err != nil {
-		t.Fatalf("DeliverActivityToNodeRun: %v", err)
+		t.Fatalf("DeliverActivityToRunflowNode: %v", err)
 	}
-	if req.NodeRunID != nrID || req.SessionKey != "sess-send-1" {
+	if req.RunflowNodeID != nrID || req.SessionKey != "sess-send-1" {
 		t.Fatalf("request bound to %+v, want node %s / session sess-send-1", req, nrID)
 	}
 	// 留言正文必须进了队列 —— 否则「已送达」是假话。
@@ -273,12 +273,12 @@ func TestNodeQueueReopensAndRetries(t *testing.T) {
 	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionKey != req.SessionKey || msgs[0].RunflowID != run.ID || msgs[0].Body != body {
 		t.Fatalf("pending=%+v err=%v", msgs, err)
 	}
-	nr, err := store.WorkflowNodeRunByID(ctx, nrID)
+	nr, err := store.RunflowNodeByID(ctx, nrID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nr.Status = NodeRunSuccess
-	if err := store.UpsertWorkflowNodeRun(ctx, nr); err != nil {
+	nr.Status = RunflowNodeSuccess
+	if err := store.UpsertRunflowNode(ctx, nr); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -313,16 +313,16 @@ func TestNodeQueueRecoveryIsolatesSiblingTargets(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-two", "run-two", agentGraph("a", "b"))
 	must(t, store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false), "running")
 	for _, id := range []string{"a", "b"} {
-		nr := NodeRun{ID: workflowNodeRunID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: NodeRunRunning, SessionKey: "session-" + id}
-		if _, ok, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !ok {
+		nr := RunflowNode{ID: runflowNodeID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: RunflowNodeRunning, SessionKey: "session-" + id}
+		if _, ok, err := store.ClaimRunflowNode(ctx, nr); err != nil || !ok {
 			t.Fatalf("claim %s: %v", id, err)
 		}
 		act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "act-" + id, TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: id})
 		must(t, err, "append")
-		_, err = store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID)
+		_, err = store.DeliverActivityToRunflowNode(ctx, run.TaskID, act.ID, nr.ID)
 		must(t, err, "enqueue")
-		nr.Status = NodeRunSuccess
-		must(t, store.UpsertWorkflowNodeRun(ctx, nr), "finish")
+		nr.Status = RunflowNodeSuccess
+		must(t, store.UpsertRunflowNode(ctx, nr), "finish")
 	}
 	rs := &RouterService{service: svc, store: NewRouterStore(store.db), rootID: root.ID}
 	sender := &recordingCommentSender{}
@@ -330,7 +330,7 @@ func TestNodeQueueRecoveryIsolatesSiblingTargets(t *testing.T) {
 	must(t, rs.recoverQueuedMessages(ctx), "recover")
 	seen := map[string]bool{}
 	for _, exec := range sender.execs {
-		if exec.NodeRun.SessionKey != "session-"+exec.Prompt || exec.DeliveryID == "" {
+		if exec.RunflowNode.SessionKey != "session-"+exec.Prompt || exec.DeliveryID == "" {
 			t.Fatalf("wrong target for %s", exec.Prompt)
 		}
 		seen[exec.Prompt] = true
@@ -345,18 +345,18 @@ func TestNodeQueueRecoveryUsesEnqueueOrder(t *testing.T) {
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-two", "run-two", agentGraph("a"))
 	must(t, store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false), "running")
 	for _, id := range []string{"a"} {
-		nr := NodeRun{ID: workflowNodeRunID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: NodeRunRunning, SessionKey: "session-" + id}
-		if _, ok, err := store.ClaimWorkflowNodeRun(ctx, nr); err != nil || !ok {
+		nr := RunflowNode{ID: runflowNodeID(run.ID, id, "", 0, 1), RunID: run.ID, NodeID: id, Attempt: 1, Status: RunflowNodeRunning, SessionKey: "session-" + id}
+		if _, ok, err := store.ClaimRunflowNode(ctx, nr); err != nil || !ok {
 			t.Fatalf("claim %s: %v", id, err)
 		}
 		for _, body := range []string{"z-first", "a-second"} {
 			act, err := store.AppendTaskActivity(ctx, TaskActivity{ID: "act-" + body, TaskID: run.TaskID, Type: ActivityTypeSystemEvent, Author: "router", Role: "system", Status: ActivityStatusCompleted, Body: body})
 			must(t, err, "append")
-			_, err = store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID)
+			_, err = store.DeliverActivityToRunflowNode(ctx, run.TaskID, act.ID, nr.ID)
 			must(t, err, "enqueue")
 		}
-		nr.Status = NodeRunSuccess
-		must(t, store.UpsertWorkflowNodeRun(ctx, nr), "finish")
+		nr.Status = RunflowNodeSuccess
+		must(t, store.UpsertRunflowNode(ctx, nr), "finish")
 	}
 	_, err := store.db.ExecContext(ctx, `UPDATE continue_requests SET created_at=(SELECT MIN(created_at) FROM continue_requests) WHERE task_id=?`, run.TaskID)
 	must(t, err, "same timestamp")
@@ -377,7 +377,7 @@ func TestNodeQueueRebindOnlyOriginalSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID); err != nil {
+	if _, err := store.DeliverActivityToRunflowNode(ctx, run.TaskID, act.ID, nr.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, act.ID, ContinueRequestNeedsUser, nr.ID, "old"); err != nil {
@@ -402,13 +402,13 @@ func TestNodeQueueRebindRejectsOldGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeliverActivityToNodeRun(ctx, run.TaskID, act.ID, nr.ID); err != nil {
+	if _, err := store.DeliverActivityToRunflowNode(ctx, run.TaskID, act.ID, nr.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, act.ID, ContinueRequestNeedsUser, nr.ID, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "timeout"); err != nil || !ok {
+	if ok, err := store.MarkRunflowNodeUnknown(ctx, nr, "timeout"); err != nil || !ok {
 		t.Fatalf("unknown %v %v", ok, err)
 	}
 	for _, key := range []string{"new", "old"} {

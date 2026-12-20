@@ -40,17 +40,17 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	if err != nil {
 		return plan, err
 	}
-	// D8/D9：Runflow 的 NodeRun 与 legacy continue_requests 是两套持久行。
+	// D8/D9：Runflow 的 RunflowNode 与 legacy continue_requests 是两套持久行。
 	// 两者都按同一份探针证据对账，但各自只改自己的状态；合并结果只为了把
 	// 「哪些行已安全重排 / 哪些需要用户」统一报给调用方。
 	wfPlan, wfErr := s.recoverRunflowsOnStartup(ctx, rootID, store, probe)
 	if wfErr != nil {
 		return plan, wfErr
 	}
-	plan.ResumeNodeRunIDs = append(plan.ResumeNodeRunIDs, wfPlan.ResumeNodeRunIDs...)
+	plan.ResumeRunflowNodeIDs = append(plan.ResumeRunflowNodeIDs, wfPlan.ResumeRunflowNodeIDs...)
 	plan.UnknownIDs = append(plan.UnknownIDs, wfPlan.UnknownIDs...)
 	plan.NeedsUser = plan.NeedsUser || wfPlan.NeedsUser
-	// 升级前已结算的回复可能只有「已完成 <workflow>」：用已落库的 NodeRun 输出
+	// 升级前已结算的回复可能只有「已完成 <workflow>」：用已落库的 RunflowNode 输出
 	// 重算一次可读 summary。幂等，只补空 summary 的 completed 行。
 	s.backfillWorkflowReplySummaries(ctx, store)
 	// 直连回合（run_id 为空）的收尾没有 Run 可挂：进程重启带走 goroutine 后，
