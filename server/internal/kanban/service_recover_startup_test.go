@@ -81,6 +81,62 @@ func TestRecoverOnStartupForRoot_DeterminableOnlyReportsSession(t *testing.T) {
 	}
 }
 
+// 终态任务的回合事实不可被启动恢复反向改写。
+func TestRecoverOnStartupForRoot_UnknownDoesNotResurrectTerminalTask(t *testing.T) {
+	ctx := context.Background()
+	svc, root := newTestService(t, nil)
+	detail, err := svc.CreateTask(ctx, CreateTaskInput{RootID: root.ID, Name: "terminal unknown recovery"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	store, err := svc.taskStore(root.ID)
+	if err != nil {
+		t.Fatalf("taskStore: %v", err)
+	}
+	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, StatusSuccess, true); err != nil {
+		t.Fatalf("UpdateTaskStatus(success): %v", err)
+	}
+	var completedBefore string
+	if err := store.db.QueryRowContext(ctx, `SELECT completed_at FROM tasks WHERE id=?`, detail.Task.ID).Scan(&completedBefore); err != nil {
+		t.Fatalf("read completed_at before recovery: %v", err)
+	}
+	rec := ContinueRequestRecord{
+		ID: "cr-terminal-unknown", TaskID: detail.Task.ID, CommentID: "c-terminal-unknown",
+		NodeRunID: "nr-terminal-unknown", SessionKey: "sess-terminal-unknown", Message: "继续", Author: "user",
+	}
+	if _, err := (&OutboxService{Store: store}).recordLegacyCommentForTest(ctx, rec); err != nil {
+		t.Fatalf("RecordComment: %v", err)
+	}
+	plan, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{})
+	if err != nil {
+		t.Fatalf("RecoverOnStartupForRoot: %v", err)
+	}
+	if !plan.NeedsUser {
+		t.Fatal("unresumable side effect must remain explicitly visible as unknown")
+	}
+	request, err := (&OutboxService{Store: store}).GetRequest(ctx, rec.ID)
+	if err != nil {
+		t.Fatalf("GetRequest: %v", err)
+	}
+	if request.Status != OutboxUnknown {
+		t.Fatalf("outbox status = %s, want unknown evidence preserved", request.Status)
+	}
+	after, err := store.GetTask(ctx, detail.Task.ID)
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if after.Status != StatusSuccess {
+		t.Fatalf("task status = %s, want terminal success", after.Status)
+	}
+	var completedAfter string
+	if err := store.db.QueryRowContext(ctx, `SELECT completed_at FROM tasks WHERE id=?`, detail.Task.ID).Scan(&completedAfter); err != nil {
+		t.Fatalf("read completed_at after recovery: %v", err)
+	}
+	if completedAfter == "" || completedAfter != completedBefore {
+		t.Fatalf("completed_at changed across recovery: before=%q after=%q", completedBefore, completedAfter)
+	}
+}
+
 // 不可确定：标 unknown + 任务 needs-user，绝不自动重发、不建新 attempt。
 func TestRecoverOnStartupForRoot_UnknownMarksNeedsUserWithoutReplay(t *testing.T) {
 	ctx := context.Background()

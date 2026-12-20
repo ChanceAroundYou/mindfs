@@ -75,7 +75,10 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 			if gerr != nil {
 				continue
 			}
-			_ = store.UpdateTaskStatus(ctx, req.TaskID, StatusWaitingUser, false)
+			// Unknown outbox remains visible as recovery evidence, but must not resurrect terminal tasks.
+			if task, terr := store.GetTask(ctx, req.TaskID); terr == nil && !isTerminalStatus(task.Status) {
+				_ = store.UpdateTaskStatus(ctx, req.TaskID, StatusWaitingUser, false)
+			}
 		}
 	}
 	// Completed Agent ToolCalls survive a process restart in the resolved session blocks.
