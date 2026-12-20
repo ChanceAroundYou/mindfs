@@ -57,7 +57,7 @@ type CompletionItemStatus struct {
 	// 待批）不进补做循环，只把任务停到 waiting_user 等用户确认 —— 而确认动作
 	// ConfirmCompletion 全仓没有生产调用方，于是那些任务只能一轮轮反复 park。
 	// 现在它们就是普通证据缺口：照常驳回、照常发 completion_blocked，Router
-	// 拿到事件后用 router_read_node_session + router_set_node_status 定论。
+	// 拿到事件后用 router_read_node_session + router_reconcile_node 定论。
 	Detail string `json:"detail,omitempty"`
 	// Source / EvidenceClass 只对验收项（W1 T3）有值：Source="acceptance"，
 	// EvidenceClass 取 self_report / artifact / independent_verification。

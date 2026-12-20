@@ -164,7 +164,7 @@ func TestCompleteTaskUnverifiedGapBlocksInsteadOfParking(t *testing.T) {
 		t.Fatalf("blocked rows = %d, want 1", len(rows))
 	}
 	blocked := completionSystemRows(t, f, "completion-blocked:dec-unverified-gap")[0]
-	if !strings.Contains(blocked.Body, "router_set_node_status") {
+	if !strings.Contains(blocked.Body, "router_reconcile_node") {
 		t.Fatalf("blocked body 必须指名 Router 能执行的定论动词：\n%s", blocked.Body)
 	}
 }

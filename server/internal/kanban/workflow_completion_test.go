@@ -205,7 +205,7 @@ func TestEvaluateCompletionImplicitContract(t *testing.T) {
 		if item.Pass {
 			t.Fatalf("item = %+v, unverified evidence must not pass", item)
 		}
-		if !strings.Contains(item.Detail, "router_set_node_status") {
+		if !strings.Contains(item.Detail, "router_reconcile_node") {
 			t.Fatalf("detail = %q, want the verb Router can act on", item.Detail)
 		}
 	})

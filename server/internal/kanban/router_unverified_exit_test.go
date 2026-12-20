@@ -82,7 +82,7 @@ func TestUnverifiedNodesAreTheirOwnBucket(t *testing.T) {
 			t.Fatal("an unverified node must not be presented as a failed node")
 		}
 	}
-	// 校验层认它当定论目标，否则 router_set_node_status 会被整轮驳回。
+	// 校验层认它当定论目标，否则 router_reconcile_node 会被整轮驳回。
 	action := RouterAction{Kind: RouterActionSetNodeStatus, NodeID: "agent-1",
 		NodeRunID: obs.UnverifiedNodes[0].NodeRunID, Body: "会话里活干完了，产出确实落盘", Status: NodeRunSuccess}
 	// 定 success 必须有转录证据（防「没读过会话就宣称干完」）。

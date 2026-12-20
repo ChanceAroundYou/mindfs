@@ -142,7 +142,7 @@ func TestNodeDoneRejectsConverterFallback(t *testing.T) {
 	if strings.Contains(report.Items[0].Detail, "需要你确认") {
 		t.Fatalf("detail = %q, 等人确认那一档已砍：缺口必须给出可执行的定论动词", report.Items[0].Detail)
 	}
-	if !strings.Contains(report.Items[0].Detail, "router_set_node_status") {
+	if !strings.Contains(report.Items[0].Detail, "router_reconcile_node") {
 		t.Fatalf("detail = %q, 缺口要指名 Router 能用的定论动词", report.Items[0].Detail)
 	}
 	if !strings.Contains(report.Items[0].Detail, "兜底") {

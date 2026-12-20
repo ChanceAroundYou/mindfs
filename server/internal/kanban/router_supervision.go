@@ -149,7 +149,7 @@ type SupervisionObservation struct {
 	// UnverifiedNodes 是「节点已收尾，但结论是结果转换器兜底出来的」：机器没核对过
 	// 实际产出，完成契约在这一项上不成立（见 evaluateNodeDone 的 unverified 分支）。
 	// 它单独成类而不是并进 FailedNodes —— 节点是成功的，缺的是核对。Router 的出路
-	// 是读会话判清后用 router_set_node_status 定论；此前这一档只标「等用户确认」，
+	// 是读会话判清后用 router_reconcile_node 定论；此前这一档只标「等用户确认」，
 	// 而确认没有生产入口，任务只能一轮轮 park（2026-12-17 砍掉那一档）。
 	UnverifiedNodes   []SupervisionNodeState `json:"unverified_nodes,omitempty"`
 	LastProgressAt    string                 `json:"last_progress_at,omitempty"`

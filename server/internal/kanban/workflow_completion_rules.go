@@ -60,10 +60,10 @@ func evaluateNodeDone(item *CompletionItemStatus, rows []NodeRun, rowsErr error,
 	}
 	// 结果转换器读不懂模型输出时会兜底出一个 done。那是「没能核对」，不算证据。
 	// 此前这条只标 needs_user 等人确认；确认没有生产入口，任务只会反复 park。
-	// 现在它就是普通缺口：驳回，Router 读会话判清后用 router_set_node_status 定论。
+	// 现在它就是普通缺口：驳回，Router 读会话判清后用 router_reconcile_node 定论。
 	if unverified, _ := latest.Output["unverified"].(bool); unverified {
 		item.Detail = fmt.Sprintf("节点 %s 的结论是转换器兜底的 done（没有核对过实际产出）；"+
-			"读它的会话判清活干没干完，再用 router_set_node_status 定论", nodeID)
+			"读它的会话判清活干没干完，再用 router_reconcile_node 定论", nodeID)
 		return
 	}
 	var missing []string
@@ -194,7 +194,7 @@ func completionItemsPassed(items []CompletionItemStatus) bool {
 //
 // 未验证 / 结果没落定 / 被中止都算硬缺口。此前它们只标 needs_user 等用户确认，
 // 而确认动作没有生产入口，任务只能反复 park；现在它们照常驳回，Router 拿到
-// completion_blocked 后用 router_read_node_session + router_set_node_status 定论。
+// completion_blocked 后用 router_read_node_session + router_reconcile_node 定论。
 func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) []CompletionItemStatus {
 	terminal := CompletionItemStatus{ID: "nodes_terminal", Label: "所有节点都已结束", Kind: "_implicit_terminal"}
 	if rowsErr != nil {
@@ -237,17 +237,17 @@ func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) [
 		case NodeRunSuccess, NodeRunSkipped:
 			if unverified, _ := latest.Output["unverified"].(bool); unverified {
 				item.Detail = fmt.Sprintf("节点 %s 自称完成，但结论没被核对过（转换器兜底）；"+
-					"读它的会话判清活干没干完，再用 router_set_node_status 定论", node.ID)
+					"读它的会话判清活干没干完，再用 router_reconcile_node 定论", node.ID)
 			} else {
 				item.Pass = true
 				item.Detail = "节点已完成"
 			}
 		case NodeRunUnknown:
 			item.Detail = fmt.Sprintf("节点 %s 结果没有落定（多为服务重启时无法确认副作用）；"+
-				"读它的会话判清，再用 router_set_node_status 定论", node.ID)
+				"读它的会话判清，再用 router_reconcile_node 定论", node.ID)
 		case NodeRunCancelled:
 			item.Detail = fmt.Sprintf("节点 %s 在这一轮被中止；活没干完就 router_resume_node，"+
-				"已被后续轮次做完就 router_set_node_status 定论", node.ID)
+				"已被后续轮次做完就 router_reconcile_node 定论", node.ID)
 		case NodeRunFail:
 			item.Detail = "节点执行失败"
 		default:
