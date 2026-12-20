@@ -51,17 +51,22 @@ func newWorkflowAdapterTestApp(t *testing.T) (*AppContext, string) {
 }
 
 func workflowAdapterExec(rootID string, task kanban.Task, node kanban.WorkflowNode, runflowNode kanban.RunflowNode) kanban.WorkflowNodeExecution {
+	strategy, key, err := kanban.WorkflowNodeSessionStrategy(node)
+	if err != nil {
+		panic(err)
+	}
 	return kanban.WorkflowNodeExecution{
-		RootID:        rootID,
-		Task:          task,
-		Node:          node,
-		RunflowNode:   runflowNode,
-		SessionPolicy: kanban.WorkflowNodeSessionPolicy(node),
-		Prompt:        "实现登录页",
+		RootID:              rootID,
+		Task:                task,
+		Node:                node,
+		RunflowNode:         runflowNode,
+		SessionStrategy:     strategy,
+		SpecifiedSessionKey: key,
+		Prompt:              "实现登录页",
 	}
 }
 
-func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
+func TestWorkflowNodeAdapterSessionStrategies(t *testing.T) {
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
 	task := kanban.Task{ID: "task-wf-1", TaskNumber: 7, Name: "工作流任务"}
@@ -72,7 +77,7 @@ func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
 	// 节点名，它不属于某个节点，只带这轮留言片段。（默认策略自 2026-12-13 起
 	// 是 per_node，共享 Run 会话必须显式声明。）
 	runNode := node
-	runNode.Params = map[string]any{"session_reuse_policy": kanban.SessionReuseRun}
+	runNode.Params = map[string]any{"session_strategy": kanban.SessionStrategyRun}
 	runExec := workflowAdapterExec(rootID, task, runNode, runflowNode)
 	runExec.UserInput = "把这轮做完"
 	first, err := app.EnsureWorkflowNodeSession(ctx, runExec)
@@ -97,54 +102,59 @@ func TestWorkflowNodeAdapterSessionReusePolicies(t *testing.T) {
 		t.Fatalf("run legacy resume = %q err=%v, want %q", got, err, first)
 	}
 
-	// 显式 per_node：每个节点实例自己的会话，名字带上节点名以区分。
+	// 显式 new_session：每个节点实例自己的会话，名字带上节点名以区分。
 	perNode := func(runID, nodeID string) string {
 		t.Helper()
 		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-" + nodeID, RunID: runID, NodeID: nodeID, Attempt: 1})
-		exec.SessionPolicy = kanban.SessionReusePerNode
+		exec.SessionStrategy = kanban.SessionStrategyNew
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)
 		if err != nil {
-			t.Fatalf("per_node %s: %v", nodeID, err)
+			t.Fatalf("new_session %s: %v", nodeID, err)
 		}
 		return key
 	}
 	nodeFirst := perNode("run-per-node", "build")
 	if got := sessionNameForTest(t, app, rootID, nodeFirst); got != "工作流任务 / #7 · 实现" {
-		t.Fatalf("per_node session name = %q, want 工作流任务 / #7 · 实现", got)
+		t.Fatalf("new_session session name = %q, want 工作流任务 / #7 · 实现", got)
 	}
 	if nodeSecond := perNode("run-per-node", "review"); nodeSecond == nodeFirst {
-		t.Fatal("per_node reused another node run's session")
+		t.Fatal("new_session reused another node run's session")
 	}
 	// Resume: the RunflowNode already has a bound session, so keep it.
 	resumed := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1, SessionKey: nodeFirst})
-	resumed.SessionPolicy = kanban.SessionReusePerNode
+	resumed.SessionStrategy = kanban.SessionStrategyNew
 	got, err = app.EnsureWorkflowNodeSession(ctx, resumed)
 	if err != nil || got != nodeFirst {
-		t.Fatalf("per_node resume = %q err=%v, want %q", got, err, nodeFirst)
+		t.Fatalf("new_session resume = %q err=%v, want %q", got, err, nodeFirst)
 	}
 	// same_stage continues the earlier iteration/attempt session.
 	same := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-3", RunID: "run-1", NodeID: "build", Attempt: 2})
-	same.SessionPolicy = kanban.SessionReuseSameStage
+	same.SessionStrategy = kanban.SessionStrategySameStage
 	same.ReuseSessionKey = nodeFirst
 	got, err = app.EnsureWorkflowNodeSession(ctx, same)
 	if err != nil || got != nodeFirst {
 		t.Fatalf("same_stage = %q err=%v, want %q", got, err, nodeFirst)
 	}
-	// always_new ignores the bound session.
-	fresh := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "build", Attempt: 3, SessionKey: first})
-	fresh.SessionPolicy = kanban.SessionReuseAlwaysNew
-	got, err = app.EnsureWorkflowNodeSession(ctx, fresh)
-	if err != nil {
-		t.Fatalf("always_new: %v", err)
+	// specified_session 绑到指名的已有会话，即使这个节点还没绑定过。
+	specified := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-4", RunID: "run-1", NodeID: "build", Attempt: 3})
+	specified.SessionStrategy = kanban.SessionStrategySpecified
+	specified.SpecifiedSessionKey = first
+	got, err = app.EnsureWorkflowNodeSession(ctx, specified)
+	if err != nil || got != first {
+		t.Fatalf("specified_session = %q err=%v, want %q", got, err, first)
 	}
-	if got == first {
-		t.Fatal("always_new reused the bound session")
+	// 指名的会话不存在：显式失败，不静默另起一条。
+	missing := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: "nr-6", RunID: "run-1", NodeID: "build", Attempt: 1})
+	missing.SessionStrategy = kanban.SessionStrategySpecified
+	missing.SpecifiedSessionKey = "session-that-is-not-there"
+	if got, err = app.EnsureWorkflowNodeSession(ctx, missing); err == nil {
+		t.Fatalf("specified_session with a missing session = %q, want an error", got)
 	}
 	// task_main explicitly joins the task main session.
 	mainTask := task
 	mainTask.MainSessionKey = first
 	mainExec := workflowAdapterExec(rootID, mainTask, node, kanban.RunflowNode{ID: "nr-5", RunID: "run-1", NodeID: "build", Attempt: 1})
-	mainExec.SessionPolicy = kanban.SessionReuseTaskMain
+	mainExec.SessionStrategy = kanban.SessionStrategyTaskMain
 	got, err = app.EnsureWorkflowNodeSession(ctx, mainExec)
 	if err != nil || got != first {
 		t.Fatalf("task_main = %q err=%v, want %q", got, err, first)
@@ -193,7 +203,7 @@ func TestWorkflowNodeAdapterSessionNamesDifferPerAttempt(t *testing.T) {
 		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-attempt", NodeID: "execute", Attempt: n})
 		// 重试标记属于「每节点一条会话」的语义；run 策略下重试回到同一条 Run
 		// 会话（那正是默认要的行为），所以这里显式 per_node 来钉命名规则。
-		exec.SessionPolicy = kanban.SessionReusePerNode
+		exec.SessionStrategy = kanban.SessionStrategyNew
 		exec.UserInput = "请提交修改"
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)
 		if err != nil {

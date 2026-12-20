@@ -17,27 +17,34 @@ export type WorkflowNodeDef = {
 export type WorkflowEdgeDef = { from: string; to: string; route?: string };
 
 /**
- * 工作流节点会话归属（2026-11-20 用户决策）：一轮 Run 默认共用一条会话
- * （后端 `session_reuse_policy=run`）。存量的 per_node / same_stage / always_new
- * 都表示「这个节点自己一段对话」，所以「另起会话」的判据是「显式策略且不是 run」。
+ * 节点首次会话策略（后端 `session_strategy`，见 workflow_session_strategy.go）。
+ * 未配置就是 `new_session`：每个 Agent 节点自己一段对话。「另起会话」的判据
+ * 是显式声明了一个不是 `run` 的策略 —— `run` 才是把整轮并成一条会话的那个。
  */
-export const WORKFLOW_NODE_NEW_SESSION_POLICY = "always_new";
+export const WORKFLOW_NODE_SESSION_STRATEGY_PARAM = "session_strategy";
+export const WORKFLOW_NODE_NEW_SESSION_STRATEGY = "new_session";
+export const WORKFLOW_NODE_SPECIFIED_SESSION_STRATEGY = "specified_session";
+export const WORKFLOW_NODE_SPECIFIED_SESSION_KEY_PARAM = "specified_session_key";
 
-export function workflowNodeStartsNewSession(node: WorkflowNodeDef): boolean {
-  const policy = String(node.params?.session_reuse_policy ?? "").trim();
-  return !!policy && policy !== "run";
+export function workflowNodeSessionStrategy(node: WorkflowNodeDef): string {
+  return String(node.params?.[WORKFLOW_NODE_SESSION_STRATEGY_PARAM] ?? "").trim();
 }
 
-/** 勾选写 always_new；取消删掉参数，回到这一轮 Run 的共享会话。 */
+export function workflowNodeStartsNewSession(node: WorkflowNodeDef): boolean {
+  const strategy = workflowNodeSessionStrategy(node);
+  return !!strategy && strategy !== "run";
+}
+
+/** 勾选显式写下 new_session；取消删掉参数，回落缺省（缺省同样是每节点一条会话）。 */
 export function setWorkflowNodeStartsNewSession(
   params: Record<string, unknown> | undefined,
   startsNew: boolean,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...(params ?? {}) };
   if (startsNew) {
-    next.session_reuse_policy = WORKFLOW_NODE_NEW_SESSION_POLICY;
+    next[WORKFLOW_NODE_SESSION_STRATEGY_PARAM] = WORKFLOW_NODE_NEW_SESSION_STRATEGY;
   } else {
-    delete next.session_reuse_policy;
+    delete next[WORKFLOW_NODE_SESSION_STRATEGY_PARAM];
   }
   return next;
 }

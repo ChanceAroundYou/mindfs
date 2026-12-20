@@ -22,17 +22,8 @@ const (
 	StatusFail        = "fail"
 	StatusCancelled   = "cancelled"
 
-	// 会话复用策略（workflow Agent 节点）。任务本身不再有阶段，
-	// 这些取值只由节点定义消费。
-	SessionReuseTaskMain  = "task_main"
-	SessionReuseSameStage = "same_stage"
-	SessionReuseAlwaysNew = "always_new"
-	// SessionReuseRun 让同一轮 Run 的所有节点共用一条会话，一次工作流就是
-	// 一段对话；自由度改造后不再是默认，节点可显式选择。
-	SessionReuseRun = "run"
-	// SessionReusePerNode 是 workflow Agent 节点的默认：每个节点实例用自己的
-	// session，避免并行推进的节点抢同一条会话；显式写 per_node 与缺省一致。
-	SessionReusePerNode = "per_node"
+	// 首次会话策略见 workflow_session_strategy.go：SessionStrategy 的取值与
+	// 校验都在那里。任务本身不再有阶段，策略只由节点定义消费。
 )
 
 // Task 是看板上的一张卡。任务没有阶段：一次用户留言 = 一轮对话，

@@ -239,18 +239,18 @@ test("nested 只借缩进，不改子会话语义", () => {
   assert.doesNotMatch(hook, /nested/, "nested must not leak into the subagent flag");
 });
 
-// 后端 SessionReuseRun 是默认值；节点级勾选是唯一的显式退出方式。
-test("节点「另起会话」写 always_new，取消则回到 Run 共享会话", () => {
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent" }), false, "缺省与其他节点共用会话");
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "run" } }), false);
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "per_node" } }), true);
-  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_reuse_policy: "always_new" } }), true);
+// 后端缺省是 new_session（每节点一条会话）；run 才是把整轮并成一条会话的策略。
+test("节点「另起会话」写 session_strategy=new_session，取消则回落缺省", () => {
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent" }), false, "没写策略时没有显式声明");
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "run" } }), false);
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "new_session" } }), true);
+  assert.equal(workflowNodeStartsNewSession({ id: "n", kind: "agent", params: { session_strategy: "specified_session" } }), true);
 
   const on = setWorkflowNodeStartsNewSession({ prompt: "实现" }, true);
-  assert.equal(on.session_reuse_policy, "always_new");
+  assert.equal(on.session_strategy, "new_session");
   assert.equal(on.prompt, "实现", "other params must be preserved");
   const off = setWorkflowNodeStartsNewSession(on, false);
-  assert.equal("session_reuse_policy" in off, false, "unchecking removes the param so the run session applies");
+  assert.equal("session_strategy" in off, false, "unchecking removes the param so the backend default applies");
 });
 
 test("节点属性面板接线到同一组判据", () => {

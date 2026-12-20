@@ -162,9 +162,9 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
-		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现", "session_reuse_policy": SessionReuseRun}},
-		{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查", "session_reuse_policy": SessionReuseRun}},
-		{ID: "probe", Kind: NodeKindAgent, Params: map[string]any{"prompt": "探针", "session_reuse_policy": SessionReuseAlwaysNew}},
+		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现", "session_strategy": SessionStrategyRun}},
+		{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查", "session_strategy": SessionStrategyRun}},
+		{ID: "probe", Kind: NodeKindAgent, Params: map[string]any{"prompt": "探针", "session_strategy": SessionStrategyNew}},
 	}}
 	run := &Runflow{ID: "share-run", TaskID: "share-task", Revision: 1, Graph: graph}
 	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {

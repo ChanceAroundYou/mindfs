@@ -9,7 +9,7 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-// SessionBinding 的三个来源都能解析；缺省是「未指定」（沿用 session_reuse_policy）。
+// SessionBinding 的三个来源都能解析；缺省是「未指定」（沿用 session_strategy）。
 func TestParseSessionBindingSources(t *testing.T) {
 	b, err := ParseSessionBinding(WorkflowNode{ID: "a", Params: map[string]any{}})
 	if err != nil || b.Mode != "" {

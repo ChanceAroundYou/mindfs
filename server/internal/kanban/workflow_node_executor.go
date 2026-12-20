@@ -33,17 +33,20 @@ type WorkflowNodeExecution struct {
 	Run             *Runflow
 	Node            WorkflowNode
 	RunflowNode     RunflowNode
-	SessionPolicy   string
+	// SessionStrategy 是这次执行用的首次会话策略（new_session / specified_session）。
+	// 只在节点还没绑定会话时决定新建还是绑指定的那条；已有绑定就用当前会话。
+	SessionStrategy SessionStrategy
+	// SpecifiedSessionKey 是 specified_session 指名的已有会话，其余策略下为空。
+	SpecifiedSessionKey string
+	// ReuseSessionKey 是 same_stage 往前找到的同 node+loop_path 会话，空表示没有。
+	ReuseSessionKey string
+	// RunSessionKey 是这一轮 Run 已经绑定的共享会话（run 策略）。空表示还没建：
+	// 适配器建好之后由 prepare 写回 Run，后续节点直接复用。
+	RunSessionKey string
 	// BoundSessionKey 是显式 session_id 绑定（节点 params.session_binding）：
 	// 适配器层校验会话存在并复用它；不存在显式拒绝，不静默新建。
 	BoundSessionKey string
-	// ReuseSessionKey is the earlier attempt/iteration session for
-	// session_reuse_policy=same_stage. Empty means there is none.
-	ReuseSessionKey string
-	// RunSessionKey 是这一轮 Run 已经绑定的共享会话（session_reuse_policy=run）。
-	// 为空表示还没建：适配器建好之后由 prepare 写回 Run，后续节点直接复用。
-	RunSessionKey string
-	Prompt        string
+	Prompt          string
 	// UserInput 是触发本次 Run 的用户留言（{previous_input} 的解析结果）。
 	// 它只用于给这条节点会话起一个能区分轮次的名字 —— 同一条任务每开一轮
 	// 就是一个新会话，名字全一样时用户在会话列表里分不出谁是谁。
@@ -116,24 +119,20 @@ type WorkflowNodeRunner interface {
 	RunWorkflowNode(ctx context.Context, exec WorkflowNodeExecution) (WorkflowNodeResult, error)
 }
 
-// WorkflowNodeSessionPolicy reads the node param. 默认是 per_node（自由度改造）：
-// 每个节点实例用自己的会话，避免并行推进的节点抢同一条会话；显式 run 才回到
-// 「一轮 Run 共用一条会话」，task_main 则并入任务主会话。
-func WorkflowNodeSessionPolicy(node WorkflowNode) string {
-	// 独立树节点的会话绝不能跨 workspace 复用：agent 池里的 CLI 进程在会话打开
-	// 那一刻就固定了 cwd（隔离实例 7434 实测），沿用一个在任务树里打开的 Run 会话
-	// 会让独立节点照样在任务树里干活 —— 独立树空转、合并无可合并。每棵独立树还是
-	// 一次新 attempt 的新目录，跨 attempt 复用同样落在旧树上，所以一律开新会话。
+// WorkflowNodeSessionStrategy 解析节点的首次会话策略（见 workflow_session_strategy.go）。
+//
+// 独立工作区节点一律落 new_session，忽略 specified_session：agent 池里的 CLI 进程
+// 在会话打开那一刻就固定了 cwd（隔离实例 7434 实测），绑到一条在任务树里打开的
+// 会话会让独立节点照样在任务树里干活 —— 独立树空转、合并无可合并。
+func WorkflowNodeSessionStrategy(node WorkflowNode) (SessionStrategy, string, error) {
+	strategy, key, err := ParseSessionStrategy(node)
+	if err != nil {
+		return "", "", err
+	}
 	if WorkflowNodeWorkspaceOf(node).Independent {
-		return SessionReuseAlwaysNew
+		return SessionStrategyNew, "", nil
 	}
-	raw, _ := node.Params["session_reuse_policy"].(string)
-	switch p := strings.TrimSpace(raw); p {
-	case SessionReuseTaskMain, SessionReuseSameStage, SessionReuseAlwaysNew, SessionReusePerNode, SessionReuseRun:
-		return p
-	default:
-		return SessionReusePerNode
-	}
+	return strategy, key, nil
 }
 
 // WorkflowNodePrompt returns the configured node prompt. Workflow agent nodes
@@ -331,17 +330,22 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		binding = SessionBinding{}
 	}
 	boundSessionKey := effectiveWorkflowBoundSessionKey(binding, runflowNode)
+	strategy, specifiedKey, err := effectiveWorkflowSessionStrategy(node, binding, runflowNode)
+	if err != nil {
+		return WorkflowNodeExecution{}, err
+	}
 	exec := WorkflowNodeExecution{
-		RootID:          task.RootID,
-		RuntimeRootPath: rootPath,
-		Task:            task,
-		Run:             run,
-		Node:            node,
-		RunflowNode:     runflowNode,
-		SessionPolicy:   effectiveWorkflowSessionPolicy(node, binding, runflowNode),
-		BoundSessionKey: boundSessionKey,
-		Prompt:          prompt,
-		UserInput:       values["previous_input"],
+		RootID:              task.RootID,
+		RuntimeRootPath:     rootPath,
+		Task:                task,
+		Run:                 run,
+		Node:                node,
+		RunflowNode:         runflowNode,
+		SessionStrategy:     strategy,
+		SpecifiedSessionKey: specifiedKey,
+		BoundSessionKey:     boundSessionKey,
+		Prompt:              prompt,
+		UserInput:           values["previous_input"],
 		// 层级只在这里解释一次：节点 params.model > workflow defaults.model >
 		// harness 全局默认（留空）。
 		//
@@ -349,9 +353,9 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 		// codex 不能被节点原始 profile 里的 claude 覆盖回去。
 		Profile: frozenExecutionProfile(run.Graph.AgentProfileFor(node), runflowNode),
 	}
-	// D2 same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一个
-	// session。RunflowNode 自己是新行，所以往前找最近一个已绑定 session 的行。
-	if exec.SessionPolicy == SessionReuseSameStage && strings.TrimSpace(runflowNode.SessionKey) == "" {
+	// same_stage：同一 node + loop_path 的历次 iteration/attempt 复用同一条会话。
+	// RunflowNode 自己是新行，所以往前找最近一个已绑定会话的行。
+	if strategy == SessionStrategySameStage && strings.TrimSpace(runflowNode.SessionKey) == "" {
 		key, err := store.LatestWorkflowNodeSessionKey(ctx, run.ID, node.ID, runflowNode.LoopPath)
 		if err != nil {
 			return WorkflowNodeExecution{}, err
@@ -360,7 +364,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	}
 	// run：一轮 Run 一条会话。持锁读-建-写回，并行分支同时起步时也只有一条
 	// 会话会被记成 Run 的会话（另一条的建会话请求在锁内看到已有 key 就复用）。
-	if exec.SessionPolicy == SessionReuseRun {
+	if strategy == SessionStrategyRun {
 		release := s.lockRunflowSession(run.ID)
 		defer release()
 		key, err := store.RunflowSessionKey(ctx, run.ID)
@@ -379,7 +383,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if err := store.EnsureTaskMainSession(ctx, task.ID, exec.RunflowNode.SessionKey); err != nil {
 		return WorkflowNodeExecution{}, err
 	}
-	if exec.SessionPolicy == SessionReuseRun && exec.RunflowNode.SessionKey != "" {
+	if strategy == SessionStrategyRun && exec.RunflowNode.SessionKey != "" {
 		// 先到先得；返回的 key 才是 Run 的会话。理论上锁内不会落败，跨进程
 		// 并发时仍以库里已写入的为准。
 		bound, err := store.SetRunflowSessionKey(ctx, run.ID, exec.RunflowNode.SessionKey)

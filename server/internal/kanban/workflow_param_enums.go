@@ -30,6 +30,11 @@ type NodeParamProblem struct {
 }
 
 func (p NodeParamProblem) String() string {
+	// 空值不是「不合法的值」而是「该给没给」：文案要说清缺什么，
+	// 否则用户以为是自己填的那个值不行。
+	if p.Value == "" {
+		return fmt.Sprintf("node %s: %s is required", p.NodeID, p.Param)
+	}
 	if len(p.Allowed) == 0 {
 		return fmt.Sprintf("node %s: %s=%q is not allowed", p.NodeID, p.Param, p.Value)
 	}
@@ -73,6 +78,8 @@ func nodeParamProblems(node WorkflowNode, defaultModel string, enums WorkflowPar
 	problems = append(problems, modelProblems(node.ID, params, lookup, defaultModel, enums)...)
 	problems = append(problems, enumProblems(node.ID, params, "effort", enums.Efforts)...)
 	problems = append(problems, enumProblems(node.ID, params, "fast_service", enums.FastServices)...)
+	// 会话策略的名单是固定的，不从 agent manifest 取，所以单独一条。
+	problems = append(problems, SessionStrategyProblems(node.ID, params)...)
 	return problems
 }
 

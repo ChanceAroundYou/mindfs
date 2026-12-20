@@ -4,29 +4,27 @@ import "strings"
 
 const workflowNodeSessionModeKey = "_mindfs_session_mode"
 
-// workflowSessionPolicyFor maps an explicit session binding to the node's reuse
-// policy. session_id bindings are resolved by the app adapter before policy use.
-func workflowSessionPolicyFor(node WorkflowNode, binding SessionBinding) string {
-	switch binding.Mode {
-	case SessionBindingNew:
-		return SessionReuseAlwaysNew
-	case SessionBindingRunflowMain:
-		return SessionReuseRun
-	}
-	return WorkflowNodeSessionPolicy(node)
-}
-
-func effectiveWorkflowSessionPolicy(node WorkflowNode, binding SessionBinding, runflowNode RunflowNode) string {
+// effectiveWorkflowSessionStrategy 解析这次执行真正生效的首次会话策略。
+//
+// 显式绑定与 Router 的表态先于节点自己声明的策略；没人抢先时才用节点参数。
+// Router 的 continue 不改策略 —— 它要的「当前会话」由 RunflowNode 已绑定的
+// key 直接给出（plan §8.2），策略只在首次绑定时参与。
+func effectiveWorkflowSessionStrategy(node WorkflowNode, binding SessionBinding, runflowNode RunflowNode) (SessionStrategy, string, error) {
 	if detachedNodeSession(runflowNode) {
-		return SessionReuseAlwaysNew
+		// 解绑过的节点不沿用旧绑定：一律新建。
+		return SessionStrategyNew, "", nil
 	}
 	switch sessionModeForRunflowNode(runflowNode) {
 	case RouterSessionModeNew:
-		return SessionReuseAlwaysNew
-	case RouterSessionModeContinue:
-		return SessionReusePerNode
+		return SessionStrategyNew, "", nil
 	}
-	return workflowSessionPolicyFor(node, binding)
+	switch binding.Mode {
+	case SessionBindingNew:
+		return SessionStrategyNew, "", nil
+	case SessionBindingRunflowMain:
+		return SessionStrategyRun, "", nil
+	}
+	return WorkflowNodeSessionStrategy(node)
 }
 
 func effectiveWorkflowBoundSessionKey(binding SessionBinding, runflowNode RunflowNode) string {

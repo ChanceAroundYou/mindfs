@@ -22,9 +22,9 @@ func BuiltinWorkflowDefinition() WorkflowDefinition {
 			Name: "普通对话",
 			Kind: NodeKindAgent,
 			Params: map[string]any{
-				"prompt":               "{previous_input}",
-				"writes_workspace":     true,
-				"session_reuse_policy": SessionReuseTaskMain,
+				"prompt":           "{previous_input}",
+				"writes_workspace": true,
+				"session_strategy": SessionStrategyTaskMain,
 			},
 		}},
 	}

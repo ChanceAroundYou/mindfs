@@ -344,7 +344,7 @@ func (s *TaskStore) FinishRunflowNode(ctx context.Context, runflowNode RunflowNo
 }
 
 // LatestWorkflowNodeSessionKey returns the most recent bound session for the
-// same run/node/loop path so session_reuse_policy=same_stage can continue it.
+// same run/node/loop path so session_strategy=same_stage can continue it.
 // No earlier binding is a normal state, not an error.
 func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nodeID, loopPath string) (string, error) {
 	var key string

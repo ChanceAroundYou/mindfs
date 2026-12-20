@@ -220,7 +220,7 @@ func (s *TaskStore) RunflowSessionKey(ctx context.Context, runID string) (string
 	return strings.TrimSpace(key), nil
 }
 
-// SetRunflowSessionKey 把这一轮 Run 绑到一条共享会话上（session_reuse_policy=run）。
+// SetRunflowSessionKey 把这一轮 Run 绑到一条共享会话上（session_strategy=run）。
 //
 // 先到先得：只在 session_key 还是空的时候写入，然后读回最终值。并行分支同时
 // 首次执行时，两边都会尝试建会话，但只有一条会被记成 Run 的会话；调用方拿
@@ -248,7 +248,7 @@ func (s *TaskStore) SetRunflowSessionKey(ctx context.Context, runID, sessionKey 
 }
 
 // RunflowIDForSession 反查这条会话当前绑定的是哪一轮 Run。先看 Run 共享
-// 会话（session_reuse_policy=run 的默认形态），再看节点会话。查询带上 task_id：
+// 会话（session_strategy=run 的默认形态），再看节点会话。查询带上 task_id：
 // 同一会话 key 理论上不会跨任务，但脏数据不该把别任务的事件挂过来。
 func (s *TaskStore) RunflowIDForSession(ctx context.Context, taskID, sessionKey string) (string, error) {
 	taskID = strings.TrimSpace(taskID)

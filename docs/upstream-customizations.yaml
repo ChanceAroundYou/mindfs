@@ -10722,7 +10722,7 @@ groups:
       - server/internal/session/manager_list_test.go
       - server/internal/api/http_sessions_list_test.go
     anchors:
-      - 'server/internal/kanban/types.go:	SessionReuseRun = "run"'
+      - 'server/internal/kanban/workflow_session_strategy.go:SessionStrategyRun SessionStrategy = "run"'
       - 'server/internal/kanban/workflow_session_name.go:func WorkflowRunSessionName(base, userInput string) string {'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) SetWorkflowRunSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) LatestTaskSessionKey(ctx context.Context, taskID string) (string, error) {'
@@ -10753,7 +10753,7 @@ groups:
       - 'web/src/components/session/sessionTaskGroups.ts:export function taskSessionMemberLabel(fullName: string, groupLabel: string): string {'
       - 'web/src/components/session/SessionCard.tsx:const shownName = stripNamePrefix ? taskSessionMemberLabel(displayName, stripNamePrefix) : displayName;'
       - 'web/src/components/session/SessionCard.tsx:paddingLeft: isSubagent || nested ? "10px" : 0,'
-      - 'web/src/shared/workflowModel.ts:export const WORKFLOW_NODE_NEW_SESSION_POLICY = "always_new";'
+      - 'web/src/shared/workflowModel.ts:export const WORKFLOW_NODE_NEW_SESSION_STRATEGY = "new_session";'
       - 'web/src/components/task/WorkflowNodeInspector.tsx:testId="workflow-node-new-session"'
       - 'web/src/components/session/sessionTaskGroups.ts:export function taskGroupAggregateState(members: readonly SessionItem[]): TaskGroupAggregate {'
       - 'web/src/components/session/TaskSessionGroupHeader.tsx:const aggregate = taskGroupAggregateState(members);'
@@ -23856,9 +23856,9 @@ groups:
       - 'server/internal/kanban/workflow_validate.go:uses removed placeholder {previous_output}'
       - 'server/internal/kanban/workflow_node_context_test.go:func TestWorkflowNodeContextInMalformedDegradesToDefault(t *testing.T) {'
   - id: G-ZB
-    title: "Agent 节点默认独立会话（per_node）"
+    title: "Agent 节点默认独立会话（session_strategy 缺省）"
     kind: feature
-    symptom: "改造前没写 session_reuse_policy 的 Agent 节点默认共用整轮 Run 的一条会话；改造后默认为 per_node：每个节点实例独立会话，需要共享时显式写 run。"
+    symptom: "改造前没写会话策略的 Agent 节点默认共用整轮 Run 的一条会话；改造后缺省就是每个节点实例独立会话，需要共享时显式写 run。2026-12-21（G-WTQ）参数与取值改名 session_strategy，缺省值 new_session；always_new / per_node 删除。"
     why: "看板 #200 第 3 项。默认共享会话会让并行/独立 worktree 的节点串到同一条对话上下文；合上游若把默认改回 run，节点独立执行与并行的收益会退化。"
     files:
       - server/internal/kanban/workflow_node_executor.go
@@ -23871,7 +23871,7 @@ groups:
       - server/internal/api/appcontext_workflow_test.go
     anchors:
       - 'server/internal/kanban/workflow_node_executor.go:func WorkflowNodeSessionPolicy(node WorkflowNode) string {'
-      - 'server/internal/api/appcontext_workflow_test.go:runNode.Params = map[string]any{"session_reuse_policy": kanban.SessionReuseRun}'
+      - 'server/internal/api/appcontext_workflow_test.go:runNode.Params = map[string]any{"session_strategy": kanban.SessionStrategyRun}'
   - id: G-ZC
     title: "工作流并行按运行时 workspace 锁串行化"
     kind: feature
@@ -25015,7 +25015,7 @@ groups:
       - 'server/internal/kanban/workflow_node_agent_auto.go:func ResolveNodeAgentProfile(profile WorkflowNodeAgentProfile) (WorkflowNodeAgentProfile, error) {'
       - 'internal/dispatch/manifest.go:func ResolveAgent(model string) (string, bool) {'
       - 'internal/dispatch/manifest.go:var agentManifests = map[string]Manifest{"claude": claudeManifest, "codex": codexManifest}'
-      - 'server/internal/kanban/workflow_node_session_selection.go:func effectiveWorkflowSessionPolicy('
+      - 'server/internal/kanban/workflow_node_session_selection.go:func effectiveWorkflowSessionStrategy('
       - 'server/internal/kanban/workflow_runtime_node_admin.go:if err := validateWorkflowNodeModel(profile, "", nodeID); err != nil {'
       - "server/internal/kanban/task_store.go:UPDATE workflow_node_runs SET session_key = ''"
       - 'server/internal/kanban/router_supervision_tools.go:"session_mode": map[string]any'
@@ -25297,7 +25297,9 @@ groups:
       - server/internal/kanban/service_test.go
       - server/internal/testutil/kanbantemplate.go
       - server/internal/testutil/kanbantemplate_test.go
+      - server/internal/kanban/workflow_session_strategy.go
     tests:
+      - server/internal/kanban/workflow_session_strategy_test.go
       - server/internal/kanban/service_comments_router_test.go
       - server/internal/kanban/workflow_comments_waiting_delivery_test.go
       - server/internal/kanban/workflow_runtime_test.go
@@ -25329,3 +25331,5 @@ groups:
       - 'server/internal/kanban/pending_ask.go:CREATE TABLE IF NOT EXISTS pending_asks ('
       - 'server/internal/kanban/message_queue.go:CREATE TABLE IF NOT EXISTS message_queue ('
       - 'server/internal/testutil/kanbantemplate.go:func EnableKanbanTemplateDB() (func() error, error)'
+      - 'server/internal/kanban/workflow_session_strategy.go:func ParseSessionStrategy(node WorkflowNode) (SessionStrategy, string, error)'
+      - 'server/internal/api/appcontext_workflow.go:case kanban.SessionStrategySpecified:'

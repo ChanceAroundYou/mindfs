@@ -87,42 +87,39 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 		}
 		return bound, nil
 	}
-	policy := strings.TrimSpace(exec.SessionPolicy)
-	if policy == "" {
-		policy = kanban.WorkflowNodeSessionPolicy(exec.Node)
+	// 首次会话策略只在节点第一次建立绑定时生效。已经绑定过的会话就是「当前
+	// Session」：继续、重试、恢复都用它，不为同一次执行换会话（plan §8.2）。
+	if reusable(exec.RunflowNode.SessionKey) {
+		return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 	}
-	switch policy {
-	case kanban.SessionReuseTaskMain:
-		// D2: task_main is the only policy that deliberately joins the task's
-		// main conversation; everything else must stay node-scoped.
+	switch exec.SessionStrategy {
+	case kanban.SessionStrategySpecified:
+		// 指名一条会话就必须是那条：不存在显式失败，绝不静默另起一条。
+		if !reusable(exec.SpecifiedSessionKey) {
+			return "", fmt.Errorf("specified_session_key 指向不存在的会话：%s", strings.TrimSpace(exec.SpecifiedSessionKey))
+		}
+		return strings.TrimSpace(exec.SpecifiedSessionKey), nil
+	case kanban.SessionStrategyTaskMain:
+		// 只有显式策略才进入任务主会话；空值/未知值都落到默认分支。
 		if reusable(exec.Task.MainSessionKey) {
 			return strings.TrimSpace(exec.Task.MainSessionKey), nil
 		}
-	case kanban.SessionReuseSameStage:
+	case kanban.SessionStrategySameStage:
 		if reusable(exec.ReuseSessionKey) {
 			return strings.TrimSpace(exec.ReuseSessionKey), nil
 		}
-		if reusable(exec.RunflowNode.SessionKey) {
-			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
-		}
-	case kanban.SessionReuseAlwaysNew:
-		// Explicitly never reuse.
-	case kanban.SessionReuseRun:
-		// 2026-11-20 起的默认：一轮 Run 一条会话。Run 已绑定的会话优先；没有
-		// 时回落到这个 RunflowNode 自己已绑定的会话 —— 升级前创建的 Run 没有共享
-		// 会话，恢复中的节点必须继续它原来那段对话，而不是被切到新对话。
+	case kanban.SessionStrategyRun:
+		// 一轮 Run 一条会话。Run 已绑定的会话优先；没有时回落到这个 RunflowNode
+		// 自己已绑定的会话 —— 升级前创建的 Run 没有共享会话，恢复中的节点必须
+		// 继续它原来那段对话，而不是被切到新对话。
 		if reusable(exec.RunSessionKey) {
 			return strings.TrimSpace(exec.RunSessionKey), nil
 		}
 		if reusable(exec.RunflowNode.SessionKey) {
 			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
 		}
-	default: // per_node
-		// A persisted RunflowNode session means this is a resume/re-claim, not a
-		// fresh attempt; continue the conversation it already started.
-		if reusable(exec.RunflowNode.SessionKey) {
-			return strings.TrimSpace(exec.RunflowNode.SessionKey), nil
-		}
+	default:
+		// new_session（未配置时的默认）：没有已绑定的会话，就新建一条。
 	}
 	profile := workflowNodeProfile(exec)
 	base := kanban.TaskSessionName(strings.TrimSpace(exec.Task.Name), exec.Task.TaskNumber)
@@ -142,7 +139,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	// 里完全一样。把节点名、重试/循环标记与触发这轮的用户留言拼进后缀，轮次之间
 	// 才分得开。
 	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.RunflowNode)
-	if policy == kanban.SessionReuseRun {
+	if exec.SessionStrategy == kanban.SessionStrategyRun {
 		// 共享会话不属于某个节点：名字里不出现节点名，只带这轮留言的片段。
 		name = kanban.RunflowSessionName(base, exec.UserInput)
 	}

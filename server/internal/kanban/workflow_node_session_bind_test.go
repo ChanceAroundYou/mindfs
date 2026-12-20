@@ -163,8 +163,8 @@ func TestDetachedNodeIgnoresInitialSession(t *testing.T) {
 		if got := effectiveWorkflowBoundSessionKey(binding, n); got != "" {
 			t.Errorf("revived %q", got)
 		}
-		if got := effectiveWorkflowSessionPolicy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, n); got != SessionReuseAlwaysNew {
-			t.Errorf("reapplied policy %q", got)
+		if got, _, err := effectiveWorkflowSessionStrategy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, n); err != nil || got != SessionStrategyNew {
+			t.Errorf("reapplied policy %q (%v)", got, err)
 		}
 	}
 }

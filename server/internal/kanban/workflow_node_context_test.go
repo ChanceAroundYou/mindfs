@@ -230,11 +230,15 @@ func TestWorkflowAuthoringRejectsRemovedPreviousOutputPlaceholder(t *testing.T) 
 	}
 }
 
-// Agent 节点默认独立会话（per_node），不再默认共用整轮 Run 的一条会话。
-func TestWorkflowNodeSessionPolicyDefaultsToPerNode(t *testing.T) {
+// Agent 节点默认独立会话（new_session），不再默认共用整轮 Run 的一条会话。
+func TestWorkflowNodeSessionStrategyDefaultsToNewSession(t *testing.T) {
 	node := WorkflowNode{ID: "n", Kind: NodeKindAgent, Params: map[string]any{}}
-	if got := WorkflowNodeSessionPolicy(node); got != SessionReusePerNode {
-		t.Fatalf("default session policy = %q, want %q", got, SessionReusePerNode)
+	got, _, err := WorkflowNodeSessionStrategy(node)
+	if err != nil {
+		t.Fatalf("WorkflowNodeSessionStrategy: %v", err)
+	}
+	if got != SessionStrategyNew {
+		t.Fatalf("default session strategy = %q, want %q", got, SessionStrategyNew)
 	}
 }
 

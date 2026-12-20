@@ -251,9 +251,9 @@ export const zhCNTasks = {
   "task.workflowCanvas.planModeShort": "Plan",
   "task.workflowCanvas.newSessionPerNodeShort": "新会话",
   "task.workflowCanvas.independentWorktreeShort": "worktree",
-  // 2026-11-20 用户决策：一轮 Run 默认共用一条会话，节点可显式另起。
+  // 首次会话策略缺省就是「每节点一条会话」；这一项把意图显式写进节点定义。
   "task.workflowCanvas.newSessionPerNode": "本节点另起会话",
-  "task.workflowCanvas.newSessionPerNodeHint": "默认与其他节点共用同一轮的会话；勾选后这个节点单独开一段对话。",
+  "task.workflowCanvas.newSessionPerNodeHint": "缺省就是这个节点单独一段对话；勾选把 session_strategy=new_session 显式写进节点，取消则回到缺省。",
   "task.workflowCanvas.independentWorktree": "本节点独立 worktree",
   "task.workflowCanvas.independentWorktreeHint": "勾选后这个节点单建一棵树，可与共享主树并发；结束时按项目当前分支合并。项目没有当前分支时这一轮会直接失败。",
   "task.workflowCanvas.planMode": "Plan 模式（只出方案、不改文件）",

@@ -16,7 +16,7 @@ func TestSessionBindingSourceResolution(t *testing.T) {
 	runflowNode := kanban.RunflowNode{ID: "nr-1", RunID: "run-1", NodeID: "build", Attempt: 1}
 
 	seed := workflowAdapterExec(rootID, task, node, runflowNode)
-	seed.SessionPolicy = kanban.SessionReuseAlwaysNew
+	seed.SessionStrategy = kanban.SessionStrategyNew
 	existing, err := app.EnsureWorkflowNodeSession(ctx, seed)
 	if err != nil {
 		t.Fatalf("seed session: %v", err)

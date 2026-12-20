@@ -134,7 +134,7 @@ export function orderTaskGroupedRows(
 /**
  * 分组头显示的任务称呼。会话名的两种来源都要能剥回任务本身：
  *   - 一轮 Run 的共享会话：「任务名 · 第一条留言摘要」
- *   - 显式 per_node / 旧数据的节点会话：「任务名 / #7 · 第一条留言摘要」
+ *   - 显式节点会话（session_strategy 非 run）/ 旧数据的节点会话：「任务名 / #7 · 第一条留言摘要」
  * 取第一条有名字的会话即可 —— 同组会话的任务基名是同一次调用算出来的，必然一致。
  */
 export function taskSessionGroupLabel(sessions: SessionItem[]): string {

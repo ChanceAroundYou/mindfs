@@ -102,8 +102,8 @@ func TestSelectedDirectExecutionCreatesBuiltInRunflow(t *testing.T) {
 	if node.Kind != NodeKindAgent {
 		t.Fatalf("node kind = %q, want agent", node.Kind)
 	}
-	if got := node.Params["session_reuse_policy"]; got != SessionReuseTaskMain {
-		t.Fatalf("session_reuse_policy = %v, want %q", got, SessionReuseTaskMain)
+	if got := node.Params["session_strategy"]; got != SessionStrategyTaskMain {
+		t.Fatalf("session_strategy = %v, want %q", got, SessionStrategyTaskMain)
 	}
 	if agentAct.RunID != run.ID {
 		t.Fatalf("agent activity run_id = %q, want %q", agentAct.RunID, run.ID)
@@ -251,8 +251,8 @@ func TestBuiltInRunflowRunflowNodesThroughNodeRunner(t *testing.T) {
 		t.Fatalf("node runner calls = %d, want 1", len(runner.execs))
 	}
 	exec := runner.execs[0]
-	if exec.SessionPolicy != SessionReuseTaskMain {
-		t.Fatalf("session policy = %q, want %q", exec.SessionPolicy, SessionReuseTaskMain)
+	if exec.SessionStrategy != SessionStrategyTaskMain {
+		t.Fatalf("session policy = %q, want %q", exec.SessionStrategy, SessionStrategyTaskMain)
 	}
 	if exec.Task.MainSessionKey != "sess-main" {
 		t.Fatalf("exec task main session = %q, want sess-main", exec.Task.MainSessionKey)

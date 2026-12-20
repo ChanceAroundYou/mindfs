@@ -154,7 +154,7 @@ func (s *ActivityService) beginRunflowVersion(
 // persistRunflow creates the data-plane run, links it to the agent activity,
 // and (when an executor is wired) starts asynchronous execution.
 //
-// sessionMode 只影响 Run 的共享会话（session_reuse_policy=run）：continue 时
+// sessionMode 只影响 Run 的共享会话（session_strategy=run）：continue 时
 // 先绑定任务最近实际在用的会话，new/空则留空，由第一个节点惰性建新会话。
 func (s *ActivityService) persistRunflow(ctx context.Context, task Task, version WorkflowVersion, userActivityID string, agentAct *TaskActivity, sessionMode string) (*Runflow, error) {
 	if s.tasks == nil {

@@ -220,7 +220,7 @@ func (s *TaskStore) TaskRuntimeSessionKeys(ctx context.Context, taskID string) (
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// session_reuse_policy=run（2026-11-20 起的默认）：一轮 Run 的共享会话只记
+	// session_strategy=run（2026-11-20 起的默认）：一轮 Run 的共享会话只记
 	// 在 runflows.session_key 上，节点行反查不到，必须单独收一遍。
 	rows, err = s.db.QueryContext(ctx,
 		`SELECT DISTINCT session_key FROM runflows WHERE task_id = ? AND session_key != ''`, taskID)

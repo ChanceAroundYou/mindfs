@@ -244,7 +244,7 @@ export const enUSTasks = {
   "task.workflowCanvas.newSessionPerNodeShort": "New session",
   "task.workflowCanvas.independentWorktreeShort": "Worktree",
   "task.workflowCanvas.newSessionPerNode": "Start a new session for this node",
-  "task.workflowCanvas.newSessionPerNodeHint": "By default every node shares the run's session; check this to give the node its own conversation.",
+  "task.workflowCanvas.newSessionPerNodeHint": "Every node gets its own conversation by default; checking this writes session_strategy=new_session explicitly, unchecking falls back to that default.",
   "task.workflowCanvas.independentWorktree": "Own worktree for this node",
   "task.workflowCanvas.independentWorktreeHint": "Check this to give the node its own git tree, so it can run alongside the shared tree; it is merged into the project's current branch when the node finishes. If the project has no current branch this round fails.",
   "task.workflowCanvas.planMode": "Plan mode (plan only, no file changes)",
