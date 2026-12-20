@@ -106,9 +106,10 @@ func TestAutonomousManagementActionsAllowedWithoutUserMessage(t *testing.T) {
 			t.Fatalf("%s should be available to autonomous task management", kind)
 		}
 	}
-	for _, kind := range []RouterActionKind{RouterActionDeliver, RouterActionAnswerWaiting} {
-		if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), kind) {
-			t.Fatalf("%s must keep a real user message", kind)
-		}
+	if routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionDeliver) {
+		t.Fatal("deliver must keep a real user message")
+	}
+	if !routeActionAllowedWithoutUserActivity(string(RouterTriggerRunStalled), RouterActionAnswerWaiting) {
+		t.Fatal("answer_ask must be available to autonomous task management")
 	}
 }
