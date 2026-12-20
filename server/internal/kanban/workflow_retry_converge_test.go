@@ -79,14 +79,14 @@ func TestRetryRefusesUnknownNodeWhoseSessionIsStillRunning(t *testing.T) {
 		t.Fatalf("retry after session stopped: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2); err != nil {
-		t.Fatalf("attempt 2 missing after the session stopped: %v", err)
+	if got, err := store.WorkflowNodeRunByID(ctx, original.ID); err != nil || got.ExecutionGen != 1 {
+		t.Fatalf("new generation missing after the session stopped: %v", err)
 	}
 }
 
 func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing.T) {
 	ctx := context.Background()
-	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-terminal")
+	svc, _, store, _, run := newRuntimeHarness(t, agentGraph("build"), "run-retry-terminal")
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
 
@@ -107,17 +107,19 @@ func TestRetryConvergedTerminalAttemptIsRefusedWithoutDuplicateLedger(t *testing
 	if _, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, claimed); err != nil {
 		t.Fatalf("seed attempt 2: %v", err)
 	}
-	attempt2, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
-	if err != nil {
-		t.Fatalf("load attempt 2: %v", err)
+	next := latestAttemptRow(t, store, run.ID, original.NodeID)
+	if next.ID != claimed.ID || next.ExecutionGen != claimed.ExecutionGen+1 {
+		t.Fatal("retry lost node identity")
 	}
-	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, attempt2, "seed"); err != nil {
-		t.Fatalf("mark attempt 2: %v", err)
+	if changed, err := store.MarkWorkflowNodeRunUnknown(ctx, next, "seed"); err != nil || !changed {
+		t.Fatalf("mark new execution: %v", err)
 	}
 	before := retryEventCount(t, store, run.ID)
-
-	if _, err := svc.CreateWorkflowNodeAttempt(ctx, root.ID, task.ID, original.ID, "user_retry"); !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
-		t.Fatalf("retry converging on a terminal attempt = %v, want ErrWorkflowNodeRunNotActionable", err)
+	if _, won, err := store.CreateRetryWorkflowNodeRun(ctx, run, claimed); won || !errors.Is(err, ErrWorkflowNodeRunNotActionable) {
+		t.Fatalf("obsolete execution requeued: %v", err)
+	}
+	if got := latestAttemptRow(t, store, run.ID, original.NodeID); got.ExecutionGen != next.ExecutionGen || got.Status != NodeRunUnknown {
+		t.Fatal("stale retry altered node")
 	}
 	if after := retryEventCount(t, store, run.ID); after != before {
 		t.Fatalf("node_retried events = %d, want unchanged %d", after, before)

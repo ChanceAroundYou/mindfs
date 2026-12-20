@@ -444,6 +444,15 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 		s.noteQuotaHold(ctx, store, task, quotaHoldNoticeID(original.ID),
 			quotaHoldNoticeBody(original.NodeID, notBefore, used, supervisionMaxHoldsPerRun), "", ActivitySeverityInfo, ActivityClassDiagnostic)
 	}
+	original.Input = cloneWorkflowOutput(original.Input)
+	if original.Input == nil {
+		original.Input = map[string]any{}
+	}
+	delete(original.Input, "prev_attempt_progress")
+	if progress := s.prevAttemptProgress(ctx, task.RootID, original); progress != "" {
+		original.Input["prev_attempt_progress"] = progress
+	}
+	original.NotBefore = notBefore
 	retried, created, err := store.createRetryWorkflowNodeRunWithSessionMode(ctx, run, original, sessionMode, targetSessionKey)
 	if err != nil {
 		return NodeRun{}, err
@@ -459,22 +468,10 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 		return NodeRun{}, fmt.Errorf("%w: attempt %d of node %s already exists as %s",
 			ErrWorkflowNodeRunNotActionable, retried.Attempt, retried.NodeID, retried.Status)
 	}
-	if err := s.attachPrevAttemptProgress(ctx, store, task.RootID, original, &retried); err != nil {
-		return NodeRun{}, err
-	}
-	if notBefore != "" {
-		if err := store.SetWorkflowNodeRunNotBefore(ctx, retried.ID, notBefore); err != nil {
-			return NodeRun{}, err
-		}
-		retried.NotBefore = notBefore
-	}
 	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: retried.ID,
-		Attempt: retried.Attempt, Payload: map[string]any{"prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
+		Attempt: retried.Attempt, Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
 	}); err != nil {
-		return NodeRun{}, err
-	}
-	if err := s.resetWorkflowNodeProjection(ctx, store, run.ID, original.NodeID); err != nil {
 		return NodeRun{}, err
 	}
 	if err := store.UpdateTaskStatus(ctx, task.ID, StatusRunning, false); err != nil {
@@ -482,7 +479,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	}
 	_ = store.AddEvent(ctx, TaskEvent{
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_retried",
-		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "prev_attempt_id": original.ID, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
+		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
 		CreatedAt: time.Now().UTC(),
 	})
 	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "retry"); err != nil {

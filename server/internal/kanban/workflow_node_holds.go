@@ -146,8 +146,9 @@ func supervisionRetriesUsed(rows []NodeRun, nodeID string) int {
 		if nr.NodeID != nodeID || nr.LoopPath != "" {
 			continue
 		}
-		if nr.Attempt > maxAttempt {
-			maxAttempt = nr.Attempt
+		used, _ := toInt(nr.Input["supervision_retries"])
+		if nr.Attempt+used > maxAttempt {
+			maxAttempt = nr.Attempt + used
 		}
 		if nr.PrevAttemptID == "" {
 			continue

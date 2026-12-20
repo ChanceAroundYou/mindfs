@@ -35,29 +35,8 @@ func (s *Service) prevAttemptProgress(ctx context.Context, rootID string, origin
 	return ""
 }
 
-// attachPrevAttemptProgress 把前一 attempt 的会话进度（prevAttemptProgress
-// 生成）写进新尝试的 Input["prev_attempt_progress"] 并落库，prepareWorkflowNodeAt
-// 再拼进 prompt。重试开新会话不带前情时，worker 只能把上一轮做过的事重查
-// 一遍（#78）。读失败/为空不挡重试——前情是增益，不是准入条件。
-func (s *Service) attachPrevAttemptProgress(ctx context.Context, store *TaskStore, rootID string, original NodeRun, retried *NodeRun) error {
-	progress := s.prevAttemptProgress(ctx, rootID, original)
-	if progress == "" {
-		return nil
-	}
-	if retried.Input == nil {
-		retried.Input = map[string]any{}
-	}
-	retried.Input["prev_attempt_progress"] = progress
-	return store.UpsertWorkflowNodeRun(ctx, *retried)
-}
-
 // RetryFailedWorkflowNode 是主动监管的重试端口（ActivityNodeRetrier 的实现）。
-// 它只做两件事：幂等检查 + 复用显式重试的既有语义（attempt+1、链接原行、写
-// node_retried 账本、重置投影、唤醒 driver）。
-//
-// 幂等检查是必须的：CreateWorkflowNodeAttempt 内部用 Claim 让「同一 attempt」
-// 只建一次行，但账本事件与唤醒是无条件追加的，重放会产生第二条 node_retried。
-// 这里以「已经存在 PrevAttemptID = 原行」的下一尝试为判据直接返回。
+// 已领取的重试直接返回原节点，不重复发出重试事件。
 func (s *Service) RetryFailedWorkflowNode(ctx context.Context, rootID, taskID, nodeRunID, reason string) (NodeRun, error) {
 	return s.RetryFailedWorkflowNodeWithSession(ctx, rootID, taskID, nodeRunID, reason, "", "")
 }
@@ -104,7 +83,7 @@ func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeR
 		return NodeRun{}, false, err
 	}
 	for _, nr := range runs {
-		if nr.PrevAttemptID == nodeRunID {
+		if nr.PrevAttemptID == nodeRunID || (nr.ID == nodeRunID && nr.ExecutionGen > 0 && (nr.Status == NodeRunRunning || nr.Status == NodeRunQueued || nr.Status == NodeRunSuccess)) {
 			return nr, true, nil
 		}
 	}

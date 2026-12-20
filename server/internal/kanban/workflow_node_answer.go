@@ -57,7 +57,14 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	// 不能按「已有后继尝试」判重 —— 那个后继可能是上一次答复建的，把这次的新
 	// 答复当成重放吞掉正是 #152 的形态（2026-12-06）。
 	if activityID != "" {
+		prior, err := answeredNodeID(ctx, store.db, run.ID, activityID)
+		if err != nil {
+			return NodeRun{}, false, err
+		}
 		for _, nr := range runs {
+			if prior == nr.ID {
+				return nr, false, nil
+			}
 			if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {
 				return nr, false, nil
 			}
@@ -117,12 +124,10 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 		return NodeRun{}, false, err
 	}
 	if !created {
-		// 并发里另一条答复已经占了下一个 attempt。同一活动视为重放；不同活动
-		// 必须明确失败，绝不静默丢弃。
-		if got, _ := answered.Input["user_answer_activity_id"].(string); activityID != "" && strings.TrimSpace(got) == activityID {
+		if activityID != "" {
 			return answered, false, nil
 		}
-		return NodeRun{}, false, fmt.Errorf("%w: attempt %d for node %s is already being created by another answer", ErrWorkflowNodeAnswerNotActionable, answered.Attempt, answered.NodeID)
+		return NodeRun{}, false, ErrWorkflowNodeAnswerNotActionable
 	}
 	reason := "user_answer"
 	if isRouterNodeAnswer(answered.Input) {
@@ -131,7 +136,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: answered.ID,
 		Attempt: answered.Attempt, Payload: map[string]any{
-			"prev_attempt_id":    original.ID,
+			"execution_gen":      answered.ExecutionGen,
 			"reason":             reason,
 			"answer_activity_id": activityID,
 			"answer_excerpt":     truncateRouterText(body, 200),
@@ -141,9 +146,6 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	}); err != nil {
 		return NodeRun{}, false, err
 	}
-	if err := s.resetWorkflowNodeProjection(ctx, store, run.ID, original.NodeID); err != nil {
-		return NodeRun{}, false, err
-	}
 	if err := store.UpdateTaskStatus(ctx, task.ID, StatusRunning, false); err != nil {
 		return NodeRun{}, false, err
 	}
@@ -151,7 +153,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 		ID: newID("event"), TaskID: task.ID, Type: "workflow_node_answered",
 		Payload: eventPayload(map[string]any{
 			"node_id": original.NodeID, "node_run_id": answered.ID,
-			"prev_attempt_id": original.ID, "answer_activity_id": activityID,
+			"execution_gen": answered.ExecutionGen, "answer_activity_id": activityID,
 			"session_mode": sessionMode, "session_key": targetSessionKey,
 		}),
 		CreatedAt: time.Now().UTC(),

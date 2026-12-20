@@ -414,7 +414,9 @@ func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun
 		return prompt + "\n\n## Router 答复（非用户授权）\n" + answer + "\n请基于这个答复继续完成本节点。"
 	}
 	b.WriteString("\n\n## 用户答复\n")
-	if store != nil && strings.TrimSpace(nodeRun.PrevAttemptID) != "" {
+	if question, _ := nodeRun.Input["answered_question"].(string); question != "" {
+		b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> " + strings.ReplaceAll(truncateRouterText(question, 600), "\n", "\n> ") + "\n\n")
+	} else if store != nil && strings.TrimSpace(nodeRun.PrevAttemptID) != "" {
 		if prev, err := store.WorkflowNodeRunByID(ctx, nodeRun.PrevAttemptID); err == nil {
 			if question := strings.TrimSpace(nodeRunText(prev, "question", "reason", "summary", "error")); question != "" {
 				b.WriteString("你上一次在这个节点停下来向用户提了问题：\n> ")

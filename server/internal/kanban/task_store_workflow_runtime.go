@@ -30,8 +30,9 @@ func (s *TaskStore) WorkflowNodeRunByID(ctx context.Context, id string) (NodeRun
 func (s *TaskStore) WorkflowNodeHasSession(ctx context.Context, runID, nodeID, sessionKey string) (bool, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM workflow_node_runs WHERE run_id=? AND node_id=? AND session_key=?`,
-		strings.TrimSpace(runID), strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey)).Scan(&count)
+		`SELECT EXISTS(SELECT 1 FROM workflow_node_runs WHERE run_id=?1 AND node_id=?2 AND session_key=?3
+ UNION ALL SELECT 1 FROM workflow_run_events WHERE run_id=?1 AND node_id=?2 AND type IN (?4,?5) AND json_extract(payload_json,'$.previous_session_key')=?3)`,
+		strings.TrimSpace(runID), strings.TrimSpace(nodeID), strings.TrimSpace(sessionKey), WorkflowEventNodeQueued, WorkflowEventNodeSessionBound).Scan(&count)
 	return count > 0, err
 }
 
@@ -282,23 +283,12 @@ func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Contex
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
-	next := NodeRun{
-		ID:              workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
-		RunID:           run.ID,
-		NodeID:          original.NodeID,
-		LoopPath:        original.LoopPath,
-		Iteration:       original.Iteration,
-		Attempt:         original.Attempt + 1,
-		Agent:           original.Agent,
-		Model:           workflowRunNodeModelForAttempt(run, original),
-		CapabilityBasis: original.CapabilityBasis,
-		SessionKey:      "",
-		Input:           cloneWorkflowOutput(original.Input),
-		Status:          NodeRunQueued,
-		PrevAttemptID:   original.ID,
-	}
-	if next.Input == nil {
-		next.Input = map[string]any{}
+	next := resumedNode(run, original)
+	if original.Status == NodeRunFail || original.Status == NodeRunUnknown {
+		if kind, _ := classifySupervisionFailure(original); kind != SupervisionFailureQuota {
+			used, _ := toInt(next.Input["supervision_retries"])
+			next.Input["supervision_retries"] = used + 1
+		}
 	}
 	if sessionMode == RouterSessionModeContinue {
 		next.SessionKey = strings.TrimSpace(sessionKey)
@@ -310,21 +300,22 @@ func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Contex
 	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
 		next.BindingVersion++
 	}
-	if original.Status == NodeRunSuccess {
-		return s.reopenSuccessfulNode(ctx, original, next)
-	}
-	return s.claimWorkflowNodeRun(ctx, next, &original)
+	return s.requeueNode(ctx, run, original, next, "")
 }
 
-// CreateAnsweredWorkflowNodeRun 是「带着用户答复重跑」的尝试行：在重试行基础上
-// 显式续用原会话，并把答复写进 Input。
-//
-// 答复不能只放在一条 comment/outbox 行里：那个通道只在节点回合**结束**时被消费，
-// 而停住的节点没有在跑的回合。写进 NodeRun.Input 才能保证下一次 prepare 一定能
-// 看到它（并且随行持久化，进程重启也不丢）。
-//
-// created=false 表示该 (node, attempt+1) 已被并发调用建好；此时返回的是既有行，
-// 调用方必须自己核对是不是自己的答复，不能假装成功。
+func resumedNode(run *WorkflowRun, original NodeRun) NodeRun {
+	next := original
+	next.Model = workflowRunNodeModelForAttempt(run, original)
+	next.Input = cloneWorkflowOutput(original.Input)
+	if next.Input == nil {
+		next.Input = map[string]any{}
+	}
+	next.Status = NodeRunQueued
+	next.SessionKey = ""
+	next.Output = nil
+	return next
+}
+
 func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {
 	return s.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, answer, activityID, RouterSessionModeContinue, original.SessionKey)
 }
@@ -337,29 +328,14 @@ func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Con
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
-	input := cloneWorkflowOutput(original.Input)
-	if input == nil {
-		input = map[string]any{}
+	if original.Status != NodeRunWaitingUser {
+		return NodeRun{}, false, ErrWorkflowNodeAnswerNotActionable
 	}
-	input["user_answer"] = strings.TrimSpace(answer)
-	if activityID = strings.TrimSpace(activityID); activityID != "" {
-		input["user_answer_activity_id"] = activityID
-	}
-	next := NodeRun{
-		ID:              workflowNodeRunID(run.ID, original.NodeID, original.LoopPath, original.Iteration, original.Attempt+1),
-		RunID:           run.ID,
-		NodeID:          original.NodeID,
-		LoopPath:        original.LoopPath,
-		Iteration:       original.Iteration,
-		Attempt:         original.Attempt + 1,
-		Agent:           original.Agent,
-		Model:           workflowRunNodeModelForAttempt(run, original),
-		CapabilityBasis: original.CapabilityBasis,
-		SessionKey:      "",
-		Input:           input,
-		Status:          NodeRunQueued,
-		PrevAttemptID:   original.ID,
-	}
+	next := resumedNode(run, original)
+	next.Input["user_answer"] = strings.TrimSpace(answer)
+	next.Input["user_answer_activity_id"] = strings.TrimSpace(activityID)
+	next.Input["answered_question"] = nodeRunText(original, "question", "reason", "summary", "error")
+	delete(next.Input, "prev_attempt_progress")
 	if sessionMode == RouterSessionModeContinue {
 		next.SessionKey = strings.TrimSpace(sessionKey)
 		next.Input[workflowNodeSessionModeKey] = RouterSessionModeContinue
@@ -370,7 +346,7 @@ func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Con
 	if next.SessionKey != original.SessionKey || sessionMode == RouterSessionModeNew {
 		next.BindingVersion++
 	}
-	return s.claimWorkflowNodeRun(ctx, next, &original)
+	return s.requeueNode(ctx, run, original, next, strings.TrimSpace(activityID))
 }
 
 func cloneWorkflowOutput(in map[string]any) map[string]any {

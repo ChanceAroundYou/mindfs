@@ -35,7 +35,7 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 	}
 	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeSessionBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
-		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey, "rebind": true},
+		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey, "previous_session_key": nodeRun.SessionKey, "rebind": true},
 	}); err != nil {
 		return err
 	}

@@ -92,3 +92,88 @@ func TestRequeueInvalidatesOldExecution(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryAndAnswerKeepLogicalNode(t *testing.T) {
+	for _, status := range []string{NodeRunFail, NodeRunWaitingUser} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			store, _, run, _ := newWorkflowCommentFixture(t, "task-identity", "run-identity", agentGraph("worker"))
+			old := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+			if err := store.FinishWorkflowNodeRun(ctx, old, status, map[string]any{"summary": "before"}, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
+				t.Fatal(err)
+			}
+			done := latestAttemptRow(t, store, run.ID, "worker")
+			retry := func() (NodeRun, bool, error) {
+				if status == NodeRunFail {
+					return store.CreateRetryWorkflowNodeRunWithSession(ctx, run, done, "")
+				}
+				return store.CreateAnsweredWorkflowNodeRunWithSession(ctx, run, done, "a1", "answer", "")
+			}
+			next, won, err := retry()
+			if err != nil || !won {
+				t.Fatalf("winner=%v err=%v", won, err)
+			}
+			rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
+			if err != nil || len(rows) != 1 || next.ID != old.ID || next.ExecutionGen != old.ExecutionGen+1 || next.BindingVersion != old.BindingVersion+1 {
+				t.Fatalf("rows=%d gen=%d binding=%d err=%v", len(rows), next.ExecutionGen, next.BindingVersion, err)
+			}
+			if _, won, _ := retry(); won {
+				t.Fatal("stale snapshot claimed twice")
+			}
+			if ok, err := store.WorkflowNodeHasSession(ctx, run.ID, "worker", "bound"); !ok || err != nil {
+				t.Fatalf("lost past session: %v", err)
+			}
+			if err := store.BeginWorkflowNodeRun(ctx, next, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishWorkflowNodeRun(ctx, old, NodeRunSuccess, nil, time.Now(), WorkflowEventNodeSucceeded, nil); err == nil {
+				t.Fatal("old result accepted")
+			}
+		})
+	}
+}
+
+func TestRetryRollsBackOnProjectionError(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-rollback", "run-rollback", agentGraph("worker"))
+	old := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+	if err := store.FinishWorkflowNodeRun(ctx, old, NodeRunFail, nil, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := latestAttemptRow(t, store, run.ID, "worker")
+	if _, err := store.db.Exec(`CREATE TRIGGER fail_projection BEFORE UPDATE ON workflow_runs BEGIN SELECT RAISE(ABORT,'projection failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, won, err := store.CreateRetryWorkflowNodeRun(ctx, run, done); err == nil || won {
+		t.Fatal("queued despite broken projection")
+	}
+	if got := latestAttemptRow(t, store, run.ID, "worker"); got.Status != done.Status || got.ExecutionGen != done.ExecutionGen {
+		t.Fatal("partial retry")
+	}
+}
+
+func TestEarlierAnswerReplayCannotResumeLaterQuestion(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-replay", "run-replay", agentGraph("worker"))
+	node := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+	for i, id := range []string{"first", "second", "first"} {
+		if err := store.FinishWorkflowNodeRun(ctx, node, NodeRunWaitingUser, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
+			t.Fatal(err)
+		}
+		waiting := latestAttemptRow(t, store, run.ID, "worker")
+		next, won, err := store.CreateAnsweredWorkflowNodeRunWithSession(ctx, run, waiting, "reply", id, "bound")
+		if err != nil || won != (i < 2) {
+			t.Fatalf("answer %d claimed=%v err=%v", i, won, err)
+		}
+		if i == 2 {
+			if got := latestAttemptRow(t, store, run.ID, "worker"); got.Status != NodeRunWaitingUser || got.ExecutionGen != 2 {
+				t.Fatal("replay changed execution")
+			}
+			return
+		}
+		if err := store.BeginWorkflowNodeRun(ctx, next, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		node = next
+	}
+}

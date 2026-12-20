@@ -116,6 +116,9 @@ func TestNodeSessionRebindRejectsStaleBinding(t *testing.T) {
 	if err := store.RebindWorkflowNodeSession(ctx, nr, "current"); err != nil {
 		t.Fatal(err)
 	}
+	if ok, err := store.WorkflowNodeHasSession(ctx, run.ID, nr.NodeID, "original"); err != nil || !ok {
+		t.Fatalf("original session absent from history: %v", err)
+	}
 	if err := store.RebindWorkflowNodeSession(ctx, nr, "stale"); err == nil {
 		t.Fatal("stale binding replaced current session")
 	}
@@ -151,5 +154,17 @@ func TestFinishNodeRejectsStaleSession(t *testing.T) {
 	}
 	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, nil, time.Now(), "test", nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDetachedNodeIgnoresInitialSession(t *testing.T) {
+	binding := SessionBinding{Mode: SessionBindingSessionID, SessionID: "initial"}
+	for _, n := range []NodeRun{{BindingVersion: 2}, {Input: map[string]any{workflowNodeSessionModeKey: RouterSessionModeNew}}} {
+		if got := effectiveWorkflowBoundSessionKey(binding, n); got != "" {
+			t.Errorf("revived %q", got)
+		}
+		if got := effectiveWorkflowSessionPolicy(WorkflowNode{}, SessionBinding{Mode: SessionBindingRunflowMain}, n); got != SessionReuseAlwaysNew {
+			t.Errorf("reapplied policy %q", got)
+		}
 	}
 }

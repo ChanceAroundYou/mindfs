@@ -17,6 +17,9 @@ func workflowSessionPolicyFor(node WorkflowNode, binding SessionBinding) string 
 }
 
 func effectiveWorkflowSessionPolicy(node WorkflowNode, binding SessionBinding, nodeRun NodeRun) string {
+	if detachedNodeSession(nodeRun) {
+		return SessionReuseAlwaysNew
+	}
 	switch sessionModeForNodeRun(nodeRun) {
 	case RouterSessionModeNew:
 		return SessionReuseAlwaysNew
@@ -30,6 +33,9 @@ func effectiveWorkflowBoundSessionKey(binding SessionBinding, nodeRun NodeRun) s
 	if key := strings.TrimSpace(nodeRun.SessionKey); key != "" {
 		return key
 	}
+	if detachedNodeSession(nodeRun) {
+		return ""
+	}
 	return binding.SessionID
 }
 
@@ -39,4 +45,10 @@ func sessionModeForNodeRun(node NodeRun) string {
 	}
 	mode, _ := node.Input[workflowNodeSessionModeKey].(string)
 	return strings.TrimSpace(mode)
+}
+
+// Initial bindings are only consulted before the first attachment. A new
+// session selected by the runner becomes authoritative once persisted.
+func detachedNodeSession(n NodeRun) bool {
+	return strings.TrimSpace(n.SessionKey) == "" && (n.BindingVersion > 0 || sessionModeForNodeRun(n) == RouterSessionModeNew)
 }

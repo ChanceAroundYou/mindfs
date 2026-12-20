@@ -115,10 +115,6 @@ func (s *TaskStore) WorkflowNodeRunBySessionKey(ctx context.Context, taskID, ses
 // claimed=false. The claim is a single DB statement and never calls a Runner:
 // external turns start only after the caller observes claimed=true.
 func (s *TaskStore) ClaimWorkflowNodeRun(ctx context.Context, n NodeRun) (NodeRun, bool, error) {
-	return s.claimWorkflowNodeRun(ctx, n, nil)
-}
-
-func (s *TaskStore) claimWorkflowNodeRun(ctx context.Context, n NodeRun, previous *NodeRun) (NodeRun, bool, error) {
 	if strings.TrimSpace(n.ID) == "" || strings.TrimSpace(n.RunID) == "" || strings.TrimSpace(n.NodeID) == "" {
 		return NodeRun{}, false, errors.New("workflow node run id, run id and node id required")
 	}
@@ -161,17 +157,6 @@ func (s *TaskStore) claimWorkflowNodeRun(ctx context.Context, n NodeRun, previou
 		return NodeRun{}, false, err
 	}
 	if inserted == 1 {
-		// 在写事务内复核来源，切换会话与创建下一次尝试只能有一个赢。
-		if previous != nil {
-			var valid bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_node_runs WHERE id=? AND run_id=? AND node_id=? AND session_key=? AND binding_version=? AND execution_gen=? AND status=?)`, previous.ID, n.RunID, n.NodeID, previous.SessionKey, previous.BindingVersion, previous.ExecutionGen, previous.Status).Scan(&valid)
-			if err != nil {
-				return NodeRun{}, false, err
-			}
-			if !valid {
-				return NodeRun{}, false, errors.New("workflow node attempt or binding changed")
-			}
-		}
 		// 账本与 claim 同事务：没有 queued 事件的行等于没有赢家。
 		if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
 			RunID: n.RunID, Type: WorkflowEventNodeQueued, NodeID: n.NodeID, NodeRunID: n.ID,
