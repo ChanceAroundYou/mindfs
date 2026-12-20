@@ -280,6 +280,11 @@ func validateRouterActions(brief *SituationBrief, actions []RouterAction, config
 				}
 			}
 			action.Scope = scope
+		case RouterActionRequestWorkflowSave:
+			// 另存只落一张待批准卡，不写目录也不动 Run：请求的全部实质（来源
+			// Runflow、revision、图摘要、去运行时绑定的模板）由 apply 层按任务
+			// 当前 run 派生并钉进卡片，决策本身不携带可校验的图或版本；run 缺失
+			// 时卡片直接落失败原因（RequestWorkflowSave）。
 		case RouterActionMessageAgent:
 			if strings.TrimSpace(action.Body) == "" {
 				return fmt.Errorf("%s body required", action.Kind)

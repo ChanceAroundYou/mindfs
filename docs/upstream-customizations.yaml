@@ -25148,6 +25148,7 @@ groups:
       - server/internal/kanban/router_journey_scenario2_test.go
       - server/internal/kanban/router_journey_scenario3_test.go
       - server/internal/kanban/router_journey_scenario4_test.go
+      - server/internal/kanban/router_journey_scenario5_test.go
       - server/internal/kanban/task_store_node_reopen.go
       - server/internal/kanban/task_store_node_reopen_test.go
       - server/internal/kanban/runflow_edit.go
@@ -25300,6 +25301,7 @@ groups:
       - server/internal/api/workflow_queue_recovery_test.go
       - server/internal/session/manager_deliveries_test.go
       - server/internal/kanban/router_s1_lifecycle_test.go
+      - server/internal/kanban/router_journey_scenario5_test.go
       - server/internal/testutil/kanbantemplate_test.go
       - server/internal/kanban/message_queue_confirm_test.go
       - server/internal/kanban/message_queue_consume_test.go
