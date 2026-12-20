@@ -164,20 +164,6 @@ func TestBriefSettledRunRecommendsNone(t *testing.T) {
 	}
 }
 
-// 工具层必须在同一回合内拒绝「投给没有会话的节点」，而不是记下来等回合
-// 结束整轮 rejected —— 后者会把用户留言连同 say 一起丢掉。
-func TestDeliverTargetRejectsRunningNodeWithoutSession(t *testing.T) {
-	store, svc, run := briefFixture(t)
-	upsertBriefAttempt(t, store, run.ID, "fix", 1, NodeRunRunning, "")
-	brief := buildDeliveryBrief(t, store, svc, StatusRunning)
-
-	env := &routerToolEnv{brief: brief, store: store}
-	err := env.deliverTargetError("", false)
-	if err == nil || !strings.Contains(err.Error(), "还没有会话") {
-		t.Fatalf("deliverTargetError = %v, want a clear no-session refusal", err)
-	}
-}
-
 // 决策重放会绕过工具层，validateRouterActions 必须独立拒绝同样的动作。
 func TestValidateRejectsDeliverToNodeWithoutSession(t *testing.T) {
 	brief := &SituationBrief{

@@ -262,65 +262,6 @@ func (e *routerToolEnv) pauseTaskTool() RouterToolSpec {
 	}
 }
 
-func (e *routerToolEnv) resumeTaskTool() RouterToolSpec {
-	return RouterToolSpec{
-		Name:        "router_resume_task",
-		Object:      RouterToolTask,
-		Action:      "resume_task",
-		Description: "恢复被暂停的任务：重开被暂停打断的节点尝试（工作流）或把直连任务置回 running，再继续执行。只对 paused 任务有效。",
-		Class:       RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"reason": map[string]any{"type": "string", "description": "可选；写进时间线"},
-		}, nil),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			return e.record(RouterAction{
-				Kind: RouterActionResumeTask,
-				Body: truncateRouterText(strings.TrimSpace(args.Reason), supervisionSummaryLimit),
-			})
-		},
-	}
-}
-
-func (e *routerToolEnv) cancelTaskTool(obs *SupervisionObservation) RouterToolSpec {
-	return RouterToolSpec{
-		Name:        "router_cancel_task",
-		Object:      RouterToolTask,
-		Action:      "cancel_task",
-		Destructive: true,
-		Description: "取消整个任务（终态）。只在用户明确不要这个任务、或任务已无法继续时使用；" +
-			"普通失败/卡住请用节点级或 Run 级取消，把现场留给用户。",
-		Class: RouterToolWrite,
-		InputSchema: objectSchema(map[string]any{
-			"reason": map[string]any{"type": "string", "minLength": 1, "description": "必填；会写进任务时间线"},
-		}, []string{"reason"}),
-		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
-			var args struct {
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(raw, &args); err != nil {
-				return "", fmt.Errorf("invalid arguments: %w", err)
-			}
-			if obs == nil {
-				return "", errNoSupervisionTurn("router_cancel_task")
-			}
-			reason := strings.TrimSpace(args.Reason)
-			if reason == "" {
-				return "", fmt.Errorf("reason required: cancelling a task needs a user-visible explanation")
-			}
-			return e.record(RouterAction{
-				Kind: RouterActionCancelTask,
-				Body: truncateRouterText(reason, supervisionSummaryLimit),
-			})
-		},
-	}
-}
-
 func (e *routerToolEnv) resumeRunTool(obs *SupervisionObservation) RouterToolSpec {
 	return RouterToolSpec{
 		Name:   "router_resume_runflow",

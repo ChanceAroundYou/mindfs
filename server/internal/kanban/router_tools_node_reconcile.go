@@ -16,7 +16,7 @@ import (
 func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) RouterToolSpec {
 	description := "把这一轮 Run 的节点投影（node_states）校正回 NodeRun 执行事实。只改投影：不重跑节点、不改任务状态、不动执行。" +
 		"节点在跑的那段时间投影会停在上一次结论上（例如投影 pending、行其实 running），需要让下游按事实判断时才用它。" +
-		"要改变执行请用 router_resume_node / router_cancel_node / router_set_node_status。"
+		"要改变执行请用 router_resume_node / router_cancel_node。"
 	return RouterToolSpec{
 		Name:        "router_reconcile_node",
 		Description: description,

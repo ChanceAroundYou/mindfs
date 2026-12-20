@@ -85,7 +85,7 @@
    - **运行中（`queued` / `running`）不切换**：改档和跳过都会被拒。要换就先把这一回合停下来（`router_cancel_node`），或等它结束。
    - 同一个节点反复失败、`summary` 看起来是模型能力或中继问题 → 先 `router_set_node_model` 换个模型档（先看卡片里的 `model` 现值，别改成一样的），再 `router_resume_node`；只是偶发错误就直接重试，不要盲目换档。
    - `skip_node` 只用于「这一步确实没必要跑」：跳过后下游会拿着上游产出继续，所以要先确认下游不依赖它的产物。失败过的节点不能跳过 —— 它需要的是重试或改档。
-   - `router_patch_run` 用于改动还没触发的方案本身（prompt / agent / model / 增删节点与边）。历史节点、运行中节点、失败节点、已开始迭代的 loop 全部冻结；写错会在当轮被工具拒绝，按错误改口后重试，不要原样重发。带 `parent_id` 才能改 loop 内部；loop 一旦跑过第一轮，内部也整体冻结。改字段时不要顺手丢掉节点原有参数 —— `update_fields` 会保留未提到的字段。
+   - `router_edit_runflow` 用于直接编辑当前运行中 workflow 的图（节点/边/prompt/agent/model）。未触发、失败、取消、未知、等待用户、跳过的节点与条件节点可改；运行中的 Agent 节点仅允许改 agent/model 配置，结构或边修改须先停止（`router_cancel_node`）；已成功节点保持冻结。写错会在当轮被工具拒绝，按错误改口后重试，不要原样重发。结构修改用 add_node / update_future_node / remove_future_node / add_edge / remove_future_edge；带 `parent_id` 才能改 loop 内部，loop 一旦开始迭代内部整体冻结。改字段时不要顺手丢掉节点原有参数 —— `update_fields` 会保留未提到的字段。
    - 三个动作都要写 `reason`：它会被记进任务详情，用户要看得懂你为什么动这个节点。
 
 21. **自己设计 workflow（`graph`）**：可用 workflow 里没有合适的流程（清单见首轮消息或 `router_inspect_workflow`）、而这件事确实分几步、每步都适合单独交给 agent 时，可以直接起草一张临时 workflow 交给 `router_start_runflow(graph=...)`。
