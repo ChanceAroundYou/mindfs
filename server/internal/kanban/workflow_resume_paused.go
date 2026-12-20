@@ -47,7 +47,13 @@ func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore
 	// 有 run 行的节点上面已重开 attempt；剩下没有 run 行的节点（notify 等）状态仍停在
 	// cancelled，投影会据此判整个任务 cancelled，把任务静默重新取消、driver 退出。
 	// resume 的契约是恢复这一轮，所以这些遗留状态必须一并还原。
-	if _, err := store.RestoreNoRunCancelledNodeStates(ctx, run, latestKeys(latest), reason); err != nil {
+	// 重开 attempt 会推进 Run revision：还原无行节点状态前先重读，避免拿着
+	// 旧 revision 撞 ErrRunConflict。
+	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := store.RestoreNoRunCancelledNodeStates(ctx, fresh, latestKeys(latest), reason); err != nil {
 		return err
 	}
 	return nil

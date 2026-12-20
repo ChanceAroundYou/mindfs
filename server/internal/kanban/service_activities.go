@@ -293,6 +293,11 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 	// 判据与扫描共用 routerEventTerminalKind，写失败由下一次扫描补齐。
 	s.emitRunTerminalRouterEvent(ctx, store, run)
 	status, summary := workflowReplyOutcome(ctx, store, run)
+	// 显式取消整任务时，即使部分节点早已 success 或投影停在 pending，这轮
+	// 回复也属于操作员取消而不是成功结果。
+	if task.Status == StatusCancelled {
+		status, summary = ActivityStatusCancelled, workflowReplyReason(ctx, store, run)
+	}
 	if status == "" {
 		return
 	}

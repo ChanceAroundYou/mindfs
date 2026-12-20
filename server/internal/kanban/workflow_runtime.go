@@ -306,6 +306,14 @@ func (s *Service) projectRunCancelled(ctx context.Context, store *TaskStore, run
 			}
 			run.NodeStates[nr.NodeID] = NodeRunCancelled
 		}
+		// 整轮停止也要冻结尚未启动/无行的节点：只改有 cancelled row 的节点会让
+		// 投影停在 pending，结算回复和「本轮已结束」判断都看不到取消。已有终态
+		// 节点（success/fail/skipped/cancelled）保持原样。
+		for _, node := range run.Graph.Nodes {
+			if !workflowNodeStateTerminal(run.NodeStates[node.ID]) {
+				run.NodeStates[node.ID] = NodeRunCancelled
+			}
+		}
 		err = store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
 			Type: WorkflowEventRunCancelled, Payload: map[string]any{"reason": strings.TrimSpace(reason)},
 		})

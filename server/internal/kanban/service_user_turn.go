@@ -70,7 +70,7 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	//
 	// 失败也在这里：一轮失败停在待审核，用户继续发消息就是重试。以前只有成功
 	// 放行，失败只能新建任务（2026-11-19 用户现场：一次 502 就把任务封板）。
-	if isTerminalStatus(ProjectStatusFromRun(run)) {
+	if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {
 		if err := store.UpdateTaskStatus(ctx, current.ID, StatusPending, false); err != nil {
 			return err
 		}

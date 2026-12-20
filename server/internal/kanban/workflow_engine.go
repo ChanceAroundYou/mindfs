@@ -350,8 +350,12 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 	hasRunning := false
 	hasPending := false
 	allSuccess := len(run.Graph.Nodes) > 0
+	allCancelled := len(run.Graph.Nodes) > 0
 	for _, n := range run.Graph.Nodes {
 		st := run.NodeStates[n.ID]
+		if st != NodeRunCancelled {
+			allCancelled = false
+		}
 		switch st {
 		case NodeRunWaitingUser, NodeRunUnknown:
 			hasWaiting = true
@@ -365,7 +369,6 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 			hasFailed = true
 			allSuccess = false
 		case NodeRunCancelled:
-			// Only an explicit task stop can close the task.
 			allSuccess = false
 		default:
 			hasPending = true
@@ -387,6 +390,9 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 	if hasWaiting {
 		return StatusWaitingUser
 	}
+	if allCancelled {
+		return StatusCancelled
+	}
 	if hasPending {
 		return StatusPending
 	}
@@ -401,14 +407,32 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 // 一次失败就是封板是错的（2026-11-19 用户：任务 #91 的 execute 撞 502，一轮就
 // 被扔进「已结束 → 取消」，再发留言直接「任务已结束」）。失败信息仍然完整可见
 // —— 回复按 Run 投影结算成 failed + 原因，只是任务本身还开着。
-// 取消仍是终态：那是操作员的决定，不是一轮的结果。
+// 节点/轮次取消不封板：只有显式停止任务（CancelWorkflowRun）才是终态；这里把
+// cancelled 也归回 pending 等用户或 Router 继续处理。Run 侧保留 cancelled 供
+// 绑定守卫、Run 历史和回复结算判断「这一轮已结束」。
 func taskStatusFromRun(run *WorkflowRun) string {
 	status := ProjectStatusFromRun(run)
-	if status == StatusFail {
+	if status == StatusFail || status == StatusCancelled {
 		return StatusPending
 	}
 	if status == StatusSuccess {
 		return StatusWaitingUser
 	}
 	return status
+}
+
+// workflowRunEnded reports whether every node in the run graph reached a
+// terminal state. ProjectStatusFromRun answers the board-status question (a
+// cancelled round leaves the task open); run lifecycle guards need the stricter
+// question of whether any node can still advance.
+func workflowRunEnded(run *WorkflowRun) bool {
+	if run == nil || len(run.Graph.Nodes) == 0 {
+		return false
+	}
+	for _, n := range run.Graph.Nodes {
+		if !workflowNodeStateTerminal(run.NodeStates[n.ID]) {
+			return false
+		}
+	}
+	return true
 }
