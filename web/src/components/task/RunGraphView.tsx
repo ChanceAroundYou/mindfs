@@ -15,7 +15,7 @@ import { NodeDetail } from "./NodeDetail";
 //
 // 每个节点绑的是会话语义（一个节点可能换过会话，几个节点也可能共用同一个
 // 会话），所以节点详情只给会话入口和失败原因，具体的输入/输出/回合过程都去
-// 会话里看。HumanGate 例外：审批问题本身和批准/退回按钮必须留在节点上。
+// 会话里看。审批不在节点上：统一走任务详情的 pending_asks 卡片（计划 10.5）。
 //
 // 图从上往下排（依赖在上、后继在下），超过最大高度后在内部滚动。
 
@@ -26,8 +26,6 @@ export type RunGraphViewProps = {
   nodeNames?: Record<string, string>;
   nodeKinds?: Record<string, string>;
   onOpenSession?: (sessionKey: string) => void;
-  onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
-  decidingNodeRunId?: string;
   /** 内置单节点流程：不画流程图层级，直接把唯一节点的详情平铺出来。 */
   flatSingleNode?: boolean;
 };
@@ -45,8 +43,6 @@ export function RunGraphView({
   nodeNames = {},
   nodeKinds = {},
   onOpenSession,
-  onDecideGate,
-  decidingNodeRunId,
   flatSingleNode = false,
 }: RunGraphViewProps) {
   const { t } = useI18n();
@@ -71,10 +67,7 @@ export function RunGraphView({
           status={nodeRunStatus(flatNode.id, nodeStates, nodeRuns)}
           nodeRuns={nodeRuns}
           nodeIDs={[flatNode.id]}
-          isGate={nodeKinds[flatNode.id] === "human_gate"}
           onOpenSession={onOpenSession}
-          onDecideGate={onDecideGate}
-          decidingNodeRunId={decidingNodeRunId}
           hideTitle
         />
       </div>
@@ -172,10 +165,7 @@ export function RunGraphView({
           status={nodeRunStatus(selectedNode.id, nodeStates, nodeRuns)}
           nodeRuns={nodeRuns}
           nodeIDs={layout.nodes.map((node) => node.id)}
-          isGate={nodeKinds[selectedNode.id] === "human_gate"}
           onOpenSession={onOpenSession}
-          onDecideGate={onDecideGate}
-          decidingNodeRunId={decidingNodeRunId}
         />
       ) : (
         <div style={hintStyle}>{t("task.runView.selectNode")}</div>

@@ -28,8 +28,6 @@ export type RunGroupViewProps = {
   /** 是否是最后一轮；只有最后一轮才需要和任务级结论对照。 */
   isLatest?: boolean;
   onOpenSession?: (sessionKey: string) => void;
-  onDecideGate?: (nodeRun: RunHistoryGroup["nodeRuns"][number], decision: "approve" | "reject") => void;
-  decidingNodeRunId?: string;
   /** 工作流级展开状态；未传时保持展开（单独渲染的旧调用方 / 快照测试）。 */
   expanded?: boolean;
   onToggleExpanded?: () => void;
@@ -50,8 +48,6 @@ export function RunGroupView({
   taskStatus,
   isLatest,
   onOpenSession,
-  onDecideGate,
-  decidingNodeRunId,
   expanded = true,
   onToggleExpanded,
 }: RunGroupViewProps) {
@@ -145,8 +141,6 @@ export function RunGroupView({
               nodeNames={nodeNames}
               nodeKinds={nodeKinds}
               onOpenSession={onOpenSession}
-              onDecideGate={onDecideGate}
-              decidingNodeRunId={decidingNodeRunId}
               flatSingleNode={builtin}
             />
           ) : (
@@ -156,8 +150,6 @@ export function RunGroupView({
               nodeKinds={nodeKinds}
               trajectory={group.trajectory}
               onOpenSession={onOpenSession}
-              decidingNodeRunId={decidingNodeRunId}
-              onDecideGate={onDecideGate}
             />
           )}
         </>

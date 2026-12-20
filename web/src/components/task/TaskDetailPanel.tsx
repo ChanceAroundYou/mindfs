@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n/index";
 import { pencilStyle, tagStyle } from "./taskDetailStyles";
 import { ConversationView } from "./ConversationView";
 import { TaskInspectEntries } from "./TaskInspectEntries";
+import { TaskPendingAskCard } from "./TaskPendingAskCard";
 import { useTaskRouterSession } from "./useTaskRouterSession";
 import type { TaskDetail } from "../../shared/taskTypes";
 import type { AgentStatus } from "../../shared/agentTypes";
@@ -194,6 +195,9 @@ export function TaskDetailPanel({ detail, onClose, onOpenSession, onMoved, onTas
       <div className="task-detail-content" style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0, flex: "1 0 auto" }}>
         {/* 详情面板只有一条对话流（ConversationView）。旧的 CommentThread 读的是同一份
             /api/tasks/{id}/activities，再挂一份列表 + 输入框就是「同一段对话出现两套」。 */}
+        {/* 审批与提问的唯一回答入口：数据来自 task.pending_asks，不再在时间线里
+            另挂 HumanGate / RouterAsk 卡片（计划 10.5）。 */}
+        <TaskPendingAskCard task={task} rootId={task.root_id} nodeId={nodeId} onAnswered={() => void panel.refreshTask()} />
         <ConversationView
           taskId={task.id}
           rootId={task.root_id}

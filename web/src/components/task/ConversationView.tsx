@@ -36,11 +36,6 @@ export type ConversationMessagesProps = {
     activity: TaskActivity,
     answers: Record<string, string>,
   ) => void | Promise<void>;
-  onGateDecision?: (
-    activity: TaskActivity,
-    decision: "approve" | "reject",
-    note?: string,
-  ) => void | Promise<void>;
   onWorkflowPublishDecision?: (
     activity: TaskActivity,
     decision: "approve" | "reject",
@@ -69,7 +64,6 @@ export function ConversationMessages({
   onReload,
   onOpenSession,
   onAnswerQuestion,
-  onGateDecision,
   onWorkflowPublishDecision,
   onPauseTask,
   onResumeTask,
@@ -127,7 +121,6 @@ export function ConversationMessages({
     promptError,
     onOpenSession,
     onAnswerQuestion,
-    onGateDecision,
     onWorkflowPublishDecision,
     onPauseTask,
     onResumeTask,
@@ -165,7 +158,7 @@ export type ConversationViewProps = {
   nodeId?: string;
   /** 终态任务不能再发留言；输入框会换成一句说明。 */
   disabled?: boolean;
-  /** 任务已暂停：HumanGate 卡只给恢复入口。 */
+  /** 任务已暂停：输入框换成恢复入口。 */
   paused?: boolean;
   /** Agent 回复的状态/摘要变化时通知父层刷新任务头（进行中/已完成）。 */
   onAgentActivityChange?: () => void;
@@ -206,7 +199,6 @@ export function ConversationView({
     uploadProgress,
     cancelUpload,
     answerQuestion,
-    decideGate,
     decideWorkflowPublish,
     runQueued,
     runningQueued,
@@ -351,7 +343,6 @@ export function ConversationView({
         onReload={() => void reload()}
         onOpenSession={onOpenSession}
         onAnswerQuestion={answerQuestion}
-        onGateDecision={decideGate}
         onWorkflowPublishDecision={decideWorkflowPublish}
         onPauseTask={onPauseTask}
         onResumeTask={onResumeTask}

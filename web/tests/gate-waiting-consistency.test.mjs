@@ -82,7 +82,10 @@ const render = (activities) =>
     ),
   );
 
-test("#88 形状：等待审批时占位回复不显示，只留审批卡", () => {
+// S9 起审批控件不在对话流里：对话流只留可读的系统行，回答入口是任务详情顶部的
+// pending_asks 卡（见 task-pending-ask.test.mjs）。这里钉的是「占位回复被抑制、
+// 对话流不冒充审批控件」这一半。
+test("#88 形状：等待审批时占位回复不显示，对话流只留系统行", () => {
   const visible = visibleConversationActivities([userMessage, placeholderReply, waitingGate, progressReport]);
   assert.deepEqual(
     visible.map((a) => a.id),
@@ -90,14 +93,15 @@ test("#88 形状：等待审批时占位回复不显示，只留审批卡", () =
     "the waiting placeholder reply is suppressed, everything else survives",
   );
   const html = render(visible);
-  assert.match(html, /data-testid="task-human-gate"/, "the gate card is the approval surface");
+  assert.doesNotMatch(html, /data-testid="task-human-gate"/, "审批卡已退役");
+  assert.doesNotMatch(html, /task-pending-ask-approve/, "对话流不画批准/驳回");
   assert.doesNotMatch(html, /Waiting for you/, "no leftover 等待你处理 chip");
 });
 
-test("审批卡在等待态写「待你审批」，不是泛化的「等待你处理」", () => {
+test("等待中的 gate 行在对话流里是可读系统消息，不带审批按钮", () => {
   const html = render([userMessage, waitingGate]);
-  assert.match(html, /待你审批|Awaiting your approval/);
-  assert.doesNotMatch(html, /Waiting for your approval/, "old copy is gone");
+  assert.match(html, /等待你确认：验收/, "prompt 仍可读");
+  assert.doesNotMatch(html, /data-testid="task-pending-ask-approve"/);
 });
 
 test("没有 gate 时等待中的占位回复照常显示", () => {

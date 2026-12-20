@@ -1,6 +1,6 @@
 import React from "react";
 import { useI18n } from "../../i18n/index";
-import type { HumanGateDecision, TaskActivity } from "../../shared/taskComments";
+import type { TaskActivity } from "../../shared/taskComments";
 import {
   activityDisplayText,
   normalizeActivityStatus,
@@ -11,7 +11,6 @@ import { formatTime } from "../session/sessionViewerFormat";
 import { InlineTokenText } from "../common/InlineTokenText";
 import { ActivityTypeTag, activityMetaPillStyle } from "./ActivityTypeTag";
 import { MarkdownViewer } from "../common/MarkdownViewer";
-import { TaskHumanGateCard } from "./TaskHumanGateCard";
 import { TaskWorkflowPublishCard, type WorkflowPublishDecision } from "./TaskWorkflowPublishCard";
 import { TaskQuestionCard, type TaskQuestionAnswers } from "./TaskQuestionCard";
 
@@ -29,11 +28,6 @@ export type ActivityMessageProps = {
   onAnswerQuestion?: (
     activity: TaskActivity,
     answers: TaskQuestionAnswers,
-  ) => void | Promise<void>;
-  onGateDecision?: (
-    activity: TaskActivity,
-    decision: HumanGateDecision,
-    note?: string,
   ) => void | Promise<void>;
   onWorkflowPublishDecision?: (
     activity: TaskActivity,
@@ -76,7 +70,6 @@ export function ActivityMessage({
   promptError = null,
   onOpenSession,
   onAnswerQuestion,
-  onGateDecision,
   onWorkflowPublishDecision,
   onPauseTask,
   onResumeTask,
@@ -85,28 +78,15 @@ export function ActivityMessage({
 }: ActivityMessageProps) {
   const { t, locale } = useI18n();
 
-  // question / human_gate 是专用卡：必须在 role 分支之前拦下，否则会被当成
-  // 普通 system / agent 气泡，丢掉回答与审批入口。
+  // question 是专用卡：必须在 role 分支之前拦下，否则会被当成普通 system /
+  // agent 气泡，丢掉回答入口。审批不在这里分叉 —— 审批统一走任务详情顶部的
+  // pending_asks 卡片（计划 10.5），human_gate 活动行只当普通系统消息展示。
   if (activity.type === "question") {
     return (
       <TaskQuestionCard
         activity={activity}
         rootId={rootId}
         onAnswer={onAnswerQuestion}
-      />
-    );
-  }
-  if (activity.type === "human_gate") {
-    const waiting = normalizeActivityStatus(activity.status) === "waiting_user";
-    return (
-      <TaskHumanGateCard
-        activity={activity}
-        paused={paused}
-        deciding={promptDeciding}
-        error={waiting ? promptError : null}
-        onDecision={onGateDecision}
-        onPause={onPauseTask}
-        onResume={onResumeTask}
       />
     );
   }

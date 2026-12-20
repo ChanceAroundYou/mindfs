@@ -45,8 +45,7 @@ export function RunViewEntry({
   taskStatus,
 }: RunViewEntryProps) {
   const { t } = useI18n();
-  const { runId, engineReady, runs, loading, error, gateError, decidingNodeRunId, decideGate } =
-    useRunViewEntry(rootId, taskId, nodeId, refreshKey, open);
+  const { runId, engineReady, runs, loading, error } = useRunViewEntry(rootId, taskId, nodeId, refreshKey, open);
   // 看板内才有 launcher；看板外（理论到不了）不渲染 run 编辑入口。
   const launchRunEditor = useWorkflowRunEditorLauncher();
   // 工作流级展开覆盖表：用户点过的那一条按手动值，其余按「只展开最新一轮」。
@@ -111,11 +110,6 @@ export function RunViewEntry({
         </button>
       ) : null}
       {error ? <div style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }}>{error}</div> : null}
-      {gateError ? (
-        <div data-testid="human-gate-error" role="alert" style={{ fontSize: "12px", color: "var(--danger-color, #ef4444)" }}>
-          {t("task.runTimeline.gateFailed")}: {gateError}
-        </div>
-      ) : null}
       {runs !== null ? (
         groups.length === 0 ? (
         <RunTimeline nodeRuns={[]} />
@@ -135,8 +129,6 @@ export function RunViewEntry({
                     }))
                   }
                   onOpenSession={onOpenSession}
-                  decidingNodeRunId={decidingNodeRunId}
-                  onDecideGate={(nodeRun, decision) => void decideGate(nodeRun, decision)}
                 />
               </div>
             ))}

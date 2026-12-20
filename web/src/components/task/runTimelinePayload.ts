@@ -24,14 +24,8 @@ export type ReadablePayload = {
   fields: ReadablePayloadField[];
 };
 
-export type ReadablePayloadOptions = {
-  /** true 时把 prompt 当作正文取出（只给 HumanGate 行用）。 */
-  gatePrompt?: boolean;
-};
-
 // 自然语言段落：与 Router 回复同源，运行视图不再重复展示。
 const PROSE_KEYS = ["summary", "result", "message", "text", "title", "detail"];
-const GATE_TEXT_KEYS = ["prompt"];
 const METADATA_KEYS = new Set([
   "outcome",
   "reason",
@@ -84,17 +78,15 @@ function flattenFields(
 
 export function readablePayload(
   value: Record<string, unknown> | string | null | undefined,
-  options?: ReadablePayloadOptions,
 ): ReadablePayload {
   if (value === null || value === undefined) return EMPTY;
   // 字符串 payload 只会是节点输出本身（= 回复原文），运行视图不再展示它。
   if (typeof value !== "object" || Array.isArray(value)) return EMPTY;
 
   const payload = value as Record<string, unknown>;
-  const textKeys = options?.gatePrompt ? GATE_TEXT_KEYS : [];
-  const text = textKeys.map((key) => nonEmptyString(payload[key])).find((item) => item !== "") ?? "";
+  const text = "";
   const items = stringItems(payload.changes);
-  const skip = new Set<string>([...PROSE_KEYS, ...GATE_TEXT_KEYS, "changes"]);
+  const skip = new Set<string>([...PROSE_KEYS, "prompt", "changes"]);
   const fields = flattenFields(payload, skip);
   return { text, items, fields };
 }

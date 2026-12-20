@@ -414,4 +414,6 @@ export const enUSTasks = {
   "task.approval.reject": "Reject",
   "task.approval.deciding": "Submitting…",
   "task.approval.badge": "Approval",
+  "task.pendingAsk.noteLabel": "Note",
+  "task.pendingAsk.notePlaceholder": "Leave a note for the Router (optional)",
 } as const;

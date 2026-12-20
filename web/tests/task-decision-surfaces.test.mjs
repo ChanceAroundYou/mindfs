@@ -1,7 +1,8 @@
 // T4：统一待办入口不得吞并三类决策的独立语义。
 //
 // - Router question 仍走 TaskQuestionCard / AskUserQuestionCard 的答题路径；
-// - workflow human_gate 仍走 TaskHumanGateCard 的审批路径；
+// - workflow human_gate 的批准/驳回走任务详情的统一 pending_asks 卡（S9 起
+//   TaskHumanGateCard 退役，对话流只留可读系统行）；
 // - 受保护动作 approval 仍走会话里的 ActionApprovalCard 审批路径。
 //
 // 卡片待办徽章只是投影，不接管这些动作绑定，也不替代服务端校验。
@@ -44,7 +45,7 @@ test("question 活动仍渲染答题卡，并绑定原回答回调", () => {
   assert.match(question, /onAnswer/, "回答回调未被替换");
 });
 
-test("human_gate 活动仍渲染审批卡，并绑定原审批回调", () => {
+test("human_gate 活动不再在对话流里画审批卡", () => {
   const html = renderActivity({
     id: "g1",
     task_id: "t1",
@@ -60,12 +61,17 @@ test("human_gate 活动仍渲染审批卡，并绑定原审批回调", () => {
       run_id: "run-1",
     }),
   });
-  assert.match(html, /data-testid="task-human-gate"/, "仍是审批卡，不是普通待办");
+  assert.match(html, /确认可以上线/, "审批问题在对话流里仍可读");
+  assert.doesNotMatch(html, /data-testid="task-human-gate"/, "审批卡已退役");
   const message = read("../src/components/task/ActivityMessage.tsx");
-  assert.match(message, /activity\.type === "human_gate"[\s\S]*?<TaskHumanGateCard/, "human_gate 分派到 TaskHumanGateCard");
-  const gate = read("../src/components/task/TaskHumanGateCard.tsx");
-  assert.match(gate, /onDecision\("approve"|onDecision\?\.\("approve"|decision: "approve"|"approve"/, "批准仍走原回调");
-  assert.match(gate, /onDecision\("reject"|onDecision\?\.\("reject"|decision: "reject"|"reject"/, "驳回仍走原回调");
+  assert.doesNotMatch(message, /TaskHumanGateCard|onGateDecision/, "对话流不含审批分支");
+  // 入口搬到任务详情的统一 Ask 卡，动作词表与旧卡一致。
+  const card = read("../src/components/task/TaskPendingAskCard.tsx");
+  assert.match(card, /data-testid="task-pending-ask-approve"/);
+  assert.match(card, /data-testid="task-pending-ask-reject"/);
+  assert.doesNotMatch(card, /postTaskComment\(/, "审批不走普通留言端点");
+  const service = read("../src/services/task/pendingAsk.ts");
+  assert.match(service, /pending-asks/, "审批回答走统一 pending-asks 端点");
 });
 
 test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {
@@ -78,7 +84,7 @@ test("受保护动作 approval 仍由会话 ActionApprovalCard 承接", () => {
 
 test("待办模型/卡片徽章不接管三类决策组件", () => {
   const model = read("../src/components/task/taskTodoModel.ts");
-  assert.doesNotMatch(model, /TaskQuestionCard|TaskHumanGateCard|ActionApprovalCard/);
+  assert.doesNotMatch(model, /TaskQuestionCard|TaskPendingAskCard|ActionApprovalCard/);
   const card = read("../src/components/task/TaskCardRows.tsx");
-  assert.doesNotMatch(card, /TaskQuestionCard|TaskHumanGateCard|ActionApprovalCard/, "卡片只画徽章，不折叠成普通待办");
+  assert.doesNotMatch(card, /TaskQuestionCard|TaskPendingAskCard|ActionApprovalCard/, "卡片只画徽章，不折叠成普通待办");
 });

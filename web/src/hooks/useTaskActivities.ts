@@ -5,7 +5,7 @@
 // 错过的 `task.activity.updated` 靠这一次整表重拉补齐（Review Focus #4）。
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionServiceEvent } from "../shared/sessionTypes";
-import type { HumanGateDecision, TaskActivity, WorkflowChoice } from "../shared/taskComments";
+import type { TaskActivity, WorkflowChoice } from "../shared/taskComments";
 import {
   activityBelongsToTask,
   applyActivityCreated,
@@ -22,7 +22,6 @@ import {
 } from "../services/upload";
 import type { ComposerAttachment, UploadProgress } from "../shared/uploadTypes";
 import { runTaskNow } from "../services/task/crud";
-import { postTaskHumanGate } from "../services/task/humanGate";
 import {
   postTaskWorkflowPublish,
   type WorkflowPublishDecision,
@@ -58,7 +57,6 @@ export type UseTaskActivitiesResult = {
   uploadProgress: UploadProgress | null;
   cancelUpload: () => void;
   answerQuestion: (activity: TaskActivity, answers: Record<string, string>) => Promise<void>;
-  decideGate: (activity: TaskActivity, decision: HumanGateDecision, note?: string) => Promise<void>;
   decideWorkflowPublish: (
     activity: TaskActivity,
     decision: WorkflowPublishDecision,
@@ -274,40 +272,7 @@ export function useTaskActivities(
     [rootId],
   );
 
-  const decideGate = useCallback(
-    async (activity: TaskActivity, decision: HumanGateDecision, note?: string) => {
-      const payload = parseTaskActivityPayload(activity);
-      const workflowNodeId = `${payload.node_id || ""}`.trim();
-      if (!workflowNodeId) {
-        setPromptError(errorMessage(new Error("human gate card is missing its node id")));
-        throw new Error("human gate card is missing its node id");
-      }
-      setPromptDeciding(true);
-      setPromptError(null);
-      try {
-        await postTaskHumanGate(
-          activity.root_id || rootId,
-          taskId,
-          { workflowNodeId, decision, note },
-          nodeId,
-        );
-        setActivities((prev) =>
-          sortTaskActivities(applyActivityUpdated(prev, activity.id, {
-            status: decision === "approve" ? "completed" : "cancelled",
-            payload_json: JSON.stringify({ ...payload, decision }),
-          })),
-        );
-      } catch (err) {
-        setPromptError(errorMessage(err));
-        throw err;
-      } finally {
-        setPromptDeciding(false);
-      }
-    },
-    [rootId, taskId, nodeId],
-  );
-
-  // 与 decideGate 同一套乐观更新：回包带回落库后的行，直接替换掉本地那一条。
+  // 乐观更新：回包带回落库后的行，直接替换掉本地那一条。
   const decideWorkflowPublish = useCallback(
     async (activity: TaskActivity, decision: WorkflowPublishDecision, note?: string) => {
       setPromptDeciding(true);
@@ -360,7 +325,6 @@ export function useTaskActivities(
     uploadProgress,
     cancelUpload,
     answerQuestion,
-    decideGate,
     decideWorkflowPublish,
     runQueued,
     runningQueued,

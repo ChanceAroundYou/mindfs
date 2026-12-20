@@ -1,8 +1,8 @@
-// 任务对话里的提问卡与 HumanGate 审批卡（WP0）。
+// 任务对话里的提问卡与「待处理时挡输入」的判定（WP0）。
 //
 // 单独成文件：conversation-view.test.mjs 负责留言流/气泡/输入框，本文件负责
-// question / human_gate 两种专用卡与「待处理时挡输入」的判定。两者都超过
-// 500 行就违反 file-size 硬线。
+// question 专用卡与挡输入判定。审批卡已随 S9 退役（见 task-pending-ask.test.mjs），
+// 这里只钉住「human_gate 活动行不画审批控件」。两者都超过 500 行就违反 file-size 硬线。
 
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -55,8 +55,9 @@ test("ActivityMessage renders a waiting question as an answerable card", () => {
   assert.match(html, /停止/);
 });
 
-// HumanGate 是专用控件：只有批准/驳回/停止，普通留言输入不允许代替决定。
-test("ActivityMessage renders a waiting human gate with dedicated actions", () => {
+// S9 起审批不在对话流里画：human_gate 活动行只当可读系统消息，
+// 批准/驳回在任务详情的统一 pending_asks 卡上（见 task-pending-ask.test.mjs）。
+test("ActivityMessage renders a waiting human gate as a readable row, without approval buttons", () => {
   const html = render(
     React.createElement(ActivityMessage, {
       activity: {
@@ -67,18 +68,15 @@ test("ActivityMessage renders a waiting human gate with dedicated actions", () =
         body: "等待你确认：确认可以上线",
         payload_json: JSON.stringify({ prompt: "确认可以上线", node_id: "gate", node_run_id: "nr-1" }),
       },
-      onGateDecision: () => {},
     }),
   );
-  assert.match(html, /data-testid="task-human-gate"/);
-  assert.match(html, /确认可以上线/);
-  assert.match(html, /data-testid="task-human-gate-approve"/);
-  assert.match(html, /data-testid="task-human-gate-reject"/);
-  assert.match(html, /data-testid="task-human-gate-stop"/);
+  assert.match(html, /确认可以上线/, "审批问题在对话流里仍可读");
+  assert.doesNotMatch(html, /task-human-gate/, "旧审批卡控件已退役");
+  assert.doesNotMatch(html, /task-pending-ask-approve/, "对话流不画批准/驳回");
 });
 
-// 暂停时不给审批按钮，只给恢复：停止不是替用户做决定。
-test("a paused human gate offers resume instead of approval", () => {
+// 暂停态同理：输入栏给恢复入口，审批入口不随暂停态出现在对话流里。
+test("a paused task still shows no approval controls in the conversation", () => {
   const html = render(
     React.createElement(ActivityMessage, {
       activity: {
@@ -89,12 +87,11 @@ test("a paused human gate offers resume instead of approval", () => {
         payload_json: JSON.stringify({ prompt: "确认可以上线", node_id: "gate" }),
       },
       paused: true,
-      onGateDecision: () => {},
       onResumeTask: () => {},
     }),
   );
-  assert.match(html, /data-testid="task-human-gate-resume"/);
-  assert.doesNotMatch(html, /data-testid="task-human-gate-approve"/);
+  assert.doesNotMatch(html, /task-human-gate-resume/, "恢复入口在输入栏，不在审批卡里");
+  assert.doesNotMatch(html, /task-pending-ask-approve/);
 });
 
 test("pendingTaskPrompt picks the oldest unanswered prompt and ignores answered ones", () => {
@@ -136,21 +133,18 @@ test("pendingTaskPrompt tolerates malformed payload JSON", () => {
   assert.equal(pendingTaskPrompt([broken])?.id, "q-broken");
 });
 
-test("waiting gate cards surface submission errors", () => {
-  const gate = render(
-    React.createElement(ActivityMessage, {
-      activity: {
-        ...baseActivity,
-        type: "human_gate",
-        role: "system",
-        status: "waiting_user",
-        payload_json: JSON.stringify({ prompt: "确认", node_id: "gate" }),
-      },
-      promptError: "decision failed",
-      onGateDecision: () => {},
-    }),
+// 审批提交错误由统一 Ask 卡展示，对话流不再有 gate 错误通道。
+test("pending-ask card owns the approval submission error channel", () => {
+  const card = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/components/task/TaskPendingAskCard.tsx"),
+    "utf8",
   );
-  assert.match(gate, /decision failed/);
+  assert.match(card, /data-testid="task-pending-ask-error"/);
+  const message = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/components/task/ActivityMessage.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(message, /TaskHumanGateCard/, "对话流不再画审批卡，也就没有它的错误槽");
 });
 
 test("the shared ask card shows submit failures instead of swallowing them", () => {
@@ -178,14 +172,15 @@ test("a decided gate does not keep showing a stale error", () => {
   assert.doesNotMatch(html, /stale/);
 });
 
-test("useTaskActivities owns the answer and gate writes", () => {
+test("useTaskActivities owns the answer write only", () => {
   const hook = fs.readFileSync(
     path.resolve(import.meta.dirname, "../src/hooks/useTaskActivities.ts"),
     "utf8",
   );
-  // 回答必须走会话 WS（与 SessionViewer 同一条链路），审批必须走专用端点；
-  // 组件层不得直接 import services（reviewer-architecture-rules）。
+  // 回答必须走会话 WS（与 SessionViewer 同一条链路）；审批不在这里 —— 它走
+  // services/task/pendingAsk 的统一端点。组件层不得直接 import services
+  // （reviewer-architecture-rules）。
   assert.match(hook, /sessionService\.answerQuestion\(/);
-  assert.match(hook, /postTaskHumanGate\(/);
+  assert.doesNotMatch(hook, /postTaskHumanGate\(/, "hook 不再持有审批写入");
   assert.match(hook, /applyActivityUpdated\(prev, activity\.id, \{/);
 });

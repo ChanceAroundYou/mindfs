@@ -424,4 +424,6 @@ export const zhCNTasks = {
   "task.approval.reject": "拒绝",
   "task.approval.deciding": "提交中…",
   "task.approval.badge": "待审批",
+  "task.pendingAsk.noteLabel": "附言",
+  "task.pendingAsk.notePlaceholder": "给 Router 留话（可选）",
 } as const;

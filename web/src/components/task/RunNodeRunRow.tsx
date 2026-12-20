@@ -13,25 +13,22 @@ import { readablePayload } from "./runTimelinePayload";
 // 运行时间线里的单个 NodeRun 行。
 //
 // 纯展示且刻意保持轻量：一行「状态点 + 节点名 + 状态 + 耗时 + 尝试次数 + 会话入口」，
-// 下面是变更清单、验证字段、错误或人工审批按钮。
+// 下面是变更清单、验证字段或失败原因。审批按钮不在这里：审批统一走任务详情的
+// pending_asks 卡片（计划 10.5），节点行只负责把用户指到会话转录。
 //
 // 任务 #87 第 3 条：节点输出里的自然语言段落（summary/result/message…）就是
 // Router 回复的原文，再抄一遍只是噪音 —— 详情去会话里看。运行视图只保留回复里
 // 没有的信息：耗时、第几次尝试、改了哪些东西、验证结果、失败原因、会话入口。
-// HumanGate 行的 prompt 例外，那是审批问题本身。
 
 export type RunNodeRunRowProps = {
   nodeRun: NodeRunSnapshot;
   displayName: string;
-  isGate: boolean;
-  deciding: boolean;
   onOpenSession?: (sessionKey: string) => void;
-  onDecideGate?: (nodeRun: NodeRunSnapshot, decision: "approve" | "reject") => void;
 };
 
-export function RunNodeRunRow({ nodeRun, displayName, isGate, deciding, onOpenSession, onDecideGate }: RunNodeRunRowProps) {
+export function RunNodeRunRow({ nodeRun, displayName, onOpenSession }: RunNodeRunRowProps) {
   const { t } = useI18n();
-  const output = readablePayload(nodeRun.output, { gatePrompt: isGate });
+  const output = readablePayload(nodeRun.output);
   const errorText = nodeRun.error?.trim() || null;
   const hasOutput = output.text !== "" || output.items.length > 0 || output.fields.length > 0;
   const durationMs = nodeRunDurationMs(nodeRun);
@@ -80,35 +77,6 @@ export function RunNodeRunRow({ nodeRun, displayName, isGate, deciding, onOpenSe
           </button>
         ) : null}
       </div>
-
-      {isGate && onDecideGate ? (
-        <div
-          data-testid={`human-gate-actions-${nodeRun.id}`}
-          style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}
-        >
-          <span style={{ fontSize: 11, color: nodeRunStatusColor("waiting_user") }}>
-            {deciding ? t("task.runTimeline.deciding") : null}
-          </span>
-          <button
-            type="button"
-            data-testid={`human-gate-approve-${nodeRun.id}`}
-            disabled={deciding}
-            onClick={() => onDecideGate(nodeRun, "approve")}
-            style={gateApproveStyle(deciding)}
-          >
-            {t("task.runTimeline.approve")}
-          </button>
-          <button
-            type="button"
-            data-testid={`human-gate-reject-${nodeRun.id}`}
-            disabled={deciding}
-            onClick={() => onDecideGate(nodeRun, "reject")}
-            style={gateRejectStyle(deciding)}
-          >
-            {t("task.runTimeline.reject")}
-          </button>
-        </div>
-      ) : null}
 
       {hasOutput ? (
         <div data-testid={`node-run-output-${nodeRun.id}`} style={resultStyle}>
@@ -243,27 +211,3 @@ const fieldValueStyle: React.CSSProperties = {
   overflowWrap: "anywhere",
   wordBreak: "break-word",
 };
-
-const gateApproveStyle = (deciding: boolean): React.CSSProperties => ({
-  border: "1px solid var(--status-ok)",
-  background: "var(--status-ok)",
-  color: "var(--panel-bg)",
-  borderRadius: 6,
-  padding: "3px 10px",
-  fontSize: 11,
-  fontWeight: 700,
-  cursor: deciding ? "default" : "pointer",
-  opacity: deciding ? 0.6 : 1,
-});
-
-const gateRejectStyle = (deciding: boolean): React.CSSProperties => ({
-  border: "1px solid var(--status-bad)",
-  background: "transparent",
-  color: "var(--status-bad)",
-  borderRadius: 6,
-  padding: "3px 10px",
-  fontSize: 11,
-  fontWeight: 700,
-  cursor: deciding ? "default" : "pointer",
-  opacity: deciding ? 0.6 : 1,
-});

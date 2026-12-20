@@ -3,7 +3,6 @@ import { useI18n } from "../../i18n/index";
 import type { MessageKey } from "../../i18n";
 import type { NodeRunPayload } from "../../shared/taskComments";
 import { SessionTypeIcon } from "../common/SessionTypeIcon";
-import { RunNodeRunRow } from "./RunNodeRunRow";
 import {
   latestNodeRun,
   latestNodeRunForSession,
@@ -25,10 +24,7 @@ export type NodeDetailProps = {
   status: string;
   nodeRuns: NodeRunPayload[];
   nodeIDs: string[];
-  isGate: boolean;
   onOpenSession?: (sessionKey: string) => void;
-  onDecideGate?: (nodeRun: NodeRunPayload, decision: "approve" | "reject") => void;
-  decidingNodeRunId?: string;
   hideTitle?: boolean;
 };
 
@@ -50,17 +46,13 @@ export function NodeDetail({
   status,
   nodeRuns,
   nodeIDs,
-  isGate,
   onOpenSession,
-  onDecideGate,
-  decidingNodeRunId,
   hideTitle = false,
 }: NodeDetailProps) {
   const { t } = useI18n();
   const statusColor = nodeRunStatusColor(status);
   const statusHintKey = NODE_STATUS_HINT_KEYS[status];
   const runs = nodeRuns.filter((row) => row.node_id === node.id);
-  const gateRuns = isGate ? runs.filter((row) => row.status === "waiting_user") : [];
   const { current, history } = nodeSessionSplit(nodeRuns, node.id);
   const latest = latestNodeRun(nodeRuns, node.id);
   const name = node.name || nodeLabel(node.id);
@@ -115,19 +107,7 @@ export function NodeDetail({
         <div data-testid="node-detail-workspace" style={hintStyle}>{workspaceText}</div>
       ) : null}
 
-      {gateRuns.map((row) => (
-        <RunNodeRunRow
-          key={row.id}
-          nodeRun={row}
-          displayName={name}
-          isGate
-          deciding={decidingNodeRunId === row.id}
-          onOpenSession={onOpenSession}
-          onDecideGate={onDecideGate}
-        />
-      ))}
-
-      {gateRuns.length === 0 && runs.length > 0 ? (
+      {runs.length > 0 ? (
         current || history.length > 0 ? (
           <div style={sessionListStyle}>
             <div data-testid="node-current-session">
