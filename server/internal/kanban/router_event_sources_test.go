@@ -299,6 +299,11 @@ func TestRouterEventSourcesRunFailedAgainAfterRetry(t *testing.T) {
 		t.Fatalf("first instance key = %q, want run-1 (upgrade-compatible)", got)
 	}
 
+	// 另一节点已进入重试，但旧失败尚未清除，不能把旧失败当作新的一波。
+	f.addNodeRun(t, NodeRun{ID: "other-retry", RunID: "run-1", NodeID: "other", Attempt: 2, Status: NodeRunRunning})
+	if mid := f.scan(t, now.Add(time.Second)); len(mid.Produced) != 0 {
+		t.Fatalf("unrelated retry emitted %d new events", len(mid.Produced))
+	}
 	// 监管重试开了 attempt 2，又失败：任务与投影重新落回 fail。
 	f.addNodeRun(t, NodeRun{ID: "run-1:agent-1::0:2", RunID: "run-1", NodeID: "agent-1",
 		Attempt: 2, PrevAttemptID: "run-1:agent-1::0:1", Status: NodeRunFail})
