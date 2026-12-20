@@ -3,6 +3,7 @@ package kanban
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -38,8 +39,45 @@ func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Con
 	if nodeRun.LoopPath != "" {
 		return nil
 	}
-	if err := s.saveWorkflowNodeProjection(ctx, store, run, nodeRun.NodeID, NodeRunFail, nodeRun.Output); err != nil {
+	if applied, err := s.saveWorkflowNodeProjection(ctx, store, run, nodeRun, NodeRunFail, nodeRun.Output); err != nil || !applied {
 		return err
 	}
 	return s.projectWorkflowTaskStatus(ctx, store, run)
+}
+
+// Recheck ownership on every revision conflict. A retry advances both the
+// execution generation and graph revision in one transaction.
+func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, node NodeRun, status string, output map[string]any) (bool, error) {
+	nodeID := node.NodeID
+	const attempts = 5
+	for i := 0; i < attempts; i++ {
+		current, err := store.WorkflowNodeRunByID(ctx, node.ID)
+		if err != nil {
+			return false, err
+		}
+		if current.ExecutionGen != node.ExecutionGen || current.BindingVersion != node.BindingVersion || current.Status != status {
+			return false, nil
+		}
+		if run.NodeStates == nil {
+			run.NodeStates = map[string]string{}
+		}
+		if run.NodeOutputs == nil {
+			run.NodeOutputs = map[string]map[string]any{}
+		}
+		run.NodeStates[nodeID] = status
+		run.NodeOutputs[nodeID] = output
+		err = store.SaveWorkflowRun(ctx, run)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, ErrRunConflict) {
+			return false, err
+		}
+		fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+		if loadErr != nil {
+			return false, loadErr
+		}
+		*run = *fresh
+	}
+	return false, fmt.Errorf("%w: node %s projection lost %d revision races", ErrRunConflict, nodeID, attempts)
 }

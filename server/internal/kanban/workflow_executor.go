@@ -430,7 +430,11 @@ func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskS
 	// onto the run-level NodeStates/NodeOutputs. Persisting the outer projection
 	// here would collide across iterations and shadow a same-id top-level node.
 	if nodeRun.LoopPath == "" {
-		record(s.saveWorkflowNodeProjection(ctx, store, run, node.ID, status, output))
+		applied, err := s.saveWorkflowNodeProjection(ctx, store, run, nodeRun, status, output)
+		if err == nil && !applied {
+			return store.WorkflowNodeRunByID(ctx, nodeRun.ID)
+		}
+		record(err)
 	}
 
 	// 对话流归 Router（ActivityService）所有：节点终态只在它自己那一轮回复上
@@ -463,38 +467,4 @@ func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskS
 		}
 	}
 	return nodeRun, firstErr
-}
-
-// saveWorkflowNodeProjection persists one node's terminal state onto the run
-// projection. The NodeRun terminal transition and the run projection are
-// separate transactions (the ledger finish must not be widened), so a
-// concurrent graph edit/loop advance can win the revision CAS between them.
-// Reloading and reapplying only this node's keys preserves the other writer's
-// fields instead of failing the finished agent turn and leaving the driver to
-// re-run a node that already executed.
-func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeID, status string, output map[string]any) error {
-	const attempts = 5
-	for i := 0; i < attempts; i++ {
-		if run.NodeStates == nil {
-			run.NodeStates = map[string]string{}
-		}
-		if run.NodeOutputs == nil {
-			run.NodeOutputs = map[string]map[string]any{}
-		}
-		run.NodeStates[nodeID] = status
-		run.NodeOutputs[nodeID] = output
-		err := store.SaveWorkflowRun(ctx, run)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, ErrRunConflict) {
-			return err
-		}
-		fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
-		if loadErr != nil {
-			return loadErr
-		}
-		*run = *fresh
-	}
-	return fmt.Errorf("%w: node %s projection lost %d revision races", ErrRunConflict, nodeID, attempts)
 }

@@ -177,3 +177,28 @@ func TestEarlierAnswerReplayCannotResumeLaterQuestion(t *testing.T) {
 		node = next
 	}
 }
+
+func TestDelayedFailureProjectionAfterRetry(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, _ := newWorkflowCommentFixture(t, "task-late", "run-late", agentGraph("worker"))
+	old := startWorkflowAgentNode(t, store, run.ID, "worker", "bound")
+	out := map[string]any{"summary": "stale"}
+	if err := store.FinishWorkflowNodeRun(ctx, old, NodeRunFail, out, time.Now(), WorkflowEventNodeFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := latestAttemptRow(t, store, run.ID, "worker")
+	if _, won, err := store.CreateRetryWorkflowNodeRun(ctx, run, done); err != nil || !won {
+		t.Fatal(err)
+	}
+	_, err := svc.finalizeWorkflowNodeTerminal(ctx, store, run, run.Graph.Nodes[0], done, NodeRunFail, WorkflowEventNodeFailed, out, "late")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.NodeStates["worker"] != NodeRunPending || fresh.NodeOutputs["worker"] != nil {
+		t.Fatalf("old projection won: %v %v", fresh.NodeStates, fresh.NodeOutputs)
+	}
+}
