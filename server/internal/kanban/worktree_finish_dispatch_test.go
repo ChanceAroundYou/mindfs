@@ -197,7 +197,7 @@ func TestBeginFinishWorktreeRunsOneFinishTurn(t *testing.T) {
 	}
 	runner := newFinishTurnRunner(-1)
 	runner.mergeOnRun = true
-	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "done\n" + finishTurnDoneMarker}}}
+	runner.outcomes = []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "done"}}}
 	svc.SetWorkflowNodeRunner(runner)
 
 	if _, err := svc.BeginFinishWorktree(ctx, BeginFinishInput{RootID: root.ID, TaskID: taskID}); err != nil {

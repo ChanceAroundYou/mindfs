@@ -169,9 +169,6 @@ type Service struct {
 	// workflowLLM 是 workflow 自动选择的语言模型客户端（推荐器）。nil 时推荐器
 	// 退化为「第一个可用 workflow」；装配时由 api 层用 Router 的 agent/model 注入。
 	workflowLLM LLMClient
-	// finishRuns 按 Run id 登记「收尾」Runflow：结算钩子据此执行收尾语义
-	// （触发清场 / 落失败），见 worktree_finish_run.go。
-	finishRuns map[string]*finishTurnState
 	// autoFinishWorktree 控制任务进终态后是否自动起收尾回合。零值关，由装配按配置注入。
 	autoFinishWorktree bool
 	// routerConfig 是节点本地 Task Router 配置。零值/off 时 Router 完全不存在。

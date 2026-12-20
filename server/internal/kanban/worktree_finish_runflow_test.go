@@ -152,7 +152,7 @@ func TestBeginFinishWorktreeFailsExplicitlyWhenGitFactsRemain(t *testing.T) {
 	runner := newFinishTurnRunner(-1)
 	runner.outcomes = []WorkflowNodeResult{{
 		Outcome: WorkflowNodeDone,
-		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+		Output:  map[string]any{"summary": "done"},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 

@@ -302,8 +302,6 @@ func (s *Service) settleWorkflowReply(ctx context.Context, store *TaskStore, run
 	if status == "" {
 		return
 	}
-	// 收尾 Runflow 的结算钩子：节点产出对完成标记、触发清场或落失败（Task 9）。
-	s.maybeCompleteFinishTurn(ctx, store, run, status)
 	// Router 已经用 purpose=summary 接管了这一行：它的正文就是转述，结算只推进
 	// 状态，不再写兜底、也不再把节点原文带回来。
 	if current, loadErr := activities.Get(ctx, activity.ID); loadErr == nil && current.Purpose == "summary" {

@@ -134,7 +134,7 @@ func TestBeginFinishWorktreeReusesSessionWithoutNewRunflowOrRunflowNode(t *testi
 	if runExec.RuntimeRootPath != worktreePath {
 		t.Fatalf("runtime root = %q, want worktree %q", runExec.RuntimeRootPath, worktreePath)
 	}
-	if strings.Contains(runExec.Prompt, finishTurnDoneMarker) {
+	if strings.Contains(runExec.Prompt, "[WORKTREE-FINISH-DONE]") {
 		t.Fatalf("finish prompt still requires a text marker: %q", runExec.Prompt)
 	}
 	runflows, err := store.ListRunflowsForTask(ctx, taskID)

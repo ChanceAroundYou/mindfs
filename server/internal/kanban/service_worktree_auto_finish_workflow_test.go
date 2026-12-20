@@ -98,7 +98,7 @@ func TestAutoFinishWorktreeWaitsForTerminalWorkflowNode(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	runner := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	runner := wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -146,7 +146,7 @@ func TestAutoFinishWorktreeWaitsForUnclaimedDownstreamNode(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -167,7 +167,7 @@ func TestAutoFinishWorktreeIgnoresConversationTask(t *testing.T) {
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -199,7 +199,7 @@ func TestAutoFinishWorktreeIgnoresLegacyImportRun(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -224,7 +224,7 @@ func TestAutoFinishRetryTriggerNeedsTerminalTask(t *testing.T) {
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 
 	settleWorkflowNode(t, svc, store, "run-not-terminal", graph.Nodes[0], build)
 	time.Sleep(100 * time.Millisecond)

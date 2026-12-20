@@ -83,7 +83,7 @@ func TestBeginFinishWorktreePreservesTerminalTasks(t *testing.T) {
 				t.Fatalf("SetTaskMainSessionKey: %v", err)
 			}
 
-			runner := wireFinishNodeRunner(t, svc, "收尾完成\n"+finishTurnDoneMarker)
+			runner := wireFinishNodeRunner(t, svc, "收尾完成\n"+"[WORKTREE-FINISH-DONE]")
 			if _, err := svc.BeginFinishWorktree(ctx, BeginFinishInput{
 				RootID: root.ID, TaskID: task.ID,
 			}); err != nil {

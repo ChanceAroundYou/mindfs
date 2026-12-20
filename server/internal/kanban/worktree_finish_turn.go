@@ -71,10 +71,6 @@ const finishTurnPromptTemplate = `这一轮是 worktree 收尾：把本 worktree
 顺利做完（或者本来就没什么可提交、且已经在主干里了）之后，报告你实际做了什么
 （提交了哪些文件、合并到哪个提交）。`
 
-// finishTurnDoneMarker 只保留给旧数据读取，不再作为收尾完成判据；完成与否一律
-// 看 Git 事实（分支是否已并入 main、工作树是否干净、目录/注册表归属）。
-const finishTurnDoneMarker = "[WORKTREE-FINISH-DONE]"
-
 // BeginFinishInput 是一次「发起收尾」的请求。
 type BeginFinishInput struct {
 	RootID string

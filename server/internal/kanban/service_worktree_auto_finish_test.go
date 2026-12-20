@@ -27,7 +27,7 @@ func TestAutoFinishWorktreeQueuesOnlyOnce(t *testing.T) {
 	runner.mergeOnRun = true
 	runner.outcomes = []WorkflowNodeResult{{
 		Outcome: WorkflowNodeDone,
-		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+		Output:  map[string]any{"summary": "done"},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
@@ -115,7 +115,7 @@ func TestAutoFinishWorktreeTearsDownCleanMergedTreeWithoutFinishTurn(t *testing.
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
 	svc.SetAutoFinishEnabled(true)
-	runner := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	runner := wireFinishNodeRunner(t, svc, "done")
 
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatalf("set status: %v", err)
@@ -171,7 +171,7 @@ func TestAutoFinishWorktreeStartsTurnForCleanUnmergedTree(t *testing.T) {
 	runner.mergeOnRun = true
 	runner.outcomes = []WorkflowNodeResult{{
 		Outcome: WorkflowNodeDone,
-		Output:  map[string]any{"summary": "done\n" + finishTurnDoneMarker},
+		Output:  map[string]any{"summary": "done"},
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 	releaseOnce := sync.OnceFunc(func() { close(runner.release) })
@@ -226,7 +226,7 @@ failedObserved:
 		t.Fatalf("failed finish must not silently remove the worktree: %v", err)
 	}
 
-	retry := wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	retry := wireFinishNodeRunner(t, svc, "done")
 	svc.maybeAutoFinishWorktree(ctx, root.ID, taskID)
 	waitFinishTurnStarted(t, retry)
 	events, err := store.ListEvents(ctx, taskID)
@@ -249,7 +249,7 @@ func TestAutoFinishDisabledByDefault(t *testing.T) {
 	svc, root, _, _ := finishFixture(t, "from worktree\n")
 	taskID := mustTaskID(t, svc, root.ID)
 	svc.SetSessionRunningProbe(func(string) bool { return false })
-	wireFinishNodeRunner(t, svc, "done\n"+finishTurnDoneMarker)
+	wireFinishNodeRunner(t, svc, "done")
 	if _, err := svc.setTaskStatus(ctx, root.ID, taskID, StatusSuccess, "task_completed", "", true); err != nil {
 		t.Fatal(err)
 	}
