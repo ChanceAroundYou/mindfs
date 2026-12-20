@@ -112,3 +112,54 @@ func answeredNodeID(ctx context.Context, q interface {
 	}
 	return id, err
 }
+
+// advanceLoopNodeTx rotates the cursor on an existing loop child. A nil
+// result means first creation or replay of the same iteration (normal claim).
+func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *NodeRun, input, output, started, finished, stamp string) (sql.Result, error) {
+	if n.LoopPath == "" {
+		return nil, nil
+	}
+	old, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE run_id=? AND node_id=? AND loop_path=? ORDER BY iteration DESC,attempt DESC LIMIT 1`, n.RunID, n.NodeID, n.LoopPath))
+	if errors.Is(err, ErrWorkflowNodeRunNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if old.Iteration == n.Iteration {
+		return nil, nil
+	}
+	if old.Iteration > n.Iteration || old.Status != NodeRunSuccess && old.Status != NodeRunSkipped {
+		return nil, ErrRunConflict
+	}
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT loop_state_json FROM workflow_runs WHERE id=?`, n.RunID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	loops, err := unmarshalWorkflowJSON[map[string]*LoopState](raw)
+	if err != nil {
+		return nil, err
+	}
+	if cursor := loops[n.LoopPath]; cursor == nil || cursor.Iteration != n.Iteration {
+		return nil, ErrRunConflict
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET iteration=?,execution_gen=execution_gen+1,status=?,input_json=?,output_json=?,started_at=?,finished_at=?,not_before='',updated_at=? WHERE id=? AND iteration=? AND execution_gen=? AND binding_version=? AND status=?`, n.Iteration, n.Status, input, output, started, finished, stamp, old.ID, old.Iteration, old.ExecutionGen, old.BindingVersion, old.Status)
+	if err != nil {
+		return nil, err
+	}
+	if count, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if count != 1 {
+		return nil, ErrRunConflict
+	}
+	_, err = appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{RunID: n.RunID, NodeID: n.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeRequeued, Attempt: old.Attempt, Payload: map[string]any{"reason": "loop_iteration", "iteration": n.Iteration, "previous_iteration": old.Iteration, "previous_output": old.Output, "previous_status": old.Status, "execution_gen": old.ExecutionGen + 1}})
+	if err != nil {
+		return nil, err
+	}
+	current, err := scanWorkflowNodeRun(tx.QueryRowContext(ctx, `SELECT `+workflowNodeRunColumns+` FROM workflow_node_runs WHERE id=?`, old.ID))
+	if err != nil {
+		return nil, err
+	}
+	*n = *current
+	return res, nil
+}

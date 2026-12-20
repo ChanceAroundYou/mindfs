@@ -146,9 +146,12 @@ func (s *TaskStore) ClaimWorkflowNodeRun(ctx context.Context, n NodeRun) (NodeRu
 		return NodeRun{}, false, err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx,
-		`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
-		n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+	result, err := advanceLoopNodeTx(ctx, tx, &n, input, output, started, finished, stamp)
+	if err == nil && result == nil {
+		result, err = tx.ExecContext(ctx,
+			`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,capability_basis,session_key,binding_version,execution_gen,status,input_json,output_json,started_at,finished_at,prev_attempt_id,worktree_id,worktree_path,worktree_branch,not_before,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
+			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.CapabilityBasis, n.SessionKey, n.BindingVersion, n.ExecutionGen, n.Status, input, output, started, finished, n.PrevAttemptID, n.WorktreeID, n.WorktreePath, n.WorktreeBranch, n.NotBefore, stamp, stamp)
+	}
 	if err != nil {
 		return NodeRun{}, false, err
 	}

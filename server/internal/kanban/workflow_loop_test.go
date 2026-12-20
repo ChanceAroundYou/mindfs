@@ -83,20 +83,16 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
 		t.Fatalf("inner agent ran %d times, want 2 (one per iteration)", runner.runCalls)
 	}
 	runs := loopNodeRuns(t, store, run.ID)
-	for _, want := range []struct {
-		node string
-		iter int
-	}{
-		{"write", 1}, {"tick", 1}, {"write", 2}, {"tick", 2},
-	} {
-		if _, ok := findLoopNodeRun(runs, want.node, want.iter); !ok {
-			t.Fatalf("missing NodeRun node=%s iteration=%d, runs=%+v", want.node, want.iter, runs)
+	if len(loopOnlyNodeRuns(runs)) != 2 {
+		t.Fatalf("two inner nodes created %d rows", len(loopOnlyNodeRuns(runs)))
+	}
+	for _, id := range []string{"write", "tick"} {
+		n, ok := findLoopNodeRun(runs, id, 2)
+		if !ok || n.ExecutionGen != 1 || n.ID != workflowNodeRunID(run.ID, id, "loop1", 1, 1) {
+			t.Fatalf("lost %s identity", id)
 		}
 	}
-	// Older iterations are history, never overwritten by the next one.
-	if nr, _ := findLoopNodeRun(runs, "write", 1); nr.Status != NodeRunSuccess || nr.Output["done"] != false {
-		t.Fatalf("iteration-1 output = %#v status=%s, want preserved done=false", nr.Output, nr.Status)
-	}
+	checkLoopHistory(t, store, run.ID, "done", false)
 	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
 	if err != nil {
 		t.Fatalf("WorkflowRunForTask: %v", err)
@@ -162,18 +158,10 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 		t.Fatalf("restart ran the agent %d times, want 1 (iteration 2 only)", runner.runCalls)
 	}
 	runs := loopNodeRuns(t, store, run.ID)
-	iterOne := 0
-	for _, nr := range runs {
-		if nr.NodeID == "write" && nr.LoopPath == "loop1" && nr.Iteration == 1 {
-			iterOne++
-		}
+	if n, ok := findLoopNodeRun(runs, "write", 2); !ok || n.ID != first.ID || n.ExecutionGen != 1 {
+		t.Fatal("restart lost original node")
 	}
-	if iterOne != 1 {
-		t.Fatalf("iteration 1 has %d NodeRuns, want exactly 1 (no repeat)", iterOne)
-	}
-	if _, ok := findLoopNodeRun(runs, "write", 2); !ok {
-		t.Fatalf("iteration 2 was never scheduled, runs=%+v", runs)
-	}
+	checkLoopHistory(t, store, run.ID, "done", false)
 	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
 	if err != nil {
 		t.Fatalf("WorkflowRunForTask: %v", err)
@@ -188,8 +176,8 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 	if runner.runCalls != 1 {
 		t.Fatalf("second advance dispatched %d times, want still 1", runner.runCalls)
 	}
-	if runs := loopOnlyNodeRuns(loopNodeRuns(t, store, run.ID)); len(runs) != 2 {
-		t.Fatalf("loop node runs after second advance = %d, want 2", len(runs))
+	if runs := loopOnlyNodeRuns(loopNodeRuns(t, store, run.ID)); len(runs) != 1 {
+		t.Fatalf("loop node runs after second advance = %d, want 1", len(runs))
 	}
 }
 
@@ -247,14 +235,9 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	if iterations, ok := toInt(loopOut["iterations"]); !ok || iterations != 2 {
 		t.Fatalf("loop output = %#v, want iterations=2", loopOut)
 	}
-	for iteration, version := range map[int]float64{1: 1, 2: 2} {
-		nr, ok := findLoopNodeRun(loopNodeRuns(t, store, run.ID), "write", iteration)
-		if !ok {
-			t.Fatalf("iteration %d output missing", iteration)
-		}
-		if nr.Output["version"] != version {
-			t.Fatalf("iteration %d output = %#v, want version %v", iteration, nr.Output, version)
-		}
+	checkLoopHistory(t, store, run.ID, "version", float64(1))
+	if n, ok := findLoopNodeRun(loopNodeRuns(t, store, run.ID), "write", 2); !ok || n.Output["version"] != float64(2) {
+		t.Fatal("missing second output")
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
 	if err != nil {
@@ -391,5 +374,26 @@ func TestWorkflowRunGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T)
 	// Stale revision is still the CAS conflict, not a frozen-edit error.
 	if err := store.EditWorkflowRunGraph(ctx, run.ID, current.Revision-1, current.Graph); !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("stale revision err = %v, want ErrRunConflict", err)
+	}
+}
+
+func checkLoopHistory(t *testing.T, store *TaskStore, runID, field string, want any) {
+	t.Helper()
+	events, err := store.ListWorkflowRunEvents(context.Background(), runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, ev := range events {
+		if ev.NodeID == "write" && ev.Type == WorkflowEventNodeRequeued && ev.Payload["previous_iteration"] == float64(1) {
+			out, _ := ev.Payload["previous_output"].(map[string]any)
+			if out[field] != want || ev.Payload["previous_status"] != NodeRunSuccess {
+				t.Fatalf("lost first output: %v", out)
+			}
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("first iteration snapshots=%d", count)
 	}
 }

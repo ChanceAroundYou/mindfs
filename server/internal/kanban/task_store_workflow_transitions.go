@@ -68,11 +68,14 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Workf
 		return NodeRun{}, false, err
 	}
 	defer tx.Rollback()
-	var res sql.Result
-	if n.ExecutionGen > 0 && n.LoopPath == "" && run.NodeStates[n.NodeID] == NodeRunPending {
+	res, err := advanceLoopNodeTx(ctx, tx, &n, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp)
+	if err != nil {
+		return NodeRun{}, false, err
+	}
+	if res == nil && n.ExecutionGen > 0 && n.LoopPath == "" && run.NodeStates[n.NodeID] == NodeRunPending {
 		// 条件重算与重新选中的分支用原节点，投影的 revision CAS 失败时一并回滚。
 		res, err = tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,input_json=?,output_json=?,started_at=?,finished_at=?,updated_at=?,execution_gen=? WHERE id=? AND run_id=? AND node_id=? AND execution_gen=? AND binding_version=? AND status IN (?,?,?,?)`, n.Status, input, output, n.StartedAt.UTC().Format(time.RFC3339Nano), n.FinishedAt.UTC().Format(time.RFC3339Nano), stamp, n.ExecutionGen, n.ID, n.RunID, n.NodeID, n.ExecutionGen-1, n.BindingVersion, NodeRunSkipped, NodeRunSuccess, NodeRunWaitingUser, NodeRunFail)
-	} else {
+	} else if res == nil {
 		res, err = tx.ExecContext(ctx,
 			`INSERT INTO workflow_node_runs(id,run_id,node_id,loop_path,iteration,attempt,agent,model,session_key,status,input_json,output_json,started_at,finished_at,prev_attempt_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,node_id,loop_path,iteration,attempt) DO NOTHING`,
 			n.ID, n.RunID, n.NodeID, n.LoopPath, n.Iteration, n.Attempt, n.Agent, n.Model, n.SessionKey, n.Status, input, output,
@@ -102,7 +105,7 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Workf
 	// Inner loop nodes are per-iteration facts. They must never land in the
 	// run-level projection: a second iteration would overwrite the first, and
 	// a top-level node with the same id would be shadowed. Their history is the
-	// NodeRun rows (loop_path/iteration).
+	// previous_output snapshots on loop iteration events.
 	if n.LoopPath == "" {
 		states[n.NodeID] = n.Status
 		if n.Output != nil {
