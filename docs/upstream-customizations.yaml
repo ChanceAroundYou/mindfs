@@ -13126,7 +13126,7 @@ groups:
       - 'server/internal/kanban/router_event_brief.go:attachRouterEventEvidence(ctx, store, evidence, event)'
       - 'server/internal/kanban/router_coordinate.go:kind = RouterTriggerTurnSettled'
       - 'server/internal/kanban/router_coordinate.go:triggerRef = strings.TrimSpace(ev.TurnID)'
-      - 'server/internal/api/appcontext_task_flags.go:s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending)'
+      - 'server/internal/api/appcontext_task_flags.go:s.settleSessionTurnForRouter(rootID, sessionKey, turnID, pending, owner)'
   - id: G-PP
     title: 1M 开关真正决定窗口：默认模型钉在 200k，只有 [1m] 才给 1M
     kind: fix
@@ -15712,7 +15712,7 @@ groups:
       - 'server/internal/kanban/service_task_runtime_status.go:func (s *Service) taskRuntimeLive('
       - 'server/internal/kanban/router_event_startup.go:func (s *Service) emitStartupReconcileRouterEvent('
       - 'server/internal/kanban/router_event_startup.go:func startupReconcileUserActivity('
-      - 'server/internal/kanban/service_turn_settled.go:store.WorkflowRunIDForSession(ctx, taskID, sessionKey)'
+      - 'server/internal/kanban/service_turn_settled.go:store.settlementTarget(ctx, sessionKey, in.Owner)'
       - 'server/internal/kanban/task_store_workflow_runs.go:func (s *TaskStore) WorkflowRunIDForSession('
       - 'server/internal/kanban/router_event_turn_evidence.go:this turn does not prove the workflow run succeeded'
       - 'server/internal/kanban/router_task_health_test.go:func TestTaskHealthSweepTreatsWorkflowRunSessionAsLive('
