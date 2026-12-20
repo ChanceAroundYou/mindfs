@@ -137,6 +137,6 @@ func (rs *RouterService) retryCoordinateEventTurn(ctx context.Context, decision 
 		}
 		rs.broadcast(decision)
 	}
-	log.Printf("[router/coordinate] turn.retry event=%s task=%s attempt=%d reason=%s", event.ID, event.TaskID, event.Attempt+1, reason)
+	kanbanLogDebugf("[router/coordinate] turn.retry event=%s task=%s attempt=%d reason=%s", event.ID, event.TaskID, event.Attempt+1, reason)
 	return true
 }

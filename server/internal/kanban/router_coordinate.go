@@ -209,7 +209,7 @@ func (rs *RouterService) startCoordinate() {
 	if n, err := rs.store.RecoverClaimedEvents(ctx, "router event claim interrupted by process restart"); err != nil {
 		log.Printf("[router/coordinate] recover.error root=%s err=%v", rs.rootID, err)
 	} else if n > 0 {
-		log.Printf("[router/coordinate] recover root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] recover root=%s count=%d", rs.rootID, n)
 	}
 	cancel()
 	go rs.coordinateLoop(done)
@@ -302,7 +302,7 @@ func (rs *RouterService) releaseDueQuotaHolds(ctx context.Context, now time.Time
 			log.Printf("[router/coordinate] quota_hold.wake root=%s task=%s err=%v", rs.rootID, run.TaskID, err)
 			continue
 		}
-		log.Printf("[router/coordinate] quota_hold.released root=%s task=%s run=%s", rs.rootID, run.TaskID, runID)
+		kanbanLogDebugf("[router/coordinate] quota_hold.released root=%s task=%s run=%s", rs.rootID, run.TaskID, runID)
 	}
 }
 
@@ -322,7 +322,7 @@ func (rs *RouterService) reclaimStaleEventClaims(ctx context.Context, now time.T
 		return
 	}
 	if n > 0 {
-		log.Printf("[router/coordinate] reclaim root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] reclaim root=%s count=%d", rs.rootID, n)
 	}
 }
 
@@ -349,7 +349,7 @@ func (rs *RouterService) pruneExpiredEvents(ctx context.Context, now time.Time) 
 		return
 	}
 	if n > 0 {
-		log.Printf("[router/coordinate] prune root=%s count=%d", rs.rootID, n)
+		kanbanLogDebugf("[router/coordinate] prune root=%s count=%d", rs.rootID, n)
 	}
 }
 

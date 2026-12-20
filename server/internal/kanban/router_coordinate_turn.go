@@ -355,7 +355,7 @@ func (rs *RouterService) retryInterruptedTurnDecision(ctx context.Context, exist
 		rs.completeCoordinatedEvent(ctx, event.ID, RouterEventFailed, reason)
 		return false
 	}
-	log.Printf("[router/coordinate] decision.retry id=%s turn=%s", existing.ID, existing.TurnID)
+	kanbanLogDebugf("[router/coordinate] decision.retry id=%s turn=%s", existing.ID, existing.TurnID)
 	return true
 }
 

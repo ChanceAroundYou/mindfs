@@ -47,7 +47,7 @@ func (rs *RouterService) requeueFailedSettleEvents(ctx context.Context, now time
 			continue
 		}
 		if requeued {
-			log.Printf("[router/coordinate] settle.requeue event=%s task=%s run=%s", event.ID, event.TaskID, event.RunID)
+			kanbanLogDebugf("[router/coordinate] settle.requeue event=%s task=%s run=%s", event.ID, event.TaskID, event.RunID)
 		}
 	}
 }

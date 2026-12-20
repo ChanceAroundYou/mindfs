@@ -207,7 +207,7 @@ func (s *Service) SweepStaleCompletionVerifications(ctx context.Context) int {
 		}
 	}
 	if total > 0 {
-		log.Printf("[completion-verifier] watchdog settled=%d", total)
+		kanbanLogDebugf("[completion-verifier] watchdog settled=%d", total)
 	}
 	return total
 }
