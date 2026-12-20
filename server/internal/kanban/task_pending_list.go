@@ -26,13 +26,13 @@ func (l *PendingAskApprovalLifecycle) UserTaskPendingAsks(ctx context.Context, r
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.ListPendingAsks(ctx, PendingAskFilter{RootID: rootID, UserID: userID, Status: PendingAskStatusPending})
+	rows, err := store.ListPendingAsks(ctx, PendingAskFilter{RootID: rootID, Status: PendingAskStatusPending})
 	if err != nil {
 		return nil, err
 	}
 	now := l.clock()
 	for _, a := range rows {
-		if a.TaskID == "" || a.Source == PendingAskSourceNode || a.ExpiresAt != nil && !a.ExpiresAt.After(now) {
+		if a.TaskID == "" || a.Source == PendingAskSourceNode || a.UserID != "" && a.UserID != userID || a.ExpiresAt != nil && !a.ExpiresAt.After(now) {
 			continue
 		}
 		out[a.TaskID] = append(out[a.TaskID], TaskPendingAsk{ID: a.ID, TaskID: a.TaskID, Source: a.Source, Kind: a.Kind, Questions: a.Questions, ActionSummary: a.ActionSummary, CreatedAt: a.CreatedAt})

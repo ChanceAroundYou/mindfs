@@ -315,6 +315,7 @@ func (s *ActivityService) applyRouteAskUser(
 	if err := s.activities.SetQuestionCard(ctx, act.ID, payloadJSON); err != nil {
 		return err
 	}
+	s.ensureRouterQuestionPendingAsk(ctx, task, act.ID, question, action.Options, decision.ID)
 	act.Type = ActivityTypeQuestion
 	act.PayloadJSON = payloadJSON
 	// 新卡落地前先收口旧的 Router 提问卡：前端锁输入框读的是最早那张，旧卡留着

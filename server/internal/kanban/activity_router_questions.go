@@ -233,6 +233,7 @@ func (s *ActivityService) AnswerQuestionCardWithSource(
 	// 此刻任务头还停在上一轮留下的 waiting_user，广播出去的仍是「等你回答」。
 	// 先把任务头推回 running（这一轮已经开始处理用户的答案），再 notify 才会带上
 	// 新状态；否则卡片要等 Router 真正跑起工作流/会话、或 30s 巡检兜底才更新。
+	s.acknowledgeRouterQuestionPendingAsk(ctx, taskID, questionID, answers, answeredBy)
 	s.markTurnTaskRunning(ctx, taskID)
 	s.notifyTaskCard(ctx, taskID)
 	return userAct, agentAct, nil

@@ -291,3 +291,97 @@ func (s *ActivityService) markTaskQuestionPendingAskAnswered(ctx context.Context
 		log.Printf("[kanban/questions] acknowledge pending ask %s: %v", ask.ID, err)
 	}
 }
+
+const routerQuestionPendingAskSessionPrefix = "router-question:"
+
+func routerQuestionPendingAskID(actID string) string {
+	return "pending-ask:router:" + strings.TrimSpace(actID)
+}
+
+func routerQuestionPendingAskSession(taskID string) string {
+	return routerQuestionPendingAskSessionPrefix + strings.TrimSpace(taskID)
+}
+
+// ensureRouterQuestionPendingAsk projects a Router ask_user card into the
+// unified pending_asks ledger so it appears in the same user todo/API surface
+// as node/session questions and approvals.
+func (s *ActivityService) ensureRouterQuestionPendingAsk(ctx context.Context, task Task, actID, question string, options []string, decisionID string) {
+	if s == nil || s.tasks == nil {
+		return
+	}
+	actID = strings.TrimSpace(actID)
+	question = strings.TrimSpace(question)
+	if actID == "" || question == "" {
+		return
+	}
+	opts := make([]PendingAskOption, 0, len(options))
+	for i, label := range options {
+		label = strings.TrimSpace(label)
+		if label == "" {
+			continue
+		}
+		opts = append(opts, PendingAskOption{ID: fmt.Sprintf("opt_%d", i), Label: label})
+	}
+	_, err := NewPendingAskStore(s.tasks.db).CreatePendingAsk(ctx, PendingAskCreate{
+		ID:         routerQuestionPendingAskID(actID),
+		TaskID:     task.ID,
+		Source:     PendingAskSourceRouter,
+		Kind:       PendingAskKindQuestion,
+		SessionKey: routerQuestionPendingAskSession(task.ID),
+		ToolCallID: actID,
+		Questions: []PendingAskQuestion{{
+			ID:            "q_0",
+			Question:      question,
+			Options:       opts,
+			AllowFreeText: true,
+		}},
+		RootID:     task.RootID,
+		DecisionID: firstNonEmptyString(strings.TrimSpace(decisionID), "router-question:"+actID),
+	})
+	if err != nil && !errors.Is(err, ErrPendingAskExists) {
+		log.Printf("[kanban/questions] create pending ask for router question %s: %v", actID, err)
+	}
+}
+
+func (s *ActivityService) acknowledgeRouterQuestionPendingAsk(ctx context.Context, taskID, actID string, answers map[string]string, answeredBy string) {
+	if s == nil || s.tasks == nil || len(answers) == 0 {
+		return
+	}
+	store := NewPendingAskStore(s.tasks.db)
+	ask, err := store.GetPendingAsk(ctx, routerQuestionPendingAskID(actID))
+	if err != nil {
+		return
+	}
+	if ask.Status == PendingAskStatusDelivered {
+		return
+	}
+	role := PendingAskActorRole(strings.TrimSpace(answeredBy))
+	if role == "" {
+		role = PendingAskActorUser
+	}
+	values := make(map[string]PendingAskAnswerValue, len(answers))
+	for key, value := range answers {
+		if q := strings.TrimSpace(value); q != "" {
+			values[key] = PendingAskAnswerValue{FreeText: q}
+		}
+	}
+	if len(values) == 0 {
+		return
+	}
+	claimToken := "activity-question:" + actID
+	claimed, err := store.ClaimQuestionAnswer(ctx, ask.ID, PendingAskAnswerClaim{
+		Answers:    PendingAskAnswer{Values: values},
+		AnsweredBy: role,
+		ClaimToken: claimToken,
+	})
+	if err != nil {
+		return
+	}
+	if _, err := store.AcknowledgeAnswerDelivered(ctx, claimed.ID, PendingAskDeliveryAck{
+		ClaimToken: claimToken,
+		SessionKey: claimed.SessionKey,
+		ToolCallID: claimed.ToolCallID,
+	}); err != nil {
+		log.Printf("[kanban/questions] acknowledge router question pending ask %s: %v", claimed.ID, err)
+	}
+}
