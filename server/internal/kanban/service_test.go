@@ -180,8 +180,24 @@ func waitForCondition(t *testing.T, cond func() bool) {
 	t.Fatal("waitForCondition: timeout")
 }
 
+// kanbanTestConfigHome 是 TestMain 强制重定向的 XDG_CONFIG_HOME。任何测试，
+// 即使显式清空了 MINDFS_TASK_DB_DIR，也只能解到这个测试目录下的设备库，
+// 无法意外打开或写入用户的真实 task-kanban.db。
+var kanbanTestConfigHome string
+
 func TestMain(m *testing.M) {
 	time.Local = time.UTC
+	prevXDG, hadXDG := os.LookupEnv("XDG_CONFIG_HOME")
+	configHome, err := os.MkdirTemp("", "mindfs-kanban-xdg-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kanban test xdg config home:", err)
+		os.Exit(1)
+	}
+	kanbanTestConfigHome = configHome
+	if err := os.Setenv("XDG_CONFIG_HOME", configHome); err != nil {
+		fmt.Fprintln(os.Stderr, "kanban test set XDG_CONFIG_HOME:", err)
+		os.Exit(1)
+	}
 	cleanup := setupTestDBTemplate()
 	code := m.Run()
 	if err := cleanup(); err != nil {
@@ -189,6 +205,17 @@ func TestMain(m *testing.M) {
 		if code == 0 {
 			code = 1
 		}
+	}
+	if err := os.RemoveAll(configHome); err != nil {
+		fmt.Fprintln(os.Stderr, "cleanup kanban test xdg config home:", err)
+		if code == 0 {
+			code = 1
+		}
+	}
+	if hadXDG {
+		_ = os.Setenv("XDG_CONFIG_HOME", prevXDG)
+	} else {
+		_ = os.Unsetenv("XDG_CONFIG_HOME")
 	}
 	os.Exit(code)
 }
@@ -211,11 +238,18 @@ func setupTestDBTemplate() func() error {
 		var err error
 		// 先删目录再恢复环境变量：退出窗口里若有晚到写入，仍被限制在临时
 		// 目录内由重试清掉，不会落到真实配置目录。
-		for i := 0; i < 100; i++ {
+		// 每个用例的任务库都落在模板目录下；大套件退出时可能有几百上千个
+		// 小库，且个别用例的后台 goroutine 会在 m.Run 返回后短暂继续落盘。
+		// 给清理足够窗口（最多 60s），否则残留目录会在 /var/tmp 累积到 GB 级。
+		deadline := time.Now().Add(60 * time.Second)
+		for {
 			if err = os.RemoveAll(dir); err == nil {
 				break
 			}
-			time.Sleep(20 * time.Millisecond)
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 		if hadDir {
 			_ = os.Setenv(TestTaskDBDirEnv, prevDir)
