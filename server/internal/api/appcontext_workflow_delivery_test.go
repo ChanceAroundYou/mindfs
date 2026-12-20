@@ -2,7 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
+	"mindfs/server/internal/agent"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -130,6 +135,14 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	t.Setenv("MINDFS_TASK_DB_DIR", t.TempDir())
 	ctx := context.Background()
 	app, rootID := newWorkflowAdapterTestApp(t)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	countFile := filepath.Join(t.TempDir(), "prompts")
+	t.Setenv("MINDFS_TEST_DELIVERY_COUNTER", countFile)
+	app.Agents = agent.NewPool(agent.Config{Agents: []agent.Definition{{Name: "delivery-test", Command: binary, Protocol: agent.ProtocolACP, Args: []string{"-test.run=^TestDeliveryACPHelper$", "--", countFile}}}})
+	t.Cleanup(app.Agents.CloseAll)
 	root, ok := app.Dirs.Get(rootID)
 	if !ok {
 		t.Fatal("missing isolated root")
@@ -138,11 +151,11 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "claude", Name: "LostAck"})
+	created, err := manager.Create(ctx, session.CreateInput{Type: session.TypeChat, Agent: "delivery-test", Name: "LostAck"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := kanban.WorkflowNode{ID: "worker", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "claude", "model": "sonnet"}}
+	node := kanban.WorkflowNode{ID: "worker", Kind: kanban.NodeKindAgent, Params: map[string]any{"agent": "delivery-test"}}
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-replay", TaskNumber: 22, Name: "重放"}, node, kanban.NodeRun{ID: "nr", RunID: "run", NodeID: node.ID, Attempt: 1, SessionKey: created.Key, BindingVersion: 3})
 	store, err := kanban.NewTaskStore(root)
 	if err != nil {
@@ -163,6 +176,7 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	if n := countSessionUserRows(t, manager, created.Key); n != 1 {
 		t.Fatalf("before restart: %d", n)
 	}
+	assertDeliveryCount(t, countFile)
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +194,61 @@ func TestNodeDeliveryReopenAfterLostAck(t *testing.T) {
 	if n := countSessionUserRows(t, manager, created.Key); n != 1 {
 		t.Fatalf("after restart: %d", n)
 	}
+	assertDeliveryCount(t, countFile)
 	if rows, err := store.MessageQueue().ListPending(ctx, exec.Task.ID); err != nil || len(rows) != 0 {
 		t.Fatalf("unconfirmed %v %v", rows, err)
+	}
+}
+
+func assertDeliveryCount(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "1" {
+		t.Fatalf("runtime prompt count=%d, want 1: %v", len(data), err)
+	}
+}
+
+// The child test binary acts as a local ACP peer, counting prompts rather than
+// adapter calls: replay must reach the adapter but never the runtime again.
+func TestDeliveryACPHelper(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 1 || os.Getenv("MINDFS_TEST_DELIVERY_COUNTER") != args[0] {
+		return
+	}
+	dec, enc := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	for {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := dec.Decode(&req); err != nil {
+			return
+		}
+		if req.ID == nil {
+			continue
+		}
+		result := map[string]any{}
+		switch req.Method {
+		case "initialize":
+			result["protocolVersion"] = 1
+			result["agentCapabilities"] = map[string]any{}
+		case "session/new":
+			result["sessionId"] = "delivery-session"
+		case "session/prompt":
+			f, err := os.OpenFile(args[0], os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString("1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			result["stopReason"] = "end_turn"
+		}
+		if err := enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
