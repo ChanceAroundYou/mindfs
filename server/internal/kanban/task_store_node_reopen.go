@@ -86,7 +86,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *WorkflowRun, old, n
 		RunID: old.RunID, Type: WorkflowEventNodeQueued, NodeID: old.NodeID, NodeRunID: old.ID, Attempt: old.Attempt,
 		Payload: map[string]any{
 			"status": NodeRunQueued, "reopen": old.Status == NodeRunSuccess,
-			"previous_session_key": old.SessionKey, "previous_status": old.Status, "previous_output": old.Output,
+			"previous_model": old.Model, "previous_session_key": old.SessionKey, "previous_status": old.Status, "previous_output": old.Output,
 			"answer_activity_id": answerID, "execution_gen": next.ExecutionGen, "binding_version": next.BindingVersion,
 		}, CreatedAt: now})
 	if err != nil {

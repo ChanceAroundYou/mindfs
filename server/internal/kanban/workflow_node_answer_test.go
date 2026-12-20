@@ -95,7 +95,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 	if !created {
 		t.Fatal("a fresh answer reported created=false")
 	}
-	if answered.Attempt != 2 || answered.PrevAttemptID != orig.ID || answered.NodeID != "build" {
+	if answered.ID != orig.ID || answered.ExecutionGen != orig.ExecutionGen+1 || answered.NodeID != "build" {
 		t.Fatalf("answered row = %+v, want attempt 2 linked to %s", answered, orig.ID)
 	}
 	if answered.Input["user_answer"] != "我希望是A" || answered.Input["user_answer_activity_id"] != "act-answer" {
@@ -119,21 +119,14 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 		t.Fatalf("second turn session = %q, want %q (continue the same conversation)", got, orig.SessionKey)
 	}
 
-	reloaded, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	reloaded, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("reload answer attempt: %v", err)
 	}
 	if reloaded.Status != NodeRunSuccess {
 		t.Fatalf("answer attempt status = %q, want success", reloaded.Status)
 	}
-	original, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-	if err != nil {
-		t.Fatalf("reload original: %v", err)
-	}
-	if original.Status != NodeRunWaitingUser || original.Output["reason"] != "需要用户在 A/B 之间选择" {
-		t.Fatalf("original evidence changed: %#v", original)
-	}
-
+	assertPriorNodeOutput(t, store, orig, NodeRunWaitingUser, "reason", "需要用户在 A/B 之间选择")
 	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("ListWorkflowRunEvents: %v", err)
@@ -144,7 +137,7 @@ func TestAnswerWaitingNodeRetriesWithAnswer(t *testing.T) {
 			continue
 		}
 		found = true
-		if event.Payload["prev_attempt_id"] != orig.ID || event.Payload["answer_activity_id"] != "act-answer" {
+		if event.Payload["execution_gen"] != float64(1) || event.Payload["answer_activity_id"] != "act-answer" {
 			t.Fatalf("retry payload = %#v, want the answer linkage", event.Payload)
 		}
 	}
@@ -174,7 +167,7 @@ func answerTwiceHarness(t *testing.T, runID string) (*Service, *answerRunner, *T
 // 节点再次 blocked 后，用户的**新**答复必须建下一次尝试。Router 工具可能
 // 仍然给出上一次的 NodeRunID（#152 的两次决策都指向 :execute::0:1），幂等
 // 不能凭「已有后继」把新答复当成旧答复的重放吞掉。
-func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
+func TestAnswerWaitingNodeSameTargetResumesNextQuestion(t *testing.T) {
 	ctx := context.Background()
 	svc, runner, store, task, run := answerTwiceHarness(t, "run-answer-stale")
 	staleID := workflowNodeRunID(run.ID, "build", "", 0, 1)
@@ -183,8 +176,8 @@ func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first answer: %v", err)
 	}
-	if !created || first.Attempt != 2 {
-		t.Fatalf("first answer = %+v created=%v, want a new attempt 2", first, created)
+	if !created || first.ID != staleID || first.ExecutionGen != 1 {
+		t.Fatalf("first answer = %+v created=%v, want generation 1", first, created)
 	}
 	waitRuntimeIdle(t, svc, task.RootID, task.ID)
 
@@ -193,11 +186,11 @@ func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second answer: %v", err)
 	}
-	if !created || second.Attempt != 3 {
-		t.Fatalf("second answer = %+v created=%v, want a new attempt 3", second, created)
+	if !created || second.Attempt != 1 || second.ExecutionGen != 2 {
+		t.Fatalf("second answer = %+v created=%v, want generation 2", second, created)
 	}
-	if want := workflowNodeRunID(run.ID, "build", "", 0, 2); second.PrevAttemptID != want {
-		t.Fatalf("second answer prev = %q, want the current attempt %q", second.PrevAttemptID, want)
+	if second.ID != first.ID {
+		t.Fatal("second answer changed node")
 	}
 	waitRuntimeIdle(t, svc, task.RootID, task.ID)
 	if runner.calls() != 3 {
@@ -209,9 +202,7 @@ func TestAnswerWaitingNodeStaleTargetStillCreatesNewAttempt(t *testing.T) {
 	if got, want := runner.sessionAt(2), runner.sessionAt(0); got != want || got == "" {
 		t.Fatalf("third turn session = %q, want the same conversation %q", got, want)
 	}
-	if _, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2); err != nil {
-		t.Fatalf("attempt 2 evidence: %v", err)
-	}
+	assertPriorNodeOutput(t, store, first, NodeRunWaitingUser, "question", "范围多大？")
 }
 
 // 同一节点留下多行 waiting_user 历史时，不给 ID 也只算一个候选（最新尝试）：
@@ -228,8 +219,8 @@ func TestAnswerWaitingNodeRepeatedWaitingRowsCollapseToOneTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second answer without node id: %v", err)
 	}
-	if !created || second.Attempt != 3 {
-		t.Fatalf("second answer = %+v created=%v, want a new attempt 3", second, created)
+	if !created || second.Attempt != 1 || second.ExecutionGen != 2 {
+		t.Fatalf("second answer = %+v created=%v, want generation 2", second, created)
 	}
 }
 
@@ -281,8 +272,8 @@ func TestAnswerWaitingNodeRejectsBadTargets(t *testing.T) {
 			t.Fatal("answering a task with no waiting node succeeded")
 		}
 		orig, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-		if err != nil || orig.Status != NodeRunWaitingUser {
-			t.Fatalf("original row changed: %#v err=%v", orig, err)
+		if err != nil || orig.Status != NodeRunSuccess || orig.ExecutionGen != 1 {
+			t.Fatalf("completed row changed: %#v err=%v", orig, err)
 		}
 	})
 
@@ -333,4 +324,23 @@ func TestAnswerPromptBlockOnlyAppearsForAnsweredAttempts(t *testing.T) {
 	if !strings.Contains(runner.promptAt(1), "用户答复") {
 		t.Fatalf("answered attempt prompt lacks the answer block:\n%s", runner.promptAt(1))
 	}
+}
+
+func assertPriorNodeOutput(t *testing.T, store *TaskStore, old NodeRun, status, key string, want any) {
+	t.Helper()
+	events, err := store.ListWorkflowRunEvents(context.Background(), old.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != WorkflowEventNodeQueued || ev.NodeRunID != old.ID || ev.Payload["execution_gen"] != float64(old.ExecutionGen+1) {
+			continue
+		}
+		out, _ := ev.Payload["previous_output"].(map[string]any)
+		if ev.Payload["previous_status"] == status && out[key] == want {
+			return
+		}
+		t.Fatalf("previous %s: %v", key, out[key])
+	}
+	t.Fatal("missing previous output")
 }

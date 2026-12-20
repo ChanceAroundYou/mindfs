@@ -14,7 +14,7 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	if task.Status != StatusFail && task.Status != StatusWaitingUser {
+	if task.Status != StatusPending && task.Status != StatusFail && task.Status != StatusWaitingUser {
 		return TaskDetail{}, fmt.Errorf("workflow task is not failed: %s", task.Status)
 	}
 	runs, err := store.ListWorkflowRunsForTask(ctx, task.ID)

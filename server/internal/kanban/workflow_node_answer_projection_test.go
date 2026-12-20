@@ -26,8 +26,8 @@ func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AnswerWaitingWorkflowNode: %v: the projection is stale, the row is waiting", err)
 	}
-	if !created || answered.ID == orig.ID {
-		t.Fatalf("answered = %s created=%v, want a new attempt", answered.ID, created)
+	if !created || answered.ID != orig.ID || answered.ExecutionGen != orig.ExecutionGen+1 {
+		t.Fatalf("answered = %s created=%v, want in-place answer", answered.ID, created)
 	}
 }
 

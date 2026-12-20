@@ -378,7 +378,7 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if task.Status != StatusWaitingUser {
+	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want waiting_user for a failed node without a live turn", task.Status)
 	}
 }

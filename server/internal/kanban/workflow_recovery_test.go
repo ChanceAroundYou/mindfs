@@ -249,7 +249,7 @@ func TestWorkflowRuntimeStartupReconciliationMatrix(t *testing.T) {
 
 // Step 5: explicit retry creates a new attempt linked to the original NodeRun,
 // leaves the original evidence and comment identity untouched.
-func TestWorkflowRuntimeExplicitRetryLinksNewAttemptWithoutMutatingEvidence(t *testing.T) {
+func TestWorkflowRuntimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry")
 	runner := newRuntimeRunner(-1)
@@ -279,23 +279,17 @@ func TestWorkflowRuntimeExplicitRetryLinksNewAttemptWithoutMutatingEvidence(t *t
 	if err != nil {
 		t.Fatalf("CreateWorkflowNodeAttempt: %v", err)
 	}
-	if retried.ID == orig.ID || retried.Attempt != 2 || retried.PrevAttemptID != orig.ID {
-		t.Fatalf("retry row = %+v, want attempt 2 linked to %s", retried, orig.ID)
+	if retried.ID != orig.ID || retried.ExecutionGen != orig.ExecutionGen+1 || retried.Attempt != orig.Attempt {
+		t.Fatalf("retry row = %+v, want retry of %s", retried, orig.ID)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 
-	original, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
-	if err != nil {
-		t.Fatalf("reload original: %v", err)
-	}
-	if original.Status != NodeRunFail || original.Output["error"] != originalOutput {
-		t.Fatalf("original evidence changed: status=%q output=%v", original.Status, original.Output)
-	}
-	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	assertPriorNodeOutput(t, store, orig, NodeRunFail, "error", originalOutput)
+	final, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("retry node run: %v", err)
 	}
-	if final.Status != NodeRunSuccess || final.PrevAttemptID != orig.ID {
+	if final.Status != NodeRunSuccess || final.ID != orig.ID || final.ExecutionGen != retried.ExecutionGen {
 		t.Fatalf("retry final = %+v, want success linked to original", final)
 	}
 	comment, err := (&OutboxService{Store: store}).GetRequest(ctx, "cr-retry")
@@ -327,7 +321,7 @@ func TestRetryWorkflowTaskSelectsFailedNodeAndReusesRetryGuards(t *testing.T) {
 		t.Fatal("duplicate card retry unexpectedly succeeded")
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
-	row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	row, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil || row.Status != NodeRunSuccess {
 		t.Fatalf("retry row = %+v err=%v, want success", row, err)
 	}

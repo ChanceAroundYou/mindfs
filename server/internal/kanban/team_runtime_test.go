@@ -115,11 +115,11 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 
-	retried, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 2)
+	retried, err := store.WorkflowNodeRunByKey(ctx, run.ID, "build", "", 0, 1)
 	if err != nil {
 		t.Fatalf("retry build row: %v", err)
 	}
-	if retried.Status != NodeRunSuccess || retried.PrevAttemptID != build.ID {
+	if retried.Status != NodeRunSuccess || retried.ID != build.ID || retried.ExecutionGen != build.ExecutionGen+1 {
 		t.Fatalf("retry build = %+v, want success linked to %s", retried, build.ID)
 	}
 	verify, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
