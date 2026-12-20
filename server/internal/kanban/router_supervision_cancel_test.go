@@ -47,12 +47,12 @@ func TestSupervisionCancelNodeCancelsRunningNode(t *testing.T) {
 	}
 }
 
-// 行为：整轮收口统一为 router_pause_task：停掉这一轮并冻结 Run，任务落
+// 行为：整轮收口统一为 router_stop_runflow：停掉这一轮并冻结 Run，任务落
 // paused（可 resume），不是直接取消任务 —— 取消任务需要显式的 cancel_task。
 func TestSupervisionPauseTaskStopsCurrentRun(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_pause_task",
+		tool: "router_stop_runflow",
 		args: map[string]any{"reason": "节点卡死且没有可重试的路径"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-run-turn")
@@ -89,7 +89,7 @@ func TestSupervisionPauseTaskClosesWaitingUserNode(t *testing.T) {
 		Status: NodeRunWaitingUser, StartedAt: time.Now().Add(-time.Minute),
 	})
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_pause_task",
+		tool: "router_stop_runflow",
 		args: map[string]any{"reason": "整轮停止，等待中的节点也不再等待"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-run-with-waiting")
@@ -204,7 +204,7 @@ func TestSupervisionCancelTaskOnTerminalTaskIsRefused(t *testing.T) {
 func TestSupervisionCancelKeepsNodeRunEvidence(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOn)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_pause_task",
+		tool: "router_stop_runflow",
 		args: map[string]any{"reason": "卡死，先停这一轮"},
 	}}
 	ev := f.runStalledEvent(t, "cancel-keep-turn")
@@ -261,7 +261,7 @@ func TestSupervisionAllowsMultipleCancelActions(t *testing.T) {
 func TestSupervisionOffStillPausesTask(t *testing.T) {
 	f := stalledRunFixture(t, RouterSupervisionOff)
 	f.agent.calls = []scriptedRouterCall{{
-		tool: "router_pause_task",
+		tool: "router_stop_runflow",
 		args: map[string]any{"reason": "用户要暂停"},
 	}}
 	ev := f.runStalledEvent(t, "pause-off-turn")

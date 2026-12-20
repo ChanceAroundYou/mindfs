@@ -396,7 +396,7 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 		if obs != nil {
 			if target, ok := supervisionRunningNodeByRun(obs, nodeRunID); ok {
 				if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
-					return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", target.NodeID, target.NodeKind)
+					return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", target.NodeID, target.NodeKind)
 				}
 				return nil
 			}
@@ -410,13 +410,19 @@ func validateSendToNodeAction(brief *SituationBrief, action RouterAction) error 
 		card, ok := routerBriefNodeCard(brief, nodeID)
 		if ok {
 			if card.Kind != "" && card.Kind != NodeKindAgent {
-				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, card.Kind)
+				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, card.Kind)
+			}
+			if err := sendToNodeStatusError(nodeID, card.Status); err != nil {
+				return err
 			}
 			return nil
 		}
 		if target, ok := supervisionNodeByID(obs, nodeID); ok {
 			if target.NodeKind != "" && target.NodeKind != NodeKindAgent {
-				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, target.NodeKind)
+				return fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, target.NodeKind)
+			}
+			if err := sendToNodeStatusError(nodeID, target.Status); err != nil {
+				return err
 			}
 			return nil
 		}

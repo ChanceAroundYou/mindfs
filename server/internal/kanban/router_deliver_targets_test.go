@@ -8,101 +8,58 @@ import (
 	"testing"
 )
 
-// 两个活动节点时，显式 node_id 把留言投给指定的那个；不再要求「恰好一个」。
-func TestDeliverToolRecordsExplicitTargetNode(t *testing.T) {
+// S10：统一的 send_to_node 记录显式 node_id，queue 默认模式，旧的 deliver 工具不再暴露。
+func TestSendToNodeToolRecordsExplicitTargetNode(t *testing.T) {
 	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-target", "run-deliver-target", workflowCommentTestGraph)
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-target", "run-send-target", workflowCommentTestGraph)
 	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-
-	collector := callDeliverTool(t, store, briefFor(t, store, run.TaskID), map[string]any{
-		"body": "只给 review 看", "reason": "分支留言", "node_id": "review",
+	collector, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "只给 review 看", "reason": "分支留言", "node_id": "review", "mode": "queue",
 	})
+	if err != nil {
+		t.Fatalf("send_to_node: %v", err)
+	}
 	actions := collector.snapshot()
-	if len(actions) != 1 || actions[0].Kind != RouterActionDeliver {
-		t.Fatalf("actions = %#v, want one deliver", actions)
-	}
-	if actions[0].NodeID != "review" || actions[0].Broadcast {
-		t.Fatalf("action = %#v, want node_id=review and no broadcast", actions[0])
+	if len(actions) != 1 || actions[0].Kind != RouterActionSendToNode || actions[0].NodeID != "review" || actions[0].Mode != "queue" {
+		t.Fatalf("actions = %#v, want one queued send_to_node to review", actions)
 	}
 }
 
-// 显式 broadcast 被记录在动作上；不能靠“没写目标”隐式推断。
-func TestDeliverToolRecordsExplicitBroadcast(t *testing.T) {
+func TestSendToNodeToolRejectsUnknownTargetNode(t *testing.T) {
 	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-broadcast", "run-deliver-broadcast", workflowCommentTestGraph)
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-unknown", "run-send-unknown", workflowCommentTestGraph)
+	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
+	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
+		t.Fatalf("UpdateTaskStatus: %v", err)
+	}
+	_, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "给不存在节点", "node_id": "ghost",
+	})
+	if err == nil || !strings.Contains(err.Error(), "not in this run") {
+		t.Fatalf("err = %v, want unknown node rejection", err)
+	}
+}
+
+func TestSendToNodeToolRejectsRemovedBroadcastArgument(t *testing.T) {
+	ctx := context.Background()
+	store, _, run, _ := newWorkflowCommentFixture(t, "task-send-broadcast", "run-send-broadcast", workflowCommentTestGraph)
 	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
 	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
 	}
-
-	collector := callDeliverTool(t, store, briefFor(t, store, run.TaskID), map[string]any{
-		"body": "两边都要知道", "reason": "广播", "broadcast": true,
+	_, err := callSendToNodeToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
+		"body": "两边都要知道", "broadcast": true,
 	})
-	actions := collector.snapshot()
-	if len(actions) != 1 || actions[0].Kind != RouterActionDeliver || !actions[0].Broadcast {
-		t.Fatalf("actions = %#v, want one broadcast deliver", actions)
+	if err == nil || !strings.Contains(err.Error(), "node_id required") {
+		t.Fatalf("err = %v, want broadcast no longer accepted without node_id", err)
 	}
 }
 
-func TestDeliverToolRejectsUnknownTargetNode(t *testing.T) {
-	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-ghost", "run-deliver-ghost", workflowCommentTestGraph)
-	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
-	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
-		t.Fatalf("UpdateTaskStatus: %v", err)
-	}
-
-	_, err := callDeliverToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
-		"body": "给不存在的节点", "reason": "错误目标", "node_id": "ghost",
-	})
-	if err == nil || !strings.Contains(err.Error(), "ghost") {
-		t.Fatalf("err = %v, want the unknown target to be named", err)
-	}
-}
-
-func TestDeliverToolRejectsTargetAndBroadcastTogether(t *testing.T) {
-	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-both", "run-deliver-both", workflowCommentTestGraph)
-	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-	startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
-	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
-		t.Fatalf("UpdateTaskStatus: %v", err)
-	}
-
-	_, err := callDeliverToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
-		"body": "两个都想", "reason": "冲突参数", "node_id": "build", "broadcast": true,
-	})
-	if err == nil || !strings.Contains(err.Error(), "node_id") || !strings.Contains(err.Error(), "broadcast") {
-		t.Fatalf("err = %v, want an explicit conflict between node_id and broadcast", err)
-	}
-}
-
-// 广播在写任何一条之前先验全体目标：有一个活动节点还没会话就整体拒绝。
-func TestDeliverToolBroadcastRejectsSessionlessTarget(t *testing.T) {
-	ctx := context.Background()
-	store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-nosess", "run-deliver-nosess", workflowCommentTestGraph)
-	startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-	startWorkflowNodeWithoutSession(t, store, run.ID, "review")
-	if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
-		t.Fatalf("UpdateTaskStatus: %v", err)
-	}
-
-	_, err := callDeliverToolE(t, store, briefFor(t, store, run.TaskID), map[string]any{
-		"body": "两边都要知道", "reason": "广播", "broadcast": true,
-	})
-	if err == nil || !strings.Contains(err.Error(), "会话") {
-		t.Fatalf("err = %v, want the session-less target to block the broadcast", err)
-	}
-}
-
-// 重放校验（validateRouterActions）必须与工具层同口径：多活动节点无目标仍拒绝，
-// 而且错误要告诉 Router 两个合法出口。
 func TestValidateRouterActionsRequiresTargetOrBroadcastWhenSeveralActive(t *testing.T) {
 	brief := &SituationBrief{ActiveExecution: &RouterBriefExecution{CurrentNodes: []RouterBriefNode{
 		{NodeID: "build", Kind: NodeKindAgent, SessionPresent: true},
@@ -312,27 +269,18 @@ func TestApplyRouteDeliverBroadcastReachesEveryActiveNodeSession(t *testing.T) {
 	}
 }
 
-func callDeliverTool(t *testing.T, store *TaskStore, brief *SituationBrief, args map[string]any) *routerTurnCollector {
-	t.Helper()
-	collector, err := callDeliverToolE(t, store, brief, args)
-	if err != nil {
-		t.Fatalf("deliver: %v", err)
-	}
-	return collector
-}
-
-func callDeliverToolE(t *testing.T, store *TaskStore, brief *SituationBrief, args map[string]any) (*routerTurnCollector, error) {
+func callSendToNodeToolE(t *testing.T, store *TaskStore, brief *SituationBrief, args map[string]any) (*routerTurnCollector, error) {
 	t.Helper()
 	collector := newRouterTurnCollector(RouterConfig{})
 	var spec *RouterToolSpec
 	env := &routerToolEnv{store: store, brief: brief, collector: collector}
 	for _, candidate := range env.tools() {
-		if candidate.Name == "router_deliver_to_active_run" {
+		if candidate.Name == "router_send_to_node" {
 			spec = &candidate
 		}
 	}
 	if spec == nil {
-		t.Fatal("router_deliver_to_active_run is not exposed")
+		t.Fatal("router_send_to_node is not exposed")
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {

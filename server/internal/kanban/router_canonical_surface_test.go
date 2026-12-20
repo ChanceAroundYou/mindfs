@@ -7,10 +7,10 @@ import (
 
 func TestRouterCanonicalSurface(t *testing.T) {
 	groups := map[RouterToolObject]string{
-		"task":     "pause_task resume_task cancel_task complete_task rename_task record_acceptance escalate schedule_check session_maintenance finish_worktree message_agent withdraw_comment",
+		"task":     "stop_runflow complete_task rename_task record_acceptance escalate schedule_check session_maintenance finish_worktree message_agent withdraw_comment",
 		"workflow": "inspect_workflow edit_workflow request_save_workflow_from_runflow",
 		"runflow":  "start_runflow inspect_runflow edit_runflow resume_runflow",
-		"node":     "resume_node cancel_node interrupt_node skip_node set_node_status reconcile_node_state set_node_model set_node_session send_to_node read_node_session answer_waiting_node deliver_to_active_run repoint_node_session",
+		"node":     "resume_node cancel_node interrupt_node skip_node reconcile_node set_node_model set_node_session send_to_node read_node_session answer_waiting_node repoint_node_session",
 		"user":     "message_user ask_user notify_user stay_silent create_approval",
 	}
 	want := map[string]RouterToolObject{}
@@ -45,6 +45,8 @@ var legacyRouterToolNames = []string{
 	"router_cancel_run",
 	"router_start_workflow", "router_resume_workflow", "router_patch_workflow",
 	"router_inspect_workflow_graph",
+	"router_pause_task", "router_resume_task", "router_cancel_task",
+	"router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run",
 }
 
 func TestRouterCanonicalSurfaceRejectsLegacyNames(t *testing.T) {

@@ -109,8 +109,8 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 	}
 
 	agent := &scriptedRouterAgent{calls: []scriptedRouterCall{{
-		tool: "router_deliver_to_active_run",
-		args: map[string]any{"body": body, "reason": "节点正在跑"},
+		tool: "router_send_to_node",
+		args: map[string]any{"node_id": "build", "body": body, "reason": "节点正在跑"},
 	}}}
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)
@@ -141,18 +141,13 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 	if decision.Status != RouterDecisionApplied {
 		t.Fatalf("decision = %q (%s), want applied deliver", decision.Status, decision.Error)
 	}
-	if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionDeliver {
-		t.Fatalf("actions = %#v, want a single deliver_to_active_run", decision.Actions)
+	if len(decision.Actions) != 1 || decision.Actions[0].Kind != RouterActionSendToNode || decision.Actions[0].NodeID != "build" {
+		t.Fatalf("actions = %#v, want a single send_to_node to build", decision.Actions)
 	}
 	waitRouterLaneIdle(t, router, run.TaskID, true)
 
-	// 活动投影保留：对话流要能看出这条留言属于哪个 Run/节点。
-	bound := reloadTestActivity(t, store, userAct.ID)
-	if bound.NodeRunID != build.ID {
-		t.Fatalf("message bound to %q, want the running agent node %q", bound.NodeRunID, build.ID)
-	}
-	// 真正的投递依据是 continue_requests：原留言必须恰好一条 queued 请求，
-	// 绑定运行中节点的 id 与会话，后续节点回合结束才可消费。
+	// 真正的投递依据是 continue_requests：send_to_node 落下的活动必须恰好一条
+	// queued 请求，绑定运行中节点的 id 与会话，后续节点回合结束才可消费。
 	requests, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
 	if err != nil {
 		t.Fatalf("ListOpenWorkflowComments: %v", err)
@@ -161,15 +156,21 @@ func TestRouterRunningAgentMessageReachesRouter(t *testing.T) {
 		t.Fatalf("open workflow comments = %#v, want exactly the delivered user message", requests)
 	}
 	req := requests[0]
-	if req.CommentID != userAct.ID || req.Status != ContinueRequestQueued ||
+	if !strings.HasPrefix(req.CommentID, "route-send:") || req.Status != ContinueRequestQueued ||
 		req.NodeRunID != build.ID || req.SessionKey != build.SessionKey || req.Body != body {
 		t.Fatalf("delivery request = %#v, want queued %q on %s/%s", req, body, build.ID, build.SessionKey)
+	}
+	bound := reloadTestActivity(t, store, req.CommentID)
+	if bound.NodeRunID != build.ID {
+		t.Fatalf("message bound to %q, want the running agent node %q", bound.NodeRunID, build.ID)
 	}
 }
 
 func explainsUndeliverable(text string) bool {
 	return strings.Contains(text, "等待你审批") ||
 		strings.Contains(text, "等待审批") ||
+		strings.Contains(text, "人工审批") ||
+		strings.Contains(text, "审批流程") ||
 		strings.Contains(text, "no single active agent node run to deliver to") ||
 		strings.Contains(text, "无法转交") ||
 		strings.Contains(text, "无法投递")
@@ -214,8 +215,8 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	}
 
 	agent := &scriptedRouterAgent{calls: []scriptedRouterCall{{
-		tool: "router_deliver_to_active_run",
-		args: map[string]any{"body": body, "reason": "审批等待中"},
+		tool: "router_send_to_node",
+		args: map[string]any{"node_id": "gate", "body": body, "reason": "审批等待中"},
 	}}}
 	svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 	svc.SetRouterAgent(agent)

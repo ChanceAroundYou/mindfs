@@ -18,7 +18,7 @@ func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) Rout
 		"节点在跑的那段时间投影会停在上一次结论上（例如投影 pending、行其实 running），需要让下游按事实判断时才用它。" +
 		"要改变执行请用 router_resume_node / router_cancel_node / router_set_node_status。"
 	return RouterToolSpec{
-		Name:        "router_reconcile_node_state",
+		Name:        "router_reconcile_node",
 		Description: description,
 		Object:      RouterToolNode,
 		Action:      "reconcile_node_state",
@@ -36,7 +36,7 @@ func (e *routerToolEnv) reconcileNodeStateTool(obs *SupervisionObservation) Rout
 				return "", fmt.Errorf("invalid arguments: %w", err)
 			}
 			if obs == nil {
-				return "", errNoSupervisionTurn("router_reconcile_node_state")
+				return "", errNoSupervisionTurn("router_reconcile_node")
 			}
 			reason := strings.TrimSpace(args.Reason)
 			if reason == "" {

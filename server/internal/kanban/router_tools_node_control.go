@@ -23,7 +23,7 @@ func (e *routerToolEnv) interruptNodeTool(obs *SupervisionObservation) RouterToo
 		Action: "interrupt_node",
 		Description: "打断一个正在运行的节点的当前回合：节点仍是 running，进程与 worktree 都不收掉。" +
 			"用于「这一回合方向不对，先停手再决定」。要连进程一起收掉、让下游按跳过收敛，用 router_cancel_node。" +
-			"打断后 SDK 可能报错也可能什么都不返回，那一行随后可能落 unknown —— 那时用 router_read_node_session 读它、再用 router_set_node_status 定论。",
+			"打断后 SDK 可能报错也可能什么都不返回，那一行随后可能落 unknown —— 那时用 router_read_node_session 读它、再用 router_reconcile_node 校正投影或 router_resume_node 继续。",
 		Class: RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"node_id": map[string]any{"type": "string", "minLength": 1, "description": "目标节点的图内 ID；必须是一个正在运行的节点"},
@@ -113,10 +113,20 @@ func (e *routerToolEnv) sendToNodeTool() RouterToolSpec {
 				return "", fmt.Errorf("node %s is not in this run; known nodes: %s", nodeID, routerBriefNodeIDList(e.brief, obs))
 			}
 			if ok && card.Kind != "" && card.Kind != NodeKindAgent {
-				return "", fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, card.Kind)
+				return "", fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, card.Kind)
 			}
 			if target != nil && target.NodeKind != "" && target.NodeKind != NodeKindAgent {
-				return "", fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session", nodeID, target.NodeKind)
+				return "", fmt.Errorf("send_to_node cannot reach %s: a %s node has no agent session and no human approval flow（人工审批/MCP 动作请走审批流程）", nodeID, target.NodeKind)
+			}
+			if ok {
+				if err := sendToNodeStatusError(nodeID, card.Status); err != nil {
+					return "", err
+				}
+			}
+			if target != nil {
+				if err := sendToNodeStatusError(nodeID, target.Status); err != nil {
+					return "", err
+				}
 			}
 			action := RouterAction{
 				Kind:            RouterActionSendToNode,
@@ -254,4 +264,17 @@ func supervisionRunningNodeList(obs *SupervisionObservation) string {
 		return "(none)"
 	}
 	return strings.Join(ids, ", ")
+}
+
+// sendToNodeStatusError 把 §6.3 的终态/待答拒绝转成可执行的修复指引。
+func sendToNodeStatusError(nodeID, status string) error {
+	switch strings.TrimSpace(status) {
+	case NodeRunWaitingUser:
+		return fmt.Errorf("send_to_node cannot deliver to %s: waiting_user is waiting for an Ask（无法投递）; answer the pending Ask with router_answer_waiting_node using its ask_id/node_id", nodeID)
+	case NodeRunSuccess:
+		return fmt.Errorf("send_to_node cannot deliver to %s: node is success; call router_resume_node with reopen=true first", nodeID)
+	case NodeRunCancelled:
+		return fmt.Errorf("send_to_node cannot deliver to %s: node is cancelled; restore it first with router_resume_node restore=true", nodeID)
+	}
+	return nil
 }

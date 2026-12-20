@@ -35,21 +35,21 @@ func briefFor(t *testing.T, store *TaskStore, taskID string) *SituationBrief {
 	return brief
 }
 
-func TestRouterDeliverToolRejectsWithoutSingleActiveNode(t *testing.T) {
+func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 	ctx := context.Background()
-	handlerOf := func(t *testing.T, env *routerToolEnv) func() error {
+	handlerOf := func(t *testing.T, env *routerToolEnv, args map[string]any) func() error {
 		t.Helper()
 		var spec *RouterToolSpec
 		for _, candidate := range env.tools() {
-			if candidate.Name == "router_deliver_to_active_run" {
+			if candidate.Name == "router_send_to_node" {
 				spec = &candidate
 			}
 		}
 		if spec == nil {
-			t.Fatal("router_deliver_to_active_run is not exposed")
+			t.Fatal("router_send_to_node is not exposed")
 		}
 		return func() error {
-			raw, err := json.Marshal(map[string]any{"body": "我希望是A", "reason": "回答停住的输入节点"})
+			raw, err := json.Marshal(args)
 			if err != nil {
 				t.Fatalf("marshal args: %v", err)
 			}
@@ -58,11 +58,11 @@ func TestRouterDeliverToolRejectsWithoutSingleActiveNode(t *testing.T) {
 		}
 	}
 
-	t.Run("blocked_agent_node_explains_retry", func(t *testing.T) {
-		store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-blocked", "run-deliver-blocked", workflowCommentTestGraph)
-		// 与线上同形：`build` 交出 blocked，节点行停在 waiting_user。
+	t.Run("blocked_agent_node_explains_ask", func(t *testing.T) {
+		store, _, run, _ := newWorkflowCommentFixture(t, "task-send-blocked", "run-send-blocked", workflowCommentTestGraph)
 		blocked := workflowAttemptNodeRun(run, run.Graph.Nodes[0])
 		blocked.Status = NodeRunWaitingUser
+		blocked.SessionKey = "sess-build"
 		blocked.Output = map[string]any{"outcome": "blocked", "reason": "等用户选 A 还是 B"}
 		if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
 			NodeRun: blocked, EventType: WorkflowEventNodeBlocked,
@@ -74,28 +74,27 @@ func TestRouterDeliverToolRejectsWithoutSingleActiveNode(t *testing.T) {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
-		if brief.ActiveExecution == nil || len(brief.ActiveExecution.CurrentNodes) != 0 {
-			t.Fatalf("fixture is not the zero-active shape: %#v", brief.ActiveExecution)
-		}
-		err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})})()
+		err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})},
+			map[string]any{"node_id": blocked.NodeID, "body": "我希望是A", "reason": "回答停住的输入节点"})()
 		if err == nil {
-			t.Fatal("deliver against a stopped agent node was recorded instead of rejected")
+			t.Fatal("send_to_node against a waiting_user node was recorded instead of rejected")
 		}
-		msg := err.Error()
-		if !explainsUndeliverable(msg) || !strings.Contains(msg, "router_answer_waiting_node") {
-			t.Fatalf("rejection %q must explain why and point at the verb that does deliver", msg)
+		if !explainsUndeliverable(err.Error()) || !strings.Contains(err.Error(), "router_answer_waiting_node") {
+			t.Fatalf("rejection %q must explain why and point at the answer verb", err.Error())
 		}
 	})
 
 	t.Run("human_gate_explains_approval", func(t *testing.T) {
-		store, svc, run, _ := newWorkflowCommentFixture(t, "task-deliver-gate", "run-deliver-gate", humanGateGraph())
+		store, svc, run, _ := newWorkflowCommentFixture(t, "task-send-gate", "run-send-gate", humanGateGraph())
 		if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
 			t.Fatalf("AdvanceWorkflowRun: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
-		err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})})()
+		gateID := run.Graph.Nodes[0].ID
+		err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})},
+			map[string]any{"node_id": gateID, "body": "我希望是A"})()
 		if err == nil {
-			t.Fatal("deliver during HumanGate was recorded instead of rejected")
+			t.Fatal("send_to_node during HumanGate was recorded instead of rejected")
 		}
 		if !strings.Contains(err.Error(), "审批") {
 			t.Fatalf("rejection %q must point at the approval gate", err.Error())
@@ -103,33 +102,20 @@ func TestRouterDeliverToolRejectsWithoutSingleActiveNode(t *testing.T) {
 	})
 
 	t.Run("single_active_node_is_recorded", func(t *testing.T) {
-		store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-one", "run-deliver-one", workflowCommentTestGraph)
+		store, _, run, _ := newWorkflowCommentFixture(t, "task-send-one", "run-send-one", workflowCommentTestGraph)
 		startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
 		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
 			t.Fatalf("UpdateTaskStatus: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
 		collector := newRouterTurnCollector(RouterConfig{})
-		if err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: collector})(); err != nil {
-			t.Fatalf("deliver against the single active node: %v", err)
+		if err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: collector},
+			map[string]any{"node_id": "build", "body": "我希望是A", "reason": "回答停住的输入节点"})(); err != nil {
+			t.Fatalf("send_to_node against the single active node: %v", err)
 		}
 		actions := collector.snapshot()
-		if len(actions) != 1 || actions[0].Kind != RouterActionDeliver {
-			t.Fatalf("actions = %#v, want one recorded deliver", actions)
-		}
-	})
-
-	t.Run("several_active_nodes_are_not_fanned_out", func(t *testing.T) {
-		store, _, run, _ := newWorkflowCommentFixture(t, "task-deliver-two", "run-deliver-two", workflowCommentTestGraph)
-		startWorkflowAgentNode(t, store, run.ID, "build", "sess-build")
-		startWorkflowAgentNode(t, store, run.ID, "review", "sess-review")
-		if err := store.UpdateTaskStatus(ctx, run.TaskID, StatusRunning, false); err != nil {
-			t.Fatalf("UpdateTaskStatus: %v", err)
-		}
-		brief := briefFor(t, store, run.TaskID)
-		err := handlerOf(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})})()
-		if err == nil || !strings.Contains(err.Error(), "2 个活动 Agent 节点") {
-			t.Fatalf("err = %v, want the fan-out rejection", err)
+		if len(actions) != 1 || actions[0].Kind != RouterActionSendToNode || actions[0].NodeID != "build" {
+			t.Fatalf("actions = %#v, want one recorded send_to_node", actions)
 		}
 	})
 }

@@ -32,16 +32,16 @@ func TestRouterInvalidToolDiagnosis(t *testing.T) {
 // SDK 绑定（api 注册给模型的工具句柄）必须与 registry 一一对应：名字、schema、
 // handler 三者齐备，旧名一律不在其中。
 var canonicalRouterToolNames = []string{
-	"router_pause_task", "router_resume_task", "router_cancel_task", "router_complete_task",
+	"router_stop_runflow", "router_complete_task",
 	"router_rename_task", "router_record_acceptance", "router_escalate", "router_session_maintenance", "router_schedule_check",
 	"router_finish_worktree", "router_message_agent", "router_withdraw_comment",
 	"router_inspect_workflow", "router_edit_workflow", "router_request_save_workflow_from_runflow",
 	"router_start_runflow", "router_inspect_runflow", "router_edit_runflow", "router_resume_runflow",
 	"router_resume_node", "router_cancel_node", "router_interrupt_node",
-	"router_skip_node", "router_set_node_status", "router_reconcile_node_state", "router_set_node_model",
+	"router_skip_node", "router_reconcile_node", "router_set_node_model",
 	"router_set_node_session",
 	"router_send_to_node", "router_read_node_session", "router_answer_waiting_node",
-	"router_deliver_to_active_run", "router_repoint_node_session",
+	"router_repoint_node_session",
 	"router_message_user", "router_ask_user", "router_notify_user", "router_stay_silent", "router_create_approval",
 }
 
@@ -75,6 +75,8 @@ func TestRouterSDKBindingsMatchRegistry(t *testing.T) {
 		"router_inspect_run", "router_inspect_run_graph", "router_read_session", "router_repoint_session",
 		"router_save_workflow", "router_cancel_run", "router_start_workflow", "router_resume_workflow",
 		"router_patch_workflow", "router_inspect_workflow_graph", "router_finish_worktree_legacy",
+		"router_pause_task", "router_resume_task", "router_cancel_task",
+		"router_set_node_status", "router_reconcile_node_state", "router_deliver_to_active_run",
 	} {
 		if _, err := bindings.call(legacy, context.Background(), json.RawMessage(`{}`)); err == nil {
 			t.Errorf("legacy tool name %q resolved to a handler", legacy)

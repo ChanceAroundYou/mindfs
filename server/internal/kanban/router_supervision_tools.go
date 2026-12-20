@@ -26,11 +26,9 @@ func (e *routerToolEnv) supervisionTools() []RouterToolSpec {
 	obs := e.supervisionObservation()
 	return []RouterToolSpec{
 		e.resumeNodeTool(obs),
-		e.setNodeStatusTool(obs),
 		e.reconcileNodeStateTool(obs),
 		e.cancelNodeTool(obs),
 		e.interruptNodeTool(obs),
-		e.cancelTaskTool(obs),
 		e.resumeRunTool(obs),
 		e.notifyUserTool(obs),
 		e.escalateTool(obs),
@@ -203,12 +201,11 @@ func (e *routerToolEnv) cancelNodeTool(obs *SupervisionObservation) RouterToolSp
 
 func (e *routerToolEnv) pauseTaskTool() RouterToolSpec {
 	return RouterToolSpec{
-		Name:   "router_pause_task",
-		Object: RouterToolTask,
-		Action: "pause_task",
-		Description: "暂停任务执行：打断在飞回合、停住运行器，任务落 paused（中间态，之后可 router_resume_task 继续）。" +
-			"这是暂停不是取消；任务本身要终结才用 router_cancel_task。",
-		Class: RouterToolWrite,
+		Name:        "router_stop_runflow",
+		Object:      RouterToolTask,
+		Action:      "pause_task",
+		Description: "停止当前 Runflow：打断在飞回合、冻结运行器，让任务停止继续派发；用户可在界面或 CLI 恢复或取消任务。",
+		Class:       RouterToolWrite,
 		InputSchema: objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string", "description": "可选；写进时间线，说明为什么暂停"},
 		}, nil),

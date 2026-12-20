@@ -28,7 +28,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 		status string
 		cause  error
 	}{
-		{"paused_before_delivery", "router_deliver_to_active_run", StatusPaused, ErrTaskPaused},
+		{"paused_before_delivery", "router_send_to_node", StatusPaused, ErrTaskPaused},
 		{"completed_before_say", "router_message_user", StatusSuccess, ErrTaskClosed},
 		{"human_gate_blocks_message_agent", "router_message_agent", StatusWaitingUser, ErrWorkflowWaitingApproval},
 	} {
@@ -64,7 +64,11 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				}
 			}
 			agent := &changingTaskRouterAgent{beforeAction: beforeAction}
-			agent.calls = []scriptedRouterCall{{tool: tc.tool, args: map[string]any{"body": "迟到的 Router 回复"}}}
+			args := map[string]any{"body": "迟到的 Router 回复"}
+			if tc.tool == "router_send_to_node" {
+				args["node_id"] = "build"
+			}
+			agent.calls = []scriptedRouterCall{{tool: tc.tool, args: args}}
 			svc.SetRouterConfig(RouterConfig{Mode: RouterModeRoute, IdleClose: time.Hour})
 			svc.SetRouterAgent(agent)
 			router := svc.RouterServiceForRoot(root.ID)
