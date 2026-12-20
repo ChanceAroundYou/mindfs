@@ -397,3 +397,26 @@ func checkLoopHistory(t *testing.T, store *TaskStore, runID, field string, want 
 		t.Fatalf("first iteration snapshots=%d", count)
 	}
 }
+
+func TestWorkflowLoopExitErrorIsDiagnostic(t *testing.T) {
+	ctx := context.Background()
+	inner := WorkflowDefinition{Nodes: []WorkflowNode{{ID: "write", Kind: NodeKindAgent, Params: map[string]any{"prompt": "check"}}}}
+	store, svc, run := newLoopFixture(t, "loop-error-task", "loop-error-run", loopTestGraph("loop1", inner, "write.output.missing == true", 3))
+	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"done": false}}}}
+	svc.SetWorkflowNodeRunner(runner)
+	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := store.GetTask(ctx, run.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason, _ := saved.NodeOutputs["loop1"]["reason"].(string)
+	if saved.NodeStates["loop1"] != NodeRunFail || task.Status != StatusPending || reason == "" || runner.runCalls != 1 {
+		t.Fatalf("loop=%s task=%s reason=%q calls=%d", saved.NodeStates["loop1"], task.Status, reason, runner.runCalls)
+	}
+}

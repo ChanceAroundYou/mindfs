@@ -107,19 +107,17 @@ func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskS
 	root := workflowExpressionRoot(run.NodeOutputs, sub.NodeOutputs)
 	route, err := evaluateWorkflowConditionRoot(root, inner)
 	if err != nil {
-		// An unresolvable inner condition is a human problem: persist the
-		// waiting NodeRun, then pause the loop for a decision. Continuing with a
-		// guessed route would silently run the wrong branch.
-		nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunWaitingUser)
+		// Invalid expressions are graph failures, not questions for the user.
+		nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunFail)
 		nr.Output = map[string]any{"error": err.Error()}
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
-			NodeRun: nr, EventType: WorkflowEventNodeUnknown,
+			NodeRun: nr, EventType: WorkflowEventNodeFailed,
 			EventPayload: map[string]any{"error": err.Error()},
 		}); cerr != nil {
 			return false, cerr
 		}
-		return false, s.stopWorkflowLoop(ctx, store, run, loop, NodeRunWaitingUser,
-			workflowLoopOutput(iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeUnknown)
+		return false, s.stopWorkflowLoop(ctx, store, run, loop, NodeRunFail,
+			workflowLoopOutput(iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeFailed)
 	}
 	nr := workflowLoopNodeRun(run, loop, inner, iteration, NodeRunSuccess)
 	// The selected route lives on the NodeRun output so recovery can rebuild the
@@ -175,8 +173,8 @@ func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskSt
 	root := workflowExpressionRoot(run.NodeOutputs, sub.NodeOutputs)
 	exit, err := EvalSafeExpression(cfg.ExitExpression, root)
 	if err != nil {
-		return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunWaitingUser,
-			workflowLoopOutput(ls.Iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeUnknown)
+		return false, s.stopWorkflowLoop(ctx, store, run, node, NodeRunFail,
+			workflowLoopOutput(ls.Iteration, sub.NodeOutputs, err.Error()), WorkflowEventNodeFailed)
 	}
 	if exit {
 		run.LoopState[node.ID] = ls
