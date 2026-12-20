@@ -10079,7 +10079,7 @@ groups:
       - 'server/internal/kanban/workflow_node_answer.go:if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {'
       - 'server/internal/kanban/workflow_node_answer.go:if latest, ok := latestNodeRunOf(runs, nr.NodeID); ok && latest.Status != NodeRunWaitingUser {'
       - 'server/internal/kanban/task_store_workflow_runtime.go:func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {'
-      - 'server/internal/kanban/task_store_workflow_runtime.go:input["user_answer"] = strings.TrimSpace(answer)'
+      - 'server/internal/kanban/task_store_workflow_runtime.go:next.Input["user_answer"] = strings.TrimSpace(answer)'
       - 'server/internal/kanban/workflow_node_executor.go:prompt = withUserAnswerPrompt(ctx, store, nodeRun, prompt)'
       - 'server/internal/kanban/workflow_node_executor.go:func withUserAnswerPrompt(ctx context.Context, store *TaskStore, nodeRun NodeRun, prompt string) string {'
       - 'server/internal/kanban/activity_route_deliver.go:notice = fmt.Sprintf("已把你的答复交给「%s」节点，正在带着答复重跑。", answered.NodeID)'
@@ -24191,7 +24191,7 @@ groups:
 
       - 'server/internal/kanban/router_tools_turn_gates.go:asserts a transcript read'
       - 'server/internal/kanban/router_supervision_actions.go:requires transcript evidence'
-      - 'server/internal/kanban/workflow_node_supervision_retry.go:prev_attempt_progress'
+      - 'server/internal/kanban/workflow_runtime.go:original.Input["prev_attempt_progress"] = progress'
       - 'server/internal/kanban/workflow_node_supervision_retry.go:prevAttemptProgress'
       - 'server/internal/kanban/workflow_node_executor.go:withPrevAttemptPrompt'
       - 'server/internal/kanban/router_evidence_progress_test.go:TestEvidenceGateRejectsUnreadAssertionAndBareRetry'
