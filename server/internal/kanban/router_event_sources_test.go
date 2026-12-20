@@ -456,6 +456,35 @@ func TestRouterEventNodeRunForSessionSkipsRunSharedSession(t *testing.T) {
 	}
 }
 
+func TestRouterEventSourcesBatchedFailures(t *testing.T) {
+	f := newRouterEventFixture(t)
+	now := time.Now().UTC()
+	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunFail, "agent-2": NodeRunFail})
+	f.markOwned(t, "task-1", run.ID, "decision-1")
+	f.setTaskStatus(t, "task-1", StatusPending)
+	for _, id := range []string{"agent-1", "agent-2"} {
+		n := startWorkflowAgentNode(t, f.store, run.ID, id, "session-"+id)
+		if err := f.store.FinishWorkflowNodeRun(context.Background(), n, NodeRunFail, nil, now, WorkflowEventNodeFailed, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := f.scan(t, now).Produced
+	if len(got) != 1 || got[0].Kind != RouterEventRunFailed {
+		t.Fatalf("batched scan should create one aggregate run_failed decision, got %+v", got)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(got[0].PayloadJSON), &payload); err != nil {
+		t.Fatalf("decode failure payload: %v", err)
+	}
+	failed, ok := payload["supervision"].(map[string]any)["failed_nodes"].([]any)
+	if !ok || len(failed) != 2 {
+		t.Fatalf("aggregate event omitted either failed node: %+v", payload)
+	}
+	if replay := f.scan(t, now.Add(time.Second)).Produced; len(replay) != 0 {
+		t.Fatalf("batched failures replayed: %+v", replay)
+	}
+}
+
 func TestRouterEventSourcesIndependentFailures(t *testing.T) {
 	f := newRouterEventFixture(t)
 	now := time.Now().UTC()
