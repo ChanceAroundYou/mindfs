@@ -8869,7 +8869,7 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *WorkflowRun) string {'
       - 'server/internal/kanban/workflow_driver_loop.go:status := taskStatusFromRun(run)'
-      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) {'
+      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {'
       - 'server/internal/kanban/service_activities.go:switch ProjectStatusFromRun(run) {'
       - 'server/internal/kanban/service_activities.go:func workflowReplySummary(ctx context.Context, store *TaskStore, run *WorkflowRun) string {'
       - 'server/internal/kanban/service_activity_output_text.go:"route": true,'
@@ -10561,8 +10561,8 @@ groups:
     anchors:
       - 'server/internal/kanban/workflow_engine.go:func taskStatusFromRun(run *WorkflowRun) string {'
       - 'server/internal/kanban/workflow_engine.go:if status == StatusSuccess {'
-      - 'server/internal/kanban/workflow_engine.go:if status == StatusFail {'
-      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) {'
+      - 'server/internal/kanban/workflow_engine.go:if status == StatusFail || status == StatusCancelled {'
+      - 'server/internal/kanban/service_user_turn.go:if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {'
       - 'server/internal/kanban/router_brief_views.go:if isTerminalStatus(derived) {'
       - 'server/internal/kanban/task_store.go:func (s *TaskStore) ReopenTask(ctx context.Context, taskID string) error {'
       - 'server/internal/kanban/service_run_moves.go:func (s *Service) Reopen(ctx context.Context, in MoveInput) (TaskDetail, error) {'
