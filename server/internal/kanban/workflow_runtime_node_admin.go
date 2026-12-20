@@ -180,7 +180,8 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 	if err := validateRouterPatchNodeProfiles(run.Graph, patch); err != nil {
 		return err
 	}
-	if _, _, err := store.ApplyWorkflowRunPatch(ctx, task.ID, run.ID, baseRevision, patch); err != nil {
+	_, _, err = store.applyWorkflowRunPatch(ctx, task.ID, run.ID, baseRevision, patch, s.sessionRunning)
+	if err != nil {
 		if errors.Is(err, ErrRunConflict) {
 			fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
 			if loadErr == nil && WorkflowPatchSatisfied(fresh.Graph, patch) {
@@ -192,7 +193,7 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 	}
 	log.Printf("[kanban/router] run patched task=%s run=%s ops=%d reason=%q", task.ID, run.ID, len(patch.Operations), reason)
 	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_edit_runflow"); err != nil {
-		log.Printf("[kanban/router] wake after patch failed task=%s run=%s err=%v", task.ID, run.ID, err)
+		return err
 	}
 	return nil
 }

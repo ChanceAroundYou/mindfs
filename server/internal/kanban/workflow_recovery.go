@@ -28,6 +28,15 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 	if latest.ID == "" {
 		return workflowAttemptNodeRun(run, node), nil
 	}
+	if latest.Status == NodeRunSkipped {
+		// 条件重算或边调整后，原先 skipped 的节点可能重新被选中：为它开
+		// 新 attempt，旧 skipped 行保留为历史。
+		next := workflowAttemptNodeRun(run, node)
+		next.Attempt = latest.Attempt + 1
+		next.ID = workflowNodeRunID(run.ID, node.ID, "", 0, next.Attempt)
+		next.PrevAttemptID = latest.ID
+		return next, nil
+	}
 	if latest.Status == NodeRunQueued && latest.Input == nil {
 		latest.Input = map[string]any{"prompt": node.Params["prompt"]}
 	}

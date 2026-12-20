@@ -44,8 +44,9 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 		Name:   "router_edit_runflow",
 		Object: RouterToolRunflow,
 		Action: "patch_run",
-		Description: "直接编辑当前运行中 workflow 的未触发部分（节点/边/prompt/agent/model）。" +
-			"只允许改未触发、未运行、未失败的节点；loop 内部节点用 parent_id 指向 loop 节点，且该 loop 还没开始迭代。" +
+		Description: "直接编辑当前运行中 workflow 的图（节点/边/prompt/agent/model）。" +
+			"未触发、失败、取消、未知、等待用户、跳过的节点与条件节点可改；运行中的 Agent 节点仅允许改 agent/model 配置，结构或边修改须先停止。" +
+			"已成功节点保持冻结；loop 内部节点用 parent_id 指向 loop 节点，且该 loop 还没开始迭代。" +
 			"结构修改用 add_node / update_future_node / remove_future_node / add_edge / remove_future_edge；" +
 			"只改字段可用 update_fields（node_id + fields）。修改直接生效，无需用户确认。",
 		Class: RouterToolWrite,

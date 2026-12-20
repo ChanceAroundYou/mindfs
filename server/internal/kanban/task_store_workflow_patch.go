@@ -55,6 +55,9 @@ func workflowNodeParamsEquivalent(a, b WorkflowNode) bool {
 // Frozen nodes and their incident edges come from both the run projection and
 // the per-attempt NodeRun rows (loop inner nodes only exist in the latter).
 func (s *TaskStore) ApplyWorkflowRunPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch) (*WorkflowRun, WorkflowDiff, error) {
+	return s.applyWorkflowRunPatch(ctx, taskID, runID, baseRevision, patch, nil)
+}
+func (s *TaskStore) applyWorkflowRunPatch(ctx context.Context, taskID, runID string, baseRevision int, patch WorkflowPatch, busy func(string) bool) (*WorkflowRun, WorkflowDiff, error) {
 	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(runID) == "" {
 		return nil, WorkflowDiff{}, errors.New("task id and workflow run id required")
 	}
@@ -75,12 +78,22 @@ func (s *TaskStore) ApplyWorkflowRunPatch(ctx context.Context, taskID, runID str
 	if err != nil {
 		return run, WorkflowDiff{}, err
 	}
+	rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return run, WorkflowDiff{}, err
+	}
+	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
+		return run, WorkflowDiff{}, editErr
+	}
 	graph, diff, issues := ApplyWorkflowPatchToGraph(run.Graph, patch, frozen)
 	if len(issues) > 0 {
 		return run, diff, &WorkflowPatchError{Issues: issues}
 	}
+	oldGraph := run.Graph
 	run.Graph = graph
-	if err := s.SaveWorkflowRun(ctx, run); err != nil {
+	runflowApplyEditResets(run, oldGraph, graph, rows)
+	if err := s.saveEditedRun(ctx, run, oldGraph, rows, busy); err != nil {
 		return run, diff, err
 	}
 	return run, diff, nil
@@ -122,6 +135,18 @@ func (s *TaskStore) PreviewWorkflowRunPatch(ctx context.Context, taskID, runID s
 	frozen, err := s.workflowRunFrozenNodes(ctx, run)
 	if err != nil {
 		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
+	}
+	rows, err := s.ListWorkflowNodeRuns(ctx, run.ID)
+	if err != nil {
+		return WorkflowDefinition{}, WorkflowDiff{}, nil, err
+	}
+	frozen = runflowPatchFrozen(run.Graph, rows, frozen)
+	if editErr := validateRunflowPatchEditability(run.Graph, patch, rows); editErr != nil {
+		var patchErr *WorkflowPatchError
+		if errors.As(editErr, &patchErr) {
+			return WorkflowDefinition{}, WorkflowDiff{}, patchErr.Issues, nil
+		}
+		return WorkflowDefinition{}, WorkflowDiff{}, nil, editErr
 	}
 	graph, diff, issues := ApplyWorkflowPatchToGraph(run.Graph, patch, frozen)
 	return graph, diff, issues, nil

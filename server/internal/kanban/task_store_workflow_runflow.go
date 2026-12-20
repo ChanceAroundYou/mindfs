@@ -134,6 +134,9 @@ func (s *TaskStore) updateWorkflowRunRow(ctx context.Context, ex sqlExec, run *W
 	return nil
 }
 func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition) error {
+	return s.editWorkflowRunGraph(ctx, runID, baseRevision, graph, nil)
+}
+func (s *TaskStore) editWorkflowRunGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition, busy func(string) bool) error {
 	if err := ValidateWorkflowDefinition(graph); err != nil {
 		return err
 	}
@@ -166,12 +169,17 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if err != nil {
 		return err
 	}
+	latestByNode := latestTopLevelStatuses(nodeRunRows)
 	for _, node := range graph.Nodes {
-		if old, ok := storedNodes[node.ID]; ok && workflowNodeParamsEquivalent(old, node) {
+		old, existed := storedNodes[node.ID]
+		if existed && workflowNodeParamsEquivalent(old, node) {
 			continue
 		}
 		profile := graph.AgentProfileFor(node)
-		if latest, ok := latestTopLevelAttempt(nodeRunRows, node.ID); ok {
+		configOnlyActive := existed && node.Kind == NodeKindAgent &&
+			configOnlyChangeFields(old, node) &&
+			(runflowNodeActive(latestByNode[node.ID].Status) || runflowNodeActive(run.NodeStates[node.ID]))
+		if latest, ok := latestTopLevelAttempt(nodeRunRows, node.ID); ok && !configOnlyActive {
 			profile = workflowFrozenNodeProfile(profile, latest)
 		}
 		if err := validateWorkflowNodeModel(profile, "", node.ID); err != nil {
@@ -188,10 +196,26 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if err != nil {
 		return err
 	}
-	// Runflow 改造（Task 6）：未完成节点（最新顶层 attempt 可重试）放宽为可编辑，
-	// 编辑后由服务层开新 attempt 继续调度；删除有记录的节点仍然拒绝。running 不
-	// 在可重试集合里 —— 必须先停。patch 路径不共享这条放宽，保持更严格。
-	editable := runflowRetryableTopLevelNodes(nodeRunRows)
+	// 未完成节点（可重试、等待用户、跳过）与条件节点可编辑并可移除；编辑后
+	// 由服务层开新 attempt 或由 driver 重算条件分支。运行中的 Agent 节点仅
+	// 允许 agent/model 配置更新，结构性改动与出边修改仍要求先安全停止。
+	editable := map[string]bool{}
+	configEditable := map[string]bool{}
+	for _, node := range run.Graph.Nodes {
+		if node.Kind == NodeKindCondition {
+			editable[node.ID] = true
+			continue
+		}
+		if row, ok := latestByNode[node.ID]; ok && runflowEditReattemptable(row.Status) {
+			editable[node.ID] = true
+			continue
+		}
+		if runflowNodeActive(run.NodeStates[node.ID]) || runflowNodeActive(latestByNode[node.ID].Status) {
+			if node.Kind == NodeKindAgent {
+				configEditable[node.ID] = true
+			}
+		}
+	}
 	for id := range frozen {
 		old, ok := run.Graph.node(id)
 		if !ok {
@@ -200,11 +224,14 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 		nw, ok := graph.node(id)
 		if !ok {
 			if editable[id] {
-				return fmt.Errorf("%w: %s 仍有 attempt 记录，不能删除", ErrFrozenNodeEdit, id)
+				continue
 			}
 			return fmt.Errorf("%w: %s", ErrFrozenNodeEdit, id)
 		}
 		if editable[id] {
+			continue
+		}
+		if configEditable[id] && configOnlyChangeFields(old, nw) {
 			continue
 		}
 		ob, _ := json.Marshal(old)
@@ -229,8 +256,10 @@ func (s *TaskStore) EditWorkflowRunGraph(ctx context.Context, runID string, base
 	if err := checkWorkflowFrozenEdges(run.Graph.Edges, graph.Edges, edgeFrozen); err != nil {
 		return err
 	}
+	oldGraph := run.Graph
 	run.Graph = cloneGraph(graph)
-	return s.SaveWorkflowRun(ctx, run)
+	runflowApplyEditResets(run, oldGraph, graph, nodeRunRows)
+	return s.saveEditedRun(ctx, run, oldGraph, nodeRunRows, busy)
 }
 
 type workflowEdgeKey struct {

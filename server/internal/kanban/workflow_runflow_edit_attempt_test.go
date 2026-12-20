@@ -50,8 +50,8 @@ func currentRunRevision(t *testing.T, store *TaskStore, runID string) int {
 	return run.Revision
 }
 
-// 编辑失败节点：开新 attempt、旧 attempt 与 Session 保留、投影复位、调度可继续。
-func TestEditRunflowFailedNodeReschedulesWithNewAttempt(t *testing.T) {
+// 编辑失败节点：保留原节点、旧状态事件与 Session、投影复位、调度可继续。
+func TestEditRunflowFailedNodeReschedulesInPlace(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
 	failed := NodeRun{
@@ -76,32 +76,10 @@ func TestEditRunflowFailedNodeReschedulesWithNewAttempt(t *testing.T) {
 		t.Fatalf("projection = %q, want pending (or running if already scheduled) so the scheduler picks the node up", reloaded.NodeStates["build"])
 	}
 
-	old, err := store.WorkflowNodeRunByID(ctx, "nr-f1")
-	must(t, err, "WorkflowNodeRunByID(old)")
-	if old.Status != NodeRunFail || old.SessionKey != "sess-fail" {
-		t.Fatalf("old attempt mutated: status=%q session=%q", old.Status, old.SessionKey)
-	}
-
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
-	must(t, err, "ListWorkflowNodeRuns")
-	var attempt2 *NodeRun
-	for i := range rows {
-		if rows[i].NodeID == "build" && rows[i].Attempt == 2 {
-			attempt2 = &rows[i]
-		}
-	}
-	if attempt2 == nil {
-		t.Fatalf("no attempt 2 created for edited node: %+v", rows)
-	}
-	if attempt2.Status != NodeRunQueued && attempt2.Status != NodeRunRunning {
-		t.Fatalf("attempt 2 status = %q, want queued (or running if the scheduler already picked it up)", attempt2.Status)
-	}
-	if attempt2.PrevAttemptID != "nr-f1" {
-		t.Fatalf("attempt 2 prev = %q, want nr-f1", attempt2.PrevAttemptID)
-	}
+	assertEditedNodeRequeued(t, store, failed)
 }
 
-// running 节点必须先停才能编辑；停掉（cancelled）后即可编辑并开新 attempt。
+// running 节点必须先停才能编辑；停掉（cancelled）后即可编辑并原地重排。
 func TestEditRunflowRunningNodeRejectedUntilStopped(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
@@ -149,7 +127,7 @@ func TestEditRunflowCompletedNodeImmutable(t *testing.T) {
 	}
 }
 
-// cancelled 节点编辑保留 Session 历史：旧行留在原会话上，新 attempt 不带走它。
+// cancelled 节点编辑保留 Session 历史：原地重排不换会话。
 func TestEditRunflowCancelledNodeKeepsSessionHistory(t *testing.T) {
 	svc, store, run, _ := newRunflowEditFixture(t)
 	ctx := context.Background()
@@ -165,11 +143,7 @@ func TestEditRunflowCancelledNodeKeepsSessionHistory(t *testing.T) {
 	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, currentRunRevision(t, store, run.ID), graph); err != nil {
 		t.Fatalf("EditRunflowGraph after cancel: %v", err)
 	}
-	old, err := store.WorkflowNodeRunByID(ctx, "nr-c1")
-	must(t, err, "WorkflowNodeRunByID(old)")
-	if old.Status != NodeRunCancelled || old.SessionKey != "sess-c" {
-		t.Fatalf("old attempt/session history mutated: status=%q session=%q", old.Status, old.SessionKey)
-	}
+	assertEditedNodeRequeued(t, store, cancelled)
 }
 
 // 每任务至多一个活动 Runflow：第二个创建被拒；旧 Runflow 收口后新 Runflow 从零开始。
@@ -226,25 +200,15 @@ func TestEditRunflowUnknownNodeReconciles(t *testing.T) {
 	}
 	svc.SetSessionRunningProbe(nil)
 
-	// 图编辑本身已落库（修订号前进），attempt 创建被拒；第二次用权威修订号和
-	// 再次变化的参数，让编辑集非空。
 	after, err := store.WorkflowRunByID(ctx, run.ID)
 	must(t, err, "WorkflowRunByID(after rejection)")
-	third := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "third"}}
-	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, after.Revision, runflowEditedGraph(t, third)); err != nil {
-		t.Fatalf("EditRunflowGraph on idle unknown: %v", err)
+	if after.Revision != run.Revision || !runflowJSONEqual(after.Graph, run.Graph) {
+		t.Fatal("busy session allowed partial edit")
 	}
-	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
-	must(t, err, "ListWorkflowNodeRuns")
-	found := false
-	for _, row := range rows {
-		if row.NodeID == "build" && row.Attempt == 2 && (row.Status == NodeRunQueued || row.Status == NodeRunRunning) {
-			found = true
-		}
+	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, after.Revision, graph); err != nil {
+		t.Fatal(err)
 	}
-	if !found {
-		t.Fatalf("unknown node did not resolve to a new attempt: %+v", rows)
-	}
+	assertEditedNodeRequeued(t, store, NodeRun{ID: "nr-u1", RunID: run.ID, NodeID: "build", Status: NodeRunUnknown, SessionKey: "sess-u"})
 }
 
 // 状态 × 动作矩阵：briefNodeActions 是 Router 可对节点动作的唯一口径。
@@ -280,4 +244,26 @@ func sameStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func assertEditedNodeRequeued(t *testing.T, store *TaskStore, old NodeRun) {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := store.ListWorkflowNodeRuns(ctx, old.RunID)
+	must(t, err, "rows")
+	if len(rows) != 1 {
+		t.Fatalf("want one node, got %d", len(rows))
+	}
+	n := rows[0]
+	if n.ID != old.ID || n.Status != NodeRunQueued && n.Status != NodeRunRunning || n.SessionKey != old.SessionKey || n.BindingVersion != old.BindingVersion || n.ExecutionGen != old.ExecutionGen+1 {
+		t.Fatalf("unexpected node after edit: %+v", n)
+	}
+	events, err := store.ListWorkflowRunEvents(ctx, old.RunID)
+	must(t, err, "events")
+	for _, ev := range events {
+		if ev.NodeRunID == old.ID && ev.Type == WorkflowEventNodeRequeued && ev.Payload["previous_status"] == old.Status {
+			return
+		}
+	}
+	t.Fatalf("missing transition from %s", old.Status)
 }

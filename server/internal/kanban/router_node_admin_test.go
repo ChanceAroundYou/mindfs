@@ -3,7 +3,6 @@ package kanban
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -365,10 +364,10 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 
 // 「改 workflow」（改这一轮 Run 的图）与改档同一条规矩：运行中不切换。节点已经有
 // attempt 行、投影还停在 pending 时也必须挡住 —— 证据在行上，不在投影上。
-func TestEditWorkflowRunGraphRejectsRunningNodeModel(t *testing.T) {
+func TestEditWorkflowRunGraphStagesRunningNodeModel(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-edit", "run-graph-edit", twoAgentGraph())
-	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
+	live := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	fresh, err := store.WorkflowRunByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("WorkflowRunByID: %v", err)
@@ -386,10 +385,21 @@ func TestEditWorkflowRunGraphRejectsRunningNodeModel(t *testing.T) {
 		}
 	}
 	err = store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, edited)
-	if !errors.Is(err, ErrFrozenNodeEdit) {
-		t.Fatalf("err = %v, want ErrFrozenNodeEdit（运行中不切换）", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 还没跑过的节点不受影响：运行中只冻结已经开始的那部分。
+	fresh, err = store.WorkflowRunByID(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, ok := workflowNodeByIDTopLevel(fresh.Graph, "execute")
+	if !ok || node.Params["model"] != "sonnet" {
+		t.Fatalf("future config not stored: %+v", node)
+	}
+	current, err := store.WorkflowNodeRunByKey(ctx, run.ID, "execute", "", 0, 1)
+	if err != nil || current.ID != live.ID || current.Model != live.Model || current.Status != NodeRunRunning || current.SessionKey != "sess-execute" {
+		t.Fatalf("live execution changed: %+v err=%v", current, err)
+	}
 	pending := fresh.Graph
 	pending.Nodes = append([]WorkflowNode(nil), pending.Nodes...)
 	for i := range pending.Nodes {

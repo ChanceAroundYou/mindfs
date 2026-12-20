@@ -166,10 +166,13 @@ func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run
 }
 
 func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
-	route, err := EvaluateWorkflowCondition(run, node)
-	if err != nil {
-		nr := workflowAttemptNodeRun(run, node)
-		nr.Output = map[string]any{"error": err.Error()}
+	route, evalErr := EvaluateWorkflowCondition(run, node)
+	if evalErr != nil {
+		nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+		if nrErr != nil {
+			return false, nrErr
+		}
+		nr.Output = map[string]any{"error": evalErr.Error()}
 		nr.Status = NodeRunWaitingUser
 		act := &TaskActivity{
 			ID:   "wf:" + nr.ID + ":" + WorkflowEventNodeUnknown,
@@ -177,17 +180,20 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 			// 条件永远求不出值 = 工作流定义有问题，不是临时抖动：标 error，出卡片。
 			Severity: ActivitySeverityError,
 			Class:    ActivityClassNeedsYou,
-			Body:     "条件无法求值：" + err.Error(),
+			Body:     "条件无法求值：" + evalErr.Error(),
 		}
 		if _, _, cerr := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
 			NodeRun: nr, EventType: WorkflowEventNodeUnknown,
-			EventPayload: map[string]any{"error": err.Error()}, Activity: act,
+			EventPayload: map[string]any{"error": evalErr.Error()}, Activity: act,
 		}); cerr != nil {
 			return false, cerr
 		}
 		return false, s.projectWorkflowTaskStatus(ctx, store, run)
 	}
-	nr := workflowAttemptNodeRun(run, node)
+	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	if nrErr != nil {
+		return false, nrErr
+	}
 	nr.Output = map[string]any{"route": route}
 	nr.Status = NodeRunSuccess
 	if _, _, err := store.CommitWorkflowNodeTransition(ctx, run, WorkflowNodeTransition{
@@ -207,7 +213,10 @@ func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, r
 	if message == "" {
 		message = node.ID
 	}
-	nr := workflowAttemptNodeRun(run, node)
+	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	if nrErr != nil {
+		return false, nrErr
+	}
 	nr.Output = map[string]any{"message": message}
 	nr.Status = NodeRunSuccess
 	act := &TaskActivity{
@@ -305,7 +314,10 @@ func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskSto
 
 // reason 非空时写进 output：条件未选中是 ""，Router 手动跳过带一句来由。
 func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, reason string) (NodeRun, error) {
-	nr := workflowAttemptNodeRun(run, node)
+	nr, nrErr := nextTopLevelAttempt(ctx, store, run, node)
+	if nrErr != nil {
+		return NodeRun{}, nrErr
+	}
 	nr.Status = NodeRunSkipped
 	nr.Output = map[string]any{"skipped": true}
 	if strings.TrimSpace(reason) != "" {
