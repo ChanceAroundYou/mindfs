@@ -26,9 +26,8 @@ type RouterService struct {
 	service *Service
 	rootID  string
 	store   *RouterStore
-
-	mu    sync.Mutex
-	lanes map[string]*routerLane
+	mu      sync.Mutex
+	lanes   map[string]*routerLane
 	// turnGates 把同一任务的回合与空闲清扫互斥。清扫按**回合结束**写入的
 	// LastTurnAt 判空闲：任务空闲数小时后第一轮开始时，清扫正好看到旧时间，
 	// 会把正在 OpenSession 的会话关掉并摘掉工具绑定表（#152，2026-12-06

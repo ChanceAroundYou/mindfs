@@ -335,16 +335,13 @@ type RouterAction struct {
 	WorkflowID string           `json:"workflow_id,omitempty"`
 	VersionID  string           `json:"version_id,omitempty"`
 	Question   string           `json:"question,omitempty"`
-	// Answers 只对 ask_user 的关卡分支有意义：q_0/q_1… → 这张开着的提问卡
-	// 的答案。工具在当轮记动作时就把空答案过滤掉，apply 阶段走
-	// AnswerQuestionCardWithSource(answered_by=router) 收口；AnsweredCardID
-	// 绑定被关的那张卡（brief.PendingQuestion），apply 不再重新猜关哪张。
-	Answers map[string]string `json:"answers,omitempty"`
-	// AskID 只对 answer_ask 的统一 PendingAsk 分支有意义；为空时沿用 node_run_id 的阻塞节点答复。
-	AskID          string   `json:"ask_id,omitempty"`
-	AnsweredCardID string   `json:"answered_card_id,omitempty"`
-	Options        []string `json:"options,omitempty"`
-	RunID          string   `json:"run_id,omitempty"`
+	// Answers 只对 ask_user 关卡分支有意义：q_0/q_1… → 这张开着的提问卡
+	// 的答案。apply 走 AnswerQuestionCardWithSource(answered_by=router)；AnsweredCardID 绑定被关的卡。
+	Answers        map[string]string `json:"answers,omitempty"`
+	AskID          string            `json:"ask_id,omitempty"`
+	AnsweredCardID string            `json:"answered_card_id,omitempty"`
+	Options        []string          `json:"options,omitempty"`
+	RunID          string            `json:"run_id,omitempty"`
 	// NodeRunID 是 answer_ask / retry_node / retry_direct 的目标：工具在
 	// 当轮就把它解析成具体行（retry_direct 带的是回复活动 ID），apply 阶段不再
 	// 重新判定「哪个节点在等我答复 / 该重试哪一行 / 哪条回复卡住了」。
@@ -366,10 +363,9 @@ type RouterAction struct {
 	// SessionKey 对 set_node_session 是要绑定的目标会话（同 task 关联集内）；
 	// 对 session_maintenance / repoint_session 沿用既有语义。
 	BoundSessionKey string `json:"bound_session_key,omitempty"`
-	// SessionMode：new 新建，continue 续用；节点重试省略时优先续用原绑定。
-	SessionMode string `json:"session_mode,omitempty"`
-	Reopen      bool   `json:"reopen,omitempty"`
-	FinishMode  string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
+	SessionMode     string `json:"session_mode,omitempty"`
+	Reopen          bool   `json:"reopen,omitempty"`
+	FinishMode      string `json:"finish_mode,omitempty"` // finish_worktree: begin|teardown
 	// MaintenanceAction / SessionKey / Confirm 只对 session_maintenance 有意义。
 	MaintenanceAction string `json:"maintenance_action,omitempty"`
 	SessionKey        string `json:"session_key,omitempty"` // 也是 repoint_session 的目标会话
@@ -394,8 +390,7 @@ type RouterAction struct {
 	// 展开成完整节点并校验，apply 阶段直接落库（revision CAS + frozen 检查）。
 	Patch  *WorkflowPatch `json:"patch,omitempty"`
 	Reason string         `json:"reason,omitempty"`
-	// Mode 只对 send_to_node 有意义：queue（默认，排队等当前回合结束）或 interrupt（先打断当前回合再送）。
-	Mode string `json:"mode,omitempty"`
+	Mode   string         `json:"mode,omitempty"`
 	// Summary 是 complete_task 写给用户看的结果一句话（≤500 字节）。
 	Summary string `json:"summary,omitempty"`
 	// Severity 只对 notify_user 有意义：这条提醒的紧急程度（info/warning/error）。
