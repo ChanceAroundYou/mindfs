@@ -220,7 +220,10 @@ func (s *TaskStore) RunflowSessionKey(ctx context.Context, runID string) (string
 	return strings.TrimSpace(key), nil
 }
 
-// SetRunflowSessionKey 把这一轮 Run 绑到一条共享会话上（session_strategy=run）。
+// SetRunflowSessionKey 把这一轮 Run 绑到一条会话上。
+//
+// 节点侧已不再由 prepare 写它（plan §8.1 只保留 new_session / specified_session）；
+// 调用方是 Router 选「接续」时的预置与历史 Run 的绑定。
 //
 // 先到先得：只在 session_key 还是空的时候写入，然后读回最终值。并行分支同时
 // 首次执行时，两边都会尝试建会话，但只有一条会被记成 Run 的会话；调用方拿

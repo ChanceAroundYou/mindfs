@@ -465,7 +465,7 @@ func (s *TaskStore) UpsertRunflowNode(ctx context.Context, n RunflowNode) error 
 	return err
 }
 
-// RunSessionKeys 列出这一轮 Run 绑定过的会话：Run 自己那条共享会话，加上各
+// RunSessionKeys 列出这一轮 Run 绑定过的会话：Run 自己那条会话，加上各
 // RunflowNode 上绑定的会话（去重、丢弃空串）。用量差分只统计这些会话的账本行。
 func (s *TaskStore) RunSessionKeys(ctx context.Context, runID string) ([]string, error) {
 	runID = strings.TrimSpace(runID)

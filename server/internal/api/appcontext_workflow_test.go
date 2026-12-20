@@ -166,8 +166,8 @@ func TestWorkflowNodeAdapterSessionNamesDifferPerAttempt(t *testing.T) {
 	attempt := func(runflowNodeID string, n int) string {
 		t.Helper()
 		exec := workflowAdapterExec(rootID, task, node, kanban.RunflowNode{ID: runflowNodeID, RunID: "run-attempt", NodeID: "execute", Attempt: n})
-		// 重试标记属于「每节点一条会话」的语义；run 策略下重试回到同一条 Run
-		// 会话（那正是默认要的行为），所以这里显式 per_node 来钉命名规则。
+		// 重试标记属于「每节点一条会话」的语义；指名一条会话时重试回到那条，
+		// 所以这里显式 new_session 来钉命名规则。
 		exec.SessionStrategy = kanban.SessionStrategyNew
 		exec.UserInput = "请提交修改"
 		key, err := app.EnsureWorkflowNodeSession(ctx, exec)

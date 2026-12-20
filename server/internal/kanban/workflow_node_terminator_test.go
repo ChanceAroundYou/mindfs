@@ -12,8 +12,8 @@ import (
 // 只调 CancelSessionTurn，进程不退出，下一轮 driver 看到还有活会话就再拉一个
 // attempt，越拉越多。
 //
-// 这条测试钉住收尾时的收进程范围：只收 per_node 专开的会话，任务主会话与 Run
-// 共享会话必须留着 —— 取消一轮 Run 不该销毁用户的对话主线。
+// 这条测试钉住收尾时的收进程范围：只收 new_session 专开的会话，任务主会话与 Run
+// 已绑定的会话必须留着 —— 取消一轮 Run 不该销毁用户的对话主线。
 
 type recordingTerminator struct {
 	terminated []string
