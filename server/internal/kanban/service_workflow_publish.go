@@ -144,7 +144,25 @@ func (s *Service) resolveRunflowSave(ctx context.Context, store *TaskStore, act 
 		return *act, ErrWorkflowPublishDecided
 	}
 	workflows := s.activityServiceForRoot(store.root.ID)
-	wf, err := workflows.SaveWorkflow(ctx, "", "", card.Request.Name, "user", cloneGraph(run.Graph))
+	// 只保存用户看到的模板快照。审批期间的环境变化不得改变获批图或参数。
+	graph := stripTaskBoundRuntimeParams(cloneGraph(card.Request.Graph))
+	params := cloneWorkflowParameters(card.Request.Parameters)
+	sourceNodes := append([]WorkflowPublishSourceNode(nil), card.Request.SourceNodes...)
+	artifactRefs := append([]string(nil), card.Request.SourceArtifactRefs...)
+	meta := &WorkflowMeta{
+		Description:        "从已验证 Runflow 抽象的可复用流程",
+		UseCases:           []string{},
+		Tags:               []string{},
+		AutoSelectEnabled:  true,
+		SourceRunID:        run.ID,
+		SourceNodes:        sourceNodes,
+		SourceArtifactRefs: artifactRefs,
+		SourcePermissions:  WorkflowGraphPermissions(graph),
+	}
+	if len(meta.SourcePermissions) == 0 {
+		meta.SourcePermissions = append([]string(nil), card.Request.SourcePermissions...)
+	}
+	wf, err := workflows.SaveWorkflowTemplate(ctx, "", "", card.Request.Name, "user", graph, params, meta)
 	if err != nil {
 		body := fmt.Sprintf("Runflow 另存失败 · %s", err)
 		_ = acts.UpdateBody(ctx, act.ID, body)

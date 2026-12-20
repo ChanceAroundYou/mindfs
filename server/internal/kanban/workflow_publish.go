@@ -130,6 +130,9 @@ func (s *WorkflowStore) HasPublishedVersions(ctx context.Context, workflowID str
 	if err != nil {
 		return false, err
 	}
+	if _, ok := f.Workflows[workflowID]; ok {
+		return true, nil
+	}
 	for _, v := range f.Versions {
 		if v != nil && v.WorkflowID == workflowID {
 			return true, nil
@@ -236,6 +239,18 @@ func commitWorkflowPublish(ctx context.Context, store *WorkflowStore, req Workfl
 		if err := store.UpdateMeta(ctx, req.WorkflowID, meta); err != nil {
 			return WorkflowVersion{}, err
 		}
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = req.WorkflowID
+	}
+	finalMeta, metaErr := store.GetMeta(ctx, req.WorkflowID)
+	if metaErr != nil {
+		finalMeta = defaultWorkflowMeta(req.WorkflowID)
+	}
+	finalMeta.Name = name
+	if _, err := syncCanonicalWorkflow(ctx, store, req.WorkflowID, name, publishedBy, version.Graph, version.Parameters, finalMeta); err != nil {
+		return WorkflowVersion{}, err
 	}
 	return version, nil
 }

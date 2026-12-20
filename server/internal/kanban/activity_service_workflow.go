@@ -124,10 +124,14 @@ func (s *ActivityService) publishedStores() []*WorkflowStore {
 
 // getVersionInOrder resolves an immutable version id: control plane, then mirror.
 func (s *ActivityService) getVersionInOrder(ctx context.Context, version string) (WorkflowVersion, error) {
-	for _, store := range s.publishedStores() {
+	stores := s.publishedStores()
+	for _, store := range stores {
 		if v, err := store.GetVersion(ctx, version); err == nil {
 			return v, nil
 		}
+	}
+	if v, matched, err := canonicalWorkflowForVersion(ctx, stores, version); matched {
+		return v, err
 	}
 	return WorkflowVersion{}, ErrVersionNotFound
 }
@@ -305,7 +309,10 @@ func (s *ActivityService) latestVersion(ctx context.Context, workflowID string) 
 			}
 		}
 	}
-	return best, best != ""
+	if best != "" {
+		return best, true
+	}
+	return latestCanonicalVersion(ctx, s.publishedStores(), workflowID)
 }
 
 // workflowVersionSeq parses the ":vN" suffix produced by PublishDraft.

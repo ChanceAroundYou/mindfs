@@ -224,7 +224,7 @@ func (s *ActivityService) resolveRouteWorkflowVersion(ctx context.Context, task 
 	if !ok {
 		return WorkflowVersion{}, fmt.Errorf("workflow %s has no published version", workflowID)
 	}
-	return s.workflows.GetVersion(ctx, latest)
+	return s.getVersionInOrder(ctx, latest)
 }
 
 // routeTurnStarted 把「起跑守卫拒绝」翻译成决策失败：占位回复已经显示原因，

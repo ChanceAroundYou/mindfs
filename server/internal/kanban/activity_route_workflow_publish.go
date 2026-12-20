@@ -67,7 +67,7 @@ func (s *ActivityService) applyRouteSaveWorkflow(ctx context.Context, decision *
 				sources := s.workflowParameterSourcesForSave(ctx, task, run, req.Graph)
 				var existing []WorkflowParameter
 				if s.workflows != nil && run.Version != "" {
-					if ver, verErr := s.workflows.GetVersion(ctx, run.Version); verErr == nil {
+					if ver, verErr := s.getVersionInOrder(ctx, run.Version); verErr == nil {
 						existing = ver.Parameters
 					}
 				}
@@ -114,7 +114,14 @@ func (s *ActivityService) applyRouteSaveWorkflowWithRequest(ctx context.Context,
 		graph := cloneWorkflowDefinition(req.Graph)
 		graph.RootID = RootIDForScope(task.RootID, strings.TrimSpace(action.Scope))
 		fillDefaultNodeAgent(graph.Nodes)
-		wf, err := s.workflows.SaveWorkflow(ctx, req.WorkflowID, strings.TrimSpace(action.BaseRevision), req.Name, "router", graph)
+		meta, metaErr := s.workflows.GetMeta(ctx, req.WorkflowID)
+		if metaErr != nil {
+			meta = defaultWorkflowMeta(req.WorkflowID)
+		}
+		if strings.TrimSpace(req.Name) != "" {
+			meta.Name = req.Name
+		}
+		wf, err := s.workflows.SaveWorkflowTemplate(ctx, req.WorkflowID, strings.TrimSpace(action.BaseRevision), req.Name, "router", graph, req.Parameters, meta)
 		if err != nil {
 			if errors.Is(err, ErrWorkflowRevisionConflict) {
 				return fmt.Errorf("workflow %s was edited since inspect (base_revision %s is stale): run router_inspect_workflow again and re-apply", req.WorkflowID, action.BaseRevision)
@@ -179,7 +186,7 @@ func (s *ActivityService) workflowPublishRequest(ctx context.Context, action Rou
 	if !ok {
 		return req, fmt.Errorf("workflow %s has no published version to derive from", req.DerivedFrom)
 	}
-	base, err := s.workflows.GetVersion(ctx, latest)
+	base, err := s.getVersionInOrder(ctx, latest)
 	if err != nil {
 		return req, err
 	}

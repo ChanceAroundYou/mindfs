@@ -186,12 +186,14 @@ type RouterBriefDelivery struct {
 }
 
 type RouterBriefWorkflow struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description,omitempty"`
-	UseCases      []string `json:"use_cases,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	LatestVersion string   `json:"latest_version,omitempty"`
+	ID            string              `json:"id"`
+	Name          string              `json:"name"`
+	Description   string              `json:"description,omitempty"`
+	UseCases      []string            `json:"use_cases,omitempty"`
+	Tags          []string            `json:"tags,omitempty"`
+	Parameters    []WorkflowParameter `json:"parameters,omitempty"`
+	SourceRunID   string              `json:"source_run_id,omitempty"`
+	LatestVersion string              `json:"latest_version,omitempty"`
 }
 
 type RouterBriefLimits struct {

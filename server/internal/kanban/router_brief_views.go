@@ -406,13 +406,30 @@ func briefWorkflows(ctx context.Context, workflows *WorkflowStore) []RouterBrief
 		if meta == nil {
 			continue
 		}
+		latestVersion := latest[meta.ID]
+		parameters := meta.Parameters
+		sourceRunID := meta.SourceRunID
+		briefName := meta.Name
+		if wf, err := workflows.GetWorkflow(ctx, meta.ID); err == nil {
+			if latestVersion == "" {
+				latestVersion = canonicalVersionID(wf.ID, wf.Revision)
+			}
+			if len(wf.Parameters) > 0 {
+				parameters = wf.Parameters
+			}
+			if strings.TrimSpace(wf.Name) != "" && strings.TrimSpace(briefName) == meta.ID {
+				briefName = wf.Name
+			}
+		}
 		out = append(out, RouterBriefWorkflow{
 			ID:            meta.ID,
-			Name:          truncateRouterText(meta.Name, 200),
+			Name:          truncateRouterText(briefName, 200),
 			Description:   truncateRouterText(meta.Description, 500),
 			UseCases:      truncateRouterList(meta.UseCases, 8, 100),
 			Tags:          truncateRouterList(meta.Tags, 8, 100),
-			LatestVersion: latest[meta.ID],
+			Parameters:    cloneWorkflowParameters(parameters),
+			SourceRunID:   sourceRunID,
+			LatestVersion: latestVersion,
 		})
 		if len(out) >= routerBriefMaxWorkflows {
 			break

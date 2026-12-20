@@ -455,7 +455,7 @@ func (s *WorkflowStore) hasCatalog() bool {
 	if err != nil {
 		return false
 	}
-	return len(f.Drafts) > 0 || len(f.Versions) > 0
+	return len(f.Workflows) > 0 || len(f.Drafts) > 0 || len(f.Versions) > 0
 }
 
 // ListDrafts returns all drafts sorted by workflow id.

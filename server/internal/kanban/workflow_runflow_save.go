@@ -41,14 +41,19 @@ func (s *ActivityService) RequestWorkflowSave(ctx context.Context, task Task, de
 	if name == "" {
 		name = fmt.Sprintf("Runflow 另存 · %s", run.ID)
 	}
+	abstractGraph, abstractParams, abstractSources := workflowReuseTemplate(ctx, s, task, run)
 	req := WorkflowPublishRequest{
-		WorkflowID:        run.ID,
-		Name:              name,
-		Scope:             WorkflowScopeProject,
-		Graph:             cloneGraph(run.Graph),
-		SourceRunID:       run.ID,
-		SourceRunRevision: run.Revision,
-		SourceGraphHash:   digest,
+		WorkflowID:         run.ID,
+		Name:               name,
+		Scope:              WorkflowScopeProject,
+		Graph:              cloneGraph(abstractGraph),
+		Parameters:         abstractParams,
+		SourceRunID:        run.ID,
+		SourceRunRevision:  run.Revision,
+		SourceGraphHash:    digest,
+		SourceNodes:        workflowTemplateSourceNodes(abstractGraph, run),
+		SourceArtifactRefs: append([]string(nil), abstractSources.Artifacts...),
+		SourcePermissions:  WorkflowGraphPermissions(abstractGraph),
 	}
 	payload, err := json.Marshal(workflowPublishCard{Request: req, DecisionID: decisionID})
 	if err != nil {

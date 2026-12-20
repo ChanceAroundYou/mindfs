@@ -163,6 +163,7 @@ func (s *ActivityService) persistWorkflowRun(ctx context.Context, task Task, ver
 	run := &WorkflowRun{
 		ID:             newRunID(),
 		TaskID:         task.ID,
+		WorkflowID:     version.WorkflowID,
 		Version:        version.Version,
 		Revision:       1,
 		Graph:          cloneGraph(version.Graph),

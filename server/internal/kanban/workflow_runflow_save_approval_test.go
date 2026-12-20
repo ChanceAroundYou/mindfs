@@ -273,3 +273,36 @@ func TestRouterSurfaceHasNoApproveOperation(t *testing.T) {
 		}
 	}
 }
+func TestSaveCardPinsSanitizedNestedTemplate(t *testing.T) {
+	store, svc, task, _ := newRunflowSaveFixture(t)
+	ctx := context.Background()
+	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	must(t, err, "run")
+	inner := cloneGraph(run.Graph)
+	inner.RootID = "source-root"
+	inner.Nodes[0].Params["session_key"] = "source-session"
+	inner.Nodes[0].Params["worktree_path"] = "source-worktree"
+	run.Graph.Nodes = []WorkflowNode{{ID: "loop", Kind: NodeKindLoop, Params: map[string]any{"graph": inner, "session_key": "outer-session"}}}
+	must(t, store.SaveWorkflowRun(ctx, run), "save")
+	activity := publishActivityService(t, svc, task.RootID)
+	act, err := activity.RequestWorkflowSave(ctx, task, "nested-save", "nested", run.Revision)
+	must(t, err, "request")
+	req := decodeSaveCard(t, act).Request
+	check := func(graph WorkflowDefinition) {
+		t.Helper()
+		sub, err := workflowLoopGraph(graph.Nodes[0])
+		must(t, err, "inner")
+		if graph.Nodes[0].Params["session_key"] != nil || sub.RootID != "" || sub.Nodes[0].Params["session_key"] != nil || sub.Nodes[0].Params["worktree_path"] != nil {
+			t.Error("template carries source runtime bindings")
+		}
+	}
+	check(req.Graph)
+	graph, _, _ := workflowReuseTemplate(ctx, activity, task, run)
+	check(graph)
+	if WorkflowGraphHash(req.Graph) != WorkflowGraphHash(graph) {
+		t.Error("approval preview differs from template")
+	}
+	if inner.Nodes[0].Params["session_key"] != "source-session" {
+		t.Fatal("source changed")
+	}
+}
