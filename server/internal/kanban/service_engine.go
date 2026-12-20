@@ -23,18 +23,18 @@ const (
 	// 读，改名要动数据迁移，不划算。别被字面量误导 —— 它现在的含义是「对话/Router」，
 	// 不是已经被删除的阶段引擎。
 	EngineConversation = "legacy"
-	EngineWorkflow     = "workflow" // 迁移后的 WorkflowRun 引擎
+	EngineWorkflow     = "workflow" // 迁移后的 Runflow 引擎
 )
 
-// ErrTaskAlreadyWorkflow 表示任务已经迁移到 WorkflowRun，legacy 引擎不再推进它。
+// ErrTaskAlreadyWorkflow 表示任务已经迁移到 Runflow，legacy 引擎不再推进它。
 var ErrTaskAlreadyWorkflow = errors.New("task already migrated to workflow run")
 
 // TaskEngine 是一个任务的执行引擎绑定。
 type TaskEngine struct {
-	TaskID        string    `json:"task_id"`
-	Engine        string    `json:"engine"`
-	WorkflowRunID string    `json:"workflow_run_id,omitempty"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	TaskID    string    `json:"task_id"`
+	Engine    string    `json:"engine"`
+	RunflowID string    `json:"workflow_run_id,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // migrateTaskEngines 建执行引擎绑定表。幂等；挂在 migrate() 的显式接线里，
@@ -50,7 +50,7 @@ func taskEngineOf(ctx context.Context, db *sql.DB, taskID string) (TaskEngine, e
 	var ts string
 	err := db.QueryRowContext(ctx,
 		`SELECT task_id, engine, workflow_run_id, updated_at FROM task_execution_engines WHERE task_id=?`, taskID).
-		Scan(&e.TaskID, &e.Engine, &e.WorkflowRunID, &ts)
+		Scan(&e.TaskID, &e.Engine, &e.RunflowID, &ts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskEngine{TaskID: taskID, Engine: EngineConversation}, nil
 	}
@@ -66,7 +66,7 @@ func (s *TaskStore) TaskEngine(ctx context.Context, taskID string) (TaskEngine, 
 	return taskEngineOf(ctx, s.db, taskID)
 }
 
-// setTaskEngine 写绑定（幂等：同 task 覆盖）。只能由迁移在「WorkflowRun 已落库之后」调用，
+// setTaskEngine 写绑定（幂等：同 task 覆盖）。只能由迁移在「Runflow 已落库之后」调用，
 // 否则会出现引擎切过去却没有 Run 可跑的空窗。
 func setTaskEngine(ctx context.Context, db *sql.DB, taskID, engine, runID string) error {
 	_, err := db.ExecContext(ctx,
@@ -76,7 +76,7 @@ func setTaskEngine(ctx context.Context, db *sql.DB, taskID, engine, runID string
 	return err
 }
 
-// MigrateTaskToWorkflowRun 把一个存量任务显式迁移到 WorkflowRun 引擎。
+// MigrateTaskToRunflow 把一个存量任务显式迁移到 Runflow 引擎。
 //
 // 语义（spec「新旧执行模型互斥」）：
 //   - 只有显式调用才迁移，绝不批量转换存量任务；
@@ -87,7 +87,7 @@ func setTaskEngine(ctx context.Context, db *sql.DB, taskID, engine, runID string
 //     原引擎，不会出现「引擎切了但没有可跑的 Run」；
 //   - 已迁移的任务再次调用返回 ErrTaskAlreadyWorkflow（幂等拒绝，不改任何状态）；
 //   - 终态任务拒绝迁移（没有可推进的活，迁移只会制造无人认领的 Run）。
-func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, versionID, author string) (*WorkflowRun, TaskEngine, error) {
+func (s *Service) MigrateTaskToRunflow(ctx context.Context, rootID, taskID, versionID, author string) (*Runflow, TaskEngine, error) {
 	if s == nil {
 		return nil, TaskEngine{}, errors.New("kanban service not configured")
 	}
@@ -124,7 +124,7 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 	if worktreePath == "" {
 		worktreePath = store.root.RootPath
 	}
-	promptValues := WorkflowPromptValues(ctx, store, &WorkflowRun{TaskID: task.ID}, task)
+	promptValues := WorkflowPromptValues(ctx, store, &Runflow{TaskID: task.ID}, task)
 	overrides := map[string]string{
 		"project_path":  store.root.RootPath,
 		"worktree_path": worktreePath,
@@ -135,12 +135,12 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 		return nil, TaskEngine{}, err
 	}
 	graph = BindWorkflowParameters(graph, params, overrides)
-	run := &WorkflowRun{ID: newRunID(), TaskID: task.ID, Version: resolvedVersion, Revision: 1, Graph: cloneGraph(graph),
+	run := &Runflow{ID: newRunID(), TaskID: task.ID, Version: resolvedVersion, Revision: 1, Graph: cloneGraph(graph),
 		IntegrationBranch: integrationBranch,
 		NodeStates:        map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{},
 		LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
 	// Store snapshot and task-engine binding atomically in this task node's SQLite database.
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		return nil, TaskEngine{}, err
 	}
 
@@ -158,7 +158,7 @@ func (s *Service) MigrateTaskToWorkflowRun(ctx context.Context, rootID, taskID, 
 	// Migration is an approved trigger (D1): persist first, then wake the
 	// per-task driver. A wake failure leaves the run persisted and actionable by
 	// the next RunNow/resume instead of rolling back the migration.
-	_ = s.WakeWorkflowRun(ctx, rootID, task.ID, "migration")
+	_ = s.WakeRunflow(ctx, rootID, task.ID, "migration")
 	return run, engine, nil
 }
 
@@ -181,7 +181,7 @@ func (s *Service) migrationGraph(ctx context.Context, versionID string) (Workflo
 	return ver.Graph, ver.Version, ver.Parameters, nil
 }
 
-// taskRunsOnWorkflow 报任务是否已经切到 WorkflowRun 引擎（legacy 推进前必须查）。
+// taskRunsOnWorkflow 报任务是否已经切到 Runflow 引擎（legacy 推进前必须查）。
 func (s *Service) taskRunsOnWorkflow(ctx context.Context, store *TaskStore, taskID string) bool {
 	e, err := taskEngineOf(ctx, store.db, taskID)
 	if err != nil {

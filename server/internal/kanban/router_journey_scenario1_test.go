@@ -137,8 +137,8 @@ func TestRouterJourneyScenario1VagueTaskInvestigatedThenCompleted(t *testing.T) 
 	if !strings.Contains(task.ResultSummary, "完成验收") {
 		t.Fatalf("task result_summary = %q, want completion summary", task.ResultSummary)
 	}
-	if task.WorkflowRunID != run.ID {
-		t.Fatalf("task workflow_run_id = %q, want %q", task.WorkflowRunID, run.ID)
+	if task.RunflowID != run.ID {
+		t.Fatalf("task workflow_run_id = %q, want %q", task.RunflowID, run.ID)
 	}
 	completion, report := journeyCompletionReport(t, f)
 	if completion.Status != CompletionStatusCompleted || completion.DecisionID != second.ID || completion.RunID != run.ID {

@@ -13,7 +13,7 @@ import (
 //
 // 只认 StatusSuccess：失败/取消的回合没有“下一轮”，附言留在队列里不假装执行。
 // DispatchQueuedUserActivity 自己按队列领取，重复调用是幂等空操作。
-func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *WorkflowRun) {
+func (s *Service) dispatchQueuedGateNote(ctx context.Context, store *TaskStore, run *Runflow) {
 	if s == nil || store == nil || run == nil {
 		return
 	}

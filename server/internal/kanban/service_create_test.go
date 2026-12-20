@@ -295,16 +295,16 @@ func TestRunNowDispatchesQueuedFirstMessageWithSavedWorkflowVersion(t *testing.T
 	if _, err := svc.RunNow(ctx, MoveInput{RootID: root.ID, TaskID: detail.Task.ID, Reason: "test"}); err != nil {
 		t.Fatalf("RunNow: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, detail.Task.ID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, detail.Task.ID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	store, err := svc.taskStore(root.ID)
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, detail.Task.ID)
+	runs, err := store.ListRunflowsForTask(ctx, detail.Task.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 0 {
 		t.Fatal("started a workflow without a Router decision")

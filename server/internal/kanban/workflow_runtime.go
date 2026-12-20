@@ -65,11 +65,11 @@ func workflowDriveKey(rootID, taskID string) string {
 	return strings.TrimSpace(rootID) + "\x00" + strings.TrimSpace(taskID)
 }
 
-// WakeWorkflowRun is the Router's write-side entry: every approved trigger
+// WakeRunflow is the Router's write-side entry: every approved trigger
 // (comment, migration, RunNow, resume, startup reconciliation, agent report)
 // funnels here. Exactly one driver runs per task; a duplicate wake marks the
 // current driver to re-read state once more instead of racing a second turn.
-func (s *Service) WakeWorkflowRun(ctx context.Context, rootID, taskID, cause string) error {
+func (s *Service) WakeRunflow(ctx context.Context, rootID, taskID, cause string) error {
 	if s == nil {
 		return errors.New("kanban service not configured")
 	}
@@ -94,14 +94,14 @@ func (s *Service) WakeWorkflowRun(ctx context.Context, rootID, taskID, cause str
 	d := &workflowDrive{cancel: cancel, done: make(chan struct{})}
 	s.workflowDrives[key] = d
 	s.mu.Unlock()
-	go s.driveWorkflowRun(driveCtx, key, rootID, taskID, cause)
+	go s.driveRunflow(driveCtx, key, rootID, taskID, cause)
 	return nil
 }
 
-// WaitWorkflowRunIdle waits until no driver is running for the task. It exists
+// WaitRunflowIdle waits until no driver is running for the task. It exists
 // for deterministic tests and operator flows that need to observe a quiescent
 // run; it never starts work itself.
-func (s *Service) WaitWorkflowRunIdle(ctx context.Context, rootID, taskID string) error {
+func (s *Service) WaitRunflowIdle(ctx context.Context, rootID, taskID string) error {
 	key := workflowDriveKey(rootID, taskID)
 	for {
 		s.mu.Lock()
@@ -120,13 +120,13 @@ func (s *Service) WaitWorkflowRunIdle(ctx context.Context, rootID, taskID string
 	}
 }
 
-func (s *Service) driveWorkflowRun(ctx context.Context, key, rootID, taskID, cause string) {
+func (s *Service) driveRunflow(ctx context.Context, key, rootID, taskID, cause string) {
 	for {
 		if ctx.Err() == nil {
 			store, err := s.taskStore(rootID)
 			if err != nil {
 				log.Printf("[kanban/workflow] drive.store root=%s task=%s cause=%s err=%v", rootID, taskID, cause, err)
-			} else if err := s.AdvanceWorkflowRun(ctx, store, taskID); err != nil && ctx.Err() == nil {
+			} else if err := s.AdvanceRunflow(ctx, store, taskID); err != nil && ctx.Err() == nil {
 				log.Printf("[kanban/workflow] drive.advance root=%s task=%s cause=%s err=%v", rootID, taskID, cause, err)
 			}
 		}
@@ -146,15 +146,15 @@ func (s *Service) driveWorkflowRun(ctx context.Context, key, rootID, taskID, cau
 	}
 }
 
-// PauseWorkflowRun 是操作员暂停：先停执行层（打断在飞回合、冻结本轮投影），
+// PauseRunflow 是操作员暂停：先停执行层（打断在飞回合、冻结本轮投影），
 // 最后把任务头落成 paused。paused 是中间态，resume 会为被打断的节点重开尝试。
-func (s *Service) PauseWorkflowRun(ctx context.Context, rootID, taskID, reason string) error {
-	return s.stopWorkflowRun(ctx, rootID, taskID, reason, "task_paused", StatusPaused, false)
+func (s *Service) PauseRunflow(ctx context.Context, rootID, taskID, reason string) error {
+	return s.stopRunflow(ctx, rootID, taskID, reason, "task_paused", StatusPaused, false)
 }
 
-// ResumeWorkflowRun requires a non-terminal task, marks it running and wakes
+// ResumeRunflow requires a non-terminal task, marks it running and wakes
 // the same run. The driver reloads the run and continues from persisted state.
-func (s *Service) ResumeWorkflowRun(ctx context.Context, rootID, taskID, reason string) error {
+func (s *Service) ResumeRunflow(ctx context.Context, rootID, taskID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -167,17 +167,17 @@ func (s *Service) ResumeWorkflowRun(ctx context.Context, rootID, taskID, reason 
 	}
 	s.resumeWorkflowReply(ctx, store, task.ID)
 	s.appendRunStateEvent(ctx, store, task.ID, WorkflowEventRunResumed, reason)
-	return s.WakeWorkflowRun(ctx, rootID, task.ID, "resume")
+	return s.WakeRunflow(ctx, rootID, task.ID, "resume")
 }
 
-// CancelWorkflowRun is the operator stop. Ordering matters:
+// CancelRunflow is the operator stop. Ordering matters:
 //  1. ask the adapter to cancel each in-flight turn (bounded);
 //  2. mark open rows cancelled while they are still observable as open, so the
 //     finishing callback cannot rewrite a cancelled row into a different result;
 //  3. cancel the driver context so no further node is claimed;
 //  4. project the run + task, block unconsumed comments, and leave the worktree
 //     alone (lifecycle cleanup is a separate decision).
-func (s *Service) CancelWorkflowRun(ctx context.Context, rootID, taskID, reason string) error {
+func (s *Service) CancelRunflow(ctx context.Context, rootID, taskID, reason string) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -185,7 +185,7 @@ func (s *Service) CancelWorkflowRun(ctx context.Context, rootID, taskID, reason 
 	if isTerminalStatus(task.Status) {
 		return nil
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func (s *Service) CancelWorkflowRun(ctx context.Context, rootID, taskID, reason 
 	// 取消前的快照。settleWorkflowReply 用 run 判断「节点是否全部终态」，过期
 	// 快照会让它以为还有 running 节点而直接返回，绑定回复就永远停在 running。
 	// 投影与任务状态落库之后重读一次再结算。
-	if fresh, ok, err := s.workflowRunForTask(ctx, store, task.ID); err == nil && ok {
+	if fresh, ok, err := s.runflowForTask(ctx, store, task.ID); err == nil && ok {
 		run = fresh
 	}
 	s.settleWorkflowReply(ctx, store, run)
@@ -236,12 +236,12 @@ func (s *Service) CancelWorkflowRun(ctx context.Context, rootID, taskID, reason 
 	return nil
 }
 
-// finishWorkflowRunByOperator implements D7's per-verb mapping for Complete and
+// finishRunflowByOperator implements D7's per-verb mapping for Complete and
 // Fail. Both are human assertions about the task, not agent results, so they
 // stop open Agent turns and freeze the run the same way cancel does, while the
 // persisted terminal outcome is success/fail rather than cancelled. The run's
 // historical NodeRuns are never rewritten, and the worktree is left alone.
-func (s *Service) finishWorkflowRunByOperator(ctx context.Context, rootID, taskID, status, taskEvent, runEvent, reason string) (TaskDetail, error) {
+func (s *Service) finishRunflowByOperator(ctx context.Context, rootID, taskID, status, taskEvent, runEvent, reason string) (TaskDetail, error) {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return TaskDetail{}, err
@@ -249,7 +249,7 @@ func (s *Service) finishWorkflowRunByOperator(ctx context.Context, rootID, taskI
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -260,12 +260,12 @@ func (s *Service) finishWorkflowRunByOperator(ctx context.Context, rootID, taskI
 		return TaskDetail{}, err
 	}
 	s.stopWorkflowDriver(rootID, task.ID)
-	// Same post-stop re-scan as CancelWorkflowRun: a claim that committed in the
+	// Same post-stop re-scan as CancelRunflow: a claim that committed in the
 	// cancellation window must not survive the operator's terminal outcome.
 	if err := s.cancelOpenAgentWorkflowNodeRuns(ctx, rootID, store, run.ID, reason); err != nil {
 		return TaskDetail{}, err
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: runEvent,
 		Payload: map[string]any{"reason": strings.TrimSpace(reason)},
 	}); err != nil {
@@ -289,7 +289,7 @@ func (s *Service) finishWorkflowRunByOperator(ctx context.Context, rootID, taskI
 // reapply rather than silently leaving the projection disagreeing with the rows.
 func (s *Service) projectRunCancelled(ctx context.Context, store *TaskStore, runID, reason string) error {
 	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return err
 		}
@@ -314,7 +314,7 @@ func (s *Service) projectRunCancelled(ctx context.Context, store *TaskStore, run
 				run.NodeStates[node.ID] = NodeRunCancelled
 			}
 		}
-		err = store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+		err = store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 			Type: WorkflowEventRunCancelled, Payload: map[string]any{"reason": strings.TrimSpace(reason)},
 		})
 		if errors.Is(err, ErrRunConflict) {
@@ -345,7 +345,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	}
 	// 显式重试是用户对失败/未知证据的处理动作，可以重开一个已进入 fail/cancelled
 	// 的终态任务；可重试性由原 NodeRun 的状态决定，而不是任务当前的终态。
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return NodeRun{}, err
 	}
@@ -433,7 +433,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 	// 不能无人过问：额度用完说明这件事已经需要人介入，才转 waiting_user 且不建
 	// attempt。记账在「已确认这次重试合法」之后，所以一次被拒绝的重试不会白占额度。
 	if notBefore != "" {
-		granted, used, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun)
+		granted, used, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun)
 		if err != nil {
 			return NodeRun{}, err
 		}
@@ -476,7 +476,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 		return NodeRun{}, fmt.Errorf("%w: attempt %d of node %s already exists as %s",
 			ErrWorkflowNodeRunNotActionable, retried.Attempt, retried.NodeID, retried.Status)
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: retried.ID,
 		Attempt: retried.Attempt, Payload: map[string]any{"execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode},
 	}); err != nil {
@@ -490,7 +490,7 @@ func (s *Service) createWorkflowNodeAttemptWithSession(ctx context.Context, root
 		Payload:   eventPayload(map[string]any{"node_id": original.NodeID, "node_run_id": retried.ID, "execution_gen": retried.ExecutionGen, "reason": strings.TrimSpace(reason), "session_mode": sessionMode}),
 		CreatedAt: time.Now().UTC(),
 	})
-	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "retry"); err != nil {
+	if err := s.WakeRunflow(ctx, rootID, task.ID, "retry"); err != nil {
 		return NodeRun{}, err
 	}
 	return retried, nil

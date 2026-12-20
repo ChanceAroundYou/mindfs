@@ -86,8 +86,8 @@ func TestSendToNodeHandlesBlockedAndNonAgentTargets(t *testing.T) {
 
 	t.Run("human_gate_explains_approval", func(t *testing.T) {
 		store, svc, run, _ := newWorkflowCommentFixture(t, "task-send-gate", "run-send-gate", humanGateGraph())
-		if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-			t.Fatalf("AdvanceWorkflowRun: %v", err)
+		if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+			t.Fatalf("AdvanceRunflow: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
 		gateID := run.Graph.Nodes[0].ID

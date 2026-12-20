@@ -8,14 +8,14 @@ import (
 
 // quotaFailedNodeRun 造一行配额类失败的 NodeRun：这是 retry_node 与自动补做
 // 真正会撞上的形状（上游 429 / usage limit）。
-func quotaFailedNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, id string) NodeRun {
+func quotaFailedNodeRun(t *testing.T, store *TaskStore, run *Runflow, id string) NodeRun {
 	t.Helper()
 	return quotaFailedNodeRunOn(t, store, run, id, "agent-1", 1)
 }
 
 // 唯一键是 (run_id,node_id,loop_path,iteration,attempt)，换 id 不换 node/attempt
 // 会撞唯一约束：同一节点换个波次、或换个节点，都要显式说清。
-func quotaFailedNodeRunOn(t *testing.T, store *TaskStore, run *WorkflowRun, id, nodeID string, attempt int) NodeRun {
+func quotaFailedNodeRunOn(t *testing.T, store *TaskStore, run *Runflow, id, nodeID string, attempt int) NodeRun {
 	t.Helper()
 	nr := NodeRun{
 		ID: id, RunID: run.ID, NodeID: nodeID, Attempt: attempt,
@@ -37,8 +37,8 @@ func loadTaskStatus(t *testing.T, svc *Service, rootID, taskID string) string {
 
 func loadHoldsUsed(t *testing.T, store *TaskStore, runID string) int {
 	t.Helper()
-	run, err := store.WorkflowRunByID(context.Background(), runID)
-	must(t, err, "WorkflowRunByID")
+	run, err := store.RunflowByID(context.Background(), runID)
+	must(t, err, "RunflowByID")
 	return run.HoldsUsed
 }
 
@@ -122,7 +122,7 @@ func TestHoldsExhaustedParksTaskWithoutNewAttempt(t *testing.T) {
 	rootID := store.root.ID
 	ctx := context.Background()
 	for i := 0; i < supervisionMaxHoldsPerRun-1; i++ {
-		if ok, _, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
+		if ok, _, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
 			t.Fatalf("seed quota hold #%d = (ok=%v, err=%v)", i+1, ok, err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestHoldsExhaustedSurfacesParkingFailure(t *testing.T) {
 	rootID := store.root.ID
 	ctx := context.Background()
 	for i := 0; i < supervisionMaxHoldsPerRun-1; i++ {
-		if ok, _, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
+		if ok, _, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
 			t.Fatalf("seed quota hold #%d = (ok=%v, err=%v)", i+1, ok, err)
 		}
 	}
@@ -209,11 +209,11 @@ func TestHoldsUsedSurvivesReload(t *testing.T) {
 	_, store, run := newHoldFixture(t)
 	ctx := context.Background()
 	for i := 0; i < supervisionMaxHoldsPerRun; i++ {
-		if ok, used, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok || used != i+1 {
-			t.Fatalf("IncrementWorkflowRunHolds #%d = (ok=%v, used=%d, err=%v)", i+1, ok, used, err)
+		if ok, used, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok || used != i+1 {
+			t.Fatalf("IncrementRunflowHolds #%d = (ok=%v, used=%d, err=%v)", i+1, ok, used, err)
 		}
 	}
-	if ok, used, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || ok || used != supervisionMaxHoldsPerRun {
+	if ok, used, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || ok || used != supervisionMaxHoldsPerRun {
 		t.Fatalf("claim past the cap = (ok=%v, used=%d, err=%v), want refused", ok, used, err)
 	}
 	// 关掉共享的 store 再真开一份：只有列真的落库，重开才读得到。
@@ -223,7 +223,7 @@ func TestHoldsUsedSurvivesReload(t *testing.T) {
 	if got := loadHoldsUsed(t, reopened, run.ID); got != supervisionMaxHoldsPerRun {
 		t.Fatalf("holds_used after reload = %d, want %d", got, supervisionMaxHoldsPerRun)
 	}
-	if ok, used, err := reopened.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || ok || used != supervisionMaxHoldsPerRun {
+	if ok, used, err := reopened.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || ok || used != supervisionMaxHoldsPerRun {
 		t.Fatalf("claim past the cap after reload = (ok=%v, used=%d, err=%v), want refused", ok, used, err)
 	}
 }
@@ -234,7 +234,7 @@ func TestHoldsQuotaIsPerRun(t *testing.T) {
 	rootID := store.root.ID
 	ctx := context.Background()
 	for i := 0; i < supervisionMaxHoldsPerRun; i++ {
-		if ok, _, err := store.IncrementWorkflowRunHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
+		if ok, _, err := store.IncrementRunflowHolds(ctx, run.ID, supervisionMaxHoldsPerRun); err != nil || !ok {
 			t.Fatalf("seed quota hold #%d = (ok=%v, err=%v)", i+1, ok, err)
 		}
 	}
@@ -244,8 +244,8 @@ func TestHoldsQuotaIsPerRun(t *testing.T) {
 		TaskEvent{ID: "ev-hold-next", TaskID: "task-hold-next", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	fresh := &WorkflowRun{ID: "run-hold-next", TaskID: "task-hold-next", Version: "wf:v1", Revision: 1, Graph: run.Graph}
-	must(t, store.CreateWorkflowRunAndSetEngine(ctx, fresh), "CreateWorkflowRunAndSetEngine")
+	fresh := &Runflow{ID: "run-hold-next", TaskID: "task-hold-next", Version: "wf:v1", Revision: 1, Graph: run.Graph}
+	must(t, store.CreateRunflowAndSetEngine(ctx, fresh), "CreateRunflowAndSetEngine")
 	nr := quotaFailedNodeRun(t, store, fresh, "nr-quota-next")
 	if _, err := svc.RetryFailedWorkflowNode(ctx, rootID, fresh.TaskID, nr.ID, ""); err != nil {
 		t.Fatalf("a fresh run must get its own quota: %v", err)

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	if run.LoopState == nil {
 		run.LoopState = map[string]*LoopState{}
 	}
@@ -103,7 +103,7 @@ func (s *Service) advanceWorkflowLoop(ctx context.Context, store *TaskStore, run
 	return s.finishWorkflowLoopIteration(ctx, store, run, node, cfg, ls, sub)
 }
 
-func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskStore, run *WorkflowRun, loop, inner WorkflowNode, iteration int, sub *WorkflowRun) (bool, error) {
+func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskStore, run *Runflow, loop, inner WorkflowNode, iteration int, sub *Runflow) (bool, error) {
 	root := workflowExpressionRoot(run.NodeOutputs, sub.NodeOutputs)
 	route, err := evaluateWorkflowConditionRoot(root, inner)
 	if err != nil {
@@ -131,7 +131,7 @@ func (s *Service) advanceWorkflowLoopCondition(ctx context.Context, store *TaskS
 	return true, nil
 }
 
-func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStore, run *WorkflowRun, loop, inner WorkflowNode, iteration int) (bool, error) {
+func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStore, run *Runflow, loop, inner WorkflowNode, iteration int) (bool, error) {
 	message, _ := inner.Params["message"].(string)
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -157,7 +157,7 @@ func (s *Service) advanceWorkflowLoopNotify(ctx context.Context, store *TaskStor
 // finishWorkflowLoopIteration evaluates the exit expression only after every
 // inner node is terminal. Missing/invalid fields and a bound hit both stop as
 // waiting_user with the prior outputs kept; only an explicit exit succeeds.
-func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, cfg workflowLoopConfig, ls *LoopState, sub *WorkflowRun) (bool, error) {
+func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, cfg workflowLoopConfig, ls *LoopState, sub *Runflow) (bool, error) {
 	for _, inner := range cfg.Inner.Nodes {
 		switch sub.NodeStates[inner.ID] {
 		case NodeRunFail, NodeRunCancelled:
@@ -207,7 +207,7 @@ func (s *Service) finishWorkflowLoopIteration(ctx context.Context, store *TaskSt
 	return true, nil
 }
 
-func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, status string, output map[string]any, eventType string) error {
+func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, status string, output map[string]any, eventType string) error {
 	run.NodeStates[node.ID] = status
 	if run.NodeOutputs == nil {
 		run.NodeOutputs = map[string]map[string]any{}
@@ -224,8 +224,8 @@ func (s *Service) stopWorkflowLoop(ctx context.Context, store *TaskStore, run *W
 // A concurrent writer winning the revision race is not a failure: this driver
 // reloads the authoritative run on its next step, so the transition is simply
 // recomputed from the persisted iteration number.
-func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, eventType string, payload map[string]any) error {
-	err := store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, eventType string, payload map[string]any) error {
+	err := store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 		Type: eventType, NodeID: node.ID, Payload: payload,
 	})
 	if errors.Is(err, ErrRunConflict) {
@@ -234,7 +234,7 @@ func (s *Service) saveWorkflowLoopProjection(ctx context.Context, store *TaskSto
 	return err
 }
 
-func workflowLoopNodeRun(run *WorkflowRun, loop, inner WorkflowNode, iteration int, status string) NodeRun {
+func workflowLoopNodeRun(run *Runflow, loop, inner WorkflowNode, iteration int, status string) NodeRun {
 	return NodeRun{
 		ID:        workflowNodeRunID(run.ID, inner.ID, loop.ID, iteration, 1),
 		RunID:     run.ID,
@@ -258,7 +258,7 @@ func workflowLoopOutput(iteration int, outputs map[string]map[string]any, reason
 	return out
 }
 
-func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStore, run *WorkflowRun) error {
+func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStore, run *Runflow) error {
 	// A paused/cancelled task is the operator's state, not a derived one. Node
 	// completion may land after pause; projecting the run over it would make the
 	// pause look ignored and could restart claims on the next wake.
@@ -270,7 +270,7 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 		currentStatus = task.Status
 	}
 	status := taskStatusFromRun(run)
-	// 回合已由 executeWorkflowRun 标记为 running；此刻可能还没有节点真正开跑
+	// 回合已由 executeRunflow 标记为 running；此刻可能还没有节点真正开跑
 	// （Router 决策/排队）。投影得到 pending 时不能把运行中的任务降级，
 	// 否则界面会在「执行中」和「待开始」之间闪。
 	if status == StatusPending && currentStatus == StatusRunning && !hasSuspendedNode(run) {
@@ -306,7 +306,7 @@ func (s *Service) projectWorkflowTaskStatus(ctx context.Context, store *TaskStor
 
 // workflowAttemptNodeRun builds the top-level attempt identity. Loop packages
 // will supply loop_path/iteration/attempt through their own keys.
-func workflowAttemptNodeRun(run *WorkflowRun, node WorkflowNode) NodeRun {
+func workflowAttemptNodeRun(run *Runflow, node WorkflowNode) NodeRun {
 	return NodeRun{
 		ID:      workflowNodeRunID(run.ID, node.ID, "", 0, 1),
 		RunID:   run.ID,
@@ -324,7 +324,7 @@ func workflowNodeRunID(runID, nodeID, loopPath string, iteration, attempt int) s
 // every executed node contributes `{<node_id>: {output: <persisted output>}}`,
 // so expressions read fully qualified paths such as `build.output.files > 0`.
 // A missing node/field is an error (never silently false).
-func EvaluateWorkflowCondition(run *WorkflowRun, node WorkflowNode) (string, error) {
+func EvaluateWorkflowCondition(run *Runflow, node WorkflowNode) (string, error) {
 	return evaluateWorkflowConditionRoot(workflowExpressionRoot(run.NodeOutputs, nil), node)
 }
 

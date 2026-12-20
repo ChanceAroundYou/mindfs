@@ -66,7 +66,7 @@ func (s *Service) beginFinishRun(ctx context.Context, store *TaskStore, task Tas
 	}
 
 	graph := builtinWorkflowGraph(TurnSelection{}, finishTurnPromptTemplate)
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:          newRunID(),
 		TaskID:      task.ID,
 		WorkflowID:  WorkflowBuiltInID,
@@ -78,7 +78,7 @@ func (s *Service) beginFinishRun(ctx context.Context, store *TaskStore, task Tas
 		UpdatedAt:   time.Now().UTC(),
 		ActivityID:  agentAct.ID,
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		failActivitySetup(activities, agentAct.ID, err)
 		failSetup(err.Error())
 		return
@@ -91,7 +91,7 @@ func (s *Service) beginFinishRun(ctx context.Context, store *TaskStore, task Tas
 	s.broadcastWorkflowActivity(ctx, store, agentAct, true, nil)
 
 	s.registerFinishTurn(run.ID, &finishTurnState{rootID: task.RootID, task: task, auto: auto, release: release})
-	if err := s.WakeWorkflowRun(ctx, task.RootID, task.ID, "worktree_finish"); err != nil {
+	if err := s.WakeRunflow(ctx, task.RootID, task.ID, "worktree_finish"); err != nil {
 		// 唤醒失败：Runflow 停在原地，结算钩子不会来 —— 按收尾失败落账，别把令牌
 		// 攥到天荒地老。
 		s.takeFinishTurn(run.ID)
@@ -107,7 +107,7 @@ func failActivitySetup(activities *ActivityStore, activityID string, err error) 
 // maybeCompleteFinishTurn 在收尾 Runflow 结算时执行收尾语义：节点产出带完成标记
 // 才算收尾成功，触发清场回调（或未装配回调时落账）；否则任务放回 waiting_user 并
 // 记 finish_turn_failed —— 这条失败事件是 ResumeBlockedWorktreeFinish 的续跑判据。
-func (s *Service) maybeCompleteFinishTurn(ctx context.Context, store *TaskStore, run *WorkflowRun, status string) {
+func (s *Service) maybeCompleteFinishTurn(ctx context.Context, store *TaskStore, run *Runflow, status string) {
 	st := s.takeFinishTurn(run.ID)
 	if st == nil {
 		return
@@ -153,7 +153,7 @@ func (s *Service) maybeCompleteFinishTurn(ctx context.Context, store *TaskStore,
 }
 
 // finishRunResult 读收尾 Runflow 的节点产出：完成标记定成败，正文给失败原因。
-func finishRunResult(ctx context.Context, store *TaskStore, run *WorkflowRun) (bool, string) {
+func finishRunResult(ctx context.Context, store *TaskStore, run *Runflow) (bool, string) {
 	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		return false, ""

@@ -33,7 +33,7 @@ func TestQuotaHoldUntilParsesResetAndClamps(t *testing.T) {
 	}
 }
 
-func newHoldFixture(t *testing.T) (*Service, *TaskStore, *WorkflowRun) {
+func newHoldFixture(t *testing.T) (*Service, *TaskStore, *Runflow) {
 	t.Helper()
 	root := fs.NewRootInfo("root", "root", t.TempDir())
 	svc := NewService(testRoots{root: root})
@@ -45,11 +45,11 @@ func newHoldFixture(t *testing.T) (*Service, *TaskStore, *WorkflowRun) {
 		TaskEvent{ID: "ev-hold", TaskID: "task-hold", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-hold", TaskID: "task-hold", Version: "wf:v1", Revision: 1,
 		Graph: wfDef(wfNode("agent-1", NodeKindAgent)),
 	}
-	must(t, store.CreateWorkflowRunAndSetEngine(ctx, run), "CreateWorkflowRunAndSetEngine")
+	must(t, store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
 	return svc, store, run
 }
 

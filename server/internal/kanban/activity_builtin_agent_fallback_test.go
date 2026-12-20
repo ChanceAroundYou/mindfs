@@ -108,9 +108,9 @@ func bindEngine(t *testing.T, tasks *TaskStore, taskID, runID string) {
 
 func countRuns(t *testing.T, tasks *TaskStore, taskID string) int {
 	t.Helper()
-	runs, err := tasks.ListWorkflowRunsForTask(context.Background(), taskID)
+	runs, err := tasks.ListRunflowsForTask(context.Background(), taskID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	return len(runs)
 }
@@ -162,22 +162,22 @@ func TestRestoreNoRunCancelledNodeStates_NoopWhenNothingCancelled(t *testing.T) 
 }
 
 // seedRunWithStates 落一条带 graph 与指定 NodeStates 的 Run，用于还原类测试。
-func seedRunWithStates(t *testing.T, tasks *TaskStore, states map[string]string) *WorkflowRun {
+func seedRunWithStates(t *testing.T, tasks *TaskStore, states map[string]string) *Runflow {
 	t.Helper()
 	ctx := context.Background()
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "notify", Kind: NodeKindNotify},
 		{ID: "agent", Kind: NodeKindAgent, Params: map[string]any{"agent": "claude"}},
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-restore-" + time.Now().UTC().Format("150405.000000"), TaskID: "task-restore",
 		WorkflowID: WorkflowBuiltInID, Revision: 1, Graph: graph,
 		NodeStates: states, NodeOutputs: map[string]map[string]any{},
 		SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{},
 		LoopExitExpr: map[string]string{},
 	}
-	if err := tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }

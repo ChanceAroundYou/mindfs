@@ -59,16 +59,16 @@ func TestFailedRoundKeepsTaskInReviewAndAllowsNextMessage(t *testing.T) {
 		t.Fatalf("new turn run = %q, want a fresh run (old %q)", agentAct.RunID, oldRun.ID)
 	}
 
-	frozen, err := f.tasks.WorkflowRunByID(ctx, oldRun.ID)
+	frozen, err := f.tasks.RunflowByID(ctx, oldRun.ID)
 	if err != nil {
 		t.Fatalf("reload old run: %v", err)
 	}
 	if got := ProjectStatusFromRun(frozen); got != StatusFail {
 		t.Fatalf("old run projects as %q, want fail (a failed turn is not superseded)", got)
 	}
-	events, err := f.tasks.ListWorkflowRunEvents(ctx, oldRun.ID)
+	events, err := f.tasks.ListRunflowEvents(ctx, oldRun.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	for _, event := range events {
 		if event.Type == WorkflowEventRunSuperseded {
@@ -206,16 +206,16 @@ func TestReopenedCancelledTaskAcceptsNewMessage(t *testing.T) {
 	if agentAct.RunID == "" || agentAct.RunID == oldRun.ID {
 		t.Fatalf("new turn run = %q, want a fresh run (old %q)", agentAct.RunID, oldRun.ID)
 	}
-	frozen, err := f.tasks.WorkflowRunByID(ctx, oldRun.ID)
+	frozen, err := f.tasks.RunflowByID(ctx, oldRun.ID)
 	if err != nil {
 		t.Fatalf("reload old run: %v", err)
 	}
 	if got := ProjectStatusFromRun(frozen); got != StatusCancelled {
 		t.Fatalf("old run projects as %q, want cancelled evidence kept", got)
 	}
-	events, err := f.tasks.ListWorkflowRunEvents(ctx, oldRun.ID)
+	events, err := f.tasks.ListRunflowEvents(ctx, oldRun.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	for _, event := range events {
 		if event.Type == WorkflowEventRunSuperseded {
@@ -234,7 +234,7 @@ func TestReopenedCancelledTaskAcceptsNewMessage(t *testing.T) {
 // brief 是 Router 的唯一世界快照：任务行被操作员放回「待审核」之后，上一轮
 // 终态 Run 不能继续把任务报成已结束 —— 否则 apply 闸门会拿旧结论拒掉新留言。
 func TestBriefTaskStatusHonoursReopenedTaskRow(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:         "run-reopened",
 		TaskID:     "task-1",
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "execute", Kind: NodeKindAgent}}},

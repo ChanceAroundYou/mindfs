@@ -53,7 +53,7 @@ type Task struct {
 	Status             string `json:"status"`
 	// Derived from task_execution_engines for task-card routing decisions.
 	ExecutionEngine   string `json:"execution_engine,omitempty"`
-	WorkflowRunID     string `json:"workflow_run_id,omitempty"`
+	RunflowID         string `json:"workflow_run_id,omitempty"`
 	WorkflowRetryable bool   `json:"workflow_retryable,omitempty"`
 	MainSessionKey    string `json:"main_session_key,omitempty"`
 	// ResultSummary 是最近一轮结算后的可读结果（成功摘要是节点汇报，失败/等待
@@ -294,7 +294,7 @@ const (
 	// ContinueRequestNeedsUser：留言绑定的节点失败/取消，留言没送达但也没有
 	// 被吞掉。卡片会提示用户；重试该节点时重新绑到新尝试，成功后再投递。
 	ContinueRequestNeedsUser = "needs_user"
-	// ContinueRequestPendingPhase：留言到达时该任务已绑定 WorkflowRun，但当前
+	// ContinueRequestPendingPhase：留言到达时该任务已绑定 Runflow，但当前
 	// 没有任何活动的 Agent NodeRun。D3 规定这种留言开启新的执行阶段；新阶段的
 	// 触发不在 comment binding 这一包里实现，所以先显式停在 pending_phase，
 	// 绝不自动改投到之后启动的节点。

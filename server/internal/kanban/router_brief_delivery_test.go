@@ -34,7 +34,7 @@ func upsertBriefAttempt(t *testing.T, store *TaskStore, runID, nodeID string, at
 	}
 }
 
-func briefFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun) {
+func briefFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "task-brief-delivery", "run-brief-delivery", briefDeliveryGraph())
 	return store, svc, run

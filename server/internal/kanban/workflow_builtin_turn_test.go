@@ -16,12 +16,12 @@ import (
 
 type recordingWorkflowExecutor struct {
 	mu   sync.Mutex
-	runs []*WorkflowRun
+	runs []*Runflow
 	done chan struct{}
 	err  error
 }
 
-func (e *recordingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, run *WorkflowRun) error {
+func (e *recordingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, run *Runflow) error {
 	e.mu.Lock()
 	e.runs = append(e.runs, run)
 	e.mu.Unlock()
@@ -73,10 +73,10 @@ func newBuiltinTurnFixture(t *testing.T, llm LLMClient) *builtinTurnFixture {
 	return &builtinTurnFixture{store: store, workflows: workflows, svc: svc, task: task, exec: exec, root: root}
 }
 
-func (f *builtinTurnFixture) runflow(t *testing.T) *WorkflowRun {
+func (f *builtinTurnFixture) runflow(t *testing.T) *Runflow {
 	t.Helper()
-	run, err := f.store.WorkflowRunForTask(context.Background(), f.task.ID)
-	must(t, err, "WorkflowRunForTask")
+	run, err := f.store.RunflowForTask(context.Background(), f.task.ID)
+	must(t, err, "RunflowForTask")
 	return run
 }
 
@@ -214,7 +214,7 @@ func TestBuiltInTurnFailsWhenExecutorNotConfigured(t *testing.T) {
 	if !strings.Contains(agentAct.Summary, "executor") {
 		t.Fatalf("agent activity summary = %q, want an executor diagnosis", agentAct.Summary)
 	}
-	if _, err := f.store.WorkflowRunForTask(ctx, f.task.ID); !errors.Is(err, ErrWorkflowRunNotFound) {
+	if _, err := f.store.RunflowForTask(ctx, f.task.ID); !errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("no runflow may be created without an executor, got %v", err)
 	}
 }
@@ -235,8 +235,8 @@ func TestBuiltInRunflowNodeRunsThroughNodeRunner(t *testing.T) {
 	_, _, err = svc.startSelectedExecution(ctx, task.ID, "干活", CommentWorkflowChoiceDisabled, nil,
 		TurnSelection{Agent: "codex", Model: "gpt-6.2-sol", Effort: "high"})
 	must(t, err, "CreateUserActivityWithSelection")
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
-	must(t, err, "WorkflowRunForTask")
+	run, err := store.RunflowForTask(ctx, task.ID)
+	must(t, err, "RunflowForTask")
 	node := run.Graph.Nodes[0]
 
 	runtime := NewService(testRoots{root: root})

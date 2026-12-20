@@ -72,7 +72,7 @@ func (s *Service) TaskCompletionStatus(ctx context.Context, rootID, taskID strin
 	}
 	// 预算上限跟着那一轮 Run 的契约走；Run 读不到时退回默认值，界面才不会显示 0/0。
 	if runID := strings.TrimSpace(row.RunID); runID != "" {
-		if run, err := store.WorkflowRunByID(ctx, runID); err == nil && run != nil {
+		if run, err := store.RunflowByID(ctx, runID); err == nil && run != nil {
 			view.RepairsMax = completionRepairsMaxFor(run)
 			task, taskErr := store.GetTask(ctx, taskID)
 			if taskErr == nil {

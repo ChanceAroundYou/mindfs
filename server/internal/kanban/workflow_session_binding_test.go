@@ -234,12 +234,12 @@ func seedSessionBindingTask(t *testing.T, ctx context.Context, store *TaskStore,
 	return task
 }
 
-func seedSessionBindingRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string) *WorkflowRun {
+func seedSessionBindingRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{ID: "wf-session-binding-run", TaskID: taskID, Revision: 1,
+	run := &Runflow{ID: "wf-session-binding-run", TaskID: taskID, Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "a", Kind: NodeKindAgent, Params: map[string]any{"prompt": "do"}}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }

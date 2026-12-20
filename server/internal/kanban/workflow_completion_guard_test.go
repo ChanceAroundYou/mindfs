@@ -12,7 +12,7 @@ func TestEvaluateCompletionRejectsOpenNecessaryNode(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
 	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
-	must(t, f.store.SaveWorkflowRun(context.Background(), f.run), "SaveWorkflowRun")
+	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
 
 	report := f.evaluate(t)
 	if report.Passed {
@@ -28,7 +28,7 @@ func TestEvaluateCompletionRejectsFailedNecessaryNode(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
 	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
-	must(t, f.store.SaveWorkflowRun(context.Background(), f.run), "SaveWorkflowRun")
+	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
 	f.addAttempt(t, "review", NodeRunFail, map[string]any{"summary": "rejected"}, "")
 
 	report := f.evaluate(t)
@@ -45,7 +45,7 @@ func TestEvaluateCompletionAcceptsAllNecessaryNodesSettled(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
 	f.addAttempt(t, "build", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "done"}, "")
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, wfNode("review", NodeKindAgent))
-	must(t, f.store.SaveWorkflowRun(context.Background(), f.run), "SaveWorkflowRun")
+	must(t, f.store.SaveRunflow(context.Background(), f.run), "SaveRunflow")
 	f.addAttempt(t, "review", NodeRunSuccess, map[string]any{"outcome": "done", "summary": "ok"}, "")
 
 	report := f.evaluate(t)

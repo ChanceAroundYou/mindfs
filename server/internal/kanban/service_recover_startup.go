@@ -40,10 +40,10 @@ func (s *Service) RecoverOnStartupForRoot(ctx context.Context, rootID string, pr
 	if err != nil {
 		return plan, err
 	}
-	// D8/D9：WorkflowRun 的 NodeRun 与 legacy continue_requests 是两套持久行。
+	// D8/D9：Runflow 的 NodeRun 与 legacy continue_requests 是两套持久行。
 	// 两者都按同一份探针证据对账，但各自只改自己的状态；合并结果只为了把
 	// 「哪些行已安全重排 / 哪些需要用户」统一报给调用方。
-	wfPlan, wfErr := s.recoverWorkflowRunsOnStartup(ctx, rootID, store, probe)
+	wfPlan, wfErr := s.recoverRunflowsOnStartup(ctx, rootID, store, probe)
 	if wfErr != nil {
 		return plan, wfErr
 	}

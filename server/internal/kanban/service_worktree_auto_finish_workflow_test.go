@@ -20,24 +20,24 @@ func workflowAutoFinishTwoNodeGraph() WorkflowDefinition {
 	}
 }
 
-// attachWorkflowRun 把 finishFixture 建出的任务绑到一个真实 WorkflowRun 上。
-// 引擎绑定是 workflowRunForTask 的入口，缺它 autoFinishRunStillOpen 会当普通
+// attachRunflow 把 finishFixture 建出的任务绑到一个真实 Runflow 上。
+// 引擎绑定是 runflowForTask 的入口，缺它 autoFinishRunStillOpen 会当普通
 // 对话任务放行，测试就测不到被测判据。
-func attachWorkflowRun(t *testing.T, store *TaskStore, taskID, runID string, graph WorkflowDefinition) *WorkflowRun {
+func attachRunflow(t *testing.T, store *TaskStore, taskID, runID string, graph WorkflowDefinition) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{ID: runID, TaskID: taskID, Revision: 1, Graph: graph, TriggeredBy: WorkflowTriggeredByUser}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: runID, TaskID: taskID, Revision: 1, Graph: graph, TriggeredBy: WorkflowTriggeredByUser}
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }
 
-// loadWorkflowRun 读回权威 Run（测试里推进节点时用它，避免手上是过期快照）。
-func loadWorkflowRun(t *testing.T, store *TaskStore, runID string) *WorkflowRun {
+// loadRunflow 读回权威 Run（测试里推进节点时用它，避免手上是过期快照）。
+func loadRunflow(t *testing.T, store *TaskStore, runID string) *Runflow {
 	t.Helper()
-	run, err := store.WorkflowRunByID(context.Background(), runID)
+	run, err := store.RunflowByID(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	return run
 }
@@ -71,7 +71,7 @@ func finishWorktreeGone(t *testing.T, path string) {
 // 重试点才会按生产路径被触发。
 func settleWorkflowNode(t *testing.T, svc *Service, store *TaskStore, runID string, node WorkflowNode, nodeRun NodeRun) {
 	t.Helper()
-	run := loadWorkflowRun(t, store, runID)
+	run := loadRunflow(t, store, runID)
 	if _, err := svc.finishWorkflowNodeAttempt(context.Background(), store, run, node, nodeRun,
 		NodeRunSuccess, WorkflowEventNodeSucceeded, map[string]any{"summary": "ok"}, ""); err != nil {
 		t.Fatalf("finish %s: %v", node.ID, err)
@@ -90,7 +90,7 @@ func TestAutoFinishWorktreeWaitsForTerminalWorkflowNode(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	graph := workflowAutoFinishTwoNodeGraph()
-	attachWorkflowRun(t, store, taskID, "run-auto-finish-live", graph)
+	attachRunflow(t, store, taskID, "run-auto-finish-live", graph)
 	// 两个节点都已越过状态检查、在跑（in-flight 窗口）：终态提交后引擎仍可能
 	// 为它们补建树。只要求「有 running 行」即可，不必等 DAG 自己推进。
 	build := startWorkflowAgentNode(t, store, "run-auto-finish-live", "build", "sess-build")
@@ -141,7 +141,7 @@ func TestAutoFinishWorktreeWaitsForUnclaimedDownstreamNode(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	graph := workflowAutoFinishTwoNodeGraph()
-	attachWorkflowRun(t, store, taskID, "run-auto-finish-gap", graph)
+	attachRunflow(t, store, taskID, "run-auto-finish-gap", graph)
 	build := startWorkflowAgentNode(t, store, "run-auto-finish-gap", "build", "sess-build")
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
@@ -189,12 +189,12 @@ func TestAutoFinishWorktreeIgnoresLegacyImportRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-legacy-import", TaskID: taskID, Revision: 1,
 		Graph: workflowAutoFinishTwoNodeGraph(), TriggeredBy: WorkflowTriggeredByLegacyImport,
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })
@@ -219,7 +219,7 @@ func TestAutoFinishRetryTriggerNeedsTerminalTask(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	graph := workflowAutoFinishTwoNodeGraph()
-	attachWorkflowRun(t, store, taskID, "run-not-terminal", graph)
+	attachRunflow(t, store, taskID, "run-not-terminal", graph)
 	build := startWorkflowAgentNode(t, store, "run-not-terminal", "build", "sess-build")
 
 	svc.SetSessionRunningProbe(func(string) bool { return false })

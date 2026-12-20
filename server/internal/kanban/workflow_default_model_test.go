@@ -217,9 +217,9 @@ func TestSetWorkflowNodeModelForRouterAcceptsHarnessDefault(t *testing.T) {
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "default", "交给 harness"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter(default): %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := fresh.Graph.node("execute")
 	if !ok {

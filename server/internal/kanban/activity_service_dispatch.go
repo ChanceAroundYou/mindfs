@@ -59,7 +59,7 @@ func (s *ActivityService) dispatchLegacyActivity(
 		// 「不用 workflow」不再是直连回合：从内置单节点 Workflow 开一个 Runflow。
 		return s.beginBuiltInRun(ctx, task, userAct.Body, userAct.ID, placeholder, CommentWorkflowChoiceDisabled, activityTurnSelection(userAct))
 	}
-	return s.beginWorkflowRun(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
+	return s.beginRunflow(ctx, task, userAct.Body, userAct.WorkflowChoice, workflowVersionID, userAct.ID, placeholder, activityTurnSelection(userAct))
 }
 
 // activityTurnSelection 读取用户在一条留言上显式选择的执行档位。

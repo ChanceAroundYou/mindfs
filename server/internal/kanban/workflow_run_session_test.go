@@ -10,7 +10,7 @@ import (
 
 // 2026-11-20 用户决策：一轮 Run 一条会话。Run 上的 session_key 必须能写、
 // 能读回，而且先到先得 —— 并行分支同时起步时只有一条会话能成为 Run 的会话。
-func TestWorkflowRunSessionKeyFirstWriterWins(t *testing.T) {
+func TestRunflowSessionKeyFirstWriterWins(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("run-session-root", "run-session-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -22,27 +22,27 @@ func TestWorkflowRunSessionKeyFirstWriterWins(t *testing.T) {
 		TaskEvent{ID: "run-session-event", TaskID: "run-session-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "run-session-1", TaskID: "run-session-task", Revision: 1,
+	run := &Runflow{ID: "run-session-1", TaskID: "run-session-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
-	if key, err := store.WorkflowRunSessionKey(ctx, run.ID); err != nil || key != "" {
+	if key, err := store.RunflowSessionKey(ctx, run.ID); err != nil || key != "" {
 		t.Fatalf("fresh run session = %q err=%v, want empty", key, err)
 	}
 
-	winner, err := store.SetWorkflowRunSessionKey(ctx, run.ID, "sess-a")
+	winner, err := store.SetRunflowSessionKey(ctx, run.ID, "sess-a")
 	if err != nil || winner != "sess-a" {
 		t.Fatalf("first bind = %q err=%v, want sess-a", winner, err)
 	}
 	// 落败的写入不能覆盖已经生效的会话，返回的必须是库里那一条。
-	loser, err := store.SetWorkflowRunSessionKey(ctx, run.ID, "sess-b")
+	loser, err := store.SetRunflowSessionKey(ctx, run.ID, "sess-b")
 	if err != nil || loser != "sess-a" {
 		t.Fatalf("second bind = %q err=%v, want sess-a (first writer wins)", loser, err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got.SessionKey != "sess-a" {
 		t.Fatalf("run session_key = %q, want sess-a", got.SessionKey)
@@ -71,9 +71,9 @@ func TestLatestTaskSessionKeyOrder(t *testing.T) {
 		t.Fatalf("main fallback = %q err=%v, want sess-main", key, err)
 	}
 
-	run := &WorkflowRun{ID: "latest-run", TaskID: "latest-task", Revision: 1, SessionKey: "sess-run",
+	run := &Runflow{ID: "latest-run", TaskID: "latest-task", Revision: 1, SessionKey: "sess-run",
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
 	if key, err := store.LatestTaskSessionKey(ctx, "latest-task"); err != nil || key != "sess-run" {
@@ -113,9 +113,9 @@ func TestTaskRelatedSessionKeysIncludesRunSession(t *testing.T) {
 		TaskEvent{ID: "archive-run-event", TaskID: "archive-run-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "archive-run", TaskID: "archive-run-task", Revision: 1, SessionKey: "sess-run",
+	run := &Runflow{ID: "archive-run", TaskID: "archive-run-task", Revision: 1, SessionKey: "sess-run",
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
 	keys, err := store.TaskRelatedSessionKeys(ctx, "archive-run-task")
@@ -166,8 +166,8 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 		{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "审查", "session_reuse_policy": SessionReuseRun}},
 		{ID: "probe", Kind: NodeKindAgent, Params: map[string]any{"prompt": "探针", "session_reuse_policy": SessionReuseAlwaysNew}},
 	}}
-	run := &WorkflowRun{ID: "share-run", TaskID: "share-task", Revision: 1, Graph: graph}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &Runflow{ID: "share-run", TaskID: "share-task", Revision: 1, Graph: graph}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
 	runner := &recordingSessionRunner{}
@@ -191,7 +191,7 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	if len(runner.seen) != 2 || runner.seen[1].RunSessionKey != "sess-build" {
 		t.Fatalf("runner did not receive the bound run session: %#v", runner.seen)
 	}
-	if key, err := store.WorkflowRunSessionKey(ctx, run.ID); err != nil || key != "sess-build" {
+	if key, err := store.RunflowSessionKey(ctx, run.ID); err != nil || key != "sess-build" {
 		t.Fatalf("run session = %q err=%v, want sess-build", key, err)
 	}
 
@@ -203,7 +203,7 @@ func TestPrepareWorkflowNodeSharesOneRunSession(t *testing.T) {
 	if third.NodeRun.SessionKey != "sess-probe" {
 		t.Fatalf("probe session = %q, want sess-probe", third.NodeRun.SessionKey)
 	}
-	if key, _ := store.WorkflowRunSessionKey(ctx, run.ID); key != "sess-build" {
+	if key, _ := store.RunflowSessionKey(ctx, run.ID); key != "sess-build" {
 		t.Fatalf("always_new overwrote run session: %q", key)
 	}
 }

@@ -79,8 +79,8 @@ func TestApplySaveWorkflowRejectsNonSuccessRunStatuses(t *testing.T) {
 					run.NodeStates[node.ID] = NodeRunSkipped
 				}
 			}
-			if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
-				t.Fatalf("SaveWorkflowRun: %v", err)
+			if err := store.SaveRunflow(context.Background(), run); err != nil {
+				t.Fatalf("SaveRunflow: %v", err)
 			}
 			workflows := NewWorkflowStoreAt(t.TempDir())
 			svc.Workflows = workflows

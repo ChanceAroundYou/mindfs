@@ -114,7 +114,7 @@ func TestEngineConditionSelectsRouteAndJoinSkipsUnselected(t *testing.T) {
 		{From: "hit", To: "join"},
 		{From: "miss", To: "join"},
 	}
-	run := &WorkflowRun{ID: "r1", TaskID: "t1", Revision: 1, Graph: d}
+	run := &Runflow{ID: "r1", TaskID: "t1", Revision: 1, Graph: d}
 	// simulate: start done, cond evaluated with score 90 -> hit selected
 	run.NodeStates = map[string]string{"start": NodeRunSuccess, "c": NodeRunSuccess}
 	run.NodeOutputs = map[string]map[string]any{"c": {"result": map[string]any{"score": float64(90)}}}
@@ -139,7 +139,7 @@ func TestEngineConditionSelectsRouteAndJoinSkipsUnselected(t *testing.T) {
 }
 
 func TestEngineLoopExceedsMaxNeedsUser(t *testing.T) {
-	run := &WorkflowRun{ID: "r2", TaskID: "t1", Revision: 1,
+	run := &Runflow{ID: "r2", TaskID: "t1", Revision: 1,
 		Graph:        wfDef(WorkflowNode{ID: "l", Name: "l", Kind: NodeKindLoop, Params: map[string]any{"max_iterations": 2}}),
 		NodeStates:   map[string]string{},
 		LoopState:    map[string]*LoopState{"l": {Iteration: 2, MaxIterations: 2}},
@@ -205,12 +205,12 @@ func TestRunRevisionCASAndFrozenNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	graph := wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindNotify))
-	run := &WorkflowRun{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &Runflow{ID: "run-1", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	run.NodeStates["a"] = NodeRunQueued
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
+	if err := store.SaveRunflow(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	edited := run.Graph
@@ -220,19 +220,19 @@ func TestRunRevisionCASAndFrozenNodes(t *testing.T) {
 			edited.Nodes[i].Name = "changed"
 		}
 	}
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, run.Revision, edited); err == nil {
+	if err := store.EditRunflowGraph(ctx, run.ID, run.Revision, edited); err == nil {
 		t.Fatal("expected frozen node rejection")
 	}
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, 999, run.Graph); err != ErrRunConflict {
+	if err := store.EditRunflowGraph(ctx, run.ID, 999, run.Graph); err != ErrRunConflict {
 		t.Fatalf("expected revision conflict, got %v", err)
 	}
 }
 
 func TestRunSnapshotInlineNoControlLookup(t *testing.T) {
 	// Snapshot is embedded in run.Graph; deserializing run alone must suffice.
-	run := &WorkflowRun{ID: "r", TaskID: "t", Revision: 1, Graph: wfDef(wfNode("a", NodeKindAgent))}
+	run := &Runflow{ID: "r", TaskID: "t", Revision: 1, Graph: wfDef(wfNode("a", NodeKindAgent))}
 	b, _ := json.Marshal(run)
-	var back WorkflowRun
+	var back Runflow
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestRunSnapshotInlineNoControlLookup(t *testing.T) {
 }
 
 func TestActiveNodeOutranksFailure(t *testing.T) {
-	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunFail, "b": NodeRunRunning}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunFail, "b": NodeRunRunning}}
 	if got := ProjectStatusFromRun(run); got != StatusRunning {
 		t.Fatalf("active and failed: %s", got)
 	}
@@ -253,7 +253,7 @@ func TestActiveNodeOutranksFailure(t *testing.T) {
 }
 
 func TestProjectStatusFromRun(t *testing.T) {
-	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": NodeRunWaitingUser}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindHumanGate)), NodeStates: map[string]string{"a": NodeRunWaitingUser}}
 	if ProjectStatusFromRun(run) != StatusWaitingUser {
 		t.Fatalf("human gate should project waiting_user got %s", ProjectStatusFromRun(run))
 	}
@@ -269,7 +269,7 @@ func TestProjectStatusFromRun(t *testing.T) {
 
 // 失败保留在图中，任务回待处理；成功尚待审核，不自动封板。
 func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
-	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
 	if got := taskStatusFromRun(run); got != StatusWaitingUser {
 		t.Fatalf("finished run = %q, want waiting_user (review before closing)", got)
 	}
@@ -291,7 +291,7 @@ func TestTaskStatusFromRunLeavesFinishedWorkInReview(t *testing.T) {
 }
 
 func TestSuggestTemplateFromSuccess(t *testing.T) {
-	run := &WorkflowRun{ID: "r9", TaskID: "t9", Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
+	run := &Runflow{ID: "r9", TaskID: "t9", Graph: wfDef(wfNode("a", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunSuccess}}
 	sug := SuggestTemplateFromRun(run, "user")
 	if sug.Published {
 		t.Fatal("suggestion must not auto-publish")
@@ -318,7 +318,7 @@ func wfContains(s []string, v string) bool {
 }
 
 func TestNodeCancellationDoesNotStopSiblings(t *testing.T) {
-	run := &WorkflowRun{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunCancelled}}
+	run := &Runflow{Graph: wfDef(wfNode("a", NodeKindAgent), wfNode("b", NodeKindAgent)), NodeStates: map[string]string{"a": NodeRunCancelled}}
 	for state, want := range map[string]string{NodeRunRunning: StatusRunning, NodeRunFail: StatusFail, NodeRunSuccess: StatusPending} {
 		run.NodeStates["b"] = state
 		if got := ProjectStatusFromRun(run); got != want {

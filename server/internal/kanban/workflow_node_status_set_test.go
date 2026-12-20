@@ -15,7 +15,7 @@ import (
 // 现场：pc-wsl #23 的 repair 节点被启动对账标成 unknown，会话里活其实干完了，
 // Router 只能反复说「工具不可用」，既不能定论也不能让下游继续。
 
-func nodeStatusHarness(t *testing.T, runID string) (*Service, fs.RootInfo, *TaskStore, Task, *WorkflowRun) {
+func nodeStatusHarness(t *testing.T, runID string) (*Service, fs.RootInfo, *TaskStore, Task, *Runflow) {
 	t.Helper()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("node-1"), runID)
 	return svc, root, store, task, run

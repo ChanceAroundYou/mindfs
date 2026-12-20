@@ -42,7 +42,7 @@ func (r *scriptedWorkflowNodeRunner) RunWorkflowNode(_ context.Context, exec Wor
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone}, nil
 }
 
-func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, *Service, *WorkflowRun, WorkflowNode) {
+func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, *Service, *Runflow, WorkflowNode) {
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("wf-attempt-root", "wf-attempt-root", t.TempDir())
@@ -56,13 +56,13 @@ func newWorkflowAttemptFixture(t *testing.T, taskID, runID string) (*TaskStore, 
 		t.Fatalf("CreateTask: %v", err)
 	}
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页"}}
-	run := &WorkflowRun{ID: runID, TaskID: taskID, Revision: 1,
+	run := &Runflow{ID: runID, TaskID: taskID, Revision: 1,
 		Graph: WorkflowDefinition{
 			Defaults: &WorkflowDefaults{Model: "sonnet"},
 			Nodes:    []WorkflowNode{node},
 		}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	svc := NewService(testRoots{root: root})
 	// Agent 节点默认写工作区（D10）。没有 app 级共享 gate 时按设计 fail closed，
@@ -118,9 +118,9 @@ func TestWorkflowNodeAttemptFailingRunnerProjectsFail(t *testing.T) {
 	if len(acts) != 0 {
 		t.Fatalf("activities = %#v, want none (node terminal must not write conversation rows)", acts)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	var types []string
 	for _, ev := range events {
@@ -159,7 +159,7 @@ func TestWorkflowNodeAttemptBlockedAndSilentRemainPending(t *testing.T) {
 			if got.Output["outcome"] != string(tc.outcome) || got.Output["reason"] != tc.reason {
 				t.Fatalf("node output = %#v, want outcome/reason", got.Output)
 			}
-			fresh, err := store.WorkflowRunByID(ctx, run.ID)
+			fresh, err := store.RunflowByID(ctx, run.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,9 +184,9 @@ func TestWorkflowNodeAttemptBlockedAndSilentRemainPending(t *testing.T) {
 			if len(acts) != 0 {
 				t.Fatalf("activities = %#v, want none (node terminal must not write conversation rows)", acts)
 			}
-			events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+			events, err := store.ListRunflowEvents(ctx, run.ID)
 			if err != nil {
-				t.Fatalf("ListWorkflowRunEvents: %v", err)
+				t.Fatalf("ListRunflowEvents: %v", err)
 			}
 			last := events[len(events)-1]
 			if last.Type != tc.event {
@@ -246,7 +246,7 @@ func TestRouterExplicitResumeOfExternalWait(t *testing.T) {
 	f.stopLoop(t)
 	run := f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunPending, "gate-1": NodeRunSuccess, "agent-2": NodeRunSuccess})
 	run.NodeOutputs = map[string]map[string]any{"agent-1": {"outcome": "blocked", "reason": "训练仍在执行"}}
-	must(t, f.store.SaveWorkflowRun(ctx, run), "persist wait")
+	must(t, f.store.SaveRunflow(ctx, run), "persist wait")
 	f.markOwned(t, "task-1", "run-1", "decision-1")
 	f.setTaskStatus(t, "task-1", StatusPending)
 	f.addNodeRun(t, NodeRun{ID: "nr-1", RunID: run.ID, NodeID: "agent-1", Status: NodeRunPending, Attempt: 1, SessionKey: "wf-attempt-session", Output: run.NodeOutputs["agent-1"]})

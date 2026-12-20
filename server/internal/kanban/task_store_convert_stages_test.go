@@ -106,12 +106,12 @@ func TestConvertStagesToConversationBuildsActivitiesAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TaskEngine: %v", err)
 	}
-	if engine.Engine != EngineWorkflow || engine.WorkflowRunID == "" {
+	if engine.Engine != EngineWorkflow || engine.RunflowID == "" {
 		t.Fatalf("engine = %+v", engine)
 	}
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.TriggeredBy != WorkflowTriggeredByLegacyImport || run.ActivityID != activities[0].ID {
 		t.Fatalf("run provenance = %q/%q", run.TriggeredBy, run.ActivityID)
@@ -214,7 +214,7 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	if _, err := ConvertStagesToConversation(ctx, store.db, StageConversionOptions{SkipLogFile: true}); err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	legacyRun, err := store.WorkflowRunForTask(ctx, "task-history-running")
+	legacyRun, err := store.RunflowForTask(ctx, "task-history-running")
 	if err != nil {
 		t.Fatalf("legacy run: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	}
 
 	// 1) 启动对账跳过 legacy_import：运行中的节点不得被改成 unknown/queued。
-	if _, err := (&Service{}).recoverWorkflowRunsOnStartup(ctx, root.ID, store, nil); err != nil {
+	if _, err := (&Service{}).recoverRunflowsOnStartup(ctx, root.ID, store, nil); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
 	node, err := store.WorkflowNodeRunByKey(ctx, legacyRun.ID, "stage-1", "", 0, 1)
@@ -235,10 +235,10 @@ func TestLegacyImportRunDoesNotBlockNewRunOrRecovery(t *testing.T) {
 	}
 
 	// 2) 用户新留言可以建新 Run，不被非终态的 legacy_import Run 挡住。
-	replacement := &WorkflowRun{ID: "run-new-after-legacy", TaskID: "task-history-running", Revision: 1,
+	replacement := &Runflow{ID: "run-new-after-legacy", TaskID: "task-history-running", Revision: 1,
 		Graph:       WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}},
 		TriggeredBy: WorkflowTriggeredByUser}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, replacement); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, replacement); err != nil {
 		t.Fatalf("new run after legacy import: %v", err)
 	}
 }

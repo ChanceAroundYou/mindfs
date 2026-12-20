@@ -125,7 +125,7 @@ func (c *stubCompressor) callCount() int {
 }
 
 // seedSettledRun 准备一条「引擎原文已经写进回复」的成功 Run，供压缩用例复用。
-func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*WorkflowRun, *TaskActivity) {
+func seedSettledRun(t *testing.T, f *activityServiceFixture, raw string) (*Runflow, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
 	run, act := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusSuccess)
@@ -323,9 +323,9 @@ func TestBuildReplySummaryCompressPromptCarriesEvidence(t *testing.T) {
 	if err := f.tasks.UpdateTask(ctx, task); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
-	loaded, err := f.tasks.WorkflowRunByID(ctx, run.ID)
+	loaded, err := f.tasks.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	// 回复活动的 ReplyToID 在 legacy 路径上是空的；用户留言必须靠 ordinal 回溯
 	// 拿到，而不是读回复自己的 body（结算后那是空的）。

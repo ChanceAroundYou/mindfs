@@ -55,15 +55,15 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 	if strings.TrimSpace(task.ArchivedAt) != "" || isTerminalStatus(task.Status) {
 		return nil
 	}
-	run, err := store.WorkflowRunForTask(ctx, taskID)
+	run, err := store.RunflowForTask(ctx, taskID)
 	if explicitRunID != "" {
-		run, err = store.WorkflowRunByID(ctx, explicitRunID)
+		run, err = store.RunflowByID(ctx, explicitRunID)
 		if err == nil && run != nil && run.TaskID != taskID {
 			return errors.New("replay run does not own session task")
 		}
 	}
 	if err != nil {
-		if errors.Is(err, ErrWorkflowRunNotFound) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
+		if errors.Is(err, ErrRunflowNotFound) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, context.Canceled) {
 			return nil
 		}
 		return err
@@ -109,7 +109,7 @@ func (s *Service) recordRouterActivityStepForRun(ctx context.Context, rootID, se
 // 在执行中的 Run 共享会话。task.MainSessionKey 会在缺省时回填最近的
 // Activity/Run/NodeRun 会话，不能用来判断会话是否仍打开。已关闭的旧节点会话
 // 与旧 Run 会话继续上报时不再产生 step_observed。
-func routerActivitySessionAcceptsSteps(task Task, run *WorkflowRun, sessionKey string) bool {
+func routerActivitySessionAcceptsSteps(task Task, run *Runflow, sessionKey string) bool {
 	if task.Status != StatusRunning || run == nil {
 		return false
 	}
@@ -117,7 +117,7 @@ func routerActivitySessionAcceptsSteps(task Task, run *WorkflowRun, sessionKey s
 		ProjectStatusFromRun(run) == StatusRunning
 }
 
-func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
+func (s *Service) insertRouterEventForRunWithStep(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, stepID string, stepKind RouterStepKind, stepSeq int, node ...*NodeRun) (RouterEvent, bool, error) {
 	payload := s.routerEventPayload(ctx, run)
 	for key, value := range extra {
 		payload[key] = value
@@ -180,7 +180,7 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 	if !knownRouterEventKind(kind) {
 		return fmt.Errorf("unknown router event kind %q", kind)
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func (s *Service) emitRouterEvent(ctx context.Context, store *TaskStore, runID s
 // emitRunTerminalRouterEvent 把 Run 的终态翻译成 settled/failed；cancelled 不产
 // 事件（取消是操作员决定）。判据与扫描共用 routerEventTerminalKind，避免「终态
 // 来自任务行」的两条路径给出不同结论。
-func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskStore, run *WorkflowRun) {
+func (s *Service) emitRunTerminalRouterEvent(ctx context.Context, store *TaskStore, run *Runflow) {
 	if s == nil || store == nil || run == nil {
 		return
 	}

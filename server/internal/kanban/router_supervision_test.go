@@ -64,8 +64,8 @@ func TestSupervisionObservationReportsOpenAndFailedNodes(t *testing.T) {
 	})
 
 	task := f.task(t, "task-1")
-	run, err := f.store.WorkflowRunByID(context.Background(), "run-1")
-	must(t, err, "WorkflowRunByID")
+	run, err := f.store.RunflowByID(context.Background(), "run-1")
+	must(t, err, "RunflowByID")
 	obs := f.svc.supervisionObservation(context.Background(), f.store, task, run, now)
 	if obs == nil {
 		t.Fatal("observation is nil with supervision=on")

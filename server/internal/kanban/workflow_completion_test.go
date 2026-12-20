@@ -17,7 +17,7 @@ type completionFixture struct {
 	acts  *ActivityStore
 	root  fs.RootInfo
 	task  Task
-	run   *WorkflowRun
+	run   *Runflow
 }
 
 // newCompletionFixture 建一个带单一 agent 节点 build 的 Run。contract 为 nil
@@ -43,10 +43,10 @@ func newCompletionFixtureAt(t *testing.T, rootPath string, contract *CompletionC
 	}
 	graph := wfDef(wfNode("build", NodeKindAgent))
 	graph.Completion = contract
-	run := &WorkflowRun{ID: "run-c", TaskID: task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
-	must(t, store.CreateWorkflowRunAndSetEngine(ctx, run), "CreateWorkflowRunAndSetEngine")
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
-	must(t, err, "WorkflowRunByID")
+	run := &Runflow{ID: "run-c", TaskID: task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
+	must(t, store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
+	reloaded, err := store.RunflowByID(ctx, run.ID)
+	must(t, err, "RunflowByID")
 	return &completionFixture{svc: svc, store: store, acts: NewActivityStore(store.db), root: root, task: task, run: reloaded}
 }
 
@@ -416,8 +416,8 @@ func TestEvaluateDirectCompletion(t *testing.T) {
 		f.addActivity(t, TaskActivity{ID: "msg-1", Type: ActivityTypeUserMessage, Body: "做一下"})
 		f.addActivity(t, TaskActivity{ID: "reply-1", Type: ActivityTypeAgentReply, Status: ActivityStatusCompleted, Body: "已完成", ReplyToID: "msg-1"})
 		graph := wfDef(wfNode("build", NodeKindAgent))
-		run := &WorkflowRun{ID: "run-open", TaskID: f.task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
-		must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, run), "CreateWorkflowRunAndSetEngine")
+		run := &Runflow{ID: "run-open", TaskID: f.task.ID, Version: "wf1:v1", Revision: 1, Graph: graph}
+		must(t, f.store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
 		must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "nr-open", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunRunning}), "UpsertWorkflowNodeRun")
 
 		report, err := evaluateDirectCompletion(ctx, f.store, f.task)
@@ -439,22 +439,22 @@ func TestCompletionContractImmutable(t *testing.T) {
 
 	changed := cloneGraph(f.run.Graph)
 	changed.Completion = nodeDoneContract("files", "summary")
-	err := f.store.EditWorkflowRunGraph(ctx, f.run.ID, f.run.Revision, changed)
+	err := f.store.EditRunflowGraph(ctx, f.run.ID, f.run.Revision, changed)
 	if err == nil || !strings.Contains(err.Error(), "不能在中途修改") {
-		t.Fatalf("EditWorkflowRunGraph changing completion = %v, want 不能在中途修改", err)
+		t.Fatalf("EditRunflowGraph changing completion = %v, want 不能在中途修改", err)
 	}
 
 	grown := cloneGraph(f.run.Graph)
 	grown.Nodes = append(grown.Nodes, wfNode("verify", NodeKindAgent))
-	if err := f.store.EditWorkflowRunGraph(ctx, f.run.ID, f.run.Revision, grown); err != nil {
-		t.Fatalf("EditWorkflowRunGraph without touching completion: %v", err)
+	if err := f.store.EditRunflowGraph(ctx, f.run.ID, f.run.Revision, grown); err != nil {
+		t.Fatalf("EditRunflowGraph without touching completion: %v", err)
 	}
 
-	reloaded, err := f.store.WorkflowRunByID(ctx, f.run.ID)
-	must(t, err, "WorkflowRunByID")
+	reloaded, err := f.store.RunflowByID(ctx, f.run.ID)
+	must(t, err, "RunflowByID")
 	reloaded.Graph.Completion = nodeDoneContract()
-	err = f.store.SaveWorkflowRun(ctx, reloaded)
+	err = f.store.SaveRunflow(ctx, reloaded)
 	if err == nil || !strings.Contains(err.Error(), "不能在中途修改") {
-		t.Fatalf("SaveWorkflowRun changing completion = %v, want 不能在中途修改", err)
+		t.Fatalf("SaveRunflow changing completion = %v, want 不能在中途修改", err)
 	}
 }

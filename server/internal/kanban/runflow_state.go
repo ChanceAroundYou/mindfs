@@ -70,7 +70,7 @@ func resumeNodeState(state string, reopen, restore, selected bool) (string, erro
 
 // RunflowStatus projects only the currently selected graph revision. An old
 // graph node with the same name in another run cannot contribute evidence.
-func (r *WorkflowRun) RunflowStatus(rows []NodeRun, stopped bool) string {
+func (r *Runflow) RunflowStatus(rows []NodeRun, stopped bool) string {
 	latest := workflowLatestTopLevelNodeRuns(rows)
 	states := make([]string, 0, len(r.Graph.Nodes))
 	for _, node := range r.Graph.Nodes {
@@ -86,7 +86,7 @@ func (r *WorkflowRun) RunflowStatus(rows []NodeRun, stopped bool) string {
 
 // Re-evaluate route reachability independently of materialized skips. A skipped
 // predecessor satisfies a join but cannot make an unselected branch reachable.
-func checkNodeResumePath(run *WorkflowRun, id string) error {
+func checkNodeResumePath(run *Runflow, id string) error {
 	if run == nil {
 		return fmt.Errorf("missing run")
 	}
@@ -145,7 +145,7 @@ func pendingNodeNeedsResume(output map[string]any) bool {
 	return outcome == string(WorkflowNodeBlocked) || outcome == string(WorkflowNodeSilent)
 }
 
-func hasSuspendedNode(run *WorkflowRun) bool {
+func hasSuspendedNode(run *Runflow) bool {
 	for id, state := range run.NodeStates {
 		if state == NodeRunCancelled || state == NodeRunFail || state == NodeRunPending && pendingNodeNeedsResume(run.NodeOutputs[id]) {
 			return true

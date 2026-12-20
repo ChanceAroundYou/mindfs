@@ -343,7 +343,7 @@ func TestWorkflowNodeAdapterNormalizerSeesDownstreamConditionPaths(t *testing.T)
 	app.SetWorkflowOutputLLM(llm)
 	exec := workflowAdapterExec(rootID, kanban.Task{ID: "task-wf-cond"}, kanban.WorkflowNode{ID: "build", Kind: kanban.NodeKindAgent},
 		kanban.NodeRun{ID: "nr-cond", RunID: "run-cond", NodeID: "build", Attempt: 1, SessionKey: "sess-cond"})
-	exec.Run = &kanban.WorkflowRun{ID: "run-cond", Graph: kanban.WorkflowDefinition{
+	exec.Run = &kanban.Runflow{ID: "run-cond", Graph: kanban.WorkflowDefinition{
 		Nodes: []kanban.WorkflowNode{
 			{ID: "build", Kind: kanban.NodeKindAgent},
 			{ID: "decide", Kind: kanban.NodeKindCondition, Params: map[string]any{

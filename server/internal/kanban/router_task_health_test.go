@@ -228,7 +228,7 @@ func TestHeartbeatEventMapsToTrigger(t *testing.T) {
 
 // 显式发起的 Workflow Run 把共享会话写在 workflow_runs.session_key，任务主会话
 // 仍是空的。巡检必须把这条会话算进「任务还在跑」，否则会每 5 分钟判一次孤儿。
-func TestTaskHealthSweepTreatsWorkflowRunSessionAsLive(t *testing.T) {
+func TestTaskHealthSweepTreatsRunflowSessionAsLive(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	f := newTaskHealthFixture(t, "task-run-live", StatusRunning, "")
@@ -237,8 +237,8 @@ INSERT INTO workflow_runs (id, task_id, graph_json, created_at, updated_at)
 VALUES ('run-live', ?, '{}', '2026-11-22T11:00:00Z', '2026-11-22T11:00:00Z')`, f.taskID); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, "run-live", "sess-run"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, "run-live", "sess-run"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	f.svc.SetSessionRunningProbe(func(key string) bool { return key == "sess-run" })
 

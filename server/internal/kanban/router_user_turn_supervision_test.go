@@ -212,7 +212,7 @@ func TestResumeNodeChecksCurrentPath(t *testing.T) {
 	}{
 		{NodeRunPending, "yes", true}, {NodeRunSkipped, "yes", true}, {NodeRunSkipped, "no", false}, {NodeRunPending, "no", false}, {NodeRunPending, "", false},
 	} {
-		run := &WorkflowRun{ID: "r", Graph: wfDef(wfNode("cond", NodeKindCondition), wfNode("middle", NodeKindAgent), wfNode("work", NodeKindAgent)), NodeStates: map[string]string{"cond": NodeRunSuccess, "middle": NodeRunSkipped, "work": tc.status}, SelectedRoutes: map[string]string{"cond": tc.route}}
+		run := &Runflow{ID: "r", Graph: wfDef(wfNode("cond", NodeKindCondition), wfNode("middle", NodeKindAgent), wfNode("work", NodeKindAgent)), NodeStates: map[string]string{"cond": NodeRunSuccess, "middle": NodeRunSkipped, "work": tc.status}, SelectedRoutes: map[string]string{"cond": tc.route}}
 		run.Graph.Edges = []WorkflowEdge{{From: "cond", To: "middle", Route: "yes"}, {From: "middle", To: "work"}}
 		if tc.route == "" {
 			run.NodeStates["cond"] = NodeRunPending

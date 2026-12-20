@@ -39,7 +39,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	}
 	taskID = strings.TrimSpace(taskID)
 	nodeID = strings.TrimSpace(nodeID)
-	run, err := store.WorkflowRunForTask(ctx, taskID)
+	run, err := store.RunflowForTask(ctx, taskID)
 	if err != nil {
 		return NodeRun{}, err
 	}
@@ -112,7 +112,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 			log.Printf("[kanban/human-gate] note queue failed task=%s err=%v", run.TaskID, err)
 		}
 	}
-	if err := s.WakeWorkflowRun(ctx, rootID, run.TaskID, "human_gate_approved"); err != nil {
+	if err := s.WakeRunflow(ctx, rootID, run.TaskID, "human_gate_approved"); err != nil {
 		return updated, err
 	}
 	// approve 的调用方拿到的 NodeRun 必须已经反映下游推进结果（HTTP/WS 响应
@@ -122,7 +122,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 	// 回合，请求不能替它等完。超时只表示响应里暂时看不到下游结果，不是失败。
 	waitCtx, cancel := context.WithTimeout(ctx, workflowGateSyncWait)
 	defer cancel()
-	if err := s.WaitWorkflowRunIdle(waitCtx, rootID, run.TaskID); err != nil {
+	if err := s.WaitRunflowIdle(waitCtx, rootID, run.TaskID); err != nil {
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			return updated, err
 		}
@@ -132,7 +132,7 @@ func (s *Service) ResolveWorkflowHumanGateAs(ctx context.Context, rootID, taskID
 
 // decideExistingHumanGate keeps duplicate-call semantics in one place: a repeat
 // of the already-recorded decision is a no-op, anything else is an error.
-func (s *Service) decideExistingHumanGate(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, decision, commentID string) (NodeRun, error) {
+func (s *Service) decideExistingHumanGate(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun, decision, commentID string) (NodeRun, error) {
 	desired := NodeRunSuccess
 	if strings.TrimSpace(decision) == "reject" {
 		desired = NodeRunCancelled

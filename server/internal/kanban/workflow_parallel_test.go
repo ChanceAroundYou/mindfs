@@ -47,12 +47,12 @@ func (r *overlapWorkflowRunner) snapshot() (maxActive, calls int) {
 	return r.maxActive, r.calls
 }
 
-func parallelBranchFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge) (*TaskStore, *Service, *WorkflowRun) {
+func parallelBranchFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
 	run.Graph = WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: nodes, Edges: edges}
-	if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(context.Background(), run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	return store, svc, run
 }
@@ -84,8 +84,8 @@ func TestParallelBranchesOffKeepsSerialDispatch(t *testing.T) {
 	runner := &overlapWorkflowRunner{hold: 80 * time.Millisecond}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	maxActive, calls := runner.snapshot()
 	if calls != 2 || maxActive != 1 {
@@ -105,8 +105,8 @@ func TestParallelBranchesRunsReadOnlyNodesConcurrently(t *testing.T) {
 	runner := &overlapWorkflowRunner{hold: 80 * time.Millisecond}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	maxActive, calls := runner.snapshot()
 	if calls != 2 || maxActive < 2 {
@@ -143,8 +143,8 @@ func TestParallelBranchesKeepWriterNodesSerial(t *testing.T) {
 	runner := &overlapWorkflowRunner{hold: 80 * time.Millisecond}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	maxActive, calls := runner.snapshot()
 	if calls != 2 || maxActive != 1 {
@@ -173,16 +173,16 @@ func TestParallelBranchesRespectNodeHold(t *testing.T) {
 		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
 	}
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	_, calls := runner.snapshot()
 	if calls != 1 {
 		t.Fatalf("calls=%d, want only the non-held branch to run", calls)
 	}
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if got := reloaded.NodeStates["a"]; got != NodeRunSuccess {
 		t.Fatalf("node a state = %q, want success", got)
@@ -221,7 +221,7 @@ func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains(t *testing.T) {
 		t.Fatalf("seed run reply activity: %v", err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- svc.AdvanceWorkflowRun(ctx, store, run.TaskID) }()
+	go func() { done <- svc.AdvanceRunflow(ctx, store, run.TaskID) }()
 	for i := 0; i < 2; i++ {
 		select {
 		case <-runner.started:
@@ -241,7 +241,7 @@ func TestParallelBranchesDeferTerminalSettlementUntilBatchDrains(t *testing.T) {
 	}
 	close(runner.release)
 	if err := <-done; err != nil && !strings.Contains(err.Error(), "branch failed") {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if a := activityEventually(t, activities, run.ID); a.Status != ActivityStatusFailed {
 		t.Fatalf("reply activity status = %q, want failed after the batch drains", a.Status)
@@ -302,11 +302,11 @@ func (r *gatedWorkflowRunner) RunWorkflowNode(ctx context.Context, exec Workflow
 	return WorkflowNodeResult{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": exec.Node.ID}}, nil
 }
 
-func assertNodeStates(t *testing.T, store *TaskStore, run *WorkflowRun, want map[string]string) {
+func assertNodeStates(t *testing.T, store *TaskStore, run *Runflow, want map[string]string) {
 	t.Helper()
-	reloaded, err := store.WorkflowRunForTask(context.Background(), run.TaskID)
+	reloaded, err := store.RunflowForTask(context.Background(), run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	for id, state := range want {
 		if got := reloaded.NodeStates[id]; got != state {
@@ -341,7 +341,7 @@ func readOnlyBranches(ids ...string) []WorkflowNode {
 
 // assertReadyBatch 直接驱动 parallelReadyNodes，断言挑出的批次（按图序）。
 // 比端到端重叠计时更稳定：批次选取本身不依赖 goroutine 启动时序。
-func assertReadyBatch(t *testing.T, svc *Service, run *WorkflowRun, ready, want []string) {
+func assertReadyBatch(t *testing.T, svc *Service, run *Runflow, ready, want []string) {
 	t.Helper()
 	batch := svc.parallelReadyNodes(run, ready)
 	got := make([]string, len(batch))

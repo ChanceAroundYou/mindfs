@@ -280,7 +280,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 					brief.Supervision = rs.service.healthEventSupervision(ctx, store, task, *trigger.Event, time.Now().UTC())
 				}
 			case strings.TrimSpace(trigger.Event.RunID) != "":
-				if run, runErr := store.WorkflowRunByID(ctx, trigger.Event.RunID); runErr == nil && run != nil {
+				if run, runErr := store.RunflowByID(ctx, trigger.Event.RunID); runErr == nil && run != nil {
 					if task, taskErr := store.GetTask(ctx, trigger.Event.TaskID); taskErr == nil {
 						brief.Supervision = rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC())
 					}
@@ -293,7 +293,7 @@ func (rs *RouterService) turnBrief(ctx context.Context, taskID string, trigger R
 	} else if trigger.Kind == RouterTriggerUserMessage {
 		// 用户留言回合同样要能管节点：挂上最新一轮 Run 的 open/failed 水位；
 		// 没有这一块，router_resume_node 会以「本回合没有监管块」直接拒绝。
-		if run, runErr := store.WorkflowRunForTask(ctx, task.ID); runErr == nil && run != nil {
+		if run, runErr := store.RunflowForTask(ctx, task.ID); runErr == nil && run != nil {
 			if obs := rs.service.supervisionObservation(ctx, store, task, run, time.Now().UTC()); obs != nil {
 				brief.Supervision = obs
 			}
@@ -367,7 +367,7 @@ func buildSituationBrief(
 			}
 		}
 	}
-	if run, err := store.WorkflowRunForTask(ctx, task.ID); err == nil && run != nil {
+	if run, err := store.RunflowForTask(ctx, task.ID); err == nil && run != nil {
 		// NodeRun 行是活动执行的另一半证据：投影只在节点终态写，重启把 running
 		// 标成 unknown 时投影还是空的（#86）。一次取出，闸门与摘要共用。
 		nodeRuns, _ := store.ListWorkflowNodeRuns(ctx, run.ID)
@@ -382,7 +382,7 @@ func buildSituationBrief(
 		// 「先结算 Run」——而界面上根本没有这个入口（#88 现场）。
 		// 暂停是操作员状态，不是「这一轮跑完了」：暂停任务照旧挡新执行。
 		status := briefTaskStatus(run, task)
-		if isActiveTaskStatus(status) && (status == StatusPaused || workflowRunHasOpenNodes(run, nodeRuns)) {
+		if isActiveTaskStatus(status) && (status == StatusPaused || runflowHasOpenNodes(run, nodeRuns)) {
 			brief.ActiveExecution = briefActiveExecution(ctx, store, run, task)
 		}
 		brief.Delivery = briefDelivery(brief)

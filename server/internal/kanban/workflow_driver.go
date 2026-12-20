@@ -22,13 +22,13 @@ const (
 	WorkflowRouteFail = "fail"
 )
 
-// AdvanceWorkflowRun drives one task's workflow until it has no synchronously
+// AdvanceRunflow drives one task's workflow until it has no synchronously
 // runnable node left. Each step reloads the authoritative run, so a concurrent
 // edit/claim is never overwritten by a stale in-memory snapshot.
 //
 // It intentionally stops at HumanGate and Loop nodes: their approval/iteration
 // semantics belong to the later packages and must not be guessed here.
-func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, taskID string) error {
+func (s *Service) AdvanceRunflow(ctx context.Context, store *TaskStore, taskID string) error {
 	if s == nil || store == nil {
 		return errors.New("workflow service and store required")
 	}
@@ -46,9 +46,9 @@ func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, task
 		if task.Status == StatusPaused || isTerminalStatus(task.Status) {
 			return nil
 		}
-		run, err := store.WorkflowRunForTask(ctx, taskID)
+		run, err := store.RunflowForTask(ctx, taskID)
 		if err != nil {
-			if errors.Is(err, ErrWorkflowRunNotFound) {
+			if errors.Is(err, ErrRunflowNotFound) {
 				return nil // legacy task: nothing to drive
 			}
 			return err
@@ -94,7 +94,7 @@ func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, task
 			if err != nil {
 				// 批内节点收尾跳过了任务级投影（见 workflowBatchProjectionKey）；
 				// 失败退出前用落定后的 Run 补一次，否则任务会停在 running。
-				if fresh, loadErr := store.WorkflowRunByID(ctx, run.ID); loadErr == nil {
+				if fresh, loadErr := store.RunflowByID(ctx, run.ID); loadErr == nil {
 					if projectErr := s.projectWorkflowTaskStatus(ctx, store, fresh); projectErr != nil {
 						log.Printf("[kanban/workflow] batch.project task=%s err=%v", run.TaskID, projectErr)
 					}
@@ -123,7 +123,7 @@ func (s *Service) AdvanceWorkflowRun(ctx context.Context, store *TaskStore, task
 // runningWorkflowLoopNode returns the first Loop container that is currently
 // iterating. Graph order keeps the choice deterministic; nested loops are
 // rejected by the validator, so at most the top level is relevant.
-func runningWorkflowLoopNode(run *WorkflowRun) (WorkflowNode, bool) {
+func runningWorkflowLoopNode(run *Runflow) (WorkflowNode, bool) {
 	for _, n := range run.Graph.Nodes {
 		if n.Kind == NodeKindLoop && run.NodeStates[n.ID] == NodeRunRunning {
 			return n, true
@@ -132,7 +132,7 @@ func runningWorkflowLoopNode(run *WorkflowRun) (WorkflowNode, bool) {
 	return WorkflowNode{}, false
 }
 
-func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	switch node.Kind {
 	case NodeKindCondition:
 		return s.advanceWorkflowCondition(ctx, store, run, node)
@@ -165,7 +165,7 @@ func (s *Service) advanceWorkflowNode(ctx context.Context, store *TaskStore, run
 	}
 }
 
-func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	route, evalErr := EvaluateWorkflowCondition(run, node)
 	if evalErr != nil {
 		nr, nrErr := internalTransitionNode(ctx, store, run, node)
@@ -204,7 +204,7 @@ func (s *Service) advanceWorkflowCondition(ctx context.Context, store *TaskStore
 	return true, nil
 }
 
-func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	message, _ := node.Params["message"].(string)
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -234,7 +234,7 @@ func (s *Service) advanceWorkflowNotify(ctx context.Context, store *TaskStore, r
 // advanceWorkflowHumanGate materializes the waiting NodeRun once. The driver
 // then stops: approval is a dedicated decision (D4), never inferred from a
 // normal comment or from the fact that the node became ready.
-func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	// 末端 gate 没有可批的下游：旧版本按自动通过收尾，绝不物化等待卡。
 	if workflowNodeIsTerminal(run.Graph, node.ID) {
 		return s.autoPassTerminalGate(ctx, store, run, node)
@@ -286,7 +286,7 @@ func (s *Service) advanceWorkflowHumanGate(ctx context.Context, store *TaskStore
 
 // emitGateWaitingRouterEvent 与扫描器共用同一 Step 坐标（node run + attempt）。
 // unique_key 含 StepID，Hook 漏写 Step 会让同一等待事实再被扫描插一行。
-func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nr NodeRun) error {
+func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nr NodeRun) error {
 	if s == nil || store == nil || run == nil {
 		return errors.New("gate waiting event requires run and store")
 	}
@@ -313,7 +313,7 @@ func (s *Service) emitGateWaitingRouterEvent(ctx context.Context, store *TaskSto
 }
 
 // reason 非空时写进 output：条件未选中是 ""，Router 手动跳过带一句来由。
-func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, reason string) (NodeRun, error) {
+func (s *Service) commitSkippedWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, reason string) (NodeRun, error) {
 	nr, nrErr := internalTransitionNode(ctx, store, run, node)
 	if nrErr != nil {
 		return NodeRun{}, nrErr

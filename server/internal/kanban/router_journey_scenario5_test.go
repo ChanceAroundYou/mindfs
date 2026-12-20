@@ -45,11 +45,11 @@ func journey5WaitDecision(t *testing.T, f *routeFixture, taskID string, want int
 
 // journey5WaitRunSettled 等指定任务的 run 全部节点成功且真实结算写出 pending 的
 // run_settled 事件。
-func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNodes int) (*WorkflowRun, []NodeRun) {
+func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNodes int) (*Runflow, []NodeRun) {
 	t.Helper()
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
-		runs, err := f.store.ListWorkflowRunsForTask(context.Background(), taskID)
+		runs, err := f.store.ListRunflowsForTask(context.Background(), taskID)
 		if err != nil || len(runs) == 0 {
 			return false
 		}
@@ -69,9 +69,9 @@ func journey5WaitRunSettled(t *testing.T, f *routeFixture, taskID string, wantNo
 		}
 		return journeyEventCount(events, RouterEventRunSettled, RouterEventPending) >= 1
 	}, fmt.Sprintf("run of %s settled with %d success nodes", taskID, wantNodes))
-	run, err := f.store.WorkflowRunByID(context.Background(), runID)
+	run, err := f.store.RunflowByID(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(%s): %v", runID, err)
+		t.Fatalf("RunflowByID(%s): %v", runID, err)
 	}
 	rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
 	if err != nil {
@@ -352,8 +352,8 @@ func TestRouterJourneyScenario5WorkflowAbstractionReuseInNewTask(t *testing.T) {
 	if task2.Status != StatusSuccess {
 		t.Fatalf("task-2 status = %s, want %s", task2.Status, StatusSuccess)
 	}
-	if task2.WorkflowRunID != run2.ID {
-		t.Fatalf("task-2 workflow_run_id = %q, want %q", task2.WorkflowRunID, run2.ID)
+	if task2.RunflowID != run2.ID {
+		t.Fatalf("task-2 workflow_run_id = %q, want %q", task2.RunflowID, run2.ID)
 	}
 	completion, found, err := f.store.GetTaskCompletion(ctx, "task-2")
 	journeyRequireNoErr(t, err, "GetTaskCompletion(task-2)")

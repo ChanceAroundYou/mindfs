@@ -290,11 +290,11 @@ func TestGatewayOperatorProtectedRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	run := &kanban.WorkflowRun{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}}}}
-	if err := db.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &kanban.Runflow{ID: "operator-gate", TaskID: f.taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "gate", Kind: kanban.NodeKindHumanGate, Params: map[string]any{"prompt": "review"}}, {ID: "done", Kind: kanban.NodeKindNotify, Params: map[string]any{"message": "ok"}}}, Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}}}}
+	if err := db.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.AdvanceWorkflowRun(ctx, db, f.taskID); err != nil {
+	if err := f.svc.AdvanceRunflow(ctx, db, f.taskID); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"human-gate", "archive"} {

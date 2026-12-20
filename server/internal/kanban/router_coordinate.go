@@ -267,8 +267,8 @@ func (rs *RouterService) coordinateTick() {
 		log.Printf("[router/coordinate] health.produced root=%s count=%d", rs.rootID, len(produced))
 	}
 	// unknown 节点的持续只读核查：按持久化退避确认现场是否已被别的路径解决，
-	// 不重放、不产生事件。资源上限在 recheckRecoveredWorkflowRuns 内部。
-	if err := rs.service.recheckRecoveredWorkflowRuns(ctx, rs.rootID, now); err != nil {
+	// 不重放、不产生事件。资源上限在 recheckRecoveredRunflows 内部。
+	if err := rs.service.recheckRecoveredRunflows(ctx, rs.rootID, now); err != nil {
 		log.Printf("[router/coordinate] recheck.unknown.error root=%s err=%v", rs.rootID, err)
 	}
 	if _, err := rs.ConsumeRouterEvents(ctx, now); err != nil {
@@ -293,12 +293,12 @@ func (rs *RouterService) releaseDueQuotaHolds(ctx context.Context, now time.Time
 		return
 	}
 	for _, runID := range runs {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil || run == nil {
 			log.Printf("[router/coordinate] quota_hold.run_lookup root=%s run=%s err=%v", rs.rootID, runID, err)
 			continue
 		}
-		if err := rs.service.WakeWorkflowRun(ctx, rs.rootID, run.TaskID, "quota_hold_released"); err != nil {
+		if err := rs.service.WakeRunflow(ctx, rs.rootID, run.TaskID, "quota_hold_released"); err != nil {
 			log.Printf("[router/coordinate] quota_hold.wake root=%s task=%s err=%v", rs.rootID, run.TaskID, err)
 			continue
 		}
@@ -430,7 +430,7 @@ ORDER BY r.created_at ASC, r.id ASC`,
 
 	running := map[string]bool{}
 	for _, runID := range runIDs {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return result, err
 		}

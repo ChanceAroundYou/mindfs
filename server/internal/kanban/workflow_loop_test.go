@@ -25,7 +25,7 @@ func loopTestGraph(loopID string, inner WorkflowDefinition, exitExpr string, max
 	}
 }
 
-func newLoopFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition) (*TaskStore, *Service, *WorkflowRun) {
+func newLoopFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
@@ -33,8 +33,8 @@ func newLoopFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition
 		graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
 	}
 	run.Graph = graph
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	return store, svc, run
 }
@@ -76,8 +76,8 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 2 {
 		t.Fatalf("inner agent ran %d times, want 2 (one per iteration)", runner.runCalls)
@@ -93,9 +93,9 @@ func TestWorkflowLoopIterationAdvancesOnceWithScopedNodeRuns(t *testing.T) {
 		}
 	}
 	checkLoopHistory(t, store, run.ID, "done", false)
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	ls := reloaded.LoopState["loop1"]
 	if ls == nil || ls.Iteration != 2 || ls.MaxIterations != 3 {
@@ -145,14 +145,14 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 	}
 	run.LoopState = map[string]*LoopState{"loop1": {Iteration: 1, MaxIterations: 3}}
 	run.NodeStates["loop1"] = NodeRunRunning
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"done": true}}}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun after restart: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow after restart: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("restart ran the agent %d times, want 1 (iteration 2 only)", runner.runCalls)
@@ -162,16 +162,16 @@ func TestWorkflowLoopRestartBetweenIterationsDoesNotRepeatOrMissIncrement(t *tes
 		t.Fatal("restart lost original node")
 	}
 	checkLoopHistory(t, store, run.ID, "done", false)
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if reloaded.LoopState["loop1"].Iteration != 2 {
 		t.Fatalf("loop iteration = %d, want 2", reloaded.LoopState["loop1"].Iteration)
 	}
 	// A second advance must not add a third iteration or redispatch.
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("second advance dispatched %d times, want still 1", runner.runCalls)
@@ -209,15 +209,15 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 	}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 2 {
 		t.Fatalf("agent ran %d times, want 2 (max_iterations)", runner.runCalls)
 	}
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if got := reloaded.LoopState["loop1"]; got == nil || got.Iteration != 2 || got.MaxIterations != 2 {
 		t.Fatalf("loop state = %#v, want iteration 2 of max 2 (no overflow)", got)
@@ -247,8 +247,8 @@ func TestWorkflowLoopMaxIterationsStopsInWaitingUserAndKeepsOutputs(t *testing.T
 		t.Fatalf("task status = %q, want waiting_user (needs-user, never silent success)", task.Status)
 	}
 	// Repeated advance must not start iteration 3 past the bound.
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 2 {
 		t.Fatalf("advance past bound dispatched %d times, want 2", runner.runCalls)
@@ -305,7 +305,7 @@ func TestWorkflowLoopInnerAgentIsVisibleToCommentBinding(t *testing.T) {
 
 // Task 6 Step 4: triggered nodes and the edges touching them are frozen, while
 // the untriggered subtree still edits under revision CAS.
-func TestWorkflowRunGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T) {
+func TestRunflowGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("wf-edit-root", "wf-edit-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -325,13 +325,13 @@ func TestWorkflowRunGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T)
 		},
 		Edges: []WorkflowEdge{{From: "a", To: "b"}},
 	}
-	run := &WorkflowRun{ID: "wf-edit-run", TaskID: "wf-edit-task", Revision: 1, Graph: graph, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: "wf-edit-run", TaskID: "wf-edit-task", Revision: 1, Graph: graph, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	run.NodeStates["a"] = NodeRunQueued
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 
 	// Editable: config of an untriggered node.
@@ -341,45 +341,45 @@ func TestWorkflowRunGraphEditFreezesTriggeredNodesAndIncidentEdges(t *testing.T)
 			edited.Nodes[i].Name = "改名通知"
 		}
 	}
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, run.Revision, edited); err != nil {
+	if err := store.EditRunflowGraph(ctx, run.ID, run.Revision, edited); err != nil {
 		t.Fatalf("edit untriggered node: %v", err)
 	}
-	current, err := store.WorkflowRunByID(ctx, run.ID)
+	current, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	// Editable: a future edge that touches no triggered node.
 	future := cloneGraph(current.Graph)
 	future.Edges = append(future.Edges, WorkflowEdge{From: "b", To: "c"})
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, current.Revision, future); err != nil {
+	if err := store.EditRunflowGraph(ctx, run.ID, current.Revision, future); err != nil {
 		t.Fatalf("add future edge: %v", err)
 	}
-	current, err = store.WorkflowRunByID(ctx, run.ID)
+	current, err = store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 
 	// Frozen: rewire the edge incident to triggered node a.
 	rewired := cloneGraph(current.Graph)
 	rewired.Edges = []WorkflowEdge{{From: "a", To: "c"}}
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, current.Revision, rewired); !errors.Is(err, ErrFrozenNodeEdit) {
+	if err := store.EditRunflowGraph(ctx, run.ID, current.Revision, rewired); !errors.Is(err, ErrFrozenNodeEdit) {
 		t.Fatalf("rewire edge from triggered node err = %v, want ErrFrozenNodeEdit", err)
 	}
 	// Frozen: adding a new edge incident to triggered node a.
 	added := cloneGraph(current.Graph)
 	added.Edges = append(added.Edges, WorkflowEdge{From: "a", To: "c"})
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, current.Revision, added); !errors.Is(err, ErrFrozenNodeEdit) {
+	if err := store.EditRunflowGraph(ctx, run.ID, current.Revision, added); !errors.Is(err, ErrFrozenNodeEdit) {
 		t.Fatalf("add edge from triggered node err = %v, want ErrFrozenNodeEdit", err)
 	}
 	// Stale revision is still the CAS conflict, not a frozen-edit error.
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, current.Revision-1, current.Graph); !errors.Is(err, ErrRunConflict) {
+	if err := store.EditRunflowGraph(ctx, run.ID, current.Revision-1, current.Graph); !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("stale revision err = %v, want ErrRunConflict", err)
 	}
 }
 
 func checkLoopHistory(t *testing.T, store *TaskStore, runID, field string, want any) {
 	t.Helper()
-	events, err := store.ListWorkflowRunEvents(context.Background(), runID)
+	events, err := store.ListRunflowEvents(context.Background(), runID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,10 +404,10 @@ func TestWorkflowLoopExitErrorIsDiagnostic(t *testing.T) {
 	store, svc, run := newLoopFixture(t, "loop-error-task", "loop-error-run", loopTestGraph("loop1", inner, "write.output.missing == true", 3))
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"done": false}}}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := store.WorkflowRunByID(ctx, run.ID)
+	saved, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

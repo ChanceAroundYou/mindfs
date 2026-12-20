@@ -51,35 +51,35 @@ func checkReactivatedBranch(t *testing.T, agent bool) {
 	if agent {
 		run.Graph.Nodes[2] = WorkflowNode{ID: "hit", Kind: NodeKindAgent, Params: map[string]any{"prompt": "check result"}}
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"files": float64(2)}}}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("first AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("first AdvanceRunflow: %v", err)
 	}
-	before, err := store.WorkflowRunByID(ctx, run.ID)
+	before, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if before.NodeStates["hit"] != NodeRunSkipped || before.NodeStates["miss"] != NodeRunSuccess {
 		t.Fatalf("initial states = %v, want hit skipped / miss success", before.NodeStates)
 	}
 	skipped := latestAttemptRow(t, store, run.ID, "hit")
-	updated, _, err := store.ApplyWorkflowRunPatch(ctx, run.TaskID, run.ID, before.Revision, updateNodeExpressionPatch(t, before.Graph, "c", "build.output.files > 0"))
+	updated, _, err := store.ApplyRunflowPatch(ctx, run.TaskID, run.ID, before.Revision, updateNodeExpressionPatch(t, before.Graph, "c", "build.output.files > 0"))
 	if err != nil {
-		t.Fatalf("ApplyWorkflowRunPatch: %v", err)
+		t.Fatalf("ApplyRunflowPatch: %v", err)
 	}
 	if updated.NodeStates["hit"] != NodeRunPending || updated.SelectedRoutes["c"] != "" {
 		t.Fatalf("after condition edit states=%v routes=%v, want hit pending and c route cleared", updated.NodeStates, updated.SelectedRoutes)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(after): %v", err)
+		t.Fatalf("RunflowByID(after): %v", err)
 	}
 	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != NodeRunSuccess {
 		t.Fatalf("after recompute route=%q hit=%q, want pass/success", after.SelectedRoutes["c"], after.NodeStates["hit"])
@@ -111,13 +111,13 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-cond-wait-task", "wf-cond-wait-run")
 	run.Graph = conditionBranchGraph("build.output.missing > 0")
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"files": float64(2)}}}}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("first AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("first AdvanceRunflow: %v", err)
 	}
 	first, err := store.WorkflowNodeRunByKey(ctx, run.ID, "c", "", 0, 1)
 	if err != nil {
@@ -126,15 +126,15 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if first.Status != NodeRunFail {
 		t.Fatalf("condition attempt 1 status = %q, want fail", first.Status)
 	}
-	before, err := store.WorkflowRunByID(ctx, run.ID)
+	before, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
-	if _, _, err := store.ApplyWorkflowRunPatch(ctx, run.TaskID, run.ID, before.Revision, updateNodeExpressionPatch(t, before.Graph, "c", "build.output.files > 0")); err != nil {
-		t.Fatalf("ApplyWorkflowRunPatch: %v", err)
+	if _, _, err := store.ApplyRunflowPatch(ctx, run.TaskID, run.ID, before.Revision, updateNodeExpressionPatch(t, before.Graph, "c", "build.output.files > 0")); err != nil {
+		t.Fatalf("ApplyRunflowPatch: %v", err)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	second, err := store.WorkflowNodeRunByID(ctx, first.ID)
 	if err != nil {
@@ -143,9 +143,9 @@ func TestRunflowPatchConditionRepairsConditionInPlace(t *testing.T) {
 	if second.Status != NodeRunSuccess || second.ExecutionGen != first.ExecutionGen+1 {
 		t.Fatalf("recomputed condition status = %q, want success", second.Status)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(after): %v", err)
+		t.Fatalf("RunflowByID(after): %v", err)
 	}
 	if after.SelectedRoutes["c"] != "pass" || after.NodeStates["hit"] != NodeRunSuccess {
 		t.Fatalf("after repair route=%q hit=%q, want pass/success", after.SelectedRoutes["c"], after.NodeStates["hit"])
@@ -156,9 +156,9 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-run-config", "run-run-config", twoAgentGraph())
 	startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	execute, _ := workflowNodeByIDTopLevel(fresh.Graph, "execute")
 	config := cloneWorkflowNode(execute)
@@ -169,12 +169,12 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 	params["model"] = "sonnet"
 	config.Params = params
 	patch := WorkflowPatch{Operations: []WorkflowPatchOperation{{ID: "op-1", Op: "update_future_node", Node: &config}}}
-	if err := svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, fresh.Revision, patch, "运行中换模型"); err != nil {
-		t.Fatalf("PatchWorkflowRunForRouter model-only: %v", err)
+	if err := svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, fresh.Revision, patch, "运行中换模型"); err != nil {
+		t.Fatalf("PatchRunflowForRouter model-only: %v", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(after model): %v", err)
+		t.Fatalf("RunflowByID(after model): %v", err)
 	}
 	updated, _ := workflowNodeByIDTopLevel(reloaded.Graph, "execute")
 	if got, _ := updated.Params["model"].(string); got != "sonnet" {
@@ -198,7 +198,7 @@ func TestRunflowPatchRunningNodeAllowsModelOnlyAndRejectsPrompt(t *testing.T) {
 	params["prompt"] = "改掉运行中节点的提示词"
 	prompt.Params = params
 	patch = WorkflowPatch{Operations: []WorkflowPatchOperation{{ID: "op-2", Op: "update_future_node", Node: &prompt}}}
-	err = svc.PatchWorkflowRunForRouter(ctx, root.ID, run.TaskID, run.ID, reloaded.Revision, patch, "运行中改提示词")
+	err = svc.PatchRunflowForRouter(ctx, root.ID, run.TaskID, run.ID, reloaded.Revision, patch, "运行中改提示词")
 	if err == nil || !strings.Contains(err.Error(), "frozen while running") {
 		t.Fatalf("running prompt edit err = %v, want frozen while running", err)
 	}
@@ -212,8 +212,8 @@ func TestEditRunflowSkippedNodeRequeuesInPlace(t *testing.T) {
 		t.Fatalf("UpsertWorkflowNodeRun: %v", err)
 	}
 	run.NodeStates["build"] = NodeRunSkipped
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, currentRunRevision(t, store, run.ID), runflowEditedGraph(t, WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "重新运行 skipped 节点"}})); err != nil {
 		t.Fatalf("EditRunflowGraph skipped: %v", err)
@@ -227,8 +227,8 @@ func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	old := NodeRun{ID: "failed", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunFail, SessionKey: "bound"}
 	must(t, store.UpsertWorkflowNodeRun(ctx, old), "seed")
 	run.NodeStates["build"] = NodeRunFail
-	must(t, store.SaveWorkflowRun(ctx, run), "save")
-	before, err := store.WorkflowRunByID(ctx, run.ID)
+	must(t, store.SaveRunflow(ctx, run), "save")
+	before, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "before")
 	for _, op := range []string{"INSERT", "UPDATE"} {
 		_, err = store.db.ExecContext(ctx, `CREATE TRIGGER fail_reset_`+op+` BEFORE `+op+` ON workflow_node_runs BEGIN SELECT RAISE(ABORT,'injected reset failure');END`)
@@ -238,7 +238,7 @@ func TestEditRunflowRollsBackWhenNodeResetFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("injected failure ignored")
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "after")
 	if before.Revision != after.Revision || !runflowJSONEqual(before.Graph, after.Graph) || after.NodeStates["build"] != NodeRunFail {
 		t.Fatalf("partial graph commit %d -> %d", before.Revision, after.Revision)

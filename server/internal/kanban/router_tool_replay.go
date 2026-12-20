@@ -18,7 +18,7 @@ func (s *Service) replayCompletedToolSteps(ctx context.Context, rootID string, s
 	var failures []error
 	ambiguousSessions := map[string]bool{}
 	for _, task := range tasks {
-		runs, err := store.ListWorkflowRunsForTask(ctx, task.ID)
+		runs, err := store.ListRunflowsForTask(ctx, task.ID)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -32,7 +32,7 @@ func (s *Service) replayCompletedToolSteps(ctx context.Context, rootID string, s
 			for _, sessionKey := range sessions {
 				ambiguous, checked := ambiguousSessions[sessionKey]
 				if !checked {
-					runIDs, ownershipErr := store.WorkflowRunIDsByNodeSessionKey(ctx, sessionKey)
+					runIDs, ownershipErr := store.RunflowIDsByNodeSessionKey(ctx, sessionKey)
 					if ownershipErr != nil {
 						failures = append(failures, ownershipErr)
 						continue

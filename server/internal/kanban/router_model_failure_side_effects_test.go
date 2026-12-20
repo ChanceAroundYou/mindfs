@@ -55,7 +55,9 @@ func (a *recordThenInterruptAgent) RunRouterTurn(ctx context.Context, req Router
 	return RouterAgentResult{}, a.cause
 }
 
-func (a *recordThenInterruptAgent) CloseRouterSession(context.Context, string, string) error { return nil }
+func (a *recordThenInterruptAgent) CloseRouterSession(context.Context, string, string) error {
+	return nil
+}
 
 // countActivitiesWithBody 数出带指定正文的活动行数（含隐藏行）：
 // 副作用「恰好一次」的判据。

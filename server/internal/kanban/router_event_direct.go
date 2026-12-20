@@ -45,4 +45,3 @@ func (s *ActivityStore) PrecedingUserMessage(ctx context.Context, taskID string,
 	}
 	return activity, nil
 }
-

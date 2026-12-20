@@ -8,8 +8,8 @@ import (
 func TestTaskQuestionProjectsToPendingAskAndCloses(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
-	run := &WorkflowRun{ID: "run-pa", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
-	if err := f.tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &Runflow{ID: "run-pa", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
+	if err := f.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatalf("create run: %v", err)
 	}
 	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{

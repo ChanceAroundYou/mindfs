@@ -244,7 +244,7 @@ func gateWaitingPayload(nodeRun NodeRun) string {
 	return string(raw)
 }
 
-func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *WorkflowRun, nodeRun NodeRun, decision, outputJSON, stamp string, now time.Time) error {
+func insertRouterGateDecisionStepTx(ctx context.Context, tx *sql.Tx, run *Runflow, nodeRun NodeRun, decision, outputJSON, stamp string, now time.Time) error {
 	if tx == nil || run == nil {
 		return errors.New("workflow gate transaction and run required")
 	}

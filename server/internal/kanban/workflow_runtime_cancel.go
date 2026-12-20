@@ -77,7 +77,7 @@ func (s *Service) terminateWorkflowNodeRuns(ctx context.Context, rootID string, 
 		timeout = 10 * time.Second
 	}
 
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		log.Printf("[kanban] terminate.skip run=%s err=%v", runID, err)
 		return

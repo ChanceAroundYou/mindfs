@@ -172,7 +172,7 @@ type SupervisionObservation struct {
 // supervisionObservation 汇总一个 Run 的 open/failed 节点水位。mode 不再是总闸：
 // off 也照常返回事实（Mode 如实报 off），控制动作是否执行由动作校验与
 // supervisionActionSplit 的 shadow 干跑决定。它只读库，不调模型、不写任何状态。
-func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, now time.Time) *SupervisionObservation {
+func (s *Service) supervisionObservation(ctx context.Context, store *TaskStore, task Task, run *Runflow, now time.Time) *SupervisionObservation {
 	if s == nil || store == nil || run == nil {
 		return nil
 	}

@@ -30,7 +30,7 @@ func readWSHandlerSource(t *testing.T, name string) string {
 // 一个节点停在审批/提问，另一个节点的会话还在跑：投影必须报运行中。
 // 报等待会让任务头从「执行中」掉到「待处理」，正是用户看到的症状。
 func TestProjectStatusFromRunRunningBeatsWaiting(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{
 			{ID: "gate", Kind: NodeKindHumanGate},
 			{ID: "build", Kind: NodeKindAgent},

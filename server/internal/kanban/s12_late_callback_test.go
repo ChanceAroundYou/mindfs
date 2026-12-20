@@ -30,9 +30,9 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	}
 
 	// 成功落账后的既成事实：行 success、Run 投影收敛、任务回到待审核。
-	freshRun, err := store.WorkflowRunByID(ctx, run.ID)
+	freshRun, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if freshRun.NodeStates["build"] != NodeRunSuccess {
 		t.Fatalf("run node state = %q, want success", freshRun.NodeStates["build"])
@@ -47,9 +47,9 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	if task.Status != StatusWaitingUser {
 		t.Fatalf("task status = %q after node success, want waiting_user", task.Status)
 	}
-	eventsBefore, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	eventsBefore, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 
 	// 迟到回调：拿已经 success 的行再报一次，且报的是更差的结局（silent 应把
@@ -82,16 +82,16 @@ func TestLateCallbackAfterNodeSuccessKeepsCompletion(t *testing.T) {
 	if row.Output["summary"] != "第一版完成" {
 		t.Fatalf("node output = %v after late callback, want the first completion preserved", row.Output)
 	}
-	eventsAfter, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	eventsAfter, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents after late callback: %v", err)
+		t.Fatalf("ListRunflowEvents after late callback: %v", err)
 	}
 	if len(eventsAfter) != len(eventsBefore) {
 		t.Fatalf("ledger events = %d, want unchanged %d (late callback must not append)", len(eventsAfter), len(eventsBefore))
 	}
-	freshRun, err = store.WorkflowRunByID(ctx, run.ID)
+	freshRun, err = store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID after late callback: %v", err)
+		t.Fatalf("RunflowByID after late callback: %v", err)
 	}
 	if projected := ProjectStatusFromRun(freshRun); projected != StatusSuccess {
 		t.Fatalf("run projection = %q after late callback, want success kept", projected)

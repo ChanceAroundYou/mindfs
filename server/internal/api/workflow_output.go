@@ -119,7 +119,7 @@ func buildWorkflowOutputNormalizePrompt(exec kanban.WorkflowNodeExecution, raw s
 // workflowNodeConditionPaths 找出下游 condition 节点里引用本节点 output 的
 // 表达式。结果转换器靠它知道该保留哪些结构化字段，避免把所有节点输出都
 // 压成一句 summary 后让条件分支失去依据。
-func workflowNodeConditionPaths(run *kanban.WorkflowRun, nodeID string) []string {
+func workflowNodeConditionPaths(run *kanban.Runflow, nodeID string) []string {
 	nodeID = strings.TrimSpace(nodeID)
 	if run == nil || nodeID == "" {
 		return nil

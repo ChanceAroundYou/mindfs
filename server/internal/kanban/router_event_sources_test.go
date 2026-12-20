@@ -15,7 +15,7 @@ func TestRecordRouterToolStepForRunPreservesHistoricalNodeAttempt(t *testing.T) 
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-historical", "user", map[string]string{"agent-1": NodeRunSuccess})
 	ctx := context.Background()
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-old"); err != nil {
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-old"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "node-run-old", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: NodeRunSuccess, SessionKey: "session-old"}); err != nil {
@@ -38,8 +38,8 @@ func TestRecordRouterToolStepUsesCallIdentityAndDeduplicates(t *testing.T) {
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
 	// Keep run live so Tool/File evidence is attached to the active execution.
 	ctx := context.Background()
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
 	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-1", "turn-1", "provider-call-7", 3, "run tests"); err != nil {
@@ -64,8 +64,8 @@ func TestRecordRouterFileStepUsesCanonicalPathIdentityAndDeduplicates(t *testing
 	f := newRouterEventFixture(t)
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
 	ctx := context.Background()
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	f.addNodeRun(t, NodeRun{ID: "node-run-1", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunRunning, SessionKey: "session-1"})
 	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-1", "turn-1", "src/a.go", 4, "edited file"); err != nil {
@@ -124,22 +124,22 @@ func (f *routerEventFixture) addTask(t *testing.T, taskID string) {
 
 // addRun 建一条 Run 并绑定为任务当前执行引擎。节点 kind 固定：agent-1 agent、
 // gate-1 human_gate、agent-2 agent；states 决定投影。
-func (f *routerEventFixture) addRun(t *testing.T, taskID, runID, triggeredBy string, states map[string]string) *WorkflowRun {
+func (f *routerEventFixture) addRun(t *testing.T, taskID, runID, triggeredBy string, states map[string]string) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Version: "wf:v1", Revision: 2,
 		Graph:       wfDef(wfNode("agent-1", NodeKindAgent), wfNode("gate-1", NodeKindHumanGate), wfNode("agent-2", NodeKindAgent)),
 		TriggeredBy: triggeredBy, ActivityID: "uact-" + runID, NodeStates: states,
 	}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(context.Background(), run), "CreateWorkflowRunAndSetEngine(%s)", runID)
+	must(t, f.store.CreateRunflowAndSetEngine(context.Background(), run), "CreateRunflowAndSetEngine(%s)", runID)
 	return run
 }
 func (f *routerEventFixture) saveStates(t *testing.T, runID string, states map[string]string) {
 	t.Helper()
-	run, err := f.store.WorkflowRunByID(context.Background(), runID)
-	must(t, err, "WorkflowRunByID(%s)", runID)
+	run, err := f.store.RunflowByID(context.Background(), runID)
+	must(t, err, "RunflowByID(%s)", runID)
 	run.NodeStates = states
-	must(t, f.store.SaveWorkflowRun(context.Background(), run), "SaveWorkflowRun(%s)", runID)
+	must(t, f.store.SaveRunflow(context.Background(), run), "SaveRunflow(%s)", runID)
 }
 
 // markOwned 造出 Router-owned 判据：一条绑定了 run 且带 router_decision_id 的回复活动。
@@ -396,8 +396,8 @@ func TestRouterEventSourcesScanRecoversMissedSettlementWindow(t *testing.T) {
 	hook.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{"agent-1": NodeRunSuccess})
 	hook.markOwned(t, "task-1", "run-1", "decision-1")
 	hook.setTaskStatus(t, "task-1", StatusSuccess)
-	run, err := hook.store.WorkflowRunByID(context.Background(), "run-1")
-	must(t, err, "WorkflowRunByID")
+	run, err := hook.store.RunflowByID(context.Background(), "run-1")
+	must(t, err, "RunflowByID")
 	hook.svc.settleWorkflowReply(context.Background(), hook.store, run)
 	hooked := hook.list(t, "task-1")
 	if len(hooked) != 1 || hooked[0].Kind != RouterEventRunSettled {
@@ -430,8 +430,8 @@ func TestRouterEventNodeRunForSessionSkipsRunSharedSession(t *testing.T) {
 	f.addRun(t, "task-1", "run-1", WorkflowTriggeredByUser, map[string]string{
 		"agent-1": NodeRunRunning, "agent-2": NodeRunRunning,
 	})
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, "run-1", "sess-shared"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, "run-1", "sess-shared"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	for _, nodeID := range []string{"agent-1", "agent-2"} {
 		f.addNodeRun(t, NodeRun{ID: "run-1:" + nodeID + "::0:1", RunID: "run-1", NodeID: nodeID,

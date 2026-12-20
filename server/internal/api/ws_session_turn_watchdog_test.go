@@ -110,7 +110,7 @@ func TestSessionTurnWatchdogConvergesWhenAnswerAlreadySubmitted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tracker := newTurnUpdateTracker()
-	tracker.SetWaitingForUser(true) // tracker 仍停留在等待
+	tracker.SetWaitingForUser(true)            // tracker 仍停留在等待
 	notWaiting := func() bool { return false } // 但 hub 已清 awaiting（答案已提交）
 	done := make(chan struct{})
 	go watchSessionTurnIdle(ctx, cancel, tracker, 20*time.Millisecond, 5*time.Millisecond, "root", "key", "req", done, notWaiting)

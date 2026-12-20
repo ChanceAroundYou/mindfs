@@ -10,7 +10,7 @@ import (
 // workflowProgressNode resolves a node's 1-based position and display name.
 // Loop internals are flattened right after their container so nested progress
 // still has a meaningful numerator.
-func workflowProgressNode(run *WorkflowRun, nodeID string) (index, total int, name string, ok bool) {
+func workflowProgressNode(run *Runflow, nodeID string) (index, total int, name string, ok bool) {
 	if run == nil {
 		return 0, 0, "", false
 	}

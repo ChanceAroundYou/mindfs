@@ -164,7 +164,7 @@ func (s *TaskStore) updateCommentBindingTx(ctx context.Context, tx *sql.Tx, task
 // bindCommentInTx is called with the comment row already persisted. It returns
 // the persisted binding; an already-bound comment is immutable.
 func (s *TaskStore) bindCommentInTx(ctx context.Context, tx *sql.Tx, taskID, commentID, expected string) (workflowCommentBinding, error) {
-	runID, err := workflowRunIDForTaskTx(ctx, tx, taskID)
+	runID, err := runflowIDForTaskTx(ctx, tx, taskID)
 	if err != nil {
 		return workflowCommentBinding{}, err
 	}
@@ -321,7 +321,7 @@ func (s *TaskStore) DeliverActivityToActiveNodes(ctx context.Context, taskID, ac
 		return reqs, nil
 	}
 
-	runID, err := workflowRunIDForTaskTx(ctx, tx, taskID)
+	runID, err := runflowIDForTaskTx(ctx, tx, taskID)
 	if err != nil {
 		return nil, err
 	}

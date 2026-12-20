@@ -68,7 +68,7 @@ func (rs *RouterService) recoverNodeMessages(ctx context.Context) error {
 	}
 	var failures []error
 	for _, i := range pending {
-		run, found, err := rs.service.workflowRunForTask(ctx, store, i.task)
+		run, found, err := rs.service.runflowForTask(ctx, store, i.task)
 		if err != nil {
 			failures = append(failures, err)
 			continue

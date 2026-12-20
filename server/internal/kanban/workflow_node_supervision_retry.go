@@ -74,7 +74,7 @@ func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeR
 	if nodeRunID == "" {
 		return NodeRun{}, false, nil
 	}
-	run, err := store.WorkflowRunForTask(ctx, taskID)
+	run, err := store.RunflowForTask(ctx, taskID)
 	if err != nil || run == nil {
 		return NodeRun{}, false, err
 	}
@@ -93,7 +93,7 @@ func supervisionNextAttempt(ctx context.Context, store *TaskStore, taskID, nodeR
 // resetWorkflowNodeProjection 把重试节点的投影状态和输出清掉（retry/answer/恢复路径共用）。
 func (s *Service) resetWorkflowNodeProjection(ctx context.Context, store *TaskStore, runID, nodeID string) error {
 	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ func (s *Service) resetWorkflowNodeProjection(ctx context.Context, store *TaskSt
 		}
 		run.NodeStates[nodeID] = NodeRunPending
 		delete(run.NodeOutputs, nodeID)
-		err = store.SaveWorkflowRun(ctx, run)
+		err = store.SaveRunflow(ctx, run)
 		if errors.Is(err, ErrRunConflict) {
 			continue
 		}
@@ -111,7 +111,7 @@ func (s *Service) resetWorkflowNodeProjection(ctx context.Context, store *TaskSt
 	return ErrRunConflict
 }
 
-func (s *Service) workflowRunForTask(ctx context.Context, store *TaskStore, taskID string) (*WorkflowRun, bool, error) {
+func (s *Service) runflowForTask(ctx context.Context, store *TaskStore, taskID string) (*Runflow, bool, error) {
 	engine, err := taskEngineOf(ctx, store.db, taskID)
 	if err != nil {
 		return nil, false, err
@@ -119,9 +119,9 @@ func (s *Service) workflowRunForTask(ctx context.Context, store *TaskStore, task
 	if engine.Engine != EngineWorkflow {
 		return nil, false, nil
 	}
-	if strings.TrimSpace(engine.WorkflowRunID) == "" {
-		run, err := store.WorkflowRunForTask(ctx, taskID)
-		if errors.Is(err, ErrWorkflowRunNotFound) {
+	if strings.TrimSpace(engine.RunflowID) == "" {
+		run, err := store.RunflowForTask(ctx, taskID)
+		if errors.Is(err, ErrRunflowNotFound) {
 			return nil, false, nil
 		}
 		if err != nil {
@@ -129,7 +129,7 @@ func (s *Service) workflowRunForTask(ctx context.Context, store *TaskStore, task
 		}
 		return run, true, nil
 	}
-	run, err := store.WorkflowRunByID(ctx, engine.WorkflowRunID)
+	run, err := store.RunflowByID(ctx, engine.RunflowID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -140,11 +140,11 @@ func (s *Service) appendRunStateEvent(ctx context.Context, store *TaskStore, tas
 	if store == nil {
 		return
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil || !found || run == nil {
 		return
 	}
-	_, _ = store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	_, _ = store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: eventType, Payload: map[string]any{"reason": strings.TrimSpace(reason)},
 	})
 }
@@ -161,7 +161,7 @@ func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string,
 	if task.Status == StatusPaused || task.Status == StatusCancelled {
 		return ErrWorkflowNodeRunNotActionable
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
 		return err
 	}
@@ -193,5 +193,5 @@ func (s *Service) ResumeSelectedNode(ctx context.Context, rootID, taskID string,
 	if state := run.NodeStates[a.NodeID]; state != "" && state != NodeRunPending {
 		return ErrWorkflowNodeRunNotActionable
 	}
-	return s.WakeWorkflowRun(ctx, rootID, taskID, "resume_node")
+	return s.WakeRunflow(ctx, rootID, taskID, "resume_node")
 }

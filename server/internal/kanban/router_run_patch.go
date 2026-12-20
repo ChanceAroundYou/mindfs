@@ -83,12 +83,12 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 			if e.store == nil || e.brief == nil || strings.TrimSpace(e.brief.Task.ID) == "" {
 				return "", errors.New("router_edit_runflow: task store not available")
 			}
-			run, err := e.store.WorkflowRunForTask(ctx, e.brief.Task.ID)
+			run, err := e.store.RunflowForTask(ctx, e.brief.Task.ID)
 			if err != nil {
 				return "", fmt.Errorf("读取当前 Run 失败: %w", err)
 			}
 			if actionTarget := routerBriefActionRun(e.brief); actionTarget != nil && actionTarget.ID != run.ID {
-				run, err = e.store.WorkflowRunByID(ctx, actionTarget.ID)
+				run, err = e.store.RunflowByID(ctx, actionTarget.ID)
 				if err != nil {
 					return "", fmt.Errorf("读取事件 Run 失败: %w", err)
 				}
@@ -112,7 +112,7 @@ func (e *routerToolEnv) routerPatchRunTool() RouterToolSpec {
 			if err := e.checkPatchNodeParamEnums(expanded); err != nil {
 				return "", err
 			}
-			if _, issues, err := e.store.ValidateWorkflowRunPatch(ctx, e.brief.Task.ID, run.ID, run.Revision, patch); err != nil {
+			if _, issues, err := e.store.ValidateRunflowPatch(ctx, e.brief.Task.ID, run.ID, run.Revision, patch); err != nil {
 				if len(issues) > 0 {
 					return "", fmt.Errorf("patch 被拒绝: %s", routerPatchIssuesMessage(issues))
 				}

@@ -111,7 +111,7 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 		return answerTarget{}, fmt.Errorf("无法答复：当前没有进行中的工作流运行")
 	}
 	ctx := context.Background()
-	run, err := e.store.WorkflowRunByID(ctx, runBrief.ID)
+	run, err := e.store.RunflowByID(ctx, runBrief.ID)
 	if err != nil || run == nil {
 		return answerTarget{}, fmt.Errorf("无法答复：读取当前工作流运行失败")
 	}
@@ -202,7 +202,7 @@ func (e *routerToolEnv) resolveAnswerTarget(nodeID string) (answerTarget, error)
 	return answerTarget{}, fmt.Errorf("无法答复：节点 %s 不在停住的候选里（%s）", nodeID, strings.Join(order, "、"))
 }
 
-func (e *routerToolEnv) answerTargetOf(run *WorkflowRun, nr NodeRun) answerTarget {
+func (e *routerToolEnv) answerTargetOf(run *Runflow, nr NodeRun) answerTarget {
 	node, _ := workflowNodeByID(run.Graph, nr.NodeID)
 	return answerTarget{NodeRun: nr, Node: node}
 }

@@ -16,7 +16,7 @@ import (
 
 // seedBlockedNodeRun 造一个与线上同形的节点行：Agent 交回 blocked，节点行停在
 // waiting_user，输出里带着它当时问用户的问题。
-func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID, reason string) NodeRun {
+func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string) NodeRun {
 	t.Helper()
 	node, ok := run.Graph.node(nodeID)
 	if !ok {
@@ -36,7 +36,7 @@ func seedBlockedNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID
 
 // seedBlockedAttempt 在 seedBlockedNodeRun 之上再落一行同节点的后续等待尝试，
 // 复现「历史行永久停在 waiting_user」的线上形态。
-func seedBlockedAttempt(t *testing.T, store *TaskStore, run *WorkflowRun, nodeID, reason string, attempt int, prevID string) NodeRun {
+func seedBlockedAttempt(t *testing.T, store *TaskStore, run *Runflow, nodeID, reason string, attempt int, prevID string) NodeRun {
 	t.Helper()
 	node, ok := run.Graph.node(nodeID)
 	if !ok {
@@ -96,8 +96,8 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 
 	t.Run("human_gate_points_at_approval", func(t *testing.T) {
 		store, svc, run, _ := newWorkflowCommentFixture(t, "task-answer-gate", "run-answer-gate", humanGateGraph())
-		if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-			t.Fatalf("AdvanceWorkflowRun: %v", err)
+		if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+			t.Fatalf("AdvanceRunflow: %v", err)
 		}
 		brief := briefFor(t, store, run.TaskID)
 		err := answerToolHandler(t, &routerToolEnv{store: store, brief: brief, collector: newRouterTurnCollector(RouterConfig{})})("")
@@ -197,7 +197,7 @@ func TestRouterAnswerWaitingNodeToolGate(t *testing.T) {
 func TestRouterAnswerWaitingNodeKeepsNamedTargetOnEventTurns(t *testing.T) {
 	ctx := context.Background()
 
-	newEventBrief := func(t *testing.T, store *TaskStore, run *WorkflowRun) *SituationBrief {
+	newEventBrief := func(t *testing.T, store *TaskStore, run *Runflow) *SituationBrief {
 		t.Helper()
 		brief := briefFor(t, store, run.TaskID)
 		brief.Event = &RouterBriefEvent{ID: "ev-answer", RunID: run.ID}

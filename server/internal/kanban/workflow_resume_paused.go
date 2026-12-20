@@ -13,7 +13,7 @@ import (
 // 必须留给用户回答，不能被 resume 吞掉。Loop 子行不在此处理（与 RetryWorkflowTask
 // 同一口径，只重开顶层节点）。
 func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore, rootID, taskID, reason string) error {
-	run, found, err := s.workflowRunForTask(ctx, store, taskID)
+	run, found, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil || !found || run == nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func (s *Service) retryPausedWorkflowNodes(ctx context.Context, store *TaskStore
 	// resume 的契约是恢复这一轮，所以这些遗留状态必须一并还原。
 	// 重开 attempt 会推进 Run revision：还原无行节点状态前先重读，避免拿着
 	// 旧 revision 撞 ErrRunConflict。
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		return err
 	}

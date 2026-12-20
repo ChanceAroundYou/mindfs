@@ -211,8 +211,8 @@ func TestSupervisionRetryIsIdempotent(t *testing.T) {
 	if second.ID != first.ID {
 		t.Fatalf("second retry created %s, want existing %s", second.ID, first.ID)
 	}
-	events, err := f.store.ListWorkflowRunEvents(context.Background(), "run-1")
-	must(t, err, "ListWorkflowRunEvents")
+	events, err := f.store.ListRunflowEvents(context.Background(), "run-1")
+	must(t, err, "ListRunflowEvents")
 	ledger := 0
 	for _, ev := range events {
 		if ev.Type == WorkflowEventNodeRetried && ev.NodeID == "agent-1" {

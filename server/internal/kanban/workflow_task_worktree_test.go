@@ -119,16 +119,16 @@ func createTaskWithWorktree(t *testing.T, svc *Service, rootID string) (Task, st
 }
 
 // runForTaskMerge 造一个「全部节点成功」的 Run，集成分支指到任务树。
-func runForTaskMerge(t *testing.T, store *TaskStore, task Task, runID, integration string) *WorkflowRun {
+func runForTaskMerge(t *testing.T, store *TaskStore, task Task, runID, integration string) *Runflow {
 	t.Helper()
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "干活"}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: task.ID, Revision: 1, IntegrationBranch: integration,
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{node}},
 		NodeStates: map[string]string{"build": NodeRunSuccess},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run
 }
@@ -223,12 +223,12 @@ func TestNestedWorktreesMergeNodeIntoTaskTreeThenTaskTreeIntoMain(t *testing.T) 
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "实现登录页", "worktree": "independent",
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-nested", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	wf := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(wf)
@@ -334,12 +334,12 @@ func TestIndependentNodeWithoutCommitsStillDeletesBranch(t *testing.T) {
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "看一眼就好", "worktree": "independent",
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-no-commit", TaskID: task.ID, Revision: 1, IntegrationBranch: branch,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	nr, err := svc.RunWorkflowNodeAttempt(ctx, store, run, node, NodeRun{

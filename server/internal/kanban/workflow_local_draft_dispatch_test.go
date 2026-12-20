@@ -60,9 +60,9 @@ func TestDraftVersionDispatchSnapshotsGraph(t *testing.T) {
 		t.Fatal("agent activity missing")
 	}
 
-	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	run, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.Version != ref {
 		t.Fatalf("run version = %q, want %q", run.Version, ref)
@@ -75,9 +75,9 @@ func TestDraftVersionDispatchSnapshotsGraph(t *testing.T) {
 	if _, err := local.UpdateDraft(ctx, "wf-local", "r1", "tester", wfDef(wfNode("changed-node", NodeKindAgent))); err != nil {
 		t.Fatalf("UpdateDraft: %v", err)
 	}
-	reloaded, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	reloaded, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask after draft change: %v", err)
+		t.Fatalf("RunflowForTask after draft change: %v", err)
 	}
 	if len(reloaded.Graph.Nodes) != 1 || reloaded.Graph.Nodes[0].ID != "draft-node" {
 		t.Fatalf("run graph mutated by draft update: %#v", reloaded.Graph)
@@ -103,7 +103,7 @@ func TestDraftVersionRefFailsAfterDraftAdvances(t *testing.T) {
 	if stored.Summary != ErrVersionNotFound.Error() {
 		t.Fatalf("summary = %q, want %q", stored.Summary, ErrVersionNotFound.Error())
 	}
-	if run, runErr := f.tasks.WorkflowRunForTask(ctx, "task-1"); runErr == nil && run != nil {
+	if run, runErr := f.tasks.RunflowForTask(ctx, "task-1"); runErr == nil && run != nil {
 		t.Fatalf("no run expected for stale draft ref, got %#v", run)
 	}
 }

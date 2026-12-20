@@ -51,7 +51,7 @@ func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, no
 	if err != nil {
 		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -98,6 +98,6 @@ func (s *Service) SetNodeStatusForRouter(ctx context.Context, rootID, taskID, no
 	}
 	// 定成 queued 要唤醒 driver 重排；定成 success 也要唤醒 —— 下游节点能不能
 	// 继续，取决于 driver 重新算一遍依赖，而不是这次写入本身。
-	s.WakeWorkflowRun(ctx, rootID, task.ID, "router_reconcile_node")
+	s.WakeRunflow(ctx, rootID, task.ID, "router_reconcile_node")
 	return nil
 }

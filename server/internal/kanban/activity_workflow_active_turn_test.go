@@ -17,7 +17,7 @@ func TestExplicitWorkflowLaunchClosesReplyWhileNodeRunning(t *testing.T) {
 	}
 
 	version := WorkflowVersion{WorkflowID: active.WorkflowID, Version: active.Version, Graph: active.Graph}
-	reply, err := f.service.beginWorkflowRunVersion(ctx, task, version, "", nil, "")
+	reply, err := f.service.beginRunflowVersion(ctx, task, version, "", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestExplicitWorkflowLaunchClosesReplyWhileNodeRunning(t *testing.T) {
 	if persisted.Status != ActivityStatusFailed || persisted.Summary != reply.Summary || persisted.RunID != "" {
 		t.Fatalf("persisted reply = %#v, want failed and unbound", persisted)
 	}
-	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, active.TaskID)
+	runs, err := f.tasks.ListRunflowsForTask(ctx, active.TaskID)
 	if err != nil || len(runs) != 1 || runs[0].ID != active.ID || runs[0].NodeStates["agent-1"] != NodeRunRunning {
 		t.Fatalf("runs = %#v, err = %v; want only original running workflow", runs, err)
 	}

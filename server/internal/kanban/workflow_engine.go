@@ -58,8 +58,8 @@ func parseWorkflowLoopConfig(n WorkflowNode) (workflowLoopConfig, error) {
 // engine's sub-run view. The run's own NodeStates/NodeOutputs never carry inner
 // nodes: they are per-iteration facts, and older iterations must stay in the
 // NodeRun history rather than be overwritten by the next pass.
-func workflowLoopIterationRun(inner WorkflowDefinition, runs []NodeRun, loopID string, iteration int) *WorkflowRun {
-	sub := &WorkflowRun{
+func workflowLoopIterationRun(inner WorkflowDefinition, runs []NodeRun, loopID string, iteration int) *Runflow {
+	sub := &Runflow{
 		ID:             loopID,
 		Graph:          inner,
 		NodeStates:     map[string]string{},
@@ -97,7 +97,7 @@ func workflowLoopIterationRun(inner WorkflowDefinition, runs []NodeRun, loopID s
 
 // workflowLoopIterationTerminal reports whether every inner node reached a
 // terminal state in this iteration. Running nodes are not terminal.
-func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *WorkflowRun) bool {
+func workflowLoopIterationTerminal(inner WorkflowDefinition, sub *Runflow) bool {
 	for _, n := range inner.Nodes {
 		switch sub.NodeStates[n.ID] {
 		case NodeRunSuccess, NodeRunSkipped, NodeRunFail, NodeRunWaitingUser, NodeRunUnknown, NodeRunCancelled:
@@ -169,7 +169,7 @@ func workflowAgentNodeIDs(d WorkflowDefinition) map[string]bool {
 // A node is ready when all its predecessors are success OR skipped via an
 // unselected condition route. A join node only waits for actually-selected
 // predecessors; unselected branches are reported as skipped (not blocking).
-func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err error) {
+func EngineReadyNodes(run *Runflow) (ready []string, skipped []string, err error) {
 	if run == nil {
 		return nil, nil, fmt.Errorf("nil run")
 	}
@@ -310,7 +310,7 @@ func EngineReadyNodes(run *WorkflowRun) (ready []string, skipped []string, err e
 // EngineEvaluateLoop evaluates the loop exit expression after an iteration.
 // Returns NodeRunSuccess if exit=true, NodeRunRunning to continue another
 // iteration, or NodeRunWaitingUser when max iterations reached (needs-user).
-func EngineEvaluateLoop(run *WorkflowRun, loopID string, outputs map[string]any) (string, error) {
+func EngineEvaluateLoop(run *Runflow, loopID string, outputs map[string]any) (string, error) {
 	ls, ok := run.LoopState[loopID]
 	if !ok || ls == nil {
 		return "", fmt.Errorf("loop %q: no loop state", loopID)
@@ -338,10 +338,10 @@ func EngineEvaluateLoop(run *WorkflowRun, loopID string, outputs map[string]any)
 	return NodeRunRunning, nil
 }
 
-// ProjectStatusFromRun projects WorkflowRun/NodeRun states onto the legacy
+// ProjectStatusFromRun projects Runflow/NodeRun states onto the legacy
 // Task.Status column (spec §新旧执行模型互斥). Nil run => "" (legacy engine
 // keeps driving Status; migrated tasks only are projected).
-func ProjectStatusFromRun(run *WorkflowRun) string {
+func ProjectStatusFromRun(run *Runflow) string {
 	if run == nil {
 		return ""
 	}
@@ -407,10 +407,10 @@ func ProjectStatusFromRun(run *WorkflowRun) string {
 // 一次失败就是封板是错的（2026-11-19 用户：任务 #91 的 execute 撞 502，一轮就
 // 被扔进「已结束 → 取消」，再发留言直接「任务已结束」）。失败信息仍然完整可见
 // —— 回复按 Run 投影结算成 failed + 原因，只是任务本身还开着。
-// 节点/轮次取消不封板：只有显式停止任务（CancelWorkflowRun）才是终态；这里把
+// 节点/轮次取消不封板：只有显式停止任务（CancelRunflow）才是终态；这里把
 // cancelled 也归回 pending 等用户或 Router 继续处理。Run 侧保留 cancelled 供
 // 绑定守卫、Run 历史和回复结算判断「这一轮已结束」。
-func taskStatusFromRun(run *WorkflowRun) string {
+func taskStatusFromRun(run *Runflow) string {
 	status := ProjectStatusFromRun(run)
 	if status == StatusFail || status == StatusCancelled {
 		return StatusPending
@@ -421,11 +421,11 @@ func taskStatusFromRun(run *WorkflowRun) string {
 	return status
 }
 
-// workflowRunEnded reports whether every node in the run graph reached a
+// runflowEnded reports whether every node in the run graph reached a
 // terminal state. ProjectStatusFromRun answers the board-status question (a
 // cancelled round leaves the task open); run lifecycle guards need the stricter
 // question of whether any node can still advance.
-func workflowRunEnded(run *WorkflowRun) bool {
+func runflowEnded(run *Runflow) bool {
 	if run == nil || len(run.Graph.Nodes) == 0 {
 		return false
 	}

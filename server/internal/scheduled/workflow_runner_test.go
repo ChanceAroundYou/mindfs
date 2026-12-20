@@ -46,7 +46,7 @@ func scheduledFixture(t *testing.T, task Task) (*Service, fs.RootInfo, *workflow
 	return svc, root, spy
 }
 
-func TestScheduledWorkflowRunUsesSavedWorkflowRunner(t *testing.T) {
+func TestScheduledRunflowUsesSavedWorkflowRunner(t *testing.T) {
 	svc, root, spy := scheduledFixture(t, Task{
 		ID: "task-1", RootID: "scheduled-root", Name: "nightly", Enabled: true,
 		WorkflowID: "wf-saved", WorkflowVersionID: "wf-saved:v2",
@@ -186,7 +186,7 @@ func TestScheduledRunRecordsDispatchAndFailureStatus(t *testing.T) {
 
 func TestScheduledTasksUseNoDynamicGraph(t *testing.T) {
 	// 调度层只能转发 workflow_id + version_id；图谱必须来自已保存版本。
-	forbidden := []string{"WorkflowDefinition", "MigrateTaskToWorkflowRun", "CreateWorkflowRunAndSetEngine", "json.RawMessage"}
+	forbidden := []string{"WorkflowDefinition", "MigrateTaskToRunflow", "CreateRunflowAndSetEngine", "json.RawMessage"}
 	var joined strings.Builder
 	for path, src := range scheduledSourceFiles(t) {
 		code := stripLineComments(src)

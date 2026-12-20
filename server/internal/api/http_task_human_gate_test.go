@@ -21,7 +21,7 @@ func TestTaskHumanGateRouteDecidesOnce(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	defer store.Close()
-	run := &kanban.WorkflowRun{
+	run := &kanban.Runflow{
 		ID: "api-gate-run", TaskID: taskID, Revision: 1,
 		Graph: kanban.WorkflowDefinition{
 			Nodes: []kanban.WorkflowNode{
@@ -31,11 +31,11 @@ func TestTaskHumanGateRouteDecidesOnce(t *testing.T) {
 			Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}},
 		},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, taskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, taskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 
 	approve := `{"root_id":"` + root.ID + `","node_id":"gate","decision":"approve","comment_id":"c-1"}`
@@ -80,7 +80,7 @@ func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	defer store.Close()
-	run := &kanban.WorkflowRun{
+	run := &kanban.Runflow{
 		ID: "api-gate-actor-run", TaskID: taskID, Revision: 1,
 		Graph: kanban.WorkflowDefinition{
 			Nodes: []kanban.WorkflowNode{
@@ -90,11 +90,11 @@ func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
 			Edges: []kanban.WorkflowEdge{{From: "gate", To: "done"}},
 		},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, taskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, taskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	body := `{"root_id":"` + root.ID + `","node_id":"gate","decision":"approve"}`
 
@@ -106,7 +106,7 @@ func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("caller-token approve status=%d body=%s, want 403", rec.Code, rec.Body.String())
 	}
-	if got, _ := store.WorkflowRunForTask(ctx, taskID); got == nil || got.NodeStates["gate"] != kanban.NodeRunWaitingUser {
+	if got, _ := store.RunflowForTask(ctx, taskID); got == nil || got.NodeStates["gate"] != kanban.NodeRunWaitingUser {
 		t.Fatalf("caller-token reject must not change the gate: %+v", got)
 	}
 
@@ -118,9 +118,9 @@ func TestTaskHumanGateRejectsCallerTokenAndRecordsCLIActor(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("local CLI approve status=%d body=%s, want 200", rec.Code, rec.Body.String())
 	}
-	updated, err := store.WorkflowRunForTask(ctx, taskID)
+	updated, err := store.RunflowForTask(ctx, taskID)
 	if err != nil || updated == nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if got := updated.NodeOutputs["gate"]["decided_by"]; got != "cli:local" {
 		t.Fatalf("decided_by = %v, want cli:local (outputs=%v)", got, updated.NodeOutputs["gate"])

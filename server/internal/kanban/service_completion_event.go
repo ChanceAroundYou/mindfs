@@ -68,7 +68,7 @@ func completionBlockedPayload(taskID, runID string, report CompletionReport, rep
 
 // emitCompletionBlockedEvent 落一条去重的事件。重复调用同缺口返回已有行，
 // 不报错也不产生第二条。
-func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision, repairsUsed, repairsMax int) error {
+func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision, repairsUsed, repairsMax int) error {
 	if store == nil {
 		return nil
 	}
@@ -105,7 +105,7 @@ func (s *Service) emitCompletionBlockedEvent(ctx context.Context, store *TaskSto
 //
 // 只认顶层行（LoopPath 为空）与证据侧同一口径：router_resume_node 只接受顶层行
 // （见 latestTopLevelRow），把 Loop 行列进来会让模型拿到一个必然应用失败的动作。
-func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *WorkflowRun, report CompletionReport) []SupervisionNodeState {
+func supervisionEvidenceFailedNodes(ctx context.Context, store *TaskStore, run *Runflow, report CompletionReport) []SupervisionNodeState {
 	if store == nil || run == nil {
 		return nil
 	}

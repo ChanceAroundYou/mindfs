@@ -34,7 +34,7 @@ func taskWorktreeBranchOf(task Task) string {
 
 // autoMergeTaskWorktreeAfterRun 判断并执行「任务树 → 主分支」。幂等：源分支已在
 // 目标里时 MergeBranch 返回 Merged=false，重复投影不会造出空合并提交。
-func (s *Service) autoMergeTaskWorktreeAfterRun(ctx context.Context, store *TaskStore, run *WorkflowRun) error {
+func (s *Service) autoMergeTaskWorktreeAfterRun(ctx context.Context, store *TaskStore, run *Runflow) error {
 	if s == nil || store == nil || run == nil || s.Runner == nil {
 		return nil
 	}

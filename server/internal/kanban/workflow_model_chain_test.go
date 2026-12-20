@@ -24,7 +24,7 @@ func modelChainGraph() WorkflowDefinition {
 	}
 }
 
-func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *Service, *WorkflowRun, fs.RootInfo, NodeRun) {
+func startFailedClaudeAttempt(t *testing.T, taskID, runID string) (*TaskStore, *Service, *Runflow, fs.RootInfo, NodeRun) {
 	t.Helper()
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, taskID, runID, modelChainGraph())
@@ -65,9 +65,9 @@ func TestRetryNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "opus", "换模型验链"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter: %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	retried, _, err := store.CreateRetryWorkflowNodeRun(ctx, fresh, failed)
 	if err != nil {
@@ -126,9 +126,9 @@ func TestAnsweredWaitingNodeRunModelDerivesFromCurrentRunGraph(t *testing.T) {
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "haiku", "换模型验链"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter: %v", err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	answered, created, err := store.CreateAnsweredWorkflowNodeRun(ctx, fresh, waiting, "按 B 方案", "activity-wait-1")
 	if err != nil {
@@ -210,7 +210,7 @@ func TestRetryNodeRunKeepsDroppedModelForFallbackConnector(t *testing.T) {
 
 func assertPreviousModel(t *testing.T, store *TaskStore, old NodeRun) {
 	t.Helper()
-	events, err := store.ListWorkflowRunEvents(context.Background(), old.RunID)
+	events, err := store.ListRunflowEvents(context.Background(), old.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}

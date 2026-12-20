@@ -26,7 +26,7 @@ func (s *ActivityService) applyRouteSendToNode(
 	if body == "" {
 		return errors.New("send_to_node body required")
 	}
-	run, err := s.tasks.WorkflowRunForTask(ctx, task.ID)
+	run, err := s.tasks.RunflowForTask(ctx, task.ID)
 	if err != nil {
 		return fmt.Errorf("send_to_node: task has no workflow run: %w", err)
 	}
@@ -104,7 +104,7 @@ func (s *ActivityService) applyRouteSendToNode(
 		if s.runResumer == nil {
 			return errors.New("send_to_node: node queued but run resumer is not configured")
 		}
-		if err := s.runResumer.WakeWorkflowRun(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
+		if err := s.runResumer.WakeRunflow(ctx, decision.RootID, task.ID, "send_to_node"); err != nil {
 			return fmt.Errorf("send_to_node wake run: %w", err)
 		}
 	}

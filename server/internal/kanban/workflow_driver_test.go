@@ -19,21 +19,21 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 		},
 		Edges: []WorkflowEdge{{From: "start", To: "build"}, {From: "build", To: "done"}},
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "ok"}}}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("agent dispatched %d times, want 1", runner.runCalls)
 	}
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	for _, id := range []string{"start", "build", "done"} {
 		if reloaded.NodeStates[id] != NodeRunSuccess {
@@ -56,8 +56,8 @@ func TestWorkflowAdvanceRunsReadyNodesOnceAndProjectsSuccess(t *testing.T) {
 		t.Fatalf("node runs = %d, want 3 (one per node)", len(nodes))
 	}
 	// 再推进一次不得重复派发或新增 NodeRun。
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("second advance dispatched agent %d times, want still 1", runner.runCalls)
@@ -91,18 +91,18 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 			{From: "miss", To: "join"},
 		},
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"files": float64(2)}}}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
-	reloaded, err := store.WorkflowRunForTask(ctx, run.TaskID)
+	reloaded, err := store.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if got := reloaded.SelectedRoutes["c"]; got != "pass" {
 		t.Fatalf("selected route = %q, want pass", got)
@@ -139,9 +139,9 @@ func TestWorkflowAdvanceConditionSelectsRouteAndSkipsUnselectedJoin(t *testing.T
 		t.Fatalf("reopen TaskStore: %v", err)
 	}
 	defer reopened.Close()
-	persisted, err := reopened.WorkflowRunForTask(ctx, run.TaskID)
+	persisted, err := reopened.RunflowForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("reopened WorkflowRunForTask: %v", err)
+		t.Fatalf("reopened RunflowForTask: %v", err)
 	}
 	if persisted.SelectedRoutes["c"] != "pass" || persisted.NodeStates["miss"] != NodeRunSkipped {
 		t.Fatalf("reopened run routes=%v states=%v, want c=pass / miss=skipped", persisted.SelectedRoutes, persisted.NodeStates)
@@ -152,15 +152,15 @@ func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *t
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-advance-cap-fail-task", "wf-advance-cap-fail-run")
 	run.Graph.Nodes[0].Params["requires"] = []any{"attachments"}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(runner)
 
-	err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID)
+	err := svc.AdvanceRunflow(ctx, store, run.TaskID)
 	if err == nil || !strings.Contains(err.Error(), "attachments") {
-		t.Fatalf("AdvanceWorkflowRun err = %v, want capability failure", err)
+		t.Fatalf("AdvanceRunflow err = %v, want capability failure", err)
 	}
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("runner dispatched ensure=%d run=%d, want none", runner.ensureCalls, runner.runCalls)
@@ -179,8 +179,8 @@ func TestWorkflowAdvanceCapabilityFailurePersistsNodeAndStopsWithoutSession(t *t
 	if task.Status != StatusPending {
 		t.Fatalf("task status = %q, want pending", task.Status)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if runner.runCalls != 0 {
 		t.Fatalf("failed capability node re-dispatched %d times", runner.runCalls)
@@ -204,14 +204,14 @@ func TestWorkflowAdvanceConditionMissingFieldFailsWithoutUserTodo(t *testing.T) 
 			{From: "c", To: "miss", Route: "fail"},
 		},
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"files": float64(2)}}}}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	cond, err := store.WorkflowNodeRunByKey(ctx, run.ID, "c", "", 0, 1)
 	if err != nil {
@@ -255,14 +255,14 @@ func TestWorkflowAdvanceNotifyProducesActivityWithoutSessionRunner(t *testing.T)
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, "wf-notify-task", "wf-notify-run")
 	run.Graph = WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindNotify, Params: map[string]any{"message": "任务已开始"}}}}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	runner := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if runner.ensureCalls != 0 || runner.runCalls != 0 {
 		t.Fatalf("notify used session runner: ensure=%d run=%d", runner.ensureCalls, runner.runCalls)

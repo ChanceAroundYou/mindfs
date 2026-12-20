@@ -121,7 +121,7 @@ func (s *TaskStore) transitionWorkflowNodeRun(ctx context.Context, n NodeRun, fr
 	if changed != 1 {
 		return false, nil
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: eventType, NodeID: n.NodeID, NodeRunID: n.ID,
 		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
 	}); err != nil {
@@ -243,7 +243,7 @@ func (s *TaskStore) ConfirmWorkflowNodeRunVerified(ctx context.Context, n NodeRu
 	if changed != 1 {
 		return false, nil
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: WorkflowEventNodeVerified, NodeID: n.NodeID, NodeRunID: n.ID,
 		Attempt: n.Attempt, Payload: map[string]any{"reason": reason, "status": n.Status}, CreatedAt: now,
 	}); err != nil {
@@ -265,13 +265,13 @@ var ErrWorkflowNodeRunNotActionable = errors.New("workflow node run is not in a 
 //
 // created=false 表示 (node, attempt+1) 已被并发调用建好；调用方必须跳过
 // node_retried 记账、投影重置与唤醒，否则同一重试会被记两遍、跑两遍。
-func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun) (NodeRun, bool, error) {
+func (s *TaskStore) CreateRetryWorkflowNodeRun(ctx context.Context, run *Runflow, original NodeRun) (NodeRun, bool, error) {
 	return s.CreateRetryWorkflowNodeRunWithSession(ctx, run, original, "")
 }
 
 // CreateRetryWorkflowNodeRunWithSession creates attempt+1 and optionally carries
 // a deliberately selected session into it. Empty keeps the old fresh-session behavior.
-func (s *TaskStore) CreateRetryWorkflowNodeRunWithSession(ctx context.Context, run *WorkflowRun, original NodeRun, sessionKey string) (NodeRun, bool, error) {
+func (s *TaskStore) CreateRetryWorkflowNodeRunWithSession(ctx context.Context, run *Runflow, original NodeRun, sessionKey string) (NodeRun, bool, error) {
 	mode := RouterSessionModeNew
 	if strings.TrimSpace(sessionKey) != "" {
 		mode = RouterSessionModeContinue
@@ -279,7 +279,7 @@ func (s *TaskStore) CreateRetryWorkflowNodeRunWithSession(ctx context.Context, r
 	return s.createRetryWorkflowNodeRunWithSessionMode(ctx, run, original, mode, sessionKey)
 }
 
-func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Context, run *WorkflowRun, original NodeRun, sessionMode, sessionKey string) (NodeRun, bool, error) {
+func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Context, run *Runflow, original NodeRun, sessionMode, sessionKey string) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}
@@ -303,9 +303,9 @@ func (s *TaskStore) createRetryWorkflowNodeRunWithSessionMode(ctx context.Contex
 	return s.requeueNode(ctx, run, original, next, "")
 }
 
-func resumedNode(run *WorkflowRun, original NodeRun) NodeRun {
+func resumedNode(run *Runflow, original NodeRun) NodeRun {
 	next := original
-	next.Model = workflowRunNodeModelForAttempt(run, original)
+	next.Model = runflowNodeModelForAttempt(run, original)
 	next.Input = cloneWorkflowOutput(original.Input)
 	if next.Input == nil {
 		next.Input = map[string]any{}
@@ -316,15 +316,15 @@ func resumedNode(run *WorkflowRun, original NodeRun) NodeRun {
 	return next
 }
 
-func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID string) (NodeRun, bool, error) {
+func (s *TaskStore) CreateAnsweredWorkflowNodeRun(ctx context.Context, run *Runflow, original NodeRun, answer, activityID string) (NodeRun, bool, error) {
 	return s.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, answer, activityID, RouterSessionModeContinue, original.SessionKey)
 }
 
-func (s *TaskStore) CreateAnsweredWorkflowNodeRunWithSession(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID, sessionKey string) (NodeRun, bool, error) {
+func (s *TaskStore) CreateAnsweredWorkflowNodeRunWithSession(ctx context.Context, run *Runflow, original NodeRun, answer, activityID, sessionKey string) (NodeRun, bool, error) {
 	return s.createAnsweredWorkflowNodeRunWithSessionMode(ctx, run, original, answer, activityID, RouterSessionModeContinue, sessionKey)
 }
 
-func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Context, run *WorkflowRun, original NodeRun, answer, activityID, sessionMode, sessionKey string) (NodeRun, bool, error) {
+func (s *TaskStore) createAnsweredWorkflowNodeRunWithSessionMode(ctx context.Context, run *Runflow, original NodeRun, answer, activityID, sessionMode, sessionKey string) (NodeRun, bool, error) {
 	if original.ID == "" || run == nil || original.RunID != run.ID {
 		return NodeRun{}, false, fmt.Errorf("workflow node run %q does not belong to run", original.ID)
 	}

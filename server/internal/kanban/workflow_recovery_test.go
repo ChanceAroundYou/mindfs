@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestWorkflowRuntimeCompleteAndFailFreezeOpenWork(t *testing.T) {
+func TestRunflowtimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		call       func(*Service, MoveInput) (TaskDetail, error)
@@ -36,7 +36,7 @@ func TestWorkflowRuntimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 			canceller := &runtimeCanceller{}
 			svc.SetWorkflowNodeCanceller(canceller)
 
-			if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+			if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 				t.Fatalf("Wake: %v", err)
 			}
 			waitRuntimeStarted(t, runner)
@@ -74,9 +74,9 @@ func TestWorkflowRuntimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 			if blocked.Status != OutboxBlocked {
 				t.Fatalf("comment status = %q, want blocked", blocked.Status)
 			}
-			events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+			events, err := store.ListRunflowEvents(ctx, run.ID)
 			if err != nil {
-				t.Fatalf("ListWorkflowRunEvents: %v", err)
+				t.Fatalf("ListRunflowEvents: %v", err)
 			}
 			found := false
 			for _, ev := range events {
@@ -107,7 +107,7 @@ func TestWorkflowRuntimeCompleteAndFailFreezeOpenWork(t *testing.T) {
 // Step 4: startup reconciliation matrix. queued-not-sent is safe to resume;
 // a bound session with complete evidence resumes that session; an ambiguous
 // external side effect becomes unknown/needs-user and never auto-replays.
-func TestWorkflowRuntimeStartupReconciliationMatrix(t *testing.T) {
+func TestRunflowtimeStartupReconciliationMatrix(t *testing.T) {
 	t.Run("queued_not_sent_resumes", func(t *testing.T) {
 		ctx := context.Background()
 		svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-start-queued")
@@ -249,14 +249,14 @@ func TestWorkflowRuntimeStartupReconciliationMatrix(t *testing.T) {
 
 // Step 5: explicit retry creates a new attempt linked to the original NodeRun,
 // leaves the original evidence and comment identity untouched.
-func TestWorkflowRuntimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
+func TestRunflowtimeExplicitRetryKeepsNodeAndEvidence(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-retry")
 	runner := newRuntimeRunner(-1)
 	runner.errs = []error{errors.New("first attempt failed")}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
@@ -310,7 +310,7 @@ func TestRetryWorkflowTaskSelectsFailedNodeAndReusesRetryGuards(t *testing.T) {
 	runner := newRuntimeRunner(-1)
 	runner.errs = []error{errors.New("first attempt failed")}
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)

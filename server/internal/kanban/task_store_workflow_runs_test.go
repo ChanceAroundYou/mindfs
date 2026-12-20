@@ -10,7 +10,7 @@ import (
 	"mindfs/server/internal/fs"
 )
 
-func TestTaskStoreWorkflowRunPersistsOnTaskNodeAndListsNodeRuns(t *testing.T) {
+func TestTaskStoreRunflowPersistsOnTaskNodeAndListsNodeRuns(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("node-a-root", "node-a-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -26,10 +26,10 @@ func TestTaskStoreWorkflowRunPersistsOnTaskNodeAndListsNodeRuns(t *testing.T) {
 	}
 	_ = task
 
-	run := &WorkflowRun{ID: "run-a", TaskID: "task-a", Version: "wf:v1", Revision: 1,
+	run := &Runflow{ID: "run-a", TaskID: "task-a", Version: "wf:v1", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n1", Name: "Build", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	nodeRun := NodeRun{ID: "nr-a1", RunID: run.ID, NodeID: "n1", Attempt: 1, SessionKey: "session-a", Status: NodeRunRunning}
 	if err := store.UpsertWorkflowNodeRun(ctx, nodeRun); err != nil {
@@ -42,9 +42,9 @@ func TestTaskStoreWorkflowRunPersistsOnTaskNodeAndListsNodeRuns(t *testing.T) {
 		t.Fatalf("reopen TaskStore: %v", err)
 	}
 	defer reopened.Close()
-	gotRun, err := reopened.WorkflowRunForTask(ctx, "task-a")
+	gotRun, err := reopened.RunflowForTask(ctx, "task-a")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if gotRun.ID != "run-a" || gotRun.Graph.Nodes[0].ID != "n1" {
 		t.Fatalf("reopened run=%+v, want run-a with inline graph", gotRun)
@@ -58,7 +58,7 @@ func TestTaskStoreWorkflowRunPersistsOnTaskNodeAndListsNodeRuns(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunAndNodeRunAreIsolatedByTaskNodeDatabase(t *testing.T) {
+func TestRunflowAndNodeRunAreIsolatedByTaskNodeDatabase(t *testing.T) {
 	ctx := context.Background()
 	rootA := fs.NewRootInfo("root-a", "root-a", t.TempDir())
 	rootB := fs.NewRootInfo("root-b", "root-b", t.TempDir())
@@ -86,19 +86,19 @@ func TestWorkflowRunAndNodeRunAreIsolatedByTaskNodeDatabase(t *testing.T) {
 			TaskEvent{ID: "event-" + tc.task, TaskID: tc.task, Type: "created"}); err != nil {
 			t.Fatalf("CreateTask %s: %v", tc.task, err)
 		}
-		if err := tc.store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{ID: tc.run, TaskID: tc.task, Revision: 1,
+		if err := tc.store.CreateRunflowAndSetEngine(ctx, &Runflow{ID: tc.run, TaskID: tc.task, Revision: 1,
 			Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "node", Kind: NodeKindAgent}}}}); err != nil {
-			t.Fatalf("CreateWorkflowRun %s: %v", tc.run, err)
+			t.Fatalf("CreateRunflow %s: %v", tc.run, err)
 		}
 		if err := tc.store.UpsertWorkflowNodeRun(ctx, NodeRun{ID: "nr-" + tc.task, RunID: tc.run, NodeID: "node", Attempt: 1, Status: NodeRunSuccess}); err != nil {
 			t.Fatalf("Upsert node run %s: %v", tc.run, err)
 		}
 	}
 
-	if _, err := storeA.WorkflowRunForTask(ctx, "task-b"); !errors.Is(err, ErrWorkflowRunNotFound) {
+	if _, err := storeA.RunflowForTask(ctx, "task-b"); !errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("node A must not read node B task run; err=%v", err)
 	}
-	if _, err := storeB.WorkflowRunForTask(ctx, "task-a"); !errors.Is(err, ErrWorkflowRunNotFound) {
+	if _, err := storeB.RunflowForTask(ctx, "task-a"); !errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("node B must not read node A task run; err=%v", err)
 	}
 	if nodes, err := storeA.ListWorkflowNodeRuns(ctx, "run-b"); err != nil || len(nodes) != 0 {
@@ -106,7 +106,7 @@ func TestWorkflowRunAndNodeRunAreIsolatedByTaskNodeDatabase(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunSaveUsesRevisionCASInTaskDatabase(t *testing.T) {
+func TestRunflowSaveUsesRevisionCASInTaskDatabase(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("cas-root", "cas-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -118,24 +118,24 @@ func TestWorkflowRunSaveUsesRevisionCASInTaskDatabase(t *testing.T) {
 		TaskEvent{ID: "cas-event", TaskID: "cas-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{ID: "cas-run", TaskID: "cas-task", Revision: 1,
+	if err := store.CreateRunflowAndSetEngine(ctx, &Runflow{ID: "cas-run", TaskID: "cas-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}); err != nil {
-		t.Fatalf("CreateWorkflowRun: %v", err)
+		t.Fatalf("CreateRunflow: %v", err)
 	}
-	a, err := store.WorkflowRunForTask(ctx, "cas-task")
+	a, err := store.RunflowForTask(ctx, "cas-task")
 	if err != nil {
 		t.Fatalf("read run A: %v", err)
 	}
-	b, err := store.WorkflowRunForTask(ctx, "cas-task")
+	b, err := store.RunflowForTask(ctx, "cas-task")
 	if err != nil {
 		t.Fatalf("read run B: %v", err)
 	}
 	a.NodeStates["n"] = NodeRunRunning
-	if err := store.SaveWorkflowRun(ctx, a); err != nil {
+	if err := store.SaveRunflow(ctx, a); err != nil {
 		t.Fatalf("first save: %v", err)
 	}
 	b.NodeStates["n"] = NodeRunSuccess
-	if err := store.SaveWorkflowRun(ctx, b); !errors.Is(err, ErrRunConflict) {
+	if err := store.SaveRunflow(ctx, b); !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("stale save err=%v, want ErrRunConflict", err)
 	}
 }
@@ -151,18 +151,18 @@ func TestTaskStoreRunLookupByIDAndTaskOwnership(t *testing.T) {
 	if _, err := store.CreateTask(ctx, Task{ID: "lookup-task", RootID: root.ID, Status: StatusPending}, TaskEvent{ID: "lookup-event", TaskID: "lookup-task", Type: "created"}); err != nil {
 		t.Fatal(err)
 	}
-	run := &WorkflowRun{ID: "lookup-run", TaskID: "lookup-task", Revision: 1, Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &Runflow{ID: "lookup-run", TaskID: "lookup-task", Revision: 1, Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.WorkflowRunByID(ctx, "lookup-run")
+	got, err := store.RunflowByID(ctx, "lookup-run")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.TaskID != "lookup-task" {
 		t.Fatalf("task=%s", got.TaskID)
 	}
-	if _, err := store.WorkflowRunForTask(ctx, "other-task"); !errors.Is(err, ErrWorkflowRunNotFound) {
+	if _, err := store.RunflowForTask(ctx, "other-task"); !errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("other task lookup err=%v", err)
 	}
 }
@@ -182,10 +182,10 @@ func TestClaimWorkflowNodeRunIsSingleWinner(t *testing.T) {
 		TaskEvent{ID: "claim-event", TaskID: "claim-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "claim-run", TaskID: "claim-task", Revision: 1,
+	run := &Runflow{ID: "claim-run", TaskID: "claim-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRun: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflow: %v", err)
 	}
 
 	type claimResult struct {
@@ -259,10 +259,10 @@ func TestClaimWorkflowNodeRunSurvivesReopenAndReusesIdentity(t *testing.T) {
 		TaskEvent{ID: "claim-reopen-event", TaskID: "claim-reopen-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "claim-reopen-run", TaskID: "claim-reopen-task", Revision: 1,
+	run := &Runflow{ID: "claim-reopen-run", TaskID: "claim-reopen-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRun: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflow: %v", err)
 	}
 	first, claimed, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{ID: "nr-first", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunQueued})
 	if err != nil || !claimed {

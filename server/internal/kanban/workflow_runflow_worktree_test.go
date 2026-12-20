@@ -13,7 +13,7 @@ import (
 // 注意：worktree_path 只由 ensureTaskWorktree 写入（updateTaskCore 刻意不含它），
 // 所以测试给任务开 worktree 用 CreateWorktree=true，让 prepare 的兜底补建真实发生。
 
-func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string, attempt int) (*WorkflowNodeWorkspaceLease, error) {
+func prepareLeaseAttempt(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nodeRunID string, attempt int) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
@@ -116,7 +116,7 @@ func TestIndependentNodesGetOneWorktreeEach(t *testing.T) {
 
 // 依赖未满足的节点不进就绪集；上游成功后下游才就绪（并行调度的准入面）。
 func TestDependencyBlockedNodesWaitForUpstream(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "wf-dep-run", TaskID: "wf-dep-task", Revision: 1,
 		Graph: WorkflowDefinition{
 			Nodes: []WorkflowNode{

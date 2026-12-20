@@ -146,10 +146,10 @@ func TestWorkflowAuthoringRunScopeKeepsFrozenGraphAndRevision(t *testing.T) {
 		{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
 		{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 	}, Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}}}
-	run := &kanban.WorkflowRun{ID: "run-author", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
+	run := &kanban.Runflow{ID: "run-author", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
 		NodeStates:  map[string]string{"a": kanban.NodeRunSuccess},
 		NodeOutputs: map[string]map[string]any{"a": {"done": true}}, SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/tasks/" + detail.Task.ID + "/workflow-run/authoring/proposals?root_id=" + rootID
@@ -161,7 +161,7 @@ func TestWorkflowAuthoringRunScopeKeepsFrozenGraphAndRevision(t *testing.T) {
 	if body["dry_run"] == nil || len(body["diff"].(map[string]any)["operations"].([]any)) != 1 {
 		t.Fatalf("run proposal body = %s", rec.Body.String())
 	}
-	reloaded, err := store.WorkflowRunByID(context.Background(), run.ID)
+	reloaded, err := store.RunflowByID(context.Background(), run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

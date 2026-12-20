@@ -69,7 +69,7 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 	if err != nil {
 		return WorkflowDryRunResult{}, err
 	}
-	run := &WorkflowRun{
+	run := &Runflow{
 		Graph:          graph,
 		NodeStates:     cloneDryRunStates(in.NodeStates),
 		NodeOutputs:    outputs,
@@ -121,7 +121,7 @@ func RunWorkflowDryRun(in WorkflowDryRunInput) (WorkflowDryRunResult, error) {
 
 // simulateDryRunNode returns wait=true when the workflow would stop and need a
 // human, and stop=true when the simulation cannot continue without guessing.
-func simulateDryRunNode(run *WorkflowRun, node WorkflowNode, result *WorkflowDryRunResult) (stop, wait bool) {
+func simulateDryRunNode(run *Runflow, node WorkflowNode, result *WorkflowDryRunResult) (stop, wait bool) {
 	switch node.Kind {
 	case NodeKindAgent:
 		if _, hasOutput := run.NodeOutputs[node.ID]; !hasOutput {

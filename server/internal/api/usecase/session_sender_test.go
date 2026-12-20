@@ -31,7 +31,7 @@ func (r *senderTestRegistry) GetSessionManager(rootID string) (*session.Manager,
 // GetProber / GetAgentPool return nil so applyMessageRuntimeDefaults is a no-op
 // and SendMessage returns at the nil-pool guard right after persisting the user
 // exchange — exactly the seam under test.
-func (r *senderTestRegistry) GetProber() *agent.Prober { return nil }
+func (r *senderTestRegistry) GetProber() *agent.Prober  { return nil }
 func (r *senderTestRegistry) GetAgentPool() *agent.Pool { return nil }
 
 func TestSessionMessagePersistsSenderAndPrefixesPrompt(t *testing.T) {

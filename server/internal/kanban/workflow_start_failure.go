@@ -11,7 +11,7 @@ import (
 // a node that has not claimed a running turn. It uses the internal transition
 // transaction so the NodeRun and event become visible together, and it never
 // creates a session or marks the task as running.
-func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, cause error) (NodeRun, error) {
+func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, cause error) (NodeRun, error) {
 	if cause == nil {
 		cause = errors.New("workflow node cannot start")
 	}
@@ -35,7 +35,7 @@ func (s *Service) failWorkflowNodeBeforeStart(ctx context.Context, store *TaskSt
 	return finished, cause
 }
 
-func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) error {
+func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun) error {
 	if nodeRun.LoopPath != "" {
 		return nil
 	}
@@ -47,7 +47,7 @@ func (s *Service) persistWorkflowNodeProjectionAfterStartFailure(ctx context.Con
 
 // Recheck ownership on every revision conflict. A retry advances both the
 // execution generation and graph revision in one transaction.
-func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, node NodeRun, status string, output map[string]any) (bool, error) {
+func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskStore, run *Runflow, node NodeRun, status string, output map[string]any) (bool, error) {
 	nodeID := node.NodeID
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
@@ -66,14 +66,14 @@ func (s *Service) saveWorkflowNodeProjection(ctx context.Context, store *TaskSto
 		}
 		run.NodeStates[nodeID] = status
 		run.NodeOutputs[nodeID] = output
-		err = store.SaveWorkflowRun(ctx, run)
+		err = store.SaveRunflow(ctx, run)
 		if err == nil {
 			return true, nil
 		}
 		if !errors.Is(err, ErrRunConflict) {
 			return false, err
 		}
-		fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+		fresh, loadErr := store.RunflowByID(ctx, run.ID)
 		if loadErr != nil {
 			return false, loadErr
 		}

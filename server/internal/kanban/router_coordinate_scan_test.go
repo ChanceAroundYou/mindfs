@@ -59,7 +59,7 @@ func TestCoordinatorBoundedScanWindow(t *testing.T) {
 	f := newCoordinateFixture(t, RouterModeCoordinate)
 	f.stopLoop(t)
 
-	// 每任务只能绑定一个 Run（CreateWorkflowRunAndSetEngine 的迁移守卫），
+	// 每任务只能绑定一个 Run（CreateRunflowAndSetEngine 的迁移守卫），
 	// 所以三条 Run 各挂一个任务。
 	settle := func(taskID, runID string, updatedAt time.Time) {
 		if taskID != "task-1" {

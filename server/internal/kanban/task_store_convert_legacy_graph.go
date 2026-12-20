@@ -19,7 +19,7 @@ type legacyConversion struct {
 	LatestByIndex  map[int]legacyStageRun
 	UserActivity   TaskActivity
 	ReplyActivity  TaskActivity
-	Run            *WorkflowRun
+	Run            *Runflow
 	NodeRuns       []NodeRun
 	HasRunningNode bool
 }
@@ -73,7 +73,7 @@ func buildLegacyConversion(task legacyTaskRow, runs []legacyStageRun) (legacyCon
 	if len(graph.Nodes) > 0 {
 		runID := legacyRunPrefix + task.ID
 		conv.ReplyActivity.RunID = runID
-		conv.Run = &WorkflowRun{
+		conv.Run = &Runflow{
 			ID: runID, TaskID: task.ID, Version: legacyWorkflowVersionFor(task.TaskTemplateName),
 			Revision: 1, Graph: graph,
 			IntegrationBranch: strings.TrimSpace(task.WorktreeBranch),

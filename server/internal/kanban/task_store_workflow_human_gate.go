@@ -23,7 +23,7 @@ var (
 // is idempotent (returns the row with changed=false); the opposite decision (or
 // a decision racing another one) returns ErrWorkflowHumanGateAlreadyDecided.
 // Normal comments never call this path.
-func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun, decision, commentID, actor string) (NodeRun, bool, error) {
+func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *Runflow, nodeRun NodeRun, decision, commentID, actor string) (NodeRun, bool, error) {
 	if run == nil {
 		return NodeRun{}, false, errors.New("workflow run required")
 	}
@@ -124,7 +124,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 	if rows != 1 {
 		return NodeRun{}, false, ErrRunConflict
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: eventType, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: output, CreatedAt: now,
 	}); err != nil {
@@ -191,7 +191,7 @@ func (s *TaskStore) DecideWorkflowHumanGate(ctx context.Context, run *WorkflowRu
 // It deliberately writes no extra user-role activity (unlike an explicit
 // approve): nobody approved anything, and a "已批准人工确认节点" bubble would be
 // a false record. The gate activity itself is settled with auto_approved.
-func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *WorkflowRun, nodeRun NodeRun) (NodeRun, bool, error) {
+func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Runflow, nodeRun NodeRun) (NodeRun, bool, error) {
 	if run == nil {
 		return NodeRun{}, false, errors.New("workflow run required")
 	}
@@ -258,7 +258,7 @@ func (s *TaskStore) AutoApproveTerminalHumanGate(ctx context.Context, run *Workf
 	if rows != 1 {
 		return NodeRun{}, false, ErrRunConflict
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeSucceeded, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: map[string]any{"auto_approved": true, "status": NodeRunSuccess},
 		CreatedAt: now,

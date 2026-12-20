@@ -89,7 +89,7 @@ func TestEvidenceGateAllowsRetryAfterRead(t *testing.T) {
 			Progress:    &NodeProgressView{LatestText: "fit 仍在远端运行", InFlightTool: "Bash 远端 fit"}}},
 	}
 	brief := &SituationBrief{
-		Task: RouterBriefTask{ID: "task-1", RootID: "root", Status: StatusRunning},
+		Task:    RouterBriefTask{ID: "task-1", RootID: "root", Status: StatusRunning},
 		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage}, Supervision: obs,
 	}
 	cfg := RouterConfig{Mode: RouterModeRoute, Supervision: RouterSupervisionConfig{Mode: RouterSupervisionOn}}.Normalized()

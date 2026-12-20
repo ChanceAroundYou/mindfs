@@ -54,7 +54,7 @@ func loadTaskCompletionReport(ctx context.Context, store *TaskStore, taskID stri
 
 // routerBriefCompletion 把上一次的判定结果（task_completion 行）翻译成 brief 段。
 // 读不到行就返回 nil：没有判定就没有补做可言。
-func (s *Service) routerBriefCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) *RouterBriefCompletion {
+func (s *Service) routerBriefCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow) *RouterBriefCompletion {
 	row, report, ok := loadTaskCompletionReport(ctx, store, task.ID)
 	if !ok {
 		return nil
@@ -84,7 +84,7 @@ func (s *Service) routerBriefCompletion(ctx context.Context, store *TaskStore, t
 }
 
 // completionRepairsMaxFor 取本次 Run 的补做上限。直连任务没有契约快照，按默认值。
-func completionRepairsMaxFor(run *WorkflowRun) int {
+func completionRepairsMaxFor(run *Runflow) int {
 	if run == nil {
 		return defaultCompletionMaxRepairs
 	}
@@ -102,9 +102,9 @@ func (rs *RouterService) attachCompletionBrief(ctx context.Context, store *TaskS
 	if err != nil {
 		return
 	}
-	var run *WorkflowRun
+	var run *Runflow
 	if runID := strings.TrimSpace(event.RunID); runID != "" {
-		if loaded, runErr := store.WorkflowRunByID(ctx, runID); runErr == nil {
+		if loaded, runErr := store.RunflowByID(ctx, runID); runErr == nil {
 			run = loaded
 		}
 	}

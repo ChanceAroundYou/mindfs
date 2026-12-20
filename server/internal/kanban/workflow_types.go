@@ -8,7 +8,7 @@ import (
 
 // ── WP-05/06 Workflow domain types (spec 2026-11-09) ────────────────────────
 // WorkflowVersion is immutable and lives on the control plane (main node).
-// WorkflowRun/NodeRun are data-plane, stored with the Task's node and carry an
+// Runflow/NodeRun are data-plane, stored with the Task's node and carry an
 // inlined immutable snapshot so workers never query the control plane.
 
 const (
@@ -19,7 +19,7 @@ const (
 	NodeKindNotify    = "notify"
 )
 
-// WorkflowRun origin (triggered_by). Conversation tasks record who asked for a
+// Runflow origin (triggered_by). Conversation tasks record who asked for a
 // run so failures and history can be attributed without joining activities.
 const (
 	WorkflowTriggeredByUser      = "user"
@@ -188,7 +188,7 @@ type LoopState struct {
 // Workflow 是控制面的静态定义（Workflow/Runflow 改造 2026-12-17）：
 // ID 稳定、Revision 是 CAS 令牌（"rN"）而不是用户可见版本链。保存即原地覆盖
 // 同一 ID；另存为走新建分支（新 ID、r1、不带任何来源关系）。Runflow
-// （WorkflowRun）是它的运行快照，两者各自独立演化。
+// （Runflow）是它的运行快照，两者各自独立演化。
 //
 // WorkflowSaveMode* 是保存模式：in_place 原地更新原定义（CAS 修订号），
 // as_new 从编辑起点派生全新 Workflow，不继承源的修订号或覆盖关系。
@@ -209,7 +209,7 @@ type Workflow struct {
 	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
-type WorkflowRun struct {
+type Runflow struct {
 	ID     string `json:"id"`
 	TaskID string `json:"task_id"`
 	// WorkflowID 指向控制面的静态 Workflow 定义（Runflow 的来源）。
@@ -236,8 +236,8 @@ type WorkflowRun struct {
 	SessionKey string `json:"session_key,omitempty"`
 	// HoldsUsed 是这一轮 Run 已经用掉的配额挂起额度（见 workflow_node_quota_hold.go）。
 	// 配额挂起不改变任务状态，但同一轮里反复撞上游限额不能永远「等 15 分钟再试」，
-	// 所以额度用完就把人叫来。只由 IncrementWorkflowRunHolds 推进，不参与 Run 的
-	// CAS 更新：引擎每次 SaveWorkflowRun 都会写整行，读-改-写会把它抹回旧值。
+	// 所以额度用完就把人叫来。只由 IncrementRunflowHolds 推进，不参与 Run 的
+	// CAS 更新：引擎每次 SaveRunflow 都会写整行，读-改-写会把它抹回旧值。
 	HoldsUsed      int                       `json:"holds_used,omitempty"`
 	NodeStates     map[string]string         `json:"node_states,omitempty"`
 	NodeOutputs    map[string]map[string]any `json:"node_outputs,omitempty"`
@@ -249,7 +249,7 @@ type WorkflowRun struct {
 }
 
 // FrozenNodeIDs returns nodes that already triggered (have a NodeRun).
-func (r *WorkflowRun) FrozenNodeIDs() map[string]bool {
+func (r *Runflow) FrozenNodeIDs() map[string]bool {
 	frozen := map[string]bool{}
 	for id, st := range r.NodeStates {
 		if st != "" && st != NodeRunPending {
@@ -302,7 +302,7 @@ type TemplateSuggestion struct {
 	Published   bool               `json:"published"`
 }
 
-func SuggestTemplateFromRun(run *WorkflowRun, author string) TemplateSuggestion {
+func SuggestTemplateFromRun(run *Runflow, author string) TemplateSuggestion {
 	if run == nil {
 		return TemplateSuggestion{Note: "no run to suggest from"}
 	}

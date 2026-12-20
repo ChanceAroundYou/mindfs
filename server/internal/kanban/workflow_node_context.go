@@ -37,7 +37,7 @@ type workflowContextSelection struct {
 
 // withWorkflowNodeContext 把上游上下文拼到节点 prompt 后面；没有可注入内容时
 // 原样返回。所有失败都在内部降级，调用方拿不到 error。
-func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, prompt string) string {
+func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, prompt string) string {
 	block := workflowNodeContextBlock(ctx, store, run, node, nodeRun)
 	if block == "" {
 		return prompt
@@ -46,7 +46,7 @@ func withWorkflowNodeContext(ctx context.Context, store *TaskStore, run *Workflo
 }
 
 // workflowNodeContextBlock 构造上下文正文。返回空串表示没有可注入内容。
-func workflowNodeContextBlock(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) string {
+func workflowNodeContextBlock(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) string {
 	if run == nil {
 		return ""
 	}
@@ -224,7 +224,7 @@ func incomingWorkflowEdges(graph WorkflowDefinition, nodeID string) []WorkflowEd
 // workflowContextProjection 返回「这个节点所属的图」以及它的产出投影。顶层节点
 // 直接读 run；Loop 内部节点读当前迭代的子运行投影。任何解析失败都退回顶层
 // 投影，不阻断节点执行。
-func workflowContextProjection(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (WorkflowDefinition, map[string]map[string]any) {
+func workflowContextProjection(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun) (WorkflowDefinition, map[string]map[string]any) {
 	loopPath := strings.TrimSpace(nodeRun.LoopPath)
 	if loopPath == "" {
 		return run.Graph, run.NodeOutputs

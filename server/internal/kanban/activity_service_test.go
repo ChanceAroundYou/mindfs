@@ -18,7 +18,7 @@ import (
 // resolves the version through the control-plane WorkflowStore and persists the
 // run in the task's TaskStore. Execution is an injected port; without it the agent
 // activity stays pending until the runtime reports a terminal state through
-// OnWorkflowRunFailed / OnWorkflowRunCompleted (Review Focus #3).
+// OnRunflowFailed / OnRunflowCompleted (Review Focus #3).
 //
 // Tests use plain testing and real stores, matching the rest of the package.
 
@@ -169,9 +169,9 @@ func TestActivityService_SelectedExecution_WithWorkflow(t *testing.T) {
 
 	// The run must be persisted on the task node with its origin recorded: the
 	// triggering user activity and the trigger source (plan step 1).
-	run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+	run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if run.TriggeredBy != WorkflowTriggeredByUser {
 		t.Fatalf("run triggered_by = %q, want user", run.TriggeredBy)
@@ -255,9 +255,9 @@ func TestActivityService_SelectedExecution_Disabled(t *testing.T) {
 	if stored.Status != ActivityStatusFailed || !strings.Contains(stored.Summary, "executor") {
 		t.Fatalf("stored activity = %#v, want failed with executor error", stored)
 	}
-	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
+	runs, err := f.tasks.ListRunflowsForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 0 {
 		t.Fatalf("disabled choice persisted %d runs, want 0", len(runs))
@@ -267,20 +267,20 @@ func TestActivityService_SelectedExecution_Disabled(t *testing.T) {
 // seedRunState 造出「上一轮已经存在」的现场：一个绑定的 Run、一条对应
 // NodeRun，以及任务状态。nodeState 写进 Run 投影，nodeRunStatus 写进
 // NodeRun 行（两者在真实路径里由同一终态投影产生）。
-func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, nodeRunStatus, taskStatus string) (*WorkflowRun, *TaskActivity) {
+func (f *activityServiceFixture) seedRunState(t *testing.T, nodeState, nodeRunStatus, taskStatus string) (*Runflow, *TaskActivity) {
 	t.Helper()
 	ctx := context.Background()
 	_, agentAct, err := f.service.startSelectedExecution(ctx, "task-1", "跑一下", CommentWorkflowChoiceEmpty, nil, TurnSelection{})
 	if err != nil {
 		t.Fatalf("seed CreateUserActivity: %v", err)
 	}
-	run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+	run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	run.NodeStates["agent-1"] = nodeState
-	if err := f.tasks.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := f.tasks.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: run.ID + ":agent-1::1:1", RunID: run.ID, NodeID: "agent-1",
@@ -323,16 +323,16 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 		t.Fatalf("new turn run = %q, want a fresh run (old %q)", agentAct.RunID, oldRun.ID)
 	}
 
-	frozen, err := f.tasks.WorkflowRunByID(ctx, oldRun.ID)
+	frozen, err := f.tasks.RunflowByID(ctx, oldRun.ID)
 	if err != nil {
 		t.Fatalf("reload old run: %v", err)
 	}
 	if got := ProjectStatusFromRun(frozen); got != StatusCancelled {
 		t.Fatalf("old run projects as %q, want cancelled", got)
 	}
-	events, err := f.tasks.ListWorkflowRunEvents(ctx, oldRun.ID)
+	events, err := f.tasks.ListRunflowEvents(ctx, oldRun.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if len(events) == 0 || events[len(events)-1].Type != WorkflowEventRunSuperseded {
 		t.Fatalf("old run events = %#v, want a trailing run_superseded", events)
@@ -357,8 +357,8 @@ func TestActivityService_NewMessageSupersedesWaitingRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskEngineOf: %v", err)
 	}
-	if engine.WorkflowRunID != agentAct.RunID {
-		t.Fatalf("engine bound to %q, want the new run %q", engine.WorkflowRunID, agentAct.RunID)
+	if engine.RunflowID != agentAct.RunID {
+		t.Fatalf("engine bound to %q, want the new run %q", engine.RunflowID, agentAct.RunID)
 	}
 }
 
@@ -372,8 +372,8 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	oldRun, oldReply := f.seedRunState(t, NodeRunSuccess, NodeRunSuccess, StatusRunning)
 	output := map[string]any{"summary": "接口已经加好了"}
 	oldRun.NodeOutputs["agent-1"] = output
-	if err := f.tasks.SaveWorkflowRun(ctx, oldRun); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := f.tasks.SaveRunflow(ctx, oldRun); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: oldRun.ID + ":agent-1::1:1", RunID: oldRun.ID, NodeID: "agent-1",
@@ -405,16 +405,16 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 		t.Fatalf("new turn run = %q, want a fresh run (old %q)", agentAct.RunID, oldRun.ID)
 	}
 
-	frozen, err := f.tasks.WorkflowRunByID(ctx, oldRun.ID)
+	frozen, err := f.tasks.RunflowByID(ctx, oldRun.ID)
 	if err != nil {
 		t.Fatalf("reload old run: %v", err)
 	}
 	if got := ProjectStatusFromRun(frozen); got != StatusSuccess {
 		t.Fatalf("old run projects as %q, want success (a finished turn is not superseded)", got)
 	}
-	events, err := f.tasks.ListWorkflowRunEvents(ctx, oldRun.ID)
+	events, err := f.tasks.ListRunflowEvents(ctx, oldRun.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	for _, event := range events {
 		if event.Type == WorkflowEventRunSuperseded {
@@ -441,8 +441,8 @@ func TestActivityService_NewMessageAfterCompletedRunStartsFreshTurn(t *testing.T
 	if err != nil {
 		t.Fatalf("taskEngineOf: %v", err)
 	}
-	if engine.WorkflowRunID != agentAct.RunID {
-		t.Fatalf("engine bound to %q, want the new run %q", engine.WorkflowRunID, agentAct.RunID)
+	if engine.RunflowID != agentAct.RunID {
+		t.Fatalf("engine bound to %q, want the new run %q", engine.RunflowID, agentAct.RunID)
 	}
 }
 
@@ -461,9 +461,9 @@ func TestActivityService_NewMessageWhileNodeRunningIsRejected(t *testing.T) {
 	if agentAct.Status != ActivityStatusFailed || !strings.Contains(agentAct.Summary, "还在执行") {
 		t.Fatalf("agent reply = %#v, want a visible 'still running' refusal", agentAct)
 	}
-	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
+	runs, err := f.tasks.ListRunflowsForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 1 {
 		t.Fatalf("runs = %d, want the single in-flight run", len(runs))

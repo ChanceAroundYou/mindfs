@@ -21,8 +21,8 @@ func exhaustedSupervisionBrief(taskStatus string) *SituationBrief {
 		Task: RouterBriefTask{ID: "task-1", Status: taskStatus},
 		Supervision: &SupervisionObservation{
 			Mode: RouterSupervisionOn, RunID: "run-1", TaskID: "task-1", TaskStatus: taskStatus,
-			OpenNodes:   []SupervisionNodeState{failed},
-			FailedNodes: []SupervisionNodeState{failed},
+			OpenNodes:      []SupervisionNodeState{failed},
+			FailedNodes:    []SupervisionNodeState{failed},
 			ActionsThisRun: 30, ActionsLastHour: 40,
 		},
 	}

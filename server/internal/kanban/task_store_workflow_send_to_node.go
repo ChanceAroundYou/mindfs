@@ -101,7 +101,7 @@ func (s *TaskStore) DeliverActivityToNodeRunSession(ctx context.Context, taskID,
 		}
 		return ContinueRequest{}, err
 	}
-	runID, err := workflowRunIDForTaskTx(ctx, tx, taskID)
+	runID, err := runflowIDForTaskTx(ctx, tx, taskID)
 	if err != nil {
 		return ContinueRequest{}, err
 	}

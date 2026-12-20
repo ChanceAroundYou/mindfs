@@ -37,7 +37,7 @@ type blockingWorkflowExecutor struct {
 	release chan struct{}
 }
 
-func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *WorkflowRun) error {
+func (f *blockingWorkflowExecutor) ExecuteActivityWorkflow(_ context.Context, _ Task, _ *Runflow) error {
 	close(f.started)
 	<-f.release
 	return nil
@@ -104,9 +104,9 @@ func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+	run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if err := f.tasks.UpdateTaskStatus(ctx, "task-1", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -123,7 +123,7 @@ func TestService_ProjectWorkflowTaskStatusKeepsRunningTaskRunning(t *testing.T) 
 //
 // Task 8 之后普通留言走内置单节点 Workflow：失败投影由运行层负责 —— 节点
 // 落 fail 时 projectWorkflowTaskStatus 把任务写成 pending（失败的 Run 投影
-// 回到待处理，等用户或 Router 继续），失败原因经 OnWorkflowRunFailed 留在回复上。
+// 回到待处理，等用户或 Router 继续），失败原因经 OnRunflowFailed 留在回复上。
 func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
@@ -135,9 +135,9 @@ func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
 	exec.waitExecuted(t)
-	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	run, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	node := run.Graph.Nodes[0]
 
@@ -150,8 +150,8 @@ func TestActivityService_FailedBuiltInTurnLandsInWaitingUser(t *testing.T) {
 	}
 	waitTaskStatus(t, f.tasks, "task-1", StatusPending)
 
-	if err := f.service.OnWorkflowRunFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
-		t.Fatalf("OnWorkflowRunFailed: %v", err)
+	if err := f.service.OnRunflowFailed(ctx, run.ID, "response stream ended unexpectedly"); err != nil {
+		t.Fatalf("OnRunflowFailed: %v", err)
 	}
 	waitActivityStatus(t, f.service.activities, agentAct.ID, ActivityStatusFailed)
 	activity, err := f.service.activities.Get(ctx, agentAct.ID)

@@ -14,21 +14,21 @@ func (s *Service) EditRunflowGraph(ctx context.Context, rootID, taskID string, b
 	if err != nil {
 		return 0, err
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return 0, err
 	}
 	if !found || run == nil {
-		return 0, ErrWorkflowRunNotFound
+		return 0, ErrRunflowNotFound
 	}
-	if err := store.editWorkflowRunGraph(ctx, run.ID, baseRevision, graph, s.sessionRunning); err != nil {
+	if err := store.editRunflowGraph(ctx, run.ID, baseRevision, graph, s.sessionRunning); err != nil {
 		return 0, err
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		return 0, err
 	}
-	return after.Revision, s.WakeWorkflowRun(ctx, rootID, task.ID, "runflow_edit")
+	return after.Revision, s.WakeRunflow(ctx, rootID, task.ID, "runflow_edit")
 }
 
 // editedRunflowNodeIDs 返回运行图里 JSON 有变化的节点（含新增节点）。
@@ -80,7 +80,7 @@ func runflowEditRetryable(status string) bool {
 }
 
 // runflowRetryableTopLevelNodes 返回运行图里最新顶层 attempt 可重试的节点集合，
-// 供 EditWorkflowRunGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
+// 供 EditRunflowGraph 放宽冻结判定使用（patch 路径保持更严格，不共享）。
 func runflowRetryableTopLevelNodes(rows []NodeRun) map[string]bool {
 	editable := map[string]bool{}
 	for _, r := range rows {

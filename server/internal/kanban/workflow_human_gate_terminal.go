@@ -24,7 +24,7 @@ func workflowNodeIsTerminal(graph WorkflowDefinition, nodeID string) bool {
 // autoPassTerminalGate commits the fresh-terminal-gate transition. It writes no
 // gate activity: a card whose only buttons lead nowhere is exactly what the
 // user asked to remove.
-func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (bool, error) {
+func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (bool, error) {
 	prompt, _ := node.Params["prompt"].(string)
 	nr := workflowAttemptNodeRun(run, node)
 	nr.Status = NodeRunSuccess
@@ -40,7 +40,7 @@ func (s *Service) autoPassTerminalGate(ctx context.Context, store *TaskStore, ru
 }
 
 // hasParkedTerminalHumanGate 供启动对账判断「这次重启要不要唤醒 driver」。
-func hasParkedTerminalHumanGate(run *WorkflowRun) bool {
+func hasParkedTerminalHumanGate(run *Runflow) bool {
 	if run == nil {
 		return false
 	}
@@ -56,7 +56,7 @@ func hasParkedTerminalHumanGate(run *WorkflowRun) bool {
 // healParkedTerminalGates releases a legacy terminal gate that is still parked
 // in waiting_user. It runs before EngineReadyNodes: a waiting row is invisible
 // to the engine, so without this scan the card would wait forever.
-func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore, run *WorkflowRun) (bool, error) {
+func (s *Service) healParkedTerminalGates(ctx context.Context, store *TaskStore, run *Runflow) (bool, error) {
 	for _, node := range run.Graph.Nodes {
 		if node.Kind != NodeKindHumanGate || !workflowNodeIsTerminal(run.Graph, node.ID) {
 			continue

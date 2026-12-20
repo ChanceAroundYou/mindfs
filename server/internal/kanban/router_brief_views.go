@@ -91,7 +91,7 @@ func briefActivities(items []*TaskActivity, triggerUserActivityID string) []Rout
 // waiting_user、节点却在 running）。brief 是 Router 的唯一世界快照，陈旧状态会
 // 直接变成错误决策，所以这里以 Run 投影为准；只有操作员拥有的状态（暂停）与
 // 任务已经终态这两种「投影看不见 / 不该覆盖」的情况才采信任务行。
-func briefTaskStatus(run *WorkflowRun, task Task) string {
+func briefTaskStatus(run *Runflow, task Task) string {
 	if task.Status == StatusPaused || isTerminalStatus(task.Status) {
 		return task.Status
 	}
@@ -127,7 +127,7 @@ func briefTaskStatus(run *WorkflowRun, task Task) string {
 //
 // 投影只在节点终态时写，所以「空投影 + unknown 行」（#86）必须由行补上：否则
 // 摘要永远是 0 个节点，Router 看不到这一轮到底做过什么。
-func briefRun(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task, nodeRuns []NodeRun) *RouterBriefRun {
+func briefRun(ctx context.Context, store *TaskStore, run *Runflow, task Task, nodeRuns []NodeRun) *RouterBriefRun {
 	if run == nil {
 		return nil
 	}
@@ -206,7 +206,7 @@ func graphNodeModel(node WorkflowNode) string {
 // briefNodeCards 按图顺序给每个顶层节点出一张卡。行优先、投影兜底（投影会
 // 落后一行，见 effectiveNodeStatus）；动作表由状态唯一决定 —— 运行中只能取消，
 // 改档与跳过只在节点不在跑时出现（用户裁定「运行中不切换」）。
-func briefNodeCards(run *WorkflowRun, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
+func briefNodeCards(run *Runflow, nodeRuns []NodeRun) ([]RouterBriefNode, int) {
 	if run == nil {
 		return nil, 0
 	}
@@ -352,7 +352,7 @@ func latestNodeRunStatus(nodeRuns []NodeRun) map[string]string {
 	return out
 }
 
-func briefActiveExecution(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task) *RouterBriefExecution {
+func briefActiveExecution(ctx context.Context, store *TaskStore, run *Runflow, task Task) *RouterBriefExecution {
 	execution := &RouterBriefExecution{
 		Kind:      "workflow",
 		RunID:     run.ID,

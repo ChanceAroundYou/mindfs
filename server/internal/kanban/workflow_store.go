@@ -439,7 +439,7 @@ func (s *WorkflowStore) GetVersion(ctx context.Context, version string) (Workflo
 // EditRunGraph on the control-plane store is intentionally unsupported. Runtime graph
 // snapshots are data-plane records and must be edited through the task's TaskStore.
 func (s *WorkflowStore) EditRunGraph(ctx context.Context, runID string, baseRevision int, graph WorkflowDefinition) error {
-	return errors.New("workflow runs are task-node data-plane records; use TaskStore.EditWorkflowRunGraph")
+	return errors.New("workflow runs are task-node data-plane records; use TaskStore.EditRunflowGraph")
 }
 
 // hasCatalog reports whether the store holds any draft or version. Used by

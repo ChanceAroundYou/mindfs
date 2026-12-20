@@ -18,7 +18,7 @@ import (
 // 一条真出路：读会话判清，干完了定论，没干完补做。
 
 // unverifiedNodeRun 造一行「跑成功了但结论没核对过」的顶层节点行。
-func unverifiedNodeRun(t *testing.T, svc *Service, store *TaskStore, root fs.RootInfo, run *WorkflowRun, nodeID string, attempt int) NodeRun {
+func unverifiedNodeRun(t *testing.T, svc *Service, store *TaskStore, root fs.RootInfo, run *Runflow, nodeID string, attempt int) NodeRun {
 	t.Helper()
 	output := map[string]any{
 		"outcome": "done", "unverified": true, "summary": "转换器兜底出来的结论",

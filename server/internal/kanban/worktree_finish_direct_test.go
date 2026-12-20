@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// directFinishRunner 是可观察的收尾执行档：收尾不再落 WorkflowRun / NodeRun，
+// directFinishRunner 是可观察的收尾执行档：收尾不再落 Runflow / NodeRun，
 // 服务直接经既有节点端口复用会话。
 type directFinishRunner struct {
 	mu      sync.Mutex
@@ -137,12 +137,12 @@ func TestBeginFinishWorktreeReusesSessionWithoutNewRunflowOrNodeRun(t *testing.T
 	if strings.Contains(runExec.Prompt, finishTurnDoneMarker) {
 		t.Fatalf("finish prompt still requires a text marker: %q", runExec.Prompt)
 	}
-	workflowRuns, err := store.ListWorkflowRunsForTask(ctx, taskID)
+	runflows, err := store.ListRunflowsForTask(ctx, taskID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
-	if len(workflowRuns) != 0 {
-		t.Fatalf("direct finish must not create Runflow rows, got %#v", workflowRuns)
+	if len(runflows) != 0 {
+		t.Fatalf("direct finish must not create Runflow rows, got %#v", runflows)
 	}
 }
 
@@ -158,9 +158,9 @@ func TestBeginFinishWorktreeUsesLatestNodeSessionAndRejectsMissingSession(t *tes
 		if err != nil {
 			t.Fatalf("taskStore: %v", err)
 		}
-		run := &WorkflowRun{ID: "run-worker", TaskID: taskID, Revision: 1, Graph: builtinWorkflowGraph(TurnSelection{}, "build")}
-		if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-			t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+		run := &Runflow{ID: "run-worker", TaskID: taskID, Revision: 1, Graph: builtinWorkflowGraph(TurnSelection{}, "build")}
+		if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+			t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 		}
 		startWorkflowAgentNode(t, store, run.ID, run.Graph.Nodes[0].ID, "sess-node")
 
@@ -214,9 +214,9 @@ func TestBeginFinishWorktreeUsesLatestNodeSessionAndRejectsMissingSession(t *tes
 		if runs != 0 {
 			t.Fatalf("runner must not start without a session, runs=%d", runs)
 		}
-		runsList, err := store.ListWorkflowRunsForTask(ctx, taskID)
+		runsList, err := store.ListRunflowsForTask(ctx, taskID)
 		if err != nil {
-			t.Fatalf("ListWorkflowRunsForTask: %v", err)
+			t.Fatalf("ListRunflowsForTask: %v", err)
 		}
 		if len(runsList) != 0 {
 			t.Fatalf("no Runflow may be created, got %#v", runsList)

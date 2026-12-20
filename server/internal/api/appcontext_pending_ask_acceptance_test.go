@@ -156,7 +156,7 @@ func TestPlainChatSessionAskAnswerRoundTripUnaffected(t *testing.T) {
 		t.Fatalf("pending ask store: %v", err)
 	}
 	plainAsk, err := asks.CreatePendingAsk(ctx, kanban.PendingAskCreate{
-		ID: "ask-c15-plain",
+		ID:     "ask-c15-plain",
 		Source: kanban.PendingAskSourceSession, Kind: kanban.PendingAskKindQuestion,
 		SessionKey: created.Key, ToolCallID: "call-plain-2", RootID: rootID,
 		Questions: []kanban.PendingAskQuestion{{ID: "q_0", Question: "确认？", AllowFreeText: true}},

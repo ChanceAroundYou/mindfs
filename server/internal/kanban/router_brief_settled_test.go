@@ -11,14 +11,14 @@ import (
 //
 //	90s 回合超时 → 旧路径新建 Run → 进程重启把唯一节点标成 unknown，但
 //	node_states_json 只在节点终态时写，于是投影一直是空的。
-//	workflowRunHasOpenNodes 把空投影当成「刚建的 Run」，ActiveExecution 永久挂着，
+//	runflowHasOpenNodes 把空投影当成「刚建的 Run」，ActiveExecution 永久挂着，
 //	Router 只能反复说「我不能新开一轮」。
 //
 // 用户裁定：unknown 算已收尾（节点已经不在跑），但仍然要少出 unknown。
 // 「已收尾」与 workflowNodeStateTerminal 是两套语义 —— 后者必须继续把 unknown
 // 当非终态，否则被取代时不会冻结成 cancelled。
 
-func newSettledGateFixture(t *testing.T) (*TaskStore, Task, *WorkflowRun) {
+func newSettledGateFixture(t *testing.T) (*TaskStore, Task, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-settled", "run-settled", WorkflowDefinition{
@@ -76,13 +76,13 @@ func TestSituationBriefUnknownProjectionDoesNotBlockNewExecution(t *testing.T) {
 	nr := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
 	markNodeRunUnknown(t, store, nr)
 	// 恢复路径补写投影之后同样必须放行（两种形态都要成立）。
-	loaded, err := store.WorkflowRunByID(ctx, run.ID)
+	loaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	loaded.NodeStates["execute"] = NodeRunUnknown
-	if err := store.SaveWorkflowRunWithEvent(ctx, loaded, WorkflowRunEvent{Type: WorkflowEventNodeUnknown}); err != nil {
-		t.Fatalf("SaveWorkflowRunWithEvent: %v", err)
+	if err := store.SaveRunflowWithEvent(ctx, loaded, RunflowEvent{Type: WorkflowEventNodeUnknown}); err != nil {
+		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 
 	brief := briefFor(t, store, task.ID)
@@ -231,13 +231,13 @@ func TestSituationBriefReportsUnknownFromProjection(t *testing.T) {
 	ctx := context.Background()
 	store, task, run := newSettledGateFixture(t)
 	commitTestNodeStatus(t, store, run.ID, "execute", NodeRunFail)
-	loaded, err := store.WorkflowRunByID(ctx, run.ID)
+	loaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	loaded.NodeStates["execute"] = NodeRunUnknown
-	if err := store.SaveWorkflowRunWithEvent(ctx, loaded, WorkflowRunEvent{Type: WorkflowEventNodeUnknown}); err != nil {
-		t.Fatalf("SaveWorkflowRunWithEvent: %v", err)
+	if err := store.SaveRunflowWithEvent(ctx, loaded, RunflowEvent{Type: WorkflowEventNodeUnknown}); err != nil {
+		t.Fatalf("SaveRunflowWithEvent: %v", err)
 	}
 	brief := briefFor(t, store, task.ID)
 	if brief.LatestRun == nil {

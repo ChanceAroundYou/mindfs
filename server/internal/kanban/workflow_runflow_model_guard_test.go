@@ -12,22 +12,22 @@ import (
 // 校验，兼容的模型能直接落库。
 //
 // 只判新增或改动的节点：历史节点带着旧字面量不回头判定。
-func TestEditWorkflowRunGraphRejectsTheWrongHarnessModel(t *testing.T) {
+func TestEditRunflowGraphRejectsTheWrongHarnessModel(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-model", "run-graph-model", twoAgentGraph())
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 
 	edited := withNodeModel(fresh.Graph, "verify", "gpt-6.1-terra")
-	err = store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, edited)
+	err = store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, edited)
 	if err == nil || !strings.Contains(err.Error(), "rejected") {
-		t.Fatalf("EditWorkflowRunGraph error = %v, want a harness rejection at write time", err)
+		t.Fatalf("EditRunflowGraph error = %v, want a harness rejection at write time", err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := got.Graph.node("verify")
 	if !ok {
@@ -39,18 +39,18 @@ func TestEditWorkflowRunGraphRejectsTheWrongHarnessModel(t *testing.T) {
 
 	// 换成兼容的档就放行：判的是兼容性，不是一律拦改模型。
 	compatible := withNodeModel(fresh.Graph, "verify", "sonnet")
-	if err := store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, compatible); err != nil {
+	if err := store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, compatible); err != nil {
 		t.Fatalf("compatible model edit: %v", err)
 	}
 }
 
 // 新增节点同样在写入期判：它没有历史字面量可豁免。
-func TestEditWorkflowRunGraphRejectsTheWrongHarnessModelOnANewNode(t *testing.T) {
+func TestEditRunflowGraphRejectsTheWrongHarnessModelOnANewNode(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-new-node", "run-graph-new-node", twoAgentGraph())
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	added := withNodeModel(fresh.Graph, "verify", "sonnet")
 	added.Nodes = append(added.Nodes, WorkflowNode{
@@ -59,9 +59,9 @@ func TestEditWorkflowRunGraphRejectsTheWrongHarnessModelOnANewNode(t *testing.T)
 	})
 	added.Edges = append(added.Edges, WorkflowEdge{From: "verify", To: "extra"})
 
-	err = store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, added)
+	err = store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, added)
 	if err == nil || !strings.Contains(err.Error(), "rejected") {
-		t.Fatalf("EditWorkflowRunGraph error = %v, want a harness rejection for the added node", err)
+		t.Fatalf("EditRunflowGraph error = %v, want a harness rejection for the added node", err)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 
 // routerEventPayload 构造有界摘要：只含 id、节点状态、版本与 revision；禁止
 // NodeRun 输出、会话内容与 git 字段进入 payload。
-func (s *Service) routerEventPayload(ctx context.Context, run *WorkflowRun) map[string]any {
+func (s *Service) routerEventPayload(ctx context.Context, run *Runflow) map[string]any {
 	nodes := map[string]string{}
 	ids := make([]string, 0, len(run.NodeStates))
 	for id := range run.NodeStates {

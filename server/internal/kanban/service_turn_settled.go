@@ -390,7 +390,7 @@ func (s *TaskStore) settlementTarget(ctx context.Context, key string, owner *Nod
 	if err != nil || taskID == "" {
 		return "", "", nil, err
 	}
-	runID, err := s.WorkflowRunIDForSession(ctx, taskID, key)
+	runID, err := s.RunflowIDForSession(ctx, taskID, key)
 	if err != nil {
 		return "", "", nil, err
 	}

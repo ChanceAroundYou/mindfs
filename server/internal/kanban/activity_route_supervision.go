@@ -31,7 +31,7 @@ func (s *ActivityService) SetNodeRetrier(r ActivityNodeRetrier) {
 // ActivityRunResumer 是「唤醒停住的 Run」端口（S3）。Service 实现它：唤醒走
 // 既有的 single-flight 入口，driver 重算 ready 节点，没有可推进的节点时无事发生。
 type ActivityRunResumer interface {
-	WakeWorkflowRun(ctx context.Context, rootID, taskID, cause string) error
+	WakeRunflow(ctx context.Context, rootID, taskID, cause string) error
 }
 
 // ActivityTaskMover 是暂停/恢复端口：执行层先停活、任务层再落状态都由
@@ -52,7 +52,7 @@ func (s *ActivityService) SetTaskMover(m ActivityTaskMover) {
 // 归属，都在 Service 上，ActivityService 只表达「该取消什么」。
 type ActivityRunCanceller interface {
 	CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskID, nodeRunID, reason string) error
-	CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error
+	CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error
 	CancelTaskForRouter(ctx context.Context, rootID, taskID, reason string) error
 }
 
@@ -91,7 +91,7 @@ func (s *ActivityService) applyRouteResumeRun(ctx context.Context, decision *Rou
 	if s.runResumer == nil {
 		return errors.New("resume_run is not available: run resumer not configured")
 	}
-	if err := s.runResumer.WakeWorkflowRun(ctx, decision.RootID, decision.TaskID, supervisionResumeReason); err != nil {
+	if err := s.runResumer.WakeRunflow(ctx, decision.RootID, decision.TaskID, supervisionResumeReason); err != nil {
 		return fmt.Errorf("resume run: %w", err)
 	}
 	return nil
@@ -144,7 +144,7 @@ func (s *ActivityService) applyRouteCancelRun(ctx context.Context, decision *Rou
 		if s.runCanceller == nil {
 			return errors.New("cancel_run is not available: task mover not configured")
 		}
-		if err := s.runCanceller.CancelWorkflowRunForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
+		if err := s.runCanceller.CancelRunflowForRouter(ctx, decision.RootID, decision.TaskID, cancelReasonOf(action)); err != nil {
 			return fmt.Errorf("cancel run: %w", err)
 		}
 		return s.notePause(ctx, decision, task, action, "本轮执行")

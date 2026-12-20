@@ -14,14 +14,14 @@ func TestActivityService_NewMessageWhileHumanGateWaitsIsRejected(t *testing.T) {
 	f.wireRunLifecycle(t)
 	run, _ := f.seedRunState(t, NodeRunWaitingUser, NodeRunWaitingUser, StatusWaitingUser)
 
-	running, err := f.tasks.WorkflowRunByID(ctx, run.ID)
+	running, err := f.tasks.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
 	running.Graph = WorkflowDefinition{Nodes: []WorkflowNode{{ID: "gate-1", Kind: NodeKindHumanGate}}}
 	running.NodeStates = map[string]string{"gate-1": NodeRunWaitingUser}
-	if err := f.tasks.SaveWorkflowRun(ctx, running); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := f.tasks.SaveRunflow(ctx, running); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: run.ID + ":gate-1::1:1", RunID: run.ID, NodeID: "gate-1",

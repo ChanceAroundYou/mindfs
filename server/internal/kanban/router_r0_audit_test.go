@@ -206,8 +206,8 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	ctx := context.Background()
 	const body = "补充一句"
 	store, svc, run, root := newWorkflowCommentFixture(t, "task-r0-gate", "run-r0-gate", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
 	if err != nil || gate.Status != NodeRunWaitingUser {
@@ -276,9 +276,9 @@ func TestRouterHumanGateDeliverTerminatesPlaceholder(t *testing.T) {
 	if err != nil || gate.Status != NodeRunWaitingUser {
 		t.Fatalf("gate after deliver = %#v err=%v, want untouched waiting_user", gate, err)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+	runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 1 {
 		t.Fatalf("runs = %d, want the original run only (no new execution)", len(runs))

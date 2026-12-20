@@ -203,11 +203,11 @@ func (f *routeFixture) reloadActivity(t *testing.T, id string) *TaskActivity {
 	return act
 }
 
-func (f *routeFixture) runs(t *testing.T) []*WorkflowRun {
+func (f *routeFixture) runs(t *testing.T) []*Runflow {
 	t.Helper()
-	runs, err := f.store.ListWorkflowRunsForTask(context.Background(), "task-1")
+	runs, err := f.store.ListRunflowsForTask(context.Background(), "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	return runs
 }
@@ -325,7 +325,7 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if runs := f.runs(t); len(runs) != 1 {
@@ -347,7 +347,7 @@ func TestRuntimeRouteWorkflowReplayStartsOnlyOnce(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if runs := f.runs(t); len(runs) != 1 {

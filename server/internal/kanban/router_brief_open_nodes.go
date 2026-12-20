@@ -26,7 +26,7 @@ func workflowNodeStateSettled(state string) bool {
 	}
 }
 
-// workflowRunHasOpenNodes 报告 Run 里是否还有「不需要新操作也可能变化」的节点。
+// runflowHasOpenNodes 报告 Run 里是否还有「不需要新操作也可能变化」的节点。
 //
 // 只看投影会漏掉 #86 那种半写状态：NodeStates 只在节点终态时写，进程重启把
 // running 行标成 unknown 时投影还是空的 —— 「一个节点都没写」被当成「刚建的
@@ -41,7 +41,7 @@ func workflowNodeStateSettled(state string) bool {
 //   - 其余终态 → 已收尾，以行为准（投影即使停在 running 也只是没写完的旧值）。
 //   - 没有行、投影里有 → 以投影为准（循环退出、合并收尾都只写投影）。
 //   - 两边都没有 → 未收尾（刚建出来、driver 还没 claim 的 Run）。
-func workflowRunHasOpenNodes(run *WorkflowRun, rows []NodeRun) bool {
+func runflowHasOpenNodes(run *Runflow, rows []NodeRun) bool {
 	if run == nil || len(run.Graph.Nodes) == 0 {
 		return false
 	}

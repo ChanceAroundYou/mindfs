@@ -3,7 +3,6 @@ package nodes
 import (
 	"sort"
 	"strings"
-
 )
 
 func normalize(in []NodeConnection) []NodeConnection {

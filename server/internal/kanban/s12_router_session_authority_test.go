@@ -17,7 +17,7 @@ type recordingRunResumer struct {
 	reasons []string
 }
 
-func (r *recordingRunResumer) WakeWorkflowRun(_ context.Context, _, _ string, cause string) error {
+func (r *recordingRunResumer) WakeRunflow(_ context.Context, _, _ string, cause string) error {
 	r.reasons = append(r.reasons, cause)
 	return nil
 }

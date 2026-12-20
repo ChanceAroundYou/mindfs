@@ -20,9 +20,9 @@ func TestReconcileNodeStateAlignsProjectionToTheRow(t *testing.T) {
 	if len(report.Changed) != 1 || report.Changed[0].To != NodeRunRunning {
 		t.Fatalf("changed = %+v, want build -> running", report.Changed)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["build"]; got != NodeRunRunning {
 		t.Fatalf("projection = %q, want running", got)
@@ -74,9 +74,9 @@ func TestReconcileNodeStateKeepsSupersededProjection(t *testing.T) {
 	if len(report.Skipped) != 1 {
 		t.Fatalf("skipped = %+v, want the frozen node reported", report.Skipped)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["build"]; got != NodeRunCancelled {
 		t.Fatalf("projection = %q, want cancelled", got)

@@ -64,9 +64,9 @@ func TestStartupRecoveryFreezesLegacyImportNodeRunsAndProjection(t *testing.T) {
 	if nodes[0].Status != NodeRunCancelled {
 		t.Fatalf("legacy NodeRun 状态 = %q, want cancelled", nodes[0].Status)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["agent-1"]; got != NodeRunCancelled {
 		t.Fatalf("legacy Run 投影 = %q, want cancelled", got)
@@ -96,9 +96,9 @@ func TestStartupRecoveryKeepsLegacyRunOfNonTerminalTask(t *testing.T) {
 
 // seedLegacyImportRun 造一条一次性迁移留下的审计 Run（triggered_by=legacy_import）
 // 和一个停在 nodeStatus 的顶层 NodeRun。
-func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string, states map[string]string, nodeRunID, nodeStatus string) *WorkflowRun {
+func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, taskID string, states map[string]string, nodeRunID, nodeStatus string) *Runflow {
 	t.Helper()
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:          "run-legacy-" + taskID,
 		TaskID:      taskID,
 		Version:     "legacy",
@@ -107,8 +107,8 @@ func seedLegacyImportRun(t *testing.T, ctx context.Context, store *TaskStore, ta
 		NodeStates:  states,
 		TriggeredBy: WorkflowTriggeredByLegacyImport,
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
 		ID: nodeRunID, RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: nodeStatus,

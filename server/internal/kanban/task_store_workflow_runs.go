@@ -9,32 +9,32 @@ import (
 	"time"
 )
 
-var ErrWorkflowRunNotFound = errors.New("workflow run not found on this task node")
+var ErrRunflowNotFound = errors.New("workflow run not found on this task node")
 
-// CreateWorkflowRunFromWorkflow 从控制面 Workflow 快照出一个新 Runflow：
+// CreateRunflowFromWorkflow 从控制面 Workflow 快照出一个新 Runflow：
 // 深拷贝图、Revision 从 1 起、不继承任何旧 Run 的完成状态、NodeRun、会话或
 // Worktree 绑定。Runflow 与 Workflow 从此各自独立演化（Runflow 编辑不回流定义）。
-func (s *TaskStore) CreateWorkflowRunFromWorkflow(ctx context.Context, taskID string, wf Workflow) (*WorkflowRun, error) {
+func (s *TaskStore) CreateRunflowFromWorkflow(ctx context.Context, taskID string, wf Workflow) (*Runflow, error) {
 	if strings.TrimSpace(taskID) == "" {
 		return nil, errors.New("task id required")
 	}
 	if strings.TrimSpace(wf.ID) == "" {
 		return nil, errors.New("workflow id required")
 	}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:         newRunID(),
 		TaskID:     taskID,
 		WorkflowID: wf.ID,
 		Revision:   1,
 		Graph:      cloneGraph(wf.Graph),
 	}
-	if err := s.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := s.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		return nil, err
 	}
 	return run, nil
 }
 
-func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *WorkflowRun) error {
+func (s *TaskStore) CreateRunflowAndSetEngine(ctx context.Context, run *Runflow) error {
 	if run == nil || strings.TrimSpace(run.ID) == "" || strings.TrimSpace(run.TaskID) == "" {
 		return errors.New("workflow run id and task id required")
 	}
@@ -102,11 +102,11 @@ func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *Work
 		// 绑定悬空（run 行不存在）时 fail closed。
 		// 例外：一次性迁移生成的 legacy_import Run 只是审计快照，不是活运行；
 		// 否则一条 waiting_user 的历史任务会永久挡住用户的新留言。
-		bound, berr := scanWorkflowRun(tx.QueryRowContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE id=?`, boundRunID))
+		bound, berr := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, boundRunID))
 		if berr != nil {
 			return fmt.Errorf("task %s has workflow engine bound to unreadable run %q: %w", run.TaskID, boundRunID, berr)
 		}
-		if !isTerminalStatus(ProjectStatusFromRun(bound)) && !workflowRunEnded(bound) && bound.TriggeredBy != WorkflowTriggeredByLegacyImport {
+		if !isTerminalStatus(ProjectStatusFromRun(bound)) && !runflowEnded(bound) && bound.TriggeredBy != WorkflowTriggeredByLegacyImport {
 			return ErrTaskAlreadyWorkflow
 		}
 	}
@@ -120,14 +120,14 @@ func (s *TaskStore) CreateWorkflowRunAndSetEngine(ctx context.Context, run *Work
 	return tx.Commit()
 }
 
-const workflowRunColumns = `id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id`
+const runflowColumns = `id,task_id,version,revision,graph_json,node_states_json,node_outputs_json,selected_routes_json,loop_state_json,loop_exit_expr_json,created_at,updated_at,integration_branch,triggered_by,activity_id,session_key,holds_used,graph_hash,workflow_id`
 
-func scanWorkflowRun(row interface{ Scan(...any) error }) (*WorkflowRun, error) {
-	var r WorkflowRun
+func scanRunflow(row interface{ Scan(...any) error }) (*Runflow, error) {
+	var r Runflow
 	var graph, states, outputs, routes, loops, exits, created, updated string
 	if err := row.Scan(&r.ID, &r.TaskID, &r.Version, &r.Revision, &graph, &states, &outputs, &routes, &loops, &exits, &created, &updated, &r.IntegrationBranch, &r.TriggeredBy, &r.ActivityID, &r.SessionKey, &r.HoldsUsed, &r.GraphHash, &r.WorkflowID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrWorkflowRunNotFound
+			return nil, ErrRunflowNotFound
 		}
 		return nil, err
 	}
@@ -159,24 +159,24 @@ func scanWorkflowRun(row interface{ Scan(...any) error }) (*WorkflowRun, error) 
 	return &r, nil
 }
 
-// WorkflowRunForTask returns the task's current run: the engine binding when it
+// RunflowForTask returns the task's current run: the engine binding when it
 // points at a workflow run, otherwise the most recently created run. With D14 a
 // task may own terminal history, so "first row for task" is no longer defined.
-func (s *TaskStore) WorkflowRunForTask(ctx context.Context, taskID string) (*WorkflowRun, error) {
+func (s *TaskStore) RunflowForTask(ctx context.Context, taskID string) (*Runflow, error) {
 	engine, err := taskEngineOf(ctx, s.db, taskID)
 	if err != nil {
 		return nil, err
 	}
-	if engine.Engine == EngineWorkflow && strings.TrimSpace(engine.WorkflowRunID) != "" {
-		return s.WorkflowRunByID(ctx, engine.WorkflowRunID)
+	if engine.Engine == EngineWorkflow && strings.TrimSpace(engine.RunflowID) != "" {
+		return s.RunflowByID(ctx, engine.RunflowID)
 	}
-	return scanWorkflowRun(s.db.QueryRowContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, taskID))
+	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, taskID))
 }
 
-// BoundWorkflowRunID 返回任务显式绑定的 Run id；没有绑定返回空串。
+// BoundRunflowID 返回任务显式绑定的 Run id；没有绑定返回空串。
 // 用来区分「直连任务本来就没有 Run」和「绑定过但 Run 丢了」——两者在
-// WorkflowRunForTask 里都表现为 ErrWorkflowRunNotFound。
-func (s *TaskStore) BoundWorkflowRunID(ctx context.Context, taskID string) (string, error) {
+// RunflowForTask 里都表现为 ErrRunflowNotFound。
+func (s *TaskStore) BoundRunflowID(ctx context.Context, taskID string) (string, error) {
 	engine, err := taskEngineOf(ctx, s.db, taskID)
 	if err != nil {
 		return "", err
@@ -184,19 +184,19 @@ func (s *TaskStore) BoundWorkflowRunID(ctx context.Context, taskID string) (stri
 	if engine.Engine != EngineWorkflow {
 		return "", nil
 	}
-	return strings.TrimSpace(engine.WorkflowRunID), nil
+	return strings.TrimSpace(engine.RunflowID), nil
 }
 
-// ListWorkflowRunsForTask returns the task's run history, newest first.
-func (s *TaskStore) ListWorkflowRunsForTask(ctx context.Context, taskID string) ([]*WorkflowRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC`, taskID)
+// ListRunflowsForTask returns the task's run history, newest first.
+func (s *TaskStore) ListRunflowsForTask(ctx context.Context, taskID string) ([]*Runflow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC`, taskID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []*WorkflowRun
+	var out []*Runflow
 	for rows.Next() {
-		run, err := scanWorkflowRun(rows)
+		run, err := scanRunflow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -204,31 +204,31 @@ func (s *TaskStore) ListWorkflowRunsForTask(ctx context.Context, taskID string) 
 	}
 	return out, rows.Err()
 }
-func (s *TaskStore) WorkflowRunByID(ctx context.Context, runID string) (*WorkflowRun, error) {
-	return scanWorkflowRun(s.db.QueryRowContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE id=?`, runID))
+func (s *TaskStore) RunflowByID(ctx context.Context, runID string) (*Runflow, error) {
+	return scanRunflow(s.db.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, runID))
 }
 
-// WorkflowRunSessionKey 读这一轮 Run 已经绑定的共享会话，没绑定返回空串。
-func (s *TaskStore) WorkflowRunSessionKey(ctx context.Context, runID string) (string, error) {
+// RunflowSessionKey 读这一轮 Run 已经绑定的共享会话，没绑定返回空串。
+func (s *TaskStore) RunflowSessionKey(ctx context.Context, runID string) (string, error) {
 	var key string
 	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id=?`, strings.TrimSpace(runID)).Scan(&key); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", ErrWorkflowRunNotFound
+			return "", ErrRunflowNotFound
 		}
 		return "", err
 	}
 	return strings.TrimSpace(key), nil
 }
 
-// SetWorkflowRunSessionKey 把这一轮 Run 绑到一条共享会话上（session_reuse_policy=run）。
+// SetRunflowSessionKey 把这一轮 Run 绑到一条共享会话上（session_reuse_policy=run）。
 //
 // 先到先得：只在 session_key 还是空的时候写入，然后读回最终值。并行分支同时
 // 首次执行时，两边都会尝试建会话，但只有一条会被记成 Run 的会话；调用方拿
 // 返回的 key 去跑节点，落败的那条会话不会被使用。
 //
-// 刻意不走 saveWorkflowRunTx / revision CAS：会话绑定不是运行状态，推进 revision
+// 刻意不走 saveRunflowTx / revision CAS：会话绑定不是运行状态，推进 revision
 // 会让正在跑的 driver 撞 ErrRunConflict。
-func (s *TaskStore) SetWorkflowRunSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {
+func (s *TaskStore) SetRunflowSessionKey(ctx context.Context, runID, sessionKey string) (string, error) {
 	runID = strings.TrimSpace(runID)
 	sessionKey = strings.TrimSpace(sessionKey)
 	if runID == "" || sessionKey == "" {
@@ -240,17 +240,17 @@ func (s *TaskStore) SetWorkflowRunSessionKey(ctx context.Context, runID, session
 	var current string
 	if err := s.db.QueryRowContext(ctx, `SELECT session_key FROM workflow_runs WHERE id=?`, runID).Scan(&current); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", ErrWorkflowRunNotFound
+			return "", ErrRunflowNotFound
 		}
 		return "", err
 	}
 	return strings.TrimSpace(current), nil
 }
 
-// WorkflowRunIDForSession 反查这条会话当前绑定的是哪一轮 Run。先看 Run 共享
+// RunflowIDForSession 反查这条会话当前绑定的是哪一轮 Run。先看 Run 共享
 // 会话（session_reuse_policy=run 的默认形态），再看节点会话。查询带上 task_id：
 // 同一会话 key 理论上不会跨任务，但脏数据不该把别任务的事件挂过来。
-func (s *TaskStore) WorkflowRunIDForSession(ctx context.Context, taskID, sessionKey string) (string, error) {
+func (s *TaskStore) RunflowIDForSession(ctx context.Context, taskID, sessionKey string) (string, error) {
 	taskID = strings.TrimSpace(taskID)
 	sessionKey = strings.TrimSpace(sessionKey)
 	if taskID == "" || sessionKey == "" {

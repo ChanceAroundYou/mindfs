@@ -9,7 +9,7 @@ import (
 // contextFixture 构造一个带指定图与上游产出的执行现场。Returned node 是
 // nodeID 对应的定义，nodeRun 用标准 attempt 键。上游产出直接放在
 // run.NodeOutputs 投影里，模拟正常收尾后的结构化输出。
-func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge, nodeID string, outputs map[string]map[string]any) (*TaskStore, *Service, *WorkflowRun, WorkflowNode, NodeRun) {
+func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, edges []WorkflowEdge, nodeID string, outputs map[string]map[string]any) (*TaskStore, *Service, *Runflow, WorkflowNode, NodeRun) {
 	t.Helper()
 	store, svc, run, _ := newWorkflowAttemptFixture(t, taskID, runID)
 	run.Graph = WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: nodes, Edges: edges}
@@ -27,7 +27,7 @@ func contextFixture(t *testing.T, taskID, runID string, nodes []WorkflowNode, ed
 	return store, svc, run, node, nodeRun
 }
 
-func prepareContextPrompt(t *testing.T, store *TaskStore, svc *Service, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) string {
+func prepareContextPrompt(t *testing.T, store *TaskStore, svc *Service, run *Runflow, node WorkflowNode, nodeRun NodeRun) string {
 	t.Helper()
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{})
 	exec, err := svc.PrepareWorkflowNode(context.Background(), store, run, node, nodeRun)

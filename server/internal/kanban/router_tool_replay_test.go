@@ -22,7 +22,7 @@ func TestReplayCompletedToolStepsIsIdempotentAndPreservesHistoricalAttempt(t *te
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	run := f.addRun(t, "task-1", "run-old", "user", map[string]string{"agent-1": NodeRunSuccess})
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-old"); err != nil {
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-old"); err != nil {
 		t.Fatal(err)
 	}
 	f.addNodeRun(t, NodeRun{ID: "nr-old", RunID: run.ID, NodeID: "agent-1", Attempt: 2, Status: NodeRunSuccess, SessionKey: "session-old"})
@@ -76,7 +76,7 @@ func TestReplayCompletedToolStepsContinuesAfterSessionFailure(t *testing.T) {
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunSuccess})
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-fail"); err != nil {
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-fail"); err != nil {
 		t.Fatal(err)
 	}
 	f.addNodeRun(t, NodeRun{ID: "nr-fail", RunID: run.ID, NodeID: "agent-1", Attempt: 1, Status: NodeRunSuccess, SessionKey: "session-fail"})

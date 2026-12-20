@@ -158,7 +158,7 @@ func (s *TaskStore) migrate() error {
 	if err := s.migrateSchema(); err != nil {
 		return err
 	}
-	// 历史阶段任务 → conversation + 内联 WorkflowRun。必须在所有相关表建好之后跑。
+	// 历史阶段任务 → conversation + 内联 Runflow。必须在所有相关表建好之后跑。
 	// 转换失败只记录、不阻断启动：事务已回滚，任务仍可按旧模型读，下一次启动会再试。
 	// 成功时由转换器自己把结果追加到库同目录的 migration log。
 	if stats, convErr := ConvertStagesToConversation(context.Background(), s.db, StageConversionOptions{}); convErr != nil {
@@ -247,7 +247,7 @@ func (s *TaskStore) migrateSchema() error {
 		return err
 	}
 	// Execute workflow runs DDL before Park DDL (Park references workflow_node_runs)
-	if _, err := s.db.Exec(schemaWorkflowRunsDDL); err != nil {
+	if _, err := s.db.Exec(schemaRunflowsDDL); err != nil {
 		return err
 	}
 	// G-WTL: workflow_workers / workflow_worker_queue / probe_backoff_state 的建表
@@ -419,18 +419,18 @@ func (s *TaskStore) migrateSchema() error {
 	if err := recordSchemaMigration(s.db, schemaStepTaskEngines); err != nil {
 		return err
 	}
-	if err := s.migrateWorkflowRuns(); err != nil {
+	if err := s.migrateRunflows(); err != nil {
 		return err
 	}
-	if err := recordSchemaMigration(s.db, schemaStepWorkflowRuns); err != nil {
+	if err := recordSchemaMigration(s.db, schemaStepRunflows); err != nil {
 		return err
 	}
 	// D13 append-only run ledger。必须在 workflow_runs 之后建（run 行先存在），
 	// 与投影同库；旧库升级只建新表，不改存量行。
-	if err := s.migrateWorkflowRunEvents(); err != nil {
+	if err := s.migrateRunflowEvents(); err != nil {
 		return err
 	}
-	if err := recordSchemaMigration(s.db, schemaStepWorkflowRunEvents); err != nil {
+	if err := recordSchemaMigration(s.db, schemaStepRunflowEvents); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(messageQueueDDL); err != nil {

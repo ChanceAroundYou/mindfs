@@ -223,7 +223,7 @@ func workflowDescendants(roots []string, graphs ...WorkflowDefinition) map[strin
 //   - edited/removed condition nodes get their SelectedRoutes entry cleared and
 //     their unselected/skipped descendants reset to pending for recomputation;
 //   - edited skipped nodes reset to pending so they can be selected again.
-func runflowApplyEditResets(run *WorkflowRun, oldGraph, newGraph WorkflowDefinition, rows []NodeRun) []string {
+func runflowApplyEditResets(run *Runflow, oldGraph, newGraph WorkflowDefinition, rows []NodeRun) []string {
 	if run == nil {
 		return nil
 	}
@@ -316,7 +316,7 @@ func runflowApplyEditResets(run *WorkflowRun, oldGraph, newGraph WorkflowDefinit
 
 // nextTopLevelAttempt returns a NodeRun with the next top-level attempt id so
 // synchronous nodes / skips can be recomputed without colliding with history.
-func internalTransitionNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (NodeRun, error) {
+func internalTransitionNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (NodeRun, error) {
 	rows, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		return NodeRun{}, err
@@ -331,7 +331,7 @@ func internalTransitionNode(ctx context.Context, store *TaskStore, run *Workflow
 	return n, nil
 }
 
-func pendingConditionRecompute(run *WorkflowRun) bool {
+func pendingConditionRecompute(run *Runflow) bool {
 	if run == nil {
 		return false
 	}
@@ -344,7 +344,7 @@ func pendingConditionRecompute(run *WorkflowRun) bool {
 }
 
 // saveEditedRun 在同一事务里提交图、重新排队和审计事件。保留原节点和绑定。
-func (s *TaskStore) saveEditedRun(ctx context.Context, run *WorkflowRun, old WorkflowDefinition, rows []NodeRun, busy func(string) bool) error {
+func (s *TaskStore) saveEditedRun(ctx context.Context, run *Runflow, old WorkflowDefinition, rows []NodeRun, busy func(string) bool) error {
 	latest := latestTopLevelStatuses(rows)
 	changed := editedRunflowNodeIDs(old, run.Graph)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -369,7 +369,7 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *WorkflowRun, old Wor
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM workflow_node_runs newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, NodeRunQueued, workflowRunNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
+		res, err := tx.ExecContext(ctx, `UPDATE workflow_node_runs SET status=?,execution_gen=execution_gen+1,model=?,input_json=?,output_json='{}',started_at='',finished_at='',not_before='',updated_at=? WHERE id=? AND run_id=? AND status=? AND execution_gen=? AND session_key=? AND binding_version=? AND NOT EXISTS(SELECT 1 FROM workflow_node_runs newer WHERE newer.run_id=? AND newer.node_id=? AND newer.loop_path='' AND newer.iteration=0 AND newer.attempt>?)`, NodeRunQueued, runflowNodeModelForAttempt(run, n), raw, now.Format(time.RFC3339Nano), n.ID, run.ID, n.Status, n.ExecutionGen, n.SessionKey, n.BindingVersion, run.ID, n.NodeID, n.Attempt)
 		if err != nil {
 			return err
 		}
@@ -380,12 +380,12 @@ func (s *TaskStore) saveEditedRun(ctx context.Context, run *WorkflowRun, old Wor
 		}
 		run.NodeStates[node.ID] = NodeRunPending
 		delete(run.NodeOutputs, node.ID)
-		_, err = appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{RunID: run.ID, Type: WorkflowEventNodeRequeued, NodeID: n.NodeID, NodeRunID: n.ID, Attempt: n.Attempt, CreatedAt: now, Payload: map[string]any{"reason": "runflow_edit", "previous_status": n.Status, "previous_output": n.Output, "execution_gen": n.ExecutionGen + 1}})
+		_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: run.ID, Type: WorkflowEventNodeRequeued, NodeID: n.NodeID, NodeRunID: n.ID, Attempt: n.Attempt, CreatedAt: now, Payload: map[string]any{"reason": "runflow_edit", "previous_status": n.Status, "previous_output": n.Output, "execution_gen": n.ExecutionGen + 1}})
 		if err != nil {
 			return err
 		}
 	}
-	if err := s.saveWorkflowRunTx(ctx, tx, run); err != nil {
+	if err := s.saveRunflowTx(ctx, tx, run); err != nil {
 		return err
 	}
 	return tx.Commit()

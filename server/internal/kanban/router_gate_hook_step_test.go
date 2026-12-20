@@ -21,8 +21,8 @@ func TestRouterGateWaitingHookThenScanOneStep(t *testing.T) {
 		ReplyToID: "uact-gate-hook-step", Status: ActivityStatusRunning}); err != nil {
 		t.Fatalf("insert reply activity: %v", err)
 	}
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	nodeRuns, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {

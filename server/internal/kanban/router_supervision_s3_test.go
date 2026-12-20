@@ -18,7 +18,7 @@ type fakeRunResumer struct {
 	err   error
 }
 
-func (f *fakeRunResumer) WakeWorkflowRun(_ context.Context, rootID, taskID, cause string) error {
+func (f *fakeRunResumer) WakeRunflow(_ context.Context, rootID, taskID, cause string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, rootID+"/"+taskID+"/"+cause)

@@ -40,9 +40,9 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 	}
 
 	// 跑一拍巡检
-	err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now)
+	err := svc.recheckRecoveredRunflows(ctx, root.ID, now)
 	if err != nil {
-		t.Fatalf("recheckRecoveredWorkflowRuns failed: %v", err)
+		t.Fatalf("recheckRecoveredRunflows failed: %v", err)
 	}
 
 	// 验证节点被恢复到 queued
@@ -55,9 +55,9 @@ func TestRecheckAutoRestoreActiveWorker(t *testing.T) {
 	}
 
 	// 验证有恢复事件
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents failed: %v", err)
+		t.Fatalf("ListRunflowEvents failed: %v", err)
 	}
 	found := false
 	for _, ev := range events {
@@ -104,9 +104,9 @@ func TestRecheckNoRestoreInactiveWorker(t *testing.T) {
 
 	// 跑一拍巡检
 	now := time.Now().UTC()
-	err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now)
+	err := svc.recheckRecoveredRunflows(ctx, root.ID, now)
 	if err != nil {
-		t.Fatalf("recheckRecoveredWorkflowRuns failed: %v", err)
+		t.Fatalf("recheckRecoveredRunflows failed: %v", err)
 	}
 
 	// 验证节点状态没变（仍是 unknown）
@@ -153,9 +153,9 @@ func TestRecheckNoRestoreStaleWorker(t *testing.T) {
 	}
 
 	// 跑一拍巡检
-	err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now)
+	err := svc.recheckRecoveredRunflows(ctx, root.ID, now)
 	if err != nil {
-		t.Fatalf("recheckRecoveredWorkflowRuns failed: %v", err)
+		t.Fatalf("recheckRecoveredRunflows failed: %v", err)
 	}
 
 	// 验证节点状态没变（仍是 cancelled）

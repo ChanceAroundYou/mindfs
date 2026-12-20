@@ -55,12 +55,12 @@ func newGitWorkflowFixture(t *testing.T, mainDir, taskID, runID, integration str
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{
 		"prompt": "实现登录页", "worktree": "independent",
 	}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: integration,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	wf := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(wf)
@@ -327,7 +327,7 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 	}
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
 	// 生产路径在 merge 前写下的持久证据。
-	if _, err := f.store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
 		NodeRunID: nr.ID, Attempt: nr.Attempt,
 		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
@@ -341,9 +341,9 @@ func TestWorkflowNodeRestartAfterAgentDoneResumesMergeOnce(t *testing.T) {
 		t.Fatalf("pre-restart merge commits = %d, want 1", n)
 	}
 
-	plan, err := f.svc.recoverWorkflowRunsOnStartup(ctx, f.root.ID, f.store, nil)
+	plan, err := f.svc.recoverRunflowsOnStartup(ctx, f.root.ID, f.store, nil)
 	if err != nil {
-		t.Fatalf("recoverWorkflowRunsOnStartup: %v", err)
+		t.Fatalf("recoverRunflowsOnStartup: %v", err)
 	}
 	if len(plan.ResumeNodeRunIDs) != 1 || plan.ResumeNodeRunIDs[0] != nr.ID {
 		t.Fatalf("resume plan = %#v, want node run %s", plan.ResumeNodeRunIDs, nr.ID)
@@ -383,8 +383,8 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	next := WorkflowNode{ID: "next", Kind: NodeKindAgent, Params: map[string]any{"prompt": "继续"}}
 	f.run.Graph.Nodes = append(f.run.Graph.Nodes, next)
 	f.run.Graph.Edges = append(f.run.Graph.Edges, WorkflowEdge{From: f.node.ID, To: next.ID})
-	if err := f.store.SaveWorkflowRun(ctx, f.run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := f.store.SaveRunflow(ctx, f.run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 
 	nr := f.beginNodeRun(t, "nr-restart-next")
@@ -396,7 +396,7 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 		t.Fatalf("PrepareWorkflowNodeWorktree: %v", err)
 	}
 	commitInDir(t, lease.RootPath, "feature.txt", "x\n", "work")
-	if _, err := f.store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := f.store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: f.run.ID, Type: WorkflowEventNodeAgentDone, NodeID: f.node.ID,
 		NodeRunID: nr.ID, Attempt: nr.Attempt,
 		Payload: map[string]any{"output": map[string]any{"summary": "done"}},
@@ -406,13 +406,13 @@ func TestWorkflowRecoveryResumeMergeWakesDownstream(t *testing.T) {
 	gitForTest(t, mainDir, "merge", "--no-ff", "-m", "Merge branch '"+lease.Entry.Branch+"'", lease.Entry.Branch)
 	lease.Release()
 
-	if _, err := f.svc.recoverWorkflowRunsOnStartup(ctx, f.root.ID, f.store, nil); err != nil {
-		t.Fatalf("recoverWorkflowRunsOnStartup: %v", err)
+	if _, err := f.svc.recoverRunflowsOnStartup(ctx, f.root.ID, f.store, nil); err != nil {
+		t.Fatalf("recoverRunflowsOnStartup: %v", err)
 	}
 	idle, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := f.svc.WaitWorkflowRunIdle(idle, f.root.ID, "restart-next-task"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := f.svc.WaitRunflowIdle(idle, f.root.ID, "restart-next-task"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	downstream, err := f.store.WorkflowNodeRunByKey(ctx, f.run.ID, next.ID, "", 0, 1)
 	if err != nil {

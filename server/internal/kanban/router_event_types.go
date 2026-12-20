@@ -90,7 +90,7 @@ type RouterEvent struct {
 	ID               string // newID("revt")
 	RootID           string
 	TaskID           string
-	RunID            string // 关联 WorkflowRun；startup_reconcile 也必须有
+	RunID            string // 关联 Runflow；startup_reconcile 也必须有
 	Kind             RouterEventKind
 	InstanceKey      string // 事件实例稳定标识（见 RouterEventInstanceKey）
 	UniqueKey        string // taskID\x00runID\x00kind\x00InstanceKey

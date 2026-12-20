@@ -5,9 +5,9 @@ import (
 	"errors"
 )
 
-// backfillWorkflowRunStopped 给「已经停下、但投影没写完」的历史 Run 补投影。
+// backfillRunflowStopped 给「已经停下、但投影没写完」的历史 Run 补投影。
 //
-// 与 projectWorkflowRunStopped 的分工：那个只在本次启动刚把在飞行标成 unknown
+// 与 projectRunflowStopped 的分工：那个只在本次启动刚把在飞行标成 unknown
 // 时跑；这里按 unknown 行反查所有历史 Run（含任务早已收尾/归档的），只补**缺失**
 // 的键，绝不覆盖已有终态证据：
 //   - 最新尝试行是终态 / waiting_user → 用行状态（unknown 仍是 unknown，
@@ -18,9 +18,9 @@ import (
 //
 // 投影补完再结算还挂在 running/pending 的回复活动：那是 #86 里转了十几个小时的
 // 那一行。幂等 —— 投影齐了就不再写事件、活动已终态就不再改。
-func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {
+func (s *Service) backfillRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return err
 		}
@@ -58,7 +58,7 @@ func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskSto
 			}
 		}
 		if len(filled)+len(frozen) > 0 {
-			err := store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+			err := store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 				Type: WorkflowEventNodeUnknown,
 				Payload: map[string]any{
 					"reason":          "startup_projection_backfill",
@@ -80,7 +80,7 @@ func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskSto
 	return ErrRunConflict
 }
 
-// projectWorkflowRunStopped 把「重启后彻底停下的一轮」补成完整投影。
+// projectRunflowStopped 把「重启后彻底停下的一轮」补成完整投影。
 //
 // 投影只在节点终态时写，重启把 running 行标成 unknown 时投影还是空的（#86：
 // 时间线 0 个节点），而下游从没 claim 过的节点会被当成「还会动」，Router 于是
@@ -89,9 +89,9 @@ func (s *Service) backfillWorkflowRunStopped(ctx context.Context, store *TaskSto
 //   - unknown 行 → 投影 unknown（保留证据，不删 NodeOutputs）；
 //   - 其余还没收尾的节点 → cancelled（这一轮放弃了它们；与取代时的冻结一致，
 //     但 unknown 保持 unknown，不覆盖「副作用不明」这个事实）。
-func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStore, runID string) error {
+func (s *Service) projectRunflowStopped(ctx context.Context, store *TaskStore, runID string) error {
 	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return err
 		}
@@ -121,7 +121,7 @@ func (s *Service) projectWorkflowRunStopped(ctx context.Context, store *TaskStor
 			run.NodeStates[node.ID] = NodeRunCancelled
 			frozen = append(frozen, node.ID)
 		}
-		err = store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+		err = store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 			Type: WorkflowEventNodeUnknown,
 			Payload: map[string]any{
 				"reason":          "startup_ambiguous_side_effect",

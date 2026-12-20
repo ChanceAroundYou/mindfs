@@ -29,9 +29,9 @@ func TestActivityService_NoWorkflowsFallsBackToBuiltInWorkflow(t *testing.T) {
 	if agentAct.RunID == "" {
 		t.Fatal("fallback must link the agent activity to the built-in runflow")
 	}
-	run, err := f.tasks.WorkflowRunForTask(ctx, "task-1")
+	run, err := f.tasks.RunflowForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)

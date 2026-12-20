@@ -14,7 +14,7 @@ import (
 // 判定收尾会让重试失败的节点蒙混过关。
 //
 // 工作区根的解析与路径落点在 workflow_completion_paths.go。
-func evaluateCompletionRequirement(ctx context.Context, s *Service, store *TaskStore, task Task, run *WorkflowRun, rows []NodeRun, rowsErr error, req CompletionRequirement) CompletionItemStatus {
+func evaluateCompletionRequirement(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []NodeRun, rowsErr error, req CompletionRequirement) CompletionItemStatus {
 	item := CompletionItemStatus{ID: req.ID, Label: req.Label, Kind: req.Kind, NodeID: strings.TrimSpace(req.NodeID)}
 	if item.Label == "" {
 		item.Label = req.ID
@@ -116,7 +116,7 @@ func evaluateGateApproved(item *CompletionItemStatus, rows []NodeRun, rowsErr er
 	item.Detail = fmt.Sprintf("审批节点 %s 已给出 %s", nodeID, want)
 }
 
-func evaluateAllNodesTerminal(item *CompletionItemStatus, run *WorkflowRun, rows []NodeRun, rowsErr error) {
+func evaluateAllNodesTerminal(item *CompletionItemStatus, run *Runflow, rows []NodeRun, rowsErr error) {
 	if rowsErr != nil {
 		item.Detail = "读取节点运行失败：" + rowsErr.Error()
 		return
@@ -125,7 +125,7 @@ func evaluateAllNodesTerminal(item *CompletionItemStatus, run *WorkflowRun, rows
 		item.Detail = "没有工作流运行"
 		return
 	}
-	if workflowRunHasOpenNodes(run, rows) {
+	if runflowHasOpenNodes(run, rows) {
 		item.Detail = "还有节点没有收尾"
 		return
 	}
@@ -146,7 +146,7 @@ func evaluateAllNodesTerminal(item *CompletionItemStatus, run *WorkflowRun, rows
 
 // completionNodeSettled 先看投影，投影落后时用该节点最新一行兜底（只认
 // success/skipped —— cancelled/failed 是被中止的证据，不是完成）。
-func completionNodeSettled(run *WorkflowRun, rows []NodeRun, nodeID string) bool {
+func completionNodeSettled(run *Runflow, rows []NodeRun, nodeID string) bool {
 	switch run.NodeStates[nodeID] {
 	case NodeRunSuccess, NodeRunSkipped:
 		return true
@@ -160,7 +160,7 @@ func completionNodeSettled(run *WorkflowRun, rows []NodeRun, nodeID string) bool
 
 // completionNodeHasConclusion 是「这一轮对节点已有说法」：成功、跳过、失败、
 // 结果未落定、被中止都算；只有 running/pending/queued/waiting_user 才叫没收尾。
-func completionNodeHasConclusion(run *WorkflowRun, rows []NodeRun, nodeID string) bool {
+func completionNodeHasConclusion(run *Runflow, rows []NodeRun, nodeID string) bool {
 	if completionNodeSettled(run, rows, nodeID) {
 		return true
 	}
@@ -195,7 +195,7 @@ func completionItemsPassed(items []CompletionItemStatus) bool {
 // 未验证 / 结果没落定 / 被中止都算硬缺口。此前它们只标 needs_user 等用户确认，
 // 而确认动作没有生产入口，任务只能反复 park；现在它们照常驳回，Router 拿到
 // completion_blocked 后用 router_read_node_session + router_reconcile_node 定论。
-func evaluateImplicitContract(run *WorkflowRun, rows []NodeRun, rowsErr error) []CompletionItemStatus {
+func evaluateImplicitContract(run *Runflow, rows []NodeRun, rowsErr error) []CompletionItemStatus {
 	terminal := CompletionItemStatus{ID: "nodes_terminal", Label: "所有节点都已结束", Kind: "_implicit_terminal"}
 	if rowsErr != nil {
 		terminal.Detail = "读取节点运行失败：" + rowsErr.Error()

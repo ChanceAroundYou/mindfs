@@ -131,9 +131,9 @@ type Service struct {
 	sessionFollowMu  sync.Mutex
 	sessionAnswered  map[string]bool
 	sessionOutOfBand map[string]bool
-	// workflowRunSessionLocks 串行化「同一轮 Run 首次绑定共享会话」：并行分支
+	// runflowSessionLocks 串行化「同一轮 Run 首次绑定共享会话」：并行分支
 	// 同时起步时只能有一条会话被记成 Run 的会话，否则另一条立刻变成孤儿。
-	workflowRunSessionLocks map[string]*workflowFinishLock
+	runflowSessionLocks map[string]*workflowFinishLock
 	// finishTurnDone 是「收尾回合跑完之后」的回调，由 api 层在装配时挂上。
 	// 见 worktree_finish.go 的 notifyFinishTurnOutcome。
 	finishTurnDone func(rootID, taskID string, succeeded bool)
@@ -191,7 +191,7 @@ type Service struct {
 	routerTranscripts    RouterTranscriptReader
 	routerToolCallReplay RouterToolCallReplayReader
 	// runResumerOverride 允许装配/测试替换「唤醒 Run」端口（S3 监管动作）。
-	// nil 时 ActivityServiceForRoot 用 Service 自身（WakeWorkflowRun）。
+	// nil 时 ActivityServiceForRoot 用 Service 自身（WakeRunflow）。
 	runResumerOverride ActivityRunResumer
 }
 
@@ -209,7 +209,7 @@ var ErrTaskSessionRunning = errors.New("任务关联的会话正在回复中，�
 var ErrFinishStageExists = errors.New("该任务已在收尾流程中")
 
 func NewService(roots RootProvider) *Service {
-	return &Service{Roots: roots, stores: map[string]*TaskStore{}, taskFinish: map[string]*finishToken{}, workflowDrives: map[string]*workflowDrive{}, workflowTerminators: map[string]WorkflowNodeTerminator{}, workflowFinishLocks: map[string]*workflowFinishLock{}, workflowRunSessionLocks: map[string]*workflowFinishLock{}, workflowCancelTimeout: 10 * time.Second, compressedReplies: map[string]compressedReply{}, turnTerminations: newTurnTerminations(), inspectionDedupe: newInspectionDedupe()}
+	return &Service{Roots: roots, stores: map[string]*TaskStore{}, taskFinish: map[string]*finishToken{}, workflowDrives: map[string]*workflowDrive{}, workflowTerminators: map[string]WorkflowNodeTerminator{}, workflowFinishLocks: map[string]*workflowFinishLock{}, runflowSessionLocks: map[string]*workflowFinishLock{}, workflowCancelTimeout: 10 * time.Second, compressedReplies: map[string]compressedReply{}, turnTerminations: newTurnTerminations(), inspectionDedupe: newInspectionDedupe()}
 }
 
 // lockWorkflowNodeFinish 取得某个 NodeRun 的收尾锁。取消路径与合并收尾路径
@@ -245,10 +245,10 @@ func (s *Service) lockWorkflowNodeFinish(nodeRunID string) func() {
 	}
 }
 
-// lockWorkflowRunSession 取得某一轮 Run 的「首次绑定共享会话」锁。与
+// lockRunflowSession 取得某一轮 Run 的「首次绑定共享会话」锁。与
 // lockWorkflowNodeFinish 同一套引用计数语义：持锁期间完成「读 Run 会话 →
 // 没有就建 → 写回 Run」这一整段，并行分支才不会各开一条会话。
-func (s *Service) lockWorkflowRunSession(runID string) func() {
+func (s *Service) lockRunflowSession(runID string) func() {
 	if s == nil {
 		return func() {}
 	}
@@ -257,13 +257,13 @@ func (s *Service) lockWorkflowRunSession(runID string) func() {
 		return func() {}
 	}
 	s.mu.Lock()
-	if s.workflowRunSessionLocks == nil {
-		s.workflowRunSessionLocks = map[string]*workflowFinishLock{}
+	if s.runflowSessionLocks == nil {
+		s.runflowSessionLocks = map[string]*workflowFinishLock{}
 	}
-	lock := s.workflowRunSessionLocks[runID]
+	lock := s.runflowSessionLocks[runID]
 	if lock == nil {
 		lock = &workflowFinishLock{}
-		s.workflowRunSessionLocks[runID] = lock
+		s.runflowSessionLocks[runID] = lock
 	}
 	lock.refs++
 	s.mu.Unlock()
@@ -272,8 +272,8 @@ func (s *Service) lockWorkflowRunSession(runID string) func() {
 		lock.mu.Unlock()
 		s.mu.Lock()
 		lock.refs--
-		if lock.refs == 0 && s.workflowRunSessionLocks[runID] == lock {
-			delete(s.workflowRunSessionLocks, runID)
+		if lock.refs == 0 && s.runflowSessionLocks[runID] == lock {
+			delete(s.runflowSessionLocks, runID)
 		}
 		s.mu.Unlock()
 	}

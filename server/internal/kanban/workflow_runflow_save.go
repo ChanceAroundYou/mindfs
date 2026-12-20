@@ -23,9 +23,9 @@ func (s *ActivityService) RequestWorkflowSave(ctx context.Context, task Task, de
 	if decisionID == "" {
 		return TaskActivity{}, errors.New("workflow save request requires a decision id")
 	}
-	run, err := s.tasks.WorkflowRunForTask(ctx, task.ID)
+	run, err := s.tasks.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		if errors.Is(err, ErrWorkflowRunNotFound) {
+		if errors.Is(err, ErrRunflowNotFound) {
 			return TaskActivity{}, fmt.Errorf("task %s has no runflow; nothing to save as workflow", task.ID)
 		}
 		return TaskActivity{}, err

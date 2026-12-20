@@ -18,7 +18,7 @@ func TestRouterEventSourcesIndependentFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		run.NodeStates[id] = NodeRunFail
-		if err := f.store.SaveWorkflowRun(context.Background(), run); err != nil {
+		if err := f.store.SaveRunflow(context.Background(), run); err != nil {
 			t.Fatal(err)
 		}
 		got := f.scan(t, now.Add(time.Duration(i)*time.Minute)).Produced

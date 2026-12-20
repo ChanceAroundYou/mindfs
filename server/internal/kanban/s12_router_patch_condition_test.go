@@ -59,7 +59,7 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	// pending，run_failed 事件进入待消费。
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
-		run, err := f.store.WorkflowRunForTask(ctx, "task-1")
+		run, err := f.store.RunflowForTask(ctx, "task-1")
 		if err != nil || run == nil {
 			return false
 		}
@@ -75,8 +75,8 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	}
 	// Run 投影落到失败：任务头因运行时守卫停在 running，但这一轮 Run 已经
 	// 没有可推进的节点 —— 这就是 §2.5 的死角形状，只能靠修图走出来。
-	failedRun, err := f.store.WorkflowRunByID(ctx, runID)
-	journeyRequireNoErr(t, err, "WorkflowRunByID(condition failure)")
+	failedRun, err := f.store.RunflowByID(ctx, runID)
+	journeyRequireNoErr(t, err, "RunflowByID(condition failure)")
 	if projected := ProjectStatusFromRun(failedRun); projected != StatusFail {
 		t.Fatalf("run projection = %q after condition failure, want fail", projected)
 	}
@@ -107,8 +107,8 @@ func TestRouterPatchRepairsFailedConditionAndDriverContinues(t *testing.T) {
 	secondAction := second.Actions[0]
 	baseRevision, convErr := strconv.Atoi(strings.TrimSpace(secondAction.Patch.BaseRevision))
 	journeyRequireNoErr(t, convErr, "parse patch base revision")
-	patched, err := f.store.WorkflowRunByID(ctx, runID)
-	journeyRequireNoErr(t, err, "WorkflowRunByID(after patch)")
+	patched, err := f.store.RunflowByID(ctx, runID)
+	journeyRequireNoErr(t, err, "RunflowByID(after patch)")
 	if patched.Revision <= baseRevision {
 		t.Fatalf("run revision = %d, want > base %d", patched.Revision, baseRevision)
 	}

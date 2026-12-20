@@ -18,7 +18,7 @@ type LegacyImportRunRef struct {
 // ListLegacyImportRunsOnTerminalTasks 返回任务已终态的 legacy 审计 Run。
 //
 // 这类 Run 是 ConvertStagesToConversation 留下的历史快照：它不进
-// recoverWorkflowRunsOnStartup（那里按 triggered_by 排除），run_id 也不为空，
+// recoverRunflowsOnStartup（那里按 triggered_by 排除），run_id 也不为空，
 // 所以直连孤儿回复（run_id=”）同样收不到它。结果是迁移那一刻刚好在跑的节点
 // 与回复永远停在 pending/running。任务非终态的一律不碰：那可能是用户正在继续
 // 处理的历史任务，冻结它等于替用户做决定。
@@ -113,7 +113,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 	if err := tx.QueryRowContext(ctx, `SELECT revision, node_states_json FROM workflow_runs WHERE id = ?`, runID).
 		Scan(&revision, &statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrWorkflowRunNotFound
+			return nil, ErrRunflowNotFound
 		}
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (s *TaskStore) SettleLegacyImportRun(ctx context.Context, runID string, fin
 	}
 
 	if len(openNodes) > 0 || len(frozen) > 0 {
-		if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+		if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 			RunID: runID, Type: WorkflowEventNodeCancelled,
 			Payload: map[string]any{
 				"reason":              "legacy_import_leftover",
@@ -171,7 +171,7 @@ func (s *TaskStore) legacyImportProjectionOpen(ctx context.Context, runID string
 	var statesJSON string
 	if err := s.db.QueryRowContext(ctx, `SELECT node_states_json FROM workflow_runs WHERE id = ?`, runID).Scan(&statesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, ErrWorkflowRunNotFound
+			return false, ErrRunflowNotFound
 		}
 		return false, err
 	}

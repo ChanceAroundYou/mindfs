@@ -161,7 +161,7 @@ func (s *TaskStore) ClaimWorkflowNodeRun(ctx context.Context, n NodeRun) (NodeRu
 	}
 	if inserted == 1 {
 		// 账本与 claim 同事务：没有 queued 事件的行等于没有赢家。
-		if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+		if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 			RunID: n.RunID, Type: WorkflowEventNodeQueued, NodeID: n.NodeID, NodeRunID: n.ID,
 			Attempt: n.Attempt, Payload: map[string]any{
 				"status": n.Status, "agent": n.Agent,
@@ -216,7 +216,7 @@ func (s *TaskStore) BeginWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, s
 	if changed != 1 {
 		return fmt.Errorf("%w: %s cannot transition to running (row not queued or task paused/terminal)", ErrWorkflowNodeRunNotQueued, nodeRun.ID)
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeStarted, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: map[string]any{
 			"agent": nodeRun.Agent,
@@ -249,7 +249,7 @@ func (s *TaskStore) BindWorkflowNodeSession(ctx context.Context, nodeRun NodeRun
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot bind session while not running", nodeRun.ID)
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeSessionBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey},
 	}); err != nil {
@@ -288,7 +288,7 @@ func (s *TaskStore) BindWorkflowNodeWorktree(ctx context.Context, nodeRun NodeRu
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot bind worktree while not running", nodeRun.ID)
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeWorktreeBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: map[string]any{
 			"worktree_id": entry.WorktreeID, "path": entry.Path, "branch": entry.Branch,
@@ -334,7 +334,7 @@ func (s *TaskStore) FinishWorkflowNodeRun(ctx context.Context, nodeRun NodeRun, 
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot finish from a non-running state or stale session", nodeRun.ID)
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: nodeRun.RunID, Type: eventType, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: payload, CreatedAt: finishedAt,
 	}); err != nil {
@@ -360,12 +360,12 @@ func (s *TaskStore) LatestWorkflowNodeSessionKey(ctx context.Context, runID, nod
 	return key, nil
 }
 
-// ListWorkflowRunIDsWithUnknownNodes 找出「有 unknown 行、需要回填投影」的 Run。
+// ListRunflowIDsWithUnknownNodes 找出「有 unknown 行、需要回填投影」的 Run。
 //
 // 启动对账原来只看 queued/running 行，所以 #86 那种已经停下、甚至任务早已收尾的
 // 历史 Run 永远不会被扫到（投影 0 个节点、回复一直转圈）。按 unknown 行反查是
 // 唯一不依赖「还有 open 行」的入口。
-func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]string, error) {
+func (s *TaskStore) ListRunflowIDsWithUnknownNodes(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE status IN (?, ?) ORDER BY run_id`,
 		NodeRunUnknown, NodeRunCancelled)
@@ -384,8 +384,8 @@ func (s *TaskStore) ListWorkflowRunIDsWithUnknownNodes(ctx context.Context) ([]s
 	return out, rows.Err()
 }
 
-// WorkflowRunIDsByNodeSessionKey returns every historical Run that bound the session to a NodeRun.
-func (s *TaskStore) WorkflowRunIDsByNodeSessionKey(ctx context.Context, sessionKey string) ([]string, error) {
+// RunflowIDsByNodeSessionKey returns every historical Run that bound the session to a NodeRun.
+func (s *TaskStore) RunflowIDsByNodeSessionKey(ctx context.Context, sessionKey string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT run_id FROM workflow_node_runs WHERE session_key=? ORDER BY run_id`,
 		strings.TrimSpace(sessionKey))

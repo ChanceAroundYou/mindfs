@@ -180,7 +180,7 @@ func workflowPreferredConnector(profile WorkflowNodeAgentProfile) string {
 	return strings.ToLower(strings.TrimSpace(profile.Agent))
 }
 
-// workflowRunNodeModelForAttempt derives the model a NEW retry or answered
+// runflowNodeModelForAttempt derives the model a NEW retry or answered
 // attempt must execute with from the *current* Run graph. set_node_model edits
 // the graph, so copying the previous row's Model would pin every later attempt
 // to the pre-edit value.
@@ -190,7 +190,7 @@ func workflowPreferredConnector(profile WorkflowNodeAgentProfile) string {
 // capability fallback) keeps the frozen, already-dropped model instead of
 // leaking a selector across harnesses. Legacy rows without CapabilityBasis use
 // the graph profile directly at execution, so the graph model is returned as is.
-func workflowRunNodeModelForAttempt(run *WorkflowRun, original NodeRun) string {
+func runflowNodeModelForAttempt(run *Runflow, original NodeRun) string {
 	if run == nil {
 		return original.Model
 	}

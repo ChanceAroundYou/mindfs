@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// 历史阶段任务 → 对话 + WorkflowRun 的一次性转换。
+// 历史阶段任务 → 对话 + Runflow 的一次性转换。
 //
 // 转换是**单向**的：转换后任务不再有 stages，legacy 引擎也不会再推进它。
 // 旧行先整行复制到 *_backup_legacy* 表，再改 tasks。回滚只能从备份恢复，
@@ -116,7 +116,7 @@ type StageConversionStats struct {
 }
 
 // ConvertStagesToConversation 扫描 tasks，把 task_type='stage' 的任务转成
-// conversation + 内联 WorkflowRun。db 必须是任务节点的 SQLite（每项目一份）。
+// conversation + 内联 Runflow。db 必须是任务节点的 SQLite（每项目一份）。
 func ConvertStagesToConversation(ctx context.Context, db *sql.DB, opts StageConversionOptions) (StageConversionStats, error) {
 	stats := StageConversionStats{}
 	if db == nil {
@@ -442,7 +442,7 @@ func markTaskConversationTx(ctx context.Context, tx *sql.Tx, taskID string) erro
 	return err
 }
 
-func upsertLegacyEngineTx(ctx context.Context, tx *sql.Tx, taskID string, run *WorkflowRun, now time.Time) error {
+func upsertLegacyEngineTx(ctx context.Context, tx *sql.Tx, taskID string, run *Runflow, now time.Time) error {
 	if run == nil {
 		_, err := tx.ExecContext(ctx, `DELETE FROM task_execution_engines WHERE task_id=?`, taskID)
 		return err

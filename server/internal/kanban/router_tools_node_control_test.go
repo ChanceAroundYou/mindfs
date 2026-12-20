@@ -16,8 +16,8 @@ import (
 
 func nodeControlBrief(open []SupervisionNodeState) *SituationBrief {
 	return &SituationBrief{
-		Task:    RouterBriefTask{Status: StatusRunning},
-		Trigger: RouterBriefTrigger{Kind: RouterTriggerUserMessage},
+		Task:        RouterBriefTask{Status: StatusRunning},
+		Trigger:     RouterBriefTrigger{Kind: RouterTriggerUserMessage},
 		Supervision: &SupervisionObservation{OpenNodes: open},
 	}
 }

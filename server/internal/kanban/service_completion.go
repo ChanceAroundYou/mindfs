@@ -18,7 +18,7 @@ const completionEvidenceIDPrefix = "completion-evidence:"
 // complete_task 的应用路径（Plan 2026-11-20 Task 5）。
 //
 // Router 的 complete_task 只是意图；这里在应用阶段重新求值完成契约：
-//   - 证据全部成立 → 复用 finishWorkflowRunByOperator 正式收尾（不新造收尾路径）；
+//   - 证据全部成立 → 复用 finishRunflowByOperator 正式收尾（不新造收尾路径）；
 //   - 证据不成立   → 任务原地不动，把缺口编号写成一条可见系统行。
 //
 // 求值只读任务库、NodeRun 行与磁盘，不读转录；重放按确定性 ID 幂等。
@@ -100,8 +100,8 @@ func (s *Service) applyCompleteTask(ctx context.Context, store *TaskStore, task 
 // 决策可能重放，也可能在补做之后才应用，按当前 Run 求值会让新一轮的证据替旧
 // 决策背书（Review Focus 5）。action 显式绑定优先；老决策读 brief —— 事件回合
 // 只认 brief.Event.RunID，用户回合认当轮 LatestRun。
-func (s *Service) completionDecisionRun(ctx context.Context, store *TaskStore, task Task, decision RouterDecision, action RouterAction) (*WorkflowRun, error) {
-	current, hasCurrent, err := s.workflowRunForTask(ctx, store, task.ID)
+func (s *Service) completionDecisionRun(ctx context.Context, store *TaskStore, task Task, decision RouterDecision, action RouterAction) (*Runflow, error) {
+	current, hasCurrent, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -150,9 +150,9 @@ func completionBriefRunIDOf(brief *SituationBrief) string {
 	return ""
 }
 
-// commitCompletion 正式收尾。工作流任务走 finishWorkflowRunByOperator（停 driver、
+// commitCompletion 正式收尾。工作流任务走 finishRunflowByOperator（停 driver、
 // 关 open 节点、写 run_completed、按操作员终态落任务状态）；直连任务只改任务状态。
-func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, summary, decisionID string) error {
+func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, summary, decisionID string) error {
 	// 同一条决策重放：已经收过尾就什么都不做。系统行本身也按确定 ID 插入。
 	repairsUsed := 0
 	verifierKey, verifierVerdict := "", ""
@@ -198,7 +198,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 	var runID string
 	if run != nil {
 		runID = run.ID
-		if _, err := s.finishWorkflowRunByOperator(ctx, task.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, reason); err != nil {
+		if _, err := s.finishRunflowByOperator(ctx, task.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, reason); err != nil {
 			return err
 		}
 	} else {
@@ -229,7 +229,7 @@ func (s *Service) commitCompletion(ctx context.Context, store *TaskStore, task T
 // 每拒绝一次算用掉一轮自动补做（repairs_used+1）。还有余额就落一条去重的
 // completion_blocked 事件让 Router 补做；余额用尽就写一条可见系统行、把任务
 // 停在 waiting_user，不再产生同缺口的事件 —— 补做不是无限循环。
-func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, report CompletionReport, decision RouterDecision) error {
+func (s *Service) blockCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow, report CompletionReport, decision RouterDecision) error {
 	gaps := completionGapLines(report)
 	runID := ""
 	if run != nil {
@@ -366,7 +366,7 @@ func completionReportJSON(report CompletionReport) string {
 // completionRecordCoversRound 判断已完成的记录是不是这一轮留下的。run 为空或记录
 // 里没有 run 时无从区分，按「是这一轮」处理 —— 守卫宁可多挡一次重放，也不能因为
 // 认不出轮次就把已收口的任务再结算一遍。
-func completionRecordCoversRound(existing TaskCompletion, run *WorkflowRun) bool {
+func completionRecordCoversRound(existing TaskCompletion, run *Runflow) bool {
 	if run == nil {
 		return true
 	}

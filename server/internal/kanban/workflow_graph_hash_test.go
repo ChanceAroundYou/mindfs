@@ -41,12 +41,12 @@ func TestWorkflowGraphHashIsOrderInsensitiveAndContentSensitive(t *testing.T) {
 	t.Fatal("nil 与空节点列表必须是同一张图")
 }
 
-func TestWorkflowRunPersistsGraphHashAcrossCreateAndEdit(t *testing.T) {
+func TestRunflowPersistsGraphHashAcrossCreateAndEdit(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-hash", "run-graph-hash", hashTestGraph("写代码"))
-	loaded, err := store.WorkflowRunByID(ctx, run.ID)
+	loaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if want := WorkflowGraphHash(run.Graph); loaded.GraphHash != want || want == "" {
 		t.Fatalf("persisted graph_hash = %q, want %q", loaded.GraphHash, want)
@@ -54,10 +54,10 @@ func TestWorkflowRunPersistsGraphHashAcrossCreateAndEdit(t *testing.T) {
 
 	edited := hashTestGraph("写代码")
 	edited.Nodes[0].Params["prompt"] = "写代码并自测"
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, loaded.Revision, edited); err != nil {
-		t.Fatalf("EditWorkflowRunGraph: %v", err)
+	if err := store.EditRunflowGraph(ctx, run.ID, loaded.Revision, edited); err != nil {
+		t.Fatalf("EditRunflowGraph: %v", err)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}

@@ -27,17 +27,17 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 // 迁移步骤 id 按执行顺序编号；已发布的 id 不再复用到别的步骤。
 const (
-	schemaStepTasks             = "001-tasks"
-	schemaStepComments          = "002-comments"
-	schemaStepActivities        = "003-task-activities"
-	schemaStepRouter            = "004-router"
-	schemaStepRouterEvents      = "005-router-events"
-	schemaStepWorktrees         = "006-task-worktrees"
-	schemaStepTaskEngines       = "007-task-engines"
-	schemaStepWorkflowRuns      = "008-workflow-runs"
-	schemaStepWorkflowRunEvents = "009-workflow-run-events"
-	schemaStepMessageQueue      = "010-message-queue"
-	schemaStepPendingAsks       = "011-pending-asks"
+	schemaStepTasks         = "001-tasks"
+	schemaStepComments      = "002-comments"
+	schemaStepActivities    = "003-task-activities"
+	schemaStepRouter        = "004-router"
+	schemaStepRouterEvents  = "005-router-events"
+	schemaStepWorktrees     = "006-task-worktrees"
+	schemaStepTaskEngines   = "007-task-engines"
+	schemaStepRunflows      = "008-workflow-runs"
+	schemaStepRunflowEvents = "009-workflow-run-events"
+	schemaStepMessageQueue  = "010-message-queue"
+	schemaStepPendingAsks   = "011-pending-asks"
 )
 
 // schemaStepIDs 是执行顺序的单一来源；测试用它校验账本。
@@ -49,8 +49,8 @@ var schemaStepIDs = []string{
 	schemaStepRouterEvents,
 	schemaStepWorktrees,
 	schemaStepTaskEngines,
-	schemaStepWorkflowRuns,
-	schemaStepWorkflowRunEvents,
+	schemaStepRunflows,
+	schemaStepRunflowEvents,
 	schemaStepMessageQueue,
 	schemaStepPendingAsks,
 }
@@ -378,7 +378,7 @@ CREATE INDEX IF NOT EXISTS idx_router_events_task ON router_events(task_id, crea
 `
 
 // 工作流运行快照与 NodeRun 尝试。
-const schemaWorkflowRunsDDL = `
+const schemaRunflowsDDL = `
 CREATE TABLE IF NOT EXISTS workflow_runs (
  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1, graph_json TEXT NOT NULL,
@@ -409,7 +409,7 @@ CREATE INDEX IF NOT EXISTS idx_workflow_node_runs_run ON workflow_node_runs(run_
 `
 
 // append-only 的 Run 事件账本。
-const schemaWorkflowRunEventsDDL = `
+const schemaRunflowEventsDDL = `
 CREATE TABLE IF NOT EXISTS workflow_run_events (
 	run_id TEXT NOT NULL,
 	seq INTEGER NOT NULL,

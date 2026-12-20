@@ -30,7 +30,7 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("migrate status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(ctx, rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	store, err := svc.TaskStoreForRoot(rootID)
@@ -38,20 +38,20 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 		t.Fatalf("TaskStoreForRoot: %v", err)
 	}
 	engine, err := store.TaskEngine(ctx, detail.Task.ID)
-	if err != nil || engine.WorkflowRunID == "" {
+	if err != nil || engine.RunflowID == "" {
 		t.Fatalf("engine=%+v err=%v", engine, err)
 	}
 
 	// 第二轮：再落一条 Run + 节点行（生产里是又一条留言被 Router 派给了工作流）。
-	round2 := &kanban.WorkflowRun{
-		ID:       engine.WorkflowRunID + "-round2",
+	round2 := &kanban.Runflow{
+		ID:       engine.RunflowID + "-round2",
 		TaskID:   detail.Task.ID,
 		Revision: 1,
 		Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{
 			{ID: "a", Name: "a", Kind: kanban.NodeKindAgent},
 		}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, round2); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, round2); err != nil {
 		t.Fatalf("create round2 run: %v", err)
 	}
 	if _, claimed, err := store.ClaimWorkflowNodeRun(ctx, kanban.NodeRun{
@@ -86,7 +86,7 @@ func TestWorkflowNodeRunsListReturnsEveryRound(t *testing.T) {
 	if out.Runs[1].Status != "pending" {
 		t.Fatalf("queued node must not count as running; got %q", out.Runs[1].Status)
 	}
-	if out.Runs[0].ID != engine.WorkflowRunID || out.Runs[1].ID != round2.ID {
+	if out.Runs[0].ID != engine.RunflowID || out.Runs[1].ID != round2.ID {
 		t.Fatalf("runs order = %q,%q want oldest first", out.Runs[0].ID, out.Runs[1].ID)
 	}
 	// 运行视图表头需要知道「用了哪个工作流」：版本 id 要解析回 workflow_id/名字；
@@ -145,7 +145,7 @@ func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("migrate status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	nodesPath := "/api/tasks/" + detail.Task.ID + "/workflow-run/nodes?root_id=" + rootID
@@ -169,7 +169,7 @@ func TestWorkflowNodeRunRetryEndpointReusesNode(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &retried); err != nil || retried.NodeRun.ID != original.ID || retried.NodeRun.Attempt != original.Attempt {
 		t.Fatalf("retried=%s err=%v", rec.Body.String(), err)
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait retry: %v", err)
 	}
 	rec = doReq(t, h, http.MethodGet, nodesPath, "")

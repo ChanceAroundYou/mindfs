@@ -45,11 +45,11 @@ func TestTaskHealthSweepSuppressesUnchangedHeartbeatsUntilNewEvidence(t *testing
 	}
 }
 
-func newBoundRunningNode(t *testing.T, f *routerEventFixture, run *WorkflowRun, sessionKey string) {
+func newBoundRunningNode(t *testing.T, f *routerEventFixture, run *Runflow, sessionKey string) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, sessionKey); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, sessionKey); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	if err := f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "node-run-live", RunID: run.ID, NodeID: "agent-1", Attempt: 1,
@@ -65,7 +65,7 @@ func TestRecordRouterStepSilentlySkipsMissingNodeAndCanceledContext(t *testing.T
 	f := newRouterEventFixture(t)
 	ctx := context.Background()
 	run := f.addRun(t, "task-1", "run-1", "user", map[string]string{"agent-1": NodeRunRunning})
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-1"); err != nil {
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-1"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {

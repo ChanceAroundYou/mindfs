@@ -33,7 +33,7 @@ WHERE id=? AND status IN (?,?,?) AND run_id=? AND node_id=? AND session_key=? AN
 	if changed != 1 {
 		return fmt.Errorf("workflow node run %s cannot rebind session: not the latest unfinished attempt", nodeRun.ID)
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: nodeRun.RunID, Type: WorkflowEventNodeSessionBound, NodeID: nodeRun.NodeID, NodeRunID: nodeRun.ID,
 		Attempt: nodeRun.Attempt, Payload: map[string]any{"session_key": sessionKey, "previous_session_key": nodeRun.SessionKey, "rebind": true},
 	}); err != nil {

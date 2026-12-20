@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// recheckRecoveredWorkflowRuns 对启动对账留下的 unknown/cancelled 节点做持续核查。
+// recheckRecoveredRunflows 对启动对账留下的 unknown/cancelled 节点做持续核查。
 //
 // 核查两类情况：
 // 1. 状态已被其他路径推进 → 清掉退避行
@@ -17,7 +17,7 @@ import (
 // RestoreWorkflowNodeRun，让节点重新进入调度器跟踪。
 //
 // 频率跟随协调循环（每 30 秒），有界扫描避免资源滥用。
-func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID string, now time.Time) error {
+func (s *Service) recheckRecoveredRunflows(ctx context.Context, rootID string, now time.Time) error {
 	if s == nil {
 		return nil
 	}
@@ -25,7 +25,7 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 	if err != nil {
 		return err
 	}
-	runIDs, err := store.ListWorkflowRunIDsWithUnknownNodes(ctx)
+	runIDs, err := store.ListRunflowIDsWithUnknownNodes(ctx)
 	if err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func (s *Service) recheckRecoveredWorkflowRuns(ctx context.Context, rootID strin
 		if checked >= routerProbePerTickLimit {
 			break
 		}
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil || run == nil {
 			continue
 		}

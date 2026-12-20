@@ -17,7 +17,7 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 	if task.Status != StatusPending && task.Status != StatusFail && task.Status != StatusWaitingUser {
 		return TaskDetail{}, fmt.Errorf("workflow task is not failed: %s", task.Status)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, task.ID)
+	runs, err := store.ListRunflowsForTask(ctx, task.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -50,7 +50,7 @@ func (s *Service) RetryWorkflowTask(ctx context.Context, rootID, taskID, reason 
 }
 
 func workflowTaskRetryable(ctx context.Context, store *TaskStore, taskID string) bool {
-	runs, err := store.ListWorkflowRunsForTask(ctx, taskID)
+	runs, err := store.ListRunflowsForTask(ctx, taskID)
 	if err != nil || len(runs) == 0 {
 		return false
 	}

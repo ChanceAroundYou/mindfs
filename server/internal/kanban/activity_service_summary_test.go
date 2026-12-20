@@ -79,8 +79,8 @@ func TestWorkflowReplySummaryPrefersAgentNodeOverLaterCondition(t *testing.T) {
 		{ID: "agent-1", Kind: NodeKindAgent},
 		{ID: "route-1", Kind: NodeKindCondition},
 	}}
-	if err := f.tasks.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := f.tasks.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	for _, nr := range []NodeRun{
 		{

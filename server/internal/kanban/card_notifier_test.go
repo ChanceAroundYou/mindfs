@@ -49,8 +49,8 @@ func TestHumanGateWaitingNotifiesCardOnce(t *testing.T) {
 	svc.SetCardNotifier(notifier)
 	svc.SetWorkflowNodeRunner(newRuntimeRunner(0))
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate := notifier.byKind(CardKindGate)
 	if len(gate) != 1 {
@@ -70,8 +70,8 @@ func TestHumanGateWaitingNotifiesCardOnce(t *testing.T) {
 		t.Fatalf("options = %v", gate[0].Options)
 	}
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("second AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("second AdvanceRunflow: %v", err)
 	}
 	if got := notifier.byKind(CardKindGate); len(got) != 1 {
 		t.Fatalf("gate notified twice: %+v", got)
@@ -179,8 +179,8 @@ func TestGateRejectNotifiesCancelledNotice(t *testing.T) {
 	notifier := &fakeCardNotifier{}
 	svc.SetCardNotifier(notifier)
 	svc.SetWorkflowNodeRunner(newRuntimeRunner(0))
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "reject", "", ""); err != nil {
 		t.Fatalf("reject: %v", err)
@@ -196,13 +196,13 @@ func TestGateRejectNotifiesCancelledNotice(t *testing.T) {
 
 // 取消同样绕开 setTaskStatus：任务在飞书里被叫停之后，发起人必须收到一条
 // 明确的「已取消」，而不是自己回页面里找。
-func TestCancelWorkflowRunNotifiesCancelledNotice(t *testing.T) {
+func TestCancelRunflowNotifiesCancelledNotice(t *testing.T) {
 	ctx := context.Background()
 	_, svc, run, root := newWorkflowCommentFixture(t, "wf-card-cancel-task", "wf-card-cancel-run", workflowCommentTestGraph)
 	notifier := &fakeCardNotifier{}
 	svc.SetCardNotifier(notifier)
-	if err := svc.CancelWorkflowRun(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
-		t.Fatalf("CancelWorkflowRun: %v", err)
+	if err := svc.CancelRunflow(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
+		t.Fatalf("CancelRunflow: %v", err)
 	}
 	got := notifier.byKind(CardKindNotice)
 	if len(got) != 1 {
@@ -212,8 +212,8 @@ func TestCancelWorkflowRunNotifiesCancelledNotice(t *testing.T) {
 		t.Fatalf("notice = %+v", got[0])
 	}
 	// 已终态再取消一次不是新闻，也就不该再发一张卡。
-	if err := svc.CancelWorkflowRun(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
-		t.Fatalf("second CancelWorkflowRun: %v", err)
+	if err := svc.CancelRunflow(ctx, root.ID, run.TaskID, "用户取消"); err != nil {
+		t.Fatalf("second CancelRunflow: %v", err)
 	}
 	if got := notifier.byKind(CardKindNotice); len(got) != 1 {
 		t.Fatalf("cancel notified twice: %+v", got)

@@ -27,7 +27,7 @@ type WorkflowNodeTransition struct {
 // CommitWorkflowNodeTransition writes a terminal internal-node transition. The
 // NodeRun unique key makes it idempotent: a lost insert returns the persisted
 // row with won=false and changes nothing else.
-func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *WorkflowRun, tr WorkflowNodeTransition) (NodeRun, bool, error) {
+func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Runflow, tr WorkflowNodeTransition) (NodeRun, bool, error) {
 	if run == nil {
 		return NodeRun{}, false, errors.New("workflow run required")
 	}
@@ -174,7 +174,7 @@ func (s *TaskStore) CommitWorkflowNodeTransition(ctx context.Context, run *Workf
 	if tr.Route != "" {
 		payload["route"] = tr.Route
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: run.ID, Type: tr.EventType, NodeID: n.NodeID, NodeRunID: n.ID,
 		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
 	}); err != nil {

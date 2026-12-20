@@ -112,7 +112,7 @@ func (s *Service) forgetCompressedReply(activityID string) {
 func (s *Service) scheduleReplySummaryCompression(
 	ctx context.Context,
 	store *TaskStore,
-	run *WorkflowRun,
+	run *Runflow,
 	activity *TaskActivity,
 	raw string,
 ) {
@@ -319,7 +319,7 @@ func buildSummaryCompressPrompt(
 	ctx context.Context,
 	store *TaskStore,
 	taskID string,
-	run *WorkflowRun,
+	run *Runflow,
 	userMessage string,
 	raw string,
 ) (string, bool) {

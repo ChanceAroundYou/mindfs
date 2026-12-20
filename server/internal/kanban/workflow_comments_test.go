@@ -34,7 +34,7 @@ func (r *recordingCommentSender) SendWorkflowComment(_ context.Context, exec Wor
 
 // newWorkflowCommentFixture builds one task + one engine-bound run and wires the
 // service to the exact same TaskStore (no second connection to the same file).
-func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition) (*TaskStore, *Service, *WorkflowRun, fs.RootInfo) {
+func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph WorkflowDefinition) (*TaskStore, *Service, *Runflow, fs.RootInfo) {
 	t.Helper()
 	ctx := context.Background()
 	root := fs.NewRootInfo("wf-comment-root", "wf-comment-root", t.TempDir())
@@ -50,9 +50,9 @@ func newWorkflowCommentFixture(t *testing.T, taskID, runID string, graph Workflo
 	if graph.Defaults == nil {
 		graph.Defaults = &WorkflowDefaults{Model: "sonnet"}
 	}
-	run := &WorkflowRun{ID: runID, TaskID: taskID, Revision: 1, Graph: graph}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: runID, TaskID: taskID, Revision: 1, Graph: graph}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	svc := NewService(testRoots{root: root})
 	svc.SetWriterGate(NewWriterGate())

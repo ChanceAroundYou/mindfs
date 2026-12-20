@@ -9,9 +9,9 @@ import (
 
 func retryEventCount(t *testing.T, store *TaskStore, runID string) int {
 	t.Helper()
-	events, err := store.ListWorkflowRunEvents(context.Background(), runID)
+	events, err := store.ListRunflowEvents(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	n := 0
 	for _, ev := range events {

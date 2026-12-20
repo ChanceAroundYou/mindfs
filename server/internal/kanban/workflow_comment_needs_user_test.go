@@ -84,9 +84,9 @@ func TestRetryAttemptRebindsNeedsUserComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finishWorkflowNodeAttempt: %v", err)
 	}
-	run, err = store.WorkflowRunByID(ctx, run.ID)
+	run, err = store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	retry, _, err := store.CreateRetryWorkflowNodeRun(ctx, run, finished)
 	if err != nil {

@@ -11,10 +11,10 @@ import (
 	"strings"
 )
 
-// workflowRunIDForTaskTx returns the workflow run bound to the task, or empty
+// runflowIDForTaskTx returns the workflow run bound to the task, or empty
 // for a legacy task. Only the explicit engine binding counts: a historical run
 // row must never resurrect a task that is not running on the workflow engine.
-func workflowRunIDForTaskTx(ctx context.Context, tx *sql.Tx, taskID string) (string, error) {
+func runflowIDForTaskTx(ctx context.Context, tx *sql.Tx, taskID string) (string, error) {
 	var engine, runID string
 	err := tx.QueryRowContext(ctx, `SELECT engine, workflow_run_id FROM task_execution_engines WHERE task_id=?`, taskID).Scan(&engine, &runID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -86,7 +86,7 @@ func (s *TaskStore) ActiveWorkflowAgentNodeRuns(ctx context.Context, runID strin
 	if strings.TrimSpace(runID) == "" {
 		return nil, nil
 	}
-	run, err := s.WorkflowRunByID(ctx, runID)
+	run, err := s.RunflowByID(ctx, runID)
 	if err != nil {
 		return nil, err
 	}

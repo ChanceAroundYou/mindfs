@@ -40,9 +40,9 @@ func TestActivityService_CreateUserActivity_InvalidChoice(t *testing.T) {
 	}
 }
 
-// Review Focus #3: a failed WorkflowRun must move its Activity to failed and keep
+// Review Focus #3: a failed Runflow must move its Activity to failed and keep
 // the error text visible in the summary.
-func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
+func TestActivityService_RunflowFailure_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
@@ -54,8 +54,8 @@ func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
 		t.Fatal("precondition: agent activity must own a run")
 	}
 
-	if err := f.service.OnWorkflowRunFailed(ctx, agentAct.RunID, "execution error"); err != nil {
-		t.Fatalf("OnWorkflowRunFailed: %v", err)
+	if err := f.service.OnRunflowFailed(ctx, agentAct.RunID, "execution error"); err != nil {
+		t.Fatalf("OnRunflowFailed: %v", err)
 	}
 
 	updated, err := f.service.activities.Get(ctx, agentAct.ID)
@@ -70,7 +70,7 @@ func TestActivityService_WorkflowRunFailure_UpdatesActivity(t *testing.T) {
 	}
 }
 
-func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
+func TestActivityService_RunflowCompleted_UpdatesActivity(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
@@ -78,8 +78,8 @@ func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	if err := f.service.OnWorkflowRunCompleted(ctx, agentAct.RunID, "已完成：修好了按钮"); err != nil {
-		t.Fatalf("OnWorkflowRunCompleted: %v", err)
+	if err := f.service.OnRunflowCompleted(ctx, agentAct.RunID, "已完成：修好了按钮"); err != nil {
+		t.Fatalf("OnRunflowCompleted: %v", err)
 	}
 	updated, err := f.service.activities.Get(ctx, agentAct.ID)
 	if err != nil {
@@ -93,11 +93,11 @@ func TestActivityService_WorkflowRunCompleted_UpdatesActivity(t *testing.T) {
 	}
 }
 
-func TestActivityService_WorkflowRunFailure_UnknownRun(t *testing.T) {
+func TestActivityService_RunflowFailure_UnknownRun(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	if err := f.service.OnWorkflowRunFailed(ctx, "run-does-not-exist", "boom"); !errors.Is(err, ErrActivityNotFound) {
+	if err := f.service.OnRunflowFailed(ctx, "run-does-not-exist", "boom"); !errors.Is(err, ErrActivityNotFound) {
 		t.Fatalf("err = %v, want ErrActivityNotFound", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestActivityService_WorkflowRunFailure_UnknownRun(t *testing.T) {
 // Step 1 migration: an existing workflow_runs table must gain triggered_by and
 // activity_id without losing its rows. This is the Go-migration equivalent of
 // the plan's 007_workflow_runs_activity.sql (this repo has no SQL migrations).
-func TestMigrationWorkflowRunsActivityColumns(t *testing.T) {
+func TestMigrationRunflowsActivityColumns(t *testing.T) {
 	root := fs.NewRootInfo("legacy-run-root", "legacy-run-root", t.TempDir())
 	path, err := taskDBPath(root)
 	if err != nil {
@@ -146,7 +146,7 @@ VALUES('legacy-run','legacy-task','',1,'{"nodes":[{"id":"n","kind":"agent"}]}','
 			t.Fatalf("workflow_runs missing migrated column %q", col)
 		}
 	}
-	old, err := store.WorkflowRunByID(context.Background(), "legacy-run")
+	old, err := store.RunflowByID(context.Background(), "legacy-run")
 	if err != nil {
 		t.Fatalf("legacy run lost: %v", err)
 	}
@@ -168,9 +168,9 @@ func TestActivityService_NewMessageOnTerminalTaskIsRejected(t *testing.T) {
 	if !errors.Is(err, ErrTaskClosed) || agentAct != nil {
 		t.Fatalf("terminal task accepted message: %v %v", agentAct, err)
 	}
-	runs, err := f.tasks.ListWorkflowRunsForTask(ctx, "task-1")
+	runs, err := f.tasks.ListRunflowsForTask(ctx, "task-1")
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 0 {
 		t.Fatalf("terminal task persisted %d runs, want 0", len(runs))

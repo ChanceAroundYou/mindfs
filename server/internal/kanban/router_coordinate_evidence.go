@@ -79,7 +79,7 @@ func routerEventHasVerifiableOrigin(ctx context.Context, svc *Service, event Rou
 		if err != nil {
 			return false
 		}
-		run, err := store.WorkflowRunByID(ctx, event.RunID)
+		run, err := store.RunflowByID(ctx, event.RunID)
 		return err == nil && run != nil && run.TaskID == event.TaskID
 	default:
 		return false

@@ -67,7 +67,7 @@ func TestSupervisionRetryNodeCreatesAttemptAndRunsNode(t *testing.T) {
 	if len(runs) != 1 || runs[0].ID != nr.ID || runs[0].ExecutionGen != nr.ExecutionGen+1 || runs[0].Attempt != nr.Attempt {
 		t.Fatalf("expected in-place retry of %s; rows=%d", nr.ID, len(runs))
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

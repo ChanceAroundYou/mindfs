@@ -51,9 +51,9 @@ func TestWorkflowPatchValidateReturnsServerDryRun(t *testing.T) {
 		{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
 		{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 	}, Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}}}
-	run := &kanban.WorkflowRun{ID: "run-dryrun", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
+	run := &kanban.Runflow{ID: "run-dryrun", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
 		NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/tasks/" + detail.Task.ID + "/workflow-run"

@@ -11,9 +11,9 @@ import (
 
 func nodeParamsOfRun(t *testing.T, tasks *TaskStore, taskID string) map[string]any {
 	t.Helper()
-	run, err := tasks.WorkflowRunForTask(context.Background(), taskID)
+	run, err := tasks.RunflowForTask(context.Background(), taskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	if run.WorkflowID != WorkflowBuiltInID {
 		t.Fatalf("run workflow_id = %q, want %q", run.WorkflowID, WorkflowBuiltInID)

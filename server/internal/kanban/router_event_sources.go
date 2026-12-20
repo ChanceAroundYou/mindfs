@@ -95,7 +95,7 @@ WHERE t.root_id = ? ORDER BY r.created_at ASC, r.id ASC`, rootID)
 
 	running := map[string]bool{}
 	for _, runID := range runIDs {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return result, err
 		}
@@ -168,8 +168,8 @@ func routerEventNodeRunForSession(ctx context.Context, store *TaskStore, runID, 
 	if runID == "" || sessionKey == "" {
 		return nil, nil
 	}
-	sharedKey, err := store.WorkflowRunSessionKey(ctx, runID)
-	if err != nil && !errors.Is(err, ErrWorkflowRunNotFound) {
+	sharedKey, err := store.RunflowSessionKey(ctx, runID)
+	if err != nil && !errors.Is(err, ErrRunflowNotFound) {
 		return nil, err
 	}
 	if sharedKey != "" && sharedKey == sessionKey {
@@ -206,7 +206,7 @@ func routerEventFailedNodeRun(nodeRuns []NodeRun) *NodeRun {
 	return picked
 }
 
-func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, now time.Time, running map[string]bool) ([]RouterEvent, []string, error) {
+func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, now time.Time, running map[string]bool) ([]RouterEvent, []string, error) {
 	var produced []RouterEvent
 	appendInserted := func(ev RouterEvent, inserted bool) {
 		if inserted {
@@ -297,7 +297,7 @@ func (s *Service) scanRouterEventsForRun(ctx context.Context, store *TaskStore, 
 // routerEventTerminalKind 判定 Run 是否已进入可汇报终态。Run 投影是首选事实；
 // 任务状态只在「该 Run 仍是任务当前绑定 Run」时补充解释操作员 Complete/Fail
 // 的终态（那条路径不重写投影）。旧 Run 只按自己的投影判定，不借用新回合状态。
-func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) RouterEventKind {
+func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore, task Task, run *Runflow) RouterEventKind {
 	switch ProjectStatusFromRun(run) {
 	case StatusSuccess:
 		return RouterEventRunSettled
@@ -310,7 +310,7 @@ func (s *Service) routerEventTerminalKind(ctx context.Context, store *TaskStore,
 		return ""
 	}
 	engine, err := taskEngineOf(ctx, store.db, run.TaskID)
-	if err != nil || engine.Engine != EngineWorkflow || engine.WorkflowRunID != run.ID {
+	if err != nil || engine.Engine != EngineWorkflow || engine.RunflowID != run.ID {
 		return ""
 	}
 	switch task.Status {
@@ -360,7 +360,7 @@ func routerEventInstanceAttempt(ctx context.Context, store *TaskStore, runID str
 
 // routerEventOriginForRun 是 Router-owned 判据的唯一口径：非 legacy_import，
 // 且存在一条绑定该 Run、带 router_decision_id 的活动（Router 的 run_workflow）。
-func (s *Service) routerEventOriginForRun(ctx context.Context, store *TaskStore, run *WorkflowRun) (routerEventOrigin, error) {
+func (s *Service) routerEventOriginForRun(ctx context.Context, store *TaskStore, run *Runflow) (routerEventOrigin, error) {
 	if run.TriggeredBy == WorkflowTriggeredByLegacyImport {
 		return routerEventOrigin{reason: "triggered_by=legacy_import"}, nil
 	}
@@ -384,7 +384,7 @@ ORDER BY created_at ASC, id ASC LIMIT 1`, run.TaskID, run.ID).Scan(&replyToID, &
 
 // insertRouterEventForRun 组装并插入一条事件。inserted=false 是正常去重。
 // 未指定 Step 的调用方（含旧事件形态）保持原样。
-func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
+func (s *Service) insertRouterEventForRun(ctx context.Context, store *TaskStore, task Task, run *Runflow, origin routerEventOrigin, kind RouterEventKind, instanceKey string, attempt int, extra map[string]any, turnID string, now time.Time, node ...*NodeRun) (RouterEvent, bool, error) {
 	return s.insertRouterEventForRunWithStep(ctx, store, task, run, origin, kind, instanceKey, attempt, extra, turnID, now, "", "", 0, node...)
 }
 

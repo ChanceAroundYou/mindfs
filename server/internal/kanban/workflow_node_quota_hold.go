@@ -24,12 +24,12 @@ func IsQuotaHoldsExhausted(err error) bool {
 	return errors.Is(err, ErrQuotaHoldsExhausted)
 }
 
-// IncrementWorkflowRunHolds 给这一轮 Run 记一次配额挂起，返回记账之后的使用次数
+// IncrementRunflowHolds 给这一轮 Run 记一次配额挂起，返回记账之后的使用次数
 // 与是否记上：超过 cap 时返回 (false, used, nil) 且不写库 —— 额度用完这一下不许
 // 把计数继续推高，否则提示行会读成 N/4。used 是**记账后**的计数（成功时是刚占的
 // 那一次，拒绝时是当前已用满的值），提示行的「第 N/3 次」直接用它，不必再猜。
-// 单条 UPDATE 自增，不读-改-写整行，因此与引擎的 SaveWorkflowRun 互不覆盖。
-func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string, cap int) (bool, int, error) {
+// 单条 UPDATE 自增，不读-改-写整行，因此与引擎的 SaveRunflow 互不覆盖。
+func (s *TaskStore) IncrementRunflowHolds(ctx context.Context, runID string, cap int) (bool, int, error) {
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
 		return false, 0, errors.New("workflow run id required")
@@ -46,7 +46,7 @@ func (s *TaskStore) IncrementWorkflowRunHolds(ctx context.Context, runID string,
 		var used int
 		if err := s.db.QueryRowContext(ctx, `SELECT holds_used FROM workflow_runs WHERE id=?`, runID).Scan(&used); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return false, 0, ErrWorkflowRunNotFound
+				return false, 0, ErrRunflowNotFound
 			}
 			return false, 0, err
 		}

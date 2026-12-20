@@ -52,11 +52,11 @@ func TestCreateDraftRejectsTerminalHumanGate(t *testing.T) {
 	}
 }
 
-func TestAdvanceWorkflowRunAutoPassesTerminalHumanGate(t *testing.T) {
+func TestAdvanceRunflowAutoPassesTerminalHumanGate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-auto-gate-task", "wf-auto-gate-run", terminalGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestAdvanceWorkflowRunAutoPassesTerminalHumanGate(t *testing.T) {
 	if _, err := NewActivityStore(store.db).Get(ctx, "wf:"+gate.ID+":human_waiting"); !errors.Is(err, ErrActivityNotFound) {
 		t.Fatalf("waiting activity err = %v, want none", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
@@ -83,11 +83,11 @@ func TestAdvanceWorkflowRunAutoPassesTerminalHumanGate(t *testing.T) {
 
 // 旧版本已经停在 waiting_user 的末端 gate（#88 的 verify）必须在 driver 下一次
 // 推进时被兼容收尾，而不是继续挂着审批卡。
-func TestAdvanceWorkflowRunHealsParkedTerminalHumanGate(t *testing.T) {
+func TestAdvanceRunflowHealsParkedTerminalHumanGate(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-parked-gate-task", "wf-parked-gate-run", terminalGateGraph())
 	node := terminalGateGraph().Nodes[0]
-	loading, err := store.WorkflowRunByID(ctx, run.ID)
+	loading, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
@@ -111,8 +111,8 @@ func TestAdvanceWorkflowRunHealsParkedTerminalHumanGate(t *testing.T) {
 		t.Fatalf("park gate: %v", err)
 	}
 
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	healed, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
 	if err != nil || healed.Status != NodeRunSuccess {
@@ -133,8 +133,8 @@ func TestAdvanceWorkflowRunHealsParkedTerminalHumanGate(t *testing.T) {
 func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, root := newWorkflowCommentFixture(t, "wf-gate-note-task", "wf-gate-note-run", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if _, err := svc.ResolveWorkflowHumanGate(ctx, root.ID, run.TaskID, "gate", "approve", "", ""); err != nil {
 		t.Fatalf("approve without note: %v", err)
@@ -144,8 +144,8 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	}
 
 	store2, svc2, run2, root2 := newWorkflowCommentFixture(t, "wf-gate-note-task-2", "wf-gate-note-run-2", humanGateGraph())
-	if err := svc2.AdvanceWorkflowRun(ctx, store2, run2.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc2.AdvanceRunflow(ctx, store2, run2.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	note := "  顺便把 README 更新一下  "
 	if _, err := svc2.ResolveWorkflowHumanGate(ctx, root2.ID, run2.TaskID, "gate", "approve", "", note); err != nil {
@@ -153,8 +153,8 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := svc2.WaitWorkflowRunIdle(waitCtx, root2.ID, run2.TaskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc2.WaitRunflowIdle(waitCtx, root2.ID, run2.TaskID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	notes := userMessages(t, store2, run2.TaskID)
 	if len(notes) != 1 || notes[0].Body != "顺便把 README 更新一下" {
@@ -165,8 +165,8 @@ func TestHumanGateApproveCarriesNoteAsUserMessage(t *testing.T) {
 	}
 
 	store3, svc3, run3, root3 := newWorkflowCommentFixture(t, "wf-gate-note-task-3", "wf-gate-note-run-3", humanGateGraph())
-	if err := svc3.AdvanceWorkflowRun(ctx, store3, run3.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc3.AdvanceRunflow(ctx, store3, run3.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	if _, err := svc3.ResolveWorkflowHumanGate(ctx, root3.ID, run3.TaskID, "gate", "reject", "", "不要了"); err != nil {
 		t.Fatalf("reject with note: %v", err)

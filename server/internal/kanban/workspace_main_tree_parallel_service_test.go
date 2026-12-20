@@ -19,7 +19,7 @@ func addSharedMainTreeTask(t *testing.T, store *TaskStore, rootID, taskID string
 	}
 }
 
-func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string) (*WorkflowNodeWorkspaceLease, error) {
+func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nodeRunID string) (*WorkflowNodeWorkspaceLease, error) {
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
@@ -35,15 +35,15 @@ func prepareSharedMainTreeLease(t *testing.T, svc *Service, store *TaskStore, ru
 	return svc.PrepareWorkflowNodeWorktree(ctx, store, run, node, claimed)
 }
 
-func addSecondSharedRun(t *testing.T, store *TaskStore, taskID, runID string) (*WorkflowRun, WorkflowNode) {
+func addSecondSharedRun(t *testing.T, store *TaskStore, taskID, runID string) (*Runflow, WorkflowNode) {
 	t.Helper()
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "并行任务"}}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: "main",
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return run, node
 }

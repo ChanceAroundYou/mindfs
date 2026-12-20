@@ -254,7 +254,7 @@ func syncCanonicalWorkflow(ctx context.Context, store *WorkflowStore, id, name, 
 // workflowReuseTemplate 把一次运行图抽象成可复用模板：已知任务路径/worktree/
 // 分支/输入/文件/环境值替换为参数，运行期绑定与会话信息从节点参数剔除，
 // 图脱离来源 root 范围以便在全新任务中复用。
-func workflowReuseTemplate(ctx context.Context, activity *ActivityService, task Task, run *WorkflowRun) (WorkflowDefinition, []WorkflowParameter, workflowParameterSources) {
+func workflowReuseTemplate(ctx context.Context, activity *ActivityService, task Task, run *Runflow) (WorkflowDefinition, []WorkflowParameter, workflowParameterSources) {
 	sources := workflowParameterSources{Environment: map[string]string{}}
 	if activity != nil && activity.tasks != nil {
 		sources = activity.workflowParameterSourcesForSave(ctx, task, run, run.Graph)
@@ -267,7 +267,7 @@ func workflowReuseTemplate(ctx context.Context, activity *ActivityService, task 
 }
 
 // workflowTemplateSourceNodes 记录已成功验证的节点执行档，作为复用来源证据。
-func workflowTemplateSourceNodes(graph WorkflowDefinition, run *WorkflowRun) []WorkflowPublishSourceNode {
+func workflowTemplateSourceNodes(graph WorkflowDefinition, run *Runflow) []WorkflowPublishSourceNode {
 	nodesByID := make(map[string]WorkflowNode, len(graph.Nodes))
 	for _, node := range graph.Nodes {
 		nodesByID[node.ID] = node
@@ -349,7 +349,7 @@ func workflowUsageSummary(ctx context.Context, store *TaskStore, rootID, workflo
 		if err := rows.Scan(&id, &taskID, &graphJSON, &statesJSON, &outputsJSON, &routesJSON, &loopsJSON, &exitsJSON, &updated, &version, &wfID); err != nil {
 			continue
 		}
-		run := &WorkflowRun{ID: id, TaskID: taskID, Version: version, WorkflowID: wfID, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
+		run := &Runflow{ID: id, TaskID: taskID, Version: version, WorkflowID: wfID, NodeStates: map[string]string{}, NodeOutputs: map[string]map[string]any{}, SelectedRoutes: map[string]string{}, LoopState: map[string]*LoopState{}, LoopExitExpr: map[string]string{}}
 		_ = decodeJSONMap(graphJSON, &run.Graph)
 		_ = decodeJSONMap(statesJSON, &run.NodeStates)
 		_ = decodeJSONMap(outputsJSON, &run.NodeOutputs)

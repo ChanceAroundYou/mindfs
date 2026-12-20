@@ -94,16 +94,16 @@ func TestSetWorkflowNodeModelForRouterUpdatesGraph(t *testing.T) {
 	if _, err := store.MarkWorkflowNodeRunUnknown(ctx, nr, "上游 502"); err != nil {
 		t.Fatalf("MarkWorkflowNodeRunUnknown: %v", err)
 	}
-	before, err := store.WorkflowRunByID(ctx, run.ID)
+	before, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if err := svc.SetWorkflowNodeModelForRouter(ctx, root.ID, run.TaskID, "execute", "sonnet", "中继不稳"); err != nil {
 		t.Fatalf("SetWorkflowNodeModelForRouter: %v", err)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := after.Graph.node("execute")
 	if !ok {
@@ -131,9 +131,9 @@ func TestSetWorkflowNodeModelForRouterRejectsTheWrongHarnessModel(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("SetWorkflowNodeModelForRouter error = %v, want harness rejection", err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	node, ok := got.Graph.node("execute")
 	if !ok {
@@ -163,15 +163,15 @@ func TestSkipWorkflowNodeForRouterUnblocksDownstream(t *testing.T) {
 	if err := svc.SkipWorkflowNodeForRouter(ctx, root.ID, run.TaskID, "execute", "这一步没必要跑"); err != nil {
 		t.Fatalf("SkipWorkflowNodeForRouter: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, run.TaskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, run.TaskID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1（跳过不能让整轮停摆）", runner.runCalls)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if st := fresh.NodeStates["execute"]; st != NodeRunSkipped {
 		t.Fatalf("node state = %q, want skipped", st)
@@ -306,7 +306,7 @@ func (s *stubNodeAdmin) ReconcileNodeStateForRouter(ctx context.Context, rootID,
 	return NodeStateReconcile{}, nil
 }
 
-func (s *stubNodeAdmin) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
+func (s *stubNodeAdmin) PatchRunflowForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
 	s.patchCalls = append(s.patchCalls, taskID+"/"+runID)
 	return nil
 }
@@ -364,13 +364,13 @@ func TestApplyNodeAdminActionsCallPortAndLeaveNote(t *testing.T) {
 
 // 「改 workflow」（改这一轮 Run 的图）与改档同一条规矩：运行中不切换。节点已经有
 // attempt 行、投影还停在 pending 时也必须挡住 —— 证据在行上，不在投影上。
-func TestEditWorkflowRunGraphStagesRunningNodeModel(t *testing.T) {
+func TestEditRunflowGraphStagesRunningNodeModel(t *testing.T) {
 	ctx := context.Background()
 	store, _, run, _ := newWorkflowCommentFixture(t, "task-graph-edit", "run-graph-edit", twoAgentGraph())
 	live := startWorkflowAgentNode(t, store, run.ID, "execute", "sess-execute")
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	edited := fresh.Graph
 	edited.Nodes = append([]WorkflowNode(nil), edited.Nodes...)
@@ -384,11 +384,11 @@ func TestEditWorkflowRunGraphStagesRunningNodeModel(t *testing.T) {
 			edited.Nodes[i].Params = params
 		}
 	}
-	err = store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, edited)
+	err = store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, edited)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, err = store.WorkflowRunByID(ctx, run.ID)
+	fresh, err = store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestEditWorkflowRunGraphStagesRunningNodeModel(t *testing.T) {
 			pending.Nodes[i].Params = params
 		}
 	}
-	if err := store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, pending); err != nil {
+	if err := store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, pending); err != nil {
 		t.Fatalf("待跑节点被误挡：%v", err)
 	}
 }

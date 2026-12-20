@@ -32,14 +32,14 @@ var ErrNodeStateReconcileNoRun = errors.New("no workflow run for this task")
 // 它只写 node_states_json：不碰行、不唤醒 driver、不改任务状态；改变执行仍然只能走
 // cancel / retry / restore。
 //
-// 两类节点不校正，都带理由回报：没有行（没依据），以及投影已被 markWorkflowRunSuperseded
+// 两类节点不校正，都带理由回报：没有行（没依据），以及投影已被 markRunflowSuperseded
 // 冻成 cancelled（行还停在上一轮，校回去等于让被取代的 Run 复活）。
 func (s *Service) ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error) {
 	store, _, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return NodeStateReconcile{}, err
 	}
-	run, ok, err := s.workflowRunForTask(ctx, store, taskID)
+	run, ok, err := s.runflowForTask(ctx, store, taskID)
 	if err != nil {
 		return NodeStateReconcile{}, err
 	}
@@ -112,7 +112,7 @@ func reconcileAuditList(changes []NodeStateCorrection) []string {
 
 // saveReconciledStates replays only its own keys on a revision race, the same
 // way the finish-time writer does; it never overwrites another writer's fields.
-func (s *Service) saveReconciledStates(ctx context.Context, store *TaskStore, run *WorkflowRun, changes []NodeStateCorrection) error {
+func (s *Service) saveReconciledStates(ctx context.Context, store *TaskStore, run *Runflow, changes []NodeStateCorrection) error {
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
 		if run.NodeStates == nil {
@@ -121,12 +121,12 @@ func (s *Service) saveReconciledStates(ctx context.Context, store *TaskStore, ru
 		for _, change := range changes {
 			run.NodeStates[change.NodeID] = change.To
 		}
-		if err := store.SaveWorkflowRun(ctx, run); err == nil {
+		if err := store.SaveRunflow(ctx, run); err == nil {
 			return nil
 		} else if !errors.Is(err, ErrRunConflict) {
 			return err
 		}
-		fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+		fresh, loadErr := store.RunflowByID(ctx, run.ID)
 		if loadErr != nil {
 			return loadErr
 		}

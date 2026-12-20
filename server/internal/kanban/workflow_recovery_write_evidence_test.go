@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *WorkflowRun, *TaskStore, Task, NodeRun, string, time.Time) {
+func writeEvidenceFixture(t *testing.T, name string) (*Service, string, *Runflow, *TaskStore, Task, NodeRun, string, time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-"+name)
@@ -98,9 +98,9 @@ func TestStartupRequeuesWhenSessionGoneAndWorkspaceUntouched(t *testing.T) {
 	if plan.NeedsUser || len(plan.ResumeNodeRunIDs) != 1 {
 		t.Fatalf("plan = %+v, want one requeue without needs-user", plan)
 	}
-	evs, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	evs, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if reason := lastEventReason(evs, WorkflowEventNodeRequeued); reason != "startup_no_write_evidence" {
 		t.Fatalf("requeue reason = %q, want startup_no_write_evidence", reason)
@@ -128,7 +128,7 @@ func TestStartupKeepsUnknownWhenWorkspaceHasWrites(t *testing.T) {
 		t.Fatalf("plan = %+v, want needs-user without replay", plan)
 	}
 }
-func lastEventReason(events []WorkflowRunEvent, typ string) string {
+func lastEventReason(events []RunflowEvent, typ string) string {
 	reason := ""
 	for _, ev := range events {
 		if ev.Type != typ {

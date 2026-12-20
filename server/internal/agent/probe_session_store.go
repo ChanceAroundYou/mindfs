@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-
 func (s *probeSessionStore) Get(agentName string) (ProbeSessionBinding, bool) {
 	if s == nil {
 		return ProbeSessionBinding{}, false

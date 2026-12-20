@@ -22,9 +22,9 @@ type ActivityNodeAdmin interface {
 	// ReconcileNodeStateForRouter 只校正 Run 投影：把 node_states 对齐到 NodeRun 行
 	// 事实。它不碰行、不唤醒 driver、不改任务状态 —— 改变执行仍是别的动作的事。
 	ReconcileNodeStateForRouter(ctx context.Context, rootID, taskID, nodeID, reason string) (NodeStateReconcile, error)
-	// PatchWorkflowRunForRouter 直接修改当前 Run 的未触发子图。revision CAS
+	// PatchRunflowForRouter 直接修改当前 Run 的未触发子图。revision CAS
 	// 冲突时，若补丁后置条件已经成立则视为成功（重放安全）。
-	PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error
+	PatchRunflowForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error
 }
 
 // SetNodeAdmin 装配节点级管理端口。装配期调用一次。
@@ -124,7 +124,7 @@ func (s *ActivityService) applyRoutePatchRun(ctx context.Context, decision *Rout
 	if err != nil {
 		return errors.New("patch_run: base_revision must be the run revision integer")
 	}
-	if err := s.nodeAdmin.PatchWorkflowRunForRouter(ctx, task.RootID, decision.TaskID, action.RunID, baseRevision, *action.Patch, action.Reason); err != nil {
+	if err := s.nodeAdmin.PatchRunflowForRouter(ctx, task.RootID, decision.TaskID, action.RunID, baseRevision, *action.Patch, action.Reason); err != nil {
 		return err
 	}
 	body := fmt.Sprintf("已直接修改运行中的 workflow（%d 个操作）", len(action.Patch.Operations))

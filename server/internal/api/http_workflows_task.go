@@ -37,7 +37,7 @@ func (h *HTTPHandler) taskWorkflowStore(w http.ResponseWriter, r *http.Request) 
 	return svc, store, rootID, true
 }
 
-func (h *HTTPHandler) handleTaskWorkflowRunGet(w http.ResponseWriter, r *http.Request) {
+func (h *HTTPHandler) handleTaskRunflowGet(w http.ResponseWriter, r *http.Request) {
 	_, store, _, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return
@@ -48,11 +48,11 @@ func (h *HTTPHandler) handleTaskWorkflowRunGet(w http.ResponseWriter, r *http.Re
 		respondError(w, http.StatusNotFound, err)
 		return
 	}
-	if engine.Engine != kanban.EngineWorkflow || engine.WorkflowRunID == "" {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
+	if engine.Engine != kanban.EngineWorkflow || engine.RunflowID == "" {
+		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
 		return
 	}
-	run, err := store.WorkflowRunByID(r.Context(), engine.WorkflowRunID)
+	run, err := store.RunflowByID(r.Context(), engine.RunflowID)
 	if err != nil {
 		respondError(w, http.StatusNotFound, err)
 		return
@@ -60,7 +60,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunGet(w http.ResponseWriter, r *http.Re
 	respondJSON(w, http.StatusOK, map[string]any{"run": run})
 }
 
-func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.Request) {
+func (h *HTTPHandler) handleTaskRunflowEdit(w http.ResponseWriter, r *http.Request) {
 	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return
@@ -76,7 +76,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 	taskID := chi.URLParam(r, "id")
 	engine, err := store.TaskEngine(r.Context(), taskID)
 	if err != nil || engine.Engine != kanban.EngineWorkflow {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
+		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
 		return
 	}
 	// 服务层编辑：未完成节点（fail/cancelled/unknown/waiting_user）放宽为可编辑，
@@ -91,7 +91,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 	}
 	if errors.Is(err, kanban.ErrRunConflict) {
 		payload := map[string]any{"error": err.Error()}
-		if run, readErr := store.WorkflowRunByID(r.Context(), engine.WorkflowRunID); readErr == nil {
+		if run, readErr := store.RunflowByID(r.Context(), engine.RunflowID); readErr == nil {
 			payload["current_revision"] = run.Revision
 		}
 		respondJSON(w, http.StatusConflict, payload)
@@ -101,7 +101,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunEdit(w http.ResponseWriter, r *http.R
 		respondError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := svc.WakeWorkflowRun(r.Context(), rootID, taskID, "run_graph_edit"); err != nil {
+	if err := svc.WakeRunflow(r.Context(), rootID, taskID, "run_graph_edit"); err != nil {
 		log.Printf("[workflow-run] wake after graph edit failed: %v", err)
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision})
@@ -139,7 +139,7 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunRetry(w http.ResponseWriter, r *h
 	respondJSON(w, http.StatusOK, map[string]any{"node_run": nodeRun})
 }
 
-// handleTaskMigrateToWorkflow 把一个存量任务显式迁移到 WorkflowRun 引擎。
+// handleTaskMigrateToWorkflow 把一个存量任务显式迁移到 Runflow 引擎。
 //
 // 迁移是单向、显式的用户动作（spec「新旧执行模型互斥」）：成功后该任务的 legacy
 // Stages 引擎不再推进；不带 version 时按任务现有 Stages 生成线性图快照。
@@ -162,7 +162,7 @@ func (h *HTTPHandler) handleTaskMigrateToWorkflow(w http.ResponseWriter, r *http
 		respondError(w, http.StatusBadRequest, errInvalidRequest("root_id required"))
 		return
 	}
-	run, engine, err := svc.MigrateTaskToWorkflowRun(r.Context(), req.RootID, taskID, req.Version, req.Author)
+	run, engine, err := svc.MigrateTaskToRunflow(r.Context(), req.RootID, taskID, req.Version, req.Author)
 	if err != nil {
 		if errors.Is(err, kanban.ErrTaskAlreadyWorkflow) {
 			respondJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "engine": engine})

@@ -19,8 +19,8 @@ func TestHumanGateActivityCarriesNodeNameAndUpstreamSummary(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "build", To: "verify"}, {From: "verify", To: "ship"}},
 	}
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-gate-context-task", "wf-gate-context-run", graph)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
 	if err != nil {
@@ -65,8 +65,8 @@ func TestHumanGateActivityFallsBackToNodeID(t *testing.T) {
 		Edges: []WorkflowEdge{{From: "verify", To: "after"}},
 	}
 	store, svc, run, _ := newWorkflowCommentFixture(t, "wf-gate-noname-task", "wf-gate-noname-run", graph)
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
-		t.Fatalf("AdvanceWorkflowRun: %v", err)
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
+		t.Fatalf("AdvanceRunflow: %v", err)
 	}
 	gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "verify", "", 0, 1)
 	if err != nil {

@@ -116,11 +116,11 @@ func visibleReplies(t *testing.T, f *coordinateFixture, decisionID string) []*Ta
 	return out
 }
 
-func (f *coordinateFixture) runByID(t *testing.T, runID string) *WorkflowRun {
+func (f *coordinateFixture) runByID(t *testing.T, runID string) *Runflow {
 	t.Helper()
-	run, err := f.store.WorkflowRunByID(context.Background(), runID)
+	run, err := f.store.RunflowByID(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(%s): %v", runID, err)
+		t.Fatalf("RunflowByID(%s): %v", runID, err)
 	}
 	return run
 }

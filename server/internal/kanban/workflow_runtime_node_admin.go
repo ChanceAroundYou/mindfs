@@ -35,7 +35,7 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	if len(model) > 64 {
 		return fmt.Errorf("model name too long (max 64 bytes)")
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -63,11 +63,11 @@ func (s *Service) SetWorkflowNodeModelForRouter(ctx context.Context, rootID, tas
 	}
 	for attempt := 0; attempt < 5; attempt++ {
 		setGraphNodeParam(&run.Graph, nodeID, "model", model)
-		if err := store.SaveWorkflowRun(ctx, run); err != nil {
+		if err := store.SaveRunflow(ctx, run); err != nil {
 			if !errors.Is(err, ErrRunConflict) {
 				return err
 			}
-			fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+			fresh, loadErr := store.RunflowByID(ctx, run.ID)
 			if loadErr != nil {
 				return loadErr
 			}
@@ -100,7 +100,7 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 	if nodeID == "" || sessionKey == "" {
 		return errors.New("node id and session key required")
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -153,10 +153,10 @@ func (s *Service) SetWorkflowNodeSessionForRouter(ctx context.Context, rootID, t
 	return nil
 }
 
-// PatchWorkflowRunForRouter 直接把 Router 的 typed patch 落到当前 Run 快照。
+// PatchRunflowForRouter 直接把 Router 的 typed patch 落到当前 Run 快照。
 // 历史节点由存储层冻结检查负责；revision 冲突时用补丁后置条件判定是否为
 // 「写成功了但游标没推进」的重放，避免同一条决策被改成冲突或重复改图。
-func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
+func (s *Service) PatchRunflowForRouter(ctx context.Context, rootID, taskID, runID string, baseRevision int, patch WorkflowPatch, reason string) error {
 	if s == nil {
 		return errors.New("kanban service not configured")
 	}
@@ -167,7 +167,7 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 	if isTerminalStatus(task.Status) {
 		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -180,10 +180,10 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 	if err := validateRouterPatchNodeProfiles(run.Graph, patch); err != nil {
 		return err
 	}
-	_, _, err = store.applyWorkflowRunPatch(ctx, task.ID, run.ID, baseRevision, patch, s.sessionRunning)
+	_, _, err = store.applyRunflowPatch(ctx, task.ID, run.ID, baseRevision, patch, s.sessionRunning)
 	if err != nil {
 		if errors.Is(err, ErrRunConflict) {
-			fresh, loadErr := store.WorkflowRunByID(ctx, run.ID)
+			fresh, loadErr := store.RunflowByID(ctx, run.ID)
 			if loadErr == nil && WorkflowPatchSatisfied(fresh.Graph, patch) {
 				log.Printf("[kanban/router] patch replay already satisfied task=%s run=%s reason=%q", task.ID, run.ID, reason)
 				return nil
@@ -192,7 +192,7 @@ func (s *Service) PatchWorkflowRunForRouter(ctx context.Context, rootID, taskID,
 		return err
 	}
 	log.Printf("[kanban/router] run patched task=%s run=%s ops=%d reason=%q", task.ID, run.ID, len(patch.Operations), reason)
-	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_edit_runflow"); err != nil {
+	if err := s.WakeRunflow(ctx, rootID, task.ID, "router_edit_runflow"); err != nil {
 		return err
 	}
 	return nil
@@ -215,7 +215,7 @@ func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID,
 	if nodeID == "" {
 		return errors.New("node id required")
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID,
 	if _, err := s.commitSkippedWorkflowNode(ctx, store, run, node, reason); err != nil {
 		return err
 	}
-	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_skip_node"); err != nil {
+	if err := s.WakeRunflow(ctx, rootID, task.ID, "router_skip_node"); err != nil {
 		// 投影已经写好了：唤醒失败只是这一拍没跑，下一次唤醒/启动对账会把下游捡起来。
 		log.Printf("[kanban/router] skip node wake failed task=%s node=%s err=%v", task.ID, nodeID, err)
 	}
@@ -250,7 +250,7 @@ func (s *Service) SkipWorkflowNodeForRouter(ctx context.Context, rootID, taskID,
 }
 
 // requireAgentNode 解析顶层 agent 节点（Loop 内部节点不接受节点级管理）。
-func requireAgentNode(run *WorkflowRun, nodeID string) (WorkflowNode, error) {
+func requireAgentNode(run *Runflow, nodeID string) (WorkflowNode, error) {
 	for _, node := range run.Graph.Nodes {
 		if node.ID != nodeID {
 			continue

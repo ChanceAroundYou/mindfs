@@ -14,7 +14,7 @@ import (
 //
 // The runner is never called before the claim/start transaction commits, and a
 // lost claim returns the persisted row without dispatching a second turn.
-func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) (NodeRun, error) {
+func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (NodeRun, error) {
 	if s == nil || store == nil || run == nil {
 		return NodeRun{}, errors.New("workflow service, store and run required")
 	}
@@ -156,7 +156,7 @@ func (s *Service) RunWorkflowNodeAttempt(ctx context.Context, store *TaskStore, 
 
 // failWorkflowNodeAttempt persists the failure and still returns the cause: the
 // caller (driver/HTTP) must see the failed attempt, not a silent nil.
-func (s *Service) failWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, cause error, output map[string]any) (NodeRun, error) {
+func (s *Service) failWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, cause error, output map[string]any) (NodeRun, error) {
 	finished, err := s.finishWorkflowNodeAttempt(ctx, store, run, node, nodeRun, NodeRunFail,
 		WorkflowEventNodeFailed, output, cause.Error())
 	if err != nil {
@@ -219,7 +219,7 @@ func workflowNeedsUserMergeError(err error) bool {
 //  3. 拿到 gate 后重新取收尾锁、重读状态：取消/另一个收尾在这期间赢了就
 //     直接返回，连 merge 都不发生；
 //  4. 锁内完成 merge + 终态 CAS，然后释放两把锁再做投影/留言投递。
-func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, output map[string]any, reason string) (NodeRun, error) {
+func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, output map[string]any, reason string) (NodeRun, error) {
 	unlock := s.lockWorkflowNodeFinish(nodeRun.ID)
 	fresh, err := store.WorkflowNodeRunByID(ctx, nodeRun.ID)
 	if err != nil {
@@ -242,7 +242,7 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		return nodeRun, rerr
 	}
 	if !recorded {
-		if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+		if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 			RunID: run.ID, Type: WorkflowEventNodeAgentDone, NodeID: node.ID,
 			NodeRunID: nodeRun.ID, Attempt: nodeRun.Attempt,
 			Payload: map[string]any{"output": output, "reason": reason, "execution_gen": nodeRun.ExecutionGen},
@@ -357,7 +357,7 @@ func (s *Service) finalizeWorkflowNodeWithWorktree(ctx context.Context, store *T
 		WorkflowEventNodeSucceeded, output, reason)
 }
 
-func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, result WorkflowNodeResult) (NodeRun, error) {
+func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, result WorkflowNodeResult) (NodeRun, error) {
 	if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {
 		return nodeRun, err
 	}
@@ -392,7 +392,7 @@ func (s *Service) finalizeWorkflowNodeResult(ctx context.Context, store *TaskSto
 	}
 }
 
-func (s *Service) finishWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, status, eventType string, output map[string]any, reason string) (NodeRun, error) {
+func (s *Service) finishWorkflowNodeAttempt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, status, eventType string, output map[string]any, reason string) (NodeRun, error) {
 	if err := authorizeWorkflowNodeResultReport(node, nodeRun); err != nil {
 		return nodeRun, err
 	}
@@ -421,7 +421,7 @@ func (s *Service) persistWorkflowNodeTerminal(ctx context.Context, store *TaskSt
 	return nodeRun, nil
 }
 
-func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, status, eventType string, output map[string]any, reason string) (NodeRun, error) {
+func (s *Service) finalizeWorkflowNodeTerminal(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, status, eventType string, output map[string]any, reason string) (NodeRun, error) {
 	// 每一步都尽量执行：行已经是终态，若中途出错就返回，留言会永远留在
 	// queued（该 NodeRun 之后不会再有收尾回调）。先把能做的做完，再报第一个错误。
 	var firstErr error

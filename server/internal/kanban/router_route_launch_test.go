@@ -374,7 +374,7 @@ func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.runs(t)) != 1 || f.nodeRunner.runCalls != 1 {
@@ -393,7 +393,7 @@ func TestRuntimeRoutePendingWorkflowLaunchRecoversByRunLink(t *testing.T) {
 	if err := f.svc.WaitActivityTurnsIdle(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
 		t.Fatal(err)
 	}
 	if runs := f.runs(t); len(runs) != 1 {

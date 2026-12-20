@@ -243,7 +243,7 @@ func setTaskWorktreePath(t *testing.T, store *TaskStore, taskID, path string) {
 
 // finishCommentNode 直接落 NodeRun 终态并触发 reconcile；避免走独立树的
 // merge 收尾（这里测的是留言投递路径，不是合并）。
-func finishCommentNode(t *testing.T, svc *Service, store *TaskStore, run *WorkflowRun, nr NodeRun) {
+func finishCommentNode(t *testing.T, svc *Service, store *TaskStore, run *Runflow, nr NodeRun) {
 	t.Helper()
 	ctx := context.Background()
 	if err := store.FinishWorkflowNodeRun(ctx, nr, NodeRunSuccess, map[string]any{"summary": "ok"},

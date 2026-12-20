@@ -136,7 +136,7 @@ func agentGraph(ids ...string) WorkflowDefinition {
 // newRuntimeHarness creates a conversation task plus an explicit workflow run
 // bound to the workflow engine. graph is what the driver actually executes.
 // graph 为空时不建 Run（迁移夹具自己走生产入口）。
-func newRuntimeHarness(t *testing.T, graph WorkflowDefinition, runID string) (*Service, fs.RootInfo, *TaskStore, Task, *WorkflowRun) {
+func newRuntimeHarness(t *testing.T, graph WorkflowDefinition, runID string) (*Service, fs.RootInfo, *TaskStore, Task, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	svc, root := newTestService(t, nil)
@@ -154,9 +154,9 @@ func newRuntimeHarness(t *testing.T, graph WorkflowDefinition, runID string) (*S
 		// Migration fixtures create their run through the production entry point.
 		return svc, root, store, detail.Task, nil
 	}
-	run := &WorkflowRun{ID: runID, TaskID: detail.Task.ID, Revision: 1, Graph: graph}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: runID, TaskID: detail.Task.ID, Revision: 1, Graph: graph}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	return svc, root, store, detail.Task, run
 }
@@ -165,8 +165,8 @@ func waitRuntimeIdle(t *testing.T, svc *Service, rootID, taskID string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := svc.WaitWorkflowRunIdle(ctx, rootID, taskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, rootID, taskID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 }
 
@@ -181,7 +181,7 @@ func waitRuntimeStarted(t *testing.T, runner *runtimeRunner) {
 
 // PostComment never wakes the legacy driver directly. Without a usable Router
 // the instruction is preserved in message_queue and the error is explicit.
-func TestWorkflowRuntimePostCommentRequiresRouterBeforeDriver(t *testing.T) {
+func TestRunflowtimePostCommentRequiresRouterBeforeDriver(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build"), "run-comment-trigger")
 	runner := newRuntimeRunner(0)
@@ -214,7 +214,7 @@ func TestWorkflowRuntimePostCommentRequiresRouterBeforeDriver(t *testing.T) {
 
 // Step 1 (migration/RunNow/Resume): each approved entry point starts the
 // workflow driver instead of falling through to the legacy stage executor.
-func TestWorkflowRuntimeApprovedTriggersWakeDriver(t *testing.T) {
+func TestRunflowtimeApprovedTriggersWakeDriver(t *testing.T) {
 	t.Run("migration", func(t *testing.T) {
 		ctx := context.Background()
 		svc, root, store, task, _ := newRuntimeHarness(t, WorkflowDefinition{}, "run-migrate-trigger")
@@ -235,9 +235,9 @@ func TestWorkflowRuntimeApprovedTriggersWakeDriver(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PublishDraft: %v", err)
 		}
-		run, _, err := svc.MigrateTaskToWorkflowRun(ctx, root.ID, task.ID, ver.Version, "user")
+		run, _, err := svc.MigrateTaskToRunflow(ctx, root.ID, task.ID, ver.Version, "user")
 		if err != nil {
-			t.Fatalf("MigrateTaskToWorkflowRun: %v", err)
+			t.Fatalf("MigrateTaskToRunflow: %v", err)
 		}
 		waitRuntimeIdle(t, svc, root.ID, task.ID)
 		gate, err := store.WorkflowNodeRunByKey(ctx, run.ID, "gate", "", 0, 1)
@@ -288,19 +288,19 @@ func TestWorkflowRuntimeApprovedTriggersWakeDriver(t *testing.T) {
 // Step 2: pause interrupts the in-flight node and freezes the round; the late
 // adapter result must not rewrite the cancelled row. Resume retries the
 // interrupted node in the same run and continues to the next node.
-func TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
+func TestRunflowtimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("a", "b"), "run-pause")
 	runner := newRuntimeRunner(0)
 	runner.release = make(chan struct{})
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeStarted(t, runner)
-	if err := svc.PauseWorkflowRun(ctx, root.ID, task.ID, "user_pause"); err != nil {
-		t.Fatalf("PauseWorkflowRun: %v", err)
+	if err := svc.PauseRunflow(ctx, root.ID, task.ID, "user_pause"); err != nil {
+		t.Fatalf("PauseRunflow: %v", err)
 	}
 	afterPause, err := store.GetTask(ctx, task.ID)
 	if err != nil {
@@ -353,7 +353,7 @@ func TestWorkflowRuntimePauseInterruptsInFlightAndResumeRetries(t *testing.T) {
 // Step 3: cancel stops the driver, asks the session adapter to cancel with a
 // bound, marks open nodes/task cancelled, blocks comments, and leaves the
 // worktree directory alone (lifecycle cleanup is a separate decision).
-func TestWorkflowRuntimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
+func TestRunflowtimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 	ctx := context.Background()
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("a", "b"), "run-cancel")
 	runner := newRuntimeRunner(0)
@@ -372,7 +372,7 @@ func TestWorkflowRuntimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 		t.Fatalf("set worktree: %v", err)
 	}
 
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeStarted(t, runner)
@@ -383,8 +383,8 @@ func TestWorkflowRuntimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 	}
 
 	start := time.Now()
-	if err := svc.CancelWorkflowRun(ctx, root.ID, task.ID, "user_cancel"); err != nil {
-		t.Fatalf("CancelWorkflowRun: %v", err)
+	if err := svc.CancelRunflow(ctx, root.ID, task.ID, "user_cancel"); err != nil {
+		t.Fatalf("CancelRunflow: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("cancel took %v; per-node cancellation must be bounded", elapsed)
@@ -436,7 +436,7 @@ func TestWorkflowRuntimeCancelIsBoundedAndPreservesWorktree(t *testing.T) {
 // asserted terminal status, and leave a typed run event behind. Neither verb
 // may rewrite the historical NodeRun into a fake success.
 
-// TestWorkflowCancelSettlesBoundReplyActivity pins T4 D-3: CancelWorkflowRun
+// TestWorkflowCancelSettlesBoundReplyActivity pins T4 D-3: CancelRunflow
 // projected cancelled node states through a second run load, but settled the
 // bound reply activity with the stale pre-projection snapshot. The reply row
 // therefore stayed `running` forever and the conversation view kept a spinner
@@ -465,12 +465,12 @@ func TestWorkflowCancelSettlesBoundReplyActivity(t *testing.T) {
 		t.Fatalf("insert reply activity: %v", err)
 	}
 
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeStarted(t, runner)
-	if err := svc.CancelWorkflowRun(ctx, root.ID, task.ID, "user_cancel"); err != nil {
-		t.Fatalf("CancelWorkflowRun: %v", err)
+	if err := svc.CancelRunflow(ctx, root.ID, task.ID, "user_cancel"); err != nil {
+		t.Fatalf("CancelRunflow: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
 

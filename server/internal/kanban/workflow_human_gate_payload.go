@@ -11,7 +11,7 @@ import "strings"
 // payload 只放可读文本：上游按键排序取全部入边，用 nodeRunOutputSummary
 // 提取「给人看的那句」，没有产出的节点（condition/notify 的条件路由）自然
 // 为空并被跳过，绝不放 output 原样 JSON。
-func gateActivityPayload(run *WorkflowRun, node WorkflowNode, nr NodeRun) (string, error) {
+func gateActivityPayload(run *Runflow, node WorkflowNode, nr NodeRun) (string, error) {
 	name := strings.TrimSpace(node.Name)
 	if name == "" {
 		name = node.ID
@@ -36,7 +36,7 @@ func gateActivityPayload(run *WorkflowRun, node WorkflowNode, nr NodeRun) (strin
 // upstreamOutputSummaries 按边顺序列出入边节点的可读产出。直接用 run 上的
 // 投影（NodeOutputs）而不是回查 NodeRun 行：投影就是执行引擎给下游看的同一份
 // 事实，边遍历顺序稳定，重复数据源只会把两边的口径拉开。
-func upstreamOutputSummaries(run *WorkflowRun, nodeID string) []map[string]string {
+func upstreamOutputSummaries(run *Runflow, nodeID string) []map[string]string {
 	if run == nil {
 		return nil
 	}

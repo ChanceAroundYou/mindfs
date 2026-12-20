@@ -432,7 +432,7 @@ func (s *ActivityService) applyRouteRunWorkflow(
 		if triggerActivityID == "" {
 			triggerActivityID = act.ID
 		}
-		return s.beginWorkflowRunVersion(ctx, task, version, triggerActivityID, act, action.SessionMode)
+		return s.beginRunflowVersion(ctx, task, version, triggerActivityID, act, action.SessionMode)
 	})
 	if err != nil {
 		// 启动前就失败（版本解析、pre-run 守卫返回 nil,err 等）时，刚建出的 pending

@@ -118,7 +118,7 @@ func (s *Service) ResolveWorkflowPublish(ctx context.Context, rootID, taskID, ac
 // 图摘要），claim 卡片（waiting_user→running 条件翻转，并发决议只有一个能过），
 // 然后恰好创建一个新 Workflow。拒绝/撤销已在调用方落卡，这里只处理 approve。
 func (s *Service) resolveRunflowSave(ctx context.Context, store *TaskStore, act *TaskActivity, card *workflowPublishCard, acts *ActivityStore) (TaskActivity, error) {
-	run, err := store.WorkflowRunByID(ctx, card.Request.SourceRunID)
+	run, err := store.RunflowByID(ctx, card.Request.SourceRunID)
 	if err != nil {
 		s.failRunflowSaveCard(ctx, acts, act, "来源 Runflow 已不存在，无法批准另存")
 		return *act, ErrWorkflowPublishStale

@@ -11,8 +11,8 @@ import (
 	"context"
 	"testing"
 
-	"mindfs/server/internal/session"
 	rootfs "mindfs/server/internal/fs"
+	"mindfs/server/internal/session"
 )
 
 func newOwnerTestRegistry(t *testing.T) (rootfs.RootInfo, *Service, *fakeUsecaseAgentSession) {

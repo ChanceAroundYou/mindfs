@@ -128,9 +128,9 @@ func TestBeginFinishWorktreeRunsDirectFinishTurnWithoutRunflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskStore: %v", err)
 	}
-	runs, err := store.ListWorkflowRunsForTask(ctx, taskID)
+	runs, err := store.ListRunflowsForTask(ctx, taskID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunsForTask: %v", err)
+		t.Fatalf("ListRunflowsForTask: %v", err)
 	}
 	if len(runs) != 0 {
 		t.Fatalf("direct finish created %d workflow runs, want none", len(runs))

@@ -39,9 +39,9 @@ func TestCompleteTaskRejectsStaleDecisionRun(t *testing.T) {
 	f := newCompletionFixture(t, nodeDoneContract())
 	// 决策发生时的 Run 已经收尾，任务又起了新一轮。
 	f.run.NodeStates = map[string]string{"build": NodeRunSuccess}
-	must(t, f.store.SaveWorkflowRun(ctx, f.run), "SaveWorkflowRun")
-	next := &WorkflowRun{ID: "run-newer", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, next), "CreateWorkflowRunAndSetEngine")
+	must(t, f.store.SaveRunflow(ctx, f.run), "SaveRunflow")
+	next := &Runflow{ID: "run-newer", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
+	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
 	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "run-newer-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
 		Status: NodeRunSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},
@@ -64,9 +64,9 @@ func TestCompleteTaskUsesBriefRunWhenActionHasNone(t *testing.T) {
 	ctx := context.Background()
 	f := newCompletionFixture(t, nodeDoneContract())
 	f.run.NodeStates = map[string]string{"build": NodeRunSuccess}
-	must(t, f.store.SaveWorkflowRun(ctx, f.run), "SaveWorkflowRun")
-	next := &WorkflowRun{ID: "run-newer-2", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, next), "CreateWorkflowRunAndSetEngine")
+	must(t, f.store.SaveRunflow(ctx, f.run), "SaveRunflow")
+	next := &Runflow{ID: "run-newer-2", TaskID: f.task.ID, Version: f.run.Version, Revision: f.run.Revision + 1, Graph: f.run.Graph}
+	must(t, f.store.CreateRunflowAndSetEngine(ctx, next), "CreateRunflowAndSetEngine")
 	must(t, f.store.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "run-newer-2-build-1", RunID: next.ID, NodeID: "build", Attempt: 1,
 		Status: NodeRunSuccess, Output: map[string]any{"outcome": "done", "files": "3 个文件", "summary": "改了 a.go"},

@@ -28,15 +28,15 @@ import (
 
 // s7SwitchFixture 把任务推到「旧副本已结束」的切换前提：旧 Runflow 跑完一轮，
 // 绑定仍指向它；调用方随后用另一份 Workflow 开新副本。
-func s7SwitchFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun) {
+func s7SwitchFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	store, svc, old, _ := newWorkflowAttemptFixture(t, "s7-switch-task", "s7-switch-old")
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{
 		outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "旧副本已完成"}}},
 	})
-	must(t, svc.AdvanceWorkflowRun(ctx, store, old.TaskID), "drive the old copy to a finished turn")
-	finished, err := store.WorkflowRunByID(ctx, old.ID)
+	must(t, svc.AdvanceRunflow(ctx, store, old.TaskID), "drive the old copy to a finished turn")
+	finished, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "reload the old copy")
 	if !isTerminalStatus(ProjectStatusFromRun(finished)) {
 		t.Fatalf("old copy projects %q, want a terminal status so the switch is allowed", ProjectStatusFromRun(finished))
@@ -57,7 +57,7 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 	ctx := context.Background()
 	store, svc, old := s7SwitchFixture(t)
 
-	before, err := store.WorkflowRunByID(ctx, old.ID)
+	before, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "snapshot the old copy")
 	beforeRows, err := store.ListWorkflowNodeRuns(ctx, old.ID)
 	must(t, err, "old copy node rows")
@@ -65,21 +65,21 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 		t.Fatal("the old copy never ran a node; the fixture is wrong")
 	}
 
-	fresh, err := store.CreateWorkflowRunFromWorkflow(ctx, old.TaskID, s7NextCopyWorkflow())
+	fresh, err := store.CreateRunflowFromWorkflow(ctx, old.TaskID, s7NextCopyWorkflow())
 	must(t, err, "create the new copy from another workflow")
-	if bound, err := store.BoundWorkflowRunID(ctx, old.TaskID); err != nil || bound != fresh.ID {
+	if bound, err := store.BoundRunflowID(ctx, old.TaskID); err != nil || bound != fresh.ID {
 		t.Fatalf("engine bound to %q (err=%v), want the new copy %q", bound, err, fresh.ID)
 	}
-	if served, err := store.WorkflowRunForTask(ctx, old.TaskID); err != nil || served.ID != fresh.ID {
-		t.Fatalf("WorkflowRunForTask = %q (err=%v), want the new copy %q", served.ID, err, fresh.ID)
+	if served, err := store.RunflowForTask(ctx, old.TaskID); err != nil || served.ID != fresh.ID {
+		t.Fatalf("RunflowForTask = %q (err=%v), want the new copy %q", served.ID, err, fresh.ID)
 	}
 
 	svc.SetWorkflowNodeRunner(&scriptedWorkflowNodeRunner{
 		outcomes: []WorkflowNodeResult{{Outcome: WorkflowNodeDone, Output: map[string]any{"summary": "新副本已完成"}}},
 	})
-	must(t, svc.AdvanceWorkflowRun(ctx, store, old.TaskID), "drive after the switch")
+	must(t, svc.AdvanceRunflow(ctx, store, old.TaskID), "drive after the switch")
 
-	after, err := store.WorkflowRunByID(ctx, old.ID)
+	after, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "reload the old copy after the switch")
 	if after.Revision != before.Revision || after.GraphHash != before.GraphHash {
 		t.Fatalf("the stopped copy moved: revision %d -> %d, graph %s -> %s",
@@ -110,12 +110,12 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 		}
 	}
 
-	history, err := store.ListWorkflowRunsForTask(ctx, old.TaskID)
+	history, err := store.ListRunflowsForTask(ctx, old.TaskID)
 	must(t, err, "run history")
 	if len(history) != 2 {
 		t.Fatalf("history = %d runs, want both copies", len(history))
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, old.ID)
+	reloaded, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "the old copy must stay readable as history")
 	if len(reloaded.NodeOutputs) == 0 {
 		t.Fatal("the old copy lost its outputs from history")
@@ -127,10 +127,10 @@ func TestRunflowSwitchLeavesTheOldCopyOutOfScheduling(t *testing.T) {
 func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 	ctx := context.Background()
 	store, _, old := s7SwitchFixture(t)
-	fresh, err := store.CreateWorkflowRunFromWorkflow(ctx, old.TaskID, s7NextCopyWorkflow())
+	fresh, err := store.CreateRunflowFromWorkflow(ctx, old.TaskID, s7NextCopyWorkflow())
 	must(t, err, "create the new copy")
 
-	oldBefore, err := store.WorkflowRunByID(ctx, old.ID)
+	oldBefore, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "snapshot the old copy")
 	oldRows, err := store.ListWorkflowNodeRuns(ctx, old.ID)
 	must(t, err, "old copy node rows")
@@ -138,12 +138,12 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 	edited := runflowEditedGraph(t, WorkflowNode{ID: "review", Kind: NodeKindAgent, Params: map[string]any{"prompt": "复审两轮"}})
 	// 走 store 层：Service 层编辑成功后会 Wake 一个异步 driver，那条 goroutine
 	// 会和这里的顺序回写抢 WAL 写锁，测到的就不是 CAS 了。
-	if err := store.EditWorkflowRunGraph(ctx, fresh.ID, fresh.Revision, edited); err != nil {
+	if err := store.EditRunflowGraph(ctx, fresh.ID, fresh.Revision, edited); err != nil {
 		t.Fatalf("edit the new copy: %v", err)
 	}
 	rev := fresh.Revision + 1
 
-	oldAfter, err := store.WorkflowRunByID(ctx, old.ID)
+	oldAfter, err := store.RunflowByID(ctx, old.ID)
 	must(t, err, "reload the old copy")
 	if oldAfter.Revision != oldBefore.Revision || oldAfter.GraphHash != oldBefore.GraphHash {
 		t.Fatalf("editing the new copy moved the old copy: revision %d -> %d, graph %s -> %s",
@@ -158,13 +158,13 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 	// 旧副本按自己的 revision 链回写，不影响新副本，也不抢回绑定。
 	stale := *oldAfter
 	stale.NodeStates["build"] = NodeRunSuccess
-	must(t, store.SaveWorkflowRun(ctx, &stale), "write the old copy on its own revision")
-	freshAfter, err := store.WorkflowRunByID(ctx, fresh.ID)
+	must(t, store.SaveRunflow(ctx, &stale), "write the old copy on its own revision")
+	freshAfter, err := store.RunflowByID(ctx, fresh.ID)
 	must(t, err, "reload the new copy")
 	if freshAfter.Revision != rev || freshAfter.GraphHash != WorkflowGraphHash(edited) {
 		t.Fatalf("writing the old copy moved the new copy: revision %d -> %d", rev, freshAfter.Revision)
 	}
-	if bound, err := store.BoundWorkflowRunID(ctx, old.TaskID); err != nil || bound != fresh.ID {
+	if bound, err := store.BoundRunflowID(ctx, old.TaskID); err != nil || bound != fresh.ID {
 		t.Fatalf("engine rebound to %q (err=%v), want %q", bound, err, fresh.ID)
 	}
 }
@@ -176,7 +176,7 @@ func TestRunflowSwitchCopiesEvolveOnIndependentRevisions(t *testing.T) {
 // 于是败者只能被 revision CAS 拦下 —— 这才测到 CAS 本身。若两人都改同一个
 // 节点，败者的读一旦落在胜者提交之后，会先撞 frozen-node 守卫（见
 // TestConcurrentRunflowEditsKeepOneRevisionWinner 的说明）。
-func s7EditFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun) {
+func s7EditFixture(t *testing.T) (*TaskStore, *Service, *Runflow) {
 	t.Helper()
 	ctx := context.Background()
 	svc, store, run, _ := newRunflowEditFixture(t)
@@ -185,7 +185,7 @@ func s7EditFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun) {
 	row := NodeRun{ID: run.ID + ":build::1:1", RunID: run.ID, NodeID: "build", Attempt: 1, Status: NodeRunFail}
 	must(t, store.UpsertWorkflowNodeRun(ctx, row), "seed a failed node run")
 	run.NodeStates["build"] = NodeRunFail
-	must(t, store.SaveWorkflowRun(ctx, run), "park the run on the failed node")
+	must(t, store.SaveRunflow(ctx, run), "park the run on the failed node")
 	return store, svc, run
 }
 
@@ -209,7 +209,7 @@ func s7WithPrompt(t *testing.T, graph WorkflowDefinition, nodeID, prompt string)
 
 func s7CountRequeueEvents(t *testing.T, ctx context.Context, store *TaskStore, runID string) int {
 	t.Helper()
-	events, err := store.ListWorkflowRunEvents(ctx, runID)
+	events, err := store.ListRunflowEvents(ctx, runID)
 	must(t, err, "list run events")
 	count := 0
 	for _, ev := range events {
@@ -228,7 +228,7 @@ func TestConcurrentRunflowEditsKeepOneRevisionWinner(t *testing.T) {
 	base := run.Revision
 	requeuesBefore := s7CountRequeueEvents(t, ctx, store, run.ID)
 
-	stored, err := store.WorkflowRunByID(ctx, run.ID)
+	stored, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "read the stored graph")
 	// 编辑者 A 改 build（那条失败行会被原地重排队），编辑者 B 改 review。
 	graphs := []WorkflowDefinition{
@@ -243,7 +243,7 @@ func TestConcurrentRunflowEditsKeepOneRevisionWinner(t *testing.T) {
 			defer wg.Done()
 			// store 层：Service 层的 Wake 会拉起异步 driver，抢的是 WAL 写锁，
 			// 那不是 CAS 要判的东西。
-			errs[i] = store.EditWorkflowRunGraph(ctx, run.ID, base, graph)
+			errs[i] = store.EditRunflowGraph(ctx, run.ID, base, graph)
 		}(i, graph)
 	}
 	wg.Wait()
@@ -264,7 +264,7 @@ func TestConcurrentRunflowEditsKeepOneRevisionWinner(t *testing.T) {
 		t.Fatalf("no editor won: errs=%v", errs)
 	}
 
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "reload after the race")
 	if after.Revision != base+1 {
 		t.Fatalf("revision = %d, want exactly one winner's bump to %d", after.Revision, base+1)
@@ -312,14 +312,14 @@ func TestRunflowEditRejectsRevisionLostToAnInterveningSave(t *testing.T) {
 	racing := *run
 	racing.NodeStates = maps.Clone(run.NodeStates)
 	racing.NodeStates["build"] = NodeRunPending
-	must(t, store.SaveWorkflowRun(ctx, &racing), "advance the revision out from under the editor")
+	must(t, store.SaveRunflow(ctx, &racing), "advance the revision out from under the editor")
 
 	graph := s7WithPrompt(t, racing.Graph, "build", "太晚了")
 	if _, err := svc.EditRunflowGraph(ctx, "root", run.TaskID, base, graph); !errors.Is(err, ErrRunConflict) {
 		t.Fatalf("stale edit err = %v, want ErrRunConflict", err)
 	}
 
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "reload after the rejected edit")
 	if after.Revision != base+1 {
 		t.Fatalf("revision = %d, want the intervening save's %d", after.Revision, base+1)
@@ -354,7 +354,7 @@ func TestConcurrentRunflowSavesLandOneRevision(t *testing.T) {
 			claim := *run
 			claim.NodeStates = maps.Clone(run.NodeStates)
 			claim.NodeStates["build"] = fmt.Sprintf("writer-%d", i)
-			errs[i] = store.SaveWorkflowRun(ctx, &claim)
+			errs[i] = store.SaveRunflow(ctx, &claim)
 		}(i)
 	}
 	wg.Wait()
@@ -372,7 +372,7 @@ func TestConcurrentRunflowSavesLandOneRevision(t *testing.T) {
 	if wins != 1 {
 		t.Fatalf("%d writers landed, want exactly 1: errs=%v", wins, errs)
 	}
-	after, err := store.WorkflowRunByID(ctx, run.ID)
+	after, err := store.RunflowByID(ctx, run.ID)
 	must(t, err, "reload after the race")
 	if after.Revision != base+1 {
 		t.Fatalf("revision = %d, want %d", after.Revision, base+1)

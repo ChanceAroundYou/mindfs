@@ -273,7 +273,7 @@ func latestUserMessageBody(ctx context.Context, store *TaskStore, taskID string)
 }
 
 // completionVerifierPrompt 把任务、声明与缺口摊给复核者。
-func completionVerifierPrompt(task Task, run *WorkflowRun, report CompletionReport, summary, goal string) string {
+func completionVerifierPrompt(task Task, run *Runflow, report CompletionReport, summary, goal string) string {
 	var b strings.Builder
 	b.WriteString("请判断这个任务是否真的做完了。\n\n")
 	fmt.Fprintf(&b, "任务：%s\n", strings.TrimSpace(task.Name))

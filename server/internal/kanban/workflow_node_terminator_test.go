@@ -25,7 +25,7 @@ func (r *recordingTerminator) TerminateWorkflowNode(_ context.Context, nodeRun N
 	return r.err
 }
 
-func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *WorkflowRun, string) {
+func newTerminateFixture(t *testing.T) (*TaskStore, *Service, *Runflow, string) {
 	t.Helper()
 	graph := WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"}},

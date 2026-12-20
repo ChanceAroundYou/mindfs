@@ -52,8 +52,8 @@ func TestSurfaceInventoryMatchesGolden(t *testing.T) {
 	}
 	current := currentSurfaceInventory()
 	sections := []struct {
-		name       string
-		want, got  []string
+		name      string
+		want, got []string
 	}{{"mcp_tools", golden.MCPTools, current.MCPTools}, {"cli_verbs", golden.CLIVerbs, current.CLIVerbs}, {"skills", golden.Skills, current.Skills}}
 	for _, section := range sections {
 		if !slices.Equal(section.want, section.got) {

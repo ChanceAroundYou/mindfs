@@ -29,11 +29,11 @@ func (s *Service) workflowCommentSender() WorkflowCommentSender {
 //     blocked, never forwarded to a node that starts later.
 //   - pending_phase comments (arrived with zero active nodes) are left alone;
 //     starting that new phase is a separate package.
-func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, status string) error {
+func (s *Service) reconcileWorkflowCommentsAfterNodeRun(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun, status string) error {
 	if store == nil || run == nil {
 		return nil
 	}
-	defer s.lockWorkflowRunSession("delivery:" + run.ID + ":" + nodeRun.NodeID)()
+	defer s.lockRunflowSession("delivery:" + run.ID + ":" + nodeRun.NodeID)()
 	rows, err := store.ListOpenWorkflowComments(ctx, run.TaskID)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -200,7 +200,7 @@ func (s *TaskStore) sendBoundComment(ctx context.Context, exec WorkflowNodeExecu
 // 优先节点自己的独立树（失败/阻塞保留现场时还在），其次任务主树，最后项目根。
 // 独立节点成功后 merge 会拆掉自己的树，此时必须回落到主 checkout —— 继续把
 // 已删除的路径传给 agent 只会得到 chdir 错，或者更糟：在别处静默执行。
-func (s *Service) workflowCommentDeliveryWorkspace(ctx context.Context, task Task, nodeRun NodeRun, run *WorkflowRun) (string, string, error) {
+func (s *Service) workflowCommentDeliveryWorkspace(ctx context.Context, task Task, nodeRun NodeRun, run *Runflow) (string, string, error) {
 	branch := func(values ...string) string {
 		for _, v := range values {
 			if strings.TrimSpace(v) != "" {
@@ -242,7 +242,7 @@ const (
 )
 
 // deliveryFailure 把没投递出去的留言落在可恢复状态，绝不跳过后面的消息。
-func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error, phase deliveryFailurePhase) error {
+func deliveryFailure(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun, toDeliver []workflowCommentRow, at int, cause error, phase deliveryFailurePhase) error {
 	start := at
 	if start < 0 {
 		start = 0
@@ -305,7 +305,7 @@ func deliveryFailure(ctx context.Context, store *TaskStore, run *WorkflowRun, no
 // 不能用 blocked：blocked 没有任何后续路径，用户看不到卡也不会知道留言没送达；
 // needs_user 会被下一次重试重新绑到新尝试（见 rebindNeedsUserCommentsToAttempt），
 // 节点成功后再走正常投递。
-func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID, status string, rows []workflowCommentRow) error {
+func (s *Service) markCommentsNeedsUser(ctx context.Context, store *TaskStore, run *Runflow, nodeRunID, status string, rows []workflowCommentRow) error {
 	for _, r := range rows {
 		if err := store.SetWorkflowCommentStatus(ctx, run.TaskID, r.CommentID, ContinueRequestNeedsUser, r.NodeRunID, r.SessionKey); err != nil {
 			return err

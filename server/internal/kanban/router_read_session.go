@@ -377,7 +377,7 @@ func (e *routerToolEnv) nodeReadSessionKey(ctx context.Context, nodeID string) (
 		return "", errors.New("no task for this turn")
 	}
 	taskID := e.brief.Task.ID
-	run, err := e.store.WorkflowRunForTask(ctx, taskID)
+	run, err := e.store.RunflowForTask(ctx, taskID)
 	if err != nil || run == nil {
 		return "", fmt.Errorf("node %s: the task has no current run", nodeID)
 	}
@@ -408,7 +408,7 @@ func (e *routerToolEnv) defaultReadSessionKey(ctx context.Context, taskID string
 	if err != nil {
 		return "", fmt.Errorf("load task: %w", err)
 	}
-	if run, err := e.store.WorkflowRunForTask(ctx, taskID); err == nil && run != nil {
+	if run, err := e.store.RunflowForTask(ctx, taskID); err == nil && run != nil {
 		if nodeRuns, err := e.store.ListWorkflowNodeRuns(ctx, run.ID); err == nil {
 			best, bestAt := "", time.Time{}
 			for _, nodeRun := range nodeRuns {

@@ -12,7 +12,7 @@ import (
 // stays a Leader decision (retry) rather than a second coordination state.
 
 func TestTeamLeaderAggregatesNodeReportsInDAGOrder(t *testing.T) {
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID:     "run-team-aggregate",
 		TaskID: "task-1",
 		Graph:  agentGraph("plan", "build", "verify"),
@@ -66,7 +66,7 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 	runner.errs = []error{errors.New("build failed")}
 	svc.SetWorkflowNodeRunner(runner)
 
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)
@@ -85,7 +85,7 @@ func TestTeamNodeFailurePropagatesAndLeaderRetryContinues(t *testing.T) {
 		t.Fatalf("verify row err = %v, want no row (failure propagation)", err)
 	}
 
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatalf("reload run: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestTeamLeaderAggregatesArtifactsAcrossNodes(t *testing.T) {
 	svc, root, store, task, run := newRuntimeHarness(t, agentGraph("build", "test"), "run-team-artifacts")
 	runner := newRuntimeRunner(-1)
 	svc.SetWorkflowNodeRunner(runner)
-	if err := svc.WakeWorkflowRun(ctx, root.ID, task.ID, "test"); err != nil {
+	if err := svc.WakeRunflow(ctx, root.ID, task.ID, "test"); err != nil {
 		t.Fatalf("Wake: %v", err)
 	}
 	waitRuntimeIdle(t, svc, root.ID, task.ID)

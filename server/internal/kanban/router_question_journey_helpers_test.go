@@ -15,11 +15,11 @@ func countActivityType(activities []*TaskActivity, kind string) int {
 	return n
 }
 
-func mustRun(t *testing.T, store *TaskStore, runID string) *WorkflowRun {
+func mustRun(t *testing.T, store *TaskStore, runID string) *Runflow {
 	t.Helper()
-	run, err := store.WorkflowRunByID(context.Background(), runID)
+	run, err := store.RunflowByID(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID(%s): %v", runID, err)
+		t.Fatalf("RunflowByID(%s): %v", runID, err)
 	}
 	return run
 }

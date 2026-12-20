@@ -19,10 +19,10 @@ func TestResolveNodeRunPrefersCanonicalWorkflowIdentity(t *testing.T) {
 		TaskEvent{ID: "resolve-wf-event", TaskID: "resolve-wf-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "resolve-wf-run", TaskID: "resolve-wf-task", Revision: 1,
+	run := &Runflow{ID: "resolve-wf-run", TaskID: "resolve-wf-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRun: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflow: %v", err)
 	}
 	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{ID: "nr-wf", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunQueued}); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -115,10 +115,10 @@ func TestResolveNodeRunPrefersWorkflowWhenLegacyIDCollides(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RecordComment: %v", err)
 	}
-	run := &WorkflowRun{ID: "resolve-collide-run", TaskID: "resolve-collide-task", Revision: 1,
+	run := &Runflow{ID: "resolve-collide-run", TaskID: "resolve-collide-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "n", Kind: NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRun: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflow: %v", err)
 	}
 	if _, _, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{ID: "nr-collide", RunID: run.ID, NodeID: "n", Attempt: 1, Status: NodeRunQueued}); err != nil {
 		t.Fatalf("claim: %v", err)

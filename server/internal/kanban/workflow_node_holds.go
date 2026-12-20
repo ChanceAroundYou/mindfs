@@ -86,7 +86,7 @@ func inQuotaHoldWindow(at, now time.Time) bool {
 
 // releaseDueNodeHolds 清掉到期的挂起并返回可以唤醒的 RunID。终态任务不唤醒：
 // 用户已经取消或收尾的 Run 不能因为一行旧配额被拉回运行。调用方拿到 RunID 后
-// 走 WakeWorkflowRun，driver 会把节点当普通 queued 行执行。
+// 走 WakeRunflow，driver 会把节点当普通 queued 行执行。
 func (s *Service) releaseDueNodeHolds(ctx context.Context, store *TaskStore, now time.Time) ([]string, error) {
 	rows, err := store.db.QueryContext(ctx, `
 		SELECT nr.id, nr.run_id, t.status

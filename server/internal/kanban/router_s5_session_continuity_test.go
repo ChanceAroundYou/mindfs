@@ -20,7 +20,7 @@ import (
 
 // s5Harness 建任务 + Run，并把给定节点行直接落库。节点行绕开 driver 写入，
 // 会话断言因此不依赖异步执行的结果。
-func s5Harness(t *testing.T, runID string, nodeRuns ...NodeRun) (*Service, *TaskStore, Task, *WorkflowRun) {
+func s5Harness(t *testing.T, runID string, nodeRuns ...NodeRun) (*Service, *TaskStore, Task, *Runflow) {
 	t.Helper()
 	svc, _, store, task, run := newRuntimeHarness(t, agentGraph("build", "review", "lint"), runID)
 	if run.ID != runID {
@@ -236,9 +236,9 @@ func TestDetachedNodeResumeDoesNotReapplyInitialSessionPolicy(t *testing.T) {
 func TestSettleSessionTurnRejectsResultFromSwitchedSession(t *testing.T) {
 	ctx := context.Background()
 	f := newTurnSettledFixture(t, "task-s5-stale", "sess-main")
-	run := &WorkflowRun{ID: "run-s5", TaskID: f.taskID, Revision: 1,
+	run := &Runflow{ID: "run-s5", TaskID: f.taskID, Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent}}}}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, run), "CreateWorkflowRunAndSetEngine")
+	must(t, f.store.CreateRunflowAndSetEngine(ctx, run), "CreateRunflowAndSetEngine")
 
 	// 节点在 sess-old 上失败，binding_version=1。
 	failed := NodeRun{ID: "nr-s5", RunID: run.ID, NodeID: "build", Attempt: 1,

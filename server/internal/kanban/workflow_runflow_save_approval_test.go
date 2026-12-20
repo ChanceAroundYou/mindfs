@@ -55,9 +55,9 @@ func TestRequestWorkflowSavePinsRevisionAndGraphDigest(t *testing.T) {
 	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 
 	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-1", "", 0)
@@ -99,9 +99,9 @@ func TestRequestWorkflowSaveRejectsStaleExpectedRevision(t *testing.T) {
 	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 
 	_, err = activity.RequestWorkflowSave(ctx, task, "dec-save-stale", "", run.Revision+1)
@@ -120,9 +120,9 @@ func TestUserApprovalCreatesExactlyOneWorkflowAndIsIdempotent(t *testing.T) {
 	store, svc, task, workflows := newRunflowSaveFixture(t)
 	ctx := context.Background()
 	activity := publishActivityService(t, svc, task.RootID)
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 
 	act, err := activity.RequestWorkflowSave(ctx, task, "dec-save-ok", "", 0)
@@ -225,14 +225,14 @@ func TestApprovalFailsWhenRunflowRevisionMoved(t *testing.T) {
 		t.Fatalf("RequestWorkflowSave: %v", err)
 	}
 	// 批准后、决议前 Runflow 被编辑：批准绑定的那一版失效。
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask: %v", err)
+		t.Fatalf("RunflowForTask: %v", err)
 	}
 	edited := cloneGraph(run.Graph)
 	edited.Nodes[0].Params["prompt"] = "drifted"
-	if err := store.EditWorkflowRunGraph(ctx, run.ID, run.Revision, edited); err != nil {
-		t.Fatalf("EditWorkflowRunGraph: %v", err)
+	if err := store.EditRunflowGraph(ctx, run.ID, run.Revision, edited); err != nil {
+		t.Fatalf("EditRunflowGraph: %v", err)
 	}
 
 	_, err = svc.ResolveWorkflowPublish(ctx, task.RootID, task.ID, act.ID, "approve", "")
@@ -276,14 +276,14 @@ func TestRouterSurfaceHasNoApproveOperation(t *testing.T) {
 func TestSaveCardPinsSanitizedNestedTemplate(t *testing.T) {
 	store, svc, task, _ := newRunflowSaveFixture(t)
 	ctx := context.Background()
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	must(t, err, "run")
 	inner := cloneGraph(run.Graph)
 	inner.RootID = "source-root"
 	inner.Nodes[0].Params["session_key"] = "source-session"
 	inner.Nodes[0].Params["worktree_path"] = "source-worktree"
 	run.Graph.Nodes = []WorkflowNode{{ID: "loop", Kind: NodeKindLoop, Params: map[string]any{"graph": inner, "session_key": "outer-session"}}}
-	must(t, store.SaveWorkflowRun(ctx, run), "save")
+	must(t, store.SaveRunflow(ctx, run), "save")
 	activity := publishActivityService(t, svc, task.RootID)
 	act, err := activity.RequestWorkflowSave(ctx, task, "nested-save", "nested", run.Revision)
 	must(t, err, "request")

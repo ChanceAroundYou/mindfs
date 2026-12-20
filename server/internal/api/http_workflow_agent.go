@@ -112,7 +112,7 @@ func respondWorkflowPatchFailure(w http.ResponseWriter, err error) {
 		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrRunConflict.Error()})
 	case errors.Is(err, kanban.ErrPublishStale):
 		respondJSON(w, http.StatusConflict, map[string]any{"error": kanban.ErrPublishStale.Error()})
-	case errors.Is(err, kanban.ErrDraftNotFound), errors.Is(err, kanban.ErrWorkflowRunNotFound),
+	case errors.Is(err, kanban.ErrDraftNotFound), errors.Is(err, kanban.ErrRunflowNotFound),
 		errors.Is(err, kanban.ErrPublishProposalNotFound), errors.Is(err, kanban.ErrVersionNotFound):
 		respondError(w, http.StatusNotFound, err)
 	default:
@@ -123,7 +123,7 @@ func respondWorkflowPatchFailure(w http.ResponseWriter, err error) {
 // A CAS conflict always names the revision the server is actually at. Without
 // it a client can only retry blindly or discard the user's proposal; every
 // conflict path must carry this field.
-func respondWorkflowRunConflict(w http.ResponseWriter, revision int) {
+func respondRunflowConflict(w http.ResponseWriter, revision int) {
 	respondJSON(w, http.StatusConflict, map[string]any{
 		"error":            kanban.ErrRunConflict.Error(),
 		"current_revision": revision,
@@ -230,20 +230,20 @@ func (h *HTTPHandler) handleWorkflowDryRun(w http.ResponseWriter, r *http.Reques
 	respondJSON(w, http.StatusOK, result)
 }
 
-// taskWorkflowRunTarget resolves the task's current run without trusting the
+// taskRunflowTarget resolves the task's current run without trusting the
 // caller's root_id beyond the existing task ownership check.
-func (h *HTTPHandler) taskWorkflowRunTarget(w http.ResponseWriter, r *http.Request) (*kanban.Service, *kanban.TaskStore, string, string, bool) {
+func (h *HTTPHandler) taskRunflowTarget(w http.ResponseWriter, r *http.Request) (*kanban.Service, *kanban.TaskStore, string, string, bool) {
 	svc, store, rootID, ok := h.taskWorkflowStore(w, r)
 	if !ok {
 		return nil, nil, "", "", false
 	}
 	taskID := chi.URLParam(r, "id")
 	engine, err := store.TaskEngine(r.Context(), taskID)
-	if err != nil || engine.Engine != kanban.EngineWorkflow || engine.WorkflowRunID == "" {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
+	if err != nil || engine.Engine != kanban.EngineWorkflow || engine.RunflowID == "" {
+		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
 		return nil, nil, "", "", false
 	}
-	return svc, store, rootID, engine.WorkflowRunID, true
+	return svc, store, rootID, engine.RunflowID, true
 }
 
 func workflowPatchRevision(patch kanban.WorkflowPatch) (int, bool) {
@@ -251,8 +251,8 @@ func workflowPatchRevision(patch kanban.WorkflowPatch) (int, bool) {
 	return rev, err == nil
 }
 
-func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, r *http.Request) {
-	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
+func (h *HTTPHandler) handleTaskRunflowPatchValidate(w http.ResponseWriter, r *http.Request) {
+	_, store, _, runID, ok := h.taskRunflowTarget(w, r)
 	if !ok {
 		return
 	}
@@ -265,13 +265,13 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, 
 		respondError(w, http.StatusBadRequest, errInvalidRequest("base_revision must be the run revision integer"))
 		return
 	}
-	graph, diff, issues, err := store.PreviewWorkflowRunPatch(r.Context(), chi.URLParam(r, "id"), runID, rev, patch)
+	graph, diff, issues, err := store.PreviewRunflowPatch(r.Context(), chi.URLParam(r, "id"), runID, rev, patch)
 	if err != nil {
 		// Preview returns no run, so read the authoritative revision explicitly
 		// instead of emitting a bare conflict the client cannot act on.
 		if errors.Is(err, kanban.ErrRunConflict) {
-			if run, readErr := store.WorkflowRunByID(r.Context(), runID); readErr == nil {
-				respondWorkflowRunConflict(w, run.Revision)
+			if run, readErr := store.RunflowByID(r.Context(), runID); readErr == nil {
+				respondRunflowConflict(w, run.Revision)
 				return
 			}
 		}
@@ -282,7 +282,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, 
 		respondWorkflowPatchFailure(w, &kanban.WorkflowPatchError{Issues: issues})
 		return
 	}
-	run, err := store.WorkflowRunByID(r.Context(), runID)
+	run, err := store.RunflowByID(r.Context(), runID)
 	if err != nil {
 		respondWorkflowPatchFailure(w, err)
 		return
@@ -299,8 +299,8 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchValidate(w http.ResponseWriter, 
 	respondJSON(w, http.StatusOK, map[string]any{"diff": diff, "dry_run": dry})
 }
 
-func (h *HTTPHandler) handleTaskWorkflowRunPatchApply(w http.ResponseWriter, r *http.Request) {
-	svc, store, rootID, runID, ok := h.taskWorkflowRunTarget(w, r)
+func (h *HTTPHandler) handleTaskRunflowPatchApply(w http.ResponseWriter, r *http.Request) {
+	svc, store, rootID, runID, ok := h.taskRunflowTarget(w, r)
 	if !ok {
 		return
 	}
@@ -313,34 +313,34 @@ func (h *HTTPHandler) handleTaskWorkflowRunPatchApply(w http.ResponseWriter, r *
 		respondError(w, http.StatusBadRequest, errInvalidRequest("base_revision must be the run revision integer"))
 		return
 	}
-	run, diff, err := store.ApplyWorkflowRunPatch(r.Context(), chi.URLParam(r, "id"), runID, rev, patch)
+	run, diff, err := store.ApplyRunflowPatch(r.Context(), chi.URLParam(r, "id"), runID, rev, patch)
 	if err != nil {
 		// Apply returns the current run on a revision conflict; report its
 		// revision so the client can adopt the snapshot it actually missed.
 		if errors.Is(err, kanban.ErrRunConflict) && run != nil {
-			respondWorkflowRunConflict(w, run.Revision)
+			respondRunflowConflict(w, run.Revision)
 			return
 		}
 		respondWorkflowPatchFailure(w, err)
 		return
 	}
-	if err := svc.WakeWorkflowRun(r.Context(), rootID, chi.URLParam(r, "id"), "run_patch"); err != nil {
+	if err := svc.WakeRunflow(r.Context(), rootID, chi.URLParam(r, "id"), "run_patch"); err != nil {
 		log.Printf("[workflow-run] wake after patch apply failed: %v", err)
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"run": run, "diff": diff})
 }
 
-// handleTaskWorkflowRunSuggestion exposes the success suggestion as reviewable
+// handleTaskRunflowSuggestion exposes the success suggestion as reviewable
 // data. It never publishes: the UI/user must create a draft (or use the existing
 // publish path) and confirm the exact revision explicitly.
-func (h *HTTPHandler) handleTaskWorkflowRunSuggestion(w http.ResponseWriter, r *http.Request) {
-	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
+func (h *HTTPHandler) handleTaskRunflowSuggestion(w http.ResponseWriter, r *http.Request) {
+	_, store, _, runID, ok := h.taskRunflowTarget(w, r)
 	if !ok {
 		return
 	}
-	run, err := store.WorkflowRunByID(r.Context(), runID)
+	run, err := store.RunflowByID(r.Context(), runID)
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrWorkflowRunNotFound)
+		respondWorkflowReadFailure(w, err, kanban.ErrRunflowNotFound)
 		return
 	}
 	author := strings.TrimSpace(r.URL.Query().Get("author"))
@@ -350,10 +350,10 @@ func (h *HTTPHandler) handleTaskWorkflowRunSuggestion(w http.ResponseWriter, r *
 	respondJSON(w, http.StatusOK, map[string]any{"suggestion": kanban.SuggestTemplateFromRun(run, author)})
 }
 
-// handleTaskWorkflowRunDryRun simulates the current run graph only. It writes no
+// handleTaskRunflowDryRun simulates the current run graph only. It writes no
 // node state, no activity and no session; supplied outputs stand in for Agents.
-func (h *HTTPHandler) handleTaskWorkflowRunDryRun(w http.ResponseWriter, r *http.Request) {
-	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
+func (h *HTTPHandler) handleTaskRunflowDryRun(w http.ResponseWriter, r *http.Request) {
+	_, store, _, runID, ok := h.taskRunflowTarget(w, r)
 	if !ok {
 		return
 	}
@@ -364,9 +364,9 @@ func (h *HTTPHandler) handleTaskWorkflowRunDryRun(w http.ResponseWriter, r *http
 	if !decodeWorkflowAgentJSON(w, r, &req, true) {
 		return
 	}
-	run, err := store.WorkflowRunByID(r.Context(), runID)
+	run, err := store.RunflowByID(r.Context(), runID)
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrWorkflowRunNotFound)
+		respondWorkflowReadFailure(w, err, kanban.ErrRunflowNotFound)
 		return
 	}
 	// Start from the run's persisted state and let caller-supplied outputs/loop

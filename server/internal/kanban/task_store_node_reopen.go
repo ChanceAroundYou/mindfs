@@ -9,7 +9,7 @@ import (
 
 // Reopen the logical node in place. Advancing the generation fences callbacks
 // from the completed execution even if its session is reused.
-func (s *TaskStore) requeueNode(ctx context.Context, source *WorkflowRun, old, next NodeRun, answerID string) (NodeRun, bool, error) {
+func (s *TaskStore) requeueNode(ctx context.Context, source *Runflow, old, next NodeRun, answerID string) (NodeRun, bool, error) {
 	switch old.Status {
 	case NodeRunPending, NodeRunSuccess, NodeRunFail, NodeRunUnknown, NodeRunSkipped, NodeRunWaitingUser, NodeRunCancelled:
 	default:
@@ -67,7 +67,7 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *WorkflowRun, old, n
 
 		return NodeRun{}, false, ErrWorkflowNodeRunNotActionable
 	}
-	current, err := scanWorkflowRun(tx.QueryRowContext(ctx, `SELECT `+workflowRunColumns+` FROM workflow_runs WHERE id=?`, old.RunID))
+	current, err := scanRunflow(tx.QueryRowContext(ctx, `SELECT `+runflowColumns+` FROM workflow_runs WHERE id=?`, old.RunID))
 	if err != nil {
 		return NodeRun{}, false, err
 	}
@@ -79,10 +79,10 @@ func (s *TaskStore) requeueNode(ctx context.Context, source *WorkflowRun, old, n
 	}
 	current.NodeStates[old.NodeID] = NodeRunPending
 	delete(current.NodeOutputs, old.NodeID)
-	if err := s.saveWorkflowRunTx(ctx, tx, current); err != nil {
+	if err := s.saveRunflowTx(ctx, tx, current); err != nil {
 		return NodeRun{}, false, err
 	}
-	_, err = appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: old.RunID, Type: WorkflowEventNodeQueued, NodeID: old.NodeID, NodeRunID: old.ID, Attempt: old.Attempt,
 		Payload: map[string]any{
 			"status": NodeRunQueued, "reopen": old.Status == NodeRunSuccess,
@@ -152,7 +152,7 @@ func advanceLoopNodeTx(ctx context.Context, tx *sql.Tx, n *NodeRun, input, outpu
 	} else if count != 1 {
 		return nil, ErrRunConflict
 	}
-	_, err = appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{RunID: n.RunID, NodeID: n.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeRequeued, Attempt: old.Attempt, Payload: map[string]any{"reason": "loop_iteration", "iteration": n.Iteration, "previous_iteration": old.Iteration, "previous_output": old.Output, "previous_status": old.Status, "execution_gen": old.ExecutionGen + 1}})
+	_, err = appendRunflowEventTx(ctx, tx, RunflowEvent{RunID: n.RunID, NodeID: n.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeRequeued, Attempt: old.Attempt, Payload: map[string]any{"reason": "loop_iteration", "iteration": n.Iteration, "previous_iteration": old.Iteration, "previous_output": old.Output, "previous_status": old.Status, "execution_gen": old.ExecutionGen + 1}})
 	if err != nil {
 		return nil, err
 	}

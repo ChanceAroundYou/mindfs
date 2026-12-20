@@ -42,7 +42,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	if task.Status == StatusPaused {
 		return NodeRun{}, false, ErrTaskPaused
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return NodeRun{}, false, err
 	}
@@ -140,7 +140,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	if isRouterNodeAnswer(answered.Input) {
 		reason = "router_answer"
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventNodeRetried, NodeID: original.NodeID, NodeRunID: answered.ID,
 		Attempt: answered.Attempt, Payload: map[string]any{
 			"execution_gen":      answered.ExecutionGen,
@@ -165,7 +165,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 		}),
 		CreatedAt: time.Now().UTC(),
 	})
-	if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "answer"); err != nil {
+	if err := s.WakeRunflow(ctx, rootID, task.ID, "answer"); err != nil {
 		return NodeRun{}, false, err
 	}
 	return answered, true, nil
@@ -176,7 +176,7 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 //
 // 历史行会永久停在 waiting_user，所以候选先按节点折叠到**最新尝试**：同一节点
 // 的多行等待不算多个候选，答复也永远从当前尝试派生，不能从陈旧行派生。
-func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRunID string, runs []NodeRun) (NodeRun, error) {
+func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run *Runflow, nodeRunID string, runs []NodeRun) (NodeRun, error) {
 	nodeRunID = strings.TrimSpace(nodeRunID)
 	waiting := latestAnswerableByNode(run, runs)
 	if nodeRunID != "" {
@@ -215,7 +215,7 @@ func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run
 }
 
 // latestAnswerableByNode 把可答复的行按节点折叠成当前尝试（attempt 最大的那行）。
-func latestAnswerableByNode(run *WorkflowRun, runs []NodeRun) map[string]NodeRun {
+func latestAnswerableByNode(run *Runflow, runs []NodeRun) map[string]NodeRun {
 	latest := make(map[string]NodeRun)
 	for _, nr := range runs {
 		if answerableNodeRun(run, nr, runs) != nil {
@@ -228,7 +228,7 @@ func latestAnswerableByNode(run *WorkflowRun, runs []NodeRun) map[string]NodeRun
 	return latest
 }
 
-func answerableNodeRun(run *WorkflowRun, nr NodeRun, runs []NodeRun) error {
+func answerableNodeRun(run *Runflow, nr NodeRun, runs []NodeRun) error {
 	if run == nil || nr.RunID != run.ID {
 		return fmt.Errorf("%w: node run does not belong to this run", ErrWorkflowNodeAnswerNotActionable)
 	}
@@ -244,7 +244,7 @@ func answerableNodeRun(run *WorkflowRun, nr NodeRun, runs []NodeRun) error {
 		return fmt.Errorf("%w: node %s latest attempt is %s", ErrWorkflowNodeAnswerNotActionable, nr.NodeID, latest.Status)
 	}
 	// 投影只剩否决票：被新留言取代的 Run 把投影冻成 cancelled 而不动行，只有它
-	// 能挡住旧 Run 复活（见 markWorkflowRunSuperseded）。
+	// 能挡住旧 Run 复活（见 markRunflowSuperseded）。
 	if state := strings.TrimSpace(run.NodeStates[nr.NodeID]); state == NodeRunCancelled {
 		return fmt.Errorf("%w: node %s belongs to a superseded run", ErrWorkflowNodeAnswerNotActionable, nr.NodeID)
 	}

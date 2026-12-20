@@ -19,9 +19,9 @@ func TestService_WorkflowReplyProgressStaysOnRouterReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUserActivity: %v", err)
 	}
-	run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+	run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	run.Graph = WorkflowDefinition{Nodes: []WorkflowNode{
 		{ID: "step-1", Name: "分析", Kind: NodeKindNotify},
@@ -81,9 +81,9 @@ func TestService_ProjectWorkflowTaskStatusSettlesRouterReply(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreateUserActivity: %v", err)
 			}
-			run, err := f.tasks.WorkflowRunByID(ctx, agentAct.RunID)
+			run, err := f.tasks.RunflowByID(ctx, agentAct.RunID)
 			if err != nil {
-				t.Fatalf("WorkflowRunByID: %v", err)
+				t.Fatalf("RunflowByID: %v", err)
 			}
 			if err := f.service.activities.UpdateStatus(ctx, agentAct.ID, ActivityStatusRunning, nil); err != nil {
 				t.Fatalf("UpdateStatus: %v", err)

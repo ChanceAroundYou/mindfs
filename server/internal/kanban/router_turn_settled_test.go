@@ -234,18 +234,18 @@ func TestSettlementTurnBudgetCapsPerHour(t *testing.T) {
 func TestTurnSettledCarriesBoundRunEvidence(t *testing.T) {
 	ctx := context.Background()
 	f := newTurnSettledFixture(t, "task-turn-run-bound", "sess-main")
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-turn-bound", TaskID: f.taskID, Revision: 1,
 		TriggeredBy: WorkflowTriggeredByUser,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{
 			ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现"},
 		}}},
 	}
-	if err := f.store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := f.store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "sess-main"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "sess-main"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	nr := startWorkflowAgentNode(t, f.store, run.ID, "build", "sess-main")
 	if _, err := f.store.MarkWorkflowNodeRunUnknown(ctx, nr, "startup_ambiguous_side_effect"); err != nil {

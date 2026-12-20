@@ -23,8 +23,8 @@ func TestRecordRouterStepSkipsClosedNodeSession(t *testing.T) {
 		ID: "nr-live-agent-2", RunID: run.ID, NodeID: "agent-2", Attempt: 1,
 		Status: NodeRunRunning, SessionKey: "session-live",
 	})
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-live"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-live"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	if err := f.svc.RecordRouterToolStep(ctx, f.root.ID, "session-closed", "turn-old", "call-late", 1, "late tool"); err != nil {
 		t.Fatalf("RecordRouterToolStep: %v", err)
@@ -44,8 +44,8 @@ func TestRecordRouterStepSkipsClosedRunSharedSession(t *testing.T) {
 		"agent-2": NodeRunSuccess,
 	})
 	f.setTaskStatus(t, "task-1", StatusRunning)
-	if _, err := f.store.SetWorkflowRunSessionKey(ctx, run.ID, "session-closed-run"); err != nil {
-		t.Fatalf("SetWorkflowRunSessionKey: %v", err)
+	if _, err := f.store.SetRunflowSessionKey(ctx, run.ID, "session-closed-run"); err != nil {
+		t.Fatalf("SetRunflowSessionKey: %v", err)
 	}
 	if err := f.svc.RecordRouterFileStep(ctx, f.root.ID, "session-closed-run", "turn-old", "src/late.go", 1, "late edit"); err != nil {
 		t.Fatalf("RecordRouterFileStep: %v", err)

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 直连任务没有 WorkflowRun 是合法状态：record_acceptance 应把验收项写进空
+// 直连任务没有 Runflow 是合法状态：record_acceptance 应把验收项写进空
 // run_id 命名空间，而不是把「没有 Run」当成存储错误。
 func TestApplyRouteRecordAcceptanceAllowsDirectTaskWithoutRun(t *testing.T) {
 	ctx := context.Background()
@@ -57,8 +57,8 @@ VALUES(?, ?, ?, ?)`,
 			{Text: "不应落库", EvidenceClass: AcceptanceSelfReport},
 		},
 	})
-	if !errors.Is(err, ErrWorkflowRunNotFound) {
-		t.Fatalf("err = %v, want ErrWorkflowRunNotFound", err)
+	if !errors.Is(err, ErrRunflowNotFound) {
+		t.Fatalf("err = %v, want ErrRunflowNotFound", err)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestApplyRouteRecordAcceptancePropagatesStoreErrors(t *testing.T) {
 			{Text: "不应落库", EvidenceClass: AcceptanceSelfReport},
 		},
 	})
-	if err == nil || errors.Is(err, ErrWorkflowRunNotFound) {
+	if err == nil || errors.Is(err, ErrRunflowNotFound) {
 		t.Fatalf("err = %v, want a generic store error", err)
 	}
 }

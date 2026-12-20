@@ -9,7 +9,7 @@ import (
 // 等待闸门曾把两个证据混成一个：只认投影。投影会落后一行（#59），于是「节点真的
 // 在等人、投影还写着 pending」被读成没人在等，Router 答复不了它。行才是「现在停
 // 没停」的事实；投影只保留否决票 —— 被新留言取代的 Run 会把投影冻成 cancelled 而
-// 不动行（markWorkflowRunSuperseded），只有投影能挡住旧 Run 复活。
+// 不动行（markRunflowSuperseded），只有投影能挡住旧 Run 复活。
 func TestAnswerWaitingNodeReadsTheRowNotTheProjection(t *testing.T) {
 	ctx := context.Background()
 	svc, _, store, task, run := answerHarness(t, "run-answer-stale-projection")

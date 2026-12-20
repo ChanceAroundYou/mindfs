@@ -9,11 +9,11 @@ import (
 
 // 「新留言开始新一轮」的守卫与取代语义（D3 的执行入口）。
 //
-// 为什么必须在这里而不仅靠 CreateWorkflowRunAndSetEngine 的绑定守卫：
+// 为什么必须在这里而不仅靠 CreateRunflowAndSetEngine 的绑定守卫：
 //   - 绑定守卫只会拒绝（ErrTaskAlreadyWorkflow），用户看到的是「task already
 //     migrated」这种实现细节，而不是「等这一轮结束」；
 //   - 任务处于 waiting_user / 终态时，新建 Run 根本不会报错，driver 也会在
-//     AdvanceWorkflowRun 的终态闸门直接返回 —— 结果是一条永远 pending 的僵尸
+//     AdvanceRunflow 的终态闸门直接返回 —— 结果是一条永远 pending 的僵尸
 //     Run，用户等不到任何回复（2026-11-14 隔离实例实测）。
 var (
 	// ErrWorkflowTurnActive 表示同一任务已有活动执行。D3：每任务至多一个非终态
@@ -33,7 +33,7 @@ var (
 //
 // 顺序：先判任务级状态，再判活动执行；只有 supersede=true 的 workflow 回合才会
 // 冻结停住的旧 Run。先停 driver 再重扫一次，是为了覆盖「检查与停止之间刚好
-// claim 了下一个节点」的窗口（与 CancelWorkflowRun 相同的做法）。
+// claim 了下一个节点」的窗口（与 CancelRunflow 相同的做法）。
 func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede bool) error {
 	if s == nil {
 		return nil
@@ -52,7 +52,7 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	case current.Status == StatusPaused:
 		return ErrTaskPaused
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, current.ID)
+	run, found, err := s.runflowForTask(ctx, store, current.ID)
 	if err != nil || !found || run == nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	//
 	// 失败也在这里：一轮失败停在待审核，用户继续发消息就是重试。以前只有成功
 	// 放行，失败只能新建任务（2026-11-19 用户现场：一次 502 就把任务封板）。
-	if isTerminalStatus(ProjectStatusFromRun(run)) || workflowRunEnded(run) {
+	if isTerminalStatus(ProjectStatusFromRun(run)) || runflowEnded(run) {
 		if err := store.UpdateTaskStatus(ctx, current.ID, StatusPending, false); err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func (s *Service) PrepareNewUserTurn(ctx context.Context, task Task, supersede b
 	if err := s.cancelQueuedWorkflowNodeRuns(ctx, store, run.ID, "superseded by a new user message"); err != nil {
 		return err
 	}
-	if err := s.markWorkflowRunSuperseded(ctx, store, run.ID); err != nil {
+	if err := s.markRunflowSuperseded(ctx, store, run.ID); err != nil {
 		return err
 	}
 	if err := store.UpdateTaskStatus(ctx, current.ID, StatusPending, false); err != nil {
@@ -139,7 +139,7 @@ func (s *Service) cancelQueuedWorkflowNodeRuns(ctx context.Context, store *TaskS
 // treated as an approval (D4), and a new run must not silently abandon it.
 // 行优先、投影兜底：投影落后一行时，等审批的闸门会被读成没人等，新留言就会把它
 // 冻结掉而不是提示用户去审批。
-func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {
+func waitingHumanGate(run *Runflow, nodeRuns []NodeRun) (string, bool) {
 	if run == nil {
 		return "", false
 	}
@@ -165,12 +165,12 @@ func waitingHumanGate(run *WorkflowRun, nodeRuns []NodeRun) (string, bool) {
 	return "", false
 }
 
-// markWorkflowRunSuperseded freezes the run projection so it is terminally
+// markRunflowSuperseded freezes the run projection so it is terminally
 // cancelled while keeping every executed node's evidence intact. NodeRun rows
 // are not touched: they remain the audit trail of what actually ran.
-func (s *Service) markWorkflowRunSuperseded(ctx context.Context, store *TaskStore, runID string) error {
+func (s *Service) markRunflowSuperseded(ctx context.Context, store *TaskStore, runID string) error {
 	for attempt := 0; attempt < 5; attempt++ {
-		run, err := store.WorkflowRunByID(ctx, runID)
+		run, err := store.RunflowByID(ctx, runID)
 		if err != nil {
 			return err
 		}
@@ -187,7 +187,7 @@ func (s *Service) markWorkflowRunSuperseded(ctx context.Context, store *TaskStor
 				run.NodeStates[nodeID] = NodeRunCancelled
 			}
 		}
-		err = store.SaveWorkflowRunWithEvent(ctx, run, WorkflowRunEvent{
+		err = store.SaveRunflowWithEvent(ctx, run, RunflowEvent{
 			Type: WorkflowEventRunSuperseded, Payload: map[string]any{"reason": "superseded by a new user message"},
 		})
 		if errors.Is(err, ErrRunConflict) {
@@ -212,7 +212,7 @@ func workflowNodeStateTerminal(state string) bool {
 
 // settleSupersededReply keeps the old turn visible but no longer "waiting": the
 // user already moved on with the next message.
-func (s *Service) settleSupersededReply(ctx context.Context, store *TaskStore, run *WorkflowRun) {
+func (s *Service) settleSupersededReply(ctx context.Context, store *TaskStore, run *Runflow) {
 	if s == nil || store == nil || run == nil {
 		return
 	}

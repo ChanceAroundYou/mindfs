@@ -22,7 +22,7 @@ type ActivityBroadcaster interface {
 // 「已经开始」误报成「已经完成」——2026-11-14 实测过：占位回复在 0ms 就变成
 // completed，而节点还在跑，之后也没人再回写。
 type ActivityWorkflowExecutor interface {
-	ExecuteActivityWorkflow(ctx context.Context, task Task, run *WorkflowRun) error
+	ExecuteActivityWorkflow(ctx context.Context, task Task, run *Runflow) error
 }
 
 // TurnSelection 是一条用户留言上显式选择的执行档位。空字段表示沿用会话 /
@@ -272,7 +272,7 @@ func (s *ActivityService) SetBroadcaster(b ActivityBroadcaster) {
 	}
 }
 
-// SetWorkflowExecutor 装配 WorkflowRun 执行端口。装配期调用一次。
+// SetWorkflowExecutor 装配 Runflow 执行端口。装配期调用一次。
 func (s *ActivityService) SetWorkflowExecutor(e ActivityWorkflowExecutor) {
 	if s != nil {
 		s.executor = e

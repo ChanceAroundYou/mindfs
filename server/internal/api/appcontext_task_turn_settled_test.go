@@ -83,11 +83,11 @@ func TestEndSessionTurnReopenedWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	run := &kanban.WorkflowRun{ID: "run-reopen", TaskID: taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "fix", Kind: kanban.NodeKindAgent}, {ID: "verify", Kind: kanban.NodeKindAgent}}}}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	run := &kanban.Runflow{ID: "run-reopen", TaskID: taskID, Revision: 1, Graph: kanban.WorkflowDefinition{Nodes: []kanban.WorkflowNode{{ID: "fix", Kind: kanban.NodeKindAgent}, {ID: "verify", Kind: kanban.NodeKindAgent}}}}
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	run, err = store.WorkflowRunByID(ctx, run.ID)
+	run, err = store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

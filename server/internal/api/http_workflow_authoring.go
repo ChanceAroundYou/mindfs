@@ -94,11 +94,11 @@ func (h *HTTPHandler) handleWorkflowDraftAuthoringProposal(w http.ResponseWriter
 	respondJSON(w, http.StatusOK, result)
 }
 
-// handleTaskWorkflowRunAuthoringProposal is the Run-scope twin: only the
+// handleTaskRunflowAuthoringProposal is the Run-scope twin: only the
 // untriggered future subgraph may be proposed, and frozen history is checked by
 // the same engine the apply path uses.
-func (h *HTTPHandler) handleTaskWorkflowRunAuthoringProposal(w http.ResponseWriter, r *http.Request) {
-	_, store, _, runID, ok := h.taskWorkflowRunTarget(w, r)
+func (h *HTTPHandler) handleTaskRunflowAuthoringProposal(w http.ResponseWriter, r *http.Request) {
+	_, store, _, runID, ok := h.taskRunflowTarget(w, r)
 	if !ok {
 		return
 	}
@@ -111,9 +111,9 @@ func (h *HTTPHandler) handleTaskWorkflowRunAuthoringProposal(w http.ResponseWrit
 		respondError(w, http.StatusBadRequest, errInvalidRequest("base_revision must be the run revision integer"))
 		return
 	}
-	run, err := store.WorkflowRunByID(r.Context(), runID)
+	run, err := store.RunflowByID(r.Context(), runID)
 	if err != nil {
-		respondWorkflowReadFailure(w, err, kanban.ErrWorkflowRunNotFound)
+		respondWorkflowReadFailure(w, err, kanban.ErrRunflowNotFound)
 		return
 	}
 	if run.Revision != revision {
@@ -136,7 +136,7 @@ func (h *HTTPHandler) handleTaskWorkflowRunAuthoringProposal(w http.ResponseWrit
 		return
 	}
 	patch := kanban.WorkflowPatch{BaseRevision: strconv.Itoa(run.Revision), Author: "agent", Operations: proposal.Operations}
-	graph, diff, issues, err := store.PreviewWorkflowRunPatch(r.Context(), chi.URLParam(r, "id"), runID, revision, patch)
+	graph, diff, issues, err := store.PreviewRunflowPatch(r.Context(), chi.URLParam(r, "id"), runID, revision, patch)
 	if err != nil {
 		respondWorkflowPatchFailure(w, err)
 		return

@@ -266,11 +266,11 @@ func TestWorkflowNodeAttemptFreezesFallbackConnectorInTrajectory(t *testing.T) {
 	if got.Agent != "codex" || strings.TrimSpace(got.CapabilityBasis) == "" {
 		t.Fatalf("persisted node run = %#v, want frozen codex connector and capability basis", got)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
-	var started *WorkflowRunEvent
+	var started *RunflowEvent
 	for i := range events {
 		if events[i].Type == WorkflowEventNodeStarted {
 			started = &events[i]
@@ -364,9 +364,9 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	if got.SessionKey != "" {
 		t.Fatalf("node run session = %q, want none when capability resolution fails", got.SessionKey)
 	}
-	events, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	events, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if !hasWorkflowEvent(events, WorkflowEventNodeFailed, got.ID) {
 		t.Fatalf("events = %#v, want node_failed for %s", events, got.ID)
@@ -383,7 +383,7 @@ func TestWorkflowNodeAttemptCapabilityFailurePersistsTerminalNodeRun(t *testing.
 	}
 }
 
-func hasWorkflowEvent(events []WorkflowRunEvent, typ, nodeRunID string) bool {
+func hasWorkflowEvent(events []RunflowEvent, typ, nodeRunID string) bool {
 	for _, event := range events {
 		if event.Type == typ && event.NodeRunID == nodeRunID {
 			return true

@@ -28,11 +28,11 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	if _, err := store.CancelWorkflowNodeRun(ctx, nr, "router_cancel_run"); err != nil {
 		t.Fatalf("CancelWorkflowNodeRun: %v", err)
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{
 		RunID: run.ID, Type: WorkflowEventRunCancelled,
 		Payload: map[string]any{"reason": "router_cancel_run"},
 	}); err != nil {
-		t.Fatalf("AppendWorkflowRunEvent: %v", err)
+		t.Fatalf("AppendRunflowEvent: %v", err)
 	}
 	if err := store.UpdateTaskStatus(ctx, "task-cancel", StatusRunning, false); err != nil {
 		t.Fatalf("UpdateTaskStatus: %v", err)
@@ -49,9 +49,9 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
 
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	for _, id := range []string{"execute", "verify"} {
 		if got := reloaded.NodeStates[id]; got != NodeRunCancelled {
@@ -74,16 +74,16 @@ func TestStartupRecoveryReplaysInterruptedRouterCancelRun(t *testing.T) {
 	}
 
 	// 幂等：同一状态再启动一次，不得新增取消事件、也不得改任务状态。
-	before, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	before, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("second RecoverOnStartupForRoot: %v", err)
 	}
-	after, err := store.ListWorkflowRunEvents(ctx, run.ID)
+	after, err := store.ListRunflowEvents(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("ListWorkflowRunEvents: %v", err)
+		t.Fatalf("ListRunflowEvents: %v", err)
 	}
 	if len(after) != len(before) {
 		t.Fatalf("第二次启动不该新增事件：%d → %d", len(before), len(after))
@@ -114,15 +114,15 @@ func TestStartupRecoveryWakesRunAfterRouterNodeCancel(t *testing.T) {
 	if _, err := svc.RecoverOnStartupForRoot(ctx, root.ID, fakeSessionProbe{found: true, resumable: false}); err != nil {
 		t.Fatalf("RecoverOnStartupForRoot: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, "task-node-cancel"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, "task-node-cancel"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	if runner.runCalls != 1 {
 		t.Fatalf("下游节点被派发 %d 次，want 1（取消一个节点不能让整轮停摆）", runner.runCalls)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["verify"]; got != NodeRunSuccess {
 		t.Fatalf("verify projection = %q, want success (states=%v)", got, reloaded.NodeStates)
@@ -148,12 +148,12 @@ func TestRouterCancelNodeProjectsAndAdvancesDownstream(t *testing.T) {
 	if err := svc.CancelWorkflowNodeForRouter(ctx, root.ID, "task-cancel-node-live", nr.ID, "router_cancel_node"); err != nil {
 		t.Fatalf("CancelWorkflowNodeForRouter: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(ctx, root.ID, "task-cancel-node-live"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, root.ID, "task-cancel-node-live"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["execute"]; got != NodeRunCancelled {
 		t.Fatalf("execute projection = %q, want cancelled (states=%v)", got, reloaded.NodeStates)

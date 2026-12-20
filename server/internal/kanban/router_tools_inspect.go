@@ -24,7 +24,7 @@ func inspectNodeGraphStatus(ctx context.Context, store *TaskStore, target *Route
 	if store == nil {
 		return "", false
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return "", false
 	}
@@ -154,7 +154,7 @@ func (e *routerToolEnv) inspectRun(ctx context.Context, runID, nodeID string) (s
 	} else if e.store != nil {
 		// 事件 brief 有意不展开 Run 摘要（它描述节点证据，不重写 Run 快照）：
 		// 这里按 ID 取，取不到就如实报错，不拿别的 Run 顶替。
-		run, err := e.store.WorkflowRunByID(ctx, targetRunID)
+		run, err := e.store.RunflowByID(ctx, targetRunID)
 		if err != nil {
 			return "", fmt.Errorf("load run %s: %w", targetRunID, err)
 		}

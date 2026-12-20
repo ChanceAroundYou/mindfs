@@ -30,7 +30,7 @@ type WorkflowNodeExecution struct {
 	RootID          string
 	RuntimeRootPath string
 	Task            Task
-	Run             *WorkflowRun
+	Run             *Runflow
 	Node            WorkflowNode
 	NodeRun         NodeRun
 	SessionPolicy   string
@@ -201,7 +201,7 @@ func resolveWorkflowNodePrompt(node WorkflowNode, prompt string, values map[stri
 // task's most recent user input, which is what "the input this node works on"
 // means for them. task_initial_input is the task's first user input — same
 // split as the legacy promptValues.
-func WorkflowPromptValues(ctx context.Context, store *TaskStore, run *WorkflowRun, task Task) map[string]string {
+func WorkflowPromptValues(ctx context.Context, store *TaskStore, run *Runflow, task Task) map[string]string {
 	values := map[string]string{
 		"previous_input":     "",
 		"task_initial_input": "",
@@ -253,11 +253,11 @@ func isUserInputActivity(activity *TaskActivity) bool {
 	return activity.Type == ActivityTypeUserMessage || activity.Type == ActivityTypeUserComment
 }
 
-// workflowRunIsAdhoc 判断 Run 是否没有经过发布版本的参数绑定：nil、没有
+// runflowIsAdhoc 判断 Run 是否没有经过发布版本的参数绑定：nil、没有
 // Version、或 adhoc: 前缀的临时图都算 ad-hoc，执行期仍需严格扫描 {param.*}。
 // 非空且非 adhoc 的 Version 一律视为「创建点已 fail-closed 绑定」，即使版本
 // 记录后来被删除、控制面不可用，也不回到严格扫描。
-func workflowRunIsAdhoc(run *WorkflowRun) bool {
+func runflowIsAdhoc(run *Runflow) bool {
 	if run == nil {
 		return true
 	}
@@ -268,7 +268,7 @@ func workflowRunIsAdhoc(run *WorkflowRun) bool {
 // PrepareWorkflowNode validates the node, resolves its session and returns the
 // execution context. The workflow attempt executor calls this before the
 // external turn so the NodeRun's session binding can be committed first.
-func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeExecution, error) {
+func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeExecution, error) {
 	return s.prepareWorkflowNodeAt(ctx, store, run, node, nodeRun, "")
 }
 
@@ -276,7 +276,7 @@ func (s *Service) PrepareWorkflowNode(ctx context.Context, store *TaskStore, run
 // RunWorkflowNodeAttempt passes the workspace resolved by
 // PrepareWorkflowNodeWorktree (independent tree or shared Task tree); one-shot
 // callers leave runtimeRoot empty and keep the historical Task.WorktreePath.
-func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun, runtimeRoot string) (WorkflowNodeExecution, error) {
+func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun, runtimeRoot string) (WorkflowNodeExecution, error) {
 	if s == nil || store == nil || run == nil {
 		return WorkflowNodeExecution{}, errors.New("workflow service, store and run required")
 	}
@@ -310,7 +310,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	// 已发布版本的 Run 在创建点已 fail-closed 绑定完全部 {param.*}，执行期不再
 	// 扫描（也不查控制面 store）：残留占位符是内容。ad-hoc Run 没有绑定步骤，
 	// 仍需严格守卫。
-	prompt, err := resolveWorkflowNodePrompt(node, rawPrompt, values, workflowRunIsAdhoc(run))
+	prompt, err := resolveWorkflowNodePrompt(node, rawPrompt, values, runflowIsAdhoc(run))
 	if err != nil {
 		return WorkflowNodeExecution{}, err
 	}
@@ -361,9 +361,9 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	// run：一轮 Run 一条会话。持锁读-建-写回，并行分支同时起步时也只有一条
 	// 会话会被记成 Run 的会话（另一条的建会话请求在锁内看到已有 key 就复用）。
 	if exec.SessionPolicy == SessionReuseRun {
-		release := s.lockWorkflowRunSession(run.ID)
+		release := s.lockRunflowSession(run.ID)
 		defer release()
-		key, err := store.WorkflowRunSessionKey(ctx, run.ID)
+		key, err := store.RunflowSessionKey(ctx, run.ID)
 		if err != nil {
 			return WorkflowNodeExecution{}, err
 		}
@@ -382,7 +382,7 @@ func (s *Service) prepareWorkflowNodeAt(ctx context.Context, store *TaskStore, r
 	if exec.SessionPolicy == SessionReuseRun && exec.NodeRun.SessionKey != "" {
 		// 先到先得；返回的 key 才是 Run 的会话。理论上锁内不会落败，跨进程
 		// 并发时仍以库里已写入的为准。
-		bound, err := store.SetWorkflowRunSessionKey(ctx, run.ID, exec.NodeRun.SessionKey)
+		bound, err := store.SetRunflowSessionKey(ctx, run.ID, exec.NodeRun.SessionKey)
 		if err != nil {
 			return WorkflowNodeExecution{}, err
 		}
@@ -473,7 +473,7 @@ func (s *Service) RunPreparedWorkflowNode(ctx context.Context, exec WorkflowNode
 // StartWorkflowNode is prepare+run for callers that only need a one-shot turn.
 // Lifecycle-owning callers (RunWorkflowNodeAttempt) use the halves so session
 // binding is persisted before the external turn starts.
-func (s *Service) StartWorkflowNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeResult, error) {
+func (s *Service) StartWorkflowNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (WorkflowNodeResult, error) {
 	exec, err := s.PrepareWorkflowNode(ctx, store, run, node, nodeRun)
 	if err != nil {
 		return WorkflowNodeResult{}, err

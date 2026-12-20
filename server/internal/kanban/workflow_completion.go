@@ -135,13 +135,13 @@ func completionContractOfGraphJSON(raw string) *CompletionContract {
 // 这一环节 —— 确认动作 ConfirmCompletion 全仓没有生产调用方，那些任务只能一轮
 // 轮 park 到 waiting_user。现在这些缺口就是普通证据缺口：照常驳回、照常发
 // completion_blocked，Router 拿到事件后自己读会话定论。
-func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
+func (s *Service) EvaluateCompletion(ctx context.Context, store *TaskStore, task Task, run *Runflow) (CompletionReport, error) {
 	return s.evaluateCompletionReport(ctx, store, task, run)
 }
 
 // evaluateCompletionReport 是未叠加用户确认的原始求值。对外统一走
 // EvaluateCompletion，避免确认状态在不同调用点表现不一致。
-func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore, task Task, run *WorkflowRun) (CompletionReport, error) {
+func (s *Service) evaluateCompletionReport(ctx context.Context, store *TaskStore, task Task, run *Runflow) (CompletionReport, error) {
 	if store == nil {
 		return CompletionReport{}, errors.New("task store required")
 	}
@@ -259,9 +259,9 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 	items = append(items, live)
 
 	openRun := CompletionItemStatus{ID: "no_open_run", Label: "没有还在跑的工作流", Kind: "no_open_run"}
-	run, err := store.WorkflowRunForTask(ctx, task.ID)
+	run, err := store.RunflowForTask(ctx, task.ID)
 	switch {
-	case errors.Is(err, ErrWorkflowRunNotFound):
+	case errors.Is(err, ErrRunflowNotFound):
 		openRun.Pass = true
 		openRun.Detail = "任务没有工作流运行"
 	case err != nil:
@@ -271,7 +271,7 @@ func evaluateDirectCompletion(ctx context.Context, store *TaskStore, task Task) 
 		switch {
 		case rowsErr != nil:
 			openRun.Detail = "读取节点运行失败：" + rowsErr.Error()
-		case workflowRunHasOpenNodes(run, rows):
+		case runflowHasOpenNodes(run, rows):
 			openRun.Detail = "还有工作流节点没有收尾"
 		default:
 			openRun.Pass = true

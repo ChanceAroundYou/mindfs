@@ -121,10 +121,10 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 		{ID: "a", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "do"}},
 		{ID: "b", Kind: kanban.NodeKindAgent, Params: map[string]any{"prompt": "next"}},
 	}, Edges: []kanban.WorkflowEdge{{From: "a", To: "b"}}}
-	run := &kanban.WorkflowRun{ID: "run-agent", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
+	run := &kanban.Runflow{ID: "run-agent", TaskID: detail.Task.ID, Revision: 1, Graph: graph,
 		NodeStates:  map[string]string{"a": kanban.NodeRunSuccess},
 		NodeOutputs: map[string]map[string]any{"a": {"done": true}}, SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{}}
-	if err := store.CreateWorkflowRunAndSetEngine(context.Background(), run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
 	// patch/apply 成功后会唤醒 driver；把任务停在 paused 让 driver 直接返回，
@@ -146,7 +146,7 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 	if rev := decodeBody(t, rec)["run"].(map[string]any)["revision"]; rev != float64(2) {
 		t.Fatalf("applied revision = %v, want 2", rev)
 	}
-	if err := svc.WaitWorkflowRunIdle(context.Background(), rootID, detail.Task.ID); err != nil {
+	if err := svc.WaitRunflowIdle(context.Background(), rootID, detail.Task.ID); err != nil {
 		t.Fatalf("wait idle: %v", err)
 	}
 	rec = doReq(t, h, http.MethodPost, base+"/patch/validate?root_id="+rootID, future)
@@ -202,7 +202,7 @@ func TestTaskWorkflowAgentPatchAndDryRun(t *testing.T) {
 			t.Fatalf("merged dry-run replayed a completed node: %+v", merged["steps"])
 		}
 	}
-	reloaded, err := store.WorkflowRunByID(context.Background(), run.ID)
+	reloaded, err := store.RunflowByID(context.Background(), run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestWorkflowAgentPatchPayloadAndOperationLimits(t *testing.T) {
 	}
 }
 
-func TestTaskWorkflowRunAgentPatchScope(t *testing.T) {
+func TestTaskRunflowAgentPatchScope(t *testing.T) {
 	h, svc, rootID := workflowsHandler(t)
 	detail, err := svc.CreateTask(context.Background(), kanban.CreateTaskInput{RootID: rootID})
 	if err != nil {

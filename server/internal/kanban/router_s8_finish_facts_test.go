@@ -365,7 +365,7 @@ func TestFinishInfrastructureFailureKeepsWorkflowNodeResults(t *testing.T) {
 		t.Fatalf("taskStore: %v", err)
 	}
 	graph := workflowAutoFinishTwoNodeGraph()
-	attachWorkflowRun(t, store, taskID, runID, graph)
+	attachRunflow(t, store, taskID, runID, graph)
 	build := startWorkflowAgentNode(t, store, runID, "build", "sess-build")
 	review := startWorkflowAgentNode(t, store, runID, "review", "sess-review")
 	settleWorkflowNode(t, svc, store, runID, graph.Nodes[0], build)

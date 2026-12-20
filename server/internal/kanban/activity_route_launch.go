@@ -60,7 +60,7 @@ func routeLaunchGuardKey(decisionID string, seq int) string {
 	return strings.TrimSpace(decisionID) + "\x00" + strconv.Itoa(seq)
 }
 
-// lockRouteLaunch 取得逐键启动锁，返回幂等释放函数。与 lockWorkflowRunSession
+// lockRouteLaunch 取得逐键启动锁，返回幂等释放函数。与 lockRunflowSession
 // 同一套引用计数语义：refs 覆盖持有者与等待者，归零才摘除条目，避免长期进程里
 // 每个决策留一把锁无限增长，也避免仍有人等待时换了一把新锁。
 func lockRouteLaunch(decisionID string, seq int) func() {

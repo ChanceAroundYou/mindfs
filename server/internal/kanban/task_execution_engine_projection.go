@@ -11,7 +11,7 @@ func (s *TaskStore) attachTaskExecutionEngines(ctx context.Context, tasks []Task
 			continue
 		}
 		tasks[i].ExecutionEngine = engine.Engine
-		tasks[i].WorkflowRunID = engine.WorkflowRunID
+		tasks[i].RunflowID = engine.RunflowID
 		if engine.Engine != EngineWorkflow {
 			continue
 		}

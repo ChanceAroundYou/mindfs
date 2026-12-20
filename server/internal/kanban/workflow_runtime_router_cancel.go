@@ -26,7 +26,7 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 	if err != nil {
 		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (s *Service) CancelWorkflowNodeForRouter(ctx context.Context, rootID, taskI
 			return err
 		}
 		// driver 可能正空闲等下一拍；唤醒后它按新投影决定下游 skip/join。
-		if err := s.WakeWorkflowRun(ctx, rootID, task.ID, "router_cancel_node"); err != nil {
+		if err := s.WakeRunflow(ctx, rootID, task.ID, "router_cancel_node"); err != nil {
 			return err
 		}
 	}
@@ -94,7 +94,7 @@ func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, ta
 	if err != nil {
 		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -123,13 +123,13 @@ func (s *Service) InterruptWorkflowNodeForRouter(ctx context.Context, rootID, ta
 
 // cancelWorkflowNodeRunProjected 把节点取消写成「行 + 投影」一笔事务。投影可能
 // 正被其它节点的推进改写，冲突时重载这一轮再试。
-func (s *Service) cancelWorkflowNodeRunProjected(ctx context.Context, store *TaskStore, run *WorkflowRun, nr NodeRun, reason string) (bool, error) {
+func (s *Service) cancelWorkflowNodeRunProjected(ctx context.Context, store *TaskStore, run *Runflow, nr NodeRun, reason string) (bool, error) {
 	for attempt := 0; attempt < 5; attempt++ {
 		changed, err := store.CancelWorkflowNodeRunProjected(ctx, run, nr, reason)
 		if !errors.Is(err, ErrRunConflict) {
 			return changed, err
 		}
-		fresh, err := store.WorkflowRunByID(ctx, run.ID)
+		fresh, err := store.RunflowByID(ctx, run.ID)
 		if err != nil {
 			return false, err
 		}
@@ -138,28 +138,28 @@ func (s *Service) cancelWorkflowNodeRunProjected(ctx context.Context, store *Tas
 	return false, ErrRunConflict
 }
 
-// CancelWorkflowRunForRouter 停掉这一轮 Run，但把任务放回 waiting_user 交给用户；
+// CancelRunflowForRouter 停掉这一轮 Run，但把任务放回 waiting_user 交给用户；
 // 取消任务本身是另一档（CancelTaskForRouter）。
-func (s *Service) CancelWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {
-	return s.stopWorkflowRunToWaitingUser(ctx, rootID, taskID, reason, "run_cancelled_by_router")
+func (s *Service) CancelRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {
+	return s.stopRunflowToWaitingUser(ctx, rootID, taskID, reason, "run_cancelled_by_router")
 }
 
-// stopWorkflowRunToWaitingUser 是「停掉这一轮 Run、任务回待处理」的入口；
-// 现场处理统一走 stopWorkflowRun，只由最后的任务头状态区分暂停与终止。
-func (s *Service) stopWorkflowRunToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {
-	return s.stopWorkflowRun(ctx, rootID, taskID, reason, eventType, StatusWaitingUser, true)
+// stopRunflowToWaitingUser 是「停掉这一轮 Run、任务回待处理」的入口；
+// 现场处理统一走 stopRunflow，只由最后的任务头状态区分暂停与终止。
+func (s *Service) stopRunflowToWaitingUser(ctx context.Context, rootID, taskID, reason, eventType string) error {
+	return s.stopRunflow(ctx, rootID, taskID, reason, eventType, StatusWaitingUser, true)
 }
 
-// PauseWorkflowRunForRouter 是 cancel_run 的新语义：停活不取消任务，落 paused。
+// PauseRunflowForRouter 是 cancel_run 的新语义：停活不取消任务，落 paused。
 // 旧动作名保留一版，行为与人工暂停一致。
-func (s *Service) PauseWorkflowRunForRouter(ctx context.Context, rootID, taskID, reason string) error {
-	return s.PauseWorkflowRun(ctx, rootID, taskID, reason)
+func (s *Service) PauseRunflowForRouter(ctx context.Context, rootID, taskID, reason string) error {
+	return s.PauseRunflow(ctx, rootID, taskID, reason)
 }
 
-// stopWorkflowRun 是「停掉这一轮 Run」的唯一实现：节点回合一并打断、driver
+// stopRunflow 是「停掉这一轮 Run」的唯一实现：节点回合一并打断、driver
 // 停摆、投影冻结成 cancelled，最后由 finalStatus 决定任务头（暂停= paused，
 // 终止/旧 cancel_run= waiting_user）。
-func (s *Service) stopWorkflowRun(ctx context.Context, rootID, taskID, reason, eventType, finalStatus string, includeWaitingUser bool) error {
+func (s *Service) stopRunflow(ctx context.Context, rootID, taskID, reason, eventType, finalStatus string, includeWaitingUser bool) error {
 	store, task, err := s.loadForMove(ctx, rootID, taskID)
 	if err != nil {
 		return err
@@ -167,7 +167,7 @@ func (s *Service) stopWorkflowRun(ctx context.Context, rootID, taskID, reason, e
 	if isTerminalStatus(task.Status) {
 		return fmt.Errorf("%w: task is %s", ErrWorkflowNodeRunNotActionable, task.Status)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (s *Service) stopWorkflowRun(ctx context.Context, rootID, taskID, reason, e
 		return err
 	}
 	// 投影写回之后再读一次，settleWorkflowReply 才会看到「全部终态」。
-	if fresh, ok, err := s.workflowRunForTask(ctx, store, task.ID); err == nil && ok {
+	if fresh, ok, err := s.runflowForTask(ctx, store, task.ID); err == nil && ok {
 		run = fresh
 	}
 	s.settleWorkflowReply(ctx, store, run)
@@ -231,7 +231,7 @@ func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, task
 	if err != nil {
 		return fmt.Errorf("load node run %s: %w", nodeRunID, err)
 	}
-	run, found, err := s.workflowRunForTask(ctx, store, task.ID)
+	run, found, err := s.runflowForTask(ctx, store, task.ID)
 	if err != nil {
 		return err
 	}
@@ -249,7 +249,7 @@ func (s *Service) RestoreWorkflowNodeForRouter(ctx context.Context, rootID, task
 		return cerr
 	}
 	if changed {
-		s.WakeWorkflowRun(ctx, rootID, task.ID, "router_resume_node")
+		s.WakeRunflow(ctx, rootID, task.ID, "router_resume_node")
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ import (
 // "adhoc:..."），不带名字。缺省时留给前端回落到版本 id，因此这里不阻断请求。
 type runWithNodeRuns struct {
 	Status string `json:"status"`
-	*kanban.WorkflowRun
+	*kanban.Runflow
 	NodeRuns       []kanban.NodeRun            `json:"node_runs"`
 	Trajectory     *kanban.RouterRunProjection `json:"trajectory,omitempty"`
 	WorkflowID     string                      `json:"workflow_id,omitempty"`
@@ -29,7 +29,7 @@ type runWithNodeRuns struct {
 // workflowDisplayMeta 把 Run 上的版本 id 解析成「工作流 id / 名字 / 来源」。
 // 控制面 WorkflowStore 在 worker/edge 上是副本，可能还没有这条版本；解析失败
 // 只退化到版本 id，不影响运行记录本身。
-func workflowDisplayMeta(ctx context.Context, store *kanban.WorkflowStore, run *kanban.WorkflowRun) (id, name, source string) {
+func workflowDisplayMeta(ctx context.Context, store *kanban.WorkflowStore, run *kanban.Runflow) (id, name, source string) {
 	version := strings.TrimSpace(run.Version)
 	if strings.HasPrefix(version, "adhoc:") {
 		return kanban.AdhocWorkflowID(), "", "adhoc"
@@ -64,16 +64,16 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 	if !ok {
 		return
 	}
-	runs, err := store.ListWorkflowRunsForTask(r.Context(), chi.URLParam(r, "id"))
+	runs, err := store.ListRunflowsForTask(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if len(runs) == 0 {
-		respondError(w, http.StatusNotFound, kanban.ErrWorkflowRunNotFound)
+		respondError(w, http.StatusNotFound, kanban.ErrRunflowNotFound)
 		return
 	}
-	// ListWorkflowRunsForTask 是新的在前；运行视图按对话顺序展示，翻成旧的在前，
+	// ListRunflowsForTask 是新的在前；运行视图按对话顺序展示，翻成旧的在前，
 	// 前端据此把「第 N 轮」标成 1..N。
 	// Router events are the append-only source for diagnostic Run/Agent Turn
 	// details. Keep the existing node-run response as the compatibility shape,
@@ -106,14 +106,14 @@ func (h *HTTPHandler) handleTaskWorkflowNodeRunsGet(w http.ResponseWriter, r *ht
 			return
 		}
 		workflowID, workflowName, workflowSource := workflowDisplayMeta(r.Context(), workflows, runs[i])
-		stopped, err := store.WorkflowRunHasEvent(r.Context(), runs[i].ID, kanban.WorkflowEventRunCancelled)
+		stopped, err := store.RunflowHasEvent(r.Context(), runs[i].ID, kanban.WorkflowEventRunCancelled)
 		if err != nil {
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
 		groups = append(groups, runWithNodeRuns{
 			Status:         runs[i].RunflowStatus(nodes, stopped),
-			WorkflowRun:    runs[i],
+			Runflow:        runs[i],
 			NodeRuns:       nodes,
 			Trajectory:     trajectoryByRun[runs[i].ID],
 			WorkflowID:     workflowID,

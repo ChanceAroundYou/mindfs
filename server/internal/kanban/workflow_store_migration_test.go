@@ -168,7 +168,7 @@ func TestWorkflowStoreMigrationAtomicOnSaveFailure(t *testing.T) {
 	}
 }
 
-func TestWorkflowRunBackfillDerivesWorkflowID(t *testing.T) {
+func TestRunflowBackfillDerivesWorkflowID(t *testing.T) {
 	root := fs.NewRootInfo("backfill-root", "backfill-root", t.TempDir())
 	store, err := NewTaskStore(root)
 	if err != nil {

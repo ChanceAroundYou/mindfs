@@ -333,11 +333,11 @@ func journeyCompletionReport(t *testing.T, f *routeFixture) (TaskCompletion, Com
 }
 
 // journeyWaitInitialRun 等首轮 run 跑到两节点成功，并等真实结算写出 run_settled。
-func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*WorkflowRun, []NodeRun) {
+func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Runflow, []NodeRun) {
 	t.Helper()
 	var runID string
 	journeyWait(t, 8*time.Second, func() bool {
-		runs, err := f.store.ListWorkflowRunsForTask(context.Background(), "task-1")
+		runs, err := f.store.ListRunflowsForTask(context.Background(), "task-1")
 		if err != nil || len(runs) == 0 {
 			return false
 		}
@@ -354,9 +354,9 @@ func journeyWaitInitialRun(t *testing.T, f *routeFixture, wantNodes int) (*Workf
 		events := journeyEvents(t, f)
 		return journeyEventCount(events, RouterEventRunSettled, RouterEventPending) >= 1
 	}, "initial run nodes success and run_settled pending")
-	run, err := f.store.WorkflowRunByID(context.Background(), runID)
+	run, err := f.store.RunflowByID(context.Background(), runID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	rows, err := f.store.ListWorkflowNodeRuns(context.Background(), runID)
 	if err != nil {
@@ -369,8 +369,8 @@ func journeyWaitRunIdle(t *testing.T, f *routeFixture) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 }
 

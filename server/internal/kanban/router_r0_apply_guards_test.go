@@ -55,12 +55,12 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			beforeAction := func(ctx context.Context) error {
 				switch tc.status {
 				case StatusPaused:
-					return svc.PauseWorkflowRun(ctx, root.ID, run.TaskID, "人工暂停")
+					return svc.PauseRunflow(ctx, root.ID, run.TaskID, "人工暂停")
 				case StatusSuccess:
 					_, err := svc.Complete(ctx, MoveInput{RootID: root.ID, TaskID: run.TaskID})
 					return err
 				default:
-					return svc.AdvanceWorkflowRun(ctx, store, run.TaskID)
+					return svc.AdvanceRunflow(ctx, store, run.TaskID)
 				}
 			}
 			agent := &changingTaskRouterAgent{beforeAction: beforeAction}
@@ -98,7 +98,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 			if err != nil || task.Status != tc.status {
 				t.Fatalf("task status=%s err=%v", task.Status, err)
 			}
-			runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+			runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 			if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 				t.Fatalf("runs=%#v err=%v", runs, err)
 			}
@@ -131,7 +131,7 @@ func TestRouterApplyRechecksStateAfterModel(t *testing.T) {
 				if err := svc.WaitActivityTurnsIdle(ctx); err != nil {
 					t.Fatal(err)
 				}
-				runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+				runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 				if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 					t.Fatalf("explicit chat started a second run: runs=%#v err=%v", runs, err)
 				}

@@ -14,12 +14,12 @@ import (
 // 「上游节点在跑、下游节点尚未触发」的执行中窗口，验证 Router 能在 Run 未结算
 // 时改图并让执行带着新图继续。release 幂等，失败路径的 cleanup 也能放行。
 type gatedJourneyNodeRunner struct {
-	inner     *journeyNodeRunner
-	gateNode  string
-	release   chan struct{}
+	inner       *journeyNodeRunner
+	gateNode    string
+	release     chan struct{}
 	releaseOnce sync.Once
-	blocked   chan struct{}
-	blockOnce sync.Once
+	blocked     chan struct{}
+	blockOnce   sync.Once
 }
 
 func newGatedJourneyNodeRunner(gateNode string) *gatedJourneyNodeRunner {
@@ -116,8 +116,8 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 
 	// 执行确实进入 investigate（被闸门扣住），fix 尚未触发——这是「执行中」窗口。
 	runner.waitBlocked(t)
-	run, err := f.store.WorkflowRunForTask(ctx, "task-1")
-	journeyRequireNoErr(t, err, "WorkflowRunForTask(mid-run)")
+	run, err := f.store.RunflowForTask(ctx, "task-1")
+	journeyRequireNoErr(t, err, "RunflowForTask(mid-run)")
 	if rows := journeyNodeRunsByNode(t, f, run.ID, "fix"); len(rows) != 0 {
 		t.Fatalf("fix node triggered before gate release: %+v", rows)
 	}
@@ -148,8 +148,8 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 
 	// 改图立即生效：Run 快照长出 verify 节点与 fix→verify 边，fix prompt 被替换，
 	// revision 前进；此时执行仍被闸门扣住，证明改图发生在 Run 未结算时。
-	patched, err := f.store.WorkflowRunByID(ctx, run.ID)
-	journeyRequireNoErr(t, err, "WorkflowRunByID(patched)")
+	patched, err := f.store.RunflowByID(ctx, run.ID)
+	journeyRequireNoErr(t, err, "RunflowByID(patched)")
 	if patched.Revision <= baseRevision {
 		t.Fatalf("run revision = %d, want > base %d", patched.Revision, baseRevision)
 	}
@@ -263,8 +263,8 @@ func TestRouterJourneyScenario2MidExecutionReplanAndContinue(t *testing.T) {
 	if task.Status != StatusSuccess {
 		t.Fatalf("task status = %s, want %s", task.Status, StatusSuccess)
 	}
-	if task.WorkflowRunID != run.ID {
-		t.Fatalf("task workflow_run_id = %q, want %q", task.WorkflowRunID, run.ID)
+	if task.RunflowID != run.ID {
+		t.Fatalf("task workflow_run_id = %q, want %q", task.RunflowID, run.ID)
 	}
 	completion, report := journeyCompletionReport(t, f)
 	if completion.Status != CompletionStatusCompleted || completion.DecisionID != third.ID || completion.RunID != run.ID {

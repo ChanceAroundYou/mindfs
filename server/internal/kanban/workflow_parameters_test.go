@@ -220,8 +220,8 @@ func TestSaveWorkflowParameterizesSuccessfulRunAndKeepsSourceEvidence(t *testing
 	for _, node := range run.Graph.Nodes {
 		run.NodeStates[node.ID] = NodeRunSuccess
 	}
-	if err := store.SaveWorkflowRun(ctx, run); err != nil {
-		t.Fatalf("SaveWorkflowRun: %v", err)
+	if err := store.SaveRunflow(ctx, run); err != nil {
+		t.Fatalf("SaveRunflow: %v", err)
 	}
 	acts := NewActivityStore(store.db)
 	if err := acts.Insert(ctx, &TaskActivity{

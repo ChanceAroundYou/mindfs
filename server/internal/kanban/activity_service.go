@@ -8,15 +8,15 @@ import (
 	"strings"
 )
 
-// Task 5 (Phase 2): ActivityService 把「用户留言」翻译成「WorkflowRun + Agent 回复」。
+// Task 5 (Phase 2): ActivityService 把「用户留言」翻译成「Runflow + Agent 回复」。
 //
 // 与计划 sketch 的差异（都是本仓库的现实约束，不是取舍）：
 //   - 计划里的 WorkflowStore.CreateRun/Execute 不存在：workflow 版本在控制面
 //     WorkflowStore，运行记录却是数据面的 TaskStore 记录（workflow_runs 表），
 //     由既有 workflow driver 推进。所以这里 Resolve 版本用 WorkflowStore，
-//     CreateWorkflowRunAndSetEngine 用 TaskStore，执行交给注入的
+//     CreateRunflowAndSetEngine 用 TaskStore，执行交给注入的
 //     ActivityWorkflowExecutor 端口；没有端口时 Agent 回复停在 pending，由
-//     运行层通过 OnWorkflowRunFailed/OnWorkflowRunCompleted 回报终态。
+//     运行层通过 OnRunflowFailed/OnRunflowCompleted 回报终态。
 //   - 计划里的 StreamHub 住在 api 包（kanban 不能反向 import），广播用
 //     ActivityBroadcaster 接口注入，Task 7 再接 WebSocket。
 //   - 计划里的 ActivityService 直接持有 sessionManager；本仓库的 workflow
@@ -29,8 +29,8 @@ import (
 var ErrEmptyActivityBody = errors.New("body cannot be empty")
 
 // CreateUserActivity 创建用户留言，并按 workflow_choice 产生 Agent 回复：
-//   - empty：推荐/默认一个已发布 workflow，创建 WorkflowRun；
-//   - specified：使用调用方指定的 workflow 版本，创建 WorkflowRun；
+//   - empty：推荐/默认一个已发布 workflow，创建 Runflow；
+//   - specified：使用调用方指定的 workflow 版本，创建 Runflow；
 //   - disabled：不建 Run，只留一条 pending 的 Agent 回复给直连执行路径。
 //
 // 返回值是（用户活动, Agent 活动, error）。空留言返回 ErrEmptyActivityBody。
@@ -259,9 +259,9 @@ func (s *ActivityService) insertUserActivity(
 	return userAct, nil
 }
 
-// OnWorkflowRunFailed moves the agent reply linked to runID to failed and keeps
+// OnRunflowFailed moves the agent reply linked to runID to failed and keeps
 // the error visible in the summary (Review Focus #3).
-func (s *ActivityService) OnWorkflowRunFailed(ctx context.Context, runID, errMsg string) error {
+func (s *ActivityService) OnRunflowFailed(ctx context.Context, runID, errMsg string) error {
 	errMsg = strings.TrimSpace(errMsg)
 	if errMsg == "" {
 		errMsg = "unknown error"
@@ -269,8 +269,8 @@ func (s *ActivityService) OnWorkflowRunFailed(ctx context.Context, runID, errMsg
 	return s.finishByRunID(ctx, runID, ActivityStatusFailed, errMsg)
 }
 
-// OnWorkflowRunCompleted moves the agent reply linked to runID to completed.
-func (s *ActivityService) OnWorkflowRunCompleted(ctx context.Context, runID, summary string) error {
+// OnRunflowCompleted moves the agent reply linked to runID to completed.
+func (s *ActivityService) OnRunflowCompleted(ctx context.Context, runID, summary string) error {
 	return s.finishByRunID(ctx, runID, ActivityStatusCompleted, summary)
 }
 

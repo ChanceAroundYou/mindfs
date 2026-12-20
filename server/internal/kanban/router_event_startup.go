@@ -23,7 +23,7 @@ func (s *Service) emitStartupReconcileRouterEvent(ctx context.Context, store *Ta
 	if runID == "" {
 		return errors.New("router event run id required")
 	}
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (s *Service) emitStartupReconcileRouterEvent(ctx context.Context, store *Ta
 // startupReconcileUserActivity 找这条 Run 的「来源留言」：显式 Run 记为
 // activity_id 的留言（必须是本任务的用户消息）优先，取不到再回溯到 Run 创建前
 // 最近一条用户留言。
-func startupReconcileUserActivity(ctx context.Context, store *TaskStore, run *WorkflowRun) (string, error) {
+func startupReconcileUserActivity(ctx context.Context, store *TaskStore, run *Runflow) (string, error) {
 	activities := NewActivityStore(store.db)
 	if id := strings.TrimSpace(run.ActivityID); id != "" {
 		act, err := activities.Get(ctx, id)

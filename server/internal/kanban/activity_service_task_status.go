@@ -16,7 +16,7 @@ func (s *ActivityService) markTurnTaskRunning(ctx context.Context, taskID string
 
 // markTurnTaskWaitingUser 把「这一轮已经回了话」投影到任务头：待审核。
 //
-// 没有 WorkflowRun 可投影的回合（Router 直接答复）以前只改活动状态，
+// 没有 Runflow 可投影的回合（Router 直接答复）以前只改活动状态，
 // 任务行会退回 pending —— 用户看到的是一轮已经回了话、任务却写着「未开始」。
 // 待审核才是真相：agent 说完了，等用户看。暂停与终态是操作者的状态，不复活。
 func (s *ActivityService) markTurnTaskWaitingUser(ctx context.Context, taskID string) {

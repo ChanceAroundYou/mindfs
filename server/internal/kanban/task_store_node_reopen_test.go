@@ -37,13 +37,13 @@ func TestReopenKeepsQueueButRejectsOldExecution(t *testing.T) {
 	if err := store.BeginWorkflowNodeRun(ctx, next, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{RunID: run.ID, NodeID: old.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeAgentDone, Payload: map[string]any{"output": map[string]any{"summary": "old"}}}); err != nil {
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: old.NodeID, NodeRunID: old.ID, Type: WorkflowEventNodeAgentDone, Payload: map[string]any{"output": map[string]any{"summary": "old"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, found, err := svc.workflowNodeAgentDoneOutput(ctx, store, next); found || err != nil {
 		t.Errorf("recovered stale output: %t %v", found, err)
 	}
-	if _, err := store.AppendWorkflowRunEvent(ctx, WorkflowRunEvent{RunID: run.ID, NodeID: next.NodeID, NodeRunID: next.ID, Type: WorkflowEventNodeAgentDone, Payload: map[string]any{"execution_gen": next.ExecutionGen, "output": map[string]any{"summary": "new"}}}); err != nil {
+	if _, err := store.AppendRunflowEvent(ctx, RunflowEvent{RunID: run.ID, NodeID: next.NodeID, NodeRunID: next.ID, Type: WorkflowEventNodeAgentDone, Payload: map[string]any{"execution_gen": next.ExecutionGen, "output": map[string]any{"summary": "new"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if out, found, err := svc.workflowNodeAgentDoneOutput(ctx, store, next); !found || err != nil || out["summary"] != "new" {
@@ -194,7 +194,7 @@ func TestDelayedFailureProjectionAfterRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := store.WorkflowRunByID(ctx, run.ID)
+	fresh, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

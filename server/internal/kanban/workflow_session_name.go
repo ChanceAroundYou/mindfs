@@ -46,11 +46,11 @@ func WorkflowNodeSessionName(base, nodeLabel, userInput string, nodeRun NodeRun)
 	return base + " · " + suffix
 }
 
-// WorkflowRunSessionName 给「一轮工作流共用的那条会话」起名。
+// RunflowSessionName 给「一轮工作流共用的那条会话」起名。
 //
 // 与节点会话名同源（任务名 / #N + 这轮留言片段），但不带节点名 —— 它不属于
 // 某个节点。留言为空时退回 base，保证名字永远非空。
-func WorkflowRunSessionName(base, userInput string) string {
+func RunflowSessionName(base, userInput string) string {
 	base = strings.TrimSpace(base)
 	snippet := firstLineSnippet(userInput, 20)
 	if snippet == "" {

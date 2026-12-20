@@ -91,8 +91,8 @@ func TestWorkflowContinueKeepsOriginalSession(t *testing.T) {
 	// driver 把重开的尝试跑在原会话上，跑完成功。
 	idleCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := svc.WaitWorkflowRunIdle(idleCtx, root.ID, run.TaskID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(idleCtx, root.ID, run.TaskID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	if got := runner.sessions(); len(got) != 1 || got[0] != "wf-session-orig" {
 		t.Fatalf("executed sessions = %v, want exactly one execution on the original session", got)

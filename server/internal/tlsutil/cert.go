@@ -74,9 +74,9 @@ func GenerateCert(certPath, keyPath string) error {
 		Subject: pkix.Name{
 			CommonName: "mindfs-local",
 		},
-		NotBefore: notBefore,
-		NotAfter:  notAfter,
-		DNSNames:  []string{"localhost"},
+		NotBefore:   notBefore,
+		NotAfter:    notAfter,
+		DNSNames:    []string{"localhost"},
 		IPAddresses: ips,
 		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},

@@ -16,7 +16,7 @@ func hasParamValue(items []string, want string) bool {
 	return false
 }
 
-// insertWorkflowTestActivity 写一条测试活动，返回可直接传给 persistWorkflowRun 的
+// insertWorkflowTestActivity 写一条测试活动，返回可直接传给 persistRunflow 的
 // agent 活动行。用非 user 类型，避免干扰 previous_input 的取值。
 func insertWorkflowTestActivity(t *testing.T, f *activityServiceFixture, id string) *TaskActivity {
 	t.Helper()
@@ -38,7 +38,7 @@ func insertWorkflowTestActivity(t *testing.T, f *activityServiceFixture, id stri
 
 // Run 创建点必须在落库前 fail closed：版本声明了 input 参数，但当前任务没有用户
 // 输入，空覆盖会清掉保存的默认值，此时不允许把 {param.input} 带进执行期。
-func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T) {
+func TestPersistRunflowRejectsUnresolvedDeclaredParameter(t *testing.T) {
 	f := setupActivityService(t)
 	ctx := context.Background()
 	task, err := f.tasks.GetTask(ctx, "task-1")
@@ -53,9 +53,9 @@ func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求"}},
 	}
-	_, err = f.service.persistWorkflowRun(ctx, task, version, "", agentAct, "")
+	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "")
 	if err == nil {
-		t.Fatal("persistWorkflowRun should reject unresolved declared parameter")
+		t.Fatal("persistRunflow should reject unresolved declared parameter")
 	}
 	if !strings.Contains(err.Error(), "unresolved workflow parameter") || !strings.Contains(err.Error(), "{param.input}") {
 		t.Fatalf("error = %v, want unresolved workflow parameter {param.input}", err)
@@ -64,7 +64,7 @@ func TestPersistWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T) {
 
 // 版本未声明任何参数时也要校验：图里引用了参数表里没有的占位符，必须在 Run 创建
 // 前拒绝，而不是把字面量带进执行期。
-func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters(t *testing.T) {
+func TestPersistRunflowRejectsPlaceholderWithoutDeclaredParameters(t *testing.T) {
 	f := setupActivityService(t)
 	ctx := context.Background()
 	task, err := f.tasks.GetTask(ctx, "task-1")
@@ -78,9 +78,9 @@ func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters(t *testin
 			"prompt": " token={param.secret_token}",
 		})),
 	}
-	_, err = f.service.persistWorkflowRun(ctx, task, version, "", agentAct, "")
+	_, err = f.service.persistRunflow(ctx, task, version, "", agentAct, "")
 	if err == nil {
-		t.Fatal("persistWorkflowRun should reject placeholder without declared parameters")
+		t.Fatal("persistRunflow should reject placeholder without declared parameters")
 	}
 	if !strings.Contains(err.Error(), "unresolved workflow parameter") || !strings.Contains(err.Error(), "{param.secret_token}") {
 		t.Fatalf("error = %v, want unresolved {param.secret_token}", err)
@@ -89,7 +89,7 @@ func TestPersistWorkflowRunRejectsPlaceholderWithoutDeclaredParameters(t *testin
 
 // 当前任务没有 worktree 时，worktree_path 回到项目根，绝不沿用保存时的默认
 // worktree，也不允许把它留成未绑定占位符。
-func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T) {
+func TestPersistRunflowFallsBackWorktreePathToProjectRoot(t *testing.T) {
 	f := setupActivityService(t)
 	ctx := context.Background()
 	task, err := f.tasks.GetTask(ctx, "task-1")
@@ -107,9 +107,9 @@ func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "worktree_path", Kind: WorkflowParameterKindPath, Value: "保存时的旧worktree"}},
 	}
-	run, err := f.service.persistWorkflowRun(ctx, task, version, "", agentAct, "")
+	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "")
 	if err != nil {
-		t.Fatalf("persistWorkflowRun: %v", err)
+		t.Fatalf("persistRunflow: %v", err)
 	}
 	prompt, _ := run.Graph.Nodes[0].Params["prompt"].(string)
 	if !strings.Contains(prompt, f.root.RootPath) {
@@ -122,7 +122,7 @@ func TestPersistWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T) {
 
 // 触发留言 body 为空时，input 回落到任务最近一条用户输入（与迁移路径一致）；
 // 仍为空才让校验报错。
-func TestPersistWorkflowRunFallsBackInputToPreviousUserInput(t *testing.T) {
+func TestPersistRunflowFallsBackInputToPreviousUserInput(t *testing.T) {
 	f := setupActivityService(t)
 	ctx := context.Background()
 	task, err := f.tasks.GetTask(ctx, "task-1")
@@ -149,9 +149,9 @@ func TestPersistWorkflowRunFallsBackInputToPreviousUserInput(t *testing.T) {
 		})),
 		Parameters: []WorkflowParameter{{Name: "input", Kind: WorkflowParameterKindInput, Value: "保存时的旧需求"}},
 	}
-	run, err := f.service.persistWorkflowRun(ctx, task, version, "", agentAct, "")
+	run, err := f.service.persistRunflow(ctx, task, version, "", agentAct, "")
 	if err != nil {
-		t.Fatalf("persistWorkflowRun: %v", err)
+		t.Fatalf("persistRunflow: %v", err)
 	}
 	prompt, _ := run.Graph.Nodes[0].Params["prompt"].(string)
 	if !strings.Contains(prompt, "任务第一条需求") {
@@ -220,7 +220,7 @@ func TestExtractWorkflowParametersRootEmptyKeepsWorktreeNamed(t *testing.T) {
 	task.WorktreePath = "/srv/task-wt"
 	// 直接清空 root 路径，模拟项目根尚未解析出来的节点。
 	f.tasks.root.RootPath = ""
-	run := &WorkflowRun{ID: "run-root-empty", TaskID: task.ID, IntegrationBranch: ""}
+	run := &Runflow{ID: "run-root-empty", TaskID: task.ID, IntegrationBranch: ""}
 	graph := wfDef(wfNodeWithParams("n1", NodeKindAgent, map[string]any{
 		"prompt": "wt /srv/task-wt",
 	}))

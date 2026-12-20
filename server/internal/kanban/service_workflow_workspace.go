@@ -42,7 +42,7 @@ func (l *WorkflowNodeWorkspaceLease) Release() {
 //
 // 失败时返回错误且不调用 Agent：调用方必须把 NodeRun 明确收成 fail/waiting_user，
 // 不能在没有可得 workspace 的情况下继续。未知副作用一律保留已有 registry 行。
-func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRun NodeRun) (*WorkflowNodeWorkspaceLease, error) {
+func (s *Service) PrepareWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode, nodeRun NodeRun) (*WorkflowNodeWorkspaceLease, error) {
 	if s == nil || store == nil || run == nil {
 		return nil, errors.New("workflow service, store and run required")
 	}
@@ -146,7 +146,7 @@ type WorkflowNodeWorktreeResult struct {
 // MergeWorkflowNodeWorktree 在节点报告 done 后把独立 worktree 合并回 Run 快照的
 // 集成分支，并在成功后关闭。冲突/脏主树返回错误且保留两边现场；合并成功但关闭
 // 失败只记 CloseError，不返回错误（否则会把已完成的合并在调用方误标为未合并）。
-func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (WorkflowNodeWorktreeResult, error) {
+func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun) (WorkflowNodeWorktreeResult, error) {
 	plan, hasMerge, err := s.prepareWorkflowNodeMerge(ctx, store, run, nodeRun)
 	if err != nil {
 		return WorkflowNodeWorktreeResult{}, err
@@ -166,7 +166,7 @@ func (s *Service) MergeWorkflowNodeWorktree(ctx context.Context, store *TaskStor
 
 // prepareWorkflowNodeMerge 解析独立树节点的合并计划。共享主树节点
 // （WorktreeID 为空）返回 hasMerge=false，不碰 git、不拿 gate。
-func (s *Service) prepareWorkflowNodeMerge(ctx context.Context, store *TaskStore, run *WorkflowRun, nodeRun NodeRun) (autoMergePlan, bool, error) {
+func (s *Service) prepareWorkflowNodeMerge(ctx context.Context, store *TaskStore, run *Runflow, nodeRun NodeRun) (autoMergePlan, bool, error) {
 	if strings.TrimSpace(nodeRun.WorktreeID) == "" {
 		return autoMergePlan{}, false, nil
 	}

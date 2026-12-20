@@ -201,7 +201,7 @@ func TestEventBriefBoundedTruncation(t *testing.T) {
 		graph.Nodes = append(graph.Nodes, wfNode(id, NodeKindAgent))
 		states[id] = NodeRunSuccess
 	}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{
+	must(t, f.store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-big", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: states,
 	}), "create big run")
 	for i := 0; i < 25; i++ {
@@ -268,7 +268,7 @@ func TestEventBriefUnverifiedTruncation(t *testing.T) {
 		graph.Nodes = append(graph.Nodes, wfNode(id, NodeKindAgent))
 		states[id] = NodeRunSuccess
 	}
-	must(t, f.store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{
+	must(t, f.store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-novout", TaskID: "task-1", Revision: 1, Graph: graph, NodeStates: states,
 	}), "create silent run")
 	for i := 0; i < 25; i++ {
@@ -337,8 +337,8 @@ func TestEventBriefOldRunNotCrossTalk(t *testing.T) {
 	f.addRun(t, "task-1", "run-new", WorkflowTriggeredByUser, map[string]string{"agent-2": NodeRunSuccess})
 	f.addNodeRun(t, NodeRun{ID: "nr-new", RunID: "run-new", NodeID: "agent-2", Attempt: 1,
 		Status: NodeRunSuccess, Output: map[string]any{"summary": "新 Run 的输出"}})
-	current, err := f.store.WorkflowRunForTask(ctx, "task-1")
-	must(t, err, "WorkflowRunForTask")
+	current, err := f.store.RunflowForTask(ctx, "task-1")
+	must(t, err, "RunflowForTask")
 	if current.ID != "run-new" {
 		t.Fatalf("fixture precondition: current engine = %q, want run-new", current.ID)
 	}

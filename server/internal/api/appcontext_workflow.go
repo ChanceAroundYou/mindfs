@@ -144,7 +144,7 @@ func (s *AppContext) EnsureWorkflowNodeSession(ctx context.Context, exec kanban.
 	name := kanban.WorkflowNodeSessionName(base, exec.Node.Name, exec.UserInput, exec.NodeRun)
 	if policy == kanban.SessionReuseRun {
 		// 共享会话不属于某个节点：名字里不出现节点名，只带这轮留言的片段。
-		name = kanban.WorkflowRunSessionName(base, exec.UserInput)
+		name = kanban.RunflowSessionName(base, exec.UserInput)
 	}
 	created, err := uc.CreateSession(ctx, usecase.CreateSessionInput{
 		RootID: exec.RootID,
@@ -262,7 +262,7 @@ func (s *AppContext) SendWorkflowComment(ctx context.Context, exec kanban.Workfl
 	return err
 }
 
-// CancelWorkflowNode is the bounded-cancel seam used by CancelWorkflowRun. A
+// CancelWorkflowNode is the bounded-cancel seam used by CancelRunflow. A
 // NodeRun that never bound a session has not sent anything, so there is no turn
 // to cancel; every other case asks the session layer to cancel the active turn.
 // The workflow driver owns the timeout; this adapter must not block forever.

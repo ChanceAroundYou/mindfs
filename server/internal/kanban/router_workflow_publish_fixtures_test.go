@@ -12,7 +12,7 @@ func newPublishFixture(t *testing.T) (*TaskStore, *Service, Task, *WorkflowStore
 	for _, node := range run.Graph.Nodes {
 		run.NodeStates[node.ID] = NodeRunSuccess
 	}
-	if err := store.SaveWorkflowRun(context.Background(), run); err != nil {
+	if err := store.SaveRunflow(context.Background(), run); err != nil {
 		t.Fatalf("mark publish fixture run successful: %v", err)
 	}
 	workflows := NewWorkflowStoreAt(t.TempDir())

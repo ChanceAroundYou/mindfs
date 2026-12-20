@@ -210,12 +210,12 @@ func scanSessionMetaRow(scanner rowScanner, extra ...any) (*Session, error) {
 		Exchanges:        []Exchange{},
 		RelatedFiles:     []RelatedFile{},
 		Aux: SessionAuxFlags{
-			AskUserWaiting: auxAskUserWaiting != 0,
+			AskUserWaiting:  auxAskUserWaiting != 0,
 			ApprovalWaiting: auxApprovalWaiting != 0,
-			HasPlan:        auxHasPlan != 0,
-			HasTodos:       auxHasTodos != 0,
-			HasTask:        auxHasTask != 0,
-			SessionError:   strings.TrimSpace(auxSessionError),
+			HasPlan:         auxHasPlan != 0,
+			HasTodos:        auxHasTodos != 0,
+			HasTask:         auxHasTask != 0,
+			SessionError:    strings.TrimSpace(auxSessionError),
 		},
 		LastContextWindow: agenttypes.ContextWindow{
 			TotalTokens:        contextTotalTokens,

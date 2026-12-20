@@ -20,10 +20,10 @@ func (s *Service) Pause(ctx context.Context, in MoveInput) (TaskDetail, error) {
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
-		if err := s.PauseWorkflowRun(ctx, in.RootID, task.ID, in.Reason); err != nil {
+		if err := s.PauseRunflow(ctx, in.RootID, task.ID, in.Reason); err != nil {
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
@@ -62,7 +62,7 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 			return s.RetryWorkflowTask(ctx, in.RootID, in.TaskID, in.Reason)
 		}
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
 		// 暂停时本轮 open 行被取消/打断；恢复先为这些行重开 attempt，再唤醒同一个 run。
@@ -71,7 +71,7 @@ func (s *Service) Resume(ctx context.Context, in MoveInput) (TaskDetail, error) 
 				return TaskDetail{}, err
 			}
 		}
-		if err := s.ResumeWorkflowRun(ctx, in.RootID, task.ID, in.Reason); err != nil {
+		if err := s.ResumeRunflow(ctx, in.RootID, task.ID, in.Reason); err != nil {
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
@@ -102,14 +102,14 @@ func (s *Service) RunNow(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
 		if task.Status == StatusPaused {
-			if err := s.ResumeWorkflowRun(ctx, in.RootID, task.ID, in.Reason); err != nil {
+			if err := s.ResumeRunflow(ctx, in.RootID, task.ID, in.Reason); err != nil {
 				return TaskDetail{}, err
 			}
-		} else if err := s.WakeWorkflowRun(ctx, in.RootID, task.ID, "run_now"); err != nil {
+		} else if err := s.WakeRunflow(ctx, in.RootID, task.ID, "run_now"); err != nil {
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
@@ -133,10 +133,10 @@ func (s *Service) Fail(ctx context.Context, in MoveInput) (TaskDetail, error) {
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
-		return s.finishWorkflowRunByOperator(ctx, in.RootID, task.ID, StatusFail, "task_failed", WorkflowEventRunFailed, in.Reason)
+		return s.finishRunflowByOperator(ctx, in.RootID, task.ID, StatusFail, "task_failed", WorkflowEventRunFailed, in.Reason)
 	}
 	return s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusFail, "task_failed", in.Reason, true)
 }
@@ -149,10 +149,10 @@ func (s *Service) Cancel(ctx context.Context, in MoveInput) (TaskDetail, error) 
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
-		if err := s.CancelWorkflowRun(ctx, in.RootID, task.ID, in.Reason); err != nil {
+		if err := s.CancelRunflow(ctx, in.RootID, task.ID, in.Reason); err != nil {
 			return TaskDetail{}, err
 		}
 		return store.GetDetail(ctx, task.ID)
@@ -205,12 +205,12 @@ func (s *Service) Complete(ctx context.Context, in MoveInput) (TaskDetail, error
 	if isTerminalStatus(task.Status) {
 		return store.GetDetail(ctx, task.ID)
 	}
-	if _, wf, werr := s.workflowRunForTask(ctx, store, task.ID); werr != nil {
+	if _, wf, werr := s.runflowForTask(ctx, store, task.ID); werr != nil {
 		return TaskDetail{}, werr
 	} else if wf {
 		// D7: Complete is a human assertion, not a node result. It freezes open
 		// work like cancel but persists success and records run_completed.
-		return s.finishWorkflowRunByOperator(ctx, in.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, in.Reason)
+		return s.finishRunflowByOperator(ctx, in.RootID, task.ID, StatusSuccess, "completed", WorkflowEventRunCompleted, in.Reason)
 	}
 	return s.setTaskStatus(ctx, in.RootID, in.TaskID, StatusSuccess, "completed", in.Reason, true)
 }

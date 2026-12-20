@@ -261,8 +261,8 @@ func TestRouterRouteNonTimeoutFailureWritesVisibleFailureNotice(t *testing.T) {
 
 // ── brief 陈旧性 ──────────────────────────────────────────────────────────
 
-func briefTestRun(nodeStates map[string]string) *WorkflowRun {
-	return &WorkflowRun{
+func briefTestRun(nodeStates map[string]string) *Runflow {
+	return &Runflow{
 		ID:     "run-1",
 		TaskID: "task-1",
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{

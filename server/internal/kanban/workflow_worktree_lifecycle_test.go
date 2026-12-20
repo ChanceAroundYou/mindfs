@@ -29,11 +29,11 @@ func TestWorkflowNodeRunPersistsWorktreeAssociationAcrossReopen(t *testing.T) {
 		TaskEvent{ID: "evt-persist", TaskID: "task-persist", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, &WorkflowRun{
+	if err := store.CreateRunflowAndSetEngine(ctx, &Runflow{
 		ID: "run-persist", TaskID: "task-persist", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "x"}}}},
 	}); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
 		ID: "nr-persist", RunID: "run-persist", NodeID: "build", Attempt: 1, Status: NodeRunQueued,
@@ -132,7 +132,7 @@ func TestWorkflowNodeRunWorktreeColumnsMigrateExistingDatabase(t *testing.T) {
 
 // D11：集成分支随 Run 快照持久化。运行时只读 snapshot；这里先钉住它真的能
 // 写进去并读回来，Task 3 的 merge 才有可信来源。
-func TestWorkflowRunPersistsIntegrationBranchSnapshot(t *testing.T) {
+func TestRunflowPersistsIntegrationBranchSnapshot(t *testing.T) {
 	ctx := context.Background()
 	root := fs.NewRootInfo("branch-root", "branch-root", t.TempDir())
 	store, err := NewTaskStore(root)
@@ -140,17 +140,17 @@ func TestWorkflowRunPersistsIntegrationBranchSnapshot(t *testing.T) {
 		t.Fatalf("NewTaskStore: %v", err)
 	}
 	defer store.Close()
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: "run-branch", TaskID: "task-branch", Revision: 1,
 		IntegrationBranch: "release/2026-11",
 		Graph:             WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "x"}}}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
-	got, err := store.WorkflowRunByID(ctx, run.ID)
+	got, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got.IntegrationBranch != "release/2026-11" {
 		t.Fatalf("integration branch = %q, want release/2026-11", got.IntegrationBranch)
@@ -206,7 +206,7 @@ type workflowWorktreeFixture struct {
 	root  fs.RootInfo
 	store *TaskStore
 	svc   *Service
-	run   *WorkflowRun
+	run   *Runflow
 	node  WorkflowNode
 	fake  *fakeRunner
 	wf    *scriptedWorkflowNodeRunner
@@ -230,12 +230,12 @@ func newWorkflowWorktreeFixture(t *testing.T, taskID, runID string, independent 
 		params["worktree"] = "independent"
 	}
 	node := WorkflowNode{ID: "build", Kind: NodeKindAgent, Params: params}
-	run := &WorkflowRun{
+	run := &Runflow{
 		ID: runID, TaskID: taskID, Revision: 1, IntegrationBranch: integration,
 		Graph: WorkflowDefinition{Defaults: &WorkflowDefaults{Model: "sonnet"}, Nodes: []WorkflowNode{node}},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	wf := &scriptedWorkflowNodeRunner{}
 	svc.SetWorkflowNodeRunner(wf)

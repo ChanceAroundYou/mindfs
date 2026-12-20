@@ -135,7 +135,7 @@ func acceptanceItemLabel(item AcceptanceItem) string {
 
 // evaluateAcceptanceItems 把登记的验收项翻成机检项。返回的 bool 表示「有项在
 // 等独立复核结论」—— 复核分支据此启动，哪怕契约本身已经对上。
-func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, task Task, run *WorkflowRun, rows []NodeRun, rowsErr error) ([]CompletionItemStatus, bool) {
+func evaluateAcceptanceItems(ctx context.Context, s *Service, store *TaskStore, task Task, run *Runflow, rows []NodeRun, rowsErr error) ([]CompletionItemStatus, bool) {
 	runID := ""
 	if run != nil {
 		runID = run.ID

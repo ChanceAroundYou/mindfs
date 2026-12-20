@@ -11,7 +11,7 @@ import (
 // execute. Normal first runs have no row yet (attempt 1 is claimed here);
 // recovery/retry rows are already persisted as queued and must be executed
 // instead of pretending the node was never claimed.
-func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *WorkflowRun, node WorkflowNode) (NodeRun, error) {
+func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskStore, run *Runflow, node WorkflowNode) (NodeRun, error) {
 	runs, err := store.ListWorkflowNodeRuns(ctx, run.ID)
 	if err != nil {
 		return NodeRun{}, err
@@ -53,7 +53,7 @@ func (s *Service) workflowAttemptForReadyNode(ctx context.Context, store *TaskSt
 // workflowNodeAgentDoneOutput 读取 NodeRun 的持久 agent-done 证据。有这条事件
 // 表示外部回合已经返回，重启时只允许续做 merge/收尾，绝不能再次调用 agent。
 func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskStore, nr NodeRun) (map[string]any, bool, error) {
-	events, err := store.ListWorkflowRunEvents(ctx, nr.RunID)
+	events, err := store.ListRunflowEvents(ctx, nr.RunID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -82,7 +82,7 @@ func (s *Service) workflowNodeAgentDoneOutput(ctx context.Context, store *TaskSt
 // NodeRun：merge 自身幂等（已合过不会产生第二个合并提交），冲突/脏主树转
 // waiting_user，其它 merge 失败转 unknown 保留现场。此路径永远不调用 agent。
 func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store *TaskStore, runID string, nr NodeRun, output map[string]any) (bool, error) {
-	run, err := store.WorkflowRunByID(ctx, runID)
+	run, err := store.RunflowByID(ctx, runID)
 	if err != nil {
 		return false, err
 	}
@@ -166,12 +166,12 @@ func (s *Service) resumeWorkflowNodeMergeAfterRestart(ctx context.Context, store
 	return true, err
 }
 
-// recoverWorkflowRunsOnStartup applies D8/D9 to persisted NodeRuns:
+// recoverRunflowsOnStartup applies D8/D9 to persisted NodeRuns:
 //   - queued-not-sent is safe to resume;
 //   - running without a bound session cannot have sent a turn yet → safe;
 //   - running with a bound session resumes only when the adapter proves the
 //     session is reachable and resumable; otherwise unknown/needs-user.
-func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
+func (s *Service) recoverRunflowsOnStartup(ctx context.Context, rootID string, store *TaskStore, probe SessionStateProbe) (RecoveryPlan, error) {
 	plan := RecoveryPlan{}
 	rows, err := store.db.QueryContext(ctx,
 		`SELECT e.task_id, e.workflow_run_id, t.status FROM task_execution_engines e
@@ -321,7 +321,7 @@ func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID strin
 			// 这一轮已经彻底停下（没有节点被重排）：补齐半写的投影并结算回复活动，
 			// 否则时间线永远 0 个节点、回复永远转圈（#86）。
 			if len(plan.UnknownIDs) > unknownBefore && !wake && !paused {
-				if err := s.projectWorkflowRunStopped(ctx, store, b.runID); err != nil {
+				if err := s.projectRunflowStopped(ctx, store, b.runID); err != nil {
 					return plan, err
 				}
 			}
@@ -344,12 +344,12 @@ func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID strin
 		// 上面的对账看不到它。必须唤醒 driver，让兼容收尾把它放行；否则任务会
 		// 卡在一张永远没人需要批的审批卡上。
 		if !wake && !paused {
-			if run, err := store.WorkflowRunByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {
+			if run, err := store.RunflowByID(ctx, b.runID); err == nil && hasParkedTerminalHumanGate(run) {
 				wake = true
 			}
 		}
 		if wake && !paused {
-			if err := s.WakeWorkflowRun(ctx, rootID, b.taskID, "startup_reconcile"); err != nil {
+			if err := s.WakeRunflow(ctx, rootID, b.taskID, "startup_reconcile"); err != nil {
 				log.Printf("[kanban/recover] workflow wake failed root=%s task=%s err=%v", rootID, b.taskID, err)
 			}
 		}
@@ -358,7 +358,7 @@ func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID strin
 	// 任务未终态。#86 那种「已经停下、任务后来还收尾/归档了」的 Run 永远扫不到，
 	// 投影停在 0 个节点、回复一直转圈。按 unknown 行反查所有 Run，补缺失的投影键
 	// 并结算陈旧的回复活动；正在继续的那一轮（liveRuns）不碰。
-	unknownRunIDs, err := store.ListWorkflowRunIDsWithUnknownNodes(ctx)
+	unknownRunIDs, err := store.ListRunflowIDsWithUnknownNodes(ctx)
 	if err != nil {
 		return plan, err
 	}
@@ -366,7 +366,7 @@ func (s *Service) recoverWorkflowRunsOnStartup(ctx context.Context, rootID strin
 		if liveRuns[runID] {
 			continue
 		}
-		if err := s.backfillWorkflowRunStopped(ctx, store, runID); err != nil {
+		if err := s.backfillRunflowStopped(ctx, store, runID); err != nil {
 			log.Printf("[kanban/recover] projection backfill failed root=%s run=%s err=%v", rootID, runID, err)
 		}
 	}

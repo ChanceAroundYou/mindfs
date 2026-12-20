@@ -92,7 +92,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save source workflow: %v", err)
 	}
-	run := &kanban.WorkflowRun{
+	run := &kanban.Runflow{
 		ID: "run-edit", TaskID: detail.Task.ID, Revision: 1, WorkflowID: wf.ID,
 		Graph: kanban.WorkflowDefinition{
 			Nodes: []kanban.WorkflowNode{
@@ -105,7 +105,7 @@ func TestRunflowEditReturnsRevisionAndProtectsCompletedNodes(t *testing.T) {
 		NodeOutputs:    map[string]map[string]any{"a": {"done": true}},
 		SelectedRoutes: map[string]string{}, LoopState: map[string]*kanban.LoopState{}, LoopExitExpr: map[string]string{},
 	}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.UpdateTaskStatus(ctx, detail.Task.ID, kanban.StatusPaused, false); err != nil {

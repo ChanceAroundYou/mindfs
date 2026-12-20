@@ -100,9 +100,9 @@ func TestStartupRecoveryUnknownWritesProjectionAndSettlesReply(t *testing.T) {
 		t.Fatalf("unknown ids = %v, want [%s]", plan.UnknownIDs, nr.ID)
 	}
 
-	reloaded, err := store.WorkflowRunByID(ctx, run.ID)
+	reloaded, err := store.RunflowByID(ctx, run.ID)
 	if err != nil {
-		t.Fatalf("WorkflowRunByID: %v", err)
+		t.Fatalf("RunflowByID: %v", err)
 	}
 	if got := reloaded.NodeStates["execute"]; got != NodeRunUnknown {
 		t.Fatalf("node projection = %q, want %q（否则时间线永远是 0 个节点）", got, NodeRunUnknown)
@@ -227,7 +227,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 		}
 	}
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now); err != nil {
 		t.Fatalf("recheck: %v", err)
 	}
 	if got := attempts(store); got != 1 {
@@ -235,14 +235,14 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 	}
 	assertStillUnknown(store)
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(time.Minute)); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now.Add(time.Minute)); err != nil {
 		t.Fatalf("recheck inside window: %v", err)
 	}
 	if got := attempts(store); got != 1 {
 		t.Fatalf("attempts inside the first window = %d, want 1 (backoff)", got)
 	}
 
-	if err := svc.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(6*time.Minute)); err != nil {
+	if err := svc.recheckRecoveredRunflows(ctx, root.ID, now.Add(6*time.Minute)); err != nil {
 		t.Fatalf("recheck at next-check: %v", err)
 	}
 	if got := attempts(store); got != 2 {
@@ -257,7 +257,7 @@ func TestRecoveredUnknownNodeRecheckBacksOffWithoutReplay(t *testing.T) {
 		t.Fatalf("restart task store: %v", err)
 	}
 	t.Cleanup(func() { _ = store2.Close() })
-	if err := svc2.recheckRecoveredWorkflowRuns(ctx, root.ID, now.Add(7*time.Minute)); err != nil {
+	if err := svc2.recheckRecoveredRunflows(ctx, root.ID, now.Add(7*time.Minute)); err != nil {
 		t.Fatalf("recheck after restart: %v", err)
 	}
 	if got := attempts(store2); got != 2 {

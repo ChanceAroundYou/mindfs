@@ -14,7 +14,7 @@ import (
 // 于是每次有节点收尾，任务都被静默重新取消，driver 退出，排队节点永不派发。
 //
 // skip 是已经有 run 行、由调用方另行重开 attempt 的节点，这里不碰。
-func (s *TaskStore) RestoreNoRunCancelledNodeStates(ctx context.Context, run *WorkflowRun, skip map[string]bool, reason string) (bool, error) {
+func (s *TaskStore) RestoreNoRunCancelledNodeStates(ctx context.Context, run *Runflow, skip map[string]bool, reason string) (bool, error) {
 	if s == nil || s.db == nil || run == nil {
 		return false, nil
 	}

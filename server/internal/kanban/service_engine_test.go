@@ -40,7 +40,7 @@ func publishTestVersion(t *testing.T, svc *Service, graph WorkflowDefinition) st
 	return ver.Version
 }
 
-func TestMigrateTaskToWorkflowRunBindsPublishedVersion(t *testing.T) {
+func TestMigrateTaskToRunflowBindsPublishedVersion(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	graph := WorkflowDefinition{
@@ -52,11 +52,11 @@ func TestMigrateTaskToWorkflowRunBindsPublishedVersion(t *testing.T) {
 	}
 	versionID := publishTestVersion(t, svc, graph)
 
-	run, engine, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester")
+	run, engine, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, versionID, "tester")
 	if err != nil {
-		t.Fatalf("MigrateTaskToWorkflowRun: %v", err)
+		t.Fatalf("MigrateTaskToRunflow: %v", err)
 	}
-	if engine.Engine != EngineWorkflow || engine.WorkflowRunID != run.ID {
+	if engine.Engine != EngineWorkflow || engine.RunflowID != run.ID {
 		t.Fatalf("engine=%+v, want workflow/%s", engine, run.ID)
 	}
 	if run.TaskID != task.ID {
@@ -79,32 +79,32 @@ func TestMigrateTaskToWorkflowRunBindsPublishedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	persisted, err := store.WorkflowRunForTask(ctx, task.ID)
+	persisted, err := store.RunflowForTask(ctx, task.ID)
 	if err != nil || persisted.ID != run.ID {
 		t.Fatalf("task-node run=%+v err=%v, want persisted run %q", persisted, err, run.ID)
 	}
 }
 
-func TestMigrateTaskToWorkflowRunRequiresVersion(t *testing.T) {
+func TestMigrateTaskToRunflowRequiresVersion(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
-	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, "", "tester"); err == nil {
+	if _, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, "", "tester"); err == nil {
 		t.Fatal("迁移必须指定 workflow version：任务已无阶段可推导图")
 	}
 }
 
 // 迁移后引擎绑定必须让位：再次迁移幂等拒绝，且不改任何状态。
-func TestMigrateTaskToWorkflowRunRejectsSecondMigration(t *testing.T) {
+func TestMigrateTaskToRunflowRejectsSecondMigration(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	versionID := publishTestVersion(t, svc, wfDef(wfNode("build", NodeKindAgent)))
-	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester"); err != nil {
+	if _, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, versionID, "tester"); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	// 迁移会异步启动 driver，任务状态在 MigrateTaskToWorkflowRun 返回后才推进；
+	// 迁移会异步启动 driver，任务状态在 MigrateTaskToRunflow 返回后才推进；
 	// 不先等它停稳，before 可能读到 pending 而 after 已是 running。
-	if err := svc.WaitWorkflowRunIdle(ctx, rootID, task.ID); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := svc.WaitRunflowIdle(ctx, rootID, task.ID); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	store, err := svc.taskStore(rootID)
 	if err != nil {
@@ -114,7 +114,7 @@ func TestMigrateTaskToWorkflowRunRejectsSecondMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTask: %v", err)
 	}
-	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester"); !errors.Is(err, ErrTaskAlreadyWorkflow) {
+	if _, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, versionID, "tester"); !errors.Is(err, ErrTaskAlreadyWorkflow) {
 		t.Fatalf("second migrate err=%v, want ErrTaskAlreadyWorkflow", err)
 	}
 	after, err := store.GetTask(ctx, task.ID)
@@ -126,7 +126,7 @@ func TestMigrateTaskToWorkflowRunRejectsSecondMigration(t *testing.T) {
 	}
 }
 
-func TestMigrateTaskToWorkflowRunRejectsTerminalTask(t *testing.T) {
+func TestMigrateTaskToRunflowRejectsTerminalTask(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	versionID := publishTestVersion(t, svc, wfDef(wfNode("build", NodeKindAgent)))
@@ -137,14 +137,14 @@ func TestMigrateTaskToWorkflowRunRejectsTerminalTask(t *testing.T) {
 	if err := store.UpdateTaskStatus(ctx, task.ID, StatusSuccess, true); err != nil {
 		t.Fatalf("set terminal: %v", err)
 	}
-	if _, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, versionID, "tester"); err == nil {
+	if _, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, versionID, "tester"); err == nil {
 		t.Fatal("终态任务不该迁移出无人认领的 Run")
 	}
 }
 
 // 迁移路径也要像普通 Run 一样绑定 {param.input}：用任务最近一条用户留言，
 // 而不是版本里的保存时默认值。否则迁移出来的 Run 会带着别的需求文本。
-func TestMigrateTaskToWorkflowRunBindsTaskInput(t *testing.T) {
+func TestMigrateTaskToRunflowBindsTaskInput(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	store, err := svc.taskStore(rootID)
@@ -179,7 +179,7 @@ func TestMigrateTaskToWorkflowRunBindsTaskInput(t *testing.T) {
 		t.Fatalf("publish version: %v", err)
 	}
 
-	run, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	run, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, version.Version, "tester")
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestMigrateTaskToWorkflowRunBindsTaskInput(t *testing.T) {
 
 // 迁移也是 Run 创建点：版本声明的 input 参数在当前任务没有用户输入时没有可绑定
 // 的值，必须在落库前拒绝，不能把 {param.input} 带进执行期。
-func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T) {
+func TestMigrateTaskToRunflowRejectsUnresolvedDeclaredParameter(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	graph := wfDef(wfNodeWithParams("build", NodeKindAgent, map[string]any{
@@ -210,9 +210,9 @@ func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T
 	if err != nil {
 		t.Fatalf("publish version: %v", err)
 	}
-	_, _, err = svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	_, _, err = svc.MigrateTaskToRunflow(ctx, rootID, task.ID, version.Version, "tester")
 	if err == nil {
-		t.Fatal("MigrateTaskToWorkflowRun should reject unresolved declared parameter")
+		t.Fatal("MigrateTaskToRunflow should reject unresolved declared parameter")
 	}
 	if !strings.Contains(err.Error(), "unresolved workflow parameter") || !strings.Contains(err.Error(), "{param.input}") {
 		t.Fatalf("error = %v, want unresolved workflow parameter {param.input}", err)
@@ -220,7 +220,7 @@ func TestMigrateTaskToWorkflowRunRejectsUnresolvedDeclaredParameter(t *testing.T
 }
 
 // 迁移路径的 worktree_path 同样回落到项目根，而不是保存时的旧 worktree。
-func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T) {
+func TestMigrateTaskToRunflowFallsBackWorktreePathToProjectRoot(t *testing.T) {
 	ctx := context.Background()
 	svc, rootID, task := newMigratableService(t)
 	store, err := svc.taskStore(rootID)
@@ -243,7 +243,7 @@ func TestMigrateTaskToWorkflowRunFallsBackWorktreePathToProjectRoot(t *testing.T
 	if err != nil {
 		t.Fatalf("publish version: %v", err)
 	}
-	run, _, err := svc.MigrateTaskToWorkflowRun(ctx, rootID, task.ID, version.Version, "tester")
+	run, _, err := svc.MigrateTaskToRunflow(ctx, rootID, task.ID, version.Version, "tester")
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

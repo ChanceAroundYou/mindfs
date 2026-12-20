@@ -144,10 +144,10 @@ func (f *coordinateFixture) publishWorkflow(t *testing.T, workflowID string) {
 	f.svc.Workflows = workflows
 }
 
-func (f *coordinateFixture) runs(t *testing.T) []*WorkflowRun {
+func (f *coordinateFixture) runs(t *testing.T) []*Runflow {
 	t.Helper()
-	runs, err := f.store.ListWorkflowRunsForTask(context.Background(), "task-1")
-	must(t, err, "ListWorkflowRunsForTask")
+	runs, err := f.store.ListRunflowsForTask(context.Background(), "task-1")
+	must(t, err, "ListRunflowsForTask")
 	return runs
 }
 
@@ -258,7 +258,7 @@ func TestCoordinatorUserMessageUsesRoutePath(t *testing.T) {
 	}
 	for _, id := range []string{"task-2", "task-3"} {
 		waitForCondition(t, func() bool { return len(f.decisions(t, id)) == 1 })
-		runs, err := f.store.ListWorkflowRunsForTask(ctx, id)
+		runs, err := f.store.ListRunflowsForTask(ctx, id)
 		if err != nil || len(runs) != 0 {
 			t.Fatalf("unexpected direct dispatch %s: %v %v", id, runs, err)
 		}

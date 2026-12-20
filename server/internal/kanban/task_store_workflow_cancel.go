@@ -17,7 +17,7 @@ import (
 //
 // 已收敛的行返回 false（幂等）；投影 revision 被别人推进时返回 ErrRunConflict，
 // 由调用方重载后重试。
-func (s *TaskStore) CancelWorkflowNodeRunProjected(ctx context.Context, run *WorkflowRun, n NodeRun, reason string) (bool, error) {
+func (s *TaskStore) CancelWorkflowNodeRunProjected(ctx context.Context, run *Runflow, n NodeRun, reason string) (bool, error) {
 	if run == nil || n.ID == "" || n.NodeID == "" || n.RunID != run.ID {
 		return false, errors.New("cancel node run: run and node run required")
 	}
@@ -60,7 +60,7 @@ func (s *TaskStore) CancelWorkflowNodeRunProjected(ctx context.Context, run *Wor
 	if changed != 1 {
 		return false, nil
 	}
-	if _, err := appendWorkflowRunEventTx(ctx, tx, WorkflowRunEvent{
+	if _, err := appendRunflowEventTx(ctx, tx, RunflowEvent{
 		RunID: n.RunID, Type: WorkflowEventNodeCancelled, NodeID: n.NodeID, NodeRunID: n.ID,
 		Attempt: n.Attempt, Payload: payload, CreatedAt: now,
 	}); err != nil {

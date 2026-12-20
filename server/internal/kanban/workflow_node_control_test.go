@@ -85,11 +85,11 @@ func TestInterruptNodeRejectsRowsWithoutALiveTurn(t *testing.T) {
 }
 
 // taskLatestRun 取任务当前 Run（测试里每个 harness 只有一个 Run）。
-func taskLatestRun(t *testing.T, store *TaskStore, taskID string) *WorkflowRun {
+func taskLatestRun(t *testing.T, store *TaskStore, taskID string) *Runflow {
 	t.Helper()
-	run, err := store.WorkflowRunForTask(context.Background(), taskID)
+	run, err := store.RunflowForTask(context.Background(), taskID)
 	if err != nil {
-		t.Fatalf("WorkflowRunForTask(%s): %v", taskID, err)
+		t.Fatalf("RunflowForTask(%s): %v", taskID, err)
 	}
 	return run
 }

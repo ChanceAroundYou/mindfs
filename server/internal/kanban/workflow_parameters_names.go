@@ -235,7 +235,7 @@ func validateWorkflowParameterValues(graph WorkflowDefinition, values map[string
 // 返回值区分畸形片段，供调用方给出不同措辞。
 //
 // 已发布版本的 Run 不走这里：它们在创建点已经 fail-closed 绑定完毕，残留的
-// 占位符只可能来自用户内容或上游产出，按内容处理（见 workflowRunIsAdhoc）。
+// 占位符只可能来自用户内容或上游产出，按内容处理（见 runflowIsAdhoc）。
 func workflowUnresolvedParameterPlaceholder(text string) (string, bool) {
 	names, malformed := scanWorkflowParameterPlaceholders(text)
 	if len(malformed) > 0 {

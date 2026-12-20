@@ -39,12 +39,12 @@ func TestWorkflowAgentNodeUsesWorkflowRunner(t *testing.T) {
 		TaskEvent{ID: "wf-runner-event", TaskID: "wf-runner-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
+	run := &Runflow{ID: "wf-runner-run", TaskID: "wf-runner-task", Revision: 1,
 		Graph: WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "实现登录页", "session_reuse_policy": "run"}}}}}
 	// session_reuse_policy=run 的「先到先得」要写回 workflow_runs.session_key，
 	// 所以 Run 必须是持久化的行——生产路径里它本来就由 driver 从库里读出来。
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
 	nodeRun := NodeRun{ID: "nr-build", RunID: run.ID, NodeID: "build", LoopPath: "l/2", Iteration: 1, Attempt: 2, Status: NodeRunQueued}
@@ -89,11 +89,11 @@ func TestWorkflowNodeExplicitNewSessionOverridesRunPolicy(t *testing.T) {
 		TaskEvent{ID: "wf-new-session-event", TaskID: "wf-new-session-task", Type: "created"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	run := &WorkflowRun{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
+	run := &Runflow{ID: "wf-new-session-run", TaskID: "wf-new-session-task", Revision: 1,
 		Graph:      WorkflowDefinition{Nodes: []WorkflowNode{{ID: "build", Kind: NodeKindAgent, Params: map[string]any{"prompt": "build", "session_reuse_policy": "run"}}}},
 		SessionKey: "shared-run-session"}
-	if err := store.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	if err := store.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	node := run.Graph.Nodes[0]
 	nodeRun := NodeRun{ID: "nr-new-session", RunID: run.ID, NodeID: "build", Attempt: 2, Status: NodeRunQueued,
@@ -136,7 +136,7 @@ func TestWorkflowNodeSessionPolicyExplicitValues(t *testing.T) {
 func TestWorkflowAgentNodeRequiresPrompt(t *testing.T) {
 	svc := NewService(nil)
 	svc.SetWorkflowNodeRunner(&fakeWorkflowNodeRunner{})
-	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &WorkflowRun{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, NodeRun{ID: "nr", RunID: "r", NodeID: "n"})
+	_, err := svc.StartWorkflowNode(context.Background(), &TaskStore{}, &Runflow{ID: "r", TaskID: "t"}, WorkflowNode{ID: "n", Kind: NodeKindAgent}, NodeRun{ID: "nr", RunID: "r", NodeID: "n"})
 	if err == nil || !strings.Contains(err.Error(), "params.prompt") {
 		t.Fatalf("missing prompt err = %v", err)
 	}

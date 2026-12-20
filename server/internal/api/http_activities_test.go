@@ -60,7 +60,7 @@ func activitiesHandler(t *testing.T) (http.Handler, *kanban.Service, string, str
 		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = svc.WaitActivityTurnsIdle(waitCtx)
-		_ = svc.WaitWorkflowRunIdle(waitCtx, root.ID, detail.Task.ID)
+		_ = svc.WaitRunflowIdle(waitCtx, root.ID, detail.Task.ID)
 	})
 	h := (&HTTPHandler{AppContext: &AppContext{Kanban: svc}}).Routes()
 	return h, svc, root.ID, detail.Task.ID
@@ -133,7 +133,7 @@ func TestActivityAPI_List(t *testing.T) {
 	if err := svc.WaitActivityTurnsIdle(waitCtx); err != nil {
 		t.Fatalf("wait activity turns idle: %v", err)
 	}
-	if err := svc.WaitWorkflowRunIdle(waitCtx, rootID, taskID); err != nil {
+	if err := svc.WaitRunflowIdle(waitCtx, rootID, taskID); err != nil {
 		t.Fatalf("wait workflow run idle: %v", err)
 	}
 

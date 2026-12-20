@@ -38,7 +38,7 @@ func TestWorkflowNodeWorkspaceConcurrentSharedTreeWriteIntent(t *testing.T) {
 	}
 }
 
-func claimBeginSharedMainTreeNodeRun(t *testing.T, store *TaskStore, run *WorkflowRun, node WorkflowNode, nodeRunID string) NodeRun {
+func claimBeginSharedMainTreeNodeRun(t *testing.T, store *TaskStore, run *Runflow, node WorkflowNode, nodeRunID string) NodeRun {
 	t.Helper()
 	ctx := context.Background()
 	claimed, won, err := store.ClaimWorkflowNodeRun(ctx, NodeRun{
@@ -70,7 +70,7 @@ type asyncWorkflowLease struct {
 	err   error
 }
 
-func prepareSharedMainTreeLeaseAsync(svc *Service, store *TaskStore, run *WorkflowRun, node WorkflowNode, nr NodeRun) <-chan asyncWorkflowLease {
+func prepareSharedMainTreeLeaseAsync(svc *Service, store *TaskStore, run *Runflow, node WorkflowNode, nr NodeRun) <-chan asyncWorkflowLease {
 	ch := make(chan asyncWorkflowLease, 1)
 	go func() {
 		lease, err := svc.PrepareWorkflowNodeWorktree(context.Background(), store, run, node, nr)

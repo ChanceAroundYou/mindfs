@@ -12,9 +12,9 @@ func TestRecordTaskQuestionCreatesWaitingCard(t *testing.T) {
 	ctx := context.Background()
 	f := setupActivityService(t)
 
-	run := &WorkflowRun{ID: "run-q", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
-	if err := f.tasks.CreateWorkflowRunAndSetEngine(ctx, run); err != nil {
-		t.Fatalf("CreateWorkflowRunAndSetEngine: %v", err)
+	run := &Runflow{ID: "run-q", TaskID: "task-1", Revision: 1, Graph: wfDef(wfNode("agent-1", NodeKindAgent))}
+	if err := f.tasks.CreateRunflowAndSetEngine(ctx, run); err != nil {
+		t.Fatalf("CreateRunflowAndSetEngine: %v", err)
 	}
 	if err := f.tasks.UpsertWorkflowNodeRun(ctx, NodeRun{
 		ID: "nr-q", RunID: "run-q", NodeID: "agent-1", Attempt: 1,

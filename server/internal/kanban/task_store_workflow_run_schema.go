@@ -12,14 +12,14 @@ import (
 // 规则：新增列要同时改这里的建表 DDL、DropTaskUnique 的重建语句、原文件的
 // ALTER 列表与 scan/INSERT 三处，缺一处老库就会被静默丢列。
 
-// migrateWorkflowRuns creates runtime snapshots and NodeRun attempts in the task-node SQLite DB.
+// migrateRunflows creates runtime snapshots and NodeRun attempts in the task-node SQLite DB.
 // D14：一个任务可以有多个历史 Run，但至多一个非终态 Run。SQLite 不能原地去掉
 // UNIQUE(task_id)，所以先按 sqlite_master 的 DDL 判断旧表，再做标准表重建。
-func (s *TaskStore) migrateWorkflowRuns() error {
-	if err := s.migrateWorkflowRunsDropTaskUnique(); err != nil {
+func (s *TaskStore) migrateRunflows() error {
+	if err := s.migrateRunflowsDropTaskUnique(); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(schemaWorkflowRunsDDL)
+	_, err := s.db.Exec(schemaRunflowsDDL)
 	if err != nil {
 		return err
 	}
@@ -47,14 +47,14 @@ func (s *TaskStore) migrateWorkflowRuns() error {
 			return err
 		}
 	}
-	return s.backfillWorkflowRunIDs()
+	return s.backfillRunflowIDs()
 }
 
-// backfillWorkflowRunIDs 为遗留 Run 历史补 workflow_id（Runflow 改造 Task 2）：
+// backfillRunflowIDs 为遗留 Run 历史补 workflow_id（Runflow 改造 Task 2）：
 // version 形如 "wfID:vN"（已发布版本）或 "wfID:draft-rN"（草稿快照），来源
 // workflow id 取最后一个冒号段之前的部分；adhoc 版本号没有来源 Workflow，
 // 保持为空。幂等：只处理 workflow_id 为空的行，重开不重复改。
-func (s *TaskStore) backfillWorkflowRunIDs() error {
+func (s *TaskStore) backfillRunflowIDs() error {
 	rows, err := s.db.Query(`SELECT id, version FROM workflow_runs WHERE workflow_id = '' AND version <> ''`)
 	if err != nil {
 		return err
@@ -123,10 +123,10 @@ func (s *TaskStore) ensureTableColumn(table, column, ddl string) error {
 	return err
 }
 
-// migrateWorkflowRunsDropTaskUnique rebuilds workflow_runs when it still carries
+// migrateRunflowsDropTaskUnique rebuilds workflow_runs when it still carries
 // the original UNIQUE(task_id). Rows are copied verbatim; only the constraint
 // changes, so existing runs and their node history survive.
-func (s *TaskStore) migrateWorkflowRunsDropTaskUnique() error {
+func (s *TaskStore) migrateRunflowsDropTaskUnique() error {
 	var ddl string
 	err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='workflow_runs'`).Scan(&ddl)
 	if errors.Is(err, sql.ErrNoRows) {

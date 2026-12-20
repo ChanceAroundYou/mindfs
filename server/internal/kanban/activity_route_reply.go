@@ -82,7 +82,7 @@ func (s *ActivityService) settledRunSucceeded(ctx context.Context, decision *Rou
 	if runID == "" {
 		return false
 	}
-	run, err := s.tasks.WorkflowRunByID(ctx, runID)
+	run, err := s.tasks.RunflowByID(ctx, runID)
 	if err != nil || run == nil {
 		return false
 	}

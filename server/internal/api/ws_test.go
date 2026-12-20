@@ -26,7 +26,7 @@ import (
 // running until the runtime settles it (see Service.settleWorkflowReply).
 type fakeActivityWorkflowExecutor struct{}
 
-func (fakeActivityWorkflowExecutor) ExecuteActivityWorkflow(context.Context, kanban.Task, *kanban.WorkflowRun) error {
+func (fakeActivityWorkflowExecutor) ExecuteActivityWorkflow(context.Context, kanban.Task, *kanban.Runflow) error {
 	return nil
 }
 
@@ -96,7 +96,7 @@ func newActivityWSFixture(t *testing.T, hold ...bool) (*AppContext, *kanban.Serv
 		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = svc.WaitActivityTurnsIdle(waitCtx)
-		_ = svc.WaitWorkflowRunIdle(waitCtx, root.ID, detail.Task.ID)
+		_ = svc.WaitRunflowIdle(waitCtx, root.ID, detail.Task.ID)
 	})
 
 	app := &AppContext{Kanban: svc}
@@ -181,8 +181,8 @@ func TestWebSocket_ActivityUpdatedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	if err := activitySvc.OnWorkflowRunCompleted(context.Background(), runID, "done"); err != nil {
-		t.Fatalf("OnWorkflowRunCompleted: %v", err)
+	if err := activitySvc.OnRunflowCompleted(context.Background(), runID, "done"); err != nil {
+		t.Fatalf("OnRunflowCompleted: %v", err)
 	}
 
 	payload := readActivityBroadcast(t, conn, "task.activity.updated", func(p map[string]any) bool {
@@ -256,8 +256,8 @@ func TestWebSocket_ReconnectReceivesMissedUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivityServiceForRoot: %v", err)
 	}
-	if err := activitySvc.OnWorkflowRunCompleted(context.Background(), runID, "done"); err != nil {
-		t.Fatalf("OnWorkflowRunCompleted: %v", err)
+	if err := activitySvc.OnRunflowCompleted(context.Background(), runID, "done"); err != nil {
+		t.Fatalf("OnRunflowCompleted: %v", err)
 	}
 
 	// A fresh client is a reconnect: it must be able to reconstruct the latest

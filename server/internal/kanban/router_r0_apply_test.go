@@ -58,7 +58,7 @@ func TestRouterApplyFailedDeliveryFinishesUnusedPlaceholder(t *testing.T) {
 			} else if got.Status != ActivityStatusFailed || !strings.Contains(got.Summary, reason) || got.Hidden {
 				t.Errorf("unused reply=%#v, want visible failed reply explaining the rejection", got)
 			}
-			runs, err := store.ListWorkflowRunsForTask(ctx, task.ID)
+			runs, err := store.ListRunflowsForTask(ctx, task.ID)
 			if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 				t.Fatalf("runs=%#v err=%v", runs, err)
 			}

@@ -75,7 +75,7 @@ func (e *routerToolEnv) lazySupervisionObservation() *SupervisionObservation {
 	if err != nil {
 		return nil
 	}
-	run, err := e.store.WorkflowRunByID(ctx, runID)
+	run, err := e.store.RunflowByID(ctx, runID)
 	if err != nil || run == nil || run.TaskID != taskID {
 		return nil
 	}

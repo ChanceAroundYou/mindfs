@@ -79,8 +79,8 @@ func TestRouterRouteRunWorkflowStartsRunWithPlaceholder(t *testing.T) {
 		t.Fatalf("placeholder run id = %q, want %q", act.RunID, runs[0].ID)
 	}
 	// 运行层真实跑完后占位回复必须是终态，而不是永远 pending。
-	if err := f.svc.WaitWorkflowRunIdle(ctx, f.rootID, "task-1"); err != nil {
-		t.Fatalf("WaitWorkflowRunIdle: %v", err)
+	if err := f.svc.WaitRunflowIdle(ctx, f.rootID, "task-1"); err != nil {
+		t.Fatalf("WaitRunflowIdle: %v", err)
 	}
 	waitForCondition(t, func() bool {
 		act, err := NewActivityStore(f.store.db).Get(ctx, placeholder.ID)

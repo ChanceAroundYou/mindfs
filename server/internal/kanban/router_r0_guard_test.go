@@ -71,7 +71,7 @@ func TestRouterPausedAndClosedGuards(t *testing.T) {
 				if got.Status != ActivityStatusFailed || got.Hidden || got.Summary != tc.reason.Error() {
 					t.Errorf("reply=%#v, want visible failed reply with %q", got, tc.reason)
 				}
-				runs, err := store.ListWorkflowRunsForTask(ctx, run.TaskID)
+				runs, err := store.ListRunflowsForTask(ctx, run.TaskID)
 				if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 					t.Fatalf("runs=%#v err=%v", runs, err)
 				}
@@ -117,7 +117,7 @@ func TestRouterBriefTargetsRespectAgentSessionAndUniqueness(t *testing.T) {
 func TestRouterHumanGateBriefRetainsExecutionWithoutDeliveryTarget(t *testing.T) {
 	ctx := context.Background()
 	store, svc, run, _ := newWorkflowCommentFixture(t, "task-gate-brief", "run-gate-brief", humanGateGraph())
-	if err := svc.AdvanceWorkflowRun(ctx, store, run.TaskID); err != nil {
+	if err := svc.AdvanceRunflow(ctx, store, run.TaskID); err != nil {
 		t.Fatal(err)
 	}
 	task, err := store.GetTask(ctx, run.TaskID)
