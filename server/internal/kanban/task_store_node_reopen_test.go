@@ -202,3 +202,23 @@ func TestDelayedFailureProjectionAfterRetry(t *testing.T) {
 		t.Fatalf("old projection won: %v %v", fresh.NodeStates, fresh.NodeOutputs)
 	}
 }
+
+func TestAnswerReplayRejectsDifferentNode(t *testing.T) {
+	ctx := context.Background()
+	store, svc, run, root := newWorkflowCommentFixture(t, "task-answer-target", "run-answer-target", agentGraph("a", "b"))
+	a := startWorkflowAgentNode(t, store, run.ID, "a", "session-a")
+	b := startWorkflowAgentNode(t, store, run.ID, "b", "session-b")
+	for _, n := range []NodeRun{a, b} {
+		if err := store.FinishWorkflowNodeRun(ctx, n, NodeRunWaitingUser, map[string]any{"question": "which?"}, time.Now(), WorkflowEventNodeBlocked, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting := latestAttemptRow(t, store, run.ID, "a")
+	if _, won, err := store.CreateAnsweredWorkflowNodeRunWithSession(ctx, run, waiting, "yes", "answer-a", "session-a"); err != nil || !won {
+		t.Fatalf("first answer: %v %v", won, err)
+	}
+	got, won, err := svc.AnswerWaitingWorkflowNode(ctx, root.ID, run.TaskID, b.ID, "yes", "answer-a")
+	if !errors.Is(err, ErrWorkflowNodeAnswerNotActionable) || won || got.ID != "" {
+		t.Fatalf("cross-target replay returned %q won=%v err=%v", got.ID, won, err)
+	}
+}

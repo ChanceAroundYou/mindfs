@@ -53,21 +53,28 @@ func (s *Service) AnswerWaitingWorkflowNodeWithSession(ctx context.Context, root
 	if err != nil {
 		return NodeRun{}, false, err
 	}
-	// 幂等只认「同一条答复活动」：apply 成功但游标没推进的重放拿回同一条尝试。
-	// 不能按「已有后继尝试」判重 —— 那个后继可能是上一次答复建的，把这次的新
-	// 答复当成重放吞掉正是 #152 的形态（2026-12-06）。
+	// 重放只能返回原答复的逻辑节点，不能把另一节点的请求误报为已处理。
 	if activityID != "" {
 		prior, err := answeredNodeID(ctx, store.db, run.ID, activityID)
 		if err != nil {
 			return NodeRun{}, false, err
 		}
+		target := strings.TrimSpace(nodeRunID)
 		for _, nr := range runs {
-			if prior == nr.ID {
-				return nr, false, nil
+			got, _ := nr.Input["user_answer_activity_id"].(string)
+			if prior != nr.ID && (prior != "" || strings.TrimSpace(got) != activityID) {
+				continue
 			}
-			if got, _ := nr.Input["user_answer_activity_id"].(string); strings.TrimSpace(got) == activityID {
-				return nr, false, nil
+			if target != "" && target != nr.ID {
+				requested, err := store.WorkflowNodeRunByID(ctx, target)
+				if err != nil {
+					return NodeRun{}, false, err
+				}
+				if requested.RunID != run.ID || requested.NodeID != nr.NodeID || requested.LoopPath != nr.LoopPath || requested.Iteration != nr.Iteration {
+					return NodeRun{}, false, ErrWorkflowNodeAnswerNotActionable
+				}
 			}
+			return nr, false, nil
 		}
 	}
 	original, err := s.answerTargetNodeRun(ctx, store, run, nodeRunID, runs)
@@ -187,7 +194,7 @@ func (s *Service) answerTargetNodeRun(ctx context.Context, store *TaskStore, run
 		}
 		// 显式 ID 已经不是 waiting_user 时，只有「同一节点仍有最新等待尝试」
 		// 才允许向前解析；否则明确失败，绝不换个节点。
-		if current, ok := waiting[original.NodeID]; ok {
+		if current, ok := waiting[original.NodeID]; ok && original.RunID == run.ID && original.LoopPath == current.LoopPath && original.Iteration == current.Iteration {
 			return current, nil
 		}
 		return NodeRun{}, answerableNodeRun(run, original, runs)
